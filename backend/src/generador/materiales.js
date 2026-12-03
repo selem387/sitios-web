@@ -7,6 +7,7 @@ import path from 'node:path';
 import sharp from 'sharp';
 import { config } from '../config.js';
 import * as db from '../entrevista/db.js';
+import { oklch } from './tipo_color.js';
 
 const DIR = path.join(config.dataDir, 'chat'); // se sirve en /chat/archivos/
 const urlPublica = (nombre) => `${config.publicUrl}/chat/archivos/${nombre}`;
@@ -243,22 +244,71 @@ export async function fondoTransparente(buf) {
 }
 
 /** Colores dominantes por cuantización simple (sin fondo blanco/negro puro). */
+/**
+ * Colores del logo, del que más ocupa al que menos (hasta 6).
+ * 3-dic-2026 (caso Tacuara: letras verdes grandes y hojas chicas azul, rojo y amarillo): antes se reducía a 48 px, se
+ * quitaba la transparencia (los píxeles transparentes salían negros) y se tomaban los 4 cubos con más píxeles, así que
+ * salían 4 tonos del mismo verde (bordes suavizados) y se perdían los colores chicos. Ahora:
+ * - se ignoran los píxeles transparentes y el color de fondo (el más común del borde);
+ * - los píxeles con color se agrupan por tono (familias de 15°) y cada familia que ocupe al menos 0.8 % del logo cuenta,
+ *   aunque sea chica; los grises/negros/blancos que no son el fondo cuentan si ocupan al menos 8 % (los bordes suavizados entre color y fondo dan grises claros que no son del logo);
+ * - el color de cada familia es el más repetido dentro de ella (no el promedio), así los bordes suavizados no lo deslavan.
+ */
 export async function coloresDe(buf) {
-  const { data, info } = await sharp(buf).resize(48, 48, { fit: 'inside' }).removeAlpha().raw().toBuffer({ resolveWithObject: true });
-  // Color de fondo = el de la esquina superior izquierda: se excluye (si no, el "color de marca" sale beige del fondo).
-  const fondo = [data[0], data[1], data[2]];
-  const cubos = new Map();
-  for (let i = 0; i < data.length; i += 3) {
-    const [r, g, b] = [data[i], data[i + 1], data[i + 2]];
-    const l = (r + g + b) / 3;
-    if (l > 242 || l < 12) continue;
-    if (Math.abs(r - fondo[0]) + Math.abs(g - fondo[1]) + Math.abs(b - fondo[2]) < 60) continue;
-    const k = `${r >> 5},${g >> 5},${b >> 5}`;
-    const c = cubos.get(k) || { n: 0, r: 0, g: 0, b: 0 };
-    c.n++; c.r += r; c.g += g; c.b += b; cubos.set(k, c);
+  const { data, info } = await sharp(buf).resize(400, 400, { fit: 'inside', withoutEnlargement: true }).ensureAlpha().raw().toBuffer({ resolveWithObject: true });
+  const W = info.width, H = info.height;
+  const px = (x, y) => (y * W + x) * 4;
+  // Fondo: el color más común del borde entre los píxeles opacos (null si el borde es transparente).
+  const borde = new Map();
+  const nota = (k) => { if (data[k + 3] < 200) return; const q = `${data[k] >> 4},${data[k + 1] >> 4},${data[k + 2] >> 4}`; const c = borde.get(q) || { n: 0, r: data[k], g: data[k + 1], b: data[k + 2] }; c.n++; borde.set(q, c); };
+  for (let x = 0; x < W; x++) { nota(px(x, 0)); nota(px(x, H - 1)); }
+  for (let y = 0; y < H; y++) { nota(px(0, y)); nota(px(W - 1, y)); }
+  const fb = [...borde.values()].sort((a, b) => b.n - a.n)[0];
+  const fondo = fb && fb.n >= (2 * (W + H)) * 0.25 ? [fb.r, fb.g, fb.b] : null;
+  const hex = (r, g, b) => '#' + [r, g, b].map((v) => Math.round(v).toString(16).padStart(2, '0')).join('').toUpperCase();
+  const fam = new Map(); // tono (o gris por luminosidad) → { n, finos: Map }
+  let total = 0;
+  for (let k = 0; k < data.length; k += 4) {
+    if (data[k + 3] < 200) continue;
+    const [r, g, b] = [data[k], data[k + 1], data[k + 2]];
+    if (fondo && Math.abs(r - fondo[0]) + Math.abs(g - fondo[1]) + Math.abs(b - fondo[2]) < 60) continue;
+    total++;
+    const o = oklch(hex(r, g, b));
+    const clave = o.c >= 0.06 ? `t${Math.floor(o.h / 15)}` : `g${Math.floor(o.l * 5)}`;
+    const f = fam.get(clave) || { n: 0, cromatico: o.c >= 0.06, finos: new Map() };
+    f.n++;
+    const q = `${r >> 4},${g >> 4},${b >> 4}`;
+    const fi = f.finos.get(q) || { n: 0, r: 0, g: 0, b: 0, c: 0 };
+    fi.n++; fi.r += r; fi.g += g; fi.b += b; fi.c += o.c; f.finos.set(q, fi);
+    fam.set(clave, f);
   }
-  return [...cubos.values()].sort((a, b) => b.n - a.n).slice(0, 4)
-    .map((c) => '#' + [c.r / c.n, c.g / c.n, c.b / c.n].map((v) => Math.round(v).toString(16).padStart(2, '0')).join('').toUpperCase());
+  if (!total) return [];
+  // Familias de tono vecinas (p. ej. 120° y 135°) son el mismo color: se juntan con la que tiene más píxeles.
+  const tonos = [...fam.entries()].filter(([k]) => k[0] === 't').sort((a, b) => b[1].n - a[1].n);
+  const usadas = new Set();
+  const grupos = [];
+  for (const [k, f] of tonos) {
+    if (usadas.has(k)) continue;
+    const i = Number(k.slice(1)), g = { n: 0, cromatico: true, finos: new Map() };
+    for (const d of [-1, 0, 1]) {
+      const kk = `t${(i + d + 24) % 24}`; const ff = fam.get(kk);
+      if (!ff || usadas.has(kk)) continue;
+      usadas.add(kk); g.n += ff.n; for (const [q, v] of ff.finos) g.finos.set(q, v);
+    }
+    grupos.push(g);
+  }
+  for (const [k, f] of fam) if (k[0] === 'g') grupos.push(f);
+  const rep = (g) => {
+    // El tono más repetido, prefiriendo el más saturado entre los que casi empatan (los bordes son más deslavados).
+    const fs = [...g.finos.values()].sort((a, b) => b.n - a.n);
+    const top = fs.filter((x) => x.n >= fs[0].n * 0.6).sort((a, b) => b.c / b.n - a.c / a.n)[0];
+    return hex(top.r / top.n, top.g / top.n, top.b / top.n);
+  };
+  return grupos
+    .filter((g) => g.n / total >= (g.cromatico ? 0.008 : 0.08))
+    .sort((a, b) => b.n - a.n)
+    .slice(0, 6)
+    .map(rep);
 }
 
 /** Huella visual (dHash 16x16 = 256 bits). Dos fotos con < 32% de bits distintos son la misma foto (aunque cambie tamaño o recorte). */

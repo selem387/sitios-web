@@ -10,7 +10,7 @@
 import { PALETAS, paletasPara, dimensionesDe } from './paletas_giro.js';
 import { paresTipograficos, urlFuentes, CATALOGO, COMUNES } from './fuentes.js';
 import { coherenciaFuentePaleta, nombreColor } from './asesor_color.js';
-import { oklch } from './tipo_color.js';
+import { oklch, wcag, neutroTenido } from './tipo_color.js';
 
 export const POR_IMAGEN = 4;
 const LETRAS = 'ABCDEFGH';
@@ -42,24 +42,41 @@ export function familiasCandidatas(brief = {}, evitarHex = []) {
   return out;
 }
 
-/** Paleta armada con los colores del logo: el más saturado es la marca; acento y neutros de la familia de tono más cercano. */
+/**
+ * Paleta "Colores de tu logo": SOLO colores del logo (3-dic-2026, caso Tacuara: salía un amarillo y un negro de catálogo
+ * y faltaban el azul y el rojo). Marca = el color que más ocupa en el logo; acento = el siguiente de otro tono; los demás
+ * colores del logo van en `extra`. Fondo blanco (el papel, no un color nuevo). Texto: el color más oscuro del logo si se
+ * lee bien sobre blanco; si no, una versión muy oscura del color de marca (mismo tono), nunca un negro ajeno al logo.
+ * `coloresLogo` viene ordenado del que más ocupa al que menos (materiales.coloresDe).
+ */
 export function paletaDeLogo(coloresLogo = [], brief = {}) {
-  const cs = coloresLogo.filter(esHex);
+  const cs = [...new Set(coloresLogo.filter(esHex).map((c) => c.toUpperCase()))];
   if (!cs.length) return null;
-  const conColor = cs.filter((c) => oklch(c).c > 0.04).sort((a, b) => oklch(b).c - oklch(a).c);
+  const conColor = cs.filter((c) => oklch(c).c > 0.04);
   const marca = conColor[0] || cs[0];
+  const dist = (x, y) => { const d = Math.abs(oklch(x).h - oklch(y).h) % 360; return d > 180 ? 360 - d : d; };
+  const acento = conColor.find((c) => c !== marca && dist(c, marca) > 30) || cs.find((c) => c !== marca) || marca;
+  const extra = cs.filter((c) => c !== marca && c !== acento && oklch(c).c > 0.04);
+  const fondo = '#FFFFFF';
+  const oscuro = [...cs].sort((a, b) => oklch(a).l - oklch(b).l)[0];
+  const texto = wcag(oscuro, fondo) >= 7 ? oscuro : neutroTenido(marca, 0.24, Math.min(0.05, oklch(marca).c));
   const fams = familiasCandidatas(brief);
-  const h = oklch(marca).h;
-  const dist = (x) => { const d = Math.abs(oklch(x).h - h) % 360; return d > 180 ? 360 - d : d; };
-  const cerca = [...fams].sort((a, b) => dist(a.colores.marca) - dist(b.colores.marca))[0];
-  const segundo = conColor.find((c) => c !== marca && dist(c) > 30);
+  const cerca = [...fams].sort((a, b) => dist(a.colores.marca, marca) - dist(b.colores.marca, marca))[0];
   return {
-    id: 'logo', nombre: 'Colores de tu logo', origen: 'logo',
-    colores: { marca, acento: segundo || cerca?.colores.acento || marca, fondo: cerca?.colores.fondo || '#F7F5F1', texto: cerca?.colores.texto || '#1C1C1C' },
+    id: 'logo', nombre: 'Colores de tu logo', origen: 'logo', estricta: true,
+    colores: { marca, acento, fondo, texto, ...(extra.length ? { extra } : {}) },
     por: 'Mantiene los colores de tu marca para que todo se vea de la misma empresa', estilo: cerca?.estilo || null,
     logo: cs,
   };
 }
+
+/** Nombres de los colores de una paleta sin repetir ("verde oscuro, azul, rojo y amarillo"). */
+export function nombresColores(hexes = []) {
+  const ns = [...new Set(hexes.filter(esHex).map(nombreColor))];
+  return ns.length > 1 ? `${ns.slice(0, -1).join(', ')} y ${ns[ns.length - 1]}` : (ns[0] || '');
+}
+/** Colores de la paleta que se le nombran al cliente: con logo, todos los del logo; si no, marca, acento y fondo. */
+export const coloresVisibles = (o) => (o.origen === 'logo' ? [o.colores.marca, o.colores.acento, ...(o.colores.extra || [])] : [o.colores.marca, o.colores.acento, o.colores.fondo]);
 
 /**
  * Opciones de paleta de una ronda (0 = primera imagen). Con logo, la ronda 0 lleva "Colores de tu logo" primero.
@@ -124,8 +141,8 @@ export function htmlPaletas({ opciones = [], recomendada = null, disenador = 'F'
 <div style="font:700 17px/1.15 'Onest',system-ui,sans-serif;color:${c.marca};letter-spacing:-.01em">${esc(negocio || 'Tu negocio')}</div>
 <div style="height:6px;width:70%;background:${c.texto};opacity:.55;border-radius:3px;margin-top:10px"></div><div style="height:6px;width:52%;background:${c.texto};opacity:.35;border-radius:3px;margin-top:6px"></div>
 <span style="display:inline-block;margin-top:12px;background:${c.acento};color:${legibleSobre(c.acento)};font:600 11px/1 'Onest',system-ui,sans-serif;padding:8px 12px;border-radius:999px">Escríbenos</span></div>
-<div style="display:flex;height:22px">${[c.marca, c.acento, c.texto, c.fondo].map((h, k) => `<span style="flex:${k === 0 ? 3 : 2};background:${h}${k === 3 ? ';box-shadow:inset 0 0 0 1px rgba(0,0,0,.12)' : ''}"></span>`).join('')}</div>
-<div class="n">${esc(o.nombre)}<small>${esc(`${nombreColor(c.marca)}, ${nombreColor(c.acento)} y ${nombreColor(c.fondo)}`)}</small></div></div>`;
+<div style="display:flex;height:22px">${(() => { const fr = [...new Set([c.marca, c.acento, ...(c.extra || []), c.texto, c.fondo])]; return fr.map((h, k) => `<span style="flex:${k === 0 ? 3 : 2};background:${h}${k === fr.length - 1 ? ';box-shadow:inset 0 0 0 1px rgba(0,0,0,.12)' : ''}"></span>`).join(''); })()}</div>
+<div class="n">${esc(o.nombre)}<small>${esc(nombresColores(coloresVisibles(o)))}</small></div></div>`;
   };
   return `<!doctype html><html lang="es"><head><meta charset="utf-8"><link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Onest:wght@400;600;700&display=swap"><style>${CSS_BASE}</style></head><body>
 <h1>Colores para ${esc(negocio || 'tu página')}</h1><p class="sub">Respóndeme con la letra que más te guste</p>
@@ -166,8 +183,12 @@ export function leerRespuesta(texto = '', { letras = [], disenador = null } = {}
   const t = norm(texto);
   if (!t) return { tipo: 'otro' };
   const validas = [...letras, disenador].filter(Boolean).map((l) => l.toLowerCase());
+  // 3-dic-2026: "la A pero sin el negro", "más claro", "no me gusta el negro" piden un cambio, no una letra ni "más":
+  // van como 'otro' para que se interpreten (entrevista/seleccion.js).
+  const pideCambio = /\b(pero|sin|quita|quitale|cambia|cambiale|agrega|agregale|pon|ponle|falta|faltan|falto|mas claro|mas oscuro|solo|solamente|estrictamente|unicamente|logo|negro|blanco|azul|rojo|verde|amarillo|naranja|morado|rosa|gris|cafe|dorado|color|colores|tono)\b/.test(t);
   const m = t.match(/^(?:(?:me gusta|me quedo con|quiero|prefiero|elijo|escojo|mejor)\s+)?(?:la\s+|el\s+)?(?:opcion\s+|letra\s+|numero\s+)?([a-h])(?:\s+(?:porfa|por favor|gracias|esa|plis|me gusta|esta bien|va))*$/)
-    || t.match(/\b(?:la|opcion|letra)\s+([a-h])\b/);
+    || (!pideCambio && t.match(/\b(?:la|opcion|letra)\s+([a-h])\b/));
+  if (!m && pideCambio) return { tipo: 'otro' };
   if (m && validas.includes(m[1])) return m[1] === disenador?.toLowerCase() ? { tipo: 'disenador' } : { tipo: 'letra', letra: m[1].toUpperCase() };
   if (/\b(disenador|disenadora|tu decide|decide tu|decidelo|tu elige|elige tu|elijan ustedes|como (tu )?quieras|me da igual|da igual|cualquiera|lo que (tu )?recomiendes|la que recomiendes|la recomendada|tu recomendacion)\b/.test(t)) {
     return /recomiend|recomendada|recomendacion/.test(t) ? { tipo: 'recomendada' } : { tipo: 'disenador' };
