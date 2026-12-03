@@ -252,10 +252,11 @@ export async function fondoTransparente(buf) {
  * - se ignoran los píxeles transparentes y el color de fondo (el más común del borde);
  * - los píxeles con color se agrupan por tono (familias de 15°) y cada familia que ocupe al menos 0.8 % del logo cuenta,
  *   aunque sea chica; los grises/negros/blancos que no son el fondo cuentan si ocupan al menos 8 % (los bordes suavizados entre color y fondo dan grises claros que no son del logo);
- * - el color de cada familia es el más repetido dentro de ella (no el promedio), así los bordes suavizados no lo deslavan.
+ * - el color de cada familia es el valor EXACTO de píxel más repetido dentro de ella (no un promedio), así sale el hex
+ *   real del logo y los bordes suavizados no lo deslavan.
  */
 export async function coloresDe(buf) {
-  const { data, info } = await sharp(buf).resize(400, 400, { fit: 'inside', withoutEnlargement: true }).ensureAlpha().raw().toBuffer({ resolveWithObject: true });
+  const { data, info } = await sharp(buf).resize(400, 400, { fit: 'inside', withoutEnlargement: true, kernel: 'nearest' }).ensureAlpha().raw().toBuffer({ resolveWithObject: true });
   const W = info.width, H = info.height;
   const px = (x, y) => (y * W + x) * 4;
   // Fondo: el color más común del borde entre los píxeles opacos (null si el borde es transparente).
@@ -278,8 +279,8 @@ export async function coloresDe(buf) {
     const f = fam.get(clave) || { n: 0, cromatico: o.c >= 0.06, finos: new Map() };
     f.n++;
     const q = `${r >> 4},${g >> 4},${b >> 4}`;
-    const fi = f.finos.get(q) || { n: 0, r: 0, g: 0, b: 0, c: 0 };
-    fi.n++; fi.r += r; fi.g += g; fi.b += b; fi.c += o.c; f.finos.set(q, fi);
+    const fi = f.finos.get(q) || { n: 0, c: 0, exactos: new Map() };
+    fi.n++; fi.c += o.c; const ex = (r << 16) | (g << 8) | b; fi.exactos.set(ex, (fi.exactos.get(ex) || 0) + 1); f.finos.set(q, fi);
     fam.set(clave, f);
   }
   if (!total) return [];
@@ -302,7 +303,10 @@ export async function coloresDe(buf) {
     // El tono más repetido, prefiriendo el más saturado entre los que casi empatan (los bordes son más deslavados).
     const fs = [...g.finos.values()].sort((a, b) => b.n - a.n);
     const top = fs.filter((x) => x.n >= fs[0].n * 0.6).sort((a, b) => b.c / b.n - a.c / a.n)[0];
-    return hex(top.r / top.n, top.g / top.n, top.b / top.n);
+    // Valor exacto de píxel más repetido (no un promedio): la paleta "Colores de tu logo" lleva los colores exactos del
+    // logo (3-dic-2026). El reescalado es "nearest" para no inventar colores intermedios.
+    const ex = [...top.exactos.entries()].sort((a, b) => b[1] - a[1])[0][0];
+    return hex((ex >> 16) & 255, (ex >> 8) & 255, ex & 255);
   };
   return grupos
     .filter((g) => g.n / total >= (g.cromatico ? 0.008 : 0.08))

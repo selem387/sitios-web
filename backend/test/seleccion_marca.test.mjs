@@ -151,3 +151,11 @@ test('texto libre: un pedido de cambio se ajusta, se muestra y "sí" lo elige; u
   assert.equal(r.brief.marca.seleccion.paso, 'fuente');
   assert.equal(r.brief.marca.paleta_elegida.colores.marca, '#E4572E');
 });
+
+test('coloresDe: devuelve los hex EXACTOS del logo (sin promedios)', async () => {
+  const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="900" height="400"><rect width="900" height="400" fill="#fff"/><rect x="20" y="150" width="860" height="230" fill="#1E5B22"/><circle cx="420" cy="60" r="40" fill="#0A93D1"/><circle cx="340" cy="90" r="30" fill="#E30613"/><circle cx="500" cy="90" r="30" fill="#FFC20E"/></svg>`;
+  const cs = await coloresDe(await sharp(Buffer.from(svg)).png().toBuffer());
+  assert.deepEqual([...cs].sort(), ['#0A93D1', '#1E5B22', '#E30613', '#FFC20E']);
+  const p = paletaDeLogo(cs, brief);
+  assert.deepEqual([p.colores.marca, p.colores.acento, ...p.colores.extra].sort(), [...cs].sort());
+});
