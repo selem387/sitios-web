@@ -84,3 +84,70 @@ test('"ya no tengo más fotos" cuenta aunque la pregunta final no diga "fotos"',
   const { requisitoDePregunta } = await import('../src/entrevista/requisitos.js');
   assert.equal(requisitoDePregunta('Para armar bien tus opciones necesito al menos una foto más: ¿tú en tu espacio de trabajo o un proyecto terminado?'), 'fotos_suficientes');
 });
+
+// 3-dic-2026, caso Tacuara: la paleta del logo traía un amarillo y un negro de catálogo, faltaban el azul y el rojo,
+// y "usa estrictamente los del logo" recibía "respóndeme con la letra".
+import fs from 'node:fs';
+import { coloresDe } from '../src/generador/materiales.js';
+import { paletaDeLogo } from '../src/generador/seleccion_marca.js';
+import { oklch } from '../src/generador/tipo_color.js';
+import { pideSoloLogo } from '../src/entrevista/seleccion.js';
+import sharp from 'sharp';
+
+const tono = (h) => oklch(h).h;
+async function logoTacuara() {
+  // Letras verdes grandes sobre transparente y tres hojas chicas: azul, rojo y amarillo.
+  const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="310" height="138"><rect x="10" y="60" width="290" height="70" fill="#1D5B21"/>
+<ellipse cx="140" cy="20" rx="10" ry="16" fill="#0793CD"/><ellipse cx="120" cy="35" rx="14" ry="8" fill="#D70519"/><ellipse cx="165" cy="35" rx="14" ry="8" fill="#F9BE17"/></svg>`;
+  return sharp(Buffer.from(svg)).png().toBuffer();
+}
+
+test('coloresDe: encuentra los colores chicos del logo y no inventa negro por la transparencia', async () => {
+  const cs = await coloresDe(await logoTacuara());
+  const nombres = cs.map((h) => tono(h));
+  assert.ok(cs.length >= 4, cs.join());
+  for (const h of [140, 240, 25, 85]) assert.ok(nombres.some((x) => Math.min(Math.abs(x - h), 360 - Math.abs(x - h)) < 30), `falta tono ${h}: ${cs}`);
+  assert.ok(cs.every((h) => oklch(h).l > 0.2), `sin negro: ${cs}`);
+  assert.equal(Math.round(tono(cs[0]) / 30), Math.round(tono('#1D5B21') / 30)); // el que más ocupa va primero
+});
+
+test('paletaDeLogo: solo colores del logo, fondo blanco y texto del logo o del tono de marca', () => {
+  const logo = ['#1D5B21', '#0793CD', '#D70519', '#F9BE17'];
+  const p = paletaDeLogo(logo, brief);
+  assert.equal(p.colores.marca, '#1D5B21');
+  assert.equal(p.colores.fondo, '#FFFFFF');
+  const usados = [p.colores.marca, p.colores.acento, ...(p.colores.extra || [])];
+  assert.deepEqual([...usados].sort(), [...logo].sort());
+  assert.ok(logo.includes(p.colores.texto) || Math.abs(tono(p.colores.texto) - tono('#1D5B21')) < 20);
+  assert.match(htmlPaletas({ opciones: [{ ...p, letra: 'A' }], disenador: 'B' }), /azul/);
+});
+
+test('texto libre: "usa estrictamente los del logo" elige la paleta del logo sin pedir la letra', async () => {
+  assert.equal(pideSoloLogo('usa estrictamente los del logo'), true);
+  assert.deepEqual(leerRespuesta('la A pero sin el negro', { letras: ['A', 'B'], disenador: 'C' }), { tipo: 'otro' });
+  assert.deepEqual(leerRespuesta('no me gusta el negro', { letras: ['A', 'B'], disenador: 'C' }), { tipo: 'otro' });
+  const d = { ...deps, coloresLogo: async () => ['#1D5B21', '#0793CD', '#D70519', '#F9BE17'], interpretar: async () => { throw new Error('no debe llamarse'); } };
+  let r = await atenderSeleccion({ brief, assets: [], inicio: true }, d);
+  r = await atenderSeleccion({ brief: r.brief, assets: [], nuevosAssets: [{ clave: 'a1', tipo: 'foto_otro', url: 'https://x/logo.png' }] }, d);
+  r = await atenderSeleccion({ brief: r.brief, assets: [{ tipo: 'logo' }], texto: 'usa estrictamente los del logo' }, d);
+  assert.equal(r.brief.marca.seleccion.paso, 'fuente');
+  assert.equal(r.brief.marca.paleta_elegida.origen, 'logo');
+  assert.match(r.textos[0], /azul/);
+});
+
+test('texto libre: un pedido de cambio se ajusta, se muestra y "sí" lo elige; una duda se contesta', async () => {
+  const d = { ...deps, interpretar: async ({ texto }) => (/negro/.test(texto)
+    ? { accion: 'ajustar', respuesta: 'Le quité el negro y dejé el texto en azul muy oscuro. ¿Así te gusta?', colores: { marca: '#E4572E', acento: '#29335C', fondo: '#FFFFFF', texto: '#29335C' } }
+    : { accion: 'responder', respuesta: 'Los colores se aplican a botones, títulos y fondos.' }) };
+  let r = await atenderSeleccion({ brief, assets: [], inicio: true }, d);
+  r = await atenderSeleccion({ brief: r.brief, assets: [], texto: 'no tengo logo' }, d);
+  r = await atenderSeleccion({ brief: r.brief, assets: [], texto: '¿dónde van los colores?' }, d);
+  assert.equal(r.brief.marca.seleccion.paso, 'paleta');
+  assert.match(r.textos[0], /botones/);
+  r = await atenderSeleccion({ brief: r.brief, assets: [], texto: 'la B pero sin el negro' }, d);
+  assert.equal(r.brief.marca.seleccion.paletas.ajuste, true);
+  assert.equal(r.media.length, 1);
+  r = await atenderSeleccion({ brief: r.brief, assets: [], texto: 'sí' }, d);
+  assert.equal(r.brief.marca.seleccion.paso, 'fuente');
+  assert.equal(r.brief.marca.paleta_elegida.colores.marca, '#E4572E');
+});

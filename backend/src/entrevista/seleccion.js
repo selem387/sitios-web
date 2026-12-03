@@ -5,8 +5,9 @@
 // el diseñador) y se aplica a todas las propuestas (generador/propuestas_html.js).
 import { config } from '../config.js';
 import { esNegativa } from './requisitos.js';
-import { opcionesPaleta, opcionesFuente, htmlPaletas, htmlFuentes, leerRespuesta, porQueFuente } from '../generador/seleccion_marca.js';
+import { opcionesPaleta, opcionesFuente, htmlPaletas, htmlFuentes, leerRespuesta, porQueFuente, paletaDeLogo, nombresColores, coloresVisibles } from '../generador/seleccion_marca.js';
 import { nombreColor } from '../generador/asesor_color.js';
+import { ajustarContraste, wcag } from '../generador/tipo_color.js';
 import { resolverSubtipo } from './subtipo.js';
 
 /**
@@ -55,7 +56,63 @@ async function coloresDeLogo(url) {
   return coloresDeUrl(url);
 }
 
-export const DEPS = { imagen: imagenDeHtml, coloresLogo: coloresDeLogo };
+/* ---------- Texto libre durante la elección (3-dic-2026, caso Tacuara) ----------
+ * Antes, si el cliente escribía algo que no era una letra ("usa estrictamente los del logo"), Ari repetía "respóndeme
+ * con la letra" sin entenderlo. Ahora el modelo interpreta el mensaje: elegir, ver más, que decida el diseñador, ajustar
+ * colores (quitar, agregar, cambiar, "solo los del logo") o contestar su duda y volver a invitarlo a elegir. */
+const SISTEMA_LIBRE = `Eres Ari, asistente que ayuda a un dueño de negocio a crear su página web. Estás en el paso de elegir {QUE}.
+Ya le mostraste opciones con letra. El cliente escribió algo que no es solo una letra: entiende qué quiere y decide.
+Acciones:
+- "elegir": elige claramente una opción existente (pon "letra").
+- "mas": quiere ver otras opciones.
+- "disenador": quiere que lo decida el diseñador.
+{AJUSTAR}- "responder": pregunta algo, duda o no se entiende: contesta breve y vuelve a invitarlo a elegir.
+"respuesta": mensaje para el cliente en español de México, de tú, cálido y corto (1 a 3 frases), sin tecnicismos ni códigos hex, sin decir "anotado". Si eliges "ajustar", di en una frase qué cambiaste (con nombres de colores) y pregúntale si así le gusta.
+Nunca contestes temas ajenos a la creación de su página.`;
+const AJUSTAR = `- "ajustar": pide cambiar colores (quitar, agregar, cambiar uno, más claro/oscuro, "solo los de mi logo", "falta el azul"…). Devuelve "colores" con hex: marca (principal), acento (botones), fondo (claro, casi blanco, salvo que pida oscuro), texto (oscuro y legible sobre el fondo) y extra (otros colores que deban aparecer). Si pide usar solo o estrictamente los colores del logo, usa ÚNICAMENTE los colores del logo (todos), con fondo blanco y texto con el color más oscuro del logo o una versión muy oscura del color principal; nunca agregues un color que no esté en el logo.
+`;
+const ESQUEMA_LIBRE = {
+  type: 'object', required: ['accion', 'respuesta'],
+  properties: {
+    accion: { type: 'string', enum: ['elegir', 'mas', 'disenador', 'ajustar', 'responder'] },
+    letra: { type: 'string' },
+    respuesta: { type: 'string' },
+    colores: { type: 'object', properties: { marca: { type: 'string' }, acento: { type: 'string' }, fondo: { type: 'string' }, texto: { type: 'string' }, extra: { type: 'array', items: { type: 'string' } } } },
+  },
+};
+async function interpretarConModelo({ paso, texto, opciones, logo }) {
+  const { pedirJSON, MODELO_ARI } = await import('./claude.js');
+  const desc = paso === 'paleta'
+    ? opciones.map((o) => `${o.letra}) ${o.nombre}${o.origen === 'logo' ? ' (sale de su logo)' : ''}: marca ${o.colores.marca}, acento ${o.colores.acento}, fondo ${o.colores.fondo}, texto ${o.colores.texto}${o.colores.extra?.length ? `, extra ${o.colores.extra.join(' ')}` : ''}`).join('\n')
+    : opciones.map((o) => `${o.letra}) ${o.titulos} en títulos y ${o.cuerpo} en textos`).join('\n');
+  const contenido = `Opciones mostradas:\n${desc}${logo?.length ? `\n\nColores de su logo (del que más ocupa al que menos): ${logo.map((h) => `${h} (${nombreColor(h)})`).join(', ')}` : '\n\nNo mandó logo.'}\n\nMensaje del cliente: "${String(texto).slice(0, 600)}"`;
+  const system = SISTEMA_LIBRE.replace('{QUE}', paso === 'paleta' ? 'los colores de su página' : 'la letra (tipografía) de su página').replace('{AJUSTAR}', paso === 'paleta' ? AJUSTAR : '');
+  const r = await pedirJSON({ system, contenido, schema: ESQUEMA_LIBRE, model: MODELO_ARI, max_tokens: 700, timeoutMs: 60000 });
+  return r.data;
+}
+
+export const DEPS = { imagen: imagenDeHtml, coloresLogo: coloresDeLogo, interpretar: interpretarConModelo };
+
+const sinAcentos = (x) => String(x || '').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '');
+/** ¿Pide usar solo los colores del logo? ("usa estrictamente los del logo", "solo los colores de mi logo") */
+export const pideSoloLogo = (t) => {
+  const s = sinAcentos(t);
+  return /\blogo\b/.test(s) && /\b(solo|solamente|unicamente|estrictamente|exactamente|nada mas|puros?|tal cual|mismos|iguales)\b/.test(s);
+};
+const esAfirmativa = (t) => /^(si|sip|simon|va|ok|okey|dale|claro|perfecto|me gusta|me encanta|asi|asi esta bien|asi me gusta|esa|esta bien|de acuerdo|listo|a)\b/.test(sinAcentos(t).replace(/[^a-z ]/g, ' ').trim());
+const esHex = (c) => /^#[0-9a-f]{6}$/i.test(String(c || ''));
+/** Colores que propuso el modelo, validados: hex reales, fondo claro y texto legible. */
+function coloresAjustados(c = {}, base = {}) {
+  const v = (x, d) => (esHex(x) ? x.toUpperCase() : d);
+  const fondo = v(c.fondo, base.fondo || '#FFFFFF');
+  const marca = v(c.marca, base.marca);
+  if (!marca) return null;
+  const acento = v(c.acento, base.acento || marca);
+  let texto = v(c.texto, base.texto || '#1C1C1C');
+  if (wcag(texto, fondo) < 7) texto = ajustarContraste(texto, fondo, 'cuerpo');
+  const extra = [...new Set((Array.isArray(c.extra) ? c.extra : []).filter(esHex).map((x) => x.toUpperCase()))].filter((x) => ![marca, acento, fondo, texto].includes(x));
+  return { marca, acento, fondo, texto, ...(extra.length ? { extra } : {}) };
+}
 
 const negocioDe = (b) => String(b?.negocio?.nombre || '').trim();
 const frase = (b) => { const g = String(b?.negocio?.giro_texto || '').trim(); return g ? (g[0].toUpperCase() + g.slice(1)).slice(0, 48) : ''; };
@@ -76,7 +133,7 @@ export async function mandarPaletas(b, sel, deps = DEPS) {
   const url = await deps.imagen(htmlPaletas({ ...p, negocio: negocioDe(b) }), 'paletas').catch(() => null);
   const rec = p.opciones.find((o) => o.letra === p.recomendada);
   const conLogo = p.opciones.some((o) => o.origen === 'logo');
-  const lista = url ? '' : `\n\n${p.opciones.map((o) => `*${o.letra}* · ${o.nombre}: ${nombreColor(o.colores.marca)}, ${nombreColor(o.colores.acento)} y ${nombreColor(o.colores.fondo)}`).join('\n')}\n*${p.disenador}* · Que lo decida el diseñador`;
+  const lista = url ? '' : `\n\n${p.opciones.map((o) => `*${o.letra}* · ${o.nombre}: ${nombresColores(coloresVisibles(o))}`).join('\n')}\n*${p.disenador}* · Que lo decida el diseñador`;
   const textos = [
     `${(sel.ronda_paleta || 0) ? 'Aquí van otras combinaciones de color' : 'Te preparé estas combinaciones de color para tu página'}${conLogo ? ' (la *A* sale de tu logo)' : ''} 👇${lista}`,
     `${rec ? `Te recomiendo la *${rec.letra}*: ${minus(rec.por)}.\n\n` : ''}¿Cuál te gusta más? Respóndeme con la letra. Si quieres ver otras, escribe *más*; si prefieres que lo decida el diseñador, la *${p.disenador}*.`,
@@ -147,17 +204,47 @@ export async function atenderSeleccion({ brief = {}, assets = [], texto = '', nu
     const r = leerRespuesta(texto, { letras: ps.opciones.map((o) => o.letra), disenador: ps.disenador });
     const elegir = (o) => conMarca(b, { paleta_elegida: { nombre: o.nombre, colores: o.colores, origen: o.origen, estilo: o.estilo || null } });
     if (r.tipo === 'mas') {
+      delete (sel.paletas || {}).ajuste;
       sel.ronda_paleta = (sel.ronda_paleta || 0) + 1;
       return fin(await mandarPaletas(b, sel, deps));
     }
-    if (r.tipo === 'otro') return fin({ textos: [`Para seguir, respóndeme con la letra de la paleta que más te guste (de la *A* a la *${ps.disenador}*). Si quieres ver otras, escribe *más*.`], media: [] });
     let elegida = null;
+    let ok = null;
+    // Paleta ajustada a su pedido y mostrada para confirmar: "sí" la elige.
+    if (r.tipo === 'otro' && ps.ajuste && esAfirmativa(texto)) elegida = ps.opciones[0];
+    // "Usa solo los colores de mi logo": la de su logo (solo colores del logo), sin preguntar de nuevo.
+    if (!elegida && r.tipo === 'otro' && pideSoloLogo(texto)) {
+      const pl = paletaDeLogo(sel.logo_colores || [], b);
+      if (!pl) return fin({ textos: ['Todavía no tengo tu logo 🙏 Mándamelo por aquí y armo los colores solo con los de tu logo.'], media: [] });
+      elegida = pl;
+      ok = `¡Va! Tu página va solo con los colores de tu logo: *${nombresColores(coloresVisibles(pl))}*, sobre fondo blanco 🎨`;
+    }
+    if (!elegida && r.tipo === 'otro') {
+      const i = await deps.interpretar({ paso: 'paleta', texto, opciones: ps.opciones, logo: sel.logo_colores || [] }).catch((err) => { console.error('seleccion interpretar', err?.message); return null; });
+      if (i?.accion === 'mas') { sel.ronda_paleta = (sel.ronda_paleta || 0) + 1; return fin(await mandarPaletas(b, sel, deps)); }
+      if (i?.accion === 'disenador') r.tipo = 'disenador';
+      else if (i?.accion === 'elegir' && ps.opciones.some((o) => o.letra === String(i.letra || '').toUpperCase())) elegida = ps.opciones.find((o) => o.letra === String(i.letra).toUpperCase());
+      else if (i?.accion === 'ajustar') {
+        const base = ps.opciones.find((o) => o.origen === 'logo')?.colores || ps.opciones[0]?.colores || {};
+        const colores = coloresAjustados(i.colores, base);
+        if (colores) {
+          const aj = { letra: 'A', id: 'ajustada', nombre: 'Tus colores a la medida', origen: 'ajustada', colores, por: 'la ajusté a lo que me pediste', estilo: ps.opciones[0]?.estilo || null };
+          sel.paletas = { opciones: [aj], recomendada: null, disenador: 'B', ajuste: true };
+          const url = await deps.imagen(htmlPaletas({ opciones: [aj], recomendada: null, disenador: 'B', negocio: negocioDe(b) }), 'paletas').catch(() => null);
+          const resp = String(i.respuesta || '').trim() || `Así quedaría con *${nombresColores([colores.marca, colores.acento, ...(colores.extra || [])])}*. ¿Te gusta?`;
+          return fin({ textos: [`${resp}\n\nSi te gusta, respóndeme *sí*; si no, dime qué más le cambio o escribe *más* para ver otras combinaciones.`], media: url ? [{ url, caption: 'Tus colores' }] : [] });
+        }
+      } else {
+        const resp = String(i?.respuesta || '').trim() || 'No te entendí bien 🙏 ¿Me dices cuál de las combinaciones te gusta o qué color le cambio?';
+        return fin({ textos: [`${resp}\n\nPuedes responderme con la letra (de la *A* a la *${ps.disenador}*), pedirme cambios a una, o escribir *más* para ver otras.`], media: [] });
+      }
+    }
     if (r.tipo === 'letra') elegida = ps.opciones.find((o) => o.letra === r.letra);
     if (r.tipo === 'recomendada') elegida = ps.opciones.find((o) => o.letra === ps.recomendada);
     b = elegida ? elegir(elegida) : conMarca(b, { paleta_elegida: { disenador: true } });
     sel.paso = 'fuente'; sel.ronda_fuente = 0; sel.fuentes_mostradas = [];
     const m = await mandarFuentes(b, sel, deps);
-    const ok = elegida ? `¡Buena elección! Tu página va con *${elegida.nombre.replace(/^./, (c) => c.toLowerCase())}* 🎨` : 'Va, el diseñador decide los colores de cada diseño 👍';
+    ok = ok || (elegida ? (elegida.origen === 'ajustada' ? `¡Listo! Tu página va con *${nombresColores([elegida.colores.marca, elegida.colores.acento, ...(elegida.colores.extra || [])])}* 🎨` : `¡Buena elección! Tu página va con *${elegida.nombre.replace(/^./, (c) => c.toLowerCase())}* 🎨`) : 'Va, el diseñador decide los colores de cada diseño 👍');
     return fin({ textos: [ok, ...m.textos], media: m.media });
   }
 
@@ -169,8 +256,17 @@ export async function atenderSeleccion({ brief = {}, assets = [], texto = '', nu
       sel.ronda_fuente = (sel.ronda_fuente || 0) + 1;
       return fin(await mandarFuentes(b, sel, deps));
     }
-    if (r.tipo === 'otro') return fin({ textos: [`Para seguir, respóndeme con la letra de la opción que más te guste (de la *A* a la *${fs.disenador}*). Si quieres ver otras, escribe *más*.`], media: [] });
     let elegida = null;
+    if (r.tipo === 'otro') {
+      const i = await deps.interpretar({ paso: 'fuente', texto, opciones: fs.opciones, logo: [] }).catch((err) => { console.error('seleccion interpretar', err?.message); return null; });
+      if (i?.accion === 'mas') { sel.ronda_fuente = (sel.ronda_fuente || 0) + 1; return fin(await mandarFuentes(b, sel, deps)); }
+      if (i?.accion === 'disenador') r.tipo = 'disenador';
+      else if (i?.accion === 'elegir' && fs.opciones.some((o) => o.letra === String(i.letra || '').toUpperCase())) { r.tipo = 'letra'; r.letra = String(i.letra).toUpperCase(); }
+      else {
+        const resp = String(i?.respuesta || '').trim() || 'No te entendí bien 🙏 ¿Cuál de las letras te gusta más?';
+        return fin({ textos: [`${resp}\n\nPuedes responderme con la letra (de la *A* a la *${fs.disenador}*) o escribir *más* para ver otras.`], media: [] });
+      }
+    }
     if (r.tipo === 'letra') elegida = fs.opciones.find((o) => o.letra === r.letra);
     if (r.tipo === 'recomendada') elegida = fs.opciones.find((o) => o.letra === fs.recomendada);
     b = conMarca(b, { tipografia_elegida: elegida ? { titulos: elegida.titulos, cuerpo: elegida.cuerpo, estilo: elegida.estilo } : { disenador: true } });
