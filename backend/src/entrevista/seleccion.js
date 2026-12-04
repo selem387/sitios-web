@@ -63,8 +63,9 @@ async function coloresDeLogo(url) {
 const SISTEMA_LIBRE = `Eres Ari, asistente que ayuda a un dueño de negocio a crear su página web. Estás en el paso de elegir {QUE}.
 Ya le mostraste opciones con letra. El cliente escribió algo que no es solo una letra: entiende qué quiere y decide.
 Acciones:
-- "elegir": elige claramente una opción existente (pon "letra").
-- "mas": quiere ver otras opciones.
+- "elegir": SOLO si dice claramente que se queda con una opción (pon "letra"). Pedir verla, mostrarla o repetirla NO es elegir.
+- "mostrar": quiere volver a ver las opciones (de nuevo, las primeras, las de antes, la primera imagen).
+- "mas": quiere ver otras opciones nuevas.
 - "disenador": quiere que lo decida el diseñador.
 {AJUSTAR}- "responder": pregunta algo, duda o no se entiende: contesta breve y vuelve a invitarlo a elegir.
 "respuesta": mensaje para el cliente en español de México, de tú, cálido y corto (1 a 3 frases), sin tecnicismos ni códigos hex, sin decir "anotado". Si eliges "ajustar", di en una frase qué cambiaste (con nombres de colores) y pregúntale si así le gusta.
@@ -74,7 +75,7 @@ const AJUSTAR = `- "ajustar": pide cambiar colores (quitar, agregar, cambiar uno
 const ESQUEMA_LIBRE = {
   type: 'object', required: ['accion', 'respuesta'],
   properties: {
-    accion: { type: 'string', enum: ['elegir', 'mas', 'disenador', 'ajustar', 'responder'] },
+    accion: { type: 'string', enum: ['elegir', 'mostrar', 'mas', 'disenador', 'ajustar', 'responder'] },
     letra: { type: 'string' },
     respuesta: { type: 'string' },
     colores: { type: 'object', properties: { marca: { type: 'string' }, acento: { type: 'string' }, fondo: { type: 'string' }, texto: { type: 'string' }, extra: { type: 'array', items: { type: 'string' } } } },
@@ -99,6 +100,19 @@ export const pideSoloLogo = (t) => {
   const s = sinAcentos(t);
   return /\blogo\b/.test(s) && /\b(solo|solamente|unicamente|estrictamente|exactamente|nada mas|puros?|tal cual|mismos|iguales)\b/.test(s);
 };
+/** "Muéstrame de nuevo las paletas / la primera opción / las de antes": volver a mandar la primera imagen. */
+export const pideVerDeNuevo = (t) => {
+  const s = sinAcentos(t);
+  return /\b(muestra|muestrame|ensena|ensename|manda|mandame|pasame|vuelve|ver|verlas|repite|repiteme)\b/.test(s)
+    && /\b(de nuevo|otra vez|nuevamente|primera|primer|primeras|anterior|anteriores|de antes|las del principio)\b/.test(s);
+};
+/** Habla de colores o paletas (estando en el paso de la letra): regresa al paso de colores. */
+const hablaDeColores = (t) => /\b(paleta|paletas|color|colores|logo)\b/.test(sinAcentos(t));
+/** Imagen nueva que, durante la elección de colores o letra, es su logo (la manda sola, dice "logo" o ya viene como logo). */
+function logoNuevo(nuevosAssets = [], texto = '') {
+  const imgs = nuevosAssets.filter((a) => !['documento', 'video'].includes(a.tipo) && /^https?:/.test(a.url || ''));
+  return imgs.find((a) => a.tipo === 'logo') || (imgs.length === 1 && (!String(texto).trim() || /\blogo/.test(sinAcentos(texto))) ? imgs[0] : null);
+}
 const esAfirmativa = (t) => /^(si|sip|simon|va|ok|okey|dale|claro|perfecto|me gusta|me encanta|asi|asi esta bien|asi me gusta|esa|esta bien|de acuerdo|listo|a)\b/.test(sinAcentos(t).replace(/[^a-z ]/g, ' ').trim());
 const esHex = (c) => /^#[0-9a-f]{6}$/i.test(String(c || ''));
 /** Colores que propuso el modelo, validados: hex reales, fondo claro y texto legible. */
@@ -121,6 +135,14 @@ const minus = (s) => String(s || '').replace(/^./, (c) => c.toLowerCase()).repla
 const PIDE_LOGO = 'Antes de seguir, vamos a definir los colores y la letra de tu página 🎨\n\n¿Tienes logotipo? Mándamelo por aquí y lo uso para proponerte colores que combinen con tu marca. Si no tienes, dime y te muestro opciones pensadas para tu giro.';
 
 /** Mensaje y media de la cuadrícula de paletas de la ronda actual. */
+/** Regresa al paso de colores y manda otra vez la primera imagen de paletas; deshace la paleta elegida. */
+async function volverAPaletas(b, sel, deps, previo = []) {
+  sel.paso = 'paleta'; sel.ronda_paleta = 0; sel.paletas_mostradas = [];
+  delete sel.paletas;
+  const m = await mandarPaletas(b, sel, deps);
+  return { textos: [...previo, ...m.textos], media: m.media };
+}
+
 export async function mandarPaletas(b, sel, deps = DEPS) {
   const p = opcionesPaleta({ brief: b, coloresLogo: sel.logo_colores || [], ronda: sel.ronda_paleta || 0, mostradas: sel.paletas_mostradas || [] });
   if (!p.opciones.length) {
@@ -198,6 +220,17 @@ export async function atenderSeleccion({ brief = {}, assets = [], texto = '', nu
     return fin({ textos: [...previo, ...m.textos], media: m.media });
   }
 
+  // 3-dic-2026 (caso Tacuara): si manda su logo de nuevo mientras elige colores o letra, se vuelven a sacar sus colores
+  // y se le manda otra vez la primera imagen de paletas (la A con los colores de su logo). Antes Ari solo contestaba texto.
+  if (sel.paso === 'paleta' || sel.paso === 'fuente') {
+    const nl = logoNuevo(nuevosAssets, texto);
+    if (nl) {
+      if (nl.tipo !== 'logo') assetsPatch.push({ clave: nl.clave, tipo: 'logo' });
+      sel.logo_colores = await deps.coloresLogo(nl.url).catch(() => sel.logo_colores || []);
+      b = conMarca(b, { paleta_elegida: undefined }); return fin(await volverAPaletas(b, sel, deps, ['¡Gracias por tu logo! 🙌']));
+    }
+  }
+
   // 2) Paleta
   if (sel.paso === 'paleta') {
     const ps = sel.paletas || { opciones: [] };
@@ -208,6 +241,7 @@ export async function atenderSeleccion({ brief = {}, assets = [], texto = '', nu
       sel.ronda_paleta = (sel.ronda_paleta || 0) + 1;
       return fin(await mandarPaletas(b, sel, deps));
     }
+    if (r.tipo === 'otro' && pideVerDeNuevo(texto)) { b = conMarca(b, { paleta_elegida: undefined }); return fin(await volverAPaletas(b, sel, deps)); }
     let elegida = null;
     let ok = null;
     // Paleta ajustada a su pedido y mostrada para confirmar: "sí" la elige.
@@ -222,6 +256,7 @@ export async function atenderSeleccion({ brief = {}, assets = [], texto = '', nu
     if (!elegida && r.tipo === 'otro') {
       const i = await deps.interpretar({ paso: 'paleta', texto, opciones: ps.opciones, logo: sel.logo_colores || [] }).catch((err) => { console.error('seleccion interpretar', err?.message); return null; });
       if (i?.accion === 'mas') { sel.ronda_paleta = (sel.ronda_paleta || 0) + 1; return fin(await mandarPaletas(b, sel, deps)); }
+      if (i?.accion === 'mostrar') { b = conMarca(b, { paleta_elegida: undefined }); return fin(await volverAPaletas(b, sel, deps)); }
       if (i?.accion === 'disenador') r.tipo = 'disenador';
       else if (i?.accion === 'elegir' && ps.opciones.some((o) => o.letra === String(i.letra || '').toUpperCase())) elegida = ps.opciones.find((o) => o.letra === String(i.letra).toUpperCase());
       else if (i?.accion === 'ajustar') {
@@ -257,9 +292,11 @@ export async function atenderSeleccion({ brief = {}, assets = [], texto = '', nu
       return fin(await mandarFuentes(b, sel, deps));
     }
     let elegida = null;
+    if (r.tipo === 'otro' && hablaDeColores(texto)) { b = conMarca(b, { paleta_elegida: undefined }); return fin(await volverAPaletas(b, sel, deps, ['Va, regresamos a los colores 🎨'])); }
     if (r.tipo === 'otro') {
       const i = await deps.interpretar({ paso: 'fuente', texto, opciones: fs.opciones, logo: [] }).catch((err) => { console.error('seleccion interpretar', err?.message); return null; });
       if (i?.accion === 'mas') { sel.ronda_fuente = (sel.ronda_fuente || 0) + 1; return fin(await mandarFuentes(b, sel, deps)); }
+      if (i?.accion === 'mostrar') { sel.ronda_fuente = 0; sel.fuentes_mostradas = []; return fin(await mandarFuentes(b, sel, deps)); }
       if (i?.accion === 'disenador') r.tipo = 'disenador';
       else if (i?.accion === 'elegir' && fs.opciones.some((o) => o.letra === String(i.letra || '').toUpperCase())) { r.tipo = 'letra'; r.letra = String(i.letra).toUpperCase(); }
       else {
