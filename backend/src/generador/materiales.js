@@ -183,7 +183,10 @@ export function siluetaPorBrillo(data, W, H, Lbg) {
   return sharp(data, { raw: { width: W, height: H, channels: 4 } }).trim().png().toBuffer();
 }
 
-export async function fondoTransparente(buf) {
+// huecos (3-dic-2026, caso Tacuara: "quita el blanco del círculo interior de la a"): además del fondo conectado al borde,
+// se vuelven transparentes los huecos cerrados del color del fondo (el interior de la a, la o, etc.). Solo cuando el
+// cliente lo pide: por omisión se respetan, porque a veces son detalles del dibujo.
+export async function fondoTransparente(buf, { huecos = false } = {}) {
   const { data, info } = await sharp(buf).ensureAlpha().raw().toBuffer({ resolveWithObject: true });
   const W = info.width, H = info.height;
   const cuenta = new Map(); let mejor = null;
@@ -216,6 +219,7 @@ export async function fondoTransparente(buf) {
   };
   const visto = new Uint8Array(W * H), pila = [];
   for (const [x, y] of borde) { const i = y * W + x; if (!visto[i] && dist(i * 4) < 60) { visto[i] = 1; pila.push(i); } }
+  if (huecos) for (let i = 0; i < W * H; i++) if (!visto[i] && data[i * 4 + 3] > 0 && dist(i * 4) < 28) { visto[i] = 1; pila.push(i); }
   const orilla = [];
   while (pila.length) {
     const i = pila.pop(), k = i * 4, d = dist(k);
@@ -377,6 +381,42 @@ async function tonoLogo(buf) {
   }
   if (!n) return { tono: 'oscuro', mono: true, opaco: 0 };
   return { tono: L / n > 0.6 ? 'claro' : 'oscuro', mono: S / n < 0.15, opaco: n };
+}
+
+/** ¿Pide quitar el blanco/fondo de adentro de las letras del logo? (3-dic-2026, caso Tacuara) */
+export const pideLogoSinHuecos = (texto = '') => /logo/i.test(texto)
+  && /blanc|fondo|relleno|hueco|interior|adentro|dentro|c[ií]rculo|transparen/i.test(texto)
+  && /quit|elimin|borr|sin\s|transparen|saca/i.test(texto);
+
+/**
+ * Rehace el logo del cliente con los huecos interiores transparentes y lo escribe EN EL MISMO ARCHIVO (misma URL), así
+ * se actualiza al instante en sus propuestas y en su página. Deja una copia del anterior (.antes.png) para regresarlo.
+ * → cuántos logos se actualizaron.
+ */
+export async function logoSinHuecos(entrevistaId) {
+  const assets = await db.assetsDe(entrevistaId).catch(() => []);
+  let n = 0;
+  for (const a of assets) {
+    const lg = a.analisis?.logo, cj = a.analisis?.logo_caja;
+    const m = String(lg?.url || '').match(/\/chat\/archivos\/([\w-]+\.png)$/);
+    if (!m || !cj || !a.url) continue;
+    try {
+      const original = await descargar(a.url);
+      const meta = await sharp(original).rotate().metadata();
+      const giro = (meta.orientation || 1) >= 5;
+      const W = giro ? meta.height : meta.width, H = giro ? meta.width : meta.height;
+      const area = caja(cj, W, H);
+      if (!area) continue;
+      const buf = await fondoTransparente(await recortar(original, area), { huecos: true });
+      const destino = path.join(DIR, m[1]);
+      const respaldo = destino.replace(/\.png$/, '.antes.png');
+      await fs.access(respaldo).catch(() => fs.copyFile(destino, respaldo).catch(() => {}));
+      await fs.writeFile(destino, buf);
+      n++;
+    } catch (err) { console.error('[materiales] logoSinHuecos', a.id, err.message); }
+  }
+  if (n) await db.evento(entrevistaId, 'logo_sin_huecos', { logos: n }).catch(() => {});
+  return n;
 }
 
 /** Logo de un solo color pintado del color dado (conserva la transparencia). Se guarda una vez por color. */

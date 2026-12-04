@@ -11,7 +11,7 @@ import { ilustrativasActivas } from '../generador/ilustrativas.js';
 import { reconstruirReferencia } from '../generador/reconstruir.js';
 import { guardarCandidata } from '../generador/plantillas_ref.js';
 import { revisarYCorregir } from '../generador/revision_visual.js';
-import { coloresDePalabras } from '../generador/materiales.js';
+import { coloresDePalabras, pideLogoSinHuecos, logoSinHuecos } from '../generador/materiales.js';
 import * as db from './db.js';
 import { pedirJSON } from './claude.js';
 import { estudiarReferencias } from './referencias.js';
@@ -266,15 +266,53 @@ export async function mostrar(e, brief, mat, { ronda = 0, excluir = [] } = {}) {
   // Plantilla candidata para otros clientes del giro (decisión 5): se guarda y se avisa a Sebastián por Telegram.
   const s = opciones.find((o) => o.letra === 'S');
   if (s && ref.plano_ref && ref.plano_ref !== prev.plano_ref) guardarCandidata({ giro: brief.negocio?.arquetipo || 'generico', subtipo: brief.negocio?.subtipo_resuelto || brief.negocio?.subtipo || null, plano: ref.plano_ref.plano, urlOrigen: ref.plano_ref.url, urlMuestra: s.url, entrevistaId: e?.id, parecido: ref.plano_ref.parecido, negocio: brief.negocio?.nombre }).catch(() => {});
-  return { propuestas: { ...prev, estado: 'mostradas', token: r.token, opciones, textos, mapa: r.mapa, relleno: r.relleno || null, plano_ref: ref.plano_ref || r.plano_ref || null, referencia_fallo: ref.fallo || prev.referencia_fallo || null, referencias_fallidas: ref.fallidas || prev.referencias_fallidas || [], ronda: mejor.ronda, asesor_color: r.asesor?.hallazgos || [], usados: [...(prev.usados || []), r.token] }, salida: mensajeOpciones({ opciones, asesor: r.asesor, relleno: r.relleno, referencia: { ...ref, sale: opciones.some((o) => o.letra === 'S' && ref.plano_ref) } }, brief, mat, mejor.ronda) };
+  // Rondas anteriores (3-dic-2026, caso Tacuara): se guardan para que el cliente pueda regresar a una opción que ya vio
+  // ("me gustó la I") aunque después le hayamos mandado otras.
+  const anteriores = [...(prev.anteriores || []), prev.token && prev.opciones?.length ? { token: prev.token, ronda: prev.ronda || 0, opciones: prev.opciones, textos: prev.textos || null, mapa: prev.mapa || null, relleno: prev.relleno || null } : null].filter(Boolean).slice(-5);
+  return { propuestas: { ...prev, anteriores, estado: 'mostradas', token: r.token, opciones, textos, mapa: r.mapa, relleno: r.relleno || null, plano_ref: ref.plano_ref || r.plano_ref || null, referencia_fallo: ref.fallo || prev.referencia_fallo || null, referencias_fallidas: ref.fallidas || prev.referencias_fallidas || [], ronda: mejor.ronda, asesor_color: r.asesor?.hallazgos || [], usados: [...(prev.usados || []), r.token] }, salida: mensajeOpciones({ opciones, asesor: r.asesor, relleno: r.relleno, referencia: { ...ref, sale: opciones.some((o) => o.letra === 'S' && ref.plano_ref) } }, brief, mat, mejor.ronda) };
 }
 
 /**
  * Se llama ANTES del turno de Ari cuando hay propuestas pendientes. Devuelve
  * {responder:{textos, media}, brief, seguirConAri:boolean}.
  */
-export async function atenderPropuestas(e, brief, { texto = '', huboMedia = false, clavesNuevas = [], forzar = false }) {
-  const p = brief.marca?.propuestas || {};
+export async function atenderPropuestas(e, brief, args = {}) {
+  // Logo sin el blanco de adentro de las letras (3-dic-2026, caso Tacuara: se pidió junto con elegir y se omitió).
+  // Se hace aquí, antes de todo, porque ni las propuestas ni el editor de la página pueden tocar el archivo del logo.
+  const est = brief?.marca?.propuestas?.estado;
+  let logoListo = false;
+  if (e?.id && ['mostradas', 'rechazadas', 'elegida'].includes(est) && pideLogoSinHuecos(args.texto || '')) logoListo = (await logoSinHuecos(e.id).catch(() => 0)) > 0;
+  const r = await atenderBase(e, brief, args);
+  if (!logoListo) return r;
+  const aviso = 'Ya le quité el blanco de adentro de las letras a tu logo ✅ (si no lo ves, recarga la página).';
+  return { ...r, responder: { ...(r.responder || {}), textos: [aviso, ...(r.responder?.textos || [])] } };
+}
+
+/**
+ * Opción de una ronda anterior (3-dic-2026, caso Tacuara: eligió la I con cambios, le llegaron 4 nuevas y al volver a
+ * pedir la I Ari dijo "ya no está disponible"). Busca en las rondas guardadas y, para propuestas de antes de guardarlas,
+ * en las ligas que Ari mandó por el chat (solo tokens de este cliente).
+ * → {token, ronda, opciones, textos?, mapa?, relleno?} | null
+ */
+async function rondaConOpcion(e, p, letra) {
+  const tiene = (ops) => (ops || []).some((o) => (o.etiqueta || o.letra) === letra);
+  const g = [...(p.anteriores || [])].reverse().find((x) => x.token !== p.token && tiene(x.opciones));
+  if (g) return g;
+  const usados = new Set((p.usados || []).filter((t) => t !== p.token));
+  if (!usados.size || !e?.id) return null;
+  const ms = await db.ultimosMensajes(e.id, 300).catch(() => []);
+  for (const m of [...ms].reverse()) {
+    if (m.rol !== 'agente' || !m.contenido) continue;
+    const ops = [...m.contenido.matchAll(/\*([A-Z]{1,2})\* · ([^\n]+)\n(https?:\/\/\S+?\/p\/([A-Za-z0-9]{8,40})\/\1)\b/g)]
+      .filter((x) => usados.has(x[4])).map((x) => ({ etiqueta: x[1], letra: x[1], nombre: x[2].trim(), url: x[3], token: x[4] }));
+    const o = ops.find((x) => x.letra === letra);
+    if (o) return { token: o.token, ronda: null, opciones: ops.filter((x) => x.token === o.token).map(({ token, ...x }) => x) };
+  }
+  return null;
+}
+
+async function atenderBase(e, brief, { texto = '', huboMedia = false, clavesNuevas = [], forzar = false }) {
+  let p = brief.marca?.propuestas || {};
   if (p.estado === 'pendiente_material') {
     // Con elementos ilustrativos ya no se espera material: lo que falte va de ejemplo (decisión 4 del 18-nov-2026).
     const aceptar = ilustrativasActivas(brief) || NO_TENGO.test(texto) || (p.pedidos || 0) >= 2;
@@ -316,7 +354,12 @@ export async function atenderPropuestas(e, brief, { texto = '', huboMedia = fals
     const enEspera = (p.fotos_por_ubicar || []).length > 0 || p.esperando_fotos;
     let r = !clavesNuevas.length && !enEspera ? interpretarEleccion(texto) : null;
     // "En la A cambia el título por…", "me gusta la B pero agrega estas fotos": trae una letra pero pide un cambio.
-    if (r?.elegido && /agreg|a[ñn]ad|cambi|\bpon(er|le|las|los|me)?\b|quit|muev|mover|foto|imagen|color|t[ií]tulo|texto|secci[oó]n/i.test(texto)) r = null;
+    // Si nombra con gusto una letra (sin "no me gusta la …"), es elegir esa y aplicarle el cambio al elegirla (3-dic-2026,
+    // caso Tacuara: "me gusta la I, destaca más… y quita el blanco del logo" se tomó como "ninguna" y le llegaron 4 nuevas).
+    if (r?.elegido && /agreg|a[ñn]ad|cambi|\bpon(er|le|las|los|me)?\b|quit|muev|mover|foto|imagen|color|t[ií]tulo|texto|secci[oó]n|destac|resalt/i.test(texto)) {
+      const conGusto = /me gust|me encant|me quedo|elijo|escojo|prefiero|vamos con|me late|quiero la/i.test(texto) && !/no me (gust|convenc|encant|late)/i.test(texto);
+      r = conGusto ? { elegido: r.elegido, colores_de: r.colores_de || null, pendiente: { texto, claves: clavesNuevas } } : null;
+    }
     if (!r && !clavesNuevas.length && !enEspera && /reenv|no (me )?llegaron|ligas|links|enlaces/i.test(texto) && !/agreg|foto|imagen|cambi|pon/i.test(texto)) return reenviar();
     if (!r) {
       const m = await atenderMostradas(e, brief, p, { texto, clavesNuevas });
@@ -327,7 +370,7 @@ export async function atenderPropuestas(e, brief, { texto = '', huboMedia = fals
         const nb = m.dominio ? conDireccion(brief, m.dominio) : brief;
         return { responder: { textos: [`¡Con gusto! 🙌${m.dominio ? ` Anoté *${m.dominio}* como la dirección de tu página.` : ''} Primero dime cuál opción quieres publicar: ${disp.map((l) => `*${l}*`).join(', ')}.`] }, brief: nb, seguirConAri: false };
       }
-      if (m?.accion === 'elegir' && (p.opciones || []).some((o) => (o.etiqueta || o.letra) === m.letra)) r = { elegido: m.letra, colores_de: m.colores_de, pendiente: m.pendiente || null };
+      if (m?.accion === 'elegir' && m.letra) r = { elegido: m.letra, colores_de: m.colores_de, pendiente: m.pendiente || null };
       else if (m?.accion === 'ninguna') r = { ninguna: true };
       else if (!m) r = interpretarEleccion(texto); // sin IA: como antes
     }
@@ -335,11 +378,29 @@ export async function atenderPropuestas(e, brief, { texto = '', huboMedia = fals
     if (r.ninguna) {
       const nb = { ...brief, marca: { ...brief.marca, propuestas: { ...p, estado: 'rechazadas', rechazos: [...(p.rechazos || []), texto], comentarios_rechazo: [], preguntas_estilo: 0 } } };
       // Si en el mismo mensaje ya dijo qué no le gustó, se entiende de una vez; si no, se le pregunta exactamente qué.
-      if (huboMedia || texto.replace(/ningun[ao]?|no me gust\w*|no me convenc\w*|otras?|opciones|quiero|porfa(vor)?/gi, '').trim().split(/\s+/).filter((w) => w.length > 2).length >= 3) return atenderPropuestas(e, nb, { texto, huboMedia });
+      if (huboMedia || texto.replace(/ningun[ao]?|no me gust\w*|no me convenc\w*|otras?|opciones|quiero|porfa(vor)?/gi, '').trim().split(/\s+/).filter((w) => w.length > 2).length >= 3) return atenderBase(e, nb, { texto, huboMedia });
       return { responder: { textos: [PREGUNTA_RECHAZO] }, brief: { ...nb, marca: { ...nb.marca, propuestas: { ...nb.marca.propuestas, preguntas_estilo: 1, comentarios_rechazo: [texto] } } }, seguirConAri: false };
     }
-    const deLetra = (l) => (p.opciones || []).find((o) => (o.etiqueta || o.letra) === l) || null;
-    const elegida = deLetra(r.elegido);
+    let deLetra = (l) => (p.opciones || []).find((o) => (o.etiqueta || o.letra) === l) || null;
+    let elegida = deLetra(r.elegido);
+    // Letra de una ronda anterior: se regresa a esa ronda (sus ligas siguen vivas) y se elige; lo que pidió al rechazarla
+    // (y lo que pida ahora) se le aplica como cambio.
+    if (!elegida && r.elegido) {
+      const g = await rondaConOpcion(e, p, r.elegido);
+      if (g) {
+        const rech = [...(p.rechazos_previos || [])].reverse().find((x) => g.ronda == null || x.ronda === g.ronda);
+        const pedidoAntes = (rech?.comentarios || []).filter((x) => x && x.trim() && !/^\s*(ninguna?|no me gust\w*)\W*$/i.test(x));
+        const ahora = r.pendiente?.texto || (/agreg|cambi|quit|destac|resalt|pon|muev/i.test(texto) ? texto : '');
+        const pt = [...new Set([...pedidoAntes, ahora].filter(Boolean))].join('\n');
+        const actual = p.token && p.opciones?.length ? [{ token: p.token, ronda: p.ronda || 0, opciones: p.opciones, textos: p.textos || null, mapa: p.mapa || null, relleno: p.relleno || null }] : [];
+        p = { ...p, token: g.token, opciones: g.opciones, textos: g.textos || p.textos, mapa: g.mapa || p.mapa, relleno: g.relleno ?? p.relleno, ronda: g.ronda ?? p.ronda,
+          anteriores: [...(p.anteriores || []).filter((x) => x.token !== g.token), ...actual].slice(-5) };
+        if (pt || r.pendiente?.claves?.length) r = { ...r, pendiente: { texto: pt, claves: r.pendiente?.claves || clavesNuevas || [] } };
+        await db.evento(e.id, 'eleccion_ronda_anterior', { letra: r.elegido, token: g.token, pendiente: r.pendiente || null }).catch(() => {});
+        deLetra = (l) => (p.opciones || []).find((o) => (o.etiqueta || o.letra) === l) || null;
+        elegida = deLetra(r.elegido);
+      }
+    }
     // Letra que no está entre las opciones guardadas (p. ej. una que no pasó la revisión): no se truena ni se cicla;
     // se le dice cuáles tiene disponibles, con sus ligas.
     if (!elegida) {
@@ -349,7 +410,7 @@ export async function atenderPropuestas(e, brief, { texto = '', huboMedia = fals
     }
     const colores = r.colores_de ? deLetra(r.colores_de) : null;
     const pendiente = r.pendiente || p.cambio_pendiente || null;
-    const nb = { ...brief, marca: { ...brief.marca, estilo: elegida.estilo, propuestas: { ...p, estado: 'elegida', elegido: r.elegido, colores_de: colores ? r.colores_de : null, comentario: texto, cambio_pendiente: null } } };
+    const nb = { ...brief, marca: { ...brief.marca, estilo: elegida.estilo || brief.marca?.estilo, propuestas: { ...p, estado: 'elegida', elegido: r.elegido, colores_de: colores ? r.colores_de : null, comentario: texto, cambio_pendiente: null } } };
     // Desde que elige, su página se arma desde la base (datos) con el diseño de su opción, y lo visual lo ajusta la IA.
     const sv = await asegurarSitioVivo(e, nb);
     if (sv && (pendiente?.texto || pendiente?.claves?.length)) {
