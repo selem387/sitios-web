@@ -99,11 +99,11 @@ async function entender(e, brief, p, { texto, nuevas, fotos, secciones, elegida 
   const fotosTxt = fotos.map((a) => `- ${a.clave}${nuevas.includes(a.clave) ? ` (NUEVA #${nuevas.indexOf(a.clave) + 1} de este mensaje)` : (p.fotos_por_ubicar || []).includes(a.clave) ? ' (mandada antes, SIN SECCIÓN todavía)' : ''} · sección: ${ub[a.clave] || 'automática'} · ${String(a.descripcion_ia || a.nota || '').slice(0, 160)}`).join('\n');
   const secTxt = Object.entries(secciones).map(([k, v]) => `${k} = «${v}»`).join(', ');
   const r = await pedirJSON({
-    system: `Eres Ari, asistente que crea páginas web por chat para negocios pequeños en México. ${elegida ? `El cliente YA ELIGIÓ la opción ${elegida} y la entrevista sigue (le estás haciendo preguntas para completar su página). Puede estar contestando tu última pregunta o pidiendo un cambio a su página.` : 'El cliente está viendo sus 6 opciones de diseño (letras A a F) y te escribió.'} Decide qué quiere y conviértelo en acciones concretas. Siempre estás abierto a cualquier modificación.
+    system: `Eres Ari, asistente que crea páginas web por chat para negocios pequeños en México. ${elegida ? `El cliente YA ELIGIÓ la opción ${elegida} y la entrevista sigue (le estás haciendo preguntas para completar su página). Puede estar contestando tu última pregunta o pidiendo un cambio a su página.` : `El cliente está viendo sus ${(p.opciones || []).length || 6} opciones de diseño (${(p.opciones || []).map((o) => `${o.etiqueta || o.letra} = ${o.nombre}`).join(', ') || 'letras A a F'}) y te escribió.`} Decide qué quiere y conviértelo en acciones concretas. Siempre estás abierto a cualquier modificación.
 Intenciones:${elegida ? `
 - "respuesta": contesta tu última pregunta de la entrevista (historia, equipo, cifras, garantía, testimonios, horario que le pediste, etc.) o platica, SIN pedir ningún cambio a la página. Si contesta algo y además pide un cambio, la intención es la del cambio.` : ''}
 - "elegir": ${elegida ? 'quiere cambiar su opción elegida por otra' : 'elige una opción'} (pon "letra" y, si pide mezcla, "colores_de"). SOLO si en su mensaje nombra la letra o la opción ("la A", "opción B", "la primera", "me quedo con la de foto grande"); un saludo, un "sí", "va" u "ok" sueltos NUNCA son elegir.
-- "ninguna": ninguna opción le gusta y quiere diseños distintos.
+- "ninguna": ninguna opción le gusta y quiere diseños distintos. Si dice que le gusta una opción (aunque pida cambios: destacar algo, quitar o cambiar algo, el logo), NO es "ninguna": es "elegir" esa letra.
 - "reenviar": quiere que le vuelvas a mandar las ligas.
 - "agregar_fotos": quiere agregar fotos pero aún no las manda. Si dijo dónde, pon "seccion_nuevas".
 - "ubicar_fotos": mandó fotos nuevas o dice dónde poner fotos que mandó (incluye las SIN SECCIÓN). Llena "ubicaciones" con CADA foto de la que se sepa la sección. Si mandó fotos nuevas sin decir dónde, deja "ubicaciones" vacío (se le preguntará). Si dice "tú decide", "donde quieras" o similar, usa sección "auto" para esas fotos. "la primera", "la segunda"… se refieren al número de NUEVA; "todas" son todas las nuevas o sin sección.
@@ -262,6 +262,11 @@ export async function atenderMostradas(e, brief, p, { texto = '', clavesNuevas =
   if (d.intencion === 'elegir' && !mencionaOpcion(texto, d.letra, (p.opciones || []).find((o) => (o.etiqueta || o.letra) === String(d.letra || '').toUpperCase())?.nombre)) { d.intencion = elegida ? 'respuesta' : 'pregunta'; d.respuesta = ''; } // en opciones: solo se le recuerda elegir
   if (elegida && d.intencion === 'respuesta' && !nuevas.length) return { accion: 'seguir' };
   if (d.intencion === 'elegir' && esLetra(d.letra || '', { i: true })) return { accion: 'elegir', letra: d.letra.toUpperCase(), colores_de: esLetra(d.colores_de || '', { i: true }) ? d.colores_de.toUpperCase() : null };
+  // Dice que le gusta una opción y pide cambios: es elegirla, nunca "ninguna" (3-dic-2026, caso Tacuara).
+  if (d.intencion === 'ninguna' && !elegida && /me gust|me encant|me quedo|elijo|prefiero|vamos con/i.test(texto) && !/no me (gust|convenc|encant)/i.test(texto)) {
+    const l = opcionNombrada(texto, p.opciones);
+    if (l) return { accion: 'elegir', letra: l, colores_de: null, pendiente: { texto, claves: clavesNuevas } };
+  }
   if (d.intencion === 'ninguna') return { accion: 'ninguna' };
   if (d.intencion === 'reenviar') return { accion: 'reenviar' };
   // Publicar en su dirección (26-nov-2026, Intiviso Lab: "quiero montarla en intiviso.com" se tomaba como un cambio a la
