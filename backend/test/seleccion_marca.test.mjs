@@ -159,3 +159,30 @@ test('coloresDe: devuelve los hex EXACTOS del logo (sin promedios)', async () =>
   const p = paletaDeLogo(cs, brief);
   assert.deepEqual([p.colores.marca, p.colores.acento, ...p.colores.extra].sort(), [...cs].sort());
 });
+
+test('logo reenviado, "muéstrame de nuevo" y volver a colores desde la letra (caso Tacuara 3-dic-2026)', async () => {
+  const llamadas = [];
+  const d = { ...deps, coloresLogo: async (u) => { llamadas.push(u); return u.includes('nuevo') ? ['#1D5B20', '#0894CF', '#D50518', '#F9BF17'] : ['#1D5B20']; },
+    interpretar: async () => ({ accion: 'elegir', letra: 'A', respuesta: '' }) };
+  let r = await atenderSeleccion({ brief, assets: [], inicio: true }, d);
+  r = await atenderSeleccion({ brief: r.brief, assets: [], nuevosAssets: [{ clave: 'a1', tipo: 'foto_otro', url: 'https://x/logo.png' }] }, d);
+  r = await atenderSeleccion({ brief: r.brief, assets: [{ tipo: 'logo' }], texto: 'más' }, d);
+  assert.equal(r.brief.marca.seleccion.ronda_paleta, 1);
+  // Manda otra vez su logo: se recalculan los colores y vuelve la primera imagen con la A de su logo.
+  r = await atenderSeleccion({ brief: r.brief, assets: [{ tipo: 'logo' }], nuevosAssets: [{ clave: 'a2', tipo: 'foto_otro', url: 'https://x/logo-nuevo.png' }] }, d);
+  assert.equal(r.brief.marca.seleccion.ronda_paleta, 0);
+  assert.equal(r.brief.marca.seleccion.paletas.opciones[0].origen, 'logo');
+  assert.deepEqual(r.brief.marca.seleccion.logo_colores.length, 4);
+  assert.match(r.textos[0], /logo/);
+  assert.equal(r.media.length, 1);
+  // "muéstrame la primer opción de paletas de nuevo" NO elige: vuelve a mandar la imagen.
+  r = await atenderSeleccion({ brief: r.brief, assets: [{ tipo: 'logo' }], texto: 'muestrame la primer opcion de paletas de nuevo' }, d);
+  assert.equal(r.brief.marca.seleccion.paso, 'paleta');
+  assert.equal(r.media.length, 1);
+  // Elige la B, pasa a letras y desde ahí pide los colores otra vez: regresa a paletas sin paleta elegida.
+  r = await atenderSeleccion({ brief: r.brief, assets: [{ tipo: 'logo' }], texto: 'B' }, d);
+  assert.equal(r.brief.marca.seleccion.paso, 'fuente');
+  r = await atenderSeleccion({ brief: r.brief, assets: [{ tipo: 'logo' }], texto: 'quiero cambiar los colores' }, d);
+  assert.equal(r.brief.marca.seleccion.paso, 'paleta');
+  assert.equal(r.brief.marca.paleta_elegida, undefined);
+});
