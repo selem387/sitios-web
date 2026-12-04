@@ -1,6 +1,6 @@
 // Ari: conduce la entrevista por mensajes (mismo contrato que creador_video/entrevista).
 import { coloresDePalabras } from '../generador/materiales.js';
-import { atenderSeleccion, seleccionEnCurso, seleccionAplica, inferirArquetipo } from './seleccion.js';
+import { atenderSeleccion, seleccionEnCurso, seleccionAplica, inferirArquetipo, mandarFuentes } from './seleccion.js';
 import { contextoColorParaAri } from '../generador/asesor_color.js';
 import { paresTipograficos } from '../generador/fuentes.js';
 import crypto from 'node:crypto';
@@ -105,6 +105,8 @@ async function cambioDeMarca(e, texto = '', { conMedia = false } = {}) {
   const R = await import('./reseleccion.js');
   const b0 = e.brief || {};
   const activa = R.reseleccionActiva(b0);
+  // Mientras dura la elección inicial de colores y letra, la lleva seleccion.js (también "cambiar los colores").
+  if (!activa && seleccionEnCurso(b0)) return null;
   const tipo = !activa && !conMedia ? R.pideGeneral(texto) : null;
   if (!activa && !tipo) return null;
   if (!activa && !b0.marca?.propuestas?.opciones?.length && !b0.marca?.paleta_elegida) return null; // al inicio lo lleva seleccion.js
@@ -142,8 +144,18 @@ async function cambioDeMarca(e, texto = '', { conMedia = false } = {}) {
     await guardar(rr.brief);
     return { textos: rr.textos };
   }
+  // 3-dic-2026 (caso Tacuara): antes solo confirmaba y se quedaba callado. Ahora sigue: si faltaba la letra se la muestra;
+  // si no, Ari continúa con lo siguiente pendiente de la entrevista.
+  const listo = `Listo ✅ ${R.resumenEleccion(el).replace(/^Ya tienen/, 'Tus opciones van a tener')}`;
+  if (seleccionEnCurso(nb) && nb.marca.seleccion?.paso === 'fuente') {
+    const sel = { ...nb.marca.seleccion };
+    const m = await mandarFuentes(nb, sel);
+    nb = { ...nb, marca: { ...nb.marca, seleccion: sel } };
+    await guardar(nb);
+    return { textos: [listo, ...m.textos], media: m.media };
+  }
   await guardar(nb);
-  return { textos: [`Listo ✅ ${R.resumenEleccion(el).replace(/^Ya tienen/, 'Tus opciones van a tener')}`] };
+  return { textos: [listo], seguir: !seleccionEnCurso(nb) };
 }
 
 async function respuestaPostCierre(u, texto = '', media = []) {
@@ -523,11 +535,13 @@ export async function procesarMensaje(b) {
     return r;
   };
   const prefijo = [];
+  let siguioTrasMarca = false;
   // Pedido general de colores o letra: se vuelven a mostrar las imágenes para elegir (24-nov-2026).
   if (!nueva && texto !== undefined) {
     try {
       const cm = await cambioDeMarca(e, texto, { conMedia: nuevosAssets.length > 0 });
-      if (cm) return responderConMedia(cm.textos, cm.media || []);
+      if (cm?.seguir) { prefijo.push(...cm.textos); siguioTrasMarca = true; }
+      else if (cm) return responderConMedia(cm.textos, cm.media || []);
     } catch (err) {
       console.error('cambio de marca', err);
       await db.evento(e.id, 'reseleccion_error', { error: String(err?.message || err).slice(0, 300) }).catch(() => {});
@@ -549,7 +563,7 @@ export async function procesarMensaje(b) {
   }
 
   // Dirección de la página (B10): opciones, a nombre de quién, condiciones, pago, "listo". Se atiende antes que Ari.
-  let notaAri = null;
+  let notaAri = siguioTrasMarca ? 'EL CLIENTE ACABA DE CAMBIAR SUS COLORES O SU LETRA (ya se le confirmó en otro mensaje): no lo comentes ni preguntes por colores, letra o estilo; sigue directo con lo siguiente que falte de REVISIÓN DE REQUISITOS.' : null;
   if (!nueva && texto && (dominioEnCurso(e.brief) || quiereRetomar(e.brief, texto))) {
     try {
       const r = dominioEnCurso(e.brief) ? await atenderDominio(e, e.brief || {}, texto) : await retomarDominio(e, e.brief || {});
