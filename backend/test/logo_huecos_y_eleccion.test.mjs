@@ -32,3 +32,9 @@ test('detecta el pedido de quitar el blanco de adentro del logo', () => {
   assert.equal(pideLogoSinHuecos('me gusta la I'), false);
   assert.equal(pideLogoSinHuecos('pon el logo más grande'), false);
 });
+
+import { sinPedidoLogo } from '../src/generador/materiales.js';
+test('quita del pedido solo las partes del logo', () => {
+  assert.equal(sinPedidoLogo('me gustaria destacar mas como transformamos los espacios, por favor tambien quita el blanco del circulo interior de la letra a del logo de tacuara'), 'me gustaria destacar mas como transformamos los espacios');
+  assert.equal(sinPedidoLogo('quita el blanco del logo'), '');
+});

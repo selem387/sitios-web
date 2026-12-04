@@ -11,7 +11,7 @@ import { ilustrativasActivas } from '../generador/ilustrativas.js';
 import { reconstruirReferencia } from '../generador/reconstruir.js';
 import { guardarCandidata } from '../generador/plantillas_ref.js';
 import { revisarYCorregir } from '../generador/revision_visual.js';
-import { coloresDePalabras, pideLogoSinHuecos, logoSinHuecos } from '../generador/materiales.js';
+import { coloresDePalabras, pideLogoSinHuecos, logoSinHuecos, sinPedidoLogo } from '../generador/materiales.js';
 import * as db from './db.js';
 import { pedirJSON } from './claude.js';
 import { estudiarReferencias } from './referencias.js';
@@ -280,10 +280,10 @@ export async function atenderPropuestas(e, brief, args = {}) {
   // Logo sin el blanco de adentro de las letras (3-dic-2026, caso Tacuara: se pidió junto con elegir y se omitió).
   // Se hace aquí, antes de todo, porque ni las propuestas ni el editor de la página pueden tocar el archivo del logo.
   const est = brief?.marca?.propuestas?.estado;
-  let logoListo = false;
-  if (e?.id && ['mostradas', 'rechazadas', 'elegida'].includes(est) && pideLogoSinHuecos(args.texto || '')) logoListo = (await logoSinHuecos(e.id).catch(() => 0)) > 0;
-  const r = await atenderBase(e, brief, args);
-  if (!logoListo) return r;
+  const ctx = { logo: false };
+  if (e?.id && ['mostradas', 'rechazadas', 'elegida'].includes(est) && pideLogoSinHuecos(args.texto || '')) ctx.logo = (await logoSinHuecos(e.id).catch(() => 0)) > 0;
+  const r = await atenderBase(e, brief, { ...args, ctx });
+  if (!ctx.logo) return r;
   const aviso = 'Ya le quité el blanco de adentro de las letras a tu logo ✅ (si no lo ves, recarga la página).';
   return { ...r, responder: { ...(r.responder || {}), textos: [aviso, ...(r.responder?.textos || [])] } };
 }
@@ -311,7 +311,7 @@ async function rondaConOpcion(e, p, letra) {
   return null;
 }
 
-async function atenderBase(e, brief, { texto = '', huboMedia = false, clavesNuevas = [], forzar = false }) {
+async function atenderBase(e, brief, { texto = '', huboMedia = false, clavesNuevas = [], forzar = false, ctx = { logo: false } }) {
   let p = brief.marca?.propuestas || {};
   if (p.estado === 'pendiente_material') {
     // Con elementos ilustrativos ya no se espera material: lo que falte va de ejemplo (decisión 4 del 18-nov-2026).
@@ -378,7 +378,7 @@ async function atenderBase(e, brief, { texto = '', huboMedia = false, clavesNuev
     if (r.ninguna) {
       const nb = { ...brief, marca: { ...brief.marca, propuestas: { ...p, estado: 'rechazadas', rechazos: [...(p.rechazos || []), texto], comentarios_rechazo: [], preguntas_estilo: 0 } } };
       // Si en el mismo mensaje ya dijo qué no le gustó, se entiende de una vez; si no, se le pregunta exactamente qué.
-      if (huboMedia || texto.replace(/ningun[ao]?|no me gust\w*|no me convenc\w*|otras?|opciones|quiero|porfa(vor)?/gi, '').trim().split(/\s+/).filter((w) => w.length > 2).length >= 3) return atenderBase(e, nb, { texto, huboMedia });
+      if (huboMedia || texto.replace(/ningun[ao]?|no me gust\w*|no me convenc\w*|otras?|opciones|quiero|porfa(vor)?/gi, '').trim().split(/\s+/).filter((w) => w.length > 2).length >= 3) return atenderBase(e, nb, { texto, huboMedia, ctx });
       return { responder: { textos: [PREGUNTA_RECHAZO] }, brief: { ...nb, marca: { ...nb.marca, propuestas: { ...nb.marca.propuestas, preguntas_estilo: 1, comentarios_rechazo: [texto] } } }, seguirConAri: false };
     }
     let deLetra = (l) => (p.opciones || []).find((o) => (o.etiqueta || o.letra) === l) || null;
@@ -413,11 +413,14 @@ async function atenderBase(e, brief, { texto = '', huboMedia = false, clavesNuev
     const nb = { ...brief, marca: { ...brief.marca, estilo: elegida.estilo || brief.marca?.estilo, propuestas: { ...p, estado: 'elegida', elegido: r.elegido, colores_de: colores ? r.colores_de : null, comentario: texto, cambio_pendiente: null } } };
     // Desde que elige, su página se arma desde la base (datos) con el diseño de su opción, y lo visual lo ajusta la IA.
     const sv = await asegurarSitioVivo(e, nb);
-    if (sv && (pendiente?.texto || pendiente?.claves?.length)) {
+    // El logo no lo puede tocar el editor de la página: se arregla aquí y se quita del pedido (3-dic-2026, caso Tacuara).
+    if (pideLogoSinHuecos(pendiente?.texto || '') && !ctx.logo) ctx.logo = (await logoSinHuecos(e.id).catch(() => 0)) > 0;
+    const ptxt = ctx.logo ? sinPedidoLogo(pendiente?.texto || '') : (pendiente?.texto || '');
+    if (sv && (ptxt || pendiente?.claves?.length)) {
       // Lo que pidió antes de elegir se aplica ahora a la opción elegida.
-      await clasificarImagenesPedido(e, pendiente.claves || [], { texto: pendiente.texto || '', urlPagina: elegida.url });
+      await clasificarImagenesPedido(e, pendiente.claves || [], { texto: ptxt, urlPagina: elegida.url });
       const { registrarPedido } = await import('./cambios.js');
-      await registrarPedido(e.id, { texto: pendiente.texto || '', media: pendiente.claves || [] });
+      await registrarPedido(e.id, { texto: ptxt, media: pendiente.claves || [], sinLogo: ctx.logo });
       await db.evento(e.id, 'cambio_pendiente_encolado', { letra: r.elegido, pendiente }).catch(() => {});
       return { responder: { textos: [`¡Perfecto! Vamos con la opción *${r.elegido}*. Ya le estoy aplicando los cambios que me pediste; en 1 o 2 minutos te mando aquí la liga para que los veas 👍`] }, brief: nb, seguirConAri: true };
     }
@@ -438,6 +441,26 @@ async function atenderBase(e, brief, { texto = '', huboMedia = false, clavesNuev
       const nb = { ...brief, marca: { ...brief.marca, propuestas: { ...p, elegido: fin, preguntando_final: false } } };
       await db.evento(e.id, 'version_final', { letra: fin, otras }).catch(() => {});
       return { responder: { textos: [`¡Listo! Tu página queda con la *${fin}* ✅ 👇\n${S.urlPublica(sv2, { previa: !sv2.url_publica && !sv2.dominio })}${otras.length ? `\n\nGuardo tus otras versiones (${otras.map((l) => `*${l}*`).join(', ')}) 30 días por si quieres regresar a alguna.` : ''}`] }, brief: nb, seguirConAri: true };
+    }
+    // Respuesta a una pregunta del editor de cambios (3-dic-2026, caso Tacuara): si lo último que dijo Ari fue esa
+    // pregunta, el mensaje va al editor. Antes la IA lo tomaba como respuesta de la entrevista y Ari seguía preguntando.
+    if (!fin) {
+      const preg = (await db.q(`SELECT plan->>'pregunta' AS pregunta, pedidos FROM cambios_sitio WHERE entrevista_id=$1 AND estado='preguntar' AND actualizado > now() - interval '2 days' ORDER BY id DESC LIMIT 1`, [e.id]).catch(() => ({ rows: [] }))).rows[0];
+      const ultAri = preg?.pregunta ? [...(await db.ultimosMensajes(e.id, 8).catch(() => []))].reverse().find((x) => x.rol === 'agente' && x.tipo !== 'imagen') : null;
+      if (ultAri && String(ultAri.contenido || '').includes(preg.pregunta.trim().slice(0, 60))) {
+        const todo = [...(preg.pedidos || []).map((x) => x.texto || ''), preg.pregunta, texto].join('\n');
+        if (pideLogoSinHuecos(todo) && /logo|genera|actual|s[ií]|hazlo|quit/i.test(texto) && !ctx.logo) ctx.logo = (await logoSinHuecos(e.id).catch(() => 0)) > 0;
+        const sv = await asegurarSitioVivo(e, brief);
+        if (sv) {
+          const { registrarPedido } = await import('./cambios.js');
+          const o = (p.opciones || []).find((x) => (x.etiqueta || x.letra) === activa);
+          if (clavesNuevas.length) await clasificarImagenesPedido(e, clavesNuevas, { texto, urlPagina: o?.url || '' });
+          const rp = await registrarPedido(e.id, { texto: ctx.logo ? sinPedidoLogo(texto) || texto : texto, media: clavesNuevas, sinLogo: ctx.logo });
+          await db.evento(e.id, 'respuesta_a_editor', { texto: texto.slice(0, 300), logo: ctx.logo }).catch(() => {});
+          const aviso = rp.enCurso ? 'Estoy terminando el cambio anterior 👍 enseguida sigo con esto y te aviso aquí.' : 'Va 👍 Ya lo estoy haciendo; en 1 o 2 minutos te mando aquí la liga para que lo veas.';
+          return { responder: { textos: [aviso] }, brief, seguirConAri: false };
+        }
+      }
     }
     const m = await atenderMostradas(e, brief, p, { texto, clavesNuevas, elegida: activa });
     if (m?.accion === 'elegir' && m.letra === activa && m.letra !== p.elegido) m.accion = 'seguir';
@@ -464,7 +487,7 @@ async function atenderBase(e, brief, { texto = '', huboMedia = false, clavesNuev
         const { registrarPedido } = await import('./cambios.js');
         const o = (p.opciones || []).find((x) => (x.etiqueta || x.letra) === p.elegido);
         if (m.accion === 'encolar') await clasificarImagenesPedido(e, clavesNuevas, { texto, urlPagina: o?.url || '' });
-        const rp = await registrarPedido(e.id, m.accion === 'encolar' ? { texto, media: clavesNuevas } : { texto: `la ${m.letra}`, media: [] });
+        const rp = await registrarPedido(e.id, m.accion === 'encolar' ? { texto: ctx.logo ? sinPedidoLogo(texto) : texto, media: clavesNuevas, sinLogo: ctx.logo } : { texto: `la ${m.letra}`, media: [] });
         const aviso = rp.enCurso ? 'Estoy terminando el cambio anterior 👍 enseguida hago este y te aviso aquí.' : !rp.nuevo ? 'Lo sumo al cambio que estoy haciendo 👍' : 'Ya lo estoy haciendo 👍 En 1 o 2 minutos te mando aquí la liga para que lo veas.';
         const q = await ultimaPregunta(e.id);
         return { responder: { textos: q ? [aviso, `Mientras, seguimos 👇\n\n${q}`] : [aviso] }, brief, seguirConAri: false };
