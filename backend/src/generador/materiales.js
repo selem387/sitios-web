@@ -388,6 +388,9 @@ export const pideLogoSinHuecos = (texto = '') => /logo/i.test(texto)
   && /blanc|fondo|relleno|hueco|interior|adentro|dentro|c[ií]rculo|transparen/i.test(texto)
   && /quit|elimin|borr|sin\s|transparen|saca/i.test(texto);
 
+/** Quita del pedido las partes que hablan del logo (ya se arreglaron aparte; el editor de la página no puede tocar el logo). */
+export const sinPedidoLogo = (texto = '') => String(texto).split(/\n|(?<=[.;!?])\s+|,\s*/).filter((x) => x.trim() && !/logo/i.test(x)).join(', ').trim();
+
 /**
  * Rehace el logo del cliente con los huecos interiores transparentes y lo escribe EN EL MISMO ARCHIVO (misma URL), así
  * se actualiza al instante en sus propuestas y en su página. Deja una copia del anterior (.antes.png) para regresarlo.

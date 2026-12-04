@@ -84,8 +84,19 @@ function sinRepetidos(pedidos) {
 }
 
 /** Suma un pedido del cliente. Devuelve {nuevo, enCurso} para que Ari conteste acorde. */
-export async function registrarPedido(entrevistaId, { texto = '', media = [] }) {
+export async function registrarPedido(entrevistaId, { texto = '', media = [], sinLogo = false }) {
   await migrar();
+  // sinLogo (3-dic-2026, caso Tacuara): el logo ya se arregló aparte; se quita de este pedido y de los que arrastra,
+  // porque el editor no puede tocar el archivo del logo y volvía a preguntar por él.
+  if (sinLogo) {
+    const { sinPedidoLogo } = await import('../generador/materiales.js');
+    texto = sinPedidoLogo(texto);
+    const pend = (await q(`SELECT id, pedidos FROM cambios_sitio WHERE entrevista_id=$1 AND estado IN ('pendiente','preguntar') ORDER BY id DESC LIMIT 1`, [entrevistaId]).catch(() => ({ rows: [] }))).rows[0];
+    if (pend) {
+      const limpios = (pend.pedidos || []).map((x) => ({ ...x, texto: /logo/i.test(x.texto || '') ? sinPedidoLogo(x.texto) : x.texto }));
+      await q(`UPDATE cambios_sitio SET pedidos=$2::jsonb WHERE id=$1`, [pend.id, JSON.stringify(limpios)]).catch(() => {});
+    }
+  }
   const pedido = [{ texto: String(texto || '').slice(0, 2000), media, t: new Date().toISOString() }];
   const enCurso = (await q(`SELECT 1 FROM cambios_sitio WHERE entrevista_id=$1 AND estado='aplicando' LIMIT 1`, [entrevistaId])).rowCount > 0;
   const upd = await q(`UPDATE cambios_sitio SET pedidos = pedidos || $2::jsonb, aplicar_en = now() + make_interval(secs => $3), actualizado = now()
@@ -96,7 +107,8 @@ export async function registrarPedido(entrevistaId, { texto = '', media = [] }) 
   const preg = (await q(`UPDATE cambios_sitio SET estado='contestada', actualizado=now()
                          WHERE id = (SELECT id FROM cambios_sitio WHERE entrevista_id=$1 AND estado='preguntar' AND actualizado > now() - interval '2 days' ORDER BY id DESC LIMIT 1)
                          RETURNING pedidos, plan`, [entrevistaId])).rows[0];
-  const previos = preg ? [...preg.pedidos, { texto: `(Ari preguntó: ${preg.plan?.pregunta || ''})`, media: [], t: null }] : [];
+  const pregTxt = sinLogo ? (await import('../generador/materiales.js')).sinPedidoLogo(preg?.plan?.pregunta || '') : (preg?.plan?.pregunta || '');
+  const previos = preg ? [...preg.pedidos.filter((x) => (x.texto || '').trim() || x.media?.length), ...(pregTxt ? [{ texto: `(Ari preguntó: ${pregTxt})`, media: [], t: null }] : [])] : [];
   const ins = await q(`INSERT INTO cambios_sitio (entrevista_id, pedidos, aplicar_en) VALUES ($1, $2::jsonb, now() + make_interval(secs => $3)) RETURNING id`,
     [entrevistaId, JSON.stringify(sinRepetidos([...previos, ...pedido])), ESPERA_S]);
   const t = setTimeout(() => cronCambios().catch((err) => console.error('cambios', err)), (ESPERA_S + 3) * 1000);
