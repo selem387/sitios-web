@@ -1,4 +1,4 @@
-// Envío de correo: Resend (API) o SMTP. Configurable por app vía secrets.
+// Envío de correo: GoHighLevel (LC Email), Resend (API) o SMTP. Configurable por app vía secrets.
 import nodemailer from 'nodemailer';
 import { config } from './config.js';
 import { HttpError } from './util.js';
@@ -21,6 +21,31 @@ export async function sendMail(tenant, { to, subject, html, text, from_name, rep
 
   const resendKey = secrets.RESEND_API_KEY || config.resendApiKey;
   const smtpUrl = secrets.SMTP_URL || config.smtpUrl;
+
+  // GoHighLevel (LC Email): secrets de la app primero, luego env global.
+  const ghlKey = secrets.GHL_API_KEY || config.ghlApiKey;
+  const ghlLoc = secrets.GHL_LOCATION_ID || config.ghlLocationId;
+  const ghlFrom = secrets.CORREO_REMITENTE || secrets.MAIL_FROM || config.correoRemitente;
+  if (ghlKey && ghlLoc && ghlFrom) {
+    const headers = { Authorization: `Bearer ${ghlKey}`, Version: '2021-07-28', 'Content-Type': 'application/json', Accept: 'application/json' };
+    const call = async (path, body) => {
+      const r = await fetch(`https://services.leadconnectorhq.com${path}`, { method: 'POST', headers, body: JSON.stringify(body), signal: AbortSignal.timeout(20000) });
+      const t = await r.text();
+      if (!r.ok) throw new HttpError(502, `GHL ${path} ${r.status}: ${t.slice(0, 300)}`);
+      try { return JSON.parse(t); } catch { return {}; }
+    };
+    const nombre = fromName || config.correoRemitenteNombre;
+    for (const email of recipients) {
+      const c = await call('/contacts/upsert', { locationId: ghlLoc, email, tags: ['correo-sitio'] });
+      const contactId = c?.contact?.id || c?.id;
+      if (!contactId) throw new HttpError(502, 'GHL no devolvió contactId');
+      await call('/conversations/messages', {
+        type: 'Email', contactId, subject, html: html || `<pre>${text || ''}</pre>`,
+        emailFrom: nombre ? `${nombre} <${ghlFrom}>` : ghlFrom,
+      });
+    }
+    return { success: true };
+  }
 
   if (resendKey) {
     const res = await fetch('https://api.resend.com/emails', {
