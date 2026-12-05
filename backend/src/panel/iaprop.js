@@ -1,7 +1,7 @@
 // Conexión con el publicador de IAprop (servicio aparte en el proyecto Easypanel n8n_iaproptech).
 // Decisiones de Sebastián (05-dic-2026):
 //  - La base de IAprop es la fuente del inventario; el publicador de IAprop escribe aquí las propiedades del asesor
-//    por esta API de servicio (header x-servicio = SERVICIO_IAPROP_CLAVE).
+//    por esta API de servicio (header x-servicio = SERVICIO_IAPROP_CLAVE o, si no existe, ENTREVISTA_API_KEY).
 //  - Sincronización en los dos sentidos: lo que el asesor cambia en su panel se avisa a IAprop por webhook firmado
 //    (HMAC SHA-256 del cuerpo en X-Sitios-Firma). Lo que llega por esta API NO genera aviso (evita el eco).
 //  - En un sitio vinculado, el botón "Publicar en redes" del panel manda la propiedad al publicador de IAprop
@@ -23,7 +23,8 @@ import * as S from './sitios.js';
 import * as P from './propiedades.js';
 
 const q = db.q;
-const claveServicio = () => process.env.SERVICIO_IAPROP_CLAVE || '';
+// Sin variable propia usa la clave de servicio que ya tiene el backend (ENTREVISTA_API_KEY), para no tocar el entorno.
+const claveServicio = () => process.env.SERVICIO_IAPROP_CLAVE || config.entrevistaApiKey || '';
 const igual = (a, b) => { const x = Buffer.from(String(a || '')); const y = Buffer.from(String(b || '')); return y.length > 0 && x.length === y.length && crypto.timingSafeEqual(x, y); };
 
 let migrado = false;
