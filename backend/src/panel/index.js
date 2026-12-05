@@ -24,6 +24,7 @@ import { enviarCodigo } from '../correo_codigos.js';
 import { entregarAcceso, generarQrMesa } from '../entrevista/entrega.js';
 import * as P from './propiedades.js';
 import * as PUB from './publicador.js';
+import * as IA from './iaprop.js';
 
 const q = db.q;
 const DIR_SUBIDAS = path.join(config.dataDir, 'chat'); // mismas rutas públicas que el chat: /chat/archivos/<nombre>
@@ -164,12 +165,14 @@ async function atenderPanel(c, sv, base, ruta) {
     }
     /* ---------- Propiedades (inmobiliarias) ---------- */
     if (api.startsWith('/propiedades') || api.startsWith('/redes')) {
-      await P.migrarPropiedades();
+      await IA.migrarIaprop();
       const svp = await S.porId(sv.id); // con la columna publicador
+      const viaIaprop = Boolean(IA.vinculo(svp)); // sitio vinculado al publicador de IAprop (05-dic-2026)
       const urlBase = svp.dominio ? `https://${svp.dominio}` : `${config.publicUrl}/s/${svp.slug}`;
       const vista = (p) => ({ id: p.id, slug: p.slug, datos: p.datos, imagenes: p.imagenes, vistas: p.vistas, url: `${urlBase}/propiedad/${p.slug}`, publicaciones: (p.publicaciones || []).slice(-10) });
       const refrescar = () => S.subirVersion(svp);
       if (api === '/propiedades' && c.req.method === 'GET') {
+        if (viaIaprop) return json(c, { propiedades: (await P.listar(svp.id)).map(vista), redes: { activo: true, iaprop: true, cuentas: [{ red: 'Facebook, Instagram y Marketplace', estado: 'activa' }] } });
         let cuentas = [], errorRedes = null;
         try { cuentas = await PUB.cuentas(svp); } catch (x) { errorRedes = x.message; }
         return json(c, { propiedades: (await P.listar(svp.id)).map(vista), redes: { activo: PUB.publicadorActivo(), cuentas, error: errorRedes } });
@@ -177,6 +180,7 @@ async function atenderPanel(c, sv, base, ruta) {
       if (api === '/propiedades' && c.req.method === 'POST') {
         const p = await P.crear(svp.id, await c.req.json().catch(() => ({})));
         await refrescar();
+        IA.avisarPropiedad(svp, 'propiedad.creada', p);
         return json(c, { ok: true, propiedad: vista(p) });
       }
       if (api === '/propiedades/orden' && c.req.method === 'POST') {
@@ -188,8 +192,8 @@ async function atenderPanel(c, sv, base, ruta) {
       if (mp) {
         const p = await P.obtener(svp.id, mp[1]);
         if (!p) return json(c, { error: 'Propiedad no encontrada' }, 404);
-        if (!mp[2] && c.req.method === 'PUT') { const n = await P.actualizar(svp.id, p.id, await c.req.json().catch(() => ({}))); await refrescar(); return json(c, { ok: true, propiedad: vista(n) }); }
-        if (!mp[2] && c.req.method === 'DELETE') { await P.borrar(svp.id, p.id); await refrescar(); return json(c, { ok: true }); }
+        if (!mp[2] && c.req.method === 'PUT') { const n = await P.actualizar(svp.id, p.id, await c.req.json().catch(() => ({}))); await refrescar(); IA.avisarPropiedad(svp, 'propiedad.actualizada', n); return json(c, { ok: true, propiedad: vista(n) }); }
+        if (!mp[2] && c.req.method === 'DELETE') { await P.borrar(svp.id, p.id); await refrescar(); IA.avisarPropiedad(svp, 'propiedad.borrada', p); return json(c, { ok: true }); }
         if (mp[2] === '/fotos' && c.req.method === 'POST') {
           const form = await c.req.parseBody({ all: true });
           const archivos = [].concat(form.archivo || []).filter((f) => f && typeof f !== 'string');
@@ -206,6 +210,7 @@ async function atenderPanel(c, sv, base, ruta) {
           }
           const n = await P.ponerImagenes(svp.id, p.id, [...(p.imagenes || []), ...nuevas]);
           await refrescar();
+          IA.avisarPropiedad(svp, 'propiedad.actualizada', n);
           return json(c, { ok: true, propiedad: vista(n) });
         }
         if (mp[2] === '/fotos' && c.req.method === 'PUT') {
@@ -213,10 +218,17 @@ async function atenderPanel(c, sv, base, ruta) {
           const b = await c.req.json().catch(() => ({}));
           const n = await P.ponerImagenes(svp.id, p.id, (b.imagenes || []).filter((u) => (p.imagenes || []).includes(u)));
           await refrescar();
+          IA.avisarPropiedad(svp, 'propiedad.actualizada', n);
           return json(c, { ok: true, propiedad: vista(n) });
         }
         if (mp[2] === '/publicar' && c.req.method === 'POST') {
           const b = await c.req.json().catch(() => ({}));
+          if (viaIaprop) {
+            const r = await IA.publicarViaIaprop(svp, p);
+            await P.registrarPublicacion(svp.id, p.id, { fecha: new Date().toISOString(), ids: [], via: 'iaprop', redes: r.redes });
+            await db.evento(e.id, 'propiedad_publicada', { propiedad_id: p.id, via: 'iaprop' });
+            return json(c, { ok: true, publicaciones: r.redes.map((red) => ({ red })), mensaje: r.mensaje });
+          }
           const pubs = await PUB.publicarPropiedad(svp, e, p, { conexion_ids: b.conexion_ids, url: `${urlBase}/propiedad/${p.slug}` });
           await P.registrarPublicacion(svp.id, p.id, { fecha: new Date().toISOString(), ids: pubs.map((x) => x.id), redes: pubs.map((x) => x.red) });
           await db.evento(e.id, 'propiedad_publicada', { propiedad_id: p.id, publicaciones: pubs.length });
@@ -228,6 +240,7 @@ async function atenderPanel(c, sv, base, ruta) {
         }
       }
       if (api === '/redes/conectar' && c.req.method === 'POST') {
+        if (viaIaprop) return json(c, { error: 'Tus redes ya están conectadas por IAprop.' }, 409);
         const mat = await procesarMateriales(e.id, e.brief || {}, { aceptarLoQueHay: true }).catch(() => null);
         const paleta = S.disenoElegido(e.brief)?.paleta || {};
         const url = await PUB.ligaConexion(svp, e, { logo: mat?.logo?.url || null, colores: [paleta.p || paleta.primary, paleta.fg, paleta.bg].filter(Boolean) });

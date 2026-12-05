@@ -157,6 +157,7 @@ function propiedadesSec(){var cuerpo=el('div',{class:'cuerpo'});var lista=el('di
  function cargarP(){return api('GET','/propiedades').then(function(r){PR=r.propiedades;RD=r.redes;pintaRedes();pintaLista()}).catch(function(e){aviso(msg,e.message,false)})}
  function pintaRedes(){redesBox.innerHTML='';redesBox.appendChild(el('b',{text:'Publicar en redes sociales'}));
   if(!RD.activo){redesBox.appendChild(el('p',{class:'ayuda',text:'Muy pronto podrás publicar tus propiedades en Facebook e Instagram desde aquí.'}));return}
+  if(RD.iaprop){redesBox.appendChild(el('p',{class:'ayuda',text:'Tus redes están conectadas por IAprop. Cada propiedad se publica en tu Facebook (con botón de WhatsApp), tu Instagram y Marketplace. Lo que cambies aquí se actualiza también en tu CRM.'}));return}
   if(RD.error)redesBox.appendChild(el('p',{class:'msg bad',text:'No pude revisar tus redes: '+RD.error}));
   var act=(RD.cuentas||[]).filter(function(c){return c.estado==='activa'});
   if(act.length){redesBox.appendChild(el('p',{class:'ayuda',text:'Cuentas conectadas: '+act.map(function(c){return (c.red==='instagram'?'Instagram':c.red==='facebook'?'Facebook':c.red)+(c.usuario?' @'+c.usuario:c.nombre?' '+c.nombre:'')}).join(', ')}))}
@@ -179,7 +180,7 @@ function propiedadesSec(){var cuerpo=el('div',{class:'cuerpo'});var lista=el('di
   if(!p.imagenes.length){aviso(msg,'Agrega al menos una foto a la propiedad para publicarla.',false);return}
   if(!confirm('¿Publicar "'+p.datos.titulo+'" ahora en '+act.map(function(c){return c.red}).join(' y ')+'? Se escribe el texto con los datos de la propiedad y se publica con sus fotos.'))return;
   b.disabled=true;aviso(msg,'Preparando la publicación… puede tardar un minuto.',true);
-  api('POST','/propiedades/'+p.id+'/publicar',{}).then(function(r){aviso(msg,'Listo: se está publicando en '+r.publicaciones.map(function(x){return x.red}).join(' y ')+'. En unos minutos aparece en tus redes.',true);cargarP()}).catch(function(e){aviso(msg,e.message,false)}).finally(function(){b.disabled=false})}
+  api('POST','/propiedades/'+p.id+'/publicar',{}).then(function(r){aviso(msg,r.mensaje||('Listo: se está publicando en '+r.publicaciones.map(function(x){return x.red}).join(' y ')+'. En unos minutos aparece en tus redes.'),true);cargarP()}).catch(function(e){aviso(msg,e.message,false)}).finally(function(){b.disabled=false})}
  function editor(p){var d=p?JSON.parse(JSON.stringify(p.datos)):{titulo:'',operacion:'venta',tipo:'casa',estado:'disponible',moneda:'MXN',amenidades:[],servicios:[]};
   var am={a:(d.amenidades||[]).join('\\n'),s:(d.servicios||[]).join('\\n')};var fr=el('div',{class:'fila'});var m2=el('p',{class:'msg',role:'status',"aria-live":'polite'});
   function g(t){fr.appendChild(el('h2',{text:t,style:'margin-top:18px'}))}
