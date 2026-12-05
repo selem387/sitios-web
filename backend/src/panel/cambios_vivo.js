@@ -11,7 +11,8 @@ import { avisar } from '../entrevista/avisos.js';
 import { procesarMateriales } from '../generador/materiales.js';
 import { config } from '../config.js';
 import { SECCIONES, urlBase, limpiarSeccion, contenidoActual, disenoElegido, renderSitio, invalidar, porId, conDisenoActivo, letraActiva, versionesDe, urlVersion } from './sitios.js';
-import { textosInventados, separarPrecio, renglonesAjenos } from './reinterpretar.js';
+import { separarPrecio } from './reinterpretar.js';
+import { validarEdiciones } from './ediciones.js';
 import { validarEstructura, textoDe } from './estructura.js';
 import { opcionesNuevasPendientes, adoptarOpcionNueva, restaurarBrief } from './rediseno.js';
 import { CLASE_MINUS, CLASE_MAYUS } from '../generador/opciones/letras.js';
@@ -50,6 +51,11 @@ const esquema = () => ({
     },
     propuesta: { type: 'string', description: 'Letra de otra de sus 6 propuestas (PROPUESTAS) si pide cambiar todo el diseño por otra.' },
     fuentes: { type: 'object', properties: { titulos: { type: 'string' }, cuerpo: { type: 'string' } }, description: 'Familias de Google Fonts si pide cambiar la letra.' },
+    ediciones_html: {
+      type: 'array',
+      description: 'EDICIÓN LIBRE: cambios directos al HTML de la página, en orden. "buscar" es un pedazo EXACTO (copiado tal cual) de HTML ACTUAL; "reemplazar" es cómo debe quedar. Se reemplazan todas sus apariciones. Solo las NUEVAS; las de antes ya están aplicadas en HTML ACTUAL.',
+      items: { type: 'object', properties: { buscar: { type: 'string' }, reemplazar: { type: 'string' } }, required: ['buscar', 'reemplazar'] },
+    },
     css: { type: 'string', description: 'Ajustes de diseño: la hoja COMPLETA de reglas CSS propias del sitio como debe quedar (incluye las de CSS PROPIO ACTUAL que sigan vigentes). Vacío si no cambia el diseño.' },
     verificar: { type: 'array', items: { type: 'string' }, description: 'Selectores CSS de las secciones que cambian visualmente (p. ej. "#servicios", "#resenas") para revisarlas con capturas.' },
     no_pude: { type: 'array', items: { type: 'string' }, description: 'Partes del pedido que no se pueden hacer, dichas al cliente en palabras sencillas (sin ids ni términos técnicos), p. ej. "mover las preguntas frecuentes: tu página todavía no tiene esa sección".' },
@@ -81,7 +87,9 @@ QUÉ PUEDES HACER
 - Acomodo y diseño (poner cosas en una fila, usar todo el ancho, columnas, tamaños, espacios, separadores, alinear, cambiar cómo se ven tarjetas o secciones, letra más grande, etc.): escribe reglas en "css" usando las clases e ids reales de HTML ACTUAL (sección por id: #servicios, #resenas, #sobre, #trabajo, #faq, #contacto…). "css" es la hoja completa propia del sitio: conserva las reglas de CSS PROPIO ACTUAL que sigan vigentes. Usa las variables del tema (var(--p), var(--fg), var(--bor), var(--card), var(--soft)…) para no salirte de la paleta. Piensa en celular primero: lo de pantallas anchas va en @media (min-width:900px). Nunca deformes fotos (si cambias tamaño de imágenes usa object-fit:cover o height:auto) ni ocultes material del cliente que no pidió quitar. Pon en "verificar" los selectores de las secciones que cambias.
 - Estructura ("estructura", completa como debe quedar): para QUITAR una sección usa siempre estructura.ocultas (quita también su liga del menú; nunca con CSS). Ocultar secciones, reordenarlas, agregar secciones nuevas (extras, con su HTML interior usando las clases del tema), rehacer la portada, el encabezado o el pie (reemplazos) y cambiar el menú. Las secciones que el dueño edita en su panel (servicios, menu, faq, resenas, sobre, contacto, propiedades, trabajo, promocion) no se reescriben a mano: su contenido se cambia en "secciones" y su aspecto con CSS. En HTML nuevo usa solo imágenes de FOTOS (su URL) o que ya estén en la página, y solo textos que escribió el cliente o que ya están en la página; nada de scripts ni formularios. Para mapas o videos usa <iframe> de Google Maps o YouTube.
 - Cambiar todo el diseño por otra de sus propuestas: "propuesta" con la letra. Si elige una opción (por letra, por nombre o mandando un enlace que termina en /A … /F), es esto: pon solo "propuesta" y NO intentes imitarla con CSS ni preguntes; si el enlace es de otra prueba, usa su letra final. Cambiar la letra: "fuentes" con familias de Google Fonts poco comunes y acordes a su estilo (nunca Arial, Roboto, Open Sans, Montserrat, Poppins, Lato ni Inter).
-- Elige la herramienta más simple que cumpla exactamente lo pedido: secciones (contenido) → CSS (aspecto) → estructura (agregar, quitar, reordenar, rehacer).
+- EDICIÓN LIBRE DEL HTML ("ediciones_html", 4-dic-2026): puedes cambiar CUALQUIER cosa de la página editando su HTML directamente: títulos y textos que no están en CONTENIDO ACTUAL, ligas del menú, mover o reacomodar fotos y bloques, quitar o agregar elementos, clases, estilos en línea. Copia "buscar" EXACTO de HTML ACTUAL (incluye suficiente para que sea único; no incluyas <svg>, que viene abreviado) y escribe en "reemplazar" cómo debe quedar. Nada de <script>, formularios ni atributos on…=.
+- Datos que el dueño edita en su panel (servicios/paquetes, preguntas, reseñas, contacto, "sobre", menú del restaurante, promociones): cámbialos en "secciones" para que su panel siga al día. Todo lo demás (acomodo, títulos de plantillas, fotos de lugar, lo que no cabe en las otras herramientas) hazlo con "ediciones_html" o "css". Nunca contestes que no se puede algo que se resuelve editando el HTML.
+- Elige la herramienta más simple que cumpla exactamente lo pedido: secciones (contenido) → CSS (aspecto) → ediciones_html (cualquier otra cosa) → estructura.
 - Si de verdad no hay forma (p. ej. cobrar en línea, una página aparte con su propia dirección, una sección que no existe): esa parte va en no_pude.
 - SIEMPRE haz todo lo que sí se pueda del pedido (accion=editar) y deja en no_pude solo lo que no. accion=no_se_puede únicamente si NADA de lo pedido es posible.
 - resumen_cliente: simple y cálido, sin tecnicismos.
@@ -132,7 +140,7 @@ async function estadoActual(e, sv) {
   const referencias = todos.filter((a) => a.url && a.tipo === 'referencia');
   let html = '', htmlCompleto = '';
   try { html = await renderSitio(sv, { previa: true }); htmlCompleto = html; } catch { /* sin html */ }
-  html = html.replace(/<script[\s\S]*?<\/script>/g, '').replace(/<svg[\s\S]*?<\/svg>/g, '<svg/>').replace(/<style id="ajustes">[\s\S]*?<\/style>/, '').slice(0, 90000);
+  html = html.replace(/<script[\s\S]*?<\/script>/g, '').replace(/<svg[\s\S]*?<\/svg>/g, '<svg/>').replace(/<style id="ajustes">[\s\S]*?<\/style>/, '').slice(0, 160000);
   const dz = sv.contenido?.diseno || {};
   // Si le mandamos opciones nuevas y aún no elige, la letra que diga es de esas (y ninguna es "la actual").
   const nuevas = opcionesNuevasPendientes(e.brief);
@@ -140,7 +148,7 @@ async function estadoActual(e, sv) {
   const propuestas = (prop.opciones || []).map((o) => ({ letra: o.letra || o.etiqueta, nombre: o.nombre, tipografia: o.tipografia, url: o.url, nueva: !!nuevas }));
   const propuesta = nuevas ? null : (dz.propuesta || prop.elegido);
   const fuentes = dz.fuentes || propuestas.find((o) => o.letra === propuesta)?.tipografia || (e.brief?.marca?.propuestas?.opciones || []).find((o) => (o.letra || o.etiqueta) === (dz.propuesta || e.brief?.marca?.propuestas?.elegido))?.tipografia || null;
-  return { contenido, paleta, fotos, referencias, css: dz.css || '', estructura: dz.estructura || null, propuestas, propuesta, fuentes, html, htmlCompleto: htmlCompleto || html };
+  return { ediciones: Array.isArray(dz.ediciones) ? dz.ediciones : [], contenido, paleta, fotos, referencias, css: dz.css || '', estructura: dz.estructura || null, propuestas, propuesta, fuentes, html, htmlCompleto: htmlCompleto || html };
 }
 
 /** CSS propio: sin importar nada externo ni scripts, tamaño acotado. Devuelve errores. */
@@ -169,7 +177,7 @@ async function planear(e, act, pedidos, conv, errores) {
     `ESTRUCTURA ACTUAL: ${JSON.stringify(act.estructura || {})}`,
     `PROPUESTAS (puede cambiar a otra)${act.propuestas[0]?.nueva ? ' — son las 6 NUEVAS que le mandé; si dice una letra es de estas' : ''}: ${act.propuestas.map((o) => `${o.letra}${o.letra === act.propuesta ? ' (la actual)' : ''}: ${o.nombre} · letras ${o.tipografia?.titulos}/${o.tipografia?.cuerpo}${o.url ? ` · ${o.url}` : ''}`).join(' | ') || '(no hay)'}`,
     `LETRA ACTUAL: ${JSON.stringify(act.fuentes || {})}`,
-    `HTML ACTUAL DE LA PÁGINA (estructura y estilos del tema; los textos pueden venir recortados):\n${act.html || '(no disponible)'}`,
+    `HTML ACTUAL DE LA PÁGINA (tal cual se ve, con las ediciones anteriores ya aplicadas; de aquí copias "buscar"):\n${act.html || '(no disponible)'}`,
     `FOTOS (clave · tipo · en la página · descripción):\n${act.fotos.map((a) => `${a.clave} · ${a.tipo} · ${a.usar ? 'sí' : 'no'} · ${(a.descripcion_ia || a.nota || '').slice(0, 120)}`).join('\n') || '(ninguna)'}`,
   ];
   if (errores.length) partes.push(`TU INTENTO ANTERIOR FALLÓ, corrige esto:\n- ${errores.join('\n- ')}`);
@@ -231,9 +239,14 @@ function validar(plan, act, fuentes, pedidoTexto = '') {
     if (k === 'pies') for (const it of limpio.items) if (!(act.htmlCompleto || '').includes(urlBase(it.imagen))) errores.push(`pies: la imagen ${it.imagen} no está en la página`);
     secciones[k] = limpio;
   }
-  errores.push(...textosInventados(secciones, fuentes));
-  for (const [id, t] of Object.entries(secciones.titulos || {})) if (t !== act.contenido?.titulos?.[id]) for (const l of renglonesAjenos(t, `${fuentes}\n${textoDe(act.htmlCompleto || '')}`)) errores.push(`titulos.${id}: "${l.slice(0, 80)}" no lo escribió el cliente`);
-  for (const [i, it] of (secciones.pies?.items || []).entries()) for (const l of renglonesAjenos(it.texto, fuentes)) errores.push(`pies[${i}]: "${l.slice(0, 80)}" no lo escribió el cliente`);
+  // Sin filtros de "texto inventado" (4-dic-2026): bloqueaban pedidos válidos; la regla de no tocar el texto del cliente
+  // queda en las instrucciones del editor.
+  const ediciones = [];
+  if (Array.isArray(plan.ediciones_html) && plan.ediciones_html.length) {
+    const r = validarEdiciones(plan.ediciones_html, act.htmlCompleto || '');
+    errores.push(...r.errores);
+    ediciones.push(...r.ediciones);
+  }
   const paleta = {};
   for (const [k, v] of Object.entries(plan.paleta || {})) {
     if (!(k in act.paleta) && !COLORES.includes(k)) errores.push(`Color "${k}" no existe en la paleta`);
@@ -245,9 +258,6 @@ function validar(plan, act, fuentes, pedidoTexto = '') {
   if (plan.estructura && typeof plan.estructura === 'object') {
     const r = validarEstructura(plan.estructura, { html: act.htmlCompleto, imagenes: act.fotos.map((a) => a.url) });
     errores.push(...r.errores);
-    // Texto nuevo solo del cliente o de lo que ya está en la página.
-    const base = `${fuentes}\n${textoDe(act.htmlCompleto)}`;
-    for (const h of [...r.estructura.extras.map((x) => x.html), ...Object.values(r.estructura.reemplazos)]) for (const l of renglonesAjenos(textoDe(h), base)) errores.push(`Texto que no escribió el cliente ni está en la página: "${l.slice(0, 80)}"`);
     estructura = r.estructura;
   }
   if (plan.propuesta && !act.propuestas.some((o) => o.letra === plan.propuesta)) errores.push(`La propuesta "${plan.propuesta}" no existe`);
@@ -262,7 +272,7 @@ function validar(plan, act, fuentes, pedidoTexto = '') {
   if (Array.isArray(plan.fotos_quitar)) plan.fotos_quitar = plan.fotos_quitar.map(aClave);
   if (Array.isArray(plan.fotos_poner)) plan.fotos_poner = plan.fotos_poner.map(aClave);
   for (const k of [plan.portada_foto, ...(plan.fotos_quitar || []), ...(plan.fotos_poner || [])].filter(Boolean)) if (!claves.has(k)) errores.push(`La foto "${k}" no existe`);
-  return { secciones, paleta, estructura, errores };
+  return { secciones, paleta, estructura, ediciones, errores };
 }
 
 /** Escribe el contenido y las fotos; devuelve el sitio actualizado. */
@@ -379,7 +389,7 @@ export async function aplicarCambioVivo(c, e, sv) {
     if (letraElegida) { plan = { accion: 'editar', propuesta: letraElegida, resumen_cliente: `Cambié tu página al diseño ${letraElegida}.` }; v = validar(plan, act, fuentes, ''); errores = v.errores; }
     for (let i = 0; i < 3 && !letraElegida; i++) {
       plan = await planear(e, act, c.pedidos, conv, errores);
-      if (plan.accion === 'no_se_puede' && i < 2) { errores = ['Dijiste no_se_puede, pero cambiar, quitar o agregar textos, datos, colores, fotos, acomodo o secciones SÍ se puede: busca dónde está ese texto en CONTENIDO ACTUAL (p. ej. oferta.items[].grupo o .nombre) y edítalo con accion=editar. Solo usa no_se_puede si de verdad nada de lo pedido es posible.']; v = undefined; continue; }
+      if (plan.accion === 'no_se_puede' && i < 2) { errores = ['Dijiste no_se_puede, pero cambiar, quitar o agregar textos, datos, colores, fotos, acomodo o secciones SÍ se puede: busca dónde está ese texto en CONTENIDO ACTUAL (p. ej. oferta.items[].grupo o .nombre) o en HTML ACTUAL y edítalo con accion=editar (con ediciones_html puedes cambiar cualquier parte del HTML). Solo usa no_se_puede si de verdad nada de lo pedido es posible.']; v = undefined; continue; }
       if (plan.accion !== 'editar') break;
       v = validar(plan, act, fuentes, c.pedidos.map((p) => p.texto).join('\n'));
       errores = v.errores;
@@ -397,15 +407,17 @@ export async function aplicarCambioVivo(c, e, sv) {
     const estNueva = v.estructura && JSON.stringify(v.estructura) !== JSON.stringify(act.estructura || null) ? v.estructura : null;
     const propNueva = plan.propuesta && plan.propuesta !== act.propuesta ? plan.propuesta : null;
     const fuentesNuevas = plan.fuentes?.titulos && plan.fuentes?.cuerpo && JSON.stringify(plan.fuentes) !== JSON.stringify(act.fuentes || null) ? { titulos: plan.fuentes.titulos, cuerpo: plan.fuentes.cuerpo } : null;
-    const hay = plan.accion === 'editar' && (Object.keys(v.secciones).length || Object.keys(v.paleta).length || cssNuevo !== null || estNueva || propNueva || fuentesNuevas || plan.portada_foto || plan.fotos_quitar?.length || plan.fotos_poner?.length);
+    const edNuevas = v.ediciones?.length ? v.ediciones : null;
+    const hay = plan.accion === 'editar' && (edNuevas || Object.keys(v.secciones).length || Object.keys(v.paleta).length || cssNuevo !== null || estNueva || propNueva || fuentesNuevas || plan.portada_foto || plan.fotos_quitar?.length || plan.fotos_poner?.length);
     if (!hay || errores.length) return fallo(c, e, { errores, no_pude: plan.no_pude || [] });
 
     // 2) Capturas de ANTES de las secciones que cambian de diseño (una sola vez).
-    const cambiaVista = cssNuevo !== null || estNueva || propNueva || fuentesNuevas || Object.keys(v.paleta).length;
+    const cambiaVista = !!edNuevas || cssNuevo !== null || estNueva || propNueva || fuentesNuevas || Object.keys(v.paleta).length;
     let selectores = (plan.verificar || []).filter((x) => /^[#.a-z][\w\s#.>:()-]{0,80}$/i.test(x));
     if (cambiaVista && !selectores.length) selectores = ['main'];
     // Un cambio a otra de sus opciones ya pasó su revisión visual al generarse: aquí solo se comprueba que la página se arme.
-    const revisar = !!cambiaVista && !soloPropuesta(plan);
+    // Sin revisión con capturas que deshace el cambio (4-dic-2026): bloqueaba pedidos válidos. Solo se comprueba que la página se arme.
+    const revisar = false;
     if (revisar && !antes) antes = await capturas(sv, selectores);
 
     // 3) Respaldo exacto y escritura.
@@ -420,7 +432,7 @@ export async function aplicarCambioVivo(c, e, sv) {
       usar: Object.fromEntries(Object.keys(usar).map((cl) => [cl, act.fotos.find((a) => a.clave === cl)?.usar !== false])),
     };
     await guardar(c.id, { respaldo: { vivo: respaldo } });
-    let diseno = tocaDiseno ? { ...(propNueva ? {} : (k.diseno || {})), ...(Object.keys(v.paleta).length ? { paleta: { ...(k.diseno?.paleta || {}), ...v.paleta } } : {}), ...(cssNuevo !== null ? { css: cssNuevo } : {}), ...(estNueva ? { estructura: estNueva } : {}), ...(propNueva ? { propuesta: propNueva } : {}), ...(fuentesNuevas ? { fuentes: fuentesNuevas } : {}) } : undefined;
+    let diseno = tocaDiseno ? { ...(propNueva ? {} : (k.diseno || {})), ...(Object.keys(v.paleta).length ? { paleta: { ...(k.diseno?.paleta || {}), ...v.paleta } } : {}), ...(cssNuevo !== null ? { css: cssNuevo } : {}), ...(estNueva ? { estructura: estNueva } : {}), ...(propNueva ? { propuesta: propNueva } : {}), ...(fuentesNuevas ? { fuentes: fuentesNuevas } : {}), ...(edNuevas && !propNueva ? { ediciones: [...(k.diseno?.ediciones || []), ...edNuevas] } : {}) } : undefined;
     // Opción de la ronda nueva: pasa a ser su propuesta (se deshace si la página no queda bien).
     if (propNueva && act.propuestas[0]?.nueva && !briefAntes) {
       briefAntes = await adoptarOpcionNueva(e, propNueva);
