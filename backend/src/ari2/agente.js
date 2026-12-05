@@ -1,0 +1,157 @@
+// Ari 2: un turno de conversación. Registra lo que mandó el cliente, arma el ESTADO real (datos, archivos, redes,
+// opciones, página), deja que el modelo decida y llame herramientas, y devuelve su respuesta con el mismo contrato
+// que la Ari de guion (entrevista/agente.js → procesarMensaje), más `botones` y `motor`.
+import crypto from 'node:crypto';
+import { SISTEMA, HERRAMIENTAS } from './instrucciones.js';
+import { conversar } from './modelo.js';
+import { crearEjecutor, faltaParaOpciones, estadoOpciones, lanzarOpciones, redesLeyendo } from './herramientas.js';
+
+export const MOTOR = 'ari2';
+export const esAri2 = (e) => e?.metadata?.motor === MOTOR;
+const FALLA = 'Tuve un problema técnico y no alcancé a procesar tu mensaje. ¿Me lo mandas otra vez, por favor? 🙏';
+
+const tipoMedia = (t, mime = '') => {
+  t = String(t || '').toLowerCase(); mime = String(mime).toLowerCase();
+  if (t.startsWith('im') || mime.startsWith('image/')) return 'imagen';
+  if (t.startsWith('vid') || mime.startsWith('video/')) return 'video';
+  if (t.startsWith('au') || mime.startsWith('audio/')) return 'audio';
+  if (t.startsWith('ub') || t.startsWith('loc')) return 'ubicacion';
+  return 'documento';
+};
+
+/** Guarda el texto y cada archivo del cliente (fotos descritas con IA, 4 a la vez; audios transcritos). → claves nuevas */
+async function registrarEntrada(e, texto, entrantes, deps) {
+  const { db } = deps;
+  if (texto) await db.insertarMensaje(e.id, { rol: 'cliente', tipo: 'texto', contenido: texto });
+  let n = (await db.assetsDe(e.id)).length;
+  const desc = new Map();
+  const cola = entrantes.filter((m) => tipoMedia(m.tipo, m.mime) === 'imagen');
+  const obrero = async () => { for (let m = cola.shift(); m; m = cola.shift()) desc.set(m, await deps.describirImagen(m.url).catch(() => null)); };
+  await Promise.all([obrero(), obrero(), obrero(), obrero()]);
+  const claves = [];
+  for (const m of entrantes) {
+    const tipo = tipoMedia(m.tipo, m.mime);
+    if (tipo === 'audio') {
+      const t = await deps.transcribirAudio(m.url).catch(() => null);
+      await db.insertarMensaje(e.id, { rol: 'cliente', tipo: 'audio', contenido: t?.texto ? null : '[audio sin transcripción]', transcripcion: t?.texto || null });
+      continue;
+    }
+    if (tipo === 'ubicacion') { await db.insertarMensaje(e.id, { rol: 'cliente', tipo, contenido: `[ubicación] ${m.url}${m.caption ? ` ${m.caption}` : ''}` }); continue; }
+    const clave = `a${++n}`;
+    const d = tipo === 'imagen' ? desc.get(m) : null;
+    const msgId = await db.insertarMensaje(e.id, { rol: 'cliente', tipo, contenido: `[${tipo} ${clave}${m.caption ? `: ${m.caption}` : ''}${d ? ` — ${d.descripcion} (calidad ${d.calidad})` : ''}]` });
+    await db.insertarAsset(e.id, { mensaje_id: msgId, clave, tipo: d?.tipo || (tipo === 'documento' ? 'documento' : tipo === 'video' ? 'video' : 'foto_otro'), url: m.url, mime: m.mime, nota: m.caption, descripcion_ia: d?.descripcion, calidad: d?.calidad, usar: d?.calidad !== 'mala' });
+    if (tipo === 'imagen') claves.push(clave);
+  }
+  return claves;
+}
+
+const SISTEMA_INTERNO = ['propuestas', 'opciones_trabajo', 'seleccion', 'reseleccion', 'vistazo', 'rediseno_pendiente'];
+/** Lo que el modelo ve de la situación real del cliente. */
+export async function armarEstado(e, deps, { notaRedes = null } = {}) {
+  const brief = e.brief || {};
+  const assets = await deps.db.assetsDe(e.id).catch(() => []);
+  const { redes_extraccion: rx, marca = {}, pago_pagina, tecnico, administracion, plataforma, ...datos } = brief;
+  const marcaVisible = Object.fromEntries(Object.entries(marca).filter(([k]) => !SISTEMA_INTERNO.includes(k)));
+  const p = marca.propuestas || {};
+  const est = estadoOpciones(brief);
+  return {
+    datos: { ...datos, marca: marcaVisible },
+    archivos: assets.slice(-40).map((a) => ({ clave: a.clave, tipo: a.tipo, calidad: a.calidad || null, se_usa: a.usar !== false, que_es: String(a.descripcion_ia || a.nota || '').slice(0, 140) })),
+    fotos_utiles: deps.fotosUtiles(assets).length,
+    redes: !rx ? 'sin leer' : redesLeyendo(brief) ? 'leyendo' : { estado: rx.estado, encontrado: rx.resumen || null, ...(notaRedes ? { nota: notaRedes } : {}) },
+    opciones: { estado: est, lista: (p.opciones || []).filter((o) => o.url).map((o) => ({ letra: o.letra || o.etiqueta, nombre: o.nombre, liga: o.url })), elegida: p.estado === 'elegida' ? p.elegido : null },
+    pagina: est === 'elegida' ? await deps.urlPagina(e.id).catch(() => null) : null,
+    falta_para_opciones: faltaParaOpciones(brief, assets, deps.fotosUtiles),
+  };
+}
+
+/** Revisa en segundo plano si ya terminaron de leerse las redes y, si el cliente estaba esperando opciones, las lanza. */
+export async function vigilarRedes(id, deps, { cadaMs = 20000, maxMs = 7 * 60000 } = {}) {
+  const fin = Date.now() + maxMs;
+  while (Date.now() < fin) {
+    await deps.esperar(cadaMs);
+    const e = await deps.db.obtener(id);
+    if (!e || !esAri2(e)) return;
+    const r = await deps.atenderExtraccion(e, '', []).catch(() => null);
+    const brief = r?.brief || e.brief || {};
+    if (redesLeyendo(brief)) continue;
+    if (brief.marca?.opciones_trabajo?.estado === 'esperando_redes') {
+      const assets = await deps.db.assetsDe(id).catch(() => []);
+      if (!faltaParaOpciones(brief, assets, deps.fotosUtiles).length) await lanzarOpciones({ e: { ...e, brief }, deps, trabajos: [] });
+      else {
+        await deps.fijarMarca(id, 'opciones_trabajo', { estado: 'sin_material', desde: new Date().toISOString() });
+        await deps.avisar(id, ['No alcancé a tomar fotos de tus redes. ¿Me mandas por aquí algunas fotos de tu negocio para preparar tus opciones?'], { evento: 'redes_sin_fotos' });
+      }
+    }
+    return;
+  }
+}
+
+export async function procesarMensaje2(b, deps) {
+  const { db } = deps;
+  const usuario_id = String(b.usuario_id || '').trim().slice(0, 120);
+  if (!usuario_id) throw Object.assign(new Error('falta usuario_id'), { status: 400 });
+  let texto = String(b.texto || '').trim().slice(0, 4000);
+  const entrantes = (Array.isArray(b.media) ? b.media : []).filter((m) => /^https?:\/\//.test(m?.url || '')).slice(0, 18);
+  // El chat web manda la palabra "pagina" para arrancar: no es un mensaje del cliente.
+  if (/^p[aá]gina\W*$/i.test(texto)) texto = '';
+  const reiniciar = b.reiniciar === true || /^reiniciar\W*$/i.test(texto);
+  const t0 = Date.now();
+
+  let e = await db.activa(usuario_id);
+  if (reiniciar && e) { await db.guardar(e.id, { estado: 'cancelada' }); await db.evento(e.id, 'reiniciada'); e = null; texto = ''; }
+  let nueva = false;
+  if (!e) {
+    e = await db.crear({ id: crypto.randomUUID(), usuario_id, canal: b.canal, callback_url: b.callback_url, metadata: { ...(b.metadata || {}), motor: MOTOR } });
+    nueva = true;
+    await db.evento(e.id, 'entrevista_creada', { canal: b.canal, motor: MOTOR });
+  }
+
+  const clavesNuevas = await registrarEntrada(e, texto, entrantes, deps);
+  if (!texto && !entrantes.length) await db.insertarMensaje(e.id, { rol: 'sistema', contenido: nueva ? '(inició la conversación)' : '(mensaje vacío)' });
+
+  // Redes: si ya terminaron de leerse, se aplican al brief antes de que el modelo vea el estado.
+  let notaRedes = null;
+  if (e.brief?.redes_extraccion && !e.brief.redes_extraccion.resumen_mostrado) {
+    const rx = await deps.atenderExtraccion(e, '', []).catch(() => null);
+    if (rx?.brief) e = { ...e, brief: rx.brief };
+    notaRedes = rx?.nota || null;
+  }
+  const ctx = { e, deps, clavesNuevas, botones: [], trabajos: [], vigilarRedes: false };
+  // Estaba esperando sus redes para generar: si ya hay con qué, se lanzan sin que lo pida otra vez.
+  if (e.brief?.marca?.opciones_trabajo?.estado === 'esperando_redes' && !redesLeyendo(e.brief)
+    && !faltaParaOpciones(e.brief, await db.assetsDe(e.id), deps.fotosUtiles).length) await lanzarOpciones(ctx);
+
+  const estado = await armarEstado(ctx.e, deps, { notaRedes });
+  const previos = (await db.ultimosMensajes(e.id, 30)).filter((m) => m.rol !== 'sistema');
+  const platica = previos.map((m) => `${m.rol === 'cliente' ? 'Cliente' : 'Ari'}: ${m.transcripcion ? `[nota de voz] ${m.transcripcion}` : m.contenido || ''}`).join('\n');
+  const hoy = new Date().toLocaleDateString('es-MX', { timeZone: 'America/Mexico_City', day: 'numeric', month: 'long', year: 'numeric' });
+  const contenido = [
+    `HOY ES: ${hoy}`,
+    `ESTADO (la situación real del cliente; el sistema lo actualiza):\n${JSON.stringify(estado)}`,
+    `PLÁTICA (lo más reciente al final):\n${platica || '(ninguna: es su primer mensaje; preséntate en una línea como su asistente para crear su página web y empieza)'}`,
+    clavesNuevas.length ? `ARCHIVOS QUE ACABA DE MANDAR: ${clavesNuevas.join(', ')}` : '',
+    'Contesta el último mensaje del cliente.',
+  ].filter(Boolean).join('\n\n');
+
+  let r;
+  try {
+    r = await conversar({ system: SISTEMA, tools: HERRAMIENTAS, messages: [{ role: 'user', content: contenido }], ejecutar: crearEjecutor(ctx), llamar: deps.llamar });
+  } catch (err) {
+    console.error('[ari2] turno', err);
+    await db.evento(e.id, 'ari2_error', { error: String(err?.message || err).slice(0, 400) }).catch(() => {});
+    r = { texto: FALLA, llamadas: [], uso: {}, vueltas: 0, error: true };
+  }
+  const reply = String(r.texto || '').trim() || 'Listo, ya lo tengo 👍';
+  await db.insertarMensaje(e.id, { rol: 'agente', contenido: reply });
+  await db.evento(e.id, 'ari2_turno', { ms: Date.now() - t0, vueltas: r.vueltas, uso: r.uso, herramientas: r.llamadas.map((l) => ({ n: l.nombre, ok: !l.error && l.resultado?.ok !== false })) }).catch(() => {});
+  if (ctx.vigilarRedes) ctx.trabajos.push(vigilarRedes(e.id, deps).catch((err) => console.error('[ari2] vigilar redes', err)));
+
+  const fin = (await db.obtener(e.id)) || ctx.e;
+  return {
+    sesion_id: fin.id, usuario_id, estado: fin.estado, nombre: fin.nombre || fin.brief?.cliente?.nombre || null,
+    bloque: null, paso: 0, total_pasos: 0, esperando: 'texto', respuestas: [reply], botones: r.error ? [] : ctx.botones,
+    metadata: fin.metadata || {}, motor: MOTOR, trabajos: ctx.trabajos,
+  };
+}

@@ -37,6 +37,9 @@ main{flex:1;overflow-y:auto;padding:16px;display:flex;flex-direction:column;gap:
 .sitio{align-self:stretch;background:var(--panel);border:1px solid var(--linea);border-radius:14px;padding:14px}
 .sitio img{width:100%;max-width:280px;border-radius:10px;border:1px solid var(--linea);display:block;margin:10px 0}
 .escribiendo{align-self:flex-start;color:var(--suave);font-size:14px;padding:4px 6px}
+.rapidas{align-self:flex-start;display:flex;flex-wrap:wrap;gap:8px;padding:2px 0 6px}
+.rapidas button{min-height:44px;padding:8px 16px;border-radius:999px;border:1px solid currentColor;background:transparent;color:inherit;font:inherit;cursor:pointer}
+.rapidas button:hover,.rapidas button:focus-visible{background:rgba(127,127,127,.15)}
 footer{background:var(--panel);border-top:1px solid var(--linea);padding:10px 12px calc(10px + env(safe-area-inset-bottom))}
 form{display:flex;gap:8px;align-items:flex-end;max-width:760px;margin:0 auto}
 textarea{flex:1;resize:none;border:1px solid var(--linea);border-radius:20px;padding:10px 14px;font:inherit;background:var(--fondo);color:var(--tinta);max-height:140px;min-height:44px}
@@ -125,6 +128,10 @@ if (valido(usuario)) {
   if (mem.get('ari_nombre') !== null) { mem.set('ari_nombre_' + usuario, mem.get('ari_nombre')); mem.del('ari_nombre'); }
 } else usuario = nuevoUsuario();
 // Liga para retomar una conversación en otro navegador: /chat?c=web-…
+// Ari 2 (agente con herramientas, 5-dic-2026): se activa en este navegador abriendo /chat?ari=2 y se apaga con /chat?ari=1.
+// Solo aplica a conversaciones NUEVAS; las que ya existen siguen con la Ari con la que empezaron.
+let motor = '';
+try { const a = new URLSearchParams(location.search).get('ari'); if (a === '2') mem.set('ari_motor', 'ari2'); else if (a === '1') mem.del('ari_motor'); motor = mem.get('ari_motor') || ''; } catch {}
 try { const q = new URLSearchParams(location.search).get('c'); if (valido(q)) { usuario = q; mem.set('ari_usuario', q); recordar(q); history.replaceState(null, '', location.pathname); } } catch {}
 let pendientes = [], ocupado = false, sondeo = null;
 
@@ -149,6 +156,16 @@ function pintar(item){
 }
 function agregar(item){ const h = historial(), u = h[h.length-1]; if (item.tipo === 'sis' && u && u.tipo === 'sis' && u.texto === item.texto) return; guardar(item); pintar(item); }
 
+// Botones de respuesta rápida (Ari 2): tocar uno manda ese texto; desaparecen al enviar cualquier mensaje.
+function quitarBotones(){ const b = document.getElementById('rapidas'); if (b) b.remove(); }
+function pintarBotones(lista){
+  quitarBotones();
+  if (!Array.isArray(lista) || !lista.length) return;
+  const c = document.createElement('div'); c.id = 'rapidas'; c.className = 'rapidas';
+  for (const x of lista) { const b = document.createElement('button'); b.type = 'button'; b.textContent = x; b.onclick = () => { quitarBotones(); enviar(x); }; c.appendChild(b); }
+  chat.appendChild(c); chat.scrollTop = chat.scrollHeight;
+}
+
 async function api(ruta, op = {}) {
   const r = await fetch(ruta, { ...op, headers: { ...(op.body && !(op.body instanceof FormData) ? {'content-type':'application/json'} : {}), 'x-chat-codigo': codigo, ...(op.headers||{}) } });
   const d = await r.json().catch(() => ({}));
@@ -161,13 +178,16 @@ async function subir(file){ const fd = new FormData(); fd.append('archivo', file
 
 async function enviar(texto, media = [], opciones = {}, oculto = false) {
   if (ocupado) return; ocupado = true; $('#enviar').disabled = true; $('#paginas').disabled = true;
+  quitarBotones();
   if (!oculto && (texto || media.length)) agregar({ de:'yo', texto, media });
-  const ind = document.createElement('div'); ind.className='escribiendo'; ind.textContent='Ari está escribiendo…'; chat.appendChild(ind); chat.scrollTop = chat.scrollHeight;
+  // Aviso inmediato de recibido: con archivos, Ari tarda más porque los revisa uno por uno.
+  const ind = document.createElement('div'); ind.className='escribiendo'; ind.textContent = media.length ? 'Recibí ' + (media.length === 1 ? 'tu archivo, lo estoy revisando…' : 'tus ' + media.length + ' archivos, los estoy revisando…') : 'Ari está escribiendo…'; chat.appendChild(ind); chat.scrollTop = chat.scrollHeight;
   try {
-    const d = await api('/chat/v1/mensajes', { method:'POST', body: JSON.stringify({ usuario_id: usuario, texto, media, ...opciones }) });
+    const d = await api('/chat/v1/mensajes', { method:'POST', body: JSON.stringify({ usuario_id: usuario, texto, media, ...(motor ? { motor } : {}), ...opciones }) });
     ind.remove();
     for (const r of d.respuestas || []) agregar({ de:'ari', texto: r });
     for (const m of d.media || []) agregar({ de:'ari', texto: m.caption || '', media: [m] });
+    pintarBotones(d.botones);
     iniciarAvisos();
     if ('nombre' in d) ponerNombre(d.nombre);
     if (d.total_pasos) $('#estado').textContent = 'Paso ' + Math.min(d.paso, d.total_pasos) + ' de ' + d.total_pasos;
