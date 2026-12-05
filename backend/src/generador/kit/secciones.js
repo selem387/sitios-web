@@ -6,7 +6,7 @@ import { enlacesRedes } from '../iconos_redes.js';
 
 /** c: contexto de la página (ver pagina() en propuestas_general.js). Se llama después de armar la portada. */
 export function seccionesComunes(c) {
-  const { d, t, mat, brief, usadas, img, wa, figTr, conf, fund, ub, fueraDeGaleria, fotosT, poolSl, enPortada, cta, T, grupos, mostrarPrecios } = c;
+  const { d, t, mat, brief, usadas, img, wa, waFoto, figTr, conf, fund, ub, fueraDeGaleria, fotosT, poolSl, enPortada, cta, T, grupos, mostrarPrecios } = c;
   // "Nuestro trabajo" (10-nov-2026, decisión de Sebastián): lleva SIEMPRE todas las fotos de trabajo, aunque estén en el
   // slider (única excepción a "ninguna foto se repite"), y nunca menos de 5: si faltan, se suman otras fotos del cliente.
   // Solo se excluyen las que ya salieron fuera del slider (filas o mosaicos de la portada) para no duplicarlas.
@@ -36,7 +36,9 @@ export function seccionesComunes(c) {
     // y debajo una rejilla con un cuadro por paquete. Si cada servicio es uno solo, un cuadro por servicio.
     const conPaquetes = grupos.some((g) => g.opciones.length > 1);
     const hN = conPaquetes ? 'h4' : 'h3'; // dentro de un servicio con título, cada paquete es un nivel abajo
-    const cuadro = (o, titulo = null) => `<article class="paq"><div class="paq-cab">${titulo || o.nombre ? `<${hN}>${esc(titulo || o.nombre)}</${hN}>` : ''}${mostrarPrecios && o.precio ? `<em>${esc(o.precio)}</em>` : ''}</div>${titulo && o.nombre ? `<b class="paq-op">${esc(o.nombre)}</b>` : ''}${o.detalle ? `<div class="paq-det">${detalleHTML(o.detalle)}</div>` : ''}</article>`;
+    // Cada servicio puede llevar su propio botón a WhatsApp con el nombre del servicio (textos.servicios_cotizar, opcional;
+    // 5-dic-2026, Intiviso: "no queda claro el siguiente paso si quiero un servicio u otro").
+    const cuadro = (o, titulo = null) => `<article class="paq"><div class="paq-cab">${titulo || o.nombre ? `<${hN}>${esc(titulo || o.nombre)}</${hN}>` : ''}${mostrarPrecios && o.precio ? `<em>${esc(o.precio)}</em>` : ''}</div>${titulo && o.nombre ? `<b class="paq-op">${esc(o.nombre)}</b>` : ''}${o.detalle ? `<div class="paq-det">${detalleHTML(o.detalle)}</div>` : ''}${t.servicios_cotizar && waFoto ? `<a class="paq-wa"${waFoto({ nombre: titulo || o.nombre })}>${esc(t.servicios_cotizar)} &#8594;</a>` : ''}</article>`;
     const cards = conPaquetes
       ? grupos.map((g) => `<div class="paq-grupo"><h3 class="grupo-t">${esc(g.nombre)}</h3><div class="paqs">${g.opciones.map((o) => cuadro(o)).join('')}</div></div>`).join('')
       : grupos.map((g) => (g.opciones.length === 1 ? cuadro(g.opciones[0], g.nombre) : '')).join('');
