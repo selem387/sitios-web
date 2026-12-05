@@ -361,6 +361,9 @@ export async function renderSitio(sv, { previa = false, letra = null } = {}) {
   { const { conMenuMovil, conContacto } = await import('../generador/movil.js'); html = conContacto(conMenuMovil(html), brief); } // menú en celular, teléfono y cómo llegar
   { const { conImagenesOptimizadas } = await import('../imagenes.js'); html = await conImagenesOptimizadas(html); } // srcset WebP + tamaño real en todas las fotos
   { const { conFotosEnMovimiento } = await import('../generador/kit/fotos_movimiento.js'); html = conFotosEnMovimiento(html); } // fotos nunca estáticas (24-nov-2026)
+  // Ediciones libres del HTML (4-dic-2026, caso Tacuara): la IA del editor busca y reemplaza cualquier parte de la página
+  // armada. Se guardan en el diseño y se vuelven a aplicar en orden cada vez; los datos siguen saliendo de la base (panel).
+  { const { aplicarEdiciones } = await import('./ediciones.js'); html = aplicarEdiciones(html, dz.ediciones); }
   const css = dz.css;
   if (css) html = html.replace('</head>', () => `<style id="ajustes">${String(css).replace(/<\/style/gi, '')}</style></head>`);
   for (const k of cache.keys()) if (k.startsWith(`${sv.id}:`) && !k.startsWith(`${sv.id}:${sv.version}:`)) cache.delete(k);
