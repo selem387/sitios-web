@@ -112,6 +112,12 @@ export function registerAdminRoutes(app, wrap) {
     return { imported: n };
   }));
 
+  app.delete('/admin/tenants/:id/users/:email', admin(async (c) => {
+    const t = await getTenant(c.req.param('id'));
+    const r = await t.pool.query('DELETE FROM users WHERE lower(email) = lower($1)', [c.req.param('email')]);
+    return { deleted: r.rowCount };
+  }));
+
   app.put('/admin/tenants/:id/app-files', admin(async (c, body) => {
     const t = await getTenant(c.req.param('id'));
     return writeAppFiles(t.app_id, body.files || {}, { replaceFunctions: body.replace !== false });
