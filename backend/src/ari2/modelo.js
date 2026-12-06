@@ -48,7 +48,7 @@ export function leerRespuesta(texto) {
   return { acciones, mensaje, botones: Array.isArray(o.botones) ? o.botones : [] };
 }
 
-const fallo = (l) => !!l.error || l.resultado?.ok === false;
+export const fallo = (l) => !!l.error || l.resultado?.ok === false;
 
 /**
  * Corre el ciclo. `ejecutar(nombre, entrada)` → resultado de cada acción; si lanza, el modelo recibe el error.
@@ -59,7 +59,7 @@ export async function conversar({ system, tools, messages, ejecutar, llamar = ll
   const msgs = [...messages];
   const llamadas = [];
   const uso = { entrada: 0, salida: 0 };
-  let sinJson = 0, revisado = false, rondas = 0;
+  let sinJson = 0, rondas = 0;
   const hechas = new Set();
   for (let vuelta = 1; vuelta <= maxVueltas; vuelta++) {
     const r = await llamar({ system: sistema, messages: msgs });
@@ -72,18 +72,7 @@ export async function conversar({ system, tools, messages, ejecutar, llamar = ll
       msgs.push({ role: 'assistant', content: crudo || '(vacío)' }, { role: 'user', content: 'Tu respuesta no fue un objeto JSON válido. Responde otra vez SOLO con el objeto JSON del formato indicado.' });
       continue;
     }
-    if (!resp.acciones.length) {
-      // Visto en pruebas (6-dic-2026): con una acción fallida, el modelo llegó a decir "¡ya está lista!". Si en el turno
-      // falló algo, su mensaje pasa una revisión antes de salir: se le recuerda qué NO se hizo y lo reescribe.
-      const fallidas = llamadas.filter(fallo);
-      if (fallidas.length && !revisado) {
-        revisado = true;
-        msgs.push({ role: 'assistant', content: crudo }, { role: 'user', content: `REVISIÓN ANTES DE ENVIAR. En este turno NO SE HIZO: ${fallidas.map((l) => `${l.nombre} (${l.error || l.resultado?.motivo || 'falló'})`).join('; ')}.\nSi tu mensaje dice o da a entender que eso se logró, reescríbelo con la verdad: qué no se pudo, en sencillo, y qué sigue. Si ya decía la verdad, repítelo igual. Responde con el objeto JSON, sin acciones.` });
-        continue;
-      }
-      return { texto: resp.mensaje, botones: resp.botones, llamadas, uso, vueltas: vuelta };
-    }
-    if (revisado) return { texto: resp.mensaje || 'No pude hacer eso que me pediste. ¿Me lo dices de otra forma?', botones: [], llamadas, uso, vueltas: vuelta };
+    if (!resp.acciones.length) return { texto: resp.mensaje, botones: resp.botones, llamadas, uso, vueltas: vuelta };
     // Visto en pruebas (6-dic-2026): el modelo repitió la misma acción 6 veces y el cliente se quedó sin respuesta.
     // Una acción idéntica a una ya hecha en el turno no se vuelve a ejecutar, y a la cuarta ronda ya solo puede contestar.
     const nuevas = resp.acciones.filter((a) => !hechas.has(JSON.stringify([a.herramienta, a.entrada])));
@@ -95,9 +84,11 @@ export async function conversar({ system, tools, messages, ejecutar, llamar = ll
     rondas++;
     const resultados = [];
     for (const a of nuevas) {
-      hechas.add(JSON.stringify([a.herramienta, a.entrada]));
+
       const reg = { nombre: a.herramienta, entrada: a.entrada };
       try { reg.resultado = await ejecutar(a.herramienta, a.entrada); } catch (err) { reg.error = String(err?.message || err); }
+      // Solo lo que sí se hizo cuenta como repetido: una acción que falló se puede reintentar ya corregido lo que faltaba.
+      if (!fallo(reg)) hechas.add(JSON.stringify([a.herramienta, a.entrada]));
       llamadas.push(reg);
       resultados.push({ herramienta: a.herramienta, veredicto: fallo(reg) ? 'NO SE HIZO' : 'SE HIZO', ...(reg.error ? { error: reg.error } : { resultado: reg.resultado ?? {} }) });
     }
