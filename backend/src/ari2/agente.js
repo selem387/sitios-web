@@ -141,17 +141,20 @@ export async function procesarMensaje2(b, deps) {
   } catch (err) {
     console.error('[ari2] turno', err);
     await db.evento(e.id, 'ari2_error', { error: String(err?.message || err).slice(0, 400) }).catch(() => {});
-    r = { texto: FALLA, llamadas: [], uso: {}, vueltas: 0, error: true };
+    r = { texto: FALLA, llamadas: [], uso: {}, vueltas: 0, error: String(err?.message || err).slice(0, 160) };
   }
   const reply = String(r.texto || '').trim() || 'Listo, ya lo tengo 👍';
+  const botones = r.error ? [] : (Array.isArray(r.botones) ? r.botones : []).map((x) => String(x).trim().slice(0, 28)).filter(Boolean).slice(0, 4);
+  // Qué acciones corrieron en este turno (solo nombres): sirve para probar y para revisar pláticas.
+  const acciones = r.llamadas.map((l) => ({ n: l.nombre, ok: !l.error && l.resultado?.ok !== false, ...(l.error || l.resultado?.motivo ? { motivo: String(l.error || l.resultado.motivo).slice(0, 160) } : {}), ...(l.resultado?.estado ? { estado: l.resultado.estado } : {}) }));
   await db.insertarMensaje(e.id, { rol: 'agente', contenido: reply });
-  await db.evento(e.id, 'ari2_turno', { ms: Date.now() - t0, vueltas: r.vueltas, uso: r.uso, herramientas: r.llamadas.map((l) => ({ n: l.nombre, ok: !l.error && l.resultado?.ok !== false })) }).catch(() => {});
+  await db.evento(e.id, 'ari2_turno', { ms: Date.now() - t0, vueltas: r.vueltas, uso: r.uso, herramientas: acciones }).catch(() => {});
   if (ctx.vigilarRedes) ctx.trabajos.push(vigilarRedes(e.id, deps).catch((err) => console.error('[ari2] vigilar redes', err)));
 
   const fin = (await db.obtener(e.id)) || ctx.e;
   return {
     sesion_id: fin.id, usuario_id, estado: fin.estado, nombre: fin.nombre || fin.brief?.cliente?.nombre || null,
-    bloque: null, paso: 0, total_pasos: 0, esperando: 'texto', respuestas: [reply], botones: r.error ? [] : ctx.botones,
+    bloque: null, paso: 0, total_pasos: 0, esperando: 'texto', respuestas: [reply], botones, acciones, ...(r.error ? { falla: r.error } : {}),
     metadata: fin.metadata || {}, motor: MOTOR, trabajos: ctx.trabajos,
   };
 }

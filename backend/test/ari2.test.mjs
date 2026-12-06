@@ -4,11 +4,12 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { procesarMensaje2, vigilarRedes } from '../src/ari2/agente.js';
 import { filtrarDatos, faltaParaOpciones, trabajoOpciones } from '../src/ari2/herramientas.js';
-import { conversar } from '../src/ari2/modelo.js';
+import { conversar, leerRespuesta } from '../src/ari2/modelo.js';
 
-const usa = (name, input = {}) => ({ type: 'tool_use', id: `t${Math.random().toString(36).slice(2, 8)}`, name, input });
-const pide = (...usos) => ({ stop_reason: 'tool_use', content: usos, usage: { input_tokens: 10, output_tokens: 5 } });
-const dice = (texto, ...usos) => (usos.length ? { stop_reason: 'tool_use', content: [{ type: 'text', text: texto }, ...usos] } : { stop_reason: 'end_turn', content: [{ type: 'text', text: texto }] });
+const usa = (herramienta, entrada = {}) => ({ herramienta, entrada });
+const json = (o) => ({ content: [{ type: 'text', text: JSON.stringify(o) }], usage: { input_tokens: 10, output_tokens: 5 } });
+const pide = (...acciones) => json({ acciones, mensaje: '' });
+const dice = (mensaje, botones = []) => json({ acciones: [], mensaje, botones });
 const merge = (a, b) => { const o = { ...(a || {}) }; for (const [k, v] of Object.entries(b || {})) o[k] = v && typeof v === 'object' && !Array.isArray(v) ? merge(o[k], v) : v; return o; };
 
 function mundo(guion = []) {
@@ -30,8 +31,8 @@ function mundo(guion = []) {
     llamar: async ({ messages }) => {
       // Lo que el modelo recibe: el primer mensaje trae el ESTADO; los siguientes, los resultados de sus herramientas.
       m.vistos.push(messages[0].content);
-      const ult = messages.at(-1);
-      if (Array.isArray(ult.content)) for (const b of ult.content) if (b.type === 'tool_result') m.resultados.push(JSON.parse(b.content));
+      const ult = String(messages.at(-1).content);
+      if (ult.startsWith('RESULTADOS:')) for (const x of JSON.parse(ult.slice(11, ult.lastIndexOf(']') + 1))) m.resultados.push(x.resultado || { error: x.error });
       const paso = guion.shift();
       if (!paso) throw new Error('guion agotado');
       if (paso instanceof Error) throw paso;
@@ -80,8 +81,8 @@ test('camino completo: 3 datos → redes → opciones solas → elegir → cambi
     pide(usa('guardar_datos', { datos: { negocio: { nombre: 'Tacos El Güero', giro_texto: 'taquería' } } }), usa('leer_redes', { instagram: '@tacosguero' })),
     pide(usa('generar_opciones')),
     dice('Con esto ya te puedo enseñar opciones. Si ya tienes colores o un estilo en mente, dímelo y los uso.'),
-    pide(usa('elegir_opcion', { letra: 'b' }), usa('ofrecer_botones', { opciones: ['Sí, cámbiale', 'Así está bien'] })),
-    dice('¡Va la B! ¿Le cambiamos algo?'),
+    pide(usa('elegir_opcion', { letra: 'b' })),
+    dice('¡Va la B! ¿Le cambiamos algo?', ['Sí, cámbiale', 'Así está bien', 'x', 'y', 'de más']),
     pide(usa('pedir_cambio', { pedido: 'que el título diga "Los mejores tacos de Mérida"' })),
     dice('Ya lo estoy cambiando; en un par de minutos te llega la liga.'),
   ]);
@@ -108,7 +109,8 @@ test('camino completo: 3 datos → redes → opciones solas → elegir → cambi
   const r3 = await enviar(deps, 'me late la b');
   assert.equal(estadoVisto(m).opciones.estado, 'mostradas');
   assert.equal(e.brief.marca.propuestas.elegido, 'B');
-  assert.deepEqual(r3.botones, ['Sí, cámbiale', 'Así está bien']);
+  assert.deepEqual(r3.botones, ['Sí, cámbiale', 'Así está bien', 'x', 'y'], 'máximo 4 botones');
+  assert.deepEqual(r3.acciones, [{ n: 'elegir_opcion', ok: true }]);
   assert.equal(m.resultados.find((x) => x.opcion === 'B').pagina, 'https://x.test/s/negocio');
 
   await enviar(deps, 'cámbiale el título a "Los mejores tacos de Mérida"');
@@ -183,15 +185,33 @@ test('una falla del modelo no deja al cliente sin respuesta ni con botones', asy
   assert.ok(m.eventos.some((x) => x.tipo === 'ari2_error'));
 });
 
-test('ciclo: el error de una herramienta le llega al modelo y hay tope de vueltas', async () => {
+test('ciclo: el error de una acción le llega al modelo y hay tope de vueltas', async () => {
   const vistos = [];
   const guion = [pide(usa('truena')), dice('No se pudo')];
-  const r = await conversar({ system: 's', tools: [{ name: 'truena' }], messages: [{ role: 'user', content: 'x' }], ejecutar: async () => { throw new Error('sin servicio'); }, llamar: async ({ messages }) => { vistos.push(messages.at(-1)); return guion.shift(); } });
+  const r = await conversar({ system: 's', tools: [{ name: 'truena', description: 'd', input_schema: {} }], messages: [{ role: 'user', content: 'x' }], ejecutar: async () => { throw new Error('sin servicio'); }, llamar: async ({ messages }) => { vistos.push(messages.at(-1)); return guion.shift(); } });
   assert.equal(r.texto, 'No se pudo');
-  assert.equal(vistos[1].content[0].is_error, true);
+  assert.match(vistos[1].content, /"error":"sin servicio"/);
   const sinFin = await conversar({ system: 's', tools: [], messages: [{ role: 'user', content: 'x' }], ejecutar: async () => ({}), llamar: async () => pide(usa('a')), maxVueltas: 3 });
   assert.equal(sinFin.tope, true);
   assert.ok(sinFin.texto.length > 0);
+});
+
+test('texto libre del modelo nunca llega al cliente: se pide JSON otra vez y, si insiste, se reporta falla', async () => {
+  const libre = { content: [{ type: 'text', text: '¡Listo! Ya guardé todo y tus opciones van en camino.' }] };
+  const { m, deps } = mundo([libre, dice('¿Cómo se llama tu negocio?')]);
+  const r = await enviar(deps, 'hola');
+  assert.equal(r.respuestas[0], '¿Cómo se llama tu negocio?');
+  const dos = mundo([libre, libre]);
+  const r2 = await enviar(dos.deps, 'hola');
+  assert.match(r2.respuestas[0], /problema técnico/);
+  assert.doesNotMatch(r2.respuestas[0], /van en camino/);
+});
+
+test('la respuesta se lee aunque venga con ``` o texto alrededor; mensaje con acciones se ignora hasta tener resultados', () => {
+  const r = leerRespuesta('Claro:\n```json\n{"acciones":[{"herramienta":"guardar_datos","entrada":{"datos":{}}}],"mensaje":"Ya lo guardé"}\n```');
+  assert.equal(r.acciones[0].herramienta, 'guardar_datos');
+  assert.equal(leerRespuesta('hola'), null);
+  assert.equal(leerRespuesta('{"acciones":[],"mensaje":""}'), null);
 });
 
 test('la palabra de arranque del chat ("pagina") no se guarda como mensaje del cliente', async () => {
