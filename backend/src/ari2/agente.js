@@ -4,7 +4,7 @@
 import crypto from 'node:crypto';
 import { SISTEMA, HERRAMIENTAS } from './instrucciones.js';
 import { conversar } from './modelo.js';
-import { crearEjecutor, faltaParaOpciones, estadoOpciones, lanzarOpciones, redesLeyendo } from './herramientas.js';
+import { crearEjecutor, faltaParaOpciones, estadoOpciones, lanzarOpciones, redesLeyendo, resumenOpciones } from './herramientas.js';
 
 export const MOTOR = 'ari2';
 export const esAri2 = (e) => e?.metadata?.motor === MOTOR;
@@ -60,7 +60,7 @@ export async function armarEstado(e, deps, { notaRedes = null } = {}) {
     archivos: assets.slice(-40).map((a) => ({ clave: a.clave, tipo: a.tipo, calidad: a.calidad || null, se_usa: a.usar !== false, que_es: String(a.descripcion_ia || a.nota || '').slice(0, 140) })),
     fotos_utiles: deps.fotosUtiles(assets).length,
     redes: !rx ? 'sin leer' : redesLeyendo(brief) ? 'leyendo' : { estado: rx.estado, encontrado: rx.resumen || null, ...(notaRedes ? { nota: notaRedes } : {}) },
-    opciones: { estado: est, lista: (p.opciones || []).filter((o) => o.url).map((o) => ({ letra: o.letra || o.etiqueta, nombre: o.nombre, liga: o.url })), elegida: p.estado === 'elegida' ? p.elegido : null },
+    opciones: { estado: est, lista: resumenOpciones(p), elegida: p.estado === 'elegida' ? p.elegido : null },
     pagina: est === 'elegida' ? await deps.urlPagina(e.id).catch(() => null) : null,
     falta_para_opciones: faltaParaOpciones(brief, assets, deps.fotosUtiles),
   };
@@ -125,14 +125,22 @@ export async function procesarMensaje2(b, deps) {
 
   const estado = await armarEstado(ctx.e, deps, { notaRedes });
   const previos = (await db.ultimosMensajes(e.id, 30)).filter((m) => m.rol !== 'sistema');
-  const platica = previos.map((m) => `${m.rol === 'cliente' ? 'Cliente' : 'Ari'}: ${m.transcripcion ? `[nota de voz] ${m.transcripcion}` : m.contenido || ''}`).join('\n');
+  const linea = (m) => `${m.rol === 'cliente' ? 'Cliente' : 'Ari'}: ${m.transcripcion ? `[nota de voz] ${m.transcripcion}` : m.contenido || ''}`;
+  // Lo que el cliente acaba de mandar va aparte y al final (visto en pruebas, 6-dic-2026: metido en la plática, el modelo
+  // se saltaba sus preguntas y repetía su mensaje anterior).
+  let corte = previos.length;
+  while (corte > 0 && previos[corte - 1].rol === 'cliente') corte--;
+  const platica = previos.slice(0, corte).map(linea).join('\n');
+  const nuevo = previos.slice(corte).map((m) => (m.transcripcion ? `[nota de voz] ${m.transcripcion}` : m.contenido || '')).join('\n');
   const hoy = new Date().toLocaleDateString('es-MX', { timeZone: 'America/Mexico_City', day: 'numeric', month: 'long', year: 'numeric' });
   const contenido = [
     `HOY ES: ${hoy}`,
     `ESTADO (la situación real del cliente; el sistema lo actualiza):\n${JSON.stringify(estado)}`,
-    `PLÁTICA (lo más reciente al final):\n${platica || '(ninguna: es su primer mensaje; preséntate en una línea como su asistente para crear su página web y empieza)'}`,
-    clavesNuevas.length ? `ARCHIVOS QUE ACABA DE MANDAR: ${clavesNuevas.join(', ')}` : '',
-    'Contesta el último mensaje del cliente.',
+    `PLÁTICA HASTA AHORA:\n${platica || '(ninguna)'}`,
+    nuevo
+      ? `MENSAJE NUEVO DEL CLIENTE (esto es lo que contestas):\n${nuevo}${clavesNuevas.length ? `\n(archivos que acaba de mandar: ${clavesNuevas.join(', ')})` : ''}`
+      : (platica ? 'El cliente abrió el chat sin escribir nada nuevo: retoma donde se quedaron, en una línea.' : 'Es su primer mensaje: preséntate en una línea como su asistente para crear su página web y empieza.'),
+    'Si su mensaje trae una pregunta, contéstala primero. No repitas tu mensaje anterior.',
   ].filter(Boolean).join('\n\n');
 
   let r;
@@ -144,7 +152,7 @@ export async function procesarMensaje2(b, deps) {
     r = { texto: FALLA, llamadas: [], uso: {}, vueltas: 0, error: String(err?.message || err).slice(0, 160) };
   }
   const reply = String(r.texto || '').trim() || 'Listo, ya lo tengo 👍';
-  const botones = r.error ? [] : (Array.isArray(r.botones) ? r.botones : []).map((x) => String(x).trim().slice(0, 28)).filter(Boolean).slice(0, 4);
+  const botones = r.error ? [] : (Array.isArray(r.botones) ? r.botones : []).map((x) => String(x).trim().slice(0, 28)).filter(Boolean).slice(0, 6).filter((x, i, t) => i < 4 || t.every((y) => y.length <= 3));
   // Qué acciones corrieron en este turno (solo nombres): sirve para probar y para revisar pláticas.
   const acciones = r.llamadas.map((l) => ({ n: l.nombre, ok: !l.error && l.resultado?.ok !== false, ...(l.error || l.resultado?.motivo ? { motivo: String(l.error || l.resultado.motivo).slice(0, 160) } : {}), ...(l.resultado?.estado ? { estado: l.resultado.estado } : {}) }));
   await db.insertarMensaje(e.id, { rol: 'agente', contenido: reply });
