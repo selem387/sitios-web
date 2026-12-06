@@ -201,7 +201,7 @@ let sondeoAvisos = null;
 // Cada navegador guarda hasta qué aviso vio (ari_aviso_<conversación>), así dos personas con la misma conversación
 // abierta reciben los mismos mensajes sin recargar. silencio=true solo pone el cursor al día (historial recién bajado).
 async function revisarAvisos(silencio = false){
-  if (!codigo || !usuario || ocupado) return;
+  if (!usuario || ocupado) return;
   const u = usuario, k = 'ari_aviso_' + u, c = mem.get(k);
   try {
     const d = await api('/chat/v1/avisos?usuario_id=' + encodeURIComponent(u) + (silencio ? '&desde=999999999999' : c !== null ? '&desde=' + encodeURIComponent(c) : ''));
@@ -378,7 +378,8 @@ function arrancar(existe = false){
   if (h.length || existe) { iniciarAvisos(); revisarAvisos(); }
   t.focus();
 }
-if (!codigo) $('#puerta').hidden = false; else abrir(usuario);
+// Sin código guardado también se intenta abrir: si el servidor lo exige, contesta 401 y aparece la puerta.
+abrir(usuario);
 </script>
 </body>
 </html>`;

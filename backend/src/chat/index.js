@@ -29,6 +29,7 @@ import { esLetra } from '../generador/opciones/letras.js';
 
 const DIR = path.join(config.dataDir, 'chat');
 const CODIGO = process.env.CHAT_CODIGO || '';
+const ABIERTO = process.env.CHAT_ABIERTO !== '0';
 const MAX_MB = 16;
 const MAX_MB_VIDEO = 100; // igual que en pagina.js
 const FFMPEG = process.env.FFMPEG_BIN || 'ffmpeg';
@@ -62,6 +63,9 @@ const usuarioValido = (u) => /^web-[a-z0-9-]{8,60}$/.test(String(u || ''));
 
 function auth(c) {
   limitar(c);
+  // Chat abierto (5-dic-2026, decisión de Sebastián): sin código de acceso. El tope por IP de `limitar` sigue aplicando.
+  // Para volver a pedir el código: variable CHAT_ABIERTO=0 en el servicio api.
+  if (ABIERTO) return;
   if (!CODIGO) throw new HttpError(503, 'CHAT_CODIGO no configurado');
   const dado = Buffer.from(String(c.req.header('x-chat-codigo') || ''));
   const real = Buffer.from(CODIGO);
