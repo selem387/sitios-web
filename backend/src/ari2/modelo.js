@@ -1,16 +1,18 @@
-// Ciclo del agente: el modelo contesta o pide herramientas; se ejecutan y se le regresa el resultado, hasta que contesta.
-// `llamar` (la petición a Anthropic) se puede sustituir en las pruebas.
+// Ciclo del agente: el modelo pide acciones o contesta; las acciones se ejecutan y se le regresa el resultado, hasta que contesta.
+// `llamar` (la petición al modelo) se puede sustituir en las pruebas.
+//
+// Protocolo (6-dic-2026): las acciones viajan como un objeto JSON en el texto, no como herramientas nativas de la API.
+// Motivo, visto en la primera prueba real: el servicio por el que sale el modelo (ANTHROPIC_BASE_URL) no entregaba las
+// herramientas nativas, y el modelo, sin poder actuar, decía que guardaba datos y preparaba opciones sin hacerlo.
+// El JSON en texto funciona igual con la API directa y con cualquier pasarela, y es lo que el código puede verificar.
 import { config } from '../config.js';
 
-/** Petición a la API de mensajes con herramientas reales y caché de las instrucciones fijas. */
-export async function llamarAnthropic({ system, tools, messages, model = config.entrevistaModel, max_tokens = 1500, timeoutMs = 120000 }) {
+export async function llamarAnthropic({ system, messages, model = config.entrevistaModel, max_tokens = 1500, timeoutMs = 120000 }) {
   if (!config.anthropicApiKey) throw new Error('Falta ANTHROPIC_API_KEY');
-  // Caché: las instrucciones y las herramientas no cambian entre turnos, así que se marcan para reutilizarse.
-  const herramientas = tools.map((t, i) => (i === tools.length - 1 ? { ...t, cache_control: { type: 'ephemeral' } } : t));
   const res = await fetch(`${config.anthropicBaseUrl}/v1/messages`, {
     method: 'POST',
     headers: { 'x-api-key': config.anthropicApiKey, 'anthropic-version': '2023-06-01', 'content-type': 'application/json' },
-    body: JSON.stringify({ model, max_tokens, system: [{ type: 'text', text: system, cache_control: { type: 'ephemeral' } }], tools: herramientas, messages }),
+    body: JSON.stringify({ model, max_tokens, system, messages }),
     signal: AbortSignal.timeout(timeoutMs),
   });
   const json = await res.json().catch(() => ({}));
@@ -18,33 +20,65 @@ export async function llamarAnthropic({ system, tools, messages, model = config.
   return json;
 }
 
-const textoDe = (content = []) => content.filter((b) => b.type === 'text').map((b) => b.text).join('\n').trim();
+export const protocolo = (tools) => `
+
+CÓMO RESPONDES (obligatorio)
+Tu respuesta es SIEMPRE un solo objeto JSON, sin texto antes ni después y sin \`\`\`:
+{"acciones":[{"herramienta":"nombre","entrada":{}}],"mensaje":"","botones":[]}
+- Para HACER algo (guardar, leer redes, preparar opciones, elegir, cambiar) pon las acciones y deja "mensaje" vacío. El sistema las ejecuta y te devuelve RESULTADOS; entonces respondes otra vez.
+- Cuando ya no necesites acciones: "acciones" vacío y en "mensaje" lo que va a leer el cliente.
+- "botones": opcional, hasta 4 respuestas rápidas de 1 a 4 palabras, solo cuando la respuesta esperada sea corta (sí/no, una letra de opción, "no tengo"). Van únicamente junto con "mensaje".
+- Lo único que pasó de verdad es lo que dice ESTADO y lo que te devolvieron los RESULTADOS de este turno. Decir que guardaste, que ya preparas algo o que mandaste algo sin haber pedido esa acción es mentirle al cliente: no lo hagas nunca.
+
+HERRAMIENTAS (acciones disponibles)
+${tools.map((t) => `- ${t.name}: ${t.description}\n  entrada: ${JSON.stringify(t.input_schema)}`).join('\n')}`;
+
+const textoDe = (content = []) => (Array.isArray(content) ? content.filter((b) => b.type === 'text').map((b) => b.text).join('\n') : String(content || '')).trim();
+
+/** Saca el objeto JSON de la respuesta del modelo (tolera ``` y texto alrededor). → objeto o null */
+export function leerRespuesta(texto) {
+  const s = String(texto || '').replace(/```(?:json)?/gi, '').trim();
+  const i = s.indexOf('{'), f = s.lastIndexOf('}');
+  if (i < 0 || f <= i) return null;
+  let o; try { o = JSON.parse(s.slice(i, f + 1)); } catch { return null; }
+  if (!o || typeof o !== 'object' || Array.isArray(o)) return null;
+  const acciones = (Array.isArray(o.acciones) ? o.acciones : []).filter((a) => a && typeof a.herramienta === 'string').map((a) => ({ herramienta: a.herramienta.trim(), entrada: a.entrada && typeof a.entrada === 'object' ? a.entrada : {} }));
+  const mensaje = typeof o.mensaje === 'string' ? o.mensaje.trim() : '';
+  if (!acciones.length && !mensaje) return null;
+  return { acciones, mensaje, botones: Array.isArray(o.botones) ? o.botones : [] };
+}
 
 /**
- * Corre el ciclo. `ejecutar(nombre, entrada)` → resultado (objeto) de cada herramienta; si lanza, el modelo recibe el error.
- * → { texto, llamadas: [{nombre, entrada, resultado, error}], uso: {entrada, salida, cache}, vueltas }
+ * Corre el ciclo. `ejecutar(nombre, entrada)` → resultado de cada acción; si lanza, el modelo recibe el error.
+ * → { texto, botones, llamadas: [{nombre, entrada, resultado, error}], uso, vueltas }. Lanza si el modelo no entrega JSON.
  */
 export async function conversar({ system, tools, messages, ejecutar, llamar = llamarAnthropic, maxVueltas = 6 }) {
+  const sistema = system + protocolo(tools);
   const msgs = [...messages];
   const llamadas = [];
-  const uso = { entrada: 0, salida: 0, cache: 0 };
-  let texto = '';
+  const uso = { entrada: 0, salida: 0 };
+  let sinJson = 0;
   for (let vuelta = 1; vuelta <= maxVueltas; vuelta++) {
-    const r = await llamar({ system, tools, messages: msgs });
-    uso.entrada += r.usage?.input_tokens || 0; uso.salida += r.usage?.output_tokens || 0; uso.cache += r.usage?.cache_read_input_tokens || 0;
-    const usos = (r.content || []).filter((b) => b.type === 'tool_use');
-    texto = textoDe(r.content) || texto;
-    if (!usos.length || r.stop_reason !== 'tool_use') return { texto, llamadas, uso, vueltas: vuelta };
-    msgs.push({ role: 'assistant', content: r.content });
-    const resultados = [];
-    for (const u of usos) {
-      const reg = { nombre: u.name, entrada: u.input || {} };
-      try { reg.resultado = await ejecutar(u.name, u.input || {}); } catch (err) { reg.error = String(err?.message || err); }
-      llamadas.push(reg);
-      resultados.push({ type: 'tool_result', tool_use_id: u.id, is_error: !!reg.error, content: JSON.stringify(reg.error ? { error: reg.error } : (reg.resultado ?? {})) });
+    const r = await llamar({ system: sistema, messages: msgs });
+    uso.entrada += r.usage?.input_tokens || 0; uso.salida += r.usage?.output_tokens || 0;
+    const crudo = textoDe(r.content);
+    const resp = leerRespuesta(crudo);
+    if (!resp) {
+      // Texto libre no se le manda al cliente: puede afirmar cosas que nadie ejecutó. Se pide de nuevo, una vez.
+      if (++sinJson > 1) throw new Error('el modelo no devolvió JSON');
+      msgs.push({ role: 'assistant', content: crudo || '(vacío)' }, { role: 'user', content: 'Tu respuesta no fue un objeto JSON válido. Responde otra vez SOLO con el objeto JSON del formato indicado.' });
+      continue;
     }
-    msgs.push({ role: 'user', content: resultados });
+    if (!resp.acciones.length) return { texto: resp.mensaje, botones: resp.botones, llamadas, uso, vueltas: vuelta };
+    const resultados = [];
+    for (const a of resp.acciones) {
+      const reg = { nombre: a.herramienta, entrada: a.entrada };
+      try { reg.resultado = await ejecutar(a.herramienta, a.entrada); } catch (err) { reg.error = String(err?.message || err); }
+      llamadas.push(reg);
+      resultados.push({ herramienta: a.herramienta, ...(reg.error ? { error: reg.error } : { resultado: reg.resultado ?? {} }) });
+    }
+    msgs.push({ role: 'assistant', content: crudo }, { role: 'user', content: `RESULTADOS:\n${JSON.stringify(resultados)}\n\nResponde con el objeto JSON.` });
   }
   // Tope de vueltas: no se deja al cliente sin respuesta.
-  return { texto: texto || 'Dame un momento, sigo trabajando en lo que me pediste 🙏', llamadas, uso, vueltas: maxVueltas, tope: true };
+  return { texto: 'Dame un momento, sigo trabajando en lo que me pediste 🙏', botones: [], llamadas, uso, vueltas: maxVueltas, tope: true };
 }
