@@ -187,10 +187,6 @@ export function crearEjecutor(ctx) {
       const r = await deps.registrarPedido(e.id, { texto: txt, media: ctx.clavesNuevas });
       return { ok: true, en_cola: true, sumado_a_otro: r?.nuevo === false, nota: 'Se aplica en 1 a 2 minutos y el sistema le manda la liga a este chat.' };
     },
-    async ofrecer_botones({ opciones }) {
-      ctx.botones = (Array.isArray(opciones) ? opciones : []).map((x) => String(x).trim().slice(0, 28)).filter(Boolean).slice(0, 4);
-      return { ok: true };
-    },
   };
   return async (nombre, entrada) => {
     if (!H[nombre]) throw new Error(`Herramienta desconocida: ${nombre}`);
