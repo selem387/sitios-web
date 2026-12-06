@@ -1,6 +1,7 @@
 // Mensajes que Ari manda sin que el cliente escriba (pago recibido, dominio registrado, página conectada).
 // Se guardan como mensaje del agente + fila en `avisos` (el chat web los recoge con /chat/v1/avisos)
-// y, si la entrevista tiene callback_url (WhatsApp), se envían como evento "aviso".
+// si la conversación es de Telegram salen directo a su chat y, si la entrevista tiene callback_url (WhatsApp),
+// se envían como evento "aviso".
 import * as db from './db.js';
 import { sendMail } from '../mail.js';
 import { repararTexto } from '../texto.js';
@@ -15,6 +16,12 @@ export async function avisar(entrevistaId, textos, { evento = 'aviso', datos = {
     await db.q('INSERT INTO avisos (entrevista_id, usuario_id, texto, evento) VALUES ($1,$2,$3,$4)', [e.id, e.usuario_id, t, evento]);
   }
   await db.evento(e.id, evento, { ...datos, mensajes: lista.length });
+  // Conversación por Telegram (telegram/index.js): el aviso sale directo al chat del cliente.
+  if (e.canal === 'telegram') {
+    const { avisarTelegram } = await import('../telegram/index.js');
+    if (await avisarTelegram(e.usuario_id, lista, datos)) await db.q('UPDATE avisos SET entregado=now() WHERE entrevista_id=$1 AND entregado IS NULL', [e.id]).catch(() => {});
+    else await db.evento(e.id, 'telegram_fallo', { evento }).catch(() => {});
+  }
   if (!e.callback_url) return;
   const payload = { evento: 'aviso', tipo: evento, sesion_id: e.id, usuario_id: e.usuario_id, canal: e.canal, mensajes: lista, datos, metadata: e.metadata };
   for (let i = 0; i < 3; i++) {

@@ -41,6 +41,7 @@ Agentes de IA de Base44 (`agents.*`), conectores OAuth de Base44 (`connectors.*`
 | `RESEND_API_KEY` o `SMTP_URL`, `MAIL_FROM` | Correo (también por app) |
 | `OPENAI_API_KEY` | GenerateImage (opcional) |
 | `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET` | Login con Google (también por app) |
+| `TELEGRAM_ARI_TOKEN` | Token (BotFather) del bot de Telegram por el que el cliente crea su página con Ari (`backend/src/telegram/`). Sin la variable el canal queda apagado. Distinto de `TELEGRAM_BOT_TOKEN`, que es el bot interno de aprobación de plantillas |
 
 ## API de administración
 
