@@ -14,7 +14,7 @@ export const PERMITIDO = {
   objetivo: ['principal', 'secundario'],
   oferta: ['items', 'diferenciador', 'promocion_actual', 'mostrar_precios'],
   marca: ['tiene_logo', 'colores', 'estilo', 'personalidad', 'referencias_sitios', 'referencias_que_gusta', 'evitar', 'tono_textos'],
-  fotos: ['sin_fotos', 'temas'],
+  fotos: ['sin_fotos', 'sin_mas', 'temas'],
   zona: ['cobertura'],
   cliente_ideal: ['descripcion'],
   confianza: ['testimonios', 'link_resenas'],
@@ -49,11 +49,21 @@ export function faltaParaOpciones(brief = {}, assets = [], fotosUtiles = (a) => 
   if (vacio(brief.negocio?.giro_texto)) falta.push('a qué se dedica');
   const conFotos = fotosUtiles(assets).length > 0;
   const sinFotos = brief.fotos?.sin_fotos === true || noTiene(brief, 'fotos');
-  if (!conFotos && !sinFotos) falta.push(redesLeyendo(brief) ? 'espera_redes' : 'sus redes (Facebook o Instagram) o fotos');
+  // Mandó imágenes pero ninguna quedó como foto útil (calidad baja, capturas, volantes): primero se le piden mejores;
+  // si dice que no tiene más (fotos.sin_mas), se sigue con lo que mandó (regla del 24-nov-2026).
+  const mandoImagenes = assets.some((a) => !['documento', 'video', 'logo'].includes(a.tipo));
+  if (!conFotos && !sinFotos && !(mandoImagenes && brief.fotos?.sin_mas === true)) {
+    falta.push(redesLeyendo(brief) ? 'espera_redes' : mandoImagenes ? 'fotos que se puedan usar: las que mandó no sirven como fotos del negocio (mira ESTADO.archivos); dile cuáles y por qué, y pídele otras; si dice que no tiene más, guarda fotos.sin_mas = true' : 'sus redes (Facebook o Instagram) o fotos');
+  }
   return falta;
 }
 
-const resumenOpciones = (p = {}) => (p.opciones || []).filter((o) => o.url).map((o) => ({ letra: o.letra || o.etiqueta, nombre: o.nombre, liga: o.url }));
+// Claro u oscuro según la luminosidad del fondo, para que "la del fondo oscuro" se pueda comparar sin adivinar.
+const tonoDe = (hex) => { const m = /^#?([0-9a-f]{6})$/i.exec(String(hex || '').trim()); if (!m) return null; const n = parseInt(m[1], 16); const l = (0.2126 * (n >> 16) + 0.7152 * ((n >> 8) & 255) + 0.0722 * (n & 255)) / 255; return l < 0.35 ? 'oscuro' : l > 0.7 ? 'claro' : 'medio'; };
+export const resumenOpciones = (p = {}) => (p.opciones || []).filter((o) => o.url).map((o) => {
+  const pal = o.paleta || {}, fondo = pal.bg || pal.fondo || null;
+  return { letra: o.letra || o.etiqueta, nombre: o.nombre, liga: o.url, ...(fondo ? { fondo, fondo_tono: tonoDe(fondo) } : {}), ...(pal.primary || pal.p ? { color_principal: pal.primary || pal.p } : {}), ...(o.estilo ? { estilo: o.estilo } : {}) };
+});
 export const estadoOpciones = (brief = {}) => {
   const p = brief.marca?.propuestas, t = brief.marca?.opciones_trabajo;
   if (p?.estado === 'elegida') return 'elegida';
@@ -154,7 +164,8 @@ export function crearEjecutor(ctx) {
       }
       if (falta.length) return { ok: false, falta: falta.filter((f) => f !== 'espera_redes'), motivo: 'Falta eso para poder preparar las opciones.' };
       await lanzarOpciones(ctx);
-      return { ok: true, estado: 'preparando', nota: 'Tardan unos minutos. El sistema se las manda solo a este chat; el cliente no tiene que escribir nada.' };
+      const sinFotos = !deps.fotosUtiles(await assets()).length;
+      return { ok: true, estado: 'preparando', nota: 'Tardan unos minutos. El sistema se las manda solo a este chat; el cliente no tiene que escribir nada.', di_al_cliente: `Con esto ya te puedo enseñar opciones. Si ya tienes colores o un estilo en mente, dímelo y los uso.${sinFotos ? ' Como no tengo fotos tuyas, van con imágenes de ejemplo que luego cambiamos por las tuyas.' : ''}` };
     },
     async ver_opciones() {
       const e = await fresca();
@@ -168,13 +179,22 @@ export function crearEjecutor(ctx) {
       const disp = resumenOpciones(p);
       if (!disp.length) return { ok: false, motivo: 'Todavía no hay opciones que elegir.', estado: estadoOpciones(e.brief) };
       if (!disp.some((o) => o.letra === L)) return { ok: false, motivo: `La opción ${L} no está entre sus opciones.`, opciones: disp };
+      // Ya había elegido y quiere otra de sus opciones: su página pasa a ese diseño.
+      if (p.estado === 'elegida') {
+        if (p.elegido === L) return { ok: true, opcion: L, nombre: disp.find((o) => o.letra === L).nombre, pagina: await deps.urlPagina(e.id).catch(() => null), nota: 'Ya iba con esa opción.' };
+        const brief2 = await deps.cambiarOpcion(e, L);
+        if (!brief2) return { ok: false, motivo: `No se pudo cambiar su página a la opción ${L}. Sigue con la ${p.elegido}.` };
+        ctx.e = { ...e, brief: brief2 };
+        await deps.db.evento(e.id, 'opcion_cambiada', { motor: 'ari2', de: p.elegido, a: L }).catch(() => {});
+        return { ok: true, opcion: L, nombre: disp.find((o) => o.letra === L).nombre, antes: p.elegido, pagina: await deps.urlPagina(e.id).catch(() => null), nota: 'Su página ya usa ese diseño. Que la recargue.' };
+      }
       const r = await deps.atenderPropuestas(e, e.brief, { texto: `opción ${L}` });
       const np = r?.brief?.marca?.propuestas;
       if (np?.estado !== 'elegida' || np.elegido !== L) return { ok: false, motivo: 'No se pudo registrar la elección.', detalle: r?.responder?.textos || [] };
       await deps.db.guardar(e.id, { brief: r.brief });
       ctx.e = { ...e, brief: r.brief };
       await deps.db.evento(e.id, 'opcion_elegida', { motor: 'ari2', letra: L }).catch(() => {});
-      return { ok: true, opcion: L, pagina: await deps.urlPagina(e.id).catch(() => null), nota: 'Su página ya se arma con ese diseño. Desde ahora puede pedir cambios.' };
+      return { ok: true, opcion: L, nombre: disp.find((o) => o.letra === L).nombre, pagina: await deps.urlPagina(e.id).catch(() => null), nota: 'Su página ya se arma con ese diseño. Dile cuál quedó (letra y nombre) y mándale la liga completa. Desde ahora puede pedir cambios.' };
     },
     async pedir_cambio({ pedido }) {
       const e = await fresca();

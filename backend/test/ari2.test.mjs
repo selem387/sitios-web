@@ -58,7 +58,7 @@ function mundo(guion = []) {
     },
     iniciarPropuestas: async (e, brief) => {
       if (m.fallaOpciones-- > 0) throw new Error('render caído');
-      const opciones = ['A', 'B'].map((l) => ({ letra: l, nombre: `Diseño ${l}`, url: `https://x.test/p/tok/${l}` }));
+      const opciones = ['A', 'B'].map((l) => ({ letra: l, nombre: `Diseño ${l}`, url: `https://x.test/p/tok/${l}`, paleta: { bg: l === 'A' ? '#ffffff' : '#0b3d2e', primary: '#ff5500' } }));
       return { brief: { ...brief, marca: { ...brief.marca, propuestas: { estado: 'mostradas', token: 'tok', opciones } } }, responder: { textos: ['Aquí están tus opciones', ...opciones.map((o) => o.url)] } };
     },
     atenderPropuestas: async (e, brief, { texto }) => {
@@ -67,6 +67,7 @@ function mundo(guion = []) {
       return { brief: { ...brief, marca: { ...brief.marca, propuestas: { ...brief.marca.propuestas, estado: 'elegida', elegido: L } } }, responder: { textos: [`Vamos con la ${L}`] } };
     },
     paginaEditable: async () => m.editable,
+    cambiarOpcion: async (e, letra) => { if (m.sinCambio) return null; const brief = { ...e.brief, marca: { ...e.brief.marca, propuestas: { ...e.brief.marca.propuestas, elegido: letra } } }; m.entrevistas.get(e.id).brief = brief; return brief; },
     registrarPedido: async (id, p) => { m.pedidos.push(p); return { nuevo: true }; },
     urlPagina: async () => 'https://x.test/s/negocio',
   };
@@ -109,7 +110,8 @@ test('camino completo: 3 datos → redes → opciones solas → elegir → cambi
   const r3 = await enviar(deps, 'me late la b');
   assert.equal(estadoVisto(m).opciones.estado, 'mostradas');
   assert.equal(e.brief.marca.propuestas.elegido, 'B');
-  assert.deepEqual(r3.botones, ['Sí, cámbiale', 'Así está bien', 'x', 'y'], 'máximo 4 botones');
+  assert.deepEqual(r3.botones, ['Sí, cámbiale', 'Así está bien', 'x', 'y'], 'máximo 4 botones (6 solo si son letras)');
+  assert.deepEqual(estadoVisto(m).opciones.lista.map((o) => o.fondo_tono), ['claro', 'oscuro'], 'el modelo ve si el fondo es claro u oscuro');
   assert.deepEqual(r3.acciones, [{ n: 'elegir_opcion', ok: true }]);
   assert.equal(m.resultados.find((x) => x.opcion === 'B').pagina, 'https://x.test/s/negocio');
 
@@ -120,7 +122,7 @@ test('camino completo: 3 datos → redes → opciones solas → elegir → cambi
 });
 
 test('sin los 3 datos no se generan opciones y el modelo recibe qué falta', async () => {
-  const { m, deps } = mundo([pide(usa('generar_opciones')), dice('¿Cómo se llama tu negocio?')]);
+  const { m, deps } = mundo([pide(usa('generar_opciones')), dice('¿Cómo se llama tu negocio?'), dice('¿Cómo se llama tu negocio?')]);
   await enviar(deps, 'quiero mi página ya');
   assert.equal(m.resultados[0].ok, false);
   assert.deepEqual(m.resultados[0].falta, ['nombre del negocio', 'a qué se dedica', 'sus redes (Facebook o Instagram) o fotos']);
@@ -148,7 +150,7 @@ test('"no tengo fotos" cuenta como material resuelto; redes leyéndose, no', () 
 });
 
 test('elegir una letra que no existe no cambia nada y devuelve las disponibles', async () => {
-  const { m, deps } = mundo([pide(usa('guardar_datos', { datos: { negocio: { nombre: 'N', giro_texto: 'g' }, fotos: { sin_fotos: true } } })), pide(usa('generar_opciones')), dice('ok'), pide(usa('elegir_opcion', { letra: 'Z' })), dice('Esa no la tengo')]);
+  const { m, deps } = mundo([pide(usa('guardar_datos', { datos: { negocio: { nombre: 'N', giro_texto: 'g' }, fotos: { sin_fotos: true } } })), pide(usa('generar_opciones')), dice('ok'), pide(usa('elegir_opcion', { letra: 'Z' })), dice('Esa no la tengo'), dice('Esa no la tengo')]);
   const r = await enviar(deps, 'N, g, no tengo fotos');
   await Promise.all(r.trabajos);
   await enviar(deps, 'la Z');
@@ -159,7 +161,7 @@ test('elegir una letra que no existe no cambia nada y devuelve las disponibles',
 });
 
 test('pedir un cambio sin haber elegido opción se rechaza con el motivo', async () => {
-  const { m, deps } = mundo([pide(usa('pedir_cambio', { pedido: 'más grande el logo' })), dice('¿A cuál opción?')]);
+  const { m, deps } = mundo([pide(usa('pedir_cambio', { pedido: 'más grande el logo' })), dice('¿A cuál opción?'), dice('¿A cuál opción?')]);
   await enviar(deps, 'haz más grande el logo');
   assert.equal(m.resultados[0].ok, false);
   assert.equal(m.pedidos.length, 0);
@@ -187,10 +189,11 @@ test('una falla del modelo no deja al cliente sin respuesta ni con botones', asy
 
 test('ciclo: el error de una acción le llega al modelo y hay tope de vueltas', async () => {
   const vistos = [];
-  const guion = [pide(usa('truena')), dice('No se pudo')];
+  const guion = [pide(usa('truena')), dice('Listo'), dice('No se pudo')];
   const r = await conversar({ system: 's', tools: [{ name: 'truena', description: 'd', input_schema: {} }], messages: [{ role: 'user', content: 'x' }], ejecutar: async () => { throw new Error('sin servicio'); }, llamar: async ({ messages }) => { vistos.push(messages.at(-1)); return guion.shift(); } });
   assert.equal(r.texto, 'No se pudo');
-  assert.match(vistos[1].content, /"error":"sin servicio"/);
+  assert.match(vistos[1].content, /"veredicto":"NO SE HIZO","error":"sin servicio"/);
+  assert.match(vistos[2].content, /REVISIÓN ANTES DE ENVIAR/);
   const sinFin = await conversar({ system: 's', tools: [], messages: [{ role: 'user', content: 'x' }], ejecutar: async () => ({}), llamar: async () => pide(usa('a')), maxVueltas: 3 });
   assert.equal(sinFin.tope, true);
   assert.ok(sinFin.texto.length > 0);
@@ -218,6 +221,56 @@ test('la palabra de arranque del chat ("pagina") no se guarda como mensaje del c
   const { m, deps } = mundo([dice('¡Hola! Soy tu asistente para crear tu página web. ¿Cómo se llama tu negocio?')]);
   const r = await enviar(deps, 'pagina');
   assert.equal(m.mensajes.filter((x) => x.rol === 'cliente').length, 0);
-  assert.match(m.vistos[0], /es su primer mensaje/);
+  assert.match(m.vistos[0], /Es su primer mensaje/);
   assert.equal(r.respuestas.length, 1);
+});
+
+const conOpciones = async (guionExtra) => {
+  const w = mundo([pide(usa('guardar_datos', { datos: { negocio: { nombre: 'N', giro_texto: 'g' }, fotos: { sin_fotos: true } } })), pide(usa('generar_opciones')), dice('ok'), ...guionExtra]);
+  const r = await enviar(w.deps, 'N, g, no tengo fotos');
+  await Promise.all(r.trabajos);
+  return w;
+};
+
+test('cambiar de opción después de elegir pasa la página al otro diseño', async () => {
+  const { m, deps } = await conOpciones([pide(usa('elegir_opcion', { letra: 'A' })), dice('Va la A'), pide(usa('elegir_opcion', { letra: 'B' })), dice('Listo, ahora va la B')]);
+  await enviar(deps, 'la A');
+  await enviar(deps, 'no, mejor la B');
+  const res = m.resultados.at(-1);
+  assert.equal(res.ok, true);
+  assert.equal(res.antes, 'A');
+  assert.equal([...m.entrevistas.values()][0].brief.marca.propuestas.elegido, 'B');
+  assert.match(m.resultados.find((x) => x.di_al_cliente).di_al_cliente, /imágenes de ejemplo/);
+});
+
+test('si una acción falla, el mensaje del modelo pasa revisión y no sale la versión que decía que sí se hizo', async () => {
+  const { m, deps } = await conOpciones([pide(usa('elegir_opcion', { letra: 'A' })), dice('Va la A'), pide(usa('elegir_opcion', { letra: 'B' })), dice('¡Ya está lista la opción B!'), dice('No pude cambiarla a la B; sigues con la A. ¿Lo intento otra vez?')]);
+  await enviar(deps, 'la A');
+  m.sinCambio = true;
+  const r = await enviar(deps, 'mejor la B');
+  assert.match(r.respuestas[0], /No pude cambiarla/);
+  assert.match(m.vistos.length && String(r.acciones[0].motivo), /Sigue con la A/);
+  assert.equal([...m.entrevistas.values()][0].brief.marca.propuestas.elegido, 'A');
+});
+
+test('una acción repetida no se vuelve a ejecutar y el cliente sí recibe respuesta', async () => {
+  let veces = 0;
+  const g = pide(usa('guardar_datos', { datos: { negocio: { nombre: 'X' } } }));
+  const guion = [g, g, g, dice('¿Qué vendes?')];
+  const r = await conversar({ system: 's', tools: [], messages: [{ role: 'user', content: 'x' }], ejecutar: async () => { veces++; return { ok: true }; }, llamar: async () => guion.shift() });
+  assert.equal(veces, 1);
+  assert.equal(r.texto, '¿Qué vendes?');
+});
+
+test('el mensaje nuevo del cliente va aparte de la plática, y fotos que no sirven no cuentan como material', async () => {
+  const { m, deps } = mundo([dice('¿Cómo se llama?'), dice('Sí llegaron')]);
+  await enviar(deps, 'hola');
+  await enviar(deps, '¿sí te llegaron mis fotos?');
+  const v = m.vistos.at(-1);
+  assert.match(v, /MENSAJE NUEVO DEL CLIENTE \(esto es lo que contestas\):\n¿sí te llegaron mis fotos\?/);
+  assert.doesNotMatch(v.split('MENSAJE NUEVO')[0], /sí te llegaron/);
+  const base = { negocio: { nombre: 'X', giro_texto: 'y' } }, malas = [{ tipo: 'captura', usar: false }];
+  const util = (a) => a.filter((x) => x.usar !== false && String(x.tipo).startsWith('foto'));
+  assert.match(faltaParaOpciones(base, malas, util)[0], /no sirven/);
+  assert.deepEqual(faltaParaOpciones({ ...base, fotos: { sin_mas: true } }, malas, util), []);
 });
