@@ -146,7 +146,8 @@ async function cron() {
         await db.evento(e.id, 'pausada_7d');
         continue;
       }
-      if (e.estado === 'en_curso' && inactivo > 24 * 3600e3 && e.recordatorios_enviados < 2) {
+      // Las conversaciones de Ari 2 no llevan el guion por bloques: el recordatorio de "seguimos donde íbamos" no aplica.
+      if (e.estado === 'en_curso' && inactivo > 24 * 3600e3 && e.recordatorios_enviados < 2 && e.metadata?.motor !== 'ari2') {
         const actual = await db.obtener(e.id);
         // Un recordatorio por cada 24 h de silencio, no más de 2.
         if (inactivo < (e.recordatorios_enviados + 1) * 24 * 3600e3) continue;

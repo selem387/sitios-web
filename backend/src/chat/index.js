@@ -82,6 +82,16 @@ async function sitioDe(usuarioId) {
   return s ? { ...s, sesion_id: e.id } : { id: 'pendiente', estado: 'armando', sesion_id: e.id };
 }
 
+const MOTOR = 'ari2';
+/** Con qué Ari se atiende este mensaje: la de su conversación vigente; si no tiene (o reinicia), la que pidió el navegador. */
+async function motorDe(usuarioId, pedido, reiniciar) {
+  if (!reiniciar) {
+    const e = (await db.q(`SELECT metadata FROM entrevistas WHERE usuario_id=$1 AND estado <> 'cancelada' ORDER BY creado DESC LIMIT 1`, [usuarioId]).catch(() => ({ rows: [] }))).rows[0];
+    if (e) return e.metadata?.motor === MOTOR ? MOTOR : 'guion';
+  }
+  return pedido === MOTOR ? MOTOR : 'guion';
+}
+
 export function registerChatRoutes(app, wrap) {
   app.get('/chat', (c) => c.html(paginaChat()));
 
@@ -213,6 +223,16 @@ export function registerChatRoutes(app, wrap) {
     const b = await c.req.json().catch(() => { throw new HttpError(400, 'JSON inválido'); });
     if (!usuarioValido(b.usuario_id)) throw new HttpError(400, 'usuario_id inválido');
     const media = (Array.isArray(b.media) ? b.media : []).filter((m) => String(m?.url || '').startsWith(`${config.publicUrl}/chat/archivos/`)).slice(0, MAX_ADJ);
+    // Ari 2 (agente con herramientas) corre al lado de la Ari de guion: una conversación sigue con la Ari con la que
+    // empezó; solo las conversaciones nuevas abiertas desde /chat?ari=2 nacen con Ari 2.
+    if (await motorDe(b.usuario_id, b.motor, b.reiniciar === true) === MOTOR) {
+      const { procesarMensaje2 } = await import('../ari2/agente.js');
+      const { depsReales } = await import('../ari2/deps.js');
+      const deps = await depsReales();
+      // `trabajos` son tareas en segundo plano (opciones, lectura de redes): siguen corriendo, no se devuelven.
+      const { trabajos, ...r2 } = await enSerie(b.usuario_id, () => procesarMensaje2({ usuario_id: b.usuario_id, texto: b.texto, media, canal: 'web', reiniciar: b.reiniciar === true }, deps));
+      return r2;
+    }
     const res = await enSerie(b.usuario_id, () => procesarMensaje({ usuario_id: b.usuario_id, texto: b.texto, media, canal: 'web', reiniciar: b.reiniciar === true }));
     // Cierre de la entrevista: lanzar el generador una sola vez (los sitios WordPress retirados no cuentan).
     if (res.estado === 'completada') {

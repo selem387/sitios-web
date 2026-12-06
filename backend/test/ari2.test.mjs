@@ -1,0 +1,203 @@
+// Pruebas de conversación de Ari 2: pláticas completas con un modelo de guion y servicios sustitutos.
+// Comprueban lo que decide el CÓDIGO (validaciones, estado, trabajos en segundo plano), no la redacción del modelo.
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { procesarMensaje2, vigilarRedes } from '../src/ari2/agente.js';
+import { filtrarDatos, faltaParaOpciones, trabajoOpciones } from '../src/ari2/herramientas.js';
+import { conversar } from '../src/ari2/modelo.js';
+
+const usa = (name, input = {}) => ({ type: 'tool_use', id: `t${Math.random().toString(36).slice(2, 8)}`, name, input });
+const pide = (...usos) => ({ stop_reason: 'tool_use', content: usos, usage: { input_tokens: 10, output_tokens: 5 } });
+const dice = (texto, ...usos) => (usos.length ? { stop_reason: 'tool_use', content: [{ type: 'text', text: texto }, ...usos] } : { stop_reason: 'end_turn', content: [{ type: 'text', text: texto }] });
+const merge = (a, b) => { const o = { ...(a || {}) }; for (const [k, v] of Object.entries(b || {})) o[k] = v && typeof v === 'object' && !Array.isArray(v) ? merge(o[k], v) : v; return o; };
+
+function mundo(guion = []) {
+  const m = { entrevistas: new Map(), mensajes: [], assets: [], eventos: [], avisos: [], equipo: [], pedidos: [], vistos: [], resultados: [], extraccion: null, fallaOpciones: 0, editable: false };
+  const db = {
+    activa: async (u) => [...m.entrevistas.values()].find((e) => e.usuario_id === u && ['en_curso', 'pausada'].includes(e.estado)) || null,
+    obtener: async (id) => { const e = m.entrevistas.get(id); return e ? structuredClone(e) : null; },
+    crear: async (x) => { const e = { ...x, estado: 'en_curso', brief: {}, nombre: null }; m.entrevistas.set(x.id, e); return structuredClone(e); },
+    guardar: async (id, c) => Object.assign(m.entrevistas.get(id), structuredClone(c)),
+    evento: async (id, tipo, datos) => { m.eventos.push({ id, tipo, datos }); },
+    insertarMensaje: async (id, x) => { m.mensajes.push({ entrevista_id: id, ...x }); return m.mensajes.length; },
+    ultimosMensajes: async (id, n) => m.mensajes.filter((x) => x.entrevista_id === id).slice(-n),
+    insertarAsset: async (id, a) => { m.assets.push({ entrevista_id: id, ...a }); return a; },
+    assetsDe: async (id) => m.assets.filter((a) => a.entrevista_id === id),
+    arquetipos: async () => [],
+  };
+  const deps = {
+    db,
+    llamar: async ({ messages }) => {
+      // Lo que el modelo recibe: el primer mensaje trae el ESTADO; los siguientes, los resultados de sus herramientas.
+      m.vistos.push(messages[0].content);
+      const ult = messages.at(-1);
+      if (Array.isArray(ult.content)) for (const b of ult.content) if (b.type === 'tool_result') m.resultados.push(JSON.parse(b.content));
+      const paso = guion.shift();
+      if (!paso) throw new Error('guion agotado');
+      if (paso instanceof Error) throw paso;
+      return paso;
+    },
+    mergeProfundo: merge,
+    inferirArquetipo: () => ({ arquetipo: 'restaurante', subtipo: null }),
+    fotosUtiles: (a) => a.filter((x) => x.usar !== false && String(x.tipo).startsWith('foto')),
+    describirImagen: async () => ({ descripcion: 'platillo', tipo: 'foto_producto', calidad: 'buena' }),
+    transcribirAudio: async () => ({ texto: 'hola' }),
+    esperar: async () => {},
+    fijarMarca: async (id, k, v) => { const e = m.entrevistas.get(id); e.brief = { ...e.brief, marca: { ...(e.brief.marca || {}), [k]: v } }; },
+    avisar: async (id, textos, o) => { m.avisos.push({ id, textos, evento: o?.evento }); },
+    avisarEquipo: async (asunto, texto, id) => { m.equipo.push({ asunto, id }); },
+    atenderExtraccion: async (e, texto) => {
+      if (texto) { m.extraccion = { ligas: texto, vueltas: 0 }; const brief = { ...e.brief, redes_extraccion: { id: 'x1', estado: 'en_curso', aplicada: false } }; m.entrevistas.get(e.id).brief = brief; return { brief }; }
+      if (!m.extraccion) return {};
+      if (++m.extraccion.vueltas < 2) return { brief: e.brief };
+      await db.insertarAsset(e.id, { clave: 'r1', tipo: 'foto_local', usar: true });
+      const brief = { ...e.brief, contacto: { ...(e.brief.contacto || {}), whatsapp: '529991112233' }, redes_extraccion: { id: 'x1', estado: 'lista', aplicada: true, resumen: 'logo y 1 foto' } };
+      m.entrevistas.get(e.id).brief = brief;
+      return { brief, nota: 'Encontré logo y fotos' };
+    },
+    iniciarPropuestas: async (e, brief) => {
+      if (m.fallaOpciones-- > 0) throw new Error('render caído');
+      const opciones = ['A', 'B'].map((l) => ({ letra: l, nombre: `Diseño ${l}`, url: `https://x.test/p/tok/${l}` }));
+      return { brief: { ...brief, marca: { ...brief.marca, propuestas: { estado: 'mostradas', token: 'tok', opciones } } }, responder: { textos: ['Aquí están tus opciones', ...opciones.map((o) => o.url)] } };
+    },
+    atenderPropuestas: async (e, brief, { texto }) => {
+      const L = texto.match(/opción (\w)/)[1];
+      m.editable = true;
+      return { brief: { ...brief, marca: { ...brief.marca, propuestas: { ...brief.marca.propuestas, estado: 'elegida', elegido: L } } }, responder: { textos: [`Vamos con la ${L}`] } };
+    },
+    paginaEditable: async () => m.editable,
+    registrarPedido: async (id, p) => { m.pedidos.push(p); return { nuevo: true }; },
+    urlPagina: async () => 'https://x.test/s/negocio',
+  };
+  return { m, deps };
+}
+const enviar = (deps, texto, extra = {}) => procesarMensaje2({ usuario_id: 'web-prueba-0001', texto, canal: 'web', ...extra }, deps);
+const estadoVisto = (m) => JSON.parse(m.vistos.at(-1).match(/ESTADO[^\n]*\n(.*)/)[1]);
+
+test('camino completo: 3 datos → redes → opciones solas → elegir → cambio', async () => {
+  const { m, deps } = mundo([
+    dice('¡Hola! Soy tu asistente para crear tu página web. ¿Cómo se llama tu negocio y a qué se dedica?'),
+    pide(usa('guardar_datos', { datos: { negocio: { nombre: 'Tacos El Güero', giro_texto: 'taquería' } } }), usa('leer_redes', { instagram: '@tacosguero' })),
+    pide(usa('generar_opciones')),
+    dice('Con esto ya te puedo enseñar opciones. Si ya tienes colores o un estilo en mente, dímelo y los uso.'),
+    pide(usa('elegir_opcion', { letra: 'b' }), usa('ofrecer_botones', { opciones: ['Sí, cámbiale', 'Así está bien'] })),
+    dice('¡Va la B! ¿Le cambiamos algo?'),
+    pide(usa('pedir_cambio', { pedido: 'que el título diga "Los mejores tacos de Mérida"' })),
+    dice('Ya lo estoy cambiando; en un par de minutos te llega la liga.'),
+  ]);
+  const r1 = await enviar(deps, 'Hola');
+  assert.equal(r1.motor, 'ari2');
+  assert.equal(r1.total_pasos, 0, 'sin "Paso X de 12"');
+  assert.deepEqual(estadoVisto(m).falta_para_opciones, ['nombre del negocio', 'a qué se dedica', 'sus redes (Facebook o Instagram) o fotos']);
+
+  const r2 = await enviar(deps, 'Tacos El Güero, es una taquería. Mi insta es @tacosguero');
+  assert.match(m.extraccion.ligas, /instagram\.com\/tacosguero/, 'el @usuario se vuelve liga');
+  assert.equal(m.resultados.at(-1).estado, 'esperando_redes', 'no genera sin material: espera a que se lean las redes');
+  assert.equal(m.avisos.length, 0);
+  // En segundo plano: terminan de leerse las redes y las opciones salen solas, sin que el cliente escriba.
+  await Promise.all(r2.trabajos);
+  const e = [...m.entrevistas.values()][0];
+  await vigilarRedes(e.id, deps); // segunda pasada del vigilante (el sustituto termina a la segunda consulta)
+  await new Promise((ok) => setTimeout(ok, 5));
+  assert.equal(e.brief.marca.propuestas.estado, 'mostradas');
+  assert.equal(e.brief.marca.estilo, 'calido', 'estilo deducido del giro');
+  assert.equal(e.brief.objetivo.principal, 'me_contacten_whatsapp');
+  assert.equal(m.avisos.at(-1).evento, 'opciones_enviadas');
+  assert.ok(m.avisos.at(-1).textos.includes('https://x.test/p/tok/B'), 'las ligas llegan completas');
+
+  const r3 = await enviar(deps, 'me late la b');
+  assert.equal(estadoVisto(m).opciones.estado, 'mostradas');
+  assert.equal(e.brief.marca.propuestas.elegido, 'B');
+  assert.deepEqual(r3.botones, ['Sí, cámbiale', 'Así está bien']);
+  assert.equal(m.resultados.find((x) => x.opcion === 'B').pagina, 'https://x.test/s/negocio');
+
+  await enviar(deps, 'cámbiale el título a "Los mejores tacos de Mérida"');
+  assert.equal(m.pedidos.length, 1);
+  assert.match(m.pedidos[0].texto, /Los mejores tacos de Mérida/);
+  assert.equal(estadoVisto(m).pagina, 'https://x.test/s/negocio');
+});
+
+test('sin los 3 datos no se generan opciones y el modelo recibe qué falta', async () => {
+  const { m, deps } = mundo([pide(usa('generar_opciones')), dice('¿Cómo se llama tu negocio?')]);
+  await enviar(deps, 'quiero mi página ya');
+  assert.equal(m.resultados[0].ok, false);
+  assert.deepEqual(m.resultados[0].falta, ['nombre del negocio', 'a qué se dedica', 'sus redes (Facebook o Instagram) o fotos']);
+  assert.equal(m.avisos.length, 0);
+});
+
+test('con fotos mandadas por el chat se generan de inmediato', async () => {
+  const { m, deps } = mundo([pide(usa('guardar_datos', { datos: { negocio: { nombre: 'Estética Luz', giro_texto: 'estética' } } })), pide(usa('generar_opciones')), dice('Ya las preparo.')]);
+  const r = await enviar(deps, 'Estética Luz, estética', { media: [{ url: 'https://x.test/f1.jpg', mime: 'image/jpeg' }] });
+  assert.equal(m.resultados.at(-1).estado, 'preparando');
+  await Promise.all(r.trabajos);
+  assert.equal(m.avisos.at(-1).evento, 'opciones_enviadas');
+});
+
+test('el modelo no puede escribir lo que lleva el sistema', async () => {
+  const f = filtrarDatos({ negocio: { nombre: 'X', arquetipo: 'tienda' }, marca: { propuestas: { estado: 'elegida' }, estilo: 'lujo' }, pago_pagina: { pagado: true }, no_tiene: ['logo'] });
+  assert.deepEqual(f.limpio, { negocio: { nombre: 'X' }, marca: { estilo: 'lujo' } });
+  assert.deepEqual(f.descartado.sort(), ['marca.propuestas', 'negocio.arquetipo', 'pago_pagina']);
+});
+
+test('"no tengo fotos" cuenta como material resuelto; redes leyéndose, no', () => {
+  const base = { negocio: { nombre: 'X', giro_texto: 'y' } };
+  assert.deepEqual(faltaParaOpciones({ ...base, fotos: { sin_fotos: true } }, []), []);
+  assert.deepEqual(faltaParaOpciones({ ...base, redes_extraccion: { estado: 'en_curso', aplicada: false } }, []), ['espera_redes']);
+});
+
+test('elegir una letra que no existe no cambia nada y devuelve las disponibles', async () => {
+  const { m, deps } = mundo([pide(usa('guardar_datos', { datos: { negocio: { nombre: 'N', giro_texto: 'g' }, fotos: { sin_fotos: true } } })), pide(usa('generar_opciones')), dice('ok'), pide(usa('elegir_opcion', { letra: 'Z' })), dice('Esa no la tengo')]);
+  const r = await enviar(deps, 'N, g, no tengo fotos');
+  await Promise.all(r.trabajos);
+  await enviar(deps, 'la Z');
+  const res = m.resultados.at(-1);
+  assert.equal(res.ok, false);
+  assert.deepEqual(res.opciones.map((o) => o.letra), ['A', 'B']);
+  assert.equal([...m.entrevistas.values()][0].brief.marca.propuestas.estado, 'mostradas');
+});
+
+test('pedir un cambio sin haber elegido opción se rechaza con el motivo', async () => {
+  const { m, deps } = mundo([pide(usa('pedir_cambio', { pedido: 'más grande el logo' })), dice('¿A cuál opción?')]);
+  await enviar(deps, 'haz más grande el logo');
+  assert.equal(m.resultados[0].ok, false);
+  assert.equal(m.pedidos.length, 0);
+});
+
+test('si las opciones fallan dos veces: aviso al cliente sin pedirle nada y aviso a Sebastián', async () => {
+  const { m, deps } = mundo();
+  const e = await deps.db.crear({ id: 'e1', usuario_id: 'web-prueba-0002', metadata: { motor: 'ari2' } });
+  m.fallaOpciones = 2;
+  const r = await trabajoOpciones(e.id, deps);
+  assert.equal(r.ok, false);
+  assert.equal(m.avisos[0].evento, 'opciones_retrasadas');
+  assert.doesNotMatch(m.avisos[0].textos[0], /escr[ií]beme/i);
+  assert.equal(m.equipo.length, 1);
+  assert.equal(m.entrevistas.get('e1').brief.marca.opciones_trabajo.estado, 'fallo');
+});
+
+test('una falla del modelo no deja al cliente sin respuesta ni con botones', async () => {
+  const { m, deps } = mundo([new Error('529 overloaded')]);
+  const r = await enviar(deps, 'hola');
+  assert.match(r.respuestas[0], /problema técnico/);
+  assert.deepEqual(r.botones, []);
+  assert.ok(m.eventos.some((x) => x.tipo === 'ari2_error'));
+});
+
+test('ciclo: el error de una herramienta le llega al modelo y hay tope de vueltas', async () => {
+  const vistos = [];
+  const guion = [pide(usa('truena')), dice('No se pudo')];
+  const r = await conversar({ system: 's', tools: [{ name: 'truena' }], messages: [{ role: 'user', content: 'x' }], ejecutar: async () => { throw new Error('sin servicio'); }, llamar: async ({ messages }) => { vistos.push(messages.at(-1)); return guion.shift(); } });
+  assert.equal(r.texto, 'No se pudo');
+  assert.equal(vistos[1].content[0].is_error, true);
+  const sinFin = await conversar({ system: 's', tools: [], messages: [{ role: 'user', content: 'x' }], ejecutar: async () => ({}), llamar: async () => pide(usa('a')), maxVueltas: 3 });
+  assert.equal(sinFin.tope, true);
+  assert.ok(sinFin.texto.length > 0);
+});
+
+test('la palabra de arranque del chat ("pagina") no se guarda como mensaje del cliente', async () => {
+  const { m, deps } = mundo([dice('¡Hola! Soy tu asistente para crear tu página web. ¿Cómo se llama tu negocio?')]);
+  const r = await enviar(deps, 'pagina');
+  assert.equal(m.mensajes.filter((x) => x.rol === 'cliente').length, 0);
+  assert.match(m.vistos[0], /es su primer mensaje/);
+  assert.equal(r.respuestas.length, 1);
+});
