@@ -58,17 +58,15 @@ export function faltaParaOpciones(brief = {}, assets = [], fotosUtiles = (a) => 
   return falta;
 }
 
-// Claro u oscuro según la luminosidad del fondo, para que "la del fondo oscuro" se pueda comparar sin adivinar.
-const tonoDe = (hex) => { const m = /^#?([0-9a-f]{6})$/i.exec(String(hex || '').trim()); if (!m) return null; const n = parseInt(m[1], 16); const l = (0.2126 * (n >> 16) + 0.7152 * ((n >> 8) & 255) + 0.0722 * (n & 255)) / 255; return l < 0.35 ? 'oscuro' : l > 0.7 ? 'claro' : 'medio'; };
-export const resumenOpciones = (p = {}) => (p.opciones || []).filter((o) => o.url).map((o) => {
-  const pal = o.paleta || {}, fondo = pal.bg || pal.fondo || null;
-  return { letra: o.letra || o.etiqueta, nombre: o.nombre, liga: o.url, ...(fondo ? { fondo, fondo_tono: tonoDe(fondo) } : {}), ...(pal.primary || pal.p ? { color_principal: pal.primary || pal.p } : {}), ...(o.estilo ? { estilo: o.estilo } : {}) };
-});
+// Solo letra, nombre y liga. Los colores guardados de cada opción no se le dan al modelo: en las plantillas no coinciden
+// con lo que el cliente ve (prueba del 6-dic-2026: dijo "todas tienen fondo claro" y una era verde oscuro).
+export const resumenOpciones = (p = {}) => (p.opciones || []).filter((o) => o.url).map((o) => ({ letra: o.letra || o.etiqueta, nombre: o.nombre, liga: o.url }));
 export const estadoOpciones = (brief = {}) => {
   const p = brief.marca?.propuestas, t = brief.marca?.opciones_trabajo;
+  // Un trabajo en curso manda: mientras se preparan opciones nuevas, las anteriores siguen a la vista pero el estado es "preparando".
+  if (t?.estado === 'en_proceso' && Date.now() - new Date(t.desde).getTime() < 20 * 60e3) return 'preparando';
   if (p?.estado === 'elegida') return 'elegida';
   if (p?.opciones?.length && ['mostradas', 'rechazadas'].includes(p.estado)) return 'mostradas';
-  if (t?.estado === 'en_proceso' && Date.now() - new Date(t.desde).getTime() < 20 * 60e3) return 'preparando';
   if (t?.estado === 'esperando_redes' && redesLeyendo(brief)) return 'esperando_redes';
   if (t?.estado === 'fallo') return 'fallo';
   return 'sin_generar';
@@ -99,6 +97,36 @@ export async function trabajoOpciones(id, deps) {
   await deps.fijarMarca(id, 'propuestas', r.brief?.marca?.propuestas || {});
   await deps.fijarMarca(id, 'opciones_trabajo', { estado: 'listo', desde: new Date().toISOString() });
   await deps.avisar(id, r.responder?.textos || [], { evento: 'opciones_enviadas', datos: { motor: 'ari2' } });
+  return { ok: true };
+}
+
+/**
+ * Opciones nuevas cuando ninguna convenció: usa el mismo camino de siempre (entender el comentario → ajustar estilo,
+ * colores y qué evitar → generar otra ronda sin repetir letras), en segundo plano y con aviso al terminar.
+ */
+export async function trabajoNuevas(id, comentario, deps) {
+  let r = null, ultimo = null;
+  for (let intento = 0; intento < 2 && !r; intento++) {
+    const e = await deps.db.obtener(id);
+    if (!e) return { ok: false };
+    const p = e.brief?.marca?.propuestas || {};
+    const brief = { ...e.brief, marca: { ...e.brief.marca, propuestas: { ...p, estado: 'rechazadas', comentarios_rechazo: [] } } };
+    try { r = await deps.atenderPropuestas(e, brief, { texto: comentario, forzar: true }); } catch (err) {
+      ultimo = err;
+      await deps.db.evento(id, 'propuestas_error', { motor: 'ari2', nuevas: true, intento, error: String(err?.message || err).slice(0, 500) }).catch(() => {});
+    }
+    if (r && !(r.brief?.marca?.propuestas?.opciones || []).some((o) => o.url)) { ultimo = new Error('sin opciones nuevas'); r = null; }
+  }
+  if (!r) {
+    await deps.fijarMarca(id, 'opciones_trabajo', { estado: 'fallo', desde: new Date().toISOString(), error: String(ultimo?.message || ultimo).slice(0, 300) });
+    await deps.avisar(id, ['Sigo trabajando en tus opciones nuevas para que queden bien. En cuanto estén te las mando por aquí; no tienes que escribir nada 🙏'], { evento: 'opciones_retrasadas' });
+    await deps.avisarEquipo('Ari 2: las opciones nuevas no salieron', `Entrevista ${id}: ${String(ultimo?.message || ultimo).slice(0, 500)}`, id).catch(() => {});
+    return { ok: false };
+  }
+  // El comentario ajusta estilo, colores y qué evitar: esas claves de marca se guardan una por una.
+  for (const k of ['estilo', 'colores', 'evitar', 'referencias_sitios', 'referencias_que_gusta', 'direccion_ref', 'propuestas']) if (r.brief.marca?.[k] !== undefined) await deps.fijarMarca(id, k, r.brief.marca[k]);
+  await deps.fijarMarca(id, 'opciones_trabajo', { estado: 'listo', desde: new Date().toISOString() });
+  await deps.avisar(id, r.responder?.textos || [], { evento: 'opciones_enviadas', datos: { motor: 'ari2', nuevas: true } });
   return { ok: true };
 }
 
@@ -143,7 +171,8 @@ export function crearEjecutor(ctx) {
     },
     async leer_redes({ facebook, instagram }) {
       const fb = aLiga(facebook, 'https://www.facebook.com/'), ig = aLiga(instagram, 'https://www.instagram.com/');
-      if (!fb && !ig) return { ok: false, motivo: 'Falta la liga o el usuario de Facebook o Instagram.' };
+      // Sin liga no hay nada que leer: no es una falla, solo no se hizo nada.
+      if (!fb && !ig) return { ok: true, estado: 'omitido', nota: 'No se leyó nada: no diste liga ni usuario. Esta acción solo se usa cuando el cliente ya los dio.' };
       const e = await fresca();
       const r = await deps.atenderExtraccion(e, [fb, ig].filter(Boolean).join(' '), []);
       if (!r?.brief?.redes_extraccion) return { ok: false, motivo: 'Ahorita no puedo leer redes. Pídele que mande fotos de su negocio por aquí.' };
@@ -165,7 +194,9 @@ export function crearEjecutor(ctx) {
       if (falta.length) return { ok: false, falta: falta.filter((f) => f !== 'espera_redes'), motivo: 'Falta eso para poder preparar las opciones.' };
       await lanzarOpciones(ctx);
       const sinFotos = !deps.fotosUtiles(await assets()).length;
-      return { ok: true, estado: 'preparando', nota: 'Tardan unos minutos. El sistema se las manda solo a este chat; el cliente no tiene que escribir nada.', di_al_cliente: `Con esto ya te puedo enseñar opciones. Si ya tienes colores o un estilo en mente, dímelo y los uso.${sinFotos ? ' Como no tengo fotos tuyas, van con imágenes de ejemplo que luego cambiamos por las tuyas.' : ''}` };
+      // Este aviso es fijo (decisión del 5-dic-2026): el sistema lo manda tal cual en lugar del mensaje del modelo.
+      ctx.anuncio = `Con esto ya te puedo enseñar opciones de tu página. Las estoy preparando y en unos minutos te llegan aquí mismo; no tienes que escribir nada.${sinFotos ? ' Como no tengo fotos tuyas, van con imágenes de ejemplo que luego cambiamos por las tuyas.' : ''}\n\nSi ya tienes colores o un estilo en mente, dímelo y los uso.`;
+      return { ok: true, estado: 'preparando', nota: 'Tardan unos minutos. El sistema ya le avisó al cliente y se las manda solo a este chat.' };
     },
     async ver_opciones() {
       const e = await fresca();
@@ -195,6 +226,18 @@ export function crearEjecutor(ctx) {
       ctx.e = { ...e, brief: r.brief };
       await deps.db.evento(e.id, 'opcion_elegida', { motor: 'ari2', letra: L }).catch(() => {});
       return { ok: true, opcion: L, nombre: disp.find((o) => o.letra === L).nombre, pagina: await deps.urlPagina(e.id).catch(() => null), nota: 'Su página ya se arma con ese diseño. Dile cuál quedó (letra y nombre) y mándale la liga completa. Desde ahora puede pedir cambios.' };
+    },
+    async opciones_nuevas({ comentario }) {
+      const e = await fresca();
+      const est = estadoOpciones(e.brief);
+      const txt = String(comentario || '').trim();
+      if (est === 'preparando') return { ok: true, estado: 'preparando', nota: 'Ya se están preparando; le llegan solas a este chat.' };
+      if (est !== 'mostradas' && est !== 'elegida') return { ok: false, estado: est, motivo: 'Todavía no ha visto opciones: primero van las primeras (generar_opciones).' };
+      if (txt.length < 8) return { ok: false, motivo: 'Falta saber qué quiere distinto. Pregúntale qué no le gustó o cómo le gustaría (colores, ambiente, letras, fotos).' };
+      await deps.fijarMarca(e.id, 'opciones_trabajo', { estado: 'en_proceso', desde: new Date().toISOString(), nuevas: true });
+      await deps.db.evento(e.id, 'opciones_nuevas_lanzadas', { motor: 'ari2', comentario: txt.slice(0, 500) }).catch(() => {});
+      ctx.trabajos.push(trabajoNuevas(e.id, txt, deps).catch((err) => console.error('[ari2] opciones nuevas', err)));
+      return { ok: true, estado: 'preparando', nota: 'Se preparan opciones nuevas con lo que pidió. Tardan unos minutos y el sistema se las manda solo a este chat. Las anteriores siguen disponibles.' };
     },
     async pedir_cambio({ pedido }) {
       const e = await fresca();
