@@ -189,11 +189,10 @@ test('una falla del modelo no deja al cliente sin respuesta ni con botones', asy
 
 test('ciclo: el error de una acción le llega al modelo y hay tope de vueltas', async () => {
   const vistos = [];
-  const guion = [pide(usa('truena')), dice('Listo'), dice('No se pudo')];
+  const guion = [pide(usa('truena')), dice('No se pudo')];
   const r = await conversar({ system: 's', tools: [{ name: 'truena', description: 'd', input_schema: {} }], messages: [{ role: 'user', content: 'x' }], ejecutar: async () => { throw new Error('sin servicio'); }, llamar: async ({ messages }) => { vistos.push(messages.at(-1)); return guion.shift(); } });
   assert.equal(r.texto, 'No se pudo');
   assert.match(vistos[1].content, /"veredicto":"NO SE HIZO","error":"sin servicio"/);
-  assert.match(vistos[2].content, /REVISIÓN ANTES DE ENVIAR/);
   const sinFin = await conversar({ system: 's', tools: [], messages: [{ role: 'user', content: 'x' }], ejecutar: async () => ({}), llamar: async () => pide(usa('a')), maxVueltas: 3 });
   assert.equal(sinFin.tope, true);
   assert.ok(sinFin.texto.length > 0);
@@ -263,14 +262,41 @@ test('una acción repetida no se vuelve a ejecutar y el cliente sí recibe respu
 });
 
 test('el mensaje nuevo del cliente va aparte de la plática, y fotos que no sirven no cuentan como material', async () => {
-  const { m, deps } = mundo([dice('¿Cómo se llama?'), dice('Sí llegaron')]);
+  const { m, deps } = mundo([dice('¿Cómo se llama?'), dice('Sí llegaron'), dice('Sí, me llegaron 3 fotos')]);
   await enviar(deps, 'hola');
   await enviar(deps, '¿sí te llegaron mis fotos?');
-  const v = m.vistos.at(-1);
+  const v = m.vistos.at(-2);
+  assert.match(m.vistos.at(-1), /EL CLIENTE ESCRIBIÓ: ¿sí te llegaron mis fotos\?/, 'una pregunta del cliente pasa por el revisor');
   assert.match(v, /MENSAJE NUEVO DEL CLIENTE \(esto es lo que contestas\):\n¿sí te llegaron mis fotos\?/);
   assert.doesNotMatch(v.split('MENSAJE NUEVO')[0], /sí te llegaron/);
   const base = { negocio: { nombre: 'X', giro_texto: 'y' } }, malas = [{ tipo: 'captura', usar: false }];
   const util = (a) => a.filter((x) => x.usar !== false && String(x.tipo).startsWith('foto'));
   assert.match(faltaParaOpciones(base, malas, util)[0], /no sirven/);
   assert.deepEqual(faltaParaOpciones({ ...base, fotos: { sin_mas: true } }, malas, util), []);
+});
+
+test('una acción que falló se puede reintentar en el mismo turno ya corregido lo que faltaba', async () => {
+  const { m, deps } = mundo([
+    pide(usa('guardar_datos', { datos: { negocio: { nombre: 'N', giro_texto: 'g' } } }), usa('generar_opciones')),
+    pide(usa('guardar_datos', { datos: { fotos: { sin_fotos: true } } }), usa('generar_opciones')),
+    dice('Ya las preparo.'),
+  ]);
+  const r = await enviar(deps, 'N, g, y no tengo fotos');
+  assert.deepEqual(r.acciones.map((a) => [a.n, a.ok]), [['guardar_datos', true], ['generar_opciones', false], ['guardar_datos', true], ['generar_opciones', true]]);
+  assert.equal(r.revisado, false, 'lo que falló se logró después: no hay nada que corregir');
+  await Promise.all(r.trabajos);
+  assert.equal(m.avisos.at(-1).evento, 'opciones_enviadas');
+});
+
+test('el revisor corrige un borrador que afirma algo que no se logró, y quita los botones', async () => {
+  const { m, deps } = mundo([
+    pide(usa('guardar_datos', { datos: { negocio: { nombre: 'N', giro_texto: 'g' } } }), usa('generar_opciones')),
+    dice('¡Listo! Ya empecé a preparar tus opciones.', ['Ok']),
+    json({ mensaje: 'Para preparar tus opciones me faltan fotos de tu negocio o tus redes. ¿Tienes alguna?' }),
+  ]);
+  const r = await enviar(deps, 'N, g');
+  assert.match(r.respuestas[0], /me faltan fotos/);
+  assert.equal(r.revisado, true);
+  assert.deepEqual(r.botones, []);
+  assert.match(m.vistos.at(-1), /NO SE LOGRÓ: generar_opciones/);
 });

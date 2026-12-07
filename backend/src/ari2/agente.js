@@ -3,7 +3,7 @@
 // que la Ari de guion (entrevista/agente.js → procesarMensaje), más `botones` y `motor`.
 import crypto from 'node:crypto';
 import { SISTEMA, HERRAMIENTAS } from './instrucciones.js';
-import { conversar } from './modelo.js';
+import { conversar, fallo, leerRespuesta } from './modelo.js';
 import { crearEjecutor, faltaParaOpciones, estadoOpciones, lanzarOpciones, redesLeyendo, resumenOpciones } from './herramientas.js';
 
 export const MOTOR = 'ari2';
@@ -88,6 +88,34 @@ export async function vigilarRedes(id, deps, { cadaMs = 20000, maxMs = 7 * 60000
   }
 }
 
+/**
+ * Revisor (6-dic-2026). En pruebas reales el modelo, ya metido en su plática, afirmó cosas que no pasaron ("ya empecé a
+ * preparar tus opciones" con la acción fallida) y se saltó preguntas del cliente. Cuando en el turno quedó una acción
+ * sin lograrse o el cliente preguntó algo, el borrador pasa por una segunda lectura con contexto limpio: solo los
+ * hechos, lo que dijo el cliente y el borrador. Devuelve el mensaje que sí sale. Si el revisor falla, sale el borrador.
+ */
+export async function revisar({ borrador, nuevo, estado, llamadas, deps }) {
+  // Lo que quedó sin hacer: acciones que fallaron y no se lograron después en el mismo turno.
+  const pendientes = llamadas.filter((l, i) => fallo(l) && !llamadas.slice(i + 1).some((x) => x.nombre === l.nombre && !fallo(x)));
+  const pregunta = /\?/.test(nuevo || '');
+  if (!pendientes.length && !pregunta) return { texto: borrador, revisado: false };
+  const hechos = llamadas.filter((l) => !fallo(l)).map((l) => l.nombre);
+  const contenido = [
+    `ESTADO REAL: ${JSON.stringify({ opciones: estado.opciones?.estado, falta_para_opciones: estado.falta_para_opciones, pagina: estado.pagina, archivos: (estado.archivos || []).length, fotos_utiles: estado.fotos_utiles })}`,
+    `EN ESTE TURNO SÍ SE HIZO: ${hechos.join(', ') || 'nada'}`,
+    `EN ESTE TURNO NO SE LOGRÓ: ${pendientes.map((l) => `${l.nombre} — ${l.error || l.resultado?.motivo || 'falló'}${l.resultado?.falta ? ` (falta: ${l.resultado.falta.join('; ')})` : ''}`).join(' | ') || 'nada'}`,
+    `EL CLIENTE ESCRIBIÓ: ${nuevo || '(nada)'}`,
+    `BORRADOR DE RESPUESTA: ${borrador}`,
+    'Revisa el borrador con dos reglas. 1) No puede decir ni dar a entender que se hizo algo de la lista NO SE LOGRÓ; si lo hace, corrígelo: di qué falta o qué no se pudo, en sencillo, y pide lo que haga falta. 2) Si el cliente preguntó algo, la respuesta debe contestarlo primero, con lo que sabes por tus instrucciones y el ESTADO; si no lo sabes, dilo. Conserva el tono y lo que sí es cierto; máximo 4 líneas y una sola pregunta. Responde solo con JSON: {"mensaje":"..."}',
+  ].join('\n');
+  try {
+    const r = await deps.llamar({ system: SISTEMA, messages: [{ role: 'user', content: contenido }] });
+    const txt = (Array.isArray(r.content) ? r.content.filter((b) => b.type === 'text').map((b) => b.text).join('\n') : String(r.content || ''));
+    const o = leerRespuesta(txt);
+    return o?.mensaje ? { texto: o.mensaje, revisado: true, pendientes: pendientes.map((l) => l.nombre) } : { texto: borrador, revisado: false };
+  } catch { return { texto: borrador, revisado: false }; }
+}
+
 export async function procesarMensaje2(b, deps) {
   const { db } = deps;
   const usuario_id = String(b.usuario_id || '').trim().slice(0, 120);
@@ -151,18 +179,23 @@ export async function procesarMensaje2(b, deps) {
     await db.evento(e.id, 'ari2_error', { error: String(err?.message || err).slice(0, 400) }).catch(() => {});
     r = { texto: FALLA, llamadas: [], uso: {}, vueltas: 0, error: String(err?.message || err).slice(0, 160) };
   }
+  let rev = { revisado: false };
+  if (!r.error && !r.tope && r.texto) {
+    rev = await revisar({ borrador: r.texto, nuevo, estado: await armarEstado((await db.obtener(e.id)) || ctx.e, deps), llamadas: r.llamadas, deps });
+    r.texto = rev.texto;
+  }
   const reply = String(r.texto || '').trim() || 'Listo, ya lo tengo 👍';
   const botones = r.error ? [] : (Array.isArray(r.botones) ? r.botones : []).map((x) => String(x).trim().slice(0, 28)).filter(Boolean).slice(0, 6).filter((x, i, t) => i < 4 || t.every((y) => y.length <= 3));
   // Qué acciones corrieron en este turno (solo nombres): sirve para probar y para revisar pláticas.
   const acciones = r.llamadas.map((l) => ({ n: l.nombre, ok: !l.error && l.resultado?.ok !== false, ...(l.error || l.resultado?.motivo ? { motivo: String(l.error || l.resultado.motivo).slice(0, 160) } : {}), ...(l.resultado?.estado ? { estado: l.resultado.estado } : {}) }));
   await db.insertarMensaje(e.id, { rol: 'agente', contenido: reply });
-  await db.evento(e.id, 'ari2_turno', { ms: Date.now() - t0, vueltas: r.vueltas, uso: r.uso, herramientas: acciones }).catch(() => {});
+  await db.evento(e.id, 'ari2_turno', { ms: Date.now() - t0, vueltas: r.vueltas, uso: r.uso, herramientas: acciones, revisado: rev.revisado }).catch(() => {});
   if (ctx.vigilarRedes) ctx.trabajos.push(vigilarRedes(e.id, deps).catch((err) => console.error('[ari2] vigilar redes', err)));
 
   const fin = (await db.obtener(e.id)) || ctx.e;
   return {
     sesion_id: fin.id, usuario_id, estado: fin.estado, nombre: fin.nombre || fin.brief?.cliente?.nombre || null,
-    bloque: null, paso: 0, total_pasos: 0, esperando: 'texto', respuestas: [reply], botones, acciones, ...(r.error ? { falla: r.error } : {}),
+    bloque: null, paso: 0, total_pasos: 0, esperando: 'texto', respuestas: [reply], botones: rev.pendientes?.length ? [] : botones, acciones, revisado: rev.revisado, ...(r.error ? { falla: r.error } : {}),
     metadata: fin.metadata || {}, motor: MOTOR, trabajos: ctx.trabajos,
   };
 }
