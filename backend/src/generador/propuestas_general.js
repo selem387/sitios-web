@@ -302,7 +302,14 @@ ${CSS_MOVIMIENTO}${pl.css || ''}
 const KIT = Object.freeze({ logoHTML, redes, direccionTexto, testimoniosValidos });
 
 /** Datos de las 6 páginas generales. */
-export function paginasGenerales({ brief, mat, textos, pares, urlFuentes, ronda = 0, cps: cpsDados = null, fijo = null, solo = null, mapa = LEGADO, letras = null }) {
+export function paginasGenerales({ brief, mat, textos, pares, urlFuentes, ronda = 0, cps: cpsDados = null, fijo = null, solo: soloDado = null, mapa = LEGADO, letras = null }) {
+  // solo: una letra ("Z", "AA"), una lista de letras, o letras sencillas pegadas ("QR", como se ha usado siempre).
+  // Se compara letra por letra, nunca como texto ("AA" no contiene a la "A").
+  const solo = soloDado == null ? null : [].concat(soloDado).flatMap((l) => {
+    const t = String(l).toUpperCase().trim();
+    if (LETRAS.includes(t)) return [t];
+    return /[\s,]/.test(t) ? t.split(/[\s,]+/).filter(Boolean) : [...t];
+  });
   const arq = TITULOS[brief.negocio?.arquetipo] ? brief.negocio.arquetipo : 'generico';
   // Nombres de las secciones: los del mapa del giro (etapa 2) y, encima, los que el cliente pidió cambiar con Ari.
   const titulos = { ...TITULOS[arq], ...(esLegado(mapa) ? {} : mapa.nombres), ...(textos.secciones || {}) };

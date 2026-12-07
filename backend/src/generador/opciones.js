@@ -101,7 +101,7 @@ const NUMEROS = Array.from(LETRAS, (_, k) => LETRAS.length - k).join('|');
 // ("o", "q" de "que", "r") solo cuentan si no les sigue otra palabra. Las letras nuevas (después de la R) entran con ese
 // mismo cuidado; si alguna no lo necesita, se quita de aquí.
 const SIN_CUIDADO = new Set('abcdefghijklmnp');
-const LETRA_CORTA = Array.from(LETRAS.toLowerCase(), (l) => (SIN_CUIDADO.has(l) ? l : `${l}(?!\\s+[a-z0-9])`)).join('|');
+const LETRA_CORTA = [...LETRAS].sort((a, b) => b.length - a.length).map((l) => l.toLowerCase()).map((l) => (SIN_CUIDADO.has(l) ? l : `${l}(?!\\s+[a-z0-9])`)).join('|');
 const RE_CORTO = new RegExp(`(?:^|[\\s,.;:¡!¿?"'(])(${LETRA_CORTA}|${NUMEROS}|${ORDINALES_RE})(?=[\\s,.;:!?)"']|$)`, 'g');
 const RE_MAYUS_SUELTA = new RegExp(`(^|[^\\p{L}\\d])(${CLASE_MAYUS})(?![\\p{L}\\d])`, 'gu');
 const RE_COLORES_DE = new RegExp(`colores? (?:de|del|de la) (?:la |opcion |propuesta )?(${CLASE_MINUS})\\b`);
