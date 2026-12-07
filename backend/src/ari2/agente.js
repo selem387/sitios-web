@@ -4,7 +4,7 @@
 import crypto from 'node:crypto';
 import { SISTEMA, HERRAMIENTAS } from './instrucciones.js';
 import { conversar, fallo, leerRespuesta } from './modelo.js';
-import { crearEjecutor, faltaParaOpciones, estadoOpciones, lanzarOpciones, redesLeyendo, resumenOpciones } from './herramientas.js';
+import { crearEjecutor, faltaParaOpciones, estadoOpciones, lanzarOpciones, redesLeyendo, resumenOpciones, fallaNuestra } from './herramientas.js';
 
 export const MOTOR = 'ari2';
 export const esAri2 = (e) => e?.metadata?.motor === MOTOR;
@@ -59,7 +59,7 @@ export async function armarEstado(e, deps, { notaRedes = null } = {}) {
     datos: { ...datos, marca: marcaVisible },
     archivos: assets.slice(-40).map((a) => ({ clave: a.clave, tipo: a.tipo, calidad: a.calidad || null, se_usa: a.usar !== false, que_es: String(a.descripcion_ia || a.nota || '').slice(0, 140) })),
     fotos_utiles: deps.fotosUtiles(assets).length,
-    redes: !rx ? 'sin leer' : redesLeyendo(brief) ? 'leyendo' : { estado: rx.estado === 'lista' ? 'leidas' : 'no se pudieron leer', fotos_tomadas: rx.n_fotos || 0, encontrado: rx.resumen || null, ...(notaRedes ? { nota: notaRedes } : {}) },
+    redes: !rx ? 'sin leer' : redesLeyendo(brief) ? 'leyendo' : { estado: rx.estado === 'lista' ? 'leidas' : fallaNuestra(rx) ? 'no se pudieron leer por un problema nuestro (no de su cuenta)' : 'no se pudieron leer', fotos_tomadas: rx.n_fotos || 0, encontrado: rx.resumen || null, ...(notaRedes ? { nota: notaRedes } : {}) },
     opciones: { estado: est, lista: resumenOpciones(p), elegida: p.estado === 'elegida' ? p.elegido : null },
     pagina: est === 'elegida' ? await deps.urlPagina(e.id).catch(() => null) : null,
     falta_para_opciones: faltaParaOpciones(brief, assets, deps.fotosUtiles),
@@ -83,9 +83,15 @@ export async function alTerminarRedes(e, deps, trabajos = []) {
   if (falta.length === 1 && /fotos|redes/.test(falta[0]) && brief.marca?.opciones_trabajo?.estado !== 'sin_material') {
     await deps.fijarMarca(e.id, 'opciones_trabajo', { estado: 'sin_material', desde: new Date().toISOString() });
     const rx = brief.redes_extraccion;
+    const nuestra = fallaNuestra(rx);
     const que = rx.estado === 'lista'
       ? 'Leí tus redes, pero no encontré fotos que pueda usar en tu página (los anuncios y las imágenes con texto no sirven como fotos).'
-      : 'No pude leer tus redes: puede que la cuenta sea privada o que la liga no sea la del negocio.';
+      : nuestra
+        ? 'Tuve un problema de mi lado para leer tus redes y no pude traer tus fotos.'
+        : 'No pude leer tus redes: puede que la cuenta sea privada o que la liga no sea la del negocio.';
+    // Regla básica (7-dic-2026): si el cliente da sus redes, o se traen sus fotos o se sabe por qué no. Una falla
+    // nuestra se le avisa a Sebastián con el motivo exacto.
+    if (nuestra) await deps.avisarEquipo('Ari 2: el lector de redes está fallando', `No se pudieron leer las redes de la entrevista ${e.id} (${rx.ligas?.instagram || rx.ligas?.facebook || ''}). Motivo: ${rx.error}`, e.id).catch(() => {});
     await deps.avisar(e.id, [`${que} ¿Me mandas por aquí algunas fotos de tu negocio? Si no tienes a la mano, dime y preparo tus opciones con imágenes de ejemplo.`], { evento: 'redes_sin_fotos', datos: { estado: rx.estado, error: rx.error || null, avisos: rx.avisos || null } });
     return 'sin_material';
   }
