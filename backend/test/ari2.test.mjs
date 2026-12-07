@@ -404,3 +404,16 @@ test('pedir leer otra vez las mismas redes dice lo que salió, no "leyendo"', as
   assert.equal(r.redes.fotos, 0);
   assert.equal(r.trabajos.length, 0, 'no se queda vigilando una lectura que ya terminó');
 });
+
+test('falla nuestra al leer redes: no se culpa a la cuenta del cliente y se avisa al equipo con el motivo', async () => {
+  const { m, deps } = mundo();
+  await deps.db.crear({ id: 'f', usuario_id: 'tg-9', metadata: { motor: 'ari2' } });
+  await deps.db.guardar('f', { brief: { negocio: { nombre: 'La Tranquera', giro_texto: 'restaurante argentino' }, redes_extraccion: { estado: 'sin_datos', aplicada: true, ligas: { instagram: 'https://www.instagram.com/latrankeraa/' }, error: 'Apify apify~instagram-profile-scraper 401: User was not found or authentication token is not valid' } } });
+  await deps.db.crear({ id: 'g', usuario_id: 'tg-10', metadata: { motor: 'ari2' } });
+  await deps.db.guardar('g', { brief: { negocio: { nombre: 'X', giro_texto: 'y' }, redes_extraccion: { estado: 'sin_datos', aplicada: true, error: 'no se pudo leer ninguna red' } } });
+  await reanudar(deps);
+  const f = m.avisos.find((x) => x.id === 'f').textos[0], g = m.avisos.find((x) => x.id === 'g').textos[0];
+  assert.match(f, /problema de mi lado/); assert.doesNotMatch(f, /privada/);
+  assert.match(g, /privada/);
+  assert.deepEqual(m.equipo.map((x) => x.id), ['f']);
+});

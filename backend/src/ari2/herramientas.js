@@ -39,6 +39,10 @@ export function filtrarDatos(datos = {}) {
 
 // Estilo por omisión según el giro (decisión del 5-dic-2026: lo demás se deduce del giro y se ajusta después).
 const ESTILO_GIRO = { restaurante: 'calido', clinica: 'fresco', inmobiliaria: 'elegante', servicios: 'minimalista', tienda: 'fresco', oficios: 'calido', educacion: 'fresco', turismo: 'calido' };
+// La lectura falló por algo NUESTRO (credencial del lector vencida, tope de gasto, servicio caído), no por la cuenta
+// del cliente. 7-dic-2026, caso La Tranquera: el lector contestó "401 … authentication token is not valid" y Ari le
+// dijo al cliente que su cuenta estaba privada.
+export const fallaNuestra = (rx) => !!rx && rx.estado !== 'lista' && /apify|token|401|402|403|429|5\d\d|tope|timeout|fetch failed|ECONN/i.test(String(rx.error || ''));
 export const redesLeyendo = (brief = {}) => { const rx = brief.redes_extraccion; return !!rx && !rx.aplicada && rx.estado !== 'error'; };
 const noTiene = (brief, id) => Array.isArray(brief?.no_tiene) && brief.no_tiene.includes(id);
 
@@ -191,7 +195,9 @@ export function crearEjecutor(ctx) {
       const rx = r.brief.redes_extraccion;
       if (!redesLeyendo(r.brief)) return rx.estado === 'lista'
         ? { ok: true, estado: 'ya_leidas', fotos_tomadas: rx.n_fotos || 0, encontrado: rx.resumen || null, nota: 'Estas redes ya se leyeron; no hay nada nuevo que leer. Si no salieron fotos, pídele fotos al cliente.' }
-        : { ok: false, estado: 'no_se_pudieron_leer', motivo: 'No se pudieron leer esas redes (cuenta privada, liga equivocada o sin publicaciones). Pídele fotos de su negocio o que confirme la liga.' };
+        : fallaNuestra(rx)
+          ? { ok: false, estado: 'falla_nuestra', motivo: 'El lector de redes falló por un problema nuestro, NO por la cuenta del cliente. No le digas que su cuenta está privada ni que la liga está mal: dile que tuviste un problema de tu lado para leer sus redes y pídele fotos de su negocio por aquí.' }
+          : { ok: false, estado: 'no_se_pudieron_leer', motivo: 'No se pudieron leer esas redes (cuenta privada, liga equivocada o sin publicaciones). Pídele fotos de su negocio o que confirme la liga.' };
       ctx.vigilarRedes = true;
       return { ok: true, estado: 'leyendo', nota: 'Tarda de 1 a 3 minutos. El sistema toma de ahí logo, fotos y datos, y al terminar prepara las opciones solo y se las manda a este chat (si ya están el nombre y el giro).' };
     },
