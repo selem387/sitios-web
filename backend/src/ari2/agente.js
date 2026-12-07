@@ -193,7 +193,9 @@ export async function procesarMensaje2(b, deps) {
   // Qué acciones corrieron en este turno (solo nombres): sirve para probar y para revisar pláticas.
   const acciones = r.llamadas.map((l) => ({ n: l.nombre, ok: !l.error && l.resultado?.ok !== false, ...(l.error || l.resultado?.motivo ? { motivo: String(l.error || l.resultado.motivo).slice(0, 160) } : {}), ...(l.resultado?.estado ? { estado: l.resultado.estado } : {}) }));
   // Con la entrega del acceso van varios mensajes fijos seguidos.
-  const respuestas = !r.error && ctx.entrega ? ctx.entrega : !r.error && ctx.reenvio ? [reply, ...ctx.reenvio] : [reply];
+  // Reenvío: si el modelo ya copió la llave del panel desde la plática, su mensaje se descarta y salen solo las ligas
+  // del sistema (visto en real el 7-dic-2026: salían dos veces).
+  const respuestas = !r.error && ctx.entrega ? ctx.entrega : !r.error && ctx.reenvio ? (/\/admin\/llave\//.test(reply) ? ctx.reenvio : [reply, ...ctx.reenvio]) : [reply];
   for (const t of respuestas) await db.insertarMensaje(e.id, { rol: 'agente', contenido: t });
   await db.evento(e.id, 'ari2_turno', { ms: Date.now() - t0, vueltas: r.vueltas, uso: r.uso, herramientas: acciones, revisado: rev.revisado }).catch(() => {});
   if (ctx.vigilarRedes) ctx.trabajos.push(vigilarRedes(e.id, deps).catch((err) => console.error('[ari2] vigilar redes', err)));

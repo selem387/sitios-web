@@ -24,7 +24,7 @@ const q = db.q;
 const NO_PUDE = 'No pude aplicar ese cambio a tu página 😔 ¿Me lo explicas de otra forma? Por ejemplo, dime en qué parte de la página está y cómo quieres que quede.';
 
 const propNuevaFinal = (plan, act) => !!plan?.propuesta && plan.propuesta === act && !plan.css && !plan.estructura && !Object.keys(plan.paleta || {}).length && !plan.fuentes && !Object.keys(plan.secciones || {}).length;
-export const urlSitio = (sv) => (sv.dominio ? `https://${sv.dominio}/` : `${config.publicUrl}/s/${sv.slug}`);
+export const urlSitio = (sv) => (sv.dominio ? `https://${sv.dominio}/` : `${config.urlClientes}/s/${sv.slug}`);
 
 const COLORES = ['bg', 'fg', 'p', 'primary', 'accent', 'mut', 'card', 'bor', 'soft', 'banda', 'on'];
 // Se arma al usarse: sitios.js y este módulo se importan en ciclo (vía agente.js).
@@ -319,7 +319,7 @@ async function captura(url, selector, ancho) {
 }
 
 async function capturas(sv, selectores) {
-  const url = `${config.publicUrl}/s/${sv.slug}?v=${Date.now()}`;
+  const url = `${config.urlClientes}/s/${sv.slug}?v=${Date.now()}`;
   const out = [];
   for (const sel of selectores.slice(0, 3)) {
     for (const ancho of [1366, 390]) { const u = await captura(url, sel, ancho); out.push({ sel, ancho, url: u }); }

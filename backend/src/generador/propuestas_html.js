@@ -51,7 +51,7 @@ export async function crearPropuestasHTML(brief, mat, textos, { token = crypto.r
   const opciones = [];
   for (const pg of r.paginas) {
     await fs.writeFile(path.join(DIR_PROPUESTAS, token, `${pg.letra}.html`), pg.html);
-    opciones.push({ letra: pg.letra, layout: pg.layout, nombre: pg.nombre, url: `${config.publicUrl}/p/${token}/${pg.letra}`, fuentes: pg.fuentes, paleta: pg.paleta });
+    opciones.push({ letra: pg.letra, layout: pg.layout, nombre: pg.nombre, url: `${config.urlClientes}/p/${token}/${pg.letra}`, fuentes: pg.fuentes, paleta: pg.paleta });
   }
   return { token, opciones, avisos_color: r.avisos_color, asesor: r.asesor, mapa: r.mapa, relleno: r.relleno || null, plano_ref: r.plano_ref || null };
 }

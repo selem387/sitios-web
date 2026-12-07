@@ -213,7 +213,7 @@ export function versionesDe(sv, brief) {
   return [...new Set([act, ...Object.keys(sv?.contenido?.disenos || {})].filter(Boolean))];
 }
 /** Liga de una versión concreta (no cambia aunque cambie la activa). */
-export const urlVersion = (sv, letra) => `${config.publicUrl}/s/${sv.slug}/v/${letra}`;
+export const urlVersion = (sv, letra) => `${config.urlClientes}/s/${sv.slug}/v/${letra}`;
 
 /**
  * Contenido con el diseño activo cambiado: la versión que deja de estar activa se guarda con sus ajustes y, si el nuevo
@@ -306,7 +306,7 @@ const cache = new Map(); // `${id}:${version}` → html
 export function urlPublica(sv, { previa = false } = {}) {
   if (!previa && sv.dominio) return `https://${sv.dominio}/`;
   if (!previa && sv.url_publica) return `${sv.url_publica.replace(/\/$/, '')}/`;
-  return `${config.publicUrl}/s/${sv.slug}/`;
+  return `${config.urlClientes}/s/${sv.slug}/`;
 }
 
 /** Prefijo de rutas internas: '' en su dominio propio; /s/<slug> en vista previa o publicado en nuestra dirección. */
@@ -390,7 +390,7 @@ export function conPies(html, items) {
 
 /* ---------------- Alta ---------------- */
 /** Enlace mágico permanente al panel: en su dominio si ya lo tiene, si no en el host de la API. */
-export const enlacePanel = (sv) => (sv.dominio ? `https://${sv.dominio}/admin/llave/${sv.llave}` : `${config.publicUrl}/s/${sv.slug}/admin/llave/${sv.llave}`);
+export const enlacePanel = (sv) => (sv.dominio ? `https://${sv.dominio}/admin/llave/${sv.llave}` : `${config.urlClientes}/s/${sv.slug}/admin/llave/${sv.llave}`);
 const slugify = (s) => String(s || 'sitio').normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '').slice(0, 40) || 'sitio';
 
 export async function crearSitioVivo(entrevista, { dominio = null, slug = null } = {}) {

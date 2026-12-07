@@ -108,7 +108,7 @@ async function paginaDePrueba({ plano, brief, mat, titulos }) {
   const { html } = paginaReferencia({ plano, brief: b, mat: m, textos: {}, v, titulos, wa, colores: mat.colores || [] });
   await fs.mkdir(path.join(DIR_PROPUESTAS, token), { recursive: true });
   await fs.writeFile(path.join(DIR_PROPUESTAS, token, 'S.html'), html);
-  return `${config.publicUrl}/p/${token}/S`;
+  return `${config.urlClientes}/p/${token}/S`;
 }
 
 /**
