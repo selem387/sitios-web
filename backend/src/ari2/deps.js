@@ -27,6 +27,8 @@ export async function depsReales() {
     transcribirAudio: claude.transcribirAudio,
     fotosUtiles: requisitos.fotosUtiles,
     esperar: (ms) => new Promise((r) => setTimeout(r, ms)),
+    // Conversaciones de Ari 2 con actividad en las últimas 24 horas (para retomar trabajos a medias).
+    pendientes: async () => (await db.q(`SELECT id FROM entrevistas WHERE estado = 'en_curso' AND metadata->>'motor' = 'ari2' AND actualizado > now() - interval '24 hours' ORDER BY actualizado DESC LIMIT 60`)).rows.map((r) => r.id),
     // Liga de la página y liga mágica del panel del dueño (la misma que entrega la Ari de guion). → { pagina, panel } o null
     accesoPanel: async (id) => {
       const S = await import('../panel/sitios.js');
@@ -49,4 +51,14 @@ export async function depsReales() {
       [id, clave, JSON.stringify(valor)]),
   };
   return listas;
+}
+
+/** Arranca la revisión periódica de trabajos a medias (al iniciar el servicio y cada 5 minutos). */
+export function iniciarReanudacion() {
+  const correr = async () => {
+    try { const { reanudar } = await import('./agente.js'); const h = await reanudar(await depsReales()); if (h.length) console.log('[ari2] retomado', JSON.stringify(h)); }
+    catch (err) { console.error('[ari2] reanudación', err?.message || err); }
+  };
+  setTimeout(correr, 20000).unref?.();
+  setInterval(correr, 5 * 60000).unref?.();
 }

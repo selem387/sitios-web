@@ -97,6 +97,8 @@ async function motorDe(usuarioId, pedido, reiniciar) {
 }
 
 export function registerChatRoutes(app, wrap) {
+  // Ari 2: retoma opciones y lecturas de redes que un reinicio dejó a medias.
+  if (process.env.NODE_ENV !== 'test') import('../ari2/deps.js').then((m) => m.iniciarReanudacion()).catch((err) => console.error('[ari2] reanudación', err));
   app.get('/chat', (c) => c.html(paginaChat()));
 
   // Propuestas de diseño navegables (7 por cliente; la G solo fuera de restaurantes): /p/<token>/<A-G>

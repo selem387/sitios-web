@@ -2,7 +2,7 @@
 // Comprueban lo que decide el CÓDIGO (validaciones, estado, trabajos en segundo plano), no la redacción del modelo.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { procesarMensaje2, vigilarRedes } from '../src/ari2/agente.js';
+import { procesarMensaje2, vigilarRedes, reanudar } from '../src/ari2/agente.js';
 import { filtrarDatos, faltaParaOpciones, trabajoOpciones } from '../src/ari2/herramientas.js';
 import { conversar, leerRespuesta } from '../src/ari2/modelo.js';
 
@@ -44,6 +44,7 @@ function mundo(guion = []) {
     describirImagen: async () => ({ descripcion: 'platillo', tipo: 'foto_producto', calidad: 'buena' }),
     transcribirAudio: async () => ({ texto: 'hola' }),
     esperar: async () => {},
+    pendientes: async () => [...m.entrevistas.keys()],
     fijarMarca: async (id, k, v) => { const e = m.entrevistas.get(id); e.brief = { ...e.brief, marca: { ...(e.brief.marca || {}), [k]: v } }; },
     avisar: async (id, textos, o) => { m.avisos.push({ id, textos, evento: o?.evento }); },
     avisarEquipo: async (asunto, texto, id) => { m.equipo.push({ asunto, id }); },
@@ -360,4 +361,34 @@ test('reenvío: si el modelo ya copió la llave del panel, no se manda dos veces
   const r = await enviar(deps, 'perdí mi panel');
   assert.equal(r.respuestas.length, 2);
   assert.ok(r.respuestas.every((t) => !/COPIADA/.test(t)));
+});
+
+test('leer redes basta para que lleguen las opciones, aunque el modelo no pida prepararlas (caso La Tranquera)', async () => {
+  const { m, deps } = mundo([pide(usa('guardar_datos', { datos: { negocio: { nombre: 'La Tranquera', giro_texto: 'restaurante argentino' } } })), dice('¿Tienes redes?'), pide(usa('leer_redes', { instagram: 'https://www.instagram.com/latrankeraa?x=1' })), dice('Ya estoy leyendo tu Instagram. En unos minutos te mando tus opciones.')]);
+  await enviar(deps, 'Restaurant argentino La Tranquera');
+  const r = await enviar(deps, 'https://www.instagram.com/latrankeraa?x=1');
+  assert.deepEqual(r.acciones.map((a) => a.n), ['leer_redes']);
+  await Promise.all(r.trabajos);
+  await new Promise((ok) => setTimeout(ok, 5));
+  assert.equal(m.avisos.at(-1)?.evento, 'opciones_enviadas');
+  assert.equal([...m.entrevistas.values()][0].brief.marca.propuestas.estado, 'mostradas');
+});
+
+test('tras un reinicio se retoman las redes leídas sin opciones y las opciones que quedaron a medias', async () => {
+  const { m, deps } = mundo();
+  const base = { negocio: { nombre: 'N', giro_texto: 'g' } };
+  const a = await deps.db.crear({ id: 'a', usuario_id: 'tg-1', metadata: { motor: 'ari2' } });
+  await deps.db.guardar('a', { brief: { ...base, redes_extraccion: { estado: 'lista', aplicada: true } } });
+  await deps.db.insertarAsset('a', { clave: 'r1', tipo: 'foto_local', usar: true });
+  await deps.db.crear({ id: 'b', usuario_id: 'tg-2', metadata: { motor: 'ari2' } });
+  await deps.db.guardar('b', { brief: { ...base, fotos: { sin_fotos: true }, marca: { opciones_trabajo: { estado: 'en_proceso', desde: new Date(Date.now() - 30 * 60000).toISOString() } } } });
+  await deps.db.crear({ id: 'c', usuario_id: 'tg-3', metadata: { motor: 'ari2' } });
+  await deps.db.guardar('c', { brief: { ...base, redes_extraccion: { estado: 'error', aplicada: true } } });
+  await deps.db.crear({ id: 'd', usuario_id: 'web-4', metadata: {} });
+  await deps.db.guardar('d', { brief: { ...base, redes_extraccion: { estado: 'lista', aplicada: true } } });
+  const h = await reanudar(deps);
+  await new Promise((ok) => setTimeout(ok, 10));
+  assert.deepEqual(h, [['a', 'lanzadas'], ['b', 'relanzadas'], ['c', 'sin_material']]);
+  assert.deepEqual(m.avisos.map((x) => [x.id, x.evento]).sort(), [['a', 'opciones_enviadas'], ['b', 'opciones_enviadas'], ['c', 'redes_sin_fotos']]);
+  assert.deepEqual(await reanudar(deps), [], 'la segunda pasada no repite nada');
 });
