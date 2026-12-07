@@ -22,7 +22,7 @@ import { esDireccionRef } from '../estilo_ref.js';
 import { logoLleno, JS_LOGO_UNICO, paginasGenerales, logoHTML, redes, urlsPorUbicacion, conOpcionP, conOpcionG, conOpcionH, conOpcionI, conOpcionJ, conOpcionK, conOpcionL, conOpcionM } from '../propuestas_general.js';
 import { completarMaterial } from '../validar_material.js';
 import { direccionTexto, testimoniosValidos } from '../datos_brief.js';
-import { indiceDeLetra, porLetra } from '../opciones/registro.js';
+import { indiceDeLetra, porLetra, OPCIONES, LETRAS as LETRAS_GENERALES } from '../opciones/registro.js';
 import { refrescarAprobadas, aprobadasDe, listaConPlantillas } from '../plantillas_ref.js';
 import { ilustrativasActivas, RELLENABLES, construirRelleno, dependenciasReales, aplicarRelleno, conCredito } from '../ilustrativas.js';
 
@@ -30,6 +30,12 @@ import { porLayoutRestaurante } from '../opciones/restaurante/registro.js';
 
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const LAYOUTS = ['protagonista', 'menu', 'fresco', 'mascota', 'dostonos', 'lista'];
+// Opciones generales hechas para restaurantes, cafeterías y panaderías (restaurante: true, desde la AG, 7-dic-2026):
+// entran por aquí con el menú del cliente. Salen solo con OPCION_<letra>=1 o cuando se piden (fijo o solo), igual que la P,
+// hasta que Sebastián las apruebe.
+const OPCIONES_REST = OPCIONES.filter((o) => o.restaurante && typeof o.paginaRestaurante === 'function');
+/** solo: una letra ("AG"), una lista, o letras sencillas pegadas ("AP"); se compara letra por letra. */
+const letrasDe = (solo) => (solo == null ? null : [].concat(solo).flatMap((l) => { const t = String(l).toUpperCase().trim(); if (LETRAS_GENERALES.includes(t)) return [t]; return /[\s,]/.test(t) ? t.split(/[\s,]+/).filter(Boolean) : [...t]; }));
 const NOMBRES = { protagonista: 'Producto protagonista', menu: 'Tu menú al frente', fresco: 'Fresca con acento', mascota: 'Tu logo al centro', dostonos: 'Dos tonos', lista: 'Minimalista tipo carta', ficha: 'Ficha en movimiento' };
 
 /* ---------------- Paletas ---------------- */
@@ -56,6 +62,13 @@ function paleta(layout, b) {
   const p = layout === 'ficha' ? (() => { const bg = mezclar(b.principal, '#000000', 0.62); const pr = contraste(b.acento, bg) >= 4.5 ? b.acento : mezclar(crema, bg, 0.1); return { crema: mezclar(crema, '#FFFFFF', 0.5), tinta, bg, fg: crema, primary: pr, accent: pr, muted: mezclar(bg, '#FFFFFF', 0.06), card: mezclar(bg, '#FFFFFF', 0.08) }; })() : porLayoutRestaurante(layout).paleta({ b, crema, tinta, mezclar });
   p.onPrimary = sobre(p.primary); p.soft = mezclar(p.fg, p.bg, 0.35); p.border = mezclar(p.fg, p.bg, 0.85);
   if (contraste(p.primary, p.bg) < 3) p.primary = mezclar(p.primary, p.fg, 0.4), p.onPrimary = sobre(p.primary);
+  return p;
+}
+
+/** Paleta de una opción general en restaurantes: la de su carpeta, con los derivados que usa la plantilla. */
+function paletaGeneralRest(op, b) {
+  const p = { ...op.paleta({ base: b.principal, tinte: b.claro, papel: mezclar(b.claro, '#FFFFFF', 0.72), tinta: mezclar(b.principal, '#000000', 0.25) }) };
+  p.onPrimary = sobre(p.primary); p.soft = mezclar(p.fg, p.bg, 0.35); p.border = mezclar(p.fg, p.bg, 0.85);
   return p;
 }
 
@@ -250,19 +263,22 @@ export async function paginasRestaurante({ brief, mat, textos, fijo, solo, cps, 
   const diapos = diapositivasDe({ diapositivas: textos.diapositivas }, brief);
   const out = [];
   // La P (ficha en movimiento) va como séptima de la lista y con letra fija: solo con OPCION_P=1, o si se pide (fijo o solo).
-  const conP = conOpcionP() || fijo?.letra === 'P' || !!solo?.includes('P');
-  for (const [i, layout] of [...LAYOUTS, ...(conP ? ['ficha'] : [])].entries()) {
-    const letra = layout === 'ficha' ? 'P' : 'ABCDEF'[i];
+  const soloL = letrasDe(solo);
+  const conP = conOpcionP() || fijo?.letra === 'P' || !!soloL?.includes('P');
+  const extras = OPCIONES_REST.filter((o) => process.env[`OPCION_${o.letra}`] === '1' || fijo?.letra === o.letra || !!soloL?.includes(o.letra)).map((o) => o.nombre);
+  for (const [i, layout] of [...LAYOUTS, ...(conP ? ['ficha'] : []), ...extras].entries()) {
+    const opG = OPCIONES_REST.find((o) => o.nombre === layout) || null;
+    const letra = opG ? opG.letra : layout === 'ficha' ? 'P' : 'ABCDEF'[i];
     if (fijo && fijo.letra !== letra) continue;
-    if (solo && !solo.includes(letra)) continue;
+    if (soloL && !soloL.includes(letra)) continue;
     const v = textos.variantes?.[i] || textos.variantes?.[0] || {};
     // Regla de paletas por giro: colores del cliente mandan; si faltan, familias del giro según personalidad y estilo.
-    const cp = cps[i];
+    const cp = cps[i % cps.length];
     const b = base(cp.colores);
     const rot = (k) => altos.length ? altos[(i * 2 + k) % altos.length].img : (mat.hero?.url || '');
     const d = {
       letra, layout, mapa, nombre: brief.negocio?.nombre || '', logo: mat.logo?.url || null, logoObj: mat.logo || null,
-      pal: fijo?.paleta || conBotonAcento(corregirPaleta(paleta(layout, b)).paleta, cp), f: fijo?.fuentes || pares[i % pares.length], fuentesUrl: urlFuentes([fijo?.fuentes || pares[i % pares.length]]),
+      pal: fijo?.paleta || (opG ? paletaGeneralRest(opG, b) : conBotonAcento(corregirPaleta(paleta(layout, b)).paleta, cp)), f: fijo?.fuentes || (opG?.par ? opG.par(pares, i) : null) || pares[i % pares.length], fuentesUrl: opG?.urlFuentes && !fijo?.fuentes ? opG.urlFuentes : urlFuentes([fijo?.fuentes || pares[i % pares.length]]),
       textos: { titular: v.titular, subtitulo: v.subtitulo, foto_url: v.foto_url || null, cta: v.cta || 'Pide por WhatsApp', destacados: textos.destacados, categorias: textos.categorias, visita: textos.visita },
       fotosSl: reales.length ? reales.slice(i % reales.length).concat(reales.slice(0, i % reales.length)) : [], diapos, brief,
       heroImgs: [rot(0), rot(1), rot(2)], productos: prods.slice(i % 2 ? 3 : 0).concat(prods.slice(0, i % 2 ? 3 : 0)),
@@ -271,10 +287,14 @@ export async function paginasRestaurante({ brief, mat, textos, fijo, solo, cps, 
       wa: waUrl(c.whatsapp, c.mensaje_whatsapp_inicial), tel: c.whatsapp ? formatoTel(c.whatsapp) : null, direccion: dir, horarios: typeof c.horarios === 'string' ? c.horarios : null,
       promo: brief.oferta?.promocion_actual || null, email: c.email || null, redes: redes(c),
     };
-    const errColor = fijo ? [] : auditarPaleta(d.pal);
+    // Las opciones generales con diseño propio (modelo externo) traen su paleta revisada en su carpeta.
+    const errColor = fijo || opG ? [] : auditarPaleta(d.pal);
     if (errColor.length) throw new Error(`Propuesta ${letra} no cumple la regla de color: ${errColor.join('; ')}`);
     // P (14-nov-2026): página propia hecha solo a partir de la referencia (generador/opciones/ficha/ficha.js), con el menú transcrito del cliente.
-    const base0 = layout === 'ficha'
+    const base0 = opG
+      ? opG.paginaRestaurante({ ...d, mat, textos: { ...d.textos, sobre: textos.sobre }, menu: { categorias: cats, productos: prods, docs: d.menuDocs },
+        logoBarra: mat.logo?.url ? logoHTML(mat.logo, d.pal.bg, d.pal.fg, { alt: d.nombre }) : '' })
+      : layout === 'ficha'
       ? paginaFicha({ letra, nombre: d.nombre, brief, mat, pal: d.pal, f: d.f, fuentesUrl: d.fuentesUrl, wa: d.wa, tel: d.tel, direccion: dir, redes: d.redes, testimonios: d.testimonios,
         logoBarra: mat.logo?.url ? logoHTML(mat.logo, d.pal.bg, d.pal.fg, { alt: d.nombre }) : '',
         t: { titular: v.titular, subtitulo: v.subtitulo, cta: d.textos.cta, info: d.info, sobre: textos.sobre, proceso: textos.proceso },
@@ -283,7 +303,7 @@ export async function paginasRestaurante({ brief, mat, textos, fijo, solo, cps, 
     const { html, faltan } = completarMaterial(conReglaTipo(base0, d.f, fijo?.fuentes?.estilo || estilo), mat, { titulo: 'Más de nosotros' });
     faltanTodas.push(...faltan);
     if (faltan.length && !fijo) throw new Error(`Propuesta ${letra} sin material del cliente: ${faltan.map((f) => f.clave).join(', ')}`);
-    out.push({ letra, layout, nombre: NOMBRES[layout], html: conPisoTexto(await conImagenesOptimizadas(conContacto(conMenuMovil(html), brief))), fuentes: d.f, paleta: fijo?.paleta || { ...d.pal, familia: cp.familia, origen: cp.origen } });
+    out.push({ letra, layout, nombre: opG ? opG.titulo : NOMBRES[layout], html: conPisoTexto(await conImagenesOptimizadas(conContacto(conMenuMovil(html), brief))), fuentes: d.f, paleta: fijo?.paleta || { ...d.pal, familia: cp.familia, origen: cp.origen } });
   }
   return { paginas: out, colores };
 }
