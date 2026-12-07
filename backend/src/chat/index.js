@@ -37,7 +37,7 @@ const MAX_ADJ = 18; // archivos por mensaje (igual que MAX_ADJ en pagina.js)
 const TIPOS = { 'image/jpeg': 'jpg', 'image/png': 'png', 'image/webp': 'webp', 'image/heic': 'heic', 'audio/webm': 'webm', 'audio/ogg': 'ogg', 'audio/mp4': 'm4a', 'audio/mpeg': 'mp3', 'application/pdf': 'pdf', 'video/mp4': 'mp4', 'video/quicktime': 'mov' };
 
 // Un .mov (iPhone) no se reproduce en todos los navegadores: se guarda como MP4 H.264/AAC, a lo más 1080p.
-function aMp4(origen, destino, ms = 300000) {
+export function aMp4(origen, destino, ms = 300000) {
   return new Promise((ok, mal) => {
     const p = spawn(FFMPEG, ['-y', '-i', origen, '-map', '0:v:0', '-map', '0:a:0?', '-c:v', 'libx264', '-preset', 'veryfast', '-crf', '23', '-pix_fmt', 'yuv420p',
       '-vf', "scale='min(1920,iw)':'min(1920,ih)':force_original_aspect_ratio=decrease:force_divisible_by=2", '-c:a', 'aac', '-b:a', '128k', '-movflags', '+faststart', '-f', 'mp4', destino], { stdio: ['ignore', 'ignore', 'pipe'] });
@@ -138,13 +138,20 @@ export function registerChatRoutes(app, wrap) {
     const { token, letra, reaccion } = c.req.param();
     if (!/^[A-Za-z0-9]{8,40}$/.test(token) || !esLetra(letra) || !['cambios', 'tal', 'no'].includes(reaccion)) return c.json({ error: 'no' }, 404);
     try { limitar(c); } catch { return c.json({ error: 'espera' }, 429); }
-    const e = (await db.q(`SELECT id, usuario_id, canal FROM entrevistas WHERE brief#>>'{marca,propuestas,token}' = $1 ORDER BY creado DESC LIMIT 1`, [token]).catch(() => ({ rows: [] }))).rows[0];
+    const e = (await db.q(`SELECT id, usuario_id, canal, metadata FROM entrevistas WHERE brief#>>'{marca,propuestas,token}' = $1 ORDER BY creado DESC LIMIT 1`, [token]).catch(() => ({ rows: [] }))).rows[0];
     if (!e) return c.json({ error: 'no' }, 404);
     const op = ((await db.obtener(e.id))?.brief?.marca?.propuestas?.opciones || []).find((o) => o.letra === letra);
     await db.evento(e.id, 'reaccion_opcion', { letra, reaccion }).catch(() => {});
     const texto = textoReaccion(reaccion, `${letra}${op?.nombre ? ` (${op.nombre})` : ''}`);
     // Ari contesta en segundo plano; la página confirma de inmediato.
-    enSerie(e.usuario_id, () => procesarMensaje({ usuario_id: e.usuario_id, texto, canal: e.canal || 'web' }))
+    // La contesta la misma Ari que lleva la conversación (las de Ari 2, incluidas las de Telegram, no pasan por el guion).
+    const turno = async () => {
+      if (e.metadata?.motor !== MOTOR) return procesarMensaje({ usuario_id: e.usuario_id, texto, canal: e.canal || 'web' });
+      const { procesarMensaje2 } = await import('../ari2/agente.js');
+      const { depsReales } = await import('../ari2/deps.js');
+      return procesarMensaje2({ usuario_id: e.usuario_id, texto, canal: e.canal || 'web' }, await depsReales());
+    };
+    enSerie(e.usuario_id, turno)
       .then((res) => {
         const textos = (res?.respuestas || []).map((x) => (typeof x === 'string' ? x : x?.texto)).filter(Boolean);
         if (textos.length) return avisar(e.id, textos, { evento: 'respuesta_reaccion', datos: { letra, reaccion }, guardar: false });

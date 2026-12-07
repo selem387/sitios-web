@@ -20,6 +20,7 @@ import { registerAdminRoutes } from './admin.js';
 import { registerEntrevistaRoutes, initEntrevista } from './entrevista/index.js';
 import { registerGeneradorRoutes } from './generador/index.js';
 import { registerChatRoutes } from './chat/index.js';
+import { registerTelegramRoutes, initTelegram } from './telegram/index.js';
 import { repararGuardados } from './entrevista/avisos.js';
 import { registerPanelRoutes } from './panel/index.js';
 import { registerIapropRoutes } from './panel/iaprop.js';
@@ -147,6 +148,7 @@ registerAdminRoutes(app, wrap);
 registerEntrevistaRoutes(app, wrap);
 registerGeneradorRoutes(app, wrap);
 registerChatRoutes(app, wrap);
+registerTelegramRoutes(app);
 registerPanelRoutes(app, wrap);
 registerIapropRoutes(app);
 registerProspectosRoutes(app);
@@ -257,6 +259,7 @@ async function main() {
     console.log(`sitios-web backend escuchando en :${info.port}`);
   });
   attachRealtime(server);
+  initTelegram().catch((e) => console.error('initTelegram', e.message));
   await scheduleAll();
 }
 
