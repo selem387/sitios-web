@@ -186,6 +186,12 @@ export function crearEjecutor(ctx) {
       const r = await deps.atenderExtraccion(e, [fb, ig].filter(Boolean).join(' '), []);
       if (!r?.brief?.redes_extraccion) return { ok: false, motivo: 'Ahorita no puedo leer redes. Pídele que mande fotos de su negocio por aquí.' };
       ctx.e = { ...e, brief: r.brief };
+      // Ya se habían leído estas mismas redes: se dice lo que salió, no "leyendo" (7-dic-2026: el modelo las volvía
+      // a pedir en cada turno y le repetía al cliente que seguía leyendo).
+      const rx = r.brief.redes_extraccion;
+      if (!redesLeyendo(r.brief)) return rx.estado === 'lista'
+        ? { ok: true, estado: 'ya_leidas', fotos_tomadas: rx.n_fotos || 0, encontrado: rx.resumen || null, nota: 'Estas redes ya se leyeron; no hay nada nuevo que leer. Si no salieron fotos, pídele fotos al cliente.' }
+        : { ok: false, estado: 'no_se_pudieron_leer', motivo: 'No se pudieron leer esas redes (cuenta privada, liga equivocada o sin publicaciones). Pídele fotos de su negocio o que confirme la liga.' };
       ctx.vigilarRedes = true;
       return { ok: true, estado: 'leyendo', nota: 'Tarda de 1 a 3 minutos. El sistema toma de ahí logo, fotos y datos, y al terminar prepara las opciones solo y se las manda a este chat (si ya están el nombre y el giro).' };
     },

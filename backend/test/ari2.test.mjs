@@ -390,5 +390,17 @@ test('tras un reinicio se retoman las redes leídas sin opciones y las opciones 
   await new Promise((ok) => setTimeout(ok, 10));
   assert.deepEqual(h, [['a', 'lanzadas'], ['b', 'relanzadas'], ['c', 'sin_material']]);
   assert.deepEqual(m.avisos.map((x) => [x.id, x.evento]).sort(), [['a', 'opciones_enviadas'], ['b', 'opciones_enviadas'], ['c', 'redes_sin_fotos']]);
+  assert.match(m.avisos.find((x) => x.id === 'c').textos[0], /No pude leer tus redes[\s\S]*imágenes de ejemplo/);
   assert.deepEqual(await reanudar(deps), [], 'la segunda pasada no repite nada');
+});
+
+test('pedir leer otra vez las mismas redes dice lo que salió, no "leyendo"', async () => {
+  const { m, deps } = mundo([pide(usa('leer_redes', { instagram: '@x' })), dice('Ya las había leído; ¿me mandas fotos?')]);
+  const e = await deps.db.crear({ id: 'z', usuario_id: 'web-prueba-0001', metadata: { motor: 'ari2' } });
+  await deps.db.guardar('z', { brief: { negocio: { nombre: 'N', giro_texto: 'g' }, redes_extraccion: { estado: 'lista', aplicada: true, n_fotos: 0, resumen_mostrado: true } } });
+  deps.atenderExtraccion = async (en) => ({ brief: en.brief });
+  const r = await enviar(deps, 'ya te pasé mi insta');
+  assert.equal(r.acciones[0].estado, 'ya_leidas');
+  assert.equal(r.redes.fotos, 0);
+  assert.equal(r.trabajos.length, 0, 'no se queda vigilando una lectura que ya terminó');
 });
