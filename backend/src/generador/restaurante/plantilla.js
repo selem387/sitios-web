@@ -68,7 +68,7 @@ function paleta(layout, b) {
 /** Paleta de una opción general en restaurantes: la de su carpeta, con los derivados que usa la plantilla. */
 function paletaGeneralRest(op, b) {
   const p = { ...op.paleta({ base: b.principal, tinte: b.claro, papel: mezclar(b.claro, '#FFFFFF', 0.72), tinta: mezclar(b.principal, '#000000', 0.25) }) };
-  p.onPrimary = sobre(p.primary); p.soft = mezclar(p.fg, p.bg, 0.35); p.border = mezclar(p.fg, p.bg, 0.85);
+  p.onPrimary = sobre(p.primary); p.soft = mezclar(p.fg, p.bg, 0.35); p.border = p.border || mezclar(p.fg, p.bg, 0.85);
   return p;
 }
 
