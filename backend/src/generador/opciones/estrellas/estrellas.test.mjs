@@ -1,0 +1,41 @@
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+process.env.RENDER_URL = ''; process.env.PUBLIC_URL = 'https://ejemplo.test';
+const { renderPropuestas } = await import('../../propuestas_html.js');
+const { paginasGenerales } = await import('../../propuestas_general.js');
+const { contorno } = await import('./estrellas.js');
+
+const foto = (n, extra = {}) => ({ url: `https://x.test/${n}.jpg`, ancho: 1200, alto: 900, alt: `Foto ${n}`, tipo: 'foto_producto', clave: `a${n}`, ...extra });
+const brief = { negocio: { nombre: 'Horno Santa Ana', arquetipo: 'restaurante', subtipo: 'cafeteria_panaderia', ciudad: 'Mérida' }, contacto: { whatsapp: '5219990000000', horarios: 'Lun a Sáb 7 a 21', direccion: { calle: 'Calle 60 #470', ciudad: 'Mérida' } }, marca: { estilo: 'calido' }, oferta: { promocion_actual: 'Pedidos para tus días grandes' }, confianza: { testimonios: [{ nombre: 'Ana', texto: 'El mejor pan.' }] } };
+const mat = () => ({ logo: null, logos_extra: [], colores: ['#6B1F2A'], hero: foto(1, { tipo: 'foto_local' }), fundador: null, fotos: [foto(2, { nombre: 'Croissant' }), foto(3, { nombre: 'Concha' })], trabajos: [], equipo: [], local: [foto(5, { tipo: 'foto_local' }), foto(6, { tipo: 'foto_local' })], resenas: [], catalogos: [], menus: [], otras: [], documentos: [], videos: [],
+  menu_texto: [{ seccion: 'Pan dulce', items: [{ nombre: 'Croissant', precio: '$38', descripcion: 'Con mantequilla.' }, { nombre: 'Concha', precio: '$22' }] }, { seccion: 'Café', items: [{ nombre: 'Americano', precio: '$40' }] }] });
+const textos = { variantes: Array.from({ length: 12 }, () => ({ titular: 'Pan recién horneado en Santa Ana', subtitulo: 'Pan dulce y café', cta: 'Pide por WhatsApp' })), info: [], sobre: 'Desde 1998.\n\nHorneamos cada mañana.' };
+
+test('el titular va con contorno y el último renglón relleno', () => {
+  assert.equal(contorno('Uno dos tres', { renglones: 3 }), '<span class="eg-cont">Uno</span><br><span class="eg-cont">dos</span><br><b>tres</b>');
+});
+
+test('la AG entra por el camino de restaurantes solo cuando se pide, con el menú del cliente', async () => {
+  const normal = await renderPropuestas(brief, mat(), textos, { mapa: 'nuevo' });
+  assert.ok(!normal.paginas.some((p) => p.letra === 'AG'), 'no sale sin pedirla');
+  assert.ok(!normal.paginas.some((p) => p.letra === 'A' && false));
+  const r = await renderPropuestas(brief, mat(), textos, { mapa: 'nuevo', solo: 'AG' });
+  assert.deepEqual(r.paginas.map((p) => [p.letra, p.nombre]), [['AG', 'Estrellas']], '"AG" no arma también la A');
+  const { html } = r.paginas[0];
+  assert.match(html, /<body class="l-estrellas">/);
+  assert.match(html, /class="eg-cat" id="cat-0"><h3><span>Pan dulce<\/span>/);
+  assert.match(html, /<img src="https:\/\/x.test\/2.jpg" alt="Croissant"/);
+  assert.match(html, /\$38/);
+  assert.match(html, /class="eg-pills"/);
+  assert.match(html, /family=Archivo/);
+  assert.equal((html.match(/<h1/g) || []).length, 1);
+  assert.equal(r.faltan.length, 0);
+});
+
+test('la AG también se arma por la plantilla general si se pide para otro giro', () => {
+  const b = { ...brief, negocio: { ...brief.negocio, arquetipo: 'tienda' }, oferta: { items: [{ nombre: 'Caja de pan', precio_o_rango: '$200' }] } };
+  const m = mat(); delete m.menu_texto;
+  const [p] = paginasGenerales({ brief: b, mat: m, textos, pares: [{ titulos: 'Gloock', cuerpo: 'Hanken Grotesk', estilo: 'elegante' }], urlFuentes: () => '', solo: 'AG' });
+  assert.equal(p.letra, 'AG');
+  assert.match(p.html, /Caja de pan/);
+});
