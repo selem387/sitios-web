@@ -186,7 +186,7 @@ async function atender(c, ruta, base, host) {
   }
   if ((m = ruta.match(/^\/w\/([a-z0-9]{4,12})(?:\/([1-6]))?$/))) {
     const n = await pdb.porFolio(m[1]);
-    if (!n) return c.redirect(waLink('Hola Blanca, vi las páginas que me hicieron y me interesa.'), 302);
+    if (!n) return c.redirect(waLink('Hola, vi las páginas que me hicieron y me interesa.'), 302);
     const i = m[2] ? Number(m[2]) : null;
     const o = i && n.opciones?.[i - 1];
     // ?r=cambios|tal|no (barra borrador). Sin r: el "Sí, quiero esta" de siempre (= como está).
@@ -196,10 +196,10 @@ async function atender(c, ruta, base, host) {
     else await pdb.q(`INSERT INTO prospeccion.clics (negocio_id, tipo) VALUES ($1,'whatsapp')`, [n.id]).catch(() => {});
     const corto = `${DOMINIOS()[0]}/p/${n.folio}${i ? `/${i}` : ''}`;
     const nom = `la opción ${i}${o?.nombre ? ` (${o.nombre})` : ''}`;
-    const texto = !i ? `Hola Blanca, vi las páginas que me hicieron para ${n.nombre} y me interesa.\n${corto}`
-      : r === 'no' ? `Hola Blanca, vi ${nom} para ${n.nombre} y no me gustó. Te cuento qué cambiaría:\n${corto}`
-      : r === 'cambios' ? `Hola Blanca, me gustó ${nom} para ${n.nombre}, pero con algunos cambios:\n${corto}`
-      : `Hola Blanca, me gustó ${nom} para ${n.nombre} como está.\n${corto}`;
+    const texto = !i ? `Hola, vi las páginas que me hicieron para ${n.nombre} y me interesa.\n${corto}`
+      : r === 'no' ? `Hola, vi ${nom} para ${n.nombre} y no me gustó. Te cuento qué cambiaría:\n${corto}`
+      : r === 'cambios' ? `Hola, me gustó ${nom} para ${n.nombre}, pero con algunos cambios:\n${corto}`
+      : `Hola, me gustó ${nom} para ${n.nombre} como está.\n${corto}`;
     return c.redirect(waLink(texto), 302);
   }
   if ((m = ruta.match(/^\/baja\/([a-z0-9]{4,12})$/))) {
