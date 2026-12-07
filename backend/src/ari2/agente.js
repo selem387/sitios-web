@@ -147,7 +147,7 @@ export async function procesarMensaje2(b, deps) {
     if (rx?.brief) e = { ...e, brief: rx.brief };
     notaRedes = rx?.nota || null;
   }
-  const ctx = { e, deps, clavesNuevas, botones: [], trabajos: [], vigilarRedes: false, anuncio: null };
+  const ctx = { e, deps, clavesNuevas, botones: [], trabajos: [], vigilarRedes: false, anuncio: null, entrega: null };
   // Estaba esperando sus redes para generar: si ya hay con qué, se lanzan sin que lo pida otra vez.
   if (e.brief?.marca?.opciones_trabajo?.estado === 'esperando_redes' && !redesLeyendo(e.brief)
     && !faltaParaOpciones(e.brief, await db.assetsDe(e.id), deps.fotosUtiles).length) await lanzarOpciones(ctx);
@@ -182,7 +182,8 @@ export async function procesarMensaje2(b, deps) {
   }
   let rev = { revisado: false };
   // Al arrancar las opciones sale el aviso fijo acordado, no la redacción del modelo.
-  if (!r.error && ctx.anuncio) { r.texto = ctx.anuncio; r.botones = []; }
+  if (!r.error && ctx.entrega) { r.texto = ctx.entrega[0]; r.botones = []; }
+  else if (!r.error && ctx.anuncio) { r.texto = ctx.anuncio; r.botones = []; }
   else if (!r.error && !r.tope && r.texto) {
     rev = await revisar({ borrador: r.texto, nuevo, anterior: previos.slice(0, corte).filter((m) => m.rol === 'agente').map((m) => m.contenido).pop() || '', estado: await armarEstado((await db.obtener(e.id)) || ctx.e, deps), llamadas: r.llamadas, deps });
     r.texto = rev.texto;
@@ -191,14 +192,16 @@ export async function procesarMensaje2(b, deps) {
   const botones = r.error ? [] : (Array.isArray(r.botones) ? r.botones : []).map((x) => String(x).trim().slice(0, 28)).filter(Boolean).slice(0, 6).filter((x, i, t) => i < 4 || t.every((y) => y.length <= 3));
   // Qué acciones corrieron en este turno (solo nombres): sirve para probar y para revisar pláticas.
   const acciones = r.llamadas.map((l) => ({ n: l.nombre, ok: !l.error && l.resultado?.ok !== false, ...(l.error || l.resultado?.motivo ? { motivo: String(l.error || l.resultado.motivo).slice(0, 160) } : {}), ...(l.resultado?.estado ? { estado: l.resultado.estado } : {}) }));
-  await db.insertarMensaje(e.id, { rol: 'agente', contenido: reply });
+  // Con la entrega del acceso van varios mensajes fijos seguidos.
+  const respuestas = !r.error && ctx.entrega ? ctx.entrega : [reply];
+  for (const t of respuestas) await db.insertarMensaje(e.id, { rol: 'agente', contenido: t });
   await db.evento(e.id, 'ari2_turno', { ms: Date.now() - t0, vueltas: r.vueltas, uso: r.uso, herramientas: acciones, revisado: rev.revisado }).catch(() => {});
   if (ctx.vigilarRedes) ctx.trabajos.push(vigilarRedes(e.id, deps).catch((err) => console.error('[ari2] vigilar redes', err)));
 
   const fin = (await db.obtener(e.id)) || ctx.e;
   return {
     sesion_id: fin.id, usuario_id, estado: fin.estado, nombre: fin.nombre || fin.brief?.cliente?.nombre || null,
-    bloque: null, paso: 0, total_pasos: 0, esperando: 'texto', respuestas: [reply], botones: rev.pendientes?.length ? [] : botones, acciones, revisado: rev.revisado, ...(r.error ? { falla: r.error } : {}),
+    bloque: null, paso: 0, total_pasos: 0, esperando: 'texto', respuestas, botones: rev.pendientes?.length ? [] : botones, acciones, revisado: rev.revisado, ...(r.error ? { falla: r.error } : {}),
     metadata: fin.metadata || {}, motor: MOTOR, trabajos: ctx.trabajos,
   };
 }

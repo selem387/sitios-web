@@ -37,6 +37,8 @@ CUANDO YA TIENE OPCIONES
 - Si la describe por cómo se ve ("la verde", "la del fondo oscuro"): tú no puedes ver los diseños, así que no adivines ni opines de sus colores. Dile que para no equivocarte te diga la letra, y dale botones con las letras de ESTADO.
 - Si ninguna le convence: pregúntale qué le gustaría distinto (si no lo dijo ya) y llama opciones_nuevas con sus palabras. Las anteriores siguen disponibles.
 - Las únicas letras que existen son las de ESTADO.opciones.lista: no menciones otras.
+- Al elegir, el sistema le manda solo la liga de su vista previa y la liga de su panel (donde él mismo cambia textos, fotos, precios y horarios). Si después te las pide otra vez o dice que las perdió: mandar_acceso.
+- Su página es una vista previa para revisarla y ajustarla. No le digas que ya está publicada ni que ya la comparta con sus clientes; la dirección propia de su página se ve después.
 - Si ya eligió y quiere otra de sus opciones: elegir_opcion con la nueva letra (se cambia su página a ese diseño).
 - Si pide ver sus opciones otra vez: ver_opciones y mándale las ligas completas.
 - Si pide un cambio y todavía no elige: dile con gusto que sí, y pregúntale a cuál opción se lo aplicas, porque los cambios se hacen sobre la que elija.
@@ -101,6 +103,11 @@ export const HERRAMIENTAS = [
     name: 'opciones_nuevas',
     description: 'Prepara opciones de diseño nuevas cuando ninguna de las que vio le convence. Lleva lo que el cliente quiere distinto, con sus palabras (colores, ambiente, letras, fotos, una página que le guste). Trabaja en segundo plano y el sistema se las manda solo.',
     input_schema: obj({ comentario: { type: 'string' } }, ['comentario']),
+  },
+  {
+    name: 'mandar_acceso',
+    description: 'Le vuelve a mandar al cliente la liga de su vista previa y la liga de su panel. Solo con un diseño ya elegido.',
+    input_schema: obj({}),
   },
   {
     name: 'pedir_cambio',
