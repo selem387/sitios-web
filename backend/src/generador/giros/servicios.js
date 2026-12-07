@@ -1,5 +1,6 @@
 // Mapa del giro "Servicios profesionales" (etapa 2, aprobado por Sebastián el 16-nov-2026; doc del proyecto claude/etapa2-mapa-por-giro-propuesta.md).
 // orden: secciones del kit después de la portada (el giro manda en el orden). nombres: títulos de esas secciones.
+// Plantillas Webby U–Z aprobadas por Sebastián el 7-dic-2026 y puestas al frente de su giro.
 // lista: opciones en orden de preferencia; al cliente le tocan las primeras 6 (las demás quedan de respaldo).
 // Este archivo es compartido: solo lo cambia el chat designado (el de la reorganización), nunca el chat de una opción.
 export const giro = {
@@ -10,7 +11,7 @@ export const giro = {
       subtipos: ['legal', 'contador_consultor'],
       orden: ['servicios', 'sobre', 'equipo', 'proceso', 'resenas', 'trabajo', 'video', 'faq', 'contacto'],
       nombres: { servicios: 'Cómo te ayudamos', sobre: 'Quién te atiende', equipo: 'Equipo', proceso: 'Cómo trabajamos', resenas: 'Clientes', trabajo: 'Nuestro espacio', faq: 'Preguntas frecuentes', contacto: 'Agenda una consulta' },
-      lista: ['R', 'F', 'B', 'L', 'H', 'J', 'E', 'A', 'D', 'K', 'N'],
+      lista: ['U', 'Y', 'R', 'F', 'B', 'L', 'H', 'J', 'E', 'A', 'D', 'K', 'N'],
     },
     // Agencias y estudios creativos (24-nov-2026, caso Intiviso Lab: a una agencia de marketing le tocaba la lista sobria
     // de abogados y contadores). Primero las opciones con movimiento y narrativa, las de referencias premiadas.
@@ -20,7 +21,7 @@ export const giro = {
       detectar: /marketing|mercadotecnia|publicidad|agencia|branding|contenidos?|creativ|dise[nñ]o gr[aá]fico|audiovisual|producci[oó]n de (video|contenido)|podcast|redes sociales|social media/i,
       orden: ['servicios', 'trabajo', 'proceso', 'sobre', 'equipo', 'resenas', 'video', 'faq', 'contacto'],
       nombres: { servicios: 'Lo que hacemos', trabajo: 'Proyectos', proceso: 'Cómo trabajamos', sobre: 'Quiénes somos', equipo: 'Equipo', resenas: 'Clientes', faq: 'Preguntas frecuentes', contacto: 'Cotiza tu proyecto' },
-      lista: ['K', 'N', 'J', 'M', 'R', 'I', 'H', 'L', 'G', 'C', 'B', 'A', 'E'],
+      lista: ['K', 'N', 'J', 'M', 'Y', 'R', 'I', 'H', 'L', 'G', 'C', 'B', 'A', 'E'],
     },
     visual: {
       subtipos: ['fotografia'],
