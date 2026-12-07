@@ -3,9 +3,11 @@
 import { LETRAS } from './registro.js';
 
 export { LETRAS };
-/** Clase de caracteres con todas las letras válidas, en mayúsculas ("[ABC…]") o minúsculas. */
-export const CLASE_MAYUS = `[${LETRAS}]`;
-export const CLASE_MINUS = `[${LETRAS.toLowerCase()}]`;
+/** Alternativa con todas las letras válidas, las de dos letras primero: "(?:AA|AB|A|B|…)" (o en minúsculas).
+ * Va siempre entre paréntesis, así se puede poner donde antes iba la clase "[ABC…]". */
+const ordenadas = [...LETRAS].sort((a, b) => b.length - a.length);
+export const CLASE_MAYUS = `(?:${ordenadas.join('|')})`;
+export const CLASE_MINUS = `(?:${ordenadas.join('|').toLowerCase()})`;
 /** ¿Es exactamente una letra de opción en mayúscula? (con {i:true} acepta minúscula) */
 const RE_EXACTA = new RegExp(`^${CLASE_MAYUS}$`);
 const RE_EXACTA_I = new RegExp(`^${CLASE_MAYUS}$`, 'i');

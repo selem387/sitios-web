@@ -4,7 +4,8 @@
 //
 // Contrato de `opcion` (campos con * obligatorios):
 //   nombre*   nombre interno; debe ser igual al nombre de la carpeta. Es también el `layout` de la propuesta.
-//   letra*    letra fija que ve el cliente. La asigna Sebastián desde el chat designado (siguiente libre).
+//   letra*    letra fija que ve el cliente: una mayúscula (A–Z) y, desde el 7-dic-2026, dos (AA, AB…). La siguiente libre;
+//             las de dos letras que son palabra en un chat ("al", "ay", "ya"…) no se usan (ver PALABRAS).
 //   indice*   posición fija (0 = A). Decide qué variante de texto, paleta y efectos le tocan; no se cambia nunca.
 //   titulo*   nombre que ve el cliente ("Guía en movimiento").
 //   base      true en las 6 opciones que salen siempre (A–F).
@@ -44,6 +45,9 @@ const carpetas = fs.readdirSync(DIR, { withFileTypes: true })
   .filter((d) => d.isDirectory() && fs.existsSync(path.join(DIR, d.name, 'opcion.js')))
   .map((d) => d.name).sort();
 
+// Pares de letras que no se usan como letra de opción porque son palabras comunes en un chat ("me gusta al final").
+export const PALABRAS = new Set('AH AL AM AN AR AS AU AY DA DE DI DO EH EL EN ES FE HA HE HI HO IR LA LE LO ME MI NI NO OH OK OS SE SI SO SU TE TI TU UN UY VA VE VI YA YO'.split(' '));
+
 const cargadas = [];
 for (const carpeta of carpetas) {
   const { opcion } = await import(`./${carpeta}/opcion.js`);
@@ -51,9 +55,9 @@ for (const carpeta of carpetas) {
   if (opcion.nombre !== carpeta) throw new Error(`opciones/${carpeta}: el nombre "${opcion.nombre}" debe ser igual al de la carpeta`);
   for (const campo of ['letra', 'titulo']) if (typeof opcion[campo] !== 'string' || !opcion[campo]) throw new Error(`opciones/${carpeta}: falta "${campo}"`);
   if (!Number.isInteger(opcion.indice) || opcion.indice < 0) throw new Error(`opciones/${carpeta}: "indice" debe ser un entero desde 0`);
-  // Los patrones que reconocen la letra en el chat y en las ligas trabajan con una sola letra mayúscula.
-  // Después de la Z se seguirá con dos letras (AA, AB); ese cambio se hace aquí y en letras.js, no en cada opción.
-  if (!/^[A-Z]$/.test(opcion.letra)) throw new Error(`opciones/${carpeta}: la letra "${opcion.letra}" debe ser una sola letra mayúscula`);
+  // Una o dos mayúsculas. Los patrones del chat y de las ligas salen de LETRAS (letras.js), no hay que tocarlos.
+  if (!/^[A-Z]{1,2}$/.test(opcion.letra)) throw new Error(`opciones/${carpeta}: la letra "${opcion.letra}" debe ser una o dos letras mayúsculas`);
+  if (PALABRAS.has(opcion.letra)) throw new Error(`opciones/${carpeta}: "${opcion.letra}" es una palabra que se escribe en el chat; usa la siguiente letra libre`);
   cargadas.push(Object.freeze({ ...opcion }));
 }
 
@@ -73,8 +77,8 @@ export const OPCIONES = Object.freeze(todas.filter((o) => !o.reservada));
 /** Las que salen siempre (A–F) y las adicionales. */
 export const OPCIONES_BASE = Object.freeze(OPCIONES.filter((o) => o.base));
 export const OPCIONES_EXTRA = Object.freeze(OPCIONES.filter((o) => !o.base));
-/** Letras por posición, incluidas las reservadas: LETRAS[indice] es la letra. */
-export const LETRAS = todas.map((o) => o.letra).join('');
+/** Letras por posición, incluidas las reservadas: LETRAS[indice] es la letra ("A"… "Z", "AA"…). Es una lista, no un texto. */
+export const LETRAS = Object.freeze(todas.map((o) => o.letra));
 /** Nombre interno (layout) por posición, incluidas las reservadas. */
 export const LAYOUTS = Object.freeze(todas.map((o) => o.nombre));
 /** Nombre que ve el cliente, por nombre interno. */

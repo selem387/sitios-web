@@ -7,6 +7,7 @@ import crypto from 'node:crypto';
 import { revisarYCorregir } from './revision_visual.js';
 import { config } from '../config.js';
 import { HttpError } from '../util.js';
+import { esLetra } from './opciones/letras.js';
 import * as db from '../entrevista/db.js';
 import { resolverSubtipo, datosDiseno } from '../entrevista/subtipo.js';
 import { generarVariaciones, generarThemeJsonHints, contraste } from '../entrevista/tema.js';
@@ -391,7 +392,7 @@ export function registerGeneradorRoutes(app, wrap) {
     auth(c);
     const b = await c.req.json().catch(() => ({}));
     const letra = String(b.letra || '').toUpperCase();
-    if (!/^[A-Z]$/.test(letra)) throw new HttpError(400, 'letra inválida');
+    if (!esLetra(letra)) throw new HttpError(400, 'letra inválida');
     if (!/^[0-9a-f-]{36}$/i.test(c.req.param('id'))) throw new HttpError(400, 'id inválido');
     const { execFile } = await import('node:child_process');
     const herramienta = new URL('../herramientas/generar_opcion.mjs', import.meta.url).pathname;
