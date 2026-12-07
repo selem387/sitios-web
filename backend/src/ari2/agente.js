@@ -94,7 +94,7 @@ export async function vigilarRedes(id, deps, { cadaMs = 20000, maxMs = 7 * 60000
  * sin lograrse o el cliente preguntó algo, el borrador pasa por una segunda lectura con contexto limpio: solo los
  * hechos, lo que dijo el cliente y el borrador. Devuelve el mensaje que sí sale. Si el revisor falla, sale el borrador.
  */
-export async function revisar({ borrador, nuevo, estado, llamadas, deps }) {
+export async function revisar({ borrador, nuevo, anterior = '', estado, llamadas, deps }) {
   // Lo que quedó sin hacer: acciones que fallaron y no se lograron después en el mismo turno.
   const pendientes = llamadas.filter((l, i) => fallo(l) && !llamadas.slice(i + 1).some((x) => x.nombre === l.nombre && !fallo(x)));
   const pregunta = /\?/.test(nuevo || '');
@@ -104,15 +104,16 @@ export async function revisar({ borrador, nuevo, estado, llamadas, deps }) {
     `ESTADO REAL: ${JSON.stringify({ opciones: estado.opciones?.estado, falta_para_opciones: estado.falta_para_opciones, pagina: estado.pagina, archivos: (estado.archivos || []).length, fotos_utiles: estado.fotos_utiles })}`,
     `EN ESTE TURNO SÍ SE HIZO: ${hechos.join(', ') || 'nada'}`,
     `EN ESTE TURNO NO SE LOGRÓ: ${pendientes.map((l) => `${l.nombre} — ${l.error || l.resultado?.motivo || 'falló'}${l.resultado?.falta ? ` (falta: ${l.resultado.falta.join('; ')})` : ''}`).join(' | ') || 'nada'}`,
+    `LO ÚLTIMO QUE TÚ LE HABÍAS DICHO: ${anterior || '(nada: es el inicio)'}`,
     `EL CLIENTE ESCRIBIÓ: ${nuevo || '(nada)'}`,
     `BORRADOR DE RESPUESTA: ${borrador}`,
-    'Revisa el borrador con dos reglas. 1) No puede decir ni dar a entender que se hizo algo de la lista NO SE LOGRÓ; si lo hace, corrígelo: di qué falta o qué no se pudo, en sencillo, y pide lo que haga falta. 2) Si el cliente preguntó algo, la respuesta debe contestarlo primero, con lo que sabes por tus instrucciones y el ESTADO; si no lo sabes, dilo. Conserva el tono y lo que sí es cierto; máximo 4 líneas y una sola pregunta. Responde solo con JSON: {"mensaje":"..."}',
+    'Revisa el borrador con dos reglas. 1) No puede decir ni dar a entender que se hizo algo de la lista NO SE LOGRÓ; si lo hace, corrígelo: di qué falta o qué no se pudo, en sencillo, y pide lo que haga falta. 2) Si el cliente preguntó algo, la respuesta debe contestarlo primero, con lo que sabes por tus instrucciones y el ESTADO; si no lo sabes, dilo. La plática ya va avanzada: no saludes ni te presentes. Si el borrador ya cumple las dos reglas, responde {"ok":true}. Si no, responde {"mensaje":"..."} con la versión corregida: conserva el tono y lo que sí es cierto, máximo 4 líneas y una sola pregunta. Responde solo con ese JSON.',
   ].join('\n');
   try {
     const r = await deps.llamar({ system: SISTEMA, messages: [{ role: 'user', content: contenido }] });
     const txt = (Array.isArray(r.content) ? r.content.filter((b) => b.type === 'text').map((b) => b.text).join('\n') : String(r.content || ''));
     const o = leerRespuesta(txt);
-    return o?.mensaje ? { texto: o.mensaje, revisado: true, pendientes: pendientes.map((l) => l.nombre) } : { texto: borrador, revisado: false };
+    return o?.mensaje ? { texto: o.mensaje, revisado: true, pendientes: pendientes.map((l) => l.nombre) } : { texto: borrador, revisado: false, pendientes: [] };
   } catch { return { texto: borrador, revisado: false }; }
 }
 
@@ -146,7 +147,7 @@ export async function procesarMensaje2(b, deps) {
     if (rx?.brief) e = { ...e, brief: rx.brief };
     notaRedes = rx?.nota || null;
   }
-  const ctx = { e, deps, clavesNuevas, botones: [], trabajos: [], vigilarRedes: false };
+  const ctx = { e, deps, clavesNuevas, botones: [], trabajos: [], vigilarRedes: false, anuncio: null };
   // Estaba esperando sus redes para generar: si ya hay con qué, se lanzan sin que lo pida otra vez.
   if (e.brief?.marca?.opciones_trabajo?.estado === 'esperando_redes' && !redesLeyendo(e.brief)
     && !faltaParaOpciones(e.brief, await db.assetsDe(e.id), deps.fotosUtiles).length) await lanzarOpciones(ctx);
@@ -180,8 +181,10 @@ export async function procesarMensaje2(b, deps) {
     r = { texto: FALLA, llamadas: [], uso: {}, vueltas: 0, error: String(err?.message || err).slice(0, 160) };
   }
   let rev = { revisado: false };
-  if (!r.error && !r.tope && r.texto) {
-    rev = await revisar({ borrador: r.texto, nuevo, estado: await armarEstado((await db.obtener(e.id)) || ctx.e, deps), llamadas: r.llamadas, deps });
+  // Al arrancar las opciones sale el aviso fijo acordado, no la redacción del modelo.
+  if (!r.error && ctx.anuncio) { r.texto = ctx.anuncio; r.botones = []; }
+  else if (!r.error && !r.tope && r.texto) {
+    rev = await revisar({ borrador: r.texto, nuevo, anterior: previos.slice(0, corte).filter((m) => m.rol === 'agente').map((m) => m.contenido).pop() || '', estado: await armarEstado((await db.obtener(e.id)) || ctx.e, deps), llamadas: r.llamadas, deps });
     r.texto = rev.texto;
   }
   const reply = String(r.texto || '').trim() || 'Listo, ya lo tengo 👍';

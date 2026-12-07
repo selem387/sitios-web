@@ -111,7 +111,7 @@ test('camino completo: 3 datos → redes → opciones solas → elegir → cambi
   assert.equal(estadoVisto(m).opciones.estado, 'mostradas');
   assert.equal(e.brief.marca.propuestas.elegido, 'B');
   assert.deepEqual(r3.botones, ['Sí, cámbiale', 'Así está bien', 'x', 'y'], 'máximo 4 botones (6 solo si son letras)');
-  assert.deepEqual(estadoVisto(m).opciones.lista.map((o) => o.fondo_tono), ['claro', 'oscuro'], 'el modelo ve si el fondo es claro u oscuro');
+  assert.deepEqual(Object.keys(estadoVisto(m).opciones.lista[0]), ['letra', 'nombre', 'liga'], 'sin colores: no coinciden con lo que se ve');
   assert.deepEqual(r3.acciones, [{ n: 'elegir_opcion', ok: true }]);
   assert.equal(m.resultados.find((x) => x.opcion === 'B').pagina, 'https://x.test/s/negocio');
 
@@ -239,7 +239,6 @@ test('cambiar de opción después de elegir pasa la página al otro diseño', as
   assert.equal(res.ok, true);
   assert.equal(res.antes, 'A');
   assert.equal([...m.entrevistas.values()][0].brief.marca.propuestas.elegido, 'B');
-  assert.match(m.resultados.find((x) => x.di_al_cliente).di_al_cliente, /imágenes de ejemplo/);
 });
 
 test('si una acción falla, el mensaje del modelo pasa revisión y no sale la versión que decía que sí se hizo', async () => {
@@ -299,4 +298,32 @@ test('el revisor corrige un borrador que afirma algo que no se logró, y quita l
   assert.equal(r.revisado, true);
   assert.deepEqual(r.botones, []);
   assert.match(m.vistos.at(-1), /NO SE LOGRÓ: generar_opciones/);
+});
+
+test('al arrancar las opciones el cliente recibe el aviso fijo acordado, no la redacción del modelo', async () => {
+  const { deps } = mundo([pide(usa('guardar_datos', { datos: { negocio: { nombre: 'N', giro_texto: 'g' }, fotos: { sin_fotos: true } } }), usa('generar_opciones')), dice('¡Listo! ¿Tienes WhatsApp?', ['Sí'])]);
+  const r = await enviar(deps, 'N, g, no tengo fotos');
+  assert.match(r.respuestas[0], /Si ya tienes colores o un estilo en mente, dímelo y los uso\./);
+  assert.match(r.respuestas[0], /imágenes de ejemplo/);
+  assert.match(r.respuestas[0], /no tienes que escribir nada/);
+  assert.deepEqual(r.botones, []);
+});
+
+test('ninguna le convence: opciones nuevas con su comentario, en segundo plano y con aviso', async () => {
+  const { m, deps } = await conOpciones([pide(usa('opciones_nuevas', { comentario: 'x' })), dice('¿Qué te gustaría distinto?'), dice('¿Qué te gustaría distinto?'), pide(usa('opciones_nuevas', { comentario: 'más alegre y con rojo' })), dice('Va, te preparo otras.')]);
+  deps.atenderPropuestas = async (e, brief, { texto, forzar }) => {
+    assert.equal(brief.marca.propuestas.estado, 'rechazadas'); assert.equal(forzar, true);
+    const opciones = [{ letra: 'C', nombre: 'Diseño C', url: 'https://x.test/p/tok2/C' }];
+    return { brief: { ...brief, marca: { ...brief.marca, colores: ['rojo'], propuestas: { estado: 'mostradas', token: 'tok2', opciones, ronda: 1 } } }, responder: { textos: [`Con "${texto}" te preparé una nueva`, opciones[0].url] } };
+  };
+  const r1 = await enviar(deps, 'ninguna me gusta');
+  assert.equal(r1.acciones[0].ok, false, 'sin saber qué quiere distinto no se generan');
+  const r2 = await enviar(deps, 'algo más alegre y con rojo');
+  assert.equal(r2.acciones[0].estado, 'preparando');
+  await Promise.all(r2.trabajos);
+  const e = [...m.entrevistas.values()][0];
+  assert.deepEqual(e.brief.marca.propuestas.opciones.map((o) => o.letra), ['C']);
+  assert.deepEqual(e.brief.marca.colores, ['rojo']);
+  assert.equal(m.avisos.at(-1).evento, 'opciones_enviadas');
+  assert.match(m.avisos.at(-1).textos[0], /más alegre y con rojo/);
 });
