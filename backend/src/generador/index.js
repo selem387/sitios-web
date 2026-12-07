@@ -385,6 +385,21 @@ export function registerGeneradorRoutes(app, wrap) {
   });
   import('./plantillas_ref.js').then((m) => { m.configurarWebhook(config.publicUrl); m.refrescarAprobadas(); }).catch(() => {});
 
+  // Generar UNA opción del registro para una sesión que ya tiene propuestas (lo mismo que herramientas/generar_opcion.mjs,
+  // pero por API, para probar opciones nuevas sin entrar al contenedor). {letra, aplicar?} → salida de la herramienta.
+  app.post('/entrevista/v1/sesiones/:id/opcion', wrap(async (c) => {
+    auth(c);
+    const b = await c.req.json().catch(() => ({}));
+    const letra = String(b.letra || '').toUpperCase();
+    if (!/^[A-Z]$/.test(letra)) throw new HttpError(400, 'letra inválida');
+    if (!/^[0-9a-f-]{36}$/i.test(c.req.param('id'))) throw new HttpError(400, 'id inválido');
+    const { execFile } = await import('node:child_process');
+    const herramienta = new URL('../herramientas/generar_opcion.mjs', import.meta.url).pathname;
+    const args = [herramienta, letra, c.req.param('id'), ...(b.aplicar ? ['--aplicar'] : [])];
+    const salida = await new Promise((ok) => execFile(process.execPath, args, { timeout: 180000, cwd: process.cwd() }, (err, out, errOut) => ok({ ok: !err, salida: `${out}${errOut}`.slice(-3000) })));
+    return c.json(salida, salida.ok ? 200 : 422);
+  }));
+
   // Prueba de la reconstrucción de una página de referencia con los datos de una entrevista (no toca la entrevista).
   const pruebasRef = new Map();
   app.post('/entrevista/v1/referencia/probar', wrap(async (c) => {
