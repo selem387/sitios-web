@@ -37,7 +37,7 @@ export function armarCorreo(n, paso, dominio) {
       html: marco(`<p>Hola, equipo de ${nombre}:</p>
 <p>Vi que ${resenas}todavía no tienen página web propia, así que les armamos <b>${N} opciones</b> con sus fotos de Google Maps y sus redes. Son suyas para verlas, sin compromiso:</p>
 <table style="width:100%;border-collapse:collapse">${ops}</table>
-<p>Si alguna les gusta, con un clic nos escriben por WhatsApp y Blanca les ayuda a terminarla con su información (menú, horarios, logo).</p>
+<p>Si alguna les gusta, con un clic nos escriben por WhatsApp y les ayudamos a terminarla con su información (menú, horarios, logo).</p>
 <p>Las ${N} juntas: <a href="${b}/p/${n.folio}" style="color:#1a56db">${dominio}/p/${n.folio}</a></p>`),
     };
   }
@@ -136,10 +136,10 @@ export async function avisarRevision() {
 <a href="${b}/prospectos/chat/${n.folio}?revision=1" style="color:#1a56db;font-weight:bold">Revisar con Ari</a> &nbsp;·&nbsp; <a href="${b}/p/${n.folio}" style="color:#1a56db">Ver las 6</a> &nbsp;·&nbsp; <a href="${b}/prospectos/aprobar/${n.folio}" style="color:#15803d;font-weight:bold">Autorizar envío</a></td></tr>`).join('');
   const asunto = ns.length === 1 ? `Revisar antes de enviar: ${ns[0].nombre}` : `Revisar antes de enviar: ${ns.length} negocios`;
   const html = `<div style="font-family:Arial,Helvetica,sans-serif;font-size:15px;line-height:1.55;color:#222;max-width:600px">
-<p>Hola Blanca:</p><p>${ns.length === 1 ? 'Ya están listas las opciones de página para este negocio' : `Ya están listas las opciones de página para estos ${ns.length} negocios`}. Antes de mandarles el correo, revísalas: en <b>Revisar con Ari</b> puedes pedirle cambios a cualquier opción. Cuando estén bien, da clic en <b>Autorizar envío</b>.</p>
+<p>Hola:</p><p>${ns.length === 1 ? 'Ya están listas las opciones de página para este negocio' : `Ya están listas las opciones de página para estos ${ns.length} negocios`}. Antes de mandarles el correo, revísalas: en <b>Revisar con Ari</b> puedes pedirle cambios a cualquier opción. Cuando estén bien, da clic en <b>Autorizar envío</b>.</p>
 <table style="width:100%;border-collapse:collapse">${filas}</table>
 <p style="color:#888;font-size:13px;margin-top:20px">Las ligas funcionan en el celular o computadora donde abriste tu enlace de acceso.</p></div>`;
-  const c = await ghl('/contacts/upsert', { locationId: LOC(), email: REVISORA(), name: 'Blanca Banderas', tags: ['equipo-revision'],
+  const c = await ghl('/contacts/upsert', { locationId: LOC(), email: REVISORA(), name: 'Revisión prospectos', tags: ['equipo-revision'],
     customFields: [{ key: 'asunto_prospeccion', field_value: asunto }, { key: 'cuerpo_prospeccion', field_value: html }] });
   const contactId = c.contact?.id || c.id;
   await ghlTags(contactId, 'DELETE', [ETIQUETA[d]]).catch(() => {});
