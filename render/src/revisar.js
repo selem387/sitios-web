@@ -50,6 +50,48 @@ export async function revisarPagina(page) {
         if (iw > 6 && ih > 6 && iw * ih > 0.15 * Math.min(r1.width * r1.height, r2.width * r2.height)) prob.push(`texto encimado: "${(x.textContent || '').trim().slice(0, 30)}" con "${(y.textContent || '').trim().slice(0, 30)}"`);
       }
     }
+    // ---- 7-dic-2026, caso La Tranquera (propuesta A vista en celular) ----
+    // a) Botones encimados: dos botones que se pisan, aunque sea por unos píxeles (el chequeo de "texto encimado"
+    //    pide un traslape grande y solo mira .btn; aquí cuenta cualquier enlace o botón con forma de botón).
+    const esBoton = (e) => {
+      if (!visible(e) || e.closest('.etq,.wa,footer,[aria-hidden="true"]')) return false;
+      const t = (e.textContent || '').trim(); if (t.length < 2 || t.length > 40) return false;
+      const r = e.getBoundingClientRect(); if (r.height < 28 || r.height > 110 || r.width < 60) return false;
+      const c = getComputedStyle(e);
+      const conFondo = c.backgroundColor !== 'rgba(0, 0, 0, 0)' && c.backgroundColor !== 'transparent';
+      const conBorde = parseFloat(c.borderTopWidth) >= 1 && c.borderTopStyle !== 'none';
+      return /\bbtn\b|boton|button|cta/i.test(String(e.className)) || e.tagName === 'BUTTON' || ((conFondo || conBorde) && parseFloat(c.borderTopLeftRadius) >= 4);
+    };
+    const botones = Array.from(document.querySelectorAll('a, button, [role="button"]')).filter(esBoton).filter((b) => { const r = b.getBoundingClientRect(); return r.right > 0 && r.left < W; });
+    encimados: for (let a = 0; a < botones.length; a++) {
+      for (let b = a + 1; b < botones.length; b++) {
+        const x = botones[a], y = botones[b];
+        if (x.contains(y) || y.contains(x)) continue;
+        const r1 = x.getBoundingClientRect(), r2 = y.getBoundingClientRect();
+        const iw = Math.min(r1.right, r2.right) - Math.max(r1.left, r2.left), ih = Math.min(r1.bottom, r2.bottom) - Math.max(r1.top, r2.top);
+        if (iw > 2 && ih > 2) { prob.push(`botones encimados: "${x.textContent.trim().slice(0, 25)}" con "${y.textContent.trim().slice(0, 25)}"`); break encimados; }
+      }
+    }
+    // b) En celular, el texto de una sección debe usar el ancho de la pantalla (regla dura del 10 y 13-nov-2026):
+    //    si todos sus textos terminan antes del 75% del ancho, la sección quedó en media columna.
+    if (W <= 500) {
+      for (const sec of document.querySelectorAll('main > section, main > .hero, header.hero, .hero, main section')) {
+        if (!visible(sec) || sec.getBoundingClientRect().width < W * 0.9) continue;
+        const bloques = Array.from(sec.querySelectorAll('h1,h2,h3,p')).filter((e) => visible(e) && (e.textContent || '').trim().length > 8 && !e.closest('.etq,.wa,footer,nav,.sl,[aria-hidden="true"]'))
+          .map((e) => e.getBoundingClientRect()).filter((r) => r.left >= -1 && r.right <= W + 1 && r.width > 40);
+        if (bloques.length < 2) continue;
+        // Rejilla de tarjetas (dos columnas de texto): ahí cada texto es angosto a propósito.
+        if (bloques.some((r) => r.left > W * 0.4)) continue;
+        const der = Math.max(...bloques.map((r) => r.right));
+        if (der < W * 0.75) { prob.push(`en celular el texto de la sección #${sec.id || String(sec.className).split(' ')[0] || 'portada'} usa solo el ${Math.round(100 * der / W)}% del ancho de la pantalla`); break; }
+      }
+    }
+    // c) La barra de navegación solo lleva el logo: más de una imagen ahí es una foto que no debe estar.
+    const barra = Array.from(document.querySelectorAll('header, nav, .barra, [class*="navbar"], [class*="topbar"]')).find((e) => visible(e) && e.getBoundingClientRect().top < 40 && e.getBoundingClientRect().height < 220);
+    if (barra) {
+      const enBarra = [...new Set(Array.from(barra.querySelectorAll('img')).filter((i) => visible(i) && i.getBoundingClientRect().width > 24).map((i) => nombre(i.currentSrc || i.src)))];
+      if (enBarra.length > 1) prob.push(`la barra de navegación tiene ${enBarra.length} imágenes (solo debe llevar el logo): ${enBarra.slice(0, 3).join(', ')}`);
+    }
     // ---- Proporción y alineación (10-nov-2026, caso El Rincón del Mayab) ----
     const px = (e) => parseFloat(getComputedStyle(e).fontSize) || 0;
     const parrafos = Array.from(document.querySelectorAll('main p')).filter((e) => visible(e) && (e.textContent || '').trim().length > 40 && !e.closest('.sl,.etq,.wa,footer,.kicker'));
