@@ -353,3 +353,11 @@ test('pedir otra vez el acceso lo reenvía; sin diseño elegido no hay panel que
   assert.match(r.respuestas[1], /otra vez la vista previa/);
   assert.match(r.respuestas[2], /admin\/llave\/SECRETA/);
 });
+
+test('reenvío: si el modelo ya copió la llave del panel, no se manda dos veces', async () => {
+  const { deps } = await conOpciones([pide(usa('elegir_opcion', { letra: 'A' })), dice('x'), pide(usa('mandar_acceso')), dice('Claro: https://x.test/s/negocio/admin/llave/COPIADA')]);
+  await enviar(deps, 'la A');
+  const r = await enviar(deps, 'perdí mi panel');
+  assert.equal(r.respuestas.length, 2);
+  assert.ok(r.respuestas.every((t) => !/COPIADA/.test(t)));
+});
