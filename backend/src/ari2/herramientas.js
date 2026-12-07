@@ -152,6 +152,15 @@ export async function lanzarOpciones(ctx) {
   ctx.trabajos.push(trabajoOpciones(e.id, deps).catch((err) => console.error('[ari2] trabajo opciones', err)));
 }
 
+/** Mensajes fijos con los que se entrega el acceso: vista previa, panel y qué sigue. */
+export function textoAcceso({ letra, nombre, pagina, panel, reenvio = false }) {
+  return [
+    reenvio ? `Aquí está otra vez la vista previa de tu página:\n${pagina}` : `Quedó la opción ${letra} · ${nombre} 🎉 Esta es la vista previa de tu página, para que la revises y la ajustes:\n${pagina}`,
+    `Para cambiar tú mismo textos, fotos, precios, servicios y horarios, entra a tu panel con esta liga:\n${panel}\n\nEs solo para ti: no la compartas. No necesitas contraseña; guárdala en tus favoritos. Lo que cambies ahí se ve en tu página al momento.`,
+    ...(reenvio ? [] : ['También me puedes pedir los cambios por aquí, incluido el diseño (colores, letras, acomodo). La dirección propia de tu página la vemos después.']),
+  ];
+}
+
 export function crearEjecutor(ctx) {
   const { deps } = ctx;
   const fresca = async () => { ctx.e = (await deps.db.obtener(ctx.e.id)) || ctx.e; return ctx.e; };
@@ -225,6 +234,14 @@ export function crearEjecutor(ctx) {
       await deps.db.guardar(e.id, { brief: r.brief });
       ctx.e = { ...e, brief: r.brief };
       await deps.db.evento(e.id, 'opcion_elegida', { motor: 'ari2', letra: L }).catch(() => {});
+      // Entrega del acceso (decisión del 7-dic-2026): justo al elegir diseño, sobre la dirección nuestra y sin pago.
+      // Son mensajes fijos del sistema: la liga del panel es una llave y no se deja a la redacción del modelo.
+      const acc = await deps.accesoPanel(e.id).catch(() => null);
+      if (acc?.panel) {
+        ctx.entrega = textoAcceso({ letra: L, nombre: disp.find((o) => o.letra === L).nombre, ...acc });
+        await deps.db.evento(e.id, 'acceso_entregado', { motor: 'ari2', pagina: acc.pagina }).catch(() => {});
+        return { ok: true, opcion: L, nombre: disp.find((o) => o.letra === L).nombre, pagina: acc.pagina, acceso_entregado: true, nota: 'El sistema ya le mandó la liga de su vista previa y la liga de su panel. No las repitas.' };
+      }
       return { ok: true, opcion: L, nombre: disp.find((o) => o.letra === L).nombre, pagina: await deps.urlPagina(e.id).catch(() => null), nota: 'Su página ya se arma con ese diseño. Dile cuál quedó (letra y nombre) y mándale la liga completa. Desde ahora puede pedir cambios.' };
     },
     async opciones_nuevas({ comentario }) {
@@ -238,6 +255,14 @@ export function crearEjecutor(ctx) {
       await deps.db.evento(e.id, 'opciones_nuevas_lanzadas', { motor: 'ari2', comentario: txt.slice(0, 500) }).catch(() => {});
       ctx.trabajos.push(trabajoNuevas(e.id, txt, deps).catch((err) => console.error('[ari2] opciones nuevas', err)));
       return { ok: true, estado: 'preparando', nota: 'Se preparan opciones nuevas con lo que pidió. Tardan unos minutos y el sistema se las manda solo a este chat. Las anteriores siguen disponibles.' };
+    },
+    async mandar_acceso() {
+      const e = await fresca();
+      if (estadoOpciones(e.brief) !== 'elegida' && e.brief?.marca?.propuestas?.estado !== 'elegida') return { ok: false, motivo: 'Todavía no elige un diseño: el panel existe hasta que su página está armada.' };
+      const acc = await deps.accesoPanel(e.id).catch(() => null);
+      if (!acc?.panel) return { ok: false, motivo: 'No encontré su página armada.' };
+      ctx.entrega = textoAcceso({ ...acc, reenvio: true });
+      return { ok: true, nota: 'El sistema ya le mandó otra vez sus dos ligas. No las repitas.' };
     },
     async pedir_cambio({ pedido }) {
       const e = await fresca();

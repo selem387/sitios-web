@@ -27,6 +27,12 @@ export async function depsReales() {
     transcribirAudio: claude.transcribirAudio,
     fotosUtiles: requisitos.fotosUtiles,
     esperar: (ms) => new Promise((r) => setTimeout(r, ms)),
+    // Liga de la página y liga mágica del panel del dueño (la misma que entrega la Ari de guion). → { pagina, panel } o null
+    accesoPanel: async (id) => {
+      const S = await import('../panel/sitios.js');
+      const sv = await S.porEntrevista(id).catch(() => null);
+      return sv?.llave ? { pagina: vivo.urlSitio(sv), panel: S.enlacePanel(sv) } : null;
+    },
     // Cambia la página ya armada a otra de sus opciones (misma función que usa "me quedo con la N"). → brief nuevo o null
     cambiarOpcion: async (e, letra) => {
       const S = await import('../panel/sitios.js');

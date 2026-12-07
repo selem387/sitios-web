@@ -70,6 +70,7 @@ function mundo(guion = []) {
     cambiarOpcion: async (e, letra) => { if (m.sinCambio) return null; const brief = { ...e.brief, marca: { ...e.brief.marca, propuestas: { ...e.brief.marca.propuestas, elegido: letra } } }; m.entrevistas.get(e.id).brief = brief; return brief; },
     registrarPedido: async (id, p) => { m.pedidos.push(p); return { nuevo: true }; },
     urlPagina: async () => 'https://x.test/s/negocio',
+    accesoPanel: async () => (m.sinPanel ? null : { pagina: 'https://x.test/s/negocio', panel: 'https://x.test/s/negocio/admin/llave/SECRETA' }),
   };
   return { m, deps };
 }
@@ -110,7 +111,13 @@ test('camino completo: 3 datos → redes → opciones solas → elegir → cambi
   const r3 = await enviar(deps, 'me late la b');
   assert.equal(estadoVisto(m).opciones.estado, 'mostradas');
   assert.equal(e.brief.marca.propuestas.elegido, 'B');
-  assert.deepEqual(r3.botones, ['Sí, cámbiale', 'Así está bien', 'x', 'y'], 'máximo 4 botones (6 solo si son letras)');
+  assert.equal(r3.respuestas.length, 3, 'al elegir se entrega el acceso con mensajes fijos');
+  assert.match(r3.respuestas[0], /Quedó la opción B · Diseño B.*vista previa[\s\S]*https:\/\/x\.test\/s\/negocio/);
+  assert.match(r3.respuestas[1], /admin\/llave\/SECRETA[\s\S]*no la compartas/);
+  assert.match(r3.respuestas[2], /dirección propia de tu página la vemos después/);
+  assert.deepEqual(r3.botones, []);
+  assert.ok(m.eventos.some((x) => x.tipo === 'acceso_entregado'));
+  assert.equal(m.mensajes.filter((x) => x.rol === 'agente').slice(-3)[1].contenido, r3.respuestas[1], 'los mensajes de entrega quedan en el historial');
   assert.deepEqual(Object.keys(estadoVisto(m).opciones.lista[0]), ['letra', 'nombre', 'liga'], 'sin colores: no coinciden con lo que se ve');
   assert.deepEqual(r3.acciones, [{ n: 'elegir_opcion', ok: true }]);
   assert.equal(m.resultados.find((x) => x.opcion === 'B').pagina, 'https://x.test/s/negocio');
@@ -326,4 +333,22 @@ test('ninguna le convence: opciones nuevas con su comentario, en segundo plano y
   assert.deepEqual(e.brief.marca.colores, ['rojo']);
   assert.equal(m.avisos.at(-1).evento, 'opciones_enviadas');
   assert.match(m.avisos.at(-1).textos[0], /más alegre y con rojo/);
+});
+
+test('botones: máximo 4, o 6 si son letras de opción', async () => {
+  const { deps } = mundo([dice('¿Cuál?', ['Sí, cámbiale', 'Así está bien', 'x', 'y', 'de más']), dice('¿Cuál?', ['K', 'N', 'M', 'R', 'L', 'O', 'P'])]);
+  assert.deepEqual((await enviar(deps, 'hola')).botones, ['Sí, cámbiale', 'Así está bien', 'x', 'y']);
+  assert.deepEqual((await enviar(deps, 'a ver')).botones, ['K', 'N', 'M', 'R', 'L', 'O']);
+});
+
+test('pedir otra vez el acceso lo reenvía; sin diseño elegido no hay panel que mandar', async () => {
+  const { m, deps } = await conOpciones([pide(usa('mandar_acceso')), dice('Primero elige tu diseño'), dice('Primero elige tu diseño'), pide(usa('elegir_opcion', { letra: 'A' })), dice('x'), pide(usa('mandar_acceso')), dice('x')]);
+  const r0 = await enviar(deps, 'pásame mi panel');
+  assert.equal(r0.acciones[0].ok, false);
+  assert.equal(r0.respuestas.length, 1);
+  await enviar(deps, 'la A');
+  const r = await enviar(deps, 'perdí la liga de mi panel');
+  assert.equal(r.respuestas.length, 2);
+  assert.match(r.respuestas[0], /otra vez la vista previa/);
+  assert.match(r.respuestas[1], /admin\/llave\/SECRETA/);
 });
