@@ -342,13 +342,14 @@ test('botones: máximo 4, o 6 si son letras de opción', async () => {
 });
 
 test('pedir otra vez el acceso lo reenvía; sin diseño elegido no hay panel que mandar', async () => {
-  const { m, deps } = await conOpciones([pide(usa('mandar_acceso')), dice('Primero elige tu diseño'), dice('Primero elige tu diseño'), pide(usa('elegir_opcion', { letra: 'A' })), dice('x'), pide(usa('mandar_acceso')), dice('x')]);
+  const { m, deps } = await conOpciones([pide(usa('mandar_acceso')), dice('Primero elige tu diseño'), dice('Primero elige tu diseño'), pide(usa('elegir_opcion', { letra: 'A' })), dice('x'), pide(usa('mandar_acceso')), dice('Claro, aquí van otra vez.'), dice('Claro, aquí van otra vez.')]);
   const r0 = await enviar(deps, 'pásame mi panel');
   assert.equal(r0.acciones[0].ok, false);
   assert.equal(r0.respuestas.length, 1);
   await enviar(deps, 'la A');
   const r = await enviar(deps, 'perdí la liga de mi panel');
-  assert.equal(r.respuestas.length, 2);
-  assert.match(r.respuestas[0], /otra vez la vista previa/);
-  assert.match(r.respuestas[1], /admin\/llave\/SECRETA/);
+  assert.equal(r.respuestas.length, 3, 'la respuesta del modelo va primero y las ligas después');
+  assert.equal(r.respuestas[0], 'Claro, aquí van otra vez.');
+  assert.match(r.respuestas[1], /otra vez la vista previa/);
+  assert.match(r.respuestas[2], /admin\/llave\/SECRETA/);
 });
