@@ -253,7 +253,7 @@ async function registrarMediaPostCierre(u, entrantes, texto = '') {
   const previos = await db.ultimosMensajes(u.id, 8).catch(() => []);
   const historial = previos.map((m) => `${m.rol === 'cliente' ? 'Cliente' : 'Ari'}: ${(m.transcripcion || m.contenido || '').slice(0, 300)}`).join('\n');
   const sv = editable ? (await db.q(`SELECT slug, dominio FROM sitios_vivos WHERE entrevista_id=$1 ORDER BY id DESC LIMIT 1`, [u.id]).catch(() => ({ rows: [] }))).rows[0] : null;
-  const urlPagina = sv ? (sv.dominio ? `https://${sv.dominio}/` : `${config.publicUrl}/s/${sv.slug}`) : '';
+  const urlPagina = sv ? (sv.dominio ? `https://${sv.dominio}/` : `${config.urlClientes}/s/${sv.slug}`) : '';
   for (const m of entrantes) {
     const tipo = tipoMedia(m.tipo, m.mime);
     if (tipo === 'audio') {

@@ -9,6 +9,11 @@ export const config = {
   adminToken: env.ADMIN_TOKEN || '',
   // URL pública del backend; se usa para construir URLs de archivos.
   publicUrl: (env.PUBLIC_URL || `http://localhost:${env.PORT || 3000}`).replace(/\/$/, ''),
+  // Dirección con la que salen las ligas que se le MANDAN al cliente (sus opciones, su página y su panel).
+  // 7-dic-2026: salían con la dirección interna de Easypanel (sitios-web-api.….easypanel.host). PUBLIC_URL no se cambia
+  // porque de ella dependen el regreso de Google, el webhook de Telegram y las fotos ya guardadas; el servicio responde
+  // igual en las dos direcciones, así que las ligas viejas siguen abriendo. Se puede fijar con URL_CLIENTES.
+  urlClientes: (env.URL_CLIENTES || (/\.easypanel\.host\/?$/.test(env.PUBLIC_URL || '') ? 'https://websites.timewins.ai' : env.PUBLIC_URL || `http://localhost:${env.PORT || 3000}`)).replace(/\/$/, ''),
   dataDir: env.DATA_DIR || '/data',
   // URL interna con la que las funciones Deno llaman de vuelta a esta API.
   internalUrl: (env.INTERNAL_URL || `http://127.0.0.1:${env.PORT || 3000}`).replace(/\/$/, ''),
