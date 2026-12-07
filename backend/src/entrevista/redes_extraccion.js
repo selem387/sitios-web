@@ -175,7 +175,8 @@ export async function atenderExtraccion(e, textoTurno, historial = []) {
       return { brief, nota: rx.estado === 'error' ? null : NOTA_EN_CURSO };
     }
     if (j.estado !== 'lista') {
-      rx = { ...rx, estado: j.estado, aplicada: true, resumen_mostrado: true };
+      // El motivo se guarda para poder saber después por qué no salió nada (7-dic-2026).
+      rx = { ...rx, estado: j.estado, aplicada: true, resumen_mostrado: true, error: String(j.error || '').slice(0, 300) || null };
       brief = { ...brief, redes_extraccion: rx };
       await db.guardar(e.id, { brief });
       await db.evento(e.id, 'redes_extraccion_sin_datos', { estado: j.estado, error: j.error });
@@ -187,7 +188,7 @@ export async function atenderExtraccion(e, textoTurno, historial = []) {
     const nFotos = assetsNuevos.filter((a) => a.tipo !== 'logo').length;
     const conLogo = !!r.logo || assetsNuevos.some((a) => a.tipo === 'logo');
     const atajo = conLogo && nFotos > 0;
-    rx = { ...rx, estado: 'lista', aplicada: true, resumen_mostrado: false, encontrado: ap.encontrado, n_fotos: nFotos, atajo, capturas: r.capturas || null, resumen: resumen(r, nFotos) };
+    rx = { ...rx, estado: 'lista', aplicada: true, resumen_mostrado: false, encontrado: ap.encontrado, n_fotos: nFotos, avisos: (r.avisos || []).map((x) => String(x).slice(0, 160)).slice(0, 6), atajo, capturas: r.capturas || null, resumen: resumen(r, nFotos) };
     brief = { ...ap.brief, redes_extraccion: rx };
     if (atajo) brief.diferir = [...new Set([...(brief.diferir || []), ...DIFERIR_ATAJO])];
     await db.guardar(e.id, { brief });

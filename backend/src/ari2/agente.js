@@ -59,7 +59,7 @@ export async function armarEstado(e, deps, { notaRedes = null } = {}) {
     datos: { ...datos, marca: marcaVisible },
     archivos: assets.slice(-40).map((a) => ({ clave: a.clave, tipo: a.tipo, calidad: a.calidad || null, se_usa: a.usar !== false, que_es: String(a.descripcion_ia || a.nota || '').slice(0, 140) })),
     fotos_utiles: deps.fotosUtiles(assets).length,
-    redes: !rx ? 'sin leer' : redesLeyendo(brief) ? 'leyendo' : { estado: rx.estado, encontrado: rx.resumen || null, ...(notaRedes ? { nota: notaRedes } : {}) },
+    redes: !rx ? 'sin leer' : redesLeyendo(brief) ? 'leyendo' : { estado: rx.estado === 'lista' ? 'leidas' : 'no se pudieron leer', fotos_tomadas: rx.n_fotos || 0, encontrado: rx.resumen || null, ...(notaRedes ? { nota: notaRedes } : {}) },
     opciones: { estado: est, lista: resumenOpciones(p), elegida: p.estado === 'elegida' ? p.elegido : null },
     pagina: est === 'elegida' ? await deps.urlPagina(e.id).catch(() => null) : null,
     falta_para_opciones: faltaParaOpciones(brief, assets, deps.fotosUtiles),
@@ -82,7 +82,11 @@ export async function alTerminarRedes(e, deps, trabajos = []) {
   // Falta el nombre o el giro: eso lo pide Ari en la plática. Solo si lo único que falta es material se avisa.
   if (falta.length === 1 && /fotos|redes/.test(falta[0]) && brief.marca?.opciones_trabajo?.estado !== 'sin_material') {
     await deps.fijarMarca(e.id, 'opciones_trabajo', { estado: 'sin_material', desde: new Date().toISOString() });
-    await deps.avisar(e.id, ['No alcancé a tomar fotos de tus redes. ¿Me mandas por aquí algunas fotos de tu negocio para preparar tus opciones?'], { evento: 'redes_sin_fotos' });
+    const rx = brief.redes_extraccion;
+    const que = rx.estado === 'lista'
+      ? 'Leí tus redes, pero no encontré fotos que pueda usar en tu página (los anuncios y las imágenes con texto no sirven como fotos).'
+      : 'No pude leer tus redes: puede que la cuenta sea privada o que la liga no sea la del negocio.';
+    await deps.avisar(e.id, [`${que} ¿Me mandas por aquí algunas fotos de tu negocio? Si no tienes a la mano, dime y preparo tus opciones con imágenes de ejemplo.`], { evento: 'redes_sin_fotos', datos: { estado: rx.estado, error: rx.error || null, avisos: rx.avisos || null } });
     return 'sin_material';
   }
   return 'falta';
@@ -245,7 +249,8 @@ export async function procesarMensaje2(b, deps) {
   const fin = (await db.obtener(e.id)) || ctx.e;
   return {
     sesion_id: fin.id, usuario_id, estado: fin.estado, nombre: fin.nombre || fin.brief?.cliente?.nombre || null,
-    bloque: null, paso: 0, total_pasos: 0, esperando: 'texto', respuestas, botones: rev.pendientes?.length ? [] : botones, acciones, revisado: rev.revisado, ...(r.error ? { falla: r.error } : {}),
+    bloque: null, paso: 0, total_pasos: 0, esperando: 'texto', ...(fin.brief?.redes_extraccion ? { redes: { estado: fin.brief.redes_extraccion.estado, aplicada: !!fin.brief.redes_extraccion.aplicada, fotos: fin.brief.redes_extraccion.n_fotos ?? null, error: fin.brief.redes_extraccion.error || null, avisos: fin.brief.redes_extraccion.avisos || null } } : {}),
+    respuestas, botones: rev.pendientes?.length ? [] : botones, acciones, revisado: rev.revisado, ...(r.error ? { falla: r.error } : {}),
     metadata: fin.metadata || {}, motor: MOTOR, trabajos: ctx.trabajos,
   };
 }
