@@ -66,26 +66,69 @@ export async function armarEstado(e, deps, { notaRedes = null } = {}) {
   };
 }
 
-/** Revisa en segundo plano si ya terminaron de leerse las redes y, si el cliente estaba esperando opciones, las lanza. */
-export async function vigilarRedes(id, deps, { cadaMs = 20000, maxMs = 7 * 60000 } = {}) {
-  const fin = Date.now() + maxMs;
-  while (Date.now() < fin) {
-    await deps.esperar(cadaMs);
-    const e = await deps.db.obtener(id);
-    if (!e || !esAri2(e)) return;
-    const r = await deps.atenderExtraccion(e, '', []).catch(() => null);
-    const brief = r?.brief || e.brief || {};
-    if (redesLeyendo(brief)) continue;
-    if (brief.marca?.opciones_trabajo?.estado === 'esperando_redes') {
-      const assets = await deps.db.assetsDe(id).catch(() => []);
-      if (!faltaParaOpciones(brief, assets, deps.fotosUtiles).length) await lanzarOpciones({ e: { ...e, brief }, deps, trabajos: [] });
-      else {
-        await deps.fijarMarca(id, 'opciones_trabajo', { estado: 'sin_material', desde: new Date().toISOString() });
-        await deps.avisar(id, ['No alcancé a tomar fotos de tus redes. ¿Me mandas por aquí algunas fotos de tu negocio para preparar tus opciones?'], { evento: 'redes_sin_fotos' });
-      }
-    }
-    return;
+/**
+ * Con las redes ya leídas (o fallidas): si todavía no hay opciones y ya está lo necesario, se preparan solas.
+ * 7-dic-2026 (caso La Tranquera, por Telegram): Ari leyó el Instagram y prometió las opciones, pero el modelo no pidió
+ * prepararlas y nunca llegaron. Leer redes ya implica que el cliente espera sus opciones: no depende de que el modelo
+ * lo pida. Si de las redes no salió material, se le piden fotos una sola vez.
+ */
+export async function alTerminarRedes(e, deps, trabajos = []) {
+  const brief = e.brief || {};
+  if (!brief.redes_extraccion || redesLeyendo(brief)) return 'leyendo';
+  if (!['sin_generar', 'esperando_redes'].includes(estadoOpciones(brief))) return 'nada';
+  const assets = await deps.db.assetsDe(e.id).catch(() => []);
+  const falta = faltaParaOpciones(brief, assets, deps.fotosUtiles);
+  if (!falta.length) { await lanzarOpciones({ e, deps, trabajos }); return 'lanzadas'; }
+  // Falta el nombre o el giro: eso lo pide Ari en la plática. Solo si lo único que falta es material se avisa.
+  if (falta.length === 1 && /fotos|redes/.test(falta[0]) && brief.marca?.opciones_trabajo?.estado !== 'sin_material') {
+    await deps.fijarMarca(e.id, 'opciones_trabajo', { estado: 'sin_material', desde: new Date().toISOString() });
+    await deps.avisar(e.id, ['No alcancé a tomar fotos de tus redes. ¿Me mandas por aquí algunas fotos de tu negocio para preparar tus opciones?'], { evento: 'redes_sin_fotos' });
+    return 'sin_material';
   }
+  return 'falta';
+}
+
+const vigilando = new Set();
+/** Revisa en segundo plano si ya terminaron de leerse las redes y entonces prepara las opciones (alTerminarRedes). */
+export async function vigilarRedes(id, deps, { cadaMs = 20000, maxMs = 8 * 60000 } = {}) {
+  if (vigilando.has(id)) return;
+  vigilando.add(id);
+  try {
+    const fin = Date.now() + maxMs;
+    while (Date.now() < fin) {
+      await deps.esperar(cadaMs);
+      const e = await deps.db.obtener(id);
+      if (!e || !esAri2(e)) return;
+      const r = await deps.atenderExtraccion(e, '', []).catch(() => null);
+      const brief = r?.brief || e.brief || {};
+      if (redesLeyendo(brief)) continue;
+      await alTerminarRedes({ ...e, brief }, deps);
+      return;
+    }
+  } finally { vigilando.delete(id); }
+}
+
+/**
+ * Retoma lo que quedó a medias (corre al arrancar el servicio y cada 5 minutos). Los trabajos de Ari 2 viven en la
+ * memoria del proceso: un despliegue o reinicio los corta, y el cliente se quedaba esperando opciones que ya nadie
+ * preparaba. Revisa las conversaciones de Ari 2 de las últimas 24 horas.
+ */
+export async function reanudar(deps, { viejoMs = 12 * 60000 } = {}) {
+  const ids = await deps.pendientes().catch(() => []);
+  const hecho = [];
+  for (const id of ids) {
+    try {
+      const e = await deps.db.obtener(id);
+      if (!e || !esAri2(e) || e.estado !== 'en_curso') continue;
+      const brief = e.brief || {}, t = brief.marca?.opciones_trabajo;
+      if (redesLeyendo(brief)) { if (!vigilando.has(id)) { vigilarRedes(id, deps).catch(() => {}); hecho.push([id, 'vigilar']); } continue; }
+      // Opciones "en proceso" desde hace rato: el trabajo murió con un reinicio. Se vuelven a preparar.
+      if (t?.estado === 'en_proceso' && !t.nuevas && Date.now() - new Date(t.desde).getTime() > viejoMs) { await lanzarOpciones({ e, deps, trabajos: [] }); hecho.push([id, 'relanzadas']); continue; }
+      const r = await alTerminarRedes(e, deps);
+      if (r === 'lanzadas' || r === 'sin_material') hecho.push([id, r]);
+    } catch (err) { console.error('[ari2] reanudar', id, err?.message || err); }
+  }
+  return hecho;
 }
 
 /**
@@ -148,9 +191,8 @@ export async function procesarMensaje2(b, deps) {
     notaRedes = rx?.nota || null;
   }
   const ctx = { e, deps, clavesNuevas, botones: [], trabajos: [], vigilarRedes: false, anuncio: null, entrega: null, reenvio: null };
-  // Estaba esperando sus redes para generar: si ya hay con qué, se lanzan sin que lo pida otra vez.
-  if (e.brief?.marca?.opciones_trabajo?.estado === 'esperando_redes' && !redesLeyendo(e.brief)
-    && !faltaParaOpciones(e.brief, await db.assetsDe(e.id), deps.fotosUtiles).length) await lanzarOpciones(ctx);
+  // Redes ya leídas y todavía sin opciones: se preparan sin que nadie lo pida otra vez.
+  if (e.brief?.redes_extraccion && !redesLeyendo(e.brief) && (await alTerminarRedes(e, deps, ctx.trabajos)) === 'lanzadas') ctx.e = (await db.obtener(e.id)) || ctx.e;
 
   const estado = await armarEstado(ctx.e, deps, { notaRedes });
   const previos = (await db.ultimosMensajes(e.id, 30)).filter((m) => m.rol !== 'sistema');

@@ -187,7 +187,7 @@ export function crearEjecutor(ctx) {
       if (!r?.brief?.redes_extraccion) return { ok: false, motivo: 'Ahorita no puedo leer redes. Pídele que mande fotos de su negocio por aquí.' };
       ctx.e = { ...e, brief: r.brief };
       ctx.vigilarRedes = true;
-      return { ok: true, estado: 'leyendo', nota: 'Tarda de 1 a 3 minutos. El sistema toma de ahí logo, fotos y datos.' };
+      return { ok: true, estado: 'leyendo', nota: 'Tarda de 1 a 3 minutos. El sistema toma de ahí logo, fotos y datos, y al terminar prepara las opciones solo y se las manda a este chat (si ya están el nombre y el giro).' };
     },
     async generar_opciones() {
       const e = await fresca();
