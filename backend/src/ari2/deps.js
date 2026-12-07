@@ -27,6 +27,16 @@ export async function depsReales() {
     transcribirAudio: claude.transcribirAudio,
     fotosUtiles: requisitos.fotosUtiles,
     esperar: (ms) => new Promise((r) => setTimeout(r, ms)),
+    // Cambia la página ya armada a otra de sus opciones (misma función que usa "me quedo con la N"). → brief nuevo o null
+    cambiarOpcion: async (e, letra) => {
+      const S = await import('../panel/sitios.js');
+      const sv = await S.porEntrevista(e.id).catch(() => null);
+      if (!sv) return null;
+      await S.fijarFinal(sv, e.brief, letra);
+      const brief = { ...e.brief, marca: { ...e.brief.marca, propuestas: { ...e.brief.marca.propuestas, elegido: letra } } };
+      await db.guardar(e.id, { brief });
+      return brief;
+    },
     // Escribe solo una clave de brief.marca, sin pisar lo que el cliente haya guardado mientras corría un trabajo largo.
     fijarMarca: (id, clave, valor) => db.q(
       `UPDATE entrevistas SET brief = jsonb_set(jsonb_set(brief, '{marca}', COALESCE(brief->'marca', '{}'::jsonb), true), ARRAY['marca', $2::text], $3::jsonb, true), actualizado = now() WHERE id = $1`,
