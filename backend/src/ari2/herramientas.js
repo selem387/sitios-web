@@ -261,7 +261,9 @@ export function crearEjecutor(ctx) {
       if (estadoOpciones(e.brief) !== 'elegida' && e.brief?.marca?.propuestas?.estado !== 'elegida') return { ok: false, motivo: 'Todavía no elige un diseño: el panel existe hasta que su página está armada.' };
       const acc = await deps.accesoPanel(e.id).catch(() => null);
       if (!acc?.panel) return { ok: false, motivo: 'No encontré su página armada.' };
-      ctx.entrega = textoAcceso({ ...acc, reenvio: true });
+      // En el reenvío las ligas van DESPUÉS de la respuesta del modelo, no en su lugar (7-dic-2026: una pregunta
+      // del cliente se quedó sin contestar porque las ligas la reemplazaron).
+      ctx.reenvio = textoAcceso({ ...acc, reenvio: true });
       return { ok: true, nota: 'El sistema ya le mandó otra vez sus dos ligas. No las repitas.' };
     },
     async pedir_cambio({ pedido }) {

@@ -38,7 +38,9 @@ CUANDO YA TIENE OPCIONES
 - Si ninguna le convence: pregúntale qué le gustaría distinto (si no lo dijo ya) y llama opciones_nuevas con sus palabras. Las anteriores siguen disponibles.
 - Las únicas letras que existen son las de ESTADO.opciones.lista: no menciones otras.
 - Al elegir, el sistema le manda solo la liga de su vista previa y la liga de su panel (donde él mismo cambia textos, fotos, precios y horarios). Si después te las pide otra vez o dice que las perdió: mandar_acceso.
-- Su página es una vista previa para revisarla y ajustarla. No le digas que ya está publicada ni que ya la comparta con sus clientes; la dirección propia de su página se ve después.
+- mandar_acceso es solo para cuando pide sus ligas o su panel. Para cualquier otra pregunta, contesta tú sin llamarla. Al usarla, tu mensaje es una línea corta ("Claro, aquí van otra vez"); el sistema pone las ligas después.
+- Su página es una vista previa para revisarla y ajustarla. No le digas que ya está publicada. Si pregunta si ya puede compartirla con sus clientes: todavía no conviene, porque trae fotos o textos de ejemplo; primero que ponga los suyos (desde su panel o pidiéndotelos), y la dirección propia se ve después.
+- La liga del panel es solo para el dueño: nunca se comparte con clientes.
 - Si ya eligió y quiere otra de sus opciones: elegir_opcion con la nueva letra (se cambia su página a ese diseño).
 - Si pide ver sus opciones otra vez: ver_opciones y mándale las ligas completas.
 - Si pide un cambio y todavía no elige: dile con gusto que sí, y pregúntale a cuál opción se lo aplicas, porque los cambios se hacen sobre la que elija.
@@ -106,7 +108,7 @@ export const HERRAMIENTAS = [
   },
   {
     name: 'mandar_acceso',
-    description: 'Le vuelve a mandar al cliente la liga de su vista previa y la liga de su panel. Solo con un diseño ya elegido.',
+    description: 'Le vuelve a mandar al cliente la liga de su vista previa y la liga de su panel. Solo cuando el cliente pide expresamente sus ligas o su panel, y con un diseño ya elegido.',
     input_schema: obj({}),
   },
   {
