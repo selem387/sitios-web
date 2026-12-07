@@ -57,6 +57,7 @@ Juzga solo:
 - Que la tipografía y los colores combinen entre sí (la paleta ya sale de los colores del logo por código: no la juzgues por su origen).
 - NO es error que las fotos del slider de portada se repitan en la sección de trabajo (es una decisión del dueño); sí lo es que se repitan en otra parte.
 - Que el logo no se vea cortado (letras o lema recortados) ni repetido en la misma pantalla.
+- Barra de navegación (arriba): solo lleva el logo y el menú. Si en la barra se ve una foto (un platillo, un producto, una persona, un local) o un recorte con varias cosas juntas (logo más foto más texto suelto), pon barra_con_foto=true.
 - Proporción: que el tamaño de los textos se vea proporcionado al ancho de la página (ni titulares diminutos en una pantalla ancha ni descripciones apenas legibles).
 Pon profesional=false solo por una falla clara y visible de esta lista. Califica aparte el parecido con la referencia.`;
 
@@ -66,6 +67,7 @@ const ESQUEMA = {
     profesional: { type: 'boolean', description: 'false SOLO si hay una falla clara de calidad de la lista (se ve amateur, rota, sin jerarquía, foto principal que corta una cara). El gusto o el parecido con la referencia NO cuentan aquí.' },
     parecido: { type: 'integer', minimum: 0, maximum: 5, description: '0 si no hay referencia; 1–5 qué tanto se parece al ESTILO de la referencia (no a su contenido).' },
     problemas: { type: 'array', items: { type: 'string' }, description: 'Observaciones concretas y dónde.' },
+    barra_con_foto: { type: 'boolean', description: 'true si en la barra de navegación aparece una foto o un recorte que no es solo el logo.' },
   },
   required: ['profesional', 'problemas'],
 };
@@ -83,7 +85,7 @@ async function revisarUna(o, caps, { refCaptura, pedido, fuentes }) {
       system: 'Eres directora de arte y revisas propuestas de páginas web antes de enseñárselas a un cliente. Eres estricta: si algo se ve mal, no pasa. No inventes problemas que no se ven en las capturas.',
       contenido, schema: ESQUEMA, model: config.anthropicModel, max_tokens: 900, timeoutMs: 180000,
     });
-    return { ok: r.data.profesional !== false, parecido: r.data.parecido ?? null, problemas: r.data.problemas || [] };
+    return { ok: r.data.profesional !== false, parecido: r.data.parecido ?? null, problemas: r.data.problemas || [], barra_con_foto: r.data.barra_con_foto === true };
   } catch (err) {
     return { ok: false, problemas: [`no se pudo revisar: ${err.message}`], error: true };
   }
@@ -93,7 +95,10 @@ async function revisarUna(o, caps, { refCaptura, pedido, fuentes }) {
 // duras y de diseño no les aplican (decisión de Sebastián, 24-nov-2026); se respeta el diseño del modelo. Solo las
 // detienen las fallas técnicas, que no son reglas sino algo roto: fotos que no cargan o deformadas, la página que se
 // sale de la pantalla, botones cortados, fotos con franjas negras y letras que no cargan.
-export const FALLAS_TECNICAS = /^(foto rota|foto deformada|desborde horizontal|botón cortado|foto con franjas negras|la letra .* no cargó)/;
+// 7-dic-2026 (caso La Tranquera): botones encimados, texto a media columna en celular y fotos en la barra de
+// navegación también son fallas que ninguna opción puede llevar, plantillas incluidas (candado de calidad del 5-dic-2026).
+export const FALLAS_TECNICAS = /^((computadora|celular): )?(foto rota|foto deformada|desborde horizontal|botón cortado|foto con franjas negras|la letra .* no cargó|botones encimados|en celular el texto de la sección|la barra de navegación)/;
+export const BARRA_CON_FOTO = 'la barra de navegación muestra una foto o un recorte que no es solo el logo';
 export const esPlantilla = (letra) => !!porLetra(letra)?.modelo;
 export const fallasQueAplican = (letra, problemas) => (esPlantilla(letra) ? (problemas || []).filter((p) => FALLAS_TECNICAS.test(p)) : problemas);
 
@@ -113,6 +118,8 @@ export async function revisarOpciones(opciones, { referencia = null, pedido = ''
       const v = await revisarUna(o, caps, { refCaptura, pedido, fuentes: obj?.fuentes });
       // Plantilla: la opinión de la IA (que revisa con las reglas del proyecto) no la detiene ni la manda a corregir.
       if (plantilla && v.ok === false && !v.error) { v.ok = true; v.opinion = v.problemas; v.problemas = []; }
+      // La foto en la barra la ve la IA (no se puede medir) y cuenta para todas las opciones, plantillas incluidas.
+      if (v.barra_con_foto) { v.ok = false; v.problemas = [BARRA_CON_FOTO, ...v.problemas]; }
       if (v.ok && refCaptura && v.parecido != null && v.parecido < 3) { v.ok = false; v.problemas = [...v.problemas, `poco parecida a la referencia (${v.parecido}/5)`]; }
       // Lo objetivo manda: cualquier falla medida con código hace que no pase (en plantillas, solo las técnicas).
       if (obj?.problemas?.length) { v.ok = false; v.problemas = [...obj.problemas, ...v.problemas]; }

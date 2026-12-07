@@ -1,0 +1,43 @@
+// Pruebas del analizador de calidad (comprobaciones objetivas) con páginas de ejemplo en un navegador real.
+// Correr: node --test render/test/   (necesita playwright; en el contenedor de render ya viene).
+import { test, after } from 'node:test';
+import assert from 'node:assert/strict';
+import { createRequire } from 'node:module';
+import { revisarPagina } from '../src/revisar.js';
+
+const { chromium } = createRequire(import.meta.url)('playwright');
+const nav = await chromium.launch();
+after(() => nav.close());
+const PIX = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg==';
+const revisar = async (html, ancho = 390) => {
+  const p = await nav.newPage({ viewport: { width: ancho, height: ancho <= 500 ? 844 : 800 } });
+  await p.setContent(`<!doctype html><html lang="es-MX"><head><meta name="viewport" content="width=device-width,initial-scale=1"><style>body{margin:0;font:20px/1.5 sans-serif}h1{font-size:40px;margin:0}p{margin:0}a{font-size:20px}</style></head><body>${html}</body></html>`);
+  const r = await revisarPagina(p); await p.close(); return r.problemas;
+};
+const tiene = (probs, re) => probs.some((x) => re.test(x));
+
+// Como la propuesta A de La Tranquera en celular (7-dic-2026): foto en la barra, portada a media columna, botones encimados.
+const MAL = `<header class="barra" style="display:flex;gap:8px;padding:8px"><img class="logo" src="${PIX}#logo.png" width="120" height="50"><img src="${PIX}#pastel.jpg" width="50" height="50"><nav><a href="#">Menú</a></nav></header>
+<main><section class="hero" style="padding:24px"><div style="width:52%"><h1>Milanesa napolitana auténtica</h1><p>Cubierta con salsa de tomate, queso derretido y tomate fresco.</p>
+<a class="btn" style="display:inline-block;padding:14px 28px;background:#046;color:#fff;border-radius:40px">Ordena ya</a><a class="btn" style="display:inline-block;margin:-8px 0 0 20px;padding:14px 28px;border:2px solid #046;border-radius:40px">Ver menú</a></div></section></main>`;
+const BIEN = `<header class="barra" style="padding:8px"><img class="logo" src="${PIX}#logo.png" width="120" height="50"><nav><a href="#">Menú</a></nav></header>
+<main><section class="hero" style="padding:24px"><h1>Milanesa napolitana auténtica</h1><p>Cubierta con salsa de tomate, queso derretido y tomate fresco.</p>
+<div style="display:flex;flex-direction:column;gap:12px;margin-top:16px"><a class="btn" style="padding:14px 28px;background:#046;color:#fff;border-radius:40px;text-align:center">Ordena ya</a><a class="btn" style="padding:14px 28px;border:2px solid #046;border-radius:40px;text-align:center">Ver menú</a></div></section>
+<section id="menu" style="padding:24px"><h2>Lo más pedido</h2><div style="display:grid;grid-template-columns:1fr 1fr;gap:12px"><div><h3>Empanadas</h3><p>De carne, jugosas.</p></div><div><h3>Asado</h3><p>Corte argentino.</p></div></div></section></main>`;
+
+test('detecta foto en la barra, portada a media columna y botones encimados en celular', async () => {
+  const p = await revisar(MAL);
+  assert.ok(tiene(p, /^la barra de navegación tiene 2 imágenes/), p.join(' | '));
+  assert.ok(tiene(p, /^en celular el texto de la sección #hero usa solo el \d+% del ancho/), p.join(' | '));
+  assert.ok(tiene(p, /^botones encimados: "Ordena ya" con "Ver menú"/), p.join(' | '));
+});
+
+test('una página bien hecha no dispara ninguno de los tres (ni una rejilla de tarjetas a dos columnas)', async () => {
+  const p = await revisar(BIEN);
+  assert.ok(!tiene(p, /barra de navegación|en celular el texto|botones encimados/), p.join(' | '));
+});
+
+test('en computadora una portada a dos columnas no cuenta como media columna', async () => {
+  const p = await revisar(MAL.replace('margin:-8px 0 0 20px', 'margin:0 0 0 20px'), 1366);
+  assert.ok(!tiene(p, /en celular el texto|botones encimados/), p.join(' | '));
+});
