@@ -24,7 +24,7 @@ test('las letras y posiciones ya entregadas a clientes no cambian', () => {
   // Estas letras están en ligas y propuestas guardadas: una opción nueva toma la siguiente libre, nunca una de estas.
   const fijas = { A: 'portada', B: 'editorial', C: 'mosaico', D: 'logo', E: 'dostonos', F: 'carta', G: 'collage', H: 'indice', I: 'historia', J: 'narrativa', K: 'movimiento', M: 'guia', N: 'avance', O: 'catalogo', P: 'ficha', Q: 'vitrina', R: 'manual' };
   for (const [letra, nombre] of Object.entries(fijas)) { assert.equal(porLetra(letra)?.nombre, nombre); assert.equal(porNombre(nombre).indice, 'ABCDEFGHIJKLMNOPQR'.indexOf(letra)); }
-  assert.equal(LETRAS.slice(0, 18), 'ABCDEFGHIJKLMNOPQR');
+  assert.equal(LETRAS.slice(0, 18).join(''), 'ABCDEFGHIJKLMNOPQR');
   assert.ok(RESERVADAS.some((r) => r.letra === 'L') || porLetra('L'));
   assert.equal(indiceDeLetra('M'), 12); assert.equal(indiceDeLetra(''), 0); assert.equal(indiceDeLetra('?'), 0);
 });
@@ -40,9 +40,9 @@ test('reconocer letras: validación, ligas y elección por chat salen del regist
     assert.equal(interpretarEleccion(`me quedo con la ${o.letra}`).elegido, o.letra);
     assert.equal(interpretarEleccion(`la ${o.indice + 1}`).elegido, o.letra);
   }
-  assert.ok(!esLetra('AB')); assert.ok(!esLetra('')); assert.ok(!esLetra('Z') || LETRAS.includes('Z'));
+  assert.ok(!esLetra('ZZ') || LETRAS.includes('ZZ')); assert.ok(!esLetra('')); assert.ok(!esLetra('AL')); assert.ok(!esLetra('Z') || LETRAS.includes('Z'));
   assert.deepEqual('https://x.mx/p/abc12345/M?x=1'.match(reLigaPropuesta({ captura: true })).slice(1), ['abc12345', 'M']);
-  assert.equal(CLASE_MAYUS, `[${LETRAS}]`);
+  assert.equal(new RegExp(`^${CLASE_MAYUS}$`).test('ZZ'), LETRAS.includes('ZZ'));
 });
 
 test('cada opción adicional se arma sola cuando se pide por su letra', () => {
@@ -112,4 +112,20 @@ test('restaurantes: una carpeta por opción con su propia tabla de letras (A–F
   const carpetas = fs.readdirSync(path.join(SRC, 'generador', 'opciones', 'restaurante'), { withFileTypes: true }).filter((d) => d.isDirectory()).map((d) => d.name).sort();
   assert.deepEqual(OPCIONES_RESTAURANTE.map((o) => o.nombre).sort(), carpetas);
   assert.deepEqual(Object.fromEntries(OPCIONES_RESTAURANTE.map((o) => [o.letra, o.nombre])), { A: 'protagonista', B: 'menu', C: 'fresco', D: 'mascota', E: 'dostonos', F: 'lista' });
+});
+
+test('después de la Z siguen las letras dobles (AA, AB…) sin chocar con las sencillas', async () => {
+  const { PALABRAS } = await import('../src/generador/opciones/registro.js');
+  assert.ok(PALABRAS.has('AL') && PALABRAS.has('YA'));
+  for (const o of OPCIONES) assert.ok(/^[A-Z]{1,2}$/.test(o.letra) && !PALABRAS.has(o.letra));
+  const dobles = OPCIONES.filter((o) => o.letra.length === 2);
+  for (const o of dobles) {
+    assert.ok(LETRAS.indexOf(o.letra) > LETRAS.indexOf('Z'));
+    assert.deepEqual(`https://x.mx/p/abc12345/${o.letra}`.match(reLigaPropuesta({ captura: true })).slice(1), ['abc12345', o.letra]);
+    assert.equal(interpretarEleccion(`me quedo con la ${o.letra.toLowerCase()}`).elegido, o.letra);
+    assert.equal(interpretarEleccion(o.letra).elegido, o.letra);
+  }
+  // Una sencilla sigue siendo ella misma aunque exista la doble que empieza igual.
+  assert.deepEqual('https://x.mx/p/abc12345/A'.match(reLigaPropuesta({ captura: true })).slice(1), ['abc12345', 'A']);
+  assert.equal(interpretarEleccion('me quedo con la a').elegido, 'A');
 });
