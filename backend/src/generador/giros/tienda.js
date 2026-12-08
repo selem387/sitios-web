@@ -3,6 +3,7 @@
 // Plantillas Webby U–Z aprobadas por Sebastián el 7-dic-2026 y puestas al frente de su giro.
 // lista: opciones en orden de preferencia; al cliente le tocan las primeras 6 (las demás quedan de respaldo).
 // Este archivo es compartido: solo lo cambia el chat designado (el de la reorganización), nunca el chat de una opción.
+// Plantillas AA–AI (AH no existe) aprobadas por Sebastián el 8-dic-2026.
 export const giro = {
   id: 'tienda',
   porOmision: 'base',
@@ -11,7 +12,7 @@ export const giro = {
       subtipos: [],
       orden: ['servicios', 'trabajo', 'sobre', 'resenas', 'video', 'faq', 'contacto'],
       nombres: { servicios: 'Catálogo', trabajo: 'Productos', sobre: 'Nuestra historia', resenas: 'Clientes', faq: 'Envíos y pagos', contacto: 'Pide el tuyo' },
-      lista: ['Z', 'V', 'Q', 'O', 'P', 'C', 'A', 'G', 'D', 'E'],
+      lista: ['Z', 'AE', 'AF', 'V', 'Q', 'O', 'P', 'C', 'A', 'G', 'D', 'E'],
     },
   },
 };
