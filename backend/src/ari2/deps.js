@@ -62,5 +62,6 @@ export function iniciarReanudacion() {
     catch (err) { console.error('[ari2] reanudación', err?.message || err); }
   };
   setTimeout(correr, 20000).unref?.();
-  setInterval(correr, 5 * 60000).unref?.();
+  // Cada minuto (antes 5): con el latido, un trabajo que murió en un despliegue se retoma en 2 a 3 minutos.
+  setInterval(correr, 60000).unref?.();
 }

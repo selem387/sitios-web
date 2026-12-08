@@ -82,7 +82,22 @@ const aLiga = (v, base) => { const s = String(v || '').trim(); if (!s) return ''
  * Trabajo en segundo plano: genera las opciones (con su revisión visual) y se las manda al cliente por aviso.
  * Reintenta una vez; si no salen, le avisa al cliente que siguen en proceso y a Sebastián que no pasaron.
  */
-export async function trabajoOpciones(id, deps) {
+/**
+ * Latido de un trabajo de opciones (8-dic-2026): mientras corre, deja la hora en marca.opciones_latido cada 30 s. Si el
+ * servicio se reinicia (cada despliegue lo hace), el latido se detiene y el barrido de reanudar lo nota en un par de
+ * minutos, en vez de esperar 12 a que el trabajo "se vea viejo".
+ */
+export const LATIDO_MS = 30000;
+export async function conLatido(id, deps, fn) {
+  const latir = () => deps.fijarMarca(id, 'opciones_latido', new Date().toISOString()).catch(() => {});
+  await latir();
+  const t = setInterval(latir, LATIDO_MS); t.unref?.();
+  try { return await fn(); } finally { clearInterval(t); }
+}
+
+export async function trabajoOpciones(id, deps) { return conLatido(id, deps, () => trabajoOpcionesUna(id, deps)); }
+
+async function trabajoOpcionesUna(id, deps) {
   let r = null, ultimo = null;
   for (let intento = 0; intento < 2 && !r; intento++) {
     const e = await deps.db.obtener(id);
@@ -114,7 +129,7 @@ export const nuevasCorriendo = new Set();
 export async function trabajoNuevas(id, comentario, deps) {
   if (nuevasCorriendo.has(id)) return { ok: false, corriendo: true };
   nuevasCorriendo.add(id);
-  try { return await trabajoNuevasUna(id, comentario, deps); } finally { nuevasCorriendo.delete(id); }
+  try { return await conLatido(id, deps, () => trabajoNuevasUna(id, comentario, deps)); } finally { nuevasCorriendo.delete(id); }
 }
 
 async function trabajoNuevasUna(id, comentario, deps) {

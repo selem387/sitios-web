@@ -4,7 +4,7 @@
 import crypto from 'node:crypto';
 import { SISTEMA, HERRAMIENTAS } from './instrucciones.js';
 import { conversar, fallo, leerRespuesta } from './modelo.js';
-import { crearEjecutor, faltaParaOpciones, estadoOpciones, lanzarOpciones, redesLeyendo, resumenOpciones, fallaNuestra, trabajoNuevas, nuevasCorriendo } from './herramientas.js';
+import { crearEjecutor, faltaParaOpciones, estadoOpciones, lanzarOpciones, redesLeyendo, resumenOpciones, fallaNuestra, trabajoNuevas, nuevasCorriendo, LATIDO_MS } from './herramientas.js';
 
 export const MOTOR = 'ari2';
 export const esAri2 = (e) => e?.metadata?.motor === MOTOR;
@@ -123,6 +123,17 @@ export async function vigilarRedes(id, deps, { cadaMs = 20000, maxMs = 8 * 60000
  * memoria del proceso: un despliegue o reinicio los corta, y el cliente se quedaba esperando opciones que ya nadie
  * preparaba. Revisa las conversaciones de Ari 2 de las últimas 24 horas.
  */
+/**
+ * ¿Murió el trabajo de opciones? Con latido (desde 8-dic-2026): si dejó de latir hace más de 3 latidos. Sin latido
+ * (trabajos lanzados antes): si lleva más de viejoMs en proceso.
+ */
+export function trabajoMuerto(brief, viejoMs, ahora = Date.now()) {
+  const t = brief?.marca?.opciones_trabajo, desde = new Date(t?.desde).getTime(), l = new Date(brief?.marca?.opciones_latido).getTime();
+  if (t?.estado !== 'en_proceso') return false;
+  if (l >= desde - 1000) return ahora - l > 3 * LATIDO_MS;
+  return ahora - desde > viejoMs;
+}
+
 export async function reanudar(deps, { viejoMs = 12 * 60000 } = {}) {
   const ids = await deps.pendientes().catch(() => []);
   const hecho = [];
@@ -133,10 +144,10 @@ export async function reanudar(deps, { viejoMs = 12 * 60000 } = {}) {
       const brief = e.brief || {}, t = brief.marca?.opciones_trabajo;
       if (redesLeyendo(brief)) { if (!vigilando.has(id)) { vigilarRedes(id, deps).catch(() => {}); hecho.push([id, 'vigilar']); } continue; }
       // Opciones "en proceso" desde hace rato: el trabajo murió con un reinicio. Se vuelven a preparar.
-      if (t?.estado === 'en_proceso' && !t.nuevas && Date.now() - new Date(t.desde).getTime() > viejoMs) { await lanzarOpciones({ e, deps, trabajos: [] }); hecho.push([id, 'relanzadas']); continue; }
+      if (t?.estado === 'en_proceso' && !t.nuevas && trabajoMuerto(brief, viejoMs)) { await lanzarOpciones({ e, deps, trabajos: [] }); hecho.push([id, 'relanzadas']); continue; }
       // Lo mismo con las opciones nuevas ("ninguna me convence"). Antes no se retomaban: el 8-dic-2026 La Tranquera pidió
       // opciones nuevas, el servicio se reinició a medias y nunca le llegaron, ni la respuesta de que tardaban.
-      if (t?.estado === 'en_proceso' && t.nuevas && !nuevasCorriendo.has(id) && Date.now() - new Date(t.desde).getTime() > viejoMs) {
+      if (t?.estado === 'en_proceso' && t.nuevas && !nuevasCorriendo.has(id) && trabajoMuerto(brief, viejoMs)) {
         const comentario = t.comentario || await deps.ultimoComentarioNuevas?.(id).catch(() => null) || 'Opciones distintas a las anteriores.';
         await deps.fijarMarca(id, 'opciones_trabajo', { ...t, desde: new Date().toISOString(), comentario, retomada: (t.retomada || 0) + 1 });
         trabajoNuevas(id, comentario, deps).catch((err) => console.error('[ari2] opciones nuevas retomadas', id, err?.message || err));
