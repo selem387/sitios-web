@@ -108,7 +108,16 @@ export async function trabajoOpciones(id, deps) {
  * Opciones nuevas cuando ninguna convenció: usa el mismo camino de siempre (entender el comentario → ajustar estilo,
  * colores y qué evitar → generar otra ronda sin repetir letras), en segundo plano y con aviso al terminar.
  */
+/** Trabajos de opciones nuevas vivos en este proceso: el barrido de reanudar no relanza los que siguen corriendo. */
+export const nuevasCorriendo = new Set();
+
 export async function trabajoNuevas(id, comentario, deps) {
+  if (nuevasCorriendo.has(id)) return { ok: false, corriendo: true };
+  nuevasCorriendo.add(id);
+  try { return await trabajoNuevasUna(id, comentario, deps); } finally { nuevasCorriendo.delete(id); }
+}
+
+async function trabajoNuevasUna(id, comentario, deps) {
   let r = null, ultimo = null;
   for (let intento = 0; intento < 2 && !r; intento++) {
     const e = await deps.db.obtener(id);
@@ -263,7 +272,8 @@ export function crearEjecutor(ctx) {
       if (est === 'preparando') return { ok: true, estado: 'preparando', nota: 'Ya se están preparando; le llegan solas a este chat.' };
       if (est !== 'mostradas' && est !== 'elegida') return { ok: false, estado: est, motivo: 'Todavía no ha visto opciones: primero van las primeras (generar_opciones).' };
       if (txt.length < 8) return { ok: false, motivo: 'Falta saber qué quiere distinto. Pregúntale qué no le gustó o cómo le gustaría (colores, ambiente, letras, fotos).' };
-      await deps.fijarMarca(e.id, 'opciones_trabajo', { estado: 'en_proceso', desde: new Date().toISOString(), nuevas: true });
+      // El comentario se guarda con el trabajo para poder retomarlo si el servicio se reinicia a medias.
+      await deps.fijarMarca(e.id, 'opciones_trabajo', { estado: 'en_proceso', desde: new Date().toISOString(), nuevas: true, comentario: txt.slice(0, 500) });
       await deps.db.evento(e.id, 'opciones_nuevas_lanzadas', { motor: 'ari2', comentario: txt.slice(0, 500) }).catch(() => {});
       ctx.trabajos.push(trabajoNuevas(e.id, txt, deps).catch((err) => console.error('[ari2] opciones nuevas', err)));
       return { ok: true, estado: 'preparando', nota: 'Se preparan opciones nuevas con lo que pidió. Tardan unos minutos y el sistema se las manda solo a este chat. Las anteriores siguen disponibles.' };

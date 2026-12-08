@@ -394,6 +394,27 @@ test('tras un reinicio se retoman las redes leídas sin opciones y las opciones 
   assert.deepEqual(await reanudar(deps), [], 'la segunda pasada no repite nada');
 });
 
+test('tras un reinicio se retoman las opciones nuevas que quedaron a medias, con el comentario del cliente', async () => {
+  const { m, deps } = mundo();
+  const hace = (min) => new Date(Date.now() - min * 60000).toISOString();
+  const marca = (t) => ({ negocio: { nombre: 'N', giro_texto: 'g' }, marca: { propuestas: { estado: 'mostradas', opciones: [{ letra: 'B', url: 'u' }] }, opciones_trabajo: t } });
+  await deps.db.crear({ id: 'n1', usuario_id: 'tg-1', metadata: { motor: 'ari2' } });
+  await deps.db.guardar('n1', { brief: marca({ estado: 'en_proceso', nuevas: true, desde: hace(90), comentario: 'parrillada de fondo' }) });
+  await deps.db.crear({ id: 'n2', usuario_id: 'tg-2', metadata: { motor: 'ari2' } });
+  await deps.db.guardar('n2', { brief: marca({ estado: 'en_proceso', nuevas: true, desde: hace(90) }) });
+  await deps.db.crear({ id: 'n3', usuario_id: 'tg-3', metadata: { motor: 'ari2' } });
+  await deps.db.guardar('n3', { brief: marca({ estado: 'en_proceso', nuevas: true, desde: hace(2), comentario: 'x' }) });
+  deps.ultimoComentarioNuevas = async (id) => (id === 'n2' ? 'más rojo' : null);
+  const pedidos = [];
+  deps.atenderPropuestas = async (e, brief, { texto }) => { pedidos.push([e.id, texto]); return { brief: { ...brief, marca: { ...brief.marca, propuestas: { estado: 'mostradas', opciones: [{ letra: 'C', url: 'u2' }] } } }, responder: { textos: ['nuevas'] } }; };
+  const h = await reanudar(deps);
+  await new Promise((ok) => setTimeout(ok, 10));
+  assert.deepEqual(h, [['n1', 'nuevas_relanzadas'], ['n2', 'nuevas_relanzadas']], 'la que lleva 2 minutos sigue en su trabajo');
+  assert.deepEqual(pedidos.sort(), [['n1', 'parrillada de fondo'], ['n2', 'más rojo']]);
+  assert.deepEqual(m.avisos.map((x) => [x.id, x.evento]).sort(), [['n1', 'opciones_enviadas'], ['n2', 'opciones_enviadas']]);
+  assert.deepEqual(await reanudar(deps), [], 'ya terminadas, no se repiten');
+});
+
 test('pedir leer otra vez las mismas redes dice lo que salió, no "leyendo"', async () => {
   const { m, deps } = mundo([pide(usa('leer_redes', { instagram: '@x' })), dice('Ya las había leído; ¿me mandas fotos?')]);
   const e = await deps.db.crear({ id: 'z', usuario_id: 'web-prueba-0001', metadata: { motor: 'ari2' } });

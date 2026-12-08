@@ -4,7 +4,7 @@
 import crypto from 'node:crypto';
 import { SISTEMA, HERRAMIENTAS } from './instrucciones.js';
 import { conversar, fallo, leerRespuesta } from './modelo.js';
-import { crearEjecutor, faltaParaOpciones, estadoOpciones, lanzarOpciones, redesLeyendo, resumenOpciones, fallaNuestra } from './herramientas.js';
+import { crearEjecutor, faltaParaOpciones, estadoOpciones, lanzarOpciones, redesLeyendo, resumenOpciones, fallaNuestra, trabajoNuevas, nuevasCorriendo } from './herramientas.js';
 
 export const MOTOR = 'ari2';
 export const esAri2 = (e) => e?.metadata?.motor === MOTOR;
@@ -134,6 +134,14 @@ export async function reanudar(deps, { viejoMs = 12 * 60000 } = {}) {
       if (redesLeyendo(brief)) { if (!vigilando.has(id)) { vigilarRedes(id, deps).catch(() => {}); hecho.push([id, 'vigilar']); } continue; }
       // Opciones "en proceso" desde hace rato: el trabajo murió con un reinicio. Se vuelven a preparar.
       if (t?.estado === 'en_proceso' && !t.nuevas && Date.now() - new Date(t.desde).getTime() > viejoMs) { await lanzarOpciones({ e, deps, trabajos: [] }); hecho.push([id, 'relanzadas']); continue; }
+      // Lo mismo con las opciones nuevas ("ninguna me convence"). Antes no se retomaban: el 8-dic-2026 La Tranquera pidió
+      // opciones nuevas, el servicio se reinició a medias y nunca le llegaron, ni la respuesta de que tardaban.
+      if (t?.estado === 'en_proceso' && t.nuevas && !nuevasCorriendo.has(id) && Date.now() - new Date(t.desde).getTime() > viejoMs) {
+        const comentario = t.comentario || await deps.ultimoComentarioNuevas?.(id).catch(() => null) || 'Opciones distintas a las anteriores.';
+        await deps.fijarMarca(id, 'opciones_trabajo', { ...t, desde: new Date().toISOString(), comentario, retomada: (t.retomada || 0) + 1 });
+        trabajoNuevas(id, comentario, deps).catch((err) => console.error('[ari2] opciones nuevas retomadas', id, err?.message || err));
+        hecho.push([id, 'nuevas_relanzadas']); continue;
+      }
       const r = await alTerminarRedes(e, deps);
       if (r === 'lanzadas' || r === 'sin_material') hecho.push([id, r]);
     } catch (err) { console.error('[ari2] reanudar', id, err?.message || err); }
