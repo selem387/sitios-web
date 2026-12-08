@@ -438,6 +438,27 @@ test('el trabajo de opciones late mientras corre', async () => {
   assert.ok(latidoDurante && Date.now() - new Date(latidoDurante).getTime() < 5000);
 });
 
+test('/reintentar: relanza las opciones nuevas atoradas sin pasar por el modelo; si siguen vivas o ya llegaron, lo dice', async () => {
+  const { m, deps } = mundo();
+  const hace = (min) => new Date(Date.now() - min * 60000).toISOString();
+  const base = (t, extra = {}) => ({ negocio: { nombre: 'N', giro_texto: 'g' }, marca: { propuestas: { estado: 'mostradas', opciones: [{ letra: 'B', url: 'u' }] }, opciones_trabajo: t, ...extra } });
+  const e = await deps.db.crear({ id: 'r1', usuario_id: 'web-prueba-0001', metadata: { motor: 'ari2' } });
+  await deps.db.guardar('r1', { brief: base({ estado: 'en_proceso', nuevas: true, desde: hace(10), comentario: 'parrillada de fondo' }, { opciones_latido: hace(8) }) });
+  const pedidos = [];
+  deps.atenderPropuestas = async (en, brief, { texto }) => { pedidos.push(texto); return { brief: { ...brief, marca: { ...brief.marca, propuestas: { estado: 'mostradas', opciones: [{ letra: 'C', url: 'u2' }] } } }, responder: { textos: ['nuevas'] } }; };
+  let r = await enviar(deps, '/reintentar');
+  assert.match(r.respuestas[0], /volví a preparar tus opciones nuevas/);
+  await new Promise((ok) => setTimeout(ok, 10));
+  assert.deepEqual(pedidos, ['parrillada de fondo']);
+  assert.equal(m.avisos.at(-1)?.evento, 'opciones_enviadas');
+  r = await enviar(deps, 'reintentar');
+  assert.match(r.respuestas[0], /No hay nada atorado/);
+  await deps.db.guardar('r1', { brief: base({ estado: 'en_proceso', nuevas: true, desde: hace(1), comentario: 'x' }, { opciones_latido: hace(0.2) }) });
+  r = await enviar(deps, '/reintentar');
+  assert.match(r.respuestas[0], /se están preparando en este momento/);
+  assert.equal(pedidos.length, 1, 'no se duplica un trabajo vivo');
+});
+
 test('pedir leer otra vez las mismas redes dice lo que salió, no "leyendo"', async () => {
   const { m, deps } = mundo([pide(usa('leer_redes', { instagram: '@x' })), dice('Ya las había leído; ¿me mandas fotos?')]);
   const e = await deps.db.crear({ id: 'z', usuario_id: 'web-prueba-0001', metadata: { motor: 'ari2' } });
