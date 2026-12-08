@@ -196,7 +196,15 @@ body.menu .prod,body.menu .cat{color:var(--fg)}
 footer{margin-top:48px;padding:24px 20px 90px;border-top:1px solid var(--bor);font-size:14px;color:var(--soft);text-align:center}
 .wa{position:fixed;right:16px;bottom:16px;width:58px;height:58px;border-radius:50%;background:#1F7A4C;display:grid;place-items:center;box-shadow:0 8px 20px rgba(0,0,0,.25);z-index:30}.wa svg{width:30px;height:30px;fill:#fff}
 .etq{position:fixed;left:16px;bottom:16px;z-index:30;background:#111;color:#fff;font:700 14px/1 var(--fc);padding:9px 12px;border-radius:999px}
-@media (max-width:760px){.barra nav{display:none}.h-prot{grid-template-columns:1.25fr 1fr}.h-prot .vis1 img{max-height:260px}}
+/* Celular (7-dic-2026, caso La Tranquera): los botones de portada van uno debajo del otro a todo el ancho, y en la opción
+   "Producto protagonista" la foto del producto es el fondo de la portada con el texto encima (antes el texto quedaba a
+   media columna y la foto chica en una esquina). */
+@media (max-width:760px){.barra nav{display:none}}
+@media (max-width:760px){.ctas{display:flex;flex-direction:column;align-items:stretch;gap:12px;margin-top:20px}.ctas .btn,.ctas .lnk{margin:0;width:100%;text-align:center;justify-content:center}
+.hero.h-prot{display:grid;grid-template-columns:1fr;position:relative;margin:0 -20px;padding:0;min-height:calc(100svh - 150px);align-items:end;overflow:hidden;background:#1a1a1a}
+.h-prot .vis1{position:absolute;inset:0}.h-prot .vis1 img{width:100%;height:100%;max-height:none;margin:0;object-fit:cover;filter:none}
+.h-prot .vis1::after{content:"";position:absolute;inset:0;background:linear-gradient(180deg,rgba(0,0,0,.2),rgba(0,0,0,.55) 45%,rgba(0,0,0,.86))}
+.h-prot .txt{position:relative;z-index:1;padding:140px 20px 28px}.h-prot h1,.h-prot .sub,.h-prot .lnk,.h-prot .info{color:#fff}.h-prot h1{text-shadow:0 1px 18px rgba(0,0,0,.4)}.h-prot .sub{max-width:none}}
 @media (min-width:900px){.slide{flex-basis:31%}.carr{margin:4px 0 30px}.pista{padding:4px 0 12px;scroll-padding:0}.h-menu{grid-template-columns:1.1fr 1fr;align-items:end}.h-menu .vasos img{height:240px}.h-menu .vasos img.c{height:320px}.hero{padding-top:56px}.h-fresco .caja{grid-template-columns:1.1fr 1fr;align-items:end}.h-dos{grid-template-columns:1.1fr 1fr;align-items:end;margin:0;border-radius:32px;padding:40px}.h-dos .vasos img{height:320px}.h-dos .vasos img+img{height:250px}.trio img{height:200px}.trio img.c{height:260px}.circulo{height:380px}.circulo::before{width:340px;height:340px}.circulo img{height:350px}.vis{grid-template-columns:repeat(3,1fr)}}
 @media (prefers-reduced-motion:reduce){html{scroll-behavior:auto}}
 ${CSS_MOVIMIENTO}

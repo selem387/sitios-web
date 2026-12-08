@@ -44,7 +44,7 @@ async function capturasOpcion(o) {
     captura(o.url, { ancho: 390 }),
     captura(o.url, { ancho: 1366, selector: '#trabajo .galeria, #galeria .galeria, .galeria, #propiedades' }),
   ]);
-  return [{ vista: 'computadora (primera pantalla)', url: pc }, { vista: 'celular (primera pantalla)', url: cel }, { vista: 'galería de trabajos en computadora', url: galeria }];
+  return [{ vista: 'celular (primera pantalla)', url: cel }, { vista: 'computadora (primera pantalla)', url: pc }, { vista: 'galería de trabajos en computadora', url: galeria }];
 }
 
 // Lo objetivo (deformadas, repetidas, desbordes, encimados, letras que no cargan) ya lo revisa el código; la IA solo juzga lo visual.
@@ -57,6 +57,7 @@ Juzga solo:
 - Que la tipografía y los colores combinen entre sí (la paleta ya sale de los colores del logo por código: no la juzgues por su origen).
 - NO es error que las fotos del slider de portada se repitan en la sección de trabajo (es una decisión del dueño); sí lo es que se repitan en otra parte.
 - Que el logo no se vea cortado (letras o lema recortados) ni repetido en la misma pantalla.
+- CELULAR PRIMERO: el celular es la pantalla donde casi todos los clientes van a ver la página; júzgala primero y con más peso que la de computadora. En la captura de celular es falla clara: texto o botones que usan solo una parte del ancho y dejan un hueco en blanco al lado, una foto chica arrinconada a un lado o empujada abajo del texto, botones pegados, encimados o en escalera, una portada donde el producto o la foto principal casi no se ve.
 - Barra de navegación (arriba): solo lleva el logo y el menú. Si en la barra se ve una foto (un platillo, un producto, una persona, un local) o un recorte con varias cosas juntas (logo más foto más texto suelto), pon barra_con_foto=true.
 - Proporción: que el tamaño de los textos se vea proporcionado al ancho de la página (ni titulares diminutos en una pantalla ancha ni descripciones apenas legibles).
 Pon profesional=false solo por una falla clara y visible de esta lista. Califica aparte el parecido con la referencia.`;
@@ -216,7 +217,7 @@ export async function revisarYCorregir(opciones, { referencia = null, pedido = '
     const corregidas = [], respaldos = new Map();
     for (const m of malas) {
       const o = opciones.find((x) => x.letra === m.letra);
-      const r = o && await corregirUna(o, m.problemas || [], (m.capturas || []).map((url, i) => ({ url, vista: ['computadora', 'celular', 'galería'][i] || 'captura' })));
+      const r = o && await corregirUna(o, m.problemas || [], (m.capturas || []).map((url, i) => ({ url, vista: ['celular', 'computadora', 'galería'][i] || 'captura' })));
       if (r) { corregidas.push(o); respaldos.set(o.letra, r); }
     }
     if (!corregidas.length) break;
