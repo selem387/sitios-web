@@ -7,12 +7,19 @@ export async function revisarPagina(page) {
     for (let y = 0; y < document.body.scrollHeight; y += window.innerHeight) { window.scrollTo(0, y); await new Promise((r) => setTimeout(r, 120)); }
     window.scrollTo(0, 0); await new Promise((r) => setTimeout(r, 700)); // deja terminar transiciones al volver arriba (p. ej. logo de la barra)
     await Promise.all(Array.from(document.images).map((i) => (i.complete ? null : new Promise((r) => { i.onload = i.onerror = r; setTimeout(r, 4000); }))));
+    // Copia del logo de la barra pedida con CORS: las fotos vienen de otro dominio y sin esto no se pueden medir sus píxeles.
+    const lg = document.querySelector('header img, nav img, .barra img');
+    if (lg?.currentSrc || lg?.src) {
+      const c = new Image(); c.crossOrigin = 'anonymous';
+      await new Promise((r) => { c.onload = () => { window.__logoCors = c; r(); }; c.onerror = r; setTimeout(r, 4000); c.src = lg.currentSrc || lg.src; });
+    }
   });
   await page.evaluate(() => document.fonts.ready);
   return page.evaluate(() => {
     const prob = [];
     const W = window.innerWidth;
-    const visible = (el) => { const r = el.getBoundingClientRect(); const s = getComputedStyle(el); return r.width > 4 && r.height > 4 && s.visibility !== 'hidden' && s.display !== 'none' && +s.opacity > 0.05; };
+    // checkVisibility: el contenido de un <details> cerrado (acordeón del menú) tiene caja pero no se ve (8-dic-2026, Bistró).
+    const visible = (el) => { const r = el.getBoundingClientRect(); const s = getComputedStyle(el); return r.width > 4 && r.height > 4 && s.visibility !== 'hidden' && s.display !== 'none' && +s.opacity > 0.05 && !el.closest('details:not([open]) > :not(summary)') && (!el.checkVisibility || el.checkVisibility({ visibilityProperty: true })); };
     const nombre = (src) => (src || '').split('?')[0].split('/').pop().replace(/[-_]\d{2,4}w(?=\.)/, '');
     const imgs = Array.from(document.images).filter((i) => !i.closest('.etq,.wa,header,.barra') && visible(i));
     for (const i of imgs) {
@@ -40,7 +47,9 @@ export async function revisarPagina(page) {
     // Solo los que quedan partidos por el borde: los que están enteros fuera (diapositivas siguientes de un carrusel) no cuentan.
     for (const b of btns) { const r = b.getBoundingClientRect(); if ((r.left < -1 && r.right > 0) || (r.right > W + 1 && r.left < W)) prob.push(`botón cortado por el borde: "${(b.textContent || '').trim().slice(0, 40)}"`); }
     // El texto decorativo (aria-hidden, p. ej. la firma a mano que la opción R pone encima de su nombre) se encima a propósito.
-    const txt = Array.from(document.querySelectorAll('h1,h2,h3,p,.btn,.kicker,.sub')).filter((e) => visible(e) && !e.closest('.etq,.wa,footer,[aria-hidden="true"]'));
+    // Texto escondido dentro de un contenedor cerrado (acordeón de menú con alto 0 y overflow oculto) no se ve: no cuenta.
+    const escondido = (el) => { const r = el.getBoundingClientRect(); for (let a = el.parentElement; a && a !== document.body; a = a.parentElement) { const c = getComputedStyle(a); if (/hidden|clip/.test(c.overflowY + c.overflow)) { const q = a.getBoundingClientRect(); if (r.top >= q.bottom - 1 || r.bottom <= q.top + 1) return true; } } return false; };
+    const txt = Array.from(document.querySelectorAll('h1,h2,h3,p,.btn,.kicker,.sub')).filter((e) => visible(e) && !e.closest('.etq,.wa,footer,[aria-hidden="true"]') && !escondido(e));
     for (let a = 0; a < txt.length; a++) {
       for (let b = a + 1; b < txt.length; b++) {
         const x = txt[a], y = txt[b];
@@ -98,6 +107,41 @@ export async function revisarPagina(page) {
     if (barra) {
       const enBarra = [...new Set(Array.from(barra.querySelectorAll('img')).filter((i) => visible(i) && i.getBoundingClientRect().width > 24).map((i) => nombre(i.currentSrc || i.src)))];
       if (enBarra.length > 1) prob.push(`la barra de navegación tiene ${enBarra.length} imágenes (solo debe llevar el logo): ${enBarra.slice(0, 3).join(', ')}`);
+    }
+    // d) Títulos cortados y desproporcionados (8-dic-2026, caso La Tranquera, opción Bistró: "MENÚ" y "CONTACTO" a 200px
+    //    con la parte de arriba de las letras cortada por overflow oculto).
+    const h1p = Array.from(document.querySelectorAll('h1')).find(visible);
+    const fsH1 = h1p ? parseFloat(getComputedStyle(h1p).fontSize) : 0;
+    for (const h of Array.from(document.querySelectorAll('h1,h2,h3')).filter((e) => visible(e) && !e.closest('.etq,.wa,[aria-hidden="true"]'))) {
+      const cs = getComputedStyle(h), t = h.textContent.trim().replace(/\s+/g, ' ').slice(0, 30), fs = parseFloat(cs.fontSize);
+      if (/hidden|clip/.test(cs.overflowY + cs.overflow) && (h.scrollHeight > h.clientHeight + 4 || h.scrollWidth > h.clientWidth + 4)) prob.push(`texto cortado: el título "${t}" no cabe en su caja y se le cortan las letras`);
+      if (h.tagName !== 'H1' && fsH1 && fs > fsH1 * 2.5 && fs > 72) prob.push(`título desproporcionado: "${t}" mide ${Math.round(fs)}px, ${Math.round(fs / fsH1 * 10) / 10} veces el titular de la portada (${Math.round(fsH1)}px)`);
+    }
+    // e) Logo de la barra: varias piezas sueltas (logo + foto + renglones, recortado de una imagen más grande) o tan chico
+    //    que no se distingue (8-dic-2026, caso La Tranquera).
+    const lg = barra && Array.from(barra.querySelectorAll('img')).find((i) => visible(i) && i.naturalWidth);
+    if (lg) {
+      const lr = lg.getBoundingClientRect();
+      try {
+        const w = 240, h = Math.max(2, Math.round(240 * lg.naturalHeight / lg.naturalWidth)), c = document.createElement('canvas'); c.width = w; c.height = h;
+        const ctx = c.getContext('2d', { willReadFrequently: true }); ctx.drawImage(window.__logoCors && window.__logoCors.src === (lg.currentSrc || lg.src) ? window.__logoCors : lg, 0, 0, w, h);
+        const d = ctx.getImageData(0, 0, w, h).data, fondo = [d[0], d[1], d[2], d[3]];
+        const tinta = (k) => d[k + 3] > 40 && (fondo[3] < 40 || Math.abs(d[k] - fondo[0]) + Math.abs(d[k + 1] - fondo[1]) + Math.abs(d[k + 2] - fondo[2]) > 60);
+        const col = Array.from({ length: w }, (_, x) => { let n = 0; for (let y = 0; y < h; y++) if (tinta((y * w + x) * 4)) n++; return n; });
+        // Columnas con poca tinta (renglones de texto chico que unen el logo con una foto) cuentan como hueco; un hueco de
+        // 5% del ancho separa piezas (un ícono junto a su nombre suele estar más pegado).
+        const umbral = Math.max(2, h * 0.12), hueco = Math.round(w * 0.05);
+        const piezas = []; let ini = -1, vacio = 0;
+        for (let x = 0; x <= w; x++) {
+          if (x < w && col[x] > umbral) { if (ini < 0) ini = x; vacio = 0; continue; }
+          if (ini >= 0 && (x === w || ++vacio >= hueco)) { const fin = x === w ? x : x - vacio + 1; let m = 0; for (let k = ini; k < fin; k++) m += col[k]; piezas.push({ ancho: fin - ini, masa: m }); ini = -1; vacio = 0; }
+        }
+        const total = piezas.reduce((a, p) => a + p.masa, 0), grandes = piezas.filter((p) => p.ancho > w * 0.08 && p.masa > total * 0.08);
+        if (grandes.length > 1) prob.push(`el logo de la barra trae ${grandes.length} piezas sueltas (parece recortado de una imagen con fotos o texto alrededor)`);
+        const principal = piezas.sort((a, b) => b.masa - a.masa)[0];
+        const altoTinta = principal ? lr.height * Math.max(...col) / h : lr.height;
+        if (principal && (lr.width * principal.ancho / w < 60 || altoTinta < 22)) prob.push(`el logo de la barra se ve diminuto: su dibujo mide unos ${Math.round(lr.width * principal.ancho / w)}x${Math.round(altoTinta)}px`);
+      } catch { if (lr.height < 22) prob.push(`el logo de la barra se ve diminuto: ${Math.round(lr.width)}x${Math.round(lr.height)}px`); }
     }
     // ---- Proporción y alineación (10-nov-2026, caso El Rincón del Mayab) ----
     const px = (e) => parseFloat(getComputedStyle(e).fontSize) || 0;
