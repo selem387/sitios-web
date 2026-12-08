@@ -134,6 +134,25 @@ export function trabajoMuerto(brief, viejoMs, ahora = Date.now()) {
   return ahora - desde > viejoMs;
 }
 
+/** Lo que hace /reintentar. Devuelve los textos para el cliente. Más impaciente que el barrido: 3 min sin latido. */
+export async function reintentar(e, deps) {
+  const brief = e.brief || {}, t = brief.marca?.opciones_trabajo;
+  const vivo = t?.estado === 'en_proceso' && (nuevasCorriendo.has(e.id) || !trabajoMuerto(brief, 3 * 60000));
+  if (vivo) return ['Tus opciones se están preparando en este momento. En cuanto estén te llegan aquí solas; no tienes que escribir nada.'];
+  if (t?.nuevas && (t.estado === 'en_proceso' || t.estado === 'fallo')) {
+    const comentario = t.comentario || await deps.ultimoComentarioNuevas?.(e.id).catch(() => null) || 'Opciones distintas a las anteriores.';
+    await deps.fijarMarca(e.id, 'opciones_trabajo', { ...t, estado: 'en_proceso', desde: new Date().toISOString(), comentario, reintentada: (t.reintentada || 0) + 1 });
+    trabajoNuevas(e.id, comentario, deps).catch((err) => console.error('[ari2] /reintentar nuevas', e.id, err?.message || err));
+    return ['Listo, volví a preparar tus opciones nuevas con lo que me pediste. En unos minutos te llegan aquí mismo; no tienes que escribir nada.'];
+  }
+  const est = estadoOpciones(brief);
+  if (est === 'mostradas' || est === 'elegida') return ['No hay nada atorado: tus opciones ya te llegaron. Si ninguna te convence, dime qué te gustaría distinto y te preparo otras.'];
+  const falta = faltaParaOpciones(brief, await deps.db.assetsDe(e.id).catch(() => []), deps.fotosUtiles);
+  if (falta?.length) return [`Todavía no puedo preparar tus opciones: me falta ${falta.join(', ')}.`];
+  await lanzarOpciones({ e, deps, trabajos: [] });
+  return ['Listo, volví a preparar tus opciones. En unos minutos te llegan aquí mismo; no tienes que escribir nada.'];
+}
+
 export async function reanudar(deps, { viejoMs = 12 * 60000 } = {}) {
   const ids = await deps.pendientes().catch(() => []);
   const hecho = [];
@@ -210,6 +229,16 @@ export async function procesarMensaje2(b, deps) {
   }
 
   const clavesNuevas = await registrarEntrada(e, texto, entrantes, deps);
+
+  // /reintentar (8-dic-2026, pedido de Sebastián tras el caso La Tranquera): relanza la preparación de opciones si se
+  // atoró, sin pasar por el modelo y sin tocar nada más. Si el trabajo sigue vivo, solo lo dice.
+  if (!nueva && /^\/?reintentar\W*$/i.test(texto)) {
+    const textos = await reintentar(e, deps);
+    for (const t of textos) await db.insertarMensaje(e.id, { rol: 'agente', contenido: t });
+    await db.evento(e.id, 'reintentar', { respuesta: textos[0].slice(0, 120) }).catch(() => {});
+    const fin = (await db.obtener(e.id)) || e;
+    return { sesion_id: fin.id, usuario_id, estado: fin.estado, nombre: fin.nombre || null, bloque: null, paso: 0, total_pasos: 0, esperando: 'texto', respuestas: textos, botones: [], acciones: [{ n: 'reintentar', ok: true }], revisado: false, metadata: fin.metadata || {}, motor: MOTOR, trabajos: [] };
+  }
   if (!texto && !entrantes.length) await db.insertarMensaje(e.id, { rol: 'sistema', contenido: nueva ? '(inició la conversación)' : '(mensaje vacío)' });
 
   // Redes: si ya terminaron de leerse, se aplican al brief antes de que el modelo vea el estado.

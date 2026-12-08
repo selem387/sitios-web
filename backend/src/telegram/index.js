@@ -117,7 +117,7 @@ export async function initTelegram() {
     const url = `${config.publicUrl}/telegram/ari/webhook`;
     await tg('setWebhook', { url, secret_token: SECRETO, allowed_updates: ['message'], max_connections: 20 });
     estado.webhook = url;
-    await tg('setMyCommands', { commands: [{ command: 'start', description: 'Crear o continuar tu página web' }] }).catch((err) => anotar('comandos', err));
+    await tg('setMyCommands', { commands: [{ command: 'start', description: 'Crear o continuar tu página web' }, { command: 'reintentar', description: 'Volver a preparar tus opciones si se atoraron' }] }).catch((err) => anotar('comandos', err));
     await tg('setMyDescription', { description: 'Soy tu asistente para la creación de tu sitio web. Cuéntame de tu negocio, mándame tus fotos y te preparo opciones de diseño para que elijas. Toca INICIAR para empezar.' }).catch(() => {});
     await tg('setMyShortDescription', { short_description: 'Crea la página web de tu negocio platicando por aquí.' }).catch(() => {});
     console.log(`[telegram] @${estado.bot} recibiendo en ${url}`);

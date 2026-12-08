@@ -142,6 +142,7 @@ export function crearCanal({ enviar, guardar, procesar, enSerie, esperaTextoMs =
     if (!lote) { lote = { textos: [], archivos: [], ubicaciones: [], omitido: null, inicio: false, de: null, temporizador: null, promesa: null, soltar: null }; lotes.set(chatId, lote); lote.promesa = new Promise((ok) => { lote.soltar = ok; }); }
     lote.de = { chat_id: chatId, usuario: m.from?.username || null, nombre: [m.from?.first_name, m.from?.last_name].filter(Boolean).join(' ') || null };
     if (x.comando === 'start') lote.inicio = true;      // abre o retoma la plática (el texto que traiga /start no es del cliente)
+    else if (x.comando === 'reintentar') lote.textos.push('/reintentar'); // relanza opciones atoradas (ari2/agente.js)
     else if (x.texto) lote.textos.push(x.texto);
     lote.archivos.push(...x.archivos);
     if (x.ubicacion) lote.ubicaciones.push({ url: x.ubicacion.url, tipo: 'ubicacion', caption: x.ubicacion.caption });
