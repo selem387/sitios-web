@@ -61,3 +61,16 @@ test('el contenido de un acordeón cerrado no cuenta como texto encimado', async
   const p = await revisar(`<header class="barra"><b>Logo</b></header><main><section><h1>Menú</h1><details><summary>Empanadas</summary><div style="display:grid">${items}</div></details><details><summary>Tortas</summary><div style="display:grid">${items}</div></details></section></main>`, 1366);
   assert.ok(!tiene(p, /texto encimado/), p.join(' | '));
 });
+
+test('logo con una foto abajo y a un lado (columnas encimadas) y logo limpio', async () => {
+  const { createRequire } = await import('node:module');
+  const sharp = createRequire(new URL('../../backend/package.json', import.meta.url))('sharp');
+  const W = 520, H = 170, d = Buffer.alloc(W * H * 4), d2 = Buffer.alloc(W * H * 4);
+  for (let y = 5; y < 100; y++) for (let x = 40; x < 400; x++) if ((x + y) % 3 === 0) for (const b of [d, d2]) { const k = (y * W + x) * 4; b[k] = 120; b[k + 1] = 60; b[k + 2] = 20; b[k + 3] = 255; }
+  for (let y = 115; y < 165; y++) for (let x = 350; x < 470; x++) { const k = (y * W + x) * 4; d[k] = (x * 7) % 256; d[k + 1] = (y * 11) % 256; d[k + 2] = ((x + y) * 5) % 256; d[k + 3] = 255; }
+  const url = async (b) => 'data:image/png;base64,' + (await sharp(b, { raw: { width: W, height: H, channels: 4 } }).png().toBuffer()).toString('base64');
+  const pag = (src) => `<header class="barra" style="padding:8px"><img class="logo" src="${src}" style="height:60px"></header><main><section><h1>Hola</h1><p>Texto de prueba suficiente.</p></section></main>`;
+  const mal = await revisar(pag(await url(d)), 1366), bien = await revisar(pag(await url(d2)), 1366);
+  assert.ok(tiene(mal, /^el logo de la barra trae 2 piezas sueltas/), mal.join(' | '));
+  assert.ok(!tiene(bien, /el logo/), bien.join(' | '));
+});

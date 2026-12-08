@@ -1,6 +1,7 @@
 // Materiales del cliente → listos para diseño: clasificación con visión, recorte de capturas de pantalla,
 // extracción del logo, del menú (con precios) y de fotos de producto, colores del logo y lista de faltantes.
 // Lo usan las opciones de diseño (B5/B6) y el generador. El análisis se guarda en assets.analisis.
+import { piezas2d, cajaPrincipal } from './logo_piezas.js';
 import crypto from 'node:crypto';
 import fs from 'node:fs/promises';
 import path from 'node:path';
@@ -520,7 +521,7 @@ async function ampliarHastaFondo(original, a, W, H) {
   return { left, top, width: Math.min(W - left, Math.ceil((x1 - x0 + 1) / esc)), height: Math.min(H - top, Math.ceil((y1 - y0 + 1) / esc)) };
 }
 
-export const LOGO_V = 8;
+export const LOGO_V = 9;
 /** Caja ampliada del logo, o null si se desbordó: más de 3 veces el área que marcó el modelo, más de 45% de la imagen, o
  * creció de más hacia un lado (7-dic-2026, caso La Tranquera: el logo venía en una foto de su menú y la ampliación cruzó
  * por los renglones de texto hasta tragarse la foto de un postre; ese recorte salió como logo en la barra). El nombre o
@@ -542,32 +543,15 @@ export const logoDesbordado = (an = {}) => !!(an.logo && an.tipo !== 'logo' && a
  * de su nombre es parte del logo.
  */
 export async function piezaPrincipal(buf) {
+  // 8-dic-2026 (2ª vuelta): la versión por columnas no separaba una foto que quedaba abajo y a un lado del logo (sus
+  // columnas se enciman); ahora son componentes 2D (logo_piezas.js).
   const { data, info } = await sharp(buf).ensureAlpha().raw().toBuffer({ resolveWithObject: true });
   const W = info.width, H = info.height;
   if (W < 40 || H < 10) return buf;
-  const fondo = [data[0], data[1], data[2], data[3]];
-  const tinta = (k) => data[k + 3] > 40 && (fondo[3] < 40 || Math.abs(data[k] - fondo[0]) + Math.abs(data[k + 1] - fondo[1]) + Math.abs(data[k + 2] - fondo[2]) > 60);
-  const col = new Array(W).fill(0), arriba = new Array(W).fill(H), abajo = new Array(W).fill(-1);
-  for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) if (tinta((y * W + x) * 4)) { col[x]++; if (y < arriba[x]) arriba[x] = y; abajo[x] = y; }
-  const umbral = Math.max(2, H * 0.12), hueco = Math.max(3, Math.round(W * 0.05));
-  const piezas = []; let ini = -1, vacio = 0;
-  for (let x = 0; x <= W; x++) {
-    if (x < W && col[x] > umbral) { if (ini < 0) ini = x; vacio = 0; continue; }
-    if (ini >= 0 && (x === W || ++vacio >= hueco)) {
-      const fin = x === W ? x : x - vacio + 1;
-      let masa = 0, y0 = H, y1 = -1;
-      for (let k = ini; k < fin; k++) { masa += col[k]; y0 = Math.min(y0, arriba[k]); y1 = Math.max(y1, abajo[k]); }
-      piezas.push({ x0: ini, x1: fin, y0, y1, masa, lleno: masa / Math.max(1, (fin - ini) * (y1 - y0 + 1)) });
-      ini = -1; vacio = 0;
-    }
-  }
-  const total = piezas.reduce((a, p) => a + p.masa, 0);
-  const grandes = piezas.filter((p) => p.x1 - p.x0 > W * 0.08 && p.masa > total * 0.08);
-  if (grandes.length < 2) return buf;
-  const candidatas = grandes.filter((p) => p.lleno <= 0.8);
-  const p = (candidatas.length ? candidatas : grandes).sort((a, b) => b.masa - a.masa)[0];
-  // Corte exacto a la caja de la pieza (sin trim de sharp: con trazos finos se quedaba con un pedazo).
-  const m = Math.round(W * 0.01), left = Math.max(0, p.x0 - m), right = Math.min(W, p.x1 + m), top = Math.max(0, p.y0 - m), bottom = Math.min(H, p.y1 + 1 + m);
+  const c = cajaPrincipal(piezas2d(data, W, H));
+  if (!c || !c.fuera) return buf;
+  const m = Math.round(Math.max(W, H) * 0.01), left = Math.max(0, Math.floor(c.x0) - m), top = Math.max(0, Math.floor(c.y0) - m);
+  const right = Math.min(W, Math.ceil(c.x1) + m), bottom = Math.min(H, Math.ceil(c.y1) + m);
   return sharp(data, { raw: { width: W, height: H, channels: 4 } }).extract({ left, top, width: right - left, height: bottom - top }).png().toBuffer();
 }
 
