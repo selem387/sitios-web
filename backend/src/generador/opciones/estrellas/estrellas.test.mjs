@@ -15,9 +15,13 @@ test('el titular va con contorno y el último renglón relleno', () => {
   assert.equal(contorno('Uno dos tres', { renglones: 3 }), '<span class="eg-cont">Uno</span><br><span class="eg-cont">dos</span><br><b>tres</b>');
 });
 
-test('la AG entra por el camino de restaurantes solo cuando se pide, con el menú del cliente', async () => {
+test('la AG entra por el camino de restaurantes cuando hay material, con el menú del cliente', async () => {
+  // Aprobada (8-dic-2026): sale sola cuando el negocio tiene fotos y menú propios; sin material no sale.
   const normal = await renderPropuestas(brief, mat(), textos, { mapa: 'nuevo' });
-  assert.ok(!normal.paginas.some((p) => p.letra === 'AG'), 'no sale sin pedirla');
+  assert.ok(normal.paginas.some((p) => p.letra === 'AG'), 'sale sola con material');
+  const pobre = { ...mat(), local: [], fotos: [], menu_texto: [] };
+  const sinMat = await renderPropuestas(brief, pobre, textos, { mapa: 'nuevo' });
+  assert.ok(!sinMat.paginas.some((p) => p.letra === 'AG'), 'sin material no sale');
   assert.ok(!normal.paginas.some((p) => p.letra === 'A' && false));
   const r = await renderPropuestas(brief, mat(), textos, { mapa: 'nuevo', solo: 'AG' });
   assert.deepEqual(r.paginas.map((p) => [p.letra, p.nombre]), [['AG', 'Estrellas']], '"AG" no arma también la A');

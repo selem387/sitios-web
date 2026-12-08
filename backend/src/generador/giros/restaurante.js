@@ -4,6 +4,7 @@
 // opciones/restaurante/) y la P (Ficha en movimiento) de respaldo; las opciones nuevas de restaurante entran aquí después
 // de las dos aprobaciones de Sebastián. Este archivo es compartido: solo lo cambia el chat designado.
 export const SECCIONES_RESTAURANTE = Object.freeze(['destacados', 'menu', 'categorias', 'resenas', 'contacto']);
+// Plantillas AA–AI (AH no existe) aprobadas por Sebastián el 8-dic-2026.
 export const giro = {
   id: 'restaurante',
   porOmision: 'base',
@@ -12,7 +13,7 @@ export const giro = {
       subtipos: [],
       orden: ['destacados', 'menu', 'categorias', 'resenas', 'contacto'],
       nombres: {},
-      lista: ['A', 'B', 'C', 'D', 'E', 'F', 'P'],
+      lista: ['A', 'B', 'C', 'D', 'E', 'F', 'P', 'AG', 'AI'],
     },
   },
 };

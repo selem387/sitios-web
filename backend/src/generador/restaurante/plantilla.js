@@ -23,6 +23,7 @@ import { logoLleno, JS_LOGO_UNICO, paginasGenerales, logoHTML, redes, urlsPorUbi
 import { completarMaterial } from '../validar_material.js';
 import { direccionTexto, testimoniosValidos } from '../datos_brief.js';
 import { indiceDeLetra, porLetra, OPCIONES, LETRAS as LETRAS_GENERALES } from '../opciones/registro.js';
+import { giro as GIRO_RESTAURANTE } from '../giros/restaurante.js';
 import { refrescarAprobadas, aprobadasDe, listaConPlantillas } from '../plantillas_ref.js';
 import { ilustrativasActivas, RELLENABLES, construirRelleno, dependenciasReales, aplicarRelleno, conCredito } from '../ilustrativas.js';
 
@@ -273,7 +274,12 @@ export async function paginasRestaurante({ brief, mat, textos, fijo, solo, cps, 
   // La P (ficha en movimiento) va como séptima de la lista y con letra fija: solo con OPCION_P=1, o si se pide (fijo o solo).
   const soloL = letrasDe(solo);
   const conP = conOpcionP() || fijo?.letra === 'P' || !!soloL?.includes('P');
-  const extras = OPCIONES_REST.filter((o) => process.env[`OPCION_${o.letra}`] === '1' || fijo?.letra === o.letra || !!soloL?.includes(o.letra)).map((o) => o.nombre);
+  // Entran las aprobadas (en la lista del giro restaurante), las activadas con OPCION_<letra>=1 y las que se piden.
+  const aprobadas = GIRO_RESTAURANTE.variantes?.base?.lista || [];
+  // Las aprobadas solo entran solas si el negocio tiene material propio suficiente (fotos reales y menú): no usan
+  // imágenes ilustrativas ni el menú de ejemplo.
+  const conMaterial = (o) => reales.length >= (o.requisitos?.fotosTotal || 3) && (cats.length > 0 || prods.some((x) => x.img));
+  const extras = OPCIONES_REST.filter((o) => (aprobadas.includes(o.letra) && conMaterial(o)) || process.env[`OPCION_${o.letra}`] === '1' || fijo?.letra === o.letra || !!soloL?.includes(o.letra)).map((o) => o.nombre);
   for (const [i, layout] of [...LAYOUTS, ...(conP ? ['ficha'] : []), ...extras].entries()) {
     const opG = OPCIONES_REST.find((o) => o.nombre === layout) || null;
     const letra = opG ? opG.letra : layout === 'ficha' ? 'P' : 'ABCDEF'[i];

@@ -16,9 +16,13 @@ test('la carta sale del menú o, si no hay, de los productos del brief', () => {
   assert.equal(datosBistro({ brief: { oferta: { items: [{ nombre: 'Caja', precio_o_rango: '$200' }] } } }).grupos[0].items[0].precio, '$200');
 });
 
-test('la AI entra por el camino de restaurantes solo cuando se pide, con el menú del cliente', async () => {
+test('la AI entra por el camino de restaurantes cuando hay material, con el menú del cliente', async () => {
+  // Aprobada (8-dic-2026): sale sola cuando el negocio tiene fotos y menú propios; sin material no sale.
   const normal = await renderPropuestas(brief, mat(), textos, { mapa: 'nuevo' });
-  assert.ok(!normal.paginas.some((p) => p.letra === 'AI'), 'no sale sin pedirla');
+  assert.ok(normal.paginas.some((p) => p.letra === 'AI'), 'sale sola con material');
+  const pobre = { ...mat(), local: [], fotos: [], menu_texto: [] };
+  const sinMat = await renderPropuestas(brief, pobre, textos, { mapa: 'nuevo' });
+  assert.ok(!sinMat.paginas.some((p) => p.letra === 'AI'), 'sin material no sale');
   assert.ok(!normal.paginas.some((p) => p.letra === 'A' && false));
   const r = await renderPropuestas(brief, mat(), textos, { mapa: 'nuevo', solo: 'AI' });
   assert.deepEqual(r.paginas.map((p) => [p.letra, p.nombre]), [['AI', 'Bistró']], '"AI" no arma también la A');

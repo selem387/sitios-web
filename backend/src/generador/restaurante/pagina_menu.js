@@ -14,7 +14,9 @@ export const tieneMenu = (html) => /<section class="[^"]*\bmenu\b[^"]*" id="menu
  * opts: {nombre, inicio: liga de la página principal, wa: liga de WhatsApp o null, url: liga pública de esta página}
  */
 export function paginaMenu(html, { nombre = '', inicio = '/', wa = null, url = null } = {}) {
-  if (!tieneMenu(html)) return null;
+  // Las opciones generales de restaurante (AG en adelante) ya traen la carta completa en su página (#carta):
+  // el QR abre esa misma página en la carta.
+  if (!tieneMenu(html)) return /id="carta"/.test(String(html || '')) ? String(html).replace('</body>', '<script>location.hash="carta"</script></body>') : null;
   const promo = seccion(html, 'promocion');
   const destacados = seccion(html, 'destacados');
   const menu = seccion(html, 'menu');
