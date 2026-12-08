@@ -1,14 +1,16 @@
+import { piezas2d, cajaPrincipal } from './logo_piezas.js';
 // Comprobaciones OBJETIVAS de una página (sin IA): fotos deformadas o rotas, fotos repetidas en una sección,
 // desborde horizontal, textos/botones encimados y botones fuera de la pantalla. Corre en el navegador.
 export async function revisarPagina(page) {
   // Fuerza la carga de imágenes diferidas y recorre la página para que todo se pinte.
+  await page.addScriptTag({ content: `window.__piezas2d = ${piezas2d.toString()}; window.__cajaPrincipal = ${cajaPrincipal.toString()};` }).catch(() => {});
   await page.evaluate(async () => {
     document.querySelectorAll('img[loading=lazy]').forEach((i) => { i.loading = 'eager'; });
     for (let y = 0; y < document.body.scrollHeight; y += window.innerHeight) { window.scrollTo(0, y); await new Promise((r) => setTimeout(r, 120)); }
     window.scrollTo(0, 0); await new Promise((r) => setTimeout(r, 700)); // deja terminar transiciones al volver arriba (p. ej. logo de la barra)
     await Promise.all(Array.from(document.images).map((i) => (i.complete ? null : new Promise((r) => { i.onload = i.onerror = r; setTimeout(r, 4000); }))));
     // Copia del logo de la barra pedida con CORS: las fotos vienen de otro dominio y sin esto no se pueden medir sus píxeles.
-    const lg = document.querySelector('header img, nav img, .barra img');
+    const lg = document.querySelector('header img, nav img, .barra img, img.logo, [class*="logo"] img');
     if (lg?.currentSrc || lg?.src) {
       const c = new Image(); c.crossOrigin = 'anonymous';
       await new Promise((r) => { c.onload = () => { window.__logoCors = c; r(); }; c.onerror = r; setTimeout(r, 4000); c.src = lg.currentSrc || lg.src; });
@@ -103,7 +105,7 @@ export async function revisarPagina(page) {
       }
     }
     // c) La barra de navegación solo lleva el logo: más de una imagen ahí es una foto que no debe estar.
-    const barra = Array.from(document.querySelectorAll('header, nav, .barra, [class*="navbar"], [class*="topbar"]')).find((e) => visible(e) && e.getBoundingClientRect().top < 40 && e.getBoundingClientRect().height < 220);
+    const barra = Array.from(document.querySelectorAll('header, nav, .barra, [class*="navbar"], [class*="topbar"]')).find((e) => visible(e) && e.getBoundingClientRect().top < 160 && e.getBoundingClientRect().height < 220); // < 160: debajo de un aviso arriba (p. ej. la franja de muestra borrador)
     if (barra) {
       const enBarra = [...new Set(Array.from(barra.querySelectorAll('img')).filter((i) => visible(i) && i.getBoundingClientRect().width > 24).map((i) => nombre(i.currentSrc || i.src)))];
       if (enBarra.length > 1) prob.push(`la barra de navegación tiene ${enBarra.length} imágenes (solo debe llevar el logo): ${enBarra.slice(0, 3).join(', ')}`);
@@ -119,28 +121,24 @@ export async function revisarPagina(page) {
     }
     // e) Logo de la barra: varias piezas sueltas (logo + foto + renglones, recortado de una imagen más grande) o tan chico
     //    que no se distingue (8-dic-2026, caso La Tranquera).
-    const lg = barra && Array.from(barra.querySelectorAll('img')).find((i) => visible(i) && i.naturalWidth);
+    // El logo de la barra o, si no hay en la barra (opción "logo al centro"), el primero marcado como logo en la página.
+    const lg = (barra && Array.from(barra.querySelectorAll('img')).find((i) => visible(i) && i.naturalWidth))
+      || Array.from(document.querySelectorAll('img.logo, [class*="logo"] img, img[class*="logo"]')).find((i) => visible(i) && i.naturalWidth);
+    const dondeLogo = lg && barra?.contains(lg) ? 'el logo de la barra' : 'el logo';
     if (lg) {
       const lr = lg.getBoundingClientRect();
       try {
-        const w = 240, h = Math.max(2, Math.round(240 * lg.naturalHeight / lg.naturalWidth)), c = document.createElement('canvas'); c.width = w; c.height = h;
-        const ctx = c.getContext('2d', { willReadFrequently: true }); ctx.drawImage(window.__logoCors && window.__logoCors.src === (lg.currentSrc || lg.src) ? window.__logoCors : lg, 0, 0, w, h);
-        const d = ctx.getImageData(0, 0, w, h).data, fondo = [d[0], d[1], d[2], d[3]];
-        const tinta = (k) => d[k + 3] > 40 && (fondo[3] < 40 || Math.abs(d[k] - fondo[0]) + Math.abs(d[k + 1] - fondo[1]) + Math.abs(d[k + 2] - fondo[2]) > 60);
-        const col = Array.from({ length: w }, (_, x) => { let n = 0; for (let y = 0; y < h; y++) if (tinta((y * w + x) * 4)) n++; return n; });
-        // Columnas con poca tinta (renglones de texto chico que unen el logo con una foto) cuentan como hueco; un hueco de
-        // 5% del ancho separa piezas (un ícono junto a su nombre suele estar más pegado).
-        const umbral = Math.max(2, h * 0.12), hueco = Math.round(w * 0.05);
-        const piezas = []; let ini = -1, vacio = 0;
-        for (let x = 0; x <= w; x++) {
-          if (x < w && col[x] > umbral) { if (ini < 0) ini = x; vacio = 0; continue; }
-          if (ini >= 0 && (x === w || ++vacio >= hueco)) { const fin = x === w ? x : x - vacio + 1; let m = 0; for (let k = ini; k < fin; k++) m += col[k]; piezas.push({ ancho: fin - ini, masa: m }); ini = -1; vacio = 0; }
+        // Componentes 2D del logo (logo_piezas.js, inyectado): piezas fuera del logo principal = foto o texto pegados.
+        const fuente = window.__logoCors && window.__logoCors.src === (lg.currentSrc || lg.src) ? window.__logoCors : lg;
+        const W0 = fuente.naturalWidth, H0 = fuente.naturalHeight, k = Math.min(1, 480 / Math.max(W0, H0)), w = Math.max(2, Math.round(W0 * k)), h = Math.max(2, Math.round(H0 * k));
+        const c = document.createElement('canvas'); c.width = w; c.height = h;
+        const ctx = c.getContext('2d', { willReadFrequently: true }); ctx.drawImage(fuente, 0, 0, w, h);
+        const caja = window.__piezas2d && window.__cajaPrincipal(window.__piezas2d(ctx.getImageData(0, 0, w, h).data, w, h));
+        if (caja) {
+          if (caja.fuera) prob.push(`${dondeLogo} trae ${caja.fuera + 1} piezas sueltas (el logo y ${caja.fuera} más: foto o texto alrededor)`);
+          const anchoDib = lr.width * (caja.x1 - caja.x0) / w, altoDib = lr.height * (caja.y1 - caja.y0) / h;
+          if (anchoDib < 60 || altoDib < 22) prob.push(`${dondeLogo} se ve diminuto: su dibujo mide unos ${Math.round(anchoDib)}x${Math.round(altoDib)}px`);
         }
-        const total = piezas.reduce((a, p) => a + p.masa, 0), grandes = piezas.filter((p) => p.ancho > w * 0.08 && p.masa > total * 0.08);
-        if (grandes.length > 1) prob.push(`el logo de la barra trae ${grandes.length} piezas sueltas (parece recortado de una imagen con fotos o texto alrededor)`);
-        const principal = piezas.sort((a, b) => b.masa - a.masa)[0];
-        const altoTinta = principal ? lr.height * Math.max(...col) / h : lr.height;
-        if (principal && (lr.width * principal.ancho / w < 60 || altoTinta < 22)) prob.push(`el logo de la barra se ve diminuto: su dibujo mide unos ${Math.round(lr.width * principal.ancho / w)}x${Math.round(altoTinta)}px`);
       } catch { if (lr.height < 22) prob.push(`el logo de la barra se ve diminuto: ${Math.round(lr.width)}x${Math.round(lr.height)}px`); }
     }
     // ---- Proporción y alineación (10-nov-2026, caso El Rincón del Mayab) ----
