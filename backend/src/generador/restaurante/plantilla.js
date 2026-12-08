@@ -197,7 +197,7 @@ body.menu .prod,body.menu .cat{color:var(--fg)}
 footer{margin-top:48px;padding:24px 20px 90px;border-top:1px solid var(--bor);font-size:14px;color:var(--soft);text-align:center}
 .wa{position:fixed;right:16px;bottom:16px;width:58px;height:58px;border-radius:50%;background:#1F7A4C;display:grid;place-items:center;box-shadow:0 8px 20px rgba(0,0,0,.25);z-index:30}.wa svg{width:30px;height:30px;fill:#fff}
 .etq{position:fixed;left:16px;bottom:16px;z-index:30;background:#111;color:#fff;font:700 14px/1 var(--fc);padding:9px 12px;border-radius:999px}
-/* Celular (7-dic-2026, caso La Tranquera): los botones de portada van uno debajo del otro a todo el ancho, y en la opción
+/* Celular (7-dic-2026): los botones de portada van uno debajo del otro a todo el ancho, y en la opción
    "Producto protagonista" la foto del producto es el fondo de la portada con el texto encima (antes el texto quedaba a
    media columna y la foto chica en una esquina). */
 @media (max-width:760px){.barra nav{display:none}}
