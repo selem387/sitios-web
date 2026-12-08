@@ -2,7 +2,7 @@
 // Comprueban lo que decide el CÓDIGO (validaciones, estado, trabajos en segundo plano), no la redacción del modelo.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { procesarMensaje2, vigilarRedes, reanudar } from '../src/ari2/agente.js';
+import { procesarMensaje2, vigilarRedes, reanudar, trabajoMuerto } from '../src/ari2/agente.js';
 import { filtrarDatos, faltaParaOpciones, trabajoOpciones } from '../src/ari2/herramientas.js';
 import { conversar, leerRespuesta } from '../src/ari2/modelo.js';
 
@@ -413,6 +413,29 @@ test('tras un reinicio se retoman las opciones nuevas que quedaron a medias, con
   assert.deepEqual(pedidos.sort(), [['n1', 'parrillada de fondo'], ['n2', 'más rojo']]);
   assert.deepEqual(m.avisos.map((x) => [x.id, x.evento]).sort(), [['n1', 'opciones_enviadas'], ['n2', 'opciones_enviadas']]);
   assert.deepEqual(await reanudar(deps), [], 'ya terminadas, no se repiten');
+});
+
+test('latido: un trabajo que dejó de latir se da por muerto en minutos; uno que late, no', () => {
+  const ahora = Date.now(), iso = (min) => new Date(ahora - min * 60000).toISOString();
+  const b = (desde, latido) => ({ marca: { opciones_trabajo: { estado: 'en_proceso', desde: iso(desde) }, ...(latido !== undefined ? { opciones_latido: iso(latido) } : {}) } });
+  const V = 12 * 60000;
+  assert.equal(trabajoMuerto(b(5, 2), V, ahora), true, 'empezó hace 5 min y dejó de latir hace 2: murió (reinicio)');
+  assert.equal(trabajoMuerto(b(5, 0.3), V, ahora), false, 'latió hace 20 s: sigue vivo');
+  assert.equal(trabajoMuerto(b(5, 30), V, ahora), false, 'latido de un trabajo anterior: se usa el criterio viejo');
+  assert.equal(trabajoMuerto(b(20, 30), V, ahora), true);
+  assert.equal(trabajoMuerto(b(5), V, ahora), false, 'sin latido y reciente');
+  assert.equal(trabajoMuerto({ marca: { opciones_trabajo: { estado: 'listo', desde: iso(60) } } }, V, ahora), false);
+});
+
+test('el trabajo de opciones late mientras corre', async () => {
+  const { m, deps } = mundo();
+  await deps.db.crear({ id: 'l1', usuario_id: 'tg-1', metadata: { motor: 'ari2' } });
+  await deps.db.guardar('l1', { brief: { negocio: { nombre: 'N', giro_texto: 'g' }, marca: { propuestas: { estado: 'mostradas', opciones: [{ letra: 'B', url: 'u' }] }, opciones_trabajo: { estado: 'en_proceso', nuevas: true, desde: new Date().toISOString() } } } });
+  let latidoDurante = null;
+  deps.atenderPropuestas = async (e, brief) => { latidoDurante = m.entrevistas.get('l1').brief.marca.opciones_latido; return { brief: { ...brief, marca: { ...brief.marca, propuestas: { estado: 'mostradas', opciones: [{ letra: 'C', url: 'u2' }] } } }, responder: { textos: ['x'] } }; };
+  const { trabajoNuevas } = await import('../src/ari2/herramientas.js');
+  await trabajoNuevas('l1', 'más rojo', deps);
+  assert.ok(latidoDurante && Date.now() - new Date(latidoDurante).getTime() < 5000);
 });
 
 test('pedir leer otra vez las mismas redes dice lo que salió, no "leyendo"', async () => {
