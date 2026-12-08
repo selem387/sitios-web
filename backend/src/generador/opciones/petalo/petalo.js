@@ -192,7 +192,7 @@ body.l-petalo .pe-barra .pe-panel{position:fixed;left:0;right:0;top:0;padding:92
 .pe-panel .pe-boton{margin-top:24px;align-self:flex-start}
 /* portada */
 .pe-hero{position:relative;padding:clamp(40px,5vw,60px) 0 clamp(40px,6vw,90px);overflow:hidden}
-.pe-hero::before{content:"";position:absolute;left:12%;top:14px;width:70vw;height:70vw;max-width:1000px;max-height:1000px;border:1px solid var(--pe-linea);border-radius:50%;pointer-events:none}
+.pe-hero::before{content:"";position:absolute;left:10%;top:14px;width:120vw;height:120vw;border:1px solid var(--pe-linea);border-radius:50%;pointer-events:none}
 .pe-hero .pe-in{position:relative;display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.1fr);gap:clamp(24px,3vw,40px);align-items:center}
 .pe-hero.sin-foto .pe-in{grid-template-columns:minmax(0,1fr)}
 body.l-petalo .pe-hero h1{font-size:clamp(46px,5.5vw,80px);line-height:1.08;margin:0 0 clamp(30px,4vw,56px);max-width:9.5em}
