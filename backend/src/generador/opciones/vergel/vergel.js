@@ -162,7 +162,7 @@ body.l-vergel img,body.l-vergel figure{border-radius:0}
 body.l-vergel .vg-barra{position:absolute;top:0;left:0;right:0;z-index:50;background:transparent;border:0;box-shadow:none;backdrop-filter:none}
 body.l-vergel .vg-barra .in{display:flex;align-items:center;gap:clamp(18px,2.6vw,36px);height:80px;max-width:none;padding:0 clamp(16px,3.4vw,50px)}
 .vg-logo{text-decoration:none;margin-right:auto;min-width:0}
-.vg-marca{display:block;font:400 clamp(17px,1.6vw,23px)/1 'Cinzel',serif;letter-spacing:.1em;text-transform:uppercase;color:#FFFFFF;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;text-shadow:0 1px 12px rgba(0,0,0,.25)}
+.vg-marca{display:block;font:400 clamp(17px,1.6vw,23px)/1.35 'Cinzel',serif;padding-top:2px;letter-spacing:.1em;text-transform:uppercase;color:#FFFFFF;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;text-shadow:0 1px 12px rgba(0,0,0,.25)}
 .vg-marca .logo{height:48px;width:auto}
 body.l-vergel .vg-nav{display:flex;gap:clamp(18px,2.4vw,36px)}
 .vg-nav a{font:600 11px/1 'Josefin Sans',sans-serif;letter-spacing:.2em;text-transform:uppercase;color:#FFFFFF;text-decoration:none;white-space:nowrap;text-shadow:0 1px 10px rgba(0,0,0,.3)}
@@ -187,7 +187,7 @@ body.l-vergel .vg-diapo.activa{opacity:1}
 body.l-vergel .vg-hero h1{font:500 clamp(20px,2.1vw,30px)/1.35 'EB Garamond',Georgia,serif;letter-spacing:.12em;color:#FFFFFF;margin:0 auto;max-width:34em;text-shadow:0 1px 14px rgba(0,0,0,.35)}
 .vg-bajar{position:absolute;left:50%;bottom:22px;transform:translateX(-50%);z-index:2;display:flex;flex-direction:column;align-items:center;gap:6px;color:#FFFFFF;text-decoration:none;opacity:.85}
 .vg-bajar span{font:600 9px/1 'Josefin Sans',sans-serif;letter-spacing:.3em;text-transform:uppercase}
-.vg-puntos{position:absolute;right:clamp(16px,2.4vw,34px);bottom:22px;z-index:2;display:flex;gap:7px}
+.vg-puntos{position:absolute;right:clamp(96px,8vw,130px);bottom:30px;z-index:2;display:flex;gap:7px}
 .vg-puntos i{width:6px;height:6px;border-radius:50%;background:rgba(255,255,255,.5);transition:background-color .4s}
 .vg-puntos i.activa{background:#FFFFFF}
 /* dos mosaicos */
