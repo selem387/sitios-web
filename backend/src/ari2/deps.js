@@ -29,6 +29,8 @@ export async function depsReales() {
     esperar: (ms) => new Promise((r) => setTimeout(r, ms)),
     // Conversaciones de Ari 2 con actividad en las últimas 24 horas (para retomar trabajos a medias).
     pendientes: async () => (await db.q(`SELECT id FROM entrevistas WHERE estado = 'en_curso' AND metadata->>'motor' = 'ari2' AND actualizado > now() - interval '24 hours' ORDER BY actualizado DESC LIMIT 60`)).rows.map((r) => r.id),
+    // Comentario con el que pidió opciones nuevas (para retomar trabajos guardados antes de que se guardara con el trabajo).
+    ultimoComentarioNuevas: async (id) => (await db.q(`SELECT datos->>'comentario' AS c FROM eventos WHERE entrevista_id = $1 AND tipo = 'opciones_nuevas_lanzadas' ORDER BY id DESC LIMIT 1`, [id])).rows[0]?.c || null,
     // Liga de la página y liga mágica del panel del dueño (la misma que entrega la Ari de guion). → { pagina, panel } o null
     accesoPanel: async (id) => {
       const S = await import('../panel/sitios.js');
