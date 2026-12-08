@@ -8,7 +8,11 @@ export function validarMaterial(html, mat) {
   const faltan = [];
   const logoUrls = [mat.logo?.url, ...Object.values(mat.logo?.tenidos || {})].filter(Boolean);
   if (mat.logo?.url && !logoUrls.some((u) => contiene(html, u))) faltan.push({ clave: 'logo', tipo: 'logo', url: mat.logo.url });
+  // Menús (o flyers con precios) que se leyeron: se usan como menú en HTML y recortes de platillos; su imagen no se
+  // muestra achicada (regla dura 8-dic-2026), así que no cuentan como material sin usar.
+  const leidos = new Set((mat.menus_leidos || []).map((m) => m.url));
   for (const u of mat.usables || []) {
+    if (u.urls.some((x) => leidos.has(x))) continue;
     if (mat.logo?.url && u.urls.includes(mat.logo.url) && logoUrls.some((x) => contiene(html, x))) continue;
     if (!u.urls.some((x) => contiene(html, x))) faltan.push({ clave: u.clave, tipo: u.tipo, url: u.urls[1] || u.urls[0], marca: u.tipo === 'logo' ? u.urls.find((x) => /\/logo-[^/]+$/.test(x)) || null : null });
   }
