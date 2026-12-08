@@ -130,7 +130,9 @@ a:focus-visible,summary:focus-visible{outline:3px solid var(--tono);outline-offs
 .bi-tira figcaption{font-size:12px;margin-top:6px}
 .bi-tira-alta figure{flex-basis:clamp(150px,40%,220px)}.bi-tira-alta img{aspect-ratio:3/4}
 .bi-sec{display:grid;gap:12px}
-.bi-gig{font:400 clamp(40px,min(36cqw,calc(186cqw / var(--n))),260px)/.82 'Instrument Serif',serif;text-transform:uppercase;letter-spacing:-.02em;text-align:center;white-space:nowrap;overflow:hidden;margin:clamp(20px,4vw,50px) 0 0}
+/* 8-dic-2026 (caso La Tranquera): a 200px y con overflow oculto, "MENÚ" y "CONTACTO" salían desproporcionados y con la parte
+   de arriba de las letras cortada. Ahora miden a lo más 2.4 veces el titular de la portada y no se recortan. */
+.bi-gig{font:400 clamp(40px,min(18cqw,calc(120cqw / var(--n))),100px)/1 'Instrument Serif',serif;text-transform:uppercase;letter-spacing:-.02em;text-align:center;white-space:nowrap;overflow:visible;padding-top:.14em;margin:clamp(20px,4vw,50px) 0 0}
 .bi-gig span{display:inline-block;transform:scaleY(1.18);transform-origin:bottom}
 .bi-acord summary{list-style:none;cursor:pointer;display:flex;justify-content:space-between;align-items:center;gap:12px;padding:14px 18px;font:400 clamp(16px,1.6vw,20px)/1.2 'Courier Prime',monospace;text-transform:uppercase}
 .bi-acord summary::-webkit-details-marker{display:none}

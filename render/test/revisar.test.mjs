@@ -48,3 +48,16 @@ test('en computadora una portada a dos columnas no cuenta como media columna', a
   const p = await revisar(MAL.replace('margin:-8px 0 0 20px', 'margin:0 0 0 20px'), 1366);
   assert.ok(!tiene(p, /en celular el texto|botones encimados/), p.join(' | '));
 });
+
+test('títulos cortados por su caja y desproporcionados frente al titular (caso Bistró, La Tranquera)', async () => {
+  const p = await revisar(`<header class="barra"><b>Logo</b></header><main><section class="hero"><h1 style="font-size:40px">Sabor argentino auténtico</h1><p>Choripán, empanadas y parrilladas.</p></section>
+<section id="menu"><h2 style="font:200px/.82 serif;overflow:hidden;white-space:nowrap;text-transform:uppercase"><span style="display:inline-block;transform:scaleY(1.18);transform-origin:bottom">Menú</span></h2><p>Empanadas argentinas de carne de res.</p></section></main>`, 1366);
+  assert.ok(tiene(p, /^texto cortado: el título "Menú"/), p.join(' | '));
+  assert.ok(tiene(p, /^título desproporcionado: "Menú" mide 200px/), p.join(' | '));
+});
+
+test('el contenido de un acordeón cerrado no cuenta como texto encimado', async () => {
+  const items = Array.from({ length: 6 }, (_, i) => `<p>Platillo número ${i} con su descripción</p>`).join('');
+  const p = await revisar(`<header class="barra"><b>Logo</b></header><main><section><h1>Menú</h1><details><summary>Empanadas</summary><div style="display:grid">${items}</div></details><details><summary>Tortas</summary><div style="display:grid">${items}</div></details></section></main>`, 1366);
+  assert.ok(!tiene(p, /texto encimado/), p.join(' | '));
+});

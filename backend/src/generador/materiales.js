@@ -520,7 +520,7 @@ async function ampliarHastaFondo(original, a, W, H) {
   return { left, top, width: Math.min(W - left, Math.ceil((x1 - x0 + 1) / esc)), height: Math.min(H - top, Math.ceil((y1 - y0 + 1) / esc)) };
 }
 
-export const LOGO_V = 7;
+export const LOGO_V = 8;
 /** Caja ampliada del logo, o null si se desbordó: más de 3 veces el área que marcó el modelo, más de 45% de la imagen, o
  * creció de más hacia un lado (7-dic-2026, caso La Tranquera: el logo venía en una foto de su menú y la ampliación cruzó
  * por los renglones de texto hasta tragarse la foto de un postre; ese recorte salió como logo en la barra). El nombre o
@@ -532,6 +532,44 @@ export function logoAcotado(lb, modelo, W, H) {
 }
 /** Logo recortado de otra imagen (menú, flyer, foto) con una versión anterior del recorte: hay que rehacerlo. */
 export const logoDesbordado = (an = {}) => !!(an.logo && an.tipo !== 'logo' && an.logo_v !== LOGO_V && an.logo_caja);
+
+/**
+ * Del recorte de un logo que venía dentro de otra imagen (menú, flyer), deja solo la pieza del logo (8-dic-2026, caso
+ * La Tranquera: el recorte traía el logo, renglones del menú y la foto de un postre; en la barra se veía diminuto y con
+ * la foto al lado). Parte el recorte en piezas separadas por columnas casi vacías (los renglones de texto chico cuentan
+ * como hueco) y se queda con la de más tinta que no sea una foto (una foto es un rectángulo casi lleno). Con una sola
+ * pieza devuelve el recorte igual. Solo para logos recortados de otra imagen: en un archivo de logo, un ícono separado
+ * de su nombre es parte del logo.
+ */
+export async function piezaPrincipal(buf) {
+  const { data, info } = await sharp(buf).ensureAlpha().raw().toBuffer({ resolveWithObject: true });
+  const W = info.width, H = info.height;
+  if (W < 40 || H < 10) return buf;
+  const fondo = [data[0], data[1], data[2], data[3]];
+  const tinta = (k) => data[k + 3] > 40 && (fondo[3] < 40 || Math.abs(data[k] - fondo[0]) + Math.abs(data[k + 1] - fondo[1]) + Math.abs(data[k + 2] - fondo[2]) > 60);
+  const col = new Array(W).fill(0), arriba = new Array(W).fill(H), abajo = new Array(W).fill(-1);
+  for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) if (tinta((y * W + x) * 4)) { col[x]++; if (y < arriba[x]) arriba[x] = y; abajo[x] = y; }
+  const umbral = Math.max(2, H * 0.12), hueco = Math.max(3, Math.round(W * 0.05));
+  const piezas = []; let ini = -1, vacio = 0;
+  for (let x = 0; x <= W; x++) {
+    if (x < W && col[x] > umbral) { if (ini < 0) ini = x; vacio = 0; continue; }
+    if (ini >= 0 && (x === W || ++vacio >= hueco)) {
+      const fin = x === W ? x : x - vacio + 1;
+      let masa = 0, y0 = H, y1 = -1;
+      for (let k = ini; k < fin; k++) { masa += col[k]; y0 = Math.min(y0, arriba[k]); y1 = Math.max(y1, abajo[k]); }
+      piezas.push({ x0: ini, x1: fin, y0, y1, masa, lleno: masa / Math.max(1, (fin - ini) * (y1 - y0 + 1)) });
+      ini = -1; vacio = 0;
+    }
+  }
+  const total = piezas.reduce((a, p) => a + p.masa, 0);
+  const grandes = piezas.filter((p) => p.x1 - p.x0 > W * 0.08 && p.masa > total * 0.08);
+  if (grandes.length < 2) return buf;
+  const candidatas = grandes.filter((p) => p.lleno <= 0.8);
+  const p = (candidatas.length ? candidatas : grandes).sort((a, b) => b.masa - a.masa)[0];
+  // Corte exacto a la caja de la pieza (sin trim de sharp: con trazos finos se quedaba con un pedazo).
+  const m = Math.round(W * 0.01), left = Math.max(0, p.x0 - m), right = Math.min(W, p.x1 + m), top = Math.max(0, p.y0 - m), bottom = Math.min(H, p.y1 + 1 + m);
+  return sharp(data, { raw: { width: W, height: H, channels: 4 } }).extract({ left, top, width: right - left, height: bottom - top }).png().toBuffer();
+}
 
 /** Imagen que en realidad es el logo (con o sin lema, sobre cualquier fondo): sin personas y el logo cubre ≥ 35%. */
 export function esVersionLogo(r = {}) {
@@ -596,6 +634,7 @@ export async function analizarAsset(a, { negocio = '' } = {}) {
     try {
       let buf = await recortar(original, lb);
       buf = await fondoTransparente(buf).catch(() => buf);
+      if (v.tipo !== 'logo') buf = await piezaPrincipal(buf).catch(() => buf);
       const g = await guardar(sharp(buf), 'logo', 'png');
       out.logo = { ...g, colores: await coloresDe(buf).catch(() => []), ...(await tonoLogo(buf).catch(() => ({}))), propio: v.tipo === 'logo' };
     } catch (err) { out.aviso_logo = `No pude recortar el logo: ${err.message}`; }
