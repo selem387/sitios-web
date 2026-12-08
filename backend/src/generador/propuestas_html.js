@@ -228,24 +228,43 @@ export function parsearJSONTextos(t) {
   return JSON.parse(reparado);
 }
 
+/**
+ * Ubicación real del negocio según el brief (dirección, colonia, ciudad, estado, cobertura), o '' si no hay.
+ * 8-dic-2026, caso La Trankera (Mérida): sin ciudad en el brief, los textos decían "En el corazón de Coyoacán, a unos pasos
+ * del Jardín Centenario" y "Coyoacán, CDMX": el prompt pedía un enfoque de "ubicación" y datos de "zona" sin tenerlos.
+ */
+export const MENCIONA_LUGAR = /\b(CDMX|Ciudad de M[eé]xico|colonia|col\.|barrio|metro|jard[ií]n|plaza|centro hist[oó]rico|a (unos|solo unos|pocos) pasos|en el coraz[oó]n de)\b/i;
+
+export function ubicacionDelBrief(brief = {}) {
+  const d = brief.contacto?.direccion;
+  const dir = typeof d === 'string' ? d : d && typeof d === 'object' ? [d.calle, d.colonia, d.ciudad, d.estado].filter(Boolean).join(', ') : '';
+  const z = brief.zona?.cobertura;
+  return [dir, brief.negocio?.colonia, brief.negocio?.ciudad, brief.negocio?.estado, Array.isArray(z) ? z.join(', ') : z]
+    .map((x) => String(x || '').trim()).filter(Boolean).filter((x, i, a) => a.findIndex((y) => y.toLowerCase().includes(x.toLowerCase())) === i).join(' · ');
+}
+
 export async function textosPropuestas(brief, mat, { mapa: mapaPedido = null } = {}) {
   const menu = brief.negocio?.arquetipo === 'restaurante';
   // Etapa 2: con mapa nuevo, un texto por cada letra que puede salir de la lista del giro (cada opción usa el de su índice).
   const mapa = mapaPedido ? resolverMapa(brief, mapaPedido) : null;
   const conLista = mapa && !esLegado(mapa) && (!esDireccionRef(brief.marca?.direccion_ref) || suspendidas().some((l) => 'ABCDEF'.includes(l)));
   const cat = catalogoFotos(mat);
-  const enfoques = menu ? 'producto, antojo, rapidez/pickup, ubicación, variedad del menú, experiencia'
-    : 'el resultado que se lleva el cliente, la especialidad más fuerte, la experiencia/años, la zona, la variedad de servicios o paquetes, el trato personal';
+  const ubic = ubicacionDelBrief(brief);
+  const enfoques = menu ? `producto, antojo, rapidez/pickup, ${ubic ? 'ubicación, ' : ''}variedad del menú, experiencia`
+    : `el resultado que se lleva el cliente, la especialidad más fuerte, la experiencia/años, ${ubic ? 'la zona, ' : ''}la variedad de servicios o paquetes, el trato personal`;
+  const reglaUbic = ubic
+    ? `Ubicación: la ÚNICA es "${ubic}". No agregues colonias, barrios, calles, plazas, parques, estaciones de metro ni lugares cercanos que no estén ahí.`
+    : 'Ubicación: el brief no la trae. No menciones ciudad, colonia, barrio, zona, calle ni lugares cercanos en ningún texto (ni en "info").';
   const nVar = menu ? 6 : conLista ? Math.max(6, ...[...mapa.lista, 'E', 'F', 'A', 'B', 'C', 'D'].map((l) => (porLetra(l)?.indice ?? -1) + 1)) : conOpcionM() ? 13 : conOpcionL() ? 12 : conOpcionK() ? 11 : conOpcionJ() ? 10 : conOpcionI() ? 9 : conOpcionH() ? 8 : conOpcionG() ? 7 : 6; // G (collage), H (recorrido con índice) I (historia con scroll), J (narrativa) K (movimiento) y M (guía) solo en la plantilla general
   const sinDescripcion = menu ? [] : (brief.oferta?.items || []).filter((x) => x && typeof x === 'object' && x.nombre && !x.ejemplo && !String(x.descripcion_corta || '').trim()).map((x) => x.nombre).slice(0, 12);
-  const prompt = `Escribe los textos de ${nVar} propuestas de página de inicio para este negocio mexicano (giro: ${brief.negocio?.giro_texto || brief.negocio?.arquetipo || ''}). Español de México, trato "${brief?.marca?.tono_textos === 'usted' ? 'usted' : 'tú'}", ${brief.negocio?.tamano === 'solo_tu' ? 'en primera persona del singular (es una sola persona), ' : ''}sin emojis, sin frases genéricas de IA, sin inventar datos (nada de años, clientes, premios ni promociones que no estén abajo). Cada titular con un enfoque distinto (${enfoques}).
+  const prompt = `Escribe los textos de ${nVar} propuestas de página de inicio para este negocio mexicano (giro: ${brief.negocio?.giro_texto || brief.negocio?.arquetipo || ''}). Español de México, trato "${brief?.marca?.tono_textos === 'usted' ? 'usted' : 'tú'}", ${brief.negocio?.tamano === 'solo_tu' ? 'en primera persona del singular (es una sola persona), ' : ''}sin emojis, sin frases genéricas de IA, sin inventar datos (nada de años, clientes, premios ni promociones que no estén abajo). ${reglaUbic} Cada titular con un enfoque distinto (${enfoques}).
 Además, "diapositivas": los textos que van encima de las fotos 2 a 5 del slider de la portada (la foto 1 usa el titular de cada propuesta). En este orden y solo si el brief trae el dato real: diferenciador (oferta.diferenciador: lo que lo distingue de la competencia o su ventaja injusta), oferta (servicio o producto estrella, o la promoción vigente), prueba (cifra, años, certificación o reseña real del brief), vision (su historia o visión). Si un dato no está en el brief, omite esa diapositiva; nunca inventes. Cada una: una sola idea, beneficio antes que característica, titular de 3 a 8 palabras.
 Fotos del cliente (cada una con su descripción hecha por IA): ${JSON.stringify(cat.map(({ id, descripcion, tipo }) => ({ id, descripcion, tipo })))}
 Regla de fotos: en cada variante y en cada diapositiva pon "foto" con el id de la foto que muestra EXACTAMENTE lo que dice ese texto. Si el texto habla de un producto o servicio (p. ej. smash cake, newborn, maternidad, un platillo), la foto debe ser de ese mismo producto o servicio; nunca la de otro. Si el texto es general (años, visión, trato, zona), elige una foto general que no muestre un producto distinto al que mencionan otros textos. Si ninguna foto corresponde, deja "foto":"". Procura que las ${nVar} variantes abran con fotos distintas cuando el texto lo permita.
-Brief: ${JSON.stringify({ negocio: brief.negocio, oferta: brief.oferta, cliente_ideal: brief.cliente_ideal, confianza: { historia_corta: brief.confianza?.historia_corta, cifras: brief.confianza?.cifras }, marca: { personalidad: brief.marca?.personalidad, evitar: brief.marca?.evitar, comentarios_del_cliente: brief.marca?.referencias_que_gusta }, zona: brief.zona, contacto: { ciudad: brief.contacto?.direccion?.ciudad, horarios: brief.contacto?.horarios } })}
+Brief: ${JSON.stringify({ negocio: brief.negocio, oferta: brief.oferta, cliente_ideal: brief.cliente_ideal, confianza: { historia_corta: brief.confianza?.historia_corta, cifras: brief.confianza?.cifras }, marca: { personalidad: brief.marca?.personalidad, evitar: brief.marca?.evitar, comentarios_del_cliente: brief.marca?.referencias_que_gusta }, zona: brief.zona, contacto: { ubicacion: ubic || null, horarios: brief.contacto?.horarios } })}
 ${menu ? `Menú real (resumen): ${JSON.stringify((mat.menu_texto || []).map((s) => ({ seccion: s.seccion, items: (s.items || []).slice(0, 6).map((i) => `${i.nombre} ${i.precio || ''}`) })))}` : ''}
 ${sinDescripcion.length ? `Además, "descripciones": una línea (≤ 90 caracteres) para cada uno de estos servicios que el cliente nombró sin describir: ${JSON.stringify(sinDescripcion)}. Di qué recibe el cliente con ese servicio, con lo que se sabe del negocio; sin cifras, promesas ni datos inventados. Usa el nombre EXACTO como llave.` : ''}
-Responde SOLO JSON: {${sinDescripcion.length ? '"descripciones":{"nombre exacto del servicio":"≤ 90 caracteres"},' : ''}"variantes":[{"titular":"≤ 55 caracteres","subtitulo":"≤ 120 caracteres","cta":"≤ 22 caracteres, abre WhatsApp","foto":"F#"} ×${nVar}],"info":["3 datos cortos y reales (≤ 30 caracteres) p. ej. modalidad, zona, entrega"],"diapositivas":[{"tipo":"diferenciador|oferta|prueba|vision","titular":"3 a 8 palabras, ≤ 50 caracteres","apoyo":"≤ 90 caracteres o vacío","cta":"≤ 22 caracteres o vacío","foto":"F#"}],"destacados":"título ≤ 22","categorias":"título ≤ 22","visita":"título ≤ 22"${menu ? '' : ',"secciones":{"trabajo":"≤ 22","servicios":"≤ 22","sobre":"≤ 22","resenas":"≤ 30","faq":"≤ 24","contacto":"≤ 22","galeria":"≤ 22"},"sobre":"la historia real del brief, pulida, ≤ 380 caracteres, sin agregar datos"'}}`;
+Responde SOLO JSON: {${sinDescripcion.length ? '"descripciones":{"nombre exacto del servicio":"≤ 90 caracteres"},' : ''}"variantes":[{"titular":"≤ 55 caracteres","subtitulo":"≤ 120 caracteres","cta":"≤ 22 caracteres, abre WhatsApp","foto":"F#"} ×${nVar}],"info":["3 datos cortos y reales del brief (≤ 30 caracteres) p. ej. modalidad, entrega${ubic ? ', zona' : ''}"],"diapositivas":[{"tipo":"diferenciador|oferta|prueba|vision","titular":"3 a 8 palabras, ≤ 50 caracteres","apoyo":"≤ 90 caracteres o vacío","cta":"≤ 22 caracteres o vacío","foto":"F#"}],"destacados":"título ≤ 22","categorias":"título ≤ 22","visita":"título ≤ 22"${menu ? '' : ',"secciones":{"trabajo":"≤ 22","servicios":"≤ 22","sobre":"≤ 22","resenas":"≤ 30","faq":"≤ 24","contacto":"≤ 22","galeria":"≤ 22"},"sobre":"la historia real del brief, pulida, ≤ 380 caracteres, sin agregar datos"'}}`;
   // JSON mal formado (23-nov-2026, Intiviso Lab: una comilla sin escapar tumbó las opciones y Ari siguió sin mandarlas):
   // se reintenta hasta 2 veces más, con más espacio y pidiendo JSON válido.
   let d = null; let ultimoError = null;
@@ -267,6 +286,8 @@ Responde SOLO JSON: {${sinDescripcion.length ? '"descripciones":{"nombre exacto 
   d.variantes = (d.variantes || []).map((v) => ({ titular: limpio(v.titular), subtitulo: limpio(v.subtitulo), cta: limpio(v.cta), foto_url: urlDe(v.foto) }));
   d.diapositivas = (Array.isArray(d.diapositivas) ? d.diapositivas : []).map((x) => ({ tipo: limpio(x?.tipo), titular: limpio(x?.titular), apoyo: limpio(x?.apoyo), cta: limpio(x?.cta), foto_url: urlDe(x?.foto) })).filter((x) => x.titular && x.titular.length <= 60).slice(0, 4);
   if (d.sobre) d.sobre = limpio(d.sobre);
+  // Red de seguridad: sin ubicación en el brief, ningún dato corto puede nombrar un lugar (el modelo a veces la inventa).
+  if (!ubic && Array.isArray(d.info)) d.info = d.info.map(limpio).filter((x) => x && !MENCIONA_LUGAR.test(x));
   if (d.descripciones && typeof d.descripciones === 'object') d.descripciones = Object.fromEntries(Object.entries(d.descripciones).filter(([k, v]) => sinDescripcion.includes(k) && typeof v === 'string' && v.trim()).map(([k, v]) => [k, limpio(v)])); else delete d.descripciones;
   // Con mapa nuevo los nombres de las secciones son los del giro; en textos.secciones solo quedan los que pida el cliente.
   if (mapa && !esLegado(mapa)) delete d.secciones;
