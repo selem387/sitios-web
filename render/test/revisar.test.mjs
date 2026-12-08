@@ -32,6 +32,13 @@ test('detecta foto en la barra, portada a media columna y botones encimados en c
   assert.ok(tiene(p, /^botones encimados: "Ordena ya" con "Ver menú"/), p.join(' | '));
 });
 
+test('portada dentro de la columna del sitio (con márgenes) y botones pegados en escalera, como salió en producción', async () => {
+  const p = await revisar(`<header class="barra"><b>Logo</b></header><main><div style="padding:0 20px"><section class="hero"><div style="width:57%"><h1>Milanesa napolitana auténtica</h1><p>Cubierta con salsa de tomate, queso derretido y tomate fresco.</p>
+<div><a class="btn" style="display:inline-block;padding:14px 22px;background:#046;color:#fff;border-radius:40px">Ordena ya</a><a style="display:inline-block;margin-left:16px;padding:10px 20px;border:2px solid #046;border-radius:40px">Ver menú</a></div></div></section></div></main>`);
+  assert.ok(tiene(p, /^en celular el texto de la sección #hero usa solo/), p.join(' | '));
+  assert.ok(tiene(p, /^botones encimados o en escalera/), p.join(' | '));
+});
+
 test('una página bien hecha no dispara ninguno de los tres (ni una rejilla de tarjetas a dos columnas)', async () => {
   const p = await revisar(BIEN);
   assert.ok(!tiene(p, /barra de navegación|en celular el texto|botones encimados/), p.join(' | '));

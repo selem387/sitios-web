@@ -17,5 +17,5 @@ test('análisis guardados con logo desbordado se rehacen una vez', () => {
   assert.equal(logoDesbordado({ tipo: 'menu', logo: { url: 'x' }, logo_v: 5, logo_caja: { x: 0, y: 0, w: 1, h: 1 } }), true);
   assert.equal(logoDesbordado({ tipo: 'menu', logo: { url: 'x' }, logo_v: LOGO_V, logo_caja: { x: 0, y: 0, w: 1, h: 1 } }), false);
   assert.equal(logoDesbordado({ tipo: 'logo', logo: { url: 'x' }, logo_v: 5, logo_caja: { x: 0, y: 0, w: 1, h: 1 } }), false);
-  assert.equal(logoDesbordado({ tipo: 'menu', logo: { url: 'x' }, logo_v: 5, logo_caja: { x: .1, y: .1, w: .5, h: .2 } }), false);
+  assert.equal(logoDesbordado({ tipo: 'menu', logo: { url: 'x' }, logo_v: 6, logo_caja: { x: .1, y: .1, w: .5, h: .2 } }), true); // recorte viejo: se rehace
 });

@@ -70,13 +70,20 @@ export async function revisarPagina(page) {
         const r1 = x.getBoundingClientRect(), r2 = y.getBoundingClientRect();
         const iw = Math.min(r1.right, r2.right) - Math.max(r1.left, r2.left), ih = Math.min(r1.bottom, r2.bottom) - Math.max(r1.top, r2.top);
         if (iw > 2 && ih > 2) { prob.push(`botones encimados: "${x.textContent.trim().slice(0, 25)}" con "${y.textContent.trim().slice(0, 25)}"`); break encimados; }
+        // Pegados o en escalera (7-dic-2026, La Tranquera en celular): dos botones hermanos uno debajo del otro sin
+        // separación (menos de 8 px) o con el de abajo corrido hacia un lado (más de 6 px) se ven encimados.
+        if (x.parentElement === y.parentElement && iw > 2) {
+          const [ar, ab] = r1.top <= r2.top ? [r1, r2] : [r2, r1];
+          const hueco = ab.top - ar.bottom, corrido = Math.abs(ab.left - ar.left), centrados = Math.abs((ab.left + ab.right) - (ar.left + ar.right)) < 8;
+          if (hueco > -3 && hueco < 40 && (hueco < 8 || (corrido > 6 && !centrados))) { prob.push(`botones encimados o en escalera: "${x.textContent.trim().slice(0, 25)}" con "${y.textContent.trim().slice(0, 25)}" (separación ${Math.round(hueco)}px, corrido ${Math.round(corrido)}px)`); break encimados; }
+        }
       }
     }
     // b) En celular, el texto de una sección debe usar el ancho de la pantalla (regla dura del 10 y 13-nov-2026):
     //    si todos sus textos terminan antes del 75% del ancho, la sección quedó en media columna.
     if (W <= 500) {
       for (const sec of document.querySelectorAll('main > section, main > .hero, header.hero, .hero, main section')) {
-        if (!visible(sec) || sec.getBoundingClientRect().width < W * 0.9) continue;
+        if (!visible(sec) || sec.getBoundingClientRect().width < W * 0.8) continue; // 0.8: la sección va dentro de la columna con márgenes
         const bloques = Array.from(sec.querySelectorAll('h1,h2,h3,p')).filter((e) => visible(e) && (e.textContent || '').trim().length > 8 && !e.closest('.etq,.wa,footer,nav,.sl,[aria-hidden="true"]'))
           .map((e) => e.getBoundingClientRect()).filter((r) => r.left >= -1 && r.right <= W + 1 && r.width > 40);
         if (bloques.length < 2) continue;

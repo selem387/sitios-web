@@ -520,15 +520,18 @@ async function ampliarHastaFondo(original, a, W, H) {
   return { left, top, width: Math.min(W - left, Math.ceil((x1 - x0 + 1) / esc)), height: Math.min(H - top, Math.ceil((y1 - y0 + 1) / esc)) };
 }
 
-export const LOGO_V = 6;
-/** Caja ampliada del logo, o null si se desbordó: más de 3 veces el área que marcó el modelo o más de 45% de la imagen. */
+export const LOGO_V = 7;
+/** Caja ampliada del logo, o null si se desbordó: más de 3 veces el área que marcó el modelo, más de 45% de la imagen, o
+ * creció de más hacia un lado (7-dic-2026, caso La Tranquera: el logo venía en una foto de su menú y la ampliación cruzó
+ * por los renglones de texto hasta tragarse la foto de un postre; ese recorte salió como logo en la barra). El nombre o
+ * el lema que el modelo dejó fuera caben en 1.5 veces el ancho y 2 veces el alto. */
 export function logoAcotado(lb, modelo, W, H) {
   if (!lb || !modelo) return lb;
   const a = lb.width * lb.height, m = modelo.width * modelo.height;
-  return a > m * 3 || a > W * H * 0.45 ? null : lb;
+  return a > m * 3 || a > W * H * 0.45 || lb.width > modelo.width * 1.5 || lb.height > modelo.height * 2 ? null : lb;
 }
-/** Análisis con un logo desbordado guardado antes de LOGO_V 6: hay que rehacerlo. */
-export const logoDesbordado = (an = {}) => !!(an.logo && an.tipo !== 'logo' && an.logo_v !== LOGO_V && an.logo_caja && an.logo_caja.w * an.logo_caja.h > 0.45);
+/** Logo recortado de otra imagen (menú, flyer, foto) con una versión anterior del recorte: hay que rehacerlo. */
+export const logoDesbordado = (an = {}) => !!(an.logo && an.tipo !== 'logo' && an.logo_v !== LOGO_V && an.logo_caja);
 
 /** Imagen que en realidad es el logo (con o sin lema, sobre cualquier fondo): sin personas y el logo cubre ≥ 35%. */
 export function esVersionLogo(r = {}) {
