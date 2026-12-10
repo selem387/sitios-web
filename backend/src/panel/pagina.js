@@ -37,6 +37,9 @@ button{font:inherit;font-weight:650;border-radius:999px;border:1px solid transpa
 .login{max-width:420px;margin:8vh auto 0}.login p{color:var(--soft);margin-top:8px}.login .btn,.login .sec2{width:100%;margin-top:14px}
 .o{display:flex;align-items:center;gap:12px;color:var(--soft);margin:20px 0 4px;font-size:14px}.o::before,.o::after{content:"";flex:1;border-top:1px solid var(--bor)}
 .g{display:flex;align-items:center;justify-content:center;gap:10px;text-decoration:none;color:var(--fg);border:1px solid var(--bor);border-radius:999px;min-height:48px;font-weight:650;margin-top:10px;background:var(--card)}
+.pf{display:flex;align-items:center;gap:12px;margin-top:12px;flex-wrap:wrap}.pf img{width:72px;height:72px;object-fit:cover;border-radius:10px;border:1px solid var(--bor);background:#fff}.pf .sin{width:72px;height:72px;border-radius:10px;border:1px dashed var(--bor);display:grid;place-items:center;color:var(--soft);font-size:12px;text-align:center}
+.elige{display:grid;grid-template-columns:repeat(auto-fill,minmax(92px,1fr));gap:8px;margin-top:10px;max-height:320px;overflow:auto;padding:4px}.elige button{padding:0;border-radius:10px;overflow:hidden;border:2px solid var(--bor);background:#fff;min-height:0}.elige button[aria-pressed=true]{border-color:var(--p)}.elige img{width:100%;aspect-ratio:1;object-fit:cover;display:block}
+.txt-de{font-size:13px;color:var(--soft);margin-top:14px}.nota{background:var(--bg);border:1px solid var(--bor);border-radius:10px;padding:10px 12px;font-size:14px;color:var(--soft);margin-top:10px}
 .oculto{display:none!important}.ayuda{color:var(--soft);font-size:14px;margin-top:6px}
 @media (prefers-reduced-motion:reduce){*{transition:none!important}}
 </style></head><body>
@@ -87,9 +90,21 @@ $('#salir').onclick=function(){api('POST','/salir',{}).finally(function(){locati
 if(/error=google/.test(location.search))aviso($('#m-acceso'),'No se pudo entrar con Google. Pide un código a tu correo.',false);
 
 /* ---------- Editor ---------- */
-var C={},FOTOS=[];
+var C={},FOTOS=[],FP=[],TX=[],RC=[];
 var TIPOS={logo:'Logo',foto_local:'Tu local o espacio',foto_trabajo:'Tu trabajo',foto_producto:'Producto',foto_equipo:'Tu equipo',foto_fundador:'Tú',menu:'Menú',catalogo:'Catálogo'};
+function fotoPlatillo(val,on){var box=el('div');function pinta(){box.innerHTML='';var f=el('div',{class:'pf'});
+  f.appendChild(val&&val.url?el('img',{src:val.img||val.url,alt:'Foto del platillo',loading:'lazy'}):el('span',{class:'sin',text:'Sin foto'}));
+  var b1=el('button',{type:'button',class:'sec2 mini'},[val&&val.url?'Cambiar foto':'Ponerle foto']);var b2=val&&val.url?el('button',{type:'button',class:'sec2 mini'},['Quitar foto']):null;
+  f.appendChild(b1);if(b2){b2.onclick=function(){val=null;on(null);pinta()};f.appendChild(b2)}box.appendChild(f);
+  b1.onclick=function(){if(box.querySelector('.elige'))return;var g=el('div',{class:'elige',role:'group','aria-label':'Elige una foto'});
+   FP.forEach(function(x){var bt=el('button',{type:'button','aria-pressed':String(!!(val&&val.url===x.url)),title:x.nombre||'Foto'},[el('img',{src:x.img||x.url,alt:x.nombre||'Foto',loading:'lazy'})]);bt.onclick=function(){val={url:x.url,img:x.img,ancho:x.ancho,alto:x.alto,recortado:x.recortado};on(val);pinta()};g.appendChild(bt)});
+   var arch=el('input',{type:'file',accept:'image/jpeg,image/png,image/webp'});var m=el('span',{class:'msg',role:'status'});var sb=el('button',{type:'button',class:'sec2 mini'},['Subir foto nueva']);
+   sb.onclick=function(){if(!arch.files[0]){aviso(m,'Elige una foto primero',false);return}var fd=new FormData();fd.append('archivo',arch.files[0]);fd.append('tipo','foto_producto');sb.disabled=true;m.textContent='Subiendo… puede tardar unos segundos';m.className='msg';
+    api('POST','/fotos',undefined,fd).then(function(r){FOTOS=r.fotos;if(r.foto){FP.unshift({url:r.foto.url,img:r.foto.img,ancho:r.foto.ancho,alto:r.foto.alto,recortado:r.foto.recortado,nombre:''});val=r.foto;on(val);pinta()}}).catch(function(e){aviso(m,e.message,false)}).finally(function(){sb.disabled=false})};
+   box.appendChild(g);box.appendChild(el('div',{class:'subir'},[el('label',{text:'O sube una foto nueva'}),arch,sb,m]))}}
+ pinta();return box}
 function campo(def,val,on){var id='c'+Math.random().toString(36).slice(2,9);var inp;
+ if(def.t==='foto')return fotoPlatillo(val,on);
  if(def.t==='check'){inp=el('input',{type:'checkbox',id:id});inp.checked=!!val;inp.onchange=function(){on(inp.checked)};return el('label',{class:'check',for:id},[inp,def.l])}
  inp=def.t==='area'?el('textarea',{id:id}):el('input',{type:def.t||'text',id:id});inp.value=val==null?'':val;if(def.ph)inp.placeholder=def.ph;if(def.max)inp.maxLength=def.max;if(def.im)inp.inputMode=def.im;
  inp.oninput=function(){on(inp.value)};return el('div',null,[el('label',{for:id},[def.l,def.op?el('span',{class:'op',text:' (opcional)'}):null]),inp])}
@@ -104,13 +119,15 @@ function seccion(id,titulo,sub,construir,guardar){var cuerpo=el('div',{class:'cu
  return el('details',{class:'card',id:'s-'+id},[el('summary',null,[el('span',{class:'sumtxt'},[titulo,sub?el('small',{text:sub}):null])]),cuerpo])}
 
 function pintar(){var S=$('#secciones');S.innerHTML='';var k=C;
+ var ng={nombre:(k.negocio||{}).nombre||''};S.appendChild(seccion('negocio','Nombre de tu negocio','Como aparece en toda tu página',function(c){c.appendChild(campo({l:'Nombre',max:120},ng.nombre,function(v){ng.nombre=v}))},function(){return ng}));
  if(k.es_inmobiliaria)S.appendChild(propiedadesSec());
  if(k.es_menu)S.appendChild(qrSec());
- if(k.es_menu){var ms=JSON.parse(JSON.stringify(k.menu.secciones||[]));S.appendChild(seccion('menu','Menú y precios','Secciones, platillos y bebidas',function(c){var cont=el('div');c.appendChild(cont);
+ if(k.es_menu){var ms=JSON.parse(JSON.stringify(k.menu.secciones||[]));S.appendChild(seccion('menu','Menú, precios y fotos','Platillos, bebidas, sus fotos y "Lo más pedido"',function(c){var cont=el('div');c.appendChild(cont);
    function pinta(){cont.innerHTML='';ms.forEach(function(s,i){var f=el('div',{class:'fila'});f.appendChild(campo({l:'Nombre de la sección',ph:'Ej. Bebidas calientes'},s.seccion,function(v){s.seccion=v}));var it=el('div');f.appendChild(it);
-     listaEd(it,s.items,[{k:'nombre',l:'Nombre'},{k:'precio',l:'Precio',ph:'$55',op:1},{k:'descripcion',l:'Descripción',op:1}],function(){return{nombre:'',precio:'',descripcion:''}},'platillo');
+     if(s.solo_destacados)f.appendChild(el('p',{class:'nota',text:'Estos platillos solo salen en "Lo más pedido" con su foto, no en el menú escrito. Puedes cambiarles nombre, precio y foto, quitarlos o pasarlos al menú agregándolos en otra sección.'}));
+     listaEd(it,s.items,[{k:'nombre',l:'Nombre'},{k:'precio',l:'Precio',ph:'$55',op:1},{k:'descripcion',l:'Descripción',op:1},{k:'foto',l:'Foto',t:'foto'},{k:'destacado',l:'Destacar en "Lo más pedido" (necesita foto)',t:'check'}],function(){return{nombre:'',precio:'',descripcion:'',foto:null,destacado:false}},'platillo');
      var rm=el('button',{type:'button',class:'sec2 mini'},['Quitar sección']);rm.onclick=function(){if(confirm('¿Quitar la sección '+(s.seccion||'')+'?')){ms.splice(i,1);pinta()}};f.appendChild(el('div',{class:'acc'},[rm]));cont.appendChild(f)});
-     var add=el('button',{type:'button',class:'sec2 mini'},['+ Agregar sección']);add.onclick=function(){ms.push({seccion:'',items:[{nombre:'',precio:'',descripcion:''}]});pinta()};cont.appendChild(el('div',{class:'pie'},[add]))}pinta()},function(){return{secciones:ms}}))}
+     var add=el('button',{type:'button',class:'sec2 mini'},['+ Agregar sección']);add.onclick=function(){ms.push({seccion:'',items:[{nombre:'',precio:'',descripcion:'',foto:null,destacado:false}]});pinta()};cont.appendChild(el('div',{class:'pie'},[add]))}pinta()},function(){return{secciones:ms}}))}
  else{var of=JSON.parse(JSON.stringify(k.oferta));S.appendChild(seccion('oferta','Productos, servicios y precios','Del más importante al menos importante',function(c){c.appendChild(campo({t:'check',l:'Mostrar precios en mi página'},of.mostrar_precios,function(v){of.mostrar_precios=v}));var cont=el('div');c.appendChild(cont);
    listaEd(cont,of.items,[{k:'grupo',l:'Categoría',ph:'Ej. Sesiones de maternidad',op:1},{k:'nombre',l:'Nombre'},{k:'descripcion_corta',l:'Descripción (cada renglón que empiece con - se muestra como lista)',t:'area',op:1,max:1500},{k:'precio_o_rango',l:'Precio',ph:'$1,200 o desde $800',op:1},{k:'destacado',l:'Destacarlo',t:'check'}],function(){return{grupo:'',nombre:'',descripcion_corta:'',precio_o_rango:'',destacado:false}},'producto o servicio')},function(){return of}))}
  var pr={texto:k.promocion.texto};S.appendChild(seccion('promocion','Promoción','Se muestra arriba en tu página; déjala vacía para quitarla',function(c){c.appendChild(campo({l:'Texto de la promoción',ph:'Ej. 2x1 en cafés de lunes a miércoles',max:200,op:1},pr.texto,function(v){pr.texto=v}))},function(){return pr}));
@@ -121,7 +138,29 @@ function pintar(){var S=$('#secciones');S.innerHTML='';var k=C;
  var po=JSON.parse(JSON.stringify(k.portada));S.appendChild(seccion('portada','Textos de la primera pantalla','Lo primero que ve la gente',function(c){c.appendChild(campo({l:'Título',max:160},po.titular,function(v){po.titular=v}));c.appendChild(campo({l:'Frase debajo del título',t:'area',max:600},po.subtitulo,function(v){po.subtitulo=v}));c.appendChild(campo({l:'Texto del botón',max:30,ph:'Escríbeme por WhatsApp'},po.cta,function(v){po.cta=v}))},function(){return po}));
  var hi={texto:k.historia.texto};S.appendChild(seccion('historia','Tu historia','Quién eres y cómo empezó tu negocio',function(c){c.appendChild(campo({l:'Historia',t:'area',max:1200},hi.texto,function(v){hi.texto=v}))},function(){return hi}));
  var fq=JSON.parse(JSON.stringify(k.faq));S.appendChild(seccion('faq','Preguntas frecuentes',null,function(c){var cont=el('div');c.appendChild(cont);listaEd(cont,fq.items,[{k:'pregunta',l:'Pregunta'},{k:'respuesta',l:'Respuesta',t:'area'}],function(){return{pregunta:'',respuesta:''}},'pregunta')},function(){return fq}));
- var ts=JSON.parse(JSON.stringify(k.testimonios));S.appendChild(seccion('testimonios','Lo que dicen tus clientes',null,function(c){var cont=el('div');c.appendChild(cont);listaEd(cont,ts.items,[{k:'texto',l:'Comentario',t:'area'},{k:'nombre',l:'Nombre',op:1},{k:'fuente',l:'Dónde lo dijo',op:1,ph:'Google, Facebook…'}],function(){return{texto:'',nombre:'',fuente:''}},'comentario')},function(){return ts}))}
+ var ts=JSON.parse(JSON.stringify(k.testimonios));S.appendChild(seccion('testimonios','Lo que dicen tus clientes',null,function(c){var cont=el('div');c.appendChild(cont);listaEd(cont,ts.items,[{k:'texto',l:'Comentario',t:'area'},{k:'nombre',l:'Nombre',op:1},{k:'fuente',l:'Dónde lo dijo',op:1,ph:'Google, Facebook…'}],function(){return{texto:'',nombre:'',fuente:''}},'comentario')},function(){return ts}));
+ if(!k.es_menu&&RC.length)S.appendChild(recortesSec());
+ if(TX.length)S.appendChild(textosSec())}
+
+function textosSec(){var cam={};((C.textos||{}).items||[]).forEach(function(x){cam[x.de]=x.a});var cuerpo=el('div',{class:'cuerpo'});
+ cuerpo.appendChild(el('p',{class:'ayuda',text:'Botones, títulos y frases de tu página. Escribe cómo quieres que diga cada uno; si lo dejas vacío, ese texto ya no aparece.'}));
+ TX.forEach(function(x){var v=cam.hasOwnProperty(x.de)?cam[x.de]:x.de;var id='t'+Math.random().toString(36).slice(2,9);var inp=el(x.de.length>70?'textarea':'input',x.de.length>70?{id:id}:{type:'text',id:id});inp.value=v;inp.oninput=function(){cam[x.de]=inp.value};
+  cuerpo.appendChild(el('p',{class:'txt-de',text:'Hoy dice: '+x.de}));cuerpo.appendChild(el('label',{for:id,class:'oculto',text:'Nuevo texto para: '+x.de}));cuerpo.appendChild(inp)});
+ var msg=el('span',{class:'msg',role:'status','aria-live':'polite'});var b=el('button',{type:'button',class:'btn'},['Guardar']);
+ b.onclick=function(){var items=Object.keys(cam).filter(function(de){return cam[de]!==de}).map(function(de){return{de:de,a:cam[de]}});b.disabled=true;msg.textContent='Guardando…';msg.className='msg';
+  api('PUT','/contenido/textos',{items:items}).then(function(r){C.textos=r.contenido;aviso(msg,'Guardado. Ya se ve en tu página.',true)}).catch(function(e){aviso(msg,e.message,false)}).finally(function(){b.disabled=false})};
+ cuerpo.appendChild(el('div',{class:'pie'},[b,msg]));
+ return el('details',{class:'card',id:'s-textos'},[el('summary',null,[el('span',{class:'sumtxt'},['Otros textos de tu página',el('small',{text:'Botones, títulos y frases'})])]),cuerpo])}
+
+function recortesSec(){var info={};((C.fotos_info||{}).items||[]).forEach(function(x){info[x.url]={nombre:x.nombre||'',oculta:!!x.oculta}});var cuerpo=el('div',{class:'cuerpo'});var grid=el('div',{class:'fotos'});
+ cuerpo.appendChild(el('p',{class:'ayuda',text:'Fotos que se recortaron de tu menú o tus anuncios. Cámbiales el nombre que aparece en tu página u ocúltalas.'}));
+ RC.forEach(function(f){var x=info[f.url]||(info[f.url]={nombre:'',oculta:false});var c=el('div',{class:'foto'+(x.oculta?' off':'')});c.appendChild(el('img',{src:f.img||f.url,alt:f.nombre||'Foto',loading:'lazy'}));
+  var acc=el('div',{class:'acc'});acc.appendChild(campo({l:'Nombre',max:90},x.nombre||f.nombre,function(v){x.nombre=v}));var t=el('button',{type:'button',class:'sec2 mini'},[x.oculta?'Mostrar':'Ocultar']);t.onclick=function(){x.oculta=!x.oculta;c.classList.toggle('off',x.oculta);t.textContent=x.oculta?'Mostrar':'Ocultar'};acc.appendChild(t);c.appendChild(acc);grid.appendChild(c)});
+ cuerpo.appendChild(grid);var msg=el('span',{class:'msg',role:'status','aria-live':'polite'});var b=el('button',{type:'button',class:'btn'},['Guardar']);
+ b.onclick=function(){var items=RC.map(function(f){var x=info[f.url];return{url:f.url,nombre:x.nombre&&x.nombre!==f.nombre?x.nombre:'',oculta:!!x.oculta}}).filter(function(x){return x.nombre||x.oculta});b.disabled=true;msg.textContent='Guardando…';msg.className='msg';
+  api('PUT','/contenido/fotos_info',{items:items}).then(function(r){C.fotos_info=r.contenido;aviso(msg,'Guardado. Ya se ve en tu página.',true)}).catch(function(e){aviso(msg,e.message,false)}).finally(function(){b.disabled=false})};
+ cuerpo.appendChild(el('div',{class:'pie'},[b,msg]));
+ return el('details',{class:'card',id:'s-recortes'},[el('summary',null,[el('span',{class:'sumtxt'},['Fotos recortadas',el('small',{text:'Nombre y visibilidad'})])]),cuerpo])}
 
 function fotosSec(){var cuerpo=el('div',{class:'cuerpo'});var grid=el('div',{class:'fotos'});var msg=el('p',{class:'msg',role:'status',"aria-live":'polite'});
  function pinta(){grid.innerHTML='';FOTOS.forEach(function(f){var c=el('div',{class:'foto'+(f.usar?'':' off')+(f.tipo==='logo'?' es-logo':'')});c.appendChild(el('img',{src:f.url,alt:f.descripcion||TIPOS[f.tipo]||'Foto',loading:'lazy'}));
@@ -215,7 +254,7 @@ function propiedadesSec(){var cuerpo=el('div',{class:'cuerpo'});var lista=el('di
  cuerpo.appendChild(el('p',{class:'ayuda',text:'Tus casas, departamentos y terrenos. Las disponibles y apartadas se ven en tu página, cada una con su propia ficha.'}));cuerpo.appendChild(redesBox);cuerpo.appendChild(lista);cuerpo.appendChild(msg);cargarP();
  return el('details',{class:'card',id:'s-propiedades',open:'open'},[el('summary',null,[el('span',{class:'sumtxt'},['Propiedades',el('small',{text:'Agrega, edita y publica en tus redes'})])]),cuerpo])}
 
-function cargar(){return api('GET','/contenido').then(function(r){C=r.contenido;FOTOS=r.fotos;$('#ver').href=r.sitio;$('#acceso').classList.add('oculto');$('#panel').classList.remove('oculto');pintar();history.replaceState(null,'',BASE+'/admin')})}
+function cargar(){return api('GET','/contenido').then(function(r){C=r.contenido;FOTOS=r.fotos;FP=r.fotos_platillo||[];TX=r.textos||[];RC=r.recortes||[];$('#ver').href=r.sitio;$('#acceso').classList.add('oculto');$('#panel').classList.remove('oculto');pintar();history.replaceState(null,'',BASE+'/admin')})}
 if(/error=llave/.test(location.search))aviso($('#m-acceso'),'Esa liga ya no es válida. Pídele a tu asistente la liga para administrar tu página.',false);
 api('GET','/yo').then(function(r){if(r.sesion)return cargar();$('#pista').textContent=r.pista?'Entra con el correo que diste al crear tu página ('+r.pista+').':'Entra con la liga para administrar tu página que te mandé por el chat.';mostrarAcceso()}).catch(function(){mostrarAcceso()});
 })();

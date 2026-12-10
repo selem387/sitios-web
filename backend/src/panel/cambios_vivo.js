@@ -13,6 +13,7 @@ import { config } from '../config.js';
 import { SECCIONES, urlBase, limpiarSeccion, contenidoActual, disenoElegido, renderSitio, invalidar, porId, conDisenoActivo, letraActiva, versionesDe, urlVersion } from './sitios.js';
 import { separarPrecio } from './reinterpretar.js';
 import { validarEdiciones } from './ediciones.js';
+import { conservarFotosMenu, editaContenido, textosVisibles, normal, esMenuV2 } from './contenido_extra.js';
 import { validarEstructura, textoDe } from './estructura.js';
 import { opcionesNuevasPendientes, adoptarOpcionNueva, restaurarBrief } from './rediseno.js';
 import { CLASE_MINUS, CLASE_MAYUS } from '../generador/opciones/letras.js';
@@ -87,9 +88,14 @@ QUÉ PUEDES HACER
 - Acomodo y diseño (poner cosas en una fila, usar todo el ancho, columnas, tamaños, espacios, separadores, alinear, cambiar cómo se ven tarjetas o secciones, letra más grande, etc.): escribe reglas en "css" usando las clases e ids reales de HTML ACTUAL (sección por id: #servicios, #resenas, #sobre, #trabajo, #faq, #contacto…). "css" es la hoja completa propia del sitio: conserva las reglas de CSS PROPIO ACTUAL que sigan vigentes. Usa las variables del tema (var(--p), var(--fg), var(--bor), var(--card), var(--soft)…) para no salirte de la paleta. Piensa en celular primero: lo de pantallas anchas va en @media (min-width:900px). Nunca deformes fotos (si cambias tamaño de imágenes usa object-fit:cover o height:auto) ni ocultes material del cliente que no pidió quitar. Pon en "verificar" los selectores de las secciones que cambias.
 - Estructura ("estructura", completa como debe quedar): para QUITAR una sección usa siempre estructura.ocultas (quita también su liga del menú; nunca con CSS). Ocultar secciones, reordenarlas, agregar secciones nuevas (extras, con su HTML interior usando las clases del tema), rehacer la portada, el encabezado o el pie (reemplazos) y cambiar el menú. Las secciones que el dueño edita en su panel (servicios, menu, faq, resenas, sobre, contacto, propiedades, trabajo, promocion) no se reescriben a mano: su contenido se cambia en "secciones" y su aspecto con CSS. En HTML nuevo usa solo imágenes de FOTOS (su URL) o que ya estén en la página, y solo textos que escribió el cliente o que ya están en la página; nada de scripts ni formularios. Para mapas o videos usa <iframe> de Google Maps o YouTube.
 - Cambiar todo el diseño por otra de sus propuestas: "propuesta" con la letra. Si elige una opción (por letra, por nombre o mandando un enlace que termina en /A … /F), es esto: pon solo "propuesta" y NO intentes imitarla con CSS ni preguntes; si el enlace es de otra prueba, usa su letra final. Cambiar la letra: "fuentes" con familias de Google Fonts poco comunes y acordes a su estilo (nunca Arial, Roboto, Open Sans, Montserrat, Poppins, Lato ni Inter).
-- EDICIÓN LIBRE DEL HTML ("ediciones_html", 4-dic-2026): puedes cambiar CUALQUIER cosa de la página editando su HTML directamente: títulos y textos que no están en CONTENIDO ACTUAL, ligas del menú, mover o reacomodar fotos y bloques, quitar o agregar elementos, clases, estilos en línea. Copia "buscar" EXACTO de HTML ACTUAL (incluye suficiente para que sea único; no incluyas <svg>, que viene abreviado) y escribe en "reemplazar" cómo debe quedar. Nada de <script>, formularios ni atributos on…=.
-- Datos que el dueño edita en su panel (servicios/paquetes, preguntas, reseñas, contacto, "sobre", menú del restaurante, promociones): cámbialos en "secciones" para que su panel siga al día. Todo lo demás (acomodo, títulos de plantillas, fotos de lugar, lo que no cabe en las otras herramientas) hazlo con "ediciones_html" o "css". Nunca contestes que no se puede algo que se resuelve editando el HTML.
-- Elige la herramienta más simple que cumpla exactamente lo pedido: secciones (contenido) → CSS (aspecto) → ediciones_html (cualquier otra cosa) → estructura.
+- TODO EL CONTENIDO VA EN "secciones" (9-dic-2026): cualquier texto, nombre, precio, descripción o foto que se ve en la página se guarda en la base para que el dueño lo vea y lo cambie en su panel. Nunca cambies ni quites un texto existente con ediciones_html (se rechaza).
+  - Nombre del negocio: secciones.negocio = {nombre}.
+  - Menú del restaurante (secciones.menu, completo): cada platillo {nombre, precio, descripcion, foto, destacado, orden}. "Lo más pedido" muestra los platillos con destacado=true y foto. Para poner, cambiar o quitar la foto de un platillo usa foto = {url, img, ancho, alto, recortado} copiada de otro platillo de CONTENIDO ACTUAL o {url} de una foto de FOTOS, o null. Conserva foto, destacado y orden de los platillos que no cambian. La sección con solo_destacados=true no sale en el menú escrito: son platillos que solo aparecen en "Lo más pedido".
+  - Nombre que se muestra de una foto recortada (de un menú o flyer): secciones.fotos_info = {items:[{url, nombre, oculta}]} (completa).
+  - Textos fijos de la plantilla (botones, etiquetas, frases y títulos que no están en otra sección): secciones.textos = {items:[{de, a}]} (completa: los que ya tiene más el nuevo). "de" es el texto EXACTO como lo arma la plantilla: si ya se había cambiado antes, usa el mismo "de" que aparece en CONTENIDO ACTUAL y cambia solo "a". "a" vacío = ese texto deja de aparecer.
+- EDICIÓN LIBRE DEL HTML ("ediciones_html", 4-dic-2026): SOLO para diseño y acomodo: mover o reacomodar fotos y bloques, envolver elementos, clases, estilos en línea, ligas del menú. Los textos que ya están en la página deben quedar iguales (puedes agregar elementos nuevos con texto que escribió el cliente). Copia "buscar" EXACTO de HTML ACTUAL (incluye suficiente para que sea único; no incluyas <svg>, que viene abreviado) y escribe en "reemplazar" cómo debe quedar. Nada de <script>, formularios ni atributos on…=.
+- Nunca contestes que no se puede algo que se resuelve con secciones, CSS, ediciones_html o estructura.
+- Elige la herramienta más simple que cumpla exactamente lo pedido: secciones (contenido) → CSS (aspecto) → ediciones_html (acomodo) → estructura.
 - Si de verdad no hay forma (p. ej. cobrar en línea, una página aparte con su propia dirección, una sección que no existe): esa parte va en no_pude.
 - SIEMPRE haz todo lo que sí se pueda del pedido (accion=editar) y deja en no_pude solo lo que no. accion=no_se_puede únicamente si NADA de lo pedido es posible.
 - resumen_cliente: simple y cálido, sin tecnicismos.
@@ -138,8 +144,9 @@ async function estadoActual(e, sv) {
   const todos = await db.assetsDe(e.id);
   const fotos = todos.filter((a) => a.url && a.tipo !== 'referencia' && (/^foto_|logo|imagen/.test(a.tipo) || /^image\//.test(a.mime || '')));
   const referencias = todos.filter((a) => a.url && a.tipo === 'referencia');
-  let html = '', htmlCompleto = '';
+  let html = '', htmlCompleto = '', htmlBase = '';
   try { html = await renderSitio(sv, { previa: true }); htmlCompleto = html; } catch { /* sin html */ }
+  try { htmlBase = await renderSitio(sv, { previa: true, sinTextos: true }); } catch { /* sin html */ }
   html = html.replace(/<script[\s\S]*?<\/script>/g, '').replace(/<svg[\s\S]*?<\/svg>/g, '<svg/>').replace(/<style id="ajustes">[\s\S]*?<\/style>/, '').slice(0, 160000);
   const dz = sv.contenido?.diseno || {};
   // Si le mandamos opciones nuevas y aún no elige, la letra que diga es de esas (y ninguna es "la actual").
@@ -148,7 +155,7 @@ async function estadoActual(e, sv) {
   const propuestas = (prop.opciones || []).map((o) => ({ letra: o.letra || o.etiqueta, nombre: o.nombre, tipografia: o.tipografia, url: o.url, nueva: !!nuevas }));
   const propuesta = nuevas ? null : (dz.propuesta || prop.elegido);
   const fuentes = dz.fuentes || propuestas.find((o) => o.letra === propuesta)?.tipografia || (e.brief?.marca?.propuestas?.opciones || []).find((o) => (o.letra || o.etiqueta) === (dz.propuesta || e.brief?.marca?.propuestas?.elegido))?.tipografia || null;
-  return { ediciones: Array.isArray(dz.ediciones) ? dz.ediciones : [], contenido, paleta, fotos, referencias, css: dz.css || '', estructura: dz.estructura || null, propuestas, propuesta, fuentes, html, htmlCompleto: htmlCompleto || html };
+  return { ediciones: Array.isArray(dz.ediciones) ? dz.ediciones : [], contenido, paleta, fotos, referencias, css: dz.css || '', estructura: dz.estructura || null, propuestas, propuesta, fuentes, html, htmlCompleto: htmlCompleto || html, htmlBase };
 }
 
 /** CSS propio: sin importar nada externo ni scripts, tamaño acotado. Devuelve errores. */
@@ -245,8 +252,16 @@ function validar(plan, act, fuentes, pedidoTexto = '') {
   if (Array.isArray(plan.ediciones_html) && plan.ediciones_html.length) {
     const r = validarEdiciones(plan.ediciones_html, act.htmlCompleto || '');
     errores.push(...r.errores);
+    // Contenido en la base (9-dic-2026): una edición libre no puede cambiar ni quitar textos de la página.
+    r.ediciones.forEach((ed, i) => { const m = editaContenido(ed.buscar, ed.reemplazar); if (m) errores.push(`ediciones_html[${i}]: ${m}`); });
     ediciones.push(...r.ediciones);
   }
+  if (secciones.textos && act.htmlBase) {
+    const hay = new Set(textosVisibles(act.htmlBase));
+    for (const t of secciones.textos.items) if (!hay.has(normal(t.de))) errores.push(`textos: "${t.de.slice(0, 80)}" no está en la página tal como la arma la plantilla. Copia "de" exacto de HTML ACTUAL (o el "de" que ya está en CONTENIDO ACTUAL si ese texto ya se había cambiado).`);
+  }
+  // Menú sin datos de foto: cada platillo conserva su foto y destacado.
+  if (secciones.menu) conservarFotosMenu(secciones.menu, esMenuV2(act.contenido?.menu) ? act.contenido.menu : null);
   const paleta = {};
   for (const [k, v] of Object.entries(plan.paleta || {})) {
     if (!(k in act.paleta) && !COLORES.includes(k)) errores.push(`Color "${k}" no existe en la paleta`);
