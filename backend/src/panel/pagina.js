@@ -40,26 +40,30 @@ button{font:inherit;font-weight:650;border-radius:999px;border:1px solid transpa
 .pf{display:flex;align-items:center;gap:12px;margin-top:12px;flex-wrap:wrap}.pf img{width:72px;height:72px;object-fit:cover;border-radius:10px;border:1px solid var(--bor);background:#fff}.pf .sin{width:72px;height:72px;border-radius:10px;border:1px dashed var(--bor);display:grid;place-items:center;color:var(--soft);font-size:12px;text-align:center}
 .elige{display:grid;grid-template-columns:repeat(auto-fill,minmax(92px,1fr));gap:8px;margin-top:10px;max-height:320px;overflow:auto;padding:4px}.elige button{padding:0;border-radius:10px;overflow:hidden;border:2px solid var(--bor);background:#fff;min-height:0}.elige button[aria-pressed=true]{border-color:var(--p)}.elige img{width:100%;aspect-ratio:1;object-fit:cover;display:block}
 .txt-de{font-size:13px;color:var(--soft);margin-top:14px}.nota{background:var(--bg);border:1px solid var(--bor);border-radius:10px;padding:10px 12px;font-size:14px;color:var(--soft);margin-top:10px}
+.login a.tg{display:flex;align-items:center;justify-content:center;text-decoration:none;color:var(--on);min-height:52px;border-radius:999px;font-weight:700;margin-top:14px}
 .oculto{display:none!important}.ayuda{color:var(--soft);font-size:14px;margin-top:6px}
 @media (prefers-reduced-motion:reduce){*{transition:none!important}}
 </style></head><body>
 <div id="acceso" class="w oculto"><div class="login">
   <h1>Administra tu página</h1>
   <p>${esc(negocio)}</p>
-  <form id="f-correo">
-    <label for="email">Tu correo</label>
-    <input id="email" type="email" autocomplete="email" inputmode="email" required>
-    <p class="ayuda" id="pista"></p>
+  <form id="f-cel">
+    <label for="cel">Tu celular</label>
+    <input id="cel" type="tel" autocomplete="tel-national" inputmode="tel" placeholder="9991234567" required>
+    <p class="ayuda">El que diste al crear tu página o el WhatsApp de tu negocio. Te mandamos un código por Telegram.</p>
     <button class="btn" type="submit">Mandarme un código</button>
   </form>
+  <div id="f-tg" class="oculto">
+    <p>Para mandarte el código, abre nuestro bot de Telegram y toca "Compartir mi número". Ahí te llega.</p>
+    <a class="btn tg" id="tg-liga" href="#" target="_blank" rel="noopener">Abrir Telegram</a>
+  </div>
   <form id="f-codigo" class="oculto">
     <label for="codigo">Código de 6 números</label>
     <input id="codigo" type="text" inputmode="numeric" autocomplete="one-time-code" pattern="[0-9 ]{6,7}" maxlength="7" required>
-    <p class="ayuda">Te lo mandamos a tu correo. Revisa también spam o promociones. Vence en 10 minutos.</p>
+    <p class="ayuda">Te llega por Telegram. Vence en 10 minutos.</p>
     <button class="btn" type="submit">Entrar</button>
     <button class="sec2" type="button" id="otro">Mandarme otro código</button>
   </form>
-  ${google ? `<div class="o">o</div><a class="g" href="${esc(base)}/admin/google"><svg width="20" height="20" viewBox="0 0 48 48" aria-hidden="true"><path fill="#FFC107" d="M43.6 20.5H42V20H24v8h11.3C33.7 32.7 29.2 36 24 36c-6.6 0-12-5.4-12-12s5.4-12 12-12c3.1 0 5.8 1.2 7.9 3.1l5.7-5.7C34 6.1 29.3 4 24 4 12.9 4 4 12.9 4 24s8.9 20 20 20 20-8.9 20-20c0-1.3-.1-2.4-.4-3.5z"/><path fill="#FF3D00" d="m6.3 14.7 6.6 4.8C14.7 15.1 19 12 24 12c3.1 0 5.8 1.2 7.9 3.1l5.7-5.7C34 6.1 29.3 4 24 4 16.3 4 9.7 8.3 6.3 14.7z"/><path fill="#4CAF50" d="M24 44c5.2 0 9.9-2 13.4-5.2l-6.2-5.2C29.2 35.1 26.7 36 24 36c-5.2 0-9.6-3.3-11.3-7.9l-6.5 5C9.5 39.6 16.2 44 24 44z"/><path fill="#1976D2" d="M43.6 20.5H42V20H24v8h11.3c-.8 2.2-2.2 4.2-4.1 5.6l6.2 5.2C37 39.2 44 34 44 24c0-1.3-.1-2.4-.4-3.5z"/></svg>Entrar con Google</a>` : ''}
   <p class="msg" id="m-acceso" role="status" aria-live="polite"></p>
 </div></div>
 
@@ -74,20 +78,22 @@ var BASE=${JSON.stringify(base)};var API=BASE+'/admin/api';
 function $(s,r){return (r||document).querySelector(s)}
 function el(t,a,h){var e=document.createElement(t);if(a)for(var k in a){if(k==='class')e.className=a[k];else if(k==='text')e.textContent=a[k];else e.setAttribute(k,a[k])}if(h)h.forEach(function(x){if(x)e.appendChild(typeof x==='string'?document.createTextNode(x):x)});return e}
 function api(m,u,b,form){var o={method:m,headers:{'x-panel':'1'},credentials:'same-origin'};if(form){o.body=form}else if(b!==undefined){o.headers['content-type']='application/json';o.body=JSON.stringify(b)}
- return fetch(API+u,o).then(function(r){return r.json().catch(function(){return{}}).then(function(j){if(r.status===401&&u!=='/entrar'){mostrarAcceso();throw new Error(j.error||'Vuelve a entrar')}if(!r.ok)throw new Error(j.error||'No se pudo guardar');return j})})}
+ return fetch(API+u,o).then(function(r){return r.json().catch(function(){return{}}).then(function(j){if(r.status===401&&u!=='/entrar'&&u!=='/entrar-celular'){mostrarAcceso();throw new Error(j.error||'Vuelve a entrar')}if(!r.ok)throw new Error(j.error||'No se pudo guardar');return j})})}
 function aviso(n,t,ok){n.textContent=t;n.className='msg '+(ok?'ok':'bad')}
 
 /* ---------- Acceso ---------- */
-var correo='';
+var celular='';
 function mostrarAcceso(){$('#panel').classList.add('oculto');$('#acceso').classList.remove('oculto')}
-$('#f-correo').onsubmit=function(ev){ev.preventDefault();correo=$('#email').value.trim();var b=ev.target.querySelector('button');b.disabled=true;
- api('POST','/codigo',{email:correo}).then(function(){$('#f-correo').classList.add('oculto');$('#f-codigo').classList.remove('oculto');aviso($('#m-acceso'),'Si ese correo administra esta página, ya te llegó un código.',true);$('#codigo').focus()})
+function pideCodigo(){$('#f-codigo').classList.remove('oculto');$('#codigo').focus()}
+$('#f-cel').onsubmit=function(ev){ev.preventDefault();celular=$('#cel').value.trim();var b=ev.target.querySelector('button');b.disabled=true;$('#m-acceso').textContent='';
+ api('POST','/celular',{celular:celular}).then(function(r){$('#f-cel').classList.add('oculto');
+  if(r.enlazar){$('#tg-liga').href=r.enlazar;$('#f-tg').classList.remove('oculto');pideCodigo();return}
+  aviso($('#m-acceso'),'Listo: te mandamos el código por Telegram.',true);pideCodigo()})
  .catch(function(e){aviso($('#m-acceso'),e.message,false)}).finally(function(){b.disabled=false})};
-$('#otro').onclick=function(){$('#f-codigo').classList.add('oculto');$('#f-correo').classList.remove('oculto');$('#m-acceso').textContent=''};
+$('#otro').onclick=function(){$('#f-codigo').classList.add('oculto');$('#f-tg').classList.add('oculto');$('#f-cel').classList.remove('oculto');$('#m-acceso').textContent=''};
 $('#f-codigo').onsubmit=function(ev){ev.preventDefault();var b=ev.target.querySelector('button');b.disabled=true;
- api('POST','/entrar',{email:correo,codigo:$('#codigo').value}).then(cargar).catch(function(e){aviso($('#m-acceso'),e.message,false)}).finally(function(){b.disabled=false})};
+ api('POST','/entrar-celular',{celular:celular,codigo:$('#codigo').value}).then(cargar).catch(function(e){aviso($('#m-acceso'),e.message,false)}).finally(function(){b.disabled=false})};
 $('#salir').onclick=function(){api('POST','/salir',{}).finally(function(){location.reload()})};
-if(/error=google/.test(location.search))aviso($('#m-acceso'),'No se pudo entrar con Google. Pide un código a tu correo.',false);
 
 /* ---------- Editor ---------- */
 var C={},FOTOS=[],FP=[],TX=[],RC=[];
@@ -132,7 +138,7 @@ function pintar(){var S=$('#secciones');S.innerHTML='';var k=C;
    listaEd(cont,of.items,[{k:'grupo',l:'Categoría',ph:'Ej. Sesiones de maternidad',op:1},{k:'nombre',l:'Nombre'},{k:'descripcion_corta',l:'Descripción (cada renglón que empiece con - se muestra como lista)',t:'area',op:1,max:1500},{k:'precio_o_rango',l:'Precio',ph:'$1,200 o desde $800',op:1},{k:'destacado',l:'Destacarlo',t:'check'}],function(){return{grupo:'',nombre:'',descripcion_corta:'',precio_o_rango:'',destacado:false}},'producto o servicio')},function(){return of}))}
  var pr={texto:k.promocion.texto};S.appendChild(seccion('promocion','Promoción','Se muestra arriba en tu página; déjala vacía para quitarla',function(c){c.appendChild(campo({l:'Texto de la promoción',ph:'Ej. 2x1 en cafés de lunes a miércoles',max:200,op:1},pr.texto,function(v){pr.texto=v}))},function(){return pr}));
  var ct=JSON.parse(JSON.stringify(k.contacto));S.appendChild(seccion('contacto','Horarios y contacto',null,function(c){[{k:'horarios',l:'Horarios',t:'area',ph:'Lunes a viernes de 9 a 19 h'},{k:'whatsapp',l:'WhatsApp',t:'tel',im:'tel',ph:'9991234567'},{k:'telefono',l:'Teléfono',t:'tel',im:'tel',op:1},{k:'email',l:'Correo que se muestra en tu página',t:'email',op:1},{k:'direccion',l:'Dirección',op:1},{k:'google_maps_url',l:'Liga de Google Maps',t:'url',op:1},{k:'mensaje_whatsapp_inicial',l:'Mensaje que aparece listo al escribirte por WhatsApp',op:1}].forEach(function(d){c.appendChild(campo(d,ct[d.k],function(v){ct[d.k]=v}))});
-   c.appendChild(el('p',{class:'ayuda',text:'Cambiar el correo de tu página no cambia el correo con el que entras a administrarla.'}))},function(){return ct}));
+   c.appendChild(el('p',{class:'ayuda',text:'Entras a administrar tu página con tu celular o con el WhatsApp de tu negocio.'}))},function(){return ct}));
  var rd=JSON.parse(JSON.stringify(k.redes||{}));S.appendChild(seccion('redes','Redes sociales','Tu usuario o la liga de tu perfil',function(c){[['facebook','Facebook'],['instagram','Instagram'],['tiktok','TikTok'],['youtube','YouTube'],['linkedin','LinkedIn']].forEach(function(r){c.appendChild(campo({l:r[1],op:1,ph:'@tunegocio'},rd[r[0]],function(v){rd[r[0]]=v}))})},function(){return rd}));
  S.appendChild(fotosSec());
  var po=JSON.parse(JSON.stringify(k.portada));S.appendChild(seccion('portada','Textos de la primera pantalla','Lo primero que ve la gente',function(c){c.appendChild(campo({l:'Título',max:160},po.titular,function(v){po.titular=v}));c.appendChild(campo({l:'Frase debajo del título',t:'area',max:600},po.subtitulo,function(v){po.subtitulo=v}));c.appendChild(campo({l:'Texto del botón',max:30,ph:'Escríbeme por WhatsApp'},po.cta,function(v){po.cta=v}))},function(){return po}));
@@ -256,7 +262,7 @@ function propiedadesSec(){var cuerpo=el('div',{class:'cuerpo'});var lista=el('di
 
 function cargar(){return api('GET','/contenido').then(function(r){C=r.contenido;FOTOS=r.fotos;FP=r.fotos_platillo||[];TX=r.textos||[];RC=r.recortes||[];$('#ver').href=r.sitio;$('#acceso').classList.add('oculto');$('#panel').classList.remove('oculto');pintar();history.replaceState(null,'',BASE+'/admin')})}
 if(/error=llave/.test(location.search))aviso($('#m-acceso'),'Esa liga ya no es válida. Pídele a tu asistente la liga para administrar tu página.',false);
-api('GET','/yo').then(function(r){if(r.sesion)return cargar();$('#pista').textContent=r.pista?'Entra con el correo que diste al crear tu página ('+r.pista+').':'Entra con la liga para administrar tu página que te mandé por el chat.';mostrarAcceso()}).catch(function(){mostrarAcceso()});
+api('GET','/yo').then(function(r){if(r.sesion)return cargar();mostrarAcceso()}).catch(function(){mostrarAcceso()});
 })();
 </script></body></html>`;
 }

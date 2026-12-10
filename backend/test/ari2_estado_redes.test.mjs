@@ -60,3 +60,14 @@ test('el revisor no ve la respuesta vieja que culpaba a las redes y sí ve el pa
   assert.doesNotMatch(visto, /Instagram está privado/);
   assert.match(visto, /Menú, precios y fotos/);
 });
+
+import { conLigaPanel } from '../src/ari2/agente.js';
+
+test('si manda al dueño a su panel, va la liga del panel', async () => {
+  const e = { id: 'e1', brief: { marca: { propuestas: { estado: 'elegida', elegido: 'AI', opciones: [{ letra: 'AI' }] } } } };
+  const deps = { accesoPanel: async () => ({ panel: 'https://websites.timewins.ai/s/la-trankera/admin' }) };
+  assert.equal(await conLigaPanel('Entra a tu panel → Menú, precios y fotos.', e, deps), 'Entra a tu panel → Menú, precios y fotos.\n\nTu panel: https://websites.timewins.ai/s/la-trankera/admin');
+  assert.equal(await conLigaPanel('Tu página se ve bien.', e, deps), 'Tu página se ve bien.');
+  assert.equal(await conLigaPanel('Tu panel: https://x/s/a/admin', e, deps), 'Tu panel: https://x/s/a/admin');
+  assert.equal(await conLigaPanel('Entra a tu panel.', { id: 'e2', brief: {} }, deps), 'Entra a tu panel.');
+});

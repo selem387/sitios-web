@@ -85,7 +85,7 @@ const NO_SIRVE = {
  * @param procesar   ({usuario_id, texto, media, canal, reiniciar, metadata}) → respuesta de Ari ({respuestas, botones})
  * @param enSerie    (clave, fn) → cola por usuario
  */
-export function crearCanal({ enviar, guardar, procesar, enSerie, esperaTextoMs = 500, esperaArchivosMs = 1600, cadaEscribiendoMs = 4500, registrar = () => {} }) {
+export function crearCanal({ interceptar = null, enviar, guardar, procesar, enSerie, esperaTextoMs = 500, esperaArchivosMs = 1600, cadaEscribiendoMs = 4500, registrar = () => {} }) {
   const lotes = new Map();   // chat → lo que ha mandado y aún no se le pasa a Ari
   const vistos = new Set();  // update_id ya recibidos (Telegram repite si no le llega el 200)
 
@@ -136,6 +136,14 @@ export function crearCanal({ enviar, guardar, procesar, enSerie, esperaTextoMs =
     }
     const m = update.message;
     if (!m?.chat || m.chat.type !== 'private' || m.from?.is_bot) return null;
+    // Entrada al panel con celular (panel/celular.js): "/start panel_…" y el número compartido no son plática con Ari.
+    if (interceptar && (m.contact || /^\/start(?:@\w+)?\s+panel_/.test(String(m.text || '')))) {
+      return Promise.resolve(interceptar(m)).catch((err) => { registrar('panel', err); return false; }).then((atendido) => (atendido ? null : encolar(m)));
+    }
+    return encolar(m);
+  }
+
+  function encolar(m) {
     const chatId = m.chat.id;
     const x = leerMensaje(m);
     let lote = lotes.get(chatId);

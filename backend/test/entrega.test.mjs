@@ -25,8 +25,9 @@ test('redes por crear respeta las que eligió y las que ya tiene', () => {
   assert.ok(textoInicioRedes(['tiktok']).includes('alguien de nuestro equipo') && !/iaprop/i.test(textoInicioRedes(['tiktok'])));
 });
 
-test('textoEntrega con enlace mágico no pide correo', () => {
-  const t = textoEntrega({ dominio: 'luz.mx', urlAdmin: 'https://luz.mx/admin/llave/abcdefghijklmnopqrstuvwxyz', email: null, llave: true }).join('\n');
-  assert.match(t, /admin\/llave\//);
-  assert.doesNotMatch(t, /código de 6/);
+test('textoEntrega del sitio en vivo: entra con celular, no pide correo', () => {
+  const t = textoEntrega({ dominio: 'luz.mx', urlAdmin: 'https://luz.mx/admin', email: null, llave: true }).join('\n');
+  assert.match(t, /https:\/\/luz\.mx\/admin\n/);
+  assert.match(t, /celular[\s\S]*Telegram/);
+  assert.doesNotMatch(t, /correo/);
 });

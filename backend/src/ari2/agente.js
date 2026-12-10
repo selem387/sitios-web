@@ -82,6 +82,14 @@ export function platicaParaModelo(mensajes, elegida) {
 /** Quita asteriscos y guiones bajos de negritas/cursivas que el modelo a veces pone; deja las ligas intactas. */
 export const sinMarcas = (t) => String(t || '').replace(/(\*\*|\*|__)(?=\S)([^*\n]+?)(?<=\S)\1/g, '$2');
 
+/** Agrega la liga del panel al final cuando la respuesta manda al dueño a su panel y todavía no la trae. */
+export async function conLigaPanel(texto, e, deps) {
+  if (!/\bpanel\b/i.test(texto) || /\/admin(\/|\b)/.test(texto)) return texto;
+  if (estadoOpciones(e?.brief || {}) !== 'elegida') return texto;
+  const acc = await deps.accesoPanel?.(e.id).catch(() => null);
+  return acc?.panel ? `${texto}\n\nTu panel: ${acc.panel}` : texto;
+}
+
 const SISTEMA_INTERNO = ['propuestas', 'opciones_trabajo', 'seleccion', 'reseleccion', 'vistazo', 'rediseno_pendiente'];
 /** Lo que el modelo ve de la situación real del cliente. */
 export async function armarEstado(e, deps, { notaRedes = null } = {}) {
@@ -334,14 +342,16 @@ export async function procesarMensaje2(b, deps) {
     r.texto = rev.texto;
   }
   // Sin asteriscos de negritas: el chat los muestra tal cual (10-dic-2026, visto en Telegram).
-  const reply = sinMarcas(String(r.texto || '').trim()) || 'Listo, ya lo tengo 👍';
+  let reply = sinMarcas(String(r.texto || '').trim()) || 'Listo, ya lo tengo 👍';
+  // Si le dice que entre o vaya a su panel, va la liga de su panel en el mismo mensaje (10-dic-2026, Sebastián).
+  if (!r.error && !ctx.entrega && !ctx.reenvio) reply = await conLigaPanel(reply, ctx.e, deps);
   const botones = r.error ? [] : (Array.isArray(r.botones) ? r.botones : []).map((x) => String(x).trim().slice(0, 28)).filter(Boolean).slice(0, 6).filter((x, i, t) => i < 4 || t.every((y) => y.length <= 3));
   // Qué acciones corrieron en este turno (solo nombres): sirve para probar y para revisar pláticas.
   const acciones = r.llamadas.map((l) => ({ n: l.nombre, ok: !l.error && l.resultado?.ok !== false, ...(l.error || l.resultado?.motivo ? { motivo: String(l.error || l.resultado.motivo).slice(0, 160) } : {}), ...(l.resultado?.estado ? { estado: l.resultado.estado } : {}) }));
   // Con la entrega del acceso van varios mensajes fijos seguidos.
   // Reenvío: si el modelo ya copió la llave del panel desde la plática, su mensaje se descarta y salen solo las ligas
   // del sistema (visto en real el 7-dic-2026: salían dos veces).
-  const respuestas = !r.error && ctx.entrega ? ctx.entrega : !r.error && ctx.reenvio ? (/\/admin\/llave\//.test(reply) ? ctx.reenvio : [reply, ...ctx.reenvio]) : [reply];
+  const respuestas = !r.error && ctx.entrega ? ctx.entrega : !r.error && ctx.reenvio ? (/\/admin(\/|\b)/.test(reply) ? ctx.reenvio : [reply, ...ctx.reenvio]) : [reply];
   for (const t of respuestas) await db.insertarMensaje(e.id, { rol: 'agente', contenido: t });
   await db.evento(e.id, 'ari2_turno', { ms: Date.now() - t0, vueltas: r.vueltas, uso: r.uso, herramientas: acciones, revisado: rev.revisado }).catch(() => {});
   if (ctx.vigilarRedes) ctx.trabajos.push(vigilarRedes(e.id, deps).catch((err) => console.error('[ari2] vigilar redes', err)));

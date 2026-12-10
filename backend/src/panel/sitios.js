@@ -426,7 +426,8 @@ export function conPies(html, items) {
 
 /* ---------------- Alta ---------------- */
 /** Enlace mágico permanente al panel: en su dominio si ya lo tiene, si no en el host de la API. */
-export const enlacePanel = (sv) => (sv.dominio ? `https://${sv.dominio}/admin/llave/${sv.llave}` : `${config.urlClientes}/s/${sv.slug}/admin/llave/${sv.llave}`);
+// Liga del panel (10-dic-2026): ya no es mágica; se entra con celular y código (panel/celular.js).
+export const enlacePanel = (sv) => (sv.dominio ? `https://${sv.dominio}/admin` : `${config.urlClientes}/s/${sv.slug}/admin`);
 const slugify = (s) => String(s || 'sitio').normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '').slice(0, 40) || 'sitio';
 
 export async function crearSitioVivo(entrevista, { dominio = null, slug = null } = {}) {
