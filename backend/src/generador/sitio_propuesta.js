@@ -304,7 +304,7 @@ export async function sitioDePropuesta({ brief, mat, prop, elegida, deColores = 
   }[layout];
   const cuerpo = ORDEN.map((fn) => fn()).join('\n');
   // Galería final: todo lo que el cliente mandó y aún no aparece (regla dura).
-  const pendientes = [...mat.trabajos, ...mat.local, ...mat.equipo, mat.fundador, ...mat.resenas, ...mat.catalogos, ...mat.otras, ...mat.menus, ...mat.fotos.filter((x) => !x.recorte)]
+  const pendientes = [...mat.trabajos, ...mat.local, ...mat.equipo, mat.fundador, ...mat.resenas, ...mat.catalogos, ...mat.otras, ...mat.fotos.filter((x) => !x.recorte)]
     .filter((x) => x && !usadas.has(x.url)).filter((x, k, a) => a.findIndex((y) => y.url === x.url) === k);
   const galeria = pendientes.length ? sec('galeria', B.titulo(T.galeria) + B.grupo(pendientes.map((x) => img(x)).join(''), { clase: 'galeria g-mas' })) : '';
 

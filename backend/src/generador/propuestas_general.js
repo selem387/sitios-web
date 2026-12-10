@@ -197,7 +197,7 @@ function pagina(d) {
   const ORDEN = ordenarPiezas(pl.secciones(c, seccionesComunes(c)), op.ordenPropio ? LEGADO : d.mapa);
   const cuerpo = ORDEN.map((fn) => fn()).join('');
   // Galería final: TODO lo que el cliente mandó y aún no aparece (regla dura). Nada se queda fuera.
-  const pendientes = [...mat.trabajos, ...mat.local, ...mat.equipo, mat.fundador, ...mat.resenas, ...mat.catalogos, ...mat.otras, ...mat.menus, ...mat.fotos.filter((x) => !x.recorte)]
+  const pendientes = [...mat.trabajos, ...mat.local, ...mat.equipo, mat.fundador, ...mat.resenas, ...mat.catalogos, ...mat.otras, ...mat.fotos.filter((x) => !x.recorte)]
     .filter((x) => x && !usadas.has(x.url)).filter((x, k, a) => a.findIndex((y) => y.url === x.url) === k);
   // Galería final (10-nov-2026): una sección titulada "Galería" con 1 o 2 imágenes se ve vacía. Si sobran menos de 3,
   // se suman a la última sección de fotos que ya existe (fila de fotos o galería de trabajo); solo si no hay ninguna,

@@ -753,12 +753,17 @@ async function procesarMaterialesBase(entrevistaId, brief = {}, { aceptarLoQueHa
     else if (r.tipo === 'foto_trabajo' || (r.tipo === 'foto_producto' && !r.aislable)) res.trabajos.push(f);
     else if (r.tipo === 'captura_resena') res.resenas.push({ ...f, resena: r.resena });
     else if (r.tipo === 'catalogo') res.catalogos.push(f);
-    else if (r.tipo === 'menu') res.menus.push({ ...f, alt: r.descripcion || 'Menú' });
+    else if (r.tipo === 'menu' || (r.tipo === 'flyer' && r.menu?.length)) res.menus.push({ ...f, alt: r.descripcion || 'Menú' }); // flyer con precios = menú
     else if (r.tipo !== 'foto_producto') res.otras.push(f);
     if (r.menu?.length) res.menu_texto.push(...r.menu.map((s) => ({ ...s, origen: r.tipo })));
     // Recortes de producto (de menús/flyers): van a destacados aunque sean pequeños; nunca a la portada si < MIN_HERO.
     for (const p of r.productos || []) res.fotos.push({ url: p.url, ancho: p.ancho, alto: p.alto, alt: p.nombre, tipo: 'foto_producto', sin_fondo: p.sin_fondo ? p.url : null, recorte: true });
   }
+  // REGLA DURA (8-dic-2026, Sebastián, caso La Trankera): la imagen de un menú (o de un flyer con precios) nunca se usa
+  // achicada como foto: es ilegible. Si se pudo leer, el menú va en HTML (menu_texto) y sus platillos como recortes
+  // (r.productos): la imagen ya no se muestra. Si no se pudo leer, solo se muestra a tamaño legible (sección Menú).
+  if (res.menu_texto.some((sec) => (sec.items || []).length)) { res.menus_leidos = res.menus; res.menus = []; }
+  else res.menus_leidos = [];
   const vertical = brief.fotos?.vertical_hero_asset_id;
   const elegida0 = vertical && analisis.find((x) => String(x.a.id) === String(vertical) || x.a.clave === vertical);
   const elegida = elegida0 && (copias.get(elegida0.a.id) || elegida0);
@@ -772,7 +777,7 @@ async function procesarMaterialesBase(entrevistaId, brief = {}, { aceptarLoQueHa
   if (!res.hero && aceptarLoQueHay) {
     // Primero un producto recortado sin fondo (se ve bien sobre el color de la portada); si no, la imagen más grande.
     const prod = res.fotos.filter((f) => f.sin_fondo).sort((p, q) => q.alto - p.alto)[0];
-    const resto = [...res.fotos, ...res.otras, ...res.menus].sort((p, q) => q.ancho * q.alto - p.ancho * p.alto);
+    const resto = [...res.fotos, ...res.otras].sort((p, q) => q.ancho * q.alto - p.ancho * p.alto);
     if (prod) res.hero = { url: prod.sin_fondo, alt: prod.alt, sin_fondo: true, provisional: true };
     else if (resto[0]) res.hero = { url: resto[0].url, alt: resto[0].alt, provisional: true };
   }
