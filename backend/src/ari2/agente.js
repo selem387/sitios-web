@@ -46,6 +46,39 @@ async function registrarEntrada(e, texto, entrantes, deps) {
   return claves;
 }
 
+/** Secciones del panel del dueño y qué cambia cada una (lo que hay de verdad en panel/pagina.js). */
+export function panelDe(brief = {}) {
+  const menu = brief.negocio?.arquetipo === 'restaurante' || /restaur|caf[eé]|panad|bar\b|parrill|taquer|comida/i.test(String(brief.negocio?.giro || ''));
+  return {
+    no_existe: 'No hay más secciones que estas (por ejemplo, no hay una sección "Promociones" con botón de agregar). No inventes pasos ni botones del panel.',
+    de_donde_sale: 'Todo lo que se ve en su página (textos, precios, fotos, destacados o promociones) sale de sus datos guardados y se cambia desde su panel. Nada viene de sus redes.',
+    secciones: [
+      'Nombre de tu negocio',
+      'Primera pantalla (titular, frase y botón)',
+      menu ? 'Menú, precios y fotos (aquí se cambian las fotos de promociones o destacados): cada platillo con nombre, precio, descripción, su foto y la casilla "Destacar en Lo más pedido". Los destacados con foto son los que salen en "Lo más pedido" (la sección de promociones o destacados de su página).' : 'Productos y servicios con precios',
+      'Promoción: un solo aviso de texto (sin fotos) que sale arriba en la página',
+      'Horarios y contacto',
+      'Redes sociales',
+      'Fotos y logo',
+      'Historia',
+      'Preguntas frecuentes',
+      'Comentarios de clientes',
+      'Otros textos de tu página (botones, títulos y frases)',
+    ],
+  };
+}
+
+/** Respuestas de Ari que culpan a las redes (cuenta privada, no se pudieron leer…). */
+export const culpaRedes = (texto) => /(instagram|facebook|redes)[^.]{0,120}(privad|no se pud|no respond|no funcion|no pudimos)|(no se pud|no pudimos)[^.]{0,60}(leer|traer)[^.]{0,40}(instagram|facebook|redes)/i.test(String(texto || ''));
+
+/** La plática como la lee el modelo. Con la página elegida, se quitan las respuestas viejas de Ari que culpaban a las redes. */
+export function platicaParaModelo(mensajes, elegida) {
+  return mensajes.map((m) => {
+    if (elegida && m.rol !== 'cliente' && culpaRedes(m.contenido)) return 'Ari: (respuesta anterior quitada porque tenía un error)';
+    return `${m.rol === 'cliente' ? 'Cliente' : 'Ari'}: ${m.transcripcion ? `[nota de voz] ${m.transcripcion}` : m.contenido || ''}`;
+  }).join('\n');
+}
+
 const SISTEMA_INTERNO = ['propuestas', 'opciones_trabajo', 'seleccion', 'reseleccion', 'vistazo', 'rediseno_pendiente'];
 /** Lo que el modelo ve de la situación real del cliente. */
 export async function armarEstado(e, deps, { notaRedes = null } = {}) {
@@ -64,6 +97,9 @@ export async function armarEstado(e, deps, { notaRedes = null } = {}) {
     redes: est === 'elegida' ? 'ya no aplica: su página ya está armada; no menciones sus redes salvo que él pregunte por ellas' : !rx ? 'sin leer' : redesLeyendo(brief) ? 'leyendo' : { estado: rx.estado === 'lista' ? 'leidas' : fallaNuestra(rx) ? 'no se pudieron leer por un problema nuestro (no de su cuenta)' : 'no se pudieron leer', fotos_tomadas: rx.n_fotos || 0, encontrado: rx.resumen || null, ...(notaRedes ? { nota: notaRedes } : {}) },
     opciones: { estado: est, lista: resumenOpciones(p), elegida: p.estado === 'elegida' ? p.elegido : null },
     pagina: est === 'elegida' ? await deps.urlPagina(e.id).catch(() => null) : null,
+    // Qué se administra en su panel (9-dic-2026): con la página elegida, el modelo explica de dónde sale cada cosa con esto
+    // y no con suposiciones.
+    ...(est === 'elegida' ? { panel: panelDe(brief) } : {}),
     falta_para_opciones: faltaParaOpciones(brief, assets, deps.fotosUtiles),
   };
 }
@@ -256,12 +292,13 @@ export async function procesarMensaje2(b, deps) {
 
   const estado = await armarEstado(ctx.e, deps, { notaRedes });
   const previos = (await db.ultimosMensajes(e.id, 30)).filter((m) => m.rol !== 'sistema');
-  const linea = (m) => `${m.rol === 'cliente' ? 'Cliente' : 'Ari'}: ${m.transcripcion ? `[nota de voz] ${m.transcripcion}` : m.contenido || ''}`;
   // Lo que el cliente acaba de mandar va aparte y al final (visto en pruebas, 6-dic-2026: metido en la plática, el modelo
   // se saltaba sus preguntas y repetía su mensaje anterior).
   let corte = previos.length;
   while (corte > 0 && previos[corte - 1].rol === 'cliente') corte--;
-  const platica = previos.slice(0, corte).map(linea).join('\n');
+  // Con la página elegida, las respuestas viejas de Ari que culpaban a las redes se quitan de la plática: el modelo las
+  // copiaba aunque ESTADO dijera otra cosa (9-dic-2026, La Trankera, probado con su conversación real).
+  const platica = platicaParaModelo(previos.slice(0, corte), estadoOpciones(ctx.e.brief || {}) === 'elegida');
   const nuevo = previos.slice(corte).map((m) => (m.transcripcion ? `[nota de voz] ${m.transcripcion}` : m.contenido || '')).join('\n');
   const hoy = new Date().toLocaleDateString('es-MX', { timeZone: 'America/Mexico_City', day: 'numeric', month: 'long', year: 'numeric' });
   const contenido = [
@@ -272,6 +309,7 @@ export async function procesarMensaje2(b, deps) {
       ? `MENSAJE NUEVO DEL CLIENTE (esto es lo que contestas):\n${nuevo}${clavesNuevas.length ? `\n(archivos que acaba de mandar: ${clavesNuevas.join(', ')})` : ''}`
       : (platica ? 'El cliente abrió el chat sin escribir nada nuevo: retoma donde se quedaron, en una línea.' : 'Es su primer mensaje: preséntate en una línea como su asistente para crear su página web y empieza.'),
     'Si su mensaje trae una pregunta, contéstala primero. No repitas tu mensaje anterior.',
+    'Si algo que dijiste antes en la plática no coincide con ESTADO (por ejemplo, de dónde sale algo de su página o qué se puede cambiar en su panel), lo que vale es ESTADO: contesta con ESTADO y, si hace falta, corrige en una frase lo que dijiste antes.',
   ].filter(Boolean).join('\n\n');
 
   let r;

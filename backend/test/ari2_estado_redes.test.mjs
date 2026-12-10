@@ -22,3 +22,26 @@ test('las instrucciones explican qué administra su panel', () => {
   assert.match(SISTEMA, /SU PÁGINA Y SU PANEL/);
   assert.match(SISTEMA, /ni culpes a sus redes/);
 });
+
+import { platicaParaModelo, culpaRedes, panelDe } from '../src/ari2/agente.js';
+
+test('con la página elegida se quitan de la plática las respuestas que culpaban a las redes', () => {
+  const m = [
+    { rol: 'cliente', contenido: 'quiero que sean administrables' },
+    { rol: 'agente', contenido: '¡Entendido! Como tu Instagram no se pudo leer (está privado o la liga no responde), las promociones no aparecen.' },
+    { rol: 'agente', contenido: 'Reemplacé la foto de Promociones.' },
+  ];
+  const t = platicaParaModelo(m, true);
+  assert.doesNotMatch(t, /Instagram/);
+  assert.match(t, /quitada porque tenía un error/);
+  assert.match(t, /Reemplacé la foto/);
+  assert.match(platicaParaModelo(m, false), /Instagram no se pudo leer/);
+  assert.equal(culpaRedes('No pudimos leer tu Facebook'), true);
+  assert.equal(culpaRedes('Pásame la liga de tu Instagram'), false);
+});
+
+test('ESTADO.panel dice dónde se cambian los destacados de un restaurante', () => {
+  const p = panelDe({ negocio: { arquetipo: 'restaurante' } });
+  assert.ok(p.secciones.some((s) => /Menú, precios y fotos.*Destacar/.test(s)));
+  assert.ok(!panelDe({ negocio: { giro: 'abogados' } }).secciones.some((s) => /Menú/.test(s)));
+});

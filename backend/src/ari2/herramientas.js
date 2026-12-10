@@ -209,6 +209,8 @@ export function crearEjecutor(ctx) {
     async leer_redes({ facebook, instagram }) {
       const fb = aLiga(facebook, 'https://www.facebook.com/'), ig = aLiga(instagram, 'https://www.instagram.com/');
       // Sin liga no hay nada que leer: no es una falla, solo no se hizo nada.
+      // Con la página ya elegida no se vuelven a leer redes: el modelo la llamaba para explicar el panel (9-dic-2026).
+      if (estadoOpciones((await fresca()).brief || {}) === 'elegida') return { ok: false, estado: 'no_aplica', motivo: 'Su página ya está armada: leer redes ya no aplica. Para cambiar fotos o textos usa pedir_cambio o dile en qué parte de su panel se cambia (ESTADO.panel).' };
       if (!fb && !ig) return { ok: true, estado: 'omitido', nota: 'No se leyó nada: no diste liga ni usuario. Esta acción solo se usa cuando el cliente ya los dio.' };
       const e = await fresca();
       const r = await deps.atenderExtraccion(e, [fb, ig].filter(Boolean).join(' '), []);
