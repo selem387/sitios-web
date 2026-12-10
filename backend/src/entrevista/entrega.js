@@ -45,8 +45,8 @@ export async function accesoResponde(url) {
 export function textoEntrega({ dominio, urlAdmin, email, llave = false }) {
   if (llave) return [
     `${String(dominio).includes('/') ? 'Tu página ya está publicada' : 'Tu página ya está en tu dirección'} 🎉\nhttps://${dominio}/`,
-    `Para administrarla tú mismo (precios, productos, servicios, fotos, horarios y promociones) entra con esta liga:\n${urlAdmin}\n\n`
-    + 'Es solo para ti: no la compartas. No necesitas contraseña; guárdala en tus favoritos. Lo que cambies se ve en tu página al momento.',
+    `Para administrarla tú mismo (precios, productos, servicios, fotos, horarios y promociones) entra aquí:\n${urlAdmin}\n\n`
+    + 'Entras con tu celular: te mandamos un código por Telegram. Guárdala en tus favoritos. Lo que cambies se ve en tu página al momento.',
   ];
   const gmail = /@(gmail|googlemail)\.com$/i.test(email || '');
   return [
@@ -70,7 +70,8 @@ export async function entregarAcceso(entrevistaId, destino, { forzar = false } =
   const email = adm.email || e.brief?.contacto?.email || null;
   // Sitio en vivo: enlace mágico permanente (decidido 5-nov-2026); WordPress sigue con correo.
   const sv = destino.panel === 'panel_propio' && destino.sitio_vivo_id ? (await q(`SELECT * FROM sitios_vivos WHERE id=$1`, [destino.sitio_vivo_id])).rows[0] : null;
-  const llave = sv?.llave ? `https://${destino.dominio}/admin/llave/${sv.llave}` : null;
+  // Sitio en vivo: entrada con celular y código (10-dic-2026; antes, liga mágica permanente).
+  const llave = sv ? `https://${destino.dominio}/admin` : null;
   if (!email && !llave) return { entregado: false, motivo: 'sin correo del dueño' };
   const urlAdmin = destino.panel === 'wp-admin' ? `https://${destino.dominio}/acceso/` : `https://${destino.dominio}/admin`;
   if (!(await accesoResponde(urlAdmin))) return { entregado: false, motivo: 'la pantalla de acceso aún no responde con HTTPS en el dominio' };

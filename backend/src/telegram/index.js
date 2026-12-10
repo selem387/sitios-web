@@ -74,11 +74,27 @@ async function procesar(b) {
   return r;
 }
 
+/** Mensajes de la entrada al panel con celular (liga del panel → compartir número → código). */
+async function entradaPanel(m) {
+  const C = await import('../panel/celular.js');
+  const S = await import('../panel/sitios.js');
+  const db = await import('../entrevista/db.js');
+  return C.atenderTelegram(m, {
+    tg,
+    sitio: (id) => S.porId(id),
+    negocioDeSitio: async (id) => { const sv = await S.porId(id); return sv?.contenido?.negocio?.nombre || (await db.obtener(sv?.entrevista_id))?.brief?.negocio?.nombre || ''; },
+  });
+}
+
+/** Usuario del bot (para ligas t.me) y envío de un texto suelto; los usa el panel para mandar el código. */
+export const botUsuario = () => (TOKEN ? estado.bot || process.env.TELEGRAM_ARI_BOT || 'Creador_websites_bot' : null);
+export async function enviarTexto(chatId, texto) { if (!TOKEN) throw new Error('Telegram no configurado'); return tg('sendMessage', { chat_id: chatId, text: texto }); }
+
 let canal = null;
 async function elCanal() {
   if (canal) return canal;
   const { enSerie } = await import('../entrevista/agente.js');
-  canal = crearCanal({ enviar: tg, guardar, procesar, enSerie, registrar: anotar });
+  canal = crearCanal({ interceptar: entradaPanel, enviar: tg, guardar, procesar, enSerie, registrar: anotar });
   return canal;
 }
 

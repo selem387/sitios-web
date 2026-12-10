@@ -184,7 +184,7 @@ export async function lanzarOpciones(ctx) {
 export function textoAcceso({ letra, nombre, pagina, panel, reenvio = false }) {
   return [
     reenvio ? `Aquí está otra vez la vista previa de tu página:\n${pagina}` : `Quedó la opción ${letra} · ${nombre} 🎉 Esta es la vista previa de tu página, para que la revises y la ajustes:\n${pagina}`,
-    `Para cambiar tú mismo textos, fotos, precios, servicios y horarios, entra a tu panel con esta liga:\n${panel}\n\nEs solo para ti: no la compartas. No necesitas contraseña; guárdala en tus favoritos. Lo que cambies ahí se ve en tu página al momento.`,
+    `Para cambiar tú mismo textos, fotos, precios, servicios y horarios, entra a tu panel:\n${panel}\n\nEntras con tu celular: te mandamos un código por Telegram. Guárdala en tus favoritos. Lo que cambies ahí se ve en tu página al momento.`,
     ...(reenvio ? [] : ['También me puedes pedir los cambios por aquí, incluido el diseño (colores, letras, acomodo). La dirección propia de tu página la vemos después.']),
   ];
 }

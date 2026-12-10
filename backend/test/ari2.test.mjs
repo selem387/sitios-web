@@ -71,7 +71,7 @@ function mundo(guion = []) {
     cambiarOpcion: async (e, letra) => { if (m.sinCambio) return null; const brief = { ...e.brief, marca: { ...e.brief.marca, propuestas: { ...e.brief.marca.propuestas, elegido: letra } } }; m.entrevistas.get(e.id).brief = brief; return brief; },
     registrarPedido: async (id, p) => { m.pedidos.push(p); return { nuevo: true }; },
     urlPagina: async () => 'https://x.test/s/negocio',
-    accesoPanel: async () => (m.sinPanel ? null : { pagina: 'https://x.test/s/negocio', panel: 'https://x.test/s/negocio/admin/llave/SECRETA' }),
+    accesoPanel: async () => (m.sinPanel ? null : { pagina: 'https://x.test/s/negocio', panel: 'https://x.test/s/negocio/admin' }),
   };
   return { m, deps };
 }
@@ -114,7 +114,7 @@ test('camino completo: 3 datos → redes → opciones solas → elegir → cambi
   assert.equal(e.brief.marca.propuestas.elegido, 'B');
   assert.equal(r3.respuestas.length, 3, 'al elegir se entrega el acceso con mensajes fijos');
   assert.match(r3.respuestas[0], /Quedó la opción B · Diseño B.*vista previa[\s\S]*https:\/\/x\.test\/s\/negocio/);
-  assert.match(r3.respuestas[1], /admin\/llave\/SECRETA[\s\S]*no la compartas/);
+  assert.match(r3.respuestas[1], /s\/negocio\/admin[\s\S]*celular[\s\S]*Telegram/);
   assert.match(r3.respuestas[2], /dirección propia de tu página la vemos después/);
   assert.deepEqual(r3.botones, []);
   assert.ok(m.eventos.some((x) => x.tipo === 'acceso_entregado'));
@@ -352,11 +352,11 @@ test('pedir otra vez el acceso lo reenvía; sin diseño elegido no hay panel que
   assert.equal(r.respuestas.length, 3, 'la respuesta del modelo va primero y las ligas después');
   assert.equal(r.respuestas[0], 'Claro, aquí van otra vez.');
   assert.match(r.respuestas[1], /otra vez la vista previa/);
-  assert.match(r.respuestas[2], /admin\/llave\/SECRETA/);
+  assert.match(r.respuestas[2], /s\/negocio\/admin/);
 });
 
 test('reenvío: si el modelo ya copió la llave del panel, no se manda dos veces', async () => {
-  const { deps } = await conOpciones([pide(usa('elegir_opcion', { letra: 'A' })), dice('x'), pide(usa('mandar_acceso')), dice('Claro: https://x.test/s/negocio/admin/llave/COPIADA')]);
+  const { deps } = await conOpciones([pide(usa('elegir_opcion', { letra: 'A' })), dice('x'), pide(usa('mandar_acceso')), dice('Claro: https://x.test/s/negocio/admin')]);
   await enviar(deps, 'la A');
   const r = await enviar(deps, 'perdí mi panel');
   assert.equal(r.respuestas.length, 2);

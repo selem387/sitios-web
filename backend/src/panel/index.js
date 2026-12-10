@@ -26,6 +26,7 @@ import * as P from './propiedades.js';
 import * as PUB from './publicador.js';
 import * as IA from './iaprop.js';
 import { textosEditables } from './contenido_extra.js';
+import * as CEL from './celular.js';
 
 const q = db.q;
 const DIR_SUBIDAS = path.join(config.dataDir, 'chat'); // mismas rutas públicas que el chat: /chat/archivos/<nombre>
@@ -77,15 +78,8 @@ async function atenderPanel(c, sv, base, ruta) {
       if (!A.googleActivo()) return c.redirect(`${base}/admin`, 302);
       return c.redirect(await A.urlGoogle(sv), 302);
     }
-    // Enlace mágico permanente que Ari le manda al dueño por el chat.
-    const ml = ruta.match(/^\/admin\/llave\/([A-Za-z0-9_-]{20,64})$/);
-    if (ml && c.req.method === 'GET') {
-      await S.migrarPanel();
-      const fresco = await S.porId(sv.id);
-      if (!fresco?.llave || !igual(ml[1], fresco.llave)) return c.redirect(`${base}/admin?error=llave`, 302);
-      await A.emitirSesion(c, fresco, 'enlace', cookiePath);
-      return c.redirect(`${base}/admin`, 302);
-    }
+    // La liga mágica dejó de abrir el panel (10-dic-2026): ahora se entra con celular y código. Las ligas viejas llevan a la entrada.
+    if (/^\/admin\/llave\//.test(ruta) && c.req.method === 'GET') return c.redirect(`${base}/admin`, 302);
     if (ruta === '/admin/sso' && c.req.method === 'GET') {
       if (!(await A.canjearPase(sv, c.req.query('pase')))) return c.redirect(`${base}/admin?error=google`, 302);
       await A.emitirSesion(c, sv, 'google', cookiePath);
@@ -113,6 +107,21 @@ async function atenderPanel(c, sv, base, ruta) {
       const b = await c.req.json().catch(() => ({}));
       if (!(await A.validarCodigo(sv, b.email, b.codigo))) return json(c, { error: 'El código no es correcto o ya venció. Pide uno nuevo.' }, 401);
       await A.emitirSesion(c, sv, 'codigo_correo', cookiePath);
+      return json(c, { ok: true });
+    }
+    // Entrada con celular y código por Telegram (panel/celular.js).
+    if (api === '/celular' && c.req.method === 'POST') {
+      limitar(c, 8);
+      const b = await c.req.json().catch(() => ({}));
+      const T = await import('../telegram/index.js');
+      const r = await CEL.pedirCodigoCelular(sv, await db.obtener(sv.entrevista_id), b.celular, await negocio(), { enviarTelegram: T.enviarTexto, botTelegram: T.botUsuario });
+      return json(c, r, r.ok || r.enlazar ? 200 : 400);
+    }
+    if (api === '/entrar-celular' && c.req.method === 'POST') {
+      limitar(c, 20);
+      const b = await c.req.json().catch(() => ({}));
+      if (!(await CEL.validarCodigoCelular(sv, b.celular, b.codigo))) return json(c, { error: 'El código no es correcto o ya venció. Pide uno nuevo.' }, 401);
+      await A.emitirSesion(c, sv, 'codigo_celular', cookiePath);
       return json(c, { ok: true });
     }
     if (api === '/salir' && c.req.method === 'POST') { A.cerrarSesion(c, sv, cookiePath); return json(c, { ok: true }); }
