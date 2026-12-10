@@ -25,6 +25,7 @@ import { entregarAcceso, generarQrMesa } from '../entrevista/entrega.js';
 import * as P from './propiedades.js';
 import * as PUB from './publicador.js';
 import * as IA from './iaprop.js';
+import { textosEditables } from './contenido_extra.js';
 
 const q = db.q;
 const DIR_SUBIDAS = path.join(config.dataDir, 'chat'); // mismas rutas públicas que el chat: /chat/archivos/<nombre>
@@ -45,6 +46,20 @@ function limitar(c, n = 12) {
 const json = (c, data, status = 200) => c.json(data, status, { 'cache-control': 'no-store' });
 const err = (c, e) => { const s = e.status || (e instanceof HttpError ? e.status : 400); if (s >= 500) console.error('[panel]', e); return json(c, { error: e.message || 'Error' }, s); };
 
+/** Fotos que puede llevar un platillo o producto: las del negocio y los recortes de su menú o flyers (sin repetir). */
+function fotosElegibles(mat) {
+  const vistas = new Set(), out = [];
+  const add = (f, recorte = false) => {
+    if (!f?.url || vistas.has(f.url) || f.captura || f.tipo === 'logo') return;
+    vistas.add(f.url);
+    const sf = typeof f.sin_fondo === 'string' ? f.sin_fondo : f.sin_fondo?.url || null;
+    out.push({ url: f.url, img: sf || f.url, ancho: f.ancho || null, alto: f.alto || null, recortado: !!(sf || f.recorte), recorte: !!(recorte || f.recorte), nombre: f.nombre || (f.recorte ? f.alt : '') || '' });
+  };
+  for (const f of mat?.fotos || []) add(f, !!f.recorte);
+  for (const f of [mat?.hero, ...(mat?.local || []), ...(mat?.trabajos || [])]) add(f);
+  return out;
+}
+
 async function fotosDe(e, sv) {
   const portada = sv.contenido?.fotos?.portada_asset_id || e.brief?.fotos?.vertical_hero_asset_id || null;
   return (await db.assetsDe(e.id))
@@ -55,7 +70,7 @@ async function fotosDe(e, sv) {
 /** Atiende /admin y /admin/api/* para un sitio. base = '' en su dominio o '/s/<slug>' en el host de la API. */
 async function atenderPanel(c, sv, base, ruta) {
   const cookiePath = base || '/';
-  const negocio = async () => (await db.obtener(sv.entrevista_id))?.brief?.negocio?.nombre || '';
+  const negocio = async () => sv.contenido?.negocio?.nombre || (await db.obtener(sv.entrevista_id))?.brief?.negocio?.nombre || '';
   try {
     if (ruta === '/admin' && c.req.method === 'GET') return c.html(paginaPanel({ base, negocio: await negocio(), google: A.googleActivo() }), 200, { 'cache-control': 'no-store', 'x-robots-tag': 'noindex' });
     if (ruta === '/admin/google' && c.req.method === 'GET') {
@@ -108,7 +123,13 @@ async function atenderPanel(c, sv, base, ruta) {
 
     if (api === '/contenido' && c.req.method === 'GET') {
       const mat = await procesarMateriales(e.id, e.brief || {}, { aceptarLoQueHay: true }).catch(() => null);
-      return json(c, { version: sv.version, sitio: sv.dominio ? `https://${sv.dominio}/` : `${config.publicUrl}/s/${sv.slug}`, contenido: S.contenidoActual(e, sv, mat), fotos: await fotosDe(e, sv) });
+      const contenido = S.contenidoActual(e, sv, mat);
+      // Textos fijos de la página tal como los arma la plantilla (sin los cambios del dueño), para editarlos uno por uno.
+      let textos = [];
+      try { textos = textosEditables(await S.renderSitio(sv, { previa: true, sinTextos: true }), contenido, contenido.textos.items); } catch (x) { console.error('[panel] textos', x.message); }
+      const info = new Map((contenido.fotos_info?.items || []).map((x) => [x.url, x]));
+      const recortes = fotosElegibles(mat).filter((f) => f.recorte).map((f) => ({ ...f, nombre: info.get(f.url)?.nombre || f.nombre, oculta: !!info.get(f.url)?.oculta }));
+      return json(c, { version: sv.version, sitio: sv.dominio ? `https://${sv.dominio}/` : `${config.publicUrl}/s/${sv.slug}`, contenido, fotos: await fotosDe(e, sv), textos, fotos_platillo: fotosElegibles(mat), recortes });
     }
     const m = api.match(/^\/contenido\/([a-z]+)$/);
     if (m && c.req.method === 'PUT') {
@@ -143,7 +164,11 @@ async function atenderPanel(c, sv, base, ruta) {
       // Logo nuevo: el anterior deja de usarse.
       if (tipo === 'logo') await q(`UPDATE assets SET usar=false WHERE entrevista_id=$1 AND id<>$2 AND (tipo='logo' OR analisis->>'tipo'='logo')`, [e.id, a.id]);
       const nuevo = await S.subirVersion(sv);
-      return json(c, { ok: true, version: nuevo.version, fotos: await fotosDe(e, nuevo) });
+      // La foto lista para ponerla a un platillo (versión sin fondo si la visión la pudo aislar).
+      const cont = analisis?.contenido || {};
+      const sf = typeof analisis?.sin_fondo === 'string' ? analisis.sin_fondo : analisis?.sin_fondo?.url || null;
+      const foto = { url: cont.url || url, img: sf || cont.url || url, ancho: cont.ancho || null, alto: cont.alto || null, recortado: !!sf };
+      return json(c, { ok: true, version: nuevo.version, fotos: await fotosDe(e, nuevo), foto });
     }
     const mf = api.match(/^\/fotos\/(\d+)$/);
     if (mf && c.req.method === 'PATCH') {

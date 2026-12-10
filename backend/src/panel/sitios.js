@@ -11,6 +11,7 @@ import { parPorNombres } from '../generador/fuentes.js';
 import { REDES, normalizarRedes } from '../entrevista/redes.js';
 import { config } from '../config.js';
 import { indiceDeLetra } from '../generador/opciones/registro.js';
+import { sembrarMenu, esMenuV2, menuEscrito, destacadosDeMenu, conservarFotosMenu, conInfoFotos, aplicarTextos, SECCION_SOLO_DESTACADOS } from './contenido_extra.js';
 
 const q = db.q;
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -70,7 +71,7 @@ export const porEntrevista = async (id) => (await q(`SELECT * FROM sitios_vivos 
 
 /* ---------------- Contenido editable ---------------- */
 // Secciones que el dueño administra. Cada una se guarda completa en sitios_vivos.contenido.<seccion>.
-export const SECCIONES = ['portada', 'oferta', 'menu', 'promocion', 'contacto', 'redes', 'faq', 'testimonios', 'historia', 'titulos', 'pies'];
+export const SECCIONES = ['portada', 'oferta', 'menu', 'promocion', 'contacto', 'redes', 'faq', 'testimonios', 'historia', 'titulos', 'pies', 'negocio', 'textos', 'fotos_info'];
 // Títulos de sección que el cliente puede cambiar (por id de la sección en la página).
 export const TITULOS_SECCION = ['trabajo', 'servicios', 'sobre', 'resenas', 'faq', 'contacto', 'galeria'];
 /** URL de una imagen sin parámetros (?w=…), para ubicarla aunque cambie el tamaño servido. */
@@ -89,9 +90,26 @@ export function limpiarSeccion(seccion, d = {}) {
       // La descripción conserva renglones y viñetas tal cual (el cliente las escribe así); grupo = categoría opcional.
       items: lista(d.items).map((x) => ({ grupo: txt(x.grupo, 90), nombre: txt(x.nombre, 120), descripcion_corta: largo(x.descripcion_corta, 1500), precio_o_rango: txt(x.precio_o_rango, 60), destacado: !!x.destacado })).filter((x) => x.nombre),
     };
+    // Menú administrable (9-dic-2026): cada platillo con su foto (opcional) y "Destacar"; la sección solo_destacados no sale en
+    // el menú escrito (son platillos de "Lo más pedido" que no están en la carta). foto/destacado ausentes = se conservan.
     case 'menu': return {
-      secciones: lista(d.secciones, 30).map((s) => ({ seccion: txt(s.seccion, 60), items: lista(s.items, 80).map((i) => ({ nombre: txt(i.nombre, 90), precio: txt(i.precio, 40), descripcion: txt(i.descripcion, 200) })).filter((i) => i.nombre) })).filter((s) => s.seccion && s.items.length),
+      v: 2,
+      secciones: lista(d.secciones, 31).map((s) => ({ seccion: txt(s.seccion, 60) || (s.solo_destacados ? SECCION_SOLO_DESTACADOS : ''), ...(s.solo_destacados ? { solo_destacados: true } : {}), items: lista(s.items, 80).map((i) => ({
+        nombre: txt(i.nombre, 90), precio: txt(i.precio, 40), descripcion: txt(i.descripcion, 200),
+        ...(i.foto === undefined ? {} : { foto: limpiarFoto(i.foto) }),
+        ...(i.destacado === undefined ? {} : { destacado: !!i.destacado }),
+        ...(Number.isFinite(Number(i.orden)) && i.orden !== null && i.orden !== '' ? { orden: Number(i.orden) } : {}),
+      })).filter((i) => i.nombre) })).filter((s) => s.seccion && s.items.length),
     };
+    case 'negocio': {
+      const nombre = txt(d.nombre, 120);
+      if (!nombre) throw new Error('Escribe el nombre de tu negocio');
+      return { nombre };
+    }
+    // Textos fijos de la página (botones, etiquetas, títulos de la plantilla): {de: texto como lo arma la plantilla, a: cómo debe verse}.
+    case 'textos': return { items: lista(d.items, 300).map((x) => ({ de: largo(x.de, 600), a: largo(x.a, 600) })).filter((x) => x.de && x.a !== x.de) };
+    // Nombre y visibilidad de fotos que no son archivos sueltos (recortes del menú o de un flyer), por URL.
+    case 'fotos_info': return { items: lista(d.items, 200).map((x) => ({ url: urlBase(x.url), nombre: txt(x.nombre, 90), oculta: !!x.oculta })).filter((x) => /^https?:\/\//.test(x.url) && (x.nombre || x.oculta)) };
     case 'promocion': return { texto: txt(d.texto, 200) };
     case 'contacto': {
       const tel = (v) => String(v || '').replace(/[^\d+]/g, '').slice(0, 16);
@@ -119,6 +137,15 @@ export function limpiarSeccion(seccion, d = {}) {
   }
 }
 
+/** Foto de un platillo: {url, img (versión sin fondo), ancho, alto, recortado} o null. */
+function limpiarFoto(f) {
+  if (!f || typeof f !== 'object') return null;
+  const url = urlBase(f.url), img = urlBase(f.img || f.url);
+  if (!/^https?:\/\//.test(url) || !/^https?:\/\//.test(img)) return null;
+  const n = (v) => (Number.isFinite(Number(v)) && Number(v) > 0 ? Math.round(Number(v)) : null);
+  return { url, img, ancho: n(f.ancho), alto: n(f.alto), recortado: !!f.recortado };
+}
+
 const direccionTexto = (d) => (d && typeof d === 'object' ? [d.calle, d.colonia, d.ciudad, d.estado].filter(Boolean).join(', ') : d || '');
 
 /** Lo que el panel muestra en cada sección: lo editado, o lo que salió de la entrevista si aún no se toca. */
@@ -132,7 +159,7 @@ export function contenidoActual(entrevista, sv, mat = null) {
   return {
     portada: k.portada || { titular: v.titular || '', subtitulo: v.subtitulo || '', cta: v.cta || '' },
     oferta: k.oferta || { mostrar_precios: b.oferta?.mostrar_precios !== false, items: (b.oferta?.items || []).map((x) => ({ grupo: x.grupo || '', nombre: x.nombre || '', descripcion_corta: x.descripcion_corta || x.descripcion || '', precio_o_rango: x.precio_o_rango || x.precio || '', destacado: !!x.destacado })) },
-    menu: k.menu || { secciones: (mat?.menu_texto || []).map((s) => ({ seccion: s.seccion || '', items: (s.items || []).map((x) => ({ nombre: x.nombre || '', precio: x.precio || '', descripcion: x.descripcion || '' })) })) },
+    menu: esMenuV2(k.menu) ? k.menu : k.menu ? { v: 2, secciones: k.menu.secciones || [] } : sembrarMenu(mat),
     promocion: k.promocion || { texto: b.oferta?.promocion_actual || '' },
     contacto: k.contacto || { whatsapp: c.whatsapp || '', telefono: c.telefono || '', email: c.email || '', direccion: direccionTexto(c.direccion), google_maps_url: c.google_maps_url || '', horarios: typeof c.horarios === 'string' ? c.horarios : '', mensaje_whatsapp_inicial: c.mensaje_whatsapp_inicial || '' },
     redes: k.redes || normalizarRedes(c.redes || {}),
@@ -141,6 +168,9 @@ export function contenidoActual(entrevista, sv, mat = null) {
     historia: k.historia || { texto: prop.textos?.sobre || b.confianza?.historia_corta || '' },
     titulos: k.titulos || {},
     pies: k.pies || { items: [] },
+    negocio: k.negocio || { nombre: b.negocio?.nombre || '' },
+    textos: k.textos || { items: [] },
+    fotos_info: k.fotos_info || { items: [] },
     es_menu: b.negocio?.arquetipo === 'restaurante',
     es_inmobiliaria: b.negocio?.arquetipo === 'inmobiliaria',
   };
@@ -158,6 +188,7 @@ export function aplicarContenido(entrevista, sv) {
   if (k.faq) parche.faq = k.faq.items;
   if (k.testimonios) parche.confianza = { testimonios: k.testimonios.items };
   if (k.historia) parche.confianza = { ...(parche.confianza || {}), historia_corta: k.historia.texto || null };
+  if (k.negocio?.nombre) parche.negocio = { nombre: k.negocio.nombre };
   if (k.fotos?.portada_asset_id) parche.fotos = { vertical_hero_asset_id: k.fotos.portada_asset_id, portada_manual: true };
   // mergeProfundo reemplaza los arreglos completos (items, faq, testimonios), que es lo que el panel manda.
   const brief = mergeProfundo(b, parche);
@@ -315,13 +346,13 @@ export const rutaBase = (sv, { previa = false } = {}) => (!previa && sv.dominio 
 export function invalidar(id) { for (const k of cache.keys()) if (k.startsWith(`${id}:`)) cache.delete(k); }
 
 /** HTML del sitio en vivo. */
-export async function renderSitio(sv, { previa = false, letra = null } = {}) {
+export async function renderSitio(sv, { previa = false, letra = null, sinTextos = false } = {}) {
   const e0 = await db.obtener(sv.entrevista_id);
   if (!e0) throw new Error('entrevista no encontrada');
   // Otra versión de trabajo (/v/<letra>): su diseño guardado (o la propuesta tal cual) con el contenido de siempre.
   const otra = letra && letra !== letraActiva(sv, e0.brief) && (e0.brief?.marca?.propuestas?.opciones || []).some((o) => (o.etiqueta || o.letra) === letra) ? letra : null;
   if (otra) previa = true;
-  const clave = `${sv.id}:${sv.version}:${previa ? 'p' : 's'}${otra ? `:${otra}` : ''}`;
+  const clave = `${sv.id}:${sv.version}:${previa ? 'p' : 's'}${otra ? `:${otra}` : ''}${sinTextos ? ':base' : ''}`;
   if (cache.has(clave)) return cache.get(clave);
   const dz = otra ? { ...(sv.contenido?.disenos?.[otra] || {}), propuesta: otra } : (sv.contenido?.diseno || {});
   // Otra de sus 6 propuestas, si la pidió después por chat.
@@ -336,8 +367,11 @@ export async function renderSitio(sv, { previa = false, letra = null } = {}) {
   // Colores y letra que el cliente cambió después (cambios automáticos): se enciman a los de su propuesta.
   const fijo = { ...fijo0, ...(dz.paleta ? { paleta: { ...fijo0.paleta, ...dz.paleta } } : {}), ...(dz.fuentes?.titulos && dz.fuentes?.cuerpo ? { fuentes: parPorNombres({ titulos: dz.fuentes.titulos, cuerpo: dz.fuentes.cuerpo, estilo: fijo0.fuentes?.estilo }) } : {}) };
   const { brief, textos } = aplicarContenido(e, sv);
-  const mat = await procesarMateriales(e.id, brief, { aceptarLoQueHay: true });
-  if (sv.contenido?.menu?.secciones) mat.menu_texto = sv.contenido.menu.secciones;
+  let mat = await procesarMateriales(e.id, brief, { aceptarLoQueHay: true });
+  // Menú administrable: el escrito sin la sección de solo destacados, y "Lo más pedido" con los platillos marcados con foto.
+  if (esMenuV2(sv.contenido?.menu)) { mat.menu_texto = menuEscrito(sv.contenido.menu); mat.productos_vivos = destacadosDeMenu(sv.contenido.menu); }
+  else if (sv.contenido?.menu?.secciones) mat.menu_texto = sv.contenido.menu.secciones;
+  if (sv.contenido?.fotos_info) mat = conInfoFotos(mat, sv.contenido.fotos_info);
   const r = await renderPropuestas(brief, mat, textos, { ronda: fijo.ronda, fijo });
   const pg = r.paginas[0];
   if (!pg) throw new Error('no se pudo armar la página');
@@ -363,12 +397,14 @@ export async function renderSitio(sv, { previa = false, letra = null } = {}) {
   { const { conFotosEnMovimiento } = await import('../generador/kit/fotos_movimiento.js'); html = conFotosEnMovimiento(html); } // fotos nunca estáticas (24-nov-2026)
   // Ediciones libres del HTML (4-dic-2026, caso Tacuara): la IA del editor busca y reemplaza cualquier parte de la página
   // armada. Se guardan en el diseño y se vuelven a aplicar en orden cada vez; los datos siguen saliendo de la base (panel).
+  // Textos fijos que el dueño cambió en su panel (9-dic-2026): antes de las ediciones libres, que ya no tocan textos.
+  if (!sinTextos) html = aplicarTextos(html, sv.contenido?.textos?.items);
   { const { aplicarEdiciones } = await import('./ediciones.js'); html = aplicarEdiciones(html, dz.ediciones); }
   const css = dz.css;
   if (css) html = html.replace('</head>', () => `<style id="ajustes">${String(css).replace(/<\/style/gi, '')}</style></head>`);
   for (const k of cache.keys()) if (k.startsWith(`${sv.id}:`) && !k.startsWith(`${sv.id}:${sv.version}:`)) cache.delete(k);
   cache.set(clave, html);
-  if (otra) return html;
+  if (otra || sinTextos) return html;
   // Secciones que aparecen después de los ajustes de diseño del cliente: la IA las ajusta sola (11-nov-2026).
   import('./cambios_vivo.js').then((m) => m.revisarSeccionesNuevas(sv, html)).catch(() => {});
   return html;
@@ -414,6 +450,12 @@ export async function crearSitioVivo(entrevista, { dominio = null, slug = null }
 export async function guardarSeccion(sv, seccion, datos) {
   const limpio = limpiarSeccion(seccion, datos);
   const antes = sv.contenido?.[seccion] ?? null;
+  // Menú sin datos de foto (p. ej. un cambio por chat que solo reescribe textos): cada platillo conserva su foto y destacado.
+  if (seccion === 'menu') {
+    let base = esMenuV2(antes) ? antes : null;
+    if (!base) { const e = await db.obtener(sv.entrevista_id); base = sembrarMenu(await procesarMateriales(e.id, e.brief || {}, { aceptarLoQueHay: true }).catch(() => null)); }
+    conservarFotosMenu(limpio, base);
+  }
   const r = await q(`UPDATE sitios_vivos SET contenido = contenido || jsonb_build_object($2::text, $3::jsonb), version=version+1, actualizado=now() WHERE id=$1 RETURNING *`,
     [sv.id, seccion, JSON.stringify(limpio)]);
   await q(`INSERT INTO panel_cambios (sitio_id, seccion, antes, despues) VALUES ($1,$2,$3,$4)`, [sv.id, seccion, JSON.stringify(antes), JSON.stringify(limpio)]);

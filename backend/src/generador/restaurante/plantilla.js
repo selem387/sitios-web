@@ -89,7 +89,9 @@ function categorias(menuTexto) {
   }
   return [...grupos.values()].slice(0, 8);
 }
-function productos(mat, menuTexto) {
+export function productos(mat, menuTexto) {
+  // Sitio en vivo con menú administrable (9-dic-2026): los destacados son los platillos del menú marcados con foto.
+  if (Array.isArray(mat.productos_vivos)) return mat.productos_vivos.map((p) => ({ ...p }));
   const items = (menuTexto || []).flatMap((s) => s.items || []);
   const buscar = (n) => { const k = String(n || '').toLowerCase(); return items.find((i) => String(i.nombre).toLowerCase() === k) || items.find((i) => { const x = String(i.nombre).toLowerCase(); return x && (x.includes(k) || k.includes(x)); }); };
   return mat.fotos.filter((f) => f.sin_fondo || f.tipo === 'foto_producto').map((f) => { const it = buscar(f.alt); const nom = f.recorte || f.sin_fondo ? (f.nombre || f.alt || it?.nombre) : (f.nombre || it?.nombre || f.alt); const it2 = it || buscar(nom); return { nombre: nom, precio: it2?.precio || '', descripcion: it2?.descripcion || '', img: f.sin_fondo || f.url, url: f.url, recortado: !!(f.sin_fondo || f.recorte), alto: f.alto, ancho: f.ancho }; }).filter((p) => p.nombre);
@@ -306,13 +308,13 @@ export async function paginasRestaurante({ brief, mat, textos, fijo, solo, cps, 
     if (errColor.length) throw new Error(`Propuesta ${letra} no cumple la regla de color: ${errColor.join('; ')}`);
     // P (14-nov-2026): página propia hecha solo a partir de la referencia (generador/opciones/ficha/ficha.js), con el menú transcrito del cliente.
     const base0 = opG
-      ? opG.paginaRestaurante({ ...d, mat, textos: { ...d.textos, sobre: textos.sobre }, menu: { categorias: cats, productos: prods, docs: d.menuDocs },
+      ? opG.paginaRestaurante({ ...d, mat, textos: { ...d.textos, sobre: textos.sobre }, menu: { categorias: cats, productos: prods, docs: d.menuDocs, administrado: Array.isArray(mat.productos_vivos) },
         logoBarra: mat.logo?.url ? logoHTML(mat.logo, d.pal.bg, d.pal.fg, { alt: d.nombre }) : '' })
       : layout === 'ficha'
       ? paginaFicha({ letra, nombre: d.nombre, brief, mat, pal: d.pal, f: d.f, fuentesUrl: d.fuentesUrl, wa: d.wa, tel: d.tel, direccion: dir, redes: d.redes, testimonios: d.testimonios,
         logoBarra: mat.logo?.url ? logoHTML(mat.logo, d.pal.bg, d.pal.fg, { alt: d.nombre }) : '',
         t: { titular: v.titular, subtitulo: v.subtitulo, cta: d.textos.cta, info: d.info, sobre: textos.sobre, proceso: textos.proceso },
-        menu: { categorias: cats, productos: prods, docs: d.menuDocs } })
+        menu: { categorias: cats, productos: prods, docs: d.menuDocs, administrado: Array.isArray(mat.productos_vivos) } })
       : pagina(d);
     const { html, faltan } = completarMaterial(conReglaTipo(base0, d.f, fijo?.fuentes?.estilo || estilo), mat, { titulo: 'Más de nosotros' });
     faltanTodas.push(...faltan);
