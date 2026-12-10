@@ -79,6 +79,9 @@ export function platicaParaModelo(mensajes, elegida) {
   }).join('\n');
 }
 
+/** Quita asteriscos y guiones bajos de negritas/cursivas que el modelo a veces pone; deja las ligas intactas. */
+export const sinMarcas = (t) => String(t || '').replace(/(\*\*|\*|__)(?=\S)([^*\n]+?)(?<=\S)\1/g, '$2');
+
 const SISTEMA_INTERNO = ['propuestas', 'opciones_trabajo', 'seleccion', 'reseleccion', 'vistazo', 'rediseno_pendiente'];
 /** Lo que el modelo ve de la situación real del cliente. */
 export async function armarEstado(e, deps, { notaRedes = null } = {}) {
@@ -230,13 +233,15 @@ export async function revisar({ borrador, nuevo, anterior = '', estado, llamadas
   if (!pendientes.length && !pregunta) return { texto: borrador, revisado: false };
   const hechos = llamadas.filter((l) => !fallo(l)).map((l) => l.nombre);
   const contenido = [
-    `ESTADO REAL: ${JSON.stringify({ opciones: estado.opciones?.estado, falta_para_opciones: estado.falta_para_opciones, pagina: estado.pagina, archivos: (estado.archivos || []).length, fotos_utiles: estado.fotos_utiles })}`,
+    `ESTADO REAL: ${JSON.stringify({ opciones: estado.opciones?.estado, falta_para_opciones: estado.falta_para_opciones, pagina: estado.pagina, archivos: (estado.archivos || []).length, fotos_utiles: estado.fotos_utiles, ...(estado.panel ? { redes: estado.redes, panel: estado.panel } : {}) })}`,
     `EN ESTE TURNO SÍ SE HIZO: ${hechos.join(', ') || 'nada'}`,
     `EN ESTE TURNO NO SE LOGRÓ: ${pendientes.map((l) => `${l.nombre} — ${l.error || l.resultado?.motivo || 'falló'}${l.resultado?.falta ? ` (falta: ${l.resultado.falta.join('; ')})` : ''}`).join(' | ') || 'nada'}`,
-    `LO ÚLTIMO QUE TÚ LE HABÍAS DICHO: ${anterior || '(nada: es el inicio)'}`,
+    // Con la página elegida, una respuesta vieja que culpaba a las redes no se le enseña al revisor: la volvía a meter
+    // (10-dic-2026, La Trankera).
+    `LO ÚLTIMO QUE TÚ LE HABÍAS DICHO: ${estado.panel && culpaRedes(anterior) ? '(una respuesta con un error; no la uses)' : anterior || '(nada: es el inicio)'}`,
     `EL CLIENTE ESCRIBIÓ: ${nuevo || '(nada)'}`,
     `BORRADOR DE RESPUESTA: ${borrador}`,
-    'Revisa el borrador con dos reglas. 1) No puede decir ni dar a entender que se hizo algo de la lista NO SE LOGRÓ; si lo hace, corrígelo: di qué falta o qué no se pudo, en sencillo, y pide lo que haga falta. 2) Si el cliente preguntó algo, la respuesta debe contestarlo primero, con lo que sabes por tus instrucciones y el ESTADO; si no lo sabes, dilo. La plática ya va avanzada: no saludes ni te presentes. Si el borrador ya cumple las dos reglas, responde {"ok":true}. Si no, responde {"mensaje":"..."} con la versión corregida: conserva el tono y lo que sí es cierto, máximo 4 líneas y una sola pregunta. Responde solo con ese JSON.',
+    'Revisa el borrador con dos reglas. 1) No puede decir ni dar a entender que se hizo algo de la lista NO SE LOGRÓ; si lo hace, corrígelo: di qué falta o qué no se pudo, en sencillo, y pide lo que haga falta. 2) Si el cliente preguntó algo, la respuesta debe contestarlo primero, con lo que sabes por tus instrucciones y el ESTADO; si no lo sabes, dilo. Nunca agregues explicaciones que no estén en ESTADO REAL (por ejemplo, culpar a sus redes). La plática ya va avanzada: no saludes ni te presentes. Si el borrador ya cumple las dos reglas, responde {"ok":true}. Si no, responde {"mensaje":"..."} con la versión corregida: conserva el tono y lo que sí es cierto, máximo 4 líneas y una sola pregunta. Responde solo con ese JSON.',
   ].join('\n');
   try {
     const r = await deps.llamar({ system: SISTEMA, messages: [{ role: 'user', content: contenido }] });
@@ -328,7 +333,8 @@ export async function procesarMensaje2(b, deps) {
     rev = await revisar({ borrador: r.texto, nuevo, anterior: previos.slice(0, corte).filter((m) => m.rol === 'agente').map((m) => m.contenido).pop() || '', estado: await armarEstado((await db.obtener(e.id)) || ctx.e, deps), llamadas: r.llamadas, deps });
     r.texto = rev.texto;
   }
-  const reply = String(r.texto || '').trim() || 'Listo, ya lo tengo 👍';
+  // Sin asteriscos de negritas: el chat los muestra tal cual (10-dic-2026, visto en Telegram).
+  const reply = sinMarcas(String(r.texto || '').trim()) || 'Listo, ya lo tengo 👍';
   const botones = r.error ? [] : (Array.isArray(r.botones) ? r.botones : []).map((x) => String(x).trim().slice(0, 28)).filter(Boolean).slice(0, 6).filter((x, i, t) => i < 4 || t.every((y) => y.length <= 3));
   // Qué acciones corrieron en este turno (solo nombres): sirve para probar y para revisar pláticas.
   const acciones = r.llamadas.map((l) => ({ n: l.nombre, ok: !l.error && l.resultado?.ok !== false, ...(l.error || l.resultado?.motivo ? { motivo: String(l.error || l.resultado.motivo).slice(0, 160) } : {}), ...(l.resultado?.estado ? { estado: l.resultado.estado } : {}) }));
