@@ -89,6 +89,36 @@ export async function avisarTelegram(usuarioId, textos, datos = {}) {
   catch (err) { anotar('aviso', err); return false; }
 }
 
+// Acceso por celular (10-dic-2026): la página de entrar manda a t.me/<bot>?start=acc_<token> (o vin_ desde el perfil).
+// El bot pide el número con el botón de Telegram (llega verificado) y cuentas.timewins.ai liga celular, chat y cuenta.
+// La plática de este chat (tg-<chat_id>) queda a nombre de esa cuenta.
+const BOTON_NUMERO = { reply_markup: { keyboard: [[{ text: '📱 Compartir mi número', request_contact: true }]], resize_keyboard: true, one_time_keyboard: true } };
+async function accesoCelular(m) {
+  if (!m?.chat || m.chat.type !== 'private' || m.from?.is_bot) return false;
+  const chat_id = m.chat.id;
+  const { interno, ligarTelegram } = await import('../cuentas/index.js');
+  const ini = /^\/start(?:@\w+)?\s+(?:acc|vin)_([A-Za-z0-9_-]{20,60})$/.exec(String(m.text || '').trim());
+  if (ini) {
+    const r = await interno('/interno/telegram/inicio', { body: { token: ini[1], chat_id } }).catch((err) => { anotar('acceso', err); return { ok: false }; });
+    await tg('sendMessage', r.ok
+      ? { chat_id, text: r.proposito === 'vincular' ? 'Para agregar tu celular a tu cuenta, toca el botón de abajo 👇 "Compartir mi número".' : 'Para entrar a websites.timewins.ai con tu celular, toca el botón de abajo 👇 "Compartir mi número". Telegram me lo manda verificado; no se comparte con nadie más.', ...BOTON_NUMERO }
+      : { chat_id, text: 'Esa liga ya venció. Vuelve a la página y pide una nueva.' });
+    return true;
+  }
+  if (!m.contact) return false;
+  if (!m.contact.user_id || m.contact.user_id !== m.from?.id) {
+    await tg('sendMessage', { chat_id, text: 'Necesito tu propio número: toca el botón "📱 Compartir mi número".', ...BOTON_NUMERO });
+    return true;
+  }
+  const nombre = [m.from?.first_name, m.from?.last_name].filter(Boolean).join(' ') || null;
+  const r = await interno('/interno/telegram/contacto', { body: { chat_id, telefono: m.contact.phone_number, nombre } }).catch((err) => { anotar('acceso', err); return null; });
+  if (!r) { await tg('sendMessage', { chat_id, text: 'Tuve un problema para ligar tu número. Intenta de nuevo en un momento desde la página.', reply_markup: { remove_keyboard: true } }); return true; }
+  if (!r.pendiente) return false; // compartió un contacto sin estar entrando: lo atiende Ari como siempre
+  if (r.ok && r.usuario_id) await ligarTelegram(chat_id, r.usuario_id);
+  await tg('sendMessage', { chat_id, text: r.mensaje, reply_markup: { remove_keyboard: true } });
+  return true;
+}
+
 const igual = (a, b) => { const x = Buffer.from(String(a || '')); const y = Buffer.from(String(b || '')); return y.length > 0 && x.length === y.length && crypto.timingSafeEqual(x, y); };
 
 export function registerTelegramRoutes(app) {
@@ -99,7 +129,10 @@ export function registerTelegramRoutes(app) {
     if (update) {
       estado.recibidos++;
       // Se contesta 200 de inmediato (si no, Telegram repite el mensaje); Ari responde en segundo plano.
-      try { (await elCanal()).recibir(update)?.catch?.((err) => anotar('recibir', err)); } catch (err) { anotar('recibir', err); }
+      // Antes, el acceso por celular a websites.timewins.ai: /start acc_|vin_<token> y el número compartido.
+      accesoCelular(update.message).then(async (atendido) => {
+        if (!atendido) (await elCanal()).recibir(update)?.catch?.((err) => anotar('recibir', err));
+      }).catch((err) => anotar('recibir', err));
     }
     return c.json({ ok: true });
   });
