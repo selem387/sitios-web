@@ -45,3 +45,18 @@ test('ESTADO.panel dice dónde se cambian los destacados de un restaurante', () 
   assert.ok(p.secciones.some((s) => /Menú, precios y fotos.*Destacar/.test(s)));
   assert.ok(!panelDe({ negocio: { giro: 'abogados' } }).secciones.some((s) => /Menú/.test(s)));
 });
+
+import { sinMarcas, revisar } from '../src/ari2/agente.js';
+
+test('sin asteriscos de negritas ni cursivas', () => {
+  assert.equal(sinMarcas('entra a **Menú, precios y fotos** y marca *Destacar*'), 'entra a Menú, precios y fotos y marca Destacar');
+  assert.equal(sinMarcas('2 * 3 = 6 y https://x.com/a_b_c'), '2 * 3 = 6 y https://x.com/a_b_c');
+});
+
+test('el revisor no ve la respuesta vieja que culpaba a las redes y sí ve el panel', async () => {
+  let visto = '';
+  const deps = { llamar: async ({ messages }) => { visto = messages[0].content; return { content: [{ type: 'text', text: '{"ok":true}' }] }; } };
+  await revisar({ borrador: 'Están en Menú, precios y fotos.', nuevo: '¿de dónde salen?', anterior: 'Tu Instagram está privado, no se pudieron leer.', estado: { redes: 'ya no aplica', panel: panelDe({ negocio: { arquetipo: 'restaurante' } }) }, llamadas: [], deps });
+  assert.doesNotMatch(visto, /Instagram está privado/);
+  assert.match(visto, /Menú, precios y fotos/);
+});
