@@ -26,6 +26,7 @@ import { conBarraBorrador, textoReaccion } from '../generador/barra_borrador.js'
 import { conFotosEnMovimiento } from '../generador/kit/fotos_movimiento.js';
 import { urlSitio } from '../panel/cambios_vivo.js';
 import { esLetra } from '../generador/opciones/letras.js';
+import { pideCuenta, cuentaDe, loginUrl, exigirPagina, reclamar, paginasDe, puedeCrear, CUENTAS_URL } from '../cuentas/index.js';
 
 const DIR = path.join(config.dataDir, 'chat');
 const CODIGO = process.env.CHAT_CODIGO || '';
@@ -60,9 +61,34 @@ function limitar(c) {
 }
 const accionesReaccion = (token, letra) => Object.fromEntries(['cambios', 'tal', 'no'].map((r) => [r, `/r/${token}/${letra}/${r}`]));
 const usuarioValido = (u) => /^web-[a-z0-9-]{8,60}$/.test(String(u || ''));
+// Con cuenta también se abren las pláticas de Telegram (tg-<chat_id>) que la persona ligó con su celular.
+const usuarioOk = (u, cuenta) => usuarioValido(u) || (Boolean(cuenta) && /^tg-\d{1,20}$/.test(String(u || '')));
 
-function auth(c) {
+/** En *.timewins.ai (websites.timewins.ai) el chat pide entrar: sin sesión manda a cuentas.timewins.ai. */
+export async function puertaChat(c) {
+  if (!pideCuenta(c)) return null;
+  if (await cuentaDe(c).catch(() => null)) return null;
+  const host = String(c.req.header('x-forwarded-host') || c.req.header('host') || '').split(':')[0];
+  return c.redirect(loginUrl(`https://${host}/`), 302);
+}
+
+/** Acceso a la API del chat. Con cuenta (dominios *.timewins.ai) devuelve la cuenta; si no, null (chat abierto o con código). */
+async function auth(c) {
   limitar(c);
+  if (pideCuenta(c)) {
+    const cuenta = await cuentaDe(c);
+    if (!cuenta) throw new HttpError(401, 'Tu sesión venció. Vuelve a entrar.', { entrar: true });
+    return cuenta;
+  }
+  authCodigo(c);
+  return null;
+}
+async function pagina(c, u, cuenta, crear = false) {
+  if (!usuarioOk(u, cuenta)) throw new HttpError(400, 'usuario_id inválido');
+  if (cuenta) await exigirPagina(cuenta, u, { crear });
+}
+
+function authCodigo(c) {
   // Chat abierto (5-dic-2026, decisión de Sebastián): sin código de acceso. El tope por IP de `limitar` sigue aplicando.
   // Para volver a pedir el código: variable CHAT_ABIERTO=0 en el servicio api.
   if (ABIERTO) return;
@@ -99,7 +125,7 @@ async function motorDe(usuarioId, pedido, reiniciar) {
 export function registerChatRoutes(app, wrap) {
   // Ari 2: retoma opciones y lecturas de redes que un reinicio dejó a medias.
   if (process.env.NODE_ENV !== 'test') import('../ari2/deps.js').then((m) => m.iniciarReanudacion()).catch((err) => console.error('[ari2] reanudación', err));
-  app.get('/chat', (c) => c.html(paginaChat()));
+  app.get('/chat', async (c) => (await puertaChat(c)) || c.html(paginaChat()));
 
   // Propuestas de diseño navegables (7 por cliente; la G solo fuera de restaurantes): /p/<token>/<A-G>
   app.get('/p/:token/:letra', async (c) => {
@@ -205,7 +231,7 @@ export function registerChatRoutes(app, wrap) {
   });
 
   app.post('/chat/v1/subir', wrap(async (c) => {
-    auth(c);
+    await auth(c);
     const form = await c.req.parseBody();
     const f = form.archivo;
     if (!f || typeof f === 'string') throw new HttpError(400, 'falta archivo');
@@ -232,9 +258,9 @@ export function registerChatRoutes(app, wrap) {
   }));
 
   app.post('/chat/v1/mensajes', wrap(async (c) => {
-    auth(c);
+    const cuenta = await auth(c);
     const b = await c.req.json().catch(() => { throw new HttpError(400, 'JSON inválido'); });
-    if (!usuarioValido(b.usuario_id)) throw new HttpError(400, 'usuario_id inválido');
+    await pagina(c, b.usuario_id, cuenta, true);
     const media = (Array.isArray(b.media) ? b.media : []).filter((m) => String(m?.url || '').startsWith(`${config.publicUrl}/chat/archivos/`)).slice(0, MAX_ADJ);
     // Ari 2 (agente con herramientas) corre al lado de la Ari de guion: una conversación sigue con la Ari con la que
     // empezó; solo las conversaciones nuevas abiertas desde /chat?ari=2 nacen con Ari 2.
@@ -261,9 +287,9 @@ export function registerChatRoutes(app, wrap) {
 
   // Mensajes de Ari que llegaron sin que el cliente escribiera (pago recibido, dirección conectada…).
   app.get('/chat/v1/avisos', wrap(async (c) => {
-    auth(c);
+    const cuenta = await auth(c);
     const u = c.req.query('usuario_id');
-    if (!usuarioValido(u)) throw new HttpError(400, 'usuario_id inválido');
+    await pagina(c, u, cuenta);
     // Con cursor (?desde=<id>): lo posterior a lo que ese navegador ya vio. Sin cursor (primera vez): lo no entregado.
     const ultimo = await ultimoAviso(u);
     const q = c.req.query('desde');
@@ -274,8 +300,9 @@ export function registerChatRoutes(app, wrap) {
 
   // "Mis páginas": resumen de las conversaciones que este navegador conoce (ids web-<uuid>, imposibles de adivinar).
   app.get('/chat/v1/conversaciones', wrap(async (c) => {
-    auth(c);
-    const ids = [...new Set(String(c.req.query('ids') || '').split(',').map((x) => x.trim()).filter(usuarioValido))].slice(0, 50);
+    const cuenta = await auth(c);
+    // Con cuenta, la lista es la de la cuenta (no la del navegador).
+    const ids = cuenta ? await paginasDe(cuenta) : [...new Set(String(c.req.query('ids') || '').split(',').map((x) => x.trim()).filter(usuarioValido))].slice(0, 50);
     if (!ids.length) return { conversaciones: [] };
     const r = await db.q(
       `SELECT DISTINCT ON (usuario_id) usuario_id, estado, brief->'negocio'->>'nombre' AS nombre, creado, actualizado
@@ -290,9 +317,9 @@ export function registerChatRoutes(app, wrap) {
 
   // Historial de una conversación guardado en el servidor (para abrirla en otro navegador o después de cambiar de página).
   app.get('/chat/v1/historial', wrap(async (c) => {
-    auth(c);
+    const cuenta = await auth(c);
     const u = c.req.query('usuario_id');
-    if (!usuarioValido(u)) throw new HttpError(400, 'usuario_id inválido');
+    await pagina(c, u, cuenta);
     const r = await db.q(
       `SELECT m.rol, m.tipo, m.contenido, m.transcripcion FROM mensajes m JOIN entrevistas e ON e.id = m.entrevista_id
        WHERE e.usuario_id=$1 AND e.estado <> 'cancelada' AND m.rol IN ('cliente','agente') ORDER BY m.creado, m.id`, [u]);
@@ -310,10 +337,29 @@ export function registerChatRoutes(app, wrap) {
     return { items: items.slice(-200), existe };
   }));
 
+  // Quién entró y qué puede hacer (la página oculta "Empezar otra página" si no es operador).
+  app.get('/chat/v1/yo', wrap(async (c) => {
+    const cuenta = await auth(c);
+    if (!cuenta) return { cuenta: null, puede_crear: true };
+    const host = String(c.req.header('x-forwarded-host') || c.req.header('host') || '').split(':')[0];
+    return {
+      cuenta: { nombre: cuenta.nombre, email: cuenta.email, telefono: cuenta.telefono, operador: cuenta.operador },
+      puede_crear: await puedeCrear(cuenta), paginas: await paginasDe(cuenta),
+      perfil: `${CUENTAS_URL}/perfil?volver=${encodeURIComponent(`https://${host}/`)}`, salir: `${CUENTAS_URL}/salir`, renovar: `${CUENTAS_URL}/v1/renovar`,
+    };
+  }));
+  // Primera vez que entra: las páginas que ya tenía en este navegador pasan a su cuenta.
+  app.post('/chat/v1/reclamar', wrap(async (c) => {
+    const cuenta = await auth(c);
+    if (!cuenta) return { reclamadas: 0 };
+    const b = await c.req.json().catch(() => ({}));
+    return { reclamadas: await reclamar(cuenta, Array.isArray(b.ids) ? b.ids : []) };
+  }));
+
   app.get('/chat/v1/sitio', wrap(async (c) => {
-    auth(c);
+    const cuenta = await auth(c);
     const u = c.req.query('usuario_id');
-    if (!usuarioValido(u)) throw new HttpError(400, 'usuario_id inválido');
+    await pagina(c, u, cuenta);
     return (await sitioDe(u)) || {};
   }));
 }

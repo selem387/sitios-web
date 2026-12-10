@@ -66,6 +66,7 @@ button:disabled{opacity:.5;cursor:default}
 svg{width:22px;height:22px}
 #lista{position:fixed;inset:0;background:rgba(0,0,0,.35);display:flex;justify-content:flex-end;z-index:5}
 #lista .caja{background:var(--panel);width:100%;max-width:380px;height:100%;display:flex;flex-direction:column;border-left:1px solid var(--linea)}
+#lista .cuenta{display:flex;flex-wrap:wrap;gap:6px 14px;align-items:center;padding:10px 16px;border-top:1px solid var(--linea);font-size:14px;color:var(--suave)}#lista .cuenta span{flex:1 1 100%}#lista .cuenta a{color:var(--acento);font-weight:600;text-decoration:none}
 #lista .cab{display:flex;align-items:center;gap:8px;padding:12px 16px;border-bottom:1px solid var(--linea)}#lista .cab h2{font-size:17px;margin:0;flex:1}
 #lista ul{list-style:none;margin:0;padding:8px;overflow-y:auto;flex:1}
 #lista li{display:flex;align-items:center;gap:4px}#lista li .abrir{flex:1;min-width:0;display:flex;flex-direction:column;align-items:flex-start;text-align:left;border-radius:12px;padding:12px;min-height:56px}
@@ -99,6 +100,7 @@ svg{width:22px;height:22px}
   <div class="caja">
     <div class="cab"><h2 id="lt">Mis páginas</h2><button type="button" id="cerrar" aria-label="Cerrar">✕</button></div>
     <ul id="lu"></ul>
+    <div class="cuenta" id="cuentaBox" hidden><span id="cuentaQuien"></span><a id="miCuenta">Mi cuenta</a><a id="operadoresLiga" href="/operadores" hidden>Operadores</a><a id="salirLiga">Salir</a></div>
     <div class="pie"><button class="prim" type="button" id="nueva">+ Empezar otra página</button><button class="ver" type="button" id="verArch" hidden></button></div>
   </div>
 </div>
@@ -169,6 +171,8 @@ function pintarBotones(lista){
 async function api(ruta, op = {}) {
   const r = await fetch(ruta, { ...op, headers: { ...(op.body && !(op.body instanceof FormData) ? {'content-type':'application/json'} : {}), 'x-chat-codigo': codigo, ...(op.headers||{}) } });
   const d = await r.json().catch(() => ({}));
+  // Sin sesión en websites.timewins.ai: recargar manda a entrar (cuentas.timewins.ai).
+  if (r.status === 401 && d.extra_data && d.extra_data.entrar) { location.reload(); throw new Error('codigo'); }
   if (r.status === 401) { mem.del('ari_codigo'); codigo=''; $('#puerta').hidden = false; throw new Error('codigo'); }
   if (!r.ok) throw new Error(d.message || d.detail || ('Error ' + r.status));
   return d;
@@ -318,7 +322,7 @@ async function abrirLista(){
   try { datos = (await api('/chat/v1/conversaciones?ids=' + encodeURIComponent(usuarios().join(',')))).conversaciones || []; } catch (e) { if (e.message === 'codigo') return cerrarLista(); }
   const vistos = new Set(datos.map((x) => x.usuario_id));
   // Conversaciones recién empezadas que aún no tienen entrevista en el servidor.
-  for (const u of usuarios()) if (!vistos.has(u) && (u === usuario || historial(u).length)) datos.push({ usuario_id: u, nombre: mem.get('ari_nombre_' + u) || '', estado: 'entrevista' });
+  for (const u of (cuenta ? [usuario] : usuarios())) if (!vistos.has(u) && (u === usuario || historial(u).length)) datos.push({ usuario_id: u, nombre: mem.get('ari_nombre_' + u) || '', estado: 'entrevista' });
   for (const x of datos) if (x.nombre) mem.set('ari_nombre_' + x.usuario_id, x.nombre);
   ultimaLista = datos;
   pintarLista();
@@ -378,8 +382,32 @@ function arrancar(existe = false){
   if (h.length || existe) { iniciarAvisos(); revisarAvisos(); }
   t.focus();
 }
+// Con cuenta (websites.timewins.ai): las páginas son las de la cuenta. Al entrar por primera vez, las que tenía
+// este navegador pasan a su cuenta. Quien no es operador maneja una sola página: no ve "Empezar otra página".
+let cuenta = null;
+async function iniciar(){
+  try { cuenta = await api('/chat/v1/yo'); } catch { cuenta = null; }
+  if (cuenta && cuenta.cuenta) {
+    fetch(cuenta.renovar, { mode: 'no-cors', credentials: 'include' }).catch(() => {});
+    try { const r = await api('/chat/v1/reclamar', { method: 'POST', body: JSON.stringify({ ids: usuarios() }) }); if (r.reclamadas) cuenta = await api('/chat/v1/yo'); } catch {}
+    const k = cuenta.cuenta;
+    $('#cuentaBox').hidden = false;
+    $('#cuentaQuien').textContent = 'Entraste como ' + (k.nombre || k.email || k.telefono || '');
+    $('#miCuenta').href = cuenta.perfil; $('#salirLiga').href = cuenta.salir;
+    $('#operadoresLiga').hidden = k.operador !== 'general';
+    $('#nueva').hidden = !cuenta.puede_crear;
+    if (!k.operador && !(cuenta.paginas || []).includes(usuario)) {
+      // Abrir la página más reciente de su cuenta; si no tiene, empezar la primera.
+      let lista = [];
+      try { lista = (await api('/chat/v1/conversaciones')).conversaciones || []; } catch {}
+      if (lista.length) { usuario = lista[0].usuario_id; mem.set('ari_usuario', usuario); recordar(usuario); }
+      else if (historial().length) usuario = nuevoUsuario();
+    }
+  } else cuenta = null;
+  abrir(usuario);
+}
 // Sin código guardado también se intenta abrir: si el servidor lo exige, contesta 401 y aparece la puerta.
-abrir(usuario);
+iniciar();
 </script>
 </body>
 </html>`;
