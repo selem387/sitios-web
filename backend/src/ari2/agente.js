@@ -59,7 +59,9 @@ export async function armarEstado(e, deps, { notaRedes = null } = {}) {
     datos: { ...datos, marca: marcaVisible },
     archivos: assets.slice(-40).map((a) => ({ clave: a.clave, tipo: a.tipo, calidad: a.calidad || null, se_usa: a.usar !== false, que_es: String(a.descripcion_ia || a.nota || '').slice(0, 140) })),
     fotos_utiles: deps.fotosUtiles(assets).length,
-    redes: !rx ? 'sin leer' : redesLeyendo(brief) ? 'leyendo' : { estado: rx.estado === 'lista' ? 'leidas' : fallaNuestra(rx) ? 'no se pudieron leer por un problema nuestro (no de su cuenta)' : 'no se pudieron leer', fotos_tomadas: rx.n_fotos || 0, encontrado: rx.resumen || null, ...(notaRedes ? { nota: notaRedes } : {}) },
+    // Con la página ya armada, la lectura de redes es historia: si se le pasa al modelo, la usa como explicación de todo
+    // (9-dic-2026, La Trankera: contestaba "tu Instagram no se pudo leer" a preguntas del panel). Solo se dice que ya no aplica.
+    redes: est === 'elegida' ? 'ya no aplica: su página ya está armada; no menciones sus redes salvo que él pregunte por ellas' : !rx ? 'sin leer' : redesLeyendo(brief) ? 'leyendo' : { estado: rx.estado === 'lista' ? 'leidas' : fallaNuestra(rx) ? 'no se pudieron leer por un problema nuestro (no de su cuenta)' : 'no se pudieron leer', fotos_tomadas: rx.n_fotos || 0, encontrado: rx.resumen || null, ...(notaRedes ? { nota: notaRedes } : {}) },
     opciones: { estado: est, lista: resumenOpciones(p), elegida: p.estado === 'elegida' ? p.elegido : null },
     pagina: est === 'elegida' ? await deps.urlPagina(e.id).catch(() => null) : null,
     falta_para_opciones: faltaParaOpciones(brief, assets, deps.fotosUtiles),
