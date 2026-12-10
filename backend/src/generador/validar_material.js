@@ -44,9 +44,11 @@ export function completarMaterial(html, mat, { titulo = 'Más de nuestro trabajo
     const items = faltan.map((f) => {
       if (/\.(mp4|mov|webm|m4v)(\?|$)/i.test(f.url)) return `<figure><video src="${esc(f.url)}" controls playsinline preload="metadata" style="width:100%;border-radius:12px"></video></figure>`;
       if (/\.(pdf|docx?|xlsx?)(\?|$)/i.test(f.url)) return `<p><a class="btn" href="${esc(f.url)}" target="_blank" rel="noopener">Ver documento</a></p>`;
-      return `<figure style="break-inside:avoid;margin:0 0 10px"><img src="${esc(f.url)}" alt="" loading="lazy" style="width:100%;height:auto;border-radius:12px"></figure>`;
+      // Rejilla pareja de cuadros (10-dic-2026, caso La Trankera: con columnas CSS y fotos sin alto conocido la galería
+      // quedaba en dos columnas desfasadas con huecos grandes). Un cuadro recorta poco y no deja huecos.
+      return `<figure style="margin:0"><img src="${esc(f.url)}" alt="" loading="lazy" style="width:100%;aspect-ratio:1/1;object-fit:cover;border-radius:12px;display:block"></figure>`;
     }).join('');
-    const sec = `<section class="sec" id="mas"><div class="wrap"><h2>${esc(titulo)}</h2><div style="columns:2 160px;column-gap:10px">${items}</div></div></section>`;
+    const sec = `<section class="sec" id="mas"><div class="wrap"><h2>${esc(titulo)}</h2><div style="display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:10px">${items}</div></div></section>`;
     // Antes de Contacto (que cierra la página con el mapa); si no hay, al final del contenido.
     const contacto = html.match(/<section[^>]*\bid="contacto"/);
     html = contacto ? html.replace(contacto[0], `${sec}${contacto[0]}`) : html.includes('</main>') ? html.replace('</main>', `${sec}</main>`) : html.replace('</body>', `${sec}</body>`);

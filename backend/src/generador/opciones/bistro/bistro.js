@@ -65,7 +65,11 @@ export function paginaBistro(d) {
   const p = d.pal || {};
   const wa = d.wa ? ` href="${esc(d.wa)}" target="_blank" rel="noopener"` : ' href="#contacto"';
   // A la derecha van hasta 4 fotos del local; las demás, a la historia y a la tira final.
-  const fijas = D.reales.slice(0, 4), resto = D.reales.slice(4);
+  // 10-dic-2026 (caso La Trankera): la foto de portada salía borrosa porque una foto chica se estiraba a toda la
+  // columna. Al panel grande van las de más resolución (>= 800 px de ancho); las chicas, a las tiras.
+  const porAncho = [...D.reales].sort((a, b) => (b.ancho || 0) - (a.ancho || 0));
+  const grandes = porAncho.filter((x) => !x.ancho || x.ancho >= 800);
+  const fijas = (grandes.length ? grandes : porAncho).slice(0, 4), resto = D.reales.filter((x) => !fijas.includes(x));
   const fotoHist = resto[0] || null, tiraFin = resto.slice(1, 7);
   const parrafos = D.historia.split(/\n\s*\n|\n/).map((x) => x.trim()).filter(Boolean);
   const mapa = D.direccion ? `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(`${D.nombre} ${D.direccion}`)}` : '';
@@ -74,6 +78,12 @@ export function paginaBistro(d) {
   const intro = `<section class="bi-caja bi-intro" id="inicio"><h1>${esc(D.titular)}</h1>${D.subtitulo ? `<p class="bi-sub">${esc(D.subtitulo)}</p>` : ''}<p class="bi-etq">${esc(D.cta)}</p><a class="bi-btn"${wa}>Pedir por WhatsApp</a>${D.docs.length ? `<p class="bi-etq">Nuestro menú</p><a class="bi-btn bi-btn-o" href="${esc(D.docs[0])}" target="_blank" rel="noopener">Ver menú</a>` : ''}</section>`;
   const dobles = (D.horario || D.direccion) ? `<div class="bi-dos">${D.horario ? `<section class="bi-caja"><p class="bi-etq">Abierto</p><p class="bi-dato">${esc(D.horario).replace(/;\s*/g, '<br>')}</p></section>` : ''}${D.direccion ? `<section class="bi-caja"><p class="bi-etq">Dónde</p><p class="bi-dato">${esc(D.direccion)}</p></section>` : ''}</div>` : '';
   const cinta = D.cinta.length > 1 ? `<div class="bi-cinta" aria-hidden="true"><div class="bi-cinta-in">${[0, 1].map(() => D.cinta.map((x) => `<span>${esc(x)}</span>`).join('')).join('')}</div></div>` : '';
+  // 10-dic-2026 (caso La Trankera): dos recortes del menú decían "POSTRES Y CAFÉ" (el nombre de la sección, no del
+  // platillo). Un pie que se repite o que es el nombre de una categoría no se muestra.
+  const norm = (x) => String(x || '').trim().toLowerCase();
+  const cats = new Set(D.grupos.map((g) => norm(g.nombre)));
+  const cuenta = new Map(); for (const x of D.productosF) cuenta.set(norm(x.nombre), (cuenta.get(norm(x.nombre)) || 0) + 1);
+  for (const x of D.productosF) if (cats.has(norm(x.nombre)) || cuenta.get(norm(x.nombre)) > 1) x.nombre = '';
   const tiraProd = D.productosF.length ? `<div class="bi-caja bi-tira">${D.productosF.slice(0, 8).map((x) => `<figure>${img(x)}${x.nombre ? `<figcaption>${esc(x.nombre)}</figcaption>` : ''}</figure>`).join('')}</div>` : '';
   const menu = D.grupos.length ? `<section class="bi-sec" id="carta">${gigante('Menú')}${D.grupos.map((g, k) => `<details class="bi-caja bi-acord"${k === 0 ? ' open' : ''}><summary><span>${esc(g.nombre)}</span><i aria-hidden="true">+</i></summary><ul>${g.items.map((it) => `<li><p><b>${esc(it.nombre)}</b>${it.descripcion ? `<small>${esc(it.descripcion)}</small>` : ''}</p>${it.precio ? `<em>${esc(it.precio)}</em>` : ''}</li>`).join('')}</ul></details>`).join('')}${D.docs.length > 1 ? `<p class="bi-docs">${D.docs.map((u, k) => `<a class="bi-btn bi-btn-o" href="${esc(u)}" target="_blank" rel="noopener">Menú ${k + 1}</a>`).join('')}</p>` : ''}</section>` : '';
   const nosotros = parrafos.length ? `<section class="bi-sec" id="historia">${gigante('Nosotros')}<div class="bi-caja bi-hist">${fotoHist ? `<figure>${img(fotoHist)}</figure>` : ''}${parrafos.slice(0, 4).map((x) => `<p>${esc(x)}</p>`).join('')}</div></section>` : '';
@@ -95,11 +105,13 @@ ${JS_BISTRO}
 </body></html>`;
 }
 
-export const JS_BISTRO = `<script>(()=>{const fs=[...document.querySelectorAll('.bi-f')],ps=[...document.querySelectorAll('.bi-puntos span')];if(fs.length<2||matchMedia('(prefers-reduced-motion: reduce)').matches)return;let a=0;setInterval(()=>{fs[a].classList.remove('on');ps[a]&&ps[a].classList.remove('on');a=(a+1)%fs.length;fs[a].classList.add('on');ps[a]&&ps[a].classList.add('on');},5000);})();</script>`;
+// Red de seguridad para fotos sin medidas en los datos: al cargar, una foto que se estiraría más de 1.4 veces su
+// tamaño real sale del panel grande si queda al menos una nítida (10-dic-2026, caso La Trankera).
+export const JS_BISTRO = `<script>(()=>{let fs=[...document.querySelectorAll('.bi-f')],ps=[...document.querySelectorAll('.bi-puntos span')];const nitida=(f)=>{const i=f.querySelector('img');return !i||!i.naturalWidth||i.naturalWidth*1.4>=f.clientWidth*Math.min(2,devicePixelRatio||1)};const depurar=()=>{const b=fs.filter(nitida);if(!b.length||b.length===fs.length)return;fs.forEach((f,k)=>{if(!b.includes(f)){f.remove();ps[k]&&ps[k].remove();}});fs=b;ps=[...document.querySelectorAll('.bi-puntos span')];fs.forEach((f,k)=>f.classList.toggle('on',k===0));ps.forEach((p,k)=>p.classList.toggle('on',k===0));if(ps.length<2&&ps[0])ps[0].parentNode.remove();};if(document.readyState==='complete')depurar();else addEventListener('load',depurar);if(fs.length<2||matchMedia('(prefers-reduced-motion: reduce)').matches)return;let a=0;setInterval(()=>{if(fs.length<2)return;a=Math.min(a,fs.length-1);fs[a].classList.remove('on');ps[a]&&ps[a].classList.remove('on');a=(a+1)%fs.length;fs[a].classList.add('on');ps[a]&&ps[a].classList.add('on');},5000);})();</script>`;
 
 export const CSS_BISTRO = `
 *{box-sizing:border-box;margin:0;padding:0}html{scroll-behavior:smooth;background:var(--papel)}
-body.l-bistro{background:var(--papel);color:var(--tono);font-family:'DM Sans',sans-serif;font-size:15px;line-height:1.55;-webkit-font-smoothing:antialiased}
+body.l-bistro{background:var(--papel);color:var(--tono);font-family:'DM Sans',sans-serif;font-size:17px;line-height:1.55;-webkit-font-smoothing:antialiased}
 img{max-width:100%;height:auto;display:block}a{color:inherit}
 a:focus-visible,summary:focus-visible{outline:3px solid var(--tono);outline-offset:3px}
 .bi-todo{display:grid;grid-template-columns:minmax(0,5fr) minmax(0,7fr);gap:12px;padding:12px;align-items:start}
@@ -108,26 +120,26 @@ a:focus-visible,summary:focus-visible{outline:3px solid var(--tono);outline-offs
 .bi-cab{position:sticky;top:12px;z-index:20;display:grid;grid-template-columns:1fr auto 1fr;align-items:center;padding:12px 18px}
 .bi-marca{grid-column:2;font:italic 400 clamp(26px,3vw,40px)/1 'Instrument Serif',serif;text-align:center}
 .bi-marca img{height:40px;width:auto}
-.bi-pedir{grid-column:3;justify-self:end;font:700 11px/1 'DM Sans',sans-serif;letter-spacing:.12em;text-transform:uppercase;text-decoration:none}
+.bi-pedir{grid-column:3;justify-self:end;font:700 20px/1 'DM Sans',sans-serif;letter-spacing:.12em;text-transform:uppercase;text-decoration:none}
 .bi-intro{text-align:center;padding:clamp(36px,6vw,70px) clamp(20px,3vw,40px);display:grid;justify-items:center;gap:10px}
-.bi-intro h1{font:400 clamp(30px,3vw,44px)/1.1 'Instrument Serif',serif;max-width:18ch;margin-bottom:10px}
+.bi-intro h1{font:400 clamp(34px,4.6vw,64px)/1.08 'Instrument Serif',serif;max-width:18ch;margin-bottom:10px}
 .bi-sub{max-width:40ch;margin-bottom:20px;opacity:.9}
-.bi-etq{font:700 12px/1.3 'DM Sans',sans-serif;letter-spacing:.08em;text-transform:uppercase;margin-top:12px}
+.bi-etq{font:700 14px/1.3 'DM Sans',sans-serif;letter-spacing:.08em;text-transform:uppercase;margin-top:12px}
 .bi-etq-izq{text-align:left;margin:0 0 10px}.bi-etq i{font:italic 400 18px 'Instrument Serif',serif;text-transform:none;letter-spacing:0}
-.bi-btn{display:inline-flex;align-items:center;justify-content:center;min-height:42px;padding:0 18px;border:2px solid var(--tono);border-radius:3px;background:var(--tono);color:var(--on-tono);font:700 11px/1 'DM Sans',sans-serif;letter-spacing:.12em;text-transform:uppercase;text-decoration:none;box-shadow:inset 0 0 0 2px var(--papel)}
+.bi-btn{display:inline-flex;align-items:center;justify-content:center;min-height:42px;padding:0 18px;border:2px solid var(--tono);border-radius:3px;background:var(--tono);color:var(--on-tono);font:700 14px/1 'DM Sans',sans-serif;letter-spacing:.1em;text-transform:uppercase;text-decoration:none;box-shadow:inset 0 0 0 2px var(--papel)}
 .bi-btn-o{background:transparent;color:var(--tono);box-shadow:none}
 .bi-dos{display:grid;grid-template-columns:1fr 1fr;gap:12px}
-.bi-dos .bi-caja{padding:22px;text-align:center}
+.bi-dos .bi-caja{padding:22px;text-align:center}.bi-dos>:only-child{grid-column:1/-1} /* una sola caja: a todo el ancho */
 .bi-dato{font:400 20px/1.3 'Instrument Serif',serif}
 .bi-cinta{overflow:hidden;border-top:1px solid var(--linea);border-bottom:1px solid var(--linea);padding:10px 0}
 .bi-cinta-in{display:flex;gap:40px;width:max-content;animation:bi-corre 26s linear infinite}
-.bi-cinta span{font:700 11px/1 'DM Sans',sans-serif;letter-spacing:.12em;text-transform:uppercase;white-space:nowrap}
+.bi-cinta span{font:700 14px/1 'DM Sans',sans-serif;letter-spacing:.12em;text-transform:uppercase;white-space:nowrap}
 @keyframes bi-corre{to{transform:translateX(-50%)}}
 @media (prefers-reduced-motion:reduce){.bi-cinta-in{animation:none}}
 .bi-tira{display:flex;gap:10px;overflow-x:auto;padding:10px;scrollbar-width:thin;scrollbar-color:var(--linea) transparent}
 .bi-tira figure{flex:0 0 clamp(120px,32%,180px);margin:0}
 .bi-tira img{width:100%;aspect-ratio:1/1;object-fit:cover;border-radius:4px}
-.bi-tira figcaption{font-size:12px;margin-top:6px}
+.bi-tira figcaption{font-size:15px;line-height:1.3;margin-top:6px}
 .bi-tira-alta figure{flex-basis:clamp(150px,40%,220px)}.bi-tira-alta img{aspect-ratio:3/4}
 .bi-sec{display:grid;gap:12px}
 /* 8-dic-2026: a 200px y con overflow oculto, "MENÚ" y "CONTACTO" salían desproporcionados y con la parte
@@ -169,8 +181,14 @@ blockquote.bi-caja cite{display:block;margin-top:8px;font:700 11px/1 'DM Sans',s
 .etq{position:fixed;left:14px;bottom:14px;z-index:50;background:var(--tono);color:var(--on-tono);font:600 11px/1 'DM Sans',sans-serif;padding:8px 12px;border-radius:999px}
 @media (max-width:860px){
   .bi-todo{grid-template-columns:1fr}
-  .bi-der{position:relative;top:0;height:72svh;order:-1}
-  .bi-cab{position:sticky;top:8px}
+  /* 10-dic-2026 (caso La Trankera): en celular la foto grande iba antes que todo y el logo y "Pedir" quedaban
+     abajo de ella. Ahora la barra va primero (y fija), luego las fotos y luego lo demás. */
+  .bi-todo{display:flex;flex-direction:column;align-items:stretch}
+  .bi-izq{display:contents}
+  .bi-cab{position:sticky;top:8px;order:1}
+  .bi-der{position:relative;top:0;height:56svh;order:2}
+  .bi-izq>:not(.bi-cab){order:3}
+  .bi-todo>*,.bi-izq>*{min-width:0;max-width:100%}
   .bi-dos{grid-template-columns:1fr}
 }
 `;
