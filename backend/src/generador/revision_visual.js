@@ -98,7 +98,7 @@ async function revisarUna(o, caps, { refCaptura, pedido, fuentes }) {
 // sale de la pantalla, botones cortados, fotos con franjas negras y letras que no cargan.
 // 7-dic-2026 (caso La Tranquera): botones encimados, texto a media columna en celular y fotos en la barra de
 // navegación también son fallas que ninguna opción puede llevar, plantillas incluidas (candado de calidad del 5-dic-2026).
-export const FALLAS_TECNICAS = /^((computadora|celular): )?(foto rota|foto deformada|desborde horizontal|botón cortado|foto con franjas negras|la letra .* no cargó|botones encimados|en celular el texto de la sección|la barra de navegación|texto cortado|título desproporcionado|el logo( de la barra)? (trae \d+ piezas|se ve diminuto))/;
+export const FALLAS_TECNICAS = /^((computadora|celular): )?(foto rota|foto deformada|desborde horizontal|botón cortado|foto con franjas negras|la letra .* no cargó|botones encimados|en celular el texto de la sección|la barra de navegación|texto cortado|título desproporcionado|el logo( de la barra)? (trae \d+ piezas|se ve diminuto)|en celular la barra con el logo no está arriba|galería con huecos|nombres repetidos en las fotos)/;
 export const BARRA_CON_FOTO = 'la barra de navegación muestra una foto o un recorte que no es solo el logo';
 export const esPlantilla = (letra) => !!porLetra(letra)?.modelo;
 export const fallasQueAplican = (letra, problemas) => (esPlantilla(letra) ? (problemas || []).filter((p) => FALLAS_TECNICAS.test(p)) : problemas);

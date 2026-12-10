@@ -74,3 +74,16 @@ test('logo con una foto abajo y a un lado (columnas encimadas) y logo limpio', a
   assert.ok(tiene(mal, /^el logo de la barra trae 2 piezas sueltas/), mal.join(' | '));
   assert.ok(!tiene(bien, /el logo/), bien.join(' | '));
 });
+
+test('celular: barra abajo de una foto enorme, nombres repetidos, foto estirada y galería con huecos (sitio de La Trankera)', async () => {
+  const { createRequire } = await import('node:module');
+  const sharp = createRequire(new URL('../../backend/package.json', import.meta.url))('sharp');
+  const chica = 'data:image/png;base64,' + (await sharp({ create: { width: 200, height: 150, channels: 3, background: '#c84' } }).png().toBuffer()).toString('base64');
+  const fig = (t) => `<figure style="margin:0"><img src="${chica}" style="width:160px;height:120px"><figcaption>${t}</figcaption></figure>`;
+  const huecos = Array.from({ length: 6 }, (_, k) => `<img src="${chica}" style="display:block;width:150px;height:110px;margin:${k % 2 ? '0 0 0 200px' : '0'}">`).join('');
+  const p = await revisar(`<div style="height:640px"><img src="${chica}" style="width:390px;height:640px;object-fit:cover"></div><header class="barra"><b>Logo</b> <a href="#">Pedir</a></header><main><section><h1>Hola</h1><div style="display:flex;gap:8px">${fig('POSTRES Y CAFÉ')}${fig('POSTRES Y CAFÉ')}</div></section><section id="mas"><div>${huecos}</div></section></main>`);
+  assert.ok(tiene(p, /^en celular la barra con el logo no está arriba/), p.join(' | '));
+  assert.ok(tiene(p, /^nombres repetidos en las fotos: "postres y café"/), p.join(' | '));
+  assert.ok(tiene(p, /^foto estirada \(se ve borrosa\)/), p.join(' | '));
+  assert.ok(tiene(p, /^galería con huecos/), p.join(' | '));
+});

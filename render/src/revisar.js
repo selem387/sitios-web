@@ -8,6 +8,8 @@ export async function revisarPagina(page) {
     document.querySelectorAll('img[loading=lazy]').forEach((i) => { i.loading = 'eager'; });
     for (let y = 0; y < document.body.scrollHeight; y += window.innerHeight) { window.scrollTo(0, y); await new Promise((r) => setTimeout(r, 120)); }
     window.scrollTo(0, 0); await new Promise((r) => setTimeout(r, 700)); // deja terminar transiciones al volver arriba (p. ej. logo de la barra)
+    // Las fotos diferidas (loading=lazy) no cargan sin desplazarse: se piden ya para medir el acomodo real (galerías).
+    document.querySelectorAll('img[loading="lazy"]').forEach((i) => { i.loading = 'eager'; });
     await Promise.all(Array.from(document.images).map((i) => (i.complete ? null : new Promise((r) => { i.onload = i.onerror = r; setTimeout(r, 4000); }))));
     // Copia del logo de la barra pedida con CORS: las fotos vienen de otro dominio y sin esto no se pueden medir sus píxeles.
     const lg = document.querySelector('header img, nav img, .barra img, img.logo, [class*="logo"] img');
@@ -100,6 +102,8 @@ export async function revisarPagina(page) {
         if (bloques.length < 2) continue;
         // Rejilla de tarjetas (dos columnas de texto): ahí cada texto es angosto a propósito.
         if (bloques.some((r) => r.left > W * 0.4)) continue;
+        // Lista de menú o precios: el nombre va a la izquierda y el precio a la derecha del renglón (que sí usa el ancho).
+        if (Array.from(sec.querySelectorAll('li, dl > div, tr')).some((e) => visible(e) && e.getBoundingClientRect().width > W * 0.75)) continue;
         const der = Math.max(...bloques.map((r) => r.right));
         if (der < W * 0.75) { prob.push(`en celular el texto de la sección #${sec.id || String(sec.className).split(' ')[0] || 'portada'} usa solo el ${Math.round(100 * der / W)}% del ancho de la pantalla`); break; }
       }
@@ -118,6 +122,33 @@ export async function revisarPagina(page) {
       const cs = getComputedStyle(h), t = h.textContent.trim().replace(/\s+/g, ' ').slice(0, 30), fs = parseFloat(cs.fontSize);
       if (/hidden|clip/.test(cs.overflowY + cs.overflow) && (h.scrollHeight > h.clientHeight + 4 || h.scrollWidth > h.clientWidth + 4)) prob.push(`texto cortado: el título "${t}" no cabe en su caja y se le cortan las letras`);
       if (h.tagName !== 'H1' && fsH1 && fs > fsH1 * 2.5 && fs > 72) prob.push(`título desproporcionado: "${t}" mide ${Math.round(fs)}px, ${Math.round(fs / fsH1 * 10) / 10} veces el titular de la portada (${Math.round(fsH1)}px)`);
+    }
+    // f) Lo que se escapó en el sitio de La Trankera (10-dic-2026).
+    // f1) En celular la barra con el logo va arriba: si lo primero es una foto enorme, el visitante no ve de quién es.
+    if (W <= 500) {
+      const tops = Array.from(document.querySelectorAll('header, nav, .barra, [role="banner"]')).filter(visible).map((e) => e.getBoundingClientRect().top + scrollY);
+      const arriba = tops.length ? Math.min(...tops) : null;
+      if (arriba !== null && arriba > innerHeight * 0.4) prob.push(`en celular la barra con el logo no está arriba: empieza a ${Math.round(arriba)}px, después de ${Math.round(arriba / innerHeight * 100)}% de la pantalla`);
+    }
+    // f2) Galería con huecos: muchas fotos juntas que cubren poco de su caja (columnas desfasadas, huecos en blanco).
+    for (const g of Array.from(document.querySelectorAll('section, div')).filter((e) => visible(e) && !e.closest('[aria-hidden="true"]'))) {
+      const ims = Array.from(g.querySelectorAll(':scope > img, :scope > figure > img, :scope > a > img, :scope > div > img, :scope > figure > a > img')).filter(visible);
+      if (ims.length < 4) continue;
+      const rs = ims.map((i) => i.getBoundingClientRect());
+      const x0 = Math.min(...rs.map((r) => r.left)), x1 = Math.max(...rs.map((r) => r.right)), y0 = Math.min(...rs.map((r) => r.top)), y1 = Math.max(...rs.map((r) => r.bottom));
+      if (y1 - y0 < 500 || x1 - x0 < 200) continue;
+      const cubre = rs.reduce((a, r) => a + r.width * r.height, 0) / ((x1 - x0) * (y1 - y0));
+      if (cubre < 0.55) { prob.push(`galería con huecos: ${ims.length} fotos cubren solo ${Math.round(cubre * 100)}% de su espacio`); break; }
+    }
+    // f3) Nombres repetidos bajo las fotos (p. ej. dos platillos que dicen "POSTRES Y CAFÉ").
+    const pies = new Map();
+    for (const fc of Array.from(document.querySelectorAll('figcaption')).filter(visible)) { const t = fc.textContent.trim().toLowerCase(); if (t) pies.set(t, (pies.get(t) || 0) + 1); }
+    for (const [t, n] of pies) if (n > 1) { prob.push(`nombres repetidos en las fotos: "${t.slice(0, 40)}" aparece ${n} veces`); break; }
+    // f4) Foto estirada más de 1.4 veces su tamaño real: se ve borrosa.
+    for (const i of Array.from(document.images).filter((x) => visible(x) && x.naturalWidth && !x.closest('header, nav, footer'))) {
+      const r = i.getBoundingClientRect(), fit = getComputedStyle(i).objectFit;
+      const escala = fit === 'cover' ? Math.max(r.width / i.naturalWidth, r.height / i.naturalHeight) : r.width / i.naturalWidth;
+      if (r.width > 280 && escala > 1.4) { prob.push(`foto estirada (se ve borrosa): mide ${i.naturalWidth}px y se muestra a ${Math.round(r.width)}x${Math.round(r.height)}px`); break; }
     }
     // e) Logo de la barra: varias piezas sueltas (logo + foto + renglones, recortado de una imagen más grande) o tan chico
     //    que no se distingue (8-dic-2026, caso La Tranquera).
