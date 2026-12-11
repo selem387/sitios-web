@@ -62,7 +62,16 @@ export async function iniciarReseleccion({ brief = {}, assets = [], tipo, moment
 export async function atenderReseleccion({ brief = {}, texto = '' }, deps = DEPS) {
   const sel = { ...(brief.marca?.reseleccion || {}) };
   const lista = sel.paso === 'paleta' ? sel.paletas : sel.fuentes;
-  const r = leerRespuesta(texto, { letras: (lista?.opciones || []).map((o) => o.letra), disenador: lista?.disenador });
+  let r = leerRespuesta(texto, { letras: (lista?.opciones || []).map((o) => o.letra), disenador: lista?.disenador });
+  // Texto libre (10-dic-2026): antes de soltar la elección se le pregunta al modelo si eligió, quiere ver más o que decida
+  // el diseñador. Antes "cámbialo a C" cancelaba la elección y la C se tomaba como otro diseño.
+  if (r.tipo === 'otro' && lista?.opciones?.length && String(texto).trim() && deps.interpretar) {
+    const ia = await deps.interpretar({ paso: sel.paso === 'paleta' ? 'paleta' : 'fuente', texto, opciones: lista.opciones, logo: sel.logo_colores || [] }).catch(() => null);
+    const letra = String(ia?.letra || '').trim().toUpperCase();
+    if (ia?.accion === 'elegir' && lista.opciones.some((o) => o.letra === letra)) r = { tipo: 'letra', letra };
+    else if (ia?.accion === 'mas') r = { tipo: 'mas' };
+    else if (ia?.accion === 'disenador') r = { tipo: 'disenador' };
+  }
   if (r.tipo === 'mas') {
     if (sel.paso === 'paleta') sel.ronda_paleta = (sel.ronda_paleta || 0) + 1; else sel.ronda_fuente = (sel.ronda_fuente || 0) + 1;
     const m = sel.paso === 'paleta' ? await mandarPaletas(brief, sel, deps) : await mandarFuentes(brief, sel, deps);

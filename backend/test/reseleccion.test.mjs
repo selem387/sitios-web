@@ -42,3 +42,20 @@ test('si habla de otra cosa se cancela y se atiende normal', async () => {
   assert.equal(c.cancelado, true);
   assert.equal(c.brief.marca.reseleccion, undefined);
 });
+
+test('"cámbialo a C" elige la C sin cancelar la elección (10-dic-2026)', async () => {
+  const r = await iniciarReseleccion({ brief, tipo: 'paleta', momento: 'version' }, deps);
+  const e = await atenderReseleccion({ brief: r.brief, texto: 'cambialo a C' }, deps);
+  assert.equal(e.eleccion?.tipo, 'paleta');
+  assert.equal(e.eleccion.valor.nombre, r.brief.marca.reseleccion.paletas.opciones.find((o) => o.letra === 'C').nombre);
+});
+
+test('texto libre: el modelo decide antes de cancelar', async () => {
+  const r = await iniciarReseleccion({ brief, tipo: 'paleta', momento: 'version' }, deps);
+  const conIA = { ...deps, interpretar: async () => ({ accion: 'elegir', letra: 'b', respuesta: '' }) };
+  const e = await atenderReseleccion({ brief: r.brief, texto: 'me late la segunda de la imagen' }, conIA);
+  assert.equal(e.eleccion?.valor.nombre, r.brief.marca.reseleccion.paletas.opciones.find((o) => o.letra === 'B').nombre);
+  const otro = { ...deps, interpretar: async () => ({ accion: 'responder', respuesta: 'x' }) };
+  const c = await atenderReseleccion({ brief: r.brief, texto: 'agrega mi horario' }, otro);
+  assert.equal(c.cancelado, true);
+});
