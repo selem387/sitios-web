@@ -108,6 +108,23 @@ REGLAS DE DISEÑO DEL SITIO (11-nov-2026)
 AJUSTE AUTOMÁTICO DE SECCIONES NUEVAS
 - Si el pedido empieza con "(ajuste automático)", no lo pidió el cliente: solo ajusta con CSS el aspecto de las secciones que se indican para que combinen con los cambios visuales que el cliente ya pidió para el resto (CSS PROPIO ACTUAL). No toques contenido, ni otras secciones, ni preguntes: si no hace falta nada, devuelve el mismo CSS.`;
 
+const normP = (x) => String(x || '').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/[^a-z0-9 ]+/g, ' ').replace(/\s+/g, ' ').trim();
+/** ¿La pregunta nueva es (casi) la misma que Ari ya hizo en este pedido? Los pedidos arrastran "(Ari preguntó: …)". */
+export function preguntaRepetida(pregunta, pedidos = []) {
+  const n = normP(pregunta);
+  if (!n) return false;
+  const pal = new Set(n.split(' ').filter((w) => w.length > 3));
+  return pedidos.some((p) => {
+    const m = String(p.texto || '').match(/^\(Ari preguntó: ([\s\S]*)\)$/);
+    if (!m) return false;
+    const prev = normP(m[1]);
+    if (prev === n) return true;
+    const pp = new Set(prev.split(' ').filter((w) => w.length > 3));
+    const comunes = [...pal].filter((w) => pp.has(w)).length;
+    return pal.size && comunes / Math.max(pal.size, pp.size) >= 0.6;
+  });
+}
+
 async function guardar(id, cambios) {
   const cols = Object.keys(cambios);
   const vals = cols.map((k) => (cambios[k] !== null && typeof cambios[k] === 'object' ? JSON.stringify(cambios[k]) : cambios[k]));
@@ -185,7 +202,9 @@ async function planear(e, act, pedidos, conv, errores) {
     `PROPUESTAS (puede cambiar a otra)${act.propuestas[0]?.nueva ? ' — son las 6 NUEVAS que le mandé; si dice una letra es de estas' : ''}: ${act.propuestas.map((o) => `${o.letra}${o.letra === act.propuesta ? ' (la actual)' : ''}: ${o.nombre} · letras ${o.tipografia?.titulos}/${o.tipografia?.cuerpo}${o.url ? ` · ${o.url}` : ''}`).join(' | ') || '(no hay)'}`,
     `LETRA ACTUAL: ${JSON.stringify(act.fuentes || {})}`,
     `HTML ACTUAL DE LA PÁGINA (tal cual se ve, con las ediciones anteriores ya aplicadas; de aquí copias "buscar"):\n${act.html || '(no disponible)'}`,
-    `FOTOS (clave · tipo · en la página · descripción):\n${act.fotos.map((a) => `${a.clave} · ${a.tipo} · ${a.usar ? 'sí' : 'no'} · ${(a.descripcion_ia || a.nota || '').slice(0, 120)}`).join('\n') || '(ninguna)'}`,
+    // URL incluida (10-dic-2026): sin ella el editor no podía armar secciones nuevas con fotos y le pedía al cliente
+    // "subirlas" aunque ya estaban en el sistema.
+    `FOTOS (clave · tipo · en la página · URL · descripción). Todas ya están subidas: nunca le pidas al cliente que las suba o mande de nuevo:\n${act.fotos.map((a) => `${a.clave} · ${a.tipo} · ${a.usar ? 'sí' : 'no'} · ${a.url} · ${(a.descripcion_ia || a.nota || '').slice(0, 120)}`).join('\n') || '(ninguna)'}`,
   ];
   if (errores.length) partes.push(`TU INTENTO ANTERIOR FALLÓ, corrige esto:\n- ${errores.join('\n- ')}`);
   // Imágenes de referencia de este pedido (capturas de su página, diseños, textos): el editor las VE.
@@ -411,6 +430,11 @@ export async function aplicarCambioVivo(c, e, sv) {
       if (!errores.length) break;
     }
     await guardar(c.id, { plan });
+    // No repetir la misma pregunta que ya contestó (10-dic-2026): se le pide al editor hacer lo que dijo el cliente.
+    if (plan.accion === 'preguntar' && !auto && ronda < 2 && preguntaRepetida(plan.pregunta, c.pedidos)) {
+      errores = ['Ya le hiciste esa pregunta al cliente y ya contestó (está en el PEDIDO). No vuelvas a preguntar: haz exactamente lo que contestó con accion=editar. Las fotos de FOTOS ya están subidas; usa su URL.'];
+      v = undefined; continue;
+    }
     if (plan.accion === 'preguntar') {
       await guardar(c.id, { estado: 'preguntar' });
       if (auto) return fallo(c, e, { pregunta: plan.pregunta });
