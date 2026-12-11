@@ -275,6 +275,26 @@ async function atender(c, ruta, base, host) {
   return null;
 }
 
+// 11-dic-2026: una prueba con curl de la liga "Me gusta como está" de Café La Habana (folio wykczb) registró una elección
+// falsa en su sesión de revisión. Se deshace una sola vez: clic, estado del negocio, elección en el brief y mensaje.
+async function limpiarClicPrueba() {
+  const n = await pdb.porFolio('wykczb');
+  if (!n) return;
+  const c = await pdb.q(`DELETE FROM prospeccion.clics WHERE negocio_id=$1 AND agente LIKE 'curl/%' AND creado > '2026-12-11T22:30:00Z' RETURNING id`, [n.id]);
+  if (!c.rows.length) return;
+  await pdb.actualizar(n.id, { opcion_elegida: null, estado: 'construido' });
+  if (!n.entrevista_id) return;
+  const e = await edb.obtener(n.entrevista_id);
+  const p = e?.brief?.marca?.propuestas;
+  if (p?.estado === 'elegida') {
+    const { elegido, comentario, ...resto } = p;
+    await edb.guardar(e.id, { brief: { ...e.brief, marca: { ...e.brief.marca, propuestas: { ...resto, estado: 'mostradas' } } } });
+  }
+  await edb.q(`DELETE FROM mensajes WHERE entrevista_id=$1 AND rol='cliente' AND creado > '2026-12-11T22:30:00Z' AND contenido ILIKE '%opción 1%'`, [e.id]);
+  await edb.q(`DELETE FROM eventos WHERE entrevista_id=$1 AND tipo='prospecto_eligio' AND creado > '2026-12-11T22:30:00Z'`, [e.id]).catch(() => {});
+  console.log('[operadora] prueba de clic deshecha en wykczb');
+}
+
 export function registerProspectosRoutes(app) {
   if (!pdb.activo()) { console.log('[prospectos] sin PROSPECCION_DATABASE_URL: módulo apagado'); return; }
   registrarModo('prospeccion', async (c, reg, next, host) => {
@@ -337,6 +357,7 @@ export function registerProspectosRoutes(app) {
     try {
       const op = await import('./operadora.js');
       await op.migrarOperadora();
+      await limpiarClicPrueba().catch((err) => console.error('[operadora] limpiar prueba', err.message));
       const ya = (await pdb.q(`SELECT count(*)::int n FROM prospeccion.envios WHERE canal='revision'`)).rows[0].n;
       if (!ya) console.log('[operadora] primer correo', JSON.stringify(await op.mandarSiguiente()));
     } catch (err) { console.error('[operadora] arranque', err.message); }
