@@ -1,9 +1,11 @@
 // Página del chat web de prueba. Un solo archivo, sin dependencias externas salvo una fuente de Google.
 // opciones por dominio (tabla dominios_cliente, columna datos): {titulo, marca, descripcion}.
 const escHtml = (x) => String(x ?? '').replace(/[&<>"']/g, (ch) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[ch]));
-// Logo de timewins.ai (el mismo reloj del encabezado de timewins.ai: lucide Clock, trazo 2.5).
-const RELOJ = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="10"/><polyline points="12 6 12 12 16 14"/></svg>';
-const FAVICON_TW = 'data:image/svg+xml,' + encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="#35578D" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><polyline points="12 6 12 12 16 14"/></svg>');
+// Logo de websites.timewins.ai (10-dic-2026): ventana de navegador con las manecillas del reloj de timewins.ai.
+const LOGO_TRAZOS = '<rect x="2.5" y="3.5" width="19" height="17" rx="4"/><path d="M2.5 8.5h19"/><polyline points="11.2 11 11.2 15.4 14.6 17.4"/>';
+const LOGO_PUNTOS = (c) => `<g fill="${c}" stroke="none"><circle cx="6" cy="6.1" r="0.9"/><circle cx="8.8" cy="6.1" r="0.9"/><circle cx="11.6" cy="6.1" r="0.9"/></g>`;
+const RELOJ = `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${LOGO_TRAZOS}${LOGO_PUNTOS('currentColor')}</svg>`;
+const FAVICON_TW = 'data:image/svg+xml,' + encodeURIComponent(`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="#35578D" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">${LOGO_TRAZOS}${LOGO_PUNTOS('#35578D')}</svg>`);
 // Look and feel de timewins.ai (10-dic-2026): mismos colores, letra (Plus Jakarta Sans) y logo que el sitio timewins.ai.
 // Se aplica cuando la marca del dominio es timewins (websites.timewins.ai); los demás dominios conservan el look anterior.
 const TEMA_TW = `:root{--fondo:#FAFAFA;--panel:#FFFFFF;--tinta:#1A1D23;--suave:#4F5664;--linea:#DEE0E3;--ari:#FFFFFF;--yo:#385E94;--yo-t:#FFFFFF;--acento:#385E94;--peligro:#BB1B1B;--logo:#35578D}
@@ -13,11 +15,11 @@ header{position:sticky;top:0;z-index:2;background:rgba(255,255,255,.95);backdrop
 @media (prefers-color-scheme:dark){header{background:rgba(22,24,29,.95)}}
 .marca{display:flex;align-items:center;gap:9px;text-decoration:none;color:var(--tinta);min-width:0}
 .marca svg{width:26px;height:26px;color:var(--logo);flex:none;transform:translateY(1px)}
-.marca b{font-size:22px;font-weight:800;letter-spacing:.02em;line-height:1}
+.marca b{font-size:19px;font-weight:800;letter-spacing:.02em;line-height:1}
 .info{min-width:0;border-left:1px solid var(--linea);padding-left:14px}
 .info h1{font-size:14px;font-weight:700;margin:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .info p{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-@media (max-width:560px){header{flex-wrap:wrap;row-gap:6px}.info{order:3;flex:1 1 100%;border-left:0;padding-left:0}.info h1{display:none}}
+@media (max-width:560px){.marca b{font-size:16px}.marca svg{width:22px;height:22px}.quien{order:4;flex:1 1 100%;max-width:none;margin-left:0}header{flex-wrap:wrap;row-gap:6px}.info{order:3;flex:1 1 100%;border-left:0;padding-left:0}.info h1{display:none}}
 .m{border-radius:12px;box-shadow:0 1px 2px rgba(26,29,35,.06)}
 .ari{border-top-left-radius:4px}.yo{border-top-right-radius:4px}
 button.prim{transition:transform .15s,box-shadow .15s}button.prim:hover:not(:disabled){transform:translateY(-1px);box-shadow:0 4px 10px rgba(56,94,148,.25)}
@@ -41,7 +43,7 @@ export function paginaChat({ titulo = 'Ari · IAprop', marca = 'IAprop', descrip
 <meta property="og:type" content="website"><meta property="og:title" content="${T}"><meta property="og:description" content="${D}"><meta property="og:site_name" content="${M}">${url ? `<meta property="og:url" content="${escHtml(url)}">` : ''}
 <meta name="twitter:card" content="summary"><meta name="twitter:title" content="${T}"><meta name="twitter:description" content="${D}">
 <link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-${tw ? `<link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap" rel="stylesheet"><link rel="icon" type="image/svg+xml" href="${FAVICON_TW}"><link rel="apple-touch-icon" href="https://timewins.ai/apple-touch-icon.png?v=2">` : '<link href="https://fonts.googleapis.com/css2?family=Figtree:wght@400;500;600;700&display=swap" rel="stylesheet">'}
+${tw ? `<link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap" rel="stylesheet"><link rel="icon" type="image/svg+xml" href="${FAVICON_TW}">` : '<link href="https://fonts.googleapis.com/css2?family=Figtree:wght@400;500;600;700&display=swap" rel="stylesheet">'}
 <style>
 :root{--fondo:#F4F1EA;--panel:#FFFFFF;--tinta:#1B1F1D;--suave:#5F6762;--linea:#E3DED3;--ari:#FFFFFF;--yo:#1F5E4B;--yo-t:#FFFFFF;--acento:#1F5E4B;--peligro:#9B2C2C}
 @media (prefers-color-scheme:dark){:root{--fondo:#121513;--panel:#1A1E1C;--tinta:#ECEFEC;--suave:#A3ABA6;--linea:#2B312E;--ari:#202523;--yo:#2E7D64;--acento:#5FBF9F}}
@@ -52,6 +54,8 @@ header{display:flex;align-items:center;gap:12px;padding:12px 16px;background:var
 .avatar{width:38px;height:38px;border-radius:50%;background:var(--acento);color:#fff;display:grid;place-items:center;font-weight:700}
 header h1{font-size:16px;margin:0;font-weight:600}header p{margin:0;font-size:13px;color:var(--suave)}
 header button{margin-left:auto}
+.quien{margin-left:auto;font-size:13px;color:var(--suave);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:40vw;display:flex;align-items:center;gap:6px}.quien+button{margin-left:0}
+.quien::before{content:'';width:8px;height:8px;border-radius:50%;background:#2E9D5B;flex:none}
 main{flex:1;overflow-y:auto;padding:16px;display:flex;flex-direction:column;gap:8px;max-width:760px;width:100%;margin:0 auto}
 .m{max-width:85%;padding:10px 14px;border-radius:14px;line-height:1.45;white-space:pre-wrap;overflow-wrap:anywhere;box-shadow:0 1px 0 rgba(0,0,0,.04)}
 .ari{background:var(--ari);align-self:flex-start;border:1px solid var(--linea);border-top-left-radius:4px}
@@ -108,9 +112,10 @@ ${tw ? TEMA_TW : ''}
 </head>
 <body>
 <header>
-${tw ? `  <a class="marca" href="https://timewins.ai" target="_blank" rel="noopener" aria-label="timewins.ai">${RELOJ}<b>timewins.ai</b></a>
+${tw ? `  <a class="marca" href="/" aria-label="websites.timewins.ai">${RELOJ}<b>websites.timewins.ai</b></a>
   <div class="info"><h1>Creador de sitios web</h1><p><span id="cliente"></span><span id="estado">Tu página web en una conversación</span></p></div>` : `  <div class="avatar" aria-hidden="true">A</div>
   <div><h1>${T}</h1><p><span id="cliente"></span><span id="estado">Tu página web en una conversación</span></p></div>`}
+  <span class="quien" id="quien" hidden></span>
   <button class="sec" id="paginas" type="button" aria-haspopup="dialog">Mis páginas</button>
 </header>
 <main id="chat" aria-live="polite"></main>
@@ -422,6 +427,7 @@ async function iniciar(){
     const k = cuenta.cuenta;
     $('#cuentaBox').hidden = false;
     $('#cuentaQuien').textContent = 'Entraste como ' + (k.nombre || k.email || k.telefono || '');
+    { const q = $('#quien'); q.textContent = k.email || k.telefono || k.nombre || ''; q.title = 'Entraste como ' + q.textContent; q.hidden = !q.textContent; }
     $('#miCuenta').href = cuenta.perfil; $('#salirLiga').href = cuenta.salir;
     $('#operadoresLiga').hidden = k.operador !== 'general';
     $('#nueva').hidden = !cuenta.puede_crear;
