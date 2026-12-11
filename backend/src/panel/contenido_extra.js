@@ -16,6 +16,35 @@ const igual = (a, b) => String(a ?? '') === String(b ?? '');
 // Nombre comparable: sin mayúsculas, acentos ni espacios de más (el recorte de la foto y el menú leído a veces difieren en eso).
 const clave = (s) => String(s ?? '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/[^a-z0-9ñ]+/g, ' ').trim();
 
+// Palabras que no distinguen un platillo de otro (artículos, unidades, porciones).
+const VACIAS = new Set('de del la las el los y e con sin para por al a en o u un una orden porcion personas persona pza pzas gs gr grs g kg ml oz'.split(' '));
+const palabras = (s) => clave(s).split(' ').filter((w) => w && !VACIAS.has(w) && !/^\d+[a-z]*$/.test(w));
+const precioN = (s) => { const m = String(s || '').match(/\d+(?:[.,]\d+)?/); return m ? Number(m[0].replace(',', '.')) : 0; };
+
+/**
+ * Platillo libre (sin foto) que más se parece al nombre de la foto: todas las palabras de uno deben estar en el otro, y
+ * además coincidir la primera palabra o al menos dos. Gana el que más palabras comparte (la primera vale doble); si empatan,
+ * el de mayor precio (una foto de "para 2 personas" es el corte, no el taco).
+ */
+export function masParecido(secciones, nombre) {
+  const pf = palabras(nombre);
+  if (!pf.length) return null;
+  let mejor = null, pts = -1, precio = -1;
+  for (const s of secciones) for (const i of s.items || []) {
+    if (i.foto) continue;
+    // Lo que va entre paréntesis es aclaración ("(tamaño de 1 bolillo)"), no el nombre del platillo.
+    const pi = palabras(String(i.nombre || '').replace(/\([^)]*\)/g, ' ')).length ? palabras(String(i.nombre || '').replace(/\([^)]*\)/g, ' ')) : palabras(i.nombre);
+    if (!pi.length) continue;
+    const comunes = pi.filter((w) => pf.includes(w)).length;
+    if (comunes !== pi.length && comunes !== pf.length) continue;
+    const primera = pi[0] === pf[0];
+    if (!primera && comunes < 2) continue;
+    const p = comunes + (primera ? 2 : 0), pr = precioN(i.precio);
+    if (p > pts || (p === pts && pr > precio)) { mejor = i; pts = p; precio = pr; }
+  }
+  return mejor;
+}
+
 /**
  * Menú en formato administrable (v: 2) a partir de lo que hoy arma la IA: cada foto de "Lo más pedido" se pega al platillo
  * del menú que tiene exactamente su nombre, precio y descripción; las demás quedan en una sección que no sale en el menú
@@ -30,6 +59,9 @@ export function sembrarMenu(mat) {
     for (const s of secciones) { lugar = s.items.find((i) => !i.foto && igual(i.nombre, p.nombre) && igual(i.precio, p.precio) && igual(i.descripcion, p.descripcion)); if (lugar) break; }
     // Si no hay uno idéntico, el platillo con el mismo nombre (sin importar mayúsculas ni acentos): la foto es de ese platillo.
     if (!lugar && clave(p.nombre)) for (const s of secciones) { lugar = s.items.find((i) => !i.foto && clave(i.nombre) === clave(p.nombre)); if (lugar) break; }
+    // Si tampoco, el platillo que más se parece (11-dic-2026, caso La Trankera: "Bife de Chorizo 330gs" → "BIFE DE CHORIZO
+    // (RIB EYE)"). El dueño corrige en su panel lo que no quede bien.
+    if (!lugar) lugar = masParecido(secciones, p.nombre);
     if (lugar) Object.assign(lugar, { foto: fotoDe(p), destacado: true, orden });
     else solo.items.push({ nombre: p.nombre || '', precio: p.precio || '', descripcion: p.descripcion || '', foto: fotoDe(p), destacado: true, orden });
   });

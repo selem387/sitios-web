@@ -33,3 +33,18 @@ test('sembrarMenu pega la foto al platillo aunque el nombre difiera en mayúscul
   assert.equal(m.secciones.length, 1);
   assert.equal(m.secciones[0].items[0].foto.url, 'https://x.test/c.jpg');
 });
+
+test('sembrarMenu pega la foto al platillo que más se parece (caso La Trankera)', async () => {
+  const { masParecido } = await import('../src/panel/contenido_extra.js');
+  const secs = [
+    { seccion: 'Tortas', items: [{ nombre: 'CHORIPAN (tamaño de 1 bolillo)', precio: '$130' }] },
+    { seccion: 'Entradas', items: [{ nombre: 'PAPAS A LA FRANCESA', precio: '$75' }] },
+    { seccion: 'Tacos', items: [{ nombre: 'ARRACHERA', precio: '$145' }] },
+    { seccion: 'Cortes', items: [{ nombre: 'POLLO AL CHIMICHURRI', precio: '$155' }, { nombre: 'ARRACHERA', precio: '$320' }, { nombre: 'BIFE DE CHORIZO (RIB EYE)', precio: '$430' }] },
+  ];
+  assert.equal(masParecido(secs, 'Bife de Chorizo 330gs').nombre, 'BIFE DE CHORIZO (RIB EYE)');
+  assert.equal(masParecido(secs, 'Arrachera para 2 personas').precio, '$320');
+  assert.equal(masParecido(secs, 'Choripán + Papas a la Francesa + Empanada + Agua Fresca').nombre, 'CHORIPAN (tamaño de 1 bolillo)');
+  assert.equal(masParecido(secs, 'Chimichurri'), null);
+  assert.equal(masParecido(secs, 'Postres y café'), null);
+});
