@@ -14,6 +14,12 @@ import { esLetra } from '../generador/opciones/letras.js';
 const SECCIONES = ['portada', 'trabajo', 'galeria'];
 const ESTILOS = ['minimalista', 'fresco', 'calido', 'elegante', 'tecnologico', 'tradicional', 'lujo', 'divertido'];
 const norm = (s) => String(s || '').toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, '').replace(/[^\p{L}\p{N}]+/gu, ' ').trim();
+/** true si el texto es una respuesta corta que sale tal cual en la pregunta (p. ej. "minimalista" a "¿elegante, fresco, minimalista…?"). */
+export function contestaPregunta(texto, pregunta) {
+  const t = norm(texto), q = ` ${norm(pregunta)} `;
+  if (!t || t.length < 3 || t.split(' ').length > 4 || !String(pregunta || '').includes('?')) return false;
+  return q.includes(` ${t} `);
+}
 const esImagen = (a) => /\.(jpe?g|png|webp|heic)(\?|$)/i.test(a.url || '') || /^image\//.test(a.mime || '') || /^(foto|imagen|logo|captura|menu|catalogo)/.test(a.tipo || '');
 
 /** Nombre de cada sección de fotos tal como aparece en las propuestas de este cliente. */
@@ -261,6 +267,12 @@ export async function atenderMostradas(e, brief, p, { texto = '', clavesNuevas =
   // Una letra solo cuenta si el cliente la nombró: un "hola" llegó a tomarse como elegir la B (10-nov-2026).
   if (d.intencion === 'elegir' && !mencionaOpcion(texto, d.letra, (p.opciones || []).find((o) => (o.etiqueta || o.letra) === String(d.letra || '').toUpperCase())?.nombre)) { d.intencion = elegida ? 'respuesta' : 'pregunta'; d.respuesta = ''; } // en opciones: solo se le recuerda elegir
   if (elegida && d.intencion === 'respuesta' && !nuevas.length) return { accion: 'seguir' };
+  // Respuesta literal a la última pregunta de Ari (10-dic-2026, caso Tacuara): "minimalista" a la pregunta de estilo se
+  // tomaba como cambio a la página, se mandaba al editor y Ari repetía la misma pregunta.
+  if (elegida && d.intencion === 'cambio' && !nuevas.length && !clavesNuevas.length) {
+    const ult = [...(await db.ultimosMensajes(e.id, 6).catch(() => []))].reverse().find((x) => x.rol === 'agente' && x.tipo !== 'imagen');
+    if (ult && contestaPregunta(texto, String(ult.contenido || '').split(/\n\s*\n/).filter((x) => x.includes('?')).at(-1))) return { accion: 'seguir' };
+  }
   if (d.intencion === 'elegir' && esLetra(d.letra || '', { i: true })) return { accion: 'elegir', letra: d.letra.toUpperCase(), colores_de: esLetra(d.colores_de || '', { i: true }) ? d.colores_de.toUpperCase() : null };
   // Dice que le gusta una opción y pide cambios: es elegirla, nunca "ninguna" (3-dic-2026, caso Tacuara).
   if (d.intencion === 'ninguna' && !elegida && /me gust|me encant|me quedo|elijo|prefiero|vamos con/i.test(texto) && !/no me (gust|convenc|encant)/i.test(texto)) {

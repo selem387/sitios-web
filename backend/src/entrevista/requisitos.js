@@ -38,7 +38,9 @@ export const REQUISITOS = [
   { id: 'logo', bloque: 'B5', cumple: (b, a) => b.marca?.tiene_logo === false || noTiene(b, 'logo') || logoRecibido(a),
     pedir: (b) => (b.marca?.tiene_logo === true ? 'Me dijiste que sí tienes logotipo, pero todavía no me llega. ¿Me lo mandas por aquí? Si no lo tienes a la mano, dime y seguimos sin él.' : '¿Tienes logotipo? Mándamelo aquí. Si no, no pasa nada, lo resolvemos.') },
   { id: 'personalidad', bloque: 'B5', cumple: (b) => !vacio(b.marca?.personalidad), pedir: 'Si tu negocio fuera una persona, ¿cómo sería? Dame 3 palabras, por ejemplo "confiable, moderno, cercano".' },
-  { id: 'estilo', bloque: 'B5', cumple: (b) => !vacio(b.marca?.estilo), pedir: '¿Qué estilo te late más para tu página: elegante, fresco, minimalista, cálido, tecnológico o tradicional?' },
+  // Con la opción de diseño ya elegida el estilo ya no se pregunta (10-dic-2026, caso Tacuara: Ari preguntó el estilo
+  // después de elegir, el cliente contestó "minimalista", se tomó como cambio a su página y se repitió la pregunta).
+  { id: 'estilo', bloque: 'B5', cumple: (b) => !vacio(b.marca?.estilo) || b.marca?.propuestas?.estado === 'elegida', pedir: '¿Qué estilo te late más para tu página: elegante, fresco, minimalista, cálido, tecnológico o tradicional?' },
   // Fotos suficientes para armar las opciones (24-nov-2026, decisión de Sebastián): si mandó menos de MIN_FOTOS, Ari
   // insiste en que mande más; solo si dice expresamente que no tiene más, le avisa que lo que falte se completa con
   // imágenes ilustrativas de ejemplo y se arman las opciones. Antes pasaba directo a preguntar por imágenes con IA.
