@@ -6,7 +6,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { textoWhatsApp, celularDe, mensajeRevision, correoRevision, nombreOperadora, ligaPropuestas } from '../src/prospectos/operadora.js';
 import { editarHtml } from '../src/prospectos/agente_operadora.js';
-import { letraDe, visibles, ocultas } from '../src/prospectos/rutas.js';
+import { letraDe, visibles, ocultas, numeroWa } from '../src/prospectos/rutas.js';
 
 const n = { folio: 'ab12cd', nombre: 'La Trankera', celular: '999 123 4567', telefono: null, resenas: 812, rating: 4.6, giro: 'restaurante', tipo: 'Restaurante',
   opciones: [{ letra: 'A', nombre: 'Uno' }, { letra: 'P', nombre: 'Dos' }, { letra: 'AG', nombre: 'Estrellas' }], redes: { instagram: { usuario: 'latrankera', seguidores: 1200 } } };
@@ -56,4 +56,9 @@ test('editarHtml aplica ediciones válidas, respalda el original y rechaza scrip
   assert.doesNotMatch(await fs.readFile(f, 'utf8'), /onclick/);
   const nada = await editarHtml(f, 'imposible', { pedir: async () => ({ data: { ediciones: [], imposible: 'Eso no está en la página.' } }) });
   assert.deepEqual(nada, { ok: false, motivo: 'Eso no está en la página.' });
+});
+
+test('lo que escribe un prospecto de la operadora llega al número de Intiviso', () => {
+  assert.equal(numeroWa({ operadora: 'intiviso.lab@gmail.com' }), '525535753914');
+  assert.notEqual(numeroWa({}), '525535753914');
 });

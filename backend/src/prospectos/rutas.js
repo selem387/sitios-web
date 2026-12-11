@@ -155,7 +155,10 @@ async function registrarEleccion(n, i, c, r = null) {
   await edb.evento(e.id, 'prospecto_eligio', { opcion: i, letra, reaccion: r || 'tal' });
 }
 
-const waLink = (texto) => `https://wa.me/${WA_BLANCA()}?text=${encodeURIComponent(texto)}`;
+// Prospectos que revisa una operadora de Intiviso (11-dic-2026): lo que escriban llega al número de Intiviso.
+const WA_INTIVISO = () => (process.env.PROSPECCION_WA_INTIVISO || '525535753914').replace(/\D/g, '');
+export const numeroWa = (n) => (n?.operadora ? WA_INTIVISO() : WA_BLANCA());
+const waLink = (texto, n = null) => `https://wa.me/${numeroWa(n)}?text=${encodeURIComponent(texto)}`;
 
 /* ---------------- Router ---------------- */
 async function atender(c, ruta, base, host) {
@@ -207,7 +210,7 @@ async function atender(c, ruta, base, host) {
       : r === 'no' ? `Hola, vi ${nom} para ${n.nombre} y no me gustó. Te cuento qué cambiaría:\n${corto}`
       : r === 'cambios' ? `Hola, me gustó ${nom} para ${n.nombre}, pero con algunos cambios:\n${corto}`
       : `Hola, me gustó ${nom} para ${n.nombre} como está.\n${corto}`;
-    return c.redirect(waLink(texto), 302);
+    return c.redirect(waLink(texto, n), 302);
   }
   if ((m = ruta.match(/^\/baja\/([a-z0-9]{4,12})$/))) {
     const n = await pdb.porFolio(m[1]);
