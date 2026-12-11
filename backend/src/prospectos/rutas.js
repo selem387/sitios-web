@@ -328,6 +328,16 @@ export function registerProspectosRoutes(app) {
     return c.json(await avisarRevision());
   });
   reanudar();
+  // Arranque de la revisión por operadora: si nunca se le ha mandado ningún prospecto, el primero sale solo
+  // (los siguientes los pide ella desde el chat). Para apagarlo: PROSPECCION_OPERADORA_INICIO=0.
+  if (process.env.PROSPECCION_OPERADORA_INICIO !== '0' && process.env.NODE_ENV !== 'test') setTimeout(async () => {
+    try {
+      const op = await import('./operadora.js');
+      await op.migrarOperadora();
+      const ya = (await pdb.q(`SELECT count(*)::int n FROM prospeccion.envios WHERE canal='revision'`)).rows[0].n;
+      if (!ya) console.log('[operadora] primer correo', JSON.stringify(await op.mandarSiguiente()));
+    } catch (err) { console.error('[operadora] arranque', err.message); }
+  }, 45000).unref?.();
   import('./correos.js').then((m) => m.programarCorreos()).catch((e) => console.error('[prospectos] cron', e.message));
   app.all('/pr/*', async (c) => {
     const ruta = c.req.path.slice(3).replace(/\/+$/, '') || '/';
