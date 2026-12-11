@@ -59,3 +59,10 @@ test('texto libre: el modelo decide antes de cancelar', async () => {
   const c = await atenderReseleccion({ brief: r.brief, texto: 'agrega mi horario' }, otro);
   assert.equal(c.cancelado, true);
 });
+
+test('editor: detecta la misma pregunta ya contestada', async () => {
+  const { preguntaRepetida } = await import('../src/panel/cambios_vivo.js');
+  const q = 'Para crear la nueva sección “Espacios” con las 18 imágenes (a21–a38), necesito subirlas primero. ¿Quieres que las suba ahora?';
+  assert.equal(preguntaRepetida(q, [{ texto: 'crea Espacios' }, { texto: `(Ari preguntó: ${q})` }, { texto: 'sí' }]), true);
+  assert.equal(preguntaRepetida('¿La quieres arriba o abajo de Servicios?', [{ texto: `(Ari preguntó: ${q})` }]), false);
+});
