@@ -1,8 +1,35 @@
 // Página del chat web de prueba. Un solo archivo, sin dependencias externas salvo una fuente de Google.
 // opciones por dominio (tabla dominios_cliente, columna datos): {titulo, marca, descripcion}.
 const escHtml = (x) => String(x ?? '').replace(/[&<>"']/g, (ch) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[ch]));
+// Logo de timewins.ai (el mismo reloj del encabezado de timewins.ai: lucide Clock, trazo 2.5).
+const RELOJ = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="10"/><polyline points="12 6 12 12 16 14"/></svg>';
+const FAVICON_TW = 'data:image/svg+xml,' + encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="#35578D" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><polyline points="12 6 12 12 16 14"/></svg>');
+// Look and feel de timewins.ai (10-dic-2026): mismos colores, letra (Plus Jakarta Sans) y logo que el sitio timewins.ai.
+// Se aplica cuando la marca del dominio es timewins (websites.timewins.ai); los demás dominios conservan el look anterior.
+const TEMA_TW = `:root{--fondo:#FAFAFA;--panel:#FFFFFF;--tinta:#1A1D23;--suave:#4F5664;--linea:#DEE0E3;--ari:#FFFFFF;--yo:#385E94;--yo-t:#FFFFFF;--acento:#385E94;--peligro:#BB1B1B;--logo:#35578D}
+@media (prefers-color-scheme:dark){:root{--fondo:#111317;--panel:#16181D;--tinta:#F1F2F4;--suave:#9FA3AD;--linea:#2A2D32;--ari:#16181D;--yo:#4676B9;--acento:#4676B9;--logo:#4676B9}}
+body{font-family:'Plus Jakarta Sans',system-ui,sans-serif}
+header{position:sticky;top:0;z-index:2;background:rgba(255,255,255,.95);backdrop-filter:blur(8px);padding:10px 16px;gap:14px}
+@media (prefers-color-scheme:dark){header{background:rgba(22,24,29,.95)}}
+.marca{display:flex;align-items:center;gap:9px;text-decoration:none;color:var(--tinta);min-width:0}
+.marca svg{width:26px;height:26px;color:var(--logo);flex:none;transform:translateY(1px)}
+.marca b{font-size:22px;font-weight:800;letter-spacing:.02em;line-height:1}
+.info{min-width:0;border-left:1px solid var(--linea);padding-left:14px}
+.info h1{font-size:14px;font-weight:700;margin:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.info p{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+@media (max-width:560px){header{flex-wrap:wrap;row-gap:6px}.info{order:3;flex:1 1 100%;border-left:0;padding-left:0}.info h1{display:none}}
+.m{border-radius:12px;box-shadow:0 1px 2px rgba(26,29,35,.06)}
+.ari{border-top-left-radius:4px}.yo{border-top-right-radius:4px}
+button.prim{transition:transform .15s,box-shadow .15s}button.prim:hover:not(:disabled){transform:translateY(-1px);box-shadow:0 4px 10px rgba(56,94,148,.25)}
+button.sec{border-radius:8px;font-weight:600;color:var(--acento);border-color:var(--linea)}
+.rapidas button{border-color:var(--acento);color:var(--acento);font-weight:600}.rapidas button:hover,.rapidas button:focus-visible{background:rgba(56,94,148,.08)}
+textarea{border-radius:12px;background:var(--panel)}
+#puerta form,#lista .caja,.sitio{border-radius:12px}
+#lista li .abrir{border-radius:8px}`;
+
 export function paginaChat({ titulo = 'Ari · IAprop', marca = 'IAprop', descripcion = 'Tu página web profesional en una conversación: contesta unas preguntas y Ari la arma por ti.', url = '' } = {}) {
   const T = escHtml(titulo), M = escHtml(marca), D = escHtml(descripcion);
+  const tw = /timewins/i.test(`${marca} ${url}`);
   return `<!doctype html>
 <html lang="es">
 <head>
@@ -14,7 +41,7 @@ export function paginaChat({ titulo = 'Ari · IAprop', marca = 'IAprop', descrip
 <meta property="og:type" content="website"><meta property="og:title" content="${T}"><meta property="og:description" content="${D}"><meta property="og:site_name" content="${M}">${url ? `<meta property="og:url" content="${escHtml(url)}">` : ''}
 <meta name="twitter:card" content="summary"><meta name="twitter:title" content="${T}"><meta name="twitter:description" content="${D}">
 <link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-<link href="https://fonts.googleapis.com/css2?family=Figtree:wght@400;500;600;700&display=swap" rel="stylesheet">
+${tw ? `<link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap" rel="stylesheet"><link rel="icon" type="image/svg+xml" href="${FAVICON_TW}"><link rel="apple-touch-icon" href="https://timewins.ai/apple-touch-icon.png?v=2">` : '<link href="https://fonts.googleapis.com/css2?family=Figtree:wght@400;500;600;700&display=swap" rel="stylesheet">'}
 <style>
 :root{--fondo:#F4F1EA;--panel:#FFFFFF;--tinta:#1B1F1D;--suave:#5F6762;--linea:#E3DED3;--ari:#FFFFFF;--yo:#1F5E4B;--yo-t:#FFFFFF;--acento:#1F5E4B;--peligro:#9B2C2C}
 @media (prefers-color-scheme:dark){:root{--fondo:#121513;--panel:#1A1E1C;--tinta:#ECEFEC;--suave:#A3ABA6;--linea:#2B312E;--ari:#202523;--yo:#2E7D64;--acento:#5FBF9F}}
@@ -76,12 +103,14 @@ svg{width:22px;height:22px}
 #lista .ver{background:transparent;border:0;display:block;margin:4px auto 0;font-size:13px;color:var(--suave);padding:8px;text-decoration:underline}
 #lista .pie{padding:12px 16px calc(12px + env(safe-area-inset-bottom));border-top:1px solid var(--linea)}#lista .pie button{width:100%;border-radius:10px}
 #cliente{font-weight:600;color:var(--tinta)}#cliente:not(:empty)::after{content:' · ';font-weight:400;color:var(--suave)}
+${tw ? TEMA_TW : ''}
 </style>
 </head>
 <body>
 <header>
-  <div class="avatar" aria-hidden="true">A</div>
-  <div><h1>${T}</h1><p><span id="cliente"></span><span id="estado">Tu página web en una conversación</span></p></div>
+${tw ? `  <a class="marca" href="https://timewins.ai" target="_blank" rel="noopener" aria-label="timewins.ai">${RELOJ}<b>timewins.ai</b></a>
+  <div class="info"><h1>Creador de sitios web</h1><p><span id="cliente"></span><span id="estado">Tu página web en una conversación</span></p></div>` : `  <div class="avatar" aria-hidden="true">A</div>
+  <div><h1>${T}</h1><p><span id="cliente"></span><span id="estado">Tu página web en una conversación</span></p></div>`}
   <button class="sec" id="paginas" type="button" aria-haspopup="dialog">Mis páginas</button>
 </header>
 <main id="chat" aria-live="polite"></main>
