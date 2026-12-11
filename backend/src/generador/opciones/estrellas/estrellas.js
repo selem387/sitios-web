@@ -58,7 +58,7 @@ export function datosEstrellas(d) {
   // Si el menú no trae categorías pero hay productos con foto, la carta son esos productos.
   const grupos = cats.length ? cats : (prods.length ? [{ nombre: 'Lo más pedido', items: prods.slice(0, MAX_POR_CATEGORIA).map((p) => ({ nombre: p.nombre, precio: p.precio, descripcion: p.descripcion })) }] : []);
   const usadas = new Set();
-  const conFoto = grupos.map((g) => ({ ...g, items: g.items.map((it) => { const p = fotoDe(it.nombre); if (p && !usadas.has(p.img)) { usadas.add(p.img); return { ...it, img: p.img, recortado: p.recortado }; } return it; }) }));
+  const conFoto = grupos.map((g) => ({ ...g, items: g.items.map((it) => { if (it.img && !usadas.has(it.img)) { usadas.add(it.img); return it; } const p = fotoDe(it.nombre); if (p && !usadas.has(p.img)) { usadas.add(p.img); return { ...it, img: p.img, recortado: p.recortado }; } return it; }) }));
   // Fotos reales (local, trabajos): restaurantes las traen en fotosSl; la plantilla general, en mat.
   const reales = (d.fotosSl?.length ? d.fotosSl : [mat.hero, ...(mat.local || []), ...(mat.trabajos || []), ...(mat.fotos || []).filter((x) => !x.sin_fondo && x.tipo !== 'foto_producto')])
     .filter((x, i, a) => x?.url && a.findIndex((y) => y?.url === x.url) === i);

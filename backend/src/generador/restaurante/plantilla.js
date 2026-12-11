@@ -28,6 +28,7 @@ import { refrescarAprobadas, aprobadasDe, listaConPlantillas } from '../plantill
 import { ilustrativasActivas, RELLENABLES, construirRelleno, dependenciasReales, aplicarRelleno, conCredito } from '../ilustrativas.js';
 
 import { porLayoutRestaurante } from '../opciones/restaurante/registro.js';
+import { li as liMenu } from '../kit/menu_foto.js';
 
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const LAYOUTS = ['protagonista', 'menu', 'fresco', 'mascota', 'dostonos', 'lista'];
@@ -105,7 +106,7 @@ function pagina(d) {
   const wa = d.wa ? ` href="${esc(d.wa)}" target="_blank" rel="noopener"` : '';
   const logo = d.logoObj ? logoHTML(d.logoObj, p.bg, p.fg, { alt: d.nombre }) : `<span class="nombre">${esc(d.nombre)}</span>`;
   const cats = d.categorias.map((c) => `<a class="cat" href="#menu"><b>${esc(c.nombre)}</b><span>desde $${c.desde}</span></a>`).join('');
-  const menuTxt = d.categorias.map((c, i) => `<details${i === 0 ? ' open' : ''}><summary>${esc(c.nombre)} <span>desde $${c.desde}</span></summary><ul>${c.items.slice(0, 14).map((it) => `<li><span><b>${esc(it.nombre)}</b>${it.descripcion ? `<small>${esc(it.descripcion)}</small>` : ''}</span><em>${esc(it.precio || '')}</em></li>`).join('')}</ul></details>`).join('');
+  const menuTxt = d.categorias.map((c, i) => `<details${i === 0 ? ' open' : ''}><summary>${esc(c.nombre)} <span>desde $${c.desde}</span></summary><ul>${c.items.slice(0, 14).map((it) => liMenu(it, `<span><b>${esc(it.nombre)}</b>${it.descripcion ? `<small>${esc(it.descripcion)}</small>` : ''}</span><em>${esc(it.precio || '')}</em>`)).join('')}</ul></details>`).join('');
   const menuImgs = d.menus.length ? `<div class="carr menu-img" aria-roledescription="carrusel" aria-label="Imágenes del menú"><div class="pista">${d.menus.map((u, i) => `<a class="slide" href="${esc(u)}" target="_blank" rel="noopener" aria-label="Menú ${i + 1} de ${d.menus.length}"><img src="${esc(u)}" alt="Menú de ${esc(d.nombre)} (${i + 1} de ${d.menus.length})" loading="${i < 2 ? 'eager' : 'lazy'}"></a>`).join('')}</div>${d.menus.length > 1 ? `<button class="cb prev" type="button" aria-label="Anterior">‹</button><button class="cb next" type="button" aria-label="Siguiente">›</button><div class="puntos">${d.menus.map((_, i) => `<button type="button" aria-label="Ir al menú ${i + 1}"${i === 0 ? ' aria-current="true"' : ''}></button>`).join('')}</div>` : ''}</div>` : '';
   const info = d.info.map((t) => `<li>${esc(t)}</li>`).join('');
   const vis = `<section class="sec visita" id="contacto"><h2>${esc(d.textos.visita || 'Visítanos')}</h2><div class="vis">${d.direccion ? `<p><b>Dónde</b>${esc(d.direccion)}</p>` : ''}${d.horarios ? `<p><b>Horario</b>${esc(d.horarios)}</p>` : ''}${d.email ? `<p><b>Correo</b><a href="mailto:${esc(d.email)}">${esc(d.email)}</a></p>` : ''}<p><b>Redes</b><span class="rs">${enlacesRedes(d.redes || [])}</span></p>${d.tel ? `<p><b>WhatsApp</b><a${wa}>${esc(d.tel)}</a></p>` : ''}</div><a class="btn"${wa}>${esc(d.textos.cta)}</a></section>`;
