@@ -39,7 +39,10 @@ async function ultimaPregunta(entrevistaId) {
   const ms = await db.ultimosMensajes(entrevistaId, 30).catch(() => []);
   const m = [...ms].reverse().find((x) => x.rol === 'agente' && x.tipo !== 'imagen' && x.contenido?.includes('?') && !/^(Listo ✅|Seguimos 👇|Mientras, seguimos)/.test(x.contenido)
     // Confirmaciones de cambios a la página ("Ya quedó…¿algo más?", "No pude…") no son la pregunta de la entrevista.
-    && !/Ya quedó|No pude|Recarga|Cuando decidas|me quedo con|Ahora estamos trabajando|Vamos con la opción|Ya estamos con la|Anoté \*/.test(x.contenido));
+    && !/Ya quedó|No pude|Recarga|Cuando decidas|me quedo con|Ahora estamos trabajando|Vamos con la opción|Ya estamos con la|Anoté \*/.test(x.contenido)
+    // Elegir paleta, letra u opción ("¿Cuál te gusta más? Respóndeme con la letra…") no es pregunta de la entrevista:
+    // repetirla después de que ya contestó la letra hacía que Ari preguntara lo mismo una y otra vez (10-dic-2026).
+    && !/Respóndeme con la letra|escribe \*más\*/.test(x.contenido));
   if (!m) return null;
   const parrafos = m.contenido.split(/\n\s*\n/).filter((x) => x.includes('?'));
   return parrafos.at(-1)?.trim() || null;

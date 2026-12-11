@@ -186,3 +186,13 @@ test('logo reenviado, "muéstrame de nuevo" y volver a colores desde la letra (c
   assert.equal(r.brief.marca.seleccion.paso, 'paleta');
   assert.equal(r.brief.marca.paleta_elegida, undefined);
 });
+
+test('leerRespuesta: "cámbialo a C", "ponle la B", "usa la A" eligen', async () => {
+  const { leerRespuesta } = await import('../src/generador/seleccion_marca.js');
+  const o = { letras: ['A', 'B', 'C', 'D'], disenador: 'E' };
+  assert.deepEqual(leerRespuesta('cámbialo a C', o), { tipo: 'letra', letra: 'C' });
+  assert.deepEqual(leerRespuesta('ponle la B', o), { tipo: 'letra', letra: 'B' });
+  assert.deepEqual(leerRespuesta('usa la A', o), { tipo: 'letra', letra: 'A' });
+  assert.deepEqual(leerRespuesta('cambialo a la E', o), { tipo: 'disenador' });
+  assert.equal(leerRespuesta('la A pero sin el negro', o).tipo, 'otro');
+});

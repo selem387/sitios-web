@@ -186,7 +186,9 @@ export function leerRespuesta(texto = '', { letras = [], disenador = null } = {}
   // 3-dic-2026: "la A pero sin el negro", "más claro", "no me gusta el negro" piden un cambio, no una letra ni "más":
   // van como 'otro' para que se interpreten (entrevista/seleccion.js).
   const pideCambio = /\b(pero|sin|quita|quitale|cambia|cambiale|agrega|agregale|pon|ponle|falta|faltan|falto|mas claro|mas oscuro|solo|solamente|estrictamente|unicamente|logo|negro|blanco|azul|rojo|verde|amarillo|naranja|morado|rosa|gris|cafe|dorado|color|colores|tono)\b/.test(t);
-  const m = t.match(/^(?:(?:me gusta|me quedo con|quiero|prefiero|elijo|escojo|mejor)\s+)?(?:la\s+|el\s+)?(?:opcion\s+|letra\s+|numero\s+)?([a-h])(?:\s+(?:porfa|por favor|gracias|esa|plis|me gusta|esta bien|va))*$/)
+  // 10-dic-2026: "cámbialo a C", "ponle la C", "usa la C", "con la C" también eligen (antes iban como 'otro', se cancelaba
+  // la elección y la letra se tomaba como cambio de diseño; Ari repetía "¿Cuál te gusta más?").
+  const m = t.match(/^(?:(?:me gusta|me quedo con|quiero|prefiero|elijo|escojo|mejor|cambia(?:lo|la|le|melo|mela)?|pasa(?:lo|la|le)?|pon(?:lo|la|le|me)?|usa|aplica(?:le|lo|la)?|dale con|va con|vamos con|con)\s+)?(?:a\s+)?(?:la\s+|el\s+)?(?:opcion\s+|letra\s+|numero\s+)?([a-h])(?:\s+(?:porfa|por favor|gracias|esa|plis|me gusta|esta bien|va))*$/)
     || (!pideCambio && t.match(/\b(?:la|opcion|letra)\s+([a-h])\b/));
   if (!m && pideCambio) return { tipo: 'otro' };
   if (m && validas.includes(m[1])) return m[1] === disenador?.toLowerCase() ? { tipo: 'disenador' } : { tipo: 'letra', letra: m[1].toUpperCase() };
