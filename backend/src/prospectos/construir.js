@@ -107,8 +107,11 @@ function direccion(g, n) {
 
 const soloDigitos = (t) => String(t || '').replace(/\D/g, '').replace(/^52/, '').slice(-10);
 
-/** Construye (o reconstruye) las 6 opciones de un prospecto. Devuelve el negocio actualizado. */
-export async function construir(id) {
+/**
+ * Construye (o reconstruye) las opciones de un prospecto. `mensaje(n, opciones, dom)` cambia el primer mensaje de la
+ * sesión (la revisión de la operadora usa el suyo).
+ */
+export async function construir(id, { mensaje = null } = {}) {
   await pdb.migrar();
   const n = await pdb.porId(id);
   if (!n) throw new Error('prospecto no existe');
@@ -167,7 +170,8 @@ export async function construir(id) {
     const final = { ...brief, marca: { ...brief.marca, propuestas: m.propuestas } };
     await edb.guardar(e.id, { nombre: n.nombre, bloque_actual: 'B7', brief: final, metadata: { ...(e.metadata || {}), prospecto: { folio: n.folio, negocio_id: n.id } } });
     const dom = String(process.env.PROSPECCION_DOMINIOS || 'timewins.site').split(',')[0].trim();
-    await edb.insertarMensaje(e.id, { rol: 'agente', contenido: `Le preparamos a ${n.nombre} ${m.propuestas.opciones.length} opciones de página con sus fotos de Google Maps y sus redes:\n\n${m.propuestas.opciones.map((o, i) => `*Opción ${i + 1}* · ${o.nombre}\nhttps://${dom}/p/${n.folio}/${i + 1}`).join('\n\n')}\n\nRevísalas y dime qué quieres cambiar en cualquiera de ellas (colores, textos, fotos, orden). Cuando estén bien, autoriza el envío del correo al negocio.`, bloque: 'B7' });
+    const textoInicial = mensaje ? mensaje(n, m.propuestas.opciones, dom) : null;
+    await edb.insertarMensaje(e.id, { rol: 'agente', contenido: textoInicial || `Le preparamos a ${n.nombre} ${m.propuestas.opciones.length} opciones de página con sus fotos de Google Maps y sus redes:\n\n${m.propuestas.opciones.map((o, i) => `*Opción ${i + 1}* · ${o.nombre}\nhttps://${dom}/p/${n.folio}/${i + 1}`).join('\n\n')}\n\nRevísalas y dime qué quieres cambiar en cualquiera de ellas (colores, textos, fotos, orden). Cuando estén bien, autoriza el envío del correo al negocio.`, bloque: 'B7' });
     await edb.evento(e.id, 'prospecto_construido', { folio: n.folio, token: m.propuestas.token });
     const opciones = m.propuestas.opciones.map((o) => ({ letra: o.letra, nombre: o.nombre, url: o.url }));
     await pdb.actualizar(id, { estado: 'construido', entrevista_id: e.id, token: m.propuestas.token, opciones, error: null });

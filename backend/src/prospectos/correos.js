@@ -10,7 +10,7 @@ import * as pdb from './db.js';
 const GHL = 'https://services.leadconnectorhq.com';
 const PIT = () => process.env.GHL_PIT_PROSPECTOS || '';
 const LOC = () => process.env.GHL_LOCATION_ID_PROSPECTOS || '';
-const DOMINIOS = () => String(process.env.PROSPECCION_DOMINIOS || 'timewins.site').split(',').map((x) => x.trim()).filter((d) => d && !/(^|\.)timewins\.ai$/i.test(d));
+export const DOMINIOS = () => String(process.env.PROSPECCION_DOMINIOS || 'timewins.site').split(',').map((x) => x.trim()).filter((d) => d && !/(^|\.)timewins\.ai$/i.test(d));
 const REMITENTE = (d) => `Sebastián Lemos <sebastian.lemos@${d}>`;
 const PASOS = [0, 3, 7];
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -57,7 +57,7 @@ export function armarCorreo(n, paso, dominio) {
   };
 }
 
-async function ghl(ruta, body, version = '2021-07-28') {
+export async function ghl(ruta, body, version = '2021-07-28') {
   const r = await fetch(`${GHL}${ruta}`, { method: 'POST', headers: { Authorization: `Bearer ${PIT()}`, Version: version, 'Content-Type': 'application/json', Accept: 'application/json' }, body: JSON.stringify(body), signal: AbortSignal.timeout(30000) });
   const j = await r.json().catch(() => ({}));
   if (!r.ok) throw new Error(`GHL ${ruta} ${r.status}: ${JSON.stringify(j).slice(0, 300)}`);
@@ -66,8 +66,8 @@ async function ghl(ruta, body, version = '2021-07-28') {
 
 // El envío lo hace el workflow de GHL "Prospeccion - correo por timewins.site" (disparador: etiqueta pr-enviar-site),
 // porque en la subcuenta el "Workflow Domain" es timewins.site; la API de conversaciones saldría por timewins.ai.
-const ETIQUETA = { 'timewins.site': 'pr-enviar-site', 'timewins.online': 'pr-enviar-online' };
-async function ghlTags(contactId, method, tags) {
+export const ETIQUETA = { 'timewins.site': 'pr-enviar-site', 'timewins.online': 'pr-enviar-online' };
+export async function ghlTags(contactId, method, tags) {
   const r = await fetch(`${GHL}/contacts/${contactId}/tags`, { method, headers: { Authorization: `Bearer ${PIT()}`, Version: '2021-07-28', 'Content-Type': 'application/json', Accept: 'application/json' }, body: JSON.stringify({ tags }), signal: AbortSignal.timeout(30000) });
   if (!r.ok) throw new Error(`GHL tags ${method} ${r.status}: ${(await r.text()).slice(0, 300)}`);
 }

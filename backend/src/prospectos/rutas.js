@@ -59,22 +59,28 @@ a{color:inherit}.w{max-width:1080px;margin:0 auto;padding:28px 16px 64px}h1,h2{f
 const pagina = (titulo, cuerpo, extraCss = '') => `<!doctype html><html lang="es"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><meta name="robots" content="noindex,nofollow"><title>${esc(titulo)}</title>${FUENTES}<style>${BASE_CSS}${extraCss}</style></head><body>${cuerpo}</body></html>`;
 
 function selectorProspecto(n, base) {
-  const ops = n.opciones || [];
+  const ops = visibles(n);
   const css = `header{text-align:center;max-width:640px;margin:0 auto}h1{font-size:clamp(28px,6vw,42px);margin-top:6px}header p{margin-top:10px;color:#6B5E52}
 .g{display:grid;grid-template-columns:repeat(auto-fill,minmax(300px,1fr));gap:18px;margin-top:28px}
 .op{background:#fff;border:1px solid #E5DACB;border-radius:20px;overflow:hidden;display:flex;flex-direction:column}
 .vista{position:relative;aspect-ratio:4/5;overflow:hidden;background:#EFE7DA}.vista iframe{position:absolute;top:0;left:0;width:390px;height:780px;border:0;transform-origin:0 0;pointer-events:none}
 .pie{padding:14px 16px;display:flex;flex-direction:column;gap:10px}.pie b{font-size:17px}.acc{display:flex;gap:10px;flex-wrap:wrap}.acc .btn{flex:1 1 120px}
 footer{text-align:center;margin-top:36px;font-size:14px}`;
-  const cards = ops.map((o, i) => `<article class="op"><a class="vista" href="${base}/p/${n.folio}/${i + 1}" aria-label="Ver la opción ${i + 1} completa"><iframe src="${base}/p/${n.folio}/${i + 1}?vista=1" loading="lazy" tabindex="-1" title="Vista previa de la opción ${i + 1}"></iframe></a>
-<div class="pie"><b>Opción ${i + 1} · ${esc(o.nombre)}</b><div class="acc"><a class="btn sec" href="${base}/p/${n.folio}/${i + 1}">Verla completa</a><a class="btn wa" href="${base}/w/${n.folio}/${i + 1}">¿Te gusta? Elígela</a></div></div></article>`).join('');
+  const cards = ops.map((o, k) => `<article class="op"><a class="vista" href="${base}/p/${n.folio}/${o.i}" aria-label="Ver la opción ${k + 1} completa"><iframe src="${base}/p/${n.folio}/${o.i}?vista=1" loading="lazy" tabindex="-1" title="Vista previa de la opción ${k + 1}"></iframe></a>
+<div class="pie"><b>Opción ${k + 1} · ${esc(o.nombre)}</b><div class="acc"><a class="btn sec" href="${base}/p/${n.folio}/${o.i}">Verla completa</a><a class="btn wa" href="${base}/w/${n.folio}/${o.i}">¿Te gusta? Elígela</a></div></div></article>`).join('');
   const js = `<script>function ajustar(){document.querySelectorAll('.vista').forEach(function(v){var f=v.querySelector('iframe');f.style.transform='scale('+(v.clientWidth/390)+')'})}addEventListener('resize',ajustar);ajustar();</script>`;
   return pagina(`${n.nombre} · ${ops.length} opciones de página`, `<div class="w"><header><p class="muted">Hecho para ${esc(n.nombre)}</p><h1>Te hicimos ${ops.length} opciones de página web</h1><p>Las armamos con tus fotos de Google Maps y tus redes. Ábrelas en tu celular y, si alguna te gusta, elígela: te atendemos por WhatsApp para terminarla con tu información.</p></header><div class="g">${cards}</div>
 <footer class="muted">¿Dudas? <a href="${base}/w/${n.folio}">Escríbenos por WhatsApp</a> · <a href="${base}/baja/${n.folio}">No quiero recibir más correos</a></footer></div>${js}`, css);
 }
 
+// La i-ésima opción del prospecto no siempre es la letra i del registro (restaurantes: A–F, P, AG, AI…).
+export const letraDe = (n, i) => n.opciones?.[i - 1]?.letra || LETRAS[i - 1];
+// Opciones que la operadora ocultó (11-dic-2026): el prospecto solo ve las demás.
+export const ocultas = (n) => new Set((Array.isArray(n.ocultas) ? n.ocultas : []).map(Number));
+export const visibles = (n) => (n.opciones || []).map((o, i) => ({ ...o, i: i + 1 })).filter((o) => !ocultas(n).has(o.i));
+
 async function opcionHtml(n, i, base, { vista = false } = {}) {
-  const letra = LETRAS[i - 1];
+  const letra = letraDe(n, i);
   let html = await fs.readFile(path.join(DIR_PROPUESTAS, n.token, `${letra}.html`), 'utf8');
   if (vista) return html;
   // Barra borrador (regla dura 14-nov-2026): sus tres botones pasan por /w/<folio>/<n>?r=… y abren WhatsApp.
@@ -135,7 +141,7 @@ async function lista(c, s, base) {
 
 /* ---------------- Elección (clic en "me gusta esta") ---------------- */
 async function registrarEleccion(n, i, c, r = null) {
-  const letra = LETRAS[i - 1];
+  const letra = letraDe(n, i);
   await pdb.q(`INSERT INTO prospeccion.clics (negocio_id, tipo, opcion, ip, agente) VALUES ($1,$2,$3,$4,$5)`, [n.id, r === 'cambios' ? 'elige_cambios' : 'elige', i, c.req.header('x-forwarded-for')?.split(',')[0] || null, String(c.req.header('user-agent') || '').slice(0, 200)]);
   await pdb.actualizar(n.id, { opcion_elegida: i, estado: 'interesado' });
   if (!n.entrevista_id) return;
@@ -178,13 +184,14 @@ async function atender(c, ruta, base, host) {
     await pdb.q(`INSERT INTO prospeccion.clics (negocio_id, tipo) VALUES ($1,'ver')`, [n.id]).catch(() => {});
     return c.html(selectorProspecto(n, base), 200, { 'cache-control': 'no-store' });
   }
-  if ((m = ruta.match(/^\/p\/([a-z0-9]{4,12})\/([1-6])$/))) {
+  if ((m = ruta.match(/^\/p\/([a-z0-9]{4,12})\/([1-9]|1[0-2])$/))) {
     const n = await pdb.porFolio(m[1]);
     if (!n?.token) return c.text('No encontrado', 404);
+    if (ocultas(n).has(Number(m[2])) && !(await sesion(c)) && c.req.query('vista') !== '1') return c.text('No encontrada', 404);
     try { return c.html(await opcionHtml(n, Number(m[2]), base, { vista: c.req.query('vista') === '1' }), 200, { 'cache-control': 'no-store', 'x-robots-tag': 'noindex' }); }
     catch { return c.text('No encontrada', 404); }
   }
-  if ((m = ruta.match(/^\/w\/([a-z0-9]{4,12})(?:\/([1-6]))?$/))) {
+  if ((m = ruta.match(/^\/w\/([a-z0-9]{4,12})(?:\/([1-9]|1[0-2]))?$/))) {
     const n = await pdb.porFolio(m[1]);
     if (!n) return c.redirect(waLink('Hola, vi las páginas que me hicieron y me interesa.'), 302);
     const i = m[2] ? Number(m[2]) : null;
@@ -302,6 +309,18 @@ export function registerProspectosRoutes(app) {
     const dominio = DOMINIOS().includes(b.dominio) ? b.dominio : DOMINIOS()[0];
     if (!b.destino) return c.json(armarCorreo(n, Number(b.paso || 0), dominio));
     return c.json(await enviarCorreo(n, Number(b.paso || 0), dominio, { destino: b.destino }));
+  });
+  // Revisión por operadora (11-dic-2026): manda el correo del siguiente prospecto (o el primero).
+  app.post('/prospectos/v1/operadora/siguiente', async (c) => {
+    if (!llave(c)) return c.json({ error: 'no' }, 401);
+    const b = await c.req.json().catch(() => ({}));
+    const { mandarSiguiente } = await import('./operadora.js');
+    return c.json(await mandarSiguiente({ correo: b.correo || undefined, forzar: b.forzar === true }));
+  });
+  app.post('/prospectos/v1/operadora/adelantar', async (c) => {
+    if (!llave(c)) return c.json({ error: 'no' }, 401);
+    const { adelantarSiguiente } = await import('./operadora.js');
+    return c.json({ regenerando: await adelantarSiguiente() });
   });
   app.post('/prospectos/v1/avisar-revision', async (c) => {
     if (!llave(c)) return c.json({ error: 'no' }, 401);

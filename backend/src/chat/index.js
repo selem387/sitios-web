@@ -262,6 +262,15 @@ export function registerChatRoutes(app, wrap) {
     const b = await c.req.json().catch(() => { throw new HttpError(400, 'JSON inválido'); });
     await pagina(c, b.usuario_id, cuenta, true);
     const media = (Array.isArray(b.media) ? b.media : []).filter((m) => String(m?.url || '').startsWith(`${config.publicUrl}/chat/archivos/`)).slice(0, MAX_ADJ);
+    // Sesión de revisión de un prospecto (11-dic-2026): la atiende la asistente de la operadora, solo para operadores.
+    if (/^web-prospecto-/.test(String(b.usuario_id))) {
+      const e0 = (await db.q(`SELECT metadata FROM entrevistas WHERE usuario_id=$1 AND estado <> 'cancelada' ORDER BY creado DESC LIMIT 1`, [b.usuario_id]).catch(() => ({ rows: [] }))).rows[0];
+      if (e0?.metadata?.motor === 'operadora') {
+        if (cuenta && !cuenta.operador) throw new HttpError(403, 'Esta sesión es solo para operadores.');
+        const { procesarOperadora } = await import('../prospectos/agente_operadora.js');
+        return enSerie(b.usuario_id, () => procesarOperadora({ usuario_id: b.usuario_id, texto: b.texto, cuenta }));
+      }
+    }
     // Ari 2 (agente con herramientas) corre al lado de la Ari de guion: una conversación sigue con la Ari con la que
     // empezó; solo las conversaciones nuevas abiertas desde /chat?ari=2 nacen con Ari 2.
     if (await motorDe(b.usuario_id, b.motor, b.reiniciar === true) === MOTOR) {

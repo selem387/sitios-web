@@ -1,0 +1,185 @@
+// Asistente de la operadora en la sesión de revisión de un prospecto (11-dic-2026). Corre con el mismo ciclo de
+// acciones que Ari 2 (ari2/modelo.js → conversar), pero con sus propias instrucciones y herramientas: editar el HTML
+// de cualquier propuesta, ocultar/mostrar propuestas, generar el WhatsApp, enviarlo, descartar y pedir el siguiente.
+import fs from 'node:fs/promises';
+import path from 'node:path';
+import * as edb from '../entrevista/db.js';
+import { pedirJSON } from '../entrevista/claude.js';
+import { DIR_PROPUESTAS } from '../generador/propuestas_html.js';
+import { validarEdiciones } from '../panel/ediciones.js';
+import { conversar, llamarAnthropic } from '../ari2/modelo.js';
+import * as pdb from './db.js';
+import { letraDe, ocultas } from './rutas.js';
+import { DOMINIOS } from './correos.js';
+import { textoWhatsApp, nombreOperadora, celularDe, ligaPropuestas, mandarSiguiente, migrarOperadora } from './operadora.js';
+
+export const SISTEMA_OPERADORA = `Eres la asistente de revisión de Intiviso. Hablas con la operadora (una persona del equipo, no con el negocio).
+Ella revisa las propuestas de página web que armamos para UN negocio (el prospecto) antes de que se le escriba por WhatsApp.
+
+LO QUE PUEDES HACER (con tus herramientas)
+- ver_propuestas: la lista con número, nombre, liga y si está oculta.
+- editar_propuesta: cambia el HTML de UNA propuesta con lo que pida (textos, colores, fotos, tamaños, acomodo, quitar o agregar algo). Si pide el mismo cambio en varias, llámala una vez por propuesta.
+- ocultar_propuestas / mostrar_propuestas: el negocio solo verá las que no estén ocultas.
+- generar_whatsapp: arma el mensaje para el negocio con la liga a sus propuestas. Antes revisa que quede al menos una visible.
+- enviar_whatsapp: lo deja listo para salir por WhatsApp desde el número de Intiviso (solo cuando ella lo pida, después de generarlo).
+- descartar_prospecto: si dice que este negocio no vale la pena (con el motivo); el siguiente le llega a su correo.
+- siguiente_prospecto: cuando ya envió el WhatsApp (o descartó) y pide otro; el siguiente le llega a su correo.
+
+REGLAS
+- Haz los cambios de inmediato, sin pedir permiso de nuevo. Nunca digas que hiciste algo sin la herramienta o si la herramienta dijo que no se pudo.
+- Después de editar, da la liga de esa propuesta (la que devuelve la herramienta, completa) y dile que la recargue.
+- Las propuestas se nombran por número (Propuesta 1, 2, 3…).
+- Mensajes cortos y claros, en español de México. Sin saludar en cada mensaje.
+- Si pide algo que no puedes hacer (por ejemplo, escribirle al negocio otro texto distinto al de la plantilla aprobada), dilo en una frase.
+- "botones": ofrece los siguientes pasos que apliquen, por ejemplo "Generar WhatsApp", "Enviar WhatsApp", "Revisar otro prospecto", "Descartar".`;
+
+const HERRAMIENTAS = [
+  { name: 'ver_propuestas', description: 'Lista las propuestas del prospecto con número, nombre, liga y si está oculta.', input_schema: { type: 'object', properties: {} } },
+  { name: 'editar_propuesta', description: 'Cambia el HTML de una propuesta según el pedido de la operadora.', input_schema: { type: 'object', properties: { numero: { type: 'integer' }, pedido: { type: 'string' } }, required: ['numero', 'pedido'] } },
+  { name: 'ocultar_propuestas', description: 'Oculta propuestas para que el negocio no las vea.', input_schema: { type: 'object', properties: { numeros: { type: 'array', items: { type: 'integer' } } }, required: ['numeros'] } },
+  { name: 'mostrar_propuestas', description: 'Vuelve a mostrar propuestas ocultas.', input_schema: { type: 'object', properties: { numeros: { type: 'array', items: { type: 'integer' } } }, required: ['numeros'] } },
+  { name: 'generar_whatsapp', description: 'Arma el WhatsApp para el negocio (plantilla aprobada) y lo deja como último mensaje.', input_schema: { type: 'object', properties: {} } },
+  { name: 'enviar_whatsapp', description: 'Deja listo el WhatsApp generado para salir por el número de Intiviso.', input_schema: { type: 'object', properties: {} } },
+  { name: 'descartar_prospecto', description: 'Saca al negocio de la cola para siempre y manda el siguiente a su correo.', input_schema: { type: 'object', properties: { motivo: { type: 'string' } }, required: ['motivo'] } },
+  { name: 'siguiente_prospecto', description: 'Manda a su correo el siguiente prospecto (solo después de enviar el WhatsApp o descartar).', input_schema: { type: 'object', properties: {} } },
+];
+
+const SIN_SCRIPTS = (h) => String(h).replace(/<script\b[\s\S]*?<\/script>/gi, '<script>…</script>').replace(/<svg\b[\s\S]*?<\/svg>/gi, '<svg>…</svg>');
+
+/** Pide a Claude ediciones buscar/reemplazar sobre el HTML de una propuesta y las aplica sobre el archivo. */
+export async function editarHtml(archivo, pedido, { pedir = pedirJSON } = {}) {
+  const html = await fs.readFile(archivo, 'utf8');
+  const visible = SIN_SCRIPTS(html);
+  const esquema = { type: 'object', properties: { ediciones: { type: 'array', items: { type: 'object', properties: { buscar: { type: 'string' }, reemplazar: { type: 'string' } }, required: ['buscar', 'reemplazar'] } }, resumen: { type: 'string' }, imposible: { type: 'string' } }, required: ['ediciones'] };
+  let errores = [], ediciones = [];
+  for (let intento = 0; intento < 2; intento++) {
+    const r = await pedir({
+      system: `Editas el HTML de una propuesta de página web según el pedido. Devuelve ediciones {buscar, reemplazar}: "buscar" es un pedazo copiado EXACTO del HTML (único y lo bastante largo para no repetirse; sin <script> ni <svg>), "reemplazar" es cómo debe quedar. Para estilos puedes editar el <style> o atributos style. No agregues scripts, formularios ni atributos on…=. Cambia solo lo pedido. Si el pedido no se puede hacer editando, deja "ediciones" vacío y explica en "imposible". "resumen": qué cambiaste, en una frase sencilla.`,
+      contenido: `PEDIDO: ${pedido}${errores.length ? `\n\nTU INTENTO ANTERIOR FALLÓ:\n- ${errores.join('\n- ')}` : ''}\n\nHTML ACTUAL:\n${visible}`,
+      schema: esquema, max_tokens: 8000, timeoutMs: 180000,
+    });
+    const d = r?.data || {};
+    if (!Array.isArray(d.ediciones) || !d.ediciones.length) return { ok: false, motivo: d.imposible || 'No encontré qué cambiar para eso.' };
+    const v = validarEdiciones(d.ediciones, html);
+    errores = v.errores; ediciones = v.ediciones;
+    if (!errores.length && ediciones.length) {
+      let out = html;
+      for (const ed of ediciones) out = out.split(ed.buscar).join(ed.reemplazar);
+      // Respaldo del original la primera vez que se toca.
+      await fs.access(`${archivo}.orig`).catch(() => fs.writeFile(`${archivo}.orig`, html));
+      await fs.writeFile(archivo, out);
+      return { ok: true, resumen: d.resumen || 'Listo.', ediciones: ediciones.length };
+    }
+  }
+  return { ok: false, motivo: `No se pudo aplicar: ${errores.slice(0, 3).join('; ')}` };
+}
+
+export function crearEjecutorOperadora(ctx) {
+  const negocio = async () => { ctx.n = await pdb.porId(ctx.negocioId); return ctx.n; };
+  const dom = () => DOMINIOS()[0];
+  const lista = (n) => (n.opciones || []).map((o, k) => ({ numero: k + 1, nombre: o.nombre, liga: `https://${dom()}/p/${n.folio}/${k + 1}`, oculta: ocultas(n).has(k + 1) }));
+  const valida = (n, nums) => [...new Set((nums || []).map(Number))].filter((x) => x >= 1 && x <= (n.opciones || []).length);
+  const H = {
+    async ver_propuestas() { const n = await negocio(); return { propuestas: lista(n), estado: n.revision_estado }; },
+    async editar_propuesta({ numero, pedido }) {
+      const n = await negocio();
+      const i = Number(numero);
+      if (!(i >= 1 && i <= (n.opciones || []).length)) return { ok: false, motivo: `No existe la propuesta ${numero}. Hay ${(n.opciones || []).length}.` };
+      if (!String(pedido || '').trim()) return { ok: false, motivo: 'Falta decir qué cambiar.' };
+      const archivo = path.join(DIR_PROPUESTAS, n.token, `${letraDe(n, i)}.html`);
+      const r = await (ctx.editar || editarHtml)(archivo, String(pedido));
+      if (!r.ok) return r;
+      await edb.evento(ctx.e.id, 'operadora_edito', { numero: i, pedido: String(pedido).slice(0, 500) }).catch(() => {});
+      return { ok: true, numero: i, liga: `https://${dom()}/p/${n.folio}/${i}`, hecho: r.resumen };
+    },
+    async ocultar_propuestas({ numeros }) {
+      const n = await negocio();
+      const nums = valida(n, numeros);
+      if (!nums.length) return { ok: false, motivo: 'Esos números no son de sus propuestas.' };
+      const nuevas = [...new Set([...ocultas(n), ...nums])].sort((a, b) => a - b);
+      if (nuevas.length >= (n.opciones || []).length) return { ok: false, motivo: 'Tiene que quedar al menos una propuesta visible.' };
+      await pdb.actualizar(n.id, { ocultas: nuevas });
+      return { ok: true, ocultas: nuevas, visibles: (n.opciones || []).length - nuevas.length };
+    },
+    async mostrar_propuestas({ numeros }) {
+      const n = await negocio();
+      const nums = valida(n, numeros);
+      const nuevas = [...ocultas(n)].filter((x) => !nums.includes(x));
+      await pdb.actualizar(n.id, { ocultas: nuevas });
+      return { ok: true, ocultas: nuevas };
+    },
+    async generar_whatsapp() {
+      const n = await negocio();
+      if (n.revision_estado !== 'en_revision') return { ok: false, motivo: `Este prospecto ya no está en revisión (${n.revision_estado}).` };
+      const texto = textoWhatsApp(n, nombreOperadora(ctx.correo));
+      await pdb.actualizar(n.id, { wa_texto: texto });
+      const cel = celularDe(n);
+      ctx.final = `WhatsApp para *${n.nombre}* (${cel ? `+${cel}` : 'sin celular'}):\n\n${texto}\n\nSi prefieres mandarlo tú desde tu WhatsApp: https://wa.me/${cel}?text=${encodeURIComponent(texto)}`;
+      ctx.botonesFijos = ['Enviar WhatsApp', 'Revisar otro prospecto', 'Descartar'];
+      return { ok: true, nota: 'El sistema ya le mostró el mensaje y los botones. Solo pregúntale si lo envías.' };
+    },
+    async enviar_whatsapp() {
+      const n = await negocio();
+      if (!n.wa_texto) return { ok: false, motivo: 'Primero hay que generar el WhatsApp.' };
+      const cel = celularDe(n);
+      if (!cel) return { ok: false, motivo: 'Este negocio no tiene celular válido.' };
+      const ya = (await pdb.q(`SELECT estado FROM prospeccion.envios WHERE negocio_id=$1 AND canal='whatsapp' AND paso=0`, [n.id])).rows[0];
+      if (ya) return { ok: true, ya: true, estado: ya.estado, nota: 'Ya estaba en la fila de salida.' };
+      await pdb.q(`INSERT INTO prospeccion.envios (negocio_id, canal, paso, destino, estado, detalle) VALUES ($1,'whatsapp',0,$2,'pendiente',$3)`,
+        [n.id, cel, JSON.stringify({ texto: n.wa_texto, variables: { negocio: n.nombre, operadora: nombreOperadora(ctx.correo), liga: ligaPropuestas(n) }, operadora: ctx.correo })]);
+      await pdb.actualizar(n.id, { revision_estado: 'whatsapp_pendiente' });
+      await edb.evento(ctx.e.id, 'operadora_whatsapp', { destino: cel }).catch(() => {});
+      ctx.botonesFijos = ['Revisar otro prospecto'];
+      const activo = Boolean(process.env.YCLOUD_API_KEY && process.env.YCLOUD_PLANTILLA_PRIMER_MENSAJE);
+      return { ok: true, sale: activo ? 'en un momento, desde el número de Intiviso' : 'en cuanto quede activo el WhatsApp de Intiviso (se está configurando); queda guardado' };
+    },
+    async descartar_prospecto({ motivo }) {
+      const n = await negocio();
+      const m = String(motivo || '').trim();
+      if (m.length < 3) return { ok: false, motivo: 'Falta el motivo (una línea).' };
+      await pdb.actualizar(n.id, { revision_estado: 'descartado', descarte_motivo: m.slice(0, 300) });
+      await edb.evento(ctx.e.id, 'operadora_descarto', { motivo: m.slice(0, 300) }).catch(() => {});
+      const r = await mandarSiguiente({ correo: ctx.correo });
+      return { ok: true, descartado: n.nombre, siguiente: r.ok ? `Le llegó a su correo: ${r.nombre}` : r.motivo };
+    },
+    async siguiente_prospecto() {
+      const n = await negocio();
+      if (n.revision_estado === 'en_revision') return { ok: false, motivo: 'Antes termina este: genera y envía el WhatsApp, o descártalo.' };
+      const r = await mandarSiguiente({ correo: ctx.correo });
+      return r.ok ? { ok: true, siguiente: r.nombre, nota: 'Le llegó a su correo con la liga a la nueva sesión.' } : { ok: false, motivo: r.motivo };
+    },
+  };
+  return async (nombre, entrada) => {
+    if (!H[nombre]) throw new Error(`Herramienta desconocida: ${nombre}`);
+    return H[nombre](entrada || {});
+  };
+}
+
+export const esOperadora = (e) => e?.metadata?.motor === 'operadora';
+
+/** Un turno de la operadora en la sesión de un prospecto. Misma forma de respuesta que procesarMensaje2. */
+export async function procesarOperadora({ usuario_id, texto, cuenta }, { llamar = llamarAnthropic, editar = null } = {}) {
+  await migrarOperadora();
+  const e = (await edb.q(`SELECT * FROM entrevistas WHERE usuario_id=$1 AND estado <> 'cancelada' ORDER BY creado DESC LIMIT 1`, [usuario_id])).rows[0];
+  if (!e) throw new Error('sesión no encontrada');
+  const negocioId = e.metadata?.prospecto?.negocio_id;
+  const correo = String(cuenta?.email || e.metadata?.operadora || '').toLowerCase();
+  const t = String(texto || '').trim();
+  if (t) await edb.insertarMensaje(e.id, { rol: 'cliente', contenido: t });
+  const ctx = { e, negocioId, correo, n: null, final: null, botonesFijos: null, editar };
+  const n = await pdb.porId(negocioId);
+  const hist = (await edb.ultimosMensajes(e.id, 24)).map((m) => `${m.rol === 'cliente' ? 'OPERADORA' : 'TÚ'}: ${m.contenido || ''}`).join('\n');
+  const estado = { negocio: n?.nombre, folio: n?.folio, revision: n?.revision_estado, whatsapp_generado: Boolean(n?.wa_texto), propuestas: (n?.opciones || []).length, ocultas: [...ocultas(n || {})] };
+  let r;
+  try {
+    r = await conversar({ system: SISTEMA_OPERADORA, tools: HERRAMIENTAS, llamar, ejecutar: crearEjecutorOperadora(ctx),
+      messages: [{ role: 'user', content: `ESTADO: ${JSON.stringify(estado)}\n\nPLÁTICA RECIENTE:\n${hist}\n\nÚLTIMO MENSAJE DE LA OPERADORA: ${t || '(abrió la sesión)'}` }] });
+  } catch (err) {
+    console.error('[operadora] turno', err.message);
+    r = { texto: 'Tuve un problema para hacer eso. ¿Me lo pides otra vez?', botones: [] };
+  }
+  const respuestas = [r.texto, ctx.final].filter(Boolean);
+  for (const x of respuestas) await edb.insertarMensaje(e.id, { rol: 'agente', contenido: x });
+  const botones = (ctx.botonesFijos || (Array.isArray(r.botones) ? r.botones : [])).map((x) => String(x).trim().slice(0, 28)).filter(Boolean).slice(0, 4);
+  return { sesion_id: e.id, usuario_id, estado: e.estado, nombre: n?.nombre || null, bloque: null, paso: 0, total_pasos: 0, esperando: 'texto', respuestas, botones, motor: 'operadora' };
+}
