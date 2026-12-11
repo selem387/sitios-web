@@ -13,6 +13,8 @@ export const SECCION_SOLO_DESTACADOS = 'Solo en "Lo más pedido"';
 
 const fotoDe = (p) => ({ url: p.url || p.img, img: p.img || p.url, ancho: p.ancho || null, alto: p.alto || null, recortado: !!p.recortado });
 const igual = (a, b) => String(a ?? '') === String(b ?? '');
+// Nombre comparable: sin mayúsculas, acentos ni espacios de más (el recorte de la foto y el menú leído a veces difieren en eso).
+const clave = (s) => String(s ?? '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/[^a-z0-9ñ]+/g, ' ').trim();
 
 /**
  * Menú en formato administrable (v: 2) a partir de lo que hoy arma la IA: cada foto de "Lo más pedido" se pega al platillo
@@ -26,6 +28,8 @@ export function sembrarMenu(mat) {
   prods.forEach((p, orden) => {
     let lugar = null;
     for (const s of secciones) { lugar = s.items.find((i) => !i.foto && igual(i.nombre, p.nombre) && igual(i.precio, p.precio) && igual(i.descripcion, p.descripcion)); if (lugar) break; }
+    // Si no hay uno idéntico, el platillo con el mismo nombre (sin importar mayúsculas ni acentos): la foto es de ese platillo.
+    if (!lugar && clave(p.nombre)) for (const s of secciones) { lugar = s.items.find((i) => !i.foto && clave(i.nombre) === clave(p.nombre)); if (lugar) break; }
     if (lugar) Object.assign(lugar, { foto: fotoDe(p), destacado: true, orden });
     else solo.items.push({ nombre: p.nombre || '', precio: p.precio || '', descripcion: p.descripcion || '', foto: fotoDe(p), destacado: true, orden });
   });
@@ -34,9 +38,13 @@ export function sembrarMenu(mat) {
 
 export const esMenuV2 = (m) => m?.v === 2 && Array.isArray(m.secciones);
 
-/** Secciones que salen en el menú escrito (sin la de solo destacados), con los campos de siempre. */
+/**
+ * Secciones que salen en el menú escrito (sin la de solo destacados), con los campos de siempre. Los platillos con foto
+ * que no están destacados la llevan en el menú (img); los destacados ya la muestran en "Lo más pedido" y no se repite.
+ */
 export function menuEscrito(m) {
-  return (m?.secciones || []).filter((s) => !s.solo_destacados).map((s) => ({ seccion: s.seccion, items: (s.items || []).map((i) => ({ nombre: i.nombre, precio: i.precio || '', descripcion: i.descripcion || '' })) }));
+  const conFoto = (i) => (i.foto?.url && !i.destacado ? { img: i.foto.img || i.foto.url, url: i.foto.url, recortado: !!i.foto.recortado, ...(i.foto.ancho && i.foto.alto ? { ancho: i.foto.ancho, alto: i.foto.alto } : {}) } : {});
+  return (m?.secciones || []).filter((s) => !s.solo_destacados).map((s) => ({ seccion: s.seccion, items: (s.items || []).map((i) => ({ nombre: i.nombre, precio: i.precio || '', descripcion: i.descripcion || '', ...conFoto(i) })) }));
 }
 
 /** "Lo más pedido": platillos marcados con foto, en el orden en que se destacaron. Mismo formato que productos(). */

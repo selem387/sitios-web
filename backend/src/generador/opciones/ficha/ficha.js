@@ -16,6 +16,7 @@
 // Técnica de la referencia (medida 14-nov-2026): Shopify + jQuery + anime.js + script propio que liga el scroll a las
 // animaciones (scroll-ties.js), capas position:fixed y videos MP4. Aquí: CSS (variable --p del avance) y un script mínimo,
 // sin librerías ni video generado. Sin JS o con "reducir movimiento": todo quieto, completo y en orden de lectura.
+import { li as liMenu } from '../../kit/menu_foto.js';
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const dos = (n) => String(n).padStart(2, '0');
 const corto = (t, n) => { const s = String(t || '').replace(/\s+/g, ' ').trim(); if (s.length <= n) return s; const c = s.slice(0, n); return `${c.slice(0, Math.max(c.lastIndexOf(' '), n - 20)).replace(/[,.;:\s]+$/, '')}…`; };
@@ -64,7 +65,7 @@ export function datosFicha(d) {
   // Productos o servicios, agrupados por categoría: [{nombre, items:[{nombre, precio, desc}]}]
   let grupos = [];
   if (d.menu?.categorias?.length) {
-    grupos = d.menu.categorias.map((g) => ({ nombre: g.nombre, items: (g.items || []).map((i) => ({ nombre: i.nombre, precio: i.precio || '', desc: i.descripcion || '' })) }));
+    grupos = d.menu.categorias.map((g) => ({ nombre: g.nombre, items: (g.items || []).map((i) => ({ nombre: i.nombre, precio: i.precio || '', desc: i.descripcion || '', ...(i.img ? { img: i.img, recortado: i.recortado, ancho: i.ancho, alto: i.alto } : {}) })) }));
   } else {
     const m = new Map();
     for (const it of brief.oferta?.items || []) {
@@ -190,7 +191,7 @@ function guiaHTML(D, ctaHTML) {
   const tabs = varias ? `<div class="fp-tabs" role="tablist" aria-label="${esc(g.titulo)}">${g.pestanas.map((p, k) => `<button type="button" role="tab" class="fp-tab" id="fp-t${k}" aria-controls="fp-p${k}" aria-selected="${k ? 'false' : 'true'}" tabindex="${k ? -1 : 0}">${esc(p.nombre)}</button>`).join('')}</div>` : '';
   const paneles = g.pestanas.map((p, k) => `<div class="fp-panel"${varias ? ` role="tabpanel" aria-labelledby="fp-t${k}"` : ''} id="fp-p${k}"><h3 class="fp-ptit">${esc(p.nombre)}</h3><div class="fp-pgrid">
 ${p.foto ? `<figure class="fp-pfoto${p.foto.recorte ? ' recorte' : ''}">${imgTag(p.foto, { sizes: '(min-width:900px) 50vw, 100vw' })}</figure>` : ''}
-<div class="fp-pcard"><p class="fp-pk">${esc(p.nombre)}</p><ul class="fp-plist">${p.items.map((i) => `<li><span><b>${esc(i.nombre)}</b>${i.desc ? `<small>${esc(i.desc)}</small>` : ''}</span>${i.precio ? `<em>${esc(i.precio)}</em>` : ''}</li>`).join('')}</ul></div></div>
+<div class="fp-pcard"><p class="fp-pk">${esc(p.nombre)}</p><ul class="fp-plist">${p.items.map((i) => liMenu(i, `<span><b>${esc(i.nombre)}</b>${i.desc ? `<small>${esc(i.desc)}</small>` : ''}</span>${i.precio ? `<em>${esc(i.precio)}</em>` : ''}`)).join('')}</ul></div></div>
 ${p.tira.length ? `<ul class="fp-tira">${p.tira.map((x) => `<li>${esc(x)}</li>`).join('')}</ul>` : ''}</div>`).join('');
   const docs = g.docs.map((u, i, a) => `<a class="fp-btn fp-lin" href="${esc(u)}" target="_blank" rel="noopener">${a.length > 1 ? `Ver el menú completo (${i + 1})` : 'Ver el menú completo'}</a>`).join('');
   const menus = g.menus.length ? `<div class="fp-menus">${g.menus.map((x, i) => `<a href="${esc(x.url)}" target="_blank" rel="noopener" aria-label="Imagen del menú ${i + 1}">${imgTag(x)}</a>`).join('')}</div>` : '';

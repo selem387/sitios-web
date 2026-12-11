@@ -390,6 +390,7 @@ export async function renderSitio(sv, { previa = false, letra = null, sinTextos 
   // Pie estándar con contacto completo, mapa y legales (26-nov-2026): reemplaza el pie de cada opción.
   { const { conPieCompleto } = await import('./pie.js'); html = conPieCompleto(html, brief, { base: rutaBase(sv, { previa }), medicion: previa ? null : sv.medicion }); }
   if (!previa && sv.medicion) { const { conMedicion } = await import('./medicion.js'); html = conMedicion(html, sv.medicion); }
+  { const { conMenuFotos } = await import('../generador/kit/menu_foto.js'); html = conMenuFotos(html); } // foto de cada platillo en el menú (10-dic-2026)
   if (dz.estructura) { const { aplicarEstructura } = await import('./estructura.js'); html = aplicarEstructura(html, dz.estructura); }
   if (sv.contenido?.pies?.items?.length) html = conPies(html, sv.contenido.pies.items);
   { const { conMenuMovil, conContacto } = await import('../generador/movil.js'); html = conContacto(conMenuMovil(html), brief); } // menú en celular, teléfono y cómo llegar
