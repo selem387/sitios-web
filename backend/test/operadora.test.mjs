@@ -12,8 +12,8 @@ const n = { folio: 'ab12cd', nombre: 'La Trankera', celular: '999 123 4567', tel
   opciones: [{ letra: 'A', nombre: 'Uno' }, { letra: 'P', nombre: 'Dos' }, { letra: 'AG', nombre: 'Estrellas' }], redes: { instagram: { usuario: 'latrankera', seguidores: 1200 } } };
 
 test('el WhatsApp sigue la plantilla aprobada con nombre de la operadora y una sola liga', () => {
-  const t = textoWhatsApp(n, 'Yesica');
-  assert.match(t, /^Hola, equipo de \*La Trankera\* 👋\nSoy Yesica, de Intiviso\./);
+  const t = textoWhatsApp(n, 'Jessica');
+  assert.match(t, /^Hola, equipo de \*La Trankera\* 👋\nSoy Jessica, de Intiviso\./);
   assert.ok(t.includes(ligaPropuestas(n)));
   assert.equal((t.match(/https?:\/\//g) || []).length, 1);
   assert.match(t, /¿Qué les parecen\? ¿Hay alguna que les guste\?$/);
@@ -23,7 +23,7 @@ test('celular a 52 + 10 dígitos y nombre de la operadora por correo', () => {
   assert.equal(celularDe(n), '529991234567');
   assert.equal(celularDe({ celular: '+52 1 55 3575 3914' }), '525535753914');
   assert.equal(celularDe({ telefono: '12345' }), null);
-  assert.equal(nombreOperadora('INTIVISO.LAB@gmail.com'), 'Yesica');
+  assert.equal(nombreOperadora('INTIVISO.LAB@gmail.com'), 'Jessica');
 });
 
 test('opciones: letra real de cada una y ocultas fuera de lo que ve el prospecto', () => {
@@ -37,7 +37,7 @@ test('primer mensaje y correo de revisión llevan las propuestas, los datos y la
   const msg = mensajeRevision(n, n.opciones, 'timewins.site');
   assert.ok(msg.includes('https://timewins.site/p/ab12cd/3'));
   assert.match(msg, /generar WhatsApp/);
-  const { asunto, html } = correoRevision(n, { operadora: 'Yesica', liga: 'https://websites.timewins.ai/chat?c=web-prospecto-ab12cd' });
+  const { asunto, html } = correoRevision(n, { operadora: 'Jessica', liga: 'https://websites.timewins.ai/chat?c=web-prospecto-ab12cd' });
   assert.equal(asunto, 'Revisar propuestas: La Trankera');
   assert.ok(html.includes('chat?c=web-prospecto-ab12cd'));
   assert.ok(html.includes('999 123 4567') && html.includes('@latrankera') && html.includes('812'));
@@ -103,7 +103,7 @@ test('mensaje entrante de YCloud (directo o reenviado por n8n) y plantilla con s
   assert.equal(leerEntrante([{ body: ev }]).de, '9991234567');
   assert.equal(leerEntrante({}), null);
   assert.equal(diez('+52 1 999 123 4567'), '9991234567');
-  const c = cuerpoPlantilla('529991234567', { negocio: 'La Trankera', operadora: 'Yesica', liga: 'https://timewins.site/p/ab12cd' });
+  const c = cuerpoPlantilla('529991234567', { negocio: 'La Trankera', operadora: 'Jessica', liga: 'https://timewins.site/p/ab12cd' });
   assert.equal(c.to, '+529991234567');
-  assert.deepEqual(c.template.components[0].parameters.map((x) => x.text), ['La Trankera', 'Yesica', 'https://timewins.site/p/ab12cd']);
+  assert.deepEqual(c.template.components[0].parameters.map((x) => x.text), ['La Trankera', 'Jessica', 'https://timewins.site/p/ab12cd']);
 });

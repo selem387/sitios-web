@@ -1,5 +1,5 @@
 // Revisión de prospectos por una operadora (11-dic-2026, decisiones de Sebastián; doc claude/revision-operadora-intiviso-2026-12-11.md).
-// Sin cola de correos: la operadora (hoy Yesica, de Intiviso: intiviso.lab@gmail.com) recibe UN correo con UN prospecto
+// Sin cola de correos: la operadora (hoy Jessica, de Intiviso: intiviso.lab@gmail.com) recibe UN correo con UN prospecto
 // (todos sus datos + liga a su sesión de chat, asignada a su cuenta de operadora). En el chat le pide a su asistente
 // cambios al HTML de cualquier propuesta, oculta las que no le gusten, genera el WhatsApp para el prospecto (último
 // mensaje de la sesión) y pide "Revisar otro prospecto" o descarta el negocio; ahí sale el correo del siguiente.
@@ -16,7 +16,7 @@ export const CORREO_OPERADORA = () => String(process.env.PROSPECCION_OPERADORA_C
 const CHAT_URL = () => String(process.env.PROSPECCION_CHAT_URL || 'https://websites.timewins.ai/chat').replace(/\/$/, '');
 /** Nombre con el que firma cada operadora el WhatsApp ({{operadora}} de la plantilla). */
 export function nombreOperadora(correo) {
-  let mapa = { 'intiviso.lab@gmail.com': 'Yesica' };
+  let mapa = { 'intiviso.lab@gmail.com': 'Jessica' };
   try { mapa = { ...mapa, ...JSON.parse(process.env.PROSPECCION_OPERADORAS || '{}') }; } catch {}
   return mapa[String(correo || '').toLowerCase()] || 'el equipo';
 }
