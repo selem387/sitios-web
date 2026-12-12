@@ -32,6 +32,8 @@ export async function estadoVenta() {
   };
   out.revision_auto = await n(`SELECT count(*) FILTER (WHERE revision_auto='aprobada')::int aprobadas, count(*) FILTER (WHERE revision_auto='dudosa')::int dudosas FROM prospeccion.negocios`);
   out.revision_auto.encendida = process.env.PROSPECCION_AUTO_APROBAR === '1';
+  // Resultado de las pruebas (sin nombres ni folios): veredicto, cuántas propuestas pasaron y los motivos de las que no.
+  out.revision_auto.prueba = (await pdb.q(`SELECT veredicto, buenas, total, motivos, ms, creado FROM prospeccion.revision_auto WHERE prueba ORDER BY creado DESC LIMIT 20`).catch(() => ({ rows: [] }))).rows;
   out.envios = (await pdb.q(`SELECT canal, estado, count(*)::int n FROM prospeccion.envios GROUP BY 1,2 ORDER BY 1,2`).catch(() => ({ rows: [] }))).rows;
   return out;
 }
