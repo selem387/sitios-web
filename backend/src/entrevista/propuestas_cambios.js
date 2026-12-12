@@ -368,8 +368,19 @@ export async function atenderMostradas(e, brief, p, { texto = '', clavesNuevas =
  * Imágenes que llegan con un pedido de cambio: ¿foto para la página o captura/referencia para entender el pedido?
  * Las referencias nunca se publican (tipo "referencia", usar=false). Caso JIGA (10-nov-2026): una captura se publicó como foto.
  */
+const sinAc = (x) => String(x || '').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '');
+/** ¿El texto dice que las imágenes que manda van en la página? */
+export const pideUsarImagenes = (texto = '') => {
+  const t = sinAc(texto);
+  return /\b(estas|esas|las|mis)\s+(imagenes|fotos|fotografias)\b/.test(t)
+    && /\b(van|vayan|deben ir|debe ir|irian|pon|ponlas|pongas|agrega|agregalas|agregues|usa|usalas|sube|subelas|incluye|incluyelas|mete|crea|crear|nueva seccion|seccion)\b/.test(t);
+};
+
 export async function clasificarImagenesPedido(e, claves, { texto = '', urlPagina = '' } = {}) {
   if (!claves?.length) return;
+  // 11-dic-2026 (caso Tacuara): "crea la sección Espacios donde deben ir estas imágenes" → son fotos para publicar.
+  // El modelo las marcaba como referencia y el editor no las podía usar (pedía "subirlas" una y otra vez).
+  if (pideUsarImagenes(texto)) return;
   const assets = (await db.assetsDe(e.id).catch(() => [])).filter((a) => claves.includes(a.clave) && esImagen(a) && a.tipo !== 'referencia');
   const historial = (await db.ultimosMensajes(e.id, 6).catch(() => [])).map((m) => `${m.rol === 'cliente' ? 'Cliente' : 'Ari'}: ${String(m.transcripcion || m.contenido || '').slice(0, 300)}`).join('\n');
   for (const a of assets) {
