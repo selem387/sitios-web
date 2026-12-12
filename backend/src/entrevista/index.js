@@ -70,8 +70,15 @@ export function registerEntrevistaRoutes(app, wrap) {
   app.post('/pagos/stripe/webhook', async (c) => {
     const crudo = await c.req.text();
     let ev;
-    try { ev = verificarWebhook(crudo, c.req.header('stripe-signature')); }
-    catch (err) { return c.json({ error: err.message }, 400); }
+    const sc = await import('../prospectos/stripe_config.js');
+    const secretos = sc.secretosStripe();
+    let fallo = null;
+    for (const secreto of secretos.length ? secretos : [undefined]) {
+      try { ev = verificarWebhook(crudo, c.req.header('stripe-signature'), secreto); fallo = null; break; }
+      catch (err) { fallo = err; }
+    }
+    sc.anotarFirma(!fallo, fallo?.message);
+    if (fallo) return c.json({ error: fallo.message }, 400);
     try {
       const ref = ev?.data?.object?.client_reference_id;
       const esPagina = esReferenciaPagina(ref);
