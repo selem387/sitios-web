@@ -366,6 +366,18 @@ export function registerProspectosRoutes(app) {
     const { adelantarSiguiente } = await import('./operadora.js');
     return c.json({ regenerando: await adelantarSiguiente() });
   });
+  // Registro de pedidos de la operadora (12-dic-2026). /salud prueba en vivo que la tabla acepta una fila (dentro de
+  // una transacción que se deshace: no deja nada) y solo devuelve si funcionó; la lista pide la llave.
+  app.get('/prospectos/v1/pedidos/salud', async (c) => {
+    const { comprobar } = await import('./pedidos.js');
+    return c.json(await comprobar());
+  });
+  app.get('/prospectos/v1/pedidos', async (c) => {
+    if (!llave(c)) return c.json({ error: 'no' }, 401);
+    if (!pdb.activo()) return c.json({ error: 'sin base' }, 503);
+    const { listarPedidos } = await import('./pedidos.js');
+    return c.json({ pedidos: await listarPedidos({ dias: c.req.query('dias'), limite: c.req.query('limite') }) });
+  });
   app.post('/prospectos/v1/avisar-revision', async (c) => {
     if (!llave(c)) return c.json({ error: 'no' }, 401);
     const { avisarRevision } = await import('./correos.js');

@@ -7,6 +7,8 @@
 import crypto from 'node:crypto';
 import { config } from '../config.js';
 import * as pdb from './db.js';
+import { registrarPedidoTelegram } from './pedidos.js';
+import { DOMINIOS } from './correos.js';
 
 const TOKEN = () => process.env.TELEGRAM_REVISION_TOKEN || '';
 const API = () => (process.env.TELEGRAM_API_URL || 'https://api.telegram.org').replace(/\/$/, '');
@@ -63,7 +65,12 @@ export async function atenderUpdate(u, { enviar }) {
   }
   const texto = String(m.text || '').trim();
   const ref = m.reply_to_message?.message_id;
-  if (!ref) return tg('sendMessage', { chat_id: chat, text: 'Para escribirle a un prospecto, contesta (Responder) el aviso de ese negocio.' });
+  if (!ref) {
+    // Un texto suelto (que no contesta un aviso) suele ser un pedido de cambio: queda en el registro de pedidos
+    // (12-dic-2026). La respuesta que ella ve no cambia.
+    if (texto && !texto.startsWith('/')) await registrarPedidoTelegram({ texto, operadora: m.from?.first_name ? `telegram:${m.from.first_name}` : `telegram:${chat}`, dominio: DOMINIOS()[0] });
+    return tg('sendMessage', { chat_id: chat, text: 'Para escribirle a un prospecto, contesta (Responder) el aviso de ese negocio.' });
+  }
   const a = (await pdb.q(`SELECT negocio_id FROM prospeccion.tg_avisos WHERE chat_id=$1 AND message_id=$2`, [chat, ref])).rows[0];
   if (!a) return tg('sendMessage', { chat_id: chat, text: 'No encontré de qué negocio es ese aviso.' });
   const n = await pdb.porId(a.negocio_id);

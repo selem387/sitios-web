@@ -7,6 +7,8 @@ let pool = null;
 export const activo = () => Boolean(process.env.PROSPECCION_DATABASE_URL);
 const p = () => (pool ||= new pg.Pool({ connectionString: process.env.PROSPECCION_DATABASE_URL, max: 4 }));
 export const q = (sql, params = []) => p().query(sql, params);
+/** Conexión propia (para transacciones). Hay que liberarla con release(). */
+export const cliente = () => p().connect();
 
 let listo = false;
 export async function migrar() {
