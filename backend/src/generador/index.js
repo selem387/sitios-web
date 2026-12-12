@@ -24,6 +24,8 @@ import { sitioDePropuesta } from './sitio_propuesta.js';
 import { NOMBRES_GENERAL } from './propuestas_general.js';
 import { crearSitioVivo, disenoElegido } from '../panel/sitios.js';
 import { avisar } from '../entrevista/avisos.js';
+import { horarioEstructurado, horarioTexto, sinVacios, tipoPorSubtipo } from './datos_ia.js';
+import { direccionTexto } from './datos_brief.js';
 
 const q = db.q;
 const igual = (a, b) => { const x = Buffer.from(String(a || '')); const y = Buffer.from(String(b || '')); return y.length > 0 && x.length === y.length && crypto.timingSafeEqual(x, y); };
@@ -63,31 +65,44 @@ const ETIQUETA_SERVICIOS = { inmobiliaria: 'Propiedades', clinica: 'Tratamientos
 const TIPO_LD = { inmobiliaria: 'RealEstateAgent', clinica: 'MedicalClinic', restaurante: 'Restaurant', servicios: 'ProfessionalService', tienda: 'Store', oficios: 'HomeAndConstructionBusiness', educacion: 'EducationalOrganization', turismo: 'LodgingBusiness' };
 
 export function jsonLd(brief, cont, url, arquetipo) {
-  const c = brief.contacto || {}; const d = c.direccion || {};
+  const c = brief.contacto || {}; const d = c.direccion && typeof c.direccion === 'object' ? c.direccion : {};
+  const r = brief.modulos?.restaurante || {};
+  const horario = horarioEstructurado(c.horarios);
   const negocio = {
-    '@type': TIPO_LD[arquetipo] || 'LocalBusiness', '@id': `${url}#negocio`, name: brief.negocio?.nombre, url,
+    '@type': tipoPorSubtipo(brief) || TIPO_LD[arquetipo] || 'LocalBusiness', '@id': `${url}#negocio`, name: brief.negocio?.nombre, url,
     description: cont.descripcion_meta,
     ...(c.telefono || c.whatsapp ? { telephone: c.telefono || c.whatsapp } : {}),
     ...(c.email ? { email: c.email } : {}),
     ...(d.ciudad ? { address: { '@type': 'PostalAddress', streetAddress: [d.calle, d.colonia].filter(Boolean).join(', ') || undefined, addressLocality: d.ciudad, addressRegion: d.estado, postalCode: d.cp, addressCountry: 'MX' } } : {}),
+    ...(horario ? { openingHoursSpecification: horario } : {}),
+    ...(c.google_maps_url || brief.prospeccion?.maps_url ? { hasMap: c.google_maps_url || brief.prospeccion.maps_url } : {}),
     ...(brief.zona?.cobertura?.length ? { areaServed: brief.zona.cobertura } : {}),
     ...(Object.values(c.redes || {}).filter(Boolean).length ? { sameAs: Object.values(c.redes).filter((u) => /^https?:/.test(u)) } : {}),
+    ...(arquetipo === 'restaurante' && r.reservaciones === true ? { acceptsReservations: true } : {}),
     ...(cont.servicios?.items?.length ? { makesOffer: cont.servicios.items.map((s) => ({ '@type': 'Offer', itemOffered: { '@type': 'Service', name: s.titulo, description: s.texto } })) } : {}),
   };
   const grafo = [negocio, { '@type': 'WebSite', '@id': `${url}#web`, url, name: brief.negocio?.nombre, inLanguage: 'es-MX', publisher: { '@id': `${url}#negocio` } }];
   if (cont.faq?.length) grafo.push({ '@type': 'FAQPage', mainEntity: cont.faq.map((f) => ({ '@type': 'Question', name: f.pregunta, acceptedAnswer: { '@type': 'Answer', text: f.respuesta } })) });
-  return { '@context': 'https://schema.org', '@graph': JSON.parse(JSON.stringify(grafo)) };
+  return { '@context': 'https://schema.org', '@graph': sinVacios(grafo) };
 }
 
+/** llms.txt: resumen del negocio en texto simple para asistentes de IA. Las secciones sin datos no salen. */
 export function llmsTxt(brief, cont, url) {
   const c = brief.contacto || {};
+  const seccion = (titulo, lineas) => { const l = lineas.filter(Boolean); return l.length ? ['', `## ${titulo}`, ...l] : []; };
+  const dir = direccionTexto(brief);
+  const hor = horarioTexto(c.horarios);
+  const mapa = c.google_maps_url || brief.prospeccion?.maps_url;
+  const resumen = cont.llms_resumen || cont.descripcion_meta;
   return [
-    `# ${brief.negocio?.nombre || ''}`, '', `> ${cont.llms_resumen || cont.descripcion_meta}`, '',
-    '## Servicios', ...(cont.servicios?.items || []).map((s) => `- ${s.titulo}: ${s.texto}`), '',
-    '## Contacto', c.whatsapp ? `- WhatsApp: ${waUrl(c.whatsapp)}` : '', c.telefono ? `- Teléfono: ${c.telefono}` : '', c.email ? `- Correo: ${c.email}` : '',
-    '', '## Páginas', `- [Inicio](${url})`, `- [Aviso de privacidad](${url}aviso-de-privacidad/)`,
-    ...(cont.faq?.length ? ['', '## Preguntas frecuentes', ...cont.faq.map((f) => `- ${f.pregunta} ${f.respuesta}`)] : []),
-  ].filter((l) => l !== null).join('\n').replace(/\n{3,}/g, '\n\n');
+    `# ${brief.negocio?.nombre || ''}`,
+    ...(resumen ? ['', `> ${resumen}`] : []),
+    ...seccion('Servicios', (cont.servicios?.items || []).filter((s) => s?.titulo).map((s) => `- ${s.titulo}${s.texto ? `: ${s.texto}` : ''}`)),
+    ...seccion('Ubicación y horario', [dir && `- Dirección: ${dir}`, mapa && `- Mapa: ${mapa}`, hor && `- Horario: ${hor}`, brief.zona?.cobertura?.length ? `- Zona que atiende: ${brief.zona.cobertura.join(', ')}` : '']),
+    ...seccion('Contacto', [c.whatsapp && waUrl(c.whatsapp) ? `- WhatsApp: ${waUrl(c.whatsapp)}` : '', c.telefono ? `- Teléfono: ${c.telefono}` : '', c.email ? `- Correo: ${c.email}` : '']),
+    ...seccion('Páginas', [`- [Inicio](${url})`, `- [Aviso de privacidad](${url}aviso-de-privacidad)`]),
+    ...seccion('Preguntas frecuentes', (cont.faq || []).map((f) => `- ${f.pregunta} ${f.respuesta}`)),
+  ].join('\n').replace(/\n{3,}/g, '\n\n') + '\n';
 }
 
 function avisoPrivacidad(brief) {
