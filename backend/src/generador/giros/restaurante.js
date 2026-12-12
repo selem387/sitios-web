@@ -13,7 +13,8 @@ export const giro = {
       subtipos: [],
       orden: ['destacados', 'menu', 'categorias', 'resenas', 'contacto'],
       nombres: {},
-      lista: ['A', 'B', 'C', 'D', 'E', 'F', 'P', 'AG', 'AI'],
+      // 12-dic-2026: AJ y AK aprobadas por Sebastián; las nuevas salen antes que las A–F (ver restaurante/plantilla.js).
+      lista: ['AG', 'AI', 'AJ', 'AK', 'A', 'B', 'C', 'D', 'E', 'F', 'P'],
     },
   },
 };

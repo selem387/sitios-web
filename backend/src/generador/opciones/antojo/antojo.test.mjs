@@ -22,7 +22,10 @@ test('el precio grande toma el menor monto y marca "+" si hay rango; el titular 
 
 test('la AK entra por el camino de restaurantes solo si se pide, con el menú del cliente', async () => {
   const normal = await renderPropuestas(brief, mat(), textos, { mapa: 'nuevo' });
-  assert.ok(!normal.paginas.some((p) => p.letra === 'AK'), 'no sale sola hasta que se apruebe');
+  // Aprobada el 12-dic-2026: con fotos reales y menú sale sola y va antes que las A–F.
+  const letras = normal.paginas.map((p) => p.letra);
+  assert.ok(letras.includes('AK'), 'aprobada: sale sola con el material del cliente');
+  assert.ok(letras.indexOf('AK') < letras.indexOf('A'), 'va antes que las A–F');
   const r = await renderPropuestas(brief, mat(), textos, { mapa: 'nuevo', solo: 'AK' });
   assert.deepEqual(r.paginas.map((p) => [p.letra, p.nombre]), [['AK', 'Antojo']], '"AK" no arma también la A');
   const { html } = r.paginas[0];

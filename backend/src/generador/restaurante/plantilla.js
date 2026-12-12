@@ -285,12 +285,15 @@ export async function paginasRestaurante({ brief, mat, textos, fijo, solo, cps, 
   // imágenes ilustrativas ni el menú de ejemplo.
   const conMaterial = (o) => reales.length >= (o.requisitos?.fotosTotal || 3) && (cats.length > 0 || prods.some((x) => x.img));
   const extras = OPCIONES_REST.filter((o) => (aprobadas.includes(o.letra) && conMaterial(o)) || process.env[`OPCION_${o.letra}`] === '1' || fijo?.letra === o.letra || !!soloL?.includes(o.letra)).map((o) => o.nombre);
-  for (const [i, layout] of [...LAYOUTS, ...(conP ? ['ficha'] : []), ...extras].entries()) {
+  // 12-dic-2026 (Sebastián): las plantillas nuevas del giro van primero y las A–F viejas quedan como segunda alternativa.
+  // Las A–F conservan su letra aunque cambie su lugar en la lista.
+  for (const [i, layout] of [...extras, ...LAYOUTS, ...(conP ? ['ficha'] : [])].entries()) {
     const opG = OPCIONES_REST.find((o) => o.nombre === layout) || null;
-    const letra = opG ? opG.letra : layout === 'ficha' ? 'P' : 'ABCDEF'[i];
+    const letra = opG ? opG.letra : layout === 'ficha' ? 'P' : 'ABCDEF'[LAYOUTS.indexOf(layout)];
     if (fijo && fijo.letra !== letra) continue;
     if (soloL && !soloL.includes(letra)) continue;
-    const v = textos.variantes?.[i] || textos.variantes?.[0] || {};
+    // Hay 6 textos y hasta 11 opciones: se reparten en ciclo para que las últimas no repitan todas el primero.
+    const v = textos.variantes?.[i % (textos.variantes?.length || 1)] || {};
     // Regla de paletas por giro: colores del cliente mandan; si faltan, familias del giro según personalidad y estilo.
     const cp = cps[i % cps.length];
     const b = base(cp.colores);
