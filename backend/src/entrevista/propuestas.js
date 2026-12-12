@@ -37,7 +37,12 @@ function conDireccion(brief, dominio) {
 
 async function ultimaPregunta(entrevistaId) {
   const ms = await db.ultimosMensajes(entrevistaId, 30).catch(() => []);
-  const m = [...ms].reverse().find((x) => x.rol === 'agente' && x.tipo !== 'imagen' && x.contenido?.includes('?') && !/^(Listo ✅|Seguimos 👇|Mientras, seguimos)/.test(x.contenido)
+  // Preguntas del editor de cambios (12-dic-2026, caso Tacuara): son de un pedido ya atendido, no de la entrevista.
+  // "Mientras, seguimos 👇" las volvía a mandar y Ari repetía mensajes.
+  const delEditor = (await db.q(`SELECT plan->>'pregunta' AS p FROM cambios_sitio WHERE entrevista_id=$1 AND plan->>'pregunta' IS NOT NULL ORDER BY id DESC LIMIT 30`, [entrevistaId]).catch(() => ({ rows: [] }))).rows
+    .map((r) => String(r.p || '').trim().slice(0, 60)).filter((x) => x.length > 15);
+  const yaRepetidas = ms.filter((x) => x.rol === 'agente' && /^Mientras, seguimos/.test(x.contenido || '')).map((x) => x.contenido);
+  const m = [...ms].reverse().find((x) => x.rol === 'agente' && !delEditor.some((d) => String(x.contenido || '').includes(d)) && x.tipo !== 'imagen' && x.contenido?.includes('?') && !/^(Listo ✅|Seguimos 👇|Mientras, seguimos)/.test(x.contenido)
     // Confirmaciones de cambios a la página ("Ya quedó…¿algo más?", "No pude…") no son la pregunta de la entrevista.
     && !/Ya quedó|No pude|Recarga|Cuando decidas|me quedo con|Ahora estamos trabajando|Vamos con la opción|Ya estamos con la|Anoté \*/.test(x.contenido)
     // Elegir paleta, letra u opción ("¿Cuál te gusta más? Respóndeme con la letra…") no es pregunta de la entrevista:
@@ -45,7 +50,9 @@ async function ultimaPregunta(entrevistaId) {
     && !/Respóndeme con la letra|escribe \*más\*/.test(x.contenido));
   if (!m) return null;
   const parrafos = m.contenido.split(/\n\s*\n/).filter((x) => x.includes('?'));
-  return parrafos.at(-1)?.trim() || null;
+  const q = parrafos.at(-1)?.trim() || null;
+  // Una pregunta se retoma una sola vez; si ya se repitió, no se vuelve a mandar.
+  return q && !yaRepetidas.some((r) => r.includes(q.slice(0, 60))) ? q : null;
 }
 // Se disparan al cruzar B6 hacia adelante, aunque Ari se haya saltado B6 (antes, saltar de B5 a B7 nunca mandaba propuestas).
 export const tocaPropuestas = (brief, bloqueAnterior, bloqueNuevo) =>
