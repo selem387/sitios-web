@@ -87,6 +87,39 @@ export async function configurarPlantilla({ fetchFn } = {}) {
   return { ok: true, creada: true, nombre: PLANTILLA_NOMBRE, estado: plantilla.estado };
 }
 
+// Plantillas extra (12-dic-2026): la del seguimiento a quien abrió la propuesta y no contestó (seguimiento.js).
+// Se mandan a Meta para aprobación al arrancar; mandarlas a revisión no le escribe a nadie.
+const extras = new Map(); // nombre → { estado, motivo, revisado }
+export const estadoPlantillaExtra = (nombre) => extras.get(nombre)?.estado || null;
+export const plantillaExtraAprobada = (nombre) => estadoPlantillaExtra(nombre) === 'APPROVED';
+
+export async function refrescarPlantillaExtra(nombre, { fetchFn, forzar = false } = {}) {
+  const e = extras.get(nombre) || { estado: null, revisado: 0 };
+  if (!KEY()) return e;
+  if (!forzar && (e.estado === 'APPROVED' || Date.now() - e.revisado < 10 * 60 * 1000)) return e;
+  e.revisado = Date.now();
+  const waba = plantilla.wabaId || (await buscarWaba({ fetchFn })).wabaId;
+  if (!waba) { extras.set(nombre, e); return e; }
+  plantilla.wabaId = waba;
+  const r = await yc('GET', `/whatsapp/templates/${encodeURIComponent(waba)}/${nombre}/${IDIOMA()}`, null, { fetchFn });
+  e.estado = r.ok ? String(r.j.status || 'DESCONOCIDO').toUpperCase() : r.status === 404 ? 'NO_EXISTE' : `ERROR_${r.status}`;
+  if (r.ok && r.j.reason) e.motivo = corto(r.j.reason);
+  extras.set(nombre, e);
+  return e;
+}
+
+/** Crea la plantilla si no existe (def: { nombre, categoria, componentes }). Nunca cambia ni borra una que ya exista. */
+export async function configurarPlantillaExtra(def, { fetchFn } = {}) {
+  const e = await refrescarPlantillaExtra(def.nombre, { fetchFn, forzar: true });
+  if (e.estado && e.estado !== 'NO_EXISTE' && !e.estado.startsWith('ERROR')) return { ok: true, ya: true, nombre: def.nombre, estado: e.estado, motivo: e.motivo || null };
+  const waba = plantilla.wabaId || (await buscarWaba({ fetchFn })).wabaId;
+  if (!waba) return { ok: false, nombre: def.nombre, error: 'sin cuenta de WhatsApp en YCloud' };
+  const c = await yc('POST', '/whatsapp/templates', { wabaId: waba, name: def.nombre, language: IDIOMA(), category: def.categoria || 'MARKETING', components: def.componentes }, { fetchFn });
+  if (!c.ok) return { ok: false, nombre: def.nombre, error: `crear ${c.status}: ${corto(c.j?.error?.message || JSON.stringify(c.j))}` };
+  extras.set(def.nombre, { estado: String(c.j.status || 'PENDING').toUpperCase(), revisado: Date.now() });
+  return { ok: true, creada: true, nombre: def.nombre, estado: extras.get(def.nombre).estado };
+}
+
 let resultado = { corrido: false };
 // Webhook viejo de Intiviso hacia el n8n de timewins. Sebastián pidió pausarlo (12 dic 2026) para que
 // un prospecto no reciba respuestas dobles. Solo se pausa, nunca se borra, y solo si el nuevo ya está activo.
@@ -110,7 +143,8 @@ export async function pausarWebhookViejo({ fetchFn } = {}) {
   return { ok: false, id: WEBHOOK_VIEJO.id, error: `pausar ${ultimo.status}: ${corto(ultimo.j?.error?.message || JSON.stringify(ultimo.j))}` };
 }
 
-export const resultadoConfiguracion = () => ({ ...resultado, plantilla_estado: plantilla.estado, plantilla_motivo: plantilla.motivo || null });
+export const resultadoConfiguracion = () => ({ ...resultado, plantilla_estado: plantilla.estado, plantilla_motivo: plantilla.motivo || null,
+  plantillas_extra: Object.fromEntries([...extras].map(([k, v]) => [k, { estado: v.estado, motivo: v.motivo || null }])) });
 
 export async function configurarYcloud({ fetchFn } = {}) {
   if (!KEY()) { resultado = { corrido: true, cuando: new Date().toISOString(), error: 'Falta YCLOUD_API_KEY en el servicio api' }; return resultado; }
@@ -120,7 +154,9 @@ export async function configurarYcloud({ fetchFn } = {}) {
   const viejo = nuevoActivo
     ? await pausarWebhookViejo({ fetchFn }).catch((e) => ({ ok: false, error: corto(e.message) }))
     : { ok: false, error: 'no se pausó porque el webhook nuevo no está activo' };
-  resultado = { corrido: true, cuando: new Date().toISOString(), webhook, plantilla: plant, webhook_viejo: viejo };
+  const { PLANTILLA_SEGUIMIENTO } = await import('./seguimiento.js');
+  const seguimiento = await configurarPlantillaExtra(PLANTILLA_SEGUIMIENTO, { fetchFn }).catch((e) => ({ ok: false, error: corto(e.message) }));
+  resultado = { corrido: true, cuando: new Date().toISOString(), webhook, plantilla: plant, webhook_viejo: viejo, plantilla_seguimiento: seguimiento };
   console.log('[ycloud] configuración', JSON.stringify(resultado));
   return resultado;
 }

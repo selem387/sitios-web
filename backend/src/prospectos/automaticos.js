@@ -1,0 +1,36 @@
+// Interruptores de los mensajes automáticos a prospectos y clientes (12-dic-2026, decisión de Sebastián: todo mensaje
+// automático nuevo queda APAGADO hasta que él diga). Viven en prospeccion.config (clave 'auto_<nombre>', valor 'si'/'no'),
+// así se prenden o apagan sin redesplegar: POST /prospectos/v1/automaticos con la llave del servicio.
+// - seguimiento: plantilla a quien abrió sus propuestas y no contestó, y recordatorio antes de que suba el precio (seguimiento.js).
+// - bienvenida: mensaje completo justo después del pago, con la liga para conectar sus redes (bienvenida.js).
+import * as pdb from './db.js';
+
+export const NOMBRES = ['seguimiento', 'bienvenida'];
+let cache = { en: 0, v: null };
+
+async function migrar(q) {
+  await q(`CREATE TABLE IF NOT EXISTS prospeccion.config (clave text PRIMARY KEY, valor text NOT NULL, actualizado timestamptz NOT NULL DEFAULT now())`);
+}
+
+/** → { seguimiento: bool, bienvenida: bool }. Sin fila (o sin base) = apagado. Caché de 30 s. */
+export async function interruptores({ q = pdb.q, fresco = false } = {}) {
+  if (!fresco && cache.v && Date.now() - cache.en < 30000) return cache.v;
+  const v = Object.fromEntries(NOMBRES.map((k) => [k, false]));
+  try {
+    if (q === pdb.q && !pdb.activo()) return v;
+    await migrar(q);
+    for (const r of (await q(`SELECT clave, valor FROM prospeccion.config WHERE clave = ANY($1)`, [NOMBRES.map((k) => `auto_${k}`)])).rows) v[r.clave.slice(5)] = r.valor === 'si';
+  } catch (err) { console.error('[automaticos] leer', err.message); }
+  cache = { en: Date.now(), v };
+  return v;
+}
+
+export const encendido = async (nombre, opts) => Boolean((await interruptores(opts))[nombre]);
+
+export async function cambiar(nombre, valor, { q = pdb.q } = {}) {
+  if (!NOMBRES.includes(nombre)) throw new Error(`interruptor desconocido: ${nombre}`);
+  await migrar(q);
+  await q(`INSERT INTO prospeccion.config (clave, valor) VALUES ($1,$2) ON CONFLICT (clave) DO UPDATE SET valor=EXCLUDED.valor, actualizado=now()`, [`auto_${nombre}`, valor ? 'si' : 'no']);
+  cache = { en: 0, v: null };
+  return interruptores({ q, fresco: true });
+}

@@ -43,9 +43,11 @@ test('no duplica: si el webhook y la plantilla ya existen, solo reporta', async 
     if (ruta.startsWith('/webhookEndpoints?')) return { status: 200, j: { items: [{ id: 'ya', url: m.WEBHOOK_URL, enabledEvents: m.EVENTOS, status: 'active' }] } };
     if (ruta.startsWith('/whatsapp/phoneNumbers')) return { status: 200, j: { items: [{ phoneNumber: '+525535753914', wabaId: 'waba1' }] } };
     if (ruta === '/whatsapp/templates/waba1/propuesta_pagina_web/es_MX') return { status: 200, j: { status: 'APPROVED' } };
+    if (ruta === '/whatsapp/templates/waba1/seguimiento_propuesta/es_MX') return { status: 200, j: { status: 'PENDING' } };
     return null;
   });
   const r = await m.configurarYcloud({ fetchFn });
+  assert.equal(r.plantilla_seguimiento.ya, true);
   assert.equal(r.webhook.ya, true);
   assert.equal(r.plantilla.ya, true);
   assert.equal(llamadas.filter((x) => x.metodo !== 'GET').length, 0);
@@ -70,4 +72,20 @@ test('no toca el webhook viejo si su url ya no es la de timewins', async () => {
   const r = await m.pausarWebhookViejo({ fetchFn });
   assert.equal(r.ok, false);
   assert.equal(llamadas.filter((x) => x.metodo !== 'GET').length, 0);
+});
+
+test('la plantilla de seguimiento se manda a Meta si no existe y nunca se toca si ya existe', async () => {
+  const { PLANTILLA_SEGUIMIENTO } = await import('../src/prospectos/seguimiento.js');
+  const { fetchFn, llamadas } = falso((metodo, ruta) => {
+    if (ruta.startsWith('/whatsapp/phoneNumbers')) return { status: 200, j: { items: [{ phoneNumber: '+525535753914', wabaId: 'waba1' }] } };
+    if (metodo === 'GET' && ruta === '/whatsapp/templates/waba1/seguimiento_propuesta/es_MX') return { status: 404, j: {} };
+    if (metodo === 'POST' && ruta === '/whatsapp/templates') return { status: 200, j: { status: 'PENDING' } };
+    return null;
+  });
+  const r = await m.configurarPlantillaExtra(PLANTILLA_SEGUIMIENTO, { fetchFn });
+  assert.equal(r.creada, true);
+  const post = llamadas.find((x) => x.metodo === 'POST' && x.ruta === '/whatsapp/templates');
+  assert.equal(post.cuerpo.name, 'seguimiento_propuesta');
+  assert.equal(post.cuerpo.category, 'MARKETING');
+  assert.equal(llamadas.filter((x) => ['DELETE', 'PATCH', 'PUT'].includes(x.metodo)).length, 0);
 });

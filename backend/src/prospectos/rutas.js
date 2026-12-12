@@ -365,6 +365,36 @@ export function registerProspectosRoutes(app) {
   // Webhook de Stripe hacia /pagos/stripe/webhook (lo crea si falta) y estado general de la venta, sin datos ni llaves.
   app.get('/prospectos/v1/stripe', async (c) => c.json((await import('./stripe_config.js')).resultadoStripe()));
   app.get('/prospectos/v1/venta/estado', async (c) => c.json(await (await import('./estado_venta.js')).estadoVenta()));
+  // Mensajes automáticos (12-dic-2026): seguimiento a quien abrió y no contestó, recordatorio antes de las 11 y bienvenida
+  // tras el pago. Cada uno tiene su interruptor en prospeccion.config y nace APAGADO; solo Sebastián decide encenderlos.
+  const claveInterna = (c) => {
+    if (llave(c)) return true;
+    const clave = String(process.env.PROSPECCION_WEBHOOK_CLAVE || '');
+    const a = Buffer.from(String(c.req.header('x-clave') || '')), b = Buffer.from(clave);
+    return Boolean(clave) && a.length === b.length && crypto.timingSafeEqual(a, b);
+  };
+  app.get('/prospectos/v1/automaticos', async (c) => c.json(await (await import('./automaticos.js')).interruptores({ fresco: true })));
+  app.post('/prospectos/v1/automaticos', async (c) => {
+    if (!claveInterna(c)) return c.json({ error: 'no' }, 401);
+    const b = await c.req.json().catch(() => ({}));
+    try { return c.json(await (await import('./automaticos.js')).cambiar(b.nombre, b.encendido)); }
+    catch (err) { return c.json({ error: err.message }, 400); }
+  });
+  // Vista sin mandar nada: a quién le llegaría el seguimiento ahora mismo.
+  app.get('/prospectos/v1/seguimiento/vista', async (c) => {
+    if (!claveInterna(c)) return c.json({ error: 'no' }, 401);
+    return c.json(await (await import('./seguimiento.js')).pasadaSeguimiento({ mandar: false }));
+  });
+  // Avisos del publicador (conexion.conectada) para los clientes que pagaron; firma HMAC por negocio.
+  app.post('/prospectos/v1/publicador/webhook', async (c) => {
+    const crudo = await c.req.text();
+    const [{ webhookPublicador }, { encendido }, { avisarOperadora }, { enviarTexto }] = await Promise.all([import('./bienvenida.js'), import('./automaticos.js'), import('./telegram_revision.js'), import('./whatsapp.js')]);
+    try {
+      const r = await webhookPublicador(crudo, c.req.header('x-publicador-firma'), { avisar: avisarOperadora, enviar: (n, t) => enviarTexto(n, t, { de: 'ari' }), encendida: await encendido('bienvenida').catch(() => false) });
+      return c.json(r.cuerpo, r.status);
+    } catch (err) { console.error('[publicador] webhook', err.message); return c.json({ error: true }, 500); }
+  });
+  import('./seguimiento.js').then((m) => m.programarSeguimiento()).catch((e) => console.error('[seguimiento] cron', e.message));
   if (process.env.NODE_ENV !== 'test') setTimeout(() => import('./stripe_config.js').then((m) => m.configurarStripe()).catch((e) => console.error('[stripe]', e.message)), 25000).unref?.();
   import('./telegram_revision.js').then((m) => m.iniciarRevision()).catch((e) => console.error('[revision]', e.message));
   // Revisión por operadora (11-dic-2026): manda el correo del siguiente prospecto (o el primero).

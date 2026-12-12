@@ -42,6 +42,13 @@ LA META: que el dueño diga con sus palabras que le encantó su página, y luego
 5. Si dice que sí: ofrece buscarle su dominio (buscar_dominio con el nombre de su negocio o lo que pida) y que elija uno de los incluidos (elegir_dominio). Luego pregúntale con qué frecuencia quiere sus publicaciones después del mes gratis: todos los días ($990 al mes, $33 al día, ¡lo que cuesta un taco! 🌮), 4 veces por semana ($650) o 3 veces por semana ($590); se cobra hasta el segundo mes y puede cancelar cuando quiera. Con eso, mandar_pago y le das la liga.
 6. Si tiene una duda que no sabes, o pide hablar con una persona, usa pasar_a_persona.
 
+SI ESTADO.pago ES "pagado" (YA ES CLIENTE)
+- Ya no vendas. Ayúdalo con lo que sigue: su página se publica con su dominio y su mes gratis de publicaciones arranca cuando conecta su Facebook y su Instagram.
+- Para conectar sus redes usa liga_redes y mándale la liga tal cual: entra con su Facebook, acepta los permisos y elige la página de su negocio. Esa aceptación la hace él; tú nunca la haces por él.
+- Si no tiene página de Facebook: que la cree él desde https://www.facebook.com/pages/create (nombre del negocio, categoría y su logo o una foto). Luego le mandas la liga de nuevo.
+- Si no tiene Instagram de negocio: en la app de Instagram, Configuración → Tipo de cuenta y herramientas → Cambiar a cuenta profesional; después lo liga a su página desde la página de Facebook (Configuración → Cuentas vinculadas → Instagram) o en https://business.facebook.com. Luego vuelve a usar la liga.
+- Un paso por mensaje y pregúntale si ya quedó antes de seguir. Si se atora o pregunta por TikTok o YouTube, usa pasar_a_persona.
+
 REGLAS
 - Mensajes cortos de WhatsApp (2 a 4 líneas), cálidos, de tú, español de México, máximo un emoji. Una sola pregunta por mensaje.
 - Nunca inventes precios, plazos ni funciones. Nunca digas que hiciste algo sin la herramienta.
@@ -57,6 +64,7 @@ const HERRAMIENTAS = [
   { name: 'buscar_dominio', description: 'Busca dominios libres incluidos en el precio.', input_schema: { type: 'object', properties: { idea: { type: 'string' } }, required: ['idea'] } },
   { name: 'elegir_dominio', description: 'Guarda el dominio que eligió (de los que devolvió buscar_dominio).', input_schema: { type: 'object', properties: { dominio: { type: 'string' } }, required: ['dominio'] } },
   { name: 'mandar_pago', description: 'Crea su liga de pago de Stripe con la frecuencia de publicaciones que eligió.', input_schema: { type: 'object', properties: { frecuencia: { type: 'string', enum: Object.keys(FRECUENCIAS) } }, required: ['frecuencia'] } },
+  { name: 'liga_redes', description: 'Solo si ya pagó: liga para conectar su Facebook e Instagram al servicio de publicaciones.', input_schema: { type: 'object', properties: {} } },
   { name: 'pasar_a_persona', description: 'Avisa a la persona del equipo para que conteste ella.', input_schema: { type: 'object', properties: { motivo: { type: 'string' } }, required: ['motivo'] } },
 ];
 
@@ -127,6 +135,13 @@ export function crearEjecutorVendedora(ctx) {
       ctx.avisoExtra = `💳 Se le mandó la liga de pago ($${p.precio} + publicaciones $${p.mensual}/mes desde el 2º mes).`;
       return { ok: true, liga: p.url, precio: `$${p.precio.toLocaleString('es-MX')}`, publicaciones: `$${p.mensual}/mes desde el segundo mes (el primero es gratis)` };
     },
+    async liga_redes() {
+      const neg = await fresco();
+      if (neg.pago_estado !== 'pagado') return { error: 'Todavía no ha pagado; primero termina la venta.' };
+      const r = await (await import('./bienvenida.js')).ligaRedes(neg).catch((err) => ({ error: err.message }));
+      if (!r?.url) { ctx.avisoExtra = '⚠️ Ari no pudo sacar la liga para conectar sus redes; mándasela tú.'; return { error: 'No pude sacar la liga ahorita; dile que en un momento se la mandan.' }; }
+      return { ok: true, liga: r.url };
+    },
     async pasar_a_persona({ motivo }) {
       ctx.avisoExtra = `🙋 Ari pide que entres tú: ${String(motivo || '').slice(0, 200)}. Contesta a este mensaje para escribirle.`;
       return { ok: true, nota: 'Ya le avisé a la persona del equipo; dile que en un momento le escribe.' };
@@ -173,7 +188,11 @@ export async function procesarPagoProspecto(ev, { avisar, enviar = enviarTexto }
   await migrarWhatsapp();
   await pdb.actualizar(n.id, { pago_estado: 'pagado', estado: 'cliente' });
   import('./ghl_embudo.js').then((g) => g.sincronizarUno(n.id)).catch(() => {});
-  await enviar(n, '¡Recibimos tu pago! ✅ Muchas gracias. En un momento te escribimos para dejar tu página publicada con tu dominio y arrancar tus publicaciones.').catch((err) => console.error('[vendedora] gracias', err.message));
-  if (avisar) await avisar(n, [`🎉 *${n.nombre}* PAGÓ: $${Math.round((s.amount_total || 0) / 100).toLocaleString('es-MX')} · dominio ${n.dominio_elegido || '(por elegir)'} · publicaciones ${FRECUENCIAS[n.frecuencia]?.nombre || n.frecuencia || '?'}.`, 'Falta publicar su página con la propuesta que eligió y conectar sus redes al publicador.']).catch(() => {});
+  // Bienvenida (interruptor 'bienvenida', apagado de inicio) y liga del publicador para conectar redes.
+  const [{ despuesDelPago }, { encendido }, { ligaPropuestas }] = await Promise.all([import('./bienvenida.js'), import('./automaticos.js'), import('./operadora.js')]);
+  const encendida = await encendido('bienvenida').catch(() => false);
+  if (!encendida) await enviar(n, '¡Recibimos tu pago! ✅ Muchas gracias. En un momento te escribimos para dejar tu página publicada con tu dominio y arrancar tus publicaciones.').catch((err) => console.error('[vendedora] gracias', err.message));
+  const avisoPago = avisar ? (neg, lineas) => avisar(neg, [`🎉 *${n.nombre}* PAGÓ: $${Math.round((s.amount_total || 0) / 100).toLocaleString('es-MX')} · dominio ${n.dominio_elegido || '(por elegir)'} · publicaciones ${FRECUENCIAS[n.frecuencia]?.nombre || n.frecuencia || '?'}.`, 'Falta publicar su página con la propuesta que eligió y conectar sus redes al publicador.', ...lineas]) : null;
+  await despuesDelPago({ ...n, pago_estado: 'pagado' }, { avisar: avisoPago, enviar, encendida, frecuencia: FRECUENCIAS[n.frecuencia]?.nombre || null, propuestaLiga: ligaPropuestas(n) }).catch((err) => console.error('[vendedora] bienvenida', err.message));
   return { ok: true };
 }

@@ -1,0 +1,147 @@
+// Bienvenida tras el pago y paso al servicio de publicación (12-dic-2026, pedido de Sebastián).
+// Al pagar (webhook de Stripe → vendedora.procesarPagoProspecto):
+//  1. Se pide al publicador (publicador.timewins.ai) la liga para que el cliente conecte su Facebook e Instagram:
+//     - Con PUBLICADOR_SERVICIO_CLAVE (= SERVICIO_CLAVE del servicio api del publicador): POST /v1/servicio/conexiones/meta/liga
+//       crea un cliente propio del negocio en el publicador (externo intiviso-prospectos:<id>) y suscribe el webhook
+//       'conexion.conectada' hacia /prospectos/v1/publicador/webhook (firma HMAC con un secreto por negocio).
+//     - Si solo hay PUBLICADOR_API_KEY: marca del negocio dentro del cliente de sitios-web + /v1/conexiones/meta/iniciar
+//       (como el panel de sitios en vivo). Así no hay aviso automático de conexión.
+//  2. Con el interruptor 'bienvenida' ENCENDIDO: el cliente recibe por WhatsApp (sigue abierta la ventana de 24 h porque
+//     acaba de platicar con Ari) qué sigue, su dominio, la propuesta, el mes gratis y la liga para conectar sus redes.
+//     APAGADO (como nace): recibe el "gracias" corto de siempre y la liga solo le llega a la operadora en su aviso.
+//  3. Cuando conecta sus redes, el webhook avisa a la operadora y (encendido) le confirma al cliente.
+// La creación de cuentas, la aceptación de permisos y de términos de Meta las hace el propio cliente; Ari solo lo guía.
+import crypto from 'node:crypto';
+import * as pdb from './db.js';
+import { config } from '../config.js';
+
+export const SISTEMA_EXTERNO = 'intiviso-prospectos';
+const API_PUBLICA = () => (process.env.SITIOS_API_URL || 'https://sitios-web-api.x6jqxs.easypanel.host').replace(/\/$/, '');
+export const URL_WEBHOOK = () => `${API_PUBLICA()}/prospectos/v1/publicador/webhook`;
+const CLAVE_SERVICIO = () => process.env.PUBLICADOR_SERVICIO_CLAVE || '';
+
+let listo = false;
+export async function migrarBienvenida({ q = pdb.q } = {}) {
+  if (listo) return;
+  for (const col of ['publicador_cliente_id text', 'publicador_marca_id text', 'redes_liga_en timestamptz', 'redes_conectadas jsonb', 'redes_conectadas_en timestamptz', 'bienvenida_en timestamptz']) {
+    await q(`ALTER TABLE prospeccion.negocios ADD COLUMN IF NOT EXISTS ${col}`);
+  }
+  listo = true;
+}
+
+/** Secreto del webhook del publicador para un negocio (derivado; no se guarda en ningún lado). */
+export function secretoWebhook(negocioId) {
+  const base = process.env.PROSPECCION_WEBHOOK_CLAVE || process.env.ENTREVISTA_API_KEY || '';
+  return base ? crypto.createHmac('sha256', base).update(`publicador:${negocioId}`).digest('hex') : '';
+}
+export function firmaValida(cuerpoCrudo, firma, negocioId) {
+  const s = secretoWebhook(negocioId);
+  if (!s || !firma) return false;
+  const a = Buffer.from(crypto.createHmac('sha256', s).update(cuerpoCrudo).digest('hex')), b = Buffer.from(String(firma));
+  return a.length === b.length && crypto.timingSafeEqual(a, b);
+}
+
+async function llamar(metodo, ruta, cuerpo, { servicio = false, fetchFn = fetch } = {}) {
+  const r = await fetchFn(`${config.publicadorUrl}${ruta}`, {
+    method: metodo,
+    headers: { ...(servicio ? { 'x-servicio': CLAVE_SERVICIO() } : { authorization: `Bearer ${config.publicadorClave}` }), ...(cuerpo ? { 'content-type': 'application/json' } : {}) },
+    body: cuerpo ? JSON.stringify(cuerpo) : undefined, signal: AbortSignal.timeout(30000),
+  });
+  const j = await r.json().catch(() => ({}));
+  if (!r.ok) throw new Error(`publicador ${ruta} ${r.status}: ${String(j.error || '').slice(0, 200)}`);
+  return j;
+}
+
+export const viaPublicador = () => (CLAVE_SERVICIO() ? 'servicio' : config.publicadorClave ? 'api' : null);
+
+/** Liga para conectar Facebook e Instagram en el publicador. → { url, via } | null (sin configuración). */
+export async function ligaRedes(n, { q = pdb.q, fetchFn = fetch, whatsapp = null } = {}) {
+  await migrarBienvenida({ q });
+  const via = viaPublicador();
+  if (!via) return null;
+  let url;
+  if (via === 'servicio') {
+    const r = await llamar('POST', '/v1/servicio/conexiones/meta/liga', {
+      externo: { sistema: SISTEMA_EXTERNO, id: String(n.id) }, nombre: String(n.nombre || `Negocio ${n.id}`).slice(0, 120),
+      ...(whatsapp ? { whatsapp } : {}), webhook: { url: URL_WEBHOOK(), secreto: secretoWebhook(n.id) },
+    }, { servicio: true, fetchFn });
+    url = r.url;
+    await q(`UPDATE prospeccion.negocios SET publicador_cliente_id=$2, redes_liga_en=now() WHERE id=$1`, [n.id, r.cliente_id]);
+  } else {
+    let marca = n.publicador_marca_id;
+    if (!marca) {
+      const sitio = n.dominio_elegido ? `https://${n.dominio_elegido}/` : undefined;
+      marca = (await llamar('POST', '/v1/marcas', { nombre: String(n.nombre || `Negocio ${n.id}`).slice(0, 120), ...(sitio ? { sitio } : {}), descripcion: n.giro || undefined }, { fetchFn })).id;
+    }
+    url = (await llamar('POST', '/v1/conexiones/meta/iniciar', { marca_id: marca }, { fetchFn })).url;
+    await q(`UPDATE prospeccion.negocios SET publicador_marca_id=$2, redes_liga_en=now() WHERE id=$1`, [n.id, marca]);
+  }
+  return url ? { url, via } : null;
+}
+
+/** Mensaje de bienvenida (de tú, como Ari). */
+export function textoBienvenida(n, { liga = null, frecuencia = null, propuestaLiga = null } = {}) {
+  const pasos = [];
+  pasos.push(n.opcion_elegida
+    ? `1. Dejamos publicada tu página (la propuesta ${n.opcion_elegida})${n.dominio_elegido ? ` en ${n.dominio_elegido}` : ''}. En cuanto esté arriba te mando la liga.`
+    : `1. Dejamos publicada tu página${n.dominio_elegido ? ` en ${n.dominio_elegido}` : ''}. ¿Cuál de tus propuestas quieres que publiquemos? Dime el número${propuestaLiga ? ` (aquí las ves: ${propuestaLiga})` : ''}.`);
+  pasos.push(liga
+    ? `2. Tu mes gratis de publicaciones${frecuencia ? ` (${frecuencia.toLowerCase()})` : ''} arranca en cuanto conectes tu Facebook y tu Instagram aquí: ${liga}\nEntras con tu Facebook, aceptas los permisos y eliges la página de tu negocio. Es un solo paso.`
+    : `2. Tu mes gratis de publicaciones${frecuencia ? ` (${frecuencia.toLowerCase()})` : ''} arranca en cuanto conectes tu Facebook y tu Instagram. En un momento te mando la liga para hacerlo.`);
+  pasos.push('3. ¿No tienes página de Facebook o cuenta de Instagram de negocio? Contéstame "no tengo" y te ayudo a crearlas paso a paso.');
+  return `¡Recibimos tu pago! ✅ Muchas gracias por confiar en Intiviso.\n\nEsto sigue:\n${pasos.join('\n')}\n\nCualquier duda, aquí estoy.`;
+}
+
+/** Texto cuando ya conectó sus redes. */
+export function textoConectadas(cuentas, nuevas) {
+  const activas = cuentas.filter((c) => c.estado === 'activa');
+  if (!cuentas.length) return 'No encontré páginas de Facebook a tu nombre. ¿Quieres que te ayude a crear la página de tu negocio? Contéstame "no tengo" y te digo cómo.';
+  if (nuevas !== 'activa' && !activas.length) return `Encontré ${cuentas.length} cuentas en tu Facebook. Para no publicar en una equivocada, dime cuál es la de tu negocio: ${cuentas.map((c) => c.usuario || c.nombre).join(', ')}.`;
+  const lista = activas.map((c) => `${c.red === 'instagram' ? 'Instagram' : 'Facebook'} ${c.usuario || c.nombre}`).join(' y ');
+  const sinIg = !activas.some((c) => c.red === 'instagram');
+  return `¡Listo! Quedaron conectadas tus redes: ${lista} ✅${sinIg ? '\nNo vi un Instagram de negocio ligado a tu página. Si tienes Instagram, contéstame "instagram" y te digo cómo ligarlo.' : ''}`;
+}
+
+/** Al pagar. Nunca lanza: el pago ya quedó registrado. → { liga, bienvenida } */
+export async function despuesDelPago(n, { avisar, enviar, encendida, q = pdb.q, fetchFn = fetch, frecuencia = null, propuestaLiga = null } = {}) {
+  let liga = null;
+  try {
+    // Sin pasar su WhatsApp al publicador: así el publicador no le escribe por su cuenta.
+    liga = (await ligaRedes(n, { q, fetchFn }))?.url || null;
+  } catch (err) { console.error('[bienvenida] liga', n.folio, err.message); }
+  let bienvenida = false;
+  if (encendida) {
+    try {
+      await enviar(n, textoBienvenida(n, { liga, frecuencia, propuestaLiga }));
+      await q(`UPDATE prospeccion.negocios SET bienvenida_en=now() WHERE id=$1`, [n.id]).catch(() => {});
+      bienvenida = true;
+    } catch (err) { console.error('[bienvenida] mensaje', n.folio, err.message); }
+  }
+  if (avisar) {
+    await avisar(n, [
+      liga ? `🔗 Liga para que conecte su Facebook e Instagram al publicador: ${liga}` : '⚠️ No se pudo sacar la liga para conectar sus redes (falta configurar el publicador en sitios-web).',
+      bienvenida ? '🤖 Ari ya le mandó la bienvenida con qué sigue y esa liga.' : 'La bienvenida automática está apagada: mándale tú la liga si quieres que conecte sus redes.',
+    ]).catch(() => {});
+  }
+  return { liga, bienvenida };
+}
+
+/** Webhook del publicador (conexion.conectada). Cuerpo crudo para verificar la firma. */
+export async function webhookPublicador(crudo, firma, { avisar, enviar, encendida, q = pdb.q } = {}) {
+  let b;
+  try { b = JSON.parse(crudo); } catch { return { status: 400, cuerpo: { error: 'json' } }; }
+  const clienteId = b?.datos?.cliente_id;
+  if (!clienteId) return { status: 400, cuerpo: { error: 'sin cliente' } };
+  await migrarBienvenida({ q });
+  const n = (await q(`SELECT * FROM prospeccion.negocios WHERE publicador_cliente_id=$1`, [String(clienteId)])).rows[0];
+  if (!n || !firmaValida(crudo, firma, n.id)) return { status: 401, cuerpo: { error: 'no' } };
+  if (b.evento !== 'conexion.conectada') return { status: 200, cuerpo: { ignorado: b.evento } };
+  const cuentas = Array.isArray(b.datos.conexiones) ? b.datos.conexiones : [];
+  await q(`UPDATE prospeccion.negocios SET redes_conectadas=$2, redes_conectadas_en=now() WHERE id=$1`, [n.id, JSON.stringify(cuentas.map((c) => ({ red: c.red, nombre: c.nombre, usuario: c.usuario, estado: c.estado })))]);
+  const texto = textoConectadas(cuentas, b.datos.nuevas);
+  let mandado = false;
+  if (encendida && enviar) { try { await enviar(n, texto); mandado = true; } catch (err) { console.error('[bienvenida] conectadas', n.folio, err.message); } }
+  if (avisar) await avisar(n, [`🔗 *${n.nombre}* conectó sus redes: ${cuentas.map((c) => `${c.red} ${c.usuario || c.nombre} (${c.estado})`).join(', ') || 'ninguna página encontrada'}`,
+    ...(b.datos.faltantes?.length ? [`Faltaron permisos: ${b.datos.faltantes.join(', ')}`] : []), mandado ? `🤖 Ari le dijo: ${texto}` : 'Ari no le escribió (bienvenida automática apagada).']).catch(() => {});
+  return { status: 200, cuerpo: { ok: true } };
+}

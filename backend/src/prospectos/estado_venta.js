@@ -41,5 +41,17 @@ export async function estadoVenta() {
   out.tandas = await A.ajuste('tandas', {}).then((t) => ({ ...A.TANDAS_DEF, ...t })).catch(() => null);
   out.ghl_embudo = await import('./ghl_embudo.js').then((g) => g.estadoGhl()).catch((e) => ({ error: String(e.message).slice(0, 120) }));
   out.envios = (await pdb.q(`SELECT canal, estado, count(*)::int n FROM prospeccion.envios GROUP BY 1,2 ORDER BY 1,2`).catch(() => ({ rows: [] }))).rows;
+  // Mensajes automáticos (interruptores, apagados de inicio) y cuántos recibirían el seguimiento ahora, sin mandar nada.
+  const [auto, seg, bien] = await Promise.all([import('./automaticos.js'), import('./seguimiento.js'), import('./bienvenida.js')]);
+  const vista = await seg.pasadaSeguimiento({ mandar: false }).catch((e) => ({ error: String(e.message).slice(0, 120) }));
+  await bien.migrarBienvenida().catch(() => {});
+  out.automaticos = {
+    interruptores: await auto.interruptores({ fresco: true }),
+    plantilla_seguimiento: yc.plantillas_extra?.[seg.PLANTILLA_SEGUIMIENTO.nombre]?.estado || null,
+    seguimiento_ahora: vista.error ? vista : { abrio_sin_contestar: vista.abrio.length, por_vencer_precio: vista.precio.length },
+    publicador: bien.viaPublicador(),
+    clientes: await n(`SELECT count(*) FILTER (WHERE pago_estado='pagado')::int pagados, count(*) FILTER (WHERE redes_liga_en IS NOT NULL)::int con_liga_redes,
+        count(*) FILTER (WHERE redes_conectadas_en IS NOT NULL)::int redes_conectadas, count(*) FILTER (WHERE bienvenida_en IS NOT NULL)::int bienvenidas FROM prospeccion.negocios`),
+  };
   return out;
 }
