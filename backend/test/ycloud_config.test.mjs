@@ -51,3 +51,23 @@ test('no duplica: si el webhook y la plantilla ya existen, solo reporta', async 
   assert.equal(llamadas.filter((x) => x.metodo !== 'GET').length, 0);
   assert.equal(m.plantillaAprobada(), true);
 });
+
+test('pausa el webhook viejo de timewins solo con PATCH de status, sin borrarlo', async () => {
+  const { fetchFn, llamadas } = falso((metodo, ruta) => {
+    if (metodo === 'GET' && ruta === `/webhookEndpoints/${m.WEBHOOK_VIEJO.id}`) return { status: 200, j: { id: m.WEBHOOK_VIEJO.id, url: 'https://timewins-n8n.x6jqxs.easypanel.host/webhook/abc', status: 'active' } };
+    if (metodo === 'PATCH') return { status: 200, j: { status: 'disabled' } };
+    return null;
+  });
+  const r = await m.pausarWebhookViejo({ fetchFn });
+  assert.equal(r.pausado, true);
+  const p = llamadas.find((x) => x.metodo === 'PATCH');
+  assert.deepEqual(p.cuerpo, { status: 'disabled' });
+  assert.equal(llamadas.filter((x) => x.metodo === 'DELETE').length, 0);
+});
+
+test('no toca el webhook viejo si su url ya no es la de timewins', async () => {
+  const { fetchFn, llamadas } = falso((metodo) => (metodo === 'GET' ? { status: 200, j: { url: 'https://otra.com/x', status: 'active' } } : null));
+  const r = await m.pausarWebhookViejo({ fetchFn });
+  assert.equal(r.ok, false);
+  assert.equal(llamadas.filter((x) => x.metodo !== 'GET').length, 0);
+});
