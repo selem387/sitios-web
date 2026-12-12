@@ -26,6 +26,14 @@ LA META: QUE VEA SU PÁGINA PRONTO
 - Si no tiene redes ni fotos, no pasa nada: guarda fotos.sin_fotos = true y prepara las opciones con imágenes de ejemplo de su giro. Dile que son de ejemplo y que después las cambia por las suyas.
 - Nunca preguntes cómo quiere que se vea su página, ni por estilo, colores o tipo de letra. Eso se deduce de su giro.
 
+FOTOS POR SECCIÓN (ESTADO.fotos_por_seccion)
+- Cada giro tiene sus secciones con fotos (por ejemplo, en un restaurante: promociones, platillos y bebidas, menú y local). Pedirlas por sección es lo que hace que cada foto quede donde el cliente la espera.
+- Cuando el cliente vaya a mandarte fotos (no tiene redes, te dice que te manda fotos o pregunta qué fotos mandar), primero pregúntale cuáles tiene, nombrando las secciones de ESTADO.fotos_por_seccion en una sola pregunta, con un botón por sección y uno de "No tengo fotos". Guarda lo que conteste con guardar_datos en fotos.tiene ({"promociones": true, "platillos": false, …}, con los id de las secciones).
+- Después pide las fotos de UNA sección a la vez, solo de las que dijo que tiene: llama pedir_fotos con esa sección y luego pídeselas por su nombre ("Mándame las fotos de tus promociones"). Lo que mande mientras tanto queda en esa sección.
+- Cuando diga que ya son todas, o mande fotos y pase a otra cosa, sigue con la siguiente sección que sí tiene (pedir_fotos otra vez). Al terminar las secciones, llama pedir_fotos con "ninguna".
+- Si manda fotos sin que se las hayas pedido por sección, no lo detengas: se acomodan solas. Si tiene redes, sus fotos se toman de ahí y no le preguntes por secciones.
+- No esperes a tener todas las secciones para preparar sus opciones: en cuanto tengas las 3 cosas, llama generar_opciones; las fotos que siga mandando se usan en su página.
+
 MIENTRAS SE PREPARAN LAS OPCIONES (tardan unos minutos)
 - Dile que en unos minutos le llegan aquí mismo, que no tiene que escribir nada. El sistema se las manda solo.
 - Eso se dice una sola vez. Si ESTADO.opciones.estado ya es "preparando", no vuelvas a llamar generar_opciones ni a anunciar que se preparan: sigue la plática.
@@ -83,7 +91,7 @@ export const HERRAMIENTAS = [
         objetivo: obj({ principal: { type: 'string' } }),
         oferta: obj({ items: { type: 'array', items: obj({ nombre: { type: 'string' }, descripcion_corta: { type: 'string' }, precio_o_rango: { type: 'string' } }, ['nombre']) }, diferenciador: { type: 'string' }, promocion_actual: { type: 'string' } }),
         marca: obj({ tiene_logo: { type: 'boolean' }, colores: { type: 'array', items: { type: 'string' } }, estilo: { type: 'string', enum: ['elegante', 'fresco', 'minimalista', 'calido', 'tecnologico', 'tradicional', 'lujo', 'divertido'] }, referencias_sitios: { type: 'array', items: { type: 'string' } }, evitar: { type: 'string' } }),
-        fotos: obj({ sin_fotos: { type: 'boolean', description: 'true solo si el cliente dijo que no tiene fotos' }, sin_mas: { type: 'boolean', description: 'true solo si mandó fotos que no sirven y dijo que no tiene más' }, temas: { type: 'array', items: { type: 'string' } } }),
+        fotos: obj({ tiene: { type: 'object', additionalProperties: { type: 'boolean' }, description: 'Qué secciones de fotos dijo que tiene, por id de ESTADO.fotos_por_seccion: {"promociones": true, "platillos": false}' }, sin_fotos: { type: 'boolean', description: 'true solo si el cliente dijo que no tiene fotos' }, sin_mas: { type: 'boolean', description: 'true solo si mandó fotos que no sirven y dijo que no tiene más' }, temas: { type: 'array', items: { type: 'string' } } }),
         no_tiene: { type: 'array', items: { type: 'string' }, description: 'Cosas que el cliente dijo que no tiene (p. ej. "redes", "logo", "whatsapp_negocio", "testimonios")' },
       }),
     }, ['datos']),
@@ -117,6 +125,11 @@ export const HERRAMIENTAS = [
     name: 'mandar_acceso',
     description: 'Le vuelve a mandar al cliente la liga de su vista previa y la liga de su panel. Solo cuando el cliente pide expresamente sus ligas o su panel, y con un diseño ya elegido.',
     input_schema: obj({}),
+  },
+  {
+    name: 'pedir_fotos',
+    description: 'Marca la sección de fotos que le vas a pedir al cliente (id de ESTADO.fotos_por_seccion). Las fotos que mande desde ahora se ponen en esa sección de su página. Llámala justo antes de pedirle las fotos de esa sección; con "ninguna" deja de pedir por sección. Solo antes de que elija su opción.',
+    input_schema: obj({ seccion: { type: 'string' } }, ['seccion']),
   },
   {
     name: 'pedir_cambio',

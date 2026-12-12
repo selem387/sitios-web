@@ -25,6 +25,7 @@ import { notaRequisitos, primerBloqueIncompleto, faltantes, unirNoTiene, noTiene
 import { atenderExtraccion, asegurarResumen } from './redes_extraccion.js';
 import { dominioRespondido, quiereDominio, PREGUNTA_DOMINIO, mensajePago, pagoPendiente, atenderPostCierre } from './pago_pagina.js';
 import { reLigaPropuesta } from '../generador/opciones/letras.js';
+import { guiaFotosPorSeccion, etiquetarFotos, marcarPidiendo, pidiendoVigente } from '../generador/fotos_por_seccion.js';
 
 const RE_LIGA_PROPUESTA = reLigaPropuesta({ borde: false });
 
@@ -383,6 +384,8 @@ async function turnoAri(e, { mensajesRecientes, ultimoTexto, regresaDePausa, arq
     } catch (err) { console.error('asesor color', err.message); }
   }
   if (bloque === 'B11' && brief.negocio?.arquetipo) partes.push(`ARQUETIPO ASIGNADO: ${brief.negocio.arquetipo}`);
+  // Fotos por sección de su giro (12-dic-2026): en B6, o mientras se le pide una sección, Ari ve cuáles hay y cuál pide.
+  if ((bloque === 'B6' || brief.fotos?.pidiendo) && brief.marca?.propuestas?.estado !== 'elegida') partes.push(guiaFotosPorSeccion(brief));
   if (assets.length) partes.push(`ASSETS recibidos:\n${assets.map((a) => `${a.clave} [${a.tipo}, ${a.calidad || '?'}, usar=${a.usar}] ${a.descripcion_ia || a.nota || ''}`).join('\n')}`);
   if (verificacionPendiente(brief)) partes.push(`VERIFICACION_CORREO: pendiente (código enviado a ${brief.contacto.email})`);
   if (bloque === 'B12') {
@@ -514,6 +517,16 @@ export async function procesarMensaje(b) {
     nuevosAssets.push(a);
   }
   if (!texto && !entrantes.length) await db.insertarMensaje(e.id, { rol: 'sistema', contenido: nueva ? '(inició la conversación)' : '(mensaje vacío)' });
+  // Fotos que llegan mientras Ari pide las de una sección (fotos_por_seccion.js): quedan en esa sección de su página.
+  {
+    const claves = nuevosAssets.filter((a) => a && !['documento', 'video', 'logo'].includes(a.tipo)).map((a) => a.clave);
+    const conSeccion = claves.length ? etiquetarFotos(e.brief || {}, claves) : e.brief;
+    if (conSeccion !== e.brief) {
+      await db.guardar(e.id, { brief: conSeccion });
+      e = { ...e, brief: conSeccion };
+      await db.evento(e.id, 'fotos_en_seccion', { seccion: pidiendoVigente(conSeccion), claves }).catch(() => {});
+    }
+  }
 
   const responder = async (mensajes, esperando) => {
     for (const m of mensajes) await db.insertarMensaje(e.id, { rol: 'agente', contenido: m, bloque: e.bloque_actual });
@@ -704,6 +717,21 @@ export async function procesarMensaje(b) {
   if (e.brief?.marca?.propuestas?.estado) {
     const sinFalso = t.reply.replace(/(^|\n)\s*¡?(listo|perfecto|entendido|genial|claro|hecho)?[!,.]?\s*(ya\s+)?(actualic|cambi[eé]|agregu[eé]|a[nñ]ad[ií]|puse|quit[eé]|elimin[eé]|sustitu[ií]|reemplac)[^?\n]*?[.!](?=\s|$)/i, '$1').trim();
     if (sinFalso !== t.reply.trim() && sinFalso.length > 10) { await db.evento(e.id, 'ari_afirmo_cambio', { reply: t.reply.slice(0, 300) }).catch(() => {}); t = { ...t, reply: sinFalso }; }
+  }
+  // Fotos por sección: qué foto va en qué sección lo lleva solo el sistema; la sección que Ari pide se fecha aquí.
+  {
+    const fotos = { ...(brief.fotos || {}) };
+    if (e.brief?.fotos?.secciones) fotos.secciones = e.brief.fotos.secciones; else delete fotos.secciones;
+    const pedida = t.briefPatch?.fotos && 'pidiendo' in t.briefPatch.fotos ? t.briefPatch.fotos.pidiendo : undefined;
+    const antes = e.brief?.fotos?.pidiendo;
+    const seccionAntes = typeof antes === 'string' ? antes : antes?.seccion;
+    if (pedida === undefined) { if (antes !== undefined) fotos.pidiendo = antes; else delete fotos.pidiendo; }
+    else {
+      const sec = typeof pedida === 'string' ? pedida : pedida?.seccion;
+      if (sec && sec === seccionAntes && typeof antes === 'object') fotos.pidiendo = antes;
+      else { const m = marcarPidiendo({ ...brief, fotos }, sec || null); Object.assign(fotos, m.fotos); if (!m.fotos.pidiendo) delete fotos.pidiendo; }
+    }
+    brief.fotos = fotos;
   }
   // El estado de la extracción de redes lo maneja solo redes_extraccion.js.
   if (e.brief?.redes_extraccion) brief.redes_extraccion = e.brief.redes_extraccion; else delete brief.redes_extraccion;

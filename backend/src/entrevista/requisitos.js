@@ -9,7 +9,7 @@ const noTiene = (brief, id) => Array.isArray(brief?.no_tiene) && brief.no_tiene.
 const faqLista = (b) => (Array.isArray(b?.faq) ? b.faq.filter((x) => x && !vacio(x.pregunta)) : []);
 const faqConRespuesta = (b) => faqLista(b).filter((x) => !vacio(x.respuesta)).length;
 const faqSinRespuesta = (b) => faqLista(b).filter((x) => vacio(x.respuesta));
-const TIPOS_FOTO = ['foto_local', 'foto_producto', 'foto_equipo', 'foto_fundador', 'foto_otro'];
+const TIPOS_FOTO = ['foto_local', 'foto_producto', 'foto_equipo', 'foto_fundador', 'foto_otro', 'promocion'];
 
 export const fotosUtiles = (assets = []) => assets.filter((a) => a.usar !== false && TIPOS_FOTO.includes(a.tipo));
 // Fotos con las que salen completas las opciones que se proponen (la que más pide: foto principal + 4 de trabajo).

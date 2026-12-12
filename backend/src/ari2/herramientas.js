@@ -6,6 +6,8 @@
 const vacio = (v) => v === null || v === undefined || (typeof v === 'string' && !v.trim()) || (Array.isArray(v) && !v.length);
 const esObj = (v) => v && typeof v === 'object' && !Array.isArray(v);
 
+import { seccionesFotosDe, marcarPidiendo, estadoFotosPorSeccion } from '../generador/fotos_por_seccion.js';
+
 // Lo que el modelo puede escribir en los datos. El resto (propuestas, pagos, dirección, extracción) lo lleva el sistema.
 export const PERMITIDO = {
   cliente: ['nombre', 'como_se_entero'],
@@ -14,7 +16,7 @@ export const PERMITIDO = {
   objetivo: ['principal', 'secundario'],
   oferta: ['items', 'diferenciador', 'promocion_actual', 'mostrar_precios'],
   marca: ['tiene_logo', 'colores', 'estilo', 'personalidad', 'referencias_sitios', 'referencias_que_gusta', 'evitar', 'tono_textos'],
-  fotos: ['sin_fotos', 'sin_mas', 'temas'],
+  fotos: ['sin_fotos', 'sin_mas', 'temas', 'tiene'],
   zona: ['cobertura'],
   cliente_ideal: ['descripcion'],
   confianza: ['testimonios', 'link_resenas'],
@@ -304,6 +306,24 @@ export function crearEjecutor(ctx) {
       // del cliente se quedó sin contestar porque las ligas la reemplazaron).
       ctx.reenvio = textoAcceso({ ...acc, reenvio: true });
       return { ok: true, nota: 'El sistema ya le mandó otra vez sus dos ligas. No las repitas.' };
+    },
+    async pedir_fotos({ seccion }) {
+      const e = await fresca();
+      if (estadoOpciones(e.brief || {}) === 'elegida') return { ok: false, motivo: 'Su página ya está armada: si manda fotos nuevas, son un cambio (pedir_cambio con sus palabras, diciendo dónde las quiere).' };
+      const s = String(seccion || '').trim().toLowerCase();
+      const secs = seccionesFotosDe(e.brief || {});
+      if (!s || s === 'ninguna') {
+        const brief = marcarPidiendo(e.brief || {}, null);
+        await deps.db.guardar(e.id, { brief }); ctx.e = { ...e, brief };
+        return { ok: true, pidiendo: null, nota: 'Ya no se le está pidiendo ninguna sección: las fotos que mande se acomodan solas.' };
+      }
+      const sec = secs.find((x) => x.id === s);
+      if (!sec) return { ok: false, motivo: `Esa sección no existe en su giro. Las que hay: ${secs.map((x) => x.id).join(', ')}.` };
+      let brief = marcarPidiendo(e.brief || {}, sec.id);
+      brief = { ...brief, fotos: { ...brief.fotos, tiene: { ...(brief.fotos?.tiene || {}), [sec.id]: true } } };
+      await deps.db.guardar(e.id, { brief });
+      ctx.e = { ...e, brief };
+      return { ok: true, pidiendo: sec.id, nota: `Pídele ahora las fotos de ${sec.pide}, con esas palabras. Las que mande desde ahora quedan en "${sec.titulo}" de su página.`, fotos_por_seccion: estadoFotosPorSeccion(brief) };
     },
     async pedir_cambio({ pedido }) {
       const e = await fresca();

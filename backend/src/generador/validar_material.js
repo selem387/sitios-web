@@ -39,7 +39,12 @@ export function completarMaterial(html, mat, { titulo = 'Más de nuestro trabajo
     const pie = `<div class="pie-marcas" style="display:flex;justify-content:center;flex-wrap:wrap;gap:16px;margin-bottom:18px">${marcas.map((f) => `<img class="pie-marca" src="${esc(f.marca || f.url)}" alt="" loading="lazy" style="height:auto;width:auto;max-height:140px;max-width:min(80vw,360px);border-radius:12px;object-fit:contain">`).join('')}</div>`;
     html = /<footer[^>]*>/.test(html) ? html.replace(/<footer[^>]*>/, (m) => `${m}${pie}`) : html.replace('</body>', `${pie}</body>`);
   }
-  const faltan = pend.filter((f) => f.tipo !== 'logo');
+  // Promociones (12-dic-2026, Sebastián: "las fotos no quedan donde el usuario espera"): las que la opción no colocó
+  // van en su propia sección "Promociones", junto al aviso de promoción o arriba de la página, nunca revueltas en la
+  // galería final.
+  const promos = pend.filter((f) => f.tipo === 'promocion' && !/\.(mp4|mov|webm|m4v|pdf|docx?|xlsx?)(\?|$)/i.test(f.url));
+  if (promos.length) html = conPromociones(html, promos);
+  const faltan = pend.filter((f) => f.tipo !== 'logo' && !promos.includes(f));
   if (faltan.length) {
     const items = faltan.map((f) => {
       if (/\.(mp4|mov|webm|m4v)(\?|$)/i.test(f.url)) return `<figure><video src="${esc(f.url)}" controls playsinline preload="metadata" style="width:100%;border-radius:12px"></video></figure>`;
@@ -52,4 +57,26 @@ export function completarMaterial(html, mat, { titulo = 'Más de nuestro trabajo
     html = contacto ? html.replace(contacto[0], `${sec}${contacto[0]}`) : html.includes('</main>') ? html.replace('</main>', `${sec}</main>`) : html.replace('</body>', `${sec}</body>`);
   }
   return { html, faltan: validarMaterial(html, mat), repetidas: fotosRepetidas(html, mat) };
+}
+
+/** Sección "Promociones" con las imágenes completas (sin recortar: suelen traer texto y precios). */
+export function seccionPromociones(promos) {
+  const items = promos.map((f) => `<figure style="margin:0"><img src="${esc(f.url)}" alt="Promoción" loading="lazy" style="width:100%;height:auto;border-radius:14px"></figure>`).join('');
+  const cols = promos.length === 1 ? 'max-width:560px;margin:0 auto' : 'display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,260px),1fr));gap:14px';
+  return `<section class="sec promos-fotos" id="promociones"><div class="wrap"><h2>Promociones</h2><div style="${cols}">${items}</div></div></section>`;
+}
+
+/**
+ * Pone la sección de promociones donde se espera: justo después del aviso de promoción si la opción lo pinta; si no,
+ * antes de la primera sección de contenido (destacados, menú, servicios, productos o trabajo); si no, antes de Contacto.
+ */
+export function conPromociones(html, promos) {
+  const sec = seccionPromociones(promos);
+  const aviso = html.match(/<section[^>]*\bid="promocion"[^>]*>[\s\S]*?<\/section>/);
+  if (aviso) return html.replace(aviso[0], `${aviso[0]}${sec}`);
+  const primera = html.match(/<section[^>]*\bid="(destacados|menu|servicios|productos|trabajo|catalogo)"/);
+  if (primera) return html.replace(primera[0], `${sec}${primera[0]}`);
+  const contacto = html.match(/<section[^>]*\bid="contacto"/);
+  if (contacto) return html.replace(contacto[0], `${sec}${contacto[0]}`);
+  return html.includes('</main>') ? html.replace('</main>', `${sec}</main>`) : html.replace('</body>', `${sec}</body>`);
 }
