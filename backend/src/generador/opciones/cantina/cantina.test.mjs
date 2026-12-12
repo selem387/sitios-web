@@ -22,7 +22,10 @@ test('el titular se parte en dos renglones con la palabra de enlace en cursiva, 
 
 test('la AJ entra por el camino de restaurantes solo si se pide, con el menú del cliente', async () => {
   const normal = await renderPropuestas(brief, mat(), textos, { mapa: 'nuevo' });
-  assert.ok(!normal.paginas.some((p) => p.letra === 'AJ'), 'no sale sola hasta que se apruebe');
+  // Aprobada el 12-dic-2026: con fotos reales y menú sale sola y va antes que las A–F.
+  const letras = normal.paginas.map((p) => p.letra);
+  assert.ok(letras.includes('AJ'), 'aprobada: sale sola con el material del cliente');
+  assert.ok(letras.indexOf('AJ') < letras.indexOf('A'), 'va antes que las A–F');
   const r = await renderPropuestas(brief, mat(), textos, { mapa: 'nuevo', solo: 'AJ' });
   assert.deepEqual(r.paginas.map((p) => [p.letra, p.nombre]), [['AJ', 'Cantina']], '"AJ" no arma también la A');
   const { html } = r.paginas[0];
