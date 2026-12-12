@@ -134,3 +134,9 @@ test('texto de redes conectadas: pide escoger cuando hay varias páginas', () =>
   assert.match(t, /cuál es la de tu negocio/);
   assert.match(bien.textoConectadas([], 'activa'), /no tengo/);
 });
+
+test('la plantilla de seguimiento no empieza ni termina con variable (Meta lo rechaza)', () => {
+  const t = seg.PLANTILLA_SEGUIMIENTO.componentes[0].text.trim();
+  assert.ok(!/^\{\{\d\}\}/.test(t) && !/\{\{\d\}\}$/.test(t));
+  assert.equal(t, seg.PLANTILLA_SEGUIMIENTO.cuerpo);
+});

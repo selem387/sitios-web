@@ -16,9 +16,9 @@ import { encendido } from './automaticos.js';
 export const PLANTILLA_SEGUIMIENTO = {
   nombre: 'seguimiento_propuesta',
   categoria: 'MARKETING',
-  cuerpo: 'Hola, {{1}} 👋 ¿Pudo ver las propuestas de página web que le preparamos? Si alguna le gustó, contésteme por aquí y le cuento cómo dejarla publicada hoy con su propio dominio. Aquí están otra vez: {{2}}',
+  cuerpo: 'Hola, {{1}} 👋 ¿Pudo ver las propuestas de página web que le preparamos? Si alguna le gustó, contésteme por aquí y le cuento cómo dejarla publicada hoy con su propio dominio. Aquí están otra vez: {{2}} Con gusto le ayudo.',
   componentes: [
-    { type: 'BODY', text: 'Hola, {{1}} 👋 ¿Pudo ver las propuestas de página web que le preparamos? Si alguna le gustó, contésteme por aquí y le cuento cómo dejarla publicada hoy con su propio dominio. Aquí están otra vez: {{2}}',
+    { type: 'BODY', text: 'Hola, {{1}} 👋 ¿Pudo ver las propuestas de página web que le preparamos? Si alguna le gustó, contésteme por aquí y le cuento cómo dejarla publicada hoy con su propio dominio. Aquí están otra vez: {{2}} Con gusto le ayudo.',
       example: { body_text: [['Taquería Los Arcos', 'https://timewins.site/p/ABC123']] } },
     { type: 'FOOTER', text: 'Si no le interesa, responda BAJA.' },
     { type: 'BUTTONS', buttons: [{ type: 'QUICK_REPLY', text: 'Sí, me gustó una' }, { type: 'QUICK_REPLY', text: 'No, gracias' }] },
@@ -77,6 +77,8 @@ const marcar = (q, id, estado, extra) => q(`UPDATE prospeccion.envios SET estado
  */
 export async function pasadaSeguimiento({ que = 'ambos', mandar = null, ...deps } = {}) {
   const q = deps.q || pdb.q;
+  // Columnas que crea whatsapp.js (wa_humano, oferta_hasta, ultimo_entrante…): aseguradas antes de consultarlas.
+  if (!deps.q) await (await import('./whatsapp.js')).migrarWhatsapp();
   const activo = mandar ?? (await encendido('seguimiento'));
   const out = { activo, abrio: [], precio: [] };
   const hora = Number(new Date(deps.ahora || Date.now()).toLocaleString('en-US', { timeZone: 'America/Merida', hour: 'numeric', hour12: false }));
