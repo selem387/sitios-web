@@ -18,7 +18,7 @@ import path from 'node:path';
 import { config } from '../config.js';
 import { pedirJSON } from '../entrevista/claude.js';
 import { DIR_PROPUESTAS } from '../generador/propuestas_html.js';
-import { CSS_REVISION, objetivas, FALLAS_TECNICAS } from '../generador/revision_visual.js';
+import { CSS_REVISION, objetivas, FALLAS_TECNICAS, textoVisible, buscarRelleno, corregirUna } from '../generador/revision_visual.js';
 import * as pdb from './db.js';
 import { letraDe, ocultas } from './rutas.js';
 
@@ -63,34 +63,8 @@ const ESQUEMA = {
 
 /* ---------------- Comprobaciones con código ---------------- */
 
-/** Texto visible de un HTML (sin scripts, estilos, svg ni comentarios). */
-export function textoVisible(html) {
-  return String(html || '')
-    .replace(/<!--[\s\S]*?-->/g, ' ')
-    .replace(/<(script|style|svg|noscript|template)\b[\s\S]*?<\/\1>/gi, ' ')
-    .replace(/<[^>]+>/g, ' ')
-    .replace(/&nbsp;/g, ' ').replace(/&amp;/g, '&').replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&quot;/g, '"').replace(/&#39;/g, "'")
-    .replace(/\s+/g, ' ').trim();
-}
-
-const RELLENOS = [
-  [/lorem ipsum|dolor sit amet/i, 'texto "lorem ipsum" de relleno'],
-  [/\bundefined\b/, 'la palabra "undefined" (dato vacío)'],
-  [/\bnull\b/, 'la palabra "null" (dato vacío)'],
-  [/\bNaN\b/, '"NaN" (número vacío)'],
-  [/\[object Object\]/, '"[object Object]" (dato mal armado)'],
-  [/\{\{|\}\}|\$\{/, 'una variable de plantilla sin llenar ({{…}})'],
-  [/\bXXX+\b|\bxxx+\b/, '"XXX" de relleno'],
-  [/nombre del negocio|tu negocio aquí|texto de ejemplo|placeholder|aquí va (el|la|tu)/i, 'texto de ejemplo de la plantilla'],
-];
-
-/** Relleno o datos vacíos visibles en el texto de la página → motivos. */
-export function buscarRelleno(html) {
-  const t = textoVisible(html);
-  const motivos = RELLENOS.filter(([re]) => re.test(t)).map(([, m]) => `se ve ${m}`);
-  if (/<img\b[^>]*\ssrc=(""|''|"#"|"undefined"|"null")/i.test(String(html || ''))) motivos.push('hay una imagen sin archivo');
-  return motivos;
-}
+// El texto de relleno se busca igual al generar (revision_visual.js) y aquí.
+export { textoVisible, buscarRelleno };
 
 /** Veredicto de una propuesta a partir de lo medido y de la IA. */
 export function veredictoOpcion({ tecnicas = [], relleno = [], ia = null }) {
@@ -189,11 +163,152 @@ export async function revisarProspecto(n, { prueba = false, reusar = true, ...de
   const lista = (n.opciones || []).map((o, k) => ({ numero: k + 1, letra: letraDe(n, k + 1), url: o.url })).filter((o) => !oc.has(o.numero) && o.url);
   const resultados = [];
   for (let i = 0; i < lista.length; i += 2) resultados.push(...await Promise.all(lista.slice(i, i + 2).map((o) => revisarOpcion(n, o, deps))));
+  return guardarRevision(n, resultados, { prueba, t0 });
+}
+
+async function guardarRevision(n, resultados, { prueba = false, t0 = Date.now() } = {}) {
   const v = veredictoProspecto(resultados);
   const fila = (await pdb.q(`INSERT INTO prospeccion.revision_auto (negocio_id, token, veredicto, buenas, total, ocultar, motivos, opciones, prueba, ms)
     VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10) RETURNING *`, [n.id, n.token, v.veredicto, v.buenas, v.total, JSON.stringify(v.ocultar), JSON.stringify(v.motivos), JSON.stringify(resultados), prueba, Date.now() - t0])).rows[0];
   if (!prueba) await pdb.actualizar(n.id, { revision_auto: v.veredicto, revision_auto_en: new Date() });
   return fila;
+}
+
+/* ---------------- Arreglar las que no pasan (12-dic-2026, pedido de Sebastián) ----------------
+ * 1) Corregir: a cada propuesta que falló, la directora de arte le agrega CSS para esos motivos (como al generar) y se
+ *    vuelve a revisar; si no queda bien, se deshace. 2) Si el prospecto sigue dudoso, se regenera completo con el
+ *    generador vigente (que ya trae estas reglas) y se revisa otra vez. Nada de esto le escribe a nadie. */
+const motivosCorregibles = (motivos) => (motivos || []).filter((m) => !/no se pudo revisar|no se encontró el archivo/.test(m));
+
+export async function corregirProspecto(n, rev, deps = {}) {
+  const opciones = Array.isArray(rev.opciones) ? rev.opciones : [];
+  const malas = opciones.filter((o) => !o.ok && motivosCorregibles(o.motivos).length);
+  if (!malas.length) return null;
+  const t0 = Date.now();
+  const nuevas = new Map();
+  for (const m of malas) {
+    const archivo = path.join(DIR_PROPUESTAS, n.token, `${m.letra}.html`);
+    const url = (n.opciones || [])[m.numero - 1]?.url;
+    const caps = (m.capturas || []).slice(0, 1).map((u) => ({ url: u, vista: 'celular' })).concat((m.capturas || []).slice(-1).map((u) => ({ url: u, vista: 'computadora' })));
+    const r = await (deps.corregir || corregirUna)({ letra: m.letra, nombre: `Propuesta ${m.numero}`, url, archivo }, motivosCorregibles(m.motivos), caps).catch(() => false);
+    if (!r) continue;
+    const otra = await revisarOpcion(n, { numero: m.numero, letra: m.letra, url }, deps);
+    if (otra.ok) nuevas.set(m.numero, { ...otra, corregida: true });
+    else await fs.writeFile(r.archivo, r.original, 'utf8').catch(() => {});
+  }
+  if (!nuevas.size) return null;
+  return guardarRevision(n, opciones.map((o) => nuevas.get(o.numero) || o), { t0 });
+}
+
+/** Revisa un prospecto y, si sale dudoso, lo corrige y si hace falta lo regenera. → {inicial, final, metodo}. */
+export async function revisarYArreglar(n, { regenerar = true, ...deps } = {}) {
+  const inicial = await revisarProspecto(n, deps);
+  if (inicial.veredicto === 'aprobada') return { inicial, final: inicial, metodo: 'ninguno' };
+  const corregida = await corregirProspecto(n, inicial, deps).catch((err) => { console.error('[revision auto] corregir', n.folio, err.message); return null; });
+  if (corregida?.veredicto === 'aprobada') return { inicial, final: corregida, metodo: 'corregida' };
+  if (!regenerar) return { inicial, final: corregida || inicial, metodo: corregida ? 'corregida_parcial' : 'sin_arreglo' };
+  // No se regenera uno que la operadora ya tiene o que ya salió.
+  const fresco = await pdb.porId(n.id);
+  if (fresco?.revision_correo || ['whatsapp_pendiente', 'descartado'].includes(fresco?.revision_estado)) return { inicial, final: corregida || inicial, metodo: 'ocupado' };
+  const { regenerar: regen } = await import('./operadora.js');
+  const nuevo = await (deps.regenerarFn || regen)(n.id);
+  const final = await revisarProspecto(nuevo, { reusar: false, ...deps });
+  return { inicial, final, metodo: 'regenerada' };
+}
+
+/* ---------------- Lote sobre la fila de prospectos (12-dic-2026) ----------------
+ * Corre en segundo plano al arrancar, por nombre: lo hecho se guarda en prospeccion.revision_lote y, si el servicio
+ * se reinicia, sigue donde se quedó. Primero una muestra de 50 para calibrar; el resto, cuando Sebastián lo apruebe
+ * (cambiando LOTE_ACTUAL o PROSPECCION_LOTE_REVISION="nombre:limite"). Nunca le escribe a nadie. */
+export const LOTE_ACTUAL = { nombre: 'muestra-50', limite: 50 };
+export function loteConfigurado() {
+  const v = process.env.PROSPECCION_LOTE_REVISION;
+  if (v === '0') return null;
+  const m = String(v || '').match(/^([\w-]+):(\d+)$/);
+  return m ? { nombre: m[1], limite: Number(m[2]) } : LOTE_ACTUAL;
+}
+
+export async function migrarLote() {
+  await migrarAuto();
+  await pdb.q(`CREATE TABLE IF NOT EXISTS prospeccion.revision_lote (nombre text NOT NULL, negocio_id int NOT NULL, folio text,
+    inicial text, inicial_buenas int, inicial_total int, motivos jsonb, reglas jsonb, metodo text, final text, final_buenas int,
+    final_total int, error text, ms int, creado timestamptz NOT NULL DEFAULT now(), PRIMARY KEY (nombre, negocio_id))`);
+}
+
+/** Cuántas propuestas fallaron cada regla (y por fallas técnicas o relleno) en una revisión. */
+export function conteoReglas(rev) {
+  const c = {};
+  for (const o of rev?.opciones || []) {
+    if (o.ok) continue;
+    for (const [k] of REGLAS) if (o.reglas?.[k]?.estado === 'falla') c[k] = (c[k] || 0) + 1;
+    if ((o.motivos || []).some((m) => /^se ve |imagen sin archivo/.test(m))) c.relleno = (c.relleno || 0) + 1;
+    if ((o.motivos || []).some((m) => FALLAS_TECNICAS.test(m))) c.tecnica = (c.tecnica || 0) + 1;
+    if ((o.motivos || []).some((m) => /^roto: /.test(m))) c.roto = (c.roto || 0) + 1;
+    if (o.error) c.sin_revisar = (c.sin_revisar || 0) + 1;
+  }
+  return c;
+}
+
+async function siguientesDelLote(nombre, cuantos, excluir) {
+  return (await pdb.q(`SELECT n.* FROM prospeccion.negocios n
+    WHERE NOT n.baja AND n.revision_correo IS NULL AND coalesce(n.revision_estado, '') NOT IN ('descartado', 'fallo', 'whatsapp_pendiente')
+      AND n.token IS NOT NULL AND jsonb_array_length(coalesce(n.opciones, '[]'::jsonb)) > 0
+      AND coalesce(nullif(n.celular, ''), nullif(n.telefono, '')) IS NOT NULL AND n.place_id IS NOT NULL
+      AND NOT EXISTS (SELECT 1 FROM prospeccion.envios v WHERE v.negocio_id = n.id AND v.canal = 'whatsapp')
+      AND NOT EXISTS (SELECT 1 FROM prospeccion.clics k WHERE k.negocio_id = n.id AND k.tipo IN ('elige', 'elige_cambios', 'whatsapp', 'baja'))
+      AND NOT EXISTS (SELECT 1 FROM prospeccion.revision_lote l WHERE l.nombre = $1 AND l.negocio_id = n.id)
+      AND NOT (n.id = ANY($3::int[]))
+    ORDER BY n.resenas DESC NULLS LAST, n.id LIMIT $2`, [nombre, cuantos, [...excluir]])).rows;
+}
+
+export async function resumenLote(nombre) {
+  await migrarLote();
+  const filas = (await pdb.q(`SELECT * FROM prospeccion.revision_lote WHERE nombre=$1 ORDER BY creado`, [nombre])).rows;
+  const r = { nombre, hechos: filas.length, aprobadas_al_inicio: 0, aprobadas_al_final: 0, metodo: {}, reglas: {}, errores: 0 };
+  for (const f of filas) {
+    if (f.error) { r.errores++; continue; }
+    if (f.inicial === 'aprobada') r.aprobadas_al_inicio++;
+    if (f.final === 'aprobada') r.aprobadas_al_final++;
+    r.metodo[f.metodo] = (r.metodo[f.metodo] || 0) + 1;
+    for (const [k, v] of Object.entries(f.reglas || {})) r.reglas[k] = (r.reglas[k] || 0) + v;
+  }
+  return r;
+}
+
+let loteCorriendo = null;
+/** Corre (o sigue) un lote: revisa, corrige y regenera de 2 prospectos a la vez. Registra cada uno en el log. */
+export function correrLote({ nombre, limite }, { paralelo = 2 } = {}) {
+  if (loteCorriendo) return loteCorriendo;
+  loteCorriendo = (async () => {
+    await migrarLote();
+    const excluir = new Set();
+    const uno = async (n) => {
+      const t0 = Date.now();
+      try {
+        const { inicial, final, metodo } = await revisarYArreglar(n);
+        await pdb.q(`INSERT INTO prospeccion.revision_lote (nombre, negocio_id, folio, inicial, inicial_buenas, inicial_total, motivos, reglas, metodo, final, final_buenas, final_total, ms)
+          VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13) ON CONFLICT DO NOTHING`,
+        [nombre, n.id, n.folio, inicial.veredicto, inicial.buenas, inicial.total, JSON.stringify(inicial.motivos || []), JSON.stringify(conteoReglas(inicial)), metodo, final.veredicto, final.buenas, final.total, Date.now() - t0]);
+        console.log(`[revision lote] ${nombre} folio ${n.folio}: ${inicial.veredicto} ${inicial.buenas}/${inicial.total} → ${metodo} → ${final.veredicto} ${final.buenas}/${final.total} (${Math.round((Date.now() - t0) / 1000)} s)${inicial.veredicto === 'aprobada' ? '' : ` · ${JSON.stringify((inicial.motivos || []).slice(0, 3)).slice(0, 600)}`}`);
+      } catch (err) {
+        excluir.add(n.id);
+        console.log(`[revision lote] ${nombre} folio ${n.folio}: error ${String(err.message || err).slice(0, 200)}`);
+        await pdb.q(`INSERT INTO prospeccion.revision_lote (nombre, negocio_id, folio, error, ms) VALUES ($1,$2,$3,$4,$5) ON CONFLICT DO NOTHING`, [nombre, n.id, n.folio, String(err.message || err).slice(0, 500), Date.now() - t0]).catch(() => {});
+      }
+    };
+    for (;;) {
+      const hechos = (await pdb.q(`SELECT count(*)::int n FROM prospeccion.revision_lote WHERE nombre=$1`, [nombre])).rows[0].n;
+      if (hechos >= limite) break;
+      const ns = await siguientesDelLote(nombre, Math.min(paralelo, limite - hechos), excluir);
+      if (!ns.length) break;
+      ns.forEach((n) => excluir.add(n.id));
+      await Promise.all(ns.map(uno));
+    }
+    const r = await resumenLote(nombre);
+    console.log(`[revision lote] ${nombre} terminado ${JSON.stringify(r)}`);
+    return r;
+  })().finally(() => { loteCorriendo = null; });
+  return loteCorriendo;
 }
 
 /** Cuántos WhatsApp aprobados solos quedan hoy (hora de Mérida). */
