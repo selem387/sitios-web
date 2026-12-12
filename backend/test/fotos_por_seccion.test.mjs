@@ -39,10 +39,10 @@ test('las fotos que llegan mientras se pide una sección quedan en esa sección'
   b = etiquetarFotos(b, ['a1', 'a2'], ahora);
   assert.deepEqual(b.fotos.secciones, { a1: 'promociones', a2: 'promociones' });
   assert.equal(b.fotos.tiene.promociones, true);
-  const st = estadoFotosPorSeccion(b);
+  const st = estadoFotosPorSeccion(b, ahora);
   assert.equal(st.pidiendo, 'promociones');
   assert.equal(st.secciones.find((s) => s.id === 'promociones').recibidas, 2);
-  assert.match(guiaFotosPorSeccion(b), /PIDIENDO AHORA: promociones/);
+  assert.match(guiaFotosPorSeccion(b, ahora), /PIDIENDO AHORA: promociones/);
   // Sin sección pedida, o vencida, o con la página ya elegida, no se etiqueta nada.
   assert.equal(etiquetarFotos(restaurante, ['a3']), restaurante);
   assert.equal(pidiendoVigente(b, ahora + VIGENCIA_MS + 1), null);

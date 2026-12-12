@@ -3,6 +3,11 @@
 // - Lo que contesta el prospecto llega por el workflow de n8n (proyecto timewins), que antes de pasarlo a su Ari pregunta
 //   aquí: POST /prospectos/v1/whatsapp/entrante (cabecera x-clave = PROSPECCION_WEBHOOK_CLAVE) → {atiende: true|false}.
 //   Con true, el workflow solo guarda el mensaje; esta parte contesta (vendedora.js) y avisa a la operadora por Telegram.
+// - 12-dic-2026 (Sebastián): el número es de Intiviso, así que Ari solo atiende lo que es de la página web. Cada mensaje de un
+//   prospecto pasa antes por un clasificador (IA): si no es de su página (o pide a una persona), Ari le dice que lo comunica
+//   con la persona del equipo de Intiviso, se apaga en esa conversación y avisa a la operadora por Telegram.
+// - Toma de control: si alguien del equipo le escribe desde la app WhatsApp Business (coexistencia; YCloud manda
+//   whatsapp.smb.message.echoes / .created), Ari se apaga en esa conversación. Para que retome: /ari en Telegram.
 // Variables: YCLOUD_API_KEY, YCLOUD_FROM (+525535753914), YCLOUD_PLANTILLA_PRIMER_MENSAJE, YCLOUD_IDIOMA (es_MX).
 import crypto from 'node:crypto';
 import cron from 'node-cron';
@@ -24,7 +29,7 @@ export async function migrarWhatsapp() {
   await pdb.q(`CREATE TABLE IF NOT EXISTS prospeccion.wa_mensajes (id serial PRIMARY KEY, negocio_id int NOT NULL, de text NOT NULL, texto text,
     externo text, creado timestamptz NOT NULL DEFAULT now())`);
   await pdb.q(`CREATE UNIQUE INDEX IF NOT EXISTS wa_mensajes_externo ON prospeccion.wa_mensajes (externo) WHERE externo IS NOT NULL`);
-  for (const col of ['wa_humano boolean NOT NULL DEFAULT false', 'oferta_hasta timestamptz', 'dominio_elegido text', 'frecuencia text', 'pago_estado text', 'pago_sesion text', 'ultimo_entrante timestamptz']) {
+  for (const col of ['wa_humano boolean NOT NULL DEFAULT false', 'oferta_hasta timestamptz', 'dominio_elegido text', 'frecuencia text', 'pago_estado text', 'pago_sesion text', 'ultimo_entrante timestamptz', 'wa_humano_motivo text']) {
     await pdb.q(`ALTER TABLE prospeccion.negocios ADD COLUMN IF NOT EXISTS ${col}`);
   }
   listo = true;
@@ -76,18 +81,41 @@ export async function pasadaWhatsapp({ max = 5 } = {}) {
   return { enviados: hechos.length };
 }
 
+/** El evento de YCloud tal como llega: directo, en {body} (n8n) o en [{body}] (n8n en lista). */
+function evento(b) {
+  if (Array.isArray(b)) b = b[0];
+  return b?.whatsappInboundMessage || b?.whatsappMessage || b?.type ? b : b?.body || null;
+}
+
 /** Saca del cuerpo de YCloud (directo o reenviado por n8n) el mensaje entrante. → {de, texto, id, nombre} | null */
 export function leerEntrante(b) {
-  const x = b?.whatsappInboundMessage || b?.body?.whatsappInboundMessage || (Array.isArray(b) ? b[0]?.body?.whatsappInboundMessage || b[0]?.whatsappInboundMessage : null);
+  const x = evento(b)?.whatsappInboundMessage;
   if (!x?.from) return null;
+  return { de: diez(x.from), texto: textoDe(x), id: x.wamid || x.id || null, nombre: x.customerProfile?.name || null };
+}
+
+function textoDe(x) {
   const tipo = x.type;
-  const texto = tipo === 'text' ? x.text?.body
+  const t = tipo === 'text' ? x.text?.body
     : tipo === 'button' ? x.button?.text
     : tipo === 'interactive' ? (x.interactive?.button_reply?.title || x.interactive?.list_reply?.title)
     : tipo === 'audio' || tipo === 'voice' ? '(mandó una nota de voz)'
     : tipo === 'image' ? `(mandó una imagen)${x.image?.caption ? ` ${x.image.caption}` : ''}`
     : `(mandó un mensaje de tipo ${tipo})`;
-  return { de: diez(x.from), texto: String(texto || '').trim(), id: x.wamid || x.id || null, nombre: x.customerProfile?.name || null };
+  return String(t || '').trim();
+}
+
+/**
+ * Mensaje que alguien del equipo mandó desde la app WhatsApp Business (coexistencia de YCloud):
+ * eventos whatsapp.smb.message.echoes y whatsapp.smb.message.created. → {a, texto, ids} | null
+ * Lo que manda esta API llega como whatsapp.message.updated, así que no se confunde con un mensaje del bot.
+ */
+export function leerSaliente(b) {
+  const ev = evento(b);
+  if (!/^whatsapp\.smb\.message\.(echoes|created)$/.test(String(ev?.type || ''))) return null;
+  const x = ev.whatsappMessage;
+  if (!x?.to) return null;
+  return { a: diez(x.to), texto: textoDe(x), ids: [x.wamid, x.id].filter(Boolean) };
 }
 
 /** ¿Es de un prospecto de esta campaña? → negocio o null */
@@ -98,23 +126,95 @@ export async function prospectoPorCelular(cel10) {
     WHERE right(v.destino, 10) = $1 ORDER BY v.creado DESC LIMIT 1`, [cel10])).rows[0] || null;
 }
 
+export const SISTEMA_TEMA = `Clasificas mensajes de WhatsApp que llegan al número de Intiviso. Intiviso tiene clientes y servicios propios; además, a algunos negocios les mandamos propuestas de página web que no pidieron, y Ari (una asistente automática) solo debe atender la plática sobre esas páginas.
+
+Responde SOLO con un objeto JSON: {"tema": "pagina" | "otro", "motivo": "<máximo 12 palabras>"}
+
+"pagina": todo lo que tenga que ver con sus propuestas de página web o con la plática que lleva Ari: qué le parecieron, cambios, diseño, fotos, textos, precio, dominio, pago, publicaciones en redes, dudas sobre la oferta, quién es Ari, "no me interesa", y respuestas cortas que siguen esa plática (ok, gracias, sí, emojis).
+"otro": cualquier otra cosa: pedidos o servicios de Intiviso que no son la página, facturas, soporte de otro producto, temas personales, un mensaje que claramente no es para esta plática, o si pide hablar con una persona.
+Si no se puede saber (por ejemplo una nota de voz o una imagen sin texto), decide por la plática; en duda, "pagina".`;
+
+/** ¿El mensaje es de su página? → {tema: 'pagina'|'otro', motivo}. Si el modelo falla, 'pagina' (Ari sigue como antes). */
+export async function clasificarTema({ plat, texto, llamar }) {
+  try {
+    const r = await llamar({ system: SISTEMA_TEMA, max_tokens: 120, timeoutMs: 30000,
+      messages: [{ role: 'user', content: `PLÁTICA HASTA AHORA:\n${plat || '(nada)'}\n\nMENSAJE NUEVO DEL NEGOCIO: ${texto}` }] });
+    const crudo = (r?.content || []).map((c) => c.text || '').join('');
+    const j = JSON.parse(crudo.slice(crudo.indexOf('{'), crudo.lastIndexOf('}') + 1));
+    return { tema: j.tema === 'otro' ? 'otro' : 'pagina', motivo: String(j.motivo || '').slice(0, 120) };
+  } catch (err) {
+    console.error('[whatsapp] clasificar', err.message);
+    return { tema: 'pagina', motivo: 'no se pudo clasificar' };
+  }
+}
+
+export const textoPasoAEquipo = (operadora) => `¡Gracias por escribirnos! 🙌 Eso lo ve directamente ${operadora ? `${operadora}, del equipo de Intiviso` : 'el equipo de Intiviso'}. Ya le avisé y en un momento te escribe por aquí.`;
+
+const platica = async (id) => (await pdb.q(`SELECT de, texto FROM prospeccion.wa_mensajes WHERE negocio_id=$1 ORDER BY id DESC LIMIT 20`, [id])).rows.reverse()
+  .map((m) => `${m.de === 'prospecto' ? 'NEGOCIO' : m.de === 'operadora' ? 'EQUIPO (persona)' : 'NOSOTROS'}: ${m.texto}`).join('\n');
+
+/** Acceso a la base (se sustituye en las pruebas). */
+export const BASE = {
+  buscar: prospectoPorCelular,
+  async guardar(negocioId, de, texto, externo) {
+    const r = await pdb.q(`INSERT INTO prospeccion.wa_mensajes (negocio_id, de, texto, externo) VALUES ($1,$2,$3,$4) ON CONFLICT DO NOTHING RETURNING id`, [negocioId, de, texto, externo]);
+    return r.rows.length > 0;
+  },
+  async esPropio(ids) {
+    if (!ids.length) return false;
+    return (await pdb.q(`SELECT 1 FROM prospeccion.wa_mensajes WHERE externo = ANY($1) AND de <> 'operadora' LIMIT 1`, [ids])).rows.length > 0;
+  },
+  actualizar: (id, campos) => pdb.actualizar(id, campos),
+  platica,
+};
+
 /**
- * Mensaje entrante (desde el workflow de n8n). Contesta rápido {atiende}; lo demás corre en segundo plano.
- * `atender(negocio, texto)` es el turno de la vendedora; `avisar(negocio, lineas)` el aviso a la operadora.
+ * Evento de WhatsApp (desde el workflow de n8n). Contesta rápido {atiende}; lo demás corre en segundo plano.
+ * - Mensaje del equipo desde WhatsApp Business a un prospecto → Ari se apaga ahí. {atiende: true, operador: true}
+ * - Mensaje de alguien que no es prospecto → {atiende: false} (no es de Ari).
+ * - Mensaje de un prospecto → {atiende: true}; si no es de su página, Ari lo pasa al equipo y se apaga ahí.
+ * Dependencias: `atender(negocio, texto)` turno de la vendedora; `avisar(negocio, lineas)` aviso a la operadora por
+ * Telegram; `clasificar({plat, texto})`; `enviar(negocio, texto, {de})` WhatsApp; `operadora(negocio)` su nombre.
  */
-export async function entrante(cuerpo, { atender, avisar }) {
+export async function entrante(cuerpo, deps) {
+  const { atender, avisar, enviar = enviarTexto, db = BASE, segundoPlano = (f) => f().catch((err) => console.error('[whatsapp] entrante', err.message)) } = deps;
+  const clasificar = deps.clasificar || (async (x) => clasificarTema({ ...x, llamar: (await import('../ari2/modelo.js')).llamarAnthropic }));
+  const operadora = deps.operadora || (async (n) => (await import('./operadora.js')).nombreOperadora(n.operadora));
+
+  const s = leerSaliente(cuerpo);
+  if (s) {
+    const n = await db.buscar(s.a);
+    if (!n) return { atiende: false, operador: true };
+    if (await db.esPropio(s.ids)) return { atiende: true, propio: true };
+    const nuevo = await db.guardar(n.id, 'operadora', s.texto, s.ids[0] || null);
+    if (nuevo && !n.wa_humano) {
+      await db.actualizar(n.id, { wa_humano: true, wa_humano_motivo: 'operador_app' });
+      segundoPlano(() => avisar(n, [`✋ Alguien del equipo le escribió a *${n.nombre}* desde WhatsApp Business: ${s.texto}`, 'Ari ya no le contesta. Para que retome, contesta /ari a este aviso.']));
+    }
+    return { atiende: true, operador: true };
+  }
+
   const m = leerEntrante(cuerpo);
   if (!m) return { atiende: false, motivo: 'sin mensaje' };
-  const n = await prospectoPorCelular(m.de);
+  const n = await db.buscar(m.de);
   if (!n) return { atiende: false };
-  const ins = await pdb.q(`INSERT INTO prospeccion.wa_mensajes (negocio_id, de, texto, externo) VALUES ($1,'prospecto',$2,$3) ON CONFLICT DO NOTHING RETURNING id`, [n.id, m.texto, m.id]);
-  if (!ins.rows.length) return { atiende: true, repetido: true };
-  await pdb.actualizar(n.id, { ultimo_entrante: new Date() });
-  (async () => {
-    if (n.wa_humano) return avisar(n, [`💬 *${n.nombre}*: ${m.texto}`, '(La conversación la llevas tú: contesta a este mensaje.)']);
+  if (!(await db.guardar(n.id, 'prospecto', m.texto, m.id))) return { atiende: true, repetido: true };
+  await db.actualizar(n.id, { ultimo_entrante: new Date() });
+  segundoPlano(async () => {
+    if (n.wa_humano) return avisar(n, [`💬 *${n.nombre}*: ${m.texto}`, '(La conversación la llevas tú: contesta a este mensaje o escríbele desde WhatsApp Business.)']);
+    const c = await clasificar({ plat: await db.platica(n.id), texto: m.texto });
+    if (c.tema === 'otro') {
+      await db.actualizar(n.id, { wa_humano: true, wa_humano_motivo: 'no_es_pagina' });
+      const aviso = textoPasoAEquipo(await operadora(n).catch(() => ''));
+      let enviado = true;
+      try { await enviar(n, aviso, { de: 'ari' }); } catch (err) { enviado = false; console.error('[whatsapp] paso a equipo', err.message); }
+      return avisar(n, [`📨 *${n.nombre}* escribió algo que no es de su página: ${m.texto}`,
+        enviado ? `🤖 Ari le dijo: ${aviso}` : '⚠️ No se le pudo mandar el aviso de que lo comunicamos.',
+        `Ari ya no le contesta (${c.motivo || 'no es de la página'}). Escríbele tú desde WhatsApp Business o contesta a este aviso. Para que Ari retome: /ari.`]);
+    }
     const r = await atender(n, m.texto);
     return avisar(n, [`💬 *${n.nombre}*: ${m.texto}`, ...(r?.respuestas || []).map((x) => `🤖 Ari: ${x}`), ...(r?.avisoExtra ? [r.avisoExtra] : [])]);
-  })().catch((err) => console.error('[whatsapp] entrante', n.folio, err.message));
+  });
   return { atiende: true };
 }
 
