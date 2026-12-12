@@ -4,6 +4,7 @@
 import crypto from 'node:crypto';
 import { SISTEMA, HERRAMIENTAS } from './instrucciones.js';
 import { conversar, fallo, leerRespuesta } from './modelo.js';
+import { etiquetarFotos, estadoFotosPorSeccion } from '../generador/fotos_por_seccion.js';
 import { crearEjecutor, faltaParaOpciones, estadoOpciones, lanzarOpciones, redesLeyendo, resumenOpciones, fallaNuestra, trabajoNuevas, nuevasCorriendo, LATIDO_MS } from './herramientas.js';
 
 export const MOTOR = 'ari2';
@@ -104,6 +105,8 @@ export async function armarEstado(e, deps, { notaRedes = null } = {}) {
     // y no con suposiciones.
     ...(est === 'elegida' ? { panel: panelDe(brief) } : {}),
     falta_para_opciones: faltaParaOpciones(brief, assets, deps.fotosUtiles),
+    // Secciones con fotos de su giro (12-dic-2026): qué tiene, qué ya mandó y cuál se le está pidiendo.
+    ...(est === 'elegida' ? {} : { fotos_por_seccion: estadoFotosPorSeccion(brief) }),
   };
 }
 
@@ -272,6 +275,11 @@ export async function procesarMensaje2(b, deps) {
   }
 
   const clavesNuevas = await registrarEntrada(e, texto, entrantes, deps);
+  // Fotos que llegan cuando Ari pidió las de una sección (fotos_por_seccion.js): quedan en esa sección.
+  if (clavesNuevas.length) {
+    const b2 = etiquetarFotos(e.brief || {}, clavesNuevas);
+    if (b2 !== e.brief) { await db.guardar(e.id, { brief: b2 }); e = { ...e, brief: b2 }; await db.evento(e.id, 'fotos_en_seccion', { seccion: b2.fotos.pidiendo?.seccion, claves: clavesNuevas }).catch(() => {}); }
+  }
 
   // /reintentar (8-dic-2026, pedido de Sebastián tras el caso La Tranquera): relanza la preparación de opciones si se
   // atoró, sin pasar por el modelo y sin tocar nada más. Si el trabajo sigue vivo, solo lo dice.

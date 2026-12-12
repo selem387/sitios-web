@@ -9,6 +9,7 @@ import sharp from 'sharp';
 import { config } from '../config.js';
 import * as db from '../entrevista/db.js';
 import { oklch } from './tipo_color.js';
+import { tipoColocado } from './fotos_por_seccion.js';
 
 const DIR = path.join(config.dataDir, 'chat'); // se sirve en /chat/archivos/
 const urlPublica = (nombre) => `${config.publicUrl}/chat/archivos/${nombre}`;
@@ -19,8 +20,9 @@ const MIN_LOGO = 160;
 export const VERSION = 5;
 const PROMPT = (negocio) => `Analiza esta imagen que el dueño de "${negocio || 'un negocio'}" mandó para su página web. Responde SOLO con JSON:
 {
- "tipo": "logo" | "foto_trabajo" | "foto_producto" | "foto_local" | "foto_equipo" | "foto_fundador" | "captura_resena" | "menu" | "catalogo" | "flyer" | "documento" | "otro",
+ "tipo": "logo" | "foto_trabajo" | "foto_producto" | "foto_local" | "foto_equipo" | "foto_fundador" | "captura_resena" | "menu" | "catalogo" | "promocion" | "flyer" | "documento" | "otro",
    // foto_trabajo = muestra de su trabajo/servicio ya hecho (sesión de fotos, corte de pelo, obra, tratamiento, evento, platillo servido con gente, antes/después, propiedad)
+   // promocion = anuncio de una promoción, oferta, descuento, combo, paquete especial o evento (2x1, "martes de…", "-20%", precio especial con fecha), aunque traiga fotos de producto; un menú o lista de precios completa NO es promoción
    // foto_producto = un objeto que vende (bebida, platillo, artículo) SIN personas como tema principal
    // foto_fundador = el dueño o la dueña; foto_equipo = su equipo; captura_resena = captura de una reseña, comentario o agradecimiento de un cliente
    // catalogo = lista de paquetes, servicios o precios que NO es menú de comida
@@ -562,10 +564,15 @@ export function esVersionLogo(r = {}) {
 }
 
 /** Analiza (o reutiliza el análisis guardado de) un asset de imagen y genera sus recortes. */
+// 12-dic-2026: el análisis distingue promociones ("promocion"). Las imágenes que antes salieron como flyer u "otro"
+// (sin menú leído) se analizan una vez más para saber si son promociones; las demás conservan su análisis.
+export const PROMO_V = 1;
+export const sinRevisarPromo = (an = {}) => ['flyer', 'otro'].includes(an.tipo) && !an.menu?.length && an.promo_v !== PROMO_V;
+
 export async function analizarAsset(a, { negocio = '' } = {}) {
   // Logos recortados con la caja justa del modelo (antes de 10-nov-2026) salían con las letras cortadas: esos análisis
   // se rehacen una vez (solo los que tienen logo) para recortarlo con margen.
-  if (a.analisis?.version === VERSION && !(a.analisis.logo && !a.analisis.logo_v) && !logoDesbordado(a.analisis)) {
+  if (a.analisis?.version === VERSION && !(a.analisis.logo && !a.analisis.logo_v) && !logoDesbordado(a.analisis) && !sinRevisarPromo(a.analisis)) {
     if (!a.analisis.huella || String(a.analisis.huella).split('|').length < 4) { // huella vieja (sin color/detalle o del recorte): se recalcula
       a.analisis.huella = await descargar(a.url).then(huella).catch(() => null); // del original: dos recortes distintos de la misma foto deben coincidir
       if (a.analisis.huella) await db.q(`UPDATE assets SET analisis = analisis || jsonb_build_object('huella', $2::text) WHERE id=$1`, [a.id, a.analisis.huella]).catch(() => {});
@@ -585,7 +592,7 @@ export async function analizarAsset(a, { negocio = '' } = {}) {
   // Para el modelo: lado largo ≤ 1568 px; las cajas vienen en fracciones, así que sirven para el original.
   const vista = await sharp(original).rotate().resize(1568, 1568, { fit: 'inside', withoutEnlargement: true }).jpeg({ quality: 85 }).toBuffer();
   const v = await visionJSON(vista, 'image/jpeg', negocio);
-  const out = { version: VERSION, tipo: v.tipo, es_captura: !!v.es_captura_pantalla, personas: !!v.personas, aislable: !!v.aislable && !v.personas, calidad: v.calidad, descripcion: v.descripcion,
+  const out = { version: VERSION, promo_v: PROMO_V, tipo: v.tipo, es_captura: !!v.es_captura_pantalla, personas: !!v.personas, aislable: !!v.aislable && !v.personas, calidad: v.calidad, descripcion: v.descripcion,
     colores: (v.colores || []).filter((c) => /^#[0-9a-f]{6}$/i.test(c)), menu: v.menu || null, resena: v.resena?.texto ? v.resena : null, ancho: W, alto: H };
 
   const cont = caja(v.contenido, W, H) || { left: 0, top: 0, width: W, height: H };
@@ -639,7 +646,7 @@ export async function analizarAsset(a, { negocio = '' } = {}) {
     [a.id, JSON.stringify(out), mapaTipo(v.tipo), ['buena', 'regular', 'mala'].includes(v.calidad) ? v.calidad : null, v.descripcion || null]).catch(() => {});
   return out;
 }
-const mapaTipo = (t) => (['logo', 'foto_trabajo', 'foto_producto', 'foto_local', 'foto_equipo', 'foto_fundador', 'captura_resena', 'catalogo', 'documento', 'menu'].includes(t) ? t : t === 'flyer' ? 'foto_otro' : '');
+const mapaTipo = (t) => (['logo', 'foto_trabajo', 'foto_producto', 'foto_local', 'foto_equipo', 'foto_fundador', 'captura_resena', 'catalogo', 'documento', 'menu', 'promocion'].includes(t) ? t : t === 'flyer' ? 'foto_otro' : '');
 
 // Palabras de color que da el cliente en la entrevista → hex aproximado.
 const COLORES = {
@@ -690,7 +697,7 @@ async function procesarMaterialesBase(entrevistaId, brief = {}, { aceptarLoQueHa
   const todos = (await db.assetsDe(entrevistaId)).filter((a) => a.usar);
   const esImagen = (a) => /\.(jpe?g|png|webp|heic)(\?|$)/i.test(a.url) || /^image\//.test(a.mime || '');
   const assets = todos.filter(esImagen);
-  const res = { logo: null, logos_extra: [], hero: null, fundador: null, fotos: [], trabajos: [], equipo: [], local: [], resenas: [], catalogos: [], menus: [], otras: [], documentos: [], videos: [],
+  const res = { logo: null, logos_extra: [], hero: null, fundador: null, fotos: [], trabajos: [], equipo: [], local: [], resenas: [], catalogos: [], menus: [], promociones: [], otras: [], documentos: [], videos: [],
     menu_texto: [], colores: [], faltan: [], avisos: [], usables: [], total_imagenes: assets.length };
   // Regla dura: TODO lo que mandó el cliente se usa. usables = cada asset con todas las URLs que lo representan (para el validador).
   for (const a of todos.filter((x) => !esImagen(x))) {
@@ -728,7 +735,10 @@ async function procesarMaterialesBase(entrevistaId, brief = {}, { aceptarLoQueHa
   await nombrarFotos(analisis, brief).catch((e) => console.warn('[materiales] nombrar fotos:', e.message));
   const ficha = (a, r, extra = {}) => ({ url: r.contenido.url, ancho: r.contenido.ancho, alto: r.contenido.alto, alt: r.descripcion || '', nombre: r.nombre || '', articulo: r.articulo || '', tipo: r.tipo, clave: a.clave, ...extra });
   const urlsDe = (a, r) => [a.url, r.contenido?.url, r.sin_fondo?.url, r.logo?.url, ...(r.productos || []).map((p) => p.url)].filter(Boolean);
-  for (const { a, r: r0 } of analisis) {
+  for (const { a, r: rIA } of analisis) {
+    // Sección donde el cliente mandó la foto (fotos_por_seccion.js): manda sobre lo que vio la IA.
+    const tipoC = tipoColocado(a.clave, rIA.tipo, brief);
+    const r0 = tipoC === rIA.tipo ? rIA : { ...rIA, tipo: tipoC, por_seccion: true };
     // Platillos servidos: nunca se les quita el fondo (12-nov-2026, decisión de Sebastián). El recorte queda solo para
     // bebidas y productos envasados (vasos, botellas, frascos, cajas), como en Toolatte.
     const r = esPlatilloServido(r0, brief.negocio?.arquetipo) ? { ...r0, aislable: false, sin_fondo: null } : r0;
@@ -754,10 +764,12 @@ async function procesarMaterialesBase(entrevistaId, brief = {}, { aceptarLoQueHa
     else if (r.tipo === 'captura_resena') res.resenas.push({ ...f, resena: r.resena });
     else if (r.tipo === 'catalogo') res.catalogos.push(f);
     else if (r.tipo === 'menu' || (r.tipo === 'flyer' && r.menu?.length)) res.menus.push({ ...f, alt: r.descripcion || 'Menú' }); // flyer con precios = menú
+    else if (r.tipo === 'promocion') res.promociones.push({ ...f, alt: r.descripcion || 'Promoción' });
     else if (r.tipo !== 'foto_producto') res.otras.push(f);
     if (r.menu?.length) res.menu_texto.push(...r.menu.map((s) => ({ ...s, origen: r.tipo })));
     // Recortes de producto (de menús/flyers): van a destacados aunque sean pequeños; nunca a la portada si < MIN_HERO.
-    for (const p of r.productos || []) res.fotos.push({ url: p.url, ancho: p.ancho, alto: p.alto, alt: p.nombre, tipo: 'foto_producto', sin_fondo: p.sin_fondo ? p.url : null, recorte: true });
+    // Una promoción mandada como tal se muestra completa: sus recortes de producto no van a destacados.
+    for (const p of r.tipo === 'promocion' ? [] : r.productos || []) res.fotos.push({ url: p.url, ancho: p.ancho, alto: p.alto, alt: p.nombre, tipo: 'foto_producto', sin_fondo: p.sin_fondo ? p.url : null, recorte: true });
   }
   // REGLA DURA (8-dic-2026, Sebastián, caso La Trankera): la imagen de un menú (o de un flyer con precios) nunca se usa
   // achicada como foto: es ilegible. Si se pudo leer, el menú va en HTML (menu_texto) y sus platillos como recortes

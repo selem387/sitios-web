@@ -235,7 +235,7 @@ async function fotosDisponibles(e, actual, clavesNuevas) {
   const lista = [];
   for (const m of actual.medios || []) lista.push({ clave: m.clave, url_origen: m.origen || m.url, en_sitio: true, url_sitio: m.url, id_sitio: m.id, descripcion: m.alt || '' });
   for (const a of assets) {
-    if (!a.url || !['foto_local', 'foto_producto', 'foto_equipo', 'foto_fundador', 'foto_otro', 'logo', 'imagen'].includes(a.tipo) && !/^image\//.test(a.mime || '')) continue;
+    if (!a.url || !['foto_local', 'foto_producto', 'foto_equipo', 'foto_fundador', 'foto_otro', 'promocion', 'logo', 'imagen'].includes(a.tipo) && !/^image\//.test(a.mime || '')) continue;
     if (enSitio.has(a.url)) { const w = lista.find((x) => x.clave === enSitio.get(a.url).clave); if (w) { w.descripcion = a.descripcion_ia || w.descripcion; w.cliente = a.clave; } continue; }
     lista.push({ clave: `cli-${a.clave}`.toLowerCase(), url_origen: a.url, en_sitio: false, descripcion: a.descripcion_ia || a.nota || '', recien_mandada: clavesNuevas.has(a.clave), cliente: a.clave });
   }
