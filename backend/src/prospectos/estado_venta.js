@@ -30,6 +30,8 @@ export async function estadoVenta() {
     ligadas: await n(`SELECT count(*)::int operadoras_ligadas FROM prospeccion.operadoras_tg`),
     avisos: await n(`SELECT count(*)::int avisos, count(*) FILTER (WHERE coalesce(enviados,0) > 0)::int avisos_entregados, max(creado) ultimo_aviso FROM prospeccion.avisos_operadora`),
   };
+  out.revision_auto = await n(`SELECT count(*) FILTER (WHERE revision_auto='aprobada')::int aprobadas, count(*) FILTER (WHERE revision_auto='dudosa')::int dudosas FROM prospeccion.negocios`);
+  out.revision_auto.encendida = process.env.PROSPECCION_AUTO_APROBAR === '1';
   out.envios = (await pdb.q(`SELECT canal, estado, count(*)::int n FROM prospeccion.envios GROUP BY 1,2 ORDER BY 1,2`).catch(() => ({ rows: [] }))).rows;
   return out;
 }

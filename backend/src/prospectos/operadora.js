@@ -43,12 +43,13 @@ export async function migrarOperadora() {
 }
 
 /** Prospectos que faltan por revisar, de más a menos reseñas. */
-async function candidatos(limite = 2) {
+async function candidatos(limite = 2, { sinDudosas = false } = {}) {
   return (await pdb.q(`SELECT n.* FROM prospeccion.negocios n
     WHERE NOT n.baja AND n.revision_correo IS NULL AND coalesce(n.revision_estado, '') NOT IN ('descartado', 'fallo')
       AND coalesce(nullif(n.celular, ''), nullif(n.telefono, '')) IS NOT NULL AND n.place_id IS NOT NULL
       AND NOT EXISTS (SELECT 1 FROM prospeccion.envios v WHERE v.negocio_id = n.id AND v.canal = 'whatsapp')
       AND NOT EXISTS (SELECT 1 FROM prospeccion.clics k WHERE k.negocio_id = n.id AND k.tipo IN ('elige', 'elige_cambios', 'whatsapp', 'baja'))
+      ${sinDudosas ? "AND coalesce(n.revision_auto, '') <> 'dudosa'" : ''}
     ORDER BY (n.regenerado_en IS NOT NULL) DESC, n.resenas DESC NULLS LAST LIMIT $1`, [limite])).rows.filter((n) => celularDe(n));
 }
 
@@ -64,6 +65,8 @@ export function regenerar(id) {
   const p = (async () => {
     await migrarOperadora();
     await pdb.actualizar(id, { ocultas: null });
+    // La revisión automática anterior ya no vale para las propuestas nuevas.
+    await auto().then((a) => a.migrarAuto()).then(() => pdb.actualizar(id, { revision_auto: null })).catch(() => {});
     const n = await construir(id, { mensaje: mensajeRevision });
     await pdb.actualizar(id, { regenerado_en: new Date() });
     return pdb.porId(id) || n;
@@ -72,17 +75,24 @@ export function regenerar(id) {
   return p;
 }
 
-/** Arranca en segundo plano la regeneración del siguiente de la cola (para que su correo salga sin espera). */
+// Revisión automática con IA (12-dic-2026): revision_auto.js. Import diferido (ese módulo usa funciones de este).
+const auto = () => import('./revision_auto.js');
+/** Revisión automática de un prospecto ya regenerado; null si no se pudo (no detiene el flujo de la operadora). */
+export async function revisarAuto(n) {
+  try { return await (await auto()).revisarProspecto(n); } catch (err) { console.error('[operadora] revisión automática', n.folio, err.message); return null; }
+}
+
+/** Arranca en segundo plano la regeneración (y la revisión automática) del siguiente de la cola, para que su correo salga sin espera. */
 export async function adelantarSiguiente() {
   const [sig] = await candidatos(1).catch(() => []);
-  if (sig && !sig.regenerado_en) regenerar(sig.id).catch(async (err) => {
+  if (sig && (!sig.regenerado_en || !sig.revision_auto)) (sig.regenerado_en && sig.token ? Promise.resolve(sig) : regenerar(sig.id)).then((n) => revisarAuto(n)).catch(async (err) => {
     console.error('[operadora] regenerar adelantado', sig.folio, err.message);
     await pdb.actualizar(sig.id, { revision_estado: 'fallo', error: String(err.message || err).slice(0, 500) }).catch(() => {});
   });
   return sig?.folio || null;
 }
 
-export function correoRevision(n, { operadora, liga }) {
+export function correoRevision(n, { operadora, liga, revision = null, bloque = null }) {
   const ig = n.redes?.instagram && typeof n.redes.instagram === 'object' ? n.redes.instagram : null;
   const fb = n.redes?.facebook && typeof n.redes.facebook === 'object' ? n.redes.facebook : null;
   const fila = (k, v) => (v ? `<tr><td style="padding:7px 12px 7px 0;color:#666;vertical-align:top;width:34%">${esc(k)}</td><td style="padding:7px 0">${v}</td></tr>` : '');
@@ -93,6 +103,7 @@ export function correoRevision(n, { operadora, liga }) {
   const html = `<div style="font-family:Arial,Helvetica,sans-serif;font-size:15px;line-height:1.55;color:#222;max-width:600px">
 <p>Hola, ${esc(operadora)}:</p>
 <p>Ya están listas las <b>${ops} propuestas</b> de página web para <b>${esc(n.nombre)}</b>. Revísalas en el chat: ahí puedes pedir cambios u ocultar las que no te gusten, y al final generar el WhatsApp para el negocio.</p>
+${bloque ? bloque(revision) : ''}
 <p style="margin:22px 0"><a href="${esc(liga)}" style="background:#1F5E4B;color:#fff;padding:12px 20px;border-radius:10px;text-decoration:none;font-weight:bold">Abrir la sesión de ${esc(n.nombre)}</a></p>
 <table style="width:100%;border-collapse:collapse;border-top:1px solid #eee">
 ${fila('Negocio', `<b>${esc(n.nombre)}</b>`)}${fila('Giro', esc(n.giro || n.tipo))}${fila('Tipo en Google', esc(n.tipo))}
@@ -129,27 +140,43 @@ let mandando = null;
 /**
  * Manda a la operadora el correo del siguiente prospecto (regenerándolo si no se adelantó) y deja corriendo la
  * regeneración del que sigue. Si ya tiene uno abierto, no manda otro (no se encolan correos).
- * → { ok, folio, nombre, liga } | { ok:false, motivo }
+ * Revisión automática (12-dic-2026): cada prospecto pasa antes por la IA. Con PROSPECCION_AUTO_APROBAR=1, los aprobados
+ * salen solos por WhatsApp (hasta el tope del día) y solo los dudosos le llegan a la operadora. soloAuto: no le manda
+ * correo a nadie; solo aprueba los que pasan y se detiene en el primero que necesita a la operadora.
+ * → { ok, folio, nombre, liga, aprobados } | { ok:false, motivo, aprobados }
  */
 export function mandarSiguiente(opts = {}) {
   if (mandando) return mandando;
   mandando = mandarSiguienteUna(opts).finally(() => { mandando = null; });
   return mandando;
 }
-async function mandarSiguienteUna({ correo = CORREO_OPERADORA(), forzar = false } = {}) {
+const MAX_AUTO_POR_VUELTA = 10;
+async function mandarSiguienteUna({ correo = CORREO_OPERADORA(), forzar = false, soloAuto = false, maxAuto = MAX_AUTO_POR_VUELTA } = {}) {
   await migrarOperadora();
+  const A = await auto();
   const abierto = await enRevision(correo);
-  if (abierto && !forzar) return { ok: false, motivo: `Ya tiene abierto ${abierto.nombre} (folio ${abierto.folio}).`, folio: abierto.folio };
-  for (let intento = 0; intento < 4; intento++) {
-    const [n0] = await candidatos(1);
-    if (!n0) return { ok: false, motivo: 'Ya no hay prospectos por revisar.' };
+  if (abierto && !forzar && !soloAuto) return { ok: false, motivo: `Ya tiene abierto ${abierto.nombre} (folio ${abierto.folio}).`, folio: abierto.folio };
+  if (soloAuto && (!A.autoActiva() || (await A.cupoHoy()) <= 0)) return { ok: false, motivo: 'Aprobación automática apagada o sin cupo hoy.', aprobados: [] };
+  const aprobados = [];
+  for (let fallos = 0; fallos < 4;) {
+    if (aprobados.length >= maxAuto) return { ok: false, motivo: `Se aprobaron ${aprobados.length} prospectos solos en esta vuelta.`, aprobados };
+    const [n0] = await candidatos(1, { sinDudosas: soloAuto });
+    if (!n0) return { ok: false, motivo: 'Ya no hay prospectos por revisar.', aprobados };
     let n;
     try { n = n0.regenerado_en && n0.token ? n0 : await regenerar(n0.id); } catch (err) {
       console.error('[operadora] regenerar', n0.folio, err.message);
       await pdb.actualizar(n0.id, { revision_estado: 'fallo', error: String(err.message || err).slice(0, 500) });
-      continue;
+      fallos++; continue;
     }
-    if (!n?.entrevista_id || !n.token) { await pdb.actualizar(n0.id, { revision_estado: 'fallo' }); continue; }
+    if (!n?.entrevista_id || !n.token) { await pdb.actualizar(n0.id, { revision_estado: 'fallo' }); fallos++; continue; }
+    const rev = await revisarAuto(n);
+    if (rev?.veredicto === 'aprobada' && A.autoActiva()) {
+      const r = await A.aprobarSolo(n, rev, { correo }).catch((err) => ({ ok: false, motivo: err.message }));
+      if (r.ok) { aprobados.push(n.folio); continue; }
+      console.log('[operadora] aprobado sin salir solo', n.folio, r.motivo);
+    }
+    // Necesita a la operadora. En soloAuto (o si ya tiene uno abierto) se queda en la fila para su turno.
+    if (soloAuto || (abierto && !forzar)) return { ok: false, motivo: 'El siguiente necesita revisión de la operadora.', folio: n.folio, aprobados };
     const u = usuarioDe(n.folio);
     // La sesión pasa a la asistente de la operadora y queda asignada a su cuenta.
     const e = await edb.obtener(n.entrevista_id);
@@ -157,12 +184,26 @@ async function mandarSiguienteUna({ correo = CORREO_OPERADORA(), forzar = false 
     await migrarCuentas();
     await edb.q(`INSERT INTO operador_paginas (email, usuario_id) VALUES (lower($1), $2) ON CONFLICT DO NOTHING`, [correo, u]);
     const liga = `${CHAT_URL()}?c=${encodeURIComponent(u)}`;
-    const { asunto, html } = correoRevision(n, { operadora: nombreOperadora(correo), liga });
+    const { asunto, html } = correoRevision(n, { operadora: nombreOperadora(correo), liga, revision: rev, bloque: A.bloqueCorreo });
     await mandarCorreo(correo, asunto, html);
     await pdb.actualizar(n.id, { revision_estado: 'en_revision', revision_correo: new Date(), operadora: correo });
     await pdb.q(`INSERT INTO prospeccion.envios (negocio_id, canal, paso, destino, estado, detalle) VALUES ($1,'revision',0,$2,'enviado',$3) ON CONFLICT (negocio_id, canal, paso) DO NOTHING`, [n.id, correo, JSON.stringify({ liga })]).catch(() => {});
     adelantarSiguiente().catch(() => {});
-    return { ok: true, folio: n.folio, nombre: n.nombre, liga };
+    return { ok: true, folio: n.folio, nombre: n.nombre, liga, aprobados };
   }
-  return { ok: false, motivo: 'No se pudieron preparar los siguientes prospectos; revisa el registro.' };
+  return { ok: false, motivo: 'No se pudieron preparar los siguientes prospectos; revisa el registro.', aprobados };
+}
+
+/**
+ * Con la aprobación automática encendida, cada 15 minutos (9:00–19:45, Mérida) aprueba solos los que pasan, aunque la
+ * operadora tenga uno abierto. Apagada, no hace nada.
+ */
+export function programarAuto() {
+  import('node-cron').then(({ default: cron }) => cron.schedule('3,18,33,48 9-19 * * *', async () => {
+    try {
+      if (!(await auto()).autoActiva()) return;
+      const r = await mandarSiguiente({ soloAuto: true, maxAuto: 3 });
+      if (r.aprobados?.length) console.log('[operadora] aprobados solos', r.aprobados.join(','));
+    } catch (err) { console.error('[operadora] auto', err.message); }
+  }, { timezone: 'America/Merida' })).catch((e) => console.error('[operadora] cron auto', e.message));
 }

@@ -368,6 +368,30 @@ export function registerProspectosRoutes(app) {
     const { mandarSiguiente } = await import('./operadora.js');
     return c.json(await mandarSiguiente({ correo: b.correo || undefined, forzar: b.forzar === true }));
   });
+  // Revisión automática con IA (12-dic-2026, revision_auto.js). /probar revisa en segundo plano prospectos que ya tienen
+  // propuestas, SIN tocarlos (filas marcadas como prueba); /resultados las lista. Nunca manda nada a nadie.
+  app.post('/prospectos/v1/revision-auto/probar', async (c) => {
+    if (!llave(c)) return c.json({ error: 'no' }, 401);
+    const b = await c.req.json().catch(() => ({}));
+    const A = await import('./revision_auto.js');
+    await A.migrarAuto();
+    const limite = Math.min(20, Math.max(1, Number(b.limite || 5)));
+    const folios = Array.isArray(b.folios) ? b.folios.map(String) : null;
+    const ns = (await pdb.q(`SELECT * FROM prospeccion.negocios WHERE token IS NOT NULL AND jsonb_array_length(coalesce(opciones,'[]'::jsonb)) > 0 AND NOT baja
+      AND ($1::text[] IS NULL OR folio = ANY($1)) ORDER BY regenerado_en DESC NULLS LAST, resenas DESC NULLS LAST LIMIT $2`, [folios, limite])).rows;
+    (async () => { for (const n of ns) await A.revisarProspecto(n, { prueba: true }).catch((err) => console.error('[revision auto] prueba', n.folio, err.message)); })();
+    return c.json({ iniciado: true, folios: ns.map((n) => n.folio) });
+  });
+  app.get('/prospectos/v1/revision-auto/resultados', async (c) => {
+    if (!llave(c)) return c.json({ error: 'no' }, 401);
+    const A = await import('./revision_auto.js');
+    await A.migrarAuto();
+    const filas = (await pdb.q(`SELECT r.id, n.folio, n.nombre, n.giro, r.veredicto, r.buenas, r.total, r.ocultar, r.motivos, r.prueba, r.ms, r.creado,
+        ${c.req.query('detalle') ? 'r.opciones' : "NULL AS opciones"}
+      FROM prospeccion.revision_auto r JOIN prospeccion.negocios n ON n.id = r.negocio_id ORDER BY r.creado DESC LIMIT $1`, [Math.min(100, Number(c.req.query('limite') || 20))])).rows;
+    return c.json({ auto_aprobar: A.autoActiva(), minimo: A.minimoOpciones(), tope_dia: A.topeDia(), filas });
+  });
+  import('./operadora.js').then((m) => m.programarAuto()).catch((e) => console.error('[operadora] auto', e.message));
   app.post('/prospectos/v1/operadora/adelantar', async (c) => {
     if (!llave(c)) return c.json({ error: 'no' }, 401);
     const { adelantarSiguiente } = await import('./operadora.js');

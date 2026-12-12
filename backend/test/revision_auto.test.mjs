@@ -1,0 +1,69 @@
+// Revisión automática de propuestas (12-dic-2026): lo que se decide en código, sin base, sin red y sin modelo.
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { buscarRelleno, textoVisible, veredictoOpcion, veredictoProspecto, revisarOpcion, REGLAS, bloqueCorreo } from '../src/prospectos/revision_auto.js';
+
+const cumpleTodo = () => ({ reglas: Object.fromEntries(REGLAS.map(([k]) => [k, { estado: 'cumple' }])), roto: [], resumen: 'Se ve bien' });
+
+test('el texto de relleno visible se detecta; el de scripts y estilos no', () => {
+  assert.deepEqual(buscarRelleno('<h1>Tacos Don Pepe</h1><script>var x = undefined; // {{a}}</script><style>.a{}</style>'), []);
+  assert.ok(buscarRelleno('<p>Horario: undefined</p>').some((m) => /undefined/.test(m)));
+  assert.ok(buscarRelleno('<p>Lorem ipsum dolor sit amet</p>').some((m) => /lorem/.test(m)));
+  assert.ok(buscarRelleno('<h2>{{nombre}}</h2>').some((m) => /variable/.test(m)));
+  assert.ok(buscarRelleno('<img src="" alt="x">').some((m) => /imagen sin archivo/.test(m)));
+  assert.equal(textoVisible('<p>Hola&nbsp;&amp; adiós</p>'), 'Hola & adiós');
+});
+
+test('datos que faltan no hacen fallar: no_aplica cuenta como bien', () => {
+  const ia = cumpleTodo();
+  ia.reglas.confianza = { estado: 'no_aplica', motivo: 'no hay horario ni dirección' };
+  ia.reglas.imagenes = { estado: 'no_aplica' };
+  assert.deepEqual(veredictoOpcion({ ia }), { ok: true, motivos: [] });
+});
+
+test('una regla que falla, algo roto, una falla técnica o sin IA → no pasa', () => {
+  const ia = cumpleTodo();
+  ia.reglas.celular = { estado: 'falla', motivo: 'el botón se sale de la pantalla' };
+  const v = veredictoOpcion({ ia });
+  assert.equal(v.ok, false);
+  assert.match(v.motivos[0], /celular: el botón se sale/);
+  assert.equal(veredictoOpcion({ ia: { ...cumpleTodo(), roto: ['tarjeta vacía en servicios'] } }).ok, false);
+  assert.equal(veredictoOpcion({ ia: cumpleTodo(), tecnicas: ['celular: foto rota: a.jpg'] }).ok, false);
+  assert.equal(veredictoOpcion({ ia: null }).ok, false);
+});
+
+test('prospecto: aprobado con al menos 3 que pasan; las demás se ocultan', () => {
+  const ops = [1, 2, 3, 4, 5].map((numero) => ({ numero, ok: numero !== 2 && numero !== 5, motivos: numero === 2 || numero === 5 ? ['x'] : [] }));
+  const v = veredictoProspecto(ops, { minimo: 3 });
+  assert.equal(v.veredicto, 'aprobada');
+  assert.deepEqual(v.ocultar, [2, 5]);
+  const malo = veredictoProspecto(ops.map((o) => ({ ...o, ok: o.numero === 1 })), { minimo: 3 });
+  assert.equal(malo.veredicto, 'dudosa');
+  assert.deepEqual(malo.ocultar, []);
+  assert.equal(malo.motivos.length, 4);
+  // Con menos propuestas que el mínimo, tienen que pasar todas.
+  assert.equal(veredictoProspecto([{ numero: 1, ok: true, motivos: [] }, { numero: 2, ok: true, motivos: [] }], { minimo: 3 }).veredicto, 'aprobada');
+  assert.equal(veredictoProspecto([], { minimo: 3 }).veredicto, 'dudosa');
+});
+
+test('revisarOpcion junta capturas, medición, relleno e IA', async () => {
+  let vistas = [];
+  const r = await revisarOpcion({ token: 'tok', nombre: 'Café Luna', giro: 'cafetería' }, { numero: 2, letra: 'B', url: 'https://x/propuestas/tok/B.html' }, {
+    leer: async () => '<h1>Café Luna</h1><p>Horario: null</p>',
+    capturas: async (url, ancho, tramos) => Array.from({ length: tramos }, (_, k) => `https://img/${ancho}-${k}.png`),
+    objetivas: async () => ({ problemas: ['celular: texto chico (14px)', 'computadora: foto rota: a.jpg'] }),
+    pedir: async ({ contenido }) => { vistas = contenido.filter((c) => c.type === 'image'); return { data: cumpleTodo() }; },
+  });
+  assert.equal(vistas.length, 5);
+  assert.equal(r.ok, false);
+  assert.ok(r.motivos.some((m) => /foto rota/.test(m)));
+  assert.ok(!r.motivos.some((m) => /texto chico/.test(m)), 'solo cuentan las fallas técnicas medidas');
+  assert.ok(r.motivos.some((m) => /null/.test(m)));
+});
+
+test('el correo de la operadora lleva el resultado de la IA', () => {
+  const h = bloqueCorreo({ veredicto: 'dudosa', buenas: 1, total: 6, motivos: ['Propuesta 2: celular: <texto> encimado'] });
+  assert.match(h, /1 de 6/);
+  assert.match(h, /&lt;texto&gt;/);
+  assert.equal(bloqueCorreo(null), '');
+});
