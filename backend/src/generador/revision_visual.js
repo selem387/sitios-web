@@ -15,6 +15,33 @@ export const CSS_REVISION = '.etq,.wa,.credito-ilus{display:none!important}*,*::
   // Cada opción declara en su carpeta (opcion.js, cssRevision) cómo se mide quieta y completa.
   + OPCIONES.map((o) => o.cssRevision || '').join('');
 
+/* Texto de relleno o datos vacíos visibles (12-dic-2026, revisión automática de propuestas). Es algo roto, no una regla de
+ * gusto: cuenta para todas las opciones, plantillas incluidas. */
+export function textoVisible(html) {
+  return String(html || '')
+    .replace(/<!--[\s\S]*?-->/g, ' ')
+    .replace(/<(script|style|svg|noscript|template)\b[\s\S]*?<\/\1>/gi, ' ')
+    .replace(/<[^>]+>/g, ' ')
+    .replace(/&nbsp;/g, ' ').replace(/&amp;/g, '&').replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&quot;/g, '"').replace(/&#39;/g, "'")
+    .replace(/\s+/g, ' ').trim();
+}
+const RELLENOS = [
+  [/lorem ipsum|dolor sit amet/i, 'texto "lorem ipsum" de relleno'],
+  [/\bundefined\b/, 'la palabra "undefined" (dato vacío)'],
+  [/\bnull\b/, 'la palabra "null" (dato vacío)'],
+  [/\bNaN\b/, '"NaN" (número vacío)'],
+  [/\[object Object\]/, '"[object Object]" (dato mal armado)'],
+  [/\{\{|\}\}|\$\{/, 'una variable de plantilla sin llenar ({{…}})'],
+  [/\bXXX+\b|\bxxx+\b/, '"XXX" de relleno'],
+  [/nombre del negocio|tu negocio aquí|texto de ejemplo|placeholder|aquí va (el|la|tu)/i, 'texto de ejemplo de la plantilla'],
+];
+export function buscarRelleno(html) {
+  const t = textoVisible(html);
+  const motivos = RELLENOS.filter(([re]) => re.test(t)).map(([, m]) => `se ve ${m}`);
+  if (/<img\b[^>]*\ssrc=(""|''|"#"|"undefined"|"null")/i.test(String(html || ''))) motivos.push('hay una imagen sin archivo');
+  return motivos;
+}
+
 export async function captura(url, { ancho = 1366, selector = null } = {}) {
   if (!config.renderUrl || !url) return null;
   const r = await fetch(`${config.renderUrl}/v1/captura`, {
@@ -60,6 +87,10 @@ Juzga solo:
 - CELULAR PRIMERO: el celular es la pantalla donde casi todos los clientes van a ver la página; júzgala primero y con más peso que la de computadora. En la captura de celular es falla clara: texto o botones que usan solo una parte del ancho y dejan un hueco en blanco al lado, una foto chica arrinconada a un lado o empujada abajo del texto, botones pegados, encimados o en escalera, una portada donde el producto o la foto principal casi no se ve.
 - Barra de navegación (arriba): solo lleva el logo y el menú. Si en la barra se ve una foto (un platillo, un producto, una persona, un local) o un recorte con varias cosas juntas (logo más foto más texto suelto), pon barra_con_foto=true.
 - Proporción: que el tamaño de los textos se vea proporcionado al ancho de la página (ni titulares diminutos en una pantalla ancha ni descripciones apenas legibles).
+- Primera pantalla (sin bajar, en celular y en computadora): se ve el nombre del negocio y a qué se dedica. El botón flotante de WhatsApp está oculto a propósito en estas capturas: su ausencia no es falla.
+- Tipografía: máximo dos familias de letra en toda la página.
+- Bloques vacíos: una tarjeta, sección o recuadro que se ve vacío o con un hueco donde debía ir algo es falla clara.
+- LOS DATOS QUE FALTAN NO SON FALLA: muchas veces no tenemos horario, dirección, mapa, reseñas, menú o redes del negocio. Que una sección o un dato no aparezca nunca es motivo para que no pase; solo cuenta lo que la página SÍ muestra y se ve mal.
 Pon profesional=false solo por una falla clara y visible de esta lista. Califica aparte el parecido con la referencia.`;
 
 const ESQUEMA = {
@@ -124,6 +155,9 @@ export async function revisarOpciones(opciones, { referencia = null, pedido = ''
       if (v.ok && refCaptura && v.parecido != null && v.parecido < 3) { v.ok = false; v.problemas = [...v.problemas, `poco parecida a la referencia (${v.parecido}/5)`]; }
       // Lo objetivo manda: cualquier falla medida con código hace que no pase (en plantillas, solo las técnicas).
       if (obj?.problemas?.length) { v.ok = false; v.problemas = [...obj.problemas, ...v.problemas]; }
+      // Texto de relleno o datos vacíos visibles (12-dic-2026): algo roto, cuenta para todas las opciones.
+      const relleno = buscarRelleno(await leerHTML(o));
+      if (relleno.length) { v.ok = false; v.problemas = [...relleno, ...v.problemas]; }
       return { letra: o.letra, ...v, objetivas: obj ? obj.problemas : null, omitidas: obj?.omitidas || [], plantilla, capturas: caps.map((c) => c.url).filter(Boolean) };
     }));
     out.push(...lote);
@@ -146,7 +180,9 @@ const REGLAS_DISENO = `Reglas de diseño vigentes (bibliografía de tipografía 
 - Aire: ningún texto ni botón pegado al borde de su sección (mínimo 40 px en computadora); ritmo vertical constante.
 - Fotos enteras y proporcionadas (sin deformar ni recortar caras); filas de fotos a la misma altura llenando la columna, sin huecos grandes.
 - Colores 60-30-10 tomados de la paleta del logo: neutro claro derivado del logo, color protagonista del logo, acento del logo; contraste AA.
-- El logo se ve completo y una sola vez por pantalla.`;
+- El logo se ve completo y una sola vez por pantalla.
+- Primera pantalla: el nombre del negocio y a qué se dedica se ven sin bajar; máximo dos familias de letra en la página.
+- Lo que falta (horario, dirección, mapa, reseñas) no se rellena ni se inventa: solo se corrige lo que se ve.`;
 
 const ESQUEMA_CORRECCION = {
   type: 'object',
@@ -176,8 +212,14 @@ function cssSeguro(css) {
   return c.replace(/@media[^{]*\{\s*\}/g, '').trim();
 }
 
-async function corregirUna(o, problemas, caps) {
-  const archivo = archivoDe(o.url);
+async function leerHTML(o) {
+  const archivo = o.archivo || archivoDe(o.url);
+  return archivo ? fs.readFile(archivo, 'utf8').catch(() => '') : '';
+}
+
+/** Corrige con CSS una opción (o.archivo o la liga o.url). → {archivo, original} | false. */
+export async function corregirUna(o, problemas, caps) {
+  const archivo = o.archivo || archivoDe(o.url);
   if (!archivo) return false;
   const html = await fs.readFile(archivo, 'utf8').catch(() => null);
   if (!html) return false;

@@ -392,19 +392,16 @@ export function registerProspectosRoutes(app) {
     return c.json({ auto_aprobar: A.autoActiva(), minimo: A.minimoOpciones(), tope_dia: A.topeDia(), filas });
   });
   import('./operadora.js').then((m) => m.programarAuto()).catch((e) => console.error('[operadora] auto', e.message));
-  // Prueba única al arrancar: si nunca se ha probado la revisión automática, revisa los PROSPECCION_AUTO_PRUEBA (5)
-  // prospectos con propuestas más recientes, sin tocarlos. El resumen sale en /prospectos/v1/venta/estado.
-  if (process.env.NODE_ENV !== 'test' && Number(process.env.PROSPECCION_AUTO_PRUEBA ?? 5) > 0) setTimeout(async () => {
+  // Lote de revisión automática sobre la fila (12-dic-2026): al arrancar sigue el lote vigente (muestra de 50) donde se
+  // quedó; revisa, corrige o regenera las que no pasan. No le escribe a nadie. Avance en el log "[revision lote]" y en
+  // /prospectos/v1/venta/estado.
+  if (process.env.NODE_ENV !== 'test') setTimeout(async () => {
     try {
       const A = await import('./revision_auto.js');
-      await A.migrarAuto();
-      if ((await pdb.q(`SELECT count(*)::int n FROM prospeccion.revision_auto WHERE prueba`)).rows[0].n) return;
-      const ns = (await pdb.q(`SELECT * FROM prospeccion.negocios WHERE token IS NOT NULL AND jsonb_array_length(coalesce(opciones,'[]'::jsonb)) > 0 AND NOT baja
-        ORDER BY regenerado_en DESC NULLS LAST, resenas DESC NULLS LAST LIMIT $1`, [Math.min(20, Number(process.env.PROSPECCION_AUTO_PRUEBA ?? 5))])).rows;
-      for (const n of ns) await A.revisarProspecto(n, { prueba: true }).catch((err) => console.error('[revision auto] prueba', n.folio, err.message));
-      console.log('[revision auto] prueba terminada', ns.length);
-    } catch (err) { console.error('[revision auto] prueba', err.message); }
-  }, 60000).unref?.();
+      const lote = A.loteConfigurado();
+      if (lote) await A.correrLote(lote);
+    } catch (err) { console.log('[revision lote] error', err.message); }
+  }, 90000).unref?.();
   app.post('/prospectos/v1/operadora/adelantar', async (c) => {
     if (!llave(c)) return c.json({ error: 'no' }, 401);
     const { adelantarSiguiente } = await import('./operadora.js');

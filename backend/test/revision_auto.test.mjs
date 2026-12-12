@@ -67,3 +67,29 @@ test('el correo de la operadora lleva el resultado de la IA', () => {
   assert.match(h, /&lt;texto&gt;/);
   assert.equal(bloqueCorreo(null), '');
 });
+
+test('conteo de reglas que fallan y lote configurable', async () => {
+  const { conteoReglas, loteConfigurado, LOTE_ACTUAL } = await import('../src/prospectos/revision_auto.js');
+  const ia = cumpleTodo();
+  const rev = { opciones: [
+    { ok: true, reglas: ia.reglas, motivos: [] },
+    { ok: false, reglas: { ...ia.reglas, celular: { estado: 'falla' }, jerarquia: { estado: 'falla' } }, motivos: ['se ve la palabra "undefined" (dato vacío)', 'roto: tarjeta vacía'] },
+    { ok: false, reglas: { ...ia.reglas, celular: { estado: 'falla' } }, motivos: ['celular: foto rota en x'] },
+  ] };
+  assert.deepEqual(conteoReglas(rev), { celular: 2, jerarquia: 1, relleno: 1, roto: 1, tecnica: 1 });
+  const antes = process.env.PROSPECCION_LOTE_REVISION;
+  delete process.env.PROSPECCION_LOTE_REVISION;
+  assert.deepEqual(loteConfigurado(), LOTE_ACTUAL);
+  process.env.PROSPECCION_LOTE_REVISION = 'todas:900';
+  assert.deepEqual(loteConfigurado(), { nombre: 'todas', limite: 900 });
+  process.env.PROSPECCION_LOTE_REVISION = '0';
+  assert.equal(loteConfigurado(), null);
+  if (antes === undefined) delete process.env.PROSPECCION_LOTE_REVISION; else process.env.PROSPECCION_LOTE_REVISION = antes;
+});
+
+test('al generar, el relleno visible también se detecta (mismo detector)', async () => {
+  const V = await import('../src/generador/revision_visual.js');
+  const A = await import('../src/prospectos/revision_auto.js');
+  assert.equal(V.buscarRelleno, A.buscarRelleno);
+  assert.ok(V.buscarRelleno('<p>Teléfono: null</p>').length);
+});
