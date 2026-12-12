@@ -33,7 +33,7 @@ const esquema = () => ({
   type: 'object',
   properties: {
     accion: { type: 'string', enum: ['editar', 'preguntar', 'revertir', 'no_se_puede'] },
-    pregunta: { type: 'string', description: 'Si accion=preguntar: una sola pregunta clara, sin tecnicismos.' },
+    pregunta: { type: 'string', description: 'Si accion=preguntar: una sola pregunta clara, sin tecnicismos, dirigida al cliente de tú ("¿quieres…?"). Nunca hables de "el cliente" en tercera persona ni menciones claves internas (a21, nombres de archivo).' },
     secciones: { type: 'object', description: `Solo las secciones que cambian, cada una COMPLETA como debe quedar. Claves posibles: ${SECCIONES.join(', ')}.` },
     paleta: { type: 'object', description: 'Solo si pide cambiar colores: claves de la paleta actual que cambian, con su hex nuevo.' },
     portada_foto: { type: 'string', description: 'Clave de la foto que debe abrir la página, si lo pide.' },
