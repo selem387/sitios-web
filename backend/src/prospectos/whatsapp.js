@@ -76,6 +76,7 @@ export async function pasadaWhatsapp({ max = 5 } = {}) {
       await pdb.q(`INSERT INTO prospeccion.wa_mensajes (negocio_id, de, texto, externo) VALUES ($1,'plantilla',$2,$3)`, [v.negocio_id, v.detalle?.texto || '', r.id || null]);
       await pdb.actualizar(v.negocio_id, { revision_estado: 'whatsapp_enviado', estado: 'contactado' });
       hechos.push(v.negocio_id);
+      import('./ghl_embudo.js').then((g) => g.sincronizarUno(v.negocio_id)).catch(() => {});
     } catch (err) {
       console.error('[whatsapp] plantilla', v.negocio_id, err.message);
       await pdb.q(`UPDATE prospeccion.envios SET estado='error', detalle = detalle || $2::jsonb WHERE id=$1`, [v.id, JSON.stringify({ error: err.message.slice(0, 300) })]);
@@ -169,6 +170,9 @@ export const BASE = {
   },
   actualizar: (id, campos) => pdb.actualizar(id, campos),
   platica,
+  async hayPrimero(negocioId) {
+    return (await pdb.q(`SELECT 1 FROM prospeccion.wa_mensajes WHERE negocio_id=$1 AND de IN ('plantilla','operadora','ari') LIMIT 1`, [negocioId])).rows.length > 0;
+  },
 };
 
 /**
@@ -189,6 +193,12 @@ export async function entrante(cuerpo, deps) {
     const n = await db.buscar(s.a);
     if (!n) return { atiende: false, operador: true };
     if (await db.esPropio(s.ids)) return { atiende: true, propio: true };
+    // Primer mensaje mandado a mano desde WhatsApp Business (página /arranque): lleva la liga de sus propuestas y es el
+    // primero de la plática. No es una toma de control: Ari sigue atendiendo lo que conteste.
+    if (s.texto.includes(`/p/${n.folio}`) && db.hayPrimero && !(await db.hayPrimero(n.id))) {
+      await db.guardar(n.id, 'plantilla', s.texto, s.ids[0] || null);
+      return { atiende: true, operador: true, primero: true };
+    }
     const nuevo = await db.guardar(n.id, 'operadora', s.texto, s.ids[0] || null);
     if (nuevo && !n.wa_humano) {
       await db.actualizar(n.id, { wa_humano: true, wa_humano_motivo: 'operador_app' });
@@ -203,6 +213,7 @@ export async function entrante(cuerpo, deps) {
   if (!n) return { atiende: false };
   if (!(await db.guardar(n.id, 'prospecto', m.texto, m.id))) return { atiende: true, repetido: true };
   await db.actualizar(n.id, { ultimo_entrante: new Date() });
+  if (!deps.db) import('./ghl_embudo.js').then((g) => g.sincronizarUno(n.id)).catch(() => {});
   segundoPlano(async () => {
     if (n.wa_humano) return avisar(n, [`💬 *${n.nombre}*: ${m.texto}`, '(La conversación la llevas tú: contesta a este mensaje o escríbele desde WhatsApp Business.)']);
     const c = await clasificar({ plat: await db.platica(n.id), texto: m.texto });

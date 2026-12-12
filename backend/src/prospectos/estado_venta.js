@@ -35,6 +35,11 @@ export async function estadoVenta() {
   // Resultado de las pruebas (sin nombres ni folios): veredicto, cuántas propuestas pasaron y los motivos de las que no.
   out.revision_auto.lote = await import('./revision_auto.js').then((A) => { const l = A.loteConfigurado(); return l ? A.resumenLote(l.nombre).then((r) => ({ ...r, limite: l.limite })) : null; }).catch(() => null);
   out.revision_auto.prueba = (await pdb.q(`SELECT veredicto, buenas, total, motivos, ms, creado FROM prospeccion.revision_auto WHERE prueba ORDER BY creado DESC LIMIT 20`).catch(() => ({ rows: [] }))).rows;
+  // Arranque de ventas (arranque.js): embudo en conteos, tandas y el reflejo en GoHighLevel.
+  const A = await import('./arranque.js');
+  out.embudo = await A.embudo().then(({ filas, ...r }) => r).catch((e) => ({ error: String(e.message).slice(0, 120) }));
+  out.tandas = await A.ajuste('tandas', {}).then((t) => ({ ...A.TANDAS_DEF, ...t })).catch(() => null);
+  out.ghl_embudo = await import('./ghl_embudo.js').then((g) => g.estadoGhl()).catch((e) => ({ error: String(e.message).slice(0, 120) }));
   out.envios = (await pdb.q(`SELECT canal, estado, count(*)::int n FROM prospeccion.envios GROUP BY 1,2 ORDER BY 1,2`).catch(() => ({ rows: [] }))).rows;
   return out;
 }

@@ -172,6 +172,7 @@ export async function procesarPagoProspecto(ev, { avisar, enviar = enviarTexto }
   if (n.pago_estado === 'pagado') return { ok: true, repetido: true };
   await migrarWhatsapp();
   await pdb.actualizar(n.id, { pago_estado: 'pagado', estado: 'cliente' });
+  import('./ghl_embudo.js').then((g) => g.sincronizarUno(n.id)).catch(() => {});
   await enviar(n, '¡Recibimos tu pago! ✅ Muchas gracias. En un momento te escribimos para dejar tu página publicada con tu dominio y arrancar tus publicaciones.').catch((err) => console.error('[vendedora] gracias', err.message));
   if (avisar) await avisar(n, [`🎉 *${n.nombre}* PAGÓ: $${Math.round((s.amount_total || 0) / 100).toLocaleString('es-MX')} · dominio ${n.dominio_elegido || '(por elegir)'} · publicaciones ${FRECUENCIAS[n.frecuencia]?.nombre || n.frecuencia || '?'}.`, 'Falta publicar su página con la propuesta que eligió y conectar sus redes al publicador.']).catch(() => {});
   return { ok: true };
