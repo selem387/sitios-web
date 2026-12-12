@@ -5,6 +5,8 @@
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const limpio = (s) => String(s ?? '').replace(/\s+/g, ' ').trim();
 const corta = (s, n) => { const t = limpio(s); if (t.length <= n) return t; const c = t.slice(0, n - 1); return `${c.slice(0, Math.max(c.lastIndexOf(' '), n - 20))}…`; };
+import { preguntasDeDatos } from '../generador/datos_ia.js';
+
 const abs = (u, base) => { try { return u ? new URL(u, base).href : null; } catch { return null; } };
 
 /** Frase para Google y para la tarjeta al compartir: qué es, dónde y por qué (≤ 155 caracteres). */
@@ -23,8 +25,36 @@ export function contenidoSeo(brief = {}) {
     descripcion_meta: descripcionMeta(brief),
     llms_resumen: corta([descripcionMeta(brief), limpio(brief.confianza?.historia_corta)].filter(Boolean).join(' '), 400),
     servicios: { items: (brief.oferta?.items || []).filter((i) => i?.nombre).slice(0, 20).map((i) => ({ titulo: limpio(i.nombre), texto: limpio(i.descripcion_corta || i.para_quien || '') })) },
-    faq: (brief.faq || []).filter((f) => f?.pregunta && f?.respuesta).slice(0, 15).map((f) => ({ pregunta: limpio(f.pregunta), respuesta: limpio(f.respuesta) })),
+    faq: preguntasFrecuentes(brief),
   };
+}
+
+/** Preguntas del brief + las que se responden con sus datos (horario, dirección, entregas, contacto). Sin datos, ninguna. */
+export function preguntasFrecuentes(brief = {}) {
+  const propias = (brief.faq || []).filter((f) => f?.pregunta && f?.respuesta).slice(0, 15).map((f) => ({ pregunta: limpio(f.pregunta), respuesta: limpio(f.respuesta) }));
+  return [...propias, ...preguntasDeDatos(brief, propias)].slice(0, 15);
+}
+
+const CSS_PF = `.pf-std{background:var(--bg,#fff);color:var(--fg,#1a1a1a);font-family:var(--fc,inherit);padding:clamp(48px,7vw,88px) 0;position:relative;z-index:30}
+.pf-std,.pf-std *{text-align:left!important;box-sizing:border-box}.pf-std .pf-w{width:min(1000px,100% - 40px);margin:0 auto}
+.pf-std h2{font-family:var(--ft,inherit)!important;font-size:clamp(26px,3.4vw,38px)!important;line-height:1.15!important;margin:0 0 28px!important;letter-spacing:normal!important;text-transform:none!important;max-width:none!important;animation:none!important;transform:none!important;opacity:1!important}
+.pf-std dl{display:grid;gap:0;margin:0;border-top:1px solid color-mix(in srgb,var(--fg,#111) 14%,transparent)}
+.pf-std .pf-i{padding:18px 0;border-bottom:1px solid color-mix(in srgb,var(--fg,#111) 14%,transparent);display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.4fr);gap:8px 32px}
+@media(max-width:700px){.pf-std .pf-i{grid-template-columns:1fr}}
+.pf-std dt{font-weight:700;font-size:17px;line-height:1.4;margin:0}.pf-std dd{margin:0;font-size:16px;line-height:1.6;opacity:.88}`;
+
+/**
+ * Sección corta "Preguntas frecuentes" antes del pie, visible y sin JavaScript, con las mismas preguntas del JSON-LD.
+ * No se agrega si la opción de diseño ya trae la suya o si no hay ninguna pregunta con datos reales.
+ */
+export function conPreguntas(html, brief = {}) {
+  if (/\sid="(faq|preguntas)"/.test(html)) return html;
+  const fq = preguntasFrecuentes(brief);
+  if (!fq.length) return html;
+  const sec = `<section class="pf-std" id="preguntas" aria-labelledby="pf-titulo"><style>${CSS_PF}</style><div class="pf-w"><h2 id="pf-titulo">Preguntas frecuentes</h2><dl>${fq.map((f) => `<div class="pf-i"><dt>${esc(f.pregunta)}</dt><dd>${esc(f.respuesta)}</dd></div>`).join('')}</dl></div></section>`;
+  const pie = html.lastIndexOf('<footer class="pie-std"');
+  const i = pie >= 0 ? pie : html.lastIndexOf('</body>');
+  return i < 0 ? html + sec : html.slice(0, i) + sec + html.slice(i);
 }
 
 /**
