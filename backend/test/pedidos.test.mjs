@@ -64,7 +64,7 @@ test('referencias en texto libre: folio y número de propuesta', () => {
 
 test('Telegram: liga el negocio por folio y, si no lo dice, al único en revisión', async () => {
   const conFolio = falsa((sql) => (/folio = ANY/.test(sql) ? [n] : []));
-  await registrarPedidoTelegram({ texto: 'ab12cd propuesta 3: logo más grande', operadora: 'telegram:Yesica', dominio: 'timewins.site' }, { q: conFolio.q });
+  await registrarPedidoTelegram({ texto: 'ab12cd propuesta 3: logo más grande', operadora: 'telegram:Jessica', dominio: 'timewins.site' }, { q: conFolio.q });
   let p = conFolio.insert().params;
   assert.ok(p.includes('telegram') && p.includes('ab12cd') && p.includes('AG') && p.includes('restaurante') && p.includes('sin_editar'));
 

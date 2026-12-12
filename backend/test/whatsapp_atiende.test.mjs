@@ -24,15 +24,15 @@ function escenario({ negocio = { id: 7, nombre: 'Tacos Don Pepe', folio: 'F7', w
     avisar: async (n, l) => { r.avisos.push(l.join('\n')); },
     enviar: async (n, t) => { r.enviados.push(t); },
     clasificar: async (x) => { r.clasificados.push(x); return { tema, motivo: tema === 'otro' ? 'pregunta por un pedido' : 'habla de su página' }; },
-    operadora: async () => 'Yesica',
+    operadora: async () => 'Jessica',
     segundoPlano: (f) => r.trabajos.push(f()),
   };
   return { r, deps, negocio, listo: () => Promise.all(r.trabajos) };
 }
 
 test('lee el mensaje que el equipo manda desde WhatsApp Business (eco de YCloud), directo o reenviado por n8n', () => {
-  const ev = ecoYC('9991234567', 'Hola, soy Yesica');
-  assert.deepEqual(leerSaliente(ev), { a: '9991234567', texto: 'Hola, soy Yesica', ids: ['wamid.S1', 'yc2'] });
+  const ev = ecoYC('9991234567', 'Hola, soy Jessica');
+  assert.deepEqual(leerSaliente(ev), { a: '9991234567', texto: 'Hola, soy Jessica', ids: ['wamid.S1', 'yc2'] });
   assert.equal(leerSaliente({ body: ev }).a, '9991234567');
   assert.equal(leerSaliente([{ body: ev }]).a, '9991234567');
   assert.equal(leerSaliente(ecoYC('9991234567', 'x', 'whatsapp.smb.message.created')).a, '9991234567');
@@ -58,8 +58,8 @@ test('mensaje que no es de la página: lo pasa al equipo de Intiviso, avisa a la
   assert.deepEqual(await entrante(entranteYC('9991234567', '¿Ya está mi pedido de lonas?'), deps), { atiende: true });
   await listo();
   assert.equal(r.atendidos.length, 0);
-  assert.deepEqual(r.enviados, [textoPasoAEquipo('Yesica')]);
-  assert.match(r.enviados[0], /Yesica, del equipo de Intiviso/);
+  assert.deepEqual(r.enviados, [textoPasoAEquipo('Jessica')]);
+  assert.match(r.enviados[0], /Jessica, del equipo de Intiviso/);
   assert.equal(negocio.wa_humano, true);
   assert.equal(negocio.wa_humano_motivo, 'no_es_pagina');
   assert.match(r.avisos[0], /no es de su página: ¿Ya está mi pedido de lonas\?/);
@@ -75,7 +75,7 @@ test('mensaje que no es de la página: lo pasa al equipo de Intiviso, avisa a la
 
 test('si alguien del equipo escribe desde WhatsApp Business, Ari se apaga en esa conversación', async () => {
   const { r, deps, negocio, listo } = escenario();
-  assert.deepEqual(await entrante(ecoYC('9991234567', 'Hola, soy Yesica, ¿te llamo?'), deps), { atiende: true, operador: true });
+  assert.deepEqual(await entrante(ecoYC('9991234567', 'Hola, soy Jessica, ¿te llamo?'), deps), { atiende: true, operador: true });
   await listo();
   assert.equal(negocio.wa_humano, true);
   assert.equal(negocio.wa_humano_motivo, 'operador_app');

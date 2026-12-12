@@ -205,7 +205,8 @@ export async function entrante(cuerpo, deps) {
     const c = await clasificar({ plat: await db.platica(n.id), texto: m.texto });
     if (c.tema === 'otro') {
       await db.actualizar(n.id, { wa_humano: true, wa_humano_motivo: 'no_es_pagina' });
-      const aviso = textoPasoAEquipo(await operadora(n).catch(() => ''));
+      const nom = await operadora(n).catch(() => '');
+      const aviso = textoPasoAEquipo(nom === 'el equipo' ? '' : nom);
       let enviado = true;
       try { await enviar(n, aviso, { de: 'ari' }); } catch (err) { enviado = false; console.error('[whatsapp] paso a equipo', err.message); }
       return avisar(n, [`📨 *${n.nombre}* escribió algo que no es de su página: ${m.texto}`,

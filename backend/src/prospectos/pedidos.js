@@ -1,5 +1,5 @@
 // Registro de los pedidos de la operadora (12-dic-2026, decisión de Sebastián; Claude Doc "Circuito de mejora: pedidos
-// de Jessica → generador y revisión"). Cada cambio que la operadora (hoy Yesica, de Intiviso) pide sobre una propuesta
+// de Jessica → generador y revisión"). Cada cambio que la operadora (hoy Jessica, de Intiviso) pide sobre una propuesta
 // queda en prospeccion.pedidos_operadora con el sitio (folio), la plantilla (letra) y el giro, para después separar
 // lo que es un detalle de ese negocio de lo que hay que arreglar en el generador y en la revisión automática.
 // Entra por dos canales: el chat de websites.timewins.ai (herramienta editar_propuesta) y el bot de Telegram de
