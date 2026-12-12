@@ -113,6 +113,7 @@ export async function interpretarImagenCambio(url, { texto = '', mismoMensaje = 
 - Etapa: la página ya existe, así que una captura de pantalla de una página web (barra del navegador, menú, botones, textos de la página, marcas o flechas encima) casi siempre es para SEÑALAR un cambio, no para publicarla.
 - Texto del mismo mensaje: si dice "cambia esto", "aquí", "donde dice", "lo que encerré", "así no", "quiero que se vea como esta", es captura o referencia. Si dice "pon esta foto", "agrega esta", "usa esta en…", "cambia la foto por esta", es foto.
 - Lo que se ve: una fotografía real (personas, lugar, producto) sin interfaz es foto; un pantallazo es captura_pagina si es su página (su nombre/logo/textos) o referencia_diseno si es otra; una nota, mensaje o documento con un texto que quiere en su página es texto_nuevo.
+- Si el texto dice que esas imágenes van en la página ("donde deben ir estas imágenes", "crea una sección con estas fotos", "agrega estas", "pon estas en…"), son FOTOS PARA PUBLICAR (uso=foto), aunque traigan textos, logos, mapas o paneles encima: son material del cliente.
 - Si de verdad no se puede saber, uso = duda.
 Transcribe TODO el texto visible de la imagen, letra por letra (sin corregir), en el orden en que se lee.`,
       contenido: [

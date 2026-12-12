@@ -66,3 +66,10 @@ test('editor: detecta la misma pregunta ya contestada', async () => {
   assert.equal(preguntaRepetida(q, [{ texto: 'crea Espacios' }, { texto: `(Ari preguntó: ${q})` }, { texto: 'sí' }]), true);
   assert.equal(preguntaRepetida('¿La quieres arriba o abajo de Servicios?', [{ texto: `(Ari preguntó: ${q})` }]), false);
 });
+
+test('pideUsarImagenes: "crear la sección de espacios donde deben ir estas imágenes"', async () => {
+  const { pideUsarImagenes } = await import('../src/entrevista/propuestas_cambios.js');
+  assert.equal(pideUsarImagenes('debes crear como nueva la seccion de espacios donde deben de ir estas imagenes'), true);
+  assert.equal(pideUsarImagenes('agrega estas fotos a la galería'), true);
+  assert.equal(pideUsarImagenes('cambia esto que encerré'), false);
+});
