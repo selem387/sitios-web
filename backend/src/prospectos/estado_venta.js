@@ -1,0 +1,32 @@
+// Estado de la venta de páginas de Intiviso (12-dic-2026): solo conteos y sí/no, sin datos de prospectos ni llaves.
+import * as pdb from './db.js';
+
+const n = async (sql) => { try { return (await pdb.q(sql)).rows[0]; } catch (e) { return { error: String(e.message).slice(0, 120) }; } };
+
+export async function estadoVenta() {
+  const [{ revisionActivo }, { resultadoConfiguracion }, { resultadoStripe }, { whatsappActivo }] = await Promise.all([
+    import('./telegram_revision.js'), import('./ycloud_config.js'), import('./stripe_config.js'), import('./whatsapp.js')]);
+  const yc = resultadoConfiguracion();
+  const out = {
+    cuando: new Date().toISOString(),
+    variables: {
+      ycloud: Boolean(process.env.YCLOUD_API_KEY), stripe_llave: Boolean(process.env.STRIPE_SECRET_KEY), stripe_firma: Boolean(process.env.STRIPE_WEBHOOK_SECRET),
+      telegram_revision: revisionActivo(), ghl_correos: Boolean(process.env.GHL_PIT_PROSPECTOS && process.env.GHL_LOCATION_ID_PROSPECTOS),
+      clave_webhook: Boolean(process.env.PROSPECCION_WEBHOOK_CLAVE), base_prospectos: pdb.activo(), operadora_inicio: process.env.PROSPECCION_OPERADORA_INICIO !== '0',
+    },
+    whatsapp: { activo: whatsappActivo(), plantilla: yc.plantilla_estado, webhook_ycloud: yc.webhook?.estado || null, webhook_viejo: yc.webhook_viejo?.estado || null },
+    stripe: resultadoStripe(),
+  };
+  if (!pdb.activo()) return out;
+  out.revision_correo = await n(`SELECT count(*) FILTER (WHERE revision_estado='en_revision')::int en_revision,
+      count(*) FILTER (WHERE revision_correo IS NOT NULL)::int correos_mandados, max(revision_correo) ultimo_correo,
+      count(*) FILTER (WHERE revision_estado='fallo')::int fallos, count(*) FILTER (WHERE revision_estado='descartado')::int descartados,
+      count(*) FILTER (WHERE NOT baja AND revision_correo IS NULL AND coalesce(revision_estado,'') NOT IN ('descartado','fallo'))::int por_revisar
+    FROM prospeccion.negocios`);
+  out.telegram = {
+    ...(await n(`SELECT count(*)::int operadoras_ligadas FROM prospeccion.operadoras_tg`)),
+    ...(await n(`SELECT count(*)::int avisos, count(*) FILTER (WHERE coalesce(enviados,0) > 0)::int avisos_entregados, max(creado) ultimo_aviso FROM prospeccion.avisos_operadora`)),
+  };
+  out.envios = (await pdb.q(`SELECT canal, estado, count(*)::int n FROM prospeccion.envios GROUP BY 1,2 ORDER BY 1,2`).catch(() => ({ rows: [] }))).rows;
+  return out;
+}
