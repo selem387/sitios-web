@@ -29,10 +29,12 @@ export function contenidoSeo(brief = {}) {
   };
 }
 
-/** Preguntas del brief + las que se responden con sus datos (horario, dirección, entregas, contacto). Sin datos, ninguna. */
+/** Preguntas del brief + las que se responden con sus datos (horario, dirección, entregas, contacto). Menos de dos: ninguna. */
 export function preguntasFrecuentes(brief = {}) {
   const propias = (brief.faq || []).filter((f) => f?.pregunta && f?.respuesta).slice(0, 15).map((f) => ({ pregunta: limpio(f.pregunta), respuesta: limpio(f.respuesta) }));
-  return [...propias, ...preguntasDeDatos(brief, propias)].slice(0, 15);
+  const todas = [...propias, ...preguntasDeDatos(brief, propias)].slice(0, 15);
+  // Una sola pregunta se ve pobre y repite el contacto del pie: con menos de dos no sale la sección ni el FAQPage.
+  return todas.length >= 2 ? todas : [];
 }
 
 const CSS_PF = `.pf-std{background:var(--bg,#fff);color:var(--fg,#1a1a1a);font-family:var(--fc,inherit);padding:clamp(48px,7vw,88px) 0;position:relative;z-index:30}
