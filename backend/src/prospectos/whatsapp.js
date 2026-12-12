@@ -12,11 +12,13 @@
 import crypto from 'node:crypto';
 import cron from 'node-cron';
 import * as pdb from './db.js';
+import { plantillaAprobada, refrescarPlantilla, PLANTILLA_NOMBRE } from './ycloud_config.js';
 
 const API = () => (process.env.YCLOUD_API_URL || 'https://api.ycloud.com/v2').replace(/\/$/, '');
 const KEY = () => process.env.YCLOUD_API_KEY || '';
 const FROM = () => `+${String(process.env.YCLOUD_FROM || '525535753914').replace(/\D/g, '')}`;
-const PLANTILLA = () => process.env.YCLOUD_PLANTILLA_PRIMER_MENSAJE || '';
+// Sin la variable, usa la plantilla que el servidor creó en YCloud (ycloud_config.js), solo cuando Meta ya la aprobó.
+const PLANTILLA = () => process.env.YCLOUD_PLANTILLA_PRIMER_MENSAJE || (plantillaAprobada() ? PLANTILLA_NOMBRE : '');
 export const whatsappActivo = () => Boolean(KEY() && PLANTILLA());
 
 /** Últimos 10 dígitos (México; WhatsApp a veces manda 521…). */
@@ -61,6 +63,7 @@ export async function enviarTexto(negocio, texto, { de = 'ari' } = {}) {
 
 /** Manda las plantillas pendientes (las que la operadora dejó en la fila). Una pasada. */
 export async function pasadaWhatsapp({ max = 5 } = {}) {
+  if (KEY() && !process.env.YCLOUD_PLANTILLA_PRIMER_MENSAJE && !plantillaAprobada()) await refrescarPlantilla().catch((e) => console.error('[whatsapp] plantilla', e.message));
   if (!whatsappActivo()) return { apagado: true };
   await migrarWhatsapp();
   const pend = (await pdb.q(`SELECT v.*, n.nombre FROM prospeccion.envios v JOIN prospeccion.negocios n ON n.id = v.negocio_id

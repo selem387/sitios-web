@@ -353,6 +353,9 @@ export function registerProspectosRoutes(app) {
     return c.json({ ok: true });
   });
   import('./whatsapp.js').then((m) => m.programarWhatsapp()).catch((e) => console.error('[whatsapp] cron', e.message));
+  // Configuración de YCloud (webhook a n8n y plantilla del primer mensaje) con la llave del servicio: corre al arrancar.
+  app.get('/prospectos/v1/whatsapp/ycloud', async (c) => c.json((await import('./ycloud_config.js')).resultadoConfiguracion()));
+  if (process.env.NODE_ENV !== 'test') setTimeout(() => import('./ycloud_config.js').then((m) => m.configurarYcloud()).catch((e) => console.error('[ycloud]', e.message)), 20000).unref?.();
   import('./telegram_revision.js').then((m) => m.iniciarRevision()).catch((e) => console.error('[revision]', e.message));
   // Revisión por operadora (11-dic-2026): manda el correo del siguiente prospecto (o el primero).
   app.post('/prospectos/v1/operadora/siguiente', async (c) => {
