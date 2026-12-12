@@ -276,8 +276,8 @@ export async function resumenLote(nombre) {
 }
 
 let loteCorriendo = null;
-/** Corre (o sigue) un lote: revisa, corrige y regenera de 2 prospectos a la vez. Registra cada uno en el log. */
-export function correrLote({ nombre, limite }, { paralelo = 2 } = {}) {
+/** Corre (o sigue) un lote: revisa, corrige y regenera 3 prospectos a la vez (PROSPECCION_LOTE_PARALELO). Registra cada uno en el log. */
+export function correrLote({ nombre, limite }, { paralelo = Math.max(1, Number(process.env.PROSPECCION_LOTE_PARALELO || 3)) } = {}) {
   if (loteCorriendo) return loteCorriendo;
   loteCorriendo = (async () => {
     await migrarLote();
@@ -296,14 +296,19 @@ export function correrLote({ nombre, limite }, { paralelo = 2 } = {}) {
         await pdb.q(`INSERT INTO prospeccion.revision_lote (nombre, negocio_id, folio, error, ms) VALUES ($1,$2,$3,$4,$5) ON CONFLICT DO NOTHING`, [nombre, n.id, n.folio, String(err.message || err).slice(0, 500), Date.now() - t0]).catch(() => {});
       }
     };
-    for (;;) {
-      const hechos = (await pdb.q(`SELECT count(*)::int n FROM prospeccion.revision_lote WHERE nombre=$1`, [nombre])).rows[0].n;
-      if (hechos >= limite) break;
-      const ns = await siguientesDelLote(nombre, Math.min(paralelo, limite - hechos), excluir);
-      if (!ns.length) break;
-      ns.forEach((n) => excluir.add(n.id));
-      await Promise.all(ns.map(uno));
-    }
+    // Cada trabajador toma el siguiente en cuanto termina (una regeneración lenta no detiene a los demás).
+    let enCurso = 0;
+    const trabajador = async () => {
+      for (;;) {
+        const hechos = (await pdb.q(`SELECT count(*)::int n FROM prospeccion.revision_lote WHERE nombre=$1`, [nombre])).rows[0].n;
+        if (hechos + enCurso >= limite) return;
+        const [n] = await siguientesDelLote(nombre, 1, excluir);
+        if (!n) return;
+        excluir.add(n.id); enCurso++;
+        try { await uno(n); } finally { enCurso--; }
+      }
+    };
+    await Promise.all(Array.from({ length: paralelo }, trabajador));
     const r = await resumenLote(nombre);
     console.log(`[revision lote] ${nombre} terminado ${JSON.stringify(r)}`);
     return r;
