@@ -11,7 +11,7 @@ import { reLigaPropuesta } from './opciones/letras.js';
 // (12-nov-2026: se medía a media animación y salían falsos "título desalineado" y "desborde horizontal", y capturas en blanco).
 // El crédito de las imágenes ilustrativas (12px, al pie) no se mide: hacía que TODAS las opciones salieran con
 // "texto chico" y se retuvieran (24-nov-2026, Intiviso Lab).
-const CSS_REVISION = '.etq,.wa,.credito-ilus{display:none!important}*,*::before,*::after{animation-duration:0s!important;animation-delay:0s!important;transition-duration:0s!important;transition-delay:0s!important}'
+export const CSS_REVISION = '.etq,.wa,.credito-ilus{display:none!important}*,*::before,*::after{animation-duration:0s!important;animation-delay:0s!important;transition-duration:0s!important;transition-delay:0s!important}'
   // Cada opción declara en su carpeta (opcion.js, cssRevision) cómo se mide quieta y completa.
   + OPCIONES.map((o) => o.cssRevision || '').join('');
 
@@ -25,7 +25,7 @@ export async function captura(url, { ancho = 1366, selector = null } = {}) {
 }
 
 /** Comprobaciones objetivas con código (servicio render): fotos deformadas/rotas/repetidas, desbordes, encimados, letras. */
-async function objetivas(url) {
+export async function objetivas(url) {
   if (!config.renderUrl || !url) return null;
   const r = await fetch(`${config.renderUrl}/v1/revisar`, {
     method: 'POST', headers: { 'content-type': 'application/json', 'x-api-key': config.renderApiKey },
