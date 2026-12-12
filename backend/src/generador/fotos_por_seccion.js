@@ -149,7 +149,7 @@ export function tipoColocado(clave, tipoIA, brief = {}) {
 }
 
 /** Lo que ve el chat: cada sección, si dijo que la tiene y cuántas fotos llegaron en ella. */
-export function estadoFotosPorSeccion(brief = {}) {
+export function estadoFotosPorSeccion(brief = {}, ahora = Date.now()) {
   const tiene = brief.fotos?.tiene || {};
   const sec = brief.fotos?.secciones || {};
   return {
@@ -158,13 +158,13 @@ export function estadoFotosPorSeccion(brief = {}) {
       tiene: typeof tiene[s.id] === 'boolean' ? tiene[s.id] : 'sin preguntar',
       recibidas: Object.values(sec).filter((x) => x === s.id).length,
     })),
-    pidiendo: pidiendoVigente(brief),
+    pidiendo: pidiendoVigente(brief, ahora),
   };
 }
 
 /** Línea para el prompt de la Ari de guion (bloque B6). */
-export function guiaFotosPorSeccion(brief = {}) {
-  const st = estadoFotosPorSeccion(brief);
+export function guiaFotosPorSeccion(brief = {}, ahora = Date.now()) {
+  const st = estadoFotosPorSeccion(brief, ahora);
   const lineas = st.secciones.map((s) => `- ${s.id}: "fotos de ${s.pide.replace(/^fotos de /, '')}" (en su página: ${s.en_su_pagina}) · tiene: ${s.tiene} · recibidas: ${s.recibidas}`);
   return `FOTOS POR SECCIÓN DE SU GIRO (en este orden):\n${lineas.join('\n')}\nPIDIENDO AHORA: ${st.pidiendo || '(ninguna)'}`;
 }

@@ -28,22 +28,34 @@ async function migrar() {
   if (listo) return;
   await pdb.migrar();
   await pdb.q(`CREATE TABLE IF NOT EXISTS prospeccion.operadoras_tg (chat_id bigint PRIMARY KEY, celular text NOT NULL, nombre text, creado timestamptz NOT NULL DEFAULT now())`);
+  await pdb.q(`ALTER TABLE prospeccion.negocios ADD COLUMN IF NOT EXISTS wa_humano_motivo text`);
+  await pdb.q(`CREATE TABLE IF NOT EXISTS prospeccion.avisos_operadora (id serial PRIMARY KEY, negocio_id int NOT NULL, texto text NOT NULL, enviados int NOT NULL DEFAULT 0, creado timestamptz NOT NULL DEFAULT now())`);
   await pdb.q(`CREATE TABLE IF NOT EXISTS prospeccion.tg_avisos (chat_id bigint NOT NULL, message_id bigint NOT NULL, negocio_id int NOT NULL, creado timestamptz NOT NULL DEFAULT now(), PRIMARY KEY (chat_id, message_id))`);
   listo = true;
 }
 
 /** Aviso a todas las operadoras ligadas. Cada aviso queda ligado al negocio para poder contestarle. */
+// 12-dic-2026: cada aviso queda guardado en prospeccion.avisos_operadora (con cuántos chats lo recibieron), para que no se
+// pierda si el bot está apagado o la operadora todavía no liga su chat.
 export async function avisarOperadora(n, lineas) {
-  if (!revisionActivo()) { console.log('[revision] (bot apagado)', n.folio, lineas.join(' | ').slice(0, 300)); return; }
-  await migrar();
-  const chats = (await pdb.q(`SELECT chat_id FROM prospeccion.operadoras_tg`)).rows;
   const texto = lineas.join('\n\n').slice(0, 3900);
+  let aviso = null;
+  try {
+    await migrar();
+    aviso = (await pdb.q(`INSERT INTO prospeccion.avisos_operadora (negocio_id, texto) VALUES ($1,$2) RETURNING id`, [n.id, texto])).rows[0]?.id;
+  } catch (err) { console.error('[revision] guardar aviso', err.message); }
+  if (!revisionActivo()) { console.log('[revision] (bot apagado)', n.folio, lineas.join(' | ').slice(0, 300)); return; }
+  const chats = (await pdb.q(`SELECT chat_id FROM prospeccion.operadoras_tg`)).rows;
+  if (!chats.length) console.log('[revision] (sin operadora ligada)', n.folio, texto.slice(0, 200));
+  let enviados = 0;
   for (const { chat_id } of chats) {
     try {
       const m = await tg('sendMessage', { chat_id, text: texto, disable_web_page_preview: true });
       await pdb.q(`INSERT INTO prospeccion.tg_avisos (chat_id, message_id, negocio_id) VALUES ($1,$2,$3) ON CONFLICT DO NOTHING`, [chat_id, m.message_id, n.id]);
+      enviados++;
     } catch (err) { console.error('[revision] aviso', err.message); }
   }
+  if (aviso && enviados) await pdb.q(`UPDATE prospeccion.avisos_operadora SET enviados=$2 WHERE id=$1`, [aviso, enviados]).catch(() => {});
 }
 
 /** Update de Telegram. `enviar(negocio, texto)` manda por WhatsApp al prospecto. */
@@ -75,13 +87,13 @@ export async function atenderUpdate(u, { enviar }) {
   if (!a) return tg('sendMessage', { chat_id: chat, text: 'No encontré de qué negocio es ese aviso.' });
   const n = await pdb.porId(a.negocio_id);
   if (/^\/ari\b/i.test(texto)) {
-    await pdb.actualizar(n.id, { wa_humano: false });
+    await pdb.actualizar(n.id, { wa_humano: false, wa_humano_motivo: null });
     return tg('sendMessage', { chat_id: chat, text: `Ari vuelve a contestarle a ${n.nombre}.` });
   }
   if (!texto) return tg('sendMessage', { chat_id: chat, text: 'Por ahora solo puedo pasarle texto.' });
   try {
     await enviar(n, texto, { de: 'operadora' });
-    await pdb.actualizar(n.id, { wa_humano: true });
+    await pdb.actualizar(n.id, { wa_humano: true, wa_humano_motivo: 'operadora_telegram' });
     return tg('sendMessage', { chat_id: chat, text: `Enviado a ${n.nombre} ✅ Ari ya no le contesta; para que retome, contesta /ari a un aviso de este negocio.` });
   } catch (err) {
     return tg('sendMessage', { chat_id: chat, text: `No se pudo enviar: ${err.message.slice(0, 200)}${/24|window|session/i.test(err.message) ? ' (pasaron más de 24 horas desde su último mensaje: WhatsApp solo deja escribir con plantilla).' : ''}` });
