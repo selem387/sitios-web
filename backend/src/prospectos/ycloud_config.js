@@ -88,13 +88,39 @@ export async function configurarPlantilla({ fetchFn } = {}) {
 }
 
 let resultado = { corrido: false };
+// Webhook viejo de Intiviso hacia el n8n de timewins. Sebastián pidió pausarlo (12 dic 2026) para que
+// un prospecto no reciba respuestas dobles. Solo se pausa, nunca se borra, y solo si el nuevo ya está activo.
+export const WEBHOOK_VIEJO = { id: '6b1c854140fe2d23724a1e98', host: 'timewins-n8n.x6jqxs.easypanel.host' };
+
+export async function pausarWebhookViejo({ fetchFn } = {}) {
+  const g = await yc('GET', `/webhookEndpoints/${WEBHOOK_VIEJO.id}`, null, { fetchFn });
+  if (g.status === 404) return { ok: true, id: WEBHOOK_VIEJO.id, no_existe: true };
+  if (!g.ok) return { ok: false, id: WEBHOOK_VIEJO.id, error: `leer ${g.status}: ${corto(g.j?.error?.message || JSON.stringify(g.j))}` };
+  let host = '';
+  try { host = new URL(g.j.url).host; } catch { /* url rara: no se toca */ }
+  if (host !== WEBHOOK_VIEJO.host) return { ok: false, id: WEBHOOK_VIEJO.id, error: 'la url ya no es la de timewins; no se tocó' };
+  if (g.j.status && g.j.status !== 'active') return { ok: true, id: WEBHOOK_VIEJO.id, ya_pausado: true, estado: g.j.status };
+  let ultimo = null;
+  for (const status of ['disabled', 'inactive']) {
+    const r = await yc('PATCH', `/webhookEndpoints/${WEBHOOK_VIEJO.id}`, { status }, { fetchFn });
+    if (r.ok) return { ok: true, id: WEBHOOK_VIEJO.id, pausado: true, estado: r.j?.status || status };
+    ultimo = r;
+    if (r.status !== 400) break;
+  }
+  return { ok: false, id: WEBHOOK_VIEJO.id, error: `pausar ${ultimo.status}: ${corto(ultimo.j?.error?.message || JSON.stringify(ultimo.j))}` };
+}
+
 export const resultadoConfiguracion = () => ({ ...resultado, plantilla_estado: plantilla.estado, plantilla_motivo: plantilla.motivo || null });
 
 export async function configurarYcloud({ fetchFn } = {}) {
   if (!KEY()) { resultado = { corrido: true, cuando: new Date().toISOString(), error: 'Falta YCLOUD_API_KEY en el servicio api' }; return resultado; }
   const webhook = await configurarWebhook({ fetchFn }).catch((e) => ({ ok: false, error: corto(e.message) }));
   const plant = await configurarPlantilla({ fetchFn }).catch((e) => ({ ok: false, error: corto(e.message) }));
-  resultado = { corrido: true, cuando: new Date().toISOString(), webhook, plantilla: plant };
+  const nuevoActivo = webhook.ok && (webhook.estado === 'active' || webhook.creado);
+  const viejo = nuevoActivo
+    ? await pausarWebhookViejo({ fetchFn }).catch((e) => ({ ok: false, error: corto(e.message) }))
+    : { ok: false, error: 'no se pausó porque el webhook nuevo no está activo' };
+  resultado = { corrido: true, cuando: new Date().toISOString(), webhook, plantilla: plant, webhook_viejo: viejo };
   console.log('[ycloud] configuración', JSON.stringify(resultado));
   return resultado;
 }
