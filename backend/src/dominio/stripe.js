@@ -53,6 +53,8 @@ export function crearCheckout({ compraId, dominio, centavos, email, exito, cance
   }, `checkout-${compraId}-${centavos}`);
 }
 
+/** Checkout Session con el cuerpo que se pase (lo usan los cobros que no son de dominio). */
+export const crearSesion = (cuerpo, idempotencia) => st('POST', '/checkout/sessions', cuerpo, idempotencia);
 export const obtenerCheckout = (id) => st('GET', `/checkout/sessions/${encodeURIComponent(id)}`);
 export const reembolsar = (paymentIntent, motivo = 'requested_by_customer') =>
   st('POST', '/refunds', { payment_intent: paymentIntent, reason: motivo }, `refund-${paymentIntent}`);

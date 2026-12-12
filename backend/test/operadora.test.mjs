@@ -62,3 +62,48 @@ test('lo que escribe un prospecto de la operadora llega al número de Intiviso',
   assert.equal(numeroWa({ operadora: 'intiviso.lab@gmail.com' }), '525535753914');
   assert.notEqual(numeroWa({}), '525535753914');
 });
+
+// ---- Etapa 2: WhatsApp, vendedora y pago ----
+const { vencimientoOferta, precioVigente, crearPago, esReferenciaProspecto, PRECIO_HOY, PRECIO_DESPUES } = await import('../src/prospectos/vendedora.js');
+const { leerEntrante, cuerpoPlantilla, diez } = await import('../src/prospectos/whatsapp.js');
+
+test('el precio de hoy vale hasta las 11 de la noche; después de las 8, hasta las 11 del día siguiente', () => {
+  // 15:00 en Mérida (21:00 UTC) → 23:00 Mérida del mismo día (05:00 UTC del día siguiente)
+  assert.equal(vencimientoOferta(new Date('2026-12-11T21:00:00Z')).toISOString(), '2026-12-12T05:00:00.000Z');
+  // 21:30 en Mérida (03:30 UTC del 12) → 23:00 Mérida del 12 (05:00 UTC del 13)
+  assert.equal(vencimientoOferta(new Date('2026-12-12T03:30:00Z')).toISOString(), '2026-12-13T05:00:00.000Z');
+  const n = { oferta_hasta: '2026-12-12T05:00:00Z' };
+  assert.equal(precioVigente(n, new Date('2026-12-12T04:59:00Z')), PRECIO_HOY);
+  assert.equal(precioVigente(n, new Date('2026-12-12T05:01:00Z')), PRECIO_DESPUES);
+});
+
+test('la liga de pago cobra la página hoy y la suscripción con 30 días gratis, en pesos', async () => {
+  let cuerpo;
+  const p = await crearPago({ id: 7, folio: 'ab12cd', nombre: 'La Trankera', dominio_elegido: 'latrankera.online', oferta_hasta: '2026-12-12T05:00:00Z' }, 'diario',
+    { crear: async (c) => { cuerpo = c; return { url: 'https://checkout.stripe.com/x', id: 'cs_1' }; }, ahora: new Date('2026-12-11T21:00:00Z') });
+  assert.equal(p.precio, 1290);
+  assert.equal(cuerpo.mode, 'subscription');
+  assert.equal(cuerpo.client_reference_id, 'pro_7');
+  assert.ok(esReferenciaProspecto(cuerpo.client_reference_id));
+  assert.equal(cuerpo.line_items[0].price_data.unit_amount, 129000);
+  assert.equal(cuerpo.line_items[0].price_data.recurring, undefined);
+  assert.deepEqual(cuerpo.line_items[1].price_data.recurring, { interval: 'month' });
+  assert.equal(cuerpo.line_items[1].price_data.unit_amount, 99000);
+  assert.equal(cuerpo.subscription_data.trial_period_days, 30);
+  assert.ok(cuerpo.line_items.every((l) => l.price_data.currency === 'mxn'));
+  const tarde = await crearPago({ id: 7, folio: 'ab12cd', nombre: 'X', oferta_hasta: '2026-12-12T05:00:00Z' }, 'tres', { crear: async () => ({}), ahora: new Date('2026-12-13T00:00:00Z') });
+  assert.equal(tarde.precio, 2190);
+  assert.equal(tarde.mensual, 590);
+});
+
+test('mensaje entrante de YCloud (directo o reenviado por n8n) y plantilla con sus 3 variables', () => {
+  const ev = { type: 'whatsapp.inbound_message.received', whatsappInboundMessage: { from: '+5219991234567', to: '+525535753914', type: 'text', text: { body: '¡Me encantó la 2!' }, wamid: 'wamid.X' } };
+  assert.deepEqual(leerEntrante(ev), { de: '9991234567', texto: '¡Me encantó la 2!', id: 'wamid.X', nombre: null });
+  assert.equal(leerEntrante({ body: ev }).texto, '¡Me encantó la 2!');
+  assert.equal(leerEntrante([{ body: ev }]).de, '9991234567');
+  assert.equal(leerEntrante({}), null);
+  assert.equal(diez('+52 1 999 123 4567'), '9991234567');
+  const c = cuerpoPlantilla('529991234567', { negocio: 'La Trankera', operadora: 'Yesica', liga: 'https://timewins.site/p/ab12cd' });
+  assert.equal(c.to, '+529991234567');
+  assert.deepEqual(c.template.components[0].parameters.map((x) => x.text), ['La Trankera', 'Yesica', 'https://timewins.site/p/ab12cd']);
+});

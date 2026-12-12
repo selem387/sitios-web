@@ -1,0 +1,92 @@
+// Bot de Telegram de la operadora: "Revision de Sitios Propuestos" (@revision_websites_bot), 11-dic-2026.
+// - La operadora abre el bot y comparte su número; si es uno de PROSPECCION_OPERADORAS_CEL (hoy el de Intiviso,
+//   525535753914) queda ligada y recibe aquí cada mensaje de sus prospectos por WhatsApp con lo que contestó Ari.
+// - Si contesta (responder) a uno de esos avisos, su texto le llega al prospecto por WhatsApp y Ari deja de contestar
+//   esa conversación. Respondiendo /ari a un aviso, Ari la retoma.
+// Variable: TELEGRAM_REVISION_TOKEN. Sin ella el bot queda apagado (los avisos solo se registran).
+import crypto from 'node:crypto';
+import { config } from '../config.js';
+import * as pdb from './db.js';
+
+const TOKEN = () => process.env.TELEGRAM_REVISION_TOKEN || '';
+const API = () => (process.env.TELEGRAM_API_URL || 'https://api.telegram.org').replace(/\/$/, '');
+export const SECRETO = () => (TOKEN() ? crypto.createHmac('sha256', TOKEN()).update('revision').digest('hex') : '');
+const CELULARES = () => String(process.env.PROSPECCION_OPERADORAS_CEL || '525535753914').split(',').map((x) => x.replace(/\D/g, '').slice(-10)).filter(Boolean);
+export const revisionActivo = () => Boolean(TOKEN());
+
+async function tg(metodo, cuerpo) {
+  const r = await fetch(`${API()}/bot${TOKEN()}/${metodo}`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(cuerpo), signal: AbortSignal.timeout(20000) });
+  const j = await r.json().catch(() => ({}));
+  if (!j.ok) throw new Error(`${metodo}: ${r.status} ${j.description || ''}`.trim());
+  return j.result;
+}
+
+let listo = false;
+async function migrar() {
+  if (listo) return;
+  await pdb.migrar();
+  await pdb.q(`CREATE TABLE IF NOT EXISTS prospeccion.operadoras_tg (chat_id bigint PRIMARY KEY, celular text NOT NULL, nombre text, creado timestamptz NOT NULL DEFAULT now())`);
+  await pdb.q(`CREATE TABLE IF NOT EXISTS prospeccion.tg_avisos (chat_id bigint NOT NULL, message_id bigint NOT NULL, negocio_id int NOT NULL, creado timestamptz NOT NULL DEFAULT now(), PRIMARY KEY (chat_id, message_id))`);
+  listo = true;
+}
+
+/** Aviso a todas las operadoras ligadas. Cada aviso queda ligado al negocio para poder contestarle. */
+export async function avisarOperadora(n, lineas) {
+  if (!revisionActivo()) { console.log('[revision] (bot apagado)', n.folio, lineas.join(' | ').slice(0, 300)); return; }
+  await migrar();
+  const chats = (await pdb.q(`SELECT chat_id FROM prospeccion.operadoras_tg`)).rows;
+  const texto = lineas.join('\n\n').slice(0, 3900);
+  for (const { chat_id } of chats) {
+    try {
+      const m = await tg('sendMessage', { chat_id, text: texto, disable_web_page_preview: true });
+      await pdb.q(`INSERT INTO prospeccion.tg_avisos (chat_id, message_id, negocio_id) VALUES ($1,$2,$3) ON CONFLICT DO NOTHING`, [chat_id, m.message_id, n.id]);
+    } catch (err) { console.error('[revision] aviso', err.message); }
+  }
+}
+
+/** Update de Telegram. `enviar(negocio, texto)` manda por WhatsApp al prospecto. */
+export async function atenderUpdate(u, { enviar }) {
+  await migrar();
+  const m = u?.message;
+  if (!m || m.chat?.type !== 'private') return;
+  const chat = m.chat.id;
+  const ligada = (await pdb.q(`SELECT 1 FROM prospeccion.operadoras_tg WHERE chat_id=$1`, [chat])).rows.length > 0;
+  if (m.contact) {
+    const cel = String(m.contact.phone_number || '').replace(/\D/g, '').slice(-10);
+    if (m.contact.user_id !== m.from?.id || !CELULARES().includes(cel)) return tg('sendMessage', { chat_id: chat, text: 'Este número no está dado de alta como operadora.', reply_markup: { remove_keyboard: true } });
+    await pdb.q(`INSERT INTO prospeccion.operadoras_tg (chat_id, celular, nombre) VALUES ($1,$2,$3) ON CONFLICT (chat_id) DO UPDATE SET celular=EXCLUDED.celular`, [chat, cel, m.from?.first_name || null]);
+    return tg('sendMessage', { chat_id: chat, text: 'Listo ✅ Aquí te van a llegar los mensajes de tus prospectos por WhatsApp y lo que les contesta Ari.\n\nPara escribirle tú a un prospecto, contesta (deslizando o "Responder") el aviso de ese negocio: tu texto le llega por WhatsApp y Ari deja de contestarle. Para que Ari retome, contesta /ari a un aviso de ese negocio.', reply_markup: { remove_keyboard: true } });
+  }
+  if (!ligada) {
+    return tg('sendMessage', { chat_id: chat, text: 'Hola 👋 Para recibir aquí los mensajes de tus prospectos, comparte tu número con el botón de abajo.',
+      reply_markup: { keyboard: [[{ text: 'Compartir mi número', request_contact: true }]], resize_keyboard: true, one_time_keyboard: true } });
+  }
+  const texto = String(m.text || '').trim();
+  const ref = m.reply_to_message?.message_id;
+  if (!ref) return tg('sendMessage', { chat_id: chat, text: 'Para escribirle a un prospecto, contesta (Responder) el aviso de ese negocio.' });
+  const a = (await pdb.q(`SELECT negocio_id FROM prospeccion.tg_avisos WHERE chat_id=$1 AND message_id=$2`, [chat, ref])).rows[0];
+  if (!a) return tg('sendMessage', { chat_id: chat, text: 'No encontré de qué negocio es ese aviso.' });
+  const n = await pdb.porId(a.negocio_id);
+  if (/^\/ari\b/i.test(texto)) {
+    await pdb.actualizar(n.id, { wa_humano: false });
+    return tg('sendMessage', { chat_id: chat, text: `Ari vuelve a contestarle a ${n.nombre}.` });
+  }
+  if (!texto) return tg('sendMessage', { chat_id: chat, text: 'Por ahora solo puedo pasarle texto.' });
+  try {
+    await enviar(n, texto, { de: 'operadora' });
+    await pdb.actualizar(n.id, { wa_humano: true });
+    return tg('sendMessage', { chat_id: chat, text: `Enviado a ${n.nombre} ✅ Ari ya no le contesta; para que retome, contesta /ari a un aviso de este negocio.` });
+  } catch (err) {
+    return tg('sendMessage', { chat_id: chat, text: `No se pudo enviar: ${err.message.slice(0, 200)}${/24|window|session/i.test(err.message) ? ' (pasaron más de 24 horas desde su último mensaje: WhatsApp solo deja escribir con plantilla).' : ''}` });
+  }
+}
+
+export async function iniciarRevision() {
+  if (!revisionActivo()) { console.log('[revision] sin TELEGRAM_REVISION_TOKEN: bot apagado'); return; }
+  try {
+    if (!/^https:\/\//.test(config.publicUrl)) throw new Error('PUBLIC_URL no es https');
+    await tg('setWebhook', { url: `${config.publicUrl}/telegram/revision/webhook`, secret_token: SECRETO(), allowed_updates: ['message'] });
+    await tg('setMyDescription', { description: 'Avisos de los prospectos de Intiviso por WhatsApp. Comparte tu número para recibirlos.' }).catch(() => {});
+    console.log('[revision] bot listo');
+  } catch (err) { console.error('[revision] inicio', err.message); }
+}
