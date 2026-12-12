@@ -60,7 +60,8 @@ export async function pipeline() {
     for (const s of p.stages || []) { const e = etapaPorNombre(s.name); if (e && !etapas[e]) etapas[e] = s.id; }
     v = { id: p.id, name: p.name, etapas };
   }
-  cachePipe = { t: Date.now(), v };
+  // Si no está, se vuelve a buscar al minuto (GHL puede tardar en listar uno recién creado).
+  cachePipe = { t: v ? Date.now() : Date.now() - 540000, v };
   return v;
 }
 
@@ -72,10 +73,12 @@ export async function crearPipeline({ llamar = api } = {}) {
   try {
     const j = await llamar('POST', '/opportunities/pipelines', { name: 'Venta de páginas web', locationId: LOC(), showInFunnel: true, showInPieChart: true,
       stages: ETAPAS.map((e, i) => ({ name: NOMBRES[e], position: i + 1, showInFunnel: true, showInPieChart: true })) }, 'v3');
-    creacion = { t: Date.now(), creado: true, id: j.pipeline?.id || j.id || null };
+    const id = j.pipeline?.id || j.id || null;
+    if (!id) { creacion = { t: Date.now(), error: `GHL respondió sin id: ${JSON.stringify(j).slice(0, 160)}` }; return false; }
+    creacion = { t: Date.now(), creado: true, id };
   } catch (err) {
     // Ya existe con ese nombre (otra réplica lo creó): basta con volver a leer.
-    if (/PIPELINE_DUPLICATE_NAME/.test(err.message)) creacion = { t: Date.now(), creado: true, ya_existia: true };
+    if (/PIPELINE_DUPLICATE_NAME/.test(err.message)) creacion = { t: Date.now(), creado: true, ya_existia: true, id: (err.message.match(/"id":"([^"]+)"/) || [])[1] || null };
     else { creacion = { t: Date.now(), error: err.message.slice(0, 200) }; return false; }
   }
   cachePipe = { t: 0, v: undefined };
@@ -154,7 +157,7 @@ export async function estadoGhl() {
   if (!out.token || !out.subcuenta) return out;
   try { const p = await pipeline(); out.pipeline = p ? { nombre: p.name, etapas: Object.keys(p.etapas) } : null; }
   catch (err) { out.pipeline_error = err.message.slice(0, 200); }
-  if (creacion) out.creacion_pipeline = creacion.error ? { error: creacion.error } : { creado: true };
+  if (creacion) out.creacion_pipeline = creacion.error ? { error: creacion.error } : { creado: true, ya_existia: Boolean(creacion.ya_existia), con_id: Boolean(creacion.id) };
   if (!out.pipeline) out.falta = `${creacion?.error ? 'GHL no dejó crearlo (¿falta el permiso pipelines.create en el token?). ' : ''}Crear en GHL el pipeline "Venta de páginas web" con etapas: ${ETAPAS.map((e) => NOMBRES[e]).join(', ')}. Mientras, solo van etiquetas.`;
   try {
     const w = await api('GET', `/workflows/?locationId=${LOC()}`);
