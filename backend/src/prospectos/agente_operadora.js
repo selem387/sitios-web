@@ -11,6 +11,7 @@ import { conversar, llamarAnthropic } from '../ari2/modelo.js';
 import * as pdb from './db.js';
 import { letraDe, ocultas } from './rutas.js';
 import { DOMINIOS } from './correos.js';
+import { filaPedido, registrarPedido } from './pedidos.js';
 import { textoWhatsApp, nombreOperadora, celularDe, ligaPropuestas, mandarSiguiente, migrarOperadora } from './operadora.js';
 
 export const SISTEMA_OPERADORA = `Eres la asistente de revisión de Intiviso. Hablas con la operadora (una persona del equipo, no con el negocio).
@@ -68,7 +69,7 @@ export async function editarHtml(archivo, pedido, { pedir = pedirJSON } = {}) {
       // Respaldo del original la primera vez que se toca.
       await fs.access(`${archivo}.orig`).catch(() => fs.writeFile(`${archivo}.orig`, html));
       await fs.writeFile(archivo, out);
-      return { ok: true, resumen: d.resumen || 'Listo.', ediciones: ediciones.length };
+      return { ok: true, resumen: d.resumen || 'Listo.', ediciones: ediciones.length, cambios: ediciones.map(({ buscar, reemplazar }) => ({ buscar, reemplazar })) };
     }
   }
   return { ok: false, motivo: `No se pudo aplicar: ${errores.slice(0, 3).join('; ')}` };
@@ -88,6 +89,8 @@ export function crearEjecutorOperadora(ctx) {
       if (!String(pedido || '').trim()) return { ok: false, motivo: 'Falta decir qué cambiar.' };
       const archivo = path.join(DIR_PROPUESTAS, n.token, `${letraDe(n, i)}.html`);
       const r = await (ctx.editar || editarHtml)(archivo, String(pedido));
+      // Registro de pedidos (12-dic-2026): con sitio, plantilla y giro, se haya podido aplicar o no.
+      await (ctx.registrar || registrarPedido)(filaPedido({ canal: 'chat', operadora: ctx.correo || null, n, brief: ctx.e?.brief, numero: i, pedido: String(pedido), r, dominio: dom() }));
       if (!r.ok) return r;
       await edb.evento(ctx.e.id, 'operadora_edito', { numero: i, pedido: String(pedido).slice(0, 500) }).catch(() => {});
       return { ok: true, numero: i, liga: `https://${dom()}/p/${n.folio}/${i}`, hecho: r.resumen };
@@ -158,7 +161,7 @@ export function crearEjecutorOperadora(ctx) {
 export const esOperadora = (e) => e?.metadata?.motor === 'operadora';
 
 /** Un turno de la operadora en la sesión de un prospecto. Misma forma de respuesta que procesarMensaje2. */
-export async function procesarOperadora({ usuario_id, texto, cuenta }, { llamar = llamarAnthropic, editar = null } = {}) {
+export async function procesarOperadora({ usuario_id, texto, cuenta }, { llamar = llamarAnthropic, editar = null, registrar = null } = {}) {
   await migrarOperadora();
   const e = (await edb.q(`SELECT * FROM entrevistas WHERE usuario_id=$1 AND estado <> 'cancelada' ORDER BY creado DESC LIMIT 1`, [usuario_id])).rows[0];
   if (!e) throw new Error('sesión no encontrada');
@@ -166,7 +169,7 @@ export async function procesarOperadora({ usuario_id, texto, cuenta }, { llamar 
   const correo = String(cuenta?.email || e.metadata?.operadora || '').toLowerCase();
   const t = String(texto || '').trim();
   if (t) await edb.insertarMensaje(e.id, { rol: 'cliente', contenido: t });
-  const ctx = { e, negocioId, correo, n: null, final: null, botonesFijos: null, editar };
+  const ctx = { e, negocioId, correo, n: null, final: null, botonesFijos: null, editar, registrar };
   const n = await pdb.porId(negocioId);
   const hist = (await edb.ultimosMensajes(e.id, 24)).map((m) => `${m.rol === 'cliente' ? 'OPERADORA' : 'TÚ'}: ${m.contenido || ''}`).join('\n');
   const estado = { negocio: n?.nombre, folio: n?.folio, revision: n?.revision_estado, whatsapp_generado: Boolean(n?.wa_texto), propuestas: (n?.opciones || []).length, ocultas: [...ocultas(n || {})] };
