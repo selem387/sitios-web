@@ -73,8 +73,13 @@ export function registerEntrevistaRoutes(app, wrap) {
     try { ev = verificarWebhook(crudo, c.req.header('stripe-signature')); }
     catch (err) { return c.json({ error: err.message }, 400); }
     try {
-      const esPagina = esReferenciaPagina(ev?.data?.object?.client_reference_id);
-      const r = await (esPagina ? procesarEventoPagina(ev) : procesarEventoStripe(ev));
+      const ref = ev?.data?.object?.client_reference_id;
+      const esPagina = esReferenciaPagina(ref);
+      // Prospectos de la operadora (pro_<id>, 11-dic-2026): página + dominio + suscripción de publicaciones.
+      const vend = /^pro_\d+$/.test(String(ref || '')) ? await import('../prospectos/vendedora.js') : null;
+      const r = vend
+        ? await vend.procesarPagoProspecto(ev, { avisar: (await import('../prospectos/telegram_revision.js')).avisarOperadora })
+        : await (esPagina ? procesarEventoPagina(ev) : procesarEventoStripe(ev));
       await registrarEventoStripe(ev);
       return c.json(r);
     }

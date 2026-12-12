@@ -333,6 +333,27 @@ export function registerProspectosRoutes(app) {
     if (!b.destino) return c.json(armarCorreo(n, Number(b.paso || 0), dominio));
     return c.json(await enviarCorreo(n, Number(b.paso || 0), dominio, { destino: b.destino }));
   });
+  // WhatsApp de Intiviso (etapa 2, 11-dic-2026): el workflow de n8n pregunta aquí antes de pasarle el mensaje a su Ari.
+  app.post('/prospectos/v1/whatsapp/entrante', async (c) => {
+    const clave = String(process.env.PROSPECCION_WEBHOOK_CLAVE || '');
+    const a = Buffer.from(String(c.req.header('x-clave') || '')), b = Buffer.from(clave);
+    if (!clave || a.length !== b.length || !crypto.timingSafeEqual(a, b)) return c.json({ error: 'no' }, 401);
+    const cuerpo = await c.req.json().catch(() => ({}));
+    const [{ entrante }, { atenderProspecto }, { avisarOperadora }] = await Promise.all([import('./whatsapp.js'), import('./vendedora.js'), import('./telegram_revision.js')]);
+    try { return c.json(await entrante(cuerpo, { atender: (n, t) => atenderProspecto(n, t), avisar: avisarOperadora })); }
+    catch (err) { console.error('[whatsapp] entrante', err.message); return c.json({ atiende: false, error: true }); }
+  });
+  app.post('/telegram/revision/webhook', async (c) => {
+    const { SECRETO, atenderUpdate } = await import('./telegram_revision.js');
+    const s = SECRETO();
+    if (!s || c.req.header('x-telegram-bot-api-secret-token') !== s) return c.json({ error: 'no' }, 401);
+    const u = await c.req.json().catch(() => null);
+    const { enviarTexto } = await import('./whatsapp.js');
+    atenderUpdate(u, { enviar: enviarTexto }).catch((err) => console.error('[revision] update', err.message));
+    return c.json({ ok: true });
+  });
+  import('./whatsapp.js').then((m) => m.programarWhatsapp()).catch((e) => console.error('[whatsapp] cron', e.message));
+  import('./telegram_revision.js').then((m) => m.iniciarRevision()).catch((e) => console.error('[revision]', e.message));
   // Revisión por operadora (11-dic-2026): manda el correo del siguiente prospecto (o el primero).
   app.post('/prospectos/v1/operadora/siguiente', async (c) => {
     if (!llave(c)) return c.json({ error: 'no' }, 401);
