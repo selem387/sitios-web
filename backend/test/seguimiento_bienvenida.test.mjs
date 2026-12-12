@@ -1,0 +1,136 @@
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import crypto from 'node:crypto';
+
+delete process.env.PROSPECCION_DATABASE_URL;
+process.env.PROSPECCION_WEBHOOK_CLAVE = 'clave-prueba';
+const auto = await import('../src/prospectos/automaticos.js');
+const seg = await import('../src/prospectos/seguimiento.js');
+const bien = await import('../src/prospectos/bienvenida.js');
+
+// Base falsa mínima: guarda config y responde a lo que preguntan estos módulos.
+function baseFalsa({ abrio = [], precio = [], negocio = null } = {}) {
+  const cfg = new Map(), sql = [];
+  const q = async (t, p = []) => {
+    sql.push([t, p]);
+    if (/INSERT INTO prospeccion.config/.test(t)) { cfg.set(p[0], p[1]); return { rows: [] }; }
+    if (/FROM prospeccion.config/.test(t)) return { rows: [...cfg].filter(([k]) => p[0].includes(k)).map(([clave, valor]) => ({ clave, valor })) };
+    if (/primera_vista/.test(t)) return { rows: abrio };
+    if (/oferta_hasta BETWEEN|oferta_hasta >/.test(t)) return { rows: precio };
+    if (/INSERT INTO prospeccion.envios/.test(t)) return { rows: [{ id: 1 }] };
+    if (/SELECT \* FROM prospeccion.negocios WHERE publicador_cliente_id/.test(t)) return { rows: negocio && p[0] === negocio.publicador_cliente_id ? [negocio] : [] };
+    if (/SELECT destino FROM prospeccion.envios/.test(t)) return { rows: [{ destino: '5219991234567' }] };
+    return { rows: [] };
+  };
+  return { q, cfg, sql };
+}
+
+test('los interruptores nacen apagados y solo cambian con cambiar()', async () => {
+  const b = baseFalsa();
+  assert.deepEqual(await auto.interruptores({ q: b.q, fresco: true }), { seguimiento: false, bienvenida: false });
+  await auto.cambiar('bienvenida', true, { q: b.q });
+  assert.equal((await auto.interruptores({ q: b.q, fresco: true })).bienvenida, true);
+  await assert.rejects(() => auto.cambiar('otro', true, { q: b.q }), /desconocido/);
+});
+
+test('seguimiento apagado solo lista, no manda nada', async () => {
+  const b = baseFalsa({ abrio: [{ id: 1, folio: 'abc1', nombre: 'Tacos Don Pepe', destino: '521999' }], precio: [{ id: 2, folio: 'xyz2', nombre: 'Estética Luz', destino: '521998' }] });
+  let mandados = 0;
+  const r = await seg.pasadaSeguimiento({ mandar: false, q: b.q, plantillaLista: async () => true, enviarPlantilla: async () => { mandados++; }, enviarTexto: async () => { mandados++; }, dominio: 'x.test', ahora: '2026-12-12T18:00:00Z' });
+  assert.equal(r.activo, false);
+  assert.equal(r.abrio.length, 1);
+  assert.equal(r.precio.length, 1);
+  assert.equal(mandados, 0);
+  assert.ok(!b.sql.some(([t]) => /INSERT INTO prospeccion.envios/.test(t)));
+});
+
+test('seguimiento encendido sin plantilla aprobada no manda la de "abrió"', async () => {
+  const b = baseFalsa({ abrio: [{ id: 1, folio: 'abc1', nombre: 'Tacos', destino: '521999' }] });
+  let mandados = 0;
+  const r = await seg.pasadaSeguimiento({ que: 'abrio', mandar: true, q: b.q, plantillaLista: async () => false, enviarPlantilla: async () => { mandados++; }, dominio: 'x.test', ahora: '2026-12-12T18:00:00Z' });
+  assert.equal(r.plantilla_aprobada, false);
+  assert.equal(mandados, 0);
+});
+
+test('seguimiento encendido con plantilla aprobada manda dentro del horario y fuera no', async () => {
+  const b = baseFalsa({ abrio: [{ id: 1, folio: 'abc1', nombre: 'Tacos', destino: '521999' }] });
+  const vars = [];
+  const deps = { que: 'abrio', mandar: true, q: b.q, plantillaLista: async () => true, enviarPlantilla: async (id, dest, nom, v) => { vars.push(v); return { id: 'y1' }; }, dominio: 'x.test' };
+  await seg.pasadaSeguimiento({ ...deps, ahora: '2026-12-13T04:00:00Z' }); // 10 pm Mérida
+  assert.equal(vars.length, 0);
+  const r = await seg.pasadaSeguimiento({ ...deps, ahora: '2026-12-12T18:00:00Z' }); // 12 pm Mérida
+  assert.deepEqual(r.mandados, ['abc1']);
+  assert.deepEqual(vars[0], ['Tacos', 'https://x.test/p/abc1']);
+});
+
+test('el recordatorio de precio menciona el precio y no promete cosas raras', () => {
+  const t = seg.textoRecordatorio({ nombre: 'Tacos', liga_enviada: false }, { precio: 1290 });
+  assert.match(t, /1,?290/);
+  assert.ok(t.length < 500);
+});
+
+test('la plantilla de seguimiento tiene sus dos variables y opción de baja', () => {
+  const cuerpo = seg.PLANTILLA_SEGUIMIENTO.cuerpo;
+  assert.match(cuerpo, /\{\{1\}\}/);
+  assert.match(cuerpo, /\{\{2\}\}/);
+  assert.match(JSON.stringify(seg.PLANTILLA_SEGUIMIENTO.componentes), /BAJA/);
+});
+
+test('bienvenida: con liga explica los pasos y el mes gratis', () => {
+  const t = bien.textoBienvenida({ nombre: 'Tacos', opcion_elegida: 2, dominio_elegido: 'tacosdonpepe.com' }, { liga: 'https://publicador.test/x', frecuencia: 'Todos los días' });
+  assert.match(t, /tacosdonpepe\.com/);
+  assert.match(t, /propuesta 2/);
+  assert.match(t, /mes gratis/);
+  assert.match(t, /https:\/\/publicador\.test\/x/);
+  assert.match(t, /no tengo/);
+});
+
+test('después del pago con bienvenida apagada no le escribe al cliente pero sí avisa con la liga', async () => {
+  const b = baseFalsa();
+  process.env.PUBLICADOR_SERVICIO_CLAVE = 'svc';
+  const llamadas = [];
+  const fetchFn = async (url, o) => { llamadas.push([url, o.headers, JSON.parse(o.body)]); return { ok: true, status: 200, json: async () => ({ cliente_id: 'cli_1', url: 'https://publicador.test/conectar/abc' }) }; };
+  let escritos = 0; const avisos = [];
+  const r = await bien.despuesDelPago({ id: 7, folio: 'f7', nombre: 'Tacos' }, { q: b.q, fetchFn, encendida: false, enviar: async () => { escritos++; }, avisar: async (n, l) => { avisos.push(...l); } });
+  assert.equal(r.liga, 'https://publicador.test/conectar/abc');
+  assert.equal(r.bienvenida, false);
+  assert.equal(escritos, 0);
+  assert.match(llamadas[0][0], /\/v1\/servicio\/conexiones\/meta\/liga$/);
+  assert.equal(llamadas[0][1]['x-servicio'], 'svc');
+  assert.equal(llamadas[0][2].externo.id, '7');
+  assert.equal(llamadas[0][2].webhook.secreto, bien.secretoWebhook(7));
+  assert.ok(avisos.some((l) => l.includes('https://publicador.test/conectar/abc')));
+  assert.ok(avisos.some((l) => /apagada/.test(l)));
+  delete process.env.PUBLICADOR_SERVICIO_CLAVE;
+});
+
+test('después del pago con bienvenida encendida le manda la bienvenida con la liga', async () => {
+  const b = baseFalsa();
+  process.env.PUBLICADOR_SERVICIO_CLAVE = 'svc';
+  const fetchFn = async () => ({ ok: true, status: 200, json: async () => ({ cliente_id: 'cli_1', url: 'https://publicador.test/conectar/abc' }) });
+  const textos = [];
+  const r = await bien.despuesDelPago({ id: 7, folio: 'f7', nombre: 'Tacos' }, { q: b.q, fetchFn, encendida: true, enviar: async (n, t) => { textos.push(t); } });
+  assert.equal(r.bienvenida, true);
+  assert.match(textos[0], /https:\/\/publicador\.test\/conectar\/abc/);
+  delete process.env.PUBLICADOR_SERVICIO_CLAVE;
+});
+
+test('webhook del publicador: rechaza firma mala y acepta la buena', async () => {
+  const negocio = { id: 7, folio: 'f7', nombre: 'Tacos', publicador_cliente_id: 'cli_1' };
+  const b = baseFalsa({ negocio });
+  const cuerpo = JSON.stringify({ evento: 'conexion.conectada', datos: { cliente_id: 'cli_1', nuevas: 'activa', conexiones: [{ red: 'facebook', nombre: 'Tacos Don Pepe', estado: 'activa' }, { red: 'instagram', usuario: '@tacosdp', estado: 'activa' }] }, enviado: 'x' });
+  const mala = await bien.webhookPublicador(cuerpo, 'abc', { q: b.q });
+  assert.equal(mala.status, 401);
+  const firma = crypto.createHmac('sha256', bien.secretoWebhook(7)).update(cuerpo).digest('hex');
+  const textos = [], avisos = [];
+  const ok = await bien.webhookPublicador(cuerpo, firma, { q: b.q, encendida: false, enviar: async (n, t) => textos.push(t), avisar: async (n, l) => avisos.push(...l) });
+  assert.equal(ok.status, 200);
+  assert.equal(textos.length, 0);
+  assert.ok(avisos[0].includes('@tacosdp'));
+});
+
+test('texto de redes conectadas: pide escoger cuando hay varias páginas', () => {
+  const t = bien.textoConectadas([{ red: 'facebook', nombre: 'A', estado: 'inactiva' }, { red: 'facebook', nombre: 'B', estado: 'inactiva' }], 'inactiva');
+  assert.match(t, /cuál es la de tu negocio/);
+  assert.match(bien.textoConectadas([], 'activa'), /no tengo/);
+});

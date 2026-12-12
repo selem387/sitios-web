@@ -61,6 +61,16 @@ export async function enviarTexto(negocio, texto, { de = 'ari' } = {}) {
   return r;
 }
 
+/** Plantilla con nombre propio (seguimiento.js). Fuera de las 24 horas solo se puede escribir con plantilla aprobada. */
+export async function enviarPlantilla(negocioId, destino, nombre, variables, texto) {
+  await migrarWhatsapp();
+  const r = await ycloud('/whatsapp/messages/sendDirectly', { from: FROM(), to: `+${String(destino).replace(/\D/g, '')}`, type: 'template', externalId: `sg-${crypto.randomUUID()}`,
+    template: { name: nombre, language: { code: process.env.YCLOUD_IDIOMA || 'es_MX' },
+      components: [{ type: 'body', parameters: variables.map((text) => ({ type: 'text', text: String(text) })) }] } });
+  await pdb.q(`INSERT INTO prospeccion.wa_mensajes (negocio_id, de, texto, externo) VALUES ($1,'plantilla',$2,$3)`, [negocioId, texto || '', r.id || null]);
+  return r;
+}
+
 /** Manda las plantillas pendientes (las que la operadora dejó en la fila). Una pasada. */
 export async function pasadaWhatsapp({ max = 5 } = {}) {
   if (KEY() && !process.env.YCLOUD_PLANTILLA_PRIMER_MENSAJE && !plantillaAprobada()) await refrescarPlantilla().catch((e) => console.error('[whatsapp] plantilla', e.message));
