@@ -184,7 +184,13 @@ async function atender(c, ruta, base, host) {
       return c.html(fichaBlanca(n, s, base, act), 200, { 'cache-control': 'no-store' });
     }
     if (!n.token) return c.html(pagina(n.nombre, '<div class="w"><h1>Estamos terminando tus opciones</h1><p class="muted">Vuelve en unos minutos.</p></div>'));
-    await pdb.q(`INSERT INTO prospeccion.clics (negocio_id, tipo) VALUES ($1,'ver')`, [n.id]).catch(() => {});
+    // "Abrió" del embudo: sin las vistas previas de WhatsApp/Telegram ni las revisiones del equipo (?eq=1).
+    const agente = String(c.req.header('user-agent') || '');
+    const { esRobot } = await import('./arranque.js');
+    if (!c.req.query('eq') && !esRobot(agente)) {
+      await pdb.q(`INSERT INTO prospeccion.clics (negocio_id, tipo, ip, agente) VALUES ($1,'ver',$2,$3)`, [n.id, c.req.header('x-forwarded-for')?.split(',')[0] || null, agente.slice(0, 200)]).catch(() => {});
+      import('./ghl_embudo.js').then((g) => g.sincronizarUno(n.id)).catch(() => {});
+    }
     return c.html(selectorProspecto(n, base), 200, { 'cache-control': 'no-store' });
   }
   if ((m = ruta.match(/^\/p\/([a-z0-9]{4,12})\/([1-9]|1[0-2])$/))) {
@@ -424,6 +430,7 @@ export function registerProspectosRoutes(app) {
     const { avisarRevision } = await import('./correos.js');
     return c.json(await avisarRevision());
   });
+  registrarArranque(app);
   reanudar();
   // Arranque de la revisión por operadora: si nunca se le ha mandado ningún prospecto, el primero sale solo
   // (los siguientes los pide ella desde el chat). Para apagarlo: PROSPECCION_OPERADORA_INICIO=0.
@@ -442,4 +449,68 @@ export function registerProspectosRoutes(app) {
     try { return (await atender(c, ruta, '/pr', null)) || c.text('No encontrado', 404); }
     catch (err) { console.error('[prospectos]', err); return c.text('Error', 500); }
   });
+}
+
+/* ---------------- Arranque de ventas (12-dic-2026, arranque.js) ---------------- */
+// websites.timewins.ai/arranque: solo operadores con cuenta de timewins.ai (Sebastián = general, Jessica = operadora).
+function registrarArranque(app) {
+  const operador = async (c) => {
+    const { cuentaDe, pideCuenta, loginUrl } = await import('../cuentas/index.js');
+    const cuenta = await cuentaDe(c).catch(() => null);
+    if (cuenta?.operador) return { cuenta };
+    const host = String(c.req.header('x-forwarded-host') || c.req.header('host') || '').split(':')[0];
+    if (!cuenta && pideCuenta(c)) return { res: c.redirect(loginUrl(`https://${host}/arranque`), 302) };
+    return { res: c.text('Solo para el equipo (operadores de timewins.ai).', 403) };
+  };
+  const firma = (c, cuenta) => String(c.req.query('firma') || (cuenta.operador === 'general' ? 'Jessica' : String(cuenta.nombre || 'Jessica').split(' ')[0])).slice(0, 40);
+  const A = () => import('./arranque.js');
+  app.get('/arranque', async (c) => {
+    const { cuenta, res } = await operador(c);
+    if (res) return res;
+    const a = await A();
+    const { resultadoConfiguracion } = await import('./ycloud_config.js');
+    const [lista, emb, tandas] = await Promise.all([a.mejores(30), a.embudo(), a.ajuste('tandas', {})]);
+    return c.html(a.paginaArranque({ lista, emb, quien: firma(c, cuenta), general: cuenta.operador === 'general', tandas: { ...a.TANDAS_DEF, ...tandas }, plantilla: resultadoConfiguracion().plantilla_estado }),
+      200, { 'cache-control': 'no-store', 'x-robots-tag': 'noindex' });
+  });
+  app.get('/arranque/enviar/:folio', async (c) => {
+    const { cuenta, res } = await operador(c);
+    if (res) return res;
+    const n = await pdb.porFolio(c.req.param('folio'));
+    if (!n?.token) return c.text('No encontrado', 404);
+    const a = await A();
+    const r = await a.marcarEnviado(n, { quien: firma(c, cuenta), correo: cuenta.email || cuenta.telefono || null });
+    return c.redirect(a.waMe(r.cel, r.texto), 302);
+  });
+  app.post('/arranque/deshacer/:folio', async (c) => {
+    const { res } = await operador(c);
+    if (res) return res;
+    const n = await pdb.porFolio(c.req.param('folio'));
+    if (n) await (await A()).deshacer(n);
+    return c.redirect('/arranque', 303);
+  });
+  app.post('/arranque/respondio/:folio', async (c) => {
+    const { res } = await operador(c);
+    if (res) return res;
+    const n = await pdb.porFolio(c.req.param('folio'));
+    if (n) await (await A()).marcarRespondio(n);
+    return c.redirect('/arranque', 303);
+  });
+  app.post('/arranque/tandas', async (c) => {
+    const { cuenta, res } = await operador(c);
+    if (res) return res;
+    if (cuenta.operador !== 'general') return c.text('Solo Sebastián enciende las tandas', 403);
+    const b = await c.req.parseBody();
+    const a = await A();
+    const t = { ...a.TANDAS_DEF, ...(await a.ajuste('tandas', {})) };
+    const num = (v, min, max, def) => Math.min(max, Math.max(min, Number(v) || def));
+    await a.ponerAjuste('tandas', { ...t, encendido: b.encendido === '1', tamano: num(b.tamano, 1, 50, 10), cada_horas: num(b.cada_horas, 1, 24, 2), tope_dia: num(b.tope_dia, 1, 200, 30) });
+    console.log(`[tandas] ${b.encendido === '1' ? 'encendidas' : 'apagadas'} por ${cuenta.email || cuenta.id}`);
+    return c.redirect('/arranque', 303);
+  });
+  if (process.env.NODE_ENV !== 'test') {
+    import('node-cron').then(({ default: cron }) => cron.schedule('*/10 * * * *', () => A().then((a) => a.pasadaTandas()).then((r) => { if (r.en_fila) console.log('[tandas]', JSON.stringify(r)); })
+      .catch((e) => console.error('[tandas]', e.message)), { timezone: 'America/Merida' })).catch(() => {});
+    import('./ghl_embudo.js').then((g) => { g.programarGhl(); setTimeout(() => g.conciliar().then((r) => console.log('[ghl embudo] inicio', JSON.stringify(r))).catch((e) => console.error('[ghl embudo]', e.message)), 60000).unref?.(); }).catch(() => {});
+  }
 }

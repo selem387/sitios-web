@@ -1,0 +1,271 @@
+// Arranque de ventas de páginas (12-dic-2026, Sebastián: "configura el sistema para que cumpla todo eso").
+// 1) websites.timewins.ai/arranque (solo operadores con cuenta): los 30 prospectos más prometedores con su mensaje de
+//    WhatsApp listo. El botón registra el envío (manual) y abre WhatsApp con el mensaje precargado: solo tocan enviar.
+//    Nada se manda solo desde aquí.
+// 2) Embudo: enviada → abrió (visita a /p/<folio>, sin robots de vista previa) → respondió → eligió → pagó.
+// 3) Envíos por tandas de la plantilla de Meta: apagados hasta que Sebastián los encienda en esta misma página.
+import * as pdb from './db.js';
+import { DOMINIOS } from './correos.js';
+import { ocultas } from './rutas.js';
+import { PRECIO_HOY, PRECIO_DESPUES, vencimientoOferta } from './vendedora.js';
+
+const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+const peso = (x) => `$${Number(x).toLocaleString('es-MX')}`;
+const MERIDA_MS = 6 * 3600e3;
+
+/** Agentes que abren ligas solos (vista previa de WhatsApp, Telegram, Facebook, curl…): no cuentan como "abrió". */
+export const ES_ROBOT = /bot\b|bot\/|crawl|spider|preview|facebookexternalhit|facebookcatalog|whatsapp|telegram|slack|twitter|discord|skype|curl\/|wget|python|go-http|node-fetch|undici|axios|headless|lighthouse|okhttp/i;
+export const esRobot = (agente) => !agente || ES_ROBOT.test(String(agente));
+
+let listo = false;
+export async function migrarArranque() {
+  if (listo) return;
+  await pdb.migrar();
+  await pdb.q(`CREATE TABLE IF NOT EXISTS prospeccion.ajustes (clave text PRIMARY KEY, valor jsonb NOT NULL, actualizado timestamptz NOT NULL DEFAULT now())`);
+  for (const col of ['oferta_hasta timestamptz', 'pago_estado text', 'operadora text', 'wa_texto text', 'revision_estado text', 'revision_auto text', 'ocultas jsonb', 'revision_correo timestamptz']) {
+    await pdb.q(`ALTER TABLE prospeccion.negocios ADD COLUMN IF NOT EXISTS ${col}`);
+  }
+  await pdb.q(`CREATE TABLE IF NOT EXISTS prospeccion.wa_mensajes (id serial PRIMARY KEY, negocio_id int NOT NULL, de text NOT NULL, texto text,
+    externo text, creado timestamptz NOT NULL DEFAULT now())`);
+  listo = true;
+}
+
+export async function ajuste(clave, def = null) {
+  await migrarArranque();
+  const r = (await pdb.q(`SELECT valor FROM prospeccion.ajustes WHERE clave=$1`, [clave])).rows[0];
+  return r ? r.valor : def;
+}
+export async function ponerAjuste(clave, valor) {
+  await migrarArranque();
+  await pdb.q(`INSERT INTO prospeccion.ajustes (clave, valor) VALUES ($1,$2) ON CONFLICT (clave) DO UPDATE SET valor=$2, actualizado=now()`, [clave, JSON.stringify(valor)]);
+}
+
+/* ---------------- Quiénes primero ---------------- */
+
+/**
+ * Puntaje para elegir a quién escribirle primero (más alto = antes):
+ * - revisión automática aprobada (+3) o revisada por la operadora (+3): la propuesta se ve bien;
+ * - celular sacado de sus redes (+2): es más probable que sea WhatsApp que el teléfono fijo de Google;
+ * - calificación en Google (4.5+ = +2, 4.2+ = +1): negocio cuidado, le importa su imagen;
+ * - reseñas (log10: 10 → 1, 100 → 2, 1000 → 3, tope 3.5): clientela y movimiento, puede pagar;
+ * - Instagram o Facebook activos (+1): ya invierte en verse en internet;
+ * - al menos 4 propuestas visibles (+0.5).
+ */
+export function puntaje(n) {
+  let p = 0;
+  if (n.revision_auto === 'aprobada') p += 3;
+  if (n.aprobado_en || ['whatsapp_pendiente', 'aprobado'].includes(n.revision_estado)) p += 3;
+  if (String(n.celular || '').replace(/\D/g, '').length >= 10) p += 2;
+  const r = Number(n.rating || 0);
+  if (r >= 4.5) p += 2; else if (r >= 4.2) p += 1;
+  p += Math.min(3.5, Math.log10(Number(n.resenas || 0) + 1));
+  const ig = n.redes?.instagram && typeof n.redes.instagram === 'object', fb = n.redes?.facebook && typeof n.redes.facebook === 'object';
+  if (ig || fb) p += 1;
+  if ((n.opciones || []).length - ocultas(n).size >= 4) p += 0.5;
+  return Math.round(p * 10) / 10;
+}
+
+/** Celular a 52 + 10 dígitos (México); prefiere el de sus redes. */
+export function celular(n) {
+  for (const t of [n.celular, n.telefono]) {
+    const d = String(t || '').replace(/\D/g, '').replace(/^521?(?=\d{10}$)/, '');
+    if (d.length === 10) return `52${d}`;
+  }
+  return null;
+}
+
+/**
+ * Prospectos listos para escribirles: con propuestas, celular, sin baja, sin descartar, sin "dudosa" de la IA, sin
+ * WhatsApp ya mandado o en fila y que no hayan elegido nada. `soloAprobadas` (tandas): solo las que la IA aprobó.
+ */
+export async function mejores(limite = 30, { soloAprobadas = false } = {}) {
+  await migrarArranque();
+  const filas = (await pdb.q(`SELECT n.* FROM prospeccion.negocios n
+    WHERE NOT n.baja AND n.token IS NOT NULL AND jsonb_array_length(coalesce(n.opciones,'[]'::jsonb)) > 0
+      AND coalesce(n.revision_estado,'') NOT IN ('descartado','fallo','en_revision') AND coalesce(n.revision_auto,'') <> 'dudosa'
+      ${soloAprobadas ? "AND n.revision_auto = 'aprobada'" : ''}
+      AND coalesce(nullif(n.celular,''), nullif(n.telefono,'')) IS NOT NULL
+      AND coalesce(n.pago_estado,'') = ''
+      AND NOT EXISTS (SELECT 1 FROM prospeccion.envios v WHERE v.negocio_id = n.id AND v.canal = 'whatsapp')
+      AND NOT EXISTS (SELECT 1 FROM prospeccion.clics k WHERE k.negocio_id = n.id AND k.tipo IN ('elige','elige_cambios','whatsapp','baja'))
+    ORDER BY n.resenas DESC NULLS LAST LIMIT 1500`)).rows;
+  return filas.filter((n) => celular(n) && (n.opciones || []).length - ocultas(n).size >= 2)
+    .map((n) => ({ ...n, puntaje: puntaje(n) }))
+    .sort((a, b) => b.puntaje - a.puntaje || (b.resenas || 0) - (a.resenas || 0)).slice(0, limite);
+}
+
+/* ---------------- Mensaje ---------------- */
+
+export const ligaDe = (n) => `https://${DOMINIOS()[0]}/p/${n.folio}`;
+
+/** "hoy" o "mañana" a las 11 de la noche (después de las 8 pm el plazo pasa al día siguiente, igual que Ari). */
+export function hastaTexto(ahora = new Date()) {
+  const v = vencimientoOferta(ahora);
+  const dia = (d) => new Date(d.getTime() - MERIDA_MS).toISOString().slice(0, 10);
+  return `${dia(v) === dia(ahora) ? 'hoy' : 'mañana'} a las 11 de la noche`;
+}
+
+export function mensajeManual(n, { quien = 'Jessica', ahora = new Date() } = {}) {
+  const r = Number(n.rating || 0), res = Number(n.resenas || 0);
+  const elogio = r >= 4.3 && res >= 20 ? ` (${r} ⭐ con ${res.toLocaleString('es-MX')} reseñas, ¡felicidades!)` : '';
+  return `Hola, ¿qué tal? Soy ${quien}, de Intiviso 👋\n`
+    + `Vi ${n.nombre} en Google Maps${elogio} y les armamos unas propuestas de página web con sus propias fotos, sin compromiso:\n${ligaDe(n)}\n\n`
+    + `Si alguna les gusta, se la dejamos publicada con su propio dominio por ${peso(PRECIO_HOY)}. Es precio de lanzamiento hasta ${hastaTexto(ahora)}; después queda en ${peso(PRECIO_DESPUES)}.\n`
+    + '¿Cuál les gusta más?';
+}
+
+export const waMe = (cel, texto) => `https://wa.me/${cel}?text=${encodeURIComponent(texto)}`;
+
+/* ---------------- Envío manual ---------------- */
+
+/** Registra que se le escribió a mano (no manda nada). Arranca el plazo del precio de hoy, igual que Ari. */
+export async function marcarEnviado(n, { quien, correo, ahora = new Date() }) {
+  await migrarArranque();
+  const cel = celular(n);
+  if (!cel) throw new Error('sin celular');
+  const texto = mensajeManual(n, { quien, ahora });
+  const r = await pdb.q(`INSERT INTO prospeccion.envios (negocio_id, canal, paso, destino, estado, detalle) VALUES ($1,'whatsapp',0,$2,'manual',$3)
+    ON CONFLICT (negocio_id, canal, paso) DO NOTHING RETURNING id`, [n.id, cel, JSON.stringify({ texto, manual: true, por: correo || null, firma: quien })]);
+  if (!r.rows.length) return { nuevo: false, texto, cel };
+  const { CORREO_OPERADORA } = await import('./operadora.js');
+  await pdb.actualizar(n.id, {
+    ...(n.oferta_hasta ? {} : { oferta_hasta: vencimientoOferta(ahora) }),
+    ...(n.operadora ? {} : { operadora: CORREO_OPERADORA() }),
+    wa_texto: texto, revision_estado: 'whatsapp_manual', estado: 'contactado',
+  });
+  import('./ghl_embudo.js').then((g) => g.sincronizarUno(n.id)).catch(() => {});
+  return { nuevo: true, texto, cel };
+}
+
+/** Deshace un "enviado" marcado por error, solo si el prospecto no ha contestado. */
+export async function deshacer(n) {
+  await migrarArranque();
+  const hay = (await pdb.q(`SELECT 1 FROM prospeccion.wa_mensajes WHERE negocio_id=$1 AND de='prospecto' LIMIT 1`, [n.id])).rows[0];
+  if (hay) return { ok: false, motivo: 'ya contestó' };
+  const r = await pdb.q(`DELETE FROM prospeccion.envios WHERE negocio_id=$1 AND canal='whatsapp' AND paso=0 AND estado='manual' RETURNING id`, [n.id]);
+  if (r.rows.length) await pdb.actualizar(n.id, { revision_estado: null, oferta_hasta: null, estado: 'construido' });
+  return { ok: r.rows.length > 0 };
+}
+
+export async function marcarRespondio(n) {
+  await pdb.q(`INSERT INTO prospeccion.clics (negocio_id, tipo) VALUES ($1,'respondio_manual')`, [n.id]);
+  import('./ghl_embudo.js').then((g) => g.sincronizarUno(n.id)).catch(() => {});
+}
+
+/* ---------------- Embudo ---------------- */
+
+/** Etapa de cada negocio al que ya se le escribió por WhatsApp (a mano o con la plantilla). */
+export const SQL_ETAPAS = `
+  SELECT n.id, n.folio, n.nombre, n.giro, n.rating, n.resenas, n.pago_estado, v.estado AS envio, v.destino, v.creado AS enviado,
+    v.detalle->>'manual' = 'true' AS manual,
+    (SELECT min(k.creado) FROM prospeccion.clics k WHERE k.negocio_id = n.id AND k.tipo = 'ver' AND k.creado >= v.creado) AS abrio,
+    least((SELECT min(m.creado) FROM prospeccion.wa_mensajes m WHERE m.negocio_id = n.id AND m.de = 'prospecto'),
+      (SELECT min(k.creado) FROM prospeccion.clics k WHERE k.negocio_id = n.id AND k.tipo IN ('respondio_manual','whatsapp') AND k.creado >= v.creado)) AS respondio,
+    (SELECT min(k.creado) FROM prospeccion.clics k WHERE k.negocio_id = n.id AND k.tipo IN ('elige','elige_cambios') AND k.creado >= v.creado) AS eligio
+  FROM prospeccion.negocios n JOIN prospeccion.envios v ON v.negocio_id = n.id AND v.canal = 'whatsapp' AND v.paso = 0
+  WHERE v.estado IN ('manual','enviado')`;
+
+export function etapaDe(f) {
+  if (f.pago_estado === 'pagado') return 'pago';
+  if (f.respondio || f.eligio || f.pago_estado === 'liga_enviada') return 'respondio';
+  if (f.abrio) return 'abrio';
+  return 'enviada';
+}
+
+export async function embudo() {
+  await migrarArranque();
+  const filas = (await pdb.q(SQL_ETAPAS)).rows;
+  const hoyIni = new Date(Date.UTC(...(() => { const l = new Date(Date.now() - MERIDA_MS); return [l.getUTCFullYear(), l.getUTCMonth(), l.getUTCDate()]; })()) + MERIDA_MS);
+  const cuenta = (fs) => ({
+    enviadas: fs.length,
+    abrieron: fs.filter((f) => f.abrio).length,
+    respondieron: fs.filter((f) => f.respondio).length,
+    eligieron: fs.filter((f) => f.eligio).length,
+    liga_de_pago: fs.filter((f) => ['liga_enviada', 'pagado'].includes(f.pago_estado)).length,
+    pagaron: fs.filter((f) => f.pago_estado === 'pagado').length,
+  });
+  return { total: cuenta(filas), a_mano: cuenta(filas.filter((f) => f.manual)), plantilla: cuenta(filas.filter((f) => !f.manual)),
+    hoy: cuenta(filas.filter((f) => new Date(f.enviado) >= hoyIni)), filas };
+}
+
+/* ---------------- Tandas de la plantilla (apagadas) ---------------- */
+
+export const TANDAS_DEF = { encendido: false, tamano: 10, cada_horas: 2, tope_dia: 30, ultima: null };
+
+/**
+ * Una pasada: si están encendidas, Meta ya aprobó la plantilla, no queda nada en la fila y ya pasó el intervalo, deja la
+ * siguiente tanda (las mejores aprobadas por la IA) en la fila de salida; pasadaWhatsapp las manda de 9 a 21 h.
+ */
+export async function pasadaTandas({ ahora = new Date() } = {}) {
+  const t = { ...TANDAS_DEF, ...(await ajuste('tandas', {})) };
+  if (!t.encendido) return { apagado: true };
+  const { whatsappActivo } = await import('./whatsapp.js');
+  if (!whatsappActivo()) return { esperando: 'plantilla de Meta' };
+  const hora = new Date(ahora.getTime() - MERIDA_MS).getUTCHours();
+  if (hora < 10 || hora >= 18) return { esperando: 'horario (10 a 18 h)' };
+  if (t.ultima && ahora - new Date(t.ultima) < Number(t.cada_horas) * 3600e3) return { esperando: 'intervalo' };
+  const pend = (await pdb.q(`SELECT count(*)::int n FROM prospeccion.envios WHERE canal='whatsapp' AND estado='pendiente'`)).rows[0].n;
+  if (pend) return { esperando: `${pend} en la fila` };
+  const hoy = (await pdb.q(`SELECT count(*)::int n FROM prospeccion.envios WHERE canal='whatsapp' AND detalle->>'tanda' IS NOT NULL
+    AND creado >= date_trunc('day', now() AT TIME ZONE 'America/Merida') AT TIME ZONE 'America/Merida'`)).rows[0].n;
+  const cupo = Math.min(Number(t.tamano), Number(t.tope_dia) - hoy);
+  if (cupo <= 0) return { esperando: 'tope del día' };
+  const { textoWhatsApp, nombreOperadora, CORREO_OPERADORA } = await import('./operadora.js');
+  const correo = CORREO_OPERADORA(), operadora = nombreOperadora(correo);
+  const ns = await mejores(cupo, { soloAprobadas: true });
+  const tanda = ahora.toISOString();
+  for (const n of ns) {
+    const texto = textoWhatsApp(n, operadora);
+    const r = await pdb.q(`INSERT INTO prospeccion.envios (negocio_id, canal, paso, destino, estado, detalle) VALUES ($1,'whatsapp',0,$2,'pendiente',$3)
+      ON CONFLICT (negocio_id, canal, paso) DO NOTHING RETURNING id`,
+      [n.id, celular(n), JSON.stringify({ texto, variables: { negocio: n.nombre, operadora, liga: ligaDe(n) }, operadora: correo, tanda })]);
+    if (r.rows.length) await pdb.actualizar(n.id, { wa_texto: texto, operadora: n.operadora || correo, revision_estado: 'whatsapp_pendiente' });
+  }
+  await ponerAjuste('tandas', { ...t, ultima: tanda });
+  return { en_fila: ns.length };
+}
+
+/* ---------------- Página ---------------- */
+
+const CSS = `*{box-sizing:border-box;margin:0}body{background:#F6F1E8;color:#2A2420;font-family:system-ui,-apple-system,sans-serif;line-height:1.45}
+.w{max-width:760px;margin:0 auto;padding:18px 14px 60px}h1{font-size:26px;line-height:1.15}h2{font-size:19px;margin:26px 0 10px}.mut{color:#6B5E52;font-size:14px}
+.card{background:#fff;border:1px solid #E5DACB;border-radius:16px;padding:14px;margin-top:12px}.top{display:flex;justify-content:space-between;gap:10px;align-items:flex-start}
+.btn{display:inline-flex;align-items:center;justify-content:center;min-height:44px;padding:10px 16px;border-radius:999px;font-weight:700;text-decoration:none;border:0;cursor:pointer;font-size:15px}
+.wa{background:#1F7A4D;color:#fff}.sec{background:#fff;color:#2A2420;border:1px solid #DDD2C2}.acc{display:flex;gap:8px;flex-wrap:wrap;margin-top:10px}.acc .btn{flex:1 1 150px}
+pre{white-space:pre-wrap;font:inherit;font-size:14px;background:#FBF8F3;border-radius:12px;padding:10px;margin-top:10px;max-height:9.5em;overflow:auto}
+.n{font-weight:800;color:#6B5E52;margin-right:6px}.chips{display:flex;gap:6px;flex-wrap:wrap;margin-top:8px}.chip{font-size:12px;font-weight:700;padding:3px 9px;border-radius:999px;background:#EFE7DA}.si{background:#1F7A4D;color:#fff}
+.kpi{display:grid;grid-template-columns:repeat(3,1fr);gap:8px;margin-top:12px}.kpi div{background:#fff;border:1px solid #E5DACB;border-radius:14px;padding:10px;text-align:center}.kpi b{display:block;font-size:24px}
+.nota{background:#FFF4E5;border-radius:12px;padding:10px 12px;margin-top:12px;font-size:14px}input,select{font:inherit;padding:8px;border-radius:10px;border:1px solid #DDD2C2;max-width:120px}
+form.in{display:inline}label{font-size:14px}`;
+
+const hora = (d) => (d ? new Date(d).toLocaleString('es-MX', { timeZone: 'America/Merida', day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit' }) : '');
+
+export function paginaArranque({ lista, emb, quien, general, tandas, plantilla, base = '' }) {
+  const q = `?firma=${encodeURIComponent(quien)}`;
+  const t = emb.total;
+  const kpis = [['Enviadas', t.enviadas], ['Abrieron', t.abrieron], ['Respondieron', t.respondieron], ['Eligieron', t.eligieron], ['Liga de pago', t.liga_de_pago], ['Pagaron', t.pagaron]]
+    .map(([k, v]) => `<div><b>${v}</b><span class="mut">${k}</span></div>`).join('');
+  const tarjetas = lista.map((n, i) => {
+    const texto = mensajeManual(n, { quien });
+    return `<article class="card"><div class="top"><div><span class="n">${i + 1}</span><b>${esc(n.nombre)}</b><div class="mut">${esc(n.tipo || n.giro || '')} · ${n.rating ? `${n.rating} ⭐ · ` : ''}${Number(n.resenas || 0).toLocaleString('es-MX')} reseñas · +${celular(n)}</div></div><span class="chip">${n.puntaje}</span></div>
+<pre>${esc(texto)}</pre><div class="acc"><a class="btn wa" href="${base}/arranque/enviar/${n.folio}${q}">Abrir WhatsApp y marcar enviado</a><a class="btn sec" href="${esc(ligaDe(n))}?eq=1" target="_blank" rel="noopener">Ver propuesta</a></div></article>`;
+  }).join('');
+  const enviados = emb.filas.filter((f) => f.manual).sort((a, b) => new Date(b.enviado) - new Date(a.enviado)).map((f) => {
+    const ch = (ok, txt) => `<span class="chip ${ok ? 'si' : ''}">${txt}${ok ? ' ✓' : ''}</span>`;
+    return `<div class="card"><b>${esc(f.nombre)}</b><div class="mut">Enviado ${hora(f.enviado)} · +${esc(f.destino)}</div>
+<div class="chips">${ch(f.abrio, 'Abrió')}${ch(f.respondio, 'Respondió')}${ch(f.eligio, 'Eligió')}${ch(['liga_enviada', 'pagado'].includes(f.pago_estado), 'Liga de pago')}${ch(f.pago_estado === 'pagado', 'Pagó')}</div>
+<div class="acc">${f.respondio ? '' : `<form class="in" method="post" action="${base}/arranque/respondio/${f.folio}"><button class="btn sec">Contestó (a otro número)</button></form><form class="in" method="post" action="${base}/arranque/deshacer/${f.folio}"><button class="btn sec">No lo mandé, deshacer</button></form>`}</div></div>`;
+  }).join('');
+  const tandasHtml = general ? `<h2>Envíos por tandas con la plantilla de Meta</h2><div class="card">
+<p class="mut">Plantilla: ${esc(plantilla || 'sin dato')}. ${tandas.encendido ? '<b>Encendidos.</b>' : '<b>Apagados.</b> No sale nada hasta que los enciendas.'} Mandan solo propuestas aprobadas por la revisión automática, de 10 a 18 h.${tandas.ultima ? ` Última tanda: ${hora(tandas.ultima)}.` : ''}</p>
+<form method="post" action="${base}/arranque/tandas" style="margin-top:10px;display:flex;gap:10px;flex-wrap:wrap;align-items:end">
+<label>Por tanda<br><input name="tamano" type="number" min="1" max="50" value="${tandas.tamano}"></label><label>Cada (horas)<br><input name="cada_horas" type="number" min="1" max="24" value="${tandas.cada_horas}"></label><label>Máximo al día<br><input name="tope_dia" type="number" min="1" max="200" value="${tandas.tope_dia}"></label>
+<button class="btn ${tandas.encendido ? 'sec' : 'wa'}" name="encendido" value="${tandas.encendido ? '0' : '1'}">${tandas.encendido ? 'Apagar tandas' : 'Encender tandas'}</button><button class="btn sec" name="encendido" value="${tandas.encendido ? '1' : '0'}">Guardar números</button></form></div>` : '';
+  return `<!doctype html><html lang="es"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="robots" content="noindex,nofollow"><title>Arranque de ventas</title><style>${CSS}</style></head><body><div class="w">
+<h1>Arranque de ventas de páginas</h1><p class="mut" style="margin-top:6px">Los ${lista.length} prospectos más prometedores, con su mensaje listo. Cada botón abre WhatsApp con el mensaje escrito: solo toca enviar.</p>
+<div class="nota">Mándalos desde el WhatsApp Business de Intiviso: así Ari contesta y las respuestas se miden solas. Ve de 10 en 10 y espera a ver respuestas antes de seguir. El precio de ${peso(PRECIO_HOY)} vale ${hastaTexto()} desde que marcas el envío.</div>
+<form method="get" style="margin-top:12px" class="mut"><label>Firmar como <input name="firma" value="${esc(quien)}"></label> <button class="btn sec" style="min-height:36px;padding:6px 12px">Cambiar</button></form>
+<h2>Embudo</h2><div class="kpi">${kpis}</div><p class="mut" style="margin-top:6px">A mano: ${emb.a_mano.enviadas} enviadas · ${emb.a_mano.abrieron} abrieron · ${emb.a_mano.respondieron} respondieron · ${emb.a_mano.pagaron} pagaron. Hoy: ${emb.hoy.enviadas} enviadas.</p>
+<h2>Por escribirles</h2>${tarjetas || '<p class="mut">No hay prospectos listos.</p>'}
+${enviados ? `<h2>Ya enviados a mano</h2>${enviados}` : ''}${tandasHtml}</div></body></html>`;
+}
