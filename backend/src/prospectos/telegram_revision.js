@@ -24,7 +24,9 @@ async function tg(metodo, cuerpo) {
 }
 
 let listo = false;
-async function migrar() {
+// Las tablas del bot se crean al arrancar (iniciarRevision) y antes de leerlas en la página de estado, no solo con el
+// primer mensaje o aviso (12-dic-2026: la página de estado daba "relation does not exist").
+export async function migrar() {
   if (listo) return;
   await pdb.migrar();
   await pdb.q(`CREATE TABLE IF NOT EXISTS prospeccion.operadoras_tg (chat_id bigint PRIMARY KEY, celular text NOT NULL, nombre text, creado timestamptz NOT NULL DEFAULT now())`);
@@ -112,6 +114,7 @@ export async function infoBot() {
 }
 
 export async function iniciarRevision() {
+  if (pdb.activo()) await migrar().catch((e) => console.error('[revision] migrar', e.message));
   if (!revisionActivo()) { console.log('[revision] sin TELEGRAM_REVISION_TOKEN: bot apagado'); return; }
   try {
     if (!/^https:\/\//.test(config.publicUrl)) throw new Error('PUBLIC_URL no es https');

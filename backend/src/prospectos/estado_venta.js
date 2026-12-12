@@ -23,8 +23,10 @@ export async function estadoVenta() {
       count(*) FILTER (WHERE revision_estado='fallo')::int fallos, count(*) FILTER (WHERE revision_estado='descartado')::int descartados,
       count(*) FILTER (WHERE NOT baja AND revision_correo IS NULL AND coalesce(revision_estado,'') NOT IN ('descartado','fallo'))::int por_revisar
     FROM prospeccion.negocios`);
+  const rev = await import('./telegram_revision.js');
+  await rev.migrar().catch(() => {});
   out.telegram = {
-    bot: await (await import('./telegram_revision.js')).infoBot(),
+    bot: await rev.infoBot(),
     ligadas: await n(`SELECT count(*)::int operadoras_ligadas FROM prospeccion.operadoras_tg`),
     avisos: await n(`SELECT count(*)::int avisos, count(*) FILTER (WHERE coalesce(enviados,0) > 0)::int avisos_entregados, max(creado) ultimo_aviso FROM prospeccion.avisos_operadora`),
   };
