@@ -24,8 +24,9 @@ export async function estadoVenta() {
       count(*) FILTER (WHERE NOT baja AND revision_correo IS NULL AND coalesce(revision_estado,'') NOT IN ('descartado','fallo'))::int por_revisar
     FROM prospeccion.negocios`);
   out.telegram = {
-    ...(await n(`SELECT count(*)::int operadoras_ligadas FROM prospeccion.operadoras_tg`)),
-    ...(await n(`SELECT count(*)::int avisos, count(*) FILTER (WHERE coalesce(enviados,0) > 0)::int avisos_entregados, max(creado) ultimo_aviso FROM prospeccion.avisos_operadora`)),
+    bot: await (await import('./telegram_revision.js')).infoBot(),
+    ligadas: await n(`SELECT count(*)::int operadoras_ligadas FROM prospeccion.operadoras_tg`),
+    avisos: await n(`SELECT count(*)::int avisos, count(*) FILTER (WHERE coalesce(enviados,0) > 0)::int avisos_entregados, max(creado) ultimo_aviso FROM prospeccion.avisos_operadora`),
   };
   out.envios = (await pdb.q(`SELECT canal, estado, count(*)::int n FROM prospeccion.envios GROUP BY 1,2 ORDER BY 1,2`).catch(() => ({ rows: [] }))).rows;
   return out;

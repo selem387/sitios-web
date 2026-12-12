@@ -100,6 +100,17 @@ export async function atenderUpdate(u, { enviar }) {
   }
 }
 
+/** Estado del bot sin datos ni token: su usuario, si el webhook apunta aquí y el último error que reporta Telegram. */
+export async function infoBot() {
+  if (!revisionActivo()) return { activo: false };
+  try {
+    const [yo, w] = await Promise.all([tg('getMe', {}), tg('getWebhookInfo', {})]);
+    return { activo: true, usuario: yo?.username || null, webhook_ok: w?.url === `${config.publicUrl}/telegram/revision/webhook`,
+      pendientes: w?.pending_update_count ?? null, ultimo_error: w?.last_error_message ? String(w.last_error_message).slice(0, 150) : null,
+      ultimo_error_fecha: w?.last_error_date ? new Date(w.last_error_date * 1000).toISOString() : null };
+  } catch (e) { return { activo: true, error: String(e.message).slice(0, 150) }; }
+}
+
 export async function iniciarRevision() {
   if (!revisionActivo()) { console.log('[revision] sin TELEGRAM_REVISION_TOKEN: bot apagado'); return; }
   try {
