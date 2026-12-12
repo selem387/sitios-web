@@ -92,3 +92,17 @@ test('página de arranque se arma', () => {
   assert.match(html, /\/arranque\/enviar\/abc123\?firma=Jessica/);
   assert.match(html, /Encender tandas/);
 });
+
+test('GHL: crea el pipeline con sus 4 etapas en orden (Version v3)', async () => {
+  const { crearPipeline } = await import('../src/prospectos/ghl_embudo.js');
+  const llamadas = [];
+  const ok = await crearPipeline({ llamar: async (m, r, b, v) => { llamadas.push({ m, r, b, v }); return { pipeline: { id: 'p1' } }; } });
+  assert.equal(ok, true);
+  assert.equal(llamadas[0].m, 'POST');
+  assert.equal(llamadas[0].r, '/opportunities/pipelines');
+  assert.equal(llamadas[0].v, 'v3');
+  assert.equal(llamadas[0].b.name, 'Venta de páginas web');
+  assert.deepEqual(llamadas[0].b.stages.map((s) => [s.name, s.position]), [['Propuesta enviada', 1], ['Abrió la propuesta', 2], ['Respondió', 3], ['Pagó', 4]]);
+  // Solo una vez por proceso.
+  assert.equal(await crearPipeline({ llamar: async () => { throw new Error('no debía llamarse'); } }), false);
+});

@@ -5,7 +5,8 @@
 //   GHL puede mandarle nada. Su WhatsApp y la liga de sus propuestas van en una nota del contacto.
 // - Etiquetas: prospecto-pagina + pagina-enviada | pagina-abrio | pagina-respondio | pagina-pago.
 // - Oportunidad en el pipeline "Venta de páginas web" (PROSPECCION_GHL_PIPELINE) si existe; la etapa se elige por el
-//   nombre (envi…, abri…, respond…, pag…/ganad…) y solo avanza. La API de GHL no crea pipelines: si falta, solo etiquetas.
+//   nombre (envi…, abri…, respond…, pag…/ganad…) y solo avanza. Si no existe, se crea solo con sus 4 etapas
+//   (POST /opportunities/pipelines, Version v3, permiso pipelines.create); si el token no tiene ese permiso, solo etiquetas.
 // - Se concilia cada 5 minutos y al momento de cada evento. Apagar: ajuste ghl_embudo = false o PROSPECCION_GHL_EMBUDO=0.
 import cron from 'node-cron';
 import * as pdb from './db.js';
@@ -23,8 +24,8 @@ export async function activo() {
   return (await ajuste('ghl_embudo', true)) !== false;
 }
 
-async function api(method, ruta, body) {
-  const r = await fetch(`${GHL}${ruta}`, { method, headers: { Authorization: `Bearer ${PIT()}`, Version: '2021-07-28', 'Content-Type': 'application/json', Accept: 'application/json' },
+async function api(method, ruta, body, version = '2021-07-28') {
+  const r = await fetch(`${GHL}${ruta}`, { method, headers: { Authorization: `Bearer ${PIT()}`, Version: version, 'Content-Type': 'application/json', Accept: 'application/json' },
     body: body ? JSON.stringify(body) : undefined, signal: AbortSignal.timeout(30000) });
   const j = await r.json().catch(() => ({}));
   if (!r.ok) throw new Error(`GHL ${method} ${ruta.split('?')[0]} ${r.status}: ${JSON.stringify(j).slice(0, 200)}`);
@@ -50,6 +51,10 @@ export async function pipeline() {
   const ps = j.pipelines || [];
   const p = ps.find((x) => norm(x.name) === buscado) || ps.find((x) => /pagina/.test(norm(x.name)) && /venta|web|sitio/.test(norm(x.name)));
   let v = null;
+  if (!p && !process.env.PROSPECCION_GHL_PIPELINE) {
+    const creado = await crearPipeline();
+    if (creado) return pipeline();
+  }
   if (p) {
     const etapas = {};
     for (const s of p.stages || []) { const e = etapaPorNombre(s.name); if (e && !etapas[e]) etapas[e] = s.id; }
@@ -57,6 +62,24 @@ export async function pipeline() {
   }
   cachePipe = { t: Date.now(), v };
   return v;
+}
+
+/** Crea el pipeline "Venta de páginas web" con sus 4 etapas. Si falla, reintenta a la hora. */
+export let creacion = null;
+export async function crearPipeline({ llamar = api } = {}) {
+  if (creacion?.creado) return false; // una sola vez por proceso: evita repetirlo si GHL tarda en listarlo
+  if (creacion?.error && Date.now() - creacion.t < 3600000) return false;
+  try {
+    const j = await llamar('POST', '/opportunities/pipelines', { name: 'Venta de páginas web', locationId: LOC(), showInFunnel: true, showInPieChart: true,
+      stages: ETAPAS.map((e, i) => ({ name: NOMBRES[e], position: i + 1, showInFunnel: true, showInPieChart: true })) }, 'v3');
+    creacion = { t: Date.now(), creado: true, id: j.pipeline?.id || j.id || null };
+  } catch (err) {
+    // Ya existe con ese nombre (otra réplica lo creó): basta con volver a leer.
+    if (/PIPELINE_DUPLICATE_NAME/.test(err.message)) creacion = { t: Date.now(), creado: true, ya_existia: true };
+    else { creacion = { t: Date.now(), error: err.message.slice(0, 200) }; return false; }
+  }
+  cachePipe = { t: 0, v: undefined };
+  return true;
 }
 
 let migrado = false;
@@ -131,7 +154,8 @@ export async function estadoGhl() {
   if (!out.token || !out.subcuenta) return out;
   try { const p = await pipeline(); out.pipeline = p ? { nombre: p.name, etapas: Object.keys(p.etapas) } : null; }
   catch (err) { out.pipeline_error = err.message.slice(0, 200); }
-  if (!out.pipeline) out.falta = `Crear en GHL el pipeline "Venta de páginas web" con etapas: ${ETAPAS.map((e) => NOMBRES[e]).join(', ')}. Mientras, solo van etiquetas.`;
+  if (creacion) out.creacion_pipeline = creacion.error ? { error: creacion.error } : { creado: true };
+  if (!out.pipeline) out.falta = `${creacion?.error ? 'GHL no dejó crearlo (¿falta el permiso pipelines.create en el token?). ' : ''}Crear en GHL el pipeline "Venta de páginas web" con etapas: ${ETAPAS.map((e) => NOMBRES[e]).join(', ')}. Mientras, solo van etiquetas.`;
   try {
     const w = await api('GET', `/workflows/?locationId=${LOC()}`);
     out.workflows = (w.workflows || []).map((x) => ({ nombre: x.name, estado: x.status }));
