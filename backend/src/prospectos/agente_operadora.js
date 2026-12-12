@@ -133,7 +133,7 @@ export function crearEjecutorOperadora(ctx) {
       await pdb.actualizar(n.id, { revision_estado: 'whatsapp_pendiente' });
       await edb.evento(ctx.e.id, 'operadora_whatsapp', { destino: cel }).catch(() => {});
       ctx.botonesFijos = ['Revisar otro prospecto'];
-      const activo = Boolean(process.env.YCLOUD_API_KEY && process.env.YCLOUD_PLANTILLA_PRIMER_MENSAJE);
+      const activo = (await import('./whatsapp.js')).whatsappActivo();
       return { ok: true, sale: activo ? 'en un momento, desde el número de Intiviso' : 'en cuanto quede activo el WhatsApp de Intiviso (se está configurando); queda guardado' };
     },
     async descartar_prospecto({ motivo }) {
