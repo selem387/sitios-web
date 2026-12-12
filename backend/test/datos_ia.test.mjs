@@ -83,6 +83,7 @@ test('sección visible de preguntas: antes del pie, una sola vez, nada si no hay
   assert.equal(conPreguntas(con, briefLleno), con);
   assert.equal(conPreguntas('<body><section id="faq"></section></body>', briefLleno), '<body><section id="faq"></section></body>');
   assert.equal(conPreguntas(html, { negocio: { nombre: 'X' } }), html);
+  assert.equal(conPreguntas(html, { negocio: { nombre: 'X' }, contacto: { whatsapp: '5544422461' } }), html); // una sola: no sale
 });
 
 test('utilidades', () => {
