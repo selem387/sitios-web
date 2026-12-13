@@ -49,16 +49,18 @@ export async function invitar({ llamar = api } = {}) {
     const loc = await llamar('GET', `/locations/${LOC()}`);
     const companyId = loc.location?.companyId || loc.companyId;
     if (!companyId) throw new Error('GHL no devolvió companyId de la subcuenta');
-    const existentes = await llamar('GET', `/users/?locationId=${LOC()}`).then((j) => (j.users || []).map((u) => String(u.email || '').toLowerCase())).catch(() => []);
+    let lista_error = null;
+    const existentes = await llamar('GET', `/users/?locationId=${LOC()}`).then((j) => (j.users || []).map((u) => String(u.email || '').toLowerCase()))
+      .catch((err) => { lista_error = err.message.slice(0, 160); return []; });
+    if (lista_error) out.lista_error = lista_error;
     for (const u of INVITADOS) {
-      if (existentes.includes(u.email)) { out.usuarios.push({ correo: tapar(u.email), estado: 'ya_existia' }); continue; }
+      if (existentes.includes(u.email)) { out.usuarios.push({ correo: tapar(u.email), estado: 'ya_esta_en_la_subcuenta' }); continue; }
       try {
         await llamar('POST', '/users/', { companyId, ...u, password: contrasena(), type: 'account', role: 'user', locationIds: [LOC()],
           permissions: SOLO_VER, scopes: SCOPES, scopesAssignedToOnly: [], platformLanguage: 'es' }, 'v3');
         out.usuarios.push({ correo: tapar(u.email), estado: 'creado' });
       } catch (err) {
-        if (/exist|already|duplic/i.test(err.message)) out.usuarios.push({ correo: tapar(u.email), estado: 'ya_existia' });
-        else out.usuarios.push({ correo: tapar(u.email), estado: 'error', error: err.message.slice(0, 200) });
+        out.usuarios.push({ correo: tapar(u.email), estado: 'error', error: err.message.slice(0, 200) });
       }
     }
   } catch (err) { out.error = err.message.slice(0, 200); }
