@@ -35,8 +35,10 @@ const RELLENOS = [
   [/\bXXX+\b|\bxxx+\b/, '"XXX" de relleno'],
   [/nombre del negocio|tu negocio aquí|texto de ejemplo|placeholder|aquí va (el|la|tu)/i, 'texto de ejemplo de la plantilla'],
 ];
+// "Ejemplo ilustrativo: aquí va la descripción…" (ilustrativas.js) es el ejemplo honesto que el generador pone a propósito
+// cuando falta el dato: no es relleno roto (regla de Sebastián: los datos que faltan no hacen fallar).
 export function buscarRelleno(html) {
-  const t = textoVisible(html);
+  const t = textoVisible(html).replace(/Ejemplo ilustrativo:[^.]*\.?/gi, ' ');
   const motivos = RELLENOS.filter(([re]) => re.test(t)).map(([, m]) => `se ve ${m}`);
   if (/<img\b[^>]*\ssrc=(""|''|"#"|"undefined"|"null")/i.test(String(html || ''))) motivos.push('hay una imagen sin archivo');
   return motivos;
@@ -90,6 +92,7 @@ Juzga solo:
 - Primera pantalla (sin bajar, en celular y en computadora): se ve el nombre del negocio y a qué se dedica. El botón flotante de WhatsApp está oculto a propósito en estas capturas: su ausencia no es falla.
 - Tipografía: máximo dos familias de letra en toda la página.
 - Bloques vacíos: una tarjeta, sección o recuadro que se ve vacío o con un hueco donde debía ir algo es falla clara.
+- Lo marcado "Ejemplo ilustrativo" o "Imagen ilustrativa" es un ejemplo puesto a propósito porque falta el dato: no es falla.
 - LOS DATOS QUE FALTAN NO SON FALLA: muchas veces no tenemos horario, dirección, mapa, reseñas, menú o redes del negocio. Que una sección o un dato no aparezca nunca es motivo para que no pase; solo cuenta lo que la página SÍ muestra y se ve mal.
 Pon profesional=false solo por una falla clara y visible de esta lista. Califica aparte el parecido con la referencia.`;
 
