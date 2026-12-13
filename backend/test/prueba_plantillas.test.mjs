@@ -55,3 +55,14 @@ test('conFondoBlanco: un recorte sobre blanco sí, una foto normal no', async ()
   assert.equal(conFondoBlanco(lienzo((x, y) => (x > 10 && x < 30 && y > 8 && y < 22 ? 60 : 250)), w, h), true);
   assert.equal(conFondoBlanco(lienzo((x, y) => (x * 7 + y * 3) % 200), w, h), false);
 });
+
+test('fotosAptas: se queda con las que la IA aprueba; sin IA o si falla, con todas', async () => {
+  const { fotosAptas } = await import('../src/generador/prueba_plantillas.js');
+  let pedido;
+  const ia = async (o) => { pedido = o; return { data: { sirven: [2, 0, 9, 0] } } };
+  assert.deepEqual(await fotosAptas(['a', 'b', 'c'], 'Despacho contable', ia), [0, 2]);
+  assert.equal(pedido.contenido.filter((c) => c.type === 'image').length, 3);
+  assert.match(pedido.contenido[0].text, /Despacho contable/);
+  assert.deepEqual(await fotosAptas(['a', 'b'], 'x', null), [0, 1]);
+  assert.deepEqual(await fotosAptas(['a', 'b'], 'x', async () => { throw new Error('sin red'); }), [0, 1]);
+});

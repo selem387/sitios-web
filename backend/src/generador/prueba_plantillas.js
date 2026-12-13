@@ -32,7 +32,7 @@ import { esqueletoDe, masParecida, esNueva, UMBRAL } from './esqueleto.js';
 // Súbela cuando cambie algo compartido (generador general, kit, revisión) y haya que volver a probar todas.
 // Las que no pasaron antes de esta fecha se vuelven a probar al arrancar (sin repetir las que pasaron): se mueve
 // cuando cambia algo del material o de la revisión que pudo haberlas hecho fallar sin culpa de la plantilla.
-export const REPROBAR_FALLAS_DESDE = '2026-12-13T08:30:00Z';
+export const REPROBAR_FALLAS_DESDE = '2026-12-13T08:45:00Z';
 export const VERSION = 2; // 2: fotos de prueba sin franjas negras (13-dic-2026)
 export const TOKEN = 'pruebaplantillas';
 const DIR_OPC = path.join(path.dirname(fileURLToPath(import.meta.url)), 'opciones');
@@ -232,10 +232,24 @@ export function conFondoBlanco(data, w, h) {
   return blanca(0, 0, w, b) && blanca(0, h - b, w, b) && blanca(0, 0, bw, h) && blanca(w - bw, 0, bw, h);
 }
 // fotos4 (13-dic-2026): sin recortes sobre fondo blanco.
-const CACHE_FOTOS = 'fotos4';
+// fotos5 (13-dic-2026): solo fotos que la IA aprueba como reales y del giro (fotosAptas).
+const CACHE_FOTOS = 'fotos5';
 const FRANJA = /franjas negras en los bordes: (prueba-[\w-]+\.\w+)/;
 
-async function fotosDe(perfil, d) {
+/** De las fotos descargadas (miniaturas en base64), las que sirven como fotos reales de un negocio del giro. La IA
+ *  descarta ilustraciones, caricaturas, collages, fotos con letreros o texto y fotos de otro giro: en la prueba la
+ *  revisión reprobaba la plantilla por ese material (13-dic-2026, A y B con "despacho contable"). Sin IA o si falla: todas. */
+export async function fotosAptas(minis, giro, pedirJSON) {
+  if (!pedirJSON || !minis.length) return minis.map((_, k) => k);
+  const contenido = [{ type: 'text', text: `Fotos candidatas para la página web de prueba de un negocio de: ${giro}. Para cada foto (numeradas desde 0) di si sirve: debe ser una FOTOGRAFÍA realista y profesional que podría estar en la página de ese negocio (su local, su gente, su trabajo, sus productos o un ambiente afín). NO sirve: ilustración, caricatura, juguete o figura, collage, foto con letreros o texto legible, captura de pantalla, foto de otro giro o con un tema que choque (funeral, hospital, etc.).` }];
+  minis.forEach((b, k) => contenido.push({ type: 'text', text: `Foto ${k}` }, { type: 'image', source: { type: 'base64', media_type: 'image/jpeg', data: b } }));
+  try {
+    const r = await pedirJSON({ system: 'Eliges fotos de banco de imágenes para una página web de muestra.', contenido, schema: { type: 'object', properties: { sirven: { type: 'array', items: { type: 'integer' }, description: 'Números de las fotos que sirven.' } }, required: ['sirven'] }, max_tokens: 400, timeoutMs: 120000 });
+    return [...new Set((r.data?.sirven || []).filter((k) => Number.isInteger(k) && k >= 0 && k < minis.length))].sort((a, b) => a - b);
+  } catch (err) { console.warn('[prueba plantillas] fotos aptas:', err.message); return minis.map((_, k) => k); }
+}
+
+async function fotosDe(perfil, d, { pedirJSON = null } = {}) {
   const archivo = path.join(DIR_PRUEBA(), `${CACHE_FOTOS}-${crypto.createHash('sha1').update(clavePerfil(perfil)).digest('hex').slice(0, 12)}.json`);
   const ya = JSON.parse(await fs.readFile(archivo, 'utf8').catch(() => 'null'));
   if (ya?.length) return ya;
@@ -246,10 +260,10 @@ async function fotosDe(perfil, d) {
   const terminos = [...new Set([...(d.busqueda_fotos || []), ...terminosBusqueda({ negocio: { arquetipo: perfil.arquetipo, subtipo: perfil.subtipo } })])];
   const hits = [], vistos = new Set();
   for (const [q, orientacion] of [...terminos.map((q) => [q, 'horizontal']), [terminos[0], 'vertical'], [terminos[1] || terminos[0], 'vertical']]) {
-    if (hits.length >= 13) break;
-    try { for (const h of (await buscarPixabay(q, { orientacion })).slice(0, orientacion === 'vertical' ? 1 : 4)) if (!vistos.has(h.id)) { vistos.add(h.id); hits.push(h); } } catch (err) { console.warn('[prueba plantillas] pixabay', q, err.message); }
+    if (hits.length >= 22) break;
+    try { for (const h of (await buscarPixabay(q, { orientacion })).slice(0, orientacion === 'vertical' ? 2 : 6)) if (!vistos.has(h.id)) { vistos.add(h.id); hits.push(h); } } catch (err) { console.warn('[prueba plantillas] pixabay', q, err.message); }
   }
-  const fotos = [];
+  const bufs = [];
   for (const h of hits) {
     try {
       const r = await fetch(h.url, { signal: AbortSignal.timeout(30000) });
@@ -258,8 +272,14 @@ async function fotosDe(perfil, d) {
       // Una foto con franjas negras (letterbox) haría fallar a la plantilla por culpa del material de prueba: se descarta.
       const chica = await sharp(buf).rotate().resize({ width: 120 }).ensureAlpha().raw().toBuffer({ resolveWithObject: true });
       if (conFranjas(chica.data, chica.info.width, chica.info.height) || conFondoBlanco(chica.data, chica.info.width, chica.info.height)) continue;
-      fotos.push(await guardarImagen(sharp(buf).rotate().resize({ width: 1600, withoutEnlargement: true }), 'prueba'));
+      bufs.push({ buf, mini: (await sharp(buf).rotate().resize({ width: 384 }).jpeg({ quality: 70 }).toBuffer()).toString('base64') });
     } catch (err) { console.warn('[prueba plantillas] foto', err.message); }
+  }
+  const giro = perfil.giro_texto || GIRO_TEXTO[perfil.arquetipo] || [perfil.arquetipo, perfil.subtipo].filter(Boolean).join(' ');
+  const aptas = await fotosAptas(bufs.map((b) => b.mini), giro, pedirJSON);
+  const fotos = [];
+  for (const k of aptas.slice(0, 13)) {
+    try { fotos.push(await guardarImagen(sharp(bufs[k].buf).rotate().resize({ width: 1600, withoutEnlargement: true }), 'prueba')); } catch (err) { console.warn('[prueba plantillas] foto', err.message); }
   }
   if (fotos.length) { await fs.mkdir(DIR_PRUEBA(), { recursive: true }); await fs.writeFile(archivo, JSON.stringify(fotos)); }
   return fotos;
@@ -315,7 +335,7 @@ export async function armarPrueba(op, { pedirJSON = null, fotos = null, logo = u
   const perfil = await perfilDe(op);
   const datos = await datosDe(perfil, { db: dbx, pedirJSON });
   const { brief, textos } = briefDePrueba(perfil, datos);
-  const mat = matDePrueba(perfil, datos, { fotos: fotos ?? await fotosDe(perfil, datos), logo: logo === undefined ? await logoDe(datos) : logo });
+  const mat = matDePrueba(perfil, datos, { fotos: fotos ?? await fotosDe(perfil, datos, { pedirJSON }), logo: logo === undefined ? await logoDe(datos) : logo });
   const { renderPropuestas } = await import('./propuestas_html.js');
   const r = await renderPropuestas(brief, mat, textos, { solo: op.letra });
   const pg = r.paginas.find((p) => p.letra === op.letra);
