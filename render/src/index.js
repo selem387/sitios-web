@@ -143,7 +143,7 @@ app.post('/v1/captura', async (c) => {
   const buf = await conPagina({ width: b.ancho || 390, height: movil ? 844 : 800, scale: movil ? 2 : 1, movil }, async (page) => {
     await page.goto(b.url, { waitUntil: 'networkidle', timeout: 30000 });
     // css: estilos extra para la captura (p. ej. ocultar la etiqueta de vista previa y el botón flotante).
-    if (b.css) await page.addStyleTag({ content: String(b.css).slice(0, 4000) });
+    if (b.css) await page.addStyleTag({ content: String(b.css).slice(0, 16000) });
     // selector: captura solo esa sección (para verificar un cambio de diseño). Las imágenes diferidas se fuerzan a cargar.
     if (b.selector) {
       const el = page.locator(String(b.selector)).first();
@@ -201,7 +201,7 @@ app.post('/v1/revisar', async (c) => {
     const movil = ancho <= 500;
     out[k] = await conPagina({ width: ancho, height: movil ? 844 : 800, scale: 1, movil }, async (page) => {
       await page.goto(b.url, { waitUntil: 'networkidle', timeout: 30000 });
-      if (b.css) await page.addStyleTag({ content: String(b.css).slice(0, 4000) });
+      if (b.css) await page.addStyleTag({ content: String(b.css).slice(0, 16000) });
       const contraste = await revisarContraste(page).catch(() => []);
       const r = await revisarPagina(page);
       return { ...r, problemas: [...contraste, ...r.problemas] };
