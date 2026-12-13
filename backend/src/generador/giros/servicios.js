@@ -4,6 +4,7 @@
 // lista: opciones en orden de preferencia; al cliente le tocan las primeras 6 (las demás quedan de respaldo).
 // Este archivo es compartido: solo lo cambia el chat designado (el de la reorganización), nunca el chat de una opción.
 // Plantillas AA–AI (AH no existe) aprobadas por Sebastián el 8-dic-2026.
+// Plantillas que pasaron la prueba automática, aprobadas por Sebastián el 13-dic-2026 y puestas al final de su lista.
 export const giro = {
   id: 'servicios',
   porOmision: 'profesionales',
@@ -34,7 +35,7 @@ export const giro = {
       subtipos: ['arquitectura_construccion'],
       orden: ['trabajo', 'servicios', 'sobre', 'equipo', 'resenas', 'proceso', 'video', 'faq', 'contacto'],
       nombres: { trabajo: 'Proyectos', servicios: 'Paquetes', sobre: 'Sobre mí', equipo: 'Equipo', resenas: 'Clientes', proceso: 'Cómo trabajamos', faq: 'Preguntas frecuentes', contacto: 'Hablemos' },
-      lista: ['AB', 'C', 'G', 'M', 'A', 'I', 'H', 'K', 'B', 'E', 'D'],
+      lista: ['AB', 'C', 'G', 'M', 'A', 'I', 'H', 'K', 'B', 'E', 'D', 'BV', 'BW', 'BX', 'BY'],
     },
   },
 };
