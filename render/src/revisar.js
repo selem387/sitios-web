@@ -137,7 +137,9 @@ export async function revisarPagina(page) {
         if (caja) {
           if (caja.fuera) prob.push(`${dondeLogo} trae ${caja.fuera + 1} piezas sueltas (el logo y ${caja.fuera} más: foto o texto alrededor)`);
           const anchoDib = lr.width * (caja.x1 - caja.x0) / w, altoDib = lr.height * (caja.y1 - caja.y0) / h;
-          if (anchoDib < 60 || altoDib < 22) prob.push(`${dondeLogo} se ve diminuto: su dibujo mide unos ${Math.round(anchoDib)}x${Math.round(altoDib)}px`);
+          // Diminuto: muy bajo, o angosto y bajo a la vez. Un logo cuadrado o redondo de ~40x40 se ve bien en la barra
+          // (13-dic-2026: la regla "ancho < 60" marcaba casi todos los logos redondos y hacía fallar la generación).
+          if (altoDib < 22 || (anchoDib < 60 && altoDib < 34)) prob.push(`${dondeLogo} se ve diminuto: su dibujo mide unos ${Math.round(anchoDib)}x${Math.round(altoDib)}px`);
         }
       } catch { if (lr.height < 22) prob.push(`el logo de la barra se ve diminuto: ${Math.round(lr.width)}x${Math.round(lr.height)}px`); }
     }
