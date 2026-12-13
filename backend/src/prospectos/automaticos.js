@@ -35,3 +35,17 @@ export async function cambiar(nombre, valor, { q = pdb.q } = {}) {
   cache = { en: 0, v: null };
   return interruptores({ q, fresco: true });
 }
+
+/**
+ * Encendido de la bienvenida al pagar (13-dic-2026, Sebastián: "Enciéndela"). Corre una sola vez: la marca
+ * 'bienvenida_inicio' en prospeccion.config evita que vuelva a encenderla si luego se apaga a mano. No manda nada:
+ * solo cambia el interruptor; el mensaje sale cuando un cliente paga.
+ */
+export async function encenderBienvenidaUnaVez({ q = pdb.q } = {}) {
+  if (q === pdb.q && !pdb.activo()) return null;
+  await migrar(q);
+  const ya = (await q(`SELECT 1 FROM prospeccion.config WHERE clave = 'bienvenida_inicio'`)).rows.length > 0;
+  if (ya) return interruptores({ q, fresco: true });
+  await q(`INSERT INTO prospeccion.config (clave, valor) VALUES ('bienvenida_inicio', $1) ON CONFLICT DO NOTHING`, [new Date().toISOString()]);
+  return cambiar('bienvenida', true, { q });
+}
