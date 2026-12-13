@@ -161,6 +161,20 @@ export async function revisarPagina(page) {
         if (renglones.length > 1) prob.push(`iconos de redes en dos renglones: ${rs.length} iconos repartidos en ${renglones.length} renglones (deben ir en uno solo)`);
       }
     }
+    // g) Letra legible (13-dic-2026, pedido de Sebastián): tamaño calculado en la página dibujada. Piso de 14 px en texto
+    //    de lectura y 12 px en todo lo demás (mismos pisos que backend/src/generador/legibilidad.js).
+    {
+      const Q = 'p,li,dd,dt,td,th,blockquote,label,input,select,textarea,address';
+      const chicos = [];
+      for (const e of Array.from(document.body.querySelectorAll('*'))) {
+        if (e.closest('svg,[aria-hidden="true"],script,style,noscript') || !visible(e)) continue;
+        const t = Array.from(e.childNodes).filter((c) => c.nodeType === 3).map((c) => c.nodeValue).join('').trim().replace(/\s+/g, ' ');
+        if (!t) continue;
+        const piso = e.matches(Q) || e.closest(Q) ? 14 : 12, fs = parseFloat(getComputedStyle(e).fontSize) || 0;
+        if (fs && fs < piso - 0.2) chicos.push(`"${t.slice(0, 30)}" ${Math.round(fs * 10) / 10}px`);
+      }
+      if (chicos.length) prob.push(`letra ilegible: ${chicos.length} textos bajo el tamaño legible (12 px, o 14 px en texto de lectura), p. ej. ${chicos.slice(0, 3).join(', ')}`);
+    }
     // ---- Proporción y alineación (10-nov-2026, caso El Rincón del Mayab) ----
     const px = (e) => parseFloat(getComputedStyle(e).fontSize) || 0;
     const parrafos = Array.from(document.querySelectorAll('main p')).filter((e) => visible(e) && (e.textContent || '').trim().length > 40 && !e.closest('.sl,.etq,.wa,footer,.kicker'));

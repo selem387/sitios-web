@@ -396,6 +396,7 @@ export async function renderSitio(sv, { previa = false, letra = null, sinTextos 
   if (sv.contenido?.pies?.items?.length) html = conPies(html, sv.contenido.pies.items);
   { const { conMenuMovil, conContacto } = await import('../generador/movil.js'); html = conContacto(conMenuMovil(html), brief); } // menú en celular, teléfono y cómo llegar
   { const { conRedesEnLinea } = await import('../generador/iconos_redes.js'); html = conRedesEnLinea(html); } // iconos de redes en un solo renglón (13-dic-2026)
+  { const { conLetraLegible } = await import('../generador/legibilidad.js'); html = conLetraLegible(html); } // letra nunca bajo el tamaño legible (13-dic-2026)
   { const { conImagenesOptimizadas } = await import('../imagenes.js'); html = await conImagenesOptimizadas(html); } // srcset WebP + tamaño real en todas las fotos
   { const { conFotosEnMovimiento } = await import('../generador/kit/fotos_movimiento.js'); html = conFotosEnMovimiento(html); } // fotos nunca estáticas (24-nov-2026)
   // Ediciones libres del HTML (4-dic-2026, caso Tacuara): la IA del editor busca y reemplaza cualquier parte de la página

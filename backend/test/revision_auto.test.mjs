@@ -100,7 +100,7 @@ test('el "Ejemplo ilustrativo" del generador (falta el dato) no cuenta como rell
   assert.ok(buscarRelleno('<p>Aquí va la descripción del servicio</p>').length);
 });
 
-test('iconos de redes en un renglón: se agrega el estilo una sola vez a las propuestas guardadas', async () => {
+test('iconos de redes en un renglón y letra legible: se agregan una sola vez a las propuestas guardadas', async () => {
   const fs = await import('node:fs/promises'); const os = await import('node:os'); const path = await import('node:path');
   const { redesEnLineaEnArchivos } = await import('../src/prospectos/revision_auto.js');
   const { enlacesRedes } = await import('../src/generador/iconos_redes.js');
@@ -108,7 +108,14 @@ test('iconos de redes en un renglón: se agrega el estilo una sola vez a las pro
   await fs.mkdir(path.join(dir, 'tok'));
   await fs.writeFile(path.join(dir, 'tok', 'A.html'), `<html><head></head><body><p class="rs">${enlacesRedes([])}</p></body></html>`);
   await fs.writeFile(path.join(dir, 'tok', 'B.html'), '<html><head></head><body>sin redes</body></html>');
-  assert.equal(await redesEnLineaEnArchivos(dir), 1);
+  assert.equal(await redesEnLineaEnArchivos(dir), 2); // A: redes y letra; B: solo letra legible
   assert.equal(await redesEnLineaEnArchivos(dir), 0);
   assert.match(await fs.readFile(path.join(dir, 'tok', 'A.html'), 'utf8'), /id="redes-linea"[\s\S]*flex-wrap:nowrap/);
+});
+
+test('letra legible: el piso se agrega una vez y antes de </body>', async () => {
+  const { conLetraLegible } = await import('../src/generador/legibilidad.js');
+  const h = conLetraLegible('<html><head></head><body><p>hola</p></body></html>');
+  assert.match(h, /id="letra-legible"[\s\S]*<\/script><\/body>/);
+  assert.equal(conLetraLegible(h), h);
 });

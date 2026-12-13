@@ -19,6 +19,7 @@ import { config } from '../config.js';
 import { pedirJSON } from '../entrevista/claude.js';
 import { DIR_PROPUESTAS } from '../generador/propuestas_html.js';
 import { conRedesEnLinea } from '../generador/iconos_redes.js';
+import { conLetraLegible } from '../generador/legibilidad.js';
 import { CSS_REVISION, objetivas, FALLAS_TECNICAS, textoVisible, buscarRelleno, corregirUna } from '../generador/revision_visual.js';
 import * as pdb from './db.js';
 import { letraDe, ocultas } from './rutas.js';
@@ -230,7 +231,8 @@ export async function revisarYArreglar(n, { regenerar = true, ...deps } = {}) {
 // con error en la muestra, con la regla del logo corregida (PR 248): revisión nueva y solo corrección de estilos.
 // 13-dic-2026 (2): regla nueva de Sebastián, iconos de redes en un solo renglón. Se agrega el estilo a las propuestas ya
 // hechas (redesEnLineaEnArchivos) y se vuelven a revisar todas con capturas nuevas, solo corrigiendo estilos.
-export const LOTE_ACTUAL = { nombre: 'repaso-redes', limite: 40, regenerar: false, fresca: true };
+// 13-dic-2026 (3): también letra nunca bajo el tamaño legible (legibilidad.js). Repaso nuevo con ambas reglas.
+export const LOTE_ACTUAL = { nombre: 'repaso-redes-letra', limite: 40, regenerar: false, fresca: true };
 
 /** Agrega a las propuestas ya guardadas el estilo de iconos de redes en un solo renglón. Devuelve cuántas cambió. */
 export async function redesEnLineaEnArchivos(dir = DIR_PROPUESTAS) {
@@ -241,7 +243,7 @@ export async function redesEnLineaEnArchivos(dir = DIR_PROPUESTAS) {
       if (e.isDirectory()) await recorrer(p);
       else if (e.name.endsWith('.html')) {
         const html = await fs.readFile(p, 'utf8');
-        const nuevo = conRedesEnLinea(html);
+        const nuevo = conLetraLegible(conRedesEnLinea(html));
         if (nuevo !== html) { await fs.writeFile(p, nuevo); cambiadas++; }
       }
     }
