@@ -32,7 +32,7 @@ import { esqueletoDe, masParecida, esNueva, UMBRAL } from './esqueleto.js';
 // Súbela cuando cambie algo compartido (generador general, kit, revisión) y haya que volver a probar todas.
 // Las que no pasaron antes de esta fecha se vuelven a probar al arrancar (sin repetir las que pasaron): se mueve
 // cuando cambia algo del material o de la revisión que pudo haberlas hecho fallar sin culpa de la plantilla.
-export const REPROBAR_FALLAS_DESDE = '2026-12-13T09:07:00Z';
+export const REPROBAR_FALLAS_DESDE = '2026-12-13T09:11:00Z';
 export const VERSION = 2; // 2: fotos de prueba sin franjas negras (13-dic-2026)
 export const TOKEN = 'pruebaplantillas';
 const DIR_OPC = path.join(path.dirname(fileURLToPath(import.meta.url)), 'opciones');

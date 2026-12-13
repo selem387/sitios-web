@@ -148,7 +148,8 @@ body.l-refugio footer{margin-top:0;border:0;background:var(--rf-papel);color:var
 .rf-pie-nav a{color:var(--rf-tinta);text-decoration:underline;text-underline-offset:.2em;border:0!important;padding:0!important;background:none!important;min-height:0!important}
 body.l-refugio .wa{background:var(--rf-tinta)}body.l-refugio .wa svg{fill:var(--rf-papel)}
 @media (max-width:760px){
-  .rf-arriba{padding-right:96px;min-height:calc(78svh - var(--t) * 1.02)}
+  .rf-arriba{padding-right:0;padding-top:72px;min-height:calc(78svh - var(--t) * 1.02)}
+  .rf-arriba h1,.rf-arriba p{max-width:none}
   .rf-nombre{font-size:min(var(--t),calc(180vw / var(--n)))}
   .rf-principal img{aspect-ratio:4/5}
   .rf-rejilla{grid-template-columns:repeat(6,minmax(0,1fr));row-gap:46px}
