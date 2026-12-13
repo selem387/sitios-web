@@ -142,11 +142,14 @@ export async function migrarAuto() {
   listo = true;
 }
 
+// Revisiones anteriores a esta fecha no se reusan: la medición marcaba como "franjas negras" los PNG sin fondo.
+const REVISION_VALIDA_DESDE = new Date('2026-12-13T00:12:00Z');
+
 /** Última revisión vigente de un prospecto: mismo juego de propuestas y posterior a su última regeneración. */
 export async function revisionVigente(n) {
   await migrarAuto();
   const r = (await pdb.q(`SELECT * FROM prospeccion.revision_auto WHERE negocio_id=$1 AND token=$2 AND NOT prueba ORDER BY creado DESC LIMIT 1`, [n.id, n.token])).rows[0];
-  if (!r || (n.regenerado_en && new Date(r.creado) < new Date(n.regenerado_en))) return null;
+  if (!r || (n.regenerado_en && new Date(r.creado) < new Date(n.regenerado_en)) || new Date(r.creado) < REVISION_VALIDA_DESDE) return null;
   return r;
 }
 
@@ -230,9 +233,12 @@ export function loteConfigurado() {
 
 export async function migrarLote() {
   await migrarAuto();
+  // Se rehacen los del lote que fallaron por la falsa "franja negra" de los PNG sin fondo (12-dic-2026).
+  const rehacer = async () => pdb.q(`DELETE FROM prospeccion.revision_lote WHERE creado < $1 AND motivos::text LIKE '%franjas negras%'`, [REVISION_VALIDA_DESDE]).catch(() => {});
   await pdb.q(`CREATE TABLE IF NOT EXISTS prospeccion.revision_lote (nombre text NOT NULL, negocio_id int NOT NULL, folio text,
     inicial text, inicial_buenas int, inicial_total int, motivos jsonb, reglas jsonb, metodo text, final text, final_buenas int,
     final_total int, error text, ms int, creado timestamptz NOT NULL DEFAULT now(), PRIMARY KEY (nombre, negocio_id))`);
+  await rehacer();
 }
 
 /** Cuántas propuestas fallaron cada regla (y por fallas técnicas o relleno) en una revisión. */
