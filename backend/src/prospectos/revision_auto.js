@@ -72,7 +72,7 @@ export { textoVisible, buscarRelleno };
 export function veredictoOpcion({ tecnicas = [], relleno = [], ia = null }) {
   const reglas = ia?.reglas || {};
   const fallas = REGLAS.filter(([k]) => reglas[k]?.estado === 'falla').map(([k]) => `${k.replace('_', ' ')}: ${reglas[k].motivo || 'no cumple'}`);
-  const motivos = [...tecnicas, ...relleno, ...(ia?.roto || []).map((x) => `roto: ${x}`), ...fallas];
+  const motivos = [...tecnicas, ...relleno, ...[].concat(ia?.roto || []).filter(Boolean).map((x) => `roto: ${x}`), ...fallas];
   return { ok: Boolean(ia) && !motivos.length, motivos: ia ? motivos : [...motivos, 'no se pudo revisar con IA'] };
 }
 
