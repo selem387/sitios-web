@@ -30,6 +30,9 @@ import { conCorreccionPlantilla, sinCorreccionPlantilla, fijarCorrecciones } fro
 import { esqueletoDe, masParecida, esNueva, UMBRAL } from './esqueleto.js';
 
 // Súbela cuando cambie algo compartido (generador general, kit, revisión) y haya que volver a probar todas.
+// Las que no pasaron antes de esta fecha se vuelven a probar al arrancar (sin repetir las que pasaron): se mueve
+// cuando cambia algo del material o de la revisión que pudo haberlas hecho fallar sin culpa de la plantilla.
+export const REPROBAR_FALLAS_DESDE = '2026-12-13T07:45:00Z';
 export const VERSION = 2; // 2: fotos de prueba sin franjas negras (13-dic-2026)
 export const TOKEN = 'pruebaplantillas';
 const DIR_OPC = path.join(path.dirname(fileURLToPath(import.meta.url)), 'opciones');
@@ -387,11 +390,11 @@ export const enCola = () => ({ corriendo, pendientes: cola.map((o) => o.letra) }
 /** Plantillas que hay que probar: nuevas, cambiadas o nunca probadas. Primero las que aún no están en ninguna lista. */
 export async function porProbar({ todas = false } = {}) {
   const d = await db();
-  const { rows } = await d.q(`SELECT nombre, huella, estado, (esqueleto IS NULL) AS sin_esqueleto FROM prueba_plantillas`).catch(() => ({ rows: [] }));
+  const { rows } = await d.q(`SELECT nombre, huella, estado, (esqueleto IS NULL) AS sin_esqueleto, (estado IN ('falla','repite_estructura') AND probado < $1) AS reprobar FROM prueba_plantillas`, [REPROBAR_FALLAS_DESDE]).catch(() => ({ rows: [] }));
   const por = new Map(rows.map((r) => [r.nombre, r]));
   const { GIROS } = await import('./giros/index.js');
   const enLista = new Set(Object.values(GIROS).flatMap((g) => Object.values(g.variantes).flatMap((v) => v.lista || [])));
-  const ops = OPCIONES.filter((o) => !SIN_PRUEBA.has(o.nombre) && (todas || por.get(o.nombre)?.huella !== huella(o.nombre) || ['probando', 'error', 'sin_capturas'].includes(por.get(o.nombre)?.estado) || (['pasa', 'falla'].includes(por.get(o.nombre)?.estado) && por.get(o.nombre)?.sin_esqueleto)));
+  const ops = OPCIONES.filter((o) => !SIN_PRUEBA.has(o.nombre) && (todas || por.get(o.nombre)?.huella !== huella(o.nombre) || ['probando', 'error', 'sin_capturas'].includes(por.get(o.nombre)?.estado) || (['pasa', 'falla'].includes(por.get(o.nombre)?.estado) && por.get(o.nombre)?.sin_esqueleto) || por.get(o.nombre)?.reprobar));
   return [...ops.filter((o) => !enLista.has(o.letra)), ...ops.filter((o) => enLista.has(o.letra))];
 }
 
