@@ -50,6 +50,12 @@ la verificación de GitHub.
 8. **CSS en su carpeta.** Todo el CSS de la opción va en su carpeta: `plantilla.css` (al final del `<style>`) o
    `plantilla.cssBase` (`portada`, `galeria`, `ancho`) si necesita un lugar fijo del `<style>` general. Ninguna página
    lleva CSS de otra opción. *(Prueba: el CSS de cada opción solo sale en su página.)*
+9. **Estructura propia (opciones nuevas desde el 13-dic-2026).** Una opción nueva no puede ser otra existente con otros
+   colores, letras, proporciones o fotos: cambia el **esqueleto**. Eso es otro tipo de portada (foto completa, dividida,
+   solo texto, collage, logo al centro, tarjeta sobre foto…), otro orden de secciones y otra forma de acomodar el
+   contenido (rejilla, zigzag, línea de tiempo, pestañas, pasos numerados…). Puede declarar `ordenPropio: true` para su
+   orden. Las 73 opciones de antes (`EXISTENTES` en `backend/src/generador/esqueleto.js`) no se rehacen. *(Prueba: la
+   prueba de plantillas mide el esqueleto con capturas y no deja pasar una nueva que se parezca 80 % o más a otra.)*
 
 ## Prueba antes de la aprobación (Sebastián, 13-dic-2026)
 
@@ -71,7 +77,11 @@ Ninguna opción queda lista para que Sebastián la apruebe (criterio 5) hasta pa
 5. Si después de eso no pasa, se corrige la plantilla en su carpeta (eso cambia su huella y se vuelve a probar sola en el
    siguiente despliegue) o se vuelve a probar a mano: `POST /plantillas/prueba` con `{"letras":["BA"]}` y la llave del
    servicio (`x-api-key`).
-6. Resultados: `https://websites.timewins.ai/plantillas/prueba` (página) y `/plantillas/prueba.json`. Solo las que dicen
+6. **Estructura (criterio 9).** De cada opción se mide su esqueleto (`esqueleto.js`): tipo de portada, navegación y la
+   secuencia de bloques, leídos de capturas por tramos de toda la página. Se guarda en la tabla `prueba_plantillas` y la
+   página de resultados muestra con cuál se parece más. Una opción nueva que se parezca 80 % o más a otra queda como
+   "Repite la estructura de otra": eso no se arregla con estilos, se rehace su esqueleto en su carpeta.
+7. Resultados: `https://websites.timewins.ai/plantillas/prueba` (página) y `/plantillas/prueba.json`. Solo las que dicen
    "Pasa · lista para aprobar" se le presentan a Sebastián. La prueba no aprueba nada ni envía nada a nadie.
 
 Si cambia algo compartido (plantilla general, kit, revisión visual) y hay que volver a probar todas, se sube `VERSION`
