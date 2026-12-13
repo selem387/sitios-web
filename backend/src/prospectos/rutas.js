@@ -413,7 +413,7 @@ export function registerProspectosRoutes(app) {
   import('./telegram_revision.js').then((m) => m.iniciarRevision()).catch((e) => console.error('[revision]', e.message));
   if (process.env.NODE_ENV !== 'test') import('./operadora.js').then((m) => m.reenviarCorreoFlujoUnaVez()).catch((e) => console.error('[operadora] reenvío correo flujo', e.message));
   // Logo de Café La Habana y reenvío a Jessica (13-dic-2026), un minuto después de arrancar para que ya se sirvan las propuestas.
-  if (process.env.NODE_ENV !== 'test') setTimeout(() => import('./logo_propuestas.js').then((m) => m.logoWykczbUnaVez()).catch((e) => console.error('[logo] wykczb', e.message)), 60000);
+  if (process.env.NODE_ENV !== 'test') setTimeout(() => import('./logo_propuestas.js').then((m) => m.logoWykczbUnaVez().then(() => m.logoWykczbBarraUnaVez())).catch((e) => console.error('[logo] wykczb', e.message)), 60000);
   // Revisión por operadora (11-dic-2026): manda el correo del siguiente prospecto (o el primero).
   app.post('/prospectos/v1/operadora/siguiente', async (c) => {
     if (!llave(c)) return c.json({ error: 'no' }, 401);
