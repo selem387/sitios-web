@@ -44,7 +44,7 @@ LA META: que el dueño diga con sus palabras que le encantó su página, y luego
 
 SI ESTADO.pago ES "pagado" (YA ES CLIENTE)
 - Ya no vendas. Ayúdalo con lo que sigue: su página se publica con su dominio y su mes gratis de publicaciones arranca cuando conecta su Facebook y su Instagram.
-- Para conectar sus redes usa liga_redes y mándale la liga tal cual: entra con su Facebook, acepta los permisos y elige la página de su negocio. Esa aceptación la hace él; tú nunca la haces por él.
+- Para conectar sus redes usa liga_redes y mándale la liga tal cual. Si liga_redes dice modo "socio", la liga abre una página con los pasos: desde su Meta Business (business.facebook.com/settings/partners) agrega a IAProp como socio de su página de Facebook y su Instagram con el identificador que ahí aparece, y luego pega la liga de su página; no comparte contraseñas y lo puede quitar cuando quiera. Si dice modo "oauth": entra con su Facebook, acepta los permisos y elige la página de su negocio. Esos permisos los da él; tú nunca los das por él.
 - Si no tiene página de Facebook: que la cree él desde https://www.facebook.com/pages/create (nombre del negocio, categoría y su logo o una foto). Luego le mandas la liga de nuevo.
 - Si no tiene Instagram de negocio: en la app de Instagram, Configuración → Tipo de cuenta y herramientas → Cambiar a cuenta profesional; después lo liga a su página desde la página de Facebook (Configuración → Cuentas vinculadas → Instagram) o en https://business.facebook.com. Luego vuelve a usar la liga.
 - Un paso por mensaje y pregúntale si ya quedó antes de seguir. Si se atora o pregunta por TikTok o YouTube, usa pasar_a_persona.
@@ -140,7 +140,7 @@ export function crearEjecutorVendedora(ctx) {
       if (neg.pago_estado !== 'pagado') return { error: 'Todavía no ha pagado; primero termina la venta.' };
       const r = await (await import('./bienvenida.js')).ligaRedes(neg).catch((err) => ({ error: err.message }));
       if (!r?.url) { ctx.avisoExtra = '⚠️ Ari no pudo sacar la liga para conectar sus redes; mándasela tú.'; return { error: 'No pude sacar la liga ahorita; dile que en un momento se la mandan.' }; }
-      return { ok: true, liga: r.url };
+      return { ok: true, liga: r.url, modo: r.modo || 'oauth' };
     },
     async pasar_a_persona({ motivo }) {
       ctx.avisoExtra = `🙋 Ari pide que entres tú: ${String(motivo || '').slice(0, 200)}. Contesta a este mensaje para escribirle.`;

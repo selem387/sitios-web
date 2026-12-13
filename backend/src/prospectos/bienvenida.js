@@ -52,6 +52,9 @@ async function llamar(metodo, ruta, cuerpo, { servicio = false, fetchFn = fetch 
   return j;
 }
 
+/** Liga de Facebook del negocio, si la sacamos de Google: el publicador la usa para reconocer su página. */
+export const facebookDe = (n) => (n?.redes?.facebook && typeof n.redes.facebook === 'object' && n.redes.facebook.url) || null;
+
 export const viaPublicador = () => (CLAVE_SERVICIO() ? 'servicio' : config.publicadorClave ? 'api' : null);
 
 /** Liga para conectar Facebook e Instagram en el publicador. → { url, via } | null (sin configuración). */
@@ -59,13 +62,14 @@ export async function ligaRedes(n, { q = pdb.q, fetchFn = fetch, whatsapp = null
   await migrarBienvenida({ q });
   const via = viaPublicador();
   if (!via) return null;
-  let url;
+  let url, modo = 'oauth';
   if (via === 'servicio') {
     const r = await llamar('POST', '/v1/servicio/conexiones/meta/liga', {
       externo: { sistema: SISTEMA_EXTERNO, id: String(n.id) }, nombre: String(n.nombre || `Negocio ${n.id}`).slice(0, 120),
-      ...(whatsapp ? { whatsapp } : {}), webhook: { url: URL_WEBHOOK(), secreto: secretoWebhook(n.id) },
+      ...(whatsapp ? { whatsapp } : {}), ...(facebookDe(n) ? { facebook: facebookDe(n) } : {}), webhook: { url: URL_WEBHOOK(), secreto: secretoWebhook(n.id) },
     }, { servicio: true, fetchFn });
     url = r.url;
+    modo = r.modo === 'socio' ? 'socio' : 'oauth';
     await q(`UPDATE prospeccion.negocios SET publicador_cliente_id=$2, redes_liga_en=now() WHERE id=$1`, [n.id, r.cliente_id]);
   } else {
     let marca = n.publicador_marca_id;
@@ -76,17 +80,19 @@ export async function ligaRedes(n, { q = pdb.q, fetchFn = fetch, whatsapp = null
     url = (await llamar('POST', '/v1/conexiones/meta/iniciar', { marca_id: marca }, { fetchFn })).url;
     await q(`UPDATE prospeccion.negocios SET publicador_marca_id=$2, redes_liga_en=now() WHERE id=$1`, [n.id, marca]);
   }
-  return url ? { url, via } : null;
+  return url ? { url, via, modo } : null;
 }
 
 /** Mensaje de bienvenida (de tú, como Ari). */
-export function textoBienvenida(n, { liga = null, frecuencia = null, propuestaLiga = null } = {}) {
+export function textoBienvenida(n, { liga = null, frecuencia = null, propuestaLiga = null, modo = 'oauth' } = {}) {
   const pasos = [];
   pasos.push(n.opcion_elegida
     ? `1. Dejamos publicada tu página (la propuesta ${n.opcion_elegida})${n.dominio_elegido ? ` en ${n.dominio_elegido}` : ''}. En cuanto esté arriba te mando la liga.`
     : `1. Dejamos publicada tu página${n.dominio_elegido ? ` en ${n.dominio_elegido}` : ''}. ¿Cuál de tus propuestas quieres que publiquemos? Dime el número${propuestaLiga ? ` (aquí las ves: ${propuestaLiga})` : ''}.`);
   pasos.push(liga
-    ? `2. Tu mes gratis de publicaciones${frecuencia ? ` (${frecuencia.toLowerCase()})` : ''} arranca en cuanto conectes tu Facebook y tu Instagram aquí: ${liga}\nEntras con tu Facebook, aceptas los permisos y eliges la página de tu negocio. Es un solo paso.`
+    ? (modo === 'socio'
+      ? `2. Tu mes gratis de publicaciones${frecuencia ? ` (${frecuencia.toLowerCase()})` : ''} arranca en cuanto conectes tu Facebook y tu Instagram con los pasos de esta página: ${liga}\nDesde tu Meta Business nos agregas como socio de tu página y tu Instagram; no compartes contraseñas y lo puedes quitar cuando quieras. Son unos 3 minutos.`
+      : `2. Tu mes gratis de publicaciones${frecuencia ? ` (${frecuencia.toLowerCase()})` : ''} arranca en cuanto conectes tu Facebook y tu Instagram aquí: ${liga}\nEntras con tu Facebook, aceptas los permisos y eliges la página de tu negocio. Es un solo paso.`)
     : `2. Tu mes gratis de publicaciones${frecuencia ? ` (${frecuencia.toLowerCase()})` : ''} arranca en cuanto conectes tu Facebook y tu Instagram. En un momento te mando la liga para hacerlo.`);
   pasos.push('3. ¿No tienes página de Facebook o cuenta de Instagram de negocio? Contéstame "no tengo" y te ayudo a crearlas paso a paso.');
   return `¡Recibimos tu pago! ✅ Muchas gracias por confiar en Intiviso.\n\nEsto sigue:\n${pasos.join('\n')}\n\nCualquier duda, aquí estoy.`;
@@ -104,26 +110,30 @@ export function textoConectadas(cuentas, nuevas) {
 
 /** Al pagar. Nunca lanza: el pago ya quedó registrado. → { liga, bienvenida } */
 export async function despuesDelPago(n, { avisar, enviar, encendida, q = pdb.q, fetchFn = fetch, frecuencia = null, propuestaLiga = null } = {}) {
-  let liga = null;
+  let liga = null, modo = 'oauth';
   try {
     // Sin pasar su WhatsApp al publicador: así el publicador no le escribe por su cuenta.
-    liga = (await ligaRedes(n, { q, fetchFn }))?.url || null;
+    const r = await ligaRedes(n, { q, fetchFn });
+    liga = r?.url || null;
+    modo = r?.modo || 'oauth';
   } catch (err) { console.error('[bienvenida] liga', n.folio, err.message); }
   let bienvenida = false;
   if (encendida) {
     try {
-      await enviar(n, textoBienvenida(n, { liga, frecuencia, propuestaLiga }));
+      await enviar(n, textoBienvenida(n, { liga, frecuencia, propuestaLiga, modo }));
       await q(`UPDATE prospeccion.negocios SET bienvenida_en=now() WHERE id=$1`, [n.id]).catch(() => {});
       bienvenida = true;
     } catch (err) { console.error('[bienvenida] mensaje', n.folio, err.message); }
   }
   if (avisar) {
     await avisar(n, [
-      liga ? `🔗 Liga para que conecte su Facebook e Instagram al publicador: ${liga}` : '⚠️ No se pudo sacar la liga para conectar sus redes (falta configurar el publicador en sitios-web).',
+      liga ? (modo === 'socio'
+        ? `🔗 Liga con los pasos para que conecte su Facebook e Instagram: ${liga}\nAhí agrega a IAProp como socio de su página y su Instagram desde su Meta Business y pega la liga de su página; el sistema lo detecta solo en unos minutos.`
+        : `🔗 Liga para que conecte su Facebook e Instagram al publicador: ${liga}`) : '⚠️ No se pudo sacar la liga para conectar sus redes (falta configurar el publicador en sitios-web).',
       bienvenida ? '🤖 Ari ya le mandó la bienvenida con qué sigue y esa liga.' : 'La bienvenida automática está apagada: mándale tú la liga si quieres que conecte sus redes.',
     ]).catch(() => {});
   }
-  return { liga, bienvenida };
+  return { liga, bienvenida, modo };
 }
 
 /** Webhook del publicador (conexion.conectada). Cuerpo crudo para verificar la firma. */
