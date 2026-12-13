@@ -4,6 +4,7 @@
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import * as edb from '../entrevista/db.js';
+import { config } from '../config.js';
 import { pedirJSON } from '../entrevista/claude.js';
 import { DIR_PROPUESTAS } from '../generador/propuestas_html.js';
 import { validarEdiciones } from '../panel/ediciones.js';
@@ -20,6 +21,7 @@ Ella revisa las propuestas de página web que armamos para UN negocio (el prospe
 
 LO QUE PUEDES HACER (con tus herramientas)
 - ver_propuestas: la lista con número, nombre, liga, si está oculta y su puntaje.
+- poner_logo: pone la imagen que ella mandó en el chat como logo, en la barra de arriba (encabezado) de todas las propuestas visibles (o de las que diga), y revisa con una captura que se vea.
 - editar_propuesta: cambia el HTML de UNA propuesta con lo que pida (textos, colores, fotos, tamaños, acomodo, quitar o agregar algo). Si pide el mismo cambio en varias, llámala una vez por propuesta.
 - ocultar_propuestas / mostrar_propuestas: el negocio solo verá las que no estén ocultas.
 - calificar_propuestas: guarda el puntaje del 1 al 10 que ella le pone a cada propuesta (por ejemplo "la 3: 8" o "1: 9, 2: 6"). El negocio verá las propuestas de mayor a menor puntaje y las sin calificar al final. Si cambia un puntaje, vuelve a llamarla con el nuevo. Después confirma en una línea los puntajes y en qué orden las verá el negocio.
@@ -32,6 +34,8 @@ LO QUE PUEDES HACER (con tus herramientas)
 REGLAS
 - Haz los cambios de inmediato, sin pedir permiso de nuevo. Nunca digas que hiciste algo sin la herramienta o si la herramienta dijo que no se pudo.
 - Después de editar, da la liga de esa propuesta (la que devuelve la herramienta, completa) y dile que la recargue.
+- Si manda una imagen (aparece como "[imagen adjunta: …]" o en ESTADO.ultima_imagen) y pide ponerla como logo, en el encabezado, arriba o en la barra, usa poner_logo de inmediato con esa imagen. Nunca le pidas el HTML, el texto exacto ni que copie nada de la página: tú lo haces. Si poner_logo dice que alguna no quedó, díselo con el número y el motivo en una frase.
+- Si manda una imagen sin decir para qué, pregúntale en una frase si es el logo para el encabezado.
 - Las propuestas se nombran por número (Propuesta 1, 2, 3…). Ese número no cambia aunque el negocio las vea en otro orden.
 - Un número suelto junto a una propuesta ("la 2 un 7", "2: 7", "le doy 7 a la 2") es su puntaje: guárdalo con calificar_propuestas.
 - Mensajes cortos y claros, en español de México. Sin saludar en cada mensaje.
@@ -40,6 +44,7 @@ REGLAS
 
 const HERRAMIENTAS = [
   { name: 'ver_propuestas', description: 'Lista las propuestas del prospecto con número, nombre, liga y si está oculta.', input_schema: { type: 'object', properties: {} } },
+  { name: 'poner_logo', description: 'Pone la imagen que mandó la operadora como logo en el encabezado de las propuestas visibles (o de las indicadas) y lo revisa con captura.', input_schema: { type: 'object', properties: { imagen_url: { type: 'string', description: 'Liga de la imagen adjunta; si no la das, uso la última que mandó.' }, numeros: { type: 'array', items: { type: 'integer' } } } } },
   { name: 'editar_propuesta', description: 'Cambia el HTML de una propuesta según el pedido de la operadora.', input_schema: { type: 'object', properties: { numero: { type: 'integer' }, pedido: { type: 'string' } }, required: ['numero', 'pedido'] } },
   { name: 'ocultar_propuestas', description: 'Oculta propuestas para que el negocio no las vea.', input_schema: { type: 'object', properties: { numeros: { type: 'array', items: { type: 'integer' } } }, required: ['numeros'] } },
   { name: 'mostrar_propuestas', description: 'Vuelve a mostrar propuestas ocultas.', input_schema: { type: 'object', properties: { numeros: { type: 'array', items: { type: 'integer' } } }, required: ['numeros'] } },
@@ -100,6 +105,15 @@ export function crearEjecutorOperadora(ctx) {
       if (!r.ok) return r;
       await edb.evento(ctx.e.id, 'operadora_edito', { numero: i, pedido: String(pedido).slice(0, 500) }).catch(() => {});
       return { ok: true, numero: i, liga: `https://${dom()}/p/${n.folio}/${i}`, hecho: r.resumen };
+    },
+    async poner_logo({ imagen_url, numeros } = {}) {
+      const n = await negocio();
+      const url = String(imagen_url || ctx.ultimaImagen || '').trim();
+      if (!url.startsWith(`${config.publicUrl}/chat/archivos/`)) return { ok: false, motivo: 'No veo la imagen del logo. Pídele que la mande otra vez por aquí.' };
+      const { ponerLogo } = await import('./logo_propuestas.js');
+      const r = await (ctx.ponerLogo || ponerLogo)(n, url, { numeros: numeros?.length ? valida(n, numeros) : null, editar: ctx.editar || editarHtml });
+      if (ctx.e) await edb.evento(ctx.e.id, 'operadora_logo', { url, resultados: (r.resultados || []).map((x) => ({ numero: x.numero, ok: x.ok, se_ve: x.revision?.ok ?? null })) }).catch(() => {});
+      return { ok: r.ok, motivo: r.motivo, propuestas: (r.resultados || []).map((x) => ({ numero: x.numero, quedo: x.ok, liga: x.liga, se_ve_en_captura: x.revision?.ok ?? null, nota: x.motivo || x.revision?.nota || '' })) };
     },
     async calificar_propuestas({ calificaciones }) {
       const n = await negocio();
@@ -176,23 +190,33 @@ export function crearEjecutorOperadora(ctx) {
 export const esOperadora = (e) => e?.metadata?.motor === 'operadora';
 
 /** Un turno de la operadora en la sesión de un prospecto. Misma forma de respuesta que procesarMensaje2. */
-export async function procesarOperadora({ usuario_id, texto, cuenta, canal = 'chat' }, { llamar = llamarAnthropic, editar = null, registrar = null } = {}) {
+export async function procesarOperadora({ usuario_id, texto, cuenta, canal = 'chat', media = [] }, { llamar = llamarAnthropic, editar = null, registrar = null } = {}) {
   await migrarOperadora();
   const e = (await edb.q(`SELECT * FROM entrevistas WHERE usuario_id=$1 AND estado <> 'cancelada' ORDER BY creado DESC LIMIT 1`, [usuario_id])).rows[0];
   if (!e) throw new Error('sesión no encontrada');
   const negocioId = e.metadata?.prospecto?.negocio_id;
   const correo = String(cuenta?.email || e.metadata?.operadora || '').toLowerCase();
-  const t = String(texto || '').trim();
+  // Imágenes que manda en el chat (13-dic-2026): antes no le llegaban a la asistente y por eso pedía el HTML.
+  const imagenes = (Array.isArray(media) ? media : []).map((m) => String(m?.url || '')).filter((u) => u.startsWith(`${config.publicUrl}/chat/archivos/`) && /\.(png|jpe?g|webp|gif|svg)$/i.test(u));
+  const t = [String(texto || '').trim(), ...imagenes.map((u) => `[imagen adjunta: ${u}]`)].filter(Boolean).join('\n');
   if (t) await edb.insertarMensaje(e.id, { rol: 'cliente', contenido: t });
   const ctx = { e, negocioId, correo, canal, n: null, final: null, botonesFijos: null, editar, registrar };
   const n = await pdb.porId(negocioId);
-  const hist = (await edb.ultimosMensajes(e.id, 24)).map((m) => `${m.rol === 'cliente' ? 'OPERADORA' : 'TÚ'}: ${m.contenido || ''}`).join('\n');
+  const ultimos = await edb.ultimosMensajes(e.id, 24);
+  ctx.ultimaImagen = [...ultimos].reverse().map((m) => String(m.contenido || '').match(/\[imagen adjunta: (\S+)\]/g)).filter(Boolean).map((x) => x[x.length - 1].slice(17, -1))[0] || null;
+  const hist = ultimos.map((m) => `${m.rol === 'cliente' ? 'OPERADORA' : 'TÚ'}: ${m.contenido || ''}`).join('\n');
   const estado = { negocio: n?.nombre, folio: n?.folio, revision: n?.revision_estado, whatsapp_generado: Boolean(n?.wa_texto), propuestas: (n?.opciones || []).length, ocultas: [...ocultas(n || {})], puntajes: Object.fromEntries(puntajesDe(n || {})),
+    ultima_imagen: ctx.ultimaImagen,
     carrusel_listo: await import('./carrusel.js').then((C) => C.estadoCarrusel()).then((x) => x.listo).catch(() => false) };
   let r;
   try {
-    r = await conversar({ system: SISTEMA_OPERADORA, tools: HERRAMIENTAS, llamar, ejecutar: crearEjecutorOperadora(ctx),
-      messages: [{ role: 'user', content: `ESTADO: ${JSON.stringify(estado)}\n\nPLÁTICA RECIENTE:\n${hist}\n\nÚLTIMO MENSAJE DE LA OPERADORA: ${t || '(abrió la sesión)'}` }] });
+    const texto0 = `ESTADO: ${JSON.stringify(estado)}\n\nPLÁTICA RECIENTE:\n${hist}\n\nÚLTIMO MENSAJE DE LA OPERADORA: ${t || '(abrió la sesión)'}`;
+    const ver = imagenes.filter((u) => !/\.svg$/i.test(u)).slice(0, 3);
+    const turno = (content) => conversar({ system: SISTEMA_OPERADORA, tools: HERRAMIENTAS, llamar, ejecutar: crearEjecutorOperadora(ctx), messages: [{ role: 'user', content }] });
+    // Con la imagen a la vista; si el modelo no la puede abrir, el turno sigue solo con el texto (la liga va ahí).
+    r = ver.length
+      ? await turno([{ type: 'text', text: texto0 }, ...ver.map((u) => ({ type: 'image', source: { type: 'url', url: u } }))]).catch((err) => { console.error('[operadora] imagen', err.message); return turno(texto0); })
+      : await turno(texto0);
   } catch (err) {
     console.error('[operadora] turno', err.message);
     r = { texto: 'Tuve un problema para hacer eso. ¿Me lo pides otra vez?', botones: [] };
