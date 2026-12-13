@@ -153,7 +153,13 @@ app.post('/v1/captura', async (c) => {
         await page.addStyleTag({ content: 'header,.barra{position:static!important}.wa{display:none!important}' });
         await page.evaluate(() => document.querySelectorAll('img[loading=lazy]').forEach((i) => { i.loading = 'eager'; }));
         await el.scrollIntoViewIfNeeded();
-        await page.waitForTimeout(600);
+        // Se espera a que carguen sus fotos (hasta 8 s): con solo 600 ms una foto grande salía como tarjeta vacía y la
+        // revisión con IA lo marcaba como "bloque vacío" (13-dic-2026, prueba de plantillas A y C).
+        await el.evaluate((n) => Promise.race([
+          Promise.all(Array.from(n.querySelectorAll('img')).map((i) => (i.complete ? null : new Promise((r) => { i.addEventListener('load', r, { once: true }); i.addEventListener('error', r, { once: true }); })))),
+          new Promise((r) => setTimeout(r, 8000)),
+        ])).catch(() => {});
+        await page.waitForTimeout(300);
         return el.screenshot({ type: 'png' });
       }
     }
