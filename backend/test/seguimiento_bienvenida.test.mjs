@@ -159,9 +159,11 @@ test('la plantilla de seguimiento no empieza ni termina con variable (Meta lo re
 
 test('prueba del publicador: 400 = clave aceptada, webhook 401 = responde, sin mostrar la clave', async () => {
   process.env.PUBLICADOR_SERVICIO_CLAVE = 'svc-secreta';
-  const fetchFn = async (url) => ({ status: /servicio/.test(url) ? 400 : 401 });
+  const fetchFn = async (url) => /socio\/prueba/.test(url)
+    ? { status: 200, ok: true, json: async () => ({ activo: true, usuario_sistema: 'Bot', paginas: 14 }) }
+    : { status: /servicio/.test(url) ? 400 : 401 };
   const r = await bien.probarPublicador({ fetchFn });
-  assert.deepEqual(r, { clave_servicio: true, via: 'servicio', publicador_acepta_clave: true, webhook_responde: true });
+  assert.deepEqual(r, { clave_servicio: true, via: 'servicio', publicador_acepta_clave: true, modo_socio: true, socio_paginas: 14, webhook_responde: true });
   assert.ok(!JSON.stringify(r).includes('svc-secreta'));
   delete process.env.PUBLICADOR_SERVICIO_CLAVE;
 });
