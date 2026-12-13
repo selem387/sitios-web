@@ -269,6 +269,22 @@ async function siguientesDelLote(nombre, cuantos, excluir) {
     ORDER BY n.resenas DESC NULLS LAST, n.id LIMIT $2`, [nombre, cuantos, [...excluir]])).rows;
 }
 
+/** Cuántos prospectos deja pasar cada filtro de la fila del lote (diagnóstico, solo lectura). */
+export async function filtrosFila() {
+  return (await pdb.q(`SELECT
+    count(*) FILTER (WHERE NOT n.baja)::int AS sin_baja,
+    count(*) FILTER (WHERE NOT n.baja AND n.token IS NOT NULL AND jsonb_array_length(coalesce(n.opciones, '[]'::jsonb)) > 0)::int AS con_propuestas,
+    count(*) FILTER (WHERE NOT n.baja AND n.token IS NOT NULL AND jsonb_array_length(coalesce(n.opciones, '[]'::jsonb)) > 0 AND n.revision_correo IS NULL)::int AS sin_correo_a_operadora,
+    count(*) FILTER (WHERE NOT n.baja AND n.token IS NOT NULL AND jsonb_array_length(coalesce(n.opciones, '[]'::jsonb)) > 0 AND n.revision_correo IS NULL
+      AND coalesce(n.revision_estado, '') NOT IN ('descartado', 'fallo', 'whatsapp_pendiente'))::int AS estado_libre,
+    count(*) FILTER (WHERE NOT n.baja AND n.token IS NOT NULL AND jsonb_array_length(coalesce(n.opciones, '[]'::jsonb)) > 0 AND n.revision_correo IS NULL
+      AND coalesce(n.revision_estado, '') NOT IN ('descartado', 'fallo', 'whatsapp_pendiente')
+      AND coalesce(nullif(n.celular, ''), nullif(n.telefono, '')) IS NOT NULL AND n.place_id IS NOT NULL)::int AS con_telefono_y_google,
+    count(*) FILTER (WHERE n.revision_correo IS NOT NULL)::int AS correo_a_operadora,
+    count(*) FILTER (WHERE n.revision_estado = 'whatsapp_pendiente')::int AS whatsapp_pendiente
+    FROM prospeccion.negocios n`)).rows[0];
+}
+
 export async function resumenLote(nombre) {
   await migrarLote();
   const filas = (await pdb.q(`SELECT * FROM prospeccion.revision_lote WHERE nombre=$1 ORDER BY creado`, [nombre])).rows;
