@@ -104,6 +104,13 @@ export async function siguienteElegido() {
   if (!n) { await pdb.q(`DELETE FROM prospeccion.config WHERE clave = $1`, [CLAVE_SIGUIENTE]).catch(() => {}); return null; }
   return { n, al_terminar: Boolean(d.al_terminar) };
 }
+/** Lo que la operadora tiene pendiente aunque no esté marcado en_revision (p. ej. Café La Habana, mandada por Telegram y
+ *  correo aparte): correo mandado y sin terminar (sin WhatsApp generado ni descarte). El siguiente elegido "al terminar"
+ *  espera a que esto quede vacío. */
+export async function pendienteOperadora(excepto = null) {
+  return (await pdb.q(`SELECT folio, nombre FROM prospeccion.negocios WHERE NOT baja AND revision_correo IS NOT NULL
+    AND coalesce(revision_estado, '') IN ('', 'en_revision') AND ($1::text IS NULL OR folio <> $1) ORDER BY revision_correo DESC LIMIT 1`, [excepto])).rows[0] || null;
+}
 export async function elegirSiguiente(folio, { alTerminar = true } = {}) {
   await migrarOperadora();
   await pdb.q(`INSERT INTO prospeccion.config (clave, valor) VALUES ($1, $2) ON CONFLICT (clave) DO UPDATE SET valor = EXCLUDED.valor`, [CLAVE_SIGUIENTE, JSON.stringify({ folio, al_terminar: alTerminar })]);
@@ -114,7 +121,7 @@ export function vigilarSiguiente() {
   const vuelta = async () => {
     try {
       const s = await siguienteElegido();
-      if (!s?.al_terminar || (await enRevision())) return;
+      if (!s?.al_terminar || (await enRevision()) || (await pendienteOperadora(s.n.folio))) return;
       const r = await mandarSiguiente();
       console.log(`[operadora] siguiente elegido ${s.n.folio} (${s.n.nombre}): ${r.ok ? `mandado (${r.folio})` : r.motivo}`);
     } catch (err) { console.error('[operadora] siguiente elegido', err.message); }
@@ -204,6 +211,10 @@ async function mandarSiguienteUna({ correo = CORREO_OPERADORA(), forzar = false,
     if (aprobados.length >= maxAuto) return { ok: false, motivo: `Se aprobaron ${aprobados.length} prospectos solos en esta vuelta.`, aprobados };
     const elegido = soloAuto ? null : await siguienteElegido();
     const [n0] = elegido ? [elegido.n] : await candidatos(1, { sinDudosas: soloAuto });
+    if (elegido?.al_terminar && !forzar) {
+      const p = await pendienteOperadora(elegido.n.folio);
+      if (p) return { ok: false, motivo: `${elegido.n.nombre} espera a que termine ${p.nombre} (folio ${p.folio}).`, aprobados };
+    }
     if (!n0) return { ok: false, motivo: 'Ya no hay prospectos por revisar.', aprobados };
     let n;
     try { n = !pideRegenerar(n0) ? n0 : await regenerar(n0.id); } catch (err) {
