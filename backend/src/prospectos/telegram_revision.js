@@ -133,6 +133,7 @@ export async function iniciarRevision() {
     await tg('setMyDescription', { description: 'Avisos de los prospectos de Intiviso por WhatsApp. Comparte tu número para recibirlos.' }).catch(() => {});
     console.log('[revision] bot listo');
     await encenderUnaVez().catch((e) => console.error('[revision] encender telegram', e.message));
+    await reenviarFlujoUnaVez().catch((e) => console.error('[revision] reenvío flujo', e.message));
   } catch (err) { console.error('[revision] inicio', err.message); }
 }
 
@@ -160,14 +161,14 @@ export function datoBoton(negocioId, texto) {
 const teclado = (negocioId, botones) => (botones?.length ? { inline_keyboard: botones.map((b) => [{ text: b, callback_data: datoBoton(negocioId, b) }]) } : undefined);
 
 /** Texto del primer mensaje de revisión (sin formato, para que ningún nombre rompa el mensaje). */
-export function textoRevisionTg(n, { liga, dom = DOMINIOS()[0], rev = null } = {}) {
+export function textoRevisionTg(n, { liga, dom = DOMINIOS()[0], rev = null, nota = '' } = {}) {
   const ops = Array.isArray(n.opciones) ? n.opciones : [];
   const datos = [n.giro || n.tipo, n.resenas ? `${Number(n.resenas).toLocaleString('es-MX')} reseñas${n.rating ? ` · ${n.rating} ★` : ''}` : null].filter(Boolean).join(' · ');
   const auto = rev?.veredicto === 'dudosa' ? '\nLa revisión automática la marcó como dudosa: fíjate sobre todo en el celular.' : '';
   return [
-    `Nuevo prospecto para revisar: ${n.nombre}${datos ? `\n${datos}` : ''}${auto}`,
+    `${nota ? `${nota}\n\n` : ''}Nuevo prospecto para revisar: ${n.nombre}${datos ? `\n${datos}` : ''}${auto}`,
     `Propuestas:\n${ops.map((o, i) => `${i + 1}. ${o.nombre || `Propuesta ${i + 1}`}: https://${dom}/p/${n.folio}/${i + 1}`).join('\n')}`,
-    `Para pedir cambios, contesta (Responder) este mensaje con lo que quieras, por ejemplo "en la 2 cambia el título" u "oculta la 4". Califica cada una del 1 al 10 contestando, por ejemplo, "1: 8, 2: 5, 3: 9"; el negocio las verá de la mejor a la peor. Cuando estén bien, toca Generar WhatsApp.${liga ? `\n\nTambién puedes revisarlo en el chat: ${liga}` : ''}`,
+    `Para pedir cambios, contesta (Responder) este mensaje con lo que quieras, por ejemplo "en la 2 cambia el título" u "oculta la 4". Califica cada una del 1 al 10 contestando, por ejemplo, "1: 8, 2: 5, 3: 9". El negocio verá primero las 3 mejor calificadas y un botón "Ver 3 diseños más" para las demás. Cuando estén bien, toca Generar WhatsApp.${liga ? `\n\nTambién puedes revisarlo en el chat: ${liga}` : ''}`,
   ].join('\n\n').slice(0, 3900);
 }
 
@@ -178,7 +179,7 @@ async function enviarRev(chat, n, texto, botones) {
 }
 
 /** Manda el prospecto a todas las operadoras ligadas. Apagado → no manda nada. `forzar` solo para la prueba del bot. */
-export async function enviarRevisionTg(n, { liga = null, rev = null, forzar = false } = {}) {
+export async function enviarRevisionTg(n, { liga = null, rev = null, forzar = false, nota = '' } = {}) {
   if (!forzar && !(await revisionTgEncendida())) return { enviados: 0, motivo: 'apagado' };
   if (!revisionActivo()) return { enviados: 0, motivo: 'bot apagado' };
   await migrar();
@@ -186,7 +187,7 @@ export async function enviarRevisionTg(n, { liga = null, rev = null, forzar = fa
   let enviados = 0;
   const botones = await botonesInicio();
   for (const { chat_id } of chats) {
-    try { await enviarRev(chat_id, n, textoRevisionTg(n, { liga, rev }), botones); enviados++; } catch (err) { console.error('[revision] telegram propuesta', err.message); }
+    try { await enviarRev(chat_id, n, textoRevisionTg(n, { liga, rev, nota }), botones); enviados++; } catch (err) { console.error('[revision] telegram propuesta', err.message); }
   }
   return { enviados };
 }
@@ -250,4 +251,25 @@ export async function encenderUnaVez() {
   const liga = `${String(process.env.PROSPECCION_CHAT_URL || 'https://websites.timewins.ai/chat').replace(/\/$/, '')}?c=${encodeURIComponent(usuarioDe(n.folio))}`;
   const r = await enviarRevisionTg(n, { liga });
   console.log(`[revision] telegram encendido; prospecto abierto ${n.folio} mandado a ${r.enviados} chats`);
+}
+
+/**
+ * Reenvío a Jessica con el flujo nuevo (13-dic-2026, Sebastián: "Le puedes volver a enviar la propuesta a Yesica con las
+ * nuevas modificaciones en el flujo?"). Una sola vez: manda otra vez Café La Habana (wykczb) por Telegram con la
+ * explicación del puntaje y los 3 diseños. Nada al negocio. La marca en prospeccion.config evita repetirlo.
+ */
+export const REENVIO_FLUJO = { clave: 'revision_telegram_reenvio_flujo_13dic', folio: 'wykczb',
+  nota: 'Te lo mando otra vez con dos cambios: ahora puedes calificar cada diseño del 1 al 10, y el negocio verá primero los 3 mejor calificados, con un botón para ver 3 más.' };
+export async function reenviarFlujoUnaVez() {
+  if (!pdb.activo()) return;
+  await migrar();
+  const ya = (await pdb.q(`SELECT 1 FROM prospeccion.config WHERE clave = $1`, [REENVIO_FLUJO.clave])).rows.length > 0;
+  if (ya) return;
+  const n = await pdb.porFolio(REENVIO_FLUJO.folio);
+  if (!n) { console.log(`[revision] reenvío flujo: no encontré ${REENVIO_FLUJO.folio}`); return; }
+  await pdb.q(`INSERT INTO prospeccion.config (clave, valor) VALUES ($1, $2) ON CONFLICT DO NOTHING`, [REENVIO_FLUJO.clave, new Date().toISOString()]);
+  const { usuarioDe } = await import('./construir.js');
+  const liga = `${String(process.env.PROSPECCION_CHAT_URL || 'https://websites.timewins.ai/chat').replace(/\/$/, '')}?c=${encodeURIComponent(usuarioDe(n.folio))}`;
+  const r = await enviarRevisionTg(n, { liga, nota: REENVIO_FLUJO.nota });
+  console.log(`[revision] reenvío flujo ${n.folio} (${n.nombre}): ${r.enviados} chats${r.motivo ? `, ${r.motivo}` : ''}`);
 }
