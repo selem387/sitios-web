@@ -14,7 +14,9 @@ Servicio del proyecto Easypanel **sitios-web**. Lo usan la entrevista de Ari (ba
 `resultado`: `negocio{nombre, giro_texto, categorias, descripcion, ciudad, estado, direccion}`,
 `contacto{telefono, whatsapp, email, sitio_web, horarios, redes}`, `oferta{servicios[], promocion_actual}`,
 `confianza{calificacion, num_resenas, link_resenas}`, `logo`, `portada`, `capturas{facebook, instagram}`,
-`fotos[]` (hasta 18: `{url, tipo, calidad, descripcion, orientacion, fuente}`, sin flyers, memes, capturas ni texto encima), `avisos[]`.
+`fotos[]` (hasta 18: `{url, tipo, calidad, descripcion, orientacion, fuente}`, sin flyers, memes, capturas ni texto encima),
+`promociones[]` (flyers y fotos con texto encima: `{url, mime, descripcion, texto, fuente}`),
+`publicaciones[]` (hasta 20, para el blog: `{clave, fuente, texto, fecha, liga, id, fotos[]}` con las fotos ya rehospedadas), `avisos[]`.
 
 ## Tope de gasto
 `TOPE_USD` (20) es compartido con el scraper de prospectos: uso mensual de la cuenta de Apify + `gasto_scrapers`.

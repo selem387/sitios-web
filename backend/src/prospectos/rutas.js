@@ -513,6 +513,12 @@ export function registerProspectosRoutes(app) {
     return c.json(await R.decidirRegla(c.req.param('id'), { estado: b.estado, nota: b.nota }));
   });
   import('./reglas_candidatas.js').then((R) => R.iniciarEvaluacion()).catch((e) => console.error('[reglas] inicio', e.message));
+  // Redes de cada prospecto con propuesta (logo, fotos, promociones y blog), de uno en uno y de fondo (13-dic-2026).
+  import('./redes_enriquecer.js').then((R) => R.iniciarRedes()).catch((e) => console.error('[redes] inicio', e.message));
+  app.get('/prospectos/v1/redes/estado', async (c) => {
+    if (!llave(c)) return c.json({ error: 'no' }, 401);
+    return c.json(await (await import('./redes_enriquecer.js')).estadoRedes());
+  });
   app.post('/prospectos/v1/avisar-revision', async (c) => {
     if (!llave(c)) return c.json({ error: 'no' }, 401);
     const { avisarRevision } = await import('./correos.js');
