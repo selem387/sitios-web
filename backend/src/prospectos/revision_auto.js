@@ -225,7 +225,9 @@ export async function revisarYArreglar(n, { regenerar = true, ...deps } = {}) {
  * Corre en segundo plano al arrancar, por nombre: lo hecho se guarda en prospeccion.revision_lote y, si el servicio
  * se reinicia, sigue donde se quedó. Primero una muestra de 50 para calibrar; el resto, cuando Sebastián lo apruebe
  * (cambiando LOTE_ACTUAL o PROSPECCION_LOTE_REVISION="nombre:limite"). Nunca le escribe a nadie. */
-export const LOTE_ACTUAL = { nombre: 'muestra-50', limite: 50 };
+// 13-dic-2026: la muestra de 50 terminó (solo 36 propuestas hechas en la fila). Repaso de las que quedaron dudosas o
+// con error en la muestra, con la regla del logo corregida (PR 248): revisión nueva y solo corrección de estilos.
+export const LOTE_ACTUAL = { nombre: 'repaso-logo', limite: 11, de: 'muestra-50', regenerar: false };
 export function loteConfigurado() {
   const v = process.env.PROSPECCION_LOTE_REVISION;
   if (v === '0') return null;
@@ -257,7 +259,7 @@ export function conteoReglas(rev) {
   return c;
 }
 
-async function siguientesDelLote(nombre, cuantos, excluir) {
+async function siguientesDelLote(nombre, cuantos, excluir, de = null) {
   return (await pdb.q(`SELECT n.* FROM prospeccion.negocios n
     WHERE NOT n.baja AND n.revision_correo IS NULL AND coalesce(n.revision_estado, '') NOT IN ('descartado', 'fallo', 'whatsapp_pendiente')
       AND n.token IS NOT NULL AND jsonb_array_length(coalesce(n.opciones, '[]'::jsonb)) > 0
@@ -266,7 +268,9 @@ async function siguientesDelLote(nombre, cuantos, excluir) {
       AND NOT EXISTS (SELECT 1 FROM prospeccion.clics k WHERE k.negocio_id = n.id AND k.tipo IN ('elige', 'elige_cambios', 'whatsapp', 'baja'))
       AND NOT EXISTS (SELECT 1 FROM prospeccion.revision_lote l WHERE l.nombre = $1 AND l.negocio_id = n.id)
       AND NOT (n.id = ANY($3::int[]))
-    ORDER BY n.resenas DESC NULLS LAST, n.id LIMIT $2`, [nombre, cuantos, [...excluir]])).rows;
+      AND ($4::text IS NULL OR EXISTS (SELECT 1 FROM prospeccion.revision_lote d WHERE d.nombre = $4 AND d.negocio_id = n.id
+        AND (d.error IS NOT NULL OR coalesce(d.final, '') <> 'aprobada')))
+    ORDER BY n.resenas DESC NULLS LAST, n.id LIMIT $2`, [nombre, cuantos, [...excluir], de])).rows;
 }
 
 /** Cuántos prospectos deja pasar cada filtro de la fila del lote (diagnóstico, solo lectura). */
@@ -301,7 +305,7 @@ export async function resumenLote(nombre) {
 
 let loteCorriendo = null;
 /** Corre (o sigue) un lote: revisa, corrige y regenera 3 prospectos a la vez (PROSPECCION_LOTE_PARALELO). Registra cada uno en el log. */
-export function correrLote({ nombre, limite }, { paralelo = Math.max(1, Number(process.env.PROSPECCION_LOTE_PARALELO || 3)) } = {}) {
+export function correrLote({ nombre, limite, de = null, regenerar = true }, { paralelo = Math.max(1, Number(process.env.PROSPECCION_LOTE_PARALELO || 3)) } = {}) {
   if (loteCorriendo) return loteCorriendo;
   loteCorriendo = (async () => {
     await migrarLote();
@@ -309,7 +313,7 @@ export function correrLote({ nombre, limite }, { paralelo = Math.max(1, Number(p
     const uno = async (n) => {
       const t0 = Date.now();
       try {
-        const { inicial, final, metodo } = await revisarYArreglar(n);
+        const { inicial, final, metodo } = await revisarYArreglar(n, de ? { regenerar, reusar: false } : { regenerar });
         await pdb.q(`INSERT INTO prospeccion.revision_lote (nombre, negocio_id, folio, inicial, inicial_buenas, inicial_total, motivos, reglas, metodo, final, final_buenas, final_total, ms)
           VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13) ON CONFLICT DO NOTHING`,
         [nombre, n.id, n.folio, inicial.veredicto, inicial.buenas, inicial.total, JSON.stringify(inicial.motivos || []), JSON.stringify(conteoReglas(inicial)), metodo, final.veredicto, final.buenas, final.total, Date.now() - t0]);
@@ -327,7 +331,7 @@ export function correrLote({ nombre, limite }, { paralelo = Math.max(1, Number(p
         const hechos = (await pdb.q(`SELECT count(*)::int n FROM prospeccion.revision_lote WHERE nombre=$1`, [nombre])).rows[0].n;
         if (hechos + enCurso >= limite) return;
         // Tomar el siguiente de uno en uno: dos trabajadores no deben agarrar el mismo prospecto.
-        const tomar = turno.then(() => siguientesDelLote(nombre, 1, excluir).then(([x]) => { if (x) excluir.add(x.id); return x; }));
+        const tomar = turno.then(() => siguientesDelLote(nombre, 1, excluir, de).then(([x]) => { if (x) excluir.add(x.id); return x; }));
         turno = tomar.catch(() => null);
         const n = await tomar;
         if (!n) return;
