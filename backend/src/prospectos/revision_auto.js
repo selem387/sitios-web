@@ -7,8 +7,9 @@
 // en todos los casos"). Sin horario, dirección, reseñas o mapa no pasa nada; solo falla lo que la página SÍ muestra y se
 // ve mal, roto o incorrecto (un bloque vacío, un relleno visible, una imagen rota).
 //
-// Veredicto por prospecto: "aprobada" si pasan al menos PROSPECCION_AUTO_MIN_OPCIONES propuestas (3; o todas si tiene
-// menos); las que no pasan se ocultan al aprobarse. Si no, "dudosa": va a la operadora con los motivos en su correo.
+// Veredicto por prospecto: "aprobada" si pasan al menos PROSPECCION_AUTO_MIN_OPCIONES propuestas (4: regla de Sebastián,
+// 13-dic-2026, "cada negocio debe recibir por lo menos cuatro"); con menos de 4 propuestas no se aprueba. Las que no
+// pasan se ocultan al aprobarse. Si no, "dudosa": va a la operadora con los motivos en su correo.
 //
 // Interruptor: PROSPECCION_AUTO_APROBAR=1. Apagado (por omisión), todas las propuestas siguen llegando a la operadora
 // como hoy, con el resultado de la IA en su correo. Encendido, las aprobadas salen solas por WhatsApp (plantilla
@@ -25,7 +26,7 @@ import * as pdb from './db.js';
 import { letraDe, ocultas } from './rutas.js';
 
 export const autoActiva = () => process.env.PROSPECCION_AUTO_APROBAR === '1';
-export const minimoOpciones = () => Math.max(1, Number(process.env.PROSPECCION_AUTO_MIN_OPCIONES || 3));
+export const minimoOpciones = () => Math.max(1, Number(process.env.PROSPECCION_AUTO_MIN_OPCIONES || 4));
 export const topeDia = () => Math.max(0, Number(process.env.PROSPECCION_AUTO_TOPE_DIA || 30));
 
 // Para las capturas: sin animaciones y sin la etiqueta de vista previa, pero CON el botón flotante de WhatsApp (.wa):
@@ -78,11 +79,10 @@ export function veredictoOpcion({ tecnicas = [], relleno = [], ia = null }) {
   return { ok: Boolean(ia) && !motivos.length, motivos: ia ? motivos : [...motivos, 'no se pudo revisar con IA'] };
 }
 
-/** Veredicto del prospecto: aprobada si pasan al menos el mínimo de propuestas (o todas si tiene menos). */
+/** Veredicto del prospecto: aprobada si pasan al menos el mínimo de propuestas (4); con menos, dudosa. */
 export function veredictoProspecto(opciones, { minimo = minimoOpciones() } = {}) {
   const buenas = opciones.filter((o) => o.ok);
-  const necesarias = Math.min(minimo, opciones.length);
-  const aprobada = opciones.length > 0 && buenas.length >= necesarias;
+  const aprobada = opciones.length > 0 && buenas.length >= minimo;
   return {
     veredicto: aprobada ? 'aprobada' : 'dudosa',
     ocultar: aprobada ? opciones.filter((o) => !o.ok).map((o) => o.numero) : [],
@@ -147,7 +147,7 @@ export async function migrarAuto() {
 }
 
 // Revisiones anteriores a esta fecha no se reusan: marcaban como falla los PNG sin fondo y el "Ejemplo ilustrativo".
-const REVISION_VALIDA_DESDE = new Date('2026-12-13T00:25:00Z');
+export const REVISION_VALIDA_DESDE = new Date('2026-12-13T00:25:00Z');
 
 /** Última revisión vigente de un prospecto: mismo juego de propuestas y posterior a su última regeneración. */
 export async function revisionVigente(n) {
