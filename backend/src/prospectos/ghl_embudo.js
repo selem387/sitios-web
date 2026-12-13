@@ -10,11 +10,15 @@
 // - Se concilia cada 5 minutos y al momento de cada evento. Apagar: ajuste ghl_embudo = false o PROSPECCION_GHL_EMBUDO=0.
 import cron from 'node-cron';
 import * as pdb from './db.js';
-import { SQL_ETAPAS, etapaDe, ligaDe, ajuste, migrarArranque } from './arranque.js';
+import { SQL_ETAPAS, etapaDe, ligaDe, ajuste, ponerAjuste, migrarArranque } from './arranque.js';
 
 const GHL = 'https://services.leadconnectorhq.com';
-const PIT = () => process.env.GHL_PIT_PROSPECTOS || '';
-const LOC = () => process.env.GHL_LOCATION_ID_PROSPECTOS || '';
+// Destino: la subcuenta de Intiviso si están GHL_PIT_INTIVISO y GHL_LOCATION_ID_INTIVISO (13-dic, Sebastián eligió que el
+// equipo de Intiviso lo vea en su propio GHL); si no, la subcuenta timewins.ai de prospección.
+const INTIVISO = () => Boolean(process.env.GHL_PIT_INTIVISO && process.env.GHL_LOCATION_ID_INTIVISO);
+const PIT = () => (INTIVISO() ? process.env.GHL_PIT_INTIVISO : process.env.GHL_PIT_PROSPECTOS) || '';
+const LOC = () => (INTIVISO() ? process.env.GHL_LOCATION_ID_INTIVISO : process.env.GHL_LOCATION_ID_PROSPECTOS) || '';
+export const destino = () => (INTIVISO() ? 'intiviso' : 'timewins.ai');
 export const ETAPAS = ['enviada', 'abrio', 'respondio', 'pago'];
 const NOMBRES = { enviada: 'Propuesta enviada', abrio: 'Abrió la propuesta', respondio: 'Respondió', pago: 'Pagó' };
 const norm = (s) => String(s || '').normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase();
@@ -90,6 +94,12 @@ async function migrar() {
   if (migrado) return;
   await migrarArranque();
   for (const col of ['ghl_contacto text', 'ghl_oportunidad text', 'ghl_etapa text', 'ghl_error text']) await pdb.q(`ALTER TABLE prospeccion.negocios ADD COLUMN IF NOT EXISTS ${col}`);
+  // Si cambió la subcuenta destino, los ids guardados son de la otra: se vuelven a crear en la nueva.
+  const antes = await ajuste('ghl_embudo_subcuenta', null);
+  if (antes !== LOC()) {
+    if (antes) await pdb.q('UPDATE prospeccion.negocios SET ghl_contacto = NULL, ghl_oportunidad = NULL, ghl_etapa = NULL, ghl_error = NULL WHERE ghl_contacto IS NOT NULL OR ghl_error IS NOT NULL');
+    await ponerAjuste('ghl_embudo_subcuenta', LOC());
+  }
   migrado = true;
 }
 
@@ -153,7 +163,7 @@ export function programarGhl() {
 
 /** Para la página de estado: sin nombres de prospectos. */
 export async function estadoGhl() {
-  const out = { activo: await activo().catch(() => false), token: Boolean(PIT()), subcuenta: Boolean(LOC()) };
+  const out = { activo: await activo().catch(() => false), destino: destino(), token: Boolean(PIT()), subcuenta: Boolean(LOC()) };
   if (!out.token || !out.subcuenta) return out;
   try { const p = await pipeline(); out.pipeline = p ? { nombre: p.name, etapas: Object.keys(p.etapas) } : null; }
   catch (err) { out.pipeline_error = err.message.slice(0, 200); }
