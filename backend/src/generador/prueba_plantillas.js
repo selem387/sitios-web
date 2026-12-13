@@ -27,6 +27,7 @@ import { fileURLToPath } from 'node:url';
 import { config } from '../config.js';
 import { OPCIONES, porNombre, porLetra } from './opciones/registro.js';
 import { conCorreccionPlantilla, sinCorreccionPlantilla, fijarCorrecciones } from './correccion_plantilla.js';
+import { esqueletoDe, masParecida, esNueva, UMBRAL } from './esqueleto.js';
 
 // Súbela cuando cambie algo compartido (generador general, kit, revisión) y haya que volver a probar todas.
 export const VERSION = 1;
@@ -236,6 +237,7 @@ export async function migrar() {
   await d.q(`CREATE TABLE IF NOT EXISTS prueba_plantillas (nombre text PRIMARY KEY, letra text NOT NULL, huella text, estado text NOT NULL,
     perfil jsonb, problemas jsonb DEFAULT '[]', opinion jsonb DEFAULT '[]', capturas jsonb DEFAULT '[]', url text, correccion text,
     intentos int DEFAULT 0, rondas jsonb DEFAULT '[]', error text, ms int, probado timestamptz DEFAULT now())`);
+  await d.q(`ALTER TABLE prueba_plantillas ADD COLUMN IF NOT EXISTS esqueleto jsonb, ADD COLUMN IF NOT EXISTS esqueleto_huella text, ADD COLUMN IF NOT EXISTS parecida jsonb`);
   await d.q(`CREATE TABLE IF NOT EXISTS prueba_plantillas_datos (clave text PRIMARY KEY, datos jsonb NOT NULL, creado timestamptz DEFAULT now())`);
 }
 
@@ -248,12 +250,12 @@ export async function cargarCorrecciones() {
 
 export async function resultados() {
   const d = await db();
-  const { rows } = await d.q(`SELECT nombre, letra, huella, estado, perfil, problemas, opinion, capturas, url, (correccion IS NOT NULL AND correccion <> '') AS con_correccion, intentos, rondas, error, ms, probado FROM prueba_plantillas`).catch(() => ({ rows: [] }));
+  const { rows } = await d.q(`SELECT nombre, letra, huella, estado, perfil, problemas, opinion, capturas, url, (correccion IS NOT NULL AND correccion <> '') AS con_correccion, intentos, rondas, error, ms, probado, esqueleto, parecida FROM prueba_plantillas`).catch(() => ({ rows: [] }));
   const por = new Map(rows.map((r) => [r.nombre, r]));
   return OPCIONES.map((o) => {
     const r = por.get(o.nombre);
     const vigente = r && r.huella === huella(o.nombre);
-    return { nombre: o.nombre, letra: o.letra, titulo: o.titulo, plantilla: !!o.modelo, estado: SIN_PRUEBA.has(o.nombre) ? 'no_aplica' : !r ? 'pendiente' : vigente ? r.estado : 'cambio', ...(r ? { problemas: r.problemas, opinion: r.opinion, capturas: r.capturas, url: r.url, con_correccion: r.con_correccion, intentos: r.intentos, rondas: r.rondas, error: r.error, perfil: r.perfil, probado: r.probado } : {}) };
+    return { nombre: o.nombre, letra: o.letra, titulo: o.titulo, plantilla: !!o.modelo, estado: SIN_PRUEBA.has(o.nombre) ? 'no_aplica' : !r ? 'pendiente' : vigente ? r.estado : 'cambio', ...(r ? { problemas: r.problemas, opinion: r.opinion, capturas: r.capturas, url: r.url, con_correccion: r.con_correccion, intentos: r.intentos, rondas: r.rondas, error: r.error, perfil: r.perfil, probado: r.probado, esqueleto: r.esqueleto, parecida: r.parecida } : {}), nueva: esNueva(o.nombre) };
   });
 }
 
@@ -328,10 +330,31 @@ export async function probar(op, { rondas = 3 } = {}) {
   // La página de prueba queda como la verán los clientes: la plantilla con su corrección (si la necesitó).
   const finalHtml = conCorreccionPlantilla(crudo, op.nombre, v.ok ? correccion : (previa.correccion || ''));
   await fs.writeFile(archivo, finalHtml);
-  const estado = v.error ? 'error' : v.sin_capturas ? 'sin_capturas' : v.ok ? 'pasa' : 'falla';
+  let estado = v.error ? 'error' : v.sin_capturas ? 'sin_capturas' : v.ok ? 'pasa' : 'falla';
+  // Estructura propia (Sebastián, 13-dic-2026): se mide el esqueleto de toda plantilla (sirve de referencia) y a las
+  // NUEVAS se les exige no repetir el de otra (esqueleto.js). Una estructura no se arregla con estilos: se rehace en su carpeta.
+  let parecida = null, esq = null;
+  const h = huella(op.nombre);
+  if (estado === 'pasa' || estado === 'falla') {
+    const ya = (await d.q(`SELECT esqueleto, esqueleto_huella FROM prueba_plantillas WHERE nombre=$1`, [op.nombre])).rows[0];
+    esq = ya?.esqueleto && ya.esqueleto_huella === h ? ya.esqueleto : await esqueletoDe(url, { pedirJSON }).catch(() => null);
+    if (esq) {
+      const otras = (await d.q(`SELECT nombre, esqueleto FROM prueba_plantillas WHERE nombre <> $1 AND esqueleto IS NOT NULL`, [op.nombre])).rows;
+      parecida = masParecida(esq, otras);
+      if (parecida) parecida.letra = porNombre(parecida.nombre)?.letra || '';
+      if (esNueva(op.nombre) && estado === 'pasa' && parecida && parecida.parecido >= UMBRAL) {
+        estado = 'repite_estructura';
+        v.problemas = [`repite la estructura de la ${parecida.letra} ${parecida.nombre} (${Math.round(parecida.parecido * 100)}% de parecido): cambia la portada, el orden de las secciones o la forma de acomodar el contenido`, ...(v.problemas || [])];
+      }
+    } else if (esNueva(op.nombre) && estado === 'pasa') {
+      estado = 'sin_capturas';
+      v.problemas = ['no se pudo medir su estructura (capturas por tramos)', ...(v.problemas || [])];
+    }
+  }
   // Si pasó tal cual, ya no necesita corrección; si pasó corregida, esa es su corrección; si no pasó, conserva la anterior.
-  const nuevaCorreccion = estado === 'pasa' ? (correccion || '') : (previa.correccion ?? null);
+  const nuevaCorreccion = v.ok ? (correccion || '') : (previa.correccion ?? null);
   await guardar({ estado, perfil: { ...perfil, negocio: armado.datos?.nombre }, problemas: v.problemas || [], opinion: v.opinion || [], capturas: v.capturas || [], correccion: nuevaCorreccion, rondas: historial, error: v.error ? (v.problemas || []).join('; ') : null });
+  if (esq) await d.q(`UPDATE prueba_plantillas SET esqueleto=$2, esqueleto_huella=$3, parecida=$4 WHERE nombre=$1`, [op.nombre, JSON.stringify(esq), h, parecida ? JSON.stringify(parecida) : null]);
   await cargarCorrecciones();
   return { nombre: op.nombre, letra: op.letra, estado, problemas: v.problemas || [], corregida: !!correccion };
 }
@@ -345,11 +368,11 @@ export const enCola = () => ({ corriendo, pendientes: cola.map((o) => o.letra) }
 /** Plantillas que hay que probar: nuevas, cambiadas o nunca probadas. Primero las que aún no están en ninguna lista. */
 export async function porProbar({ todas = false } = {}) {
   const d = await db();
-  const { rows } = await d.q(`SELECT nombre, huella, estado FROM prueba_plantillas`).catch(() => ({ rows: [] }));
+  const { rows } = await d.q(`SELECT nombre, huella, estado, (esqueleto IS NULL) AS sin_esqueleto FROM prueba_plantillas`).catch(() => ({ rows: [] }));
   const por = new Map(rows.map((r) => [r.nombre, r]));
   const { GIROS } = await import('./giros/index.js');
   const enLista = new Set(Object.values(GIROS).flatMap((g) => Object.values(g.variantes).flatMap((v) => v.lista || [])));
-  const ops = OPCIONES.filter((o) => !SIN_PRUEBA.has(o.nombre) && (todas || por.get(o.nombre)?.huella !== huella(o.nombre) || ['probando', 'error', 'sin_capturas'].includes(por.get(o.nombre)?.estado)));
+  const ops = OPCIONES.filter((o) => !SIN_PRUEBA.has(o.nombre) && (todas || por.get(o.nombre)?.huella !== huella(o.nombre) || ['probando', 'error', 'sin_capturas'].includes(por.get(o.nombre)?.estado) || (['pasa', 'falla'].includes(por.get(o.nombre)?.estado) && por.get(o.nombre)?.sin_esqueleto)));
   return [...ops.filter((o) => !enLista.has(o.letra)), ...ops.filter((o) => enLista.has(o.letra))];
 }
 
@@ -381,7 +404,7 @@ export async function iniciar() {
 /* ------------------------------ Página de resultados ------------------------------ */
 
 const esc = (t) => String(t ?? '').replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
-const ETIQUETA = { pasa: ['Pasa · lista para aprobar', '#1B7F4B'], falla: ['No pasa', '#B3261E'], error: ['Error al armar', '#B3261E'], sin_capturas: ['Sin capturas', '#8A6D00'], probando: ['Probando…', '#3558A8'], pendiente: ['Por probar', '#666'], cambio: ['Cambió, por probar', '#666'], no_aplica: ['No aplica (página de referencia del cliente)', '#666'] };
+const ETIQUETA = { pasa: ['Pasa · lista para aprobar', '#1B7F4B'], falla: ['No pasa', '#B3261E'], error: ['Error al armar', '#B3261E'], sin_capturas: ['Sin capturas', '#8A6D00'], probando: ['Probando…', '#3558A8'], pendiente: ['Por probar', '#666'], cambio: ['Cambió, por probar', '#666'], no_aplica: ['No aplica (página de referencia del cliente)', '#666'], repite_estructura: ['Repite la estructura de otra', '#B3261E'] };
 
 export function paginaResultados(lista, cola) {
   const cuenta = (e) => lista.filter((x) => x.estado === e).length;
@@ -389,14 +412,14 @@ export function paginaResultados(lista, cola) {
     const [t, color] = ETIQUETA[x.estado] || [x.estado, '#666'];
     const motivos = (x.estado === 'pasa' ? [] : [...(x.problemas || []), ...(x.error ? [x.error] : [])]).slice(0, 6);
     return `<tr><td><b>${esc(x.letra)}</b></td><td>${esc(x.titulo)}${x.plantilla ? '' : ' <small>(propia)</small>'}<br><small>${esc(x.perfil?.negocio || '')} ${x.perfil?.arquetipo ? `· ${esc(x.perfil.arquetipo)}` : ''}</small></td>
-<td><span style="color:${color};font-weight:600">${esc(t)}</span>${x.con_correccion ? '<br><small>con corrección de estilos</small>' : ''}${x.intentos ? `<br><small>${x.intentos} prueba(s)</small>` : ''}</td>
+<td><span style="color:${color};font-weight:600">${esc(t)}</span>${x.con_correccion ? '<br><small>con corrección de estilos</small>' : ''}${x.intentos ? `<br><small>${x.intentos} prueba(s)</small>` : ''}${x.parecida ? `<br><small>más parecida: ${esc(x.parecida.letra)} (${Math.round(x.parecida.parecido * 100)}%)${x.nueva ? '' : ', existía antes del 13-dic'}</small>` : ''}</td>
 <td>${x.url ? `<a href="${esc(x.url)}" target="_blank" rel="noopener">Ver demo</a>` : ''}${(x.capturas || []).map((u, k) => ` · <a href="${esc(u)}" target="_blank" rel="noopener">${['celular', 'computadora', 'galería'][k] || 'captura'}</a>`).join('')}</td>
 <td><small>${motivos.map(esc).join('<br>')}</small></td></tr>`;
   }).join('');
   return `<!doctype html><html lang="es"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="robots" content="noindex"><title>Prueba de plantillas</title>
 <style>body{font:15px/1.45 system-ui,sans-serif;margin:0;padding:20px;color:#1d1d1f}h1{font-size:22px;margin:0 0 6px}table{border-collapse:collapse;width:100%;margin-top:14px}td{border-top:1px solid #e3e3e3;padding:8px 6px;vertical-align:top}small{color:#666}a{color:#3558A8}.r{display:flex;gap:16px;flex-wrap:wrap;margin-top:8px}</style></head><body>
 <h1>Prueba de plantillas</h1><p>Cada plantilla se arma con datos de un negocio de su giro y pasa la misma revisión visual que las propuestas (celular y computadora). Solo las que pasan quedan listas para tu aprobación.</p>
-<div class="r"><b>${cuenta('pasa')} pasan</b><span>${cuenta('falla') + cuenta('error')} no pasan</span><span>${cuenta('probando') + cuenta('pendiente') + cuenta('cambio') + cuenta('sin_capturas')} por probar</span>${cola?.corriendo ? `<span>Probando ahora (${cola.pendientes.length} en fila)</span>` : ''}</div>
+<div class="r"><b>${cuenta('pasa')} pasan</b><span>${cuenta('falla') + cuenta('error') + cuenta('repite_estructura')} no pasan</span><span>${cuenta('probando') + cuenta('pendiente') + cuenta('cambio') + cuenta('sin_capturas')} por probar</span>${cola?.corriendo ? `<span>Probando ahora (${cola.pendientes.length} en fila)</span>` : ''}</div>
 <table>${filas}</table></body></html>`;
 }
 
