@@ -98,7 +98,7 @@ test('la liga de pago cobra la página hoy y la suscripción con 30 días gratis
 
 test('mensaje entrante de YCloud (directo o reenviado por n8n) y plantilla con sus 3 variables', () => {
   const ev = { type: 'whatsapp.inbound_message.received', whatsappInboundMessage: { from: '+5219991234567', to: '+525535753914', type: 'text', text: { body: '¡Me encantó la 2!' }, wamid: 'wamid.X' } };
-  assert.deepEqual(leerEntrante(ev), { de: '9991234567', texto: '¡Me encantó la 2!', id: 'wamid.X', nombre: null });
+  assert.deepEqual(leerEntrante(ev), { de: '9991234567', texto: '¡Me encantó la 2!', id: 'wamid.X', nombre: null, payload: null });
   assert.equal(leerEntrante({ body: ev }).texto, '¡Me encantó la 2!');
   assert.equal(leerEntrante([{ body: ev }]).de, '9991234567');
   assert.equal(leerEntrante({}), null);

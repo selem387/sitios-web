@@ -114,3 +114,16 @@ test('el clasificador lee el JSON del modelo y, si falla, deja que Ari siga', as
   assert.equal((await clasificarTema({ plat: '', texto: 'x', llamar: async () => { throw new Error('caído'); } })).tema, 'pagina');
   assert.equal((await clasificarTema({ plat: '', texto: 'x', llamar: resp('no sé') })).tema, 'pagina');
 });
+
+test('"Ver 3 diseños más" de quien recibió el carrusel manda los siguientes sin pasar por Ari', async () => {
+  const s = escenario({ negocio: { id: 7, nombre: 'Tacos Don Pepe', folio: 'F7', wa_humano: false, wa_carrusel: [1, 2, 3] } });
+  const mas = [];
+  s.deps.mas = async (n) => { mas.push(n.id); return { mandadas: [4, 5, 6], quedan: 0 }; };
+  const ev = { type: 'whatsapp.inbound_message.received', whatsappInboundMessage: { wamid: 'wamid.B1', from: '+529991234567', type: 'button', button: { text: 'Ver 3 diseños más', payload: 'mas:F7' } } };
+  assert.equal(leerEntrante(ev).payload, 'mas:F7');
+  await entrante(ev, s.deps);
+  await s.listo();
+  assert.deepEqual(mas, [7]);
+  assert.equal(s.r.atendidos.length, 0);
+  assert.match(s.r.avisos[0], /pidió ver más diseños/);
+});

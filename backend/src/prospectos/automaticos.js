@@ -6,7 +6,7 @@
 import * as pdb from './db.js';
 
 // - revision_telegram: el prospecto que le toca revisar a la operadora le llega también a su Telegram (13-dic-2026).
-export const NOMBRES = ['seguimiento', 'bienvenida', 'revision_telegram'];
+export const NOMBRES = ['seguimiento', 'bienvenida', 'revision_telegram', 'carrusel'];
 let cache = { en: 0, v: null };
 
 async function migrar(q) {

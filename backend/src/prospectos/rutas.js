@@ -554,8 +554,10 @@ function registrarArranque(app) {
     if (res) return res;
     const a = await A();
     const { resultadoConfiguracion } = await import('./ycloud_config.js');
-    const [lista, emb, tandas] = await Promise.all([a.mejores(30), a.embudo(), a.ajuste('tandas', {})]);
-    return c.html(a.paginaArranque({ lista, emb, quien: firma(c, cuenta), general: cuenta.operador === 'general', tandas: { ...a.TANDAS_DEF, ...tandas }, plantilla: resultadoConfiguracion().plantilla_estado }),
+    const { estadoCarrusel } = await import('./carrusel.js');
+    const [lista, emb, tandas, car] = await Promise.all([a.mejores(30), a.embudo(), a.ajuste('tandas', {}), estadoCarrusel().catch(() => ({ listo: false }))]);
+    return c.html(a.paginaArranque({ lista, emb, quien: firma(c, cuenta), general: cuenta.operador === 'general', tandas: { ...a.TANDAS_DEF, ...tandas }, plantilla: resultadoConfiguracion().plantilla_estado,
+      carrusel: !!car.listo, aviso: String(c.req.query('aviso') || '').slice(0, 300) }),
       200, { 'cache-control': 'no-store', 'x-robots-tag': 'noindex' });
   });
   app.get('/arranque/enviar/:folio', async (c) => {
@@ -566,6 +568,17 @@ function registrarArranque(app) {
     const a = await A();
     const r = await a.marcarEnviado(n, { quien: firma(c, cuenta), correo: cuenta.email || cuenta.telefono || null });
     return c.redirect(a.waMe(r.cel, r.texto), 302);
+  });
+  // Envío directo del carrusel por YCloud (13-dic-2026). Solo funciona con la plantilla aprobada por Meta y el interruptor 'carrusel' encendido.
+  app.post('/arranque/carrusel/:folio', async (c) => {
+    const { cuenta, res } = await operador(c);
+    if (res) return res;
+    const n = await pdb.porFolio(c.req.param('folio'));
+    if (!n?.token) return c.text('No encontrado', 404);
+    const { enviarCarrusel } = await import('./carrusel.js');
+    const r = await enviarCarrusel(n, { correo: cuenta.email || cuenta.telefono || null, nombre: firma(c, cuenta) }).catch((e) => ({ ok: false, motivo: e.message }));
+    const aviso = r.ok ? `Listo: le llegó el carrusel a ${n.nombre}.` : `No se mandó a ${n.nombre}: ${r.motivo}`;
+    return c.redirect(`/arranque?firma=${encodeURIComponent(firma(c, cuenta))}&aviso=${encodeURIComponent(aviso)}`, 303);
   });
   app.post('/arranque/deshacer/:folio', async (c) => {
     const { res } = await operador(c);
