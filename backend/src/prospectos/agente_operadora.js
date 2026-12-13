@@ -90,7 +90,7 @@ export function crearEjecutorOperadora(ctx) {
       const archivo = path.join(DIR_PROPUESTAS, n.token, `${letraDe(n, i)}.html`);
       const r = await (ctx.editar || editarHtml)(archivo, String(pedido));
       // Registro de pedidos (12-dic-2026): con sitio, plantilla y giro, se haya podido aplicar o no.
-      await (ctx.registrar || registrarPedido)(filaPedido({ canal: 'chat', operadora: ctx.correo || null, n, brief: ctx.e?.brief, numero: i, pedido: String(pedido), r, dominio: dom() }));
+      await (ctx.registrar || registrarPedido)(filaPedido({ canal: ctx.canal || 'chat', operadora: ctx.correo || null, n, brief: ctx.e?.brief, numero: i, pedido: String(pedido), r, dominio: dom() }));
       if (!r.ok) return r;
       await edb.evento(ctx.e.id, 'operadora_edito', { numero: i, pedido: String(pedido).slice(0, 500) }).catch(() => {});
       return { ok: true, numero: i, liga: `https://${dom()}/p/${n.folio}/${i}`, hecho: r.resumen };
@@ -149,7 +149,7 @@ export function crearEjecutorOperadora(ctx) {
       const n = await negocio();
       if (n.revision_estado === 'en_revision') return { ok: false, motivo: 'Antes termina este: genera y envía el WhatsApp, o descártalo.' };
       const r = await mandarSiguiente({ correo: ctx.correo });
-      return r.ok ? { ok: true, siguiente: r.nombre, nota: 'Le llegó a su correo con la liga a la nueva sesión.' } : { ok: false, motivo: r.motivo };
+      return r.ok ? { ok: true, siguiente: r.nombre, nota: 'Le llegó a su correo (y a su Telegram si lo tiene ligado) con la liga a la nueva sesión.' } : { ok: false, motivo: r.motivo };
     },
   };
   return async (nombre, entrada) => {
@@ -161,7 +161,7 @@ export function crearEjecutorOperadora(ctx) {
 export const esOperadora = (e) => e?.metadata?.motor === 'operadora';
 
 /** Un turno de la operadora en la sesión de un prospecto. Misma forma de respuesta que procesarMensaje2. */
-export async function procesarOperadora({ usuario_id, texto, cuenta }, { llamar = llamarAnthropic, editar = null, registrar = null } = {}) {
+export async function procesarOperadora({ usuario_id, texto, cuenta, canal = 'chat' }, { llamar = llamarAnthropic, editar = null, registrar = null } = {}) {
   await migrarOperadora();
   const e = (await edb.q(`SELECT * FROM entrevistas WHERE usuario_id=$1 AND estado <> 'cancelada' ORDER BY creado DESC LIMIT 1`, [usuario_id])).rows[0];
   if (!e) throw new Error('sesión no encontrada');
@@ -169,7 +169,7 @@ export async function procesarOperadora({ usuario_id, texto, cuenta }, { llamar 
   const correo = String(cuenta?.email || e.metadata?.operadora || '').toLowerCase();
   const t = String(texto || '').trim();
   if (t) await edb.insertarMensaje(e.id, { rol: 'cliente', contenido: t });
-  const ctx = { e, negocioId, correo, n: null, final: null, botonesFijos: null, editar, registrar };
+  const ctx = { e, negocioId, correo, canal, n: null, final: null, botonesFijos: null, editar, registrar };
   const n = await pdb.porId(negocioId);
   const hist = (await edb.ultimosMensajes(e.id, 24)).map((m) => `${m.rol === 'cliente' ? 'OPERADORA' : 'TÚ'}: ${m.contenido || ''}`).join('\n');
   const estado = { negocio: n?.nombre, folio: n?.folio, revision: n?.revision_estado, whatsapp_generado: Boolean(n?.wa_texto), propuestas: (n?.opciones || []).length, ocultas: [...ocultas(n || {})] };
