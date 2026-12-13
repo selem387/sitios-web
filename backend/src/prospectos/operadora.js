@@ -291,15 +291,30 @@ export async function reenviarCorreoRevision(n, nota, correo = CORREO_OPERADORA(
 // Cafetería Impala después de Café La Habana (13-dic-2026, Sebastián). Una sola vez: la deja como la siguiente de
 // Jessica, al terminar la que tiene abierta, y rehace ya sus propuestas con lo que salió de sus redes para que estén
 // listas cuando le toque. Al negocio nada.
-export const IMPALA = { clave: 'revision_impala_siguiente_13dic' };
+export const IMPALA = { clave: 'revision_impala_siguiente_13dic_v2' };
 export async function impalaSiguienteUnaVez() {
   if (!pdb.activo()) return;
   await migrarOperadora();
   if ((await pdb.q(`SELECT 1 FROM prospeccion.config WHERE clave = $1`, [IMPALA.clave])).rows.length) return;
   const rs = (await pdb.q(`SELECT * FROM prospeccion.negocios WHERE nombre ILIKE '%impala%' AND NOT baja ORDER BY (redes_estado = 'listo') DESC NULLS LAST, resenas DESC NULLS LAST`)).rows;
   console.log(`[operadora] impala candidatos: ${rs.map((x) => `${x.folio} ${x.nombre} redes=${x.redes_estado} correo=${x.revision_correo ? 'sí' : 'no'} estado=${x.revision_estado || '-'}`).join(' | ') || 'ninguno'}`);
-  const n = rs.find((x) => x.redes_estado === 'listo' && !x.revision_correo) || null;
-  if (!n) return;
+  let n = rs.find((x) => x.redes_estado === 'listo' && !x.revision_correo) || null;
+  // Ya se le había mandado a la operadora antes de que llegaran sus redes. Si no ha trabajado en ella (sin cambios,
+  // puntajes, ocultas ni mensajes suyos), vuelve a la fila para mandarse de nuevo, rehecha, al terminar Café La Habana.
+  if (!n) {
+    const x = rs.find((r) => r.redes_estado === 'listo' && r.revision_estado === 'en_revision');
+    if (!x) return;
+    const { DIR_PROPUESTAS } = await import('../generador/propuestas_html.js');
+    const origs = await fs.readdir(path.join(DIR_PROPUESTAS, x.token || '-')).then((f) => f.filter((y) => y.endsWith('.orig')).length).catch(() => 0);
+    const msgs = x.entrevista_id ? Number((await edb.q(`SELECT count(*) c FROM mensajes WHERE entrevista_id = $1 AND rol = 'cliente'`, [x.entrevista_id]).catch(() => ({ rows: [{ c: -1 }] }))).rows[0].c) : 0;
+    const pts = Number((await pdb.q(`SELECT count(*) c FROM prospeccion.puntajes WHERE negocio_id = $1`, [x.id]).catch(() => ({ rows: [{ c: 0 }] }))).rows[0].c);
+    const tocada = origs > 0 || msgs !== 0 || pts > 0 || (Array.isArray(x.ocultas) && x.ocultas.length > 0);
+    const abierto0 = await enRevision();
+    console.log(`[operadora] impala ${x.folio} ya en revisión desde ${x.revision_correo?.toISOString?.() || x.revision_correo}; cambios=${origs} mensajes=${msgs} puntajes=${pts} ocultas=${(x.ocultas || []).length}; abierto según la fila: ${abierto0?.folio}`);
+    if (tocada) { console.log(`[operadora] impala ${x.folio}: la operadora ya trabajó en ella, no la rehago`); await pdb.q(`INSERT INTO prospeccion.config (clave, valor) VALUES ($1, $2) ON CONFLICT DO NOTHING`, [IMPALA.clave, new Date().toISOString()]); return; }
+    await pdb.actualizar(x.id, { revision_estado: null, revision_correo: null });
+    n = { ...x, revision_estado: null, revision_correo: null };
+  }
   await pdb.q(`INSERT INTO prospeccion.config (clave, valor) VALUES ($1, $2) ON CONFLICT DO NOTHING`, [IMPALA.clave, new Date().toISOString()]);
   await elegirSiguiente(n.folio, { alTerminar: true });
   const abierto = await enRevision();
