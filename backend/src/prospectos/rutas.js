@@ -442,6 +442,20 @@ export function registerProspectosRoutes(app) {
       if (lote) await A.correrLote(lote);
     } catch (err) { console.log('[revision lote] error', err.message); }
   }, 90000).unref?.();
+  // Revisión por Telegram (13-dic-2026). Sin mandar: devuelve el texto que le llegaría a la operadora por el prospecto que
+  // tiene abierto. Con {mandar:true} y el interruptor revision_telegram encendido, se lo manda a su Telegram.
+  app.post('/prospectos/v1/operadora/telegram', async (c) => {
+    if (!llave(c)) return c.json({ error: 'no' }, 401);
+    const b = await c.req.json().catch(() => ({}));
+    const [T, O, { usuarioDe }] = await Promise.all([import('./telegram_revision.js'), import('./operadora.js'), import('./construir.js')]);
+    const n = await O.enRevision();
+    if (!n) return c.json({ ok: false, motivo: 'no tiene prospecto abierto' });
+    const liga = `${String(process.env.PROSPECCION_CHAT_URL || 'https://websites.timewins.ai/chat').replace(/\/$/, '')}?c=${encodeURIComponent(usuarioDe(n.folio))}`;
+    const encendido = await T.revisionTgEncendida();
+    if (!b.mandar) return c.json({ ok: true, encendido, texto: T.textoRevisionTg(n, { liga }) });
+    if (!encendido) return c.json({ ok: false, motivo: 'interruptor revision_telegram apagado' });
+    return c.json({ ok: true, ...(await T.enviarRevisionTg(n, { liga })) });
+  });
   app.post('/prospectos/v1/operadora/adelantar', async (c) => {
     if (!llave(c)) return c.json({ error: 'no' }, 401);
     const { adelantarSiguiente } = await import('./operadora.js');

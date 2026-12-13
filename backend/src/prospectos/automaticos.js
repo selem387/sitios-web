@@ -5,7 +5,8 @@
 // - bienvenida: mensaje completo justo después del pago, con la liga para conectar sus redes (bienvenida.js).
 import * as pdb from './db.js';
 
-export const NOMBRES = ['seguimiento', 'bienvenida'];
+// - revision_telegram: el prospecto que le toca revisar a la operadora le llega también a su Telegram (13-dic-2026).
+export const NOMBRES = ['seguimiento', 'bienvenida', 'revision_telegram'];
 let cache = { en: 0, v: null };
 
 async function migrar(q) {

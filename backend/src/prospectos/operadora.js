@@ -186,6 +186,8 @@ async function mandarSiguienteUna({ correo = CORREO_OPERADORA(), forzar = false,
     const liga = `${CHAT_URL()}?c=${encodeURIComponent(u)}`;
     const { asunto, html } = correoRevision(n, { operadora: nombreOperadora(correo), liga, revision: rev, bloque: A.bloqueCorreo });
     await mandarCorreo(correo, asunto, html);
+    // También a su Telegram (13-dic-2026), solo con el interruptor revision_telegram encendido. Nunca frena el correo.
+    import('./telegram_revision.js').then((t) => t.enviarRevisionTg(n, { liga, rev })).catch((err) => console.error('[revision] telegram propuesta', err.message));
     await pdb.actualizar(n.id, { revision_estado: 'en_revision', revision_correo: new Date(), operadora: correo });
     await pdb.q(`INSERT INTO prospeccion.envios (negocio_id, canal, paso, destino, estado, detalle) VALUES ($1,'revision',0,$2,'enviado',$3) ON CONFLICT (negocio_id, canal, paso) DO NOTHING`, [n.id, correo, JSON.stringify({ liga })]).catch(() => {});
     adelantarSiguiente().catch(() => {});

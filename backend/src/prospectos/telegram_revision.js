@@ -33,6 +33,8 @@ export async function migrar() {
   await pdb.q(`ALTER TABLE prospeccion.negocios ADD COLUMN IF NOT EXISTS wa_humano_motivo text`);
   await pdb.q(`CREATE TABLE IF NOT EXISTS prospeccion.avisos_operadora (id serial PRIMARY KEY, negocio_id int NOT NULL, texto text NOT NULL, enviados int NOT NULL DEFAULT 0, creado timestamptz NOT NULL DEFAULT now())`);
   await pdb.q(`CREATE TABLE IF NOT EXISTS prospeccion.tg_avisos (chat_id bigint NOT NULL, message_id bigint NOT NULL, negocio_id int NOT NULL, creado timestamptz NOT NULL DEFAULT now(), PRIMARY KEY (chat_id, message_id))`);
+  // Mensajes de revisión de propuestas (no de WhatsApp): contestarlos le habla a la asistente de revisión, no al prospecto.
+  await pdb.q(`CREATE TABLE IF NOT EXISTS prospeccion.tg_revision (chat_id bigint NOT NULL, message_id bigint NOT NULL, negocio_id int NOT NULL, creado timestamptz NOT NULL DEFAULT now(), PRIMARY KEY (chat_id, message_id))`);
   listo = true;
 }
 
@@ -61,8 +63,9 @@ export async function avisarOperadora(n, lineas) {
 }
 
 /** Update de Telegram. `enviar(negocio, texto)` manda por WhatsApp al prospecto. */
-export async function atenderUpdate(u, { enviar }) {
+export async function atenderUpdate(u, { enviar, turno = turnoOperadora }) {
   await migrar();
+  if (u?.callback_query) return atenderBoton(u.callback_query, { turno });
   const m = u?.message;
   if (!m || m.chat?.type !== 'private') return;
   const chat = m.chat.id;
@@ -79,6 +82,14 @@ export async function atenderUpdate(u, { enviar }) {
   }
   const texto = String(m.text || '').trim();
   const ref = m.reply_to_message?.message_id;
+  // Revisión de propuestas por Telegram (13-dic-2026): contestar un mensaje de revisión, o escribir suelto cuando hay un
+  // prospecto abierto y el interruptor está encendido, le habla a la asistente de revisión de ese prospecto.
+  const rev = ref ? (await pdb.q(`SELECT negocio_id FROM prospeccion.tg_revision WHERE chat_id=$1 AND message_id=$2`, [chat, ref])).rows[0] : null;
+  if (rev) return texto ? turno(chat, await pdb.porId(rev.negocio_id), texto) : tg('sendMessage', { chat_id: chat, text: 'Por ahora solo leo texto.' });
+  if (!ref && texto && !texto.startsWith('/') && (await revisionTgEncendida())) {
+    const abierto = await (await import('./operadora.js')).enRevision().catch(() => null);
+    if (abierto) return turno(chat, abierto, texto);
+  }
   if (!ref) {
     // Un texto suelto (que no contesta un aviso) suele ser un pedido de cambio: queda en el registro de pedidos
     // (12-dic-2026). La respuesta que ella ve no cambia.
@@ -118,8 +129,84 @@ export async function iniciarRevision() {
   if (!revisionActivo()) { console.log('[revision] sin TELEGRAM_REVISION_TOKEN: bot apagado'); return; }
   try {
     if (!/^https:\/\//.test(config.publicUrl)) throw new Error('PUBLIC_URL no es https');
-    await tg('setWebhook', { url: `${config.publicUrl}/telegram/revision/webhook`, secret_token: SECRETO(), allowed_updates: ['message'] });
+    await tg('setWebhook', { url: `${config.publicUrl}/telegram/revision/webhook`, secret_token: SECRETO(), allowed_updates: ['message', 'callback_query'] });
     await tg('setMyDescription', { description: 'Avisos de los prospectos de Intiviso por WhatsApp. Comparte tu número para recibirlos.' }).catch(() => {});
     console.log('[revision] bot listo');
   } catch (err) { console.error('[revision] inicio', err.message); }
+}
+
+// ---------- Revisión de propuestas por Telegram (13-dic-2026, pedido de Sebastián) ----------
+// Con el interruptor revision_telegram encendido, el prospecto que se le manda a la operadora por correo le llega también
+// aquí: datos del negocio, liga a cada propuesta y a su sesión, y botones. Lo que conteste (o escriba suelto mientras
+// tenga ese prospecto abierto) lo atiende la misma asistente del chat web: cambios, ocultar, generar WhatsApp, descartar.
+
+export async function revisionTgEncendida() {
+  if (!revisionActivo()) return false;
+  try { return await (await import('./automaticos.js')).encendido('revision_telegram'); } catch { return false; }
+}
+
+const BOTONES_INICIO = ['Generar WhatsApp', 'Revisar otro prospecto', 'Descartar'];
+
+/** callback_data ≤ 64 bytes: "rt:<negocio>:<texto del botón>" recortado por bytes. */
+export function datoBoton(negocioId, texto) {
+  let d = `rt:${negocioId}:${texto}`;
+  while (Buffer.byteLength(d) > 64) d = d.slice(0, -1);
+  return d;
+}
+const teclado = (negocioId, botones) => (botones?.length ? { inline_keyboard: botones.map((b) => [{ text: b, callback_data: datoBoton(negocioId, b) }]) } : undefined);
+
+/** Texto del primer mensaje de revisión (sin formato, para que ningún nombre rompa el mensaje). */
+export function textoRevisionTg(n, { liga, dom = DOMINIOS()[0], rev = null } = {}) {
+  const ops = Array.isArray(n.opciones) ? n.opciones : [];
+  const datos = [n.giro || n.tipo, n.resenas ? `${Number(n.resenas).toLocaleString('es-MX')} reseñas${n.rating ? ` · ${n.rating} ★` : ''}` : null].filter(Boolean).join(' · ');
+  const auto = rev?.veredicto === 'dudosa' ? '\nLa revisión automática la marcó como dudosa: fíjate sobre todo en el celular.' : '';
+  return [
+    `Nuevo prospecto para revisar: ${n.nombre}${datos ? `\n${datos}` : ''}${auto}`,
+    `Propuestas:\n${ops.map((o, i) => `${i + 1}. ${o.nombre || `Propuesta ${i + 1}`}: https://${dom}/p/${n.folio}/${i + 1}`).join('\n')}`,
+    `Para pedir cambios, contesta (Responder) este mensaje con lo que quieras, por ejemplo "en la 2 cambia el título" u "oculta la 4". Cuando estén bien, toca Generar WhatsApp.${liga ? `\n\nTambién puedes revisarlo en el chat: ${liga}` : ''}`,
+  ].join('\n\n').slice(0, 3900);
+}
+
+async function enviarRev(chat, n, texto, botones) {
+  const m = await tg('sendMessage', { chat_id: chat, text: String(texto).slice(0, 3900), disable_web_page_preview: true, ...(teclado(n.id, botones) ? { reply_markup: teclado(n.id, botones) } : {}) });
+  await pdb.q(`INSERT INTO prospeccion.tg_revision (chat_id, message_id, negocio_id) VALUES ($1,$2,$3) ON CONFLICT DO NOTHING`, [chat, m.message_id, n.id]);
+  return m;
+}
+
+/** Manda el prospecto a todas las operadoras ligadas. Apagado → no manda nada. `forzar` solo para la prueba del bot. */
+export async function enviarRevisionTg(n, { liga = null, rev = null, forzar = false } = {}) {
+  if (!forzar && !(await revisionTgEncendida())) return { enviados: 0, motivo: 'apagado' };
+  if (!revisionActivo()) return { enviados: 0, motivo: 'bot apagado' };
+  await migrar();
+  const chats = (await pdb.q(`SELECT chat_id FROM prospeccion.operadoras_tg`)).rows;
+  let enviados = 0;
+  for (const { chat_id } of chats) {
+    try { await enviarRev(chat_id, n, textoRevisionTg(n, { liga, rev }), BOTONES_INICIO); enviados++; } catch (err) { console.error('[revision] telegram propuesta', err.message); }
+  }
+  return { enviados };
+}
+
+/** Un turno con la asistente de revisión desde Telegram; su respuesta (con botones) vuelve al chat. */
+export async function turnoOperadora(chat, n, texto) {
+  if (!n?.folio) return tg('sendMessage', { chat_id: chat, text: 'No encontré ese prospecto.' });
+  const [{ procesarOperadora }, { usuarioDe }, { CORREO_OPERADORA }] = await Promise.all([import('./agente_operadora.js'), import('./construir.js'), import('./operadora.js')]);
+  await tg('sendChatAction', { chat_id: chat, action: 'typing' }).catch(() => {});
+  try {
+    const r = await procesarOperadora({ usuario_id: usuarioDe(n.folio), texto, cuenta: { email: CORREO_OPERADORA() }, canal: 'telegram' });
+    return enviarRev(chat, n, (r.respuestas || []).join('\n\n') || 'Listo.', r.botones);
+  } catch (err) {
+    console.error('[revision] turno telegram', err.message);
+    return tg('sendMessage', { chat_id: chat, text: 'No pude hacer eso ahorita. ¿Me lo pides otra vez?' });
+  }
+}
+
+async function atenderBoton(cq, { turno }) {
+  const chat = cq.message?.chat?.id;
+  await tg('answerCallbackQuery', { callback_query_id: cq.id }).catch(() => {});
+  const m = String(cq.data || '').match(/^rt:(\d+):(.+)$/s);
+  if (!chat || !m) return;
+  if (!(await pdb.q(`SELECT 1 FROM prospeccion.operadoras_tg WHERE chat_id=$1`, [chat])).rows.length) return;
+  // Quita los botones del mensaje tocado para que no se toque dos veces.
+  await tg('editMessageReplyMarkup', { chat_id: chat, message_id: cq.message.message_id, reply_markup: { inline_keyboard: [] } }).catch(() => {});
+  return turno(chat, await pdb.porId(Number(m[1])), m[2]);
 }
