@@ -59,18 +59,26 @@ a{color:inherit}.w{max-width:1080px;margin:0 auto;padding:28px 16px 64px}h1,h2{f
 .muted{color:#6B5E52}`;
 const pagina = (titulo, cuerpo, extraCss = '') => `<!doctype html><html lang="es"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><meta name="robots" content="noindex,nofollow"><title>${esc(titulo)}</title>${FUENTES}<style>${BASE_CSS}${extraCss}</style></head><body>${cuerpo}</body></html>`;
 
-function selectorProspecto(n, base) {
+export const POR_TANDA = 3;
+export const textoVerMas = (resto) => (resto >= POR_TANDA ? `Ver ${POR_TANDA} diseños más` : resto === 1 ? 'Ver 1 diseño más' : `Ver ${resto} diseños más`);
+
+export function selectorProspecto(n, base) {
   const ops = visibles(n);
   const css = `header{text-align:center;max-width:640px;margin:0 auto}h1{font-size:clamp(28px,6vw,42px);margin-top:6px}header p{margin-top:10px;color:#6B5E52}
 .g{display:grid;grid-template-columns:repeat(auto-fill,minmax(300px,1fr));gap:18px;margin-top:28px}
 .op{background:#fff;border:1px solid #E5DACB;border-radius:20px;overflow:hidden;display:flex;flex-direction:column}
 .vista{position:relative;aspect-ratio:4/5;overflow:hidden;background:#EFE7DA}.vista iframe{position:absolute;top:0;left:0;width:390px;height:780px;border:0;transform-origin:0 0;pointer-events:none}
 .pie{padding:14px 16px;display:flex;flex-direction:column;gap:10px}.pie b{font-size:17px}.acc{display:flex;gap:10px;flex-wrap:wrap}.acc .btn{flex:1 1 120px}
-footer{text-align:center;margin-top:36px;font-size:14px}`;
-  const cards = ops.map((o, k) => `<article class="op"><a class="vista" href="${base}/p/${n.folio}/${o.i}" aria-label="Ver la opción ${k + 1} completa"><iframe src="${base}/p/${n.folio}/${o.i}?vista=1" loading="lazy" tabindex="-1" title="Vista previa de la opción ${k + 1}"></iframe></a>
+footer{text-align:center;margin-top:36px;font-size:14px}
+.op.mas{display:none}.mas-box{text-align:center;margin-top:26px}.mas-btn{font-size:20px;font-weight:800;padding:18px 34px;border-radius:999px;border:0;background:#1F5E4B;color:#fff;cursor:pointer;box-shadow:0 6px 18px rgba(31,94,75,.35)}.mas-btn:hover{filter:brightness(1.1)}.mas-box p{margin-top:8px;font-size:15px}`;
+  // De 3 en 3 (13-dic-2026, Sebastián): las 3 mejor calificadas primero y un botón muy visible para ver las siguientes.
+  const cards = ops.map((o, k) => `<article class="op${k >= POR_TANDA ? ' mas' : ''}"><a class="vista" href="${base}/p/${n.folio}/${o.i}" aria-label="Ver la opción ${k + 1} completa"><iframe src="${base}/p/${n.folio}/${o.i}?vista=1" loading="lazy" tabindex="-1" title="Vista previa de la opción ${k + 1}"></iframe></a>
 <div class="pie"><b>Opción ${k + 1} · ${esc(o.nombre)}</b><div class="acc"><a class="btn sec" href="${base}/p/${n.folio}/${o.i}">Verla completa</a><a class="btn wa" href="${base}/w/${n.folio}/${o.i}">¿Te gusta? Elígela</a></div></div></article>`).join('');
-  const js = `<script>function ajustar(){document.querySelectorAll('.vista').forEach(function(v){var f=v.querySelector('iframe');f.style.transform='scale('+(v.clientWidth/390)+')'})}addEventListener('resize',ajustar);ajustar();</script>`;
-  return pagina(`${n.nombre} · ${ops.length} opciones de página`, `<div class="w"><header><p class="muted">Hecho para ${esc(n.nombre)}</p><h1>Te hicimos ${ops.length} opciones de página web</h1><p>Las armamos con tus fotos de Google Maps y tus redes. Ábrelas en tu celular y, si alguna te gusta, elígela: te atendemos por WhatsApp para terminarla con tu información.</p></header><div class="g">${cards}</div>
+  const resto = Math.max(0, ops.length - POR_TANDA);
+  const boton = resto ? `<div class="mas-box" id="mas"><button class="mas-btn" type="button" onclick="verMas()">${textoVerMas(resto)}</button><p class="muted">Tenemos ${resto} ${resto === 1 ? 'diseño más' : 'diseños más'} para ti</p></div><noscript><style>.op.mas{display:flex}#mas{display:none}</style></noscript>` : '';
+  const js = `<script>function ajustar(){document.querySelectorAll('.vista').forEach(function(v){var f=v.querySelector('iframe');f.style.transform='scale('+(v.clientWidth/390)+')'})}addEventListener('resize',ajustar);ajustar();
+function verMas(){var q=document.querySelectorAll('.op.mas');for(var k=0;k<q.length&&k<${POR_TANDA};k++)q[k].classList.remove('mas');ajustar();var r=document.querySelectorAll('.op.mas').length,b=document.getElementById('mas');if(!r){b.style.display='none';return}b.querySelector('button').textContent=r>=${POR_TANDA}?'Ver ${POR_TANDA} diseños más':(r===1?'Ver 1 diseño más':'Ver '+r+' diseños más');b.querySelector('p').textContent='Tenemos '+r+(r===1?' diseño más':' diseños más')+' para ti'}</script>`;
+  return pagina(`${n.nombre} · ${ops.length} opciones de página`, `<div class="w"><header><p class="muted">Hecho para ${esc(n.nombre)}</p><h1>Te hicimos ${ops.length} opciones de página web</h1><p>Las armamos con tus fotos de Google Maps y tus redes. ${resto ? `Aquí van primero las ${POR_TANDA} que más nos gustan; abajo puedes ver las demás. ` : ''}Ábrelas en tu celular y, si alguna te gusta, elígela: te atendemos por WhatsApp para terminarla con tu información.</p></header><div class="g">${cards}</div>${boton}
 <footer class="muted">¿Dudas? <a href="${base}/w/${n.folio}">Escríbenos por WhatsApp</a> · <a href="${base}/baja/${n.folio}">No quiero recibir más correos</a></footer></div>${js}`, css);
 }
 
