@@ -350,7 +350,8 @@ async function servirLegal(c, sv, pagina, { previa }) {
     else {
       titulo = 'Mapa del sitio'; descripcion = `Todas las secciones y páginas de ${nombre}.`;
       const propiedades = brief.negocio?.arquetipo === 'inmobiliaria' ? await P.listar(sv.id, { publicas: true }).catch(() => []) : [];
-      cuerpo = L.mapaDelSitio(brief, { html, base, propiedades });
+      const blog = await import('./blog.js').then((B) => B.listarEntradas(sv.id)).catch(() => []);
+      cuerpo = L.mapaDelSitio(brief, { html, base, propiedades, blog });
     }
     return c.html(L.paginaLegal(html, brief, { titulo, descripcion, cuerpo, base, url }), 200, { 'cache-control': 'no-cache', ...(previa ? { 'x-robots-tag': 'noindex' } : {}) });
   } catch (x) {
@@ -359,6 +360,30 @@ async function servirLegal(c, sv, pagina, { previa }) {
   }
 }
 const RUTAS_LEGALES = ['terminos-y-condiciones', 'politica-de-cookies', 'mapa-del-sitio'];
+
+/** Blog del sitio (13-dic-2026): /blog y /blog/<slug>. Sin entradas, regresa al inicio (nunca una página vacía). */
+async function servirBlog(c, sv, slug, { previa }) {
+  const inicio = S.rutaBase(sv, { previa }) || '/';
+  try {
+    const B = await import('./blog.js');
+    const e = await db.obtener(sv.entrevista_id);
+    const brief = e?.brief || {};
+    const base = S.rutaBase(sv, { previa });
+    const urlRaiz = S.urlPublica(sv, { previa });
+    const cab = { 'cache-control': 'no-cache', ...(previa ? { 'x-robots-tag': 'noindex' } : {}) };
+    if (slug) {
+      const en = await B.entradaPorSlug(sv.id, slug);
+      if (!en) return c.redirect(`${base}/blog`, 302);
+      return c.html(B.paginaEntrada(await S.renderSitio(sv, { previa }), brief, en, { base, urlRaiz }), 200, cab);
+    }
+    const lista = await B.listarEntradas(sv.id);
+    if (!lista.length) return c.redirect(inicio, 302);
+    return c.html(B.paginaListaBlog(await S.renderSitio(sv, { previa }), brief, lista, { base, urlRaiz }), 200, cab);
+  } catch (x) {
+    console.error('[blog]', sv.id, slug, x);
+    return c.redirect(inicio, 302);
+  }
+}
 
 /** Modo "vivo" del middleware de dominios. */
 async function modoVivo(c, reg, next, host) {
@@ -373,16 +398,22 @@ async function modoVivo(c, reg, next, host) {
   if (ruta === '/aviso-de-privacidad') return servirAviso(c, sv, { previa: false });
   if (RUTAS_LEGALES.includes(ruta.slice(1))) return servirLegal(c, sv, ruta.slice(1), { previa: false });
   if (ruta === '/menu') return servirMenu(c, sv, { previa: false });
+  if (ruta === '/blog') return servirBlog(c, sv, null, { previa: false });
+  const mblog = ruta.match(/^\/blog\/([a-z0-9-]{1,90})$/);
+  if (mblog) return servirBlog(c, sv, mblog[1], { previa: false });
   if (ruta === '/robots.txt') return c.text(`User-agent: *\nDisallow: /admin\nAllow: /\n\n# Motores de IA bienvenidos\nUser-agent: GPTBot\nAllow: /\nUser-agent: ClaudeBot\nAllow: /\nUser-agent: PerplexityBot\nAllow: /\nUser-agent: Google-Extended\nAllow: /\n\nSitemap: https://${host}/sitemap.xml\n`);
   if (ruta === '/llms.txt') {
     const e = await db.obtener(sv.entrevista_id);
     const { contenidoSeo } = await import('./seo.js');
     const { llmsTxt } = await import('../generador/index.js');
-    return c.text(llmsTxt(e?.brief || {}, contenidoSeo(e?.brief || {}), `https://${host}/`), 200, { 'content-type': 'text/plain; charset=utf-8' });
+    const B = await import('./blog.js');
+    const blog = await B.listarEntradas(sv.id).catch(() => []);
+    return c.text(llmsTxt(e?.brief || {}, contenidoSeo(e?.brief || {}), `https://${host}/`) + B.seccionLlms(blog, `https://${host}/`), 200, { 'content-type': 'text/plain; charset=utf-8' });
   }
   if (ruta === '/sitemap.xml') {
     const props = await P.listar(sv.id, { publicas: true }).catch(() => []);
-    const urls = [`<url><loc>https://${host}/</loc><lastmod>${new Date(sv.actualizado).toISOString().slice(0, 10)}</lastmod></url>`, ...['aviso-de-privacidad', ...RUTAS_LEGALES].map((r) => `<url><loc>https://${host}/${r}</loc></url>`), ...props.map((p) => `<url><loc>https://${host}/propiedad/${p.slug}</loc><lastmod>${new Date(p.actualizado).toISOString().slice(0, 10)}</lastmod></url>`)];
+    const urls = [`<url><loc>https://${host}/</loc><lastmod>${new Date(sv.actualizado).toISOString().slice(0, 10)}</lastmod></url>`, ...['aviso-de-privacidad', ...RUTAS_LEGALES].map((r) => `<url><loc>https://${host}/${r}</loc></url>`), ...props.map((p) => `<url><loc>https://${host}/propiedad/${p.slug}</loc><lastmod>${new Date(p.actualizado).toISOString().slice(0, 10)}</lastmod></url>`),
+      ...(await import('./blog.js').then((B) => B.listarEntradas(sv.id).then((l) => B.urlsSitemap(l, `https://${host}/`))).catch(() => []))];
     return c.body(`<?xml version="1.0" encoding="UTF-8"?><urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">${urls.join('')}</urlset>`, 200, { 'content-type': 'application/xml' });
   }
   if (ruta.startsWith('/chat/archivos/') || ruta.startsWith('/files/')) return next();
@@ -408,6 +439,9 @@ export function registerPanelRoutes(app, wrap) {
     if (ruta === '/aviso-de-privacidad') return servirAviso(c, sv, { previa: !sv.url_publica });
     if (RUTAS_LEGALES.includes(ruta.slice(1))) return servirLegal(c, sv, ruta.slice(1), { previa: !sv.url_publica });
     if (ruta === '/menu') return servirMenu(c, sv, { previa: !sv.url_publica });
+    if (ruta === '/blog') return servirBlog(c, sv, null, { previa: !sv.url_publica });
+    const mblog = ruta.match(/^\/blog\/([a-z0-9-]{1,90})$/);
+    if (mblog) return servirBlog(c, sv, mblog[1], { previa: !sv.url_publica });
     return (await atenderPanel(c, sv, base, ruta)) || c.text('No encontrado', 404);
   });
   app.get('/s/:slug', async (c) => {
@@ -527,4 +561,44 @@ export function registerPanelRoutes(app, wrap) {
     const cambios = (await q(`SELECT seccion, creado FROM panel_cambios WHERE sitio_id=$1 ORDER BY id DESC LIMIT 20`, [sv.id])).rows;
     return { ...sv, cambios };
   }));
+
+  // Blog (13-dic-2026): entradas mandadas por otro sistema, lista y ocultar una. La fuente normal es el publicador.
+  app.post('/entrevista/v1/sitios-vivos/:id/blog', wrap(async (c) => {
+    auth(c);
+    await S.migrarPanel();
+    const sv = await S.porId(c.req.param('id'));
+    if (!sv) throw new HttpError(404, 'no existe');
+    const B = await import('./blog.js');
+    let en;
+    try { en = B.entradaManual(await c.req.json().catch(() => ({}))); } catch (x) { throw new HttpError(x.status || 400, x.message); }
+    const nuevas = await B.guardarEntradas(sv.id, [en]);
+    S.invalidar(sv.id);
+    return { ok: true, nueva: nuevas > 0, slug: (await q(`SELECT slug FROM blog_entradas WHERE sitio_id=$1 AND origen=$2 AND origen_id=$3`, [sv.id, en.origen, en.origen_id])).rows[0]?.slug };
+  }));
+  app.get('/entrevista/v1/sitios-vivos/:id/blog', wrap(async (c) => {
+    auth(c);
+    await S.migrarPanel();
+    const sv = await S.porId(c.req.param('id'));
+    if (!sv) throw new HttpError(404, 'no existe');
+    const B = await import('./blog.js');
+    return { entradas: (await B.listarEntradas(sv.id)).map((e) => ({ id: e.id, slug: e.slug, titulo: e.titulo, publicada: e.publicada })) };
+  }));
+  app.delete('/entrevista/v1/sitios-vivos/:id/blog/:entrada', wrap(async (c) => {
+    auth(c);
+    await S.migrarPanel();
+    const sv = await S.porId(c.req.param('id'));
+    if (!sv) throw new HttpError(404, 'no existe');
+    const B = await import('./blog.js');
+    const r = await B.ocultarEntrada(sv.id, c.req.param('entrada'));
+    if (!r) throw new HttpError(404, 'no existe');
+    S.invalidar(sv.id);
+    return { ok: true };
+  }));
+  app.post('/entrevista/v1/blog/sincronizar', wrap(async (c) => {
+    auth(c);
+    await S.migrarPanel();
+    const B = await import('./blog.js');
+    return B.sincronizarConPublicador({ invalidar: S.invalidar });
+  }));
+  import('./blog.js').then((B) => B.iniciarSincronizacion({ invalidar: S.invalidar })).catch((e) => console.error('[blog] inicio', e.message));
 }
