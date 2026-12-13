@@ -12,6 +12,9 @@ import { reLigaPropuesta } from './opciones/letras.js';
 // El crédito de las imágenes ilustrativas (12px, al pie) no se mide: hacía que TODAS las opciones salieran con
 // "texto chico" y se retuvieran (24-nov-2026, Intiviso Lab).
 export const CSS_REVISION = '.etq,.wa,.credito-ilus{display:none!important}*,*::before,*::after{animation-duration:0s!important;animation-delay:0s!important;transition-duration:0s!important;transition-delay:0s!important}'
+  // Lo que aparece al bajar (IntersectionObserver) se muestra ya: en la captura de una sección más alta que la pantalla las
+  // tarjetas de abajo salían en blanco y la IA las marcaba como "bloque vacío" (13-dic-2026, prueba de plantillas C).
+  + '.rv .ri{opacity:1!important;translate:none!important}.ln>span{transform:none!important}html.tit .sec h2{opacity:1!important;transform:none!important}.fx-foco .rvf{opacity:1!important;transform:none!important}'
   // Cada opción declara en su carpeta (opcion.js, cssRevision) cómo se mide quieta y completa.
   + OPCIONES.map((o) => o.cssRevision || '').join('');
 

@@ -408,7 +408,7 @@ img.ag-m.on{animation:ag-zoom 9s ease-out both}.ag-oculta{display:none}
  .ag-marco{aspect-ratio:4/5}
  .ag-aviso{height:auto;min-height:40px;padding:8px 44px 8px 12px}.ag-aviso-t{white-space:normal;font-size:13px}.ag-aviso-cta{display:none}
  .ag-arco{margin-bottom:56px}
- .ag-tj{flex-basis:78%}
+ .ag-tj{flex-basis:90%;padding:0 16px}
 }
 @media (prefers-reduced-motion:reduce){html{scroll-behavior:auto}*{animation:none!important;transition:none!important}.ag-marco{transform:none!important}}
 `;
