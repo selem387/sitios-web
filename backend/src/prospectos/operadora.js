@@ -57,7 +57,7 @@ async function candidatos(limite = 2, { sinDudosas = false } = {}) {
 
 /** Primer mensaje de la sesión de revisión: las propuestas con sus ligas y qué puede hacer la operadora. */
 export function mensajeRevision(n, opciones, dom) {
-  return `Propuestas para *${n.nombre}* (folio ${n.folio}), hechas con sus fotos de Google Maps y sus redes:\n\n${opciones.map((o, i) => `*Propuesta ${i + 1}* · ${o.nombre}\nhttps://${dom}/p/${n.folio}/${i + 1}`).join('\n\n')}\n\nPídeme cualquier cambio en cualquiera de ellas (textos, colores, fotos, acomodo) o que oculte las que no te gusten; el prospecto solo verá las que queden. Califica cada una del 1 al 10 (por ejemplo *1: 8, 2: 5*): el negocio verá primero las 3 mejor calificadas y un botón *Ver 3 diseños más* para las demás. Cuando todo esté bien, dime *generar WhatsApp*. Si este negocio no vale la pena, dime *descartar* y el motivo.`;
+  return `Propuestas para *${n.nombre}* (folio ${n.folio}), hechas con sus fotos de Google Maps y sus redes:\n\n${opciones.map((o, i) => `*Propuesta ${i + 1}* · ${o.nombre}\nhttps://${dom}/p/${n.folio}/${i + 1}`).join('\n\n')}\n\nPídeme cualquier cambio en cualquiera de ellas (textos, colores, fotos, acomodo) o que oculte las que no te gusten; el prospecto solo verá las que queden. Califica cada una del 1 al 10 (por ejemplo *1: 8, 2: 5*): el negocio verá primero las 3 mejor calificadas y un botón *Ver 3 diseños más* para las demás. Cuando todo esté bien, dime *generar WhatsApp*. Si alguna no te gusta, dime *descarta la 2* (o las que sean) y el negocio no la verá.`;
 }
 
 const corriendo = new Map(); // id → promesa de regeneración en este proceso
@@ -289,6 +289,8 @@ export async function reenviarCorreoFlujoUnaVez(correo = CORREO_OPERADORA()) {
 }
 
 /** Correo de revisión de un prospecto otra vez, con una nota arriba (cambios hechos en sus propuestas). */
+/** Liga a la sesión de revisión del prospecto en el chat web. */
+export const ligaRevision = (n) => `${CHAT_URL()}?c=${encodeURIComponent(usuarioDe(n.folio))}`;
 export async function reenviarCorreoRevision(n, nota, correo = CORREO_OPERADORA()) {
   await migrarOperadora();
   const A = await auto();
@@ -379,4 +381,22 @@ export async function diagHabanaUnaVez() {
   for (const x of ev.reverse()) console.log(`[diag habana] evento ${x.creado?.toISOString?.() || x.creado} ${x.tipo} ${JSON.stringify(x.datos).slice(0, 300)}`);
   const ms = (await edb.q(`SELECT rol, contenido, creado FROM mensajes WHERE entrevista_id = $1 ORDER BY id DESC LIMIT 16`, [n.entrevista_id]).catch((e) => ({ rows: [{ rol: 'error', contenido: e.message }] }))).rows;
   for (const x of ms.reverse()) console.log(`[diag habana] mensaje ${x.creado?.toISOString?.() || x.creado || ''} ${x.rol}: ${String(x.contenido || '').replace(/\s+/g, ' ').slice(0, 400)}`);
+}
+
+// Regla de Sebastián (13-dic-2026): "Los negocios no se descartan, lo que se descarta son las propuestas". Una sola vez:
+// Café La Habana (descartada por error a las 12:21 pm mientras Jessica la trabajaba) vuelve a en_revision con sus
+// propuestas 1, 2, 4 y 5 ocultas como ella pidió. Los demás negocios descartados solo se listan en el log, sin tocarlos.
+export async function habanaRevisionUnaVez() {
+  if (!pdb.activo()) return;
+  const clave = 'habana_en_revision_13dic';
+  if ((await pdb.q(`SELECT 1 FROM prospeccion.config WHERE clave = $1`, [clave])).rows.length) return;
+  await pdb.q(`INSERT INTO prospeccion.config (clave, valor) VALUES ($1, $2) ON CONFLICT DO NOTHING`, [clave, new Date().toISOString()]);
+  const n = (await pdb.q(`SELECT * FROM prospeccion.negocios WHERE folio = 'wykczb'`)).rows[0];
+  if (n && n.revision_estado === 'descartado') {
+    const ocultas = [...new Set([...(Array.isArray(n.ocultas) ? n.ocultas : []), 1, 2, 4, 5])].filter((x) => x <= (n.opciones || []).length).sort((a, b) => a - b);
+    await pdb.actualizar(n.id, { revision_estado: 'en_revision', descarte_motivo: null, ocultas });
+    console.log(`[descartes] wykczb ${n.nombre}: de vuelta en revisión, ocultas ${ocultas.join(',')}`);
+  } else console.log(`[descartes] wykczb: estado ${n?.revision_estado || 'no está'}, no la toco`);
+  const otros = (await pdb.q(`SELECT folio, nombre, descarte_motivo, revision_correo FROM prospeccion.negocios WHERE revision_estado = 'descartado' ORDER BY revision_correo DESC NULLS LAST LIMIT 30`)).rows;
+  console.log(`[descartes] otros negocios descartados: ${otros.map((x) => `${x.folio} ${x.nombre} (${x.descarte_motivo || 'sin motivo'})`).join(' | ') || 'ninguno'}`);
 }
