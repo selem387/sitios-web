@@ -122,16 +122,21 @@ export async function elegirFotos(trabajoId, candidatas, { max = 18, contexto = 
   for (const c of candidatas.slice(0, Number(process.env.MAX_CANDIDATAS || 45))) {
     try {
       const g = await guardar(trabajoId, `f${++n}`, c.url);
-      if (huellas.some((h) => distancia(h, g.huella) <= 5)) continue;
+      if (huellas.some((h) => distancia(h, g.huella) <= 5)) {
+        // Repetida (p. ej. la miniatura de una publicación que ya llegó en tamaño completo): se liga a su publicación.
+        const igual = guardadas.find((x) => distancia(x.huella, g.huella) <= 5);
+        if (igual && c.post) igual.posts.push(c.post);
+        continue;
+      }
       huellas.push(g.huella);
-      guardadas.push({ ...g, fuente: c.fuente, texto: c.texto });
+      guardadas.push({ ...g, fuente: c.fuente, texto: c.texto, posts: c.post ? [c.post] : [] });
     } catch (err) {
       const k = String(err.message).replace(/\(\d+x\d+\)/, '').trim();
       fallas[k] = (fallas[k] || 0) + 1;
     }
   }
   if (Object.keys(fallas).length) avisos.push(`fotos no usadas: ${Object.entries(fallas).map(([k, v]) => `${v} ${k}`).join(', ')}`);
-  if (!guardadas.length) return { fotos: [], descartadas: 0 };
+  if (!guardadas.length) return { fotos: [], descartadas: 0, promociones: [], porPost: {} };
   let clasif = [];
   if (hayClaude()) {
     for (let i = 0; i < guardadas.length; i += 8) {
@@ -156,6 +161,15 @@ export async function elegirFotos(trabajoId, candidatas, { max = 18, contexto = 
   while (elegidas.length < max && [...porTipo.values()].some((l) => l.length)) {
     for (const l of porTipo.values()) { if (l.length && elegidas.length < max) elegidas.push(l.shift()); }
   }
-  const limpias = elegidas.map(({ miniatura, huella: _h, puntos, i, ...f }) => f);
-  return { fotos: limpias, descartadas: guardadas.length - limpias.length };
+  const limpias = elegidas.map(({ miniatura, huella: _h, puntos, i, posts: _p, ...f }) => f);
+  // Promociones (13-dic-2026): los flyers y avisos de promoción no van en la galería, pero sí sirven para el blog.
+  const promociones = clasif
+    .filter((f) => (f.tipo === 'flyer' || f.tiene_texto_encima) && f.calidad !== 'mala' && !['meme', 'captura'].includes(f.tipo))
+    .slice(0, 8)
+    .map(({ miniatura, huella: _h, i, posts: _p, ...f }) => f);
+  // Todas las que se pueden poner junto a su publicación en el blog (galería o promoción).
+  const usables = new Set([...limpias, ...promociones].map((f) => f.url));
+  const porPost = {};
+  for (const f of clasif) if (usables.has(f.url)) for (const k of f.posts || []) (porPost[k] ||= []).push(f.url);
+  return { fotos: limpias, descartadas: guardadas.length - limpias.length, promociones, porPost };
 }

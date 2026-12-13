@@ -168,7 +168,7 @@ async function procesar(id) {
     // (las repetidas se descartan por huella al descargarlas).
     const candidatas = [...F.fotosDePosts(postsIg, 'instagram'), ...fotosDeActorFotos(res.fbFotos?.items), ...F.fotosDePosts(postsFb, 'facebook')];
     const nombre = fb?.nombre || ig?.nombre || '';
-    const { fotos, descartadas } = await elegirFotos(id, candidatas, {
+    const { fotos, descartadas, promociones = [], porPost = {} } = await elegirFotos(id, candidatas, {
       max: Math.min(Number(max_fotos) || 18, 30),
       contexto: [nombre, datos.giro_texto, (fb?.categorias || []).join(', ')].filter(Boolean).join(' — '),
       excluir: [logo?.huella, portada?.huella].filter(Boolean),
@@ -204,6 +204,12 @@ async function procesar(id) {
       capturas: { facebook: capFb, instagram: capIg },
       fotos,
       fotos_descartadas: descartadas,
+      // Para el blog (13-dic-2026): flyers de promociones y publicaciones con su texto y sus fotos ya rehospedadas.
+      promociones: promociones.map((f) => ({ url: f.url, mime: f.mime, descripcion: f.descripcion, texto: f.texto || null, fuente: f.fuente })),
+      publicaciones: [...F.publicacionesDe(postsIg, 'instagram'), ...F.publicacionesDe(postsFb, 'facebook')]
+        .map((p) => ({ ...p, fotos: (porPost[p.clave] || []).slice(0, 6) }))
+        .sort((a, b) => String(b.fecha || '').localeCompare(String(a.fecha || '')))
+        .slice(0, 20),
       avisos,
     };
     const ok = Object.values(fuentes).some((f) => f.ok);

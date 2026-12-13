@@ -91,15 +91,32 @@ export function deFacebook(p = {}) {
 export function fotosDePosts(posts = [], fuente) {
   const vistas = new Set();
   const out = [];
-  for (const p of posts) {
+  posts.forEach((p, k) => {
     const t = textoPost(p);
     for (const u of imagenesDe(p)) {
       const llave = u.split('?')[0];
       if (vistas.has(llave)) continue;
       vistas.add(llave);
-      out.push({ url: u, texto: t, fuente });
+      out.push({ url: u, texto: t, fuente, post: `${fuente}:${k}` });
     }
-  }
+  });
+  return out;
+}
+
+/**
+ * Publicaciones con texto (13-dic-2026, para el blog de cada sitio): {clave, fuente, texto, fecha, liga}.
+ * `clave` = "<fuente>:<posición>", la misma que llevan sus fotos en fotosDePosts.
+ */
+export function publicacionesDe(posts = [], fuente) {
+  const out = [];
+  posts.forEach((p, k) => {
+    const texto = limpio(p?.caption || p?.text || p?.message || p?.postText || '').slice(0, 2500);
+    if (texto.length < 40) return;
+    const f = p?.timestamp || p?.time || p?.date || p?.publishedAt || (typeof p?.takenAtTimestamp === 'number' ? new Date(p.takenAtTimestamp * 1000).toISOString() : null);
+    const fecha = f && !Number.isNaN(Date.parse(f)) ? new Date(f).toISOString() : null;
+    const liga = [p?.url, p?.postUrl, p?.topLevelUrl, p?.facebookUrl].find(esUrl) || null;
+    out.push({ clave: `${fuente}:${k}`, fuente, texto, fecha, liga, id: String(p?.id || p?.postId || p?.shortCode || `${fuente}${k}`) });
+  });
   return out;
 }
 

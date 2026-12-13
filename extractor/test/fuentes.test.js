@@ -21,3 +21,15 @@ test('facebook y posts', () => {
   assert.equal(ig.email, 'hola@x.mx');
   assert.equal(ig.whatsapp, '5219990000000');
 });
+
+test('publicaciones para el blog: texto con sustancia, fecha y liga', async () => {
+  const { publicacionesDe } = await import('../src/fuentes.js');
+  const p = publicacionesDe([
+    { caption: 'Nuevo menú de temporada con ingredientes locales, pásate a probarlo esta semana.', timestamp: '2026-12-01T10:00:00Z', url: 'https://www.instagram.com/p/abc/', id: '1' },
+    { caption: 'Hola', id: '2' },
+  ], 'instagram');
+  assert.equal(p.length, 1);
+  assert.equal(p[0].clave, 'instagram:0');
+  assert.equal(p[0].fecha, '2026-12-01T10:00:00.000Z');
+  assert.equal(p[0].liga, 'https://www.instagram.com/p/abc/');
+});

@@ -10,6 +10,7 @@ import { DIR_PROPUESTAS } from '../generador/propuestas_html.js';
 import * as pdb from './db.js';
 import { letraDe, ocultas } from './rutas.js';
 import { DOMINIOS } from './correos.js';
+import { ponerLogoEnHtml as ponerEnBarra } from '../generador/logo_barra.js';
 
 const esc = (s) => String(s ?? '').replace(/&/g, '&amp;').replace(/"/g, '&quot;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
 const norm = (s) => String(s || '').normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase().replace(/&amp;/g, '&').replace(/\s+/g, ' ').trim();
@@ -99,7 +100,11 @@ export async function ponerLogo(n, url, { numeros = null, editar, revisar = true
     const archivo = path.join(dir, n.token, `${letraDe(n, i)}.html`);
     let html;
     try { html = await fs.readFile(archivo, 'utf8'); } catch { resultados.push({ numero: i, ok: false, motivo: 'no encontré el archivo' }); continue; }
-    const r = ponerLogoEnHtml(html, url, n.nombre);
+    // Si la plantilla no deja con las reglas de arriba, la marca de la barra de cualquier plantilla (sin IA) antes de editar con Claude.
+    const r = ponerLogoEnHtml(html, url, n.nombre) || (() => {
+      const b = /^https:\/\//.test(url) ? ponerEnBarra(html, { url, nombre: n.nombre, reemplazar: true }) : null;
+      return b?.ok && b.html !== html ? { html: b.html.replace(/<img class="logo logo-cliente"/g, `<img class="logo logo-cliente" ${MARCA_LOGO}="1"`), como: 'logo en la marca de la barra' } : null;
+    })();
     let ok = false, como = '', motivo = '';
     if (r) {
       await fs.access(`${archivo}.orig`).catch(() => fs.writeFile(`${archivo}.orig`, html));
