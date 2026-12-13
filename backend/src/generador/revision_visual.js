@@ -109,9 +109,9 @@ const ESQUEMA = {
   required: ['profesional', 'problemas'],
 };
 
-async function revisarUna(o, caps, { refCaptura, pedido, fuentes }) {
+async function revisarUna(o, caps, { refCaptura, pedido, fuentes, nota }) {
   if (!caps.some((c) => c.url)) return { ok: true, problemas: [], sin_capturas: true };
-  const contenido = [{ type: 'text', text: `Opción ${o.letra} (“${o.nombre}”) de la página web de un cliente.${fuentes?.titulos ? `\nLetras usadas (dato real, no lo adivines): títulos ${fuentes.titulos}, texto ${fuentes.cuerpo}.` : ''}${pedido ? `\nLO QUE PIDIÓ EL CLIENTE: ${pedido.slice(0, 800)}` : ''}\n${REGLAS}` }];
+  const contenido = [{ type: 'text', text: `Opción ${o.letra} (“${o.nombre}”) de la página web de un cliente.${fuentes?.titulos ? `\nLetras usadas (dato real, no lo adivines): títulos ${fuentes.titulos}, texto ${fuentes.cuerpo}.` : ''}${pedido ? `\nLO QUE PIDIÓ EL CLIENTE: ${pedido.slice(0, 800)}` : ''}\n${REGLAS}${nota ? `\n${nota}` : ''}` }];
   if (refCaptura) contenido.push({ type: 'text', text: 'PÁGINA DE REFERENCIA que le gusta al cliente (compara el ESTILO: letra, colores, aire, protagonismo de fotos; no el contenido):' }, { type: 'image', source: { type: 'url', url: refCaptura } });
   for (const c of caps) {
     contenido.push({ type: 'text', text: `OPCIÓN ${o.letra} · ${c.vista}${c.url ? '' : ': no se pudo capturar'}` });
@@ -143,7 +143,7 @@ export const fallasQueAplican = (letra, problemas) => (esPlantilla(letra) ? (pro
  * Revisa todas las opciones. Devuelve [{letra, ok, parecido, problemas, capturas}].
  * Con referencia, una opción con parecido < 3 no pasa.
  */
-export async function revisarOpciones(opciones, { referencia = null, pedido = '' } = {}) {
+export async function revisarOpciones(opciones, { referencia = null, pedido = '', nota = '' } = {}) {
   const refCaptura = referencia ? await captura(referencia, { ancho: 1366 }) : null;
   const out = [];
   // De 2 en 2 para no saturar el servicio de capturas.
@@ -152,7 +152,7 @@ export async function revisarOpciones(opciones, { referencia = null, pedido = ''
       const [caps, obj0] = await Promise.all([capturasOpcion(o), objetivas(o.url)]);
       const plantilla = esPlantilla(o.letra);
       const obj = obj0 && { ...obj0, problemas: fallasQueAplican(o.letra, obj0.problemas), omitidas: plantilla ? (obj0.problemas || []).filter((p) => !FALLAS_TECNICAS.test(p)) : [] };
-      const v = await revisarUna(o, caps, { refCaptura, pedido, fuentes: obj?.fuentes });
+      const v = await revisarUna(o, caps, { refCaptura, pedido, nota, fuentes: obj?.fuentes });
       // Plantilla: la opinión de la IA (que revisa con las reglas del proyecto) no la detiene ni la manda a corregir.
       if (plantilla && v.ok === false && !v.error) { v.ok = true; v.opinion = v.problemas; v.problemas = []; }
       // La foto en la barra la ve la IA (no se puede medir) y cuenta para todas las opciones, plantillas incluidas.

@@ -109,6 +109,6 @@ export const opcion = {
     claseHtml: 'fx-none',
     css: CSS_ENCINO,
     js: () => JS_ENCINO,
-    final: (html, c) => retocarEncino(html, { navs: c.navs || [], wa: c.wa, reservar: corto(c.t.cta), ciudad: c.neg.ciudad || '' }),
+    final: (html, c) => retocarEncino(html, { navs: c.navs || [], wa: c.wa, reservar: corto(c.t.cta), ciudad: c.neg.ciudad || '', logo: c.mat.logo?.url ? c.logoBarra : '' }),
   },
 };

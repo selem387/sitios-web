@@ -116,9 +116,11 @@ export function contactoEncino({ titulo, etiqueta, nombre, dir, horario, tel, wa
 }
 
 /** Barra: el menú de máquina centrado con su raya; el círculo para reservar flota fijo arriba a la derecha. */
-export function barraEncino({ navs, wa, reservar, ciudad }) {
+export function barraEncino({ navs, wa, reservar, ciudad, logo = '' }) {
   const links = navs.map(([id, t]) => `<a href="#${id}">${esc(t)}</a>`).join('');
-  return `<header class="barra ec-barra"><div class="ec-barra-in"><nav class="ec-nav">${links}</nav>${ciudad ? `<span class="ec-ciudad ec-maq">${esc(ciudad)}</span>` : ''}<details class="ec-menu"><summary class="ec-maq">Menú</summary><nav class="ec-panel"><a href="#inicio">Inicio</a>${links}</nav></details></div><a class="ec-circulo fijo"${wa}>${esc(reservar)}</a></header>`;
+  // El modelo no lleva logo (el nombre va grande en la portada); el del cliente va a la izquierda de la barra. Sin él,
+  // la página tronaba por "material sin usar: logo" (prueba de plantillas, 13-dic-2026).
+  return `<header class="barra ec-barra${logo ? ' con-logo' : ''}"><div class="ec-barra-in">${logo ? `<a class="ec-logo" href="#inicio" aria-label="Inicio">${logo}</a>` : ''}<nav class="ec-nav">${links}</nav>${ciudad ? `<span class="ec-ciudad ec-maq">${esc(ciudad)}</span>` : ''}<details class="ec-menu"><summary class="ec-maq">Menú</summary><nav class="ec-panel"><a href="#inicio">Inicio</a>${links}</nav></details></div><a class="ec-circulo fijo"${wa}>${esc(reservar)}</a></header>`;
 }
 
 export const JS_ENCINO = `<script>(()=>{const m=document.querySelector('.ec-menu');if(!m)return;m.querySelectorAll('.ec-panel a').forEach(a=>a.addEventListener('click',()=>{m.open=false}));addEventListener('keydown',e=>{if(e.key==='Escape')m.open=false});document.addEventListener('click',e=>{if(m.open&&!m.contains(e.target))m.open=false})})();</script>`;
@@ -152,6 +154,10 @@ body.l-encino .ec-barra .ec-nav{display:flex;gap:20px}
 body.l-encino .ec-nav a{font:400 12px/1 'Courier Prime','Courier New',monospace;text-transform:uppercase;color:var(--ec-tinta);text-decoration:none}
 body.l-encino .ec-nav a:hover{text-decoration:underline}
 .ec-ciudad{position:absolute;right:0;top:50%;transform:translateY(-50%);margin:0!important}
+.ec-barra.con-logo .ec-barra-in{height:60px}
+.ec-logo{position:absolute;left:0;top:50%;transform:translateY(-50%);display:flex;align-items:center}
+body.l-encino .ec-logo .logo{height:44px;width:auto;max-width:170px;object-fit:contain;display:block}
+.ec-barra.con-logo .ec-circulo.fijo{top:70px}
 body.l-encino .ec-menu{display:none;position:static;margin:0;padding:0;border:0;background:none;box-shadow:none;border-radius:0}
 .ec-menu summary{list-style:none;cursor:pointer;display:flex;align-items:center;min-height:42px;padding:0 8px;margin:0!important}
 .ec-menu summary::-webkit-details-marker{display:none}
@@ -267,6 +273,7 @@ body.l-encino .wa{background:var(--ec-cafe)}
 @media (prefers-reduced-motion:reduce){.ec-circulo,.ec-galeria img,body.l-encino #faq summary::after{transition:none}}
 @media (max-width:900px){
   body.l-encino .ec-barra .ec-nav,.ec-ciudad{display:none}
+  body.l-encino .ec-logo .logo{max-width:120px}
   body.l-encino .ec-menu{display:block}
   .ec-cab{flex-direction:column;gap:12px}
   .ec-frase-chica{position:static;transform:none;text-align:center}
