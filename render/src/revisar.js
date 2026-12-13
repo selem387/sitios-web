@@ -143,6 +143,24 @@ export async function revisarPagina(page) {
         }
       } catch { if (lr.height < 22) prob.push(`el logo de la barra se ve diminuto: ${Math.round(lr.width)}x${Math.round(lr.height)}px`); }
     }
+    // f) Iconos de redes en un solo renglón (13-dic-2026, pedido de Sebastián): que se partan en dos solo se nota con la
+    //    página dibujada. Se agrupan por su contenedor y se miden sus cajas: si no comparten renglón, es falla.
+    {
+      const RED = /facebook|instagram|tiktok|youtube|linkedin|twitter|x\.com|threads|pinterest/i;
+      const esIcono = (e) => e.matches('.red,.btn-red') || (e.tagName === 'A' && RED.test(e.getAttribute('href') || '') && e.querySelector('svg,img') && (e.textContent || '').trim().length < 3);
+      const grupos = new Map();
+      for (const e of Array.from(document.querySelectorAll('.red,.btn-red,a[href]')).filter((x) => esIcono(x) && visible(x) && !x.closest('.wa'))) {
+        const caja = e.parentElement?.tagName === 'LI' ? e.parentElement.parentElement : e.parentElement;
+        if (!grupos.has(caja)) grupos.set(caja, []);
+        grupos.get(caja).push(e.getBoundingClientRect());
+      }
+      for (const rs of grupos.values()) {
+        if (rs.length < 2) continue;
+        const renglones = [];
+        for (const r of rs.sort((a, b) => a.top - b.top)) if (!renglones.some((t) => Math.abs(t - r.top) < r.height / 2)) renglones.push(r.top);
+        if (renglones.length > 1) prob.push(`iconos de redes en dos renglones: ${rs.length} iconos repartidos en ${renglones.length} renglones (deben ir en uno solo)`);
+      }
+    }
     // ---- Proporción y alineación (10-nov-2026, caso El Rincón del Mayab) ----
     const px = (e) => parseFloat(getComputedStyle(e).fontSize) || 0;
     const parrafos = Array.from(document.querySelectorAll('main p')).filter((e) => visible(e) && (e.textContent || '').trim().length > 40 && !e.closest('.sl,.etq,.wa,footer,.kicker'));

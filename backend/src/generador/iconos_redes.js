@@ -27,3 +27,20 @@ export const enlacesRedes = (lista = [], rel = 'noopener') => {
 
 // Mismo estilo en todos los generadores. Usa las variables de color del sitio con respaldo.
 export const CSS_REDES = `.rs{display:flex;gap:12px;flex-wrap:wrap;align-items:center}.rs .red-pend{display:inline-grid;place-items:center;width:44px;height:44px;margin:0;border-radius:50%;background:var(--p,currentColor);color:var(--on,#fff)}.rs a.red{display:inline-grid;place-items:center;width:44px;height:44px;margin:0;border-radius:50%;background:var(--p,currentColor);color:var(--on,#fff);text-decoration:none;transition:transform .2s ease,background-color .2s ease,color .2s ease}.rs a.red:hover,.rs a.red:focus-visible{transform:translateY(-2px);background:var(--acc,var(--p));color:var(--on-acc,var(--on,#fff))}.rs a.red svg{display:block}`;
+
+// Iconos de redes siempre en un solo renglón (13-dic-2026, pedido de Sebastián): nunca se parten en dos por falta de
+// espacio; en pantallas angostas se achican (hasta 30 px) y se cierra el espacio entre ellos. Se aplica al HTML final de
+// todas las plantillas (propuestas y sitio en vivo) a cualquier contenedor cuyos hijos sean iconos de redes.
+const FILA_REDES = ':is(.rs,.redes,[class$="-rs"],[class*="-rs "]):has(.red,.btn-red,svg),:where(*):has(> .red),:where(*):has(> li > .btn-red)';
+export const CSS_REDES_LINEA = `<style id="redes-linea">
+${FILA_REDES}{flex-wrap:nowrap!important;white-space:nowrap!important;max-width:100%}
+@media (max-width:760px){
+ ${FILA_REDES}{gap:clamp(6px,2.2vw,12px)!important}
+ :where(${FILA_REDES}) :is(.red,.btn-red){width:clamp(30px,9.5vw,44px)!important;height:clamp(30px,9.5vw,44px)!important;min-width:0!important;flex:0 0 auto!important;margin:0!important}
+ :where(${FILA_REDES}) :is(.red,.btn-red) svg{width:clamp(14px,4.5vw,20px)!important;height:auto!important}
+}
+</style>`;
+export function conRedesEnLinea(html) {
+  if (!html || html.includes('id="redes-linea"') || !/class="(red|btn-red)\b|class="redes"/.test(html)) return html;
+  return html.replace('</head>', () => `${CSS_REDES_LINEA}</head>`);
+}
