@@ -32,7 +32,7 @@ import { esqueletoDe, masParecida, esNueva, UMBRAL } from './esqueleto.js';
 // Súbela cuando cambie algo compartido (generador general, kit, revisión) y haya que volver a probar todas.
 // Las que no pasaron antes de esta fecha se vuelven a probar al arrancar (sin repetir las que pasaron): se mueve
 // cuando cambia algo del material o de la revisión que pudo haberlas hecho fallar sin culpa de la plantilla.
-export const REPROBAR_FALLAS_DESDE = '2026-12-13T07:45:00Z';
+export const REPROBAR_FALLAS_DESDE = '2026-12-13T08:00:00Z';
 export const VERSION = 2; // 2: fotos de prueba sin franjas negras (13-dic-2026)
 export const TOKEN = 'pruebaplantillas';
 const DIR_OPC = path.join(path.dirname(fileURLToPath(import.meta.url)), 'opciones');
@@ -210,6 +210,17 @@ export function conFranjas(data, w, h) {
   return (lisa(0, 0, w, b) && lisa(0, h - b, w, b)) || (lisa(0, 0, bw, h) && lisa(w - bw, 0, bw, h));
 }
 
+/** Quita del material de prueba de un giro las fotos que la revisión marcó con franjas (culpa del material, no de la plantilla). */
+async function descartarFotos(perfil, nombres) {
+  const archivo = path.join(DIR_PRUEBA(), `fotos3-${crypto.createHash('sha1').update(clavePerfil(perfil)).digest('hex').slice(0, 12)}.json`);
+  const ya = JSON.parse(await fs.readFile(archivo, 'utf8').catch(() => 'null'));
+  if (!ya?.length) return 0;
+  const quedan = ya.filter((f) => !nombres.some((n) => String(f.url || '').endsWith(n)));
+  if (quedan.length !== ya.length) await fs.writeFile(archivo, JSON.stringify(quedan));
+  return ya.length - quedan.length;
+}
+const FRANJA = /franjas negras en los bordes: (prueba-[\w-]+\.\w+)/;
+
 async function fotosDe(perfil, d) {
   const archivo = path.join(DIR_PRUEBA(), `fotos3-${crypto.createHash('sha1').update(clavePerfil(perfil)).digest('hex').slice(0, 12)}.json`);
   const ya = JSON.parse(await fs.readFile(archivo, 'utf8').catch(() => 'null'));
@@ -322,16 +333,24 @@ export async function probar(op, { rondas = 3 } = {}) {
   }
   const { perfil } = armado;
   await fs.mkdir(path.dirname(archivo), { recursive: true });
-  const crudo = sinCorreccionPlantilla(armado.html);
+  let crudo = sinCorreccionPlantilla(armado.html);
   const historial = [];
   const revisar = async (paso) => {
     const [v] = await revisarOpciones([{ letra: op.letra, nombre: op.nombre, url, archivo }]);
     historial.push({ paso, ok: v.ok, problemas: v.problemas || [] });
     return v;
   };
-  // 1) La plantilla tal cual.
+  // 1) La plantilla tal cual. Si la revisión marca franjas en una foto de prueba, la foto se descarta y se vuelve a armar.
   await fs.writeFile(archivo, crudo);
   let v = await revisar('tal cual');
+  for (let k = 0; k < 2 && !v.ok; k++) {
+    const malas = [...new Set((v.problemas || []).map((p) => (FRANJA.exec(p) || [])[1]).filter(Boolean))];
+    if (!malas.length || !(await descartarFotos(perfil, malas))) break;
+    try { armado = await armarPrueba(op, { pedirJSON, dbx: d }); } catch { break; }
+    crudo = sinCorreccionPlantilla(armado.html);
+    await fs.writeFile(archivo, crudo);
+    v = await revisar(`tal cual, sin la foto de prueba con franjas (${malas.join(', ')})`);
+  }
   let correccion = null;
   // 2) Con la corrección que ya tenía (si sigue sirviendo, se queda).
   if (!v.ok && !v.error && previa.correccion) {
