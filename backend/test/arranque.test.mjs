@@ -129,3 +129,9 @@ test('arranque: mínimo 4 opciones y se ocultan las que no pasaron antes de mand
   assert.equal(await A.ocultasConRevision(n, { vigente: async () => ({ ocultar: [6] }) }), null);
   assert.equal(await A.ocultasConRevision(n, { vigente: async () => null }), null);
 });
+
+test('arranque: la subconsulta de la revisión trae las columnas que usa el filtro', async () => {
+  const A = await import('../src/prospectos/arranque.js');
+  const interna = A.SQL_REVISION_APROBADA.match(/SELECT r\.(.+?) FROM/)[1];
+  for (const col of ['veredicto', 'buenas', 'creado']) assert.ok(interna.includes(col), col);
+});

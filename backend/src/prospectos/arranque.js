@@ -83,7 +83,7 @@ export function celular(n) {
 /** Regla de Sebastián (13-dic-2026): cada negocio recibe por lo menos 4 opciones de página que pasaron la revisión. */
 export const MINIMO_OPCIONES = 4;
 
-export const SQL_REVISION_APROBADA = `EXISTS (SELECT 1 FROM (SELECT r.veredicto, r.creado FROM prospeccion.revision_auto r
+export const SQL_REVISION_APROBADA = `EXISTS (SELECT 1 FROM (SELECT r.veredicto, r.buenas, r.creado FROM prospeccion.revision_auto r
         WHERE r.negocio_id = n.id AND r.token = n.token AND NOT r.prueba ORDER BY r.creado DESC LIMIT 1) u
       WHERE u.veredicto = 'aprobada' AND coalesce(u.buenas, 0) >= ${MINIMO_OPCIONES} AND u.creado >= $1
         AND (n.regenerado_en IS NULL OR u.creado >= n.regenerado_en))`;
