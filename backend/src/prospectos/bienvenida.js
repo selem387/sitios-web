@@ -156,3 +156,23 @@ export async function webhookPublicador(crudo, firma, { avisar, enviar, encendid
     ...(b.datos.faltantes?.length ? [`Faltaron permisos: ${b.datos.faltantes.join(', ')}`] : []), mandado ? `🤖 Ari le dijo: ${texto}` : 'Ari no le escribió (bienvenida automática apagada).']).catch(() => {});
   return { status: 200, cuerpo: { ok: true } };
 }
+
+/**
+ * Prueba al arrancar (sin crear nada ni avisar a nadie): ¿hay clave de servicio?, ¿el publicador la acepta? (cuerpo
+ * vacío: 400 = clave buena, 401 = mala) y ¿el webhook público responde? (cliente inexistente: 401 esperado).
+ * Nunca imprime la clave.
+ */
+export async function probarPublicador({ fetchFn = fetch } = {}) {
+  const r = { clave_servicio: Boolean(CLAVE_SERVICIO()), via: viaPublicador() };
+  if (r.clave_servicio) {
+    try {
+      const x = await fetchFn(`${config.publicadorUrl}/v1/servicio/conexiones/meta/liga`, { method: 'POST', headers: { 'x-servicio': CLAVE_SERVICIO(), 'content-type': 'application/json' }, body: '{}', signal: AbortSignal.timeout(15000) });
+      r.publicador_acepta_clave = x.status === 400 ? true : x.status === 401 ? false : `http ${x.status}`;
+    } catch (err) { r.publicador_acepta_clave = `error: ${String(err.message).slice(0, 80)}`; }
+  }
+  try {
+    const x = await fetchFn(URL_WEBHOOK(), { method: 'POST', headers: { 'content-type': 'application/json', 'x-publicador-firma': 'prueba' }, body: JSON.stringify({ evento: 'prueba', datos: { cliente_id: 'prueba-inexistente' } }), signal: AbortSignal.timeout(15000) });
+    r.webhook_responde = x.status === 401 ? true : `http ${x.status}`;
+  } catch (err) { r.webhook_responde = `error: ${String(err.message).slice(0, 80)}`; }
+  return r;
+}
