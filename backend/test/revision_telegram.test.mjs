@@ -26,3 +26,12 @@ test('apagado por defecto: no manda nada a Telegram', async () => {
   assert.equal(await T.revisionTgEncendida(), false);
   assert.deepEqual(await T.enviarRevisionTg(n, { liga: null }), { enviados: 0, motivo: 'apagado' });
 });
+
+test('el reenvío con el flujo nuevo explica el puntaje y los 3 diseños, y solo va a Jessica', () => {
+  const t = T.textoRevisionTg(n, { liga: null, dom: 'timewins.site', nota: T.REENVIO_FLUJO.nota });
+  assert.match(t, /^Te lo mando otra vez/);
+  assert.ok(t.includes('"1: 8, 2: 5, 3: 9"'));
+  assert.ok(t.includes('verá primero las 3 mejor calificadas'));
+  assert.ok(t.includes('"Ver 3 diseños más"'));
+  assert.equal(T.REENVIO_FLUJO.folio, 'wykczb');
+});
