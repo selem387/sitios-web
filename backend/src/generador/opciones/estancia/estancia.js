@@ -74,7 +74,7 @@ body.l-estancia .barra{position:fixed;left:0;right:0;background:transparent;bord
 body.l-estancia .barra .in{max-width:none;padding:0 28px;height:64px}
 body.l-estancia .barra .nombre{font:400 11px/1.3 var(--fc);letter-spacing:.06em;text-transform:uppercase;border-left:1px solid var(--es-claro);padding-left:10px;max-width:22ch;color:#FFFFFF}
 body.l-estancia .barra nav{font:400 11px/1 var(--fc);letter-spacing:.1em;text-transform:uppercase;color:#FFFFFF}
-body.l-estancia .barra .logo{filter:brightness(0) invert(1);height:34px}
+body.l-estancia .barra .logo{filter:brightness(0) invert(1);height:44px;width:auto;max-width:170px;object-fit:contain}
 /* portada */
 .es-hero{position:relative;min-height:max(100svh,640px);overflow:hidden;display:flex;flex-direction:column;justify-content:space-between;padding-top:22vh}
 .es-suelta{position:absolute;margin:0;aspect-ratio:4/3}

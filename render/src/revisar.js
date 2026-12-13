@@ -113,7 +113,10 @@ export async function revisarPagina(page) {
     // d) Títulos cortados y desproporcionados (8-dic-2026, caso La Tranquera, opción Bistró: "MENÚ" y "CONTACTO" a 200px
     //    con la parte de arriba de las letras cortada por overflow oculto).
     const h1p = Array.from(document.querySelectorAll('h1')).find(visible);
-    const fsH1 = h1p ? parseFloat(getComputedStyle(h1p).fontSize) : 0;
+    // La portada puede tener el nombre en letra enorme y el h1 chico como frase (P ficha, W estancia, 13-dic-2026):
+    // la medida es la letra más grande de la sección del h1.
+    const secH1 = h1p && (h1p.closest('section, header, .hero') || h1p.parentElement);
+    const fsH1 = h1p ? Math.max(parseFloat(getComputedStyle(h1p).fontSize), ...Array.from(secH1.querySelectorAll('p,span,div,strong,em,b')).filter((e) => visible(e) && (e.textContent || '').trim().length > 2 && Array.from(e.childNodes).some((n) => n.nodeType === 3 && n.textContent.trim())).map((e) => parseFloat(getComputedStyle(e).fontSize))) : 0;
     for (const h of Array.from(document.querySelectorAll('h1,h2,h3')).filter((e) => visible(e) && !e.closest('.etq,.wa,[aria-hidden="true"]'))) {
       const cs = getComputedStyle(h), t = h.textContent.trim().replace(/\s+/g, ' ').slice(0, 30), fs = parseFloat(cs.fontSize);
       if (/hidden|clip/.test(cs.overflowY + cs.overflow) && (h.scrollHeight > h.clientHeight + 4 || h.scrollWidth > h.clientWidth + 4)) prob.push(`texto cortado: el título "${t}" no cabe en su caja y se le cortan las letras`);
