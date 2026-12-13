@@ -17,7 +17,8 @@ addEventListener('load',pisa);var r;addEventListener('resize',function(){clearTi
 
 /** Agrega el piso de letra legible al HTML final (una sola vez). */
 export function conLetraLegible(html) {
-  if (!html || html.includes('id="letra-legible"') || !html.includes('</body>')) return html;
+  if (!html || html.includes('id="letra-legible"') || !/<html\b/i.test(html)) return html;
+  // Las plantillas no siempre cierran </body> (HTML válido): entonces va al final, como fotos_movimiento.js.
   const i = html.lastIndexOf('</body>');
-  return html.slice(0, i) + JS + html.slice(i);
+  return i < 0 ? html + JS : html.slice(0, i) + JS + html.slice(i);
 }

@@ -119,3 +119,10 @@ test('letra legible: el piso se agrega una vez y antes de </body>', async () => 
   assert.match(h, /id="letra-legible"[\s\S]*<\/script><\/body>/);
   assert.equal(conLetraLegible(h), h);
 });
+
+test('letra legible: también en páginas sin </body>', async () => {
+  const { conLetraLegible } = await import('../src/generador/legibilidad.js');
+  const h = conLetraLegible('<!doctype html><html lang="es"><head></head><body><p>hola</p>');
+  assert.match(h, /<p>hola<\/p><script id="letra-legible">/);
+  assert.equal(conLetraLegible(h), h);
+});
