@@ -201,14 +201,14 @@ export function conFranjas(data, w, h) {
       const v = (data[k] + data[k + 1] + data[k + 2]) / 3; s += v; s2 += v * v; n++;
     }
     if (n < (bw * bh) / 8) return false;
-    const m = s / n; return m < 35 && Math.sqrt(Math.max(0, s2 / n - m * m)) < 4;
+    const m = s / n; return m < 45 && Math.sqrt(Math.max(0, s2 / n - m * m)) < 8; // más estricto que el render: el reescalado de sharp y el del navegador no dan lo mismo
   };
   const b = Math.max(2, Math.round(h * 0.03)), bw = Math.max(2, Math.round(w * 0.03));
   return (lisa(0, 0, w, b) && lisa(0, h - b, w, b)) || (lisa(0, 0, bw, h) && lisa(w - bw, 0, bw, h));
 }
 
 async function fotosDe(perfil, d) {
-  const archivo = path.join(DIR_PRUEBA(), `fotos2-${crypto.createHash('sha1').update(clavePerfil(perfil)).digest('hex').slice(0, 12)}.json`);
+  const archivo = path.join(DIR_PRUEBA(), `fotos3-${crypto.createHash('sha1').update(clavePerfil(perfil)).digest('hex').slice(0, 12)}.json`);
   const ya = JSON.parse(await fs.readFile(archivo, 'utf8').catch(() => 'null'));
   if (ya?.length) return ya;
   if (!process.env.PIXABAY_API_KEY) return [];
