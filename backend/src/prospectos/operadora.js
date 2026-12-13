@@ -233,3 +233,14 @@ export async function reenviarCorreoFlujoUnaVez(correo = CORREO_OPERADORA()) {
   await mandarCorreo(correo, asunto, html);
   console.log(`[operadora] reenvío correo flujo ${n.folio} (${n.nombre}) a ${correo}`);
 }
+
+/** Correo de revisión de un prospecto otra vez, con una nota arriba (cambios hechos en sus propuestas). */
+export async function reenviarCorreoRevision(n, nota, correo = CORREO_OPERADORA()) {
+  await migrarOperadora();
+  const A = await auto();
+  const liga = `${CHAT_URL()}?c=${encodeURIComponent(usuarioDe(n.folio))}`;
+  const rev = (await pdb.q(`SELECT * FROM prospeccion.revision_auto WHERE negocio_id = $1 AND NOT prueba ORDER BY creado DESC LIMIT 1`, [n.id]).catch(() => ({ rows: [] }))).rows[0] || null;
+  const { asunto, html } = correoRevision(n, { operadora: nombreOperadora(correo), liga, revision: rev, bloque: A.bloqueCorreo, nota });
+  await mandarCorreo(correo, asunto, html);
+  return { correo };
+}

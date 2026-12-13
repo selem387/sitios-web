@@ -268,7 +268,7 @@ export function registerChatRoutes(app, wrap) {
       if (e0?.metadata?.motor === 'operadora') {
         if (cuenta && !cuenta.operador) throw new HttpError(403, 'Esta sesión es solo para operadores.');
         const { procesarOperadora } = await import('../prospectos/agente_operadora.js');
-        return enSerie(b.usuario_id, () => procesarOperadora({ usuario_id: b.usuario_id, texto: b.texto, cuenta }));
+        return enSerie(b.usuario_id, () => procesarOperadora({ usuario_id: b.usuario_id, texto: b.texto, cuenta, media }));
       }
     }
     // Ari 2 (agente con herramientas) corre al lado de la Ari de guion: una conversación sigue con la Ari con la que

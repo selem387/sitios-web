@@ -5,6 +5,8 @@
 //   esa conversación. Respondiendo /ari a un aviso, Ari la retoma.
 // Variable: TELEGRAM_REVISION_TOKEN. Sin ella el bot queda apagado (los avisos solo se registran).
 import crypto from 'node:crypto';
+import fs from 'node:fs/promises';
+import path from 'node:path';
 import { config } from '../config.js';
 import * as pdb from './db.js';
 import { registrarPedidoTelegram } from './pedidos.js';
@@ -80,15 +82,18 @@ export async function atenderUpdate(u, { enviar, turno = turnoOperadora }) {
     return tg('sendMessage', { chat_id: chat, text: 'Hola 👋 Para recibir aquí los mensajes de tus prospectos, comparte tu número con el botón de abajo.',
       reply_markup: { keyboard: [[{ text: 'Compartir mi número', request_contact: true }]], resize_keyboard: true, one_time_keyboard: true } });
   }
-  const texto = String(m.text || '').trim();
+  const texto = String(m.text || m.caption || '').trim();
   const ref = m.reply_to_message?.message_id;
+  // Fotos (13-dic-2026: el logo que manda la operadora): se guardan como archivo del chat y le llegan a la asistente.
+  const foto = Array.isArray(m.photo) && m.photo.length ? m.photo[m.photo.length - 1].file_id : (/^image\//.test(m.document?.mime_type || '') ? m.document.file_id : null);
+  const media = foto ? await guardarFotoTg(foto).then((url) => (url ? [{ url }] : [])).catch((err) => { console.error('[revision] foto telegram', err.message); return []; }) : [];
   // Revisión de propuestas por Telegram (13-dic-2026): contestar un mensaje de revisión, o escribir suelto cuando hay un
   // prospecto abierto y el interruptor está encendido, le habla a la asistente de revisión de ese prospecto.
   const rev = ref ? (await pdb.q(`SELECT negocio_id FROM prospeccion.tg_revision WHERE chat_id=$1 AND message_id=$2`, [chat, ref])).rows[0] : null;
-  if (rev) return texto ? turno(chat, await pdb.porId(rev.negocio_id), texto) : tg('sendMessage', { chat_id: chat, text: 'Por ahora solo leo texto.' });
-  if (!ref && texto && !texto.startsWith('/') && (await revisionTgEncendida())) {
+  if (rev) return texto || media.length ? turno(chat, await pdb.porId(rev.negocio_id), texto, media) : tg('sendMessage', { chat_id: chat, text: 'Por ahora solo leo texto e imágenes.' });
+  if (!ref && (media.length || (texto && !texto.startsWith('/'))) && (await revisionTgEncendida())) {
     const abierto = await (await import('./operadora.js')).enRevision().catch(() => null);
-    if (abierto) return turno(chat, abierto, texto);
+    if (abierto) return turno(chat, abierto, texto, media);
   }
   if (!ref) {
     // Un texto suelto (que no contesta un aviso) suele ser un pedido de cambio: queda en el registro de pedidos
@@ -193,12 +198,26 @@ export async function enviarRevisionTg(n, { liga = null, rev = null, forzar = fa
 }
 
 /** Un turno con la asistente de revisión desde Telegram; su respuesta (con botones) vuelve al chat. */
-export async function turnoOperadora(chat, n, texto) {
+async function guardarFotoTg(fileId) {
+  const f = await tg('getFile', { file_id: fileId });
+  const ext = (String(f?.file_path || '').match(/\.(png|jpe?g|webp)$/i)?.[1] || 'jpg').toLowerCase();
+  const r = await fetch(`${API()}/file/bot${TOKEN()}/${f.file_path}`, { signal: AbortSignal.timeout(30000) });
+  if (!r.ok) throw new Error(`descarga ${r.status}`);
+  const buf = Buffer.from(await r.arrayBuffer());
+  if (buf.length > 10 * 1024 * 1024) return null;
+  const nombre = `tg-${crypto.randomBytes(8).toString('hex')}.${ext}`;
+  const dir = path.join(config.dataDir, 'chat');
+  await fs.mkdir(dir, { recursive: true });
+  await fs.writeFile(path.join(dir, nombre), buf);
+  return `${config.publicUrl}/chat/archivos/${nombre}`;
+}
+
+export async function turnoOperadora(chat, n, texto, media = []) {
   if (!n?.folio) return tg('sendMessage', { chat_id: chat, text: 'No encontré ese prospecto.' });
   const [{ procesarOperadora }, { usuarioDe }, { CORREO_OPERADORA }] = await Promise.all([import('./agente_operadora.js'), import('./construir.js'), import('./operadora.js')]);
   await tg('sendChatAction', { chat_id: chat, action: 'typing' }).catch(() => {});
   try {
-    const r = await procesarOperadora({ usuario_id: usuarioDe(n.folio), texto, cuenta: { email: CORREO_OPERADORA() }, canal: 'telegram' });
+    const r = await procesarOperadora({ usuario_id: usuarioDe(n.folio), texto, cuenta: { email: CORREO_OPERADORA() }, canal: 'telegram', media });
     return enviarRev(chat, n, (r.respuestas || []).join('\n\n') || 'Listo.', r.botones);
   } catch (err) {
     console.error('[revision] turno telegram', err.message);
