@@ -200,7 +200,7 @@ body.l-trato .tt-barra .in{display:grid;grid-template-columns:minmax(0,1fr) auto
 .tt-marca{display:flex;flex-direction:column;line-height:.9;min-width:0}
 .tt-marca b{font:400 clamp(30px,3.3vw,48px)/.9 'Instrument Serif',serif;letter-spacing:-.01em;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .tt-marca small{font:400 clamp(13px,1.2vw,17px)/1.1 'Instrument Serif',serif;font-style:italic;letter-spacing:.12em;padding-left:1.6em;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-.tt-marca .logo{height:54px;width:auto}
+.tt-marca .logo{height:54px;width:auto;align-self:flex-start}
 body.l-trato .tt-nav{display:flex;gap:16px;justify-self:center}
 .tt-nav a{font:400 16px/1 'Hanken Grotesk',sans-serif;color:var(--tt-tinta);text-decoration:none;white-space:nowrap}
 .tt-nav a:hover{text-decoration:underline;text-underline-offset:4px}

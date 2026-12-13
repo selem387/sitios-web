@@ -186,7 +186,7 @@ body.l-trayecto .tr-barra .in{display:flex;align-items:center;gap:clamp(16px,3vw
 .tr-marca{display:flex;flex-direction:column;line-height:1;color:#FFFFFF}
 .tr-marca small{font:600 8px/1.2 var(--ft);letter-spacing:.12em;text-transform:uppercase;opacity:.85;margin-bottom:3px}
 .tr-marca b{font:700 19px/1 var(--ft);letter-spacing:-.02em;text-transform:uppercase;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-.tr-marca .logo{height:42px;width:auto}
+.tr-marca .logo{height:42px;width:auto;align-self:flex-start}
 body.l-trayecto .tr-nav{display:flex;gap:clamp(16px,2.4vw,34px);margin:0 auto 0 clamp(0px,8vw,120px)}
 .tr-nav a{font:500 14px/1 var(--ft);color:#FFFFFF;text-decoration:none;white-space:nowrap}
 .tr-nav a:hover{color:var(--tr-amarillo)}

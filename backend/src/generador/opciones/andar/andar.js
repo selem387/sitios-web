@@ -205,7 +205,7 @@ body.l-andar .an-barra .in{display:grid;grid-template-columns:minmax(0,1fr) auto
 .an-marca b{font:400 clamp(28px,3vw,44px)/.82 'Italiana',serif;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .an-marca b.dos{padding-left:.5em}
 .an-marca small{font:400 clamp(10px,1vw,14px)/1.2 'Lato',sans-serif;letter-spacing:.14em;text-transform:uppercase;padding-left:3.4em;margin-top:6px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-.an-marca .logo{height:64px;width:auto}
+.an-marca .logo{height:64px;width:auto;align-self:flex-start}
 body.l-andar .an-nav{display:flex;gap:clamp(20px,3vw,44px);justify-self:center}
 .an-nav a{font:400 18px/1 'Lato',sans-serif;color:#FFFFFF;text-decoration:none;white-space:nowrap}
 .an-nav a:hover{text-decoration:underline;text-underline-offset:5px}

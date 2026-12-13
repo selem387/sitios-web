@@ -30,7 +30,7 @@ import { conCorreccionPlantilla, sinCorreccionPlantilla, fijarCorrecciones } fro
 import { esqueletoDe, masParecida, esNueva, UMBRAL } from './esqueleto.js';
 
 // Súbela cuando cambie algo compartido (generador general, kit, revisión) y haya que volver a probar todas.
-export const VERSION = 1;
+export const VERSION = 2; // 2: fotos de prueba sin franjas negras (13-dic-2026)
 export const TOKEN = 'pruebaplantillas';
 const DIR_OPC = path.join(path.dirname(fileURLToPath(import.meta.url)), 'opciones');
 // La S arma la página de referencia que manda cada cliente: sin esa página no hay nada que probar.
@@ -192,8 +192,23 @@ export function matDePrueba(perfil, d, { fotos = [], logo = null } = {}) {
 const DIR_PRUEBA = () => path.join(config.dataDir, 'prueba_plantillas');
 
 /** Fotos reales del giro (Pixabay), guardadas una sola vez por giro. Sin llave de Pixabay: ninguna. */
+/** ¿La foto (RGBA crudo) tiene franjas negras arriba y abajo o a los lados? Mismo criterio que render/src/revisar.js (7). */
+export function conFranjas(data, w, h) {
+  const lisa = (x0, y0, bw, bh) => {
+    let s = 0, s2 = 0, n = 0;
+    for (let y = y0; y < y0 + bh; y++) for (let x = x0; x < x0 + bw; x++) {
+      const k = (y * w + x) * 4; if (data[k + 3] < 200) continue;
+      const v = (data[k] + data[k + 1] + data[k + 2]) / 3; s += v; s2 += v * v; n++;
+    }
+    if (n < (bw * bh) / 8) return false;
+    const m = s / n; return m < 35 && Math.sqrt(Math.max(0, s2 / n - m * m)) < 4;
+  };
+  const b = Math.max(2, Math.round(h * 0.03)), bw = Math.max(2, Math.round(w * 0.03));
+  return (lisa(0, 0, w, b) && lisa(0, h - b, w, b)) || (lisa(0, 0, bw, h) && lisa(w - bw, 0, bw, h));
+}
+
 async function fotosDe(perfil, d) {
-  const archivo = path.join(DIR_PRUEBA(), `fotos-${crypto.createHash('sha1').update(clavePerfil(perfil)).digest('hex').slice(0, 12)}.json`);
+  const archivo = path.join(DIR_PRUEBA(), `fotos2-${crypto.createHash('sha1').update(clavePerfil(perfil)).digest('hex').slice(0, 12)}.json`);
   const ya = JSON.parse(await fs.readFile(archivo, 'utf8').catch(() => 'null'));
   if (ya?.length) return ya;
   if (!process.env.PIXABAY_API_KEY) return [];
@@ -211,7 +226,11 @@ async function fotosDe(perfil, d) {
     try {
       const r = await fetch(h.url, { signal: AbortSignal.timeout(30000) });
       if (!r.ok) continue;
-      fotos.push(await guardarImagen(sharp(Buffer.from(await r.arrayBuffer())).rotate().resize({ width: 1600, withoutEnlargement: true }), 'prueba'));
+      const buf = Buffer.from(await r.arrayBuffer());
+      // Una foto con franjas negras (letterbox) haría fallar a la plantilla por culpa del material de prueba: se descarta.
+      const chica = await sharp(buf).rotate().resize({ width: 120 }).ensureAlpha().raw().toBuffer({ resolveWithObject: true });
+      if (conFranjas(chica.data, chica.info.width, chica.info.height)) continue;
+      fotos.push(await guardarImagen(sharp(buf).rotate().resize({ width: 1600, withoutEnlargement: true }), 'prueba'));
     } catch (err) { console.warn('[prueba plantillas] foto', err.message); }
   }
   if (fotos.length) { await fs.mkdir(DIR_PRUEBA(), { recursive: true }); await fs.writeFile(archivo, JSON.stringify(fotos)); }
