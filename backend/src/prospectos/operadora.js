@@ -342,3 +342,26 @@ export async function impalaSiguienteUnaVez() {
     console.log(`[operadora] impala ${n.folio} regenerada: ${(n2.opciones || []).length} propuestas, revisión ${rev?.veredicto || '-'}, fotos de redes usadas ${usadas} de ${assets.length}`);
   } catch (err) { console.error('[operadora] impala regenerar', err.message); }
 }
+
+// Diagnóstico de una sola vez (13-dic-2026): ¿las propuestas de Impala que le llegaron a Jessica traen las fotos de
+// sus redes? y ¿en qué quedó Café La Habana? Solo lee y escribe en el log.
+export async function diagImpalaUnaVez() {
+  if (!pdb.activo()) return;
+  const clave = 'diag_impala_fotos_13dic';
+  if ((await pdb.q(`SELECT 1 FROM prospeccion.config WHERE clave = $1`, [clave])).rows.length) return;
+  await pdb.q(`INSERT INTO prospeccion.config (clave, valor) VALUES ($1, $2) ON CONFLICT DO NOTHING`, [clave, new Date().toISOString()]);
+  for (const folio of ['wykczb', 'nprsx9']) {
+    const n = (await pdb.q(`SELECT * FROM prospeccion.negocios WHERE folio = $1`, [folio])).rows[0];
+    if (!n) continue;
+    let usadas = '-', total = '-';
+    try {
+      const e = await edb.obtener(n.entrevista_id);
+      const assets = (await edb.assetsDe(e.id)).filter((a) => a.origen === 'redes' && a.usar !== false);
+      const { DIR_PROPUESTAS } = await import('../generador/propuestas_html.js');
+      const htmls = await Promise.all((n.opciones || []).map((o, k) => fs.readFile(path.join(DIR_PROPUESTAS, n.token, `${o.letra || String.fromCharCode(65 + k)}.html`), 'utf8').catch(() => '')));
+      const nombres = assets.map((a) => String(a.url || '').split('/').pop()).filter(Boolean);
+      usadas = nombres.filter((x) => htmls.some((h) => h.includes(x))).length; total = assets.length;
+    } catch (err) { usadas = `error ${err.message}`; }
+    console.log(`[diag] ${folio} ${n.nombre}: estado=${n.revision_estado || '-'} correo=${n.revision_correo?.toISOString?.() || '-'} regenerado=${n.regenerado_en?.toISOString?.() || '-'} redes=${n.redes_en?.toISOString?.() || '-'} opciones=${(n.opciones || []).length} fotos de redes en propuestas ${usadas} de ${total}`);
+  }
+}
