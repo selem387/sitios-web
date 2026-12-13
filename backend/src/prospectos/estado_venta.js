@@ -41,6 +41,11 @@ export async function estadoVenta() {
   // Lista de /arranque (solo conteos): cuántos están listos (todos con revisión vigente aprobada) y la primera tanda.
   out.arranque = await A.mejores(30).then((l) => ({ listos: l.length, primera_tanda: Math.min(10, l.length), con_celular_de_redes: l.filter((x) => String(x.celular || '').replace(/\D/g, '').length >= 10).length }))
     .catch((e) => ({ error: String(e.message).slice(0, 120) }));
+  // Última revisión de cada prospecto (juego de propuestas actual): cuántas opciones tenía y cuántas pasaron.
+  out.arranque.revisiones = await n(`SELECT count(*)::int prospectos, count(*) FILTER (WHERE u.buenas >= 4)::int con_4_o_mas_buenas,
+      count(*) FILTER (WHERE u.buenas < 4)::int con_menos_de_4, round(avg(u.total), 1)::float opciones_promedio, min(u.total)::int opciones_min
+    FROM prospeccion.negocios x JOIN LATERAL (SELECT r.buenas, r.total FROM prospeccion.revision_auto r WHERE r.negocio_id = x.id AND r.token = x.token
+      AND NOT r.prueba ORDER BY r.creado DESC LIMIT 1) u ON true WHERE NOT x.baja`);
   out.tandas = await A.ajuste('tandas', {}).then((t) => ({ ...A.TANDAS_DEF, ...t })).catch(() => null);
   out.ghl_embudo = await import('./ghl_embudo.js').then((g) => g.estadoGhl()).catch((e) => ({ error: String(e.message).slice(0, 120) }));
   out.envios = (await pdb.q(`SELECT canal, estado, count(*)::int n FROM prospeccion.envios GROUP BY 1,2 ORDER BY 1,2`).catch(() => ({ rows: [] }))).rows;

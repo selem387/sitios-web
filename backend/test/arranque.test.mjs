@@ -119,3 +119,13 @@ test('arranque: número de Intiviso, primera tanda de 10 y solo revisión vigent
   assert.match(html, /Siguientes \(2\)/);
   assert.match(html, /\+52 55 3575 3914/);
 });
+
+test('arranque: mínimo 4 opciones y se ocultan las que no pasaron antes de mandar la liga', async () => {
+  const A = await import('../src/prospectos/arranque.js');
+  assert.equal(A.MINIMO_OPCIONES, 4);
+  assert.match(A.SQL_REVISION_APROBADA, /u\.buenas, 0\) >= 4/);
+  const n = { id: 1, ocultas: [6], opciones: [{}, {}, {}, {}, {}, {}] };
+  assert.deepEqual(await A.ocultasConRevision(n, { vigente: async () => ({ ocultar: [2, 6] }) }), [2, 6]);
+  assert.equal(await A.ocultasConRevision(n, { vigente: async () => ({ ocultar: [6] }) }), null);
+  assert.equal(await A.ocultasConRevision(n, { vigente: async () => null }), null);
+});

@@ -41,8 +41,11 @@ test('prospecto: aprobado con al menos 3 que pasan; las demás se ocultan', () =
   assert.equal(malo.veredicto, 'dudosa');
   assert.deepEqual(malo.ocultar, []);
   assert.equal(malo.motivos.length, 4);
-  // Con menos propuestas que el mínimo, tienen que pasar todas.
-  assert.equal(veredictoProspecto([{ numero: 1, ok: true, motivos: [] }, { numero: 2, ok: true, motivos: [] }], { minimo: 3 }).veredicto, 'aprobada');
+  // Con menos propuestas buenas que el mínimo no se aprueba, aunque pasen todas (Sebastián: por lo menos 4).
+  assert.equal(veredictoProspecto([{ numero: 1, ok: true, motivos: [] }, { numero: 2, ok: true, motivos: [] }], { minimo: 3 }).veredicto, 'dudosa');
+  const cuatro = [1, 2, 3, 4, 5, 6].map((numero) => ({ numero, ok: numero <= 4, motivos: numero <= 4 ? [] : ['x'] }));
+  assert.equal(veredictoProspecto(cuatro).veredicto, 'aprobada');
+  assert.equal(veredictoProspecto(cuatro.map((o) => ({ ...o, ok: o.numero <= 3 }))).veredicto, 'dudosa');
   assert.equal(veredictoProspecto([], { minimo: 3 }).veredicto, 'dudosa');
 });
 

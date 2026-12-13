@@ -80,9 +80,13 @@ export function celular(n) {
  * propuestas actual (mismo token), posterior a su última regeneración y a REVISION_VALIDA_DESDE. Los que no se han
  * revisado o salieron dudosos no aparecen, ni en la lista a mano ni en las tandas.
  */
+/** Regla de Sebastián (13-dic-2026): cada negocio recibe por lo menos 4 opciones de página que pasaron la revisión. */
+export const MINIMO_OPCIONES = 4;
+
 export const SQL_REVISION_APROBADA = `EXISTS (SELECT 1 FROM (SELECT r.veredicto, r.creado FROM prospeccion.revision_auto r
         WHERE r.negocio_id = n.id AND r.token = n.token AND NOT r.prueba ORDER BY r.creado DESC LIMIT 1) u
-      WHERE u.veredicto = 'aprobada' AND u.creado >= $1 AND (n.regenerado_en IS NULL OR u.creado >= n.regenerado_en))`;
+      WHERE u.veredicto = 'aprobada' AND coalesce(u.buenas, 0) >= ${MINIMO_OPCIONES} AND u.creado >= $1
+        AND (n.regenerado_en IS NULL OR u.creado >= n.regenerado_en))`;
 
 export async function mejores(limite = 30) {
   await migrarArranque();
@@ -97,7 +101,7 @@ export async function mejores(limite = 30) {
       AND NOT EXISTS (SELECT 1 FROM prospeccion.envios v WHERE v.negocio_id = n.id AND v.canal = 'whatsapp')
       AND NOT EXISTS (SELECT 1 FROM prospeccion.clics k WHERE k.negocio_id = n.id AND k.tipo IN ('elige','elige_cambios','whatsapp','baja'))
     ORDER BY n.resenas DESC NULLS LAST LIMIT 1500`, [REVISION_VALIDA_DESDE])).rows;
-  return filas.filter((n) => celular(n) && (n.opciones || []).length - ocultas(n).size >= 2)
+  return filas.filter((n) => celular(n) && (n.opciones || []).length - ocultas(n).size >= MINIMO_OPCIONES)
     .map((n) => ({ ...n, puntaje: puntaje(n) }))
     .sort((a, b) => b.puntaje - a.puntaje || (b.resenas || 0) - (a.resenas || 0)).slice(0, limite);
 }
@@ -132,6 +136,18 @@ export const waMe = (cel, texto) => `https://wa.me/${cel}?text=${encodeURICompon
 
 /* ---------------- Envío manual ---------------- */
 
+/**
+ * Antes de mandar la liga: oculta las propuestas que no pasaron la revisión vigente, para que el negocio solo vea las que
+ * pasaron (al menos 4). Devuelve la lista nueva de ocultas, o null si no hay revisión vigente o no cambia nada.
+ */
+export async function ocultasConRevision(n, { vigente } = {}) {
+  const rev = await (vigente || (async (x) => (await import('./revision_auto.js')).revisionVigente(x)))(n).catch(() => null);
+  if (!rev?.ocultar?.length) return null;
+  const antes = ocultas(n);
+  const todas = [...new Set([...antes, ...rev.ocultar.map(Number)])].sort((a, b) => a - b);
+  return todas.length === antes.size ? null : todas;
+}
+
 /** Registra que se le escribió a mano (no manda nada). Arranca el plazo del precio de hoy, igual que Ari. */
 export async function marcarEnviado(n, { quien, correo, ahora = new Date() }) {
   await migrarArranque();
@@ -142,7 +158,9 @@ export async function marcarEnviado(n, { quien, correo, ahora = new Date() }) {
     ON CONFLICT (negocio_id, canal, paso) DO NOTHING RETURNING id`, [n.id, cel, JSON.stringify({ texto, manual: true, por: correo || null, firma: quien })]);
   if (!r.rows.length) return { nuevo: false, texto, cel };
   const { CORREO_OPERADORA } = await import('./operadora.js');
+  const oc = await ocultasConRevision(n);
   await pdb.actualizar(n.id, {
+    ...(oc ? { ocultas: oc } : {}),
     ...(n.oferta_hasta ? {} : { oferta_hasta: vencimientoOferta(ahora) }),
     ...(n.operadora ? {} : { operadora: CORREO_OPERADORA() }),
     wa_texto: texto, revision_estado: 'whatsapp_manual', estado: 'contactado',
@@ -233,7 +251,10 @@ export async function pasadaTandas({ ahora = new Date() } = {}) {
     const r = await pdb.q(`INSERT INTO prospeccion.envios (negocio_id, canal, paso, destino, estado, detalle) VALUES ($1,'whatsapp',0,$2,'pendiente',$3)
       ON CONFLICT (negocio_id, canal, paso) DO NOTHING RETURNING id`,
       [n.id, celular(n), JSON.stringify({ texto, variables: { negocio: n.nombre, operadora, liga: ligaDe(n) }, operadora: correo, tanda })]);
-    if (r.rows.length) await pdb.actualizar(n.id, { wa_texto: texto, operadora: n.operadora || correo, revision_estado: 'whatsapp_pendiente' });
+    if (r.rows.length) {
+      const oc = await ocultasConRevision(n);
+      await pdb.actualizar(n.id, { ...(oc ? { ocultas: oc } : {}), wa_texto: texto, operadora: n.operadora || correo, revision_estado: 'whatsapp_pendiente' });
+    }
   }
   await ponerAjuste('tandas', { ...t, ultima: tanda });
   return { en_fila: ns.length };
