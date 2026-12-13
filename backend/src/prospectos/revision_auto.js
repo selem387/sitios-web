@@ -297,14 +297,17 @@ export function correrLote({ nombre, limite }, { paralelo = Math.max(1, Number(p
       }
     };
     // Cada trabajador toma el siguiente en cuanto termina (una regeneración lenta no detiene a los demás).
-    let enCurso = 0;
+    let enCurso = 0, turno = Promise.resolve();
     const trabajador = async () => {
       for (;;) {
         const hechos = (await pdb.q(`SELECT count(*)::int n FROM prospeccion.revision_lote WHERE nombre=$1`, [nombre])).rows[0].n;
         if (hechos + enCurso >= limite) return;
-        const [n] = await siguientesDelLote(nombre, 1, excluir);
+        // Tomar el siguiente de uno en uno: dos trabajadores no deben agarrar el mismo prospecto.
+        const tomar = turno.then(() => siguientesDelLote(nombre, 1, excluir).then(([x]) => { if (x) excluir.add(x.id); return x; }));
+        turno = tomar.catch(() => null);
+        const n = await tomar;
         if (!n) return;
-        excluir.add(n.id); enCurso++;
+        enCurso++;
         try { await uno(n); } finally { enCurso--; }
       }
     };
