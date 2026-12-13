@@ -32,7 +32,7 @@ import { esqueletoDe, masParecida, esNueva, UMBRAL } from './esqueleto.js';
 // Súbela cuando cambie algo compartido (generador general, kit, revisión) y haya que volver a probar todas.
 // Las que no pasaron antes de esta fecha se vuelven a probar al arrancar (sin repetir las que pasaron): se mueve
 // cuando cambia algo del material o de la revisión que pudo haberlas hecho fallar sin culpa de la plantilla.
-export const REPROBAR_FALLAS_DESDE = '2026-12-13T08:15:00Z';
+export const REPROBAR_FALLAS_DESDE = '2026-12-13T08:30:00Z';
 export const VERSION = 2; // 2: fotos de prueba sin franjas negras (13-dic-2026)
 export const TOKEN = 'pruebaplantillas';
 const DIR_OPC = path.join(path.dirname(fileURLToPath(import.meta.url)), 'opciones');
@@ -212,17 +212,31 @@ export function conFranjas(data, w, h) {
 
 /** Quita del material de prueba de un giro las fotos que la revisión marcó con franjas (culpa del material, no de la plantilla). */
 async function descartarFotos(perfil, nombres) {
-  const archivo = path.join(DIR_PRUEBA(), `fotos3-${crypto.createHash('sha1').update(clavePerfil(perfil)).digest('hex').slice(0, 12)}.json`);
+  const archivo = path.join(DIR_PRUEBA(), `${CACHE_FOTOS}-${crypto.createHash('sha1').update(clavePerfil(perfil)).digest('hex').slice(0, 12)}.json`);
   const ya = JSON.parse(await fs.readFile(archivo, 'utf8').catch(() => 'null'));
   if (!ya?.length) return 0;
   const quedan = ya.filter((f) => !nombres.some((n) => String(f.url || '').endsWith(n)));
   if (quedan.length !== ya.length) await fs.writeFile(archivo, JSON.stringify(quedan));
   return ya.length - quedan.length;
 }
+/** ¿Recorte sobre fondo blanco liso (los cuatro bordes casi blancos)? En una tarjeta de galería se ve como un bloque vacío. */
+export function conFondoBlanco(data, w, h) {
+  const blanca = (x0, y0, bw, bh) => {
+    let s = 0, s2 = 0, n = 0;
+    for (let y = y0; y < y0 + bh; y++) for (let x = x0; x < x0 + bw; x++) {
+      const k = (y * w + x) * 4; const v = (data[k] + data[k + 1] + data[k + 2]) / 3; s += v; s2 += v * v; n++;
+    }
+    const m = s / n; return m > 225 && Math.sqrt(Math.max(0, s2 / n - m * m)) < 14;
+  };
+  const b = Math.max(2, Math.round(h * 0.05)), bw = Math.max(2, Math.round(w * 0.05));
+  return blanca(0, 0, w, b) && blanca(0, h - b, w, b) && blanca(0, 0, bw, h) && blanca(w - bw, 0, bw, h);
+}
+// fotos4 (13-dic-2026): sin recortes sobre fondo blanco.
+const CACHE_FOTOS = 'fotos4';
 const FRANJA = /franjas negras en los bordes: (prueba-[\w-]+\.\w+)/;
 
 async function fotosDe(perfil, d) {
-  const archivo = path.join(DIR_PRUEBA(), `fotos3-${crypto.createHash('sha1').update(clavePerfil(perfil)).digest('hex').slice(0, 12)}.json`);
+  const archivo = path.join(DIR_PRUEBA(), `${CACHE_FOTOS}-${crypto.createHash('sha1').update(clavePerfil(perfil)).digest('hex').slice(0, 12)}.json`);
   const ya = JSON.parse(await fs.readFile(archivo, 'utf8').catch(() => 'null'));
   if (ya?.length) return ya;
   if (!process.env.PIXABAY_API_KEY) return [];
@@ -243,7 +257,7 @@ async function fotosDe(perfil, d) {
       const buf = Buffer.from(await r.arrayBuffer());
       // Una foto con franjas negras (letterbox) haría fallar a la plantilla por culpa del material de prueba: se descarta.
       const chica = await sharp(buf).rotate().resize({ width: 120 }).ensureAlpha().raw().toBuffer({ resolveWithObject: true });
-      if (conFranjas(chica.data, chica.info.width, chica.info.height)) continue;
+      if (conFranjas(chica.data, chica.info.width, chica.info.height) || conFondoBlanco(chica.data, chica.info.width, chica.info.height)) continue;
       fotos.push(await guardarImagen(sharp(buf).rotate().resize({ width: 1600, withoutEnlargement: true }), 'prueba'));
     } catch (err) { console.warn('[prueba plantillas] foto', err.message); }
   }
@@ -312,7 +326,7 @@ export async function armarPrueba(op, { pedirJSON = null, fotos = null, logo = u
 // La página de prueba lleva fotos de un banco de imágenes, un logo y textos inventados: la revisión con IA juzga el diseño
 // de la plantilla, no ese material (13-dic-2026: A, B, C y D fallaban por una figura caricaturesca, un letrero
 // ajeno al giro o un logo de iniciales en las fotos de prueba).
-export const NOTA_PRUEBA = 'Esta es una página de PRUEBA de la plantilla, armada con material de prueba: las fotos salen de un banco de imágenes genérico, el logo es de prueba y los textos son inventados. NO juzgues el contenido de las fotos (qué muestran, si corresponden al giro, letreros o personajes que aparezcan en ellas), ni el diseño del logo, ni la redacción. Juzga solo cómo la plantilla acomoda ese material: lo demás de la lista (jerarquía, aire, tamaños, uso del ancho en celular, bloques vacíos, tipografía, barra).';
+export const NOTA_PRUEBA = 'Esta es una página de PRUEBA de la plantilla, armada con material de prueba: las fotos salen de un banco de imágenes genérico, el logo es de prueba y los textos son inventados. NO juzgues el contenido de las fotos: qué muestran, si corresponden al giro, si parecen ilustración, collage, caricatura o tienen letreros o texto dibujado, ni si combinan entre sí; nada de eso es falla de la plantilla. Tampoco juzgues el diseño del logo ni la redacción. Juzga solo cómo la plantilla acomoda ese material: lo demás de la lista (jerarquía, aire, tamaños, uso del ancho en celular, bloques vacíos, tipografía, barra).';
 
 const CSS_AGENTE = /<style data-correccion="agente">\n?([\s\S]*?)\n?<\/style>/;
 

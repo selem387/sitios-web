@@ -203,6 +203,9 @@ export async function revisarPagina(page) {
           const r = e.getBoundingClientRect(), s = getComputedStyle(e);
           const centrado = Math.abs((r.left + r.right) / 2 - W / 2) < 8 && (s.textAlign === 'center' || e.closest('[style*="center"],.h-logo'));
           if (centrado || r.left < 4) continue; // centrado a propósito o a todo el ancho
+          // Portada a dos columnas (p. ej. la F): el subtítulo va a la derecha del titular a propósito (13-dic-2026).
+          const h1Hero = e.matches('.sub') && e.closest('.hero')?.querySelector('h1');
+          if (h1Hero && visible(h1Hero) && r.left >= h1Hero.getBoundingClientRect().right - 4) continue;
           if (Math.abs(r.left - moda) > 12) { prob.push(`bloque desalineado con la columna del sitio: ${e.tagName.toLowerCase()}.${String(e.className).split(' ')[0]} empieza en ${Math.round(r.left)}px y la columna en ${moda}px`); break; }
         }
       }
