@@ -115,3 +115,12 @@ test('ponerLogo del chat: si la plantilla no trae el nombre igual, usa la marca 
   assert.ok(html.includes(`${MARCA_LOGO}="1"`));
   assert.match(html, /<nav><a href="#inicio">Inicio<\/a>/);
 });
+
+test('sin acceso a Apify no se da por revisado', async () => {
+  const { apifySinAcceso } = await import('../src/prospectos/redes_enriquecer.js');
+  assert.equal(apifySinAcceso({ avisos: ['Apify apify~facebook-pages-scraper 401: User was not found or authentication token is not valid'] }), true);
+  assert.equal(apifySinAcceso({ avisos: ['logo: imagen muy chica'] }), false);
+  const n = { folio: 'zz3', nombre: 'Pizza', opciones: [], entrevista_id: null, web: 'https://www.facebook.com/pizza' };
+  const r = await enriquecer(n, { ligasWeb: async () => ({}), extraerFn: async () => ({ id: 'z', resultado: { negocio: { nombre: 'Pizza' }, contacto: {}, avisos: ['Apify x 401: authentication token is not valid'] } }) });
+  assert.equal(r.estado, 'espera_apify');
+});

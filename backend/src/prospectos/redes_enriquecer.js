@@ -207,7 +207,7 @@ async function api(ruta, opciones = {}) {
 const espera = (ms) => new Promise((r) => setTimeout(r, ms));
 
 async function extraer(ligas, referencia) {
-  const { id } = await api('/v1/extracciones', { method: 'POST', body: JSON.stringify({ facebook: ligas.facebook || undefined, instagram: ligas.instagram || undefined, referencia, max_fotos: 12, captura: false }) });
+  const { id } = await api('/v1/extracciones', { method: 'POST', body: JSON.stringify({ facebook: ligas.facebook || undefined, instagram: ligas.instagram || undefined, referencia, max_fotos: 12, captura: false, forzar: true }) });
   for (let i = 0; i < 60; i++) { // hasta 15 minutos
     await espera(15000);
     const f = await api(`/v1/extracciones/${id}`);
@@ -217,6 +217,8 @@ async function extraer(ligas, referencia) {
   return { id, resultado: null, error: 'tardó más de 15 minutos' };
 }
 
+export const apifySinAcceso = (res, error) => /Apify[^·]*\b(401|403)\b|authentication token is not valid/i.test(`${(res?.avisos || []).join(' · ')} ${error || ''}`);
+
 // ---------- Base de datos ----------
 
 let migrado = false;
@@ -224,6 +226,10 @@ export async function migrar() {
   if (migrado) return;
   await pdb.q(`ALTER TABLE prospeccion.negocios ADD COLUMN IF NOT EXISTS redes_estado text, ADD COLUMN IF NOT EXISTS redes_en timestamptz,
     ADD COLUMN IF NOT EXISTS redes_intentos int NOT NULL DEFAULT 0, ADD COLUMN IF NOT EXISTS redes_datos jsonb`);
+  // 13-dic-2026: los primeros se leyeron con el token de Apify vencido (sin fotos ni publicaciones): se repiten.
+  await pdb.q(`UPDATE prospeccion.negocios SET redes_estado='espera_apify' WHERE redes_en < '2026-12-13T20:30:00Z'
+    AND (redes_datos->>'motivo' ILIKE '%apify%' OR (redes_estado='listo' AND (redes_datos->>'logo') IS NULL
+      AND COALESCE((redes_datos->>'fotos')::int,0)=0 AND jsonb_array_length(COALESCE(redes_datos->'blog','[]'::jsonb))=0))`);
   migrado = true;
 }
 // Sin tocar "actualizado" (lo usan la cola de construcción y la de la operadora).
@@ -234,7 +240,7 @@ const marcar = (id, estado, datos) => pdb.q(`UPDATE prospeccion.negocios SET red
 async function siguiente() {
   return (await pdb.q(`SELECT * FROM prospeccion.negocios
     WHERE opciones IS NOT NULL AND jsonb_array_length(opciones) > 0 AND token IS NOT NULL AND NOT (folio = ANY($1::text[]))
-      AND (redes_estado IS NULL OR (redes_estado='error' AND redes_intentos < 3 AND redes_en < now() - interval '6 hours'))
+      AND (redes_estado IS NULL OR (redes_estado='espera_apify' AND redes_en < now() - interval '1 hour') OR (redes_estado='error' AND redes_intentos < 3 AND redes_en < now() - interval '6 hours'))
     ORDER BY (revision_estado='aprobada') DESC NULLS LAST, resenas DESC NULLS LAST, id LIMIT 1`, [EXCLUIR()])).rows[0] || null;
 }
 
@@ -255,6 +261,8 @@ export async function enriquecer(n, deps = {}) {
   if (!c.facebook && !c.instagram) return { estado: 'sin_redes' };
   const ligas = { facebook: c.facebook, instagram: c.instagram };
   const { id: extraccion, resultado: res, error } = await extraerFn(ligas, `prospecto:${n.folio}`);
+  // Sin acceso a Apify el extractor solo lee la portada pública (sin fotos ni publicaciones): se espera a que vuelva.
+  if (apifySinAcceso(res, error)) return { estado: 'espera_apify', ligas, fuente: c.fuente, extraccion, motivo: 'Apify sin acceso (token)' };
   if (!res) return { estado: 'sin_datos', ligas, fuente: c.fuente, extraccion, error };
   // Confiable si todas las ligas que se leyeron vienen de Google o de su página web.
   const confiable = Object.entries(c.fuente).filter(([red]) => ligas[red]).every(([, f]) => f === 'google' || f === 'su página web');
@@ -352,6 +360,7 @@ export async function unPaso() {
     let r;
     try { r = await enriquecer(n); } catch (err) { r = { estado: 'error', error: String(err.message || err).slice(0, 300) }; }
     await marcar(n.id, r.estado, { ...r, estado: undefined, en: new Date().toISOString() });
+    if (r.estado === 'espera_apify') { console.log(`[redes] en pausa: Apify no acepta el token; se reintenta cada hora`); return { sin_presupuesto: true, apify: false }; }
     ultimo = { folio: n.folio, nombre: n.nombre, ...r, blog: r.blog?.length };
     console.log(`[redes] folio ${n.folio} (${n.nombre}): ${r.estado}`, JSON.stringify({ ligas: r.ligas, fuente: r.fuente, por: r.validado_por, motivo: r.motivo || r.error, logo: Boolean(r.logo), logo_en: r.logo_en, fotos: r.fotos, promociones: r.promociones, blog: r.blog?.length }));
     return ultimo;
