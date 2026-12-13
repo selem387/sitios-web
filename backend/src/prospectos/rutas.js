@@ -414,7 +414,7 @@ export function registerProspectosRoutes(app) {
   import('./telegram_revision.js').then((m) => m.iniciarRevision()).catch((e) => console.error('[revision]', e.message));
   if (process.env.NODE_ENV !== 'test') import('./operadora.js').then((m) => m.reenviarCorreoFlujoUnaVez()).catch((e) => console.error('[operadora] reenvío correo flujo', e.message));
   // Siguiente prospecto elegido a mano (Cafetería Impala después de Café La Habana, 13-dic-2026).
-  if (process.env.NODE_ENV !== 'test') import('./operadora.js').then((m) => { m.vigilarSiguiente(); setTimeout(() => m.impalaSiguienteUnaVez().catch((e) => console.error('[operadora] impala', e.message)), 45000); }).catch((e) => console.error('[operadora] siguiente elegido', e.message));
+  if (process.env.NODE_ENV !== 'test') import('./operadora.js').then((m) => { m.vigilarSiguiente(); setTimeout(() => m.diagImpalaUnaVez().catch((e) => console.error('[diag]', e.message)), 30000); setTimeout(() => m.impalaSiguienteUnaVez().catch((e) => console.error('[operadora] impala', e.message)), 45000); }).catch((e) => console.error('[operadora] siguiente elegido', e.message));
   // Logo de Café La Habana y reenvío a Jessica (13-dic-2026), un minuto después de arrancar para que ya se sirvan las propuestas.
   if (process.env.NODE_ENV !== 'test') setTimeout(() => import('./logo_propuestas.js').then((m) => m.logoWykczbUnaVez().then(() => m.logoWykczbBarraUnaVez())).catch((e) => console.error('[logo] wykczb', e.message)), 60000);
   // Revisión por operadora (11-dic-2026): manda el correo del siguiente prospecto (o el primero).
