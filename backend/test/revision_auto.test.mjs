@@ -93,3 +93,9 @@ test('al generar, el relleno visible también se detecta (mismo detector)', asyn
   assert.equal(V.buscarRelleno, A.buscarRelleno);
   assert.ok(V.buscarRelleno('<p>Teléfono: null</p>').length);
 });
+
+test('el "Ejemplo ilustrativo" del generador (falta el dato) no cuenta como relleno', async () => {
+  const { buscarRelleno } = await import('../src/prospectos/revision_auto.js');
+  assert.deepEqual(buscarRelleno('<p>Ejemplo ilustrativo: aquí va la descripción de tu platillo.</p>'), []);
+  assert.ok(buscarRelleno('<p>Aquí va la descripción del servicio</p>').length);
+});

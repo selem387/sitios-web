@@ -45,6 +45,8 @@ const SISTEMA = `Eres directora de arte. Revisas la propuesta de página web que
 
 REGLA MÁS IMPORTANTE: los datos que faltan NO son falla. Muchas veces no tenemos horario, dirección, mapa, reseñas, menú o redes del negocio. Si un dato o una sección no aparece, esa regla es "no_aplica" o "cumple", nunca "falla". Solo es falla lo que la página SÍ muestra y se ve mal, roto o incorrecto: un bloque o tarjeta vacía, un hueco donde debía ir algo, texto de relleno o de ejemplo visible ("lorem ipsum", "undefined", "null", "{{…}}", "Nombre del negocio", "XXX"), una imagen rota o en blanco, un mapa vacío, un horario o teléfono a medias.
 
+Lo marcado "Ejemplo ilustrativo" (por ejemplo "Ejemplo ilustrativo: aquí va la descripción de tu platillo") o "Imagen ilustrativa" lo pone el generador a propósito porque falta ese dato: NO es relleno ni falla.
+
 Para cada regla di "cumple", "falla" o "no_aplica" y, si falla, el motivo concreto y dónde se ve (celular o computadora, qué sección). Marca "falla" solo por algo claro que un cliente notaría; un detalle de gusto no es falla.`;
 
 const ESQUEMA = {
@@ -142,8 +144,8 @@ export async function migrarAuto() {
   listo = true;
 }
 
-// Revisiones anteriores a esta fecha no se reusan: la medición marcaba como "franjas negras" los PNG sin fondo.
-const REVISION_VALIDA_DESDE = new Date('2026-12-13T00:12:00Z');
+// Revisiones anteriores a esta fecha no se reusan: marcaban como falla los PNG sin fondo y el "Ejemplo ilustrativo".
+const REVISION_VALIDA_DESDE = new Date('2026-12-13T00:25:00Z');
 
 /** Última revisión vigente de un prospecto: mismo juego de propuestas y posterior a su última regeneración. */
 export async function revisionVigente(n) {
@@ -234,7 +236,7 @@ export function loteConfigurado() {
 export async function migrarLote() {
   await migrarAuto();
   // Se rehacen los del lote que fallaron por la falsa "franja negra" de los PNG sin fondo (12-dic-2026).
-  const rehacer = async () => pdb.q(`DELETE FROM prospeccion.revision_lote WHERE creado < $1 AND motivos::text LIKE '%franjas negras%'`, [REVISION_VALIDA_DESDE]).catch(() => {});
+  const rehacer = async () => pdb.q(`DELETE FROM prospeccion.revision_lote WHERE creado < $1 AND coalesce(final, '') <> 'aprobada'`, [REVISION_VALIDA_DESDE]).catch(() => {});
   await pdb.q(`CREATE TABLE IF NOT EXISTS prospeccion.revision_lote (nombre text NOT NULL, negocio_id int NOT NULL, folio text,
     inicial text, inicial_buenas int, inicial_total int, motivos jsonb, reglas jsonb, metodo text, final text, final_buenas int,
     final_total int, error text, ms int, creado timestamptz NOT NULL DEFAULT now(), PRIMARY KEY (nombre, negocio_id))`);
