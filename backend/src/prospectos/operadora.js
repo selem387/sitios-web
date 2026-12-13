@@ -365,3 +365,18 @@ export async function diagImpalaUnaVez() {
     console.log(`[diag] ${folio} ${n.nombre}: estado=${n.revision_estado || '-'} correo=${n.revision_correo?.toISOString?.() || '-'} regenerado=${n.regenerado_en?.toISOString?.() || '-'} redes=${n.redes_en?.toISOString?.() || '-'} opciones=${(n.opciones || []).length} fotos de redes en propuestas ${usadas} de ${total}`);
   }
 }
+
+// Diagnóstico de una sola vez (13-dic-2026): cómo y por qué quedó descartada Café La Habana. Solo lee y escribe en el log.
+export async function diagHabanaUnaVez() {
+  if (!pdb.activo()) return;
+  const clave = 'diag_habana_descarte_13dic';
+  if ((await pdb.q(`SELECT 1 FROM prospeccion.config WHERE clave = $1`, [clave])).rows.length) return;
+  await pdb.q(`INSERT INTO prospeccion.config (clave, valor) VALUES ($1, $2) ON CONFLICT DO NOTHING`, [clave, new Date().toISOString()]);
+  const n = (await pdb.q(`SELECT * FROM prospeccion.negocios WHERE folio = 'wykczb'`)).rows[0];
+  if (!n) return console.log('[diag habana] no está');
+  console.log(`[diag habana] estado=${n.revision_estado} motivo=${JSON.stringify(n.descarte_motivo || null)} operadora=${n.operadora || '-'} correo=${n.revision_correo} actualizado=${n.actualizado || n.updated_at || '-'}`);
+  const ev = (await edb.q(`SELECT tipo, datos, creado FROM eventos WHERE entrevista_id = $1 AND tipo LIKE 'operadora%' ORDER BY id DESC LIMIT 12`, [n.entrevista_id]).catch((e) => ({ rows: [{ tipo: 'error', datos: e.message }] }))).rows;
+  for (const x of ev.reverse()) console.log(`[diag habana] evento ${x.creado?.toISOString?.() || x.creado} ${x.tipo} ${JSON.stringify(x.datos).slice(0, 300)}`);
+  const ms = (await edb.q(`SELECT rol, contenido, creado FROM mensajes WHERE entrevista_id = $1 ORDER BY id DESC LIMIT 16`, [n.entrevista_id]).catch((e) => ({ rows: [{ rol: 'error', contenido: e.message }] }))).rows;
+  for (const x of ms.reverse()) console.log(`[diag habana] mensaje ${x.creado?.toISOString?.() || x.creado || ''} ${x.rol}: ${String(x.contenido || '').replace(/\s+/g, ' ').slice(0, 400)}`);
+}
