@@ -106,3 +106,24 @@ test('GHL: crea el pipeline con sus 4 etapas en orden (Version v3)', async () =>
   // Solo una vez por proceso.
   assert.equal(await crearPipeline({ llamar: async () => { throw new Error('no debía llamarse'); } }), false);
 });
+
+test('GHL: invita a Intiviso solo con contactos y oportunidades, sin repetir', async () => {
+  process.env.GHL_PIT_PROSPECTOS ||= 't'; process.env.GHL_LOCATION_ID_PROSPECTOS ||= 'L1';
+  const { invitar, contrasena } = await import('../src/prospectos/ghl_usuarios.js');
+  const c = contrasena();
+  assert.ok(c.length >= 12 && /[A-Z]/.test(c) && /[a-z]/.test(c) && /\d/.test(c) && /[^A-Za-z0-9]/.test(c));
+  const posts = [];
+  const r = await invitar({ llamar: async (m, ruta, b) => {
+    if (ruta.startsWith('/locations/')) return { location: { companyId: 'C1' } };
+    if (ruta.startsWith('/users/?')) return { users: [{ email: 'Seby@intiviso.com' }] };
+    posts.push(b); return { id: 'u1' };
+  } });
+  assert.equal(posts.length, 1);
+  assert.equal(posts[0].email, 'yesica@intiviso.com');
+  assert.equal(posts[0].role, 'user');
+  assert.equal(posts[0].type, 'account');
+  assert.equal(posts[0].permissions.conversationsEnabled, false);
+  assert.equal(posts[0].permissions.opportunitiesEnabled, true);
+  assert.deepEqual(r.usuarios.map((u) => u.estado), ['creado', 'ya_existia']);
+  assert.ok(!JSON.stringify(r).includes('yesica@'));
+});

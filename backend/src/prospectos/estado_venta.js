@@ -40,6 +40,7 @@ export async function estadoVenta() {
   out.embudo = await A.embudo().then(({ filas, ...r }) => r).catch((e) => ({ error: String(e.message).slice(0, 120) }));
   out.tandas = await A.ajuste('tandas', {}).then((t) => ({ ...A.TANDAS_DEF, ...t })).catch(() => null);
   out.ghl_embudo = await import('./ghl_embudo.js').then((g) => g.estadoGhl()).catch((e) => ({ error: String(e.message).slice(0, 120) }));
+  out.ghl_usuarios = await import('./ghl_usuarios.js').then((g) => g.resultado).catch(() => null);
   out.envios = (await pdb.q(`SELECT canal, estado, count(*)::int n FROM prospeccion.envios GROUP BY 1,2 ORDER BY 1,2`).catch(() => ({ rows: [] }))).rows;
   // Mensajes automáticos (interruptores, apagados de inicio) y cuántos recibirían el seguimiento ahora, sin mandar nada.
   const [auto, seg, bien] = await Promise.all([import('./automaticos.js'), import('./seguimiento.js'), import('./bienvenida.js')]);

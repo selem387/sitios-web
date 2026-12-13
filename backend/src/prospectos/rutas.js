@@ -545,6 +545,7 @@ function registrarArranque(app) {
   if (process.env.NODE_ENV !== 'test') {
     import('node-cron').then(({ default: cron }) => cron.schedule('*/10 * * * *', () => A().then((a) => a.pasadaTandas()).then((r) => { if (r.en_fila) console.log('[tandas]', JSON.stringify(r)); })
       .catch((e) => console.error('[tandas]', e.message)), { timezone: 'America/Merida' })).catch(() => {});
+    setTimeout(() => import('./ghl_usuarios.js').then((g) => g.invitar()).then((r) => console.log('[ghl usuarios]', JSON.stringify(r))).catch((e) => console.error('[ghl usuarios]', e.message)), 45000).unref?.();
     import('./ghl_embudo.js').then((g) => { g.programarGhl(); setTimeout(() => g.conciliar().then((r) => console.log('[ghl embudo] inicio', JSON.stringify(r))).catch((e) => console.error('[ghl embudo]', e.message)), 60000).unref?.(); }).catch(() => {});
   }
 }
