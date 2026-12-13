@@ -153,6 +153,7 @@ body.l-obra .wa{background:var(--ob-rojo)}
 @media (max-width:860px){
   .ob-hero{grid-template-columns:1fr}
   .ob-hero-foto{order:-1}
+  .ob-hero h1{max-width:none}.ob-intro,.ob-sub{max-width:none;font-size:15px}
   body.l-obra .barra nav{display:none}
   body.l-obra .sobre .s-in{grid-template-columns:1fr}
   body.l-obra .sobre .retrato,body.l-obra .sobre .s-in>div{grid-column:1;grid-row:auto}
