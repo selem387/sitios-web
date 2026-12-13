@@ -43,3 +43,10 @@ test('la CA lleva todo el material sin repetir fotos', () => {
   assert.deepEqual(validarMaterial(p.html, mat), []);
   assert.deepEqual(fotosRepetidas(p.html, mat), []);
 });
+
+test('con logo del cliente, la CA lo pone a la izquierda de la barra y no deja material sin usar', () => {
+  const conLogo = { ...mat, logo: { url: 'https://x/logo.png', ancho: 600, alto: 600, alt: 'Los Encinos', mono: false, clave: 'logo' } };
+  const [p] = paginasGenerales({ brief, mat: conLogo, textos, pares: [{ titulos: 'Gloock', cuerpo: 'Hanken Grotesk', estilo: 'elegante' }], urlFuentes: () => '', solo: 'CA' });
+  assert.match(p.html, /<header class="barra ec-barra con-logo"><div class="ec-barra-in"><a class="ec-logo" href="#inicio"[^>]*><img class="logo" src="https:\/\/x\/logo\.png"/);
+  assert.deepEqual(validarMaterial(p.html, conLogo).filter((f) => f.clave === 'logo'), []);
+});

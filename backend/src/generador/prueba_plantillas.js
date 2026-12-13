@@ -32,7 +32,7 @@ import { esqueletoDe, masParecida, esNueva, UMBRAL } from './esqueleto.js';
 // Súbela cuando cambie algo compartido (generador general, kit, revisión) y haya que volver a probar todas.
 // Las que no pasaron antes de esta fecha se vuelven a probar al arrancar (sin repetir las que pasaron): se mueve
 // cuando cambia algo del material o de la revisión que pudo haberlas hecho fallar sin culpa de la plantilla.
-export const REPROBAR_FALLAS_DESDE = '2026-12-13T08:00:00Z';
+export const REPROBAR_FALLAS_DESDE = '2026-12-13T08:15:00Z';
 export const VERSION = 2; // 2: fotos de prueba sin franjas negras (13-dic-2026)
 export const TOKEN = 'pruebaplantillas';
 const DIR_OPC = path.join(path.dirname(fileURLToPath(import.meta.url)), 'opciones');
@@ -309,6 +309,11 @@ export async function armarPrueba(op, { pedirJSON = null, fotos = null, logo = u
   return { html: pg.html, perfil, datos };
 }
 
+// La página de prueba lleva fotos de un banco de imágenes, un logo y textos inventados: la revisión con IA juzga el diseño
+// de la plantilla, no ese material (13-dic-2026: A, B, C y D fallaban por una figura caricaturesca, un letrero
+// ajeno al giro o un logo de iniciales en las fotos de prueba).
+export const NOTA_PRUEBA = 'Esta es una página de PRUEBA de la plantilla, armada con material de prueba: las fotos salen de un banco de imágenes genérico, el logo es de prueba y los textos son inventados. NO juzgues el contenido de las fotos (qué muestran, si corresponden al giro, letreros o personajes que aparezcan en ellas), ni el diseño del logo, ni la redacción. Juzga solo cómo la plantilla acomoda ese material: lo demás de la lista (jerarquía, aire, tamaños, uso del ancho en celular, bloques vacíos, tipografía, barra).';
+
 const CSS_AGENTE = /<style data-correccion="agente">\n?([\s\S]*?)\n?<\/style>/;
 
 /** Prueba una plantilla de principio a fin y guarda el resultado. */
@@ -336,7 +341,7 @@ export async function probar(op, { rondas = 3 } = {}) {
   let crudo = sinCorreccionPlantilla(armado.html);
   const historial = [];
   const revisar = async (paso) => {
-    const [v] = await revisarOpciones([{ letra: op.letra, nombre: op.nombre, url, archivo }]);
+    const [v] = await revisarOpciones([{ letra: op.letra, nombre: op.nombre, url, archivo }], { nota: NOTA_PRUEBA });
     historial.push({ paso, ok: v.ok, problemas: v.problemas || [] });
     return v;
   };
@@ -426,7 +431,7 @@ async function correr(paralelo = 2) {
   corriendo = true;
   const trabajador = async () => {
     for (let o = cola.shift(); o; o = cola.shift()) {
-      try { const r = await probar(o); console.log(`[prueba plantillas] ${r.letra} ${r.nombre}: ${r.estado}${r.corregida ? ' (corregida)' : ''}${r.estado !== 'pasa' && r.problemas.length ? ' — ' + r.problemas.slice(0, 6).join(' | ').slice(0, 900) : ''}`); } catch (err) { console.error('[prueba plantillas]', o.letra, err.message); }
+      try { const r = await probar(o); console.log(`[prueba plantillas] ${r.letra} ${r.nombre}: ${r.estado}${r.corregida ? ' (corregida)' : ''}${r.estado !== 'pasa' && r.problemas?.length ? ' — ' + r.problemas.slice(0, 6).join(' | ').slice(0, 900) : ''}${r.error ? ' — ' + String(r.error).slice(0, 300) : ''}`); } catch (err) { console.error('[prueba plantillas]', o.letra, err.message); }
     }
   };
   await Promise.all(Array.from({ length: paralelo }, trabajador));
