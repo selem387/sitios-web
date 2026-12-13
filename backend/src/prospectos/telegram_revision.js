@@ -145,14 +145,14 @@ export async function iniciarRevision() {
 // ---------- Revisión de propuestas por Telegram (13-dic-2026, pedido de Sebastián) ----------
 // Con el interruptor revision_telegram encendido, el prospecto que se le manda a la operadora por correo le llega también
 // aquí: datos del negocio, liga a cada propuesta y a su sesión, y botones. Lo que conteste (o escriba suelto mientras
-// tenga ese prospecto abierto) lo atiende la misma asistente del chat web: cambios, ocultar, generar WhatsApp, descartar.
+// tenga ese prospecto abierto) lo atiende la misma asistente del chat web: cambios, ocultar o descartar propuestas, generar WhatsApp.
 
 export async function revisionTgEncendida() {
   if (!revisionActivo()) return false;
   try { return await (await import('./automaticos.js')).encendido('revision_telegram'); } catch { return false; }
 }
 
-const BOTONES_INICIO = ['Generar WhatsApp', 'Revisar otro prospecto', 'Descartar'];
+const BOTONES_INICIO = ['Generar WhatsApp', 'Revisar otro prospecto', 'Descartar propuestas'];
 // Carrusel de WhatsApp (13-dic-2026): este botón lo manda directo, sin pasar por la asistente. Solo aparece cuando está listo.
 export const BOTON_ENVIAR = 'Enviar por WhatsApp';
 const botonesInicio = async () => ((await import('./carrusel.js').then((C) => C.estadoCarrusel()).catch(() => ({}))).listo ? [BOTON_ENVIAR, ...BOTONES_INICIO] : BOTONES_INICIO);
@@ -173,7 +173,7 @@ export function textoRevisionTg(n, { liga, dom = DOMINIOS()[0], rev = null, nota
   return [
     `${nota ? `${nota}\n\n` : ''}Nuevo prospecto para revisar: ${n.nombre}${datos ? `\n${datos}` : ''}${auto}`,
     `Propuestas:\n${ops.map((o, i) => `${i + 1}. ${o.nombre || `Propuesta ${i + 1}`}: https://${dom}/p/${n.folio}/${i + 1}`).join('\n')}`,
-    `Para pedir cambios, contesta (Responder) este mensaje con lo que quieras, por ejemplo "en la 2 cambia el título" u "oculta la 4". Califica cada una del 1 al 10 contestando, por ejemplo, "1: 8, 2: 5, 3: 9". El negocio verá primero las 3 mejor calificadas y un botón "Ver 3 diseños más" para las demás. Cuando estén bien, toca Generar WhatsApp.${liga ? `\n\nTambién puedes revisarlo en el chat: ${liga}` : ''}`,
+    `Para pedir cambios, contesta (Responder) este mensaje con lo que quieras, por ejemplo "en la 2 cambia el título" u "descarta la 4" (el negocio no la verá). Califica cada una del 1 al 10 contestando, por ejemplo, "1: 8, 2: 5, 3: 9". El negocio verá primero las 3 mejor calificadas y un botón "Ver 3 diseños más" para las demás. Cuando estén bien, toca Generar WhatsApp.${liga ? `\n\nTambién puedes revisarlo en el chat: ${liga}` : ''}`,
   ].join('\n\n').slice(0, 3900);
 }
 

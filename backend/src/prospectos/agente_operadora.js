@@ -28,8 +28,13 @@ LO QUE PUEDES HACER (con tus herramientas)
 - enviar_carrusel: manda al negocio, desde el WhatsApp de Intiviso, el carrusel con las miniaturas de sus 3 diseños mejor calificados y el botón "Ver 3 diseños más". Solo si ESTADO.carrusel_listo es true y ella lo pide (botón "Enviar por WhatsApp"). Antes conviene que haya calificado las propuestas. Si no está listo, dile el motivo en una frase.
 - generar_whatsapp: arma el mensaje para el negocio con la liga a sus propuestas. Antes revisa que quede al menos una visible.
 - enviar_whatsapp: lo deja listo para salir por WhatsApp desde el número de Intiviso (solo cuando ella lo pida, después de generarlo).
-- descartar_prospecto: si dice que este negocio no vale la pena (con el motivo); el siguiente le llega a su correo.
-- siguiente_prospecto: cuando ya envió el WhatsApp (o descartó) y pide otro; el siguiente le llega a su correo.
+- siguiente_prospecto: cuando ya envió el WhatsApp y pide otro; el siguiente le llega a su correo.
+
+DESCARTAR (regla de Sebastián, 13-dic-2026: "Los negocios no se descartan, lo que se descarta son las propuestas")
+- "Descartar", "descarta la 2", el botón "Descartar propuestas" o parecido siempre se refiere a PROPUESTAS, nunca al negocio. Usa ocultar_propuestas con las que diga.
+- Si no dice cuáles, pregúntale en una frase cuáles descarta, con los números de las visibles, y ofrece un botón por cada una ("Descartar la 1", "Descartar la 2"…).
+- Si descartaría todas (ocultar_propuestas responde todas: true) o dice que ninguna sirve, no saques el negocio ni pases al siguiente: sugiérele en una frase generar más propuestas y ofrece el botón "Generar más propuestas". Si dice que sí (o toca el botón), usa generar_mas_propuestas.
+- Un negocio nunca sale de la fila por descartar; si dice que el negocio entero no sirve, dile en una frase que los negocios no se descartan y que puede ocultar las propuestas que no le gusten.
 
 REGLAS
 - Haz los cambios de inmediato, sin pedir permiso de nuevo. Nunca digas que hiciste algo sin la herramienta o si la herramienta dijo que no se pudo.
@@ -40,7 +45,7 @@ REGLAS
 - Un número suelto junto a una propuesta ("la 2 un 7", "2: 7", "le doy 7 a la 2") es su puntaje: guárdalo con calificar_propuestas.
 - Mensajes cortos y claros, en español de México. Sin saludar en cada mensaje.
 - Si pide algo que no puedes hacer (por ejemplo, escribirle al negocio otro texto distinto al de la plantilla aprobada), dilo en una frase.
-- "botones": ofrece los siguientes pasos que apliquen, por ejemplo "Enviar por WhatsApp" (solo si ESTADO.carrusel_listo), "Generar WhatsApp", "Enviar WhatsApp", "Revisar otro prospecto", "Descartar".`;
+- "botones": ofrece los siguientes pasos que apliquen, por ejemplo "Enviar por WhatsApp" (solo si ESTADO.carrusel_listo), "Generar WhatsApp", "Enviar WhatsApp", "Revisar otro prospecto", "Descartar propuestas".`;
 
 const HERRAMIENTAS = [
   { name: 'ver_propuestas', description: 'Lista las propuestas del prospecto con número, nombre, liga y si está oculta.', input_schema: { type: 'object', properties: {} } },
@@ -52,8 +57,8 @@ const HERRAMIENTAS = [
   { name: 'enviar_carrusel', description: 'Manda al negocio el carrusel de WhatsApp con sus 3 diseños mejor calificados (solo si ESTADO.carrusel_listo).', input_schema: { type: 'object', properties: {} } },
   { name: 'generar_whatsapp', description: 'Arma el WhatsApp para el negocio (plantilla aprobada) y lo deja como último mensaje.', input_schema: { type: 'object', properties: {} } },
   { name: 'enviar_whatsapp', description: 'Deja listo el WhatsApp generado para salir por el número de Intiviso.', input_schema: { type: 'object', properties: {} } },
-  { name: 'descartar_prospecto', description: 'Saca al negocio de la cola para siempre y manda el siguiente a su correo.', input_schema: { type: 'object', properties: { motivo: { type: 'string' } }, required: ['motivo'] } },
-  { name: 'siguiente_prospecto', description: 'Manda a su correo el siguiente prospecto (solo después de enviar el WhatsApp o descartar).', input_schema: { type: 'object', properties: {} } },
+  { name: 'generar_mas_propuestas', description: 'Hace propuestas nuevas para este negocio (reemplaza las actuales). Úsala cuando ella las descartó todas y acepta generar más, o lo pide.', input_schema: { type: 'object', properties: {} } },
+  { name: 'siguiente_prospecto', description: 'Manda a su correo el siguiente prospecto (solo después de enviar el WhatsApp).', input_schema: { type: 'object', properties: {} } },
 ];
 
 const SIN_SCRIPTS = (h) => String(h).replace(/<script\b[\s\S]*?<\/script>/gi, '<script>…</script>').replace(/<svg\b[\s\S]*?<\/svg>/gi, '<svg>…</svg>');
@@ -129,7 +134,10 @@ export function crearEjecutorOperadora(ctx) {
       const nums = valida(n, numeros);
       if (!nums.length) return { ok: false, motivo: 'Esos números no son de sus propuestas.' };
       const nuevas = [...new Set([...ocultas(n), ...nums])].sort((a, b) => a - b);
-      if (nuevas.length >= (n.opciones || []).length) return { ok: false, motivo: 'Tiene que quedar al menos una propuesta visible.' };
+      if (nuevas.length >= (n.opciones || []).length) {
+        ctx.botonesFijos = ['Generar más propuestas'];
+        return { ok: false, todas: true, motivo: 'Descartaría todas. No las oculto: sugiérele generar más propuestas para este negocio (botón "Generar más propuestas").' };
+      }
       await pdb.actualizar(n.id, { ocultas: nuevas });
       return { ok: true, ocultas: nuevas, visibles: (n.opciones || []).length - nuevas.length };
     },
@@ -147,7 +155,7 @@ export function crearEjecutorOperadora(ctx) {
       await pdb.actualizar(n.id, { wa_texto: texto });
       const cel = celularDe(n);
       ctx.final = `WhatsApp para *${n.nombre}* (${cel ? `+${cel}` : 'sin celular'}):\n\n${texto}\n\nSi prefieres mandarlo tú desde tu WhatsApp: https://wa.me/${cel}?text=${encodeURIComponent(texto)}`;
-      ctx.botonesFijos = ['Enviar WhatsApp', 'Revisar otro prospecto', 'Descartar'];
+      ctx.botonesFijos = ['Enviar WhatsApp', 'Revisar otro prospecto', 'Descartar propuestas'];
       return { ok: true, nota: 'El sistema ya le mostró el mensaje y los botones. Solo pregúntale si lo envías.' };
     },
     async enviar_whatsapp() {
@@ -165,18 +173,27 @@ export function crearEjecutorOperadora(ctx) {
       const activo = (await import('./whatsapp.js')).whatsappActivo();
       return { ok: true, sale: activo ? 'en un momento, desde el número de Intiviso' : 'en cuanto quede activo el WhatsApp de Intiviso (se está configurando); queda guardado' };
     },
-    async descartar_prospecto({ motivo }) {
+    async generar_mas_propuestas() {
       const n = await negocio();
-      const m = String(motivo || '').trim();
-      if (m.length < 3) return { ok: false, motivo: 'Falta el motivo (una línea).' };
-      await pdb.actualizar(n.id, { revision_estado: 'descartado', descarte_motivo: m.slice(0, 300) });
-      await edb.evento(ctx.e.id, 'operadora_descarto', { motivo: m.slice(0, 300) }).catch(() => {});
-      const r = await mandarSiguiente({ correo: ctx.correo });
-      return { ok: true, descartado: n.nombre, siguiente: r.ok ? `Le llegó a su correo: ${r.nombre}` : r.motivo };
+      const O = await import('./operadora.js');
+      const nota = `Ya están las propuestas nuevas de ${n.nombre}.`;
+      // En segundo plano (~15 min): propuestas nuevas, sin ocultas ni puntajes viejos; al terminar le llegan por correo y Telegram.
+      pdb.actualizar(n.id, { puntajes: null }).catch(() => {})
+        .then(() => O.regenerar(n.id))
+        .then(async (n2) => {
+          await O.reenviarCorreoRevision(n2, nota, ctx.correo).catch((e) => console.error('[operadora] más propuestas correo', e.message));
+          const liga = O.ligaRevision(n2);
+          await (await import('./telegram_revision.js')).enviarRevisionTg(n2, { liga, nota }).catch((e) => console.error('[operadora] más propuestas telegram', e.message));
+          console.log(`[operadora] más propuestas ${n2.folio}: ${(n2.opciones || []).length} nuevas`);
+        })
+        .catch((e) => console.error('[operadora] más propuestas', n.folio, e.message));
+      await edb.evento(ctx.e.id, 'operadora_mas_propuestas', {}).catch(() => {});
+      ctx.botonesFijos = [];
+      return { ok: true, nota: 'Se están haciendo propuestas nuevas (tarda unos 15 minutos). Le llegan por correo y Telegram cuando estén; las de ahora se reemplazan.' };
     },
     async siguiente_prospecto() {
       const n = await negocio();
-      if (n.revision_estado === 'en_revision') return { ok: false, motivo: 'Antes termina este: genera y envía el WhatsApp, o descártalo.' };
+      if (n.revision_estado === 'en_revision') return { ok: false, motivo: 'Antes termina este: genera y envía el WhatsApp.' };
       const r = await mandarSiguiente({ correo: ctx.correo });
       return r.ok ? { ok: true, siguiente: r.nombre, nota: 'Le llegó a su correo (y a su Telegram si lo tiene ligado) con la liga a la nueva sesión.' } : { ok: false, motivo: r.motivo };
     },
