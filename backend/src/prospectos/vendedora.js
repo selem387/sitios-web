@@ -6,7 +6,7 @@ import * as edb from '../entrevista/db.js';
 import { conversar, llamarAnthropic } from '../ari2/modelo.js';
 import * as pdb from './db.js';
 import { DOMINIOS } from './correos.js';
-import { ocultas, letraDe } from './rutas.js';
+import { ocultas, letraDe, visibles } from './rutas.js';
 import { editarHtml } from './agente_operadora.js';
 import { DIR_PROPUESTAS } from '../generador/propuestas_html.js';
 import { enviarTexto, migrarWhatsapp } from './whatsapp.js';
@@ -97,7 +97,8 @@ export function crearEjecutorVendedora(ctx) {
   const H = {
     async ver_propuestas() {
       const n = await fresco();
-      return { propuestas: (n.opciones || []).map((o, k) => ({ numero: k + 1, nombre: o.nombre, liga: `https://${dom()}/p/${n.folio}/${k + 1}` })).filter((o) => !ocultas(n).has(o.numero)), todas: `https://${dom()}/p/${n.folio}` };
+      // En el orden en que el negocio las ve (puntaje de la operadora); "como_la_ve" es el número que lee en su página.
+      return { propuestas: visibles(n).map((o, k) => ({ numero: o.i, como_la_ve: `Opción ${k + 1}`, nombre: o.nombre, liga: `https://${dom()}/p/${n.folio}/${o.i}` })), todas: `https://${dom()}/p/${n.folio}`, nota: 'numero es el que usan tus herramientas; el negocio las llama como dice como_la_ve.' };
     },
     async editar_propuesta({ numero, pedido }) {
       const n = await fresco();

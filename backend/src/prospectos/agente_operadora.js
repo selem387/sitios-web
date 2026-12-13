@@ -12,15 +12,17 @@ import * as pdb from './db.js';
 import { letraDe, ocultas } from './rutas.js';
 import { DOMINIOS } from './correos.js';
 import { filaPedido, registrarPedido } from './pedidos.js';
+import { calificar, puntajesDe } from './puntajes.js';
 import { textoWhatsApp, nombreOperadora, celularDe, ligaPropuestas, mandarSiguiente, migrarOperadora } from './operadora.js';
 
 export const SISTEMA_OPERADORA = `Eres la asistente de revisión de Intiviso. Hablas con la operadora (una persona del equipo, no con el negocio).
 Ella revisa las propuestas de página web que armamos para UN negocio (el prospecto) antes de que se le escriba por WhatsApp.
 
 LO QUE PUEDES HACER (con tus herramientas)
-- ver_propuestas: la lista con número, nombre, liga y si está oculta.
+- ver_propuestas: la lista con número, nombre, liga, si está oculta y su puntaje.
 - editar_propuesta: cambia el HTML de UNA propuesta con lo que pida (textos, colores, fotos, tamaños, acomodo, quitar o agregar algo). Si pide el mismo cambio en varias, llámala una vez por propuesta.
 - ocultar_propuestas / mostrar_propuestas: el negocio solo verá las que no estén ocultas.
+- calificar_propuestas: guarda el puntaje del 1 al 10 que ella le pone a cada propuesta (por ejemplo "la 3: 8" o "1: 9, 2: 6"). El negocio verá las propuestas de mayor a menor puntaje y las sin calificar al final. Si cambia un puntaje, vuelve a llamarla con el nuevo. Después confirma en una línea los puntajes y en qué orden las verá el negocio.
 - generar_whatsapp: arma el mensaje para el negocio con la liga a sus propuestas. Antes revisa que quede al menos una visible.
 - enviar_whatsapp: lo deja listo para salir por WhatsApp desde el número de Intiviso (solo cuando ella lo pida, después de generarlo).
 - descartar_prospecto: si dice que este negocio no vale la pena (con el motivo); el siguiente le llega a su correo.
@@ -29,7 +31,8 @@ LO QUE PUEDES HACER (con tus herramientas)
 REGLAS
 - Haz los cambios de inmediato, sin pedir permiso de nuevo. Nunca digas que hiciste algo sin la herramienta o si la herramienta dijo que no se pudo.
 - Después de editar, da la liga de esa propuesta (la que devuelve la herramienta, completa) y dile que la recargue.
-- Las propuestas se nombran por número (Propuesta 1, 2, 3…).
+- Las propuestas se nombran por número (Propuesta 1, 2, 3…). Ese número no cambia aunque el negocio las vea en otro orden.
+- Un número suelto junto a una propuesta ("la 2 un 7", "2: 7", "le doy 7 a la 2") es su puntaje: guárdalo con calificar_propuestas.
 - Mensajes cortos y claros, en español de México. Sin saludar en cada mensaje.
 - Si pide algo que no puedes hacer (por ejemplo, escribirle al negocio otro texto distinto al de la plantilla aprobada), dilo en una frase.
 - "botones": ofrece los siguientes pasos que apliquen, por ejemplo "Generar WhatsApp", "Enviar WhatsApp", "Revisar otro prospecto", "Descartar".`;
@@ -39,6 +42,7 @@ const HERRAMIENTAS = [
   { name: 'editar_propuesta', description: 'Cambia el HTML de una propuesta según el pedido de la operadora.', input_schema: { type: 'object', properties: { numero: { type: 'integer' }, pedido: { type: 'string' } }, required: ['numero', 'pedido'] } },
   { name: 'ocultar_propuestas', description: 'Oculta propuestas para que el negocio no las vea.', input_schema: { type: 'object', properties: { numeros: { type: 'array', items: { type: 'integer' } } }, required: ['numeros'] } },
   { name: 'mostrar_propuestas', description: 'Vuelve a mostrar propuestas ocultas.', input_schema: { type: 'object', properties: { numeros: { type: 'array', items: { type: 'integer' } } }, required: ['numeros'] } },
+  { name: 'calificar_propuestas', description: 'Guarda el puntaje (entero del 1 al 10) que la operadora le pone a cada propuesta. El negocio las verá de mayor a menor puntaje.', input_schema: { type: 'object', properties: { calificaciones: { type: 'array', items: { type: 'object', properties: { numero: { type: 'integer' }, puntaje: { type: 'integer', minimum: 1, maximum: 10 } }, required: ['numero', 'puntaje'] } } }, required: ['calificaciones'] } },
   { name: 'generar_whatsapp', description: 'Arma el WhatsApp para el negocio (plantilla aprobada) y lo deja como último mensaje.', input_schema: { type: 'object', properties: {} } },
   { name: 'enviar_whatsapp', description: 'Deja listo el WhatsApp generado para salir por el número de Intiviso.', input_schema: { type: 'object', properties: {} } },
   { name: 'descartar_prospecto', description: 'Saca al negocio de la cola para siempre y manda el siguiente a su correo.', input_schema: { type: 'object', properties: { motivo: { type: 'string' } }, required: ['motivo'] } },
@@ -76,9 +80,9 @@ export async function editarHtml(archivo, pedido, { pedir = pedirJSON } = {}) {
 }
 
 export function crearEjecutorOperadora(ctx) {
-  const negocio = async () => { ctx.n = await pdb.porId(ctx.negocioId); return ctx.n; };
+  const negocio = async () => { ctx.n = await (ctx.leer || pdb.porId)(ctx.negocioId); return ctx.n; };
   const dom = () => DOMINIOS()[0];
-  const lista = (n) => (n.opciones || []).map((o, k) => ({ numero: k + 1, nombre: o.nombre, liga: `https://${dom()}/p/${n.folio}/${k + 1}`, oculta: ocultas(n).has(k + 1) }));
+  const lista = (n) => (n.opciones || []).map((o, k) => ({ numero: k + 1, nombre: o.nombre, liga: `https://${dom()}/p/${n.folio}/${k + 1}`, oculta: ocultas(n).has(k + 1), puntaje: puntajesDe(n).get(k + 1) ?? null }));
   const valida = (n, nums) => [...new Set((nums || []).map(Number))].filter((x) => x >= 1 && x <= (n.opciones || []).length);
   const H = {
     async ver_propuestas() { const n = await negocio(); return { propuestas: lista(n), estado: n.revision_estado }; },
@@ -94,6 +98,10 @@ export function crearEjecutorOperadora(ctx) {
       if (!r.ok) return r;
       await edb.evento(ctx.e.id, 'operadora_edito', { numero: i, pedido: String(pedido).slice(0, 500) }).catch(() => {});
       return { ok: true, numero: i, liga: `https://${dom()}/p/${n.folio}/${i}`, hecho: r.resumen };
+    },
+    async calificar_propuestas({ calificaciones }) {
+      const n = await negocio();
+      return (ctx.calificar || calificar)(n, calificaciones, { operadora: ctx.correo || null, canal: ctx.canal || 'chat' });
     },
     async ocultar_propuestas({ numeros }) {
       const n = await negocio();
@@ -172,7 +180,7 @@ export async function procesarOperadora({ usuario_id, texto, cuenta, canal = 'ch
   const ctx = { e, negocioId, correo, canal, n: null, final: null, botonesFijos: null, editar, registrar };
   const n = await pdb.porId(negocioId);
   const hist = (await edb.ultimosMensajes(e.id, 24)).map((m) => `${m.rol === 'cliente' ? 'OPERADORA' : 'TÚ'}: ${m.contenido || ''}`).join('\n');
-  const estado = { negocio: n?.nombre, folio: n?.folio, revision: n?.revision_estado, whatsapp_generado: Boolean(n?.wa_texto), propuestas: (n?.opciones || []).length, ocultas: [...ocultas(n || {})] };
+  const estado = { negocio: n?.nombre, folio: n?.folio, revision: n?.revision_estado, whatsapp_generado: Boolean(n?.wa_texto), propuestas: (n?.opciones || []).length, ocultas: [...ocultas(n || {})], puntajes: Object.fromEntries(puntajesDe(n || {})) };
   let r;
   try {
     r = await conversar({ system: SISTEMA_OPERADORA, tools: HERRAMIENTAS, llamar, ejecutar: crearEjecutorOperadora(ctx),

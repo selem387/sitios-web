@@ -36,7 +36,7 @@ let listo = false;
 export async function migrarOperadora() {
   if (listo) return;
   await pdb.migrar();
-  for (const col of ['revision_estado text', 'revision_correo timestamptz', 'regenerado_en timestamptz', 'ocultas jsonb', 'descarte_motivo text', 'wa_texto text', 'operadora text']) {
+  for (const col of ['revision_estado text', 'revision_correo timestamptz', 'regenerado_en timestamptz', 'ocultas jsonb', 'descarte_motivo text', 'wa_texto text', 'operadora text', 'puntajes jsonb']) {
     await pdb.q(`ALTER TABLE prospeccion.negocios ADD COLUMN IF NOT EXISTS ${col}`);
   }
   listo = true;
@@ -55,7 +55,7 @@ async function candidatos(limite = 2, { sinDudosas = false } = {}) {
 
 /** Primer mensaje de la sesión de revisión: las propuestas con sus ligas y qué puede hacer la operadora. */
 export function mensajeRevision(n, opciones, dom) {
-  return `Propuestas para *${n.nombre}* (folio ${n.folio}), hechas con sus fotos de Google Maps y sus redes:\n\n${opciones.map((o, i) => `*Propuesta ${i + 1}* · ${o.nombre}\nhttps://${dom}/p/${n.folio}/${i + 1}`).join('\n\n')}\n\nPídeme cualquier cambio en cualquiera de ellas (textos, colores, fotos, acomodo) o que oculte las que no te gusten; el prospecto solo verá las que queden. Cuando todo esté bien, dime *generar WhatsApp*. Si este negocio no vale la pena, dime *descartar* y el motivo.`;
+  return `Propuestas para *${n.nombre}* (folio ${n.folio}), hechas con sus fotos de Google Maps y sus redes:\n\n${opciones.map((o, i) => `*Propuesta ${i + 1}* · ${o.nombre}\nhttps://${dom}/p/${n.folio}/${i + 1}`).join('\n\n')}\n\nPídeme cualquier cambio en cualquiera de ellas (textos, colores, fotos, acomodo) o que oculte las que no te gusten; el prospecto solo verá las que queden. Califica cada una del 1 al 10 (por ejemplo *1: 8, 2: 5*) y el negocio las verá de la mejor a la peor. Cuando todo esté bien, dime *generar WhatsApp*. Si este negocio no vale la pena, dime *descartar* y el motivo.`;
 }
 
 const corriendo = new Map(); // id → promesa de regeneración en este proceso
@@ -102,7 +102,7 @@ export function correoRevision(n, { operadora, liga, revision = null, bloque = n
   const asunto = `Revisar propuestas: ${n.nombre}`;
   const html = `<div style="font-family:Arial,Helvetica,sans-serif;font-size:15px;line-height:1.55;color:#222;max-width:600px">
 <p>Hola, ${esc(operadora)}:</p>
-<p>Ya están listas las <b>${ops} propuestas</b> de página web para <b>${esc(n.nombre)}</b>. Revísalas en el chat: ahí puedes pedir cambios u ocultar las que no te gusten, y al final generar el WhatsApp para el negocio.</p>
+<p>Ya están listas las <b>${ops} propuestas</b> de página web para <b>${esc(n.nombre)}</b>. Revísalas en el chat: ahí puedes pedir cambios, ocultar las que no te gusten y calificar cada una del 1 al 10 (el negocio las verá de la mejor a la peor), y al final generar el WhatsApp para el negocio.</p>
 ${bloque ? bloque(revision) : ''}
 <p style="margin:22px 0"><a href="${esc(liga)}" style="background:#1F5E4B;color:#fff;padding:12px 20px;border-radius:10px;text-decoration:none;font-weight:bold">Abrir la sesión de ${esc(n.nombre)}</a></p>
 <table style="width:100%;border-collapse:collapse;border-top:1px solid #eee">

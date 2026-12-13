@@ -8,6 +8,7 @@
 //   /prospectos           lista por giro; el admin autoriza la construcción por negocio o por giro
 //   /prospectos/chat/<folio>  abre el chat de Ari en la sesión de ese prospecto
 // En el host de la API todo cuelga de /pr (pruebas antes del DNS): /pr/p/<folio>, /pr/prospectos…
+import { ordenarPorPuntaje, puntajesDe } from './puntajes.js';
 import crypto from 'node:crypto';
 import fs from 'node:fs/promises';
 import path from 'node:path';
@@ -77,7 +78,8 @@ footer{text-align:center;margin-top:36px;font-size:14px}`;
 export const letraDe = (n, i) => n.opciones?.[i - 1]?.letra || LETRAS[i - 1];
 // Opciones que la operadora ocultó (11-dic-2026): el prospecto solo ve las demás.
 export const ocultas = (n) => new Set((Array.isArray(n.ocultas) ? n.ocultas : []).map(Number));
-export const visibles = (n) => (n.opciones || []).map((o, i) => ({ ...o, i: i + 1 })).filter((o) => !ocultas(n).has(o.i));
+// Orden (13-dic-2026): las que la operadora calificó, de mayor a menor puntaje; después las demás en su orden.
+export const visibles = (n) => ordenarPorPuntaje(n, (n.opciones || []).map((o, i) => ({ ...o, i: i + 1 })).filter((o) => !ocultas(n).has(o.i)));
 
 async function opcionHtml(n, i, base, { vista = false } = {}) {
   const letra = letraDe(n, i);
@@ -101,7 +103,7 @@ ul{padding-left:18px}`;
   const elegida = n.opcion_elegida;
   return pagina(`Ficha · ${n.nombre}`, `<div class="w"><div class="top"><div><p class="muted">Folio ${esc(n.folio)} · ${esc(n.giro)}</p><h1>${esc(n.nombre)}</h1></div><span class="chip">${esc(n.estado)}${elegida ? ` · eligió la ${elegida}` : ''}</span></div>
 <p style="margin-top:14px;display:flex;gap:10px;flex-wrap:wrap">${n.token && !n.aprobado_en ? `<a class="btn wa" href="${base}/prospectos/aprobar/${n.folio}">Autorizar envío del correo</a>` : ''}${n.entrevista_id ? `<a class="btn ${n.token && !n.aprobado_en ? 'sec' : 'wa'}" href="${base}/prospectos/chat/${n.folio}${n.aprobado_en ? '' : '?revision=1'}">${n.aprobado_en ? 'Continuar en el chat con Ari' : 'Revisar con Ari'}</a>` : ''}<a class="btn sec" href="${base}/prospectos">Todos los prospectos</a></p>
-${(n.opciones || []).length ? `<div class="card"><h2 style="font-size:20px;margin-bottom:12px">Sus ${n.opciones.length} opciones</h2><div class="ops">${n.opciones.map((o, i) => `<a class="${elegida === i + 1 ? 'si' : ''}" href="${base}/p/${n.folio}/${i + 1}" target="_blank" rel="noopener"><b>${i + 1} · ${esc(o.nombre)}</b>${elegida === i + 1 ? '<br><span class="muted">La eligió</span>' : ''}</a>`).join('')}</div></div>` : ''}
+${(n.opciones || []).length ? `<div class="card"><h2 style="font-size:20px;margin-bottom:12px">Sus ${n.opciones.length} opciones</h2><div class="ops">${n.opciones.map((o, i) => `<a class="${elegida === i + 1 ? 'si' : ''}" href="${base}/p/${n.folio}/${i + 1}" target="_blank" rel="noopener"><b>${i + 1} · ${esc(o.nombre)}</b>${puntajesDe(n).has(i + 1) ? ` <span class="muted">· ${puntajesDe(n).get(i + 1)}/10</span>` : ''}${elegida === i + 1 ? '<br><span class="muted">La eligió</span>' : ''}</a>`).join('')}</div></div>` : ''}
 <div class="card"><table>
 ${fila('Reseñas en Google', `${(n.resenas || 0).toLocaleString('es-MX')}${n.rating ? ` · ${n.rating} ★` : ''}`)}
 ${fila('Tipo', esc(n.tipo))}${fila('Teléfono', n.telefono ? `<a href="tel:${esc(n.telefono.replace(/\s/g, ''))}">${esc(n.telefono)}</a>` : '')}${fila('Celular en redes', esc(n.celular))}
@@ -211,7 +213,9 @@ async function atender(c, ruta, base, host) {
     else if (i) await registrarEleccion(n, i, c, r).catch((err) => console.error('[prospectos] eleccion', err.message));
     else await pdb.q(`INSERT INTO prospeccion.clics (negocio_id, tipo) VALUES ($1,'whatsapp')`, [n.id]).catch(() => {});
     const corto = `${DOMINIOS()[0]}/p/${n.folio}${i ? `/${i}` : ''}`;
-    const nom = `la opción ${i}${o?.nombre ? ` (${o.nombre})` : ''}`;
+    // El número que el negocio vio en su página (las ordena el puntaje de la operadora), no el interno.
+    const pos = i ? visibles(n).findIndex((x) => x.i === i) + 1 : 0;
+    const nom = `la opción ${pos || i}${o?.nombre ? ` (${o.nombre})` : ''}`;
     const texto = !i ? `Hola, vi las páginas que me hicieron para ${n.nombre} y me interesa.\n${corto}`
       : r === 'no' ? `Hola, vi ${nom} para ${n.nombre} y no me gustó. Te cuento qué cambiaría:\n${corto}`
       : r === 'cambios' ? `Hola, me gustó ${nom} para ${n.nombre}, pero con algunos cambios:\n${corto}`
@@ -475,6 +479,12 @@ export function registerProspectosRoutes(app) {
   });
   // Reglas candidatas desde los pedidos de la operadora (13-dic-2026). Evaluar clasifica y agrupa; decidir solo cambia
   // el estado (aprobada/rechazada): nada entra al generador sin programarse y probarse aparte. Todo pide la llave.
+  // Puntajes de la operadora por plantilla y giro (13-dic-2026), para decidir qué plantillas mejorar.
+  app.get('/prospectos/v1/puntajes', async (c) => {
+    if (!llave(c)) return c.json({ error: 'no' }, 401);
+    const P = await import('./puntajes.js');
+    return c.json({ plantillas: await P.resumenPlantillas() });
+  });
   app.get('/prospectos/v1/reglas', async (c) => {
     if (!llave(c)) return c.json({ error: 'no' }, 401);
     const R = await import('./reglas_candidatas.js');
