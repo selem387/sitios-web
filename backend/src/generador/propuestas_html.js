@@ -7,6 +7,7 @@ import crypto from 'node:crypto';
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import { enlacesRedes, CSS_REDES, conRedesEnLinea } from './iconos_redes.js';
+import { conLetraLegible } from './legibilidad.js';
 import { config } from '../config.js';
 import { mezclar, contraste } from '../entrevista/tema.js';
 import { paresTipograficos, urlFuentes, parPorNombres } from './fuentes.js';
@@ -150,7 +151,7 @@ export async function renderPropuestas(brief, mat, textos, { ronda = 0, fijo = n
       if (faltan.length && !fijo) throw new Error(`Propuesta ${pg.letra} sin material del cliente: ${faltan.map((f) => f.clave).join(', ')}`);
       if (repetidas.length && !fijo) throw new Error(`Propuesta ${pg.letra} con fotos repetidas: ${repetidas.map((f) => f.url.split('/').pop()).join(', ')}`);
       faltanTodas.push(...faltan);
-      return { letra: pg.letra, layout: pg.layout, nombre: pg.nombre, html: conRedesEnLinea(conCredito((plantilla ? (h) => h : conPisoTexto)(await conImagenesOptimizadas(conContacto(conMenuMovil(html), brief))))), fuentes: pg.fuentes, paleta: pg.paleta };
+      return { letra: pg.letra, layout: pg.layout, nombre: pg.nombre, html: conLetraLegible(conRedesEnLinea(conCredito((plantilla ? (h) => h : conPisoTexto)(await conImagenesOptimizadas(conContacto(conMenuMovil(html), brief)))))), fuentes: pg.fuentes, paleta: pg.paleta };
     };
     const out = [];
     if (!conLista) {
@@ -186,7 +187,7 @@ export async function renderPropuestas(brief, mat, textos, { ronda = 0, fijo = n
   }
   if (rellenoR) ({ brief, mat } = aplicarRelleno(brief, mat, rellenoR));
   const { paginas: out0, colores } = await paginasRestaurante({ brief, mat, textos, fijo, solo, cps, pares, estilo, coloresCliente, conReglaTipo, faltanTodas, mapa });
-  const out = out0.map(conLetra).map((pg) => ({ ...pg, html: conRedesEnLinea(conCredito(pg.html)) }));
+  const out = out0.map(conLetra).map((pg) => ({ ...pg, html: conLetraLegible(conRedesEnLinea(conCredito(pg.html))) }));
   return { mapa, relleno: rellenoR, paginas: out, faltan: faltanTodas, avisos_color: avisosDeGiro({ arquetipo: brief.negocio?.arquetipo, subtipo: brief.negocio?.subtipo_resuelto || brief.negocio?.subtipo, colores }), asesor };
 }
 
