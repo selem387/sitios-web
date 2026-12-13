@@ -27,6 +27,9 @@ import { direccionTexto, testimoniosValidos } from './datos_brief.js';
 import { indiceDeLetra, porLetra } from './opciones/registro.js';
 import { paginasRestaurante } from './restaurante/plantilla.js';
 import { refrescarAprobadas, aprobadasDe, listaConPlantillas } from './plantillas_ref.js';
+import { conCorreccionPlantilla } from './correccion_plantilla.js';
+// Solo si la página es de verdad esa opción del registro (las A–F de restaurantes son otras, con la misma letra).
+const nombrePlantilla = (pg) => { const op = porLetra(pg.letra); return op && op.nombre === pg.layout ? op.nombre : null; };
 import { ilustrativasActivas, RELLENABLES, rellenablesPara, construirRelleno, dependenciasReales, aplicarRelleno, conCredito } from './ilustrativas.js';
 
 // Regla dura de tipografía: la escala, el interlineado y la medida se agregan al final del CSS (mandan sobre la plantilla).
@@ -151,7 +154,8 @@ export async function renderPropuestas(brief, mat, textos, { ronda = 0, fijo = n
       if (faltan.length && !fijo) throw new Error(`Propuesta ${pg.letra} sin material del cliente: ${faltan.map((f) => f.clave).join(', ')}`);
       if (repetidas.length && !fijo) throw new Error(`Propuesta ${pg.letra} con fotos repetidas: ${repetidas.map((f) => f.url.split('/').pop()).join(', ')}`);
       faltanTodas.push(...faltan);
-      return { letra: pg.letra, layout: pg.layout, nombre: pg.nombre, html: conLetraLegible(conRedesEnLinea(conCredito((plantilla ? (h) => h : conPisoTexto)(await conImagenesOptimizadas(conContacto(conMenuMovil(html), brief)))))), fuentes: pg.fuentes, paleta: pg.paleta };
+      // La corrección que la prueba de plantillas le dejó a esta opción (correccion_plantilla.js) sale en todas sus páginas.
+      return { letra: pg.letra, layout: pg.layout, nombre: pg.nombre, html: conCorreccionPlantilla(conLetraLegible(conRedesEnLinea(conCredito((plantilla ? (h) => h : conPisoTexto)(await conImagenesOptimizadas(conContacto(conMenuMovil(html), brief)))))), nombrePlantilla(pg)), fuentes: pg.fuentes, paleta: pg.paleta };
     };
     const out = [];
     if (!conLista) {
@@ -187,7 +191,7 @@ export async function renderPropuestas(brief, mat, textos, { ronda = 0, fijo = n
   }
   if (rellenoR) ({ brief, mat } = aplicarRelleno(brief, mat, rellenoR));
   const { paginas: out0, colores } = await paginasRestaurante({ brief, mat, textos, fijo, solo, cps, pares, estilo, coloresCliente, conReglaTipo, faltanTodas, mapa });
-  const out = out0.map(conLetra).map((pg) => ({ ...pg, html: conLetraLegible(conRedesEnLinea(conCredito(pg.html))) }));
+  const out = out0.map(conLetra).map((pg) => ({ ...pg, html: conCorreccionPlantilla(conLetraLegible(conRedesEnLinea(conCredito(pg.html))), nombrePlantilla(pg)) }));
   return { mapa, relleno: rellenoR, paginas: out, faltan: faltanTodas, avisos_color: avisosDeGiro({ arquetipo: brief.negocio?.arquetipo, subtipo: brief.negocio?.subtipo_resuelto || brief.negocio?.subtipo, colores }), asesor };
 }
 

@@ -33,7 +33,7 @@ la verificación de GitHub.
    ilustrativo" sin precio, logo hecho con las letras del nombre. Nunca desplazan material del cliente, nunca llevan
    precio ni un texto que las presente como trabajo del cliente. *(Prueba: con material mínimo, cada giro recibe las
    primeras 6 de su lista sin que ninguna falle.)*
-5. **Entrada a las listas por giro.** Después de las dos aprobaciones de Sebastián (1ª: demo de diseño con datos
+5. **Entrada a las listas por giro.** Solo después de pasar la prueba de plantillas (abajo) y de las dos aprobaciones de Sebastián (1ª: demo de diseño con datos
    inventados; 2ª: la misma opción generada con los datos de un cliente real) se decide en qué giros entra y en qué
    lugar. Las listas (`backend/src/generador/giros/<giro>.js`) son compartidas: solo las cambia el chat designado, nunca
    el chat de una opción.
@@ -50,6 +50,32 @@ la verificación de GitHub.
 8. **CSS en su carpeta.** Todo el CSS de la opción va en su carpeta: `plantilla.css` (al final del `<style>`) o
    `plantilla.cssBase` (`portada`, `galeria`, `ancho`) si necesita un lugar fijo del `<style>` general. Ninguna página
    lleva CSS de otra opción. *(Prueba: el CSS de cada opción solo sale en su página.)*
+
+## Prueba antes de la aprobación (Sebastián, 13-dic-2026)
+
+Ninguna opción queda lista para que Sebastián la apruebe (criterio 5) hasta pasar la **prueba de plantillas**
+(`backend/src/generador/prueba_plantillas.js`). Es automática y usa el mismo generador general, no uno por plantilla:
+
+1. Al arrancar el servicio (después de cada despliegue) se prueban solas las opciones nuevas, las que cambiaron (huella
+   de los archivos de su carpeta) y las que nunca se probaron. No hay que hacer nada más que subir la carpeta.
+2. Cada una se arma con datos realistas de un negocio de su giro y fotos del giro, y queda en
+   `/p/pruebaplantillas/<LETRA>`. El giro sale de `prueba` en su `opcion.js` (`prueba: { arquetipo, subtipo,
+   giro_texto }`), o del primer negocio de su propia prueba `*.test.mjs`, o de su primer giro en las listas. Toda
+   opción nueva debe traer una de las dos primeras.
+3. Pasa la misma revisión visual que las propuestas a prospectos (`revision_visual.js`): capturas en celular y
+   computadora, fallas medidas con código y la IA directora de arte. Los datos que faltan y lo "Ejemplo ilustrativo" no
+   son falla.
+4. Si no pasa, se intentan rondas de corrección automática y se vuelve a revisar. La corrección que la deja pasar se
+   guarda como **corrección de la plantilla** (`correccion_plantilla.js`) y sale en todas sus páginas, no solo en la de
+   prueba.
+5. Si después de eso no pasa, se corrige la plantilla en su carpeta (eso cambia su huella y se vuelve a probar sola en el
+   siguiente despliegue) o se vuelve a probar a mano: `POST /plantillas/prueba` con `{"letras":["BA"]}` y la llave del
+   servicio (`x-api-key`).
+6. Resultados: `https://websites.timewins.ai/plantillas/prueba` (página) y `/plantillas/prueba.json`. Solo las que dicen
+   "Pasa · lista para aprobar" se le presentan a Sebastián. La prueba no aprueba nada ni envía nada a nadie.
+
+Si cambia algo compartido (plantilla general, kit, revisión visual) y hay que volver a probar todas, se sube `VERSION`
+en `prueba_plantillas.js`. `PRUEBA_PLANTILLAS=no` la apaga.
 
 ## Reglas de trabajo
 
