@@ -4,6 +4,8 @@
 // cambios al HTML de cualquier propuesta, oculta las que no le gusten, genera el WhatsApp para el prospecto (último
 // mensaje de la sesión) y pide "Revisar otro prospecto" o descarta el negocio; ahí sale el correo del siguiente.
 // Cada prospecto se regenera con las plantillas vigentes; la del siguiente arranca al mandar el correo del anterior.
+import fs from 'node:fs/promises';
+import path from 'node:path';
 import * as edb from '../entrevista/db.js';
 import * as pdb from './db.js';
 import { construir, usuarioDe } from './construir.js';
@@ -83,9 +85,48 @@ export async function revisarAuto(n) {
 }
 
 /** Arranca en segundo plano la regeneración (y la revisión automática) del siguiente de la cola, para que su correo salga sin espera. */
+/** Hay que rehacer sus propuestas: nunca se regeneraron, o sus redes trajeron fotos después de la última vez. */
+export const pideRegenerar = (n) => !n?.regenerado_en || !n?.token
+  || (n.redes_estado === 'listo' && n.redes_en && new Date(n.redes_en) > new Date(n.regenerado_en) && Number(n.redes_datos?.fotos || 0) > 0);
+
+// Siguiente prospecto elegido a mano (13-dic-2026, Sebastián: "espera a que ella termine la cafetería Habana y después
+// le mandas la de Impala"). prospeccion.config 'revision_siguiente' = {"folio": "...", "al_terminar": true}. Ese va
+// antes que la fila, sin aprobación automática, y con al_terminar le llega solo en cuanto la operadora cierra el que
+// tiene abierto (WhatsApp enviado o descartado). Se borra al mandarlo.
+export const CLAVE_SIGUIENTE = 'revision_siguiente';
+export async function siguienteElegido() {
+  const v = (await pdb.q(`SELECT valor FROM prospeccion.config WHERE clave = $1`, [CLAVE_SIGUIENTE]).catch(() => ({ rows: [] }))).rows[0]?.valor;
+  let d = v;
+  if (typeof v === 'string') { try { d = JSON.parse(v); } catch { d = { folio: v }; } }
+  if (!d?.folio) return null;
+  const n = (await pdb.q(`SELECT * FROM prospeccion.negocios WHERE folio = $1 AND NOT baja AND revision_correo IS NULL
+    AND coalesce(revision_estado, '') NOT IN ('descartado', 'fallo')`, [d.folio])).rows[0];
+  if (!n) { await pdb.q(`DELETE FROM prospeccion.config WHERE clave = $1`, [CLAVE_SIGUIENTE]).catch(() => {}); return null; }
+  return { n, al_terminar: Boolean(d.al_terminar) };
+}
+export async function elegirSiguiente(folio, { alTerminar = true } = {}) {
+  await migrarOperadora();
+  await pdb.q(`INSERT INTO prospeccion.config (clave, valor) VALUES ($1, $2) ON CONFLICT (clave) DO UPDATE SET valor = EXCLUDED.valor`, [CLAVE_SIGUIENTE, JSON.stringify({ folio, al_terminar: alTerminar })]);
+}
+
+/** Cada 3 minutos: si hay un siguiente elegido para mandarse al terminar y la operadora ya no tiene uno abierto, se lo manda. */
+export function vigilarSiguiente() {
+  const vuelta = async () => {
+    try {
+      const s = await siguienteElegido();
+      if (!s?.al_terminar || (await enRevision())) return;
+      const r = await mandarSiguiente();
+      console.log(`[operadora] siguiente elegido ${s.n.folio} (${s.n.nombre}): ${r.ok ? `mandado (${r.folio})` : r.motivo}`);
+    } catch (err) { console.error('[operadora] siguiente elegido', err.message); }
+  };
+  setInterval(vuelta, 3 * 60000).unref?.();
+  setTimeout(vuelta, 90000).unref?.();
+}
+
 export async function adelantarSiguiente() {
-  const [sig] = await candidatos(1).catch(() => []);
-  if (sig && (!sig.regenerado_en || !sig.revision_auto)) (sig.regenerado_en && sig.token ? Promise.resolve(sig) : regenerar(sig.id)).then((n) => revisarAuto(n)).catch(async (err) => {
+  const el = await siguienteElegido().catch(() => null);
+  const [sig] = el ? [el.n] : await candidatos(1).catch(() => []);
+  if (sig && (pideRegenerar(sig) || !sig.revision_auto)) (!pideRegenerar(sig) ? Promise.resolve(sig) : regenerar(sig.id)).then((n) => revisarAuto(n)).catch(async (err) => {
     console.error('[operadora] regenerar adelantado', sig.folio, err.message);
     await pdb.actualizar(sig.id, { revision_estado: 'fallo', error: String(err.message || err).slice(0, 500) }).catch(() => {});
   });
@@ -161,17 +202,18 @@ async function mandarSiguienteUna({ correo = CORREO_OPERADORA(), forzar = false,
   const aprobados = [];
   for (let fallos = 0; fallos < 4;) {
     if (aprobados.length >= maxAuto) return { ok: false, motivo: `Se aprobaron ${aprobados.length} prospectos solos en esta vuelta.`, aprobados };
-    const [n0] = await candidatos(1, { sinDudosas: soloAuto });
+    const elegido = soloAuto ? null : await siguienteElegido();
+    const [n0] = elegido ? [elegido.n] : await candidatos(1, { sinDudosas: soloAuto });
     if (!n0) return { ok: false, motivo: 'Ya no hay prospectos por revisar.', aprobados };
     let n;
-    try { n = n0.regenerado_en && n0.token ? n0 : await regenerar(n0.id); } catch (err) {
+    try { n = !pideRegenerar(n0) ? n0 : await regenerar(n0.id); } catch (err) {
       console.error('[operadora] regenerar', n0.folio, err.message);
       await pdb.actualizar(n0.id, { revision_estado: 'fallo', error: String(err.message || err).slice(0, 500) });
       fallos++; continue;
     }
     if (!n?.entrevista_id || !n.token) { await pdb.actualizar(n0.id, { revision_estado: 'fallo' }); fallos++; continue; }
     const rev = await revisarAuto(n);
-    if (rev?.veredicto === 'aprobada' && A.autoActiva()) {
+    if (rev?.veredicto === 'aprobada' && A.autoActiva() && !elegido) {
       const r = await A.aprobarSolo(n, rev, { correo }).catch((err) => ({ ok: false, motivo: err.message }));
       if (r.ok) { aprobados.push(n.folio); continue; }
       console.log('[operadora] aprobado sin salir solo', n.folio, r.motivo);
@@ -190,6 +232,7 @@ async function mandarSiguienteUna({ correo = CORREO_OPERADORA(), forzar = false,
     // También a su Telegram (13-dic-2026), solo con el interruptor revision_telegram encendido. Nunca frena el correo.
     import('./telegram_revision.js').then((t) => t.enviarRevisionTg(n, { liga, rev })).catch((err) => console.error('[revision] telegram propuesta', err.message));
     await pdb.actualizar(n.id, { revision_estado: 'en_revision', revision_correo: new Date(), operadora: correo });
+    if (elegido) await pdb.q(`DELETE FROM prospeccion.config WHERE clave = $1`, [CLAVE_SIGUIENTE]).catch(() => {});
     await pdb.q(`INSERT INTO prospeccion.envios (negocio_id, canal, paso, destino, estado, detalle) VALUES ($1,'revision',0,$2,'enviado',$3) ON CONFLICT (negocio_id, canal, paso) DO NOTHING`, [n.id, correo, JSON.stringify({ liga })]).catch(() => {});
     adelantarSiguiente().catch(() => {});
     return { ok: true, folio: n.folio, nombre: n.nombre, liga, aprobados };
@@ -243,4 +286,33 @@ export async function reenviarCorreoRevision(n, nota, correo = CORREO_OPERADORA(
   const { asunto, html } = correoRevision(n, { operadora: nombreOperadora(correo), liga, revision: rev, bloque: A.bloqueCorreo, nota });
   await mandarCorreo(correo, asunto, html);
   return { correo };
+}
+
+// Cafetería Impala después de Café La Habana (13-dic-2026, Sebastián). Una sola vez: la deja como la siguiente de
+// Jessica, al terminar la que tiene abierta, y rehace ya sus propuestas con lo que salió de sus redes para que estén
+// listas cuando le toque. Al negocio nada.
+export const IMPALA = { clave: 'revision_impala_siguiente_13dic' };
+export async function impalaSiguienteUnaVez() {
+  if (!pdb.activo()) return;
+  await migrarOperadora();
+  if ((await pdb.q(`SELECT 1 FROM prospeccion.config WHERE clave = $1`, [IMPALA.clave])).rows.length) return;
+  const rs = (await pdb.q(`SELECT * FROM prospeccion.negocios WHERE nombre ILIKE '%impala%' AND NOT baja ORDER BY (redes_estado = 'listo') DESC NULLS LAST, resenas DESC NULLS LAST`)).rows;
+  console.log(`[operadora] impala candidatos: ${rs.map((x) => `${x.folio} ${x.nombre} redes=${x.redes_estado} correo=${x.revision_correo ? 'sí' : 'no'} estado=${x.revision_estado || '-'}`).join(' | ') || 'ninguno'}`);
+  const n = rs.find((x) => x.redes_estado === 'listo' && !x.revision_correo) || null;
+  if (!n) return;
+  await pdb.q(`INSERT INTO prospeccion.config (clave, valor) VALUES ($1, $2) ON CONFLICT DO NOTHING`, [IMPALA.clave, new Date().toISOString()]);
+  await elegirSiguiente(n.folio, { alTerminar: true });
+  const abierto = await enRevision();
+  console.log(`[operadora] impala ${n.folio} elegida como siguiente; abierto ahora: ${abierto ? `${abierto.folio} ${abierto.nombre}` : 'ninguno'}; redes fotos=${n.redes_datos?.fotos ?? '-'} promociones=${n.redes_datos?.promociones ?? '-'} blog=${(n.redes_datos?.blog || []).length}`);
+  if (!pideRegenerar(n)) { console.log(`[operadora] impala ${n.folio}: sus propuestas ya traen lo de redes`); return; }
+  try {
+    const n2 = await regenerar(n.id);
+    const rev = await revisarAuto(n2).catch(() => null);
+    const e = await edb.obtener(n2.entrevista_id);
+    const assets = (await edb.assetsDe(e.id)).filter((a) => a.origen === 'redes' && a.usar !== false);
+    const { DIR_PROPUESTAS } = await import('../generador/propuestas_html.js');
+    const htmls = await Promise.all((n2.opciones || []).map((o, k) => fs.readFile(path.join(DIR_PROPUESTAS, n2.token, `${o.letra || String.fromCharCode(65 + k)}.html`), 'utf8').catch(() => '')));
+    const usadas = assets.filter((a) => htmls.some((h) => (a.url && h.includes(a.url)) || (a.analisis?.contenido?.url && h.includes(a.analisis.contenido.url)))).length;
+    console.log(`[operadora] impala ${n.folio} regenerada: ${(n2.opciones || []).length} propuestas, revisión ${rev?.veredicto || '-'}, fotos de redes usadas ${usadas} de ${assets.length}`);
+  } catch (err) { console.error('[operadora] impala regenerar', err.message); }
 }
