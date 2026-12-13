@@ -156,7 +156,9 @@ export async function configurarYcloud({ fetchFn } = {}) {
     : { ok: false, error: 'no se pausó porque el webhook nuevo no está activo' };
   const { PLANTILLA_SEGUIMIENTO } = await import('./seguimiento.js');
   const seguimiento = await configurarPlantillaExtra(PLANTILLA_SEGUIMIENTO, { fetchFn }).catch((e) => ({ ok: false, error: corto(e.message) }));
-  resultado = { corrido: true, cuando: new Date().toISOString(), webhook, plantilla: plant, webhook_viejo: viejo, plantilla_seguimiento: seguimiento };
+  // Carrusel con miniaturas (13-dic-2026): solo se manda a revisión de Meta; enviarlo sigue apagado.
+  const carrusel = await (await import('./carrusel.js')).configurarCarrusel({ fetchFn }).catch((e) => ({ ok: false, error: corto(e.message) }));
+  resultado = { corrido: true, cuando: new Date().toISOString(), webhook, plantilla: plant, webhook_viejo: viejo, plantilla_seguimiento: seguimiento, plantilla_carrusel: carrusel };
   console.log('[ycloud] configuración', JSON.stringify(resultado));
   return resultado;
 }

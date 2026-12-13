@@ -147,6 +147,9 @@ export async function revisionTgEncendida() {
 }
 
 const BOTONES_INICIO = ['Generar WhatsApp', 'Revisar otro prospecto', 'Descartar'];
+// Carrusel de WhatsApp (13-dic-2026): este botón lo manda directo, sin pasar por la asistente. Solo aparece cuando está listo.
+export const BOTON_ENVIAR = 'Enviar por WhatsApp';
+const botonesInicio = async () => ((await import('./carrusel.js').then((C) => C.estadoCarrusel()).catch(() => ({}))).listo ? [BOTON_ENVIAR, ...BOTONES_INICIO] : BOTONES_INICIO);
 
 /** callback_data ≤ 64 bytes: "rt:<negocio>:<texto del botón>" recortado por bytes. */
 export function datoBoton(negocioId, texto) {
@@ -181,8 +184,9 @@ export async function enviarRevisionTg(n, { liga = null, rev = null, forzar = fa
   await migrar();
   const chats = (await pdb.q(`SELECT chat_id FROM prospeccion.operadoras_tg`)).rows;
   let enviados = 0;
+  const botones = await botonesInicio();
   for (const { chat_id } of chats) {
-    try { await enviarRev(chat_id, n, textoRevisionTg(n, { liga, rev }), BOTONES_INICIO); enviados++; } catch (err) { console.error('[revision] telegram propuesta', err.message); }
+    try { await enviarRev(chat_id, n, textoRevisionTg(n, { liga, rev }), botones); enviados++; } catch (err) { console.error('[revision] telegram propuesta', err.message); }
   }
   return { enviados };
 }
@@ -209,7 +213,19 @@ async function atenderBoton(cq, { turno }) {
   if (!(await pdb.q(`SELECT 1 FROM prospeccion.operadoras_tg WHERE chat_id=$1`, [chat])).rows.length) return;
   // Quita los botones del mensaje tocado para que no se toque dos veces.
   await tg('editMessageReplyMarkup', { chat_id: chat, message_id: cq.message.message_id, reply_markup: { inline_keyboard: [] } }).catch(() => {});
-  return turno(chat, await pdb.porId(Number(m[1])), m[2]);
+  const n = await pdb.porId(Number(m[1]));
+  if (m[2] === BOTON_ENVIAR) return enviarBoton(chat, n);
+  return turno(chat, n, m[2]);
+}
+
+/** Botón "Enviar por WhatsApp": manda el carrusel al negocio y dice cómo salió. */
+async function enviarBoton(chat, n) {
+  if (!n) return tg('sendMessage', { chat_id: chat, text: 'No encontré ese prospecto.' });
+  const [C, { CORREO_OPERADORA }] = await Promise.all([import('./carrusel.js'), import('./operadora.js')]);
+  await tg('sendChatAction', { chat_id: chat, action: 'typing' }).catch(() => {});
+  const r = await C.enviarCarrusel(n, { correo: CORREO_OPERADORA() }).catch((e) => ({ ok: false, motivo: e.message }));
+  return enviarRev(chat, n, r.ok ? `Listo: a ${n.nombre} le llegó por WhatsApp el carrusel con los diseños ${r.enviados.join(', ')}. Ari contesta lo que responda y aquí te aviso.` : `No se mandó a ${n.nombre}: ${r.motivo}`,
+    r.ok ? ['Revisar otro prospecto'] : await botonesInicio());
 }
 
 /**
