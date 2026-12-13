@@ -388,7 +388,9 @@ export async function renderSitio(sv, { previa = false, letra = null, sinTextos 
   }
   // Estructura y ajustes de diseño propios de este sitio (los escribe el editor de cambios a pedido del cliente).
   // Pie estándar con contacto completo, mapa y legales (26-nov-2026): reemplaza el pie de cada opción.
-  { const { conPieCompleto } = await import('./pie.js'); html = conPieCompleto(html, brief, { base: rutaBase(sv, { previa }), medicion: previa ? null : sv.medicion }); }
+  // Liga al blog en el pie solo si ya tiene entradas (13-dic-2026).
+  const conBlog = await import('./blog.js').then((B) => B.cuantasEntradas(sv.id)).then((n) => n > 0).catch(() => false);
+  { const { conPieCompleto } = await import('./pie.js'); html = conPieCompleto(html, brief, { base: rutaBase(sv, { previa }), medicion: previa ? null : sv.medicion, blog: conBlog }); }
   { const { conPreguntas } = await import('./seo.js'); html = conPreguntas(html, brief); } // preguntas frecuentes visibles = las del JSON-LD (12-dic-2026)
   if (!previa && sv.medicion) { const { conMedicion } = await import('./medicion.js'); html = conMedicion(html, sv.medicion); }
   { const { conMenuFotos } = await import('../generador/kit/menu_foto.js'); html = conMenuFotos(html); } // foto de cada platillo en el menú (10-dic-2026)

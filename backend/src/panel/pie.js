@@ -95,7 +95,7 @@ export const CSS_PIE = RESET_PIE + `.pie-std{position:relative;z-index:40;backgr
 .pie-std button.ps-cookies:hover{text-decoration:underline;text-underline-offset:3px}`;
 
 /** HTML del pie. */
-export function pieHTML(brief = {}, { html = '', base = '', medicion = null, anio = new Date().getFullYear() } = {}) {
+export function pieHTML(brief = {}, { html = '', base = '', medicion = null, blog = false, anio = new Date().getFullYear() } = {}) {
   const n = brief.negocio || {};
   const c = brief.contacto || {};
   const nombre = limpio(n.nombre) || 'Nuestro negocio';
@@ -115,13 +115,15 @@ export function pieHTML(brief = {}, { html = '', base = '', medicion = null, ani
   const dato = (t, v) => (v ? `<p class="ps-dato"><b>${esc(t)}</b>${v}</p>` : '');
   const cookiesCfg = medicionActiva(medicion);
   const col1 = `<div>${logo ? `<a href="${esc(raiz)}" aria-label="${esc(nombre)}, inicio"><img class="ps-logo" src="${esc(logo)}" alt="${esc(nombre)}" loading="lazy" decoding="async"></a>` : `<p class="ps-nombre">${esc(nombre)}</p>`}${lema ? `<p>${esc(lema.length > 160 ? `${lema.slice(0, 157)}…` : lema)}</p>` : ''}${rs ? `<div class="rs" aria-label="Redes sociales">${rs}</div>` : ''}</div>`;
-  const col2 = nav.length ? `<nav aria-label="Navegación del pie"><h2>Navegación</h2><ul><li><a href="${esc(raiz)}">Inicio</a></li>${nav.map(([id, t]) => `<li><a href="${esc(`${raiz}#${id}`)}">${esc(t)}</a></li>`).join('')}</ul></nav>` : '';
+  // Blog (13-dic-2026): solo una liga discreta, y solo cuando ya tiene al menos una entrada.
+  const ligaBlog = blog ? `<li><a href="${esc(`${base}/blog`)}">Blog</a></li>` : '';
+  const col2 = nav.length ? `<nav aria-label="Navegación del pie"><h2>Navegación</h2><ul><li><a href="${esc(raiz)}">Inicio</a></li>${nav.map(([id, t]) => `<li><a href="${esc(`${raiz}#${id}`)}">${esc(t)}</a></li>`).join('')}${ligaBlog}</ul></nav>` : '';
   const col3 = `<div id="pie-contacto"><h2>Contacto</h2>${dato('WhatsApp', wa ? `<a href="https://wa.me/${wa}" target="_blank" rel="noopener">${esc(telVer(wa))}</a>` : '')}${dato('Teléfono', tel && tel.replace(/\D/g, '') !== wa.replace(/^521?/, '') ? `<a href="tel:${esc(tel)}">${esc(telVer(tel))}</a>` : '')}${dato('Correo', c.email ? `<a href="mailto:${esc(c.email)}">${esc(c.email)}</a>` : '')}${dato(dir ? 'Dirección' : 'Zona de servicio', esc(dir || zona))}${dato('Horario', esc(hor))}${comoLlegar ? `<a class="ps-btn" href="${esc(comoLlegar)}" target="_blank" rel="noopener">Cómo llegar</a>` : ''}</div>`;
   const legales = LEGALES.map(([r, t]) => `<li><a href="${esc(`${base}/${r}`)}">${esc(t)}</a></li>`);
   legales.splice(1, 0, `<li><a href="${esc(`${base}/aviso-de-privacidad#arco`)}">Derechos ARCO</a></li>`);
   const col4 = `<nav aria-label="Información legal"><h2>Legal</h2><ul>${legales.join('')}${cookiesCfg ? '<li><button type="button" class="ps-cookies" onclick="window.__cookies&&window.__cookies(true)">Configurar cookies</button></li>' : ''}</ul></nav>`;
   const iframe = mapa ? `<div class="ps-mapa"><iframe title="${esc(mapa.exacta ? `Mapa: cómo llegar a ${nombre}` : `Mapa de la zona donde trabaja ${nombre}`)}" src="https://www.google.com/maps?q=${encodeURIComponent(mapa.q)}&output=embed" loading="lazy" referrerpolicy="no-referrer-when-downgrade" allowfullscreen></iframe></div>${mapa.exacta ? '' : `<p class="ps-zona">${esc(zona ? `Atendemos en ${zona}.` : '')}</p>`}` : '';
-  return `<footer class="pie-std" role="contentinfo"><style>${CSS_PIE}</style><div class="ps-w"><div class="ps-g">${col1}${col2}${col3}${col4}</div>${iframe}<div class="ps-base"><span>© ${anio} ${esc(nombre)}. Todos los derechos reservados.</span><span><a href="${esc(`${base}/aviso-de-privacidad`)}">Privacidad</a> · <a href="${esc(`${base}/terminos-y-condiciones`)}">Términos</a> · <a href="${esc(`${base}/politica-de-cookies`)}">Cookies</a></span></div></div></footer>`;
+  return `<footer class="pie-std" role="contentinfo"><style>${CSS_PIE}</style><div class="ps-w"><div class="ps-g">${col1}${col2}${col3}${col4}</div>${iframe}<div class="ps-base"><span>© ${anio} ${esc(nombre)}. Todos los derechos reservados.</span><span><a href="${esc(`${base}/aviso-de-privacidad`)}">Privacidad</a> · <a href="${esc(`${base}/terminos-y-condiciones`)}">Términos</a> · <a href="${esc(`${base}/politica-de-cookies`)}">Cookies</a>${blog && !nav.length ? ` · <a href="${esc(`${base}/blog`)}">Blog</a>` : ''}</span></div></div></footer>`;
 }
 
 /** "Contacto" como último punto de cada menú del sitio (26-nov-2026, Intiviso: "agrega al menú el ítem 8 Contacto"),

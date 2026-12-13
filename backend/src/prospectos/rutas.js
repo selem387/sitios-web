@@ -390,7 +390,8 @@ export function registerProspectosRoutes(app) {
     const crudo = await c.req.text();
     const [{ webhookPublicador }, { encendido }, { avisarOperadora }, { enviarTexto }] = await Promise.all([import('./bienvenida.js'), import('./automaticos.js'), import('./telegram_revision.js'), import('./whatsapp.js')]);
     try {
-      const r = await webhookPublicador(crudo, c.req.header('x-publicador-firma'), { avisar: avisarOperadora, enviar: (n, t) => enviarTexto(n, t, { de: 'ari' }), encendida: await encendido('bienvenida').catch(() => false) });
+      const r = await webhookPublicador(crudo, c.req.header('x-publicador-firma'), { avisar: avisarOperadora, enviar: (n, t) => enviarTexto(n, t, { de: 'ari' }), encendida: await encendido('bienvenida').catch(() => false),
+        alBlog: async (pub, dominio) => { const B = await import('../panel/blog.js'); const S = await import('../panel/sitios.js'); return B.recibirPublicacion(pub, { dominio, invalidar: S.invalidar }); } });
       return c.json(r.cuerpo, r.status);
     } catch (err) { console.error('[publicador] webhook', err.message); return c.json({ error: true }, 500); }
   });

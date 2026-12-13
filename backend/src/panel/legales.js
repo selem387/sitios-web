@@ -78,7 +78,7 @@ ${m ? '<p>Las cookies de medición y publicidad solo se activan si las aceptas e
 }
 
 /** Mapa del sitio en HTML (para personas; el de buscadores es /sitemap.xml). */
-export function mapaDelSitio(brief = {}, { html = '', base = '', propiedades = [] } = {}) {
+export function mapaDelSitio(brief = {}, { html = '', base = '', propiedades = [], blog = [] } = {}) {
   const raiz = `${base}/`;
   const nav = navDe(html);
   return `${CSS_LEGAL}<section class="aviso">
@@ -86,6 +86,7 @@ export function mapaDelSitio(brief = {}, { html = '', base = '', propiedades = [
 <h2>Secciones</h2>
 <ul><li><a href="${esc(raiz)}">Inicio</a></li>${nav.map(([id, t]) => `<li><a href="${esc(`${raiz}#${id}`)}">${esc(t)}</a></li>`).join('')}</ul>
 ${propiedades.length ? `<h2>Propiedades</h2><ul>${propiedades.map((p) => `<li><a href="${esc(`${base}/propiedad/${p.slug}`)}">${esc(p.titulo || p.slug)}</a></li>`).join('')}</ul>` : ''}
+${blog.length ? `<h2>Blog</h2><ul><li><a href="${esc(`${base}/blog`)}">Todas las entradas</a></li>${blog.slice(0, 50).map((e) => `<li><a href="${esc(`${base}/blog/${e.slug}`)}">${esc(e.titulo)}</a></li>`).join('')}</ul>` : ''}
 <h2>Información legal</h2>
 <ul>${LEGALES.filter(([r]) => r !== 'mapa-del-sitio').map(([r, t]) => `<li><a href="${esc(`${base}/${r}`)}">${esc(t)}</a></li>`).join('')}</ul>
 </section>`;

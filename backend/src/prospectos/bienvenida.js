@@ -127,9 +127,20 @@ export async function despuesDelPago(n, { avisar, enviar, encendida, q = pdb.q, 
 }
 
 /** Webhook del publicador (conexion.conectada). Cuerpo crudo para verificar la firma. */
-export async function webhookPublicador(crudo, firma, { avisar, enviar, encendida, q = pdb.q } = {}) {
+export async function webhookPublicador(crudo, firma, { avisar, enviar, encendida, q = pdb.q, alBlog = null } = {}) {
   let b;
   try { b = JSON.parse(crudo); } catch { return { status: 400, cuerpo: { error: 'json' } }; }
+  // publicacion.publicada (13-dic-2026): no trae cliente_id; el negocio se reconoce por la firma (secreto propio de cada uno)
+  // y la publicación pasa al blog del sitio en vivo de su dominio.
+  if (b?.evento === 'publicacion.publicada') {
+    await migrarBienvenida({ q });
+    const cand = (await q(`SELECT id, folio, dominio_elegido FROM prospeccion.negocios WHERE publicador_cliente_id IS NOT NULL`)).rows;
+    const n = cand.find((x) => firmaValida(crudo, firma, x.id));
+    if (!n) return { status: 401, cuerpo: { error: 'no' } };
+    if (!alBlog || !n.dominio_elegido) return { status: 200, cuerpo: { ignorado: 'sin sitio' } };
+    try { return { status: 200, cuerpo: await alBlog(b.datos || {}, n.dominio_elegido) }; }
+    catch (err) { console.error('[publicador] blog', n.folio, err.message); return { status: 200, cuerpo: { error_blog: true } }; }
+  }
   const clienteId = b?.datos?.cliente_id;
   if (!clienteId) return { status: 400, cuerpo: { error: 'sin cliente' } };
   await migrarBienvenida({ q });
