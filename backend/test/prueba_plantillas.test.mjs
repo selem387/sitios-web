@@ -48,3 +48,10 @@ test('la corrección de una plantilla sale en todas sus páginas y se puede quit
   assert.doesNotMatch(otra.paginas[0].html, /zz-prueba/);
   fijarCorrecciones([]);
 });
+
+test('conFondoBlanco: un recorte sobre blanco sí, una foto normal no', async () => {
+  const { conFondoBlanco } = await import('../src/generador/prueba_plantillas.js');
+  const w = 40, h = 30, lienzo = (f) => { const d = new Uint8Array(w * h * 4); for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) { const v = f(x, y), k = (y * w + x) * 4; d[k] = d[k + 1] = d[k + 2] = v; d[k + 3] = 255; } return d; };
+  assert.equal(conFondoBlanco(lienzo((x, y) => (x > 10 && x < 30 && y > 8 && y < 22 ? 60 : 250)), w, h), true);
+  assert.equal(conFondoBlanco(lienzo((x, y) => (x * 7 + y * 3) % 200), w, h), false);
+});
