@@ -27,7 +27,14 @@ export function zonaBarra(html) {
   re.lastIndex = desde;
   const m = re.exec(html);
   if (!m) return null;
-  return { inicio: m.index, fin: Math.min(html.length, m.index + 6000) };
+  // Hasta donde cierra ese elemento (contando los del mismo tipo que se abren dentro), para no confundir la barra con
+  // lo que viene después.
+  const nombre = (m[0].match(/^<([a-z0-9]+)/i) || [])[1].toLowerCase();
+  const t = new RegExp(`<(/?)${nombre}\\b[^>]*>`, 'gi');
+  t.lastIndex = m.index + m[0].length;
+  let prof = 1, x;
+  while ((x = t.exec(html))) { prof += x[1] ? -1 : 1; if (!prof) return { inicio: m.index, fin: x.index + x[0].length }; }
+  return { inicio: m.index, fin: Math.min(html.length, m.index + 4000) };
 }
 
 /**
@@ -35,14 +42,16 @@ export function zonaBarra(html) {
  * Orden: el logo que ya pusimos antes → un <img class="logo…"> en la barra → <span class="nombre"> → el nombre del
  * negocio escrito como texto en la barra.
  */
-export function ponerLogoEnHtml(html, url, nombre) {
+export function ponerLogoEnHtml(html0, url, nombre) {
   const tag = etiquetaLogo(url, nombre);
-  const ya = html.match(new RegExp(`<img\\b[^>]*${MARCA_LOGO}="1"[^>]*>`, 'g'));
-  if (ya) { let out = html; for (const t of new Set(ya)) out = out.split(t).join(tag); return { html: out, como: 'cambio del logo que ya estaba' }; }
-  // Un logo que ya se había subido por el chat (una edición anterior) se cambia por el nuevo, sin poner otro.
-  const subidos = html.match(/<img\b[^>]*src="[^"]*\/chat\/archivos\/[^"]*"[^>]*>/g);
-  if (subidos) { let out = html; for (const t of new Set(subidos)) out = out.split(t).join(tag); return { html: out, como: 'cambio del logo subido antes' }; }
+  // Logos puestos antes (por nosotros o subidos por el chat en una edición): se cambian por el nuevo donde estén. Si
+  // ninguno quedó en la barra de arriba, se pone también ahí (13-dic: en la 6 y la 7 la edición anterior los dejó abajo).
+  const previos = [...new Set([...(html0.match(new RegExp(`<img\\b[^>]*${MARCA_LOGO}="1"[^>]*>`, 'g')) || []), ...(html0.match(/<img\b[^>]*src="[^"]*\/chat\/archivos\/[^"]*"[^>]*>/g) || []), ...(html0.match(/<img\b[^>]*alt="logo"[^>]*>/gi) || [])])];
+  let html = html0;
+  for (const t of previos) html = html.split(t).join(tag);
   const z = zonaBarra(html);
+  const enBarra = z && html.slice(z.inicio, z.fin).includes(MARCA_LOGO);
+  if (previos.length && (enBarra || !z)) return { html, como: 'cambio del logo que ya estaba' };
   if (!z) return null;
   const zona = html.slice(z.inicio, z.fin);
   const cambia = (re, como) => {
@@ -51,7 +60,7 @@ export function ponerLogoEnHtml(html, url, nombre) {
     const i = z.inicio + m.index;
     return { html: html.slice(0, i) + tag + html.slice(i + m[0].length), como };
   };
-  return cambia(/<img\b[^>]*class="[^"]*\blogo(-chico|-barra)?\b[^"]*"[^>]*>/i, 'cambio del logo de la barra')
+  const r = cambia(/<img\b[^>]*class="[^"]*\blogo(-chico|-barra)?\b[^"]*"[^>]*>/i, 'cambio del logo de la barra')
     || cambia(/<span class="nombre">[\s\S]*?<\/span>/i, 'nombre de la barra cambiado por el logo')
     || (() => {
       // El nombre como texto (con o sin acentos, mayúsculas, o partido en etiquetas como <b>).
@@ -67,6 +76,7 @@ export function ponerLogoEnHtml(html, url, nombre) {
       }
       return null;
     })();
+  return r ? { html: r.html, como: previos.length ? `${r.como} (y cambio del que ya estaba)` : r.como } : null;
 }
 
 export const pedidoLogo = (url, nombre) => `Pon el logo del negocio en el encabezado (la barra de arriba de la página). Usa EXACTAMENTE esta etiqueta, sin cambiarle nada: ${etiquetaLogo(url, nombre)}
@@ -111,7 +121,12 @@ export async function ponerLogo(n, url, { numeros = null, editar, revisar = true
       como = ok ? 'puesto por edición' : ''; motivo = ok ? '' : (e.motivo || 'la edición no dejó el logo');
     } else motivo = 'no encontré la barra';
     const liga = `https://${dom}/p/${n.folio}/${i}`;
-    const revision = ok && revisar ? await revisarFn(`${liga}?vista=1`).catch(() => ({ ok: null })) : null;
+    let revision = ok && revisar ? await revisarFn(`${liga}?vista=1`).catch(() => ({ ok: null })) : null;
+    // La captura dice que no se ve en la barra: una edición con lo que vio la revisión y se revisa otra vez.
+    if (revision?.ok === false && editar) {
+      const e = await editar(archivo, `${pedidoLogo(url, n.nombre)}\nLa revisión con captura dijo: ${revision.nota || 'no se ve en la barra de arriba'}. Si en la barra de arriba (en computadora y en celular) no está esta etiqueta, ponla ahí, en lugar del nombre del negocio.`).catch((err) => ({ ok: false, motivo: err.message }));
+      if (e.ok) { como += ' + edición'; revision = await revisarFn(`${liga}?vista=1`).catch(() => ({ ok: null })); }
+    }
     resultados.push({ numero: i, ok, como, motivo, liga, revision });
   }
   if (resultados.some((x) => x.ok) && pdb.activo()) {
@@ -199,4 +214,37 @@ export async function logoWykczbUnaVez({ editar = null } = {}) {
     const c = await reenviarCorreoRevision(n2, nota);
     console.log(`[logo] ${n.folio} reenvío correo a ${c.correo}`);
   } catch (err) { console.log(`[logo] ${n.folio} correo error ${err.message}`); }
+}
+
+// Segunda pasada (13-dic-2026): en la 6 y la 7 la captura no vio el logo en la barra porque una edición anterior lo
+// había dejado más abajo. Vuelve a ponerlo en la barra de las visibles, revisa con captura y le avisa a Jessica.
+export const LOGO_WYKCZB_2 = { clave: 'logo_wykczb_barra_13dic_v2', folio: 'wykczb' };
+export async function logoWykczbBarraUnaVez() {
+  if (!pdb.activo()) return;
+  await pdb.migrar();
+  if ((await pdb.q(`SELECT 1 FROM prospeccion.config WHERE clave = $1`, [LOGO_WYKCZB_2.clave])).rows.length) return;
+  const n = await pdb.porFolio(LOGO_WYKCZB_2.folio);
+  if (!n) return;
+  await pdb.q(`INSERT INTO prospeccion.config (clave, valor) VALUES ($1, $2) ON CONFLICT DO NOTHING`, [LOGO_WYKCZB_2.clave, new Date().toISOString()]);
+  const url = await logoGuardado(n.folio);
+  const { editarHtml } = await import('./agente_operadora.js');
+  const r = await ponerLogo(n, url, { editar: editarHtml });
+  for (const x of r.resultados || []) console.log(`[logo2] ${n.folio} propuesta ${x.numero}: ${x.ok ? `ok (${x.como})` : `no (${x.motivo})`} captura=${x.revision?.ok ?? '-'}${x.revision?.nota ? ` ${x.revision.nota}` : ''}`);
+  const bien = (r.resultados || []).filter((x) => x.ok && x.revision?.ok !== false).map((x) => x.numero);
+  const mal = (r.resultados || []).filter((x) => !(x.ok && x.revision?.ok !== false)).map((x) => x.numero);
+  if (!bien.length) { console.log(`[logo2] ${n.folio}: la captura no lo vio en ninguna, no aviso`); return; }
+  const nota = `Corrección: en el mensaje anterior te dije que el logo ya estaba arriba en todas, pero en algunas había quedado más abajo. Ya lo revisé con captura: está en la barra de arriba de ${bien.length > 1 ? `las propuestas ${bien.join(', ')}` : `la propuesta ${bien[0]}`}.${mal.length ? ` En ${mal.length > 1 ? `las ${mal.join(', ')}` : `la ${mal[0]}`} todavía no se ve bien; pídeselo a la asistente con la imagen y se lo vuelvo a poner.` : ''}`;
+  const n2 = await pdb.porId(n.id);
+  try {
+    const { enviarRevisionTg } = await import('./telegram_revision.js');
+    const { usuarioDe } = await import('./construir.js');
+    const liga = `${String(process.env.PROSPECCION_CHAT_URL || 'https://websites.timewins.ai/chat').replace(/\/$/, '')}?c=${encodeURIComponent(usuarioDe(n2.folio))}`;
+    const t = await enviarRevisionTg(n2, { liga, nota });
+    console.log(`[logo2] ${n.folio} reenvío telegram: ${t.enviados} chats${t.motivo ? `, ${t.motivo}` : ''}`);
+  } catch (err) { console.log(`[logo2] ${n.folio} telegram error ${err.message}`); }
+  try {
+    const { reenviarCorreoRevision } = await import('./operadora.js');
+    const c = await reenviarCorreoRevision(n2, nota);
+    console.log(`[logo2] ${n.folio} reenvío correo a ${c.correo}`);
+  } catch (err) { console.log(`[logo2] ${n.folio} correo error ${err.message}`); }
 }

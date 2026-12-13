@@ -29,6 +29,14 @@ test('usa el <span class="nombre"> del generador y el logo que ya había', () =>
   assert.ok(otra.html.includes('otro.png'));
 });
 
+test('un logo que una edición dejó más abajo se cambia y además se pone en la barra', () => {
+  const html = pagina('<span class="nombre">Café La Habana</span>', `<section><img src="${config.publicUrl}/chat/archivos/viejo.png" alt="x"></section>`);
+  const r = ponerLogoEnHtml(html, URL_LOGO, 'Café La Habana');
+  assert.equal((r.html.match(new RegExp(MARCA_LOGO, 'g')) || []).length, 2);
+  assert.match(r.html, /<header class="barra"><img class="logo"/);
+  assert.ok(!r.html.includes('viejo.png'));
+});
+
 test('sin barra reconocible no inventa: pide la edición', () => {
   assert.equal(ponerLogoEnHtml('<html><body><main><p>Hola</p></main></body></html>', URL_LOGO, 'Café La Habana'), null);
 });
@@ -64,4 +72,17 @@ test('la asistente pone el logo con la última imagen que mandó, sin pedirle HT
 
 test('resumen de redes sin datos', () => {
   assert.deepEqual(resumenRedes({}), { ig: null, fb: null, pubs: [] });
+});
+
+test('si la captura no lo ve en la barra, pide una edición y revisa otra vez', async () => {
+  const dir = await fs.mkdtemp(path.join(os.tmpdir(), 'logo-'));
+  await fs.mkdir(path.join(dir, 'tk'));
+  await fs.writeFile(path.join(dir, 'tk', 'A.html'), pagina('<span class="nombre">Café La Habana</span>'));
+  const n = { id: 1, folio: 'wykczb', token: 'tk', nombre: 'Café La Habana', opciones: [{ letra: 'A' }] };
+  const pedidos = []; let vueltas = 0;
+  const r = await ponerLogo(n, URL_LOGO, { dir, editar: async (a, p) => { pedidos.push(p); return { ok: true }; },
+    revisarFn: async () => (++vueltas === 1 ? { ok: false, nota: 'en computadora no se ve' } : { ok: true }) });
+  assert.equal(pedidos.length, 1);
+  assert.match(pedidos[0], /en computadora no se ve/);
+  assert.equal(r.resultados[0].revision.ok, true);
 });
