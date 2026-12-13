@@ -107,3 +107,15 @@ test('GHL: crea el pipeline con sus 4 etapas en orden (Version v3)', async () =>
   assert.equal(await crearPipeline({ llamar: async () => { throw new Error('no debía llamarse'); } }), false);
 });
 
+
+test('arranque: número de Intiviso, primera tanda de 10 y solo revisión vigente aprobada', async () => {
+  const A = await import('../src/prospectos/arranque.js');
+  assert.equal(A.numeroIntiviso(), '+52 55 3575 3914');
+  assert.match(A.SQL_REVISION_APROBADA, /veredicto = 'aprobada'/);
+  assert.match(A.SQL_REVISION_APROBADA, /r\.token = n\.token/);
+  const n = (i) => ({ folio: `F${i}`, nombre: `Negocio ${i}`, celular: '9991234567', resenas: 10, puntaje: 5 });
+  const html = A.paginaArranque({ lista: Array.from({ length: 12 }, (_, i) => n(i)), emb: { total: {}, a_mano: {}, hoy: {}, filas: [] }, quien: 'Jessica', general: false, tandas: {}, plantilla: '' });
+  assert.match(html, /Primera tanda \(10\)/);
+  assert.match(html, /Siguientes \(2\)/);
+  assert.match(html, /\+52 55 3575 3914/);
+});

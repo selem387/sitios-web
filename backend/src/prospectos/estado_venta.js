@@ -38,6 +38,9 @@ export async function estadoVenta() {
   // Arranque de ventas (arranque.js): embudo en conteos, tandas y el reflejo en GoHighLevel.
   const A = await import('./arranque.js');
   out.embudo = await A.embudo().then(({ filas, ...r }) => r).catch((e) => ({ error: String(e.message).slice(0, 120) }));
+  // Lista de /arranque (solo conteos): cuántos están listos (todos con revisión vigente aprobada) y la primera tanda.
+  out.arranque = await A.mejores(30).then((l) => ({ listos: l.length, primera_tanda: Math.min(10, l.length), con_celular_de_redes: l.filter((x) => String(x.celular || '').replace(/\D/g, '').length >= 10).length }))
+    .catch((e) => ({ error: String(e.message).slice(0, 120) }));
   out.tandas = await A.ajuste('tandas', {}).then((t) => ({ ...A.TANDAS_DEF, ...t })).catch(() => null);
   out.ghl_embudo = await import('./ghl_embudo.js').then((g) => g.estadoGhl()).catch((e) => ({ error: String(e.message).slice(0, 120) }));
   out.envios = (await pdb.q(`SELECT canal, estado, count(*)::int n FROM prospeccion.envios GROUP BY 1,2 ORDER BY 1,2`).catch(() => ({ rows: [] }))).rows;

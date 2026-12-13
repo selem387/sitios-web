@@ -147,7 +147,7 @@ export async function migrarAuto() {
 }
 
 // Revisiones anteriores a esta fecha no se reusan: marcaban como falla los PNG sin fondo y el "Ejemplo ilustrativo".
-const REVISION_VALIDA_DESDE = new Date('2026-12-13T00:25:00Z');
+export const REVISION_VALIDA_DESDE = new Date('2026-12-13T00:25:00Z');
 
 /** Última revisión vigente de un prospecto: mismo juego de propuestas y posterior a su última regeneración. */
 export async function revisionVigente(n) {
