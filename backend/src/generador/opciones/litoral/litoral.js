@@ -161,7 +161,7 @@ a:hover>.li-fl{transform:translateX(3px)}
 body.l-litoral .li-barra{position:absolute;top:0;left:0;right:0;z-index:50;background:transparent;border:0;box-shadow:none;backdrop-filter:none}
 body.l-litoral .li-barra .in{display:flex;align-items:center;gap:20px;height:40px;max-width:1440px;padding:0 clamp(16px,1.4vw,20px)}
 .li-logo{display:flex;align-items:center;color:var(--li-arena);text-decoration:none}
-.li-logo .logo{height:28px;width:auto}
+.li-logo .logo{height:40px;width:auto;max-width:200px}
 body.l-litoral .li-nav{flex:1;display:flex;justify-content:space-around;padding-left:clamp(0px,14vw,220px)}
 .li-nav a{font:800 9px/1 'Figtree',sans-serif;letter-spacing:.08em;text-transform:uppercase;color:var(--li-tinta);text-decoration:none;white-space:nowrap}
 .li-nav a:hover{color:var(--li-arena)}

@@ -143,6 +143,7 @@ a:focus-visible,summary:focus-visible{outline:3px solid var(--tono);outline-offs
 .bi-acord li{display:flex;justify-content:space-between;gap:16px;border-top:1px dashed var(--linea);padding-top:10px}
 .bi-acord b{display:block;font-weight:700}.bi-acord small{display:block;font-size:13px;opacity:.85}
 .bi-acord em{font:400 18px/1 'Instrument Serif',serif;font-style:normal;white-space:nowrap}
+.bi-acord li>p{flex:1 1 auto;min-width:0;text-align:left}
 .bi-docs{display:flex;gap:10px;flex-wrap:wrap;justify-content:center}
 .bi-hist{padding:clamp(20px,3vw,34px);text-align:center;display:grid;gap:14px;justify-items:center}
 .bi-hist figure{margin:0 0 6px;width:100%}.bi-hist img{width:100%;aspect-ratio:3/2;object-fit:cover;border-radius:4px}

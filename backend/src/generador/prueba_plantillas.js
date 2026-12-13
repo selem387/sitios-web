@@ -30,6 +30,9 @@ import { conCorreccionPlantilla, sinCorreccionPlantilla, fijarCorrecciones } fro
 import { esqueletoDe, masParecida, esNueva, UMBRAL } from './esqueleto.js';
 
 // Súbela cuando cambie algo compartido (generador general, kit, revisión) y haya que volver a probar todas.
+// Las que no pasaron antes de esta fecha se vuelven a probar al arrancar (sin repetir las que pasaron): se mueve
+// cuando cambia algo del material o de la revisión que pudo haberlas hecho fallar sin culpa de la plantilla.
+export const REPROBAR_FALLAS_DESDE = '2026-12-13T07:45:00Z';
 export const VERSION = 2; // 2: fotos de prueba sin franjas negras (13-dic-2026)
 export const TOKEN = 'pruebaplantillas';
 const DIR_OPC = path.join(path.dirname(fileURLToPath(import.meta.url)), 'opciones');
@@ -201,14 +204,14 @@ export function conFranjas(data, w, h) {
       const v = (data[k] + data[k + 1] + data[k + 2]) / 3; s += v; s2 += v * v; n++;
     }
     if (n < (bw * bh) / 8) return false;
-    const m = s / n; return m < 35 && Math.sqrt(Math.max(0, s2 / n - m * m)) < 4;
+    const m = s / n; return m < 45 && Math.sqrt(Math.max(0, s2 / n - m * m)) < 8; // más estricto que el render: el reescalado de sharp y el del navegador no dan lo mismo
   };
   const b = Math.max(2, Math.round(h * 0.03)), bw = Math.max(2, Math.round(w * 0.03));
   return (lisa(0, 0, w, b) && lisa(0, h - b, w, b)) || (lisa(0, 0, bw, h) && lisa(w - bw, 0, bw, h));
 }
 
 async function fotosDe(perfil, d) {
-  const archivo = path.join(DIR_PRUEBA(), `fotos2-${crypto.createHash('sha1').update(clavePerfil(perfil)).digest('hex').slice(0, 12)}.json`);
+  const archivo = path.join(DIR_PRUEBA(), `fotos3-${crypto.createHash('sha1').update(clavePerfil(perfil)).digest('hex').slice(0, 12)}.json`);
   const ya = JSON.parse(await fs.readFile(archivo, 'utf8').catch(() => 'null'));
   if (ya?.length) return ya;
   if (!process.env.PIXABAY_API_KEY) return [];
@@ -387,11 +390,11 @@ export const enCola = () => ({ corriendo, pendientes: cola.map((o) => o.letra) }
 /** Plantillas que hay que probar: nuevas, cambiadas o nunca probadas. Primero las que aún no están en ninguna lista. */
 export async function porProbar({ todas = false } = {}) {
   const d = await db();
-  const { rows } = await d.q(`SELECT nombre, huella, estado, (esqueleto IS NULL) AS sin_esqueleto FROM prueba_plantillas`).catch(() => ({ rows: [] }));
+  const { rows } = await d.q(`SELECT nombre, huella, estado, (esqueleto IS NULL) AS sin_esqueleto, (estado IN ('falla','repite_estructura') AND probado < $1) AS reprobar FROM prueba_plantillas`, [REPROBAR_FALLAS_DESDE]).catch(() => ({ rows: [] }));
   const por = new Map(rows.map((r) => [r.nombre, r]));
   const { GIROS } = await import('./giros/index.js');
   const enLista = new Set(Object.values(GIROS).flatMap((g) => Object.values(g.variantes).flatMap((v) => v.lista || [])));
-  const ops = OPCIONES.filter((o) => !SIN_PRUEBA.has(o.nombre) && (todas || por.get(o.nombre)?.huella !== huella(o.nombre) || ['probando', 'error', 'sin_capturas'].includes(por.get(o.nombre)?.estado) || (['pasa', 'falla'].includes(por.get(o.nombre)?.estado) && por.get(o.nombre)?.sin_esqueleto)));
+  const ops = OPCIONES.filter((o) => !SIN_PRUEBA.has(o.nombre) && (todas || por.get(o.nombre)?.huella !== huella(o.nombre) || ['probando', 'error', 'sin_capturas'].includes(por.get(o.nombre)?.estado) || (['pasa', 'falla'].includes(por.get(o.nombre)?.estado) && por.get(o.nombre)?.sin_esqueleto) || por.get(o.nombre)?.reprobar));
   return [...ops.filter((o) => !enLista.has(o.letra)), ...ops.filter((o) => enLista.has(o.letra))];
 }
 
