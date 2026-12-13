@@ -434,6 +434,7 @@ export function registerProspectosRoutes(app) {
   if (process.env.NODE_ENV !== 'test') setTimeout(async () => {
     try {
       const A = await import('./revision_auto.js');
+      try { console.log(`[revision fila] ${JSON.stringify(await A.filtrosFila())}`); } catch (e) { console.log(`[revision fila] error ${e.message}`); }
       const lote = A.loteConfigurado();
       if (lote) await A.correrLote(lote);
     } catch (err) { console.log('[revision lote] error', err.message); }
