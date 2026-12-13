@@ -124,6 +124,6 @@ test('GHL: invita a Intiviso solo con contactos y oportunidades, sin repetir', a
   assert.equal(posts[0].type, 'account');
   assert.equal(posts[0].permissions.conversationsEnabled, false);
   assert.equal(posts[0].permissions.opportunitiesEnabled, true);
-  assert.deepEqual(r.usuarios.map((u) => u.estado), ['creado', 'ya_existia']);
+  assert.deepEqual(r.usuarios.map((u) => u.estado), ['creado', 'ya_esta_en_la_subcuenta']);
   assert.ok(!JSON.stringify(r).includes('yesica@'));
 });
