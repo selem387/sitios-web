@@ -132,6 +132,7 @@ export async function iniciarRevision() {
     await tg('setWebhook', { url: `${config.publicUrl}/telegram/revision/webhook`, secret_token: SECRETO(), allowed_updates: ['message', 'callback_query'] });
     await tg('setMyDescription', { description: 'Avisos de los prospectos de Intiviso por WhatsApp. Comparte tu número para recibirlos.' }).catch(() => {});
     console.log('[revision] bot listo');
+    await encenderUnaVez().catch((e) => console.error('[revision] encender telegram', e.message));
   } catch (err) { console.error('[revision] inicio', err.message); }
 }
 
@@ -209,4 +210,28 @@ async function atenderBoton(cq, { turno }) {
   // Quita los botones del mensaje tocado para que no se toque dos veces.
   await tg('editMessageReplyMarkup', { chat_id: chat, message_id: cq.message.message_id, reply_markup: { inline_keyboard: [] } }).catch(() => {});
   return turno(chat, await pdb.porId(Number(m[1])), m[2]);
+}
+
+/**
+ * Encendido de la revisión por Telegram (13-dic-2026, Sebastián: "el envío de Telegram ya mismo y envíale la primera
+ * propuesta"). Corre una sola vez: enciende el interruptor y manda el prospecto que la operadora tiene abierto si no se le
+ * ha mandado ya por aquí. La marca en prospeccion.config evita que se repita en cada arranque.
+ */
+export async function encenderUnaVez() {
+  if (!pdb.activo()) return;
+  await migrar();
+  const A = await import('./automaticos.js');
+  await A.interruptores({ fresco: true });
+  const ya = (await pdb.q(`SELECT 1 FROM prospeccion.config WHERE clave = 'revision_telegram_inicio'`)).rows.length > 0;
+  if (ya) return;
+  await pdb.q(`INSERT INTO prospeccion.config (clave, valor) VALUES ('revision_telegram_inicio', $1) ON CONFLICT DO NOTHING`, [new Date().toISOString()]);
+  await A.cambiar('revision_telegram', true);
+  const [O, { usuarioDe }] = await Promise.all([import('./operadora.js'), import('./construir.js')]);
+  const n = await O.enRevision();
+  if (!n) { console.log('[revision] telegram encendido; sin prospecto abierto'); return; }
+  const mandado = (await pdb.q(`SELECT 1 FROM prospeccion.tg_revision WHERE negocio_id = $1 LIMIT 1`, [n.id])).rows.length > 0;
+  if (mandado) { console.log('[revision] telegram encendido; ese prospecto ya se había mandado'); return; }
+  const liga = `${String(process.env.PROSPECCION_CHAT_URL || 'https://websites.timewins.ai/chat').replace(/\/$/, '')}?c=${encodeURIComponent(usuarioDe(n.folio))}`;
+  const r = await enviarRevisionTg(n, { liga });
+  console.log(`[revision] telegram encendido; prospecto abierto ${n.folio} mandado a ${r.enviados} chats`);
 }
