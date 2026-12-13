@@ -385,7 +385,7 @@ async function correr(paralelo = 2) {
   corriendo = true;
   const trabajador = async () => {
     for (let o = cola.shift(); o; o = cola.shift()) {
-      try { const r = await probar(o); console.log(`[prueba plantillas] ${r.letra} ${r.nombre}: ${r.estado}${r.corregida ? ' (corregida)' : ''}`); } catch (err) { console.error('[prueba plantillas]', o.letra, err.message); }
+      try { const r = await probar(o); console.log(`[prueba plantillas] ${r.letra} ${r.nombre}: ${r.estado}${r.corregida ? ' (corregida)' : ''}${r.estado !== 'pasa' && r.problemas.length ? ' — ' + r.problemas.slice(0, 6).join(' | ').slice(0, 900) : ''}`); } catch (err) { console.error('[prueba plantillas]', o.letra, err.message); }
     }
   };
   await Promise.all(Array.from({ length: paralelo }, trabajador));
