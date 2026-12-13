@@ -365,6 +365,20 @@ async function hayPresupuesto() {
   } catch (err) { return { ok: false, error: err.message }; }
 }
 
+/**
+ * Si hay negocios esperando a Apify y el extractor ya lee el uso de Apify (la clave sirve), los vuelve a poner en fila
+ * en ese momento, sin esperar la hora. → cuántos.
+ */
+export async function despertarApify({ q = pdb.q, gasto = () => api('/v1/gasto') } = {}) {
+  const n = Number((await q(`SELECT count(*)::int AS n FROM prospeccion.negocios WHERE redes_estado='espera_apify'`)).rows[0]?.n || 0);
+  if (!n) return 0;
+  const g = await gasto().catch(() => null);
+  if (g?.apify_leido !== true) return 0;
+  await q(`UPDATE prospeccion.negocios SET redes_en = now() - interval '2 hours' WHERE redes_estado='espera_apify'`);
+  console.log(`[redes] Apify ya acepta la clave: ${n} negocios vuelven a la fila`);
+  return n;
+}
+
 let corriendo = false;
 let ultimo = null;
 /** Revisa un negocio (el siguiente). → resumen para el registro. */
@@ -374,6 +388,7 @@ export async function unPaso() {
   try {
     await migrar();
     await pasarBlogs().catch((err) => console.error('[redes] blog', err.message));
+    await despertarApify().catch((err) => console.error('[redes] apify', err.message));
     const n = await siguiente();
     if (!n) return { nada: true };
     const p = await hayPresupuesto();

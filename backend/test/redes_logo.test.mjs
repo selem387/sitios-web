@@ -138,3 +138,14 @@ test('pasarBlogs: lleva al sitio lo de redes y lo pendiente del chat, una vez', 
   assert.equal(guardadas[1][1].redes[0].url, 'https://instagram.com/p/1');
   assert.ok(sql.some(([s, a]) => /blog_sitio/.test(s) && a?.[1] === 55));
 });
+
+test('despertarApify: con la clave buena regresa a la fila los que esperaban; sin ella, no', async () => {
+  const { despertarApify } = await import('../src/prospectos/redes_enriquecer.js');
+  const hechas = [];
+  const q = async (s) => { hechas.push(s); return /count/.test(s) ? { rows: [{ n: 4 }] } : { rows: [] }; };
+  assert.equal(await despertarApify({ q, gasto: async () => ({ apify_leido: true }) }), 4);
+  assert.ok(hechas.some((s) => /UPDATE/.test(s)));
+  hechas.length = 0;
+  assert.equal(await despertarApify({ q, gasto: async () => ({ apify_leido: false }) }), 0);
+  assert.ok(!hechas.some((s) => /UPDATE/.test(s)));
+});
