@@ -18,6 +18,7 @@ import path from 'node:path';
 import { config } from '../config.js';
 import { pedirJSON } from '../entrevista/claude.js';
 import { DIR_PROPUESTAS } from '../generador/propuestas_html.js';
+import { conRedesEnLinea } from '../generador/iconos_redes.js';
 import { CSS_REVISION, objetivas, FALLAS_TECNICAS, textoVisible, buscarRelleno, corregirUna } from '../generador/revision_visual.js';
 import * as pdb from './db.js';
 import { letraDe, ocultas } from './rutas.js';
@@ -227,7 +228,27 @@ export async function revisarYArreglar(n, { regenerar = true, ...deps } = {}) {
  * (cambiando LOTE_ACTUAL o PROSPECCION_LOTE_REVISION="nombre:limite"). Nunca le escribe a nadie. */
 // 13-dic-2026: la muestra de 50 terminó (solo 36 propuestas hechas en la fila). Repaso de las que quedaron dudosas o
 // con error en la muestra, con la regla del logo corregida (PR 248): revisión nueva y solo corrección de estilos.
-export const LOTE_ACTUAL = { nombre: 'repaso-logo', limite: 11, de: 'muestra-50', regenerar: false };
+// 13-dic-2026 (2): regla nueva de Sebastián, iconos de redes en un solo renglón. Se agrega el estilo a las propuestas ya
+// hechas (redesEnLineaEnArchivos) y se vuelven a revisar todas con capturas nuevas, solo corrigiendo estilos.
+export const LOTE_ACTUAL = { nombre: 'repaso-redes', limite: 40, regenerar: false, fresca: true };
+
+/** Agrega a las propuestas ya guardadas el estilo de iconos de redes en un solo renglón. Devuelve cuántas cambió. */
+export async function redesEnLineaEnArchivos(dir = DIR_PROPUESTAS) {
+  let cambiadas = 0;
+  const recorrer = async (d) => {
+    for (const e of await fs.readdir(d, { withFileTypes: true }).catch(() => [])) {
+      const p = path.join(d, e.name);
+      if (e.isDirectory()) await recorrer(p);
+      else if (e.name.endsWith('.html')) {
+        const html = await fs.readFile(p, 'utf8');
+        const nuevo = conRedesEnLinea(html);
+        if (nuevo !== html) { await fs.writeFile(p, nuevo); cambiadas++; }
+      }
+    }
+  };
+  await recorrer(dir);
+  return cambiadas;
+}
 export function loteConfigurado() {
   const v = process.env.PROSPECCION_LOTE_REVISION;
   if (v === '0') return null;
@@ -305,7 +326,7 @@ export async function resumenLote(nombre) {
 
 let loteCorriendo = null;
 /** Corre (o sigue) un lote: revisa, corrige y regenera 3 prospectos a la vez (PROSPECCION_LOTE_PARALELO). Registra cada uno en el log. */
-export function correrLote({ nombre, limite, de = null, regenerar = true }, { paralelo = Math.max(1, Number(process.env.PROSPECCION_LOTE_PARALELO || 3)) } = {}) {
+export function correrLote({ nombre, limite, de = null, regenerar = true, fresca = false }, { paralelo = Math.max(1, Number(process.env.PROSPECCION_LOTE_PARALELO || 3)) } = {}) {
   if (loteCorriendo) return loteCorriendo;
   loteCorriendo = (async () => {
     await migrarLote();
@@ -313,7 +334,7 @@ export function correrLote({ nombre, limite, de = null, regenerar = true }, { pa
     const uno = async (n) => {
       const t0 = Date.now();
       try {
-        const { inicial, final, metodo } = await revisarYArreglar(n, de ? { regenerar, reusar: false } : { regenerar });
+        const { inicial, final, metodo } = await revisarYArreglar(n, de || fresca ? { regenerar, reusar: false } : { regenerar });
         await pdb.q(`INSERT INTO prospeccion.revision_lote (nombre, negocio_id, folio, inicial, inicial_buenas, inicial_total, motivos, reglas, metodo, final, final_buenas, final_total, ms)
           VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13) ON CONFLICT DO NOTHING`,
         [nombre, n.id, n.folio, inicial.veredicto, inicial.buenas, inicial.total, JSON.stringify(inicial.motivos || []), JSON.stringify(conteoReglas(inicial)), metodo, final.veredicto, final.buenas, final.total, Date.now() - t0]);

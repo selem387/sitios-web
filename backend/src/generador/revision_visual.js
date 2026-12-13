@@ -88,6 +88,7 @@ Juzga solo:
 - Que el logo no se vea cortado (letras o lema recortados) ni repetido en la misma pantalla.
 - CELULAR PRIMERO: el celular es la pantalla donde casi todos los clientes van a ver la página; júzgala primero y con más peso que la de computadora. En la captura de celular es falla clara: texto o botones que usan solo una parte del ancho y dejan un hueco en blanco al lado, una foto chica arrinconada a un lado o empujada abajo del texto, botones pegados, encimados o en escalera, una portada donde el producto o la foto principal casi no se ve.
 - Barra de navegación (arriba): solo lleva el logo y el menú. Si en la barra se ve una foto (un platillo, un producto, una persona, un local) o un recorte con varias cosas juntas (logo más foto más texto suelto), pon barra_con_foto=true.
+- Iconos de redes: van todos en un solo renglón; si en la captura se parten en dos renglones, es falla. Si el negocio no tiene redes, no es falla.
 - Proporción: que el tamaño de los textos se vea proporcionado al ancho de la página (ni titulares diminutos en una pantalla ancha ni descripciones apenas legibles).
 - Primera pantalla (sin bajar, en celular y en computadora): se ve el nombre del negocio y a qué se dedica. El botón flotante de WhatsApp está oculto a propósito en estas capturas: su ausencia no es falla.
 - Tipografía: máximo dos familias de letra en toda la página.
@@ -132,7 +133,7 @@ async function revisarUna(o, caps, { refCaptura, pedido, fuentes }) {
 // sale de la pantalla, botones cortados, fotos con franjas negras y letras que no cargan.
 // 7-dic-2026 (caso La Tranquera): botones encimados, texto a media columna en celular y fotos en la barra de
 // navegación también son fallas que ninguna opción puede llevar, plantillas incluidas (candado de calidad del 5-dic-2026).
-export const FALLAS_TECNICAS = /^((computadora|celular): )?(foto rota|foto deformada|desborde horizontal|botón cortado|foto con franjas negras|la letra .* no cargó|botones encimados|en celular el texto de la sección|la barra de navegación|texto cortado|título desproporcionado|el logo( de la barra)? (trae \d+ piezas|se ve diminuto))/;
+export const FALLAS_TECNICAS = /^((computadora|celular): )?(foto rota|foto deformada|desborde horizontal|botón cortado|foto con franjas negras|la letra .* no cargó|botones encimados|en celular el texto de la sección|la barra de navegación|texto cortado|título desproporcionado|el logo( de la barra)? (trae \d+ piezas|se ve diminuto)|iconos de redes en dos renglones)/;
 export const BARRA_CON_FOTO = 'la barra de navegación muestra una foto o un recorte que no es solo el logo';
 export const esPlantilla = (letra) => !!porLetra(letra)?.modelo;
 export const fallasQueAplican = (letra, problemas) => (esPlantilla(letra) ? (problemas || []).filter((p) => FALLAS_TECNICAS.test(p)) : problemas);

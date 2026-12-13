@@ -435,6 +435,7 @@ export function registerProspectosRoutes(app) {
     try {
       const A = await import('./revision_auto.js');
       try { console.log(`[revision fila] ${JSON.stringify(await A.filtrosFila())}`); } catch (e) { console.log(`[revision fila] error ${e.message}`); }
+      try { console.log(`[revision lote] iconos de redes en un renglón: ${await A.redesEnLineaEnArchivos()} archivos de propuestas actualizados`); } catch (e) { console.log(`[revision lote] redes en línea error ${e.message}`); }
       const lote = A.loteConfigurado();
       if (lote) await A.correrLote(lote);
     } catch (err) { console.log('[revision lote] error', err.message); }

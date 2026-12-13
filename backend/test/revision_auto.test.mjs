@@ -99,3 +99,16 @@ test('el "Ejemplo ilustrativo" del generador (falta el dato) no cuenta como rell
   assert.deepEqual(buscarRelleno('<p>Ejemplo ilustrativo: aquí va la descripción de tu platillo.</p>'), []);
   assert.ok(buscarRelleno('<p>Aquí va la descripción del servicio</p>').length);
 });
+
+test('iconos de redes en un renglón: se agrega el estilo una sola vez a las propuestas guardadas', async () => {
+  const fs = await import('node:fs/promises'); const os = await import('node:os'); const path = await import('node:path');
+  const { redesEnLineaEnArchivos } = await import('../src/prospectos/revision_auto.js');
+  const { enlacesRedes } = await import('../src/generador/iconos_redes.js');
+  const dir = await fs.mkdtemp(path.join(os.tmpdir(), 'redes-'));
+  await fs.mkdir(path.join(dir, 'tok'));
+  await fs.writeFile(path.join(dir, 'tok', 'A.html'), `<html><head></head><body><p class="rs">${enlacesRedes([])}</p></body></html>`);
+  await fs.writeFile(path.join(dir, 'tok', 'B.html'), '<html><head></head><body>sin redes</body></html>');
+  assert.equal(await redesEnLineaEnArchivos(dir), 1);
+  assert.equal(await redesEnLineaEnArchivos(dir), 0);
+  assert.match(await fs.readFile(path.join(dir, 'tok', 'A.html'), 'utf8'), /id="redes-linea"[\s\S]*flex-wrap:nowrap/);
+});
