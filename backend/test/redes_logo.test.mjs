@@ -124,3 +124,17 @@ test('sin acceso a Apify no se da por revisado', async () => {
   const r = await enriquecer(n, { ligasWeb: async () => ({}), extraerFn: async () => ({ id: 'z', resultado: { negocio: { nombre: 'Pizza' }, contacto: {}, avisos: ['Apify x 401: authentication token is not valid'] } }) });
   assert.equal(r.estado, 'espera_apify');
 });
+
+test('pasarBlogs: lleva al sitio lo de redes y lo pendiente del chat, una vez', async () => {
+  const { pasarBlogs, entradasPendientes } = await import('../src/prospectos/redes_enriquecer.js');
+  const pend = [{ titulo: 'Nuevo pastel', texto: 'Ya tenemos pastel de tres leches.', imagen: 'https://x/a.jpg', permalink: 'https://instagram.com/p/1', fuente: 'instagram' }, { titulo: '', texto: 'nada' }];
+  assert.equal(entradasPendientes(pend).length, 1);
+  const sql = [];
+  const q = async (s, a) => { sql.push([s, a]); return /SELECT id, folio/.test(s) ? { rows: [{ id: 7, folio: 'abc', redes_datos: { blog: [{ origen: 'redes', origen_id: 'facebook:1', titulo: 'T', texto: 'x' }] }, blog_pendiente: pend }] } : { rows: [] }; };
+  let guardadas;
+  const n = await pasarBlogs({ q, sitioDe: async () => 55, guardar: async (sitio, e) => { guardadas = [sitio, e]; return e.length; } });
+  assert.equal(n, 2);
+  assert.equal(guardadas[0], 55);
+  assert.equal(guardadas[1][1].redes[0].url, 'https://instagram.com/p/1');
+  assert.ok(sql.some(([s, a]) => /blog_sitio/.test(s) && a?.[1] === 55));
+});

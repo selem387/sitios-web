@@ -315,16 +315,38 @@ export async function enriquecer(n, deps = {}) {
 }
 
 /** Las entradas de blog de redes pasan al blog del sitio cuando el negocio ya tiene sitio en vivo. → cuántas nuevas. */
+/** Entradas que logo_propuestas.blogDeRedes dejó en negocios.blog_pendiente, al formato del blog del sitio. */
+export function entradasPendientes(lista) {
+  const out = [];
+  for (const [k, e] of (Array.isArray(lista) ? lista : []).entries()) {
+    const texto = String(e?.texto || '').trim();
+    const titulo = String(e?.titulo || '').trim();
+    if (!texto || !titulo) continue;
+    const origenId = `pendiente:${e.permalink || k}`;
+    out.push({ origen: 'redes', origen_id: origenId, titulo, slug: slugDe(titulo, origenId), texto, publicada: e.publicada || new Date().toISOString(),
+      imagenes: /^https:\/\//.test(String(e.imagen || '')) ? [e.imagen] : [], videos: [],
+      redes: /^https:\/\//.test(String(e.permalink || '')) ? [{ red: e.fuente || 'instagram', url: e.permalink }] : [] });
+  }
+  return out;
+}
+
+/**
+ * Cuando el negocio ya tiene sitio en vivo (compró), pasa a su blog lo que se armó de sus redes: lo de este proceso
+ * (redes_datos.blog) y lo que dejó el chat de revisión (blog_pendiente). Una sola vez por negocio.
+ */
 export async function pasarBlogs({ q = pdb.q, guardar = guardarEntradas, sitioDe = sitioVivoDe } = {}) {
-  const rs = (await q(`SELECT id, folio, entrevista_id, dominio_elegido, redes_datos FROM prospeccion.negocios
-    WHERE redes_estado='listo' AND jsonb_array_length(COALESCE(redes_datos->'blog','[]'::jsonb)) > 0 AND (redes_datos->>'blog_sitio') IS NULL LIMIT 50`)).rows;
+  await q(`ALTER TABLE prospeccion.negocios ADD COLUMN IF NOT EXISTS blog_pendiente jsonb`).catch(() => {});
+  const rs = (await q(`SELECT id, folio, entrevista_id, dominio_elegido, redes_datos, blog_pendiente FROM prospeccion.negocios
+    WHERE (jsonb_array_length(COALESCE(redes_datos->'blog','[]'::jsonb)) > 0 OR jsonb_array_length(COALESCE(blog_pendiente,'[]'::jsonb)) > 0)
+      AND (redes_datos->>'blog_sitio') IS NULL LIMIT 50`)).rows;
   let nuevas = 0;
   for (const n of rs) {
     const sitio = await sitioDe(n).catch(() => null);
     if (!sitio) continue;
-    nuevas += await guardar(sitio, n.redes_datos.blog);
-    await q(`UPDATE prospeccion.negocios SET redes_datos = redes_datos || jsonb_build_object('blog_sitio', $2::int) WHERE id=$1`, [n.id, sitio]);
-    console.log(`[redes] blog ${n.folio} → sitio ${sitio}`);
+    const entradas = [...(n.redes_datos?.blog || []), ...entradasPendientes(n.blog_pendiente)];
+    nuevas += await guardar(sitio, entradas);
+    await q(`UPDATE prospeccion.negocios SET redes_datos = COALESCE(redes_datos,'{}'::jsonb) || jsonb_build_object('blog_sitio', $2::int) WHERE id=$1`, [n.id, sitio]);
+    console.log(`[redes] blog ${n.folio} → sitio ${sitio} (${entradas.length} entradas)`);
   }
   return nuevas;
 }
