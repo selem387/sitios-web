@@ -164,7 +164,7 @@ export function textoRevisionTg(n, { liga, dom = DOMINIOS()[0], rev = null } = {
   return [
     `Nuevo prospecto para revisar: ${n.nombre}${datos ? `\n${datos}` : ''}${auto}`,
     `Propuestas:\n${ops.map((o, i) => `${i + 1}. ${o.nombre || `Propuesta ${i + 1}`}: https://${dom}/p/${n.folio}/${i + 1}`).join('\n')}`,
-    `Para pedir cambios, contesta (Responder) este mensaje con lo que quieras, por ejemplo "en la 2 cambia el título" u "oculta la 4". Cuando estén bien, toca Generar WhatsApp.${liga ? `\n\nTambién puedes revisarlo en el chat: ${liga}` : ''}`,
+    `Para pedir cambios, contesta (Responder) este mensaje con lo que quieras, por ejemplo "en la 2 cambia el título" u "oculta la 4". Califica cada una del 1 al 10 contestando, por ejemplo, "1: 8, 2: 5, 3: 9"; el negocio las verá de la mejor a la peor. Cuando estén bien, toca Generar WhatsApp.${liga ? `\n\nTambién puedes revisarlo en el chat: ${liga}` : ''}`,
   ].join('\n\n').slice(0, 3900);
 }
 
