@@ -156,7 +156,7 @@ j=d.createElement(s),dl=l!='dataLayer'?'&l='+l:'';j.async=true;j.src=
       <p><a href="{SAME_AS[0]}" rel="noopener">LinkedIn</a><br><a href="{SAME_AS[2]}" rel="noopener">Instagram</a><br><a href="{SAME_AS[1]}" rel="noopener">Facebook</a><br><a href="{SAME_AS[3]}" rel="noopener">YouTube</a></p>
     </div>
   </div>
-  <div class="wrap legal"><span>© {datetime.date.today().year} Lemoss</span><a href="/privacidad/">Aviso de privacidad</a><a href="/terminos/">Términos y condiciones</a></div>
+  <div class="wrap legal"><span>© {datetime.date.today().year} Lemoss</span><a href="/privacidad/">Aviso de privacidad</a><a href="/terminos/">Términos y condiciones</a><a href="/eliminacion-de-datos/">Eliminación de datos</a></div>
 </footer>
 <script>{JS_MEDICION}</script>
 <script>{JS_ROT}</script>
@@ -906,7 +906,7 @@ def legal(nombre, src, path, title, desc):
     raw = (ROOT / "legal" / src).read_text()
     cuerpo = raw.split("<main>", 1)[1].split("</main>", 1)[0]
     cuerpo = cuerpo.replace('<a class="back" href="https://lemoss.co/">← Volver a lemoss.co</a>', "")
-    cuerpo = cuerpo.replace("https://lemoss.co/privacidad", "/privacidad/").replace("https://lemoss.co/terminos", "/terminos/")
+    cuerpo = cuerpo.replace("https://lemoss.co/privacidad", "/privacidad/").replace("https://lemoss.co/terminos", "/terminos/").replace("https://lemoss.co/eliminacion-de-datos", "/eliminacion-de-datos/")
     body = f'<section class="sec art"><div class="wrap estrecho">{cuerpo}</div></section>'
     return layout(path, title, desc, body, [ORG, migas((nombre, path))])
 
@@ -984,6 +984,7 @@ def main():
         "sobre/index.html": sobre(),
         "blog/index.html": blog_index(),
         "privacidad/index.html": legal("Aviso de privacidad", "privacidad.html", "/privacidad/", "Aviso de privacidad | Lemoss", "Qué datos recaba Lemoss, para qué los usa, cómo protege las cuentas conectadas al Publicador Lemoss y cómo ejercer tus derechos ARCO."),
+        "eliminacion-de-datos/index.html": legal("Eliminación de datos de usuario", "eliminacion-de-datos.html", "/eliminacion-de-datos/", "Eliminación de datos de usuario | Lemoss", "Cómo pedir que Lemoss borre los datos de las cuentas de Facebook, Instagram y otras redes conectadas a sus herramientas, y cómo quitar el acceso de la app IAprop Pauta."),
         "terminos/index.html": legal("Términos y condiciones", "terminos.html", "/terminos/", "Términos y condiciones | Lemoss", "Términos de uso del sitio lemoss.co, de los servicios de consultoría de Lemoss y de la herramienta Publicador Lemoss."),
         "404.html": no_encontrada(),
     }
@@ -993,7 +994,7 @@ def main():
         p = DIST / ruta
         p.parent.mkdir(parents=True, exist_ok=True)
         p.write_text(contenido)
-    urls = ["/", "/servicios/", "/casos/", "/autodiagnostico/", "/sobre/", "/blog/", "/privacidad/", "/terminos/"] + [f"/blog/{a['slug']}/" for a in ARTICULOS]
+    urls = ["/", "/servicios/", "/casos/", "/autodiagnostico/", "/sobre/", "/blog/", "/privacidad/", "/terminos/", "/eliminacion-de-datos/"] + [f"/blog/{a['slug']}/" for a in ARTICULOS]
     (DIST / "sitemap.xml").write_text('<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n' + "".join(f"  <url><loc>{SITE}{u}</loc><lastmod>{HOY}</lastmod></url>\n" for u in urls) + "</urlset>\n")
     (DIST / "robots.txt").write_text(f"User-agent: *\nAllow: /\n\nSitemap: {SITE}/sitemap.xml\n")
     (DIST / "llms.txt").write_text(llms())
