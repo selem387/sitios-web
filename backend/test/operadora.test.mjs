@@ -107,3 +107,15 @@ test('mensaje entrante de YCloud (directo o reenviado por n8n) y plantilla con s
   assert.equal(c.to, '+529991234567');
   assert.deepEqual(c.template.components[0].parameters.map((x) => x.text), ['La Trankera', 'Jessica', 'https://timewins.site/p/ab12cd']);
 });
+
+test('correo de revisión: explica puntaje 1–10, los 3 mejores con "Ver 3 diseños más" y la nota del reenvío', async () => {
+  const O = await import('../src/prospectos/operadora.js');
+  const n = { folio: 'wykczb', nombre: 'Café La Habana', opciones: [{}, {}, {}, {}] };
+  const { html } = O.correoRevision(n, { operadora: 'Jessica', liga: 'https://websites.timewins.ai/chat?c=x', nota: O.REENVIO_CORREO_FLUJO.nota });
+  assert.ok(html.includes('del 1 al 10'));
+  assert.ok(html.includes('3 mejor calificadas'));
+  assert.ok(html.includes('Ver 3 diseños más'));
+  assert.ok(html.includes('Te lo mando otra vez'));
+  assert.ok(!O.correoRevision(n, { operadora: 'Jessica', liga: 'x' }).html.includes('Te lo mando otra vez'));
+  assert.equal(O.REENVIO_CORREO_FLUJO.folio, 'wykczb');
+});
