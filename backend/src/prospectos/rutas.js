@@ -411,6 +411,7 @@ export function registerProspectosRoutes(app) {
   if (process.env.NODE_ENV !== 'test') setTimeout(() => import('./stripe_config.js').then((m) => m.configurarStripe()).catch((e) => console.error('[stripe]', e.message)), 25000).unref?.();
   if (process.env.NODE_ENV !== 'test') setTimeout(() => import('./bienvenida.js').then((m) => m.probarPublicador()).then((r) => console.log('[publicador] prueba', JSON.stringify(r))).catch((e) => console.error('[publicador] prueba', e.message)), 40000).unref?.();
   import('./telegram_revision.js').then((m) => m.iniciarRevision()).catch((e) => console.error('[revision]', e.message));
+  if (process.env.NODE_ENV !== 'test') import('./operadora.js').then((m) => m.reenviarCorreoFlujoUnaVez()).catch((e) => console.error('[operadora] reenvío correo flujo', e.message));
   // Revisión por operadora (11-dic-2026): manda el correo del siguiente prospecto (o el primero).
   app.post('/prospectos/v1/operadora/siguiente', async (c) => {
     if (!llave(c)) return c.json({ error: 'no' }, 401);

@@ -55,7 +55,7 @@ async function candidatos(limite = 2, { sinDudosas = false } = {}) {
 
 /** Primer mensaje de la sesión de revisión: las propuestas con sus ligas y qué puede hacer la operadora. */
 export function mensajeRevision(n, opciones, dom) {
-  return `Propuestas para *${n.nombre}* (folio ${n.folio}), hechas con sus fotos de Google Maps y sus redes:\n\n${opciones.map((o, i) => `*Propuesta ${i + 1}* · ${o.nombre}\nhttps://${dom}/p/${n.folio}/${i + 1}`).join('\n\n')}\n\nPídeme cualquier cambio en cualquiera de ellas (textos, colores, fotos, acomodo) o que oculte las que no te gusten; el prospecto solo verá las que queden. Califica cada una del 1 al 10 (por ejemplo *1: 8, 2: 5*) y el negocio las verá de la mejor a la peor. Cuando todo esté bien, dime *generar WhatsApp*. Si este negocio no vale la pena, dime *descartar* y el motivo.`;
+  return `Propuestas para *${n.nombre}* (folio ${n.folio}), hechas con sus fotos de Google Maps y sus redes:\n\n${opciones.map((o, i) => `*Propuesta ${i + 1}* · ${o.nombre}\nhttps://${dom}/p/${n.folio}/${i + 1}`).join('\n\n')}\n\nPídeme cualquier cambio en cualquiera de ellas (textos, colores, fotos, acomodo) o que oculte las que no te gusten; el prospecto solo verá las que queden. Califica cada una del 1 al 10 (por ejemplo *1: 8, 2: 5*): el negocio verá primero las 3 mejor calificadas y un botón *Ver 3 diseños más* para las demás. Cuando todo esté bien, dime *generar WhatsApp*. Si este negocio no vale la pena, dime *descartar* y el motivo.`;
 }
 
 const corriendo = new Map(); // id → promesa de regeneración en este proceso
@@ -92,7 +92,7 @@ export async function adelantarSiguiente() {
   return sig?.folio || null;
 }
 
-export function correoRevision(n, { operadora, liga, revision = null, bloque = null }) {
+export function correoRevision(n, { operadora, liga, revision = null, bloque = null, nota = '' }) {
   const ig = n.redes?.instagram && typeof n.redes.instagram === 'object' ? n.redes.instagram : null;
   const fb = n.redes?.facebook && typeof n.redes.facebook === 'object' ? n.redes.facebook : null;
   const fila = (k, v) => (v ? `<tr><td style="padding:7px 12px 7px 0;color:#666;vertical-align:top;width:34%">${esc(k)}</td><td style="padding:7px 0">${v}</td></tr>` : '');
@@ -102,7 +102,8 @@ export function correoRevision(n, { operadora, liga, revision = null, bloque = n
   const asunto = `Revisar propuestas: ${n.nombre}`;
   const html = `<div style="font-family:Arial,Helvetica,sans-serif;font-size:15px;line-height:1.55;color:#222;max-width:600px">
 <p>Hola, ${esc(operadora)}:</p>
-<p>Ya están listas las <b>${ops} propuestas</b> de página web para <b>${esc(n.nombre)}</b>. Revísalas en el chat: ahí puedes pedir cambios, ocultar las que no te gusten y calificar cada una del 1 al 10 (el negocio las verá de la mejor a la peor), y al final generar el WhatsApp para el negocio.</p>
+${nota ? `<p style="background:#FFF7E0;border-radius:8px;padding:10px 12px">${esc(nota)}</p>` : ''}<p>Ya están listas las <b>${ops} propuestas</b> de página web para <b>${esc(n.nombre)}</b>. Revísalas en el chat: ahí puedes pedir cambios, ocultar las que no te gusten y calificar cada una del 1 al 10 (por ejemplo "1: 8, 2: 5, 3: 9"), y al final generar el WhatsApp para el negocio.</p>
+<p>El negocio verá primero las <b>3 mejor calificadas</b> y un botón <b>"Ver 3 diseños más"</b> para las demás.</p>
 ${bloque ? bloque(revision) : ''}
 <p style="margin:22px 0"><a href="${esc(liga)}" style="background:#1F5E4B;color:#fff;padding:12px 20px;border-radius:10px;text-decoration:none;font-weight:bold">Abrir la sesión de ${esc(n.nombre)}</a></p>
 <table style="width:100%;border-collapse:collapse;border-top:1px solid #eee">
@@ -208,4 +209,27 @@ export function programarAuto() {
       if (r.aprobados?.length) console.log('[operadora] aprobados solos', r.aprobados.join(','));
     } catch (err) { console.error('[operadora] auto', err.message); }
   }, { timezone: 'America/Merida' })).catch((e) => console.error('[operadora] cron auto', e.message));
+}
+
+/**
+ * Reenvío por correo con el flujo nuevo (13-dic-2026, Sebastián: "Le puedes volver a enviar la propuesta a Yesica con
+ * las nuevas modificaciones en el flujo?" y "Y por correo?"). Una sola vez: manda otra vez a la operadora el correo de
+ * Café La Habana (wykczb) con la nota de los cambios. Nada al negocio. La marca en prospeccion.config evita repetirlo.
+ */
+export const REENVIO_CORREO_FLUJO = { clave: 'revision_correo_reenvio_flujo_13dic', folio: 'wykczb',
+  nota: 'Te lo mando otra vez con dos cambios: ahora puedes calificar cada diseño del 1 al 10, y el negocio verá primero los 3 mejor calificados, con un botón para ver 3 más.' };
+export async function reenviarCorreoFlujoUnaVez(correo = CORREO_OPERADORA()) {
+  if (!pdb.activo()) return;
+  await migrarOperadora();
+  const R = REENVIO_CORREO_FLUJO;
+  if ((await pdb.q(`SELECT 1 FROM prospeccion.config WHERE clave = $1`, [R.clave])).rows.length) return;
+  const n = await pdb.porFolio(R.folio);
+  if (!n) { console.log(`[operadora] reenvío correo flujo: no encontré ${R.folio}`); return; }
+  await pdb.q(`INSERT INTO prospeccion.config (clave, valor) VALUES ($1, $2) ON CONFLICT DO NOTHING`, [R.clave, new Date().toISOString()]);
+  const A = await auto();
+  const liga = `${CHAT_URL()}?c=${encodeURIComponent(usuarioDe(n.folio))}`;
+  const rev = (await pdb.q(`SELECT * FROM prospeccion.revision_auto WHERE negocio_id = $1 AND NOT prueba ORDER BY creado DESC LIMIT 1`, [n.id]).catch(() => ({ rows: [] }))).rows[0] || null;
+  const { asunto, html } = correoRevision(n, { operadora: nombreOperadora(correo), liga, revision: rev, bloque: A.bloqueCorreo, nota: R.nota });
+  await mandarCorreo(correo, asunto, html);
+  console.log(`[operadora] reenvío correo flujo ${n.folio} (${n.nombre}) a ${correo}`);
 }
