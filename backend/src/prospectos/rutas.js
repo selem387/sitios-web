@@ -409,6 +409,7 @@ export function registerProspectosRoutes(app) {
   });
   import('./seguimiento.js').then((m) => m.programarSeguimiento()).catch((e) => console.error('[seguimiento] cron', e.message));
   if (process.env.NODE_ENV !== 'test') setTimeout(() => import('./stripe_config.js').then((m) => m.configurarStripe()).catch((e) => console.error('[stripe]', e.message)), 25000).unref?.();
+  if (process.env.NODE_ENV !== 'test') setTimeout(() => import('./automaticos.js').then((m) => m.encenderBienvenidaUnaVez()).then((r) => console.log('[automaticos] interruptores', JSON.stringify(r))).catch((e) => console.error('[automaticos] encender bienvenida', e.message)), 30000).unref?.();
   if (process.env.NODE_ENV !== 'test') setTimeout(() => import('./bienvenida.js').then((m) => m.probarPublicador()).then((r) => console.log('[publicador] prueba', JSON.stringify(r))).catch((e) => console.error('[publicador] prueba', e.message)), 40000).unref?.();
   import('./telegram_revision.js').then((m) => m.iniciarRevision()).catch((e) => console.error('[revision]', e.message));
   if (process.env.NODE_ENV !== 'test') import('./operadora.js').then((m) => m.reenviarCorreoFlujoUnaVez()).catch((e) => console.error('[operadora] reenvío correo flujo', e.message));

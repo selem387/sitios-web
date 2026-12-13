@@ -167,3 +167,22 @@ test('prueba del publicador: 400 = clave aceptada, webhook 401 = responde, sin m
   assert.ok(!JSON.stringify(r).includes('svc-secreta'));
   delete process.env.PUBLICADOR_SERVICIO_CLAVE;
 });
+
+test('encender la bienvenida una sola vez: la segunda vez respeta si se apagó a mano y no toca el seguimiento', async () => {
+  const A = await import('../src/prospectos/automaticos.js');
+  const filas = new Map();
+  const q = async (sql, p = []) => {
+    if (/^CREATE/.test(sql)) return { rows: [] };
+    if (/SELECT 1 FROM prospeccion.config WHERE clave = 'bienvenida_inicio'/.test(sql)) return { rows: filas.has('bienvenida_inicio') ? [{}] : [] };
+    if (/INSERT INTO prospeccion.config \(clave, valor\) VALUES \('bienvenida_inicio'/.test(sql)) { if (!filas.has('bienvenida_inicio')) filas.set('bienvenida_inicio', p[0]); return { rows: [] }; }
+    if (/INSERT INTO prospeccion.config/.test(sql)) { filas.set(p[0], p[1]); return { rows: [] }; }
+    if (/SELECT clave, valor FROM prospeccion.config/.test(sql)) return { rows: [...filas].filter(([k]) => p[0].includes(k)).map(([clave, valor]) => ({ clave, valor })) };
+    return { rows: [] };
+  };
+  const r1 = await A.encenderBienvenidaUnaVez({ q });
+  assert.equal(r1.bienvenida, true);
+  assert.equal(r1.seguimiento, false);
+  await A.cambiar('bienvenida', false, { q });
+  const r2 = await A.encenderBienvenidaUnaVez({ q });
+  assert.equal(r2.bienvenida, false);
+});
