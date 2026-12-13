@@ -459,6 +459,25 @@ export function registerProspectosRoutes(app) {
     const { listarPedidos } = await import('./pedidos.js');
     return c.json({ pedidos: await listarPedidos({ dias: c.req.query('dias'), limite: c.req.query('limite') }) });
   });
+  // Reglas candidatas desde los pedidos de la operadora (13-dic-2026). Evaluar clasifica y agrupa; decidir solo cambia
+  // el estado (aprobada/rechazada): nada entra al generador sin programarse y probarse aparte. Todo pide la llave.
+  app.get('/prospectos/v1/reglas', async (c) => {
+    if (!llave(c)) return c.json({ error: 'no' }, 401);
+    const R = await import('./reglas_candidatas.js');
+    return c.json(await R.listarReglas({ estado: c.req.query('estado') || null }));
+  });
+  app.post('/prospectos/v1/reglas/evaluar', async (c) => {
+    if (!llave(c)) return c.json({ error: 'no' }, 401);
+    const R = await import('./reglas_candidatas.js');
+    return c.json(await R.evaluar());
+  });
+  app.post('/prospectos/v1/reglas/:id', async (c) => {
+    if (!llave(c)) return c.json({ error: 'no' }, 401);
+    const R = await import('./reglas_candidatas.js');
+    const b = await c.req.json().catch(() => ({}));
+    return c.json(await R.decidirRegla(c.req.param('id'), { estado: b.estado, nota: b.nota }));
+  });
+  import('./reglas_candidatas.js').then((R) => R.iniciarEvaluacion()).catch((e) => console.error('[reglas] inicio', e.message));
   app.post('/prospectos/v1/avisar-revision', async (c) => {
     if (!llave(c)) return c.json({ error: 'no' }, 401);
     const { avisarRevision } = await import('./correos.js');
