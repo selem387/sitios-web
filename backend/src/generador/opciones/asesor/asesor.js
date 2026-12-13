@@ -181,7 +181,7 @@ body.l-asesor .as-barra .in{display:flex;align-items:center;gap:clamp(14px,2vw,2
 .as-logo{text-decoration:none;margin-right:auto;min-width:0}
 .as-marca{display:flex;flex-direction:column;line-height:1;color:var(--as-azul)}
 .as-marca b{display:block;font:600 clamp(17px,1.6vw,21px)/1.12 'Poppins',sans-serif;letter-spacing:.02em;text-transform:uppercase;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-.as-marca .logo{height:44px;width:auto}
+.as-marca .logo{height:44px;width:auto;align-self:flex-start}
 body.l-asesor .as-nav{display:flex;gap:clamp(14px,1.8vw,24px)}
 .as-nav a{font:400 13px/1 'Poppins',sans-serif;color:var(--as-tinta);text-decoration:none;white-space:nowrap}
 .as-nav a:hover{color:var(--as-azul)}

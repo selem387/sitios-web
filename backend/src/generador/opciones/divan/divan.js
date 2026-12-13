@@ -176,7 +176,7 @@ body.l-divan .dv-barra .in{display:flex;align-items:center;justify-content:space
 .dv-marca{display:flex;flex-direction:column;min-width:0;max-width:100%}
 .dv-marca b{font:700 15px/1.15 'Libre Caslon Text',Georgia,serif;letter-spacing:-.01em;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .dv-marca small{font:400 8.5px/1.2 'Inter Tight',sans-serif;color:var(--dv-gris);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-.dv-marca .logo{height:38px;width:auto}
+.dv-marca .logo{height:38px;width:auto;align-self:flex-start}
 .dv-acc{display:flex;align-items:center;gap:14px;flex:0 0 auto}
 .dv-barra-b{min-height:34px;padding:6px 14px;font-size:13px}
 body.l-divan .dv-menu{position:relative;border:0;padding:0;margin:0;background:none;box-shadow:none;border-radius:0}

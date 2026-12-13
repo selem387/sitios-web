@@ -171,7 +171,7 @@ body.l-silueta .sl-barra .in{display:flex;align-items:center;justify-content:spa
 .sl-barra.ver-logo .sl-logo{opacity:1;visibility:visible}
 .sl-marca{display:flex;flex-direction:column;min-width:0;max-width:100%;font:400 19px/1.18 'Raleway',sans-serif;letter-spacing:.02em;text-transform:uppercase;color:var(--sl-negro)}
 .sl-marca>span{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-.sl-marca .logo{height:40px;width:auto}
+.sl-marca .logo{height:40px;width:auto;align-self:flex-start}
 body.l-silueta .sl-nav{display:flex;align-items:center;gap:clamp(12px,1.5vw,22px);flex:0 1 auto;min-width:0}
 .sl-nav a:not(.sl-boton){font:400 11px/1.2 'Raleway',sans-serif;letter-spacing:.04em;text-transform:uppercase;color:#666666;text-decoration:none;white-space:nowrap}
 .sl-nav a:not(.sl-boton):hover{color:var(--sl-azul)}
@@ -192,7 +192,7 @@ body.l-silueta .sl-barra .sl-panel{position:fixed;left:0;right:0;top:60px;paddin
 .sl-caja{position:absolute;left:0;top:clamp(24px,3vw,44px);z-index:2;background:#FFFFFF;padding:16px 18px;text-decoration:none;max-width:min(320px,calc(100% - 32px))}
 .sl-caja .sl-marca{font-size:clamp(16px,1.3vw,19px)}
 .sl-caja .sl-marca>span{white-space:normal}
-.sl-caja .sl-marca .logo{height:64px}
+.sl-caja .sl-marca .logo{height:64px;width:auto;align-self:flex-start}
 .sl-hero-txt{position:absolute;left:50%;top:50%;transform:translateY(-58%);width:min(42%,560px);z-index:1}
 body.l-silueta .sl-hero h1{font-size:clamp(40px,4.2vw,62px);line-height:1.08;margin:0 0 28px;max-width:9em;color:var(--sl-negro);letter-spacing:-.01em}
 /* texto centrado */
