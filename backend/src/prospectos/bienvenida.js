@@ -179,6 +179,13 @@ export async function probarPublicador({ fetchFn = fetch } = {}) {
       const x = await fetchFn(`${config.publicadorUrl}/v1/servicio/conexiones/meta/liga`, { method: 'POST', headers: { 'x-servicio': CLAVE_SERVICIO(), 'content-type': 'application/json' }, body: '{}', signal: AbortSignal.timeout(15000) });
       r.publicador_acepta_clave = x.status === 400 ? true : x.status === 401 ? false : `http ${x.status}`;
     } catch (err) { r.publicador_acepta_clave = `error: ${String(err.message).slice(0, 80)}`; }
+    // Modo socio: el publicador entrega ligas de socio cuando su vía de socio está activa (mismo chequeo que usa la liga).
+    try {
+      const x = await fetchFn(`${config.publicadorUrl}/v1/servicio/socio/prueba`, { headers: { 'x-servicio': CLAVE_SERVICIO() }, signal: AbortSignal.timeout(15000) });
+      const j = x.ok ? await x.json().catch(() => ({})) : {};
+      r.modo_socio = x.ok ? Boolean(j.activo && !j.error) : `http ${x.status}`;
+      if (x.ok && j.activo) r.socio_paginas = j.paginas ?? null;
+    } catch (err) { r.modo_socio = `error: ${String(err.message).slice(0, 80)}`; }
   }
   try {
     const x = await fetchFn(URL_WEBHOOK(), { method: 'POST', headers: { 'content-type': 'application/json', 'x-publicador-firma': 'prueba' }, body: JSON.stringify({ evento: 'prueba', datos: { cliente_id: 'prueba-inexistente' } }), signal: AbortSignal.timeout(15000) });
