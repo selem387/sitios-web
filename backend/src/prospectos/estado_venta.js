@@ -61,5 +61,39 @@ export async function estadoVenta() {
     clientes: await n(`SELECT count(*) FILTER (WHERE pago_estado='pagado')::int pagados, count(*) FILTER (WHERE redes_liga_en IS NOT NULL)::int con_liga_redes,
         count(*) FILTER (WHERE redes_conectadas_en IS NOT NULL)::int redes_conectadas, count(*) FILTER (WHERE bienvenida_en IS NOT NULL)::int bienvenidas FROM prospeccion.negocios`),
   };
+  out.operadora = await estadoOperadora().catch((e) => ({ error: String(e.message).slice(0, 120) }));
+  return out;
+}
+
+/**
+ * ¿Está la operadora lista y trabajando? (13-dic-2026). Solo sí/no, fechas y conteos: si su correo está dado de alta
+ * como operadora en cuentas y cuándo entró por última vez, el prospecto que tiene abierto (días, cuántas propuestas
+ * pasaron la revisión automática, cuántos mensajes escribió en su chat) y cuántas correcciones hay guardadas.
+ */
+export async function estadoOperadora() {
+  const [{ CORREO_OPERADORA, enRevision }, C, edb] = await Promise.all([import('./operadora.js'), import('../cuentas/index.js'), import('../entrevista/db.js')]);
+  const correo = CORREO_OPERADORA();
+  const out = {};
+  try {
+    const ops = await C.interno('/interno/operadores', { method: 'GET' });
+    const o = (Array.isArray(ops) ? ops : []).find((x) => String(x.email || '').toLowerCase() === correo);
+    out.dada_de_alta = Boolean(o);
+    out.ultimo_acceso = o?.ultimo_acceso || null;
+    out.operadores = Array.isArray(ops) ? ops.length : null;
+  } catch (e) { out.cuentas_error = String(e.message).slice(0, 120); }
+  const n0 = await enRevision(correo).catch(() => null);
+  if (n0) {
+    const ab = { desde: n0.revision_correo, dias: Math.floor((Date.now() - new Date(n0.revision_correo)) / 86400000), revision_auto: n0.revision_auto || null, propuestas: (n0.opciones || []).length, ocultas: Array.isArray(n0.ocultas) ? n0.ocultas.length : 0 };
+    const r = (await pdb.q(`SELECT buenas, total FROM prospeccion.revision_auto WHERE negocio_id = $1 AND NOT prueba ORDER BY creado DESC LIMIT 1`, [n0.id]).catch(() => ({ rows: [] }))).rows[0];
+    if (r) Object.assign(ab, { buenas: r.buenas, total: r.total });
+    if (n0.entrevista_id) {
+      const m = (await edb.q(`SELECT count(*) FILTER (WHERE rol = 'cliente')::int escritos, count(*)::int mensajes, max(creado) FILTER (WHERE rol = 'cliente') ultimo FROM mensajes WHERE entrevista_id = $1`, [n0.entrevista_id]).catch(() => ({ rows: [{}] }))).rows[0] || {};
+      Object.assign(ab, { mensajes_de_ella: m.escritos ?? null, mensajes_total: m.mensajes ?? null, ultimo_mensaje_de_ella: m.ultimo || null });
+      const dueno = (await edb.q(`SELECT 1 FROM operador_paginas WHERE email = $1 AND usuario_id = $2`, [correo, `web-prospecto-${n0.folio}`]).catch(() => ({ rows: [] }))).rows.length > 0;
+      ab.asignado_a_ella = dueno;
+    }
+    out.abierto = ab;
+  } else out.abierto = null;
+  out.correcciones_guardadas = (await n(`SELECT count(*)::int n FROM prospeccion.pedidos_operadora WHERE canal <> 'prueba'`))?.n ?? null;
   return out;
 }
