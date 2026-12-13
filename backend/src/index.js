@@ -154,6 +154,13 @@ registerTelegramRoutes(app);
 registerPanelRoutes(app, wrap);
 registerIapropRoutes(app);
 registerProspectosRoutes(app);
+// Prueba de plantillas (13-dic-2026): toda plantilla nueva o cambiada pasa la revisión visual antes de quedar lista para
+// que Sebastián la apruebe; las correcciones que la dejan pasar se cargan aquí y salen en todas sus páginas.
+{
+  const pp = await import('./generador/prueba_plantillas.js');
+  pp.rutas(app);
+  if (process.env.NODE_ENV !== 'test') setTimeout(() => pp.iniciar().catch((e) => console.error('[prueba plantillas]', e.message)), 45000).unref?.();
+}
 
 // Funciones backend: el SDK hace POST /api/apps/:appId/functions/:name.
 async function proxyFunction(c, tenant, name) {
