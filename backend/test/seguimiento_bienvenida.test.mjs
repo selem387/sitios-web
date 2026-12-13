@@ -115,6 +115,22 @@ test('después del pago con bienvenida encendida le manda la bienvenida con la l
   delete process.env.PUBLICADOR_SERVICIO_CLAVE;
 });
 
+test('modo socio: manda la liga de Facebook del negocio y explica los pasos de socio a Jessica y al cliente', async () => {
+  const b = baseFalsa();
+  process.env.PUBLICADOR_SERVICIO_CLAVE = 'svc';
+  const cuerpos = [];
+  const fetchFn = async (url, o) => { cuerpos.push(JSON.parse(o.body)); return { ok: true, status: 200, json: async () => ({ cliente_id: 'cli_1', url: 'https://publicador.test/socio/k1', modo: 'socio' }) }; };
+  const textos = [], avisos = [];
+  const n = { id: 8, folio: 'f8', nombre: 'Café Rico', redes: { facebook: { url: 'https://www.facebook.com/cafe.rico' } } };
+  const r = await bien.despuesDelPago(n, { q: b.q, fetchFn, encendida: true, enviar: async (x, t) => { textos.push(t); }, avisar: async (x, l) => { avisos.push(...l); } });
+  assert.equal(r.modo, 'socio');
+  assert.equal(cuerpos[0].facebook, 'https://www.facebook.com/cafe.rico');
+  assert.match(textos[0], /socio/);
+  assert.match(textos[0], /publicador\.test\/socio\/k1/);
+  assert.ok(avisos.some((l) => /IAProp como socio/.test(l)));
+  delete process.env.PUBLICADOR_SERVICIO_CLAVE;
+});
+
 test('webhook del publicador: rechaza firma mala y acepta la buena', async () => {
   const negocio = { id: 7, folio: 'f7', nombre: 'Tacos', publicador_cliente_id: 'cli_1' };
   const b = baseFalsa({ negocio });
