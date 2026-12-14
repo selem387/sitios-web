@@ -69,7 +69,7 @@ export function datosCantina(d) {
   if (!grupos.length && prods.length) grupos = [{ nombre: 'Lo más pedido', items: prods.slice(0, MAX_ITEMS).map((p) => ({ nombre: p.nombre, precio: p.precio, descripcion: p.descripcion })) }];
   const reales = (d.fotosSl?.length ? d.fotosSl : [mat.hero, ...(mat.local || []), ...(mat.trabajos || []), ...(mat.fotos || []).filter((x) => !x.sin_fondo && x.tipo !== 'foto_producto')])
     .filter((x, i, a) => x?.url && a.findIndex((y) => y?.url === x.url) === i);
-  const productosF = (prods.length || d.menu?.administrado ? prods.map((p) => ({ url: p.recortado && p.url ? p.url : p.img, alt: p.nombre, nombre: p.nombre }))
+  const productosF = (prods.length || d.menu?.administrado ? prods.map((p) => (p.recortado && p.url && p.url !== p.img ? { url: p.url, alt: p.nombre, nombre: p.nombre } : { url: p.img, alt: p.nombre, nombre: p.nombre, recortado: !!p.recortado }))
     : (mat.fotos || []).filter((x) => x.tipo === 'foto_producto').map((x) => ({ url: x.url, alt: x.nombre || x.alt, nombre: x.nombre })))
     .filter((x, i, a) => x.url && a.findIndex((y) => y.url === x.url) === i && !reales.some((r) => r.url === x.url));
   const dir = d.direccion || [c.direccion?.calle || (typeof c.direccion === 'string' ? c.direccion : ''), c.direccion?.colonia, c.direccion?.ciudad].filter(Boolean).join(', ');
@@ -85,7 +85,7 @@ export function datosCantina(d) {
   };
 }
 
-const img = (x, { cls = '', eager = false } = {}) => x ? `<img${cls ? ` class="${cls}"` : ''} src="${esc(x.url)}" alt="${esc(x.alt || x.nombre || '')}" loading="${eager ? 'eager' : 'lazy'}"${x.ancho ? ` width="${x.ancho}" height="${x.alto}"` : ''}>` : '';
+const img = (x, { cls = '', eager = false } = {}) => x ? `<img${cls || x.recortado ? ` class="${[cls, x.recortado ? 'ca-rec' : ''].filter(Boolean).join(' ')}"` : ''} src="${esc(x.url)}" alt="${esc(x.alt || x.nombre || '')}" loading="${eager ? 'eager' : 'lazy'}"${x.ancho ? ` width="${x.ancho}" height="${x.alto}"` : ''}>` : '';
 const ESTRELLA = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 1.8l3 7.1 7.6.6-5.8 5 1.8 7.5L12 18l-6.6 4 1.8-7.5-5.8-5 7.6-.6z" fill="currentColor"/></svg>';
 const I_PIN = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 21s-6-6.1-6-11a6 6 0 1 1 12 0c0 4.9-6 11-6 11z" fill="none" stroke="currentColor" stroke-width="1.4"/><circle cx="12" cy="10" r="2.2" fill="none" stroke="currentColor" stroke-width="1.4"/></svg>';
 const I_RELOJ = '<svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9" fill="none" stroke="currentColor" stroke-width="1.4"/><path d="M12 7v5l3 2" fill="none" stroke="currentColor" stroke-width="1.4"/></svg>';
@@ -360,6 +360,10 @@ a:focus-visible,button:focus-visible,summary:focus-visible{outline:2px solid var
 .l-cantina section.sec .wrap{max-width:1180px;margin:0 auto}
 .l-cantina section.sec h2{position:relative;font-family:'Big Shoulders Display',sans-serif;color:var(--oro);font-weight:800;font-size:clamp(30px,2.8vw,40px);line-height:.95;letter-spacing:.03em;text-transform:uppercase;margin:0 0 24px}
 .l-cantina section.sec img{border-radius:0!important}
+/* Platillo recortado de una foto (bordes difuminados o sin fondo): sobre un panel claro y completo, como foto de producto,
+   no flotando sobre un cuadro negro (14-dic-2026, AJ Montejo). */
+figure:has(> img.ca-rec){background:radial-gradient(circle at 50% 42%,#faf6ef 0,#ebe2d4 100%)}
+img.ca-rec{object-fit:contain!important;padding:7%;box-sizing:border-box}
 /* "Más de nosotros" en cuadrícula pareja (con columnas de periódico, 3 fotos dejaban un hueco abajo que nadie detectaba;
    en cuadrícula el relleno de tarjetas de ejemplo la completa). */
 .l-cantina #mas .wrap>div{columns:auto!important;display:grid;grid-template-columns:repeat(auto-fill,minmax(220px,1fr));gap:12px}
