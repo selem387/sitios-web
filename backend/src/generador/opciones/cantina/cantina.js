@@ -225,6 +225,8 @@ a:focus-visible,button:focus-visible,summary:focus-visible{outline:2px solid var
 .ca-der{display:flex;align-items:center;gap:22px;margin-left:auto}
 .ca-rs{display:flex;gap:14px;align-items:center}.ca-barra .ca-rs .red-pend{display:none}.ca-rs a{display:inline-grid;place-items:center;width:22px;height:22px;color:#FFFFFF}.ca-rs svg{width:17px;height:17px;fill:currentColor}
 .ca-tel{display:inline-flex;align-items:center;min-height:46px;padding:0 26px;border:1.5px solid var(--oro);color:var(--oro);font-weight:700;font-size:19px;letter-spacing:.06em;text-decoration:none;white-space:nowrap}
+/* Sobre la foto de portada el botón del teléfono quedaba sin contraste (paredes claras); lleva fondo oscuro mientras la barra no está fija (14-dic-2026). */
+.ca-barra:not(.fija) .ca-tel{background:rgba(11,10,9,.62)}
 .ca-tel:hover{background:var(--oro);color:var(--on-oro)}
 /* placa del nombre */
 .ca-placa{display:inline-grid;justify-items:center;gap:2px;max-width:13em;padding:.75em 1.3em .7em;border-radius:46% / 32%;border:.22em double var(--negro);background:var(--oro);color:var(--negro);box-shadow:0 0 0 .18em var(--oro);text-align:center}
