@@ -96,7 +96,8 @@ Juzga solo:
 - Proporción: que el tamaño de los textos se vea proporcionado al ancho de la página (ni titulares diminutos en una pantalla ancha ni descripciones apenas legibles).
 - Primera pantalla (sin bajar, en celular y en computadora): se ve el nombre del negocio y a qué se dedica. El botón flotante de WhatsApp está oculto a propósito en estas capturas: su ausencia no es falla.
 - Tipografía: máximo dos familias de letra en toda la página.
-- Bloques vacíos: una tarjeta, sección o recuadro que se ve vacío o con un hueco donde debía ir algo es falla clara.
+- Bloques vacíos: una tarjeta, sección o recuadro que se ve vacío o con un hueco donde debía ir algo es falla clara. También una cuadrícula de tarjetas (platillos, servicios, propiedades) cuya última fila deja un espacio en blanco grande donde cabría otra tarjeta.
+- Las tarjetas de ejemplo con foto en espejo y desenfocada, "Nombre de tu …" y "Aquí va la descripción de …" se ponen a propósito para completar una cuadrícula: no son falla.
 - Lo marcado "Ejemplo ilustrativo" o "Imagen ilustrativa" es un ejemplo puesto a propósito porque falta el dato: no es falla.
 - LOS DATOS QUE FALTAN NO SON FALLA: muchas veces no tenemos horario, dirección, mapa, reseñas, menú o redes del negocio. Que una sección o un dato no aparezca nunca es motivo para que no pase; solo cuenta lo que la página SÍ muestra y se ve mal.
 Pon profesional=false solo por una falla clara y visible de esta lista. Califica aparte el parecido con la referencia.`;
@@ -137,7 +138,7 @@ async function revisarUna(o, caps, { refCaptura, pedido, fuentes, nota }) {
 // sale de la pantalla, botones cortados, fotos con franjas negras y letras que no cargan.
 // 7-dic-2026 (caso La Tranquera): botones encimados, texto a media columna en celular y fotos en la barra de
 // navegación también son fallas que ninguna opción puede llevar, plantillas incluidas (candado de calidad del 5-dic-2026).
-export const FALLAS_TECNICAS = /^((computadora|celular): )?(foto rota|foto deformada|desborde horizontal|botón cortado|foto con franjas negras|la letra .* no cargó|botones encimados|en celular el texto de la sección|la barra de navegación|texto cortado|título desproporcionado|el logo( de la barra)? (trae \d+ piezas|se ve diminuto)|iconos de redes en dos renglones|letra ilegible)/;
+export const FALLAS_TECNICAS = /^((computadora|celular): )?(foto rota|foto deformada|desborde horizontal|botón cortado|foto con franjas negras|la letra .* no cargó|botones encimados|en celular el texto de la sección|la barra de navegación|texto cortado|título desproporcionado|el logo( de la barra)? (trae \d+ piezas|se ve diminuto)|iconos de redes en dos renglones|letra ilegible|cuadrícula incompleta)/;
 export const BARRA_CON_FOTO = 'la barra de navegación muestra una foto o un recorte que no es solo el logo';
 export const esPlantilla = (letra) => !!porLetra(letra)?.modelo;
 export const fallasQueAplican = (letra, problemas) => (esPlantilla(letra) ? (problemas || []).filter((p) => FALLAS_TECNICAS.test(p)) : problemas);

@@ -18,6 +18,7 @@ import * as edb from '../entrevista/db.js';
 import { DIR_PROPUESTAS } from '../generador/propuestas_html.js';
 import { registrarModo } from '../generador/dominios.js';
 import { conBarraBorrador, textoReaccion } from '../generador/barra_borrador.js';
+import { conCuadriculasCompletas } from '../generador/kit/cuadriculas.js';
 import * as pdb from './db.js';
 import { registrarEditor, atenderEditorNegocio } from './editor.js';
 import { encolar, enCola, usuarioDe, reanudar } from './construir.js';
@@ -92,7 +93,8 @@ export const visibles = (n) => ordenarPorPuntaje(n, (n.opciones || []).map((o, i
 
 async function opcionHtml(n, i, base, { vista = false } = {}) {
   const letra = letraDe(n, i);
-  let html = await fs.readFile(path.join(DIR_PROPUESTAS, n.token, `${letra}.html`), 'utf8');
+  // Cuadrículas sin huecos (14-dic-2026): tarjetas de ejemplo donde la última fila queda incompleta.
+  let html = conCuadriculasCompletas(await fs.readFile(path.join(DIR_PROPUESTAS, n.token, `${letra}.html`), 'utf8'), { negocio: { giro: n.giro, tipo: n.tipo, nombre: n.nombre } });
   if (vista) return html;
   // Barra borrador: un solo botón "Pedir cambios" (Sebastián, 14-dic-2026) que abre el editor con chat (editor.js).
   const acciones = { cambios: `${base}/p/${n.folio}/${i}/editar` };
@@ -422,6 +424,8 @@ export function registerProspectosRoutes(app) {
   if (process.env.NODE_ENV !== 'test') setTimeout(() => import('./diag_fotos.js').then((m) => m.diagFotosUnaVez().then(() => m.repararFotosUnaVez()).then(() => m.corregirHabanaUnaVez()).then(() => m.avisoFotosHabanaUnaVez()).then(() => m.repetidasUnaVez()).then(() => m.limpiarRepetidasUnaVez()).then(() => m.rellenoRepetidasUnaVez()).then(() => m.rellenoV2UnaVez()).then(() => m.rellenoV3UnaVez()).then(() => m.rellenoV4UnaVez()).then(() => m.rellenoV5UnaVez()).then(() => m.rellenoV6UnaVez()).then(() => m.rellenoV7UnaVez()).then(() => import('./mas_propuestas.js')).then((mp) => mp.bandaEstrellasUnaVez().then(() => m.rellenoV8UnaVez()).then(() => mp.masPropuestasUnaVez()).then(() => mp.masPropuestasV2UnaVez()).then(() => mp.menuSinLugaresUnaVez()).then(() => mp.masPropuestasV3UnaVez()).then(() => mp.diagPizzaUnaVez()).then(() => mp.masPropuestasV4UnaVez()).then(() => mp.menuSinLugaresV2UnaVez()).then(() => import("./sin_spectral.js")).then((ss) => ss.sinSpectralUnaVez()).then(() => import("./plantillas_usadas.js")).then((pu) => pu.plantillasUsadasUnaVez().then(() => pu.revisarTodosUnaVez())))).catch((e) => console.error('[diag fotos]', e.message)), 35000);
   // Logo de Café La Habana y reenvío a Jessica (13-dic-2026), un minuto después de arrancar para que ya se sirvan las propuestas.
   if (process.env.NODE_ENV !== 'test') setTimeout(() => import('./logo_propuestas.js').then((m) => m.logoWykczbUnaVez().then(() => m.logoWykczbBarraUnaVez())).catch((e) => console.error('[logo] wykczb', e.message)), 60000);
+  // Café Montejo solo con plantillas aprobadas (14-dic-2026, Sebastián): una vez, marcada al final.
+  if (process.env.NODE_ENV !== 'test') setTimeout(() => import('./rehacer_aprobadas.js').then((m) => m.rehacerMontejoUnaVez()).catch((e) => console.error('[aprobadas]', e.message)), 50000);
   // Revisión por operadora (11-dic-2026): manda el correo del siguiente prospecto (o el primero).
   app.post('/prospectos/v1/operadora/siguiente', async (c) => {
     if (!llave(c)) return c.json({ error: 'no' }, 401);

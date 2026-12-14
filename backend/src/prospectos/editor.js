@@ -23,6 +23,7 @@ import path from 'node:path';
 import crypto from 'node:crypto';
 import * as pdb from './db.js';
 import { DIR_PROPUESTAS } from '../generador/propuestas_html.js';
+import { conCuadriculasCompletas } from '../generador/kit/cuadriculas.js';
 import { letraDe, ocultas, visibles } from './rutas.js';
 import { DOMINIOS } from './correos.js';
 
@@ -219,7 +220,7 @@ export function registrarEditor(app, operador) {
     const { res, n, i } = await cargar(c);
     if (res) return res;
     const html = await fs.readFile(archivoDe(n, i), 'utf8').catch(() => null);
-    return html == null ? c.text('No encontrada', 404) : c.html(html, 200, sinCache);
+    return html == null ? c.text('No encontrada', 404) : c.html(conCuadriculasCompletas(html, { negocio: { giro: n.giro, tipo: n.tipo, nombre: n.nombre } }), 200, sinCache);
   });
   app.post('/editor/:folio/:n{[0-9]+}/pedir', async (c) => {
     const { res, n, i, cuenta } = await cargar(c);
@@ -271,7 +272,7 @@ export async function atenderEditorNegocio(c, ruta, base) {
   }
   if (accion === 'html' && !post) {
     const html = await fs.readFile(archivoDe(n, i), 'utf8').catch(() => null);
-    return html == null ? c.text('No encontrada', 404) : c.html(html, 200, sinCache);
+    return html == null ? c.text('No encontrada', 404) : c.html(conCuadriculasCompletas(html, { negocio: { giro: n.giro, tipo: n.tipo, nombre: n.nombre } }), 200, sinCache);
   }
   if (!post) return c.text('No', 405);
   if (accion === 'deshacer') return c.json(await deshacer(n, i));

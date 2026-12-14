@@ -221,6 +221,34 @@ export async function revisarPagina(page) {
         if (gr.right - der > gr.width / 3) { prob.push('fila de fotos con más de un tercio del ancho vacío'); break; }
       }
     }
+    // 4a) Cuadrícula de tarjetas con la última fila incompleta (14-dic-2026, Sebastián: "Lo más pedido" con un hueco
+    // enorme en blanco "no puede pasar nunca"). Las tarjetas de ejemplo que pone la propuesta al abrirse sí cuentan.
+    for (const g of document.querySelectorAll('body *')) {
+      if (g.children.length < 1 || g.closest('header,nav,footer,[aria-hidden="true"],#tw-borrador,.sl,.sl-cta-bar') || !visible(g)) continue;
+      const cs = getComputedStyle(g);
+      const grid = /grid/.test(cs.display), flex = /flex/.test(cs.display) && cs.flexWrap === 'wrap' && cs.flexDirection.startsWith('row');
+      if (!grid && !flex) continue;
+      if (/auto|scroll/.test(cs.overflowX) || g.scrollWidth > g.clientWidth + 4) continue;
+      const kids = Array.from(g.children).filter((k) => !/^(SCRIPT|STYLE|TEMPLATE)$/.test(k.tagName) && visible(k) && getComputedStyle(k).position !== 'absolute');
+      if (!kids.length || kids.length > 24) continue;
+      const rs = kids.map((k) => k.getBoundingClientRect());
+      const w = Math.max(...rs.map((r) => r.width));
+      if (w < 90 || Math.min(...rs.map((r) => r.height)) < 80 || Math.min(...rs.map((r) => r.width)) < w * 0.75) continue;
+      if (kids.some((k) => (k.innerText || '').trim().length < 2)) continue;
+      const conFoto = kids.filter((k) => k.querySelector('img,picture,video,[data-relleno-foto]') || /url\(/.test(getComputedStyle(k).backgroundImage)).length;
+      if (conFoto * 2 < kids.length) continue;
+      const gap = parseFloat(cs.columnGap) || 0;
+      const ancho = g.clientWidth - (parseFloat(cs.paddingLeft) || 0) - (parseFloat(cs.paddingRight) || 0);
+      const cols = grid ? cs.gridTemplateColumns.split(/\s+(?![^(]*\))/).filter(Boolean).length : Math.floor((ancho + gap + 1) / (w + gap));
+      if (cols < 2 || !(kids.length % cols)) continue;
+      const ultima = Math.max(...rs.map((r) => r.top));
+      const fila = rs.filter((r) => Math.abs(r.top - ultima) < 4);
+      const hueco = ancho - (Math.max(...fila.map((r) => r.right)) - Math.min(...rs.map((r) => r.left)));
+      if (hueco < (w + gap) * 0.9) continue;
+      const sec = g.closest('section,[id]');
+      prob.push(`cuadrícula incompleta: ${sec?.id ? `#${sec.id}` : (sec?.querySelector('h2')?.textContent || 'una sección').trim().slice(0, 30)} tiene ${kids.length} tarjetas en ${cols} columnas y deja un hueco de ${Math.round((100 * hueco) / ancho)}% del ancho`);
+      break;
+    }
     // 4b) Texto o botón pegado al borde inferior de una sección con fondo propio (sin margen).
     for (const sec of document.querySelectorAll('main section, main .hero')) {
       if (!visible(sec)) continue;

@@ -1,0 +1,111 @@
+// Rehacer las propuestas de un negocio solo con plantillas aprobadas (14-dic-2026, Sebastián sobre Café Montejo:
+// "con todas las modificaciones rehaz todas las propuestas de 'cafe montejo' y no uses las opciones de la 'a' la 'g'").
+// Se generan de nuevo las letras pedidas (aunque al negocio le falte material: lo que falte lleva el ejemplo ilustrativo),
+// se copian a su mismo token (misma liga), se revisan con capturas y se corrigen una vez. Las que pasan reemplazan su
+// lista; la lista anterior, las ocultas y los puntajes quedan respaldados en prospeccion.config y los archivos viejos
+// siguen en disco. No le escribe a nadie: ni a la operadora ni al negocio.
+import fs from 'node:fs/promises';
+import path from 'node:path';
+import * as edb from '../entrevista/db.js';
+import * as pdb from './db.js';
+import { copiarDiseno } from './mas_propuestas.js';
+
+export const APROBADAS_RESTAURANTE = ['AG', 'AI', 'AJ', 'AK'];
+
+/** Cuánto material propio tiene el negocio (para saber por qué no le salían las aprobadas). */
+export function resumenMaterial(mat = {}) {
+  const fotos = (mat.fotos || []).filter((x) => !x.sin_fondo && x.tipo !== 'foto_producto');
+  return {
+    portada: mat.hero?.url ? 1 : 0, local: (mat.local || []).length, trabajos: (mat.trabajos || []).length, fotos: fotos.length,
+    productos_con_foto: (mat.fotos || []).filter((x) => x.sin_fondo || x.tipo === 'foto_producto').length,
+    menu: String(mat.menu_texto || '').trim().length,
+  };
+}
+
+async function generar(e, mat, letras, mostrar) {
+  try {
+    const m = await mostrar(e, e.brief, mat, { solo: letras, minimoLimpias: 1 });
+    return [{ token: m.propuestas.token, opciones: m.propuestas.opciones || [] }];
+  } catch (err) {
+    if (letras.length === 1) { console.error(`[aprobadas] ${letras[0]} no se pudo armar: ${err.message}`); return []; }
+    console.error(`[aprobadas] juntas no se armaron (${err.message}); van una por una`);
+    const out = [];
+    for (const l of letras) out.push(...await generar(e, mat, [l], mostrar));
+    return out;
+  }
+}
+
+/** → {material, agregadas:[{numero, letra}], rechazadas:[{letra, motivos}], antes:[letras]} */
+export async function rehacerConAprobadas(n, { letras = APROBADAS_RESTAURANTE, ...deps } = {}) {
+  const { DIR_PROPUESTAS } = deps.dir ? { DIR_PROPUESTAS: deps.dir } : await import('../generador/propuestas_html.js');
+  const RA = deps.ra || await import('./revision_auto.js');
+  const mostrar = deps.mostrar || (await import('../entrevista/propuestas.js')).mostrar;
+  const procesar = deps.procesarMateriales || (await import('../generador/materiales.js')).procesarMateriales;
+  const corregir = deps.corregir || (await import('../generador/revision_visual.js')).corregirUna;
+  if (!n?.token || !n.entrevista_id) throw new Error('el negocio no tiene propuestas');
+  const e = deps.entrevista || await edb.obtener(n.entrevista_id);
+  if (!e?.brief) throw new Error('no se encontró su entrevista');
+  const mat = await procesar(e.id, e.brief, { aceptarLoQueHay: true });
+  const material = resumenMaterial(mat);
+  console.log(`[aprobadas] ${n.folio} ${n.nombre}: material ${JSON.stringify(material)}; antes ${(n.opciones || []).map((o) => o.letra).join(',')}`);
+  const tandas = await generar(e, mat, letras, mostrar);
+  const candidatas = [];
+  for (const t of tandas) {
+    for (const o of t.opciones) {
+      if (!letras.includes(o.letra) || candidatas.some((c) => c.letra === o.letra)) continue;
+      const copiados = await copiarDiseno(DIR_PROPUESTAS, t.token, n.token, o.letra, { sobreescribir: true });
+      if (copiados.includes(`${o.letra}.html`)) candidatas.push({ letra: o.letra, nombre: o.nombre, url: String(o.url).split(t.token).join(n.token), completa: o, tokenNuevo: t.token });
+    }
+  }
+  console.log(`[aprobadas] ${n.folio}: el generador entregó ${candidatas.map((c) => c.letra).join(',') || 'ninguna'}`);
+  const prueba = { ...n, ocultas: [], opciones: candidatas.map(({ letra, nombre, url }) => ({ letra, nombre, url })) };
+  const fotos = deps.fotos !== undefined ? deps.fotos : await (await import('./logo_propuestas.js')).fotosDelNegocio(n).catch(() => []);
+  const revisar = (numero, c) => RA.revisarOpcion(prueba, { numero, letra: c.letra, url: c.url }, { fotos }).catch((err) => ({ ok: false, motivos: [`no se pudo revisar: ${err.message}`] }));
+  const agregadas = [], rechazadas = [];
+  for (const [k, c] of candidatas.entries()) {
+    let r = await revisar(k + 1, c);
+    const corregibles = (r.motivos || []).filter((x) => !/no se pudo revisar|no se encontró el archivo|fotos del negocio|se repite \d+ veces|foto repetida/.test(x));
+    if (!r.ok && corregibles.length) {
+      const archivo = path.join(DIR_PROPUESTAS, n.token, `${c.letra}.html`);
+      const caps = (r.capturas || []).slice(0, 1).map((u) => ({ url: u, vista: 'celular' })).concat((r.capturas || []).slice(-1).map((u) => ({ url: u, vista: 'computadora' })));
+      const arreglo = await corregir({ letra: c.letra, nombre: `Propuesta ${k + 1}`, url: c.url, archivo }, corregibles, caps).catch(() => false);
+      if (arreglo) {
+        const otra = await revisar(k + 1, c);
+        if (otra.ok) r = otra; else await fs.writeFile(arreglo.archivo, arreglo.original, 'utf8').catch(() => {});
+      }
+    }
+    console.log(`[aprobadas] ${n.folio} ${c.letra}: ${r.ok ? 'pasa' : `no pasa (${(r.motivos || []).slice(0, 3).join('; ')})`}`);
+    if (r.ok) agregadas.push(c); else rechazadas.push({ letra: c.letra, motivos: (r.motivos || []).slice(0, 3) });
+  }
+  const antes = (n.opciones || []).map((o) => o.letra);
+  if (agregadas.length) {
+    const fresco = await pdb.porId(n.id);
+    if (fresco.token !== n.token) throw new Error('el token del negocio cambió mientras se generaban');
+    await pdb.q(`INSERT INTO prospeccion.config (clave, valor) VALUES ($1, $2) ON CONFLICT (clave) DO UPDATE SET valor = EXCLUDED.valor`,
+      [`opciones_antes_aprobadas_${n.folio}`, JSON.stringify({ fecha: new Date().toISOString(), opciones: fresco.opciones || [], ocultas: fresco.ocultas || [], puntajes: fresco.puntajes || {} })]);
+    const opciones = agregadas.map(({ letra, nombre, url }) => ({ letra, nombre, url }));
+    await pdb.actualizar(n.id, { opciones, ocultas: [], puntajes: {} });
+    const e2 = await edb.obtener(n.entrevista_id);
+    const p = e2?.brief?.marca?.propuestas;
+    if (p && p.token === n.token) {
+      const final = { ...e2.brief, marca: { ...e2.brief.marca, propuestas: { ...p, opciones: agregadas.map((c) => ({ ...c.completa, url: c.url })), usados: [...(p.usados || []), ...new Set(agregadas.map((c) => c.tokenNuevo))] } } };
+      await edb.guardar(e2.id, { brief: final });
+    }
+  }
+  return { material, antes, agregadas: agregadas.map((c, k) => ({ numero: k + 1, letra: c.letra })), rechazadas };
+}
+
+// Café Montejo (w9dja9), una vez; se marca al final para que un despliegue a media vuelta no la deje sin hacer.
+export async function rehacerMontejoUnaVez({ clave = 'rehacer_montejo_aprobadas_14dic', folio = 'w9dja9' } = {}) {
+  if (!pdb.activo()) return;
+  if ((await pdb.q(`SELECT 1 FROM prospeccion.config WHERE clave = $1`, [clave])).rows.length) return;
+  const n = await pdb.porFolio(folio);
+  if (!n) { console.log(`[aprobadas] ${folio} no encontrado`); return; }
+  try {
+    const r = await rehacerConAprobadas(n);
+    console.log(`[aprobadas] ${folio} listo: pasan ${r.agregadas.map((a) => `${a.numero}=${a.letra}`).join(', ') || 'ninguna'}${r.rechazadas.length ? ` · no pasan ${r.rechazadas.map((x) => `${x.letra} (${x.motivos.join('; ')})`).join(' | ')}` : ''} · antes ${r.antes.join(',')}`);
+    const RA = await import('./revision_auto.js');
+    if (r.agregadas.length) await RA.revisarProspecto(await pdb.porId(n.id), { reusar: false }).catch((err) => console.error('[aprobadas] revisar', err.message));
+  } catch (err) { console.error('[aprobadas]', folio, err.message); }
+  await pdb.q(`INSERT INTO prospeccion.config (clave, valor) VALUES ($1, $2) ON CONFLICT DO NOTHING`, [clave, new Date().toISOString()]);
+}
