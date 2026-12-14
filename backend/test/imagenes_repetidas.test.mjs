@@ -1,0 +1,50 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { sinRepetidas, repetidasPorUrl, revisarRepetidas } from '../src/generador/imagenes_repetidas.js';
+import { completarMaterial } from '../src/generador/validar_material.js';
+
+const L = 'https://x/chat/archivos/logo.png';
+const f = (n) => `https://x/chat/archivos/f${n}.jpg`;
+const pagina = (galeria) => `<html><body><header><nav><a href="#"><img class="logo" src="${L}"></a><ul><li><a href="#trabajo">Trabajo</a></li><li><a href="#contacto">Contacto</a></li></ul></nav></header>
+<main><section id="portada"><div class="slider"><img class="sl-img" src="${f(1)}"><img class="sl-img" src="${f(2)}"></div><h1>Hola</h1></section>
+<section id="trabajo"><h2>Nuestro trabajo</h2><div class="grid">${galeria.map((n) => `<figure class="item"><img class="rep-ok" src="${f(n)}"><figcaption>Foto ${n}</figcaption></figure>`).join('')}</div></section>
+<section id="contacto"><h2>Contacto</h2><p>Calle 60, Mérida. Llámanos al 999 000 0000 o escríbenos por WhatsApp para pedir informes y horarios de atención.</p></section></main>
+<footer><img alt="logo" src="${L}"><p>© Negocio</p></footer></body></html>`;
+
+test('el generador deja cada foto una vez: la de la portada se queda y sale de la galería; el logo sigue en barra y pie', () => {
+  const r = sinRepetidas(pagina([1, 2, 3]), { logos: [L] });
+  assert.equal(r.quitadas, 2);
+  assert.deepEqual(repetidasPorUrl(r.html, { logos: [L] }), []);
+  assert.equal((r.html.match(/f1\.jpg/g) || []).length, 1);
+  assert.equal((r.html.match(/f3\.jpg/g) || []).length, 1);
+  assert.equal((r.html.match(/logo\.png/g) || []).length, 2);
+  assert.ok(!r.html.includes('Foto 1'), 'se quita la tarjeta completa, con su pie de foto');
+  assert.ok(r.html.includes('id="trabajo"'));
+});
+
+test('si la galería se queda sin fotos, se quita la sección y su liga del menú', () => {
+  const r = sinRepetidas(pagina([1, 2]), { logos: [L] });
+  assert.ok(!r.html.includes('id="trabajo"'));
+  assert.ok(!r.html.includes('href="#trabajo"'));
+  assert.ok(r.html.includes('id="contacto"') && r.html.includes('href="#contacto"'));
+});
+
+test('completarMaterial entrega la página sin fotos repetidas', () => {
+  const mat = { logo: { url: L }, usables: [1, 2, 3].map((n) => ({ clave: `a${n}`, tipo: 'foto_trabajo', urls: [f(n)] })) };
+  const r = completarMaterial(pagina([1, 2, 3]), mat);
+  assert.deepEqual(r.repetidas, []);
+  assert.deepEqual(r.faltan, []);
+});
+
+test('la revisión rechaza la misma foto aunque tenga otro nombre, y respeta logo, cinta oculta y visor', async () => {
+  const huella = async (u) => ({ 'https://x/chat/archivos/a.jpg': 0b1010n, 'https://x/chat/archivos/a-copia.jpg': 0b1011n, 'https://x/chat/archivos/b.jpg': 0xffff0000n }[u] ?? null);
+  const html = `<header><img src="${L}" class="logo"></header>
+<section><img src="https://x/chat/archivos/a.jpg"><img src="https://x/chat/archivos/a-copia.jpg?w=800"></section>
+<div class="cinta"><div class="pista"><img src="https://x/chat/archivos/b.jpg"></div><div class="pista" aria-hidden="true"><img src="https://x/chat/archivos/b.jpg"></div></div>
+<div class="lightbox"><img src="https://x/chat/archivos/b.jpg"></div>
+<footer><img src="${L}" alt="logo"></footer>`;
+  const m = await revisarRepetidas(html, { logos: [L], huella });
+  assert.equal(m.length, 1);
+  assert.match(m[0], /foto repetida: a\.jpg aparece 2 veces/);
+  assert.deepEqual(await revisarRepetidas(`<img src="${L}"><section><img src="${L}"></section>`, { logos: [L], huella }), [`foto repetida: logo.png aparece 2 veces (ninguna foto debe repetirse, salvo el logo en la barra y el pie)`]);
+});

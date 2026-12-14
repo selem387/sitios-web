@@ -1,0 +1,176 @@
+// Ninguna foto se repite en un sitio (14-dic-2026, Sebastián: "para todo el resto de los casos no puede haber dos fotos
+// iguales repetidas"). Excepciones: el logo en la barra de navegación y en el pie, el favicon (no es <img>), las copias
+// ocultas de una cinta que corre sin fin (aria-hidden) y la foto en grande de un visor o galería (lightbox) cuya
+// miniatura ya está en la página. Lo usan el generador (quita las repetidas antes de guardar) y la revisión automática
+// (rechaza la propuesta, comparando la huella de cada foto para cachar la misma foto con otro nombre).
+import { rutaLocal } from '../imagenes.js';
+
+const VACIOS = new Set(['area', 'base', 'br', 'col', 'embed', 'hr', 'img', 'input', 'link', 'meta', 'source', 'track', 'wbr', 'param']);
+const BARRA_PIE = new Set(['header', 'nav', 'footer']);
+const VISOR = /\b(lightbox|visor|modal|dialog|zoom|ampliad[ao])\b/i;
+const ES_LOGO = /logo|marca|brand|data-logo-operadora/i;
+const ITEM = new Set(['figure', 'li', 'a', 'div', 'article', 'picture']);
+
+export function attr(attrs, nombre) {
+  const m = String(attrs || '').match(new RegExp(`(?:^|\\s)${nombre}\\s*=\\s*(?:"([^"]*)"|'([^']*)'|([^\\s>]+))`, 'i'));
+  return m ? (m[1] ?? m[2] ?? m[3] ?? '') : null;
+}
+const sinAmp = (u) => String(u || '').replace(/&amp;/g, '&').trim();
+/** Misma foto aunque cambie el tamaño pedido (?w=) o el ancla. */
+export const claveUrl = (u) => sinAmp(u).split('#')[0].replace(/[?&]w=\d+/, '').replace(/\?$/, '');
+
+/**
+ * Recorre el HTML y devuelve cada imagen (<img src> y fondos en style="…url(…)") con sus ancestros.
+ * Cada ancestro es {name, attrs, start, openEnd, end}; end se llena al cerrarse.
+ */
+export function imagenesEn(html) {
+  const s = String(html || '');
+  const re = /<!--[\s\S]*?-->|<(script|style|template|noscript)\b[^>]*>[\s\S]*?<\/\1\s*>|<\/([a-zA-Z][\w-]*)\s*>|<([a-zA-Z][\w-]*)\b((?:[^>"']|"[^"]*"|'[^']*')*)>/g;
+  const pila = [];
+  const fuera = [];
+  let m;
+  while ((m = re.exec(s))) {
+    if (m[1] || m[0].startsWith('<!--')) continue;
+    if (m[2]) {
+      const n = m[2].toLowerCase();
+      for (let i = pila.length - 1; i >= 0; i--) {
+        if (pila[i].name === n) { for (let k = pila.length - 1; k >= i; k--) pila[k].end = pila[k].end ?? m.index + m[0].length; pila.length = i; break; }
+      }
+      continue;
+    }
+    const name = m[3].toLowerCase();
+    const attrs = m[4] || '';
+    const el = { name, attrs, start: m.index, openEnd: m.index + m[0].length, end: null };
+    if (name === 'img') {
+      const src = attr(attrs, 'src');
+      if (src && !/^data:/i.test(src)) fuera.push({ tipo: 'img', src: sinAmp(src), el: { ...el, end: el.openEnd }, ancestros: [...pila] });
+    } else {
+      const st = attr(attrs, 'style');
+      const u = st && st.match(/url\(\s*(?:&quot;|["'])?([^"')&]+?\.(?:jpe?g|png|webp|avif)(?:\?[^"')]*)?)(?:&quot;|["'])?\s*\)/i);
+      if (u) fuera.push({ tipo: 'fondo', src: sinAmp(u[1]), el, ancestros: [...pila] });
+    }
+    if (!VACIOS.has(name) && !/\/\s*$/.test(attrs)) pila.push(el);
+  }
+  for (const e of pila) e.end = e.end ?? s.length;
+  return fuera;
+}
+
+/** Si la imagen cae en una excepción: logo de barra o pie, copia oculta de una cinta, o foto en grande de un visor. */
+export function exenta(o, { logos = [] } = {}) {
+  const cadena = [...o.ancestros, o.el];
+  const enBarraPie = o.ancestros.some((a) => BARRA_PIE.has(a.name) || /\b(barra|navbar|site-header|pie|site-footer)\b/i.test(`${attr(a.attrs, 'class') || ''} ${attr(a.attrs, 'id') || ''}`));
+  const pareceLogo = ES_LOGO.test(o.el.attrs) || logos.some((l) => l && claveUrl(l) === claveUrl(o.src)) || cadena.slice(-3).some((a) => ES_LOGO.test(`${attr(a.attrs, 'class') || ''} ${attr(a.attrs, 'id') || ''}`));
+  if (enBarraPie && pareceLogo) return 'logo';
+  if (cadena.some((a) => /^true$/i.test(attr(a.attrs, 'aria-hidden') || '') && a !== o.el)) return 'oculta';
+  if (cadena.some((a) => a.name === 'dialog' || VISOR.test(`${attr(a.attrs, 'class') || ''} ${attr(a.attrs, 'id') || ''} ${attr(a.attrs, 'role') || ''}`))) return 'visor';
+  return null;
+}
+
+/** Imágenes del HTML que cuentan para la regla (sin las exentas), en orden. */
+export function imagenesQueCuentan(html, opts = {}) {
+  return imagenesEn(html).filter((o) => !exenta(o, opts));
+}
+
+/** Repetidas por URL (sin las exentas). → [{url, veces}] */
+export function repetidasPorUrl(html, opts = {}) {
+  const cuenta = new Map();
+  for (const o of imagenesQueCuentan(html, opts)) { const k = claveUrl(o.src); cuenta.set(k, (cuenta.get(k) || 0) + 1); }
+  return [...cuenta].filter(([, n]) => n > 1).map(([url, veces]) => ({ url, veces }));
+}
+
+const textoDe = (html) => String(html || '').replace(/<(script|style)[\s\S]*?<\/\1>/gi, '').replace(/<[^>]+>/g, ' ').replace(/&\w+;/g, ' ').replace(/\s+/g, ' ').trim();
+
+/**
+ * Generador: deja cada foto una sola vez (la primera, que suele ser la de la portada) y quita las demás con su tarjeta.
+ * Si una sección de fotos se queda sin ninguna, se quita la sección y sus ligas en el menú: mejor menos secciones con
+ * foto que repetir una. → {html, quitadas}
+ */
+export function sinRepetidas(html, opts = {}) {
+  let s = String(html || '');
+  let quitadas = 0;
+  for (let vuelta = 0; vuelta < 40; vuelta++) {
+    const imgs = imagenesQueCuentan(s, opts);
+    const vistas = new Set();
+    let objetivo = null;
+    for (const o of imgs) { const k = claveUrl(o.src); if (vistas.has(k)) { objetivo = o; break; } vistas.add(k); }
+    if (!objetivo) break;
+    let a = objetivo.el.start, b = objetivo.el.end;
+    if (objetivo.tipo === 'img') {
+      // La tarjeta más grande que solo tiene esta foto y poco texto (un pie de foto, un nombre).
+      for (let i = objetivo.ancestros.length - 1; i >= 0; i--) {
+        const an = objetivo.ancestros[i];
+        if (!ITEM.has(an.name) || an.end == null) break;
+        const dentro = s.slice(an.start, an.end);
+        if ((dentro.match(/<img\b/gi) || []).length !== 1 || /<(section|main|header|footer|nav|h1|h2)\b/i.test(dentro) || textoDe(dentro).length > 140) break;
+        a = an.start; b = an.end;
+      }
+      s = s.slice(0, a) + s.slice(b);
+    } else {
+      // Fondo repetido: se le quita solo la imagen de fondo.
+      const tag = s.slice(objetivo.el.start, objetivo.el.openEnd);
+      const limpio = tag.replace(/background(-image)?\s*:[^;"]*url\([^)]*\)[^;"]*;?/i, '');
+      if (limpio === tag) break;
+      s = s.slice(0, objetivo.el.start) + limpio + s.slice(objetivo.el.openEnd);
+    }
+    quitadas++;
+  }
+  if (quitadas) s = quitarSeccionesVacias(s);
+  return { html: s, quitadas };
+}
+
+/** Secciones de fotos (galería, trabajo, más) que se quedaron sin ninguna imagen ni texto propio. */
+function quitarSeccionesVacias(html) {
+  let s = html;
+  for (const m of [...s.matchAll(/<section\b([^>]*)>[\s\S]*?<\/section>/gi)].reverse()) {
+    const id = attr(m[1], 'id');
+    const cuerpo = m[0];
+    if (/<(img|video|iframe|svg|form|picture)\b/i.test(cuerpo) || /url\(/i.test(cuerpo)) continue;
+    if (textoDe(cuerpo.replace(/<h[1-6][\s\S]*?<\/h[1-6]>/gi, '')).length > 60) continue;
+    if (!/(trabajo|galer|mas|fotos|portafolio|obra|proyectos|nosotros-fotos)/i.test(`${id || ''} ${attr(m[1], 'class') || ''} ${textoDe(cuerpo)}`)) continue;
+    s = s.slice(0, m.index) + s.slice(m.index + m[0].length);
+    if (id) s = s.replace(new RegExp(`<li\\b[^>]*>\\s*<a\\b[^>]*href="#${id}"[^>]*>[\\s\\S]*?<\\/a>\\s*<\\/li>|<a\\b[^>]*href="#${id}"[^>]*>[\\s\\S]*?<\\/a>`, 'g'), '');
+  }
+  return s;
+}
+
+/* ---------- Revisión: misma foto aunque tenga otro nombre (huella de la imagen) ---------- */
+
+const huellas = new Map();
+/** Huella perceptual (dHash de 64 bits) de una foto nuestra en disco; null si no se puede leer o es un ícono. */
+export async function huellaDe(url) {
+  const ruta = rutaLocal(url);
+  if (!ruta) return null;
+  if (huellas.has(ruta)) return huellas.get(ruta);
+  let h = null;
+  try {
+    const sharp = (await import('sharp')).default;
+    const meta = await sharp(ruta).metadata();
+    if ((meta.width || 0) >= 100 || (meta.height || 0) >= 100) {
+      const px = await sharp(ruta).rotate().greyscale().resize(9, 8, { fit: 'fill' }).raw().toBuffer();
+      let bits = 0n;
+      for (let y = 0; y < 8; y++) for (let x = 0; x < 8; x++) bits = (bits << 1n) | (px[y * 9 + x] > px[y * 9 + x + 1] ? 1n : 0n);
+      h = bits;
+    } else h = 'icono';
+  } catch { h = null; }
+  huellas.set(ruta, h);
+  return h;
+}
+const distancia = (a, b) => { let x = a ^ b, n = 0; while (x) { n += Number(x & 1n); x >>= 1n; } return n; };
+
+/**
+ * Revisión: fotos repetidas en la página (por URL y por huella). → [motivo] (vacío si no hay)
+ * deps.huella se puede cambiar en pruebas.
+ */
+export async function revisarRepetidas(html, { logos = [], huella = huellaDe } = {}) {
+  const imgs = imagenesQueCuentan(html, { logos });
+  const grupos = []; // {clave, h, nombre, veces}
+  for (const o of imgs) {
+    const k = claveUrl(o.src);
+    const h = await huella(k).catch(() => null);
+    if (h === 'icono') continue;
+    const g = grupos.find((x) => x.clave === k || (typeof h === 'bigint' && typeof x.h === 'bigint' && distancia(h, x.h) <= 4));
+    if (g) g.veces++;
+    else grupos.push({ clave: k, h, nombre: k.split('?')[0].split('/').pop(), veces: 1 });
+  }
+  return grupos.filter((g) => g.veces > 1).map((g) => `foto repetida: ${g.nombre} aparece ${g.veces} veces (ninguna foto debe repetirse, salvo el logo en la barra y el pie)`);
+}

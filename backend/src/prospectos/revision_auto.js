@@ -25,6 +25,7 @@ import { CSS_REVISION, objetivas, FALLAS_TECNICAS, textoVisible, buscarRelleno, 
 import * as pdb from './db.js';
 import { letraDe, ocultas } from './rutas.js';
 import { fotosDelNegocio } from './logo_propuestas.js';
+import { revisarRepetidas } from '../generador/imagenes_repetidas.js';
 
 export const autoActiva = () => process.env.PROSPECCION_AUTO_APROBAR === '1';
 export const minimoOpciones = () => Math.max(1, Number(process.env.PROSPECCION_AUTO_MIN_OPCIONES || 4));
@@ -149,6 +150,7 @@ export async function revisarOpcion(n, o, deps = {}) {
   const relleno = buscarRelleno(html);
   const fotosNegocio = deps.fotos !== undefined ? deps.fotos : await fotosDelNegocio(n).catch(() => []);
   relleno.push(...revisarFotos(html, { fotos: fotosNegocio, logo: n.logo_url }));
+  relleno.push(...await (deps.revisarRepetidas || revisarRepetidas)(html, { logos: [n.logo_url].filter(Boolean) }));
   const [cel, pc, obj] = await Promise.all([
     (deps.capturas || capturas)(o.url, 390, 3), (deps.capturas || capturas)(o.url, 1366, 2), (deps.objetivas || objetivas)(o.url),
   ]);
@@ -215,7 +217,7 @@ async function guardarRevision(n, resultados, { prueba = false, t0 = Date.now() 
  * 1) Corregir: a cada propuesta que falló, la directora de arte le agrega CSS para esos motivos (como al generar) y se
  *    vuelve a revisar; si no queda bien, se deshace. 2) Si el prospecto sigue dudoso, se regenera completo con el
  *    generador vigente (que ya trae estas reglas) y se revisa otra vez. Nada de esto le escribe a nadie. */
-const motivosCorregibles = (motivos) => (motivos || []).filter((m) => !/no se pudo revisar|no se encontró el archivo|fotos del negocio|se repite \d+ veces/.test(m));
+const motivosCorregibles = (motivos) => (motivos || []).filter((m) => !/no se pudo revisar|no se encontró el archivo|fotos del negocio|se repite \d+ veces|foto repetida/.test(m));
 
 export async function corregirProspecto(n, rev, deps = {}) {
   const opciones = Array.isArray(rev.opciones) ? rev.opciones : [];

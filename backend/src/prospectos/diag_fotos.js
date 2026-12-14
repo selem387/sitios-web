@@ -149,3 +149,42 @@ export async function avisoFotosHabanaUnaVez({ clave = 'aviso_fotos_habana_14dic
     console.log(`[fotos] aviso ${folio} correo a ${c.correo}`);
   } catch (err) { console.log(`[fotos] aviso ${folio} correo error ${err.message}`); }
 }
+
+// Fotos repetidas (14-dic-2026, Sebastián: "no puede haber dos fotos iguales repetidas"). Una sola vez y sin tocar nada:
+// cuenta cuántas propuestas actuales caerían con la regla nueva (visibles y ocultas), cuáles están con la operadora, y
+// cuántas quedarían limpias si el generador les quitara las copias.
+export async function repetidasUnaVez({ clave = 'conteo_fotos_repetidas_14dic' } = {}) {
+  if (!pdb.activo()) return;
+  if ((await pdb.q(`SELECT 1 FROM prospeccion.config WHERE clave = $1`, [clave])).rows.length) return;
+  await pdb.q(`INSERT INTO prospeccion.config (clave, valor) VALUES ($1, $2) ON CONFLICT DO NOTHING`, [clave, new Date().toISOString()]);
+  const { DIR_PROPUESTAS } = await import('../generador/propuestas_html.js');
+  const { revisarRepetidas, sinRepetidas } = await import('../generador/imagenes_repetidas.js');
+  const { letraDe, ocultas } = await import('./rutas.js');
+  const negocios = (await pdb.q(`SELECT * FROM prospeccion.negocios WHERE token IS NOT NULL AND jsonb_array_length(COALESCE(opciones, '[]'::jsonb)) > 0 ORDER BY id`)).rows;
+  const t = { negocios: negocios.length, propuestas: 0, con_repetidas: 0, visibles: 0, visibles_con_repetidas: 0, negocios_afectados: 0, negocios_bajo_minimo: 0, se_limpian: 0, solo_por_huella: 0 };
+  const operadora = [];
+  for (const n of negocios) {
+    const oc = ocultas(n);
+    let afectado = false, visiblesBuenas = 0, visiblesMalas = 0;
+    for (let i = 1; i <= n.opciones.length; i++) {
+      const html = await fs.readFile(path.join(DIR_PROPUESTAS, n.token, `${letraDe(n, i)}.html`), 'utf8').catch(() => null);
+      if (!html) continue;
+      t.propuestas++;
+      const visible = !oc.has(i);
+      if (visible) t.visibles++;
+      const m = await revisarRepetidas(html, { logos: [n.logo_url].filter(Boolean) });
+      if (!m.length) { if (visible) visiblesBuenas++; continue; }
+      t.con_repetidas++; afectado = true;
+      if (visible) { t.visibles_con_repetidas++; visiblesMalas++; }
+      const limpia = sinRepetidas(html, { logos: [n.logo_url].filter(Boolean) }).html;
+      const despues = await revisarRepetidas(limpia, { logos: [n.logo_url].filter(Boolean) });
+      if (!despues.length) t.se_limpian++; else t.solo_por_huella++;
+      if (n.folio === 'wykczb' || n.revision_estado === 'en_revision' || t.con_repetidas <= 6) console.log(`[repetidas] ${n.folio} ${n.nombre} propuesta ${i}${visible ? '' : ' (oculta)'}: ${m.slice(0, 3).join(' | ')}${despues.length ? ` · tras limpiar: ${despues.length}` : ' · se limpia'}`);
+    }
+    if (afectado) t.negocios_afectados++;
+    if (visiblesBuenas < 4 && visiblesBuenas + visiblesMalas >= 4) t.negocios_bajo_minimo++;
+    if (n.revision_estado === 'en_revision') operadora.push(`${n.folio} ${n.nombre}: ${visiblesMalas} de ${visiblesBuenas + visiblesMalas} visibles con repetidas`);
+  }
+  console.log(`[repetidas] resumen ${JSON.stringify(t)}`);
+  console.log(`[repetidas] con la operadora: ${operadora.join(' | ') || 'ninguno'}`);
+}
