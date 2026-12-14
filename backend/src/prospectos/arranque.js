@@ -310,3 +310,21 @@ export function paginaArranque({ lista, emb, quien, general, tandas, plantilla, 
 <h2>Por escribirles</h2>${tarjetas || '<p class="mut">No hay prospectos listos.</p>'}
 ${enviados ? `<h2>Ya enviados a mano</h2>${enviados}` : ''}${tandasHtml}</div></body></html>`;
 }
+
+/**
+ * Resumen de la primera tanda para revisarla a mano antes de mandar nada (Sebastián, 14-dic-2026): nombre, giro, cuántas
+ * pasaron, qué números se esconderían al mandar y la liga que recibiría el negocio. No manda ni cambia nada.
+ */
+export async function resumenPrimeraTanda(tam = 10) {
+  const { revisionVigente } = await import('./revision_auto.js');
+  const lista = (await mejores(30)).slice(0, tam);
+  const out = [];
+  for (const [i, n] of lista.entries()) {
+    const rev = await revisionVigente(n).catch(() => null);
+    const esconder = new Set([...ocultas(n), ...((rev?.ocultar) || []).map(Number)]);
+    const nums = (n.opciones || []).map((o, k) => Number(o?.numero ?? k + 1));
+    out.push({ orden: i + 1, folio: n.folio, nombre: n.nombre, giro: n.tipo || n.giro || '', buenas: rev?.buenas ?? null,
+      total: rev?.total ?? nums.length, se_ven: nums.filter((x) => !esconder.has(x)), se_esconden: nums.filter((x) => esconder.has(x)), liga: ligaDe(n) });
+  }
+  return out;
+}
