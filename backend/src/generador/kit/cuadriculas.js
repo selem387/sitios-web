@@ -16,8 +16,8 @@ const CSS = `[data-relleno-tarjeta] .tw-rt-foto{display:block;position:relative;
 [data-relleno-tarjeta] .tw-rt-desc{font-size:15px!important;line-height:1.4!important;opacity:.85;margin-top:4px}`;
 
 // Si la última tarjeta ya es una foto de ejemplo del generador (.foto-pendiente, 14-dic-2026, Montejo AG: galería de
-// "Mira lo que preparamos"), se cambia ese bloque entero por el relleno: antes se envolvía otra vez y su letrero "Aquí va
-// una foto de tu …" se volvía la descripción, encimada sobre el letrero nuevo.
+// "Mira lo que preparamos"), se copia tal cual, con el mismo tamaño y letrero: antes se envolvía otra vez y su letrero
+// "Aquí va una foto de tu …" se volvía la descripción, encimada sobre el letrero nuevo.
 // El script trabaja en el navegador. CFG.giro: palabra del giro (platillo, propiedad, proyecto, trabajo terminado) o "".
 const JS = `(function(){if(window.__twRT)return;window.__twRT=1;var CFG=window.__twRTcfg||{};
 var PRECIO=/(\\$\\s?\\d|\\d+\\s?(mxn|pesos)\\b)/i;
@@ -57,7 +57,9 @@ function clonar(base,p,galeria){var c=base.cloneNode(true);c.setAttribute('data-
  [].slice.call(c.querySelectorAll('[id]')).forEach(function(x){x.removeAttribute('id')});
  [].slice.call(c.querySelectorAll('a[href]')).forEach(function(a){a.removeAttribute('href');a.removeAttribute('target')});
  var imgs=[].slice.call(c.querySelectorAll('img'));
- if(imgs.length){var fp=imgs[0].parentElement&&imgs[0].parentElement.closest('[data-relleno-foto]');var pic=fp&&c.contains(fp)?fp:(imgs[0].closest('picture')||imgs[0]);pic.parentNode.replaceChild(fotoRelleno(imgs[0],p.foto),pic);imgs.slice(1).forEach(function(x){if(c.contains(x))(x.closest('picture')||x).remove()})}
+ var fp=imgs.length&&imgs[0].parentElement&&imgs[0].parentElement.closest('[data-relleno-foto]');if(fp&&!c.contains(fp))fp=null;
+ if(fp){imgs.slice(1).forEach(function(x){if(!fp.contains(x))(x.closest('picture')||x).remove()})}
+ else if(imgs.length){var pic=imgs[0].closest('picture')||imgs[0];pic.parentNode.replaceChild(fotoRelleno(imgs[0],p.foto),pic);imgs.slice(1).forEach(function(x){if(c.contains(x))(x.closest('picture')||x).remove()})}
  else{var bgs=[c].concat([].slice.call(c.querySelectorAll('*'))).filter(function(x){return /url\\(/.test(x.style.backgroundImage||'')});
   if(bgs.length){var b=bgs[0];b.style.backgroundImage='none';b.style.position=b.style.position||'relative';var f=fotoRelleno(document.createElement('img'),p.foto);f.className+=' tw-rt-sin';f.style.position='absolute';f.style.inset='0';b.insertBefore(f,b.firstChild)}}
  var hs=hojas(c);var tit=null,desc=null;
