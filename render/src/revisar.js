@@ -234,9 +234,10 @@ export async function revisarPagina(page) {
       const rs = kids.map((k) => k.getBoundingClientRect());
       const w = Math.max(...rs.map((r) => r.width));
       if (w < 90 || Math.min(...rs.map((r) => r.height)) < 80 || Math.min(...rs.map((r) => r.width)) < w * 0.75) continue;
-      if (kids.some((k) => (k.innerText || '').trim().length < 2)) continue;
-      const conFoto = kids.filter((k) => k.querySelector('img,picture,video,[data-relleno-foto]') || /url\(/.test(getComputedStyle(k).backgroundImage)).length;
-      if (conFoto * 2 < kids.length) continue;
+      // Galería de solo fotos (sin texto) también cuenta, si todas llevan foto.
+      const sinTxt = kids.filter((k) => (k.innerText || '').trim().length < 2).length;
+      const conFoto = kids.filter((k) => k.matches('img,picture,video,[data-relleno-foto]') || k.querySelector('img,picture,video,[data-relleno-foto]') || /url\(/.test(getComputedStyle(k).backgroundImage)).length;
+      if (sinTxt ? (sinTxt < kids.length || conFoto < kids.length) : conFoto * 2 < kids.length) continue;
       const gap = parseFloat(cs.columnGap) || 0;
       const ancho = g.clientWidth - (parseFloat(cs.paddingLeft) || 0) - (parseFloat(cs.paddingRight) || 0);
       const cols = grid ? cs.gridTemplateColumns.split(/\s+(?![^(]*\))/).filter(Boolean).length : Math.floor((ancho + gap + 1) / (w + gap));
