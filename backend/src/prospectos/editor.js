@@ -1,0 +1,236 @@
+// Editor con chat de una propuesta (Sebastián, 14-dic-2026): pantalla dividida, chat a la izquierda y la propuesta a la
+// derecha. Lo que se pide en el chat se aplica sobre el HTML de esa propuesta (editarHtml, con respaldo .orig la primera
+// vez y .prev antes de cada cambio para "Deshacer") y la vista de la derecha se recarga en cuanto queda.
+// Cada pedido se guarda en prospeccion.pedidos_operadora (canal 'editor'); de fondo, reglas_candidatas.js los clasifica
+// para decidir si el cambio se queda solo en ese HTML o se vuelve una regla candidata del generador (Sebastián aprueba).
+//
+// Lo usan el equipo y el negocio (Sebastián, 14-dic-2026: "Lo puede usar el negocio también si quiere mejorar algo").
+// Límites para el negocio: solo su propia propuesta (por su folio) y solo las que puede ver; antes de su primer cambio
+// se guarda la versión que le mandamos (.negocio) y puede regresar a ella; tope de cambios por hora
+// (PROSPECCION_EDITOR_TOPE_HORA, 12 por defecto); lo que pide un negocio se registra con canal 'negocio' y, como todo
+// pedido, solo llega al generador si reglas_candidatas lo junta con otros y Sebastián aprueba la regla.
+//
+// Negocio, en su dominio de propuestas (timewins.site), sin cuenta: /p/<folio>/<n>/editar (+ /html, /pedir,
+// /deshacer, /original) y /editar/trabajo/<id>; lo abre el botón "Pedir cambios" de la barra borrador.
+// Equipo (operadores con cuenta de timewins.ai, mismo candado que /arranque):
+//   GET  /editor/<folio>/<n>          la pantalla dividida
+//   GET  /editor/<folio>/<n>/html     el HTML actual de la propuesta, sin barra borrador (lo que carga la vista)
+//   POST /editor/<folio>/<n>/pedir    {texto} → {trabajo}
+//   GET  /editor/trabajo/<id>         {estado: 'trabajando'|'listo'|'error', mensaje}
+//   POST /editor/<folio>/<n>/deshacer regresa al HTML de antes del último cambio
+import fs from 'node:fs/promises';
+import path from 'node:path';
+import crypto from 'node:crypto';
+import * as pdb from './db.js';
+import { DIR_PROPUESTAS } from '../generador/propuestas_html.js';
+import { letraDe, ocultas, visibles } from './rutas.js';
+import { DOMINIOS } from './correos.js';
+
+const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+const trabajos = new Map();
+const limpiar = () => { const lim = Date.now() - 3600e3; for (const [k, v] of trabajos) if (v.t < lim) trabajos.delete(k); };
+
+export const archivoDe = (n, i) => path.join(DIR_PROPUESTAS, n.token, `${letraDe(n, i)}.html`);
+export const numeroValido = (n, i) => Number.isInteger(i) && i >= 1 && i <= (n?.opciones || []).length;
+
+/** Aplica un pedido del chat sobre la propuesta i. Deja .prev para deshacer y registra el pedido. */
+export async function aplicarPedido(n, i, texto, { correo = null, canal = 'editor', editar = null, registrar = null } = {}) {
+  const archivo = archivoDe(n, i);
+  const antes = await fs.readFile(archivo, 'utf8');
+  // La versión que le mandamos al negocio, antes de su primer cambio (para "Regresar a la original").
+  if (canal === 'negocio') await fs.access(`${archivo}.negocio`).catch(() => fs.writeFile(`${archivo}.negocio`, antes));
+  const { editarHtml } = await import('./agente_operadora.js');
+  const r = await (editar || editarHtml)(archivo, texto).catch((e) => ({ ok: false, motivo: e.message }));
+  if (r.ok) await fs.writeFile(`${archivo}.prev`, antes).catch(() => {});
+  const { filaPedido, registrarPedido } = await import('./pedidos.js');
+  await (registrar || registrarPedido)(filaPedido({ canal, operadora: correo, n, numero: i, pedido: texto, r, dominio: DOMINIOS()[0] }));
+  return r;
+}
+
+export const TOPE_HORA = () => Math.max(1, Number(process.env.PROSPECCION_EDITOR_TOPE_HORA || 12));
+
+/** ¿El negocio ya llegó a su tope de cambios en la última hora? */
+export async function excedeTope(n, { q = pdb.q, tope = TOPE_HORA() } = {}) {
+  try {
+    const r = await q(`SELECT count(*)::int c FROM prospeccion.pedidos_operadora WHERE folio=$1 AND canal='negocio' AND creado > now() - interval '1 hour'`, [n.folio]);
+    return (r.rows?.[0]?.c || 0) >= tope;
+  } catch { return false; }
+}
+
+/** Regresa la propuesta i a la versión que le mandamos al negocio (antes de sus cambios). */
+export async function original(n, i) {
+  const archivo = archivoDe(n, i);
+  const v = await fs.readFile(`${archivo}.negocio`, 'utf8').catch(() => null);
+  if (v == null) return { ok: false, motivo: 'Esta propuesta sigue como te la mandamos.' };
+  const actual = await fs.readFile(archivo, 'utf8').catch(() => null);
+  if (actual != null) await fs.writeFile(`${archivo}.prev`, actual);
+  await fs.writeFile(archivo, v);
+  return { ok: true };
+}
+
+/** Regresa la propuesta i al HTML de antes de su último cambio (un paso). */
+export async function deshacer(n, i) {
+  const archivo = archivoDe(n, i);
+  const prev = await fs.readFile(`${archivo}.prev`, 'utf8').catch(() => null);
+  if (prev == null) return { ok: false, motivo: 'No hay un cambio que deshacer.' };
+  await fs.writeFile(archivo, prev);
+  await fs.rm(`${archivo}.prev`, { force: true });
+  return { ok: true };
+}
+
+async function historial(n, i, canal) {
+  try {
+    return (await pdb.q(`SELECT pedido, resumen, resultado FROM prospeccion.pedidos_operadora WHERE folio=$1 AND numero=$2 AND canal=$3 ORDER BY id DESC LIMIT 15`, [n.folio, i, canal])).rows.reverse();
+  } catch { return []; }
+}
+
+export function paginaEditor(n, i, { hist = [], negocio = false, base = '', dominio = DOMINIOS()[0], prueba = false } = {}) {
+  // El negocio solo ve sus propuestas visibles, con el número en el orden en que las ve; el equipo, todas.
+  const ops = negocio ? visibles(n).map((o, k) => ({ i: o.i, etq: `Opción ${k + 1}`, nombre: o.nombre || '', oculta: false }))
+    : (n.opciones || []).map((o, k) => ({ i: k + 1, etq: `Propuesta ${k + 1}`, nombre: o.nombre || '', oculta: ocultas(n).has(k + 1) }));
+  const yo = ops.find((o) => o.i === i) || { etq: `Propuesta ${i}` };
+  const sel = ops.map((o) => `<option value="${o.i}"${o.i === i ? ' selected' : ''}>${o.etq}${o.nombre ? ` · ${esc(o.nombre)}` : ''}${o.oculta ? ' (oculta)' : ''}</option>`).join('');
+  const burbujas = hist.flatMap((h) => [`<p class="m yo">${esc(h.pedido)}</p>`, `<p class="m ellos">${esc(h.resultado === 'aplicado' ? `Listo: ${h.resumen || 'hecho'}` : `No se pudo: ${h.resumen || ''}`)}</p>`]).join('');
+  const dir = negocio ? `${base}/p/${n.folio}/${i}/editar` : `/editor/${n.folio}/${i}`;
+  const trabajo = negocio ? `${base}/editar/trabajo/` : '/editor/trabajo/';
+  const nota = negocio ? 'Escribe qué le cambiarías y lo vas viendo a la derecha. Sin costo.' : 'Pide cambios y la propuesta de la derecha se actualiza. Solo el equipo ve esta pantalla.';
+  const links = negocio
+    ? `<button type="button" id="orig">Regresar a la original</button><a href="${base}/w/${esc(n.folio)}/${i}">Me gusta así, la quiero</a><a href="${base}/p/${esc(n.folio)}">Ver todas</a>`
+    : `<a href="https://${esc(dominio)}/p/${esc(n.folio)}/${i}" target="_blank" rel="noopener">Ver como el negocio</a><a href="/arranque">Volver a la lista</a>`;
+  const saludo = negocio ? `¿Qué le cambiarías a esta opción? Por ejemplo: "pon el título más grande", "cambia el color a verde", "quita la sección de equipo".`
+    : `¿Qué le cambio a la propuesta ${i}? Por ejemplo: "pon el título más grande", "cambia el color principal a verde", "quita la sección de equipo".`;
+  return `<!doctype html><html lang="es"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="robots" content="noindex">
+<title>${negocio ? 'Pide cambios' : 'Editar'} · ${esc(n.nombre)} · ${yo.etq}</title><style>
+*{box-sizing:border-box}html,body{margin:0;height:100%;font-family:system-ui,-apple-system,"Segoe UI",Roboto,Arial,sans-serif;color:#111}
+.app{display:flex;height:100dvh}
+.chat{width:380px;flex:none;display:flex;flex-direction:column;border-right:1px solid #DDD5C8;background:#fff;min-height:0}
+.cab{background:#000;color:#fff;padding:10px 12px;display:flex;flex-direction:column;gap:6px}
+.cab b{font-size:15px}.cab small{font-size:12px;color:#ccc}
+.cab select{width:100%;font-size:14px;padding:6px 8px;border-radius:8px;border:0;min-height:36px}
+.fila{display:flex;gap:6px;flex-wrap:wrap}.fila a,.fila button{font-size:13px;color:#fff;background:transparent;border:1px solid #fff;border-radius:999px;padding:4px 10px;min-height:30px;text-decoration:none;cursor:pointer;display:inline-flex;align-items:center}
+.msgs{flex:1;overflow-y:auto;padding:12px;display:flex;flex-direction:column;gap:8px;background:#F4F1EC;min-height:0}
+.m{max-width:88%;padding:9px 12px;border-radius:14px;font-size:14px;line-height:1.4;white-space:pre-wrap;word-wrap:break-word;margin:0}
+.m.ellos{background:#fff;align-self:flex-start;border-bottom-left-radius:4px}.m.yo{background:#111;color:#fff;align-self:flex-end;border-bottom-right-radius:4px}
+.m.trab{opacity:.75;font-style:italic}
+form{display:flex;gap:8px;padding:10px;border-top:1px solid #E5DED3;background:#fff;margin:0;align-items:flex-end}
+textarea{flex:1;resize:none;min-height:44px;max-height:140px;padding:10px 12px;border:1px solid #CFC6B8;border-radius:12px;font-size:16px;line-height:1.35;font-family:inherit}
+form button{background:#000;color:#fff;border:0;border-radius:999px;padding:0 16px;min-height:44px;font-size:14px;font-weight:700;cursor:pointer}form button[disabled]{opacity:.4;cursor:default}
+.vista{flex:1;position:relative;background:#E9E4DC;min-width:0;min-height:0}
+.vista iframe{width:100%;height:100%;border:0;background:#fff;display:block}
+.cargando{position:absolute;top:10px;right:10px;background:#000;color:#fff;font-size:13px;padding:6px 12px;border-radius:999px;display:none}.cargando.on{display:block}
+@media (max-width:760px){.app{flex-direction:column}.vista{order:1;flex:none;height:56dvh}.chat{order:2;width:auto;flex:1;border-right:0;border-top:1px solid #DDD5C8}}
+</style></head><body><div class="app">
+<section class="chat" aria-label="Chat de cambios"><div class="cab"><b>${esc(n.nombre)}</b><small>${nota}</small>
+<select id="sel" aria-label="Propuesta">${sel}</select>
+<div class="fila"><button type="button" id="desh">Deshacer último cambio</button>${links}</div></div>
+<div class="msgs" id="msgs" aria-live="polite"><p class="m ellos">${esc(saludo)}</p>${burbujas}</div>
+<form id="f"><textarea id="t" rows="2" maxlength="2000" placeholder="Escribe el cambio…" aria-label="Cambio que quieres"></textarea><button id="env" type="submit" disabled>Enviar</button></form></section>
+<section class="vista" aria-label="Propuesta"><span class="cargando" id="carg">Actualizando…</span><iframe id="fr" title="${yo.etq}" src="${dir}/html"></iframe></section>
+</div><script>
+var B=${JSON.stringify(dir)},TR=${JSON.stringify(trabajo)},Q=${JSON.stringify(prueba ? '?eq=1' : '')},msgs=document.getElementById('msgs'),t=document.getElementById('t'),env=document.getElementById('env'),fr=document.getElementById('fr'),carg=document.getElementById('carg');
+msgs.scrollTop=msgs.scrollHeight;
+function bur(x,c){var p=document.createElement('p');p.className='m '+c;p.textContent=x;msgs.appendChild(p);msgs.scrollTop=msgs.scrollHeight;return p}
+function recargar(){carg.classList.add('on');var y=0;try{y=fr.contentWindow.scrollY}catch(e){}fr.onload=function(){carg.classList.remove('on');try{fr.contentWindow.scrollTo(0,y)}catch(e){}};fr.src=B+'/html?v='+Date.now()}
+document.getElementById('sel').addEventListener('change',function(e){location.href=B.replace(/\\/\\d+(\\/editar)?$/,'/'+e.target.value+'$1')+Q});
+t.addEventListener('input',function(){env.disabled=!t.value.trim();t.style.height='auto';t.style.height=Math.min(140,t.scrollHeight)+'px'});
+t.addEventListener('keydown',function(e){if(e.key==='Enter'&&!e.shiftKey&&innerWidth>760){e.preventDefault();if(t.value.trim())document.getElementById('f').requestSubmit()}});
+var ocupado=false;
+document.getElementById('f').addEventListener('submit',function(e){e.preventDefault();var x=t.value.trim();if(!x||ocupado)return;ocupado=true;bur(x,'yo');t.value='';env.disabled=true;var w=bur('Haciendo el cambio…','ellos trab');
+ fetch(B+'/pedir'+Q,{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({texto:x})}).then(function(r){return r.json()}).then(function(d){if(d.mensaje&&!d.trabajo){w.className='m ellos';w.textContent=d.mensaje;ocupado=false;return}if(!d.trabajo)throw new Error(d.error||'no');esperar(d.trabajo,w)}).catch(function(){w.className='m ellos';w.textContent='No se pudo mandar. Revisa tu conexión e inténtalo otra vez.';ocupado=false})});
+function esperar(id,w){setTimeout(function(){fetch(TR+id).then(function(r){return r.json()}).then(function(d){if(d.estado==='trabajando')return esperar(id,w);w.className='m ellos';w.textContent=d.mensaje||'Listo.';ocupado=false;if(d.estado==='listo')recargar()}).catch(function(){esperar(id,w)})},1500)}
+document.getElementById('desh').addEventListener('click',function(){fetch(B+'/deshacer'+Q,{method:'POST'}).then(function(r){return r.json()}).then(function(d){bur(d.ok?'Regresé la propuesta a como estaba antes del último cambio.':(d.motivo||'No se pudo deshacer.'),'ellos');if(d.ok)recargar()})});
+var o=document.getElementById('orig');if(o)o.addEventListener('click',function(){fetch(B+'/original'+Q,{method:'POST'}).then(function(r){return r.json()}).then(function(d){bur(d.ok?'Listo, regresé esta opción a como te la mandamos.':(d.motivo||'No se pudo.'),'ellos');if(d.ok)recargar()})});
+</script></body></html>`;
+}
+
+/** Rutas del editor. operador(c) → { cuenta } o { res } (mismo candado que /arranque). */
+export function registrarEditor(app, operador) {
+  const cargar = async (c) => {
+    const { cuenta, res } = await operador(c);
+    if (res) return { res };
+    const n = await pdb.porFolio(c.req.param('folio'));
+    const i = Number(c.req.param('n'));
+    if (!n?.token || !numeroValido(n, i)) return { res: c.text('No encontrada', 404) };
+    return { cuenta, n, i };
+  };
+  const sinCache = { 'cache-control': 'no-store', 'x-robots-tag': 'noindex' };
+  app.get('/editor/trabajo/:id', async (c) => {
+    const { res } = await operador(c);
+    if (res) return res;
+    const w = trabajos.get(c.req.param('id'));
+    return c.json(w ? { estado: w.estado, mensaje: w.mensaje } : { estado: 'error', mensaje: 'No encontré ese cambio. Recarga la página.' }, 200, sinCache);
+  });
+  app.get('/editor/:folio/:n{[0-9]+}', async (c) => {
+    const { res, n, i } = await cargar(c);
+    if (res) return res;
+    return c.html(paginaEditor(n, i, { hist: await historial(n, i, 'editor') }), 200, sinCache);
+  });
+  app.get('/editor/:folio/:n{[0-9]+}/html', async (c) => {
+    const { res, n, i } = await cargar(c);
+    if (res) return res;
+    const html = await fs.readFile(archivoDe(n, i), 'utf8').catch(() => null);
+    return html == null ? c.text('No encontrada', 404) : c.html(html, 200, sinCache);
+  });
+  app.post('/editor/:folio/:n{[0-9]+}/pedir', async (c) => {
+    const { res, n, i, cuenta } = await cargar(c);
+    if (res) return res;
+    const texto = String((await c.req.json().catch(() => ({})))?.texto || '').trim().slice(0, 2000);
+    if (!texto) return c.json({ error: 'vacio' }, 400);
+    return c.json(encolarCambio(n, i, texto, { canal: 'editor', correo: cuenta?.email || cuenta?.telefono || null }));
+  });
+  app.post('/editor/:folio/:n{[0-9]+}/deshacer', async (c) => {
+    const { res, n, i } = await cargar(c);
+    if (res) return res;
+    return c.json(await deshacer(n, i));
+  });
+}
+
+/** Encola un cambio y devuelve {trabajo}. */
+function encolarCambio(n, i, texto, opciones) {
+  limpiar();
+  const id = crypto.randomUUID();
+  trabajos.set(id, { t: Date.now(), estado: 'trabajando', mensaje: null });
+  aplicarPedido(n, i, texto, opciones)
+    .then((r) => trabajos.set(id, { t: Date.now(), estado: r.ok ? 'listo' : 'error', mensaje: r.ok ? `Listo: ${r.resumen || 'hecho'}` : `No se pudo: ${r.motivo || 'intenta decirlo de otra forma'}` }))
+    .catch((e) => trabajos.set(id, { t: Date.now(), estado: 'error', mensaje: `No se pudo: ${e.message}` }));
+  return { trabajo: id };
+}
+
+/**
+ * Editor del negocio dentro del router de prospectos (atender en rutas.js). Devuelve la respuesta o null si la ruta no es
+ * del editor. Solo su folio y solo propuestas que puede ver.
+ */
+export async function atenderEditorNegocio(c, ruta, base) {
+  const sinCache = { 'cache-control': 'no-store', 'x-robots-tag': 'noindex' };
+  let m;
+  if ((m = ruta.match(/^\/editar\/trabajo\/([0-9a-f-]{36})$/))) {
+    const w = trabajos.get(m[1]);
+    return c.json(w ? { estado: w.estado, mensaje: w.mensaje } : { estado: 'error', mensaje: 'No encontré ese cambio. Recarga la página.' }, 200, sinCache);
+  }
+  if (!(m = ruta.match(/^\/p\/([a-z0-9]{4,12})\/([1-9]|1[0-2])\/editar(?:\/(html|pedir|deshacer|original))?$/))) return null;
+  const n = await pdb.porFolio(m[1]);
+  const i = Number(m[2]);
+  if (!n?.token || n.baja || !numeroValido(n, i) || ocultas(n).has(i)) return c.text('No encontrada', 404);
+  const accion = m[3] || '';
+  const post = c.req.method === 'POST';
+  // ?eq=1: prueba del equipo (no cuenta como visita y el pedido queda con canal 'prueba', fuera de las reglas).
+  const prueba = c.req.query('eq') === '1';
+  if (!accion && !post) {
+    if (!prueba) await pdb.q(`INSERT INTO prospeccion.clics (negocio_id, tipo, opcion) VALUES ($1,'editor',$2)`, [n.id, i]).catch(() => {});
+    return c.html(paginaEditor(n, i, { hist: await historial(n, i, prueba ? 'prueba' : 'negocio'), negocio: true, base, prueba }), 200, sinCache);
+  }
+  if (accion === 'html' && !post) {
+    const html = await fs.readFile(archivoDe(n, i), 'utf8').catch(() => null);
+    return html == null ? c.text('No encontrada', 404) : c.html(html, 200, sinCache);
+  }
+  if (!post) return c.text('No', 405);
+  if (accion === 'deshacer') return c.json(await deshacer(n, i));
+  if (accion === 'original') return c.json(await original(n, i));
+  if (accion === 'pedir') {
+    const texto = String((await c.req.json().catch(() => ({})))?.texto || '').replace(/[\u0000-\u0008\u000b-\u001f\u007f]/g, '').trim().slice(0, 1500);
+    if (!texto) return c.json({ error: 'vacio' }, 400);
+    if (!prueba && await excedeTope(n)) return c.json({ mensaje: 'Ya hiciste muchos cambios en la última hora. Espera un rato y sigue; también puedes escribirnos por WhatsApp.' });
+    return c.json(encolarCambio(n, i, texto, { canal: prueba ? 'prueba' : 'negocio', correo: null }));
+  }
+  return c.text('No', 404);
+}
