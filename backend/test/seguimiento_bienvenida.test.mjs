@@ -186,3 +186,21 @@ test('encender la bienvenida una sola vez: la segunda vez respeta si se apagó a
   const r2 = await A.encenderBienvenidaUnaVez({ q });
   assert.equal(r2.bienvenida, false);
 });
+
+test('encender el seguimiento una sola vez: la segunda vez respeta si se apagó a mano', async () => {
+  const A = await import('../src/prospectos/automaticos.js');
+  const filas = new Map();
+  const q = async (sql, p = []) => {
+    if (/^CREATE/.test(sql)) return { rows: [] };
+    if (/SELECT 1 FROM prospeccion.config WHERE clave = 'seguimiento_inicio'/.test(sql)) return { rows: filas.has('seguimiento_inicio') ? [{}] : [] };
+    if (/INSERT INTO prospeccion.config \(clave, valor\) VALUES \('seguimiento_inicio'/.test(sql)) { if (!filas.has('seguimiento_inicio')) filas.set('seguimiento_inicio', p[0]); return { rows: [] }; }
+    if (/INSERT INTO prospeccion.config/.test(sql)) { filas.set(p[0], p[1]); return { rows: [] }; }
+    if (/SELECT clave, valor FROM prospeccion.config/.test(sql)) return { rows: [...filas].filter(([k]) => p[0].includes(k)).map(([clave, valor]) => ({ clave, valor })) };
+    return { rows: [] };
+  };
+  const r1 = await A.encenderSeguimientoUnaVez({ q });
+  assert.equal(r1.seguimiento, true);
+  await A.cambiar('seguimiento', false, { q });
+  const r2 = await A.encenderSeguimientoUnaVez({ q });
+  assert.equal(r2.seguimiento, false);
+});

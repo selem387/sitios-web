@@ -49,3 +49,17 @@ export async function encenderBienvenidaUnaVez({ q = pdb.q } = {}) {
   await q(`INSERT INTO prospeccion.config (clave, valor) VALUES ('bienvenida_inicio', $1) ON CONFLICT DO NOTHING`, [new Date().toISOString()]);
   return cambiar('bienvenida', true, { q });
 }
+
+/**
+ * Encendido del seguimiento a prospectos (14-dic-2026, Sebastián: "Que lo enciendas", ya con la plantilla
+ * seguimiento_propuesta aprobada por Meta). Una sola vez, con la marca 'seguimiento_inicio': si luego se apaga a mano,
+ * no se vuelve a prender. Solo cambia el interruptor; los mensajes los manda la pasada programada (seguimiento.js).
+ */
+export async function encenderSeguimientoUnaVez({ q = pdb.q } = {}) {
+  if (q === pdb.q && !pdb.activo()) return null;
+  await migrar(q);
+  const ya = (await q(`SELECT 1 FROM prospeccion.config WHERE clave = 'seguimiento_inicio'`)).rows.length > 0;
+  if (ya) return interruptores({ q, fresco: true });
+  await q(`INSERT INTO prospeccion.config (clave, valor) VALUES ('seguimiento_inicio', $1) ON CONFLICT DO NOTHING`, [new Date().toISOString()]);
+  return cambiar('seguimiento', true, { q });
+}
