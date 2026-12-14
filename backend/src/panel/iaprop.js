@@ -9,7 +9,7 @@
 // Solo sitios hechos con el creador de sitios, inmobiliarios (brief.negocio.arquetipo = 'inmobiliaria').
 //
 // Rutas (todas con x-servicio):
-//   GET    /servicio/iaprop/v1/sitios?url=<url o dominio>          → busca el sitio
+//   GET    /servicio/iaprop/v1/sitios?url=<url o dominio>          → busca el sitio (o ?correo=&telefono= del cliente)
 //   POST   /servicio/iaprop/v1/sitios/:id/vincular {webhook_url, secreto, cliente_id}
 //   DELETE /servicio/iaprop/v1/sitios/:id/vincular
 //   GET    /servicio/iaprop/v1/sitios/:id/propiedades              → todas (para importar a IAprop)
@@ -88,6 +88,37 @@ async function buscarSitio(entrada) {
   return r.rows[0] ? S.porId(r.rows[0].id) : null;
 }
 
+// Correos gratuitos: su dominio no dice nada del sitio del asesor.
+const GRATUITOS = /^(gmail|googlemail|hotmail|outlook|live|yahoo|icloud|me|msn|aol|proton|protonmail|prodigy|gmx|zoho)\./i;
+const diez = (t) => String(t || '').replace(/\D/g, '').slice(-10);
+
+/**
+ * Sitio inmobiliario de un cliente de IAprop a partir de sus datos de contacto (14-dic-2026): para que el publicador
+ * vincule solo los sitios sin esperar el comando /sitio. Cuenta como suyo si el dominio de su correo (no gratuito) es el
+ * del sitio, o si su correo o su celular son los del sitio (correo de acceso o contacto del brief). Solo devuelve un
+ * sitio si hay exactamente uno.
+ */
+export async function buscarPorContacto({ correo = '', telefono = '' } = {}) {
+  if (!String(correo || '').includes('@') && diez(telefono).length < 10) return null;
+  const r = await q(`SELECT s.id, s.dominio, s.admin_email, e.brief->'contacto' AS contacto FROM sitios_vivos s JOIN entrevistas e ON e.id = s.entrevista_id
+    WHERE s.estado = 'activo' AND e.brief->'negocio'->>'arquetipo' = 'inmobiliaria'`);
+  const ids = new Set(r.rows.filter((x) => coincideContacto(x, { correo, telefono })).map((x) => x.id));
+  return ids.size === 1 ? S.porId([...ids][0]) : null;
+}
+
+/** ¿El sitio (fila con dominio, admin_email y contacto del brief) es de quien tiene este correo o celular? Pura. */
+export function coincideContacto(x, { correo = '', telefono = '' } = {}) {
+  const c = String(correo || '').trim().toLowerCase();
+  const dom = c.includes('@') ? c.split('@')[1] : '';
+  const tel = diez(telefono);
+  const k = x.contacto || {};
+  const dominio = String(x.dominio || '').toLowerCase().replace(/^www\./, '');
+  const porDominio = Boolean(dom && !GRATUITOS.test(dom) && dominio && dominio === dom);
+  const porCorreo = Boolean(c && [x.admin_email, k.email].some((v) => String(v || '').trim().toLowerCase() === c));
+  const porTel = tel.length === 10 && [k.whatsapp, k.telefono].some((v) => diez(v) === tel);
+  return porDominio || porCorreo || porTel;
+}
+
 export function registerIapropRoutes(app) {
   const base = '/servicio/iaprop/v1';
   const json = (c, d, s = 200) => c.json(d, s, { 'cache-control': 'no-store' });
@@ -105,7 +136,7 @@ export function registerIapropRoutes(app) {
   const exigirInventario = (x) => { if (!x.inmobiliario) throw Object.assign(new Error('El sitio no es inmobiliario: no tiene inventario de propiedades'), { status: 409 }); };
 
   app.get(`${base}/sitios`, con(async (c) => {
-    const sv = await buscarSitio(c.req.query('url'));
+    const sv = (await buscarSitio(c.req.query('url'))) || (await buscarPorContacto({ correo: c.req.query('correo'), telefono: c.req.query('telefono') }));
     if (!sv) return json(c, { encontrado: false });
     const e = await db.obtener(sv.entrevista_id);
     const inmobiliario = e?.brief?.negocio?.arquetipo === 'inmobiliaria';
