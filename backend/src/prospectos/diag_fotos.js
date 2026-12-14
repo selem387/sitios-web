@@ -116,3 +116,36 @@ export async function corregirHabanaUnaVez({ clave = 'habana_corregir_6_14dic', 
   console.log(`[fotos] ${folio} corregida: ${r.veredicto} ${r.buenas}/${r.total}`);
   for (const o of r.opciones || []) console.log(`[fotos] ${folio} propuesta ${o.numero}: ok=${o.ok}${o.corregida ? ' (corregida)' : ''} ${JSON.stringify((o.motivos || []).slice(0, 3))}`);
 }
+
+// Aviso a Jessica (14-dic-2026, Sebastián: "Sí, avísale"). Una sola vez: le dice por Telegram y por correo que las fotos
+// de Café La Habana ya volvieron a sus propuestas visibles y que le falta una cuarta para el mínimo de 4. Al negocio nada.
+export async function avisoFotosHabanaUnaVez({ clave = 'aviso_fotos_habana_14dic', folio = 'wykczb' } = {}) {
+  if (!pdb.activo()) return;
+  await pdb.migrar();
+  if ((await pdb.q(`SELECT 1 FROM prospeccion.config WHERE clave = $1`, [clave])).rows.length) return;
+  const n = await pdb.porFolio(folio);
+  if (!n) { console.log(`[fotos] aviso ${folio}: no encontré el negocio`); return; }
+  await pdb.q(`INSERT INTO prospeccion.config (clave, valor) VALUES ($1, $2) ON CONFLICT DO NOTHING`, [clave, new Date().toISOString()]);
+  const { ocultas: ocultasDe } = await import('./rutas.js');
+  const ocultas = [...ocultasDe(n)].map(Number).sort((a, b) => a - b);
+  const total = (n.opciones || []).length;
+  const visibles = Array.from({ length: total }, (_, i) => i + 1).filter((x) => !ocultas.includes(x));
+  if (!visibles.length) { console.log(`[fotos] aviso ${folio}: sin propuestas visibles, no aviso`); return; }
+  const lista = (xs) => xs.length > 1 ? `${xs.slice(0, -1).join(', ')} y ${xs[xs.length - 1]}` : String(xs[0]);
+  const falta = Math.max(0, 4 - visibles.length);
+  const nota = `Ya volvieron las fotos de ${n.nombre} a las propuestas ${lista(visibles)}. Al poner el logo se habían cambiado por el logo; eso ya está corregido y tus cambios se conservaron.`
+    + (falta ? ` Te ${falta > 1 ? `faltan ${falta} propuestas` : 'falta una propuesta'} para llegar al mínimo de 4: pídele a la asistente que vuelva a mostrar alguna de las que ocultaste${ocultas.length ? ` (${lista(ocultas)})` : ''} o que genere más.` : '');
+  console.log(`[fotos] aviso ${folio}: visibles=${visibles.join(',')} ocultas=${ocultas.join(',')} nota="${nota}"`);
+  try {
+    const { enviarRevisionTg } = await import('./telegram_revision.js');
+    const { usuarioDe } = await import('./construir.js');
+    const liga = `${String(process.env.PROSPECCION_CHAT_URL || 'https://websites.timewins.ai/chat').replace(/\/$/, '')}?c=${encodeURIComponent(usuarioDe(n.folio))}`;
+    const t = await enviarRevisionTg(n, { liga, nota });
+    console.log(`[fotos] aviso ${folio} telegram: ${t.enviados} chats${t.motivo ? `, ${t.motivo}` : ''}`);
+  } catch (err) { console.log(`[fotos] aviso ${folio} telegram error ${err.message}`); }
+  try {
+    const { reenviarCorreoRevision } = await import('./operadora.js');
+    const c = await reenviarCorreoRevision(n, nota);
+    console.log(`[fotos] aviso ${folio} correo a ${c.correo}`);
+  } catch (err) { console.log(`[fotos] aviso ${folio} correo error ${err.message}`); }
+}
