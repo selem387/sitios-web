@@ -188,7 +188,7 @@ export async function rehacerMontejoUnaVez({ clave = 'rehacer_montejo_aprobadas_
 /** Rehace en su mismo lugar (misma liga) una letra de un negocio: hasta `intentos` vueltas; se queda la primera que pasa la
  * revisión y, si ninguna pasa, vuelve el archivo anterior. No toca la lista ni le escribe a nadie.
  * → {ok, vuelta, motivos} */
-export async function rehacerLetra(n, letra, { intentos = 3, ...deps } = {}) {
+export async function rehacerLetra(n, letra, { intentos = 3, mantenerSiSinFallasTecnicas = false, ...deps } = {}) {
   const { DIR_PROPUESTAS } = deps.dir ? { DIR_PROPUESTAS: deps.dir } : await import('../generador/propuestas_html.js');
   const RA = deps.ra || await import('./revision_auto.js');
   const mostrar = deps.mostrar || (await import('../entrevista/propuestas.js')).mostrar;
@@ -222,6 +222,14 @@ export async function rehacerLetra(n, letra, { intentos = 3, ...deps } = {}) {
     if (r.ok) return { ok: true, vuelta, motivos: [] };
     ultimos = (r.motivos || []).slice(0, 4);
   }
+  // Si la anterior estaba rota con una falla medida con código (p. ej. la portada de la AJ en celular) y la nueva ya no
+  // tiene ninguna, se queda la nueva aunque la revisión con IA pida más: es mejor que la rota (14-dic-2026, AJ Montejo).
+  if (mantenerSiSinFallasTecnicas) {
+    const { objetivas, FALLAS_TECNICAS } = deps.objetivas ? deps : await import('../generador/revision_visual.js');
+    const obj = await objetivas(actual.url).catch(() => null);
+    const tecnicas = obj ? obj.problemas.filter((p) => FALLAS_TECNICAS.test(p)) : null;
+    if (tecnicas && !tecnicas.length) return { ok: false, mantenida: true, vuelta: intentos, motivos: ultimos };
+  }
   if (antes != null) await fs.writeFile(archivo, antes, 'utf8').catch(() => {});
   return { ok: false, vuelta: intentos, motivos: ultimos };
 }
@@ -242,8 +250,8 @@ export async function rehacerMontejoAJUnaVez({ clave = 'rehacer_montejo_aj_porta
     const { objetivas, FALLAS_TECNICAS } = await import('../generador/revision_visual.js');
     const obj = url ? await objetivas(url).catch(() => null) : null;
     console.log(`[aj-portada] ${folio} ${letra} comprobaciones con código sobre la que estaba: ${obj ? (obj.problemas.filter((p) => FALLAS_TECNICAS.test(p)).join(' | ') || 'sin fallas técnicas') : 'no se pudo medir'}`);
-    const r = await rehacerLetra(n, letra);
-    console.log(`[aj-portada] ${folio} ${letra} rehecha: ${r.ok ? `pasa (vuelta ${r.vuelta})` : `no pasa, se dejó la anterior (${r.motivos.join('; ')})`}`);
+    const r = await rehacerLetra(n, letra, { mantenerSiSinFallasTecnicas: Boolean(obj?.problemas?.some((p) => FALLAS_TECNICAS.test(p))) });
+    console.log(`[aj-portada] ${folio} ${letra} rehecha: ${r.ok ? `pasa (vuelta ${r.vuelta})` : r.mantenida ? `se quedó la nueva (sin fallas técnicas; la IA pide: ${r.motivos.join('; ')})` : `no pasa, se dejó la anterior (${r.motivos.join('; ')})`}`);
   } catch (err) { console.error('[aj-portada]', folio, err.message); }
   await pdb.q(`INSERT INTO prospeccion.config (clave, valor) VALUES ($1, $2) ON CONFLICT DO NOTHING`, [clave, new Date().toISOString()]);
 }

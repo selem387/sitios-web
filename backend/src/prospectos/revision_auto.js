@@ -52,6 +52,8 @@ REGLA MÁS IMPORTANTE: los datos que faltan NO son falla. Muchas veces no tenemo
 
 Lo marcado "Ejemplo ilustrativo" (por ejemplo "Ejemplo ilustrativo: aquí va la descripción de tu platillo") o "Imagen ilustrativa" lo pone el generador a propósito porque falta ese dato: NO es relleno ni falla. Lo mismo un espacio con una foto del negocio desenfocada y en espejo con el texto "Aquí va una foto de tu …" encima (negocio, platillo, producto, servicio, promoción, destacado, propiedad, proyecto, trabajo terminado…): es a propósito porque faltan fotos, NO es falla ni foto borrosa ni espacio vacío (en miniaturas muy chicas lleva solo un ícono de cámara). También son a propósito las tarjetas de ejemplo que completan una cuadrícula: foto así, "Nombre de tu …" y "Aquí va la descripción de uno de tus …": NO son falla. En cambio, una cuadrícula de tarjetas cuya última fila deja un espacio en blanco grande donde cabría otra tarjeta SÍ es falla (hueco).
 
+Cada captura es UNA pantalla de la página (no la página completa): lo que queda cortado por el borde de ARRIBA o de ABAJO de la captura es solo el límite de la captura y sigue en la siguiente pantalla; NO es falla. Sí es falla algo cortado por el borde IZQUIERDO o DERECHO, o cortado dentro de la página (texto encimado, botón tapado por otro bloque).
+
 Para cada regla di "cumple", "falla" o "no_aplica" y, si falla, el motivo concreto y dónde se ve (celular o computadora, qué sección). Marca "falla" solo por algo claro que un cliente notaría; un detalle de gusto no es falla.`;
 
 const ESQUEMA = {
