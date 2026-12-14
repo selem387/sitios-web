@@ -77,9 +77,11 @@ export async function aplicarPedido(n, i, texto, { correo = null, canal = 'edito
   let r = await ed(archivo, texto).catch((e) => ({ ok: false, motivo: e.message }));
   if (r.ok && verificar) {
     let v = await revisarCambio(liga(), texto, r.resumen, fotosAntes, { captura: cap, pedir });
+    console.log(`[editor] revisión ${n.folio}/${i}: ${v.ok} · ${r.resumen || ''} · ${v.nota || ''} · antes ${JSON.stringify(fotosAntes)} · después ${JSON.stringify(v.capturas || {})}`);
     if (v.ok === false) {
       const r2 = await ed(archivo, `${texto}\n\nYa se intentó así: ${r.resumen || ''}. Pero en la captura NO se ve hecho: ${v.nota || 'la página se ve igual'}. Hazlo de forma que sí se vea (por ejemplo con una regla nueva con !important justo antes de </head> que alcance a todos los elementos).`).catch((e) => ({ ok: false, motivo: e.message }));
-      if (r2.ok) { r = r2; v = await revisarCambio(liga(), texto, r.resumen, fotosAntes, { captura: cap, pedir }); }
+      if (r2.ok) { r = r2; v = await revisarCambio(liga(), texto, r.resumen, fotosAntes, { captura: cap, pedir }); console.log(`[editor] revisión 2 ${n.folio}/${i}: ${v.ok} · ${r.resumen || ''} · ${v.nota || ''} · después ${JSON.stringify(v.capturas || {})}`); }
+      else console.log(`[editor] reintento ${n.folio}/${i} no se aplicó: ${r2.motivo || ''} ${r2.detalle || ''}`);
     }
     if (v.ok === false) {
       await fs.writeFile(archivo, antes);
