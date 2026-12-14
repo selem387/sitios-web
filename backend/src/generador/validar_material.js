@@ -1,5 +1,7 @@
 // REGLA DURA: todo el material que mandó el cliente (logo, imágenes, su foto, reseñas, catálogos, documentos, video)
 // aparece en cada propuesta. completarMaterial() agrega una galería con lo que falte; validarMaterial() confirma.
+import { sinRepetidas, repetidasPorUrl } from './imagenes_repetidas.js';
+
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const contiene = (html, u) => u && (html.includes(u) || html.includes(esc(u)));
 
@@ -19,14 +21,21 @@ export function validarMaterial(html, mat) {
   return faltan;
 }
 
-/** Fotos que aparecen más de una vez (el logo puede ir en barra y portada). REGLA DURA: ninguna foto se repite. */
+/** Contrato de cada plantilla: ninguna foto se repite salvo las de portada marcadas (sl-img, rep-ok), que pueden volver a
+ * salir en "Nuestro trabajo". El generador después quita esas copias (completarMaterial → sinRepetidas). */
 export function fotosRepetidas(html, mat) {
-  const logos = new Set([mat.logo?.url, ...Object.values(mat.logo?.tenidos || {})].filter(Boolean));
+  const logos = new Set(logosDe(mat));
   const cuenta = new Map();
-  // Las fotos del slider (sl-img) pueden repetirse en "Nuestro trabajo" (10-nov-2026): no cuentan como repetidas.
   for (const m of html.matchAll(/<img\b[^>]*\bsrc="([^"]+)"[^>]*>/g)) { if (/class="[^"]*\b(sl-img|rep-ok)\b/.test(m[0])) continue; const u = m[1].replace(/&amp;/g, '&'); if (!logos.has(u)) cuenta.set(u, (cuenta.get(u) || 0) + 1); }
   return [...cuenta].filter(([, n]) => n > 1).map(([url, n]) => ({ url, veces: n }));
 }
+
+/** REGLA DURA (14-dic-2026, Sebastián): en la página final ninguna foto se repite; solo el logo en la barra y el pie
+ * (imagenes_repetidas.js). */
+export function fotosRepetidasFinal(html, mat) {
+  return repetidasPorUrl(html, { logos: logosDe(mat) });
+}
+const logosDe = (mat) => [mat.logo?.url, ...Object.values(mat.logo?.tenidos || {})].filter(Boolean);
 
 /** Inserta antes de </main> una galería con lo que falte (imágenes, video, documentos). Devuelve {html, faltan}. */
 export function completarMaterial(html, mat, { titulo = 'Más de nuestro trabajo' } = {}) {
@@ -56,7 +65,11 @@ export function completarMaterial(html, mat, { titulo = 'Más de nuestro trabajo
     const contacto = html.match(/<section[^>]*\bid="contacto"/);
     html = contacto ? html.replace(contacto[0], `${sec}${contacto[0]}`) : html.includes('</main>') ? html.replace('</main>', `${sec}</main>`) : html.replace('</body>', `${sec}</body>`);
   }
-  return { html, faltan: validarMaterial(html, mat), repetidas: fotosRepetidas(html, mat) };
+  // Cada foto una sola vez: se queda la primera (la de la portada) y se quitan las demás con su tarjeta; una galería
+  // que se queda vacía se quita (mejor menos secciones con foto que repetir una).
+  const r = sinRepetidas(html, { logos: logosDe(mat) });
+  html = r.html;
+  return { html, faltan: validarMaterial(html, mat), repetidas: fotosRepetidasFinal(html, mat), quitadas: r.quitadas };
 }
 
 /** Sección "Promociones" con las imágenes completas (sin recortar: suelen traer texto y precios). */

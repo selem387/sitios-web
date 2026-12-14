@@ -169,7 +169,8 @@ export function paginaVitrina(d) {
   const tarjeta = (x, alterna, { rep = false } = {}) => {
     const it = deGrupo.get(x.url);
     const pr = precioDe(it);
-    const alt2 = alterna && alterna.url !== x.url ? img(alterna, { cls: 'vq-alt', rep: true }) : '';
+    // Sin foto alterna al pasar el mouse (14-dic-2026): era la foto de la tarjeta siguiente, o sea una foto repetida.
+    const alt2 = '';
     return `<li class="vq-card"><a class="vq-foto${alt2 ? ' con-alt' : ''}"${waFoto(x)}>${img(x, { cls: x.captura ? 'vq-cap' : '', rep })}${alt2}</a><p class="vq-cn">${esc(nombreDe(x) || it?.nombre || d.nombre)}</p>${pr ? `<p class="vq-pr">${esc(pr)}</p>` : ''}<a class="vq-mas"${waFoto(x)}>Pedir informes</a></li>`;
   };
   const carrusel = (fotos, etiqueta, opts = {}) => `<div class="vq-car"><button type="button" class="vq-fl vq-ant" aria-label="Anteriores" hidden>${ICONOS.flechaIzq}</button><ul class="vq-pista" tabindex="0" aria-label="${esc(etiqueta)}">${fotos.map((x, k) => tarjeta(x, fotos[(k + 1) % fotos.length], opts)).join('')}</ul><button type="button" class="vq-fl vq-sig" aria-label="Siguientes">${ICONOS.flecha}</button></div>`;
