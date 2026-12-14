@@ -189,6 +189,8 @@ export function sinLugaresEnMenu(html, nombres) {
   return { html: s, quitados: k };
 }
 
+export function menuSinLugaresV2UnaVez() { return menuSinLugaresUnaVez({ clave: 'menu_sin_lugares_14dic_v2' }); }
+
 export async function menuSinLugaresUnaVez({ clave = 'menu_sin_lugares_14dic' } = {}) {
   if (!pdb.activo()) return;
   if ((await pdb.q(`SELECT 1 FROM prospeccion.config WHERE clave = $1`, [clave])).rows.length) return;
@@ -203,7 +205,8 @@ export async function menuSinLugaresUnaVez({ clave = 'menu_sin_lugares_14dic' } 
       const html = await fs.readFile(archivo, 'utf8').catch(() => null);
       if (!html) continue;
       // nombres de renglones del menú que parecen del lugar
-      const nombres = [...new Set([...html.matchAll(/<(?:li|article)\b[^>]*>(?:(?:(?!<\/(?:li|article)>)(?!<img\b)[\s\S])*?>)?\s*([^<>]{6,70}?)\s*</g)].map((m) => m[1].trim()).filter((t) => NO_PLATILLO.test(t) && /\b(de|del)\s+\S/.test(t) && !/\$\d/.test(t)))];
+      const nombres = [...new Set([...html.matchAll(/<(?:li|article)\b[^>]*>(?:(?:(?!<\/(?:li|article)>)(?!<img\b)[\s\S])*?>)?\s*([^<>]{6,70}?)\s*</g)].map((m) => m[1].trim()).filter((t) => NO_PLATILLO.test(t) && !/\$\d/.test(t)))];
+      // Del lugar: nombra al negocio o empieza con una palabra de lugar ("Restaurante La Burg al aire libre", "Área exterior…").
       const lugares = nombres.filter((t) => new RegExp(n.nombre.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'), 'i').test(t) || /^(restaurante|[áa]rea|local|fachada|interior|exterior|terraza)\b/i.test(t));
       if (!lugares.length) continue;
       const r = sinLugaresEnMenu(html, lugares);
