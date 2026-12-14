@@ -103,22 +103,25 @@ export function paginaEditor(n, i, { hist = [], negocio = false, base = '', domi
 <title>${negocio ? 'Pide cambios' : 'Editar'} · ${esc(n.nombre)} · ${yo.etq}</title><style>
 *{box-sizing:border-box}html,body{margin:0;height:100%;font-family:system-ui,-apple-system,"Segoe UI",Roboto,Arial,sans-serif;color:#111}
 .app{display:flex;height:100dvh}
-.chat{width:380px;flex:none;display:flex;flex-direction:column;border-right:1px solid #DDD5C8;background:#fff;min-height:0}
-.cab{background:#000;color:#fff;padding:10px 12px;display:flex;flex-direction:column;gap:6px}
-.cab b{font-size:15px}.cab small{font-size:12px;color:#ccc}
-.cab select{width:100%;font-size:14px;padding:6px 8px;border-radius:8px;border:0;min-height:36px}
-.fila{display:flex;gap:6px;flex-wrap:wrap}.fila a,.fila button{font-size:13px;color:#fff;background:transparent;border:1px solid #fff;border-radius:999px;padding:4px 10px;min-height:30px;text-decoration:none;cursor:pointer;display:inline-flex;align-items:center}
-.msgs{flex:1;overflow-y:auto;padding:12px;display:flex;flex-direction:column;gap:8px;background:#F4F1EC;min-height:0}
-.m{max-width:88%;padding:9px 12px;border-radius:14px;font-size:14px;line-height:1.4;white-space:pre-wrap;word-wrap:break-word;margin:0}
-.m.ellos{background:#fff;align-self:flex-start;border-bottom-left-radius:4px}.m.yo{background:#111;color:#fff;align-self:flex-end;border-bottom-right-radius:4px}
-.m.trab{opacity:.75;font-style:italic}
-form{display:flex;gap:8px;padding:10px;border-top:1px solid #E5DED3;background:#fff;margin:0;align-items:flex-end}
-textarea{flex:1;resize:none;min-height:44px;max-height:140px;padding:10px 12px;border:1px solid #CFC6B8;border-radius:12px;font-size:16px;line-height:1.35;font-family:inherit}
-form button{background:#000;color:#fff;border:0;border-radius:999px;padding:0 16px;min-height:44px;font-size:14px;font-weight:700;cursor:pointer}form button[disabled]{opacity:.4;cursor:default}
-.vista{flex:1;position:relative;background:#E9E4DC;min-width:0;min-height:0}
+.chat{width:380px;flex:none;display:flex;flex-direction:column;border-right:1px solid #D3DEEE;background:#fff;min-height:0;box-shadow:2px 0 12px rgba(44,74,120,.08)}
+.cab{background:linear-gradient(135deg,#4A74B2 0%,#385E94 55%,#2C4A78 100%);box-shadow:0 2px 10px rgba(20,40,80,.25);position:relative;z-index:1;color:#fff;padding:10px 12px;display:flex;flex-direction:column;gap:6px}
+.cab b{font-size:15px}.cab small{font-size:12px;color:#DCE6F4}
+.cab select{width:100%;font-size:14px;padding:6px 10px;border-radius:10px;border:1px solid rgba(255,255,255,.5);min-height:38px;color:#1E3557;background:#F5F8FC;font-weight:600;box-shadow:0 2px 6px rgba(10,25,55,.18)}
+.fila{display:flex;gap:6px;flex-wrap:wrap}.fila a,.fila button{font-size:13px;font-weight:600;color:#fff;background:rgba(255,255,255,.12);border:1px solid rgba(255,255,255,.6);border-radius:999px;padding:4px 12px;min-height:32px;text-decoration:none;cursor:pointer;display:inline-flex;align-items:center;box-shadow:0 1px 2px rgba(0,0,0,.12),inset 0 1px 0 rgba(255,255,255,.18);transition:background .2s,color .2s,transform .15s,box-shadow .2s;-webkit-tap-highlight-color:transparent}.fila a:hover,.fila button:hover,.fila a:focus-visible,.fila button:focus-visible{background:#fff;color:#2C4A78;transform:translateY(-1px);box-shadow:0 6px 16px rgba(10,25,55,.3);outline:none}.fila a:active,.fila button:active{transform:scale(.96);box-shadow:0 1px 3px rgba(10,25,55,.3)}
+.msgs{flex:1;overflow-y:auto;padding:12px;display:flex;flex-direction:column;gap:10px;background:linear-gradient(180deg,#E4EEFA 0%,#D3E3F6 100%);min-height:0}
+.m{max-width:88%;padding:10px 13px;border-radius:16px;font-size:14px;line-height:1.45;animation:entra .25s ease-out;white-space:pre-wrap;word-wrap:break-word;margin:0}
+.m.ellos{background:#fff;color:#1E2A3B;align-self:flex-start;border-bottom-left-radius:4px;border:1px solid #D7E2F1;border-left:3px solid #4A74B2;box-shadow:0 2px 8px rgba(44,74,120,.08)}.m.yo{background:linear-gradient(135deg,#C9DBF2 0%,#B5CDEC 100%);box-shadow:0 2px 6px rgba(44,74,120,.15);color:#1E3557;border:1px solid #A9C3E6;align-self:flex-end;border-bottom-right-radius:4px}
+.m.trab{opacity:.85;font-style:italic;color:#385E94}
+@keyframes entra{from{opacity:0;transform:translateY(6px)}to{opacity:1;transform:none}}
+form{display:flex;gap:8px;padding:10px;border-top:1px solid #C3D6EF;background:#EEF4FC;box-shadow:0 -4px 12px rgba(44,74,120,.06);margin:0;align-items:flex-end}
+textarea{flex:1;resize:none;min-height:44px;max-height:140px;padding:10px 12px;border:1px solid #C5D4E9;border-radius:14px;font-size:16px;line-height:1.35;font-family:inherit;background:#fff;color:#1E2A3B;transition:border-color .2s,box-shadow .2s,background .2s}textarea::placeholder{color:#7C8DA6}
+form button{background:linear-gradient(135deg,#7092C6 0%,#5579AF 100%);color:#fff;border:0;border-radius:999px;padding:0 18px;min-height:44px;font-size:14px;font-weight:700;cursor:pointer;box-shadow:0 4px 12px rgba(85,121,175,.35),inset 0 1px 0 rgba(255,255,255,.3);transition:transform .15s,box-shadow .2s,filter .2s;-webkit-tap-highlight-color:transparent}form button:hover:not([disabled]),form button:focus-visible{transform:translateY(-1px);filter:brightness(1.08);box-shadow:0 8px 20px rgba(44,74,120,.45),inset 0 1px 0 rgba(255,255,255,.3);outline:none}form button:active:not([disabled]){transform:scale(.96);box-shadow:0 2px 6px rgba(44,74,120,.35)}form button[disabled]{opacity:.45;cursor:default;box-shadow:none}
+textarea:focus{outline:none;background:#fff;border-color:#385E94;box-shadow:0 0 0 3px rgba(56,94,148,.2)}
+@media (prefers-reduced-motion:reduce){.m{animation:none}.fila a,.fila button,form button{transition:none}.fila a:hover,.fila button:hover,form button:hover:not([disabled]),.fila a:active,.fila button:active,form button:active:not([disabled]){transform:none}}
+.vista{flex:1;position:relative;background:#E6EDF7;min-width:0;min-height:0}
 .vista iframe{width:100%;height:100%;border:0;background:#fff;display:block}
-.cargando{position:absolute;top:10px;right:10px;background:#000;color:#fff;font-size:13px;padding:6px 12px;border-radius:999px;display:none}.cargando.on{display:block}
-@media (max-width:760px){.app{flex-direction:column}.vista{order:1;flex:none;height:56dvh}.chat{order:2;width:auto;flex:1;border-right:0;border-top:1px solid #DDD5C8}}
+.cargando{position:absolute;top:10px;right:10px;background:linear-gradient(135deg,#4A74B2 0%,#385E94 55%,#2C4A78 100%);box-shadow:0 4px 12px rgba(44,74,120,.35);color:#fff;font-size:13px;padding:6px 12px;border-radius:999px;display:none}.cargando.on{display:block}
+@media (max-width:760px){.app{flex-direction:column}.vista{order:1;flex:none;height:56dvh}.chat{order:2;width:auto;flex:1;border-right:0;border-top:1px solid #D3DEEE}}
 </style></head><body><div class="app">
 <section class="chat" aria-label="Chat de cambios"><div class="cab"><b>${esc(n.nombre)}</b><small>${nota}</small>
 <select id="sel" aria-label="Propuesta">${sel}</select>
