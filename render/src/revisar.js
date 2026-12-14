@@ -111,6 +111,21 @@ export async function revisarPagina(page) {
         if (iw > 6 && ih > 6 && iw * ih > 0.15 * Math.min(r1.width * r1.height, r2.width * r2.height)) prob.push(`texto encimado: "${(x.textContent || '').trim().slice(0, 30)}" con "${(y.textContent || '').trim().slice(0, 30)}"`);
       }
     }
+    // Letrero de una foto de ejemplo ("Aquí va una foto de tu …") tapado por otro texto (14-dic-2026, Montejo AG: la tarjeta
+    // de ejemplo de la galería ponía "Aquí va la descripción…" encima del letrero). Los letreros van con aria-hidden, así que
+    // el chequeo de arriba no los ve.
+    letreros: for (const l of document.querySelectorAll('.foto-pendiente-txt,.tw-rt-txt')) {
+      if (!visible(l)) continue;
+      const zona = l.closest('[data-relleno-tarjeta],figure,article,li') || l.parentElement?.parentElement;
+      if (!zona) continue;
+      const r1 = l.getBoundingClientRect();
+      for (const e of zona.querySelectorAll('*')) {
+        if (l.contains(e) || e.contains(l) || !visible(e) || !Array.from(e.childNodes).some((n) => n.nodeType === 3 && n.textContent.trim().length > 1)) continue;
+        const r2 = e.getBoundingClientRect();
+        const iw = Math.min(r1.right, r2.right) - Math.max(r1.left, r2.left), ih = Math.min(r1.bottom, r2.bottom) - Math.max(r1.top, r2.top);
+        if (iw > 6 && ih > 6 && iw * ih > 0.15 * Math.min(r1.width * r1.height, r2.width * r2.height)) { prob.push(`texto encimado sobre la foto de ejemplo: "${(e.textContent || '').trim().slice(0, 30)}"`); break letreros; }
+      }
+    }
     // ---- 7-dic-2026, caso La Tranquera (propuesta A vista en celular) ----
     // a) Botones encimados: dos botones que se pisan, aunque sea por unos píxeles (el chequeo de "texto encimado"
     //    pide un traslape grande y solo mira .btn; aquí cuenta cualquier enlace o botón con forma de botón).

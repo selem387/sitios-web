@@ -15,6 +15,9 @@ const CSS = `[data-relleno-tarjeta] .tw-rt-foto{display:block;position:relative;
 [data-relleno-tarjeta] .tw-rt-txt{position:absolute;left:50%;top:50%;transform:translate(-50%,-50%);width:max-content;max-width:86%;box-sizing:border-box;padding:9px 14px;border-radius:10px;background:color-mix(in srgb,var(--tw-rt-c) 86%,transparent);color:#fff;font-weight:600;font-size:14px;line-height:1.3;text-align:center;letter-spacing:normal;text-transform:none;white-space:normal;font-style:normal}
 [data-relleno-tarjeta] .tw-rt-desc{font-size:15px!important;line-height:1.4!important;opacity:.85;margin-top:4px}`;
 
+// Si la última tarjeta ya es una foto de ejemplo del generador (.foto-pendiente, 14-dic-2026, Montejo AG: galería de
+// "Mira lo que preparamos"), se cambia ese bloque entero por el relleno: antes se envolvía otra vez y su letrero "Aquí va
+// una foto de tu …" se volvía la descripción, encimada sobre el letrero nuevo.
 // El script trabaja en el navegador. CFG.giro: palabra del giro (platillo, propiedad, proyecto, trabajo terminado) o "".
 const JS = `(function(){if(window.__twRT)return;window.__twRT=1;var CFG=window.__twRTcfg||{};
 var PRECIO=/(\\$\\s?\\d|\\d+\\s?(mxn|pesos)\\b)/i;
@@ -49,12 +52,12 @@ function fotoRelleno(img,pal){var sp=document.createElement('span');sp.className
  var src=img.currentSrc||img.getAttribute('src');var im=document.createElement('img');im.alt='';im.loading='lazy';if(src)im.src=src;else sp.className+=' tw-rt-sin';
  im.className=img.className;im.setAttribute('style',(img.getAttribute('style')||'')+';width:100%;height:100%;display:block');im.onerror=function(){sp.className+=' tw-rt-sin';im.style.visibility='hidden'};
  var t=document.createElement('span');t.className='tw-rt-txt';t.textContent='Aquí va una foto de tu '+pal;sp.appendChild(im);sp.appendChild(t);return sp}
-function hojas(el){var out=[];(function rec(n){for(var c=n.firstElementChild;c;c=c.nextElementSibling){if(c.classList&&c.classList.contains('tw-rt-foto'))continue;var propio=[].some.call(c.childNodes,function(x){return x.nodeType===3&&x.textContent.trim()});if(propio)out.push(c);else rec(c)}})(el);return out}
+function hojas(el){var out=[];(function rec(n){for(var c=n.firstElementChild;c;c=c.nextElementSibling){if(c.classList&&(c.classList.contains('tw-rt-foto')||c.classList.contains('foto-pendiente')||c.hasAttribute('data-relleno-foto')))continue;var propio=[].some.call(c.childNodes,function(x){return x.nodeType===3&&x.textContent.trim()});if(propio)out.push(c);else rec(c)}})(el);return out}
 function clonar(base,p,galeria){var c=base.cloneNode(true);c.setAttribute('data-relleno-tarjeta','');c.removeAttribute('id');
  [].slice.call(c.querySelectorAll('[id]')).forEach(function(x){x.removeAttribute('id')});
  [].slice.call(c.querySelectorAll('a[href]')).forEach(function(a){a.removeAttribute('href');a.removeAttribute('target')});
  var imgs=[].slice.call(c.querySelectorAll('img'));
- if(imgs.length){var pic=imgs[0].closest('picture')||imgs[0];pic.parentNode.replaceChild(fotoRelleno(imgs[0],p.foto),pic);imgs.slice(1).forEach(function(x){(x.closest('picture')||x).remove()})}
+ if(imgs.length){var fp=imgs[0].parentElement&&imgs[0].parentElement.closest('[data-relleno-foto]');var pic=fp&&c.contains(fp)?fp:(imgs[0].closest('picture')||imgs[0]);pic.parentNode.replaceChild(fotoRelleno(imgs[0],p.foto),pic);imgs.slice(1).forEach(function(x){if(c.contains(x))(x.closest('picture')||x).remove()})}
  else{var bgs=[c].concat([].slice.call(c.querySelectorAll('*'))).filter(function(x){return /url\\(/.test(x.style.backgroundImage||'')});
   if(bgs.length){var b=bgs[0];b.style.backgroundImage='none';b.style.position=b.style.position||'relative';var f=fotoRelleno(document.createElement('img'),p.foto);f.className+=' tw-rt-sin';f.style.position='absolute';f.style.inset='0';b.insertBefore(f,b.firstChild)}}
  var hs=hojas(c);var tit=null,desc=null;
