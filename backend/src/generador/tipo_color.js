@@ -23,7 +23,15 @@ export const METRICAS = {
   Marcellus: { clase: 'serif', sub: 'glifica', rol: 'titulos', xh: 0.5, ancho: 0.502, pesos: [400] },
   Newsreader: { clase: 'serif', sub: 'transicional', rol: 'texto', xh: 0.441, ancho: 0.486, pesos: [200, 300, 400, 500, 600, 700, 800] },
   Petrona: { clase: 'serif', sub: 'transicional', rol: 'texto', xh: 0.443, ancho: 0.493, pesos: [100, 200, 300, 400, 500, 600, 700, 800, 900] },
-  Spectral: { clase: 'serif', sub: 'transicional', rol: 'texto', xh: 0.45, ancho: 0.502, pesos: [200, 300, 400, 500, 600, 700, 800] },
+  // Spectral salió del catálogo (14-dic-2026, Sebastián: "evita usar Spectral"); la reemplazan Ancizar Serif, Funnel, Host Grotesk,
+  // Zalando Sans (y Expanded) y Parkinsans (medidas con fontkit sobre @fontsource, latin-400).
+  'Ancizar Serif': { clase: 'serif', sub: 'transicional', rol: 'titulos', xh: 0.45, ancho: 0.472, pesos: [300, 400, 500, 600, 700, 800, 900] },
+  'Zalando Sans Expanded': { clase: 'sans', sub: 'grotesca-ancha', rol: 'titulos', xh: 0.514, ancho: 0.627, pesos: [200, 300, 400, 500, 600, 700, 800, 900], familia: 'zalando' },
+  'Funnel Display': { clase: 'display', sub: 'grotesca-expresiva', rol: 'titulos', xh: 0.5, ancho: 0.538, pesos: [300, 400, 500, 600, 700, 800], familia: 'funnel' },
+  'Funnel Sans': { clase: 'sans', sub: 'neogrotesca', rol: 'texto', xh: 0.5, ancho: 0.506, pesos: [300, 400, 500, 600, 700, 800], familia: 'funnel' },
+  'Host Grotesk': { clase: 'sans', sub: 'grotesca', rol: 'texto', xh: 0.496, ancho: 0.521, pesos: [300, 400, 500, 600, 700, 800] },
+  'Zalando Sans': { clase: 'sans', sub: 'neogrotesca', rol: 'texto', xh: 0.514, ancho: 0.522, pesos: [200, 300, 400, 500, 600, 700, 800, 900], familia: 'zalando' },
+  Parkinsans: { clase: 'display', sub: 'geometrica-display', rol: 'titulos', xh: 0.549, ancho: 0.568, pesos: [300, 400, 500, 600, 700, 800] },
   'Cormorant Garamond': { clase: 'serif', sub: 'garalda', rol: 'titulos', xh: 0.386, ancho: 0.441, pesos: [300, 400, 500, 600, 700] },
   'Instrument Sans': { clase: 'sans', sub: 'neogrotesca', rol: 'texto', xh: 0.51, ancho: 0.525, pesos: [400, 500, 600, 700], familia: 'instrument' },
   'Hanken Grotesk': { clase: 'sans', sub: 'grotesca', rol: 'texto', xh: 0.493, ancho: 0.504, pesos: [100, 200, 300, 400, 500, 600, 700, 800, 900] },
@@ -57,7 +65,7 @@ export const DIM_SUB = {
   'geometrica-display': ['emocionante', 'sincera'], 'grotesca-expresiva': ['emocionante', 'sincera'], 'grotesca-condensada': ['ruda', 'emocionante'],
   'expresiva-ancha': ['emocionante', 'sofisticada'], 'geometrica-ancha': ['emocionante', 'competente'], 'tecnica-cuadrada': ['competente', 'emocionante', 'ruda'],
   mono: ['competente'], 'redondeada-ludica': ['emocionante', 'sincera'], 'ludica-caligrafica': ['emocionante', 'sincera'],
-  'redondeada-pesada': ['emocionante'], 'pesada-ancha': ['emocionante', 'ruda'],
+  'redondeada-pesada': ['emocionante'], 'pesada-ancha': ['emocionante', 'ruda'], 'grotesca-ancha': ['competente', 'sofisticada'],
 };
 /** Dimensiones de personalidad de un par (manda la letra de títulos; el cuerpo suma). */
 export function dimensionesFuente({ titulos, cuerpo } = {}) {
