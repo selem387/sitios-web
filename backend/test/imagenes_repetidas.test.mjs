@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { sinRepetidas, repetidasPorUrl, revisarRepetidas } from '../src/generador/imagenes_repetidas.js';
+import { sinRepetidas, repetidasPorUrl, revisarRepetidas, colorPrincipal, actualizarRellenos } from '../src/generador/imagenes_repetidas.js';
 import { completarMaterial } from '../src/generador/validar_material.js';
 
 const L = 'https://x/chat/archivos/logo.png';
@@ -15,10 +15,11 @@ test('el generador cambia cada copia por un relleno: foto volteada y desenfocada
   const r = sinRepetidas(pagina([1, 2, 3]), { logos: [L] });
   assert.equal(r.quitadas, 2);
   assert.deepEqual(repetidasPorUrl(r.html, { logos: [L] }), []);
-  assert.equal((r.html.match(/Aquí va una foto de tu negocio/g) || []).length, 2);
+  assert.equal((r.html.match(/class="fp-t">Aquí va una foto de tu negocio/g) || []).length, 2);
   assert.equal((r.html.match(/data-relleno-foto/g) || []).length, 4);
   assert.match(r.html, /scale\(-1\.15,1\.15\)/);
   assert.match(r.html, /blur\(14px\)/);
+  assert.equal((r.html.match(/id="foto-pendiente-css"/g) || []).length, 1);
   assert.ok(r.html.includes('id="trabajo"') && r.html.includes('href="#trabajo"') && r.html.includes('Foto 1'));
   assert.deepEqual(await revisarRepetidas(r.html, { logos: [L], huella: async () => null }), []);
   const sola = sinRepetidas(pagina([1, 2]), { logos: [L] });
@@ -61,4 +62,16 @@ test('la revisión rechaza la misma foto aunque tenga otro nombre, y respeta log
   assert.equal(m.length, 1);
   assert.match(m[0], /foto repetida: a\.jpg aparece 2 veces/);
   assert.deepEqual(await revisarRepetidas(`<img src="${L}"><section><img src="${L}"></section>`, { logos: [L], huella }), [`foto repetida: logo.png aparece 2 veces (ninguna foto debe repetirse, salvo el logo en la barra y el pie)`]);
+});
+
+test('el relleno toma el color principal del sitio (oscuro, para letra blanca) y se actualiza desde la primera versión', () => {
+  assert.equal(colorPrincipal('<style>:root{--papel:#F6EFE6;--vino:#1D3B12;--rosa:#C9E0A0}</style>'), '#1D3B12');
+  assert.equal(colorPrincipal('<style>:root{--bg:#fff;--primary:#0b5d4b;--accent:#ffcc00}</style>'), '#0b5d4b');
+  assert.equal(colorPrincipal('<style>:root{--primary:#ffe08a;--fg:#222222}</style>'), '#222222');
+  const v1 = `<html><head><style>:root{--primary:#0b5d4b}</style></head><body><ul><li><span class="foto-pendiente" data-relleno-foto style="display:block;position:relative;overflow:hidden;line-height:0"><img src="https://x/a.jpg" style="filter:blur(14px) saturate(.85);transform:scale(-1.15,1.15);object-fit:cover" alt="" aria-hidden="true" loading="lazy" data-relleno-foto><span class="foto-pendiente-txt" style="position:absolute">Aquí va una foto de tu negocio</span></span><p>Hotcakes</p></li></ul></body></html>`;
+  const v2 = actualizarRellenos(v1);
+  assert.ok(!v2.includes('style="display:block;position:relative'));
+  assert.match(v2, /<style id="foto-pendiente-css">[^<]*#0b5d4b/);
+  assert.match(v2, /<img src="https:\/\/x\/a\.jpg" alt="" aria-hidden="true" loading="lazy" data-relleno-foto>/);
+  assert.equal(actualizarRellenos(v2), v2);
 });

@@ -120,20 +120,61 @@ export function sinRepetidas(html, opts = {}) {
     quitadas++;
   }
   if (quitadas && opts.relleno === false) s = quitarSeccionesVacias(s);
+  else if (quitadas) s = conCssRelleno(s);
   return { html: s, quitadas };
 }
 
 export const TEXTO_RELLENO = 'Aquí va una foto de tu negocio';
-const COLOR = 'var(--primary,var(--acento,var(--accent,#1f2937)))';
+const CAMARA = '<svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 8h3l2-3h6l2 3h3v11H4z"/><circle cx="12" cy="13" r="3.5"/></svg>';
+
+const luz = (c) => {
+  let r, g, b;
+  const h = String(c).trim().match(/^#([0-9a-f]{3}|[0-9a-f]{6})(?:[0-9a-f]{2})?$/i);
+  if (h) { const x = h[1].length === 3 ? h[1].replace(/./g, '$&$&') : h[1]; [r, g, b] = [0, 2, 4].map((i) => parseInt(x.slice(i, i + 2), 16)); }
+  else { const m = String(c).match(/rgba?\(\s*(\d+)[,\s]+(\d+)[,\s]+(\d+)/i); if (!m) return null; [r, g, b] = m.slice(1, 4).map(Number); }
+  const l = (v) => { v /= 255; return v <= 0.03928 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4; };
+  return 0.2126 * l(r) + 0.7152 * l(g) + 0.0722 * l(b);
+};
+const PREFERIDOS = [/^(primary|primario|principal|color-primario|marca|brand)$/, /^(accent|acento)$/, /(primar|princip|marca|brand)/, /(accent|acento)/, /^(fg|vino|tinta|ink|texto|text)$/, /./];
+/** Color principal del sitio (de sus variables CSS), oscuro para que el texto blanco se lea. */
+export function colorPrincipal(html) {
+  const vars = [];
+  for (const m of String(html || '').matchAll(/--([\w-]+)\s*:\s*(#[0-9a-f]{3,8}\b|rgba?\([^)]*\))/gi)) vars.push([m[1].toLowerCase(), m[2]]);
+  for (const re of PREFERIDOS) {
+    const c = vars.find(([n, v]) => re.test(n) && (luz(v) ?? 1) < 0.18 && !/^(--)?(bg|fondo|papel|crema|blanco|white|surface)/.test(n));
+    if (c) return c[1];
+  }
+  return '#1f2937';
+}
+
+/** Hoja de estilos del relleno (una por página). En espacios chicos (miniaturas) va una cámara en vez del texto. */
+export function cssRelleno(color) {
+  return `<style id="foto-pendiente-css">.foto-pendiente{display:block;position:relative;overflow:hidden;line-height:0;width:100%;height:100%;container-type:inline-size}`
+    + `.foto-pendiente>img{filter:blur(14px) saturate(.85)!important;transform:scale(-1.15,1.15)!important;object-fit:cover!important}`
+    + `.foto-pendiente-txt{position:absolute;left:50%;top:50%;transform:translate(-50%,-50%);width:max-content;max-width:86%;box-sizing:border-box;padding:10px 16px;border-radius:10px;background:color-mix(in srgb,${color} 86%,transparent);color:#fff;font-family:inherit;font-weight:600;font-size:clamp(14px,1.6vw,17px);line-height:1.3;text-align:center;text-shadow:0 1px 2px rgba(0,0,0,.25);letter-spacing:normal;text-transform:none}`
+    + `.foto-pendiente-txt svg{display:none;width:22px;height:22px}`
+    + `@container (max-width:170px){.foto-pendiente-txt{padding:9px;border-radius:999px;max-width:none}.foto-pendiente-txt svg{display:block}.foto-pendiente-txt .fp-t{display:none}}</style>`;
+}
+
 /** Cambia un <img> repetido por el relleno: la foto volteada y desenfocada con el texto encima. */
 export function rellenoFoto(tag) {
-  let t = String(tag).replace(/\s(alt|aria-hidden|loading)\s*=\s*("[^"]*"|'[^']*'|[^\s>]+)/gi, '').replace(/\s*\/?>$/, '');
-  const st = attr(t, 'style');
-  const extra = 'filter:blur(14px) saturate(.85);transform:scale(-1.15,1.15);object-fit:cover';
-  t = st != null ? t.replace(/\sstyle\s*=\s*("[^"]*"|'[^']*')/i, ` style="${st.replace(/;?\s*$/, ';')}${extra}"`) : `${t} style="${extra}"`;
-  const img = `${t} alt="" aria-hidden="true" loading="lazy" data-relleno-foto>`;
-  const caja = `position:absolute;left:50%;top:50%;transform:translate(-50%,-50%);max-width:86%;box-sizing:border-box;padding:10px 16px;border-radius:10px;background:color-mix(in srgb,${COLOR} 84%,transparent);color:#fff;font-family:inherit;font-weight:600;font-size:clamp(14px,1.6vw,17px);text-align:center;text-shadow:0 1px 2px rgba(0,0,0,.25);line-height:1.3`;
-  return `<span class="foto-pendiente" data-relleno-foto style="display:block;position:relative;overflow:hidden;line-height:0">${img}<span class="foto-pendiente-txt" style="${caja}">${TEXTO_RELLENO}</span></span>`;
+  const t = String(tag).replace(/\s(alt|aria-hidden|loading|data-relleno-foto)(\s*=\s*("[^"]*"|'[^']*'|[^\s>]+))?(?=[\s>/])/gi, '').replace(/\s*\/?>$/, '');
+  return `<span class="foto-pendiente" data-relleno-foto role="img" aria-label="${TEXTO_RELLENO}">${t} alt="" aria-hidden="true" loading="lazy" data-relleno-foto><span class="foto-pendiente-txt" aria-hidden="true">${CAMARA}<span class="fp-t">${TEXTO_RELLENO}</span></span></span>`;
+}
+
+/** Pone (o actualiza) la hoja de estilos del relleno si la página tiene alguno. */
+export function conCssRelleno(html) {
+  let s = String(html || '').replace(/<style id="foto-pendiente-css">[\s\S]*?<\/style>/, '');
+  if (!s.includes('class="foto-pendiente"')) return s;
+  const css = cssRelleno(colorPrincipal(s));
+  return /<\/head>/i.test(s) ? s.replace(/<\/head>/i, `${css}</head>`) : css + s;
+}
+
+/** Rellenos de la primera versión (estilos en línea, 14-dic-2026) → versión con hoja de estilos y miniaturas. */
+export function actualizarRellenos(html) {
+  const s = String(html || '').replace(/<span class="foto-pendiente" data-relleno-foto style="[^"]*">(<img\b[^>]*>)<span class="foto-pendiente-txt" style="[^"]*">Aquí va una foto de tu negocio<\/span><\/span>/g,
+    (_, img) => rellenoFoto(img.replace(/filter:blur\(14px\) saturate\(\.85\);transform:scale\(-1\.15,1\.15\);object-fit:cover/, '').replace(/\sstyle="\s*;?\s*"/, '').replace(/;(")/, '$1')));
+  return conCssRelleno(s);
 }
 
 /** Secciones de fotos (galería, trabajo, más) que se quedaron sin ninguna imagen ni texto propio. */

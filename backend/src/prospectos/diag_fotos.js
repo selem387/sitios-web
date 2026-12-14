@@ -280,3 +280,40 @@ export async function rellenoRepetidasUnaVez({ clave = 'relleno_fotos_repetidas_
   }
   console.log(`[repetidas] con relleno, bajo el mínimo: ${bajo.join(' | ') || 'ninguno'}`);
 }
+
+// Relleno, segunda versión (14-dic-2026): color principal del sitio (en La Habana salía gris) y, en miniaturas chicas,
+// una cámara en vez del texto para que no se corte. Una sola vez: actualiza los rellenos ya puestos (sin tocar lo demás
+// del archivo, así que los cambios de la operadora se conservan) y vuelve a revisar esos negocios.
+export async function rellenoV2UnaVez({ clave = 'relleno_fotos_v2_14dic' } = {}) {
+  if (!pdb.activo()) return;
+  if ((await pdb.q(`SELECT 1 FROM prospeccion.config WHERE clave = $1`, [clave])).rows.length) return;
+  await pdb.q(`INSERT INTO prospeccion.config (clave, valor) VALUES ($1, $2) ON CONFLICT DO NOTHING`, [clave, new Date().toISOString()]);
+  const { DIR_PROPUESTAS } = await import('../generador/propuestas_html.js');
+  const { actualizarRellenos, colorPrincipal } = await import('../generador/imagenes_repetidas.js');
+  const tokens = new Set();
+  for (const tok of await fs.readdir(DIR_PROPUESTAS).catch(() => [])) {
+    for (const f of await fs.readdir(path.join(DIR_PROPUESTAS, tok)).catch(() => [])) {
+      if (!f.endsWith('.html')) continue;
+      const archivo = path.join(DIR_PROPUESTAS, tok, f);
+      const html = await fs.readFile(archivo, 'utf8').catch(() => null);
+      if (!html || !html.includes('foto-pendiente')) continue;
+      const nuevo = actualizarRellenos(html);
+      if (nuevo === html) continue;
+      await fs.writeFile(archivo, nuevo, 'utf8');
+      tokens.add(tok);
+      console.log(`[repetidas] relleno v2 ${tok}/${f}: color ${colorPrincipal(nuevo)}`);
+    }
+  }
+  const RA = await import('./revision_auto.js');
+  const bajo = [];
+  for (const tok of tokens) {
+    const n = (await pdb.q(`SELECT * FROM prospeccion.negocios WHERE token = $1`, [tok])).rows[0];
+    if (!n) continue;
+    const rev = await RA.revisarProspecto(n, { reusar: false }).catch((err) => { console.error('[repetidas] revisar', n.folio, err.message); return null; });
+    if (!rev) continue;
+    const malas = (Array.isArray(rev.opciones) ? rev.opciones : []).filter((o) => !o.ok).map((o) => `${o.numero}: ${(o.motivos || []).slice(0, 2).join('; ')}`);
+    console.log(`[repetidas] revisión v2 ${n.folio} ${n.nombre}: ${rev.veredicto} ${rev.buenas}/${rev.total}${n.revision_estado ? ` · ${n.revision_estado}` : ''}${malas.length ? ` · malas ${malas.join(' | ')}` : ''}`);
+    if (rev.buenas < RA.minimoOpciones()) bajo.push(`${n.folio} ${n.nombre} ${rev.buenas}/${rev.total}`);
+  }
+  console.log(`[repetidas] v2: ${tokens.size} negocios; bajo el mínimo: ${bajo.join(' | ') || 'ninguno'}`);
+}
