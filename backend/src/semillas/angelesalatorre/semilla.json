@@ -1,6 +1,7 @@
 {
   "usuario_id": "semilla-angelesalatorre",
   "slug": "angeles-alatorre",
+  "dominio": "angelesalatorre.com",
   "elegir": ["elegante", "lujo"],
   "fotos": [
     { "archivo": "portada.jpg", "tipo": "foto_local", "descripcion": "Fachada de residencia de lujo al atardecer, foto de portada" },

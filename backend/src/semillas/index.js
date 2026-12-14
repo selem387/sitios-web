@@ -23,7 +23,7 @@ async function sembrar(carpeta) {
   if (!s.usuario_id || !s.brief?.negocio?.nombre) throw new Error('semilla.json sin usuario_id o sin nombre');
   const { porEntrevista } = await import('../panel/sitios.js');
   let e = await db.ultima(s.usuario_id);
-  if (e && (await porEntrevista(e.id))) return null; // ya sembrada
+  if (e) { const ya = await porEntrevista(e.id); if (ya) return s.dominio ? conectarDominio(ya, e, s.dominio) : null; } // ya sembrada
   if (!e) {
     const id = crypto.randomUUID();
     await db.crear({ id, usuario_id: s.usuario_id, canal: 'semilla', metadata: { origen: 'semilla', carpeta } });
@@ -59,7 +59,30 @@ async function sembrar(carpeta) {
   const sv = (await q(`SELECT * FROM sitios_vivos WHERE id=$1`, [r.sitio_vivo_id])).rows[0];
   await AP.ponerAuto(sv, true).catch((x) => console.error('[semillas] auto', x.message));
   await db.evento(e.id, 'semilla_sitio_vivo', { carpeta, letra, sitio_vivo_id: sv.id, slug: sv.slug });
-  return { carpeta, letra, sitio_vivo_id: sv.id, slug: sv.slug };
+  const dom = s.dominio ? await conectarDominio(sv, e, s.dominio) : null;
+  return { carpeta, letra, sitio_vivo_id: sv.id, slug: sv.slug, ...(dom ? { dominio: dom } : {}) };
+}
+
+export const normalizarDominio = (d) => String(d || '').toLowerCase().trim().replace(/^https?:\/\//, '').replace(/\/.*$/, '').replace(/^www\./, '');
+
+/**
+ * Conecta el dominio propio del cliente al sitio en vivo (una sola vez): lo guarda en el sitio, lo registra para el
+ * middleware de dominios (modo "vivo") y, si el dominio está en la cuenta de GoDaddy, apunta su DNS al servidor.
+ * No entrega acceso ni manda avisos. Devuelve lo hecho para el log, o null si ya estaba conectado.
+ */
+export async function conectarDominio(sv, e, dominioCrudo) {
+  const dominio = normalizarDominio(dominioCrudo);
+  if (!/^[a-z0-9-]+(\.[a-z0-9-]+)+$/.test(dominio)) throw new Error(`dominio inválido: ${dominioCrudo}`);
+  if (sv.dominio === dominio) return null;
+  const { q } = db;
+  await q(`UPDATE sitios_vivos SET dominio=$2, actualizado=now() WHERE id=$1`, [sv.id, dominio]);
+  const { asignarDominio } = await import('../generador/dominios.js');
+  await asignarDominio({ dominio, entrevista_id: e.id, modo: 'vivo', datos: { nombre: e.brief?.negocio?.nombre || e.nombre, sitio_vivo_id: sv.id } });
+  let dns;
+  try { const { apuntarDominio } = await import('../generador/dns_godaddy.js'); dns = await apuntarDominio(dominio); }
+  catch (x) { dns = { ok: false, error: x.message }; }
+  await db.evento(e.id, 'semilla_dominio', { dominio, sitio_vivo_id: sv.id, dns });
+  return { dominio, dns };
 }
 
 export async function sembrarTodo() {
@@ -67,7 +90,7 @@ export async function sembrarTodo() {
   for (const c of carpetas) {
     try {
       const r = await sembrar(c);
-      if (r) console.log('[semillas] sitio en vivo', JSON.stringify(r));
+      if (r) console.log(r.dominio && !r.letra ? '[semillas] dominio' : '[semillas] sitio en vivo', JSON.stringify(r));
     } catch (err) { console.error('[semillas]', c, err.message); }
   }
 }
