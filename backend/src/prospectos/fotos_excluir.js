@@ -26,7 +26,8 @@ export function clasificar(assets = []) {
   return { quitar, quedan: fotos.length - quitar.length, conservadas };
 }
 
-export async function excluirFotosUnaVez({ clave, folio, rehacer = true, claves = [] }) {
+// forzar: rehace aunque no haya nada nuevo que quitar (p. ej. tras un cambio del generador). letras: solo esas opciones.
+export async function excluirFotosUnaVez({ clave, folio, rehacer = true, claves = [], forzar = false, letras = null }) {
   if (!pdb.activo()) return;
   if ((await pdb.q(`SELECT 1 FROM prospeccion.config WHERE clave = $1`, [clave])).rows.length) return;
   const L = (t) => console.log(`[fotos-excluir] ${folio} ${t}`);
@@ -44,12 +45,12 @@ export async function excluirFotosUnaVez({ clave, folio, rehacer = true, claves 
       await pdb.q(`INSERT INTO prospeccion.config (clave, valor) VALUES ($1, $2) ON CONFLICT (clave) DO UPDATE SET valor = EXCLUDED.valor`, [`${clave}_ids`, JSON.stringify(r.quitar.map((x) => x.id))]);
     }
     L(`quitadas ${r.quitar.length} (${r.quitar.map((x) => `${x.clave}=${x.motivo}`).join(', ') || 'ninguna'}); quedan ${r.quedan} fotos`);
-    if (rehacer && r.quitar.length) {
+    if (rehacer && (r.quitar.length || forzar)) {
       const { rehacerLetra } = await import('./rehacer_aprobadas.js');
       const { DIR_PROPUESTAS } = await import('../generador/propuestas_html.js');
       const fs = await import('node:fs/promises');
       const path = await import('node:path');
-      for (const o of n.opciones || []) {
+      for (const o of (n.opciones || []).filter((x) => !letras || letras.includes(x.letra))) {
         const fresco = await pdb.porId(n.id);
         // Si la operadora o el editor ya le hicieron cambios a esta versión, rehacerla los borraría: se deja y se avisa.
         const st = await fs.stat(path.join(DIR_PROPUESTAS, fresco.token, `${o.letra}.html`)).catch(() => null);

@@ -286,6 +286,25 @@ export async function revisarPagina(page) {
         if (gr.right - der > gr.width / 3) { prob.push('fila de fotos con más de un tercio del ancho vacío'); break; }
       }
     }
+    // 4b) Fotos en columnas de periódico (column-count/column-width) que terminan muy disparejas (14-dic-2026, Café Montejo
+    // AK, "Más de nosotros": 3 fotos en 2 columnas y un hueco en blanco bajo la más corta). Cuenta como cuadrícula incompleta.
+    for (const g of document.querySelectorAll('body *')) {
+      const cs = getComputedStyle(g);
+      if ((cs.columnCount === 'auto' && cs.columnWidth === 'auto') || g.closest('header,nav,footer,[aria-hidden="true"],#tw-borrador') || !visible(g)) continue;
+      const kids = Array.from(g.children).filter((k) => visible(k) && k.querySelector('img,video,picture'));
+      if (kids.length < 2) continue;
+      const gr = g.getBoundingClientRect();
+      const cols = new Map();
+      for (const k of kids) { const r = k.getBoundingClientRect(); const x = Math.round(r.left); cols.set(x, Math.max(cols.get(x) || 0, r.bottom)); }
+      if (cols.size < 2) continue;
+      const fondos = [...cols.values()];
+      const hueco = Math.max(...fondos) - Math.min(...fondos);
+      if (hueco > 160 && hueco > gr.height * 0.25) {
+        const sec = g.closest('section,[id]');
+        prob.push(`cuadrícula incompleta: ${sec?.id ? `#${sec.id}` : (sec?.querySelector('h2')?.textContent || 'una sección').trim().slice(0, 30)} tiene columnas de fotos disparejas que dejan un hueco de ${Math.round(hueco)}px`);
+        break;
+      }
+    }
     // 4a) Cuadrícula de tarjetas con la última fila incompleta (14-dic-2026, Sebastián: "Lo más pedido" con un hueco
     // enorme en blanco "no puede pasar nunca"). Las tarjetas de ejemplo que pone la propuesta al abrirse sí cuentan.
     for (const g of document.querySelectorAll('body *')) {
