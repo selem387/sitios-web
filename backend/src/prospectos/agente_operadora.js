@@ -10,11 +10,19 @@ import { DIR_PROPUESTAS } from '../generador/propuestas_html.js';
 import { validarEdiciones } from '../panel/ediciones.js';
 import { conversar, llamarAnthropic } from '../ari2/modelo.js';
 import * as pdb from './db.js';
-import { letraDe, ocultas } from './rutas.js';
+import { letraDe, ocultas, visibles } from './rutas.js';
 import { DOMINIOS } from './correos.js';
 import { filaPedido, registrarPedido } from './pedidos.js';
 import { calificar, puntajesDe } from './puntajes.js';
-import { textoWhatsApp, nombreOperadora, celularDe, ligaPropuestas, mandarSiguiente, migrarOperadora } from './operadora.js';
+import { textoWhatsApp, nombreOperadora, celularDe, ligaPropuestas, ligaEditorNegocio, mandarSiguiente, migrarOperadora } from './operadora.js';
+
+/** Las dos versiones del WhatsApp (misma plantilla aprobada, cambia solo la liga): vistas previas o editor del negocio
+ *  abierto en la primera propuesta que ve. La operadora elige cuál va (Sebastián, 14-dic-2026). */
+export function textosWhatsApp(n, operadora) {
+  const primera = visibles(n)[0]?.i || 1;
+  const ligas = { previas: ligaPropuestas(n), editor: ligaEditorNegocio(n, primera) };
+  return { ligas, previas: textoWhatsApp(n, operadora, ligas.previas), editor: textoWhatsApp(n, operadora, ligas.editor) };
+}
 
 export const SISTEMA_OPERADORA = `Eres la asistente de revisión de Intiviso. Hablas con la operadora (una persona del equipo, no con el negocio).
 Ella revisa las propuestas de página web que armamos para UN negocio (el prospecto) antes de que se le escriba por WhatsApp.
@@ -26,8 +34,8 @@ LO QUE PUEDES HACER (con tus herramientas)
 - ocultar_propuestas / mostrar_propuestas: el negocio solo verá las que no estén ocultas.
 - calificar_propuestas: guarda el puntaje del 1 al 10 que ella le pone a cada propuesta (por ejemplo "la 3: 8" o "1: 9, 2: 6"). El negocio verá las propuestas de mayor a menor puntaje y las sin calificar al final. Si cambia un puntaje, vuelve a llamarla con el nuevo. Después confirma en una línea los puntajes y en qué orden las verá el negocio.
 - enviar_carrusel: manda al negocio, desde el WhatsApp de Intiviso, el carrusel con las miniaturas de sus 3 diseños mejor calificados y el botón "Ver 3 diseños más". Solo si ESTADO.carrusel_listo es true y ella lo pide (botón "Enviar por WhatsApp"). Antes conviene que haya calificado las propuestas. Si no está listo, dile el motivo en una frase.
-- generar_whatsapp: arma el mensaje para el negocio con la liga a sus propuestas. Antes revisa que quede al menos una visible.
-- enviar_whatsapp: lo deja listo para salir por WhatsApp desde el número de Intiviso (solo cuando ella lo pida, después de generarlo).
+- generar_whatsapp: arma el mensaje para el negocio en dos versiones: con la liga de vistas previas y con la liga del editor (chat a la izquierda, lista de propuestas arriba y el sitio a la derecha). El sistema le muestra las dos; tú solo dile en una frase que elija con qué liga va. No escribas tú otra versión del mensaje. Antes revisa que quede al menos una visible.
+- enviar_whatsapp: lo deja listo para salir por WhatsApp desde el número de Intiviso, con la liga que ella elija (liga: "previas" o "editor"). Solo cuando ella lo pida, después de generarlo. "Enviar con vistas previas" es previas y "Enviar con editor" es editor; si no dice cuál, pregúntale en una frase con esos dos botones.
 - siguiente_prospecto: cuando ya envió el WhatsApp y pide otro; el siguiente le llega a su correo.
 
 DESCARTAR (regla de Sebastián, 13-dic-2026: "Los negocios no se descartan, lo que se descarta son las propuestas")
@@ -45,7 +53,7 @@ REGLAS
 - Un número suelto junto a una propuesta ("la 2 un 7", "2: 7", "le doy 7 a la 2") es su puntaje: guárdalo con calificar_propuestas.
 - Mensajes cortos y claros, en español de México. Sin saludar en cada mensaje.
 - Si pide algo que no puedes hacer (por ejemplo, escribirle al negocio otro texto distinto al de la plantilla aprobada), dilo en una frase.
-- "botones": ofrece los siguientes pasos que apliquen, por ejemplo "Enviar por WhatsApp" (solo si ESTADO.carrusel_listo), "Generar WhatsApp", "Enviar WhatsApp", "Revisar otro prospecto", "Descartar propuestas".`;
+- "botones": ofrece los siguientes pasos que apliquen, por ejemplo "Enviar por WhatsApp" (solo si ESTADO.carrusel_listo), "Generar WhatsApp", "Enviar con vistas previas", "Enviar con editor", "Revisar otro prospecto", "Descartar propuestas".`;
 
 const HERRAMIENTAS = [
   { name: 'ver_propuestas', description: 'Lista las propuestas del prospecto con número, nombre, liga y si está oculta.', input_schema: { type: 'object', properties: {} } },
@@ -56,7 +64,7 @@ const HERRAMIENTAS = [
   { name: 'calificar_propuestas', description: 'Guarda el puntaje (entero del 1 al 10) que la operadora le pone a cada propuesta. El negocio las verá de mayor a menor puntaje.', input_schema: { type: 'object', properties: { calificaciones: { type: 'array', items: { type: 'object', properties: { numero: { type: 'integer' }, puntaje: { type: 'integer', minimum: 1, maximum: 10 } }, required: ['numero', 'puntaje'] } } }, required: ['calificaciones'] } },
   { name: 'enviar_carrusel', description: 'Manda al negocio el carrusel de WhatsApp con sus 3 diseños mejor calificados (solo si ESTADO.carrusel_listo).', input_schema: { type: 'object', properties: {} } },
   { name: 'generar_whatsapp', description: 'Arma el WhatsApp para el negocio (plantilla aprobada) y lo deja como último mensaje.', input_schema: { type: 'object', properties: {} } },
-  { name: 'enviar_whatsapp', description: 'Deja listo el WhatsApp generado para salir por el número de Intiviso.', input_schema: { type: 'object', properties: {} } },
+  { name: 'enviar_whatsapp', description: 'Deja listo el WhatsApp generado para salir por el número de Intiviso, con la liga que eligió la operadora.', input_schema: { type: 'object', properties: { liga: { type: 'string', enum: ['previas', 'editor'], description: 'previas = página con las vistas previas; editor = chat a la izquierda y sitio a la derecha.' } }, required: ['liga'] } },
   { name: 'generar_mas_propuestas', description: 'Hace propuestas nuevas para este negocio (reemplaza las actuales). Úsala cuando ella las descartó todas y acepta generar más, o lo pide.', input_schema: { type: 'object', properties: {} } },
   { name: 'siguiente_prospecto', description: 'Manda a su correo el siguiente prospecto (solo después de enviar el WhatsApp).', input_schema: { type: 'object', properties: {} } },
 ];
@@ -171,23 +179,30 @@ export function crearEjecutorOperadora(ctx) {
     async generar_whatsapp() {
       const n = await negocio();
       if (n.revision_estado !== 'en_revision') return { ok: false, motivo: `Este prospecto ya no está en revisión (${n.revision_estado}).` };
-      const texto = textoWhatsApp(n, nombreOperadora(ctx.correo));
-      await pdb.actualizar(n.id, { wa_texto: texto });
+      const op = nombreOperadora(ctx.correo);
+      const { previas, editor } = textosWhatsApp(n, op);
+      await pdb.actualizar(n.id, { wa_texto: previas });
       const cel = celularDe(n);
-      ctx.final = `WhatsApp para *${n.nombre}* (${cel ? `+${cel}` : 'sin celular'}):\n\n${texto}\n\nSi prefieres mandarlo tú desde tu WhatsApp: https://wa.me/${cel}?text=${encodeURIComponent(texto)}`;
-      ctx.botonesFijos = ['Enviar WhatsApp', 'Revisar otro prospecto', 'Descartar propuestas'];
-      return { ok: true, nota: 'El sistema ya le mostró el mensaje y los botones. Solo pregúntale si lo envías.' };
+      const wa = (t) => (cel ? `\nMandarlo tú desde tu WhatsApp: https://wa.me/${cel}?text=${encodeURIComponent(t)}` : '');
+      ctx.final = `WhatsApp para *${n.nombre}* (${cel ? `+${cel}` : 'sin celular'}). Elige con qué liga va:\n\n*1. Con la liga de vistas previas* (todas las opciones en una página):\n\n${previas}\n${wa(previas)}\n\n*2. Con la liga del editor* (chat a la izquierda, lista de propuestas arriba y el sitio a la derecha):\n\n${editor}\n${wa(editor)}`;
+      ctx.botonesFijos = ['Enviar con vistas previas', 'Enviar con editor', 'Revisar otro prospecto', 'Descartar propuestas'];
+      return { ok: true, nota: 'El sistema ya le mostró las dos versiones y los botones. Solo dile en una frase que elija con qué liga va; no escribas otra versión del mensaje.' };
     },
-    async enviar_whatsapp() {
+    async enviar_whatsapp({ liga } = {}) {
       const n = await negocio();
       if (!n.wa_texto) return { ok: false, motivo: 'Primero hay que generar el WhatsApp.' };
+      if (!['previas', 'editor'].includes(liga)) {
+        ctx.botonesFijos = ['Enviar con vistas previas', 'Enviar con editor'];
+        return { ok: false, motivo: 'Falta que elija con qué liga va: vistas previas o editor.' };
+      }
+      const textos = textosWhatsApp(n, nombreOperadora(ctx.correo));
       const cel = celularDe(n);
       if (!cel) return { ok: false, motivo: 'Este negocio no tiene celular válido.' };
       const ya = (await pdb.q(`SELECT estado FROM prospeccion.envios WHERE negocio_id=$1 AND canal='whatsapp' AND paso=0`, [n.id])).rows[0];
       if (ya) return { ok: true, ya: true, estado: ya.estado, nota: 'Ya estaba en la fila de salida.' };
       await pdb.q(`INSERT INTO prospeccion.envios (negocio_id, canal, paso, destino, estado, detalle) VALUES ($1,'whatsapp',0,$2,'pendiente',$3)`,
-        [n.id, cel, JSON.stringify({ texto: n.wa_texto, variables: { negocio: n.nombre, operadora: nombreOperadora(ctx.correo), liga: ligaPropuestas(n) }, operadora: ctx.correo })]);
-      await pdb.actualizar(n.id, { revision_estado: 'whatsapp_pendiente' });
+        [n.id, cel, JSON.stringify({ texto: textos[liga], variables: { negocio: n.nombre, operadora: nombreOperadora(ctx.correo), liga: textos.ligas[liga] }, operadora: ctx.correo, liga_elegida: liga })]);
+      await pdb.actualizar(n.id, { revision_estado: 'whatsapp_pendiente', wa_texto: textos[liga] });
       await edb.evento(ctx.e.id, 'operadora_whatsapp', { destino: cel }).catch(() => {});
       ctx.botonesFijos = ['Revisar otro prospecto'];
       const activo = (await import('./whatsapp.js')).whatsappActivo();
