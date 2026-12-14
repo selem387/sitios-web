@@ -299,3 +299,22 @@ export async function habanaDosLigasUnaVez({ clave = 'habana_whatsapp_dos_ligas_
   await pdb.q(`INSERT INTO prospeccion.config (clave, valor) VALUES ($1, $2) ON CONFLICT DO NOTHING`, [clave, new Date().toISOString()]);
   console.log(`[dos ligas] ${folio}: mensaje con las dos ligas en el chat (${e.id})`);
 }
+
+// Sebastián, 14-dic-2026: "no le enviaste el nuevo mensaje para el cliente a Yesica con los dos enlaces". Una sola vez:
+// le manda a Jessica a su chat de revisión de Telegram (contestarlo va a la asistente, no al negocio) el WhatsApp de
+// Café La Habana en sus dos versiones, con los botones para elegir con cuál va. Al negocio nada.
+export async function habanaDosLigasTelegramUnaVez({ clave = 'habana_whatsapp_dos_ligas_tg_14dic', folio = 'wykczb' } = {}) {
+  if (!pdb.activo()) return;
+  await migrarOperadora();
+  if ((await pdb.q(`SELECT 1 FROM prospeccion.config WHERE clave = $1`, [clave])).rows.length) return;
+  const n = (await pdb.q(`SELECT * FROM prospeccion.negocios WHERE folio = $1`, [folio])).rows[0];
+  if (!n) return console.log(`[dos ligas tg] ${folio}: no existe`);
+  const ctx = { negocioId: n.id, correo: '', canal: 'telegram', n: null, final: null, botonesFijos: null };
+  const r = await crearEjecutorOperadora(ctx)('generar_whatsapp', {});
+  if (!r?.ok || !ctx.final) return console.log(`[dos ligas tg] ${folio}: ${r?.motivo || 'sin mensaje'}`);
+  const { enviarRevisionTexto } = await import('./telegram_revision.js');
+  const texto = `${n.nombre}: aquí va el WhatsApp para el negocio con las dos ligas. Elige con cuál se lo mandamos.\n\n${ctx.final.replace(/\*/g, '')}`;
+  const t = await enviarRevisionTexto(n, texto, ['Enviar con vistas previas', 'Enviar con editor']);
+  console.log(`[dos ligas tg] ${folio}: ${JSON.stringify(t)}`);
+  if (t.enviados > 0) await pdb.q(`INSERT INTO prospeccion.config (clave, valor) VALUES ($1, $2) ON CONFLICT DO NOTHING`, [clave, new Date().toISOString()]);
+}
