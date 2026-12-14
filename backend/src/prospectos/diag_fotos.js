@@ -329,3 +329,15 @@ export function rellenoV4UnaVez() { return rellenoV2UnaVez({ clave: 'relleno_fot
 // 14-dic-2026: si la foto del relleno no carga, el recuadro se aplastaba; ahora queda del tamaño de la foto con fondo
 // del color del sitio. Actualiza los rellenos puestos y revisa otra vez.
 export function rellenoV5UnaVez() { return rellenoV2UnaVez({ clave: 'relleno_fotos_v5_14dic', v: 'v5' }); }
+
+// 14-dic-2026: un relleno de Café La Habana salía aplastado. Deja en el log la etiqueta de cada relleno y quita del
+// relleno alto o proporción propios de la foto (los pone la plantilla). Revisa otra vez.
+export async function rellenoV6UnaVez() {
+  const { DIR_PROPUESTAS } = await import('../generador/propuestas_html.js');
+  const f = path.join(DIR_PROPUESTAS, '2NDLgG7mangx', 'AG.html');
+  const html = await fs.readFile(f, 'utf8').catch(() => '');
+  for (const m of html.matchAll(/<span class="foto-pendiente"[^>]*>(<img\b[^>]*>)[\s\S]*?<\/span><\/span><\/span>\s*(<p>[^<]{0,60})?/g)) {
+    console.log(`[repetidas] diag v6 ${(m[1] || '').replace(/onerror="[^"]*"/, '').replace(/srcset="[^"]*"/, 'srcset=…').slice(0, 400)} → ${(m[2] || '').slice(0, 60)}`);
+  }
+  return rellenoV2UnaVez({ clave: 'relleno_fotos_v6_14dic', v: 'v6' });
+}

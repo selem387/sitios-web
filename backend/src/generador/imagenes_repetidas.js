@@ -162,8 +162,13 @@ export function cssRelleno(color) {
 
 /** Cambia un <img> repetido por el relleno: la foto volteada y desenfocada con el texto encima. */
 export function rellenoFoto(tag) {
-  const t = String(tag).replace(/\s(alt|aria-hidden|loading|onerror|data-relleno-foto)(\s*=\s*("[^"]*"|'[^']*'|[^\s>]+))?(?=[\s>/])/gi, '').replace(/\s*\/?>$/, '');
-  return `<span class="foto-pendiente" data-relleno-foto role="img" aria-label="${TEXTO_RELLENO}">${t} alt="" aria-hidden="true" loading="lazy" data-relleno-foto onerror="${SIN_FOTO}"><span class="foto-pendiente-txt" aria-hidden="true">${CAMARA}<span class="fp-t">${TEXTO_RELLENO}</span></span></span>`;
+  const t = String(tag).replace(/\s(alt|aria-hidden|loading|onerror|width|height|data-relleno-foto)(\s*=\s*("[^"]*"|'[^']*'|[^\s>]+))?(?=[\s>/])/gi, '').replace(/\s*\/?>$/, '');
+  // el alto lo pone la plantilla (proporción de la tarjeta), no el tamaño de la foto que va debajo
+  const t2 = t.replace(/\sstyle="([^"]*)"/i, (m, st) => {
+    const limpio = st.split(';').map((x) => x.trim()).filter((x) => x && !/^(max-|min-)?height\s*:|^aspect-ratio\s*:/i.test(x)).join(';');
+    return limpio ? ` style="${limpio}"` : '';
+  });
+  return `<span class="foto-pendiente" data-relleno-foto role="img" aria-label="${TEXTO_RELLENO}">${t2} alt="" aria-hidden="true" loading="lazy" data-relleno-foto onerror="${SIN_FOTO}"><span class="foto-pendiente-txt" aria-hidden="true">${CAMARA}<span class="fp-t">${TEXTO_RELLENO}</span></span></span>`;
 }
 
 /** Pone (o actualiza) la hoja de estilos del relleno si la página tiene alguno. */
