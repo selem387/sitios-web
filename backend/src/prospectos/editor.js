@@ -36,7 +36,8 @@ export const numeroValido = (n, i) => Number.isInteger(i) && i >= 1 && i <= (n?.
 
 export const PIDE_SLIDER = /slider|carrusel|portada|fotos?|im[aá]gen/i;
 // Muestra la primera foto del slider que el script marcó "entera" (no cabía, p. ej. vertical) en vez de la primera foto.
-export const CSS_SLIDER_ENTERA = '.sl-d{opacity:0!important;visibility:hidden!important}.sl-d.entera{opacity:1!important;visibility:visible!important;display:block!important;z-index:1!important}.sl-d.entera~.sl-d.entera{display:none!important}';
+// Las demás se esconden con display:none: varios efectos (cortina) esconden las fotos no activas con clip-path, no con opacidad.
+export const CSS_SLIDER_ENTERA = '.sl-d:not(.entera){display:none!important}.sl-d.entera{display:block!important;opacity:1!important;visibility:visible!important;clip-path:none!important;transform:none!important;z-index:1!important}.sl-d.entera~.sl-d.entera{display:none!important}';
 export const capturaSlider = (url, cap) => cap(url, { ancho: 1366, selector: '.sl', css: CSS_SLIDER_ENTERA }).catch(() => null);
 
 /**
@@ -50,7 +51,7 @@ export async function revisarCambio(url, pedido, resumen, antes, { captura = nul
   if (!pc && !cel) return { ok: null, nota: 'no se pudo tomar la captura' };
   // Pedidos sobre fotos del slider: además, una captura del slider mostrando la primera foto que no cabía (vertical).
   const sl = PIDE_SLIDER.test(pedido) ? await capturaSlider(url, cap) : null;
-  const contenido = [{ type: 'text', text: `Pedido de cambio a una página web: "${pedido}".\nLo que el editor dice que cambió: "${resumen || ''}".\nCompara las capturas de ANTES y DESPUÉS. ¿En DESPUÉS se ve hecho lo pedido? Contesta se_ve="si" o "no". Si lo pedido está en una parte de la página que no sale en las capturas, contesta se_ve="no_sale". Si no se ve, di en una frase sencilla qué se ve en su lugar.` }];
+  const contenido = [{ type: 'text', text: `Pedido de cambio a una página web: "${pedido}".\nLo que el editor dice que cambió: "${resumen || ''}".\nCompara las capturas de ANTES y DESPUÉS. ¿En DESPUÉS se ve hecho lo pedido? Contesta se_ve="si" o "no". Si hay capturas del slider con una foto vertical, para pedidos sobre fotos del slider esas son las que deciden. Si lo pedido está en una parte de la página que no sale en las capturas, contesta se_ve="no_sale". Si no se ve, di en una frase sencilla qué se ve en su lugar.` }];
   for (const [et, u] of [['ANTES, computadora', antes?.pc], ['ANTES, celular', antes?.cel], ['ANTES, slider con una foto vertical', antes?.sl], ['DESPUÉS, computadora', pc], ['DESPUÉS, celular', cel], ['DESPUÉS, slider con una foto vertical', sl]]) if (u) contenido.push({ type: 'text', text: et }, { type: 'image', source: { type: 'url', url: u } });
   const r = await pj({ system: 'Revisas capturas de páginas web. Contesta solo lo que se pregunta.', contenido, schema: { type: 'object', properties: { se_ve: { type: 'string', enum: ['si', 'no', 'no_sale'] }, nota: { type: 'string' } }, required: ['se_ve'] }, max_tokens: 400, timeoutMs: 90000 }).catch(() => null);
   if (!r?.data) return { ok: null, nota: 'no se pudo revisar la captura', capturas: { pc, cel, sl } };
