@@ -5,7 +5,7 @@ const escHtml = (x) => String(x ?? '').replace(/[&<>"']/g, (ch) => ({ '&': '&amp
 const LOGO_TRAZOS = '<rect x="2.5" y="3.5" width="19" height="17" rx="4"/><path d="M2.5 8.5h19"/><polyline points="11.2 11 11.2 15.4 14.6 17.4"/>';
 const LOGO_PUNTOS = (c) => `<g fill="${c}" stroke="none"><circle cx="6" cy="6.1" r="0.9"/><circle cx="8.8" cy="6.1" r="0.9"/><circle cx="11.6" cy="6.1" r="0.9"/></g>`;
 const RELOJ = `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${LOGO_TRAZOS}${LOGO_PUNTOS('currentColor')}</svg>`;
-const FAVICON_TW = 'data:image/svg+xml,' + encodeURIComponent(`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="#35578D" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">${LOGO_TRAZOS}${LOGO_PUNTOS('#35578D')}</svg>`);
+export const FAVICON_TW = 'data:image/svg+xml,' + encodeURIComponent(`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="#35578D" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">${LOGO_TRAZOS}${LOGO_PUNTOS('#35578D')}</svg>`);
 // Look and feel de timewins.ai (10-dic-2026): mismos colores, letra (Plus Jakarta Sans) y logo que el sitio timewins.ai.
 // Se aplica cuando la marca del dominio es timewins (websites.timewins.ai); los demás dominios conservan el look anterior.
 const TEMA_TW = `:root{--fondo:#FAFAFA;--panel:#FFFFFF;--tinta:#1A1D23;--suave:#4F5664;--linea:#DEE0E3;--ari:#FFFFFF;--yo:#385E94;--yo-t:#FFFFFF;--acento:#385E94;--peligro:#BB1B1B;--logo:#35578D}
