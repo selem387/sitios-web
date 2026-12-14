@@ -58,9 +58,14 @@ export function completarMaterial(html, mat, { titulo = 'Más de nuestro trabajo
     const items = faltan.map((f) => {
       if (/\.(mp4|mov|webm|m4v)(\?|$)/i.test(f.url)) return `<figure><video src="${esc(f.url)}" controls playsinline preload="metadata" style="width:100%;border-radius:12px"></video></figure>`;
       if (/\.(pdf|docx?|xlsx?)(\?|$)/i.test(f.url)) return `<p><a class="btn" href="${esc(f.url)}" target="_blank" rel="noopener">Ver documento</a></p>`;
-      return `<figure style="break-inside:avoid;margin:0 0 10px"><img src="${esc(f.url)}" alt="" loading="lazy" style="width:100%;height:auto;border-radius:12px"></figure>`;
+      return `<figure style="margin:0"><img src="${esc(f.url)}" alt="" loading="lazy" style="width:100%;aspect-ratio:4/3;object-fit:cover;display:block;border-radius:12px"></figure>`;
     }).join('');
-    const sec = `<section class="sec" id="mas"><div class="wrap"><h2>${esc(titulo)}</h2><div style="columns:2 160px;column-gap:10px">${items}</div></div></section>`;
+    // Cuadrícula pareja, no columnas de periódico (14-dic-2026, Café Montejo AK: con 3 fotos en 2 columnas una quedaba
+    // mucho más corta y dejaba un hueco en blanco). Una fila incompleta la llena el relleno al servir (kit/cuadriculas.js).
+    const nf = faltan.filter((f) => !/\.(mp4|mov|webm|m4v|pdf|docx?|xlsx?)(\?|$)/i.test(f.url)).length;
+    const cols = nf === 4 ? 2 : Math.max(1, Math.min(nf, 3));
+    const css = `<style>#mas .mas-g{display:grid;grid-template-columns:repeat(${cols},minmax(0,1fr));gap:10px}@media(max-width:600px){#mas .mas-g{grid-template-columns:repeat(${Math.min(cols, 2)},minmax(0,1fr))}}</style>`;
+    const sec = `<section class="sec" id="mas">${css}<div class="wrap"><h2>${esc(titulo)}</h2><div class="mas-g">${items}</div></div></section>`;
     // Antes de Contacto (que cierra la página con el mapa); si no hay, al final del contenido.
     const contacto = html.match(/<section[^>]*\bid="contacto"/);
     html = contacto ? html.replace(contacto[0], `${sec}${contacto[0]}`) : html.includes('</main>') ? html.replace('</main>', `${sec}</main>`) : html.replace('</body>', `${sec}</body>`);
