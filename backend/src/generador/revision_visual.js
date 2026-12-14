@@ -47,11 +47,11 @@ export function buscarRelleno(html) {
   return motivos;
 }
 
-export async function captura(url, { ancho = 1366, selector = null } = {}) {
+export async function captura(url, { ancho = 1366, selector = null, css = '' } = {}) {
   if (!config.renderUrl || !url) return null;
   const r = await fetch(`${config.renderUrl}/v1/captura`, {
     method: 'POST', headers: { 'content-type': 'application/json', 'x-api-key': config.renderApiKey },
-    body: JSON.stringify({ url, ancho, css: CSS_REVISION, ...(selector ? { selector } : {}) }), signal: AbortSignal.timeout(90000),
+    body: JSON.stringify({ url, ancho, css: CSS_REVISION + (css || ''), ...(selector ? { selector } : {}) }), signal: AbortSignal.timeout(90000),
   }).catch(() => null);
   return r?.ok ? (await r.json()).url : null;
 }

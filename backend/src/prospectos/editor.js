@@ -33,6 +33,11 @@ const limpiar = () => { const lim = Date.now() - 3600e3; for (const [k, v] of tr
 export const archivoDe = (n, i) => path.join(DIR_PROPUESTAS, n.token, `${letraDe(n, i)}.html`);
 export const numeroValido = (n, i) => Number.isInteger(i) && i >= 1 && i <= (n?.opciones || []).length;
 
+export const PIDE_SLIDER = /slider|carrusel|portada|fotos?|im[aá]gen/i;
+// Muestra la primera foto del slider que el script marcó "entera" (no cabía, p. ej. vertical) en vez de la primera foto.
+export const CSS_SLIDER_ENTERA = '.sl-d{opacity:0!important;visibility:hidden!important}.sl-d.entera{opacity:1!important;visibility:visible!important;display:block!important;z-index:1!important}.sl-d.entera~.sl-d.entera{display:none!important}';
+export const capturaSlider = (url, cap) => cap(url, { ancho: 1366, selector: '.sl', css: CSS_SLIDER_ENTERA }).catch(() => null);
+
 /**
  * Revisa con capturas (computadora y celular, antes y después) que el cambio pedido sí se vea (14-dic-2026: el editor
  * decía "Listo" en un cambio a las fotos del slider que no se veía). → { ok: true|false|null, nota }; null = no se pudo revisar.
@@ -42,12 +47,14 @@ export async function revisarCambio(url, pedido, resumen, antes, { captura = nul
   const pj = pedir || (await import('../entrevista/claude.js')).pedirJSON;
   const [pc, cel] = await Promise.all([cap(url, { ancho: 1366 }).catch(() => null), cap(url, { ancho: 390 }).catch(() => null)]);
   if (!pc && !cel) return { ok: null, nota: 'no se pudo tomar la captura' };
+  // Pedidos sobre fotos del slider: además, una captura del slider mostrando la primera foto que no cabía (vertical).
+  const sl = PIDE_SLIDER.test(pedido) ? await capturaSlider(url, cap) : null;
   const contenido = [{ type: 'text', text: `Pedido de cambio a una página web: "${pedido}".\nLo que el editor dice que cambió: "${resumen || ''}".\nCompara las capturas de ANTES y DESPUÉS. ¿En DESPUÉS se ve hecho lo pedido? Contesta se_ve="si" o "no". Si lo pedido está en una parte de la página que no sale en las capturas, contesta se_ve="no_sale". Si no se ve, di en una frase sencilla qué se ve en su lugar.` }];
-  for (const [et, u] of [['ANTES, computadora', antes?.pc], ['ANTES, celular', antes?.cel], ['DESPUÉS, computadora', pc], ['DESPUÉS, celular', cel]]) if (u) contenido.push({ type: 'text', text: et }, { type: 'image', source: { type: 'url', url: u } });
+  for (const [et, u] of [['ANTES, computadora', antes?.pc], ['ANTES, celular', antes?.cel], ['ANTES, slider con una foto vertical', antes?.sl], ['DESPUÉS, computadora', pc], ['DESPUÉS, celular', cel], ['DESPUÉS, slider con una foto vertical', sl]]) if (u) contenido.push({ type: 'text', text: et }, { type: 'image', source: { type: 'url', url: u } });
   const r = await pj({ system: 'Revisas capturas de páginas web. Contesta solo lo que se pregunta.', contenido, schema: { type: 'object', properties: { se_ve: { type: 'string', enum: ['si', 'no', 'no_sale'] }, nota: { type: 'string' } }, required: ['se_ve'] }, max_tokens: 400, timeoutMs: 90000 }).catch(() => null);
-  if (!r?.data) return { ok: null, nota: 'no se pudo revisar la captura', capturas: { pc, cel } };
+  if (!r?.data) return { ok: null, nota: 'no se pudo revisar la captura', capturas: { pc, cel, sl } };
   const sv = r.data.se_ve;
-  return { ok: sv === 'si' || sv === true ? true : sv === 'no' || sv === false ? false : null, nota: r.data.nota || '', capturas: { pc, cel } };
+  return { ok: sv === 'si' || sv === true ? true : sv === 'no' || sv === false ? false : null, nota: r.data.nota || '', capturas: { pc, cel, sl } };
 }
 
 const urlVista = (n, i) => `https://${DOMINIOS()[0]}/p/${n.folio}/${i}?vista=1&r=${Date.now()}`;
@@ -66,7 +73,7 @@ export async function aplicarPedido(n, i, texto, { correo = null, canal = 'edito
   const ed = editar || editarHtml;
   const liga = () => url || urlVista(n, i);
   const cap = captura || (verificar ? (await import('../generador/revision_visual.js')).captura : null);
-  const fotosAntes = verificar ? await Promise.all([cap(liga(), { ancho: 1366 }).catch(() => null), cap(liga(), { ancho: 390 }).catch(() => null)]).then(([pc, cel]) => ({ pc, cel })) : null;
+  const fotosAntes = verificar ? await Promise.all([cap(liga(), { ancho: 1366 }).catch(() => null), cap(liga(), { ancho: 390 }).catch(() => null), PIDE_SLIDER.test(texto) ? capturaSlider(liga(), cap) : null]).then(([pc, cel, sl]) => ({ pc, cel, sl })) : null;
   let r = await ed(archivo, texto).catch((e) => ({ ok: false, motivo: e.message }));
   if (r.ok && verificar) {
     let v = await revisarCambio(liga(), texto, r.resumen, fotosAntes, { captura: cap, pedir });
@@ -76,7 +83,7 @@ export async function aplicarPedido(n, i, texto, { correo = null, canal = 'edito
     }
     if (v.ok === false) {
       await fs.writeFile(archivo, antes);
-      r = { ok: false, motivo: `hice el cambio, pero en la captura no se ve: ${v.nota || 'la página se ve igual'}. Dejé la propuesta como estaba. Intenta decirlo con otras palabras o di en qué sección está.`, verificado: false };
+      r = { ok: false, motivo: `hice el cambio, pero en la captura no se ve: ${String(v.nota || 'la página se ve igual').replace(/[.\s]+$/, '')}. Dejé la propuesta como estaba. Intenta decirlo con otras palabras o di en qué sección está.`, verificado: false };
     } else r = { ...r, verificado: v.ok, nota_captura: v.nota };
   }
   if (r.ok) await fs.writeFile(`${archivo}.prev`, antes).catch(() => {});
