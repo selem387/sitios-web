@@ -81,7 +81,7 @@ export async function rehacerConAprobadas(n, { letras = APROBADAS_RESTAURANTE, .
   if (agregadas.length) {
     const fresco = await pdb.porId(n.id);
     if (fresco.token !== n.token) throw new Error('el token del negocio cambió mientras se generaban');
-    await pdb.q(`INSERT INTO prospeccion.config (clave, valor) VALUES ($1, $2) ON CONFLICT (clave) DO UPDATE SET valor = EXCLUDED.valor`,
+    await pdb.q(`INSERT INTO prospeccion.config (clave, valor) VALUES ($1, $2) ON CONFLICT (clave) DO NOTHING`,
       [`opciones_antes_aprobadas_${n.folio}`, JSON.stringify({ fecha: new Date().toISOString(), opciones: fresco.opciones || [], ocultas: fresco.ocultas || [], puntajes: fresco.puntajes || {} })]);
     const opciones = agregadas.map(({ letra, nombre, url }) => ({ letra, nombre, url }));
     await pdb.actualizar(n.id, { opciones, ocultas: [], puntajes: {} });
@@ -93,6 +93,81 @@ export async function rehacerConAprobadas(n, { letras = APROBADAS_RESTAURANTE, .
     }
   }
   return { material, antes, agregadas: agregadas.map((c, k) => ({ numero: k + 1, letra: c.letra })), rechazadas };
+}
+
+/** Completa las aprobadas que le faltan a un negocio (sin tocar las que ya tiene): hasta `intentos` vueltas por letra,
+ * porque las fotos y los ejemplos ilustrativos cambian en cada vuelta. Las que pasan se agregan al final de su lista.
+ * → {faltaban:[letras], agregadas:[{numero, letra}], siguenFaltando:[{letra, motivos}]} */
+export async function completarAprobadas(n, { letras = APROBADAS_RESTAURANTE, intentos = 3, ...deps } = {}) {
+  const { DIR_PROPUESTAS } = deps.dir ? { DIR_PROPUESTAS: deps.dir } : await import('../generador/propuestas_html.js');
+  const RA = deps.ra || await import('./revision_auto.js');
+  const mostrar = deps.mostrar || (await import('../entrevista/propuestas.js')).mostrar;
+  const procesar = deps.procesarMateriales || (await import('../generador/materiales.js')).procesarMateriales;
+  const corregir = deps.corregir || (await import('../generador/revision_visual.js')).corregirUna;
+  if (!n?.token || !n.entrevista_id) throw new Error('el negocio no tiene propuestas');
+  const e = deps.entrevista || await edb.obtener(n.entrevista_id);
+  if (!e?.brief) throw new Error('no se encontró su entrevista');
+  const tiene = (n.opciones || []).map((o) => o.letra);
+  const faltaban = letras.filter((l) => !tiene.includes(l));
+  let faltan = [...faltaban];
+  const ultimos = {};
+  const agregadas = [];
+  const fotos = deps.fotos !== undefined ? deps.fotos : await (await import('./logo_propuestas.js')).fotosDelNegocio(n).catch(() => []);
+  for (let vuelta = 1; vuelta <= intentos && faltan.length; vuelta++) {
+    const mat = await procesar(e.id, e.brief, { aceptarLoQueHay: true });
+    const tandas = await generar(e, mat, faltan, mostrar);
+    for (const t of tandas) {
+      for (const o of t.opciones) {
+        if (!faltan.includes(o.letra)) continue;
+        const copiados = await copiarDiseno(DIR_PROPUESTAS, t.token, n.token, o.letra, { sobreescribir: true });
+        if (!copiados.includes(`${o.letra}.html`)) continue;
+        const c = { letra: o.letra, nombre: o.nombre, url: String(o.url).split(t.token).join(n.token), completa: o, tokenNuevo: t.token };
+        const actual = await pdb.porId(n.id);
+        const numero = (actual.opciones || []).length + 1;
+        const prueba = { ...actual, opciones: [...(actual.opciones || []), { letra: c.letra, nombre: c.nombre, url: c.url }] };
+        const revisar = () => RA.revisarOpcion(prueba, { numero, letra: c.letra, url: c.url }, { fotos }).catch((err) => ({ ok: false, motivos: [`no se pudo revisar: ${err.message}`] }));
+        let r = await revisar();
+        const corregibles = (r.motivos || []).filter((x) => !/no se pudo revisar|no se encontró el archivo|fotos del negocio|se repite \d+ veces|foto repetida/.test(x));
+        if (!r.ok && corregibles.length) {
+          const archivo = path.join(DIR_PROPUESTAS, n.token, `${c.letra}.html`);
+          const caps = (r.capturas || []).slice(0, 1).map((u) => ({ url: u, vista: 'celular' })).concat((r.capturas || []).slice(-1).map((u) => ({ url: u, vista: 'computadora' })));
+          const arreglo = await corregir({ letra: c.letra, nombre: `Propuesta ${numero}`, url: c.url, archivo }, corregibles, caps).catch(() => false);
+          if (arreglo) { const otra = await revisar(); if (otra.ok) r = otra; else await fs.writeFile(arreglo.archivo, arreglo.original, 'utf8').catch(() => {}); }
+        }
+        console.log(`[aprobadas] ${n.folio} vuelta ${vuelta} ${c.letra}: ${r.ok ? 'pasa' : `no pasa (${(r.motivos || []).slice(0, 3).join('; ')})`}`);
+        if (!r.ok) { ultimos[c.letra] = (r.motivos || []).slice(0, 3); continue; }
+        const fresco = await pdb.porId(n.id);
+        if (fresco.token !== n.token) throw new Error('el token del negocio cambió mientras se generaban');
+        if ((fresco.opciones || []).some((x) => x.letra === c.letra)) { faltan = faltan.filter((l) => l !== c.letra); continue; }
+        await pdb.actualizar(n.id, { opciones: [...(fresco.opciones || []), { letra: c.letra, nombre: c.nombre, url: c.url }] });
+        const e2 = await edb.obtener(n.entrevista_id);
+        const p = e2?.brief?.marca?.propuestas;
+        if (p && p.token === n.token && !(p.opciones || []).some((x) => x.letra === c.letra)) {
+          await edb.guardar(e2.id, { brief: { ...e2.brief, marca: { ...e2.brief.marca, propuestas: { ...p, opciones: [...(p.opciones || []), { ...c.completa, url: c.url }], usados: [...(p.usados || []), c.tokenNuevo] } } } });
+        }
+        agregadas.push({ numero: (fresco.opciones || []).length + 1, letra: c.letra });
+        faltan = faltan.filter((l) => l !== c.letra);
+      }
+    }
+  }
+  return { faltaban, agregadas, siguenFaltando: faltan.map((l) => ({ letra: l, motivos: ultimos[l] || ['no se pudo armar'] })) };
+}
+
+// Café Montejo: completar AJ y AK (14-dic-2026). La segunda vuelta de rehacer (repetida por un despliegue) dejó solo AG y AI.
+export async function completarMontejoUnaVez({ clave = 'completar_montejo_aprobadas_14dic', folio = 'w9dja9' } = {}) {
+  if (!pdb.activo()) return;
+  if ((await pdb.q(`SELECT 1 FROM prospeccion.config WHERE clave = $1`, [clave])).rows.length) return;
+  if (!(await pdb.q(`SELECT 1 FROM prospeccion.config WHERE clave = 'rehacer_montejo_aprobadas_14dic'`)).rows.length) return;
+  const n = await pdb.porFolio(folio);
+  if (!n) return;
+  try {
+    const r = await completarAprobadas(n);
+    console.log(`[aprobadas] ${folio} completar: faltaban ${r.faltaban.join(',') || 'ninguna'} · agregadas ${r.agregadas.map((a) => `${a.numero}=${a.letra}`).join(', ') || 'ninguna'}${r.siguenFaltando.length ? ` · siguen sin pasar ${r.siguenFaltando.map((x) => `${x.letra} (${x.motivos.join('; ')})`).join(' | ')}` : ''}`);
+    const fresco = await pdb.porId(n.id);
+    console.log(`[aprobadas] ${folio} lista final: ${(fresco.opciones || []).map((o, k) => `${k + 1}=${o.letra}`).join(', ')}`);
+    if (r.agregadas.length) await (await import('./revision_auto.js')).revisarProspecto(fresco, { reusar: false }).catch((err) => console.error('[aprobadas] revisar', err.message));
+  } catch (err) { console.error('[aprobadas] completar', folio, err.message); }
+  await pdb.q(`INSERT INTO prospeccion.config (clave, valor) VALUES ($1, $2) ON CONFLICT DO NOTHING`, [clave, new Date().toISOString()]);
 }
 
 // Café Montejo (w9dja9), una vez; se marca al final para que un despliegue a media vuelta no la deje sin hacer.
