@@ -278,3 +278,24 @@ export async function procesarOperadora({ usuario_id, texto, cuenta, canal = 'ch
   const botones = (ctx.botonesFijos || (Array.isArray(r.botones) ? r.botones : [])).map((x) => String(x).trim().slice(0, 28)).filter(Boolean).slice(0, 4);
   return { sesion_id: e.id, usuario_id, estado: e.estado, nombre: n?.nombre || null, bloque: null, paso: 0, total_pasos: 0, esperando: 'texto', respuestas, botones, motor: 'operadora' };
 }
+
+// Sebastián, 14-dic-2026: volver a generar en el chat web de Café La Habana (wykczb) el WhatsApp, ya con las dos
+// ligas (vistas previas y editor), para que la operadora elija cuál va. Una sola vez; deja solo el mensaje de la
+// asistente en esa sesión. Al negocio nada.
+export async function habanaDosLigasUnaVez({ clave = 'habana_whatsapp_dos_ligas_14dic', folio = 'wykczb' } = {}) {
+  if (!pdb.activo()) return;
+  await migrarOperadora();
+  if ((await pdb.q(`SELECT 1 FROM prospeccion.config WHERE clave = $1`, [clave])).rows.length) return;
+  const n = (await pdb.q(`SELECT * FROM prospeccion.negocios WHERE folio = $1`, [folio])).rows[0];
+  if (!n) return console.log(`[dos ligas] ${folio}: no existe`);
+  const { usuarioDe } = await import('./construir.js');
+  const e = (await edb.q(`SELECT * FROM entrevistas WHERE usuario_id=$1 AND estado <> 'cancelada' ORDER BY creado DESC LIMIT 1`, [usuarioDe(folio)])).rows[0];
+  if (!e) return console.log(`[dos ligas] ${folio}: sin sesión`);
+  const ctx = { e, negocioId: n.id, correo: String(e.metadata?.operadora || '').toLowerCase(), canal: 'chat', n: null, final: null, botonesFijos: null };
+  const r = await crearEjecutorOperadora(ctx)('generar_whatsapp', {});
+  console.log(`[dos ligas] ${folio} estado=${n.revision_estado} → ${JSON.stringify({ ok: r?.ok, motivo: r?.motivo })}`);
+  if (!r?.ok || !ctx.final) return;
+  await edb.insertarMensaje(e.id, { rol: 'agente', contenido: ctx.final });
+  await pdb.q(`INSERT INTO prospeccion.config (clave, valor) VALUES ($1, $2) ON CONFLICT DO NOTHING`, [clave, new Date().toISOString()]);
+  console.log(`[dos ligas] ${folio}: mensaje con las dos ligas en el chat (${e.id})`);
+}
