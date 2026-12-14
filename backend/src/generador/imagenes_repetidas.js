@@ -4,6 +4,7 @@
 // miniatura ya está en la página. Lo usan el generador (quita las repetidas antes de guardar) y la revisión automática
 // (rechaza la propuesta, comparando la huella de cada foto para cachar la misma foto con otro nombre).
 import { rutaLocal } from '../imagenes.js';
+import { giroProbable } from './fotos_por_seccion.js';
 
 const VACIOS = new Set(['area', 'base', 'br', 'col', 'embed', 'hr', 'img', 'input', 'link', 'meta', 'source', 'track', 'wbr', 'param']);
 const BARRA_PIE = new Set(['header', 'nav', 'footer']);
@@ -99,7 +100,7 @@ export function sinRepetidas(html, opts = {}) {
     if (!objetivo) break;
     let a = objetivo.el.start, b = objetivo.el.end;
     if (objetivo.tipo === 'img' && opts.relleno !== false) {
-      s = s.slice(0, a) + rellenoFoto(s.slice(objetivo.el.start, objetivo.el.openEnd)) + s.slice(objetivo.el.openEnd);
+      s = s.slice(0, a) + rellenoFoto(s.slice(objetivo.el.start, objetivo.el.openEnd), palabraRelleno(s, a, opts.negocio)) + s.slice(objetivo.el.openEnd);
     } else if (objetivo.tipo === 'img') {
       // La tarjeta más grande que solo tiene esta foto y poco texto (un pie de foto, un nombre).
       for (let i = objetivo.ancestros.length - 1; i >= 0; i--) {
@@ -160,15 +161,52 @@ export function cssRelleno(color) {
     + `@container (max-width:110px){.foto-pendiente-txt{padding:9px;border-radius:999px;max-width:none}.foto-pendiente-txt svg{display:block}.foto-pendiente-txt .fp-t{display:none}}</style>`;
 }
 
+// Qué foto falta, según el giro y la sección (Sebastián, 14-dic-2026): "Aquí va una foto de tu platillo / propiedad /
+// proyecto / trabajo terminado / producto / servicio / promoción / destacado…"; "de tu negocio" solo si no hay otra.
+export const textoRelleno = (palabra = 'negocio') => `Aquí va una foto de tu ${palabra || 'negocio'}`;
+const GIRO_PALABRA = { restaurante: 'platillo', inmobiliaria: 'propiedad', oficios: 'trabajo terminado', tienda: 'producto', educacion: 'clase' };
+const SECCION_PALABRA = [
+  [/promo/i, 'promoción'],
+  [/equipo|\bteam\b|asesores|staff|nosotros-equipo/i, 'equipo'],
+  [/servic/i, 'servicio'],
+  [/destac|favorit|recomend|m[aá]s pedido|populares/i, 'destacado'],
+  [/carta|men[uú]|menu|platillo|producto|cat[aá]logo|tienda|shop/i, 'producto'],
+  [/galer|trabajo|portafolio|proyecto|obra|propiedad/i, 'trabajo'],
+  [/nosotros|local|instalaci|portada|hero|inicio/i, 'local'],
+];
+const SECCION_MANDA = new Set(['promoción', 'equipo', 'local']);
+export function palabraDeGiro(negocio) {
+  if (!negocio) return null;
+  const t = `${negocio.giro_texto || ''} ${negocio.giro || ''} ${negocio.tipo || ''} ${negocio.subtipo || ''} ${negocio.nombre || ''}`;
+  if (/arquitect/i.test(t)) return 'proyecto';
+  return GIRO_PALABRA[giroProbable({ ...negocio, giro_texto: t })] || null;
+}
+/** Palabra del relleno para la foto que empieza en `pos`: la sección que la contiene y el giro del negocio. */
+export function palabraRelleno(html, pos, negocio) {
+  const s = String(html || '');
+  const ini = s.lastIndexOf('<section', pos);
+  const fin = ini < 0 ? -1 : s.indexOf('</section>', ini);
+  let ctx = '';
+  if (ini >= 0 && (fin < 0 || fin > pos)) {
+    const abre = s.slice(ini, s.indexOf('>', ini) + 1);
+    const tit = (s.slice(ini, pos).match(/<h[1-3]\b[^>]*>([\s\S]*?)<\/h[1-3]>/i) || [])[1] || '';
+    ctx = `${abre} ${tit.replace(/<[^>]+>/g, ' ')}`;
+  }
+  const deSeccion = (SECCION_PALABRA.find(([re]) => re.test(ctx)) || [])[1] || null;
+  if (deSeccion && SECCION_MANDA.has(deSeccion)) return deSeccion;
+  return palabraDeGiro(negocio) || deSeccion || 'negocio';
+}
+
 /** Cambia un <img> repetido por el relleno: la foto volteada y desenfocada con el texto encima. */
-export function rellenoFoto(tag) {
+export function rellenoFoto(tag, palabra = 'negocio') {
+  const texto = textoRelleno(palabra);
   const t = String(tag).replace(/\s(alt|aria-hidden|loading|onerror|width|height|data-relleno-foto)(\s*=\s*("[^"]*"|'[^']*'|[^\s>]+))?(?=[\s>/])/gi, '').replace(/\s*\/?>$/, '');
   // el alto lo pone la plantilla (proporción de la tarjeta), no el tamaño de la foto que va debajo
   const t2 = t.replace(/\sstyle="([^"]*)"/i, (m, st) => {
     const limpio = st.split(';').map((x) => x.trim()).filter((x) => x && !/^(max-|min-)?height\s*:|^aspect-ratio\s*:/i.test(x)).join(';');
     return limpio ? ` style="${limpio}"` : '';
   });
-  return `<span class="foto-pendiente" data-relleno-foto role="img" aria-label="${TEXTO_RELLENO}">${t2} alt="" aria-hidden="true" loading="lazy" data-relleno-foto onerror="${SIN_FOTO}"><span class="foto-pendiente-txt" aria-hidden="true">${CAMARA}<span class="fp-t">${TEXTO_RELLENO}</span></span></span>`;
+  return `<span class="foto-pendiente" data-relleno-foto role="img" aria-label="${texto}">${t2} alt="" aria-hidden="true" loading="lazy" data-relleno-foto onerror="${SIN_FOTO}"><span class="foto-pendiente-txt" aria-hidden="true">${CAMARA}<span class="fp-t">${texto}</span></span></span>`;
 }
 
 /** Pone (o actualiza) la hoja de estilos del relleno si la página tiene alguno. */
@@ -180,11 +218,11 @@ export function conCssRelleno(html) {
 }
 
 /** Rellenos de la primera versión (estilos en línea, 14-dic-2026) → versión con hoja de estilos y miniaturas. */
-export function actualizarRellenos(html) {
+export function actualizarRellenos(html, { negocio } = {}) {
   const s = String(html || '').replace(/<span class="foto-pendiente" data-relleno-foto style="[^"]*">(<img\b[^>]*>)<span class="foto-pendiente-txt" style="[^"]*">Aquí va una foto de tu negocio<\/span><\/span>/g,
-    (_, img) => rellenoFoto(img.replace(/filter:blur\(14px\) saturate\(\.85\);transform:scale\(-1\.15,1\.15\);object-fit:cover/, '').replace(/\sstyle="\s*;?\s*"/, '').replace(/;(")/, '$1')));
+    (_, img, off, todo) => rellenoFoto(img.replace(/filter:blur\(14px\) saturate\(\.85\);transform:scale\(-1\.15,1\.15\);object-fit:cover/, '').replace(/\sstyle="\s*;?\s*"/, '').replace(/;(")/, '$1'), palabraRelleno(todo, off, negocio)));
   const s2 = s.replace(/<span class="foto-pendiente" data-relleno-foto role="img" aria-label="[^"]*">(<img\b[^>]*>)(<span class="foto-pendiente-txt" aria-hidden="true">[\s\S]*?<\/span><\/span>)<\/span>/g,
-    (_, img) => rellenoFoto(img));
+    (_, img, _t, off, todo) => rellenoFoto(img, palabraRelleno(todo, off, negocio)));
   return conCssRelleno(s2);
 }
 

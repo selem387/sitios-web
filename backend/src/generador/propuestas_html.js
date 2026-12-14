@@ -150,7 +150,7 @@ export async function renderPropuestas(brief, mat, textos, { ronda = 0, fijo = n
       const plantilla = !!porLetra(pg.letra)?.modelo;
       const errColor = fijo || plantilla ? [] : auditarPaleta(pg.paleta);
       if (errColor.length) throw new Error(`Propuesta ${pg.letra} no cumple la regla de color: ${errColor.join('; ')}`);
-      const { html, faltan, repetidas } = completarMaterial(plantilla ? pg.html : conReglaTipo(pg.html, pg.fuentes, fijo?.fuentes?.estilo || estilo), matP);
+      const { html, faltan, repetidas } = completarMaterial(plantilla ? pg.html : conReglaTipo(pg.html, pg.fuentes, fijo?.fuentes?.estilo || estilo), matP, { negocio: brief?.negocio });
       if (faltan.length && !fijo) throw new Error(`Propuesta ${pg.letra} sin material del cliente: ${faltan.map((f) => f.clave).join(', ')}`);
       if (repetidas.length && !fijo) throw new Error(`Propuesta ${pg.letra} con fotos repetidas: ${repetidas.map((f) => f.url.split('/').pop()).join(', ')}`);
       faltanTodas.push(...faltan);

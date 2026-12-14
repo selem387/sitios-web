@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { sinRepetidas, repetidasPorUrl, revisarRepetidas, colorPrincipal, actualizarRellenos } from '../src/generador/imagenes_repetidas.js';
+import { sinRepetidas, repetidasPorUrl, revisarRepetidas, colorPrincipal, actualizarRellenos, palabraRelleno } from '../src/generador/imagenes_repetidas.js';
 import { completarMaterial } from '../src/generador/validar_material.js';
 
 const L = 'https://x/chat/archivos/logo.png';
@@ -15,7 +15,7 @@ test('el generador cambia cada copia por un relleno: foto volteada y desenfocada
   const r = sinRepetidas(pagina([1, 2, 3]), { logos: [L] });
   assert.equal(r.quitadas, 2);
   assert.deepEqual(repetidasPorUrl(r.html, { logos: [L] }), []);
-  assert.equal((r.html.match(/class="fp-t">Aquí va una foto de tu negocio/g) || []).length, 2);
+  assert.equal((r.html.match(/class="fp-t">Aquí va una foto de tu trabajo</g) || []).length, 2);
   assert.equal((r.html.match(/data-relleno-foto/g) || []).length, 4);
   assert.match(r.html, /scale\(-1\.15,1\.15\)/);
   assert.match(r.html, /blur\(14px\)/);
@@ -78,4 +78,22 @@ test('el relleno toma el color principal del sitio (oscuro, para letra blanca) y
   const sinOnerror = v2.replace(/ onerror="[^"]*"/, '');
   assert.equal(actualizarRellenos(sinOnerror), v2);
   assert.match(v2, /\.foto-pendiente\.fp-sin\{background/);
+});
+
+test('el texto del relleno dice qué foto falta según el giro y la sección', () => {
+  const sec = (id, h2) => `<main><section id="${id}"><h2>${h2}</h2><ul><li>`;
+  const en = (html, negocio) => palabraRelleno(html, html.length, negocio);
+  assert.equal(en(sec('carta', 'Nuestra carta'), { giro: 'Cafetería' }), 'platillo');
+  assert.equal(en(sec('carta', 'Nuestra carta'), null), 'producto');
+  assert.equal(en(sec('promociones', 'Promociones'), { giro: 'Restaurante' }), 'promoción');
+  assert.equal(en(sec('servicios', 'Servicios'), null), 'servicio');
+  assert.equal(en(sec('destacados', 'Lo destacado'), null), 'destacado');
+  assert.equal(en(sec('propiedades', 'Propiedades'), { giro: 'Inmobiliaria' }), 'propiedad');
+  assert.equal(en(sec('trabajo', 'Proyectos'), { giro: 'Despacho de arquitectura' }), 'proyecto');
+  assert.equal(en(sec('trabajo', 'Trabajos'), { giro: 'Plomería' }), 'trabajo terminado');
+  assert.equal(en(sec('equipo', 'Nuestro equipo'), { giro: 'Plomería' }), 'equipo');
+  assert.equal(en('<main><div>', null), 'negocio');
+  const v = actualizarRellenos(sinRepetidas(`<html><head></head><body><section id="carta"><h2>Carta</h2><ul><li><img src="https://x/a.jpg"></li><li><img src="https://x/a.jpg"></li></ul></section></body></html>`).html, { negocio: { giro: 'Cafetería' } });
+  assert.match(v, /class="fp-t">Aquí va una foto de tu platillo</);
+  assert.match(v, /aria-label="Aquí va una foto de tu platillo"/);
 });

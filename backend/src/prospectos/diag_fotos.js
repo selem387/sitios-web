@@ -292,16 +292,18 @@ export async function rellenoV2UnaVez({ clave = 'relleno_fotos_v2_14dic', v = 'v
   const { actualizarRellenos, colorPrincipal } = await import('../generador/imagenes_repetidas.js');
   const tokens = new Set();
   for (const tok of await fs.readdir(DIR_PROPUESTAS).catch(() => [])) {
+    let negocio;
     for (const f of await fs.readdir(path.join(DIR_PROPUESTAS, tok)).catch(() => [])) {
       if (!f.endsWith('.html')) continue;
       const archivo = path.join(DIR_PROPUESTAS, tok, f);
       const html = await fs.readFile(archivo, 'utf8').catch(() => null);
       if (!html || !html.includes('foto-pendiente')) continue;
-      const nuevo = actualizarRellenos(html);
+      if (negocio === undefined) negocio = (await pdb.q(`SELECT * FROM prospeccion.negocios WHERE token = $1`, [tok]).catch(() => ({ rows: [] }))).rows[0] || null;
+      const nuevo = actualizarRellenos(html, { negocio });
       if (nuevo === html) continue;
       await fs.writeFile(archivo, nuevo, 'utf8');
       tokens.add(tok);
-      console.log(`[repetidas] relleno ${v} ${tok}/${f}: color ${colorPrincipal(nuevo)}`);
+      console.log(`[repetidas] relleno ${v} ${tok}/${f}: color ${colorPrincipal(nuevo)} · ${[...new Set([...nuevo.matchAll(/class="fp-t">([^<]*)</g)].map((m) => m[1]))].join(' / ')}`);
     }
   }
   const RA = await import('./revision_auto.js');
@@ -341,3 +343,7 @@ export async function rellenoV6UnaVez() {
   }
   return rellenoV2UnaVez({ clave: 'relleno_fotos_v6_14dic', v: 'v6' });
 }
+
+// 14-dic-2026 (Sebastián): el texto del relleno dice qué foto falta según el giro y la sección ("tu platillo",
+// "tu propiedad", "tu promoción"…). Actualiza los rellenos puestos y revisa otra vez.
+export function rellenoV7UnaVez() { return rellenoV2UnaVez({ clave: 'relleno_fotos_v7_14dic', v: 'v7' }); }
