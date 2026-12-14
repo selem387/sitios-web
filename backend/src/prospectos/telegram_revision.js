@@ -183,6 +183,19 @@ async function enviarRev(chat, n, texto, botones) {
   return m;
 }
 
+/** Manda un mensaje de la asistente de revisión (con botones) a todas las operadoras ligadas, en el chat de revisión:
+ *  si lo contestan, va a la asistente, no al prospecto. */
+export async function enviarRevisionTexto(n, texto, botones = []) {
+  if (!revisionActivo()) return { enviados: 0, motivo: 'bot apagado' };
+  await migrar();
+  const chats = (await pdb.q(`SELECT chat_id FROM prospeccion.operadoras_tg`)).rows;
+  let enviados = 0;
+  for (const { chat_id } of chats) {
+    try { await enviarRev(chat_id, n, texto, botones); enviados++; } catch (err) { console.error('[revision] telegram texto', err.message); }
+  }
+  return { enviados, chats: chats.length };
+}
+
 /** Manda el prospecto a todas las operadoras ligadas. Apagado → no manda nada. `forzar` solo para la prueba del bot. */
 export async function enviarRevisionTg(n, { liga = null, rev = null, forzar = false, nota = '' } = {}) {
   if (!forzar && !(await revisionTgEncendida())) return { enviados: 0, motivo: 'apagado' };
