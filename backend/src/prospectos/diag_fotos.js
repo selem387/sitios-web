@@ -284,7 +284,7 @@ export async function rellenoRepetidasUnaVez({ clave = 'relleno_fotos_repetidas_
 // Relleno, segunda versión (14-dic-2026): color principal del sitio (en La Habana salía gris) y, en miniaturas chicas,
 // una cámara en vez del texto para que no se corte. Una sola vez: actualiza los rellenos ya puestos (sin tocar lo demás
 // del archivo, así que los cambios de la operadora se conservan) y vuelve a revisar esos negocios.
-export async function rellenoV2UnaVez({ clave = 'relleno_fotos_v2_14dic' } = {}) {
+export async function rellenoV2UnaVez({ clave = 'relleno_fotos_v2_14dic', v = 'v2' } = {}) {
   if (!pdb.activo()) return;
   if ((await pdb.q(`SELECT 1 FROM prospeccion.config WHERE clave = $1`, [clave])).rows.length) return;
   await pdb.q(`INSERT INTO prospeccion.config (clave, valor) VALUES ($1, $2) ON CONFLICT DO NOTHING`, [clave, new Date().toISOString()]);
@@ -301,7 +301,7 @@ export async function rellenoV2UnaVez({ clave = 'relleno_fotos_v2_14dic' } = {})
       if (nuevo === html) continue;
       await fs.writeFile(archivo, nuevo, 'utf8');
       tokens.add(tok);
-      console.log(`[repetidas] relleno v2 ${tok}/${f}: color ${colorPrincipal(nuevo)}`);
+      console.log(`[repetidas] relleno ${v} ${tok}/${f}: color ${colorPrincipal(nuevo)}`);
     }
   }
   const RA = await import('./revision_auto.js');
@@ -312,8 +312,12 @@ export async function rellenoV2UnaVez({ clave = 'relleno_fotos_v2_14dic' } = {})
     const rev = await RA.revisarProspecto(n, { reusar: false }).catch((err) => { console.error('[repetidas] revisar', n.folio, err.message); return null; });
     if (!rev) continue;
     const malas = (Array.isArray(rev.opciones) ? rev.opciones : []).filter((o) => !o.ok).map((o) => `${o.numero}: ${(o.motivos || []).slice(0, 2).join('; ')}`);
-    console.log(`[repetidas] revisión v2 ${n.folio} ${n.nombre}: ${rev.veredicto} ${rev.buenas}/${rev.total}${n.revision_estado ? ` · ${n.revision_estado}` : ''}${malas.length ? ` · malas ${malas.join(' | ')}` : ''}`);
+    console.log(`[repetidas] revisión ${v} ${n.folio} ${n.nombre}: ${rev.veredicto} ${rev.buenas}/${rev.total}${n.revision_estado ? ` · ${n.revision_estado}` : ''}${malas.length ? ` · malas ${malas.join(' | ')}` : ''}`);
     if (rev.buenas < RA.minimoOpciones()) bajo.push(`${n.folio} ${n.nombre} ${rev.buenas}/${rev.total}`);
   }
-  console.log(`[repetidas] v2: ${tokens.size} negocios; bajo el mínimo: ${bajo.join(' | ') || 'ninguno'}`);
+  console.log(`[repetidas] ${v}: ${tokens.size} negocios; bajo el mínimo: ${bajo.join(' | ') || 'ninguno'}`);
 }
+
+// 14-dic-2026: el relleno tomaba toda la altura de la tarjeta en cuadrículas y el nombre del platillo se encimaba
+// con la fila de abajo. Vuelve a poner la hoja de estilos corregida y revisa otra vez.
+export function rellenoV3UnaVez() { return rellenoV2UnaVez({ clave: 'relleno_fotos_v3_14dic', v: 'v3' }); }

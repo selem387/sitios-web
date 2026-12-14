@@ -149,7 +149,7 @@ export function colorPrincipal(html) {
 
 /** Hoja de estilos del relleno (una por página). En espacios chicos (miniaturas) va una cámara en vez del texto. */
 export function cssRelleno(color) {
-  return `<style id="foto-pendiente-css">.foto-pendiente{display:block;position:relative;overflow:hidden;line-height:0;width:100%;height:100%;container-type:inline-size}`
+  return `<style id="foto-pendiente-css">.foto-pendiente{display:block;position:relative;overflow:hidden;line-height:0;width:100%;height:auto;container-type:inline-size}`
     + `.foto-pendiente>img{filter:blur(14px) saturate(.85)!important;transform:scale(-1.15,1.15)!important;object-fit:cover!important}`
     + `.foto-pendiente-txt{position:absolute;left:50%;top:50%;transform:translate(-50%,-50%);width:max-content;max-width:86%;box-sizing:border-box;padding:10px 16px;border-radius:10px;background:color-mix(in srgb,${color} 86%,transparent);color:#fff;font-family:inherit;font-weight:600;font-size:clamp(14px,1.6vw,17px);line-height:1.3;text-align:center;text-shadow:0 1px 2px rgba(0,0,0,.25);letter-spacing:normal;text-transform:none}`
     + `.foto-pendiente-txt svg{display:none;width:22px;height:22px}`
