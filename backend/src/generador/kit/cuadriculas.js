@@ -38,7 +38,7 @@ function cuadricula(g){var cs=getComputedStyle(g);var grid=/grid/.test(cs.displa
  var anchos=kids.map(function(k){return k.getBoundingClientRect().width}),altos=kids.map(function(k){return k.getBoundingClientRect().height});
  var w=Math.max.apply(null,anchos);if(w<90||Math.min.apply(null,altos)<80)return null;
  if(Math.min.apply(null,anchos)<w*.75)return null;
- var conFoto=0,sinTxt=0;for(var i=0;i<kids.length;i++){if(texto(kids[i]).length<2)sinTxt++;if(tieneFoto(kids[i]))conFoto++}if(sinTxt?(sinTxt<kids.length||conFoto<kids.length):conFoto*2<kids.length)return null;
+ var conFoto=0,sinTxt=0;for(var i=0;i<kids.length;i++){if(texto(kids[i]).replace(/Aquí va una foto de tu [^.\\n]*/gi,'').trim().length<2)sinTxt++;if(tieneFoto(kids[i]))conFoto++}if(sinTxt?(sinTxt<kids.length||conFoto<kids.length):conFoto*2<kids.length)return null;
  var gap=parseFloat(grid?cs.columnGap:cs.columnGap)||0;if(isNaN(gap))gap=0;
  var W=g.clientWidth-(parseFloat(cs.paddingLeft)||0)-(parseFloat(cs.paddingRight)||0);
  var cols=grid?cs.gridTemplateColumns.split(/\\s+(?![^(]*\\))/).filter(Boolean).length:Math.floor((W+gap+1)/(w+gap));
