@@ -1,6 +1,8 @@
 // Etapa 3 (restaurantes): orden del giro y página aparte del menú para el QR de las mesas.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+// Estas pruebas son del comportamiento con las A–F de restaurante encendidas (apagadas por omisión desde el 14-dic-2026).
+process.env.RESTAURANTE_AF = '1';
 process.env.RENDER_URL = ''; process.env.PUBLIC_URL = 'https://ejemplo.test';
 const { renderPropuestas } = await import('../src/generador/propuestas_html.js');
 const { paginaMenu, tieneMenu } = await import('../src/generador/restaurante/pagina_menu.js');
