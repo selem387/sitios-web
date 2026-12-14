@@ -27,6 +27,7 @@ import { registerPanelRoutes } from './panel/index.js';
 import { registerIapropRoutes } from './panel/iaprop.js';
 import { registerProspectosRoutes } from './prospectos/rutas.js';
 import { middlewareDominios } from './generador/dominios.js';
+import { middlewareFavicon } from './chat/favicon_websites.js';
 import { invokeFunction } from './functions.js';
 import { attachRealtime } from './realtime.js';
 import { scheduleAll } from './automations.js';
@@ -51,6 +52,8 @@ app.use('*', async (c, next) => {
   }
   c.res.headers.set('ETag', etag);
 });
+// Ícono de websites.timewins.ai en todas sus rutas (va dentro del ETag para que el ETag cuente el HTML final).
+app.use('*', middlewareFavicon());
 app.use('*', cors({
   origin: (origin) => origin || '*',
   credentials: true,
