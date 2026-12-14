@@ -99,3 +99,20 @@ export async function repararFotosUnaVez({ clave = 'reparar_fotos_logo_14dic', f
     for (const o of rev.opciones || []) console.log(`[fotos] revisión ${n.folio} propuesta ${o.numero}: ok=${o.ok} ${JSON.stringify((o.motivos || []).slice(0, 3))}`);
   } catch (err) { console.error('[fotos] revisión', err.message); }
 }
+
+// Una vez (14-dic-2026): tras devolverle las fotos, la revisión de Café La Habana solo marcó la propuesta 6 (mapa
+// recortado y botón "Abrir en Maps" cortado en celular). Se corrige con CSS como en el repaso y se revisa otra vez; si no
+// queda bien, se deshace sola. No le escribe a nadie.
+export async function corregirHabanaUnaVez({ clave = 'habana_corregir_6_14dic', folio = 'wykczb' } = {}) {
+  if (!pdb.activo()) return;
+  if ((await pdb.q(`SELECT 1 FROM prospeccion.config WHERE clave = $1`, [clave])).rows.length) return;
+  await pdb.q(`INSERT INTO prospeccion.config (clave, valor) VALUES ($1, $2) ON CONFLICT DO NOTHING`, [clave, new Date().toISOString()]);
+  const RA = await import('./revision_auto.js');
+  const n = await pdb.porFolio(folio);
+  const rev = n && await RA.revisionVigente(n);
+  if (!rev) return console.log(`[fotos] ${folio}: sin revisión vigente, no corrijo`);
+  const r = await RA.corregirProspecto(n, rev).catch((err) => { console.error('[fotos] corregir', err.message); return null; });
+  if (!r) return console.log(`[fotos] ${folio}: la corrección no dejó mejor ninguna (se deshizo)`);
+  console.log(`[fotos] ${folio} corregida: ${r.veredicto} ${r.buenas}/${r.total}`);
+  for (const o of r.opciones || []) console.log(`[fotos] ${folio} propuesta ${o.numero}: ok=${o.ok}${o.corregida ? ' (corregida)' : ''} ${JSON.stringify((o.motivos || []).slice(0, 3))}`);
+}
