@@ -28,7 +28,7 @@ export const PRESETS = {
     descripcion: 'fotografía de autor, moda, bodas, spa: fotos grandes protagonistas, serif delgada con cursiva, menú fino en mayúsculas, neutros cálidos, mucho aire',
     layouts: ['portada', 'portada', 'editorial', 'portada', 'mosaico', 'carta'],
     nombres: ['Retrato a pantalla completa', 'Nocturna', 'Editorial delicada', 'Galería serena', 'Mosaico de sesiones', 'Carta minimal'],
-    pares: [['Instrument Serif', 'Instrument Sans'], ['Bodoni Moda', 'Albert Sans'], ['Newsreader', 'Golos Text'], ['Spectral', 'Hanken Grotesk'], ['Instrument Serif', 'Instrument Sans'], ['Bodoni Moda', 'Hanken Grotesk']],
+    pares: [['Instrument Serif', 'Instrument Sans'], ['Bodoni Moda', 'Albert Sans'], ['Newsreader', 'Golos Text'], ['Ancizar Serif', 'Host Grotesk'], ['Instrument Serif', 'Instrument Sans'], ['Bodoni Moda', 'Hanken Grotesk']],
     paletas: [PAL.marfil, PAL.noche, PAL.arena, PAL.blanco, PAL.rubor, PAL.piedra],
     cursiva: true, resalte: 'cursiva', delgada: true, radio: 0, peso: 300, aire: 'aireada', heroAlto: true,
     css: `body.ref .barra nav a{font-family:var(--fc);font-size:11px;letter-spacing:.2em;text-transform:uppercase;font-weight:400}
@@ -43,7 +43,7 @@ body.ref footer{letter-spacing:.14em;text-transform:uppercase;font-size:11px}`,
     descripcion: 'consultorios, despachos, tecnología, servicios profesionales: sans geométrica firme, mucho blanco, bloques ordenados, un acento sobrio',
     layouts: ['portada', 'editorial', 'carta', 'mosaico', 'portada', 'editorial'],
     nombres: ['Portada limpia', 'Columnas claras', 'Carta directa', 'Rejilla de trabajos', 'Foto y dato', 'Editorial moderna'],
-    pares: [['Geist', 'Geist'], ['Schibsted Grotesk', 'Spectral'], ['Familjen Grotesk', 'Newsreader'], ['Albert Sans', 'Petrona'], ['Unbounded', 'Geist'], ['Newsreader', 'Hanken Grotesk']],
+    pares: [['Geist', 'Geist'], ['Zalando Sans Expanded', 'Zalando Sans'], ['Familjen Grotesk', 'Newsreader'], ['Albert Sans', 'Petrona'], ['Unbounded', 'Geist'], ['Newsreader', 'Hanken Grotesk']],
     paletas: [
       P('#FFFFFF', '#14171C', '#1F4FD8', '#FFFFFF', '#5A6270', '#F6F7F9', '#EEF1F5', '#E2E6EC'),
       P('#F7F8F6', '#161A17', '#2F6B4F', '#FFFFFF', '#59615B', '#FFFFFF', '#ECEFEB', '#DDE2DC'),
@@ -63,7 +63,7 @@ body.ref .galeria img,body.ref .mos img{border-radius:12px}`,
     descripcion: 'cafeterías, repostería, niños, eventos, marcas jóvenes: letras con personalidad, colores vivos, botones redondos, energía',
     layouts: ['portada', 'mosaico', 'editorial', 'carta', 'portada', 'mosaico'],
     nombres: ['Portada con color', 'Mosaico alegre', 'Editorial vibrante', 'Carta con chispa', 'Foto y color', 'Collage'],
-    pares: [['Bricolage Grotesque', 'Petrona'], ['Gabarito', 'Spectral'], ['Syne', 'Instrument Sans'], ['Unbounded', 'Golos Text'], ['Familjen Grotesk', 'Spectral'], ['Darker Grotesque', 'Hanken Grotesk']],
+    pares: [['Bricolage Grotesque', 'Petrona'], ['Parkinsans', 'Zalando Sans'], ['Syne', 'Instrument Sans'], ['Unbounded', 'Golos Text'], ['Funnel Display', 'Funnel Sans'], ['Darker Grotesque', 'Hanken Grotesk']],
     paletas: [
       P('#FFF6EC', '#2A1A12', '#C2410C', '#FFFFFF', '#6B5546', '#FFFFFF', '#FFE9D2', '#F6D6B8'),
       P('#F4F1FF', '#1B1640', '#4338CA', '#FFFFFF', '#5B5680', '#FFFFFF', '#E7E2FF', '#D6CEFF'),
@@ -89,7 +89,7 @@ body.ref .h-portada h1 mark{background:linear-gradient(transparent 62%,color-mix
     descripcion: 'restaurantes, cafés de especialidad, panaderías, artesanía, hospedaje: serif cálida, tonos tierra, texturas suaves, cercanía',
     layouts: ['portada', 'editorial', 'mosaico', 'carta', 'portada', 'editorial'],
     nombres: ['Mesa a pantalla completa', 'Editorial de casa', 'Mosaico del lugar', 'Carta cálida', 'Portada de temporada', 'Historia del oficio'],
-    pares: [['Young Serif', 'Instrument Sans'], ['Petrona', 'Schibsted Grotesk'], ['Gabarito', 'Petrona'], ['Young Serif', 'Golos Text'], ['Spectral', 'Hanken Grotesk'], ['Bricolage Grotesque', 'Newsreader']],
+    pares: [['Young Serif', 'Instrument Sans'], ['Petrona', 'Schibsted Grotesk'], ['Gabarito', 'Petrona'], ['Young Serif', 'Golos Text'], ['Ancizar Serif', 'Host Grotesk'], ['Bricolage Grotesque', 'Newsreader']],
     paletas: [
       P('#F6EEE4', '#2B1D14', '#9A4A2B', '#FFFFFF', '#6E5747', '#FFFAF4', '#EEDFCF', '#E2CFBB'),
       P('#F3F0E6', '#22251A', '#56632F', '#FFFFFF', '#5E6150', '#FBF9F2', '#E7E3D3', '#D9D4BF'),
@@ -225,8 +225,8 @@ export function aplicarRef(html, par, d = { tipo: 'editorial_suave' }) {
   const b = PRESETS[d.tipo] || PRESETS.editorial_suave;
   const peso = d.ajustes?.peso ?? b.peso;
   // Cursiva y pesos que pide el estilo, cuando la letra los tiene (Google Fonts variables).
-  const VARIABLES = new Set(['Newsreader', 'Spectral', 'Fraunces', 'Literata', 'Petrona', 'Bricolage Grotesque', 'Schibsted Grotesk', 'Familjen Grotesk', 'Albert Sans', 'Geist', 'Gabarito', 'Syne', 'Unbounded', 'Darker Grotesque']);
-  const ITALICA = new Set(['Instrument Serif', 'Bodoni Moda', 'Newsreader', 'Spectral', 'Petrona', 'Albert Sans', 'Fraunces', 'Literata']);
+  const VARIABLES = new Set(['Newsreader', 'Fraunces', 'Funnel Display', 'Parkinsans', 'Ancizar Serif', 'Zalando Sans Expanded', 'Literata', 'Petrona', 'Bricolage Grotesque', 'Schibsted Grotesk', 'Familjen Grotesk', 'Albert Sans', 'Geist', 'Gabarito', 'Syne', 'Unbounded', 'Darker Grotesque']);
+  const ITALICA = new Set(['Instrument Serif', 'Bodoni Moda', 'Newsreader', 'Petrona', 'Albert Sans', 'Fraunces', 'Literata', 'Ancizar Serif']);
   const nombre = encodeURIComponent(par.titulos).replace(/%20/g, '+');
   const pesos = [...new Set([400, peso])].sort((x, y) => x - y);
   const ital = ITALICA.has(par.titulos);
