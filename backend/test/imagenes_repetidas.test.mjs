@@ -11,8 +11,22 @@ const pagina = (galeria) => `<html><body><header><nav><a href="#"><img class="lo
 <section id="contacto"><h2>Contacto</h2><p>Calle 60, Mérida. Llámanos al 999 000 0000 o escríbenos por WhatsApp para pedir informes y horarios de atención.</p></section></main>
 <footer><img alt="logo" src="${L}"><p>© Negocio</p></footer></body></html>`;
 
-test('el generador deja cada foto una vez: la de la portada se queda y sale de la galería; el logo sigue en barra y pie', () => {
+test('el generador cambia cada copia por un relleno: foto volteada y desenfocada con el texto encima; la galería se queda', async () => {
   const r = sinRepetidas(pagina([1, 2, 3]), { logos: [L] });
+  assert.equal(r.quitadas, 2);
+  assert.deepEqual(repetidasPorUrl(r.html, { logos: [L] }), []);
+  assert.equal((r.html.match(/Aquí va una foto de tu negocio/g) || []).length, 2);
+  assert.equal((r.html.match(/data-relleno-foto/g) || []).length, 4);
+  assert.match(r.html, /scale\(-1\.15,1\.15\)/);
+  assert.match(r.html, /blur\(14px\)/);
+  assert.ok(r.html.includes('id="trabajo"') && r.html.includes('href="#trabajo"') && r.html.includes('Foto 1'));
+  assert.deepEqual(await revisarRepetidas(r.html, { logos: [L], huella: async () => null }), []);
+  const sola = sinRepetidas(pagina([1, 2]), { logos: [L] });
+  assert.ok(sola.html.includes('id="trabajo"'), 'la galería con puras copias no se quita');
+});
+
+test('sin relleno (como antes): la de la portada se queda y la copia sale de la galería; el logo sigue en barra y pie', () => {
+  const r = sinRepetidas(pagina([1, 2, 3]), { logos: [L], relleno: false });
   assert.equal(r.quitadas, 2);
   assert.deepEqual(repetidasPorUrl(r.html, { logos: [L] }), []);
   assert.equal((r.html.match(/f1\.jpg/g) || []).length, 1);
@@ -23,7 +37,7 @@ test('el generador deja cada foto una vez: la de la portada se queda y sale de l
 });
 
 test('si la galería se queda sin fotos, se quita la sección y su liga del menú', () => {
-  const r = sinRepetidas(pagina([1, 2]), { logos: [L] });
+  const r = sinRepetidas(pagina([1, 2]), { logos: [L], relleno: false });
   assert.ok(!r.html.includes('id="trabajo"'));
   assert.ok(!r.html.includes('href="#trabajo"'));
   assert.ok(r.html.includes('id="contacto"') && r.html.includes('href="#contacto"'));
