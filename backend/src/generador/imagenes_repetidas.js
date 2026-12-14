@@ -125,6 +125,8 @@ export function sinRepetidas(html, opts = {}) {
 }
 
 export const TEXTO_RELLENO = 'Aquí va una foto de tu negocio';
+// Si la foto no carga, queda un pixel transparente (la imagen conserva su tamaño) sobre fondo del color del sitio.
+const SIN_FOTO = "this.onerror=null;this.removeAttribute('srcset');this.src='data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7';this.parentNode.classList.add('fp-sin')";
 const CAMARA = '<svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 8h3l2-3h6l2 3h3v11H4z"/><circle cx="12" cy="13" r="3.5"/></svg>';
 
 const luz = (c) => {
@@ -150,6 +152,7 @@ export function colorPrincipal(html) {
 /** Hoja de estilos del relleno (una por página). En espacios chicos (miniaturas) va una cámara en vez del texto. */
 export function cssRelleno(color) {
   return `<style id="foto-pendiente-css">.foto-pendiente{display:block;position:relative;overflow:hidden;line-height:0;width:100%;height:auto;container-type:inline-size}`
+    + `.foto-pendiente.fp-sin{background:linear-gradient(135deg,color-mix(in srgb,${color} 30%,#fff),color-mix(in srgb,${color} 55%,#fff))}.foto-pendiente.fp-sin>img{filter:none!important}`
     + `.foto-pendiente>img{filter:blur(14px) saturate(.85)!important;transform:scale(-1.15,1.15)!important;object-fit:cover!important}`
     + `.foto-pendiente-txt{position:absolute;left:50%;top:50%;transform:translate(-50%,-50%);width:max-content;max-width:86%;box-sizing:border-box;padding:10px 16px;border-radius:10px;background:color-mix(in srgb,${color} 86%,transparent);color:#fff;font-family:inherit;font-weight:600;font-size:clamp(14px,1.6vw,17px);line-height:1.3;text-align:center;text-shadow:0 1px 2px rgba(0,0,0,.25);letter-spacing:normal;text-transform:none}`
     + `.foto-pendiente-txt svg{display:none;width:22px;height:22px}`
@@ -159,8 +162,8 @@ export function cssRelleno(color) {
 
 /** Cambia un <img> repetido por el relleno: la foto volteada y desenfocada con el texto encima. */
 export function rellenoFoto(tag) {
-  const t = String(tag).replace(/\s(alt|aria-hidden|loading|data-relleno-foto)(\s*=\s*("[^"]*"|'[^']*'|[^\s>]+))?(?=[\s>/])/gi, '').replace(/\s*\/?>$/, '');
-  return `<span class="foto-pendiente" data-relleno-foto role="img" aria-label="${TEXTO_RELLENO}">${t} alt="" aria-hidden="true" loading="lazy" data-relleno-foto><span class="foto-pendiente-txt" aria-hidden="true">${CAMARA}<span class="fp-t">${TEXTO_RELLENO}</span></span></span>`;
+  const t = String(tag).replace(/\s(alt|aria-hidden|loading|onerror|data-relleno-foto)(\s*=\s*("[^"]*"|'[^']*'|[^\s>]+))?(?=[\s>/])/gi, '').replace(/\s*\/?>$/, '');
+  return `<span class="foto-pendiente" data-relleno-foto role="img" aria-label="${TEXTO_RELLENO}">${t} alt="" aria-hidden="true" loading="lazy" data-relleno-foto onerror="${SIN_FOTO}"><span class="foto-pendiente-txt" aria-hidden="true">${CAMARA}<span class="fp-t">${TEXTO_RELLENO}</span></span></span>`;
 }
 
 /** Pone (o actualiza) la hoja de estilos del relleno si la página tiene alguno. */
@@ -175,7 +178,9 @@ export function conCssRelleno(html) {
 export function actualizarRellenos(html) {
   const s = String(html || '').replace(/<span class="foto-pendiente" data-relleno-foto style="[^"]*">(<img\b[^>]*>)<span class="foto-pendiente-txt" style="[^"]*">Aquí va una foto de tu negocio<\/span><\/span>/g,
     (_, img) => rellenoFoto(img.replace(/filter:blur\(14px\) saturate\(\.85\);transform:scale\(-1\.15,1\.15\);object-fit:cover/, '').replace(/\sstyle="\s*;?\s*"/, '').replace(/;(")/, '$1')));
-  return conCssRelleno(s);
+  const s2 = s.replace(/<span class="foto-pendiente" data-relleno-foto role="img" aria-label="[^"]*">(<img\b[^>]*>)(<span class="foto-pendiente-txt" aria-hidden="true">[\s\S]*?<\/span><\/span>)<\/span>/g,
+    (_, img) => rellenoFoto(img));
+  return conCssRelleno(s2);
 }
 
 /** Secciones de fotos (galería, trabajo, más) que se quedaron sin ninguna imagen ni texto propio. */

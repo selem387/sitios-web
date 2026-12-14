@@ -72,6 +72,10 @@ test('el relleno toma el color principal del sitio (oscuro, para letra blanca) y
   const v2 = actualizarRellenos(v1);
   assert.ok(!v2.includes('style="display:block;position:relative'));
   assert.match(v2, /<style id="foto-pendiente-css">[^<]*#0b5d4b/);
-  assert.match(v2, /<img src="https:\/\/x\/a\.jpg" alt="" aria-hidden="true" loading="lazy" data-relleno-foto>/);
+  assert.match(v2, /<img src="https:\/\/x\/a\.jpg" alt="" aria-hidden="true" loading="lazy" data-relleno-foto onerror="[^"]*fp-sin[^"]*">/);
   assert.equal(actualizarRellenos(v2), v2);
+  // un relleno ya en hoja de estilos pero sin respaldo para foto rota también se actualiza
+  const sinOnerror = v2.replace(/ onerror="[^"]*"/, '');
+  assert.equal(actualizarRellenos(sinOnerror), v2);
+  assert.match(v2, /\.foto-pendiente\.fp-sin\{background/);
 });
