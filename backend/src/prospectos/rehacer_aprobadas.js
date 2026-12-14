@@ -236,7 +236,7 @@ export async function rehacerLetra(n, letra, { intentos = 3, mantenerSiSinFallas
 
 // Café Montejo AJ (14-dic-2026, Sebastián: portada rota en celular y el analizador no la detectó). Primero deja en el
 // registro qué CSS le había puesto la corrección automática y qué dicen ahora las comprobaciones de código; luego la rehace.
-export async function rehacerMontejoAJUnaVez({ clave = 'rehacer_montejo_aj_portada_14dic', folio = 'w9dja9', letra = 'AJ' } = {}) {
+export async function rehacerMontejoAJUnaVez({ clave = 'rehacer_montejo_aj_portada_14dic', folio = 'w9dja9', letra = 'AJ', mantener = null } = {}) {
   if (!pdb.activo()) return;
   if ((await pdb.q(`SELECT 1 FROM prospeccion.config WHERE clave = $1`, [clave])).rows.length) return;
   const n = await pdb.porFolio(folio);
@@ -250,7 +250,7 @@ export async function rehacerMontejoAJUnaVez({ clave = 'rehacer_montejo_aj_porta
     const { objetivas, FALLAS_TECNICAS } = await import('../generador/revision_visual.js');
     const obj = url ? await objetivas(url).catch(() => null) : null;
     console.log(`[aj-portada] ${folio} ${letra} comprobaciones con código sobre la que estaba: ${obj ? (obj.problemas.filter((p) => FALLAS_TECNICAS.test(p)).join(' | ') || 'sin fallas técnicas') : 'no se pudo medir'}`);
-    const r = await rehacerLetra(n, letra, { mantenerSiSinFallasTecnicas: Boolean(obj?.problemas?.some((p) => FALLAS_TECNICAS.test(p))) });
+    const r = await rehacerLetra(n, letra, { mantenerSiSinFallasTecnicas: mantener ?? Boolean(obj?.problemas?.some((p) => FALLAS_TECNICAS.test(p))) });
     console.log(`[aj-portada] ${folio} ${letra} rehecha: ${r.ok ? `pasa (vuelta ${r.vuelta})` : r.mantenida ? `se quedó la nueva (sin fallas técnicas; la IA pide: ${r.motivos.join('; ')})` : `no pasa, se dejó la anterior (${r.motivos.join('; ')})`}`);
   } catch (err) { console.error('[aj-portada]', folio, err.message); }
   await pdb.q(`INSERT INTO prospeccion.config (clave, valor) VALUES ($1, $2) ON CONFLICT DO NOTHING`, [clave, new Date().toISOString()]);
