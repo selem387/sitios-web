@@ -32,7 +32,8 @@ export async function migrarIaprop() {
   if (migrado) return;
   await P.migrarPropiedades();
   await q(`ALTER TABLE propiedades ADD COLUMN IF NOT EXISTS externo text;
-CREATE UNIQUE INDEX IF NOT EXISTS propiedades_externo_idx ON propiedades (sitio_id, externo) WHERE externo IS NOT NULL;`);
+CREATE UNIQUE INDEX IF NOT EXISTS propiedades_externo_idx ON propiedades (sitio_id, externo) WHERE externo IS NOT NULL;
+ALTER TABLE propiedades ADD COLUMN IF NOT EXISTS origen text;`);
   migrado = true;
 }
 
@@ -143,7 +144,7 @@ export function registerIapropRoutes(app) {
     const b = await c.req.json().catch(() => ({}));
     const actual = (await q(`SELECT * FROM propiedades WHERE sitio_id=$1 AND externo=$2`, [x.sv.id, externo])).rows[0];
     let p = actual ? await P.actualizar(x.sv.id, actual.id, b.datos || {}) : await P.crear(x.sv.id, b.datos || {});
-    if (!actual) p = (await q(`UPDATE propiedades SET externo=$3 WHERE sitio_id=$1 AND id=$2 RETURNING *`, [x.sv.id, p.id, externo])).rows[0];
+    if (!actual) p = (await q(`UPDATE propiedades SET externo=$3, origen='iaprop' WHERE sitio_id=$1 AND id=$2 RETURNING *`, [x.sv.id, p.id, externo])).rows[0];
     if (Array.isArray(b.imagenes)) p = await P.ponerImagenes(x.sv.id, p.id, b.imagenes);
     await S.subirVersion(x.sv);
     return json(c, { ok: true, creada: !actual, propiedad: vistaServicio(x.sv, p) });

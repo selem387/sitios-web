@@ -25,6 +25,7 @@ import { entregarAcceso, generarQrMesa } from '../entrevista/entrega.js';
 import * as P from './propiedades.js';
 import * as PUB from './publicador.js';
 import * as IA from './iaprop.js';
+import * as AP from './auto_publicar.js';
 import { textosEditables } from './contenido_extra.js';
 
 const q = db.q;
@@ -196,14 +197,16 @@ async function atenderPanel(c, sv, base, ruta) {
       const urlBase = svp.dominio ? `https://${svp.dominio}` : `${config.publicUrl}/s/${svp.slug}`;
       const vista = (p) => ({ id: p.id, slug: p.slug, datos: p.datos, imagenes: p.imagenes, vistas: p.vistas, url: `${urlBase}/propiedad/${p.slug}`, publicaciones: (p.publicaciones || []).slice(-10) });
       const refrescar = () => S.subirVersion(svp);
+      await AP.migrarAuto();
       if (api === '/propiedades' && c.req.method === 'GET') {
-        if (viaIaprop) return json(c, { propiedades: (await P.listar(svp.id)).map(vista), redes: { activo: true, iaprop: true, cuentas: [{ red: 'Facebook, Instagram y Marketplace', estado: 'activa' }] } });
+        if (viaIaprop) return json(c, { propiedades: (await P.listar(svp.id)).map(vista), redes: { activo: true, iaprop: true, auto: Boolean(AP.autoDe(svp)), cuentas: [{ red: 'Facebook, Instagram y Marketplace', estado: 'activa' }] } });
         let cuentas = [], errorRedes = null;
         try { cuentas = await PUB.cuentas(svp); } catch (x) { errorRedes = x.message; }
         return json(c, { propiedades: (await P.listar(svp.id)).map(vista), redes: { activo: PUB.publicadorActivo(), cuentas, error: errorRedes } });
       }
       if (api === '/propiedades' && c.req.method === 'POST') {
-        const p = await P.crear(svp.id, await c.req.json().catch(() => ({})));
+        let p = await P.crear(svp.id, await c.req.json().catch(() => ({})));
+        p = (await q(`UPDATE propiedades SET origen='panel' WHERE id=$1 RETURNING *`, [p.id])).rows[0] || p; // la publicación automática solo toma las del panel
         await refrescar();
         IA.avisarPropiedad(svp, 'propiedad.creada', p);
         return json(c, { ok: true, propiedad: vista(p) });
@@ -263,6 +266,12 @@ async function atenderPanel(c, sv, base, ruta) {
           const ids = (p.publicaciones || []).flatMap((x) => x.ids || []).slice(-20);
           return json(c, { publicaciones: ids.length ? await PUB.estadoPublicaciones(ids) : [] });
         }
+      }
+      if (api === '/redes/auto' && c.req.method === 'PUT') {
+        if (!viaIaprop) return json(c, { error: 'La publicación automática es para sitios conectados a IAprop.' }, 409);
+        const b = await c.req.json().catch(() => ({}));
+        const v = await AP.ponerAuto(svp, b.activo === true);
+        return json(c, { ok: true, auto: Boolean(v.activo) });
       }
       if (api === '/redes/conectar' && c.req.method === 'POST') {
         if (viaIaprop) return json(c, { error: 'Tus redes ya están conectadas por IAprop.' }, 409);
