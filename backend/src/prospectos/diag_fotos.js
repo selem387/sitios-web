@@ -325,3 +325,7 @@ export function rellenoV3UnaVez() { return rellenoV2UnaVez({ clave: 'relleno_fot
 // 14-dic-2026: en celular las fotos de la carta medían menos de 170 px y solo mostraban la cámara; el texto ahora se ve
 // hasta en 110 px. Vuelve a poner la hoja de estilos y revisa otra vez.
 export function rellenoV4UnaVez() { return rellenoV2UnaVez({ clave: 'relleno_fotos_v4_14dic', v: 'v4' }); }
+
+// 14-dic-2026: si la foto del relleno no carga, el recuadro se aplastaba; ahora queda del tamaño de la foto con fondo
+// del color del sitio. Actualiza los rellenos puestos y revisa otra vez.
+export function rellenoV5UnaVez() { return rellenoV2UnaVez({ clave: 'relleno_fotos_v5_14dic', v: 'v5' }); }
