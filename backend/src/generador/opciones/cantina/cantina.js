@@ -93,6 +93,36 @@ const I_TEL = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6.6 3.5l2.6
 const I_MSJ = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 5h16v11H9l-5 4z" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linejoin="round"/></svg>';
 
 /** Placa del nombre (cuando no hay logo): marco redondeado dorado con estrella y letra de cartel. */
+// 14-dic-2026 (AJ de Café Montejo): Google da "lunes: 8:00–23:30" por día; antes salía "LUNES::" y siete renglones.
+// Se quita el doble ":" y se juntan los días seguidos con el mismo horario ("Lunes a sábado: 8:00–23:30").
+const DIAS_ORDEN = ['lunes', 'martes', 'miércoles', 'jueves', 'viernes', 'sábado', 'domingo'];
+const sinAcento = (x) => x.normalize('NFD').replace(/[\u0300-\u036f]/g, '');
+export function horasAgrupadas(horas) {
+  const filas = horas.map((h) => {
+    const m = h.match(/^([^0-9:]+?)\s*:?\s+(\S.*)$/) || h.match(/^([^0-9:]+?)\s*:\s*(\S.*)$/);
+    if (!m) return [null, h];
+    const d = m[1].trim().replace(/:+$/, '');
+    // Sin ":" solo cuenta como día si es un día de la semana ("Abierto 24 horas" se queda entero).
+    if (!/:/.test(h.slice(0, m[1].length + 2)) && !DIAS_ORDEN.some((x) => sinAcento(x) === sinAcento(d.toLowerCase()))) return [null, h];
+    return [d, m[2].trim()];
+  });
+  const idx = (d) => (d ? DIAS_ORDEN.findIndex((x) => sinAcento(x) === sinAcento(d.toLowerCase())) : -1);
+  const out = [];
+  for (const [d, v] of filas) {
+    const i = idx(d);
+    const ult = out[out.length - 1];
+    if (i >= 0 && ult && ult.fin >= 0 && ult.fin === i - 1 && ult.v === v) { ult.fin = i; continue; }
+    out.push({ ini: i, fin: i, d, v });
+  }
+  const may = (x) => x.charAt(0).toUpperCase() + x.slice(1);
+  return out.map((g) => {
+    if (g.ini < 0) return [g.d ? may(g.d) : null, g.v];
+    const a = may(DIAS_ORDEN[g.ini]);
+    if (g.fin === g.ini) return [a, may(g.v)];
+    return [g.fin === g.ini + 1 ? `${a} y ${DIAS_ORDEN[g.fin]}` : `${a} a ${DIAS_ORDEN[g.fin]}`, may(g.v)];
+  });
+}
+
 function placa(nombre, ciudad, cls = '') {
   return `<span class="ca-placa ${cls}" aria-hidden="true"><i>${ESTRELLA}</i><b>${esc(nombre)}</b>${ciudad ? `<small>${esc(ciudad)}</small>` : ''}</span>`;
 }
@@ -114,7 +144,7 @@ export function paginaCantina(d) {
   const T = titularCantina(D.titular);
   const parrafos = D.historia.split(/\n\s*\n|\n/).map((x) => x.trim()).filter(Boolean);
   const horas = D.horario ? D.horario.split(/;|\n/).map((x) => x.trim()).filter(Boolean) : [];
-  const horaHTML = horas.map((h) => { const m = h.match(/^([^0-9]+?)\s+(\d.*)$/); return m ? `<span><b>${esc(m[1])}:</b> ${esc(m[2])}</span>` : `<span>${esc(h)}</span>`; }).join('');
+  const horaHTML = horasAgrupadas(horas).map(([dia, hora]) => (dia ? `<span><b>${esc(dia)}:</b> ${esc(hora)}</span>` : `<span>${esc(hora)}</span>`)).join('');
   const mapaUrl = D.direccion ? `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(`${D.nombre} ${D.direccion}`)}` : '';
   const marca = D.logo ? `<span class="ca-logo">${D.logo}</span>` : placa(D.nombre, D.ciudad);
   const navs = [D.grupos.length && ['#menu', 'Menú'], parrafos.length && ['#nosotros', 'Nosotros'], ['#preguntas', 'Preguntas'], ['#contacto', 'Contacto']].filter(Boolean);
@@ -324,6 +354,12 @@ a:focus-visible,button:focus-visible,summary:focus-visible{outline:2px solid var
 .ca-itar .ca-h2{margin-bottom:6px}
 .ca-itar p{max-width:40ch;margin-bottom:18px}
 .ca-inv.sin-foto{grid-template-columns:minmax(0,640px);justify-content:center}
+/* Secciones que agrega el generador fuera de la plantilla ("Más de nosotros", "Promociones"): con el mismo margen y
+   titular que las demás, nunca pegadas al borde (14-dic-2026, AJ Montejo). */
+.l-cantina section.sec{padding:clamp(70px,8vw,130px) clamp(20px,6vw,90px)}
+.l-cantina section.sec .wrap{max-width:1180px;margin:0 auto}
+.l-cantina section.sec h2{position:relative;font-family:'Big Shoulders Display',sans-serif;color:var(--oro);font-weight:800;font-size:clamp(30px,2.8vw,40px);line-height:.95;letter-spacing:.03em;text-transform:uppercase;margin:0 0 24px}
+.l-cantina section.sec img{border-radius:0!important}
 /* pie */
 .ca-pie{display:grid;justify-items:center;gap:12px;padding:40px 16px 90px;text-align:center;font-size:12px;color:#8F897F}
 .ca-pie-marca{margin-bottom:16px}.ca-pie-marca .ca-logo img{max-height:160px;max-width:260px}
@@ -372,9 +408,13 @@ a:focus-visible,button:focus-visible,summary:focus-visible{outline:2px solid var
   .ca-contacto{grid-template-columns:minmax(0,1fr);padding:60px 0 0}
   .ca-tarjeta{margin:0 20px -40px;padding:32px 22px}
   .ca-mapa{height:320px}
-  .ca-inv{grid-template-columns:1fr 1fr;gap:0;padding:80px 20px 50px}
-  .ca-itar{grid-column:1/-1;grid-row:1;margin-bottom:-20px}
-  .ca-i0{grid-row:2;margin:0!important;transform:none}.ca-i1{grid-row:2;margin:40px 0 0 -12%!important;transform:none}
+  /* 14-dic-2026 (AJ Montejo): en celular la tarjeta va a todo el ancho y las dos fotos lado a lado, mismo tamaño y alineadas
+     (antes quedaban desfasadas, una encimada sobre la otra y con hueco a la derecha). */
+  .ca-inv{grid-template-columns:1fr 1fr;gap:12px;padding:70px 20px 60px}
+  .ca-itar{grid-column:1/-1;grid-row:1;margin:0 0 4px}
+  .ca-i0,.ca-i1{grid-row:2;margin:0!important;transform:none}.ca-inv .ca-i1 img{aspect-ratio:3/4}
+  .ca-info .ca-horas span span,.ca-tarjeta .ca-dato span span{display:block}
+  .ca-cab .ca-btn{min-height:46px;padding:0 22px}
   .ca-inv.sin-foto{grid-template-columns:1fr}
 }
 `;

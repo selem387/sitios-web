@@ -281,6 +281,9 @@ export async function revisarPagina(page) {
       if (/auto|scroll/.test(cs.overflowX) || g.scrollWidth > g.clientWidth + 4) continue;
       const kids = Array.from(g.children).filter((k) => !/^(SCRIPT|STYLE|TEMPLATE)$/.test(k.tagName) && visible(k) && getComputedStyle(k).position !== 'absolute');
       if (!kids.length || kids.length > 24) continue;
+      // Collage con cada foto colocada a mano (grid-column/row explícitos, piezas absolutas o 8+ columnas): no es una
+      // cuadrícula de tarjetas y no tiene "última fila" (14-dic-2026, AJ Montejo: el relleno rompía "Lo más pedido").
+      if (grid && (kids.some((k) => { const c = getComputedStyle(k); return c.gridColumnStart !== 'auto' || c.gridRowStart !== 'auto'; }) || Array.from(g.children).some((k) => getComputedStyle(k).position === 'absolute') || cs.gridTemplateColumns.split(/\s+(?![^(]*\))/).filter(Boolean).length >= 8)) continue;
       const rs = kids.map((k) => k.getBoundingClientRect());
       const w = Math.max(...rs.map((r) => r.width));
       if (w < 90 || Math.min(...rs.map((r) => r.height)) < 80 || Math.min(...rs.map((r) => r.width)) < w * 0.75) continue;
