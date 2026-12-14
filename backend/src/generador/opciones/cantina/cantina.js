@@ -69,7 +69,7 @@ export function datosCantina(d) {
   if (!grupos.length && prods.length) grupos = [{ nombre: 'Lo más pedido', items: prods.slice(0, MAX_ITEMS).map((p) => ({ nombre: p.nombre, precio: p.precio, descripcion: p.descripcion })) }];
   const reales = (d.fotosSl?.length ? d.fotosSl : [mat.hero, ...(mat.local || []), ...(mat.trabajos || []), ...(mat.fotos || []).filter((x) => !x.sin_fondo && x.tipo !== 'foto_producto')])
     .filter((x, i, a) => x?.url && a.findIndex((y) => y?.url === x.url) === i);
-  const productosF = (prods.length || d.menu?.administrado ? prods.map((p) => ({ url: p.img, alt: p.nombre, nombre: p.nombre, recortado: p.recortado }))
+  const productosF = (prods.length || d.menu?.administrado ? prods.map((p) => ({ url: p.recortado && p.url ? p.url : p.img, alt: p.nombre, nombre: p.nombre }))
     : (mat.fotos || []).filter((x) => x.tipo === 'foto_producto').map((x) => ({ url: x.url, alt: x.nombre || x.alt, nombre: x.nombre })))
     .filter((x, i, a) => x.url && a.findIndex((y) => y.url === x.url) === i && !reales.some((r) => r.url === x.url));
   const dir = d.direccion || [c.direccion?.calle || (typeof c.direccion === 'string' ? c.direccion : ''), c.direccion?.colonia, c.direccion?.ciudad].filter(Boolean).join(', ');
@@ -360,6 +360,10 @@ a:focus-visible,button:focus-visible,summary:focus-visible{outline:2px solid var
 .l-cantina section.sec .wrap{max-width:1180px;margin:0 auto}
 .l-cantina section.sec h2{position:relative;font-family:'Big Shoulders Display',sans-serif;color:var(--oro);font-weight:800;font-size:clamp(30px,2.8vw,40px);line-height:.95;letter-spacing:.03em;text-transform:uppercase;margin:0 0 24px}
 .l-cantina section.sec img{border-radius:0!important}
+/* "Más de nosotros" en cuadrícula pareja (con columnas de periódico, 3 fotos dejaban un hueco abajo que nadie detectaba;
+   en cuadrícula el relleno de tarjetas de ejemplo la completa). */
+.l-cantina #mas .wrap>div{columns:auto!important;display:grid;grid-template-columns:repeat(auto-fill,minmax(220px,1fr));gap:12px}
+.l-cantina #mas figure{margin:0!important}.l-cantina #mas img{aspect-ratio:4/5;object-fit:cover;height:100%!important}
 /* pie */
 .ca-pie{display:grid;justify-items:center;gap:12px;padding:40px 16px 90px;text-align:center;font-size:12px;color:#8F897F}
 .ca-pie-marca{margin-bottom:16px}.ca-pie-marca .ca-logo img{max-height:160px;max-width:260px}
@@ -415,6 +419,7 @@ a:focus-visible,button:focus-visible,summary:focus-visible{outline:2px solid var
   .ca-i0,.ca-i1{grid-row:2;margin:0!important;transform:none}.ca-inv .ca-i1 img{aspect-ratio:3/4}
   .ca-info .ca-horas span span,.ca-tarjeta .ca-dato span span{display:block}
   .ca-cab .ca-btn{min-height:46px;padding:0 22px}
+  .l-cantina #mas .wrap>div{grid-template-columns:1fr 1fr;gap:10px}
   .ca-inv.sin-foto{grid-template-columns:1fr}
 }
 `;
