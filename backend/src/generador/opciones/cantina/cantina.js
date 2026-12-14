@@ -388,9 +388,11 @@ img.ca-rec{object-fit:contain!important;padding:7%;box-sizing:border-box}
   .ca-pa{height:min(64svh,560px);width:100%;margin:0}
   .ca-pa::after{background:linear-gradient(180deg,rgba(0,0,0,.35) 0%,rgba(0,0,0,.1) 30%,rgba(0,0,0,.55) 65%,var(--negro) 100%)}
   .ca-tit{margin:-170px 0 0;padding:0 18px;text-align:center}
-  .ca-tit h1{font-size:clamp(58px,19vw,88px);line-height:.86}
+  /* Interlineado y estrella con aire: con .86 la coma bajaba al renglón de abajo y la estrella quedaba detrás de las
+     letras (14-dic-2026, AJ Montejo). */
+  .ca-tit h1{font-size:clamp(58px,19vw,88px);line-height:.96}
   .ca-tit h1 em{display:block;width:max-content;margin:.06em auto .1em;font-size:.42em;vertical-align:0}
-  .ca-est{position:static;display:block;margin:0 auto .1em;width:.34em;height:.34em}
+  .ca-est{position:static;display:block;margin:0 auto .3em;width:.34em;height:.34em}
   .ca-sub,.ca-info,.ca-tit .ca-acc{margin-left:0}
   .ca-sub{margin:20px auto 0}
   .ca-info{margin:24px 0 0;text-align:left;font-size:18px}
