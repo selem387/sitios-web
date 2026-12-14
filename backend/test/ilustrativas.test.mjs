@@ -4,6 +4,8 @@ process.env.OPCIONES_SUSPENDIDAS = 'ninguna';
 // se llena con fotos marcadas, ejemplos sin precio y logo con letras; nunca desplazan material del cliente.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+// Estas pruebas son del comportamiento con las A–F de restaurante encendidas (apagadas por omisión desde el 14-dic-2026).
+process.env.RESTAURANTE_AF = '1';
 process.env.RENDER_URL = ''; process.env.PUBLIC_URL = 'https://ejemplo.test';
 const { necesidades, ejemplosDe, aplicarRelleno, construirRelleno, conCredito, svgMarca, MARCA_EJEMPLO, terminosBusqueda } = await import('../src/generador/ilustrativas.js');
 const { mapaNuevo } = await import('../src/generador/giros/index.js');

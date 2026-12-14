@@ -256,6 +256,10 @@ a.onclick=function(){ir(idx()-1)};b.onclick=function(){ir(idx()+1)};d.forEach(fu
 </body></html>`;
 }
 
+/** ¿Salen las A–F de restaurante en propuestas nuevas? Apagadas desde el 14-dic-2026 (Sebastián); RESTAURANTE_AF=1 las vuelve. */
+export const restauranteAF = () => process.env.RESTAURANTE_AF === '1';
+export const LETRAS_AF = Object.freeze(['A', 'B', 'C', 'D', 'E', 'F']);
+
 /** Las páginas de restaurante (A–F y la P). ctx: lo que calcula renderPropuestas. → {paginas, faltan} */
 export async function paginasRestaurante({ brief, mat, textos, fijo, solo, cps, pares, estilo, coloresCliente, conReglaTipo, faltanTodas, mapa = null }) {
   const colores = coloresCliente;
@@ -284,10 +288,15 @@ export async function paginasRestaurante({ brief, mat, textos, fijo, solo, cps, 
   // Las aprobadas solo entran solas si el negocio tiene material propio suficiente (fotos reales y menú): no usan
   // imágenes ilustrativas ni el menú de ejemplo.
   const conMaterial = (o) => reales.length >= (o.requisitos?.fotosTotal || 3) && (cats.length > 0 || prods.some((x) => x.img));
-  const extras = OPCIONES_REST.filter((o) => (aprobadas.includes(o.letra) && conMaterial(o)) || process.env[`OPCION_${o.letra}`] === '1' || fijo?.letra === o.letra || !!soloL?.includes(o.letra)).map((o) => o.nombre);
+  // 14-dic-2026 (Sebastián: "rehaz todas las propuestas de todos los negocios que tengan plantillas de la A a la F para que
+  // queden sin plantillas de la A la F"): las A–F de restaurante ya no salen en propuestas nuevas, salvo que se pidan por su
+  // letra (fijo o solo, p. ej. un sitio que ya la tiene) o con RESTAURANTE_AF=1. Sin ellas, las aprobadas entran aunque falte
+  // material propio: lo que falte lleva el ejemplo ilustrativo.
+  const conAF = restauranteAF();
+  const extras = OPCIONES_REST.filter((o) => (aprobadas.includes(o.letra) && (!conAF || conMaterial(o))) || process.env[`OPCION_${o.letra}`] === '1' || fijo?.letra === o.letra || !!soloL?.includes(o.letra)).map((o) => o.nombre);
   // 12-dic-2026 (Sebastián): las plantillas nuevas del giro van primero y las A–F viejas quedan como segunda alternativa.
   // Las A–F conservan su letra aunque cambie su lugar en la lista.
-  for (const [i, layout] of [...extras, ...LAYOUTS, ...(conP ? ['ficha'] : [])].entries()) {
+  for (const [i, layout] of [...extras, ...(conAF || fijo || soloL ? LAYOUTS : []), ...(conP ? ['ficha'] : [])].entries()) {
     const opG = OPCIONES_REST.find((o) => o.nombre === layout) || null;
     const letra = opG ? opG.letra : layout === 'ficha' ? 'P' : 'ABCDEF'[LAYOUTS.indexOf(layout)];
     if (fijo && fijo.letra !== letra) continue;

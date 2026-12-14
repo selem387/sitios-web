@@ -48,11 +48,14 @@ export async function rehacerConAprobadas(n, { letras = APROBADAS_RESTAURANTE, .
   const mat = await procesar(e.id, e.brief, { aceptarLoQueHay: true });
   const material = resumenMaterial(mat);
   console.log(`[aprobadas] ${n.folio} ${n.nombre}: material ${JSON.stringify(material)}; antes ${(n.opciones || []).map((o) => o.letra).join(',')}`);
-  const tandas = await generar(e, mat, letras, mostrar);
+  // letras null: las que el generador escoge para su giro (14-dic-2026, negocios que no son restaurante); nunca las A–F.
+  const tandas = letras ? await generar(e, mat, letras, mostrar)
+    : await mostrar(e, e.brief, mat, { minimoLimpias: 1 }).then((m) => [{ token: m.propuestas.token, opciones: m.propuestas.opciones || [] }]).catch((err) => { console.error(`[aprobadas] ${n.folio} no se armaron: ${err.message}`); return []; });
+  const sirve = (l) => (letras ? letras.includes(l) : !/^[A-F]$/.test(l));
   const candidatas = [];
   for (const t of tandas) {
     for (const o of t.opciones) {
-      if (!letras.includes(o.letra) || candidatas.some((c) => c.letra === o.letra)) continue;
+      if (!sirve(o.letra) || candidatas.some((c) => c.letra === o.letra)) continue;
       const copiados = await copiarDiseno(DIR_PROPUESTAS, t.token, n.token, o.letra, { sobreescribir: true });
       if (copiados.includes(`${o.letra}.html`)) candidatas.push({ letra: o.letra, nombre: o.nombre, url: String(o.url).split(t.token).join(n.token), completa: o, tokenNuevo: t.token });
     }
@@ -82,7 +85,7 @@ export async function rehacerConAprobadas(n, { letras = APROBADAS_RESTAURANTE, .
     const fresco = await pdb.porId(n.id);
     if (fresco.token !== n.token) throw new Error('el token del negocio cambió mientras se generaban');
     await pdb.q(`INSERT INTO prospeccion.config (clave, valor) VALUES ($1, $2) ON CONFLICT (clave) DO NOTHING`,
-      [`opciones_antes_aprobadas_${n.folio}`, JSON.stringify({ fecha: new Date().toISOString(), opciones: fresco.opciones || [], ocultas: fresco.ocultas || [], puntajes: fresco.puntajes || {} })]);
+      [`${deps.claveRespaldo || 'opciones_antes_aprobadas'}_${n.folio}`, JSON.stringify({ fecha: new Date().toISOString(), opciones: fresco.opciones || [], ocultas: fresco.ocultas || [], puntajes: fresco.puntajes || {} })]);
     const opciones = agregadas.map(({ letra, nombre, url }) => ({ letra, nombre, url }));
     await pdb.actualizar(n.id, { opciones, ocultas: [], puntajes: {} });
     const e2 = await edb.obtener(n.entrevista_id);

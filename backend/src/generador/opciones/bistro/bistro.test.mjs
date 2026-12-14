@@ -1,5 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+// Estas pruebas son del comportamiento con las A–F de restaurante encendidas (apagadas por omisión desde el 14-dic-2026).
+process.env.RESTAURANTE_AF = '1';
 process.env.RENDER_URL = ''; process.env.PUBLIC_URL = 'https://ejemplo.test';
 const { renderPropuestas } = await import('../../propuestas_html.js');
 const { paginasGenerales } = await import('../../propuestas_general.js');
