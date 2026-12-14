@@ -62,6 +62,7 @@ export function exenta(o, { logos = [] } = {}) {
   const pareceLogo = ES_LOGO.test(o.el.attrs) || logos.some((l) => l && claveUrl(l) === claveUrl(o.src)) || cadena.slice(-3).some((a) => ES_LOGO.test(`${attr(a.attrs, 'class') || ''} ${attr(a.attrs, 'id') || ''}`));
   if (enBarraPie && pareceLogo) return 'logo';
   if (cadena.some((a) => /^true$/i.test(attr(a.attrs, 'aria-hidden') || '') && a !== o.el)) return 'oculta';
+  if (cadena.some((a) => /\bdata-relleno-foto\b/i.test(a.attrs))) return 'relleno';
   if (cadena.some((a) => a.name === 'dialog' || VISOR.test(`${attr(a.attrs, 'class') || ''} ${attr(a.attrs, 'id') || ''} ${attr(a.attrs, 'role') || ''}`))) return 'visor';
   return null;
 }
@@ -81,9 +82,11 @@ export function repetidasPorUrl(html, opts = {}) {
 const textoDe = (html) => String(html || '').replace(/<(script|style)[\s\S]*?<\/\1>/gi, '').replace(/<[^>]+>/g, ' ').replace(/&\w+;/g, ' ').replace(/\s+/g, ' ').trim();
 
 /**
- * Generador: deja cada foto una sola vez (la primera, que suele ser la de la portada) y quita las demás con su tarjeta.
- * Si una sección de fotos se queda sin ninguna, se quita la sección y sus ligas en el menú: mejor menos secciones con
- * foto que repetir una. → {html, quitadas}
+ * Generador: deja cada foto una sola vez (la primera, que suele ser la de la portada). Cada copia se cambia por un
+ * relleno (14-dic-2026, Sebastián: "es peor que falte una sección"): la misma foto volteada en espejo y desenfocada, con
+ * el texto "Aquí va una foto de tu negocio" encima en una caja del color principal del sitio. El relleno no cuenta para
+ * la regla de no repetir. Con {relleno:false} se hace lo de antes: quitar la copia con su tarjeta y las secciones de fotos
+ * que se queden vacías. → {html, quitadas}
  */
 export function sinRepetidas(html, opts = {}) {
   let s = String(html || '');
@@ -95,7 +98,9 @@ export function sinRepetidas(html, opts = {}) {
     for (const o of imgs) { const k = claveUrl(o.src); if (vistas.has(k)) { objetivo = o; break; } vistas.add(k); }
     if (!objetivo) break;
     let a = objetivo.el.start, b = objetivo.el.end;
-    if (objetivo.tipo === 'img') {
+    if (objetivo.tipo === 'img' && opts.relleno !== false) {
+      s = s.slice(0, a) + rellenoFoto(s.slice(objetivo.el.start, objetivo.el.openEnd)) + s.slice(objetivo.el.openEnd);
+    } else if (objetivo.tipo === 'img') {
       // La tarjeta más grande que solo tiene esta foto y poco texto (un pie de foto, un nombre).
       for (let i = objetivo.ancestros.length - 1; i >= 0; i--) {
         const an = objetivo.ancestros[i];
@@ -114,8 +119,21 @@ export function sinRepetidas(html, opts = {}) {
     }
     quitadas++;
   }
-  if (quitadas) s = quitarSeccionesVacias(s);
+  if (quitadas && opts.relleno === false) s = quitarSeccionesVacias(s);
   return { html: s, quitadas };
+}
+
+export const TEXTO_RELLENO = 'Aquí va una foto de tu negocio';
+const COLOR = 'var(--primary,var(--acento,var(--accent,#1f2937)))';
+/** Cambia un <img> repetido por el relleno: la foto volteada y desenfocada con el texto encima. */
+export function rellenoFoto(tag) {
+  let t = String(tag).replace(/\s(alt|aria-hidden|loading)\s*=\s*("[^"]*"|'[^']*'|[^\s>]+)/gi, '').replace(/\s*\/?>$/, '');
+  const st = attr(t, 'style');
+  const extra = 'filter:blur(14px) saturate(.85);transform:scale(-1.15,1.15);object-fit:cover';
+  t = st != null ? t.replace(/\sstyle\s*=\s*("[^"]*"|'[^']*')/i, ` style="${st.replace(/;?\s*$/, ';')}${extra}"`) : `${t} style="${extra}"`;
+  const img = `${t} alt="" aria-hidden="true" loading="lazy" data-relleno-foto>`;
+  const caja = `position:absolute;left:50%;top:50%;transform:translate(-50%,-50%);max-width:86%;box-sizing:border-box;padding:10px 16px;border-radius:10px;background:color-mix(in srgb,${COLOR} 84%,transparent);color:#fff;font-family:inherit;font-weight:600;font-size:clamp(14px,1.6vw,17px);text-align:center;text-shadow:0 1px 2px rgba(0,0,0,.25);line-height:1.3`;
+  return `<span class="foto-pendiente" data-relleno-foto style="display:block;position:relative;overflow:hidden;line-height:0">${img}<span class="foto-pendiente-txt" style="${caja}">${TEXTO_RELLENO}</span></span>`;
 }
 
 /** Secciones de fotos (galería, trabajo, más) que se quedaron sin ninguna imagen ni texto propio. */
