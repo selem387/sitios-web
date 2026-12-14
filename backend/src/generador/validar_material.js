@@ -64,7 +64,7 @@ export function completarMaterial(html, mat, { titulo = 'Más de nuestro trabajo
     // mucho más corta y dejaba un hueco en blanco). Una fila incompleta la llena el relleno al servir (kit/cuadriculas.js).
     const nf = faltan.filter((f) => !/\.(mp4|mov|webm|m4v|pdf|docx?|xlsx?)(\?|$)/i.test(f.url)).length;
     const cols = nf === 4 ? 2 : Math.max(1, Math.min(nf, 3));
-    const css = `<style>#mas .mas-g{display:grid;grid-template-columns:repeat(${cols},minmax(0,1fr));gap:10px}@media(max-width:600px){#mas .mas-g{grid-template-columns:repeat(${Math.min(cols, 2)},minmax(0,1fr))}}</style>`;
+    const css = `<style>#mas{padding:clamp(40px,6vw,72px) 0}#mas>.wrap{max-width:1180px;margin:0 auto;padding:0 clamp(18px,4vw,40px);box-sizing:border-box}#mas h2{margin:0 0 18px}#mas .mas-g{display:grid;grid-template-columns:repeat(${cols},minmax(0,1fr));gap:10px}@media(max-width:600px){#mas .mas-g{grid-template-columns:repeat(${Math.min(cols, 2)},minmax(0,1fr))}}</style>`;
     const sec = `<section class="sec" id="mas">${css}<div class="wrap"><h2>${esc(titulo)}</h2><div class="mas-g">${items}</div></div></section>`;
     // Antes de Contacto (que cierra la página con el mapa); si no hay, al final del contenido.
     const contacto = html.match(/<section[^>]*\bid="contacto"/);
