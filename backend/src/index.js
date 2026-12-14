@@ -26,6 +26,7 @@ import { repararGuardados } from './entrevista/avisos.js';
 import { registerPanelRoutes } from './panel/index.js';
 import { registerIapropRoutes } from './panel/iaprop.js';
 import { registerProspectosRoutes } from './prospectos/rutas.js';
+import { registerSenalesRoutes } from './senales/rutas.js';
 import { middlewareDominios } from './generador/dominios.js';
 import { middlewareFavicon } from './chat/favicon_websites.js';
 import { invokeFunction } from './functions.js';
@@ -157,6 +158,7 @@ registerTelegramRoutes(app);
 registerPanelRoutes(app, wrap);
 registerIapropRoutes(app);
 registerProspectosRoutes(app);
+registerSenalesRoutes(app);
 // Prueba de plantillas (13-dic-2026): toda plantilla nueva o cambiada pasa la revisión visual antes de quedar lista para
 // que Sebastián la apruebe; las correcciones que la dejan pasar se cargan aquí y salen en todas sus páginas.
 {
