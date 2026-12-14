@@ -64,6 +64,24 @@ const HERRAMIENTAS = [
 const SIN_SCRIPTS = (h) => String(h).replace(/<script\b[\s\S]*?<\/script>/gi, '<script>…</script>').replace(/<svg\b[\s\S]*?<\/svg>/gi, '<svg>…</svg>');
 
 /** Pide a Claude ediciones buscar/reemplazar sobre el HTML de una propuesta y las aplica sobre el archivo. */
+// Instrucciones del editor de HTML. Fotos y sliders (14-dic-2026, Sebastián no pudo cambiar las fotos del slider): los
+// estilos de un slider suelen estar repartidos o los pone un script, así que se le enseña a la IA a agregar una regla
+// nueva con !important justo antes de </head>, que gana sobre lo que haya.
+export const SISTEMA_EDITAR = `Editas el HTML de una propuesta de página web según el pedido. Devuelve ediciones {buscar, reemplazar}: "buscar" es un pedazo copiado EXACTO del HTML (único y lo bastante largo para no repetirse; sin <script> ni <svg>), "reemplazar" es cómo debe quedar y tiene que ser distinto de "buscar". Para estilos puedes editar el <style> o atributos style. No agregues scripts, formularios ni atributos on…=. Cambia solo lo pedido.
+Cambios de estilo que deben ganarle a lo que ya hay (fotos, sliders, carruseles, galerías, tamaños, colores): la forma segura es agregar una regla nueva justo antes de </head>, con buscar "</head>" y reemplazar "<style>…tu regla con !important…</style></head>". Usa selectores que alcancen a TODAS las fotos del slider o sección (las clases que ves en el HTML, por ejemplo ".hero img, .slide img"). Para que unas fotos llenen el ancho de su contenedor sin deformarse, recortando lo que sobre: en el contenedor y en cada slide fija la altura o aspect-ratio y overflow:hidden; en cada img width:100%!important; height:100%!important; max-width:none!important; object-fit:cover!important; object-position:center!important. Si las fotos son fondos (background-image), usa background-size:cover!important; background-position:center!important. Nunca cambies solo height:auto por height:100% sin object-fit:cover: eso no recorta ni llena.
+Si el pedido no se puede hacer editando, deja "ediciones" vacío y explica en "imposible" en una frase sencilla para el dueño del negocio. "resumen": qué cambiaste, en una frase sencilla.`;
+
+/** Explica en palabras sencillas por qué no se pudo aplicar un cambio (para el chat del negocio o de la operadora). */
+export function motivoSencillo(errores) {
+  const e = (errores || []).join(' | ');
+  if (!e) return 'no encontré cómo hacer ese cambio en el código de la página. Intenta decirlo con otras palabras o di en qué sección está.';
+  if (/no está tal cual/.test(e)) return 'no encontré en el código de la página el pedazo exacto que había que cambiar. Intenta decirlo con otras palabras o di en qué sección está.';
+  if (/dejaban la página igual/.test(e)) return 'lo que intenté dejaba la página igual. Intenta decirlo con otras palabras o di en qué sección está.';
+  if (/scripts|formularios|iframes/.test(e)) return 'ese cambio necesitaba código que no está permitido en la página (scripts, formularios o videos de otros sitios).';
+  if (/demasiado/.test(e)) return 'el cambio era demasiado grande para hacerlo de una vez. Pídelo por partes.';
+  return `no pude aplicarlo (${e.slice(0, 200)}).`;
+}
+
 export async function editarHtml(archivo, pedido, { pedir = pedirJSON } = {}) {
   const html = await fs.readFile(archivo, 'utf8');
   const visible = SIN_SCRIPTS(html);
@@ -71,7 +89,7 @@ export async function editarHtml(archivo, pedido, { pedir = pedirJSON } = {}) {
   let errores = [], ediciones = [];
   for (let intento = 0; intento < 2; intento++) {
     const r = await pedir({
-      system: `Editas el HTML de una propuesta de página web según el pedido. Devuelve ediciones {buscar, reemplazar}: "buscar" es un pedazo copiado EXACTO del HTML (único y lo bastante largo para no repetirse; sin <script> ni <svg>), "reemplazar" es cómo debe quedar. Para estilos puedes editar el <style> o atributos style. No agregues scripts, formularios ni atributos on…=. Cambia solo lo pedido. Si el pedido no se puede hacer editando, deja "ediciones" vacío y explica en "imposible". "resumen": qué cambiaste, en una frase sencilla.`,
+      system: SISTEMA_EDITAR,
       contenido: `PEDIDO: ${pedido}${errores.length ? `\n\nTU INTENTO ANTERIOR FALLÓ:\n- ${errores.join('\n- ')}` : ''}\n\nHTML ACTUAL:\n${visible}`,
       schema: esquema, max_tokens: 8000, timeoutMs: 180000,
     });
@@ -79,6 +97,8 @@ export async function editarHtml(archivo, pedido, { pedir = pedirJSON } = {}) {
     if (!Array.isArray(d.ediciones) || !d.ediciones.length) return { ok: false, motivo: d.imposible || 'No encontré qué cambiar para eso.' };
     const v = validarEdiciones(d.ediciones, html);
     errores = v.errores; ediciones = v.ediciones;
+    // Ediciones con buscar igual a reemplazar se saltan sin error: antes eso terminaba en "No se pudo aplicar:" vacío.
+    if (!errores.length && !ediciones.length) errores = ['tus ediciones dejaban la página igual ("reemplazar" idéntico a "buscar"); cambia de verdad el estilo o agrega una regla nueva antes de </head>'];
     if (!errores.length && ediciones.length) {
       let out = html;
       for (const ed of ediciones) out = out.split(ed.buscar).join(ed.reemplazar);
@@ -88,7 +108,7 @@ export async function editarHtml(archivo, pedido, { pedir = pedirJSON } = {}) {
       return { ok: true, resumen: d.resumen || 'Listo.', ediciones: ediciones.length, cambios: ediciones.map(({ buscar, reemplazar }) => ({ buscar, reemplazar })) };
     }
   }
-  return { ok: false, motivo: `No se pudo aplicar: ${errores.slice(0, 3).join('; ')}` };
+  return { ok: false, motivo: motivoSencillo(errores), detalle: errores.slice(0, 3).join('; ') };
 }
 
 export function crearEjecutorOperadora(ctx) {

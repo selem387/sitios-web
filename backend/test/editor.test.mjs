@@ -42,3 +42,58 @@ test('tope por hora del negocio', async () => {
   assert.equal(await E.excedeTope(n, { q, tope: 12 }), true);
   assert.equal(await E.excedeTope(n, { q: async () => ({ rows: [{ c: 3 }] }), tope: 12 }), false);
 });
+
+test('aplicarPedido: si la captura no ve el cambio, reintenta y si sigue sin verse deja la propuesta como estaba', async () => {
+  const fs = await import('node:fs/promises');
+  const os = await import('node:os');
+  const path = await import('node:path');
+  const { aplicarPedido, archivoDe } = await import('../src/prospectos/editor.js');
+  const dir = await fs.mkdtemp(path.join(os.tmpdir(), 'ed-'));
+  const n = { folio: 'abc123', token: path.relative((await import('../src/generador/propuestas_html.js')).DIR_PROPUESTAS, dir), opciones: [{ letra: 'A' }], letras: ['A'] };
+  const archivo = archivoDe(n, 1);
+  await fs.mkdir(path.dirname(archivo), { recursive: true });
+  await fs.writeFile(archivo, '<html><head></head><body>hola</body></html>');
+  let llamadas = 0;
+  const editar = async (a) => { llamadas++; await fs.writeFile(a, `<html><head><style>x${llamadas}</style></head><body>hola</body></html>`); return { ok: true, resumen: 'cambié las fotos' }; };
+  const captura = async () => 'https://ejemplo/cap.png';
+  const pedir = async () => ({ data: { se_ve: 'no', nota: 'las fotos siguen igual' } });
+  const r = await aplicarPedido(n, 1, 'que las fotos llenen el slider', { editar, captura, pedir, registrar: async () => {}, url: 'https://ejemplo/p' });
+  assert.equal(r.ok, false);
+  assert.equal(llamadas, 2);
+  assert.match(r.motivo, /no se ve: las fotos siguen igual/);
+  assert.equal(await fs.readFile(archivo, 'utf8'), '<html><head></head><body>hola</body></html>');
+});
+
+test('aplicarPedido: con la captura que sí ve el cambio queda verificado', async () => {
+  const fs = await import('node:fs/promises');
+  const os = await import('node:os');
+  const path = await import('node:path');
+  const { aplicarPedido, archivoDe } = await import('../src/prospectos/editor.js');
+  const dir = await fs.mkdtemp(path.join(os.tmpdir(), 'ed-'));
+  const n = { folio: 'abc124', token: path.relative((await import('../src/generador/propuestas_html.js')).DIR_PROPUESTAS, dir), opciones: [{ letra: 'A' }], letras: ['A'] };
+  const archivo = archivoDe(n, 1);
+  await fs.mkdir(path.dirname(archivo), { recursive: true });
+  await fs.writeFile(archivo, '<p>a</p>');
+  const editar = async (a) => { await fs.writeFile(a, '<p>b</p>'); return { ok: true, resumen: 'listo' }; };
+  const r = await aplicarPedido(n, 1, 'cambia a b', { editar, captura: async () => 'u', pedir: async () => ({ data: { se_ve: 'si' } }), registrar: async () => {}, url: 'https://ejemplo/p' });
+  assert.equal(r.ok, true);
+  assert.equal(r.verificado, true);
+});
+
+test('motivoSencillo nunca queda vacío', async () => {
+  const { motivoSencillo } = await import('../src/prospectos/agente_operadora.js');
+  assert.ok(motivoSencillo([]).length > 20);
+  assert.match(motivoSencillo(['ediciones_html[0]: "buscar" no está tal cual en HTML ACTUAL']), /pedazo exacto/);
+  assert.match(motivoSencillo(['tus ediciones dejaban la página igual']), /dejaba la página igual/);
+});
+
+test('sembrarReglaSlider deja la regla del slider como propuesta sin duplicarla', async () => {
+  const { sembrarReglaSlider, REGLA_SLIDER } = await import('../src/prospectos/reglas_candidatas.js');
+  const llamadas = [];
+  const q = async (sql, params) => { llamadas.push({ sql, params }); return { rows: /INSERT INTO prospeccion.reglas_candidatas/.test(sql) ? [{ id: 7 }] : [] }; };
+  assert.equal(await sembrarReglaSlider({ q }), 7);
+  const ins = llamadas.find((l) => /INSERT INTO prospeccion.reglas_candidatas/.test(l.sql));
+  assert.match(ins.sql, /'propuesta'\) ON CONFLICT \(clave\) DO NOTHING/);
+  assert.equal(ins.params[0], REGLA_SLIDER.clave);
+  assert.match(REGLA_SLIDER.regla, /object-fit: cover/);
+});

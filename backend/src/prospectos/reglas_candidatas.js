@@ -239,3 +239,19 @@ export function iniciarEvaluacion({ cada = 24 * 3600 * 1000 } = {}) {
   setTimeout(correr, 4 * 60 * 1000).unref?.();
   setInterval(correr, cada).unref?.();
 }
+
+// Regla candidata pedida por Sebastián (14-dic-2026) al ver que el editor no podía cambiar las fotos del slider.
+// Queda 'propuesta' para que él la apruebe o rechace; nunca se vuelve a meter si ya existe.
+export const REGLA_SLIDER = {
+  clave: 'fotos_slider_llenan_ancho',
+  regla: 'Las fotos del slider (carrusel de portada o galería deslizable) llenan todo el ancho y alto del slider sin deformarse: object-fit: cover centrado, recortando la foto en un rectángulo con la misma proporción que el slider.',
+  alcance: 'generador',
+  por_que: 'Sebastián lo pidió en el editor de una propuesta: las fotos verticales dejaban bandas a los lados del slider.',
+};
+
+export async function sembrarReglaSlider({ q = pdb.q } = {}) {
+  await migrarReglas({ q });
+  const r = await q(`INSERT INTO prospeccion.reglas_candidatas (clave, regla, alcance, por_que, estado)
+    VALUES ($1, $2, $3, $4, 'propuesta') ON CONFLICT (clave) DO NOTHING RETURNING id`, [REGLA_SLIDER.clave, REGLA_SLIDER.regla, REGLA_SLIDER.alcance, REGLA_SLIDER.por_que]);
+  return r.rows?.[0]?.id || null;
+}
