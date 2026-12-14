@@ -7,7 +7,8 @@
 import * as pdb from './db.js';
 
 export const A_F = /^[A-F]$/;
-export const TANDA_ORIGINAL = ['zewrfc', 'w9dja9', '76e6s9', 'yw5ubh', 'rka7xa', '74gn7a', 'xt4aaj', 'g49mj2', 't5cwj3', 'gncqqq'];
+// La tanda en el orden en que Sebastián la revisa; SUSHI BaRa GRILL (ya aprobada por él) al final de la tanda.
+export const TANDA_ORIGINAL = ['w9dja9', '76e6s9', 'yw5ubh', 'rka7xa', '74gn7a', 'xt4aaj', 'g49mj2', 't5cwj3', 'gncqqq', 'zewrfc'];
 const CLAVE = 'sin_af_14dic';
 const MINIMO = 4;
 // Lo que el generador usa para completar fuera de la lista del giro (giros/index.js → COMPLETAR), sin las suspendidas.
@@ -42,8 +43,9 @@ async function rehacerUno(n, { letraDe, edb, RA, RAp, mapaNuevo, suspendidas }) 
   const restaurante = e.brief.negocio?.arquetipo === 'restaurante';
   // Si ninguna pasa la revisión, la lista no cambia: se intenta otra vez (las fotos y los ejemplos cambian en cada vuelta).
   let r = null;
+  // En la tercera se quedan las que no tienen fallas técnicas aunque la IA objete.
   for (let vuelta = 1; vuelta <= 3 && !r?.agregadas.length; vuelta++) {
-    r = await RAp.rehacerConAprobadas(n, { letras: restaurante ? RAp.APROBADAS_RESTAURANTE : null, entrevista: e, claveRespaldo: 'opciones_antes_sin_af' });
+    r = await RAp.rehacerConAprobadas(n, { letras: restaurante ? RAp.APROBADAS_RESTAURANTE : null, entrevista: e, claveRespaldo: 'opciones_antes_sin_af', mantenerSinFallasTecnicas: vuelta === 3 });
   }
   let fresco = await pdb.porId(n.id);
   let ahora = letrasDe(fresco, letraDe);
@@ -62,7 +64,7 @@ async function rehacerUno(n, { letraDe, edb, RA, RAp, mapaNuevo, suspendidas }) 
   }
   return {
     folio: n.folio, nombre: n.nombre, giro: restaurante ? 'restaurante' : (e.brief.negocio?.arquetipo || 'generico'), antes, ahora,
-    quedanAF: ahora.filter((l) => A_F.test(l)), buenas, rechazadas: r.rechazadas.map((x) => `${x.letra} (${x.motivos.join('; ')})`),
+    quedanAF: ahora.filter((l) => A_F.test(l)), buenas, conObjecionesIA: r.agregadas.filter((a) => a.mantenida).map((a) => a.letra), rechazadas: r.rechazadas.map((x) => `${x.letra} (${x.motivos.join('; ')})`),
     completadas: completadas.map((a) => a.letra), siguenFaltando: siguenFaltando.map((x) => x.letra),
   };
 }
@@ -83,7 +85,10 @@ export async function rehacerSinAFTodos({ tope = Infinity } = {}) {
   const tocados = new Set((await pdb.q(`SELECT DISTINCT negocio_id FROM prospeccion.clics WHERE tipo IN ('elige', 'elige_cambios')`)).rows.map((x) => x.negocio_id));
   const saltar = (n) => (n.pago_estado ? 'ya pagó' : tocados.has(n.id) ? 'ya eligió una opción' : null);
   const actual = await import('./arranque.js').then((m) => m.mejores(30)).then((l) => l.slice(0, 10).map((n) => n.folio)).catch(() => []);
-  const fila = ordenar(conAF, actual);
+  // Un despliegue corta el trabajo a medias: el negocio que ya se empezó 2 veces sin terminar pasa al final de la fila.
+  const empezados = new Map((await pdb.q(`SELECT clave, valor FROM prospeccion.config WHERE clave LIKE $1`, [`${CLAVE}_inicio_%`])).rows.map((x) => [x.clave.slice(`${CLAVE}_inicio_`.length), Number(x.valor) || 0]));
+  const fila0 = ordenar(conAF, actual);
+  const fila = [...fila0.filter((n) => (empezados.get(n.folio) || 0) < 2), ...fila0.filter((n) => (empezados.get(n.folio) || 0) >= 2)];
   console.log(`[sin A-F] ${todos.length} negocios con propuestas, ${conAF.length} con alguna A–F, ${hechos.size} ya hechos; orden: ${fila.map((n) => n.folio).join(',')}`);
   let k = 0;
   for (const n0 of fila) {
@@ -94,6 +99,7 @@ export async function rehacerSinAFTodos({ tope = Infinity } = {}) {
     if (motivo) res = { folio: n0.folio, nombre: n0.nombre, saltado: motivo, antes: letrasDe(n0, letraDe) };
     else {
       k++;
+      await pdb.q(`INSERT INTO prospeccion.config (clave, valor) VALUES ($1, '1') ON CONFLICT (clave) DO UPDATE SET valor = (coalesce(nullif(prospeccion.config.valor::text, ''), '0')::int + 1)::text`, [`${CLAVE}_inicio_${n0.folio}`]).catch((err) => console.error('[sin A-F] inicio', err.message));
       const n = await pdb.porId(n0.id);
       if (!letrasDe(n, letraDe).some((l) => A_F.test(l))) res = { folio: n.folio, nombre: n.nombre, sinAF: true };
       else res = await rehacerUno(n, { letraDe, edb, RA, RAp, mapaNuevo, suspendidas }).catch((err) => ({ folio: n.folio, nombre: n.nombre, error: err.message }));

@@ -78,7 +78,16 @@ export async function rehacerConAprobadas(n, { letras = APROBADAS_RESTAURANTE, .
       }
     }
     console.log(`[aprobadas] ${n.folio} ${c.letra}: ${r.ok ? 'pasa' : `no pasa (${(r.motivos || []).slice(0, 3).join('; ')})`}`);
-    if (r.ok) agregadas.push(c); else rechazadas.push({ letra: c.letra, motivos: (r.motivos || []).slice(0, 3) });
+    if (r.ok) { agregadas.push(c); continue; }
+    // Última vuelta sin A–F (14-dic-2026): se queda la nueva si las comprobaciones con código no le encuentran fallas,
+    // aunque la IA objete (como con la AJ de Café Montejo). La revisión la deja dudosa y no sale sin que Sebastián la vea.
+    if (deps.mantenerSinFallasTecnicas) {
+      const { objetivas, FALLAS_TECNICAS } = deps.objetivas ? deps : await import('../generador/revision_visual.js');
+      const obj = await objetivas(c.url).catch(() => null);
+      const tecnicas = obj ? obj.problemas.filter((p) => FALLAS_TECNICAS.test(p)) : null;
+      if (tecnicas && !tecnicas.length) { console.log(`[aprobadas] ${n.folio} ${c.letra}: se queda (sin fallas técnicas)`); agregadas.push({ ...c, mantenida: true }); continue; }
+    }
+    rechazadas.push({ letra: c.letra, motivos: (r.motivos || []).slice(0, 3) });
   }
   const antes = (n.opciones || []).map((o) => o.letra);
   if (agregadas.length) {
@@ -95,7 +104,7 @@ export async function rehacerConAprobadas(n, { letras = APROBADAS_RESTAURANTE, .
       await edb.guardar(e2.id, { brief: final });
     }
   }
-  return { material, antes, agregadas: agregadas.map((c, k) => ({ numero: k + 1, letra: c.letra })), rechazadas };
+  return { material, antes, agregadas: agregadas.map((c, k) => ({ numero: k + 1, letra: c.letra, mantenida: !!c.mantenida })), rechazadas };
 }
 
 /** Completa las aprobadas que le faltan a un negocio (sin tocar las que ya tiene): hasta `intentos` vueltas por letra,
