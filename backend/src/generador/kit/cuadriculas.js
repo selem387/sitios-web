@@ -35,6 +35,7 @@ function cuadricula(g){var cs=getComputedStyle(g);var grid=/grid/.test(cs.displa
  if(!grid&&!flex)return null;if(/auto|scroll/.test(cs.overflowX)||g.scrollWidth>g.clientWidth+4)return null;if(excluido(g))return null;
  var kids=[].slice.call(g.children).filter(function(k){return !k.hasAttribute('data-relleno-tarjeta')&&!/^(SCRIPT|STYLE|TEMPLATE)$/.test(k.tagName)&&vis(k)&&getComputedStyle(k).position!=='absolute'});
  if(!kids.length||kids.length>24)return null;
+ if(grid&&(kids.some(function(k){var c=getComputedStyle(k);return c.gridColumnStart!=='auto'||c.gridRowStart!=='auto'})||[].some.call(g.children,function(k){return getComputedStyle(k).position==='absolute'})||cs.gridTemplateColumns.split(/\\s+(?![^(]*\\))/).filter(Boolean).length>=8))return null;
  var anchos=kids.map(function(k){return k.getBoundingClientRect().width}),altos=kids.map(function(k){return k.getBoundingClientRect().height});
  var w=Math.max.apply(null,anchos);if(w<90||Math.min.apply(null,altos)<80)return null;
  if(Math.min.apply(null,anchos)<w*.75)return null;
