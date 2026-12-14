@@ -286,6 +286,19 @@ export async function revisarPagina(page) {
         if (gr.right - der > gr.width / 3) { prob.push('fila de fotos con más de un tercio del ancho vacío'); break; }
       }
     }
+    // 4c) Título o párrafo pegado al borde de la pantalla, sin margen (14-dic-2026, Café Montejo AG: "Más de nosotros" con
+    // el título y las fotos tocando el borde izquierdo en computadora y en celular). En ambos anchos.
+    for (const e of document.querySelectorAll('main h2, main h3, main p')) {
+      if (!visible(e) || e.closest('.sl,nav,header,footer,[data-relleno-foto],.foto-pendiente,figure') || desliza(e) || !(e.textContent || '').trim()) continue;
+      const r = e.getBoundingClientRect();
+      if (r.width < 40 || r.right <= 0 || r.left >= W) continue;
+      // Se mide la tinta del texto (no la caja), así un párrafo centrado a todo el ancho no cuenta.
+      const rg = document.createRange(); rg.selectNodeContents(e);
+      const rs = Array.from(rg.getClientRects()).filter((x) => x.width > 0 && x.height > 0);
+      if (!rs.length) continue;
+      const izq = Math.min(...rs.map((x) => x.left)), der = Math.max(...rs.map((x) => x.right));
+      if (izq < 6 || der > W - 6) { prob.push(`texto pegado al borde de la pantalla, sin margen: "${(e.textContent || '').trim().slice(0, 30)}"`); break; }
+    }
     // 4b) Fotos en columnas de periódico (column-count/column-width) que terminan muy disparejas (14-dic-2026, Café Montejo
     // AK, "Más de nosotros": 3 fotos en 2 columnas y un hueco en blanco bajo la más corta). Cuenta como cuadrícula incompleta.
     for (const g of document.querySelectorAll('body *')) {
