@@ -392,7 +392,7 @@ img.ca-rec{object-fit:contain!important;padding:7%;box-sizing:border-box}
      letras (14-dic-2026, AJ Montejo). */
   .ca-tit h1{font-size:clamp(58px,19vw,88px);line-height:.96}
   .ca-tit h1 em{display:block;width:max-content;margin:.06em auto .1em;font-size:.42em;vertical-align:0}
-  .ca-est{position:static;display:block;margin:0 auto .3em;width:.34em;height:.34em}
+  .ca-est{display:none}
   .ca-sub,.ca-info,.ca-tit .ca-acc{margin-left:0}
   .ca-sub{margin:20px auto 0}
   .ca-info{margin:24px 0 0;text-align:left;font-size:18px}
