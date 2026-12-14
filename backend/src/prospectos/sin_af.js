@@ -85,10 +85,12 @@ export async function rehacerSinAFTodos({ tope = Infinity } = {}) {
   const tocados = new Set((await pdb.q(`SELECT DISTINCT negocio_id FROM prospeccion.clics WHERE tipo IN ('elige', 'elige_cambios')`)).rows.map((x) => x.negocio_id));
   const saltar = (n) => (n.pago_estado ? 'ya pagó' : tocados.has(n.id) ? 'ya eligió una opción' : null);
   const actual = await import('./arranque.js').then((m) => m.mejores(30)).then((l) => l.slice(0, 10).map((n) => n.folio)).catch(() => []);
-  // Un despliegue corta el trabajo a medias: el negocio que ya se empezó 2 veces sin terminar pasa al final de la fila.
+  // Un despliegue corta el trabajo a medias y el negocio vuelve a empezar; solo el que se empezó 8 veces sin terminar (algo
+  // en él tumba el servicio) pasa al final de la fila. Con 2 se iba al final por los despliegues de otros cambios.
+  const TOPE_INICIOS = 8;
   const empezados = new Map((await pdb.q(`SELECT clave, valor FROM prospeccion.config WHERE clave LIKE $1`, [`${CLAVE}_inicio_%`])).rows.map((x) => [x.clave.slice(`${CLAVE}_inicio_`.length), Number(x.valor) || 0]));
   const fila0 = ordenar(conAF, actual);
-  const fila = [...fila0.filter((n) => (empezados.get(n.folio) || 0) < 2), ...fila0.filter((n) => (empezados.get(n.folio) || 0) >= 2)];
+  const fila = [...fila0.filter((n) => (empezados.get(n.folio) || 0) < TOPE_INICIOS), ...fila0.filter((n) => (empezados.get(n.folio) || 0) >= TOPE_INICIOS)];
   console.log(`[sin A-F] ${todos.length} negocios con propuestas, ${conAF.length} con alguna A–F, ${hechos.size} ya hechos; orden: ${fila.map((n) => n.folio).join(',')}`);
   let k = 0;
   for (const n0 of fila) {
