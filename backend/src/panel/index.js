@@ -26,6 +26,7 @@ import * as P from './propiedades.js';
 import * as PUB from './publicador.js';
 import * as IA from './iaprop.js';
 import * as AP from './auto_publicar.js';
+import * as PP from './plantilla_propia.js';
 import { textosEditables } from './contenido_extra.js';
 
 const q = db.q;
@@ -297,7 +298,9 @@ async function servirPropiedad(c, sv, slug, { previa }) {
     const wa = String(sv.contenido?.contacto?.whatsapp || e?.brief?.contacto?.whatsapp || '').replace(/\D/g, '');
     P.contarVista(p.id);
     const { conImagenesOptimizadas } = await import('../imagenes.js');
-    return c.html(await conImagenesOptimizadas(P.paginaPropiedad(html, p, { base, url, negocio: e?.brief?.negocio?.nombre || '', wa: wa ? (wa.length === 10 ? `52${wa}` : wa) : null })), 200, { 'cache-control': 'no-cache', ...(previa ? { 'x-robots-tag': 'noindex' } : {}) });
+    let ficha = P.paginaPropiedad(html, p, { base, url, negocio: e?.brief?.negocio?.nombre || '', wa: wa ? (wa.length === 10 ? `52${wa}` : wa) : null });
+    if (PP.plantillaDe(sv)) ficha = PP.anclasAPortada(ficha, base);
+    return c.html(await conImagenesOptimizadas(ficha), 200, { 'cache-control': 'no-cache', ...(previa ? { 'x-robots-tag': 'noindex' } : {}) });
   } catch (x) {
     console.error('[propiedad]', sv.id, slug, x);
     return c.redirect(previa ? `/s/${sv.slug}` : '/', 302);
@@ -336,7 +339,9 @@ async function servirAviso(c, sv, { previa }) {
     const { paginaAviso } = await import('./aviso.js');
     const html = await S.renderSitio(sv, { previa });
     const url = `${S.urlPublica(sv, { previa })}aviso-de-privacidad`;
-    return c.html(paginaAviso(html, e?.brief || {}, { base: S.rutaBase(sv, { previa }), url, medicion: previa ? null : sv.medicion }), 200, { 'cache-control': 'no-cache', ...(previa ? { 'x-robots-tag': 'noindex' } : {}) });
+    let pag = paginaAviso(html, e?.brief || {}, { base: S.rutaBase(sv, { previa }), url, medicion: previa ? null : sv.medicion });
+    if (PP.plantillaDe(sv)) pag = PP.anclasAPortada(pag, S.rutaBase(sv, { previa }));
+    return c.html(pag, 200, { 'cache-control': 'no-cache', ...(previa ? { 'x-robots-tag': 'noindex' } : {}) });
   } catch (x) {
     console.error('[aviso]', sv.id, x);
     return c.redirect(S.rutaBase(sv, { previa }) || '/', 302);
@@ -362,7 +367,9 @@ async function servirLegal(c, sv, pagina, { previa }) {
       const blog = await import('./blog.js').then((B) => B.listarEntradas(sv.id)).catch(() => []);
       cuerpo = L.mapaDelSitio(brief, { html, base, propiedades, blog });
     }
-    return c.html(L.paginaLegal(html, brief, { titulo, descripcion, cuerpo, base, url }), 200, { 'cache-control': 'no-cache', ...(previa ? { 'x-robots-tag': 'noindex' } : {}) });
+    let pag = L.paginaLegal(html, brief, { titulo, descripcion, cuerpo, base, url });
+    if (PP.plantillaDe(sv)) pag = PP.anclasAPortada(pag, base);
+    return c.html(pag, 200, { 'cache-control': 'no-cache', ...(previa ? { 'x-robots-tag': 'noindex' } : {}) });
   } catch (x) {
     console.error('[legal]', sv.id, pagina, x);
     return c.redirect(S.rutaBase(sv, { previa }) || '/', 302);
@@ -425,12 +432,18 @@ async function modoVivo(c, reg, next, host) {
       ...(await import('./blog.js').then((B) => B.listarEntradas(sv.id).then((l) => B.urlsSitemap(l, `https://${host}/`))).catch(() => []))];
     return c.body(`<?xml version="1.0" encoding="UTF-8"?><urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">${urls.join('')}</urlset>`, 200, { 'content-type': 'application/xml' });
   }
-  if (ruta.startsWith('/chat/archivos/') || ruta.startsWith('/files/')) return next();
+  if (ruta.startsWith('/chat/archivos/') || ruta.startsWith('/files/') || ruta.startsWith('/pp/')) return next();
   return c.redirect('/', 302);
 }
 
 export function registerPanelRoutes(app, wrap) {
   registrarModo('vivo', modoVivo);
+  // Fotos de las plantillas propias (src/plantillas/<nombre>/), en la API y en el dominio del cliente.
+  app.get('/pp/:nombre/:archivo', async (c) => {
+    const a = PP.archivoPlantilla(c.req.param('nombre'), c.req.param('archivo'));
+    if (!a) return c.text('No encontrado', 404);
+    return c.body(a.cuerpo, 200, { 'content-type': a.tipo, 'cache-control': 'public, max-age=86400' });
+  });
   const auth = (c) => { if (!igual(c.req.header('x-api-key'), config.entrevistaApiKey)) throw new HttpError(401, 'X-API-Key inválida'); };
 
   // Vista previa y panel en el host de la API.

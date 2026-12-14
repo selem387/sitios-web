@@ -174,10 +174,16 @@ function tarjeta(p, base) {
 /** Sección "Propiedades" para la página de inicio. */
 export function seccionPropiedades(props, { base = '', titulo = 'Propiedades' } = {}) {
   if (!props.length) return '';
+  return `<section class="sec props" id="propiedades"><div class="wrap"><h2>${esc(titulo)}</h2>${rejillaPropiedades(props, { base })}</div></section>`;
+}
+
+/** Filtros + rejilla de tarjetas (con su CSS y su script), para meterla en cualquier sección con id="propiedades". */
+export function rejillaPropiedades(props, { base = '' } = {}) {
+  if (!props.length) return '';
   const ops = [...new Set(props.map((p) => p.datos.operacion))];
   const filtros = ops.length > 1 ? `<div class="filtros" role="group" aria-label="Filtrar por operación"><button type="button" aria-pressed="true" data-f="">Todas</button>${ops.map((o) => `<button type="button" aria-pressed="false" data-f="${esc(o)}">${esc(OPERACIONES[o])}</button>`).join('')}</div>` : '';
   const js = ops.length > 1 ? `<script>(function(){var s=document.getElementById('propiedades');s.querySelectorAll('.filtros button').forEach(function(b){b.onclick=function(){var f=b.getAttribute('data-f');s.querySelectorAll('.filtros button').forEach(function(x){x.setAttribute('aria-pressed',x===b)});s.querySelectorAll('.prop').forEach(function(c){c.hidden=!!f&&c.getAttribute('data-op')!==f&&c.getAttribute('data-op')!=='venta_renta'})}})})();</script>` : '';
-  return `<style>${CSS}</style><section class="sec props" id="propiedades"><div class="wrap"><h2>${esc(titulo)}</h2>${filtros}<div class="rejilla">${props.map((p) => tarjeta(p, base)).join('')}</div></div></section>${js}`;
+  return `<style>${CSS}</style>${filtros}<div class="rejilla">${props.map((p) => tarjeta(p, base)).join('')}</div>${js}`;
 }
 
 function parrafos(t) { return String(t || '').split(/\n\s*\n/).map((x) => x.trim()).filter(Boolean).map((x) => `<p>${esc(x).replace(/\n/g, '<br>')}</p>`).join(''); }
