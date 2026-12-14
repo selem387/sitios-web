@@ -42,3 +42,11 @@ test('sinLugaresEnMenu quita el renglón del lugar y deja los platillos', async 
   assert.match(r.html, /Hamburguesa doble/);
   assert.match(r.html, /<img alt="Restaurante La Burg al aire libre">/);
 });
+
+import { soloEjemploAProposito } from '../src/prospectos/revision_auto.js';
+test('el ejemplo a propósito no cuenta como roto, salvo que además se corte o se tape', () => {
+  assert.equal(soloEjemploAProposito("Sección MENÚ con texto 'Ejemplo ilustrativo: aquí va la descripción…' visible en móvil"), true);
+  assert.equal(soloEjemploAProposito('Aquí va una foto de tu platillo'), true);
+  assert.equal(soloEjemploAProposito('BEBIDA DE TEMPORADA - EJEMPLO ILUSTRATIVO (sobreimpreso en negro, parcialmente visible)'), false);
+  assert.equal(soloEjemploAProposito("Logo deformado en todas las vistas"), false);
+});

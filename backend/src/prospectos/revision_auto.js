@@ -73,11 +73,21 @@ const ESQUEMA = {
 // El texto de relleno se busca igual al generar (revision_visual.js) y aquí.
 export { textoVisible, buscarRelleno };
 
+/* La IA a veces marca como roto el ejemplo o el relleno que el generador pone a propósito cuando falta el dato, aunque el
+   prompt dice que no es falla (reglas de Sebastián: los datos que faltan no hacen fallar; mejor un relleno que quitar la
+   sección). Esas observaciones no cuentan, salvo que además digan que algo se corta, se tapa o no se lee. */
+const EJEMPLO_A_PROPOSITO = /ejemplo ilustrativo|imagen ilustrativa|aqu[íi] va (la|una) (foto|descripci[óo]n)/i;
+const ADEMAS_ROTO = /cortad|recortad|parcialmente|se tapa|tapad|encima de|encimad|ilegible|no se lee|desborda|se sale|deformad|pixel/i;
+export function soloEjemploAProposito(texto) {
+  const t = String(texto || '');
+  return EJEMPLO_A_PROPOSITO.test(t) && !ADEMAS_ROTO.test(t);
+}
+
 /** Veredicto de una propuesta a partir de lo medido y de la IA. */
 export function veredictoOpcion({ tecnicas = [], relleno = [], ia = null }) {
   const reglas = ia?.reglas || {};
-  const fallas = REGLAS.filter(([k]) => reglas[k]?.estado === 'falla').map(([k]) => `${k.replace('_', ' ')}: ${reglas[k].motivo || 'no cumple'}`);
-  const motivos = [...tecnicas, ...relleno, ...[].concat(ia?.roto || []).filter(Boolean).map((x) => `roto: ${x}`), ...fallas];
+  const fallas = REGLAS.filter(([k]) => reglas[k]?.estado === 'falla' && !soloEjemploAProposito(reglas[k].motivo)).map(([k]) => `${k.replace('_', ' ')}: ${reglas[k].motivo || 'no cumple'}`);
+  const motivos = [...tecnicas, ...relleno, ...[].concat(ia?.roto || []).filter(Boolean).filter((x) => !soloEjemploAProposito(x)).map((x) => `roto: ${x}`), ...fallas];
   return { ok: Boolean(ia) && !motivos.length, motivos: ia ? motivos : [...motivos, 'no se pudo revisar con IA'] };
 }
 

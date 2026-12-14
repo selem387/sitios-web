@@ -41,7 +41,8 @@ export async function agregarPropuestas(n, deps = {}) {
   const lugar = MAX_OPCIONES - usadas.length;
   if (lugar <= 0) return { antes: usadas.length, agregadas: [], rechazadas: [], motivo: 'ya tiene 12' };
   const mat = await procesar(e.id, e.brief, { aceptarLoQueHay: true });
-  const m = await mostrar(e, e.brief, mat, { excluir: usadas });
+  // Para un prospecto basta 1 diseño sin defectos medibles (al chat de un cliente se le mandan mínimo 2); cada uno se revisa abajo.
+  const m = await mostrar(e, e.brief, mat, { excluir: usadas, minimoLimpias: 1 });
   const tokenNuevo = m.propuestas.token;
   const nuevas = (m.propuestas.opciones || []).filter((o) => !usadas.includes(o.letra));
   console.log(`[mas propuestas] ${n.folio}: el generador entregó ${(m.propuestas.opciones || []).map((o) => o.letra).join(',') || 'ninguna'} (ya tenía ${usadas.join(',')})`);
@@ -117,8 +118,9 @@ export async function masPropuestasUnaVez({ clave = 'mas_propuestas_14dic', foli
       const rev0 = await RA.revisarProspecto(n, { reusar: true }).catch(() => null);
       const antes = buenasVisibles(n, rev0).length;
       if (antes >= RA.minimoOpciones()) { console.log(`[mas propuestas] ${n.folio} ${n.nombre}: ya tiene ${antes} buenas visibles`); break; }
-      const r = await agregarPropuestas(n).catch((err) => { console.error('[mas propuestas]', n.folio, err.message); return null; });
-      if (!r) break;
+      let r = await agregarPropuestas(n).catch((err) => { console.error('[mas propuestas]', n.folio, err.message); return null; });
+      // Sin diseños nuevos igual se vuelven a revisar y a corregir las que ya tiene.
+      if (!r) { if (!corregir) break; r = { agregadas: [], rechazadas: [] }; }
       n = await pdb.porId(n.id);
       const rev = await RA.revisarProspecto(n, { reusar: false }).catch((err) => { console.error('[mas propuestas] revisar', n.folio, err.message); return null; });
       let buenas = buenasVisibles(n, rev);
@@ -139,6 +141,10 @@ export async function masPropuestasUnaVez({ clave = 'mas_propuestas_14dic', foli
 export function masPropuestasV2UnaVez() { return masPropuestasUnaVez({ clave: 'mas_propuestas_14dic_v2', folios: ['9x8juq', '2ww53h', 'wykczb'], corregir: true }); }
 
 // Tercera vuelta (14-dic-2026), solo Pizza & Corre: otro despliegue cortó la segunda antes de llegar a ella.
+// Cuarta vuelta, solo Pizza & Corre: el generador retenía los diseños nuevos (pedía 2 limpios) y la revisión contaba el
+// ejemplo a propósito como roto.
+export function masPropuestasV4UnaVez() { return masPropuestasUnaVez({ clave: 'mas_propuestas_14dic_v4', folios: ['2ww53h'], corregir: true, marcarAlFinal: true }); }
+
 export function masPropuestasV3UnaVez() { return masPropuestasUnaVez({ clave: 'mas_propuestas_14dic_v3', folios: ['2ww53h'], corregir: true, marcarAlFinal: true }); }
 
 /** Banda de la plantilla Estrellas sin promoción: el título repetía el texto del botón ("Ordena ahora" dos veces). */

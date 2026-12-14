@@ -219,7 +219,7 @@ async function prepararUna(e, brief, mat, mapa, url, { reconstruir = reconstruir
   }
 }
 
-export async function mostrar(e, brief, mat, { ronda = 0, excluir = [] } = {}) {
+export async function mostrar(e, brief, mat, { ronda = 0, excluir = [], minimoLimpias = 2 } = {}) {
   // Etapa 2: propuestas desde cero con el mapa de su giro de hoy; se guarda en la propuesta y los cambios lo reutilizan.
   // excluir: letras que ya vio y rechazó ("ninguna"): las nuevas son otros diseños, no los mismos con otros colores.
   let mapa = resolverMapa(brief, 'nuevo');
@@ -259,7 +259,7 @@ export async function mostrar(e, brief, mat, { ronda = 0, excluir = [] } = {}) {
     if (limpias.length >= Math.min(6, opciones.length) || (limpias.length >= 4 && intento >= 1 && Date.now() - t0 > 5 * 60000)) break;
   }
   const { r, limpias } = mejor;
-  if (limpias.length < 2) {
+  if (limpias.length < Math.max(1, minimoLimpias)) {
     if (e?.id) await db.evento(e.id, 'opciones_retenidas', { token: r.token, sin_defectos: limpias.map((o) => o.letra), intentos: INTENTOS }).catch(() => {});
     const err = new Error(`Opciones retenidas: solo ${limpias.length} sin defectos medibles tras ${INTENTOS} intentos`);
     err.code = 'OPCIONES_RETENIDAS';
