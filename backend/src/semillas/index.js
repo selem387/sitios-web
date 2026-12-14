@@ -1,0 +1,75 @@
+// Sitios sembrados desde el repo (14-dic-2026): migra al creador la página de un cliente que ya existía en otro lado
+// (p. ej. Lovable), sin entrevista por chat. Cada carpeta de src/semillas/ trae semilla.json (brief, fotos y estilos a
+// elegir) y sus fotos. Corre al arrancar, en segundo plano y una sola vez por carpeta: si su sitio en vivo ya existe, no
+// hace nada. No le manda nada a nadie (canal "semilla", sin callback ni correo).
+import fs from 'node:fs/promises';
+import path from 'node:path';
+import crypto from 'node:crypto';
+import { fileURLToPath } from 'node:url';
+import { config } from '../config.js';
+import * as db from '../entrevista/db.js';
+
+const DIR = path.dirname(fileURLToPath(import.meta.url));
+const MIME = { jpg: 'image/jpeg', jpeg: 'image/jpeg', png: 'image/png', webp: 'image/webp' };
+
+/** Letra a elegir: la primera opción cuyo estilo esté en la lista (en ese orden); si ninguna, la primera. */
+export function letraPorEstilo(opciones = [], estilos = []) {
+  for (const s of estilos) { const o = opciones.find((x) => x.estilo === s); if (o) return o.etiqueta || o.letra; }
+  return opciones[0]?.etiqueta || opciones[0]?.letra || null;
+}
+
+async function sembrar(carpeta) {
+  const s = JSON.parse(await fs.readFile(path.join(DIR, carpeta, 'semilla.json'), 'utf8'));
+  if (!s.usuario_id || !s.brief?.negocio?.nombre) throw new Error('semilla.json sin usuario_id o sin nombre');
+  const { porEntrevista } = await import('../panel/sitios.js');
+  let e = await db.ultima(s.usuario_id);
+  if (e && (await porEntrevista(e.id))) return null; // ya sembrada
+  if (!e) {
+    const id = crypto.randomUUID();
+    await db.crear({ id, usuario_id: s.usuario_id, canal: 'semilla', metadata: { origen: 'semilla', carpeta } });
+    await db.guardar(id, { brief: s.brief, estado: 'completada', nombre: s.brief.negocio.nombre, arquetipo_slug: s.brief.negocio.arquetipo || null });
+    e = await db.obtener(id);
+    await db.evento(id, 'semilla_creada', { carpeta });
+  }
+  // Fotos: se copian a las mismas rutas públicas que las del chat y quedan como material del cliente.
+  const ya = new Set((await db.assetsDe(e.id)).map((a) => a.clave));
+  const dirPub = path.join(config.dataDir, 'chat');
+  await fs.mkdir(dirPub, { recursive: true });
+  for (const [i, f] of (s.fotos || []).entries()) {
+    const clave = `semilla${i + 1}`;
+    if (ya.has(clave)) continue;
+    const ext = path.extname(f.archivo).slice(1).toLowerCase();
+    if (!MIME[ext]) continue;
+    const nombre = `${crypto.randomBytes(12).toString('base64url').replace(/_/g, '-')}.${ext === 'jpeg' ? 'jpg' : ext}`;
+    await fs.copyFile(path.join(DIR, carpeta, f.archivo), path.join(dirPub, nombre));
+    await db.insertarAsset(e.id, { clave, tipo: f.tipo || 'foto_otro', url: `${config.publicUrl}/chat/archivos/${nombre}`, mime: MIME[ext], nota: 'sembrada desde el repo', descripcion_ia: f.descripcion || null, calidad: 'buena', usar: true, origen: 'semilla' });
+  }
+  // Propuestas (sin mandarlas a nadie), elección por estilo y sitio en vivo.
+  const { rehacerComoApp, elegirYCrear } = await import('../panel/rehacer.js');
+  e = await db.obtener(e.id);
+  if (!e.brief?.marca?.propuestas?.opciones?.length) await rehacerComoApp(e.id, { enviar: false, reinterpretar: false });
+  e = await db.obtener(e.id);
+  const letra = letraPorEstilo(e.brief?.marca?.propuestas?.opciones, s.elegir || []);
+  if (!letra) throw new Error('no se generaron propuestas');
+  const r = await elegirYCrear(e.id, { elegido: letra });
+  const { q } = db;
+  if (s.slug) await q(`UPDATE sitios_vivos SET slug=$2 WHERE id=$1 AND NOT EXISTS (SELECT 1 FROM sitios_vivos WHERE slug=$2)`, [r.sitio_vivo_id, s.slug]).catch(() => {});
+  // Publicación automática encendida desde el inicio (solo actúa cuando el sitio quede ligado al publicador).
+  const AP = await import('../panel/auto_publicar.js');
+  const sv = (await q(`SELECT * FROM sitios_vivos WHERE id=$1`, [r.sitio_vivo_id])).rows[0];
+  await AP.ponerAuto(sv, true).catch((x) => console.error('[semillas] auto', x.message));
+  await db.evento(e.id, 'semilla_sitio_vivo', { carpeta, letra, sitio_vivo_id: sv.id, slug: sv.slug });
+  return { carpeta, letra, sitio_vivo_id: sv.id, slug: sv.slug };
+}
+
+export async function sembrarTodo() {
+  const carpetas = (await fs.readdir(DIR, { withFileTypes: true }).catch(() => [])).filter((d) => d.isDirectory()).map((d) => d.name);
+  for (const c of carpetas) {
+    try {
+      const r = await sembrar(c);
+      if (r) console.log('[semillas] sitio en vivo', JSON.stringify(r));
+    } catch (err) { console.error('[semillas]', c, err.message); }
+  }
+}
+
+export function iniciarSemillas() { setTimeout(() => { sembrarTodo().catch((x) => console.error('[semillas]', x.message)); }, 90_000); }
