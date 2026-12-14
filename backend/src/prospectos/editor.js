@@ -73,7 +73,9 @@ export async function aplicarPedido(n, i, texto, { correo = null, canal = 'edito
   const archivo = archivoDe(n, i);
   const antes = await fs.readFile(archivo, 'utf8');
   // La versión que le mandamos al negocio, antes de su primer cambio (para "Regresar a la original").
-  if (canal === 'negocio') await fs.access(`${archivo}.negocio`).catch(() => fs.writeFile(`${archivo}.negocio`, antes));
+  // También en la prueba del equipo (?eq=1), que usa la misma pantalla: sin esto "Regresar a la original" decía
+  // "sigue como te la mandamos" y no deshacía la prueba (14-dic-2026).
+  if (canal === 'negocio' || canal === 'prueba') await fs.access(`${archivo}.negocio`).catch(() => fs.writeFile(`${archivo}.negocio`, antes));
   const { editarHtml } = await import('./agente_operadora.js');
   const ed = editar || editarHtml;
   const liga = () => url || urlVista(n, i);

@@ -97,3 +97,22 @@ test('sembrarReglaSlider deja la regla del slider como propuesta sin duplicarla'
   assert.equal(ins.params[0], REGLA_SLIDER.clave);
   assert.match(REGLA_SLIDER.regla, /object-fit: cover/);
 });
+
+test('aplicarPedido en la prueba del equipo guarda la original y "Regresar a la original" la devuelve', async () => {
+  const fs = await import('node:fs/promises');
+  const os = await import('node:os');
+  const path = await import('node:path');
+  const { aplicarPedido, archivoDe, original } = await import('../src/prospectos/editor.js');
+  const dir = await fs.mkdtemp(path.join(os.tmpdir(), 'ed-'));
+  const n = { folio: 'abc125', token: path.relative((await import('../src/generador/propuestas_html.js')).DIR_PROPUESTAS, dir), opciones: [{ letra: 'A' }], letras: ['A'] };
+  const archivo = archivoDe(n, 1);
+  await fs.mkdir(path.dirname(archivo), { recursive: true });
+  const base = '<html><head></head><body>hola</body></html>';
+  await fs.writeFile(archivo, base);
+  const editar = async (a) => { await fs.writeFile(a, '<html><head></head><body>adios</body></html>'); return { ok: true, resumen: 'cambié' }; };
+  const r = await aplicarPedido(n, 1, 'cambia hola', { canal: 'prueba', editar, captura: async () => 'u', pedir: async () => ({ data: { se_ve: 'si' } }), registrar: async () => {}, url: 'https://ejemplo/p' });
+  assert.equal(r.ok, true);
+  const o = await original(n, 1);
+  assert.equal(o.ok, true);
+  assert.equal(await fs.readFile(archivo, 'utf8'), base);
+});
