@@ -188,3 +188,51 @@ export async function repetidasUnaVez({ clave = 'conteo_fotos_repetidas_14dic' }
   console.log(`[repetidas] resumen ${JSON.stringify(t)}`);
   console.log(`[repetidas] con la operadora: ${operadora.join(' | ') || 'ninguno'}`);
 }
+
+// Limpieza de fotos repetidas (14-dic-2026, Sebastián: "Si" a quitar las copias de las 10 propuestas que las tienen).
+// Una sola vez: a cada propuesta (visible u oculta) que rompe la regla le quita las copias con el mismo limpiador del
+// generador, encima del archivo actual, así que los cambios de la operadora se conservan. Respaldo en .conrepetidas.
+// Luego vuelve a revisar los negocios tocados y deja en el log cuántas buenas tiene cada uno. A nadie se le escribe.
+export async function limpiarRepetidasUnaVez({ clave = 'limpiar_fotos_repetidas_14dic' } = {}) {
+  if (!pdb.activo()) return;
+  if ((await pdb.q(`SELECT 1 FROM prospeccion.config WHERE clave = $1`, [clave])).rows.length) return;
+  await pdb.q(`INSERT INTO prospeccion.config (clave, valor) VALUES ($1, $2) ON CONFLICT DO NOTHING`, [clave, new Date().toISOString()]);
+  const { DIR_PROPUESTAS } = await import('../generador/propuestas_html.js');
+  const { revisarRepetidas, sinRepetidas } = await import('../generador/imagenes_repetidas.js');
+  const { letraDe } = await import('./rutas.js');
+  const negocios = (await pdb.q(`SELECT * FROM prospeccion.negocios WHERE token IS NOT NULL AND jsonb_array_length(COALESCE(opciones, '[]'::jsonb)) > 0 ORDER BY id`)).rows;
+  const tocados = [];
+  let limpias = 0, quedan = 0;
+  for (const n of negocios) {
+    const logos = [n.logo_url].filter(Boolean);
+    const cambiadas = [];
+    for (let i = 1; i <= n.opciones.length; i++) {
+      const archivo = path.join(DIR_PROPUESTAS, n.token, `${letraDe(n, i)}.html`);
+      const html = await fs.readFile(archivo, 'utf8').catch(() => null);
+      if (!html || !(await revisarRepetidas(html, { logos })).length) continue;
+      const r = sinRepetidas(html, { logos });
+      if (r.html === html) { quedan++; console.log(`[repetidas] ${n.folio} propuesta ${i}: el limpiador no cambió nada`); continue; }
+      const resp = `${archivo}.conrepetidas`;
+      await fs.access(resp).catch(() => fs.writeFile(resp, html, 'utf8'));
+      await fs.writeFile(archivo, r.html, 'utf8');
+      const despues = await revisarRepetidas(r.html, { logos });
+      if (despues.length) { quedan++; console.log(`[repetidas] ${n.folio} propuesta ${i}: todavía ${despues.join(' | ')}`); } else limpias++;
+      cambiadas.push(i);
+      console.log(`[repetidas] ${n.folio} ${n.nombre} propuesta ${i}: quité ${r.quitadas ?? '?'} copias`);
+    }
+    if (cambiadas.length) tocados.push({ n, cambiadas });
+  }
+  console.log(`[repetidas] limpieza: ${limpias} limpias, ${quedan} con repetidas todavía, ${tocados.length} negocios tocados`);
+  const RA = await import('./revision_auto.js');
+  const bajo = [];
+  for (const { n, cambiadas } of tocados) {
+    const fresco = await pdb.porId(n.id);
+    const rev = await RA.revisarProspecto(fresco, { reusar: false }).catch((err) => { console.error('[repetidas] revisar', n.folio, err.message); return null; });
+    if (!rev) continue;
+    const ops = Array.isArray(rev.opciones) ? rev.opciones : [];
+    const malas = ops.filter((o) => !o.ok).map((o) => `${o.numero}: ${(o.motivos || []).slice(0, 2).join('; ')}`);
+    console.log(`[repetidas] revisión ${n.folio} ${n.nombre} (limpié ${cambiadas.join(',')}): ${rev.veredicto} ${rev.buenas}/${rev.total}${fresco.revision_estado ? ` · ${fresco.revision_estado}` : ''}${malas.length ? ` · malas ${malas.join(' | ')}` : ''}`);
+    if (rev.buenas < RA.minimoOpciones()) bajo.push(`${n.folio} ${n.nombre} ${rev.buenas}/${rev.total}`);
+  }
+  console.log(`[repetidas] bajo el mínimo: ${bajo.join(' | ') || 'ninguno'}`);
+}
