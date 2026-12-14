@@ -23,7 +23,14 @@ async function sembrar(carpeta) {
   if (!s.usuario_id || !s.brief?.negocio?.nombre) throw new Error('semilla.json sin usuario_id o sin nombre');
   const { porEntrevista } = await import('../panel/sitios.js');
   let e = await db.ultima(s.usuario_id);
-  if (e) { const ya = await porEntrevista(e.id); if (ya) return s.dominio ? conectarDominio(ya, e, s.dominio) : null; } // ya sembrada
+  if (e) { // ya sembrada: solo se aplican la página propia y el dominio si cambiaron
+    const ya = await porEntrevista(e.id);
+    if (ya) {
+      const pp = await aplicarPlantilla(ya, e, s.plantilla_propia);
+      const dom = s.dominio ? await conectarDominio(ya, e, s.dominio) : null;
+      return pp || dom ? { ...(pp ? { plantilla: pp } : {}), ...(dom ? { dominio: dom } : {}) } : null;
+    }
+  }
   if (!e) {
     const id = crypto.randomUUID();
     await db.crear({ id, usuario_id: s.usuario_id, canal: 'semilla', metadata: { origen: 'semilla', carpeta } });
@@ -59,8 +66,25 @@ async function sembrar(carpeta) {
   const sv = (await q(`SELECT * FROM sitios_vivos WHERE id=$1`, [r.sitio_vivo_id])).rows[0];
   await AP.ponerAuto(sv, true).catch((x) => console.error('[semillas] auto', x.message));
   await db.evento(e.id, 'semilla_sitio_vivo', { carpeta, letra, sitio_vivo_id: sv.id, slug: sv.slug });
+  await aplicarPlantilla(sv, e, s.plantilla_propia);
   const dom = s.dominio ? await conectarDominio(sv, e, s.dominio) : null;
   return { carpeta, letra, sitio_vivo_id: sv.id, slug: sv.slug, ...(dom ? { dominio: dom } : {}) };
+}
+
+/**
+ * Página propia (14-dic-2026): el sitio en vivo muestra la página exacta que el cliente ya tenía (src/plantillas/<nombre>/)
+ * con las propiedades del panel. Una sola vez por cambio; devuelve el nombre aplicado o null si ya estaba igual.
+ */
+export async function aplicarPlantilla(sv, e, nombre) {
+  const actual = sv.contenido?.plantilla_propia || null;
+  const nuevo = nombre || null;
+  if (actual === nuevo) return null;
+  const { q } = db;
+  await q(`UPDATE sitios_vivos SET contenido = CASE WHEN $2::text IS NULL THEN contenido - 'plantilla_propia' ELSE contenido || jsonb_build_object('plantilla_propia', $2::text) END, version=version+1, actualizado=now() WHERE id=$1`, [sv.id, nuevo]);
+  const { invalidar } = await import('../panel/sitios.js');
+  invalidar(sv.id);
+  await db.evento(e.id, 'semilla_plantilla', { sitio_vivo_id: sv.id, plantilla: nuevo });
+  return nuevo || 'ninguna';
 }
 
 export const normalizarDominio = (d) => String(d || '').toLowerCase().trim().replace(/^https?:\/\//, '').replace(/\/.*$/, '').replace(/^www\./, '');
@@ -90,7 +114,7 @@ export async function sembrarTodo() {
   for (const c of carpetas) {
     try {
       const r = await sembrar(c);
-      if (r) console.log(r.dominio && !r.letra ? '[semillas] dominio' : '[semillas] sitio en vivo', JSON.stringify(r));
+      if (r) console.log(r.letra ? '[semillas] sitio en vivo' : '[semillas] actualizado', JSON.stringify(r));
     } catch (err) { console.error('[semillas]', c, err.message); }
   }
 }

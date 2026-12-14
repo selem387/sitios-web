@@ -354,6 +354,17 @@ export async function renderSitio(sv, { previa = false, letra = null, sinTextos 
   if (otra) previa = true;
   const clave = `${sv.id}:${sv.version}:${previa ? 'p' : 's'}${otra ? `:${otra}` : ''}${sinTextos ? ':base' : ''}`;
   if (cache.has(clave)) return cache.get(clave);
+  // Página propia del cliente (14-dic-2026): su diseño exacto de antes + lo que administra el panel (propiedades).
+  { const PP = await import('./plantilla_propia.js'); const pp = otra ? null : PP.plantillaDe(sv);
+    if (pp) {
+      const P = await import('./propiedades.js');
+      const props = e0.brief?.negocio?.arquetipo === 'inmobiliaria' ? await P.listar(sv.id, { publicas: true }).catch(() => []) : [];
+      const ciudad = [e0.brief?.negocio?.ciudad || e0.brief?.contacto?.direccion?.ciudad, e0.brief?.contacto?.direccion?.estado].filter(Boolean).join(', ');
+      const html = await PP.renderPropia(pp, { props, rejilla: P.rejillaPropiedades(props, { base: rutaBase(sv, { previa }) }), medicion: sv.medicion, previa, ciudad });
+      for (const k of cache.keys()) if (k.startsWith(`${sv.id}:`) && !k.startsWith(`${sv.id}:${sv.version}:`)) cache.delete(k);
+      cache.set(clave, html);
+      return html;
+    } }
   const dz = otra ? { ...(sv.contenido?.disenos?.[otra] || {}), propuesta: otra } : (sv.contenido?.diseno || {});
   // Otra de sus 6 propuestas, si la pidió después por chat.
   const prop0 = e0.brief?.marca?.propuestas;
