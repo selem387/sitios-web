@@ -213,7 +213,7 @@ a:focus-visible,button:focus-visible,summary:focus-visible{outline:2px solid var
 .ca-h2,.ca-tmenu,.ca-tit h1,.ca-nav,.ca-tel,.ca-btn,.ca-pn,.ca-cats button,.ca-acord summary,.ca-desde,.ca-dato b,.ca-info{font-family:'Big Shoulders Display',sans-serif}
 /* barra */
 .ca-barra{position:fixed;top:0;left:0;right:0;z-index:40;display:flex;align-items:center;gap:32px;padding:18px clamp(16px,2.5vw,36px);transition:background .3s,padding .3s}
-.ca-barra.fija{background:rgba(14,12,10,.96);padding-top:10px;padding-bottom:10px;box-shadow:0 1px 0 rgba(255,255,255,.06)}
+.ca-barra.fija{background:var(--negro,#0e0c0a);padding-top:10px;padding-bottom:10px;box-shadow:0 1px 0 rgba(255,255,255,.06)}
 .ca-marca{display:flex;align-items:center;text-decoration:none;flex:0 0 auto}
 .ca-marca .ca-placa{font:400 14px/1 'Montserrat',sans-serif}
 .ca-mini{display:none;width:30px;height:30px;color:var(--oro)}.ca-mini svg{width:100%;height:100%}
