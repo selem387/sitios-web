@@ -207,3 +207,20 @@ export async function menuSinLugaresUnaVez({ clave = 'menu_sin_lugares_14dic' } 
     }
   }
 }
+
+// Diagnóstico de una vez (14-dic-2026): por qué el generador retiene los diseños nuevos de Pizza & Corre. Solo bitácora.
+export async function diagPizzaUnaVez({ clave = 'diag_pizza_14dic', folio = '2ww53h' } = {}) {
+  if (!pdb.activo()) return;
+  if ((await pdb.q(`SELECT 1 FROM prospeccion.config WHERE clave = $1`, [clave])).rows.length) return;
+  await pdb.q(`INSERT INTO prospeccion.config (clave, valor) VALUES ($1, $2) ON CONFLICT DO NOTHING`, [clave, new Date().toISOString()]);
+  const n = (await pdb.q(`SELECT id, entrevista_id FROM prospeccion.negocios WHERE folio = $1`, [folio])).rows[0];
+  if (!n?.entrevista_id) { console.log(`[diag pizza] sin entrevista`); return; }
+  const ev = (await edb.q(`SELECT tipo, datos, creado FROM eventos WHERE entrevista_id = $1 AND tipo IN ('revision_opciones','opciones_retenidas') ORDER BY id DESC LIMIT 4`, [n.entrevista_id]).catch((e) => ({ rows: [], e }))).rows;
+  for (const x of ev.reverse()) {
+    const d = typeof x.datos === 'string' ? JSON.parse(x.datos) : x.datos;
+    if (x.tipo === 'opciones_retenidas') { console.log(`[diag pizza] retenidas ${JSON.stringify(d).slice(0, 300)}`); continue; }
+    for (const r of d.revision || []) console.log(`[diag pizza] intento ${d.intento} ${r.letra} ok=${r.ok} medibles=${r.medibles}: ${JSON.stringify(r.problemas || []).slice(0, 700)}`);
+  }
+  const ra = (await pdb.q(`SELECT motivos FROM prospeccion.revision_auto WHERE negocio_id = $1 ORDER BY creado DESC LIMIT 1`, [n.id])).rows[0];
+  console.log(`[diag pizza] última revisión de sus 7: ${JSON.stringify(ra?.motivos || null).slice(0, 1500)}`);
+}
