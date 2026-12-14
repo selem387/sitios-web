@@ -19,7 +19,7 @@ const CSS = `[data-relleno-tarjeta] .tw-rt-foto{display:block;position:relative;
 const JS = `(function(){if(window.__twRT)return;window.__twRT=1;var CFG=window.__twRTcfg||{};
 var PRECIO=/(\\$\\s?\\d|\\d+\\s?(mxn|pesos)\\b)/i;
 function vis(el){var r=el.getBoundingClientRect();var cs=getComputedStyle(el);return r.width>0&&r.height>0&&cs.visibility!=='hidden'&&cs.display!=='none'}
-function tieneFoto(el){if(el.querySelector('img,picture,video'))return true;var all=[el].concat([].slice.call(el.querySelectorAll('*')));
+function tieneFoto(el){if(el.matches('img,picture,video,[data-relleno-foto]')||el.querySelector('img,picture,video,[data-relleno-foto]'))return true;var all=[el].concat([].slice.call(el.querySelectorAll('*')));
  for(var i=0;i<all.length&&i<40;i++){var b=getComputedStyle(all[i]).backgroundImage;if(b&&b!=='none'&&/url\\(/.test(b))return true}return false}
 function texto(el){return (el.innerText||'').replace(/\\s+/g,' ').trim()}
 function contexto(g){var s=g.closest('section,[id]')||g.parentElement;var h=s&&s.querySelector('h1,h2,h3');return ((s&&s.id)||'')+' '+((s&&s.className&&s.className.baseVal===undefined?s.className:'')||'')+' '+(h?texto(h):'')}
@@ -38,7 +38,7 @@ function cuadricula(g){var cs=getComputedStyle(g);var grid=/grid/.test(cs.displa
  var anchos=kids.map(function(k){return k.getBoundingClientRect().width}),altos=kids.map(function(k){return k.getBoundingClientRect().height});
  var w=Math.max.apply(null,anchos);if(w<90||Math.min.apply(null,altos)<80)return null;
  if(Math.min.apply(null,anchos)<w*.75)return null;
- var conFoto=0;for(var i=0;i<kids.length;i++){if(texto(kids[i]).length<2)return null;if(tieneFoto(kids[i]))conFoto++}if(conFoto*2<kids.length)return null;
+ var conFoto=0,sinTxt=0;for(var i=0;i<kids.length;i++){if(texto(kids[i]).length<2)sinTxt++;if(tieneFoto(kids[i]))conFoto++}if(sinTxt?(sinTxt<kids.length||conFoto<kids.length):conFoto*2<kids.length)return null;
  var gap=parseFloat(grid?cs.columnGap:cs.columnGap)||0;if(isNaN(gap))gap=0;
  var W=g.clientWidth-(parseFloat(cs.paddingLeft)||0)-(parseFloat(cs.paddingRight)||0);
  var cols=grid?cs.gridTemplateColumns.split(/\\s+(?![^(]*\\))/).filter(Boolean).length:Math.floor((W+gap+1)/(w+gap));
