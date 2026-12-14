@@ -1,0 +1,45 @@
+// Diagnóstico de una vez (14-dic-2026, pedido de Sebastián): las propuestas nuevas de Café La Habana salieron con logo
+// pero sin fotos. Registra en el log sus fotos (assets), qué entrega procesarMateriales y qué imágenes trae cada HTML.
+import fs from 'node:fs/promises';
+import path from 'node:path';
+import * as edb from '../entrevista/db.js';
+import * as pdb from './db.js';
+
+const base = (u) => String(u || '').split('?')[0].split('/').pop();
+
+export async function diagFotosUnaVez(folio = 'wykczb', clave = 'diag_fotos_habana_14dic') {
+  if (!pdb.activo()) return;
+  if ((await pdb.q(`SELECT 1 FROM prospeccion.config WHERE clave = $1`, [clave])).rows.length) return;
+  await pdb.q(`INSERT INTO prospeccion.config (clave, valor) VALUES ($1, $2) ON CONFLICT DO NOTHING`, [clave, new Date().toISOString()]);
+  const L = (t) => console.log(`[diag fotos] ${folio} ${t}`);
+  const n = (await pdb.q(`SELECT * FROM prospeccion.negocios WHERE folio = $1`, [folio])).rows[0];
+  if (!n) return L('no está');
+  L(`token=${n.token} estado=${n.revision_estado} regenerado=${n.regenerado_en} redes=${n.redes_estado} redes_en=${n.redes_en} logo_url=${n.logo_url ? 'sí' : 'no'} opciones=${(n.opciones || []).map((o) => o.letra).join(',')} ocultas=${JSON.stringify(n.ocultas)} auto=${JSON.stringify(n.revision_auto ? { v: n.revision_auto.veredicto, b: n.revision_auto.buenas, t: n.revision_auto.total } : null)}`);
+  const e = n.entrevista_id ? await edb.obtener(n.entrevista_id).catch(() => null) : null;
+  if (!e) return L('sin entrevista');
+  const assets = await edb.assetsDe(e.id);
+  L(`assets ${assets.length}, usar ${assets.filter((a) => a.usar).length}`);
+  for (const a of assets) L(`asset ${a.id} ${a.clave} tipo=${a.tipo} origen=${a.origen || '-'} usar=${a.usar} ia=${a.analisis?.tipo || '-'} cal=${a.analisis?.calidad || a.calidad || '-'} cap=${a.analisis?.es_captura ? 1 : 0} ver=${a.analisis?.version || '-'} url=${base(a.url)} cont=${base(a.analisis?.contenido?.url)} nota=${String(a.nota || '').slice(0, 60)}`);
+  try {
+    const { procesarMateriales } = await import('../generador/materiales.js');
+    const m = await procesarMateriales(e.id, e.brief || {}, { aceptarLoQueHay: true });
+    L(`materiales logo=${base(m.logo?.url)} hero=${base(m.hero?.url)} trabajos=${m.trabajos.length} local=${m.local.length} fotos=${m.fotos.length} otras=${m.otras.length} promos=${m.promociones.length} logos_extra=${m.logos_extra.length} duplicadas=${(m.duplicadas || []).length} avisos=${JSON.stringify(m.avisos).slice(0, 300)}`);
+  } catch (err) { L(`materiales error ${err.message}`); }
+  const p = e.brief?.marca?.propuestas;
+  L(`brief token=${p?.token} opciones=${(p?.opciones || []).map((o) => o.letra).join(',')} fotos=${JSON.stringify(e.brief?.fotos || {}).slice(0, 200)}`);
+  const conocidas = new Map();
+  for (const a of assets) { conocidas.set(base(a.url), a.clave); if (a.analisis?.contenido?.url) conocidas.set(base(a.analisis.contenido.url), a.clave); if (a.analisis?.sin_fondo?.url) conocidas.set(base(a.analisis.sin_fondo.url), a.clave); }
+  const { DIR_PROPUESTAS } = await import('../generador/propuestas_html.js');
+  for (const [i, o] of (n.opciones || []).entries()) {
+    const f = path.join(DIR_PROPUESTAS, n.token, `${o.letra}.html`);
+    const html = await fs.readFile(f, 'utf8').catch(() => null);
+    if (!html) { L(`propuesta ${i + 1} (${o.letra}) sin archivo`); continue; }
+    const st = await fs.stat(f).catch(() => null);
+    const urls = [...html.matchAll(/(?:src|data-src|href)=["']([^"']+\.(?:jpe?g|png|webp|avif)(?:\?[^"']*)?)["']|url\(\s*["']?([^"')]+\.(?:jpe?g|png|webp|avif)[^"')]*)["']?\s*\)/gi)].map((x) => x[1] || x[2]);
+    const unicas = [...new Set(urls.map(base))];
+    const deAssets = unicas.filter((u) => conocidas.has(u)).map((u) => conocidas.get(u));
+    L(`propuesta ${i + 1} (${o.letra}) ${st?.mtime?.toISOString?.() || ''} img=${(html.match(/<img\b/gi) || []).length} imagenes=${unicas.length} de_assets=${deAssets.join(',') || 'ninguna'} otras=${unicas.filter((u) => !conocidas.has(u)).slice(0, 8).join(',')}`);
+  }
+  const ev = (await edb.q(`SELECT tipo, datos, creado FROM eventos WHERE entrevista_id = $1 AND tipo IN ('revision_opciones','prospecto_construido','opciones_retenidas') ORDER BY id DESC LIMIT 6`, [e.id]).catch(() => ({ rows: [] }))).rows;
+  for (const x of ev.reverse()) L(`evento ${x.creado?.toISOString?.() || x.creado} ${x.tipo} ${JSON.stringify(x.datos).slice(0, 400)}`);
+}
