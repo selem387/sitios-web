@@ -32,9 +32,11 @@ export function celularDe(n) {
   return d.length === 10 ? `52${d}` : null;
 }
 
-/** Texto aprobado de la plantilla de Meta (11-dic-2026). */
+/** Texto del WhatsApp para el negocio, en palabras de Sebastián (14-dic-2026), firmado con el sitio de Intiviso.
+ *  `operadora` se queda por compatibilidad; el texto ya no la nombra. */
+export const FIRMA_INTIVISO = 'https://intiviso.com';
 export function textoWhatsApp(n, operadora, liga = ligaPropuestas(n)) {
-  return `Hola, equipo de *${n.nombre}* 👋\nSoy ${operadora}, de Intiviso. Armamos algunas propuestas de página web para su negocio con sus fotos de Google y sus redes, y nos encantaría saber su opinión:\n${liga}\n¿Qué les parecen? ¿Hay alguna que les guste?`;
+  return `Hola, equipo de *${n.nombre}*,\nVimos que no tienen página web, donde los pueda encontrar la IA y Google. Hicimos propuestas de página web para su negocio, con sus fotos de Google y sus redes, y nos encantaría saber su opinión.\n${liga}\n\nIntiviso\n${FIRMA_INTIVISO}`;
 }
 
 let listo = false;

@@ -11,12 +11,12 @@ import { letraDe, visibles, ocultas, numeroWa } from '../src/prospectos/rutas.js
 const n = { folio: 'ab12cd', nombre: 'La Trankera', celular: '999 123 4567', telefono: null, resenas: 812, rating: 4.6, giro: 'restaurante', tipo: 'Restaurante',
   opciones: [{ letra: 'A', nombre: 'Uno' }, { letra: 'P', nombre: 'Dos' }, { letra: 'AG', nombre: 'Estrellas' }], redes: { instagram: { usuario: 'latrankera', seguidores: 1200 } } };
 
-test('el WhatsApp sigue la plantilla aprobada con nombre de la operadora y una sola liga', () => {
+test('el WhatsApp usa el texto de Sebastián, una liga de propuestas y firma con intiviso.com', () => {
   const t = textoWhatsApp(n, 'Jessica');
-  assert.match(t, /^Hola, equipo de \*La Trankera\* 👋\nSoy Jessica, de Intiviso\./);
+  assert.match(t, /^Hola, equipo de \*La Trankera\*,\nVimos que no tienen página web, donde los pueda encontrar la IA y Google\./);
   assert.ok(t.includes(ligaPropuestas(n)));
-  assert.equal((t.match(/https?:\/\//g) || []).length, 1);
-  assert.match(t, /¿Qué les parecen\? ¿Hay alguna que les guste\?$/);
+  assert.equal((t.match(/https?:\/\//g) || []).length, 2);
+  assert.match(t, /\n\nIntiviso\nhttps:\/\/intiviso\.com$/);
 });
 
 test('celular a 52 + 10 dígitos y nombre de la operadora por correo', () => {
