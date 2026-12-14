@@ -425,7 +425,7 @@ export function registerProspectosRoutes(app) {
   // Logo de Café La Habana y reenvío a Jessica (13-dic-2026), un minuto después de arrancar para que ya se sirvan las propuestas.
   if (process.env.NODE_ENV !== 'test') setTimeout(() => import('./logo_propuestas.js').then((m) => m.logoWykczbUnaVez().then(() => m.logoWykczbBarraUnaVez())).catch((e) => console.error('[logo] wykczb', e.message)), 60000);
   // Café Montejo solo con plantillas aprobadas (14-dic-2026, Sebastián): una vez, marcada al final.
-  if (process.env.NODE_ENV !== 'test') setTimeout(() => import('./rehacer_aprobadas.js').then((m) => m.rehacerMontejoUnaVez()).catch((e) => console.error('[aprobadas]', e.message)), 50000);
+  if (process.env.NODE_ENV !== 'test') setTimeout(() => import('./rehacer_aprobadas.js').then((m) => m.rehacerMontejoUnaVez().then(() => m.completarMontejoUnaVez())).catch((e) => console.error('[aprobadas]', e.message)), 50000);
   // Revisión por operadora (11-dic-2026): manda el correo del siguiente prospecto (o el primero).
   app.post('/prospectos/v1/operadora/siguiente', async (c) => {
     if (!llave(c)) return c.json({ error: 'no' }, 401);
