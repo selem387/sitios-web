@@ -219,7 +219,9 @@ async function prepararUna(e, brief, mat, mapa, url, { reconstruir = reconstruir
   }
 }
 
-export async function mostrar(e, brief, mat, { ronda = 0, excluir = [], minimoLimpias = 2 } = {}) {
+// solo (14-dic-2026, Café Montejo): letras que se piden aunque el negocio no tenga todo el material (p. ej. solo las
+// plantillas aprobadas del giro); lo que falte lleva el ejemplo ilustrativo de siempre.
+export async function mostrar(e, brief, mat, { ronda = 0, excluir = [], minimoLimpias = 2, solo = null } = {}) {
   // Etapa 2: propuestas desde cero con el mapa de su giro de hoy; se guarda en la propuesta y los cambios lo reutilizan.
   // excluir: letras que ya vio y rechazó ("ninguna"): las nuevas son otros diseños, no los mismos con otros colores.
   let mapa = resolverMapa(brief, 'nuevo');
@@ -247,7 +249,7 @@ export async function mostrar(e, brief, mat, { ronda = 0, excluir = [], minimoLi
     // Las que salieron con defectos medibles en el intento anterior se cambian por la siguiente de la lista del giro
     // (antes se mandaban menos de 6: a Intiviso Lab le llegaron 4 porque la R y la F no pasaron la revisión).
     const mapaIntento = defectuosas.size && !esLegado(mapa) ? { ...mapa, excluir: [...new Set([...(mapa.excluir || []), ...defectuosas])] } : mapa;
-    const r = await crearPropuestasHTML(brief, mat, textos, { ronda: ronda + intento, mapa: mapaIntento, desdeCero: true });
+    const r = await crearPropuestasHTML(brief, mat, textos, { ronda: ronda + intento, mapa: mapaIntento, desdeCero: true, solo });
     const opciones = r.opciones.map(aOpcion);
     const rev = await revisarYCorregir(opciones, { referencia: (brief.marca?.referencias_sitios || [])[0] || null }).catch((err) => { console.error('[propuestas] revisión', err.message); return { pasan: opciones, revision: [] }; });
     const de = (l) => (rev.revision || []).find((x) => x.letra === l);

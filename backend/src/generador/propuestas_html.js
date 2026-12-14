@@ -49,8 +49,8 @@ const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '
  * @param {object} mat     procesarMateriales(...)
  * @param {object} textos  {variantes:[{titular, subtitulo, cta}], info:[], destacados, categorias, visita}
  */
-export async function crearPropuestasHTML(brief, mat, textos, { token = crypto.randomBytes(9).toString('base64url').replace(/[_-]/g, 'x'), ronda = 0, mapa = null, depsIlustrativas = null, desdeCero = false } = {}) {
-  const r = await renderPropuestas(brief, mat, textos, { ronda, mapa, depsIlustrativas, desdeCero });
+export async function crearPropuestasHTML(brief, mat, textos, { token = crypto.randomBytes(9).toString('base64url').replace(/[_-]/g, 'x'), ronda = 0, mapa = null, depsIlustrativas = null, desdeCero = false, solo = null } = {}) {
+  const r = await renderPropuestas(brief, mat, textos, { ronda, mapa, depsIlustrativas, desdeCero, solo });
   await fs.mkdir(path.join(DIR_PROPUESTAS, token), { recursive: true });
   const opciones = [];
   for (const pg of r.paginas) {

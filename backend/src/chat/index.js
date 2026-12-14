@@ -23,6 +23,7 @@ import { servirClip } from '../generador/clips.js';
 import { servirVendor } from '../generador/librerias.js';
 import { pendientesChat, desdeChat, ultimoAviso, avisar } from '../entrevista/avisos.js';
 import { conBarraBorrador, textoReaccion, limpiarCambios } from '../generador/barra_borrador.js';
+import { conCuadriculasCompletas } from '../generador/kit/cuadriculas.js';
 import { conFotosEnMovimiento } from '../generador/kit/fotos_movimiento.js';
 import { urlSitio } from '../panel/cambios_vivo.js';
 import { esLetra } from '../generador/opciones/letras.js';
@@ -142,7 +143,7 @@ export function registerChatRoutes(app, wrap) {
       }
     } catch (err) { console.error('[p] sitio vivo', token, err.message); }
     try {
-      const html = conBarraBorrador(conFotosEnMovimiento(await fs.readFile(path.join(DIR_PROPUESTAS, token, `${letra}.html`), 'utf8')), { acciones: accionesReaccion(token, letra) }); // fotos nunca estáticas (24-nov-2026)
+      const html = conBarraBorrador(conCuadriculasCompletas(conFotosEnMovimiento(await fs.readFile(path.join(DIR_PROPUESTAS, token, `${letra}.html`), 'utf8'))), { acciones: accionesReaccion(token, letra) }); // fotos nunca estáticas (24-nov-2026)
       return c.html(html, 200, { 'cache-control': 'no-store', 'x-robots-tag': 'noindex' });
     }
     catch { return c.text('Propuesta no encontrada', 404); }
