@@ -33,14 +33,52 @@ const limpiar = () => { const lim = Date.now() - 3600e3; for (const [k, v] of tr
 export const archivoDe = (n, i) => path.join(DIR_PROPUESTAS, n.token, `${letraDe(n, i)}.html`);
 export const numeroValido = (n, i) => Number.isInteger(i) && i >= 1 && i <= (n?.opciones || []).length;
 
-/** Aplica un pedido del chat sobre la propuesta i. Deja .prev para deshacer y registra el pedido. */
-export async function aplicarPedido(n, i, texto, { correo = null, canal = 'editor', editar = null, registrar = null } = {}) {
+/**
+ * Revisa con capturas (computadora y celular, antes y después) que el cambio pedido sí se vea (14-dic-2026: el editor
+ * decía "Listo" en un cambio a las fotos del slider que no se veía). → { ok: true|false|null, nota }; null = no se pudo revisar.
+ */
+export async function revisarCambio(url, pedido, resumen, antes, { captura = null, pedir = null } = {}) {
+  const cap = captura || (await import('../generador/revision_visual.js')).captura;
+  const pj = pedir || (await import('../entrevista/claude.js')).pedirJSON;
+  const [pc, cel] = await Promise.all([cap(url, { ancho: 1366 }).catch(() => null), cap(url, { ancho: 390 }).catch(() => null)]);
+  if (!pc && !cel) return { ok: null, nota: 'no se pudo tomar la captura' };
+  const contenido = [{ type: 'text', text: `Pedido de cambio a una página web: "${pedido}".\nLo que el editor dice que cambió: "${resumen || ''}".\nCompara las capturas de ANTES y DESPUÉS. ¿En DESPUÉS se ve hecho lo pedido? Contesta se_ve="si" o "no". Si lo pedido está en una parte de la página que no sale en las capturas, contesta se_ve="no_sale". Si no se ve, di en una frase sencilla qué se ve en su lugar.` }];
+  for (const [et, u] of [['ANTES, computadora', antes?.pc], ['ANTES, celular', antes?.cel], ['DESPUÉS, computadora', pc], ['DESPUÉS, celular', cel]]) if (u) contenido.push({ type: 'text', text: et }, { type: 'image', source: { type: 'url', url: u } });
+  const r = await pj({ system: 'Revisas capturas de páginas web. Contesta solo lo que se pregunta.', contenido, schema: { type: 'object', properties: { se_ve: { type: 'string', enum: ['si', 'no', 'no_sale'] }, nota: { type: 'string' } }, required: ['se_ve'] }, max_tokens: 400, timeoutMs: 90000 }).catch(() => null);
+  if (!r?.data) return { ok: null, nota: 'no se pudo revisar la captura', capturas: { pc, cel } };
+  const sv = r.data.se_ve;
+  return { ok: sv === 'si' || sv === true ? true : sv === 'no' || sv === false ? false : null, nota: r.data.nota || '', capturas: { pc, cel } };
+}
+
+const urlVista = (n, i) => `https://${DOMINIOS()[0]}/p/${n.folio}/${i}?vista=1&r=${Date.now()}`;
+
+/**
+ * Aplica un pedido del chat sobre la propuesta i. Deja .prev para deshacer y registra el pedido. Con `verificar`
+ * (por defecto) revisa con captura que el cambio se vea; si no se ve, lo intenta una vez más con lo que vio la captura
+ * y, si sigue sin verse, deja la propuesta como estaba y lo dice.
+ */
+export async function aplicarPedido(n, i, texto, { correo = null, canal = 'editor', editar = null, registrar = null, verificar = true, captura = null, pedir = null, url = null } = {}) {
   const archivo = archivoDe(n, i);
   const antes = await fs.readFile(archivo, 'utf8');
   // La versión que le mandamos al negocio, antes de su primer cambio (para "Regresar a la original").
   if (canal === 'negocio') await fs.access(`${archivo}.negocio`).catch(() => fs.writeFile(`${archivo}.negocio`, antes));
   const { editarHtml } = await import('./agente_operadora.js');
-  const r = await (editar || editarHtml)(archivo, texto).catch((e) => ({ ok: false, motivo: e.message }));
+  const ed = editar || editarHtml;
+  const liga = () => url || urlVista(n, i);
+  const cap = captura || (verificar ? (await import('../generador/revision_visual.js')).captura : null);
+  const fotosAntes = verificar ? await Promise.all([cap(liga(), { ancho: 1366 }).catch(() => null), cap(liga(), { ancho: 390 }).catch(() => null)]).then(([pc, cel]) => ({ pc, cel })) : null;
+  let r = await ed(archivo, texto).catch((e) => ({ ok: false, motivo: e.message }));
+  if (r.ok && verificar) {
+    let v = await revisarCambio(liga(), texto, r.resumen, fotosAntes, { captura: cap, pedir });
+    if (v.ok === false) {
+      const r2 = await ed(archivo, `${texto}\n\nYa se intentó así: ${r.resumen || ''}. Pero en la captura NO se ve hecho: ${v.nota || 'la página se ve igual'}. Hazlo de forma que sí se vea (por ejemplo con una regla nueva con !important justo antes de </head> que alcance a todos los elementos).`).catch((e) => ({ ok: false, motivo: e.message }));
+      if (r2.ok) { r = r2; v = await revisarCambio(liga(), texto, r.resumen, fotosAntes, { captura: cap, pedir }); }
+    }
+    if (v.ok === false) {
+      await fs.writeFile(archivo, antes);
+      r = { ok: false, motivo: `hice el cambio, pero en la captura no se ve: ${v.nota || 'la página se ve igual'}. Dejé la propuesta como estaba. Intenta decirlo con otras palabras o di en qué sección está.`, verificado: false };
+    } else r = { ...r, verificado: v.ok, nota_captura: v.nota };
+  }
   if (r.ok) await fs.writeFile(`${archivo}.prev`, antes).catch(() => {});
   const { filaPedido, registrarPedido } = await import('./pedidos.js');
   await (registrar || registrarPedido)(filaPedido({ canal, operadora: correo, n, numero: i, pedido: texto, r, dominio: DOMINIOS()[0] }));
@@ -138,7 +176,7 @@ document.getElementById('sel').addEventListener('change',function(e){location.hr
 t.addEventListener('input',function(){env.disabled=!t.value.trim();t.style.height='auto';t.style.height=Math.min(140,t.scrollHeight)+'px'});
 t.addEventListener('keydown',function(e){if(e.key==='Enter'&&!e.shiftKey&&innerWidth>760){e.preventDefault();if(t.value.trim())document.getElementById('f').requestSubmit()}});
 var ocupado=false;
-document.getElementById('f').addEventListener('submit',function(e){e.preventDefault();var x=t.value.trim();if(!x||ocupado)return;ocupado=true;bur(x,'yo');t.value='';env.disabled=true;var w=bur('Haciendo el cambio…','ellos trab');
+document.getElementById('f').addEventListener('submit',function(e){e.preventDefault();var x=t.value.trim();if(!x||ocupado)return;ocupado=true;bur(x,'yo');t.value='';env.disabled=true;var w=bur('Haciendo el cambio y revisándolo en la página…','ellos trab');
  fetch(B+'/pedir'+Q,{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({texto:x})}).then(function(r){return r.json()}).then(function(d){if(d.mensaje&&!d.trabajo){w.className='m ellos';w.textContent=d.mensaje;ocupado=false;return}if(!d.trabajo)throw new Error(d.error||'no');esperar(d.trabajo,w)}).catch(function(){w.className='m ellos';w.textContent='No se pudo mandar. Revisa tu conexión e inténtalo otra vez.';ocupado=false})});
 function esperar(id,w){setTimeout(function(){fetch(TR+id).then(function(r){return r.json()}).then(function(d){if(d.estado==='trabajando')return esperar(id,w);w.className='m ellos';w.textContent=d.mensaje||'Listo.';ocupado=false;if(d.estado==='listo')recargar()}).catch(function(){esperar(id,w)})},1500)}
 document.getElementById('desh').addEventListener('click',function(){fetch(B+'/deshacer'+Q,{method:'POST'}).then(function(r){return r.json()}).then(function(d){bur(d.ok?'Regresé la propuesta a como estaba antes del último cambio.':(d.motivo||'No se pudo deshacer.'),'ellos');if(d.ok)recargar()})});
@@ -194,7 +232,7 @@ function encolarCambio(n, i, texto, opciones) {
   const id = crypto.randomUUID();
   trabajos.set(id, { t: Date.now(), estado: 'trabajando', mensaje: null });
   aplicarPedido(n, i, texto, opciones)
-    .then((r) => trabajos.set(id, { t: Date.now(), estado: r.ok ? 'listo' : 'error', mensaje: r.ok ? `Listo: ${r.resumen || 'hecho'}` : `No se pudo: ${r.motivo || 'intenta decirlo de otra forma'}` }))
+    .then((r) => trabajos.set(id, { t: Date.now(), estado: r.ok ? 'listo' : 'error', mensaje: r.ok ? `${r.verificado ? 'Listo, ya lo revisé en la página' : 'Listo (no pude revisarlo con captura, revísalo tú a la derecha)'}: ${r.resumen || 'hecho'}` : `No se pudo: ${r.motivo || 'no encontré cómo hacerlo. Intenta decirlo de otra forma.'}` }))
     .catch((e) => trabajos.set(id, { t: Date.now(), estado: 'error', mensaje: `No se pudo: ${e.message}` }));
   return { trabajo: id };
 }
@@ -236,4 +274,12 @@ export async function atenderEditorNegocio(c, ruta, base) {
     return c.json(encolarCambio(n, i, texto, { canal: prueba ? 'prueba' : 'negocio', correo: null }));
   }
   return c.text('No', 404);
+}
+
+/** Al arrancar: deja en el log los últimos pedidos hechos desde el editor (para revisar qué se pidió y cómo salió). */
+export async function logPedidosRecientes({ q = pdb.q, horas = 6 } = {}) {
+  const r = await q(`SELECT id, creado, canal, folio, negocio, numero, letra, left(pedido, 200) pedido, resultado, left(resumen, 160) resumen
+    FROM prospeccion.pedidos_operadora WHERE canal IN ('editor','negocio','prueba') AND creado > now() - ($1 || ' hours')::interval ORDER BY id DESC LIMIT 15`, [String(horas)]);
+  for (const p of r.rows || []) console.log(`[editor] pedidos recientes #${p.id} ${new Date(p.creado).toISOString()} ${p.canal} ${p.folio}/${p.numero} (${p.letra}) ${p.negocio || ''} — ${p.resultado}: ${p.pedido} | ${p.resumen || ''}`);
+  return r.rows || [];
 }

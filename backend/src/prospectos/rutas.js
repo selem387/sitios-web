@@ -521,6 +521,10 @@ export function registerProspectosRoutes(app) {
     return c.json(await R.decidirRegla(c.req.param('id'), { estado: b.estado, nota: b.nota }));
   });
   import('./reglas_candidatas.js').then((R) => R.iniciarEvaluacion()).catch((e) => console.error('[reglas] inicio', e.message));
+  if (process.env.NODE_ENV !== 'test') {
+    import('./reglas_candidatas.js').then((R) => R.sembrarReglaSlider()).then((id) => id && console.log(`[reglas] candidata nueva #${id}: fotos del slider llenan el ancho`)).catch((e) => console.error('[reglas] slider', e.message));
+    setTimeout(() => import('./editor.js').then((E) => E.logPedidosRecientes()).catch((e) => console.error('[editor] pedidos recientes', e.message)), 20000).unref?.();
+  }
   // Redes de cada prospecto con propuesta (logo, fotos, promociones y blog), de uno en uno y de fondo (13-dic-2026).
   import('./redes_enriquecer.js').then((R) => R.iniciarRedes()).catch((e) => console.error('[redes] inicio', e.message));
   app.get('/prospectos/v1/redes/estado', async (c) => {
