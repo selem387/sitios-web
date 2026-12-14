@@ -43,11 +43,38 @@ export function zonaBarra(html) {
  * Orden: el logo que ya pusimos antes → un <img class="logo…"> en la barra → <span class="nombre"> → el nombre del
  * negocio escrito como texto en la barra.
  */
-export function ponerLogoEnHtml(html0, url, nombre) {
+const srcDe = (t) => (String(t).match(/\bsrc="([^"]*)"/i) || [])[1] || '';
+const archivoDe = (u) => String(u || '').split('?')[0].split('/').pop();
+
+/**
+ * Logos puestos antes en una página: los que pusimos nosotros (marca), los de alt="logo" y, de los archivos del chat,
+ * solo los que dicen ser logo (clase, alt o id) o son un logo anterior conocido (`logosPrevios`).
+ * 14-dic-2026 (Café La Habana): antes contaba como "logo anterior" CUALQUIER imagen de /chat/archivos/, y ahí viven
+ * también las fotos del negocio (Google Maps y redes): al poner el logo, todas las fotos de las propuestas 3, 6 y 7 se
+ * cambiaron por el logo. Las fotos del negocio (`fotos`) nunca cuentan como logo.
+ */
+export function logosPreviosEn(html, { logosPrevios = [], fotos = [] } = {}) {
+  const conocidos = new Set([...logosPrevios].filter(Boolean).map(archivoDe));
+  const protegidas = new Set([...fotos].filter(Boolean).map(archivoDe));
+  const esFoto = (t) => protegidas.has(archivoDe(srcDe(t)));
+  const marcados = html.match(new RegExp(`<img\\b[^>]*${MARCA_LOGO}="1"[^>]*>`, 'g')) || [];
+  const delChat = (html.match(/<img\b[^>]*src="[^"]*\/chat\/archivos\/[^"]*"[^>]*>/g) || [])
+    .filter((t) => !esFoto(t) && (/\b(class|alt|id)="[^"]*\blogo/i.test(t) || conocidos.has(archivoDe(srcDe(t)))));
+  const alt = (html.match(/<img\b[^>]*alt="logo"[^>]*>/gi) || []).filter((t) => !esFoto(t));
+  return [...new Set([...marcados, ...delChat, ...alt])];
+}
+
+/** Imágenes distintas de una página (por archivo), sin contar `excepto`. */
+export function imagenesDe(html, excepto = '') {
+  const fuera = archivoDe(excepto);
+  return new Set([...String(html).matchAll(/<img\b[^>]*\bsrc="([^"]+)"/gi)].map((m) => archivoDe(m[1])).filter((f) => f && f !== fuera));
+}
+
+export function ponerLogoEnHtml(html0, url, nombre, { logosPrevios = [], fotos = [] } = {}) {
   const tag = etiquetaLogo(url, nombre);
   // Logos puestos antes (por nosotros o subidos por el chat en una edición): se cambian por el nuevo donde estén. Si
   // ninguno quedó en la barra de arriba, se pone también ahí (13-dic: en la 6 y la 7 la edición anterior los dejó abajo).
-  const previos = [...new Set([...(html0.match(new RegExp(`<img\\b[^>]*${MARCA_LOGO}="1"[^>]*>`, 'g')) || []), ...(html0.match(/<img\b[^>]*src="[^"]*\/chat\/archivos\/[^"]*"[^>]*>/g) || []), ...(html0.match(/<img\b[^>]*alt="logo"[^>]*>/gi) || [])])];
+  const previos = logosPreviosEn(html0, { logosPrevios, fotos });
   let html = html0;
   for (const t of previos) html = html.split(t).join(tag);
   const z = zonaBarra(html);
@@ -99,22 +126,29 @@ export async function revisarLogo(url, { captura = null, pedir = null } = {}) {
  * Pone el logo en las propuestas visibles (o en `numeros`) de un negocio. `editar` = editarHtml del agente (respaldo con
  * Claude). Guarda la liga del logo en el negocio. → { ok, resultados: [{numero, ok, como, motivo, revision}] }
  */
-export async function ponerLogo(n, url, { numeros = null, editar, revisar = true, revisarFn = revisarLogo, dir = DIR_PROPUESTAS } = {}) {
+export async function ponerLogo(n, url, { numeros = null, editar, revisar = true, revisarFn = revisarLogo, dir = DIR_PROPUESTAS, fotos = null, logosPrevios = [] } = {}) {
   if (!/^https?:\/\//.test(String(url || ''))) return { ok: false, motivo: 'Falta la imagen del logo.' };
   const total = (n.opciones || []).length;
   const oc = ocultas(n);
   const lista = (numeros?.length ? numeros.map(Number) : Array.from({ length: total }, (_, k) => k + 1).filter((i) => !oc.has(i))).filter((i) => i >= 1 && i <= total);
   const dom = DOMINIOS()[0];
+  // Fotos del negocio: nunca se cambian por el logo.
+  if (!fotos) fotos = await fotosDelNegocio(n).catch(() => []);
   const resultados = [];
   for (const i of lista) {
     const archivo = path.join(dir, n.token, `${letraDe(n, i)}.html`);
     let html;
     try { html = await fs.readFile(archivo, 'utf8'); } catch { resultados.push({ numero: i, ok: false, motivo: 'no encontré el archivo' }); continue; }
     // Si la plantilla no deja con las reglas de arriba, la marca de la barra de cualquier plantilla (sin IA) antes de editar con Claude.
-    const r = ponerLogoEnHtml(html, url, n.nombre) || (() => {
+    const r0 = ponerLogoEnHtml(html, url, n.nombre, { logosPrevios: [n.logo_url, ...logosPrevios], fotos }) || (() => {
       const b = /^https:\/\//.test(url) ? ponerEnBarra(html, { url, nombre: n.nombre, reemplazar: true }) : null;
       return b?.ok && b.html !== html ? { html: b.html.replace(/<img class="logo logo-cliente"/g, `<img class="logo logo-cliente" ${MARCA_LOGO}="1"`), como: 'logo en la marca de la barra' } : null;
     })();
+    // Candado (14-dic-2026, Café La Habana): poner el logo cambia como mucho una o dos imágenes. Si desaparecen más, algo
+    // salió mal y no se guarda.
+    const perdidas = r0 ? [...imagenesDe(html, url)].filter((f) => !imagenesDe(r0.html, url).has(f)) : [];
+    const r = perdidas.length > 2 ? null : r0;
+    if (r0 && !r) console.error(`[logo] ${n.folio} propuesta ${i}: no lo guardo, se perderían ${perdidas.length} imágenes`);
     let ok = false, como = '', motivo = '';
     if (r) {
       await fs.access(`${archivo}.orig`).catch(() => fs.writeFile(`${archivo}.orig`, html));
@@ -139,6 +173,48 @@ export async function ponerLogo(n, url, { numeros = null, editar, revisar = true
     await pdb.actualizar(n.id, { logo_url: url }).catch(() => {});
   }
   return { ok: resultados.some((x) => x.ok), resultados };
+}
+
+/**
+ * Devuelve las fotos que la herramienta del logo cambió por el logo (14-dic-2026, Café La Habana). Recorre la página
+ * actual y, en cada logo puesto por nosotros, busca en el respaldo `.orig` el mismo texto que lo precede seguido de una
+ * foto del negocio: si lo encuentra una sola vez, pone esa foto; si no (el logo de la barra, o texto que cambió), deja
+ * el logo. Así se conservan las ediciones de la operadora. → { html, restauradas }
+ */
+export function restaurarFotos(actual, orig, { fotos = [] } = {}) {
+  const protegidas = new Set(fotos.filter(Boolean).map(archivoDe));
+  const re = new RegExp(`<img\\b[^>]*${MARCA_LOGO}="1"[^>]*>`, 'g');
+  let salida = '', desde = 0, restauradas = 0, finLogo = 0; // finLogo: dónde termina el último logo que se quedó
+  for (let m; (m = re.exec(actual));) {
+    salida += actual.slice(desde, m.index);
+    desde = m.index + m[0].length;
+    let puesta = null;
+    for (const largo of [160, 80, 40, 24, 14]) {
+      const ctx = salida.slice(Math.max(finLogo, salida.length - largo));
+      if (ctx.length < 12) break;
+      const hallados = [];
+      for (let i = orig.indexOf(ctx); i >= 0 && hallados.length < 2; i = orig.indexOf(ctx, i + 1)) {
+        const resto = orig.slice(i + ctx.length);
+        const img = (resto.match(/^<img\b[^>]*>/i) || [])[0];
+        if (img && protegidas.has(archivoDe(srcDe(img)))) hallados.push(img);
+      }
+      if (hallados.length === 1) { puesta = hallados[0]; break; }
+      if (hallados.length > 1) break;
+    }
+    if (puesta) restauradas++;
+    salida += puesta || m[0];
+    if (!puesta) finLogo = salida.length;
+  }
+  return { html: salida + actual.slice(desde), restauradas };
+}
+
+/** URLs de las fotos del negocio (assets de su entrevista, con sus recortes y versiones sin fondo), sin los logos. */
+export async function fotosDelNegocio(n) {
+  if (!n?.entrevista_id) return [];
+  const edb = await import('../entrevista/db.js');
+  const assets = await edb.assetsDe(n.entrevista_id);
+  return assets.filter((a) => a.tipo !== 'logo' && a.analisis?.tipo !== 'logo')
+    .flatMap((a) => [a.url, a.analisis?.contenido?.url, a.analisis?.sin_fondo?.url, ...(a.analisis?.productos || []).map((p) => p.url)]).filter(Boolean);
 }
 
 /** Logo de Café La Habana (recorte del que mandó Jessica) copiado a los archivos públicos del chat. → liga https. */

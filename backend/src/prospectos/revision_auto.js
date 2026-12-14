@@ -24,6 +24,7 @@ import { conLetraLegible } from '../generador/legibilidad.js';
 import { CSS_REVISION, objetivas, FALLAS_TECNICAS, textoVisible, buscarRelleno, corregirUna } from '../generador/revision_visual.js';
 import * as pdb from './db.js';
 import { letraDe, ocultas } from './rutas.js';
+import { fotosDelNegocio } from './logo_propuestas.js';
 
 export const autoActiva = () => process.env.PROSPECCION_AUTO_APROBAR === '1';
 export const minimoOpciones = () => Math.max(1, Number(process.env.PROSPECCION_AUTO_MIN_OPCIONES || 4));
@@ -91,6 +92,32 @@ export function veredictoProspecto(opciones, { minimo = minimoOpciones() } = {})
   };
 }
 
+/**
+ * Fotos del negocio en la propuesta (14-dic-2026, caso Café La Habana: al poner el logo, todas sus fotos se cambiaron
+ * por el logo y la revisión no lo notó). `fotos` = URLs de las fotos del negocio (assets, recortes, sin fondo). Si el
+ * negocio tiene fotos y la propuesta no muestra ninguna, o muestra muy pocas, falla; también si una misma imagen ocupa
+ * casi todos los lugares de foto. Sin fotos del negocio no se exige nada (regla: lo que falta no hace fallar).
+ */
+export function revisarFotos(html, { fotos = [], logo = null } = {}) {
+  const archivo = (u) => String(u || '').split('?')[0].split('#')[0].split('/').pop();
+  const disponibles = new Set(fotos.filter(Boolean).map(archivo));
+  const srcs = [...String(html || '').matchAll(/<img\b[^>]*?\bsrc="([^"]+)"|url\(\s*["']?([^"')]+\.(?:jpe?g|png|webp|avif)[^"')]*)["']?\s*\)/gi)].map((m) => archivo(m[1] || m[2])).filter(Boolean);
+  const motivos = [];
+  if (disponibles.size) {
+    const usadas = new Set(srcs.filter((f) => disponibles.has(f)));
+    // Un recorte y su original son la misma foto para el negocio, pero aquí basta con contar archivos distintos.
+    const minimo = Math.min(2, disponibles.size);
+    if (!usadas.size) motivos.push(`sin fotos del negocio: tiene ${disponibles.size} y esta propuesta no muestra ninguna`);
+    else if (usadas.size < minimo) motivos.push(`casi sin fotos del negocio: tiene ${disponibles.size} y esta propuesta muestra ${usadas.size}`);
+  }
+  const imgs = [...String(html || '').matchAll(/<img\b[^>]*?\bsrc="([^"]+)"/gi)].map((m) => archivo(m[1]));
+  const cuenta = new Map();
+  for (const f of imgs) cuenta.set(f, (cuenta.get(f) || 0) + 1);
+  const [masRepetida, veces] = [...cuenta].sort((a, b) => b[1] - a[1])[0] || [];
+  if (veces >= 4 && veces / imgs.length >= 0.5) motivos.push(`${masRepetida === archivo(logo) ? 'el logo' : 'una misma imagen'} se repite ${veces} veces en lugar de fotos distintas`);
+  return motivos;
+}
+
 /* ---------------- Capturas e IA ---------------- */
 
 async function capturas(url, ancho, tramos) {
@@ -120,6 +147,8 @@ export async function revisarOpcion(n, o, deps = {}) {
   const html = await (deps.leer || ((f) => fs.readFile(f, 'utf8')))(archivo).catch(() => null);
   if (!html) return { numero: o.numero, letra: o.letra, ok: false, motivos: ['no se encontró el archivo de la propuesta'], capturas: [] };
   const relleno = buscarRelleno(html);
+  const fotosNegocio = deps.fotos !== undefined ? deps.fotos : await fotosDelNegocio(n).catch(() => []);
+  relleno.push(...revisarFotos(html, { fotos: fotosNegocio, logo: n.logo_url }));
   const [cel, pc, obj] = await Promise.all([
     (deps.capturas || capturas)(o.url, 390, 3), (deps.capturas || capturas)(o.url, 1366, 2), (deps.objetivas || objetivas)(o.url),
   ]);
@@ -169,6 +198,7 @@ export async function revisarProspecto(n, { prueba = false, reusar = true, ...de
   const oc = ocultas(n);
   const lista = (n.opciones || []).map((o, k) => ({ numero: k + 1, letra: letraDe(n, k + 1), url: o.url })).filter((o) => !oc.has(o.numero) && o.url);
   const resultados = [];
+  if (deps.fotos === undefined) deps = { ...deps, fotos: await fotosDelNegocio(n).catch(() => []) };
   for (let i = 0; i < lista.length; i += 2) resultados.push(...await Promise.all(lista.slice(i, i + 2).map((o) => revisarOpcion(n, o, deps))));
   return guardarRevision(n, resultados, { prueba, t0 });
 }
@@ -185,7 +215,7 @@ async function guardarRevision(n, resultados, { prueba = false, t0 = Date.now() 
  * 1) Corregir: a cada propuesta que falló, la directora de arte le agrega CSS para esos motivos (como al generar) y se
  *    vuelve a revisar; si no queda bien, se deshace. 2) Si el prospecto sigue dudoso, se regenera completo con el
  *    generador vigente (que ya trae estas reglas) y se revisa otra vez. Nada de esto le escribe a nadie. */
-const motivosCorregibles = (motivos) => (motivos || []).filter((m) => !/no se pudo revisar|no se encontró el archivo/.test(m));
+const motivosCorregibles = (motivos) => (motivos || []).filter((m) => !/no se pudo revisar|no se encontró el archivo|fotos del negocio|se repite \d+ veces/.test(m));
 
 export async function corregirProspecto(n, rev, deps = {}) {
   const opciones = Array.isArray(rev.opciones) ? rev.opciones : [];

@@ -129,3 +129,29 @@ test('letra legible: también en páginas sin </body>', async () => {
   assert.match(h, /<p>hola<\/p><script id="letra-legible">/);
   assert.equal(conLetraLegible(h), h);
 });
+
+// 14-dic-2026 (Café La Habana): sus fotos se cambiaron por el logo y la revisión la daba por buena.
+test('una propuesta sin las fotos del negocio no pasa la revisión', async () => {
+  const { revisarFotos } = await import('../src/prospectos/revision_auto.js');
+  const base = 'https://websites.timewins.ai/chat/archivos/';
+  const fotos = ['a.jpg', 'b.jpg', 'rec-c.jpg', 'd.jpg'].map((f) => base + f);
+  const logo = `${base}logo-wykczb.png`;
+  const conFotos = `<header><img src="${logo}"></header><img src="${base}a.jpg"><div style="background-image:url('${base}rec-c.jpg')"></div><img src="${base}b.jpg">`;
+  assert.deepEqual(revisarFotos(conFotos, { fotos, logo }), []);
+  const soloLogo = `<header><img src="${logo}"></header>${`<img src="${logo}">`.repeat(7)}`;
+  const m = revisarFotos(soloLogo, { fotos, logo });
+  assert.ok(m.some((x) => /sin fotos del negocio: tiene 4/.test(x)));
+  assert.ok(m.some((x) => /el logo se repite 8 veces/.test(x)));
+  assert.ok(revisarFotos(`<img src="${base}a.jpg">`, { fotos, logo }).some((x) => /casi sin fotos/.test(x)));
+  // Sin fotos del negocio no se exige nada (lo que falta no hace fallar).
+  assert.deepEqual(revisarFotos('<h1>Hola</h1>', { fotos: [] }), []);
+  // En revisarOpcion cuenta como falla aunque la IA diga que todo cumple.
+  const r = await revisarOpcion({ token: 'tok', nombre: 'Café La Habana', logo_url: logo }, { numero: 6, letra: 'AG', url: 'https://x/p/6' }, {
+    leer: async () => soloLogo, fotos,
+    capturas: async (url, ancho, tramos) => Array.from({ length: tramos }, (_, k) => `https://img/${ancho}-${k}.png`),
+    objetivas: async () => ({ problemas: [] }),
+    pedir: async () => ({ data: cumpleTodo() }),
+  });
+  assert.equal(r.ok, false);
+  assert.ok(r.motivos.some((x) => /sin fotos del negocio/.test(x)));
+});
