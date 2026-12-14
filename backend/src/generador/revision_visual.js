@@ -41,7 +41,7 @@ const RELLENOS = [
 // "Ejemplo ilustrativo: aquí va la descripción…" (ilustrativas.js) es el ejemplo honesto que el generador pone a propósito
 // cuando falta el dato: no es relleno roto (regla de Sebastián: los datos que faltan no hacen fallar).
 export function buscarRelleno(html) {
-  const t = textoVisible(html).replace(/Ejemplo ilustrativo:[^.]*\.?/gi, ' ').replace(/Aquí va una foto de tu negocio/gi, ' ');
+  const t = textoVisible(html).replace(/Ejemplo ilustrativo:[^.]*\.?/gi, ' ').replace(/Aquí va una foto de tu [a-záéíóúñ]+( terminado)?/gi, ' ');
   const motivos = RELLENOS.filter(([re]) => re.test(t)).map(([, m]) => `se ve ${m}`);
   if (/<img\b[^>]*\ssrc=(""|''|"#"|"undefined"|"null")/i.test(String(html || ''))) motivos.push('hay una imagen sin archivo');
   return motivos;

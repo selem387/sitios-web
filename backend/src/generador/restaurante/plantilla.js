@@ -322,7 +322,7 @@ export async function paginasRestaurante({ brief, mat, textos, fijo, solo, cps, 
         t: { titular: v.titular, subtitulo: v.subtitulo, cta: d.textos.cta, info: d.info, sobre: textos.sobre, proceso: textos.proceso },
         menu: { categorias: cats, productos: prods, docs: d.menuDocs, administrado: Array.isArray(mat.productos_vivos) } })
       : pagina(d);
-    const { html, faltan } = completarMaterial(conReglaTipo(base0, d.f, fijo?.fuentes?.estilo || estilo), mat, { titulo: 'Más de nosotros' });
+    const { html, faltan } = completarMaterial(conReglaTipo(base0, d.f, fijo?.fuentes?.estilo || estilo), mat, { titulo: 'Más de nosotros', negocio: brief?.negocio || { giro: 'restaurante' } });
     faltanTodas.push(...faltan);
     if (faltan.length && !fijo) throw new Error(`Propuesta ${letra} sin material del cliente: ${faltan.map((f) => f.clave).join(', ')}`);
     out.push({ letra, layout, nombre: opG ? opG.titulo : NOMBRES[layout], html: conPisoTexto(await conImagenesOptimizadas(conContacto(conMenuMovil(html), brief))), fuentes: d.f, paleta: fijo?.paleta || { ...d.pal, familia: cp.familia, origen: cp.origen } });

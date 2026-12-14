@@ -38,7 +38,7 @@ export function fotosRepetidasFinal(html, mat) {
 const logosDe = (mat) => [mat.logo?.url, ...Object.values(mat.logo?.tenidos || {})].filter(Boolean);
 
 /** Inserta antes de </main> una galería con lo que falte (imágenes, video, documentos). Devuelve {html, faltan}. */
-export function completarMaterial(html, mat, { titulo = 'Más de nuestro trabajo' } = {}) {
+export function completarMaterial(html, mat, { titulo = 'Más de nuestro trabajo', negocio } = {}) {
   const pend = validarMaterial(html, mat);
   // Otra versión del logo que la plantilla no colocó (12-nov-2026, caso La Fondita de Celestún: la plantilla de
   // restaurantes no pinta logos_extra y las 6 opciones tronaban por "material sin usar"): va como marca en el pie,
@@ -67,7 +67,7 @@ export function completarMaterial(html, mat, { titulo = 'Más de nuestro trabajo
   }
   // Cada foto una sola vez: se queda la primera (la de la portada) y se quitan las demás con su tarjeta; una galería
   // que se queda vacía se quita (mejor menos secciones con foto que repetir una).
-  const r = sinRepetidas(html, { logos: logosDe(mat) });
+  const r = sinRepetidas(html, { logos: logosDe(mat), negocio });
   html = r.html;
   return { html, faltan: validarMaterial(html, mat), repetidas: fotosRepetidasFinal(html, mat), quitadas: r.quitadas };
 }
