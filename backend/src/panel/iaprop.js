@@ -102,8 +102,28 @@ export async function buscarPorContacto({ correo = '', telefono = '' } = {}) {
   if (!String(correo || '').includes('@') && diez(telefono).length < 10) return null;
   const r = await q(`SELECT s.id, s.dominio, s.admin_email, e.brief->'contacto' AS contacto FROM sitios_vivos s JOIN entrevistas e ON e.id = s.entrevista_id
     WHERE s.estado = 'activo' AND e.brief->'negocio'->>'arquetipo' = 'inmobiliaria'`);
-  const ids = new Set(r.rows.filter((x) => coincideContacto(x, { correo, telefono })).map((x) => x.id));
-  return ids.size === 1 ? S.porId([...ids][0]) : null;
+  const id = elegirPorContacto(r.rows, { correo, telefono });
+  const coinciden = r.rows.filter((x) => coincideContacto(x, { correo, telefono })).map((x) => x.id);
+  console.log(`[iaprop] búsqueda por contacto: ${r.rows.length} sitios inmobiliarios activos, coinciden [${coinciden.join(', ')}], elegido ${id ?? 'ninguno'}`);
+  return id ? S.porId(id) : null;
+}
+
+/**
+ * De los sitios que coinciden con el contacto, el que es claramente suyo: primero el que tiene el dominio de su correo
+ * (si hay una copia de prueba con el mismo correo, gana el que ya tiene su dominio), luego el único con dominio propio,
+ * luego el único que coincide. Si sigue habiendo empate, ninguno. Pura.
+ */
+export function elegirPorContacto(filas, contacto) {
+  const ok = filas.filter((x) => coincideContacto(x, contacto));
+  const c = String(contacto?.correo || '').trim().toLowerCase();
+  const dom = c.includes('@') && !GRATUITOS.test(c.split('@')[1]) ? c.split('@')[1] : '';
+  const limpio = (x) => String(x.dominio || '').toLowerCase().replace(/^www\./, '');
+  for (const grupo of [ok.filter((x) => dom && limpio(x) === dom), ok.filter((x) => limpio(x)), ok]) {
+    const ids = [...new Set(grupo.map((x) => x.id))];
+    if (ids.length === 1) return ids[0];
+    if (ids.length > 1) return null;
+  }
+  return null;
 }
 
 /** ¿El sitio (fila con dominio, admin_email y contacto del brief) es de quien tiene este correo o celular? Pura. */

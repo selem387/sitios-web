@@ -19,3 +19,14 @@ test('un correo gratuito o datos distintos no vinculan', () => {
   assert.equal(coincideContacto(sitio, { correo: 'ana@otro.com', telefono: '9990000000' }), false);
   assert.equal(coincideContacto(sitio, {}), false);
 });
+
+test('si una copia de prueba tiene el mismo correo, gana el sitio con su dominio', async () => {
+  const { elegirPorContacto } = await import('../src/panel/iaprop.js');
+  const filas = [
+    { id: 9, dominio: null, contacto: { email: 'contacto@angelesalatorre.com' } },
+    { id: 15, dominio: 'angelesalatorre.com', contacto: { email: 'contacto@angelesalatorre.com' } },
+  ];
+  assert.equal(elegirPorContacto(filas, { correo: 'contacto@angelesalatorre.com' }), 15);
+  assert.equal(elegirPorContacto([filas[0], { ...filas[0], id: 10 }], { correo: 'contacto@angelesalatorre.com' }), null);
+  assert.equal(elegirPorContacto(filas, { correo: 'nadie@gmail.com' }), null);
+});
