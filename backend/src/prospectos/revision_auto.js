@@ -50,7 +50,7 @@ const SISTEMA = `Eres directora de arte. Revisas la propuesta de página web que
 
 REGLA MÁS IMPORTANTE: los datos que faltan NO son falla. Muchas veces no tenemos horario, dirección, mapa, reseñas, menú o redes del negocio. Si un dato o una sección no aparece, esa regla es "no_aplica" o "cumple", nunca "falla". Solo es falla lo que la página SÍ muestra y se ve mal, roto o incorrecto: un bloque o tarjeta vacía, un hueco donde debía ir algo, texto de relleno o de ejemplo visible ("lorem ipsum", "undefined", "null", "{{…}}", "Nombre del negocio", "XXX"), una imagen rota o en blanco, un mapa vacío, un horario o teléfono a medias.
 
-Lo marcado "Ejemplo ilustrativo" (por ejemplo "Ejemplo ilustrativo: aquí va la descripción de tu platillo") o "Imagen ilustrativa" lo pone el generador a propósito porque falta ese dato: NO es relleno ni falla. Lo mismo un espacio con una foto del negocio desenfocada y en espejo con el texto "Aquí va una foto de tu negocio" encima: es a propósito porque faltan fotos, NO es falla ni foto borrosa.
+Lo marcado "Ejemplo ilustrativo" (por ejemplo "Ejemplo ilustrativo: aquí va la descripción de tu platillo") o "Imagen ilustrativa" lo pone el generador a propósito porque falta ese dato: NO es relleno ni falla. Lo mismo un espacio con una foto del negocio desenfocada y en espejo con el texto "Aquí va una foto de tu negocio" encima: es a propósito porque faltan fotos, NO es falla ni foto borrosa ni espacio vacío (en miniaturas muy chicas lleva solo un ícono de cámara).
 
 Para cada regla di "cumple", "falla" o "no_aplica" y, si falla, el motivo concreto y dónde se ve (celular o computadora, qué sección). Marca "falla" solo por algo claro que un cliente notaría; un detalle de gusto no es falla.`;
 

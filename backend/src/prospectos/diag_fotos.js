@@ -321,3 +321,7 @@ export async function rellenoV2UnaVez({ clave = 'relleno_fotos_v2_14dic', v = 'v
 // 14-dic-2026: el relleno tomaba toda la altura de la tarjeta en cuadrículas y el nombre del platillo se encimaba
 // con la fila de abajo. Vuelve a poner la hoja de estilos corregida y revisa otra vez.
 export function rellenoV3UnaVez() { return rellenoV2UnaVez({ clave: 'relleno_fotos_v3_14dic', v: 'v3' }); }
+
+// 14-dic-2026: en celular las fotos de la carta medían menos de 170 px y solo mostraban la cámara; el texto ahora se ve
+// hasta en 110 px. Vuelve a poner la hoja de estilos y revisa otra vez.
+export function rellenoV4UnaVez() { return rellenoV2UnaVez({ clave: 'relleno_fotos_v4_14dic', v: 'v4' }); }

@@ -153,7 +153,8 @@ export function cssRelleno(color) {
     + `.foto-pendiente>img{filter:blur(14px) saturate(.85)!important;transform:scale(-1.15,1.15)!important;object-fit:cover!important}`
     + `.foto-pendiente-txt{position:absolute;left:50%;top:50%;transform:translate(-50%,-50%);width:max-content;max-width:86%;box-sizing:border-box;padding:10px 16px;border-radius:10px;background:color-mix(in srgb,${color} 86%,transparent);color:#fff;font-family:inherit;font-weight:600;font-size:clamp(14px,1.6vw,17px);line-height:1.3;text-align:center;text-shadow:0 1px 2px rgba(0,0,0,.25);letter-spacing:normal;text-transform:none}`
     + `.foto-pendiente-txt svg{display:none;width:22px;height:22px}`
-    + `@container (max-width:170px){.foto-pendiente-txt{padding:9px;border-radius:999px;max-width:none}.foto-pendiente-txt svg{display:block}.foto-pendiente-txt .fp-t{display:none}}</style>`;
+    + `@container (max-width:200px){.foto-pendiente-txt{padding:8px 10px;max-width:90%;font-size:14px;width:auto}}`
+    + `@container (max-width:110px){.foto-pendiente-txt{padding:9px;border-radius:999px;max-width:none}.foto-pendiente-txt svg{display:block}.foto-pendiente-txt .fp-t{display:none}}</style>`;
 }
 
 /** Cambia un <img> repetido por el relleno: la foto volteada y desenfocada con el texto encima. */
