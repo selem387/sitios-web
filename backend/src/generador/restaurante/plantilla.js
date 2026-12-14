@@ -292,6 +292,9 @@ export async function paginasRestaurante({ brief, mat, textos, fijo, solo, cps, 
     const letra = opG ? opG.letra : layout === 'ficha' ? 'P' : 'ABCDEF'[LAYOUTS.indexOf(layout)];
     if (fijo && fijo.letra !== letra) continue;
     if (soloL && !soloL.includes(letra)) continue;
+    // 14-dic-2026 (La Burg): las letras que el negocio ya tiene o que salieron con defectos no se vuelven a hacer (antes
+    // los restaurantes no respetaban mapa.excluir y "más propuestas" devolvía las mismas).
+    if (!fijo && !soloL && (mapa?.excluir || []).includes(letra)) continue;
     // Hay 6 textos y hasta 11 opciones: se reparten en ciclo para que las últimas no repitan todas el primero.
     const v = textos.variantes?.[i % (textos.variantes?.length || 1)] || {};
     // Regla de paletas por giro: colores del cliente mandan; si faltan, familias del giro según personalidad y estilo.
