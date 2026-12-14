@@ -101,11 +101,11 @@ export function programar() {
  * - Fuentes: una pasada en seco con la primera fuente gratis que tenga llave; solo guarda conteos.
  */
 export async function pruebasUnaVez() {
-  if (!(await mem.leerAjuste('scout_prueba_ghl', null)) && ghl.lista()) {
+  if (!(await mem.leerAjuste('scout_prueba_ghl_2', null)) && ghl.lista()) {
     let res;
     try { const id = await ghl.crearEmpresa({ empresa: 'PRUEBA Scout (borrar)', tags: ['prueba-scout'], fuente: 'Prueba Scout' }); await ghl.borrar(id); res = { ok: true, creado_y_borrado: true }; }
     catch (err) { res = { ok: false, error: String(err.message).slice(0, 200) }; }
-    await mem.ponerAjuste('scout_prueba_ghl', { ...res, cuando: new Date().toISOString() });
+    await mem.ponerAjuste('scout_prueba_ghl_2', { ...res, cuando: new Date().toISOString() });
     console.log('[scout] prueba GHL', JSON.stringify(res));
   }
   for (const f of fuentesListas()) {
@@ -123,6 +123,6 @@ export async function estado() {
     ghl_timewins: ghl.lista(), telegram: avisoListo(), horario: '11:00 America/Mexico_City' };
   out.memoria = await mem.conteo(TIPO).catch((e) => ({ error: String(e.message).slice(0, 120) }));
   out.ultima = await mem.leerAjuste('scout_ultima', null);
-  out.pruebas = { ghl: await mem.leerAjuste('scout_prueba_ghl', null), adzuna: await mem.leerAjuste('scout_prueba_adzuna', null), jooble: await mem.leerAjuste('scout_prueba_jooble', null) };
+  out.pruebas = { ghl: await mem.leerAjuste('scout_prueba_ghl_2', null), adzuna: await mem.leerAjuste('scout_prueba_adzuna', null), jooble: await mem.leerAjuste('scout_prueba_jooble', null) };
   return out;
 }
