@@ -26,7 +26,7 @@ export function clasificar(assets = []) {
   return { quitar, quedan: fotos.length - quitar.length, conservadas };
 }
 
-export async function excluirFotosUnaVez({ clave, folio, rehacer = true }) {
+export async function excluirFotosUnaVez({ clave, folio, rehacer = true, claves = [] }) {
   if (!pdb.activo()) return;
   if ((await pdb.q(`SELECT 1 FROM prospeccion.config WHERE clave = $1`, [clave])).rows.length) return;
   const L = (t) => console.log(`[fotos-excluir] ${folio} ${t}`);
@@ -36,6 +36,8 @@ export async function excluirFotosUnaVez({ clave, folio, rehacer = true }) {
     const assets = await edb.assetsDe(n.entrevista_id);
     for (const a of assets) L(`asset ${a.id} ${a.clave} tipo=${a.tipo} usar=${a.usar} ia=${a.analisis?.tipo || '-'} personas=${a.analisis?.personas ? 1 : 0} · ${texto(a).slice(0, 160)}`);
     const r = clasificar(assets);
+    // Claves señaladas a mano (p. ej. una imagen hecha con IA cuya descripción no lo dice).
+    for (const a of assets) if (claves.includes(a.clave) && a.usar !== false && !r.quitar.some((x) => x.id === a.id)) { r.quitar.push({ id: a.id, clave: a.clave, motivo: 'señalada', texto: texto(a).slice(0, 140) }); r.quedan--; }
     if (r.conservadas.length) L(`no se quitan ${r.conservadas.length} de contenedores: quedarían menos de ${MINIMO_FOTOS} fotos`);
     if (r.quitar.length) {
       await edb.q(`UPDATE assets SET usar = false WHERE entrevista_id = $1 AND id = ANY($2::int[])`, [n.entrevista_id, r.quitar.map((x) => x.id)]);
