@@ -23,6 +23,9 @@ export function nombreOperadora(correo) {
   return mapa[String(correo || '').toLowerCase()] || 'el equipo';
 }
 export const ligaPropuestas = (n) => `https://${DOMINIOS()[0]}/p/${n.folio}`;
+/** Liga del editor del negocio (chat a la izquierda, lista de propuestas arriba, sitio a la derecha), abierto en la
+ *  primera propuesta que ve el negocio (`primera` = su número). Pedido de Sebastián, 14-dic-2026. */
+export const ligaEditorNegocio = (n, primera = 1) => `https://${DOMINIOS()[0]}/p/${n.folio}/${primera}/editar`;
 /** Celular a 52 + 10 dígitos (México). null si no hay. */
 export function celularDe(n) {
   const d = String(n.celular || n.telefono || '').replace(/\D/g, '').replace(/^521?(?=\d{10}$)/, '');
@@ -30,8 +33,8 @@ export function celularDe(n) {
 }
 
 /** Texto aprobado de la plantilla de Meta (11-dic-2026). */
-export function textoWhatsApp(n, operadora) {
-  return `Hola, equipo de *${n.nombre}* 👋\nSoy ${operadora}, de Intiviso. Armamos algunas propuestas de página web para su negocio con sus fotos de Google y sus redes, y nos encantaría saber su opinión:\n${ligaPropuestas(n)}\n¿Qué les parecen? ¿Hay alguna que les guste?`;
+export function textoWhatsApp(n, operadora, liga = ligaPropuestas(n)) {
+  return `Hola, equipo de *${n.nombre}* 👋\nSoy ${operadora}, de Intiviso. Armamos algunas propuestas de página web para su negocio con sus fotos de Google y sus redes, y nos encantaría saber su opinión:\n${liga}\n¿Qué les parecen? ¿Hay alguna que les guste?`;
 }
 
 let listo = false;
