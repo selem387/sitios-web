@@ -100,10 +100,12 @@ export function buenasVisibles(n, rev) {
 
 // Café La Habana, La Burg y Pizza & Corre, una sola vez (14-dic-2026). Una ronda por negocio si tiene menos de 4 buenas
 // visibles (después de una ronda ya casi no quedan letras del giro sin usar). Solo deja constancia en la bitácora; no avisa a nadie.
-export async function masPropuestasUnaVez({ clave = 'mas_propuestas_14dic', folios = null, corregir = false } = {}) {
+export async function masPropuestasUnaVez({ clave = 'mas_propuestas_14dic', folios = null, corregir = false, marcarAlFinal = false } = {}) {
   if (!pdb.activo()) return;
   if ((await pdb.q(`SELECT 1 FROM prospeccion.config WHERE clave = $1`, [clave])).rows.length) return;
-  await pdb.q(`INSERT INTO prospeccion.config (clave, valor) VALUES ($1, $2) ON CONFLICT DO NOTHING`, [clave, new Date().toISOString()]);
+  const marcar = () => pdb.q(`INSERT INTO prospeccion.config (clave, valor) VALUES ($1, $2) ON CONFLICT DO NOTHING`, [clave, new Date().toISOString()]);
+  // marcarAlFinal: si un despliegue corta la vuelta a medias, se repite en el siguiente arranque (las letras usadas se excluyen).
+  if (!marcarAlFinal) await marcar();
   const RA = await import('./revision_auto.js');
   const lista = folios
     ? (await pdb.q(`SELECT * FROM prospeccion.negocios WHERE folio = ANY($1)`, [folios])).rows
@@ -129,11 +131,15 @@ export async function masPropuestasUnaVez({ clave = 'mas_propuestas_14dic', foli
       if (buenas.length >= RA.minimoOpciones() || (!r.agregadas.length && !r.rechazadas.length)) break;
     }
   }
+  if (marcarAlFinal) await marcar();
   console.log('[mas propuestas] listo');
 }
 
 // Segunda vuelta (14-dic-2026): los restaurantes no respetaban las letras ya usadas y La Burg no recibió ninguna nueva.
 export function masPropuestasV2UnaVez() { return masPropuestasUnaVez({ clave: 'mas_propuestas_14dic_v2', folios: ['9x8juq', '2ww53h', 'wykczb'], corregir: true }); }
+
+// Tercera vuelta (14-dic-2026), solo Pizza & Corre: otro despliegue cortó la segunda antes de llegar a ella.
+export function masPropuestasV3UnaVez() { return masPropuestasUnaVez({ clave: 'mas_propuestas_14dic_v3', folios: ['2ww53h'], corregir: true, marcarAlFinal: true }); }
 
 /** Banda de la plantilla Estrellas sin promoción: el título repetía el texto del botón ("Ordena ahora" dos veces). */
 export function bandaSinRepetir(html, contorno) {
@@ -164,4 +170,40 @@ export async function bandaEstrellasUnaVez({ clave = 'banda_estrellas_14dic' } =
     }
   }
   console.log(`[mas propuestas] banda Estrellas: ${k} archivos`);
+}
+
+/** Quita del menú los renglones que son fotos del lugar y no platillos (de las propuestas recién agregadas). */
+export function sinLugaresEnMenu(html, nombres) {
+  let s = String(html || '');
+  let k = 0;
+  for (const nom of nombres) {
+    const esc = nom.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+    s = s.replace(new RegExp(`<(li|article)\\b[^>]*>(?:(?:(?!<\\/\\1>)(?!<img\\b)[\\s\\S])*?>)?\\s*${esc}\\s*<(?:(?!<\\/\\1>)(?!<img\\b)[\\s\\S])*?<\\/\\1>`, 'g'), () => { k++; return ''; });
+  }
+  return { html: s, quitados: k };
+}
+
+export async function menuSinLugaresUnaVez({ clave = 'menu_sin_lugares_14dic' } = {}) {
+  if (!pdb.activo()) return;
+  if ((await pdb.q(`SELECT 1 FROM prospeccion.config WHERE clave = $1`, [clave])).rows.length) return;
+  await pdb.q(`INSERT INTO prospeccion.config (clave, valor) VALUES ($1, $2) ON CONFLICT DO NOTHING`, [clave, new Date().toISOString()]);
+  const { DIR_PROPUESTAS } = await import('../generador/propuestas_html.js');
+  const { NO_PLATILLO } = await import('../generador/ilustrativas.js');
+  for (const folio of ['9x8juq', '2ww53h', 'wykczb']) {
+    const n = (await pdb.q(`SELECT * FROM prospeccion.negocios WHERE folio = $1`, [folio])).rows[0];
+    if (!n?.token) continue;
+    for (const o of n.opciones || []) {
+      const archivo = path.join(DIR_PROPUESTAS, n.token, `${o.letra}.html`);
+      const html = await fs.readFile(archivo, 'utf8').catch(() => null);
+      if (!html) continue;
+      // nombres de renglones del menú que parecen del lugar
+      const nombres = [...new Set([...html.matchAll(/<(?:li|article)\b[^>]*>(?:(?:(?!<\/(?:li|article)>)(?!<img\b)[\s\S])*?>)?\s*([^<>]{6,70}?)\s*</g)].map((m) => m[1].trim()).filter((t) => NO_PLATILLO.test(t) && /\b(de|del)\s+\S/.test(t) && !/\$\d/.test(t)))];
+      const lugares = nombres.filter((t) => new RegExp(n.nombre.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'), 'i').test(t) || /^(restaurante|[áa]rea|local|fachada|interior|exterior|terraza)\b/i.test(t));
+      if (!lugares.length) continue;
+      const r = sinLugaresEnMenu(html, lugares);
+      if (!r.quitados) continue;
+      await fs.writeFile(archivo, r.html, 'utf8');
+      console.log(`[mas propuestas] menú sin fotos del lugar ${folio}/${o.letra}: ${lugares.join(' | ')} (${r.quitados})`);
+    }
+  }
 }

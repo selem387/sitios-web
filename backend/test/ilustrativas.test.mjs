@@ -128,3 +128,9 @@ test('platillosDeFotos toma nombres de las fotos sin repetir ni ilustrativas', a
   assert.deepEqual(r.map((x) => x.nombre), ['Hamburguesa doble', 'Papas gajo']);
   assert.ok(r.every((x) => x.de_foto && !x.ejemplo && x.precio_o_rango === ''));
 });
+
+test('platillosDeFotos deja fuera las fotos del lugar', async () => {
+  const { platillosDeFotos } = await import('../src/generador/ilustrativas.js');
+  const r = platillosDeFotos({ fotos: [{ nombre: 'Restaurante La Burg al aire libre' }, { nombre: 'Área exterior nocturna de La Burg' }, { nombre: 'Burger con tocino y chicharrón' }, { nombre: 'Mesa con malteadas', tipo: 'foto_local' }] });
+  assert.deepEqual(r.map((x) => x.nombre), ['Burger con tocino y chicharrón']);
+});

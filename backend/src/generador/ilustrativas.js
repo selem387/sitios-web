@@ -105,6 +105,9 @@ export function necesidadesRestaurante({ brief = {}, mat = {} } = {}) {
   return { hero, fotos: Math.max(0, 2 - reales - (hero ? 1 : 0)), fotosProducto: Math.max(0, 3 - productos), menu: !conMenu };
 }
 
+// Fotos del lugar, no de comida (14-dic-2026, La Burg: "Área exterior nocturna de La Burg" salía en el menú).
+export const NO_PLATILLO = /\b(restaurante|local|establecimiento|[áa]rea|exterior|interior|fachada|terraza|jard[íi]n|mesas?|sillas?|barra|cocina|equipo|personal|logo|letrero|men[úu]|carta|clientes?|ambiente|entrada|sucursal|vista)\b/i;
+
 /** Platillos que se ven en las fotos del negocio (nombre de su análisis), sin repetir, como renglones del menú sin precio. */
 export function platillosDeFotos(mat = {}) {
   const vistos = new Set();
@@ -112,6 +115,7 @@ export function platillosDeFotos(mat = {}) {
   for (const f of [...(mat.fotos || []), ...(mat.trabajos || [])]) {
     const nombre = String(f?.nombre || '').replace(/\s+/g, ' ').trim();
     if (!nombre || f.ilustrativa || nombre === MARCA_EJEMPLO || nombre.length < 4 || nombre.length > 60) continue;
+    if (/local|logo|fachada|interior|exterior/i.test(String(f.tipo || '')) || NO_PLATILLO.test(nombre)) continue;
     const k = nombre.toLowerCase();
     if (vistos.has(k)) continue;
     vistos.add(k);

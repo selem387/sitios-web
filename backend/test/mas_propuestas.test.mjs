@@ -33,3 +33,12 @@ test('buenasVisibles cuenta solo las buenas que no están ocultas', () => {
   const rev = { opciones: [{ numero: 1, ok: true }, { numero: 3, ok: true }, { numero: 4, ok: false }, { numero: 5, ok: true }] };
   assert.deepEqual(buenasVisibles(n, rev).map((o) => o.numero), [3, 5]);
 });
+
+test('sinLugaresEnMenu quita el renglón del lugar y deja los platillos', async () => {
+  const { sinLugaresEnMenu } = await import('../src/prospectos/mas_propuestas.js');
+  const h = '<ul><li class="i"><span>Restaurante La Burg al aire libre</span></li><li class="i"><span>Hamburguesa doble</span></li></ul><figure><img alt="Restaurante La Burg al aire libre"></figure>';
+  const r = sinLugaresEnMenu(h, ['Restaurante La Burg al aire libre']);
+  assert.equal(r.quitados, 1);
+  assert.match(r.html, /Hamburguesa doble/);
+  assert.match(r.html, /<img alt="Restaurante La Burg al aire libre">/);
+});
