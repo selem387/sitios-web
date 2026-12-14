@@ -159,6 +159,7 @@ registerPanelRoutes(app, wrap);
 registerIapropRoutes(app);
 // Publicación automática en redes de las propiedades nuevas del panel (sitios vinculados a IAprop con el interruptor encendido).
 if (process.env.NODE_ENV !== 'test') (await import('./panel/auto_publicar.js')).iniciarAutoPublicar();
+if (process.env.NODE_ENV !== 'test') (await import('./semillas/index.js')).iniciarSemillas();
 registerProspectosRoutes(app);
 registerSenalesRoutes(app);
 // Prueba de plantillas (13-dic-2026): toda plantilla nueva o cambiada pasa la revisión visual antes de quedar lista para

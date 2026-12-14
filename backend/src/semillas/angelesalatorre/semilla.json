@@ -1,0 +1,47 @@
+{
+  "usuario_id": "semilla-angelesalatorre",
+  "slug": "angeles-alatorre",
+  "elegir": ["elegante", "lujo"],
+  "fotos": [
+    { "archivo": "portada.jpg", "tipo": "foto_local", "descripcion": "Fachada de residencia de lujo al atardecer, foto de portada" },
+    { "archivo": "retrato.jpg", "tipo": "foto_fundador", "descripcion": "Retrato profesional de Angeles Alatorre, consultora inmobiliaria" }
+  ],
+  "brief": {
+    "negocio": {
+      "nombre": "Angeles Alatorre",
+      "arquetipo": "inmobiliaria",
+      "giro_texto": "Consultora en inversiones inmobiliarias",
+      "ciudad": "Mérida",
+      "lema": "Servicios personalizados de alta calidad en la comercialización de bienes inmuebles en Mérida, Yucatán"
+    },
+    "contacto": {
+      "email": "contacto@angelesalatorre.com",
+      "direccion": { "ciudad": "Mérida", "estado": "Yucatán" }
+    },
+    "marca": {
+      "estilo": "elegante",
+      "paleta_elegida": { "nombre": "Marino nocturno y oro (su página anterior)", "colores": { "marca": "#C3A46B", "fondo": "#0E1218", "acento": "#D6C7A6" } },
+      "tipografia_elegida": { "titulos": "Playfair Display", "cuerpo": "Montserrat" }
+    },
+    "confianza": {
+      "historia_corta": "Soy consultora en inversiones inmobiliarias con amplia experiencia en el mercado de Mérida, Yucatán. Mi compromiso es brindar un servicio personalizado y de alta calidad a cada uno de mis clientes.",
+      "sobre": "Me especializo en la comercialización de bienes inmuebles, ofreciendo soluciones integrales que incluyen renta, venta y administración de propiedades. Mi cartera incluye bodegas, desarrollos residenciales y casas exclusivas. Con un enfoque profesional y atención al detalle, mi objetivo es encontrar la propiedad perfecta que se ajuste a sus necesidades y expectativas de inversión.",
+      "cifras": ["10+ años de experiencia", "200+ clientes satisfechos", "100% compromiso"],
+      "testimonios": []
+    },
+    "oferta": {
+      "mostrar_precios": false,
+      "diferenciador": "Atención dedicada y acompañamiento en cada paso del proceso de compra, venta o renta.",
+      "items": [
+        { "grupo": "Servicios", "nombre": "Venta de propiedades", "descripcion_corta": "Comercialización estratégica de casas, departamentos y terrenos con máxima exposición en el mercado." },
+        { "grupo": "Servicios", "nombre": "Renta de inmuebles", "descripcion_corta": "Gestión completa de arrendamientos residenciales y comerciales con contratos seguros." },
+        { "grupo": "Servicios", "nombre": "Desarrollos", "descripcion_corta": "Acceso exclusivo a los mejores desarrollos inmobiliarios de Mérida y sus alrededores." },
+        { "grupo": "Servicios", "nombre": "Administración", "descripcion_corta": "Administración profesional de propiedades, asegurando el mejor rendimiento de su inversión." },
+        { "grupo": "Servicios", "nombre": "Asesoría en inversiones", "descripcion_corta": "Análisis de mercado y recomendaciones personalizadas para optimizar su portafolio inmobiliario." },
+        { "grupo": "Servicios", "nombre": "Servicio personalizado", "descripcion_corta": "Atención dedicada y acompañamiento en cada paso del proceso de compra, venta o renta." }
+      ]
+    },
+    "plataforma": { "plataforma": "app", "razon": "Migrado de su página anterior (Lovable) al creador.", "senales": [], "modulos_dinamicos": ["propiedades"] },
+    "administracion": { "panel": "panel_propio" }
+  }
+}
