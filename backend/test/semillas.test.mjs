@@ -8,3 +8,9 @@ test('elige la primera opción del estilo pedido, en orden', () => {
   assert.equal(letraPorEstilo(ops, ['calido']), 'G');
   assert.equal(letraPorEstilo([], ['lujo']), null);
 });
+
+test('normaliza el dominio de la semilla', async () => {
+  const { normalizarDominio } = await import('../src/semillas/index.js');
+  assert.equal(normalizarDominio('https://www.AngelesAlatorre.com/'), 'angelesalatorre.com');
+  assert.equal(normalizarDominio('angelesalatorre.com'), 'angelesalatorre.com');
+});
