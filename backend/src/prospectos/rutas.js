@@ -415,6 +415,8 @@ export function registerProspectosRoutes(app) {
   if (process.env.NODE_ENV !== 'test') import('./operadora.js').then((m) => m.reenviarCorreoFlujoUnaVez()).catch((e) => console.error('[operadora] reenvío correo flujo', e.message));
   // Siguiente prospecto elegido a mano (Cafetería Impala después de Café La Habana, 13-dic-2026).
   if (process.env.NODE_ENV !== 'test') import('./operadora.js').then((m) => { m.vigilarSiguiente(); setTimeout(() => m.habanaRevisionUnaVez().catch((e) => console.error('[descartes]', e.message)), 15000); setTimeout(() => m.diagHabanaUnaVez().catch((e) => console.error('[diag habana]', e.message)), 20000); setTimeout(() => m.diagImpalaUnaVez().catch((e) => console.error('[diag]', e.message)), 30000); setTimeout(() => m.impalaSiguienteUnaVez().catch((e) => console.error('[operadora] impala', e.message)), 45000); }).catch((e) => console.error('[operadora] siguiente elegido', e.message));
+  // Diagnóstico de una vez: fotos que faltan en las propuestas nuevas de Café La Habana (14-dic-2026).
+  if (process.env.NODE_ENV !== 'test') setTimeout(() => import('./diag_fotos.js').then((m) => m.diagFotosUnaVez()).catch((e) => console.error('[diag fotos]', e.message)), 35000);
   // Logo de Café La Habana y reenvío a Jessica (13-dic-2026), un minuto después de arrancar para que ya se sirvan las propuestas.
   if (process.env.NODE_ENV !== 'test') setTimeout(() => import('./logo_propuestas.js').then((m) => m.logoWykczbUnaVez().then(() => m.logoWykczbBarraUnaVez())).catch((e) => console.error('[logo] wykczb', e.message)), 60000);
   // Revisión por operadora (11-dic-2026): manda el correo del siguiente prospecto (o el primero).
