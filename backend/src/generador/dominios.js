@@ -94,7 +94,7 @@ export function middlewareDominios() {
       try {
         const html = (await fs.readFile(path.join(DIR_PROPUESTAS, reg.token, `${letra}.html`), 'utf8'))
           .replace(/<span class="etq">([^<]*)<\/span>/, '<a class="etq" href="/" style="text-decoration:none">‹ Ver todas · $1</a>');
-        const acciones = Object.fromEntries(['cambios', 'tal', 'no'].map((r) => [r, `/r/${reg.token}/${letra}/${r}`]));
+        const acciones = { cambios: `/r/${reg.token}/${letra}/cambios` };
         return c.html(conBarraBorrador(html, { acciones }), 200, { 'cache-control': 'no-cache' });
       }
       catch { return c.text('No encontrada', 404); }

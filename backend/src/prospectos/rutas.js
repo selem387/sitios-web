@@ -19,6 +19,7 @@ import { DIR_PROPUESTAS } from '../generador/propuestas_html.js';
 import { registrarModo } from '../generador/dominios.js';
 import { conBarraBorrador, textoReaccion } from '../generador/barra_borrador.js';
 import * as pdb from './db.js';
+import { registrarEditor, atenderEditorNegocio } from './editor.js';
 import { encolar, enCola, usuarioDe, reanudar } from './construir.js';
 import { LETRAS } from '../generador/opciones/registro.js';
 
@@ -93,8 +94,8 @@ async function opcionHtml(n, i, base, { vista = false } = {}) {
   const letra = letraDe(n, i);
   let html = await fs.readFile(path.join(DIR_PROPUESTAS, n.token, `${letra}.html`), 'utf8');
   if (vista) return html;
-  // Barra borrador (regla dura 14-nov-2026): sus tres botones pasan por /w/<folio>/<n>?r=… y abren WhatsApp.
-  const acciones = Object.fromEntries(['cambios', 'tal', 'no'].map((r) => [r, `${base}/w/${n.folio}/${i}?r=${r}`]));
+  // Barra borrador: un solo botón "Pedir cambios" (Sebastián, 14-dic-2026) que abre el editor con chat (editor.js).
+  const acciones = { cambios: `${base}/p/${n.folio}/${i}/editar` };
   return conBarraBorrador(html, { acciones, modo: 'ir', volver: { url: `${base}/p/${n.folio}`, texto: `‹ Ver las ${(n.opciones || []).length || 6}` } });
 }
 
@@ -203,6 +204,7 @@ async function atender(c, ruta, base, host) {
     }
     return c.html(selectorProspecto(n, base), 200, { 'cache-control': 'no-store' });
   }
+  if (ruta.startsWith('/editar/') || /^\/p\/[a-z0-9]{4,12}\/\d{1,2}\/editar/.test(ruta)) { const r = await atenderEditorNegocio(c, ruta, base); if (r) return r; }
   if ((m = ruta.match(/^\/p\/([a-z0-9]{4,12})\/([1-9]|1[0-2])$/))) {
     const n = await pdb.porFolio(m[1]);
     if (!n?.token) return c.text('No encontrado', 404);
@@ -562,6 +564,8 @@ function registrarArranque(app) {
     if (!cuenta && pideCuenta(c)) return { res: c.redirect(loginUrl(`https://${host}/arranque`), 302) };
     return { res: c.text('Solo para el equipo (operadores de timewins.ai).', 403) };
   };
+  // Editor con chat de cada propuesta (14-dic-2026), con el mismo candado.
+  registrarEditor(app, operador);
   const firma = (c, cuenta) => String(c.req.query('firma') || (cuenta.operador === 'general' ? 'Jessica' : String(cuenta.nombre || 'Jessica').split(' ')[0])).slice(0, 40);
   const A = () => import('./arranque.js');
   app.get('/arranque', async (c) => {
