@@ -239,9 +239,9 @@ export async function rehacerMontejoAJUnaVez({ clave = 'rehacer_montejo_aj_porta
     const agente = (html.match(/<style data-correccion="agente">([\s\S]*?)<\/style>/) || [])[1];
     console.log(`[aj-portada] ${folio} ${letra} corrección automática que tenía: ${agente ? agente.trim().replace(/\s+/g, ' ').slice(0, 1500) : 'ninguna'}`);
     const url = (n.opciones || []).find((o) => o.letra === letra)?.url;
-    const { objetivas } = await import('../generador/revision_visual.js');
+    const { objetivas, FALLAS_TECNICAS } = await import('../generador/revision_visual.js');
     const obj = url ? await objetivas(url).catch(() => null) : null;
-    console.log(`[aj-portada] ${folio} ${letra} comprobaciones con código sobre la que estaba: ${obj ? (obj.problemas.join(' | ') || 'sin problemas') : 'no se pudo medir'}`);
+    console.log(`[aj-portada] ${folio} ${letra} comprobaciones con código sobre la que estaba: ${obj ? (obj.problemas.filter((p) => FALLAS_TECNICAS.test(p)).join(' | ') || 'sin fallas técnicas') : 'no se pudo medir'}`);
     const r = await rehacerLetra(n, letra);
     console.log(`[aj-portada] ${folio} ${letra} rehecha: ${r.ok ? `pasa (vuelta ${r.vuelta})` : `no pasa, se dejó la anterior (${r.motivos.join('; ')})`}`);
   } catch (err) { console.error('[aj-portada]', folio, err.message); }
