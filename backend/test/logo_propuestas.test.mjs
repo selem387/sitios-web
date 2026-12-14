@@ -31,7 +31,7 @@ test('usa el <span class="nombre"> del generador y el logo que ya había', () =>
 
 test('un logo que una edición dejó más abajo se cambia y además se pone en la barra', () => {
   const html = pagina('<span class="nombre">Café La Habana</span>', `<section><img src="${config.publicUrl}/chat/archivos/viejo.png" alt="x"></section>`);
-  const r = ponerLogoEnHtml(html, URL_LOGO, 'Café La Habana');
+  const r = ponerLogoEnHtml(html, URL_LOGO, 'Café La Habana', { logosPrevios: [`${config.publicUrl}/chat/archivos/viejo.png`] });
   assert.equal((r.html.match(new RegExp(MARCA_LOGO, 'g')) || []).length, 2);
   assert.match(r.html, /<header class="barra"><img class="logo"/);
   assert.ok(!r.html.includes('viejo.png'));
@@ -85,4 +85,43 @@ test('si la captura no lo ve en la barra, pide una edición y revisa otra vez', 
   assert.equal(pedidos.length, 1);
   assert.match(pedidos[0], /en computadora no se ve/);
   assert.equal(r.resultados[0].revision.ok, true);
+});
+
+// 14-dic-2026 (Café La Habana): las fotos del negocio también viven en /chat/archivos/ y al poner el logo se cambiaban todas.
+test('poner el logo nunca cambia las fotos del negocio por el logo', async () => {
+  const foto = (f) => `${config.publicUrl}/chat/archivos/${f}`;
+  const fotos = ['QURMh0NIdQMTadK8.jpg', 'rec-EGmJI-WlugKN.jpg', 'sinfondo-eGW9fx8ASmaY.png'];
+  const resto = `<section>${fotos.map((f) => `<img src="${foto(f)}" alt="Platillo">`).join('')}<img class="hero" src="${foto('9DVGbl9GmOzjZH1E.jpg')}" alt="Local"></section>`;
+  const html = pagina('<span class="nombre">Café La Habana</span>', resto);
+  // Aun sin saber cuáles son fotos, una imagen del chat sin "logo" en clase/alt no cuenta como logo anterior.
+  const r = ponerLogoEnHtml(html, URL_LOGO, 'Café La Habana');
+  for (const f of [...fotos, '9DVGbl9GmOzjZH1E.jpg']) assert.ok(r.html.includes(f), `sigue la foto ${f}`);
+  assert.equal((r.html.match(new RegExp(MARCA_LOGO, 'g')) || []).length, 1);
+  // Aunque una foto tenga "logo" en el alt, si es foto del negocio no se toca.
+  const raro = pagina('<span class="nombre">Café La Habana</span>', `<img src="${foto('QURMh0NIdQMTadK8.jpg')}" alt="logo">`);
+  assert.ok(ponerLogoEnHtml(raro, URL_LOGO, 'Café La Habana', { fotos: [foto('QURMh0NIdQMTadK8.jpg')] }).html.includes('QURMh0NIdQMTadK8.jpg'));
+  // Con el archivo: el candado no guarda si se pierden más de dos imágenes, y con las fotos protegidas queda bien.
+  const dir = await fs.mkdtemp(path.join(os.tmpdir(), 'logo-fotos-'));
+  await fs.mkdir(path.join(dir, 'tok'));
+  await fs.writeFile(path.join(dir, 'tok', 'A.html'), html);
+  const n = { id: 1, folio: 'wykczb', nombre: 'Café La Habana', token: 'tok', opciones: [{ letra: 'A' }] };
+  const res = await ponerLogo(n, URL_LOGO, { dir, revisar: false, fotos: fotos.map(foto) });
+  assert.equal(res.resultados[0].ok, true);
+  const final = await fs.readFile(path.join(dir, 'tok', 'A.html'), 'utf8');
+  for (const f of fotos) assert.ok(final.includes(f));
+});
+
+test('restaurarFotos devuelve las fotos cambiadas por el logo y deja el de la barra y las ediciones', async () => {
+  const { restaurarFotos, etiquetaLogo } = await import('../src/prospectos/logo_propuestas.js');
+  const foto = (f) => `${config.publicUrl}/chat/archivos/${f}`;
+  const fotos = ['a.jpg', 'b.jpg', 'c.jpg'].map(foto);
+  const tag = etiquetaLogo(URL_LOGO, 'Café La Habana');
+  const orig = `<header class="barra"><span class="nombre">Café La Habana</span></header><section class="hero"><img class="h" src="${foto('a.jpg')}" alt="Local"><h1>Viejo titular</h1></section><div class="galeria"><img src="${foto('b.jpg')}" alt="Pan"><img src="${foto('c.jpg')}" alt="Café"></div>`;
+  const roto = `<header class="barra">${tag}</header><section class="hero">${tag}<h1>Titular que editó Jessica</h1></section><div class="galeria">${tag}${tag}</div>`;
+  const r = restaurarFotos(roto, orig, { fotos });
+  assert.equal(r.restauradas, 3);
+  for (const f of ['a.jpg', 'b.jpg', 'c.jpg']) assert.ok(r.html.includes(f));
+  assert.ok(r.html.includes('Titular que editó Jessica'));
+  assert.equal((r.html.match(new RegExp(MARCA_LOGO, 'g')) || []).length, 1, 'queda solo el logo de la barra');
+  assert.ok(r.html.startsWith(`<header class="barra">${tag}`));
 });

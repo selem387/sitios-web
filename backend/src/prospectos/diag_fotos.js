@@ -43,3 +43,59 @@ export async function diagFotosUnaVez(folio = 'wykczb', clave = 'diag_fotos_haba
   const ev = (await edb.q(`SELECT tipo, datos, creado FROM eventos WHERE entrevista_id = $1 AND tipo IN ('revision_opciones','prospecto_construido','opciones_retenidas') ORDER BY id DESC LIMIT 6`, [e.id]).catch(() => ({ rows: [] }))).rows;
   for (const x of ev.reverse()) L(`evento ${x.creado?.toISOString?.() || x.creado} ${x.tipo} ${JSON.stringify(x.datos).slice(0, 400)}`);
 }
+
+// Reparación de una vez (14-dic-2026): la herramienta del logo cambió por el logo las fotos de las propuestas que tocó
+// (Café La Habana 3, 6 y 7). Revisa todas las propuestas de la fila con la regla nueva de fotos; donde se ve esa falla y
+// hay respaldo .orig, devuelve las fotos (restaurarFotos, conserva las ediciones) y guarda la versión rota en .sinfotos.
+// Luego revisa Café La Habana completa con la revisión automática. No le escribe a nadie.
+export async function repararFotosUnaVez({ clave = 'reparar_fotos_logo_14dic', folioPrueba = 'wykczb', numeroPrueba = 6 } = {}) {
+  if (!pdb.activo()) return;
+  if ((await pdb.q(`SELECT 1 FROM prospeccion.config WHERE clave = $1`, [clave])).rows.length) return;
+  await pdb.q(`INSERT INTO prospeccion.config (clave, valor) VALUES ($1, $2) ON CONFLICT DO NOTHING`, [clave, new Date().toISOString()]);
+  const { DIR_PROPUESTAS } = await import('../generador/propuestas_html.js');
+  const { fotosDelNegocio, restaurarFotos, MARCA_LOGO } = await import('./logo_propuestas.js');
+  const RA = await import('./revision_auto.js');
+  const { letraDe } = await import('./rutas.js');
+  const negocios = (await pdb.q(`SELECT * FROM prospeccion.negocios WHERE token IS NOT NULL AND jsonb_array_length(COALESCE(opciones, '[]'::jsonb)) > 0 ORDER BY id`)).rows;
+  console.log(`[fotos] revisando ${negocios.length} negocios con propuestas`);
+  let malas = 0, arregladas = 0;
+  for (const n of negocios) {
+    const fotos = await fotosDelNegocio(n).catch(() => []);
+    // Prueba de la revisión automática sobre la página rota, antes de arreglarla.
+    if (n.folio === folioPrueba) {
+      const o = { numero: numeroPrueba, letra: letraDe(n, numeroPrueba), url: n.opciones?.[numeroPrueba - 1]?.url };
+      const r = await RA.revisarOpcion(n, o, { fotos }).catch((err) => ({ ok: null, motivos: [err.message] }));
+      console.log(`[fotos] prueba ${n.folio} propuesta ${numeroPrueba} ANTES de arreglar: ok=${r.ok} motivos=${JSON.stringify((r.motivos || []).slice(0, 4))}`);
+    }
+    for (let i = 1; i <= n.opciones.length; i++) {
+      const archivo = path.join(DIR_PROPUESTAS, n.token, `${letraDe(n, i)}.html`);
+      const html = await fs.readFile(archivo, 'utf8').catch(() => null);
+      if (!html) continue;
+      const motivos = RA.revisarFotos(html, { fotos, logo: n.logo_url });
+      if (!motivos.length) continue;
+      malas++;
+      const logos = (html.match(new RegExp(`${MARCA_LOGO}="1"`, 'g')) || []).length;
+      const orig = await fs.readFile(`${archivo}.orig`, 'utf8').catch(() => null);
+      let como = 'sin tocar';
+      if (logos >= 2 && orig) {
+        const r = restaurarFotos(html, orig, { fotos });
+        const despues = RA.revisarFotos(r.html, { fotos, logo: n.logo_url });
+        if (r.restauradas && despues.length < motivos.length) {
+          await fs.access(`${archivo}.sinfotos`).catch(() => fs.writeFile(`${archivo}.sinfotos`, html));
+          await fs.writeFile(archivo, r.html);
+          arregladas++;
+          como = `restauradas ${r.restauradas} fotos; logos ${logos}→${(r.html.match(new RegExp(`${MARCA_LOGO}="1"`, 'g')) || []).length}; queda: ${JSON.stringify(despues)}`;
+        } else como = `no se pudo restaurar (restauradas ${r.restauradas}, queda ${JSON.stringify(despues)})`;
+      }
+      console.log(`[fotos] ${n.folio} ${n.nombre} propuesta ${i} (${letraDe(n, i)}): ${motivos.join('; ')} · logos=${logos} orig=${orig ? 'sí' : 'no'} · ${como}`);
+    }
+  }
+  console.log(`[fotos] total: ${malas} propuestas sin fotos, ${arregladas} arregladas`);
+  const n = await pdb.porFolio(folioPrueba);
+  if (!n) return;
+  try {
+    const rev = await RA.revisarProspecto(n, { reusar: false });
+    console.log(`[fotos] revisión ${n.folio} después: ${rev.veredicto} ${rev.buenas}/${rev.total}`);
+    for (const o of rev.opciones || []) console.log(`[fotos] revisión ${n.folio} propuesta ${o.numero}: ok=${o.ok} ${JSON.stringify((o.motivos || []).slice(0, 3))}`);
+  } catch (err) { console.error('[fotos] revisión', err.message); }
+}
