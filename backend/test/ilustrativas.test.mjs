@@ -120,3 +120,11 @@ test('restaurante sin material: portada, "Lo más pedido" y menú de ejemplo, ma
     }
   } finally { if (antes === undefined) delete process.env.PIXABAY_API_KEY; else process.env.PIXABAY_API_KEY = antes; }
 });
+
+// 14-dic-2026 (La Burg): el menú de relleno usa los platillos que se ven en las fotos antes que "Ejemplo ilustrativo".
+test('platillosDeFotos toma nombres de las fotos sin repetir ni ilustrativas', async () => {
+  const { platillosDeFotos } = await import('../src/generador/ilustrativas.js');
+  const r = platillosDeFotos({ fotos: [{ nombre: 'Hamburguesa doble' }, { nombre: 'hamburguesa doble' }, { nombre: 'Papas gajo' }, { nombre: 'Foto', ilustrativa: true }, { nombre: 'ab' }] });
+  assert.deepEqual(r.map((x) => x.nombre), ['Hamburguesa doble', 'Papas gajo']);
+  assert.ok(r.every((x) => x.de_foto && !x.ejemplo && x.precio_o_rango === ''));
+});

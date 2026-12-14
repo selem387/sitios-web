@@ -347,3 +347,6 @@ export async function rellenoV6UnaVez() {
 // 14-dic-2026 (Sebastián): el texto del relleno dice qué foto falta según el giro y la sección ("tu platillo",
 // "tu propiedad", "tu promoción"…). Actualiza los rellenos puestos y revisa otra vez.
 export function rellenoV7UnaVez() { return rellenoV2UnaVez({ clave: 'relleno_fotos_v7_14dic', v: 'v7' }); }
+
+// 14-dic-2026 (La Burg): el relleno de una foto de fondo (bandas y portadas) ahora ocupa todo el fondo y no lleva letrero.
+export function rellenoV8UnaVez() { return rellenoV2UnaVez({ clave: 'relleno_fotos_v8_14dic', v: 'v8' }); }

@@ -100,7 +100,8 @@ export function sinRepetidas(html, opts = {}) {
     if (!objetivo) break;
     let a = objetivo.el.start, b = objetivo.el.end;
     if (objetivo.tipo === 'img' && opts.relleno !== false) {
-      s = s.slice(0, a) + rellenoFoto(s.slice(objetivo.el.start, objetivo.el.openEnd), palabraRelleno(s, a, opts.negocio)) + s.slice(objetivo.el.openEnd);
+      const tagR = s.slice(objetivo.el.start, objetivo.el.openEnd);
+      s = s.slice(0, a) + rellenoFoto(tagR, palabraRelleno(s, a, opts.negocio), { fondo: esFotoDeFondo(s, tagR) }) + s.slice(objetivo.el.openEnd);
     } else if (objetivo.tipo === 'img') {
       // La tarjeta más grande que solo tiene esta foto y poco texto (un pie de foto, un nombre).
       for (let i = objetivo.ancestros.length - 1; i >= 0; i--) {
@@ -157,6 +158,7 @@ export function cssRelleno(color) {
     + `.foto-pendiente>img{filter:blur(14px) saturate(.85)!important;transform:scale(-1.15,1.15)!important;object-fit:cover!important}`
     + `.foto-pendiente-txt{position:absolute;left:50%;top:50%;transform:translate(-50%,-50%);width:max-content;max-width:86%;box-sizing:border-box;padding:10px 16px;border-radius:10px;background:color-mix(in srgb,${color} 86%,transparent);color:#fff;font-family:inherit;font-weight:600;font-size:clamp(14px,1.6vw,17px);line-height:1.3;text-align:center;text-shadow:0 1px 2px rgba(0,0,0,.25);letter-spacing:normal;text-transform:none}`
     + `.foto-pendiente-txt svg{display:none;width:22px;height:22px}`
+    + `.foto-pendiente[data-fondo]{position:absolute;inset:0;width:100%;height:100%}.foto-pendiente[data-fondo]>img{width:100%;height:100%}.foto-pendiente[data-fondo] .foto-pendiente-txt{display:none}`
     + `@container (max-width:200px){.foto-pendiente-txt{padding:8px 10px;max-width:90%;font-size:14px;width:auto}}`
     + `@container (max-width:110px){.foto-pendiente-txt{padding:9px;border-radius:999px;max-width:none}.foto-pendiente-txt svg{display:block}.foto-pendiente-txt .fp-t{display:none}}</style>`;
 }
@@ -197,8 +199,20 @@ export function palabraRelleno(html, pos, negocio) {
   return palabraDeGiro(negocio) || deSeccion || 'negocio';
 }
 
-/** Cambia un <img> repetido por el relleno: la foto volteada y desenfocada con el texto encima. */
-export function rellenoFoto(tag, palabra = 'negocio') {
+/** ¿La foto es fondo de una banda o portada (posición absoluta, con texto de la plantilla encima)? (14-dic-2026, La Burg:
+ * el relleno en el flujo normal dejaba el texto de la banda flotando sobre blanco y parecía un botón repetido). */
+export function esFotoDeFondo(html, tag) {
+  const t = String(tag || '');
+  if (/\sstyle="[^"]*position\s*:\s*absolute/i.test(t)) return true;
+  const clases = (attr(t.replace(/^<img/i, '<x'), 'class') || '').split(/\s+/).filter((c) => /^[\w-]+$/.test(c));
+  if (!clases.length) return false;
+  const css = [...String(html || '').matchAll(/<style\b[^>]*>([\s\S]*?)<\/style>/gi)].map((m) => m[1]).join('\n');
+  return clases.some((c) => new RegExp(`\\.${c}(?![\\w-])[^{}]*\\{[^}]*position\\s*:\\s*absolute`, 'i').test(css));
+}
+
+/** Cambia un <img> repetido por el relleno: la foto volteada y desenfocada con el texto encima.
+ * Si es foto de fondo, el relleno ocupa todo el fondo y no lleva letrero (el texto de la plantilla ya va encima). */
+export function rellenoFoto(tag, palabra = 'negocio', { fondo = false } = {}) {
   const texto = textoRelleno(palabra);
   const t = String(tag).replace(/\s(alt|aria-hidden|loading|onerror|width|height|data-relleno-foto)(\s*=\s*("[^"]*"|'[^']*'|[^\s>]+))?(?=[\s>/])/gi, '').replace(/\s*\/?>$/, '');
   // el alto lo pone la plantilla (proporción de la tarjeta), no el tamaño de la foto que va debajo
@@ -206,7 +220,7 @@ export function rellenoFoto(tag, palabra = 'negocio') {
     const limpio = st.split(';').map((x) => x.trim()).filter((x) => x && !/^(max-|min-)?height\s*:|^aspect-ratio\s*:/i.test(x)).join(';');
     return limpio ? ` style="${limpio}"` : '';
   });
-  return `<span class="foto-pendiente" data-relleno-foto role="img" aria-label="${texto}">${t2} alt="" aria-hidden="true" loading="lazy" data-relleno-foto onerror="${SIN_FOTO}"><span class="foto-pendiente-txt" aria-hidden="true">${CAMARA}<span class="fp-t">${texto}</span></span></span>`;
+  return `<span class="foto-pendiente" data-relleno-foto role="img" aria-label="${texto}"${fondo ? ' data-fondo' : ''}>${t2} alt="" aria-hidden="true" loading="lazy" data-relleno-foto onerror="${SIN_FOTO}"><span class="foto-pendiente-txt" aria-hidden="true">${CAMARA}<span class="fp-t">${texto}</span></span></span>`;
 }
 
 /** Pone (o actualiza) la hoja de estilos del relleno si la página tiene alguno. */
@@ -221,8 +235,8 @@ export function conCssRelleno(html) {
 export function actualizarRellenos(html, { negocio } = {}) {
   const s = String(html || '').replace(/<span class="foto-pendiente" data-relleno-foto style="[^"]*">(<img\b[^>]*>)<span class="foto-pendiente-txt" style="[^"]*">Aquí va una foto de tu negocio<\/span><\/span>/g,
     (_, img, off, todo) => rellenoFoto(img.replace(/filter:blur\(14px\) saturate\(\.85\);transform:scale\(-1\.15,1\.15\);object-fit:cover/, '').replace(/\sstyle="\s*;?\s*"/, '').replace(/;(")/, '$1'), palabraRelleno(todo, off, negocio)));
-  const s2 = s.replace(/<span class="foto-pendiente" data-relleno-foto role="img" aria-label="[^"]*">(<img\b[^>]*>)(<span class="foto-pendiente-txt" aria-hidden="true">[\s\S]*?<\/span><\/span>)<\/span>/g,
-    (_, img, _t, off, todo) => rellenoFoto(img, palabraRelleno(todo, off, negocio)));
+  const s2 = s.replace(/<span class="foto-pendiente" data-relleno-foto role="img" aria-label="[^"]*"(?: data-fondo)?>(<img\b[^>]*>)(<span class="foto-pendiente-txt" aria-hidden="true">[\s\S]*?<\/span><\/span>)<\/span>/g,
+    (_, img, _t, off, todo) => rellenoFoto(img, palabraRelleno(todo, off, negocio), { fondo: esFotoDeFondo(todo, img) }));
   return conCssRelleno(s2);
 }
 
