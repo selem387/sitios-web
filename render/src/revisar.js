@@ -45,9 +45,59 @@ export async function revisarPagina(page) {
     }
     if (document.documentElement.scrollWidth > W + 2) prob.push(`desborde horizontal: la página mide ${document.documentElement.scrollWidth}px en una pantalla de ${W}px`);
     // Botones fuera de la pantalla y textos encimados (en lo visible de cada sección).
-    const btns = Array.from(document.querySelectorAll('a.btn, button.btn, .btn')).filter((b) => visible(b) && !b.closest('.etq,.wa'));
+    // 14-dic-2026 (Sebastián, AJ en celular: "el número de teléfono está cortado"): cualquier liga o botón con texto, también
+    // los de la barra fija (no cuentan en el ancho de la página, así que el "desborde horizontal" no los veía) y aunque su
+    // clase no sea .btn. Lo que va dentro de algo que se desliza de lado (carrusel, pestañas) se corta a propósito.
+    const btns = Array.from(document.querySelectorAll('a, button, .btn, [role=button]')).filter((b) => visible(b) && !b.closest('.etq,.wa') && (b.textContent || '').trim().length > 1);
+    const desliza = (el) => { for (let a = el.parentElement; a && a !== document.body; a = a.parentElement) { const c = getComputedStyle(a); if (/auto|scroll|hidden|clip/.test(c.overflowX) && a.scrollWidth > a.clientWidth + 4) return true; } return false; };
     // Solo los que quedan partidos por el borde: los que están enteros fuera (diapositivas siguientes de un carrusel) no cuentan.
-    for (const b of btns) { const r = b.getBoundingClientRect(); if ((r.left < -1 && r.right > 0) || (r.right > W + 1 && r.left < W)) prob.push(`botón cortado por el borde: "${(b.textContent || '').trim().slice(0, 40)}"`); }
+    for (const b of btns) { const r = b.getBoundingClientRect(); if (((r.left < -1 && r.right > 0) || (r.right > W + 1 && r.left < W)) && !desliza(b)) prob.push(`${b.matches('a[href^="tel:"],a[href*="wa.me"]') && /\d{3}/.test(b.textContent) ? 'teléfono' : 'botón'} cortado por el borde de la pantalla: "${(b.textContent || '').trim().slice(0, 40)}"`); }
+    // Portada en celular (14-dic-2026, Sebastián, AJ): la foto principal ocupa solo una parte del ancho, pegada a un lado, y
+    // deja junto a ella un espacio enorme sin nada; o queda una franja vacía alta en la primera pantalla.
+    if (W < 700) {
+      const H = window.innerHeight;
+      const fondoPag = getComputedStyle(document.body).backgroundColor;
+      const llenos = [];
+      const walker = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT);
+      for (let t = walker.nextNode(); t; t = walker.nextNode()) {
+        if (!t.textContent.trim() || !t.parentElement || !visible(t.parentElement) || t.parentElement.closest('.etq,.wa')) continue;
+        const rg = document.createRange(); rg.selectNodeContents(t);
+        for (const q of rg.getClientRects()) if (q.bottom > 0 && q.top < H) llenos.push(q);
+      }
+      for (const el of document.querySelectorAll('body *')) {
+        if (el.closest('.etq,.wa')) continue;
+        const q = el.getBoundingClientRect();
+        if (q.bottom <= 0 || q.top >= H || q.width < 8 || q.height < 8) continue;
+        if (el.matches('img,picture,video,svg,canvas,iframe,input,select,textarea,button,[data-relleno-foto]')) { if (visible(el)) llenos.push(q); continue; }
+        const c = getComputedStyle(el);
+        if (c.visibility === 'hidden' || +c.opacity < 0.05) continue;
+        const bgImg = c.backgroundImage !== 'none' && !/^linear-gradient|^radial-gradient/.test(c.backgroundImage) ? true : false;
+        const bgCol = c.backgroundColor !== 'rgba(0, 0, 0, 0)' && c.backgroundColor !== 'transparent' && c.backgroundColor !== fondoPag && q.width < W * 0.95;
+        if (bgImg || bgCol) llenos.push(q);
+      }
+      const lleno = (x, y) => llenos.some((q) => x >= q.left - 6 && x <= q.right + 6 && y >= q.top - 6 && y <= q.bottom + 6);
+      const paso = 12;
+      const foto = Array.from(document.images).filter((i) => visible(i) && !i.closest('header,.barra,.etq,.wa,[class*="logo"]')).map((i) => [i, i.getBoundingClientRect()])
+        .find(([, r]) => r.top < H * 0.5 && r.bottom > 0 && Math.min(r.bottom, H) - Math.max(r.top, 0) >= H * 0.3);
+      if (foto) {
+        const r = foto[1];
+        const der = W - Math.max(r.right, 0), izq = Math.max(r.left, 0);
+        const ancho = Math.min(r.right, W) - Math.max(r.left, 0);
+        const [x0, x1] = der >= izq ? [Math.max(r.right, 0), W] : [0, Math.max(r.left, 0)];
+        if (ancho < W * 0.85 && x1 - x0 >= W * 0.2) {
+          let n = 0, ok = 0;
+          for (let y = Math.max(r.top, 0) + paso / 2; y < Math.min(r.bottom, H); y += paso) for (let x = x0 + paso / 2; x < x1; x += paso) { n++; if (lleno(x, y)) ok++; }
+          if (n && ok / n < 0.15) prob.push(`portada en celular: la foto principal ocupa solo el ${Math.round((100 * ancho) / W)}% del ancho, pegada a la ${der >= izq ? 'izquierda' : 'derecha'}, y deja vacío el ${Math.round((100 * (x1 - x0)) / W)}% de al lado`);
+        }
+      }
+      let racha = 0, peor = 0;
+      for (let y = paso / 2; y < H; y += paso) {
+        let algo = false;
+        for (let x = paso / 2; x < W && !algo; x += paso) if (lleno(x, y)) algo = true;
+        racha = algo ? 0 : racha + paso; peor = Math.max(peor, racha);
+      }
+      if (peor >= H * 0.22) prob.push(`primera pantalla en celular con una franja vacía de ${Math.round(peor)}px (${Math.round((100 * peor) / H)}% de la pantalla)`);
+    }
     // El texto decorativo (aria-hidden, p. ej. la firma a mano que la opción R pone encima de su nombre) se encima a propósito.
     // Texto escondido dentro de un contenedor cerrado (acordeón de menú con alto 0 y overflow oculto) no se ve: no cuenta.
     const escondido = (el) => { const r = el.getBoundingClientRect(); for (let a = el.parentElement; a && a !== document.body; a = a.parentElement) { const c = getComputedStyle(a); if (/hidden|clip/.test(c.overflowY + c.overflow)) { const q = a.getBoundingClientRect(); if (r.top >= q.bottom - 1 || r.bottom <= q.top + 1) return true; } } return false; };

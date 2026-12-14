@@ -41,7 +41,7 @@ export const REGLAS = [
   ['tipografia', 'Tipografía: máximo dos familias de letra, legibles, con buen contraste contra el fondo.'],
   ['espacios', 'Espacios: márgenes parejos, nada amontonado ni pegado a los bordes de la pantalla.'],
   ['imagenes', 'Imágenes: nítidas, sin deformar, que correspondan al giro del negocio, sin texto de relleno encima.'],
-  ['celular', 'Celular: se ve bien en pantalla chica (es donde la abrirá el prospecto): nada cortado, encimado o diminuto.'],
+  ['celular', 'Celular: se ve bien en pantalla chica (es donde la abrirá el prospecto): nada cortado (teléfono, botones, títulos), encimado o diminuto; la foto de portada llena el ancho y bien acomodada, sin espacios vacíos grandes a un lado o abajo.'],
   ['confianza', 'Confianza: los datos de contacto o confianza que SÍ aparecen (dirección, horario, teléfono, mapa, reseñas) se ven completos y bien.'],
   ['coherencia', 'Coherencia: mismos colores, botones y estilo en todas las secciones.'],
 ];

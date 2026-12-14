@@ -335,11 +335,15 @@ a:focus-visible,button:focus-visible,summary:focus-visible{outline:2px solid var
   .ca-barra{gap:12px;padding:12px 16px}
   .ca-nav{display:none}
   .ca-marca .ca-placa{font:400 8px/1 'Montserrat',sans-serif}
-  .ca-logo img{max-height:64px;max-width:120px}
-  .ca-tel{min-height:40px;padding:0 14px;font-size:16px}
+  .ca-logo img{max-height:60px;max-width:104px}
+  .ca-tel{min-height:40px;padding:0 clamp(8px,2.6vw,14px);font-size:clamp(13px,3.8vw,16px);letter-spacing:.02em}
+  .ca-der{min-width:0;gap:12px}
+  /* 14-dic-2026 (Sebastián, AJ en celular): la foto de portada llena todo el ancho y el titular se monta sobre su parte de abajo;
+     antes la foto ocupaba el 68% pegada arriba a la izquierda y dejaba vacío a la derecha y abajo. */
   .ca-portada{display:block;padding:0 0 30px;min-height:0}
-  .ca-pa{height:72svh;width:68%;margin:0}
-  .ca-tit{margin:calc(-72svh + 96px) 0 0;padding:0 16px;text-align:center}
+  .ca-pa{height:min(64svh,560px);width:100%;margin:0}
+  .ca-pa::after{background:linear-gradient(180deg,rgba(0,0,0,.35) 0%,rgba(0,0,0,.1) 30%,rgba(0,0,0,.55) 65%,var(--negro) 100%)}
+  .ca-tit{margin:-170px 0 0;padding:0 18px;text-align:center}
   .ca-tit h1{font-size:clamp(58px,19vw,88px);line-height:.86}
   .ca-tit h1 em{display:block;width:max-content;margin:.06em auto .1em;font-size:.42em;vertical-align:0}
   .ca-est{position:static;display:block;margin:0 auto .1em;width:.34em;height:.34em}

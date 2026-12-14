@@ -184,3 +184,66 @@ export async function rehacerMontejoUnaVez({ clave = 'rehacer_montejo_aprobadas_
   } catch (err) { console.error('[aprobadas]', folio, err.message); }
   await pdb.q(`INSERT INTO prospeccion.config (clave, valor) VALUES ($1, $2) ON CONFLICT DO NOTHING`, [clave, new Date().toISOString()]);
 }
+
+/** Rehace en su mismo lugar (misma liga) una letra de un negocio: hasta `intentos` vueltas; se queda la primera que pasa la
+ * revisión y, si ninguna pasa, vuelve el archivo anterior. No toca la lista ni le escribe a nadie.
+ * → {ok, vuelta, motivos} */
+export async function rehacerLetra(n, letra, { intentos = 3, ...deps } = {}) {
+  const { DIR_PROPUESTAS } = deps.dir ? { DIR_PROPUESTAS: deps.dir } : await import('../generador/propuestas_html.js');
+  const RA = deps.ra || await import('./revision_auto.js');
+  const mostrar = deps.mostrar || (await import('../entrevista/propuestas.js')).mostrar;
+  const procesar = deps.procesarMateriales || (await import('../generador/materiales.js')).procesarMateriales;
+  const corregir = deps.corregir || (await import('../generador/revision_visual.js')).corregirUna;
+  const k = (n.opciones || []).findIndex((o) => o.letra === letra);
+  if (k < 0) throw new Error(`el negocio no tiene la ${letra}`);
+  const actual = n.opciones[k];
+  const e = deps.entrevista || await edb.obtener(n.entrevista_id);
+  if (!e?.brief) throw new Error('no se encontró su entrevista');
+  const archivo = path.join(DIR_PROPUESTAS, n.token, `${letra}.html`);
+  const antes = await fs.readFile(archivo, 'utf8').catch(() => null);
+  const fotos = deps.fotos !== undefined ? deps.fotos : await (await import('./logo_propuestas.js')).fotosDelNegocio(n).catch(() => []);
+  const revisar = () => RA.revisarOpcion(n, { numero: k + 1, letra, url: actual.url }, { fotos }).catch((err) => ({ ok: false, motivos: [`no se pudo revisar: ${err.message}`] }));
+  let ultimos = [];
+  for (let vuelta = 1; vuelta <= intentos; vuelta++) {
+    const mat = await procesar(e.id, e.brief, { aceptarLoQueHay: true });
+    const tandas = await generar(e, mat, [letra], mostrar);
+    const t = tandas.find((x) => x.opciones.some((o) => o.letra === letra));
+    if (!t) { ultimos = ['no se pudo armar']; continue; }
+    const copiados = await copiarDiseno(DIR_PROPUESTAS, t.token, n.token, letra, { sobreescribir: true });
+    if (!copiados.includes(`${letra}.html`)) { ultimos = ['no se pudo copiar']; continue; }
+    let r = await revisar();
+    const corregibles = (r.motivos || []).filter((x) => !/no se pudo revisar|no se encontró el archivo|fotos del negocio|se repite \d+ veces|foto repetida/.test(x));
+    if (!r.ok && corregibles.length) {
+      const caps = (r.capturas || []).slice(0, 1).map((u) => ({ url: u, vista: 'celular' })).concat((r.capturas || []).slice(-1).map((u) => ({ url: u, vista: 'computadora' })));
+      const arreglo = await corregir({ letra, nombre: `Propuesta ${k + 1}`, url: actual.url, archivo }, corregibles, caps).catch(() => false);
+      if (arreglo) { const otra = await revisar(); if (otra.ok) r = otra; else await fs.writeFile(arreglo.archivo, arreglo.original, 'utf8').catch(() => {}); }
+    }
+    console.log(`[aprobadas] ${n.folio} ${letra} vuelta ${vuelta}: ${r.ok ? 'pasa' : `no pasa (${(r.motivos || []).slice(0, 4).join('; ')})`}`);
+    if (r.ok) return { ok: true, vuelta, motivos: [] };
+    ultimos = (r.motivos || []).slice(0, 4);
+  }
+  if (antes != null) await fs.writeFile(archivo, antes, 'utf8').catch(() => {});
+  return { ok: false, vuelta: intentos, motivos: ultimos };
+}
+
+// Café Montejo AJ (14-dic-2026, Sebastián: portada rota en celular y el analizador no la detectó). Primero deja en el
+// registro qué CSS le había puesto la corrección automática y qué dicen ahora las comprobaciones de código; luego la rehace.
+export async function rehacerMontejoAJUnaVez({ clave = 'rehacer_montejo_aj_portada_14dic', folio = 'w9dja9', letra = 'AJ' } = {}) {
+  if (!pdb.activo()) return;
+  if ((await pdb.q(`SELECT 1 FROM prospeccion.config WHERE clave = $1`, [clave])).rows.length) return;
+  const n = await pdb.porFolio(folio);
+  if (!n) return;
+  try {
+    const { DIR_PROPUESTAS } = await import('../generador/propuestas_html.js');
+    const html = await fs.readFile(path.join(DIR_PROPUESTAS, n.token, `${letra}.html`), 'utf8').catch(() => '');
+    const agente = (html.match(/<style data-correccion="agente">([\s\S]*?)<\/style>/) || [])[1];
+    console.log(`[aj-portada] ${folio} ${letra} corrección automática que tenía: ${agente ? agente.trim().replace(/\s+/g, ' ').slice(0, 1500) : 'ninguna'}`);
+    const url = (n.opciones || []).find((o) => o.letra === letra)?.url;
+    const { objetivas } = await import('../generador/revision_visual.js');
+    const obj = url ? await objetivas(url).catch(() => null) : null;
+    console.log(`[aj-portada] ${folio} ${letra} comprobaciones con código sobre la que estaba: ${obj ? (obj.problemas.join(' | ') || 'sin problemas') : 'no se pudo medir'}`);
+    const r = await rehacerLetra(n, letra);
+    console.log(`[aj-portada] ${folio} ${letra} rehecha: ${r.ok ? `pasa (vuelta ${r.vuelta})` : `no pasa, se dejó la anterior (${r.motivos.join('; ')})`}`);
+  } catch (err) { console.error('[aj-portada]', folio, err.message); }
+  await pdb.q(`INSERT INTO prospeccion.config (clave, valor) VALUES ($1, $2) ON CONFLICT DO NOTHING`, [clave, new Date().toISOString()]);
+}
