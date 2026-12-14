@@ -97,3 +97,25 @@ test('el texto del relleno dice qué foto falta según el giro y la sección', (
   assert.match(v, /class="fp-t">Aquí va una foto de tu platillo</);
   assert.match(v, /aria-label="Aquí va una foto de tu platillo"/);
 });
+
+// 14-dic-2026 (La Burg): la foto de fondo de una banda se rellena ocupando el fondo y sin letrero encima.
+test('relleno de una foto de fondo (posición absoluta) ocupa el fondo y no lleva letrero', async () => {
+  const { esFotoDeFondo, rellenoFoto, cssRelleno } = await import('../src/generador/imagenes_repetidas.js');
+  const html = '<style>.eg-banda-img{position:absolute;inset:0;object-fit:cover}.g img{width:100%}</style><section class="eg-banda"><img class="eg-banda-img" src="a.jpg"></section>';
+  assert.equal(esFotoDeFondo(html, '<img class="eg-banda-img" src="a.jpg">'), true);
+  assert.equal(esFotoDeFondo(html, '<img class="otra" src="a.jpg">'), false);
+  assert.equal(esFotoDeFondo('', '<img style="position:absolute;inset:0" src="a.jpg">'), true);
+  const r = rellenoFoto('<img class="eg-banda-img" src="a.jpg">', 'platillo', { fondo: true });
+  assert.match(r, /data-fondo>/);
+  assert.match(cssRelleno('#c00'), /\.foto-pendiente\[data-fondo\]\{position:absolute;inset:0/);
+  assert.match(cssRelleno('#c00'), /\.foto-pendiente\[data-fondo\] \.foto-pendiente-txt\{display:none\}/);
+  const act = actualizarRellenos(html.replace('<img class="eg-banda-img" src="a.jpg">', rellenoFoto('<img class="eg-banda-img" src="a.jpg">', 'platillo')));
+  assert.match(act, /data-fondo>/);
+  assert.equal((act.match(/class="foto-pendiente"/g) || []).length, 1);
+});
+
+test('el mapa no toca la orilla de la pantalla', async () => {
+  const { mapaHTML } = await import('../src/generador/datos_brief.js');
+  const m = mapaHTML({ negocio: { nombre: 'X', direccion: 'Calle 1, Mérida' } });
+  if (m) assert.match(m, /max-width:min\(980px,calc\(100% - 32px\)\)/);
+});

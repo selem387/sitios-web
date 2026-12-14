@@ -36,5 +36,5 @@ export function mapaHTML(brief = {}) {
   if (!dir) return '';
   const q = encodeURIComponent([brief.negocio?.nombre, dir].filter(Boolean).join(', '));
   const titulo = String(`Mapa: cómo llegar a ${brief.negocio?.nombre || 'nuestro local'}`).replace(/[&<>"']/g, '');
-  return `<div class="mapa" style="margin-top:22px"><iframe title="${titulo}" src="https://www.google.com/maps?q=${q}&output=embed" loading="lazy" referrerpolicy="no-referrer-when-downgrade" allowfullscreen style="display:block;border:0;width:100%;height:340px;border-radius:18px"></iframe></div>`;
+  return `<div class="mapa" style="margin:22px auto 0;max-width:min(980px,calc(100% - 32px))"><iframe title="${titulo}" src="https://www.google.com/maps?q=${q}&output=embed" loading="lazy" referrerpolicy="no-referrer-when-downgrade" allowfullscreen style="display:block;border:0;width:100%;height:340px;border-radius:18px"></iframe></div>`;
 }

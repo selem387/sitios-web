@@ -101,8 +101,23 @@ export function necesidadesRestaurante({ brief = {}, mat = {} } = {}) {
   const productos = (mat.fotos || []).filter((f) => f.sin_fondo || f.tipo === 'foto_producto').length;
   const reales = [mat.hero, ...(mat.local || []), ...(mat.trabajos || []), ...(mat.fotos || []).filter((x) => !x.sin_fondo && x.tipo !== 'foto_producto')].filter((x) => x?.url).length;
   const hero = !mat.hero?.url;
-  const conMenu = (mat.menu_texto || []).some((s) => (s.items || []).length) || (mat.menus || []).length > 0 || (brief.oferta?.items || []).some((x) => !x?.ejemplo && (x?.nombre || typeof x === 'string'));
+  const conMenu = (mat.menu_texto || []).some((s) => (s.items || []).length) || (mat.menus || []).length > 0 || (brief.oferta?.items || []).some((x) => !x?.ejemplo && !x?.de_foto && (x?.nombre || typeof x === 'string'));
   return { hero, fotos: Math.max(0, 2 - reales - (hero ? 1 : 0)), fotosProducto: Math.max(0, 3 - productos), menu: !conMenu };
+}
+
+/** Platillos que se ven en las fotos del negocio (nombre de su análisis), sin repetir, como renglones del menú sin precio. */
+export function platillosDeFotos(mat = {}) {
+  const vistos = new Set();
+  const out = [];
+  for (const f of [...(mat.fotos || []), ...(mat.trabajos || [])]) {
+    const nombre = String(f?.nombre || '').replace(/\s+/g, ' ').trim();
+    if (!nombre || f.ilustrativa || nombre === MARCA_EJEMPLO || nombre.length < 4 || nombre.length > 60) continue;
+    const k = nombre.toLowerCase();
+    if (vistos.has(k)) continue;
+    vistos.add(k);
+    out.push({ nombre, descripcion_corta: '', precio_o_rango: '', de_foto: true });
+  }
+  return out;
 }
 
 /** Servicios o productos de ejemplo (sin precio, marcados en el nombre y la descripción). */
@@ -148,7 +163,7 @@ export function aplicarRelleno(brief = {}, mat = {}, relleno = null) {
   // Restaurantes sin menú: platillos de ejemplo mientras no mande el suyo.
   if (n.menu && (relleno.items || []).length) {
     if (!necesidadesRestaurante({ brief, mat: m }).menu) return { brief, mat: m };
-    return { brief: { ...brief, oferta: { ...(brief.oferta || {}), items: [...(brief.oferta?.items || []).filter((x) => !x?.ejemplo), ...relleno.items] } }, mat: m };
+    return { brief: { ...brief, oferta: { ...(brief.oferta || {}), items: [...(brief.oferta?.items || []).filter((x) => !x?.ejemplo && !x?.de_foto), ...relleno.items] } }, mat: m };
   }
   if ((relleno.items || []).length) {
     const propios = (brief.oferta?.items || []).filter((x) => !x?.ejemplo);
@@ -256,7 +271,13 @@ async function construirRellenoRestaurante({ brief, mat }, deps) {
     relleno.fotosProducto = listas.splice(0, n.fotosProducto).map((f) => ficha(f, 'foto_producto'));
     relleno.necesita.fotosObjetivo = (mat.trabajos || []).length + relleno.fotos.length;
   }
-  if (n.menu) relleno.items = ejemplosDe(brief, { servicios: 5 });
+  // Sin menú (14-dic-2026, La Burg): primero los platillos que se ven en sus propias fotos, con su nombre y sin la marca
+  // de ejemplo (son suyos); los de ejemplo solo completan hasta 3. Antes eran 5 de ejemplo con "Ejemplo ilustrativo"
+  // repetido en cada renglón, y la revisión lo marcaba como falla.
+  if (n.menu) {
+    const propios = platillosDeFotos(mat).slice(0, 6);
+    relleno.items = [...propios, ...ejemplosDe(brief, { servicios: propios.length ? Math.max(0, 3 - propios.length) : 5 })];
+  }
   return relleno.hero || relleno.fotos.length || relleno.fotosProducto.length || relleno.items.length ? relleno : null;
 }
 
