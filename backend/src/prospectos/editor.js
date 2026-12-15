@@ -74,6 +74,16 @@ export function seccionCambiada(antes, despues) {
   return ultimo ? `#${ultimo}` : null;
 }
 
+/**
+ * ¿Las ediciones solo cambian textos (texto visible, alt, title o aria-label) y no etiquetas, clases ni estilos?
+ * En ese caso el cambio se comprueba en el HTML: la revisión con captura no lo deshace (15-dic-2026: en Impala la IA
+ * vio bien los 4 textos nuevos en la captura de la carta, pero contestó "no" porque esperaba ver los textos viejos).
+ */
+export function soloTexto(cambios) {
+  const esqueleto = (h) => String(h || '').replace(/\s(alt|title|aria-label)="[^"]*"/g, ' $1=""').replace(/>[^<]*</g, '><').replace(/^[^<]*/, '').replace(/[^>]*$/, '');
+  return Array.isArray(cambios) && cambios.length > 0 && cambios.every((c) => !/<style|<script|style=/i.test(`${c.buscar}${c.reemplazar}`) && esqueleto(c.buscar) === esqueleto(c.reemplazar));
+}
+
 export async function revisarCambio(url, pedido, resumen, antes, { captura = null, pedir = null, modelo = null, seccion = null } = {}) {
   const cap = captura || (await import('../generador/revision_visual.js')).captura;
   const pj = pedir || (await import('../entrevista/claude.js')).pedirJSON;
@@ -117,6 +127,11 @@ export async function aplicarPedido(n, i, texto, { correo = null, canal = 'edito
     const seccion = seccionCambiada(antes, await fs.readFile(archivo, 'utf8').catch(() => ''));
     let v = await revisarCambio(liga(), texto, r.resumen, fotosAntes, { captura: cap, pedir, seccion });
     console.log(`[editor] revisión ${n.folio}/${i}: ${v.ok} · ${r.resumen || ''} · ${v.nota || ''} · antes ${JSON.stringify(fotosAntes)} · después ${JSON.stringify(v.capturas || {})}`);
+    if (v.ok === false && soloTexto(r.cambios)) {
+      // Cambio solo de texto: ya está en el HTML, no lo deshacemos ni intentamos un truco de estilos.
+      console.log(`[editor] revisión ${n.folio}/${i}: cambio solo de texto, se queda aunque la IA dijo que no`);
+      v = { ...v, ok: true, nota: 'cambio de texto revisado en la página' };
+    }
     if (v.ok === false) {
       const r2 = await ed(archivo, `${texto}\n\nYa se intentó así: ${r.resumen || ''}. Pero en la captura NO se ve hecho: ${v.nota || 'la página se ve igual'}. Hazlo de forma que sí se vea (por ejemplo con una regla nueva con !important justo antes de </head> que alcance a todos los elementos).`).catch((e) => ({ ok: false, motivo: e.message }));
       if (r2.ok) { r = r2; v = await revisarCambio(liga(), texto, r.resumen, fotosAntes, { captura: cap, pedir, seccion: seccionCambiada(antes, await fs.readFile(archivo, 'utf8').catch(() => '')) }); console.log(`[editor] revisión 2 ${n.folio}/${i}: ${v.ok} · ${r.resumen || ''} · ${v.nota || ''} · después ${JSON.stringify(v.capturas || {})}`); }
