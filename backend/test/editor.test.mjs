@@ -116,3 +116,72 @@ test('aplicarPedido en la prueba del equipo guarda la original y "Regresar a la 
   assert.equal(o.ok, true);
   assert.equal(await fs.readFile(archivo, 'utf8'), base);
 });
+
+// 15-dic-2026 (Cafetería Impala): el relleno de fotos trae un <svg> de cámara y un onerror; los pedidos que tocaban esas
+// tarjetas fallaban con "no encontré en el código de la página el pedazo exacto".
+const RELLENO = (txt) => `<li><span class="foto-pendiente" data-relleno-foto role="img" aria-label="Aquí va una foto de tu platillo"><img src="a.jpg" alt="" aria-hidden="true" loading="lazy" data-relleno-foto onerror="this.onerror=null;this.src='data:image/gif;base64,R0lG'"><span class="foto-pendiente-txt" aria-hidden="true"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 8h3"/><circle cx="12" cy="13" r="3.5"/></svg><span class="fp-t">Aquí va una foto de tu platillo</span></span></span><div><p class="eg-it-n">${txt}</p></div></li>`;
+const PAGINA = `<html><head><style>p{}</style><script>var x=1</script></head><body><ul class="eg-items">${RELLENO('Sopa rojiza con carne en taza rayada')}${RELLENO('Milkshake de chocolate con Oreo')}</ul><ul class="eg-sueltos"><li><img src="e.jpg" alt="Enchiladas en mole oscuro con totopos" loading="lazy"><p>Enchiladas en mole oscuro con totopos</p></li></ul></body></html>`;
+
+async function conPagina(fn) {
+  const fs = await import('node:fs/promises');
+  const os = await import('node:os');
+  const path = await import('node:path');
+  const dir = await fs.mkdtemp(path.join(os.tmpdir(), 'ed-'));
+  const f = path.join(dir, 'AG.html');
+  await fs.writeFile(f, PAGINA);
+  try { return await fn(f, fs); } finally { await fs.rm(dir, { recursive: true, force: true }); }
+}
+
+test('editarHtml: quita tarjetas con relleno copiando el svg como lo ve la IA (marca numerada)', async () => {
+  const A = await import('../src/prospectos/agente_operadora.js');
+  await conPagina(async (f, fs) => {
+    let visto = '';
+    const r = await A.editarHtml(f, 'quita Sopa rojiza con carne en taza rayada', { pedir: async ({ contenido }) => {
+      visto = contenido;
+      const li = contenido.match(/<li><span class="foto-pendiente"[\s\S]*?Sopa rojiza con carne en taza rayada<\/p><\/div><\/li>/)[0];
+      return { data: { ediciones: [{ buscar: li, reemplazar: '' }], resumen: 'Quité la sopa.' } };
+    } });
+    assert.equal(r.ok, true, r.motivo);
+    assert.match(visto, /<svg data-tw-oculto="\d+">…<\/svg>/);
+    assert.doesNotMatch(visto, /var x=1/);
+    const h = await fs.readFile(f, 'utf8');
+    assert.doesNotMatch(h, /Sopa rojiza/);
+    assert.match(h, /Milkshake de chocolate con Oreo/);
+    assert.match(h, /<script>var x=1<\/script>/);
+    assert.equal((h.match(/<svg\b/g) || []).length, 1);
+  });
+});
+
+test('editarHtml: la forma vieja "<svg>…</svg>" también se encuentra y se conserva si se queda', async () => {
+  const A = await import('../src/prospectos/agente_operadora.js');
+  await conPagina(async (f, fs) => {
+    const viejo = RELLENO('Milkshake de chocolate con Oreo').replace(/<svg\b[\s\S]*?<\/svg>/, '<svg>…</svg>');
+    const r = await A.editarHtml(f, 'cambia Milkshake por Malteada', { pedir: async () => ({ data: { ediciones: [{ buscar: viejo, reemplazar: viejo.replace('Milkshake de chocolate con Oreo', 'Malteada') }] } }) });
+    assert.equal(r.ok, true, r.motivo);
+    const h = await fs.readFile(f, 'utf8');
+    assert.match(h, /<p class="eg-it-n">Malteada<\/p>/);
+    assert.equal((h.match(/<circle cx="12"/g) || []).length, 2, 'el svg de la cámara sigue completo');
+    assert.match(h, /onerror="this.onerror=null/);
+  });
+});
+
+test('editarHtml: copiar el onerror que ya trae el relleno no cuenta como código nuevo; uno nuevo sí se rechaza', async () => {
+  const A = await import('../src/prospectos/agente_operadora.js');
+  await conPagina(async (f) => {
+    const li = RELLENO('Sopa rojiza con carne en taza rayada');
+    const ok = await A.editarHtml(f, 'cambia el nombre', { pedir: async () => ({ data: { ediciones: [{ buscar: li, reemplazar: li.replace('Sopa rojiza con carne en taza rayada', 'Sopa del día') }] } }) });
+    assert.equal(ok.ok, true, ok.motivo);
+    const malo = await A.editarHtml(f, 'x', { pedir: async () => ({ data: { ediciones: [{ buscar: '<p>Enchiladas en mole oscuro con totopos</p>', reemplazar: '<p onclick="x()">Enchiladas</p>' }] } }) });
+    assert.equal(malo.ok, false);
+  });
+});
+
+test('editarHtml: si el segundo intento se rinde, dice por qué falló el primero', async () => {
+  const A = await import('../src/prospectos/agente_operadora.js');
+  await conPagina(async (f) => {
+    let k = 0;
+    const r = await A.editarHtml(f, 'x', { pedir: async () => (k++ ? { data: { ediciones: [] } } : { data: { ediciones: [{ buscar: '<p>No existe</p>', reemplazar: '<p>y</p>' }] } }) });
+    assert.equal(r.ok, false);
+    assert.match(r.motivo, /pedazo exacto/);
+  });
+});

@@ -96,6 +96,7 @@ export async function aplicarPedido(n, i, texto, { correo = null, canal = 'edito
     } else r = { ...r, verificado: v.ok, nota_captura: v.nota };
   }
   if (r.ok) await fs.writeFile(`${archivo}.prev`, antes).catch(() => {});
+  else console.log(`[editor] no se aplicó ${n.folio}/${i}: ${r.motivo || ''} · ${r.detalle || ''} · pedido: ${String(texto).slice(0, 200)}`);
   const { filaPedido, registrarPedido } = await import('./pedidos.js');
   await (registrar || registrarPedido)(filaPedido({ canal, operadora: correo, n, numero: i, pedido: texto, r, dominio: DOMINIOS()[0] }));
   return r;
