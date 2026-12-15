@@ -225,3 +225,31 @@ test('revisarCambio: con la sección que cambió agrega sus capturas', async () 
   assert.deepEqual(sel.sort(), ['#carta', '#carta']);
   assert.ok(enviado.contenido.some((c) => c.type === 'text' && /LA SECCIÓN QUE CAMBIÓ, celular/.test(c.text)));
 });
+
+test('soloTexto: reconoce cambios de texto y descarta los de etiquetas o estilos', async () => {
+  const { soloTexto } = await import('../src/prospectos/editor.js');
+  assert.equal(soloTexto([{ buscar: '<h3 class="t">Sopa rojiza</h3>', reemplazar: '<h3 class="t">Aquí va la foto</h3>' }, { buscar: 'alt="Sopa"><h3>Sopa</h3>', reemplazar: 'alt="Foto"><h3>Foto</h3>' }]), true);
+  assert.equal(soloTexto([{ buscar: '<h3 class="t">Sopa</h3>', reemplazar: '<h3 class="u">Sopa</h3>' }]), false);
+  assert.equal(soloTexto([{ buscar: '</head>', reemplazar: '<style>h3{color:red}</style></head>' }]), false);
+  assert.equal(soloTexto([]), false);
+  assert.equal(soloTexto(undefined), false);
+});
+
+test('aplicarPedido: un cambio solo de texto no se deshace aunque la IA diga que no se ve', async () => {
+  const fs = await import('node:fs/promises');
+  const os = await import('node:os');
+  const path = await import('node:path');
+  const { aplicarPedido, archivoDe } = await import('../src/prospectos/editor.js');
+  const dir = await fs.mkdtemp(path.join(os.tmpdir(), 'ed-'));
+  const n = { folio: 'abc125', token: path.relative((await import('../src/generador/propuestas_html.js')).DIR_PROPUESTAS, dir), opciones: [{ letra: 'A' }], letras: ['A'] };
+  const archivo = archivoDe(n, 1);
+  await fs.mkdir(path.dirname(archivo), { recursive: true });
+  await fs.writeFile(archivo, '<html><body><h3>Sopa rojiza</h3></body></html>');
+  let llamadas = 0;
+  const editar = async (a) => { llamadas++; await fs.writeFile(a, '<html><body><h3>Aquí va la foto</h3></body></html>'); return { ok: true, resumen: 'cambié el texto', cambios: [{ buscar: '<h3>Sopa rojiza</h3>', reemplazar: '<h3>Aquí va la foto</h3>' }] }; };
+  const r = await aplicarPedido(n, 1, 'cambia Sopa rojiza por Aquí va la foto', { editar, captura: async () => 'u', pedir: async () => ({ data: { se_ve: 'no', nota: 'no se ve la sopa' } }), registrar: async () => {}, url: 'https://ejemplo/p' });
+  assert.equal(r.ok, true);
+  assert.equal(r.verificado, true);
+  assert.equal(llamadas, 1);
+  assert.match(await fs.readFile(archivo, 'utf8'), /Aquí va la foto/);
+});
