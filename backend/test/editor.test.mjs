@@ -206,3 +206,22 @@ test('revisarCambio: si la revisión falla lo registra y regresa null', async ()
   const v = await revisarCambio('https://p', 'x', 'y', {}, { captura: async () => ['u'], pedir: async () => { throw new Error('boom'); }, modelo: 'm' });
   assert.equal(v.ok, null);
 });
+
+test('seccionCambiada: da el id de la sección donde cambió el texto', async () => {
+  const { seccionCambiada } = await import('../src/prospectos/editor.js');
+  const base = '<html><head><style>a{}</style></head><body><header id="inicio"><h1>Hola</h1></header><section id="carta"><div class="x"><p>Sopa rojiza</p></div></section><section id="contacto"><p>Calle</p></section></body></html>';
+  assert.equal(seccionCambiada(base, base.replace('Sopa rojiza', 'Sopa')), '#carta');
+  assert.equal(seccionCambiada(base, base.replace('Calle', 'Av')), '#contacto');
+  assert.equal(seccionCambiada(base, base.replace('a{}', 'b{}')), null);
+  assert.equal(seccionCambiada(base, base), null);
+});
+
+test('revisarCambio: con la sección que cambió agrega sus capturas', async () => {
+  const { revisarCambio } = await import('../src/prospectos/editor.js');
+  const sel = [];
+  const captura = async (u, o) => { if (o.selector) { sel.push(o.selector); return `https://x/sec-${o.ancho}.png`; } return o.tramos ? ['https://x/t.png'] : 'https://x/a.png'; };
+  let enviado;
+  await revisarCambio('https://p', 'cambia la carta', 'ok', {}, { captura, pedir: async (o) => { enviado = o; return { data: { se_ve: 'si' } }; }, modelo: 'm', seccion: '#carta' });
+  assert.deepEqual(sel.sort(), ['#carta', '#carta']);
+  assert.ok(enviado.contenido.some((c) => c.type === 'text' && /LA SECCIÓN QUE CAMBIÓ, celular/.test(c.text)));
+});
