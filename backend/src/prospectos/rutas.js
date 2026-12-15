@@ -236,6 +236,8 @@ async function atender(c, ruta, base, host) {
   if ((m = ruta.match(/^\/p\/([a-z0-9]{4,12})\/([1-9]|1[0-2])$/))) {
     const n = await pdb.porFolio(m[1]);
     if (!n?.token) return c.text('No encontrado', 404);
+    // Un número que ya no existe (15-dic-2026: la 6 de Impala servía el F.html viejo de A–F, quitadas el 14-dic): a la lista.
+    if (Number(m[2]) > (n.opciones || []).length) return c.redirect(`${base}/p/${n.folio}${c.req.query('eq') === '1' ? '?equipo=1' : ''}`, 302);
     if (ocultas(n).has(Number(m[2])) && !(await sesion(c)) && c.req.query('vista') !== '1') return c.text('No encontrada', 404);
     try { return c.html(await opcionHtml(n, Number(m[2]), base, { vista: c.req.query('vista') === '1', equipo: c.req.query('eq') === '1' }), 200, { 'cache-control': 'no-store', 'x-robots-tag': 'noindex' }); }
     catch { return c.text('No encontrada', 404); }
