@@ -14,6 +14,7 @@ import { letraDe, ocultas, visibles } from './rutas.js';
 import { DOMINIOS } from './correos.js';
 import { filaPedido, registrarPedido } from './pedidos.js';
 import { calificar, puntajesDe } from './puntajes.js';
+import { BOTON_MAS, BOTON_OTRO, botonesClaros, ligaEquipo, textoResumen } from './revision_flujo.js';
 import { textoWhatsApp, nombreOperadora, celularDe, ligaPropuestas, ligaEditorNegocio, mandarSiguiente, migrarOperadora } from './operadora.js';
 
 /** Las dos versiones del WhatsApp (misma plantilla aprobada, cambia solo la liga): vistas previas o editor del negocio
@@ -28,7 +29,7 @@ export const SISTEMA_OPERADORA = `Eres la asistente de revisión de Intiviso. Ha
 Ella revisa las propuestas de página web que armamos para UN negocio (el prospecto) antes de que se le escriba por WhatsApp.
 
 LO QUE PUEDES HACER (con tus herramientas)
-- ver_propuestas: la lista con número, nombre, liga, si está oculta y su puntaje.
+- ver_propuestas: la lista con número, nombre, si está oculta y su puntaje, y la liga única donde se ven todas. El sistema le muestra la lista solo; tú no la copies.
 - poner_logo: pone la imagen que ella mandó en el chat como logo, en la barra de arriba (encabezado) de todas las propuestas visibles (o de las que diga), y revisa con una captura que se vea.
 - editar_propuesta: cambia el HTML de UNA propuesta con lo que pida (textos, colores, fotos, tamaños, acomodo, quitar o agregar algo). Si pide el mismo cambio en varias, llámala una vez por propuesta.
 - ocultar_propuestas / mostrar_propuestas: el negocio solo verá las que no estén ocultas.
@@ -40,20 +41,24 @@ LO QUE PUEDES HACER (con tus herramientas)
 
 DESCARTAR (regla de Sebastián, 13-dic-2026: "Los negocios no se descartan, lo que se descarta son las propuestas")
 - "Descartar", "descarta la 2", el botón "Descartar propuestas" o parecido siempre se refiere a PROPUESTAS, nunca al negocio. Usa ocultar_propuestas con las que diga.
-- Si no dice cuáles, pregúntale en una frase cuáles descarta, con los números de las visibles, y ofrece un botón por cada una ("Descartar la 1", "Descartar la 2"…).
-- Si descartaría todas (ocultar_propuestas responde todas: true) o dice que ninguna sirve, no saques el negocio ni pases al siguiente: sugiérele en una frase generar más propuestas y ofrece el botón "Generar más propuestas". Si dice que sí (o toca el botón), usa generar_mas_propuestas.
+- Si no dice cuáles, pregúntale en una frase cuáles descarta y ofrece un botón por cada visible con su número fijo ("Descartar la 6", "Descartar la 7"…).
+- Si el número que dice ya está oculto, díselo en una frase ("La 2 ya está oculta") y no ocultes otra en su lugar.
+- Si descartaría todas (ocultar_propuestas responde todas: true) o dice que ninguna sirve, no saques el negocio ni pases al siguiente: sugiérele en una frase generar más propuestas y ofrece el botón "Generar más propuestas" (es del negocio entero). Si dice que sí (o toca el botón), usa generar_mas_propuestas.
 - Un negocio nunca sale de la fila por descartar; si dice que el negocio entero no sirve, dile en una frase que los negocios no se descartan y que puede ocultar las propuestas que no le gusten.
 
 REGLAS
 - Haz los cambios de inmediato, sin pedir permiso de nuevo. Nunca digas que hiciste algo sin la herramienta o si la herramienta dijo que no se pudo.
-- Después de editar, da la liga de esa propuesta (la que devuelve la herramienta, completa) y dile que la recargue.
+- Después de editar, da la liga de esa propuesta (la que devuelve la herramienta, completa) y dile que la recargue. Es la única liga que das; para verlas todas existe una sola liga (la de ver_propuestas).
 - Si manda una imagen (aparece como "[imagen adjunta: …]" o en ESTADO.ultima_imagen) y pide ponerla como logo, en el encabezado, arriba o en la barra, usa poner_logo de inmediato con esa imagen. Nunca le pidas el HTML, el texto exacto ni que copie nada de la página: tú lo haces. Si poner_logo dice que alguna no quedó, díselo con el número y el motivo en una frase.
 - Si manda una imagen sin decir para qué, pregúntale en una frase si es el logo para el encabezado.
-- Las propuestas se nombran por número (Propuesta 1, 2, 3…). Ese número no cambia aunque el negocio las vea en otro orden.
+NÚMEROS (Sebastián, 15-dic-2026: la plática era confusa porque los números cambiaban)
+- Cada propuesta tiene un número FIJO: el de ver_propuestas (por ejemplo 6, 7, 8, 9 si las 1 a 5 están ocultas). Úsalo siempre, en el texto y en los botones. Nunca vuelvas a numerar las visibles como 1, 2, 3, ni uses "la primera" o "la segunda" de la lista.
+- Cuando ella dice un número, es ese número fijo. Si no existe o está oculto, díselo en una frase.
+- No escribas la lista de propuestas ni pongas varias ligas: cuando algo cambia (ocultar, mostrar, calificar) o la pide, el sistema agrega la lista con los números al final de tu mensaje.
 - Un número suelto junto a una propuesta ("la 2 un 7", "2: 7", "le doy 7 a la 2") es su puntaje: guárdalo con calificar_propuestas.
 - Mensajes cortos y claros, en español de México. Sin saludar en cada mensaje.
 - Si pide algo que no puedes hacer (por ejemplo, escribirle al negocio otro texto distinto al de la plantilla aprobada), dilo en una frase.
-- "botones": ofrece los siguientes pasos que apliquen, por ejemplo "Enviar por WhatsApp" (solo si ESTADO.carrusel_listo), "Generar WhatsApp", "Enviar con vistas previas", "Enviar con editor", "Revisar otro prospecto", "Descartar propuestas".`;
+- "botones": cada botón dice claramente a qué afecta. Los de una propuesta llevan su número fijo ("Descartar la 7", "Calificar la 7", "Mostrar la 2"). Los del negocio entero son "Generar WhatsApp del negocio", "Enviar con vistas previas", "Enviar con editor", "Enviar por WhatsApp" (solo si ESTADO.carrusel_listo), "Generar más propuestas" y "Revisar otro prospecto". Nunca pongas "Descartar propuestas" ni "Calificar propuestas" sin número.`;
 
 const HERRAMIENTAS = [
   { name: 'ver_propuestas', description: 'Lista las propuestas del prospecto con número, nombre, liga y si está oculta.', input_schema: { type: 'object', properties: {} } },
@@ -165,10 +170,15 @@ export async function editarHtml(archivo, pedido, { pedir = pedirJSON } = {}) {
 export function crearEjecutorOperadora(ctx) {
   const negocio = async () => { ctx.n = await (ctx.leer || pdb.porId)(ctx.negocioId); return ctx.n; };
   const dom = () => DOMINIOS()[0];
-  const lista = (n) => (n.opciones || []).map((o, k) => ({ numero: k + 1, nombre: o.nombre, liga: `https://${dom()}/p/${n.folio}/${k + 1}`, oculta: ocultas(n).has(k + 1), puntaje: puntajesDe(n).get(k + 1) ?? null }));
+  const lista = (n) => (n.opciones || []).map((o, k) => ({ numero: k + 1, nombre: o.nombre, oculta: ocultas(n).has(k + 1), puntaje: puntajesDe(n).get(k + 1) ?? null }));
+  const visiblesDe = (n) => lista(n).filter((o) => !o.oculta).map(({ numero, nombre }) => ({ numero, nombre }));
   const valida = (n, nums) => [...new Set((nums || []).map(Number))].filter((x) => x >= 1 && x <= (n.opciones || []).length);
   const H = {
-    async ver_propuestas() { const n = await negocio(); return { propuestas: lista(n), estado: n.revision_estado }; },
+    async ver_propuestas() {
+      const n = await negocio();
+      ctx.mostrarLista = true;
+      return { propuestas: lista(n), liga_unica: ligaEquipo(n, dom()), estado: n.revision_estado, nota: 'El sistema le muestra la lista con los números al final de tu mensaje; no la copies.' };
+    },
     async editar_propuesta({ numero, pedido }) {
       const n = await negocio();
       const i = Number(numero);
@@ -193,7 +203,13 @@ export function crearEjecutorOperadora(ctx) {
     },
     async calificar_propuestas({ calificaciones }) {
       const n = await negocio();
-      return (ctx.calificar || calificar)(n, calificaciones, { operadora: ctx.correo || null, canal: ctx.canal || 'chat' });
+      const r = await (ctx.calificar || calificar)(n, calificaciones, { operadora: ctx.correo || null, canal: ctx.canal || 'chat' });
+      if (r?.ok) {
+        ctx.cambio = true;
+        // El orden que verá el negocio, sin las ocultas.
+        if (Array.isArray(r.orden_para_el_negocio)) r.orden_para_el_negocio = r.orden_para_el_negocio.filter((x) => !ocultas(n).has(x));
+      }
+      return r;
     },
     async enviar_carrusel() {
       const n = await negocio();
@@ -204,20 +220,24 @@ export function crearEjecutorOperadora(ctx) {
       const n = await negocio();
       const nums = valida(n, numeros);
       if (!nums.length) return { ok: false, motivo: 'Esos números no son de sus propuestas.' };
+      const yaOcultas = nums.filter((x) => ocultas(n).has(x));
+      if (yaOcultas.length === nums.length) return { ok: false, ya_ocultas: yaOcultas, visibles: visiblesDe(n), motivo: `Ya estaban ocultas: ${yaOcultas.join(', ')}. No oculté otra en su lugar.` };
       const nuevas = [...new Set([...ocultas(n), ...nums])].sort((a, b) => a - b);
       if (nuevas.length >= (n.opciones || []).length) {
-        ctx.botonesFijos = ['Generar más propuestas'];
+        ctx.botonesFijos = [BOTON_MAS];
         return { ok: false, todas: true, motivo: 'Descartaría todas. No las oculto: sugiérele generar más propuestas para este negocio (botón "Generar más propuestas").' };
       }
       await pdb.actualizar(n.id, { ocultas: nuevas });
-      return { ok: true, ocultas: nuevas, visibles: (n.opciones || []).length - nuevas.length };
+      ctx.cambio = true;
+      return { ok: true, oculte: nums.filter((x) => !yaOcultas.includes(x)), ocultas: nuevas, quedan_visibles: visiblesDe({ ...n, ocultas: nuevas }), nota: 'Nómbralas con estos números fijos.' };
     },
     async mostrar_propuestas({ numeros }) {
       const n = await negocio();
       const nums = valida(n, numeros);
       const nuevas = [...ocultas(n)].filter((x) => !nums.includes(x));
       await pdb.actualizar(n.id, { ocultas: nuevas });
-      return { ok: true, ocultas: nuevas };
+      ctx.cambio = true;
+      return { ok: true, ocultas: nuevas, quedan_visibles: visiblesDe({ ...n, ocultas: nuevas }) };
     },
     async generar_whatsapp() {
       const n = await negocio();
@@ -230,7 +250,7 @@ export function crearEjecutorOperadora(ctx) {
       const cel = celularDe(n);
       const sinCel = cel ? '' : '\n\nNo tiene celular válido: al enviarlo le mando el correo y te paso el mensaje para su Instagram y su Messenger.';
       ctx.final = `WhatsApp para *${n.nombre}* (${cel ? `+${cel}` : 'sin celular'}). Elige con qué liga va:\n\n*1. Con la liga de vistas previas* (todas las opciones en una página):\n\n${previas}\n\n*2. Con la liga del editor* (chat a la izquierda, lista de propuestas arriba y el sitio a la derecha):\n\n${editor}${sinCel}`;
-      ctx.botonesFijos = ['Enviar con vistas previas', 'Enviar con editor', 'Revisar otro prospecto', 'Descartar propuestas'];
+      ctx.botonesFijos = ['Enviar con vistas previas', 'Enviar con editor', BOTON_OTRO];
       return { ok: true, nota: 'El sistema ya le mostró las dos versiones y los botones. Solo dile en una frase que elija con qué liga va; no escribas otra versión del mensaje.' };
     },
     async enviar_whatsapp({ liga } = {}) {
@@ -326,10 +346,16 @@ export async function procesarOperadora({ usuario_id, texto, cuenta, canal = 'ch
     console.error('[operadora] turno', err.message);
     r = { texto: 'Tuve un problema para hacer eso. ¿Me lo pides otra vez?', botones: [] };
   }
-  const respuestas = [r.texto, ctx.final].filter(Boolean);
+  // La lista con los números fijos la pone el sistema (15-dic-2026), no la asistente: así nunca se renumera.
+  let lista = null;
+  if ((ctx.cambio || ctx.mostrarLista) && !ctx.final) {
+    const n2 = await pdb.porId(negocioId).catch(() => null);
+    if (n2?.opciones?.length) lista = textoResumen(n2, { canal });
+  }
+  const respuestas = [r.texto, ctx.final, lista].filter(Boolean);
   for (const x of respuestas) await edb.insertarMensaje(e.id, { rol: 'agente', contenido: x });
-  const botones = (ctx.botonesFijos || (Array.isArray(r.botones) ? r.botones : [])).map((x) => String(x).trim().slice(0, 28)).filter(Boolean).slice(0, 4);
-  return { sesion_id: e.id, usuario_id, estado: e.estado, nombre: n?.nombre || null, bloque: null, paso: 0, total_pasos: 0, esperando: 'texto', respuestas, botones, motor: 'operadora' };
+  const botones = (ctx.botonesFijos || botonesClaros(r.botones)).map((x) => String(x).trim().slice(0, 28)).filter(Boolean).slice(0, 4);
+  return { sesion_id: e.id, usuario_id, estado: e.estado, nombre: n?.nombre || null, bloque: null, paso: 0, total_pasos: 0, esperando: 'texto', respuestas, botones, botones_fijos: Boolean(ctx.botonesFijos), motor: 'operadora' };
 }
 
 // Sebastián, 14-dic-2026: volver a generar en el chat web de Café La Habana (wykczb) el WhatsApp, ya con las dos

@@ -84,6 +84,30 @@ function verMas(){var q=document.querySelectorAll('.op.mas');for(var k=0;k<q.len
 <footer class="muted">¿Dudas? <a href="${base}/w/${n.folio}">Escríbenos por WhatsApp</a> · <a href="${base}/baja/${n.folio}">No quiero recibir más correos</a></footer></div>${js}`, css);
 }
 
+/** Página del equipo (15-dic-2026, Sebastián: "una sola liga donde se pudieran ver todas las propuestas"): todas en una
+ *  página con su número fijo (el mismo de Telegram, el chat y el editor), su puntaje y las ocultas aparte. No cuenta
+ *  como visita del negocio. /p/<folio>?equipo=1 */
+export function vistaEquipo(n, base) {
+  const p = puntajesDe(n), oc = ocultas(n);
+  const todas = (n.opciones || []).map((o, k) => ({ i: k + 1, nombre: o?.nombre || `Propuesta ${k + 1}`, puntaje: p.get(k + 1) ?? null, oculta: oc.has(k + 1) }));
+  const vis = todas.filter((o) => !o.oculta), escondidas = todas.filter((o) => o.oculta);
+  const orden = visibles(n).map((o) => o.i);
+  const css = `header{max-width:760px}h1{font-size:clamp(26px,5vw,38px);margin-top:6px}header p{margin-top:10px;color:#6B5E52}
+.g{display:grid;grid-template-columns:repeat(auto-fill,minmax(280px,1fr));gap:18px;margin-top:22px}
+.op{background:#fff;border:1px solid #E5DACB;border-radius:20px;overflow:hidden;display:flex;flex-direction:column}.op.oc{opacity:.75}
+.vista{position:relative;aspect-ratio:4/5;overflow:hidden;background:#EFE7DA;display:block}.vista iframe{position:absolute;top:0;left:0;width:390px;height:780px;border:0;transform-origin:0 0;pointer-events:none}
+.num{position:absolute;top:12px;left:12px;z-index:2;background:#2A2420;color:#fff;font-weight:800;font-size:22px;min-width:44px;height:44px;border-radius:999px;display:flex;align-items:center;justify-content:center;padding:0 12px;box-shadow:0 4px 12px rgba(0,0,0,.3)}
+.pie{padding:14px 16px;display:flex;flex-direction:column;gap:8px}.pie b{font-size:18px}
+h2{font-size:22px;margin-top:34px}details{margin-top:30px}summary{cursor:pointer;font-size:20px;font-weight:700}`;
+  const card = (o) => `<article class="op${o.oculta ? ' oc' : ''}"><a class="vista" href="${base}/p/${n.folio}/${o.i}?${o.oculta ? 'vista=1' : 'eq=1'}" target="_blank" rel="noopener" aria-label="Ver la propuesta ${o.i} completa"><span class="num">${o.i}</span><iframe src="${base}/p/${n.folio}/${o.i}?vista=1" loading="lazy" tabindex="-1" title="Propuesta ${o.i}"></iframe></a>
+<div class="pie"><b>Propuesta ${o.i} · ${esc(o.nombre)}</b><span class="muted">${o.puntaje != null ? `Calificación ${o.puntaje}/10` : 'Sin calificar'}${o.oculta ? ' · oculta' : ''}</span><a class="btn sec" href="${base}/p/${n.folio}/${o.i}?${o.oculta ? 'vista=1' : 'eq=1'}" target="_blank" rel="noopener">Verla completa</a></div></article>`;
+  const js = `<script>function ajustar(){document.querySelectorAll('.vista').forEach(function(v){var f=v.querySelector('iframe');f.style.transform='scale('+(v.clientWidth/390)+')'})}addEventListener('resize',ajustar);document.addEventListener('toggle',ajustar,true);ajustar();</script>`;
+  return pagina(`Revisión · ${n.nombre}`, `<div class="w"><header><p class="muted">Revisión del equipo · folio ${esc(n.folio)}</p><h1>${esc(n.nombre)}: ${vis.length} ${vis.length === 1 ? 'propuesta' : 'propuestas'} para el negocio</h1>
+<p>Cada propuesta tiene su número, el mismo en Telegram y en el chat de revisión. Para cambiar, calificar o descartar una, usa su número allá.${orden.length > 1 && vis.some((o) => o.puntaje != null) ? ` El negocio las verá en este orden: ${orden.join(', ')}.` : ''}</p></header>
+<div class="g">${vis.map(card).join('') || '<p class="muted">Todas están ocultas.</p>'}</div>
+${escondidas.length ? `<details><summary>Ocultas: el negocio no las ve (${escondidas.length})</summary><div class="g">${escondidas.map(card).join('')}</div></details>` : ''}</div>${js}`, css);
+}
+
 // La i-ésima opción del prospecto no siempre es la letra i del registro (restaurantes: A–F, P, AG, AI…).
 export const letraDe = (n, i) => n.opciones?.[i - 1]?.letra || LETRAS[i - 1];
 // Opciones que la operadora ocultó (11-dic-2026): el prospecto solo ve las demás.
@@ -189,6 +213,7 @@ async function atender(c, ruta, base, host) {
   if ((m = ruta.match(/^\/p\/([a-z0-9]{4,12})$/))) {
     const n = await pdb.porFolio(m[1]);
     if (!n) return c.text('No encontrado', 404);
+    if (c.req.query('equipo') === '1' && n.token) return c.html(vistaEquipo(n, base), 200, { 'cache-control': 'no-store', 'x-robots-tag': 'noindex' });
     const s = await sesion(c);
     if (s) {
       const act = [];
