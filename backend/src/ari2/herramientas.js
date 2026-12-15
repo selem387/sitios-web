@@ -360,6 +360,14 @@ export function crearEjecutor(ctx) {
       await deps.db.evento(e.id, 'cobro_enviado', { motor: 'ari2', ...t }).catch(() => {});
       return { ok: true, nota: 'El sistema ya le mandó la liga de pago justo después de tu mensaje. Tu mensaje es una línea corta; no repitas la liga ni el precio.' };
     },
+    // Suscripción al publicador (15-dic-2026): las tres ligas de plan mensual, solo a quien ya pagó su página.
+    async mandar_planes() {
+      const e = await fresca();
+      if (e.brief?.pago_pagina?.estado !== 'pagado') return { ok: false, motivo: 'Los planes de publicación son para quien ya pagó su página.' };
+      if (!deps.planes) return { ok: false, motivo: 'No disponible.' };
+      ctx.cobro = [await deps.planes.texto(e)];
+      return { ok: true, nota: 'El sistema ya le mandó las tres ligas de plan después de tu mensaje. Tu mensaje es una línea corta; no repitas ligas ni precios.' };
+    },
     async pedir_cambio({ pedido }) {
       const e = await fresca();
       const txt = String(pedido || '').trim();

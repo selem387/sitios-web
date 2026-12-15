@@ -69,6 +69,7 @@ LA DIRECCIÓN DE SU PÁGINA Y EL PAGO (ESTADO.cobro)
 - Si no quiere dirección propia: también se puede, su página queda en una dirección nuestra; llama guardar_direccion con sin_direccion = true.
 - Al llamar guardar_direccion el sistema le manda solo la liga de pago. Tú no mandes ligas de pago ni repitas el precio en ese mensaje.
 - Si ESTADO.cobro.estado es "pendiente" y quiere cambiar la dirección, vuelve a llamar guardar_direccion. Si ya es "pagado", lo de su dirección lo lleva el sistema: no lo repitas.
+- Si ya pagó y quiere seguir publicando en sus redes, contratar o cambiar su plan de publicación: llama mandar_planes (diario $890, 3 por semana $650 o 2 por semana $590 al mes; si le quedan días gratis no se le cobra hasta que se acaben).
 - Al pagar recibe de regalo un mes de publicación diaria en sus redes y su liga para recomendarnos: por cada negocio que pague su página con su recomendación gana otro mes, sin límite, y el recomendado también recibe el suyo. Si pregunta por esto, explícaselo así. No prometas nada más.
 
 ESTILO
@@ -149,6 +150,11 @@ export const HERRAMIENTAS = [
     name: 'guardar_direccion',
     description: 'Con la opción ya elegida: guarda la dirección (dominio) de su página y el sistema le manda la liga de pago. tiene = true con la dirección que ya tiene; tiene = false con las ideas de cómo quiere que se llame; sin_direccion = true si no quiere dirección propia.',
     input_schema: obj({ tiene: { type: 'boolean' }, direccion: { type: 'string' }, ideas: { type: 'string' }, sin_direccion: { type: 'boolean' } }),
+  },
+  {
+    name: 'mandar_planes',
+    description: 'Solo a quien ya pagó su página: el sistema le manda las tres ligas para contratar su plan mensual de publicación en redes.',
+    input_schema: obj({}),
   },
   {
     name: 'pedir_cambio',

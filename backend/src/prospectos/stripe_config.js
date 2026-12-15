@@ -4,7 +4,7 @@
 import * as pdb from './db.js';
 
 export const STRIPE_WEBHOOK_URL = 'https://sitios-web-api.x6jqxs.easypanel.host/pagos/stripe/webhook';
-export const STRIPE_EVENTOS = ['checkout.session.completed', 'checkout.session.async_payment_succeeded', 'checkout.session.expired'];
+export const STRIPE_EVENTOS = ['checkout.session.completed', 'checkout.session.async_payment_succeeded', 'checkout.session.expired', 'customer.subscription.deleted'];
 const KEY = () => process.env.STRIPE_SECRET_KEY || '';
 const corto = (x) => String(x || '').slice(0, 200);
 
@@ -53,7 +53,16 @@ export async function configurarStripe({ fetchFn } = {}) {
   const ya = todos.find((e) => e.url === STRIPE_WEBHOOK_URL);
   const modo = String(KEY()).startsWith('sk_live') || String(KEY()).startsWith('rk_live') ? 'live' : 'test';
   if (ya) {
-    const ev = ya.enabled_events || [];
+    let ev = ya.enabled_events || [];
+    // Eventos nuevos (15-dic-2026: bajas de suscripción): se agregan al endpoint que ya existe, sin quitar ninguno.
+    const faltan = ev.includes('*') ? [] : STRIPE_EVENTOS.filter((x) => !ev.includes(x));
+    if (faltan.length) {
+      const f = new URLSearchParams();
+      [...ev, ...faltan].forEach((x, i) => f.append(`enabled_events[${i}]`, x));
+      const u = await st('POST', `/webhook_endpoints/${ya.id}`, f, { fetchFn });
+      if (u.ok) ev = u.j.enabled_events || [...ev, ...faltan];
+      else console.error('[stripe] agregar eventos', u.status, corto(u.j?.error?.message));
+    }
     const tiene = ev.includes('*') || ev.includes('checkout.session.completed');
     return (resultado = { corrido: true, cuando, modo, webhook: { ya: true, id: ya.id, estado: ya.status, eventos: ev, tiene_checkout_completed: tiene }, otros });
   }

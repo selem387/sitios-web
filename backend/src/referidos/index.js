@@ -297,9 +297,11 @@ export async function barrer({ avisar, q = db.q, fetchFn = fetch, ahora = new Da
     const e = await db.obtener(v.entrevista_id).catch(() => null);
     if (!e) continue;
     const codigo = await codigoDe(e, { q }).catch(() => null);
+    const { textoPlanes } = await import('./suscripcion.js');
     await avisar(e.id, [
-      `Te aviso que tu publicación diaria gratis termina el ${fecha(v.vigente_hasta)}. Para seguir publicando en tus redes: diario $${PLANES.diario.precio}, 3 veces por semana $${PLANES.tres_semana.precio} o 2 veces por semana $${PLANES.dos_semana.precio} al mes. ¿Con cuál te gustaría seguir?`,
-      ...(codigo ? [`O sigue gratis: cada negocio que pague su página con tu liga te da otro mes. ${ligaWeb(codigo)}`] : []),
+      `Te aviso que tu publicación diaria gratis termina el ${fecha(v.vigente_hasta)}.`,
+      ...(codigo ? [textoPlanes(codigo), `O sigue gratis: cada negocio que pague su página con tu liga te da otro mes. ${ligaWeb(codigo)}`]
+        : [`Para seguir publicando: diario $${PLANES.diario.precio}, 3 veces por semana $${PLANES.tres_semana.precio} o 2 veces por semana $${PLANES.dos_semana.precio} al mes.`]),
     ], { evento: 'publicacion_por_vencer', datos: { vigente_hasta: v.vigente_hasta } }).catch((err) => console.error('[referidos] aviso vence', err.message));
     await q(`UPDATE publicacion_vigencia SET aviso_previo=now() WHERE entrevista_id=$1`, [v.entrevista_id]);
     hecho.avisos++;
@@ -315,6 +317,7 @@ export function iniciarBarrido() {
 
 /** Rutas: GET /r/:codigo deja la recomendación en una cookie y manda al chat. */
 export function rutasReferidos(app) {
+  import('./suscripcion.js').then((m) => m.rutasSuscripcion(app)).catch((err) => console.error('[suscripcion] rutas', err.message));
   app.get('/r/:codigo', async (c) => {
     const codigo = String(c.req.param('codigo') || '').toLowerCase();
     if (!codigoValido(codigo)) return c.redirect('/', 302);

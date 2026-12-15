@@ -29,6 +29,7 @@ export async function depsReales() {
     esperar: (ms) => new Promise((r) => setTimeout(r, ms)),
     // Cobro de la página (15-dic-2026): estado pendiente, mensaje con la liga y lo que sigue después del pago.
     pago: { pendiente: pago.pagoPendiente, mensaje: pago.mensajePago, postCierre: pago.atenderPostCierre },
+    planes: { texto: async (e) => (await import('../referidos/suscripcion.js')).textoPlanes(await referidos.codigoDe(e)) },
     // Plan de referidos (15-dic-2026).
     referidos: {
       recomendacionDe: referidos.recomendacionDe,

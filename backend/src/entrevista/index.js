@@ -81,6 +81,9 @@ export function registerEntrevistaRoutes(app, wrap) {
     if (fallo) return c.json({ error: fallo.message }, 400);
     try {
       const ref = ev?.data?.object?.client_reference_id;
+      // Suscripción mensual al publicador (15-dic-2026): sus_<entrevista> y bajas de suscripción.
+      const sus = await (await import('../referidos/suscripcion.js')).procesarEventoSuscripcion(ev);
+      if (sus) { await registrarEventoStripe(ev); return c.json(sus); }
       const esPagina = esReferenciaPagina(ref);
       // Prospectos de la operadora (pro_<id>, 11-dic-2026): página + dominio + suscripción de publicaciones.
       const vend = /^pro_\d+$/.test(String(ref || '')) ? await import('../prospectos/vendedora.js') : null;
