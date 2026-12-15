@@ -375,6 +375,8 @@ export function registerProspectosRoutes(app) {
     return c.json({ ok: true });
   });
   import('./whatsapp.js').then((m) => m.programarWhatsapp()).catch((e) => console.error('[whatsapp] cron', e.message));
+  // Negocios sin WhatsApp (Sebastián, 15-dic-2026): revisa si llegaron los primeros WhatsApp y, si no, plan B (correo + aviso a la operadora).
+  import('./sin_whatsapp.js').then((m) => { m.programarSinWhatsapp(); if (process.env.NODE_ENV !== 'test') setTimeout(() => m.diagnosticoUnaVez().catch((e) => console.error('[sin whatsapp] diagnóstico', e.message)), 70000).unref?.(); }).catch((e) => console.error('[sin whatsapp] cron', e.message));
   // Configuración de YCloud (webhook a n8n y plantilla del primer mensaje) con la llave del servicio: corre al arrancar.
   app.get('/prospectos/v1/whatsapp/ycloud', async (c) => c.json((await import('./ycloud_config.js')).resultadoConfiguracion()));
   if (process.env.NODE_ENV !== 'test') setTimeout(() => import('./ycloud_config.js').then((m) => m.configurarYcloud()).catch((e) => console.error('[ycloud]', e.message)), 20000).unref?.();

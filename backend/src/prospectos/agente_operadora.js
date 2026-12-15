@@ -182,9 +182,11 @@ export function crearEjecutorOperadora(ctx) {
       const op = nombreOperadora(ctx.correo);
       const { previas, editor } = textosWhatsApp(n, op);
       await pdb.actualizar(n.id, { wa_texto: previas });
+      // Sin liga wa.me (Sebastián, 15-dic-2026): si ella lo manda desde su teléfono, el sistema no se entera de que el número
+      // no tiene WhatsApp. Sale siempre por el número de Intiviso; si no llega, entra el plan B (correo + Instagram/Messenger).
       const cel = celularDe(n);
-      const wa = (t) => (cel ? `\nMandarlo tú desde tu WhatsApp: https://wa.me/${cel}?text=${encodeURIComponent(t)}` : '');
-      ctx.final = `WhatsApp para *${n.nombre}* (${cel ? `+${cel}` : 'sin celular'}). Elige con qué liga va:\n\n*1. Con la liga de vistas previas* (todas las opciones en una página):\n\n${previas}\n${wa(previas)}\n\n*2. Con la liga del editor* (chat a la izquierda, lista de propuestas arriba y el sitio a la derecha):\n\n${editor}\n${wa(editor)}`;
+      const sinCel = cel ? '' : '\n\nNo tiene celular válido: al enviarlo le mando el correo y te paso el mensaje para su Instagram y su Messenger.';
+      ctx.final = `WhatsApp para *${n.nombre}* (${cel ? `+${cel}` : 'sin celular'}). Elige con qué liga va:\n\n*1. Con la liga de vistas previas* (todas las opciones en una página):\n\n${previas}\n\n*2. Con la liga del editor* (chat a la izquierda, lista de propuestas arriba y el sitio a la derecha):\n\n${editor}${sinCel}`;
       ctx.botonesFijos = ['Enviar con vistas previas', 'Enviar con editor', 'Revisar otro prospecto', 'Descartar propuestas'];
       return { ok: true, nota: 'El sistema ya le mostró las dos versiones y los botones. Solo dile en una frase que elija con qué liga va; no escribas otra versión del mensaje.' };
     },
@@ -197,7 +199,15 @@ export function crearEjecutorOperadora(ctx) {
       }
       const textos = textosWhatsApp(n, nombreOperadora(ctx.correo));
       const cel = celularDe(n);
-      if (!cel) return { ok: false, motivo: 'Este negocio no tiene celular válido.' };
+      if (!cel) {
+        // Sin celular no hay WhatsApp: plan B (correo y el mensaje para Instagram y Messenger a la operadora).
+        await pdb.actualizar(n.id, { wa_texto: textos[liga] });
+        const { planB } = await import('./sin_whatsapp.js');
+        const r = await planB(n, { motivo: 'sin_celular', liga: textos.ligas[liga], texto: textos[liga] });
+        ctx.botonesFijos = ['Revisar otro prospecto'];
+        return { ok: true, sin_celular: true, plan_b: r?.ya ? 'ya se había hecho' : { correo: r?.correo?.ok ? 'enviado' : r?.correo ? 'falló' : 'no tiene', instagram: Boolean(r?.redes?.instagram), messenger: Boolean(r?.redes?.messenger) },
+          nota: 'No tiene celular válido, así que no sale WhatsApp. El sistema ya le mandó el correo (si tiene) y te dejó en un mensaje aparte el texto y las ligas a su Instagram y Messenger. Díselo en una frase.' };
+      }
       const ya = (await pdb.q(`SELECT estado FROM prospeccion.envios WHERE negocio_id=$1 AND canal='whatsapp' AND paso=0`, [n.id])).rows[0];
       if (ya) return { ok: true, ya: true, estado: ya.estado, nota: 'Ya estaba en la fila de salida.' };
       await pdb.q(`INSERT INTO prospeccion.envios (negocio_id, canal, paso, destino, estado, detalle) VALUES ($1,'whatsapp',0,$2,'pendiente',$3)`,
