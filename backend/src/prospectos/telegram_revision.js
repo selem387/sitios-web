@@ -11,6 +11,8 @@ import { config } from '../config.js';
 import * as pdb from './db.js';
 import { registrarPedidoTelegram } from './pedidos.js';
 import { DOMINIOS } from './correos.js';
+import { ocultas } from './rutas.js';
+import { BOTON_OTRO, BOTON_MAS, BOTON_WHATSAPP, filasPanel, textoResumen } from './revision_flujo.js';
 
 const TOKEN = () => process.env.TELEGRAM_REVISION_TOKEN || '';
 const API = () => (process.env.TELEGRAM_API_URL || 'https://api.telegram.org').replace(/\/$/, '');
@@ -37,6 +39,10 @@ export async function migrar() {
   await pdb.q(`CREATE TABLE IF NOT EXISTS prospeccion.tg_avisos (chat_id bigint NOT NULL, message_id bigint NOT NULL, negocio_id int NOT NULL, creado timestamptz NOT NULL DEFAULT now(), PRIMARY KEY (chat_id, message_id))`);
   // Mensajes de revisión de propuestas (no de WhatsApp): contestarlos le habla a la asistente de revisión, no al prospecto.
   await pdb.q(`CREATE TABLE IF NOT EXISTS prospeccion.tg_revision (chat_id bigint NOT NULL, message_id bigint NOT NULL, negocio_id int NOT NULL, creado timestamptz NOT NULL DEFAULT now(), PRIMARY KEY (chat_id, message_id))`);
+  // 15-dic-2026: numero = la propuesta a la que se le pide un cambio ("Cambiar la 6"); con_botones = el mensaje todavía
+  // tiene botones (solo el último mensaje de cada negocio los conserva, para que no queden botones viejos).
+  await pdb.q(`ALTER TABLE prospeccion.tg_revision ADD COLUMN IF NOT EXISTS numero int`);
+  await pdb.q(`ALTER TABLE prospeccion.tg_revision ADD COLUMN IF NOT EXISTS con_botones boolean NOT NULL DEFAULT false`);
   listo = true;
 }
 
@@ -89,8 +95,9 @@ export async function atenderUpdate(u, { enviar, turno = turnoOperadora }) {
   const media = foto ? await guardarFotoTg(foto).then((url) => (url ? [{ url }] : [])).catch((err) => { console.error('[revision] foto telegram', err.message); return []; }) : [];
   // Revisión de propuestas por Telegram (13-dic-2026): contestar un mensaje de revisión, o escribir suelto cuando hay un
   // prospecto abierto y el interruptor está encendido, le habla a la asistente de revisión de ese prospecto.
-  const rev = ref ? (await pdb.q(`SELECT negocio_id FROM prospeccion.tg_revision WHERE chat_id=$1 AND message_id=$2`, [chat, ref])).rows[0] : null;
-  if (rev) return texto || media.length ? turno(chat, await pdb.porId(rev.negocio_id), texto, media) : tg('sendMessage', { chat_id: chat, text: 'Por ahora solo leo texto e imágenes.' });
+  const rev = ref ? (await pdb.q(`SELECT negocio_id, numero FROM prospeccion.tg_revision WHERE chat_id=$1 AND message_id=$2`, [chat, ref])).rows[0] : null;
+  // Contestar el "¿Qué le cambio a la 6?" lleva el número de la propuesta, para que la asistente no tenga que adivinarla.
+  if (rev) return texto || media.length ? turno(chat, await pdb.porId(rev.negocio_id), rev.numero && texto ? `En la propuesta ${rev.numero}: ${texto}` : texto, media) : tg('sendMessage', { chat_id: chat, text: 'Por ahora solo leo texto e imágenes.' });
   if (!ref && (media.length || (texto && !texto.startsWith('/'))) && (await revisionTgEncendida())) {
     const abierto = await (await import('./operadora.js')).enRevision().catch(() => null);
     if (abierto) return turno(chat, abierto, texto, media);
@@ -152,10 +159,9 @@ export async function revisionTgEncendida() {
   try { return await (await import('./automaticos.js')).encendido('revision_telegram'); } catch { return false; }
 }
 
-const BOTONES_INICIO = ['Generar WhatsApp', 'Revisar otro prospecto', 'Descartar propuestas'];
 // Carrusel de WhatsApp (13-dic-2026): este botón lo manda directo, sin pasar por la asistente. Solo aparece cuando está listo.
 export const BOTON_ENVIAR = 'Enviar por WhatsApp';
-const botonesInicio = async () => ((await import('./carrusel.js').then((C) => C.estadoCarrusel()).catch(() => ({}))).listo ? [BOTON_ENVIAR, ...BOTONES_INICIO] : BOTONES_INICIO);
+const carruselListo = async () => Boolean((await import('./carrusel.js').then((C) => C.estadoCarrusel()).catch(() => ({}))).listo);
 
 /** callback_data ≤ 64 bytes: "rt:<negocio>:<texto del botón>" recortado por bytes. */
 export function datoBoton(negocioId, texto) {
@@ -163,23 +169,51 @@ export function datoBoton(negocioId, texto) {
   while (Buffer.byteLength(d) > 64) d = d.slice(0, -1);
   return d;
 }
-const teclado = (negocioId, botones) => (botones?.length ? { inline_keyboard: botones.map((b) => [{ text: b, callback_data: datoBoton(negocioId, b) }]) } : undefined);
+// Botones de una propuesta (15-dic-2026): "rp:<negocio>:<acción>:<número>" (c cambiar, k calificar, d descartar,
+// m mostrar, o lista de ocultas, p panel) y el puntaje "rc:<negocio>:<número>:<puntaje>". No pasan por la asistente.
+export const datoPropuesta = (negocioId, accion, i = 0) => `rp:${negocioId}:${accion}:${i}`;
 
-/** Texto del primer mensaje de revisión (sin formato, para que ningún nombre rompa el mensaje). */
+/** Teclado de Telegram. `botones`: lista de textos (un botón por fila) o filas [{texto, accion, i}] del panel. */
+export function teclado(negocioId, botones) {
+  if (!botones?.length) return undefined;
+  const filas = botones.map((f) => (Array.isArray(f) ? f : [{ texto: f, accion: 't' }]).map((b) => ({
+    text: b.texto,
+    callback_data: b.dato || (b.accion === 't' ? datoBoton(negocioId, b.texto) : datoPropuesta(negocioId, b.accion, b.i)),
+  })));
+  return { inline_keyboard: filas };
+}
+
+/** Panel: una fila por propuesta visible y abajo los botones del negocio entero. */
+export async function panel(n) {
+  const filas = filasPanel(n);
+  if (await carruselListo()) filas.splice(filas.length - 2, 0, [{ texto: BOTON_ENVIAR, accion: 't' }]);
+  return filas;
+}
+
+/** Texto del primer mensaje de revisión (sin formato, para que ningún nombre rompa el mensaje). Una sola liga. */
 export function textoRevisionTg(n, { liga, dom = DOMINIOS()[0], rev = null, nota = '' } = {}) {
-  const ops = Array.isArray(n.opciones) ? n.opciones : [];
   const datos = [n.giro || n.tipo, n.resenas ? `${Number(n.resenas).toLocaleString('es-MX')} reseñas${n.rating ? ` · ${n.rating} ★` : ''}` : null].filter(Boolean).join(' · ');
   const auto = rev?.veredicto === 'dudosa' ? '\nLa revisión automática la marcó como dudosa: fíjate sobre todo en el celular.' : '';
   return [
     `${nota ? `${nota}\n\n` : ''}Nuevo prospecto para revisar: ${n.nombre}${datos ? `\n${datos}` : ''}${auto}`,
-    `Propuestas:\n${ops.map((o, i) => `${i + 1}. ${o.nombre || `Propuesta ${i + 1}`}: https://${dom}/p/${n.folio}/${i + 1}`).join('\n')}`,
-    `Para pedir cambios, contesta (Responder) este mensaje con lo que quieras, por ejemplo "en la 2 cambia el título" u "descarta la 4" (el negocio no la verá). Califica cada una del 1 al 10 contestando, por ejemplo, "1: 8, 2: 5, 3: 9". El negocio verá primero las 3 mejor calificadas y un botón "Ver 3 diseños más" para las demás. Cuando estén bien, toca Generar WhatsApp.${liga ? `\n\nTambién puedes revisarlo en el chat: ${liga}` : ''}`,
+    textoResumen(n, { dom }),
+    `Califica cada una del 1 al 10: el negocio verá primero las 3 mejor calificadas y un botón "Ver 3 diseños más" para las demás. Cuando estén bien, toca ${BOTON_WHATSAPP}.${liga ? `\n\nTambién puedes revisarlo en el chat: ${liga}` : ''}`,
   ].join('\n\n').slice(0, 3900);
 }
 
-async function enviarRev(chat, n, texto, botones) {
-  const m = await tg('sendMessage', { chat_id: chat, text: String(texto).slice(0, 3900), disable_web_page_preview: true, ...(teclado(n.id, botones) ? { reply_markup: teclado(n.id, botones) } : {}) });
-  await pdb.q(`INSERT INTO prospeccion.tg_revision (chat_id, message_id, negocio_id) VALUES ($1,$2,$3) ON CONFLICT DO NOTHING`, [chat, m.message_id, n.id]);
+/** Quita los botones de los mensajes anteriores de ese negocio en ese chat: solo el último los conserva. */
+async function quitarBotonesViejos(chat, negocioId, salvo = null) {
+  const viejos = (await pdb.q(`SELECT message_id FROM prospeccion.tg_revision WHERE chat_id=$1 AND negocio_id=$2 AND con_botones AND message_id <> coalesce($3, 0)`, [chat, negocioId, salvo])).rows;
+  for (const { message_id } of viejos) await tg('editMessageReplyMarkup', { chat_id: chat, message_id, reply_markup: { inline_keyboard: [] } }).catch(() => {});
+  if (viejos.length) await pdb.q(`UPDATE prospeccion.tg_revision SET con_botones=false WHERE chat_id=$1 AND negocio_id=$2 AND message_id = ANY($3::bigint[])`, [chat, negocioId, viejos.map((v) => v.message_id)]);
+}
+
+async function enviarRev(chat, n, texto, botones, { numero = null, contestar = null } = {}) {
+  const kb = teclado(n.id, botones);
+  const markup = kb || (contestar ? { force_reply: true, input_field_placeholder: contestar.slice(0, 64) } : null);
+  const m = await tg('sendMessage', { chat_id: chat, text: String(texto).slice(0, 3900), disable_web_page_preview: true, ...(markup ? { reply_markup: markup } : {}) });
+  await pdb.q(`INSERT INTO prospeccion.tg_revision (chat_id, message_id, negocio_id, numero, con_botones) VALUES ($1,$2,$3,$4,$5) ON CONFLICT DO NOTHING`, [chat, m.message_id, n.id, numero, Boolean(kb)]);
+  if (kb) await quitarBotonesViejos(chat, n.id, m.message_id).catch((err) => console.error('[revision] quitar botones', err.message));
   return m;
 }
 
@@ -203,7 +237,7 @@ export async function enviarRevisionTg(n, { liga = null, rev = null, forzar = fa
   await migrar();
   const chats = (await pdb.q(`SELECT chat_id FROM prospeccion.operadoras_tg`)).rows;
   let enviados = 0;
-  const botones = await botonesInicio();
+  const botones = await panel(n);
   for (const { chat_id } of chats) {
     try { await enviarRev(chat_id, n, textoRevisionTg(n, { liga, rev, nota }), botones); enviados++; } catch (err) { console.error('[revision] telegram propuesta', err.message); }
   }
@@ -231,7 +265,10 @@ export async function turnoOperadora(chat, n, texto, media = []) {
   await tg('sendChatAction', { chat_id: chat, action: 'typing' }).catch(() => {});
   try {
     const r = await procesarOperadora({ usuario_id: usuarioDe(n.folio), texto, cuenta: { email: CORREO_OPERADORA() }, canal: 'telegram', media });
-    return enviarRev(chat, n, (r.respuestas || []).join('\n\n') || 'Listo.', r.botones);
+    // Si el paso que sigue es del negocio entero (elegir la liga del WhatsApp, revisar otro), van esos botones; si no, el panel.
+    const n2 = await pdb.porId(n.id);
+    const botones = r.botones_fijos ? r.botones : n2?.revision_estado === 'en_revision' ? await panel(n2) : r.botones;
+    return enviarRev(chat, n2 || n, (r.respuestas || []).join('\n\n') || 'Listo.', botones);
   } catch (err) {
     console.error('[revision] turno telegram', err.message);
     return tg('sendMessage', { chat_id: chat, text: 'No pude hacer eso ahorita. ¿Me lo pides otra vez?' });
@@ -241,14 +278,68 @@ export async function turnoOperadora(chat, n, texto, media = []) {
 async function atenderBoton(cq, { turno }) {
   const chat = cq.message?.chat?.id;
   await tg('answerCallbackQuery', { callback_query_id: cq.id }).catch(() => {});
-  const m = String(cq.data || '').match(/^rt:(\d+):(.+)$/s);
-  if (!chat || !m) return;
+  const dato = String(cq.data || '');
+  const m = dato.match(/^rt:(\d+):(.+)$/s);
+  const p = dato.match(/^rp:(\d+):([ckdmop]):(\d+)$/);
+  const c = dato.match(/^rc:(\d+):(\d+):(\d+)$/);
+  if (!chat || !(m || p || c)) return;
   if (!(await pdb.q(`SELECT 1 FROM prospeccion.operadoras_tg WHERE chat_id=$1`, [chat])).rows.length) return;
   // Quita los botones del mensaje tocado para que no se toque dos veces.
   await tg('editMessageReplyMarkup', { chat_id: chat, message_id: cq.message.message_id, reply_markup: { inline_keyboard: [] } }).catch(() => {});
-  const n = await pdb.porId(Number(m[1]));
+  await pdb.q(`UPDATE prospeccion.tg_revision SET con_botones=false WHERE chat_id=$1 AND message_id=$2`, [chat, cq.message.message_id]).catch(() => {});
+  const n = await pdb.porId(Number((m || p || c)[1]));
+  if (!n) return tg('sendMessage', { chat_id: chat, text: 'No encontré ese prospecto.' });
+  if (c) return botonPuntaje(chat, n, Number(c[2]), Number(c[3]));
+  if (p) return botonPropuesta(chat, n, p[2], Number(p[3]), { turno });
   if (m[2] === BOTON_ENVIAR) return enviarBoton(chat, n);
   return turno(chat, n, m[2]);
+}
+
+const nombreDe = (n, i) => `la ${i} (${n.opciones?.[i - 1]?.nombre || `Propuesta ${i}`})`;
+const filasDe = (xs, porFila) => xs.reduce((a, x, k) => { if (k % porFila === 0) a.push([]); a[a.length - 1].push(x); return a; }, []);
+
+/** Botones de una propuesta: los resuelve el sistema sin la asistente, con el número fijo de la propuesta. */
+export async function botonPropuesta(chat, n, accion, i, { turno = turnoOperadora } = {}) {
+  const total = (n.opciones || []).length;
+  if (accion === 'p') return enviarRev(chat, n, textoResumen(n), await panel(n));
+  if (accion === 'o') {
+    const oc = [...ocultas(n)].sort((a, b) => a - b);
+    if (!oc.length) return enviarRev(chat, n, `No hay propuestas ocultas.\n\n${textoResumen(n)}`, await panel(n));
+    return enviarRev(chat, n, `¿Cuál vuelvo a mostrar al negocio?\n${oc.map((x) => `${x}. ${n.opciones?.[x - 1]?.nombre || ''}`).join('\n')}`,
+      [...filasDe(oc.map((x) => ({ texto: `Mostrar la ${x}`, accion: 'm', i: x })), 3), [{ texto: 'Cancelar', accion: 'p', i: 0 }]]);
+  }
+  if (!(i >= 1 && i <= total)) return enviarRev(chat, n, `No existe la propuesta ${i}.\n\n${textoResumen(n)}`, await panel(n));
+  if (accion === 'c') return enviarRev(chat, n, `¿Qué le cambio a ${nombreDe(n, i)}? Escríbelo contestando este mensaje.`, null, { numero: i, contestar: `Cambio para la ${i}` });
+  if (accion === 'k') {
+    const nums = Array.from({ length: 10 }, (_, k) => ({ texto: String(k + 1), dato: `rc:${n.id}:${i}:${k + 1}` }));
+    return enviarRev(chat, n, `¿Qué calificación le das a ${nombreDe(n, i)}? Del 1 al 10.`, [nums.slice(0, 5), nums.slice(5), [{ texto: 'Cancelar', accion: 'p', i: 0 }]]);
+  }
+  if (accion === 'm') {
+    await pdb.actualizar(n.id, { ocultas: [...ocultas(n)].filter((x) => x !== i) });
+    const n2 = await pdb.porId(n.id);
+    return enviarRev(chat, n2, `Listo: el negocio vuelve a ver ${nombreDe(n2, i)}.\n\n${textoResumen(n2)}`, await panel(n2));
+  }
+  if (accion === 'd') {
+    const nuevas = [...new Set([...ocultas(n), i])].sort((a, b) => a - b);
+    // Regla de Sebastián (13-dic-2026): si se descartarían todas, no se ocultan; se sugiere hacer propuestas nuevas.
+    if (nuevas.length >= total) {
+      return enviarRev(chat, n, `${nombreDe(n, i)[0].toUpperCase()}${nombreDe(n, i).slice(1)} es la última que verá el negocio, así que no la oculto. ¿Hago propuestas nuevas para ${n.nombre}? Tardan unos 15 minutos y reemplazan a las de ahora.`,
+        [[{ texto: BOTON_MAS, accion: 't' }], [{ texto: 'Cancelar', accion: 'p', i: 0 }]]);
+    }
+    await pdb.actualizar(n.id, { ocultas: nuevas });
+    const n2 = await pdb.porId(n.id);
+    return enviarRev(chat, n2, `Descarté ${nombreDe(n2, i)}: el negocio ya no la verá.\n\n${textoResumen(n2)}`, await panel(n2));
+  }
+  return turno(chat, n, String(accion));
+}
+
+/** Puntaje tocado en los botones 1 a 10. */
+export async function botonPuntaje(chat, n, i, puntaje) {
+  const { calificar } = await import('./puntajes.js');
+  const { CORREO_OPERADORA } = await import('./operadora.js');
+  const r = await calificar(n, [{ numero: i, puntaje }], { operadora: CORREO_OPERADORA(), canal: 'telegram' });
+  const n2 = await pdb.porId(n.id);
+  return enviarRev(chat, n2, `${r.ok ? `Listo: ${nombreDe(n2, i)} quedó con ${puntaje}.` : `No se guardó: ${r.motivo}`}\n\n${textoResumen(n2)}`, await panel(n2));
 }
 
 /** Botón "Enviar por WhatsApp": manda el carrusel al negocio y dice cómo salió. */
@@ -258,7 +349,7 @@ async function enviarBoton(chat, n) {
   await tg('sendChatAction', { chat_id: chat, action: 'typing' }).catch(() => {});
   const r = await C.enviarCarrusel(n, { correo: CORREO_OPERADORA() }).catch((e) => ({ ok: false, motivo: e.message }));
   return enviarRev(chat, n, r.ok ? `Listo: a ${n.nombre} le llegó por WhatsApp el carrusel con los diseños ${r.enviados.join(', ')}. Ari contesta lo que responda y aquí te aviso.` : `No se mandó a ${n.nombre}: ${r.motivo}`,
-    r.ok ? ['Revisar otro prospecto'] : await botonesInicio());
+    r.ok ? [BOTON_OTRO] : await panel(n));
 }
 
 /**

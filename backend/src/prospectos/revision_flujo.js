@@ -1,0 +1,80 @@
+// Flujo de revisión de la operadora, el mismo en Telegram y en el chat web (15-dic-2026, Sebastián: "la conversación de
+// Telegram está muy confusa: me sugeriste una sola liga… y ahora das varias; pides que se especifique propuesta y luego
+// das botones que afectan a todas").
+// Reglas del flujo:
+// - Cada propuesta tiene un número fijo (su lugar en n.opciones). Ese número se usa en todos los mensajes, botones,
+//   la página del equipo y el editor; nunca se vuelven a numerar las visibles 1, 2, 3.
+// - Una sola liga para verlas todas: la página del equipo (/p/<folio>?equipo=1), con los mismos números y las ocultas aparte.
+// - La lista la arma el sistema (resumen), no la IA, y sale cuando algo cambia.
+// - Botones: una fila por propuesta ("Cambiar la 6", "Calificar la 6", "Descartar la 6") y abajo los del negocio entero.
+import { DOMINIOS } from './correos.js';
+import { ocultas, visibles } from './rutas.js';
+import { puntajesDe } from './puntajes.js';
+
+export const BOTON_WHATSAPP = 'Generar WhatsApp del negocio';
+export const BOTON_OTRO = 'Revisar otro prospecto';
+export const BOTON_MOSTRAR = 'Volver a mostrar una oculta';
+export const BOTON_MAS = 'Generar más propuestas';
+
+export const ligaEquipo = (n, dom = DOMINIOS()[0]) => `https://${dom}/p/${n.folio}?equipo=1`;
+
+/** Propuestas con su número fijo, nombre, puntaje y si está oculta, en orden de número. */
+export function propuestasDe(n) {
+  const oc = ocultas(n), p = puntajesDe(n);
+  return (n.opciones || []).map((o, k) => ({ i: k + 1, nombre: o?.nombre || `Propuesta ${k + 1}`, puntaje: p.get(k + 1) ?? null, oculta: oc.has(k + 1) }));
+}
+
+/** "1 a 5" o "1, 3 y 8". */
+export function rangoNumeros(nums) {
+  const xs = [...nums].sort((a, b) => a - b);
+  if (!xs.length) return '';
+  if (xs.length > 2 && xs[xs.length - 1] - xs[0] === xs.length - 1) return `${xs[0]} a ${xs[xs.length - 1]}`;
+  return xs.length === 1 ? String(xs[0]) : `${xs.slice(0, -1).join(', ')} y ${xs[xs.length - 1]}`;
+}
+
+/** Lista de lo que verá el negocio, con números fijos, puntajes, ocultas y la liga única. Texto sin formato. */
+export function textoResumen(n, { dom = DOMINIOS()[0], canal = 'telegram' } = {}) {
+  const todas = propuestasDe(n);
+  const vis = todas.filter((o) => !o.oculta);
+  const oc = todas.filter((o) => o.oculta).map((o) => o.i);
+  const lineas = vis.map((o) => `${o.i}. ${o.nombre}${o.puntaje != null ? ` · ${o.puntaje}/10` : ''}`);
+  const orden = visibles(n).map((o) => o.i);
+  const calificadas = vis.some((o) => o.puntaje != null);
+  const como = canal === 'telegram'
+    ? 'Los botones de cada fila actúan solo sobre la propuesta de ese número. Los de abajo, sobre todo el negocio. También puedes contestar este mensaje, por ejemplo "la ' + (vis[0]?.i || 1) + ': cambia el título".'
+    : 'Dime el número y lo que quieres, por ejemplo "la ' + (vis[0]?.i || 1) + ': cambia el título", "descarta la ' + (vis[0]?.i || 1) + '" o "' + (vis[0]?.i || 1) + ': 8" para calificarla del 1 al 10.';
+  return [
+    `Todas en una sola página: ${ligaEquipo(n, dom)}`,
+    `El negocio verá ${vis.length === 1 ? 'esta' : `estas ${vis.length}`}:\n${lineas.join('\n') || '(ninguna)'}${oc.length ? `\nOcultas (el negocio no las ve): ${rangoNumeros(oc)}.` : ''}${calificadas && orden.length > 1 ? `\nEl negocio las verá en este orden: ${orden.join(', ')}.` : ''}`,
+    como,
+  ].join('\n\n');
+}
+
+/** Botones del panel: [{texto, dato}] por fila. `dato` es la acción, el que lo manda le pone el prefijo del negocio. */
+export function filasPanel(n) {
+  const todas = propuestasDe(n);
+  const filas = todas.filter((o) => !o.oculta).map((o) => [
+    { texto: `Cambiar la ${o.i}`, accion: 'c', i: o.i },
+    { texto: `Calificar la ${o.i}`, accion: 'k', i: o.i },
+    { texto: `Descartar la ${o.i}`, accion: 'd', i: o.i },
+  ]);
+  if (todas.some((o) => o.oculta)) filas.push([{ texto: BOTON_MOSTRAR, accion: 'o', i: 0 }]);
+  filas.push([{ texto: BOTON_WHATSAPP, accion: 't', i: 0 }]);
+  filas.push([{ texto: BOTON_OTRO, accion: 't', i: 0 }]);
+  return filas;
+}
+
+/** Botones genéricos que mezclan una propuesta con todas: no se muestran (la IA a veces los pone). */
+export const BOTON_AMBIGUO = /^(descartar|calificar|ocultar|mostrar|cambiar|editar)\s+(las\s+)?propuestas?$/i;
+
+/** Limpia los botones que propone la IA: fuera los ambiguos; "Generar WhatsApp" dice que es del negocio. */
+export function botonesClaros(botones) {
+  const out = [];
+  for (const b of Array.isArray(botones) ? botones : []) {
+    let x = String(b || '').trim();
+    if (!x || BOTON_AMBIGUO.test(x)) continue;
+    if (/^generar\s+(el\s+)?whatsapp$/i.test(x)) x = BOTON_WHATSAPP;
+    if (!out.includes(x)) out.push(x);
+  }
+  return out;
+}

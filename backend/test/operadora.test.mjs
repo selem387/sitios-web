@@ -35,8 +35,10 @@ test('opciones: letra real de cada una y ocultas fuera de lo que ve el prospecto
 
 test('primer mensaje y correo de revisión llevan las propuestas, los datos y la liga a la sesión', () => {
   const msg = mensajeRevision(n, n.opciones, 'timewins.site');
-  assert.ok(msg.includes('https://timewins.site/p/ab12cd/3'));
-  assert.match(msg, /generar WhatsApp/);
+  // Una sola liga para verlas todas (15-dic-2026), no una por propuesta.
+  assert.ok(msg.includes('https://timewins.site/p/ab12cd?equipo=1'));
+  assert.ok(!msg.includes('https://timewins.site/p/ab12cd/3'));
+  assert.match(msg, /Generar WhatsApp del negocio/);
   const { asunto, html } = correoRevision(n, { operadora: 'Jessica', liga: 'https://websites.timewins.ai/chat?c=web-prospecto-ab12cd' });
   assert.equal(asunto, 'Revisar propuestas: La Trankera');
   assert.ok(html.includes('chat?c=web-prospecto-ab12cd'));

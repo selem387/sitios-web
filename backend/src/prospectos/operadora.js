@@ -10,6 +10,7 @@ import * as edb from '../entrevista/db.js';
 import * as pdb from './db.js';
 import { construir, usuarioDe } from './construir.js';
 import { DOMINIOS, ETIQUETA, ghl, ghlTags } from './correos.js';
+import { textoResumen } from './revision_flujo.js';
 import { migrarCuentas } from '../cuentas/index.js';
 
 export const MOTOR_OPERADORA = 'operadora';
@@ -60,9 +61,11 @@ async function candidatos(limite = 2, { sinDudosas = false } = {}) {
     ORDER BY (n.regenerado_en IS NOT NULL) DESC, n.resenas DESC NULLS LAST LIMIT $1`, [limite])).rows.filter((n) => celularDe(n));
 }
 
-/** Primer mensaje de la sesión de revisión: las propuestas con sus ligas y qué puede hacer la operadora. */
+/** Primer mensaje de la sesión de revisión: lo que verá el negocio con sus números fijos, una sola liga para verlas todas
+ *  y qué puede hacer la operadora (15-dic-2026: antes iba una liga por propuesta). */
 export function mensajeRevision(n, opciones, dom) {
-  return `Propuestas para *${n.nombre}* (folio ${n.folio}), hechas con sus fotos de Google Maps y sus redes:\n\n${opciones.map((o, i) => `*Propuesta ${i + 1}* · ${o.nombre}\nhttps://${dom}/p/${n.folio}/${i + 1}`).join('\n\n')}\n\nPídeme cualquier cambio en cualquiera de ellas (textos, colores, fotos, acomodo) o que oculte las que no te gusten; el prospecto solo verá las que queden. Califica cada una del 1 al 10 (por ejemplo *1: 8, 2: 5*): el negocio verá primero las 3 mejor calificadas y un botón *Ver 3 diseños más* para las demás. Cuando todo esté bien, dime *generar WhatsApp*. Si alguna no te gusta, dime *descarta la 2* (o las que sean) y el negocio no la verá.`;
+  const m = { ...n, opciones: opciones || n.opciones || [] };
+  return `Propuestas para *${n.nombre}* (folio ${n.folio}), hechas con sus fotos de Google Maps y sus redes.\n\n${textoResumen(m, { dom, canal: 'chat' })}\n\nEl negocio verá primero las 3 mejor calificadas y un botón *Ver 3 diseños más* para las demás. Cuando todo esté bien, toca *Generar WhatsApp del negocio*.`;
 }
 
 const corriendo = new Map(); // id → promesa de regeneración en este proceso
