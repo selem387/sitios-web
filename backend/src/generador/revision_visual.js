@@ -47,13 +47,16 @@ export function buscarRelleno(html) {
   return motivos;
 }
 
-export async function captura(url, { ancho = 1366, selector = null, css = '' } = {}) {
+// Con `tramos`, la página completa partida en ese número de capturas: regresa la lista de ligas.
+export async function captura(url, { ancho = 1366, selector = null, css = '', tramos = null } = {}) {
   if (!config.renderUrl || !url) return null;
   const r = await fetch(`${config.renderUrl}/v1/captura`, {
     method: 'POST', headers: { 'content-type': 'application/json', 'x-api-key': config.renderApiKey },
-    body: JSON.stringify({ url, ancho, css: CSS_REVISION + (css || ''), ...(selector ? { selector } : {}) }), signal: AbortSignal.timeout(90000),
+    body: JSON.stringify({ url, ancho, css: CSS_REVISION + (css || ''), ...(selector ? { selector } : {}), ...(tramos ? { tramos } : {}) }), signal: AbortSignal.timeout(tramos ? 120000 : 90000),
   }).catch(() => null);
-  return r?.ok ? (await r.json()).url : null;
+  if (!r?.ok) return null;
+  const j = await r.json().catch(() => ({}));
+  return tramos ? (j.urls || (j.url ? [j.url] : [])) : j.url;
 }
 
 /** Comprobaciones objetivas con código (servicio render): fotos deformadas/rotas/repetidas, desbordes, encimados, letras. */
