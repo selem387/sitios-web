@@ -139,8 +139,11 @@ export function datosClave(d) {
 /* ---------------- Página pública ---------------- */
 
 const CSS = `
-.props .filtros{display:flex;flex-wrap:wrap;gap:8px;margin:6px 0 22px}.props .filtros button{font:inherit;font-weight:700;font-size:14px;border:1px solid var(--bor);background:var(--card);color:var(--fg);border-radius:999px;padding:9px 16px;min-height:42px;cursor:pointer}
-.props .filtros button[aria-pressed=true]{background:var(--p);border-color:var(--p);color:var(--on)}
+.props .pestanas{display:flex;justify-content:center;gap:0;margin:0 auto 28px;border-bottom:1px solid var(--bor);max-width:420px}
+.props .pestanas button{flex:1;font:inherit;font-weight:700;font-size:15px;letter-spacing:.04em;text-transform:uppercase;background:none;border:0;border-bottom:3px solid transparent;color:var(--soft);padding:12px 18px;min-height:48px;cursor:pointer;margin-bottom:-1px}
+.props .pestanas button[aria-selected=true]{color:var(--p);border-bottom-color:var(--p)}.props .pestanas button:focus-visible{outline:3px solid var(--p);outline-offset:2px}
+.props .pestanas .n{font-size:12px;font-weight:800;opacity:.7;margin-left:4px}
+.props .vacio{text-align:center;color:var(--soft);margin:10px 0 24px}.prop[hidden]{display:none}
 .props .rejilla{display:grid;grid-template-columns:repeat(auto-fill,minmax(270px,1fr));gap:18px}
 .prop{display:flex;flex-direction:column;background:var(--card);border:1px solid var(--bor);border-radius:18px;overflow:hidden;text-decoration:none;color:var(--fg);transition:transform .15s,box-shadow .15s}
 .prop:hover{transform:translateY(-2px);box-shadow:0 10px 26px rgba(0,0,0,.08)}.prop:focus-visible{outline:3px solid var(--p);outline-offset:3px}
@@ -161,11 +164,11 @@ const CSS = `
 @media (min-width:900px){.ficha .cols{grid-template-columns:1.6fr 1fr;align-items:start}.ficha .lado{position:sticky;top:90px}}
 @media (prefers-reduced-motion:reduce){.prop{transition:none}}`;
 
-function tarjeta(p, base) {
+function tarjeta(p, base, oculta = false) {
   const d = p.datos;
   const img = p.imagenes?.[0];
   const chips = [`<span class="chip p">${esc(OPERACIONES[d.operacion])}</span>`, d.estado === 'reservado' ? '<span class="chip">Apartada</span>' : '', d.destacada ? '<span class="chip">Destacada</span>' : ''].join('');
-  return `<a class="prop" href="${esc(base)}/propiedad/${esc(p.slug)}" data-op="${esc(d.operacion)}">
+  return `<a class="prop" href="${esc(base)}/propiedad/${esc(p.slug)}" data-op="${esc(d.operacion)}"${oculta ? ' hidden' : ''}>
 <div class="foto">${img ? `<img src="${esc(img)}" alt="${esc(d.titulo)}" loading="lazy">` : `<span class="sin-foto">${esc(TIPOS[d.tipo])}</span>`}<div class="chips">${chips}</div></div>
 <div class="info"><span class="precio">${esc(precioTexto(d))}</span><h3>${esc(d.titulo)}</h3>${lugarTexto(d) ? `<span class="lugar">${esc(TIPOS[d.tipo])} · ${esc(lugarTexto(d))}</span>` : `<span class="lugar">${esc(TIPOS[d.tipo])}</span>`}
 <span class="datos">${datosClave(d).slice(0, 4).map((x) => `<span>${esc(x)}</span>`).join('')}</span></div></a>`;
@@ -177,13 +180,27 @@ export function seccionPropiedades(props, { base = '', titulo = 'Propiedades' } 
   return `<section class="sec props" id="propiedades"><div class="wrap"><h2>${esc(titulo)}</h2>${rejillaPropiedades(props, { base })}</div></section>`;
 }
 
-/** Filtros + rejilla de tarjetas (con su CSS y su script), para meterla en cualquier sección con id="propiedades". */
+/** Pestaña donde sale cada operación: "venta o renta" sale en las dos. */
+export function enPestana(op, pestana) {
+  if (pestana === 'renta') return op === 'renta' || op === 'venta_renta';
+  return op !== 'renta';
+}
+
+/**
+ * Pestañas Venta / Renta + rejilla de tarjetas (con su CSS y su script), para meterla en cualquier sección con
+ * id="propiedades". Pedido de Sebastián (15-dic-2026): siempre las dos pestañas arriba, cada una con solo sus propiedades.
+ * Sin JavaScript se ve la pestaña inicial (la de venta, o renta si no hay nada en venta).
+ */
 export function rejillaPropiedades(props, { base = '' } = {}) {
   if (!props.length) return '';
-  const ops = [...new Set(props.map((p) => p.datos.operacion))];
-  const filtros = ops.length > 1 ? `<div class="filtros" role="group" aria-label="Filtrar por operación"><button type="button" aria-pressed="true" data-f="">Todas</button>${ops.map((o) => `<button type="button" aria-pressed="false" data-f="${esc(o)}">${esc(OPERACIONES[o])}</button>`).join('')}</div>` : '';
-  const js = ops.length > 1 ? `<script>(function(){var s=document.getElementById('propiedades');s.querySelectorAll('.filtros button').forEach(function(b){b.onclick=function(){var f=b.getAttribute('data-f');s.querySelectorAll('.filtros button').forEach(function(x){x.setAttribute('aria-pressed',x===b)});s.querySelectorAll('.prop').forEach(function(c){c.hidden=!!f&&c.getAttribute('data-op')!==f&&c.getAttribute('data-op')!=='venta_renta'})}})})();</script>` : '';
-  return `<style>${CSS}</style>${filtros}<div class="rejilla">${props.map((p) => tarjeta(p, base)).join('')}</div>${js}`;
+  const pestanas = [['venta', 'Venta', 'en venta'], ['renta', 'Renta', 'en renta']];
+  const cuenta = (k) => props.filter((p) => enPestana(p.datos.operacion, k)).length;
+  const inicial = cuenta('venta') ? 'venta' : 'renta';
+  const botones = pestanas.map(([k, t]) => `<button type="button" role="tab" id="pest-${k}" aria-controls="rejilla-props" aria-selected="${k === inicial}" tabindex="${k === inicial ? 0 : -1}" data-f="${k}">${t} <span class="n">${cuenta(k)}</span></button>`).join('');
+  const vacios = pestanas.map(([k, , txt]) => `<p class="vacio" data-vacio="${k}"${k === inicial && cuenta(k) === 0 ? '' : ' hidden'}>Por ahora no hay propiedades ${txt}.</p>`).join('');
+  const tarjetas = props.map((p) => tarjeta(p, base, !enPestana(p.datos.operacion, inicial))).join('');
+  const js = `<script>(function(){var s=document.getElementById('propiedades');if(!s)return;var bs=s.querySelectorAll('.pestanas [role=tab]');function ir(b){var f=b.getAttribute('data-f'),n=0;bs.forEach(function(x){var on=x===b;x.setAttribute('aria-selected',on);x.tabIndex=on?0:-1});s.querySelectorAll('.prop').forEach(function(c){var op=c.getAttribute('data-op');var ve=f==='renta'?(op==='renta'||op==='venta_renta'):(op!=='renta');c.hidden=!ve;if(ve)n++});s.querySelectorAll('.vacio').forEach(function(v){v.hidden=!(v.getAttribute('data-vacio')===f&&n===0)});s.querySelector('.rejilla').setAttribute('aria-labelledby','pest-'+f)}bs.forEach(function(b,i){b.onclick=function(){ir(b)};b.onkeydown=function(e){var k=e.key==='ArrowRight'?1:e.key==='ArrowLeft'?-1:0;if(k){var o=bs[(i+k+bs.length)%bs.length];o.focus();ir(o)}}})})();</script>`;
+  return `<style>${CSS}</style><div class="pestanas" role="tablist" aria-label="Propiedades en venta o en renta">${botones}</div>${vacios}<div class="rejilla" id="rejilla-props" role="tabpanel" aria-labelledby="pest-${inicial}">${tarjetas}</div>${js}`;
 }
 
 function parrafos(t) { return String(t || '').split(/\n\s*\n/).map((x) => x.trim()).filter(Boolean).map((x) => `<p>${esc(x).replace(/\n/g, '<br>')}</p>`).join(''); }
