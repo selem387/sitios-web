@@ -69,13 +69,45 @@ const HERRAMIENTAS = [
   { name: 'siguiente_prospecto', description: 'Manda a su correo el siguiente prospecto (solo después de enviar el WhatsApp).', input_schema: { type: 'object', properties: {} } },
 ];
 
-const SIN_SCRIPTS = (h) => String(h).replace(/<script\b[\s\S]*?<\/script>/gi, '<script>…</script>').replace(/<svg\b[\s\S]*?<\/svg>/gi, '<svg>…</svg>');
+
+// Scripts y <svg> se esconden a la IA (son largos y no se editan), pero con una marca numerada que sí se puede copiar:
+// "buscar" y "reemplazar" la traen tal cual y aquí se cambia de vuelta por el bloque original antes de aplicar.
+// 15-dic-2026 (Cafetería Impala, "ayer sí permitía hacer los cambios, hoy responde que no puede"): el relleno de fotos
+// ("Aquí va una foto de tu platillo") trae un <svg> de cámara; cualquier "buscar" que tocara una tarjeta con relleno
+// llevaba "<svg>…</svg>", que no está en el HTML real, y el cambio fallaba con "no encontré el pedazo exacto".
+const RE_OCULTO = /<script\b[\s\S]*?<\/script>|<svg\b[\s\S]*?<\/svg>/gi;
+const marca = (k, tag) => `<${tag} data-tw-oculto="${k}">…</${tag}>`;
+const RE_MARCA = /<(script|svg) data-tw-oculto="(\d+)">…<\/\1>/g;
+// Atributos on…= que la página ya trae (el relleno de fotos usa onerror): copiarlos tal cual no mete código nuevo.
+const RE_ON = /\son[a-z]+\s*=\s*(?:"[^"]*"|'[^']*')/gi;
+
+/** HTML para la IA, con scripts y svg cambiados por marcas, y la lista de bloques originales. */
+export function ocultarBloques(html) {
+  const bloques = [];
+  const visible = String(html).replace(RE_OCULTO, (m) => { bloques.push(m); return marca(bloques.length - 1, /^<svg/i.test(m) ? 'svg' : 'script'); });
+  return { visible, bloques };
+}
+
+/** Regresa las marcas a su bloque original. Un "<svg>…</svg>" sin número (forma vieja) se busca contra el HTML real. */
+export function restaurarBloques(texto, bloques, html) {
+  let t = String(texto ?? '').replace(RE_MARCA, (m, tag, k) => bloques[Number(k)] ?? m);
+  if (/<(svg|script)>…<\/\1>/.test(t) && html != null && !String(html).includes(t)) {
+    const partes = t.split(/<(?:svg|script)>…<\/(?:svg|script)>/);
+    const re = new RegExp(partes.map((x) => x.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')).join('(<svg\\b(?:(?!<svg\\b|<\\/svg>)[\\s\\S])*<\\/svg>|<script\\b(?:(?!<script\\b|<\\/script>)[\\s\\S])*<\\/script>)'), 'g');
+    const hallados = [...String(html).matchAll(re)];
+    if (hallados.length === 1) t = hallados[0][0];
+  }
+  return t;
+}
+
+/** Pedazos que ya están en la página y pueden copiarse sin que cuenten como código nuevo (bloques y atributos on…=). */
+export const existentes = (html, bloques) => [...bloques, ...new Set(String(html).match(RE_ON) || [])];
 
 /** Pide a Claude ediciones buscar/reemplazar sobre el HTML de una propuesta y las aplica sobre el archivo. */
 // Instrucciones del editor de HTML. Fotos y sliders (14-dic-2026, Sebastián no pudo cambiar las fotos del slider): los
 // estilos de un slider suelen estar repartidos o los pone un script, así que se le enseña a la IA a agregar una regla
 // nueva con !important justo antes de </head>, que gana sobre lo que haya.
-export const SISTEMA_EDITAR = `Editas el HTML de una propuesta de página web según el pedido. Devuelve ediciones {buscar, reemplazar}: "buscar" es un pedazo copiado EXACTO del HTML (único y lo bastante largo para no repetirse; sin <script> ni <svg>), "reemplazar" es cómo debe quedar y tiene que ser distinto de "buscar". Para estilos puedes editar el <style> o atributos style. No agregues scripts, formularios ni atributos on…=. Cambia solo lo pedido.
+export const SISTEMA_EDITAR = `Editas el HTML de una propuesta de página web según el pedido. Devuelve ediciones {buscar, reemplazar}: "buscar" es un pedazo copiado EXACTO del HTML (único y lo bastante largo para no repetirse), "reemplazar" es cómo debe quedar y tiene que ser distinto de "buscar". Los scripts y los íconos <svg> aparecen abreviados como <svg data-tw-oculto="N">…</svg> o <script data-tw-oculto="N">…</script>: si tu pedazo los incluye, cópialos así tal cual (en "buscar" y, si se quedan, en "reemplazar"); para quitarlos, déjalos fuera de "reemplazar". Un mismo texto puede estar en el alt de una foto y en un párrafo: para que "buscar" sea único, incluye la etiqueta que lo rodea (por ejemplo <p class="…">texto</p> o alt="texto"). Para estilos puedes editar el <style> o atributos style. No agregues scripts, formularios ni atributos on…=. Cambia solo lo pedido.
 Cambios de estilo que deben ganarle a lo que ya hay (fotos, sliders, carruseles, galerías, tamaños, colores): la forma segura es agregar una regla nueva justo antes de </head>, con buscar "</head>" y reemplazar "<style>…tu regla con !important…</style></head>". Usa selectores que alcancen a TODAS las fotos del slider o sección (las clases que ves en el HTML, por ejemplo ".hero img, .slide img"). Para que unas fotos llenen el ancho de su contenedor sin deformarse, recortando lo que sobre: en el contenedor y en cada slide fija la altura o aspect-ratio y overflow:hidden; en cada img width:100%!important; height:100%!important; max-width:none!important; object-fit:cover!important; object-position:center!important. Si las fotos son fondos (background-image), usa background-size:cover!important; background-position:center!important. Nunca cambies solo height:auto por height:100% sin object-fit:cover: eso no recorta ni llena. Ojo con los sliders de nuestras plantillas (clase "sl", cada foto en "sl-d" con img.sl-img): un script le pone la clase "entera" a las fotos que no caben (por ejemplo verticales en un slider ancho) y las muestra completas (object-fit:contain) sobre un canvas.sl-fondo difuminado; esa clase no sale en el HTML porque se pone al cargar. Para que esas fotos llenen el slider recortadas: <style>.sl-d.entera>img.sl-img,.sl-d>img.sl-img{object-fit:cover!important;object-position:center!important}.sl-d>canvas.sl-fondo{display:none!important}</style>. Si el slider se volvió carrusel de fotos verticales (.sl.carrusel), di que esas fotos son verticales y no hay forma de llenar sin cortar mucho, salvo que pidan cortarlas de todos modos.
 Si el pedido no se puede hacer editando, deja "ediciones" vacío y explica en "imposible" en una frase sencilla para el dueño del negocio. "resumen": qué cambiaste, en una frase sencilla.`;
 
@@ -92,7 +124,8 @@ export function motivoSencillo(errores) {
 
 export async function editarHtml(archivo, pedido, { pedir = pedirJSON } = {}) {
   const html = await fs.readFile(archivo, 'utf8');
-  const visible = SIN_SCRIPTS(html);
+  const { visible, bloques } = ocultarBloques(html);
+  const permitidos = existentes(html, bloques);
   const esquema = { type: 'object', properties: { ediciones: { type: 'array', items: { type: 'object', properties: { buscar: { type: 'string' }, reemplazar: { type: 'string' } }, required: ['buscar', 'reemplazar'] } }, resumen: { type: 'string' }, imposible: { type: 'string' } }, required: ['ediciones'] };
   let errores = [], ediciones = [];
   for (let intento = 0; intento < 2; intento++) {
@@ -102,8 +135,18 @@ export async function editarHtml(archivo, pedido, { pedir = pedirJSON } = {}) {
       schema: esquema, max_tokens: 8000, timeoutMs: 180000,
     });
     const d = r?.data || {};
-    if (!Array.isArray(d.ediciones) || !d.ediciones.length) return { ok: false, motivo: d.imposible || 'No encontré qué cambiar para eso.' };
-    const v = validarEdiciones(d.ediciones, html);
+    // En el segundo intento, si la IA se rinde, se dice por qué falló el primero (antes salía "No encontré qué cambiar").
+    if (!Array.isArray(d.ediciones) || !d.ediciones.length) return { ok: false, motivo: d.imposible || (errores.length ? motivoSencillo(errores) : 'No encontré qué cambiar para eso.'), ...(errores.length ? { detalle: errores.slice(0, 3).join('; ') } : {}) };
+    const eds = d.ediciones.map((ed) => {
+      const buscar = restaurarBloques(ed?.buscar, bloques, html);
+      let reemplazar = restaurarBloques(ed?.reemplazar, bloques, null);
+      // Forma vieja "<svg>…</svg>" en "reemplazar": se toman, en orden, los bloques que traía "buscar".
+      const delBuscar = buscar.match(RE_OCULTO) || [];
+      let k = 0;
+      reemplazar = reemplazar.replace(/<(svg|script)>…<\/\1>/g, (m) => delBuscar[k++] ?? '');
+      return { buscar, reemplazar };
+    });
+    const v = validarEdiciones(eds, html, { existentes: permitidos });
     errores = v.errores; ediciones = v.ediciones;
     // Ediciones con buscar igual a reemplazar se saltan sin error: antes eso terminaba en "No se pudo aplicar:" vacío.
     if (!errores.length && !ediciones.length) errores = ['tus ediciones dejaban la página igual ("reemplazar" idéntico a "buscar"); cambia de verdad el estilo o agrega una regla nueva antes de </head>'];

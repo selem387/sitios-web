@@ -10,7 +10,9 @@ const PELIGRO = /<script|<\/script|\son[a-z]+\s*=|javascript:|<form|<object|<emb
 const IFRAME_OK = /<iframe\b[^>]*\ssrc=["']https:\/\/(www\.)?(google\.com\/maps|maps\.google\.com|youtube\.com\/embed|youtube-nocookie\.com\/embed|player\.vimeo\.com)/i;
 
 /** Valida las ediciones nuevas contra el HTML actual. → { ediciones, errores } */
-export function validarEdiciones(lista, html) {
+// `existentes`: pedazos que ya están en la página (scripts, svg, atributos onerror del relleno de fotos); si "reemplazar"
+// solo los copia, no cuenta como código nuevo (15-dic-2026: quitar una tarjeta con relleno se rechazaba por su onerror).
+export function validarEdiciones(lista, html, { existentes = [] } = {}) {
   const errores = [], ediciones = [];
   if (!Array.isArray(lista)) return { ediciones, errores };
   if (lista.length > MAX_EDICIONES) errores.push(`Son demasiadas ediciones (${lista.length}); máximo ${MAX_EDICIONES}. Usa pedazos más grandes.`);
@@ -21,7 +23,9 @@ export function validarEdiciones(lista, html) {
     if (buscar.length > MAX_LARGO || reemplazar.length > MAX_LARGO) { errores.push(`ediciones_html[${i}]: pedazo demasiado largo (máx. ${MAX_LARGO} caracteres)`); return; }
     if (buscar === reemplazar) return;
     if (!actual.includes(buscar)) { errores.push(`ediciones_html[${i}]: "buscar" no está tal cual en HTML ACTUAL (cópialo exacto, sin <svg> y sin cambiar espacios): ${buscar.slice(0, 120)}`); return; }
-    if (PELIGRO.test(reemplazar)) { errores.push(`ediciones_html[${i}]: no se permiten scripts, formularios ni atributos on…=`); return; }
+    let revisar = reemplazar;
+    for (const x of existentes) if (x && revisar.includes(x)) revisar = revisar.split(x).join('');
+    if (PELIGRO.test(revisar)) { errores.push(`ediciones_html[${i}]: no se permiten scripts, formularios ni atributos on…=`); return; }
     for (const m of reemplazar.match(/<iframe\b[^>]*>/gi) || []) if (!IFRAME_OK.test(m)) errores.push(`ediciones_html[${i}]: solo se permiten iframes de Google Maps, YouTube o Vimeo`);
     actual = actual.split(buscar).join(reemplazar);
     ediciones.push({ buscar, reemplazar });
