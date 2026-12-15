@@ -259,4 +259,7 @@ test('prueba del equipo en el editor del negocio (?eq=1): todas con su número f
   assert.match(h, /Propuesta 2 · Dos \(oculta\)/);
   assert.match(h, /<option value="2" selected>/);
   assert.match(h, /\/p\/abc123\/2\/editar/);
+  // La vista de la derecha también va con ?eq=1: sin eso la oculta salía "No encontrada" dentro del editor.
+  assert.match(h, /\/p\/abc123\/2\/editar\/html\?eq=1"/);
+  assert.doesNotMatch(E.paginaEditor(n, 1, { negocio: true }), /\/html\?eq=1"/);
 });

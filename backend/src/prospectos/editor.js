@@ -231,12 +231,12 @@ textarea:focus{outline:none;background:#fff;border-color:#385E94;box-shadow:0 0 
 <div class="fila"><button type="button" id="desh" class="b-desh">Deshacer último cambio</button>${links}</div></div>
 <div class="msgs" id="msgs" aria-live="polite"><p class="m ellos">${esc(saludo)}</p>${burbujas}</div>
 <form id="f"><textarea id="t" rows="2" maxlength="2000" placeholder="Escribe el cambio…" aria-label="Cambio que quieres"></textarea><button id="env" type="submit" disabled>Enviar</button></form></section>
-<section class="vista" aria-label="Propuesta"><span class="cargando" id="carg">Actualizando…</span><iframe id="fr" title="${yo.etq}" src="${dir}/html"></iframe></section>
+<section class="vista" aria-label="Propuesta"><span class="cargando" id="carg">Actualizando…</span><iframe id="fr" title="${yo.etq}" src="${dir}/html${prueba ? '?eq=1' : ''}"></iframe></section>
 </div><script>
 var B=${JSON.stringify(dir)},TR=${JSON.stringify(trabajo)},Q=${JSON.stringify(prueba ? '?eq=1' : '')},msgs=document.getElementById('msgs'),t=document.getElementById('t'),env=document.getElementById('env'),fr=document.getElementById('fr'),carg=document.getElementById('carg');
 msgs.scrollTop=msgs.scrollHeight;
 function bur(x,c){var p=document.createElement('p');p.className='m '+c;p.textContent=x;msgs.appendChild(p);msgs.scrollTop=msgs.scrollHeight;return p}
-function recargar(){carg.classList.add('on');var y=0;try{y=fr.contentWindow.scrollY}catch(e){}fr.onload=function(){carg.classList.remove('on');try{fr.contentWindow.scrollTo(0,y)}catch(e){}};fr.src=B+'/html?v='+Date.now()}
+function recargar(){carg.classList.add('on');var y=0;try{y=fr.contentWindow.scrollY}catch(e){}fr.onload=function(){carg.classList.remove('on');try{fr.contentWindow.scrollTo(0,y)}catch(e){}};fr.src=B+'/html'+(Q?Q+'&':'?')+'v='+Date.now()}
 document.getElementById('sel').addEventListener('change',function(e){location.href=B.replace(/\\/\\d+(\\/editar)?$/,'/'+e.target.value+'$1')+Q});
 t.addEventListener('input',function(){env.disabled=!t.value.trim();t.style.height='auto';t.style.height=Math.min(140,t.scrollHeight)+'px'});
 t.addEventListener('keydown',function(e){if(e.key==='Enter'&&!e.shiftKey&&innerWidth>760){e.preventDefault();if(t.value.trim())document.getElementById('f').requestSubmit()}});
