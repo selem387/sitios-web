@@ -253,3 +253,10 @@ test('aplicarPedido: un cambio solo de texto no se deshace aunque la IA diga que
   assert.equal(llamadas, 1);
   assert.match(await fs.readFile(archivo, 'utf8'), /Aquí va la foto/);
 });
+
+test('prueba del equipo en el editor del negocio (?eq=1): todas con su número fijo, también la oculta abierta', () => {
+  const h = E.paginaEditor(n, 2, { negocio: true, prueba: true });
+  assert.match(h, /Propuesta 2 · Dos \(oculta\)/);
+  assert.match(h, /<option value="2" selected>/);
+  assert.match(h, /\/p\/abc123\/2\/editar/);
+});

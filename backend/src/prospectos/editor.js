@@ -24,7 +24,7 @@ import crypto from 'node:crypto';
 import * as pdb from './db.js';
 import { DIR_PROPUESTAS } from '../generador/propuestas_html.js';
 import { conCuadriculasCompletas } from '../generador/kit/cuadriculas.js';
-import { letraDe, ocultas, visibles } from './rutas.js';
+import { letraDe, ocultas, visibles, sesion } from './rutas.js';
 import { DOMINIOS } from './correos.js';
 
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -188,7 +188,8 @@ async function historial(n, i, canal) {
 
 export function paginaEditor(n, i, { hist = [], negocio = false, base = '', dominio = DOMINIOS()[0], prueba = false } = {}) {
   // El negocio solo ve sus propuestas visibles, con el número en el orden en que las ve; el equipo, todas.
-  const ops = negocio ? visibles(n).map((o, k) => ({ i: o.i, etq: `Opción ${k + 1}`, nombre: o.nombre || '', oculta: false }))
+  // La prueba del equipo (?eq=1) también ve todas, con su número fijo (el de Telegram y la revisión, 15-dic-2026).
+  const ops = negocio && !prueba ? visibles(n).map((o, k) => ({ i: o.i, etq: `Opción ${k + 1}`, nombre: o.nombre || '', oculta: false }))
     : (n.opciones || []).map((o, k) => ({ i: k + 1, etq: `Propuesta ${k + 1}`, nombre: o.nombre || '', oculta: ocultas(n).has(k + 1) }));
   const yo = ops.find((o) => o.i === i) || { etq: `Propuesta ${i}` };
   const sel = ops.map((o) => `<option value="${o.i}"${o.i === i ? ' selected' : ''}>${o.etq}${o.nombre ? ` · ${esc(o.nombre)}` : ''}${o.oculta ? ' (oculta)' : ''}</option>`).join('');
@@ -315,11 +316,13 @@ export async function atenderEditorNegocio(c, ruta, base) {
   if (!(m = ruta.match(/^\/p\/([a-z0-9]{4,12})\/([1-9]|1[0-2])\/editar(?:\/(html|pedir|deshacer|original))?$/))) return null;
   const n = await pdb.porFolio(m[1]);
   const i = Number(m[2]);
-  if (!n?.token || n.baja || !numeroValido(n, i) || ocultas(n).has(i)) return c.text('No encontrada', 404);
+  // ?eq=1: prueba del equipo (no cuenta como visita y el pedido queda con canal 'prueba', fuera de las reglas).
+  // Las ocultas (descartadas) solo las abre el equipo: con sesión o en la prueba (15-dic-2026: Sebastián abría la 6 de
+  // Impala, oculta, con su sesión y "Pedir cambios" decía "No encontrada").
+  const prueba = c.req.query('eq') === '1' || (ocultas(n || {}).has(i) && Boolean(await sesion(c)));
+  if (!n?.token || n.baja || !numeroValido(n, i) || (ocultas(n).has(i) && !prueba)) return c.text('No encontrada', 404);
   const accion = m[3] || '';
   const post = c.req.method === 'POST';
-  // ?eq=1: prueba del equipo (no cuenta como visita y el pedido queda con canal 'prueba', fuera de las reglas).
-  const prueba = c.req.query('eq') === '1';
   if (!accion && !post) {
     if (!prueba) await pdb.q(`INSERT INTO prospeccion.clics (negocio_id, tipo, opcion) VALUES ($1,'editor',$2)`, [n.id, i]).catch(() => {});
     return c.html(paginaEditor(n, i, { hist: await historial(n, i, prueba ? 'prueba' : 'negocio'), negocio: true, base, prueba }), 200, sinCache);
