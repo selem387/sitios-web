@@ -56,22 +56,41 @@ export async function fotosPagina(url, cap) {
   const [pc, cel] = await Promise.all([cap(url, { ancho: 1366, tramos: TRAMOS.pc }).catch(() => null), cap(url, { ancho: 390, tramos: TRAMOS.cel }).catch(() => null)]);
   return { pc: lista(pc), cel: lista(cel) };
 }
-export async function revisarCambio(url, pedido, resumen, antes, { captura = null, pedir = null, modelo = null } = {}) {
+/**
+ * Selector de la sección donde cambió el HTML (15-dic-2026): las capturas en tramos no cubren toda la página y un cambio
+ * en la carta de Impala no salía en ninguna; con el selector se toma una captura justo de esa sección.
+ * Busca el primer carácter distinto y el último elemento con id abierto antes de él (section, header, footer, main, div…).
+ */
+export function seccionCambiada(antes, despues) {
+  const a = String(antes || ''), d = String(despues || '');
+  let k = 0;
+  while (k < a.length && k < d.length && a[k] === d[k]) k++;
+  if (k >= d.length && k >= a.length) return null;
+  const cuerpo = d.search(/<body\b/i);
+  if (cuerpo < 0 || k < cuerpo) return null; // cambio en <head> (estilos): no hay una sección
+  const re = /<(section|header|footer|main|article|div|ul|nav)\b[^>]*\sid="([A-Za-z][\w-]*)"/gi;
+  let ultimo = null, m;
+  while ((m = re.exec(d)) && m.index < k) ultimo = m[2];
+  return ultimo ? `#${ultimo}` : null;
+}
+
+export async function revisarCambio(url, pedido, resumen, antes, { captura = null, pedir = null, modelo = null, seccion = null } = {}) {
   const cap = captura || (await import('../generador/revision_visual.js')).captura;
   const pj = pedir || (await import('../entrevista/claude.js')).pedirJSON;
   const { pc, cel } = await fotosPagina(url, cap);
   if (!pc.length && !cel.length) return { ok: null, nota: 'no se pudo tomar la captura' };
   // Pedidos sobre fotos del slider: además, una captura del slider con todas sus fotos.
   const sl = PIDE_SLIDER.test(pedido) ? await capturaSlider(url, cap) : null; // todas las fotos del slider, una debajo de otra
-  const contenido = [{ type: 'text', text: `Pedido de cambio a una página web: "${pedido}".\nLo que el editor dice que cambió: "${resumen || ''}".\nCompara las capturas de ANTES y DESPUÉS (la página completa, en tramos de arriba hacia abajo). ¿En DESPUÉS se ve hecho lo pedido? Contesta se_ve="si" o "no". Si hay capturas del slider (sus fotos una debajo de otra, cada una con el recorte que tiene en la página), para pedidos sobre fotos del slider esas son las que deciden: revisa cada foto. Si lo pedido está en una parte de la página que no sale en las capturas, contesta se_ve="no_sale". Si no se ve, di en una frase sencilla qué se ve en su lugar.` }];
-  const grupos = [['ANTES, celular', lista(antes?.cel)], ['ANTES, computadora', lista(antes?.pc)], ['ANTES, todas las fotos del slider', lista(antes?.sl)], ['DESPUÉS, celular', cel], ['DESPUÉS, computadora', pc], ['DESPUÉS, todas las fotos del slider', lista(sl)]];
+  const [secPc, secCel] = seccion ? await Promise.all([cap(url, { ancho: 1366, selector: seccion }).catch(() => null), cap(url, { ancho: 390, selector: seccion }).catch(() => null)]) : [null, null];
+  const contenido = [{ type: 'text', text: `Pedido de cambio a una página web: "${pedido}".\nLo que el editor dice que cambió: "${resumen || ''}".\nCompara las capturas de ANTES y DESPUÉS (la página completa, en tramos de arriba hacia abajo). ¿En DESPUÉS se ve hecho lo pedido? Contesta se_ve="si" o "no". Si hay capturas de LA SECCIÓN QUE CAMBIÓ, esas son las que deciden para cambios de texto o de esa sección. Si hay capturas del slider (sus fotos una debajo de otra, cada una con el recorte que tiene en la página), para pedidos sobre fotos del slider esas son las que deciden: revisa cada foto. Si lo pedido está en una parte de la página que no sale en las capturas, contesta se_ve="no_sale". Si no se ve, di en una frase sencilla qué se ve en su lugar.` }];
+  const grupos = [['ANTES, celular', lista(antes?.cel)], ['ANTES, computadora', lista(antes?.pc)], ['ANTES, todas las fotos del slider', lista(antes?.sl)], ['DESPUÉS, celular', cel], ['DESPUÉS, computadora', pc], ['DESPUÉS, todas las fotos del slider', lista(sl)], ['DESPUÉS, LA SECCIÓN QUE CAMBIÓ, computadora', lista(secPc)], ['DESPUÉS, LA SECCIÓN QUE CAMBIÓ, celular', lista(secCel)]];
   for (const [et, us] of grupos) us.forEach((u, k) => contenido.push({ type: 'text', text: us.length > 1 ? `${et}, tramo ${k + 1} de ${us.length}` : et }, { type: 'image', source: { type: 'url', url: u } }));
   const model = modelo || (await import('../config.js')).config.anthropicModel;
   const r = await pj({ system: 'Revisas capturas de páginas web. Contesta solo lo que se pregunta.', contenido, schema: { type: 'object', properties: { se_ve: { type: 'string', enum: ['si', 'no', 'no_sale'] }, nota: { type: 'string' } }, required: ['se_ve'] }, model, max_tokens: 400, timeoutMs: 150000 })
     .catch((e) => { console.error(`[editor] revisión con captura falló: ${e?.message || e}`); return null; });
-  if (!r?.data) return { ok: null, nota: 'no se pudo revisar la captura', capturas: { pc, cel, sl } };
+  if (!r?.data) return { ok: null, nota: 'no se pudo revisar la captura', capturas: { pc, cel, sl, secPc, secCel } };
   const sv = r.data.se_ve;
-  return { ok: sv === 'si' || sv === true ? true : sv === 'no' || sv === false ? false : null, nota: r.data.nota || '', capturas: { pc, cel, sl } };
+  return { ok: sv === 'si' || sv === true ? true : sv === 'no' || sv === false ? false : null, nota: r.data.nota || '', capturas: { pc, cel, sl, secPc, secCel } };
 }
 
 const urlVista = (n, i) => `https://${DOMINIOS()[0]}/p/${n.folio}/${i}?vista=1&r=${Date.now()}`;
@@ -95,11 +114,12 @@ export async function aplicarPedido(n, i, texto, { correo = null, canal = 'edito
   const fotosAntes = verificar ? await Promise.all([fotosPagina(liga(), cap), PIDE_SLIDER.test(texto) ? capturaSlider(liga(), cap) : null]).then(([f, sl]) => ({ ...f, sl })) : null;
   let r = await ed(archivo, texto).catch((e) => ({ ok: false, motivo: e.message }));
   if (r.ok && verificar) {
-    let v = await revisarCambio(liga(), texto, r.resumen, fotosAntes, { captura: cap, pedir });
+    const seccion = seccionCambiada(antes, await fs.readFile(archivo, 'utf8').catch(() => ''));
+    let v = await revisarCambio(liga(), texto, r.resumen, fotosAntes, { captura: cap, pedir, seccion });
     console.log(`[editor] revisión ${n.folio}/${i}: ${v.ok} · ${r.resumen || ''} · ${v.nota || ''} · antes ${JSON.stringify(fotosAntes)} · después ${JSON.stringify(v.capturas || {})}`);
     if (v.ok === false) {
       const r2 = await ed(archivo, `${texto}\n\nYa se intentó así: ${r.resumen || ''}. Pero en la captura NO se ve hecho: ${v.nota || 'la página se ve igual'}. Hazlo de forma que sí se vea (por ejemplo con una regla nueva con !important justo antes de </head> que alcance a todos los elementos).`).catch((e) => ({ ok: false, motivo: e.message }));
-      if (r2.ok) { r = r2; v = await revisarCambio(liga(), texto, r.resumen, fotosAntes, { captura: cap, pedir }); console.log(`[editor] revisión 2 ${n.folio}/${i}: ${v.ok} · ${r.resumen || ''} · ${v.nota || ''} · después ${JSON.stringify(v.capturas || {})}`); }
+      if (r2.ok) { r = r2; v = await revisarCambio(liga(), texto, r.resumen, fotosAntes, { captura: cap, pedir, seccion: seccionCambiada(antes, await fs.readFile(archivo, 'utf8').catch(() => '')) }); console.log(`[editor] revisión 2 ${n.folio}/${i}: ${v.ok} · ${r.resumen || ''} · ${v.nota || ''} · después ${JSON.stringify(v.capturas || {})}`); }
       else console.log(`[editor] reintento ${n.folio}/${i} no se aplicó: ${r2.motivo || ''} ${r2.detalle || ''}`);
     }
     if (v.ok === false) {
