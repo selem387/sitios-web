@@ -185,3 +185,24 @@ test('editarHtml: si el segundo intento se rinde, dice por qué falló el primer
     assert.match(r.motivo, /pedazo exacto/);
   });
 });
+
+test('revisarCambio: manda la página completa en tramos (antes y después) con el modelo de revisiones', async () => {
+  const { revisarCambio } = await import('../src/prospectos/editor.js');
+  const pedidas = [];
+  const captura = async (u, o) => { pedidas.push(o); return o.tramos ? Array.from({ length: o.tramos }, (_, k) => `https://x/${o.ancho}-${k}.png`) : `https://x/${o.ancho}.png`; };
+  let enviado;
+  const pedir = async (o) => { enviado = o; return { data: { se_ve: 'si' } }; };
+  const antes = { cel: ['a1', 'a2', 'a3'], pc: ['b1', 'b2'] };
+  const v = await revisarCambio('https://p', 'cambia la carta', 'cambié', antes, { captura, pedir, modelo: 'm-vision' });
+  assert.equal(v.ok, true);
+  assert.deepEqual(pedidas.map((o) => o.tramos).sort(), [2, 3]);
+  assert.equal(enviado.model, 'm-vision');
+  assert.equal(enviado.contenido.filter((c) => c.type === 'image').length, 10);
+  assert.ok(enviado.contenido.some((c) => c.type === 'text' && /DESPUÉS, celular, tramo 3 de 3/.test(c.text)));
+});
+
+test('revisarCambio: si la revisión falla lo registra y regresa null', async () => {
+  const { revisarCambio } = await import('../src/prospectos/editor.js');
+  const v = await revisarCambio('https://p', 'x', 'y', {}, { captura: async () => ['u'], pedir: async () => { throw new Error('boom'); }, modelo: 'm' });
+  assert.equal(v.ok, null);
+});

@@ -46,17 +46,29 @@ export const capturaSlider = (url, cap) => cap(url, { ancho: 1366, selector: '.s
 /**
  * Revisa con capturas (computadora y celular, antes y después) que el cambio pedido sí se vea (14-dic-2026: el editor
  * decía "Listo" en un cambio a las fotos del slider que no se veía). → { ok: true|false|null, nota }; null = no se pudo revisar.
+ * 15-dic-2026: la captura era solo la primera pantalla y el modelo por defecto (el de la entrevista); un cambio en la
+ * carta nunca salía y la revisión regresaba null ("no pude revisarlo con captura"). Ahora la página completa en tramos
+ * (celular 3, computadora 2), con el modelo de las revisiones visuales, y el error se registra.
  */
-export async function revisarCambio(url, pedido, resumen, antes, { captura = null, pedir = null } = {}) {
+export const TRAMOS = { cel: 3, pc: 2 };
+const lista = (x) => [].concat(x || []).filter(Boolean);
+export async function fotosPagina(url, cap) {
+  const [pc, cel] = await Promise.all([cap(url, { ancho: 1366, tramos: TRAMOS.pc }).catch(() => null), cap(url, { ancho: 390, tramos: TRAMOS.cel }).catch(() => null)]);
+  return { pc: lista(pc), cel: lista(cel) };
+}
+export async function revisarCambio(url, pedido, resumen, antes, { captura = null, pedir = null, modelo = null } = {}) {
   const cap = captura || (await import('../generador/revision_visual.js')).captura;
   const pj = pedir || (await import('../entrevista/claude.js')).pedirJSON;
-  const [pc, cel] = await Promise.all([cap(url, { ancho: 1366 }).catch(() => null), cap(url, { ancho: 390 }).catch(() => null)]);
-  if (!pc && !cel) return { ok: null, nota: 'no se pudo tomar la captura' };
+  const { pc, cel } = await fotosPagina(url, cap);
+  if (!pc.length && !cel.length) return { ok: null, nota: 'no se pudo tomar la captura' };
   // Pedidos sobre fotos del slider: además, una captura del slider con todas sus fotos.
   const sl = PIDE_SLIDER.test(pedido) ? await capturaSlider(url, cap) : null; // todas las fotos del slider, una debajo de otra
-  const contenido = [{ type: 'text', text: `Pedido de cambio a una página web: "${pedido}".\nLo que el editor dice que cambió: "${resumen || ''}".\nCompara las capturas de ANTES y DESPUÉS. ¿En DESPUÉS se ve hecho lo pedido? Contesta se_ve="si" o "no". Si hay capturas del slider (sus fotos una debajo de otra, cada una con el recorte que tiene en la página), para pedidos sobre fotos del slider esas son las que deciden: revisa cada foto. Si lo pedido está en una parte de la página que no sale en las capturas, contesta se_ve="no_sale". Si no se ve, di en una frase sencilla qué se ve en su lugar.` }];
-  for (const [et, u] of [['ANTES, computadora', antes?.pc], ['ANTES, celular', antes?.cel], ['ANTES, todas las fotos del slider', antes?.sl], ['DESPUÉS, computadora', pc], ['DESPUÉS, celular', cel], ['DESPUÉS, todas las fotos del slider', sl]]) if (u) contenido.push({ type: 'text', text: et }, { type: 'image', source: { type: 'url', url: u } });
-  const r = await pj({ system: 'Revisas capturas de páginas web. Contesta solo lo que se pregunta.', contenido, schema: { type: 'object', properties: { se_ve: { type: 'string', enum: ['si', 'no', 'no_sale'] }, nota: { type: 'string' } }, required: ['se_ve'] }, max_tokens: 400, timeoutMs: 90000 }).catch(() => null);
+  const contenido = [{ type: 'text', text: `Pedido de cambio a una página web: "${pedido}".\nLo que el editor dice que cambió: "${resumen || ''}".\nCompara las capturas de ANTES y DESPUÉS (la página completa, en tramos de arriba hacia abajo). ¿En DESPUÉS se ve hecho lo pedido? Contesta se_ve="si" o "no". Si hay capturas del slider (sus fotos una debajo de otra, cada una con el recorte que tiene en la página), para pedidos sobre fotos del slider esas son las que deciden: revisa cada foto. Si lo pedido está en una parte de la página que no sale en las capturas, contesta se_ve="no_sale". Si no se ve, di en una frase sencilla qué se ve en su lugar.` }];
+  const grupos = [['ANTES, celular', lista(antes?.cel)], ['ANTES, computadora', lista(antes?.pc)], ['ANTES, todas las fotos del slider', lista(antes?.sl)], ['DESPUÉS, celular', cel], ['DESPUÉS, computadora', pc], ['DESPUÉS, todas las fotos del slider', lista(sl)]];
+  for (const [et, us] of grupos) us.forEach((u, k) => contenido.push({ type: 'text', text: us.length > 1 ? `${et}, tramo ${k + 1} de ${us.length}` : et }, { type: 'image', source: { type: 'url', url: u } }));
+  const model = modelo || (await import('../config.js')).config.anthropicModel;
+  const r = await pj({ system: 'Revisas capturas de páginas web. Contesta solo lo que se pregunta.', contenido, schema: { type: 'object', properties: { se_ve: { type: 'string', enum: ['si', 'no', 'no_sale'] }, nota: { type: 'string' } }, required: ['se_ve'] }, model, max_tokens: 400, timeoutMs: 150000 })
+    .catch((e) => { console.error(`[editor] revisión con captura falló: ${e?.message || e}`); return null; });
   if (!r?.data) return { ok: null, nota: 'no se pudo revisar la captura', capturas: { pc, cel, sl } };
   const sv = r.data.se_ve;
   return { ok: sv === 'si' || sv === true ? true : sv === 'no' || sv === false ? false : null, nota: r.data.nota || '', capturas: { pc, cel, sl } };
@@ -80,7 +92,7 @@ export async function aplicarPedido(n, i, texto, { correo = null, canal = 'edito
   const ed = editar || editarHtml;
   const liga = () => url || urlVista(n, i);
   const cap = captura || (verificar ? (await import('../generador/revision_visual.js')).captura : null);
-  const fotosAntes = verificar ? await Promise.all([cap(liga(), { ancho: 1366 }).catch(() => null), cap(liga(), { ancho: 390 }).catch(() => null), PIDE_SLIDER.test(texto) ? capturaSlider(liga(), cap) : null]).then(([pc, cel, sl]) => ({ pc, cel, sl })) : null;
+  const fotosAntes = verificar ? await Promise.all([fotosPagina(liga(), cap), PIDE_SLIDER.test(texto) ? capturaSlider(liga(), cap) : null]).then(([f, sl]) => ({ ...f, sl })) : null;
   let r = await ed(archivo, texto).catch((e) => ({ ok: false, motivo: e.message }));
   if (r.ok && verificar) {
     let v = await revisarCambio(liga(), texto, r.resumen, fotosAntes, { captura: cap, pedir });
