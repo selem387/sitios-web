@@ -148,6 +148,8 @@ app.get('/api/apps/public/prod/public-settings/by-id/:appId', ctx(async (c, { te
 registerEntityRoutes(app, ctx);
 registerAuthRoutes(app, ctx);
 registerIntegrationRoutes(app, ctx);
+// Plan de referidos (15-dic-2026): GET /r/<código> y barrido de meses de publicación. Antes de las rutas de sitios.
+{ const R = await import('./referidos/index.js'); R.rutasReferidos(app); if (process.env.NODE_ENV !== 'test') R.iniciarBarrido(); }
 registerHostedRoutes(app, ctx, resolveTenant);
 registerAdminRoutes(app, wrap);
 registerEntrevistaRoutes(app, wrap);

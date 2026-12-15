@@ -97,6 +97,14 @@ async function accesoCelular(m) {
   if (!m?.chat || m.chat.type !== 'private' || m.from?.is_bot) return false;
   const chat_id = m.chat.id;
   const { interno, ligarTelegram } = await import('../cuentas/index.js');
+  // Liga de referido (15-dic-2026): t.me/<bot>?start=ref_<código>. Se anota quién lo recomendó y sigue como un /start normal.
+  const ref = /^\/start(?:@\w+)?\s+ref_([a-z0-9]{4,12})$/i.exec(String(m.text || '').trim());
+  if (ref) {
+    const R = await import('../referidos/index.js');
+    await R.anotarLiga(`tg-${chat_id}`, ref[1].toLowerCase()).catch((err) => anotar('referido', err));
+    m.text = '/start';
+    return false;
+  }
   const ini = /^\/start(?:@\w+)?\s+(?:acc|vin)_([A-Za-z0-9_-]{20,60})$/.exec(String(m.text || '').trim());
   if (ini) {
     const r = await interno('/interno/telegram/inicio', { body: { token: ini[1], chat_id } }).catch((err) => { anotar('acceso', err); return { ok: false }; });
@@ -110,6 +118,8 @@ async function accesoCelular(m) {
     await tg('sendMessage', { chat_id, text: 'Necesito tu propio número: toca el botón "📱 Compartir mi número".', ...BOTON_NUMERO });
     return true;
   }
+  // Su celular verificado por Telegram: sirve para reconocerlo si alguien dice que él lo recomendó.
+  import('../referidos/index.js').then((R) => R.anotarTelefono(`tg-${chat_id}`, m.contact.phone_number)).catch((err) => anotar('referido', err));
   const nombre = [m.from?.first_name, m.from?.last_name].filter(Boolean).join(' ') || null;
   const r = await interno('/interno/telegram/contacto', { body: { chat_id, telefono: m.contact.phone_number, nombre } }).catch((err) => { anotar('acceso', err); return null; });
   if (!r) { await tg('sendMessage', { chat_id, text: 'Tuve un problema para ligar tu número. Intenta de nuevo en un momento desde la página.', reply_markup: { remove_keyboard: true } }); return true; }

@@ -275,6 +275,14 @@ export function registerChatRoutes(app, wrap) {
         return enSerie(b.usuario_id, () => procesarOperadora({ usuario_id: b.usuario_id, texto: b.texto, cuenta, media }));
       }
     }
+    // Referidos (15-dic-2026): su celular de la cuenta (para reconocerlo si recomienda a alguien) y, si llegó por una
+    // liga de referido (cookie de /r/<código>), quién lo recomendó.
+    {
+      const R = await import('../referidos/index.js');
+      if (cuenta?.telefono) await R.anotarTelefono(b.usuario_id, cuenta.telefono).catch((err) => console.error('[referidos] tel', err.message));
+      const ref = R.refDeCookie(c);
+      if (ref) await R.anotarLiga(b.usuario_id, ref).catch((err) => console.error('[referidos] liga', err.message));
+    }
     // Ari 2 (agente con herramientas) corre al lado de la Ari de guion: una conversación sigue con la Ari con la que
     // empezó; solo las conversaciones nuevas abiertas desde /chat?ari=2 nacen con Ari 2.
     if (await motorDe(b.usuario_id, b.motor, b.reiniciar === true) === MOTOR) {

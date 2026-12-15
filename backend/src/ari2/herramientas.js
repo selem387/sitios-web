@@ -325,6 +325,41 @@ export function crearEjecutor(ctx) {
       ctx.e = { ...e, brief };
       return { ok: true, pidiendo: sec.id, nota: `Pídele ahora las fotos de ${sec.pide}, con esas palabras. Las que mande desde ahora quedan en "${sec.titulo}" de su página.`, fotos_por_seccion: estadoFotosPorSeccion(brief) };
     },
+    // Plan de referidos (15-dic-2026): quién lo recomendó, por el celular de esa persona.
+    async recomendado_por({ celular, nadie }) {
+      const e = await fresca();
+      if (!deps.referidos) return { ok: false, motivo: 'No disponible.' };
+      if (nadie === true) { await deps.referidos.sinRecomendacion(e.usuario_id); return { ok: true, nota: 'Nadie lo recomendó. No se lo vuelvas a preguntar.' }; }
+      const cel = String(celular || '').replace(/\D/g, '');
+      if (cel.length < 10) return { ok: false, motivo: 'Falta el celular completo (10 dígitos) de quien lo recomendó.' };
+      const r = await deps.referidos.registrarRecomendacion(e.usuario_id, cel);
+      await deps.db.evento(e.id, 'recomendacion', { ok: r.ok, motivo: r.motivo || null }).catch(() => {});
+      return r;
+    },
+    // Cobro (15-dic-2026): con la propuesta elegida, la dirección de su página y enseguida la liga de pago (la pone el sistema).
+    async guardar_direccion({ tiene, direccion, ideas, sin_direccion }) {
+      const e = await fresca();
+      if (estadoOpciones(e.brief || {}) !== 'elegida') return { ok: false, motivo: 'Primero tiene que elegir el diseño de su página.' };
+      if (e.brief?.pago_pagina?.estado === 'pagado') return { ok: false, motivo: 'Ya pagó: lo de su dirección lo lleva el sistema con él.' };
+      if (!deps.pago) return { ok: false, motivo: 'El cobro no está disponible.' };
+      let t;
+      if (sin_direccion === true) t = { quiere_dominio: false };
+      else if (tiene === true) {
+        const d = String(direccion || '').trim().toLowerCase().replace(/^https?:\/\//, '').replace(/^www\./, '').replace(/\/.*$/, '');
+        if (!/^[a-z0-9-]+(\.[a-z0-9-]+)+$/.test(d)) return { ok: false, motivo: 'Falta la dirección completa que ya tiene, por ejemplo tunegocio.com.' };
+        t = { quiere_dominio: true, tiene_dominio: true, dominio: d };
+      } else {
+        const x = String(ideas || direccion || '').trim();
+        if (!x) return { ok: false, motivo: 'Pregúntale cómo le gustaría que se llamara su dirección (una o varias ideas).' };
+        t = { quiere_dominio: true, tiene_dominio: false, dominio_deseado: x.slice(0, 200) };
+      }
+      const brief = { ...e.brief, tecnico: { ...(e.brief?.tecnico || {}), ...t }, pago_pagina: { ...(e.brief?.pago_pagina || {}), ...deps.pago.pendiente(e.id) } };
+      await deps.db.guardar(e.id, { brief });
+      ctx.e = { ...e, brief };
+      ctx.cobro = [deps.pago.mensaje(e.id, { conDominio: t.quiere_dominio !== false })];
+      await deps.db.evento(e.id, 'cobro_enviado', { motor: 'ari2', ...t }).catch(() => {});
+      return { ok: true, nota: 'El sistema ya le mandó la liga de pago justo después de tu mensaje. Tu mensaje es una línea corta; no repitas la liga ni el precio.' };
+    },
     async pedir_cambio({ pedido }) {
       const e = await fresca();
       const txt = String(pedido || '').trim();

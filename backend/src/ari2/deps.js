@@ -5,10 +5,10 @@ import { llamarAnthropic } from './modelo.js';
 let listas = null;
 export async function depsReales() {
   if (listas) return listas;
-  const [db, agente, seleccion, extraccion, propuestas, cambios, vivo, avisos, claude, requisitos] = await Promise.all([
+  const [db, agente, seleccion, extraccion, propuestas, cambios, vivo, avisos, claude, requisitos, pago, referidos] = await Promise.all([
     import('../entrevista/db.js'), import('../entrevista/agente.js'), import('../entrevista/seleccion.js'), import('../entrevista/redes_extraccion.js'),
     import('../entrevista/propuestas.js'), import('../entrevista/cambios.js'), import('../panel/cambios_vivo.js'), import('../entrevista/avisos.js'),
-    import('../entrevista/claude.js'), import('../entrevista/requisitos.js'),
+    import('../entrevista/claude.js'), import('../entrevista/requisitos.js'), import('../entrevista/pago_pagina.js'), import('../referidos/index.js'),
   ]);
   listas = {
     db,
@@ -27,6 +27,14 @@ export async function depsReales() {
     transcribirAudio: claude.transcribirAudio,
     fotosUtiles: requisitos.fotosUtiles,
     esperar: (ms) => new Promise((r) => setTimeout(r, ms)),
+    // Cobro de la página (15-dic-2026): estado pendiente, mensaje con la liga y lo que sigue después del pago.
+    pago: { pendiente: pago.pagoPendiente, mensaje: pago.mensajePago, postCierre: pago.atenderPostCierre },
+    // Plan de referidos (15-dic-2026).
+    referidos: {
+      recomendacionDe: referidos.recomendacionDe,
+      registrarRecomendacion: referidos.registrarRecomendacion,
+      sinRecomendacion: async (usuarioId) => { await referidos.migrar(); await db.q(`INSERT INTO referidos (usuario_id, via) VALUES ($1,'ninguno') ON CONFLICT (usuario_id) DO NOTHING`, [String(usuarioId)]); },
+    },
     // Conversaciones de Ari 2 con actividad en las últimas 24 horas (para retomar trabajos a medias).
     pendientes: async () => (await db.q(`SELECT id FROM entrevistas WHERE estado = 'en_curso' AND metadata->>'motor' = 'ari2' AND actualizado > now() - interval '24 hours' ORDER BY actualizado DESC LIMIT 60`)).rows.map((r) => r.id),
     // Comentario con el que pidió opciones nuevas (para retomar trabajos guardados antes de que se guardara con el trabajo).

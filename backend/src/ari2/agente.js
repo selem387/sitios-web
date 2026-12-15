@@ -105,6 +105,9 @@ export async function armarEstado(e, deps, { notaRedes = null } = {}) {
     // y no con suposiciones.
     ...(est === 'elegida' ? { panel: panelDe(brief) } : {}),
     falta_para_opciones: faltaParaOpciones(brief, assets, deps.fotosUtiles),
+    // Plan de referidos y cobro (15-dic-2026).
+    recomendacion: deps.referidos ? await deps.referidos.recomendacionDe(e.usuario_id).then((r) => (!r ? 'sin preguntar' : r.via === 'ninguno' ? 'nadie lo recomendó' : r.de ? `lo recomendó ${r.de}` : 'ya se preguntó')).catch(() => 'ya se preguntó') : 'ya se preguntó',
+    ...(est === 'elegida' ? { cobro: { estado: pago_pagina?.estado || 'falta_direccion', direccion: tecnico?.quiere_dominio === false ? 'sin dirección propia' : tecnico?.dominio || tecnico?.dominio_deseado || null } } : {}),
     // Secciones con fotos de su giro (12-dic-2026): qué tiene, qué ya mandó y cuál se le está pidiendo.
     ...(est === 'elegida' ? {} : { fotos_por_seccion: estadoFotosPorSeccion(brief) }),
   };
@@ -292,6 +295,17 @@ export async function procesarMensaje2(b, deps) {
   }
   if (!texto && !entrantes.length) await db.insertarMensaje(e.id, { rol: 'sistema', contenido: nueva ? '(inició la conversación)' : '(mensaje vacío)' });
 
+  // Ya pagó (o dice que pagó) y va lo de su dirección: lo atiende el flujo de la dirección de siempre (pago_pagina.js).
+  if (!nueva && texto && e.brief?.pago_pagina && deps.pago?.postCierre) {
+    const textos = await deps.pago.postCierre(e, texto).catch((err) => { console.error('[ari2] postcierre', err?.message || err); return null; });
+    if (textos?.length) {
+      for (const t of textos) await db.insertarMensaje(e.id, { rol: 'agente', contenido: t });
+      await db.evento(e.id, 'ari2_postcierre', { respuesta: String(textos[0]).slice(0, 120) }).catch(() => {});
+      const fin = (await db.obtener(e.id)) || e;
+      return { sesion_id: fin.id, usuario_id, estado: fin.estado, nombre: fin.nombre || null, bloque: null, paso: 0, total_pasos: 0, esperando: 'texto', respuestas: textos, botones: [], acciones: [{ n: 'postcierre', ok: true }], revisado: false, metadata: fin.metadata || {}, motor: MOTOR, trabajos: [] };
+    }
+  }
+
   // Redes: si ya terminaron de leerse, se aplican al brief antes de que el modelo vea el estado.
   let notaRedes = null;
   if (e.brief?.redes_extraccion && !e.brief.redes_extraccion.resumen_mostrado) {
@@ -299,7 +313,7 @@ export async function procesarMensaje2(b, deps) {
     if (rx?.brief) e = { ...e, brief: rx.brief };
     notaRedes = rx?.nota || null;
   }
-  const ctx = { e, deps, clavesNuevas, botones: [], trabajos: [], vigilarRedes: false, anuncio: null, entrega: null, reenvio: null };
+  const ctx = { e, deps, clavesNuevas, botones: [], trabajos: [], vigilarRedes: false, anuncio: null, entrega: null, reenvio: null, cobro: null };
   // Redes ya leídas y todavía sin opciones: se preparan sin que nadie lo pida otra vez.
   if (e.brief?.redes_extraccion && !redesLeyendo(e.brief) && (await alTerminarRedes(e, deps, ctx.trabajos)) === 'lanzadas') ctx.e = (await db.obtener(e.id)) || ctx.e;
 
@@ -349,7 +363,9 @@ export async function procesarMensaje2(b, deps) {
   // Con la entrega del acceso van varios mensajes fijos seguidos.
   // Reenvío: si el modelo ya copió la llave del panel desde la plática, su mensaje se descarta y salen solo las ligas
   // del sistema (visto en real el 7-dic-2026: salían dos veces).
-  const respuestas = !r.error && ctx.entrega ? ctx.entrega : !r.error && ctx.reenvio ? (/\/admin\/llave\//.test(reply) ? ctx.reenvio : [reply, ...ctx.reenvio]) : [reply];
+  let respuestas = !r.error && ctx.entrega ? ctx.entrega : !r.error && ctx.reenvio ? (/\/admin\/llave\//.test(reply) ? ctx.reenvio : [reply, ...ctx.reenvio]) : [reply];
+  // La liga de pago la pone el sistema después del mensaje de Ari (si el modelo la copió, su mensaje se descarta).
+  if (!r.error && ctx.cobro) respuestas = [...(/\/pg\//.test(reply) ? [] : respuestas), ...ctx.cobro.map(sinMarcas)];
   for (const t of respuestas) await db.insertarMensaje(e.id, { rol: 'agente', contenido: t });
   await db.evento(e.id, 'ari2_turno', { ms: Date.now() - t0, vueltas: r.vueltas, uso: r.uso, herramientas: acciones, revisado: rev.revisado }).catch(() => {});
   if (ctx.vigilarRedes) ctx.trabajos.push(vigilarRedes(e.id, deps).catch((err) => console.error('[ari2] vigilar redes', err)));

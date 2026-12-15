@@ -89,6 +89,8 @@ export async function confirmarPago(entrevistaId, { fuente = 'stripe', payment_i
   if (sinDominio) textos.push('Ahora la publico y en un momento te mando aquí la liga de tu página y la de tu administrador.');
   await avisar(e.id, textos, { evento: 'pago_pagina_recibido' });
   if (sinDominio) await publicarSinDominio(e.id).catch((err) => console.error('publicarSinDominio', err));
+  // Plan de referidos (15-dic-2026): su mes de publicación diaria, el de quien lo recomendó y su liga para compartir.
+  await import('../referidos/index.js').then((R) => R.alPagar(e.id)).catch((err) => console.error('[referidos] alPagar', e.id, err?.message || err));
   return { ok: true };
 }
 
