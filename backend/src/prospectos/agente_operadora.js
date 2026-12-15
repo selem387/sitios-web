@@ -282,7 +282,10 @@ export async function procesarOperadora({ usuario_id, texto, cuenta, canal = 'ch
 // Sebastián, 14-dic-2026: volver a generar en el chat web de Café La Habana (wykczb) el WhatsApp, ya con las dos
 // ligas (vistas previas y editor), para que la operadora elija cuál va. Una sola vez; deja solo el mensaje de la
 // asistente en esa sesión. Al negocio nada.
-export async function habanaDosLigasUnaVez({ clave = 'habana_whatsapp_dos_ligas_14dic', folio = 'wykczb' } = {}) {
+// 15-dic-2026 (Jessica no lo vio): el chat web guarda su copia del historial en el navegador y solo pide al servidor lo
+// nuevo por /chat/v1/avisos. Un mensaje metido solo al historial no le aparece a quien ya tenía la conversación abierta,
+// así que además se registra como aviso. soloAviso: el mensaje ya está en el historial; solo se entrega.
+export async function habanaDosLigasUnaVez({ clave = 'habana_whatsapp_dos_ligas_14dic', folio = 'wykczb', soloAviso = false } = {}) {
   if (!pdb.activo()) return;
   await migrarOperadora();
   if ((await pdb.q(`SELECT 1 FROM prospeccion.config WHERE clave = $1`, [clave])).rows.length) return;
@@ -295,9 +298,10 @@ export async function habanaDosLigasUnaVez({ clave = 'habana_whatsapp_dos_ligas_
   const r = await crearEjecutorOperadora(ctx)('generar_whatsapp', {});
   console.log(`[dos ligas] ${folio} estado=${n.revision_estado} → ${JSON.stringify({ ok: r?.ok, motivo: r?.motivo })}`);
   if (!r?.ok || !ctx.final) return;
-  await edb.insertarMensaje(e.id, { rol: 'agente', contenido: ctx.final });
+  if (!soloAviso) await edb.insertarMensaje(e.id, { rol: 'agente', contenido: ctx.final });
+  const a = await edb.q('INSERT INTO avisos (entrevista_id, usuario_id, texto, evento) VALUES ($1,$2,$3,$4) RETURNING id', [e.id, e.usuario_id, ctx.final, 'whatsapp_dos_ligas']);
   await pdb.q(`INSERT INTO prospeccion.config (clave, valor) VALUES ($1, $2) ON CONFLICT DO NOTHING`, [clave, new Date().toISOString()]);
-  console.log(`[dos ligas] ${folio}: mensaje con las dos ligas en el chat (${e.id})`);
+  console.log(`[dos ligas] ${folio}: mensaje con las dos ligas en el chat (${e.id}), aviso ${a.rows[0]?.id} para ${e.usuario_id}`);
 }
 
 // Sebastián, 14-dic-2026: "no le enviaste el nuevo mensaje para el cliente a Yesica con los dos enlaces". Una sola vez:
