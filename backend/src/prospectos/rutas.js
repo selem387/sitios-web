@@ -38,7 +38,7 @@ export async function crearAcceso(nombre, rol) {
   await pdb.q(`INSERT INTO prospeccion.accesos (token_hash, nombre, rol) VALUES ($1,$2,$3)`, [hash(token), nombre, rol]);
   return token;
 }
-async function sesion(c) {
+export async function sesion(c) {
   const m = String(c.req.header('cookie') || '').match(new RegExp(`(?:^|;\\s*)${COOKIE}=([^;]+)`));
   if (!m) return null;
   try {
@@ -115,13 +115,14 @@ export const ocultas = (n) => new Set((Array.isArray(n.ocultas) ? n.ocultas : []
 // Orden (13-dic-2026): las que la operadora calificó, de mayor a menor puntaje; después las demás en su orden.
 export const visibles = (n) => ordenarPorPuntaje(n, (n.opciones || []).map((o, i) => ({ ...o, i: i + 1 })).filter((o) => !ocultas(n).has(o.i)));
 
-async function opcionHtml(n, i, base, { vista = false } = {}) {
+async function opcionHtml(n, i, base, { vista = false, equipo = false } = {}) {
   const letra = letraDe(n, i);
   // Cuadrículas sin huecos (14-dic-2026): tarjetas de ejemplo donde la última fila queda incompleta.
   let html = conCuadriculasCompletas(await fs.readFile(path.join(DIR_PROPUESTAS, n.token, `${letra}.html`), 'utf8'), { negocio: { giro: n.giro, tipo: n.tipo, nombre: n.nombre } });
   if (vista) return html;
   // Barra borrador: un solo botón "Pedir cambios" (Sebastián, 14-dic-2026) que abre el editor con chat (editor.js).
-  const acciones = { cambios: `${base}/p/${n.folio}/${i}/editar` };
+  // Una oculta solo la ve el equipo, y el equipo edita en su prueba (?eq=1): sin eso el editor decía "No encontrada".
+  const acciones = { cambios: `${base}/p/${n.folio}/${i}/editar${equipo || ocultas(n).has(i) ? '?eq=1' : ''}` };
   return conBarraBorrador(html, { acciones, modo: 'ir', volver: { url: `${base}/p/${n.folio}`, texto: `‹ Ver las ${(n.opciones || []).length || 6}` } });
 }
 
@@ -236,7 +237,7 @@ async function atender(c, ruta, base, host) {
     const n = await pdb.porFolio(m[1]);
     if (!n?.token) return c.text('No encontrado', 404);
     if (ocultas(n).has(Number(m[2])) && !(await sesion(c)) && c.req.query('vista') !== '1') return c.text('No encontrada', 404);
-    try { return c.html(await opcionHtml(n, Number(m[2]), base, { vista: c.req.query('vista') === '1' }), 200, { 'cache-control': 'no-store', 'x-robots-tag': 'noindex' }); }
+    try { return c.html(await opcionHtml(n, Number(m[2]), base, { vista: c.req.query('vista') === '1', equipo: c.req.query('eq') === '1' }), 200, { 'cache-control': 'no-store', 'x-robots-tag': 'noindex' }); }
     catch { return c.text('No encontrada', 404); }
   }
   if ((m = ruta.match(/^\/w\/([a-z0-9]{4,12})(?:\/([1-9]|1[0-2]))?$/))) {
