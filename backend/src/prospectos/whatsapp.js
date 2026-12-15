@@ -92,6 +92,10 @@ export async function pasadaWhatsapp({ max = 5 } = {}) {
       import('./ghl_embudo.js').then((g) => g.sincronizarUno(v.negocio_id)).catch(() => {});
     } catch (err) {
       console.error('[whatsapp] plantilla', v.negocio_id, err.message);
+      // Rechazado de entrada porque el número no tiene WhatsApp → plan B (correo y aviso a la operadora).
+      const S = await import('./sin_whatsapp.js');
+      const codigo = S.codigoEnTexto(err.message);
+      if (S.esSinWhatsapp(codigo)) { await S.alFallar(v, { codigo, error: err.message }).catch((e) => console.error('[sin whatsapp]', v.negocio_id, e.message)); continue; }
       await pdb.q(`UPDATE prospeccion.envios SET estado='error', detalle = detalle || $2::jsonb WHERE id=$1`, [v.id, JSON.stringify({ error: err.message.slice(0, 300) })]);
     }
   }
