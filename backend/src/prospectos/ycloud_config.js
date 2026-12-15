@@ -18,6 +18,20 @@ export const PLANTILLA_CUERPO = 'Hola, {{1}} 👋 Soy {{2}}, de Intiviso. Le pre
 export const PLANTILLA_PIE = 'Si no le interesa, responda BAJA.';
 export const PLANTILLA_BOTONES = ['Me interesa', 'No, gracias'];
 
+// Plantilla con el texto de Sebastián (14-dic-2026: "cambia el mensaje de whatsapp por: hola equipo de <Cliente>…" y
+// "Si" a mandarla a Meta). Variables 1=negocio 2=liga (vistas previas o editor, la que elija la operadora). Se manda a
+// revisión al arrancar; mientras Meta no la apruebe, el primer mensaje sigue saliendo con propuesta_pagina_web.
+export const PLANTILLA_NUEVA_NOMBRE = 'propuesta_pagina_web_v2';
+export const PLANTILLA_NUEVA_CUERPO = 'Hola, equipo de *{{1}}*,\nVimos que no tienen página web, donde los pueda encontrar la IA y Google. Hicimos propuestas de página web para su negocio, con sus fotos de Google y sus redes, y nos encantaría saber su opinión.\n{{2}}\n\nIntiviso\nhttps://intiviso.com';
+export const PLANTILLA_NUEVA = {
+  nombre: PLANTILLA_NUEVA_NOMBRE, categoria: 'MARKETING',
+  componentes: [
+    { type: 'BODY', text: PLANTILLA_NUEVA_CUERPO, example: { body_text: [['Taquería Los Arcos', 'https://timewins.site/p/ABC123']] } },
+    { type: 'FOOTER', text: PLANTILLA_PIE },
+    { type: 'BUTTONS', buttons: PLANTILLA_BOTONES.map((text) => ({ type: 'QUICK_REPLY', text })) },
+  ],
+};
+
 export function componentesPlantilla() {
   return [
     { type: 'BODY', text: PLANTILLA_CUERPO, example: { body_text: [['Taquería Los Arcos', 'Jessica', 'https://timewins.site/p/ABC123']] } },
@@ -158,7 +172,8 @@ export async function configurarYcloud({ fetchFn } = {}) {
   const seguimiento = await configurarPlantillaExtra(PLANTILLA_SEGUIMIENTO, { fetchFn }).catch((e) => ({ ok: false, error: corto(e.message) }));
   // Carrusel con miniaturas (13-dic-2026): solo se manda a revisión de Meta; enviarlo sigue apagado.
   const carrusel = await (await import('./carrusel.js')).configurarCarrusel({ fetchFn }).catch((e) => ({ ok: false, error: corto(e.message) }));
-  resultado = { corrido: true, cuando: new Date().toISOString(), webhook, plantilla: plant, webhook_viejo: viejo, plantilla_seguimiento: seguimiento, plantilla_carrusel: carrusel };
+  const nueva = await configurarPlantillaExtra(PLANTILLA_NUEVA, { fetchFn }).catch((e) => ({ ok: false, error: corto(e.message) }));
+  resultado = { corrido: true, cuando: new Date().toISOString(), webhook, plantilla: plant, webhook_viejo: viejo, plantilla_seguimiento: seguimiento, plantilla_carrusel: carrusel, plantilla_nueva: nueva };
   console.log('[ycloud] configuración', JSON.stringify(resultado));
   return resultado;
 }

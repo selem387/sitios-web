@@ -12,13 +12,15 @@
 import crypto from 'node:crypto';
 import cron from 'node-cron';
 import * as pdb from './db.js';
-import { plantillaAprobada, refrescarPlantilla, PLANTILLA_NOMBRE } from './ycloud_config.js';
+import { plantillaAprobada, refrescarPlantilla, PLANTILLA_NOMBRE, PLANTILLA_NUEVA_NOMBRE, plantillaExtraAprobada, refrescarPlantillaExtra } from './ycloud_config.js';
 
 const API = () => (process.env.YCLOUD_API_URL || 'https://api.ycloud.com/v2').replace(/\/$/, '');
 const KEY = () => process.env.YCLOUD_API_KEY || '';
 const FROM = () => `+${String(process.env.YCLOUD_FROM || '525535753914').replace(/\D/g, '')}`;
 // Sin la variable, usa la plantilla que el servidor creó en YCloud (ycloud_config.js), solo cuando Meta ya la aprobó.
-const PLANTILLA = () => process.env.YCLOUD_PLANTILLA_PRIMER_MENSAJE || (plantillaAprobada() ? PLANTILLA_NOMBRE : '');
+// Con la plantilla nueva (texto de Sebastián, 14-dic-2026) aprobada, el primer mensaje sale con ella; si no, con la vieja.
+const nuevaLista = () => !process.env.YCLOUD_PLANTILLA_PRIMER_MENSAJE && plantillaExtraAprobada(PLANTILLA_NUEVA_NOMBRE);
+const PLANTILLA = () => process.env.YCLOUD_PLANTILLA_PRIMER_MENSAJE || (nuevaLista() ? PLANTILLA_NUEVA_NOMBRE : plantillaAprobada() ? PLANTILLA_NOMBRE : '');
 export const whatsappActivo = () => Boolean(KEY() && PLANTILLA());
 
 /** Últimos 10 dígitos (México; WhatsApp a veces manda 521…). */
@@ -48,7 +50,7 @@ async function ycloud(ruta, cuerpo) {
 export function cuerpoPlantilla(destino, v) {
   return { from: FROM(), to: `+${destino}`, type: 'template', externalId: `pr-${crypto.randomUUID()}`,
     template: { name: PLANTILLA(), language: { code: process.env.YCLOUD_IDIOMA || 'es_MX' },
-      components: [{ type: 'body', parameters: [v.negocio, v.operadora, v.liga].map((text) => ({ type: 'text', text: String(text) })) }] } };
+      components: [{ type: 'body', parameters: (PLANTILLA() === PLANTILLA_NUEVA_NOMBRE ? [v.negocio, v.liga] : [v.negocio, v.operadora, v.liga]).map((text) => ({ type: 'text', text: String(text) })) }] } };
 }
 
 /** Texto libre (solo dentro de las 24 horas desde el último mensaje del prospecto). */
@@ -74,6 +76,7 @@ export async function enviarPlantilla(negocioId, destino, nombre, variables, tex
 /** Manda las plantillas pendientes (las que la operadora dejó en la fila). Una pasada. */
 export async function pasadaWhatsapp({ max = 5 } = {}) {
   if (KEY() && !process.env.YCLOUD_PLANTILLA_PRIMER_MENSAJE && !plantillaAprobada()) await refrescarPlantilla().catch((e) => console.error('[whatsapp] plantilla', e.message));
+  if (KEY() && !process.env.YCLOUD_PLANTILLA_PRIMER_MENSAJE && !nuevaLista()) await refrescarPlantillaExtra(PLANTILLA_NUEVA_NOMBRE).catch((e) => console.error('[whatsapp] plantilla nueva', e.message));
   if (!whatsappActivo()) return { apagado: true };
   await migrarWhatsapp();
   const pend = (await pdb.q(`SELECT v.*, n.nombre FROM prospeccion.envios v JOIN prospeccion.negocios n ON n.id = v.negocio_id

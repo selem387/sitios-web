@@ -44,6 +44,7 @@ test('no duplica: si el webhook y la plantilla ya existen, solo reporta', async 
     if (ruta.startsWith('/whatsapp/phoneNumbers')) return { status: 200, j: { items: [{ phoneNumber: '+525535753914', wabaId: 'waba1' }] } };
     if (ruta === '/whatsapp/templates/waba1/propuesta_pagina_web/es_MX') return { status: 200, j: { status: 'APPROVED' } };
     if (ruta === '/whatsapp/templates/waba1/seguimiento_propuesta/es_MX') return { status: 200, j: { status: 'PENDING' } };
+    if (ruta === '/whatsapp/templates/waba1/propuesta_pagina_web_v2/es_MX') return { status: 200, j: { status: 'PENDING' } };
     return null;
   });
   const r = await m.configurarYcloud({ fetchFn });
