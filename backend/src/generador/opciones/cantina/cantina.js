@@ -127,6 +127,15 @@ function placa(nombre, ciudad, cls = '') {
   return `<span class="ca-placa ${cls}" aria-hidden="true"><i>${ESTRELLA}</i><b>${esc(nombre)}</b>${ciudad ? `<small>${esc(ciudad)}</small>` : ''}</span>`;
 }
 
+/** Fotos del mosaico "Recién salido de la cocina": sin recortes, en un número que llena todas las filas. */
+export function fotosMosaico(fotos) {
+  const f = (fotos || []).filter((x) => x?.url && !x.recortado);
+  const n = f.length >= 12 ? 12 : f.length >= 8 ? 8 : f.length >= 6 ? 6 : f.length >= 4 ? 4 : f.length >= 2 ? 2 : f.length;
+  return f.slice(0, n);
+}
+/** Columnas del mosaico en computadora para ese número de fotos (en celular siempre 2, o 1 si hay una). */
+export const columnasMosaico = (n) => (n >= 8 ? 4 : n === 6 ? 3 : n >= 2 ? 2 : n);
+
 /** Página completa. */
 export function paginaCantina(d) {
   const D = datosCantina(d);
@@ -140,7 +149,10 @@ export function paginaCantina(d) {
   const pinta = toma(2);
   const somos = toma(2);
   const cierre = cola.length >= 3 ? [cola.shift(), cola.pop()] : [];
-  const mosaico = cola.splice(0, 12);
+  // 16-dic-2026 (AJ de Santa Albahaca): el mosaico en columnas dejaba la última fila con una sola foto y dos huecos, y
+  // los recortes sin fondo de los productos se veían mal cortados. Ahora va en cuadrícula pareja, solo con fotos
+  // completas y en un número que llena todas las filas en computadora (4, 3 o 2 columnas) y en celular (2).
+  const mosaico = fotosMosaico(cola);
   const T = titularCantina(D.titular);
   const parrafos = D.historia.split(/\n\s*\n|\n/).map((x) => x.trim()).filter(Boolean);
   const horas = D.horario ? D.horario.split(/;|\n/).map((x) => x.trim()).filter(Boolean) : [];
@@ -165,7 +177,7 @@ export function paginaCantina(d) {
 
   const resenas = D.testimonios.length ? `<section class="ca-sec ca-resenas" aria-label="Lo que dicen"><div class="ca-estrellas" aria-hidden="true">${ESTRELLA}${ESTRELLA}${ESTRELLA}</div>${D.testimonios.slice(0, 3).map((x) => `<blockquote><p>“${esc(x.texto)}”</p>${x.nombre ? `<cite>${esc(x.nombre)}</cite>` : ''}</blockquote>`).join('')}</section>` : '';
 
-  const cocina = mosaico.length ? `<section class="ca-sec ca-cocina"><div class="ca-cab"><h2 class="ca-h2">Recién salido de la cocina</h2>${D.redes.length ? `<a class="ca-btn ca-btn-o" href="${esc(D.redes[0][1])}" target="_blank" rel="noopener">Síguenos</a>` : ''}</div><div class="ca-mos n${mosaico.length < 4 ? mosaico.length : mosaico.length < 7 ? 3 : 4}">${mosaico.map((x, k) => `<figure class="ca-m${k % 6}">${img(x)}</figure>`).join('')}</div></section>` : '';
+  const cocina = mosaico.length ? `<section class="ca-sec ca-cocina"><div class="ca-cab"><h2 class="ca-h2">Recién salido de la cocina</h2>${D.redes.length ? `<a class="ca-btn ca-btn-o" href="${esc(D.redes[0][1])}" target="_blank" rel="noopener">Síguenos</a>` : ''}</div><div class="ca-mos n${columnasMosaico(mosaico.length)}">${mosaico.map((x, k) => `<figure class="ca-m${k % 6}">${img(x)}</figure>`).join('')}</div></section>` : '';
 
   // "Bueno saber": las preguntas del cliente; si no hay, las respuestas que sí da su información (horario, dónde, pedidos).
   const preguntas = D.faq.length ? D.faq : [
@@ -319,14 +331,12 @@ a:focus-visible,button:focus-visible,summary:focus-visible{outline:2px solid var
 /* cocina: mosaico */
 .ca-cab{display:flex;align-items:center;justify-content:center;gap:30px;flex-wrap:wrap;margin-bottom:50px;padding-left:80px}
 .ca-cab .ca-h2{margin:0}
-.ca-mos{columns:4;column-gap:0;max-width:1000px;margin:0 auto;position:relative}
+.ca-mos{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:12px;max-width:1000px;margin:0 auto;position:relative}
 .ca-mos::before{content:"";position:absolute;right:-4%;top:-6%;width:16%;height:46%;background:var(--banda)}
 .ca-mos::after{content:"";position:absolute;left:-6%;bottom:12%;width:18%;height:40%;background:var(--gris)}
-.ca-mos figure{margin:0;overflow:hidden;position:relative;z-index:1;break-inside:avoid}.ca-mos img{width:100%;aspect-ratio:4/5;object-fit:cover;transition:transform .5s}
-.ca-m1 img,.ca-m4 img{aspect-ratio:1/1}.ca-m2 img{aspect-ratio:3/4}.ca-m5 img{aspect-ratio:4/3}
-.ca-mos figure:first-child{margin-top:70px}
+.ca-mos figure{margin:0;overflow:hidden;position:relative;z-index:1}.ca-mos img{display:block;width:100%;height:100%;aspect-ratio:1/1;object-fit:cover;transition:transform .5s}
 .ca-mos figure:hover img{transform:scale(1.05)}
-.ca-mos.n1{columns:1;max-width:640px}.ca-mos.n2{columns:2;max-width:820px}.ca-mos.n3{columns:3;max-width:860px}
+.ca-mos.n1{grid-template-columns:minmax(0,1fr);max-width:640px}.ca-mos.n2{grid-template-columns:repeat(2,minmax(0,1fr));max-width:820px}.ca-mos.n3{grid-template-columns:repeat(3,minmax(0,1fr));max-width:860px}
 /* preguntas */
 .ca-faq{max-width:none;padding-bottom:40px;padding-left:clamp(16px,27vw,390px);padding-right:clamp(16px,27vw,390px)}
 .ca-acord details{border-bottom:1px solid rgba(255,255,255,.14)}
@@ -414,7 +424,7 @@ img.ca-rec{object-fit:contain!important;padding:7%;box-sizing:border-box}
   .ca-cats button{white-space:nowrap;font-size:16px}
   .ca-cats button[aria-selected=true]::before{right:0;left:0;top:auto;bottom:-6px;width:auto}
   .ca-cab{padding-left:0;justify-content:flex-start}
-  .ca-mos,.ca-mos.n3{columns:2}.ca-mos.n1{columns:1}.ca-mos figure:first-child{margin-top:0}
+  .ca-mos,.ca-mos.n2,.ca-mos.n3{grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}.ca-mos.n1{grid-template-columns:minmax(0,1fr)}
   .ca-mos::before{right:-20px;width:24%}.ca-mos::after{left:-20px;width:24%}
   .ca-faq{padding-left:20px;padding-right:20px}
   .ca-contacto{grid-template-columns:minmax(0,1fr);padding:60px 0 0}
