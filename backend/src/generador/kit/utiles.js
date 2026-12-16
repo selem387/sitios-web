@@ -33,7 +33,8 @@ export function logoHTML(logo, bg, fg, { clase = 'logo', alt = '' } = {}) {
     const t = logo.tenidos?.[fg];
     if (t) return `<img class="${clase}" src="${esc(t)}" alt="${esc(alt)}">`;
     // Sin versión pintada: la original oscurecida o aclarada con filtro (siempre visible).
-    return `<img class="${clase}" src="${esc(logo.url)}" alt="${esc(alt)}" style="filter:brightness(${fondoClaro ? 0 : 100})${fondoClaro ? ' opacity(.85)' : ''}">`;
+    // Sobre fondo oscuro, blanco con brightness(0) invert(1): brightness(100) deja el negro puro en negro (16-dic-2026, Mare Que Burger).
+    return `<img class="${clase}" src="${esc(logo.url)}" alt="${esc(alt)}" style="filter:${fondoClaro ? 'brightness(0) opacity(.85)' : 'brightness(0) invert(1)'}">`;
   }
   if (choca) return `<span class="${clase}-placa" style="background:${fondoClaro ? '#1C1714' : '#FFFFFF'}"><img class="${clase}" src="${esc(logo.url)}" alt="${esc(alt)}"></span>`;
   return `<img class="${clase}" src="${esc(logo.url)}" alt="${esc(alt)}">`;

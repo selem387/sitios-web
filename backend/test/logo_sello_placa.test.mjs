@@ -62,3 +62,13 @@ test('cantina: "Visítanos" no repite el subtítulo de la portada (16-dic-2026, 
   assert.equal(html.split(sub).length - 1 <= 1, true);
   assert.match(html, /Te esperamos en Mare/);
 });
+
+test('logo negro de un color sobre fondo oscuro: queda blanco (brightness(100) dejaba el negro puro en negro)', () => {
+  const h = logoHTML({ url: 'https://x/l.png', tono: 'oscuro', mono: true, ancho: 400, alto: 400, opaco: 96 * 96 * 0.3 }, '#151311', '#FFFFFF');
+  assert.match(h, /filter:brightness\(0\) invert\(1\)/);
+  assert.doesNotMatch(h, /brightness\(100\)/);
+});
+
+test('logo sin medidas (sin tono ni opaco) sobre fondo oscuro: también queda blanco', () => {
+  assert.match(logoHTML({ url: 'https://x/l.png' }, '#151311', '#FFFFFF'), /invert\(1\)/);
+});
