@@ -13,7 +13,7 @@ export function paginaMiEnvio({ quien, rem, dominio, wa, aviso, todas = null }) 
   const waTxt = !wa?.numero ? '<b style="color:#b45309">Sin número</b>'
     : wa.listo ? `+${esc(wa.numero)} <b style="color:#047857">listo para enviar</b>`
       : `+${esc(wa.numero)} <b style="color:#b45309">${wa.motivo === 'no_dado_de_alta' ? 'falta darlo de alta en WhatsApp Business (Meta)' : 'sin confirmar'}</b>`;
-  const tabla = todas ? `<h2>Todas las operadoras</h2><table><tr><th>Cuenta</th><th>Correo de envío</th><th>Dominio</th><th>WhatsApp</th></tr>${todas.map((x) => `<tr><td>${esc(x.cuenta)}</td><td>${esc(x.correo || 'sin validar')}</td><td>${esc(x.dominio || '')}</td><td>${esc(x.whatsapp ? `+${x.whatsapp}` : '')}</td></tr>`).join('')}</table>` : '';
+  const tabla = todas ? `<h2>Todas las operadoras</h2><table><tr><th>Cuenta</th><th>Correo de envío</th><th>Dominio</th><th>WhatsApp</th><th></th></tr>${todas.map((x) => `<tr><td>${esc(x.cuenta)}</td><td>${esc(x.correo || 'sin validar')}</td><td>${esc(x.dominio || '')}</td><td>${esc(x.whatsapp ? `+${x.whatsapp}` : '')}</td><td>${x.correo ? `<form method="post" action="/mi-envio/prueba" style="margin:0"><input type="hidden" name="cuenta" value="${esc(x.cuenta)}"><button title="Llega a ${esc(process.env.PROSPECCION_CORREO_PRUEBA || 'selem387@gmail.com')}">Mandarme una prueba</button></form>` : ''}</td></tr>`).join('')}</table>` : '';
   const dns = todas && dominio?.registros?.length && !dominio.listo ? `<h2>Registros DNS que faltan en ${esc(R.dominioDe(rem.correo))}</h2><table><tr><th>Tipo</th><th>Nombre</th><th>Valor</th><th>Prioridad</th></tr>${dominio.registros.map((r) => `<tr><td>${esc(r.tipo)}</td><td>${esc(r.nombre)}</td><td style="word-break:break-all">${esc(r.valor)}</td><td>${esc(r.prioridad ?? '')}</td></tr>`).join('')}</table>` : '';
   return `<!doctype html><html lang="es"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="robots" content="noindex">
 <title>Mi correo y WhatsApp de envío</title><style>body{font-family:system-ui,sans-serif;max-width:640px;margin:0 auto;padding:20px;color:#1d1d1f}
@@ -67,6 +67,25 @@ export function registrarMiEnvio(app, operador, deps = {}) {
     if (!r.ok) return volver(c, r.motivo);
     const d = await (deps.alValidar || R.alValidar)(k).catch(() => null);
     return volver(c, `Listo, ${r.correo} quedó validado como tu correo de envío.${d?.enviados ? ` Salieron ${d.enviados} correos que esperaban.` : ''}`);
+  });
+  // Solo Sebastián: manda un correo de prueba DESDE el correo de envío de una operadora, a su propio login.
+  app.post('/mi-envio/prueba', async (c) => {
+    const { cuenta, res } = await operador(c);
+    if (res) return res;
+    if (cuenta.operador !== 'general') return volver(c, 'Solo el operador general puede mandar pruebas.');
+    // Siempre al buzón de prueba de Sebastián, nunca a una operadora ni a un negocio.
+    const yo = String(process.env.PROSPECCION_CORREO_PRUEBA || 'selem387@gmail.com').toLowerCase();
+    const de = String((await c.req.parseBody()).cuenta || '').toLowerCase();
+    try {
+      const r = await R.enviarComoOperadora(de, { para: yo, asunto: 'Prueba de envío de Intiviso',
+        html: `<p>Prueba del correo de envío de ${esc(de)}.</p><p>Si te llegó, los correos a los negocios salen desde este remitente.</p>` }, { almacen: almacen(), enviar: deps.enviarCorreo, dominio: deps.dominio });
+      console.log(`[remitente] prueba desde ${r.desde} a ${yo} por ${r.via} (${r.id || 'sin id'})`);
+      return volver(c, `Te mandé la prueba a ${yo} desde ${r.desde} por ${r.via === 'ghl' ? 'GoHighLevel (Intiviso)' : r.via}.`);
+    } catch (err) {
+      if (err.pendiente) return volver(c, `No salió: ${R.textoPendiente(err.pendiente, { datos: err.datos })}`);
+      console.error('[remitente] prueba', err.message);
+      return volver(c, `No salió: ${err.message.slice(0, 200)}`);
+    }
   });
   app.post('/mi-envio/nombre', async (c) => {
     const { cuenta, res } = await operador(c);

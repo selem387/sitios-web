@@ -87,8 +87,17 @@ export async function operadoraDe(n, operadora = null) {
 }
 
 /** Correo al negocio DESDE el correo validado de la operadora. Lanza remitente.Pendiente si todavía no se puede. */
-export async function correoComoOperadora(n, liga, dominio, operadora) {
+/**
+ * Correo a negocios abierto solo con el sí de Sebastián (ajuste 'correo_negocios' = true). Mientras esté cerrado, el
+ * correo queda 'pendiente' con motivo 'espera_sebastian' y sale en la pasada de cada media hora cuando lo abra.
+ */
+export async function correoNegociosAbierto() {
+  const { ajuste } = await import('./arranque.js');
+  return (await ajuste('correo_negocios', false)) === true;
+}
+export async function correoComoOperadora(n, liga, dominio, operadora, { abierto = correoNegociosAbierto } = {}) {
   const R = await import('./remitente.js');
+  if (!(await abierto())) throw new R.Pendiente('espera_sebastian');
   const { asunto, html } = armarCorreoPlanB(n, liga, dominio);
   return R.enviarComoOperadora(operadora, { para: n.correo, asunto, html });
 }
@@ -183,7 +192,7 @@ export async function planB(n, { motivo = 'sin_whatsapp', codigo = null, cel = n
     } catch (err) {
       if (err.pendiente) {
         const { textoPendiente } = await import('./remitente.js');
-        correo = { ok: false, pendiente: err.pendiente, texto: textoPendiente(err.pendiente) };
+        correo = { ok: false, pendiente: err.pendiente, texto: textoPendiente(err.pendiente, { datos: err.datos }) };
         await q(`INSERT INTO prospeccion.envios (negocio_id, canal, paso, dominio, destino, estado, detalle) VALUES ($1,'correo',0,$2,$3,'pendiente',$4)
           ON CONFLICT (negocio_id, canal, paso) DO NOTHING`, [n.id, dominio, n.correo, JSON.stringify({ plan_b: true, liga, operadora: quien, pendiente: err.pendiente, ...err.datos })]);
       } else {
@@ -323,9 +332,11 @@ export function programarSinWhatsapp() {
     if (!pdb.activo()) return;
     try {
       const R = await import('./remitente.js');
+      const sembrados = await R.sembrarRemitentes();
+      if (sembrados.length) console.log(`[remitente] correo de envío puesto por Sebastián: ${sembrados.join(', ')}`);
       const todas = await R.almacenPg().todos();
       const pend = (await pdb.q(`SELECT count(*)::int n FROM prospeccion.envios WHERE canal='correo' AND estado='pendiente'`)).rows[0].n;
-      console.log(`[remitente] proveedor resend=${process.env.RESEND_API_KEY ? 'sí' : 'no'} · operadoras con correo validado=${todas.filter((x) => x.correo_validado).length} · correos pendientes=${pend}`);
+      console.log(`[remitente] proveedor ${R.ghlIntiviso() ? `ghl subcuenta=${R.locationIntiviso()} dominio=${R.dominiosGhl().join(',')}` : process.env.RESEND_API_KEY ? 'resend' : 'ninguno'} · operadoras con correo validado=${todas.filter((x) => x.correo_validado).length} · correos pendientes=${pend}`);
     } catch (err) { console.error('[remitente] inicio', err.message); }
   }, 30000).unref?.();
   cron.schedule('*/10 * * * *', () => correr().catch((e) => console.error('[sin whatsapp] pasada', e.message)), { timezone: 'America/Merida' });

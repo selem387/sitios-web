@@ -10,8 +10,11 @@
 //   10 minutos, 5 intentos por código y 5 códigos por hora.
 // - Sin correo validado no sale ningún correo a un prospecto a nombre de esa operadora: queda pendiente y se le pide.
 // - El correo al prospecto sale DESDE su correo ("Jessica · Intiviso <jessica@intiviso.com>") y las respuestas le llegan
-//   a ella. Para que no caiga en spam, su dominio tiene que estar autenticado (SPF/DKIM) en el proveedor de envío
-//   (Resend, RESEND_API_KEY). Mientras no lo esté, el correo espera y se reintenta solo cada 30 minutos.
+//   a ella. Para que no caiga en spam, su dominio tiene que estar autenticado (SPF/DKIM) en el proveedor de envío.
+//   Proveedor (16-dic-2026, Sebastián eligió GoHighLevel): la subcuenta de Intiviso en GHL (GHL_PIT_INTIVISO,
+//   GHL_LOCATION_ID_INTIVISO, por omisión 0tvX7sNL9S6q7maOmp6K), cuyo LC Email ya usa el dominio dedicado intiviso.com
+//   (GHL_DOMINIO_INTIVISO). Nunca la subcuenta de timewins.ai. Si no hay token de GHL y sí RESEND_API_KEY, Resend.
+//   Mientras no se pueda, el correo espera y se reintenta solo cada 30 minutos.
 // - WhatsApp propio: su número (52 + 10 dígitos). Sale por YCloud solo si ese número ya está dado de alta en la cuenta de
 //   WhatsApp Business (Meta) de YCloud; el de Intiviso (+52 55 3575 3914) es el de Jessica.
 import crypto from 'node:crypto';
@@ -156,6 +159,23 @@ export async function enviarCodigoRemitente(correo, codigo) {
   return enviarCodigo(correo, codigo, { motivo: 'remitente' });
 }
 
+/**
+ * Correos de envío que Sebastián dio por buenos él mismo (no pasan por el código). 16-dic-2026, por llamada: Jessica
+ * manda desde yesica@intiviso.com ("es con Y y con una sola S"), que ya existe. Solo se pone si esa cuenta todavía no
+ * tiene un correo validado; si ella valida otro después, se respeta el suyo.
+ */
+export const PRESEMBRADOS = [{ cuenta: 'intiviso.lab@gmail.com', correo: 'yesica@intiviso.com' }];
+export async function sembrarRemitentes({ almacen = almacenPg(), lista = PRESEMBRADOS, ahora = () => new Date() } = {}) {
+  const hechos = [];
+  for (const x of lista) {
+    const r = await remitenteDe(x.cuenta, { almacen });
+    if (r.validado) continue;
+    await almacen.guardar(normalizar(x.cuenta), { correo: normalizar(x.correo), correo_validado: ahora() });
+    hechos.push(`${normalizar(x.cuenta)} → ${normalizar(x.correo)}`);
+  }
+  return hechos;
+}
+
 /** Nombre con el que firma (el que guardó o el de la lista de operadoras). */
 export async function nombreDe(cuenta, { almacen = almacenPg() } = {}) {
   const r = await remitenteDe(cuenta, { almacen });
@@ -228,6 +248,35 @@ export class Pendiente extends Error {
   constructor(motivo, datos = {}) { super(motivo); this.pendiente = motivo; this.datos = datos; }
 }
 
+/* GoHighLevel, subcuenta de Intiviso (nunca la de timewins.ai). */
+export const LOCATION_INTIVISO = '0tvX7sNL9S6q7maOmp6K';
+const GHL_API = 'https://services.leadconnectorhq.com';
+export const ghlIntiviso = () => Boolean(process.env.GHL_PIT_INTIVISO);
+export const locationIntiviso = () => process.env.GHL_LOCATION_ID_INTIVISO || LOCATION_INTIVISO;
+/** Dominios con los que manda el LC Email de esa subcuenta (dominio dedicado). */
+export const dominiosGhl = () => String(process.env.GHL_DOMINIO_INTIVISO || 'intiviso.com').split(',').map(normalizar).filter(Boolean);
+async function ghl(ruta, { method = 'GET', body, version = '2021-07-28' } = {}, { llamar = fetch } = {}) {
+  const r = await llamar(`${GHL_API}${ruta}`, { method, headers: { Authorization: `Bearer ${process.env.GHL_PIT_INTIVISO}`, Version: version,
+    'content-type': 'application/json', accept: 'application/json' }, body: body ? JSON.stringify(body) : undefined, signal: AbortSignal.timeout(20000) });
+  const j = await r.json().catch(() => ({}));
+  if (!r.ok) throw new Error(`GHL ${ruta} ${r.status}: ${JSON.stringify(j).slice(0, 200)}`);
+  return j;
+}
+/**
+ * Manda por la subcuenta de Intiviso: crea (o encuentra) el contacto SOLO con su correo y nombre, sin etiquetas, para que
+ * ningún workflow lo tome, y manda el correo por Conversaciones con el remitente de la operadora.
+ */
+export async function enviarPorGhl({ from, to, subject, html }, { llamar } = {}) {
+  const loc = locationIntiviso();
+  if (loc !== LOCATION_INTIVISO && !process.env.GHL_LOCATION_ID_INTIVISO) throw new Error('sin subcuenta de Intiviso');
+  const c = await ghl('/contacts/upsert', { method: 'POST', body: { locationId: loc, email: to[0], source: 'Correo de operadora (sitios-web)' } }, { llamar });
+  const contactId = c.contact?.id || c.id;
+  if (!contactId) throw new Error('GHL no devolvió el contacto');
+  const m = await ghl('/conversations/messages', { method: 'POST', version: '2021-04-15',
+    body: { type: 'Email', contactId, emailFrom: from, emailTo: to[0], subject, html } }, { llamar });
+  return { id: m.messageId || m.emailMessageId || m.id || null, contactId };
+}
+
 const RESEND = 'https://api.resend.com';
 async function resend(ruta, { method = 'GET', body } = {}, { llamar = fetch } = {}) {
   const r = await llamar(`${RESEND}${ruta}`, { method, headers: { Authorization: `Bearer ${process.env.RESEND_API_KEY}`, 'content-type': 'application/json' },
@@ -242,6 +291,11 @@ async function resend(ruta, { method = 'GET', body } = {}, { llamar = fetch } = 
  * Si el dominio no está dado de alta en Resend, lo da de alta (no manda nada) para tener los registros DNS a la mano.
  */
 export async function estadoDominio(dominio, { llamar } = {}) {
+  if (ghlIntiviso()) {
+    const propio = dominiosGhl();
+    const ok = propio.some((d) => dominio === d || dominio.endsWith(`.${d}`));
+    return { proveedor: 'ghl', listo: ok, estado: ok ? 'verified' : 'otro_dominio', dominios: propio };
+  }
   if (!process.env.RESEND_API_KEY) return { proveedor: null, listo: false, estado: 'sin_proveedor' };
   const lista = (await resend('/domains', {}, { llamar })).data || [];
   let d = lista.find((x) => x.name === dominio || dominio.endsWith(`.${x.name}`));
@@ -261,15 +315,18 @@ export async function enviarComoOperadora(cuenta, { para, asunto, html }, deps =
   const rem = await remitenteDe(cuenta, { almacen });
   if (!rem.validado) throw new Pendiente('sin_correo');
   const est = await (deps.dominio || estadoDominio)(dominioDe(rem.correo));
-  if (!est.listo) throw new Pendiente('dominio', { estado: est.estado, proveedor: est.proveedor });
+  if (!est.listo) throw new Pendiente('dominio', { estado: est.estado, proveedor: est.proveedor, dominios: est.dominios });
   const nombre = (await nombreDe(cuenta, { almacen })) || 'Intiviso';
   const from = `${nombre.replace(/[<>"]/g, '')} · Intiviso <${rem.correo}>`;
-  const r = await (deps.enviar || ((m) => resend('/emails', { method: 'POST', body: m })))({ from, to: [para], subject: asunto, html, reply_to: rem.correo });
+  const porDefecto = est.proveedor === 'ghl' ? (m) => enviarPorGhl(m) : (m) => resend('/emails', { method: 'POST', body: m });
+  const r = await (deps.enviar || porDefecto)({ from, to: [para], subject: asunto, html, reply_to: rem.correo });
   return { via: est.proveedor || 'resend', id: r?.id || null, desde: rem.correo };
 }
 
 /** Palabras para la operadora según por qué no salió el correo. */
-export function textoPendiente(pendiente, { liga = ligaRemitente() } = {}) {
+export function textoPendiente(pendiente, { liga = ligaRemitente(), datos = {} } = {}) {
+  if (pendiente === 'dominio' && datos.estado === 'otro_dominio') return `Los correos a los negocios salen por la cuenta de Intiviso, que solo puede mandar desde ${(datos.dominios || dominiosGhl()).map((d) => `@${d}`).join(' o ')}. Registra un correo de ese dominio como tu correo de envío en ${liga} y el correo sale solo.`;
+  if (pendiente === 'espera_sebastian') return 'El correo al negocio quedó guardado y sale en cuanto Sebastián abra el envío de correos a negocios.';
   if (pendiente === 'sin_correo') return `Para mandar correos a los negocios necesito tu correo de envío, de un dominio propio (no Gmail ni Hotmail). Escríbemelo aquí y te mando un código para validarlo, o regístralo en ${liga}. En cuanto lo valides, sale el correo.`;
   if (pendiente === 'dominio') return 'El correo sale en cuanto tu dominio quede autenticado para enviar (eso lo ve Sebastián). Se reintenta solo cada 30 minutos.';
   return 'El correo quedó pendiente.';

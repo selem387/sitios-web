@@ -18,7 +18,13 @@ import { BOTON_YA_COMENTE, BOTON_SIN_COMENTAR } from './calentamiento.js';
 const TOKEN = () => process.env.TELEGRAM_REVISION_TOKEN || '';
 const API = () => (process.env.TELEGRAM_API_URL || 'https://api.telegram.org').replace(/\/$/, '');
 export const SECRETO = () => (TOKEN() ? crypto.createHmac('sha256', TOKEN()).update('revision').digest('hex') : '');
-const CELULARES = () => String(process.env.PROSPECCION_OPERADORAS_CEL || '525535753914').split(',').map((x) => x.replace(/\D/g, '').slice(-10)).filter(Boolean);
+// 16-dic-2026: Blanca (nueva operadora), número TEMPORAL que aprobó Sebastián en llamada mientras se confirma el celular
+// que usó en el Mystery Shopper. Se suma a los de PROSPECCION_OPERADORAS_CEL sin quitarlos.
+export const CELULARES_EXTRA = ['529992632568'];
+const CELULARES = () => [...String(process.env.PROSPECCION_OPERADORAS_CEL || '525535753914').split(','), ...CELULARES_EXTRA]
+  .map((x) => x.replace(/\D/g, '').slice(-10)).filter(Boolean);
+/** ¿El bot acepta este celular como operadora? */
+export const esCelularOperadora = (cel) => CELULARES().includes(String(cel || '').replace(/\D/g, '').slice(-10));
 export const revisionActivo = () => Boolean(TOKEN());
 
 async function tg(metodo, cuerpo) {
@@ -85,7 +91,7 @@ export async function atenderUpdate(u, { enviar, turno = turnoOperadora }) {
   if (m.contact) {
     const cel = String(m.contact.phone_number || '').replace(/\D/g, '').slice(-10);
     const R = await import('./reporte_diario.js');
-    const esOp = CELULARES().includes(cel);
+    const esOp = esCelularOperadora(cel);
     const rep = R.destinoDe(cel);
     if (m.contact.user_id !== m.from?.id || (!esOp && !rep)) return tg('sendMessage', { chat_id: chat, text: 'Este número no está dado de alta.', reply_markup: { remove_keyboard: true } });
     const textos = [];
