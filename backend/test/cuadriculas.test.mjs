@@ -51,3 +51,23 @@ test('rehacer con aprobadas: pide solo esas letras y deja solo las que pasan', a
   assert.equal(await fs.readFile(path.join(dir, 'viejo', 'AG.html'), 'utf8'), '<p>viejo AG</p>');
   assert.ok(r instanceof Error || r.agregadas.length === 1);
 });
+
+// La palabra de las tarjetas de ejemplo según la sección y el giro (16-dic-2026, Santa Albahaca AK: su galería decía
+// "Aquí va una foto de tu trabajo terminado" en un restaurante).
+function palabrasDe(giro, ctx) {
+  const js = conCuadriculasCompletas(pag).match(/<script id="tw-cuadriculas-js">([\s\S]*?)<\/script>/)[1];
+  const src = js.slice(js.indexOf('function palabras'), js.indexOf('function excluido'));
+  return new Function('CFG', 'contexto', `${src}; return palabras(null);`)({ giro }, () => ctx);
+}
+
+test('cuadrículas: la galería de un restaurante pide fotos de platillo, no de trabajo terminado', () => {
+  assert.equal(palabrasDe('platillo', 'galeria fotos Fotos de Santa Albahaca').foto, 'platillo');
+  assert.equal(palabrasDe('platillo', 'galeria').tit, 'Nombre de tu platillo');
+});
+
+test('cuadrículas: trabajo terminado sigue para oficios, para secciones de trabajos y galerías sin giro', () => {
+  assert.equal(palabrasDe('trabajo terminado', 'galeria').foto, 'trabajo terminado');
+  assert.equal(palabrasDe('platillo', 'nuestros trabajos').foto, 'trabajo terminado');
+  assert.equal(palabrasDe('', 'galeria').foto, 'trabajo terminado');
+  assert.equal(palabrasDe('platillo', 'destacados Lo más pedido').foto, 'platillo');
+});
