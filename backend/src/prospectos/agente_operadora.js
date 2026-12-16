@@ -14,7 +14,7 @@ import { letraDe, ocultas, visibles } from './rutas.js';
 import { DOMINIOS } from './correos.js';
 import { filaPedido, registrarPedido } from './pedidos.js';
 import { calificar, puntajesDe } from './puntajes.js';
-import { BOTON_MAS, BOTON_OTRO, botonesClaros, ligaEquipo, textoResumen } from './revision_flujo.js';
+import { BOTON_MAS, BOTON_OTRO, botonesClaros, ligaEquipo, sinLigasPropuestas, textoResumen } from './revision_flujo.js';
 import { textoWhatsApp, nombreOperadora, celularDe, ligaPropuestas, ligaEditorNegocio, mandarSiguiente, migrarOperadora } from './operadora.js';
 
 /** Las dos versiones del WhatsApp (misma plantilla aprobada, cambia solo la liga): vistas previas o editor del negocio
@@ -29,7 +29,7 @@ export const SISTEMA_OPERADORA = `Eres la asistente de revisión de Intiviso. Ha
 Ella revisa las propuestas de página web que armamos para UN negocio (el prospecto) antes de que se le escriba por WhatsApp.
 
 LO QUE PUEDES HACER (con tus herramientas)
-- ver_propuestas: la lista con número, nombre, si está oculta y su puntaje, y la liga única donde se ven todas. El sistema le muestra la lista solo; tú no la copies.
+- ver_propuestas: la lista con número, nombre, si está oculta y su puntaje. El sistema le muestra la lista y la única liga (el editor: chat a la izquierda, lista de propuestas arriba y la vista a la derecha); tú no la copies.
 - poner_logo: pone la imagen que ella mandó en el chat como logo, en la barra de arriba (encabezado) de todas las propuestas visibles (o de las que diga), y revisa con una captura que se vea.
 - editar_propuesta: cambia el HTML de UNA propuesta con lo que pida (textos, colores, fotos, tamaños, acomodo, quitar o agregar algo). Si pide el mismo cambio en varias, llámala una vez por propuesta.
 - ocultar_propuestas / mostrar_propuestas: el negocio solo verá las que no estén ocultas.
@@ -48,8 +48,9 @@ DESCARTAR (regla de Sebastián, 13-dic-2026: "Los negocios no se descartan, lo q
 
 REGLAS
 - Haz los cambios de inmediato, sin pedir permiso de nuevo. Nunca digas que hiciste algo sin la herramienta o si la herramienta dijo que no se pudo.
-- Después de editar, da la liga de esa propuesta (la que devuelve la herramienta, completa) y dile que la recargue. Es la única liga que das; para verlas todas existe una sola liga (la de ver_propuestas).
+- Nunca escribas ligas a las propuestas (16-dic-2026, Sebastián: una sola liga, siempre la misma). Después de editar, dile en una frase qué cambiaste; el sistema agrega la lista y la única liga, la del editor, donde la vista se actualiza sola.
 - Si manda una imagen (aparece como "[imagen adjunta: …]" o en ESTADO.ultima_imagen) y pide ponerla como logo, en el encabezado, arriba o en la barra, usa poner_logo de inmediato con esa imagen. Nunca le pidas el HTML, el texto exacto ni que copie nada de la página: tú lo haces. Si poner_logo dice que alguna no quedó, díselo con el número y el motivo en una frase.
+- Si ESTADO trae viendo_propuesta, ella está en el editor con esa propuesta a la vista: "esta", "aquí" o un cambio sin número es para esa propuesta. La vista se actualiza sola; no le digas que recargue.
 - Si manda una imagen sin decir para qué, pregúntale en una frase si es el logo para el encabezado.
 NÚMEROS (Sebastián, 15-dic-2026: la plática era confusa porque los números cambiaban)
 - Cada propuesta tiene un número FIJO: el de ver_propuestas (por ejemplo 6, 7, 8, 9 si las 1 a 5 están ocultas). Úsalo siempre, en el texto y en los botones. Nunca vuelvas a numerar las visibles como 1, 2, 3, ni uses "la primera" o "la segunda" de la lista.
@@ -177,7 +178,7 @@ export function crearEjecutorOperadora(ctx) {
     async ver_propuestas() {
       const n = await negocio();
       ctx.mostrarLista = true;
-      return { propuestas: lista(n), liga_unica: ligaEquipo(n, dom()), estado: n.revision_estado, nota: 'El sistema le muestra la lista con los números al final de tu mensaje; no la copies.' };
+      return { propuestas: lista(n), liga_unica: ligaEquipo(n), estado: n.revision_estado, nota: 'El sistema le muestra la lista con los números al final de tu mensaje; no la copies.' };
     },
     async editar_propuesta({ numero, pedido }) {
       const n = await negocio();
@@ -190,7 +191,8 @@ export function crearEjecutorOperadora(ctx) {
       await (ctx.registrar || registrarPedido)(filaPedido({ canal: ctx.canal || 'chat', operadora: ctx.correo || null, n, brief: ctx.e?.brief, numero: i, pedido: String(pedido), r, dominio: dom() }));
       if (!r.ok) return r;
       await edb.evento(ctx.e.id, 'operadora_edito', { numero: i, pedido: String(pedido).slice(0, 500) }).catch(() => {});
-      return { ok: true, numero: i, liga: `https://${dom()}/p/${n.folio}/${i}`, hecho: r.resumen };
+      ctx.cambio = true;
+      return { ok: true, numero: i, hecho: r.resumen, nota: 'Dile en una frase qué cambiaste, sin liga: el sistema agrega la única liga (el editor, donde la vista se actualiza sola).' };
     },
     async poner_logo({ imagen_url, numeros } = {}) {
       const n = await negocio();
@@ -199,7 +201,8 @@ export function crearEjecutorOperadora(ctx) {
       const { ponerLogo } = await import('./logo_propuestas.js');
       const r = await (ctx.ponerLogo || ponerLogo)(n, url, { numeros: numeros?.length ? valida(n, numeros) : null, editar: ctx.editar || editarHtml });
       if (ctx.e) await edb.evento(ctx.e.id, 'operadora_logo', { url, resultados: (r.resultados || []).map((x) => ({ numero: x.numero, ok: x.ok, se_ve: x.revision?.ok ?? null })) }).catch(() => {});
-      return { ok: r.ok, motivo: r.motivo, propuestas: (r.resultados || []).map((x) => ({ numero: x.numero, quedo: x.ok, liga: x.liga, se_ve_en_captura: x.revision?.ok ?? null, nota: x.motivo || x.revision?.nota || '' })) };
+      if ((r.resultados || []).some((x) => x.ok)) ctx.cambio = true;
+      return { ok: r.ok, motivo: r.motivo, propuestas: (r.resultados || []).map((x) => ({ numero: x.numero, quedo: x.ok, se_ve_en_captura: x.revision?.ok ?? null, nota: x.motivo || x.revision?.nota || '' })) };
     },
     async calificar_propuestas({ calificaciones }) {
       const n = await negocio();
@@ -315,7 +318,7 @@ export function crearEjecutorOperadora(ctx) {
 export const esOperadora = (e) => e?.metadata?.motor === 'operadora';
 
 /** Un turno de la operadora en la sesión de un prospecto. Misma forma de respuesta que procesarMensaje2. */
-export async function procesarOperadora({ usuario_id, texto, cuenta, canal = 'chat', media = [] }, { llamar = llamarAnthropic, editar = null, registrar = null } = {}) {
+export async function procesarOperadora({ usuario_id, texto, cuenta, canal = 'chat', media = [], viendo = null }, { llamar = llamarAnthropic, editar = null, registrar = null } = {}) {
   await migrarOperadora();
   const e = (await edb.q(`SELECT * FROM entrevistas WHERE usuario_id=$1 AND estado <> 'cancelada' ORDER BY creado DESC LIMIT 1`, [usuario_id])).rows[0];
   if (!e) throw new Error('sesión no encontrada');
@@ -332,6 +335,7 @@ export async function procesarOperadora({ usuario_id, texto, cuenta, canal = 'ch
   const hist = ultimos.map((m) => `${m.rol === 'cliente' ? 'OPERADORA' : 'TÚ'}: ${m.contenido || ''}`).join('\n');
   const estado = { negocio: n?.nombre, folio: n?.folio, revision: n?.revision_estado, whatsapp_generado: Boolean(n?.wa_texto), propuestas: (n?.opciones || []).length, ocultas: [...ocultas(n || {})], puntajes: Object.fromEntries(puntajesDe(n || {})),
     ultima_imagen: ctx.ultimaImagen,
+    ...(Number(viendo) > 0 ? { viendo_propuesta: Number(viendo) } : {}),
     carrusel_listo: await import('./carrusel.js').then((C) => C.estadoCarrusel()).then((x) => x.listo).catch(() => false) };
   let r;
   try {
@@ -348,11 +352,20 @@ export async function procesarOperadora({ usuario_id, texto, cuenta, canal = 'ch
   }
   // La lista con los números fijos la pone el sistema (15-dic-2026), no la asistente: así nunca se renumera.
   let lista = null;
-  if ((ctx.cambio || ctx.mostrarLista) && !ctx.final) {
+  // En el editor la lista ya está arriba (el desplegable) y la vista a la derecha: no se repite en el chat.
+  const conLista = canal !== 'editor';
+  if (conLista && (ctx.cambio || ctx.mostrarLista) && !ctx.final) {
     const n2 = await pdb.porId(negocioId).catch(() => null);
     if (n2?.opciones?.length) lista = textoResumen(n2, { canal });
   }
-  const respuestas = [r.texto, ctx.final, lista].filter(Boolean);
+  // Si la IA escribió ligas a propuestas (por ejemplo copiando la lista vieja de la plática), se quitan y el sistema
+  // pone la suya: así siempre sale la misma liga, en el chat web y en Telegram (16-dic-2026).
+  const limpio = sinLigasPropuestas(r.texto);
+  if (conLista && limpio.quito && !lista && !ctx.final) {
+    const n2 = await pdb.porId(negocioId).catch(() => null);
+    if (n2?.opciones?.length) lista = textoResumen(n2, { canal });
+  }
+  const respuestas = [limpio.texto, ctx.final, lista].filter(Boolean);
   for (const x of respuestas) await edb.insertarMensaje(e.id, { rol: 'agente', contenido: x });
   const botones = (ctx.botonesFijos || botonesClaros(r.botones)).map((x) => String(x).trim().slice(0, 28)).filter(Boolean).slice(0, 4);
   return { sesion_id: e.id, usuario_id, estado: e.estado, nombre: n?.nombre || null, bloque: null, paso: 0, total_pasos: 0, esperando: 'texto', respuestas, botones, botones_fijos: Boolean(ctx.botonesFijos), motor: 'operadora' };

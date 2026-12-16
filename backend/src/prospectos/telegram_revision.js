@@ -222,7 +222,7 @@ export function textoRevisionTg(n, { liga, dom = DOMINIOS()[0], rev = null, nota
   return [
     `${nota ? `${nota}\n\n` : ''}Nuevo prospecto para revisar: ${n.nombre}${datos ? `\n${datos}` : ''}${auto}`,
     textoResumen(n, { dom }),
-    `Califica cada una del 1 al 10: el negocio verá primero las 3 mejor calificadas y un botón "Ver 3 diseños más" para las demás. Cuando estén bien, toca ${BOTON_WHATSAPP}.${liga ? `\n\nTambién puedes revisarlo en el chat: ${liga}` : ''}`,
+    `Califica cada una del 1 al 10: el negocio verá primero las 3 mejor calificadas y un botón "Ver 3 diseños más" para las demás. Cuando estén bien, toca ${BOTON_WHATSAPP}.`,
   ].join('\n\n').slice(0, 3900);
 }
 

@@ -25,6 +25,7 @@ import * as pdb from './db.js';
 import { DIR_PROPUESTAS } from '../generador/propuestas_html.js';
 import { conCuadriculasCompletas } from '../generador/kit/cuadriculas.js';
 import { letraDe, ocultas, visibles, sesion } from './rutas.js';
+import { puntajesDe } from './puntajes.js';
 import { DOMINIOS } from './correos.js';
 import { botonSalir } from '../cuentas/salir.js';
 
@@ -33,6 +34,8 @@ const trabajos = new Map();
 const limpiar = () => { const lim = Date.now() - 3600e3; for (const [k, v] of trabajos) if (v.t < lim) trabajos.delete(k); };
 
 export const archivoDe = (n, i) => path.join(DIR_PROPUESTAS, n.token, `${letraDe(n, i)}.html`);
+/** Versión del HTML de una propuesta (fecha de modificación en ms; null si no existe). */
+export async function versionDe(n, i) { try { return Math.round((await fs.stat(archivoDe(n, i))).mtimeMs); } catch { return null; } }
 export const numeroValido = (n, i) => Number.isInteger(i) && i >= 1 && i <= (n?.opciones || []).length;
 
 export const PIDE_SLIDER = /slider|carrusel|portada|fotos?|im[aá]gen/i;
@@ -187,22 +190,41 @@ async function historial(n, i, canal) {
   } catch { return []; }
 }
 
-export function paginaEditor(n, i, { hist = [], negocio = false, base = '', dominio = DOMINIOS()[0], prueba = false } = {}) {
+/** Plática de revisión del prospecto (la misma del chat web y de Telegram, 16-dic-2026), para el chat del editor. */
+export async function historialSesion(n, { q = null, cuantos = 30 } = {}) {
+  try {
+    const { usuarioDe } = await import('./construir.js');
+    const edb = await import('../entrevista/db.js');
+    const qq = q || edb.q;
+    const e = (await qq(`SELECT id FROM entrevistas WHERE usuario_id=$1 AND estado <> 'cancelada' ORDER BY creado DESC LIMIT 1`, [usuarioDe(n.folio)])).rows[0];
+    if (!e) return [];
+    const r = await qq(`SELECT * FROM (SELECT rol, contenido FROM mensajes WHERE entrevista_id=$1 AND contenido IS NOT NULL AND contenido <> '' ORDER BY id DESC LIMIT $2) t`, [e.id, cuantos]);
+    return r.rows.reverse().map((m) => ({ rol: m.rol === 'cliente' ? 'yo' : 'ellos', texto: String(m.contenido) }));
+  } catch { return []; }
+}
+
+/** Opciones del desplegable (número fijo, nombre, puntaje y si está oculta). */
+export function opcionesEditor(n, { negocio = false, prueba = false } = {}) {
+  return negocio && !prueba ? visibles(n).map((o, k) => ({ i: o.i, etq: `Opción ${k + 1}`, nombre: o.nombre || '', oculta: false }))
+    : (n.opciones || []).map((o, k) => ({ i: k + 1, etq: `Propuesta ${k + 1}`, nombre: o.nombre || '', oculta: ocultas(n).has(k + 1), puntaje: puntajesDe(n).get(k + 1) ?? null }));
+}
+export const textoOpcion = (o) => `${o.etq}${o.nombre ? ` · ${o.nombre}` : ''}${o.puntaje != null ? ` · ${o.puntaje}/10` : ''}${o.oculta ? ' (oculta)' : ''}`;
+
+export function paginaEditor(n, i, { hist = [], chat = null, negocio = false, base = '', dominio = DOMINIOS()[0], prueba = false } = {}) {
   // El negocio solo ve sus propuestas visibles, con el número en el orden en que las ve; el equipo, todas.
   // La prueba del equipo (?eq=1) también ve todas, con su número fijo (el de Telegram y la revisión, 15-dic-2026).
-  const ops = negocio && !prueba ? visibles(n).map((o, k) => ({ i: o.i, etq: `Opción ${k + 1}`, nombre: o.nombre || '', oculta: false }))
-    : (n.opciones || []).map((o, k) => ({ i: k + 1, etq: `Propuesta ${k + 1}`, nombre: o.nombre || '', oculta: ocultas(n).has(k + 1) }));
+  const ops = opcionesEditor(n, { negocio, prueba });
   const yo = ops.find((o) => o.i === i) || { etq: `Propuesta ${i}` };
-  const sel = ops.map((o) => `<option value="${o.i}"${o.i === i ? ' selected' : ''}>${o.etq}${o.nombre ? ` · ${esc(o.nombre)}` : ''}${o.oculta ? ' (oculta)' : ''}</option>`).join('');
-  const burbujas = hist.flatMap((h) => [`<p class="m yo">${esc(h.pedido)}</p>`, `<p class="m ellos">${esc(h.resultado === 'aplicado' ? `Listo: ${h.resumen || 'hecho'}` : `No se pudo: ${h.resumen || ''}`)}</p>`]).join('');
+  const sel = ops.map((o) => `<option value="${o.i}"${o.i === i ? ' selected' : ''}>${esc(textoOpcion(o))}</option>`).join('');
+  const burbujas = chat ? chat.map((m) => `<p class="m ${m.rol === 'yo' ? 'yo' : 'ellos'}">${esc(m.texto)}</p>`).join('') : hist.flatMap((h) => [`<p class="m yo">${esc(h.pedido)}</p>`, `<p class="m ellos">${esc(h.resultado === 'aplicado' ? `Listo: ${h.resumen || 'hecho'}` : `No se pudo: ${h.resumen || ''}`)}</p>`]).join('');
   const dir = negocio ? `${base}/p/${n.folio}/${i}/editar` : `/editor/${n.folio}/${i}`;
   const trabajo = negocio ? `${base}/editar/trabajo/` : '/editor/trabajo/';
-  const nota = negocio ? 'Escribe qué le cambiarías y lo vas viendo a la derecha. Sin costo.' : 'Pide cambios y la propuesta de la derecha se actualiza. Solo el equipo ve esta pantalla.';
+  const nota = negocio ? 'Escribe qué le cambiarías y lo vas viendo a la derecha. Sin costo.' : 'La vista de la derecha se actualiza sola, también con lo que cambies desde Telegram. Solo el equipo ve esta pantalla.';
   const links = negocio
     ? `<button type="button" id="orig" class="b-orig">Regresar a la original</button><a class="b-quiero" href="${base}/w/${esc(n.folio)}/${i}">Me gusta así, la quiero</a>`
     : `<a class="b-azul" href="https://${esc(dominio)}/p/${esc(n.folio)}/${i}" target="_blank" rel="noopener">Ver como el negocio</a><a class="b-azul" href="/arranque">Volver a la lista</a><button type="submit" form="salirF" class="b-salir">Cerrar sesión</button>`;
   const saludo = negocio ? `¿Qué le cambiarías a esta opción? Por ejemplo: "pon el título más grande", "cambia el color a verde", "quita la sección de equipo".`
-    : `¿Qué le cambio a la propuesta ${i}? Por ejemplo: "pon el título más grande", "cambia el color principal a verde", "quita la sección de equipo".`;
+    : `Aquí revisas las propuestas de ${n.nombre}. Pídeme cambios a la que ves a la derecha (la ${i}), califícalas ("la 6: 8"), oculta las que no sirvan o pide el WhatsApp del negocio. Es la misma plática que en Telegram.`;
   return `<!doctype html><html lang="es"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="robots" content="noindex">
 <title>${negocio ? 'Pide cambios' : 'Editar'} · ${esc(n.nombre)} · ${yo.etq}</title><style>
 *{box-sizing:border-box}html,body{margin:0;height:100%;font-family:system-ui,-apple-system,"Segoe UI",Roboto,Arial,sans-serif;color:#111}
@@ -216,6 +238,7 @@ export function paginaEditor(n, i, { hist = [], negocio = false, base = '', domi
 .m{max-width:88%;padding:10px 13px;border-radius:16px;font-size:14px;line-height:1.45;animation:entra .25s ease-out;white-space:pre-wrap;word-wrap:break-word;margin:0}
 .m.ellos{background:#fff;color:#1E2A3B;align-self:flex-start;border-bottom-left-radius:4px;border:1px solid #D7E2F1;border-left:3px solid #4A74B2;box-shadow:0 2px 8px rgba(44,74,120,.08)}.m.yo{background:linear-gradient(135deg,#C9DBF2 0%,#B5CDEC 100%);box-shadow:0 2px 6px rgba(44,74,120,.15);color:#1E3557;border:1px solid #A9C3E6;align-self:flex-end;border-bottom-right-radius:4px}
 .m.trab{opacity:.85;font-style:italic;color:#385E94}
+.chips{display:flex;flex-wrap:wrap;gap:6px;padding:0 10px 8px;background:linear-gradient(180deg,#D3E3F6,#D3E3F6)}.chips:empty{display:none}.chips button{font:inherit;font-size:13px;font-weight:600;border:1px solid #A9C3E6;background:#fff;color:#1E3557;border-radius:999px;padding:6px 12px;cursor:pointer}
 @keyframes entra{from{opacity:0;transform:translateY(6px)}to{opacity:1;transform:none}}
 form{display:flex;gap:8px;padding:10px;border-top:1px solid #C3D6EF;background:#EEF4FC;box-shadow:0 -4px 12px rgba(44,74,120,.06);margin:0;align-items:flex-end}
 textarea{flex:1;resize:none;min-height:44px;max-height:140px;padding:10px 12px;border:1px solid #C5D4E9;border-radius:14px;font-size:16px;line-height:1.35;font-family:inherit;background:#fff;color:#1E2A3B;transition:border-color .2s,box-shadow .2s,background .2s}textarea::placeholder{color:#7C8DA6}
@@ -231,27 +254,29 @@ textarea:focus{outline:none;background:#fff;border-color:#385E94;box-shadow:0 0 
 <select id="sel" aria-label="Propuesta">${sel}</select>
 <div class="fila"><button type="button" id="desh" class="b-desh">Deshacer último cambio</button>${links}</div></div>
 <div class="msgs" id="msgs" aria-live="polite"><p class="m ellos">${esc(saludo)}</p>${burbujas}</div>
-<form id="f"><textarea id="t" rows="2" maxlength="2000" placeholder="Escribe el cambio…" aria-label="Cambio que quieres"></textarea><button id="env" type="submit" disabled>Enviar</button></form></section>
+<div class="chips" id="chips"></div><form id="f"><textarea id="t" rows="2" maxlength="2000" placeholder="Escribe el cambio…" aria-label="Cambio que quieres"></textarea><button id="env" type="submit" disabled>Enviar</button></form></section>
 <section class="vista" aria-label="Propuesta"><span class="cargando" id="carg">Actualizando…</span><iframe id="fr" title="${yo.etq}" src="${dir}/html${prueba ? '?eq=1' : ''}"></iframe></section>
 </div><script>
 var B=${JSON.stringify(dir)},TR=${JSON.stringify(trabajo)},Q=${JSON.stringify(prueba ? '?eq=1' : '')},msgs=document.getElementById('msgs'),t=document.getElementById('t'),env=document.getElementById('env'),fr=document.getElementById('fr'),carg=document.getElementById('carg');
 msgs.scrollTop=msgs.scrollHeight;
 function bur(x,c){var p=document.createElement('p');p.className='m '+c;p.textContent=x;msgs.appendChild(p);msgs.scrollTop=msgs.scrollHeight;return p}
-function recargar(){carg.classList.add('on');var y=0;try{y=fr.contentWindow.scrollY}catch(e){}fr.onload=function(){carg.classList.remove('on');try{fr.contentWindow.scrollTo(0,y)}catch(e){}};fr.src=B+'/html'+(Q?Q+'&':'?')+'v='+Date.now()}
+function recargar(){if(typeof VER!=='undefined')VER=null;carg.classList.add('on');var y=0;try{y=fr.contentWindow.scrollY}catch(e){}fr.onload=function(){carg.classList.remove('on');try{fr.contentWindow.scrollTo(0,y)}catch(e){}};fr.src=B+'/html'+(Q?Q+'&':'?')+'v='+Date.now()}
 document.getElementById('sel').addEventListener('change',function(e){location.href=B.replace(/\\/\\d+(\\/editar)?$/,'/'+e.target.value+'$1')+Q});
 t.addEventListener('input',function(){env.disabled=!t.value.trim();t.style.height='auto';t.style.height=Math.min(140,t.scrollHeight)+'px'});
 t.addEventListener('keydown',function(e){if(e.key==='Enter'&&!e.shiftKey&&innerWidth>760){e.preventDefault();if(t.value.trim())document.getElementById('f').requestSubmit()}});
 var ocupado=false;
-document.getElementById('f').addEventListener('submit',function(e){e.preventDefault();var x=t.value.trim();if(!x||ocupado)return;ocupado=true;bur(x,'yo');t.value='';env.disabled=true;var w=bur('Haciendo el cambio y revisándolo en la página…','ellos trab');
- fetch(B+'/pedir'+Q,{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({texto:x})}).then(function(r){return r.json()}).then(function(d){if(d.mensaje&&!d.trabajo){w.className='m ellos';w.textContent=d.mensaje;ocupado=false;return}if(!d.trabajo)throw new Error(d.error||'no');esperar(d.trabajo,w)}).catch(function(){w.className='m ellos';w.textContent='No se pudo mandar. Revisa tu conexión e inténtalo otra vez.';ocupado=false})});
-function esperar(id,w){setTimeout(function(){fetch(TR+id).then(function(r){return r.json()}).then(function(d){if(d.estado==='trabajando')return esperar(id,w);w.className='m ellos';w.textContent=d.mensaje||'Listo.';ocupado=false;if(d.estado==='listo')recargar()}).catch(function(){esperar(id,w)})},1500)}
+document.getElementById('f').addEventListener('submit',function(e){e.preventDefault();var x=t.value.trim();if(!x||ocupado)return;ocupado=true;bur(x,'yo');t.value='';env.disabled=true;var w=bur(${JSON.stringify(negocio ? 'Haciendo el cambio y revisándolo en la página…' : 'Trabajando en eso…')},'ellos trab');
+ chips([]);fetch(B+'/pedir'+Q,{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({texto:x})}).then(function(r){return r.json()}).then(function(d){if(d.mensaje&&!d.trabajo){w.className='m ellos';w.textContent=d.mensaje;ocupado=false;return}if(!d.trabajo)throw new Error(d.error||'no');esperar(d.trabajo,w)}).catch(function(){w.className='m ellos';w.textContent='No se pudo mandar. Revisa tu conexión e inténtalo otra vez.';ocupado=false})});
+function chips(bs){var c=document.getElementById('chips');c.innerHTML='';(bs||[]).forEach(function(x){var b=document.createElement('button');b.type='button';b.textContent=x;b.onclick=function(){if(ocupado)return;t.value=x;env.disabled=false;document.getElementById('f').requestSubmit()};c.appendChild(b)})}
+function esperar(id,w){setTimeout(function(){fetch(TR+id).then(function(r){return r.json()}).then(function(d){if(d.estado==='trabajando')return esperar(id,w);var ms=(d.mensajes&&d.mensajes.length)?d.mensajes:[d.mensaje||'Listo.'];w.className='m ellos';w.textContent=ms[0];for(var k=1;k<ms.length;k++)bur(ms[k],'ellos');chips(d.botones);ocupado=false;if(d.estado==='listo')recargar()}).catch(function(){esperar(id,w)})},1500)}
 document.getElementById('desh').addEventListener('click',function(){fetch(B+'/deshacer'+Q,{method:'POST'}).then(function(r){return r.json()}).then(function(d){bur(d.ok?'Regresé la propuesta a como estaba antes del último cambio.':(d.motivo||'No se pudo deshacer.'),'ellos');if(d.ok)recargar()})});
+${negocio ? '' : `var VER=null;function vigilar(){if(document.hidden||ocupado)return;fetch(B+'/version',{cache:'no-store'}).then(function(r){return r.json()}).then(function(d){if(!d)return;if(d.ops){var se=document.getElementById('sel');d.ops.forEach(function(o){for(var k=0;k<se.options.length;k++)if(Number(se.options[k].value)===o.i&&se.options[k].textContent!==o.t)se.options[k].textContent=o.t})}if(d.v==null)return;if(VER!==null&&d.v!==VER)recargar();VER=d.v}).catch(function(){})}vigilar();setInterval(vigilar,4000);document.addEventListener('visibilitychange',vigilar);`}
 var o=document.getElementById('orig');if(o)o.addEventListener('click',function(){fetch(B+'/original'+Q,{method:'POST'}).then(function(r){return r.json()}).then(function(d){bur(d.ok?'Listo, regresé esta opción a como te la mandamos.':(d.motivo||'No se pudo.'),'ellos');if(d.ok)recargar()})});
 </script>${negocio ? '' : botonSalir({ clase: 'salir-oculto', oculto: true })}</body></html>`;
 }
 
 /** Rutas del editor. operador(c) → { cuenta } o { res } (mismo candado que /arranque). */
-export function registrarEditor(app, operador) {
+export function registrarEditor(app, operador, deps = {}) {
   const cargar = async (c) => {
     const { cuenta, res } = await operador(c);
     if (res) return { res };
@@ -265,12 +290,12 @@ export function registrarEditor(app, operador) {
     const { res } = await operador(c);
     if (res) return res;
     const w = trabajos.get(c.req.param('id'));
-    return c.json(w ? { estado: w.estado, mensaje: w.mensaje } : { estado: 'error', mensaje: 'No encontré ese cambio. Recarga la página.' }, 200, sinCache);
+    return c.json(w ? { estado: w.estado, mensaje: w.mensaje, mensajes: w.mensajes || null, botones: w.botones || [] } : { estado: 'error', mensaje: 'No encontré ese cambio. Recarga la página.' }, 200, sinCache);
   });
   app.get('/editor/:folio/:n{[0-9]+}', async (c) => {
     const { res, n, i } = await cargar(c);
     if (res) return res;
-    return c.html(paginaEditor(n, i, { hist: await historial(n, i, 'editor') }), 200, sinCache);
+    return c.html(paginaEditor(n, i, { chat: await historialSesion(n) }), 200, sinCache);
   });
   app.get('/editor/:folio/:n{[0-9]+}/html', async (c) => {
     const { res, n, i } = await cargar(c);
@@ -278,18 +303,42 @@ export function registrarEditor(app, operador) {
     const html = await fs.readFile(archivoDe(n, i), 'utf8').catch(() => null);
     return html == null ? c.text('No encontrada', 404) : c.html(conCuadriculasCompletas(html, { negocio: { giro: n.giro, tipo: n.tipo, nombre: n.nombre } }), 200, sinCache);
   });
+  // Vista que se actualiza sola (16-dic-2026): la página pregunta cada 4 s la versión del HTML (fecha del archivo), así
+  // también se ve lo que se cambió desde Telegram, el chat de revisión o el logo.
+  app.get('/editor/:folio/:n{[0-9]+}/version', async (c) => {
+    const { res, n, i } = await cargar(c);
+    if (res) return res;
+    return c.json({ v: await versionDe(n, i), ops: opcionesEditor(n).map((o) => ({ i: o.i, t: textoOpcion(o) })) }, 200, sinCache);
+  });
   app.post('/editor/:folio/:n{[0-9]+}/pedir', async (c) => {
     const { res, n, i, cuenta } = await cargar(c);
     if (res) return res;
     const texto = String((await c.req.json().catch(() => ({})))?.texto || '').trim().slice(0, 2000);
     if (!texto) return c.json({ error: 'vacio' }, 400);
-    return c.json(encolarCambio(n, i, texto, { canal: 'editor', correo: cuenta?.email || cuenta?.telefono || null }));
+    // El chat del editor es la plática de revisión (16-dic-2026): la misma asistente y la misma sesión que el chat web
+    // y Telegram, sabiendo qué propuesta tiene a la vista.
+    return c.json(encolarRevision(n, i, texto, cuenta, deps));
   });
   app.post('/editor/:folio/:n{[0-9]+}/deshacer', async (c) => {
     const { res, n, i } = await cargar(c);
     if (res) return res;
     return c.json(await deshacer(n, i));
   });
+}
+
+/** Encola un mensaje del equipo para la asistente de revisión y devuelve {trabajo}. */
+export function encolarRevision(n, i, texto, cuenta, { procesar = null } = {}) {
+  limpiar();
+  const id = crypto.randomUUID();
+  trabajos.set(id, { t: Date.now(), estado: 'trabajando', mensaje: null });
+  (async () => {
+    const { usuarioDe } = await import('./construir.js');
+    const fn = procesar || (await import('./agente_operadora.js')).procesarOperadora;
+    return fn({ usuario_id: usuarioDe(n.folio), texto, cuenta, canal: 'editor', viendo: i });
+  })()
+    .then((r) => { const ms = (r?.respuestas || []).filter(Boolean); trabajos.set(id, { t: Date.now(), estado: 'listo', mensaje: ms[0] || 'Listo.', mensajes: ms.length ? ms : null, botones: r?.botones || [] }); })
+    .catch((e) => { console.error('[editor] revisión', n.folio, e.message); trabajos.set(id, { t: Date.now(), estado: 'error', mensaje: 'Tuve un problema para hacer eso. ¿Me lo pides otra vez?' }); });
+  return { trabajo: id };
 }
 
 /** Encola un cambio y devuelve {trabajo}. */

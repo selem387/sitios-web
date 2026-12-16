@@ -51,9 +51,16 @@ export async function ultimoAviso(usuarioId) {
 /** Avisos posteriores a `desde` (y hasta `hasta`). Cada navegador lleva su propio cursor: con la conversación abierta en
  * dos navegadores (12-nov-2026: Sebastián y Blanca), el primero que preguntaba se quedaba los avisos y al otro no le
  * llegaban hasta recargar. */
-export async function desdeChat(usuarioId, desde, hasta) {
-  const r = await db.q('SELECT id, texto, evento FROM avisos WHERE usuario_id=$1 AND id > $2 AND id <= $3 ORDER BY id LIMIT 50', [usuarioId, desde, hasta]);
-  if (r.rows.length) await db.q('UPDATE avisos SET entregado=now() WHERE usuario_id=$1 AND id <= $2 AND entregado IS NULL', [usuarioId, r.rows.at(-1).id]).catch(() => {});
+export async function desdeChat(usuarioId, desde, hasta, { q = db.q } = {}) {
+  // Cursor igual o mayor al último aviso (16-dic-2026): el chat manda ?desde=999999999999 para abrir "en silencio";
+  // ese número no cabe en un integer y la consulta tronaba, el navegador se quedaba sin cursor y volvía a mostrar
+  // avisos viejos (la lista vieja de 7 ligas de Impala). Ahora: nada nuevo y lo anterior queda como visto.
+  if (!(Number(desde) < Number(hasta))) {
+    await q('UPDATE avisos SET entregado=now() WHERE usuario_id=$1 AND id <= $2 AND entregado IS NULL', [usuarioId, hasta]).catch(() => {});
+    return [];
+  }
+  const r = await q('SELECT id, texto, evento FROM avisos WHERE usuario_id=$1 AND id > $2 AND id <= $3 ORDER BY id LIMIT 50', [usuarioId, desde, hasta]);
+  if (r.rows.length) await q('UPDATE avisos SET entregado=now() WHERE usuario_id=$1 AND id <= $2 AND entregado IS NULL', [usuarioId, r.rows.at(-1).id]).catch(() => {});
   return r.rows.map((x) => ({ ...x, texto: repararTexto(x.texto) }));
 }
 
