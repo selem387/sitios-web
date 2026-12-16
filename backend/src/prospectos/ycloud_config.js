@@ -172,8 +172,10 @@ export async function configurarYcloud({ fetchFn } = {}) {
   const seguimiento = await configurarPlantillaExtra(PLANTILLA_SEGUIMIENTO, { fetchFn }).catch((e) => ({ ok: false, error: corto(e.message) }));
   // Carrusel con miniaturas (13-dic-2026): solo se manda a revisión de Meta; enviarlo sigue apagado.
   const carrusel = await (await import('./carrusel.js')).configurarCarrusel({ fetchFn }).catch((e) => ({ ok: false, error: corto(e.message) }));
+  // Variante que menciona el comentario del día anterior (16-dic-2026, calentamiento.js).
+  const carruselComentario = await (await import('./carrusel.js')).configurarCarrusel({ fetchFn, comentario: true }).catch((e) => ({ ok: false, error: corto(e.message) }));
   const nueva = await configurarPlantillaExtra(PLANTILLA_NUEVA, { fetchFn }).catch((e) => ({ ok: false, error: corto(e.message) }));
-  resultado = { corrido: true, cuando: new Date().toISOString(), webhook, plantilla: plant, webhook_viejo: viejo, plantilla_seguimiento: seguimiento, plantilla_carrusel: carrusel, plantilla_nueva: nueva };
+  resultado = { corrido: true, cuando: new Date().toISOString(), webhook, plantilla: plant, webhook_viejo: viejo, plantilla_seguimiento: seguimiento, plantilla_carrusel: carrusel, plantilla_carrusel_comentario: carruselComentario, plantilla_nueva: nueva };
   console.log('[ycloud] configuración', JSON.stringify(resultado));
   return resultado;
 }

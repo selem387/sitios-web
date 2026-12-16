@@ -120,6 +120,26 @@ export function publicacionesDe(posts = [], fuente) {
   return out;
 }
 
+/**
+ * Publicaciones con su interacción pública (16-dic-2026, para el calentamiento: la operadora comenta la publicación estrella
+ * del prospecto un día antes del WhatsApp). Todas las que tengan liga, aunque tengan poco texto:
+ * {fuente, liga, texto, fecha, me_gusta, comentarios}.
+ */
+export function destacadasDe(posts = [], fuente) {
+  const num = (...xs) => { for (const x of xs) { const v = Number(typeof x === 'object' && x ? x.count ?? x.total_count : x); if (Number.isFinite(v) && v >= 0) return v; } return 0; };
+  const out = [];
+  posts.forEach((p) => {
+    const liga = [p?.url, p?.postUrl, p?.topLevelUrl, p?.facebookUrl].find(esUrl) || null;
+    if (!liga) return;
+    const f = p?.timestamp || p?.time || p?.date || p?.publishedAt || (typeof p?.takenAtTimestamp === 'number' ? new Date(p.takenAtTimestamp * 1000).toISOString() : null);
+    out.push({ fuente, liga, texto: limpio(p?.caption || p?.text || p?.message || p?.postText || '').slice(0, 400),
+      fecha: f && !Number.isNaN(Date.parse(f)) ? new Date(f).toISOString() : null,
+      me_gusta: num(p?.likesCount, p?.likes, p?.reactionsCount, p?.reactions, p?.topReactionsCount),
+      comentarios: num(p?.commentsCount, p?.comments) });
+  });
+  return out;
+}
+
 /** Perfil de Instagram (actor de perfiles) → datos + publicaciones. */
 export function deInstagram(p = {}) {
   if (!p || p.error || (!p.username && !p.fullName)) return null;
