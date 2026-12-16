@@ -109,32 +109,53 @@ export async function rehacerConAprobadas(n, { letras = APROBADAS_RESTAURANTE, .
 
 /** Completa las aprobadas que le faltan a un negocio (sin tocar las que ya tiene): hasta `intentos` vueltas por letra,
  * porque las fotos y los ejemplos ilustrativos cambian en cada vuelta. Las que pasan se agregan al final de su lista.
- * → {faltaban:[letras], agregadas:[{numero, letra}], siguenFaltando:[{letra, motivos}]} */
-export async function completarAprobadas(n, { letras = APROBADAS_RESTAURANTE, intentos = 3, ...deps } = {}) {
+ * Con `mantenerSinFallasTecnicas` (16-dic-2026, Santa Albahaca), si tras las vueltas una sigue sin pasar solo por objeciones
+ * de la IA y las comprobaciones con código no le encuentran fallas, se agrega también (como la AJ de Café Montejo); queda
+ * marcada como mantenida y Sebastián la revisa antes de que salga.
+ * → {faltaban:[letras], agregadas:[{numero, letra, mantenida}], siguenFaltando:[{letra, motivos}]} */
+export async function completarAprobadas(n, { letras = APROBADAS_RESTAURANTE, intentos = 3, mantenerSinFallasTecnicas = false, ...deps } = {}) {
   const { DIR_PROPUESTAS } = deps.dir ? { DIR_PROPUESTAS: deps.dir } : await import('../generador/propuestas_html.js');
   const RA = deps.ra || await import('./revision_auto.js');
   const mostrar = deps.mostrar || (await import('../entrevista/propuestas.js')).mostrar;
   const procesar = deps.procesarMateriales || (await import('../generador/materiales.js')).procesarMateriales;
   const corregir = deps.corregir || (await import('../generador/revision_visual.js')).corregirUna;
+  const copiar = deps.copiar || copiarDiseno;
+  const db = deps.db || pdb;
+  const ent = deps.edb || edb;
+  const escribir = deps.escribir || ((f, t) => fs.writeFile(f, t, 'utf8'));
   if (!n?.token || !n.entrevista_id) throw new Error('el negocio no tiene propuestas');
-  const e = deps.entrevista || await edb.obtener(n.entrevista_id);
+  const e = deps.entrevista || await ent.obtener(n.entrevista_id);
   if (!e?.brief) throw new Error('no se encontró su entrevista');
   const tiene = (n.opciones || []).map((o) => o.letra);
   const faltaban = letras.filter((l) => !tiene.includes(l));
   let faltan = [...faltaban];
   const ultimos = {};
+  const ultimaCandidata = {};
   const agregadas = [];
   const fotos = deps.fotos !== undefined ? deps.fotos : await (await import('./logo_propuestas.js')).fotosDelNegocio(n).catch(() => []);
+  const agregar = async (c, mantenida = false) => {
+    const fresco = await db.porId(n.id);
+    if (fresco.token !== n.token) throw new Error('el token del negocio cambió mientras se generaban');
+    faltan = faltan.filter((l) => l !== c.letra);
+    if ((fresco.opciones || []).some((x) => x.letra === c.letra)) return;
+    await db.actualizar(n.id, { opciones: [...(fresco.opciones || []), { letra: c.letra, nombre: c.nombre, url: c.url }] });
+    const e2 = await ent.obtener(n.entrevista_id);
+    const p = e2?.brief?.marca?.propuestas;
+    if (p && p.token === n.token && !(p.opciones || []).some((x) => x.letra === c.letra)) {
+      await ent.guardar(e2.id, { brief: { ...e2.brief, marca: { ...e2.brief.marca, propuestas: { ...p, opciones: [...(p.opciones || []), { ...c.completa, url: c.url }], usados: [...(p.usados || []), c.tokenNuevo] } } } });
+    }
+    agregadas.push({ numero: (fresco.opciones || []).length + 1, letra: c.letra, mantenida });
+  };
   for (let vuelta = 1; vuelta <= intentos && faltan.length; vuelta++) {
     const mat = await procesar(e.id, e.brief, { aceptarLoQueHay: true });
     const tandas = await generar(e, mat, faltan, mostrar);
     for (const t of tandas) {
       for (const o of t.opciones) {
         if (!faltan.includes(o.letra)) continue;
-        const copiados = await copiarDiseno(DIR_PROPUESTAS, t.token, n.token, o.letra, { sobreescribir: true });
+        const copiados = await copiar(DIR_PROPUESTAS, t.token, n.token, o.letra, { sobreescribir: true });
         if (!copiados.includes(`${o.letra}.html`)) continue;
         const c = { letra: o.letra, nombre: o.nombre, url: String(o.url).split(t.token).join(n.token), completa: o, tokenNuevo: t.token };
-        const actual = await pdb.porId(n.id);
+        const actual = await db.porId(n.id);
         const numero = (actual.opciones || []).length + 1;
         const prueba = { ...actual, opciones: [...(actual.opciones || []), { letra: c.letra, nombre: c.nombre, url: c.url }] };
         const revisar = () => RA.revisarOpcion(prueba, { numero, letra: c.letra, url: c.url }, { fotos }).catch((err) => ({ ok: false, motivos: [`no se pudo revisar: ${err.message}`] }));
@@ -144,25 +165,46 @@ export async function completarAprobadas(n, { letras = APROBADAS_RESTAURANTE, in
           const archivo = path.join(DIR_PROPUESTAS, n.token, `${c.letra}.html`);
           const caps = (r.capturas || []).slice(0, 1).map((u) => ({ url: u, vista: 'celular' })).concat((r.capturas || []).slice(-1).map((u) => ({ url: u, vista: 'computadora' })));
           const arreglo = await corregir({ letra: c.letra, nombre: `Propuesta ${numero}`, url: c.url, archivo }, corregibles, caps).catch(() => false);
-          if (arreglo) { const otra = await revisar(); if (otra.ok) r = otra; else await fs.writeFile(arreglo.archivo, arreglo.original, 'utf8').catch(() => {}); }
+          if (arreglo) { const otra = await revisar(); if (otra.ok) r = otra; else await escribir(arreglo.archivo, arreglo.original).catch(() => {}); }
         }
         console.log(`[aprobadas] ${n.folio} vuelta ${vuelta} ${c.letra}: ${r.ok ? 'pasa' : `no pasa (${(r.motivos || []).slice(0, 3).join('; ')})`}`);
-        if (!r.ok) { ultimos[c.letra] = (r.motivos || []).slice(0, 3); continue; }
-        const fresco = await pdb.porId(n.id);
-        if (fresco.token !== n.token) throw new Error('el token del negocio cambió mientras se generaban');
-        if ((fresco.opciones || []).some((x) => x.letra === c.letra)) { faltan = faltan.filter((l) => l !== c.letra); continue; }
-        await pdb.actualizar(n.id, { opciones: [...(fresco.opciones || []), { letra: c.letra, nombre: c.nombre, url: c.url }] });
-        const e2 = await edb.obtener(n.entrevista_id);
-        const p = e2?.brief?.marca?.propuestas;
-        if (p && p.token === n.token && !(p.opciones || []).some((x) => x.letra === c.letra)) {
-          await edb.guardar(e2.id, { brief: { ...e2.brief, marca: { ...e2.brief.marca, propuestas: { ...p, opciones: [...(p.opciones || []), { ...c.completa, url: c.url }], usados: [...(p.usados || []), c.tokenNuevo] } } } });
-        }
-        agregadas.push({ numero: (fresco.opciones || []).length + 1, letra: c.letra });
-        faltan = faltan.filter((l) => l !== c.letra);
+        if (!r.ok) { ultimos[c.letra] = (r.motivos || []).slice(0, 3); ultimaCandidata[c.letra] = c; continue; }
+        await agregar(c);
       }
     }
   }
+  if (mantenerSinFallasTecnicas && faltan.length) {
+    const { objetivas, FALLAS_TECNICAS } = deps.objetivas ? deps : await import('../generador/revision_visual.js');
+    for (const l of [...faltan]) {
+      const c = ultimaCandidata[l];
+      if (!c) continue;
+      const obj = await objetivas(c.url).catch(() => null);
+      const tecnicas = obj ? obj.problemas.filter((p) => FALLAS_TECNICAS.test(p)) : null;
+      if (tecnicas && !tecnicas.length) { console.log(`[aprobadas] ${n.folio} ${l}: se queda (sin fallas técnicas; la IA pide: ${(ultimos[l] || []).join('; ')})`); await agregar(c, true); }
+      else ultimos[l] = [...(ultimos[l] || []), ...(tecnicas || ['no se pudo medir'])].slice(0, 4);
+    }
+  }
   return { faltaban, agregadas, siguenFaltando: faltan.map((l) => ({ letra: l, motivos: ultimos[l] || ['no se pudo armar'] })) };
+}
+
+/** Completa a por lo menos las 4 aprobadas de restaurante a un negocio, una vez, marcada al final (16-dic-2026). */
+export async function completarAprobadasUnaVez({ clave, folio, mantenerSinFallasTecnicas = true } = {}) {
+  if (!pdb.activo()) return null;
+  if ((await pdb.q(`SELECT 1 FROM prospeccion.config WHERE clave = $1`, [clave])).rows.length) return null;
+  const n = await pdb.porFolio(folio);
+  if (!n) { console.error(`[completar] ${folio} no existe`); return null; }
+  let r = null;
+  try {
+    console.log(`[completar] ${folio} ${n.nombre}: tiene ${(n.opciones || []).map((o) => o.letra).join(',')} · ocultas ${JSON.stringify(n.ocultas || [])}`);
+    r = await completarAprobadas(n, { mantenerSinFallasTecnicas });
+    const fresco = await pdb.porId(n.id);
+    console.log(`[completar] ${folio} faltaban ${r.faltaban.join(',') || 'ninguna'} · agregadas ${r.agregadas.map((a) => `${a.numero}=${a.letra}${a.mantenida ? ' (mantenida)' : ''}`).join(', ') || 'ninguna'}${r.siguenFaltando.length ? ` · siguen sin pasar ${r.siguenFaltando.map((x) => `${x.letra} (${x.motivos.join('; ')})`).join(' | ')}` : ''} · lista final ${(fresco.opciones || []).map((o, k) => `${k + 1}=${o.letra}`).join(', ')}`);
+    if (r.agregadas.length) await (await import('./revision_auto.js')).revisarProspecto(fresco, { reusar: false }).catch((err) => console.error('[completar] revisar', err.message));
+    const final = await pdb.porId(n.id);
+    console.log(`[completar] ${folio} tras revisar: ocultas ${JSON.stringify(final.ocultas || [])} · visibles ${(final.opciones || []).length - (final.ocultas || []).length}`);
+  } catch (err) { console.error('[completar]', folio, err.message); }
+  await pdb.q(`INSERT INTO prospeccion.config (clave, valor) VALUES ($1, $2) ON CONFLICT DO NOTHING`, [clave, JSON.stringify(r ? { agregadas: r.agregadas, siguenFaltando: r.siguenFaltando } : null)]);
+  return r;
 }
 
 // Café Montejo: completar AJ y AK (14-dic-2026). La segunda vuelta de rehacer (repetida por un despliegue) dejó solo AG y AI.
