@@ -76,7 +76,7 @@ export function datosCantina(d) {
   const dir = d.direccion || [c.direccion?.calle || (typeof c.direccion === 'string' ? c.direccion : ''), c.direccion?.colonia, c.direccion?.ciudad].filter(Boolean).join(', ');
   const historia = String(t.sobre || brief.confianza?.historia_corta || '').trim();
   return {
-    letra: d.letra, nombre: d.nombre || brief.negocio?.nombre || '', logo: d.logoBarra || '',
+    letra: d.letra, nombre: d.nombre || brief.negocio?.nombre || '', logo: d.logoOscuro || d.logoBarra || '', // Cantina es de fondo negro: siempre la versión del logo para fondo oscuro.
     titular: t.titular || '', subtitulo: t.subtitulo || '', cta: t.cta || 'Pide por WhatsApp', visita: t.visita || 'Visítanos',
     destacados: t.destacados || 'Para compartir', historia, desde: anioDesde(historia), promo: d.promo || brief.oferta?.promocion_actual || '',
     grupos, productosF, reales, faq: (brief.faq || []).filter((x) => x?.pregunta && x?.respuesta).slice(0, 8),

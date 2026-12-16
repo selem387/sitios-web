@@ -37,3 +37,20 @@ test('antojo: portada y pie (carbón) usan el logo pensado para fondo oscuro; la
   const barra = html.match(/<header class="an-barra">[\s\S]*?<\/header>/)[0];
   assert.doesNotMatch(barra, /logo-placa sello/);
 });
+
+test('cantina: barra y pie (fondo negro) usan el logo pensado para fondo oscuro', async () => {
+  const { datosCantina } = await import('../src/generador/opciones/cantina/cantina.js');
+  const D = datosCantina({ letra: 'AJ', nombre: 'Mare', brief: { negocio: { nombre: 'Mare' } }, mat: { fotos: [] },
+    logoBarra: '<img class="logo" src="https://x/logo.png" alt="Mare">',
+    logoOscuro: '<span class="logo-placa sello"><img class="logo" src="https://x/logo.png" alt="Mare"></span>' });
+  assert.match(D.logo, /logo-placa sello/);
+});
+
+test('restaurantes: la plantilla le pasa a la opción el logo para fondo oscuro (camino de restaurantes, no solo el general)', async () => {
+  const { readFileSync } = await import('node:fs');
+  const src = readFileSync(new URL('../src/generador/restaurante/plantilla.js', import.meta.url), 'utf8');
+  const llamada = src.slice(src.indexOf('opG.paginaRestaurante('), src.indexOf('paginaFicha({'));
+  assert.match(llamada, /logoOscuro: mat\.logo\?\.url \? logoHTML\(mat\.logo, '#151311', '#FFFFFF'/);
+  // Y con ese fondo, un sello negro sale en placa clara.
+  assert.match(logoHTML(sello, '#151311', '#FFFFFF'), /background:#FFFFFF/);
+});

@@ -327,7 +327,9 @@ export async function paginasRestaurante({ brief, mat, textos, fijo, solo, cps, 
     // P (14-nov-2026): página propia hecha solo a partir de la referencia (generador/opciones/ficha/ficha.js), con el menú transcrito del cliente.
     const base0 = opG
       ? opG.paginaRestaurante({ ...d, mat, textos: { ...d.textos, sobre: textos.sobre }, menu: { categorias: cats, productos: prods, docs: d.menuDocs, administrado: Array.isArray(mat.productos_vivos) },
-        logoBarra: mat.logo?.url ? logoHTML(mat.logo, d.pal.bg, d.pal.fg, { alt: d.nombre }) : '' })
+        logoBarra: mat.logo?.url ? logoHTML(mat.logo, d.pal.bg, d.pal.fg, { alt: d.nombre }) : '',
+        // Versión del logo para fondos oscuros (16-dic-2026, Mare Que Burger: el sello negro no se veía en Cantina ni en el pie de Antojo).
+        logoOscuro: mat.logo?.url ? logoHTML(mat.logo, '#151311', '#FFFFFF', { alt: d.nombre }) : '' })
       : layout === 'ficha'
       ? paginaFicha({ letra, nombre: d.nombre, brief, mat, pal: d.pal, f: d.f, fuentesUrl: d.fuentesUrl, wa: d.wa, tel: d.tel, direccion: dir, redes: d.redes, testimonios: d.testimonios,
         logoBarra: mat.logo?.url ? logoHTML(mat.logo, d.pal.bg, d.pal.fg, { alt: d.nombre }) : '',
