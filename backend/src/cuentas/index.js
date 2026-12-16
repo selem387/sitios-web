@@ -33,18 +33,32 @@ export function pideCuenta(c) {
   return host === DOMINIO.slice(1) || host.endsWith(DOMINIO);
 }
 
-const leerCookie = (c) => {
+export const NOMBRE_COOKIE = COOKIE;
+export const DOMINIO_COOKIE = DOMINIO;
+export const leerCookie = (c) => {
   const m = new RegExp(`(?:^|;\\s*)${COOKIE}=([^;]+)`).exec(String(c.req.header('cookie') || ''));
   return m ? decodeURIComponent(m[1]) : '';
 };
 
 // Respuesta de cuentas por 30 s por cookie (no se le pregunta en cada mensaje).
 const cache = new Map();
+// Sesiones cerradas desde este servidor (botón Cerrar sesión): no valen aunque cuentas tarde en enterarse.
+const cerradas = new Map();
+const hashTok = (tok) => crypto.createHash('sha256').update(tok).digest('hex');
+/** Al cerrar sesión: se olvida lo guardado de esa cookie y queda marcada como cerrada (30 días, lo que dura la sesión). */
+export function olvidarSesion(tok) {
+  if (!tok) return;
+  const k = hashTok(tok);
+  cache.delete(k);
+  cerradas.set(k, Date.now() + 30 * 86400000);
+  if (cerradas.size > 5000) for (const [x, vence] of cerradas) if (vence < Date.now() || cerradas.size > 5000) cerradas.delete(x);
+}
 /** Cuenta de quien hace la petición → {id, ids, email, telefono, nombre, operador} o null. */
 export async function cuentaDe(c) {
   const tok = leerCookie(c);
   if (!tok) return null;
-  const k = crypto.createHash('sha256').update(tok).digest('hex');
+  const k = hashTok(tok);
+  if ((cerradas.get(k) || 0) > Date.now()) return null;
   const v = cache.get(k);
   if (v && Date.now() - v.t < 30000) return v.cuenta;
   let cuenta = null;

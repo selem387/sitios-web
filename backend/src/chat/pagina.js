@@ -1,3 +1,4 @@
+import { botonSalir } from '../cuentas/salir.js';
 // Página del chat web de prueba. Un solo archivo, sin dependencias externas salvo una fuente de Google.
 // opciones por dominio (tabla dominios_cliente, columna datos): {titulo, marca, descripcion}.
 const escHtml = (x) => String(x ?? '').replace(/[&<>"']/g, (ch) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[ch]));
@@ -19,7 +20,7 @@ header{position:sticky;top:0;z-index:2;background:rgba(255,255,255,.95);backdrop
 .info{min-width:0;border-left:1px solid var(--linea);padding-left:14px}
 .info h1{font-size:14px;font-weight:700;margin:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .info p{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-@media (max-width:560px){.marca b{font-size:16px}.marca svg{width:22px;height:22px}.quien{order:4;flex:1 1 100%;max-width:none;margin-left:0}header{flex-wrap:wrap;row-gap:6px}.info{order:3;flex:1 1 100%;border-left:0;padding-left:0}.info h1{display:none}}
+@media (max-width:560px){.marca b{font-size:16px}.marca svg{width:22px;height:22px}.quien{order:4;flex:1 1 0;min-width:0;max-width:none;margin-left:0}.salir{order:5}header{flex-wrap:wrap;row-gap:6px}.info{order:3;flex:1 1 100%;border-left:0;padding-left:0}.info h1{display:none}}
 .m{border-radius:12px;box-shadow:0 1px 2px rgba(26,29,35,.06)}
 .ari{border-top-left-radius:4px}.yo{border-top-right-radius:4px}
 button.prim{transition:transform .15s,box-shadow .15s}button.prim:hover:not(:disabled){transform:translateY(-1px);box-shadow:0 4px 10px rgba(56,94,148,.25)}
@@ -56,6 +57,7 @@ header h1{font-size:16px;margin:0;font-weight:600}header p{margin:0;font-size:13
 header button{margin-left:auto}
 .quien{margin-left:auto;font-size:13px;color:var(--suave);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:40vw;display:flex;align-items:center;gap:6px}.quien+button{margin-left:0}
 .quien::before{content:'';width:8px;height:8px;border-radius:50%;background:#2E9D5B;flex:none}
+.salir{margin:0;flex:none}.salir button{margin-left:0;border-radius:8px;font-weight:600;color:var(--suave);border:1px solid var(--linea);background:transparent;white-space:nowrap}.salir button:hover,.salir button:focus-visible{color:var(--peligro);border-color:var(--peligro)}
 main{flex:1;overflow-y:auto;padding:16px;display:flex;flex-direction:column;gap:8px;max-width:760px;width:100%;margin:0 auto}
 .m{max-width:85%;padding:10px 14px;border-radius:14px;line-height:1.45;white-space:pre-wrap;overflow-wrap:anywhere;box-shadow:0 1px 0 rgba(0,0,0,.04)}
 .ari{background:var(--ari);align-self:flex-start;border:1px solid var(--linea);border-top-left-radius:4px}
@@ -97,7 +99,7 @@ button:disabled{opacity:.5;cursor:default}
 svg{width:22px;height:22px}
 #lista{position:fixed;inset:0;background:rgba(0,0,0,.35);display:flex;justify-content:flex-end;z-index:5}
 #lista .caja{background:var(--panel);width:100%;max-width:380px;height:100%;display:flex;flex-direction:column;border-left:1px solid var(--linea)}
-#lista .cuenta{display:flex;flex-wrap:wrap;gap:6px 14px;align-items:center;padding:10px 16px;border-top:1px solid var(--linea);font-size:14px;color:var(--suave)}#lista .cuenta span{flex:1 1 100%}#lista .cuenta a{color:var(--acento);font-weight:600;text-decoration:none}
+#lista .cuenta{display:flex;flex-wrap:wrap;gap:6px 14px;align-items:center;padding:10px 16px;border-top:1px solid var(--linea);font-size:14px;color:var(--suave)}#lista .cuenta span{flex:1 1 100%}#lista .cuenta a,#lista .lsalir{color:var(--acento);font-weight:600;text-decoration:none}#lista .lsalir{background:none;border:0;padding:0;font:inherit;font-size:14px;cursor:pointer;min-height:0}
 #lista .cab{display:flex;align-items:center;gap:8px;padding:12px 16px;border-bottom:1px solid var(--linea)}#lista .cab h2{font-size:17px;margin:0;flex:1}
 #lista ul{list-style:none;margin:0;padding:8px;overflow-y:auto;flex:1}
 #lista li{display:flex;align-items:center;gap:4px}#lista li .abrir{flex:1;min-width:0;display:flex;flex-direction:column;align-items:flex-start;text-align:left;border-radius:12px;padding:12px;min-height:56px}
@@ -117,6 +119,7 @@ ${tw ? `  <a class="marca" href="/" aria-label="websites.timewins.ai">${RELOJ}<b
   <div><h1>${T}</h1><p><span id="cliente"></span><span id="estado">Tu página web en una conversación</span></p></div>`}
   <span class="quien" id="quien" hidden></span>
   <button class="sec" id="paginas" type="button" aria-haspopup="dialog">Mis páginas</button>
+  ${botonSalir({ clase: 'salir', oculto: true })}
 </header>
 <main id="chat" aria-live="polite"></main>
 <footer>
@@ -134,7 +137,7 @@ ${tw ? `  <a class="marca" href="/" aria-label="websites.timewins.ai">${RELOJ}<b
   <div class="caja">
     <div class="cab"><h2 id="lt">Mis páginas</h2><button type="button" id="cerrar" aria-label="Cerrar">✕</button></div>
     <ul id="lu"></ul>
-    <div class="cuenta" id="cuentaBox" hidden><span id="cuentaQuien"></span><a id="miCuenta">Mi cuenta</a><a id="operadoresLiga" href="/operadores" hidden>Operadores</a><a id="salirLiga">Salir</a></div>
+    <div class="cuenta" id="cuentaBox" hidden><span id="cuentaQuien"></span><a id="miCuenta">Mi cuenta</a><a id="operadoresLiga" href="/operadores" hidden>Operadores</a><button type="submit" form="salirF" id="salirLiga" class="lsalir">Cerrar sesión</button></div>
     <div class="pie"><button class="prim" type="button" id="nueva">+ Empezar otra página</button><button class="ver" type="button" id="verArch" hidden></button></div>
   </div>
 </div>
@@ -428,7 +431,7 @@ async function iniciar(){
     $('#cuentaBox').hidden = false;
     $('#cuentaQuien').textContent = 'Entraste como ' + (k.nombre || k.email || k.telefono || '');
     { const q = $('#quien'); q.textContent = k.email || k.telefono || k.nombre || ''; q.title = 'Entraste como ' + q.textContent; q.hidden = !q.textContent; }
-    $('#miCuenta').href = cuenta.perfil; $('#salirLiga').href = cuenta.salir;
+    $('#miCuenta').href = cuenta.perfil; $('#salirF').hidden = false;
     $('#operadoresLiga').hidden = k.operador !== 'general';
     $('#nueva').hidden = !cuenta.puede_crear;
     if (!k.operador && !(cuenta.paginas || []).includes(usuario)) {
