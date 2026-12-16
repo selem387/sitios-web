@@ -210,6 +210,7 @@ async function procesar(id) {
         .map((p) => ({ ...p, fotos: (porPost[p.clave] || []).slice(0, 6) }))
         .sort((a, b) => String(b.fecha || '').localeCompare(String(a.fecha || '')))
         .slice(0, 20),
+      destacadas: [...F.destacadasDe(postsIg, 'instagram'), ...F.destacadasDe(postsFb, 'facebook')].slice(0, 40),
       avisos,
     };
     const ok = Object.values(fuentes).some((f) => f.ok);

@@ -18,6 +18,10 @@ export const BOTON_MAS = 'Ver 3 diseños más';
 export const BOTON_VER = 'Ver diseño';
 export const CUERPO_CARRUSEL = 'Hola, {{1}} 👋 Soy {{2}}, de Intiviso. Le preparamos sin costo varios diseños de página web para su negocio con sus fotos de Google. Aquí van los 3 que más nos gustan; todos están en {{3}} y en cada tarjeta puede pedir 3 más. Si alguno le gusta, contésteme por aquí y le cuento cómo dejarlo publicado con su propio dominio. Si no le interesa, responda BAJA.';
 export const CUERPO_TARJETA = 'Diseño {{1}} de su nueva página web.';
+// Variante con calentamiento (16-dic-2026, Sebastián): un día antes la operadora comentó su publicación estrella y el
+// WhatsApp lo menciona. {{3}} es la referencia corta a esa publicación ("su foto del pan de elote en Instagram").
+export const PLANTILLA_CARRUSEL_COMENTARIO = 'propuesta_carrusel_comentario';
+export const CUERPO_CARRUSEL_COMENTARIO = 'Hola, {{1}} 👋 Soy {{2}}, de Intiviso. Ayer le dejamos un comentario en {{3}} y nos inspiró a prepararle sin costo varios diseños de página web para su negocio. Aquí van los 3 que más nos gustan; todos están en {{4}} y en cada tarjeta puede pedir 3 más. Si alguno le gusta, contésteme por aquí y le cuento cómo dejarlo publicado con su propio dominio. Si no le interesa, responda BAJA.';
 
 const dom = () => DOMINIOS()[0];
 const API = () => (process.env.YCLOUD_API_URL || 'https://api.ycloud.com/v2').replace(/\/$/, '');
@@ -26,7 +30,7 @@ const FROM = () => `+${String(process.env.YCLOUD_FROM || '525535753914').replace
 const IDIOMA = () => process.env.YCLOUD_IDIOMA || 'es_MX';
 
 /** Definición de la plantilla para Meta; `imagen` es una miniatura real de ejemplo (png público). */
-export function defCarrusel(imagen, { dominio = dom() } = {}) {
+export function defCarrusel(imagen, { dominio = dom(), comentario = false } = {}) {
   const tarjeta = {
     components: [
       { type: 'HEADER', format: 'IMAGE', example: { header_url: [imagen] } },
@@ -38,25 +42,29 @@ export function defCarrusel(imagen, { dominio = dom() } = {}) {
     ],
   };
   return {
-    nombre: PLANTILLA_CARRUSEL_NOMBRE, categoria: 'MARKETING',
+    nombre: comentario ? PLANTILLA_CARRUSEL_COMENTARIO : PLANTILLA_CARRUSEL_NOMBRE, categoria: 'MARKETING',
     componentes: [
-      { type: 'BODY', text: CUERPO_CARRUSEL, example: { body_text: [['Taquería Los Arcos', 'Jessica', `https://${dominio}/p/ab12cd`]] } },
+      comentario
+        ? { type: 'BODY', text: CUERPO_CARRUSEL_COMENTARIO, example: { body_text: [['Taquería Los Arcos', 'Jessica', 'su foto de los tacos de cochinita en Instagram', `https://${dominio}/p/ab12cd`]] } }
+        : { type: 'BODY', text: CUERPO_CARRUSEL, example: { body_text: [['Taquería Los Arcos', 'Jessica', `https://${dominio}/p/ab12cd`]] } },
       { type: 'CAROUSEL', cards: Array.from({ length: POR_CARRUSEL }, () => tarjeta) },
     ],
   };
 }
 
 /** Texto que se guarda en la plática (lo que el negocio lee arriba de las tarjetas). */
-export const textoCarrusel = (v) => CUERPO_CARRUSEL.replace('{{1}}', v.negocio).replace('{{2}}', v.operadora).replace('{{3}}', v.liga);
+export const textoCarrusel = (v) => (v.referencia
+  ? CUERPO_CARRUSEL_COMENTARIO.replace('{{1}}', v.negocio).replace('{{2}}', v.operadora).replace('{{3}}', v.referencia).replace('{{4}}', v.liga)
+  : CUERPO_CARRUSEL.replace('{{1}}', v.negocio).replace('{{2}}', v.operadora).replace('{{3}}', v.liga));
 
 /** Cuerpo para YCloud /whatsapp/messages/sendDirectly. tarjetas: [{numero, ruta: 'folio/i', imagen}] */
-export function cuerpoCarrusel(destino, { negocio, operadora, liga, folio, tarjetas }) {
+export function cuerpoCarrusel(destino, { negocio, operadora, liga, folio, tarjetas, referencia = null }) {
   return {
     from: FROM(), to: `+${String(destino).replace(/\D/g, '')}`, type: 'template', externalId: `cr-${crypto.randomUUID()}`,
     template: {
-      name: PLANTILLA_CARRUSEL_NOMBRE, language: { code: IDIOMA() },
+      name: referencia ? PLANTILLA_CARRUSEL_COMENTARIO : PLANTILLA_CARRUSEL_NOMBRE, language: { code: IDIOMA() },
       components: [
-        { type: 'body', parameters: [negocio, operadora, liga].map((text) => ({ type: 'text', text: String(text) })) },
+        { type: 'body', parameters: (referencia ? [negocio, operadora, referencia, liga] : [negocio, operadora, liga]).map((text) => ({ type: 'text', text: String(text) })) },
         { type: 'carousel', cards: tarjetas.map((t, k) => ({ card_index: k, components: [
           { type: 'header', parameters: [{ type: 'image', image: { link: t.imagen } }] },
           { type: 'body', parameters: [{ type: 'text', text: String(t.numero) }] },
@@ -124,14 +132,22 @@ export async function migrarCarrusel() {
 }
 
 /** Crea la plantilla en YCloud si no existe (usa la miniatura de una propuesta real como ejemplo para Meta). */
-export async function configurarCarrusel({ fetchFn } = {}) {
+export async function configurarCarrusel({ fetchFn, comentario = false } = {}) {
   const Y = await import('./ycloud_config.js');
-  const e = await Y.refrescarPlantillaExtra(PLANTILLA_CARRUSEL_NOMBRE, { fetchFn, forzar: true });
-  if (e.estado && e.estado !== 'NO_EXISTE' && !e.estado.startsWith('ERROR')) return { ok: true, ya: true, nombre: PLANTILLA_CARRUSEL_NOMBRE, estado: e.estado, motivo: e.motivo || null };
+  const nombre = comentario ? PLANTILLA_CARRUSEL_COMENTARIO : PLANTILLA_CARRUSEL_NOMBRE;
+  const e = await Y.refrescarPlantillaExtra(nombre, { fetchFn, forzar: true });
+  if (e.estado && e.estado !== 'NO_EXISTE' && !e.estado.startsWith('ERROR')) return { ok: true, ya: true, nombre, estado: e.estado, motivo: e.motivo || null };
   const n = (await pdb.q(`SELECT * FROM prospeccion.negocios WHERE token IS NOT NULL AND jsonb_array_length(coalesce(opciones, '[]'::jsonb)) > 0 AND NOT baja ORDER BY resenas DESC NULLS LAST LIMIT 1`)).rows[0];
   const imagen = n ? await miniatura(n, visibles(n)[0]?.i || 1) : null;
-  if (!imagen) return { ok: false, nombre: PLANTILLA_CARRUSEL_NOMBRE, error: 'no se pudo tomar la miniatura de ejemplo' };
-  return Y.configurarPlantillaExtra(defCarrusel(imagen), { fetchFn });
+  if (!imagen) return { ok: false, nombre, error: 'no se pudo tomar la miniatura de ejemplo' };
+  return Y.configurarPlantillaExtra(defCarrusel(imagen, { comentario }), { fetchFn });
+}
+
+/** ¿Meta ya aprobó la variante que menciona el comentario? Sin aprobar, el carrusel sale con la plantilla de siempre. */
+export async function comentarioAprobado() {
+  if (!KEY()) return false;
+  const Y = await import('./ycloud_config.js');
+  return (await Y.refrescarPlantillaExtra(PLANTILLA_CARRUSEL_COMENTARIO).catch(() => ({}))).estado === 'APPROVED';
 }
 
 /** ¿Se puede mandar? Interruptor de Sebastián + plantilla aprobada por Meta + llave de YCloud. → {listo, motivo} */
@@ -148,7 +164,7 @@ export async function estadoCarrusel() {
  * La operadora manda el carrusel (botón de Telegram, chat de revisión o /arranque). Una sola vez por negocio.
  * deps: { estado, enviar(cuerpo), miniatura(n,i), operadora(n) } para las pruebas.
  */
-export async function enviarCarrusel(n, { correo = null, nombre = null, deps = {} } = {}) {
+export async function enviarCarrusel(n, { correo = null, nombre = null, referencia = null, deps = {} } = {}) {
   const est = await (deps.estado || estadoCarrusel)();
   if (!est.listo) return { ok: false, motivo: est.motivo };
   const A = await import('./arranque.js');
@@ -163,7 +179,9 @@ export async function enviarCarrusel(n, { correo = null, nombre = null, deps = {
   const imagenes = await Promise.all(tanda.map((o) => (deps.miniatura || miniatura)(n, o.i)));
   if (imagenes.some((x) => !x)) return { ok: false, motivo: 'no se pudieron tomar las miniaturas de los diseños; intenta otra vez' };
   const operadora = nombre || O.nombreOperadora(correo || n.operadora || O.CORREO_OPERADORA());
-  const v = { negocio: n.nombre, operadora, liga: `https://${dom()}/p/${n.folio}`, folio: n.folio,
+  // La mención del comentario solo si Meta ya aprobó esa variante.
+  const ref = referencia && (await (deps.comentarioAprobado || comentarioAprobado)().catch(() => false)) ? String(referencia).slice(0, 80) : null;
+  const v = { negocio: n.nombre, operadora, liga: `https://${dom()}/p/${n.folio}`, folio: n.folio, referencia: ref,
     tarjetas: tanda.map((o, k) => ({ numero: k + 1, ruta: `${n.folio}/${o.i}`, imagen: imagenes[k] })) };
   const texto = textoCarrusel(v);
   // Apartado: si ya hay un primer WhatsApp (a mano, plantilla o carrusel), no se manda otro.
