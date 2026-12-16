@@ -24,6 +24,7 @@
 import { esc } from '../../kit/utiles.js';
 import { enlacesRedes } from '../../iconos_redes.js';
 import { li as liMenu } from '../../kit/menu_foto.js';
+import { fotosParejas, columnasParejas } from '../../kit/filas_parejas.js';
 
 export const PAR_AJ = { titulos: 'Big Shoulders Display', cuerpo: 'Montserrat', ui: 'Montserrat', estilo: 'moderno' };
 export const URL_FUENTES_AJ = 'https://fonts.googleapis.com/css2?family=Big+Shoulders+Display:wght@700;800;900&family=Montserrat:ital,wght@0,400;0,500;0,700;1,600&family=Rye&family=Yellowtail&display=swap';
@@ -128,13 +129,8 @@ function placa(nombre, ciudad, cls = '') {
 }
 
 /** Fotos del mosaico "Recién salido de la cocina": sin recortes, en un número que llena todas las filas. */
-export function fotosMosaico(fotos) {
-  const f = (fotos || []).filter((x) => x?.url && !x.recortado);
-  const n = f.length >= 12 ? 12 : f.length >= 8 ? 8 : f.length >= 6 ? 6 : f.length >= 4 ? 4 : f.length >= 2 ? 2 : f.length;
-  return f.slice(0, n);
-}
-/** Columnas del mosaico en computadora para ese número de fotos (en celular siempre 2, o 1 si hay una). */
-export const columnasMosaico = (n) => (n >= 8 ? 4 : n === 6 ? 3 : n >= 2 ? 2 : n);
+export const fotosMosaico = (fotos) => fotosParejas(fotos);
+export const columnasMosaico = columnasParejas;
 
 /** Página completa. */
 export function paginaCantina(d) {

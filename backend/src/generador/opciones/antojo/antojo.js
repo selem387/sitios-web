@@ -26,6 +26,7 @@
 import { esc } from '../../kit/utiles.js';
 import { enlacesRedes } from '../../iconos_redes.js';
 import { li as liMenu } from '../../kit/menu_foto.js';
+import { fotosParejas, columnasParejas } from '../../kit/filas_parejas.js';
 
 export const PAR_AK = { titulos: 'Montserrat', cuerpo: 'Montserrat', ui: 'Montserrat', estilo: 'moderno' };
 export const URL_FUENTES_AK = 'https://fonts.googleapis.com/css2?family=Oswald:wght@300;600;700&family=Montserrat:ital,wght@0,300;0,400;0,600;0,700;0,800;0,900;1,400&family=Kaushan+Script&display=swap';
@@ -70,9 +71,12 @@ export function datosAntojo(d) {
   if (!grupos.length && prods.length) grupos = [{ nombre: 'Lo más pedido', items: prods.slice(0, MAX_ITEMS).map((p) => ({ nombre: p.nombre, precio: p.precio, descripcion: p.descripcion })) }];
   const reales = (d.fotosSl?.length ? d.fotosSl : [mat.hero, ...(mat.local || []), ...(mat.trabajos || []), ...(mat.fotos || []).filter((x) => !x.sin_fondo && x.tipo !== 'foto_producto')])
     .filter((x, i, a) => x?.url && a.findIndex((y) => y?.url === x.url) === i);
+  const k0 = (s) => String(s || '').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/\s+/g, ' ').trim();
   const productosF = (prods.length || d.menu?.administrado ? prods.map((p) => ({ url: p.img, alt: p.nombre, nombre: p.nombre, recortado: p.recortado, precio: p.precio, descripcion: p.descripcion }))
     : (mat.fotos || []).filter((x) => x.tipo === 'foto_producto').map((x) => ({ url: x.url, alt: x.nombre || x.alt, nombre: x.nombre, recortado: x.sin_fondo })))
-    .filter((x, i, a) => x.url && a.findIndex((y) => y.url === x.url) === i && !reales.some((r) => r.url === x.url));
+    .filter((x, i, a) => x.url && a.findIndex((y) => y.url === x.url) === i && !reales.some((r) => r.url === x.url))
+    // Un platillo con el mismo nombre sale una sola vez (16-dic-2026: Santa Albahaca mostraba dos tarjetas iguales).
+    .filter((x, i, a) => !k0(x.nombre) || a.findIndex((y) => k0(y.nombre) === k0(x.nombre)) === i);
   // A cada foto de producto le toca el precio y la descripción de su platillo en la carta (por nombre).
   const k = (s) => String(s || '').toLowerCase().trim();
   const todos = grupos.flatMap((g) => g.items);
@@ -116,10 +120,12 @@ export function paginaAntojo(d) {
   const fotoIntro = resto.shift() || reales.shift();
   const fotoCausa = reales.shift() || resto.shift();
   const fotoCarta = resto.shift() || reales.shift();
-  const tarjetas = resto.splice(0, 6);
+  // Tarjetas: 6 (3 columnas en computadora), 4 o 2 (2 columnas): filas siempre llenas, también en celular.
+  const tarjetas = resto.splice(0, resto.length >= 6 ? 6 : resto.length >= 4 ? 4 : resto.length >= 2 ? 2 : resto.length);
   const fotoResena = D.testimonios.length ? (reales.shift() || resto.shift()) : null;
   const fotoVisita = reales.shift() || resto.shift();
-  const galeria = [...reales, ...resto];
+  // Galería: solo fotos completas y en un número que llena las filas (sin huecos ni recortes sin fondo).
+  const galeria = fotosParejas([...reales, ...resto]);
   const T = titularAntojo(D.titular);
   const parrafos = D.historia.split(/\n\s*\n|\n/).map((x) => x.trim()).filter(Boolean);
   const frases = (D.info.length >= 2 ? D.info : D.subtitulo.split(/(?<=[.!?])\s+/)).map((x) => x.trim()).filter(Boolean).slice(0, 3);
@@ -145,14 +151,14 @@ export function paginaAntojo(d) {
   const rango = (g) => { const ns = g.items.map((x) => precioGrande(x.precio)).filter(Boolean).map((x) => Number(x.n.replace(',', '.'))); if (!ns.length) return ''; const mn = Math.min(...ns), mx = Math.max(...ns); return mn === mx ? `$${mn}` : `$${mn}–${mx}`; };
   const carta = D.grupos.length ? `<section class="an-sec an-carta"${estrellas.length ? '' : ' id="menu"'}><h2 class="an-h2">${esc(D.categorias)}</h2><div class="an-carta-in${fotoCarta ? '' : ' sin-foto'}">${fotoCarta ? `<figure class="an-punteada">${img(fotoCarta)}</figure>` : ''}<div class="an-bloques">${D.grupos.map((g) => `<div class="an-bloque"><h3><span>${esc(g.nombre)}</span><em>${esc(rango(g))}</em></h3><ul>${g.items.map((it) => liMenu(it, `<span>${esc(it.nombre)}</span>${it.precio ? `<small>${esc(it.precio)}</small>` : ''}`)).join('')}</ul></div>`).join('')}</div></div>${D.docs.length ? `<p class="an-docs">${D.docs.map((u, k) => `<a class="an-pil-p" href="${esc(u)}" target="_blank" rel="noopener">${D.docs.length > 1 ? `Menú ${k + 1} (PDF)` : 'Descarga el menú (PDF)'} <span aria-hidden="true">↓</span></a>`).join('')}</p>` : ''}</section>` : '';
 
-  const salsas = tarjetas.length ? `<section class="an-sec an-salsas"><h2 class="an-h2">(Casi) famosos en ${esc(D.ciudad || 'la ciudad')}.</h2><p class="an-lead">Lo que más se pide en la barra, para acompañar o para llevar.</p><div class="an-tarjetas">${tarjetas.map((x) => `<article class="an-tarjeta"><figure class="an-circ an-circ-ch">${img(x)}</figure><h3>${esc(x.nombre || '')}</h3>${x.descripcion ? `<p>${esc(x.descripcion)}</p>` : ''}${x.precio ? `<small>${esc(x.precio)}</small>` : ''}</article>`).join('')}</div></section>` : '';
+  const salsas = tarjetas.length ? `<section class="an-sec an-salsas"><h2 class="an-h2">(Casi) famosos en ${esc(D.ciudad || 'la ciudad')}.</h2><p class="an-lead">Lo que más se pide en la barra, para acompañar o para llevar.</p><div class="an-tarjetas n${tarjetas.length}">${tarjetas.map((x) => `<article class="an-tarjeta"><figure class="an-circ an-circ-ch">${img(x)}</figure><h3>${esc(x.nombre || '')}</h3>${x.descripcion ? `<p>${esc(x.descripcion)}</p>` : ''}${x.precio ? `<small>${esc(x.precio)}</small>` : ''}</article>`).join('')}</div></section>` : '';
 
   const resenas = D.testimonios.length ? `<section class="an-banda an-resenas" id="resenas">${PINCEL('arriba')}<div class="an-res-in"><h2 class="an-h2">Reseñas</h2><p class="an-lead">Lo que dicen quienes ya vinieron. No nos creas a nosotros: créeles a ellos.</p><div class="an-res-cuerpo${fotoResena ? '' : ' sin-foto'}"><div class="an-citas"><span class="an-comillas" aria-hidden="true">“</span>${D.testimonios.slice(0, 6).map((x, k) => `<blockquote class="an-cita${k ? '' : ' on'}"><p class="an-est" aria-label="Cinco estrellas">${ESTRELLA.repeat(5)}</p><p>${esc(x.texto)}</p><cite>${esc(x.nombre || 'Cliente')}</cite></blockquote>`).join('')}${D.testimonios.length > 1 ? `<p class="an-puntos" aria-hidden="true">${D.testimonios.slice(0, 6).map((_, k) => `<span class="${k ? '' : 'on'}"></span>`).join('')}</p>` : ''}</div>${fotoResena ? `<figure class="an-rfoto">${img(fotoResena)}</figure>` : ''}</div></div>${PINCEL('abajo-h')}</section>` : '';
 
   const mapaUrl = D.direccion ? `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(`${D.nombre} ${D.direccion}`)}` : '';
   const visita = `<section class="an-sec an-visita" id="contacto"><div class="an-vis-in${fotoVisita ? '' : ' sin-foto'}">${fotoVisita ? `<figure class="an-vfoto">${img(fotoVisita)}</figure>` : ''}<div class="an-vtxt"><p class="an-pre-g">Date una vuelta a</p><h2 class="an-enorme">${esc(D.nombre)}</h2><p class="an-pre-g">y prueba la carta completa.</p>${D.direccion ? `<p class="an-vd"><b>Dónde</b>${esc(D.direccion)}</p>` : ''}${horas.length ? `<p class="an-vd"><b>Horario</b>${horas.map(esc).join('<br>')}</p>` : ''}${D.tel ? `<p class="an-vd"><b>WhatsApp</b><a${wa}>${esc(D.tel)}</a></p>` : ''}${D.email ? `<p class="an-vd"><b>Correo</b><a href="mailto:${esc(D.email)}">${esc(D.email)}</a></p>` : ''}<p class="an-vbtn"><a class="an-pil-p"${wa}>${esc(D.cta)} <span aria-hidden="true">→</span></a>${mapaUrl ? `<a class="como-llegar" href="${esc(mapaUrl)}" target="_blank" rel="noopener">Cómo llegar <span aria-hidden="true">→</span></a>` : ''}</p></div></div>${D.direccion ? `<div class="an-mapa"><div class="mapa"><iframe title="Mapa: cómo llegar a ${esc(D.nombre)}" src="https://www.google.com/maps?q=${encodeURIComponent(`${D.nombre}, ${D.direccion}`)}&amp;output=embed" loading="lazy" referrerpolicy="no-referrer-when-downgrade"></iframe></div></div>` : ''}</section>`;
 
-  const fotos = galeria.length ? `<section class="an-sec an-galeria" aria-label="Fotos de ${esc(D.nombre)}"><div class="an-gal n${Math.min(galeria.length, 4)}">${galeria.map((x) => `<figure>${img(x)}</figure>`).join('')}</div></section>` : '';
+  const fotos = galeria.length ? `<section class="an-sec an-galeria" aria-label="Fotos de ${esc(D.nombre)}"><div class="an-gal n${columnasParejas(galeria.length)}">${galeria.map((x) => `<figure>${img(x)}</figure>`).join('')}</div></section>` : '';
 
   const pie = `<footer class="an-pie"><span class="an-agua" aria-hidden="true">${esc(D.nombre)}</span><nav class="an-pnav" aria-label="Pie">${nav}</nav><span class="an-pmarca">${D.logo ? `<span class="an-logo">${D.logo}</span>` : sello(D.nombre)}</span><div class="an-pder">${D.redes.length ? `<p class="an-rs">${enlacesRedes(D.redes)}</p>` : ''}<p class="an-hash">#${esc(D.nombre.replace(/[^\p{L}\p{N}]/gu, ''))}</p></div><p class="an-copy">© ${new Date().getFullYear()} ${esc(D.nombre)} · Propuesta ${esc(D.letra)}: Antojo</p></footer>`;
 
@@ -276,7 +282,7 @@ a:focus-visible{outline:2px solid var(--rojo);outline-offset:3px}
 .an-pil-p span,.an-visita .como-llegar span{color:var(--rojo)}
 .an-pil-p:hover,.an-visita .como-llegar:hover{border-color:var(--rojo)}
 /* tarjetas */
-.an-tarjetas{display:grid;grid-template-columns:repeat(3,minmax(0,220px));justify-content:center;gap:12px}
+.an-tarjetas{display:grid;grid-template-columns:repeat(3,minmax(0,220px));justify-content:center;gap:12px}.an-tarjetas.n1{grid-template-columns:minmax(0,220px)}.an-tarjetas.n2,.an-tarjetas.n4{grid-template-columns:repeat(2,minmax(0,220px))}
 .an-tarjeta{background:#F7F7F5;border-radius:16px;padding:36px 18px 28px;text-align:center;display:grid;justify-items:center;gap:6px;align-content:start}
 .an-circ-ch{width:min(62%,130px);margin:0 0 18px}.an-circ-ch::before{inset:-12px;border-width:1.5px}
 .an-tarjeta h3{font-weight:800;font-size:13px;letter-spacing:.06em;text-transform:uppercase;margin-top:12px}
@@ -347,12 +353,12 @@ a:focus-visible{outline:2px solid var(--rojo);outline-offset:3px}
   .an-carta-in{grid-template-columns:1fr}
   .an-punteada{max-width:300px;margin:16px auto}
   .an-bloque ul{columns:1}
-  .an-tarjetas{grid-template-columns:repeat(2,minmax(0,1fr))}
+  .an-tarjetas,.an-tarjetas.n2,.an-tarjetas.n4{grid-template-columns:repeat(2,minmax(0,1fr))}.an-tarjetas.n1{grid-template-columns:minmax(0,260px)}
   .an-res-cuerpo{grid-template-columns:1fr}
   .an-citas{padding-left:20px}
   .an-rfoto{margin:0 -16px 0 0}
   .an-vis-in{grid-template-columns:1fr}
-  .an-gal{grid-template-columns:repeat(2,minmax(0,1fr))}
+  .an-gal,.an-gal.n2,.an-gal.n3{grid-template-columns:repeat(2,minmax(0,1fr))}.an-gal.n1{grid-template-columns:minmax(0,1fr)}
   .an-pie{grid-template-columns:1fr;justify-items:center;text-align:center;padding-top:80px}
   .an-pnav{justify-items:center}
   .an-pder{justify-self:center;justify-items:center}
