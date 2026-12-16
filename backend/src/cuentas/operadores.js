@@ -3,6 +3,7 @@
 // websites le tocan a cada operador (tabla operador_paginas). Las que un operador crea ya son suyas (cuentas_paginas).
 import * as db from '../entrevista/db.js';
 import { HttpError } from '../util.js';
+import { botonSalir } from './salir.js';
 import { cuentaDe, pideCuenta, loginUrl, interno, migrarCuentas } from './index.js';
 
 async function general(c) {
@@ -64,9 +65,10 @@ button.x{background:transparent;border:1px solid var(--linea);color:var(--tinta)
 .pg{display:grid;grid-template-columns:repeat(auto-fill,minmax(240px,1fr));gap:6px;margin-top:12px;max-height:420px;overflow:auto}
 .pg label{display:flex;gap:10px;align-items:center;font-size:14px;padding:8px 10px;border:1px solid var(--linea);border-radius:8px;cursor:pointer}
 .pg input{width:18px;height:18px;flex:none;margin:0;accent-color:var(--acento);cursor:pointer}
+.arriba{display:flex;justify-content:space-between;align-items:center;gap:12px;margin:0 0 8px}.salir{margin:0}.salir button{background:transparent;border:1px solid var(--linea);color:var(--tinta)}.salir button:hover,.salir button:focus-visible{border-color:#9B2C2C;color:#9B2C2C}
 .f{display:flex;gap:8px;flex-wrap:wrap;align-items:center}#m{min-height:20px;font-size:14px}.mal{color:#9B2C2C}.ok{color:var(--acento)}
 </style></head><body><main>
-<p><a href="/">← Volver a mis páginas</a></p><h1>Operadores</h1>
+<div class="arriba"><a href="/">← Volver a mis páginas</a>${botonSalir({ clase: 'salir' })}</div><h1>Operadores</h1>
 <p class="s">La lista de operadores es la misma del publicador. Aquí eliges qué páginas de websites maneja cada uno; las que crean ya son suyas. El general ve todas. Los cambios valen al momento.</p>
 <div class="c"><h2>Nombrar operador</h2><form class="f" id="fa"><input id="ne" type="email" placeholder="correo@ejemplo.com" required><button>Agregar</button></form></div>
 <div id="lista"></div>

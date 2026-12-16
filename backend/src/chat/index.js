@@ -366,7 +366,7 @@ export function registerChatRoutes(app, wrap) {
     return {
       cuenta: { nombre: cuenta.nombre, email: cuenta.email, telefono: cuenta.telefono, operador: cuenta.operador },
       puede_crear: await puedeCrear(cuenta), paginas: await paginasDe(cuenta),
-      perfil: `${CUENTAS_URL}/perfil?volver=${encodeURIComponent(`https://${host}/`)}`, salir: `${CUENTAS_URL}/salir`, renovar: `${CUENTAS_URL}/v1/renovar`,
+      perfil: `${CUENTAS_URL}/perfil?volver=${encodeURIComponent(`https://${host}/`)}`, salir: '/salir', renovar: `${CUENTAS_URL}/v1/renovar`,
     };
   }));
   // Primera vez que entra: las páginas que ya tenía en este navegador pasan a su cuenta.

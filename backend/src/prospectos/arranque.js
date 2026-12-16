@@ -8,6 +8,7 @@ import * as pdb from './db.js';
 import { DOMINIOS } from './correos.js';
 import { ocultas } from './rutas.js';
 import { PRECIO_HOY, PRECIO_DESPUES, vencimientoOferta } from './vendedora.js';
+import { botonSalir } from '../cuentas/salir.js';
 
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const peso = (x) => `$${Number(x).toLocaleString('es-MX')}`;
@@ -263,7 +264,7 @@ export async function pasadaTandas({ ahora = new Date() } = {}) {
 /* ---------------- Página ---------------- */
 
 const CSS = `*{box-sizing:border-box;margin:0}body{background:#F6F1E8;color:#2A2420;font-family:system-ui,-apple-system,sans-serif;line-height:1.45}
-.w{max-width:760px;margin:0 auto;padding:18px 14px 60px}h1{font-size:26px;line-height:1.15}h2{font-size:19px;margin:26px 0 10px}.mut{color:#6B5E52;font-size:14px}
+.w{max-width:760px;margin:0 auto;padding:18px 14px 60px}.arriba{display:flex;justify-content:flex-end;margin-bottom:8px}.salir button{min-height:40px;padding:8px 16px;border-radius:999px;font:600 14px system-ui,-apple-system,sans-serif;background:#fff;color:#2A2420;border:1px solid #DDD2C2;cursor:pointer}.salir button:hover,.salir button:focus-visible{border-color:#9B2C2C;color:#9B2C2C}h1{font-size:26px;line-height:1.15}h2{font-size:19px;margin:26px 0 10px}.mut{color:#6B5E52;font-size:14px}
 .card{background:#fff;border:1px solid #E5DACB;border-radius:16px;padding:14px;margin-top:12px}.top{display:flex;justify-content:space-between;gap:10px;align-items:flex-start}
 .btn{display:inline-flex;align-items:center;justify-content:center;min-height:44px;padding:10px 16px;border-radius:999px;font-weight:700;text-decoration:none;border:0;cursor:pointer;font-size:15px}
 .wa{background:#1F7A4D;color:#fff}.sec{background:#fff;color:#2A2420;border:1px solid #DDD2C2}.acc{display:flex;gap:8px;flex-wrap:wrap;margin-top:10px}.acc .btn{flex:1 1 150px}
@@ -303,7 +304,7 @@ export function paginaArranque({ lista, emb, quien, general, tandas, plantilla, 
 <label>Por tanda<br><input name="tamano" type="number" min="1" max="50" value="${tandas.tamano}"></label><label>Cada (horas)<br><input name="cada_horas" type="number" min="1" max="24" value="${tandas.cada_horas}"></label><label>Máximo al día<br><input name="tope_dia" type="number" min="1" max="200" value="${tandas.tope_dia}"></label>
 <button class="btn ${tandas.encendido ? 'sec' : 'wa'}" name="encendido" value="${tandas.encendido ? '0' : '1'}">${tandas.encendido ? 'Apagar tandas' : 'Encender tandas'}</button><button class="btn sec" name="encendido" value="${tandas.encendido ? '1' : '0'}">Guardar números</button></form></div>` : '';
   return `<!doctype html><html lang="es"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="robots" content="noindex,nofollow"><title>Arranque de ventas</title><style>${CSS}</style></head><body><div class="w">
-<h1>Arranque de ventas de páginas</h1><p class="mut" style="margin-top:6px">Los ${lista.length} prospectos más prometedores, con su mensaje listo. ${carrusel ? 'Cada botón manda por WhatsApp, desde el número de Intiviso, el carrusel con los 3 diseños mejor calificados y el botón para ver 3 más.' : 'Cada botón abre WhatsApp con el mensaje escrito: solo toca enviar.'}</p>${aviso ? `<div class="nota">${esc(aviso)}</div>` : ''}
+<div class="arriba">${botonSalir({ clase: 'salir' })}</div><h1>Arranque de ventas de páginas</h1><p class="mut" style="margin-top:6px">Los ${lista.length} prospectos más prometedores, con su mensaje listo. ${carrusel ? 'Cada botón manda por WhatsApp, desde el número de Intiviso, el carrusel con los 3 diseños mejor calificados y el botón para ver 3 más.' : 'Cada botón abre WhatsApp con el mensaje escrito: solo toca enviar.'}</p>${aviso ? `<div class="nota">${esc(aviso)}</div>` : ''}
 <div class="nota">Todas pasaron la revisión automática. Mándalos desde el WhatsApp Business de Intiviso (${numeroIntiviso()}): así Ari contesta y las respuestas se miden solas. Ve de 10 en 10 y espera a ver respuestas antes de seguir. El precio de ${peso(PRECIO_HOY)} vale ${hastaTexto()} desde que marcas el envío.</div>
 <form method="get" style="margin-top:12px" class="mut"><label>Firmar como <input name="firma" value="${esc(quien)}"></label> <button class="btn sec" style="min-height:36px;padding:6px 12px">Cambiar</button></form>
 <h2>Embudo</h2><div class="kpi">${kpis}</div><p class="mut" style="margin-top:6px">A mano: ${emb.a_mano.enviadas} enviadas · ${emb.a_mano.abrieron} abrieron · ${emb.a_mano.respondieron} respondieron · ${emb.a_mano.pagaron} pagaron. Hoy: ${emb.hoy.enviadas} enviadas.</p>

@@ -29,6 +29,7 @@ import { registerProspectosRoutes } from './prospectos/rutas.js';
 import { registerSenalesRoutes } from './senales/rutas.js';
 import { middlewareDominios } from './generador/dominios.js';
 import { middlewareFavicon } from './chat/favicon_websites.js';
+import { registrarSalir, middlewareSinCache } from './cuentas/salir.js';
 import { invokeFunction } from './functions.js';
 import { attachRealtime } from './realtime.js';
 import { scheduleAll } from './automations.js';
@@ -55,6 +56,8 @@ app.use('*', async (c, next) => {
 });
 // Ícono de websites.timewins.ai en todas sus rutas (va dentro del ETag para que el ETag cuente el HTML final).
 app.use('*', middlewareFavicon());
+// Con sesión de timewins.ai, páginas y datos sin caché (cerrar sesión + Atrás no muestra nada privado).
+app.use('*', middlewareSinCache());
 app.use('*', cors({
   origin: (origin) => origin || '*',
   credentials: true,
@@ -154,6 +157,7 @@ registerHostedRoutes(app, ctx, resolveTenant);
 registerAdminRoutes(app, wrap);
 registerEntrevistaRoutes(app, wrap);
 registerGeneradorRoutes(app, wrap);
+registrarSalir(app);
 registerChatRoutes(app, wrap);
 registerOperadoresRoutes(app, wrap);
 registerTelegramRoutes(app);
