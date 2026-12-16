@@ -21,7 +21,7 @@
 // Los tamaños de letra pasan por el piso de 20 px (conPisoTexto); la placa del nombre usa "font:" porque es un logo.
 // Técnica: CSS nativo (grid con encimados, details/summary para las preguntas). Un script corto cambia las categorías
 // del menú y oscurece la barra al bajar. Sin librerías; con "reducir movimiento" no hay desplazamiento suave.
-import { esc } from '../../kit/utiles.js';
+import { esc, noEsPlatillo } from '../../kit/utiles.js';
 import { enlacesRedes } from '../../iconos_redes.js';
 import { li as liMenu } from '../../kit/menu_foto.js';
 import { fotosParejas, columnasParejas } from '../../kit/filas_parejas.js';
@@ -122,6 +122,18 @@ export function paginaCantina(d) {
   // 16-dic-2026 (AJ de Santa Albahaca): el mosaico en columnas dejaba la última fila con una sola foto y dos huecos, y
   // los recortes sin fondo de los productos se veían mal cortados. Ahora va en cuadrícula pareja, solo con fotos
   // completas y en un número que llena todas las filas en computadora (4, 3 o 2 columnas) y en celular (2).
+  // 16-dic-2026 (AJ de Mare Que Burger): las bolsas de entrega salían en "Recién salido de la cocina". Una foto de
+  // producto que no es platillo (bolsas, empaques, logos…) no va en "Lo más pedido" ni en el mosaico de cocina: se
+  // cambia por un platillo de "Quiénes somos". Las fotos del local no se tocan.
+  const empaques = new Set(D.productosF.filter(noEsPlatillo).map((x) => x.url));
+  for (const g of [pinta, cola]) {
+    for (let k = 0; k < g.length; k++) {
+      if (!empaques.has(g[k]?.url)) continue;
+      const j = somos.findIndex((x) => x && !empaques.has(x.url) && !noEsPlatillo(x));
+      if (j < 0) break;
+      [somos[j], g[k]] = [g[k], somos[j]];
+    }
+  }
   const mosaico = fotosMosaico(cola);
   const T = titularCantina(D.titular);
   const parrafos = D.historia.split(/\n\s*\n|\n/).map((x) => x.trim()).filter(Boolean);

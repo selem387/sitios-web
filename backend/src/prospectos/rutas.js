@@ -486,21 +486,23 @@ export function registerProspectosRoutes(app) {
 if (process.env.NODE_ENV !== 'test') setTimeout(() => import('./rehacer_aprobadas.js').then((m) => m.rehacerMontejoAJUnaVez({ clave: 'rehacer_aj_logo2_rka7xa_16dic', folio: 'rka7xa', letra: 'AJ', mantener: true }).then(() => m.rehacerMontejoAJUnaVez({ clave: 'rehacer_ak_logo2_rka7xa_16dic', folio: 'rka7xa', letra: 'AK', mantener: true }))).catch((e) => console.error('[aj-portada]', e.message)), 75000).unref?.();
 // Mare Que Burger AI, AJ y AK (16-dic-2026): horario agrupado y sin bolsas como platillo en Bistró; "Visítanos" de Cantina sin repetir el subtítulo.
 if (process.env.NODE_ENV !== 'test') setTimeout(() => import('./rehacer_aprobadas.js').then(async (m) => { for (const letra of ['AI', 'AJ', 'AK']) await m.rehacerMontejoAJUnaVez({ clave: `rehacer_${letra.toLowerCase()}_v3_rka7xa_16dic`, folio: 'rka7xa', letra, mantener: true }); }).catch((e) => console.error('[aj-portada]', e.message)), 75000).unref?.();
-// Mare Que Burger (16-dic-2026): deja en el registro cómo quedó el logo de AJ y AK y las rehace con el logo blanco sobre fondo oscuro.
+// Mare Que Burger (16-dic-2026): deja en el registro cómo está el contacto de la AI (el correo se ve dos veces en la
+// página) y rehace la AJ sin la promesa de "15 minutos" y sin las bolsas en "Recién salido de la cocina".
 if (process.env.NODE_ENV !== 'test') setTimeout(async () => {
   try {
     const pdb = await import('./db.js');
-    if (!pdb.activo() || (await pdb.q(`SELECT 1 FROM prospeccion.config WHERE clave = 'rehacer_ak_v4_rka7xa_16dic'`)).rows.length) return;
+    if (!pdb.activo() || (await pdb.q(`SELECT 1 FROM prospeccion.config WHERE clave = 'rehacer_aj_v5_rka7xa_16dic'`)).rows.length) return;
     const n = await pdb.porFolio('rka7xa');
     if (!n) return;
     const { DIR_PROPUESTAS } = await import('../generador/propuestas_html.js');
-    for (const letra of ['AJ', 'AK']) {
-      const html = await (await import('node:fs/promises')).readFile((await import('node:path')).join(DIR_PROPUESTAS, n.token, `${letra}.html`), 'utf8').catch(() => '');
-      console.log(`[logo-rka7xa] ${letra} antes: ${(html.match(/<(?:img|span)[^>]*class="logo[^"]*"[^>]*>/g) || []).slice(0, 3).join(' · ').slice(0, 900)}`);
-    }
+    const html = await (await import('node:fs/promises')).readFile((await import('node:path')).join(DIR_PROPUESTAS, n.token, 'AI.html'), 'utf8').catch(() => '');
+    const i = html.indexOf('bi-cont">');
+    console.log(`[correo-rka7xa] AI contacto: ${i < 0 ? 'no está bi-cont' : html.slice(i, i + 700)}`);
+    console.log(`[correo-rka7xa] AI veces del correo: ${html.split('nuevaadmon.marequeburger').length - 1} · reglas bi-cont: ${(html.match(/[^{}]*bi-cont[^{}]*\{[^}]*\}/g) || []).join(' ').replace(/\s+/g, ' ').slice(0, 900)}`);
+    console.log(`[correo-rka7xa] AI scripts: ${(html.match(/<script[^>]*>/g) || []).join(' ').slice(0, 600)} · estilos extra: ${(html.match(/<style data-[^>]*>/g) || []).join(' ')}`);
     const m = await import('./rehacer_aprobadas.js');
-    for (const letra of ['AJ', 'AK']) await m.rehacerMontejoAJUnaVez({ clave: `rehacer_${letra.toLowerCase()}_v4_rka7xa_16dic`, folio: 'rka7xa', letra, mantener: true });
-  } catch (e) { console.error('[logo-rka7xa]', e.message); }
+    await m.rehacerMontejoAJUnaVez({ clave: 'rehacer_aj_v5_rka7xa_16dic', folio: 'rka7xa', letra: 'AJ', mantener: true });
+  } catch (e) { console.error('[correo-rka7xa]', e.message); }
 }, 75000).unref?.();
 // Revisión por operadora (11-dic-2026): manda el correo del siguiente prospecto (o el primero).
   app.post('/prospectos/v1/operadora/siguiente', async (c) => {
