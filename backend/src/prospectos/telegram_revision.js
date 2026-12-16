@@ -13,6 +13,7 @@ import { registrarPedidoTelegram } from './pedidos.js';
 import { DOMINIOS } from './correos.js';
 import { ocultas } from './rutas.js';
 import { BOTON_OTRO, BOTON_MAS, BOTON_WHATSAPP, filasPanel, textoResumen } from './revision_flujo.js';
+import { BOTON_YA_COMENTE, BOTON_SIN_COMENTAR } from './calentamiento.js';
 
 const TOKEN = () => process.env.TELEGRAM_REVISION_TOKEN || '';
 const API = () => (process.env.TELEGRAM_API_URL || 'https://api.telegram.org').replace(/\/$/, '');
@@ -319,6 +320,7 @@ async function atenderBoton(cq, { turno }) {
   if (c) return botonPuntaje(chat, n, Number(c[2]), Number(c[3]));
   if (p) return botonPropuesta(chat, n, p[2], Number(p[3]), { turno });
   if (m[2] === BOTON_ENVIAR) return enviarBoton(chat, n);
+  if (m[2] === BOTON_YA_COMENTE || m[2] === BOTON_SIN_COMENTAR) return botonCalentamiento(chat, n, m[2]);
   return turno(chat, n, m[2]);
 }
 
@@ -374,9 +376,27 @@ async function enviarBoton(chat, n) {
   if (!n) return tg('sendMessage', { chat_id: chat, text: 'No encontré ese prospecto.' });
   const [C, { CORREO_OPERADORA }] = await Promise.all([import('./carrusel.js'), import('./operadora.js')]);
   await tg('sendChatAction', { chat_id: chat, action: 'typing' }).catch(() => {});
+  // Calentamiento (16-dic-2026): primero el comentario en su publicación estrella; el WhatsApp sale al día siguiente.
+  const est = await C.estadoCarrusel().catch((e) => ({ listo: false, motivo: e.message }));
+  if (!est.listo) return enviarRev(chat, n, `No se mandó a ${n.nombre}: ${est.motivo}`, await panel(n));
+  const pr = await (await import('./calentamiento.js')).preparar(n, { tipo: 'carrusel', correo: CORREO_OPERADORA() }).catch((e) => { console.error('[calentamiento] preparar', n.folio, e.message); return { calentar: false }; });
+  if (pr.calentar) return enviarRev(chat, n, pr.texto, pr.ya ? [BOTON_OTRO] : pr.botones);
   const r = await C.enviarCarrusel(n, { correo: CORREO_OPERADORA() }).catch((e) => ({ ok: false, motivo: e.message }));
   return enviarRev(chat, n, r.ok ? `Listo: a ${n.nombre} le llegó por WhatsApp el carrusel con los diseños ${r.enviados.join(', ')}. Ari contesta lo que responda y aquí te aviso.` : `No se mandó a ${n.nombre}: ${r.motivo}`,
     r.ok ? [BOTON_OTRO] : await panel(n));
+}
+
+/** "Ya comenté" (programa el WhatsApp para mañana) o "Enviar sin comentar" (sale ya). */
+async function botonCalentamiento(chat, n, boton) {
+  const K = await import('./calentamiento.js');
+  if (boton === BOTON_YA_COMENTE) {
+    const r = await K.yaComente(n);
+    return enviarRev(chat, n, r.ok ? r.texto : `No se programó: ${r.motivo}`, [BOTON_OTRO]);
+  }
+  await tg('sendChatAction', { chat_id: chat, action: 'typing' }).catch(() => {});
+  const r = await K.enviarYa(n).catch((e) => ({ ok: false, motivo: e.message }));
+  return enviarRev(chat, n, r.ok ? `Listo: le mandé el WhatsApp a ${n.nombre} sin el comentario.${r.enviados ? ` Diseños ${r.enviados.join(', ')}.` : ''}` : `No se mandó a ${n.nombre}: ${r.motivo}`,
+    r.ok ? [BOTON_OTRO] : [BOTON_YA_COMENTE, BOTON_SIN_COMENTAR]);
 }
 
 /**

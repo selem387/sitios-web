@@ -172,6 +172,17 @@ export function entradasDeRedes(res) {
   return out;
 }
 
+/**
+ * Publicación estrella (16-dic-2026, calentamiento): la de más interacción pública (me gusta + 3 por comentario) entre las
+ * de Instagram y Facebook; empate → la más reciente. → {fuente, liga, texto, fecha, me_gusta, comentarios} | null
+ */
+export function estrellaDeRedes(res) {
+  const xs = (res?.destacadas || []).filter((p) => /^https:\/\//.test(String(p?.liga || '')));
+  if (!xs.length) return null;
+  const peso = (p) => Number(p.me_gusta || 0) + 3 * Number(p.comentarios || 0);
+  return [...xs].sort((a, b) => peso(b) - peso(a) || String(b.fecha || '').localeCompare(String(a.fecha || '')))[0];
+}
+
 // ---------- Logo ----------
 
 async function esLogo(url, nombre, { pedir = pedirJSON } = {}) {
@@ -311,6 +322,7 @@ export async function enriquecer(n, deps = {}) {
     }
   }
   datos.blog = entradasDeRedes(res);
+  datos.estrella = estrellaDeRedes(res);
   return { estado: 'listo', ...datos };
 }
 

@@ -6,7 +6,8 @@
 import * as pdb from './db.js';
 
 // - revision_telegram: el prospecto que le toca revisar a la operadora le llega también a su Telegram (13-dic-2026).
-export const NOMBRES = ['seguimiento', 'bienvenida', 'revision_telegram', 'carrusel'];
+// - calentamiento: antes del primer WhatsApp, la operadora comenta su publicación estrella y sale al día siguiente (16-dic-2026).
+export const NOMBRES = ['seguimiento', 'bienvenida', 'revision_telegram', 'carrusel', 'calentamiento'];
 let cache = { en: 0, v: null };
 
 async function migrar(q) {
@@ -62,4 +63,17 @@ export async function encenderSeguimientoUnaVez({ q = pdb.q } = {}) {
   if (ya) return interruptores({ q, fresco: true });
   await q(`INSERT INTO prospeccion.config (clave, valor) VALUES ('seguimiento_inicio', $1) ON CONFLICT DO NOTHING`, [new Date().toISOString()]);
   return cambiar('seguimiento', true, { q });
+}
+
+/**
+ * Encendido del calentamiento (16-dic-2026, Sebastián: "¿te parece que armemos eso?… sí"). Una sola vez, con la marca
+ * 'calentamiento_inicio': si luego se apaga a mano, no se vuelve a prender.
+ */
+export async function encenderCalentamientoUnaVez({ q = pdb.q } = {}) {
+  if (q === pdb.q && !pdb.activo()) return null;
+  await migrar(q);
+  const ya = (await q(`SELECT 1 FROM prospeccion.config WHERE clave = 'calentamiento_inicio'`)).rows.length > 0;
+  if (ya) return interruptores({ q, fresco: true });
+  await q(`INSERT INTO prospeccion.config (clave, valor) VALUES ('calentamiento_inicio', $1) ON CONFLICT DO NOTHING`, [new Date().toISOString()]);
+  return cambiar('calentamiento', true, { q });
 }
