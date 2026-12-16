@@ -80,6 +80,22 @@ var t0;function luego(){clearTimeout(t0);t0=setTimeout(run,250)}
 function go(){color();run();setTimeout(run,1500);var w=innerWidth;addEventListener('resize',function(){if(innerWidth!==w){w=innerWidth;luego()}})}
 if(document.readyState==='complete')go();else addEventListener('load',go);})();`;
 
+// Títulos sin palabras partidas (16-dic-2026, Mare Que Burger AG: "HAMBURGUES / AS"). Los títulos grandes tenían
+// overflow-wrap:anywhere para no salirse de la pantalla y partían una palabra larga a la mitad. Al abrir la propuesta,
+// cada h1/h2/h3 se prueba sin partir palabras; si una palabra no cabe en el renglón, se baja la letra (hasta 55%) hasta
+// que quepa. Si ni así cabe, se deja como estaba. Se recalcula al cambiar el ancho.
+export const JS_TITULOS = `(function(){if(window.__twTit)return;window.__twTit=1;
+function cabe(el){return el.scrollWidth<=el.clientWidth+1}
+function ajusta(el){if(el.dataset.twFs!==undefined){el.style.fontSize=el.dataset.twFs;el.style.overflowWrap=el.dataset.twOw;el.style.wordBreak=el.dataset.twWb}
+ else{el.dataset.twFs=el.style.fontSize||'';el.dataset.twOw=el.style.overflowWrap||'';el.dataset.twWb=el.style.wordBreak||''}
+ var cs=getComputedStyle(el);if(cs.display==='none'||!el.clientWidth)return;if(!/anywhere|break-word/.test(cs.overflowWrap+' '+cs.wordBreak))return;
+ el.style.overflowWrap='normal';el.style.wordBreak='normal';if(cabe(el))return;
+ var fs=parseFloat(cs.fontSize),f=1;while(!cabe(el)&&f>0.56){f-=0.04;el.style.fontSize=(fs*f)+'px'}
+ if(!cabe(el)){el.style.fontSize=el.dataset.twFs;el.style.overflowWrap=el.dataset.twOw;el.style.wordBreak=el.dataset.twWb}}
+function run(){[].forEach.call(document.querySelectorAll('h1,h2,h3'),function(el){try{ajusta(el)}catch(e){}})}
+function go(){run();if(document.fonts&&document.fonts.ready)document.fonts.ready.then(run);setTimeout(run,1200);var w=innerWidth,t;addEventListener('resize',function(){if(innerWidth!==w){w=innerWidth;clearTimeout(t);t=setTimeout(run,150)}})}
+if(document.readyState==='complete')go();else addEventListener('load',go);})();`;
+
 /** Agrega el relleno de cuadrículas a una propuesta (una sola vez). negocio: para la palabra del giro (opcional). */
 export function conCuadriculasCompletas(html, { negocio = null, color = null } = {}) {
   const h = String(html || '');
@@ -87,7 +103,7 @@ export function conCuadriculasCompletas(html, { negocio = null, color = null } =
   const giro = palabraDeGiro(negocio) || giroDelHtml(h) || '';
   const c = color || colorDelHtml(h);
   const cfg = JSON.stringify({ giro, color: c }).replace(/</g, '\\u003c');
-  const bloque = `<style id="${ID}">${CSS}</style><script id="${ID}-js">window.__twRTcfg=${cfg};${JS}</script>`;
+  const bloque = `<style id="${ID}">${CSS}</style><script id="${ID}-js">window.__twRTcfg=${cfg};${JS}</script><script id="tw-titulos">${JS_TITULOS}</script>`;
   return /<\/body>/i.test(h) ? h.replace(/<\/body>(?![\s\S]*<\/body>)/i, `${bloque}</body>`) : h + bloque;
 }
 
