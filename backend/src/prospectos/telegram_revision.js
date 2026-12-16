@@ -27,6 +27,9 @@ async function tg(metodo, cuerpo) {
   return j.result;
 }
 
+/** Texto suelto a un chat (lo usa el reporte diario). */
+export const enviarTexto = (chat_id, text) => tg('sendMessage', { chat_id, text: String(text).slice(0, 4000), disable_web_page_preview: true });
+
 let listo = false;
 // Las tablas del bot se crean al arrancar (iniciarRevision) y antes de leerlas en la página de estado, no solo con el
 // primer mensaje o aviso (12-dic-2026: la página de estado daba "relation does not exist").
@@ -80,12 +83,34 @@ export async function atenderUpdate(u, { enviar, turno = turnoOperadora }) {
   const ligada = (await pdb.q(`SELECT 1 FROM prospeccion.operadoras_tg WHERE chat_id=$1`, [chat])).rows.length > 0;
   if (m.contact) {
     const cel = String(m.contact.phone_number || '').replace(/\D/g, '').slice(-10);
-    if (m.contact.user_id !== m.from?.id || !CELULARES().includes(cel)) return tg('sendMessage', { chat_id: chat, text: 'Este número no está dado de alta como operadora.', reply_markup: { remove_keyboard: true } });
-    await pdb.q(`INSERT INTO prospeccion.operadoras_tg (chat_id, celular, nombre) VALUES ($1,$2,$3) ON CONFLICT (chat_id) DO UPDATE SET celular=EXCLUDED.celular`, [chat, cel, m.from?.first_name || null]);
-    return tg('sendMessage', { chat_id: chat, text: 'Listo ✅ Aquí te van a llegar los mensajes de tus prospectos por WhatsApp y lo que les contesta Ari.\n\nPara escribirle tú a un prospecto, contesta (deslizando o "Responder") el aviso de ese negocio: tu texto le llega por WhatsApp y Ari deja de contestarle. Para que Ari retome, contesta /ari a un aviso de ese negocio.', reply_markup: { remove_keyboard: true } });
+    const R = await import('./reporte_diario.js');
+    const esOp = CELULARES().includes(cel);
+    const rep = R.destinoDe(cel);
+    if (m.contact.user_id !== m.from?.id || (!esOp && !rep)) return tg('sendMessage', { chat_id: chat, text: 'Este número no está dado de alta.', reply_markup: { remove_keyboard: true } });
+    const textos = [];
+    if (esOp) {
+      await pdb.q(`INSERT INTO prospeccion.operadoras_tg (chat_id, celular, nombre) VALUES ($1,$2,$3) ON CONFLICT (chat_id) DO UPDATE SET celular=EXCLUDED.celular`, [chat, cel, m.from?.first_name || null]);
+      textos.push('Listo ✅ Aquí te van a llegar los mensajes de tus prospectos por WhatsApp y lo que les contesta Ari.\n\nPara escribirle tú a un prospecto, contesta (deslizando o "Responder") el aviso de ese negocio: tu texto le llega por WhatsApp y Ari deja de contestarle. Para que Ari retome, contesta /ari a un aviso de ese negocio.');
+    }
+    // Reporte diario de propuestas enviadas (15-dic-2026): Sebastián, Jessica y Giancarlo.
+    if (rep) {
+      await R.ligar(chat, cel, rep.nombre);
+      textos.push(`${esOp ? '' : 'Listo ✅ '}${rep.nombre ? `${rep.nombre}, a` : 'A'}quí te llegará de lunes a viernes a las 7 pm el reporte de las propuestas de página web que se enviaron.`);
+      console.log(`[reporte] ligado ${rep.nombre || ''} (…${cel.slice(-4)})`);
+    }
+    await tg('sendMessage', { chat_id: chat, text: textos.join('\n\n'), reply_markup: { remove_keyboard: true } });
+    if (rep && cel === R.SEBASTIAN) await R.pruebaUnaVez().catch((e) => console.error('[reporte] prueba', e.message));
+    return;
   }
   if (!ligada) {
-    return tg('sendMessage', { chat_id: chat, text: 'Hola 👋 Para recibir aquí los mensajes de tus prospectos, comparte tu número con el botón de abajo.',
+    const R = await import('./reporte_diario.js');
+    if (await R.chatEnReporte(chat)) return tg('sendMessage', { chat_id: chat, text: 'Aquí te llega el reporte de las propuestas enviadas de lunes a viernes a las 7 pm. No hace falta que escribas nada.' });
+    return tg('sendMessage', { chat_id: chat, text: 'Hola 👋 Para recibir aquí los avisos de Intiviso, comparte tu número con el botón de abajo.',
+      reply_markup: { keyboard: [[{ text: 'Compartir mi número', request_contact: true }]], resize_keyboard: true, one_time_keyboard: true } });
+  }
+  // Operadora ya ligada que todavía no recibe el reporte (por ejemplo, se ligó con otro número): /reporte o /start.
+  if (/^\/(reporte|start)\b/i.test(String(m.text || '').trim()) && !(await (await import('./reporte_diario.js')).chatEnReporte(chat))) {
+    return tg('sendMessage', { chat_id: chat, text: 'Para recibir aquí el reporte de las propuestas enviadas, comparte tu número con el botón de abajo.',
       reply_markup: { keyboard: [[{ text: 'Compartir mi número', request_contact: true }]], resize_keyboard: true, one_time_keyboard: true } });
   }
   const texto = String(m.text || m.caption || '').trim();
@@ -279,6 +304,8 @@ async function atenderBoton(cq, { turno }) {
   const chat = cq.message?.chat?.id;
   await tg('answerCallbackQuery', { callback_query_id: cq.id }).catch(() => {});
   const dato = String(cq.data || '');
+  const x = dato.match(/^rx:(\d+):(ig|ms)$/);
+  if (x && chat) return botonRed(cq, Number(x[1]), x[2] === 'ig' ? 'instagram' : 'messenger');
   const m = dato.match(/^rt:(\d+):(.+)$/s);
   const p = dato.match(/^rp:(\d+):([ckdmop]):(\d+)$/);
   const c = dato.match(/^rc:(\d+):(\d+):(\d+)$/);
@@ -395,4 +422,31 @@ export async function reenviarFlujoUnaVez() {
   const liga = `${String(process.env.PROSPECCION_CHAT_URL || 'https://websites.timewins.ai/chat').replace(/\/$/, '')}?c=${encodeURIComponent(usuarioDe(n.folio))}`;
   const r = await enviarRevisionTg(n, { liga, nota: REENVIO_FLUJO.nota });
   console.log(`[revision] reenvío flujo ${n.folio} (${n.nombre}): ${r.enviados} chats${r.motivo ? `, ${r.motivo}` : ''}`);
+}
+
+/**
+ * Botones del aviso de "sin WhatsApp" (15-dic-2026, para el reporte diario): la operadora confirma que le mandó el mensaje
+ * al negocio por Instagram o por Messenger. Queda en prospeccion.envios con su hora y solo se quita el botón tocado.
+ */
+export const BOTON_RED = { instagram: 'Ya se lo mandé por Instagram', messenger: 'Ya se lo mandé por Messenger' };
+export const datoRed = (negocioId, red) => `rx:${negocioId}:${red === 'instagram' ? 'ig' : 'ms'}`;
+export function botonesRed(negocioId, redes = {}) {
+  const b = [];
+  if (redes.instagram) b.push([{ texto: BOTON_RED.instagram, dato: datoRed(negocioId, 'instagram') }]);
+  if (redes.messenger || redes.facebook) b.push([{ texto: BOTON_RED.messenger, dato: datoRed(negocioId, 'messenger') }]);
+  return b;
+}
+
+async function botonRed(cq, negocioId, red) {
+  const chat = cq.message.chat.id;
+  if (!(await pdb.q(`SELECT 1 FROM prospeccion.operadoras_tg WHERE chat_id=$1`, [chat])).rows.length) return;
+  const n = await pdb.porId(negocioId);
+  if (!n) return tg('sendMessage', { chat_id: chat, text: 'No encontré ese negocio.' });
+  const { marcarRed, hora } = await import('./reporte_diario.js');
+  const r = await marcarRed(n.id, red, { por: cq.from?.first_name ? `telegram:${cq.from.first_name}` : `telegram:${chat}` });
+  const quedan = (cq.message.reply_markup?.inline_keyboard || []).map((fila) => fila.filter((b) => b.callback_data !== cq.data)).filter((fila) => fila.length);
+  await tg('editMessageReplyMarkup', { chat_id: chat, message_id: cq.message.message_id, reply_markup: { inline_keyboard: quedan } }).catch(() => {});
+  const nombre = red === 'instagram' ? 'Instagram' : 'Messenger';
+  return tg('sendMessage', { chat_id: chat, reply_parameters: { message_id: cq.message.message_id, allow_sending_without_reply: true },
+    text: r.nuevo ? `Anotado ✅ ${n.nombre}: se lo mandaste por ${nombre} a las ${hora(r.en || new Date())}. Va en el reporte de las 7 pm.` : `Ya estaba anotado: ${n.nombre} por ${nombre}${r.en ? ` a las ${hora(r.en)}` : ''}.` });
 }
