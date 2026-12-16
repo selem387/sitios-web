@@ -16,7 +16,8 @@ export const normalizarEmail = (s) => String(s || '').trim().toLowerCase();
 export const esEmail = (s) => /^[^\s@]+@[^\s@]+\.[a-z]{2,}$/i.test(normalizarEmail(s));
 
 function plantilla(codigo, { negocio, motivo }) {
-  const para = motivo === 'acceso' ? 'entrar a administrar tu página' : 'confirmar tu correo';
+  const para = motivo === 'acceso' ? 'entrar a administrar tu página'
+    : motivo === 'remitente' ? 'validar este correo como tu correo de envío' : 'confirmar tu correo';
   const asunto = `${codigo} es tu código para ${para}`;
   const html = `<div style="font-family:system-ui,-apple-system,Segoe UI,sans-serif;max-width:440px;margin:0 auto;padding:24px;color:#1d1d1f">
 <p style="margin:0 0 12px">Hola${negocio ? `, ${negocio}` : ''}:</p>

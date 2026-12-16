@@ -22,6 +22,7 @@ import { conCuadriculasCompletas } from '../generador/kit/cuadriculas.js';
 import * as pdb from './db.js';
 import { registrarEditor, atenderEditorNegocio } from './editor.js';
 import { encolar, enCola, usuarioDe, reanudar } from './construir.js';
+import { registrarMiEnvio } from './mi_envio.js';
 import { LETRAS } from '../generador/opciones/registro.js';
 
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -634,6 +635,8 @@ function registrarArranque(app) {
   };
   // Editor con chat de cada propuesta (14-dic-2026), con el mismo candado.
   registrarEditor(app, operador);
+  // Correo y WhatsApp de envío de cada operadora (16-dic-2026), con el mismo candado.
+  registrarMiEnvio(app, operador);
   const firma = (c, cuenta) => String(c.req.query('firma') || (cuenta.operador === 'general' ? 'Jessica' : String(cuenta.nombre || 'Jessica').split(' ')[0])).slice(0, 40);
   const A = () => import('./arranque.js');
   app.get('/arranque', async (c) => {

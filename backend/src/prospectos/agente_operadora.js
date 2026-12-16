@@ -62,6 +62,7 @@ NÚMEROS (Sebastián, 15-dic-2026: la plática era confusa porque los números c
 - No escribas la lista de propuestas ni pongas varias ligas: cuando algo cambia (ocultar, mostrar, calificar) o la pide, el sistema agrega la lista con los números al final de tu mensaje.
 - Un número suelto junto a una propuesta ("la 2 un 7", "2: 7", "le doy 7 a la 2") es su puntaje: guárdalo con calificar_propuestas.
 - Mensajes cortos y claros, en español de México. Sin saludar en cada mensaje.
+- ESTADO.correo_envio es el correo propio desde el que salen sus correos a los negocios. Si pregunta por él o está "sin validar", dile que lo escriba aquí (de dominio propio, no Gmail ni Hotmail) y le llega un código para validarlo.
 - Si pide algo que no puedes hacer (por ejemplo, escribirle al negocio otro texto distinto al de la plantilla aprobada), dilo en una frase.
 - "botones": cada botón dice claramente a qué afecta. Los de una propuesta llevan su número fijo ("Descartar la 7", "Calificar la 7", "Mostrar la 2"). Los del negocio entero son "Generar WhatsApp del negocio", "Enviar con vistas previas", "Enviar con editor", "Enviar por WhatsApp" (solo si ESTADO.carrusel_listo), "Generar más propuestas" y "Revisar otro prospecto". Nunca pongas "Descartar propuestas" ni "Calificar propuestas" sin número.`;
 
@@ -290,9 +291,9 @@ export function crearEjecutorOperadora(ctx) {
         // Sin celular no hay WhatsApp: plan B (correo y el mensaje para Instagram y Messenger a la operadora).
         await pdb.actualizar(n.id, { wa_texto: textos[liga] });
         const { planB } = await import('./sin_whatsapp.js');
-        const r = await planB(n, { motivo: 'sin_celular', liga: textos.ligas[liga], texto: textos[liga] });
+        const r = await planB(n, { motivo: 'sin_celular', liga: textos.ligas[liga], texto: textos[liga], operadora: ctx.correo || null });
         ctx.botonesFijos = ['Revisar otro prospecto'];
-        return { ok: true, sin_celular: true, plan_b: r?.ya ? 'ya se había hecho' : { correo: r?.correo?.ok ? 'enviado' : r?.correo ? 'falló' : 'no tiene', instagram: Boolean(r?.redes?.instagram), messenger: Boolean(r?.redes?.messenger) },
+        return { ok: true, sin_celular: true, plan_b: r?.ya ? 'ya se había hecho' : { correo: r?.correo?.ok ? 'enviado' : r?.correo?.pendiente ? `pendiente: ${r.correo.texto}` : r?.correo ? 'falló' : 'no tiene', instagram: Boolean(r?.redes?.instagram), messenger: Boolean(r?.redes?.messenger) },
           nota: 'No tiene celular válido, así que no sale WhatsApp. El sistema ya le mandó el correo (si tiene) y te dejó en un mensaje aparte el texto y las ligas a su Instagram y Messenger. Díselo en una frase.' };
       }
       const ya = (await pdb.q(`SELECT estado FROM prospeccion.envios WHERE negocio_id=$1 AND canal='whatsapp' AND paso=0`, [n.id])).rows[0];
@@ -354,7 +355,7 @@ export function crearEjecutorOperadora(ctx) {
 export const esOperadora = (e) => e?.metadata?.motor === 'operadora';
 
 /** Un turno de la operadora en la sesión de un prospecto. Misma forma de respuesta que procesarMensaje2. */
-export async function procesarOperadora({ usuario_id, texto, cuenta, canal = 'chat', media = [], viendo = null }, { llamar = llamarAnthropic, editar = null, registrar = null } = {}) {
+export async function procesarOperadora({ usuario_id, texto, cuenta, canal = 'chat', media = [], viendo = null }, { llamar = llamarAnthropic, editar = null, registrar = null, remitente = {} } = {}) {
   await migrarOperadora();
   const e = (await edb.q(`SELECT * FROM entrevistas WHERE usuario_id=$1 AND estado <> 'cancelada' ORDER BY creado DESC LIMIT 1`, [usuario_id])).rows[0];
   if (!e) throw new Error('sesión no encontrada');
@@ -364,6 +365,13 @@ export async function procesarOperadora({ usuario_id, texto, cuenta, canal = 'ch
   const imagenes = (Array.isArray(media) ? media : []).map((m) => String(m?.url || '')).filter((u) => u.startsWith(`${config.publicUrl}/chat/archivos/`) && /\.(png|jpe?g|webp|gif|svg)$/i.test(u));
   const t = [String(texto || '').trim(), ...imagenes.map((u) => `[imagen adjunta: ${u}]`)].filter(Boolean).join('\n');
   if (t) await edb.insertarMensaje(e.id, { rol: 'cliente', contenido: t });
+  // Su correo de envío (16-dic-2026): registrarlo y el código los atiende el sistema, no la IA.
+  const rem = await import('./remitente.js').then((R) => R.turnoRemitente(correo, t, remitente)).catch((err) => { console.error('[operadora] remitente', err.message); return null; });
+  if (rem) {
+    await edb.insertarMensaje(e.id, { rol: 'agente', contenido: rem.texto });
+    const n0 = await pdb.porId(negocioId).catch(() => null);
+    return { sesion_id: e.id, usuario_id, estado: e.estado, nombre: n0?.nombre || null, bloque: null, paso: 0, total_pasos: 0, esperando: 'texto', respuestas: [rem.texto], botones: [], botones_fijos: false, motor: 'operadora' };
+  }
   const ctx = { e, negocioId, correo, canal, n: null, final: null, botonesFijos: null, editar, registrar };
   const n = await pdb.porId(negocioId);
   const ultimos = await edb.ultimosMensajes(e.id, 24);
@@ -371,6 +379,7 @@ export async function procesarOperadora({ usuario_id, texto, cuenta, canal = 'ch
   const hist = ultimos.map((m) => `${m.rol === 'cliente' ? 'OPERADORA' : 'TÚ'}: ${m.contenido || ''}`).join('\n');
   const estado = { negocio: n?.nombre, folio: n?.folio, revision: n?.revision_estado, whatsapp_generado: Boolean(n?.wa_texto), propuestas: (n?.opciones || []).length, ocultas: [...ocultas(n || {})], puntajes: Object.fromEntries(puntajesDe(n || {})),
     ultima_imagen: ctx.ultimaImagen,
+    correo_envio: await import('./remitente.js').then((R) => R.remitenteDe(correo, remitente.almacen ? { almacen: remitente.almacen } : {})).then((x) => (x.validado ? x.correo : 'sin validar')).catch(() => null),
     ...(Number(viendo) > 0 ? { viendo_propuesta: Number(viendo) } : {}),
     carrusel_listo: await import('./carrusel.js').then((C) => C.estadoCarrusel()).then((x) => x.listo).catch(() => false) };
   let r;

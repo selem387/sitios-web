@@ -7,7 +7,9 @@
 // WhatsApp muy viejo). Meta solo cobra los mensajes entregados, así que el intento fallido no cuesta.
 // Aquí: cada 10 minutos se consulta en YCloud el estado de los primeros mensajes enviados (solo lectura). Si falló por
 // 131026 (o el envío mismo lo rechazó con ese código), el negocio queda marcado "sin WhatsApp" y entra el plan B:
-//  1. correo al negocio con el mismo texto y la misma liga (por el workflow de GHL, desde timewins.site), con liga de baja;
+//  1. correo al negocio con el mismo texto y la misma liga, con liga de baja. Desde el 16-dic-2026 sale DESDE el correo
+//     propio y validado de la operadora (remitente.js); si todavía no lo valida o su dominio no está autenticado, el
+//     correo queda pendiente (prospeccion.envios estado 'pendiente') y sale solo en cuanto se pueda;
 //  2. aviso a la operadora en su chat web y en Telegram con el mensaje listo para copiar y las ligas a su Instagram y a su
 //     Messenger, para que ella se lo mande a mano;
 //  3. si no tiene correo ni redes, igual se le avisa a ella para que le busque otro contacto.
@@ -23,11 +25,11 @@ export const codigoEnTexto = (t) => (String(t || '').match(/\b(131026|131\d{3}|1
 
 let listo = false;
 export async function migrarSinWhatsapp({ q = pdb.q } = {}) {
-  if (listo) return;
+  if (listo && q === pdb.q) return;
   for (const col of ['wa_invalido boolean NOT NULL DEFAULT false', 'wa_invalido_en timestamptz', 'wa_invalido_motivo text', 'plan_b_en timestamptz', 'plan_b jsonb']) {
     await q(`ALTER TABLE prospeccion.negocios ADD COLUMN IF NOT EXISTS ${col}`);
   }
-  listo = true;
+  if (q === pdb.q) listo = true;
 }
 
 /** Liga de Messenger a partir de la liga de su página de Facebook. */
@@ -76,7 +78,23 @@ export function armarCorreoPlanB(n, liga, dominio) {
 let cola = Promise.resolve();
 const enFila = (fn) => { const p = cola.then(fn, fn); cola = p.catch(() => {}); return p; };
 
-async function correoPorGhl(n, liga, dominio) {
+/** Operadora a cuyo nombre sale el correo: la que pidió el envío, la dueña del negocio o la de siempre. */
+export async function operadoraDe(n, operadora = null) {
+  if (operadora) return String(operadora).toLowerCase();
+  if (n?.operadora) return String(n.operadora).toLowerCase();
+  const { CORREO_OPERADORA } = await import('./operadora.js');
+  return CORREO_OPERADORA();
+}
+
+/** Correo al negocio DESDE el correo validado de la operadora. Lanza remitente.Pendiente si todavía no se puede. */
+export async function correoComoOperadora(n, liga, dominio, operadora) {
+  const R = await import('./remitente.js');
+  const { asunto, html } = armarCorreoPlanB(n, liga, dominio);
+  return R.enviarComoOperadora(operadora, { para: n.correo, asunto, html });
+}
+
+// Ya no se usa para el plan B (16-dic-2026: cada operadora manda desde su propio correo); queda para comparar.
+export async function correoPorGhl(n, liga, dominio) {
   const C = await import('./correos.js');
   if (!process.env.GHL_PIT_PROSPECTOS || !process.env.GHL_LOCATION_ID_PROSPECTOS) throw new Error('faltan las credenciales de GHL de prospectos');
   const etiqueta = C.ETIQUETA[dominio];
@@ -98,7 +116,8 @@ async function correoPorGhl(n, liga, dominio) {
 export function textoOperadora(n, { motivo, cel, correo, redes, texto }) {
   const porque = motivo === 'sin_celular' ? 'no tiene un celular válido' : `no tiene WhatsApp (Meta no pudo entregar el mensaje${cel ? ` al +${cel}` : ''})`;
   const l = [`📵 *${n.nombre}* ${porque}.`];
-  if (correo?.ok) l.push(`✉️ Ya le mandé el mensaje por correo a ${n.correo}.`);
+  if (correo?.ok) l.push(`✉️ Ya le mandé el mensaje por correo a ${n.correo}${correo.desde ? ` desde ${correo.desde}` : ''}.`);
+  else if (correo?.pendiente) l.push(`✉️ El correo a ${n.correo} quedó pendiente. ${correo.texto}`);
   else if (n.correo) l.push(`✉️ No pude mandarle el correo a ${n.correo}: ${correo?.error || 'error'}.`);
   else l.push('✉️ No tiene correo.');
   if (redes.instagram || redes.messenger) {
@@ -141,7 +160,7 @@ async function avisarOperadoraPlanB(n, texto, redes = {}) {
  * Plan B de un negocio sin WhatsApp: lo marca, le manda el correo (si tiene) y le avisa a la operadora. Una sola vez por
  * negocio. `liga` y `texto` son los del mensaje que se iba a mandar.
  */
-export async function planB(n, { motivo = 'sin_whatsapp', codigo = null, cel = null, liga = null, texto = null } = {}, deps = {}) {
+export async function planB(n, { motivo = 'sin_whatsapp', codigo = null, cel = null, liga = null, texto = null, operadora = null } = {}, deps = {}) {
   const q = deps.q || pdb.q;
   await migrarSinWhatsapp({ q });
   const fila = (await q(`UPDATE prospeccion.negocios SET wa_invalido = true, wa_invalido_en = coalesce(wa_invalido_en, now()),
@@ -154,15 +173,23 @@ export async function planB(n, { motivo = 'sin_whatsapp', codigo = null, cel = n
   const { DOMINIOS } = await import('./correos.js');
   const dominio = n.dominio_envio && DOMINIOS().includes(n.dominio_envio) ? n.dominio_envio : DOMINIOS()[0];
   let correo = null;
+  const quien = await operadoraDe(n, operadora);
   if (n.correo && !n.baja) {
     try {
-      const r = await (deps.correo || correoPorGhl)(n, liga, dominio);
+      const r = await (deps.correo || correoComoOperadora)(n, liga, dominio, quien);
       correo = { ok: true, ...r };
       await q(`INSERT INTO prospeccion.envios (negocio_id, canal, paso, dominio, destino, estado, detalle) VALUES ($1,'correo',0,$2,$3,'enviado',$4)
-        ON CONFLICT (negocio_id, canal, paso) DO NOTHING`, [n.id, dominio, n.correo, JSON.stringify({ ...r, plan_b: true, liga })]);
+        ON CONFLICT (negocio_id, canal, paso) DO NOTHING`, [n.id, dominio, n.correo, JSON.stringify({ ...r, plan_b: true, liga, operadora: quien })]);
     } catch (err) {
-      correo = { ok: false, error: err.message.slice(0, 200) };
-      console.error('[sin whatsapp] correo', n.folio, err.message);
+      if (err.pendiente) {
+        const { textoPendiente } = await import('./remitente.js');
+        correo = { ok: false, pendiente: err.pendiente, texto: textoPendiente(err.pendiente) };
+        await q(`INSERT INTO prospeccion.envios (negocio_id, canal, paso, dominio, destino, estado, detalle) VALUES ($1,'correo',0,$2,$3,'pendiente',$4)
+          ON CONFLICT (negocio_id, canal, paso) DO NOTHING`, [n.id, dominio, n.correo, JSON.stringify({ plan_b: true, liga, operadora: quien, pendiente: err.pendiente, ...err.datos })]);
+      } else {
+        correo = { ok: false, error: err.message.slice(0, 200) };
+        console.error('[sin whatsapp] correo', n.folio, err.message);
+      }
     }
   }
   const redes = await (deps.redes || redesDe)(n);
@@ -170,7 +197,7 @@ export async function planB(n, { motivo = 'sin_whatsapp', codigo = null, cel = n
   const avisado = await (deps.avisar || avisarOperadoraPlanB)(n, aviso, redes);
   const resumen = { motivo, codigo, correo, redes, avisado, en: new Date().toISOString() };
   await q(`UPDATE prospeccion.negocios SET plan_b = $2, revision_estado = 'sin_whatsapp' WHERE id = $1`, [n.id, JSON.stringify(resumen)]);
-  console.log(`[sin whatsapp] ${n.folio} ${n.nombre}: ${motivo}${codigo ? ` ${codigo}` : ''} · correo=${correo ? (correo.ok ? 'sí' : `error ${correo.error}`) : 'no tiene'} · ig=${redes.instagram ? 'sí' : 'no'} messenger=${redes.messenger ? 'sí' : 'no'} · aviso web=${avisado.web ?? '-'} telegram=${avisado.telegram ?? '-'}`);
+  console.log(`[sin whatsapp] ${n.folio} ${n.nombre}: ${motivo}${codigo ? ` ${codigo}` : ''} · correo=${correo ? (correo.ok ? 'sí' : correo.pendiente ? `pendiente (${correo.pendiente}, ${quien})` : `error ${correo.error}`) : 'no tiene'} · ig=${redes.instagram ? 'sí' : 'no'} messenger=${redes.messenger ? 'sí' : 'no'} · aviso web=${avisado.web ?? '-'} telegram=${avisado.telegram ?? '-'}`);
   return resumen;
 }
 
@@ -180,7 +207,7 @@ export async function alFallar(v, { codigo, error = null } = {}, deps = {}) {
   await q(`UPDATE prospeccion.envios SET estado='sin_whatsapp', detalle = detalle || $2::jsonb WHERE id=$1`, [v.id, JSON.stringify({ entrega: 'failed', codigo, error: error ? String(error).slice(0, 300) : null, revisado: new Date().toISOString() })]);
   const n = (await q(`SELECT * FROM prospeccion.negocios WHERE id=$1`, [v.negocio_id])).rows[0];
   if (!n) return null;
-  return planB(n, { motivo: 'sin_whatsapp', codigo, cel: v.destino, liga: v.detalle?.variables?.liga, texto: v.detalle?.texto }, deps);
+  return planB(n, { motivo: 'sin_whatsapp', codigo, cel: v.destino, liga: v.detalle?.variables?.liga, texto: v.detalle?.texto, operadora: v.detalle?.operadora || null }, deps);
 }
 
 const API = () => (process.env.YCLOUD_API_URL || 'https://api.ycloud.com/v2').replace(/\/$/, '');
@@ -251,6 +278,32 @@ export async function diagnosticoUnaVez({ clave = 'sin_whatsapp_diagnostico_15di
   await q(`INSERT INTO prospeccion.config (clave, valor) VALUES ($1, $2) ON CONFLICT DO NOTHING`, [clave, JSON.stringify({ total: filas.length, cuenta, fallas }).slice(0, 20000)]);
 }
 
+/**
+ * Correos del plan B que esperaban el correo de envío de su operadora (16-dic-2026). Salen en cuanto ella lo valida y su
+ * dominio está autenticado. Los de más de 7 días ya no salen (se anotan como vencidos). `operadora`: solo los de ella.
+ */
+export async function pasadaPendientes({ q = pdb.q, operadora = null, enviar = correoComoOperadora, dias = 7 } = {}) {
+  const filas = (await q(`SELECT v.*, n.nombre, n.folio, n.correo AS correo_negocio, n.baja, n.giro, n.telefono FROM prospeccion.envios v
+    JOIN prospeccion.negocios n ON n.id = v.negocio_id WHERE v.canal='correo' AND v.estado='pendiente'
+    ${operadora ? `AND lower(v.detalle->>'operadora') = $1` : ''} ORDER BY v.id LIMIT 100`, operadora ? [String(operadora).toLowerCase()] : [])).rows;
+  const out = { revisados: filas.length, enviados: 0, esperan: 0, vencidos: 0, bajas: 0, errores: 0 };
+  for (const v of filas) {
+    if (v.baja) { out.bajas++; await q(`UPDATE prospeccion.envios SET estado='cancelado', detalle = detalle || $2::jsonb WHERE id=$1`, [v.id, JSON.stringify({ cancelado: 'baja' })]); continue; }
+    if (Date.now() - new Date(v.creado) > dias * 86400000) { out.vencidos++; await q(`UPDATE prospeccion.envios SET estado='vencido' WHERE id=$1`, [v.id]); continue; }
+    const n = { id: v.negocio_id, nombre: v.nombre, folio: v.folio, correo: v.destino || v.correo_negocio, giro: v.giro, telefono: v.telefono };
+    try {
+      const r = await enviar(n, v.detalle?.liga, v.dominio, v.detalle?.operadora);
+      out.enviados++;
+      await q(`UPDATE prospeccion.envios SET estado='enviado', detalle = detalle || $2::jsonb WHERE id=$1`, [v.id, JSON.stringify({ ...r, enviado: new Date().toISOString(), pendiente: null })]);
+      console.log(`[sin whatsapp] correo pendiente enviado: ${v.folio} ${v.nombre} desde ${r.desde || v.detalle?.operadora}`);
+    } catch (err) {
+      if (err.pendiente) out.esperan++;
+      else { out.errores++; console.error('[sin whatsapp] pendiente', v.folio, err.message); }
+    }
+  }
+  return out;
+}
+
 /** Desde cuándo actúa el plan B automático: la primera vez que arrancó esta parte (guardado en prospeccion.config). */
 export async function fechaDesde({ q = pdb.q } = {}) {
   await q(`INSERT INTO prospeccion.config (clave, valor) VALUES ('sin_whatsapp_desde', $1) ON CONFLICT DO NOTHING`, [new Date().toISOString()]);
@@ -262,6 +315,18 @@ export function programarSinWhatsapp() {
     if (!pdb.activo()) return;
     const desde = process.env.SIN_WA_DESDE || String(await fechaDesde()).replace(/^"|"$/g, '');
     await pasadaEntregas({ desde });
+    // Cada media hora, los correos que esperaban el correo de envío de su operadora.
+    if (new Date().getMinutes() % 30 < 10) await pasadaPendientes().then((r) => { if (r.enviados || r.errores || r.vencidos) console.log(`[sin whatsapp] pendientes: ${JSON.stringify(r)}`); });
   };
+  // Para revisar en los logs que el envío desde el correo de cada operadora tiene proveedor (sin mostrar llaves).
+  setTimeout(async () => {
+    if (!pdb.activo()) return;
+    try {
+      const R = await import('./remitente.js');
+      const todas = await R.almacenPg().todos();
+      const pend = (await pdb.q(`SELECT count(*)::int n FROM prospeccion.envios WHERE canal='correo' AND estado='pendiente'`)).rows[0].n;
+      console.log(`[remitente] proveedor resend=${process.env.RESEND_API_KEY ? 'sí' : 'no'} · operadoras con correo validado=${todas.filter((x) => x.correo_validado).length} · correos pendientes=${pend}`);
+    } catch (err) { console.error('[remitente] inicio', err.message); }
+  }, 30000).unref?.();
   cron.schedule('*/10 * * * *', () => correr().catch((e) => console.error('[sin whatsapp] pasada', e.message)), { timezone: 'America/Merida' });
 }
