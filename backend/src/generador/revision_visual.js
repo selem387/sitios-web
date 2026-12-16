@@ -208,8 +208,17 @@ const ESQUEMA_CORRECCION = {
 const RE_LIGA_PROPUESTA = reLigaPropuesta({ captura: true, token: '[A-Za-z0-9]{8,40}' });
 const archivoDe = (url) => { const m = String(url || '').match(RE_LIGA_PROPUESTA); return m ? path.join(DIR_PROPUESTAS, m[1], `${m[2]}.html`) : null; };
 
+// La corrección nunca escribe texto: un "content" con letras o attr() pinta texto que no está en la página
+// (16-dic-2026, Bistró de Mare Que Burger: el correo salió dos veces porque la corrección lo agregó con ::after).
+export const TEXTO_GENERADO = /^\s*content\s*:\s*(?!(?:""|''|none|normal)\s*(?:!important\s*)?$)/i;
+export const sinTextoGenerado = (css) => String(css || '').replace(/([^{}]*)\{([^{}]*)\}/g, (m, sel, decl) => {
+  if (!/content\s*:/i.test(decl)) return m;
+  const keep = decl.split(';').map((d) => d.trim()).filter((d) => d && !TEXTO_GENERADO.test(d));
+  return keep.length ? `${sel}{${keep.join(';')}}` : '';
+}).replace(/@media[^{]*\{\s*\}/g, '');
+
 // CSS seguro: fuera @import/url()/expression y cualquier regla que oculte imágenes, el logo o textos.
-function cssSeguro(css) {
+export function cssSeguro(css) {
   let c = String(css || '').slice(0, 6000).replace(/<\/?style[^>]*>/gi, '').replace(/\/\*[\s\S]*?\*\//g, '').replace(/@import[^;]*;?/gi, '').replace(/url\([^)]*\)/gi, 'none').replace(/expression\(/gi, '');
   c = c.replace(/[^{}]*\{[^{}]*(display\s*:\s*none|visibility\s*:\s*hidden|opacity\s*:\s*0(\.0+)?\s*[;}!])[^{}]*\}/gi, '');
   // Nada global (10-nov-2026: una corrección puso max-width al body y cambió la paleta por colores inventados):
@@ -218,7 +227,7 @@ function cssSeguro(css) {
   const global = (sel) => sel.split(',').some((x) => /^\s*(html|body|:root|\*|header|main|footer|section|div|p|a|img|figure)\s*$/i.test(x));
   c = c.replace(/([^{}@]+)\{([^{}]*)\}/g, (m, sel, decl) => {
     if (global(sel)) return '';
-    const keep = decl.split(';').map((d) => d.trim()).filter((d) => d && !PROHIBIDAS.test(d));
+    const keep = decl.split(';').map((d) => d.trim()).filter((d) => d && !PROHIBIDAS.test(d) && !TEXTO_GENERADO.test(d));
     return keep.length ? `${sel.trim()}{${keep.join(';')}}` : '';
   });
   return c.replace(/@media[^{]*\{\s*\}/g, '').trim();
@@ -282,4 +291,25 @@ export async function revisarYCorregir(opciones, { referencia = null, pedido = '
   }
   const pasan = opciones.filter((o) => revision.find((x) => x.letra === o.letra)?.ok !== false);
   return { pasan, revision };
+}
+
+/** Quita el texto generado (content con letras) de las correcciones ya guardadas en las propuestas. → [archivos cambiados] */
+export async function limpiarTextoGenerado(dir = DIR_PROPUESTAS) {
+  const cambiados = [];
+  const carpetas = await fs.readdir(dir, { withFileTypes: true }).catch(() => []);
+  for (const c of carpetas) {
+    if (!c.isDirectory()) continue;
+    const archivos = await fs.readdir(path.join(dir, c.name)).catch(() => []);
+    for (const a of archivos.filter((x) => x.endsWith('.html'))) {
+      const ruta = path.join(dir, c.name, a);
+      const html = await fs.readFile(ruta, 'utf8').catch(() => '');
+      const m = html.match(/<style data-correccion="agente">([\s\S]*?)<\/style>/);
+      if (!m || !/content\s*:/i.test(m[1])) continue;
+      const limpio = sinTextoGenerado(m[1]);
+      if (limpio === m[1]) continue;
+      await fs.writeFile(ruta, html.replace(m[0], `<style data-correccion="agente">${limpio}</style>`), 'utf8');
+      cambiados.push(`${c.name}/${a}`);
+    }
+  }
+  return cambiados;
 }
