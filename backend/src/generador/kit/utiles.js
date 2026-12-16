@@ -7,6 +7,8 @@ export const lum = (h) => { const n = parseInt(h.slice(1), 16); const c = [(n >>
 // Logo de un solo color que no contrasta con el fondo → se pinta con el color de la tinta (máscara CSS), así se ve siempre.
 // Logo a color que no contrasta → placa de color contrario. Devuelve HTML que siempre incluye la URL del logo.
 /** true si el logo es un sello relleno (más de 60% de su caja es opaco): trae su propio fondo y no se entinta. */
+/** ¿La foto de "producto" no es un platillo (bolsas, local, letrero…)? (16-dic-2026, Mare Que Burger: "Bolsas de entrega" salía como platillo.) */
+export const noEsPlatillo = (x) => /\b(bolsas?|empaques?|envolturas?|local|fachada|interior|letreros?|logos?|uniformes?)\b/.test(String(x?.nombre || x?.alt || '').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, ''));
 export function logoLleno(logo) {
   if (!logo?.opaco || !logo.ancho || !logo.alto) return false;
   const r = logo.ancho / logo.alto; // tonoLogo mide sobre una versión que cabe en 96x96

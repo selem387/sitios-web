@@ -484,6 +484,8 @@ export function registerProspectosRoutes(app) {
   if (process.env.NODE_ENV !== 'test') setTimeout(() => import('./rehacer_aprobadas.js').then((m) => m.rehacerMontejoAJUnaVez({ clave: 'rehacer_aj_logo_rka7xa_16dic', folio: 'rka7xa', letra: 'AJ', mantener: true }).then(() => m.rehacerMontejoAJUnaVez({ clave: 'rehacer_ak_logo_rka7xa_16dic', folio: 'rka7xa', letra: 'AK', mantener: true }))).catch((e) => console.error('[aj-portada]', e.message)), 75000).unref?.();
   // Mare Que Burger AJ y AK otra vez (16-dic-2026): el camino de restaurantes no le pasaba a Cantina ni a Antojo el logo para fondo oscuro.
 if (process.env.NODE_ENV !== 'test') setTimeout(() => import('./rehacer_aprobadas.js').then((m) => m.rehacerMontejoAJUnaVez({ clave: 'rehacer_aj_logo2_rka7xa_16dic', folio: 'rka7xa', letra: 'AJ', mantener: true }).then(() => m.rehacerMontejoAJUnaVez({ clave: 'rehacer_ak_logo2_rka7xa_16dic', folio: 'rka7xa', letra: 'AK', mantener: true }))).catch((e) => console.error('[aj-portada]', e.message)), 75000).unref?.();
+// Mare Que Burger AI, AJ y AK (16-dic-2026): horario agrupado y sin bolsas como platillo en Bistró; "Visítanos" de Cantina sin repetir el subtítulo.
+if (process.env.NODE_ENV !== 'test') setTimeout(() => import('./rehacer_aprobadas.js').then(async (m) => { for (const letra of ['AI', 'AJ', 'AK']) await m.rehacerMontejoAJUnaVez({ clave: `rehacer_${letra.toLowerCase()}_v3_rka7xa_16dic`, folio: 'rka7xa', letra, mantener: true }); }).catch((e) => console.error('[aj-portada]', e.message)), 75000).unref?.();
 // Revisión por operadora (11-dic-2026): manda el correo del siguiente prospecto (o el primero).
   app.post('/prospectos/v1/operadora/siguiente', async (c) => {
     if (!llave(c)) return c.json({ error: 'no' }, 401);

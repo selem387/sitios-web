@@ -54,3 +54,11 @@ test('restaurantes: la plantilla le pasa a la opción el logo para fondo oscuro 
   // Y con ese fondo, un sello negro sale en placa clara.
   assert.match(logoHTML(sello, '#151311', '#FFFFFF'), /background:#FFFFFF/);
 });
+
+test('cantina: "Visítanos" no repite el subtítulo de la portada (16-dic-2026, Mare Que Burger)', async () => {
+  const { paginaCantina } = await import('../src/generador/opciones/cantina/cantina.js');
+  const sub = 'Preparamos tu orden rápido para que la disfrutes al momento, sin perder sabor.';
+  const html = paginaCantina({ letra: 'AJ', nombre: 'Mare', brief: { negocio: { nombre: 'Mare' } }, mat: { fotos: [] }, textos: { titular: 'Hola', subtitulo: sub } });
+  assert.equal(html.split(sub).length - 1 <= 1, true);
+  assert.match(html, /Te esperamos en Mare/);
+});
