@@ -57,7 +57,7 @@ header h1{font-size:16px;margin:0;font-weight:600}header p{margin:0;font-size:13
 header button{margin-left:auto}
 .quien{margin-left:auto;font-size:13px;color:var(--suave);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:40vw;display:flex;align-items:center;gap:6px}.quien+button{margin-left:0}
 .quien::before{content:'';width:8px;height:8px;border-radius:50%;background:#2E9D5B;flex:none}
-.salir{margin:0;flex:none}.salir button{margin-left:0;border-radius:8px;font-weight:600;color:var(--suave);border:1px solid var(--linea);background:transparent;white-space:nowrap}.salir button:hover,.salir button:focus-visible{color:var(--peligro);border-color:var(--peligro)}
+.salir{margin:0;flex:none}.salir button{margin-left:0;color:var(--suave);background:transparent;white-space:nowrap}.salir button:hover,.salir button:focus-visible{color:var(--peligro);border-color:var(--peligro)}
 main{flex:1;overflow-y:auto;padding:16px;display:flex;flex-direction:column;gap:8px;max-width:760px;width:100%;margin:0 auto}
 .m{max-width:85%;padding:10px 14px;border-radius:14px;line-height:1.45;white-space:pre-wrap;overflow-wrap:anywhere;box-shadow:0 1px 0 rgba(0,0,0,.04)}
 .ari{background:var(--ari);align-self:flex-start;border:1px solid var(--linea);border-top-left-radius:4px}
@@ -119,7 +119,7 @@ ${tw ? `  <a class="marca" href="/" aria-label="websites.timewins.ai">${RELOJ}<b
   <div><h1>${T}</h1><p><span id="cliente"></span><span id="estado">Tu página web en una conversación</span></p></div>`}
   <span class="quien" id="quien" hidden></span>
   <button class="sec" id="paginas" type="button" aria-haspopup="dialog">Mis páginas</button>
-  ${botonSalir({ clase: 'salir', oculto: true })}
+  ${botonSalir({ clase: 'salir', claseBoton: 'sec', oculto: true })}
 </header>
 <main id="chat" aria-live="polite"></main>
 <footer>

@@ -12,8 +12,8 @@ import { CUENTAS_URL, pideCuenta, leerCookie, olvidarSesion, loginUrl, NOMBRE_CO
 export const RUTA_SALIR = '/salir';
 
 /** Formulario de salida + recarga al volver con Atrás. `clase` da el estilo de cada página. */
-export function botonSalir({ clase = 'tw-salir', texto = 'Cerrar sesión', id = 'salirF', oculto = false } = {}) {
-  return `<form method="post" action="${RUTA_SALIR}" id="${id}" class="${clase}" data-salir${oculto ? ' hidden' : ''}><button type="submit">${texto}</button></form>`
+export function botonSalir({ clase = 'tw-salir', claseBoton = '', texto = 'Cerrar sesión', id = 'salirF', oculto = false } = {}) {
+  return `<form method="post" action="${RUTA_SALIR}" id="${id}" class="${clase}" data-salir${oculto ? ' hidden' : ''}><button type="submit"${claseBoton ? ` class="${claseBoton}"` : ''}>${texto}</button></form>`
     + `<script>addEventListener('pageshow',function(e){if(e.persisted)location.reload()})</script>`;
 }
 
