@@ -46,3 +46,14 @@ test('antojo: el CSS tiene columnas para 2 y 4 tarjetas y galería de 2 columnas
   assert.match(html, /\.an-tarjetas\.n2,\.an-tarjetas\.n4\{grid-template-columns:repeat\(2/);
   assert.match(html, /\.an-gal,\.an-gal\.n2,\.an-gal\.n3\{grid-template-columns:repeat\(2/);
 });
+
+// 16-dic-2026 (AK de Mare Que Burger): "Bolsas de entrega Mare Que Burger" salía como tarjeta de platillo.
+test('antojo: lo que no es platillo no sale en las tarjetas; la foto pasa a las del negocio', () => {
+  const nombres = ['Burger de carne con queso', 'Bolsas de entrega Mare Que Burger', 'Hot dog', 'Interior del local', 'Papas'];
+  const D = datosAntojo({ ...base([]), mat: { fotos: [...fotos(2), ...nombres.map((nombre, i) => ({ url: `https://x/q${i}.jpg`, nombre, tipo: 'foto_producto' }))] }, menu: {} });
+  assert.deepEqual(D.productosF.map((x) => x.nombre), ['Burger de carne con queso', 'Hot dog', 'Papas']);
+  assert.ok(D.reales.some((x) => x.url === 'https://x/q1.jpg'));
+  const html = paginaAntojo({ ...base([]), mat: { fotos: [...fotos(2), ...nombres.map((nombre, i) => ({ url: `https://x/q${i}.jpg`, nombre, tipo: 'foto_producto' }))] }, menu: {} });
+  assert.doesNotMatch(html, /<h3>Bolsas de entrega/);
+  assert.doesNotMatch(html, /<h3>Interior del local/);
+});

@@ -72,11 +72,16 @@ export function datosAntojo(d) {
   const reales = (d.fotosSl?.length ? d.fotosSl : [mat.hero, ...(mat.local || []), ...(mat.trabajos || []), ...(mat.fotos || []).filter((x) => !x.sin_fondo && x.tipo !== 'foto_producto')])
     .filter((x, i, a) => x?.url && a.findIndex((y) => y?.url === x.url) === i);
   const k0 = (s) => String(s || '').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/\s+/g, ' ').trim();
-  const productosF = (prods.length || d.menu?.administrado ? prods.map((p) => ({ url: p.img, alt: p.nombre, nombre: p.nombre, recortado: p.recortado, precio: p.precio, descripcion: p.descripcion }))
+  let productosF = (prods.length || d.menu?.administrado ? prods.map((p) => ({ url: p.img, alt: p.nombre, nombre: p.nombre, recortado: p.recortado, precio: p.precio, descripcion: p.descripcion }))
     : (mat.fotos || []).filter((x) => x.tipo === 'foto_producto').map((x) => ({ url: x.url, alt: x.nombre || x.alt, nombre: x.nombre, recortado: x.sin_fondo })))
     .filter((x, i, a) => x.url && a.findIndex((y) => y.url === x.url) === i && !reales.some((r) => r.url === x.url))
     // Un platillo con el mismo nombre sale una sola vez (16-dic-2026: Santa Albahaca mostraba dos tarjetas iguales).
     .filter((x, i, a) => !k0(x.nombre) || a.findIndex((y) => k0(y.nombre) === k0(x.nombre)) === i);
+  // Lo que no es un platillo (bolsas de entrega, el local, el letrero) no va en las tarjetas de platillos
+  // (16-dic-2026, Mare Que Burger: "Bolsas de entrega" salía en "(Casi) famosos"); pasa a las fotos del negocio.
+  const noPlatillo = (x) => /\b(bolsas?|empaques?|envolturas?|local|fachada|interior|letreros?|logos?|uniformes?)\b/.test(k0(x.nombre || x.alt));
+  for (const x of productosF.filter(noPlatillo)) if (!x.recortado && !reales.some((r) => r.url === x.url)) reales.push({ url: x.url, alt: x.alt || x.nombre });
+  productosF = productosF.filter((x) => !noPlatillo(x));
   // A cada foto de producto le toca el precio y la descripción de su platillo en la carta (por nombre).
   const k = (s) => String(s || '').toLowerCase().trim();
   const todos = grupos.flatMap((g) => g.items);
@@ -86,7 +91,7 @@ export function datosAntojo(d) {
   }
   const dir = d.direccion || [c.direccion?.calle || (typeof c.direccion === 'string' ? c.direccion : ''), c.direccion?.colonia, c.direccion?.ciudad].filter(Boolean).join(', ');
   return {
-    letra: d.letra, nombre: d.nombre || brief.negocio?.nombre || '', logo: d.logoBarra || '',
+    letra: d.letra, nombre: d.nombre || brief.negocio?.nombre || '', logo: d.logoBarra || '', logoOscuro: d.logoOscuro || d.logoBarra || '',
     titular: t.titular || '', subtitulo: t.subtitulo || '', cta: t.cta || 'Pide por WhatsApp', visita: t.visita || 'Visítanos',
     destacados: t.destacados || 'Lo más pedido', categorias: t.categorias || 'Nuestra carta', info: (t.info || d.info || []).filter(Boolean).slice(0, 3),
     historia: String(t.sobre || brief.confianza?.historia_corta || '').trim(), promo: d.promo || brief.oferta?.promocion_actual || '',
@@ -130,7 +135,7 @@ export function paginaAntojo(d) {
   const parrafos = D.historia.split(/\n\s*\n|\n/).map((x) => x.trim()).filter(Boolean);
   const frases = (D.info.length >= 2 ? D.info : D.subtitulo.split(/(?<=[.!?])\s+/)).map((x) => x.trim()).filter(Boolean).slice(0, 3);
   const horas = D.horario ? D.horario.split(/;|\n/).map((x) => x.trim()).filter(Boolean) : [];
-  const marca = D.logo ? `<span class="an-logo">${D.logo}</span>` : sello(D.nombre);
+  const marca = D.logoOscuro ? `<span class="an-logo">${D.logoOscuro}</span>` : sello(D.nombre);
   const navs = [parrafos.length && ['#nosotros', 'Nosotros'], D.grupos.length && ['#menu', 'Menú'], D.testimonios.length && ['#resenas', 'Reseñas'], ['#contacto', 'Visítanos'], [d.wa || '#contacto', 'Pide ya']].filter(Boolean);
   const nav = navs.map(([h, x]) => `<a href="${esc(h)}"${/^https?:/.test(h) ? ' target="_blank" rel="noopener"' : ''}>${esc(x)}</a>`).join('');
   const rs = D.redes.length ? `<span class="an-rs">${enlacesRedes(D.redes)}</span>` : '';
@@ -160,7 +165,7 @@ export function paginaAntojo(d) {
 
   const fotos = galeria.length ? `<section class="an-sec an-galeria" aria-label="Fotos de ${esc(D.nombre)}"><div class="an-gal n${columnasParejas(galeria.length)}">${galeria.map((x) => `<figure>${img(x)}</figure>`).join('')}</div></section>` : '';
 
-  const pie = `<footer class="an-pie"><span class="an-agua" aria-hidden="true">${esc(D.nombre)}</span><nav class="an-pnav" aria-label="Pie">${nav}</nav><span class="an-pmarca">${D.logo ? `<span class="an-logo">${D.logo}</span>` : sello(D.nombre)}</span><div class="an-pder">${D.redes.length ? `<p class="an-rs">${enlacesRedes(D.redes)}</p>` : ''}<p class="an-hash">#${esc(D.nombre.replace(/[^\p{L}\p{N}]/gu, ''))}</p></div><p class="an-copy">© ${new Date().getFullYear()} ${esc(D.nombre)} · Propuesta ${esc(D.letra)}: Antojo</p></footer>`;
+  const pie = `<footer class="an-pie"><span class="an-agua" aria-hidden="true">${esc(D.nombre)}</span><nav class="an-pnav" aria-label="Pie">${nav}</nav><span class="an-pmarca">${D.logoOscuro ? `<span class="an-logo">${D.logoOscuro}</span>` : sello(D.nombre)}</span><div class="an-pder">${D.redes.length ? `<p class="an-rs">${enlacesRedes(D.redes)}</p>` : ''}<p class="an-hash">#${esc(D.nombre.replace(/[^\p{L}\p{N}]/gu, ''))}</p></div><p class="an-copy">© ${new Date().getFullYear()} ${esc(D.nombre)} · Propuesta ${esc(D.letra)}: Antojo</p></footer>`;
 
   return `<!doctype html><html lang="es"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><meta name="robots" content="noindex">
 <title>${esc(D.nombre)} · Propuesta ${esc(D.letra)}</title>
