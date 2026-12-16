@@ -15,6 +15,7 @@ import { DOMINIOS } from './correos.js';
 import { filaPedido, registrarPedido } from './pedidos.js';
 import { calificar, puntajesDe } from './puntajes.js';
 import { BOTON_MAS, BOTON_OTRO, botonesClaros, ligaEquipo, sinLigasPropuestas, textoResumen } from './revision_flujo.js';
+import { BOTON_YA_COMENTE, BOTON_SIN_COMENTAR } from './calentamiento.js';
 import { textoWhatsApp, nombreOperadora, celularDe, ligaPropuestas, ligaEditorNegocio, mandarSiguiente, migrarOperadora } from './operadora.js';
 
 /** Las dos versiones del WhatsApp (misma plantilla aprobada, cambia solo la liga): vistas previas o editor del negocio
@@ -37,7 +38,10 @@ LO QUE PUEDES HACER (con tus herramientas)
 - enviar_carrusel: manda al negocio, desde el WhatsApp de Intiviso, el carrusel con las miniaturas de sus 3 diseños mejor calificados y el botón "Ver 3 diseños más". Solo si ESTADO.carrusel_listo es true y ella lo pide (botón "Enviar por WhatsApp"). Antes conviene que haya calificado las propuestas. Si no está listo, dile el motivo en una frase.
 - generar_whatsapp: arma el mensaje para el negocio en dos versiones: con la liga de vistas previas y con la liga del editor (chat a la izquierda, lista de propuestas arriba y el sitio a la derecha). El sistema le muestra las dos; tú solo dile en una frase que elija con qué liga va. No escribas tú otra versión del mensaje. Antes revisa que quede al menos una visible.
 - enviar_whatsapp: lo deja listo para salir por WhatsApp desde el número de Intiviso, con la liga que ella elija (liga: "previas" o "editor"). Solo cuando ella lo pida, después de generarlo. "Enviar con vistas previas" es previas y "Enviar con editor" es editor; si no dice cuál, pregúntale en una frase con esos dos botones.
-- siguiente_prospecto: cuando ya envió el WhatsApp y pide otro; el siguiente le llega a su correo.
+- Calentamiento: al enviar (enviar_carrusel o enviar_whatsapp) el sistema puede contestar calentar: true. Eso significa que el WhatsApp NO salió todavía: el sistema ya le mostró la liga a la publicación del negocio y el comentario sugerido. Tú solo dile en una frase que deje ese comentario desde la cuenta de Intiviso y toque "Ya comenté" (o "Enviar sin comentar" si lo quiere mandar ya). No repitas la liga ni el comentario.
+- ya_comente: cuando dice que ya dejó el comentario (botón "Ya comenté"); el WhatsApp sale mañana entre 10 y 12 mencionando su comentario.
+- enviar_sin_comentar: cuando prefiere mandarlo ya sin comentar (botón "Enviar sin comentar").
+- siguiente_prospecto: cuando ya envió (o programó) el WhatsApp y pide otro; el siguiente le llega a su correo.
 
 DESCARTAR (regla de Sebastián, 13-dic-2026: "Los negocios no se descartan, lo que se descarta son las propuestas")
 - "Descartar", "descarta la 2", el botón "Descartar propuestas" o parecido siempre se refiere a PROPUESTAS, nunca al negocio. Usa ocultar_propuestas con las que diga.
@@ -71,6 +75,8 @@ const HERRAMIENTAS = [
   { name: 'enviar_carrusel', description: 'Manda al negocio el carrusel de WhatsApp con sus 3 diseños mejor calificados (solo si ESTADO.carrusel_listo).', input_schema: { type: 'object', properties: {} } },
   { name: 'generar_whatsapp', description: 'Arma el WhatsApp para el negocio (plantilla aprobada) y lo deja como último mensaje.', input_schema: { type: 'object', properties: {} } },
   { name: 'enviar_whatsapp', description: 'Deja listo el WhatsApp generado para salir por el número de Intiviso, con la liga que eligió la operadora.', input_schema: { type: 'object', properties: { liga: { type: 'string', enum: ['previas', 'editor'], description: 'previas = página con las vistas previas; editor = chat a la izquierda y sitio a la derecha.' } }, required: ['liga'] } },
+  { name: 'ya_comente', description: 'La operadora ya dejó el comentario en la publicación del negocio: programa el WhatsApp para mañana entre 10 y 12.', input_schema: { type: 'object', properties: {} } },
+  { name: 'enviar_sin_comentar', description: 'Manda ya el WhatsApp guardado, sin comentario previo.', input_schema: { type: 'object', properties: {} } },
   { name: 'generar_mas_propuestas', description: 'Hace propuestas nuevas para este negocio (reemplaza las actuales). Úsala cuando ella las descartó todas y acepta generar más, o lo pide.', input_schema: { type: 'object', properties: {} } },
   { name: 'siguiente_prospecto', description: 'Manda a su correo el siguiente prospecto (solo después de enviar el WhatsApp).', input_schema: { type: 'object', properties: {} } },
 ];
@@ -170,6 +176,14 @@ export async function editarHtml(archivo, pedido, { pedir = pedirJSON } = {}) {
 
 export function crearEjecutorOperadora(ctx) {
   const negocio = async () => { ctx.n = await (ctx.leer || pdb.porId)(ctx.negocioId); return ctx.n; };
+  // Calentamiento: si toca comentar antes, el sistema le muestra qué y dónde, y el envío queda guardado. → resultado | null
+  const calentar = async (n, envio) => {
+    const pr = await (await import('./calentamiento.js')).preparar(n, envio).catch((e) => { console.error('[calentamiento] preparar', n.folio, e.message); return { calentar: false }; });
+    if (!pr.calentar) return null;
+    ctx.final = pr.texto;
+    ctx.botonesFijos = pr.ya ? [BOTON_OTRO] : pr.botones;
+    return { ok: true, calentar: true, nota: pr.ya ? 'Ya estaba programado; el sistema le dijo cuándo sale.' : 'El WhatsApp todavía no sale: el sistema ya le mostró la liga y el comentario sugerido. Dile en una frase que lo deje y toque "Ya comenté".' };
+  };
   const dom = () => DOMINIOS()[0];
   const lista = (n) => (n.opciones || []).map((o, k) => ({ numero: k + 1, nombre: o.nombre, oculta: ocultas(n).has(k + 1), puntaje: puntajesDe(n).get(k + 1) ?? null }));
   const visiblesDe = (n) => lista(n).filter((o) => !o.oculta).map(({ numero, nombre }) => ({ numero, nombre }));
@@ -216,6 +230,13 @@ export function crearEjecutorOperadora(ctx) {
     },
     async enviar_carrusel() {
       const n = await negocio();
+      // Calentamiento (16-dic-2026): primero el comentario en su publicación estrella; el WhatsApp sale al día siguiente.
+      if (!ctx.carrusel) {
+        const est = await import('./carrusel.js').then((C) => C.estadoCarrusel()).catch((e) => ({ listo: false, motivo: e.message }));
+        if (!est.listo) return { ok: false, motivo: est.motivo };
+        const pr = await calentar(n, { tipo: 'carrusel', correo: ctx.correo || null });
+        if (pr) return pr;
+      }
       const r = await (ctx.carrusel || (async (x, o) => (await import('./carrusel.js')).enviarCarrusel(x, o)))(n, { correo: ctx.correo || null });
       return r.ok ? { ok: true, nota: `Ya le llegó a ${n.nombre} el carrusel con los diseños ${r.enviados.join(', ')}. Ari contesta lo que responda. Ofrece "Revisar otro prospecto".` } : r;
     },
@@ -276,6 +297,9 @@ export function crearEjecutorOperadora(ctx) {
       }
       const ya = (await pdb.q(`SELECT estado FROM prospeccion.envios WHERE negocio_id=$1 AND canal='whatsapp' AND paso=0`, [n.id])).rows[0];
       if (ya) return { ok: true, ya: true, estado: ya.estado, nota: 'Ya estaba en la fila de salida.' };
+      const pr = await calentar(n, { tipo: 'plantilla', destino: cel, wa_texto: textos[liga],
+        detalle: { texto: textos[liga], variables: { negocio: n.nombre, operadora: nombreOperadora(ctx.correo), liga: textos.ligas[liga] }, operadora: ctx.correo, liga_elegida: liga } });
+      if (pr) { await pdb.actualizar(n.id, { wa_texto: textos[liga] }); return pr; }
       await pdb.q(`INSERT INTO prospeccion.envios (negocio_id, canal, paso, destino, estado, detalle) VALUES ($1,'whatsapp',0,$2,'pendiente',$3)`,
         [n.id, cel, JSON.stringify({ texto: textos[liga], variables: { negocio: n.nombre, operadora: nombreOperadora(ctx.correo), liga: textos.ligas[liga] }, operadora: ctx.correo, liga_elegida: liga })]);
       await pdb.actualizar(n.id, { revision_estado: 'whatsapp_pendiente', wa_texto: textos[liga] });
@@ -301,6 +325,18 @@ export function crearEjecutorOperadora(ctx) {
       await edb.evento(ctx.e.id, 'operadora_mas_propuestas', {}).catch(() => {});
       ctx.botonesFijos = [];
       return { ok: true, nota: 'Se están haciendo propuestas nuevas (tarda unos 15 minutos). Le llegan por correo y Telegram cuando estén; las de ahora se reemplazan.' };
+    },
+    async ya_comente() {
+      const n = await negocio();
+      const r = await (await import('./calentamiento.js')).yaComente(n);
+      ctx.botonesFijos = [BOTON_OTRO];
+      return r.ok ? { ok: true, nota: `${r.texto} Ofrece "Revisar otro prospecto".` } : { ok: false, motivo: r.motivo };
+    },
+    async enviar_sin_comentar() {
+      const n = await negocio();
+      const r = await (await import('./calentamiento.js')).enviarYa(n).catch((e) => ({ ok: false, motivo: e.message }));
+      ctx.botonesFijos = r.ok ? [BOTON_OTRO] : [BOTON_YA_COMENTE, BOTON_SIN_COMENTAR];
+      return r.ok ? { ok: true, nota: `Salió el WhatsApp a ${n.nombre} sin comentario previo. Ofrece "Revisar otro prospecto".` } : { ok: false, motivo: r.motivo };
     },
     async siguiente_prospecto() {
       const n = await negocio();
