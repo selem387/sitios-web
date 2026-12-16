@@ -118,7 +118,7 @@ export function textoOperadora(n, { motivo, cel, correo, redes, texto }) {
 }
 
 /** Aviso a la operadora en su chat web (tabla avisos de su sesión) y en Telegram. */
-async function avisarOperadoraPlanB(n, texto) {
+async function avisarOperadoraPlanB(n, texto, redes = {}) {
   const out = { web: null, telegram: null };
   try {
     const edb = await import('../entrevista/db.js');
@@ -130,8 +130,9 @@ async function avisarOperadoraPlanB(n, texto) {
     }
   } catch (err) { console.error('[sin whatsapp] chat web', n.folio, err.message); }
   try {
-    const { enviarRevisionTexto } = await import('./telegram_revision.js');
-    out.telegram = (await enviarRevisionTexto(n, texto.replace(/\*/g, ''))).enviados ?? 0;
+    const { enviarRevisionTexto, botonesRed } = await import('./telegram_revision.js');
+    // Botones para confirmar el envío por Instagram y Messenger (cuentan en el reporte diario, 15-dic-2026).
+    out.telegram = (await enviarRevisionTexto(n, texto.replace(/\*/g, ''), botonesRed(n.id, redes))).enviados ?? 0;
   } catch (err) { console.error('[sin whatsapp] telegram', n.folio, err.message); }
   return out;
 }
@@ -166,7 +167,7 @@ export async function planB(n, { motivo = 'sin_whatsapp', codigo = null, cel = n
   }
   const redes = await (deps.redes || redesDe)(n);
   const aviso = textoOperadora(n, { motivo, cel, correo, redes, texto });
-  const avisado = await (deps.avisar || avisarOperadoraPlanB)(n, aviso);
+  const avisado = await (deps.avisar || avisarOperadoraPlanB)(n, aviso, redes);
   const resumen = { motivo, codigo, correo, redes, avisado, en: new Date().toISOString() };
   await q(`UPDATE prospeccion.negocios SET plan_b = $2, revision_estado = 'sin_whatsapp' WHERE id = $1`, [n.id, JSON.stringify(resumen)]);
   console.log(`[sin whatsapp] ${n.folio} ${n.nombre}: ${motivo}${codigo ? ` ${codigo}` : ''} · correo=${correo ? (correo.ok ? 'sí' : `error ${correo.error}`) : 'no tiene'} · ig=${redes.instagram ? 'sí' : 'no'} messenger=${redes.messenger ? 'sí' : 'no'} · aviso web=${avisado.web ?? '-'} telegram=${avisado.telegram ?? '-'}`);

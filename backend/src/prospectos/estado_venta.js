@@ -30,6 +30,8 @@ export async function estadoVenta() {
     ligadas: await n(`SELECT count(*)::int operadoras_ligadas FROM prospeccion.operadoras_tg`),
     avisos: await n(`SELECT count(*)::int avisos, count(*) FILTER (WHERE coalesce(enviados,0) > 0)::int avisos_entregados, max(creado) ultimo_aviso FROM prospeccion.avisos_operadora`),
   };
+  // Reporte diario (15-dic-2026): quién ya abrió el bot y quién recibe el diario, sin números completos.
+  out.telegram.reporte = await import('./reporte_diario.js').then((R) => R.estadoDestinos()).catch((e) => ({ error: String(e.message).slice(0, 120) }));
   out.revision_auto = await n(`SELECT count(*) FILTER (WHERE revision_auto='aprobada')::int aprobadas, count(*) FILTER (WHERE revision_auto='dudosa')::int dudosas FROM prospeccion.negocios`);
   out.revision_auto.encendida = process.env.PROSPECCION_AUTO_APROBAR === '1';
   // Resultado de las pruebas (sin nombres ni folios): veredicto, cuántas propuestas pasaron y los motivos de las que no.
