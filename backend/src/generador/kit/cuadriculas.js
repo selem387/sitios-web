@@ -18,6 +18,8 @@ const CSS = `[data-relleno-tarjeta] .tw-rt-foto{display:block;position:relative;
 // Si la última tarjeta ya es una foto de ejemplo del generador (.foto-pendiente, 14-dic-2026, Montejo AG: galería de
 // "Mira lo que preparamos"), se copia tal cual, con el mismo tamaño y letrero: antes se envolvía otra vez y su letrero
 // "Aquí va una foto de tu …" se volvía la descripción, encimada sobre el letrero nuevo.
+// Una galería usa la palabra del giro (16-dic-2026, Santa Albahaca AK: la galería de un restaurante decía "trabajo
+// terminado"); "trabajo terminado" solo si la sección habla de trabajos o el giro es de oficios.
 // El script trabaja en el navegador. CFG.giro: palabra del giro (platillo, propiedad, proyecto, trabajo terminado) o "".
 const JS = `(function(){if(window.__twRT)return;window.__twRT=1;var CFG=window.__twRTcfg||{};
 var PRECIO=/(\\$\\s?\\d|\\d+\\s?(mxn|pesos)\\b)/i;
@@ -31,7 +33,7 @@ function palabras(g){var c=contexto(g).toLowerCase();
  if(/servic/.test(c))return{foto:CFG.giro&&CFG.giro!=='platillo'?CFG.giro:'servicio',tit:'Nombre de tu servicio',desc:'Aquí va la descripción de uno de tus servicios'};
  if(/propiedad|inmueble|casa|depa/.test(c)||CFG.giro==='propiedad')return{foto:'propiedad',tit:'Nombre de tu propiedad',desc:'Aquí va la descripción de una de tus propiedades'};
  if(/proyecto|portafolio|obra/.test(c)||CFG.giro==='proyecto')return{foto:'proyecto',tit:'Nombre de tu proyecto',desc:'Aquí va la descripción de uno de tus proyectos'};
- if(/trabajo|galer/.test(c)||CFG.giro==='trabajo terminado')return{foto:'trabajo terminado',tit:'Nombre de tu trabajo',desc:'Aquí va la descripción de uno de tus trabajos'};
+ if(/trabajo/.test(c)||(/galer/.test(c)&&!CFG.giro)||CFG.giro==='trabajo terminado')return{foto:'trabajo terminado',tit:'Nombre de tu trabajo',desc:'Aquí va la descripción de uno de tus trabajos'};
  var p=CFG.giro||'producto';return{foto:p,tit:'Nombre de tu '+p,desc:'Aquí va la descripción de uno de tus productos más pedidos'}}
 function excluido(g){return !!g.closest('header,nav,footer,[aria-hidden="true"],#tw-borrador,.sl,.sl-cta-bar,[data-relleno-tarjeta]')}
 function cuadricula(g){var cs=getComputedStyle(g);var grid=/grid/.test(cs.display);var flex=/flex/.test(cs.display)&&cs.flexWrap==='wrap'&&cs.flexDirection.indexOf('row')===0;
