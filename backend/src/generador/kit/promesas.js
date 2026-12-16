@@ -1,0 +1,29 @@
+// 16-dic-2026 (Mare Que Burger, AJ): el texto de la portada decía "recoge en menos de 15 minutos" y el negocio nunca
+// dio ese tiempo. Un tiempo o una cantidad de espera que no viene de los datos del negocio es una promesa inventada:
+// se quita la oración que la trae (o solo la frase, si es un titular o un botón).
+const UNIDAD = '(?:minutos?|mins?\\.?|horas?|hrs?\\.?|segundos?|d[ií]as?)';
+const PROMESA = new RegExp(`(?:\\s*(?:en|a)\\s+)?(?:(?:menos de|m[aá]ximo|solo|s[oó]lo|apenas|unos?)\\s+)?(\\d+)\\s*${UNIDAD}(?![\\p{L}])`, 'giu');
+
+const norm = (s) => String(s || '').toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, '');
+
+/** Números de tiempo que aparecen en el texto y no en la fuente (los datos del negocio). */
+export function promesasInventadas(texto, fuente = '') {
+  const f = norm(typeof fuente === 'string' ? fuente : JSON.stringify(fuente || {}));
+  const fuera = [];
+  for (const m of String(texto || '').matchAll(PROMESA)) {
+    const n = m[1];
+    if (!new RegExp(`\\b${n}\\s*${UNIDAD}`, 'iu').test(f)) fuera.push(m[0].trim());
+  }
+  return fuera;
+}
+
+/** Quita las oraciones con una promesa de tiempo que no está en la fuente. modo 'frase' quita solo la frase. */
+export function sinPromesasInventadas(texto, fuente = '', { modo = 'oracion' } = {}) {
+  const t = String(texto || '');
+  if (!promesasInventadas(t, fuente).length) return t;
+  if (modo === 'frase') {
+    return t.replace(PROMESA, (m, n) => (promesasInventadas(m, fuente).length ? '' : m)).replace(/\s{2,}/g, ' ').replace(/\s+([,.;:!?])/g, '$1').replace(/,\s*([.!?]|$)/g, '$1').trim();
+  }
+  const oraciones = t.match(/[^.!?]+[.!?]*/g) || [t];
+  return oraciones.filter((o) => !promesasInventadas(o, fuente).length).join('').replace(/\s{2,}/g, ' ').trim();
+}

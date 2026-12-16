@@ -1,6 +1,7 @@
 // 6 propuestas de diseño como páginas HTML navegables (cada una con su liga), con los materiales reales del cliente:
 // logo, productos sin fondo, precios y secciones de su menú, imágenes de su menú, contacto. Responsive (celular primero).
 // Cada propuesta cambia composición, paleta y tipografía (poco común, acorde al estilo del cliente).
+import { sinPromesasInventadas } from './kit/promesas.js';
 import { conImagenesOptimizadas } from '../imagenes.js';
 import { conMenuMovil, conContacto } from './movil.js';
 import crypto from 'node:crypto';
@@ -255,7 +256,7 @@ export async function textosPropuestas(brief, mat, { mapa: mapaPedido = null } =
   const conLista = mapa && !esLegado(mapa) && (!esDireccionRef(brief.marca?.direccion_ref) || suspendidas().some((l) => 'ABCDEF'.includes(l)));
   const cat = catalogoFotos(mat);
   const ubic = ubicacionDelBrief(brief);
-  const enfoques = menu ? `producto, antojo, rapidez/pickup, ${ubic ? 'ubicación, ' : ''}variedad del menú, experiencia`
+  const enfoques = menu ? `producto, antojo, pedir para llevar (sin prometer tiempos de espera), ${ubic ? 'ubicación, ' : ''}variedad del menú, experiencia`
     : `el resultado que se lleva el cliente, la especialidad más fuerte, la experiencia/años, ${ubic ? 'la zona, ' : ''}la variedad de servicios o paquetes, el trato personal`;
   const reglaUbic = ubic
     ? `Ubicación: la ÚNICA es "${ubic}". No agregues colonias, barrios, calles, plazas, parques, estaciones de metro ni lugares cercanos que no estén ahí.`
@@ -288,9 +289,13 @@ Responde SOLO JSON: {${sinDescripcion.length ? '"descripciones":{"nombre exacto 
   if (!d) throw ultimoError || new Error('textosPropuestas: sin JSON');
   const limpio = (s) => String(s || '').replace(/\p{Extended_Pictographic}/gu, '').replace(/\s*→\s*/g, ' ').trim();
   const urlDe = (id) => cat.find((f) => f.id === String(id || '').trim())?.url || null;
-  d.variantes = (d.variantes || []).map((v) => ({ titular: limpio(v.titular), subtitulo: limpio(v.subtitulo), cta: limpio(v.cta), foto_url: urlDe(v.foto) }));
-  d.diapositivas = (Array.isArray(d.diapositivas) ? d.diapositivas : []).map((x) => ({ tipo: limpio(x?.tipo), titular: limpio(x?.titular), apoyo: limpio(x?.apoyo), cta: limpio(x?.cta), foto_url: urlDe(x?.foto) })).filter((x) => x.titular && x.titular.length <= 60).slice(0, 4);
-  if (d.sobre) d.sobre = limpio(d.sobre);
+  // Tiempos de espera que el negocio no dio ("recoge en menos de 15 minutos") se quitan (16-dic-2026, Mare Que Burger).
+  const fuenteDatos = JSON.stringify({ brief, menu: mat.menu_texto || [] });
+  const sinProm = (x, modo) => sinPromesasInventadas(limpio(x), fuenteDatos, { modo });
+  d.variantes = (d.variantes || []).map((v) => ({ titular: sinProm(v.titular, 'frase'), subtitulo: sinProm(v.subtitulo), cta: sinProm(v.cta, 'frase'), foto_url: urlDe(v.foto) }));
+  d.diapositivas = (Array.isArray(d.diapositivas) ? d.diapositivas : []).map((x) => ({ tipo: limpio(x?.tipo), titular: sinProm(x?.titular, 'frase'), apoyo: sinProm(x?.apoyo), cta: sinProm(x?.cta, 'frase'), foto_url: urlDe(x?.foto) })).filter((x) => x.titular && x.titular.length <= 60).slice(0, 4);
+  if (d.sobre) d.sobre = sinProm(d.sobre);
+  if (Array.isArray(d.info)) d.info = d.info.map((x) => sinProm(x, 'frase')).filter(Boolean);
   // Red de seguridad: sin ubicación en el brief, ningún dato corto puede nombrar un lugar (el modelo a veces la inventa).
   if (!ubic && Array.isArray(d.info)) d.info = d.info.map(limpio).filter((x) => x && !MENCIONA_LUGAR.test(x));
   if (d.descripciones && typeof d.descripciones === 'object') d.descripciones = Object.fromEntries(Object.entries(d.descripciones).filter(([k, v]) => sinDescripcion.includes(k) && typeof v === 'string' && v.trim()).map(([k, v]) => [k, limpio(v)])); else delete d.descripciones;
