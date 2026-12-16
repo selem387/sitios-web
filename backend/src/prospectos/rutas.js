@@ -477,6 +477,8 @@ export function registerProspectosRoutes(app) {
   if (process.env.NODE_ENV !== 'test') setTimeout(() => import('./rehacer_aprobadas.js').then((m) => m.rehacerMontejoAJUnaVez({ clave: 'rehacer_aj_mosaico_yw5ubh_16dic', folio: 'yw5ubh', letra: 'AJ', mantener: true })).catch((e) => console.error('[aj-portada]', e.message)), 75000).unref?.();
   // Santa Albahaca AK (16-dic-2026): dos tarjetas iguales en "(Casi) famosos" y galería con huecos; se rehace con filas parejas.
   if (process.env.NODE_ENV !== 'test') setTimeout(() => import('./rehacer_aprobadas.js').then((m) => m.rehacerMontejoAJUnaVez({ clave: 'rehacer_ak_filas_yw5ubh_16dic', folio: 'yw5ubh', letra: 'AK', mantener: true })).catch((e) => console.error('[aj-portada]', e.message)), 75000).unref?.();
+  // Mare Que Burger (16-dic-2026, regla de Sebastián: cada negocio recibe por lo menos 4): solo tenía AG y AI; se completan las aprobadas que falten.
+  if (process.env.NODE_ENV !== 'test') setTimeout(() => import('./rehacer_aprobadas.js').then((m) => m.completarAprobadasUnaVez({ clave: 'completar_aprobadas_rka7xa_16dic', folio: 'rka7xa' })).catch((e) => console.error('[completar]', e.message)), 75000).unref?.();
   // Revisión por operadora (11-dic-2026): manda el correo del siguiente prospecto (o el primero).
   app.post('/prospectos/v1/operadora/siguiente', async (c) => {
     if (!llave(c)) return c.json({ error: 'no' }, 401);
