@@ -95,34 +95,8 @@ const I_MSJ = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 5h16v11H9
 
 /** Placa del nombre (cuando no hay logo): marco redondeado dorado con estrella y letra de cartel. */
 // 14-dic-2026 (AJ de Café Montejo): Google da "lunes: 8:00–23:30" por día; antes salía "LUNES::" y siete renglones.
-// Se quita el doble ":" y se juntan los días seguidos con el mismo horario ("Lunes a sábado: 8:00–23:30").
-const DIAS_ORDEN = ['lunes', 'martes', 'miércoles', 'jueves', 'viernes', 'sábado', 'domingo'];
-const sinAcento = (x) => x.normalize('NFD').replace(/[\u0300-\u036f]/g, '');
-export function horasAgrupadas(horas) {
-  const filas = horas.map((h) => {
-    const m = h.match(/^([^0-9:]+?)\s*:?\s+(\S.*)$/) || h.match(/^([^0-9:]+?)\s*:\s*(\S.*)$/);
-    if (!m) return [null, h];
-    const d = m[1].trim().replace(/:+$/, '');
-    // Sin ":" solo cuenta como día si es un día de la semana ("Abierto 24 horas" se queda entero).
-    if (!/:/.test(h.slice(0, m[1].length + 2)) && !DIAS_ORDEN.some((x) => sinAcento(x) === sinAcento(d.toLowerCase()))) return [null, h];
-    return [d, m[2].trim()];
-  });
-  const idx = (d) => (d ? DIAS_ORDEN.findIndex((x) => sinAcento(x) === sinAcento(d.toLowerCase())) : -1);
-  const out = [];
-  for (const [d, v] of filas) {
-    const i = idx(d);
-    const ult = out[out.length - 1];
-    if (i >= 0 && ult && ult.fin >= 0 && ult.fin === i - 1 && ult.v === v) { ult.fin = i; continue; }
-    out.push({ ini: i, fin: i, d, v });
-  }
-  const may = (x) => x.charAt(0).toUpperCase() + x.slice(1);
-  return out.map((g) => {
-    if (g.ini < 0) return [g.d ? may(g.d) : null, g.v];
-    const a = may(DIAS_ORDEN[g.ini]);
-    if (g.fin === g.ini) return [a, may(g.v)];
-    return [g.fin === g.ini + 1 ? `${a} y ${DIAS_ORDEN[g.fin]}` : `${a} a ${DIAS_ORDEN[g.fin]}`, may(g.v)];
-  });
-}
+import { horasAgrupadas } from '../../kit/horas.js';
+export { horasAgrupadas };
 
 function placa(nombre, ciudad, cls = '') {
   return `<span class="ca-placa ${cls}" aria-hidden="true"><i>${ESTRELLA}</i><b>${esc(nombre)}</b>${ciudad ? `<small>${esc(ciudad)}</small>` : ''}</span>`;
@@ -187,7 +161,7 @@ export function paginaCantina(d) {
 
   const contacto = `<section class="ca-sec ca-contacto" id="contacto"><div class="ca-tarjeta"><h2 class="ca-h2">Contacto</h2>${D.direccion ? `<p class="ca-dato">${I_PIN}<span><b>Dónde</b>${esc(D.direccion)}</span></p>` : ''}${horas.length ? `<p class="ca-dato">${I_RELOJ}<span><b>Horario</b>${horaHTML}</span></p>` : ''}${D.tel ? `<p class="ca-dato">${I_TEL}<span><b>Teléfono</b><a${wa}>${esc(D.tel)}</a></span></p>` : ''}${D.email ? `<p class="ca-dato">${I_MSJ}<span><b>Escríbenos</b><a href="mailto:${esc(D.email)}">${esc(D.email)}</a></span></p>` : ''}<p class="ca-acc"><a class="ca-btn"${wa}>${esc(D.cta)}</a>${mapaUrl ? `<a class="como-llegar" href="${esc(mapaUrl)}" target="_blank" rel="noopener">Cómo llegar</a>` : ''}</p></div>${D.direccion ? `<div class="ca-mapa"><div class="mapa"><iframe title="Mapa: cómo llegar a ${esc(D.nombre)}" src="https://www.google.com/maps?q=${encodeURIComponent(`${D.nombre}, ${D.direccion}`)}&amp;output=embed" loading="lazy" referrerpolicy="no-referrer-when-downgrade"></iframe></div></div>` : ''}</section>`;
 
-  const invitacion = `<section class="ca-sec ca-inv${cierre.length ? '' : ' sin-foto'}">${cierre[0] ? `<figure class="ca-i0">${img(cierre[0])}</figure>` : ''}<div class="ca-itar"><div class="ca-estrellas" aria-hidden="true">${ESTRELLA}${ESTRELLA}${ESTRELLA}</div><h2 class="ca-h2">${esc(D.visita)}</h2><p>${esc(D.promo || D.subtitulo || `Te esperamos en ${D.nombre}.`)}</p><a class="ca-btn"${wa}>${esc(D.cta)}</a></div>${cierre[1] ? `<figure class="ca-i1">${img(cierre[1])}</figure>` : ''}</section>`;
+  const invitacion = `<section class="ca-sec ca-inv${cierre.length ? '' : ' sin-foto'}">${cierre[0] ? `<figure class="ca-i0">${img(cierre[0])}</figure>` : ''}<div class="ca-itar"><div class="ca-estrellas" aria-hidden="true">${ESTRELLA}${ESTRELLA}${ESTRELLA}</div><h2 class="ca-h2">${esc(D.visita)}</h2><p>${esc(D.promo || `Te esperamos en ${D.nombre}${D.ciudad ? `, ${D.ciudad}` : ''}.`)}</p><a class="ca-btn"${wa}>${esc(D.cta)}</a></div>${cierre[1] ? `<figure class="ca-i1">${img(cierre[1])}</figure>` : ''}</section>`;
 
   const pie = `<footer class="ca-pie"><span class="ca-pie-marca">${D.logo ? `<span class="ca-logo">${D.logo}</span>` : placa(D.nombre, D.ciudad, 'grande')}</span>${D.redes.length ? `<p class="ca-rs">${enlacesRedes(D.redes)}</p>` : ''}<p>© ${new Date().getFullYear()} ${esc(D.nombre)}. Todos los derechos reservados.</p><p>Propuesta ${esc(D.letra)}: Cantina</p></footer>`;
 

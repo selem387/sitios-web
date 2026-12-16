@@ -15,9 +15,22 @@
 //
 // Técnica: CSS nativo (position: sticky, unidades de contenedor para los títulos gigantes, details/summary para el
 // acordeón). Un script corto cambia las fotos de la derecha; con "reducir movimiento" no cambian solas.
-import { esc } from '../../kit/utiles.js';
+import { esc, noEsPlatillo } from '../../kit/utiles.js';
 import { enlacesRedes } from '../../iconos_redes.js';
 import { li as liMenu } from '../../kit/menu_foto.js';
+import { horasAgrupadas } from '../../kit/horas.js';
+
+// Horario agrupado (16-dic-2026, Mare Que Burger: arriba de la foto salía "lunes: Cerrado" y la caja listaba los 7 días).
+// Arriba de la foto va el primer horario abierto ("Martes a domingo: 14:00–22:00"); en las cajas, los días juntados.
+export function horarioBistro(texto) {
+  const crudas = String(texto || '').split(/;|\n/).map((x) => x.trim()).filter(Boolean);
+  // Si ya viene agrupado ("Lunes a viernes: 8:00–18:00") se deja como está.
+  const yaAgrupado = crudas.some((x) => /^[^:0-9]+\s(a|y)\s[^:0-9]+:/i.test(x));
+  const filas = yaAgrupado ? crudas.map((x) => { const k = x.indexOf(':'); return k > 0 ? [x.slice(0, k).trim(), x.slice(k + 1).trim()] : [null, x]; }) : horasAgrupadas(crudas);
+  const linea = ([d, v]) => (d ? `${d}: ${v}` : v);
+  const abierta = filas.find(([, v]) => !/^cerrado/i.test(String(v).trim())) || filas[0];
+  return { lineas: filas.map(linea), arriba: abierta ? linea(abierta) : '' };
+}
 
 export const PAR_AI = { titulos: 'Instrument Serif', cuerpo: 'DM Sans', ui: 'DM Sans', estilo: 'elegante' };
 export const URL_FUENTES_AI = 'https://fonts.googleapis.com/css2?family=Instrument+Serif:ital@0;1&family=Courier+Prime:wght@400;700&family=DM+Sans:wght@400;500;700&display=swap';
@@ -42,9 +55,12 @@ export function datosBistro(d) {
   const prods = (d.menu?.productos || []).filter((x) => x.img);
   const reales = (d.fotosSl?.length ? d.fotosSl : [mat.hero, ...(mat.local || []), ...(mat.trabajos || []), ...(mat.fotos || []).filter((x) => !x.sin_fondo && x.tipo !== 'foto_producto')])
     .filter((x, i, a) => x?.url && a.findIndex((y) => y?.url === x.url) === i);
-  const productosF = (prods.length || d.menu?.administrado ? prods.map((p) => ({ url: p.img, alt: p.nombre, nombre: p.nombre, recortado: p.recortado }))
+  let productosF = (prods.length || d.menu?.administrado ? prods.map((p) => ({ url: p.img, alt: p.nombre, nombre: p.nombre, recortado: p.recortado }))
     : (mat.fotos || []).filter((x) => x.tipo === 'foto_producto').map((x) => ({ url: x.url, alt: x.nombre || x.alt, nombre: x.nombre })))
     .filter((x, i, a) => x.url && a.findIndex((y) => y.url === x.url) === i && !reales.some((r) => r.url === x.url));
+  // Lo que no es platillo (bolsas, local…) no va en la tira de platillos con su nombre: pasa a las fotos del negocio.
+  for (const x of productosF.filter(noEsPlatillo)) if (!x.recortado) reales.push({ url: x.url, alt: x.alt || x.nombre });
+  productosF = productosF.filter((x) => !noEsPlatillo(x));
   const dir = d.direccion || [c.direccion?.calle || (typeof c.direccion === 'string' ? c.direccion : ''), c.direccion?.colonia, c.direccion?.ciudad].filter(Boolean).join(', ');
   const cinta = [brief.oferta?.promocion_actual || d.promo, ...grupos.map((g) => g.nombre)].filter(Boolean).slice(0, 6);
   return {
@@ -70,17 +86,17 @@ export function paginaBistro(d) {
   const fotoHist = resto[0] || null, tiraFin = resto.slice(1, 7);
   const parrafos = D.historia.split(/\n\s*\n|\n/).map((x) => x.trim()).filter(Boolean);
   const mapa = D.direccion ? `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(`${D.nombre} ${D.direccion}`)}` : '';
-  const derecha = fijas.length ? `<aside class="bi-der" aria-label="Fotos de ${esc(D.nombre)}"><div class="bi-fotos">${fijas.map((x, k) => `<figure class="bi-f${k ? '' : ' on'}">${img(x, { eager: k === 0 })}</figure>`).join('')}${D.horario ? `<p class="bi-abierto">${esc(D.horario.split(/;|\n/)[0])}</p>` : ''}${fijas.length > 1 ? `<p class="bi-puntos">${fijas.map((_, k) => `<span class="${k ? '' : 'on'}"></span>`).join('')}</p>` : ''}${D.direccion ? `<a class="bi-find" href="${esc(mapa)}" target="_blank" rel="noopener"><b>Encuéntranos <span aria-hidden="true">→</span></b><small>${esc(D.direccion)}</small></a>` : ''}</div></aside>` : '';
+  const derecha = fijas.length ? `<aside class="bi-der" aria-label="Fotos de ${esc(D.nombre)}"><div class="bi-fotos">${fijas.map((x, k) => `<figure class="bi-f${k ? '' : ' on'}">${img(x, { eager: k === 0 })}</figure>`).join('')}${D.horario ? `<p class="bi-abierto">${esc(horarioBistro(D.horario).arriba)}</p>` : ''}${fijas.length > 1 ? `<p class="bi-puntos">${fijas.map((_, k) => `<span class="${k ? '' : 'on'}"></span>`).join('')}</p>` : ''}${D.direccion ? `<a class="bi-find" href="${esc(mapa)}" target="_blank" rel="noopener"><b>Encuéntranos <span aria-hidden="true">→</span></b><small>${esc(D.direccion)}</small></a>` : ''}</div></aside>` : '';
   const cab = `<header class="bi-caja bi-cab"><span class="bi-marca">${D.logo || esc(D.nombre)}</span><a class="bi-pedir"${wa}>Pedir</a></header>`;
   const intro = `<section class="bi-caja bi-intro" id="inicio"><h1>${esc(D.titular)}</h1>${D.subtitulo ? `<p class="bi-sub">${esc(D.subtitulo)}</p>` : ''}<p class="bi-etq">${esc(D.cta)}</p><a class="bi-btn"${wa}>Pedir por WhatsApp</a>${D.docs.length ? `<p class="bi-etq">Nuestro menú</p><a class="bi-btn bi-btn-o" href="${esc(D.docs[0])}" target="_blank" rel="noopener">Ver menú</a>` : ''}</section>`;
-  const dobles = (D.horario || D.direccion) ? `<div class="bi-dos">${D.horario ? `<section class="bi-caja"><p class="bi-etq">Abierto</p><p class="bi-dato">${esc(D.horario).replace(/;\s*/g, '<br>')}</p></section>` : ''}${D.direccion ? `<section class="bi-caja"><p class="bi-etq">Dónde</p><p class="bi-dato">${esc(D.direccion)}</p></section>` : ''}</div>` : '';
+  const dobles = (D.horario || D.direccion) ? `<div class="bi-dos">${D.horario ? `<section class="bi-caja"><p class="bi-etq">Abierto</p><p class="bi-dato">${horarioBistro(D.horario).lineas.map(esc).join('<br>')}</p></section>` : ''}${D.direccion ? `<section class="bi-caja"><p class="bi-etq">Dónde</p><p class="bi-dato">${esc(D.direccion)}</p></section>` : ''}</div>` : '';
   const cinta = D.cinta.length > 1 ? `<div class="bi-cinta" aria-hidden="true"><div class="bi-cinta-in">${[0, 1].map(() => D.cinta.map((x) => `<span>${esc(x)}</span>`).join('')).join('')}</div></div>` : '';
   const tiraProd = D.productosF.length ? `<div class="bi-caja bi-tira">${D.productosF.slice(0, 8).map((x) => `<figure>${img(x)}${x.nombre ? `<figcaption>${esc(x.nombre)}</figcaption>` : ''}</figure>`).join('')}</div>` : '';
   const menu = D.grupos.length ? `<section class="bi-sec" id="carta">${gigante('Menú')}${D.grupos.map((g, k) => `<details class="bi-caja bi-acord"${k === 0 ? ' open' : ''}><summary><span>${esc(g.nombre)}</span><i aria-hidden="true">+</i></summary><ul>${g.items.map((it) => liMenu(it, `<p><b>${esc(it.nombre)}</b>${it.descripcion ? `<small>${esc(it.descripcion)}</small>` : ''}</p>${it.precio ? `<em>${esc(it.precio)}</em>` : ''}`)).join('')}</ul></details>`).join('')}${D.docs.length > 1 ? `<p class="bi-docs">${D.docs.map((u, k) => `<a class="bi-btn bi-btn-o" href="${esc(u)}" target="_blank" rel="noopener">Menú ${k + 1}</a>`).join('')}</p>` : ''}</section>` : '';
   const nosotros = parrafos.length ? `<section class="bi-sec" id="historia">${gigante('Nosotros')}<div class="bi-caja bi-hist">${fotoHist ? `<figure>${img(fotoHist)}</figure>` : ''}${parrafos.slice(0, 4).map((x) => `<p>${esc(x)}</p>`).join('')}</div></section>` : '';
   const resenas = D.testimonios.length ? `<section class="bi-sec">${D.testimonios.slice(0, 3).map((x) => `<blockquote class="bi-caja"><p>“${esc(x.texto)}”</p><cite>${esc(x.nombre || '')}</cite></blockquote>`).join('')}</section>` : '';
   const tiraFinal = tiraFin.length ? `<section class="bi-sec"><p class="bi-etq bi-etq-izq">${esc(D.nombre)} <i>en fotos</i></p><div class="bi-tira bi-tira-alta">${tiraFin.map((x) => `<figure>${img(x)}</figure>`).join('')}</div></section>` : '';
-  const contacto = `<section class="bi-sec" id="contacto">${gigante('Contacto')}<div class="bi-caja bi-cont">${D.email ? `<a href="mailto:${esc(D.email)}">${esc(D.email)}</a>` : ''}${D.tel ? `<a${wa}>${esc(D.tel)}</a>` : ''}${D.horario ? `<p>${esc(D.horario).replace(/;\s*/g, '<br>')}</p>` : ''}${D.redes.length ? `<p class="rs">${enlacesRedes(D.redes)}</p>` : ''}<a class="bi-btn"${wa}>${esc(D.cta)}</a></div></section>`;
+  const contacto = `<section class="bi-sec" id="contacto">${gigante('Contacto')}<div class="bi-caja bi-cont">${D.email ? `<a href="mailto:${esc(D.email)}">${esc(D.email)}</a>` : ''}${D.tel ? `<a${wa}>${esc(D.tel)}</a>` : ''}${D.horario ? `<p>${horarioBistro(D.horario).lineas.map(esc).join('<br>')}</p>` : ''}${D.redes.length ? `<p class="rs">${enlacesRedes(D.redes)}</p>` : ''}<a class="bi-btn"${wa}>${esc(D.cta)}</a></div></section>`;
   return `<!doctype html><html lang="es"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><meta name="robots" content="noindex">
 <title>${esc(D.nombre)} · Propuesta ${esc(D.letra)}</title>
 <link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
