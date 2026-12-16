@@ -65,7 +65,7 @@ test('la asistente pone el logo con la última imagen que mandó, sin pedirle HT
     ponerLogo: async (x, url, o) => { llamadas.push([x.id, url, o.numeros]); return { ok: true, resultados: [{ numero: 1, ok: true, liga: 'https://d/p/wykczb/1', revision: { ok: true } }] }; } });
   const r = await ejecutar('poner_logo', {});
   assert.deepEqual(llamadas, [[7, URL_LOGO, null]]);
-  assert.deepEqual(r.propuestas, [{ numero: 1, quedo: true, liga: 'https://d/p/wykczb/1', se_ve_en_captura: true, nota: '' }]);
+  assert.deepEqual(r.propuestas, [{ numero: 1, quedo: true, se_ve_en_captura: true, nota: '' }]);
   // Una liga que no es de las subidas al chat no se acepta.
   assert.equal((await ejecutar('poner_logo', { imagen_url: 'https://otro.test/x.png' })).ok, false);
 });

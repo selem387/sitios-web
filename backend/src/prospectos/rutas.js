@@ -87,6 +87,11 @@ function verMas(){var q=document.querySelectorAll('.op.mas');for(var k=0;k<q.len
 /** Página del equipo (15-dic-2026, Sebastián: "una sola liga donde se pudieran ver todas las propuestas"): todas en una
  *  página con su número fijo (el mismo de Telegram, el chat y el editor), su puntaje y las ocultas aparte. No cuenta
  *  como visita del negocio. /p/<folio>?equipo=1 */
+/** Página de una propuesta oculta: el negocio no la ve; el equipo la abre en su editor. */
+export function paginaOculta(n, i, liga) {
+  return pagina('Propuesta oculta', `<div class="w"><h1>Esta propuesta está oculta</h1><p class="muted">No está disponible para el negocio.</p><p><a href="${esc(liga)}">Si eres del equipo, ábrela en el editor</a></p></div>`);
+}
+
 export function vistaEquipo(n, base) {
   const p = puntajesDe(n), oc = ocultas(n);
   const todas = (n.opciones || []).map((o, k) => ({ i: k + 1, nombre: o?.nombre || `Propuesta ${k + 1}`, puntaje: p.get(k + 1) ?? null, oculta: oc.has(k + 1) }));
@@ -214,7 +219,9 @@ async function atender(c, ruta, base, host) {
   if ((m = ruta.match(/^\/p\/([a-z0-9]{4,12})$/))) {
     const n = await pdb.porFolio(m[1]);
     if (!n) return c.text('No encontrado', 404);
-    if (c.req.query('equipo') === '1' && n.token) return c.html(vistaEquipo(n, base), 200, { 'cache-control': 'no-store', 'x-robots-tag': 'noindex' });
+    // La liga del equipo de antes (?equipo=1, sin chat) lleva ahora al editor: chat a la izquierda, lista arriba y vista
+    // a la derecha (16-dic-2026). Así las ligas viejas que quedaron en Telegram y en el chat llevan al mismo lugar.
+    if (c.req.query('equipo') === '1' && n.token) return c.redirect((await import('./revision_flujo.js')).ligaEquipo(n), 302);
     const s = await sesion(c);
     if (s) {
       const act = [];
@@ -238,7 +245,9 @@ async function atender(c, ruta, base, host) {
     if (!n?.token) return c.text('No encontrado', 404);
     // Un número que ya no existe (15-dic-2026: la 6 de Impala servía el F.html viejo de A–F, quitadas el 14-dic): a la lista.
     if (Number(m[2]) > (n.opciones || []).length) return c.redirect(`${base}/p/${n.folio}${c.req.query('eq') === '1' ? '?equipo=1' : ''}`, 302);
-    if (ocultas(n).has(Number(m[2])) && !(await sesion(c)) && c.req.query('vista') !== '1') return c.text('No encontrada', 404);
+    // Oculta: el negocio no la ve. Antes era un "No encontrada" seco y el equipo llegaba ahí con ligas viejas de la
+    // lista (16-dic-2026, Impala); ahora dice que está oculta y lleva al editor del equipo (pide cuenta).
+    if (ocultas(n).has(Number(m[2])) && !(await sesion(c)) && c.req.query('vista') !== '1') return c.html(paginaOculta(n, Number(m[2]), (await import('./revision_flujo.js')).ligaEquipo(n, Number(m[2]))), 404, { 'cache-control': 'no-store', 'x-robots-tag': 'noindex' });
     try { return c.html(await opcionHtml(n, Number(m[2]), base, { vista: c.req.query('vista') === '1', equipo: c.req.query('eq') === '1' }), 200, { 'cache-control': 'no-store', 'x-robots-tag': 'noindex' }); }
     catch { return c.text('No encontrada', 404); }
   }
@@ -601,13 +610,18 @@ export function registerProspectosRoutes(app) {
 
 /* ---------------- Arranque de ventas (12-dic-2026, arranque.js) ---------------- */
 // websites.timewins.ai/arranque: solo operadores con cuenta de timewins.ai (Sebastián = general, Jessica = operadora).
+export const volverA = (c) => {
+  const ruta = String(c.req.path || '');
+  return c.req.method === 'GET' && /^\/editor\/[a-z0-9]{4,12}\/\d{1,2}$/.test(ruta) ? ruta : '/arranque';
+};
 function registrarArranque(app) {
   const operador = async (c) => {
     const { cuentaDe, pideCuenta, loginUrl } = await import('../cuentas/index.js');
     const cuenta = await cuentaDe(c).catch(() => null);
     if (cuenta?.operador) return { cuenta };
     const host = String(c.req.header('x-forwarded-host') || c.req.header('host') || '').split(':')[0];
-    if (!cuenta && pideCuenta(c)) return { res: c.redirect(loginUrl(`https://${host}/arranque`), 302) };
+    // Tras entrar vuelve a la página que pidió (el editor de la liga única, 16-dic-2026); si no, a /arranque.
+    if (!cuenta && pideCuenta(c)) return { res: c.redirect(loginUrl(`https://${host}${volverA(c)}`), 302) };
     return { res: c.text('Solo para el equipo (operadores de timewins.ai).', 403) };
   };
   // Editor con chat de cada propuesta (14-dic-2026), con el mismo candado.

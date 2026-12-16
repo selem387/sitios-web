@@ -10,7 +10,7 @@ import * as edb from '../entrevista/db.js';
 import * as pdb from './db.js';
 import { construir, usuarioDe } from './construir.js';
 import { DOMINIOS, ETIQUETA, ghl, ghlTags } from './correos.js';
-import { textoResumen } from './revision_flujo.js';
+import { textoResumen, ligaEquipo } from './revision_flujo.js';
 import { migrarCuentas } from '../cuentas/index.js';
 
 export const MOTOR_OPERADORA = 'operadora';
@@ -161,7 +161,7 @@ export function correoRevision(n, { operadora, liga, revision = null, bloque = n
 ${nota ? `<p style="background:#FFF7E0;border-radius:8px;padding:10px 12px">${esc(nota)}</p>` : ''}<p>Ya están listas las <b>${ops} propuestas</b> de página web para <b>${esc(n.nombre)}</b>. Revísalas en el chat: ahí puedes pedir cambios, ocultar las que no te gusten y calificar cada una del 1 al 10 (por ejemplo "1: 8, 2: 5, 3: 9"), y al final generar el WhatsApp para el negocio.</p>
 <p>El negocio verá primero las <b>3 mejor calificadas</b> y un botón <b>"Ver 3 diseños más"</b> para las demás.</p>
 ${bloque ? bloque(revision) : ''}
-<p style="margin:22px 0"><a href="${esc(liga)}" style="background:#1F5E4B;color:#fff;padding:12px 20px;border-radius:10px;text-decoration:none;font-weight:bold">Abrir la sesión de ${esc(n.nombre)}</a></p>
+<p style="margin:22px 0"><a href="${esc(liga)}" style="background:#1F5E4B;color:#fff;padding:12px 20px;border-radius:10px;text-decoration:none;font-weight:bold">Abrir las propuestas de ${esc(n.nombre)}</a></p>
 <table style="width:100%;border-collapse:collapse;border-top:1px solid #eee">
 ${fila('Negocio', `<b>${esc(n.nombre)}</b>`)}${fila('Giro', esc(n.giro || n.tipo))}${fila('Tipo en Google', esc(n.tipo))}
 ${fila('Reseñas en Google', n.resenas ? `${Number(n.resenas).toLocaleString('es-MX')}${n.rating ? ` · ${n.rating} ★` : ''}` : '')}
@@ -246,7 +246,7 @@ async function mandarSiguienteUna({ correo = CORREO_OPERADORA(), forzar = false,
     await migrarCuentas();
     await edb.q(`INSERT INTO operador_paginas (email, usuario_id) VALUES (lower($1), $2) ON CONFLICT DO NOTHING`, [correo, u]);
     const liga = `${CHAT_URL()}?c=${encodeURIComponent(u)}`;
-    const { asunto, html } = correoRevision(n, { operadora: nombreOperadora(correo), liga, revision: rev, bloque: A.bloqueCorreo });
+    const { asunto, html } = correoRevision(n, { operadora: nombreOperadora(correo), liga: ligaEquipo(n), revision: rev, bloque: A.bloqueCorreo });
     await mandarCorreo(correo, asunto, html);
     // También a su Telegram (13-dic-2026), solo con el interruptor revision_telegram encendido. Nunca frena el correo.
     import('./telegram_revision.js').then((t) => t.enviarRevisionTg(n, { liga, rev })).catch((err) => console.error('[revision] telegram propuesta', err.message));
@@ -291,7 +291,7 @@ export async function reenviarCorreoFlujoUnaVez(correo = CORREO_OPERADORA()) {
   const A = await auto();
   const liga = `${CHAT_URL()}?c=${encodeURIComponent(usuarioDe(n.folio))}`;
   const rev = (await pdb.q(`SELECT * FROM prospeccion.revision_auto WHERE negocio_id = $1 AND NOT prueba ORDER BY creado DESC LIMIT 1`, [n.id]).catch(() => ({ rows: [] }))).rows[0] || null;
-  const { asunto, html } = correoRevision(n, { operadora: nombreOperadora(correo), liga, revision: rev, bloque: A.bloqueCorreo, nota: R.nota });
+  const { asunto, html } = correoRevision(n, { operadora: nombreOperadora(correo), liga: ligaEquipo(n), revision: rev, bloque: A.bloqueCorreo, nota: R.nota });
   await mandarCorreo(correo, asunto, html);
   console.log(`[operadora] reenvío correo flujo ${n.folio} (${n.nombre}) a ${correo}`);
 }
@@ -304,7 +304,7 @@ export async function reenviarCorreoRevision(n, nota, correo = CORREO_OPERADORA(
   const A = await auto();
   const liga = `${CHAT_URL()}?c=${encodeURIComponent(usuarioDe(n.folio))}`;
   const rev = (await pdb.q(`SELECT * FROM prospeccion.revision_auto WHERE negocio_id = $1 AND NOT prueba ORDER BY creado DESC LIMIT 1`, [n.id]).catch(() => ({ rows: [] }))).rows[0] || null;
-  const { asunto, html } = correoRevision(n, { operadora: nombreOperadora(correo), liga, revision: rev, bloque: A.bloqueCorreo, nota });
+  const { asunto, html } = correoRevision(n, { operadora: nombreOperadora(correo), liga: ligaEquipo(n), revision: rev, bloque: A.bloqueCorreo, nota });
   await mandarCorreo(correo, asunto, html);
   return { correo };
 }

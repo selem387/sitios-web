@@ -8,12 +8,13 @@ const n = { id: 7, folio: 'wykczb', nombre: 'Café La Habana', giro: 'cafetería
 test('el mensaje de revisión trae negocio, una sola liga, los números fijos y la sesión', () => {
   const t = T.textoRevisionTg(n, { liga: 'https://websites.timewins.ai/chat?c=web-prospecto-wykczb', dom: 'timewins.site', rev: { veredicto: 'dudosa' } });
   assert.match(t, /^Nuevo prospecto para revisar: Café La Habana\ncafetería · 1,234 reseñas · 4.6 ★/);
-  assert.ok(t.includes('Todas en una sola página: https://timewins.site/p/wykczb?equipo=1'));
+  assert.ok(t.includes('https://websites.timewins.ai/editor/wykczb/1'));
+  assert.equal((t.match(/https:\/\//g) || []).length, 1, 'una sola liga en Telegram');
   assert.ok(!t.includes('https://timewins.site/p/wykczb/1'));
   assert.ok(t.includes('1. Estrellas\n2. Brisa'));
   assert.ok(t.includes('Los botones de cada fila actúan solo sobre la propuesta de ese número'));
   assert.ok(t.includes('dudosa'));
-  assert.ok(t.endsWith('https://websites.timewins.ai/chat?c=web-prospecto-wykczb'));
+  assert.ok(!t.includes('chat?c='), 'sin segunda liga al chat');
 });
 
 test('los datos de los botones caben en 64 bytes aunque lleven acentos', () => {

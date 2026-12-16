@@ -4,7 +4,10 @@
 // Reglas del flujo:
 // - Cada propuesta tiene un número fijo (su lugar en n.opciones). Ese número se usa en todos los mensajes, botones,
 //   la página del equipo y el editor; nunca se vuelven a numerar las visibles 1, 2, 3.
-// - Una sola liga para verlas todas: la página del equipo (/p/<folio>?equipo=1), con los mismos números y las ocultas aparte.
+// - Una sola liga, siempre la misma (16-dic-2026, Sebastián: "que solo aparezca una liga y esa liga te lleve a la página
+//   donde está el chat a la izquierda, con la lista desplegable de las propuestas arriba y la vista previa auto
+//   actualizable a la derecha"): el editor del equipo, websites.timewins.ai/editor/<folio>/<n>, abierto en la primera
+//   propuesta que verá el negocio. Ni el sistema ni la IA ponen otra liga a las propuestas.
 // - La lista la arma el sistema (resumen), no la IA, y sale cuando algo cambia.
 // - Botones: una fila por propuesta ("Cambiar la 6", "Calificar la 6", "Descartar la 6") y abajo los del negocio entero.
 import { DOMINIOS } from './correos.js';
@@ -16,7 +19,27 @@ export const BOTON_OTRO = 'Revisar otro prospecto';
 export const BOTON_MOSTRAR = 'Volver a mostrar una oculta';
 export const BOTON_MAS = 'Generar más propuestas';
 
-export const ligaEquipo = (n, dom = DOMINIOS()[0]) => `https://${dom}/p/${n.folio}?equipo=1`;
+/** Origen del sitio del equipo (donde viven el chat de revisión y el editor): https://websites.timewins.ai */
+export const origenEquipo = () => { try { return new URL(String(process.env.PROSPECCION_CHAT_URL || 'https://websites.timewins.ai/chat')).origin; } catch { return 'https://websites.timewins.ai'; } };
+/** Primera propuesta que ve el negocio (si todas están ocultas, la 1). */
+export const primeraPropuesta = (n) => visibles(n)[0]?.i || 1;
+/** LA liga de la revisión: el editor del equipo con chat, lista desplegable y vista previa. */
+export const ligaEquipo = (n, i = primeraPropuesta(n)) => `${origenEquipo()}/editor/${n.folio}/${i}`;
+/** Quita del texto de la IA cualquier liga a propuestas o al editor (la única liga la pone el sistema). → {texto, quito} */
+export function sinLigasPropuestas(texto) {
+  const re = /https?:\/\/[^\s)>\]]*\/(?:p|editor|w)\/[a-z0-9]{4,12}[^\s)>\]]*/gi;
+  let quito = false;
+  const lineas = String(texto || '').split('\n').filter((l) => {
+    if (!re.test(l)) return true;
+    re.lastIndex = 0; quito = true;
+    const resto = l.replace(re, '').replace(/[\s*_:·\-()[\]<>]+/g, '');
+    return resto.length > 25; // una línea que era solo la liga (o "Propuesta 3 · Bistró: <liga>") se va entera
+  }).map((l) => l.replace(re, '').replace(/[ \t]+$/, ''));
+  re.lastIndex = 0;
+  // Sin sus ligas, los renglones sueltos "Propuesta 3 · Bistró" de una lista copiada también sobran.
+  const final = quito ? lineas.filter((l) => !/^\s*[-•*]*\s*\*?Propuesta\s+\d+\*?\s*[·:-][^.!?]{0,60}$/i.test(l)) : lineas;
+  return { texto: final.join('\n').replace(/\n{3,}/g, '\n\n').trim(), quito };
+}
 
 /** Propuestas con su número fijo, nombre, puntaje y si está oculta, en orden de número. */
 export function propuestasDe(n) {
@@ -44,7 +67,7 @@ export function textoResumen(n, { dom = DOMINIOS()[0], canal = 'telegram' } = {}
     ? 'Los botones de cada fila actúan solo sobre la propuesta de ese número. Los de abajo, sobre todo el negocio. También puedes contestar este mensaje, por ejemplo "la ' + (vis[0]?.i || 1) + ': cambia el título".'
     : 'Dime el número y lo que quieres, por ejemplo "la ' + (vis[0]?.i || 1) + ': cambia el título", "descarta la ' + (vis[0]?.i || 1) + '" o "' + (vis[0]?.i || 1) + ': 8" para calificarla del 1 al 10.';
   return [
-    `Todas en una sola página: ${ligaEquipo(n, dom)}`,
+    `Ábrelas aquí (chat a la izquierda, lista de propuestas arriba y la vista a la derecha): ${ligaEquipo(n)}`,
     `El negocio verá ${vis.length === 1 ? 'esta' : `estas ${vis.length}`}:\n${lineas.join('\n') || '(ninguna)'}${oc.length ? `\nOcultas (el negocio no las ve): ${rangoNumeros(oc)}.` : ''}${calificadas && orden.length > 1 ? `\nEl negocio las verá en este orden: ${orden.join(', ')}.` : ''}`,
     como,
   ].join('\n\n');

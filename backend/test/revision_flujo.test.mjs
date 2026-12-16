@@ -11,7 +11,7 @@ const impala = { id: 42, nombre: 'Cafetería Impala', folio: 'nprsx9', giro: 'ca
 
 test('la lista usa el número fijo de cada propuesta, aparta las ocultas y da una sola liga', () => {
   const t = F.textoResumen(impala, { dom: 'timewins.site' });
-  assert.ok(t.includes('Todas en una sola página: https://timewins.site/p/nprsx9?equipo=1'));
+  assert.ok(t.includes('Ábrelas aquí (chat a la izquierda, lista de propuestas arriba y la vista a la derecha): https://websites.timewins.ai/editor/nprsx9/6'));
   assert.ok(t.includes('6. Estrellas\n7. Bistró\n8. Cantina\n9. Antojo'));
   assert.ok(t.includes('Ocultas (el negocio no las ve): 1 a 5.'));
   assert.equal((t.match(/https:\/\//g) || []).length, 1);
@@ -58,7 +58,7 @@ test('la asistente no oculta otra si le piden una que ya estaba oculta, y la lis
   assert.deepEqual(r.ya_ocultas, [2]);
   assert.deepEqual(r.visibles.map((o) => o.numero), [6, 7, 8, 9]);
   const v = await ejecutar('ver_propuestas', {});
-  assert.match(v.liga_unica, /\/p\/nprsx9\?equipo=1$/);
+  assert.equal(v.liga_unica, 'https://websites.timewins.ai/editor/nprsx9/6');
   assert.equal(ctx.mostrarLista, true);
   assert.ok(v.propuestas.every((o) => !('liga' in o)));
 });
