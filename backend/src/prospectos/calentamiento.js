@@ -3,7 +3,7 @@
 // interacción) con un comentario sugerido. Ella lo deja a mano desde la cuenta de Intiviso (Instagram y Facebook no dejan
 // comentar por API en cuentas ajenas), toca "Ya comenté" y el WhatsApp sale al día siguiente entre 10 y 12, mencionando
 // ese comentario (plantilla propuesta_carrusel_comentario, cuando Meta la apruebe; antes, con la de siempre).
-// - Sin redes → el WhatsApp sale como antes.
+// - Sin redes, o si no vale la pena (valeLaPena: pocas reseñas y poca interacción) → el WhatsApp sale como antes.
 // - "Enviar sin comentar" → sale al momento, como antes.
 // - Interruptor 'calentamiento' (automaticos.js). Apagado → todo como antes.
 // Estado en prospeccion.negocios.calentamiento: {estado: por_comentar|comentado|enviado|omitido|error, red, liga, comentario,
@@ -44,6 +44,17 @@ export function publicacionDe(n) {
   if (l.instagram) return { red: 'instagram', liga: /^https?:/.test(l.instagram) ? l.instagram : `https://www.instagram.com/${String(l.instagram).replace(/^@/, '')}/`, texto: '', perfil: true };
   if (l.facebook) return { red: 'facebook', liga: l.facebook, texto: '', perfil: true };
   return null;
+}
+
+/**
+ * Solo los que valen la pena (16-dic-2026, Sebastián: el comentario a mano es cuello de botella; "esta estrategia se aplica
+ * a los que valen la pena"). Los demás salen directo, a todo volumen. Umbrales por variable de entorno:
+ * PROSPECCION_CALENTAR_RESENAS (100 reseñas en Google) o PROSPECCION_CALENTAR_INTERACCION (50 = me gusta + 3 por comentario
+ * en su publicación estrella).
+ */
+export function valeLaPena(n, p, { resenas = Number(process.env.PROSPECCION_CALENTAR_RESENAS || 100), interaccion = Number(process.env.PROSPECCION_CALENTAR_INTERACCION || 50) } = {}) {
+  if (Number(n?.resenas || 0) >= resenas) return true;
+  return !p?.perfil && Number(p?.me_gusta || 0) + 3 * Number(p?.comentarios || 0) >= interaccion;
 }
 
 /** Mañana entre 10:00 y 11:59 de Mérida, al minuto al azar. */
@@ -96,7 +107,7 @@ export async function preparar(n, envio, { deps = {} } = {}) {
   if (c0?.estado === 'omitido' || c0?.estado === 'enviado') return { calentar: false };
   if (c0?.estado === 'comentado') return { calentar: true, ya: true, texto: `Ya comentaste en las redes de ${n.nombre}: su WhatsApp sale ${cuando(c0.programado)}.` };
   const p = publicacionDe(n);
-  if (!p) return { calentar: false };
+  if (!p || !valeLaPena(n, p)) return { calentar: false };
   await migrarCalentamiento();
   const s = c0?.estado === 'por_comentar' && c0.liga === p.liga ? { comentario: c0.comentario, referencia: c0.referencia } : await sugerir(n, p, deps);
   const c = { estado: 'por_comentar', red: p.red, liga: p.liga, perfil: p.perfil, me_gusta: p.me_gusta || 0, comentarios: p.comentarios || 0,

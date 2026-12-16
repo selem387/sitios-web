@@ -1,7 +1,7 @@
 // Calentamiento antes del primer WhatsApp (16-dic-2026): publicación estrella, hora de mañana, plantilla con mención. Sin red.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { publicacionDe, horaManana, textoOperadora, sugerir, BOTON_YA_COMENTE, BOTON_SIN_COMENTAR } from '../src/prospectos/calentamiento.js';
+import { publicacionDe, valeLaPena, horaManana, textoOperadora, sugerir, BOTON_YA_COMENTE, BOTON_SIN_COMENTAR } from '../src/prospectos/calentamiento.js';
 import { estrellaDeRedes } from '../src/prospectos/redes_enriquecer.js';
 import { defCarrusel, cuerpoCarrusel, textoCarrusel, PLANTILLA_CARRUSEL_COMENTARIO, PLANTILLA_CARRUSEL_NOMBRE } from '../src/prospectos/carrusel.js';
 import { destacadasDe } from '../../extractor/src/fuentes.js';
@@ -67,4 +67,11 @@ test('plantilla con comentario: 4 variables, no empieza ni termina en variable; 
   assert.deepEqual(c.template.components[0].parameters.map((p) => p.text), ['La Trankera', 'Jessica', 'su foto del pan de elote en Instagram', 'https://timewins.site/p/ab']);
   assert.match(textoCarrusel(v), /Ayer le dejamos un comentario en su foto del pan de elote en Instagram/);
   assert.equal(cuerpoCarrusel('529991234567', { ...v, referencia: null }).template.name, PLANTILLA_CARRUSEL_NOMBRE);
+});
+
+test('solo los que valen la pena: 100 reseñas o 50 de interacción en su estrella; el perfil solo no cuenta', () => {
+  assert.equal(valeLaPena({ resenas: 150 }, { perfil: true }), true);
+  assert.equal(valeLaPena({ resenas: 20 }, { perfil: false, me_gusta: 30, comentarios: 7 }), true);
+  assert.equal(valeLaPena({ resenas: 20 }, { perfil: false, me_gusta: 30, comentarios: 2 }), false);
+  assert.equal(valeLaPena({ resenas: 20 }, { perfil: true, me_gusta: 900 }), false);
 });
