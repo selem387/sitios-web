@@ -20,7 +20,13 @@ export function logoHTML(logo, bg, fg, { clase = 'logo', alt = '' } = {}) {
   const ratio = logo.ancho && logo.alto ? (logo.ancho / logo.alto).toFixed(3) : '3';
   // Logo tipo sello (círculo o cuadro relleno, con su propio fondo): se muestra tal cual. Pintarlo de un color o
   // oscurecerlo lo deja como una mancha (12-nov-2026, La Fondita de Celestún: el logo salía como un círculo negro).
-  if (logoLleno(logo)) return `<img class="${clase}" src="${esc(logo.url)}" alt="${esc(alt)}">`;
+  // Sello del mismo tono que el fondo (16-dic-2026, Mare Que Burger: sello negro con letras caladas sobre el pie oscuro,
+  // no se veía): va sobre una placa del tono contrario, redonda si el sello es casi cuadrado. Nunca se pinta.
+  if (logoLleno(logo)) {
+    if (!choca) return `<img class="${clase}" src="${esc(logo.url)}" alt="${esc(alt)}">`;
+    const redondo = logo.ancho && logo.alto && Math.abs(logo.ancho / logo.alto - 1) < 0.15;
+    return `<span class="${clase}-placa sello" style="display:inline-flex;padding:${redondo ? '4px' : '6px 10px'};border-radius:${redondo ? '50%' : '14px'};background:${fondoClaro ? '#1C1714' : '#FFFFFF'}"><img class="${clase}" src="${esc(logo.url)}" alt="${esc(alt)}"></span>`;
+  }
   if (choca && logo.mono !== false) {
     const t = logo.tenidos?.[fg];
     if (t) return `<img class="${clase}" src="${esc(t)}" alt="${esc(alt)}">`;
