@@ -267,3 +267,40 @@ export async function rehacerMontejoAJUnaVez({ clave = 'rehacer_montejo_aj_porta
   } catch (err) { console.error('[aj-portada]', folio, err.message); }
   await pdb.q(`INSERT INTO prospeccion.config (clave, valor) VALUES ($1, $2) ON CONFLICT DO NOTHING`, [clave, new Date().toISOString()]);
 }
+
+/** Rehace en su mismo lugar las opciones ocultas de un negocio (16-dic-2026, Sebastián sobre Santa Albahaca: "Sí, rehazlas",
+ * para que el negocio vea por lo menos 4). La que pasa la revisión vuelve a verse; la que no, sigue oculta con la anterior.
+ * No le escribe a nadie. → {resultados:[{numero, letra, ok, motivos}], ocultas} */
+export async function rehacerOcultas(n, { rehacer = rehacerLetra, ...deps } = {}) {
+  const ocultas = [...new Set((Array.isArray(n.ocultas) ? n.ocultas : []).map(Number))].sort((a, b) => a - b);
+  const resultados = [];
+  const siguen = [];
+  for (const numero of ocultas) {
+    const letra = n.opciones?.[numero - 1]?.letra;
+    if (!letra) { resultados.push({ numero, letra: null, ok: false, motivos: ['ya no existe esa opción'] }); continue; }
+    const r = await rehacer(n, letra, deps).catch((err) => ({ ok: false, motivos: [err.message] }));
+    resultados.push({ numero, letra, ok: Boolean(r.ok), motivos: r.motivos || [] });
+    if (!r.ok) siguen.push(numero);
+  }
+  return { resultados, ocultas: siguen };
+}
+
+export async function rehacerOcultasUnaVez({ clave, folio, deps = {} } = {}) {
+  if (!pdb.activo()) return null;
+  if ((await pdb.q(`SELECT 1 FROM prospeccion.config WHERE clave = $1`, [clave])).rows.length) return null;
+  const n = await pdb.porFolio(folio);
+  if (!n) { console.error(`[ocultas] ${folio} no existe`); return null; }
+  let r = null;
+  try {
+    console.log(`[ocultas] ${folio} ${n.nombre}: rehaciendo ocultas ${JSON.stringify(n.ocultas || [])}`);
+    r = await rehacerOcultas(n, deps);
+    const fresco = await pdb.porFolio(folio);
+    // Solo quita de las ocultas las que pasaron; si alguien ocultó otra mientras tanto, se respeta.
+    const pasaron = new Set(r.resultados.filter((x) => x.ok).map((x) => x.numero));
+    const ocultas = (fresco.ocultas || []).map(Number).filter((k) => !pasaron.has(k));
+    await pdb.actualizar(n.id, { ocultas });
+    console.log(`[ocultas] ${folio} listo: ${r.resultados.map((x) => `${x.numero} ${x.letra} ${x.ok ? 'pasa' : `no pasa (${x.motivos.slice(0, 4).join('; ')})`}`).join(' · ')} · visibles ${(fresco.opciones || []).length - ocultas.length}`);
+  } catch (err) { console.error('[ocultas]', folio, err.message); }
+  await pdb.q(`INSERT INTO prospeccion.config (clave, valor) VALUES ($1, $2) ON CONFLICT DO NOTHING`, [clave, JSON.stringify(r?.resultados || null)]);
+  return r;
+}
