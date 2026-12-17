@@ -402,9 +402,10 @@ async function servirBlog(c, sv, slug, { previa }) {
 }
 
 /** Modo "vivo" del middleware de dominios. */
-async function modoVivo(c, reg, next, host) {
+export async function modoVivo(c, reg, next, host) {
   await S.migrarPanel();
   const sv = (await q(`SELECT * FROM sitios_vivos WHERE dominio=$1`, [host])).rows[0];
+  if (sv?.estado === 'pausado') return c.html('<!doctype html><html lang="es"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="robots" content="noindex"><title>Sitio en pausa</title></head><body style="font-family:system-ui,sans-serif;display:grid;place-items:center;min-height:90vh;margin:0;color:#333;text-align:center;padding:24px"><div><h1 style="font-size:22px">Este sitio está en pausa por el momento</h1><p style="font-size:16px">Vuelve pronto.</p></div></body></html>', 503, { 'retry-after': '86400' });
   if (!sv || sv.estado !== 'activo') return c.text('Sitio no disponible', 404);
   const ruta = c.req.path.replace(/\/+$/, '') || '/';
   if (ruta === '/') return servirSitio(c, sv, { previa: false });

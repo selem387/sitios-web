@@ -123,7 +123,9 @@ export async function sincronizar(f, n, { llamar = api, pipe = null } = {}) {
     // La etapa más alta que exista en el pipeline sin pasarse de la real.
     const e = ETAPAS.slice(0, hasta + 1).reverse().find((x) => p.etapas[x]);
     if (e) {
-      const cuerpo = { pipelineStageId: p.etapas[e], status: etapa === 'pago' ? 'won' : 'open', monetaryValue: 1290 };
+      // Valor: lo que paga al mes por sus publicaciones (la página va de regalo desde el 17-dic-2026).
+      const { mensualDe } = await import('./oferta.js');
+      const cuerpo = { pipelineStageId: p.etapas[e], status: etapa === 'pago' ? 'won' : 'open', monetaryValue: mensualDe(n.frecuencia, n.redes_pago) };
       if (!oportunidad) {
         const o = await llamar('POST', '/opportunities/', { ...cuerpo, pipelineId: p.id, locationId: LOC(), name: `Página web · ${f.nombre}`, contactId: contacto });
         oportunidad = o.opportunity?.id || o.id || null;
@@ -139,7 +141,7 @@ let ultimo = null;
 export async function conciliar({ id = null } = {}) {
   if (!(await activo())) return { apagado: true };
   await migrar();
-  const filas = (await pdb.q(`SELECT e.*, n.ghl_contacto, n.ghl_oportunidad, n.ghl_etapa FROM (${SQL_ETAPAS}) e JOIN prospeccion.negocios n ON n.id = e.id
+  const filas = (await pdb.q(`SELECT e.*, n.ghl_contacto, n.ghl_oportunidad, n.ghl_etapa, n.frecuencia, n.redes_pago FROM (${SQL_ETAPAS}) e JOIN prospeccion.negocios n ON n.id = e.id
     ${id ? 'WHERE e.id = $1' : ''}`, id ? [id] : [])).rows;
   const pipe = await pipeline().catch((err) => { ultimo = { error: err.message, cuando: new Date().toISOString() }; return null; });
   let hechos = 0, errores = 0;

@@ -39,7 +39,7 @@ test('seguimiento apagado solo lista, no manda nada', async () => {
   const r = await seg.pasadaSeguimiento({ mandar: false, q: b.q, plantillaLista: async () => true, enviarPlantilla: async () => { mandados++; }, enviarTexto: async () => { mandados++; }, dominio: 'x.test', ahora: '2026-12-12T18:00:00Z' });
   assert.equal(r.activo, false);
   assert.equal(r.abrio.length, 1);
-  assert.equal(r.precio.length, 1);
+  assert.equal(r.precio.length, 0); // el recordatorio de precio está apagado desde el 17-dic-2026 (página de regalo, sin fecha límite)
   assert.equal(mandados, 0);
   assert.ok(!b.sql.some(([t]) => /INSERT INTO prospeccion.envios/.test(t)));
 });
@@ -63,10 +63,20 @@ test('seguimiento encendido con plantilla aprobada manda dentro del horario y fu
   assert.deepEqual(vars[0], ['Tacos', 'https://x.test/p/abc1']);
 });
 
-test('el recordatorio de precio menciona el precio y no promete cosas raras', () => {
-  const t = seg.textoRecordatorio({ nombre: 'Tacos', liga_enviada: false }, { precio: 1290 });
-  assert.match(t, /1,?290/);
+test('el recordatorio de precio está apagado y su texto ya no tiene precio de página ni urgencia', () => {
+  assert.equal(seg.RECORDATORIO_PRECIO_ACTIVO, false);
+  const t = seg.textoRecordatorio({ nombre: 'Tacos', liga_enviada: false });
+  assert.match(t, /regalo/);
+  assert.doesNotMatch(t, /1,?290|2,?190|11 de la noche|hoy/);
   assert.ok(t.length < 500);
+});
+
+test('seguimiento: la pasada de precio no manda nada aunque esté encendido', async () => {
+  const b = baseFalsa({ precio: [{ id: 2, folio: 'xyz2', nombre: 'Estética Luz', destino: '521998' }] });
+  let mandados = 0;
+  const r = await seg.pasadaSeguimiento({ que: 'precio', mandar: true, q: b.q, enviarTexto: async () => { mandados++; }, dominio: 'x.test', ahora: '2026-12-13T02:00:00Z' });
+  assert.equal(mandados, 0);
+  assert.deepEqual(r.precio, []);
 });
 
 test('la plantilla de seguimiento tiene sus dos variables y opción de baja', () => {
@@ -76,11 +86,12 @@ test('la plantilla de seguimiento tiene sus dos variables y opción de baja', ()
   assert.match(JSON.stringify(seg.PLANTILLA_SEGUIMIENTO.componentes), /BAJA/);
 });
 
-test('bienvenida: con liga explica los pasos y el mes gratis', () => {
+test('bienvenida: con liga explica los pasos y que sus publicaciones arrancan al conectar (sin mes gratis)', () => {
   const t = bien.textoBienvenida({ nombre: 'Tacos', opcion_elegida: 2, dominio_elegido: 'tacosdonpepe.com' }, { liga: 'https://publicador.test/x', frecuencia: 'Todos los días' });
   assert.match(t, /tacosdonpepe\.com/);
   assert.match(t, /propuesta 2/);
-  assert.match(t, /mes gratis/);
+  assert.match(t, /Tus publicaciones \(todos los días\) arrancan/);
+  assert.doesNotMatch(t, /gratis/);
   assert.match(t, /https:\/\/publicador\.test\/x/);
   assert.match(t, /no tengo/);
 });

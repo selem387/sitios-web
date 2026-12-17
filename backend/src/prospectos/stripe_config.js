@@ -4,7 +4,8 @@
 import * as pdb from './db.js';
 
 export const STRIPE_WEBHOOK_URL = 'https://sitios-web-api.x6jqxs.easypanel.host/pagos/stripe/webhook';
-export const STRIPE_EVENTOS = ['checkout.session.completed', 'checkout.session.async_payment_succeeded', 'checkout.session.expired', 'customer.subscription.deleted'];
+// 17-dic-2026: customer.subscription.updated e invoice.payment_failed para el candado de la página de regalo.
+export const STRIPE_EVENTOS = ['checkout.session.completed', 'checkout.session.async_payment_succeeded', 'checkout.session.expired', 'customer.subscription.deleted', 'customer.subscription.updated', 'invoice.payment_failed'];
 const KEY = () => process.env.STRIPE_SECRET_KEY || '';
 const corto = (x) => String(x || '').slice(0, 200);
 

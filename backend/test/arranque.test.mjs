@@ -20,17 +20,14 @@ test('celular: prefiere el de redes y normaliza a 52 + 10 dígitos', () => {
   assert.equal(A.celular({ telefono: '123' }), null);
 });
 
-test('mensaje a mano: liga, precio de hoy y de después, y el plazo correcto', () => {
-  const tarde = new Date('2026-12-12T23:00:00Z'); // 5 pm en Mérida
-  const t = A.mensajeManual({ ...base, rating: 4.6, resenas: 320 }, { quien: 'Jessica', ahora: tarde });
+test('mensaje a mano: liga, página de regalo y publicaciones a $10, sin fecha límite', () => {
+  const t = A.mensajeManual({ ...base, rating: 4.6, resenas: 320 }, { quien: 'Jessica' });
   assert.match(t, /Soy Jessica, de Intiviso/);
   assert.match(t, /\/p\/abc123/);
-  assert.match(t, /\$1,290/);
-  assert.match(t, /\$2,190/);
-  assert.match(t, /hoy a las 11 de la noche/);
+  assert.match(t, /regalamos publicada con su propio dominio/);
+  assert.match(t, /\$10 cada una/);
+  assert.doesNotMatch(t, /1,290|2,190|11 de la noche|precio de lanzamiento/);
   assert.match(t, /4\.6 ⭐ con 320 reseñas/);
-  const noche = new Date('2026-12-13T03:00:00Z'); // 9 pm en Mérida: el plazo pasa a mañana
-  assert.match(A.mensajeManual(base, { ahora: noche }), /mañana a las 11 de la noche/);
   assert.match(A.waMe('529991234567', 'hola y adiós'), /^https:\/\/wa\.me\/529991234567\?text=hola%20y%20adi%C3%B3s$/);
 });
 

@@ -7,7 +7,7 @@
 import * as pdb from './db.js';
 import { DOMINIOS } from './correos.js';
 import { ocultas } from './rutas.js';
-import { PRECIO_HOY, PRECIO_DESPUES, vencimientoOferta } from './vendedora.js';
+import { PRECIO_PUBLICACION } from './oferta.js';
 import { botonSalir } from '../cuentas/salir.js';
 
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -117,19 +117,13 @@ export function numeroIntiviso() {
 
 export const ligaDe = (n) => `https://${DOMINIOS()[0]}/p/${n.folio}`;
 
-/** "hoy" o "mañana" a las 11 de la noche (después de las 8 pm el plazo pasa al día siguiente, igual que Ari). */
-export function hastaTexto(ahora = new Date()) {
-  const v = vencimientoOferta(ahora);
-  const dia = (d) => new Date(d.getTime() - MERIDA_MS).toISOString().slice(0, 10);
-  return `${dia(v) === dia(ahora) ? 'hoy' : 'mañana'} a las 11 de la noche`;
-}
-
-export function mensajeManual(n, { quien = 'Jessica', ahora = new Date() } = {}) {
+// Oferta del 17-dic-2026: la página va de regalo; solo se pagan las publicaciones (oferta.js). Sin fecha límite.
+export function mensajeManual(n, { quien = 'Jessica' } = {}) {
   const r = Number(n.rating || 0), res = Number(n.resenas || 0);
   const elogio = r >= 4.3 && res >= 20 ? ` (${r} ⭐ con ${res.toLocaleString('es-MX')} reseñas, ¡felicidades!)` : '';
   return `Hola, ¿qué tal? Soy ${quien}, de Intiviso 👋\n`
     + `Vi ${n.nombre} en Google Maps${elogio} y les armamos unas propuestas de página web con sus propias fotos, sin compromiso:\n${ligaDe(n)}\n\n`
-    + `Si alguna les gusta, se la dejamos publicada con su propio dominio por ${peso(PRECIO_HOY)}. Es precio de lanzamiento hasta ${hastaTexto(ahora)}; después queda en ${peso(PRECIO_DESPUES)}.\n`
+    + `Si alguna les gusta, se la regalamos publicada con su propio dominio; solo pagarían sus publicaciones en redes, a ${peso(PRECIO_PUBLICACION)} cada una.\n`
     + '¿Cuál les gusta más?';
 }
 
@@ -162,7 +156,6 @@ export async function marcarEnviado(n, { quien, correo, ahora = new Date() }) {
   const oc = await ocultasConRevision(n);
   await pdb.actualizar(n.id, {
     ...(oc ? { ocultas: oc } : {}),
-    ...(n.oferta_hasta ? {} : { oferta_hasta: vencimientoOferta(ahora) }),
     ...(n.operadora ? {} : { operadora: CORREO_OPERADORA() }),
     wa_texto: texto, revision_estado: 'whatsapp_manual', estado: 'contactado',
   });
@@ -308,7 +301,7 @@ export function paginaArranque({ lista, emb, quien, general, tandas, plantilla, 
 <button class="btn ${tandas.encendido ? 'sec' : 'wa'}" name="encendido" value="${tandas.encendido ? '0' : '1'}">${tandas.encendido ? 'Apagar tandas' : 'Encender tandas'}</button><button class="btn sec" name="encendido" value="${tandas.encendido ? '1' : '0'}">Guardar números</button></form></div>` : '';
   return `<!doctype html><html lang="es"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="robots" content="noindex,nofollow"><title>Arranque de ventas</title><style>${CSS}</style></head><body><div class="w">
 <div class="arriba">${botonSalir({ clase: 'salir' })}</div><h1>Arranque de ventas de páginas</h1><p class="mut" style="margin-top:6px">Los ${lista.length} prospectos más prometedores, con su mensaje listo. ${carrusel ? 'Cada botón manda por WhatsApp, desde el número de Intiviso, el carrusel con los 3 diseños mejor calificados y el botón para ver 3 más.' : 'Cada botón abre WhatsApp con el mensaje escrito: solo toca enviar.'}</p>${aviso ? `<div class="nota">${esc(aviso)}</div>` : ''}
-<div class="nota">Todas pasaron la revisión automática. Mándalos desde el WhatsApp Business de Intiviso (${numeroIntiviso()}): así Ari contesta y las respuestas se miden solas. Ve de 10 en 10 y espera a ver respuestas antes de seguir. El precio de ${peso(PRECIO_HOY)} vale ${hastaTexto()} desde que marcas el envío.</div>
+<div class="nota">Todas pasaron la revisión automática. Mándalos desde el WhatsApp Business de Intiviso (${numeroIntiviso()}): así Ari contesta y las respuestas se miden solas. Ve de 10 en 10 y espera a ver respuestas antes de seguir. La página va de regalo; Ari les cobra solo las publicaciones (${peso(PRECIO_PUBLICACION)} cada una por red).</div>
 <form method="get" style="margin-top:12px" class="mut"><label>Firmar como <input name="firma" value="${esc(quien)}"></label> <button class="btn sec" style="min-height:36px;padding:6px 12px">Cambiar</button></form>
 <h2>Embudo</h2><div class="kpi">${kpis}</div><p class="mut" style="margin-top:6px">A mano: ${emb.a_mano.enviadas} enviadas · ${emb.a_mano.abrieron} abrieron · ${emb.a_mano.respondieron} respondieron · ${emb.a_mano.pagaron} pagaron. Hoy: ${emb.hoy.enviadas} enviadas.</p>
 <h2>Por escribirles</h2>${tarjetas || '<p class="mut">No hay prospectos listos.</p>'}

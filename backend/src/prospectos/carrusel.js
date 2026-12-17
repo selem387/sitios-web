@@ -197,9 +197,8 @@ export async function enviarCarrusel(n, { correo = null, nombre = null, referenc
   }
   await pdb.q(`UPDATE prospeccion.envios SET estado='enviado', detalle = detalle || $2::jsonb WHERE id=$1`, [r0.rows[0].id, JSON.stringify({ ycloud_id: r?.id || null, enviado: new Date().toISOString() })]);
   await pdb.q(`INSERT INTO prospeccion.wa_mensajes (negocio_id, de, texto, externo) VALUES ($1,'plantilla',$2,$3)`, [n.id, texto, r?.id || null]);
-  const { vencimientoOferta } = await import('./vendedora.js');
   await pdb.actualizar(n.id, { wa_carrusel: tanda.map((o) => o.i), wa_texto: texto, revision_estado: 'whatsapp_enviado', estado: 'contactado',
-    ...(n.oferta_hasta ? {} : { oferta_hasta: vencimientoOferta(new Date()) }), ...(n.operadora ? {} : { operadora: correo || O.CORREO_OPERADORA() }) });
+    ...(n.operadora ? {} : { operadora: correo || O.CORREO_OPERADORA() }) });
   import('./ghl_embudo.js').then((g) => g.sincronizarUno(n.id)).catch(() => {});
   console.log(`[carrusel] enviado ${n.folio} (${tanda.map((o) => o.i).join(',')})`);
   return { ok: true, enviados: tanda.map((o) => o.i), a: `+${cel}` };
