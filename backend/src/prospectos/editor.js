@@ -261,8 +261,9 @@ textarea:focus{outline:none;background:#fff;border-color:#385E94;box-shadow:0 0 
 .vista{flex:1;position:relative;background:#E6EDF7;min-width:0;min-height:0}
 .vista iframe{width:100%;height:100%;border:0;background:#fff;display:block}
 .cargando{position:absolute;top:10px;right:10px;background:linear-gradient(135deg,#4A74B2 0%,#385E94 55%,#2C4A78 100%);box-shadow:0 4px 12px rgba(44,74,120,.35);color:#fff;font-size:13px;padding:6px 12px;border-radius:999px;display:none}.cargando.on{display:block}
-@media (max-width:760px){.app{flex-direction:column}.vista{order:1;flex:none;height:56dvh}.chat{order:2;width:auto;flex:1;border-right:0;border-top:1px solid #D3DEEE}}
-</style></head><body><div class="app">
+.marca-cel{display:none}
+@media (max-width:760px){.marca-cel{display:block;order:0;flex:none;margin:0;padding:8px 12px;font-size:14px;font-weight:800;letter-spacing:.02em;color:#fff;background:linear-gradient(135deg,#4A74B2 0%,#385E94 55%,#2C4A78 100%)}.cab .marca{display:none}.app{flex-direction:column}.vista{order:1;flex:none;height:52dvh}.chat{order:2;width:auto;flex:1;border-right:0;border-top:1px solid #D3DEEE}}
+</style></head><body><div class="app"><header class="marca-cel">${MARCA_EDITOR}</header>
 <section class="chat" aria-label="Chat de cambios"><div class="cab"><p class="marca">${MARCA_EDITOR}</p><b>${esc(n.nombre)}</b><small>${nota}</small>
 <select id="sel" aria-label="Propuesta">${sel}</select>
 <div class="fila"><button type="button" id="desh" class="b-desh">Deshacer último cambio</button>${links}</div></div>

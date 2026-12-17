@@ -56,3 +56,19 @@ test('los dos editores (negocio y equipo) dicen websites.timewins.ai arriba a la
     assert.match(h, /<title>[^<]*websites\.timewins\.ai<\/title>/);
   }
 });
+
+test('en celular el título websites.timewins.ai va hasta arriba de la pantalla, antes de la vista', async () => {
+  const { paginaEditor } = await import('../src/prospectos/editor.js');
+  const n = { folio: 'ab12cd', nombre: 'Tacos X', token: 't', opciones: [{ letra: 'AG', nombre: 'Uno' }] };
+  for (const negocio of [true, false]) {
+    const h = paginaEditor(n, 1, { negocio, base: 'https://timewins.site' });
+    // primer hijo de .app: la barra de marca para celular
+    assert.match(h, /<div class="app"><header class="marca-cel">websites\.timewins\.ai<\/header>/);
+    const cel = h.slice(h.indexOf('@media (max-width:760px)'));
+    const regla = cel.slice(0, cel.indexOf('}}') + 2);
+    assert.match(regla, /\.marca-cel\{[^}]*display:block[^}]*order:0/);
+    assert.match(regla, /\.cab \.marca\{display:none\}/);
+    // en PC la barra no se ve (la marca queda en la cabecera del chat)
+    assert.match(h, /\.marca-cel\{display:none\}/);
+  }
+});
