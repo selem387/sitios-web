@@ -27,7 +27,7 @@ import { fileURLToPath } from 'node:url';
 import { config } from '../config.js';
 import { OPCIONES, porNombre, porLetra } from './opciones/registro.js';
 import { conCorreccionPlantilla, sinCorreccionPlantilla, fijarCorrecciones } from './correccion_plantilla.js';
-import { esqueletoDe, masParecida, esNueva, UMBRAL } from './esqueleto.js';
+import { esqueletoDe, masParecida, esNueva, UMBRAL, VERSION_ESQUELETO } from './esqueleto.js';
 
 // Súbela cuando cambie algo compartido (generador general, kit, revisión) y haya que volver a probar todas.
 // Las que no pasaron antes de esta fecha se vuelven a probar al arrancar (sin repetir las que pasaron): se mueve
@@ -43,6 +43,9 @@ export const activa = () => process.env.PRUEBA_PLANTILLAS !== 'no' && process.en
 /* ------------------------------ Qué se prueba ------------------------------ */
 
 /** Huella de una plantilla: los archivos de su carpeta (sin sus pruebas) + VERSION. Si cambia, se vuelve a probar. */
+/** Huella con la que se guarda el esqueleto: la plantilla y la versión de la medición (esqueleto.js). */
+export const huellaEsqueleto = (nombre, dir = DIR_OPC) => `${huella(nombre, dir)}:e${VERSION_ESQUELETO}`;
+
 export function huella(nombre, dir = DIR_OPC) {
   const h = crypto.createHash('sha256').update(`v${VERSION}`);
   const carpeta = path.join(dir, nombre);
@@ -414,7 +417,7 @@ export async function probar(op, { rondas = 3 } = {}) {
   // Estructura propia (Sebastián, 13-dic-2026): se mide el esqueleto de toda plantilla (sirve de referencia) y a las
   // NUEVAS se les exige no repetir el de otra (esqueleto.js). Una estructura no se arregla con estilos: se rehace en su carpeta.
   let parecida = null, esq = null;
-  const h = huella(op.nombre);
+  const h = huellaEsqueleto(op.nombre);
   if (estado === 'pasa' || estado === 'falla') {
     const ya = (await d.q(`SELECT esqueleto, esqueleto_huella FROM prueba_plantillas WHERE nombre=$1`, [op.nombre])).rows[0];
     esq = ya?.esqueleto && ya.esqueleto_huella === h ? ya.esqueleto : await esqueletoDe(url, { pedirJSON }).catch(() => null);
@@ -448,7 +451,7 @@ export const enCola = () => ({ corriendo, pendientes: cola.map((o) => o.letra) }
 /** Plantillas que hay que probar: nuevas, cambiadas o nunca probadas. Primero las que aún no están en ninguna lista. */
 export async function porProbar({ todas = false } = {}) {
   const d = await db();
-  const { rows } = await d.q(`SELECT nombre, huella, estado, (esqueleto IS NULL) AS sin_esqueleto, (estado IN ('falla','repite_estructura') AND probado < $1) AS reprobar FROM prueba_plantillas`, [REPROBAR_FALLAS_DESDE]).catch(() => ({ rows: [] }));
+  const { rows } = await d.q(`SELECT nombre, huella, estado, (esqueleto IS NULL) AS sin_esqueleto, ((estado IN ('falla','repite_estructura') AND probado < $1) OR (estado = 'repite_estructura' AND esqueleto_huella IS DISTINCT FROM huella || $2)) AS reprobar FROM prueba_plantillas`, [REPROBAR_FALLAS_DESDE, `:e${VERSION_ESQUELETO}`]).catch(() => ({ rows: [] }));
   const por = new Map(rows.map((r) => [r.nombre, r]));
   const { GIROS } = await import('./giros/index.js');
   const enLista = new Set(Object.values(GIROS).flatMap((g) => Object.values(g.variantes).flatMap((v) => v.lista || [])));
