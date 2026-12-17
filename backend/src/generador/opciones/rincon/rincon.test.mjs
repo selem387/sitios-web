@@ -16,7 +16,10 @@ test('la CE (Rincón) sale por el camino de restaurantes con el menú, una sola 
   assert.deepEqual(r.paginas.map((p) => [p.letra, p.nombre]), [['CE', 'Rincón']]);
   const { html } = r.paginas[0];
   assert.match(html, /<body class="l-rincon">/);
-  assert.match(html, /<h1><span class="rc-arriba">Cocina yucateca de casa<\/span><span class="rc-ovalo"><img[^>]+><\/span><span class="rc-abajo">en el centro de Mérida<\/span><\/h1>/, 'el titular se parte arriba y abajo del óvalo');
+  assert.match(html, /<h1><span class="rc-arriba">Cocina yucateca de casa<\/span><span class="rc-abajo">en el centro de Mérida<\/span><\/h1>/, 'portada de puro texto grande');
+  const portada = html.slice(html.indexOf('class="rc-portada"'), html.indexOf('class="rc-casa'));
+  assert.doesNotMatch(portada, /<img/, 'la portada no lleva foto');
+  assert.match(html, /<section class="rc-casa con-foto"><figure class="rc-ovalo"><img/, 'la foto en óvalo va en la casa');
   assert.match(html, /class="rc-corona"/, 'el nombre va dentro de la corona');
   assert.match(html, /<span class="rc-it"><span>Cochinita pibil<\/span><i aria-hidden="true"><\/i><b>\$120<\/b><\/span>/, 'renglón de puntos hasta el precio');
   assert.match(html, /La mejor cochinita del centro/);
@@ -26,7 +29,7 @@ test('la CE (Rincón) sale por el camino de restaurantes con el menú, una sola 
   assert.equal((html.match(/<h1/g) || []).length, 1);
   const grupos = (html.match(/<label for="rc-t\d+" role="tab">/g) || []).length;
   assert.ok(grupos >= 2, "una pestaña por categoría"); assert.match(html, /<div class="rc-tabs"><input type="radio" name="rc-tab" id="rc-t0" class="rc-radio" checked>/, 'la carta va en pestañas, una por categoría');
-  assert.ok(html.indexOf('id="menu"') < html.indexOf('class="rc-casa"'), 'la carta va justo después de la portada');
+  assert.ok(html.indexOf('class="rc-casa') < html.indexOf('id="menu"') && html.indexOf('id="menu"') < html.indexOf('class="rc-vitrina"'), 'orden: portada, casa, carta, vitrina');
   assert.equal((html.match(/class="mapa"/g) || []).length, 1, 'un solo mapa');
   for (const n of [1, 2, 3, 4, 5, 6, 7]) assert.match(html, new RegExp(`https://x.test/${n}.jpg`));
   assert.deepEqual(fotosRepetidas(html, mat()), []);
