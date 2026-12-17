@@ -13,10 +13,10 @@ test('lo publicado en Facebook e Instagram entra como una sola entrada al blog d
   const cli = new pg.Client({ connectionString: PG });
   await cli.connect();
   try {
-    await cli.query(`CREATE TEMP TABLE sitios_vivos (id int PRIMARY KEY, estado text, publicador jsonb)`);
+    await cli.query('DROP SCHEMA IF EXISTS prueba_blog CASCADE; CREATE SCHEMA prueba_blog; SET search_path TO prueba_blog');
+    await cli.query(`CREATE TABLE sitios_vivos (id int PRIMARY KEY, estado text, publicador jsonb)`);
     await cli.query(`INSERT INTO sitios_vivos VALUES (14,'activo',$1),(15,'activo','{}')`, [{ blog_secreto: SECRETO }]);
     const B = await import('../src/panel/blog.js');
-    await cli.query(B.SCHEMA_BLOG.replace('CREATE TABLE IF NOT EXISTS', 'CREATE TEMP TABLE IF NOT EXISTS'));
     const q = (s, p) => cli.query(s, p);
     const invalidados = [];
     const mandar = (id, t, f = firmar(t)) => B.avisoDeSitio(id, t, f, { q, invalidar: (x) => invalidados.push(x) });
@@ -34,5 +34,5 @@ test('lo publicado en Facebook e Instagram entra como una sola entrada al blog d
     assert.deepEqual(invalidados, [14, 14]);
     const otro = JSON.stringify({ evento: 'publicacion.error', datos: {} });
     assert.equal((await mandar(14, otro)).cuerpo.ignorado, 'publicacion.error');
-  } finally { await cli.end(); }
+  } finally { await cli.query('DROP SCHEMA IF EXISTS prueba_blog CASCADE').catch(() => {}); await cli.end(); }
 });
