@@ -22,7 +22,7 @@ test('la CD (Pizarra) sale por el camino de restaurantes con el menú, una sola 
   assert.match(html, /La mejor cochinita del centro/);
   assert.match(html, /family=Roboto\+Slab/);
   assert.doesNotMatch(html, /Spectral/);
-  assert.match(html, /<aside class="pz-riel"/, 'menú lateral fijo en computadora (estructura propia)');
+  assert.match(html, /<aside class="pz-riel[ "]/, 'menú lateral fijo en computadora (estructura propia)');
   assert.equal((html.match(/<h1/g) || []).length, 1);
   assert.equal((html.match(/class="mapa"/g) || []).length, 1, 'un solo mapa');
   for (const n of [1, 2, 3, 4, 5, 6, 7]) assert.match(html, new RegExp(`https://x.test/${n}.jpg`));
@@ -38,4 +38,17 @@ test('la CD también se arma por la plantilla general y usa todas las fotos sin 
   assert.match(p.html, /Pastel de chocolate/);
   assert.deepEqual(validarMaterial(p.html, m), []);
   assert.deepEqual(fotosRepetidas(p.html, m), []);
+});
+
+test('la CD con logo: el logo del riel, del escudo y del pie no cuentan como fotos repetidas (no se cambian por relleno)', async () => {
+  const { repetidasPorUrl } = await import('../../imagenes_repetidas.js');
+  const conLogo = { ...mat(), logo: { url: 'https://x.test/logo.png', ancho: 600, alto: 600, alt: 'Fonda Doña Lupe', mono: false, clave: 'logo' } };
+  const r = await renderPropuestas(brief, conLogo, textos, { mapa: 'nuevo', solo: 'CD' });
+  const { html } = r.paginas[0];
+  assert.match(html, /<header class="pz-escudo">/, 'el escudo de la portada cuenta como barra');
+  assert.match(html, /<aside class="pz-riel pz-barra"/, 'el riel cuenta como barra');
+  const rep = repetidasPorUrl(html);
+  const lista = Array.isArray(rep) ? rep : [...(rep?.values?.() || [])];
+  assert.equal(JSON.stringify(lista).includes('logo'), false, 'el logo no sale como repetido');
+  assert.doesNotMatch(html, /Aquí va una foto de tu local/);
 });
