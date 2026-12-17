@@ -99,7 +99,7 @@ a:focus-visible{outline:2px solid var(--oro);outline-offset:3px}
 .on-portada{padding:clamp(40px,6vw,80px) 0}
 .on-tira{position:absolute;inset:0}
 .on-tira figure{position:absolute;margin:0;overflow:hidden;border:7px solid var(--hueso);box-shadow:0 24px 50px rgba(0,0,0,.55)}
-.on-tira img{width:100%;height:100%;object-fit:cover;filter:saturate(.9)}
+.on-tira figure img{position:absolute;inset:0;width:100%;height:100%;max-width:none;object-fit:cover;filter:saturate(.9)}
 .on-tira .f1{left:4%;top:8%;width:30%;height:56%;transform:rotate(-4deg)}
 .on-tira .f2{right:5%;top:5%;width:26%;height:46%;transform:rotate(3deg)}
 .on-tira .f3{right:14%;bottom:6%;width:28%;height:38%;transform:rotate(-2deg)}

@@ -54,10 +54,11 @@ export function paginaRincon(d) {
 
   const barra = `<header class="rc-barra"><a class="rc-marca" href="#inicio">${D.logo ? `<span class="rc-logo">${D.logo}</span>` : esc(D.nombre.toUpperCase())}</a><span class="rc-lugar">${esc((D.ciudad || '').toUpperCase())}</span><details class="rc-menu"><summary><span class="rc-hamb" aria-hidden="true"><i></i><i></i><i></i></span>Menú</summary><nav class="rc-nav" aria-label="Secciones">${nav}<a class="rc-btn" href="#contacto">${esc(D.visita)}</a></nav></details></header>`;
 
-  const portada = `<section class="rc-portada" id="inicio"><span class="rc-rama izq">${RAMA}</span><span class="rc-rama der">${RAMA}</span><h1><span class="rc-arriba">${esc(T.arriba)}</span>${fotoOvalo ? `<span class="rc-ovalo">${imgR(fotoOvalo, { eager: true })}</span>` : ''}${T.abajo ? `<span class="rc-abajo">${esc(T.abajo)}</span>` : ''}</h1><p class="rc-cta"><a class="rc-btn"${wa}>${esc(D.cta)}</a></p></section>`;
+  // Portada de puro texto grande (sin foto): la foto en óvalo baja a la sección de la casa.
+  const portada = `<section class="rc-portada" id="inicio"><span class="rc-rama izq">${RAMA}</span><span class="rc-rama der">${RAMA}</span><h1><span class="rc-arriba">${esc(T.arriba)}</span>${T.abajo ? `<span class="rc-abajo">${esc(T.abajo)}</span>` : ''}</h1>${D.subtitulo ? `<p class="rc-bajada">${esc(D.subtitulo)}</p>` : ''}<p class="rc-cta"><a class="rc-btn"${wa}>${esc(D.cta)}</a>${D.grupos.length ? `<a class="rc-btn rc-btn-l" href="#menu">${esc(D.categorias)}</a>` : ''}</p></section>`;
 
   const parr = D.parrafos.length ? D.parrafos : [D.subtitulo].filter(Boolean);
-  const casa = `<section class="rc-casa"><div class="rc-sello">${CORONA}<span class="rc-sello-in">${D.logo ? `<span class="rc-logo">${D.logo}</span>` : `<b>${esc(D.nombre)}</b>`}<i>${esc(D.subtitulo || 'hecho en casa')}</i></span></div>${parr.slice(0, 2).map((x) => `<p class="rc-maq">${esc(x)}</p>`).join('')}</section>`;
+  const casa = `<section class="rc-casa${fotoOvalo ? ' con-foto' : ''}">${fotoOvalo ? `<figure class="rc-ovalo">${imgR(fotoOvalo, { eager: true })}</figure>` : ''}<div class="rc-casa-txt"><div class="rc-sello">${CORONA}<span class="rc-sello-in">${D.logo ? `<span class="rc-logo">${D.logo}</span>` : `<b>${esc(D.nombre)}</b>`}<i>${esc(D.subtitulo || 'hecho en casa')}</i></span></div>${parr.slice(0, 2).map((x) => `<p class="rc-maq">${esc(x)}</p>`).join('')}</div></section>`;
 
   const todos = `<section class="rc-todos"><h2 class="rc-script">Para todos</h2>${fotoTodos ? `<figure class="rc-ovalo2">${imgR(fotoTodos)}</figure>` : ''}<p class="rc-maq">${esc(parr[2] || D.promo || `En ${D.nombre} caben las familias, los amigos, quien viene solo con un libro y quien pasa por algo para llevar. Cada quien trae su historia y nosotros la acompañamos con algo rico.`)}</p></section>`;
 
@@ -88,7 +89,7 @@ ${CSS_RINCON}
 </style></head>
 <body class="l-rincon">
 ${barra}
-<main>${portada}${carta}${casa}${vit}${todos}${resenas}${visita}${fotos}</main>
+<main>${portada}${casa}${carta}${vit}${resenas}${todos}${visita}${fotos}</main>
 ${pie}
 <span class="etq">Propuesta ${esc(D.letra)}</span>
 <script>document.querySelectorAll('.rc-nav a').forEach((a)=>a.addEventListener('click',()=>{a.closest('details').open=false;}));</script>
@@ -117,13 +118,16 @@ h1,h2,h3{font-family:'Young Serif',serif;font-weight:400;line-height:1.08}
 .rc-btn:hover{filter:brightness(1.08)}
 .rc-btn-l{background:transparent;color:var(--tinta);border-color:var(--tinta)}
 /* portada */
-.rc-portada{position:relative;background:var(--beige);padding:clamp(30px,4vw,60px) clamp(16px,6vw,90px) clamp(50px,6vw,90px);overflow:hidden;text-align:center}
-.rc-portada h1{display:grid;justify-items:center;gap:clamp(10px,1.6vw,22px);position:relative;z-index:1;color:var(--tinta)}
-.rc-arriba{font-size:clamp(44px,6vw,92px);justify-self:center;max-width:16ch}
-.rc-abajo{font-size:clamp(40px,5.4vw,84px);justify-self:end;margin-right:clamp(0px,6vw,110px);max-width:18ch;text-align:right}
-.rc-ovalo{display:block;width:min(86vw,620px);aspect-ratio:3/2;border-radius:50%;padding:10px;border:4px solid #111;box-shadow:inset 0 0 0 3px var(--beige),inset 0 0 0 5px #111}
+.rc-portada{position:relative;background:var(--beige);min-height:min(78vh,720px);display:grid;align-content:center;justify-items:center;padding:clamp(60px,8vw,120px) clamp(70px,12vw,200px);overflow:hidden;text-align:center}
+.rc-portada h1{display:grid;justify-items:center;gap:clamp(4px,1vw,12px);position:relative;z-index:1;color:var(--tinta)}
+.rc-arriba{font-size:clamp(50px,8vw,128px);max-width:14ch}
+.rc-abajo{font-family:'Pinyon Script',cursive;font-size:clamp(46px,6.4vw,104px);color:var(--guinda);line-height:1.15;max-width:18ch}
+.rc-bajada{position:relative;z-index:1;max-width:48ch;margin-top:clamp(18px,2vw,28px);font-size:17px}
+.rc-cta{display:flex;justify-content:center;flex-wrap:wrap;gap:12px}
+.rc-ovalo{display:block;margin:0;width:100%;aspect-ratio:4/5;border-radius:50%;padding:10px;border:4px solid #111;box-shadow:inset 0 0 0 3px var(--crema),inset 0 0 0 5px #111}
 .rc-ovalo img{width:100%;height:100%;object-fit:cover;border-radius:50%}
-.rc-rama{position:absolute;top:22%;width:clamp(90px,11vw,170px);color:var(--hoja);z-index:0;pointer-events:none}
+.rc-casa.con-foto{display:grid;grid-template-columns:minmax(0,420px) minmax(0,520px);justify-content:center;align-items:center;gap:clamp(30px,6vw,90px)}
+.rc-rama{position:absolute;top:12%;width:clamp(90px,11vw,170px);color:var(--hoja);z-index:0;pointer-events:none}
 .rc-rama.izq{left:-14px}.rc-rama.der{right:-14px;transform:scaleX(-1)}
 .rc-rama svg{width:100%;height:auto;display:block}
 .rc-cta{margin-top:clamp(26px,3vw,40px);position:relative;z-index:1}
@@ -189,8 +193,9 @@ h1,h2,h3{font-family:'Young Serif',serif;font-weight:400;line-height:1.08}
 .etq{position:fixed;left:14px;bottom:14px;z-index:50;background:var(--tinta);color:#F7EAD3;font:500 11px/1 'Sometype Mono',monospace;padding:8px 12px;border-radius:999px}
 @media (max-width:860px){.rc-barra{grid-template-columns:1fr auto}.rc-lugar{display:none}.rc-nav{min-width:min(86vw,300px)}}
 @media (max-width:760px){
-  .rc-abajo{justify-self:center;margin-right:0;text-align:center}
-  .rc-rama{top:auto;bottom:6%;width:80px;opacity:.7}
+  .rc-portada{min-height:0;padding:56px 20px 64px}
+  .rc-rama{top:auto;bottom:4%;width:70px;opacity:.55}
+  .rc-casa.con-foto{grid-template-columns:1fr}.rc-ovalo{width:min(78vw,340px);margin:0 auto}
   .rc-vgrid,.rc-vgrid.n2,.rc-vgrid.n4{grid-template-columns:repeat(2,minmax(0,1fr));gap:16px}.rc-vgrid.n1{grid-template-columns:minmax(0,1fr)}
   .rc-pieza h3{font-size:19px}
   .rc-etiquetas{flex-wrap:nowrap;overflow-x:auto;justify-content:flex-start;padding-bottom:8px}.rc-etiquetas label{white-space:nowrap}
