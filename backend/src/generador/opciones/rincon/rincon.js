@@ -1,0 +1,185 @@
+// Opción CE "Rincón" (17-dic-2026). Única referencia: tabkitchenbakery.com (cocina y panadería, One Page Love).
+// Para restaurantes, cafeterías y panaderías: entra por el camino de restaurantes con el menú del cliente; si se pide para
+// otro giro, arma la carta con sus productos o servicios.
+//
+// Estructura de la referencia (vista el 17-dic-2026 a 1440 px y 390 px):
+// 1. Barra mínima en letra de máquina: el nombre a la izquierda y la colonia a la derecha.
+// 2. Portada beige: el titular partido en dos ("A Quiet Corner" arriba, "That Feels Like Home" abajo y corrido a la
+//    derecha) con un óvalo de filete negro en medio que enmarca la imagen; ramas de hojas verdes asoman por las orillas.
+// 3. El nombre dentro de una corona de enredadera dibujada, con su frase en letra de mano; debajo, el texto en letra de
+//    máquina, angosto y centrado.
+// 4. "Everyone" en letra cursiva grande con otro óvalo de filete doble y el texto de para quién es.
+// 5. La carta como hoja de cuaderno: categorías con renglones de puntos hasta el precio.
+// Color: beige (#EFDDBF), crema (#F7EAD3), verde hoja (#55744A), tinta verde muy oscura y guinda (#5B2A22) en la corona.
+// Letra: Young Serif (titulares), Sometype Mono (texto) y Pinyon Script (palabras a mano).
+import { esc } from '../../kit/utiles.js';
+import { enlacesRedes } from '../../iconos_redes.js';
+import { li as liMenu } from '../../kit/menu_foto.js';
+import { fotosParejas, columnasParejas } from '../../kit/filas_parejas.js';
+import { datosRestaurante, imgR, horasR, mapaLiga, mapaHTML, ligaWa } from '../../kit/datos_restaurante.js';
+
+export const PAR_CE = { titulos: 'Young Serif', cuerpo: 'Sometype Mono', ui: 'Sometype Mono', estilo: 'clasico' };
+export const URL_FUENTES_CE = 'https://fonts.googleapis.com/css2?family=Young+Serif&family=Sometype+Mono:wght@400;500;700&family=Pinyon+Script&display=swap';
+
+// Rama de hojas (se refleja para el otro lado).
+const RAMA = '<svg viewBox="0 0 160 420" aria-hidden="true"><path d="M150 10C110 90 70 180 40 410" fill="none" stroke="currentColor" stroke-width="4"/><g fill="currentColor"><path d="M132 52c-40-6-62 14-66 40 30 4 58-10 66-40z"/><path d="M118 90c20-34 54-38 74-22-16 28-46 38-74 22z" transform="translate(-30 20)"/><path d="M104 150c-42-4-64 18-66 44 32 2 58-14 66-44z"/><path d="M96 190c20-34 54-38 74-22-16 28-46 38-74 22z" transform="translate(-30 30)"/><path d="M80 260c-42-4-64 18-66 44 32 2 58-14 66-44z"/><path d="M70 300c20-34 54-38 74-22-16 28-46 38-74 22z" transform="translate(-34 34)"/><path d="M58 360c-36 0-54 22-52 44 28-2 50-18 52-44z"/></g></svg>';
+// Corona de enredadera alrededor del nombre.
+const CORONA = '<svg class="rc-corona" viewBox="0 0 400 300" aria-hidden="true"><ellipse cx="200" cy="150" rx="176" ry="122" fill="none" stroke="currentColor" stroke-width="3"/><g fill="currentColor">' +
+  Array.from({ length: 22 }, (_, k) => { const a = (k / 22) * Math.PI * 2; const x = 200 + 176 * Math.cos(a), y = 150 + 122 * Math.sin(a); const g = (a * 180) / Math.PI + 90; return `<path d="M0 0c-6-12-2-22 8-26 4 12 0 22-8 26z" transform="translate(${x.toFixed(1)} ${y.toFixed(1)}) rotate(${g.toFixed(0)})"/><circle r="3" cx="${(x + 10 * Math.cos(a + 0.4)).toFixed(1)}" cy="${(y + 10 * Math.sin(a + 0.4)).toFixed(1)}"/>`; }).join('') + '</g></svg>';
+
+/** Titular partido: la primera mitad arriba del óvalo y el resto abajo. */
+export function titularPartido(texto) {
+  const ps = String(texto || '').replace(/[.]+$/, '').trim().split(/\s+/).filter(Boolean);
+  if (ps.length < 2) return { arriba: ps.join(' '), abajo: '' };
+  const k = Math.max(1, Math.min(ps.length - 1, Math.round(ps.length / 2.4)));
+  return { arriba: ps.slice(0, k).join(' '), abajo: ps.slice(k).join(' ') };
+}
+
+/** Página completa. */
+export function paginaRincon(d) {
+  const D = datosRestaurante(d);
+  const p = d.pal || {};
+  const wa = ligaWa(D.wa);
+  const reales = [...D.reales], plats = [...D.platillos];
+  const fotoOvalo = reales.shift() || plats.shift();
+  const fotoTodos = reales.shift() || plats.shift();
+  const nDest = plats.length >= 6 ? 6 : plats.length >= 4 ? 4 : plats.length >= 2 ? 2 : plats.length;
+  const vitrina = plats.splice(0, nDest);
+  const galeria = fotosParejas([...reales, ...plats]);
+  const horas = horasR(D.horario);
+  const mapa = mapaLiga(D);
+  const T = titularPartido(D.titular || D.nombre);
+  const navs = [D.grupos.length && ['#menu', 'Carta'], D.testimonios.length && ['#resenas', 'Reseñas'], ['#contacto', 'Visítanos']].filter(Boolean);
+  const nav = navs.map(([h, x]) => `<a href="${esc(h)}">${esc(x)}</a>`).join('');
+
+  const barra = `<header class="rc-barra"><a class="rc-marca" href="#inicio">${D.logo ? `<span class="rc-logo">${D.logo}</span>` : esc(D.nombre.toUpperCase())}</a><nav class="rc-nav" aria-label="Secciones">${nav}</nav><span class="rc-lugar">${esc((D.ciudad || '').toUpperCase())}</span></header>`;
+
+  const portada = `<section class="rc-portada" id="inicio"><span class="rc-rama izq">${RAMA}</span><span class="rc-rama der">${RAMA}</span><h1><span class="rc-arriba">${esc(T.arriba)}</span>${fotoOvalo ? `<span class="rc-ovalo">${imgR(fotoOvalo, { eager: true })}</span>` : ''}${T.abajo ? `<span class="rc-abajo">${esc(T.abajo)}</span>` : ''}</h1><p class="rc-cta"><a class="rc-btn"${wa}>${esc(D.cta)}</a></p></section>`;
+
+  const parr = D.parrafos.length ? D.parrafos : [D.subtitulo].filter(Boolean);
+  const casa = `<section class="rc-casa"><div class="rc-sello">${CORONA}<span class="rc-sello-in">${D.logo ? `<span class="rc-logo">${D.logo}</span>` : `<b>${esc(D.nombre)}</b>`}<i>${esc(D.subtitulo || 'hecho en casa')}</i></span></div>${parr.slice(0, 2).map((x) => `<p class="rc-maq">${esc(x)}</p>`).join('')}</section>`;
+
+  const todos = `<section class="rc-todos"><h2 class="rc-script">Para todos</h2>${fotoTodos ? `<figure class="rc-ovalo2">${imgR(fotoTodos)}</figure>` : ''}<p class="rc-maq">${esc(parr[2] || D.promo || `En ${D.nombre} caben las familias, los amigos, quien viene solo con un libro y quien pasa por algo para llevar. Cada quien trae su historia y nosotros la acompañamos con algo rico.`)}</p></section>`;
+
+  const vit = vitrina.length ? `<section class="rc-vitrina"><h2>${esc(D.destacados)}</h2><div class="rc-vgrid n${vitrina.length}">${vitrina.map((x) => `<article class="rc-pieza"><figure>${imgR(x)}</figure><h3>${esc(x.nombre || '')}</h3>${x.precio ? `<small>${esc(x.precio)}</small>` : ''}</article>`).join('')}</div></section>` : '';
+
+  const carta = D.grupos.length ? `<section class="rc-carta" id="menu"><div class="rc-hoja"><h2>${esc(D.categorias)}</h2><div class="rc-cols n${Math.min(2, D.grupos.length)}">${D.grupos.map((g) => `<div class="rc-grupo"><h3>${esc(g.nombre)}</h3><ul>${g.items.map((it) => liMenu(it, `<span class="rc-it"><span>${esc(it.nombre)}</span><i aria-hidden="true"></i>${it.precio ? `<b>${esc(it.precio)}</b>` : ''}</span>${it.descripcion ? `<em>${esc(it.descripcion)}</em>` : ''}`, { bloque: true })).join('')}</ul></div>`).join('')}</div>${D.docs.length ? `<p class="rc-docs">${D.docs.map((u, k) => `<a class="rc-btn rc-btn-l" href="${esc(u)}" target="_blank" rel="noopener">${D.docs.length > 1 ? `Menú ${k + 1} (PDF)` : 'Descarga el menú (PDF)'}</a>`).join('')}</p>` : ''}</div></section>` : '';
+
+  const resenas = D.testimonios.length ? `<section class="rc-resenas" id="resenas"><h2 class="rc-script">Nos dicen</h2><div class="rc-citas n${Math.min(3, D.testimonios.length)}">${D.testimonios.slice(0, 3).map((x) => `<blockquote><p>${esc(x.texto)}</p><cite>${esc(x.nombre || 'Cliente')}</cite></blockquote>`).join('')}</div></section>` : '';
+
+  const visita = `<section class="rc-visita" id="contacto"><h2>${esc(D.visita)}</h2><div class="rc-datos">${D.direccion ? `<p><b>DÓNDE</b>${esc(D.direccion)}</p>` : ''}${horas.length ? `<p><b>HORARIO</b>${horas.map(esc).join('<br>')}</p>` : ''}${D.tel ? `<p><b>WHATSAPP</b><a${wa}>${esc(D.tel)}</a></p>` : ''}${D.email ? `<p><b>CORREO</b><a href="mailto:${esc(D.email)}">${esc(D.email)}</a></p>` : ''}</div><p class="rc-vbtn"><a class="rc-btn"${wa}>${esc(D.cta)}</a>${mapa ? `<a class="rc-btn rc-btn-l como-llegar" href="${esc(mapa)}" target="_blank" rel="noopener">Cómo llegar</a>` : ''}</p>${D.direccion ? `<div class="rc-mapa">${mapaHTML(D)}</div>` : ''}</section>`;
+
+  const fotos = galeria.length ? `<section class="rc-galeria" aria-label="Fotos de ${esc(D.nombre)}"><div class="rc-gal n${columnasParejas(galeria.length)}">${galeria.map((x) => `<figure>${imgR(x)}</figure>`).join('')}</div></section>` : '';
+
+  const pie = `<footer class="rc-pie"><div class="rc-sello rc-sello-p">${CORONA}<span class="rc-sello-in">${D.logoOscuro ? `<span class="rc-logo">${D.logoOscuro}</span>` : `<b>${esc(D.nombre)}</b>`}</span></div>${D.redes.length ? `<p class="rc-rs">${enlacesRedes(D.redes)}</p>` : ''}<nav class="rc-pnav" aria-label="Pie">${nav}</nav><p class="rc-copy">© ${new Date().getFullYear()} ${esc(D.nombre)} · Propuesta ${esc(D.letra)}: Rincón</p></footer>`;
+
+  return `<!doctype html><html lang="es"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><meta name="robots" content="noindex">
+<title>${esc(D.nombre)} · Propuesta ${esc(D.letra)}</title>
+<link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="${URL_FUENTES_CE}" rel="stylesheet">
+<style>
+:root{--beige:#EFDDBF;--crema:#F7EAD3;--hoja:${p.primary || '#55744A'};--on-hoja:${p.onPrimary || '#FFFFFF'};--tinta:#22301F;--guinda:${p.banda || '#5B2A22'}}
+${CSS_RINCON}
+</style></head>
+<body class="l-rincon">
+${barra}
+<main>${portada}${casa}${todos}${vit}${carta}${resenas}${visita}${fotos}</main>
+${pie}
+<span class="etq">Propuesta ${esc(D.letra)}</span>
+</body></html>`;
+}
+
+export const CSS_RINCON = `
+*{box-sizing:border-box;margin:0;padding:0}html{scroll-behavior:smooth;background:var(--crema)}
+@media (prefers-reduced-motion:reduce){html{scroll-behavior:auto}}
+body.l-rincon{background:var(--crema);color:var(--tinta);font-family:'Sometype Mono',monospace;font-size:16px;line-height:1.7;-webkit-font-smoothing:antialiased;overflow-x:clip}
+img{max-width:100%;height:auto;display:block}a{color:inherit}
+a:focus-visible{outline:2px solid var(--hoja);outline-offset:3px}
+h1,h2,h3{font-family:'Young Serif',serif;font-weight:400;line-height:1.08}
+.rc-barra{position:sticky;top:0;z-index:40;display:grid;grid-template-columns:1fr auto 1fr;align-items:center;gap:16px;padding:12px clamp(16px,2.6vw,36px);background:var(--beige);font-size:15px;letter-spacing:.04em}
+.rc-marca{text-decoration:none;justify-self:start}.rc-logo img{max-height:44px;width:auto;max-width:160px}
+.rc-nav{display:flex;gap:clamp(14px,2.4vw,34px)}.rc-nav a{text-decoration:none}.rc-nav a:hover{text-decoration:underline}
+.rc-lugar{justify-self:end}
+.rc-btn{display:inline-flex;align-items:center;justify-content:center;min-height:50px;padding:0 30px;border-radius:999px;background:var(--hoja);color:var(--on-hoja);font-weight:500;font-size:15px;letter-spacing:.04em;text-decoration:none;border:2px solid var(--hoja)}
+.rc-btn:hover{filter:brightness(1.08)}
+.rc-btn-l{background:transparent;color:var(--tinta);border-color:var(--tinta)}
+/* portada */
+.rc-portada{position:relative;background:var(--beige);padding:clamp(30px,4vw,60px) clamp(16px,6vw,90px) clamp(50px,6vw,90px);overflow:hidden;text-align:center}
+.rc-portada h1{display:grid;justify-items:center;gap:clamp(10px,1.6vw,22px);position:relative;z-index:1;color:var(--tinta)}
+.rc-arriba{font-size:clamp(44px,6vw,92px);justify-self:center;max-width:16ch}
+.rc-abajo{font-size:clamp(40px,5.4vw,84px);justify-self:end;margin-right:clamp(0px,6vw,110px);max-width:18ch;text-align:right}
+.rc-ovalo{display:block;width:min(86vw,620px);aspect-ratio:3/2;border-radius:50%;padding:10px;border:4px solid #111;box-shadow:inset 0 0 0 3px var(--beige),inset 0 0 0 5px #111}
+.rc-ovalo img{width:100%;height:100%;object-fit:cover;border-radius:50%}
+.rc-rama{position:absolute;top:22%;width:clamp(90px,11vw,170px);color:var(--hoja);z-index:0;pointer-events:none}
+.rc-rama.izq{left:-14px}.rc-rama.der{right:-14px;transform:scaleX(-1)}
+.rc-rama svg{width:100%;height:auto;display:block}
+.rc-cta{margin-top:clamp(26px,3vw,40px);position:relative;z-index:1}
+/* la casa */
+.rc-casa,.rc-todos,.rc-vitrina,.rc-resenas,.rc-visita,.rc-galeria{padding:clamp(70px,8vw,120px) clamp(16px,6vw,90px);text-align:center}
+.rc-sello{position:relative;width:min(84vw,460px);aspect-ratio:4/3;margin:0 auto 40px;color:var(--guinda);display:grid;place-items:center}
+.rc-corona{position:absolute;inset:0;width:100%;height:100%}
+.rc-sello-in{position:relative;display:grid;justify-items:center;gap:6px;max-width:70%}
+.rc-sello-in b{font-family:'Young Serif',serif;font-weight:400;font-size:clamp(34px,4.4vw,58px);line-height:1;overflow-wrap:anywhere}
+.rc-sello-in i{font-family:'Pinyon Script',cursive;font-style:normal;font-size:clamp(24px,2.4vw,32px);border-top:2px solid currentColor;padding-top:6px;line-height:1.2}
+.rc-sello-in .rc-logo img{max-height:120px;max-width:220px}
+.rc-maq{max-width:46ch;margin:0 auto 18px;font-size:17px}
+/* para todos */
+.rc-todos{background:var(--beige)}
+.rc-script{font-family:'Pinyon Script',cursive;font-size:clamp(60px,7vw,110px);color:var(--guinda);line-height:1.1;margin-bottom:20px}
+.rc-ovalo2{width:min(80vw,420px);aspect-ratio:4/3;margin:0 auto 34px;border-radius:50%;padding:8px;border:3px double var(--guinda)}
+.rc-ovalo2 img{width:100%;height:100%;object-fit:cover;border-radius:50%}
+/* vitrina */
+.rc-vitrina h2,.rc-visita h2,.rc-hoja h2{font-size:clamp(36px,4vw,58px);margin-bottom:40px}
+.rc-vgrid{display:grid;grid-template-columns:repeat(3,minmax(0,280px));justify-content:center;gap:clamp(24px,3vw,40px)}
+.rc-vgrid.n1{grid-template-columns:minmax(0,340px)}.rc-vgrid.n2,.rc-vgrid.n4{grid-template-columns:repeat(2,minmax(0,300px))}
+.rc-pieza{display:grid;justify-items:center;gap:8px}
+.rc-pieza figure{margin:0 0 8px;width:100%;aspect-ratio:3/4;border-radius:999px 999px 16px 16px;overflow:hidden;border:3px solid var(--tinta)}
+.rc-pieza img{width:100%;height:100%;object-fit:cover}
+.rc-pieza h3{font-size:24px}.rc-pieza small{font-size:16px;font-weight:700;color:var(--guinda)}
+/* carta */
+.rc-carta{padding:clamp(60px,7vw,110px) clamp(16px,6vw,90px);background:var(--beige)}
+.rc-hoja{max-width:1020px;margin:0 auto;background:var(--crema);padding:clamp(34px,5vw,70px);border-radius:6px;box-shadow:0 30px 50px -30px rgba(34,48,31,.45);background-image:repeating-linear-gradient(0deg,transparent 0 33px,rgba(34,48,31,.07) 33px 34px);text-align:center}
+.rc-cols{columns:2;column-gap:60px;text-align:left}.rc-cols.n1{columns:1;max-width:560px;margin:0 auto}
+.rc-grupo{break-inside:avoid;margin-bottom:36px}
+.rc-grupo h3{font-size:28px;color:var(--guinda);margin-bottom:12px}
+.rc-grupo ul{list-style:none;display:grid;gap:10px}
+.rc-it{display:flex;align-items:baseline;gap:8px}.rc-it i{flex:1;border-bottom:2px dotted rgba(34,48,31,.45);transform:translateY(-4px)}
+.rc-it b{font-weight:700;white-space:nowrap}
+.rc-grupo em{display:block;font-style:normal;font-size:15px;color:#4F5C4B}
+.rc-docs{display:flex;justify-content:center;gap:12px;flex-wrap:wrap;margin-top:10px}
+/* reseñas */
+.rc-citas{display:grid;grid-template-columns:repeat(3,minmax(0,320px));justify-content:center;gap:30px}
+.rc-citas.n1{grid-template-columns:minmax(0,560px)}.rc-citas.n2{grid-template-columns:repeat(2,minmax(0,400px))}
+.rc-citas blockquote{border:2px solid var(--tinta);border-radius:999px 999px 20px 20px;padding:60px 28px 34px;display:grid;gap:14px}
+.rc-citas p{font-size:17px}.rc-citas cite{font-family:'Pinyon Script',cursive;font-style:normal;font-size:34px;color:var(--guinda)}
+/* visita */
+.rc-visita{background:var(--beige)}
+.rc-datos{display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:24px;max-width:980px;margin:0 auto;text-align:center}
+.rc-datos p{display:grid;gap:4px;font-size:17px}.rc-datos b{letter-spacing:.14em;font-size:14px;color:var(--guinda)}.rc-datos a{text-decoration:none}
+.rc-vbtn{display:flex;justify-content:center;flex-wrap:wrap;gap:12px;margin-top:34px}
+.rc-mapa{max-width:900px;margin:50px auto 0;border-radius:50% / 22%;overflow:hidden;border:3px solid var(--tinta)}
+.rc-mapa iframe{display:block;width:100%;height:360px;border:0;filter:sepia(.35) saturate(.8)}
+/* galería */
+.rc-gal{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:14px;max-width:1180px;margin:0 auto}
+.rc-gal.n1{grid-template-columns:minmax(0,640px);justify-content:center}.rc-gal.n2{grid-template-columns:repeat(2,minmax(0,1fr))}.rc-gal.n3{grid-template-columns:repeat(3,minmax(0,1fr))}
+.rc-gal figure{margin:0}.rc-gal img{width:100%;aspect-ratio:1;object-fit:cover;border-radius:50%}
+/* pie */
+.rc-pie{background:var(--guinda);color:#F7EAD3;padding:70px 16px 40px;text-align:center}
+.rc-sello-p{color:#F7EAD3;width:min(80vw,340px);margin-bottom:24px}
+.rc-rs{display:flex;justify-content:center;gap:12px;margin-bottom:20px}.rc-rs a{display:inline-grid;place-items:center;width:36px;height:36px}.rc-rs svg{width:20px;height:20px;fill:currentColor}
+.rc-pnav{display:flex;justify-content:center;gap:24px;flex-wrap:wrap;font-size:15px}.rc-pnav a{text-decoration:none}
+.rc-copy{margin-top:40px;font-size:14px;opacity:.7}
+.etq{position:fixed;left:14px;bottom:14px;z-index:50;background:var(--tinta);color:#F7EAD3;font:500 11px/1 'Sometype Mono',monospace;padding:8px 12px;border-radius:999px}
+@media (max-width:860px){.rc-barra{grid-template-columns:1fr auto}.rc-lugar{display:none}}
+@media (max-width:760px){
+  .rc-nav{gap:12px;font-size:14px}
+  .rc-abajo{justify-self:center;margin-right:0;text-align:center}
+  .rc-rama{top:auto;bottom:6%;width:80px;opacity:.7}
+  .rc-vgrid,.rc-vgrid.n2,.rc-vgrid.n4{grid-template-columns:repeat(2,minmax(0,1fr));gap:16px}.rc-vgrid.n1{grid-template-columns:minmax(0,1fr)}
+  .rc-pieza h3{font-size:19px}
+  .rc-cols{columns:1}
+  .rc-citas,.rc-citas.n2{grid-template-columns:1fr}
+  .rc-mapa{border-radius:24px}
+  .rc-gal,.rc-gal.n2,.rc-gal.n3{grid-template-columns:repeat(2,minmax(0,1fr))}.rc-gal.n1{grid-template-columns:minmax(0,1fr)}
+}
+`;

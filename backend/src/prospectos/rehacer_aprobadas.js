@@ -12,7 +12,8 @@ import { copiarDiseno } from './mas_propuestas.js';
 
 // 17-dic-2026: después de las 4 de restaurante, la P y las generales que sirven a restaurantes (Sebastián: "apruébalas todas").
 import { giro as GIRO_RESTAURANTE } from '../generador/giros/restaurante.js';
-export const APROBADAS_RESTAURANTE = ['AG', 'AI', 'AJ', 'AK', 'P', ...(GIRO_RESTAURANTE.variantes.base.generales || [])];
+// 17-dic-2026: CD Pizarra, CE Rincón, CF Taberna y CG Once (nuevas de restaurante, aprobadas) van después de AG/AI/AJ/AK.
+export const APROBADAS_RESTAURANTE = ['AG', 'AI', 'AJ', 'AK', 'CD', 'CE', 'CF', 'CG', 'P', ...(GIRO_RESTAURANTE.variantes.base.generales || [])];
 /** Las 6 primeras: las que se generan al rehacer un restaurante (mínimo 6 por negocio). */
 export const SEIS_RESTAURANTE = APROBADAS_RESTAURANTE.slice(0, 6);
 /** Las 4 de restaurante (AG, AI, AJ, AK): lo que se completaba antes del 17-dic-2026, si no se piden otras. */
