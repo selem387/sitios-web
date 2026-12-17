@@ -110,11 +110,13 @@ export async function pruebasUnaVez() {
   }
   for (const f of fuentesListas()) {
     const clave = `scout_prueba_${f}`;
-    if (await mem.leerAjuste(clave, null)) continue;
+    const previa = await mem.leerAjuste(clave, null);
+    if (previa && !(previa.errores || []).length && previa.vacantes > 0) continue; // si falló o no trajo nada, se reintenta en el siguiente arranque
     const r = await pasada({ seco: true, fuentes: [f], dias: 7 }).catch((err) => ({ errores: [err.message] }));
     await mem.ponerAjuste(clave, publico(r));
     await mem.ponerAjuste(`${clave}_muestra`, r.muestra || []);
     console.log(`[scout] prueba ${f}`, JSON.stringify(publico(r)));
+    for (const m of (r.muestra || []).slice(0, 10)) console.log(`[scout] muestra ${f}`, JSON.stringify(m));
   }
 }
 

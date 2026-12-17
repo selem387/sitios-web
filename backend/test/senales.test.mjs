@@ -59,3 +59,31 @@ test('el aviso trae la vacante y un mensaje sugerido según el puesto', () => {
   assert.match(mensajeSugerido(h), /Mientras lo encuentran/);
   assert.match(textoAviso(h), /Señal: Café Rico[\s\S]*Vacante: https:\/\/x\.test\/1/);
 });
+
+test('Jooble: una consulta por puesto, usa jooble.org y si falla prueba mx.jooble.org', async () => {
+  process.env.JOOBLE_API_KEY = 'k-prueba';
+  delete process.env.JOOBLE_HOST;
+  jooble._reiniciar();
+  const llamadas = [];
+  const llamar = async (url, op) => {
+    llamadas.push(new URL(url).host);
+    if (new URL(url).host === 'jooble.org') throw new Error('jooble.org 403: {}');
+    const { keywords, location } = JSON.parse(op.body);
+    assert.equal(location, 'México');
+    return { jobs: [
+      { company: 'Agencia X', title: keywords, location: 'Mérida', updated: new Date().toISOString(), link: 'https://j.test/1', snippet: '' },
+      { company: 'Vieja SA', title: keywords, location: 'CDMX', updated: '2020-01-01T00:00:00.0000000', link: 'https://j.test/2', snippet: '' },
+      { company: 'Sin fecha', title: keywords, location: 'CDMX', updated: 'hace 2 días', link: 'https://j.test/3', snippet: '' },
+    ] };
+  };
+  const out = await jooble.buscar({ puestos: ['community manager', 'ejecutivo de ventas'], dias: 1, llamar });
+  assert.deepEqual(llamadas, ['jooble.org', 'mx.jooble.org', 'mx.jooble.org']);
+  assert.deepEqual(out.map((v) => v.empresa), ['Agencia X', 'Sin fecha', 'Agencia X', 'Sin fecha']);
+  assert.equal(out[1].fecha, null);
+  delete process.env.JOOBLE_API_KEY;
+});
+
+test('Jooble sin llave no consulta', async () => {
+  delete process.env.JOOBLE_API_KEY;
+  await assert.rejects(() => jooble.buscar({ puestos: ['x'], llamar: async () => { throw new Error('no debía llamar'); } }), /JOOBLE_API_KEY/);
+});

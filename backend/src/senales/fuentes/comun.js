@@ -1,8 +1,10 @@
 // Formato común de una vacante, venga de donde venga.
 export const limpiar = (s) => String(s ?? '').replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ').trim();
 
+const fechaISO = (f) => { if (!f) return null; const d = new Date(f); return Number.isNaN(d.getTime()) ? null : d.toISOString(); };
+
 export function vacante({ fuente, empresa, puesto, ubicacion = '', fecha = null, liga = '', descripcion = '' }) {
-  return { fuente, empresa: limpiar(empresa), puesto: limpiar(puesto), ubicacion: limpiar(ubicacion), fecha: fecha ? new Date(fecha).toISOString() : null,
+  return { fuente, empresa: limpiar(empresa), puesto: limpiar(puesto), ubicacion: limpiar(ubicacion), fecha: fechaISO(fecha),
     liga: String(liga || ''), descripcion: limpiar(descripcion).slice(0, 600) };
 }
 
