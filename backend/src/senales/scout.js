@@ -117,6 +117,7 @@ export async function pruebasUnaVez() {
     await mem.ponerAjuste(`${clave}_muestra`, r.muestra || []);
     console.log(`[scout] prueba ${f}`, JSON.stringify(publico(r)));
     for (const m of (r.muestra || []).slice(0, 10)) console.log(`[scout] muestra ${f}`, JSON.stringify(m));
+    if (f === 'jooble' && !r.vacantes) console.log('[scout] diagnostico jooble', JSON.stringify(await jooble.diagnostico().catch((e) => String(e.message))));
   }
 }
 

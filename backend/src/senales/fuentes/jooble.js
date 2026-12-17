@@ -35,4 +35,19 @@ export async function buscar({ puestos, dias = 1, ubicacion = 'México', llamar 
   return out;
 }
 
+// Para entender una pasada vacía: cuántas vacantes reporta Jooble por host y ubicación (sin la llave en el resultado).
+export async function diagnostico({ puesto = 'community manager', llamar = pedir } = {}) {
+  if (!lista()) return [];
+  const out = [];
+  for (const host of ['jooble.org', 'mx.jooble.org']) for (const location of ['México', 'Mexico', '']) {
+    try {
+      const j = await llamar(`https://${host}/api/${process.env.JOOBLE_API_KEY}`, { method: 'POST', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ keywords: puesto, location, ResultOnPage: 5 }) });
+      const jobs = j.jobs || [];
+      out.push({ host, location, total: j.totalCount ?? null, trae: jobs.length, ejemplo: jobs[0] ? { empresa: jobs[0].company, puesto: jobs[0].title, lugar: jobs[0].location, fecha: jobs[0].updated } : null });
+    } catch (e) { out.push({ host, location, error: String(e.message).slice(0, 120) }); }
+  }
+  return out;
+}
+
 export const _reiniciar = () => { hostBueno = null; };

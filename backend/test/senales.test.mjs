@@ -87,3 +87,11 @@ test('Jooble sin llave no consulta', async () => {
   delete process.env.JOOBLE_API_KEY;
   await assert.rejects(() => jooble.buscar({ puestos: ['x'], llamar: async () => { throw new Error('no debía llamar'); } }), /JOOBLE_API_KEY/);
 });
+
+test('Jooble: el diagnóstico no deja la llave en el resultado', async () => {
+  process.env.JOOBLE_API_KEY = 'llave-secreta';
+  const d = await jooble.diagnostico({ llamar: async (url) => { if (url.includes('mx.')) throw new Error('mx.jooble.org 403: {}'); return { totalCount: 3, jobs: [{ company: 'A', title: 't', location: 'CDMX', updated: 'x' }] }; } });
+  assert.equal(d.length, 6);
+  assert.ok(!JSON.stringify(d).includes('llave-secreta'));
+  delete process.env.JOOBLE_API_KEY;
+});
