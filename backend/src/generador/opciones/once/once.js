@@ -39,17 +39,17 @@ export function paginaOnce(d) {
   // Índice fijo a la derecha (en computadora): números y nombres de las secciones; marca dónde va el visitante.
   const secs = [['#nosotros', 'Nosotros'], D.grupos.length && ['#menu', 'Carta'], D.testimonios.length && ['#resenas', 'Reseñas'], ['#contacto', 'Visítanos']].filter(Boolean);
   const indice = `<nav class="on-indice" aria-label="Secciones">${secs.map(([h, x], k) => `<a href="${h}"><b>${String(k + 1).padStart(2, '0')}</b><span>${esc(x)}</span></a>`).join('')}</nav>`;
-  const nav = '';
-  const portada = `<section class="on-portada" id="inicio"><header class="on-barra"><a class="on-mini" href="#inicio">${D.logo ? `<span class="on-logo">${D.logo}</span>` : esc(D.nombre)}</a>${nav}${D.redes.length ? `<p class="on-rs">${enlacesRedes(D.redes)}</p>` : ''}</header><div class="on-tira n${tira.length}">${tira.map((x) => `<figure>${imgR(x, { eager: true })}</figure>`).join('')}</div><div class="on-placa"><p class="on-nombre">${esc(D.nombre)}</p>${D.ciudad ? `<p class="on-ciudad">${esc(D.ciudad)}</p>` : ''}<a class="on-btn"${wa}>${esc(D.cta)}</a></div></section>`;
+  // Sin barra arriba: el logo va en la placa y las redes en la visita y el pie. La navegación es solo el índice.
+  const portada = `<section class="on-portada" id="inicio"><div class="on-tira n${tira.length}">${tira.map((x, k) => `<figure class="f${k + 1}">${imgR(x, { eager: true })}</figure>`).join('')}</div><div class="on-placa">${D.logo ? `<span class="on-logo">${D.logo}</span>` : ''}<p class="on-nombre">${esc(D.nombre)}</p>${D.ciudad ? `<p class="on-ciudad">${esc(D.ciudad)}</p>` : ''}<a class="on-btn"${wa}>${esc(D.cta)}</a></div></section>`;
 
   const parr = D.parrafos.length ? D.parrafos : [D.subtitulo].filter(Boolean);
   const nosotros = `<section class="on-frase" id="nosotros"><h1>${esc(D.titular || D.nombre)}</h1>${parr.slice(0, 2).map((x) => `<p>${esc(x)}</p>`).join('')}</section>`;
 
   const carta = D.grupos.length ? `<section class="on-carta" id="menu"><p class="on-rot">${esc(D.categorias)}</p><div class="on-cols n${Math.min(2, D.grupos.length)}">${D.grupos.map((g) => `<div class="on-grupo"><h2>${esc(g.nombre)}</h2><ul>${g.items.map((it) => liMenu(it, `<span class="on-it"><b>${esc(it.nombre)}</b>${it.precio ? `<span>${esc(it.precio)}</span>` : ''}</span>${it.descripcion ? `<i>${esc(it.descripcion)}</i>` : ''}`, { bloque: true })).join('')}</ul></div>`).join('')}</div>${D.docs.length ? `<p class="on-docs">${D.docs.map((u, k) => `<a class="on-btn" href="${esc(u)}" target="_blank" rel="noopener">${D.docs.length > 1 ? `Menú ${k + 1} (PDF)` : 'Menú en PDF'}</a>`).join('')}</p>` : ''}</section>` : '';
 
-  const platos = fila.length ? `<section class="on-platos" aria-label="${esc(D.destacados)}"><p class="on-rot">${esc(D.destacados)}</p><div class="on-fila n${fila.length}">${fila.map((x) => `<figure>${imgR(x)}<figcaption><b>${esc(x.nombre || '')}</b>${x.precio ? `<span>${esc(x.precio)}</span>` : ''}</figcaption></figure>`).join('')}</div></section>` : '';
+  const platos = fila.length ? `<section class="on-platos" aria-label="${esc(D.destacados)}"><p class="on-rot">${esc(D.destacados)}</p><div class="on-fila n${fila.length}">${fila.map((x) => `<figure>${imgR(x)}${x.nombre ? `<figcaption>${esc(x.nombre)}</figcaption>` : ''}</figure>`).join('')}</div></section>` : '';
 
-  const cita = D.testimonios.length ? `<section class="on-cita" id="resenas">${D.testimonios.slice(0, 2).map((x) => `<blockquote><p>“${esc(x.texto)}”</p><cite>${esc(x.nombre || 'Cliente')}</cite></blockquote>`).join('')}</section>` : (D.promo ? `<section class="on-cita"><blockquote><p>${esc(D.promo)}</p></blockquote></section>` : '');
+  const cita = D.testimonios.length ? `<section class="on-cita" id="resenas">${D.testimonios.slice(0, 1).map((x) => `<blockquote><p>“${esc(x.texto)}”</p><cite>${esc(x.nombre || 'Cliente')}</cite></blockquote>`).join('')}</section>` : (D.promo ? `<section class="on-cita"><blockquote><p>${esc(D.promo)}</p></blockquote></section>` : '');
 
   const visita = `<section class="on-visita${D.direccion || fotoVisita ? '' : ' solo'}" id="contacto"><div class="on-vd"><p class="on-rot">${esc(D.visita)}</p>${D.direccion ? `<p class="on-dir">${esc(D.direccion)}</p>` : ''}${horas.length ? `<ul class="on-horas">${horas.map((h) => `<li>${esc(h)}</li>`).join('')}</ul>` : ''}${D.tel ? `<p><a class="on-tel"${wa}>${esc(D.tel)}</a></p>` : ''}${D.email ? `<p><a class="on-tel" href="mailto:${esc(D.email)}">${esc(D.email)}</a></p>` : ''}<p class="on-bts"><a class="on-btn on-lleno"${wa}>${esc(D.cta)}</a>${mapa ? `<a class="on-btn como-llegar" href="${esc(mapa)}" target="_blank" rel="noopener">Cómo llegar</a>` : ''}</p></div>${D.direccion || fotoVisita ? `<div class="on-vm">${D.direccion ? mapaHTML(D) : ''}${fotoVisita ? `<figure class="on-vf">${imgR(fotoVisita)}</figure>` : ''}</div>` : ''}</section>`;
 
@@ -95,10 +95,16 @@ a:focus-visible{outline:2px solid var(--oro);outline-offset:3px}
 .on-indice span{font-family:'Big Shoulders Display',sans-serif;font-weight:700;font-size:15px;letter-spacing:.16em;text-transform:uppercase}
 .on-indice a.activo span,.on-indice a:hover span{color:var(--oro)}
 .on-rs{display:flex;gap:10px}.on-rs a{display:inline-grid;place-items:center;width:36px;height:36px}.on-rs svg{width:19px;height:19px;fill:currentColor}
-.on-tira{position:absolute;inset:0;display:grid;grid-template-columns:repeat(3,1fr);gap:6px}
-.on-tira.n1{grid-template-columns:1fr}.on-tira.n2{grid-template-columns:1fr 1fr}
-.on-tira figure{position:relative;overflow:hidden;margin:0}
-.on-tira img{width:100%;height:100%;object-fit:cover;filter:brightness(.5) saturate(.85)}
+/* portada: collage de fotos sueltas, enmarcadas y giradas, alrededor de la placa */
+.on-portada{padding:clamp(40px,6vw,80px) 0}
+.on-tira{position:absolute;inset:0}
+.on-tira figure{position:absolute;margin:0;overflow:hidden;border:7px solid var(--hueso);box-shadow:0 24px 50px rgba(0,0,0,.55)}
+.on-tira img{width:100%;height:100%;object-fit:cover;filter:saturate(.9)}
+.on-tira .f1{left:4%;top:8%;width:30%;height:56%;transform:rotate(-4deg)}
+.on-tira .f2{right:5%;top:5%;width:26%;height:46%;transform:rotate(3deg)}
+.on-tira .f3{right:14%;bottom:6%;width:28%;height:38%;transform:rotate(-2deg)}
+.on-tira.n1 .f1{left:6%;top:10%;width:40%;height:70%}
+.on-tira.n2 .f2{top:auto;bottom:7%;right:6%;width:32%;height:52%}
 .on-placa{position:relative;z-index:3;background:var(--placa);padding:clamp(34px,4vw,56px) clamp(30px,5vw,70px);text-align:center;display:grid;justify-items:center;gap:14px;max-width:min(92vw,640px);box-shadow:0 30px 60px rgba(0,0,0,.45)}
 .on-nombre{font-family:'Big Shoulders Display',sans-serif;font-weight:900;font-size:clamp(54px,8vw,120px);line-height:.88;text-transform:uppercase;letter-spacing:.02em;overflow-wrap:anywhere}
 .on-ciudad{color:var(--oro);font-size:16px}
@@ -122,7 +128,7 @@ a:focus-visible{outline:2px solid var(--oro);outline-offset:3px}
 .on-fila.n6{--n:6}.on-fila.n4{--n:4}.on-fila.n2{--n:2}.on-fila.n1{--n:1;max-width:700px;margin:0 auto}
 .on-fila figure{margin:0}.on-fila img{width:100%;aspect-ratio:3/4;object-fit:cover}
 .on-fila.n1 img{aspect-ratio:16/10}
-.on-fila figcaption{display:flex;justify-content:space-between;gap:10px;margin-top:10px;font-size:16px}.on-fila figcaption span{color:var(--oro)}
+.on-fila figcaption{margin-top:10px;font-size:16px;font-weight:600}
 /* cita */
 .on-cita{padding:clamp(70px,8vw,120px) clamp(18px,8vw,140px);text-align:center;background:var(--placa)}
 .on-cita blockquote{max-width:820px;margin:0 auto 40px}
@@ -151,7 +157,15 @@ a:focus-visible{outline:2px solid var(--oro);outline-offset:3px}
 .etq{position:fixed;left:14px;bottom:14px;z-index:50;background:var(--oro);color:var(--on-oro);font:600 11px/1 'Jost',sans-serif;padding:8px 12px;letter-spacing:.08em}
 @media (max-width:760px){
   .on-indice{display:none}
-  .on-tira{gap:4px}
+  .on-portada{min-height:0;display:block;padding:0 0 30px}
+  .on-tira{position:relative;inset:auto;height:330px}
+  .on-tira .f1{left:4%;top:16px;width:54%;height:230px}
+  .on-tira .f2{right:4%;top:40px;width:44%;height:170px}
+  .on-tira .f3{right:auto;left:34%;bottom:0;width:42%;height:140px}
+  .on-tira.n1 .f1{left:6%;width:88%;height:290px}
+  .on-tira.n2 .f2{bottom:auto;top:110px;width:50%;height:200px}
+  .on-tira figure{border-width:5px}
+  .on-placa{margin:-20px auto 0;width:92vw}
   .on-fila,.on-fila.n6,.on-fila.n4{grid-template-columns:none;grid-auto-flow:column;grid-auto-columns:72%;overflow-x:auto;scroll-snap-type:x mandatory;padding-bottom:12px}
   .on-fila figure{scroll-snap-align:start}
   .on-fila.n1{grid-auto-columns:100%}

@@ -24,6 +24,9 @@ test('la CG (Once) sale por el camino de restaurantes con el menú, una sola h1,
   assert.match(html, /family=Big\+Shoulders/);
   assert.doesNotMatch(html, /Spectral/);
   assert.match(html, /<nav class="on-indice"/, 'índice fijo con números a la derecha');
+  assert.doesNotMatch(html, /<header/, 'sin barra arriba: la navegación es el índice');
+  assert.match(html, /<figure class="f1">/, 'collage de fotos sueltas en la portada');
+  assert.equal((html.match(/<blockquote>/g) || []).length, 1, 'una sola reseña destacada');
   assert.equal((html.match(/<h1/g) || []).length, 1);
   assert.equal((html.match(/class="mapa"/g) || []).length, 1, 'un solo mapa');
   for (const n of [1, 2, 3, 4, 5, 6, 7]) assert.match(html, new RegExp(`https://x.test/${n}.jpg`));

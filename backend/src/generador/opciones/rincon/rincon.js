@@ -63,7 +63,12 @@ export function paginaRincon(d) {
 
   const vit = vitrina.length ? `<section class="rc-vitrina"><h2>${esc(D.destacados)}</h2><div class="rc-vgrid n${vitrina.length}">${vitrina.map((x) => `<article class="rc-pieza"><figure>${imgR(x)}</figure><h3>${esc(x.nombre || '')}</h3>${x.precio ? `<small>${esc(x.precio)}</small>` : ''}</article>`).join('')}</div></section>` : '';
 
-  const carta = D.grupos.length ? `<section class="rc-carta" id="menu"><div class="rc-hoja"><h2>${esc(D.categorias)}</h2><div class="rc-cols n${Math.min(2, D.grupos.length)}">${D.grupos.map((g) => `<div class="rc-grupo"><h3>${esc(g.nombre)}</h3><ul>${g.items.map((it) => liMenu(it, `<span class="rc-it"><span>${esc(it.nombre)}</span><i aria-hidden="true"></i>${it.precio ? `<b>${esc(it.precio)}</b>` : ''}</span>${it.descripcion ? `<em>${esc(it.descripcion)}</em>` : ''}`, { bloque: true })).join('')}</ul></div>`).join('')}</div>${D.docs.length ? `<p class="rc-docs">${D.docs.map((u, k) => `<a class="rc-btn rc-btn-l" href="${esc(u)}" target="_blank" rel="noopener">${D.docs.length > 1 ? `Menú ${k + 1} (PDF)` : 'Descarga el menú (PDF)'}</a>`).join('')}</p>` : ''}</div></section>` : '';
+  // Carta en pestañas (una por categoría, sin JavaScript): así la carta no es otra lista larga como en las demás.
+  const grupoHTML = (g) => `<ul>${g.items.map((it) => liMenu(it, `<span class="rc-it"><span>${esc(it.nombre)}</span><i aria-hidden="true"></i>${it.precio ? `<b>${esc(it.precio)}</b>` : ''}</span>${it.descripcion ? `<em>${esc(it.descripcion)}</em>` : ''}`, { bloque: true })).join('')}</ul>`;
+  const pestanas = D.grupos.length > 1
+    ? `<div class="rc-tabs">${D.grupos.map((g, k) => `<input type="radio" name="rc-tab" id="rc-t${k}" class="rc-radio"${k === 0 ? ' checked' : ''}>`).join('')}<div class="rc-etiquetas" role="tablist">${D.grupos.map((g, k) => `<label for="rc-t${k}" role="tab">${esc(g.nombre)}</label>`).join('')}</div><div class="rc-paneles">${D.grupos.map((g, k) => `<div class="rc-panel rc-p${k}" role="tabpanel"><h3>${esc(g.nombre)}</h3>${grupoHTML(g)}</div>`).join('')}</div><style>${D.grupos.map((g, k) => `#rc-t${k}:checked~.rc-paneles .rc-p${k}{display:block}#rc-t${k}:checked~.rc-etiquetas label[for=rc-t${k}]{background:var(--hoja);color:var(--on-hoja);border-color:var(--hoja)}`).join('')}</style></div>`
+    : D.grupos.map((g) => `<div class="rc-grupo rc-solo"><h3>${esc(g.nombre)}</h3>${grupoHTML(g)}</div>`).join('');
+  const carta = D.grupos.length ? `<section class="rc-carta" id="menu"><div class="rc-hoja"><h2>${esc(D.categorias)}</h2>${pestanas}${D.docs.length ? `<p class="rc-docs">${D.docs.map((u, k) => `<a class="rc-btn rc-btn-l" href="${esc(u)}" target="_blank" rel="noopener">${D.docs.length > 1 ? `Menú ${k + 1} (PDF)` : 'Descarga el menú (PDF)'}</a>`).join('')}</p>` : ''}</div></section>` : '';
 
   const resenas = D.testimonios.length ? `<section class="rc-resenas" id="resenas"><h2 class="rc-script">Nos dicen</h2><div class="rc-citas n${Math.min(3, D.testimonios.length)}">${D.testimonios.slice(0, 3).map((x) => `<blockquote><p>${esc(x.texto)}</p><cite>${esc(x.nombre || 'Cliente')}</cite></blockquote>`).join('')}</div></section>` : '';
 
@@ -83,7 +88,7 @@ ${CSS_RINCON}
 </style></head>
 <body class="l-rincon">
 ${barra}
-<main>${portada}${casa}${todos}${vit}${carta}${resenas}${visita}${fotos}</main>
+<main>${portada}${carta}${casa}${vit}${todos}${resenas}${visita}${fotos}</main>
 ${pie}
 <span class="etq">Propuesta ${esc(D.letra)}</span>
 <script>document.querySelectorAll('.rc-nav a').forEach((a)=>a.addEventListener('click',()=>{a.closest('details').open=false;}));</script>
@@ -147,13 +152,17 @@ h1,h2,h3{font-family:'Young Serif',serif;font-weight:400;line-height:1.08}
 /* carta */
 .rc-carta{padding:clamp(60px,7vw,110px) clamp(16px,6vw,90px);background:var(--beige)}
 .rc-hoja{max-width:1020px;margin:0 auto;background:var(--crema);padding:clamp(34px,5vw,70px);border-radius:6px;box-shadow:0 30px 50px -30px rgba(34,48,31,.45);background-image:repeating-linear-gradient(0deg,transparent 0 33px,rgba(34,48,31,.07) 33px 34px);text-align:center}
-.rc-cols{columns:2;column-gap:60px;text-align:left}.rc-cols.n1{columns:1;max-width:560px;margin:0 auto}
+.rc-radio{position:absolute;opacity:0;pointer-events:none}
+.rc-etiquetas{display:flex;flex-wrap:wrap;justify-content:center;gap:10px;margin-bottom:34px}
+.rc-etiquetas label{cursor:pointer;font-family:'Sometype Mono',monospace;font-size:15px;letter-spacing:.06em;text-transform:uppercase;padding:10px 18px;border:1.5px solid var(--tinta);border-radius:999px;color:var(--tinta);background:transparent}
+.rc-panel{display:none;max-width:620px;margin:0 auto;text-align:left}.rc-panel h3{text-align:center}
+.rc-solo{max-width:620px;margin:0 auto;text-align:left}
 .rc-grupo{break-inside:avoid;margin-bottom:36px}
-.rc-grupo h3{font-size:28px;color:var(--guinda);margin-bottom:12px}
-.rc-grupo ul{list-style:none;display:grid;gap:10px}
+.rc-grupo h3,.rc-panel h3{font-size:28px;color:var(--guinda);margin-bottom:12px}
+.rc-grupo ul,.rc-panel ul{list-style:none;display:grid;gap:10px}
 .rc-it{display:flex;align-items:baseline;gap:8px}.rc-it i{flex:1;border-bottom:2px dotted rgba(34,48,31,.45);transform:translateY(-4px)}
 .rc-it b{font-weight:700;white-space:nowrap}
-.rc-grupo em{display:block;font-style:normal;font-size:15px;color:#4F5C4B}
+.rc-grupo em,.rc-panel em{display:block;font-style:normal;font-size:15px;color:#4F5C4B}
 .rc-docs{display:flex;justify-content:center;gap:12px;flex-wrap:wrap;margin-top:10px}
 /* reseñas */
 .rc-citas{display:grid;grid-template-columns:repeat(3,minmax(0,320px));justify-content:center;gap:30px}
@@ -184,7 +193,7 @@ h1,h2,h3{font-family:'Young Serif',serif;font-weight:400;line-height:1.08}
   .rc-rama{top:auto;bottom:6%;width:80px;opacity:.7}
   .rc-vgrid,.rc-vgrid.n2,.rc-vgrid.n4{grid-template-columns:repeat(2,minmax(0,1fr));gap:16px}.rc-vgrid.n1{grid-template-columns:minmax(0,1fr)}
   .rc-pieza h3{font-size:19px}
-  .rc-cols{columns:1}
+  .rc-etiquetas{flex-wrap:nowrap;overflow-x:auto;justify-content:flex-start;padding-bottom:8px}.rc-etiquetas label{white-space:nowrap}
   .rc-citas,.rc-citas.n2{grid-template-columns:1fr}
   .rc-mapa{border-radius:24px}
   .rc-gal,.rc-gal.n2,.rc-gal.n3{grid-template-columns:repeat(2,minmax(0,1fr))}.rc-gal.n1{grid-template-columns:minmax(0,1fr)}
