@@ -11,6 +11,7 @@ import * as pdb from './db.js';
 import { construir, usuarioDe } from './construir.js';
 import { DOMINIOS, ETIQUETA, ghl, ghlTags } from './correos.js';
 import { textoResumen, ligaEquipo } from './revision_flujo.js';
+import { visibles } from './rutas.js';
 import { migrarCuentas } from '../cuentas/index.js';
 
 export const MOTOR_OPERADORA = 'operadora';
@@ -27,6 +28,9 @@ export const ligaPropuestas = (n) => `https://${DOMINIOS()[0]}/p/${n.folio}`;
 /** Liga del editor del negocio (chat a la izquierda, lista de propuestas arriba, sitio a la derecha), abierto en la
  *  primera propuesta que ve el negocio (`primera` = su número). Pedido de Sebastián, 14-dic-2026. */
 export const ligaEditorNegocio = (n, primera = 1) => `https://${DOMINIOS()[0]}/p/${n.folio}/${primera}/editar`;
+/** La única liga del WhatsApp al negocio: su editor, abierto en la primera propuesta que ve. Sebastián eligió el editor
+ *  sobre las vistas previas (17-dic-2026), para que siempre sea la misma liga. */
+export const ligaWhatsApp = (n) => ligaEditorNegocio(n, visibles(n)[0]?.i || 1);
 /** Celular a 52 + 10 dígitos (México). null si no hay. */
 export function celularDe(n) {
   const d = String(n.celular || n.telefono || '').replace(/\D/g, '').replace(/^521?(?=\d{10}$)/, '');
@@ -36,7 +40,7 @@ export function celularDe(n) {
 /** Texto del WhatsApp para el negocio, en palabras de Sebastián (14-dic-2026), firmado con el sitio de Intiviso.
  *  `operadora` se queda por compatibilidad; el texto ya no la nombra. */
 export const FIRMA_INTIVISO = 'https://intiviso.com';
-export function textoWhatsApp(n, operadora, liga = ligaPropuestas(n)) {
+export function textoWhatsApp(n, operadora, liga = ligaWhatsApp(n)) {
   return `Hola, equipo de *${n.nombre}*,\nVimos que no tienen página web, donde los pueda encontrar la IA y Google. Hicimos propuestas de página web para su negocio, con sus fotos de Google y sus redes, y nos encantaría saber su opinión.\n${liga}\n\nIntiviso\n${FIRMA_INTIVISO}`;
 }
 
