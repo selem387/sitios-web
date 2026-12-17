@@ -4,6 +4,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs/promises';
 import path from 'node:path';
+import os from 'node:os';
 import { limpiarHistorial, deshacer } from '../src/prospectos/editor.js';
 import { crearEjecutorOperadora } from '../src/prospectos/agente_operadora.js';
 import { DIR_PROPUESTAS } from '../src/generador/propuestas_html.js';
@@ -24,9 +25,9 @@ test('el editor quita las listas viejas de ligas y el saludo de Ari, y deja lo d
 const m0 = (u) => !/^https:\/\/timewins\.site\/p\/nprsx9$/.test(u);
 
 test('un cambio pedido por la plática se puede deshacer con el botón del editor', async () => {
-  const token = `prueba-deshacer-${process.pid}`;
-  const dir = path.join(DIR_PROPUESTAS, token);
-  await fs.mkdir(dir, { recursive: true });
+  // Carpeta temporal (en CI /data no se puede crear): el token es su ruta relativa a DIR_PROPUESTAS, como en editor.test.mjs.
+  const dir = await fs.mkdtemp(path.join(os.tmpdir(), 'deshacer-'));
+  const token = path.relative(DIR_PROPUESTAS, dir);
   const n = { id: 7, folio: 'abcd12', token, nombre: 'Prueba', opciones: [{ nombre: 'Uno', letra: 'AG' }], plantillas: ['AG'] };
   try {
     const { letraDe } = await import('../src/prospectos/rutas.js');
