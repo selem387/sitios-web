@@ -6,7 +6,7 @@ import * as R from '../src/prospectos/reglas_candidatas.js';
 function baseFalsa(pedidos) {
   const reglas = [];
   const q = async (sql, p = []) => {
-    if (/^\s*CREATE|CREATE INDEX/.test(sql)) return { rows: [] };
+    if (/^\s*(CREATE|ALTER)|CREATE INDEX/.test(sql)) return { rows: [] };
     if (/FROM prospeccion\.pedidos_operadora\s+WHERE estado = 'nuevo'/.test(sql)) return { rows: pedidos.filter((x) => x.estado === 'nuevo' && x.canal !== 'prueba') };
     if (/SET categoria = \$2, clasificacion = \$3, estado = 'clasificado'/.test(sql)) { Object.assign(pedidos.find((x) => x.id === p[0]), { categoria: p[1], clasificacion: p[2], estado: 'clasificado' }); return { rows: [] }; }
     if (/WHERE estado = 'clasificado' AND categoria IN/.test(sql)) return { rows: pedidos.filter((x) => x.estado === 'clasificado' && ['diseno_general', 'falla_generador'].includes(x.categoria)) };
