@@ -34,6 +34,12 @@ test('la CE (Rincón) sale por el camino de restaurantes con el menú, una sola 
   for (const n of [1, 2, 3, 4, 5, 6, 7]) assert.match(html, new RegExp(`https://x.test/${n}.jpg`));
   assert.deepEqual(fotosRepetidas(html, mat()), []);
   assert.equal(r.faltan.length, 0);
+  // Estructura propia (no repetir la P): una opinión grande y el horario en tabla.
+  assert.match(html, /<blockquote class="rc-gran"><p>“La mejor cochinita del centro\.”<\/p><cite>Daniela<\/cite><\/blockquote><ul class="rc-mas"><li>“Sazón de casa y muy buen trato\.” <b>Jorge<\/b><\/li><\/ul>/);
+  assert.doesNotMatch(html, /rc-citas/, 'sin opiniones en tarjetas');
+  assert.match(html, /<table class="rc-tabla"><tbody><tr><th scope="row">Lun a Sáb<\/th><td>8:00 a 17:00<\/td><\/tr><tr><th scope="row">Dom<\/th><td>9:00 a 14:00<\/td><\/tr><\/tbody><\/table>/);
+  assert.doesNotMatch(html, /<b>HORARIO<\/b>/, 'el horario no se repite en la visita');
+  assert.ok(html.indexOf('id="menu"') < html.indexOf('id="horario"') && html.indexOf('id="horario"') < html.indexOf('id="resenas"'), 'orden: carta, horario, opiniones');
 });
 
 test('la CE también se arma por la plantilla general y usa todas las fotos sin repetir', () => {
