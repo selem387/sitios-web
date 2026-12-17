@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { parecido, parecidoSecuencia, masParecida, esNueva, EXISTENTES, UMBRAL, esqueletoDe } from '../src/generador/esqueleto.js';
+import { parecido, parecidoSecuencia, masParecida, esNueva, EXISTENTES, UMBRAL, esqueletoDe, DEFINICIONES, PORTADAS, NAVEGACIONES, VERSION_ESQUELETO } from '../src/generador/esqueleto.js';
 import { OPCIONES } from '../src/generador/opciones/registro.js';
 
 const base = { portada: 'foto_completa_texto_encima', navegacion: 'barra_arriba_logo_y_menu', bloques: ['tarjetas_en_rejilla', 'zigzag_foto_y_texto', 'testimonios_en_tarjetas', 'mapa_y_contacto', 'pie'] };
@@ -35,4 +35,30 @@ test('parecidoSecuencia y masParecida', () => {
 
 test('sin capturas no hay esqueleto', async () => {
   assert.equal(await esqueletoDe('http://x', { capturar: async () => [], pedirJSON: async () => base }), null);
+});
+
+test('la IA recibe la definición de cada palabra y sabe que el Tramo 1 es la primera pantalla', async () => {
+  let pedido = null;
+  const esq = await esqueletoDe('http://x', {
+    capturar: async () => ['https://c/1.png', 'https://c/2.png'],
+    pedirJSON: async (p) => { pedido = p; return { data: { portada: 'texto_grande_sin_foto', navegacion: 'menu_oculto_tambien_en_computadora', bloques: ['pestanas', 'pie'] } }; },
+  });
+  assert.deepEqual(esq.bloques, ['pestanas']);
+  assert.equal(esq.portada, 'texto_grande_sin_foto');
+  const texto = pedido.contenido.filter((x) => x.type === 'text').map((x) => x.text).join('\n');
+  assert.match(texto, /Tramo 1 \(la primera pantalla/);
+  assert.match(texto, /Tramo 2$/m);
+  for (const p of PORTADAS.filter((x) => x !== 'otra' && x !== 'video_de_fondo')) assert.ok(DEFINICIONES.includes(`- ${p}:`), `falta definir la portada ${p}`);
+  for (const n of NAVEGACIONES.filter((x) => !['otra', 'sin_menu'].includes(x))) assert.ok(DEFINICIONES.includes(`- ${n}:`), `falta definir la navegación ${n}`);
+  assert.match(DEFINICIONES, /sin foto detrás del titular/);
+  assert.match(DEFINICIONES, /solo hay un botón "Menú"/);
+});
+
+test('el esqueleto se guarda con la versión de la medición; una que repitió con la medición vieja se vuelve a probar', async () => {
+  const { huellaEsqueleto, huella } = await import('../src/generador/prueba_plantillas.js');
+  assert.equal(VERSION_ESQUELETO, 2);
+  assert.equal(huellaEsqueleto('rincon'), `${huella('rincon')}:e${VERSION_ESQUELETO}`);
+  const fs = await import('node:fs');
+  const src = fs.readFileSync(new URL('../src/generador/prueba_plantillas.js', import.meta.url), 'utf8');
+  assert.match(src, /estado = 'repite_estructura' AND esqueleto_huella IS DISTINCT FROM huella \|\| \$2/);
 });
