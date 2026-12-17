@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { completarSeisTodos, enParalelo, claveDe } from '../src/prospectos/completar_seis.js';
+import { completarSeisTodos, enParalelo, claveDe, viejasVisibles, ocultarViejasTodos } from '../src/prospectos/completar_seis.js';
 
 const vis = (n) => (n.opciones || []).filter((_, i) => !(n.ocultas || []).includes(i + 1));
 const neg = (folio, letras, ocultas = []) => ({ folio, nombre: folio, opciones: letras.map((letra) => ({ letra })), ocultas });
@@ -29,3 +29,18 @@ test('enParalelo no corre más de n a la vez', async () => {
 });
 
 test('cada negocio tiene su propia marca', () => { assert.equal(claveDe('2uub36'), 'completar_seis_2uub36_17dic'); });
+
+test('viejasVisibles da solo las A–F que no están ocultas', () => {
+  assert.deepEqual(viejasVisibles(neg('x', ['A', 'B', 'D', 'E', 'F', 'AG', 'AI', 'AJ', 'AK', 'CD'], [1, 2, 4, 5])), [3]);
+  assert.deepEqual(viejasVisibles(neg('y', ['AG', 'AF', 'AI'])), []);
+});
+
+test('oculta las A–F a la vista de los restaurantes y los completa de nuevo; otros giros no se tocan', async () => {
+  const negocios = [neg('h', ['A', 'B', 'D', 'AG'], [1, 2]), neg('i', ['AG', 'AI']), neg('j', ['C', 'AO']), neg('k', ['E'])];
+  const giros = { h: 'restaurante', i: 'restaurante', j: 'oficios', k: 'restaurante' };
+  const ocultados = []; const completados = [];
+  const r = await ocultarViejasTodos({ deps: { negocios, arquetipoDe: async (n) => giros[n.folio], hecho: async (f) => f === 'k', ocultar: async (n, nums) => { ocultados.push([n.folio, nums]); }, completar: async (f) => { completados.push(f); } } });
+  assert.deepEqual(ocultados, [['h', [3]]]);
+  assert.deepEqual(completados, ['h']);
+  assert.deepEqual(r.otros, ['j (1)']);
+});

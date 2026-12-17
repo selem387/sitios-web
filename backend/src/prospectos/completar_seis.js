@@ -52,3 +52,41 @@ export async function completarSeisTodos({ hasta = HASTA, concurrencia = 2, deps
   }
   return { completados: hechos, saltados };
 }
+
+// 17-dic-2026: Café La Habana quedó con la D (plantilla vieja A–F) a la vista. Regla de Sebastián (14 dic): "rehaz todas
+// las propuestas ... para que queden sin plantillas de la A la F". Se ocultan las A–F que sigan a la vista en restaurantes
+// y se completa de nuevo a 6 con las aprobadas. Una vez por negocio (sin_af_<folio>_17dic). No le escribe a nadie.
+export const VIEJA = /^[A-F]$/;
+export const claveSinAF = (folio) => `sin_af_${folio}_17dic`;
+
+/** Números (desde 1) de las propuestas A–F que siguen a la vista. */
+export function viejasVisibles(n) {
+  const oc = new Set((n.ocultas || []).map(Number));
+  return (n.opciones || []).map((o, k) => (VIEJA.test(o.letra || '') && !oc.has(k + 1) ? k + 1 : null)).filter(Boolean);
+}
+
+export async function ocultarViejasTodos({ hasta = HASTA, concurrencia = 3, deps = {} } = {}) {
+  if (!deps.negocios && !pdb.activo()) return null;
+  const negocios = deps.negocios || (await pdb.q(`SELECT * FROM prospeccion.negocios WHERE token IS NOT NULL AND baja IS NOT TRUE ORDER BY folio`)).rows;
+  const arquetipoDe = deps.arquetipoDe || (async (n) => (n.entrevista_id ? (await edb.obtener(n.entrevista_id).catch(() => null))?.brief?.negocio?.arquetipo : null) || null);
+  const hecho = deps.hecho || (async (folio) => (await pdb.q(`SELECT 1 FROM prospeccion.config WHERE clave = $1`, [claveSinAF(folio)])).rows.length > 0);
+  const ocultar = deps.ocultar || (async (n, nums) => {
+    const fresco = await pdb.porId(n.id);
+    const oc = [...new Set([...(fresco.ocultas || []).map(Number), ...nums])].sort((a, b) => a - b);
+    await pdb.actualizar(n.id, { ocultas: oc });
+  });
+  const completar = deps.completar || (async (folio) => (await import('./rehacer_aprobadas.js')).completarAprobadasUnaVez({ clave: claveSinAF(folio), folio, hasta }));
+  const lista = []; const otros = [];
+  for (const n of negocios) {
+    const nums = viejasVisibles(n);
+    if (!nums.length || await hecho(n.folio)) continue;
+    if ((await arquetipoDe(n)) !== 'restaurante') { otros.push(`${n.folio} (${nums.join(',')})`); continue; }
+    lista.push({ n, nums });
+  }
+  console.log(`[sin A-F] ${lista.length} restaurantes con A–F a la vista: ${lista.map(({ n, nums }) => `${n.folio} ${n.nombre} [${nums.join(',')}]`).join(' | ')}${otros.length ? ` · otros giros sin tocar: ${otros.join(', ')}` : ''}`);
+  await enParalelo(lista, concurrencia, async ({ n, nums }) => {
+    try { await ocultar(n, nums); await completar(n.folio); } catch (err) { console.error('[sin A-F]', n.folio, err.message); }
+    console.log(`[sin A-F] terminado ${n.folio} ${n.nombre}`);
+  });
+  return { hechos: lista.map(({ n }) => n.folio), otros };
+}
