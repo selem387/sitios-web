@@ -148,6 +148,12 @@ export async function registrarCompra(compraId) {
       if (nuevos.length) return await revisar(c, `GoDaddy pide acuerdos nuevos que el cliente no aceptó: ${nuevos.join(', ')}`);
       const costoNuevo = (q.precio.monto || 0) + (q.fees_monto || 0);
       if (costoNuevo > Number(c.costo) * 1.25) return await revisar(c, `El costo subió de ${c.costo} a ${costoNuevo} ${q.precio.moneda}`);
+      // Incluido en el pago (sin cobro aparte): nunca por encima del tope, aunque el precio suba entre la cotización y el registro.
+      if (c.precio?.incluido) {
+        const { cabeIncluido } = await import('../entrevista/dominio.js');
+        const p = await precioCliente(costoNuevo, q.precio.moneda || 'USD');
+        if (!cabeIncluido(p)) return await revisar(c, `Ahora cuesta $${Math.ceil(p.neto_mxn)} MXN y pasa del tope de lo incluido; no se compró.`);
+      }
       try {
         registro = await GD.registrar({ dominio: c.dominio, quoteToken: q.quoteToken, acuerdos: q.acuerdos.map((a) => a.tipo), agreedAt: new Date(c.acuerdo_aceptado || c.pagado).toISOString(), fees: q.fees, idempotencia: `${c.id}-${c.intentos}` });
       } catch (e) {

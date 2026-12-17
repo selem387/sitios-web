@@ -384,7 +384,20 @@ export async function renderSitio(sv, { previa = false, letra = null, sinTextos 
   else if (sv.contenido?.menu?.secciones) mat.menu_texto = sv.contenido.menu.secciones;
   if (sv.contenido?.fotos_info) mat = conInfoFotos(mat, sv.contenido.fotos_info);
   const r = await renderPropuestas(brief, mat, textos, { ronda: fijo.ronda, fijo });
-  const pg = r.paginas[0];
+  let pg = r.paginas[0];
+  // Prospectos (17-dic-2026): la página que aprobó el negocio, con las ediciones de su propuesta (propuesta_fija.js).
+  { const F = await import('./propuesta_fija.js');
+    const aprobada = await F.propuestaFija(sv.id, fijo0.letra);
+    if (aprobada && !pg) pg = { html: aprobada.html };
+    else if (aprobada) {
+      const b0 = { ...aprobada.brief, marca: { ...aprobada.brief.marca, propuestas: { ...aprobada.brief.marca.propuestas, elegido: fijo0.letra, colores_de: null } } };
+      const f0 = disenoElegido(b0);
+      const mat0 = await procesarMateriales(e.id, b0, { aceptarLoQueHay: true, solo: aprobada.assets });
+      const base = (await renderPropuestas(b0, mat0, b0.marca.propuestas.textos, { ronda: f0.ronda, fijo: f0 })).paginas[0];
+      const u = F.unir(base?.html || pg.html, aprobada.html, pg.html);
+      if (!u.unida) console.warn('[sitio vivo]', sv.id, 'no se pudieron conservar las ediciones de la propuesta', fijo0.letra);
+      pg = { ...pg, html: u.html };
+    } }
   if (!pg) throw new Error('no se pudo armar la página');
   if (r.faltan?.length) console.warn('[sitio vivo]', sv.id, 'material sin mostrar:', r.faltan.map((f) => f.clave).join(','));
   let html = comoSitio(pg.html, brief, { letra: fijo.letra, dominio: previa ? null : (sv.dominio || (sv.url_publica ? sv.url_publica.replace(/^https?:\/\//, '').replace(/\/$/, '') : null)) });
@@ -459,7 +472,9 @@ export async function crearSitioVivo(entrevista, { dominio = null, slug = null }
   for (let n = 2; await porSlug(s); n++) s = `${slugify(slug || b.negocio?.nombre)}-${n}`;
   const llave = crypto.randomBytes(24).toString('base64url');
   const r = await q(`INSERT INTO sitios_vivos (entrevista_id, slug, dominio, admin_email, llave) VALUES ($1,$2,$3,$4,$5) RETURNING *`, [entrevista.id, s, dominio, email, llave]);
-  await db.evento(entrevista.id, 'sitio_vivo_creado', { sitio_id: r.rows[0].id, slug: s, dominio });
+  // Prospectos: se guarda la página que aprobó, con sus ediciones. Si falla, el sitio sale generado como siempre.
+  const fijas = await import('./propuesta_fija.js').then((F) => F.fijarPropuestas(r.rows[0], entrevista)).catch((err) => { console.error('[sitio vivo] fijar propuestas', err.message); return []; });
+  await db.evento(entrevista.id, 'sitio_vivo_creado', { sitio_id: r.rows[0].id, slug: s, dominio, ...(fijas.length ? { propuestas_fijas: fijas } : {}) });
   return r.rows[0];
 }
 

@@ -63,6 +63,8 @@ export async function estadoVenta() {
     publicador: bien.viaPublicador(),
     clientes: await n(`SELECT count(*) FILTER (WHERE pago_estado='pagado')::int pagados, count(*) FILTER (WHERE redes_liga_en IS NOT NULL)::int con_liga_redes,
         count(*) FILTER (WHERE redes_conectadas_en IS NOT NULL)::int redes_conectadas, count(*) FILTER (WHERE bienvenida_en IS NOT NULL)::int bienvenidas FROM prospeccion.negocios`),
+    // Qué tan adelantada va la publicación de los que pagaron (publicacion_pagada.js): solo conteos por estado.
+    publicacion: Object.fromEntries((await pdb.q(`SELECT coalesce(publicar_estado,'anterior') e, count(*)::int c FROM prospeccion.negocios WHERE pago_estado='pagado' GROUP BY 1`).catch(() => ({ rows: [] }))).rows.map((r) => [r.e, r.c])),
   };
   out.operadora = await estadoOperadora().catch((e) => ({ error: String(e.message).slice(0, 120) }));
   return out;

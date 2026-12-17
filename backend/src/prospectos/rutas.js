@@ -187,6 +187,14 @@ async function lista(c, s, base) {
 async function registrarEleccion(n, i, c, r = null) {
   const letra = letraDe(n, i);
   await pdb.q(`INSERT INTO prospeccion.clics (negocio_id, tipo, opcion, ip, agente) VALUES ($1,$2,$3,$4,$5)`, [n.id, r === 'cambios' ? 'elige_cambios' : 'elige', i, c.req.header('x-forwarded-for')?.split(',')[0] || null, String(c.req.header('user-agent') || '').slice(0, 200)]);
+  // Ya pagó (17-dic-2026): si se está publicando, un clic no le cambia la página; si faltaba elegir, con esto se publica.
+  const P = await import('./publicacion_pagada.js');
+  if (n.pago_estado === 'pagado') {
+    if (!['falta_opcion', 'falta_dominio', 'pendiente'].includes(n.publicar_estado)) return;
+    await P.guardarEleccion(n, i, { comentario: 'La eligió en su página después de pagar' });
+    P.avanzar(n.id).catch((err) => console.error('[publicacion] eleccion', err.message));
+    return;
+  }
   await pdb.actualizar(n.id, { opcion_elegida: i, estado: 'interesado' });
   if (!n.entrevista_id) return;
   const e = await edb.obtener(n.entrevista_id);

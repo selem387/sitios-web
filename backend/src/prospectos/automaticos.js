@@ -6,8 +6,10 @@
 import * as pdb from './db.js';
 
 // - revision_telegram: el prospecto que le toca revisar a la operadora le llega también a su Telegram (13-dic-2026).
+// - entrega: al cliente que pagó le llegan por WhatsApp los avisos de su dominio, su página publicada y su panel
+//   (publicacion_pagada.js, 17-dic-2026). Apagado, le llegan a la operadora para que los mande ella.
 // - calentamiento: antes del primer WhatsApp, la operadora comenta su publicación estrella y sale al día siguiente (16-dic-2026).
-export const NOMBRES = ['seguimiento', 'bienvenida', 'revision_telegram', 'carrusel', 'calentamiento'];
+export const NOMBRES = ['seguimiento', 'bienvenida', 'revision_telegram', 'carrusel', 'calentamiento', 'entrega'];
 let cache = { en: 0, v: null };
 
 async function migrar(q) {
