@@ -84,6 +84,9 @@ export function registerEntrevistaRoutes(app, wrap) {
       // Suscripción mensual al publicador (15-dic-2026): sus_<entrevista> y bajas de suscripción.
       const sus = await (await import('../referidos/suscripcion.js')).procesarEventoSuscripcion(ev);
       if (sus) { await registrarEventoStripe(ev); return c.json(sus); }
+      // Candado de la página de regalo (17-dic-2026): pagos fallidos, cancelaciones y bajas de la suscripción de un prospecto.
+      const cand = await import('../prospectos/suscripcion_prospecto.js');
+      if (cand.esEventoProspecto(ev)) { const r = await cand.procesarEventoProspecto(ev); await registrarEventoStripe(ev); return c.json(r); }
       const esPagina = esReferenciaPagina(ref);
       // Prospectos de la operadora (pro_<id>, 11-dic-2026): página + dominio + suscripción de publicaciones.
       const vend = /^pro_\d+$/.test(String(ref || '')) ? await import('../prospectos/vendedora.js') : null;
@@ -183,6 +186,7 @@ export async function initEntrevista() {
   // Dirección de la página: registros pagados, conexiones y dominios propios en espera del cambio del cliente.
   const cronDominios = async () => {
     await import('../prospectos/publicacion_pagada.js').then((m) => m.cronPublicacion()).catch((err) => console.error('cron publicación pagada', err));
+    await import('../prospectos/suscripcion_prospecto.js').then((m) => m.cronPausas()).catch((err) => console.error('cron pausas', err));
     await cronCompras().catch((err) => console.error('cron compras', err));
     await cronDominiosPropios().catch((err) => console.error('cron dominios propios', err));
     await cronEntregas().catch((err) => console.error('cron entregas', err)); // acceso del dueño cuando su página ya está en su dominio

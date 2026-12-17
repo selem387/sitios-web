@@ -67,36 +67,41 @@ test('lo que escribe un prospecto de la operadora llega al número de Intiviso',
 });
 
 // ---- Etapa 2: WhatsApp, vendedora y pago ----
-const { vencimientoOferta, precioVigente, crearPago, esReferenciaProspecto, PRECIO_HOY, PRECIO_DESPUES } = await import('../src/prospectos/vendedora.js');
+const { crearPago, esReferenciaProspecto, FRECUENCIAS } = await import('../src/prospectos/vendedora.js');
+const OF = await import('../src/prospectos/oferta.js');
 const { leerEntrante, cuerpoPlantilla, diez } = await import('../src/prospectos/whatsapp.js');
 
-test('el precio de hoy vale hasta las 11 de la noche; después de las 8, hasta las 11 del día siguiente', () => {
-  // 15:00 en Mérida (21:00 UTC) → 23:00 Mérida del mismo día (05:00 UTC del día siguiente)
-  assert.equal(vencimientoOferta(new Date('2026-12-11T21:00:00Z')).toISOString(), '2026-12-12T05:00:00.000Z');
-  // 21:30 en Mérida (03:30 UTC del 12) → 23:00 Mérida del 12 (05:00 UTC del 13)
-  assert.equal(vencimientoOferta(new Date('2026-12-12T03:30:00Z')).toISOString(), '2026-12-13T05:00:00.000Z');
-  const n = { oferta_hasta: '2026-12-12T05:00:00Z' };
-  assert.equal(precioVigente(n, new Date('2026-12-12T04:59:00Z')), PRECIO_HOY);
-  assert.equal(precioVigente(n, new Date('2026-12-12T05:01:00Z')), PRECIO_DESPUES);
+test('oferta: $10 por publicación por red, 3 redes, tres frecuencias (diario $900, 3 por semana $390, 2 por semana $270)', () => {
+  assert.equal(OF.PRECIO_PUBLICACION, 10);
+  assert.equal(OF.REDES_BASE, 3);
+  assert.deepEqual(Object.keys(FRECUENCIAS).sort(), ['diario', 'dos', 'tres']);
+  assert.equal(FRECUENCIAS.diario.mensual, 900);
+  assert.equal(FRECUENCIAS.tres.mensual, 390);
+  assert.equal(FRECUENCIAS.dos.mensual, 270);
+  for (const f of Object.values(FRECUENCIAS)) assert.equal(f.mensual, f.publicaciones_por_red * 10 * 3);
+  assert.equal(OF.mensualDe('tres'), 390);
+  assert.equal(OF.mensualDe(null), 900);
+  assert.equal(OF.nombreFrecuencia('cuatro'), '4 veces por semana');
 });
 
-test('la liga de pago cobra la página hoy y la suscripción con 30 días gratis, en pesos', async () => {
+test('la liga de pago cobra solo las publicaciones, al mes desde hoy (sin mes gratis), en pesos; la página va de regalo', async () => {
   let cuerpo;
-  const p = await crearPago({ id: 7, folio: 'ab12cd', nombre: 'La Trankera', dominio_elegido: 'latrankera.online', oferta_hasta: '2026-12-12T05:00:00Z' }, 'diario',
-    { crear: async (c) => { cuerpo = c; return { url: 'https://checkout.stripe.com/x', id: 'cs_1' }; }, ahora: new Date('2026-12-11T21:00:00Z') });
-  assert.equal(p.precio, 1290);
+  const p = await crearPago({ id: 7, folio: 'ab12cd', nombre: 'La Trankera', dominio_elegido: 'latrankera.online' }, 'diario',
+    { crear: async (c) => { cuerpo = c; return { url: 'https://checkout.stripe.com/x', id: 'cs_1' }; } });
+  assert.equal(p.mensual, 900);
   assert.equal(cuerpo.mode, 'subscription');
   assert.equal(cuerpo.client_reference_id, 'pro_7');
   assert.ok(esReferenciaProspecto(cuerpo.client_reference_id));
-  assert.equal(cuerpo.line_items[0].price_data.unit_amount, 129000);
-  assert.equal(cuerpo.line_items[0].price_data.recurring, undefined);
-  assert.deepEqual(cuerpo.line_items[1].price_data.recurring, { interval: 'month' });
-  assert.equal(cuerpo.line_items[1].price_data.unit_amount, 99000);
-  assert.equal(cuerpo.subscription_data.trial_period_days, 30);
-  assert.ok(cuerpo.line_items.every((l) => l.price_data.currency === 'mxn'));
-  const tarde = await crearPago({ id: 7, folio: 'ab12cd', nombre: 'X', oferta_hasta: '2026-12-12T05:00:00Z' }, 'tres', { crear: async () => ({}), ahora: new Date('2026-12-13T00:00:00Z') });
-  assert.equal(tarde.precio, 2190);
-  assert.equal(tarde.mensual, 590);
+  assert.equal(cuerpo.line_items.length, 1);
+  assert.deepEqual(cuerpo.line_items[0].price_data.recurring, { interval: 'month' });
+  assert.equal(cuerpo.line_items[0].price_data.unit_amount, 90000);
+  assert.equal(cuerpo.line_items[0].price_data.currency, 'mxn');
+  assert.equal(cuerpo.subscription_data.trial_period_days, undefined);
+  assert.equal(cuerpo.subscription_data.metadata.oferta, 'pagina_gratis');
+  assert.equal(cuerpo.subscription_data.metadata.negocio_id, '7');
+  assert.match(JSON.stringify(cuerpo.line_items[0].price_data.product_data), /regalo/i);
+  const dos = await crearPago({ id: 7, folio: 'ab12cd', nombre: 'X' }, 'dos', { crear: async () => ({}) });
+  assert.equal(dos.mensual, 270);
 });
 
 test('mensaje entrante de YCloud (directo o reenviado por n8n) y plantilla con sus 3 variables', () => {

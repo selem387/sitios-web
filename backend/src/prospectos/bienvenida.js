@@ -7,7 +7,7 @@
 //     - Si solo hay PUBLICADOR_API_KEY: marca del negocio dentro del cliente de sitios-web + /v1/conexiones/meta/iniciar
 //       (como el panel de sitios en vivo). Así no hay aviso automático de conexión.
 //  2. Con el interruptor 'bienvenida' ENCENDIDO: el cliente recibe por WhatsApp (sigue abierta la ventana de 24 h porque
-//     acaba de platicar con Ari) qué sigue, su dominio, la propuesta, el mes gratis y la liga para conectar sus redes.
+//     acaba de platicar con Ari) qué sigue, su dominio, la propuesta, sus publicaciones y la liga para conectar sus redes.
 //     APAGADO (como nace): recibe el "gracias" corto de siempre y la liga solo le llega a la operadora en su aviso.
 //  3. Cuando conecta sus redes, el webhook avisa a la operadora y (encendido) le confirma al cliente.
 // La creación de cuentas, la aceptación de permisos y de términos de Meta las hace el propio cliente; Ari solo lo guía.
@@ -91,9 +91,9 @@ export function textoBienvenida(n, { liga = null, frecuencia = null, propuestaLi
     : `1. Dejamos publicada tu página${n.dominio_elegido ? ` en ${n.dominio_elegido}` : ''}. ¿Cuál de tus propuestas quieres que publiquemos? Dime el número${propuestaLiga ? ` (aquí las ves: ${propuestaLiga})` : ''}.`);
   pasos.push(liga
     ? (modo === 'socio'
-      ? `2. Tu mes gratis de publicaciones${frecuencia ? ` (${frecuencia.toLowerCase()})` : ''} arranca en cuanto conectes tu Facebook y tu Instagram con los pasos de esta página: ${liga}\nDesde tu Meta Business nos agregas como socio de tu página y tu Instagram; no compartes contraseñas y lo puedes quitar cuando quieras. Son unos 3 minutos.`
-      : `2. Tu mes gratis de publicaciones${frecuencia ? ` (${frecuencia.toLowerCase()})` : ''} arranca en cuanto conectes tu Facebook y tu Instagram aquí: ${liga}\nEntras con tu Facebook, aceptas los permisos y eliges la página de tu negocio. Es un solo paso.`)
-    : `2. Tu mes gratis de publicaciones${frecuencia ? ` (${frecuencia.toLowerCase()})` : ''} arranca en cuanto conectes tu Facebook y tu Instagram. En un momento te mando la liga para hacerlo.`);
+      ? `2. Tus publicaciones${frecuencia ? ` (${frecuencia.toLowerCase()})` : ''} arrancan en cuanto conectes tu Facebook y tu Instagram con los pasos de esta página: ${liga}\nDesde tu Meta Business nos agregas como socio de tu página y tu Instagram; no compartes contraseñas y lo puedes quitar cuando quieras. Son unos 3 minutos.`
+      : `2. Tus publicaciones${frecuencia ? ` (${frecuencia.toLowerCase()})` : ''} arrancan en cuanto conectes tu Facebook y tu Instagram aquí: ${liga}\nEntras con tu Facebook, aceptas los permisos y eliges la página de tu negocio. Es un solo paso.`)
+    : `2. Tus publicaciones${frecuencia ? ` (${frecuencia.toLowerCase()})` : ''} arrancan en cuanto conectes tu Facebook y tu Instagram. En un momento te mando la liga para hacerlo.`);
   pasos.push('3. ¿No tienes página de Facebook o cuenta de Instagram de negocio? Contéstame "no tengo" y te ayudo a crearlas paso a paso.');
   return `¡Recibimos tu pago! ✅ Muchas gracias por confiar en Intiviso.\n\nEsto sigue:\n${pasos.join('\n')}\n\nCualquier duda, aquí estoy.`;
 }

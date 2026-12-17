@@ -6,9 +6,8 @@
 //    de WhatsApp ni un robot) hace más de 2 horas y menos de 3 días, y nunca escribió. Como nunca escribió, la ventana de
 //    24 horas de WhatsApp está cerrada: va con la plantilla 'seguimiento_propuesta', que Meta tiene que aprobar.
 //    Sale de 10:00 a 19:59 (Mérida).
-// 2. Antes de que suba el precio (envíos paso 2): ya le dieron el precio de hoy (oferta_hasta, las 11 de la noche), no ha
-//    pagado, el último mensaje es nuestro (no está esperando respuesta de Ari) y escribió en las últimas 23 horas, así que
-//    la ventana está abierta y va como texto de Ari. Sale entre las 7:30 y las 9:30 de la noche, una vez.
+// 2. (APAGADO desde el 17-dic-2026) Recordatorio de precio antes de las 11 de la noche. Con la oferta nueva la página
+//    va de regalo y no hay fecha límite, así que ya no hay urgencia que recordar (RECORDATORIO_PRECIO_ACTIVO = false).
 import cron from 'node-cron';
 import * as pdb from './db.js';
 import { encendido } from './automaticos.js';
@@ -56,12 +55,15 @@ export async function candidatosPrecio({ q = pdb.q, limite = 20 } = {}) {
     ORDER BY n.oferta_hasta LIMIT $1`, [limite])).rows;
 }
 
-/** Texto del recordatorio de precio (de tú, como habla Ari). */
-export function textoRecordatorio(n, { precio = 1290, hora = 'las 11 de la noche' } = {}) {
-  const p = `$${Number(precio).toLocaleString('es-MX')}`;
+/**
+ * Recordatorio del precio de hoy: APAGADO desde el 17-dic-2026 (la página va de regalo y ya no hay fecha límite ni
+ * urgencia de las 11 de la noche). Se deja el texto sin precio por si se vuelve a usar.
+ */
+export const RECORDATORIO_PRECIO_ACTIVO = false;
+export function textoRecordatorio(n) {
   return n.pago_estado === 'liga_enviada'
-    ? `Solo para recordarte: el precio de ${p} por tu página con dominio y un mes gratis de publicaciones vale hasta ${hora} de hoy. Tu liga de pago está aquí arriba ☝️ ¿Te ayudo con algo para dejarla lista?`
-    : `Solo para recordarte: el precio de ${p} por tu página con dominio y un mes gratis de publicaciones vale hasta ${hora} de hoy. Si quieres, te busco tu dominio y te mando la liga de pago. ¿Seguimos?`;
+    ? 'Solo para recordarte: tu página con tu dominio va de regalo y tu liga para activar tus publicaciones está aquí arriba ☝️ ¿Te ayudo con algo para dejarla lista?'
+    : 'Solo para recordarte: tu página con tu dominio va de regalo; solo pagas tus publicaciones. Si quieres, te busco tu dominio y te mando la liga. ¿Seguimos?';
 }
 
 /** Aparta el envío (único por negocio y paso) antes de mandarlo, para que dos pasadas no lo manden doble. */
@@ -106,14 +108,13 @@ export async function pasadaSeguimiento({ que = 'ambos', mandar = null, ...deps 
       }
     }
   }
-  if (que !== 'abrio') {
+  if (que !== 'abrio' && RECORDATORIO_PRECIO_ACTIVO) {
     const filas = await candidatosPrecio({ q });
     out.precio = filas.map((f) => ({ folio: f.folio, oferta_hasta: f.oferta_hasta }));
     if (activo && filas.length) {
-      const { PRECIO_HOY } = await import('./vendedora.js');
       const enviar = deps.enviarTexto || (await import('./whatsapp.js')).enviarTexto;
       for (const n of filas.slice(0, 10)) {
-        const texto = textoRecordatorio(n, { precio: PRECIO_HOY });
+        const texto = textoRecordatorio(n);
         const id = await apartar(q, n.id, PASO_PRECIO, n.destino, { tipo: 'recordatorio_precio' });
         if (!id) continue;
         try {
@@ -136,4 +137,5 @@ export function programarSeguimiento() {
   const correr = (que) => () => pasadaSeguimiento({ que }).catch((e) => console.error('[seguimiento]', e.message));
   cron.schedule('*/15 10-19 * * *', correr('abrio'), { timezone: 'America/Merida' });
   cron.schedule('*/10 19-21 * * *', correr('precio'), { timezone: 'America/Merida' });
+  // Recordatorio de precio apagado (RECORDATORIO_PRECIO_ACTIVO): la pasada no hace nada.
 }

@@ -100,6 +100,58 @@ test('al confirmarse el pago se compra el dominio y se publica la propuesta eleg
       assert.ok(!whats.some((w) => /ya está registrado|ya se ve/.test(w.texto || '')), 'con "entrega" apagado no le escribe solo al cliente');
     });
 
+    await t.test('candado: la página sigue en línea mientras paguen; si se dan de baja, aviso, pausa a los 3 días y al volver a pagar se reactiva', async () => {
+      const K = await import('../src/prospectos/suscripcion_prospecto.js');
+      const { modoVivo } = await import('../src/panel/index.js');
+      const n = await alta({ dominio: 'candado.online', elegida: 1 });
+      await pago(n, { subscription: 'sub_1' });
+      await espera(async () => (await compras(n))[0]?.estado === 'conectando');
+      await P.avanzar(n.id); await P.avanzar(n.id); await C.cronCompras();
+      assert.equal(await estado(n), 'publicada');
+      const c = { req: { path: '/' }, html: (h, s = 200) => ({ s, h }), text: (h, s = 200) => ({ s, h }), redirect: () => ({ s: 302 }) };
+      const vivo = async () => (await S.porEntrevista(n.entrevista_id)).estado;
+      assert.equal(await vivo(), 'activo');
+      assert.equal((await pdb.porId(n.id)).suscripcion_id, 'sub_1');
+      const ev = (type, o) => ({ type, data: { object: { metadata: { oferta: 'pagina_gratis', negocio_id: String(n.id) }, ...o } } });
+      const dichos = [], equipo = [];
+      const deps = { enviar: async (x, t) => dichos.push(t), avisarEquipo: async (x, l) => equipo.push(l.join('\n')), encendida: true };
+      // Una suscripción de otra oferta (clientes de antes) no se toca.
+      assert.equal(K.esEventoProspecto({ type: 'customer.subscription.deleted', data: { object: { metadata: { negocio_id: String(n.id) } } } }), false);
+      assert.equal(K.esEventoProspecto(ev('customer.subscription.deleted', {})), true);
+      // Falla un cobro: aviso una sola vez, la página sigue.
+      const fallo = { type: 'invoice.payment_failed', data: { object: { object: 'invoice', parent: { subscription_details: { metadata: { oferta: 'pagina_gratis', negocio_id: String(n.id) } } } } } };
+      assert.equal(K.esEventoProspecto(fallo), true);
+      assert.equal((await K.procesarEventoProspecto(fallo, deps)).aviso, 'pago_fallido');
+      assert.equal((await K.procesarEventoProspecto(fallo, deps)).repetido, true);
+      assert.match(dichos.at(-1), /No pasó el cobro/);
+      assert.equal(await vivo(), 'activo');
+      // Cancela: se programa la pausa en 3 días y se le avisa la fecha.
+      const r = await K.procesarEventoProspecto(ev('customer.subscription.deleted', { status: 'canceled' }), deps);
+      assert.ok(r.pausa_en);
+      assert.ok(Math.abs(new Date(r.pausa_en) - Date.now() - 3 * 86400e3) < 60e3);
+      assert.match(dichos.at(-1), /se pone en pausa/);
+      assert.equal((await pdb.porId(n.id)).pago_estado, 'baja');
+      assert.deepEqual(await K.cronPausas(deps), [], 'antes de los 3 días no se pausa');
+      assert.equal(await vivo(), 'activo');
+      // Pasan los 3 días: el cron la pone en pausa y el dominio muestra "en pausa".
+      await q(`UPDATE prospeccion.negocios SET pausa_en = now() - interval '1 minute' WHERE id=$1`, [n.id]);
+      assert.deepEqual(await K.cronPausas(deps), [n.folio]);
+      assert.equal(await vivo(), 'pausado');
+      const pag = await modoVivo(c, null, async () => {}, 'candado.online');
+      assert.equal(pag.s, 503); assert.match(pag.h, /en pausa/);
+      assert.match(dichos.at(-1), /quedó en pausa/);
+      assert.deepEqual(await K.cronPausas(deps), [], 'no se pausa dos veces');
+      // Vuelve a pagar con la liga de Ari: se reactiva y la página regresa.
+      const re = await pago(await pdb.porId(n.id), { subscription: 'sub_2' });
+      assert.equal(re.reactivado, true);
+      assert.equal(await vivo(), 'activo');
+      const n2 = await pdb.porId(n.id);
+      assert.equal(n2.pago_estado, 'pagado'); assert.equal(n2.pausa_en, null); assert.equal(n2.suscripcion_id, 'sub_2');
+      assert.equal(registros.filter((d) => d === 'candado.online').length, 1, 'no vuelve a comprar el dominio');
+      const otra = await modoVivo(c, null, async () => {}, 'candado.online');
+      assert.doesNotMatch(String(otra.h), /en pausa/, 'ya no muestra la página de pausa (aquí el render da "mantenimiento" porque la prueba no tiene plantillas)');
+    });
+
     await t.test('dos avisos a la vez no compran dos veces', async () => {
       const n = await alta({ dominio: 'doble.online', elegida: 1 });
       await pdb.actualizar(n.id, { pago_estado: 'pagado', publicar_estado: 'pendiente', publicar_en: new Date() });
@@ -170,9 +222,9 @@ test('al confirmarse el pago se compra el dominio y se publica la propuesta eleg
     await t.test('Ari: sin propuesta elegida no manda la liga de pago, y un dominio sin buscar se revisa antes de guardarlo', async () => {
       const n = await alta({ dominio: null });
       const crearSesion = async () => ({ id: 'cs', url: 'https://pago' });
-      assert.match((await tool(n, { crearSesion })('mandar_pago', { frecuencia: 'cuatro' })).motivo, /cuál propuesta/);
+      assert.match((await tool(n, { crearSesion })('mandar_pago', { frecuencia: 'tres' })).motivo, /cuál propuesta/);
       await tool(n)('elegir_propuesta', { numero: 1 });
-      assert.equal((await tool(n, { crearSesion })('mandar_pago', { frecuencia: 'cuatro' })).ok, true);
+      assert.equal((await tool(n, { crearSesion })('mandar_pago', { frecuencia: 'tres' })).ok, true);
       assert.match((await tool(n)('elegir_dominio', { dominio: 'caro.com' })).motivo, /no entra/);
       assert.match((await tool(n)('elegir_dominio', { dominio: 'ocupado.online' })).motivo, /ocupado/);
       assert.equal((await pdb.porId(n.id)).dominio_elegido, null);
