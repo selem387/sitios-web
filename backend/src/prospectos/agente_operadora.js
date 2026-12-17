@@ -201,7 +201,11 @@ export function crearEjecutorOperadora(ctx) {
       if (!(i >= 1 && i <= (n.opciones || []).length)) return { ok: false, motivo: `No existe la propuesta ${numero}. Hay ${(n.opciones || []).length}.` };
       if (!String(pedido || '').trim()) return { ok: false, motivo: 'Falta decir qué cambiar.' };
       const archivo = path.join(DIR_PROPUESTAS, n.token, `${letraDe(n, i)}.html`);
+      const antes = await fs.readFile(archivo, 'utf8').catch(() => null);
       const r = await (ctx.editar || editarHtml)(archivo, String(pedido));
+      // "Deshacer último cambio" del editor también deshace lo que se pidió por la plática (chat web, Telegram o el
+      // chat del editor): antes solo el editor viejo dejaba el .prev y el botón decía "No hay un cambio que deshacer" (17-dic-2026).
+      if (r.ok && antes != null) await fs.writeFile(`${archivo}.prev`, antes).catch(() => {});
       // Registro de pedidos (12-dic-2026): con sitio, plantilla y giro, se haya podido aplicar o no.
       await (ctx.registrar || registrarPedido)(filaPedido({ canal: ctx.canal || 'chat', operadora: ctx.correo || null, n, brief: ctx.e?.brief, numero: i, pedido: String(pedido), r, dominio: dom() }));
       if (!r.ok) return r;
