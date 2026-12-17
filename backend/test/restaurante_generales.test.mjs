@@ -44,7 +44,8 @@ test('restaurante nuevo: salen por lo menos 6 propuestas, sin repetir plantilla 
   assert.ok(letras.length >= MINIMO_PROPUESTAS, letras.join());
   assert.equal(new Set(letras).size, letras.length, letras.join());
   assert.deepEqual(letras.filter((l) => /^[A-F]$/.test(l)), []);
-  assert.ok(letras.some(esGeneralRestaurante), letras.join());
+  // 17-dic-2026: con CD–CG ya hay 8 propias de restaurante; las generales entran solo si faltan (ver la prueba de abajo).
+  for (const l of ['CD', 'CE', 'CF', 'CG']) assert.ok(letras.includes(l), letras.join());
   for (const p of r.paginas) assert.ok(/Café Prueba/.test(p.html), p.letra);
 });
 
