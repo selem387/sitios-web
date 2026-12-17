@@ -2,11 +2,13 @@
 // publicación es lo que se cobra", a 10 pesos por publicación).
 // - La página (con su dominio) va de regalo y sigue en línea mientras la suscripción de publicaciones esté pagada.
 // - Se cobra la suscripción mensual desde el primer mes (sin mes gratis): 10 pesos por publicación en cada red.
-// - Base: 3 redes (el asistente de voz le dijo "diario en tres redes sale unos 900 al mes" y él dijo "Exacto").
+// - Redes: solo las que el publicador conecta hoy, Facebook e Instagram (17-dic, Sebastián dijo que sí a no prometer
+//   TikTok). Base 2 redes; si solo quiere una, 1.
 // Aquí solo viven los números, para que Ari, el arranque, el seguimiento y GHL digan lo mismo.
 
 export const PRECIO_PUBLICACION = 10;
-export const REDES_BASE = 3;
+export const REDES_BASE = 2;
+export const REDES_MAX = 2; // Facebook e Instagram
 const SEMANAS_POR_MES = 52 / 12;
 
 /** Publicaciones al mes por red según las veces por semana (redondeado). */
@@ -18,7 +20,7 @@ function plan(clave, nombre, veces, redes = REDES_BASE) {
   return { clave, nombre, veces, publicaciones_por_red: porRed, redes, mensual, texto: `${nombre.toLowerCase()}: $${mensual.toLocaleString('es-MX')} al mes (${porRed} publicaciones en cada una de ${redes} redes, a $${PRECIO_PUBLICACION} cada una)` };
 }
 
-/** Las tres frecuencias. diario: 30 × 3 × 10 = $900 · tres: 13 × 3 × 10 = $390 · dos: 9 × 3 × 10 = $270. */
+/** Las tres frecuencias. diario: 30 × 2 × 10 = $600 · tres: 13 × 2 × 10 = $260 · dos: 9 × 2 × 10 = $180. */
 export function frecuencias(redes = REDES_BASE) {
   return {
     diario: plan('diario', 'Todos los días', 7, redes),
@@ -30,8 +32,8 @@ export const FRECUENCIAS = frecuencias();
 // Claves de antes del 17-dic (solo para mostrar el nombre de clientes viejos; ya no se ofrecen).
 const VIEJAS = { cuatro: '4 veces por semana' };
 export const nombreFrecuencia = (f) => FRECUENCIAS[f]?.nombre || VIEJAS[f] || f || null;
-/** Redes válidas: de 1 a 5; si no se sabe, REDES_BASE. */
-export const redesValidas = (r) => (Number.isInteger(Number(r)) && Number(r) >= 1 && Number(r) <= 5 ? Number(r) : REDES_BASE);
+/** Redes válidas: 1 o 2 (Facebook e Instagram); más de 2 se queda en 2; si no se sabe, REDES_BASE. */
+export const redesValidas = (r) => { const n = Number(r); if (r == null || r === '' || !Number.isInteger(n) || n < 1) return REDES_BASE; return Math.min(n, REDES_MAX); };
 /** Lo que paga al mes con esa frecuencia (o el diario si no ha elegido) y sus redes: para GHL y avisos. */
 export const mensualDe = (f, redes = REDES_BASE) => { const F = frecuencias(redesValidas(redes)); return (F[f] || F.diario).mensual; };
 

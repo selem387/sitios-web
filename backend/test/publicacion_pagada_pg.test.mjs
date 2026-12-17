@@ -98,6 +98,21 @@ test('al confirmarse el pago se compra el dominio y se publica la propuesta eleg
       assert.match(avisos.find(([id]) => id === n.id)[1], /Estoy comprando uno\.online y publicando su Opción 2/);
       assert.match(await aOperadora(n), /Ya compré uno\.online[\s\S]*ya está publicada/);
       assert.ok(!whats.some((w) => /ya está registrado|ya se ve/.test(w.texto || '')), 'con "entrega" apagado no le escribe solo al cliente');
+      // Página de regalo: el aviso del dominio no choca con "tu página sigue en línea mientras pagues".
+      assert.equal(c[0].precio.oferta, 'pagina_gratis');
+      const reg = (await edb.q(`SELECT texto FROM avisos WHERE entrevista_id=$1 AND evento='dominio_registrado'`, [n.entrevista_id])).rows.map((r) => r.texto).join('\n');
+      assert.match(reg, /uno\.online\* ya está registrado/);
+      assert.match(reg, /mientras sigan tus publicaciones/);
+      assert.match(reg, /lo renovamos/);
+      assert.doesNotMatch(reg, /no se renueva solo|Vale por un año/);
+      // 30 días antes de vencer: aviso al equipo para renovarlo; al cliente no se le dice que vence.
+      await edb.q(`UPDATE dominios_compras SET vence = now() + interval '10 days' WHERE id=$1`, [c[0].id]);
+      await C.cronCompras();
+      assert.ok((await compras(n))[0].aviso_vencimiento, 'avisó al equipo una vez');
+      assert.equal((await edb.q(`SELECT count(*)::int AS k FROM avisos WHERE entrevista_id=$1 AND evento='dominio_por_vencer'`, [n.entrevista_id])).rows[0].k, 0);
+      // Las compras de Ari 2 (sin la marca) siguen con su aviso de siempre.
+      assert.equal(C.deRegalo({ precio: { incluido: true } }), false);
+      assert.equal(C.deRegalo(c[0]), true);
     });
 
     await t.test('candado: la página sigue en línea mientras paguen; si se dan de baja, aviso, pausa a los 3 días y al volver a pagar se reactiva', async () => {

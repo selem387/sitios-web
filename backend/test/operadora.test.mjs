@@ -71,16 +71,22 @@ const { crearPago, esReferenciaProspecto, FRECUENCIAS } = await import('../src/p
 const OF = await import('../src/prospectos/oferta.js');
 const { leerEntrante, cuerpoPlantilla, diez } = await import('../src/prospectos/whatsapp.js');
 
-test('oferta: $10 por publicación por red, 3 redes, tres frecuencias (diario $900, 3 por semana $390, 2 por semana $270)', () => {
+test('oferta: $10 por publicación por red, 2 redes (Facebook e Instagram), tres frecuencias (diario $600, 3 por semana $260, 2 por semana $180)', () => {
   assert.equal(OF.PRECIO_PUBLICACION, 10);
-  assert.equal(OF.REDES_BASE, 3);
+  assert.equal(OF.REDES_BASE, 2);
   assert.deepEqual(Object.keys(FRECUENCIAS).sort(), ['diario', 'dos', 'tres']);
-  assert.equal(FRECUENCIAS.diario.mensual, 900);
-  assert.equal(FRECUENCIAS.tres.mensual, 390);
-  assert.equal(FRECUENCIAS.dos.mensual, 270);
-  for (const f of Object.values(FRECUENCIAS)) assert.equal(f.mensual, f.publicaciones_por_red * 10 * 3);
-  assert.equal(OF.mensualDe('tres'), 390);
-  assert.equal(OF.mensualDe(null), 900);
+  assert.equal(FRECUENCIAS.diario.mensual, 600);
+  assert.equal(FRECUENCIAS.tres.mensual, 260);
+  assert.equal(FRECUENCIAS.dos.mensual, 180);
+  for (const f of Object.values(FRECUENCIAS)) assert.equal(f.mensual, f.publicaciones_por_red * 10 * 2);
+  assert.equal(OF.mensualDe('tres'), 260);
+  assert.equal(OF.mensualDe(null), 600);
+  // Solo Facebook e Instagram: con una red sale la mitad; más de 2 se queda en 2 (no se promete TikTok).
+  assert.equal(OF.mensualDe('diario', 1), 300);
+  assert.equal(OF.mensualDe('diario', 3), 600);
+  assert.equal(OF.redesValidas(5), 2);
+  assert.equal(OF.redesValidas(undefined), 2);
+  assert.equal(OF.redesValidas(0), 2);
   assert.equal(OF.nombreFrecuencia('cuatro'), '4 veces por semana');
 });
 
@@ -88,7 +94,11 @@ test('el guion de Ari: sin precio de página ni urgencia; lo de conectar redes q
   const { SISTEMA_VENDEDORA: S } = await import('../src/prospectos/vendedora.js');
   assert.doesNotMatch(S, /1,290|2,190|11 de la noche|mes gratis/);
   assert.match(S, /DE REGALO/);
-  assert.match(S, /\$900 al mes/); assert.match(S, /\$390 al mes/); assert.match(S, /\$270 al mes/);
+  assert.match(S, /\$600 al mes/); assert.match(S, /\$260 al mes/); assert.match(S, /\$180 al mes/);
+  assert.match(S, /Facebook e Instagram/);
+  // No promete TikTok: solo lo menciona para decir que por ahora no.
+  for (const m of S.matchAll(/TikTok/g)) assert.match(S.slice(Math.max(0, m.index - 60), m.index + 120), /por ahora publicamos en Facebook e Instagram|No ofrezcas ni prometas/);
+  assert.doesNotMatch(S, /Facebook, Instagram y TikTok/);
   const pagado = S.indexOf('SI ESTADO.pago ES "pagado"'), baja = S.indexOf('SI ESTADO.pago ES "baja"'), redes = S.indexOf('usa liga_redes');
   assert.ok(pagado < redes && redes < baja, 'liga_redes va en la parte de "pagado", antes de "baja"');
 });
@@ -97,27 +107,31 @@ test('la liga de pago cobra solo las publicaciones, al mes desde hoy (sin mes gr
   let cuerpo;
   const p = await crearPago({ id: 7, folio: 'ab12cd', nombre: 'La Trankera', dominio_elegido: 'latrankera.online' }, 'diario',
     { crear: async (c) => { cuerpo = c; return { url: 'https://checkout.stripe.com/x', id: 'cs_1' }; } });
-  assert.equal(p.mensual, 900);
+  assert.equal(p.mensual, 600);
   assert.equal(cuerpo.mode, 'subscription');
   assert.equal(cuerpo.client_reference_id, 'pro_7');
   assert.ok(esReferenciaProspecto(cuerpo.client_reference_id));
   assert.equal(cuerpo.line_items.length, 1);
   assert.deepEqual(cuerpo.line_items[0].price_data.recurring, { interval: 'month' });
-  assert.equal(cuerpo.line_items[0].price_data.unit_amount, 90000);
+  assert.equal(cuerpo.line_items[0].price_data.unit_amount, 60000);
   assert.equal(cuerpo.line_items[0].price_data.currency, 'mxn');
   assert.equal(cuerpo.subscription_data.trial_period_days, undefined);
   assert.equal(cuerpo.subscription_data.metadata.oferta, 'pagina_gratis');
   assert.equal(cuerpo.subscription_data.metadata.negocio_id, '7');
   assert.match(JSON.stringify(cuerpo.line_items[0].price_data.product_data), /regalo/i);
   const dos = await crearPago({ id: 7, folio: 'ab12cd', nombre: 'X' }, 'dos', { crear: async () => ({}) });
-  assert.equal(dos.mensual, 270);
-  // Si dice que solo tiene Facebook e Instagram: se calcula con 2 redes.
+  assert.equal(dos.mensual, 180);
+  assert.equal(cuerpo.subscription_data.metadata.redes, '2');
+  assert.match(cuerpo.line_items[0].price_data.product_data.description, /Facebook e Instagram/);
+  assert.doesNotMatch(JSON.stringify(cuerpo), /TikTok/);
+  // Si solo quiere una red: se calcula con 1.
   let c2;
-  const fi = await crearPago({ id: 7, folio: 'ab12cd', nombre: 'X' }, 'diario', { crear: async (c) => { c2 = c; return {}; }, redes: 2 });
-  assert.equal(fi.mensual, 600);
-  assert.equal(c2.subscription_data.metadata.redes, '2');
+  const fi = await crearPago({ id: 7, folio: 'ab12cd', nombre: 'X' }, 'diario', { crear: async (c) => { c2 = c; return {}; }, redes: 1 });
+  assert.equal(fi.mensual, 300);
+  assert.equal(c2.subscription_data.metadata.redes, '1');
+  assert.match(c2.line_items[0].price_data.product_data.description, /una red/);
   assert.equal(OF.mensualDe('tres', 2), 260);
-  assert.equal(OF.mensualDe('tres', 99), 390, 'redes fuera de rango: base 3');
+  assert.equal(OF.mensualDe('tres', 99), 260, 'más de 2 redes: se queda en 2');
 });
 
 test('mensaje entrante de YCloud (directo o reenviado por n8n) y plantilla con sus 3 variables', () => {
