@@ -22,6 +22,7 @@ test('la CD (Pizarra) sale por el camino de restaurantes con el menú, una sola 
   assert.match(html, /La mejor cochinita del centro/);
   assert.match(html, /family=Roboto\+Slab/);
   assert.doesNotMatch(html, /Spectral/);
+  assert.match(html, /<aside class="pz-riel"/, 'menú lateral fijo en computadora (estructura propia)');
   assert.equal((html.match(/<h1/g) || []).length, 1);
   assert.equal((html.match(/class="mapa"/g) || []).length, 1, 'un solo mapa');
   for (const n of [1, 2, 3, 4, 5, 6, 7]) assert.match(html, new RegExp(`https://x.test/${n}.jpg`));

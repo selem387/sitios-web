@@ -52,7 +52,7 @@ export function paginaRincon(d) {
   const navs = [D.grupos.length && ['#menu', 'Carta'], D.testimonios.length && ['#resenas', 'Reseñas'], ['#contacto', 'Visítanos']].filter(Boolean);
   const nav = navs.map(([h, x]) => `<a href="${esc(h)}">${esc(x)}</a>`).join('');
 
-  const barra = `<header class="rc-barra"><a class="rc-marca" href="#inicio">${D.logo ? `<span class="rc-logo">${D.logo}</span>` : esc(D.nombre.toUpperCase())}</a><nav class="rc-nav" aria-label="Secciones">${nav}</nav><span class="rc-lugar">${esc((D.ciudad || '').toUpperCase())}</span></header>`;
+  const barra = `<header class="rc-barra"><a class="rc-marca" href="#inicio">${D.logo ? `<span class="rc-logo">${D.logo}</span>` : esc(D.nombre.toUpperCase())}</a><span class="rc-lugar">${esc((D.ciudad || '').toUpperCase())}</span><details class="rc-menu"><summary><span class="rc-hamb" aria-hidden="true"><i></i><i></i><i></i></span>Menú</summary><nav class="rc-nav" aria-label="Secciones">${nav}<a class="rc-btn" href="#contacto">${esc(D.visita)}</a></nav></details></header>`;
 
   const portada = `<section class="rc-portada" id="inicio"><span class="rc-rama izq">${RAMA}</span><span class="rc-rama der">${RAMA}</span><h1><span class="rc-arriba">${esc(T.arriba)}</span>${fotoOvalo ? `<span class="rc-ovalo">${imgR(fotoOvalo, { eager: true })}</span>` : ''}${T.abajo ? `<span class="rc-abajo">${esc(T.abajo)}</span>` : ''}</h1><p class="rc-cta"><a class="rc-btn"${wa}>${esc(D.cta)}</a></p></section>`;
 
@@ -86,6 +86,7 @@ ${barra}
 <main>${portada}${casa}${todos}${vit}${carta}${resenas}${visita}${fotos}</main>
 ${pie}
 <span class="etq">Propuesta ${esc(D.letra)}</span>
+<script>document.querySelectorAll('.rc-nav a').forEach((a)=>a.addEventListener('click',()=>{a.closest('details').open=false;}));</script>
 </body></html>`;
 }
 
@@ -98,8 +99,15 @@ a:focus-visible{outline:2px solid var(--hoja);outline-offset:3px}
 h1,h2,h3{font-family:'Young Serif',serif;font-weight:400;line-height:1.08}
 .rc-barra{position:sticky;top:0;z-index:40;display:grid;grid-template-columns:1fr auto 1fr;align-items:center;gap:16px;padding:12px clamp(16px,2.6vw,36px);background:var(--beige);font-size:15px;letter-spacing:.04em}
 .rc-marca{text-decoration:none;justify-self:start}.rc-logo img{max-height:44px;width:auto;max-width:160px}
-.rc-nav{display:flex;gap:clamp(14px,2.4vw,34px)}.rc-nav a{text-decoration:none}.rc-nav a:hover{text-decoration:underline}
-.rc-lugar{justify-self:end}
+.rc-lugar{justify-self:center;font-size:15px;letter-spacing:.2em}
+/* menú escondido también en computadora: un botón "Menú" abre la lista */
+.rc-menu{justify-self:end;position:relative}
+.rc-menu summary{list-style:none;cursor:pointer;display:inline-flex;align-items:center;gap:10px;min-height:46px;padding:0 20px;border:2px solid var(--tinta);border-radius:999px;font-size:15px;letter-spacing:.08em;text-transform:uppercase}
+.rc-menu summary::-webkit-details-marker{display:none}
+.rc-hamb{display:grid;gap:4px}.rc-hamb i{display:block;width:18px;height:2px;background:currentColor}
+.rc-nav{position:absolute;right:0;top:calc(100% + 10px);display:grid;gap:4px;min-width:250px;padding:18px;background:var(--crema);border:2px solid var(--tinta);border-radius:26px;box-shadow:0 18px 40px rgba(0,0,0,.18)}
+.rc-nav a{text-decoration:none;padding:10px 8px;font-size:17px;font-family:'Young Serif',serif}.rc-nav a:hover{text-decoration:underline}
+.rc-nav .rc-btn{margin-top:8px;font-family:'Sometype Mono',monospace;font-size:15px}
 .rc-btn{display:inline-flex;align-items:center;justify-content:center;min-height:50px;padding:0 30px;border-radius:999px;background:var(--hoja);color:var(--on-hoja);font-weight:500;font-size:15px;letter-spacing:.04em;text-decoration:none;border:2px solid var(--hoja)}
 .rc-btn:hover{filter:brightness(1.08)}
 .rc-btn-l{background:transparent;color:var(--tinta);border-color:var(--tinta)}
@@ -170,9 +178,8 @@ h1,h2,h3{font-family:'Young Serif',serif;font-weight:400;line-height:1.08}
 .rc-pnav{display:flex;justify-content:center;gap:24px;flex-wrap:wrap;font-size:15px}.rc-pnav a{text-decoration:none}
 .rc-copy{margin-top:40px;font-size:14px;opacity:.7}
 .etq{position:fixed;left:14px;bottom:14px;z-index:50;background:var(--tinta);color:#F7EAD3;font:500 11px/1 'Sometype Mono',monospace;padding:8px 12px;border-radius:999px}
-@media (max-width:860px){.rc-barra{grid-template-columns:1fr auto}.rc-lugar{display:none}}
+@media (max-width:860px){.rc-barra{grid-template-columns:1fr auto}.rc-lugar{display:none}.rc-nav{min-width:min(86vw,300px)}}
 @media (max-width:760px){
-  .rc-nav{gap:12px;font-size:14px}
   .rc-abajo{justify-self:center;margin-right:0;text-align:center}
   .rc-rama{top:auto;bottom:6%;width:80px;opacity:.7}
   .rc-vgrid,.rc-vgrid.n2,.rc-vgrid.n4{grid-template-columns:repeat(2,minmax(0,1fr));gap:16px}.rc-vgrid.n1{grid-template-columns:minmax(0,1fr)}
