@@ -306,6 +306,14 @@ export function registrarEditor(app, operador, deps = {}) {
     const w = trabajos.get(c.req.param('id'));
     return c.json(w ? { estado: w.estado, mensaje: w.mensaje, mensajes: w.mensajes || null, botones: w.botones || [] } : { estado: 'error', mensaje: 'No encontré ese cambio. Recarga la página.' }, 200, sinCache);
   });
+  // /editor/<folio> sin número: a la primera propuesta visible (a donde llegan las ligas viejas del chat).
+  app.get('/editor/:folio{[a-z0-9]{4,12}}', async (c) => {
+    const { res } = await operador(c);
+    if (res) return res;
+    const n = await (deps.porFolio || pdb.porFolio)(c.req.param('folio'));
+    if (!n?.token) return c.text('No encontrada', 404);
+    return c.redirect(`/editor/${n.folio}/${visibles(n)[0]?.i || 1}`, 302);
+  });
   app.get('/editor/:folio/:n{[0-9]+}', async (c) => {
     const { res, n, i } = await cargar(c);
     if (res) return res;

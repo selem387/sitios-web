@@ -29,15 +29,21 @@ export const ligaEquipo = (n, i = primeraPropuesta(n)) => `${origenEquipo()}/edi
 export function sinLigasPropuestas(texto) {
   const re = /https?:\/\/[^\s)>\]]*\/(?:p|editor|w)\/[a-z0-9]{4,12}[^\s)>\]]*/gi;
   let quito = false;
-  const lineas = String(texto || '').split('\n').filter((l) => {
-    if (!re.test(l)) return true;
+  const out = [];
+  for (const l of String(texto || '').split('\n')) {
+    if (!re.test(l)) { re.lastIndex = 0; out.push(l); continue; }
     re.lastIndex = 0; quito = true;
-    const resto = l.replace(re, '').replace(/[\s*_:·\-()[\]<>]+/g, '');
-    return resto.length > 25; // una línea que era solo la liga (o "Propuesta 3 · Bistró: <liga>") se va entera
-  }).map((l) => l.replace(re, '').replace(/[ \t]+$/, ''));
-  re.lastIndex = 0;
+    const sin = l.replace(re, '').replace(/[ \t]+$/, '');
+    const resto = sin.replace(/[\s*_:·\-()[\]<>]+/g, '');
+    // Si la liga iba sola en su renglón, el renglón anterior que la presentaba ("El enlace es:") queda vacío: se va
+    // también (17-dic-2026: a Jessica le salió "El enlace al revisor de propuestas es:" sin nada).
+    if (resto.length <= 25) { while (out.length && !out.at(-1).trim()) out.pop(); if (out.length && /:\s*\**\s*$/.test(out.at(-1))) out.pop(); continue; }
+    // Renglón con texto y la liga al final ("El enlace es: <liga>"): sin la liga queda presentando nada.
+    if (/:\s*\**\s*$/.test(sin)) continue;
+    out.push(sin);
+  }
   // Sin sus ligas, los renglones sueltos "Propuesta 3 · Bistró" de una lista copiada también sobran.
-  const final = quito ? lineas.filter((l) => !/^\s*[-•*]*\s*\*?Propuesta\s+\d+\*?\s*[·:-][^.!?]{0,60}$/i.test(l)) : lineas;
+  const final = quito ? out.filter((l) => !/^\s*[-•*]*\s*\*?Propuesta\s+\d+\*?\s*[·:-][^.!?]{0,60}$/i.test(l)) : out;
   return { texto: final.join('\n').replace(/\n{3,}/g, '\n\n').trim(), quito };
 }
 

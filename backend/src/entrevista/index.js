@@ -150,6 +150,10 @@ export function registerEntrevistaRoutes(app, wrap) {
   }));
 }
 
+/** Solo las entrevistas del guion llevan el "seguimos donde íbamos" de Ari: ni Ari 2 ni las revisiones de la operadora
+ * (17-dic-2026: el saludo de Ari salía en medio del chat del equipo de Cafetería Impala). */
+export const llevaRecordatorio = (e) => !['ari2', 'operadora'].includes(e?.metadata?.motor) && !/^web-prospecto-/.test(String(e?.usuario_id || ''));
+
 // Cada hora: memoria de entrevistas en pausa, recordatorios a las 24 h (máximo 2) y pausa definitiva a los 7 días.
 async function cron() {
   const ahora = Date.now();
@@ -165,7 +169,7 @@ async function cron() {
         continue;
       }
       // Las conversaciones de Ari 2 no llevan el guion por bloques: el recordatorio de "seguimos donde íbamos" no aplica.
-      if (e.estado === 'en_curso' && inactivo > 24 * 3600e3 && e.recordatorios_enviados < 2 && e.metadata?.motor !== 'ari2') {
+      if (e.estado === 'en_curso' && inactivo > 24 * 3600e3 && e.recordatorios_enviados < 2 && llevaRecordatorio(e)) {
         const actual = await db.obtener(e.id);
         // Un recordatorio por cada 24 h de silencio, no más de 2.
         if (inactivo < (e.recordatorios_enviados + 1) * 24 * 3600e3) continue;
