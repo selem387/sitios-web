@@ -24,6 +24,9 @@ test('la CE (Rincón) sale por el camino de restaurantes con el menú, una sola 
   assert.doesNotMatch(html, /Spectral/);
   assert.match(html, /<details class="rc-menu">/, 'menú escondido detrás de un botón también en computadora');
   assert.equal((html.match(/<h1/g) || []).length, 1);
+  const grupos = (html.match(/<label for="rc-t\d+" role="tab">/g) || []).length;
+  assert.ok(grupos >= 2, "una pestaña por categoría"); assert.match(html, /<div class="rc-tabs"><input type="radio" name="rc-tab" id="rc-t0" class="rc-radio" checked>/, 'la carta va en pestañas, una por categoría');
+  assert.ok(html.indexOf('id="menu"') < html.indexOf('class="rc-casa"'), 'la carta va justo después de la portada');
   assert.equal((html.match(/class="mapa"/g) || []).length, 1, 'un solo mapa');
   for (const n of [1, 2, 3, 4, 5, 6, 7]) assert.match(html, new RegExp(`https://x.test/${n}.jpg`));
   assert.deepEqual(fotosRepetidas(html, mat()), []);
