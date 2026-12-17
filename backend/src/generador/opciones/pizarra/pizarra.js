@@ -49,10 +49,10 @@ export function paginaPizarra(d) {
   const cita = D.testimonios[0] ? { texto: D.testimonios[0].texto, de: D.testimonios[0].nombre || 'Cliente' } : D.promo ? { texto: D.promo, de: D.nombre } : D.subtitulo ? { texto: D.subtitulo, de: D.nombre } : null;
 
   const botones = [`<a class="pz-cuadro"${wa}>${esc(D.cta)}</a>`, D.grupos.length && `<a class="pz-cuadro" href="#menu">Ver la carta</a>`, D.docs[0] && `<a class="pz-cuadro" href="${esc(D.docs[0])}" target="_blank" rel="noopener">Descarga el menú</a>`, mapa && `<a class="pz-cuadro" href="${esc(mapa)}" target="_blank" rel="noopener">Cómo llegar</a>`].filter(Boolean).slice(0, 3).join('');
-  const portada = `<section class="pz-portada" id="inicio"><header class="pz-arriba"><nav class="pz-botones" aria-label="Acciones">${botones}</nav><div class="pz-datos">${D.tel ? `<a class="pz-tel"${wa}>${esc(D.tel)}</a>` : ''}${D.redes.length ? `<span class="pz-rs">${enlacesRedes(D.redes)}</span>` : ''}</div></header><div class="pz-centro"><div class="pz-escudo">${marca}</div><h1>${esc(D.titular || D.nombre)}</h1>${D.subtitulo ? `<p class="pz-sub">${esc(D.subtitulo)}</p>` : ''}<nav class="pz-nav" aria-label="Secciones">${nav}</nav></div><a class="pz-bajar" href="#bienvenida" aria-label="Bajar">${FLECHA}</a></section>`;
+  const portada = `<section class="pz-portada" id="inicio"><header class="pz-arriba"><nav class="pz-botones" aria-label="Acciones">${botones}</nav><div class="pz-datos">${D.tel ? `<a class="pz-tel"${wa}>${esc(D.tel)}</a>` : ''}${D.redes.length ? `<span class="pz-rs">${enlacesRedes(D.redes)}</span>` : ''}</div></header><div class="pz-centro"><header class="pz-escudo">${marca}</header><h1>${esc(D.titular || D.nombre)}</h1>${D.subtitulo ? `<p class="pz-sub">${esc(D.subtitulo)}</p>` : ''}<nav class="pz-nav" aria-label="Secciones">${nav}</nav></div><a class="pz-bajar" href="#bienvenida" aria-label="Bajar">${FLECHA}</a></section>`;
 
   // Menú lateral fijo en computadora (la referencia no lo tiene: le da a la Pizarra una estructura propia, criterio 9).
-  const riel = `<aside class="pz-riel" aria-label="Menú"><a class="pz-riel-marca" href="#inicio">${D.logoOscuro ? `<span class="pz-logo">${D.logoOscuro}</span>` : `<span class="pz-ini">${esc(D.nombre)}</span>`}</a><nav class="pz-riel-nav" aria-label="Secciones">${navs.map(([h, x], k) => `<a href="${esc(h)}"><em>${String(k + 1).padStart(2, '0')}</em>${esc(x)}</a>`).join('')}</nav><a class="pz-cuadro pz-riel-cta"${wa}>${esc(D.cta)}</a></aside>`;
+  const riel = `<aside class="pz-riel pz-barra" aria-label="Menú"><a class="pz-riel-marca" href="#inicio">${D.logoOscuro ? `<span class="pz-logo">${D.logoOscuro}</span>` : `<span class="pz-ini">${esc(D.nombre)}</span>`}</a><nav class="pz-riel-nav" aria-label="Secciones">${navs.map(([h, x], k) => `<a href="${esc(h)}"><em>${String(k + 1).padStart(2, '0')}</em>${esc(x)}</a>`).join('')}</nav><a class="pz-cuadro pz-riel-cta"${wa}>${esc(D.cta)}</a></aside>`;
 
   const texto = D.parrafos[0] || D.subtitulo;
   const bienvenida = `<section class="pz-kraft pz-bien" id="bienvenida"><span class="pz-ico">${ICONO}</span><h2>¡Bienvenidos!</h2><div class="pz-bien-in${flotan.length ? ` f${flotan.length}` : ''}">${flotan[0] ? `<figure class="pz-flota izq">${imgR(flotan[0])}</figure>` : ''}<div class="pz-marco">${texto ? `<p>${esc(texto)}</p>` : ''}${D.parrafos.slice(1, 3).map((x) => `<p>${esc(x)}</p>`).join('')}<p class="pz-firma">${esc(D.nombre)}</p></div>${flotan[1] ? `<figure class="pz-flota der">${imgR(flotan[1])}</figure>` : ''}</div></section>`;
@@ -196,16 +196,16 @@ h1,h2,h3{font-family:'Roboto Slab',serif;line-height:1.15}
   .pz-riel-nav{display:grid;gap:4px}
   .pz-riel-nav a{display:flex;gap:10px;align-items:baseline;padding:10px 4px;border-bottom:1px dashed rgba(242,238,230,.3);text-decoration:none;font-weight:700;font-size:15px;letter-spacing:.08em;text-transform:uppercase}
   .pz-riel-nav em{font-family:'Caveat',cursive;font-style:normal;font-size:20px;color:var(--color)}
-  .pz-riel-cta{margin-top:auto;text-align:center}
+  .pz-riel-cta{margin-top:auto;flex:none;min-height:0;padding:12px 10px;line-height:1.25;font-size:14px;text-align:center}
   .pz-arriba .pz-botones,.pz-centro .pz-nav{display:none}
   .pz-arriba{justify-content:flex-end}
-  .etq{left:202px}
 }
 .etq{position:fixed;left:14px;bottom:14px;z-index:50;background:var(--color);color:var(--on-color);font:700 11px/1 'Source Sans 3',sans-serif;padding:8px 12px;border-radius:2px}
+@media (min-width:1100px){.etq{left:auto;right:14px}}
 @media (max-width:980px){.pz-bien-in.f2,.pz-bien-in.f1{grid-template-columns:repeat(2,minmax(0,220px));justify-content:center}.pz-bien-in .pz-marco{grid-column:1/-1;grid-row:1}.pz-bien-in.f1{grid-template-columns:minmax(0,260px)}.pz-cols{columns:2}}
 @media (max-width:760px){
   .pz-arriba{justify-content:center}.pz-botones{justify-content:center}.pz-datos{width:100%;justify-content:center}
-  .pz-cuadro{min-height:44px;padding:0 14px;font-size:13px}
+  .pz-cuadro{min-height:44px;padding:0 14px;font-size:14px}
   .pz-cols,.pz-cols.n2{columns:1}
   .pz-platos,.pz-platos.n2,.pz-platos.n4{grid-template-columns:repeat(2,minmax(0,1fr));gap:18px}.pz-platos.n1{grid-template-columns:minmax(0,1fr)}
   .pz-plato h3{font-size:18px}
