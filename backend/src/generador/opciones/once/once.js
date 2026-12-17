@@ -158,7 +158,7 @@ a:focus-visible{outline:2px solid var(--oro);outline-offset:3px}
 @media (max-width:760px){
   .on-indice{display:none}
   .on-portada{min-height:0;display:block;padding:0 0 30px}
-  .on-tira{position:relative;inset:auto;height:330px}
+  .on-tira{position:relative;inset:auto;height:330px;width:100%;justify-self:stretch;align-self:stretch}
   .on-tira .f1{left:4%;top:16px;width:54%;height:230px}
   .on-tira .f2{right:4%;top:40px;width:44%;height:170px}
   .on-tira .f3{right:auto;left:34%;bottom:0;width:42%;height:140px}
