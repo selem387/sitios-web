@@ -8,6 +8,7 @@ import { direccionTexto } from '../generador/datos_brief.js';
 import { redes } from '../generador/kit/utiles.js';
 import { enlacesRedes } from '../generador/iconos_redes.js';
 import { medicionActiva } from './medicion.js';
+import { waUrl } from '../generador/bloques.js';
 
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const limpio = (s) => String(s ?? '').replace(/\s+/g, ' ').trim();
@@ -102,7 +103,7 @@ export function pieHTML(brief = {}, { html = '', base = '', medicion = null, blo
   const raiz = `${base}/`;
   const wa = String(c.whatsapp || '').replace(/\D/g, '');
   const tel = String(c.telefono || '').replace(/[^\d+]/g, '');
-  const telVer = (x) => { const d = String(x).replace(/\D/g, '').replace(/^52(1)?/, ''); return d.length === 10 ? `${d.slice(0, 2)} ${d.slice(2, 6)} ${d.slice(6)}` : x; };
+  const telVer = (x) => { const d = String(x).replace(/\D/g, '').replace(/^52(1)?/, ''); return d.length !== 10 ? x : /^(55|56|33|81)/.test(d) ? `${d.slice(0, 2)} ${d.slice(2, 6)} ${d.slice(6)}` : `${d.slice(0, 3)} ${d.slice(3, 6)} ${d.slice(6)}`; };
   const dir = direccionTexto(brief);
   const zona = zonaTexto(brief);
   const hor = horariosTexto(c.horarios);
@@ -118,7 +119,7 @@ export function pieHTML(brief = {}, { html = '', base = '', medicion = null, blo
   // Blog (13-dic-2026): solo una liga discreta, y solo cuando ya tiene al menos una entrada.
   const ligaBlog = blog ? `<li><a href="${esc(`${base}/blog`)}">Blog</a></li>` : '';
   const col2 = nav.length ? `<nav aria-label="Navegación del pie"><h2>Navegación</h2><ul><li><a href="${esc(raiz)}">Inicio</a></li>${nav.map(([id, t]) => `<li><a href="${esc(`${raiz}#${id}`)}">${esc(t)}</a></li>`).join('')}${ligaBlog}</ul></nav>` : '';
-  const col3 = `<div id="pie-contacto"><h2>Contacto</h2>${dato('WhatsApp', wa ? `<a href="https://wa.me/${wa}" target="_blank" rel="noopener">${esc(telVer(wa))}</a>` : '')}${dato('Teléfono', tel && tel.replace(/\D/g, '') !== wa.replace(/^521?/, '') ? `<a href="tel:${esc(tel)}">${esc(telVer(tel))}</a>` : '')}${dato('Correo', c.email ? `<a href="mailto:${esc(c.email)}">${esc(c.email)}</a>` : '')}${dato(dir ? 'Dirección' : 'Zona de servicio', esc(dir || zona))}${dato('Horario', esc(hor))}${comoLlegar ? `<a class="ps-btn" href="${esc(comoLlegar)}" target="_blank" rel="noopener">Cómo llegar</a>` : ''}</div>`;
+  const col3 = `<div id="pie-contacto"><h2>Contacto</h2>${dato('WhatsApp', wa ? `<a href="${esc(waUrl(wa))}" target="_blank" rel="noopener">${esc(telVer(wa))}</a>` : '')}${dato('Teléfono', tel && tel.replace(/\D/g, '') !== wa.replace(/^521?/, '') ? `<a href="tel:${esc(tel)}">${esc(telVer(tel))}</a>` : '')}${dato('Correo', c.email ? `<a href="mailto:${esc(c.email)}">${esc(c.email)}</a>` : '')}${dato(dir ? 'Dirección' : 'Zona de servicio', esc(dir || zona))}${dato('Horario', esc(hor))}${comoLlegar ? `<a class="ps-btn" href="${esc(comoLlegar)}" target="_blank" rel="noopener">Cómo llegar</a>` : ''}</div>`;
   const legales = LEGALES.map(([r, t]) => `<li><a href="${esc(`${base}/${r}`)}">${esc(t)}</a></li>`);
   legales.splice(1, 0, `<li><a href="${esc(`${base}/aviso-de-privacidad#arco`)}">Derechos ARCO</a></li>`);
   const col4 = `<nav aria-label="Información legal"><h2>Legal</h2><ul>${legales.join('')}${cookiesCfg ? '<li><button type="button" class="ps-cookies" onclick="window.__cookies&&window.__cookies(true)">Configurar cookies</button></li>' : ''}</ul></nav>`;

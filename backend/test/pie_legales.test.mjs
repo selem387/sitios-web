@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { conPieCompleto, consultaMapa, navDe } from '../src/panel/pie.js';
+import { conPieCompleto, consultaMapa, navDe, pieHTML } from '../src/panel/pie.js';
 import { terminos, politicaCookies, mapaDelSitio, paginaLegal } from '../src/panel/legales.js';
 import { conMedicion } from '../src/panel/medicion.js';
 
@@ -41,4 +41,11 @@ test('páginas legales con los datos del negocio', () => {
   const pg = paginaLegal(sitio, brief, { titulo: 'Términos y condiciones', descripcion: 'd', cuerpo: '<p>T</p>', base: '' });
   assert.ok(pg.includes('<main><p>T</p></main>') && pg.includes('<title>Términos y condiciones · Intiviso Lab</title>'));
   assert.deepEqual(navDe(sitio), [['servicios', 'Lo que hacemos'], ['sobre', 'Quiénes somos']]);
+});
+
+test('pie: el WhatsApp de 10 dígitos lleva la lada 52 y se lee con su lada real (caso La Trankera)', () => {
+  const pie = (whatsapp) => pieHTML({ negocio: { nombre: 'Prueba' }, contacto: { whatsapp } });
+  assert.match(pie('9992710191'), /href="https:\/\/wa\.me\/529992710191"[^>]*>999 271 0191</);
+  assert.match(pie('+52 999 271 0191'), /href="https:\/\/wa\.me\/529992710191"[^>]*>999 271 0191</);
+  assert.match(pie('5544422461'), /href="https:\/\/wa\.me\/525544422461"[^>]*>55 4442 2461</);
 });
