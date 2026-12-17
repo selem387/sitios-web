@@ -9,6 +9,7 @@
 //   pagados, ligados por su dominio; (3) POST /entrevista/v1/sitios-vivos/:id/blog (X-API-Key) para cualquier otra.
 // Una entrada por idea publicada (el "grupo" del publicador junta Facebook, Instagram, etc.). El texto es el que salió en
 // redes, sin el pie de WhatsApp con código ni los renglones de solo hashtags. Nada se inventa ni lo reescribe la IA.
+import crypto from 'node:crypto';
 import * as db from '../entrevista/db.js';
 import { config } from '../config.js';
 import { CSS_LEGAL } from './legales.js';
@@ -220,6 +221,36 @@ export async function recibirPublicacion(p, { dominio, q = db.q, invalidar = nul
   const n = await guardarEntradas(sv.id, entradasDePublicaciones([p]), { q });
   if (n && invalidar) invalidar(sv.id);
   return { sitio_id: sv.id, nuevas: n };
+}
+
+/**
+ * Aviso publicacion.publicada de un sitio con su propia cuenta en el publicador (16-dic-2026, caso La Trankera): no necesita
+ * dominio. La firma se revisa con el secreto de ese sitio (sitios_vivos.publicador.blog_secreto).
+ */
+export async function avisoDeSitio(sitioId, crudo, firma, { q = db.q, invalidar = null } = {}) {
+  const id = Number(sitioId);
+  if (!Number.isInteger(id) || id <= 0) return { status: 404, cuerpo: { error: 'no existe' } };
+  const sv = (await q(`SELECT id, publicador->>'blog_secreto' AS secreto FROM sitios_vivos WHERE id=$1 AND estado='activo'`, [id])).rows[0];
+  const esperada = Buffer.from(sv?.secreto ? crypto.createHmac('sha256', sv.secreto).update(crudo).digest('hex') : '');
+  const recibida = Buffer.from(String(firma || ''));
+  if (!esperada.length || esperada.length !== recibida.length || !crypto.timingSafeEqual(esperada, recibida)) return { status: 401, cuerpo: { error: 'no' } };
+  let b;
+  try { b = JSON.parse(crudo); } catch { return { status: 400, cuerpo: { error: 'json' } }; }
+  if (b?.evento !== 'publicacion.publicada') return { status: 200, cuerpo: { ignorado: String(b?.evento || '') } };
+  const entradas = entradasDePublicaciones([b.datos]);
+  // Cada red avisa por separado: la misma idea junta las ligas de Facebook e Instagram, y el texto de Facebook manda.
+  for (const e of entradas) {
+    const ya = (await q(`SELECT texto, imagenes, videos, redes FROM blog_entradas WHERE sitio_id=$1 AND origen=$2 AND origen_id=$3`, [sv.id, e.origen, String(e.origen_id)])).rows[0];
+    if (!ya) continue;
+    const antes = ya.redes || [];
+    if (b.datos.red !== 'facebook' && antes.some((r) => r.red === 'facebook')) Object.assign(e, { texto: ya.texto });
+    e.redes = [...antes.filter((r) => !e.redes.some((x) => x.red === r.red)), ...e.redes].sort((x, y) => (ORDEN_RED[x.red] ?? 9) - (ORDEN_RED[y.red] ?? 9));
+    e.imagenes = [...new Set([...(ya.imagenes || []), ...e.imagenes])].slice(0, 10);
+    e.videos = [...new Set([...(ya.videos || []), ...e.videos])].slice(0, 3);
+  }
+  const nuevas = await guardarEntradas(sv.id, entradas, { q });
+  if (invalidar) invalidar(sv.id);
+  return { status: 200, cuerpo: { sitio_id: sv.id, nuevas } };
 }
 
 let reloj = null;
