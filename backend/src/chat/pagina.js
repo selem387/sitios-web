@@ -159,7 +159,12 @@ let codigo = mem.get('ari_codigo') || '';
 const valido = (u) => /^web-[a-z0-9-]{8,60}$/.test(String(u || ''));
 function usuarios(){ try { const l = JSON.parse(mem.get('ari_usuarios') || '[]'); return Array.isArray(l) ? l.filter(valido) : []; } catch { return []; } }
 function recordar(u){ const l = usuarios().filter((x) => x !== u); l.unshift(u); mem.set('ari_usuarios', JSON.stringify(l.slice(0, 50))); }
+// Las revisiones de prospectos (web-prospecto-<folio>) ya no se atienden aquí: se abren en el editor de una sola
+// pantalla, con el chat a la izquierda, la lista arriba y la vista a la derecha (Sebastián, 17-dic-2026).
+const editorDe = (u) => { const m = /^web-prospecto-([a-z0-9]{4,12})$/.exec(String(u || '')); return m ? '/editor/' + m[1] : null; };
 let usuario = mem.get('ari_usuario');
+// Si lo último que abrió era una revisión, al entrar a /chat se abre otra de sus páginas (si tiene) en vez de saltar al editor.
+if (editorDe(usuario)) { const otro = usuarios().find((x) => !editorDe(x)); if (otro) { usuario = otro; mem.set('ari_usuario', otro); } }
 if (valido(usuario)) {
   recordar(usuario);
   // Migración: antes había un solo historial y un solo nombre.
@@ -388,6 +393,7 @@ function pintarLista(){
   v.textContent = verArchivadas ? '← Volver a mis páginas' : 'Ver archivadas (' + nArch + ')';
 }
 async function abrir(u, nueva = false){
+  if (editorDe(u)) { location.replace(editorDe(u)); return; }
   if (sondeo) { clearInterval(sondeo); sondeo = null; }
   usuario = u; mem.set('ari_usuario', u); recordar(u);
   limpiarAdj();
