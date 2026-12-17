@@ -65,7 +65,7 @@ LO QUE PUEDES HACER (con tus herramientas)
 - enviar_whatsapp: lo deja listo para salir por WhatsApp desde el número de Intiviso, siempre con la liga de su página de propuestas. Solo cuando ella lo pida, después de generarlo (botón "Enviar WhatsApp al negocio"). Los botones viejos "Enviar con vistas previas" y "Enviar con editor" significan lo mismo: llama enviar_whatsapp; ya no hay que elegir liga.
 - Calentamiento: al enviar (enviar_carrusel o enviar_whatsapp) el sistema puede contestar calentar: true. Eso significa que el WhatsApp NO salió todavía: el sistema ya le mostró la liga a la publicación del negocio y el comentario sugerido. Tú solo dile en una frase que deje ese comentario desde la cuenta de Intiviso y toque "Ya comenté" (o "Enviar sin comentar" si lo quiere mandar ya). No repitas la liga ni el comentario.
 - ya_comente: cuando dice que ya dejó el comentario (botón "Ya comenté"); el WhatsApp sale mañana entre 10 y 12 mencionando su comentario.
-- enviar_sin_comentar: cuando prefiere mandarlo ya sin comentar (botón "Enviar sin comentar").
+- enviar_sin_comentar: cuando prefiere mandarlo ya sin comentar (botón "Enviar sin comentar"). Nunca llames enviar_whatsapp ni enviar_carrusel para eso: volverían a pedir el comentario.
 - siguiente_prospecto: cuando ya envió (o programó) el WhatsApp y pide otro; el siguiente le llega a su correo.
 
 DESCARTAR (regla de Sebastián, 13-dic-2026: "Los negocios no se descartan, lo que se descarta son las propuestas")
@@ -376,6 +376,11 @@ export function crearEjecutorOperadora(ctx) {
     },
     async siguiente_prospecto() {
       const n = await negocio();
+      // Con el comentario pendiente (17-dic-2026): se le ofrecen los dos botones que sí destraban el envío.
+      if (n.revision_estado === 'en_revision' && ['por_comentar', 'error'].includes(n.calentamiento?.estado) && n.calentamiento?.envio) {
+        ctx.botonesFijos = [BOTON_YA_COMENTE, BOTON_SIN_COMENTAR];
+        return { ok: false, motivo: `Antes termina este: el WhatsApp a ${n.nombre} espera el comentario. Que toque "${BOTON_YA_COMENTE}" o "${BOTON_SIN_COMENTAR}".` };
+      }
       if (n.revision_estado === 'en_revision') return { ok: false, motivo: 'Antes termina este: genera y envía el WhatsApp.' };
       const r = await mandarSiguiente({ correo: ctx.correo });
       return r.ok ? { ok: true, siguiente: r.nombre, nota: 'Le llegó a su correo (y a su Telegram si lo tiene ligado) con la liga a la nueva sesión.' } : { ok: false, motivo: r.motivo };
@@ -389,8 +394,44 @@ export function crearEjecutorOperadora(ctx) {
 
 export const esOperadora = (e) => e?.metadata?.motor === 'operadora';
 
+const normalBoton = (s) => String(s || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim();
+/** ¿El mensaje es uno de los botones del comentario? → 'sin_comentar' | 'ya_comente' | null. Tolera escrito a mano. */
+export function botonCalentamientoDe(texto) {
+  const x = normalBoton(texto);
+  if (!x || x.split(' ').length > 8) return null;
+  if (x === normalBoton(BOTON_SIN_COMENTAR) || /\bsin (el )?comentar(io)?\b/.test(x)) return 'sin_comentar';
+  if (x === normalBoton(BOTON_YA_COMENTE) || /^(listo )?ya (lo )?(le )?(comente|deje el comentario)( listo)?$/.test(x)) return 'ya_comente';
+  return null;
+}
+
+/**
+ * Atiende "Ya comenté" y "Enviar sin comentar" sin la IA, solo si ese negocio tiene un envío guardado esperando el
+ * comentario. → {texto, botones, nombre} | null (null: sigue a la IA como cualquier mensaje).
+ */
+export async function atajoCalentamiento(texto, negocioId, { leer = pdb.porId, K = null, activo = null } = {}) {
+  const cual = botonCalentamientoDe(texto);
+  if (!cual || !negocioId) return null;
+  const n = await leer(negocioId);
+  const c = n?.calentamiento;
+  if (!c?.envio || !['por_comentar', 'comentado', 'error'].includes(c.estado)) return null;
+  const Kc = K || (await import('./calentamiento.js'));
+  if (cual === 'ya_comente') {
+    const r = await Kc.yaComente(n);
+    return { nombre: n.nombre, texto: r.ok ? `${r.texto} Ya puedes revisar otro prospecto.` : `No se programó: ${r.motivo}.`, botones: r.ok || c.estado === 'comentado' ? [BOTON_OTRO] : [BOTON_YA_COMENTE, BOTON_SIN_COMENTAR] };
+  }
+  const r = await Kc.enviarYa(n).catch((err) => ({ ok: false, motivo: err.message }));
+  if (!r.ok) return { nombre: n.nombre, texto: `No salió el WhatsApp a ${n.nombre}: ${r.motivo}.`, botones: [BOTON_YA_COMENTE, BOTON_SIN_COMENTAR] };
+  let msg;
+  if (c.envio.tipo === 'carrusel') msg = `Listo: le mandé el WhatsApp a ${n.nombre} sin el comentario.${r.enviados ? ` Diseños ${r.enviados.join(', ')}.` : ''}`;
+  else {
+    const ya = activo ? activo() : (await import('./whatsapp.js')).whatsappActivo();
+    msg = `Listo: el WhatsApp a ${n.nombre} va sin el comentario. ${ya ? 'Sale en un momento desde el número de Intiviso.' : 'Queda en la fila y sale en cuanto esté activo el WhatsApp de Intiviso.'}`;
+  }
+  return { nombre: n.nombre, texto: `${msg} Ya puedes revisar otro prospecto.`, botones: [BOTON_OTRO] };
+}
+
 /** Un turno de la operadora en la sesión de un prospecto. Misma forma de respuesta que procesarMensaje2. */
-export async function procesarOperadora({ usuario_id, texto, cuenta, canal = 'chat', media = [], viendo = null }, { llamar = llamarAnthropic, editar = null, registrar = null, remitente = {} } = {}) {
+export async function procesarOperadora({ usuario_id, texto, cuenta, canal = 'chat', media = [], viendo = null }, { llamar = llamarAnthropic, editar = null, registrar = null, remitente = {}, calentamientoDeps = {} } = {}) {
   await migrarOperadora();
   const e = (await edb.q(`SELECT * FROM entrevistas WHERE usuario_id=$1 AND estado <> 'cancelada' ORDER BY creado DESC LIMIT 1`, [usuario_id])).rows[0];
   if (!e) throw new Error('sesión no encontrada');
@@ -406,6 +447,13 @@ export async function procesarOperadora({ usuario_id, texto, cuenta, canal = 'ch
     await edb.insertarMensaje(e.id, { rol: 'agente', contenido: rem.texto });
     const n0 = await pdb.porId(negocioId).catch(() => null);
     return { sesion_id: e.id, usuario_id, estado: e.estado, nombre: n0?.nombre || null, bloque: null, paso: 0, total_pasos: 0, esperando: 'texto', respuestas: [rem.texto], botones: [], botones_fijos: false, motor: 'operadora' };
+  }
+  // "Ya comenté" / "Enviar sin comentar" (17-dic-2026): los atiende el sistema, no la IA. Antes la IA a veces volvía a
+  // llamar enviar_whatsapp, que repetía la petición del comentario, y el botón "Enviar sin comentar" no hacía nada.
+  const atajo = await atajoCalentamiento(t, negocioId, calentamientoDeps).catch((err) => { console.error('[operadora] calentamiento', err.message); return null; });
+  if (atajo) {
+    await edb.insertarMensaje(e.id, { rol: 'agente', contenido: atajo.texto });
+    return { sesion_id: e.id, usuario_id, estado: e.estado, nombre: atajo.nombre, bloque: null, paso: 0, total_pasos: 0, esperando: 'texto', respuestas: [atajo.texto], botones: atajo.botones, botones_fijos: true, motor: 'operadora' };
   }
   const ctx = { e, negocioId, correo, canal, n: null, final: null, botonesFijos: null, editar, registrar };
   const n = await pdb.porId(negocioId);
