@@ -43,8 +43,8 @@ import { BOTON_MAS, BOTON_OTRO, botonesClaros, ligaEquipo, sinLigasPropuestas, t
 import { BOTON_YA_COMENTE, BOTON_SIN_COMENTAR } from './calentamiento.js';
 import { textoWhatsApp, nombreOperadora, celularDe, ligaWhatsApp, mandarSiguiente, migrarOperadora } from './operadora.js';
 
-/** El WhatsApp al negocio lleva UNA sola liga: su editor, abierto en la primera propuesta que ve. Antes había dos
- *  versiones (vistas previas o editor) y la operadora elegía; Sebastián eligió el editor (17-dic-2026). */
+/** El WhatsApp al negocio lleva UNA sola liga: su página de propuestas (miniaturas de su paquete de 4); desde cada una
+ *  pide cambios en su editor. Sebastián, 17-dic-2026 (antes abría directo el editor). */
 export const BOTON_ENVIAR_WA = 'Enviar WhatsApp al negocio';
 export function whatsappNegocio(n, operadora) {
   const liga = ligaWhatsApp(n);
@@ -61,8 +61,8 @@ LO QUE PUEDES HACER (con tus herramientas)
 - ocultar_propuestas / mostrar_propuestas: el negocio solo verá las que no estén ocultas.
 - calificar_propuestas: guarda el puntaje del 1 al 10 que ella le pone a cada propuesta (por ejemplo "la 3: 8" o "1: 9, 2: 6"). El negocio verá las propuestas de mayor a menor puntaje y las sin calificar al final. Si cambia un puntaje, vuelve a llamarla con el nuevo. Después confirma en una línea los puntajes y en qué orden las verá el negocio.
 - enviar_carrusel: manda al negocio, desde el WhatsApp de Intiviso, el carrusel con las miniaturas de sus 3 diseños mejor calificados y el botón "Ver 3 diseños más". Solo si ESTADO.carrusel_listo es true y ella lo pide (botón "Enviar por WhatsApp"). Antes conviene que haya calificado las propuestas. Si no está listo, dile el motivo en una frase.
-- generar_whatsapp: arma el mensaje para el negocio, con una sola liga: la de su editor (chat a la izquierda, lista de propuestas arriba y el sitio a la derecha). El sistema se lo muestra con el botón "Enviar WhatsApp al negocio"; tú solo dile en una frase que lo revise y lo envíe con ese botón. No escribas tú otra versión del mensaje ni otra liga. Antes revisa que quede al menos una visible.
-- enviar_whatsapp: lo deja listo para salir por WhatsApp desde el número de Intiviso, siempre con la liga del editor. Solo cuando ella lo pida, después de generarlo (botón "Enviar WhatsApp al negocio"). Los botones viejos "Enviar con vistas previas" y "Enviar con editor" significan lo mismo: llama enviar_whatsapp; ya no hay que elegir liga.
+- generar_whatsapp: arma el mensaje para el negocio, con una sola liga: la de su página de propuestas (las miniaturas de sus 4 opciones; desde cada una puede pedir cambios en su editor). El sistema se lo muestra con el botón "Enviar WhatsApp al negocio"; tú solo dile en una frase que lo revise y lo envíe con ese botón. No escribas tú otra versión del mensaje ni otra liga. Antes revisa que quede al menos una visible.
+- enviar_whatsapp: lo deja listo para salir por WhatsApp desde el número de Intiviso, siempre con la liga de su página de propuestas. Solo cuando ella lo pida, después de generarlo (botón "Enviar WhatsApp al negocio"). Los botones viejos "Enviar con vistas previas" y "Enviar con editor" significan lo mismo: llama enviar_whatsapp; ya no hay que elegir liga.
 - Calentamiento: al enviar (enviar_carrusel o enviar_whatsapp) el sistema puede contestar calentar: true. Eso significa que el WhatsApp NO salió todavía: el sistema ya le mostró la liga a la publicación del negocio y el comentario sugerido. Tú solo dile en una frase que deje ese comentario desde la cuenta de Intiviso y toque "Ya comenté" (o "Enviar sin comentar" si lo quiere mandar ya). No repitas la liga ni el comentario.
 - ya_comente: cuando dice que ya dejó el comentario (botón "Ya comenté"); el WhatsApp sale mañana entre 10 y 12 mencionando su comentario.
 - enviar_sin_comentar: cuando prefiere mandarlo ya sin comentar (botón "Enviar sin comentar").
@@ -305,7 +305,7 @@ export function crearEjecutorOperadora(ctx) {
       // no tiene WhatsApp. Sale siempre por el número de Intiviso; si no llega, entra el plan B (correo + Instagram/Messenger).
       const cel = celularDe(n);
       const sinCel = cel ? '' : '\n\nNo tiene celular válido: al enviarlo le mando el correo y te paso el mensaje para su Instagram y su Messenger.';
-      ctx.final = `WhatsApp para *${n.nombre}* (${cel ? `+${cel}` : 'sin celular'}), con la liga de su editor (chat a la izquierda, lista de propuestas arriba y el sitio a la derecha):\n\n${texto}${sinCel}`;
+      ctx.final = `WhatsApp para *${n.nombre}* (${cel ? `+${cel}` : 'sin celular'}), con la liga de su página de propuestas (miniaturas de sus opciones; desde cada una pide cambios en su editor):\n\n${texto}${sinCel}`;
       ctx.botonesFijos = [BOTON_ENVIAR_WA, BOTON_OTRO];
       return { ok: true, nota: `El sistema ya le mostró el mensaje y el botón "${BOTON_ENVIAR_WA}". Solo dile en una frase que lo revise y lo envíe con ese botón; no escribas otra versión del mensaje.` };
     },

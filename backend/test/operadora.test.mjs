@@ -14,7 +14,7 @@ const n = { folio: 'ab12cd', nombre: 'La Trankera', celular: '999 123 4567', tel
 test('el WhatsApp usa el texto de Sebastián, una liga de propuestas y firma con intiviso.com', () => {
   const t = textoWhatsApp(n, 'Jessica');
   assert.match(t, /^Hola, equipo de \*La Trankera\*,\nVimos que no tienen página web, donde los pueda encontrar la IA y Google\./);
-  assert.ok(t.includes(ligaWhatsApp(n)) && !t.includes(ligaPropuestas(n) + '\n'));
+  assert.ok(t.includes(ligaWhatsApp(n) + '\n') && ligaWhatsApp(n) === ligaPropuestas(n));
   assert.equal((t.match(/https?:\/\//g) || []).length, 2);
   assert.match(t, /\n\nIntiviso\nhttps:\/\/intiviso\.com$/);
 });
