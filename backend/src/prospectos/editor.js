@@ -190,6 +190,16 @@ async function historial(n, i, canal) {
   } catch { return []; }
 }
 
+// Las listas viejas de ligas ("Propuestas para *X* … Propuesta 1 · … https://timewins.site/p/<folio>/1 …") y el saludo de
+// Ari al negocio se quedaron guardados en la plática de antes del 16-dic-2026. En el editor no se muestran: la única liga
+// es la del editor y la lista de propuestas está arriba (Sebastián: "solo aparezca una liga"). 17-dic-2026.
+const LISTA_VIEJA = /^\s*Propuestas para \*/;
+const LIGA_PROPUESTA = /\/p\/[a-z0-9]{4,12}\/\d/;
+const SALUDO_ARI = /^\s*¡Hola! 👋 Soy Ari\b/;
+export function limpiarHistorial(msgs = []) {
+  return msgs.filter((m) => !(m.rol === 'ellos' && ((LISTA_VIEJA.test(m.texto) && LIGA_PROPUESTA.test(m.texto)) || SALUDO_ARI.test(m.texto))));
+}
+
 /** Plática de revisión del prospecto (la misma del chat web y de Telegram, 16-dic-2026), para el chat del editor. */
 export async function historialSesion(n, { q = null, cuantos = 30 } = {}) {
   try {
@@ -199,7 +209,7 @@ export async function historialSesion(n, { q = null, cuantos = 30 } = {}) {
     const e = (await qq(`SELECT id FROM entrevistas WHERE usuario_id=$1 AND estado <> 'cancelada' ORDER BY creado DESC LIMIT 1`, [usuarioDe(n.folio)])).rows[0];
     if (!e) return [];
     const r = await qq(`SELECT * FROM (SELECT rol, contenido FROM mensajes WHERE entrevista_id=$1 AND contenido IS NOT NULL AND contenido <> '' ORDER BY id DESC LIMIT $2) t`, [e.id, cuantos]);
-    return r.rows.reverse().map((m) => ({ rol: m.rol === 'cliente' ? 'yo' : 'ellos', texto: String(m.contenido) }));
+    return limpiarHistorial(r.rows.reverse().map((m) => ({ rol: m.rol === 'cliente' ? 'yo' : 'ellos', texto: String(m.contenido) })));
   } catch { return []; }
 }
 
