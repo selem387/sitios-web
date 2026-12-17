@@ -49,6 +49,8 @@ export const TITULOS = {
   educacion: { trabajo: 'Así son las clases', servicios: 'Cursos', sobre: 'Quién enseña', resenas: 'Alumnos', faq: 'Preguntas frecuentes', contacto: 'Inscríbete', galeria: 'Más fotos' },
   turismo: { trabajo: 'Conoce el lugar', servicios: 'Experiencias', sobre: 'Quiénes somos', resenas: 'Huéspedes', faq: 'Preguntas frecuentes', contacto: 'Reserva', galeria: 'Galería' },
   tienda: { trabajo: 'Productos', servicios: 'Catálogo', sobre: 'Nuestra historia', resenas: 'Clientes', faq: 'Preguntas frecuentes', contacto: 'Pide el tuyo', galeria: 'Más productos' },
+  // Restaurantes con plantillas generales (puente del 17-dic-2026): el menú va como "Nuestro menú".
+  restaurante: { trabajo: 'Nuestros platillos', servicios: 'Nuestro menú', sobre: 'Nuestra historia', resenas: 'Lo que dicen nuestros clientes', faq: 'Preguntas frecuentes', contacto: 'Visítanos', galeria: 'Más de nosotros' },
   generico: { trabajo: 'Nuestro trabajo', servicios: 'Servicios', sobre: 'Quiénes somos', resenas: 'Clientes', faq: 'Preguntas frecuentes', contacto: 'Contacto', galeria: 'Galería' },
 };
 

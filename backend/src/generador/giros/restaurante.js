@@ -15,6 +15,10 @@ export const giro = {
       nombres: {},
       // 12-dic-2026: AJ y AK aprobadas por Sebastián; las nuevas salen antes que las A–F (ver restaurante/plantilla.js).
       lista: ['AG', 'AI', 'AJ', 'AK', 'A', 'B', 'C', 'D', 'E', 'F', 'P'],
+      // 17-dic-2026 (Sebastián: "apruébalas todas", menos A–F y Spectral): plantillas generales que también sirven a
+      // restaurantes y cafeterías. Entran después de las de restaurante, por el puente de propuestas_html.js
+      // (generalesParaRestaurante), con el menú como lista de platillos, hasta llegar a 6 por negocio.
+      generales: ['AF', 'CC', 'I', 'Z', 'Q', 'AE', 'O', 'V', 'CB', 'U', 'Y', 'AD', 'BU', 'BR', 'BQ', 'BP', 'H', 'K'],
     },
   },
 };

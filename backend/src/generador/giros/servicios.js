@@ -1,6 +1,8 @@
 // Mapa del giro "Servicios profesionales" (etapa 2, aprobado por Sebastián el 16-nov-2026; doc del proyecto claude/etapa2-mapa-por-giro-propuesta.md).
 // orden: secciones del kit después de la portada (el giro manda en el orden). nombres: títulos de esas secciones.
 // Plantillas Webby U–Z aprobadas por Sebastián el 7-dic-2026 y puestas al frente de su giro.
+// 17-dic-2026: Sebastián "apruébalas todas" (menos A–F y Spectral): todas las que pasan la prueba de plantillas quedan
+// aprobadas y van al final de la lista de su giro (C y G no pasan la prueba y siguen fuera).
 // lista: opciones en orden de preferencia; al cliente le tocan las primeras 6 (las demás quedan de respaldo).
 // Este archivo es compartido: solo lo cambia el chat designado (el de la reorganización), nunca el chat de una opción.
 // Plantillas AA–AI (AH no existe) aprobadas por Sebastián el 8-dic-2026.
@@ -13,7 +15,7 @@ export const giro = {
       subtipos: ['legal', 'contador_consultor'],
       orden: ['servicios', 'sobre', 'equipo', 'proceso', 'resenas', 'trabajo', 'video', 'faq', 'contacto'],
       nombres: { servicios: 'Cómo te ayudamos', sobre: 'Quién te atiende', equipo: 'Equipo', proceso: 'Cómo trabajamos', resenas: 'Clientes', trabajo: 'Nuestro espacio', faq: 'Preguntas frecuentes', contacto: 'Agenda una consulta' },
-      lista: ['U', 'Y', 'R', 'F', 'B', 'L', 'H', 'J', 'E', 'A', 'D', 'K', 'N'],
+      lista: ['U', 'Y', 'R', 'F', 'B', 'L', 'H', 'J', 'E', 'A', 'D', 'K', 'N', 'T', 'BS', 'BT', 'BV', 'BW', 'BX', 'BY', 'AB', 'I', 'M', 'AD', 'BP', 'BQ', 'BR', 'BU'],
     },
     // Agencias y estudios creativos (24-nov-2026, caso Intiviso Lab: a una agencia de marketing le tocaba la lista sobria
     // de abogados y contadores). Primero las opciones con movimiento y narrativa, las de referencias premiadas.
@@ -23,19 +25,19 @@ export const giro = {
       detectar: /marketing|mercadotecnia|publicidad|agencia|branding|contenidos?|creativ|dise[nñ]o gr[aá]fico|audiovisual|producci[oó]n de (video|contenido)|podcast|redes sociales|social media/i,
       orden: ['servicios', 'trabajo', 'proceso', 'sobre', 'equipo', 'resenas', 'video', 'faq', 'contacto'],
       nombres: { servicios: 'Lo que hacemos', trabajo: 'Proyectos', proceso: 'Cómo trabajamos', sobre: 'Quiénes somos', equipo: 'Equipo', resenas: 'Clientes', faq: 'Preguntas frecuentes', contacto: 'Cotiza tu proyecto' },
-      lista: ['K', 'N', 'J', 'M', 'Y', 'R', 'I', 'H', 'L', 'G', 'C', 'B', 'A', 'E'],
+      lista: ['K', 'N', 'J', 'M', 'Y', 'R', 'I', 'H', 'L', 'G', 'C', 'B', 'A', 'E', 'T', 'BS', 'BT', 'BV', 'BW', 'BX', 'BY', 'AB', 'AD', 'BP', 'BQ', 'BR', 'BU'],
     },
     visual: {
       subtipos: ['fotografia'],
       orden: ['trabajo', 'servicios', 'sobre', 'equipo', 'resenas', 'proceso', 'video', 'faq', 'contacto'],
       nombres: { trabajo: 'Portafolio', servicios: 'Paquetes', sobre: 'Sobre mí', equipo: 'Equipo', resenas: 'Clientes', proceso: 'Cómo trabajamos', faq: 'Preguntas frecuentes', contacto: 'Hablemos' },
-      lista: ['C', 'G', 'M', 'A', 'I', 'H', 'K', 'B', 'E', 'D'],
+      lista: ['C', 'G', 'M', 'A', 'I', 'H', 'K', 'B', 'E', 'D', 'T', 'BS', 'BT', 'BV', 'BW', 'BX', 'BY', 'AB', 'N', 'J', 'L', 'AD', 'BP', 'BQ', 'BR', 'BU'],
     },
     proyectos: {
       subtipos: ['arquitectura_construccion'],
       orden: ['trabajo', 'servicios', 'sobre', 'equipo', 'resenas', 'proceso', 'video', 'faq', 'contacto'],
       nombres: { trabajo: 'Proyectos', servicios: 'Paquetes', sobre: 'Sobre mí', equipo: 'Equipo', resenas: 'Clientes', proceso: 'Cómo trabajamos', faq: 'Preguntas frecuentes', contacto: 'Hablemos' },
-      lista: ['AB', 'C', 'G', 'M', 'A', 'I', 'H', 'K', 'B', 'E', 'D', 'BV', 'BW', 'BX', 'BY'],
+      lista: ['AB', 'C', 'G', 'M', 'A', 'I', 'H', 'K', 'B', 'E', 'D', 'BV', 'BW', 'BX', 'BY', 'T', 'BS', 'BT', 'N', 'J', 'L', 'AD', 'BP', 'BQ', 'BR', 'BU'],
     },
   },
 };

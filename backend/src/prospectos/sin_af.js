@@ -45,14 +45,14 @@ async function rehacerUno(n, { letraDe, edb, RA, RAp, mapaNuevo, suspendidas }) 
   let r = null;
   // En la tercera se quedan las que no tienen fallas técnicas aunque la IA objete.
   for (let vuelta = 1; vuelta <= 3 && !r?.agregadas.length; vuelta++) {
-    r = await RAp.rehacerConAprobadas(n, { letras: restaurante ? RAp.APROBADAS_RESTAURANTE : null, entrevista: e, claveRespaldo: 'opciones_antes_sin_af', mantenerSinFallasTecnicas: vuelta === 3 });
+    r = await RAp.rehacerConAprobadas(n, { letras: restaurante ? RAp.SEIS_RESTAURANTE : null, entrevista: e, claveRespaldo: 'opciones_antes_sin_af', mantenerSinFallasTecnicas: vuelta === 3 });
   }
   let fresco = await pdb.porId(n.id);
   let ahora = letrasDe(fresco, letraDe);
   let completadas = [], siguenFaltando = [];
   if (r.agregadas.length && ahora.length < MINIMO) {
     const extra = restaurante ? RAp.APROBADAS_RESTAURANTE : [...ahora, ...siguientesLetras(e.brief, ahora, mapaNuevo, suspendidas).slice(0, MINIMO - ahora.length + 2)];
-    const c = await RAp.completarAprobadas(fresco, { letras: extra, entrevista: e }).catch((err) => ({ agregadas: [], siguenFaltando: [{ letra: '?', motivos: [err.message] }] }));
+    const c = await RAp.completarAprobadas(fresco, { letras: extra, entrevista: e, hasta: restaurante ? MINIMO : null }).catch((err) => ({ agregadas: [], siguenFaltando: [{ letra: '?', motivos: [err.message] }] }));
     completadas = c.agregadas; siguenFaltando = c.siguenFaltando;
     fresco = await pdb.porId(n.id);
     ahora = letrasDe(fresco, letraDe);

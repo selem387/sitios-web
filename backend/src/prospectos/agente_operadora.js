@@ -19,7 +19,9 @@ export async function masSinReemplazar(n, deps = {}) {
   const restaurante = e?.brief?.negocio?.arquetipo === 'restaurante';
   if (restaurante) {
     const RAp = deps.rap || await import('./rehacer_aprobadas.js');
-    const r = await RAp.completarAprobadas(n, { letras: RAp.APROBADAS_RESTAURANTE, entrevista: e, mantenerSinFallasTecnicas: true });
+    // 17-dic-2026: con las generales aprobadas la lista es larga; se agregan solo las que faltan para llegar a 6 a la vista,
+    // o un paquete más (4) si ya tiene 6 o más.
+    const r = await RAp.completarAprobadas(n, { letras: RAp.APROBADAS_RESTAURANTE, entrevista: e, mantenerSinFallasTecnicas: true, hasta: Math.max(6, visibles(n).length + PAQUETE) });
     console.log(`[operadora] más sin reemplazar ${n.folio}: agregadas ${r.agregadas.map((a) => a.letra).join(',') || 'ninguna'}; faltan ${r.siguenFaltando.map((x) => x.letra).join(',') || 'ninguna'}`);
   } else {
     const MP = deps.mp || await import('./mas_propuestas.js');

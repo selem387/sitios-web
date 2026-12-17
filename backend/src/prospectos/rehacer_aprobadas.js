@@ -10,7 +10,13 @@ import * as edb from '../entrevista/db.js';
 import * as pdb from './db.js';
 import { copiarDiseno } from './mas_propuestas.js';
 
-export const APROBADAS_RESTAURANTE = ['AG', 'AI', 'AJ', 'AK'];
+// 17-dic-2026: después de las 4 de restaurante, la P y las generales que sirven a restaurantes (Sebastián: "apruébalas todas").
+import { giro as GIRO_RESTAURANTE } from '../generador/giros/restaurante.js';
+export const APROBADAS_RESTAURANTE = ['AG', 'AI', 'AJ', 'AK', 'P', ...(GIRO_RESTAURANTE.variantes.base.generales || [])];
+/** Las 6 primeras: las que se generan al rehacer un restaurante (mínimo 6 por negocio). */
+export const SEIS_RESTAURANTE = APROBADAS_RESTAURANTE.slice(0, 6);
+/** Las 4 de restaurante (AG, AI, AJ, AK): lo que se completaba antes del 17-dic-2026, si no se piden otras. */
+export const CUATRO_RESTAURANTE = APROBADAS_RESTAURANTE.slice(0, 4);
 
 /** Cuánto material propio tiene el negocio (para saber por qué no le salían las aprobadas). */
 export function resumenMaterial(mat = {}) {
@@ -36,7 +42,7 @@ async function generar(e, mat, letras, mostrar) {
 }
 
 /** → {material, agregadas:[{numero, letra}], rechazadas:[{letra, motivos}], antes:[letras]} */
-export async function rehacerConAprobadas(n, { letras = APROBADAS_RESTAURANTE, ...deps } = {}) {
+export async function rehacerConAprobadas(n, { letras = SEIS_RESTAURANTE, ...deps } = {}) {
   const { DIR_PROPUESTAS } = deps.dir ? { DIR_PROPUESTAS: deps.dir } : await import('../generador/propuestas_html.js');
   const RA = deps.ra || await import('./revision_auto.js');
   const mostrar = deps.mostrar || (await import('../entrevista/propuestas.js')).mostrar;
@@ -113,7 +119,9 @@ export async function rehacerConAprobadas(n, { letras = APROBADAS_RESTAURANTE, .
  * de la IA y las comprobaciones con código no le encuentran fallas, se agrega también (como la AJ de Café Montejo); queda
  * marcada como mantenida y Sebastián la revisa antes de que salga.
  * → {faltaban:[letras], agregadas:[{numero, letra, mantenida}], siguenFaltando:[{letra, motivos}]} */
-export async function completarAprobadas(n, { letras = APROBADAS_RESTAURANTE, intentos = 3, mantenerSinFallasTecnicas = false, ...deps } = {}) {
+// hasta (17-dic-2026, Sebastián: "mínimo 6"): con hasta, se agregan letras de la lista en orden, de pocas en pocas, solo
+// hasta que el negocio tenga esas propuestas a la vista (sin contar las ocultas); la que no pasa deja su lugar a la siguiente.
+export async function completarAprobadas(n, { letras = CUATRO_RESTAURANTE, intentos = 3, mantenerSinFallasTecnicas = false, hasta = null, ...deps } = {}) {
   const { DIR_PROPUESTAS } = deps.dir ? { DIR_PROPUESTAS: deps.dir } : await import('../generador/propuestas_html.js');
   const RA = deps.ra || await import('./revision_auto.js');
   const mostrar = deps.mostrar || (await import('../entrevista/propuestas.js')).mostrar;
@@ -146,9 +154,20 @@ export async function completarAprobadas(n, { letras = APROBADAS_RESTAURANTE, in
     }
     agregadas.push({ numero: (fresco.opciones || []).length + 1, letra: c.letra, mantenida });
   };
-  for (let vuelta = 1; vuelta <= intentos && faltan.length; vuelta++) {
-    const mat = await procesar(e.id, e.brief, { aceptarLoQueHay: true });
-    const tandas = await generar(e, mat, faltan, mostrar);
+  const visibles = async () => { const f = await db.porId(n.id); return (f.opciones || []).length - (f.ocultas || []).length; };
+  const descartadas = [];
+  let mat = null;
+  for (let vuelta = 1; (hasta ? vuelta <= intentos + letras.length : vuelta <= intentos) && faltan.length; vuelta++) {
+    let lote = faltan;
+    if (hasta) {
+      const faltanVer = hasta - await visibles();
+      if (faltanVer <= 0) break;
+      lote = faltan.slice(0, faltanVer);
+    }
+    mat = mat || await procesar(e.id, e.brief, { aceptarLoQueHay: true });
+    const tandas = await generar(e, mat, lote, mostrar);
+    // Con hasta, la letra del lote que no se agregó deja su lugar a la siguiente de la lista.
+    const quitarLote = () => { if (hasta) { for (const l of lote) if (faltan.includes(l)) { descartadas.push(l); faltan = faltan.filter((x) => x !== l); } } };
     for (const t of tandas) {
       for (const o of t.opciones) {
         if (!faltan.includes(o.letra)) continue;
@@ -172,10 +191,13 @@ export async function completarAprobadas(n, { letras = APROBADAS_RESTAURANTE, in
         await agregar(c);
       }
     }
+    quitarLote();
   }
+  if (hasta) faltan = [...descartadas.filter((l) => ultimaCandidata[l] || ultimos[l]), ...faltan.filter(() => false)];
   if (mantenerSinFallasTecnicas && faltan.length) {
     const { objetivas, FALLAS_TECNICAS } = deps.objetivas ? deps : await import('../generador/revision_visual.js');
     for (const l of [...faltan]) {
+      if (hasta && await visibles() >= hasta) break;
       const c = ultimaCandidata[l];
       if (!c) continue;
       const obj = await objetivas(c.url).catch(() => null);
@@ -188,7 +210,7 @@ export async function completarAprobadas(n, { letras = APROBADAS_RESTAURANTE, in
 }
 
 /** Completa a por lo menos las 4 aprobadas de restaurante a un negocio, una vez, marcada al final (16-dic-2026). */
-export async function completarAprobadasUnaVez({ clave, folio, mantenerSinFallasTecnicas = true } = {}) {
+export async function completarAprobadasUnaVez({ clave, folio, mantenerSinFallasTecnicas = true, hasta = null } = {}) {
   if (!pdb.activo()) return null;
   if ((await pdb.q(`SELECT 1 FROM prospeccion.config WHERE clave = $1`, [clave])).rows.length) return null;
   const n = await pdb.porFolio(folio);
@@ -196,7 +218,7 @@ export async function completarAprobadasUnaVez({ clave, folio, mantenerSinFallas
   let r = null;
   try {
     console.log(`[completar] ${folio} ${n.nombre}: tiene ${(n.opciones || []).map((o) => o.letra).join(',')} · ocultas ${JSON.stringify(n.ocultas || [])}`);
-    r = await completarAprobadas(n, { mantenerSinFallasTecnicas });
+    r = await completarAprobadas(n, { mantenerSinFallasTecnicas, hasta, letras: hasta ? APROBADAS_RESTAURANTE : CUATRO_RESTAURANTE });
     const fresco = await pdb.porId(n.id);
     console.log(`[completar] ${folio} faltaban ${r.faltaban.join(',') || 'ninguna'} · agregadas ${r.agregadas.map((a) => `${a.numero}=${a.letra}${a.mantenida ? ' (mantenida)' : ''}`).join(', ') || 'ninguna'}${r.siguenFaltando.length ? ` · siguen sin pasar ${r.siguenFaltando.map((x) => `${x.letra} (${x.motivos.join('; ')})`).join(' | ')}` : ''} · lista final ${(fresco.opciones || []).map((o, k) => `${k + 1}=${o.letra}`).join(', ')}`);
     if (r.agregadas.length) await (await import('./revision_auto.js')).revisarProspecto(fresco, { reusar: false }).catch((err) => console.error('[completar] revisar', err.message));

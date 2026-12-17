@@ -27,6 +27,8 @@ import { completarMaterial } from './validar_material.js';
 import { direccionTexto, testimoniosValidos } from './datos_brief.js';
 import { indiceDeLetra, porLetra } from './opciones/registro.js';
 import { paginasRestaurante } from './restaurante/plantilla.js';
+import { giro as GIRO_RESTAURANTE } from './giros/restaurante.js';
+import { LEGADO } from './giros/index.js';
 import { refrescarAprobadas, aprobadasDe, listaConPlantillas } from './plantillas_ref.js';
 import { conCorreccionPlantilla } from './correccion_plantilla.js';
 // Solo si la página es de verdad esa opción del registro (las A–F de restaurantes son otras, con la misma letra).
@@ -61,6 +63,53 @@ export async function crearPropuestasHTML(brief, mat, textos, { token = crypto.r
   return { token, opciones, avisos_color: r.avisos_color, asesor: r.asesor, mapa: r.mapa, relleno: r.relleno || null, plano_ref: r.plano_ref || null };
 }
 
+/** Mínimo de propuestas que se generan por negocio (Sebastián, 17-dic-2026: "son mínimo 6"). */
+export const MINIMO_PROPUESTAS = 6;
+/** Plantillas generales aprobadas que también sirven a restaurantes, en orden de preferencia (giros/restaurante.js). */
+export const generalesRestaurante = () => [...(GIRO_RESTAURANTE.variantes?.base?.generales || [])];
+/** ¿La letra es una plantilla general (no de restaurante: AG/AI/AJ/AK, la P y las A–F de restaurante)? */
+export function esGeneralRestaurante(l) {
+  const op = porLetra(l);
+  return !!op && !op.restaurante && !op.base && l !== 'P' && !/^[A-F]$/.test(l);
+}
+const letrasPedidas = (solo) => (solo == null ? null : [].concat(solo).flatMap((l) => {
+  const t = String(l).toUpperCase().trim();
+  if (porLetra(t)) return [t];
+  return /[\s,]/.test(t) ? t.split(/[\s,]+/).filter(Boolean) : [...t];
+}));
+/** El menú del restaurante como lista de platillos (oferta.items) para las plantillas generales. */
+export function briefRestauranteGeneral(brief = {}, mat = {}) {
+  const items = (Array.isArray(mat.menu_texto) ? mat.menu_texto : []).flatMap((sec) => sec.items || [])
+    .filter((it) => it?.nombre).sort((a, b) => (b.precio ? 1 : 0) - (a.precio ? 1 : 0)).slice(0, 9)
+    .map((it) => ({ nombre: String(it.nombre), precio: it.precio || '', descripcion_corta: String(it.descripcion || '').slice(0, 140) }));
+  const tiene = Array.isArray(brief.oferta?.items) && brief.oferta.items.length;
+  return tiene || !items.length ? brief : { ...brief, oferta: { ...(brief.oferta || {}), items } };
+}
+/**
+ * Arma letras generales para un restaurante, una por una (si una falla, entra la siguiente). Cada una toma un texto
+ * distinto de los del restaurante. estricto: la que falla se avisa con error (se pidió por su letra).
+ */
+async function generalesParaRestaurante({ brief, mat, textos, letras, opts, faltanTodas, max = Infinity, estricto = false }) {
+  const bg = briefRestauranteGeneral(brief, mat);
+  const vs = textos.variantes || [];
+  const out = [];
+  for (const [k, l] of letras.entries()) {
+    if (out.length >= max) break;
+    const variantes = [];
+    if (vs.length) variantes[indiceDeLetra(l)] = vs[(k + 4) % vs.length];
+    try {
+      const r = await renderPropuestas(bg, mat, { ...textos, variantes: vs.length ? variantes : textos.variantes }, { ...opts, solo: [l] });
+      const pg = r.paginas.find((p) => p.letra === l);
+      if (!pg) throw new Error('no se armó');
+      out.push(pg); faltanTodas.push(...(r.faltan || []));
+    } catch (err) {
+      if (estricto) throw err;
+      console.warn(`[propuestas] restaurante con plantilla general ${l}:`, err.message);
+    }
+  }
+  return out;
+}
+
 /**
  * Arma el HTML de las propuestas sin escribirlo. Con fijo = {letra, fuentes, paleta} arma solo esa letra con la
  * tipografía y paleta que el cliente eligió (sitio en vivo): no valida material ni color para no tumbar el sitio.
@@ -69,7 +118,7 @@ export async function crearPropuestasHTML(brief, mat, textos, { token = crypto.r
  * y, si una falla al armarse, entra la siguiente de la lista.
  * → {paginas:[{letra, layout, nombre, html, fuentes, paleta}], avisos_color, asesor, faltan, mapa}
  */
-export async function renderPropuestas(brief, mat, textos, { ronda = 0, fijo = null, solo = null, mapa: mapaPedido = null, depsIlustrativas = null, desdeCero: desdeCeroPedido = false } = {}) {
+export async function renderPropuestas(brief, mat, textos, { ronda = 0, fijo = null, solo = null, mapa: mapaPedido = null, depsIlustrativas = null, desdeCero: desdeCeroPedido = false, comoGeneral = false } = {}) {
   let mapa = resolverMapa(brief, mapaPedido);
   // Propuestas desde cero: con mapa 'nuevo' o con el mapa ya resuelto que pasa la entrevista (24-nov-2026: la entrevista
   // pasaba el mapa como objeto y por eso nunca entraban los elementos ilustrativos ni las plantillas aprobadas del giro).
@@ -98,7 +147,7 @@ export async function renderPropuestas(brief, mat, textos, { ronda = 0, fijo = n
   // Si después pidió otra letra con cambios (fijo.fuentes distinto), manda la de los cambios.
   const letraFinal = letraElegida && !(fijo?.fuentes?.titulos && fijo.fuentes.titulos !== letraElegida.titulos) ? letraElegida : null;
   const conLetra = (pg) => (letraFinal && pg.fuentes?.titulos !== letraFinal.titulos ? { ...pg, html: conTipografia(pg.html, letraFinal), fuentes: letraFinal } : pg);
-  if (brief.negocio?.arquetipo !== 'restaurante') {
+  if (brief.negocio?.arquetipo !== 'restaurante' || comoGeneral) {
     // Logo de un color: versión pintada con la tinta de cada propuesta (contraste garantizado sobre fondos claros u oscuros).
     // Etapa 2: con mapa nuevo (y sin estilo de referencia ni letra pedida), las opciones salen de la lista del giro.
     // Con A–F suspendidas (giros/index.js → suspendidas), el estilo de referencia (que arma 6 variaciones de A–F) ya no
@@ -191,7 +240,24 @@ export async function renderPropuestas(brief, mat, textos, { ronda = 0, fijo = n
     rellenoR = await construirRelleno([], { brief, mat, textos }, depsIlustrativas || await dependenciasReales()).catch((err) => { console.warn('[propuestas] ilustrativas restaurante:', err.message); return null; });
   }
   if (rellenoR) ({ brief, mat } = aplicarRelleno(brief, mat, rellenoR));
-  const { paginas: out0, colores } = await paginasRestaurante({ brief, mat, textos, fijo, solo, cps, pares, estilo, coloresCliente, conReglaTipo, faltanTodas, mapa });
+  // Puente (17-dic-2026, Sebastián: "apruébalas todas"): las plantillas generales aprobadas también salen para
+  // restaurantes. Las de restaurante (AG, AI, AJ, AK, la P y las A–F de restaurante) las arma paginasRestaurante; las
+  // generales, la rama general con el menú como lista de platillos. Sin letras pedidas, se completa hasta 6.
+  const soloL = letrasPedidas(solo);
+  const gen = fijo ? (esGeneralRestaurante(fijo.letra) ? [fijo.letra] : []) : (soloL || []).filter(esGeneralRestaurante);
+  const soloRest = soloL ? soloL.filter((l) => !esGeneralRestaurante(l)) : null;
+  let out0 = []; let colores = coloresCliente;
+  if (!(fijo && gen.length) && !(soloL && !soloRest.length)) ({ paginas: out0, colores } = await paginasRestaurante({ brief, mat, textos, fijo, solo: soloRest ? soloRest : solo, cps, pares, estilo, coloresCliente, conReglaTipo, faltanTodas, mapa }));
+  const excluir = mapa?.excluir || [];
+  const opts = { ronda, fijo, mapa: LEGADO, comoGeneral: true };
+  if (gen.length) out0.push(...await generalesParaRestaurante({ brief, mat, textos, letras: gen, opts, faltanTodas, estricto: true }));
+  else if (!fijo && !soloL && out0.length < MINIMO_PROPUESTAS) {
+    if (!excluir.includes('P') && !out0.some((p) => p.letra === 'P')) {
+      try { out0.push(...(await paginasRestaurante({ brief, mat, textos, fijo: null, solo: ['P'], cps, pares, estilo, coloresCliente, conReglaTipo, faltanTodas, mapa })).paginas); } catch (err) { console.warn('[propuestas] restaurante P:', err.message); }
+    }
+    const letras = generalesRestaurante().filter((l) => !excluir.includes(l) && !out0.some((p) => p.letra === l));
+    out0.push(...await generalesParaRestaurante({ brief, mat, textos, letras, opts, faltanTodas, max: MINIMO_PROPUESTAS - out0.length }));
+  }
   const out = out0.map(conLetra).map((pg) => ({ ...pg, html: conCorreccionPlantilla(conLetraLegible(conRedesEnLinea(conCredito(pg.html))), nombrePlantilla(pg)) }));
   return { mapa, relleno: rellenoR, paginas: out, faltan: faltanTodas, avisos_color: avisosDeGiro({ arquetipo: brief.negocio?.arquetipo, subtipo: brief.negocio?.subtipo_resuelto || brief.negocio?.subtipo, colores }), asesor };
 }
