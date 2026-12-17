@@ -20,7 +20,7 @@ export const EVENTOS = ['invoice.payment_failed', 'customer.subscription.updated
 let listo = false;
 export async function migrarSuscripcion({ q = pdb.q } = {}) {
   if (listo) return;
-  for (const col of ['suscripcion_id text', 'suscripcion_estado text', 'pausa_en timestamptz', 'pausada timestamptz']) await q(`ALTER TABLE prospeccion.negocios ADD COLUMN IF NOT EXISTS ${col}`);
+  for (const col of ['suscripcion_id text', 'suscripcion_estado text', 'pausa_en timestamptz', 'pausada timestamptz', 'redes_pago int']) await q(`ALTER TABLE prospeccion.negocios ADD COLUMN IF NOT EXISTS ${col}`);
   listo = true;
 }
 

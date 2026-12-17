@@ -30,8 +30,10 @@ export const FRECUENCIAS = frecuencias();
 // Claves de antes del 17-dic (solo para mostrar el nombre de clientes viejos; ya no se ofrecen).
 const VIEJAS = { cuatro: '4 veces por semana' };
 export const nombreFrecuencia = (f) => FRECUENCIAS[f]?.nombre || VIEJAS[f] || f || null;
-/** Lo que paga al mes con esa frecuencia (o el diario si no ha elegido): para GHL y avisos. */
-export const mensualDe = (f) => (FRECUENCIAS[f] || FRECUENCIAS.diario).mensual;
+/** Redes válidas: de 1 a 5; si no se sabe, REDES_BASE. */
+export const redesValidas = (r) => (Number.isInteger(Number(r)) && Number(r) >= 1 && Number(r) <= 5 ? Number(r) : REDES_BASE);
+/** Lo que paga al mes con esa frecuencia (o el diario si no ha elegido) y sus redes: para GHL y avisos. */
+export const mensualDe = (f, redes = REDES_BASE) => { const F = frecuencias(redesValidas(redes)); return (F[f] || F.diario).mensual; };
 
 const peso = (n) => `$${Number(n).toLocaleString('es-MX')}`;
 /** Una línea con las tres opciones, como la dice Ari. */

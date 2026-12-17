@@ -111,6 +111,13 @@ test('la liga de pago cobra solo las publicaciones, al mes desde hoy (sin mes gr
   assert.match(JSON.stringify(cuerpo.line_items[0].price_data.product_data), /regalo/i);
   const dos = await crearPago({ id: 7, folio: 'ab12cd', nombre: 'X' }, 'dos', { crear: async () => ({}) });
   assert.equal(dos.mensual, 270);
+  // Si dice que solo tiene Facebook e Instagram: se calcula con 2 redes.
+  let c2;
+  const fi = await crearPago({ id: 7, folio: 'ab12cd', nombre: 'X' }, 'diario', { crear: async (c) => { c2 = c; return {}; }, redes: 2 });
+  assert.equal(fi.mensual, 600);
+  assert.equal(c2.subscription_data.metadata.redes, '2');
+  assert.equal(OF.mensualDe('tres', 2), 260);
+  assert.equal(OF.mensualDe('tres', 99), 390, 'redes fuera de rango: base 3');
 });
 
 test('mensaje entrante de YCloud (directo o reenviado por n8n) y plantilla con sus 3 variables', () => {
