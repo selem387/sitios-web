@@ -237,6 +237,7 @@ export async function avisoDeSitio(sitioId, crudo, firma, { q = db.q, invalidar 
   let b;
   try { b = JSON.parse(crudo); } catch { return { status: 400, cuerpo: { error: 'json' } }; }
   if (b?.evento !== 'publicacion.publicada') return { status: 200, cuerpo: { ignorado: String(b?.evento || '') } };
+  await migrarBlog({ q });
   const entradas = entradasDePublicaciones([b.datos]);
   // Cada red avisa por separado: la misma idea junta las ligas de Facebook e Instagram, y el texto de Facebook manda.
   for (const e of entradas) {
