@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
-import { textoWhatsApp, celularDe, mensajeRevision, correoRevision, nombreOperadora, ligaPropuestas } from '../src/prospectos/operadora.js';
+import { textoWhatsApp, celularDe, mensajeRevision, correoRevision, nombreOperadora, ligaPropuestas, ligaWhatsApp } from '../src/prospectos/operadora.js';
 import { editarHtml } from '../src/prospectos/agente_operadora.js';
 import { letraDe, visibles, ocultas, numeroWa } from '../src/prospectos/rutas.js';
 
@@ -14,7 +14,7 @@ const n = { folio: 'ab12cd', nombre: 'La Trankera', celular: '999 123 4567', tel
 test('el WhatsApp usa el texto de Sebastián, una liga de propuestas y firma con intiviso.com', () => {
   const t = textoWhatsApp(n, 'Jessica');
   assert.match(t, /^Hola, equipo de \*La Trankera\*,\nVimos que no tienen página web, donde los pueda encontrar la IA y Google\./);
-  assert.ok(t.includes(ligaPropuestas(n)));
+  assert.ok(t.includes(ligaWhatsApp(n)) && !t.includes(ligaPropuestas(n) + '\n'));
   assert.equal((t.match(/https?:\/\//g) || []).length, 2);
   assert.match(t, /\n\nIntiviso\nhttps:\/\/intiviso\.com$/);
 });

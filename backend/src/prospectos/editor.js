@@ -220,6 +220,9 @@ export function opcionesEditor(n, { negocio = false, prueba = false } = {}) {
 }
 export const textoOpcion = (o) => `${o.etq}${o.nombre ? ` · ${o.nombre}` : ''}${o.puntaje != null ? ` · ${o.puntaje}/10` : ''}${o.oculta ? ' (oculta)' : ''}`;
 
+/** Marca arriba a la izquierda de los dos editores (negocio y equipo), en PC y celular (Sebastián, 17-dic-2026). */
+export const MARCA_EDITOR = 'websites.timewins.ai';
+
 export function paginaEditor(n, i, { hist = [], chat = null, negocio = false, base = '', dominio = DOMINIOS()[0], prueba = false } = {}) {
   // El negocio solo ve sus propuestas visibles, con el número en el orden en que las ve; el equipo, todas.
   // La prueba del equipo (?eq=1) también ve todas, con su número fijo (el de Telegram y la revisión, 15-dic-2026).
@@ -236,12 +239,12 @@ export function paginaEditor(n, i, { hist = [], chat = null, negocio = false, ba
   const saludo = negocio ? `¿Qué le cambiarías a esta opción? Por ejemplo: "pon el título más grande", "cambia el color a verde", "quita la sección de equipo".`
     : `Aquí revisas las propuestas de ${n.nombre}. Pídeme cambios a la que ves a la derecha (la ${i}), califícalas ("la 6: 8"), oculta las que no sirvan o pide el WhatsApp del negocio. Es la misma plática que en Telegram.`;
   return `<!doctype html><html lang="es"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="robots" content="noindex">
-<title>${negocio ? 'Pide cambios' : 'Editar'} · ${esc(n.nombre)} · ${yo.etq}</title><style>
+<title>${negocio ? 'Pide cambios' : 'Editar'} · ${esc(n.nombre)} · ${yo.etq} · ${MARCA_EDITOR}</title><style>
 *{box-sizing:border-box}html,body{margin:0;height:100%;font-family:system-ui,-apple-system,"Segoe UI",Roboto,Arial,sans-serif;color:#111}
 .app{display:flex;height:100dvh}
 .chat{width:380px;flex:none;display:flex;flex-direction:column;border-right:1px solid #D3DEEE;background:#fff;min-height:0;box-shadow:2px 0 12px rgba(44,74,120,.08)}
 .cab{background:linear-gradient(135deg,#4A74B2 0%,#385E94 55%,#2C4A78 100%);box-shadow:0 2px 10px rgba(20,40,80,.25);position:relative;z-index:1;color:#fff;padding:10px 12px;display:flex;flex-direction:column;gap:6px}
-.cab b{font-size:15px}.cab small{font-size:12px;color:#DCE6F4}
+.cab .marca{margin:0;font-size:13px;font-weight:800;letter-spacing:.02em;color:#fff;opacity:.95}.cab b{font-size:15px}.cab small{font-size:12px;color:#DCE6F4}
 .cab select{width:100%;font-size:14px;padding:6px 10px;border-radius:10px;border:1px solid rgba(255,255,255,.5);min-height:38px;color:#1E3557;background:#F5F8FC;font-weight:600;box-shadow:0 2px 6px rgba(10,25,55,.18)}
 .fila{display:grid;grid-template-columns:1fr 1fr;gap:8px}.fila a,.fila button{font:inherit;font-size:13px;font-weight:700;line-height:1.2;text-align:center;justify-content:center;border-radius:12px;padding:8px 10px;min-height:40px;width:100%;text-decoration:none;cursor:pointer;display:inline-flex;align-items:center;border:1px solid transparent;box-shadow:0 2px 6px rgba(10,25,55,.22),inset 0 1px 0 rgba(255,255,255,.6);transition:transform .15s,box-shadow .2s,filter .2s;-webkit-tap-highlight-color:transparent}.fila a:hover,.fila button:hover,.fila a:focus-visible,.fila button:focus-visible{transform:translateY(-2px);filter:brightness(1.04);box-shadow:0 8px 18px rgba(10,25,55,.32),inset 0 1px 0 rgba(255,255,255,.6);outline:none}.fila a:active,.fila button:active{transform:scale(.97);box-shadow:0 1px 3px rgba(10,25,55,.3)}.fila .b-desh{background:linear-gradient(180deg,#FFE3C4,#FFD0A1);color:#7A3E00;border-color:#F2B877}.fila .b-orig{background:linear-gradient(180deg,#FFD9D9,#FDC2C2);color:#8A1C1C;border-color:#EFA0A0}.fila .b-quiero{grid-column:1/-1;background:linear-gradient(180deg,#D6F5DD,#B7EBC3);color:#11592A;border-color:#86D39A;font-size:15px;min-height:46px;box-shadow:0 0 0 3px rgba(183,235,195,.45),0 4px 12px rgba(10,25,55,.28),inset 0 1px 0 rgba(255,255,255,.7)}.fila .b-azul{background:linear-gradient(180deg,#E4EEFA,#CFE0F5);color:#1E3557;border-color:#A9C3E6}.fila .b-ancho{grid-column:1/-1}.fila .b-salir{background:linear-gradient(180deg,#F4F6FA,#E3E8F0);color:#3A4658;border-color:#C5CEDB}
 .msgs{flex:1;overflow-y:auto;padding:12px;display:flex;flex-direction:column;gap:10px;background:linear-gradient(180deg,#E4EEFA 0%,#D3E3F6 100%);min-height:0}
@@ -260,7 +263,7 @@ textarea:focus{outline:none;background:#fff;border-color:#385E94;box-shadow:0 0 
 .cargando{position:absolute;top:10px;right:10px;background:linear-gradient(135deg,#4A74B2 0%,#385E94 55%,#2C4A78 100%);box-shadow:0 4px 12px rgba(44,74,120,.35);color:#fff;font-size:13px;padding:6px 12px;border-radius:999px;display:none}.cargando.on{display:block}
 @media (max-width:760px){.app{flex-direction:column}.vista{order:1;flex:none;height:56dvh}.chat{order:2;width:auto;flex:1;border-right:0;border-top:1px solid #D3DEEE}}
 </style></head><body><div class="app">
-<section class="chat" aria-label="Chat de cambios"><div class="cab"><b>${esc(n.nombre)}</b><small>${nota}</small>
+<section class="chat" aria-label="Chat de cambios"><div class="cab"><p class="marca">${MARCA_EDITOR}</p><b>${esc(n.nombre)}</b><small>${nota}</small>
 <select id="sel" aria-label="Propuesta">${sel}</select>
 <div class="fila"><button type="button" id="desh" class="b-desh">Deshacer último cambio</button>${links}</div></div>
 <div class="msgs" id="msgs" aria-live="polite"><p class="m ellos">${esc(saludo)}</p>${burbujas}</div>

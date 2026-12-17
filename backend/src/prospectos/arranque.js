@@ -243,17 +243,20 @@ export async function pasadaTandas({ ahora = new Date() } = {}) {
     AND creado >= date_trunc('day', now() AT TIME ZONE 'America/Merida') AT TIME ZONE 'America/Merida'`)).rows[0].n;
   const cupo = Math.min(Number(t.tamano), Number(t.tope_dia) - hoy);
   if (cupo <= 0) return { esperando: 'tope del día' };
-  const { textoWhatsApp, nombreOperadora, CORREO_OPERADORA } = await import('./operadora.js');
+  const { textoWhatsApp, nombreOperadora, CORREO_OPERADORA, ligaWhatsApp } = await import('./operadora.js');
   const correo = CORREO_OPERADORA(), operadora = nombreOperadora(correo);
   const ns = await mejores(cupo);
   const tanda = ahora.toISOString();
   for (const n of ns) {
-    const texto = textoWhatsApp(n, operadora);
+    // Una sola liga al negocio: su editor, abierto en la primera que ve (Sebastián, 17-dic-2026).
+    const oc = await ocultasConRevision(n);
+    const nv = oc ? { ...n, ocultas: oc } : n;
+    const liga = ligaWhatsApp(nv);
+    const texto = textoWhatsApp(nv, operadora, liga);
     const r = await pdb.q(`INSERT INTO prospeccion.envios (negocio_id, canal, paso, destino, estado, detalle) VALUES ($1,'whatsapp',0,$2,'pendiente',$3)
       ON CONFLICT (negocio_id, canal, paso) DO NOTHING RETURNING id`,
-      [n.id, celular(n), JSON.stringify({ texto, variables: { negocio: n.nombre, operadora, liga: ligaDe(n) }, operadora: correo, tanda })]);
+      [n.id, celular(n), JSON.stringify({ texto, variables: { negocio: n.nombre, operadora, liga }, operadora: correo, tanda })]);
     if (r.rows.length) {
-      const oc = await ocultasConRevision(n);
       await pdb.actualizar(n.id, { ...(oc ? { ocultas: oc } : {}), wa_texto: texto, operadora: n.operadora || correo, revision_estado: 'whatsapp_pendiente' });
     }
   }

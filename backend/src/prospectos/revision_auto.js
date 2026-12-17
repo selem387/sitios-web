@@ -430,17 +430,17 @@ export async function aprobarSolo(n, rev, { correo }) {
   if (!autoActiva()) return { ok: false, motivo: 'aprobación automática apagada' };
   if (rev?.veredicto !== 'aprobada') return { ok: false, motivo: 'no fue aprobada' };
   if ((await cupoHoy()) <= 0) return { ok: false, motivo: 'tope del día alcanzado' };
-  const { textoWhatsApp, nombreOperadora, celularDe, ligaPropuestas } = await import('./operadora.js');
+  const { textoWhatsApp, nombreOperadora, celularDe, ligaWhatsApp } = await import('./operadora.js');
   const cel = celularDe(n);
   if (!cel) return { ok: false, motivo: 'sin celular válido' };
   const ya = (await pdb.q(`SELECT 1 FROM prospeccion.envios WHERE negocio_id=$1 AND canal='whatsapp' AND paso=0`, [n.id])).rows[0];
   if (ya) return { ok: false, motivo: 'ya tenía WhatsApp en la fila' };
   const ocultar = [...new Set([...ocultas(n), ...(rev.ocultar || [])])].sort((a, b) => a - b);
   const operadora = nombreOperadora(correo);
-  const texto = textoWhatsApp(n, operadora);
+  const texto = textoWhatsApp({ ...n, ocultas: ocultar }, operadora);
   await pdb.actualizar(n.id, { ocultas: ocultar, wa_texto: texto, operadora: correo, revision_estado: 'whatsapp_pendiente' });
   await pdb.q(`INSERT INTO prospeccion.envios (negocio_id, canal, paso, destino, estado, detalle) VALUES ($1,'whatsapp',0,$2,'pendiente',$3)`,
-    [n.id, cel, JSON.stringify({ texto, variables: { negocio: n.nombre, operadora, liga: ligaPropuestas(n) }, operadora: correo, auto: true, revision_auto: rev.id })]);
+    [n.id, cel, JSON.stringify({ texto, variables: { negocio: n.nombre, operadora, liga: ligaWhatsApp({ ...n, ocultas: ocultar }) }, operadora: correo, auto: true, revision_auto: rev.id })]);
   return { ok: true, ocultas: ocultar };
 }
 

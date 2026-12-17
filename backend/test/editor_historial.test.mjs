@@ -43,3 +43,15 @@ test('un cambio pedido por la plática se puede deshacer con el botón del edito
     assert.equal((await deshacer(n, 1)).ok, false);
   } finally { await fs.rm(dir, { recursive: true, force: true }); }
 });
+
+test('los dos editores (negocio y equipo) dicen websites.timewins.ai arriba a la izquierda', async () => {
+  const { paginaEditor, MARCA_EDITOR } = await import('../src/prospectos/editor.js');
+  assert.equal(MARCA_EDITOR, 'websites.timewins.ai');
+  const n = { folio: 'ab12cd', nombre: 'Tacos X', token: 't', opciones: [{ letra: 'AG', nombre: 'Uno' }, { letra: 'AI', nombre: 'Dos' }] };
+  for (const negocio of [true, false]) {
+    const h = paginaEditor(n, 1, { negocio, base: 'https://timewins.site' });
+    const cab = h.slice(h.indexOf('<div class="cab">'));
+    assert.match(cab, /^<div class="cab"><p class="marca">websites\.timewins\.ai<\/p><b>Tacos X<\/b>/);
+    assert.match(h, /<title>[^<]*websites\.timewins\.ai<\/title>/);
+  }
+});
