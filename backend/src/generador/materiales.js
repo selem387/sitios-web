@@ -693,8 +693,9 @@ async function conVariacionesIA(res, brief) {
   return vars.length ? { ...res, trabajos: [...res.trabajos, ...vars] } : res;
 }
 
-async function procesarMaterialesBase(entrevistaId, brief = {}, { aceptarLoQueHay = false } = {}) {
-  const todos = (await db.assetsDe(entrevistaId)).filter((a) => a.usar);
+async function procesarMaterialesBase(entrevistaId, brief = {}, { aceptarLoQueHay = false, solo = null } = {}) {
+  // solo = ids de las fotos en uso al publicar (propuesta_fija.js): arma la página como estaba ese día.
+  const todos = (await db.assetsDe(entrevistaId)).filter((a) => (solo ? solo.includes(a.id) : a.usar));
   const esImagen = (a) => /\.(jpe?g|png|webp|heic)(\?|$)/i.test(a.url) || /^image\//.test(a.mime || '');
   const assets = todos.filter(esImagen);
   const res = { logo: null, logos_extra: [], hero: null, fundador: null, fotos: [], trabajos: [], equipo: [], local: [], resenas: [], catalogos: [], menus: [], promociones: [], otras: [], documentos: [], videos: [],

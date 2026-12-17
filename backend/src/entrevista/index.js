@@ -182,6 +182,7 @@ export async function initEntrevista() {
   setInterval(() => cron().catch((err) => console.error(err)), 3600e3).unref();
   // Dirección de la página: registros pagados, conexiones y dominios propios en espera del cambio del cliente.
   const cronDominios = async () => {
+    await import('../prospectos/publicacion_pagada.js').then((m) => m.cronPublicacion()).catch((err) => console.error('cron publicación pagada', err));
     await cronCompras().catch((err) => console.error('cron compras', err));
     await cronDominiosPropios().catch((err) => console.error('cron dominios propios', err));
     await cronEntregas().catch((err) => console.error('cron entregas', err)); // acceso del dueño cuando su página ya está en su dominio

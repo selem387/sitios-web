@@ -1,0 +1,186 @@
+// De punta a punta con Postgres real (PRUEBAS_PG_URL; en CI hay uno): pago confirmado → compra del dominio → sitio en vivo
+// con la propuesta elegida y sus cambios → avisos. GoDaddy, YCloud, el microservicio de dominios y el tipo de cambio son falsos.
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import crypto from 'node:crypto';
+import fs from 'node:fs/promises';
+import os from 'node:os';
+import path from 'node:path';
+
+const PG = process.env.PRUEBAS_PG_URL;
+test('al confirmarse el pago se compra el dominio y se publica la propuesta elegida', { skip: !PG && 'sin PRUEBAS_PG_URL' }, async (t) => {
+  const base = await (await import('./ayuda/pg.mjs')).basePropia('pagada');
+  const dir = await fs.mkdtemp(path.join(os.tmpdir(), 'pagada-'));
+  Object.assign(process.env, { DATABASE_URL: base.url, PROSPECCION_DATABASE_URL: base.url, ENTREVISTA_DB: `${base.db}_entrevista`, DATA_DIR: dir, GODADDY_PAT: 'x', DOMINIOS_API_KEY: 'x', DOMINIOS_URL: 'http://dominios.falso',
+    YCLOUD_API_KEY: 'x', YCLOUD_API_URL: 'http://ycloud.falso', PROSPECCION_DOMINIOS: 'x.test' });
+  for (const k of ['DOMINIO_INCLUIDO_MAX_MXN', 'DOMINIO_SUGERIDO_MAX_MXN', 'PUBLICADOR_SERVICIO_CLAVE', 'PUBLICADOR_API_KEY', 'TELEGRAM_REVISION_TOKEN', 'AVISOS_EQUIPO_EMAIL']) delete process.env[k];
+  const pg = (await import('pg')).default;
+  const pool = new pg.Pool({ connectionString: base.url, max: 2 });
+  const q = (s, p = []) => pool.query(s, p);
+
+  // --- Mundo falso ---
+  const registros = [], whats = [], conectados = new Set(), enCuenta = new Set();
+  let caido = false, precioRegistro = null;
+  const usd = (d) => (d.endsWith('.com') ? 11.99 : 1.99);
+  const original = globalThis.fetch;
+  globalThis.fetch = async (u, o = {}) => {
+    const url = new URL(String(u)); const b = o.body ? JSON.parse(o.body) : null;
+    const out = (j, s = 200) => new Response(JSON.stringify(j), { status: s, headers: { 'content-type': 'application/json' } });
+    const precio = (d) => ({ currencyCode: 'USD', value: Math.round((precioRegistro ?? usd(d)) * 100) });
+    if (url.hostname === 'open.er-api.com') return out({ rates: { MXN: 18.2 } });
+    if (url.hostname === 'ycloud.falso') { if (url.pathname.endsWith('sendDirectly')) whats.push({ a: b.to, texto: b.text?.body }); return out({ id: `yc${crypto.randomUUID()}` }); }
+    if (url.hostname === 'api.godaddy.com') {
+      if (caido) return out({ message: 'caído' }, 503);
+      if (url.pathname.endsWith('/registration-quotes')) return out({ domain: b.domain, available: b.domain !== 'ocupado.online', quoteToken: 'q', price: precio(b.domain), fees: [], requiredAgreements: [{ agreementType: 'DNRA', title: 'x' }] });
+      if (url.pathname.endsWith('/registrations') && o.method === 'POST') { registros.push(b.domain); enCuenta.add(b.domain); return out({ registrationId: 'r', status: 'COMPLETED' }); }
+      if (url.pathname.includes('/domain-names/')) { const d = url.pathname.split('/domain-names/')[1].split('/')[0]; return enCuenta.has(d) ? out({ domain: d }) : out({ name: 'NOT_FOUND' }, 404); }
+      return out({});
+    }
+    if (url.hostname === 'dominios.falso') {
+      if (o.method === 'POST') { const sv = await S.crearSitioVivo(await edb.obtener(b.sesion_id), { dominio: b.dominio }); conectados.add(b.dominio); return out({ trabajo_id: sv.id }, 202); }
+      const d = url.pathname.split('/').pop(); return conectados.has(d) ? out({ estado: 'listo', resultado: { url: `https://${d}/` } }) : out({}, 404);
+    }
+    throw new Error(`salida no prevista: ${url}`);
+  };
+
+  await q('CREATE SCHEMA prospeccion');
+  await q(`CREATE TABLE prospeccion.negocios (id serial PRIMARY KEY, folio text UNIQUE, token text, nombre text, giro text, tipo text, celular text, telefono text, correo text, estado text, baja boolean NOT NULL DEFAULT false,
+    redes jsonb, opciones jsonb, opcion_elegida int, entrevista_id uuid, creado timestamptz DEFAULT now(), actualizado timestamptz DEFAULT now())`);
+  const edb = await import('../src/entrevista/db.js');
+  const S = await import('../src/panel/sitios.js');
+  const V = await import('../src/prospectos/vendedora.js');
+  const P = await import('../src/prospectos/publicacion_pagada.js');
+  const C = await import('../src/dominio/compra.js');
+  const A = await import('../src/prospectos/automaticos.js');
+  const W = await import('../src/prospectos/whatsapp.js');
+  const pdb = await import('../src/prospectos/db.js');
+  const espera = async (f) => { for (let i = 0; i < 100; i++) { if (await f()) return; await new Promise((r) => setTimeout(r, 50)); } assert.fail('no llegó al estado esperado'); };
+
+  try {
+    await edb.migrar();
+    await (await import('../src/prospectos/operadora.js')).migrarOperadora();
+    await W.migrarWhatsapp();
+    await (await import('../src/prospectos/telegram_revision.js')).migrar();
+    const OPS = ['AG', 'AJ'].map((letra) => ({ letra, etiqueta: letra, nombre: `P ${letra}`, estilo: 'calido', tipografia: { titulos: 'Archivo', cuerpo: 'Inter' }, paleta: { bg: '#F6FCFA', fg: '#144534', primary: '#144534', onPrimary: '#FFFFFF' } }));
+    let k = 0;
+    const alta = async ({ dominio = 'cafe.online', elegida = null, opciones = OPS } = {}) => {
+      const folio = `pag${++k}`, token = `tokenPrueba${k}`, id = crypto.randomUUID();
+      const n = (await q(`INSERT INTO prospeccion.negocios (folio, token, nombre, giro, celular, estado, opciones, opcion_elegida, dominio_elegido, frecuencia, entrevista_id) VALUES ($1,$2,$3,'cafetería',$4,'interesado',$5,$6,$7,'cuatro',$8) RETURNING id`,
+        [folio, token, `Café ${k}`, `999000000${k}`, JSON.stringify(opciones.map(({ letra, nombre }) => ({ letra, nombre }))), elegida, dominio, id])).rows[0];
+      await q(`INSERT INTO prospeccion.envios (negocio_id, canal, paso, destino, estado) VALUES ($1,'whatsapp',0,$2,'enviado')`, [n.id, `52999000000${k}`]);
+      await edb.crear({ id, usuario_id: `u${k}`, canal: 'web', metadata: { prospecto: { folio, negocio_id: n.id } } });
+      await edb.guardar(id, { brief: { negocio: { nombre: `Café ${k}`, arquetipo: 'restaurante' }, marca: { propuestas: { estado: 'mostradas', token, opciones } } } });
+      await fs.mkdir(path.join(dir, 'propuestas', token), { recursive: true });
+      for (const o of opciones) await fs.writeFile(path.join(dir, 'propuestas', token, `${o.letra}.html`), `<html><body><h1>Título que cambió ${o.letra}</h1></body></html>`);
+      return pdb.porId(n.id);
+    };
+    const pago = (n, extra = {}, ev = {}) => V.procesarPagoProspecto({ type: 'checkout.session.completed', ...ev, data: { object: { client_reference_id: `pro_${n.id}`, payment_status: 'paid', currency: 'mxn', amount_total: 129000, ...extra } } }, { avisar: async (x, l) => avisos.push([x.id, l.join('\n')]) });
+    const avisos = [];
+    const estado = async (n) => (await pdb.porId(n.id)).publicar_estado;
+    const compras = async (n) => (await edb.q('SELECT * FROM dominios_compras WHERE entrevista_id=$1 ORDER BY creado', [n.entrevista_id])).rows;
+    const aOperadora = async (n) => (await q('SELECT texto FROM prospeccion.avisos_operadora WHERE negocio_id=$1 ORDER BY id', [n.id])).rows.map((r) => r.texto).join('\n---\n');
+    const tool = (n, ctx = {}) => V.crearEjecutorVendedora({ n, ...ctx });
+
+    await t.test('compra una vez, publica la propuesta con sus cambios y avisa a la operadora', async () => {
+      const n = await alta({ dominio: 'uno.online', elegida: 2 });
+      await pago(n);
+      assert.equal((await pago(n)).repetido, true, 'Stripe repite el aviso');
+      await espera(async () => (await compras(n))[0]?.estado === 'conectando');
+      await P.avanzar(n.id); await P.avanzar(n.id);
+      await C.cronCompras();
+      assert.equal(await estado(n), 'publicada');
+      assert.deepEqual(registros.filter((d) => d === 'uno.online'), ['uno.online']);
+      const c = await compras(n); assert.equal(c.length, 1); assert.ok(c[0].precio.neto_mxn < 50); assert.equal(c[0].titularidad, 'iaprop');
+      const sv = await S.porEntrevista(n.entrevista_id); assert.equal(sv.dominio, 'uno.online');
+      const f = await (await import('../src/panel/propuesta_fija.js')).propuestaFija(sv.id, 'AJ');
+      assert.match(f.html, /Título que cambió AJ/);
+      assert.equal((await edb.obtener(n.entrevista_id)).brief.marca.propuestas.elegido, 'AJ');
+      assert.match(avisos.find(([id]) => id === n.id)[1], /Estoy comprando uno\.online y publicando su Opción 2/);
+      assert.match(await aOperadora(n), /Ya compré uno\.online[\s\S]*ya está publicada/);
+      assert.ok(!whats.some((w) => /ya está registrado|ya se ve/.test(w.texto || '')), 'con "entrega" apagado no le escribe solo al cliente');
+    });
+
+    await t.test('dos avisos a la vez no compran dos veces', async () => {
+      const n = await alta({ dominio: 'doble.online', elegida: 1 });
+      await pdb.actualizar(n.id, { pago_estado: 'pagado', publicar_estado: 'pendiente', publicar_en: new Date() });
+      await Promise.all([P.avanzar(n.id), P.avanzar(n.id), P.avanzar(n.id)]);
+      await espera(async () => (await compras(n))[0]?.estado === 'conectando');
+      assert.equal(registros.filter((d) => d === 'doble.online').length, 1); assert.equal((await compras(n)).length, 1);
+    });
+
+    await t.test('con "entrega" encendido el cliente recibe los avisos por WhatsApp, salvo si lo lleva una persona', async () => {
+      await A.cambiar('entrega', true);
+      const n = await alta({ dominio: 'tres.online', elegida: 1 }); await pago(n);
+      await espera(async () => (await compras(n))[0]?.estado === 'conectando'); await C.cronCompras();
+      assert.ok(whats.some((w) => /https:\/\/tres\.online\//.test(w.texto || '')));
+      const h = await alta({ dominio: 'humano.online', elegida: 1 }); await pdb.actualizar(h.id, { wa_humano: true }); await pago(h);
+      await espera(async () => (await compras(h))[0]?.estado === 'conectando'); await C.cronCompras();
+      assert.ok(!whats.some((w) => /humano\.online\*? ya está|https:\/\/humano/.test(w.texto || '')));
+      assert.match(await aOperadora(h), /La conversación la llevas tú/);
+      await A.cambiar('entrega', false);
+    });
+
+    await t.test('si no ha dicho cuál propuesta, espera; cuando lo dice, compra y publica', async () => {
+      const n = await alta({ dominio: 'cuatro.online' }); await pago(n);
+      await espera(async () => (await estado(n)) === 'falta_opcion');
+      assert.equal(registros.includes('cuatro.online'), false);
+      assert.equal((await tool(n)('elegir_propuesta', { numero: 9 })).ok, false);
+      assert.equal((await tool(n)('elegir_propuesta', { numero: 2 })).ok, true);
+      await P.avanzar(n.id);
+      await espera(async () => (await compras(n))[0]?.estado === 'conectando');
+      assert.equal((await tool(n)('elegir_propuesta', { numero: 1 })).ok, false, 'ya se está publicando');
+      assert.equal((await tool(n)('elegir_dominio', { dominio: 'otro.online' })).ok, false);
+    });
+
+    await t.test('un dominio ocupado o que pasa del tope no se compra y se pide otro', async () => {
+      for (const [d, motivo] of [['ocupado.online', /ya no está libre/], ['caro.com', /cuesta \$\d+ MXN/]]) {
+        const n = await alta({ dominio: d, elegida: 1 }); await pago(n);
+        await espera(async () => (await estado(n)) === 'falta_dominio');
+        assert.equal((await pdb.porId(n.id)).dominio_elegido, null); assert.equal(registros.includes(d), false);
+        assert.match(await aOperadora(n), motivo);
+      }
+    });
+
+    await t.test('si el precio sube entre la cotización y el registro, no se compra por encima del tope', async () => {
+      const n = await alta({ dominio: 'sube.online', elegida: 1 });
+      const { cotizacion, precio } = await C.cotizarParaCliente('sube.online');
+      await pdb.actualizar(n.id, { pago_estado: 'pagado', publicar_estado: 'publicando', publicar_en: new Date() });
+      const id = await C.crearCompra(await edb.obtener(n.entrevista_id), { dominio: 'sube.online', titularidad: 'iaprop', cotizacion: { ...cotizacion, precio: { ...cotizacion.precio, monto: 2.5 } }, precio: { ...precio, incluido: true } });
+      precioRegistro = 2.9; await C.registrarIncluida(id);
+      await espera(async () => (await estado(n)) === 'revision'); precioRegistro = null;
+      assert.equal(registros.includes('sube.online'), false); assert.match(await aOperadora(n), /tope/);
+    });
+
+    await t.test('GoDaddy caído: queda pendiente y el cron lo retoma', async () => {
+      const n = await alta({ dominio: 'caido.online', elegida: 1 }); caido = true; await pago(n);
+      await espera(async () => (await pdb.porId(n.id)).publicar_intentos === 1); caido = false;
+      await q(`UPDATE prospeccion.negocios SET publicar_en=now()-interval '3 minutes' WHERE id=$1`, [n.id]);
+      await P.cronPublicacion();
+      await espera(async () => (await compras(n))[0]?.estado === 'conectando');
+    });
+
+    await t.test('pago de prueba, sin cobro o cliente anterior: no compra', async () => {
+      const a = await alta({ dominio: 'prueba.online', elegida: 1 }); await pago(a, {}, { livemode: false }); assert.equal(await estado(a), 'prueba');
+      const b = await alta({ dominio: 'gratis.online', elegida: 1 }); await pago(b, { payment_status: 'no_payment_required', amount_total: 0 }); assert.equal(await estado(b), 'revision');
+      const c = await alta({ dominio: 'viejo.online', elegida: 1 }); await pdb.actualizar(c.id, { pago_estado: 'pagado' });
+      await P.cronPublicacion(); await P.avanzar(c.id); await new Promise((r) => setTimeout(r, 200));
+      for (const d of ['prueba.online', 'gratis.online', 'viejo.online']) assert.equal(registros.includes(d), false, d);
+    });
+
+    await t.test('Ari: sin propuesta elegida no manda la liga de pago, y un dominio sin buscar se revisa antes de guardarlo', async () => {
+      const n = await alta({ dominio: null });
+      const crearSesion = async () => ({ id: 'cs', url: 'https://pago' });
+      assert.match((await tool(n, { crearSesion })('mandar_pago', { frecuencia: 'cuatro' })).motivo, /cuál propuesta/);
+      await tool(n)('elegir_propuesta', { numero: 1 });
+      assert.equal((await tool(n, { crearSesion })('mandar_pago', { frecuencia: 'cuatro' })).ok, true);
+      assert.match((await tool(n)('elegir_dominio', { dominio: 'caro.com' })).motivo, /no entra/);
+      assert.match((await tool(n)('elegir_dominio', { dominio: 'ocupado.online' })).motivo, /ocupado/);
+      assert.equal((await pdb.porId(n.id)).dominio_elegido, null);
+      assert.equal((await tool(n)('elegir_dominio', { dominio: 'libre.online' })).ok, true);
+    });
+  } finally {
+    globalThis.fetch = original;
+    await pool.end(); // la base se queda, como en remitente_chat_pg: borrarla a la fuerza rompe los pools de la app
+    await fs.rm(dir, { recursive: true, force: true });
+  }
+});

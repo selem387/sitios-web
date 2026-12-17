@@ -36,6 +36,7 @@ export async function migrarWhatsapp() {
   for (const col of ['wa_humano boolean NOT NULL DEFAULT false', 'oferta_hasta timestamptz', 'dominio_elegido text', 'frecuencia text', 'pago_estado text', 'pago_sesion text', 'ultimo_entrante timestamptz', 'wa_humano_motivo text']) {
     await pdb.q(`ALTER TABLE prospeccion.negocios ADD COLUMN IF NOT EXISTS ${col}`);
   }
+  await (await import('./publicacion_pagada.js')).migrarPublicacion();
   listo = true;
 }
 

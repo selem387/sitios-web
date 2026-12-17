@@ -10,6 +10,7 @@ import { ocultas, letraDe, visibles } from './rutas.js';
 import { editarHtml } from './agente_operadora.js';
 import { DIR_PROPUESTAS } from '../generador/propuestas_html.js';
 import { enviarTexto, migrarWhatsapp } from './whatsapp.js';
+import { guardarEleccion, textoAvance, numeroVisible, EN_CURSO } from './publicacion_pagada.js';
 import path from 'node:path';
 
 export const PRECIO_HOY = 1290, PRECIO_DESPUES = 2190;
@@ -39,11 +40,13 @@ LA META: que el dueño diga con sus palabras que le encantó su página, y luego
 2. Pregúntale qué le cambiaría. Lo que pida, HAZLO con editar_propuesta y mándale la liga para que la vea (que recargue). Todos los cambios que quiera, sin costo.
 3. Cuando ya expresó que le gustó, pregúntale cuánto cree que costaría una página así (por ejemplo: ¿$3,000, $6,000 o $12,000?).
 4. Ofrécele el precio de hoy con precio_de_hoy: incluye su página publicada, su dominio (su dirección .com, .mx u otra) por un año y un mes GRATIS de publicaciones diarias en sus redes (Instagram, Facebook, TikTok, YouTube y X). Desde mañana cuesta más. Di la hora exacta que devuelve la herramienta. En ese momento (o cuando pregunte qué más incluye o compare con otras páginas) cuéntale en una frase sencilla que su página ya viene preparada para que Google y los asistentes de inteligencia artificial como ChatGPT entiendan su negocio (qué ofrece, dónde está, su horario y cómo contactarlo) y lo puedan recomendar cuando alguien busque un lugar como el suyo; hoy mucha gente ya busca así. Dilo una sola vez en la conversación.
-5. Si dice que sí: ofrece buscarle su dominio (buscar_dominio con el nombre de su negocio o lo que pida) y que elija uno de los incluidos (elegir_dominio). Luego pregúntale con qué frecuencia quiere sus publicaciones después del mes gratis: todos los días ($990 al mes, $33 al día, ¡lo que cuesta un taco! 🌮), 4 veces por semana ($650) o 3 veces por semana ($590); se cobra hasta el segundo mes y puede cancelar cuando quiera. Con eso, mandar_pago y le das la liga.
+5. Si dice que sí: confirma cuál propuesta quiere publicar y guárdala con elegir_propuesta (si ya dijo cuál, no preguntes otra vez). Ofrece buscarle su dominio (buscar_dominio con el nombre de su negocio o lo que pida) y que elija uno de los incluidos (elegir_dominio). Luego pregúntale con qué frecuencia quiere sus publicaciones después del mes gratis: todos los días ($990 al mes, $33 al día, ¡lo que cuesta un taco! 🌮), 4 veces por semana ($650) o 3 veces por semana ($590); se cobra hasta el segundo mes y puede cancelar cuando quiera. Con eso, mandar_pago y le das la liga.
 6. Si tiene una duda que no sabes, o pide hablar con una persona, usa pasar_a_persona.
 
 SI ESTADO.pago ES "pagado" (YA ES CLIENTE)
 - Ya no vendas. Ayúdalo con lo que sigue: su página se publica con su dominio y su mes gratis de publicaciones arranca cuando conecta su Facebook y su Instagram.
+- Su dominio se compra y su página se publica solos. ESTADO.publicacion dice cómo va: si pregunta, contéstale con eso, sin prometer una hora. Si falta que diga cuál propuesta, pregúntale y guárdala con elegir_propuesta; si falta su dominio, usa buscar_dominio y elegir_dominio. Con eso el sistema sigue solo.
+- Si ya se está publicando y quiere otra propuesta u otro dominio, usa pasar_a_persona.
 - Para conectar sus redes usa liga_redes y mándale la liga tal cual. Si liga_redes dice modo "socio", la liga abre una página con los pasos: desde su Meta Business (business.facebook.com/settings/partners) agrega a IAProp como socio de su página de Facebook y su Instagram con el identificador que ahí aparece, y luego pega la liga de su página; no comparte contraseñas y lo puede quitar cuando quiera. Si dice modo "oauth": entra con su Facebook, acepta los permisos y elige la página de su negocio. Esos permisos los da él; tú nunca los das por él.
 - Si no tiene página de Facebook: que la cree él desde https://www.facebook.com/pages/create (nombre del negocio, categoría y su logo o una foto). Luego le mandas la liga de nuevo.
 - Si no tiene Instagram de negocio: en la app de Instagram, Configuración → Tipo de cuenta y herramientas → Cambiar a cuenta profesional; después lo liga a su página desde la página de Facebook (Configuración → Cuentas vinculadas → Instagram) o en https://business.facebook.com. Luego vuelve a usar la liga.
@@ -60,6 +63,7 @@ REGLAS
 const HERRAMIENTAS = [
   { name: 'ver_propuestas', description: 'Sus propuestas visibles con número, nombre y liga.', input_schema: { type: 'object', properties: {} } },
   { name: 'editar_propuesta', description: 'Hace en una propuesta el cambio que pidió.', input_schema: { type: 'object', properties: { numero: { type: 'integer' }, pedido: { type: 'string' } }, required: ['numero', 'pedido'] } },
+  { name: 'elegir_propuesta', description: 'Guarda la propuesta que quiere publicar (numero de ver_propuestas, no el que él ve).', input_schema: { type: 'object', properties: { numero: { type: 'integer' } }, required: ['numero'] } },
   { name: 'precio_de_hoy', description: 'Precio vigente y hasta cuándo vale (arranca el plazo la primera vez).', input_schema: { type: 'object', properties: {} } },
   { name: 'buscar_dominio', description: 'Busca dominios libres incluidos en el precio.', input_schema: { type: 'object', properties: { idea: { type: 'string' } }, required: ['idea'] } },
   { name: 'elegir_dominio', description: 'Guarda el dominio que eligió (de los que devolvió buscar_dominio).', input_schema: { type: 'object', properties: { dominio: { type: 'string' } }, required: ['dominio'] } },
@@ -108,6 +112,15 @@ export function crearEjecutorVendedora(ctx) {
       if (!r.ok) return r;
       return { ok: true, liga: `https://${dom()}/p/${n.folio}/${i}`, hecho: r.resumen };
     },
+    async elegir_propuesta({ numero }) {
+      const n = await fresco();
+      const i = Number(numero);
+      if (!visibles(n).some((o) => o.i === i)) return { ok: false, motivo: `No tiene propuesta ${numero}. Usa ver_propuestas.` };
+      if (n.pago_estado === 'pagado' && (!n.publicar_estado || EN_CURSO.includes(n.publicar_estado))) return { ok: false, motivo: 'Ya se está publicando la que eligió; para cambiarla usa pasar_a_persona.' };
+      if (!(await guardarEleccion(n, i, { comentario: 'La eligió por WhatsApp' }))) return { ok: false, motivo: 'No pude guardarla; usa pasar_a_persona.' };
+      ctx.seguir = true;
+      return { ok: true, como_la_ve: `Opción ${await numeroVisible(n, i)}` };
+    },
     async precio_de_hoy() {
       let n = await fresco();
       if (!n.oferta_hasta) { await pdb.actualizar(n.id, { oferta_hasta: vencimientoOferta(ctx.ahora || new Date()) }); n = await fresco(); }
@@ -124,11 +137,24 @@ export function crearEjecutorVendedora(ctx) {
       const d = String(dominio || '').trim().toLowerCase();
       if (!/^[a-z0-9-]+(\.[a-z]{2,})+$/.test(d)) return { ok: false, motivo: 'Ese dominio no es válido.' };
       if (ctx.dominios && !ctx.dominios.includes(d)) return { ok: false, motivo: 'Elige uno de los que salieron en buscar_dominio (o búscalo primero).' };
-      await pdb.actualizar(ctx.n.id, { dominio_elegido: d });
+      const n = await fresco();
+      if (n.pago_estado === 'pagado' && (!n.publicar_estado || EN_CURSO.includes(n.publicar_estado))) return { ok: false, motivo: `Su dominio ${n.dominio_elegido || ''} ya está en proceso; para cambiarlo usa pasar_a_persona.` };
+      // Sin búsqueda en este mensaje: se revisa que esté libre y entre en lo incluido (al pagar se compra solo).
+      if (!ctx.dominios) {
+        const [{ cotizarParaCliente }, { cabeIncluido }] = await Promise.all([import('../dominio/compra.js'), import('../entrevista/dominio.js')]);
+        const c = await (ctx.cotizar || cotizarParaCliente)(d).catch((err) => ({ error: err.codigo || err.message }));
+        if (c.error === 'no_disponible') return { ok: false, motivo: 'Ese dominio ya está ocupado. Usa buscar_dominio.' };
+        if (c.error) return { ok: false, motivo: 'No pude revisar ese dominio ahorita. Usa buscar_dominio.' };
+        if (!cabeIncluido(c.precio)) return { ok: false, motivo: 'Ese dominio no entra en el precio incluido. Usa buscar_dominio y ofrécele los incluidos.' };
+      }
+      await pdb.actualizar(n.id, { dominio_elegido: d });
+      ctx.seguir = true;
       return { ok: true, dominio: d };
     },
     async mandar_pago({ frecuencia }) {
       const n = await fresco();
+      if (n.pago_estado === 'pagado') return { ok: false, motivo: 'Ya pagó; no le mandes otra liga.' };
+      if (!n.opcion_elegida && visibles(n).length > 1) return { ok: false, motivo: 'Falta saber cuál propuesta quiere publicar. Pregúntale y guárdala con elegir_propuesta.' };
       if (!n.oferta_hasta) await pdb.actualizar(n.id, { oferta_hasta: vencimientoOferta(ctx.ahora || new Date()) });
       const crear = ctx.crearSesion || (await import('../dominio/stripe.js')).crearSesion;
       const p = await crearPago(await fresco(), frecuencia, { crear, ahora: ctx.ahora || new Date() });
@@ -161,7 +187,7 @@ export async function atenderProspecto(negocio, texto, { llamar = llamarAnthropi
   const plat = (await pdb.q(`SELECT de, texto FROM prospeccion.wa_mensajes WHERE negocio_id=$1 ORDER BY id DESC LIMIT 30`, [negocio.id])).rows.reverse()
     .map((m) => `${m.de === 'prospecto' ? 'NEGOCIO' : m.de === 'operadora' ? 'EQUIPO (persona)' : 'TÚ'}: ${m.texto}`).join('\n');
   const { nombreOperadora } = await import('./operadora.js');
-  const estado = { negocio: negocio.nombre, operadora: nombreOperadora(negocio.operadora), propuestas_visibles: (negocio.opciones || []).length - ocultas(negocio).size, liga_todas: `https://${DOMINIOS()[0]}/p/${negocio.folio}`, dominio_elegido: negocio.dominio_elegido, pago: negocio.pago_estado || null, oferta_hasta: negocio.oferta_hasta ? textoHasta(negocio.oferta_hasta) : null };
+  const estado = { negocio: negocio.nombre, operadora: nombreOperadora(negocio.operadora), propuestas_visibles: (negocio.opciones || []).length - ocultas(negocio).size, liga_todas: `https://${DOMINIOS()[0]}/p/${negocio.folio}`, dominio_elegido: negocio.dominio_elegido, pago: negocio.pago_estado || null, propuesta_elegida: negocio.opcion_elegida ? `numero ${negocio.opcion_elegida} (él la ve como Opción ${await numeroVisible(negocio, negocio.opcion_elegida)})` : null, ...(negocio.pago_estado === 'pagado' ? { publicacion: textoAvance(negocio.publicar_estado) } : {}), oferta_hasta: negocio.oferta_hasta ? textoHasta(negocio.oferta_hasta) : null };
   let r;
   try {
     r = await conversar({ system: SISTEMA_VENDEDORA, tools: HERRAMIENTAS, llamar, ejecutar: crearEjecutorVendedora(ctx),
@@ -172,6 +198,8 @@ export async function atenderProspecto(negocio, texto, { llamar = llamarAnthropi
   }
   const respuestas = r.texto ? [r.texto] : [];
   for (const x of respuestas) await enviar(negocio, x);
+  // Ya pagó y acaba de decir lo que faltaba: se compra y se publica.
+  if (ctx.seguir && ctx.n.pago_estado === 'pagado') await (await import('./publicacion_pagada.js')).avanzar(negocio.id).catch((err) => console.error('[publicacion]', negocio.folio, err.message));
   if (negocio.entrevista_id) await edb.evento(negocio.entrevista_id, 'vendedora_turno', { texto: String(texto).slice(0, 300) }).catch(() => {});
   return { respuestas, avisoExtra: ctx.avisoExtra };
 }
@@ -189,11 +217,17 @@ export async function procesarPagoProspecto(ev, { avisar, enviar = enviarTexto }
   await migrarWhatsapp();
   await pdb.actualizar(n.id, { pago_estado: 'pagado', estado: 'cliente' });
   import('./ghl_embudo.js').then((g) => g.sincronizarUno(n.id)).catch(() => {});
+  // Compra del dominio y publicación (17-dic-2026): queda marcada antes de responderle a Stripe y corre después de la bienvenida.
+  const P = await import('./publicacion_pagada.js');
+  const { linea } = await P.alPagar({ ...n, pago_estado: 'pagado' }, { prueba: ev.livemode === false, cobrado: s.payment_status === 'paid' && Number(s.amount_total) > 0 })
+    .catch((err) => { console.error('[vendedora] publicar', err.message); return { linea: `⚠️ No pude iniciar la publicación (${err.message.slice(0, 120)}). Hay que publicarla a mano.` }; });
+  const n2 = await pdb.porId(n.id);
   // Bienvenida (interruptor 'bienvenida', apagado de inicio) y liga del publicador para conectar redes.
   const [{ despuesDelPago }, { encendido }, { ligaPropuestas }] = await Promise.all([import('./bienvenida.js'), import('./automaticos.js'), import('./operadora.js')]);
   const encendida = await encendido('bienvenida').catch(() => false);
   if (!encendida) await enviar(n, '¡Recibimos tu pago! ✅ Muchas gracias. En un momento te escribimos para dejar tu página publicada con tu dominio y arrancar tus publicaciones.').catch((err) => console.error('[vendedora] gracias', err.message));
-  const avisoPago = avisar ? (neg, lineas) => avisar(neg, [`🎉 *${n.nombre}* PAGÓ: $${Math.round((s.amount_total || 0) / 100).toLocaleString('es-MX')} · dominio ${n.dominio_elegido || '(por elegir)'} · publicaciones ${FRECUENCIAS[n.frecuencia]?.nombre || n.frecuencia || '?'}.`, 'Falta publicar su página con la propuesta que eligió y conectar sus redes al publicador.', ...lineas]) : null;
-  await despuesDelPago({ ...n, pago_estado: 'pagado' }, { avisar: avisoPago, enviar, encendida, frecuencia: FRECUENCIAS[n.frecuencia]?.nombre || null, propuestaLiga: ligaPropuestas(n) }).catch((err) => console.error('[vendedora] bienvenida', err.message));
+  const avisoPago = avisar ? (neg, lineas) => avisar(neg, [`🎉 *${n.nombre}* PAGÓ: $${Math.round((s.amount_total || 0) / 100).toLocaleString('es-MX')} · dominio ${n.dominio_elegido || '(por elegir)'} · publicaciones ${FRECUENCIAS[n.frecuencia]?.nombre || n.frecuencia || '?'}.`, linea, 'Falta que conecte sus redes al publicador.', ...lineas]) : null;
+  await despuesDelPago({ ...n, ...n2, pago_estado: 'pagado' }, { avisar: avisoPago, enviar, encendida, frecuencia: FRECUENCIAS[n.frecuencia]?.nombre || null, propuestaLiga: ligaPropuestas(n), numero: n2?.opcion_elegida ? await numeroVisible(n2, n2.opcion_elegida) : null }).catch((err) => console.error('[vendedora] bienvenida', err.message));
+  P.avanzar(n.id).catch((err) => console.error('[publicacion]', n.folio, err.message));
   return { ok: true };
 }

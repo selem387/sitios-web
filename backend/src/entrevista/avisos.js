@@ -22,6 +22,8 @@ export async function avisar(entrevistaId, textos, { evento = 'aviso', datos = {
     if (await avisarTelegram(e.usuario_id, lista, datos)) await db.q('UPDATE avisos SET entregado=now() WHERE entrevista_id=$1 AND entregado IS NULL', [e.id]).catch(() => {});
     else await db.evento(e.id, 'telegram_fallo', { evento }).catch(() => {});
   }
+  // Prospecto que ya pagó (17-dic-2026): su sesión no tiene chat propio; el aviso sale por WhatsApp o a la operadora.
+  if (e.metadata?.prospecto) await (await import('../prospectos/publicacion_pagada.js')).alAvisar(e, lista, { evento }).catch((err) => console.error('aviso prospecto', err.message));
   if (!e.callback_url) return;
   const payload = { evento: 'aviso', tipo: evento, sesion_id: e.id, usuario_id: e.usuario_id, canal: e.canal, mensajes: lista, datos, metadata: e.metadata };
   for (let i = 0; i < 3; i++) {
@@ -80,6 +82,7 @@ export async function repararGuardados() {
 /** Aviso interno para el equipo (traspasos, compras que requieren revisión). */
 export async function avisarEquipo(asunto, texto, entrevistaId = null) {
   if (entrevistaId) await db.evento(entrevistaId, 'aviso_equipo', { asunto, texto: texto.slice(0, 1000) }).catch(() => {});
+  if (entrevistaId) await import('../prospectos/publicacion_pagada.js').then((m) => m.alAvisarEquipo(entrevistaId, asunto, texto)).catch((err) => console.error('aviso operadora', err.message));
   const para = process.env.AVISOS_EQUIPO_EMAIL;
   if (!para) { console.warn(`[aviso equipo] ${asunto}: ${texto}`); return; }
   await sendMail(null, { to: para, subject: `[Sitios web] ${asunto}`, text: texto, from_name: 'Ari · sitios-web' }).catch((err) => console.error('aviso equipo', err.message));
