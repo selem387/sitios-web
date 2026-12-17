@@ -8,6 +8,7 @@
 //   revision: se detuvo y la operadora ya fue avisada. · prueba: pago de prueba de Stripe, no compra.
 import * as pdb from './db.js';
 import * as edb from '../entrevista/db.js';
+import { OFERTA } from './oferta.js';
 
 export const EN_CURSO = ['comprando', 'publicando', 'publicada', 'revision'];
 const MAX_INTENTOS = 5;
@@ -102,7 +103,7 @@ export async function avanzar(negocioId, { compra = null, cabe = null } = {}) {
     const entra = cabe || (await import('../entrevista/dominio.js')).cabeIncluido;
     if (!entra(cot.precio)) return otroDominio(n, `${n.dominio_elegido} cuesta $${Math.ceil(cot.precio.neto_mxn)} MXN y el tope para comprarlo solo es menor a $50`);
     const e = await edb.obtener(n.entrevista_id);
-    const id = await C.crearCompra(e, { dominio: n.dominio_elegido, titularidad: 'iaprop', cotizacion: cot.cotizacion, precio: { ...cot.precio, incluido: true } });
+    const id = await C.crearCompra(e, { dominio: n.dominio_elegido, titularidad: 'iaprop', cotizacion: cot.cotizacion, precio: { ...cot.precio, incluido: true, oferta: OFERTA } });
     await poner(n.id, 'publicando');
     await C.registrarIncluida(id);
     return { estado: 'publicando', compra_id: id };

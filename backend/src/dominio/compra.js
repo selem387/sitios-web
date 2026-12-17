@@ -186,6 +186,9 @@ export async function registrarCompra(compraId) {
   }
 }
 
+/** Compra de la oferta "página de regalo" (la marca publicacion_pagada.js en precio.oferta). */
+export const deRegalo = (c) => c?.precio?.oferta === 'pagina_gratis';
+
 async function terminarRegistro(compraId) {
   const c = await obtener(compraId);
   const via = await GD.sinRenovacion(c.dominio).catch((e) => { console.error('sin renovación', e.message); return null; });
@@ -194,7 +197,11 @@ async function terminarRegistro(compraId) {
   if (!via) await avisarEquipo('Apagar renovación automática', `No se pudo apagar la renovación automática de ${c.dominio} (compra ${c.id}). Apágala a mano en GoDaddy.`, c.entrevista_id);
   await patchFlujo(c.entrevista_id, { estado: 'registrada', vence: vence.toISOString() }, { tiene_dominio: true, dominio: c.dominio });
   const fecha = vence.toLocaleDateString('es-MX', { day: 'numeric', month: 'long', year: 'numeric' });
-  const textos = [`¡Listo! *${c.dominio}* ya está registrado ✅. Vale por un año, hasta el ${fecha}, y no se renueva solo.`];
+  // Oferta "página de regalo" (prospectos): la página sigue en línea mientras paguen sus publicaciones, así que el
+  // dominio no se le presenta con fecha de vencimiento; el equipo lo renueva (aviso 30 días antes en el cron).
+  const textos = [deRegalo(c)
+    ? `¡Listo! *${c.dominio}* ya está registrado ✅. Es tuyo mientras sigan tus publicaciones: nosotros lo renovamos cada año, sin costo extra.`
+    : `¡Listo! *${c.dominio}* ya está registrado ✅. Vale por un año, hasta el ${fecha}, y no se renueva solo.`];
   if (c.titularidad === 'traspaso') {
     textos.push('Para pasártelo a tu nombre, alguien de nuestro equipo te contacta por aquí con los pasos (solo tienes que aceptar un correo de GoDaddy).');
     await avisarEquipo('Traspaso de dominio solicitado', `Cliente pidió traspaso de ${c.dominio} a su cuenta de GoDaddy. Correo de su cuenta: ${c.traspaso_email || '(no dio; pedírselo)'}. Compra ${c.id}, entrevista ${c.entrevista_id}.`, c.entrevista_id);
@@ -271,6 +278,13 @@ export async function cronCompras() {
         if (Date.now() - new Date(c.actualizado).getTime() > 3600e3) await revisar(c, `El microservicio dominios terminó en ${t.estado}: ${t.error || ''}`, { sinReembolso: true });
       }
     } catch (e) { console.error('cron conectando', c.dominio, e.message); }
+  }
+  // 4b) Página de regalo: 30 días antes de que venza, aviso al equipo para renovarlo si sigue pagando (al cliente nada).
+  for (const c of (await db.q(`SELECT * FROM dominios_compras WHERE precio->>'oferta'='pagina_gratis' AND estado IN ('registrada','conectando','lista')
+                               AND aviso_vencimiento IS NULL AND vence < now() + interval '30 days'`)).rows) {
+    await guardar(c.id, { aviso_vencimiento: new Date() });
+    const fecha = new Date(c.vence).toLocaleDateString('es-MX', { day: 'numeric', month: 'long', year: 'numeric' });
+    await avisarEquipo('Renovar dominio de página de regalo', `${c.dominio} vence el ${fecha} (compra ${c.id}). Es de la oferta página de regalo: si el negocio sigue pagando sus publicaciones, renuévalo en GoDaddy; si ya no paga, déjalo vencer.`, c.entrevista_id);
   }
   // 5) Opción "te aviso antes de que venza": 30 días antes.
   for (const c of (await db.q(`SELECT * FROM dominios_compras WHERE titularidad='aviso_vencimiento' AND estado IN ('registrada','conectando','lista')
