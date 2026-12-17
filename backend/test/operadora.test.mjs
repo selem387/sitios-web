@@ -84,6 +84,15 @@ test('oferta: $10 por publicación por red, 3 redes, tres frecuencias (diario $9
   assert.equal(OF.nombreFrecuencia('cuatro'), '4 veces por semana');
 });
 
+test('el guion de Ari: sin precio de página ni urgencia; lo de conectar redes queda en la parte de cliente que ya pagó', async () => {
+  const { SISTEMA_VENDEDORA: S } = await import('../src/prospectos/vendedora.js');
+  assert.doesNotMatch(S, /1,290|2,190|11 de la noche|mes gratis/);
+  assert.match(S, /DE REGALO/);
+  assert.match(S, /\$900 al mes/); assert.match(S, /\$390 al mes/); assert.match(S, /\$270 al mes/);
+  const pagado = S.indexOf('SI ESTADO.pago ES "pagado"'), baja = S.indexOf('SI ESTADO.pago ES "baja"'), redes = S.indexOf('usa liga_redes');
+  assert.ok(pagado < redes && redes < baja, 'liga_redes va en la parte de "pagado", antes de "baja"');
+});
+
 test('la liga de pago cobra solo las publicaciones, al mes desde hoy (sin mes gratis), en pesos; la página va de regalo', async () => {
   let cuerpo;
   const p = await crearPago({ id: 7, folio: 'ab12cd', nombre: 'La Trankera', dominio_elegido: 'latrankera.online' }, 'diario',
