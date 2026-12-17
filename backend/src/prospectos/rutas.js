@@ -126,6 +126,11 @@ export const MINIMO_GENERADAS = 6;
 export const PAQUETE = 4;
 /** Las que ve el negocio: las primeras 4 visibles, en el orden en que las ve. */
 export const paquete = (n) => visibles(n).slice(0, PAQUETE);
+/** Texto "Ver las N" (17-dic-2026): cuenta solo las que ve el negocio, no todas las generadas. */
+export function textoVerLas(n) {
+  const k = paquete(n).length;
+  return k === 1 ? 'Ver la propuesta' : k ? `Ver las ${k}` : 'Ver las propuestas';
+}
 /** Para el revisor del equipo: primero el paquete (igual que el negocio), después las de reserva y al final las ocultas. */
 export function ordenRevisor(n) {
   const paq = paquete(n);
@@ -143,7 +148,7 @@ async function opcionHtml(n, i, base, { vista = false, equipo = false } = {}) {
   // Barra borrador: un solo botón "Pedir cambios" (Sebastián, 14-dic-2026) que abre el editor con chat (editor.js).
   // Una oculta solo la ve el equipo, y el equipo edita en su prueba (?eq=1): sin eso el editor decía "No encontrada".
   const acciones = { cambios: `${base}/p/${n.folio}/${i}/editar${equipo || ocultas(n).has(i) ? '?eq=1' : ''}` };
-  return conBarraBorrador(html, { acciones, modo: 'ir', volver: { url: `${base}/p/${n.folio}`, texto: `‹ Ver las ${(n.opciones || []).length || 6}` } });
+  return conBarraBorrador(html, { acciones, modo: 'ir', volver: { url: `${base}/p/${n.folio}`, texto: `‹ ${textoVerLas(n)}` } });
 }
 
 function fichaBlanca(n, s, base, extra) {
@@ -338,7 +343,7 @@ async function atender(c, ruta, base, host) {
       if (n.aprobado_en) return c.html(pagina('Ya autorizado', `<div class="w" style="max-width:560px"><h1>${esc(n.nombre)} ya estaba autorizado</h1><p class="muted" style="margin-top:12px">Por ${esc(n.aprobado_por || '')} el ${new Date(n.aprobado_en).toLocaleString('es-MX', { timeZone: 'America/Merida' })}.</p></div>`));
       return c.html(pagina('Autorizar envío', `<div class="w" style="max-width:560px"><p class="muted">Folio ${esc(n.folio)}</p><h1>¿Autorizar el correo a ${esc(n.nombre)}?</h1>
 <p class="muted" style="margin:12px 0 20px">Se le mandarán sus opciones a ${esc(n.correo || 'su correo')}. Si aún quieres cambios, primero pídeselos a Ari.</p>
-<form method="post" style="display:flex;gap:10px;flex-wrap:wrap"><button class="btn wa" type="submit">Sí, autorizar envío</button><a class="btn sec" href="${base}/prospectos/chat/${n.folio}?revision=1">Pedir cambios a Ari</a><a class="btn sec" href="${base}/p/${n.folio}">Ver las 6</a></form></div>`), 200, { 'cache-control': 'no-store' });
+<form method="post" style="display:flex;gap:10px;flex-wrap:wrap"><button class="btn wa" type="submit">Sí, autorizar envío</button><a class="btn sec" href="${base}/prospectos/chat/${n.folio}?revision=1">Pedir cambios a Ari</a><a class="btn sec" href="${base}/p/${n.folio}">${textoVerLas(n)}</a></form></div>`), 200, { 'cache-control': 'no-store' });
     }
     if ((m = ruta.match(/^\/prospectos\/chat\/([a-z0-9]{4,12})$/))) {
       const n = await pdb.porFolio(m[1]);

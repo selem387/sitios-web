@@ -6,6 +6,7 @@
 // Apagado hasta PROSPECCION_ENVIO_ACTIVO=1.
 import cron from 'node-cron';
 import * as pdb from './db.js';
+import { textoVerLas } from './rutas.js';
 
 const GHL = 'https://services.leadconnectorhq.com';
 const PIT = () => process.env.GHL_PIT_PROSPECTOS || '';
@@ -133,7 +134,7 @@ export async function avisarRevision() {
   const d = DOMINIOS()[0];
   const b = `https://${d}`;
   const filas = ns.map((n) => `<tr><td style="padding:14px 0;border-bottom:1px solid #eee"><b>${esc(n.nombre)}</b> <span style="color:#888">· ${Number(n.resenas || 0).toLocaleString('es-MX')} reseñas · ${esc(n.correo)}</span><br>
-<a href="${b}/prospectos/chat/${n.folio}?revision=1" style="color:#1a56db;font-weight:bold">Revisar con Ari</a> &nbsp;·&nbsp; <a href="${b}/p/${n.folio}" style="color:#1a56db">Ver las 6</a> &nbsp;·&nbsp; <a href="${b}/prospectos/aprobar/${n.folio}" style="color:#15803d;font-weight:bold">Autorizar envío</a></td></tr>`).join('');
+<a href="${b}/prospectos/chat/${n.folio}?revision=1" style="color:#1a56db;font-weight:bold">Revisar con Ari</a> &nbsp;·&nbsp; <a href="${b}/p/${n.folio}" style="color:#1a56db">${textoVerLas(n)}</a> &nbsp;·&nbsp; <a href="${b}/prospectos/aprobar/${n.folio}" style="color:#15803d;font-weight:bold">Autorizar envío</a></td></tr>`).join('');
   const asunto = ns.length === 1 ? `Revisar antes de enviar: ${ns[0].nombre}` : `Revisar antes de enviar: ${ns.length} negocios`;
   const html = `<div style="font-family:Arial,Helvetica,sans-serif;font-size:15px;line-height:1.55;color:#222;max-width:600px">
 <p>Hola:</p><p>${ns.length === 1 ? 'Ya están listas las opciones de página para este negocio' : `Ya están listas las opciones de página para estos ${ns.length} negocios`}. Antes de mandarles el correo, revísalas: en <b>Revisar con Ari</b> puedes pedirle cambios a cualquier opción. Cuando estén bien, da clic en <b>Autorizar envío</b>.</p>
