@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
-import { filaPedido, registrarPedido, registrarPedidoTelegram, referenciasDe } from '../src/prospectos/pedidos.js';
+import { filaPedido, registrarPedido, registrarPedidoTelegram, referenciasDe, sugerir, textoAviso, avisarPedido, atenderBotonPedido } from '../src/prospectos/pedidos.js';
 import { editarHtml } from '../src/prospectos/agente_operadora.js';
 import { porLetra } from '../src/generador/opciones/registro.js';
 
@@ -86,4 +86,80 @@ test('editarHtml devuelve los cambios exactos que aplicó (para el registro)', a
   assert.equal(r.ok, true);
   assert.equal(r.ediciones, 1);
   assert.deepEqual(r.cambios, [{ buscar: '<h1 class="t">Hola mundo grande</h1>', reemplazar: '<h1 class="t">Bienvenidos</h1>' }]);
+});
+
+// ---------------- 17-dic-2026: cada pedido le llega a Sebastián y él decide ----------------
+const previo = (folio, pedido, giro = 'restaurante') => ({ folio, negocio: `Negocio ${folio}`, giro, pedido });
+
+test('sugerencia: lo mismo en otro sitio del mismo giro va al generador; lo de un solo cliente se queda', () => {
+  const f = { giro: 'restaurante', folio: 'ab12cd', pedido: 'Los logos del encabezado más grandes' };
+  const g = sugerir(f, [previo('zz99yy', 'el logo del encabezado se ve chico, más grande')]);
+  assert.equal(g.sugerencia, 'generador');
+  assert.match(g.motivo, /otro sitio de restaurante \(Negocio zz99yy\)/);
+  assert.equal(sugerir(f, [previo('ab12cd', 'logo del encabezado más grande')]).sugerencia, 'sitio'); // mismo sitio no cuenta
+  assert.equal(sugerir(f, [previo('zz99yy', 'logo del encabezado más grande', 'dentista')]).sugerencia, 'sitio'); // otro giro no cuenta
+  assert.equal(sugerir({ ...f, pedido: 'pon el botón en rojo' }, [previo('zz99yy', 'logo del encabezado más grande')]).sugerencia, 'sitio');
+  const dos = sugerir(f, [previo('zz99yy', 'logo encabezado grande'), previo('xx11ww', 'encabezado: el logo más grande'), previo('zz99yy', 'logo encabezado grande otra vez')]);
+  assert.match(dos.motivo, /2 sitios más de restaurante/);
+});
+
+test('el aviso trae sitio, giro, plantilla, lo que pidió y la sugerencia, con los dos botones', async () => {
+  const f = filaPedido({ canal: 'chat', operadora: 'intiviso.lab@gmail.com', n, numero: 3, pedido: 'logo más grande', r: { ok: true, resumen: 'ok', cambios: [] }, dominio: 'timewins.site' });
+  const t = textoAviso(f, 12, { sugerencia: 'sitio', motivo: 'es el primer pedido así en restaurante y parece un ajuste de este cliente' });
+  for (const x of ['Pedido #12 de Jessica', 'Sitio: La Trankera (ab12cd)', 'Giro: restaurante', 'Plantilla: Estrellas (AG), propuesta 3', 'Pidió: "logo más grande"', 'https://timewins.site/p/ab12cd/3', 'Sugiero: Solo este sitio, porque es el primer pedido']) assert.ok(t.includes(x), x);
+  const enviados = [];
+  assert.equal(await avisarPedido(f, 12, { sugerencia: 'generador', motivo: 'x' }, { activo: () => true, enviar: async (c) => enviados.push(c) }), true);
+  assert.deepEqual(enviados[0].reply_markup.inline_keyboard[0].map((b) => [b.text, b.callback_data]), [['Al generador', 'ped:gen:12'], ['Solo este sitio', 'ped:sitio:12']]);
+  assert.equal(await avisarPedido(f, 12, { sugerencia: 'sitio', motivo: 'x' }, { activo: () => false, enviar: async () => assert.fail('no debe mandar') }), false);
+});
+
+test('registrar guarda la sugerencia y avisa sin hacer esperar a la operadora; luego marca avisado', async () => {
+  const b = falsa((sql) => (/SELECT folio, negocio, giro, pedido/.test(sql) ? [previo('zz99yy', 'logo del encabezado más grande')] : []));
+  const avisos = [];
+  let soltar;
+  const espera = new Promise((r) => { soltar = r; });
+  const id = await registrarPedido(filaPedido({ canal: 'chat', n, numero: 3, pedido: 'el logo del encabezado más grande', r: { ok: true, resumen: 'ok', cambios: [] } }),
+    { q: b.q, avisar: async (fila, i, sug) => { avisos.push({ fila, i, sug }); await espera; return true; } });
+  assert.equal(id, 41); // volvió aunque el aviso sigue "en camino"
+  const upd = b.llamadas.find((l) => /SET sugerencia=/.test(l.sql));
+  assert.deepEqual(upd.params.slice(0, 2), [41, 'generador']);
+  await new Promise((r) => setImmediate(r));
+  assert.equal(avisos[0].i, 41);
+  assert.equal(avisos[0].sug.sugerencia, 'generador');
+  soltar();
+  await new Promise((r) => setTimeout(r, 10));
+  assert.ok(b.llamadas.some((l) => /SET avisado=now\(\)/.test(l.sql)));
+  // Si el aviso falla, el pedido igual queda.
+  const c = falsa();
+  assert.equal(await registrarPedido(filaPedido({ canal: 'chat', n, numero: 1, pedido: 'x y z' }), { q: c.q, avisar: async () => { throw new Error('telegram caído'); } }), 41);
+});
+
+test('el botón guarda la decisión de Sebastián y confirma qué pasó', async () => {
+  const b = falsa((sql, p) => (/UPDATE prospeccion\.pedidos_operadora SET decision/.test(sql) ? [{ id: p[0], decision: p[1], negocio: 'La Trankera', giro: 'restaurante' }] : []));
+  assert.equal(await atenderBotonPedido('ped:gen:12', { q: b.q }), 'Guardado: el pedido #12 va al generador (restaurante).');
+  assert.equal(await atenderBotonPedido('ped:sitio:12', { q: b.q }), 'Guardado: el pedido #12 se queda solo en La Trankera.');
+  const ups = b.llamadas.filter((l) => /SET decision/.test(l.sql)).map((l) => l.params);
+  assert.deepEqual(ups, [[12, 'generador'], [12, 'sitio']]);
+  assert.equal(await atenderBotonPedido('ref:aprobar:3', { q: b.q }), null); // los de plantillas siguen su camino
+  assert.equal(await atenderBotonPedido('ped:gen:99', { q: falsa().q }), 'No encontré el pedido #99.');
+});
+
+test('el botón llega por el bot de Sebastián: solo de su chat, y contesta en Telegram', async () => {
+  const { atenderTelegram } = await import('../src/generador/plantillas_ref.js');
+  const antes = { ...process.env };
+  const fetchAntes = globalThis.fetch;
+  const llamadas = [];
+  globalThis.fetch = async (url, o) => { llamadas.push({ metodo: String(url).split('/').pop(), cuerpo: JSON.parse(o.body) }); return { status: 200, json: async () => ({ ok: true, result: {} }) }; };
+  Object.assign(process.env, { TELEGRAM_WEBHOOK_SECRET: 'sec', TELEGRAM_CHAT_ID: '123', TELEGRAM_BOT_TOKEN: 'x', PGCONNECT_TIMEOUT: '1' });
+  try {
+    assert.equal((await atenderTelegram({ callback_query: { id: 'c1', data: 'ped:gen:5', message: { chat: { id: 999 }, message_id: 1 } } }, 'sec')).motivo, 'chat');
+    const r = await atenderTelegram({ callback_query: { id: 'c2', data: 'ped:gen:5', message: { chat: { id: 123 }, message_id: 7 } } }, 'sec');
+    assert.equal(r.ok, true);
+    assert.ok(r.pedido); // pasó por pedidos (aquí sin base: avisa que no pudo guardar)
+    assert.deepEqual(llamadas.map((l) => l.metodo), ['answerCallbackQuery', 'sendMessage']);
+    assert.equal(llamadas[1].cuerpo.reply_to_message_id, 7);
+  } finally {
+    globalThis.fetch = fetchAntes;
+    for (const k of Object.keys(process.env)) if (!(k in antes)) delete process.env[k];
+  }
 });

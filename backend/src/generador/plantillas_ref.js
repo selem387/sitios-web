@@ -89,7 +89,17 @@ export async function atenderTelegram(update, secreto) {
   const cb = update?.callback_query;
   if (!cb) return { ok: true };
   if (String(cb.message?.chat?.id) !== String(process.env.TELEGRAM_CHAT_ID)) return { ok: false, motivo: 'chat' };
-  const m = /^ref:(aprobar|descartar):(\d+)$/.exec(cb.data || '');
+  // Botones de los pedidos de la operadora (17-dic-2026): Sebastián decide si van al generador o se quedan en el sitio.
+  if (/^ped:/.test(cb.data || '')) {
+    const { atenderBotonPedido } = await import('../prospectos/pedidos.js');
+    const aviso = await atenderBotonPedido(cb.data).catch((err) => { console.error('[pedidos] botón', err.message); return 'No pude guardar tu decisión; intenta de nuevo.'; });
+    if (aviso) {
+      await tg('answerCallbackQuery', { callback_query_id: cb.id, text: aviso }).catch(() => {});
+      await tg('sendMessage', { chat_id: cb.message.chat.id, text: aviso, reply_to_message_id: cb.message.message_id }).catch(() => {});
+      return { ok: true, pedido: aviso };
+    }
+  }
+  const m =/^ref:(aprobar|descartar):(\d+)$/.exec(cb.data || '');
   if (!m) return { ok: true };
   const r = await decidir(Number(m[2]), m[1] === 'aprobar');
   const aviso = !r ? `La plantilla #${m[2]} ya estaba decidida.` : r.estado === 'aprobada' ? `Aprobada: la plantilla #${r.id} entra al final de la lista de ${r.giro}.` : `Descartada: la plantilla #${r.id} no se usará.`;
