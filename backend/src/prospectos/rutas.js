@@ -66,7 +66,7 @@ export const POR_TANDA = 3;
 export const textoVerMas = (resto) => (resto >= POR_TANDA ? `Ver ${POR_TANDA} diseños más` : resto === 1 ? 'Ver 1 diseño más' : `Ver ${resto} diseños más`);
 
 export function selectorProspecto(n, base) {
-  const ops = visibles(n);
+  const ops = paquete(n);
   const css = `header{text-align:center;max-width:640px;margin:0 auto}h1{font-size:clamp(28px,6vw,42px);margin-top:6px}header p{margin-top:10px;color:#6B5E52}
 .g{display:grid;grid-template-columns:repeat(auto-fill,minmax(300px,1fr));gap:18px;margin-top:28px}
 .op{background:#fff;border:1px solid #E5DACB;border-radius:20px;overflow:hidden;display:flex;flex-direction:column}
@@ -120,6 +120,20 @@ export const letraDe = (n, i) => n.opciones?.[i - 1]?.letra || LETRAS[i - 1];
 export const ocultas = (n) => new Set((Array.isArray(n.ocultas) ? n.ocultas : []).map(Number));
 // Orden (13-dic-2026): las que la operadora calificó, de mayor a menor puntaje; después las demás en su orden.
 export const visibles = (n) => ordenarPorPuntaje(n, (n.opciones || []).map((o, i) => ({ ...o, i: i + 1 })).filter((o) => !ocultas(n).has(o.i)));
+// Regla de Sebastián (17-dic-2026): se generan mínimo 6 propuestas y en el primer paquete el negocio ve 4; las demás
+// quedan de reserva (entran solas si la operadora oculta alguna del paquete).
+export const MINIMO_GENERADAS = 6;
+export const PAQUETE = 4;
+/** Las que ve el negocio: las primeras 4 visibles, en el orden en que las ve. */
+export const paquete = (n) => visibles(n).slice(0, PAQUETE);
+/** Para el revisor del equipo: primero el paquete (igual que el negocio), después las de reserva y al final las ocultas. */
+export function ordenRevisor(n) {
+  const paq = paquete(n);
+  const en = new Set(paq.map((o) => o.i));
+  const resto = visibles(n).filter((o) => !en.has(o.i));
+  const oc = (n.opciones || []).map((o, i) => ({ ...o, i: i + 1 })).filter((o) => ocultas(n).has(o.i));
+  return [...paq.map((o) => ({ ...o, extra: false, reserva: false, oculta: false })), ...resto.map((o) => ({ ...o, extra: true, reserva: true, oculta: false })), ...oc.map((o) => ({ ...o, extra: true, reserva: false, oculta: true }))];
+}
 
 async function opcionHtml(n, i, base, { vista = false, equipo = false } = {}) {
   const letra = letraDe(n, i);
@@ -487,6 +501,8 @@ export function registerProspectosRoutes(app) {
   if (process.env.NODE_ENV !== 'test') setTimeout(() => import('./rehacer_aprobadas.js').then((m) => m.rehacerMontejoAJUnaVez({ clave: 'rehacer_ak_filas_yw5ubh_16dic', folio: 'yw5ubh', letra: 'AK', mantener: true })).catch((e) => console.error('[aj-portada]', e.message)), 75000).unref?.();
   // Mare Que Burger (16-dic-2026, regla de Sebastián: cada negocio recibe por lo menos 4): solo tenía AG y AI; se completan las aprobadas que falten.
   if (process.env.NODE_ENV !== 'test') setTimeout(() => import('./rehacer_aprobadas.js').then((m) => m.completarAprobadasUnaVez({ clave: 'completar_aprobadas_rka7xa_16dic', folio: 'rka7xa' })).catch((e) => console.error('[completar]', e.message)), 75000).unref?.();
+  // 17-dic-2026: Impala tenía 3 de las 4 aprobadas de restaurante (le faltaba la AJ Cantina) y la lista de los que tienen menos de 6.
+  if (process.env.NODE_ENV !== 'test') setTimeout(() => import('./mas_propuestas.js').then((mp) => mp.diagMenosDeSeis()).catch((e) => console.error('[menos de 6]', e.message)).then(() => import('./rehacer_aprobadas.js')).then((m) => m.completarAprobadasUnaVez({ clave: 'completar_aprobadas_nprsx9_17dic', folio: 'nprsx9' })).catch((e) => console.error('[completar]', e.message)), 50000).unref?.();
   // Mare Que Burger AJ y AK (16-dic-2026): el sello negro del logo no se veía en fondos oscuros y "Bolsas de entrega" salía como platillo.
   if (process.env.NODE_ENV !== 'test') setTimeout(() => import('./rehacer_aprobadas.js').then((m) => m.rehacerMontejoAJUnaVez({ clave: 'rehacer_aj_logo_rka7xa_16dic', folio: 'rka7xa', letra: 'AJ', mantener: true }).then(() => m.rehacerMontejoAJUnaVez({ clave: 'rehacer_ak_logo_rka7xa_16dic', folio: 'rka7xa', letra: 'AK', mantener: true }))).catch((e) => console.error('[aj-portada]', e.message)), 75000).unref?.();
   // Mare Que Burger AJ y AK otra vez (16-dic-2026): el camino de restaurantes no le pasaba a Cantina ni a Antojo el logo para fondo oscuro.

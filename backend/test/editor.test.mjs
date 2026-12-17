@@ -257,7 +257,7 @@ test('aplicarPedido: un cambio solo de texto no se deshace aunque la IA diga que
 test('prueba del equipo en el editor del negocio (?eq=1): todas con su número fijo, también la oculta abierta', () => {
   const h = E.paginaEditor(n, 2, { negocio: true, prueba: true });
   assert.match(h, /Propuesta 2 · Dos \(oculta\)/);
-  assert.match(h, /<option value="2" selected>/);
+  assert.match(h, /<option value="2" selected[ >]/);
   assert.match(h, /\/p\/abc123\/2\/editar/);
   // La vista de la derecha también va con ?eq=1: sin eso la oculta salía "No encontrada" dentro del editor.
   assert.match(h, /\/p\/abc123\/2\/editar\/html\?eq=1"/);

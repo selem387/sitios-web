@@ -10,7 +10,30 @@ import { DIR_PROPUESTAS } from '../generador/propuestas_html.js';
 import { validarEdiciones } from '../panel/ediciones.js';
 import { conversar, llamarAnthropic } from '../ari2/modelo.js';
 import * as pdb from './db.js';
-import { letraDe, ocultas, visibles } from './rutas.js';
+import { letraDe, ocultas, visibles, PAQUETE } from './rutas.js';
+
+/** Propuestas nuevas que se agregan al final sin reemplazar las que hay: restaurantes con las plantillas aprobadas que le
+ *  falten; los demás giros con diseños de letras que todavía no tiene. → el negocio fresco. */
+export async function masSinReemplazar(n, deps = {}) {
+  const e = deps.entrevista || await edb.obtener(n.entrevista_id);
+  const restaurante = e?.brief?.negocio?.arquetipo === 'restaurante';
+  if (restaurante) {
+    const RAp = deps.rap || await import('./rehacer_aprobadas.js');
+    const r = await RAp.completarAprobadas(n, { letras: RAp.APROBADAS_RESTAURANTE, entrevista: e, mantenerSinFallasTecnicas: true });
+    console.log(`[operadora] más sin reemplazar ${n.folio}: agregadas ${r.agregadas.map((a) => a.letra).join(',') || 'ninguna'}; faltan ${r.siguenFaltando.map((x) => x.letra).join(',') || 'ninguna'}`);
+  } else {
+    const MP = deps.mp || await import('./mas_propuestas.js');
+    const r = await MP.agregarPropuestas(n, { entrevista: e });
+    console.log(`[operadora] más sin reemplazar ${n.folio}: agregadas ${r.agregadas.join(',') || 'ninguna'}`);
+  }
+  return (deps.db || pdb).porId(n.id);
+}
+
+/** Regla de Sebastián (17-dic-2026): el negocio ve 4 en su primer paquete; con menos visibles no sale el WhatsApp. */
+export function faltanVisibles(n) {
+  const v = visibles(n).length;
+  return v >= PAQUETE ? null : { ok: false, faltan: PAQUETE - v, motivo: `Solo quedan ${v} propuestas visibles y el negocio debe ver ${PAQUETE}. Todavía no se puede mandar el WhatsApp: sugiérele en una frase generar más propuestas (botón "${BOTON_MAS}") o volver a mostrar alguna oculta.` };
+}
 import { DOMINIOS } from './correos.js';
 import { filaPedido, registrarPedido } from './pedidos.js';
 import { calificar, puntajesDe } from './puntajes.js';
@@ -271,6 +294,8 @@ export function crearEjecutorOperadora(ctx) {
     async generar_whatsapp() {
       const n = await negocio();
       if (n.revision_estado !== 'en_revision') return { ok: false, motivo: `Este prospecto ya no está en revisión (${n.revision_estado}).` };
+      const corto = faltanVisibles(n);
+      if (corto) { ctx.botonesFijos = [BOTON_MAS]; return corto; }
       const op = nombreOperadora(ctx.correo);
       const { texto } = whatsappNegocio(n, op);
       await (ctx.actualizar || pdb.actualizar)(n.id, { wa_texto: texto });
@@ -285,6 +310,8 @@ export function crearEjecutorOperadora(ctx) {
     async enviar_whatsapp() {
       const n = await negocio();
       if (!n.wa_texto) return { ok: false, motivo: 'Primero hay que generar el WhatsApp.' };
+      const corto = faltanVisibles(n);
+      if (corto) { ctx.botonesFijos = [BOTON_MAS]; return corto; }
       // Una sola liga (el editor). textos[liga] y textos.ligas[liga] quedan así para no tocar el resto del envío.
       const w = whatsappNegocio(n, nombreOperadora(ctx.correo));
       const liga = 'editor';
@@ -317,8 +344,11 @@ export function crearEjecutorOperadora(ctx) {
       const O = await import('./operadora.js');
       const nota = `Ya están las propuestas nuevas de ${n.nombre}.`;
       // En segundo plano (~15 min): propuestas nuevas, sin ocultas ni puntajes viejos; al terminar le llegan por correo y Telegram.
-      pdb.actualizar(n.id, { puntajes: null }).catch(() => {})
-        .then(() => O.regenerar(n.id))
+      // Con alguna visible (17-dic-2026): se agregan las que faltan sin tocar las de ahora (ediciones, ocultas y puntajes se
+      // quedan). Solo si ella las descartó todas se rehacen desde cero.
+      const conservar = visibles(n).length > 0;
+      const trabajo = conservar ? masSinReemplazar(n) : pdb.actualizar(n.id, { puntajes: null }).catch(() => {}).then(() => O.regenerar(n.id));
+      trabajo
         .then(async (n2) => {
           await O.reenviarCorreoRevision(n2, nota, ctx.correo).catch((e) => console.error('[operadora] más propuestas correo', e.message));
           const liga = O.ligaRevision(n2);
@@ -328,7 +358,7 @@ export function crearEjecutorOperadora(ctx) {
         .catch((e) => console.error('[operadora] más propuestas', n.folio, e.message));
       await edb.evento(ctx.e.id, 'operadora_mas_propuestas', {}).catch(() => {});
       ctx.botonesFijos = [];
-      return { ok: true, nota: 'Se están haciendo propuestas nuevas (tarda unos 15 minutos). Le llegan por correo y Telegram cuando estén; las de ahora se reemplazan.' };
+      return { ok: true, nota: conservar ? 'Se están haciendo propuestas nuevas (tarda unos 15 minutos). Se agregan a las de ahora, que no cambian; le avisan por correo y Telegram cuando estén.' : 'Se están haciendo propuestas nuevas (tarda unos 15 minutos). Le llegan por correo y Telegram cuando estén; las de ahora se reemplazan.' };
     },
     async ya_comente() {
       const n = await negocio();

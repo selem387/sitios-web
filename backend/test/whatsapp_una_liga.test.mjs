@@ -27,7 +27,7 @@ test('textoWhatsApp sin liga usa la del editor (tandas, aprobación automática 
 
 test('generar_whatsapp muestra un solo mensaje con la liga del editor y un botón de enviar, sin elegir liga', async () => {
   let guardado = null;
-  const n = { id: 7, folio: 'ab12cd', nombre: 'Tacos X', celular: '9991234567', opciones: ops(3), ocultas: [1], revision_estado: 'en_revision' };
+  const n = { id: 7, folio: 'ab12cd', nombre: 'Tacos X', celular: '9991234567', opciones: ops(5), ocultas: [1], revision_estado: 'en_revision' };
   const ctx = { negocioId: 7, leer: async () => n, actualizar: async (_, v) => { guardado = v; } };
   const r = await crearEjecutorOperadora(ctx)('generar_whatsapp', {});
   assert.equal(r.ok, true);

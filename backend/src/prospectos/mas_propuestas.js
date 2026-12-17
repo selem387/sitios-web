@@ -233,3 +233,17 @@ export async function diagPizzaUnaVez({ clave = 'diag_pizza_14dic', folio = '2ww
   const ra = (await pdb.q(`SELECT motivos FROM prospeccion.revision_auto WHERE negocio_id = $1 ORDER BY creado DESC LIMIT 1`, [n.id])).rows[0];
   console.log(`[diag pizza] última revisión de sus 7: ${JSON.stringify(ra?.motivos || null).slice(0, 1500)}`);
 }
+
+/** Negocios con menos de 6 propuestas generadas o menos de 4 visibles (regla de Sebastián, 17-dic-2026). Solo bitácora. */
+export function cortos(negocios, { visiblesDe }) {
+  return negocios.map((n) => ({ folio: n.folio, nombre: n.nombre, estado: n.revision_estado || null, total: (n.opciones || []).length, visibles: visiblesDe(n).length, letras: (n.opciones || []).map((o) => o.letra).join(',') }))
+    .filter((x) => x.total < 6 || x.visibles < 4);
+}
+export async function diagMenosDeSeis() {
+  if (!pdb.activo()) return [];
+  const { visibles } = await import('./rutas.js');
+  const filas = (await pdb.q(`SELECT folio, nombre, opciones, ocultas, puntajes, revision_estado FROM prospeccion.negocios WHERE token IS NOT NULL AND baja IS NOT TRUE ORDER BY folio`)).rows;
+  const c = cortos(filas, { visiblesDe: visibles });
+  console.log(`[menos de 6] ${c.length} de ${filas.length} negocios: ${c.map((x) => `${x.folio} ${x.nombre} [${x.estado}] ${x.total} generadas, ${x.visibles} visibles (${x.letras})`).join(' | ')}`);
+  return c;
+}

@@ -36,13 +36,13 @@ test('la asistente guarda calificaciones con la herramienta y las muestra en ver
   assert.deepEqual(v.propuestas.map((p) => p.puntaje), [null, null, 6]);
 });
 
-test('la página del negocio enseña 3 diseños y un botón claro para ver los demás', async () => {
+test('la página del negocio enseña 3 diseños y un botón claro para ver los demás (paquete de 4, 17-dic-2026)', async () => {
   const { selectorProspecto, textoVerMas } = await import('../src/prospectos/rutas.js');
   const n = { folio: 'ab12cd', nombre: 'La Trankera', opciones: ops(6), puntajes: { 5: 9 } };
   const h = selectorProspecto(n, 'https://x.test');
   assert.equal((h.match(/<article class="op"/g) || []).length, 3);
-  assert.equal((h.match(/<article class="op mas"/g) || []).length, 3);
-  assert.ok(h.includes('Ver 3 diseños más'));
+  assert.equal((h.match(/<article class="op mas"/g) || []).length, 1);
+  assert.ok(h.includes('Ver 1 diseño más'));
   assert.ok(h.indexOf('/p/ab12cd/5?vista=1') < h.indexOf('/p/ab12cd/1?vista=1'));
   assert.equal(textoVerMas(1), 'Ver 1 diseño más');
   assert.equal(textoVerMas(2), 'Ver 2 diseños más');
