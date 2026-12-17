@@ -622,5 +622,15 @@ export function registerPanelRoutes(app, wrap) {
     const B = await import('./blog.js');
     return B.sincronizarConPublicador({ invalidar: S.invalidar });
   }));
+  // Publicaciones de un sitio con su propia cuenta en el publicador → su blog (firma HMAC por sitio).
+  app.post('/blog/v1/publicador/webhook/:id', async (c) => {
+    const crudo = await c.req.text();
+    try {
+      await S.migrarPanel();
+      const B = await import('./blog.js');
+      const r = await B.avisoDeSitio(c.req.param('id'), crudo, c.req.header('x-publicador-firma'), { invalidar: S.invalidar });
+      return c.json(r.cuerpo, r.status);
+    } catch (x) { console.error('[blog] aviso del publicador', x.message); return c.json({ error: true }, 500); }
+  });
   import('./blog.js').then((B) => B.iniciarSincronizacion({ invalidar: S.invalidar })).catch((e) => console.error('[blog] inicio', e.message));
 }
