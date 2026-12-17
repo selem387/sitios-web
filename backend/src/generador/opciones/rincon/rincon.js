@@ -71,9 +71,14 @@ export function paginaRincon(d) {
     : D.grupos.map((g) => `<div class="rc-grupo rc-solo"><h3>${esc(g.nombre)}</h3>${grupoHTML(g)}</div>`).join('');
   const carta = D.grupos.length ? `<section class="rc-carta" id="menu"><div class="rc-hoja"><h2>${esc(D.categorias)}</h2>${pestanas}${D.docs.length ? `<p class="rc-docs">${D.docs.map((u, k) => `<a class="rc-btn rc-btn-l" href="${esc(u)}" target="_blank" rel="noopener">${D.docs.length > 1 ? `Menú ${k + 1} (PDF)` : 'Descarga el menú (PDF)'}</a>`).join('')}</p>` : ''}</div></section>` : '';
 
-  const resenas = D.testimonios.length ? `<section class="rc-resenas" id="resenas"><h2 class="rc-script">Nos dicen</h2><div class="rc-citas n${Math.min(3, D.testimonios.length)}">${D.testimonios.slice(0, 3).map((x) => `<blockquote><p>${esc(x.texto)}</p><cite>${esc(x.nombre || 'Cliente')}</cite></blockquote>`).join('')}</div></section>` : '';
+  // Una sola opinión grande sobre la banda guinda; las demás, en renglones cortos debajo (no tarjetas).
+  const [cita1, ...otras] = D.testimonios;
+  const resenas = cita1 ? `<section class="rc-resenas" id="resenas"><h2 class="rc-script">Nos dicen</h2><blockquote class="rc-gran"><p>“${esc(cita1.texto)}”</p><cite>${esc(cita1.nombre || 'Cliente')}</cite></blockquote>${otras.length ? `<ul class="rc-mas">${otras.slice(0, 2).map((x) => `<li>“${esc(x.texto)}” <b>${esc(x.nombre || 'Cliente')}</b></li>`).join('')}</ul>` : ''}</section>` : '';
+  // Con dos o más renglones de horario, va en su propia tabla (día y horas); si no, se queda en la visita.
+  const filas = horas.map((h) => { const m = h.match(/^(.*?[a-záéíóúñ.])\s*:?\s*(\d.*)$/i); return m ? [m[1].trim(), m[2].trim()] : [h, '']; });
+  const tablaHoras = horas.length >= 2 ? `<section class="rc-horario" id="horario"><h2>Horario</h2><table class="rc-tabla"><tbody>${filas.map(([a, b]) => (b ? `<tr><th scope="row">${esc(a)}</th><td>${esc(b)}</td></tr>` : `<tr><td colspan="2">${esc(a)}</td></tr>`)).join('')}</tbody></table></section>` : '';
 
-  const visita = `<section class="rc-visita" id="contacto"><h2>${esc(D.visita)}</h2><div class="rc-datos">${D.direccion ? `<p><b>DÓNDE</b>${esc(D.direccion)}</p>` : ''}${horas.length ? `<p><b>HORARIO</b>${horas.map(esc).join('<br>')}</p>` : ''}${D.tel ? `<p><b>WHATSAPP</b><a${wa}>${esc(D.tel)}</a></p>` : ''}${D.email ? `<p><b>CORREO</b><a href="mailto:${esc(D.email)}">${esc(D.email)}</a></p>` : ''}</div><p class="rc-vbtn"><a class="rc-btn"${wa}>${esc(D.cta)}</a>${mapa ? `<a class="rc-btn rc-btn-l como-llegar" href="${esc(mapa)}" target="_blank" rel="noopener">Cómo llegar</a>` : ''}</p>${D.direccion ? `<div class="rc-mapa">${mapaHTML(D)}</div>` : ''}</section>`;
+  const visita = `<section class="rc-visita" id="contacto"><h2>${esc(D.visita)}</h2><div class="rc-datos">${D.direccion ? `<p><b>DÓNDE</b>${esc(D.direccion)}</p>` : ''}${horas.length && !tablaHoras ? `<p><b>HORARIO</b>${horas.map(esc).join('<br>')}</p>` : ''}${D.tel ? `<p><b>WHATSAPP</b><a${wa}>${esc(D.tel)}</a></p>` : ''}${D.email ? `<p><b>CORREO</b><a href="mailto:${esc(D.email)}">${esc(D.email)}</a></p>` : ''}</div><p class="rc-vbtn"><a class="rc-btn"${wa}>${esc(D.cta)}</a>${mapa ? `<a class="rc-btn rc-btn-l como-llegar" href="${esc(mapa)}" target="_blank" rel="noopener">Cómo llegar</a>` : ''}</p>${D.direccion ? `<div class="rc-mapa">${mapaHTML(D)}</div>` : ''}</section>`;
 
   const fotos = galeria.length ? `<section class="rc-galeria" aria-label="Fotos de ${esc(D.nombre)}"><div class="rc-gal n${columnasParejas(galeria.length)}">${galeria.map((x) => `<figure>${imgR(x)}</figure>`).join('')}</div></section>` : '';
 
@@ -89,7 +94,7 @@ ${CSS_RINCON}
 </style></head>
 <body class="l-rincon">
 ${barra}
-<main>${portada}${casa}${carta}${vit}${resenas}${todos}${visita}${fotos}</main>
+<main>${portada}${casa}${carta}${tablaHoras}${vit}${resenas}${todos}${visita}${fotos}</main>
 ${pie}
 <span class="etq">Propuesta ${esc(D.letra)}</span>
 <script>document.querySelectorAll('.rc-nav a').forEach((a)=>a.addEventListener('click',()=>{a.closest('details').open=false;}));</script>
@@ -126,7 +131,7 @@ h1,h2,h3{font-family:'Young Serif',serif;font-weight:400;line-height:1.08}
 .rc-cta{display:flex;justify-content:center;flex-wrap:wrap;gap:12px}
 .rc-ovalo{display:block;margin:0;width:100%;aspect-ratio:4/5;border-radius:50%;padding:10px;border:4px solid #111;box-shadow:inset 0 0 0 3px var(--crema),inset 0 0 0 5px #111}
 .rc-ovalo{position:relative}.rc-ovalo img{position:absolute;inset:10px;width:calc(100% - 20px);height:calc(100% - 20px);max-width:none;object-fit:cover;border-radius:50%}
-.rc-casa.con-foto{display:grid;grid-template-columns:minmax(0,420px) minmax(0,520px);justify-content:center;align-items:center;gap:clamp(30px,6vw,90px)}
+.rc-casa.con-foto{display:grid;grid-template-columns:minmax(0,760px);justify-content:center;justify-items:center;gap:clamp(26px,4vw,44px)}.rc-casa.con-foto .rc-ovalo{width:min(78vw,380px)}.rc-casa-txt .rc-maq{max-width:62ch;margin-left:auto;margin-right:auto}
 .rc-rama{position:absolute;top:12%;width:clamp(90px,11vw,170px);color:var(--hoja);z-index:0;pointer-events:none}
 .rc-rama.izq{left:-14px}.rc-rama.der{right:-14px;transform:scaleX(-1)}
 .rc-rama svg{width:100%;height:auto;display:block}
@@ -169,10 +174,12 @@ h1,h2,h3{font-family:'Young Serif',serif;font-weight:400;line-height:1.08}
 .rc-grupo em,.rc-panel em{display:block;font-style:normal;font-size:15px;color:#4F5C4B}
 .rc-docs{display:flex;justify-content:center;gap:12px;flex-wrap:wrap;margin-top:10px}
 /* reseñas */
-.rc-citas{display:grid;grid-template-columns:repeat(3,minmax(0,320px));justify-content:center;gap:30px}
-.rc-citas.n1{grid-template-columns:minmax(0,560px)}.rc-citas.n2{grid-template-columns:repeat(2,minmax(0,400px))}
-.rc-citas blockquote{border:2px solid var(--tinta);border-radius:999px 999px 20px 20px;padding:60px 28px 34px;display:grid;gap:14px}
-.rc-citas p{font-size:17px}.rc-citas cite{font-family:'Pinyon Script',cursive;font-style:normal;font-size:34px;color:var(--guinda)}
+.rc-resenas{background:var(--guinda);color:#FFF8EC}.rc-resenas .rc-script{color:#FFF8EC}
+.rc-gran{max-width:900px;margin:0 auto;display:grid;gap:18px}.rc-gran p{font-family:var(--fs,inherit);font-size:clamp(24px,3vw,38px);line-height:1.3}
+.rc-gran cite{font-family:'Pinyon Script',cursive;font-style:normal;font-size:40px;color:#F3D9A8}
+.rc-mas{list-style:none;padding:0;margin:40px auto 0;max-width:820px;display:grid;gap:14px;border-top:1px solid rgba(255,248,236,.35);padding-top:28px}.rc-mas li{font-size:16px;line-height:1.55}.rc-mas b{display:block;font-weight:600;font-size:14px;letter-spacing:.12em;text-transform:uppercase;margin-top:4px;color:#F3D9A8}
+.rc-horario{padding:clamp(60px,7vw,100px) clamp(16px,6vw,90px);text-align:center;background:var(--crema)}.rc-horario h2{font-size:clamp(36px,4vw,58px);margin-bottom:30px}
+.rc-tabla{margin:0 auto;border-collapse:collapse;width:min(100%,640px);font-size:17px}.rc-tabla th,.rc-tabla td{padding:14px 18px;border-bottom:2px dotted var(--tinta);text-align:left}.rc-tabla th{font-weight:600;letter-spacing:.06em}.rc-tabla td{text-align:right}
 /* visita */
 .rc-visita{background:var(--beige)}
 .rc-datos{display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:24px;max-width:980px;margin:0 auto;text-align:center}
@@ -199,7 +206,7 @@ h1,h2,h3{font-family:'Young Serif',serif;font-weight:400;line-height:1.08}
   .rc-vgrid,.rc-vgrid.n2,.rc-vgrid.n4{grid-template-columns:repeat(2,minmax(0,1fr));gap:16px}.rc-vgrid.n1{grid-template-columns:minmax(0,1fr)}
   .rc-pieza h3{font-size:19px}
   .rc-etiquetas{flex-wrap:nowrap;overflow-x:auto;justify-content:flex-start;padding-bottom:8px}.rc-etiquetas label{white-space:nowrap}
-  .rc-citas,.rc-citas.n2{grid-template-columns:1fr}
+
   .rc-mapa{border-radius:24px}
   .rc-gal,.rc-gal.n2,.rc-gal.n3{grid-template-columns:repeat(2,minmax(0,1fr))}.rc-gal.n1{grid-template-columns:minmax(0,1fr)}
 }
