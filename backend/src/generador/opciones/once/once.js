@@ -36,7 +36,10 @@ export function paginaOnce(d) {
   const horas = horasR(D.horario);
   const mapa = mapaLiga(D);
 
-  const nav = `<nav class="on-nav" aria-label="Secciones">${D.grupos.length ? '<a href="#menu">Carta</a>' : ''}<a href="#nosotros">Nosotros</a><a href="#contacto">Visítanos</a></nav>`;
+  // Índice fijo a la derecha (en computadora): números y nombres de las secciones; marca dónde va el visitante.
+  const secs = [['#nosotros', 'Nosotros'], D.grupos.length && ['#menu', 'Carta'], D.testimonios.length && ['#resenas', 'Reseñas'], ['#contacto', 'Visítanos']].filter(Boolean);
+  const indice = `<nav class="on-indice" aria-label="Secciones">${secs.map(([h, x], k) => `<a href="${h}"><b>${String(k + 1).padStart(2, '0')}</b><span>${esc(x)}</span></a>`).join('')}</nav>`;
+  const nav = '';
   const portada = `<section class="on-portada" id="inicio"><header class="on-barra"><a class="on-mini" href="#inicio">${D.logo ? `<span class="on-logo">${D.logo}</span>` : esc(D.nombre)}</a>${nav}${D.redes.length ? `<p class="on-rs">${enlacesRedes(D.redes)}</p>` : ''}</header><div class="on-tira n${tira.length}">${tira.map((x) => `<figure>${imgR(x, { eager: true })}</figure>`).join('')}</div><div class="on-placa"><p class="on-nombre">${esc(D.nombre)}</p>${D.ciudad ? `<p class="on-ciudad">${esc(D.ciudad)}</p>` : ''}<a class="on-btn"${wa}>${esc(D.cta)}</a></div></section>`;
 
   const parr = D.parrafos.length ? D.parrafos : [D.subtitulo].filter(Boolean);
@@ -63,9 +66,11 @@ export function paginaOnce(d) {
 ${CSS_ONCE}
 </style></head>
 <body class="l-once">
+${indice}
 <main>${portada}${nosotros}${carta}${platos}${cita}${visita}${fotos}</main>
 ${pie}
 <span class="etq">Propuesta ${esc(D.letra)}</span>
+<script>(()=>{const ls=[...document.querySelectorAll('.on-indice a')];if(!ls.length||!('IntersectionObserver' in window))return;const io=new IntersectionObserver((es)=>es.forEach((e)=>{if(e.isIntersecting)ls.forEach((a)=>a.classList.toggle('activo',a.getAttribute('href')==='#'+e.target.id));}),{rootMargin:'-45% 0px -50% 0px'});ls.forEach((a)=>{const t=document.querySelector(a.getAttribute('href'));if(t)io.observe(t);});})();</script>
 </body></html>`;
 }
 
@@ -84,7 +89,11 @@ a:focus-visible{outline:2px solid var(--oro);outline-offset:3px}
 .on-barra{position:absolute;inset:0 0 auto;z-index:5;display:flex;align-items:center;justify-content:space-between;gap:20px;padding:18px clamp(16px,3vw,44px)}
 .on-mini{font-family:'Big Shoulders Display',sans-serif;font-weight:900;font-size:22px;letter-spacing:.08em;text-transform:uppercase;text-decoration:none}
 .on-logo img{max-height:52px;width:auto;max-width:170px}
-.on-nav{display:flex;gap:28px;font-size:15px}.on-nav a{text-decoration:none}
+.on-indice{position:fixed;right:clamp(14px,2vw,30px);top:50%;transform:translateY(-50%);z-index:40;display:grid;gap:14px;padding:18px 14px;background:rgba(18,13,11,.72);border-left:1px solid var(--oro);backdrop-filter:blur(6px)}
+.on-indice a{display:grid;grid-template-columns:auto auto;align-items:baseline;gap:10px;text-decoration:none;color:var(--hueso)}
+.on-indice b{font-family:'Big Shoulders Display',sans-serif;font-weight:900;font-size:22px;color:var(--oro)}
+.on-indice span{font-family:'Big Shoulders Display',sans-serif;font-weight:700;font-size:15px;letter-spacing:.16em;text-transform:uppercase}
+.on-indice a.activo span,.on-indice a:hover span{color:var(--oro)}
 .on-rs{display:flex;gap:10px}.on-rs a{display:inline-grid;place-items:center;width:36px;height:36px}.on-rs svg{width:19px;height:19px;fill:currentColor}
 .on-tira{position:absolute;inset:0;display:grid;grid-template-columns:repeat(3,1fr);gap:6px}
 .on-tira.n1{grid-template-columns:1fr}.on-tira.n2{grid-template-columns:1fr 1fr}
@@ -141,7 +150,7 @@ a:focus-visible{outline:2px solid var(--oro);outline-offset:3px}
 .on-pcols{display:flex;justify-content:space-between;align-items:center;gap:20px;flex-wrap:wrap;margin-top:30px;font-size:15px;color:#BDAF9B}
 .etq{position:fixed;left:14px;bottom:14px;z-index:50;background:var(--oro);color:var(--on-oro);font:600 11px/1 'Jost',sans-serif;padding:8px 12px;letter-spacing:.08em}
 @media (max-width:760px){
-  .on-nav{display:none}
+  .on-indice{display:none}
   .on-tira{gap:4px}
   .on-fila,.on-fila.n6,.on-fila.n4{grid-template-columns:none;grid-auto-flow:column;grid-auto-columns:72%;overflow-x:auto;scroll-snap-type:x mandatory;padding-bottom:12px}
   .on-fila figure{scroll-snap-align:start}
