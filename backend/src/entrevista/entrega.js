@@ -259,11 +259,14 @@ export async function generarQrMesa(e, urlBase, { forzar = false } = {}) {
 }
 
 export async function entregarQrMesa(e, sv, dominio) {
-  const r = await generarQrMesa(e, `https://${String(dominio).replace(/^https?:\/\//, '').replace(/\/$/, '')}`, { forzar: true });
+  const base = `https://${String(dominio).replace(/^https?:\/\//, '').replace(/\/$/, '')}`;
+  // La imagen del QR y las tarjetas se entregan en su propio dominio (19-dic-2026, pedido de Sebastián).
+  const { ligasQr } = await import('../panel/menu_imagen.js');
+  const r = ligasQr(await generarQrMesa(e, base, { forzar: true }), base);
   await avisar(e.id, [
     `Para las mesas: esta es la página de tu menú 👉 ${r.url_menu}\nCuando tus clientes escaneen el código QR, les abre directo el menú.`,
     `Tu código QR (con tu logo) en buena resolución: ${r.qr}`,
     `Y tus tarjetas de mesa listas para imprimir en hoja carta y recortar (4 por hoja): ${r.tarjetas}`,
-  ], { evento: 'qr_menu', datos: { ...r, media: [{ url: r.qr, tipo: 'imagen', nombre: 'qr-menu.png' }, { url: r.tarjetas, tipo: 'documento', nombre: 'tarjetas-de-mesa.pdf' }] } });
+  ], { evento: 'qr_menu', datos: { ...r, media: [{ url: r.qr_archivo, tipo: 'imagen', nombre: 'qr-menu.png' }, { url: r.tarjetas_archivo, tipo: 'documento', nombre: 'tarjetas-de-mesa.pdf' }] } });
   return r;
 }

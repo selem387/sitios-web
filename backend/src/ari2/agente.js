@@ -57,6 +57,7 @@ export function panelDe(brief = {}) {
       'Nombre de tu negocio',
       'Primera pantalla (titular, frase y botón)',
       menu ? 'Menú, precios y fotos: cada platillo con nombre, precio, descripción, su foto y la casilla "Destacar en Lo más pedido". Los destacados con foto son los que salen en la tira de platillos con foto ("Lo más pedido").' : 'Productos y servicios con precios',
+      ...(menu ? ['Código QR para tus mesas: descarga el QR (en su propio dominio, lleva a la página de su menú) y las tarjetas de mesa en PDF', 'Imagen de tu menú: el botón "Generar imagen del menú" arma una imagen con los colores, letras y logo de su página y todos sus platillos, en una hoja carta (o dos si el menú es largo), para imprimir (PDF) o compartir (imagen). Si cambia platillos o precios, la vuelve a generar.'] : []),
       'Promociones: la sección "Promociones" de su página; cada promoción con su foto, nombre, precio y descripción, con botones para agregar, quitar y reordenar (si las quita todas, la sección deja de salir)',
       'Promoción: un solo aviso de texto (sin fotos) que sale arriba en la página',
       'Horarios y contacto',
