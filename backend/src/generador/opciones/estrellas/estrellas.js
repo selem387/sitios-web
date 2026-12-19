@@ -18,6 +18,7 @@
 // Sin librerías. Con "reducir movimiento" el sello no gira.
 import { esc } from '../../kit/utiles.js';
 import { enlacesRedes } from '../../iconos_redes.js';
+import { lineasHorario } from '../../kit/horas.js';
 
 export const PAR_AG = { titulos: 'Archivo', cuerpo: 'Inter', ui: 'Inter', estilo: 'moderno' };
 export const URL_FUENTES_AG = 'https://fonts.googleapis.com/css2?family=Archivo:wdth,wght@125,700;125,800&family=EB+Garamond:ital,wght@1,500&family=Inter:wght@400;600;700&display=swap';
@@ -64,7 +65,7 @@ export function datosEstrellas(d) {
     .filter((x, i, a) => x?.url && a.findIndex((y) => y?.url === x.url) === i);
   const dir = d.direccion || [c.direccion?.calle || (typeof c.direccion === 'string' ? c.direccion : ''), c.direccion?.colonia, c.direccion?.ciudad].filter(Boolean).join(', ');
   return {
-    letra: d.letra, nombre: d.nombre || brief.negocio?.nombre || '', logo: d.logoBarra || '',
+    letra: d.letra, nombre: d.nombre || brief.negocio?.nombre || '', logo: d.logoBarra || '', logoOscuro: d.logoOscuro || d.logoBarra || '',
     titular: t.titular || '', subtitulo: t.subtitulo || '', cta: t.cta || 'Pide por WhatsApp', visita: t.visita || 'Visítanos',
     historia: String(t.sobre || brief.confianza?.historia_corta || '').trim(),
     promo: d.promo || brief.oferta?.promocion_actual || '',
@@ -81,20 +82,35 @@ export function paginaEstrellas(d) {
   const D = datosEstrellas(d);
   const p = d.pal || {}, f = d.f || {};
   const wa = d.wa ? ` href="${esc(d.wa)}" target="_blank" rel="noopener"` : ' href="#contacto"';
-  const [hero, ...resto] = D.reales;
-  const mazo = resto.slice(0, 4), banda = resto[4] || null, galeria = resto.slice(banda ? 5 : 4, (banda ? 5 : 4) + 6);
+  // Ninguna foto se repite (19-dic-2026, Mare Que Burger AG: la misma foto salía en el mazo, en "lo más pedido" y en la
+  // galería, y al guardar se cambiaba por 7 rellenos). Cada foto va una sola vez: portada, mazo, carta, sueltos, banda y
+  // galería, en ese orden; la galería lleva solo las que sobran y tantas columnas como fotos.
+  const clave = (u) => String(u || '').replace(/&amp;/g, '&').split('#')[0].replace(/[?&]w=\d+/, '').replace(/\?$/, '');
+  const vistas = new Set();
+  const tomar = (u) => { const k = clave(u); if (!k || vistas.has(k)) return false; vistas.add(k); return true; };
+  const reales = D.reales.filter((x) => !vistas.has(clave(x.url)));
+  const [hero, ...resto0] = reales; if (hero) tomar(hero.url);
+  const mazo = resto0.filter((x) => tomar(x.url)).slice(0, 4);
+  for (const x of resto0) if (!mazo.includes(x)) vistas.delete(clave(x.url));
+  D.grupos = D.grupos.map((g) => ({ ...g, items: g.items.map((it) => (it.img && !tomar(it.img) ? { ...it, img: '', recortado: false } : it)) }));
+  D.sueltos = D.sueltos.filter((x) => tomar(x.img));
+  const resto = resto0.filter((x) => !mazo.includes(x) && !vistas.has(clave(x.url)));
+  const banda = resto[0] || null; if (banda) tomar(banda.url);
+  const galeria = resto.slice(banda ? 1 : 0).filter((x) => tomar(x.url)).slice(0, 6);
+  // Columnas sin fila a medias: en computadora una por foto; en celular 2 o 3 según cuántas haya.
+  const colsCel = (n) => (n <= 3 ? n : n === 4 ? 2 : 3);
   const parrafos = D.historia.split(/\n\s*\n|\n/).map((x) => x.trim()).filter(Boolean);
   const nav = [['inicio', 'Inicio'], parrafos.length ? ['historia', 'Historia'] : null, D.grupos.length ? ['carta', 'Carta'] : null, ['contacto', D.visita]].filter(Boolean);
   const sello = `<span class="eg-sello" aria-hidden="true"><svg viewBox="0 0 100 100"><defs><path id="eg-c" d="M50 50m-38 0a38 38 0 1 1 76 0a38 38 0 1 1-76 0"/></defs><text><textPath href="#eg-c">${esc(`${D.nombre} · ${D.nombre} · ${D.nombre} · `.toUpperCase())}</textPath></text></svg></span>`;
   const portada = `<section class="eg-hero" id="inicio"><div class="eg-hero-tarj">${hero ? img(hero, { cls: 'eg-hero-img', eager: true }) : ''}<div class="eg-hero-txt"><h1 class="eg-tit">${contorno(D.titular)}</h1>${D.subtitulo ? `<p class="eg-sub">${esc(D.subtitulo)}</p>` : ''}<p class="eg-acc"><a class="eg-pill"${wa}>${esc(D.cta)} →</a>${D.grupos.length ? '<a class="eg-link" href="#carta">Ver la carta</a>' : ''}</p></div>${sello}</div></section>`;
   const historia = parrafos.length ? `<section class="eg-hist" id="historia"><p class="eg-etq">Nuestra historia</p><h2 class="eg-h2">${contorno(D.nombre, { renglones: 1 }).replace(/<\/?b>/g, '').replace(/^/, '<span class="eg-cont">').replace(/$/, '</span>')}<br><i>${esc(parrafos.length > 1 ? 'desde el principio' : 'en pocas palabras')}</i></h2>${parrafos.slice(0, 3).map((x) => `<p>${esc(x)}</p>`).join('')}</section>` : '';
-  const bandaMazo = mazo.length ? `<section class="eg-vino eg-mazo-sec">${ONDA_ARRIBA}<div class="eg-mazo-in"><div class="eg-mazo-txt">${parrafos[3] ? `<p>${esc(parrafos[3])}</p>` : (D.subtitulo ? `<p>${esc(D.subtitulo)}</p>` : '')}${mazo.length > 1 ? `<p class="eg-flechas"><button type="button" class="eg-ant" aria-label="Foto anterior">←</button><button type="button" class="eg-sig" aria-label="Foto siguiente">→</button><span class="eg-cuenta">01 / ${String(mazo.length).padStart(2, '0')}</span></p>` : ''}</div><div class="eg-mazo" data-n="${mazo.length}">${mazo.map((x, k) => `<figure class="eg-carta" style="--k:${k}">${img(x)}</figure>`).join('')}</div></div>${ONDA_ABAJO}</section>` : '';
+  const bandaMazo = mazo.length ? `<section class="eg-vino eg-mazo-sec">${ONDA_ARRIBA}<div class="eg-mazo-in"><div class="eg-mazo-txt"><p>${esc(parrafos[3] || `Un vistazo a ${D.nombre}.`)}</p>${mazo.length > 1 ? `<p class="eg-flechas"><button type="button" class="eg-ant" aria-label="Foto anterior">←</button><button type="button" class="eg-sig" aria-label="Foto siguiente">→</button><span class="eg-cuenta">01 / ${String(mazo.length).padStart(2, '0')}</span></p>` : ''}</div><div class="eg-mazo" data-n="${mazo.length}">${mazo.map((x, k) => `<figure class="eg-carta" style="--k:${k}">${img(x)}</figure>`).join('')}</div></div>${ONDA_ABAJO}</section>` : '';
   const pastillas = D.grupos.length > 1 ? `<nav class="eg-pills" aria-label="Categorías">${D.grupos.map((g, k) => `<a class="eg-pill${k ? ' eg-pill-o' : ''}" href="#cat-${k}">${esc(g.nombre)}</a>`).join('')}</nav>` : '';
-  const carta = D.grupos.length ? `<section class="eg-carta-sec" id="carta"><div class="eg-carta-cab"><h2 class="eg-h2 eg-izq"><i>Nuestra</i><br><b>carta</b></h2>${D.subtitulo ? `<p class="eg-carta-intro">${esc(D.subtitulo)}</p>` : ''}</div>${pastillas}${D.grupos.map((g, k) => `<div class="eg-cat" id="cat-${k}"><h3><span>${esc(g.nombre)}</span><small>${String(g.items.length).padStart(2, '0')}</small></h3><ul class="eg-items">${g.items.map((it) => `<li${it.img ? '' : ' class="eg-sin-img"'}>${it.img ? `<img src="${esc(it.img)}" alt="${esc(it.nombre)}" loading="lazy" class="${it.recortado ? 'eg-rec' : ''}">` : ''}<div><p class="eg-it-n">${esc(it.nombre)}${it.precio ? ` <em>${esc(it.precio)}</em>` : ''}</p>${it.descripcion ? `<p class="eg-it-d">${esc(it.descripcion)}</p>` : ''}</div></li>`).join('')}</ul></div>`).join('')}${D.sueltos.length ? `<ul class="eg-sueltos">${D.sueltos.map((x) => `<li><img src="${esc(x.img)}" alt="${esc(x.nombre)}" loading="lazy"><p>${esc(x.nombre)}${x.precio ? ` <em>${esc(x.precio)}</em>` : ''}</p></li>`).join('')}</ul>` : ''}${D.docs.length || D.menus.length ? `<p class="eg-docs">${[...D.docs, ...D.menus].map((u, k) => `<a class="eg-pill eg-pill-o" href="${esc(u)}" target="_blank" rel="noopener">Ver menú${D.docs.length + D.menus.length > 1 ? ` ${k + 1}` : ''}</a>`).join('')}</p>` : ''}</section>` : '';
-  const fotoBanda = banda ? `<section class="eg-banda">${img(banda, { cls: 'eg-banda-img' })}<div class="eg-banda-txt"><h2 class="eg-tit">${contorno(D.promo || '¿Se te antojó?')}</h2><a class="eg-pill"${wa}>${esc(D.cta)} →</a></div></section>` : '';
+  const carta = D.grupos.length ? `<section class="eg-carta-sec" id="carta"><div class="eg-carta-cab"><h2 class="eg-h2 eg-izq"><i>Nuestra</i><br><b>carta</b></h2></div>${pastillas}${D.grupos.map((g, k) => `<div class="eg-cat" id="cat-${k}"><h3><span>${esc(g.nombre)}</span><small>${String(g.items.length).padStart(2, '0')}</small></h3><ul class="eg-items">${g.items.map((it) => `<li${it.img ? '' : ' class="eg-sin-img"'}>${it.img ? `<img src="${esc(it.img)}" alt="${esc(it.nombre)}" loading="lazy" class="${it.recortado ? 'eg-rec' : ''}">` : ''}<div><p class="eg-it-n">${esc(it.nombre)}${it.precio ? ` <em>${esc(it.precio)}</em>` : ''}</p>${it.descripcion ? `<p class="eg-it-d">${esc(it.descripcion)}</p>` : ''}</div></li>`).join('')}</ul></div>`).join('')}${D.sueltos.length ? `<ul class="eg-sueltos" style="--n:${D.sueltos.length};--nc:${colsCel(D.sueltos.length)}">${D.sueltos.map((x) => `<li><img src="${esc(x.img)}" alt="${esc(x.nombre)}" loading="lazy"><p>${esc(x.nombre)}${x.precio ? ` <em>${esc(x.precio)}</em>` : ''}</p></li>`).join('')}</ul>` : ''}${D.docs.length || D.menus.length ? `<p class="eg-docs">${[...D.docs, ...D.menus].map((u, k) => `<a class="eg-pill eg-pill-o" href="${esc(u)}" target="_blank" rel="noopener">Ver menú${D.docs.length + D.menus.length > 1 ? ` ${k + 1}` : ''}</a>`).join('')}</p>` : ''}</section>` : '';
+  const fotoBanda = true ? `<section class="eg-banda${banda ? '' : ' eg-banda-sin'}">${banda ? img(banda, { cls: 'eg-banda-img' }) : ''}<div class="eg-banda-txt"><h2 class="eg-tit">${contorno(D.promo || '¿Se te antojó?')}</h2><a class="eg-pill"${wa}>${esc(D.cta)} →</a></div></section>` : '';
   const resenas = D.testimonios.length ? `<section class="eg-res"><p class="eg-etq">Lo que dicen</p><div class="eg-res-in">${D.testimonios.slice(0, 3).map((x) => `<blockquote><p>“${esc(x.texto)}”</p><cite>${esc(x.nombre || '')}</cite></blockquote>`).join('')}</div></section>` : '';
-  const gal = galeria.length ? `<section class="eg-gal"><div class="eg-gal-cab"><h2 class="eg-h2 eg-izq"><span class="eg-cont">Mira lo que</span><br><b>preparamos</b></h2>${D.instagram ? `<a class="eg-pill" href="https://instagram.com/${esc(D.instagram)}" target="_blank" rel="noopener">@${esc(D.instagram)} en Instagram →</a>` : ''}</div><div class="eg-gal-fila">${galeria.map((x) => `<figure>${img(x)}</figure>`).join('')}</div></section>` : '';
-  const datos = [D.horario ? ['Horario', esc(D.horario).replace(/;\s*/g, '<br>')] : null, D.tel ? ['WhatsApp', `<a${wa}>${esc(D.tel)}</a>`] : null, D.email ? ['Correo', `<a href="mailto:${esc(D.email)}">${esc(D.email)}</a>`] : null, D.redes.length ? ['Síguenos', `<span class="rs">${enlacesRedes(D.redes)}</span>`] : null].filter(Boolean);
+  const gal = galeria.length ? `<section class="eg-gal"><div class="eg-gal-cab"><h2 class="eg-h2 eg-izq"><span class="eg-cont">Mira lo que</span><br><b>preparamos</b></h2>${D.instagram ? `<a class="eg-pill" href="https://instagram.com/${esc(D.instagram)}" target="_blank" rel="noopener">@${esc(D.instagram)} en Instagram →</a>` : ''}</div><div class="eg-gal-fila" style="--n:${galeria.length};--nc:${colsCel(galeria.length)}">${galeria.map((x) => `<figure>${img(x)}</figure>`).join('')}</div></section>` : '';
+  const datos = [D.horario ? ['Horario', lineasHorario(D.horario).map(esc).join('<br>')] : null, D.tel ? ['WhatsApp', `<a${wa}>${esc(D.tel)}</a>`] : null, D.email ? ['Correo', `<a href="mailto:${esc(D.email)}">${esc(D.email)}</a>`] : null, D.redes.length ? ['Síguenos', `<span class="rs">${enlacesRedes(D.redes)}</span>`] : null].filter(Boolean);
   const contacto = `<section class="eg-vino eg-cont-sec" id="contacto">${ONDA_ARRIBA}<p class="eg-etq eg-etq-cl">Pásate a vernos</p><h2 class="eg-h2"><span class="eg-cont">${esc(D.visita)}</span></h2><div class="eg-cont-in">${D.direccion ? `<div class="eg-dir"><p>${esc(D.direccion)}</p><a href="https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(`${D.nombre} ${D.direccion}`)}" target="_blank" rel="noopener">Abrir en mapas →</a></div>` : ''}<div class="eg-datos">${datos.map(([e, v]) => `<p><small>${e}</small>${v}</p>`).join('')}<a class="eg-pill"${wa}>${esc(D.cta)} →</a></div></div></section>`;
   return `<!doctype html><html lang="es"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><meta name="robots" content="noindex">
 <title>${esc(D.nombre)} · Propuesta ${esc(D.letra)}</title>
@@ -105,7 +121,7 @@ export function paginaEstrellas(d) {
 ${CSS_ESTRELLAS}
 </style></head>
 <body class="l-estrellas">
-<header class="barra"><div class="in">${D.logo || `<span class="nombre">${esc(D.nombre)}</span>`}<nav>${nav.map(([id, t]) => `<a href="#${id}">${esc(t)}</a>`).join('')}</nav></div></header>
+<header class="barra"><div class="in">${D.logo ? `<span class="eg-lg eg-lg-osc">${D.logoOscuro}</span><span class="eg-lg eg-lg-cla">${D.logo}</span>` : `<span class="nombre">${esc(D.nombre)}</span>`}<nav>${nav.map(([id, t]) => `<a href="#${id}">${esc(t)}</a>`).join('')}</nav></div></header>
 <main>${portada}${historia}${bandaMazo}${carta}${fotoBanda}${resenas}${gal}${contacto}</main>
 <footer class="eg-pie"><p class="eg-pie-n">${esc(D.nombre)}</p><p>© ${new Date().getFullYear()} ${esc(D.nombre)} · Propuesta ${esc(D.letra)}: Estrellas</p></footer>
 <span class="etq">Propuesta ${esc(D.letra)}</span>
@@ -136,6 +152,7 @@ header.barra .in{display:flex;align-items:center;justify-content:space-between;g
 header.barra .nombre{font:800 22px/1 var(--ft);font-stretch:125%;text-transform:uppercase;color:var(--crema);mix-blend-mode:difference}
 header.barra.solida .nombre{color:var(--vino);mix-blend-mode:normal}
 header.barra img{height:42px;width:auto;max-width:150px;object-fit:contain}
+.eg-lg{display:inline-flex;align-items:center}.eg-lg-cla{display:none}header.barra.solida .eg-lg-osc{display:none}header.barra.solida .eg-lg-cla{display:inline-flex}
 header.barra nav{display:flex;gap:6px;background:color-mix(in srgb,var(--papel) 80%,transparent);border-radius:999px;padding:4px}
 header.barra nav a{font:600 11px/1 var(--fc);letter-spacing:.08em;text-transform:uppercase;text-decoration:none;padding:9px 12px;border-radius:999px}
 header.barra nav a:first-child{background:var(--vino);color:var(--papel)}
@@ -190,13 +207,14 @@ header.barra nav a:first-child{background:var(--vino);color:var(--papel)}
 .eg-it-n{font:800 14px/1.25 var(--ft);font-stretch:125%;text-transform:uppercase}
 .eg-it-n em{font:600 13px/1 var(--fc);font-style:normal;margin-left:6px;white-space:nowrap}
 .eg-it-d{font-family:var(--fi);font-style:italic;font-size:15px;line-height:1.35;opacity:.85;margin-top:4px}
-.eg-sueltos{list-style:none;display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:20px;margin-top:20px}
+.eg-sueltos{list-style:none;display:grid;grid-template-columns:repeat(var(--n,4),minmax(0,1fr));gap:20px;margin-top:20px}
 .eg-sueltos img{width:100%;aspect-ratio:1/1;object-fit:cover;border-radius:14px}
 .eg-sueltos p{font:800 12px/1.3 var(--ft);font-stretch:125%;text-transform:uppercase;margin-top:8px}
 .eg-docs{display:flex;flex-wrap:wrap;gap:10px}
 /* foto banda */
 .eg-banda{position:relative;min-height:90svh;display:grid;place-items:center;overflow:hidden;text-align:center}
 .eg-banda-img{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;filter:brightness(.5)}
+.eg-banda-sin{min-height:60svh;background:var(--vino)}
 .eg-banda-txt{position:relative;z-index:1;color:#FFFFFF;padding:20px;display:grid;justify-items:center;gap:26px}
 .eg-banda .eg-tit{font-size:clamp(36px,6vw,86px);color:#FFFFFF;max-width:16ch}
 /* reseñas */
@@ -209,7 +227,7 @@ header.barra nav a:first-child{background:var(--vino);color:var(--papel)}
 .eg-gal{padding:clamp(70px,9vw,120px) clamp(20px,4vw,50px)}
 .eg-gal-cab{display:flex;flex-wrap:wrap;justify-content:space-between;align-items:flex-end;gap:20px;margin-bottom:34px}
 .eg-gal .eg-h2{font-size:clamp(34px,4.6vw,64px)}
-.eg-gal-fila{display:grid;grid-template-columns:repeat(6,minmax(0,1fr));gap:12px}
+.eg-gal-fila{display:grid;grid-template-columns:repeat(var(--n,6),minmax(0,1fr));gap:12px;max-width:calc(var(--n,6) * 320px);margin:0 auto}
 .eg-gal-fila figure{margin:0;aspect-ratio:3/4;border-radius:14px;overflow:hidden}
 .eg-gal-fila img{width:100%;height:100%;object-fit:cover}
 /* contacto */
@@ -233,7 +251,7 @@ header.barra nav a:first-child{background:var(--vino);color:var(--papel)}
   header.barra nav{display:none}
   .eg-mazo-in{grid-template-columns:1fr}
   .eg-items{grid-template-columns:1fr}
-  .eg-gal-fila{grid-template-columns:repeat(3,minmax(0,1fr))}
+  .eg-gal-fila,.eg-sueltos{grid-template-columns:repeat(var(--nc,3),minmax(0,1fr))}
   .eg-sello{width:84px;height:84px;top:80px;bottom:auto}
   .eg-hero .eg-tit{font-size:clamp(24px,7.4vw,34px)}
   .eg-h2,.eg-banda .eg-tit{font-size:clamp(28px,9vw,44px)!important}

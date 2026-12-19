@@ -52,7 +52,9 @@ const CSS = `
 #tw-chat form button[disabled]{opacity:.45!important;cursor:default!important}
 @media (min-width:641px){#tw-chat{align-items:center!important;padding:16px!important}#tw-chat .tw-caja{border-radius:18px!important}}
 @media (max-width:640px){#tw-borrador{padding:5px 8px!important;gap:4px 8px!important}#tw-borrador p{font-size:12px!important}#tw-borrador button{font-size:12px!important;padding:4px 12px!important;min-height:30px!important}#tw-borrador a.tw-volver{font-size:12px!important;min-height:24px!important}}
-@media (prefers-reduced-motion:reduce){#tw-borrador button,#tw-chat{transition:none!important}}`;
+@media (prefers-reduced-motion:reduce){#tw-borrador button,#tw-chat{transition:none!important}}
+/* 19-dic-2026 (Mare Que Burger): la etiqueta "Propuesta X" fija abajo a la izquierda tapaba el botón de WhatsApp; en la muestra la letra ya va en el pie. */
+body>.etq{display:none!important}`;
 
 function script(cfg) {
   const datos = JSON.stringify(cfg).replace(/</g, '\\u003c');

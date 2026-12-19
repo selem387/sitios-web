@@ -28,3 +28,12 @@ export function horasAgrupadas(horas) {
   });
 }
 
+
+// Renglones del horario ya agrupados (19-dic-2026, Mare Que Burger AG y AK: "lunes: Cerrado" y luego martes a domingo uno
+// por uno). Si el texto ya viene agrupado ("Lunes a viernes: 8:00–18:00") se deja como está.
+export function lineasHorario(texto) {
+  const crudas = String(texto || '').split(/;|\n/).map((x) => x.trim()).filter(Boolean);
+  const yaAgrupado = crudas.some((x) => /^[^:0-9]+\s(a|y)\s[^:0-9]+:/i.test(x));
+  if (yaAgrupado) return crudas;
+  return horasAgrupadas(crudas).map(([d, v]) => (d ? `${d}: ${v}` : v));
+}
