@@ -32,7 +32,7 @@ import { textosEditables } from './contenido_extra.js';
 const q = db.q;
 const DIR_SUBIDAS = path.join(config.dataDir, 'chat'); // mismas rutas públicas que el chat: /chat/archivos/<nombre>
 const TIPOS_IMG = { 'image/jpeg': 'jpg', 'image/png': 'png', 'image/webp': 'webp' };
-const TIPOS_FOTO = ['logo', 'foto_local', 'foto_trabajo', 'foto_producto', 'foto_equipo', 'foto_fundador', 'menu', 'catalogo'];
+const TIPOS_FOTO = ['logo', 'foto_local', 'foto_trabajo', 'foto_producto', 'foto_equipo', 'foto_fundador', 'menu', 'catalogo', 'promocion'];
 const igual = (a, b) => { const x = Buffer.from(String(a || '')); const y = Buffer.from(String(b || '')); return y.length > 0 && x.length === y.length && crypto.timingSafeEqual(x, y); };
 
 // Límite por IP para pedir y validar códigos.
@@ -59,6 +59,8 @@ function fotosElegibles(mat) {
   };
   for (const f of mat?.fotos || []) add(f, !!f.recorte);
   for (const f of [mat?.hero, ...(mat?.local || []), ...(mat?.trabajos || [])]) add(f);
+  // Fotos de promociones (19-dic-2026): se pueden volver a elegir para una promoción del panel. Videos y documentos no.
+  for (const f of mat?.promociones || []) if (!/\.(mp4|mov|webm|m4v|pdf|docx?|xlsx?)(\?|$)/i.test(f?.url || '')) add(f);
   return out;
 }
 

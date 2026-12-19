@@ -5,7 +5,7 @@ import sanitizeHtml from 'sanitize-html';
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 
 // Secciones que el dueño edita desde su panel: se pueden ocultar o reordenar, pero no rehacer a mano (se congelarían).
-export const EDITABLES = ['servicios', 'menu', 'faq', 'resenas', 'sobre', 'contacto', 'propiedades', 'trabajo', 'promocion'];
+export const EDITABLES = ['servicios', 'menu', 'faq', 'resenas', 'sobre', 'contacto', 'propiedades', 'trabajo', 'promocion', 'promociones'];
 const IFRAMES_OK = /^https:\/\/(www\.google\.com\/maps\/embed|maps\.google\.com\/maps|www\.youtube(-nocookie)?\.com\/embed\/|player\.vimeo\.com\/video\/)/i;
 
 // Etiquetas y atributos permitidos en el HTML que escribe el editor (lista blanca con sanitize-html, no regex):
