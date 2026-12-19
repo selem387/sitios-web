@@ -122,7 +122,7 @@ function seccion(id,titulo,sub,construir,guardar){var cuerpo=el('div',{class:'cu
 function pintar(){var S=$('#secciones');S.innerHTML='';var k=C;
  var ng={nombre:(k.negocio||{}).nombre||''};S.appendChild(seccion('negocio','Nombre de tu negocio','Como aparece en toda tu página',function(c){c.appendChild(campo({l:'Nombre',max:120},ng.nombre,function(v){ng.nombre=v}))},function(){return ng}));
  if(k.es_inmobiliaria)S.appendChild(propiedadesSec());
- if(k.es_menu)S.appendChild(qrSec());
+ if(k.es_menu){S.appendChild(qrSec());S.appendChild(menuImgSec())}
  if(k.es_menu){var ms=JSON.parse(JSON.stringify(k.menu.secciones||[]));S.appendChild(seccion('menu','Menú, precios y fotos','Platillos, bebidas, sus fotos y "Lo más pedido"',function(c){var cont=el('div');c.appendChild(cont);
    function pinta(){cont.innerHTML='';ms.forEach(function(s,i){var f=el('div',{class:'fila'});f.appendChild(campo({l:'Nombre de la sección',ph:'Ej. Bebidas calientes'},s.seccion,function(v){s.seccion=v}));var cf=(s.items||[]).filter(function(x){return x.foto&&x.foto.url}).length;f.appendChild(el('p',{class:'ayuda',text:cf+' de '+(s.items||[]).length+' platillos con foto'}));var it=el('div');f.appendChild(it);
      if(s.solo_destacados)f.appendChild(el('p',{class:'nota',text:'Estos platillos solo salen en "Lo más pedido" con su foto, no en el menú escrito. Puedes cambiarles nombre, precio y foto, quitarlos o pasarlos al menú agregándolos en otra sección.'}));
@@ -188,12 +188,28 @@ function opciones(def,val,on,ops){var id='c'+Math.random().toString(36).slice(2,
 function precioTxt(d){if(d.precio==null||d.precio==='')return 'Precio a consultar';return '$'+Number(d.precio).toLocaleString('es-MX')+' '+(d.moneda||'MXN')+(d.operacion==='renta'?' al mes':'')}
 function qrSec(){var cuerpo=el('div',{class:'cuerpo'});var caja=el('div');var msg=el('p',{class:'msg',role:'status',"aria-live":'polite'});
  cuerpo.appendChild(el('p',{class:'ayuda',text:'Pon este código en tus mesas: al escanearlo, tus clientes ven directo tu menú.'}));cuerpo.appendChild(caja);cuerpo.appendChild(msg);
- function pinta(r){caja.innerHTML='';caja.appendChild(el('img',{src:r.qr,alt:'Código QR de tu menú',style:'width:180px;height:180px;display:block;margin:8px 0;border-radius:8px'}));
+ function pinta(r){caja.innerHTML='';caja.appendChild(el('img',{src:r.qr+'?v='+Date.now(),alt:'Código QR de tu menú',style:'width:180px;height:180px;display:block;margin:8px 0;border-radius:8px'}));
   caja.appendChild(el('div',{class:'acc'},[el('a',{class:'btn',href:r.qr,download:'qr-menu.png',target:'_blank',rel:'noopener'},['Descargar QR (imagen)']),el('a',{class:'btn',href:r.tarjetas,download:'tarjetas-de-mesa.pdf',target:'_blank',rel:'noopener'},['Descargar tarjetas de mesa (PDF)'])]));
   caja.appendChild(el('p',{class:'ayuda'},['Página del menú: ',el('a',{class:'lnk',href:r.url_menu,target:'_blank',rel:'noopener',text:r.url_menu})]));
   var re=el('button',{type:'button',class:'sec2 mini'},['Volver a generar con mi logo y colores actuales']);re.onclick=function(){re.disabled=true;aviso(msg,'Generando…',true);api('POST','/qr-menu',{}).then(function(r){pinta(r);aviso(msg,'Listo, ya están actualizados.',true)}).catch(function(e){aviso(msg,e.message,false)}).finally(function(){re.disabled=false})};caja.appendChild(el('div',{class:'pie'},[re]))}
  aviso(msg,'Preparando tu código…',true);api('GET','/qr-menu').then(function(r){msg.textContent='';pinta(r)}).catch(function(e){aviso(msg,e.message,false)});
  return el('details',{class:'card',id:'s-qr-menu'},[el('summary',null,[el('span',{class:'sumtxt'},['Código QR para tus mesas',el('small',{text:'Descarga el QR y las tarjetas para imprimir'})])]),cuerpo])}
+function menuImgSec(){var cuerpo=el('div',{class:'cuerpo'});var caja=el('div');var msg=el('p',{class:'msg',role:'status',"aria-live":'polite'});
+ cuerpo.appendChild(el('p',{class:'ayuda',text:'Arma una imagen de tu menú con los colores, letras y logo de tu página y todos tus platillos. Sale en una hoja carta, o en dos si tu menú es largo. Sirve para imprimirla o mandarla por WhatsApp.'}));
+ var gen=el('button',{type:'button',class:'btn'},['Generar imagen del menú']);
+ cuerpo.appendChild(caja);cuerpo.appendChild(el('div',{class:'pie'},[gen]));cuerpo.appendChild(msg);
+ function pinta(r){caja.innerHTML='';if(!r){gen.textContent='Generar imagen del menú';return}
+  var fila=el('div',{style:'display:flex;gap:12px;flex-wrap:wrap;margin:8px 0'});
+  r.paginas.forEach(function(u,i){fila.appendChild(el('a',{href:u,target:'_blank',rel:'noopener',title:'Ver hoja '+(i+1)},[el('img',{src:u,alt:'Tu menú, hoja '+(i+1)+' de '+r.paginas.length,style:'width:170px;height:220px;object-fit:cover;object-position:top;border:1px solid #ddd;border-radius:6px;display:block'})]))});
+  caja.appendChild(fila);
+  var ac=[];r.paginas.forEach(function(u,i){ac.push(el('a',{class:'btn',href:u,download:'menu'+(i?'-'+(i+1):'')+'.png',target:'_blank',rel:'noopener'},[r.paginas.length>1?'Descargar hoja '+(i+1)+' (imagen)':'Descargar imagen']))});
+  ac.push(el('a',{class:'btn',href:r.pdf,download:'menu.pdf',target:'_blank',rel:'noopener'},['Descargar para imprimir (PDF)']));
+  caja.appendChild(el('div',{class:'acc'},ac));
+  caja.appendChild(el('p',{class:'ayuda',text:'Si cambias platillos o precios, vuelve a generarla para que salga con lo nuevo.'}));
+  gen.textContent='Volver a generar con mi menú actual'}
+ gen.onclick=function(){gen.disabled=true;aviso(msg,'Armando la imagen de tu menú… tarda unos segundos.',true);api('POST','/menu-imagen',{}).then(function(r){pinta(r.imagen);aviso(msg,r.imagen&&r.imagen.paginas.length>1?'Listo: tu menú quedó en '+r.imagen.paginas.length+' hojas.':'Listo: tu menú quedó en una hoja.',true)}).catch(function(e){aviso(msg,e.message,false)}).finally(function(){gen.disabled=false})};
+ api('GET','/menu-imagen').then(function(r){pinta(r.imagen)}).catch(function(){});
+ return el('details',{class:'card',id:'s-menu-imagen'},[el('summary',null,[el('span',{class:'sumtxt'},['Imagen de tu menú',el('small',{text:'Para imprimir o compartir, con el estilo de tu página'})])]),cuerpo])}
 function propiedadesSec(){var cuerpo=el('div',{class:'cuerpo'});var lista=el('div');var redesBox=el('div',{class:'subir'});var msg=el('p',{class:'msg',role:'status',"aria-live":'polite'});var PR=[],RD={activo:false,cuentas:[]};
  function cargarP(){return api('GET','/propiedades').then(function(r){PR=r.propiedades;RD=r.redes;pintaRedes();pintaLista()}).catch(function(e){aviso(msg,e.message,false)})}
  function pintaRedes(){redesBox.innerHTML='';redesBox.appendChild(el('b',{text:'Publicar en redes sociales'}));
