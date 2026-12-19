@@ -535,6 +535,7 @@ if (process.env.NODE_ENV !== 'test') setTimeout(async () => {
 // Mare Que Burger (19-dic-2026, Sebastián: "arreglalo"): rehacer Estrellas (sin fotos repetidas ni frase repetida, logo
 // visible y horario agrupado) y Antojo (horario agrupado). Una sola vez cada una.
 if (process.env.NODE_ENV !== 'test') setTimeout(() => import('./rehacer_aprobadas.js').then(async (m) => { for (const letra of ['AG', 'AK']) await m.rehacerMontejoAJUnaVez({ clave: `rehacer_${letra.toLowerCase()}_v1_rka7xa_19dic`, folio: 'rka7xa', letra, mantener: true }); }).catch((e) => console.error('[aj-portada]', e.message)), 75000).unref?.();
+if (process.env.NODE_ENV !== 'test') setTimeout(() => import('./rehacer_aprobadas.js').then((m) => m.rehacerMontejoAJUnaVez({ clave: 'rehacer_ag_v2_rka7xa_19dic', folio: 'rka7xa', letra: 'AG', mantener: true })).catch((e) => console.error('[aj-portada]', e.message)), 90000).unref?.();
 // Revisión por operadora (11-dic-2026): manda el correo del siguiente prospecto (o el primero).
   app.post('/prospectos/v1/operadora/siguiente', async (c) => {
     if (!llave(c)) return c.json({ error: 'no' }, 401);

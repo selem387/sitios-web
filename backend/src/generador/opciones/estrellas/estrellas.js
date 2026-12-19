@@ -153,6 +153,8 @@ header.barra .nombre{font:800 22px/1 var(--ft);font-stretch:125%;text-transform:
 header.barra.solida .nombre{color:var(--vino);mix-blend-mode:normal}
 header.barra img{height:42px;width:auto;max-width:150px;object-fit:contain}
 .eg-lg{display:inline-flex;align-items:center}.eg-lg-cla{display:none}header.barra.solida .eg-lg-osc{display:none}header.barra.solida .eg-lg-cla{display:inline-flex}
+/* 19-dic-2026: el botón del menú en celular (movil.js) tomaba el color vino y no se veía sobre la portada oscura. */
+header.barra:not(.solida) .menu-btn{color:#FFFFFF;background:rgba(0,0,0,.35)}
 header.barra nav{display:flex;gap:6px;background:color-mix(in srgb,var(--papel) 80%,transparent);border-radius:999px;padding:4px}
 header.barra nav a{font:600 11px/1 var(--fc);letter-spacing:.08em;text-transform:uppercase;text-decoration:none;padding:9px 12px;border-radius:999px}
 header.barra nav a:first-child{background:var(--vino);color:var(--papel)}
