@@ -1,5 +1,5 @@
 // Ligas cortas y páginas de prospección en timewins.site y timewins.online (modo "prospeccion" de dominios_cliente).
-//   /p/<folio>            prospecto: sus 6 opciones con "¿Te gusta esta?" · Blanca/Sebastián (con sesión): ficha completa
+//   /p/<folio>            prospecto: sus opciones con el botón "Me gusta esta" · Blanca/Sebastián (con sesión): ficha completa
 //   /p/<folio>/<1-6>      una opción a pantalla completa con la barra borrador (generador/barra_borrador.js)
 //   /w/<folio>/<1-6>?r=   registra la reacción (cambios|tal|no) en la sesión del constructor y abre WhatsApp a Blanca
 //   /w/<folio>            WhatsApp a Blanca sin opción
@@ -71,12 +71,12 @@ export function selectorProspecto(n, base) {
 .g{display:grid;grid-template-columns:repeat(auto-fill,minmax(300px,1fr));gap:18px;margin-top:28px}
 .op{background:#fff;border:1px solid #E5DACB;border-radius:20px;overflow:hidden;display:flex;flex-direction:column}
 .vista{position:relative;aspect-ratio:4/5;overflow:hidden;background:#EFE7DA}.vista iframe{position:absolute;top:0;left:0;width:390px;height:780px;border:0;transform-origin:0 0;pointer-events:none}
-.pie{padding:14px 16px;display:flex;flex-direction:column;gap:10px}.pie b{font-size:17px}.acc{display:flex;gap:10px;flex-wrap:wrap}.acc .btn{flex:1 1 120px}
+.pie{padding:14px 16px;display:flex;flex-direction:column;gap:10px}.pie b{font-size:17px}.acc{display:flex;gap:10px;flex-wrap:wrap}.acc .btn{flex:1 1 120px;white-space:nowrap}
 footer{text-align:center;margin-top:36px;font-size:14px}
 .op.mas{display:none}.mas-box{text-align:center;margin-top:26px}.mas-btn{font-size:20px;font-weight:800;padding:18px 34px;border-radius:999px;border:0;background:#1F5E4B;color:#fff;cursor:pointer;box-shadow:0 6px 18px rgba(31,94,75,.35)}.mas-btn:hover{filter:brightness(1.1)}.mas-box p{margin-top:8px;font-size:15px}`;
   // De 3 en 3 (13-dic-2026, Sebastián): las 3 mejor calificadas primero y un botón muy visible para ver las siguientes.
   const cards = ops.map((o, k) => `<article class="op${k >= POR_TANDA ? ' mas' : ''}"><a class="vista" href="${base}/p/${n.folio}/${o.i}" aria-label="Ver la opción ${k + 1} completa"><iframe src="${base}/p/${n.folio}/${o.i}?vista=1" loading="lazy" tabindex="-1" title="Vista previa de la opción ${k + 1}"></iframe></a>
-<div class="pie"><b>Opción ${k + 1} · ${esc(o.nombre)}</b><div class="acc"><a class="btn sec" href="${base}/p/${n.folio}/${o.i}">Verla completa</a><a class="btn wa" href="${base}/w/${n.folio}/${o.i}">¿Te gusta? Elígela</a></div></div></article>`).join('');
+<div class="pie"><b>Opción ${k + 1} · ${esc(o.nombre)}</b><div class="acc"><a class="btn sec" href="${base}/p/${n.folio}/${o.i}">Verla completa</a><a class="btn wa" href="${base}/w/${n.folio}/${o.i}">Me gusta esta</a></div></div></article>`).join('');
   const resto = Math.max(0, ops.length - POR_TANDA);
   const boton = resto ? `<div class="mas-box" id="mas"><button class="mas-btn" type="button" onclick="verMas()">${textoVerMas(resto)}</button><p class="muted">Tenemos ${resto} ${resto === 1 ? 'diseño más' : 'diseños más'} para ti</p></div><noscript><style>.op.mas{display:flex}#mas{display:none}</style></noscript>` : '';
   const js = `<script>function ajustar(){document.querySelectorAll('.vista').forEach(function(v){var f=v.querySelector('iframe');f.style.transform='scale('+(v.clientWidth/390)+')'})}addEventListener('resize',ajustar);ajustar();
