@@ -24,6 +24,7 @@
 // Técnica: CSS nativo (position: sticky, bordes de pincel en SVG, contornos punteados con border dashed). Un script
 // corto cambia las reseñas; con "reducir movimiento" no cambian solas.
 import { esc } from '../../kit/utiles.js';
+import { lineasHorario } from '../../kit/horas.js';
 import { enlacesRedes } from '../../iconos_redes.js';
 import { li as liMenu } from '../../kit/menu_foto.js';
 import { fotosParejas, columnasParejas } from '../../kit/filas_parejas.js';
@@ -134,7 +135,7 @@ export function paginaAntojo(d) {
   const T = titularAntojo(D.titular);
   const parrafos = D.historia.split(/\n\s*\n|\n/).map((x) => x.trim()).filter(Boolean);
   const frases = (D.info.length >= 2 ? D.info : D.subtitulo.split(/(?<=[.!?])\s+/)).map((x) => x.trim()).filter(Boolean).slice(0, 3);
-  const horas = D.horario ? D.horario.split(/;|\n/).map((x) => x.trim()).filter(Boolean) : [];
+  const horas = D.horario ? lineasHorario(D.horario) : [];
   const marca = D.logoOscuro ? `<span class="an-logo">${D.logoOscuro}</span>` : sello(D.nombre);
   const navs = [parrafos.length && ['#nosotros', 'Nosotros'], D.grupos.length && ['#menu', 'Menú'], D.testimonios.length && ['#resenas', 'Reseñas'], ['#contacto', 'Visítanos'], [d.wa || '#contacto', 'Pide ya']].filter(Boolean);
   const nav = navs.map(([h, x]) => `<a href="${esc(h)}"${/^https?:/.test(h) ? ' target="_blank" rel="noopener"' : ''}>${esc(x)}</a>`).join('');
