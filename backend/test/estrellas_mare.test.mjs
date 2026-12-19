@@ -65,3 +65,7 @@ test('muestra con "Pedir cambios": la etiqueta "Propuesta X" no tapa los botones
   const html = conBarraBorrador('<html><head></head><body><main>x</main><span class="etq">Propuesta AG</span></body></html>', { acciones: { cambios: '/p/x/1/editar' } });
   assert.match(html, /body>\.etq\{display:none!important\}/);
 });
+
+test('AG: el botón del menú en celular se ve sobre la portada oscura', () => {
+  assert.match(paginaEstrellas(d), /header\.barra:not\(\.solida\) \.menu-btn\{color:#FFFFFF/);
+});
