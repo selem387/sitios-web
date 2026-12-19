@@ -65,7 +65,7 @@ export async function servirArchivoSitio(c, sv, ruta, { base = baseSitio(sv) } =
   let a = archivoDeRuta(e.brief, ruta);
   if (!a && (ruta === '/qr-menu.png' || ruta === '/tarjetas-de-mesa.pdf')) {
     const { generarQrMesa } = await import('../entrevista/entrega.js');
-    await generarQrMesa(e, base).catch((x) => console.error('[qr sitio]', sv.id, x.message));
+    await generarQrMesa(e, base, { sv }).catch((x) => console.error('[qr sitio]', sv.id, x.message));
     e = await db.obtener(sv.entrevista_id);
     a = archivoDeRuta(e.brief, ruta);
   }

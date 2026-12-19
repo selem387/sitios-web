@@ -245,7 +245,7 @@ export async function atenderRedes(e, texto) {
 
 /** Genera el QR de la página del menú y las tarjetas de mesa, los guarda en la entrevista y se los manda a Ari. */
 /** Genera (o reutiliza) el QR y las tarjetas de mesa de la página del menú. urlBase: 'https://dominio' o la dirección /s/<slug>. */
-export async function generarQrMesa(e, urlBase, { forzar = false } = {}) {
+export async function generarQrMesa(e, urlBase, { forzar = false, sv = null } = {}) {
   const urlMenu = `${String(urlBase).replace(/\/$/, '')}/menu`;
   const previo = e.brief?.marca?.qr_menu;
   if (!forzar && previo?.url_menu === urlMenu && previo.qr && previo.tarjetas) return previo;
@@ -253,7 +253,7 @@ export async function generarQrMesa(e, urlBase, { forzar = false } = {}) {
   const { disenoElegido } = await import('../panel/sitios.js');
   const { procesarMateriales } = await import('../generador/materiales.js');
   const mat = await procesarMateriales(e.id, e.brief, { aceptarLoQueHay: true }).catch(() => ({}));
-  const r = { ...(await crearQrMesa({ urlMenu, nombre: e.brief?.negocio?.nombre || '', logo: mat.logo?.url || null, paleta: disenoElegido(e.brief)?.paleta || {} })), creado: new Date().toISOString() };
+  const r = { ...(await crearQrMesa({ urlMenu, nombre: e.brief?.negocio?.nombre || '', logo: mat.logo?.url || null, paleta: { ...(disenoElegido(e.brief)?.paleta || {}), ...(sv?.contenido?.diseno?.paleta || {}) } })), creado: new Date().toISOString() };
   await patchBrief(e.id, ['marca', 'qr_menu'], r);
   return r;
 }

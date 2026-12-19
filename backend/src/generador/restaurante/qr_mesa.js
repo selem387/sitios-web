@@ -40,15 +40,34 @@ export async function pngQR(url, { lado = 1200, logo = null, nombre = '', color 
   return sharp(base).composite([{ input: recuadro, top: off, left: off }]).png().toBuffer();
 }
 
+/**
+ * El nombre cabe dentro del marco de la tarjeta (19-dic-2026, La Trankera: "Restaurant argentino La Trankera" tocaba los
+ * bordes). Una línea si cabe con letra de 62 px o más; si no, dos líneas parejas. Ancho útil 1095 px, ~0.64 em por letra.
+ */
+export function lineasNombre(nombre = '', util = 1095) {
+  const n = String(nombre).trim();
+  const cabe = (t) => Math.floor(util / (Math.max(1, t.length) * 0.64));
+  const una = Math.min(84, cabe(n));
+  const palabras = n.split(/\s+/);
+  if (una >= 62 || palabras.length < 2) return { lineas: [n], fz: Math.max(36, una) };
+  let mejor = null;
+  for (let k = 1; k < palabras.length; k++) {
+    const a = palabras.slice(0, k).join(' '), b = palabras.slice(k).join(' ');
+    const largo = Math.max(a.length, b.length);
+    if (!mejor || largo < mejor.largo) mejor = { lineas: [a, b], largo };
+  }
+  return { lineas: mejor.lineas, fz: Math.max(36, Math.min(74, cabe('x'.repeat(mejor.largo)))) };
+}
+
 /** Una tarjeta de mesa (PNG, 1275×1650 px = 4.25×5.5 in a 300 dpi). */
 export async function pngTarjeta({ qr, nombre, url, colores }) {
   const W = 1275, H = 1650, q = 860;
   const dom = String(url).replace(/^https?:\/\//, '').replace(/\/$/, '');
   // La dirección cabe en el ancho de la tarjeta; si es demasiado larga (p. ej. la dirección provisional) no se pone.
   const fzDom = Math.min(40, Math.floor((W - 160) / (dom.length * 0.6)));
-  const fz = nombre.length > 22 ? 64 : 84;
+  const { lineas, fz } = lineasNombre(nombre);
   const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="${W}" height="${H}"><rect width="${W}" height="${H}" fill="${colores.fondo}"/><rect x="40" y="40" width="${W - 80}" height="${H - 80}" rx="36" fill="none" stroke="${colores.acento}" stroke-width="6"/>
-<text x="${W / 2}" y="230" font-family="DejaVu Serif, serif" font-size="${fz}" font-weight="bold" fill="${colores.tinta}" text-anchor="middle">${esc(nombre)}</text>
+${lineas.map((l, i) => `<text x="${W / 2}" y="${lineas.length > 1 ? 168 + i * Math.round(fz * 1.08) : 230}" font-family="DejaVu Serif, serif" font-size="${fz}" font-weight="bold" fill="${colores.tinta}" text-anchor="middle">${esc(l)}</text>`).join('')}
 <rect x="${(W - q - 60) / 2}" y="${330 - 30}" width="${q + 60}" height="${q + 60}" rx="28" fill="#FFFFFF"/>
 <text x="${W / 2}" y="${330 + q + 150}" font-family="DejaVu Sans, sans-serif" font-size="70" font-weight="bold" fill="${colores.tinta}" text-anchor="middle">Escanea para ver el menú</text>
 ${fzDom >= 26 ? `<text x="${W / 2}" y="${330 + q + 240}" font-family="DejaVu Sans, sans-serif" font-size="${fzDom}" fill="${colores.tinta}" text-anchor="middle" opacity="0.8">${esc(dom)}</text>` : ''}</svg>`;

@@ -190,7 +190,7 @@ async function atenderPanel(c, sv, base, ruta) {
     if (api === '/qr-menu' && (c.req.method === 'GET' || c.req.method === 'POST')) {
       if (e.brief?.negocio?.arquetipo !== 'restaurante') return json(c, { error: 'Solo para restaurantes' }, 404);
       const urlBase = sv.dominio ? `https://${sv.dominio}` : `${config.publicUrl}/s/${sv.slug}`;
-      const r = MI.ligasQr(await generarQrMesa(e, urlBase, { forzar: c.req.method === 'POST' }), urlBase);
+      const r = MI.ligasQr(await generarQrMesa(e, urlBase, { forzar: c.req.method === 'POST', sv }), urlBase);
       return json(c, { url_menu: r.url_menu, qr: r.qr, tarjetas: r.tarjetas, creado: r.creado || null });
     }
     /* ---------- Imagen del menú para imprimir o compartir (restaurantes, 19-dic-2026) ---------- */

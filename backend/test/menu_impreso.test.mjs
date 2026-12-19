@@ -169,3 +169,14 @@ test('en Chrome: menú normal en 1 hoja con letra ≥15 px; menú largo en 2 hoj
     for (const s of secs) for (const i of s.items) assert.ok(dom.includes(i.nombre.replace(/&/g, '&amp;')), `falta ${i.nombre}`);
   }
 });
+
+test('tarjetas de mesa: el nombre largo va en dos líneas y no toca el marco', async () => {
+  const { lineasNombre } = await import('../src/generador/restaurante/qr_mesa.js');
+  assert.deepEqual(lineasNombre('Café Luz'), { lineas: ['Café Luz'], fz: 84 });
+  const t = lineasNombre('Restaurant argentino La Trankera');
+  assert.deepEqual(t.lineas, ['Restaurant argentino', 'La Trankera']);
+  for (const n of ['Restaurant argentino La Trankera', 'Taquería y Parrilla Los Compadres de Mérida Centro']) {
+    const r = lineasNombre(n);
+    for (const l of r.lineas) assert.ok(l.length * 0.64 * r.fz <= 1095, `${l} cabe`);
+  }
+});
