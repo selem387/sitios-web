@@ -51,12 +51,13 @@ async function registrarEntrada(e, texto, entrantes, deps) {
 export function panelDe(brief = {}) {
   const menu = brief.negocio?.arquetipo === 'restaurante' || /restaur|caf[eé]|panad|bar\b|parrill|taquer|comida/i.test(String(brief.negocio?.giro || ''));
   return {
-    no_existe: 'No hay más secciones que estas (por ejemplo, no hay una sección "Promociones" con botón de agregar). No inventes pasos ni botones del panel.',
+    no_existe: 'No hay más secciones que estas. No inventes pasos ni botones del panel.',
     de_donde_sale: 'Todo lo que se ve en su página (textos, precios, fotos, destacados o promociones) sale de sus datos guardados y se cambia desde su panel. Nada viene de sus redes.',
     secciones: [
       'Nombre de tu negocio',
       'Primera pantalla (titular, frase y botón)',
-      menu ? 'Menú, precios y fotos (aquí se cambian las fotos de promociones o destacados): cada platillo con nombre, precio, descripción, su foto y la casilla "Destacar en Lo más pedido". Los destacados con foto son los que salen en "Lo más pedido" (la sección de promociones o destacados de su página).' : 'Productos y servicios con precios',
+      menu ? 'Menú, precios y fotos: cada platillo con nombre, precio, descripción, su foto y la casilla "Destacar en Lo más pedido". Los destacados con foto son los que salen en la tira de platillos con foto ("Lo más pedido").' : 'Productos y servicios con precios',
+      'Promociones: la sección "Promociones" de su página; cada promoción con su foto, nombre, precio y descripción, con botones para agregar, quitar y reordenar (si las quita todas, la sección deja de salir)',
       'Promoción: un solo aviso de texto (sin fotos) que sale arriba en la página',
       'Horarios y contacto',
       'Redes sociales',

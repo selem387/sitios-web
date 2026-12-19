@@ -11,6 +11,7 @@ import { parPorNombres } from '../generador/fuentes.js';
 import { REDES, normalizarRedes } from '../entrevista/redes.js';
 import { config } from '../config.js';
 import { indiceDeLetra } from '../generador/opciones/registro.js';
+import { sembrarPromociones, conPromocionesPanel, limpiarPromociones, conservarFotosPromociones } from './promociones.js';
 import { sembrarMenu, esMenuV2, menuEscrito, destacadosDeMenu, conservarFotosMenu, conInfoFotos, aplicarTextos, SECCION_SOLO_DESTACADOS } from './contenido_extra.js';
 
 const q = db.q;
@@ -71,7 +72,7 @@ export const porEntrevista = async (id) => (await q(`SELECT * FROM sitios_vivos 
 
 /* ---------------- Contenido editable ---------------- */
 // Secciones que el dueño administra. Cada una se guarda completa en sitios_vivos.contenido.<seccion>.
-export const SECCIONES = ['portada', 'oferta', 'menu', 'promocion', 'contacto', 'redes', 'faq', 'testimonios', 'historia', 'titulos', 'pies', 'negocio', 'textos', 'fotos_info'];
+export const SECCIONES = ['portada', 'oferta', 'menu', 'promocion', 'promociones', 'contacto', 'redes', 'faq', 'testimonios', 'historia', 'titulos', 'pies', 'negocio', 'textos', 'fotos_info'];
 // Títulos de sección que el cliente puede cambiar (por id de la sección en la página).
 export const TITULOS_SECCION = ['trabajo', 'servicios', 'sobre', 'resenas', 'faq', 'contacto', 'galeria'];
 /** URL de una imagen sin parámetros (?w=…), para ubicarla aunque cambie el tamaño servido. */
@@ -111,6 +112,8 @@ export function limpiarSeccion(seccion, d = {}) {
     // Nombre y visibilidad de fotos que no son archivos sueltos (recortes del menú o de un flyer), por URL.
     case 'fotos_info': return { items: lista(d.items, 200).map((x) => ({ url: urlBase(x.url), nombre: txt(x.nombre, 90), oculta: !!x.oculta })).filter((x) => /^https?:\/\//.test(x.url) && (x.nombre || x.oculta)) };
     case 'promocion': return { texto: txt(d.texto, 200) };
+    // Promociones con foto, título, precio y descripción (19-dic-2026): la sección "Promociones" de la página.
+    case 'promociones': return limpiarPromociones(d, { txt, largo, limpiarFoto });
     case 'contacto': {
       const tel = (v) => String(v || '').replace(/[^\d+]/g, '').slice(0, 16);
       const email = txt(d.email, 120).toLowerCase();
@@ -161,6 +164,7 @@ export function contenidoActual(entrevista, sv, mat = null) {
     oferta: k.oferta || { mostrar_precios: b.oferta?.mostrar_precios !== false, items: (b.oferta?.items || []).map((x) => ({ grupo: x.grupo || '', nombre: x.nombre || '', descripcion_corta: x.descripcion_corta || x.descripcion || '', precio_o_rango: x.precio_o_rango || x.precio || '', destacado: !!x.destacado })) },
     menu: esMenuV2(k.menu) ? k.menu : k.menu ? { v: 2, secciones: k.menu.secciones || [] } : sembrarMenu(mat),
     promocion: k.promocion || { texto: b.oferta?.promocion_actual || '' },
+    promociones: k.promociones || sembrarPromociones(mat),
     contacto: k.contacto || { whatsapp: c.whatsapp || '', telefono: c.telefono || '', email: c.email || '', direccion: direccionTexto(c.direccion), google_maps_url: c.google_maps_url || '', horarios: typeof c.horarios === 'string' ? c.horarios : '', mensaje_whatsapp_inicial: c.mensaje_whatsapp_inicial || '' },
     redes: k.redes || normalizarRedes(c.redes || {}),
     faq: k.faq || { items: (b.faq || []).map((x) => ({ pregunta: x.pregunta || '', respuesta: x.respuesta || '' })) },
@@ -399,6 +403,8 @@ export async function renderSitio(sv, { previa = false, letra = null, sinTextos 
       pg = { ...pg, html: u.html };
     } }
   if (!pg) throw new Error('no se pudo armar la página');
+  // Promociones del panel (19-dic-2026): en cuanto el dueño las guarda, reemplazan a la sección automática.
+  if (sv.contenido?.promociones) pg = { ...pg, html: conPromocionesPanel(pg.html, sv.contenido.promociones.items) };
   if (r.faltan?.length) console.warn('[sitio vivo]', sv.id, 'material sin mostrar:', r.faltan.map((f) => f.clave).join(','));
   let html = comoSitio(pg.html, brief, { letra: fijo.letra, dominio: previa ? null : (sv.dominio || (sv.url_publica ? sv.url_publica.replace(/^https?:\/\//, '').replace(/\/$/, '') : null)) });
   { // Descripción, tarjeta al compartir, favicon, color y JSON-LD del negocio (también en la vista previa, que sigue noindex).
@@ -487,6 +493,11 @@ export async function guardarSeccion(sv, seccion, datos) {
     let base = esMenuV2(antes) ? antes : null;
     if (!base) { const e = await db.obtener(sv.entrevista_id); base = sembrarMenu(await procesarMateriales(e.id, e.brief || {}, { aceptarLoQueHay: true }).catch(() => null)); }
     conservarFotosMenu(limpio, base);
+  }
+  if (seccion === 'promociones') {
+    let base = antes;
+    if (!base) { const e = await db.obtener(sv.entrevista_id); base = sembrarPromociones(await procesarMateriales(e.id, e.brief || {}, { aceptarLoQueHay: true }).catch(() => null)); }
+    conservarFotosPromociones(limpio, base);
   }
   const r = await q(`UPDATE sitios_vivos SET contenido = contenido || jsonb_build_object($2::text, $3::jsonb), version=version+1, actualizado=now() WHERE id=$1 RETURNING *`,
     [sv.id, seccion, JSON.stringify(limpio)]);
