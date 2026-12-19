@@ -1,0 +1,118 @@
+// Comprobación de los cambios que el cliente pide por chat a su página en vivo (19-dic-2026).
+// Caso La Trankera: pidió 4 veces el logo más grande y Ari contestó "Ya quedó ✅" las 4; el CSS apuntaba a
+// "#inicio .bi-cab .bi-marca img" pero la cabecera no está dentro de #inicio, así que no le aplicaba a nada.
+// Desde el 4-dic la revisión con capturas estaba apagada (`revisar = false`) porque deshacía cambios válidos.
+// Ahora: después de cada cambio se mide y se captura la página (computadora y celular) con el servicio render y:
+//   - reglas CSS nuevas que no le aplican a nada → el editor lo corrige (con la pista de dónde está el elemento);
+//   - pidió otro tamaño y nada cambió de tamaño → el editor lo corrige;
+//   - la IA compara antes/después con lo pedido.
+// Si en el último intento sigue sin cumplir, el cambio NO se deshace: Ari le dice al cliente qué no quedó y se avisa al equipo.
+// Ari solo dice "Ya quedó" / "lo revisé" cuando de verdad se revisó con capturas.
+// Este módulo no importa nada: las funciones puras se prueban en test/verificacion_cambios.test.mjs.
+
+export const ANCHOS = [1366, 390];
+export const nombreAncho = (a) => (a <= 500 ? 'celular' : 'computadora');
+
+/** ¿El pedido es de tamaño (más grande, más chico, al doble, 40%…)? */
+export function pideTamano(texto) {
+  return /\b(m[aá]s\s+(grande|chic[oa]|peque[ñn][oa]|ancho|alto|angosto|delgado)|agr[aá]nd|achic|reduc|aument|doble|triple|mitad|tama[ñn]o|\d+\s*%|\d+\s*por\s*ciento|\d+\s*px)/i.test(String(texto || ''));
+}
+
+/**
+ * Pidió cambiar un tamaño y ninguno de los elementos medidos cambió de tamaño en ningún ancho.
+ * @param {string} pedido texto del pedido
+ * @param {Object<number, Object<string, {existe:boolean, ancho?:number, alto?:number}>>} antes cajas por ancho
+ * @param {Object<number, Object<string, {existe:boolean, ancho?:number, alto?:number}>>} despues cajas por ancho
+ * @returns {string[]} problemas (vacío si cambió algo o no aplica)
+ */
+export function tamanoSinCambio(pedido, antes = {}, despues = {}) {
+  if (!pideTamano(pedido)) return [];
+  const iguales = [];
+  let medidos = 0;
+  for (const ancho of Object.keys(despues)) {
+    for (const [sel, d] of Object.entries(despues[ancho] || {})) {
+      const a = antes?.[ancho]?.[sel];
+      if (!d?.existe || !a?.existe) continue;
+      medidos++;
+      if (a.ancho !== d.ancho || a.alto !== d.alto) return [];
+      iguales.push(`${sel} sigue en ${d.ancho}×${d.alto} px en ${nombreAncho(Number(ancho))}`);
+    }
+  }
+  if (!medidos) return [];
+  return [`Pidió cambiar el tamaño y no cambió nada: ${[...new Set(iguales)].join('; ')}. Revisa qué regla del tema le gana a la tuya (especificidad, height fijo, max-height, el alto de su contenedor) y usa el selector real del elemento en HTML ACTUAL.`];
+}
+
+/** Reglas CSS nuevas que no le aplican a ningún elemento → instrucciones para el editor. */
+export function problemasHuerfanas(huerfanas = []) {
+  const vistas = new Set();
+  const out = [];
+  for (const h of huerfanas) {
+    if (!h?.selector || vistas.has(h.selector)) continue;
+    vistas.add(h.selector);
+    out.push(`La regla "${h.selector}" no le aplica a ningún elemento de la página, así que el cambio no se ve.${h.pista ? ` ${h.pista}.` : ''} Usa el selector real copiado de HTML ACTUAL.`);
+  }
+  return out;
+}
+
+/** Medidas antes → después en texto, para la revisión con IA y para el registro. */
+export function textoMedidas(antes = {}, despues = {}) {
+  const lineas = [];
+  for (const ancho of Object.keys(despues)) {
+    for (const [sel, d] of Object.entries(despues[ancho] || {})) {
+      const a = antes?.[ancho]?.[sel];
+      const f = (x) => (x?.existe ? `${x.ancho}×${x.alto} px${x.visible === false ? ' (oculto)' : ''}` : 'no existe');
+      lineas.push(`${sel} · ${nombreAncho(Number(ancho))}: antes ${f(a)} → después ${f(d)}`);
+    }
+  }
+  return lineas.join('\n');
+}
+
+const AFIRMA_REVISION = /(revis|comprob|verific|confirm|chec)\w*[^.!?\n]{0,60}(visual|captur|pantall|celular|computadora|que (se )?(vea|aplique|quede))|visualmente/i;
+/** ¿El texto dice que se revisó/comprobó el resultado? */
+export const afirmaRevision = (t) => AFIRMA_REVISION.test(String(t || ''));
+
+/** Quita del resumen del editor las frases que afirman una revisión (solo el sistema puede decirlo, y solo si la hizo). */
+export function sinAfirmarRevision(texto) {
+  const t = String(texto || '');
+  // Partes de la frase unidas con ", " o " y " que hablan de revisar: se quitan; si toda la frase lo es, se quita la frase.
+  const frases = t.split(/(?<=[.!?])\s+/);
+  const quedan = frases.map((f) => {
+    if (!afirmaRevision(f)) return f;
+    const sin = f.replace(/,?\s*(y\s+)?(lo\s+|la\s+)?(revis|comprob|verific|confirm|chec)\w*[^.!?]*/i, '').trim();
+    if (!sin || afirmaRevision(sin) || sin.replace(/[.!?,]/g, '').trim().split(/\s+/).length < 3) return '';
+    return /[.!?]$/.test(sin) ? sin : `${sin}.`;
+  }).filter(Boolean);
+  return quedan.join(' ').trim();
+}
+
+/**
+ * Problemas en palabras del cliente (sin selectores ni términos técnicos).
+ * @param {{problemas?: string[], huerfanas?: any[], tamano?: string[]}} v
+ */
+export function problemasParaCliente(v = {}) {
+  const out = [];
+  if (v.tamano?.length) out.push('el tamaño no cambió');
+  else if (v.huerfanas?.length) out.push('el ajuste no se aplicó en la parte que pediste');
+  // Lo que traiga selectores, medidas en px o código se queda para el equipo; al cliente, solo palabras sencillas.
+  for (const p of v.problemas || []) if (p && !/[#{}<>]|\.[a-z][\w-]|\d\s*px\b/i.test(p)) out.push(p.replace(/\.$/, ''));
+  return [...new Set(out)].slice(0, 3);
+}
+
+/**
+ * Mensaje de Ari después de aplicar un cambio. Solo dice "Ya quedó" si la revisión con capturas pasó.
+ * @param {{resumen?: string, url: string, vista?: {ok:boolean, revisada?:boolean}|null, pendientesVista?: string[], extra?: string, cierre?: string, encabezado?: string}} o
+ */
+export function mensajeConfirmacion({ resumen = '', url, vista = null, pendientesVista = [], extra = '', cierre = '¿Hay algo más que quieras ajustar?', encabezado = '' }) {
+  const r = sinAfirmarRevision(resumen);
+  const cab = encabezado ? `${encabezado}\n` : '';
+  if (pendientesVista.length) {
+    return `${cab}${r ? `${r}\n` : ''}Pero al revisar tu página en computadora y en celular veo que todavía no quedó como lo pediste: ${pendientesVista.join('; ')} 😔\nYa le avisé al equipo para revisarlo. Mientras, ¿me explicas de otra forma cómo lo quieres? Por ejemplo, qué parte y qué tan grande o en dónde.\nAsí se ve ahora: ${url}${extra}`;
+  }
+  if (vista?.ok && vista.revisada) return `${cab}${r ? `${r}\n` : ''}Ya quedó ✅ Lo revisé en computadora y en celular. Recarga para verlo:\n${url}${extra}\n${cierre}`;
+  return `${cab}${r ? `${r}\n` : 'Listo, hice el cambio.\n'}Recarga tu página para verlo:\n${url}${extra}\nSi algo no se ve como querías, dime qué parte y lo ajusto. ${cierre}`;
+}
+
+/** Selectores para medir/capturar: los que dio el editor (válidos), máximo 3. */
+export function selectoresVerificar(verificar = []) {
+  return [...new Set((verificar || []).map((x) => String(x || '').trim()).filter((x) => /^[#.a-z\[][\w\s#.>:()\-\[\]="'*~+^$|,]{0,100}$/i.test(x)))].slice(0, 3);
+}
