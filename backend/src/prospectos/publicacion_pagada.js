@@ -4,7 +4,7 @@
 //   aprobada (panel/propuesta_fija.js) → avisos a la operadora (y al cliente, con el interruptor 'entrega').
 // Estado en prospeccion.negocios.publicar_estado. NULL = cliente anterior a esto: nunca se le compra nada solo.
 //   pendiente → comprando → publicando → publicada
-//   falta_opcion / falta_dominio: se retoma solo en cuanto el cliente lo dice (Ari) o toca "Elígela".
+//   falta_opcion / falta_dominio: se retoma solo en cuanto el cliente lo dice (Ari) o toca "Me gusta esta".
 //   revision: se detuvo y la operadora ya fue avisada. · prueba: pago de prueba de Stripe, no compra.
 import * as pdb from './db.js';
 import * as edb from '../entrevista/db.js';
