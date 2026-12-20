@@ -139,3 +139,30 @@ test('con Postgres: la página del menú de un restaurante sale del panel (menú
   const sv2 = await S.crearSitioVivo(await edb.obtener(otro), { dominio: 'dentista.test' });
   assert.equal(await menuFormal(await edb.obtener(otro), sv2, html), null);
 });
+
+test('fotos mejoradas: retoque cuadrado, solo de fotos del menú, se guarda una vez y no se pide por huellas raras', async () => {
+  const fs = await import('node:fs/promises'); const os = await import('node:os'); const path = await import('node:path');
+  const sharp = (await import('sharp')).default;
+  process.env.DATA_DIR = await fs.mkdtemp(path.join(os.tmpdir(), 'fmej-'));
+  const { config } = await import('../src/config.js');
+  config.dataDir = process.env.DATA_DIR;
+  const FM = await import('../src/panel/fotos_mejoradas.js');
+  const original = await sharp({ create: { width: 900, height: 600, channels: 3, background: { r: 150, g: 110, b: 90 } } }).jpeg().toBuffer();
+  const urls = FM.fotosDelMenu(MENU, PROMOS);
+  assert.ok(urls.includes('https://img.test/a.jpg') && urls.includes('https://img.test/p1.jpg'));
+  let pedidas = 0;
+  const fetchFn = async () => { pedidas++; return { ok: true, arrayBuffer: async () => original }; };
+  const h = FM.huellaFoto('https://img.test/a.jpg');
+  const out = await FM.fotoMejorada(h, urls, { fetchFn });
+  const m = await sharp(out).metadata();
+  assert.deepEqual([m.format, m.width, m.height], ['jpeg', FM.LADO, FM.LADO]);
+  const [a, b] = await Promise.all([sharp(original).stats(), sharp(out).stats()]);
+  const media = (s) => s.channels.slice(0, 3).map((c) => c.mean);
+  const [r0, g0, b0] = media(a), [r1, g1, b1] = media(b);
+  assert.ok(r1 / b1 > r0 / b0, 'luz más cálida');
+  assert.ok(Math.abs(r1 - r0) < 60 && Math.abs(g1 - g0) < 60, 'sin cambiar el platillo de color');
+  await FM.fotoMejorada(h, urls, { fetchFn });
+  assert.equal(pedidas, 1, 'la segunda vez sale de lo guardado');
+  assert.equal(await FM.fotoMejorada(FM.huellaFoto('https://otro.test/x.jpg'), urls, { fetchFn }), null, 'solo fotos de su menú');
+  assert.equal(await FM.fotoMejorada('../../etc/passwd', urls, { fetchFn }), null);
+});
