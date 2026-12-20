@@ -119,7 +119,7 @@ app.post('/v1/mockups', async (c) => {
 });
 
 // Imagen a partir de un HTML (cuadrículas de paletas y letras de la entrevista, 24-nov-2026).
-// Cuerpo: {html, ancho?:480, prefijo?}. Página completa a 2x (nítida en el celular).
+// Cuerpo: {html, ancho?:480, prefijo?, esperar?: selector}. Página completa a 2x (nítida en el celular).
 app.post('/v1/imagen', async (c) => {
   const b = await c.req.json().catch(() => null);
   if (!b || typeof b.html !== 'string' || !b.html.trim()) return c.json({ error: 'falta html' }, 400);
@@ -127,6 +127,8 @@ app.post('/v1/imagen', async (c) => {
   const ancho = Math.max(320, Math.min(1200, Number(b.ancho) || 480));
   const buf = await conPagina({ width: ancho, height: 300, scale: 2, movil: false }, async (page) => {
     await page.setContent(b.html, { waitUntil: 'networkidle', timeout: 20000 }).catch(() => {});
+    // esperar: selector que la página pone cuando terminó de armarse (imagen del menú, 19-dic-2026).
+    if (b.esperar) await page.waitForSelector(String(b.esperar).slice(0, 200), { state: 'attached', timeout: 30000 }).catch(() => {});
     await page.evaluate(() => document.fonts?.ready).catch(() => {});
     await page.waitForTimeout(300);
     return page.screenshot({ type: 'png', fullPage: true });

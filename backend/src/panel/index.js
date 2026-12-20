@@ -28,11 +28,12 @@ import * as IA from './iaprop.js';
 import * as AP from './auto_publicar.js';
 import * as PP from './plantilla_propia.js';
 import { textosEditables } from './contenido_extra.js';
+import * as MI from './menu_imagen.js';
 
 const q = db.q;
 const DIR_SUBIDAS = path.join(config.dataDir, 'chat'); // mismas rutas públicas que el chat: /chat/archivos/<nombre>
 const TIPOS_IMG = { 'image/jpeg': 'jpg', 'image/png': 'png', 'image/webp': 'webp' };
-const TIPOS_FOTO = ['logo', 'foto_local', 'foto_trabajo', 'foto_producto', 'foto_equipo', 'foto_fundador', 'menu', 'catalogo'];
+const TIPOS_FOTO = ['logo', 'foto_local', 'foto_trabajo', 'foto_producto', 'foto_equipo', 'foto_fundador', 'menu', 'catalogo', 'promocion'];
 const igual = (a, b) => { const x = Buffer.from(String(a || '')); const y = Buffer.from(String(b || '')); return y.length > 0 && x.length === y.length && crypto.timingSafeEqual(x, y); };
 
 // Límite por IP para pedir y validar códigos.
@@ -59,6 +60,8 @@ function fotosElegibles(mat) {
   };
   for (const f of mat?.fotos || []) add(f, !!f.recorte);
   for (const f of [mat?.hero, ...(mat?.local || []), ...(mat?.trabajos || [])]) add(f);
+  // Fotos de promociones (19-dic-2026): se pueden volver a elegir para una promoción del panel. Videos y documentos no.
+  for (const f of mat?.promociones || []) if (!/\.(mp4|mov|webm|m4v|pdf|docx?|xlsx?)(\?|$)/i.test(f?.url || '')) add(f);
   return out;
 }
 
@@ -187,8 +190,14 @@ async function atenderPanel(c, sv, base, ruta) {
     if (api === '/qr-menu' && (c.req.method === 'GET' || c.req.method === 'POST')) {
       if (e.brief?.negocio?.arquetipo !== 'restaurante') return json(c, { error: 'Solo para restaurantes' }, 404);
       const urlBase = sv.dominio ? `https://${sv.dominio}` : `${config.publicUrl}/s/${sv.slug}`;
-      const r = await generarQrMesa(e, urlBase, { forzar: c.req.method === 'POST' });
-      return json(c, { url_menu: r.url_menu, qr: r.qr, tarjetas: r.tarjetas });
+      const r = MI.ligasQr(await generarQrMesa(e, urlBase, { forzar: c.req.method === 'POST', sv }), urlBase);
+      return json(c, { url_menu: r.url_menu, qr: r.qr, tarjetas: r.tarjetas, creado: r.creado || null });
+    }
+    /* ---------- Imagen del menú para imprimir o compartir (restaurantes, 19-dic-2026) ---------- */
+    if (api === '/menu-imagen' && (c.req.method === 'GET' || c.req.method === 'POST')) {
+      if (e.brief?.negocio?.arquetipo !== 'restaurante') return json(c, { error: 'Solo para restaurantes' }, 404);
+      if (c.req.method === 'GET') return json(c, { imagen: MI.ligasMenuImagen(e.brief?.marca?.menu_imagen, MI.baseSitio(sv)) });
+      try { return json(c, { imagen: await MI.generarMenuImagen(e, sv) }); } catch (x) { console.error('[menu imagen]', sv.id, x); return json(c, { error: x.message || 'No se pudo armar la imagen' }, 502); }
     }
     /* ---------- Propiedades (inmobiliarias) ---------- */
     if (api.startsWith('/propiedades') || api.startsWith('/redes')) {
@@ -415,6 +424,7 @@ export async function modoVivo(c, reg, next, host) {
   if (ruta === '/aviso-de-privacidad') return servirAviso(c, sv, { previa: false });
   if (RUTAS_LEGALES.includes(ruta.slice(1))) return servirLegal(c, sv, ruta.slice(1), { previa: false });
   if (ruta === '/menu') return servirMenu(c, sv, { previa: false });
+  if (MI.RUTAS_ARCHIVOS.test(ruta)) return MI.servirArchivoSitio(c, sv, ruta); // QR, tarjetas e imagen del menú en su dominio
   if (ruta === '/blog') return servirBlog(c, sv, null, { previa: false });
   const mblog = ruta.match(/^\/blog\/([a-z0-9-]{1,90})$/);
   if (mblog) return servirBlog(c, sv, mblog[1], { previa: false });
@@ -462,6 +472,7 @@ export function registerPanelRoutes(app, wrap) {
     if (ruta === '/aviso-de-privacidad') return servirAviso(c, sv, { previa: !sv.url_publica });
     if (RUTAS_LEGALES.includes(ruta.slice(1))) return servirLegal(c, sv, ruta.slice(1), { previa: !sv.url_publica });
     if (ruta === '/menu') return servirMenu(c, sv, { previa: !sv.url_publica });
+    if (MI.RUTAS_ARCHIVOS.test(ruta)) return MI.servirArchivoSitio(c, sv, ruta, { base: `${config.publicUrl}${base}` });
     if (ruta === '/blog') return servirBlog(c, sv, null, { previa: !sv.url_publica });
     const mblog = ruta.match(/^\/blog\/([a-z0-9-]{1,90})$/);
     if (mblog) return servirBlog(c, sv, mblog[1], { previa: !sv.url_publica });
