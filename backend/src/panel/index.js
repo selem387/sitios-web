@@ -316,18 +316,83 @@ async function servirPropiedad(c, sv, slug, { previa }) {
   }
 }
 
-/** Página aparte del menú (restaurantes, etapa 3): la que abre el QR de las mesas. */
+/**
+ * Página aparte del menú (restaurantes): la que abre el QR de las mesas. Desde el 20-dic-2026 es una página propia,
+ * formal, solo de menú, con la foto de cada platillo y las promociones (menu_formal.js). Si el sitio no tiene menú en su
+ * panel, queda la página de antes (armada desde la página principal).
+ */
 async function servirMenu(c, sv, { previa }) {
   try {
     const e = await db.obtener(sv.entrevista_id);
-    const { paginaMenu } = await import('../generador/restaurante/pagina_menu.js');
     const html = await S.renderSitio(sv, { previa });
+    const formal = await menuFormal(e, sv, html, { previa }).catch((x) => { console.error('[menu formal]', sv.id, x); return null; });
+    if (formal) return c.html(formal, 200, { 'cache-control': 'no-cache', ...(previa ? { 'x-robots-tag': 'noindex' } : {}) });
+    const { paginaMenu } = await import('../generador/restaurante/pagina_menu.js');
     const out = paginaMenu(html, { nombre: e?.brief?.negocio?.nombre || '', inicio: S.rutaBase(sv, { previa }) || '/', url: `${S.urlPublica(sv, { previa })}menu` });
     if (!out) return c.redirect(S.rutaBase(sv, { previa }) || '/', 302);
     return c.html(out, 200, { 'cache-control': 'no-cache', ...(previa ? { 'x-robots-tag': 'noindex' } : {}) });
   } catch (x) {
     console.error('[menu]', sv.id, x);
     return c.redirect(S.rutaBase(sv, { previa }) || '/', 302);
+  }
+}
+
+/** HTML de la página formal del menú, o null si el sitio no tiene platillos ni promociones en su panel. */
+export async function menuFormal(e, sv, html, { previa = false, fotoDe = null, url = null } = {}) {
+  const F = await import('../generador/restaurante/menu_formal.js');
+  const { letrasDelSitio } = await import('../generador/restaurante/menu_impreso.js');
+  const { contraste } = await import('../entrevista/tema.js');
+  const { procesarMateriales } = await import('../generador/materiales.js');
+  const mat = await procesarMateriales(e.id, e.brief || {}, { aceptarLoQueHay: true }).catch(() => null);
+  const k = S.contenidoActual(e, sv, mat);
+  if (!k.es_menu) return null;
+  const hay = (k.menu?.secciones || []).some((s) => (s.items || []).length) || (k.promociones?.items || []).some((p) => p.titulo || p.foto);
+  if (!hay) return null;
+  const dis = S.disenoElegido(e.brief) || {};
+  const look = F.lookDelSitio(html);
+  const letras = letrasDelSitio(html);
+  const wa0 = String(sv.contenido?.contacto?.whatsapp || e?.brief?.contacto?.whatsapp || '').replace(/\D/g, '');
+  const wa = wa0 ? `https://wa.me/${wa0.length === 10 ? `52${wa0}` : wa0}?text=${encodeURIComponent('Hola, quiero hacer un pedido')}` : null;
+  const out = F.htmlMenuFormal({
+    nombre: sv.contenido?.negocio?.nombre || e?.brief?.negocio?.nombre || '', logo: mat?.logo?.url || null,
+    menu: k.menu, promociones: k.promociones?.items || [],
+    paleta: { ...(dis.paleta || {}), ...(sv.contenido?.diseno?.paleta || {}), ...look.paleta },
+    fuentes: { ...(dis.fuentes || {}), ...look.fuentes }, ligasFuentes: letras.links, carasFuentes: letras.caras,
+    inicio: S.rutaBase(sv, { previa }) || '/', wa, url: url || `${S.urlPublica(sv, { previa })}menu`, contraste,
+    ...(fotoDe ? { fotoDe } : {}), ...(previa ? { robots: 'noindex' } : {}),
+  });
+  const { conImagenesOptimizadas } = await import('../imagenes.js');
+  return conImagenesOptimizadas(out);
+}
+
+/** /menu-mejorado: la misma página del menú con las fotos retocadas (para comparar; no se indexa). */
+async function servirMenuMejorado(c, sv, { previa, base = '' }) {
+  try {
+    const e = await db.obtener(sv.entrevista_id);
+    const FM = await import('./fotos_mejoradas.js');
+    const html = await S.renderSitio(sv, { previa });
+    const fotoDe = (u) => `${base}/menu-foto/${FM.huellaFoto(u)}.jpg`;
+    const out = await menuFormal(e, sv, html, { previa: true, fotoDe, url: `${S.urlPublica(sv, { previa })}menu` });
+    if (!out) return c.redirect(`${base}/menu`, 302);
+    return c.html(out, 200, { 'cache-control': 'no-cache', 'x-robots-tag': 'noindex' });
+  } catch (x) {
+    console.error('[menu mejorado]', sv.id, x);
+    return c.redirect(`${base}/menu`, 302);
+  }
+}
+
+/** /menu-foto/<huella>.jpg: foto del menú retocada (se arma la primera vez y se guarda). */
+async function servirFotoMejorada(c, sv, huella) {
+  try {
+    const e = await db.obtener(sv.entrevista_id);
+    const FM = await import('./fotos_mejoradas.js');
+    const k = S.contenidoActual(e, sv, null);
+    const buf = await FM.fotoMejorada(huella, FM.fotosDelMenu(k.menu, k.promociones?.items));
+    if (!buf) return c.text('No encontrada', 404);
+    return c.body(buf, 200, { 'content-type': 'image/jpeg', 'cache-control': 'public, max-age=86400' });
+  } catch (x) {
+    console.error('[foto mejorada]', sv.id, huella, x.message);
+    return c.text('No disponible', 502);
   }
 }
 
@@ -424,6 +489,9 @@ export async function modoVivo(c, reg, next, host) {
   if (ruta === '/aviso-de-privacidad') return servirAviso(c, sv, { previa: false });
   if (RUTAS_LEGALES.includes(ruta.slice(1))) return servirLegal(c, sv, ruta.slice(1), { previa: false });
   if (ruta === '/menu') return servirMenu(c, sv, { previa: false });
+  if (ruta === '/menu-mejorado') return servirMenuMejorado(c, sv, { previa: false });
+  const mfoto = ruta.match(/^\/menu-foto\/([0-9a-f]{20})\.jpg$/);
+  if (mfoto) return servirFotoMejorada(c, sv, mfoto[1]);
   if (MI.RUTAS_ARCHIVOS.test(ruta)) return MI.servirArchivoSitio(c, sv, ruta); // QR, tarjetas e imagen del menú en su dominio
   if (ruta === '/blog') return servirBlog(c, sv, null, { previa: false });
   const mblog = ruta.match(/^\/blog\/([a-z0-9-]{1,90})$/);
@@ -472,6 +540,9 @@ export function registerPanelRoutes(app, wrap) {
     if (ruta === '/aviso-de-privacidad') return servirAviso(c, sv, { previa: !sv.url_publica });
     if (RUTAS_LEGALES.includes(ruta.slice(1))) return servirLegal(c, sv, ruta.slice(1), { previa: !sv.url_publica });
     if (ruta === '/menu') return servirMenu(c, sv, { previa: !sv.url_publica });
+    if (ruta === '/menu-mejorado') return servirMenuMejorado(c, sv, { previa: !sv.url_publica, base });
+    const mfoto = ruta.match(/^\/menu-foto\/([0-9a-f]{20})\.jpg$/);
+    if (mfoto) return servirFotoMejorada(c, sv, mfoto[1]);
     if (MI.RUTAS_ARCHIVOS.test(ruta)) return MI.servirArchivoSitio(c, sv, ruta, { base: `${config.publicUrl}${base}` });
     if (ruta === '/blog') return servirBlog(c, sv, null, { previa: !sv.url_publica });
     const mblog = ruta.match(/^\/blog\/([a-z0-9-]{1,90})$/);
