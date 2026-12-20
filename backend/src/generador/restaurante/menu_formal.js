@@ -29,6 +29,20 @@ export function precioMenu(p) {
   return limpio(t);
 }
 
+/**
+ * Texto escrito todo en mayúsculas → como oración ("CHORIZO ARG. AL PLATO" → "Chorizo arg. al plato"): un menú formal
+ * no grita. Lo que ya trae minúsculas se deja como lo escribió el dueño.
+ */
+export function sinGritar(t) {
+  const s = limpio(t);
+  const letras = s.replace(/[^A-Za-zÁÉÍÓÚÜÑáéíóúüñ]/g, '');
+  if (letras.length < 4 || letras !== letras.toUpperCase()) return s;
+  const b = s.toLocaleLowerCase('es-MX');
+  return b.replace(/^([^a-záéíóúüñ]*)([a-záéíóúüñ])/, (m, a, l) => a + l.toLocaleUpperCase('es-MX'));
+}
+/** Secciones que en realidad son promociones o combos: van arriba, junto a las promociones. */
+export const esSeccionPromo = (t) => /^(promo|combo|paquete|especial(es)?\b)/i.test(clave(t));
+
 const fotoUrl = (f) => (f && typeof f === 'object' ? f.img || f.url : typeof f === 'string' ? f : null) || null;
 
 /**
@@ -44,9 +58,11 @@ export function seccionesFormales(menu, { vistas = new Set(), fotoDe = (u) => u 
   const out = [];
   const ids = new Set();
   const idDe = (t) => { let b = clave(t).replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '') || 'seccion'; let id = b, n = 2; while (ids.has(id)) id = `${b}-${n++}`; ids.add(id); return id; };
-  const secs = [...(menu?.secciones || []).filter((s) => s.solo_destacados), ...(menu?.secciones || []).filter((s) => !s.solo_destacados)];
+  const todas = menu?.secciones || [];
+  const promoSec = (s) => !s.solo_destacados && esSeccionPromo(s.seccion);
+  const secs = [...todas.filter(promoSec), ...todas.filter((s) => s.solo_destacados), ...todas.filter((s) => !s.solo_destacados && !promoSec(s))];
   for (const s of secs) {
-    let items = (s.items || []).map((i, k) => ({ k, nombre: limpio(i.nombre), descripcion: limpio(i.descripcion), precio: precioMenu(i.precio), f: i.foto, destacado: !!i.destacado, orden: Number.isFinite(i.orden) ? i.orden : null })).filter((i) => i.nombre);
+    let items = (s.items || []).map((i, k) => ({ k, nombre: sinGritar(i.nombre), descripcion: sinGritar(i.descripcion), precio: precioMenu(i.precio), f: i.foto, destacado: !!i.destacado, orden: Number.isFinite(i.orden) ? i.orden : null })).filter((i) => i.nombre);
     if (s.solo_destacados) {
       const v = new Set();
       items = items.filter((i) => { const c = `${clave(i.nombre)}|${i.precio}`; if (!i.precio || enCarta.has(clave(i.nombre)) || v.has(c)) return false; v.add(c); return true; });
@@ -59,7 +75,7 @@ export function seccionesFormales(menu, { vistas = new Set(), fotoDe = (u) => u 
       if (recuadro) marcados++;
       return { nombre: i.nombre, descripcion: i.descripcion, precio: i.precio, foto: usar(i.f), destacado: recuadro };
     });
-    const titulo = s.solo_destacados ? SECCION_DESTACADOS : limpio(s.seccion) || 'Menú';
+    const titulo = s.solo_destacados ? SECCION_DESTACADOS : sinGritar(s.seccion) || 'Menú';
     out.push({ titulo, id: idDe(titulo), solo_destacados: !!s.solo_destacados, items: lista });
   }
   return out;
