@@ -10,6 +10,7 @@ import { heroHTML, ESTILOS_CON_LAYOUT } from './plantillas/hero.js';
 import { lighthouse, impeccable, checksPropios } from './auditoria.js';
 import { estudiarSitio } from './estudio.js';
 import { revisarPagina, revisarContraste } from './revisar.js';
+import { analizarEnPagina } from './medir.js';
 
 const PORT = Number(process.env.PORT || 8080);
 const DATA_DIR = process.env.DATA_DIR || '/data';
@@ -192,6 +193,47 @@ app.post('/v1/captura', async (c) => {
   if (!buf) return c.json({ error: 'no existe', selector: b.selector }, 404);
   const f = await guardarPNG(buf, movil ? 'movil' : 'desktop');
   return c.json({ ...f, ms: Date.now() - t0 });
+});
+
+// Verificación de un cambio pedido por el cliente (19-dic-2026). En una sola carga, a un ancho:
+//   pantalla: captura de la primera pantalla; secciones: captura de cada selector (url null si no existe);
+//   cajas: medidas de cada selector; huerfanas: reglas CSS nuevas (reglas − reglas_antes) que no le aplican a nada.
+// Cuerpo: {url, ancho?, css?, selectores?: string[], reglas?: string, reglas_antes?: string, sin_capturas?: boolean}
+app.post('/v1/verificar', async (c) => {
+  const b = await c.req.json().catch(() => null);
+  if (!b || !/^https?:\/\//.test(b.url || '')) return c.json({ error: 'falta url' }, 400);
+  const movil = (b.ancho || 390) <= 500;
+  const selectores = (Array.isArray(b.selectores) ? b.selectores : []).map(String).filter((s) => s.length <= 120).slice(0, 4);
+  const t0 = Date.now();
+  try {
+    const r = await conPagina({ width: b.ancho || 390, height: movil ? 844 : 800, scale: movil ? 2 : 1, movil }, async (page) => {
+      await page.goto(b.url, { waitUntil: 'networkidle', timeout: 30000 });
+      if (b.css) await page.addStyleTag({ content: String(b.css).slice(0, 16000) });
+      await page.evaluate(() => document.querySelectorAll('img[loading=lazy]').forEach((i) => { i.loading = 'eager'; }));
+      await page.waitForTimeout(400);
+      const analisis = await page.evaluate(analizarEnPagina, { selectores, reglas: String(b.reglas || '').slice(0, 20000), reglasAntes: String(b.reglas_antes || '').slice(0, 20000) });
+      if (b.sin_capturas) return { ...analisis, pantalla: null, secciones: [] };
+      const pantalla = (await guardarPNG(await page.screenshot({ type: 'png' }), movil ? 'movil' : 'desktop')).url;
+      const secciones = [];
+      for (const sel of selectores) {
+        let url = null;
+        try {
+          const el = page.locator(sel).first();
+          if (await el.count()) {
+            await el.scrollIntoViewIfNeeded();
+            await el.evaluate((n) => Promise.race([
+              Promise.all(Array.from(n.querySelectorAll('img')).map((i) => (i.complete ? null : new Promise((ok) => { i.addEventListener('load', ok, { once: true }); i.addEventListener('error', ok, { once: true }); })))),
+              new Promise((ok) => setTimeout(ok, 6000)),
+            ])).catch(() => {});
+            url = (await guardarPNG(await el.screenshot({ type: 'png' }), movil ? 'movil' : 'desktop')).url;
+          }
+        } catch { /* selector inválido o sección que no se puede capturar */ }
+        secciones.push({ sel, url });
+      }
+      return { ...analisis, pantalla, secciones };
+    });
+    return c.json({ ...r, ancho: b.ancho || 390, ms: Date.now() - t0 });
+  } catch (e) { return c.json({ error: String(e.message) }, 502); }
 });
 
 // Revisión objetiva (sin IA) de una página en computadora y celular. Cuerpo: {url, css?}

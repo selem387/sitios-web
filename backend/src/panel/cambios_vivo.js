@@ -7,7 +7,8 @@
 //   4) Ari avisa con la liga. Si no se puede, se lo dice al cliente y le pide explicarlo de otra forma.
 import * as db from '../entrevista/db.js';
 import { pedirJSON } from '../entrevista/claude.js';
-import { avisar } from '../entrevista/avisos.js';
+import { avisar, avisarEquipo } from '../entrevista/avisos.js';
+import { ANCHOS, tamanoSinCambio, problemasHuerfanas, textoMedidas, problemasParaCliente, mensajeConfirmacion, selectoresVerificar } from './verificacion.js';
 import { procesarMateriales } from '../generador/materiales.js';
 import { config } from '../config.js';
 import { SECCIONES, urlBase, limpiarSeccion, contenidoActual, disenoElegido, renderSitio, invalidar, porId, conDisenoActivo, letraActiva, versionesDe, urlVersion } from './sitios.js';
@@ -99,7 +100,9 @@ QUÉ PUEDES HACER
 - Elige la herramienta más simple que cumpla exactamente lo pedido: secciones (contenido) → CSS (aspecto) → ediciones_html (acomodo) → estructura.
 - Si de verdad no hay forma (p. ej. cobrar en línea, una página aparte con su propia dirección, una sección que no existe): esa parte va en no_pude.
 - SIEMPRE haz todo lo que sí se pueda del pedido (accion=editar) y deja en no_pude solo lo que no. accion=no_se_puede únicamente si NADA de lo pedido es posible.
-- resumen_cliente: simple y cálido, sin tecnicismos.
+- resumen_cliente: simple y cálido, sin tecnicismos. Nunca digas que revisaste, comprobaste o viste el resultado (eso lo dice el sistema solo cuando de verdad lo revisa con capturas).
+- "verificar": SIEMPRE pon los selectores REALES (copiados de HTML ACTUAL) de lo que cambia, de diseño o de contenido: la sección (#promociones) o el elemento mismo si es algo puntual (p. ej. "header .logo" si cambia el logo). Después de aplicar el cambio se miden y se capturan en computadora y celular, y se compara antes y después contra lo que pidió el cliente.
+- Antes de escribir un selector en "css", ubica el elemento en HTML ACTUAL y copia su cadena real de padres: una regla cuyo selector no le aplica a ningún elemento se rechaza (p. ej. "#inicio .bi-cab" no existe si la cabecera no está dentro de #inicio).
 
 REGLAS DE DISEÑO DEL SITIO (11-nov-2026)
 - Reglas: el texto siempre se lee sobre su fondo (buen contraste), ningún texto queda más chico que el mínimo actual del tema, las fotos nunca se deforman ni se repiten, la letra siempre es una fuente para web, y nada queda encimado o cortado en celular.
@@ -342,58 +345,79 @@ async function revertir(c, e, sv) {
   return avisar(e.id, `Listo, dejé tu página como estaba antes del último cambio ✅: ${urlSitio(sv)}\nSi no lo ves, recarga la página. ¿Quieres ajustar algo más?`, { evento: 'cambios_sitio', datos: { cambio_id: c.id } });
 }
 
-/* ---------------- Verificación visual de ajustes de diseño ---------------- */
+/* ---------------- Verificación del cambio (19-dic-2026) ---------------- */
+// Etiqueta de vista previa, botón flotante y animaciones fuera de las capturas.
+const CSS_CAPTURA = '.etq,.wa,.credito-ilus{display:none!important}*,*::before,*::after{animation-duration:0s!important;animation-delay:0s!important;transition-duration:0s!important;transition-delay:0s!important}';
 
-async function captura(url, selector, ancho) {
+/** Una carga de la página a un ancho: captura de la primera pantalla, de cada selector, medidas y reglas CSS que no aplican. */
+async function verificarEn(sv, ancho, { selectores = [], reglas = '', reglasAntes = '', sinCapturas = false } = {}) {
   if (!config.renderUrl) return null;
-  const r = await fetch(`${config.renderUrl}/v1/captura`, {
-    method: 'POST', headers: { 'content-type': 'application/json', 'x-api-key': config.renderApiKey },
-    body: JSON.stringify({ url, selector, ancho }), signal: AbortSignal.timeout(90000),
-  }).catch(() => null);
-  return r?.ok ? (await r.json()).url : null;
-}
-
-async function capturas(sv, selectores) {
   const url = `${config.urlClientes}/s/${sv.slug}?v=${Date.now()}`;
-  const out = [];
-  for (const sel of selectores.slice(0, 3)) {
-    for (const ancho of [1366, 390]) { const u = await captura(url, sel, ancho); out.push({ sel, ancho, url: u }); }
+  const r = await fetch(`${config.renderUrl}/v1/verificar`, {
+    method: 'POST', headers: { 'content-type': 'application/json', 'x-api-key': config.renderApiKey },
+    body: JSON.stringify({ url, ancho, selectores, reglas, reglas_antes: reglasAntes, sin_capturas: sinCapturas, css: CSS_CAPTURA }), signal: AbortSignal.timeout(120000),
+  }).catch(() => null);
+  if (!r?.ok) return null;
+  const j = await r.json().catch(() => null);
+  if (!j || j.error) return null;
+  return { pantalla: j.pantalla || null, secciones: Object.fromEntries((j.secciones || []).map((x) => [x.sel, x.url])), cajas: j.cajas || {}, huerfanas: j.huerfanas || [] };
+}
+/** Computadora y celular a la vez. → {1366: {...}|null, 390: {...}|null} */
+async function verificarAmbos(sv, opts) {
+  const rs = await Promise.all(ANCHOS.map((a) => verificarEn(sv, a, opts)));
+  return Object.fromEntries(ANCHOS.map((a, i) => [a, rs[i]]));
+}
+/** Completa las capturas/medidas de ANTES con los selectores que todavía no tiene (el sitio está como estaba). */
+async function completarAntes(sv, antes, selectores) {
+  const base = antes || Object.fromEntries(ANCHOS.map((a) => [a, null]));
+  const faltan = selectores.filter((sel) => ANCHOS.some((a) => !base[a] || !(sel in (base[a].cajas || {}))));
+  if (base[ANCHOS[0]] && !faltan.length) return base;
+  const r = await verificarAmbos(sv, { selectores: faltan });
+  for (const a of ANCHOS) {
+    if (!r[a]) continue;
+    base[a] = base[a]
+      ? { ...base[a], secciones: { ...base[a].secciones, ...r[a].secciones }, cajas: { ...base[a].cajas, ...r[a].cajas } }
+      : r[a];
   }
-  return out;
+  return base;
 }
 
 const ESQUEMA_VISTA = {
   type: 'object',
   properties: {
+    se_ve: { type: 'boolean', description: 'true si en las capturas DESPUÉS se alcanza a ver la parte de la página que el cliente pidió cambiar.' },
     ok: { type: 'boolean', description: 'true solo si el DESPUÉS cumple lo que pidió el cliente y se ve bien en computadora y en celular.' },
-    problemas: { type: 'array', items: { type: 'string' }, description: 'Qué falta o qué se ve mal, concreto (p. ej. "en computadora siguen en dos filas", "el texto se encima con la foto en celular").' },
+    problemas: { type: 'array', items: { type: 'string' }, description: 'Qué falta o qué se ve mal, en palabras sencillas para el cliente, sin selectores ni términos técnicos (p. ej. "el logo se ve del mismo tamaño", "en celular el texto se encima con la foto").' },
   },
-  required: ['ok'],
+  required: ['se_ve', 'ok'],
 };
 
-/** Compara capturas antes/después contra el pedido. Devuelve {ok, problemas}. Sin servicio de capturas, no bloquea. */
-async function revisarVista(pedidos, antes, despues, noPudo = [], aceptado = []) {
-  if (!despues.some((d) => d.url)) return { ok: true, problemas: [], sin_capturas: true };
-  const contenido = [{ type: 'text', text: `PEDIDO DEL CLIENTE:\n${pedidos.map((p) => `- ${p.texto}`).join('\n')}\n\nCompara ANTES y DESPUÉS de cada sección (computadora 1366 px y celular 390 px). "No existe" significa que esa sección no está en la página (correcto si el cliente pidió quitarla).` }];
-  for (const d of despues) {
-    const a = antes.find((x) => x.sel === d.sel && x.ancho === d.ancho);
-    contenido.push({ type: 'text', text: `ANTES · ${d.sel} · ${d.ancho}px${a?.url ? '' : ': no existe'}` });
-    if (a?.url) contenido.push({ type: 'image', source: { type: 'url', url: a.url } });
-    contenido.push({ type: 'text', text: `DESPUÉS · ${d.sel} · ${d.ancho}px${d.url ? '' : ': no existe'}` });
-    if (d.url) contenido.push({ type: 'image', source: { type: 'url', url: d.url } });
+/** Compara capturas antes/después (primera pantalla y secciones, computadora y celular) y medidas contra el pedido. */
+async function revisarVista(pedidos, antes, despues, medidas = '', noPudo = [], aceptado = []) {
+  const contenido = [{ type: 'text', text: `PEDIDO DEL CLIENTE:\n${pedidos.map((p) => `- ${p.texto}`).join('\n')}\n\nCompara ANTES y DESPUÉS (computadora 1366 px y celular 390 px): la primera pantalla y cada sección indicada. "No existe" significa que esa sección no está en la página (correcto si el cliente pidió quitarla).${medidas ? `\n\nMEDIDAS REALES (ancho×alto en px, medidas en el navegador; si pidió otro tamaño y la medida no cambió, NO cumple):\n${medidas}` : ''}` }];
+  let imagenes = 0;
+  const par = (titulo, a, d) => {
+    if (imagenes >= 16) return;
+    contenido.push({ type: 'text', text: `ANTES · ${titulo}${a ? '' : ': no existe'}` });
+    if (a) { contenido.push({ type: 'image', source: { type: 'url', url: a } }); imagenes++; }
+    contenido.push({ type: 'text', text: `DESPUÉS · ${titulo}${d ? '' : ': no existe'}` });
+    if (d) { contenido.push({ type: 'image', source: { type: 'url', url: d } }); imagenes++; }
+  };
+  for (const ancho of ANCHOS) {
+    const a = antes?.[ancho] || {}, d = despues?.[ancho] || {};
+    const nombre = ancho <= 500 ? 'celular' : 'computadora';
+    par(`primera pantalla · ${nombre}`, a.pantalla, d.pantalla);
+    for (const sel of Object.keys(d.secciones || {})) par(`${sel} · ${nombre}`, a.secciones?.[sel], d.secciones[sel]);
   }
   if (aceptado.length) contenido.push({ type: 'text', text: `EL CLIENTE ELIGIÓ ESTO A PESAR DE LA ADVERTENCIA (no lo cuentes como falla): ${aceptado.join('; ')}` });
   if (noPudo.length) contenido.push({ type: 'text', text: `PARTES QUE NO SE PUEDEN HACER (se le avisará al cliente; no las cuentes como falla): ${noPudo.join('; ')}` });
-  // El menú se revisa siempre (secciones quitadas, agregadas o reordenadas).
-  const nav = (despues[0]?.menu || '').trim();
-  if (nav) contenido.push({ type: 'text', text: `MENÚ DESPUÉS: ${nav}` });
   try {
     const r = await pedirJSON({
-      system: 'Revisas cambios de diseño en la página web de un cliente. Dices si el DESPUÉS cumple exactamente lo que pidió y si se ve profesional: sin texto encimado ni cortado, sin desbordes horizontales, sin fotos deformadas, sin huecos raros, legible en celular. Sé estricto con lo pedido. Solo cuentan como falla los problemas NUEVOS: si un problema ya se veía igual en el ANTES, no lo pongas (no lo causó este cambio).',
+      system: 'Revisas cambios en la página web de un cliente. Dices si el DESPUÉS cumple exactamente lo que pidió y si se ve profesional: sin texto encimado ni cortado, sin desbordes horizontales, sin fotos deformadas, sin huecos raros, legible en celular. Sé estricto con lo pedido: si pidió algo más grande, más chico, en otro lugar o con otro color y en el DESPUÉS se ve igual que en el ANTES, NO cumple. Solo cuentan como falla los problemas NUEVOS o lo que no se hizo: si un problema ya se veía igual en el ANTES y no tiene que ver con el pedido, no lo pongas. Si en las capturas no se alcanza a ver la parte que pidió cambiar, pon se_ve=false.',
       contenido, schema: ESQUEMA_VISTA, model: config.anthropicModel, max_tokens: 800, timeoutMs: 180000,
     });
-    return { ok: !!r.data.ok, problemas: r.data.problemas || [] };
-  } catch (err) { return { ok: true, problemas: [], error: err.message }; }
+    return { ok: !!r.data.ok, se_ve: r.data.se_ve !== false, problemas: r.data.problemas || [] };
+  } catch (err) { return { ok: true, se_ve: false, problemas: [], error: err.message }; }
 }
 
 export async function aplicarCambioVivo(c, e, sv) {
@@ -451,14 +475,13 @@ export async function aplicarCambioVivo(c, e, sv) {
     const hay = plan.accion === 'editar' && (edNuevas || Object.keys(v.secciones).length || Object.keys(v.paleta).length || cssNuevo !== null || estNueva || propNueva || fuentesNuevas || plan.portada_foto || plan.fotos_quitar?.length || plan.fotos_poner?.length);
     if (!hay || errores.length) return fallo(c, e, { errores, no_pude: plan.no_pude || [] });
 
-    // 2) Capturas de ANTES de las secciones que cambian de diseño (una sola vez).
+    // 2) Antes: medidas y capturas de lo que va a cambiar (computadora y celular), con el sitio como estaba.
+    // La revisión se había apagado el 4-dic porque deshacía cambios válidos; ahora el último intento no se deshace (ver 5).
     const cambiaVista = !!edNuevas || cssNuevo !== null || estNueva || propNueva || fuentesNuevas || Object.keys(v.paleta).length;
-    let selectores = (plan.verificar || []).filter((x) => /^[#.a-z][\w\s#.>:()-]{0,80}$/i.test(x));
-    if (cambiaVista && !selectores.length) selectores = ['main'];
-    // Un cambio a otra de sus opciones ya pasó su revisión visual al generarse: aquí solo se comprueba que la página se arme.
-    // Sin revisión con capturas que deshace el cambio (4-dic-2026): bloqueaba pedidos válidos. Solo se comprueba que la página se arme.
-    const revisar = false;
-    if (revisar && !antes) antes = await capturas(sv, selectores);
+    const selectores = selectoresVerificar(plan.verificar);
+    const tocaPagina = cambiaVista || !!plan.portada_foto || !!plan.fotos_quitar?.length || !!plan.fotos_poner?.length || Object.keys(v.secciones).length > 0;
+    const revisar = !auto && tocaPagina && !!config.renderUrl;
+    if (revisar) antes = await completarAntes(sv, antes, selectores).catch(() => antes);
 
     // 3) Respaldo exacto y escritura.
     const usar = {};
@@ -491,21 +514,43 @@ export async function aplicarCambioVivo(c, e, sv) {
       return fallo(c, e, { error: String(err.message || err).slice(0, 500) });
     }
 
-    // 5) Ajustes de diseño: revisión visual contra lo pedido; si no cumple, se deshace y se vuelve a intentar.
-    if (!revisar) { vista = null; break; }
-    const despues = await capturas(nuevo, selectores);
-    try { const h = await renderSitio(await porId(nuevo.id), { previa: true }); const nav = (h.match(/<nav>([\s\S]*?)<\/nav>/) || [])[1] || ''; if (despues[0]) despues[0].menu = nav.replace(/<[^>]+>/g, ' · ').replace(/(\s·\s)+/g, ' · '); } catch { /* sin menú */ }
-    vista = await revisarVista(c.pedidos, antes || [], despues, (plan.no_pude || []).filter(Boolean), (plan.aceptado_por_cliente || []).filter(Boolean));
-    if (vista.ok) break;
-    await escribir(nuevo, e, respaldo);
-    await restaurarBrief(e, briefAntes); briefAntes = null;
-    errores = [`La revisión visual con capturas encontró: ${vista.problemas.join('; ') || 'no cumple lo pedido'}. Corrige el plan (CSS, estructura o secciones). Lo que de verdad no se puede va en no_pude.`];
-    nuevo = null;
+    // 5) Comprobación del cambio: reglas CSS nuevas que no le aplican a nada, tamaño pedido que no cambió y revisión con
+    //    capturas contra lo pedido. Si no cumple, se deshace y el editor lo vuelve a intentar con los problemas encontrados.
+    //    En el último intento el cambio se queda (no se bloquean pedidos válidos) y Ari dice la verdad (ver mensaje abajo).
+    vista = null;
+    if (cssNuevo !== null || revisar) {
+      const despues = await verificarAmbos(nuevo, { selectores, reglas: cssNuevo || '', reglasAntes: act.css || '', sinCapturas: !revisar });
+      const cajasA = Object.fromEntries(ANCHOS.map((a) => [a, antes?.[a]?.cajas || {}]));
+      const cajasD = Object.fromEntries(ANCHOS.map((a) => [a, despues[a]?.cajas || {}]));
+      const huerfanas = cssNuevo !== null ? (ANCHOS.map((a) => despues[a]).find(Boolean)?.huerfanas || []) : [];
+      const tamano = revisar ? tamanoSinCambio(c.pedidos.map((p) => p.texto).join('\n'), cajasA, cajasD) : [];
+      const medidas = textoMedidas(cajasA, cajasD);
+      const ia = revisar && ANCHOS.some((a) => despues[a]?.pantalla)
+        ? await revisarVista(c.pedidos, antes, despues, medidas, (plan.no_pude || []).filter(Boolean), (plan.aceptado_por_cliente || []).filter(Boolean))
+        : null;
+      const objetivas = [...problemasHuerfanas(huerfanas), ...tamano];
+      vista = { ok: !objetivas.length && (ia ? ia.ok : true), revisada: !!(ia && !ia.error && ia.se_ve), problemas: ia?.problemas || [], huerfanas, tamano, medidas, ronda, ...(ia?.error ? { error: ia.error } : {}), ...(revisar && !ia ? { sin_capturas: true } : {}) };
+      if (!vista.ok && ronda < 2) {
+        await escribir(nuevo, e, respaldo);
+        await restaurarBrief(e, briefAntes); briefAntes = null;
+        errores = [...objetivas, ...(ia && !ia.ok ? [`La revisión con capturas (antes y después, computadora y celular) encontró: ${ia.problemas.join('; ') || 'no cumple lo pedido'}.`] : []), 'Corrige el plan (CSS, estructura o secciones) para que el resultado cumpla. Lo que de verdad no se puede va en no_pude.'];
+        nuevo = null;
+        continue;
+      }
+    }
+    break;
   }
   if (!nuevo) return fallo(c, e, { errores, vista });
 
   const pendientes = (plan.no_pude || []).filter(Boolean);
-  await guardar(c.id, { estado: 'aplicado', resultado: { secciones: Object.keys(v.secciones), paleta: v.paleta, css: !!plan.css, vista, pendientes } });
+  // Último intento que todavía no cumple: el cambio se queda, pero no se dice "Ya quedó" y se avisa al equipo.
+  let pendientesVista = [];
+  if (vista && !vista.ok) {
+    pendientesVista = problemasParaCliente(vista);
+    if (!pendientesVista.length) pendientesVista = ['el cambio no se ve como lo pediste'];
+    if (!auto) await avisarEquipo('Cambio de página que no quedó como lo pidió el cliente', `${e.brief?.negocio?.nombre || e.id} · ${urlSitio(nuevo)}\nPedido:\n${c.pedidos.map((p) => `- ${p.texto}`).join('\n')}\n\nRevisión después de 3 intentos:\n${[...problemasHuerfanas(vista.huerfanas), ...(vista.tamano || []), ...(vista.problemas || [])].join('\n') || 'no cumple lo pedido'}${vista.medidas ? `\n\nMedidas:\n${vista.medidas}` : ''}`, e.id).catch(() => {});
+  }
+  await guardar(c.id, { estado: 'aplicado', resultado: { secciones: Object.keys(v.secciones), paleta: v.paleta, css: !!plan.css, vista, pendientes, pendientes_vista: pendientesVista } });
   const extra = pendientes.length ? `\n\nLo que no pude hacer: ${pendientes.join('; ')}. ¿Me lo explicas de otra forma o me dices qué prefieres?` : '';
   await registrarSeccionesVistas(nuevo).catch(() => {});
   // Varias versiones (24-nov-2026): con más de una, cada confirmación dice la letra y lleva la liga de esa versión.
@@ -518,9 +563,9 @@ export async function aplicarCambioVivo(c, e, sv) {
     if (propNuevaFinal(plan, activa)) {
       return decir(e.id, `Ahora estamos trabajando la *${activa}* 👇\n${urlVersion(nuevo, activa)}\n\n${otras.length === 1 ? `Tu versión de la *${otras[0]}* queda guardada con sus cambios` : 'Tus otras versiones quedan guardadas con sus cambios'}:\n${otras.map((l) => `*${l}* · ${urlVersion(nuevo, l)}`).join('\n')}\n\nLos cambios de diseño que me pidas ahora van a la *${activa}*; los de textos, fotos y datos se ven en todas.${extra}\n${cierre}`, { evento: 'cambios_sitio', datos: { cambio_id: c.id, version: activa } });
     }
-    return decir(e.id, `${plan.resumen_cliente}\nYa quedó en la *${activa}* ✅ Recarga para verlo:\n${urlVersion(nuevo, activa)}${extra}\n${cierre}`, { evento: 'cambios_sitio', datos: { cambio_id: c.id, version: activa } });
+    return decir(e.id, mensajeConfirmacion({ encabezado: `Cambio en la *${activa}*:`, resumen: plan.resumen_cliente, url: urlVersion(nuevo, activa), vista, pendientesVista, extra, cierre }), { evento: 'cambios_sitio', datos: { cambio_id: c.id, version: activa } });
   }
-  return decir(e.id, `${plan.resumen_cliente}\nYa quedó ✅ Recarga tu página para verlo:\n${urlSitio(nuevo)}${extra}\n¿Hay algo más que quieras ajustar?`, { evento: 'cambios_sitio', datos: { cambio_id: c.id } });
+  return decir(e.id, mensajeConfirmacion({ resumen: plan.resumen_cliente, url: urlSitio(nuevo), vista, pendientesVista, extra }), { evento: 'cambios_sitio', datos: { cambio_id: c.id } });
 }
 
 /* ---------------- Secciones nuevas: la IA las ajusta para que combinen (11-nov-2026) ---------------- */
