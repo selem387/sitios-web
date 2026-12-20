@@ -40,7 +40,7 @@ export async function avisar(entrevistaId, textos, { evento = 'aviso', datos = {
 export async function pendientesChat(usuarioId) {
   const r = await db.q(`UPDATE avisos SET entregado=now() WHERE id IN (
       SELECT id FROM avisos WHERE usuario_id=$1 AND entregado IS NULL ORDER BY id LIMIT 20)
-    RETURNING id, texto, evento, creado`, [usuarioId]);
+    RETURNING id, texto, evento, creado, media, botones, mensaje_pub`, [usuarioId]);
   return r.rows.sort((a, b) => a.id - b.id).map((x) => ({ ...x, texto: repararTexto(x.texto) }));
 }
 
@@ -61,7 +61,7 @@ export async function desdeChat(usuarioId, desde, hasta, { q = db.q } = {}) {
     await q('UPDATE avisos SET entregado=now() WHERE usuario_id=$1 AND id <= $2 AND entregado IS NULL', [usuarioId, hasta]).catch(() => {});
     return [];
   }
-  const r = await q('SELECT id, texto, evento FROM avisos WHERE usuario_id=$1 AND id > $2 AND id <= $3 ORDER BY id LIMIT 50', [usuarioId, desde, hasta]);
+  const r = await q('SELECT id, texto, evento, media, botones, mensaje_pub FROM avisos WHERE usuario_id=$1 AND id > $2 AND id <= $3 ORDER BY id LIMIT 50', [usuarioId, desde, hasta]);
   if (r.rows.length) await q('UPDATE avisos SET entregado=now() WHERE usuario_id=$1 AND id <= $2 AND entregado IS NULL', [usuarioId, r.rows.at(-1).id]).catch(() => {});
   return r.rows.map((x) => ({ ...x, texto: repararTexto(x.texto) }));
 }

@@ -344,6 +344,8 @@ export async function alPagar(entrevistaId, { avisar, q = db.q, fetchFn = fetch 
   if (!ya) {
     let meta = null;
     try { meta = await ligaMeta(e, { fetchFn, q }); } catch (err) { console.error('[referidos] liga redes', err.message); }
+    // Su chat con el publicador, en este mismo chat (chat_publicador.js): ahí le llegan sus publicaciones para aprobar.
+    if (meta?.cliente_id) await (await import('./chat_publicador.js')).abrirChat(e, meta.cliente_id, { q, fetchFn }).catch((err) => console.error('[publicador-chat] abrir', err.message));
     let textos;
     if (gratis) {
       const tiktok = meta?.cliente_id ? await ligaTiktok(meta.cliente_id, { fetchFn }) : null;
@@ -434,6 +436,7 @@ export async function barrer({ avisar, q = db.q, fetchFn = fetch, ahora = new Da
     await q(`UPDATE publicacion_vigencia SET aviso_previo=now() WHERE entrevista_id=$1`, [v.entrevista_id]);
     hecho.avisos++;
   }
+  hecho.chats = await (await import('./chat_publicador.js')).abrirPendientes({ q, fetchFn }).catch((err) => { console.error('[publicador-chat] pendientes', err.message); return null; });
   hecho.redes = await recordarRedes({ avisar, q, fetchFn, ahora }).catch((err) => { console.error('[redes] recordar', err.message); return null; });
   return hecho;
 }
@@ -446,6 +449,7 @@ export function iniciarBarrido() {
 
 /** Rutas: GET /r/:codigo deja la recomendación en una cookie y manda al chat. */
 export function rutasReferidos(app) {
+  import('./chat_publicador.js').then((m) => m.rutasChatPublicador(app)).catch((err) => console.error('[publicador-chat] rutas', err.message));
   import('./suscripcion.js').then((m) => m.rutasSuscripcion(app)).catch((err) => console.error('[suscripcion] rutas', err.message));
   app.get('/redes/listo', (c) => c.html('<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Redes conectadas</title><body style="font-family:system-ui;max-width:520px;margin:15vh auto;padding:0 16px;text-align:center"><h1>¡Gracias! ✅</h1><p>Ya puedes regresar a tu conversación con Ari.</p></body>'));
   app.get('/r/:codigo', async (c) => {
