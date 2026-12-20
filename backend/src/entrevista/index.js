@@ -194,6 +194,8 @@ export async function initEntrevista() {
     await cronCompras().catch((err) => console.error('cron compras', err));
     await cronDominiosPropios().catch((err) => console.error('cron dominios propios', err));
     await cronEntregas().catch((err) => console.error('cron entregas', err)); // acceso del dueño cuando su página ya está en su dominio
+    // Restaurantes: imagen del menú nueva en el chat cuando cambia su menú, logo o colores (20-dic-2026).
+    await import('../panel/menu_imagen.js').then((m) => m.cronMenus()).catch((err) => console.error('cron menús', err));
   };
   setInterval(cronDominios, 10 * 60e3).unref();
   setInterval(() => cronProgramados().catch((err) => console.error('cron programados', err)), 60e3).unref();
