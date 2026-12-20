@@ -34,12 +34,22 @@ export function precioTexto(p) {
 
 /**
  * Secciones del menú del panel (v2 o viejo) listas para imprimir: [{titulo, items:[{nombre, precio, descripcion}]}].
- * Van todas, también la de platillos que solo salen en "Lo más pedido" (con ese nombre).
+ * Van todas las de la carta; de "Lo más pedido" solo los platillos con precio que no están en la carta.
  */
 export function seccionesMenu(menu) {
   const out = [];
+  const clave = (t) => limpio(t).toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '');
+  const enCarta = new Set();
+  for (const s of menu?.secciones || []) if (!s.solo_destacados) for (const i of s.items || []) enCarta.add(clave(i.nombre));
   for (const s of menu?.secciones || []) {
-    const items = (s.items || []).map((i) => ({ nombre: limpio(i.nombre), precio: precioTexto(i.precio), descripcion: limpio(i.descripcion) })).filter((i) => i.nombre);
+    let items = (s.items || []).map((i) => ({ nombre: limpio(i.nombre), precio: precioTexto(i.precio), descripcion: limpio(i.descripcion) })).filter((i) => i.nombre);
+    // "Solo en Lo más pedido" (19-dic-2026, La Trankera real): ahí quedan muchas fotos sueltas con nombre de foto y sin precio
+    // ("Tortas", "Coca-Cola con lima y hielo"). En el menú impreso solo van las que tienen precio, sin repetir y sin las que
+    // ya están en la carta.
+    if (s.solo_destacados) {
+      const vistos = new Set();
+      items = items.filter((i) => { const k = `${clave(i.nombre)}|${i.precio}`; if (!i.precio || enCarta.has(clave(i.nombre)) || vistos.has(k)) return false; vistos.add(k); return true; });
+    }
     if (!items.length) continue;
     out.push({ titulo: s.solo_destacados ? SECCION_DESTACADOS : limpio(s.seccion) || 'Menú', items });
   }
