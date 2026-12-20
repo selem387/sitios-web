@@ -59,14 +59,15 @@ export function lineasNombre(nombre = '', util = 1095) {
   return { lineas: mejor.lineas, fz: Math.max(36, Math.min(74, cabe('x'.repeat(mejor.largo)))) };
 }
 
-/** Una tarjeta de mesa (PNG, 1275×1650 px = 4.25×5.5 in a 300 dpi). */
+/** Una tarjeta de mesa (PNG). Marco del color del texto (20-dic-2026, La Trankera: el acento de la paleta era el rojo de
+ * antes y el sitio ya se ve azul; un solo tono queda parejo con lo que se ve). Tarjeta (PNG, 1275×1650 px = 4.25×5.5 in a 300 dpi). */
 export async function pngTarjeta({ qr, nombre, url, colores }) {
   const W = 1275, H = 1650, q = 860;
   const dom = String(url).replace(/^https?:\/\//, '').replace(/\/$/, '');
   // La dirección cabe en el ancho de la tarjeta; si es demasiado larga (p. ej. la dirección provisional) no se pone.
   const fzDom = Math.min(40, Math.floor((W - 160) / (dom.length * 0.6)));
   const { lineas, fz } = lineasNombre(nombre);
-  const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="${W}" height="${H}"><rect width="${W}" height="${H}" fill="${colores.fondo}"/><rect x="40" y="40" width="${W - 80}" height="${H - 80}" rx="36" fill="none" stroke="${colores.acento}" stroke-width="6"/>
+  const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="${W}" height="${H}"><rect width="${W}" height="${H}" fill="${colores.fondo}"/><rect x="40" y="40" width="${W - 80}" height="${H - 80}" rx="36" fill="none" stroke="${colores.tinta}" stroke-width="6"/>
 ${lineas.map((l, i) => `<text x="${W / 2}" y="${lineas.length > 1 ? 168 + i * Math.round(fz * 1.08) : 230}" font-family="DejaVu Serif, serif" font-size="${fz}" font-weight="bold" fill="${colores.tinta}" text-anchor="middle">${esc(l)}</text>`).join('')}
 <rect x="${(W - q - 60) / 2}" y="${330 - 30}" width="${q + 60}" height="${q + 60}" rx="28" fill="#FFFFFF"/>
 <text x="${W / 2}" y="${330 + q + 150}" font-family="DejaVu Sans, sans-serif" font-size="70" font-weight="bold" fill="${colores.tinta}" text-anchor="middle">Escanea para ver el menú</text>
