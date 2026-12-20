@@ -93,7 +93,7 @@ async function patchBrief(id, ruta, valor) {
  * Arma la imagen del menú con el menú actual del panel y el look de la página publicada, la guarda y regresa sus ligas
  * en el dominio del sitio. opts.imagen: render alterno (pruebas).
  */
-export async function generarMenuImagen(e, sv, { imagen } = {}) {
+export async function generarMenuImagen(e, sv, { imagen, huella } = {}) {
   const S = await import('./sitios.js');
   const { procesarMateriales } = await import('../generador/materiales.js');
   const { crearMenuImpreso } = await import('../generador/restaurante/menu_impreso.js');
@@ -106,9 +106,106 @@ export async function generarMenuImagen(e, sv, { imagen } = {}) {
   const r = await crearMenuImpreso({ menu, nombre, logo: mat?.logo?.url || null, sitioHtml, baseUrl: `${base}/`, urlMenu: `${base}/menu` }, imagen ? { imagen } : {});
   const paginas = [];
   for (const [i, png] of r.paginas.entries()) paginas.push(await guardar(png, `menu-${i + 1}`, 'png'));
-  const rec = { paginas, pdf: await guardar(r.pdf, 'menu', 'pdf'), creado: new Date().toISOString() };
+  const rec = { paginas, pdf: await guardar(r.pdf, 'menu', 'pdf'), creado: new Date().toISOString(), huella: huella || (await huellasSitio(e, sv)).menu };
   await patchBrief(e.id, ['marca', 'menu_imagen'], rec);
   return ligasMenuImagen(rec, base);
+}
+
+/* ---------- Entrega automática en el chat (20-dic-2026, pedido de Sebastián) ----------
+ * "en el chat de websites para restaurantes todos estos elementos se generen automáticamente y se entreguen en el chat
+ * siempre para restaurantes". Cuándo:
+ *  1. Al publicar (entregarAcceso → entregarQrMesa): página del menú, QR, tarjetas de mesa e imagen del menú, juntos.
+ *  2. Cuando cambia lo que sale en la imagen (platillos, precios, logo, colores, letra o nombre): cronMenus lo nota por su
+ *     huella, espera 5 minutos sin cambios (para no mandar un aviso por cada platillo editado) y manda la imagen nueva
+ *     (y QR y tarjetas nuevos si cambió el logo, los colores o el nombre).
+ * Los sitios publicados antes de esto solo guardan su huella la primera vez (no se les manda nada de golpe).
+ * Las ligas van completas y visibles (pedido de Sebastián, 20-dic-2026). */
+const sha = (x) => crypto.createHash('sha1').update(JSON.stringify(x)).digest('hex').slice(0, 16);
+export const ESPERA_CAMBIO_MIN = 5;
+
+/** Lo que cambia la imagen del menú y lo que cambia el QR/tarjetas de un sitio. → {menu, qr} (huellas) */
+export async function huellasSitio(e, sv) {
+  const { seccionesMenu } = await import('../generador/restaurante/menu_impreso.js');
+  const logo = (await db.q(`SELECT id, url FROM assets WHERE entrevista_id=$1 AND usar AND (tipo='logo' OR analisis->>'tipo'='logo') ORDER BY id DESC LIMIT 1`, [e.id]).catch(() => ({ rows: [] }))).rows[0] || null;
+  const k = sv.contenido || {};
+  const nombre = k.negocio?.nombre || e.brief?.negocio?.nombre || '';
+  const diseno = { paleta: k.diseno?.paleta || null, fuentes: k.diseno?.fuentes || null, css: k.diseno?.css || null, propuesta: k.diseno?.propuesta || e.brief?.marca?.propuestas?.elegido || null };
+  return {
+    menu: sha({ m: k.menu ? seccionesMenu(k.menu) : 'semilla', logo: logo?.id || null, diseno, nombre, dominio: sv.dominio || sv.slug }),
+    qr: sha({ logo: logo?.id || null, paleta: diseno.paleta, propuesta: diseno.propuesta, nombre, dominio: sv.dominio || sv.slug }),
+  };
+}
+
+/** Mensajes de Ari con las ligas completas en el dominio del sitio. paginas: número de hojas de la imagen del menú. */
+export function textosEntregaMenu(base, { paginas = 1, qr = true, primera = true, menu = true } = {}) {
+  const hojas = paginas > 1 ? Array.from({ length: paginas }, (_, i) => `Hoja ${i + 1}: ${base}/menu${i ? `-${i + 1}` : ''}.png`).join('\n') : `${base}/menu.png`;
+  const t = [];
+  if (primera) {
+    t.push(`Para tus mesas: esta es la página de tu menú 👉 ${base}/menu\nCuando tus clientes escaneen el código QR, les abre directo el menú.`);
+    t.push(`Tu código QR (con tu logo) en buena resolución: ${base}/qr-menu.png`);
+    t.push(`Tus tarjetas de mesa listas para imprimir en hoja carta y recortar (4 por hoja): ${base}/tarjetas-de-mesa.pdf`);
+    if (menu) t.push(`Y la imagen de tu menú con el estilo de tu página, para compartir por WhatsApp o redes:\n${hojas}\nPara imprimir (PDF): ${base}/menu.pdf`);
+  } else {
+    t.push(`Actualicé la imagen de tu menú con tus últimos cambios ✅\nPara compartir:\n${hojas}\nPara imprimir (PDF): ${base}/menu.pdf`);
+    if (qr) t.push(`También actualicé tu código QR y tus tarjetas de mesa:\n${base}/qr-menu.png\n${base}/tarjetas-de-mesa.pdf`);
+  }
+  return t;
+}
+
+/**
+ * Genera la imagen del menú (y el QR y las tarjetas si hace falta) y la entrega en el chat del restaurante.
+ * primera: al publicar (manda todo). opts.imagen: render alterno (pruebas).
+ */
+export async function entregarMenuRestaurante(e, sv, { primera = false, imagen } = {}) {
+  const { avisar } = await import('../entrevista/avisos.js');
+  const { generarQrMesa } = await import('../entrevista/entrega.js');
+  const base = baseSitio(sv);
+  const h = await huellasSitio(e, sv);
+  const qrCambio = primera || !e.brief?.marca?.qr_menu?.qr || e.brief?.marca?.qr_menu?.huella !== h.qr;
+  if (qrCambio) await generarQrMesa(e, base, { forzar: true, sv, huella: h.qr });
+  const fresca = await db.obtener(e.id);
+  let ligas = null;
+  try { ligas = await generarMenuImagen(fresca, sv, { imagen, huella: h.menu }); } catch (x) {
+    // Sin la imagen (p. ej. el servicio de imágenes no respondió): se entrega lo demás y el cron la reintenta.
+    console.error('[menú imagen] entrega', sv.id, x.message);
+    await patchBrief(e.id, ['marca', 'menu_imagen'], { ...(fresca.brief?.marca?.menu_imagen || {}), pendiente: true, huella: null, error: String(x.message).slice(0, 200) });
+    if (!primera) throw x;
+  }
+  const rec = (await db.obtener(e.id)).brief?.marca?.menu_imagen || {};
+  const qrRec = (await db.obtener(e.id)).brief?.marca?.qr_menu || {};
+  const media = [
+    ...(primera || qrCambio ? [{ url: qrRec.qr, tipo: 'imagen', nombre: 'qr-menu.png' }, { url: qrRec.tarjetas, tipo: 'documento', nombre: 'tarjetas-de-mesa.pdf' }] : []),
+    ...(rec.paginas || []).map((n, i) => ({ url: urlArchivo(n), tipo: 'imagen', nombre: `menu${i ? `-${i + 1}` : ''}.png` })),
+    ...(rec.pdf ? [{ url: urlArchivo(rec.pdf), tipo: 'documento', nombre: 'menu.pdf' }] : []),
+  ].filter((m) => m.url);
+  const conMenu = !!ligas;
+  const mediaFinal = conMenu ? media : media.filter((m) => !/^menu/.test(m.nombre));
+  await avisar(e.id, textosEntregaMenu(base, { paginas: rec.paginas?.length || 1, qr: qrCambio, primera, menu: conMenu }), { evento: primera ? 'qr_menu' : 'menu_imagen', datos: { url_menu: `${base}/menu`, ...(ligas || {}), media: mediaFinal } });
+  return ligas;
+}
+
+/**
+ * Revisa los restaurantes publicados (con dominio y acceso entregado): si cambió lo que sale en la imagen del menú y ya
+ * pasaron ESPERA_CAMBIO_MIN minutos sin cambios, la vuelve a armar y la entrega. La primera vez solo guarda la huella.
+ */
+export async function cronMenus({ entregar = entregarMenuRestaurante } = {}) {
+  const r = await db.q(`SELECT sv.* FROM sitios_vivos sv JOIN entrevistas e ON e.id = sv.entrevista_id
+    WHERE sv.estado='activo' AND sv.dominio IS NOT NULL AND sv.acceso_entregado IS NOT NULL AND e.brief#>>'{negocio,arquetipo}'='restaurante'
+      AND sv.actualizado < now() - make_interval(mins => $1)`, [ESPERA_CAMBIO_MIN]).catch((err) => { console.error('[cron menús]', err.message); return { rows: [] }; });
+  const hechos = [];
+  for (const sv of r.rows) {
+    try {
+      const e = await db.obtener(sv.entrevista_id);
+      const h = await huellasSitio(e, sv);
+      const rec = e.brief?.marca?.menu_imagen;
+      if (rec?.pendiente) { await entregar(e, sv, { primera: false }); hechos.push({ id: sv.id, accion: 'entregado' }); continue; }
+      if (!rec?.huella) { await patchBrief(e.id, ['marca', 'menu_imagen'], { ...(rec || {}), huella: h.menu }); hechos.push({ id: sv.id, accion: 'base' }); continue; }
+      if (rec.huella === h.menu) continue;
+      await entregar(e, sv, { primera: false });
+      hechos.push({ id: sv.id, accion: 'entregado' });
+    } catch (x) { console.error('[cron menús]', sv.id, x.message); hechos.push({ id: sv.id, accion: 'error', error: x.message }); }
+  }
+  return hechos;
 }
 
 export { urlArchivo };

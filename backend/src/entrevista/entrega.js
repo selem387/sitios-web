@@ -245,7 +245,7 @@ export async function atenderRedes(e, texto) {
 
 /** Genera el QR de la página del menú y las tarjetas de mesa, los guarda en la entrevista y se los manda a Ari. */
 /** Genera (o reutiliza) el QR y las tarjetas de mesa de la página del menú. urlBase: 'https://dominio' o la dirección /s/<slug>. */
-export async function generarQrMesa(e, urlBase, { forzar = false, sv = null } = {}) {
+export async function generarQrMesa(e, urlBase, { forzar = false, sv = null, huella = null } = {}) {
   const urlMenu = `${String(urlBase).replace(/\/$/, '')}/menu`;
   const previo = e.brief?.marca?.qr_menu;
   if (!forzar && previo?.url_menu === urlMenu && previo.qr && previo.tarjetas) return previo;
@@ -253,20 +253,14 @@ export async function generarQrMesa(e, urlBase, { forzar = false, sv = null } = 
   const { disenoElegido } = await import('../panel/sitios.js');
   const { procesarMateriales } = await import('../generador/materiales.js');
   const mat = await procesarMateriales(e.id, e.brief, { aceptarLoQueHay: true }).catch(() => ({}));
-  const r = { ...(await crearQrMesa({ urlMenu, nombre: e.brief?.negocio?.nombre || '', logo: mat.logo?.url || null, paleta: { ...(disenoElegido(e.brief)?.paleta || {}), ...(sv?.contenido?.diseno?.paleta || {}) } })), creado: new Date().toISOString() };
+  const r = { ...(await crearQrMesa({ urlMenu, nombre: e.brief?.negocio?.nombre || '', logo: mat.logo?.url || null, paleta: { ...(disenoElegido(e.brief)?.paleta || {}), ...(sv?.contenido?.diseno?.paleta || {}) } })), creado: new Date().toISOString(), ...(huella ? { huella } : {}) };
   await patchBrief(e.id, ['marca', 'qr_menu'], r);
   return r;
 }
 
 export async function entregarQrMesa(e, sv, dominio) {
-  const base = `https://${String(dominio).replace(/^https?:\/\//, '').replace(/\/$/, '')}`;
-  // La imagen del QR y las tarjetas se entregan en su propio dominio (19-dic-2026, pedido de Sebastián).
-  const { ligasQr } = await import('../panel/menu_imagen.js');
-  const r = ligasQr(await generarQrMesa(e, base, { forzar: true }), base);
-  await avisar(e.id, [
-    `Para las mesas: esta es la página de tu menú 👉 ${r.url_menu}\nCuando tus clientes escaneen el código QR, les abre directo el menú.`,
-    `Tu código QR (con tu logo) en buena resolución: ${r.qr}`,
-    `Y tus tarjetas de mesa listas para imprimir en hoja carta y recortar (4 por hoja): ${r.tarjetas}`,
-  ], { evento: 'qr_menu', datos: { ...r, media: [{ url: r.qr_archivo, tipo: 'imagen', nombre: 'qr-menu.png' }, { url: r.tarjetas_archivo, tipo: 'documento', nombre: 'tarjetas-de-mesa.pdf' }] } });
-  return r;
+  // Al publicar se entrega todo junto en el chat: página del menú, QR, tarjetas de mesa e imagen del menú (20-dic-2026),
+  // con las ligas completas en su propio dominio.
+  const { entregarMenuRestaurante } = await import('../panel/menu_imagen.js');
+  return entregarMenuRestaurante(e, { ...sv, dominio: String(dominio).replace(/^https?:\/\//, '').replace(/\/$/, '') }, { primera: true });
 }

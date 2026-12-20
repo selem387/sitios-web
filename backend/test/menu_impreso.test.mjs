@@ -8,7 +8,7 @@ import { execFileSync } from 'node:child_process';
 import sharp from 'sharp';
 import { PDFDocument } from 'pdf-lib';
 import { seccionesMenu, precioTexto, repartir, sitioParaEstilos, letrasDelSitio, htmlMenuImpreso, partirPaginas, pdfMenu, crearMenuImpreso, SECCION_DESTACADOS } from '../src/generador/restaurante/menu_impreso.js';
-import { archivoDeRuta, ligasQr, ligasMenuImagen, RUTAS_ARCHIVOS, baseSitio } from '../src/panel/menu_imagen.js';
+import { archivoDeRuta, ligasQr, ligasMenuImagen, RUTAS_ARCHIVOS, baseSitio, textosEntregaMenu } from '../src/panel/menu_imagen.js';
 import { paginaBistro } from '../src/generador/opciones/bistro/bistro.js';
 import { paginaPanel } from '../src/panel/pagina.js';
 import { panelDe } from '../src/ari2/agente.js';
@@ -201,4 +201,17 @@ test('tarjetas de mesa: marco y textos de un solo tono (el del texto del sitio)'
   const px = (x, y) => { const i = (y * info.width + x) * info.channels; return [data[i], data[i + 1], data[i + 2]]; };
   const marco = px(Math.round(info.width / 2), 42);
   assert.ok(marco[2] > marco[0], `marco azul, no rojo: ${marco}`);
+});
+
+test('mensajes de Ari: ligas completas y visibles en el dominio del sitio, al publicar y al cambiar el menú', () => {
+  const b = 'https://latrankera.com.mx';
+  const pub = textosEntregaMenu(b, { paginas: 2 }).join('\n');
+  for (const l of [`${b}/menu`, `${b}/qr-menu.png`, `${b}/tarjetas-de-mesa.pdf`, `${b}/menu.png`, `${b}/menu-2.png`, `${b}/menu.pdf`]) assert.ok(pub.includes(l), l);
+  assert.ok(!/\]\(|<a |\?v=/.test(pub), 'sin ligas escondidas detrás de texto ni parámetros');
+  const cambio = textosEntregaMenu(b, { paginas: 1, primera: false, qr: false });
+  assert.equal(cambio.length, 1);
+  assert.match(cambio[0], /^Actualicé la imagen de tu menú/);
+  assert.ok(cambio[0].includes(`${b}/menu.png`) && !cambio[0].includes('menu-2'));
+  assert.equal(textosEntregaMenu(b, { primera: false, qr: true }).length, 2, 'con QR nuevo también avisa del QR y las tarjetas');
+  assert.ok(!textosEntregaMenu(b, { menu: false }).join('').includes(`${b}/menu.png`), 'sin imagen no promete la imagen');
 });
