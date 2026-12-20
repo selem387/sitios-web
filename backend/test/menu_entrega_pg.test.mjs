@@ -85,6 +85,17 @@ test('restaurante: todo llega al chat al publicar y la imagen nueva cuando cambi
     assert.deepEqual((await MI.cronMenus({ entregar: (x, y, o) => MI.entregarMenuRestaurante(x, y, { ...o, imagen }) })).map((h) => h.accion), ['entregado']);
     assert.match((await avisos()).pop().texto, /^Actualicé la imagen de tu menú/);
     assert.ok(!(await edb.obtener(id)).brief.marca.menu_imagen.pendiente);
+
+    // 5. Formato nuevo de la imagen (fotos y promociones): las de formato viejo se rehacen en silencio, sin mensaje.
+    const antes = (await avisos()).length;
+    e = await edb.obtener(id);
+    await edb.guardar(id, { brief: { ...e.brief, marca: { ...e.brief.marca, menu_imagen: { ...e.brief.marca.menu_imagen, formato: 1 } } } });
+    await edb.q(`UPDATE sitios_vivos SET actualizado = now() - interval '10 minutes' WHERE id=$1`, [sv.id]);
+    const rehechos = await MI.cronMenus({ entregar: (x, y, o) => MI.entregarMenuRestaurante(x, y, { ...o, imagen }), regenerar: (x, y, o) => MI.generarMenuImagen(x, y, { ...o, imagen }) });
+    assert.deepEqual(rehechos.map((h) => h.accion), ['reformateado']);
+    assert.equal((await avisos()).length, antes, 'sin mensaje al dueño');
+    assert.equal((await edb.obtener(id)).brief.marca.menu_imagen.formato, MI.FORMATO_MENU);
+    assert.deepEqual(await MI.cronMenus({ entregar: (x, y, o) => MI.entregarMenuRestaurante(x, y, { ...o, imagen }) }), [], 'y ya no se repite');
   } finally {
     await fs.rm(dir, { recursive: true, force: true }); // la base se queda: borrarla a la fuerza rompe los pools de la app
   }
