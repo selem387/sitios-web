@@ -364,9 +364,14 @@ export function registerChatRoutes(app, wrap) {
     for (const m of r.rows) {
       const de = m.rol === 'cliente' ? 'yo' : 'ari';
       if (m.tipo === 'texto' || !ETIQUETA[m.tipo]) { if (m.contenido) items.push({ de, texto: m.contenido }); continue; }
+      // Foto o video que mandó Ari o el publicador ("[pie] url"): se ve la imagen, no una etiqueta.
+      const im = de === 'ari' && m.tipo === 'imagen' ? /^\[([^\]]*)\]\s+(https?:\/\/\S+)$/.exec(String(m.contenido || '')) : null;
+      if (im) { const pie = /^(imagen|video)$/.test(im[1]) ? '' : im[1]; items.push({ de, texto: pie, media: [{ tipo: /\.mp4(\?|$)/i.test(im[2]) || im[1] === 'video' ? 'video' : 'imagen', url: im[2] }] }); continue; }
       const extra = m.tipo === 'audio' ? m.transcripcion : (String(m.contenido || '').match(/https?:\/\/\S+/) || [])[0];
       items.push({ de, texto: ETIQUETA[m.tipo] + (extra ? `: ${extra}` : '') });
     }
+    // Propuestas del publicador (referidos/chat_publicador.js): sus botones, como quedaron (p. ej. "✅ Aprobada").
+    await (await import('../referidos/chat_publicador.js')).botonesEnHistorial(u, items).catch((err) => console.error('[publicador-chat] historial', err.message));
     const s = await sitioDe(u).catch(() => null);
     if (s?.estado === 'listo' && s.url_publica) items.push({ tipo: 'sitio', url: s.url_publica, captura: s.captura || null });
     const existe = (await db.q(`SELECT 1 FROM entrevistas WHERE usuario_id=$1 AND estado <> 'cancelada' LIMIT 1`, [u])).rows.length > 0;
