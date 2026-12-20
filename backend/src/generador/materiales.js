@@ -40,7 +40,7 @@ const PROMPT = (negocio) => `Analiza esta imagen que el dueño de "${negocio || 
  "descripcion": ""                          // una frase en español
 }`;
 
-async function visionJSON(buf, mime, negocio) {
+async function visionJSON(buf, mime, negocio, prompt = PROMPT(negocio)) {
   const res = await fetch(`${config.anthropicBaseUrl}/v1/messages`, {
     method: 'POST',
     headers: { 'x-api-key': config.anthropicApiKey, 'anthropic-version': '2023-06-01', 'content-type': 'application/json' },
@@ -48,7 +48,7 @@ async function visionJSON(buf, mime, negocio) {
       model: config.generadorModel || config.anthropicModel, max_tokens: 4000,
       messages: [{ role: 'user', content: [
         { type: 'image', source: { type: 'base64', media_type: mime, data: buf.toString('base64') } },
-        { type: 'text', text: PROMPT(negocio) },
+        { type: 'text', text: prompt },
       ] }],
     }),
     signal: AbortSignal.timeout(120000),
@@ -563,6 +563,39 @@ export function esVersionLogo(r = {}) {
   return (r.logo.ancho * r.logo.alto) / (r.contenido.ancho * r.contenido.alto) >= 0.35;
 }
 
+// Texto de cada promoción (20-dic-2026, caso La Trankera): el panel de "Promociones" llega con nombre, precio y descripción
+// leídos del anuncio, no vacíos. Se lee una sola vez por imagen y se guarda en analisis.promo_texto.
+export const PROMO_TEXTO_V = 1;
+const PROMPT_PROMO = (negocio) => `Esta imagen es un anuncio de una promoción de "${negocio || 'un negocio'}". Lee lo que dice y responde SOLO con JSON:
+{"titulo": "", "precio": "", "descripcion": ""}
+- titulo: el nombre de la promoción o del producto principal tal como lo dice el anuncio, en mayúsculas y minúsculas normales, 2 a 8 palabras (p. ej. "Empanadas argentinas, orden de 3").
+- precio: el precio principal tal cual con $ (p. ej. "$135"); "" si no trae precio.
+- descripcion: una frase corta con lo que incluye, solo con lo que dice el anuncio (p. ej. "Caseras y hechas a mano."); "" si no dice más.
+No inventes nada que no esté escrito en la imagen.`;
+const corto = (v, n) => String(v ?? '').replace(/\s+/g, ' ').trim().slice(0, n);
+/** Limpia lo que devuelve el modelo para una promoción. */
+export function limpiarTextoPromo(v = {}) {
+  const precio = corto(v.precio, 40);
+  return { v: PROMO_TEXTO_V, titulo: corto(v.titulo, 90), precio: precio && !/\d/.test(precio) ? '' : precio, descripcion: corto(v.descripcion, 300) };
+}
+/** Nombre, precio y descripción de una imagen de promoción (guardados o leídos una vez con visión). Nunca lanza. */
+export async function textoPromocion(a, r, { negocio = '', leer = null } = {}) {
+  const guardado = r?.promo_texto || a?.analisis?.promo_texto;
+  if (guardado?.v === PROMO_TEXTO_V) return guardado;
+  try {
+    let v;
+    if (leer) v = await leer(a, r);
+    else {
+      const original = await descargar(r?.contenido?.url || a.url);
+      const vista = await sharp(original).rotate().resize(1568, 1568, { fit: 'inside', withoutEnlargement: true }).jpeg({ quality: 85 }).toBuffer();
+      v = await visionJSON(vista, 'image/jpeg', negocio, PROMPT_PROMO(negocio));
+    }
+    const t = limpiarTextoPromo(v);
+    if (a?.id) await db.q(`UPDATE assets SET analisis = analisis || jsonb_build_object('promo_texto', $2::jsonb) WHERE id=$1`, [a.id, JSON.stringify(t)]).catch(() => {});
+    return t;
+  } catch (e) { console.warn('[materiales] texto de promoción', a?.clave, e.message); return null; }
+}
+
 /** Analiza (o reutiliza el análisis guardado de) un asset de imagen y genera sus recortes. */
 // 12-dic-2026: el análisis distingue promociones ("promocion"). Las imágenes que antes salieron como flyer u "otro"
 // (sin menú leído) se analizan una vez más para saber si son promociones; las demás conservan su análisis.
@@ -765,7 +798,7 @@ async function procesarMaterialesBase(entrevistaId, brief = {}, { aceptarLoQueHa
     else if (r.tipo === 'captura_resena') res.resenas.push({ ...f, resena: r.resena });
     else if (r.tipo === 'catalogo') res.catalogos.push(f);
     else if (r.tipo === 'menu' || (r.tipo === 'flyer' && r.menu?.length)) res.menus.push({ ...f, alt: r.descripcion || 'Menú' }); // flyer con precios = menú
-    else if (r.tipo === 'promocion') res.promociones.push({ ...f, alt: r.descripcion || 'Promoción' });
+    else if (r.tipo === 'promocion') res.promociones.push({ ...f, alt: r.descripcion || 'Promoción', texto: await textoPromocion(a, r, { negocio }) });
     else if (r.tipo !== 'foto_producto') res.otras.push(f);
     if (r.menu?.length) res.menu_texto.push(...r.menu.map((s) => ({ ...s, origen: r.tipo })));
     // Recortes de producto (de menús/flyers): van a destacados aunque sean pequeños; nunca a la portada si < MIN_HERO.
