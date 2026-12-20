@@ -11,14 +11,16 @@ const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '
 const NO_IMAGEN = /\.(mp4|mov|webm|m4v|pdf|docx?|xlsx?)(\?|$)/i;
 export const MAX_PROMOCIONES = 24;
 
-/** Lo que hoy muestra la sección automática: una promoción por cada foto clasificada como promoción, sin textos. */
+/** Lo que hoy muestra la sección automática: una promoción por cada foto clasificada como promoción, con el nombre,
+ * precio y descripción leídos del anuncio (materiales.js, textoPromocion) para que el dueño no los escriba de cero. */
 export function sembrarPromociones(mat) {
   const vistas = new Set();
   const items = [];
   for (const f of mat?.promociones || []) {
     if (!f?.url || NO_IMAGEN.test(f.url) || vistas.has(f.url)) continue;
     vistas.add(f.url);
-    items.push({ titulo: '', precio: '', descripcion: '', foto: { url: f.url, img: f.url, ancho: f.ancho || null, alto: f.alto || null, recortado: false } });
+    const t = f.texto || {};
+    items.push({ titulo: t.titulo || '', precio: t.precio || '', descripcion: t.descripcion || '', foto: { url: f.url, img: f.url, ancho: f.ancho || null, alto: f.alto || null, recortado: false } });
   }
   return { items: items.slice(0, MAX_PROMOCIONES) };
 }

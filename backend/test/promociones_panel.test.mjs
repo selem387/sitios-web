@@ -9,6 +9,7 @@ import { paginaBistro } from '../src/generador/opciones/bistro/bistro.js';
 import { paginaPanel } from '../src/panel/pagina.js';
 import { panelDe } from '../src/ari2/agente.js';
 import { EDITABLES } from '../src/panel/estructura.js';
+import { textoPromocion, limpiarTextoPromo, PROMO_TEXTO_V } from '../src/generador/materiales.js';
 
 const A28 = 'https://api.x/chat/archivos/a28.jpg';
 const A30 = 'https://api.x/chat/archivos/a30.jpg';
@@ -115,4 +116,30 @@ test('Ari ya no dice que Promociones no se puede administrar', () => {
   const p = panelDe({ negocio: { arquetipo: 'restaurante' } });
   assert.ok(!/no hay una sección "Promociones"/.test(p.no_existe));
   assert.ok(p.secciones.some((s) => /^Promociones: .*foto, nombre, precio y descripción.*agregar, quitar/.test(s)));
+});
+
+// 20-dic-2026: el panel llegaba con las 2 promociones de La Trankera sin nombre ni precio. Ahora se leen del anuncio.
+test('las promociones sembradas traen el nombre, precio y descripción leídos del anuncio', () => {
+  const m = { promociones: [
+    { url: A28, tipo: 'promocion', texto: { v: 1, titulo: 'Empanadas argentinas, orden de 3', precio: '$135', descripcion: 'Caseras y hechas a mano.' } },
+    { url: A30, tipo: 'promocion', texto: { v: 1, titulo: 'Parrillada para 2 personas', precio: '$550', descripcion: 'Con rib eye, arrachera y chorizo argentino.' } },
+  ] };
+  const items = sembrarPromociones(m).items;
+  assert.deepEqual(items.map((p) => [p.titulo, p.precio]), [['Empanadas argentinas, orden de 3', '$135'], ['Parrillada para 2 personas', '$550']]);
+  assert.equal(items[0].descripcion, 'Caseras y hechas a mano.');
+  assert.equal(items[1].foto.url, A30);
+  assert.deepEqual(sembrarPromociones({ promociones: [{ url: A28, texto: null }] }).items[0].titulo, '', 'si no se pudo leer, queda vacío');
+});
+
+test('el texto de una promoción se lee una vez y se reutiliza; si falla no rompe la página', async () => {
+  let lecturas = 0;
+  const leer = async () => { lecturas++; return { titulo: '  Parrillada   para 2 ', precio: '$550', descripcion: 'Con papas o ensalada' }; };
+  const t = await textoPromocion({ clave: 'a30' }, { contenido: { url: A30 } }, { leer });
+  assert.deepEqual(t, { v: PROMO_TEXTO_V, titulo: 'Parrillada para 2', precio: '$550', descripcion: 'Con papas o ensalada' });
+  assert.equal(lecturas, 1);
+  const otra = await textoPromocion({ clave: 'a30', analisis: { promo_texto: t } }, {}, { leer });
+  assert.deepEqual(otra, t);
+  assert.equal(lecturas, 1, 'ya guardado: no se vuelve a leer');
+  assert.equal(await textoPromocion({ clave: 'x' }, {}, { leer: async () => { throw new Error('sin red'); } }), null);
+  assert.equal(limpiarTextoPromo({ titulo: 'X', precio: 'consulta' }).precio, '', 'un precio sin números no se inventa');
 });
