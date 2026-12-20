@@ -166,3 +166,17 @@ test('fotos mejoradas: retoque cuadrado, solo de fotos del menú, se guarda una 
   assert.equal(await FM.fotoMejorada(FM.huellaFoto('https://otro.test/x.jpg'), urls, { fetchFn }), null, 'solo fotos de su menú');
   assert.equal(await FM.fotoMejorada('../../etc/passwd', urls, { fetchFn }), null);
 });
+
+test('menú formal: sin mayúsculas gritonas y las secciones de promoción o combo van arriba', () => {
+  assert.equal(F.sinGritar('CHORIZO ARG. AL PLATO'), 'Chorizo arg. al plato');
+  assert.equal(F.sinGritar('PARRILLADA CHICA (2 PERSONAS)'), 'Parrillada chica (2 personas)');
+  assert.equal(F.sinGritar('Jamon y queso'), 'Jamon y queso');
+  assert.equal(F.sinGritar('BBQ'), 'BBQ');
+  const s = F.seccionesFormales({ secciones: [
+    { seccion: 'ENTRADAS', items: [{ nombre: 'GUACAMOLE', precio: '89' }] },
+    { seccion: 'Promoción imperdible!', items: [{ nombre: 'Bife', precio: '299' }] },
+    { seccion: 'Combo Estrella', items: [{ nombre: 'Choripán + papas', precio: '199' }] },
+  ] });
+  assert.deepEqual(s.map((x) => x.titulo), ['Promoción imperdible!', 'Combo Estrella', 'Entradas']);
+  assert.equal(s[2].items[0].nombre, 'Guacamole');
+});

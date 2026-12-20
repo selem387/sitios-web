@@ -338,7 +338,7 @@ async function servirMenu(c, sv, { previa }) {
 }
 
 /** HTML de la página formal del menú, o null si el sitio no tiene platillos ni promociones en su panel. */
-export async function menuFormal(e, sv, html, { previa = false, fotoDe = null, url = null } = {}) {
+export async function menuFormal(e, sv, html, { previa = false, fotoDe = null, url = null, robots = null } = {}) {
   const F = await import('../generador/restaurante/menu_formal.js');
   const { letrasDelSitio } = await import('../generador/restaurante/menu_impreso.js');
   const { contraste } = await import('../entrevista/tema.js');
@@ -359,7 +359,7 @@ export async function menuFormal(e, sv, html, { previa = false, fotoDe = null, u
     paleta: { ...(dis.paleta || {}), ...(sv.contenido?.diseno?.paleta || {}), ...look.paleta },
     fuentes: { ...(dis.fuentes || {}), ...look.fuentes }, ligasFuentes: letras.links, carasFuentes: letras.caras,
     inicio: S.rutaBase(sv, { previa }) || '/', wa, url: url || `${S.urlPublica(sv, { previa })}menu`, contraste,
-    ...(fotoDe ? { fotoDe } : {}), ...(previa ? { robots: 'noindex' } : {}),
+    ...(fotoDe ? { fotoDe } : {}), ...(previa || robots ? { robots: robots || 'noindex' } : {}),
   });
   const { conImagenesOptimizadas } = await import('../imagenes.js');
   return conImagenesOptimizadas(out);
@@ -372,7 +372,7 @@ async function servirMenuMejorado(c, sv, { previa, base = '' }) {
     const FM = await import('./fotos_mejoradas.js');
     const html = await S.renderSitio(sv, { previa });
     const fotoDe = (u) => `${base}/menu-foto/${FM.huellaFoto(u)}.jpg`;
-    const out = await menuFormal(e, sv, html, { previa: true, fotoDe, url: `${S.urlPublica(sv, { previa })}menu` });
+    const out = await menuFormal(e, sv, html, { previa, robots: 'noindex', fotoDe, url: `${S.urlPublica(sv, { previa })}menu` });
     if (!out) return c.redirect(`${base}/menu`, 302);
     return c.html(out, 200, { 'cache-control': 'no-cache', 'x-robots-tag': 'noindex' });
   } catch (x) {
@@ -386,7 +386,10 @@ async function servirFotoMejorada(c, sv, huella) {
   try {
     const e = await db.obtener(sv.entrevista_id);
     const FM = await import('./fotos_mejoradas.js');
-    const k = S.contenidoActual(e, sv, null);
+    // Mismo contenido que arma la página (con los materiales: el menú y las promociones sembrados vienen de ahí).
+    const { procesarMateriales } = await import('../generador/materiales.js');
+    const mat = await procesarMateriales(e.id, e.brief || {}, { aceptarLoQueHay: true }).catch(() => null);
+    const k = S.contenidoActual(e, sv, mat);
     const buf = await FM.fotoMejorada(huella, FM.fotosDelMenu(k.menu, k.promociones?.items));
     if (!buf) return c.text('No encontrada', 404);
     return c.body(buf, 200, { 'content-type': 'image/jpeg', 'cache-control': 'public, max-age=86400' });

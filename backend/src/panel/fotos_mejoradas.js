@@ -9,6 +9,7 @@ import fs from 'node:fs/promises';
 import path from 'node:path';
 import sharp from 'sharp';
 import { config } from '../config.js';
+import { rutaLocal } from '../imagenes.js';
 
 export const LADO = 1200;
 export const huellaFoto = (url) => crypto.createHash('sha1').update(String(url)).digest('hex').slice(0, 20);
@@ -42,9 +43,15 @@ export async function fotoMejorada(huella, urls, { fetchFn = fetch } = {}) {
   try { return await fs.readFile(archivo); } catch {}
   const url = urls.find((x) => huellaFoto(x) === huella);
   if (!url) return null;
-  const r = await fetchFn(url, { signal: AbortSignal.timeout(20000) });
-  if (!r.ok) throw new Error(`foto ${r.status}`);
-  const out = await mejorarFoto(Buffer.from(await r.arrayBuffer()));
+  // Las fotos que guardamos nosotros se leen del disco (pedirlas por internet al mismo servidor puede fallar).
+  const local = rutaLocal(url);
+  let buf = local ? await fs.readFile(local).catch(() => null) : null;
+  if (!buf) {
+    const r = await fetchFn(url, { signal: AbortSignal.timeout(20000) });
+    if (!r.ok) throw new Error(`foto ${r.status}`);
+    buf = Buffer.from(await r.arrayBuffer());
+  }
+  const out = await mejorarFoto(buf);
   await fs.mkdir(dir(), { recursive: true });
   await fs.writeFile(archivo, out);
   return out;
