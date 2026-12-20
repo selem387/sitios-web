@@ -336,12 +336,13 @@ export function crearEjecutor(ctx) {
       await deps.db.evento(e.id, 'recomendacion', { ok: r.ok, motivo: r.motivo || null }).catch(() => {});
       return r;
     },
-    // Cobro (15-dic-2026): con la propuesta elegida, la dirección de su página y enseguida la liga de pago (la pone el sistema).
+    // Arranque (20-dic-2026, antes cobro): con la propuesta elegida, la dirección de su página; su página se publica sin
+    // costo y arranca su mes de publicación gratis con la liga para conectar sus redes (lo manda el sistema después).
     async guardar_direccion({ tiene, direccion, ideas, sin_direccion }) {
       const e = await fresca();
       if (estadoOpciones(e.brief || {}) !== 'elegida') return { ok: false, motivo: 'Primero tiene que elegir el diseño de su página.' };
-      if (e.brief?.pago_pagina?.estado === 'pagado') return { ok: false, motivo: 'Ya pagó: lo de su dirección lo lleva el sistema con él.' };
-      if (!deps.pago) return { ok: false, motivo: 'El cobro no está disponible.' };
+      if (e.brief?.pago_pagina?.estado === 'pagado') return { ok: false, motivo: 'Su página ya arrancó: lo de su dirección lo lleva el sistema con él.' };
+      if (!deps.pago?.arrancar) return { ok: false, motivo: 'No disponible.' };
       let t;
       if (sin_direccion === true) t = { quiere_dominio: false };
       else if (tiene === true) {
@@ -353,17 +354,39 @@ export function crearEjecutor(ctx) {
         if (!x) return { ok: false, motivo: 'Pregúntale cómo le gustaría que se llamara su dirección (una o varias ideas).' };
         t = { quiere_dominio: true, tiene_dominio: false, dominio_deseado: x.slice(0, 200) };
       }
-      const brief = { ...e.brief, tecnico: { ...(e.brief?.tecnico || {}), ...t }, pago_pagina: { ...(e.brief?.pago_pagina || {}), ...deps.pago.pendiente(e.id) } };
+      const brief = { ...e.brief, tecnico: { ...(e.brief?.tecnico || {}), ...t } };
       await deps.db.guardar(e.id, { brief });
       ctx.e = { ...e, brief };
-      ctx.cobro = [deps.pago.mensaje(e.id, { conDominio: t.quiere_dominio !== false })];
-      await deps.db.evento(e.id, 'cobro_enviado', { motor: 'ari2', ...t }).catch(() => {});
-      return { ok: true, nota: 'El sistema ya le mandó la liga de pago justo después de tu mensaje. Tu mensaje es una línea corta; no repitas la liga ni el precio.' };
+      ctx.arranque = true;
+      await deps.db.evento(e.id, 'arranque_pedido', { motor: 'ari2', ...t }).catch(() => {});
+      return { ok: true, nota: 'Justo después de tu mensaje el sistema publica su página sin costo y le manda su mes de publicaciones gratis con la liga para conectar sus redes. Tu mensaje es una línea corta y alegre; no repitas ligas, precios ni pasos.' };
+    },
+    // Redes (20-dic-2026): ligas otra vez, y su interés en YouTube y X (todavía no se conectan: se anota).
+    async liga_redes() {
+      const e = await fresca();
+      if (e.brief?.pago_pagina?.estado !== 'pagado') return { ok: false, motivo: 'Primero tiene que arrancar su página (cuando ya le guste, pregúntale por su dirección).' };
+      if (!deps.redes) return { ok: false, motivo: 'No disponible.' };
+      const r = await deps.redes.ligas(e).catch(() => null);
+      if (!r?.meta) return { ok: false, motivo: 'No pude sacar la liga ahorita; dile que en unos minutos se la mandas y usa liga_redes otra vez después.' };
+      ctx.cobro = [`Conecta tu Facebook y tu Instagram aquí:\n${r.meta.url}\n${deps.redes.pasoMeta(r.meta.modo)}`, ...(r.tiktok ? [`Y tu TikTok, aquí:\n${r.tiktok}`] : [])];
+      return { ok: true, nota: 'El sistema le manda las ligas después de tu mensaje. Tu mensaje es una línea corta; no copies ligas.' };
+    },
+    async interes_redes({ youtube, x, tiktok }) {
+      const e = await fresca();
+      const r = { ...(e.brief?.redes_interes || {}) };
+      for (const [k, v] of Object.entries({ youtube, x, tiktok })) if (typeof v === 'boolean') r[k] = v;
+      r.actualizado = new Date().toISOString();
+      const brief = { ...e.brief, redes_interes: r };
+      await deps.db.guardar(e.id, { brief });
+      ctx.e = { ...e, brief };
+      await deps.db.evento(e.id, 'redes_interes', r).catch(() => {});
+      const anotadas = ['youtube', 'x'].filter((k) => r[k] === true).map((k) => (k === 'x' ? 'X' : 'YouTube'));
+      return { ok: true, anotado: r, nota: anotadas.length ? `Quedó anotado que le interesa ${anotadas.join(' y ')}. Dile que por ahora arrancamos con Facebook e Instagram y que le avisamos cuando podamos conectar ${anotadas.join(' y ')}. No prometas fecha.` : 'Anotado.' };
     },
     // Suscripción al publicador (15-dic-2026): las tres ligas de plan mensual, solo a quien ya pagó su página.
     async mandar_planes() {
       const e = await fresca();
-      if (e.brief?.pago_pagina?.estado !== 'pagado') return { ok: false, motivo: 'Los planes de publicación son para quien ya pagó su página.' };
+      if (e.brief?.pago_pagina?.estado !== 'pagado') return { ok: false, motivo: 'Los planes de publicación son para quien ya arrancó su página.' };
       if (!deps.planes) return { ok: false, motivo: 'No disponible.' };
       ctx.cobro = [await deps.planes.texto(e)];
       return { ok: true, nota: 'El sistema ya le mandó las tres ligas de plan después de tu mensaje. Tu mensaje es una línea corta; no repitas ligas ni precios.' };

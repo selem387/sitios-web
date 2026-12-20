@@ -7,7 +7,7 @@ test('sesión de suscripción: precio mensual en MXN, referencia sus_ y metadata
   const s = cuerpoSesion({ entrevistaId: 'e1', plan: 'tres_semana', nombre: 'Café' });
   assert.equal(s.mode, 'subscription');
   assert.equal(s.client_reference_id, 'sus_e1');
-  assert.equal(s.line_items[0].price_data.unit_amount, 65000);
+  assert.equal(s.line_items[0].price_data.unit_amount, 26000); // 3 por semana: 13 × 2 redes × $10
   assert.equal(s.line_items[0].price_data.currency, 'mxn');
   assert.deepEqual(s.line_items[0].price_data.recurring, { interval: 'month' });
   assert.equal(s.subscription_data.metadata.tipo, 'publicacion');
@@ -25,5 +25,5 @@ test('con días gratis restantes no se cobra hasta que se acaban; con menos de 2
 test('el texto lleva las tres ligas con sus precios', () => {
   const t = textoPlanes('abc123');
   for (const p of ['diario', 'tres_semana', 'dos_semana']) assert.ok(t.includes(ligaPlan('abc123', p)));
-  assert.match(t, /\$890/); assert.match(t, /\$650/); assert.match(t, /\$590/);
+  assert.match(t, /\$600/); assert.match(t, /\$260/); assert.match(t, /\$180/); assert.doesNotMatch(t, /\$890|\$650|\$590/);
 });

@@ -99,10 +99,13 @@ export async function cronEntregas() {
   for (const s of vivos.rows) {
     await entregarAcceso(s.entrevista_id, { dominio: s.dominio, panel: 'panel_propio', sitio_vivo_id: s.id }).catch((err) => console.error('entrega vivo', s.id, err.message));
   }
-  // Pagados sin dominio propio: se publican en nuestra dirección y se entrega el panel ahí.
+  // Pagados sin dominio propio: se publican en nuestra dirección y se entrega el panel ahí. Arranque gratis (20-dic-2026):
+  // también los que piden una dirección nueva (se compra al contratar sus publicaciones; mientras, queda en la nuestra).
   const sinDom = await q(`SELECT sv.entrevista_id FROM sitios_vivos sv JOIN entrevistas e ON e.id = sv.entrevista_id
                           WHERE sv.dominio IS NULL AND sv.acceso_entregado IS NULL AND sv.estado='activo'
-                            AND e.brief#>>'{pago_pagina,estado}' = 'pagado' AND COALESCE(e.brief#>>'{tecnico,quiere_dominio}','') = 'false'
+                            AND e.brief#>>'{pago_pagina,estado}' = 'pagado'
+                            AND (COALESCE(e.brief#>>'{tecnico,quiere_dominio}','') = 'false'
+                                 OR (e.brief#>>'{pago_pagina,fuente}' = 'arranque_gratis' AND COALESCE(e.brief#>>'{tecnico,tiene_dominio}','') <> 'true'))
                             AND COALESCE(e.brief#>>'{administracion,estado}','') <> 'entregado'`).catch(() => ({ rows: [] }));
   if (sinDom.rows.length) {
     const { publicarSinDominio } = await import('./pago_pagina.js');
