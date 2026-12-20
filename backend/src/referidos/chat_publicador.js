@@ -187,6 +187,32 @@ export async function atenderChat({ usuario_id, texto = '', media = [], boton = 
   return listo;
 }
 
+/**
+ * Historial del chat abierto en otro navegador o después: a cada mensaje del publicador que llevaba botones se le ponen
+ * otra vez, en su estado más reciente (si ya se aprobó, la marca "✅ Aprobada" en vez de los botones). Cambia `items`.
+ */
+export async function botonesEnHistorial(usuarioId, items, { q = db.q } = {}) {
+  await migrar({ q });
+  const avs = (await q(`SELECT texto, evento, botones, mensaje_pub FROM avisos WHERE usuario_id=$1 AND mensaje_pub IS NOT NULL
+                          AND evento IN ('publicador','publicador_botones') ORDER BY id`, [String(usuarioId)])).rows;
+  if (!avs.length) return items;
+  const estado = new Map();
+  for (const a of avs) if (a.evento === 'publicador_botones') estado.set(a.mensaje_pub, a.botones || []);
+  const conBotones = avs.filter((a) => a.evento === 'publicador' && a.botones);
+  let k = 0;
+  for (const it of items) {
+    if (k >= conBotones.length || it.de !== 'ari' || !it.texto) continue;
+    const a = conBotones.slice(k).findIndex((x) => x.texto === it.texto);
+    if (a < 0) continue;
+    const av = conBotones[k + a];
+    k += a + 1;
+    it.mpub = av.mensaje_pub;
+    const b = estado.has(av.mensaje_pub) ? estado.get(av.mensaje_pub) : av.botones;
+    if (b?.length) it.botones = b;
+  }
+  return items;
+}
+
 export function rutasChatPublicador(app) {
   app.post('/publicador/chat', async (c) => {
     const crudo = await c.req.text();

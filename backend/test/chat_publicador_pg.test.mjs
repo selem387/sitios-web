@@ -88,6 +88,13 @@ test('chat del publicador dentro del chat de Ari: se abre al arrancar, sus propu
     assert.deepEqual(nuevos[0].botones, [{ texto: '✅ Aprobada: se publica en unos minutos' }]);
     assert.equal(nuevos[0].mensaje_pub, 3);
 
+    // Abierto en otro celular o después: el historial del servidor trae la propuesta con su marca de aprobada.
+    const items = [{ de: 'ari', texto: 'Hola' }, { de: 'ari', texto: propuesta.texto }];
+    await C.botonesEnHistorial('web-trankera', items);
+    assert.equal(items[1].mpub, 3);
+    assert.deepEqual(items[1].botones, [{ texto: '✅ Aprobada: se publica en unos minutos' }]);
+    assert.ok(!items[0].botones);
+
     // 4) Lo que escribe: si el publicador espera su respuesta, va al publicador sin preguntarle a la IA.
     pub.espera = 'publicacion'; pub.llamadas.length = 0;
     let clasificadas = 0;
