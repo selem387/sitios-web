@@ -70,6 +70,7 @@ main{flex:1;overflow-y:auto;padding:16px;display:flex;flex-direction:column;gap:
 .sitio{align-self:stretch;background:var(--panel);border:1px solid var(--linea);border-radius:14px;padding:14px}
 .sitio img{width:100%;max-width:280px;border-radius:10px;border:1px solid var(--linea);display:block;margin:10px 0}
 .escribiendo{align-self:flex-start;color:var(--suave);font-size:14px;padding:4px 6px}
+.pbtns{display:flex;flex-wrap:wrap;gap:6px;margin-top:8px}.pbtns button,.pbtns a{min-height:40px;padding:6px 14px;border-radius:999px;border:1px solid var(--acento);background:transparent;color:var(--acento);font:inherit;font-size:14px;font-weight:600;cursor:pointer;text-decoration:none;display:inline-flex;align-items:center}.pbtns span{font-size:14px;color:var(--suave);font-weight:600}
 .rapidas{align-self:flex-start;display:flex;flex-wrap:wrap;gap:8px;padding:2px 0 6px}
 .rapidas button{min-height:44px;padding:8px 16px;border-radius:999px;border:1px solid currentColor;background:transparent;color:inherit;font:inherit;cursor:pointer}
 .rapidas button:hover,.rapidas button:focus-visible{background:rgba(127,127,127,.15)}
@@ -194,9 +195,27 @@ function pintar(item){
   else if (item.tipo === 'sitio') { d.className = 'sitio'; d.innerHTML = '<b>Tu página está lista para revisar</b>' + (item.captura ? '<img src="'+esc(item.captura)+'" alt="Vista previa de tu página en celular">' : '') + '<a href="'+esc(item.url)+'" target="_blank" rel="noopener">'+esc(item.url)+'</a>'; }
   else {
     d.className = 'm ' + item.de; d.innerHTML = item.texto ? formato(item.texto) : '';
+    if (item.mpub) d.dataset.mpub = item.mpub;
     for (const m of item.media || []) d.insertAdjacentHTML('beforeend', m.tipo === 'imagen' ? '<img src="'+esc(m.url)+'" alt="">' : m.tipo === 'audio' ? '<audio controls src="'+esc(m.url)+'"></audio>' : m.tipo === 'video' ? '<video controls preload="metadata" playsinline src="'+esc(m.url)+'"></video>' : '<div><a href="'+esc(m.url)+'" target="_blank">Archivo adjunto</a></div>');
   }
+  if (item.botones && item.botones.length) d.appendChild(botonesPub(item.botones));
   chat.appendChild(d); chat.scrollTop = chat.scrollHeight;
+}
+// Botones del publicador (Publicar, Cambiar texto, Rechazar…): van dentro del mensaje al que pertenecen.
+function botonesPub(lista){
+  const c = document.createElement('div'); c.className = 'pbtns';
+  for (const x of lista) {
+    if (x.url) { const a = document.createElement('a'); a.href = x.url; a.target = '_blank'; a.rel = 'noopener'; a.textContent = x.texto; c.appendChild(a); }
+    else if (x.id) { const b = document.createElement('button'); b.type = 'button'; b.textContent = x.texto; b.onclick = () => { if (ocupado) return; c.querySelectorAll('button').forEach((y) => { y.disabled = true; }); enviar(x.texto, [], { boton: x.id }); }; c.appendChild(b); }
+    else { const t = document.createElement('span'); t.textContent = x.texto; c.appendChild(t); }
+  }
+  return c;
+}
+// El publicador cambió los botones de un mensaje (p. ej. "✅ Aprobada"): se cambian ahí y en el historial guardado.
+function cambiarBotones(mpub, lista){
+  const h = historial(); const it = h.find((x) => x.mpub === mpub); if (it) { it.botones = lista; mem.set('ari_historial_' + usuario, JSON.stringify(h)); }
+  const d = chat.querySelector('[data-mpub="' + mpub + '"]'); if (!d) return;
+  const v = d.querySelector('.pbtns'); if (v) v.remove(); if (lista && lista.length) d.appendChild(botonesPub(lista));
 }
 function agregar(item){ const h = historial(), u = h[h.length-1]; if (item.tipo === 'sis' && u && u.tipo === 'sis' && u.texto === item.texto) return; guardar(item); pintar(item); }
 
@@ -231,6 +250,7 @@ async function enviar(texto, media = [], opciones = {}, oculto = false) {
   try {
     const d = await api('/chat/v1/mensajes', { method:'POST', body: JSON.stringify({ usuario_id: usuario, texto, media, ...(motor ? { motor } : {}), ...opciones }) });
     ind.remove();
+    if (d.publicador) esperarPublicador();
     for (const r of d.respuestas || []) agregar({ de:'ari', texto: r });
     for (const m of d.media || []) agregar({ de:'ari', texto: m.caption || '', media: [m] });
     pintarBotones(d.botones);
@@ -242,6 +262,17 @@ async function enviar(texto, media = [], opciones = {}, oculto = false) {
   finally { ocupado = false; $('#enviar').disabled = false; $('#paginas').disabled = false; t.focus(); }
 }
 
+// La respuesta del publicador llega como aviso: mientras, "escribiendo…" y se revisa seguido (hasta 90 s).
+let esperandoPub = 0;
+function esperarPublicador(){
+  const ind = document.createElement('div'); ind.className = 'escribiendo'; ind.textContent = 'Ari está escribiendo…'; chat.appendChild(ind); chat.scrollTop = chat.scrollHeight;
+  const fin = Date.now() + 90000; esperandoPub = fin;
+  const paso = async () => {
+    if (esperandoPub !== fin || Date.now() > fin) { ind.remove(); return; }
+    ind.remove(); await revisarAvisos(); if (esperandoPub === fin && Date.now() <= fin) { chat.appendChild(ind); chat.scrollTop = chat.scrollHeight; setTimeout(paso, 1500); }
+  };
+  setTimeout(paso, 1500);
+}
 // Avisos de Ari que llegan sin que el cliente escriba (pago recibido, dirección conectada).
 let sondeoAvisos = null;
 // Cada navegador guarda hasta qué aviso vio (ari_aviso_<conversación>), así dos personas con la misma conversación
@@ -252,7 +283,12 @@ async function revisarAvisos(silencio = false){
   try {
     const d = await api('/chat/v1/avisos?usuario_id=' + encodeURIComponent(u) + (silencio ? '&desde=999999999999' : c !== null ? '&desde=' + encodeURIComponent(c) : ''));
     if (u !== usuario) return;
-    if (!silencio) for (const a of d.avisos || []) agregar({ de:'ari', texto: a.texto });
+    if (!silencio) for (const a of d.avisos || []) {
+      if (a.evento === 'publicador_botones') cambiarBotones(a.mensaje_pub, a.botones);
+      else if (a.evento === 'publicador_aviso') agregar({ tipo:'sis', texto: a.texto });
+      else agregar({ de:'ari', texto: a.texto, ...(a.media ? { media: a.media } : {}), ...(a.botones ? { botones: a.botones } : {}), ...(a.mensaje_pub ? { mpub: a.mensaje_pub } : {}) });
+    }
+    if (!silencio && (d.avisos || []).length) esperandoPub = 0;
     if (typeof d.ultimo === 'number') mem.set(k, String(Math.max(Number(c) || 0, d.ultimo)));
   } catch {}
 }

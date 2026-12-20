@@ -120,5 +120,5 @@ test('avisos del chat: el cursor "en silencio" (999999999999) ya no truena ni re
   // Con un cursor normal sí busca lo nuevo.
   consultas.length = 0;
   await desdeChat('u', 10, 40, { q });
-  assert.match(consultas[0][0], /^SELECT id, texto, evento FROM avisos/);
+  assert.match(consultas[0][0], /^SELECT id, texto, evento, media, botones, mensaje_pub FROM avisos/);
 });

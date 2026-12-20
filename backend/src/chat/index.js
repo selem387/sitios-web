@@ -290,6 +290,14 @@ export function registerChatRoutes(app, wrap) {
       const ref = R.refDeCookie(c);
       if (ref) await R.anotarLiga(b.usuario_id, ref).catch((err) => console.error('[referidos] liga', err.message));
     }
+    // Publicador en el chat (20-dic-2026, referidos/chat_publicador.js): sus botones y lo que habla de sus publicaciones
+    // van al publicador; su respuesta llega después como aviso. Lo demás lo sigue atendiendo Ari.
+    {
+      const P = await import('../referidos/chat_publicador.js');
+      const rp = await enSerie(b.usuario_id, () => P.atenderChat({ usuario_id: b.usuario_id, texto: b.texto, media, boton: b.boton || null }))
+        .catch((err) => { console.error('[publicador-chat]', err.message); return b.boton ? { respuestas: ['No pude mandar tu respuesta en este momento 🙏 Intenta de nuevo en un minuto.'] } : null; });
+      if (rp) return rp;
+    }
     // Ari 2 (agente con herramientas) corre al lado de la Ari de guion: una conversación sigue con la Ari con la que
     // empezó; solo las conversaciones nuevas abiertas desde /chat?ari=2 nacen con Ari 2.
     if (await motorDe(b.usuario_id, b.motor, b.reiniciar === true) === MOTOR) {
@@ -323,7 +331,7 @@ export function registerChatRoutes(app, wrap) {
     const q = c.req.query('desde');
     const desde = q !== undefined && /^\d{1,12}$/.test(q) ? Number(q) : null;
     const lista = desde === null ? await pendientesChat(u) : await desdeChat(u, desde, ultimo);
-    return { avisos: lista.map((x) => ({ id: x.id, texto: x.texto, evento: x.evento })), ultimo: lista.length && lista.length >= 50 ? lista.at(-1).id : ultimo };
+    return { avisos: lista.map((x) => ({ id: x.id, texto: x.texto, evento: x.evento, ...(x.media ? { media: x.media } : {}), ...(x.botones ? { botones: x.botones } : {}), ...(x.mensaje_pub ? { mensaje_pub: x.mensaje_pub } : {}) })), ultimo: lista.length && lista.length >= 50 ? lista.at(-1).id : ultimo };
   }));
 
   // "Mis páginas": resumen de las conversaciones que este navegador conoce (ids web-<uuid>, imposibles de adivinar).

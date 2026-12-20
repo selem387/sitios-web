@@ -186,6 +186,10 @@ CREATE TABLE IF NOT EXISTS avisos (
   creado         timestamptz NOT NULL DEFAULT now()
 );
 CREATE INDEX IF NOT EXISTS avisos_usuario_pend_idx ON avisos (usuario_id, id) WHERE entregado IS NULL;
+-- Mensajes del publicador en el chat (20-dic-2026, referidos/chat_publicador.js): fotos, botones y el mensaje al que pertenecen.
+ALTER TABLE avisos ADD COLUMN IF NOT EXISTS media jsonb;
+ALTER TABLE avisos ADD COLUMN IF NOT EXISTS botones jsonb;
+ALTER TABLE avisos ADD COLUMN IF NOT EXISTS mensaje_pub integer;
 
 INSERT INTO arquetipos (slug, nombre, cta_default, schema_types) VALUES
  ('inmobiliaria','Inmobiliaria','whatsapp_propiedad','["RealEstateAgent","RealEstateListing","FAQPage","BreadcrumbList"]'),
