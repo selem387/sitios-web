@@ -191,3 +191,14 @@ test('tarjetas de mesa: el nombre largo va en dos líneas y no toca el marco', a
     for (const l of r.lineas) assert.ok(l.length * 0.64 * r.fz <= 1095, `${l} cabe`);
   }
 });
+
+test('tarjetas de mesa: marco y textos de un solo tono (el del texto del sitio)', async () => {
+  const { pngTarjeta, coloresTarjeta } = await import('../src/generador/restaurante/qr_mesa.js');
+  const colores = coloresTarjeta({ bg: '#FAF7F0', fg: '#1E3A8A', primary: '#C0392B' });
+  const qr = await sharp({ create: { width: 200, height: 200, channels: 3, background: '#000' } }).png().toBuffer();
+  const png = await pngTarjeta({ qr, nombre: 'La Trankera', url: 'https://latrankera.com.mx/menu', colores });
+  const { data, info } = await sharp(png).raw().toBuffer({ resolveWithObject: true });
+  const px = (x, y) => { const i = (y * info.width + x) * info.channels; return [data[i], data[i + 1], data[i + 2]]; };
+  const marco = px(Math.round(info.width / 2), 42);
+  assert.ok(marco[2] > marco[0], `marco azul, no rojo: ${marco}`);
+});
