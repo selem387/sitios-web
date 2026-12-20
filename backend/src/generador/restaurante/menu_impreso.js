@@ -13,6 +13,7 @@ import QRCode from 'qrcode';
 import sharp from 'sharp';
 import { PDFDocument } from 'pdf-lib';
 import { config } from '../../config.js';
+import { precioMenu, sinGritar, esSeccionPromo } from './menu_formal.js';
 
 export const ANCHO = 850; // px CSS de una hoja carta (8.5 in a 100 px/in); el render la saca a 2x
 export const ALTO = 1100;
@@ -33,16 +34,24 @@ export function precioTexto(p) {
 }
 
 /**
- * Secciones del menú del panel (v2 o viejo) listas para imprimir: [{titulo, items:[{nombre, precio, descripcion}]}].
+ * Secciones del menú del panel (v2 o viejo) listas para imprimir: [{titulo, items:[{nombre, precio, descripcion, foto}]}].
  * Van todas las de la carta; de "Lo más pedido" solo los platillos con precio que no están en la carta.
+ * Desde el 20-dic-2026 (buenas prácticas de menú): precios sin "$" ni centavos, sin mayúsculas gritonas, las promociones
+ * del panel primero (promociones) y luego las secciones de promoción o combo; cada platillo lleva su foto si tiene
+ * (sin repetir la misma foto).
  */
-export function seccionesMenu(menu) {
+export function seccionesMenu(menu, { promociones = [] } = {}) {
   const out = [];
   const clave = (t) => limpio(t).toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '');
   const enCarta = new Set();
   for (const s of menu?.secciones || []) if (!s.solo_destacados) for (const i of s.items || []) enCarta.add(clave(i.nombre));
-  for (const s of menu?.secciones || []) {
-    let items = (s.items || []).map((i) => ({ nombre: limpio(i.nombre), precio: precioTexto(i.precio), descripcion: limpio(i.descripcion) })).filter((i) => i.nombre);
+  const vistas = new Set();
+  const foto = (f) => { const u = f && typeof f === 'object' ? f.img || f.url : null; if (!u || !/^https?:\/\//.test(u) || vistas.has(u)) return null; vistas.add(u); return u; };
+  const promos = (promociones || []).map((p) => ({ nombre: sinGritar(p.titulo), precio: precioMenu(p.precio), descripcion: sinGritar(p.descripcion), foto: foto(p.foto) })).filter((p) => p.nombre);
+  const todas = menu?.secciones || [];
+  const promoSec = (s) => !s.solo_destacados && esSeccionPromo(s.seccion);
+  for (const s of [...todas.filter(promoSec), ...todas.filter((x) => !promoSec(x))]) {
+    let items = (s.items || []).map((i) => ({ nombre: sinGritar(i.nombre), precio: precioMenu(i.precio), descripcion: sinGritar(i.descripcion), foto: foto(i.foto) })).filter((i) => i.nombre);
     // "Solo en Lo más pedido" (19-dic-2026, La Trankera real): ahí quedan muchas fotos sueltas con nombre de foto y sin precio
     // ("Tortas", "Coca-Cola con lima y hielo"). En el menú impreso solo van las que tienen precio, sin repetir y sin las que
     // ya están en la carta.
@@ -51,10 +60,10 @@ export function seccionesMenu(menu) {
       items = items.filter((i) => { const k = `${clave(i.nombre)}|${i.precio}`; if (!i.precio || enCarta.has(clave(i.nombre)) || vistos.has(k)) return false; vistos.add(k); return true; });
     }
     if (!items.length) continue;
-    out.push({ titulo: s.solo_destacados ? SECCION_DESTACADOS : limpio(s.seccion) || 'Menú', items });
+    out.push({ titulo: s.solo_destacados ? SECCION_DESTACADOS : sinGritar(s.seccion) || 'Menú', items });
   }
-  // La de solo destacados al final (si existe).
-  return [...out.filter((s) => s.titulo !== SECCION_DESTACADOS), ...out.filter((s) => s.titulo === SECCION_DESTACADOS)];
+  // La de solo destacados al final (si existe); las promociones del panel, primero.
+  return [...(promos.length ? [{ titulo: 'Promociones', items: promos }] : []), ...out.filter((s) => s.titulo !== SECCION_DESTACADOS), ...out.filter((s) => s.titulo === SECCION_DESTACADOS)];
 }
 
 /** Peso aproximado (renglones) de un platillo, para repartir entre páginas. */
@@ -142,11 +151,15 @@ body{-webkit-print-color-adjust:exact;print-color-adjust:exact;text-rendering:ge
 .sec h2{font-family:var(--fs);color:var(--ti);font-size:calc(var(--f)*1.08);line-height:1.2;font-weight:var(--ws,700);letter-spacing:var(--lss,.06em);text-transform:var(--tts,uppercase);border-bottom:2px solid var(--ac);padding-bottom:5px;margin-bottom:calc(var(--f)*.55);break-after:avoid;break-inside:avoid}
 .sec h2 small{font-size:.7em;letter-spacing:.02em;text-transform:none;opacity:.75;font-weight:400}
 .it{break-inside:avoid;margin-bottom:calc(var(--f)*.5)}
-.fila{display:flex;align-items:baseline;gap:8px;font-size:var(--f);line-height:1.22;font-weight:var(--wi,600);color:var(--tx);font-family:var(--fi)}
-.fila .n{flex:0 1 auto;min-width:0;overflow-wrap:anywhere}
-.fila .pts{flex:1 1 14px;min-width:14px;border-bottom:2px dotted var(--rule2);transform:translateY(-.28em)}
-.fila .p{flex:none;white-space:nowrap;font-weight:700;color:var(--pr)}
-.d{font-size:calc(var(--f)*.8);line-height:1.3;margin-top:2px;font-weight:400;color:var(--tx);opacity:.82;font-family:var(--fc)}
+.it.cf{display:flex;gap:calc(var(--f)*.55);align-items:flex-start}
+.it .ft{flex:none;width:calc(var(--f)*3.2);height:calc(var(--f)*3.2);object-fit:cover;border-radius:6px}
+.it .tx{min-width:0;flex:1}
+.fila{font-size:var(--f);line-height:1.22;font-weight:var(--wi,600);color:var(--tx);font-family:var(--fi)}
+.fila .n{overflow-wrap:anywhere}
+.p{white-space:nowrap;font-weight:700;color:var(--pr);margin-left:.45em}
+.d{font-size:calc(var(--f)*.8);line-height:1.3;margin-top:2px;font-weight:400;color:var(--tx);font-family:var(--fc)}
+.d .t{opacity:.82}
+.d .p{font-size:calc(var(--f)*1.0)}
 .pie{flex:none;display:flex;align-items:center;justify-content:space-between;gap:16px;border-top:1px solid var(--rule);padding-top:12px;margin-top:12px;font-size:16px;font-family:var(--fc);color:var(--tx)}
 .pie .dom{font-weight:700;font-size:18px;color:var(--ti)}
 .pie .num{opacity:.75;font-size:14px;margin-top:2px}
@@ -190,7 +203,7 @@ function e(s){return String(s==null?'':s).replace(/[&<>"']/g,c=>({'&':'&amp;','<
 function pagina(secs,i,n,D){
   const cab=i===0?(D.logo?'<img src="'+e(D.logo)+'" alt="">':'<div class="nombre">'+e(D.nombre)+'</div>')+'<h1>Menú</h1><div class="raya"></div>'
     :'<div class="sigue">'+e(D.nombre)+' · Menú</div><div class="raya"></div>';
-  const cuerpo=secs.map(s=>'<section class="sec'+(s.items.length<=12?' corta':'')+'"><h2>'+e(s.titulo)+(s.cont?' <small>(continúa)</small>':'')+'</h2>'+s.items.map(it=>'<div class="it"><div class="fila"><span class="n">'+e(it.nombre)+'</span>'+(it.precio?'<span class="pts"></span><span class="p">'+e(it.precio)+'</span>':'')+'</div>'+(it.descripcion?'<div class="d">'+e(it.descripcion)+'</div>':'')+'</div>').join('')+'</section>').join('');
+  const cuerpo=secs.map(s=>'<section class="sec'+(s.items.length<=12?' corta':'')+'"><h2>'+e(s.titulo)+(s.cont?' <small>(continúa)</small>':'')+'</h2>'+s.items.map(it=>{const ft=D.fotos&&it.foto;const pr=it.precio?'<span class="p">'+e(it.precio)+'</span>':'';const tx='<div class="fila"><span class="n">'+e(it.nombre)+'</span>'+(it.descripcion?'':pr)+'</div>'+(it.descripcion?'<div class="d"><span class="t">'+e(it.descripcion)+'</span>'+pr+'</div>':'');return '<div class="it'+(ft?' cf':'')+'">'+(ft?'<img class="ft" src="'+e(it.foto)+'" alt="">':'')+(ft?'<div class="tx">'+tx+'</div>':tx)+'</div>'}).join('')+'</section>').join('');
   const pie='<div class="pie"><div><div class="dom">'+e(D.dominio||'')+'</div>'+(n>1?'<div class="num">Página '+(i+1)+' de '+n+'</div>':'')+'</div>'+(D.qr?'<div class="qr"><span>Escanea para ver<br>el menú en tu celular</span><img src="'+D.qr+'" alt=""></div>':'')+'</div>';
   return '<div class="pag"><div class="marco"></div><div class="cab">'+cab+'</div><div class="cuerpo">'+cuerpo+'</div>'+pie+'</div>';
 }
@@ -207,9 +220,17 @@ async function armar(){
   try{await Promise.race([Promise.all([...new Set(fams)].flatMap(f=>['400','700'].map(w=>document.fonts.load(w+' 20px "'+f+'"','Menú $0123')))),new Promise(z=>setTimeout(z,6000))])}catch(x){}
   const cont=document.getElementById('paginas');
   if(D.logo){await new Promise(z=>{const im=new Image();im.onload=im.onerror=z;im.src=D.logo;setTimeout(z,6000)})}
-  let n=1;cont.innerHTML=pagina(D.secciones.map(s=>({titulo:s.titulo,items:s.items})),0,1,D);
-  let f=ajustar(${MIN_UNA});
-  while(f==null&&n<8){n++;const grupos=REPARTIR(D.secciones,n);n=grupos.length>=n?n:grupos.length;cont.innerHTML=grupos.map((g,i)=>pagina(g,i,grupos.length,D)).join('');f=ajustar(${MIN_VARIAS});if(grupos.length<n)break}
+  const fotos=D.secciones.flatMap(s=>s.items).filter(i=>i.foto).map(i=>i.foto);
+  await Promise.race([Promise.all(fotos.map(u=>new Promise(z=>{const im=new Image();im.onload=im.onerror=z;im.src=u}))),new Promise(z=>setTimeout(z,15000))]);
+  let n,f=null;
+  // Primero con las fotos de los platillos; si así no cabe en 2 hojas, sin fotos (para que siga en 1 o 2 hojas).
+  for(const conFotos of (fotos.length?[true,false]:[false])){
+    D.fotos=conFotos;n=1;cont.innerHTML=pagina(D.secciones.map(s=>({titulo:s.titulo,items:s.items})),0,1,D);
+    f=ajustar(${MIN_UNA});
+    while(f==null&&n<8){n++;const grupos=REPARTIR(D.secciones,n);n=grupos.length>=n?n:grupos.length;cont.innerHTML=grupos.map((g,i)=>pagina(g,i,grupos.length,D)).join('');f=ajustar(${MIN_VARIAS});if(grupos.length<n)break}
+    if(f!=null&&(n<=2||!conFotos))break;
+  }
+  document.body.dataset.fotos=D.fotos?'1':'0';
   if(f==null){document.documentElement.style.setProperty('--f','${MIN_VARIAS}px');document.body.dataset.excedido='1'}
   document.body.dataset.paginas=String(document.querySelectorAll('.pag').length);document.body.dataset.letra=String(f||${MIN_VARIAS});
   document.body.dataset.listo='1';
@@ -278,11 +299,11 @@ export async function imagenRender(html) {
 
 /**
  * Arma la imagen del menú. → {paginas: [Buffer PNG], pdf: Buffer}
- * d: {menu (contenido del panel), nombre, logo, sitioHtml, baseUrl, urlMenu (a donde lleva el QR del pie)}
+ * d: {menu (contenido del panel), promociones (items del panel), nombre, logo, sitioHtml, baseUrl, urlMenu (a donde lleva el QR del pie)}
  * opts.imagen: función html → PNG (por defecto el servicio render; las pruebas usan un Chromium local).
  */
 export async function crearMenuImpreso(d, { imagen = imagenRender } = {}) {
-  const secciones = seccionesMenu(d.menu);
+  const secciones = seccionesMenu(d.menu, { promociones: d.promociones || [] });
   if (!secciones.length) throw new Error('Tu menú todavía no tiene platillos. Agrégalos en "Menú, precios y fotos".');
   const qr = d.urlMenu ? await QRCode.toDataURL(d.urlMenu, { errorCorrectionLevel: 'M', margin: 1, width: 300, color: { dark: '#111111', light: '#FFFFFF' } }) : null;
   const dominio = String(d.urlMenu || d.baseUrl || '').replace(/^https?:\/\//, '').replace(/\/menu$/, '').replace(/\/$/, '');

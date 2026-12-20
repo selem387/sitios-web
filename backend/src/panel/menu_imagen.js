@@ -98,15 +98,16 @@ export async function generarMenuImagen(e, sv, { imagen, huella } = {}) {
   const { procesarMateriales } = await import('../generador/materiales.js');
   const { crearMenuImpreso } = await import('../generador/restaurante/menu_impreso.js');
   const mat = await procesarMateriales(e.id, e.brief || {}, { aceptarLoQueHay: true }).catch(() => null);
-  const menu = S.contenidoActual(e, sv, mat).menu;
+  const k = S.contenidoActual(e, sv, mat);
+  const menu = k.menu;
   const previa = !sv.dominio && !sv.url_publica;
   const sitioHtml = await S.renderSitio(sv, { previa });
   const base = baseSitio(sv);
   const nombre = sv.contenido?.negocio?.nombre || e.brief?.negocio?.nombre || '';
-  const r = await crearMenuImpreso({ menu, nombre, logo: mat?.logo?.url || null, sitioHtml, baseUrl: `${base}/`, urlMenu: `${base}/menu` }, imagen ? { imagen } : {});
+  const r = await crearMenuImpreso({ menu, promociones: k.promociones?.items || [], nombre, logo: mat?.logo?.url || null, sitioHtml, baseUrl: `${base}/`, urlMenu: `${base}/menu` }, imagen ? { imagen } : {});
   const paginas = [];
   for (const [i, png] of r.paginas.entries()) paginas.push(await guardar(png, `menu-${i + 1}`, 'png'));
-  const rec = { paginas, pdf: await guardar(r.pdf, 'menu', 'pdf'), creado: new Date().toISOString(), huella: huella || (await huellasSitio(e, sv)).menu };
+  const rec = { paginas, pdf: await guardar(r.pdf, 'menu', 'pdf'), creado: new Date().toISOString(), huella: huella || (await huellasSitio(e, sv)).menu, formato: FORMATO_MENU };
   await patchBrief(e.id, ['marca', 'menu_imagen'], rec);
   return ligasMenuImagen(rec, base);
 }
@@ -131,7 +132,7 @@ export async function huellasSitio(e, sv) {
   const nombre = k.negocio?.nombre || e.brief?.negocio?.nombre || '';
   const diseno = { paleta: k.diseno?.paleta || null, fuentes: k.diseno?.fuentes || null, css: k.diseno?.css || null, propuesta: k.diseno?.propuesta || e.brief?.marca?.propuestas?.elegido || null };
   return {
-    menu: sha({ m: k.menu ? seccionesMenu(k.menu) : 'semilla', logo: logo?.id || null, diseno, nombre, dominio: sv.dominio || sv.slug }),
+    menu: sha({ m: k.menu ? seccionesMenu(k.menu, { promociones: k.promociones?.items || [] }) : 'semilla', logo: logo?.id || null, diseno, nombre, dominio: sv.dominio || sv.slug }),
     qr: sha({ logo: logo?.id || null, paleta: diseno.paleta, propuesta: diseno.propuesta, nombre, dominio: sv.dominio || sv.slug }),
   };
 }
@@ -188,7 +189,11 @@ export async function entregarMenuRestaurante(e, sv, { primera = false, imagen }
  * Revisa los restaurantes publicados (con dominio y acceso entregado): si cambió lo que sale en la imagen del menú y ya
  * pasaron ESPERA_CAMBIO_MIN minutos sin cambios, la vuelve a armar y la entrega. La primera vez solo guarda la huella.
  */
-export async function cronMenus({ entregar = entregarMenuRestaurante } = {}) {
+// Versión del formato de la imagen del menú. Al subirla, el cron rehace en silencio las imágenes de formato anterior
+// (sin mandarle mensaje al dueño: él no cambió nada). 2 = 20-dic-2026: fotos, promociones y precios sin "$".
+export const FORMATO_MENU = 2;
+
+export async function cronMenus({ entregar = entregarMenuRestaurante, regenerar = generarMenuImagen } = {}) {
   const r = await db.q(`SELECT sv.* FROM sitios_vivos sv JOIN entrevistas e ON e.id = sv.entrevista_id
     WHERE sv.estado='activo' AND sv.dominio IS NOT NULL AND sv.acceso_entregado IS NOT NULL AND e.brief#>>'{negocio,arquetipo}'='restaurante'
       AND sv.actualizado < now() - make_interval(mins => $1)`, [ESPERA_CAMBIO_MIN]).catch((err) => { console.error('[cron menús]', err.message); return { rows: [] }; });
@@ -200,6 +205,7 @@ export async function cronMenus({ entregar = entregarMenuRestaurante } = {}) {
       const rec = e.brief?.marca?.menu_imagen;
       if (rec?.pendiente) { await entregar(e, sv, { primera: false }); hechos.push({ id: sv.id, accion: 'entregado' }); continue; }
       if (!rec?.huella) { await patchBrief(e.id, ['marca', 'menu_imagen'], { ...(rec || {}), huella: h.menu }); hechos.push({ id: sv.id, accion: 'base' }); continue; }
+      if ((rec.formato || 1) < FORMATO_MENU && rec.paginas?.length) { await regenerar(e, sv, { huella: h.menu }); hechos.push({ id: sv.id, accion: 'reformateado' }); continue; }
       if (rec.huella === h.menu) continue;
       await entregar(e, sv, { primera: false });
       hechos.push({ id: sv.id, accion: 'entregado' });

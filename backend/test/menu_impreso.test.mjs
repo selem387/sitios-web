@@ -51,8 +51,8 @@ test('solo "Lo más pedido": fuera fotos sueltas sin precio, repetidas o que ya 
     { nombre: 'Tortas', precio: '' }, { nombre: 'Coca-Cola con lima y hielo', precio: '' }, { nombre: 'POSTRES Y CAFÉ', precio: '45' }, { nombre: 'POSTRES Y CAFÉ', precio: '45' },
     { nombre: 'ARRACHERA', precio: '145' }, { nombre: 'Chimichurri', precio: '155' }] }] };
   const s = seccionesMenu(m);
-  assert.deepEqual(s.map((x) => x.titulo), ['TACOS', SECCION_DESTACADOS]);
-  assert.deepEqual(s[1].items.map((i) => i.nombre), ['POSTRES Y CAFÉ', 'Chimichurri']);
+  assert.deepEqual(s.map((x) => x.titulo), ['Tacos', SECCION_DESTACADOS]);
+  assert.deepEqual(s[1].items.map((i) => i.nombre), ['Postres y café', 'Chimichurri']);
   const sinNada = seccionesMenu({ v: 2, secciones: [{ seccion: 'A', items: [{ nombre: 'x', precio: '1' }] }, { seccion: 'S', solo_destacados: true, items: [{ nombre: 'Tortas' }] }] });
   assert.deepEqual(sinNada.map((x) => x.titulo), ['A'], 'sin platillos con precio no sale la sección');
 });
@@ -62,7 +62,7 @@ test('van TODOS los platillos de la carta; los de solo "Lo más pedido" con prec
   const total = Object.values(SECS).reduce((a, x) => a + x.length, 0) + 1;
   assert.equal(nItems(s), total);
   assert.equal(s[s.length - 1].titulo, SECCION_DESTACADOS);
-  assert.equal(s[0].items[0].precio, '$50');
+  assert.equal(s[0].items[0].precio, '50', 'sin signo de pesos (buenas prácticas de menú)');
   assert.deepEqual(seccionesMenu({ v: 2, secciones: [{ seccion: 'X', items: [{ nombre: '' }] }] }), [], 'sin platillos no hay secciones');
 });
 
@@ -214,4 +214,20 @@ test('mensajes de Ari: ligas completas y visibles en el dominio del sitio, al pu
   assert.ok(cambio[0].includes(`${b}/menu.png`) && !cambio[0].includes('menu-2'));
   assert.equal(textosEntregaMenu(b, { primera: false, qr: true }).length, 2, 'con QR nuevo también avisa del QR y las tarjetas');
   assert.ok(!textosEntregaMenu(b, { menu: false }).join('').includes(`${b}/menu.png`), 'sin imagen no promete la imagen');
+});
+
+test('menú impreso (20-dic-2026): promociones primero, foto de cada platillo sin repetir, sin líneas de puntos', () => {
+  const foto = (n) => ({ url: `https://img.test/${n}.jpg` });
+  const s = seccionesMenu({ v: 2, secciones: [
+    { seccion: 'TACOS', items: [{ nombre: 'Arrachera', precio: '$145.00', foto: foto('a') }, { nombre: 'Sirloin', precio: '130', foto: foto('a') }] },
+    { seccion: 'Combo Estrella', items: [{ nombre: 'Choripán + papas', precio: '199', foto: foto('b') }] },
+  ] }, { promociones: [{ titulo: 'Empanadas Argentinas', precio: '$135', descripcion: 'Caseras', foto: foto('p') }, { titulo: '', foto: null }] });
+  assert.deepEqual(s.map((x) => x.titulo), ['Promociones', 'Combo Estrella', 'Tacos']);
+  assert.deepEqual(s[0].items, [{ nombre: 'Empanadas Argentinas', precio: '135', descripcion: 'Caseras', foto: 'https://img.test/p.jpg' }]);
+  assert.equal(s[2].items[0].precio, '145');
+  assert.equal(s[2].items[0].foto, 'https://img.test/a.jpg');
+  assert.equal(s[2].items[1].foto, null, 'la misma foto no se repite');
+  const h = htmlMenuImpreso({ secciones: s, nombre: 'X' });
+  assert.doesNotMatch(h, /dotted/, 'sin líneas de puntos');
+  assert.match(h, /class="ft"/, 'el render pone la foto de cada platillo');
 });
