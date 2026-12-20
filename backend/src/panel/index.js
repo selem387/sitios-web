@@ -316,12 +316,18 @@ async function servirPropiedad(c, sv, slug, { previa }) {
   }
 }
 
-/** Página aparte del menú (restaurantes, etapa 3): la que abre el QR de las mesas. */
+/**
+ * Página aparte del menú (restaurantes): la que abre el QR de las mesas. Desde el 20-dic-2026 es una página propia,
+ * formal, solo de menú, con la foto de cada platillo y las promociones (menu_formal.js). Si el sitio no tiene menú en su
+ * panel, queda la página de antes (armada desde la página principal).
+ */
 async function servirMenu(c, sv, { previa }) {
   try {
     const e = await db.obtener(sv.entrevista_id);
-    const { paginaMenu } = await import('../generador/restaurante/pagina_menu.js');
     const html = await S.renderSitio(sv, { previa });
+    const formal = await menuFormal(e, sv, html, { previa }).catch((x) => { console.error('[menu formal]', sv.id, x); return null; });
+    if (formal) return c.html(formal, 200, { 'cache-control': 'no-cache', ...(previa ? { 'x-robots-tag': 'noindex' } : {}) });
+    const { paginaMenu } = await import('../generador/restaurante/pagina_menu.js');
     const out = paginaMenu(html, { nombre: e?.brief?.negocio?.nombre || '', inicio: S.rutaBase(sv, { previa }) || '/', url: `${S.urlPublica(sv, { previa })}menu` });
     if (!out) return c.redirect(S.rutaBase(sv, { previa }) || '/', 302);
     return c.html(out, 200, { 'cache-control': 'no-cache', ...(previa ? { 'x-robots-tag': 'noindex' } : {}) });
@@ -329,6 +335,34 @@ async function servirMenu(c, sv, { previa }) {
     console.error('[menu]', sv.id, x);
     return c.redirect(S.rutaBase(sv, { previa }) || '/', 302);
   }
+}
+
+/** HTML de la página formal del menú, o null si el sitio no tiene platillos ni promociones en su panel. */
+export async function menuFormal(e, sv, html, { previa = false, fotoDe = null, url = null } = {}) {
+  const F = await import('../generador/restaurante/menu_formal.js');
+  const { letrasDelSitio } = await import('../generador/restaurante/menu_impreso.js');
+  const { contraste } = await import('../entrevista/tema.js');
+  const { procesarMateriales } = await import('../generador/materiales.js');
+  const mat = await procesarMateriales(e.id, e.brief || {}, { aceptarLoQueHay: true }).catch(() => null);
+  const k = S.contenidoActual(e, sv, mat);
+  if (!k.es_menu) return null;
+  const hay = (k.menu?.secciones || []).some((s) => (s.items || []).length) || (k.promociones?.items || []).some((p) => p.titulo || p.foto);
+  if (!hay) return null;
+  const dis = S.disenoElegido(e.brief) || {};
+  const look = F.lookDelSitio(html);
+  const letras = letrasDelSitio(html);
+  const wa0 = String(sv.contenido?.contacto?.whatsapp || e?.brief?.contacto?.whatsapp || '').replace(/\D/g, '');
+  const wa = wa0 ? `https://wa.me/${wa0.length === 10 ? `52${wa0}` : wa0}?text=${encodeURIComponent('Hola, quiero hacer un pedido')}` : null;
+  const out = F.htmlMenuFormal({
+    nombre: sv.contenido?.negocio?.nombre || e?.brief?.negocio?.nombre || '', logo: mat?.logo?.url || null,
+    menu: k.menu, promociones: k.promociones?.items || [],
+    paleta: { ...(dis.paleta || {}), ...(sv.contenido?.diseno?.paleta || {}), ...look.paleta },
+    fuentes: { ...(dis.fuentes || {}), ...look.fuentes }, ligasFuentes: letras.links, carasFuentes: letras.caras,
+    inicio: S.rutaBase(sv, { previa }) || '/', wa, url: url || `${S.urlPublica(sv, { previa })}menu`, contraste,
+    ...(fotoDe ? { fotoDe } : {}), ...(previa ? { robots: 'noindex' } : {}),
+  });
+  const { conImagenesOptimizadas } = await import('../imagenes.js');
+  return conImagenesOptimizadas(out);
 }
 
 async function servirSitio(c, sv, { previa, letra = null }) {
