@@ -30,8 +30,8 @@ const PRUEBA = `<script>
 test('en Chrome: botones del publicador dentro del mensaje, el clic manda el botón y el mensaje queda aprobado', { skip: !CHROME && 'sin Chrome' }, async () => {
   const enviados = [];
   let aprobado = false;
-  let llegoPropuesta = false; // la propuesta llega después de abrir el chat (lo que había antes ya se vio)
-  setTimeout(() => { llegoPropuesta = true; }, 2500);
+  // La propuesta llega después de que el chat abrió (lo que había antes de abrirlo ya está en su historial).
+  let llegoPropuesta = false;
   const app = new Hono();
   app.get('/chat', (c) => c.html(paginaChat({ marca: 'timewins.ai', url: 'https://websites.timewins.ai' }).replace('</body>', `${PRUEBA}</body>`)));
   app.get('/chat/v1/yo', (c) => c.json({}));
@@ -39,6 +39,7 @@ test('en Chrome: botones del publicador dentro del mensaje, el clic manda el bot
   app.get('/chat/v1/historial', (c) => c.json({ items: [{ de: 'ari', texto: 'Tu página ya está lista.' }], existe: true }));
   app.get('/chat/v1/avisos', (c) => {
     const desde = Number(c.req.query('desde') || 0);
+    if (desde >= 999999999999) { setTimeout(() => { llegoPropuesta = true; }, 500); return c.json({ avisos: [], ultimo: 0 }); }
     const todos = !llegoPropuesta ? [] : [
       { id: 1, evento: 'publicador', texto: '', media: [{ tipo: 'imagen', url: '/parrillada.jpg' }], mensaje_pub: 2 },
       { id: 2, evento: 'publicador', texto: '📍 Cuenta destino: Facebook La Trankera\n\nParrillada para 4 a 550', mensaje_pub: 3, botones: [{ texto: '✅ Publicar en Facebook La Trankera', id: 'aaaaaaaaaaaaaaaaaaaaaaaa' }, { texto: '✏️ Cambiar texto', id: 'bbbbbbbbbbbbbbbbbbbbbbbb' }, { texto: '❌ Rechazar', id: 'cccccccccccccccccccccccc' }] },
