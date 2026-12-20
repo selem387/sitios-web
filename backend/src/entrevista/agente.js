@@ -23,7 +23,7 @@ import { alElegir } from '../panel/rehacer.js';
 import { avisarEquipo } from './avisos.js';
 import { notaRequisitos, primerBloqueIncompleto, faltantes, unirNoTiene, noTieneDelHistorial, preguntaYaNegada, rellenarDelHistorial, omitidasDelHistorial, listoParaOpciones, notaAntesDeOpciones } from './requisitos.js';
 import { atenderExtraccion, asegurarResumen } from './redes_extraccion.js';
-import { dominioRespondido, quiereDominio, PREGUNTA_DOMINIO, mensajePago, pagoPendiente, atenderPostCierre } from './pago_pagina.js';
+import { dominioRespondido, quiereDominio, PREGUNTA_DOMINIO, atenderPostCierre } from './pago_pagina.js';
 import { reLigaPropuesta } from '../generador/opciones/letras.js';
 import { guiaFotosPorSeccion, etiquetarFotos, marcarPidiendo, pidiendoVigente } from '../generador/fotos_por_seccion.js';
 
@@ -805,16 +805,13 @@ export async function procesarMensaje(b) {
       brief.marca = { ...(brief.marca || {}), propuestas: { ...(brief.marca?.propuestas || {}), preguntando_final: true } };
     }
   }
-  // Cierre: tras la dirección, el enlace de pago para alojarla en su dominio y el aviso de que se arma la página.
+  // Cierre: tras la dirección se arma la página. Desde el 20-dic-2026 ya no se cobra: la página arranca gratis con su
+  // mes de publicaciones (pago_pagina.arrancarGratis, después de guardar el cierre).
+  let arrancarAlCerrar = false;
   if (t.completado) {
-    const cierre = 'Mientras tanto ya estoy armando tu página: en unos minutos te mando la liga para que la veas desde tu celular. Después me dices qué ajustar; los primeros cambios van incluidos.';
-    if (quiereDominio(brief)) {
-      brief.pago_pagina = pagoPendiente(e.id);
-      t.reply = `${mensajePago(e.id)}\n\n${cierre} En cuanto se refleje tu pago seguimos con tu dirección.`;
-    } else {
-      brief.pago_pagina = pagoPendiente(e.id);
-      t.reply = `${mensajePago(e.id, { conDominio: false })}\n\n${cierre}`;
-    }
+    const cierre = 'Ya estoy armando tu página: en unos minutos te mando la liga para que la veas desde tu celular. Después me dices qué ajustar.';
+    arrancarAlCerrar = true;
+    t.reply = `¡Listo! Tu página no tiene costo 🎉 ${cierre}`;
   }
 
   // Recién se conoce el giro: arranca la etapa de paleta y letra (pide el logo o manda las paletas) en lugar de la
@@ -936,6 +933,8 @@ export async function procesarMensaje(b) {
   const res = await responder(mensajes, 'nada');
   const final = await db.obtener(e.id);
   notificar(e, { evento: 'entrevista_completada', sesion_id: e.id, usuario_id, canal: e.canal, brief: briefFinal, memoria: final.memoria, assets: await db.assetsDe(e.id), metadata: e.metadata }).catch(() => {});
+  // Arranque gratis después de mandar el cierre, para que sus mensajes lleguen en orden.
+  if (arrancarAlCerrar) setTimeout(() => import('./pago_pagina.js').then((m) => m.arrancarGratis(e.id)).catch((err) => console.error('arranque gratis guion', err)), 1500).unref?.();
   return res;
 }
 

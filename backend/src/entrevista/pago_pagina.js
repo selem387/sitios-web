@@ -94,6 +94,38 @@ export async function confirmarPago(entrevistaId, { fuente = 'stripe', payment_i
   return { ok: true };
 }
 
+/**
+ * Arranque gratis (20-dic-2026, Sebastián por voz: "ya no se cobra por la página, y no se cobra por el primer mes de
+ * publicación"). Cuando el cliente queda conforme y dice su dirección, su página se publica sin costo y arranca su mes
+ * de publicación gratis (referidos.alPagar con fuente 'arranque_gratis'). Idempotente.
+ * - Si ya tiene dirección propia: se conecta (eso no nos cuesta).
+ * - Si quiere una nueva: su página queda en nuestra dirección y la nueva se busca y compra cuando contrata sus
+ *   publicaciones (suscripcion.dominioAlContratar), para no comprar direcciones de quien no sigue.
+ */
+export async function arrancarGratis(entrevistaId, { avisarFn = avisar, publicar = publicarSinDominio, iniciar = iniciarDominio, alPagar = null } = {}) {
+  const e = await db.obtener(entrevistaId);
+  if (!e) return { ok: false, error: 'no existe' };
+  if (pagoDe(e.brief)?.estado === 'pagado') return { ok: true, repetido: true };
+  await guardarPago(e.id, { estado: 'pagado', pagado: new Date().toISOString(), fuente: 'arranque_gratis', monto_centavos: 0 });
+  await db.evento(e.id, 'arranque_gratis', { dominio: e.brief?.tecnico || null });
+  const brief = (await db.obtener(e.id)).brief || {};
+  const t = brief.tecnico || {};
+  const propia = quiereDominio(brief) && t.tiene_dominio === true && dominioRespondido(brief);
+  const textos = ['¡Tu página va sin costo! 🎉'];
+  if (propia && !t.dominio_flujo) {
+    try { textos.push(...(await iniciar(e, brief)).textos); }
+    catch (err) { console.error('iniciarDominio arranque', err); textos.push('Ahora reviso lo de tu dirección y en unos minutos te escribo por aquí con los siguientes pasos.'); }
+  } else {
+    textos.push('La publico ahora y en un momento te mando aquí la liga de tu página y la de tu administrador.');
+    if (quiereDominio(brief) && t.tiene_dominio === false) textos.push('Mientras, queda en una dirección nuestra. Tu dirección propia te la regalamos en cuanto sigas con tus publicaciones después del mes gratis.');
+  }
+  await avisarFn(e.id, textos, { evento: 'arranque_gratis' });
+  if (!propia) await publicar(e.id).catch((err) => console.error('publicarSinDominio arranque', err));
+  const ap = alPagar || (await import('../referidos/index.js')).alPagar;
+  await ap(e.id).catch((err) => console.error('[referidos] alPagar arranque', e.id, err?.message || err));
+  return { ok: true };
+}
+
 // Precio de lista de la página en centavos de MXN (el Payment Link de Stripe cobra esto antes de cupones).
 const PRECIO_CENTAVOS = () => Math.round(Number(process.env.PAGO_PAGINA_MONTO_MXN || 1350) * 100);
 
@@ -134,7 +166,7 @@ export async function atenderPostCierre(e, texto) {
   const t = String(texto || '').trim();
   if (p?.estado === 'pendiente') {
     if (PAGUE.test(t)) return ['Gracias 🙌 En cuanto se refleje tu pago te aviso por aquí y seguimos con tu dirección.'];
-    if (LIGA.test(t)) return [mensajePago(e.id)];
+    // Desde el 20-dic-2026 la página arranca gratis: Ari le explica y la arranca (guardar_direccion), sin liga de pago.
     return null;
   }
   if (p?.estado !== 'pagado') return null;
@@ -142,6 +174,9 @@ export async function atenderPostCierre(e, texto) {
     const r = await atenderDominio(e, e.brief || {}, t);
     return r.textos?.length ? r.textos : null;
   }
-  if (quiereRetomar(e.brief, t)) return (await retomarDominio(e, e.brief || {})).textos;
+  if (quiereRetomar(e.brief, t)) {
+    if (p.fuente === 'arranque_gratis' && !e.brief?.suscripcion_publicacion) return ['Tu dirección propia va de regalo en cuanto contrates tus publicaciones después del mes gratis. Cuando lo hagas, la buscamos juntos por aquí.'];
+    return (await retomarDominio(e, e.brief || {})).textos;
+  }
   return null;
 }

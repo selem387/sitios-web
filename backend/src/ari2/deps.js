@@ -28,7 +28,22 @@ export async function depsReales() {
     fotosUtiles: requisitos.fotosUtiles,
     esperar: (ms) => new Promise((r) => setTimeout(r, ms)),
     // Cobro de la página (15-dic-2026): estado pendiente, mensaje con la liga y lo que sigue después del pago.
-    pago: { pendiente: pago.pagoPendiente, mensaje: pago.mensajePago, postCierre: pago.atenderPostCierre },
+    // Desde el 20-dic-2026 la página arranca gratis (arrancar); pendiente y mensaje quedan para quien ya tenía liga.
+    pago: { pendiente: pago.pagoPendiente, mensaje: pago.mensajePago, postCierre: pago.atenderPostCierre, arrancar: pago.arrancarGratis },
+    // Redes (20-dic-2026): ligas de Meta y TikTok otra vez, qué tiene conectado y su interés en YouTube y X.
+    redes: {
+      ligas: async (e) => {
+        const meta = await referidos.ligaMeta(e);
+        const tiktok = meta?.cliente_id ? await referidos.ligaTiktok(meta.cliente_id) : null;
+        return { meta, tiktok };
+      },
+      conexiones: async (e) => {
+        await referidos.migrar();
+        const v = (await db.q(`SELECT publicador_cliente_id FROM publicacion_vigencia WHERE entrevista_id=$1`, [e.id])).rows[0];
+        return v?.publicador_cliente_id ? referidos.conexionesDe(v.publicador_cliente_id) : null;
+      },
+      pasoMeta: referidos.pasoMeta,
+    },
     planes: { texto: async (e) => (await import('../referidos/suscripcion.js')).textoPlanes(await referidos.codigoDe(e)) },
     // Plan de referidos (15-dic-2026).
     referidos: {

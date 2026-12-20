@@ -109,7 +109,7 @@ export async function armarEstado(e, deps, { notaRedes = null } = {}) {
     falta_para_opciones: faltaParaOpciones(brief, assets, deps.fotosUtiles),
     // Plan de referidos y cobro (15-dic-2026).
     recomendacion: deps.referidos ? await deps.referidos.recomendacionDe(e.usuario_id).then((r) => (!r ? 'sin preguntar' : r.via === 'ninguno' ? 'nadie lo recomendó' : r.de ? `lo recomendó ${r.de}` : 'ya se preguntó')).catch(() => 'ya se preguntó') : 'ya se preguntó',
-    ...(est === 'elegida' ? { cobro: { estado: pago_pagina?.estado || 'falta_direccion', direccion: tecnico?.quiere_dominio === false ? 'sin dirección propia' : tecnico?.dominio || tecnico?.dominio_deseado || null } } : {}),
+    ...(est === 'elegida' ? { arranque: { estado: pago_pagina?.estado === 'pagado' ? (pago_pagina.fuente === 'arranque_gratis' ? 'arrancada_gratis' : 'pagada') : pago_pagina?.estado === 'pendiente' ? 'liga_de_pago_vieja' : 'falta_direccion', direccion: tecnico?.quiere_dominio === false ? 'sin dirección propia' : tecnico?.dominio || tecnico?.dominio_deseado || null, ...(brief.redes_interes ? { redes_interes: brief.redes_interes } : {}) } } : {}),
     // Secciones con fotos de su giro (12-dic-2026): qué tiene, qué ya mandó y cuál se le está pidiendo.
     ...(est === 'elegida' ? {} : { fotos_por_seccion: estadoFotosPorSeccion(brief) }),
   };
@@ -315,7 +315,7 @@ export async function procesarMensaje2(b, deps) {
     if (rx?.brief) e = { ...e, brief: rx.brief };
     notaRedes = rx?.nota || null;
   }
-  const ctx = { e, deps, clavesNuevas, botones: [], trabajos: [], vigilarRedes: false, anuncio: null, entrega: null, reenvio: null, cobro: null };
+  const ctx = { e, deps, clavesNuevas, botones: [], trabajos: [], vigilarRedes: false, anuncio: null, entrega: null, reenvio: null, cobro: null, arranque: false };
   // Redes ya leídas y todavía sin opciones: se preparan sin que nadie lo pida otra vez.
   if (e.brief?.redes_extraccion && !redesLeyendo(e.brief) && (await alTerminarRedes(e, deps, ctx.trabajos)) === 'lanzadas') ctx.e = (await db.obtener(e.id)) || ctx.e;
 
@@ -370,6 +370,8 @@ export async function procesarMensaje2(b, deps) {
   if (!r.error && ctx.cobro) respuestas = [...(/\/pg\//.test(reply) ? [] : respuestas), ...ctx.cobro.map(sinMarcas)];
   for (const t of respuestas) await db.insertarMensaje(e.id, { rol: 'agente', contenido: t });
   await db.evento(e.id, 'ari2_turno', { ms: Date.now() - t0, vueltas: r.vueltas, uso: r.uso, herramientas: acciones, revisado: rev.revisado }).catch(() => {});
+  // Arranque gratis (20-dic-2026): después del mensaje de Ari, para que lo del sistema llegue en orden.
+  if (!r.error && ctx.arranque && deps.pago?.arrancar) ctx.trabajos.push(Promise.resolve().then(() => deps.pago.arrancar(e.id)).catch((err) => console.error('[ari2] arranque', err)));
   if (ctx.vigilarRedes) ctx.trabajos.push(vigilarRedes(e.id, deps).catch((err) => console.error('[ari2] vigilar redes', err)));
 
   const fin = (await db.obtener(e.id)) || ctx.e;

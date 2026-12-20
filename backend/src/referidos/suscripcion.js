@@ -1,5 +1,7 @@
-// Suscripción mensual al publicador (15-dic-2026, Sebastián): al acabarse los meses gratis, el cliente sigue con
-// diario $890, 3 por semana $650 o 2 por semana $590 al mes.
+// Suscripción mensual al publicador (15-dic-2026, Sebastián): al acabarse los meses gratis, el cliente sigue con su plan.
+// Precios desde el 20-dic-2026: $10 por publicación (diario $600, 3 por semana $260, 2 por semana $180; PLANES).
+// Quien arrancó gratis (pago_pagina.fuente = 'arranque_gratis'): al contratar, quien lo recomendó gana su mes y, si pidió
+// una dirección nueva, empieza la búsqueda y compra de su dirección (va de regalo con sus publicaciones).
 // - Liga fija por cliente y plan: websites.timewins.ai/plan/<código de referido>/<plan>. Al abrirla se crea en ese
 //   momento una sesión de Stripe Checkout en modo suscripción (las sesiones vencen; la liga no).
 // - Si todavía le quedan meses gratis, la suscripción arranca con prueba hasta esa fecha: no se le cobra nada antes.
@@ -7,7 +9,7 @@
 //   customer.subscription.deleted → deja de estar suscrito (conserva los días gratis que le queden).
 import * as db from '../entrevista/db.js';
 import { config } from '../config.js';
-import { PLANES, SISTEMA, migrar, codigoValido } from './index.js';
+import { PLANES, SISTEMA, migrar, codigoValido, esArranqueGratis, acreditarReferidor } from './index.js';
 
 const PREFIJO = 'sus_';
 const BASE = () => (process.env.LIGAS_BASE || 'https://websites.timewins.ai').replace(/\/$/, '');
@@ -48,7 +50,7 @@ async function publicador(ruta, cuerpo, { fetchFn = fetch } = {}) {
 }
 
 /** Evento de Stripe de una suscripción de publicación. → resultado o null si no es nuestro. */
-export async function procesarEventoSuscripcion(ev, { avisar, fetchFn = fetch, q = db.q } = {}) {
+export async function procesarEventoSuscripcion(ev, { avisar, fetchFn = fetch, q = db.q, iniciarDominio = null } = {}) {
   const o = ev?.data?.object || {};
   const ref = String(o.client_reference_id || '');
   const id = esReferenciaSuscripcion(ref) ? ref.slice(PREFIJO.length) : (o.metadata?.tipo === 'publicacion' ? o.metadata?.entrevista_id : null);
@@ -64,7 +66,13 @@ export async function procesarEventoSuscripcion(ev, { avisar, fetchFn = fetch, q
              ON CONFLICT (entrevista_id) DO UPDATE SET plan=EXCLUDED.plan, aviso_previo=now(), actualizado=now()`, [e.id, r.cliente_id || null, plan]);
     await db.evento(e.id, 'suscripcion_publicacion', { plan, subscription: o.subscription || null }).catch(() => {});
     await avisar(e.id, [`¡Listo! ✅ Quedó tu plan de publicación ${PLANES[plan].nombre} ($${PLANES[plan].precio} al mes). Tus redes siguen publicando sin pausa.`], { evento: 'suscripcion_activada' }).catch(() => {});
-    return { ok: true, plan };
+    const res = { ok: true, plan };
+    await q(`UPDATE entrevistas SET brief = jsonb_set(brief, '{suscripcion_publicacion}', $2::jsonb) WHERE id=$1`, [e.id, JSON.stringify({ plan, desde: new Date().toISOString() })]).catch(() => {});
+    if (esArranqueGratis(e.brief)) {
+      res.referidor = await acreditarReferidor(e, { avisar, q, fetchFn }).catch((err) => { console.error('[suscripcion] referidor', err.message); return null; });
+      res.dominio = await dominioAlContratar(e, { avisar, iniciar: iniciarDominio }).catch((err) => { console.error('[suscripcion] dominio', err.message); return null; });
+    }
+    return res;
   }
   if (ev.type === 'customer.subscription.deleted') {
     const plan = esPlan(o.metadata?.plan) ? o.metadata.plan : 'diario';
@@ -73,6 +81,20 @@ export async function procesarEventoSuscripcion(ev, { avisar, fetchFn = fetch, q
     return { ok: true, cancelada: true };
   }
   return { ignorado: ev.type };
+}
+
+/**
+ * Arranque gratis con dirección nueva: la dirección (dominio) va de regalo con sus publicaciones, así que se busca y se
+ * compra cuando contrata (no antes: así no se compran direcciones de quien no sigue). Una sola vez.
+ */
+export async function dominioAlContratar(e, { avisar, iniciar } = {}) {
+  const b = e.brief || {};
+  const t = b.tecnico || {};
+  if (t.quiere_dominio === false || t.tiene_dominio !== false || !String(t.dominio_deseado || '').trim() || t.dominio_flujo) return { iniciado: false };
+  iniciar ||= (await import('../entrevista/dominio.js')).iniciarDominio;
+  const r = await iniciar(e, b);
+  if (r?.textos?.length) await avisar(e.id, ['Ahora vamos por tu dirección propia, que va de regalo con tus publicaciones.', ...r.textos], { evento: 'dominio_al_contratar' });
+  return { iniciado: true };
 }
 
 /** GET /plan/:codigo/:plan → sesión de Stripe nueva y redirección. GET /pago/suscripcion-lista → gracias. */
