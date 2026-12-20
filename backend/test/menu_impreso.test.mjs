@@ -46,7 +46,18 @@ test('precios: el número sale con signo de pesos; lo que ya trae texto se respe
   assert.equal(precioTexto(''), '');
 });
 
-test('van TODOS los platillos del panel; los de solo "Lo más pedido" al final con ese nombre', () => {
+test('solo "Lo más pedido": fuera fotos sueltas sin precio, repetidas o que ya están en la carta (La Trankera real)', () => {
+  const m = { v: 2, secciones: [{ seccion: 'TACOS', items: [{ nombre: 'Arrachera', precio: '145' }] }, { seccion: 'Solo en "Lo más pedido"', solo_destacados: true, items: [
+    { nombre: 'Tortas', precio: '' }, { nombre: 'Coca-Cola con lima y hielo', precio: '' }, { nombre: 'POSTRES Y CAFÉ', precio: '45' }, { nombre: 'POSTRES Y CAFÉ', precio: '45' },
+    { nombre: 'ARRACHERA', precio: '145' }, { nombre: 'Chimichurri', precio: '155' }] }] };
+  const s = seccionesMenu(m);
+  assert.deepEqual(s.map((x) => x.titulo), ['TACOS', SECCION_DESTACADOS]);
+  assert.deepEqual(s[1].items.map((i) => i.nombre), ['POSTRES Y CAFÉ', 'Chimichurri']);
+  const sinNada = seccionesMenu({ v: 2, secciones: [{ seccion: 'A', items: [{ nombre: 'x', precio: '1' }] }, { seccion: 'S', solo_destacados: true, items: [{ nombre: 'Tortas' }] }] });
+  assert.deepEqual(sinNada.map((x) => x.titulo), ['A'], 'sin platillos con precio no sale la sección');
+});
+
+test('van TODOS los platillos de la carta; los de solo "Lo más pedido" con precio al final con ese nombre', () => {
   const s = seccionesMenu(menuTrankera(0));
   const total = Object.values(SECS).reduce((a, x) => a + x.length, 0) + 1;
   assert.equal(nItems(s), total);
