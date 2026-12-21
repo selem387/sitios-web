@@ -63,7 +63,7 @@ export const RECORDATORIO_PRECIO_ACTIVO = false;
 export function textoRecordatorio(n) {
   return n.pago_estado === 'liga_enviada'
     ? 'Solo para recordarte: tu página con tu dominio va de regalo y tu liga para activar tus publicaciones está aquí arriba ☝️ ¿Te ayudo con algo para dejarla lista?'
-    : 'Solo para recordarte: tu página con tu dominio va de regalo; solo pagas tus publicaciones. Si quieres, te busco tu dominio y te mando la liga. ¿Seguimos?';
+    : 'Solo para recordarte: tu página con tu dominio va de regalo y el primer mes de publicaciones también es gratis. Si quieres, te busco tu dominio y te mando la liga. ¿Seguimos?';
 }
 
 /** Aparta el envío (único por negocio y paso) antes de mandarlo, para que dos pasadas no lo manden doble. */

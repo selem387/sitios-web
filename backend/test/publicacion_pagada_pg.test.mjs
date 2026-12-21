@@ -234,6 +234,41 @@ test('al confirmarse el pago se compra el dominio y se publica la propuesta eleg
       for (const d of ['prueba.online', 'gratis.online', 'viejo.online']) assert.equal(registros.includes(d), false, d);
     });
 
+    await t.test('primer mes gratis (21-dic-2026), como lo vive el prospecto: Ari manda la liga con hoy $0 y la fecha del primer cobro, deja su tarjeta, se compra su dominio, se publica y la bienvenida dice cuándo se le cobra', async () => {
+      const n = await alta({ dominio: 'mesgratis.online', elegida: 2 });
+      let sesion;
+      const crearSesion = async (c) => { sesion = c; return { id: 'cs_mg', url: 'https://checkout.stripe.test/mg' }; };
+      // Lo que Ari ve y dice antes de mandar la liga.
+      const planes = await tool(n)('planes_publicaciones', {});
+      assert.match(planes.cobro, /^el primer mes es gratis; si activa hoy, el primer cobro es el /);
+      const r = await tool(n, { crearSesion })('mandar_pago', { frecuencia: 'diario' });
+      assert.equal(r.ok, true); assert.equal(r.hoy, '$0'); assert.equal(r.al_mes, '$600');
+      assert.match(r.nota, /hoy no se le cobra nada\. El primer cobro \(\$600\) es el /);
+      assert.equal(sesion.subscription_data.trial_period_days, 30);
+      assert.equal(sesion.metadata.mes_gratis, '1');
+      // Stripe: con prueba, la sesión termina sin cobro (no_payment_required, $0) y con la marca del mes gratis.
+      await pago(n, { payment_status: 'no_payment_required', amount_total: 0, subscription: 'sub_mg', metadata: sesion.metadata });
+      await espera(async () => (await compras(n))[0]?.estado === 'conectando');
+      await P.avanzar(n.id); await P.avanzar(n.id); await C.cronCompras();
+      assert.equal(await estado(n), 'publicada');
+      assert.deepEqual(registros.filter((d) => d === 'mesgratis.online'), ['mesgratis.online']);
+      const ya = await pdb.porId(n.id);
+      assert.equal(ya.pago_estado, 'pagado'); assert.equal(ya.suscripcion_id, 'sub_mg');
+      assert.equal(Math.round((new Date(ya.mes_gratis_hasta) - Date.now()) / 86400e3), 30);
+      const aviso = avisos.find(([id]) => id === n.id)[1];
+      assert.match(aviso, /ACTIVÓ SU MES GRATIS \(dejó su tarjeta; hoy \$0, primer cobro de \$600 el /);
+      assert.doesNotMatch(aviso, /PAGÓ: \$0/);
+      // Bienvenida (interruptor encendido en esta base) o gracias: nunca "Recibimos tu pago".
+      const dicho = whats.filter((w) => w.a === '+52999000000' + String(n.folio).replace('pag', '')).map((w) => w.texto).join('\n');
+      assert.doesNotMatch(dicho, /Recibimos tu pago/);
+      assert.match(dicho, /quedó activado tu mes gratis[\s\S]*Hoy no se te cobró nada; tu primer cobro \(\$600\) es el /);
+      // Ari ya cliente: sabe la fecha del primer cobro; y al volver tras una baja ya no hay mes gratis.
+      await pdb.actualizar(n.id, { pago_estado: 'baja' });
+      const otra = await tool(await pdb.porId(n.id), { crearSesion })('mandar_pago', { frecuencia: 'tres' });
+      assert.equal(otra.ok, true); assert.equal(sesion.subscription_data.trial_period_days, undefined);
+      assert.match(otra.nota, /Ya usó su mes gratis: se cobra hoy/);
+    });
+
     await t.test('Ari: sin propuesta elegida no manda la liga de pago, y un dominio sin buscar se revisa antes de guardarlo', async () => {
       const n = await alta({ dominio: null });
       const crearSesion = async () => ({ id: 'cs', url: 'https://pago' });

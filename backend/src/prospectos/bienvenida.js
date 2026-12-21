@@ -84,7 +84,7 @@ export async function ligaRedes(n, { q = pdb.q, fetchFn = fetch, whatsapp = null
 }
 
 /** Mensaje de bienvenida (de tú, como Ari). */
-export function textoBienvenida(n, { liga = null, frecuencia = null, propuestaLiga = null, modo = 'oauth', numero = null } = {}) {
+export function textoBienvenida(n, { liga = null, frecuencia = null, propuestaLiga = null, modo = 'oauth', numero = null, mesGratis = null } = {}) {
   const pasos = [];
   pasos.push(n.opcion_elegida
     ? `1. Dejamos publicada tu página (la propuesta ${numero || n.opcion_elegida})${n.dominio_elegido ? ` en ${n.dominio_elegido}. En cuanto esté arriba te mando la liga.` : '. ¿Qué nombre quieres para tu dirección en internet? Dime una idea y busco las que están libres.'}`
@@ -95,7 +95,11 @@ export function textoBienvenida(n, { liga = null, frecuencia = null, propuestaLi
       : `2. Tus publicaciones${frecuencia ? ` (${frecuencia.toLowerCase()})` : ''} arrancan en cuanto conectes tu Facebook y tu Instagram aquí: ${liga}\nEntras con tu Facebook, aceptas los permisos y eliges la página de tu negocio. Es un solo paso.`)
     : `2. Tus publicaciones${frecuencia ? ` (${frecuencia.toLowerCase()})` : ''} arrancan en cuanto conectes tu Facebook y tu Instagram. En un momento te mando la liga para hacerlo.`);
   pasos.push('3. ¿No tienes página de Facebook o cuenta de Instagram de negocio? Contéstame "no tengo" y te ayudo a crearlas paso a paso.');
-  return `¡Recibimos tu pago! ✅ Muchas gracias por confiar en Intiviso.\n\nEsto sigue:\n${pasos.join('\n')}\n\nCualquier duda, aquí estoy.`;
+  // Mes gratis (21-dic-2026): no hubo cobro; se le dice cuándo llega el primero.
+  const inicio = mesGratis
+    ? `¡Listo, quedó activado tu mes gratis! ✅ Muchas gracias por confiar en Intiviso. Hoy no se te cobró nada; tu primer cobro${mesGratis.mensual ? ` ($${Number(mesGratis.mensual).toLocaleString('es-MX')})` : ''} es el ${new Date(mesGratis.hasta).toLocaleDateString('es-MX', { timeZone: 'America/Merida', weekday: 'long', day: 'numeric', month: 'long' })}, y cancelas cuando quieras.`
+    : '¡Recibimos tu pago! ✅ Muchas gracias por confiar en Intiviso.';
+  return `${inicio}\n\nEsto sigue:\n${pasos.join('\n')}\n\nCualquier duda, aquí estoy.`;
 }
 
 /** Texto cuando ya conectó sus redes. */
@@ -109,7 +113,7 @@ export function textoConectadas(cuentas, nuevas) {
 }
 
 /** Al pagar. Nunca lanza: el pago ya quedó registrado. → { liga, bienvenida } */
-export async function despuesDelPago(n, { avisar, enviar, encendida, q = pdb.q, fetchFn = fetch, frecuencia = null, propuestaLiga = null, numero = null } = {}) {
+export async function despuesDelPago(n, { avisar, enviar, encendida, q = pdb.q, fetchFn = fetch, frecuencia = null, propuestaLiga = null, numero = null, mesGratis = null } = {}) {
   let liga = null, modo = 'oauth';
   try {
     // Sin pasar su WhatsApp al publicador: así el publicador no le escribe por su cuenta.
@@ -120,7 +124,7 @@ export async function despuesDelPago(n, { avisar, enviar, encendida, q = pdb.q, 
   let bienvenida = false;
   if (encendida) {
     try {
-      await enviar(n, textoBienvenida(n, { liga, frecuencia, propuestaLiga, modo, numero }));
+      await enviar(n, textoBienvenida(n, { liga, frecuencia, propuestaLiga, modo, numero, mesGratis }));
       await q(`UPDATE prospeccion.negocios SET bienvenida_en=now() WHERE id=$1`, [n.id]).catch(() => {});
       bienvenida = true;
     } catch (err) { console.error('[bienvenida] mensaje', n.folio, err.message); }

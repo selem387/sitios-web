@@ -94,6 +94,12 @@ test('bienvenida: con liga explica los pasos y que sus publicaciones arrancan al
   assert.doesNotMatch(t, /gratis/);
   assert.match(t, /https:\/\/publicador\.test\/x/);
   assert.match(t, /no tengo/);
+  // Con mes gratis: no dice "Recibimos tu pago"; dice que hoy no se cobró nada y la fecha y el monto del primer cobro.
+  const g = bien.textoBienvenida({ nombre: 'Tacos', opcion_elegida: 2, dominio_elegido: 'tacosdonpepe.com' }, { liga: 'https://publicador.test/x', frecuencia: 'Todos los días', mesGratis: { hasta: new Date('2027-01-20T18:00:00Z'), mensual: 600 } });
+  assert.doesNotMatch(g, /Recibimos tu pago/);
+  assert.match(g, /quedó activado tu mes gratis/);
+  assert.match(g, /Hoy no se te cobró nada; tu primer cobro \(\$600\) es el miércoles, 20 de enero/);
+  assert.match(g, /tacosdonpepe\.com/);
 });
 
 test('después del pago con bienvenida apagada no le escribe al cliente pero sí avisa con la liga', async () => {

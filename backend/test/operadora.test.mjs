@@ -92,7 +92,18 @@ test('oferta: $10 por publicación por red, 2 redes (Facebook e Instagram), tres
 
 test('el guion de Ari: sin precio de página ni urgencia; lo de conectar redes queda en la parte de cliente que ya pagó', async () => {
   const { SISTEMA_VENDEDORA: S } = await import('../src/prospectos/vendedora.js');
-  assert.doesNotMatch(S, /1,290|2,190|11 de la noche|mes gratis/);
+  assert.doesNotMatch(S, /1,290|2,190|11 de la noche/);
+  // 21-dic-2026: primer mes de publicaciones gratis, dicho al terminar de elegir y ajustar su página (paso 4), no antes.
+  assert.match(S, /GRATIS el primer mes \(30 días\)/);
+  assert.match(S, /hoy no se le cobra nada/);
+  assert.match(S, /ESTADO\.primer_cobro_si_activa_hoy/);
+  assert.match(S, /si cancela antes de esa fecha no paga nada/);
+  const paso4 = S.indexOf('4. Cuando ya eligió y ajustó su página');
+  assert.ok(paso4 > S.indexOf('2. Pregúntale qué le cambiaría'), 'el mes gratis va después de elegir y ajustar');
+  assert.match(S.slice(paso4, paso4 + 400), /primer mes de publicaciones en sus redes también es gratis/);
+  assert.match(S, /antes no hables del mes gratis/);
+  assert.match(S, /su mes gratis ya lo usó: se cobra desde hoy/);
+  assert.doesNotMatch(S, /cobradas por mes desde el primer mes|se cobra por mes desde hoy/);
   assert.match(S, /DE REGALO/);
   assert.match(S, /\$600 al mes/); assert.match(S, /\$260 al mes/); assert.match(S, /\$180 al mes/);
   assert.match(S, /Facebook e Instagram/);
@@ -103,7 +114,7 @@ test('el guion de Ari: sin precio de página ni urgencia; lo de conectar redes q
   assert.ok(pagado < redes && redes < baja, 'liga_redes va en la parte de "pagado", antes de "baja"');
 });
 
-test('la liga de pago cobra solo las publicaciones, al mes desde hoy (sin mes gratis), en pesos; la página va de regalo', async () => {
+test('la liga de pago cobra solo las publicaciones, en pesos, con el primer mes gratis (30 días de prueba); la página va de regalo', async () => {
   let cuerpo;
   const p = await crearPago({ id: 7, folio: 'ab12cd', nombre: 'La Trankera', dominio_elegido: 'latrankera.online' }, 'diario',
     { crear: async (c) => { cuerpo = c; return { url: 'https://checkout.stripe.com/x', id: 'cs_1' }; } });
@@ -115,7 +126,13 @@ test('la liga de pago cobra solo las publicaciones, al mes desde hoy (sin mes gr
   assert.deepEqual(cuerpo.line_items[0].price_data.recurring, { interval: 'month' });
   assert.equal(cuerpo.line_items[0].price_data.unit_amount, 60000);
   assert.equal(cuerpo.line_items[0].price_data.currency, 'mxn');
-  assert.equal(cuerpo.subscription_data.trial_period_days, undefined);
+  // Primer mes gratis: prueba de 30 días con su tarjeta; hoy no se cobra nada.
+  assert.equal(cuerpo.subscription_data.trial_period_days, 30);
+  assert.equal(cuerpo.payment_method_collection, 'always');
+  assert.equal(cuerpo.subscription_data.metadata.mes_gratis, '1');
+  assert.match(cuerpo.line_items[0].price_data.product_data.description, /^Primer mes gratis: hoy no se cobra nada/);
+  assert.equal(p.mes_gratis, true);
+  assert.equal(Math.round((p.primer_cobro - Date.now()) / 86400e3), 30);
   assert.equal(cuerpo.subscription_data.metadata.oferta, 'pagina_gratis');
   assert.equal(cuerpo.subscription_data.metadata.negocio_id, '7');
   assert.match(JSON.stringify(cuerpo.line_items[0].price_data.product_data), /regalo/i);
@@ -132,6 +149,20 @@ test('la liga de pago cobra solo las publicaciones, al mes desde hoy (sin mes gr
   assert.match(c2.line_items[0].price_data.product_data.description, /una red/);
   assert.equal(OF.mensualDe('tres', 2), 260);
   assert.equal(OF.mensualDe('tres', 99), 260, 'más de 2 redes: se queda en 2');
+  // Vuelve después de una baja (ya tuvo su mes gratis): se cobra desde hoy, sin prueba.
+  let c3, llave;
+  const vuelve = await crearPago({ id: 7, folio: 'ab12cd', nombre: 'X', pago_estado: 'baja', suscripcion_id: 'sub_1' }, 'tres', { crear: async (c, k) => { c3 = c; llave = k; return {}; } });
+  assert.equal(vuelve.mes_gratis, false);
+  assert.equal(c3.subscription_data.trial_period_days, undefined);
+  assert.equal(c3.subscription_data.metadata.mes_gratis, '0');
+  assert.doesNotMatch(c3.line_items[0].price_data.product_data.description, /gratis/);
+  assert.doesNotMatch(llave, /g30/);
+  // La llave de la sesión con mes gratis es distinta a la de antes (Stripe no devuelve una sesión vieja sin prueba).
+  let llave2; await crearPago({ id: 7, folio: 'ab12cd', nombre: 'X' }, 'tres', { crear: async (c, k) => { llave2 = k; return {}; } });
+  assert.match(llave2, /-g30$/);
+  assert.equal(OF.tocaMesGratis({}), true);
+  assert.equal(OF.tocaMesGratis({ pago_estado: 'baja' }), false);
+  assert.equal(OF.tocaMesGratis({ suscripcion_id: 'sub_9' }), false);
 });
 
 test('mensaje entrante de YCloud (directo o reenviado por n8n) y plantilla con sus 3 variables', () => {
