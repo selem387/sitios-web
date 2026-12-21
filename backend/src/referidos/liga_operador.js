@@ -55,7 +55,8 @@ export async function ligaTrankera({ q = db.q, fetchFn = fetch, log = console.lo
   const e = await obtener(sv.entrevista_id);
   if (!e) { log('[redes trankera] sin entrevista'); return { listo: true }; }
   const meta = await ligaMeta(e, { fetchFn, q });
-  if (!esCompartible(meta)) { log('[redes trankera] el publicador todavía no da la liga que dura días; se reintenta'); return { listo: false }; }
+  // v2 (21-dic-2026): la liga /conectar/ del publicador, que abre el botón de Facebook de Publicador TimeWins.
+  if (!/\/conectar\/[A-Za-z0-9_-]{10,}$/.test(meta?.url || '')) { log('[redes trankera] el publicador todavía no da la liga /conectar; se reintenta'); return { listo: false }; }
   const propia = sv.publicador?.cliente_id;
   log(`[redes trankera] liga ${meta.url} modo ${meta.modo} cliente ${meta.cliente_id}${propia && propia !== meta.cliente_id ? ` OJO: el sitio tiene otra cuenta del publicador (${propia})` : ''} | llaves del sitio en el publicador: ${Object.keys(sv.publicador || {}).join(',') || 'ninguna'}`);
   return { listo: true, url: meta.url };
@@ -66,7 +67,7 @@ export function iniciarLigaTrankera({ unaVez }) {
   const correr = async () => {
     if (hecho) return;
     try {
-      await unaVez('liga_redes_trankera_v1', async () => {
+      await unaVez('liga_redes_trankera_v2', async () => {
         const r = await ligaTrankera();
         if (!r.listo) throw new Error('reintentar');
         return r;
