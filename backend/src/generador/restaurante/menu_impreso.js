@@ -203,7 +203,7 @@ function e(s){return String(s==null?'':s).replace(/[&<>"']/g,c=>({'&':'&amp;','<
 function pagina(secs,i,n,D){
   const cab=i===0?(D.logo?'<img src="'+e(D.logo)+'" alt="">':'<div class="nombre">'+e(D.nombre)+'</div>')+'<h1>Menú</h1><div class="raya"></div>'
     :'<div class="sigue">'+e(D.nombre)+' · Menú</div><div class="raya"></div>';
-  const cuerpo=secs.map(s=>'<section class="sec'+(s.items.length<=12?' corta':'')+'"><h2>'+e(s.titulo)+(s.cont?' <small>(continúa)</small>':'')+'</h2>'+s.items.map(it=>{const ft=D.fotos&&it.foto;const pr=it.precio?'<span class="p">'+e(it.precio)+'</span>':'';const tx='<div class="fila"><span class="n">'+e(it.nombre)+'</span>'+(it.descripcion?'':pr)+'</div>'+(it.descripcion?'<div class="d"><span class="t">'+e(it.descripcion)+'</span>'+pr+'</div>':'');return '<div class="it'+(ft?' cf':'')+'">'+(ft?'<img class="ft" src="'+e(it.foto)+'" alt="">':'')+(ft?'<div class="tx">'+tx+'</div>':tx)+'</div>'}).join('')+'</section>').join('');
+  const cuerpo=secs.map(s=>'<section class="sec'+(s.items.length<=12?' corta':'')+'"><h2>'+e(s.titulo)+(s.cont?' <small>(continúa)</small>':'')+'</h2>'+s.items.map(it=>{const ft=it.foto&&(D.fotos===2||(D.fotos===1&&it.pf));const pr=it.precio?'<span class="p">'+e(it.precio)+'</span>':'';const tx='<div class="fila"><span class="n">'+e(it.nombre)+'</span>'+(it.descripcion?'':pr)+'</div>'+(it.descripcion?'<div class="d"><span class="t">'+e(it.descripcion)+'</span>'+pr+'</div>':'');return '<div class="it'+(ft?' cf':'')+'">'+(ft?'<img class="ft" src="'+e(it.foto)+'" alt="">':'')+(ft?'<div class="tx">'+tx+'</div>':tx)+'</div>'}).join('')+'</section>').join('');
   const pie='<div class="pie"><div><div class="dom">'+e(D.dominio||'')+'</div>'+(n>1?'<div class="num">Página '+(i+1)+' de '+n+'</div>':'')+'</div>'+(D.qr?'<div class="qr"><span>Escanea para ver<br>el menú en tu celular</span><img src="'+D.qr+'" alt=""></div>':'')+'</div>';
   return '<div class="pag"><div class="marco"></div><div class="cab">'+cab+'</div><div class="cuerpo">'+cuerpo+'</div>'+pie+'</div>';
 }
@@ -223,14 +223,17 @@ async function armar(){
   const fotos=D.secciones.flatMap(s=>s.items).filter(i=>i.foto).map(i=>i.foto);
   await Promise.race([Promise.all(fotos.map(u=>new Promise(z=>{const im=new Image();im.onload=im.onerror=z;im.src=u}))),new Promise(z=>setTimeout(z,15000))]);
   let n,f=null;
-  // Primero con las fotos de los platillos; si así no cabe en 2 hojas, sin fotos (para que siga en 1 o 2 hojas).
-  for(const conFotos of (fotos.length?[true,false]:[false])){
-    D.fotos=conFotos;n=1;cont.innerHTML=pagina(D.secciones.map(s=>({titulo:s.titulo,items:s.items})),0,1,D);
+  // Primero con todas las fotos; si así no cabe en 2 hojas, solo las de las promociones (21-dic-2026: antes se iban todas
+  // y La Trankera perdió las fotos de sus promociones al ponerle foto a 12 platillos); si tampoco, sin fotos.
+  const items=D.secciones.flatMap(s=>s.items).filter(i=>i.foto),conPf=items.some(i=>i.pf),sinPf=items.some(i=>!i.pf);
+  const niveles=!items.length?[0]:conPf&&sinPf?[2,1,0]:[2,0];
+  for(const nivel of niveles){const conFotos=nivel>0;
+    D.fotos=nivel;n=1;cont.innerHTML=pagina(D.secciones.map(s=>({titulo:s.titulo,items:s.items})),0,1,D);
     f=ajustar(${MIN_UNA});
     while(f==null&&n<8){n++;const grupos=REPARTIR(D.secciones,n);n=grupos.length>=n?n:grupos.length;cont.innerHTML=grupos.map((g,i)=>pagina(g,i,grupos.length,D)).join('');f=ajustar(${MIN_VARIAS});if(grupos.length<n)break}
     if(f!=null&&(n<=2||!conFotos))break;
   }
-  document.body.dataset.fotos=D.fotos?'1':'0';
+  document.body.dataset.fotos=String(D.fotos);
   if(f==null){document.documentElement.style.setProperty('--f','${MIN_VARIAS}px');document.body.dataset.excedido='1'}
   document.body.dataset.paginas=String(document.querySelectorAll('.pag').length);document.body.dataset.letra=String(f||${MIN_VARIAS});
   document.body.dataset.listo='1';
@@ -244,7 +247,9 @@ window.addEventListener('load',()=>{armar().catch(x=>{document.body.dataset.erro
  */
 export function htmlMenuImpreso({ secciones, nombre = '', logo = null, sitioHtml = '', baseUrl = '', dominio = '', qr = null }) {
   const { links, caras } = letrasDelSitio(sitioHtml);
-  const datos = { secciones, nombre, logo, dominio, qr };
+  // pf: foto prioritaria (las promociones), la última que se quita si no cabe.
+  const secs = (secciones || []).map((s) => (s.titulo === 'Promociones' || esSeccionPromo(s.titulo) ? { ...s, items: s.items.map((i) => ({ ...i, pf: true })) } : s));
+  const datos = { secciones: secs, nombre, logo, dominio, qr };
   const js = JS.replace('__REPARTIR__', repartir.toString());
   return `<!doctype html><html lang="es"><head><meta charset="utf-8">${baseUrl ? `<base href="${esc(baseUrl)}">` : ''}
 ${links.map((l) => `<link rel="stylesheet" href="${esc(l)}">`).join('')}

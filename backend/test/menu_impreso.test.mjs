@@ -231,3 +231,34 @@ test('menú impreso (20-dic-2026): promociones primero, foto de cada platillo si
   assert.doesNotMatch(h, /dotted/, 'sin líneas de puntos');
   assert.match(h, /class="ft"/, 'el render pone la foto de cada platillo');
 });
+
+// 21-dic-2026 (La Trankera real): al ponerle foto a 12 platillos ya no cabían todas en 2 hojas y la imagen se quedó sin
+// ninguna foto, ni las de las promociones. Ahora: todas → solo las de las promociones → ninguna.
+test('en Chrome: si no caben todas las fotos en 2 hojas, se quedan las de las promociones', { skip: !CHROME && 'sin Chrome' }, async () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'menu-fotos-'));
+  const px = 'data:image/png;base64,' + (await sharp({ create: { width: 40, height: 40, channels: 3, background: '#c0392b' } }).png().toBuffer()).toString('base64');
+  const armar = (extra, todas) => {
+    const secs = seccionesMenu(menuTrankera(extra)).map((s) => ({ ...s, items: s.items.map((i, k) => ({ ...i, foto: todas || k === 0 ? px : null })) }));
+    return [{ titulo: 'Promociones', items: [{ nombre: 'Empanadas Argentinas', precio: '135', descripcion: 'Caseras y hechas a mano.', foto: px }, { nombre: 'Parrillada para 2 personas', precio: '550', descripcion: 'Con rib eye, arrachera y chorizo argentino.', foto: px }] }, { titulo: 'Combo estrella', items: [{ nombre: 'Choripán + Papas + Empanada + Agua Fresca', precio: '199', descripcion: '', foto: px }] }, ...secs];
+  };
+  const render = (secs, nombre) => {
+    const f = path.join(dir, nombre);
+    fs.writeFileSync(f, htmlMenuImpreso({ secciones: secs, nombre: 'La Trankera', sitioHtml: sitioTrankera(), baseUrl: 'https://latrankera.com.mx/', dominio: 'latrankera.com.mx' }));
+    const dom = execFileSync(CHROME, ['--headless=new', '--no-sandbox', '--disable-gpu', '--window-size=850,1100', '--virtual-time-budget=20000', '--dump-dom', `file://${f}`], { encoding: 'utf8', timeout: 90000, stdio: ['ignore', 'pipe', 'ignore'] });
+    const body = dom.match(/<body([^>]*)>/)[1];
+    assert.match(body, /data-listo="1"/);
+    assert.ok(!/data-error/.test(body), body);
+    return { body, fotos: body.match(/data-fotos="(\d)"/)[1], paginas: Number(body.match(/data-paginas="(\d+)"/)[1]), imgs: (dom.match(/<img class="ft" src="data:/g) || []).length, dom };
+  };
+  // Pocas fotos: caben todas.
+  const pocas = render(armar(0, false), 'pocas.html');
+  assert.equal(pocas.fotos, '2');
+  assert.ok(pocas.imgs >= 3 + 3, `todas las fotos (${pocas.imgs})`);
+  // Foto en cada platillo de un menú largo: no caben todas; quedan las 3 de promociones y combo, en 2 hojas a lo más.
+  const muchas = render(armar(3, true), 'muchas.html');
+  assert.equal(muchas.fotos, '1', muchas.body);
+  assert.equal(muchas.imgs, 3);
+  assert.ok(muchas.paginas <= 2, `hojas: ${muchas.paginas}`);
+  assert.ok(!/data-excedido/.test(muchas.body));
+  for (const n of ['Empanadas Argentinas', 'Parrillada para 2 personas', 'Bebida especial 3-10']) assert.ok(muchas.dom.includes(n), `falta ${n}`);
+});
