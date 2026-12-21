@@ -154,7 +154,7 @@ registerIntegrationRoutes(app, ctx);
 // Plan de referidos (15-dic-2026): GET /r/<código> y barrido de meses de publicación. Antes de las rutas de sitios.
 { const R = await import('./referidos/index.js'); R.rutasReferidos(app); if (process.env.NODE_ENV !== 'test') R.iniciarBarrido(); }
 // Fotos de cada platillo de La Trankera (21-dic-2026): primero el diagnóstico en el registro (panel/fotos_platillos.js).
-if (process.env.NODE_ENV !== 'test') setTimeout(() => import('./panel/fotos_platillos.js').then((m) => m.diagnosticoTrankeraUnaVez()).catch((err) => console.error('[fotos platillos]', err.message)), 60000).unref?.();
+if (process.env.NODE_ENV !== 'test') setTimeout(() => import('./panel/fotos_platillos.js').then((m) => m.diagnosticoTrankeraUnaVez().then(() => m.diagnosticoChatTrankeraUnaVez())).catch((err) => console.error('[fotos platillos]', err.message)), 60000).unref?.();
 registerHostedRoutes(app, ctx, resolveTenant);
 registerAdminRoutes(app, wrap);
 registerEntrevistaRoutes(app, wrap);

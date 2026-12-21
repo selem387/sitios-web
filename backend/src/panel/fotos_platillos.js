@@ -87,3 +87,32 @@ export async function diagnosticoTrankeraUnaVez() {
     return d;
   });
 }
+
+/**
+ * Antes de mandarle a La Trankera la oferta nueva (página sin cobro, mes de publicaciones gratis), cómo está su chat:
+ * últimos mensajes, pago de la página, plan de publicación, avisos sin entregar y cambios pendientes. Solo lee.
+ */
+export async function diagnosticoChatTrankeraUnaVez() {
+  return unaVez('diag_chat_trankera_v1', async () => {
+    const sv = (await db.q(`SELECT * FROM sitios_vivos WHERE dominio='latrankera.com.mx'`)).rows[0];
+    if (!sv) return null;
+    const e = await db.obtener(sv.entrevista_id);
+    const L = (x) => console.log(`[chat trankera] ${x}`);
+    L(`entrevista ${e.id} usuario ${e.usuario_id} canal ${e.canal} estado ${e.estado} actualizado ${new Date(e.actualizado).toISOString()} callback ${e.callback_url ? 'sí' : 'no'} prospecto ${e.metadata?.prospecto ? 'sí' : 'no'}`);
+    L(`pago_pagina ${JSON.stringify(e.brief?.pago_pagina || null)}`);
+    L(`suscripcion_publicacion ${JSON.stringify(e.brief?.suscripcion_publicacion || null)} tecnico ${JSON.stringify({ dominio: e.brief?.tecnico?.dominio || null, quiere_dominio: e.brief?.tecnico?.quiere_dominio ?? null })}`);
+    const v = (await db.q(`SELECT * FROM publicacion_vigencia WHERE entrevista_id=$1`, [e.id]).catch(() => ({ rows: [] }))).rows[0];
+    L(`publicacion_vigencia ${JSON.stringify(v || null)}`);
+    const ch = (await db.q(`SELECT chat_id, creado FROM publicador_chats WHERE entrevista_id=$1`, [e.id]).catch(() => ({ rows: [] }))).rows[0];
+    L(`publicador_chat ${JSON.stringify(ch || null)}`);
+    const ev = (await db.q(`SELECT tipo, creado, left(datos::text, 160) AS d FROM eventos WHERE entrevista_id=$1 AND (tipo ~ 'pago|cobro|referid|redes|arranque|suscrip|publicador|dominio') ORDER BY id DESC LIMIT 25`, [e.id]).catch(() => ({ rows: [] }))).rows;
+    for (const x of ev.reverse()) L(`evento ${new Date(x.creado).toISOString()} ${x.tipo} ${x.d}`);
+    const av = (await db.q(`SELECT id, creado, entregado, evento, left(texto, 160) AS t FROM avisos WHERE entrevista_id=$1 ORDER BY id DESC LIMIT 10`, [e.id])).rows;
+    for (const x of av.reverse()) L(`aviso ${x.id} ${new Date(x.creado).toISOString()} ${x.entregado ? 'entregado' : 'SIN ENTREGAR'} ${x.evento} | ${String(x.t).replace(/\n/g, ' / ')}`);
+    const cs = (await db.q(`SELECT id, estado, creado, left(pedidos::text, 200) AS p FROM cambios_sitio WHERE entrevista_id=$1 ORDER BY id DESC LIMIT 5`, [e.id]).catch(() => ({ rows: [] }))).rows;
+    for (const x of cs.reverse()) L(`cambio ${x.id} ${x.estado} ${new Date(x.creado).toISOString()} ${x.p}`);
+    const ms = (await db.q(`SELECT rol, tipo, creado, left(coalesce(transcripcion, contenido), 300) AS t FROM mensajes WHERE entrevista_id=$1 ORDER BY id DESC LIMIT 30`, [e.id])).rows;
+    for (const x of ms.reverse()) L(`msg ${new Date(x.creado).toISOString()} ${x.rol}/${x.tipo} | ${String(x.t || '').replace(/\n/g, ' / ')}`);
+    return true;
+  });
+}
