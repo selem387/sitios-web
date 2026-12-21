@@ -50,7 +50,7 @@ const json = (c, data, status = 200) => c.json(data, status, { 'cache-control': 
 const err = (c, e) => { const s = e.status || (e instanceof HttpError ? e.status : 400); if (s >= 500) console.error('[panel]', e); return json(c, { error: e.message || 'Error' }, s); };
 
 /** Fotos que puede llevar un platillo o producto: las del negocio y los recortes de su menú o flyers (sin repetir). */
-function fotosElegibles(mat) {
+export function fotosElegibles(mat) {
   const vistas = new Set(), out = [];
   const add = (f, recorte = false) => {
     if (!f?.url || vistas.has(f.url) || f.captura || f.tipo === 'logo') return;
