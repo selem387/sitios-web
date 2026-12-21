@@ -191,7 +191,7 @@ export async function entregarMenuRestaurante(e, sv, { primera = false, imagen }
  */
 // Versión del formato de la imagen del menú. Al subirla, el cron rehace en silencio las imágenes de formato anterior
 // (sin mandarle mensaje al dueño: él no cambió nada). 2 = 20-dic-2026: fotos, promociones y precios sin "$".
-export const FORMATO_MENU = 2;
+export const FORMATO_MENU = 3; // 3 = 21-dic-2026: si no caben todas las fotos, quedan las de las promociones.
 
 export async function cronMenus({ entregar = entregarMenuRestaurante, regenerar = generarMenuImagen } = {}) {
   const r = await db.q(`SELECT sv.* FROM sitios_vivos sv JOIN entrevistas e ON e.id = sv.entrevista_id
