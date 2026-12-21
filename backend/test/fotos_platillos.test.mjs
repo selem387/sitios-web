@@ -66,3 +66,14 @@ test('lo que queda pasa la limpieza del panel tal cual (foto, destacado y lugar 
   assert.deepEqual(l.secciones[1].items.map((i) => i.nombre), ['Chimichurri'], 'las demás sueltas se quedan');
   assert.equal(l.secciones[1].solo_destacados, true);
 });
+
+test('quitar la foto de un platillo la deja libre para ponerle otra', async () => {
+  const { quitarFotos } = await import('../src/panel/fotos_platillos.js');
+  const m = { v: 2, secciones: [
+    { seccion: 'PASTAS', items: [{ nombre: 'RAVIOLES 4 QUESOS C/SALSA BOLOGNESA', precio: '185', foto: { url: 'https://x/galeria.jpg' } }] },
+    { seccion: 'Solo en "Lo más pedido"', solo_destacados: true, items: [{ nombre: 'Ravioli relleno con albahaca fresca', destacado: true, orden: 9, foto: { url: 'https://x/rav.jpg' } }] },
+  ] };
+  const r = asignarFotos(quitarFotos(m, [{ seccion: 'Pastas', nombre: 'ravioles 4 quesos c/salsa bolognesa' }]), [{ url: 'https://x/rav.jpg' }, { url: 'https://x/galeria.jpg' }], [{ seccion: 'PASTAS', nombre: 'RAVIOLES 4 QUESOS C/SALSA BOLOGNESA', url: 'https://x/rav.jpg' }]);
+  assert.deepEqual(r.menu.secciones.map((s) => s.items.map((i) => [i.nombre, i.foto?.url, !!i.destacado])), [[['RAVIOLES 4 QUESOS C/SALSA BOLOGNESA', 'https://x/rav.jpg', true]]]);
+  assert.equal(m.secciones[0].items[0].foto.url, 'https://x/galeria.jpg', 'no toca el original');
+});

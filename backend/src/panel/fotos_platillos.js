@@ -65,11 +65,17 @@ export function asignarFotos(menu, fotos, asignaciones) {
   return { menu: nuevo, puestas, omitidas };
 }
 
+/** Menú con la foto quitada a los platillos indicados ([{seccion, nombre}]); la foto vuelve a quedar libre. */
+export function quitarFotos(menu, quitar) {
+  if (!quitar.length) return menu;
+  return { ...menu, secciones: (menu?.secciones || []).map((s) => ({ ...s, items: (s.items || []).map((i) => (quitar.some((x) => norm(x.seccion) === norm(s.seccion) && norm(x.nombre) === norm(i.nombre)) ? { ...i, foto: null } : i)) })) };
+}
+
 /** Pone y guarda las fotos decididas (como el panel). → { puestas, omitidas } */
-export async function aplicar(dominio, asignaciones) {
+export async function aplicar(dominio, asignaciones, { quitar = [] } = {}) {
   const d = await cargar(dominio);
   if (!d) throw new Error(`no existe el sitio ${dominio}`);
-  const r = asignarFotos(d.menu, d.fotos, asignaciones);
+  const r = asignarFotos(quitarFotos(d.menu, quitar), d.fotos, asignaciones);
   if (r.puestas.length) await d.S.guardarSeccion(d.sv, 'menu', r.menu);
   await db.evento(d.e.id, 'fotos_platillos', { puestas: r.puestas.length, omitidas: r.omitidas }).catch(() => {});
   return { puestas: r.puestas, omitidas: r.omitidas };
@@ -147,6 +153,20 @@ export async function fotosTrankeraUnaVez() {
     const r = await aplicar('latrankera.com.mx', FOTOS_TRANKERA);
     for (const p of r.puestas) console.log(`[fotos platillos] puesta | ${p.seccion} | ${p.nombre} | ${p.url}${p.movida ? ' | movida de Lo más pedido' : ''}`);
     for (const o of r.omitidas) console.log(`[fotos platillos] omitida | ${o.seccion} | ${o.nombre} | ${o.motivo}`);
+    return r;
+  });
+}
+
+// 21-dic-2026, vista en vivo: la foto del ravioli que puse a la bolognesa era también la de la galería de la portada y dejó
+// ahí un hueco ("Aquí va una foto de tu platillo"). Se le pone la otra foto de ravioles (la suelta en "Lo más pedido") y
+// la de la galería vuelve a quedar libre.
+export async function fotosTrankeraV2UnaVez() {
+  return unaVez('fotos_platillos_trankera_v2', async () => {
+    const r = await aplicar('latrankera.com.mx',
+      [{ seccion: 'PASTAS', nombre: 'RAVIOLES 4 QUESOS C/SALSA BOLOGNESA', url: 'https://sitios-web-api.x6jqxs.easypanel.host/chat/archivos/itj7hjSee-cNBd9W.jpg' }],
+      { quitar: [{ seccion: 'PASTAS', nombre: 'RAVIOLES 4 QUESOS C/SALSA BOLOGNESA' }] });
+    for (const p of r.puestas) console.log(`[fotos platillos] v2 puesta | ${p.seccion} | ${p.nombre} | ${p.url}${p.movida ? ' | movida de Lo más pedido' : ''}`);
+    for (const o of r.omitidas) console.log(`[fotos platillos] v2 omitida | ${o.seccion} | ${o.nombre} | ${o.motivo}`);
     return r;
   });
 }
