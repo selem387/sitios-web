@@ -115,5 +115,7 @@ test('la liga de La Trankera queda en el registro solo cuando ya dura días, y n
   assert.doesNotMatch(lineas.join('\n'), /blog_secreto: x|"x"/, 'no se imprimen secretos, solo nombres de llaves');
   const antes = await ligaTrankera({ q, fetchFn: publicador({ compartible: false }).fetchFn, log: (x) => lineas.push(x), obtener });
   assert.equal(antes.listo, false, 'con la liga de 20 minutos se reintenta después');
+  const socio = async () => ({ ok: true, status: 200, json: async () => ({ cliente_id: 'cli-1', url: 'https://p.mx/socio/abcdefghijklmnop', url_compartible: 'https://p.mx/socio/abcdefghijklmnop', modo: 'socio' }) });
+  assert.equal((await ligaTrankera({ q, fetchFn: socio, log: (x) => lineas.push(x), obtener })).listo, false, 'la de socio ya no sirve: se espera la /conectar');
   assert.ok(!q.hechas.some((h) => /avisos|mensajes/.test(h.sql)), 'no escribe en el chat');
 });
