@@ -254,7 +254,9 @@ export async function ligaMeta(e, { fetchFn = fetch, q = db.q } = {}) {
     await q(`INSERT INTO publicacion_vigencia (entrevista_id, publicador_cliente_id) VALUES ($1,$2)
              ON CONFLICT (entrevista_id) DO UPDATE SET publicador_cliente_id = COALESCE(publicacion_vigencia.publicador_cliente_id, EXCLUDED.publicador_cliente_id), actualizado=now()`, [e.id, String(r.cliente_id)]).catch(() => {});
   }
-  return r.url ? { url: r.url, cliente_id: r.cliente_id || null, modo: r.modo === 'socio' ? 'socio' : 'oauth' } : null;
+  // url_compartible (publicador, 21-dic-2026) dura días: es la que se manda por WhatsApp; url (la de Meta) vence en 20 minutos.
+  const url = r.url_compartible || r.url;
+  return url ? { url, cliente_id: r.cliente_id || null, modo: r.modo === 'socio' ? 'socio' : 'oauth' } : null;
 }
 
 /** Página a la que regresa TikTok al terminar (no hace nada: solo dice que ya puede volver al chat). */
