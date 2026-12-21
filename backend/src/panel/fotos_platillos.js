@@ -1,0 +1,89 @@
+// Foto de cada platillo del menú del panel, con las fotos que ya tiene la página (21-dic-2026, Sebastián: "¿Le pongo a
+// cada platillo la foto que le corresponde, de las que ya tiene su página, y la dejo guardada en su panel? ... si").
+// 1) diagnostico(): deja en el registro los platillos (con o sin foto) y las fotos que el panel deja elegir, para decidir
+//    a mano qué foto le toca a cada uno (nada se adivina).
+// 2) asignarFotos(): pone las fotos decididas, solo a platillos sin foto, sin repetir ninguna foto y solo con fotos que el
+//    panel ofrece; se guarda igual que cuando el dueño lo hace en su panel (guardarSeccion: historial en panel_cambios).
+import fs from 'node:fs/promises';
+import path from 'node:path';
+import * as db from '../entrevista/db.js';
+import { config } from '../config.js';
+
+const norm = (s) => String(s || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/\s+/g, ' ').trim();
+
+async function cargar(dominio) {
+  const sv = (await db.q(`SELECT * FROM sitios_vivos WHERE dominio=$1`, [dominio])).rows[0];
+  if (!sv) return null;
+  const e = await db.obtener(sv.entrevista_id);
+  const { procesarMateriales } = await import('../generador/materiales.js');
+  const mat = await procesarMateriales(e.id, e.brief || {}, { aceptarLoQueHay: true });
+  const { fotosElegibles } = await import('./index.js');
+  const S = await import('./sitios.js');
+  const k = S.contenidoActual(e, sv, mat);
+  return { sv, e, mat, fotos: fotosElegibles(mat), menu: k.menu, S };
+}
+
+/** Lo que hay: platillos del menú (sección, nombre, si tiene foto) y fotos elegibles (url, nombre, descripción). */
+export async function diagnostico(dominio) {
+  const d = await cargar(dominio);
+  if (!d) return null;
+  const items = [];
+  for (const s of d.menu?.secciones || []) for (const i of s.items || []) items.push({ seccion: s.seccion, nombre: i.nombre, precio: i.precio || '', foto: i.foto?.url || null, destacado: !!i.destacado });
+  const alt = new Map();
+  for (const f of [...(d.mat?.fotos || []), d.mat?.hero, ...(d.mat?.local || []), ...(d.mat?.trabajos || []), ...(d.mat?.promociones || [])]) if (f?.url && !alt.has(f.url)) alt.set(f.url, f.alt || '');
+  return { sitio: d.sv.id, items, fotos: d.fotos.map((f) => ({ url: f.url, nombre: f.nombre || '', alt: String(alt.get(f.url) || '').slice(0, 160), recorte: !!f.recorte })) };
+}
+
+/**
+ * Menú nuevo con las fotos decididas. asignaciones: [{seccion, nombre, url}]. Solo platillos SIN foto, solo fotos
+ * elegibles y cada foto una vez (ni repetida con otro platillo que ya la tenga). → { menu, puestas, omitidas }
+ */
+export function asignarFotos(menu, fotos, asignaciones) {
+  const porUrl = new Map(fotos.map((f) => [f.url, f]));
+  const usadas = new Set();
+  for (const s of menu?.secciones || []) for (const i of s.items || []) if (i.foto?.url) usadas.add(i.foto.url);
+  const nuevo = { ...menu, secciones: (menu?.secciones || []).map((s) => ({ ...s, items: (s.items || []).map((i) => ({ ...i })) })) };
+  const puestas = [], omitidas = [];
+  for (const a of asignaciones) {
+    const f = porUrl.get(a.url);
+    const s = nuevo.secciones.find((x) => norm(x.seccion) === norm(a.seccion));
+    const i = s?.items.find((x) => norm(x.nombre) === norm(a.nombre));
+    const motivo = !f ? 'foto no elegible' : !i ? 'platillo no encontrado' : i.foto?.url ? 'ya tenía foto' : usadas.has(a.url) ? 'foto ya usada' : null;
+    if (motivo) { omitidas.push({ ...a, motivo }); continue; }
+    i.foto = { url: f.url, img: f.img || f.url, ancho: f.ancho || null, alto: f.alto || null, recortado: !!f.recortado };
+    usadas.add(f.url);
+    puestas.push({ seccion: s.seccion, nombre: i.nombre, url: f.url });
+  }
+  return { menu: nuevo, puestas, omitidas };
+}
+
+/** Pone y guarda las fotos decididas (como el panel). → { puestas, omitidas } */
+export async function aplicar(dominio, asignaciones) {
+  const d = await cargar(dominio);
+  if (!d) throw new Error(`no existe el sitio ${dominio}`);
+  const r = asignarFotos(d.menu, d.fotos, asignaciones);
+  if (r.puestas.length) await d.S.guardarSeccion(d.sv, 'menu', r.menu);
+  await db.evento(d.e.id, 'fotos_platillos', { puestas: r.puestas.length, omitidas: r.omitidas }).catch(() => {});
+  return { puestas: r.puestas, omitidas: r.omitidas };
+}
+
+/** Una sola vez por clave (marca en DATA_DIR). */
+export async function unaVez(clave, f) {
+  const marca = path.join(config.dataDir || process.env.DATA_DIR || '/data', `.una_vez_${clave}`);
+  try { await fs.access(marca); return null; } catch { /* no se ha hecho */ }
+  const r = await f();
+  await fs.writeFile(marca, new Date().toISOString()).catch(() => {});
+  return r;
+}
+
+/** Diagnóstico de La Trankera en el registro, una línea por platillo y por foto (se lee con los logs del servicio). */
+export async function diagnosticoTrankeraUnaVez() {
+  return unaVez('diag_fotos_platillos_trankera_v1', async () => {
+    const d = await diagnostico('latrankera.com.mx');
+    if (!d) { console.log('[fotos platillos] sin sitio latrankera.com.mx'); return null; }
+    console.log(`[fotos platillos] ${d.items.length} platillos, ${d.fotos.length} fotos elegibles`);
+    d.items.forEach((i, n) => console.log(`[fotos platillos] item ${n} | ${i.seccion} | ${i.nombre} | ${i.precio} | ${i.foto || '-'}${i.destacado ? ' | destacado' : ''}`));
+    d.fotos.forEach((f, n) => console.log(`[fotos platillos] foto ${n} | ${f.url} | ${f.nombre} | ${f.alt}${f.recorte ? ' | recorte' : ''}`));
+    return d;
+  });
+}
