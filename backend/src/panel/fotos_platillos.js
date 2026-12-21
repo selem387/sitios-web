@@ -35,25 +35,33 @@ export async function diagnostico(dominio) {
 }
 
 /**
- * Menú nuevo con las fotos decididas. asignaciones: [{seccion, nombre, url}]. Solo platillos SIN foto, solo fotos
- * elegibles y cada foto una vez (ni repetida con otro platillo que ya la tenga). → { menu, puestas, omitidas }
+ * Menú nuevo con las fotos decididas. asignaciones: [{seccion, nombre, url}]. Solo platillos SIN foto y solo fotos
+ * elegibles. Una foto que hoy está suelta en "Lo más pedido" (sin platillo de la carta) se MUEVE al platillo que es: el
+ * platillo se queda con su foto, su lugar en "Lo más pedido" y su destacado, y la entrada suelta se quita. Una foto que ya
+ * tiene otro platillo de la carta no se repite. → { menu, puestas, omitidas }
  */
 export function asignarFotos(menu, fotos, asignaciones) {
   const porUrl = new Map(fotos.map((f) => [f.url, f]));
-  const usadas = new Set();
-  for (const s of menu?.secciones || []) for (const i of s.items || []) if (i.foto?.url) usadas.add(i.foto.url);
   const nuevo = { ...menu, secciones: (menu?.secciones || []).map((s) => ({ ...s, items: (s.items || []).map((i) => ({ ...i })) })) };
+  const suelta = (s) => !!s.solo_destacados || s.seccion === 'Solo en "Lo más pedido"';
+  const duenoDe = (url) => { for (const s of nuevo.secciones) for (const i of s.items) if (i.foto?.url === url) return { s, i }; return null; };
   const puestas = [], omitidas = [];
   for (const a of asignaciones) {
     const f = porUrl.get(a.url);
-    const s = nuevo.secciones.find((x) => norm(x.seccion) === norm(a.seccion));
+    const s = nuevo.secciones.find((x) => !suelta(x) && norm(x.seccion) === norm(a.seccion));
     const i = s?.items.find((x) => norm(x.nombre) === norm(a.nombre));
-    const motivo = !f ? 'foto no elegible' : !i ? 'platillo no encontrado' : i.foto?.url ? 'ya tenía foto' : usadas.has(a.url) ? 'foto ya usada' : null;
+    const d = f ? duenoDe(a.url) : null;
+    const motivo = !f ? 'foto no elegible' : !i ? 'platillo no encontrado' : i.foto?.url ? 'ya tenía foto' : d && !suelta(d.s) ? 'foto ya usada' : null;
     if (motivo) { omitidas.push({ ...a, motivo }); continue; }
-    i.foto = { url: f.url, img: f.img || f.url, ancho: f.ancho || null, alto: f.alto || null, recortado: !!f.recortado };
-    usadas.add(f.url);
-    puestas.push({ seccion: s.seccion, nombre: i.nombre, url: f.url });
+    if (d) {
+      i.foto = { ...d.i.foto };
+      if (d.i.destacado) i.destacado = true;
+      if (Number.isFinite(d.i.orden)) i.orden = d.i.orden;
+      d.s.items = d.s.items.filter((x) => x !== d.i);
+    } else i.foto = { url: f.url, img: f.img || f.url, ancho: f.ancho || null, alto: f.alto || null, recortado: !!f.recortado };
+    puestas.push({ seccion: s.seccion, nombre: i.nombre, url: f.url, movida: !!d });
   }
+  nuevo.secciones = nuevo.secciones.filter((x) => x.items.length);
   return { menu: nuevo, puestas, omitidas };
 }
 
@@ -114,5 +122,31 @@ export async function diagnosticoChatTrankeraUnaVez() {
     const ms = (await db.q(`SELECT rol, tipo, creado, left(coalesce(transcripcion, contenido), 300) AS t FROM mensajes WHERE entrevista_id=$1 ORDER BY id DESC LIMIT 30`, [e.id])).rows;
     for (const x of ms.reverse()) L(`msg ${new Date(x.creado).toISOString()} ${x.rol}/${x.tipo} | ${String(x.t || '').replace(/\n/g, ' / ')}`);
     return true;
+  });
+}
+
+// Lo que decidí viendo cada foto (21-dic-2026). Solo donde la foto es claramente ese platillo; lo demás se queda sin foto.
+export const FOTOS_TRANKERA = [
+  ['EMPANADAS ARGENTINAS', 'ORDEN DE 3 (sabores a elegir)', 'rec-obZ4OXml6PSQ.jpg'],
+  ['EMPANADAS ARGENTINAS', 'PRECIO ESPECIAL POR DOCENA', '4NE-vLBigWOo-ktf.jpg'],
+  ['TORTAS', 'CHORIPAN (tamaño de 1 bolillo)', 'rec-EIFbFtylKJyk.jpg'],
+  ['HAMBURGUESAS CON PAPAS', 'BURGUER ESPECIAL', 'rec-l0gEAR6ZOjpM.jpg'],
+  ['PASTAS', 'RAVIOLES 4 QUESOS C/SALSA BOLOGNESA', 'rec-WCvL54KJkKA-.jpg'],
+  ['CORTES AL CARBON', 'MILANESA DE TERNERA NAPOLITANA', 'rec-L-EkGdQoKJsN.jpg'],
+  ['CORTES AL CARBON', 'POLLO AL CHIMICHURRI', 'rec-QYTazvLE4X9L.jpg'],
+  ['BEBIDAS', 'REFRESCOS', 'rec-E4-HcL3UFbym.jpg'],
+  ['BEBIDAS', 'JAMAICA', 'rec-dy7oeHfDk7M3.jpg'],
+  ['BEBIDAS', 'HORCHATA', 'rec-IQEjHPN-SG4b.jpg'],
+  ['POSTRES Y CAFÉ', 'CAFÉ', 'sinfondo-Edb5zkXtDMOM.png'],
+  ['POSTRES Y CAFÉ', 'ALFAJOR ARGENTINO', 'sinfondo-dMEw-vqzIuom.png'],
+].map(([seccion, nombre, archivo]) => ({ seccion, nombre, url: `https://sitios-web-api.x6jqxs.easypanel.host/chat/archivos/${archivo}` }));
+
+/** Pone las fotos de La Trankera una sola vez y deja en el registro qué quedó y qué no. */
+export async function fotosTrankeraUnaVez() {
+  return unaVez('fotos_platillos_trankera_v1', async () => {
+    const r = await aplicar('latrankera.com.mx', FOTOS_TRANKERA);
+    for (const p of r.puestas) console.log(`[fotos platillos] puesta | ${p.seccion} | ${p.nombre} | ${p.url}${p.movida ? ' | movida de Lo más pedido' : ''}`);
+    for (const o of r.omitidas) console.log(`[fotos platillos] omitida | ${o.seccion} | ${o.nombre} | ${o.motivo}`);
+    return r;
   });
 }
