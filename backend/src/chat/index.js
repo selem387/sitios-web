@@ -29,7 +29,8 @@ import { conCuadriculasCompletas } from '../generador/kit/cuadriculas.js';
 import { conFotosEnMovimiento } from '../generador/kit/fotos_movimiento.js';
 import { urlSitio } from '../panel/cambios_vivo.js';
 import { esLetra } from '../generador/opciones/letras.js';
-import { pideCuenta, cuentaDe, loginUrl, exigirPagina, reclamar, paginasDe, puedeCrear, CUENTAS_URL } from '../cuentas/index.js';
+import { pideCuenta, cuentaDe, loginUrl, exigirPagina, reclamar, paginasDe, puedeCrear, puedeVer, CUENTAS_URL } from '../cuentas/index.js';
+import { rutasLigaOperador } from '../referidos/liga_operador.js';
 
 const DIR = path.join(config.dataDir, 'chat');
 const CODIGO = process.env.CHAT_CODIGO || '';
@@ -379,6 +380,8 @@ export function registerChatRoutes(app, wrap) {
   }));
 
   // Quién entró y qué puede hacer (la página oculta "Empezar otra página" si no es operador).
+  // Liga para que el cliente conecte su Facebook, para el operador (21-dic-2026).
+  rutasLigaOperador(app, wrap, { auth, puedeVer });
   app.get('/chat/v1/yo', wrap(async (c) => {
     const cuenta = await auth(c);
     if (!cuenta) return { cuenta: null, puede_crear: true };

@@ -100,6 +100,7 @@ button:disabled{opacity:.5;cursor:default}
 svg{width:22px;height:22px}
 #lista{position:fixed;inset:0;background:rgba(0,0,0,.35);display:flex;justify-content:flex-end;z-index:5}
 #lista .caja{background:var(--panel);width:100%;max-width:380px;height:100%;display:flex;flex-direction:column;border-left:1px solid var(--linea)}
+.ligaop{margin-top:10px;padding:10px 12px;border:1px solid var(--linea);border-radius:12px;background:rgba(24,119,242,.06);font-size:14px;line-height:1.45}.ligaop b{display:block;margin-bottom:4px}.ligaop input{width:100%;margin:8px 0;padding:8px;border:1px solid var(--linea);border-radius:8px;font:inherit;font-size:13px;background:#fff}.ligaop .acc{display:flex;flex-wrap:wrap;gap:8px}.ligaop .acc a,.ligaop .acc button{padding:8px 12px;border-radius:8px;border:1px solid var(--linea);background:#fff;color:var(--tinta,#1b1f1d);font:inherit;font-size:14px;text-decoration:none;cursor:pointer;min-height:0}.ligaop .acc a.wa{background:#25d366;border-color:#25d366;color:#fff;font-weight:600}
 #lista .cuenta{display:flex;flex-wrap:wrap;gap:6px 14px;align-items:center;padding:10px 16px;border-top:1px solid var(--linea);font-size:14px;color:var(--suave)}#lista .cuenta span{flex:1 1 100%}#lista .cuenta a,#lista .lsalir{color:var(--acento);font-weight:600;text-decoration:none}#lista .lsalir{background:none;border:0;padding:0;font:inherit;font-size:14px;cursor:pointer;min-height:0}
 #lista .cab{display:flex;align-items:center;gap:8px;padding:12px 16px;border-bottom:1px solid var(--linea)}#lista .cab h2{font-size:17px;margin:0;flex:1}
 #lista ul{list-style:none;margin:0;padding:8px;overflow-y:auto;flex:1}
@@ -138,7 +139,7 @@ ${tw ? `  <a class="marca" href="/" aria-label="websites.timewins.ai">${RELOJ}<b
   <div class="caja">
     <div class="cab"><h2 id="lt">Mis páginas</h2><button type="button" id="cerrar" aria-label="Cerrar">✕</button></div>
     <ul id="lu"></ul>
-    <div class="cuenta" id="cuentaBox" hidden><span id="cuentaQuien"></span><a id="miCuenta">Mi cuenta</a><a id="operadoresLiga" href="/operadores" hidden>Operadores</a><button type="submit" form="salirF" id="salirLiga" class="lsalir">Cerrar sesión</button></div>
+    <div class="cuenta" id="cuentaBox" hidden><span id="cuentaQuien"></span><a id="miCuenta">Mi cuenta</a><a id="operadoresLiga" href="/operadores" hidden>Operadores</a><a id="ligaRedes" href="#" hidden>Liga de Facebook del cliente</a><button type="submit" form="salirF" id="salirLiga" class="lsalir">Cerrar sesión</button></div>
     <div class="pie"><button class="prim" type="button" id="nueva">+ Empezar otra página</button><button class="ver" type="button" id="verArch" hidden></button></div>
   </div>
 </div>
@@ -188,6 +189,26 @@ function formato(s){ return esc(s).replace(/\\*([^*\\n]+)\\*/g,'<b>$1</b>').repl
 function historial(u = usuario){ try { return JSON.parse(mem.get('ari_historial_' + u) || '[]'); } catch { return []; } }
 function guardar(item){ const h = historial(); h.push(item); mem.set('ari_historial_' + usuario, JSON.stringify(h.slice(-200))); }
 function reparar(x){ if (typeof x !== 'string' || !/[ÃÂ]|ð/.test(x)) return x; try { const b = []; for (const ch of x) { const c = ch.codePointAt(0); if (c > 255) return x; b.push(c); } const r = new TextDecoder('utf-8', { fatal:true }).decode(new Uint8Array(b)); return (r.match(/[ÃÂð]/g) || []).length < (x.match(/[ÃÂð]/g) || []).length ? r : x; } catch { return x; } }
+// <liga-operador>
+// Conectar Facebook (21-dic-2026): lo hace el dueño con su propio Facebook. A quien entra como operador, junto a cada liga de
+// conexión se le dice que se la mande al cliente por WhatsApp, de forma personal, y no le pida su contraseña.
+const RE_LIGA_REDES = /https?:\\/\\/[^\\s<]+?(?:\\/conectar\\/[A-Za-z0-9_-]{10,}|\\/socio\\/[A-Za-z0-9_-]{10,}|facebook\\.com\\/[^\\s<]*dialog\\/oauth[^\\s<]*)/;
+function esc2(s){ return String(s).replace(/[&<>"]/g, (c) => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c])); }
+function cajaOperador(liga, dias){
+  const msj = 'Hola, para que empecemos a publicar en tu Facebook e Instagram, abre esta liga en tu celular, entra con tu Facebook y da el permiso. Es para la página de tu negocio, no tu perfil personal, y no me compartes ninguna contraseña: ' + liga;
+  const vence = dias ? ' La liga sirve ' + dias + ' días.' : /dialog\\/oauth/.test(liga) ? ' Ojo: esta liga vence en 20 minutos.' : '';
+  return '<div class="ligaop"><b>Esta liga es para el dueño del negocio</b>Mándasela por WhatsApp, de forma personal. Él la abre en su celular, entra con su Facebook y da el permiso para la página de su negocio. No le pidas su contraseña.' + esc2(vence)
+    + '<input readonly value="' + esc2(liga) + '" aria-label="Liga para conectar Facebook"><div class="acc"><a class="wa" href="https://wa.me/?text=' + encodeURIComponent(msj) + '" target="_blank" rel="noopener">Mandar por WhatsApp</a><button type="button" data-copiar>Copiar liga</button></div></div>';
+}
+// </liga-operador>
+function esOperador(){ return Boolean(cuenta && cuenta.cuenta && cuenta.cuenta.operador); }
+function activarCaja(d){
+  d.querySelectorAll('.ligaop [data-copiar]').forEach((b) => { b.onclick = async () => {
+    const i = b.closest('.ligaop').querySelector('input');
+    try { await navigator.clipboard.writeText(i.value); } catch { i.select(); document.execCommand('copy'); }
+    b.textContent = 'Copiada ✓';
+  }; });
+}
 function pintar(item){
   if (item.texto) item.texto = reparar(item.texto);
   const d = document.createElement('div');
@@ -198,6 +219,7 @@ function pintar(item){
     if (item.mpub) d.dataset.mpub = item.mpub;
     for (const m of item.media || []) d.insertAdjacentHTML('beforeend', m.tipo === 'imagen' ? '<img src="'+esc(m.url)+'" alt="">' : m.tipo === 'audio' ? '<audio controls src="'+esc(m.url)+'"></audio>' : m.tipo === 'video' ? '<video controls preload="metadata" playsinline src="'+esc(m.url)+'"></video>' : '<div><a href="'+esc(m.url)+'" target="_blank">Archivo adjunto</a></div>');
   }
+  if (item.de === 'ari' && item.texto && esOperador()) { const m = RE_LIGA_REDES.exec(item.texto); if (m) { d.insertAdjacentHTML('beforeend', cajaOperador(m[0], 0)); activarCaja(d); } }
   if (item.botones && item.botones.length) d.appendChild(botonesPub(item.botones));
   chat.appendChild(d); chat.scrollTop = chat.scrollHeight;
 }
@@ -475,6 +497,16 @@ async function iniciar(){
     { const q = $('#quien'); q.textContent = k.email || k.telefono || k.nombre || ''; q.title = 'Entraste como ' + q.textContent; q.hidden = !q.textContent; }
     $('#miCuenta').href = cuenta.perfil; $('#salirF').hidden = false;
     $('#operadoresLiga').hidden = k.operador !== 'general';
+    $('#ligaRedes').hidden = !k.operador;
+    $('#ligaRedes').onclick = async (ev) => {
+      ev.preventDefault();
+      $('#lista').hidden = true;
+      try {
+        const r = await api('/chat/v1/redes/liga', { method: 'POST', body: JSON.stringify({ usuario_id: usuario }) });
+        const d = document.createElement('div'); d.className = 'sis'; d.innerHTML = cajaOperador(r.url, r.dura_dias); activarCaja(d);
+        chat.appendChild(d); chat.scrollTop = chat.scrollHeight;
+      } catch (e) { agregar({ tipo: 'sis', texto: e.message || 'No pude sacar la liga.' }); }
+    };
     $('#nueva').hidden = !cuenta.puede_crear;
     if (!k.operador && !(cuenta.paginas || []).includes(usuario)) {
       // Abrir la página más reciente de su cuenta; si no tiene, empezar la primera.

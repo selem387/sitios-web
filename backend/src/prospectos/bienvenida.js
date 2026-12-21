@@ -68,7 +68,7 @@ export async function ligaRedes(n, { q = pdb.q, fetchFn = fetch, whatsapp = null
       externo: { sistema: SISTEMA_EXTERNO, id: String(n.id) }, nombre: String(n.nombre || `Negocio ${n.id}`).slice(0, 120),
       ...(whatsapp ? { whatsapp } : {}), ...(facebookDe(n) ? { facebook: facebookDe(n) } : {}), webhook: { url: URL_WEBHOOK(), secreto: secretoWebhook(n.id) },
     }, { servicio: true, fetchFn });
-    url = r.url;
+    url = r.url_compartible || r.url; // la que dura días (21-dic-2026)
     modo = r.modo === 'socio' ? 'socio' : 'oauth';
     await q(`UPDATE prospeccion.negocios SET publicador_cliente_id=$2, redes_liga_en=now() WHERE id=$1`, [n.id, r.cliente_id]);
   } else {
@@ -133,8 +133,8 @@ export async function despuesDelPago(n, { avisar, enviar, encendida, q = pdb.q, 
     await avisar(n, [
       liga ? (modo === 'socio'
         ? `🔗 Liga con los pasos para que conecte su Facebook e Instagram: ${liga}\nAhí agrega a IAProp como socio de su página y su Instagram desde su Meta Business y pega la liga de su página; el sistema lo detecta solo en unos minutos.`
-        : `🔗 Liga para que conecte su Facebook e Instagram al publicador: ${liga}`) : '⚠️ No se pudo sacar la liga para conectar sus redes (falta configurar el publicador en sitios-web).',
-      bienvenida ? '🤖 Ari ya le mandó la bienvenida con qué sigue y esa liga.' : 'La bienvenida automática está apagada: mándale tú la liga si quieres que conecte sus redes.',
+        : `🔗 Liga para que conecte su Facebook e Instagram al publicador: ${liga}\nLa conecta el dueño con su propio Facebook, desde su celular: entra, da el permiso y elige la página de su negocio (no su perfil personal). No le pidas su contraseña.`) : '⚠️ No se pudo sacar la liga para conectar sus redes (falta configurar el publicador en sitios-web).',
+      bienvenida ? '🤖 Ari ya le mandó la bienvenida con qué sigue y esa liga.' : 'La bienvenida automática está apagada: mándale tú esa liga por WhatsApp, de forma personal, para que conecte sus redes.',
     ]).catch(() => {});
   }
   return { liga, bienvenida, modo };
