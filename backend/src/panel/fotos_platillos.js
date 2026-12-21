@@ -131,6 +131,54 @@ export async function diagnosticoChatTrankeraUnaVez() {
   });
 }
 
+/**
+ * 21-dic-2026, Sebastián no recuerda de quién es el chat de Telegram de La Trankera y pidió el teléfono. Deja en el
+ * registro todo lo que hay de ese usuario: sus páginas, teléfonos que compartió, nombre y @usuario de Telegram (getChat,
+ * solo lectura), cuenta ligada y primer mensaje. No manda nada.
+ */
+export async function diagnosticoUsuarioTrankeraUnaVez({ tgFn } = {}) {
+  return unaVez('diag_usuario_tg_trankera_v1', async () => {
+    const L = (x) => console.log(`[usuario trankera] ${x}`);
+    const sv = (await db.q(`SELECT entrevista_id FROM sitios_vivos WHERE dominio='latrankera.com.mx'`)).rows[0];
+    const u = sv ? (await db.obtener(sv.entrevista_id))?.usuario_id : null;
+    if (!u) { L('sin usuario'); return null; }
+    L(`usuario ${u}`);
+    const es = (await db.q(`SELECT id, canal, estado, creado, actualizado, nombre, metadata, brief->'contacto' AS contacto, brief->'negocio' AS negocio, brief->'dueno' AS dueno FROM entrevistas WHERE usuario_id=$1 ORDER BY creado`, [u])).rows;
+    for (const e of es) {
+      L(`pagina ${e.id} canal ${e.canal} estado ${e.estado} creada ${new Date(e.creado).toISOString()} nombre ${e.nombre || '-'}`);
+      L(`metadata ${JSON.stringify(e.metadata || {}).slice(0, 400)}`);
+      L(`contacto ${JSON.stringify(e.contacto || null).slice(0, 300)} dueno ${JSON.stringify(e.dueno || null).slice(0, 200)}`);
+      const n = e.negocio || {};
+      L(`negocio ${JSON.stringify({ nombre: n.nombre, telefono: n.telefono, whatsapp: n.whatsapp, direccion: n.direccion, ciudad: n.ciudad }).slice(0, 300)}`);
+      const m = (await db.q(`SELECT min(creado) AS p, max(creado) AS u, count(*) AS n, count(*) FILTER (WHERE rol='cliente') AS c FROM mensajes WHERE entrevista_id=$1`, [e.id])).rows[0];
+      L(`mensajes ${m.n} (cliente ${m.c}) primero ${m.p ? new Date(m.p).toISOString() : '-'} ultimo ${m.u ? new Date(m.u).toISOString() : '-'}`);
+      const pr = (await db.q(`SELECT creado, tipo, left(coalesce(transcripcion, contenido), 200) AS t FROM mensajes WHERE entrevista_id=$1 AND rol='cliente' ORDER BY id LIMIT 6`, [e.id])).rows;
+      for (const x of pr) L(`primeros ${new Date(x.creado).toISOString()} ${x.tipo} | ${String(x.t || '').replace(/\n/g, ' / ')}`);
+      const ct = (await db.q(`SELECT creado, left(contenido, 200) AS t FROM mensajes WHERE entrevista_id=$1 AND contenido ~* '(contacto:|\\+?52 ?\\d|\\y\\d{10}\\y)' ORDER BY id LIMIT 10`, [e.id]).catch(() => ({ rows: [] }))).rows;
+      for (const x of ct) L(`con_numero ${new Date(x.creado).toISOString()} | ${String(x.t || '').replace(/\n/g, ' / ')}`);
+    }
+    const tel = (await db.q(`SELECT telefono, creado FROM usuario_telefonos WHERE usuario_id=$1`, [u]).catch(() => ({ rows: [] }))).rows;
+    L(`usuario_telefonos ${JSON.stringify(tel)}`);
+    const cp = (await db.q(`SELECT cuenta_id, creado FROM cuentas_paginas WHERE usuario_id=$1`, [u]).catch(() => ({ rows: [] }))).rows;
+    L(`cuentas_paginas ${JSON.stringify(cp)}`);
+    if (cp[0]) {
+      const otras = (await db.q(`SELECT cp.usuario_id, e.brief->'negocio'->>'nombre' AS n FROM cuentas_paginas cp LEFT JOIN LATERAL (SELECT brief FROM entrevistas WHERE usuario_id=cp.usuario_id ORDER BY creado DESC LIMIT 1) e ON true WHERE cp.cuenta_id=$1`, [cp[0].cuenta_id]).catch(() => ({ rows: [] }))).rows;
+      L(`misma_cuenta ${JSON.stringify(otras).slice(0, 600)}`);
+    }
+    const op = (await db.q(`SELECT email FROM operador_paginas WHERE usuario_id=$1`, [u]).catch(() => ({ rows: [] }))).rows;
+    L(`operador_paginas ${JSON.stringify(op)}`);
+    const chat = /^tg-(\d+)$/.exec(u)?.[1];
+    if (chat) {
+      try {
+        const f = tgFn || (await import('../telegram/index.js')).tg;
+        const c = await f('getChat', { chat_id: Number(chat) });
+        L(`telegram ${JSON.stringify({ nombre: c.first_name, apellido: c.last_name, usuario: c.username, bio: c.bio })}`);
+      } catch (err) { L(`telegram error ${err.message}`); }
+    }
+    return true;
+  });
+}
+
 // Lo que decidí viendo cada foto (21-dic-2026). Solo donde la foto es claramente ese platillo; lo demás se queda sin foto.
 export const FOTOS_TRANKERA = [
   ['EMPANADAS ARGENTINAS', 'ORDEN DE 3 (sabores a elegir)', 'rec-obZ4OXml6PSQ.jpg'],

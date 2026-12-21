@@ -156,7 +156,7 @@ registerIntegrationRoutes(app, ctx);
 // Fotos de cada platillo de La Trankera (21-dic-2026): primero el diagnóstico en el registro (panel/fotos_platillos.js).
 // Liga para que La Trankera conecte su Facebook (21-dic-2026): queda en el registro una vez que el publicador da la que dura días.
 if (process.env.NODE_ENV !== 'test') Promise.all([import('./referidos/liga_operador.js'), import('./panel/fotos_platillos.js')]).then(([L, F]) => L.iniciarLigaTrankera({ unaVez: F.unaVez })).catch((err) => console.error('[redes trankera]', err.message));
-if (process.env.NODE_ENV !== 'test') setTimeout(() => import('./panel/fotos_platillos.js').then((m) => m.diagnosticoTrankeraUnaVez().then(() => m.diagnosticoChatTrankeraUnaVez()).then(() => m.fotosTrankeraUnaVez()).then(() => m.fotosTrankeraV2UnaVez())).catch((err) => console.error('[fotos platillos]', err.message)), 60000).unref?.();
+if (process.env.NODE_ENV !== 'test') setTimeout(() => import('./panel/fotos_platillos.js').then((m) => m.diagnosticoTrankeraUnaVez().then(() => m.diagnosticoChatTrankeraUnaVez()).then(() => m.fotosTrankeraUnaVez()).then(() => m.fotosTrankeraV2UnaVez()).then(() => m.diagnosticoUsuarioTrankeraUnaVez())).catch((err) => console.error('[fotos platillos]', err.message)), 60000).unref?.();
 registerHostedRoutes(app, ctx, resolveTenant);
 registerAdminRoutes(app, wrap);
 registerEntrevistaRoutes(app, wrap);
