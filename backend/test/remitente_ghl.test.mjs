@@ -107,9 +107,18 @@ test('/mi-envio/prueba: solo Sebastián, y el correo de prueba llega a su propio
   registrarMiEnvio(app, op, { almacen, enviarCorreo: async (m) => { mandados.push(m); return { id: 'm_9' }; },
     dominio: async (d) => ({ proveedor: 'ghl', listo: d === 'intiviso.com', estado: 'verified', dominios: ['intiviso.com'] }) });
   const form = (quien) => ({ method: 'POST', headers: { 'x-prueba': quien, 'content-type': 'application/x-www-form-urlencoded' }, body: new URLSearchParams({ cuenta: 'intiviso.lab@gmail.com' }).toString() });
-  let res = await app.request('/mi-envio/prueba', form('intiviso.lab@gmail.com'));
-  assert.match(decodeURIComponent(res.headers.get('location')), /Solo el operador general/);
+  // Otra operadora no puede probar el remitente de Jessica.
+  let res = await app.request('/mi-envio/prueba', form('blanca@timewins.site'));
+  assert.match(decodeURIComponent(res.headers.get('location')), /Solo puedes mandar la prueba de tu propio correo/);
   assert.equal(mandados.length, 0);
+  // Jessica sí puede probar el suyo, y le llega a Sebastián, no a ella.
+  const suya = await (await app.request('/mi-envio', { headers: { 'x-prueba': 'intiviso.lab@gmail.com' } })).text();
+  assert.match(suya, /Mandar una prueba a selem387@gmail\.com/);
+  res = await app.request('/mi-envio/prueba', form('intiviso.lab@gmail.com'));
+  assert.match(decodeURIComponent(res.headers.get('location')), /Te mandé la prueba a selem387@gmail\.com desde yesica@intiviso\.com/);
+  assert.equal(mandados.length, 1);
+  assert.deepEqual(mandados[0].to, ['selem387@gmail.com']);
+  mandados.length = 0;
   const html = await (await app.request('/mi-envio', { headers: { 'x-prueba': 'selem387@gmail.com' } })).text();
   assert.match(html, /yesica@intiviso\.com/);
   assert.match(html, /Mandarme una prueba/);
