@@ -16,3 +16,15 @@ test('el nombre del platillo no lleva las dudas del análisis de la foto', () =>
   const ps = productos({ fotos: [{ url: 'https://x.test/1.jpg', tipo: 'foto_producto', alt: 'Platillo principal (posiblemente pozole o menudo)' }] }, []);
   assert.equal(ps[0].nombre, 'Platillo principal');
 });
+
+test('negocio vegano: ningún texto habla de carne', async () => {
+  const { esVegano, sinCarne, hablaDeCarne } = await import('../src/generador/kit/promesas.js');
+  assert.equal(esVegano({ negocio: { giro_texto: 'Restaurante vegano' } }), true);
+  assert.equal(esVegano({ negocio: { giro_texto: 'Hamburguesería' } }), false);
+  assert.equal(sinCarne('Hechas con carne jugosa, pan artesanal y toppings frescos. Todo en un solo bocado.'), 'Todo en un solo bocado.');
+  assert.equal(hablaDeCarne('Hamburguesa de carne vegetal'), false);
+  const { readFileSync } = await import('node:fs');
+  const src = readFileSync(new URL('../src/generador/propuestas_html.js', import.meta.url), 'utf8');
+  assert.match(src, /esVegano\(brief\) \? 'Es un negocio vegano/);
+  assert.match(src, /veg \? \(modo === 'frase'/);
+});

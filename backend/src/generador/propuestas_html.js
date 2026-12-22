@@ -1,7 +1,7 @@
 // 6 propuestas de diseño como páginas HTML navegables (cada una con su liga), con los materiales reales del cliente:
 // logo, productos sin fondo, precios y secciones de su menú, imágenes de su menú, contacto. Responsive (celular primero).
 // Cada propuesta cambia composición, paleta y tipografía (poco común, acorde al estilo del cliente).
-import { sinPromesasInventadas } from './kit/promesas.js';
+import { sinPromesasInventadas, esVegano, hablaDeCarne, sinCarne } from './kit/promesas.js';
 import { conImagenesOptimizadas } from '../imagenes.js';
 import { conMenuMovil, conContacto } from './movil.js';
 import crypto from 'node:crypto';
@@ -329,7 +329,7 @@ export async function textosPropuestas(brief, mat, { mapa: mapaPedido = null } =
     : 'Ubicación: el brief no la trae. No menciones ciudad, colonia, barrio, zona, calle ni lugares cercanos en ningún texto (ni en "info").';
   const nVar = menu ? 6 : conLista ? Math.max(6, ...[...mapa.lista, 'E', 'F', 'A', 'B', 'C', 'D'].map((l) => (porLetra(l)?.indice ?? -1) + 1)) : conOpcionM() ? 13 : conOpcionL() ? 12 : conOpcionK() ? 11 : conOpcionJ() ? 10 : conOpcionI() ? 9 : conOpcionH() ? 8 : conOpcionG() ? 7 : 6; // G (collage), H (recorrido con índice) I (historia con scroll), J (narrativa) K (movimiento) y M (guía) solo en la plantilla general
   const sinDescripcion = menu ? [] : (brief.oferta?.items || []).filter((x) => x && typeof x === 'object' && x.nombre && !x.ejemplo && !String(x.descripcion_corta || '').trim()).map((x) => x.nombre).slice(0, 12);
-  const prompt = `Escribe los textos de ${nVar} propuestas de página de inicio para este negocio mexicano (giro: ${brief.negocio?.giro_texto || brief.negocio?.arquetipo || ''}). Español de México, trato "${brief?.marca?.tono_textos === 'usted' ? 'usted' : 'tú'}", ${brief.negocio?.tamano === 'solo_tu' ? 'en primera persona del singular (es una sola persona), ' : ''}sin emojis, sin frases genéricas de IA, sin inventar datos (nada de años, clientes, premios ni promociones que no estén abajo). ${reglaUbic} Cada titular con un enfoque distinto (${enfoques}).
+  const prompt = `Escribe los textos de ${nVar} propuestas de página de inicio para este negocio mexicano (giro: ${brief.negocio?.giro_texto || brief.negocio?.arquetipo || ''}). Español de México, trato "${brief?.marca?.tono_textos === 'usted' ? 'usted' : 'tú'}", ${brief.negocio?.tamano === 'solo_tu' ? 'en primera persona del singular (es una sola persona), ' : ''}sin emojis, sin frases genéricas de IA, sin inventar datos (nada de años, clientes, premios ni promociones que no estén abajo). ${esVegano(brief) ? 'Es un negocio vegano o vegetariano: nunca menciones carne, pollo, res, cerdo, pescado ni mariscos. ' : ''}${reglaUbic} Cada titular con un enfoque distinto (${enfoques}).
 Además, "diapositivas": los textos que van encima de las fotos 2 a 5 del slider de la portada (la foto 1 usa el titular de cada propuesta). En este orden y solo si el brief trae el dato real: diferenciador (oferta.diferenciador: lo que lo distingue de la competencia o su ventaja injusta), oferta (servicio o producto estrella, o la promoción vigente), prueba (cifra, años, certificación o reseña real del brief), vision (su historia o visión). Si un dato no está en el brief, omite esa diapositiva; nunca inventes. Cada una: una sola idea, beneficio antes que característica, titular de 3 a 8 palabras.
 Fotos del cliente (cada una con su descripción hecha por IA): ${JSON.stringify(cat.map(({ id, descripcion, tipo }) => ({ id, descripcion, tipo })))}
 Regla de fotos: en cada variante y en cada diapositiva pon "foto" con el id de la foto que muestra EXACTAMENTE lo que dice ese texto. Si el texto habla de un producto o servicio (p. ej. smash cake, newborn, maternidad, un platillo), la foto debe ser de ese mismo producto o servicio; nunca la de otro. Si el texto es general (años, visión, trato, zona), elige una foto general que no muestre un producto distinto al que mencionan otros textos. Si ninguna foto corresponde, deja "foto":"". Procura que las ${nVar} variantes abran con fotos distintas cuando el texto lo permita.
@@ -357,8 +357,9 @@ Responde SOLO JSON: {${sinDescripcion.length ? '"descripciones":{"nombre exacto 
   const urlDe = (id) => cat.find((f) => f.id === String(id || '').trim())?.url || null;
   // Tiempos de espera que el negocio no dio ("recoge en menos de 15 minutos") se quitan (16-dic-2026, Mare Que Burger).
   const fuenteDatos = JSON.stringify({ brief, menu: mat.menu_texto || [] });
-  const sinProm = (x, modo) => sinPromesasInventadas(limpio(x), fuenteDatos, { modo });
-  d.variantes = (d.variantes || []).map((v) => ({ titular: sinProm(v.titular, 'frase'), subtitulo: sinProm(v.subtitulo), cta: sinProm(v.cta, 'frase'), foto_url: urlDe(v.foto) }));
+  const veg = esVegano(brief);
+  const sinProm = (x, modo) => { const t = sinPromesasInventadas(limpio(x), fuenteDatos, { modo }); return veg ? (modo === 'frase' ? (hablaDeCarne(t) ? '' : t) : sinCarne(t)) : t; };
+  d.variantes = (d.variantes || []).map((v) => ({ titular: sinProm(v.titular, 'frase'), subtitulo: sinProm(v.subtitulo), cta: sinProm(v.cta, 'frase'), foto_url: urlDe(v.foto) })).filter((v, i, a) => v.titular || a.every((x) => !x.titular));
   d.diapositivas = (Array.isArray(d.diapositivas) ? d.diapositivas : []).map((x) => ({ tipo: limpio(x?.tipo), titular: sinProm(x?.titular, 'frase'), apoyo: sinProm(x?.apoyo), cta: sinProm(x?.cta, 'frase'), foto_url: urlDe(x?.foto) })).filter((x) => x.titular && x.titular.length <= 60).slice(0, 4);
   if (d.sobre) d.sobre = sinProm(d.sobre);
   if (Array.isArray(d.info)) d.info = d.info.map((x) => sinProm(x, 'frase')).filter(Boolean);

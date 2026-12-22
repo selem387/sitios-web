@@ -32,3 +32,14 @@ export function sinPromesasInventadas(texto, fuente = '', { modo = 'oracion' } =
   const oraciones = t.match(/[^.!?]+[.!?]*/g) || [t];
   return oraciones.filter((o) => !promesasInventadas(o, fuente).length).join('').replace(/\s{2,}/g, ' ').trim();
 }
+
+// 22-dic-2026 (Crush, restaurante vegano): la portada de Estrellas decía "Hechas con carne jugosa". En un negocio vegano o
+// vegetariano ningún texto habla de carne: se quita la oración (o se descarta el titular) salvo que diga que es vegetal.
+const ANIMAL = /\b(carnes?|pollo|res|cerdo|puerco|pescados?|mariscos?|camar[oó]n(?:es)?|tocino|jam[oó]n|chorizo|at[uú]n|salm[oó]n)\b/iu;
+const VEGETAL = /\b(vegan[oa]s?|vegetal(?:es)?|de soya|plant[- ]based|seit[aá]n|tofu)\b/iu;
+export const esVegano = (brief) => /vegan|vegetarian/i.test(JSON.stringify(brief?.negocio || {}));
+export const hablaDeCarne = (t) => String(t || '').split(/(?<=[.!?])\s+/).some((o) => ANIMAL.test(o) && !VEGETAL.test(o));
+export function sinCarne(texto) {
+  const oraciones = String(texto || '').match(/[^.!?]+[.!?]*/g) || [];
+  return oraciones.filter((o) => !hablaDeCarne(o)).join('').replace(/\s{2,}/g, ' ').trim();
+}
