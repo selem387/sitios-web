@@ -70,10 +70,11 @@ test('Jessica queda con yesica@intiviso.com sin código, y no se pisa si ya vali
   const datos = new Map();
   const almacen = { leer: async (k) => datos.get(k) || null, guardar: async (k, v) => datos.set(k, { ...(datos.get(k) || {}), ...v }), todos: async () => [...datos.entries()].map(([cuenta, v]) => ({ cuenta, ...v })) };
   const hechos = await R.sembrarRemitentes({ almacen });
-  assert.deepEqual(hechos, ['intiviso.lab@gmail.com → yesica@intiviso.com']);
+  assert.deepEqual(hechos, ['intiviso.lab@gmail.com → yesica@intiviso.com', 'intiviso.lab@gmail.com firma "Yesica"']);
   const r = await R.remitenteDe('intiviso.lab@gmail.com', { almacen });
   assert.equal(r.correo, 'yesica@intiviso.com');
   assert.equal(r.validado, true);
+  assert.equal(r.nombre, 'Yesica');
   assert.deepEqual(await R.sembrarRemitentes({ almacen }), []);
   datos.set('intiviso.lab@gmail.com', { correo: 'otra@intiviso.com', correo_validado: new Date() });
   await R.sembrarRemitentes({ almacen });
@@ -127,4 +128,18 @@ test('/mi-envio/prueba: solo Sebastián, y el correo de prueba llega a su propio
   assert.equal(mandados.length, 1);
   assert.deepEqual(mandados[0].to, ['selem387@gmail.com']);
   assert.match(mandados[0].from, /<yesica@intiviso\.com>$/);
+});
+
+test('el remitente de Jessica se lee "Yesica · Intiviso" aunque antes tuviera "Jessica", y respeta otro nombre que ella ponga', async () => {
+  const almacen = almacenMemoria();
+  await almacen.guardar('intiviso.lab@gmail.com', { correo: 'yesica@intiviso.com', correo_validado: new Date(), nombre: 'Jessica' });
+  await R.sembrarRemitentes({ almacen });
+  const mandados = [];
+  const r = await R.enviarComoOperadora('intiviso.lab@gmail.com', { para: 'selem387@gmail.com', asunto: 'x', html: '<p>x</p>' },
+    { almacen, dominio: async () => ({ proveedor: 'ghl', listo: true, estado: 'verified' }), enviar: async (m) => { mandados.push(m); return { id: 'm' }; } });
+  assert.equal(mandados[0].from, 'Yesica · Intiviso <yesica@intiviso.com>');
+  assert.equal(r.desde, 'yesica@intiviso.com');
+  await R.guardarNombre('intiviso.lab@gmail.com', 'Yesi M.', { almacen });
+  await R.sembrarRemitentes({ almacen });
+  assert.equal((await R.remitenteDe('intiviso.lab@gmail.com', { almacen })).nombre, 'Yesi M.');
 });
