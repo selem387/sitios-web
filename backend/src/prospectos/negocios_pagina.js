@@ -32,6 +32,6 @@ export function paginaNegocios({ items = [], cuenta = {} } = {}) {
 }
 
 /** Pestaña que se abrió para WhatsApp y no se pudo: dice por qué y cómo volver. */
-export function paginaAviso(motivo, titulo = 'No se abrió WhatsApp') {
-  return `${cabeza(titulo)}<main class="w"><div class="panel vacio" style="margin-top:48px"><h2>${esc(titulo)}</h2><p>${esc(motivo)}</p><a class="b1" href="/negocios">Volver a la lista</a></div></main></body></html>`;
+export function paginaAviso(motivo, titulo = 'No se abrió WhatsApp', boton = 'Volver a la lista') {
+  return `${cabeza(titulo)}<main class="w"><div class="panel vacio" style="margin-top:48px"><h2>${esc(titulo)}</h2><p>${esc(motivo)}</p><a class="b1" href="/negocios">${esc(boton)}</a></div></main></body></html>`;
 }
