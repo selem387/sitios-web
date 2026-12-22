@@ -81,3 +81,31 @@ export async function revisarFaltantesUnaVez({ clave = 'revisar_faltantes_22dic'
   decir(`listo: pasaron ${pasan}, no pasaron ${no}`);
   await bitacoraNegocioVe();
 }
+
+// Al abrir las que pasaron (22-dic-2026) dos traen el nombre del negocio partido a media palabra: la IA lo marcó en la
+// revisión anterior y esta vez no lo vio. Es una falla de las reglas (algo cortado dentro de la página): no se muestran.
+export const NOMBRE_PARTIDO = [
+  { folio: '76e6s9', numero: 6, letra: 'CE', motivo: 'roto: nombre del negocio partido en el sello y en el pie ("Barbac / oa Tulanci / ngo")' },
+  { folio: 't5cwj3', numero: 5, letra: 'CG', motivo: 'roto: nombre del negocio partido en la portada de computadora ("RESTAURAN / TE")' },
+];
+
+/** Corrige el resultado de esas propuestas en la revisión vigente. Con la misma plantilla y solo si estaban aprobadas. */
+export function sinPasar(opciones, { numero, letra, motivo }) {
+  const o = (opciones || []).find((x) => Number(x.numero) === numero);
+  if (!o || o.letra !== letra || o.ok !== true) return null;
+  return unir(opciones, [{ ...o, ok: false, motivos: [motivo] }]);
+}
+
+export async function nombrePartidoUnaVez({ clave = 'nombre_partido_22dic' } = {}) {
+  if (!pdb.activo()) return;
+  if ((await pdb.q(`SELECT 1 FROM prospeccion.config WHERE clave = $1`, [clave])).rows.length) return;
+  const RA = await import('./revision_auto.js');
+  for (const x of NOMBRE_PARTIDO) {
+    const n = (await pdb.q(`SELECT * FROM prospeccion.negocios WHERE folio = $1`, [x.folio])).rows[0];
+    const nuevas = n && sinPasar((await RA.revisionVigente(n))?.opciones, x);
+    if (nuevas) await RA.guardarRevision(n, nuevas);
+    console.log(`[faltantes] ${x.folio} · ${x.numero}: ${nuevas ? `no se muestra, ${x.motivo}` : 'sin cambio'}`);
+  }
+  await pdb.q(`INSERT INTO prospeccion.config (clave, valor) VALUES ($1, $2) ON CONFLICT DO NOTHING`, [clave, new Date().toISOString()]);
+  await bitacoraNegocioVe();
+}
