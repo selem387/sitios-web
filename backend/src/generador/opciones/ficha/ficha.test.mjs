@@ -84,6 +84,15 @@ test('22-dic (La Espiga): una reseña va grande al centro, "va bien con" sin fot
   assert.ok(!D.notas.includes('Local en Mérida'));
 });
 
+test('22-dic (Burger\'s 66): "va bien con" de 2 o 3 fotos no abre columnas de más y el correo se parte solo en la arroba', () => {
+  const mat = matDe(5); mat.trabajos = mat.trabajos.slice(0, 4);
+  const [p] = gen({ solo: 'P', mat, brief: { ...brief, contacto: { ...brief.contacto, email: 'hola@puntolegal.mx' } } });
+  const n = (p.html.match(/fp-plist2 n(\d)/) || [])[1];
+  if (n) assert.ok(Number(n) >= 2);
+  assert.match(p.html, /hola@<wbr>puntolegal\.mx/);
+  assert.match(p.html, /\.fp-plist2\.n2\{grid-template-columns:repeat\(2/);
+});
+
 test('22-dic: la barra de muestra vuelve a medir los encabezados sin dejarlos flotando', async () => {
   const src = await import('node:fs').then((f) => f.readFileSync(new URL('../../barra_borrador.js', import.meta.url), 'utf8'));
   assert.match(src, /function medirFijos\(\)\{for\([^)]*\)fijos\[j\]\.style\.removeProperty\('top'\);fijos=\[\]/);

@@ -18,6 +18,9 @@ export const LAS_17 = [
 // Tercera vuelta, solo las que al abrirlas todavía traían algo: foto con franja negra, nombres de foto en la carta, índice chueco.
 export const OTRA_VEZ = LAS_17.filter((x) => ['dz35xs 5', '76e6s9 6', '2ww53h 6', 't5cwj3 5', 'pkmbak 8', '62zsfr 6', '6yg3pc 6', '6354qd 5', '2uub36 5', 'bn58uy 6', 'zewrfc 6'].includes(`${x.folio} ${x.numero}`));
 
+// Cuarta vuelta: la tercera le quitó fotos buenas a Barbacoa por tomarlas como sobras; en las P faltaba el correo entero y sobraban rellenos.
+export const CUARTA = LAS_17.filter((x) => ['76e6s9 6', '62zsfr 6', '6yg3pc 6', 'zewrfc 6', 'bn58uy 6', '2uub36 5'].includes(`${x.folio} ${x.numero}`));
+
 const MINIMO_FOTOS = 4;
 const LARGO_RESENA = 300;
 
@@ -39,15 +42,15 @@ const FOTO = (n) => `Foto de "${n}" para su página web. Marca solo lo que de ve
 - cartel: lo principal de la foto es un cartel, letrero o cuadro con datos o letras (no una fachada).
 - borrosa: está movida, pixelada (cuadro de un video) o tan desenfocada que no se distingue.
 - ajena: no muestra su comida, sus bebidas, su local ni a su gente atendiendo o a clientes comiendo (por ejemplo un grupo posando con motos, un objeto suelto o un empaque sin chiste).
-- restos: comida a medio comer, plato con sobras o cubiertos usados encima.
+- restos: plato ya comido en buena parte o revuelto, con sobras. No cuenta un platillo recién servido, un taco en la mano ni una mesa con comida.
 - calidad: de 1 a 10 qué tan antojable y profesional se ve en su página.`;
-const DEFECTOS = { texto_encima: 'texto encima', collage_o_anuncio: 'collage o anuncio', cartel: 'es un cartel', borrosa: 'borrosa', ajena: 'no es de su comida ni de su local', restos: 'comida a medio comer' };
+const DEFECTOS = { texto_encima: 'texto encima', collage_o_anuncio: 'collage o anuncio', cartel: 'es un cartel', borrosa: 'borrosa', ajena: 'no es de su comida ni de su local' };
 
 /** ¿Trae una franja negra lisa arriba, abajo o a un lado (captura de historia mal recortada)? 22-dic-2026, Biggy Burguer. */
 export async function franjaNegra(buffer) {
   const sharp = (await import('sharp')).default;
   const L = 50;
-  const px = await sharp(buffer).greyscale().resize(L, L, { fit: 'fill' }).raw().toBuffer();
+  const px = await sharp(buffer).flatten({ background: '#ffffff' }).greyscale().resize(L, L, { fit: 'fill' }).raw().toBuffer();
   const negra = (f) => { for (let i = 0; i < L; i++) if (f(i) > 10) return false; return true; };
   const cuenta = (g) => { let n = 0; while (n < L && negra((i) => g(n, i))) n++; return n; };
   return Math.max(cuenta((n, i) => px[n * L + i]), cuenta((n, i) => px[(L - 1 - n) * L + i]), cuenta((n, i) => px[i * L + n]), cuenta((n, i) => px[i * L + L - 1 - n])) >= 5;
@@ -63,7 +66,7 @@ export async function mirar(clase, url, negocio, { pedir = null } = {}) {
       contenido: [{ type: 'image', source: { type: 'url', url } }, { type: 'text', text: (clase === 'logo' ? LOGO : FOTO)(negocio) }],
       schema: clase === 'logo'
         ? { type: 'object', properties: { motivo: { type: 'string', description: 'en pocas palabras' }, sirve: bool }, required: ['motivo', 'sirve'] }
-        : { type: 'object', properties: { ...Object.fromEntries(Object.keys(DEFECTOS).map((k) => [k, bool])), calidad: { type: 'integer' } }, required: [...Object.keys(DEFECTOS), 'calidad'] },
+        : { type: 'object', properties: { ...Object.fromEntries(Object.keys(DEFECTOS).map((k) => [k, bool])), restos: bool, calidad: { type: 'integer' } }, required: [...Object.keys(DEFECTOS), 'calidad'] },
       max_tokens: 300, timeoutMs: 60000,
     });
     const contesto = (x) => typeof (x?.data || x)?.[clase === 'logo' ? 'sirve' : 'texto_encima'] === 'boolean';
@@ -79,7 +82,8 @@ export async function mirar(clase, url, negocio, { pedir = null } = {}) {
     const calidad = Number(d.calidad) || 5;
     if (!pedir && await fetch(url, { signal: AbortSignal.timeout(20000) }).then(async (x) => franjaNegra(Buffer.from(await x.arrayBuffer()))).catch(() => false)) malos.push('franja negra');
     if (!malos.length && calidad < 5) malos.push(`se ve mal (${calidad} de 10)`);
-    return { sirve: !malos.length, calidad, motivo: malos.join(', ') };
+    // Con sobras se queda, pero al final: nunca en la portada si hay otra.
+    return { sirve: !malos.length, calidad: d.restos === true ? Math.min(calidad, 4) : calidad, motivo: malos.join(', ') };
   } catch (err) { return { sirve: clase === 'foto', calidad: 5, motivo: `no se pudo mirar: ${err.message}`.slice(0, 120) }; }
 }
 

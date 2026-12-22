@@ -12,7 +12,7 @@ const noPlatillo = (x) => /\b(bolsas?|empaques?|envolturas?|local|fachada|interi
 
 // 22-dic-2026 (Pizza & Corre): los nombres salidos de describir una foto no son renglones del menú ("Evento con trajes
 // típicos y pizzas") ni dicen en qué se sirvió ("Pizza hawaiana en bandeja metálica").
-const NO_ES_DE_LA_CARTA = /\b(eventos?|trajes?|personas?|clientes?|comensales|grupo de|mujeres|hombres|meser[oa]s?|mascota|triciclo|celebracion|ambiente|mesas? con|decoracion)\b/;
+const NO_ES_DE_LA_CARTA = /\b(eventos?|trajes?|personas?|clientes?|comensales|grupo de|mujeres|hombres|meser[oa]s?|mascota|triciclo|celebracion|ambiente|mesas? con|decoracion|refrigerad[oa]s?|tematic[oa]s?|circuito)\b/;
 const RECIPIENTE = /\s+(?:servid[oa]s?\s+)?(?:en|sobre)\s+(?:una?\s+)?(?:bandeja|charola|caja|tabla|plato|canasta|mesa|envase|recipiente|empaque)\b(?!\s+de\s+(?!madera|cart[oó]n|metal|pl[aá]stico|unicel|barro)).*$/i;
 /** "26) KIMCHI CHI GUE" → "KIMCHI CHI GUE" (número del menú impreso; "4 quesos" y "2x1" quedan igual). */
 export const sinNumero = (nombre) => String(nombre || '').trim().replace(/^\d{1,3}\s*[).]\s*(?=\p{L})/u, '');
@@ -20,7 +20,7 @@ export const sinNumero = (nombre) => String(nombre || '').trim().replace(/^\d{1,
 export function nombreDeCarta(nombre) {
   const t = sinNumero(nombre);
   if (NO_ES_DE_LA_CARTA.test(k0(t)) || noPlatillo({ nombre: t })) return '';
-  const corto = t.replace(RECIPIENTE, '').trim();
+  const corto = t.replace(/^platos?\s+(?=platillos?\b)/i, '').replace(RECIPIENTE, '').trim().replace(/^./, (x) => x.toUpperCase());
   return corto.length >= 4 ? corto : t;
 }
 
@@ -57,7 +57,7 @@ export function datosRestaurante(d) {
   const prods = (d.menu?.productos || []).filter((x) => x.img);
   if (!grupos.length && prods.length) grupos = [{ nombre: 'Lo más pedido', items: prods.slice(0, MAX_ITEMS).map((p) => ({ nombre: p.nombre, precio: p.precio, descripcion: p.descripcion })) }];
   const reales = (d.fotosSl?.length ? d.fotosSl : [mat.hero, ...(mat.local || []), ...(mat.trabajos || []), ...(mat.fotos || []).filter((x) => !x.sin_fondo && x.tipo !== 'foto_producto')])
-    .filter((x, i, a) => x?.url && a.findIndex((y) => y?.url === x.url) === i).map((x) => ({ ...x }));
+    .filter((x, i, a) => x?.url && a.findIndex((y) => y?.url === x.url) === i).map((x) => ({ ...x, ...(x.nombre ? { nombre: nombreDeCarta(x.nombre) } : {}) }));
   let platillos = (prods.length || d.menu?.administrado ? prods.map((p) => ({ url: p.img, alt: p.nombre, nombre: p.nombre, recortado: p.recortado, precio: p.precio, descripcion: p.descripcion, ancho: p.ancho, alto: p.alto }))
     : (mat.fotos || []).filter((x) => x.tipo === 'foto_producto').map((x) => ({ url: x.url, alt: x.nombre || x.alt, nombre: x.nombre, recortado: x.sin_fondo, ancho: x.ancho, alto: x.alto })))
     .filter((x, i, a) => x.url && a.findIndex((y) => y.url === x.url) === i && !reales.some((r) => r.url === x.url))
