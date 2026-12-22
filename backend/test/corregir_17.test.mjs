@@ -53,6 +53,7 @@ test('mirar: sin respuesta de la IA la foto se queda y el logo no se usa', async
   const f = (d) => mirar('foto', 'u', 'N', { pedir: async () => ({ data: { texto_encima: false, collage_o_anuncio: false, cartel: false, borrosa: false, ajena: false, calidad: 7, ...d } }) });
   assert.equal((await f({})).sirve, true);
   assert.equal((await f({ calidad: 3 })).sirve, false);
+  assert.deepEqual(await f({ restos: true }), { sirve: true, calidad: 4, motivo: '' });
   assert.deepEqual(await f({ texto_encima: true, cartel: true }), { sirve: false, calidad: 7, motivo: 'texto encima, es un cartel' });
 });
 
@@ -96,6 +97,8 @@ test('foto con franja negra lisa no se usa; una foto de noche sí', async () => 
   assert.equal(await franjaNegra(foto), false);
   assert.equal(await franjaNegra(conFranja), true);
   assert.equal(await franjaNegra(await sharp(color({ r: 25, g: 22, b: 30 })).png().toBuffer()), false);
+  const recorte = await sharp({ create: { width: 200, height: 330, channels: 4, background: { r: 0, g: 0, b: 0, alpha: 0 } } }).composite([{ input: foto, top: 0, left: 0 }]).png().toBuffer();
+  assert.equal(await franjaNegra(recorte), false, 'un recorte sin fondo no trae franja');
   assert.equal(OTRA_VEZ.length, 11);
 });
 

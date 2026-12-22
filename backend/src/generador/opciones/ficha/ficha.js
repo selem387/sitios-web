@@ -249,14 +249,14 @@ function sellosHTML(D) {
 
 function paresHTML(D) {
   if (D.pares.length < 2) return '';
-  return `<section class="fp-pares" aria-labelledby="fp-pa-t"><div class="fp-wrap"><h2 class="fp-pa-h" id="fp-pa-t"><span>va bien con</span></h2><ul class="fp-plist2">${D.pares.map((x) => `<li><figure class="${x.foto.recorte ? 'recorte' : ''}">${imgTag(x.foto)}</figure><p class="fp-pan">${esc(x.nombre)}</p>${x.precio ? `<p class="fp-pap">${esc(x.precio)}</p>` : ''}</li>`).join('')}</ul></div></section>`;
+  return `<section class="fp-pares" aria-labelledby="fp-pa-t"><div class="fp-wrap"><h2 class="fp-pa-h" id="fp-pa-t"><span>va bien con</span></h2><ul class="fp-plist2 n${D.pares.length}">${D.pares.map((x) => `<li><figure class="${x.foto.recorte ? 'recorte' : ''}">${imgTag(x.foto)}</figure><p class="fp-pan">${esc(x.nombre)}</p>${x.precio ? `<p class="fp-pap">${esc(x.precio)}</p>` : ''}</li>`).join('')}</ul></div></section>`;
 }
 
 function pieHTML(D, wa, ctaHTML) {
   const c = D.contacto;
   const redes = (c.redes || []).map(([n, u]) => `<a href="${esc(u)}" target="_blank" rel="noopener">${esc(n)}</a>`).join('');
   return `<section class="fp-pie" id="contacto" aria-labelledby="fp-pie-t"><div class="fp-wrap"><div class="fp-pie-a"><h2 class="fp-h2" id="fp-pie-t">visítanos</h2><p class="fp-intro-t">${esc([D.giro, D.ciudad].filter(Boolean).join(' · '))}</p>${ctaHTML}</div>
-<div class="datos">${c.dir ? `<p><b>Dónde</b>${esc(direccionSinRepetir([c.dir, c.ciudad].filter(Boolean).join(', ')))}</p>` : ''}${c.horas.length ? `<p><b>Horario</b>${c.horas.map((h) => `<span>${esc(h)}</span>`).join('')}</p>` : ''}${c.tel && wa ? `<p><b>WhatsApp</b><a${wa}>${esc(c.tel)}</a></p>` : ''}${c.email ? `<p><b>Correo</b><a href="mailto:${esc(c.email)}">${esc(c.email)}</a></p>` : ''}${redes ? `<p><b>Redes</b><span class="fp-redes">${redes}</span></p>` : ''}</div></div></section>`;
+<div class="datos">${c.dir ? `<p><b>Dónde</b>${esc(direccionSinRepetir([c.dir, c.ciudad].filter(Boolean).join(', ')))}</p>` : ''}${c.horas.length ? `<p><b>Horario</b>${c.horas.map((h) => `<span>${esc(h)}</span>`).join('')}</p>` : ''}${c.tel && wa ? `<p><b>WhatsApp</b><a${wa}>${esc(c.tel)}</a></p>` : ''}${c.email ? `<p><b>Correo</b><a href="mailto:${esc(c.email)}">${esc(c.email).replace('@', '@<wbr>')}</a></p>` : ''}${redes ? `<p><b>Redes</b><span class="fp-redes">${redes}</span></p>` : ''}</div></div></section>`;
 }
 
 function pedidoHTML(D, numero) {
@@ -430,6 +430,7 @@ html.fp-js .fp-colu:not(.abierta) .fp-cd{display:none}
 .fp-pares{background:var(--crema);color:var(--tinta);padding:clamp(56px,8vw,96px) 0}
 .fp-pa-h{display:flex;align-items:center;gap:20px;font-family:var(--ft);font-size:clamp(26px,3vw,40px);text-transform:lowercase;margin-bottom:34px}.fp-pa-h::before,.fp-pa-h::after{content:"";flex:1;border-top:1px solid currentColor}
 .fp-plist2{list-style:none;display:grid;grid-template-columns:repeat(auto-fit,minmax(170px,1fr));gap:28px;text-align:center}
+@media (min-width:700px){.fp-plist2.n2{grid-template-columns:repeat(2,minmax(0,300px));justify-content:center}.fp-plist2.n3{grid-template-columns:repeat(3,minmax(0,280px));justify-content:center}}
 .fp-plist2 figure{margin:0 0 12px;aspect-ratio:4/5;display:grid;place-items:center;overflow:hidden}.fp-plist2 figure img{width:100%;height:100%;object-fit:cover}.fp-plist2 figure.recorte img{width:auto;height:92%;object-fit:contain;filter:drop-shadow(0 16px 18px rgba(0,0,0,.25))}
 .fp-pan{font-family:var(--fl);font-weight:600;text-transform:uppercase;letter-spacing:.1em;margin:0 auto}.fp-pap{font-weight:700;margin:0 auto}
 .fp-pie{background:#000;color:#fff;padding:clamp(60px,8vw,100px) 0}.fp-pie .fp-wrap{display:grid;gap:36px}.fp-pie-a{display:grid;justify-items:center;text-align:center}.fp-pie .fp-intro-t{color:#cfcac2;margin-bottom:18px}

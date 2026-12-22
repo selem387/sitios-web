@@ -5,6 +5,8 @@ import { datosRestaurante, nombreDeCarta } from '../src/generador/kit/datos_rest
 
 test('lo que describe la foto no es un renglón del menú', () => {
   assert.equal(nombreDeCarta('Evento con trajes típicos y pizzas'), '');
+  assert.equal(nombreDeCarta('Caja refrigerada de frutas y salchichas'), '');
+  assert.equal(nombreDeCarta('Plato platillo de carne con salsa cremosa'), 'Platillo de carne con salsa cremosa');
   assert.equal(nombreDeCarta('Pizza hawaiana en bandeja metálica'), 'Pizza hawaiana');
   assert.equal(nombreDeCarta('Tostadas en plato de unicel'), 'Tostadas');
 });
