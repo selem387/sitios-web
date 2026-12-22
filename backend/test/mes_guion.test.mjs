@@ -1,0 +1,83 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { revisar, escribir, ordenar, ANGULOS, textoMaterial } from '../src/mes/guion.js';
+import { FORMATOS, repartir, armarPieza, coloresVideo, contraste, porClave } from '../src/mes/plantillas.js';
+
+const m = { nombre: 'Burger Sol', giro: 'hamburguesas', ciudad: 'Mérida', bio: '', diferenciador: 'El pan hecho en casa', historia: '', calificacion: 4.6, total_resenas: 1230,
+  productos: [{ nombre: 'Hamburguesa clásica' }, { nombre: 'Papas gajo' }], resenas: [{ texto: 'La carne está jugosa y el pan es una delicia', nombre: 'Laura' }], preguntas: [{ pregunta: '¿Tienen terraza?', respuesta: 'Sí, tenemos mesas al aire libre' }],
+  horarios: 'lunes: 13:00–22:30', direccion: { calle: 'Calle 60 455', colonia: 'Centro', ciudad: 'Mérida' }, contacto: '@burgersol', logo: 'https://x.mx/logo.png',
+  publicaciones: [{ red: 'instagram', fecha: '2026-12-10', texto: 'Todos los martes 2x1 en hamburguesas clásicas' }, { red: 'instagram', fecha: '2026-12-15', texto: 'Este sábado música en vivo con DJ Tavo' }, { red: 'facebook', fecha: '2026-03-01', texto: 'Todos los jueves de alitas con descuento' }],
+  fotos: [1, 2, 3, 4, 5, 6].map((i) => ({ id: String(i), url: `https://x.mx/${i}.jpg`, que: `foto ${i}` })) };
+const AHORA = new Date('2026-12-22T18:00:00Z');
+const p = (x = {}) => ({ angulo: 'producto', tema: 'pan de la casa', fuente: { cita: 'El pan hecho en casa' }, escenas: [{ foto: '1', pantalla: 'El pan *importa*', voz: 'El pan de la casa se nota desde la primera mordida.' }, { foto: '2', pantalla: 'Hecho en casa', voz: 'Lo hacemos nosotros mismos, sin prisas.' }],
+  cta: { titulo: 'Ven a probarla', accion: 'Escríbenos', voz: 'Escríbenos y te esperamos.' }, texto: 'Hay hamburguesas que se recuerdan por la carne.\n\nLa nuestra también se recuerda por el pan, porque lo hacemos en casa. #hamburguesas #merida', ...x });
+const r = (x, o = {}) => revisar(p(x), m, { ahora: AHORA, ...o }).join(' | ');
+
+test('una publicación con respaldo pasa', () => assert.equal(r({}), ''));
+test('nada inventado: cita, números, precios, superlativos y fechas', () => {
+  assert.match(r({ fuente: { cita: 'Pan horneado en leña' } }), /no está escrita/);
+  assert.match(r({ texto: `${p().texto} Llevamos 25 años` }), /número 25/);
+  assert.match(r({ texto: `${p().texto} Solo $90` }), /precios/);
+  assert.match(r({ texto: `${p().texto} Somos la mejor hamburguesa de Mérida` }), /presume/);
+  assert.match(r({ texto: `${p().texto} Te esperamos este sábado` }), /fecha/);
+  assert.match(r({ texto: `${p().texto} Con 20% de descuento` }), /promoción/);
+  assert.equal(r({ angulo: 'confianza', tema: 'calificación', fuente: { cita: '4.6 estrellas' }, texto: 'Tenemos 4.6 estrellas y 1,230 reseñas en Google. Gracias a cada persona que se tomó el tiempo de escribir. #gracias #merida' }), '');
+});
+test('promociones y eventos: solo los recientes que dicen que se repiten', () => {
+  const promo = { angulo: 'promocion', tema: '2x1', texto: 'Los martes tenemos 2x1 en hamburguesas clásicas. Tráete a quien siempre te roba las papas y se arregla el asunto. #martes #merida' };
+  assert.equal(r({ ...promo, fuente: { cita: 'Todos los martes 2x1 en hamburguesas clásicas' } }), '');
+  assert.match(r({ ...promo, fuente: { cita: 'Este sábado música en vivo' } }), /no dice que se repita/);
+  assert.match(r({ ...promo, fuente: { cita: 'jueves de alitas con descuento' } }), /no es reciente/);
+});
+test('fotos reales y distintas, textos de su tamaño y sin repetir ángulo con tema', () => {
+  assert.match(r({ escenas: [{ ...p().escenas[0], foto: '99' }, p().escenas[1]] }), /no existe/);
+  assert.match(r({ escenas: [p().escenas[0], { ...p().escenas[1], foto: '1' }] }), /repite una foto/);
+  assert.match(r({ escenas: [{ ...p().escenas[0], pantalla: 'x'.repeat(50) }, p().escenas[1]] }), /44 letras/);
+  assert.match(r({}, { previas: [p()] }), /igual que otra/);
+  assert.match(r({ escenas: [{ ...p().escenas[0], pantalla: 'Otro gancho' }, p().escenas[1]], texto: `Otro inicio. ${p().texto}` }, { previas: [p()] }), /mismo ángulo/);
+  assert.match(r({ angulo: 'resena', fuente: { cita: 'El pan hecho en casa' } }), /no es de una reseña/);
+});
+
+test('lo que no pasa se vuelve a pedir y solo se quedan las buenas', async () => {
+  let k = 0; const pedidos = [];
+  const pedir = async (o) => { pedidos.push(o.contenido); k++;
+    return { data: { publicaciones: [p({ tema: `tema ${k}`, escenas: [{ ...p().escenas[0], pantalla: `Gancho *${['uno', 'dos', 'tres', 'cuatro'][k - 1]}*` }, p().escenas[1]], texto: `Inicio ${['uno', 'dos', 'tres', 'cuatro'][k - 1]}. ${p().texto}` }), p({ fuente: { cita: 'inventada por la IA' } })] } }; };
+  const x = await escribir(m, { cuantas: 3, pedir, ahora: AHORA });
+  assert.equal(x.publicaciones.length, 3);
+  assert.equal(pedidos.length, 3);
+  assert.match(pedidos[1], /ERRORES DE LA TANDA ANTERIOR/);
+  assert.match(pedidos[1], /tema 1/, 'le dice cuáles ya están');
+});
+
+test('30 publicaciones: usa los 24 formatos antes de repetir y nunca dos seguidas iguales', () => {
+  const treinta = Array.from({ length: 30 }, () => ({ escenas: [{}, {}, {}, {}] }));
+  const f = repartir(treinta, { fotos: 12, desde: 5 });
+  assert.equal(new Set(f.slice(0, 24)).size, 24);
+  for (let i = 1; i < 30; i++) assert.notEqual(f[i], f[i - 1]);
+  const pocas = repartir(treinta.map(() => ({ escenas: [{}, {}] })), { fotos: 4 });
+  assert.ok(pocas.every((c) => porClave.get(c).min <= 2), 'con pocas fotos no escoge montajes que piden más');
+  assert.ok(!repartir([{ escenas: [{}, {}, {}, {}], sin: ['revelacion'] }], { fotos: 12 }).includes('revelacion'));
+});
+
+test('cada formato arma un pedido completo con las fotos y los colores del negocio, sin imágenes de IA', () => {
+  const q = p({ escenas: [1, 2, 3, 4].map((i) => ({ foto: String(i), pantalla: `Texto *${i}*`, voz: `Voz de la escena ${i} aquí.` })) });
+  for (const f of FORMATOS) {
+    const x = armarPieza(q, f.clave, m, { colores: ['#1b2452', '#ffcc33'], voz: 'es-US-Chirp3-HD-Aoede' }), s = JSON.stringify(x);
+    assert.equal(x.tipo, f.tipo, f.clave);
+    assert.ok(s.includes('https://x.mx/1.jpg'), f.clave);
+    assert.ok(!/generado|prompt/.test(s), f.clave);
+    assert.ok(s.includes('Voz de la escena 1'), f.clave);
+    if (f.tipo === 'video_spec') { assert.equal(x.cuerpo.escenas.at(-1).rol, 'cta'); assert.equal(x.cuerpo.escenas[0].texto_pantalla, 'Texto 1'); assert.equal(x.cuerpo.marca.primario, '#ffcc33'); }
+    if (f.tipo === 'motion') assert.equal(x.cuerpo.escenas.at(-1).tipo, 'cta');
+    if (f.tipo === 'plantilla') assert.ok(x.cuerpo.fotos.length >= f.min);
+  }
+});
+test('los colores del video siempre se leen', () => {
+  for (const c of [[], ['#ffffff', '#fefefe'], ['#000000'], ['#c0392b', '#ffee00'], null]) { const x = coloresVideo(c); assert.ok(contraste(x.acento, x.fondo) >= 3); assert.ok(contraste('#ffffff', x.fondo) >= 7); }
+});
+test('ordena para que no queden dos del mismo ángulo juntas', () => {
+  const o = ordenar(['a', 'a', 'b', 'b', 'c'].map((angulo, i) => ({ angulo, escenas: [{ foto: String(i) }] }))).map((x) => x.angulo);
+  for (let i = 1; i < o.length; i++) assert.notEqual(o[i], o[i - 1]);
+  assert.ok(Object.keys(ANGULOS).length >= 20);
+  assert.match(textoMaterial(m), /1230/);
+});

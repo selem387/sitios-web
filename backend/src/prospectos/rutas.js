@@ -644,8 +644,8 @@ if (process.env.NODE_ENV !== 'test') setTimeout(async () => {
       FROM prospeccion.revision_auto r JOIN prospeccion.negocios n ON n.id = r.negocio_id ORDER BY r.creado DESC LIMIT $1`, [Math.min(100, Number(c.req.query('limite') || 20))])).rows;
     return c.json({ auto_aprobar: A.autoActiva(), minimo: A.minimoOpciones(), tope_dia: A.topeDia(), filas });
   });
-  // Publicaciones del mes (22-dic-2026): al arrancar deja en el registro qué material real hay de los cinco aprobados. Solo lee.
-  if (process.env.NODE_ENV !== 'test') setTimeout(() => import('../mes/material.js').then((m) => m.inventario(['rka7xa', 'zewrfc', 'w9dja9', '76e6s9', 'yw5ubh'])).catch((e) => console.error('[mes material]', e.message)), 15000).unref?.();
+  // Publicaciones del mes (22-dic-2026, mes/index.js): se preparan de fondo. No le escriben a nadie ni publican.
+  if (process.env.NODE_ENV !== 'test') setTimeout(() => import('../mes/index.js').then((m) => m.iniciar()).catch((e) => console.error('[mes]', e.message)), 40000).unref?.();
   if (process.env.NODE_ENV !== 'test') setTimeout(() => import('./negocios.js').then((m) => m.bitacoraNegocios()).catch((e) => console.error('[negocios] bitácora', e.message)), 25000).unref?.();
   if (process.env.NODE_ENV !== 'test') setTimeout(() => ligaDePrueba({ dominio: DOMINIOS()[0] }).catch((e) => console.error('[ligas] prueba', e.message)), 22000).unref?.();
   if (process.env.NODE_ENV !== 'test') setTimeout(() => bitacoraNegocioVe().catch((e) => console.error('[negocio ve todas]', e.message)), 20000).unref?.();

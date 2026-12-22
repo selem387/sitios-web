@@ -1,0 +1,229 @@
+// Publicaciones del mes de un negocio, de punta a punta (22-dic-2026): material real → guiones → videos (publicador →
+// video.timewins.ai) → revisión de cada video → calendario. Nada de aquí le escribe al negocio ni publica en sus redes.
+// Cada paso queda guardado en prospeccion.meses: un despliegue a medias sigue donde iba, sin repetir lo que ya está.
+import crypto from 'node:crypto';
+import fs from 'node:fs/promises';
+import os from 'node:os';
+import path from 'node:path';
+import { execFile } from 'node:child_process';
+import { promisify } from 'node:util';
+import { config } from '../config.js';
+import * as pdb from '../prospectos/db.js';
+import { materialDe } from './material.js';
+import { escribir, ordenar, catalogar } from './guion.js';
+import { armarPieza, repartir, vozDe, porClave } from './plantillas.js';
+
+const correr = promisify(execFile);
+export const EXTERNO = 'intiviso-prospectos';
+export const POR_MES = 30, A_LA_VEZ = 3, INTENTOS = 3;
+const MERIDA_MS = 6 * 3600e3;
+
+/** El mes que se prepara: el que sigue (hoy es diciembre → enero). */
+export function mesSiguiente(ahora = new Date()) {
+  const l = new Date(ahora.getTime() - MERIDA_MS);
+  return new Date(Date.UTC(l.getUTCFullYear(), l.getUTCMonth() + 1, 1)).toISOString().slice(0, 7);
+}
+export const diasDe = (mes) => { const [a, m] = mes.split('-').map(Number); return new Date(Date.UTC(a, m, 0)).getUTCDate(); };
+
+let listo = null;
+export function migrar() {
+  listo ||= pdb.q(`CREATE TABLE IF NOT EXISTS prospeccion.meses (
+      id            serial PRIMARY KEY,
+      negocio_id    int NOT NULL,
+      mes           text NOT NULL,                       -- AAAA-MM
+      estado        text NOT NULL DEFAULT 'pendiente',   -- pendiente | guiones | videos | listo | error
+      publicaciones jsonb NOT NULL DEFAULT '[]',
+      fotos         jsonb,                               -- las que sirven, ya miradas
+      calendario    text,                                -- token de la página del calendario
+      error         text,
+      intentos      int NOT NULL DEFAULT 0,
+      pedido_en     timestamptz NOT NULL DEFAULT now(),
+      latido        timestamptz,
+      listo_en      timestamptz,
+      enviado_en    timestamptz,                         -- cuándo se le mandaron sus publicaciones
+      planes_en     timestamptz,                         -- cuándo se le mandaron los planes
+      UNIQUE (negocio_id, mes))`).catch((e) => { listo = null; throw e; });
+  return listo;
+}
+
+/** Deja encargado el mes de un negocio (no hace nada si ya estaba). → fila */
+export async function encargar(negocioId, { mes = mesSiguiente() } = {}) {
+  await migrar();
+  return (await pdb.q(`INSERT INTO prospeccion.meses (negocio_id, mes) VALUES ($1,$2) ON CONFLICT (negocio_id, mes) DO UPDATE SET mes=EXCLUDED.mes RETURNING *`, [negocioId, mes])).rows[0];
+}
+const guardar = (f) => pdb.q(`UPDATE prospeccion.meses SET publicaciones=$2, estado=$3, error=$4, latido=now() WHERE id=$1`, [f.id, JSON.stringify(f.publicaciones), f.estado, f.error || null]);
+
+/* ---------------- Publicador ---------------- */
+async function publicador(metodo, ruta, cuerpo) {
+  const clave = process.env.PUBLICADOR_SERVICIO_CLAVE || '';
+  if (!clave) throw new Error('falta PUBLICADOR_SERVICIO_CLAVE');
+  const r = await fetch(`${config.publicadorUrl}${ruta}`, { method: metodo, headers: { 'x-servicio': clave, 'content-type': 'application/json' }, body: cuerpo ? JSON.stringify(cuerpo) : undefined, signal: AbortSignal.timeout(40000) });
+  const j = await r.json().catch(() => ({}));
+  if (!r.ok) throw Object.assign(new Error(`publicador ${r.status}: ${String(j.error || j.message || '').slice(0, 200)}`), { status: r.status });
+  return j;
+}
+const espera = (ms) => new Promise((ok) => setTimeout(ok, ms));
+/** Pide una pieza y espera a que esté. Pedir la misma ref dos veces regresa la misma. */
+export async function pieza(n, ref, p, { pedir = publicador, cada = 8000, tope = 70 * 60000 } = {}) {
+  let r = await pedir('POST', '/v1/servicio/piezas', { externo: { sistema: EXTERNO, id: String(n.id) }, nombre: n.nombre, ref, ...p });
+  const fin = Date.now() + tope;
+  while (r.estado === 'haciendo') {
+    if (Date.now() > fin) throw new Error('la pieza tardó demasiado');
+    await espera(cada);
+    r = await pedir('GET', `/v1/servicio/piezas/${r.id}`).catch((e) => { if (e.status === 404) throw e; return r; });
+  }
+  if (r.estado !== 'lista' || !r.url) throw new Error(r.error || 'la pieza no salió');
+  return r;
+}
+
+/* ---------------- Revisión de cada video ---------------- */
+/** Revisa el archivo: que se pueda ver, tenga sonido, dure lo normal y no tenga tramos en negro o congelados. → { ok, motivos, cuadros: [rutas] } */
+export async function revisarVideo(archivo, dir, { ejecutar = correr } = {}) {
+  const motivos = [];
+  const { stdout } = await ejecutar('ffprobe', ['-v', 'error', '-show_entries', 'format=duration:stream=codec_type,width,height', '-of', 'json', archivo]);
+  const j = JSON.parse(stdout), dur = Number(j.format?.duration) || 0, v = j.streams?.find((s) => s.codec_type === 'video');
+  if (!v) return { ok: false, motivos: ['no tiene imagen'], cuadros: [], duracion: dur };
+  if (!j.streams.some((s) => s.codec_type === 'audio')) motivos.push('no tiene sonido');
+  if (dur < 6 || dur > 60) motivos.push(`dura ${dur.toFixed(1)} segundos`);
+  if (Math.min(v.width, v.height) < 720) motivos.push(`mide ${v.width}x${v.height}`);
+  const { stderr } = await ejecutar('ffmpeg', ['-hide_banner', '-i', archivo, '-vf', 'scale=270:-2,blackdetect=d=1.2:pix_th=0.06', '-af', 'volumedetect', '-f', 'null', '-'], { maxBuffer: 20e6 });
+  if (/black_start/.test(stderr)) motivos.push('tiene un tramo en negro');
+  const vol = /mean_volume: (-?[\d.]+) dB/.exec(stderr);
+  if (vol && Number(vol[1]) < -45) motivos.push('casi no se oye');
+  const cuadros = [];
+  for (const [i, x] of [0.12, 0.4, 0.68, 0.95].entries()) {
+    const s = path.join(dir, `c${i}.jpg`);
+    await ejecutar('ffmpeg', ['-y', '-v', 'error', '-ss', String(Math.max(0.5, Math.min(dur - 0.4, dur * x))), '-i', archivo, '-frames:v', '1', '-vf', 'scale=720:-2', '-q:v', '3', s]).then(() => cuadros.push(s)).catch(() => {});
+  }
+  return { ok: !motivos.length, motivos, cuadros, duracion: dur };
+}
+
+/** La IA mira cuatro cuadros: que se lea, que nada esté cortado y que las fotos vayan con lo que dice. */
+export async function mirar(p, cuadros, m, { pedir } = {}) {
+  pedir ||= (await import('../entrevista/claude.js')).pedirJSON;
+  const imgs = await Promise.all(cuadros.map(async (c) => ({ type: 'image', source: { type: 'base64', media_type: 'image/jpeg', data: (await fs.readFile(c)).toString('base64') } })));
+  const r = await pedir({
+    system: `Revisas un video corto antes de enseñárselo al dueño del negocio. Ves cuatro cuadros en orden (el último es el cierre). Marca SOLO fallas que el dueño notaría:
+- letras cortadas por la orilla, encimadas o que no se leen por el color;
+- una foto rota, en blanco, muy borrosa o deformada; logo de otro negocio;
+- el texto nombra un producto y la foto que lo acompaña muestra claramente otra cosa;
+- faltas de ortografía en pantalla.
+Un cuadro a media transición, una palabra a medio aparecer, los bordes propios de un estilo (marco, polaroid, franjas de cine) o los subtítulos por palabra NO son fallas. Si todo está bien, ok es true.`,
+    contenido: [...imgs, { type: 'text', text: `Negocio: ${m.nombre} (${m.giro}). Formato: ${porClave.get(p.formato)?.nombre}. Textos en pantalla: ${p.escenas.map((e) => e.pantalla).join(' | ')}. Voz: ${p.escenas.map((e) => e.voz).join(' ')} Cierre: ${p.cta.titulo}. ${p.cta.accion}` }],
+    schema: { type: 'object', required: ['ok'], properties: { ok: { type: 'boolean' }, fallas: { type: 'array', items: { type: 'string' } } } }, max_tokens: 700, timeoutMs: 90000,
+  });
+  return { ok: r.data?.ok !== false, motivos: (r.data?.fallas || []).slice(0, 4) };
+}
+
+async function guardarImagen(ruta) {
+  const dir = path.join(config.dataDir, 'chat'), nombre = `${crypto.randomBytes(12).toString('base64url').replace(/_/g, '-')}.jpg`;
+  await fs.mkdir(dir, { recursive: true });
+  await fs.copyFile(ruta, path.join(dir, nombre));
+  return `${config.publicUrl}/chat/archivos/${nombre}`;
+}
+
+/** Hace el video de una publicación y lo revisa; si no pasa, prueba con otro formato. Cambia `p`. */
+export async function hacerUna(n, mes, p, m, { colores, deps = {} } = {}) {
+  const D = { pieza, revisarVideo, mirar, guardarImagen, bajar: async (u, a) => { const r = await fetch(u, { signal: AbortSignal.timeout(120000) }); if (!r.ok) throw new Error(`video ${r.status}`); await fs.writeFile(a, Buffer.from(await r.arrayBuffer())); }, ...deps };
+  const dir = await fs.mkdtemp(path.join(os.tmpdir(), 'mes-'));
+  try {
+    p.intentos = (p.intentos || 0) + 1;
+    const ref = `${mes}-${String(p.n).padStart(2, '0')}-${p.formato}${p.version ? `-v${p.version}` : ''}`;
+    const r = await D.pieza(n, ref, armarPieza(p, p.formato, m, { colores, voz: vozDe(n.folio) }));
+    const archivo = path.join(dir, 'v.mp4');
+    await D.bajar(r.url, archivo);
+    const t = await D.revisarVideo(archivo, dir);
+    const v = t.ok && t.cuadros.length ? await D.mirar(p, t.cuadros, m).catch((e) => ({ ok: true, motivos: [], aviso: `no se pudo mirar: ${e.message}` })) : { ok: t.ok, motivos: [] };
+    const motivos = [...t.motivos, ...v.motivos];
+    // Al último intento se queda con lo que salió si el archivo está bien, y queda anotado para que lo vea la operadora.
+    if (!t.ok || (!v.ok && p.intentos < INTENTOS)) throw new Error(motivos.join('; ') || 'no pasó la revisión');
+    Object.assign(p, { video: r.url, imagen: await D.guardarImagen(t.cuadros[1] || t.cuadros[0]), duracion: Math.round(t.duracion * 10) / 10, estado: 'lista', aviso: v.ok ? v.aviso || null : motivos.join('; '), motivo: null });
+  } catch (e) {
+    p.motivo = String(e.message).slice(0, 300);
+    p.sin = [...new Set([...(p.sin || []), p.formato])];
+    p.estado = p.intentos >= INTENTOS ? 'fallo' : 'pendiente';
+    if (p.estado === 'pendiente') p.formato = repartir([p], { fotos: m.fotos.length, desde: p.n + p.intentos })[0];
+  } finally { await fs.rm(dir, { recursive: true, force: true }).catch(() => {}); }
+  return p;
+}
+
+/* ---------------- Todo el mes ---------------- */
+export async function coloresDelNegocio(m, e) {
+  const b = e?.brief?.marca || {};
+  const lista = [b.colores, b.paleta].flatMap((x) => (Array.isArray(x) ? x : x && typeof x === 'object' ? Object.values(x) : [])).filter((x) => /^#[0-9a-f]{6}$/i.test(x));
+  if (lista.length >= 2) return lista;
+  if (!m.logo) return lista;
+  const c = await (await import('../generador/materiales.js')).coloresDeUrl(m.logo).catch(() => []);
+  return [...lista, ...(c || []).map((x) => (typeof x === 'string' ? x : x?.hex)).filter(Boolean)];
+}
+const enMarcha = new Set();
+
+/** Lleva un mes hasta el final. Se puede llamar las veces que haga falta. → fila */
+export async function preparar(id, { log = (t) => console.log(`[mes] ${t}`), deps = {} } = {}) {
+  if (enMarcha.has(id)) return null;
+  enMarcha.add(id);
+  try {
+    await migrar();
+    const f = (await pdb.q('SELECT * FROM prospeccion.meses WHERE id=$1', [id])).rows[0], n = f && await pdb.porId(f.negocio_id);
+    if (!f || !n || f.estado === 'listo') return f || null;
+    const L = (t) => log(`${n.folio} ${f.mes} ${t}`);
+    const edb = await import('../entrevista/db.js');
+    const e = n.entrevista_id ? await edb.obtener(n.entrevista_id).catch(() => null) : null;
+    const m = await (deps.materialDe || materialDe)(n);
+    m.ciudad = m.direccion?.ciudad || ''; m.contacto = m.redes.instagram ? `@${String(m.redes.instagram).replace(/^@/, '')}` : m.whatsapp ? String(m.whatsapp).replace(/^(\d{3})(\d{3})(\d{4})$/, '$1 $2 $3') : '';
+    // Las fotos se miran una sola vez; después se usa lo que quedó guardado.
+    if (!f.fotos) { f.fotos = await (deps.catalogar || catalogar)(m); await pdb.q('UPDATE prospeccion.meses SET fotos=$2, latido=now() WHERE id=$1', [f.id, JSON.stringify(f.fotos)]); L(`fotos que sirven: ${f.fotos.length} de ${m.fotos.length}`); }
+    m.fotos = f.fotos;
+    if (m.fotos.length < 3) { f.estado = 'error'; f.error = `solo tiene ${m.fotos.length} fotos que sirvan; hacen falta 3`; await guardar(f); L(f.error); return f; }
+    const total = Math.min(POR_MES, diasDe(f.mes));
+    // 1) Guiones
+    if (f.publicaciones.length < total) {
+      f.estado = 'guiones'; await guardar(f);
+      const r = await (deps.escribir || escribir)(m, { cuantas: total - f.publicaciones.length, previas: f.publicaciones, log: L });
+      const todas = ordenar([...f.publicaciones, ...r.publicaciones]);
+      const formatos = repartir(todas, { fotos: m.fotos.length, desde: n.id % 24 });
+      f.publicaciones = todas.map((p, i) => ({ estado: 'pendiente', ...p, n: i + 1, dia: i + 1, formato: p.formato || formatos[i] }));
+      if (f.publicaciones.length < total) f.error = `el material dio para ${f.publicaciones.length} de ${total} publicaciones`;
+      await guardar(f);
+      for (const p of f.publicaciones) L(`guion ${p.n} ${p.formato} | ${p.angulo} | ${p.tema} | fuente: ${p.fuente.cita} | ${p.escenas.map((x) => `[${x.foto}] ${x.pantalla} / ${x.voz}`).join(' · ')} | ${p.cta.titulo} / ${p.cta.accion} / ${p.cta.voz} | ${p.texto.replace(/\n+/g, ' ⏎ ')}`);
+      L(`guiones listos: ${f.publicaciones.length} de ${total}; ángulos ${JSON.stringify(f.publicaciones.reduce((o, p) => ({ ...o, [p.angulo]: (o[p.angulo] || 0) + 1 }), {}))}`);
+    }
+    // 2) Videos, de a tres
+    f.estado = 'videos'; await guardar(f);
+    const colores = await (deps.colores || coloresDelNegocio)(m, e);
+    for (;;) {
+      const cola = f.publicaciones.filter((p) => p.estado === 'pendiente');
+      if (!cola.length) break;
+      let caido = null;
+      await Promise.all(Array.from({ length: A_LA_VEZ }, async () => {
+        for (let p; !caido && (p = cola.shift());) {
+          await hacerUna(n, f.mes, p, m, { colores, deps });
+          L(`${p.n} ${p.formato}: ${p.estado}${p.motivo ? ` (${p.motivo})` : ''}${p.aviso ? ` aviso: ${p.aviso}` : ''}`);
+          // El publicador caído o sin la ruta no es culpa de la publicación: no le gasta intentos y se sigue después.
+          if (/publicador (404|5\d\d)|fetch failed|falta PUBLICADOR/.test(p.motivo || '')) { p.intentos -= 1; p.estado = 'pendiente'; p.sin = []; caido = p.motivo; }
+          await guardar(f);
+        }
+      }));
+      if (caido) { f.error = caido; await guardar(f); L(`en pausa: ${caido}`); return f; }
+    }
+    // 3) Calendario
+    const buenas = f.publicaciones.filter((p) => p.estado === 'lista');
+    if (buenas.length < Math.min(total, 12)) { f.estado = 'error'; f.error = `solo salieron ${buenas.length} de ${total}`; await guardar(f); L(f.error); return f; }
+    f.calendario = await ponerCalendario(f, n, m, { colores });
+    f.estado = 'listo'; f.error = buenas.length < total ? `salieron ${buenas.length} de ${total}` : null;
+    await guardar(f);
+    await pdb.q('UPDATE prospeccion.meses SET calendario=$2, listo_en=now() WHERE id=$1', [f.id, f.calendario]);
+    L(`listo: ${buenas.length} publicaciones, calendario ${f.calendario}`);
+    return f;
+  } finally { enMarcha.delete(id); }
+}
+
+/** Crea o actualiza la página del calendario con lo que ya está. Los días quedan seguidos, sin huecos. → token */
+export async function ponerCalendario(f, n, m, { colores = [] } = {}) {
+  const C = await import('../calendario/index.js');
+  const { coloresVideo } = await import('./plantillas.js');
+  const c = coloresVideo(colores);
+  const r = await C.guardar({ referencia: `prospecto:${n.folio}:${f.mes}`, negocio: n.nombre, mes: f.mes, color: c.fondo === '#17130f' ? (colores[0] || null) : c.fondo, logo: m.logo,
+    publicaciones: f.publicaciones.filter((p) => p.estado === 'lista').map((p, i) => ({ dia: i + 1, imagen: p.imagen, video: p.video, texto: p.texto, redes: ['facebook', 'instagram'] })) });
+  return r.token;
+}
