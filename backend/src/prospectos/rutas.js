@@ -611,7 +611,7 @@ if (process.env.NODE_ENV !== 'test') setTimeout(async () => {
     const letras = [...new Set((n?.opciones || []).map((o) => o.letra).filter(Boolean))];
     console.log(`[crush] letras ${letras.join(',')} ocultas ${JSON.stringify(n?.ocultas || [])}`);
     const m = await import('./rehacer_aprobadas.js');
-    for (const letra of letras) await m.rehacerMontejoAJUnaVez({ clave: `rehacer_${letra.toLowerCase()}_v2_74gn7a_22dic`, folio: '74gn7a', letra, mantener: true });
+    for (const letra of letras) await m.rehacerMontejoAJUnaVez({ clave: `rehacer_${letra.toLowerCase()}_v3_74gn7a_22dic`, folio: '74gn7a', letra, mantener: true });
   } catch (e) { console.error('[crush]', e.message); }
 }, 75000).unref?.();
 // Revisión por operadora (11-dic-2026): manda el correo del siguiente prospecto (o el primero).
