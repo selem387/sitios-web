@@ -106,6 +106,19 @@ function placa(nombre, ciudad, cls = '') {
 export const fotosMosaico = (fotos) => fotosParejas(fotos);
 export const columnasMosaico = columnasParejas;
 
+/** Frase de la carta: los nombres de sus categorías o, si la única es genérica, sus platillos (22-dic-2026, Cafetería
+ * Impala: decía "En la carta hay lo que ofrecemos"). */
+export function fraseCarta(grupos) {
+  const generica = grupos.length === 1 && /^(lo que ofrecemos|lo m[aá]s pedido|men[uú]|carta|general|platillos)$/i.test(String(grupos[0].nombre || '').trim());
+  const todos = (generica ? grupos[0].items : grupos).map((x) => String(x.nombre || '').trim()).filter(Boolean);
+  const v = todos.slice(0, 4).map((x) => x.charAt(0).toLowerCase() + x.slice(1));
+  if (!v.length) return '';
+  const mas = todos.length > v.length;
+  const y = (x) => (/^h?i(?!e)/i.test(x) ? 'e' : 'y');
+  const lista = mas || v.length === 1 ? v.map((x) => `<b>${esc(x)}</b>`).join(', ') : `${v.slice(0, -1).map((x) => `<b>${esc(x)}</b>`).join(', ')} ${y(v.at(-1))} <b>${esc(v.at(-1))}</b>`;
+  return `En la carta hay ${lista}${mas ? ' y más' : ''}: para compartir en la mesa o pedir para llevar.`;
+}
+
 /** Página completa. */
 export function paginaCantina(d) {
   const D = datosCantina(d);
@@ -151,7 +164,7 @@ export function paginaCantina(d) {
 
   const collage = (fs, cls) => fs.length ? `<div class="ca-col ${cls} n${fs.length}"><span class="ca-bloque" aria-hidden="true"></span>${fs.map((x, k) => `<figure class="ca-cf${k}">${img(x)}</figure>`).join('')}</div>` : '';
   const textoPinta = D.promo ? [D.promo] : [];
-  const pintaSec = `<section class="ca-sec ca-pinta${pinta.length ? '' : ' sin-foto'}">${collage(pinta, 'ca-col-a')}<div class="ca-txt"><h2 class="ca-h2">${esc(D.destacados)}</h2>${D.grupos.length ? `<p>En la carta hay <b>${D.grupos.map((g) => esc(g.nombre.toLowerCase())).slice(0, 4).join(', ')}</b>${D.grupos.length > 4 ? ' y más' : ''}: para compartir en la mesa o pedir para llevar.</p>` : ''}${textoPinta.map((x) => `<p>${esc(x)}</p>`).join('')}<p class="ca-acc"><a class="ca-btn ca-btn-o"${wa}>${esc(D.cta)}</a></p></div></section>`;
+  const pintaSec = `<section class="ca-sec ca-pinta${pinta.length ? '' : ' sin-foto'}">${collage(pinta, 'ca-col-a')}<div class="ca-txt"><h2 class="ca-h2">${esc(D.destacados)}</h2>${D.grupos.length ? `<p>${fraseCarta(D.grupos)}</p>` : ''}${textoPinta.map((x) => `<p>${esc(x)}</p>`).join('')}<p class="ca-acc"><a class="ca-btn ca-btn-o"${wa}>${esc(D.cta)}</a></p></div></section>`;
 
   const menu = D.grupos.length ? `<section class="ca-sec ca-menu" id="menu"><h2 class="ca-tmenu">Menú</h2><div class="ca-cats" role="tablist" aria-label="Categorías del menú">${D.grupos.map((g, k) => `<button type="button" role="tab" id="ca-t${k}" aria-controls="ca-g${k}" aria-selected="${k === 0}">${esc(g.nombre)}</button>`).join('')}</div><div class="ca-platos">${D.grupos.map((g, k) => `<div class="ca-grupo" role="tabpanel" id="ca-g${k}" aria-labelledby="ca-t${k}"${k ? ' hidden' : ''}><h3 class="ca-gn">${esc(g.nombre)}</h3><ul>${g.items.map((it) => liMenu(it, `<p class="ca-pn"><b>${esc(it.nombre)}</b>${it.precio ? `<em>${esc(it.precio)}</em>` : ''}</p>${it.descripcion ? `<p class="ca-pd">${esc(it.descripcion)}</p>` : ''}`, { bloque: true })).join('')}</ul></div>`).join('')}${D.docs.length ? `<p class="ca-docs">${D.docs.map((u, k) => `<a class="ca-btn ca-btn-o" href="${esc(u)}" target="_blank" rel="noopener">${D.docs.length > 1 ? `Menú ${k + 1}` : 'Ver el menú completo'}</a>`).join('')}</p>` : ''}</div></section>` : '';
 

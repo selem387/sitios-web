@@ -162,8 +162,13 @@ header.barra nav a:first-child{background:var(--vino);color:var(--papel)}
 .eg-hero{padding:10px}
 .eg-hero-tarj{position:relative;min-height:calc(100svh - 20px);border-radius:16px;overflow:hidden;display:flex;align-items:flex-end;background:#1B0B0C}
 .eg-hero-img{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;filter:brightness(.55)}
-.eg-hero-txt{position:relative;z-index:1;padding:clamp(24px,4vw,56px);max-width:760px;color:#FFFFFF}
+.eg-hero-txt{position:relative;z-index:2;padding:clamp(24px,4vw,56px);max-width:760px;color:#FFFFFF}
 .eg-hero .eg-tit{font-size:clamp(32px,4.4vw,62px);color:#FFFFFF}
+/* Sobre una foto el titular va relleno, no hueco (22-dic-2026, Cafetería Impala: en contorno sobre su letrero de neón no se leía);
+   el último renglón conserva la diferencia con el color claro de la marca. */
+.eg-hero .eg-cont,.eg-banda .eg-cont{-webkit-text-stroke:0;color:#FFFFFF}.eg-hero .eg-tit b,.eg-banda .eg-tit b{color:var(--rosa)}
+.eg-hero .eg-tit,.eg-banda .eg-tit{text-shadow:0 2px 22px rgba(0,0,0,.55)}
+.eg-hero-tarj::before{content:"";position:absolute;inset:0;z-index:1;pointer-events:none;background:linear-gradient(90deg,rgba(0,0,0,.62),rgba(0,0,0,.34) 45%,rgba(0,0,0,0) 75%)}
 .eg-sub{max-width:46ch;margin:18px 0 24px;font-size:15px;opacity:.92}
 .eg-acc{display:flex;flex-wrap:wrap;gap:18px;align-items:center}
 .eg-link{font:600 11px/1 var(--fc);letter-spacing:.12em;text-transform:uppercase;text-decoration:none}
