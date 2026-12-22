@@ -93,7 +93,7 @@ a:focus-visible{outline:2px solid var(--oro);outline-offset:3px}
 .on-mini{font-family:'Big Shoulders Display',sans-serif;font-weight:900;font-size:22px;letter-spacing:.08em;text-transform:uppercase;text-decoration:none}
 .on-logo img{max-height:52px;width:auto;max-width:170px}
 .on-indice{position:fixed;right:clamp(14px,2vw,30px);top:50%;transform:translateY(-50%);z-index:40;display:grid;gap:14px;padding:18px 14px;background:rgba(18,13,11,.72);border-left:1px solid var(--oro);backdrop-filter:blur(6px)}
-.on-indice a{display:grid;grid-template-columns:auto auto;align-items:baseline;gap:10px;text-decoration:none;color:var(--hueso)}
+.on-indice a{display:grid;grid-template-columns:24px 1fr;align-items:baseline;gap:10px;text-decoration:none;color:var(--hueso)}
 .on-indice b{font-family:'Big Shoulders Display',sans-serif;font-weight:900;font-size:22px;color:var(--oro)}
 .on-indice span{font-family:'Big Shoulders Display',sans-serif;font-weight:700;font-size:15px;letter-spacing:.16em;text-transform:uppercase}
 .on-indice a.activo span,.on-indice a:hover span{color:var(--oro)}

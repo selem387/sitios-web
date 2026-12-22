@@ -14,6 +14,9 @@ export const LAS_17 = [
   ['zewrfc', 6, 'AG'], ['2uub36', 5, 'Z'],
 ].map(([folio, numero, letra]) => ({ folio, numero, letra }));
 
+// Tercera vuelta, solo las que al abrirlas todavía traían algo: foto con franja negra, nombres de foto en la carta, índice chueco.
+export const OTRA_VEZ = LAS_17.filter((x) => ['dz35xs 5', '76e6s9 6', '2ww53h 6', 't5cwj3 5', 'pkmbak 8'].includes(`${x.folio} ${x.numero}`));
+
 const MINIMO_FOTOS = 4;
 const LARGO_RESENA = 300;
 
@@ -38,6 +41,16 @@ const FOTO = (n) => `Foto de "${n}" para su página web. Marca solo lo que de ve
 - calidad: de 1 a 10 qué tan antojable y profesional se ve en su página.`;
 const DEFECTOS = { texto_encima: 'texto encima', collage_o_anuncio: 'collage o anuncio', cartel: 'es un cartel', borrosa: 'borrosa', ajena: 'no es de su comida ni de su local' };
 
+/** ¿Trae una franja negra lisa arriba, abajo o a un lado (captura de historia mal recortada)? 22-dic-2026, Biggy Burguer. */
+export async function franjaNegra(buffer) {
+  const sharp = (await import('sharp')).default;
+  const L = 50;
+  const px = await sharp(buffer).greyscale().resize(L, L, { fit: 'fill' }).raw().toBuffer();
+  const negra = (f) => { for (let i = 0; i < L; i++) if (f(i) > 10) return false; return true; };
+  const cuenta = (g) => { let n = 0; while (n < L && negra((i) => g(n, i))) n++; return n; };
+  return Math.max(cuenta((n, i) => px[n * L + i]), cuenta((n, i) => px[(L - 1 - n) * L + i]), cuenta((n, i) => px[i * L + n]), cuenta((n, i) => px[i * L + L - 1 - n])) >= 5;
+}
+
 /** ¿Sirve la imagen? → { sirve, calidad, motivo }. Si la IA no contesta, la foto se queda y el logo no se usa. */
 export async function mirar(clase, url, negocio, { pedir = null } = {}) {
   try {
@@ -59,6 +72,7 @@ export async function mirar(clase, url, negocio, { pedir = null } = {}) {
     if (typeof d?.texto_encima !== 'boolean') throw new Error('sin respuesta');
     const malos = Object.keys(DEFECTOS).filter((k) => d[k] === true).map((k) => DEFECTOS[k]);
     const calidad = Number(d.calidad) || 5;
+    if (!pedir && await fetch(url, { signal: AbortSignal.timeout(20000) }).then(async (x) => franjaNegra(Buffer.from(await x.arrayBuffer()))).catch(() => false)) malos.push('franja negra');
     if (!malos.length && calidad < 5) malos.push(`se ve mal (${calidad} de 10)`);
     return { sirve: !malos.length, calidad, motivo: malos.join(', ') };
   } catch (err) { return { sirve: clase === 'foto', calidad: 5, motivo: `no se pudo mirar: ${err.message}`.slice(0, 120) }; }

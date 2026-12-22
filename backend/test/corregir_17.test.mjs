@@ -86,3 +86,15 @@ test('reseña larga, giro, dirección y nombre', () => {
   const t = tamanoQueCabe('TAQUERÍA LA ESPIGA', { ancho: 60, max: 20, min: 2 });
   assert.ok(anchoEm('TAQUERÍA') * t <= 60 && Number.isFinite(renglones('TAQUERÍA LA ESPIGA', t, 60)));
 });
+
+test('foto con franja negra lisa no se usa; una foto de noche sí', async () => {
+  const { franjaNegra, OTRA_VEZ } = await import('../src/prospectos/corregir_17.js');
+  const sharp = (await import('sharp')).default;
+  const color = (background, height = 200) => ({ create: { width: 200, height, channels: 3, background } });
+  const foto = await sharp(color({ r: 180, g: 120, b: 60 })).png().toBuffer();
+  const conFranja = await sharp(color({ r: 0, g: 0, b: 0 }, 330)).composite([{ input: foto, top: 0, left: 0 }]).png().toBuffer();
+  assert.equal(await franjaNegra(foto), false);
+  assert.equal(await franjaNegra(conFranja), true);
+  assert.equal(await franjaNegra(await sharp(color({ r: 25, g: 22, b: 30 })).png().toBuffer()), false);
+  assert.equal(OTRA_VEZ.length, 5);
+});
