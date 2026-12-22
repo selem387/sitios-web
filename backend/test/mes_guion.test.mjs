@@ -81,3 +81,10 @@ test('ordena para que no queden dos del mismo ángulo juntas', () => {
   assert.ok(Object.keys(ANGULOS).length >= 20);
   assert.match(textoMaterial(m), /1230/);
 });
+
+test('la lista se lee aunque el modelo la mande como texto o envuelta', async () => {
+  const { listaDe } = await import('../src/mes/guion.js');
+  const l = [{ id: '1' }, { id: '2' }];
+  for (const d of [{ fotos: l }, l, { fotos: JSON.stringify(l) }, { fotos: `Aquí va: ${JSON.stringify(l)}` }, { fotos: { fotos: l } }, { fotos: { a: l[0], b: l[1] } }, { fotos: JSON.stringify({ fotos: l }) }]) assert.deepEqual(listaDe(d, 'fotos'), l, JSON.stringify(d));
+  for (const d of [null, {}, { fotos: 'nada' }, { fotos: 3 }, { fotos: null }]) assert.deepEqual(listaDe(d, 'fotos'), []);
+});
