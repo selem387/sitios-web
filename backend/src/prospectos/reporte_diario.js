@@ -19,8 +19,8 @@ export const ZONA = 'America/Mexico_City';
 const OFFSET_MS = 6 * 3600e3; // México sin horario de verano desde 2022: UTC-6 todo el año.
 export const HORA = 19;
 
-export const DESTINOS = () => String(process.env.PROSPECCION_REPORTE_CEL || '5527069296:Sebastián,5544422461:Jessica,5513304596:Giancarlo')
-  .split(',').map((x) => { const [cel, ...nom] = x.split(':'); return { cel: String(cel).replace(/\D/g, '').slice(-10), nombre: nom.join(':').trim() || null }; })
+export const DESTINOS = () => String(process.env.PROSPECCION_REPORTE_CEL || '5527069296:Sebastián,5544422461:Yesica,5513304596:Giancarlo')
+  .split(',').map((x) => { const [cel, ...nom] = x.split(':'); const nombre = nom.join(':').trim() || null; return { cel: String(cel).replace(/\D/g, '').slice(-10), nombre: /^jessica$/i.test(nombre || '') ? 'Yesica' : nombre }; })
   .filter((d) => d.cel.length === 10);
 export const ACTIVOS = () => String(process.env.PROSPECCION_REPORTE_ACTIVOS || '5527069296').split(',').map((x) => x.replace(/\D/g, '').slice(-10)).filter(Boolean);
 export const SEBASTIAN = '5527069296';

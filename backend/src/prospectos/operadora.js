@@ -19,10 +19,13 @@ const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '
 export const CORREO_OPERADORA = () => String(process.env.PROSPECCION_OPERADORA_CORREO || 'intiviso.lab@gmail.com').trim().toLowerCase();
 const CHAT_URL = () => String(process.env.PROSPECCION_CHAT_URL || 'https://websites.timewins.ai/chat').replace(/\/$/, '');
 /** Nombre con el que firma cada operadora el WhatsApp ({{operadora}} de la plantilla). */
+// 22-dic-2026 (Sebastián): "Jessica se escribe con Y y con una sola S". Lo que la gente lee dice Yesica, aunque una
+// variable vieja todavía traiga "Jessica". Las claves internas (su cuenta intiviso.lab@gmail.com) no cambian.
+export const conY = (n) => (/^jessica$/i.test(String(n || '').trim()) ? 'Yesica' : n);
 export function nombreOperadora(correo) {
-  let mapa = { 'intiviso.lab@gmail.com': 'Jessica' };
+  let mapa = { 'intiviso.lab@gmail.com': 'Yesica' };
   try { mapa = { ...mapa, ...JSON.parse(process.env.PROSPECCION_OPERADORAS || '{}') }; } catch {}
-  return mapa[String(correo || '').toLowerCase()] || 'el equipo';
+  return conY(mapa[String(correo || '').toLowerCase()] || 'el equipo');
 }
 export const ligaPropuestas = (n) => `https://${DOMINIOS()[0]}/p/${n.folio}`;
 /** Liga del editor del negocio (chat a la izquierda, lista de propuestas arriba, sitio a la derecha), abierto en la
