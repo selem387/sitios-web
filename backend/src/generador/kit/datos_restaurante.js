@@ -10,6 +10,18 @@ const MAX_ITEMS = 14;
 const k0 = (s) => String(s || '').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/\s+/g, ' ').trim();
 const noPlatillo = (x) => /\b(bolsas?|empaques?|envolturas?|local|fachada|interior|letreros?|logos?|uniformes?)\b/.test(k0(x.nombre || x.alt));
 
+// 22-dic-2026 (Pizza & Corre): los nombres salidos de describir una foto no son renglones del menú ("Evento con trajes
+// típicos y pizzas") ni dicen en qué se sirvió ("Pizza hawaiana en bandeja metálica").
+const NO_ES_DE_LA_CARTA = /\b(eventos?|trajes?|personas?|clientes?|comensales|grupo de|mujeres|hombres|meser[oa]s?|mascota|triciclo|celebracion|ambiente|mesas? con|decoracion)\b/;
+const RECIPIENTE = /\s+(?:servid[oa]s?\s+)?(?:en|sobre)\s+(?:una?\s+)?(?:bandeja|charola|caja|tabla|plato|canasta|mesa|envase|recipiente|empaque)\b(?!\s+de\s+(?!madera|cart[oó]n|metal|pl[aá]stico|unicel|barro)).*$/i;
+/** Nombre como va en una carta; '' si no es algo que se pida. */
+export function nombreDeCarta(nombre) {
+  const t = String(nombre || '').trim();
+  if (NO_ES_DE_LA_CARTA.test(k0(t)) || noPlatillo({ nombre: t })) return '';
+  const corto = t.replace(RECIPIENTE, '').trim();
+  return corto.length >= 4 ? corto : t;
+}
+
 /** Dirección sin partes repetidas (22-dic-2026, La Coronela: "20 #45c Leandro Valle, Leandro Valle, 97144 Mérida, Yuc.,
  *  Leandro Valle, 97144, Mérida, Yucatán"): la calle de Google ya trae colonia, código postal y ciudad. */
 export function direccionSinRepetir(dir) {
@@ -31,10 +43,12 @@ export function datosRestaurante(d) {
     const m = new Map();
     for (const it of brief.oferta?.items || []) {
       const x = typeof it === 'string' ? { nombre: it } : it;
-      if (!x?.nombre) continue;
+      const nombre = nombreDeCarta(x?.nombre);
+      if (!nombre) continue;
       const g = String(x.grupo || '').trim() || 'Lo que ofrecemos';
       if (!m.has(g)) m.set(g, { nombre: g, items: [] });
-      m.get(g).items.push({ nombre: x.nombre, precio: brief.oferta?.mostrar_precios === false ? '' : (x.precio_o_rango || x.precio || ''), descripcion: x.descripcion_corta || x.descripcion || '' });
+      if (m.get(g).items.some((y) => k0(y.nombre) === k0(nombre))) continue;
+      m.get(g).items.push({ nombre, precio: brief.oferta?.mostrar_precios === false ? '' : (x.precio_o_rango || x.precio || ''), descripcion: x.descripcion_corta || x.descripcion || '' });
     }
     grupos = [...m.values()];
   }
@@ -46,8 +60,9 @@ export function datosRestaurante(d) {
     : (mat.fotos || []).filter((x) => x.tipo === 'foto_producto').map((x) => ({ url: x.url, alt: x.nombre || x.alt, nombre: x.nombre, recortado: x.sin_fondo, ancho: x.ancho, alto: x.alto })))
     .filter((x, i, a) => x.url && a.findIndex((y) => y.url === x.url) === i && !reales.some((r) => r.url === x.url))
     .filter((x, i, a) => !k0(x.nombre) || a.findIndex((y) => k0(y.nombre) === k0(x.nombre)) === i);
-  for (const x of platillos.filter(noPlatillo)) if (!x.recortado && !reales.some((r) => r.url === x.url)) reales.push({ url: x.url, alt: x.alt || x.nombre });
-  platillos = platillos.filter((x) => !noPlatillo(x));
+  const noSePide = (x) => noPlatillo(x) || (k0(x.nombre) && !nombreDeCarta(x.nombre));
+  for (const x of platillos.filter(noSePide)) if (!x.recortado && !reales.some((r) => r.url === x.url)) reales.push({ url: x.url, alt: x.alt || x.nombre });
+  platillos = platillos.filter((x) => !noSePide(x)).map((x) => (x.nombre ? { ...x, nombre: nombreDeCarta(x.nombre) } : x));
   const todos = grupos.flatMap((g) => g.items);
   for (const f of platillos) {
     const it = todos.find((x) => k0(x.nombre) === k0(f.nombre)) || todos.find((x) => k0(x.nombre) && k0(f.nombre) && (k0(x.nombre).includes(k0(f.nombre)) || k0(f.nombre).includes(k0(x.nombre))));
