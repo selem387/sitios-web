@@ -10,9 +10,9 @@ import * as pdb from './db.js';
 export const FOLIO = 'nprsx9';
 export const ENSAYO = 'ensayoImpala22dic';
 /** Al cambiar textos, fotos o plantillas se sube, para que el ensayo se vuelva a armar. */
-export const VUELTA = 1;
+export const VUELTA = 2;
 /** Las que ya se vieron bien en el ensayo y pasan a la liga del negocio. */
-export const LISTAS = [];
+export const LISTAS = ['AG', 'AK', 'AJ'];
 
 /** Lugar de cada plantilla en la lista de restaurantes: el generador empieza a repartir las fotos desde ahí. */
 export const LUGAR = Object.freeze({ AG: 0, AJ: 2, AK: 3 });
@@ -37,7 +37,6 @@ export const FOTOS = [
   ['fria', /bebida fr[ií]a en jarra/i, ''],
   ['pan', /croissant/i, 'Pan dulce'],
   ['naranjada', /naranja/i, 'Naranjada'],
-  ['mango', /mango/i, 'Bebida de mango'],
 ];
 const NOMBRE = Object.fromEntries(FOTOS.map(([k, , n]) => [k, n]));
 
@@ -49,8 +48,8 @@ export const CARTA = [
 
 // reales: en el orden en que la plantilla las va colocando; carta: las que van con su nombre.
 export const REPARTO = {
-  AG: { reales: ['fachada', 'cafe', 'equipo', 'amarilla', 'mango', 'waffleChocolate', 'dosWaffles', 'fria'], carta: CARTA.flatMap(([, x]) => x) },
-  AJ: { reales: ['mole', 'fachada', 'rojas', 'club', 'equipo', 'cafe', 'amarilla', 'chilaquiles', 'espiral', 'waffles', 'malteada', 'huevos', 'pollo', 'pan', 'sopa', 'waffleChocolate', 'fria', 'dosWaffles', 'naranjada', 'mango'], carta: [] },
+  AG: { reales: ['fachada', 'cafe', 'equipo', 'amarilla', 'waffleChocolate', 'dosWaffles', 'fria'], carta: CARTA.flatMap(([, x]) => x) },
+  AJ: { reales: ['mole', 'fachada', 'rojas', 'club', 'equipo', 'cafe', 'amarilla', 'malteada', 'chilaquiles', 'espiral', 'waffles', 'naranjada', 'huevos', 'pollo', 'pan', 'waffleChocolate', 'fria', 'dosWaffles', 'sopa'], carta: [] },
   AK: { reales: ['dosWaffles', 'fachada', 'cafe', 'equipo', 'amarilla', 'rojas', 'sopa', 'espiral', 'waffleChocolate', 'fria', 'naranjada'], carta: ['pollo', 'malteada', 'chilaquiles', 'mole', 'waffles', 'club', 'huevos', 'pan'] },
 };
 
@@ -61,7 +60,7 @@ export const TEXTOS = {
   AK: { titular: 'El antojo vive en el Centro de Mérida', subtitulo: 'Chilaquiles, sándwiches, waffles y malteadas en la C. 56-A 497.', cta: 'Envíanos un mensaje' },
 };
 export const HISTORIA = 'Aquí se viene por unos chilaquiles, por un sándwich con papas o por unos waffles con café, adentro o en la terraza.\n\nEstamos en la calle 56-A del Centro de Mérida desde 1958. Nos reconoces por el letrero de neón y el auto rojo sobre la marquesina.';
-const COMUNES = { info: ['En el Centro de Mérida', '6,283 reseñas en Google', '4.3 estrellas'], destacados: 'Para compartir', categorias: 'Nuestra carta', visita: 'Ven a visitarnos', sobre: HISTORIA, diapositivas: [] };
+const COMUNES = { info: ['En el Centro de Mérida', 'Más de 6,200 reseñas en Google', '4.3 estrellas'], destacados: 'Para compartir', categorias: 'Nuestra carta', visita: 'Ven a visitarnos', sobre: HISTORIA, diapositivas: [] };
 
 /** Sus fotos por clave; la foto completa, nunca el recorte sin fondo (al vaso le faltaba la orilla). Las que no reconoce van en `otras`. */
 export function fotosPorClave(mat = {}) {

@@ -115,7 +115,9 @@ export function fraseCarta(grupos) {
   if (!v.length) return '';
   const mas = todos.length > v.length;
   const y = (x) => (/^h?i(?!e)/i.test(x) ? 'e' : 'y');
-  const lista = mas || v.length === 1 ? v.map((x) => `<b>${esc(x)}</b>`).join(', ') : `${v.slice(0, -1).map((x) => `<b>${esc(x)}</b>`).join(', ')} ${y(v.at(-1))} <b>${esc(v.at(-1))}</b>`;
+  // "sopas y sándwiches y pan dulce y bebidas" no se entiende: si un nombre ya trae "y", el último entra con "además de".
+  const conY = v.length > 1 && v.some((x) => / [ye] /i.test(x));
+  const lista = !mas && conY ? `${v.slice(0, -1).map((x) => `<b>${esc(x)}</b>`).join(', ')}, además de <b>${esc(v.at(-1))}</b>` : mas || v.length === 1 ? v.map((x) => `<b>${esc(x)}</b>`).join(', ') : `${v.slice(0, -1).map((x) => `<b>${esc(x)}</b>`).join(', ')} ${y(v.at(-1))} <b>${esc(v.at(-1))}</b>`;
   return `En la carta hay ${lista}${mas ? ' y más' : ''}: para compartir en la mesa o pedir para llevar.`;
 }
 
@@ -147,6 +149,9 @@ export function paginaCantina(d) {
       [somos[j], g[k]] = [g[k], somos[j]];
     }
   }
+  // 22-dic-2026 (Cafetería Impala): junto a un menú corto quedaba media pantalla vacía; ahí va una foto, si alcanzan.
+  const j = D.grupos.length && cola.length >= 5 ? cola.findIndex((x) => !x.recortado && !empaques.has(x.url)) : -1;
+  const fotoMenu = j >= 0 ? cola.splice(j, 1)[0] : null;
   const mosaico = fotosMosaico(cola);
   const T = titularCantina(D.titular);
   const parrafos = D.historia.split(/\n\s*\n|\n/).map((x) => x.trim()).filter(Boolean);
@@ -166,7 +171,7 @@ export function paginaCantina(d) {
   const textoPinta = D.promo ? [D.promo] : [];
   const pintaSec = `<section class="ca-sec ca-pinta${pinta.length ? '' : ' sin-foto'}">${collage(pinta, 'ca-col-a')}<div class="ca-txt"><h2 class="ca-h2">${esc(D.destacados)}</h2>${D.grupos.length ? `<p>${fraseCarta(D.grupos)}</p>` : ''}${textoPinta.map((x) => `<p>${esc(x)}</p>`).join('')}<p class="ca-acc"><a class="ca-btn ca-btn-o"${wa}>${esc(D.cta)}</a></p></div></section>`;
 
-  const menu = D.grupos.length ? `<section class="ca-sec ca-menu" id="menu"><h2 class="ca-tmenu">Menú</h2><div class="ca-cats" role="tablist" aria-label="Categorías del menú">${D.grupos.map((g, k) => `<button type="button" role="tab" id="ca-t${k}" aria-controls="ca-g${k}" aria-selected="${k === 0}">${esc(g.nombre)}</button>`).join('')}</div><div class="ca-platos">${D.grupos.map((g, k) => `<div class="ca-grupo" role="tabpanel" id="ca-g${k}" aria-labelledby="ca-t${k}"${k ? ' hidden' : ''}><h3 class="ca-gn">${esc(g.nombre)}</h3><ul>${g.items.map((it) => liMenu(it, `<p class="ca-pn"><b>${esc(it.nombre)}</b>${it.precio ? `<em>${esc(it.precio)}</em>` : ''}</p>${it.descripcion ? `<p class="ca-pd">${esc(it.descripcion)}</p>` : ''}`, { bloque: true })).join('')}</ul></div>`).join('')}${D.docs.length ? `<p class="ca-docs">${D.docs.map((u, k) => `<a class="ca-btn ca-btn-o" href="${esc(u)}" target="_blank" rel="noopener">${D.docs.length > 1 ? `Menú ${k + 1}` : 'Ver el menú completo'}</a>`).join('')}</p>` : ''}</div></section>` : '';
+  const menu = D.grupos.length ? `<section class="ca-sec ca-menu${fotoMenu ? ' con-foto' : ''}" id="menu"><h2 class="ca-tmenu">Menú</h2><div class="ca-cats" role="tablist" aria-label="Categorías del menú">${D.grupos.map((g, k) => `<button type="button" role="tab" id="ca-t${k}" aria-controls="ca-g${k}" aria-selected="${k === 0}">${esc(g.nombre)}</button>`).join('')}</div><div class="ca-platos">${D.grupos.map((g, k) => `<div class="ca-grupo" role="tabpanel" id="ca-g${k}" aria-labelledby="ca-t${k}"${k ? ' hidden' : ''}><h3 class="ca-gn">${esc(g.nombre)}</h3><ul>${g.items.map((it) => liMenu(it, `<p class="ca-pn"><b>${esc(it.nombre)}</b>${it.precio ? `<em>${esc(it.precio)}</em>` : ''}</p>${it.descripcion ? `<p class="ca-pd">${esc(it.descripcion)}</p>` : ''}`, { bloque: true })).join('')}</ul></div>`).join('')}${D.docs.length ? `<p class="ca-docs">${D.docs.map((u, k) => `<a class="ca-btn ca-btn-o" href="${esc(u)}" target="_blank" rel="noopener">${D.docs.length > 1 ? `Menú ${k + 1}` : 'Ver el menú completo'}</a>`).join('')}</p>` : ''}</div>${fotoMenu ? `<figure class="ca-mf">${img(fotoMenu)}</figure>` : ''}</section>` : '';
 
   const nosotros = parrafos.length ? `<section class="ca-sec ca-somos${somos.length ? '' : ' sin-foto'}" id="nosotros">${somos.length ? `<div class="ca-col ca-col-b n${somos.length}"><span class="ca-bloque" aria-hidden="true"></span>${somos.map((x, k) => `<figure class="ca-cf${k}">${img(x)}</figure>`).join('')}<span class="ca-sello">${D.logo ? `<span class="ca-logo">${D.logo}</span>` : placa(D.nombre, D.ciudad, 'clara')}</span></div>` : ''}<div class="ca-txt"><h2 class="ca-h2">Quiénes somos</h2>${parrafos.slice(0, 5).map((x) => `<p>${esc(x)}</p>`).join('')}</div></section>` : '';
 
@@ -307,6 +312,8 @@ a:focus-visible,button:focus-visible,summary:focus-visible{outline:2px solid var
 .ca-cats button[aria-selected=true]::before{content:"";position:absolute;right:calc(100% + 14px);top:50%;width:28px;height:2px;background:var(--oro)}
 .ca-cats button:focus-visible{outline:2px solid var(--oro);outline-offset:4px}
 .ca-platos{max-width:600px}
+.ca-mf{margin:0;overflow:hidden}.ca-mf img{display:block;width:100%;height:100%;object-fit:cover}
+@media (min-width:861px){.ca-menu.con-foto{grid-template-columns:minmax(0,.7fr) minmax(0,1fr) minmax(0,.9fr)}.ca-menu.con-foto .ca-tmenu{grid-column:2/3;padding-left:0}.ca-menu.con-foto .ca-cats{grid-column:1;grid-row:2}.ca-menu.con-foto .ca-platos{grid-column:2;grid-row:2}.ca-menu.con-foto .ca-mf{grid-column:3;grid-row:1/3;aspect-ratio:4/5;max-height:560px;width:100%}}
 .ca-gn{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0)}
 .ca-nota{font:italic 600 13px/1.5 'Montserrat',sans-serif;color:#9D978E;margin-bottom:24px}
 .ca-grupo ul{list-style:none;display:grid;gap:26px}
@@ -414,6 +421,7 @@ img.ca-rec{object-fit:contain!important;padding:7%;box-sizing:border-box}
   .ca-sello{right:2%;top:-8%}
   .ca-menu{display:block}
   .ca-tmenu{margin:0 0 26px}
+  .ca-mf{aspect-ratio:4/3;margin-top:30px}
   .ca-cats{position:static;flex-direction:row;align-items:center;gap:22px;overflow-x:auto;scrollbar-width:none;margin:0 -20px 26px;padding:4px 20px 10px;border-bottom:1px solid rgba(255,255,255,.12)}
   .ca-cats::-webkit-scrollbar{display:none}
   .ca-cats button{white-space:nowrap;font-size:16px}

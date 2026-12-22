@@ -30,11 +30,10 @@ export const ALTS = {
   pan: 'Mano tomando un croissant dorado junto a un muffin, un pan redondo y una bebida verde en frasco de vidrio sobre mesa de madera.',
   pollo: 'Sándwich cortado por la mitad, relleno de pollo frito crujiente, queso cheddar derretido, tocino crocante, tomate y lechuga, servido con papas rizadas en plato oscuro.',
   naranjada: 'Bebida naranja congelada con cereza',
-  mango: 'Bebida de mango con cereza',
   equipo: 'Tres personas posan frente al local con un auto rojo.',
 };
 export function materialImpala(url = (k) => `https://x.test/${k}.jpg`) {
-  const f = Object.entries(ALTS).map(([k, alt]) => ({ url: url(k), ancho: 1200, alto: 900, alt, nombre: '', clave: k, tipo: k === 'fachada' || k === 'equipo' ? 'foto_local' : 'foto_producto', sin_fondo: /naranjada|mango/.test(k) ? url(`${k}-sf`) : null }));
+  const f = Object.entries(ALTS).map(([k, alt]) => ({ url: url(k), ancho: 1200, alto: 900, alt, nombre: '', clave: k, tipo: k === 'fachada' || k === 'equipo' ? 'foto_local' : 'foto_producto', sin_fondo: /naranjada/.test(k) ? url(`${k}-sf`) : null }));
   const logo = { url: url('letrero'), ancho: 900, alto: 200, tono: 'oscuro', mono: false };
   return {
     logo, logos_extra: [], hero: f[0], fundador: null, fotos: f, trabajos: f.filter((x) => x.tipo === 'foto_producto' && !x.sin_fondo), equipo: [], local: f.filter((x) => x.tipo === 'foto_local'),
@@ -72,7 +71,8 @@ for (const letra of Object.keys(REPARTO)) {
     assert.ok(!fs_.some((x) => /-sf|letrero/.test(x)), 'ni el recorte sin fondo ni el letrero');
     assert.equal(fs_[0], REPARTO[letra].reales[0], 'la portada es la primera');
     assert.deepEqual([...fs_].sort(), [...REPARTO[letra].reales, ...REPARTO[letra].carta].sort(), 'salen todas las repartidas');
-    assert.ok(!html.includes('id="mas"') , 'no sobra ninguna para "Más de nosotros"');
+    const mas = html.split('id="mas"')[1]?.split('</section>')[0] || '';
+    assert.equal((mas.match(/<figure/g) || []).length, letra === 'AJ' ? 2 : 0, 'solo en la AJ sobran dos, que llenan su fila');
     for (const [g, ks] of CARTA) { assert.ok(html.includes(g), g); assert.equal(ks.length, 4); }
     assert.match(html, /Lunes a jueves:/);
   });
@@ -82,6 +82,18 @@ test('AK: los platillos salen con su nombre junto a su foto', async () => {
   for (const [k, n] of [['chilaquiles', 'Chilaquiles'], ['mole', 'Enchiladas de Mole'], ['pan', 'Pan dulce']]) assert.match(html, new RegExp(`${k}\\.jpg[^>]*>\\s*</figure><h3>${n}</h3>`), n);
   assert.match(html, /an-recorte"><img[^>]*pollo\.jpg/, 'la foto junto a la presentación');
   assert.match(html, /an-gig" aria-hidden="true">IMPALA</);
+});
+
+test('AG: la foto que queda para "Mira lo que preparamos" va en grande junto al título', async () => {
+  const html = await armar('AG');
+  assert.match(html, /eg-gal pocas"/);
+  assert.match(html.split('eg-gal pocas"')[1], /fria\.jpg/);
+});
+test('AJ: el menú corto lleva una foto a un lado y la del cierre es apaisada', async () => {
+  const html = await armar('AJ');
+  assert.match(html, /ca-menu con-foto"[\s\S]*?<figure class="ca-mf"><img[^>]*malteada\.jpg/);
+  assert.match(html, /<figure class="ca-i1"><img[^>]*sopa\.jpg/);
+  assert.match(html, /En la carta hay <b>desayunos<\/b>, <b>sopas y sándwiches<\/b>, además de <b>pan dulce y bebidas<\/b>:/);
 });
 
 test('la palabra gigante nunca es una partícula ni una palabra cortada', () => {
