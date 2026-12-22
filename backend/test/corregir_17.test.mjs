@@ -96,7 +96,7 @@ test('foto con franja negra lisa no se usa; una foto de noche sí', async () => 
   assert.equal(await franjaNegra(foto), false);
   assert.equal(await franjaNegra(conFranja), true);
   assert.equal(await franjaNegra(await sharp(color({ r: 25, g: 22, b: 30 })).png().toBuffer()), false);
-  assert.equal(OTRA_VEZ.length, 8);
+  assert.equal(OTRA_VEZ.length, 10);
 });
 
 test('platillos recortados de un menú con letras se quedan fuera', async () => {
@@ -104,4 +104,11 @@ test('platillos recortados de un menú con letras se quedan fuera', async () => 
   const { mat, fuera } = await materialQueSirve({ nombre: 'N' }, { id: 1, brief: {} }, { procesar: async () => structuredClone(mat0), assetsDe: async () => [], ver: async (c, u) => (u === 'r1.png' ? { sirve: false, calidad: 3, motivo: 'texto encima' } : { sirve: true, calidad: 7, motivo: '' }) });
   assert.deepEqual(mat.fotos.map((f) => f.url), ['r2.png', 'f.jpg']);
   assert.match(fuera[0].clave, /Sopa/);
+});
+
+test('la mejor foto va primero y a la portada', async () => {
+  const { mejorPrimero } = await import('../src/prospectos/corregir_17.js');
+  const [a, b, c] = [['a', 1200], ['b', 1200], ['c', 400]].map(([url, ancho]) => ({ url, ancho }));
+  const m = mejorPrimero({ hero: a, fotos: [a, b, c], local: [a, b] }, new Map([['a', 5], ['b', 8], ['c', 9]]));
+  assert.equal(m.hero.url, 'b'); assert.deepEqual(m.local.map((x) => x.url), ['b', 'a']); assert.equal(m.fotos.length, 3);
 });

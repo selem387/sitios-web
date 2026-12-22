@@ -15,7 +15,7 @@ export const LAS_17 = [
 ].map(([folio, numero, letra]) => ({ folio, numero, letra }));
 
 // Tercera vuelta, solo las que al abrirlas todavía traían algo: foto con franja negra, nombres de foto en la carta, índice chueco.
-export const OTRA_VEZ = LAS_17.filter((x) => ['dz35xs 5', '76e6s9 6', '2ww53h 6', 't5cwj3 5', 'pkmbak 8', '62zsfr 6', '6yg3pc 6', '6354qd 5'].includes(`${x.folio} ${x.numero}`));
+export const OTRA_VEZ = LAS_17.filter((x) => ['dz35xs 5', '76e6s9 6', '2ww53h 6', 't5cwj3 5', 'pkmbak 8', '62zsfr 6', '6yg3pc 6', '6354qd 5', '2uub36 5', 'bn58uy 6'].includes(`${x.folio} ${x.numero}`));
 
 const MINIMO_FOTOS = 4;
 const LARGO_RESENA = 300;
@@ -31,15 +31,16 @@ export function resenaCorta(texto, max = LARGO_RESENA) {
   return `${out.trim().replace(/[,;:]$/, '')} …`;
 }
 
-const LOGO = (n) => `Negocio: "${n}". ¿Esta imagen es el logotipo de ESTE negocio (letras, símbolo o emblema diseñado) y serviría sola en el encabezado de su página web? NO sirve: una foto de personas, de comida o de un lugar; un collage; un anuncio; un logotipo con otro nombre que no corresponde a este negocio.`;
+const LOGO = (n) => `Negocio: "${n}". ¿Esta imagen es el logotipo de ESTE negocio (letras, símbolo o emblema diseñado) y serviría sola en el encabezado de su página web? NO sirve: una foto de personas, de comida o de un lugar; un collage; un anuncio; un logotipo con otro nombre que no corresponde a este negocio. SÍ sirve si el logotipo dice el nombre abreviado, sin la sucursal, la calle o la ciudad, o con una palabra más.`;
 const FOTO = (n) => `Foto de "${n}" para su página web. Marca solo lo que de verdad se ve:
 - texto_encima: trae letras, fecha u hora, teléfono, precio, marca de agua, logotipo o adornos AGREGADOS encima de la foto. No cuenta lo que está en la escena real: el nombre en la fachada, un mantel, un vaso, una servilleta o un uniforme.
 - collage_o_anuncio: es un collage, una captura de pantalla, un anuncio o un menú.
 - cartel: lo principal de la foto es un cartel, letrero o cuadro con datos o letras (no una fachada).
-- borrosa: está movida o tan desenfocada que no se distingue.
+- borrosa: está movida, pixelada (cuadro de un video) o tan desenfocada que no se distingue.
 - ajena: no muestra su comida, sus bebidas, su local ni a su gente atendiendo o a clientes comiendo (por ejemplo un grupo posando con motos, un objeto suelto o un empaque sin chiste).
+- restos: comida a medio comer, plato con sobras o cubiertos usados encima.
 - calidad: de 1 a 10 qué tan antojable y profesional se ve en su página.`;
-const DEFECTOS = { texto_encima: 'texto encima', collage_o_anuncio: 'collage o anuncio', cartel: 'es un cartel', borrosa: 'borrosa', ajena: 'no es de su comida ni de su local' };
+const DEFECTOS = { texto_encima: 'texto encima', collage_o_anuncio: 'collage o anuncio', cartel: 'es un cartel', borrosa: 'borrosa', ajena: 'no es de su comida ni de su local', restos: 'comida a medio comer' };
 
 /** ¿Trae una franja negra lisa arriba, abajo o a un lado (captura de historia mal recortada)? 22-dic-2026, Biggy Burguer. */
 export async function franjaNegra(buffer) {
@@ -95,7 +96,7 @@ export async function materialQueSirve(n, e, { procesar, assetsDe, ver = mirar }
   const usables = (await listar(e.id)).filter((a) => a.usar !== false);
   const imagenes = usables.filter(esImagen).slice(0, 60);
   const url = (a) => a.analisis?.contenido?.url || a.url;
-  const malas = [], fuera = [];
+  const malas = [], fuera = [], notas = new Map();
   const revisar = async (a) => {
     const tipo = a.analisis?.tipo || a.tipo;
     if (tipo === 'logo') {
@@ -104,6 +105,7 @@ export async function materialQueSirve(n, e, { procesar, assetsDe, ver = mirar }
       if (!v.sirve) fuera.push({ id: a.id, clave: a.clave, motivo: `logo: ${v.motivo}` });
     } else if (/^foto_|^otro$|^flyer$/.test(tipo || '')) {
       const v = await ver('foto', url(a), n.nombre);
+      notas.set(url(a), v.calidad);
       if (!v.sirve) malas.push({ id: a.id, clave: a.clave, calidad: v.calidad, motivo: `foto: ${v.motivo}` });
     }
   };
@@ -119,6 +121,7 @@ export async function materialQueSirve(n, e, { procesar, assetsDe, ver = mirar }
   fuera.push(...malas);
   const ids = usables.filter((a) => !fuera.some((f) => f.id === a.id)).map((a) => a.id);
   const mat = await P(e.id, e.brief, { aceptarLoQueHay: true, solo: ids });
+  mejorPrimero(mat, notas);
   // Platillos recortados de un menú: a veces traen letras y precios del menú (22-dic-2026, Korean Grill). También se miran.
   const recortes = (mat.fotos || []).filter((f) => f.recorte && f.url);
   const mal = new Set();
@@ -134,6 +137,15 @@ export async function materialQueSirve(n, e, { procesar, assetsDe, ver = mirar }
     if (!v.sirve) { fuera.push({ clave: `recorte de ${origen?.clave || '?'}`, motivo: `logo: ${v.motivo}` }); mat.logo = null; }
   }
   return { mat, fuera };
+}
+
+/** Las fotos mejor calificadas van primero, y la mejor de tamaño suficiente a la portada (22-dic-2026, Villa Italia: abría con un cuadro de video pixelado). */
+export function mejorPrimero(mat, notas) {
+  const nota = (f) => notas.get(f?.url) ?? 5;
+  for (const k of ['trabajos', 'local', 'equipo', 'fotos', 'otras']) if (Array.isArray(mat[k])) mat[k] = [...mat[k]].sort((a, b) => nota(b) - nota(a));
+  const mejor = (mat.fotos || []).filter((f) => f.ancho >= 900 && !f.recorte && !f.sin_fondo).sort((a, b) => nota(b) - nota(a))[0];
+  if (mejor && (!mat.hero || nota(mejor) > nota(mat.hero))) mat.hero = mejor;
+  return mat;
 }
 
 /** Rehace las de un negocio, una tras otra. */
