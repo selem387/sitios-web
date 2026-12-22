@@ -121,7 +121,7 @@ export function numeroIntiviso() {
 export const ligaDe = (n) => `https://${DOMINIOS()[0]}/p/${n.folio}`;
 
 // Oferta del 17-dic-2026: la página va de regalo; solo se pagan las publicaciones (oferta.js). Sin fecha límite.
-export function mensajeManual(n, { quien = 'Jessica' } = {}) {
+export function mensajeManual(n, { quien = 'Yesica' } = {}) {
   const r = Number(n.rating || 0), res = Number(n.resenas || 0);
   const elogio = r >= 4.3 && res >= 20 ? ` (${r} ⭐ con ${res.toLocaleString('es-MX')} reseñas, ¡felicidades!)` : '';
   return `Hola, ¿qué tal? Soy ${quien}, de Intiviso 👋\n`

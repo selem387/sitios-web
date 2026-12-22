@@ -23,7 +23,7 @@ test('celular a 52 + 10 dígitos y nombre de la operadora por correo', () => {
   assert.equal(celularDe(n), '529991234567');
   assert.equal(celularDe({ celular: '+52 1 55 3575 3914' }), '525535753914');
   assert.equal(celularDe({ telefono: '12345' }), null);
-  assert.equal(nombreOperadora('INTIVISO.LAB@gmail.com'), 'Jessica');
+  assert.equal(nombreOperadora('INTIVISO.LAB@gmail.com'), 'Yesica');
 });
 
 test('opciones: letra real de cada una y ocultas fuera de lo que ve el prospecto', () => {
@@ -187,4 +187,14 @@ test('correo de revisión: explica puntaje 1–10, los 3 mejores con "Ver 3 dise
   assert.ok(html.includes('Te lo mando otra vez'));
   assert.ok(!O.correoRevision(n, { operadora: 'Jessica', liga: 'x' }).html.includes('Te lo mando otra vez'));
   assert.equal(O.REENVIO_CORREO_FLUJO.folio, 'wykczb');
+});
+
+test('Yesica con Y y una sola S en lo que la gente lee, aunque la variable vieja diga Jessica (22-dic-2026)', async () => {
+  const viejo = process.env.PROSPECCION_OPERADORAS;
+  try {
+    process.env.PROSPECCION_OPERADORAS = JSON.stringify({ 'intiviso.lab@gmail.com': 'Jessica' });
+    assert.equal(nombreOperadora('intiviso.lab@gmail.com'), 'Yesica');
+    const { mensajeManual } = await import('../src/prospectos/arranque.js');
+    assert.doesNotMatch(JSON.stringify(mensajeManual({ nombre: 'Tacos', folio: 'ab12cd' })), /Jessica/);
+  } finally { if (viejo === undefined) delete process.env.PROSPECCION_OPERADORAS; else process.env.PROSPECCION_OPERADORAS = viejo; }
 });
