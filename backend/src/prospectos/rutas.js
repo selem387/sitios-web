@@ -24,6 +24,7 @@ import { registrarEditor, atenderEditorNegocio } from './editor.js';
 import { encolar, enCola, usuarioDe, reanudar } from './construir.js';
 import { registrarMiEnvio } from './mi_envio.js';
 import { registrarNegocios } from './negocios.js';
+import { ajeno, cartel } from './asignacion.js';
 import { LETRAS } from '../generador/opciones/registro.js';
 import { RUTA_LIGA, deCodigo, abierta, jsAbierta, esEquipo, marcarEquipo, ligaDePrueba } from './ligas.js';
 
@@ -802,6 +803,7 @@ function registrarArranque(app) {
     if (res) return res;
     const n = await pdb.porFolio(c.req.param('folio'));
     if (!n?.token) return c.text('No encontrado', 404);
+    if (ajeno(n, cuenta)) return cartel(c, n);
     const a = await A();
     const r = await a.marcarEnviado(n, { quien: firma(c, cuenta), correo: cuenta.email || cuenta.telefono || null });
     return c.redirect(a.waMe(r.cel, r.texto), 302);
@@ -812,22 +814,25 @@ function registrarArranque(app) {
     if (res) return res;
     const n = await pdb.porFolio(c.req.param('folio'));
     if (!n?.token) return c.text('No encontrado', 404);
+    if (ajeno(n, cuenta)) return cartel(c, n);
     const { enviarCarrusel } = await import('./carrusel.js');
     const r = await enviarCarrusel(n, { correo: cuenta.email || cuenta.telefono || null, nombre: firma(c, cuenta) }).catch((e) => ({ ok: false, motivo: e.message }));
     const aviso = r.ok ? `Listo: le llegó el carrusel a ${n.nombre}.` : `No se mandó a ${n.nombre}: ${r.motivo}`;
     return c.redirect(`/arranque/tandas?firma=${encodeURIComponent(firma(c, cuenta))}&aviso=${encodeURIComponent(aviso)}`, 303);
   });
   app.post('/arranque/deshacer/:folio', async (c) => {
-    const { res } = await operador(c);
+    const { cuenta, res } = await operador(c);
     if (res) return res;
     const n = await pdb.porFolio(c.req.param('folio'));
+    if (ajeno(n, cuenta)) return cartel(c, n);
     if (n) await (await A()).deshacer(n);
     return c.redirect('/arranque', 303);
   });
   app.post('/arranque/respondio/:folio', async (c) => {
-    const { res } = await operador(c);
+    const { cuenta, res } = await operador(c);
     if (res) return res;
     const n = await pdb.porFolio(c.req.param('folio'));
+    if (ajeno(n, cuenta)) return cartel(c, n);
     if (n) await (await A()).marcarRespondio(n);
     return c.redirect('/arranque', 303);
   });

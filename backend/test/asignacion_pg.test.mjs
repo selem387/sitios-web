@@ -1,0 +1,107 @@
+// Un negocio, un operador (22-dic-2026): dos operadoras y la cuenta general recorren la lista y el editor con las rutas y la base
+// reales (PRUEBAS_PG_URL; en CI hay una). Imports dinámicos: la base se lee al importar.
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import crypto from 'node:crypto';
+
+const PG = process.env.PRUEBAS_PG_URL;
+test('Asignación: quien le da a "Editar propuestas" se queda con el negocio', { skip: !PG && 'sin PRUEBAS_PG_URL' }, async (t) => {
+  const base = await (await import('./ayuda/pg.mjs')).basePropia('asignacion');
+  process.env.DATABASE_URL = base.url; process.env.PROSPECCION_DATABASE_URL = base.url; process.env.ENTREVISTA_DB = `${base.db}_entrevista`;
+  const pg = (await import('pg')).default, pool = new pg.Pool({ connectionString: base.url, max: 2 }), q = (s, p = []) => pool.query(s, p);
+  await q(`CREATE SCHEMA prospeccion`);
+  await q(`CREATE TABLE prospeccion.negocios (id serial PRIMARY KEY, place_id text NOT NULL UNIQUE, folio text NOT NULL UNIQUE, giro text NOT NULL, zona text NOT NULL, nombre text NOT NULL,
+    tipo text, direccion text, telefono text, celular text, correo text, maps_url text, rating numeric, resenas int NOT NULL DEFAULT 0, redes jsonb, estado text NOT NULL DEFAULT 'nuevo', creado timestamptz NOT NULL DEFAULT now(), actualizado timestamptz NOT NULL DEFAULT now())`);
+  const edb = await import('../src/entrevista/db.js');
+  await edb.migrar();
+  await (await import('../src/panel/sitios.js')).migrarPanel();
+  await (await import('../src/cuentas/index.js')).migrarCuentas();
+  await (await import('../src/prospectos/operadora.js')).migrarOperadora();
+  await (await import('../src/prospectos/redes_enriquecer.js')).migrar();
+  const N = await import('../src/prospectos/negocios.js'), E = await import('../src/prospectos/editor.js');
+  await N.migrarNegocios();
+  const original = globalThis.fetch;
+  globalThis.fetch = async () => { throw new Error('sin internet en la prueba'); };
+  t.after(async () => { globalThis.fetch = original; await pool.end(); });
+
+  const ops = JSON.stringify(Array.from({ length: 6 }, (_, i) => ({ letra: 'ABCDEF'[i], nombre: `Diseño ${i + 1}`, url: `https://x.example/${i}` })));
+  for (const [f, nom, op] of [['aaaa11', 'Café Uno'], ['bbbb11', 'Café Dos'], ['cccc11', 'Café Tres'], ['dddd11', 'Café de Jessica', 'intiviso.lab@gmail.com']]) await q(`INSERT INTO prospeccion.negocios (place_id, folio, giro, zona, nombre, celular, estado, token, opciones, operadora) VALUES ($1,$2,'restaurante','Mérida',$3,'9991234567','construido',$4,$5,$6)`, [`g-${f}`, f, nom, `tok-${f}`, ops, op || null]);
+
+  const { Hono } = await import('hono');
+  const app = new Hono();
+  const de = (email, operador) => { const id = crypto.randomUUID(); return { email, operador, id, ids: [id] }; };
+  const CUENTAS = { ana: de('Ana@x.mx', 'asignado'), bea: de('bea@x.mx', 'asignado'), general: de('g@x.mx', 'general') };
+  const operador = async (c) => ({ cuenta: CUENTAS[c.req.header('x-quien')] });
+  N.registrarNegocios(app, operador); E.registrarEditor(app, operador);
+  const h = (quien) => ({ host: 'websites.timewins.ai', origin: 'https://websites.timewins.ai', 'x-quien': quien });
+  const ver = (quien, ruta) => app.request(ruta, { headers: h(quien) }), post = (quien, ruta) => app.request(ruta, { method: 'POST', headers: h(quien) });
+  const lista = async (quien) => (await (await ver(quien, '/negocios/datos')).json()).items;
+  const folios = async (quien) => (await lista(quien)).map((x) => x.f).sort();
+  const dueno = async (f) => (await q(`SELECT asignado_a FROM prospeccion.negocios WHERE folio=$1`, [f])).rows[0].asignado_a;
+  const TODOS = ['aaaa11', 'bbbb11', 'cccc11', 'dddd11'];
+
+  await t.test('al principio nadie tiene ninguno y todas ven todo; ver la lista no asigna', async () => {
+    for (const k of ['ana', 'bea', 'general']) assert.deepEqual(await folios(k), TODOS, k);
+    await ver('ana', '/negocios');
+    for (const f of TODOS) assert.equal(await dueno(f), null, f);
+  });
+  await t.test('Ana le da a "Editar propuestas": es suyo, Bea ya no lo ve y la general sí', async () => {
+    const r = await ver('ana', '/editor/aaaa11/1');
+    assert.equal(r.status, 200); assert.match(await r.text(), /data-lista="aprobar"/);
+    assert.equal(await dueno('aaaa11'), 'ana@x.mx');
+    assert.deepEqual(await folios('ana'), TODOS); assert.deepEqual(await folios('bea'), ['bbbb11', 'cccc11', 'dddd11']); assert.deepEqual(await folios('general'), TODOS);
+    assert.doesNotMatch(await (await ver('bea', '/negocios')).text(), /Café Uno/, 'tampoco viene escondido en la página');
+    assert.equal((await lista('general')).find((x) => x.f === 'aaaa11').o, 'ana@x.mx', 'la general ve de quién es');
+  });
+  await t.test('Bea lo abre desde una lista vieja o una liga: sale el cartel con el botón a la lista', async () => {
+    for (const ruta of ['/editor/aaaa11/1', '/editor/aaaa11/3']) {
+      const r = await ver('bea', ruta), html = await r.text();
+      assert.equal(r.status, 409); assert.match(html, /<h2>Este negocio está asignado a otro operador<\/h2>/); assert.match(html, /<a class="b1" href="\/negocios">Regresar al listado de negocios<\/a>/);
+      assert.equal(r.headers.get('cache-control'), 'no-store'); assert.doesNotMatch(html, /ana@x\.mx/i);
+    }
+    assert.equal((await ver('bea', '/editor/aaaa11')).headers.get('location'), '/editor/aaaa11/1');
+  });
+  await t.test('Bea tampoco puede cambiarle nada, y Ana sí', async () => {
+    for (const a of ['quitar', 'mostrar', 'pedir', 'deshacer']) { const r = await post('bea', `/editor/aaaa11/2/${a}`); assert.equal(r.status, 409, a); assert.equal((await r.json()).mensaje, 'Este negocio está asignado a otro operador.'); }
+    for (const a of ['html', 'version']) assert.equal((await ver('bea', `/editor/aaaa11/2/${a}`)).status, 409, a);
+    for (const a of ['aprobar', 'quitar-aprobacion', 'generar', 'contesto', 'deshacer', 'ya-comente']) { const r = await post('bea', `/negocios/aaaa11/${a}`); assert.equal(r.status, 409, a); assert.equal((await r.json()).ok, false); }
+    for (const a of ['enviar', 'seguir', 'responder', 'cobro']) { const r = await post('bea', `/negocios/aaaa11/${a}`); assert.equal(r.status, 409, a); assert.match(await r.text(), /asignado a otro operador/); }
+    assert.equal((await (await post('ana', '/editor/aaaa11/2/quitar')).json()).ok, true);
+    assert.equal((await (await post('ana', '/negocios/aaaa11/aprobar')).json()).ok, true);
+    assert.equal((await lista('ana')).find((x) => x.f === 'aaaa11').e, 'listos'); assert.ok(!(await folios('bea')).includes('aaaa11'), 'en Por enviar tampoco');
+  });
+  await t.test('la general abre y edita cualquiera sin quedárselo ni quitárselo a nadie', async () => {
+    for (const f of ['aaaa11', 'bbbb11']) assert.equal((await ver('general', `/editor/${f}/1`)).status, 200, f);
+    assert.equal((await (await post('general', '/editor/bbbb11/2/quitar')).json()).ok, true);
+    assert.equal(await dueno('aaaa11'), 'ana@x.mx'); assert.equal(await dueno('bbbb11'), null);
+    assert.ok((await folios('bea')).includes('bbbb11'));
+  });
+  await t.test('las dos le dan al mismo tiempo: solo una se queda con él', async () => {
+    for (let k = 0; k < 10; k++) {
+      await q(`UPDATE prospeccion.negocios SET asignado_a=NULL WHERE folio='cccc11'`);
+      const r = await Promise.all((k % 2 ? ['ana', 'bea'] : ['bea', 'ana']).map((x) => ver(x, '/editor/cccc11/1').then((y) => [x, y.status])));
+      assert.deepEqual(r.map((x) => x[1]).sort(), [200, 409]);
+      assert.equal(await dueno('cccc11'), `${r.find((x) => x[1] === 200)[0]}@x.mx`);
+    }
+  });
+  await t.test('a quien se le mandó la revisión no cuenta como asignado', async () => {
+    assert.equal((await lista('bea')).find((x) => x.f === 'dddd11').o, 'Jessica');
+    assert.equal((await ver('bea', '/editor/dddd11/1')).status, 200);
+    const n = (await q(`SELECT asignado_a, operadora FROM prospeccion.negocios WHERE folio='dddd11'`)).rows[0];
+    assert.deepEqual([n.asignado_a, n.operadora], ['bea@x.mx', 'intiviso.lab@gmail.com'], 'el remitente del WhatsApp no cambia');
+    assert.equal((await lista('general')).find((x) => x.f === 'dddd11').o, 'bea@x.mx');
+  });
+  await t.test('uno hecho en el chat queda de quien lo edita', async () => {
+    const id = crypto.randomUUID(); await edb.crear({ id, usuario_id: 'web-aaaaaaaa1111', canal: 'web' });
+    await edb.guardar(id, { brief: { negocio: { nombre: 'Galería Paso Lento' }, marca: { propuestas: { token: 'tokchat1234567890', opciones: JSON.parse(ops) } } } });
+    await edb.q(`INSERT INTO cuentas_paginas (usuario_id, cuenta_id) VALUES ('web-aaaaaaaa1111',$1)`, [CUENTAS.ana.id]);
+    const r = await post('ana', `/negocios/chat-${id}/editar`); assert.equal(r.status, 303);
+    const dir = (await ver('ana', r.headers.get('location'))).headers.get('location'); assert.equal((await ver('ana', dir)).status, 200);
+    const f = dir.split('/')[2]; assert.equal(await dueno(f), 'ana@x.mx'); assert.ok(!(await folios('bea')).includes(f)); assert.equal((await ver('bea', dir)).status, 409);
+  });
+  await t.test('el editor que abre el negocio no cambia', async () => {
+    const r = await app.request('/x'); assert.equal(r.status, 404);
+    const c = { req: { path: '/p/aaaa11/1/editar', method: 'GET', query: () => undefined, header: () => undefined }, html: (b, s = 200) => ({ b, s }), text: (b, s = 200) => ({ b, s }), json: (b, s = 200) => ({ b, s }), redirect: (b, s) => ({ b, s }) };
+    const e = await E.atenderEditorNegocio(c, '/p/aaaa11/1/editar', ''); assert.equal(e.s, 200); assert.doesNotMatch(e.b, /asignado a otro/);
+  });
+});

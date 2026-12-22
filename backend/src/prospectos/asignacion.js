@@ -1,0 +1,32 @@
+// Un negocio, un operador (22-dic-2026, Sebastián: "una vez que una operadora le da a editar propuestas de un negocio ese negocio
+// queda asignado a esa operadora y los otros operadores no pueden verlo más en sus listados").
+// - Se asigna al abrir su editor, venga de la lista o de una liga. El primero que llega se lo queda, aunque entren al mismo tiempo.
+// - La cuenta general ve todo ("ve todo"), nunca se topa con el cartel y no se queda con ninguno.
+// - `operadora` es otra cosa: a quién se le mandó la revisión y desde qué número sale el WhatsApp. Aquí no se toca.
+import * as pdb from './db.js';
+
+export const COLUMNAS = ['asignado_a text', 'asignado_en timestamptz'];
+export const AJENO = 'Este negocio está asignado a otro operador.';
+
+/** Con qué se reconoce a un operador: su correo, o sus cuentas si entró con celular. La primera es la que se guarda. */
+export const claves = (cuenta) => [cuenta?.email ? String(cuenta.email).toLowerCase() : null, ...[cuenta?.id, ...(cuenta?.ids || [])].filter(Boolean).map((x) => `cuenta:${x}`)].filter(Boolean);
+const general = (cuenta) => !cuenta || cuenta.operador === 'general';
+
+/** ¿Es de otro operador? */
+export const ajeno = (n, cuenta) => Boolean(n?.asignado_a) && !general(cuenta) && !claves(cuenta).includes(n.asignado_a);
+
+/** Se lo queda si nadie lo tiene. → true si puede seguir; false si ya es de otro. */
+export async function tomar(n, cuenta, { q = pdb.q } = {}) {
+  if (general(cuenta)) return true;
+  const [yo] = claves(cuenta);
+  if (!yo) return !n.asignado_a;
+  await (await import('./negocios.js')).migrarNegocios({ q });
+  // Una sola instrucción: si dos entran a la vez, la base deja pasar a uno.
+  const r = (await q(`UPDATE prospeccion.negocios SET asignado_a = $2, asignado_en = now() WHERE id = $1 AND asignado_a IS NULL RETURNING id`, [n.id, yo])).rows;
+  if (r.length) { console.log(`[negocios] ${n.folio} asignado a ${yo}`); return true; }
+  const a = (await q(`SELECT asignado_a FROM prospeccion.negocios WHERE id = $1`, [n.id])).rows[0];
+  return !ajeno(a, cuenta);
+}
+
+/** El cartel. */
+export const cartel = async (c, n) => c.html((await import('./negocios_pagina.js')).paginaAviso(n.nombre, 'Este negocio está asignado a otro operador', 'Regresar al listado de negocios'), 409, { 'cache-control': 'no-store', 'x-robots-tag': 'noindex' });

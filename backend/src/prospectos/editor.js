@@ -28,6 +28,7 @@ import { letraDe, ocultas, visibles, paraNegocio, conRevision, ordenRevisor, ses
 import { puntajesDe } from './puntajes.js';
 import { DOMINIOS } from './correos.js';
 import { botonSalir } from '../cuentas/salir.js';
+import * as A from './asignacion.js';
 
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const trabajos = new Map();
@@ -317,12 +318,14 @@ var o=document.getElementById('orig');if(o)o.addEventListener('click',function()
 
 /** Rutas del editor. operador(c) → { cuenta } o { res } (mismo candado que /arranque). */
 export function registrarEditor(app, operador, deps = {}) {
-  const cargar = async (c) => {
+  // Quien abre el editor o cambia algo se queda con el negocio (22-dic-2026, asignacion.js). Si ya es de otro operador, no pasa.
+  const cargar = async (c, { tomar = true } = {}) => {
     const { cuenta, res } = await operador(c);
     if (res) return { res };
     const n = await pdb.porFolio(c.req.param('folio'));
     const i = Number(c.req.param('n'));
     if (!n?.token || !numeroValido(n, i)) return { res: c.text('No encontrada', 404) };
+    if (tomar ? !(await (deps.tomar || A.tomar)(n, cuenta)) : A.ajeno(n, cuenta)) return { ajeno: true, n, res: c.json({ ok: false, mensaje: A.AJENO, motivo: A.AJENO }, 409, sinCache) };
     return { cuenta, n, i };
   };
   const sinCache = { 'cache-control': 'no-store', 'x-robots-tag': 'noindex' };
@@ -341,7 +344,8 @@ export function registrarEditor(app, operador, deps = {}) {
     return c.redirect(`/editor/${n.folio}/${visibles(n)[0]?.i || 1}`, 302);
   });
   app.get('/editor/:folio/:n{[0-9]+}', async (c) => {
-    const { res, n, i } = await cargar(c);
+    const { res, n, i, ajeno } = await cargar(c);
+    if (ajeno) return A.cartel(c, n);
     if (res) return res;
     const etapa = await (deps.etapa || (async (x) => { const N = await import('./negocios.js'); const f = await N.unNegocio(x.folio); return f ? N.etapaDe(f, visibles(f).length).e : null; }))(n)
       .catch((e) => { console.error('[editor] etapa', n.folio, e.message); return null; });
@@ -354,7 +358,7 @@ export function registrarEditor(app, operador, deps = {}) {
     return c.json(await (await import('./negocios.js')).mostrarPropuesta(n, i, ver), 200, sinCache);
   });
   app.get('/editor/:folio/:n{[0-9]+}/html', async (c) => {
-    const { res, n, i } = await cargar(c);
+    const { res, n, i } = await cargar(c, { tomar: false });
     if (res) return res;
     const html = await fs.readFile(archivoDe(n, i), 'utf8').catch(() => null);
     return html == null ? c.text('No encontrada', 404) : c.html(conCuadriculasCompletas(html, { negocio: { giro: n.giro, tipo: n.tipo, nombre: n.nombre } }), 200, sinCache);
@@ -362,7 +366,7 @@ export function registrarEditor(app, operador, deps = {}) {
   // Vista que se actualiza sola (16-dic-2026): la página pregunta cada 4 s la versión del HTML (fecha del archivo), así
   // también se ve lo que se cambió desde Telegram, el chat de revisión o el logo.
   app.get('/editor/:folio/:n{[0-9]+}/version', async (c) => {
-    const { res, n, i } = await cargar(c);
+    const { res, n, i } = await cargar(c, { tomar: false });
     if (res) return res;
     return c.json({ v: await versionDe(n, i), ops: opcionesEditor(n).map((o) => ({ i: o.i, t: textoOpcion(o) })) }, 200, sinCache);
   });

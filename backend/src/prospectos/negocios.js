@@ -12,6 +12,7 @@ import * as pdb from './db.js';
 import { DOMINIOS } from './correos.js';
 import { aprobadasPorEquipo } from './rutas.js';
 import { conLigaUnica, codigoFijo, ponerCodigo } from './ligas.js';
+import { COLUMNAS, AJENO, ajeno, cartel } from './asignacion.js';
 
 const R = () => import('./rutas.js');
 const DIA = 86400e3;
@@ -32,7 +33,7 @@ export async function migrarNegocios({ q = pdb.q } = {}) {
     await (await import('./calentamiento.js')).migrarCalentamiento();
     await (await import('./revision_auto.js')).migrarAuto();
   }
-  for (const col of ['propuestas_aprobadas_en timestamptz', 'propuestas_aprobadas_por text', 'generando_desde timestamptz']) await q(`ALTER TABLE prospeccion.negocios ADD COLUMN IF NOT EXISTS ${col}`);
+  for (const col of ['propuestas_aprobadas_en timestamptz', 'propuestas_aprobadas_por text', 'generando_desde timestamptz', ...COLUMNAS]) await q(`ALTER TABLE prospeccion.negocios ADD COLUMN IF NOT EXISTS ${col}`);
   if (q === pdb.q) listo = true;
 }
 
@@ -149,7 +150,9 @@ export async function paraPagina(f, { ahora = new Date(), operadora = null, q = 
   const A = await import('./arranque.js');
   const O = await import('./operadora.js');
   const vis = visibles(f), et = etapaDe(f, vis.length, { ahora }), at = atraso(et, { ahora });
-  const op = operadora ? await operadora(f.operadora) : (f.operadora ? O.nombreOperadora(f.operadora) : '');
+  // Quién lo trabaja: a quien quedó asignado; si nadie lo ha tomado, a quien se le mandó la revisión.
+  const de = f.asignado_a || f.operadora, nom = operadora ? await operadora(de) : (de ? O.nombreOperadora(de) : '');
+  const op = f.asignado_a && (!nom || nom === 'el equipo') ? f.asignado_a.replace(/^cuenta:.*/, '') : nom;
   const x = { f: f.folio, n: f.nombre, g: giroDe(f), e: et.e, d: at.dias, o: op === 'el equipo' ? '' : op || '', s: et.estado, tarde: at.tarde, p1: vis[0]?.i || null };
   const cel = f.wa0?.destino || A.celular(f);
   if (et.e === 'preparacion') x.fase = et.fase;
@@ -170,10 +173,10 @@ export async function paraPagina(f, { ahora = new Date(), operadora = null, q = 
   return x;
 }
 
-/** Todos los negocios con su etapa, lo más atrasado primero. */
+/** Los negocios con su etapa, lo más atrasado primero. Cada operador ve los suyos y los que nadie ha tomado; la cuenta general, todos. */
 export async function leerNegocios({ q = pdb.q, ahora = new Date(), cuenta = null, chat = null } = {}) {
   await migrarNegocios({ q });
-  const filas = (await q(SQL_NEGOCIOS)).rows;
+  const filas = (await q(SQL_NEGOCIOS)).rows.filter((f) => !ajeno(f, cuenta));
   const nombres = new Map();
   const operadora = async (correo) => {
     if (!correo) return '';
@@ -343,6 +346,7 @@ export function registrarNegocios(app, operador, deps = {}) {
     }
     const n = await uno(folio);
     if (!n) return abre ? c.text('No encontrado', 404) : c.json({ ok: false, motivo: 'No encontré ese negocio.' }, 404, sinCache);
+    if (ajeno(n, cuenta)) return abre ? cartel(c, n) : c.json({ ok: false, motivo: AJENO }, 409, sinCache);
     const r = await (deps.acciones?.[a] || (abre ? ABRE : ACCION)[a])(n, c, cuenta).catch((e) => { console.error('[negocios]', a, n.folio, e.message); return { ok: false, motivo: 'No se pudo. Intenta otra vez.' }; });
     if (r.ok) console.log(`[negocios] ${a} ${n.folio} por ${cuenta.email || cuenta.id || '-'}`);
     if (!abre) return c.json(r, 200, sinCache);
