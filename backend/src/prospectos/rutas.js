@@ -610,7 +610,7 @@ if (process.env.NODE_ENV !== 'test') setTimeout(() => import('./rehacer_aprobada
   if (process.env.NODE_ENV !== 'test') setTimeout(() => import('./negocios.js').then((m) => m.bitacoraNegocios()).catch((e) => console.error('[negocios] bitácora', e.message)), 25000).unref?.();
   if (process.env.NODE_ENV !== 'test') setTimeout(() => bitacoraNegocioVe().catch((e) => console.error('[negocio ve todas]', e.message)), 20000).unref?.();
   // 22-dic-2026 (Sebastián): pasarles la revisión a las propuestas que el negocio no ve por no tenerla aprobada. Una vez; no le escribe a nadie.
-  if (process.env.NODE_ENV !== 'test') setTimeout(() => import('./revisar_faltantes.js').then((m) => m.revisarFaltantesUnaVez().then(() => m.nombrePartidoUnaVez())).then(() => import('./corregir_17.js')).then((m) => m.corregir17UnaVez()).catch((e) => console.error('[faltantes]', e.message)), 45000).unref?.();
+  if (process.env.NODE_ENV !== 'test') setTimeout(() => import('./revisar_faltantes.js').then((m) => m.revisarFaltantesUnaVez().then(() => m.nombrePartidoUnaVez())).then(() => import('./corregir_17.js')).then((m) => m.corregir17UnaVez()).then(() => import('./resenas_malas.js')).then((m) => m.contarResenasMalas()).catch((e) => console.error('[faltantes]', e.message)), 45000).unref?.();
   import('./operadora.js').then((m) => m.programarAuto()).catch((e) => console.error('[operadora] auto', e.message));
   // Lote de revisión automática sobre la fila (12-dic-2026): al arrancar sigue el lote vigente (muestra de 50) donde se
   // quedó; revisa, corrige o regenera las que no pasan. No le escribe a nadie. Avance en el log "[revision lote]" y en

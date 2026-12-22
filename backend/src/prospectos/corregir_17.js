@@ -5,6 +5,7 @@
 // que se ven bien se listan en BUENAS. No le escribe a nadie.
 import * as edb from '../entrevista/db.js';
 import * as pdb from './db.js';
+import { soloBuenas } from './resenas_malas.js';
 
 export const LAS_17 = [
   ['62zsfr', 5, 'CE'], ['62zsfr', 6, 'P'], ['dz35xs', 5, 'CE'], ['76e6s9', 6, 'CE'], ['t5cwj3', 5, 'CG'],
@@ -27,24 +28,36 @@ export function resenaCorta(texto, max = LARGO_RESENA) {
   return `${out.trim().replace(/[,;:]$/, '')} …`;
 }
 
-const PREGUNTA = {
-  logo: (n) => `Negocio: "${n}". ¿Esta imagen es el logotipo de ESTE negocio (letras, símbolo o emblema diseñado) y serviría sola en el encabezado de su página web? NO sirve: una foto de personas, de comida o de un lugar; un collage; un anuncio; un logotipo con otro nombre que no corresponde a este negocio.`,
-  foto: (n) => `Negocio: "${n}". ¿Esta foto sirve para su página web profesional? NO sirve si trae encima texto, fecha u hora impresa, teléfono, precio, marca de agua, marco o adornos agregados; si es un collage, una captura de pantalla o un anuncio; si lo principal es un cartel, letrero o cuadro con datos; o si está borrosa. El nombre del negocio en su fachada, en un plato o en un uniforme no es problema. En calidad pon de 1 a 10 qué tan bien se ve.`,
-};
+const LOGO = (n) => `Negocio: "${n}". ¿Esta imagen es el logotipo de ESTE negocio (letras, símbolo o emblema diseñado) y serviría sola en el encabezado de su página web? NO sirve: una foto de personas, de comida o de un lugar; un collage; un anuncio; un logotipo con otro nombre que no corresponde a este negocio.`;
+const FOTO = (n) => `Foto de "${n}" para su página web. Marca solo lo que de verdad se ve:
+- texto_encima: trae letras, fecha u hora, teléfono, precio, marca de agua, logotipo o adornos AGREGADOS encima de la foto. No cuenta lo que está en la escena real: el nombre en la fachada, un mantel, un vaso, una servilleta o un uniforme.
+- collage_o_anuncio: es un collage, una captura de pantalla, un anuncio o un menú.
+- cartel: lo principal de la foto es un cartel, letrero o cuadro con datos o letras (no una fachada).
+- borrosa: está movida o tan desenfocada que no se distingue.
+- calidad: de 1 a 10 qué tan bien se ve en una página profesional.`;
+const DEFECTOS = { texto_encima: 'texto encima', collage_o_anuncio: 'collage o anuncio', cartel: 'es un cartel', borrosa: 'borrosa' };
 
 /** ¿Sirve la imagen? → { sirve, calidad, motivo }. Si la IA no contesta, la foto se queda y el logo no se usa. */
 export async function mirar(clase, url, negocio, { pedir = null } = {}) {
   try {
     const f = pedir || (await import('../entrevista/claude.js')).pedirJSON;
+    const bool = { type: 'boolean' };
     const r = await f({
       system: 'Escoges qué imágenes de un negocio se usan en su página web. Contestas solo por lo que se ve.',
-      contenido: [{ type: 'image', source: { type: 'url', url } }, { type: 'text', text: PREGUNTA[clase](negocio) }],
-      schema: { type: 'object', properties: { sirve: { type: 'boolean' }, calidad: { type: 'integer' }, motivo: { type: 'string', description: 'en pocas palabras' } }, required: ['sirve', 'motivo'] },
+      contenido: [{ type: 'image', source: { type: 'url', url } }, { type: 'text', text: (clase === 'logo' ? LOGO : FOTO)(negocio) }],
+      schema: clase === 'logo'
+        ? { type: 'object', properties: { motivo: { type: 'string', description: 'en pocas palabras' }, sirve: bool }, required: ['motivo', 'sirve'] }
+        : { type: 'object', properties: { ...Object.fromEntries(Object.keys(DEFECTOS).map((k) => [k, bool])), calidad: { type: 'integer' } }, required: [...Object.keys(DEFECTOS), 'calidad'] },
       max_tokens: 300, timeoutMs: 60000,
     });
     const d = r?.data || r;
-    if (typeof d?.sirve !== 'boolean') throw new Error('sin respuesta');
-    return { sirve: d.sirve, calidad: Number(d.calidad) || 5, motivo: String(d.motivo || '').slice(0, 120) };
+    if (clase === 'logo') {
+      if (typeof d?.sirve !== 'boolean') throw new Error('sin respuesta');
+      return { sirve: d.sirve, calidad: 5, motivo: String(d.motivo || '').slice(0, 120) };
+    }
+    if (typeof d?.texto_encima !== 'boolean') throw new Error('sin respuesta');
+    const malos = Object.keys(DEFECTOS).filter((k) => d[k] === true).map((k) => DEFECTOS[k]);
+    return { sirve: !malos.length, calidad: Number(d.calidad) || 5, motivo: malos.join(', ') };
   } catch (err) { return { sirve: clase === 'foto', calidad: 5, motivo: `no se pudo mirar: ${err.message}`.slice(0, 120) }; }
 }
 
@@ -96,12 +109,14 @@ export async function materialQueSirve(n, e, { procesar, assetsDe, ver = mirar }
 }
 
 /** Rehace las de un negocio, una tras otra. */
-export async function corregirNegocio(n, lista, { rehacer, material = materialQueSirve, obtener = edb.obtener, fresco = pdb.porId, hecha = async () => false, alTerminar = async () => {}, editada = async () => false, decir = console.log } = {}) {
+export async function corregirNegocio(n, lista, { rehacer, buenas = soloBuenas, material = materialQueSirve, obtener = edb.obtener, fresco = pdb.porId, hecha = async () => false, alTerminar = async () => {}, editada = async () => false, decir = console.log } = {}) {
   const R = rehacer || (await import('./rehacer_aprobadas.js')).rehacerLetra;
   const e0 = await obtener(n.entrevista_id);
   if (!e0?.brief) throw new Error('no se encontró su entrevista');
   const tes = e0.brief.confianza?.testimonios;
-  const e = Array.isArray(tes) ? { ...e0, brief: { ...e0.brief, confianza: { ...e0.brief.confianza, testimonios: tes.map((x) => ({ ...x, texto: resenaCorta(x?.texto) })) } } } : e0;
+  const tesBuenas = Array.isArray(tes) && tes.length ? await buenas(tes) : tes;
+  if (tes?.length !== tesBuenas?.length) decir(`${n.folio} ${n.nombre}: fuera ${tes.length - tesBuenas.length} de ${tes.length} reseñas por ser quejas`);
+  const e = Array.isArray(tes) ? { ...e0, brief: { ...e0.brief, confianza: { ...e0.brief.confianza, testimonios: tesBuenas.map((x) => ({ ...x, texto: resenaCorta(x?.texto) })) } } } : e0;
   let m = null;
   for (const x of lista) {
     if (await hecha(x)) continue;
@@ -116,7 +131,7 @@ export async function corregirNegocio(n, lista, { rehacer, material = materialQu
 }
 
 /** Una vez por propuesta; si un despliegue corta la vuelta, sigue con las que falten. */
-export async function corregir17UnaVez({ clave = 'corregir_17_22dic', lista = LAS_17 } = {}) {
+export async function corregir17UnaVez({ clave = 'corregir_17b_22dic', lista = LAS_17 } = {}) {
   if (!pdb.activo()) return;
   const hecho = async (k) => (await pdb.q(`SELECT 1 FROM prospeccion.config WHERE clave = $1`, [k])).rows.length > 0;
   const marcar = (k, v) => pdb.q(`INSERT INTO prospeccion.config (clave, valor) VALUES ($1, $2) ON CONFLICT DO NOTHING`, [k, v]);
