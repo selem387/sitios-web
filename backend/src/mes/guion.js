@@ -4,6 +4,22 @@
 // sigue sin pasar no se publica: es preferible una publicación menos que una inventada.
 import { pedirJSON } from '../entrevista/claude.js';
 
+/** La lista que se pidió, aunque el modelo la mande como texto JSON o dentro de un objeto (pasó en producción el 22-dic-2026). */
+export function listaDe(data, campo) {
+  let x = Array.isArray(data) ? data : data?.[campo];
+  for (let i = 0; i < 3 && !Array.isArray(x); i++) {
+    if (typeof x === 'string') { try { x = JSON.parse(x.slice(x.search(/[[{]/), Math.max(x.lastIndexOf(']'), x.lastIndexOf('}')) + 1)); } catch { return []; } }
+    else if (x && typeof x === 'object') x = x[campo] ?? Object.values(x);
+    else return [];
+  }
+  return Array.isArray(x) ? x.filter((y) => y && typeof y === 'object') : [];
+}
+/** Pide y, si la lista llega vacía o ilegible, vuelve a pedir una vez. */
+async function pedirLista(pedir, campo, opciones) {
+  for (let i = 0; i < 2; i++) { const l = listaDe((await pedir(opciones)).data, campo); if (l.length) return l; }
+  return [];
+}
+
 export const ANGULOS = {
   producto: 'un producto concreto y por qué se antoja', antojo: 'el momento del antojo', comparacion: 'elige entre dos productos (¿cuál eliges?)', pregunta: 'pregunta para que la gente comente',
   resena: 'una reseña real de un cliente, con sus palabras', confianza: 'su calificación y cuántas reseñas tiene en Google', ambiente: 'cómo es el lugar', ubicacion: 'dónde está y cómo ubicarlo',
@@ -105,13 +121,13 @@ export async function catalogar(m, { pedir = pedirJSON } = {}) {
     const lote = m.fotos.slice(i, i + 6);
     const contenido = lote.flatMap((f) => [{ type: 'text', text: `Foto ${f.id}:` }, { type: 'image', source: { type: 'url', url: f.url } }]);
     contenido.push({ type: 'text', text: `Negocio: ${m.nombre} (${m.giro}). Describe estas ${lote.length} fotos.` });
-    const r = await pedir({ system: `Miras las fotos de un negocio para hacer videos de sus redes.
+    const l = await pedirLista(pedir, 'fotos', { system: `Miras las fotos de un negocio para hacer videos de sus redes.
 - nombre: qué es, en 2 a 6 palabras, como lo diría la gente ("hamburguesa con doble queso", "terraza con mesas"). Solo lo que estás seguro de ver; no adivines ingredientes que no se distinguen.
 - que: una línea con lo que se ve.
 - sirve: false si está borrosa, muy oscura, es captura, menú o volante, tiene letras o precios encima, muestra la marca de otro negocio como protagonista, o no tiene que ver.
 - temporada: true si se ve decoración o comida de Navidad u otra fiesta.`,
     contenido, schema: { type: 'object', required: ['fotos'], properties: { fotos: { type: 'array', items: { type: 'object', required: ['id', 'nombre', 'que', 'sirve', 'temporada'], properties: { id: { type: 'string' }, nombre: { type: 'string' }, que: { type: 'string' }, sirve: { type: 'boolean' }, temporada: { type: 'boolean' } } } } } }, max_tokens: 2500, timeoutMs: 180000 });
-    const por = new Map((r.data?.fotos || []).map((x) => [String(x.id).replace(/\D/g, ''), x]));
+    const por = new Map(l.map((x) => [String(x.id).replace(/\D/g, ''), x]));
     for (const f of lote) { const x = por.get(f.id); if (x && x.sirve !== false && !x.temporada) out.push({ ...f, nombre: String(x.nombre).slice(0, 80), que: String(x.que).slice(0, 260) }); }
   }
   return out;
@@ -130,10 +146,10 @@ export async function escribir(m, { cuantas = 30, previas = [], pedir = pedirJSO
     const porAngulo = Object.keys(ANGULOS).map((a) => `${a} (${ya.filter((p) => p.angulo === a).length}): ${ANGULOS[a]}`).join('\n');
     const contenido = `DATOS DEL NEGOCIO\n${mat}\n\nFOTOS (prefiere las menos usadas, sobre todo en la primera escena)\n${fotosTexto(m, uso)}\n\nÁNGULOS (entre paréntesis, cuántas llevamos; prefiere los que llevan menos y que los datos respalden)\n${porAngulo}\n\n`
       + `YA ESCRITAS (no las repitas)\n${ya.map((p) => `- ${p.angulo} | ${p.tema} | ${p.escenas[0].pantalla}`).join('\n') || 'ninguna'}\n\n${rechazos.length ? `ERRORES DE LA TANDA ANTERIOR, no los repitas\n${rechazos.slice(-8).join('\n')}\n\n` : ''}Escribe ${n} publicaciones nuevas.`;
-    const r = await pedir({ system: SISTEMA, contenido, schema: ESQ, max_tokens: 9000, timeoutMs: 240000 });
-    for (const x of r.data?.publicaciones || []) {
+    const l = await pedirLista(pedir, 'publicaciones', { system: SISTEMA, contenido, schema: ESQ, max_tokens: 9000, timeoutMs: 240000 });
+    for (const x of l) {
       if (buenas.length >= cuantas) break;
-      const p = { angulo: x.angulo, tema: String(x.tema || '').trim(), fuente: { cita: String(x.fuente?.cita || '').trim() }, escenas: (x.escenas || []).map((e) => ({ foto: String(e.foto ?? '').replace(/\D/g, ''), pantalla: String(e.pantalla || '').trim(), voz: String(e.voz || '').trim() })),
+      const p = { angulo: x.angulo, tema: String(x.tema || '').trim(), fuente: { cita: String(x.fuente?.cita || '').trim() }, escenas: listaDe(x, 'escenas').map((e) => ({ foto: String(e.foto ?? '').replace(/\D/g, ''), pantalla: String(e.pantalla || '').trim(), voz: String(e.voz || '').trim() })),
         cta: { titulo: String(x.cta?.titulo || '').replace(/\*/g, '').trim(), accion: String(x.cta?.accion || '').replace(/\*/g, '').trim(), voz: String(x.cta?.voz || '').trim() }, texto: String(x.texto || '').trim() };
       const mal = revisar(p, m, { previas: [...previas, ...buenas], ahora });
       if (mal.length) { rechazos.push(`${p.tema}: ${mal.join('; ')}`); log(`no pasa "${p.tema}": ${mal.join('; ')}`); continue; }
