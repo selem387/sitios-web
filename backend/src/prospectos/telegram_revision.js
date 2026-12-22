@@ -60,6 +60,7 @@ export async function migrar() {
 // 12-dic-2026: cada aviso queda guardado en prospeccion.avisos_operadora (con cuántos chats lo recibieron), para que no se
 // pierda si el bot está apagado o la operadora todavía no liga su chat.
 export async function avisarOperadora(n, lineas) {
+  if (n?.prueba) return console.log('[prueba] aviso', n.folio, lineas.join(' | ').slice(0, 200)); // negocio de prueba (mes/prueba.js)
   const texto = lineas.join('\n\n').slice(0, 3900);
   let aviso = null;
   try {

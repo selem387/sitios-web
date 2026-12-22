@@ -9,14 +9,15 @@ const TOPE_INTENTOS = 6;
 
 /** Encarga el mes de un negocio; si algo falla solo queda en el registro (aprobar propuestas nunca se detiene por esto). */
 export async function alAprobar(n) {
-  try { const f = await encargar(n.id); console.log(`[mes] ${n.folio} encargado para ${f.mes} (${f.estado})`); return f; } catch (e) { console.error('[mes] encargar', n?.folio, e.message); return null; }
+  try {
+    if (n.prueba) { await (await import('./prueba.js')).ponerMes(n); return null; } const f = await encargar(n.id); console.log(`[mes] ${n.folio} encargado para ${f.mes} (${f.estado})`); return f; } catch (e) { console.error('[mes] encargar', n?.folio, e.message); return null; }
 }
 
 /** El que sigue: los que se quedaron a medias primero, luego en orden de llegada. */
 export async function siguiente() {
   await migrar();
   return (await pdb.q(`SELECT m.* FROM prospeccion.meses m JOIN prospeccion.negocios n ON n.id = m.negocio_id
-    WHERE NOT n.baja AND m.intentos < $1 AND (m.estado IN ('pendiente','guiones','videos') OR (m.estado='error' AND m.latido < now() - interval '3 hours'))
+    WHERE NOT n.baja AND m.intentos < $1 AND NOT coalesce((to_jsonb(n)->>'prueba')::boolean, false) AND (m.estado IN ('pendiente','guiones','videos') OR (m.estado='error' AND m.latido < now() - interval '3 hours'))
     ORDER BY (m.estado='error'), (m.estado IN ('guiones','videos')) DESC, m.id LIMIT 1`, [TOPE_INTENTOS])).rows[0] || null;
 }
 
@@ -40,13 +41,26 @@ export async function pasada({ deps } = {}) {
   } finally { corriendo = false; }
 }
 
+/** Lo que va con la hora: mensajes, publicar lo aprobado y encargar el mes que sigue. Los interruptores mandan. */
+export async function rondaDelDia({ ahora = new Date() } = {}) {
+  try {
+    const m = await (await import('./venta.js')).pasadaMensajes({ ahora });
+    if (m.publicaciones.length || m.planes.length) console.log(`[mes] mensajes: publicaciones ${m.publicaciones.join(', ') || '-'}; planes ${m.planes.join(', ') || '-'}`);
+    const P = await import('./publicar.js'), r = await P.pasadaPublicar({ ahora });
+    if (r.length) console.log(`[mes] publicadas: ${r.map((x) => `${x.folio}${x.error ? ' (error)' : ` día ${x.dia}`}`).join(', ')}`);
+    await P.encargarSiguientes({ ahora });
+  } catch (e) { console.error('[mes] ronda', e.message); }
+}
+
 /** Al arrancar: encarga los cinco aprobados (una sola vez cada uno) y revisa cada 3 minutos si hay algo por hacer. */
 export async function iniciar() {
   if (!pdb.activo()) return;
   await migrar();
+  await (await import('./venta.js')).migrarVenta();
   for (const folio of PRIMEROS) { const n = await pdb.porFolio(folio); if (n) await encargar(n.id, { mes: '2027-01' }); }
   const vuelta = async () => {
     let espera = 3 * 60000;
+    await rondaDelDia();
     try { const r = await pasada(); if (r.estado === 'listo') espera = 5000; } catch (e) { console.error('[mes]', e.message); }
     setTimeout(vuelta, espera).unref?.();
   };

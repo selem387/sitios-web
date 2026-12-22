@@ -193,7 +193,7 @@ export const SQL_ETAPAS = `
       (SELECT min(k.creado) FROM prospeccion.clics k WHERE k.negocio_id = n.id AND k.tipo IN ('respondio_manual','whatsapp') AND k.creado >= v.creado)) AS respondio,
     (SELECT min(k.creado) FROM prospeccion.clics k WHERE k.negocio_id = n.id AND k.tipo IN ('elige','elige_cambios') AND k.creado >= v.creado) AS eligio
   FROM prospeccion.negocios n JOIN prospeccion.envios v ON v.negocio_id = n.id AND v.canal = 'whatsapp' AND v.paso = 0
-  WHERE v.estado IN ('manual','enviado')`;
+  WHERE v.estado IN ('manual','enviado') AND to_jsonb(n)->>'prueba' IS DISTINCT FROM 'true'`;
 
 export function etapaDe(f) {
   if (f.pago_estado === 'pagado') return 'pago';

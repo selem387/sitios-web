@@ -224,6 +224,8 @@ export async function entrante(cuerpo, deps) {
       await db.guardar(n.id, 'plantilla', s.texto, s.ids[0] || null);
       return { atiende: true, operador: true, primero: true };
     }
+    // La liga de su calendario sale de los botones de Negocios (publicaciones y planes): es parte de la venta, no una toma de control.
+    if (/\/calendario\/[\w-]{22}/.test(s.texto)) { await db.guardar(n.id, 'plantilla', s.texto, s.ids[0] || null); return { atiende: true, operador: true, venta: true }; }
     const nuevo = await db.guardar(n.id, 'operadora', s.texto, s.ids[0] || null);
     if (nuevo && !n.wa_humano) {
       await db.actualizar(n.id, { wa_humano: true, wa_humano_motivo: 'operador_app' });

@@ -86,7 +86,7 @@ const EN = `coalesce(CASE WHEN v.detalle->>'enviado' ~ '^\\d{4}-\\d{2}-\\d{2}T' 
 export async function enviosEntre(inicio, fin, { q = pdb.q } = {}) {
   const r = await q(`SELECT v.negocio_id, v.canal, v.estado, ${EN} AS en, n.nombre, n.opciones, n.ocultas
     FROM prospeccion.envios v JOIN prospeccion.negocios n ON n.id = v.negocio_id
-    WHERE v.paso = 0 AND ((v.canal = 'whatsapp' AND v.estado IN ('enviado','manual','sin_whatsapp'))
+    WHERE to_jsonb(n)->>'prueba' IS DISTINCT FROM 'true' AND v.paso = 0 AND ((v.canal = 'whatsapp' AND v.estado IN ('enviado','manual','sin_whatsapp'))
       OR (v.canal IN ('correo','instagram','messenger') AND v.estado = 'enviado'))
       AND ${EN} >= $1 AND ${EN} < $2
     ORDER BY ${EN}`, [inicio, fin]);

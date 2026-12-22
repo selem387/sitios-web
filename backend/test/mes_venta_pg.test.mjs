@@ -1,0 +1,233 @@
+// Venta de los planes, de punta a punta con Postgres (PRUEBAS_PG_URL): aprobar → enviar propuestas → enviar publicaciones →
+// abrir el calendario → planes → pago (simulado y con un Stripe falso) → conectar redes → aprobar → publicar.
+// Nada sale a internet: si algo lo intenta, la prueba lo ve.
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import fs from 'node:fs/promises';
+import os from 'node:os';
+import path from 'node:path';
+
+const PG = process.env.PRUEBAS_PG_URL;
+test('Venta de planes', { skip: !PG && 'sin PRUEBAS_PG_URL' }, async (t) => {
+  const base = await (await import('./ayuda/pg.mjs')).basePropia('venta');
+  const datos = await fs.mkdtemp(path.join(os.tmpdir(), 'venta-'));
+  process.env.DATA_DIR = datos; process.env.URL_CLIENTES = 'https://websites.timewins.ai'; process.env.DATABASE_URL = base.url; process.env.PROSPECCION_DATABASE_URL = base.url; process.env.ENTREVISTA_DB = `${base.db}_entrevista`;
+  process.env.PROSPECCION_GHL_EMBUDO = '0'; delete process.env.PUBLICADOR_SERVICIO_CLAVE; delete process.env.YCLOUD_API_KEY;
+  const pg = (await import('pg')).default, pool = new pg.Pool({ connectionString: base.url, max: 2 }), q = (s, p = []) => pool.query(s, p);
+  await q('CREATE SCHEMA prospeccion');
+  await q(`CREATE TABLE prospeccion.negocios (id serial PRIMARY KEY, place_id text NOT NULL UNIQUE, folio text NOT NULL UNIQUE, giro text NOT NULL, zona text NOT NULL, nombre text NOT NULL,
+    tipo text, direccion text, telefono text, celular text, correo text, maps_url text, rating numeric, resenas int NOT NULL DEFAULT 0, redes jsonb, estado text NOT NULL DEFAULT 'nuevo', creado timestamptz NOT NULL DEFAULT now(), actualizado timestamptz NOT NULL DEFAULT now())`);
+  const edb = await import('../src/entrevista/db.js');
+  await edb.migrar();
+  await (await import('../src/panel/sitios.js')).migrarPanel();
+  await (await import('../src/prospectos/operadora.js')).migrarOperadora();
+  await (await import('../src/prospectos/redes_enriquecer.js')).migrar();
+  const N = await import('../src/prospectos/negocios.js'), V = await import('../src/mes/venta.js'), C = await import('../src/calendario/index.js'), P = await import('../src/mes/prueba.js'), Pub = await import('../src/mes/publicar.js');
+  const pdb = await import('../src/prospectos/db.js'), W = await import('../src/prospectos/whatsapp.js'), S = await import('../src/prospectos/vendedora.js'), A = await import('../src/prospectos/automaticos.js');
+  await N.migrarNegocios();
+  const original = globalThis.fetch, salio = [];
+  globalThis.fetch = async (u) => { salio.push(String(u?.url || u)); throw new Error('sin internet en la prueba'); };
+  t.after(async () => { globalThis.fetch = original; await pool.end(); await fs.rm(datos, { recursive: true, force: true }); setTimeout(() => process.exit(), 300).unref(); });
+
+  const ops = JSON.stringify(['AG', 'AI', 'AK', 'AJ', 'P', 'Z'].map((l, i) => ({ letra: l, nombre: `Diseño ${i + 1}`, url: `https://x.example/p/tokmare/${l}` })));
+  await fs.mkdir(path.join(datos, 'propuestas', 'tokmare'), { recursive: true });
+  for (const l of ['AG', 'AI', 'AK', 'AJ', 'P', 'Z']) await fs.writeFile(path.join(datos, 'propuestas', 'tokmare', `${l}.html`), `<a href="/p/rka7xa/1">x</a> tokmare`);
+  const ent = '11111111-1111-4111-8111-111111111111';
+  await edb.crear({ id: ent, usuario_id: 'mare', canal: 'x' });
+  await q(`INSERT INTO prospeccion.negocios (place_id, folio, giro, zona, nombre, celular, estado, token, opciones, entrevista_id) VALUES ('g1','rka7xa','restaurante','Mérida','Mare Que Burger','9991112233','construido','tokmare',$1,$2), ('g2','real11','restaurante','Mérida','Café Real','9994445566','construido','tokreal',$1,null)`, [ops, ent]);
+  const fila = async (f) => (await q('SELECT * FROM prospeccion.negocios WHERE folio=$1', [f])).rows[0];
+  const mes = async (f) => (await q('SELECT m.* FROM prospeccion.meses m JOIN prospeccion.negocios n ON n.id=m.negocio_id WHERE n.folio=$1 ORDER BY mes DESC', [f])).rows[0];
+
+  const { Hono } = await import('hono');
+  const app = new Hono();
+  let cuenta = { email: 'yesica@x.mx', operador: 'si', ids: [], id: 'y' }, mira = { operador: false, equipo: false };
+  N.registrarNegocios(app, async () => ({ cuenta }), { mismoSitio: () => true });
+  C.registerCalendarioRoutes(app, (h) => async (c) => { try { const r = await h(c); return r instanceof Response ? r : c.json(r); } catch (e) { return c.json({ error: e.message }, e.status || 500); } },
+    { mira: async (c) => (c.req.query('eq') === '1' ? { operador: mira.operador, equipo: true } : mira), mismoSitio: () => true });
+  const post = (r, b) => app.request(r, { method: 'POST', ...(b ? { headers: { 'content-type': 'application/json' }, body: JSON.stringify(b) } : {}) });
+  const forma = (r, b) => app.request(r, { method: 'POST', body: new URLSearchParams(b) });
+  const items = async () => (await (await app.request('/negocios/datos')).json()).items;
+
+  let folio, token;
+  await t.test('el negocio de prueba nace como copia propia, con el celular de quien prueba', async () => {
+    assert.equal((await forma('/negocios/prueba', { celular: '123' })).status, 400);
+    assert.equal((await forma('/negocios/prueba', { celular: '+52 1 999 777 8899' })).status, 303);
+    folio = P.folioDe(cuenta);
+    const n = await fila(folio);
+    assert.equal(n.prueba, true); assert.equal(n.celular, '9997778899'); assert.notEqual(n.entrevista_id, ent); assert.equal(n.token, `prueba${folio}`);
+    assert.ok(!JSON.stringify(n.opciones).includes('tokmare'));
+    assert.match(await fs.readFile(path.join(datos, 'propuestas', n.token, 'AG.html'), 'utf8'), new RegExp(`/p/${folio}/1.*prueba${folio}`));
+    const x = (await items()).find((i) => i.f === folio);
+    assert.equal(x.e, 'revisar'); assert.equal(x.n, 'Prueba Mare Que Burger');
+    const otra = { email: 'blanca@x.mx', operador: 'si', ids: [], id: 'b' };
+    assert.ok(!(await N.leerNegocios({ cuenta: otra, chat: async () => [] })).some((i) => i.f === folio), 'otra operadora no la ve');
+  });
+  await t.test('aprobar deja su calendario listo; los botones salen en su momento', async () => {
+    assert.equal((await (await post(`/negocios/${folio}/aprobar`)).json()).ok, true);
+    const m = await mes(folio); token = m.calendario;
+    assert.equal(m.estado, 'listo'); assert.equal(m.publicaciones.length, 30);
+    assert.equal((await post(`/negocios/${folio}/publicaciones`)).status, 409, 'antes de enviar sus propuestas no se puede');
+    const r = await post(`/negocios/${folio}/enviar`);
+    assert.equal(r.status, 303); assert.match(r.headers.get('location'), /^https:\/\/wa\.me\/529997778899\?text=/);
+    let x = (await items()).find((i) => i.f === folio);
+    assert.equal(x.mes.puede, 'publicaciones'); assert.match(x.mes.estado, /mañana en la mañana/);
+    assert.equal((await post(`/negocios/${folio}/planes`)).status, 409, 'los planes esperan a que abra su calendario');
+    const p = await post(`/negocios/${folio}/publicaciones`), texto = decodeURIComponent(p.headers.get('location').split('text=')[1]);
+    assert.match(texto, new RegExp(`Prueba Mare Que Burger.*calendario/${token}`, 's')); assert.ok(!/desde/.test(texto));
+    x = (await items()).find((i) => i.f === folio);
+    assert.equal(x.mes.puede, null); assert.match(x.mes.estado, /No ha abierto/);
+  });
+  await t.test('la vista del equipo no cuenta; la del negocio sí, y entonces tocan los planes', async () => {
+    const eq = await (await app.request(`/calendario/${token}?eq=1`)).text();
+    assert.match(eq, /Vista del equipo/); assert.match(eq, /"equipo":true/);
+    assert.ok(!/class="equipo"/.test(await (await app.request(`/calendario/${token}`)).text()));
+    assert.equal((await mes(folio)).abierto_en, null);
+    await post(`/calendario/${token}/evento`, { tipo: 'abierto' });
+    await post(`/calendario/${token}/evento`, { tipo: 'dia', dia: 1 }); await post(`/calendario/${token}/evento`, { tipo: 'dia', dia: 2 }); await post(`/calendario/${token}/evento`, { tipo: 'dia', dia: 2 });
+    await post(`/calendario/${token}/evento`, { tipo: 'planes' });
+    const m = await mes(folio);
+    assert.ok(m.abierto_en && m.planes_vistos_en); assert.equal(m.dias_vistos, 2);
+    const x = (await items()).find((i) => i.f === folio);
+    assert.equal(x.mes.puede, 'planes');
+    const texto = decodeURIComponent((await post(`/negocios/${folio}/planes`)).headers.get('location').split('text=')[1]);
+    for (const s of ['$600', '$1,440', '$3,600', '5 por publicación', '#planes']) assert.ok(texto.includes(s), s);
+  });
+  await t.test('pago de prueba: elegir plan abre la página simulada; al pagar queda activo y con sus pasos', async () => {
+    const r = await (await post(`/calendario/${token}/evento`, { tipo: 'plan', plan: 'trimestre' })).json();
+    assert.equal(r.pago, `/calendario/${token}/pagar/trimestre`);
+    const ir = await app.request(r.pago); assert.equal(ir.status, 303); assert.equal(ir.headers.get('location'), `/calendario/${token}/pago-prueba/trimestre`);
+    assert.match(await (await app.request(ir.headers.get('location'))).text(), /no se cobra nada.*\$1,440/s);
+    assert.match(await (await app.request(`/calendario/${token}/listo`)).text(), /confirmando tu pago/);
+    assert.equal((await post(`/calendario/${token}/pago-prueba/trimestre`)).status, 303);
+    const n = await fila(folio);
+    assert.equal(n.pago_estado, 'pagado'); assert.equal(n.plan_clave, 'trimestre'); assert.equal(n.publicar_estado, 'prueba', 'no compra dominio ni publica');
+    const dias = (new Date(n.plan_hasta) - Date.now()) / 864e5; assert.ok(dias > 115 && dias < 125, `mes de regalo + 3 meses: ${dias}`);
+    const h = await (await app.request(`/calendario/${token}/listo`)).text();
+    assert.match(h, /Tu plan quedó activo/); assert.match(h, /Conecta tu Facebook y tu Instagram/); assert.match(h, /0 de 30 aprobadas/);
+    assert.equal((await items()).find((i) => i.f === folio).e, 'clientes');
+  });
+  await t.test('conecta, aprueba, pide cambios y sale una por día', async () => {
+    const d = (b) => post(`/calendario/${token}/decidir`, b);
+    assert.match(await (await app.request(`/calendario/${token}`)).text(), /Aprueba tus publicaciones/);
+    assert.equal((await app.request(`/calendario/${token}/redes`)).status, 303);
+    assert.equal((await d({ dia: 1, que: 'aprobar' })).status, 200);
+    assert.equal((await d({ dia: 2, que: 'no' })).status, 200);
+    assert.equal((await d({ dia: 3, que: 'cambio' })).status, 400);
+    assert.equal((await d({ dia: 3, que: 'cambio', nota: 'otra foto' })).status, 200);
+    assert.equal((await d({ dia: 4, que: 'texto', texto: 'Mi texto' })).status, 200);
+    assert.equal((await d({ dia: 99, que: 'aprobar' })).status, 400);
+    assert.equal((await d({ dia: 'todas', que: 'aprobar' })).status, 200);
+    const cal = await C.leer(token);
+    assert.equal(Object.values(cal.decisiones).filter((x) => x.estado === 'aprobada').length, 28, 'aprobar todas no toca lo que ya decidió');
+    assert.equal(cal.decisiones[2].estado, 'no'); assert.equal(cal.decisiones[3].nota, 'otra foto');
+    assert.equal(C.conCambios(cal).find((p) => p.dia === 4).texto, 'Mi texto');
+    assert.equal((await post(`/calendario/${token}/simular`)).status, 303);
+    assert.ok((await C.leer(token)).decisiones[1].publicada_en);
+    assert.equal((await d({ dia: 1, que: 'no' })).status, 409, 'lo que ya salió no cambia');
+  });
+  await t.test('el equipo corrige textos pero no aprueba por el negocio', async () => {
+    mira = { operador: true, equipo: true };
+    assert.equal((await post(`/calendario/${token}/decidir`, { dia: 5, que: 'aprobar' })).status, 403);
+    assert.equal((await post(`/calendario/${token}/decidir`, { dia: 5, que: 'texto', texto: 'Corregido' })).status, 200);
+    mira = { operador: false, equipo: false };
+  });
+  await t.test('empezar de cero lo deja como nuevo y no toca al original', async () => {
+    assert.equal((await forma('/negocios/prueba', { celular: '9997778899' })).status, 303);
+    const n = await fila(folio);
+    assert.equal(n.pago_estado, null); assert.equal(n.propuestas_aprobadas_en, null); assert.equal(n.redes_conectadas, null); assert.equal(await mes(folio), undefined);
+    assert.equal((await items()).find((i) => i.f === folio).e, 'revisar');
+    const o = await fila('rka7xa'); assert.equal(o.token, 'tokmare'); assert.equal(o.prueba, false);
+    assert.equal((await (await import('../src/prospectos/reporte_diario.js')).enviosEntre(new Date(0), new Date(Date.now() + 1e9))).length, 0, 'no cuenta en el reporte');
+  });
+
+  // ---- Un negocio real ----
+  let cal, n;
+  const avisos = [];
+  await t.test('negocio real con el cobro apagado: elegir plan solo se anota y se avisa al equipo una vez', async () => {
+    n = await fila('real11');
+    const pub = Array.from({ length: 30 }, (_, i) => ({ dia: i + 1, imagen: `https://x.mx/${i}.jpg`, video: `https://x.mx/${i}.mp4`, texto: `T${i + 1}` }));
+    cal = await C.guardar({ referencia: 'prospecto:real11:2027-01', negocio: 'Café Real', mes: '2027-01', publicaciones: pub });
+    await q(`INSERT INTO prospeccion.meses (negocio_id, mes, estado, publicaciones, calendario, listo_en) VALUES ($1,'2027-01','listo',$2,$3,'2026-12-22T20:00:00Z')`, [n.id, JSON.stringify(pub.map((p) => ({ ...p, estado: 'lista' }))), cal.token]);
+    const c = await C.leer(cal.token), avisar = async (_, l) => avisos.push(l.join(' '));
+    assert.deepEqual(await V.alEvento(c, { tipo: 'plan', plan: 'anio' }, { avisar }), {});
+    await V.alEvento(c, { tipo: 'plan', plan: 'anio' }, { avisar });
+    assert.equal(avisos.length, 1); assert.match(avisos[0], /1 año.*\$3,600/);
+    assert.equal((await app.request(`/calendario/${cal.token}/pagar/anio`)).status, 409);
+    assert.equal((await app.request(`/calendario/${cal.token}/pago-prueba/anio`)).status, 404, 'el pago simulado es solo del negocio de prueba');
+    assert.equal((await post(`/calendario/${cal.token}/pago-prueba/anio`)).status, 404);
+    assert.equal((await post(`/calendario/${cal.token}/decidir`, { dia: 1, que: 'aprobar' })).status, 403, 'sin plan no se aprueba');
+    assert.equal((await post(`/calendario/${cal.token}/simular`)).status, 404);
+    await q('UPDATE prospeccion.meses SET plan=NULL, plan_en=NULL, visto_en=NULL WHERE negocio_id=$1', [n.id]);
+  });
+  await t.test('mensajes solos: apagados no mandan; encendidos, la mañana siguiente y una vez; los planes al terminar de ver', async () => {
+    await q(`UPDATE prospeccion.negocios SET propuestas_aprobadas_en='2026-12-22T18:00:00Z' WHERE folio='real11'`);
+    await q(`INSERT INTO prospeccion.envios (negocio_id, canal, paso, destino, estado, detalle, creado) VALUES ($1,'whatsapp',0,'529994445566','manual','{}','2026-12-22T19:00:00Z')`, [n.id]);
+    const mandados = [], deps = { texto: async (f, x) => mandados.push(['libre', f.folio, x]), plantillaDe: async (id, d, nombre, v) => mandados.push([nombre, d, v]), aprobada: () => true };
+    const si = async () => true, no = async () => false;
+    assert.deepEqual((await V.pasadaMensajes({ ...deps, prendido: no, ahora: new Date('2026-12-23T16:00:00Z') })).publicaciones, []);
+    assert.equal((await V.pasadaMensajes({ ...deps, prendido: si, ahora: new Date('2026-12-22T21:00:00Z') })).publicaciones.length, 0, 'el mismo día no');
+    assert.equal((await V.pasadaMensajes({ ...deps, prendido: si, ahora: new Date('2026-12-23T14:30:00Z') })).publicaciones.length, 0, '8:30 a. m. todavía no');
+    assert.deepEqual((await V.pasadaMensajes({ ...deps, prendido: si, aprobada: () => false, ahora: new Date('2026-12-23T15:05:00Z') })).publicaciones, [], 'sin plantilla aprobada no sale');
+    assert.deepEqual((await V.pasadaMensajes({ ...deps, prendido: si, ahora: new Date('2026-12-23T15:05:00Z') })).publicaciones, ['real11']);
+    assert.equal((await V.pasadaMensajes({ ...deps, prendido: si, ahora: new Date('2026-12-23T15:15:00Z') })).publicaciones.length, 0);
+    assert.deepEqual(mandados, [['publicaciones_del_mes', '529994445566', ['Café Real', 'enero', `${V.urlDe(cal.token)}`]]]);
+    await q(`UPDATE prospeccion.meses SET abierto_en='2026-12-23T16:00:00Z', visto_en='2026-12-23T16:10:00Z' WHERE negocio_id=$1`, [n.id]);
+    assert.equal((await V.pasadaMensajes({ ...deps, prendido: si, ahora: new Date('2026-12-23T16:20:00Z') })).planes.length, 0, 'sigue viendo');
+    await q(`UPDATE prospeccion.negocios SET ultimo_entrante='2026-12-23T16:05:00Z' WHERE id=$1`, [n.id]);
+    assert.deepEqual((await V.pasadaMensajes({ ...deps, prendido: si, ahora: new Date('2026-12-23T16:26:00Z') })).planes, ['real11']);
+    assert.equal(mandados.at(-1)[0], 'libre'); assert.match(mandados.at(-1)[2], /tres planes/);
+  });
+  await t.test('mandar la liga del calendario desde WhatsApp no apaga a Ari', async () => {
+    const eco = (texto, id) => ({ type: 'whatsapp.smb.message.echoes', whatsappMessage: { wamid: id, from: '+525535753914', to: '+529994445566', type: 'text', text: { body: texto } } });
+    const deps = { atender: async () => {}, avisar: async (_, l) => avisos.push(l.join(' ')), segundoPlano: (f) => f() };
+    if (W.leerSaliente(eco('x', 'a'))) {
+      assert.equal((await W.entrante(eco(`Vean ${V.urlDe(cal.token)}`, 'w1'), deps)).venta, true);
+      assert.equal((await fila('real11')).wa_humano, false);
+      await W.entrante(eco('Hola, soy Yesica', 'w2'), deps);
+      assert.equal((await fila('real11')).wa_humano, true, 'un mensaje a mano sí la apaga');
+    } else assert.fail('el eco de prueba ya no tiene la forma que lee leerSaliente');
+  });
+  await t.test('cobro encendido: cada plan abre un pago con su monto y las ligas del calendario', async () => {
+    const pedidos = [], crear = async (cuerpo, llave) => { pedidos.push([cuerpo, llave]); return { id: `cs_${pedidos.length}`, url: 'https://checkout.stripe.com/x' }; };
+    await A.cambiar('cobro_planes', true);
+    const c = await C.leer(cal.token);
+    for (const p of ['mes', 'trimestre', 'anio']) assert.equal((await V.pagar(c, p, { crear })).url, 'https://checkout.stripe.com/x');
+    const [m, tri, anio] = pedidos.map((x) => x[0]);
+    assert.equal(m.mode, 'subscription'); assert.equal(m.line_items[0].price_data.unit_amount, 60000); assert.equal(m.subscription_data.trial_period_days, 30);
+    assert.equal(tri.mode, 'payment'); assert.equal(tri.line_items[0].price_data.unit_amount, 144000); assert.equal(anio.line_items[0].price_data.unit_amount, 360000);
+    for (const x of [m, tri, anio]) { assert.equal(x.client_reference_id, `pro_${n.id}`); assert.equal(x.success_url, `${V.urlDe(cal.token)}/listo`); }
+    const antes = pedidos.length; await V.pagar(c, 'anio', { crear, ahora: new Date() }); assert.equal(pedidos[antes][1], pedidos[2][1], 'tocar dos veces es el mismo pago');
+    mira = { operador: true, equipo: true };
+    assert.match(await (await app.request(`/calendario/${cal.token}/pagar/anio`)).text(), /Vista del equipo/); mira = { operador: false, equipo: false };
+    await A.cambiar('cobro_planes', false);
+  });
+  await t.test('pago confirmado de 1 año: hasta cuándo, qué se le dice, y dos veces el mismo aviso no repite', async () => {
+    const textos = [], enviar = async (_, x) => textos.push(x), avisar = async (_, l) => avisos.push(l.join(' '));
+    const ev = { type: 'checkout.session.completed', livemode: false, created: Date.parse('2026-12-23T18:00:00Z') / 1000, data: { object: { client_reference_id: `pro_${n.id}`, currency: 'mxn', amount_total: 360000, payment_status: 'paid', subscription: null, metadata: { plan: 'anio', meses: '12', mensual: '300' } } } };
+    assert.equal((await S.procesarPagoProspecto(ev, { avisar, enviar })).ok, true);
+    assert.equal((await S.procesarPagoProspecto(ev, { avisar, enviar })).repetido, true);
+    const x = await fila('real11');
+    assert.equal(x.plan_clave, 'anio'); assert.equal(new Date(x.plan_hasta).toISOString().slice(0, 10), '2028-01-22');
+    assert.equal(textos.length, 1); assert.match(textos[0], /2028/); assert.match(avisos.at(-1), /1 año, un solo pago/);
+  });
+  await t.test('publicar: apagado no sale nada; encendido, la de hoy o la más vieja que falte, una por día', async () => {
+    await q(`UPDATE prospeccion.negocios SET publicador_cliente_id='c1', redes_conectadas_en=now() WHERE id=$1`, [n.id]);
+    const pedidos = [], pedir = async (ruta, b) => { pedidos.push([ruta, b]); return ruta.endsWith('listar') ? { conexiones: [{ id: 'fb', red: 'facebook', estado: 'activa' }, { id: 'ig', red: 'instagram', estado: 'inactiva' }] } : { publicaciones: [{ id: 'p1' }] }; };
+    for (const d of [3, 5, 20]) await C.decidir(cal.token, { dia: d, que: 'aprobar' });
+    const en = (f, prendido = async () => true) => Pub.pasadaPublicar({ ahora: new Date(f), prendido, pedir, avisar: async () => {} });
+    assert.deepEqual(await en('2027-01-05T18:00:00Z', async () => false), []);
+    assert.deepEqual(await en('2027-01-02T18:00:00Z'), [], 'nada de días que no han llegado');
+    assert.deepEqual(await en('2027-01-05T15:00:00Z'), [], 'antes de las 11 no');
+    assert.equal((await en('2027-01-05T18:00:00Z'))[0].dia, 5, 'la de hoy primero');
+    assert.deepEqual(await en('2027-01-05T19:00:00Z'), [], 'una por día');
+    assert.equal((await en('2027-01-06T18:00:00Z'))[0].dia, 3, 'luego la que se quedó atrás');
+    const b = pedidos.find(([r]) => r.endsWith('publicaciones'))[1];
+    assert.deepEqual(b.conexion_ids, ['fb']); assert.equal(b.medios[0].tipo, 'video'); assert.equal(b.directa, true); assert.equal(b.texto, 'T5');
+  });
+  await t.test('al cliente se le encarga el mes que sigue desde el día 20', async () => {
+    assert.deepEqual(await Pub.encargarSiguientes({ ahora: new Date('2027-01-10T18:00:00Z') }), []);
+    assert.deepEqual(await Pub.encargarSiguientes({ ahora: new Date('2027-01-21T18:00:00Z') }), ['real11']);
+    assert.deepEqual(await Pub.encargarSiguientes({ ahora: new Date('2027-01-22T18:00:00Z') }), []);
+  });
+  await t.test('nada salió a internet hacia WhatsApp, Stripe ni redes', () => { assert.deepEqual(salio.filter((u) => /ycloud|stripe|publicador|telegram|leadconnector|graph\.facebook/.test(u)), []); });
+});
