@@ -87,3 +87,10 @@ test('22-dic: la barra de muestra vuelve a medir los encabezados sin dejarlos fl
   const src = await import('node:fs').then((f) => f.readFileSync(new URL('../../barra_borrador.js', import.meta.url), 'utf8'));
   assert.match(src, /function medirFijos\(\)\{for\([^)]*\)fijos\[j\]\.style\.removeProperty\('top'\);fijos=\[\]/);
 });
+
+test('22-dic (Burger\'s 66): el título de una reseña es una frase entera, no un pedazo', async () => {
+  const { partirResena } = await import('./ficha.js');
+  assert.deepEqual(partirResena('¡Qué lugar tan bueno! Se nota el amor.'), { titulo: '¡Qué lugar tan bueno!', cuerpo: 'Se nota el amor.' });
+  assert.equal(partirResena('La verdad la pasé muy bien, todo muy rico, la decoración muy bonita. Volveré.').titulo, '');
+  assert.equal(partirResena('Delicioso.').titulo, '');
+});

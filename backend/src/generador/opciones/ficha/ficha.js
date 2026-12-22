@@ -220,6 +220,13 @@ export function enNuestraVoz(texto) {
   return String(texto || '').replace(/^((?:s[ií]|no|también),?\s+)?(ofrecen|tienen|cuentan|aceptan|hacen|sirven|manejan|abren)\b/i, (m, a = '', v) => { const w = V[v.toLowerCase()]; return a + (a ? w : w[0].toUpperCase() + w.slice(1)); });
 }
 
+/** Título de la reseña: su primera frase si es corta y entera ("¡Qué lugar!"); nunca un pedazo ("La verdad la pasé muy"). */
+export function partirResena(texto) {
+  const t = String(texto || '').trim();
+  const m = t.match(/^(.{4,60}?[.!?…]+)\s+(\S[\s\S]*)$/);
+  return m && m[1].split(/\s+/).length <= 7 ? { titulo: m[1].replace(/\.$/, ''), cuerpo: m[2] } : { titulo: '', cuerpo: t };
+}
+
 function resenasHTML(D) {
   const { testimonios, capturas } = D.resenas;
   const n = testimonios.length + capturas.length;
@@ -230,8 +237,9 @@ function resenasHTML(D) {
     return `<section class="fp-resenas" id="resenas" aria-labelledby="fp-re-t"><div class="fp-wrap"><h2 class="fp-h2" id="fp-re-t">lo que dicen</h2><blockquote class="fp-una"><p>“${esc(x.texto)}”</p>${x.nombre ? `<footer class="fp-rn">${esc(x.nombre)}</footer>` : ''}</blockquote></div></section>`;
   }
   const tarjetas = testimonios.map((x, k) => {
-    const largo = x.texto.length > 220;
-    return `<li class="fp-rev"><p class="fp-rt">${esc(primeraFrase(x.texto).split(' ').slice(0, 5).join(' ').replace(/[.,;:!?…]+$/, ''))}</p><p class="fp-rx">${esc(largo ? corto(x.texto, 220) : x.texto)}</p>${largo ? `<button type="button" class="fp-lee" data-dlg="fp-dlg-r${k}">Leer más</button><dialog class="fp-dlg" id="fp-dlg-r${k}" aria-label="Reseña${x.nombre ? ` de ${esc(x.nombre)}` : ''}"><div class="fp-dlg-in"><button type="button" class="fp-x" aria-label="Cerrar">&#10005;</button><p>${esc(x.texto)}</p>${x.nombre ? `<p class="fp-rn">${esc(x.nombre)}</p>` : ''}</div></dialog>` : ''}${x.nombre ? `<p class="fp-rn">${esc(x.nombre)}</p><p class="fp-rs">Cliente</p>` : ''}</li>`;
+    const { titulo, cuerpo } = partirResena(x.texto);
+    const largo = cuerpo.length > 220;
+    return `<li class="fp-rev">${titulo ? `<p class="fp-rt">${esc(titulo)}</p>` : ''}<p class="fp-rx">${esc(largo ? corto(cuerpo, 220) : cuerpo)}</p>${largo ? `<button type="button" class="fp-lee" data-dlg="fp-dlg-r${k}">Leer más</button><dialog class="fp-dlg" id="fp-dlg-r${k}" aria-label="Reseña${x.nombre ? ` de ${esc(x.nombre)}` : ''}"><div class="fp-dlg-in"><button type="button" class="fp-x" aria-label="Cerrar">&#10005;</button><p>${esc(x.texto)}</p>${x.nombre ? `<p class="fp-rn">${esc(x.nombre)}</p>` : ''}</div></dialog>` : ''}${x.nombre ? `<p class="fp-rn">${esc(x.nombre)}</p><p class="fp-rs">Cliente</p>` : ''}</li>`;
   }).join('') + capturas.map((x) => `<li class="fp-rev fp-cap"><figure>${imgTag(x)}</figure></li>`).join('');
   return `<section class="fp-resenas" id="resenas" aria-labelledby="fp-re-t"><div class="fp-wrap"><h2 class="fp-h2" id="fp-re-t">lo que dicen</h2><p class="fp-intro-t">Lo que escriben nuestros clientes, tal cual.</p>
 <div class="fp-rbar"><span><b>${n}</b> ${n === 1 ? 'reseña' : 'reseñas'}</span><span>Clientes reales</span><span class="fp-rnav"><button type="button" class="fp-rb" data-d="-1" aria-label="Reseñas anteriores">&#8249;</button><button type="button" class="fp-rb" data-d="1" aria-label="Más reseñas">&#8250;</button></span></div>
