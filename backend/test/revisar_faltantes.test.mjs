@@ -2,7 +2,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs/promises';
-import { faltantesDe, unir, revisarFaltantes } from '../src/prospectos/revisar_faltantes.js';
+import { faltantesDe, unir, revisarFaltantes, sinPasar } from '../src/prospectos/revisar_faltantes.js';
 import { conRevision, paraNegocio } from '../src/prospectos/rutas.js';
 
 const neg = (k, ocultas = []) => ({ id: 1, folio: 'abc123', nombre: 'Prueba', token: 't0k', ocultas, opciones: Array.from({ length: k }, (_, j) => ({ letra: `L${j + 1}`, nombre: `D${j + 1}`, url: `https://x.test/${j + 1}` })) });
@@ -58,4 +58,15 @@ test('unir y faltantesDe', () => {
 test('no corrige, no regenera, no oculta y no manda nada', async () => {
   const src = (await fs.readFile(new URL('../src/prospectos/revisar_faltantes.js', import.meta.url), 'utf8')).replace(/^\s*\/\/.*$/gm, '');
   assert.doesNotMatch(src, /corregir|regenerar|aprobarSolo|enviar|mandar|telegram|ocultas|fs\.writeFile|envios/i);
+});
+
+test('la que trae el nombre partido deja de salir; si cambió la plantilla o ya no pasaba, no se toca', async () => {
+  const n = neg(6), r = rev(6);
+  const x = { numero: 6, letra: 'L6', motivo: 'roto: nombre partido' };
+  const nuevas = sinPasar(r.opciones, x);
+  assert.deepEqual(paraNegocio(await conRevision(n, { vigente: async () => ({ opciones: nuevas }) })).map((o) => o.i), [1, 2, 3, 4, 5]);
+  assert.deepEqual(nuevas[5].motivos, ['roto: nombre partido']);
+  assert.equal(sinPasar(r.opciones, { ...x, letra: 'OTRA' }), null);
+  assert.equal(sinPasar(rev(6, [6]).opciones, x), null);
+  assert.equal(sinPasar(null, x), null);
 });
