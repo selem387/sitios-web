@@ -37,6 +37,20 @@ export function fotosRepetidasFinal(html, mat) {
 }
 const logosDe = (mat) => [mat.logo?.url, ...Object.values(mat.logo?.tenidos || {})].filter(Boolean);
 
+/** Columnas de "Más de nosotros" sin fila a medias (22-dic-2026, Cafetería Impala: 5 fotos dejaban huecos que se llenaban
+ * con "Aquí va una foto de tu platillo" aunque hubiera fotos de sobra). En computadora van de 3 en 3 y las últimas 2 o 4
+ * más anchas, de 2 en 2; en celular de 2 en 2 y, si son impares, la primera a todo lo ancho. */
+export function filasLlenas(n) {
+  const g = 'body #mas .wrap>.mas-g';
+  let css = '';
+  if (n >= 5 && n % 3) {
+    const anchas = n % 3 === 2 ? 2 : 4;
+    css += `@media(min-width:601px){${g}{grid-template-columns:repeat(6,minmax(0,1fr))}${g}>figure{grid-column:span 2}${g}>figure:nth-last-child(-n+${anchas}){grid-column:span 3}${g}>figure>img{aspect-ratio:4/3!important;height:100%!important}}`;
+  } else if (n >= 2) css += `@media(min-width:601px){${g}{grid-template-columns:repeat(${n === 4 ? 2 : Math.min(n, 3)},minmax(0,1fr))}}`;
+  if (n >= 3 && n % 2) css += `@media(max-width:600px){${g}{grid-template-columns:repeat(2,minmax(0,1fr))}${g}>figure:first-child{grid-column:span 2}}`;
+  return css;
+}
+
 /** Inserta antes de </main> una galería con lo que falte (imágenes, video, documentos). Devuelve {html, faltan}. */
 export function completarMaterial(html, mat, { titulo = 'Más de nuestro trabajo', negocio } = {}) {
   const pend = validarMaterial(html, mat);
@@ -64,7 +78,8 @@ export function completarMaterial(html, mat, { titulo = 'Más de nuestro trabajo
     // mucho más corta y dejaba un hueco en blanco). Una fila incompleta la llena el relleno al servir (kit/cuadriculas.js).
     const nf = faltan.filter((f) => !/\.(mp4|mov|webm|m4v|pdf|docx?|xlsx?)(\?|$)/i.test(f.url)).length;
     const cols = nf === 4 ? 2 : Math.max(1, Math.min(nf, 3));
-    const css = `<style>#mas{padding:clamp(40px,6vw,72px) 0}#mas>.wrap{max-width:1180px;margin:0 auto;padding:0 clamp(18px,4vw,40px);box-sizing:border-box}#mas h2{margin:0 0 18px}#mas .mas-g{display:grid;grid-template-columns:repeat(${cols},minmax(0,1fr));gap:10px}@media(max-width:600px){#mas .mas-g{grid-template-columns:repeat(${Math.min(cols, 2)},minmax(0,1fr))}}</style>`;
+    const llenas = nf === faltan.length ? filasLlenas(nf) : '';
+    const css = `<style>#mas{padding:clamp(40px,6vw,72px) 0}#mas>.wrap{max-width:1180px;margin:0 auto;padding:0 clamp(18px,4vw,40px);box-sizing:border-box}#mas h2{margin:0 0 18px}#mas .mas-g{display:grid;grid-template-columns:repeat(${cols},minmax(0,1fr));gap:10px}@media(max-width:600px){#mas .mas-g{grid-template-columns:repeat(${Math.min(cols, 2)},minmax(0,1fr))}}${llenas}</style>`;
     const sec = `<section class="sec" id="mas">${css}<div class="wrap"><h2>${esc(titulo)}</h2><div class="mas-g">${items}</div></div></section>`;
     // Antes de Contacto (que cierra la página con el mapa); si no hay, al final del contenido.
     const contacto = html.match(/<section[^>]*\bid="contacto"/);

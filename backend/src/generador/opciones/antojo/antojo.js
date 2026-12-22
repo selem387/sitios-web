@@ -108,7 +108,15 @@ const ESTRELLA = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 2.5l2
 const PINCEL = (cls) => `<svg class="an-pincel ${cls}" viewBox="0 0 1440 60" preserveAspectRatio="none" aria-hidden="true"><path d="M0 60V22l30 6 26-9 40 7 22-12 45 10 18-6 52 8 30-11 41 9 24-5 38 7 46-10 27 8 33-4 44 9 29-12 38 10 21-5 49 7 35-9 26 6 43-8 31 10 47-7 22 5 39-9 28 8 42-6 36 9 25-10 48 8 30-6 41 7 27-9 37 8 29-5 46 9 33-11 24 6 38-4L1440 26V60z" fill="currentColor"/><path d="M0 60V36l55-4 70 6 90-5 80 7 110-6 95 5 120-4 85 6 130-5 100 4 120-6 95 5 150-4 90 5 50-3L1440 33V60z" fill="currentColor" opacity=".6"/></svg>`;
 const sello = (nombre) => `<span class="an-sello" aria-hidden="true"><i>${ESTRELLA.repeat(5)}</i><b>${esc(nombre)}</b></span>`;
 const precioHTML = (p) => { const g = precioGrande(p); return g ? `<p class="an-precio"><sup>$</sup>${esc(g.n)}${g.mas ? '<sup>+</sup>' : ''}</p>` : ''; };
-const palabra = (t) => String(t || '').split(/\s+/)[0].replace(/[^\p{L}]/gu, '').toUpperCase().slice(0, 9);
+/** Palabra gigante del fondo: la primera con sentido y entera. De "Lo que ofrecemos" salía un "LO" suelto (22-dic-2026, Cafetería Impala). */
+const GENERICAS = /^(LOS|LAS|UNA|UNOS|UNAS|QUE|QUÉ|CON|PARA|POR|DEL|SUS|TUS|NUESTR[OA]S?|OFRECEMOS|MÁS|MENÚ|CASI|CAFETERÍA|RESTAURANTE|TAQUERÍA)$/;
+export function palabra(...textos) {
+  for (const t of textos) {
+    const p = String(t || '').toUpperCase().split(/\s+/).map((x) => x.replace(/[^\p{L}]/gu, '')).find((x) => x.length >= 3 && x.length <= 10 && !GENERICAS.test(x));
+    if (p) return p;
+  }
+  return '';
+}
 
 /** Página completa. */
 export function paginaAntojo(d) {
@@ -145,14 +153,14 @@ export function paginaAntojo(d) {
 
   const barra = `<header class="an-barra"><a class="an-mini" href="#inicio" aria-label="${esc(D.nombre)}">${D.logo ? `<span class="an-logo">${D.logo}</span>` : sello(D.nombre)}</a><nav class="an-nav" aria-label="Secciones">${nav}</nav>${rs}</header>`;
 
-  const intro = (parrafos.length || frases.length) ? `<section class="an-sec an-intro" id="nosotros"><span class="an-gig" aria-hidden="true">${esc(palabra(D.grupos[0]?.nombre || D.nombre))}</span>${fotoIntro ? `<figure class="an-recorte">${img(fotoIntro)}</figure>` : ''}<div class="an-itxt">${frases.length ? `<h2>${frases.map((x) => `<span>${esc(x)}</span>`).join('')}</h2>` : `<h2>${esc(D.nombre)}</h2>`}${parrafos[0] ? `<p>${esc(parrafos[0])}</p>` : ''}</div></section>` : '';
+  const intro = (parrafos.length || frases.length) ? `<section class="an-sec an-intro" id="nosotros"><span class="an-gig" aria-hidden="true">${esc(palabra(D.nombre, D.grupos[0]?.nombre))}</span>${fotoIntro ? `<figure class="an-recorte">${img(fotoIntro)}</figure>` : ''}<div class="an-itxt">${frases.length ? `<h2>${frases.map((x) => `<span>${esc(x)}</span>`).join('')}</h2>` : `<h2>${esc(D.nombre)}</h2>`}${parrafos[0] ? `<p>${esc(parrafos[0])}</p>` : ''}</div></section>` : '';
 
   const causa = parrafos.length > 1 ? `<section class="an-banda an-causa">${PINCEL('arriba')}<div class="an-causa-in"><div class="an-ctit"><p class="an-pre">Nuestra historia</p><h2>${esc(D.nombre)}.</h2></div>${fotoCausa ? `<figure class="an-cfoto">${img(fotoCausa)}</figure>` : ''}<div class="an-ccols">${parrafos.slice(1, 4).map((x) => `<p>${esc(x)}</p>`).join('')}</div></div>${PINCEL('abajo-h')}</section>` : '';
 
   const frase = D.promo ? `<section class="an-sec an-frase"><span class="an-gig" aria-hidden="true">HOY</span><h2>${esc(D.visita)}.</h2><p>${esc(D.promo)}</p></section>` : '';
 
   const plato = (x, cls) => `<article class="an-plato ${cls}">${precioHTML(x.precio)}<h3>${esc(x.nombre)}</h3>${x.descripcion ? `<p>${esc(x.descripcion)}</p>` : ''}<figure class="an-circ">${img(x)}</figure></article>`;
-  const destacados = estrellas.length ? `<section class="an-sec an-dest" id="menu"><span class="an-gig" aria-hidden="true">${esc(palabra(D.destacados))}</span><h2 class="an-h2">${esc(D.destacados)}</h2><div class="an-platos n${estrellas.length}">${estrellas.map((x) => plato(x, '')).join('')}</div>${solo ? `<article class="an-plato an-solo">${precioHTML(solo.precio)}<h3>${esc(solo.nombre)}</h3>${solo.descripcion ? `<p>${esc(solo.descripcion)}</p>` : ''}<figure class="an-blob">${img(solo)}</figure></article>` : ''}</section>` : '';
+  const destacados = estrellas.length ? `<section class="an-sec an-dest" id="menu"><span class="an-gig" aria-hidden="true">${esc(palabra(D.destacados, D.nombre))}</span><h2 class="an-h2">${esc(D.destacados)}</h2><div class="an-platos n${estrellas.length}">${estrellas.map((x) => plato(x, '')).join('')}</div>${solo ? `<article class="an-plato an-solo">${precioHTML(solo.precio)}<h3>${esc(solo.nombre)}</h3>${solo.descripcion ? `<p>${esc(solo.descripcion)}</p>` : ''}<figure class="an-blob">${img(solo)}</figure></article>` : ''}</section>` : '';
 
   const rango = (g) => { const ns = g.items.map((x) => precioGrande(x.precio)).filter(Boolean).map((x) => Number(x.n.replace(',', '.'))); if (!ns.length) return ''; const mn = Math.min(...ns), mx = Math.max(...ns); return mn === mx ? `$${mn}` : `$${mn}–${mx}`; };
   const carta = D.grupos.length ? `<section class="an-sec an-carta"${estrellas.length ? '' : ' id="menu"'}><h2 class="an-h2">${esc(D.categorias)}</h2><div class="an-carta-in${fotoCarta ? '' : ' sin-foto'}">${fotoCarta ? `<figure class="an-punteada">${img(fotoCarta)}</figure>` : ''}<div class="an-bloques">${D.grupos.map((g) => `<div class="an-bloque"><h3><span>${esc(g.nombre)}</span><em>${esc(rango(g))}</em></h3><ul>${g.items.map((it) => liMenu(it, `<span>${esc(it.nombre)}</span>${it.precio ? `<small>${esc(it.precio)}</small>` : ''}`)).join('')}</ul></div>`).join('')}</div></div>${D.docs.length ? `<p class="an-docs">${D.docs.map((u, k) => `<a class="an-pil-p" href="${esc(u)}" target="_blank" rel="noopener">${D.docs.length > 1 ? `Menú ${k + 1} (PDF)` : 'Descarga el menú (PDF)'} <span aria-hidden="true">↓</span></a>`).join('')}</p>` : ''}</section>` : '';
