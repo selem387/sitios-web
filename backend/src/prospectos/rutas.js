@@ -592,6 +592,7 @@ if (process.env.NODE_ENV !== 'test') setTimeout(() => import('./rehacer_aprobada
       FROM prospeccion.revision_auto r JOIN prospeccion.negocios n ON n.id = r.negocio_id ORDER BY r.creado DESC LIMIT $1`, [Math.min(100, Number(c.req.query('limite') || 20))])).rows;
     return c.json({ auto_aprobar: A.autoActiva(), minimo: A.minimoOpciones(), tope_dia: A.topeDia(), filas });
   });
+  if (process.env.NODE_ENV !== 'test') setTimeout(() => import('./negocios_diag.js').then((m) => m.diagNegocios()).catch((e) => console.error('[negocios diag]', e.message)), 25000).unref?.();
   if (process.env.NODE_ENV !== 'test') setTimeout(() => bitacoraNegocioVe().catch((e) => console.error('[negocio ve todas]', e.message)), 20000).unref?.();
   // 22-dic-2026 (Sebastián): pasarles la revisión a las propuestas que el negocio no ve por no tenerla aprobada. Una vez; no le escribe a nadie.
   if (process.env.NODE_ENV !== 'test') setTimeout(() => import('./revisar_faltantes.js').then((m) => m.revisarFaltantesUnaVez().then(() => m.nombrePartidoUnaVez())).catch((e) => console.error('[faltantes]', e.message)), 45000).unref?.();
