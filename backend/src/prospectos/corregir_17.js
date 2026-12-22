@@ -16,7 +16,7 @@ export const LAS_17 = [
 ].map(([folio, numero, letra]) => ({ folio, numero, letra }));
 
 // Tercera vuelta, solo las que al abrirlas todavía traían algo: foto con franja negra, nombres de foto en la carta, índice chueco.
-export const OTRA_VEZ = LAS_17.filter((x) => ['dz35xs 5', '76e6s9 6', '2ww53h 6', 't5cwj3 5', 'pkmbak 8', '62zsfr 6', '6yg3pc 6', '6354qd 5', '2uub36 5', 'bn58uy 6'].includes(`${x.folio} ${x.numero}`));
+export const OTRA_VEZ = LAS_17.filter((x) => ['dz35xs 5', '76e6s9 6', '2ww53h 6', 't5cwj3 5', 'pkmbak 8', '62zsfr 6', '6yg3pc 6', '6354qd 5', '2uub36 5', 'bn58uy 6', 'zewrfc 6'].includes(`${x.folio} ${x.numero}`));
 
 const MINIMO_FOTOS = 4;
 const LARGO_RESENA = 300;

@@ -67,7 +67,9 @@ test('cuadrículas: la galería de un restaurante pide fotos de platillo, no de 
 
 test('cuadrículas: trabajo terminado sigue para oficios, para secciones de trabajos y galerías sin giro', () => {
   assert.equal(palabrasDe('trabajo terminado', 'galeria').foto, 'trabajo terminado');
-  assert.equal(palabrasDe('platillo', 'nuestros trabajos').foto, 'trabajo terminado');
+  // 22-dic-2026 (Taco árabe): en un restaurante manda el giro aunque la sección se llame "trabajos".
+  assert.equal(palabrasDe('platillo', 'nuestros trabajos').foto, 'platillo');
+  assert.equal(palabrasDe('', 'nuestros trabajos').foto, 'trabajo terminado');
   assert.equal(palabrasDe('', 'galeria').foto, 'trabajo terminado');
   assert.equal(palabrasDe('platillo', 'destacados Lo más pedido').foto, 'platillo');
 });

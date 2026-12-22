@@ -96,7 +96,7 @@ test('foto con franja negra lisa no se usa; una foto de noche sí', async () => 
   assert.equal(await franjaNegra(foto), false);
   assert.equal(await franjaNegra(conFranja), true);
   assert.equal(await franjaNegra(await sharp(color({ r: 25, g: 22, b: 30 })).png().toBuffer()), false);
-  assert.equal(OTRA_VEZ.length, 10);
+  assert.equal(OTRA_VEZ.length, 11);
 });
 
 test('platillos recortados de un menú con letras se quedan fuera', async () => {
