@@ -69,12 +69,25 @@ const usuarioValido = (u) => /^web-[a-z0-9-]{8,60}$/.test(String(u || ''));
 // Con cuenta también se abren las pláticas de Telegram (tg-<chat_id>) que la persona ligó con su celular.
 const usuarioOk = (u, cuenta) => usuarioValido(u) || (Boolean(cuenta) && /^tg-\d{1,20}$/.test(String(u || '')));
 
-/** En *.timewins.ai (websites.timewins.ai) el chat pide entrar: sin sesión manda a cuentas.timewins.ai. */
+/** Ligas que abren una conversación en particular (/chat?c=…, /chat?nuevo=1): la parte que hay que conservar. */
+function pideConversacion(c) {
+  const q = new URLSearchParams();
+  for (const k of ['c', 'nuevo', 'ari']) { const v = c.req.query(k); if (v && /^[\w-]{1,80}$/.test(v)) q.set(k, v); }
+  return q.toString();
+}
+
+/**
+ * En *.timewins.ai (websites.timewins.ai) el chat pide entrar: sin sesión manda a cuentas.timewins.ai.
+ * 22-dic-2026 (Sebastián): el equipo (operadores) cae directo en Negocios al entrar a la raíz; el chat lo abre con "Nuevo negocio"
+ * o con la liga de una conversación. Los clientes con cuenta siguen llegando al chat de su página.
+ */
 export async function puertaChat(c) {
   if (!pideCuenta(c)) return null;
-  if (await cuentaDe(c).catch(() => null)) return null;
+  const cuenta = await cuentaDe(c).catch(() => null);
+  const conv = pideConversacion(c);
+  if (cuenta) return cuenta.operador && c.req.path === '/' && !conv ? c.redirect('/negocios', 302) : null;
   const host = String(c.req.header('x-forwarded-host') || c.req.header('host') || '').split(':')[0];
-  return c.redirect(loginUrl(`https://${host}/`), 302);
+  return c.redirect(loginUrl(`https://${host}/${conv ? `chat?${conv}` : ''}`), 302);
 }
 
 /** Acceso a la API del chat. Con cuenta (dominios *.timewins.ai) devuelve la cuenta; si no, null (chat abierto o con código). */
