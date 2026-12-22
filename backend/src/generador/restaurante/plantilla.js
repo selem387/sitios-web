@@ -91,12 +91,16 @@ function categorias(menuTexto) {
   }
   return [...grupos.values()].slice(0, 8);
 }
+// Nombre de platillo sin dudas del análisis de la foto (22-dic-2026, Crush: "Platillo principal (posiblemente pozole o
+// menudo)" salía tal cual en tres propuestas).
+export const nombreLimpio = (n) => String(n || '').replace(/\s*\((?:posiblemente|probablemente|quiz[aá]s?|tal vez|parece|al parecer|aparentemente|podr[ií]a)\b[^)]*\)/giu, '').replace(/\s{2,}/g, ' ').trim();
+
 export function productos(mat, menuTexto) {
   // Sitio en vivo con menú administrable (9-dic-2026): los destacados son los platillos del menú marcados con foto.
   if (Array.isArray(mat.productos_vivos)) return mat.productos_vivos.map((p) => ({ ...p }));
   const items = (menuTexto || []).flatMap((s) => s.items || []);
   const buscar = (n) => { const k = String(n || '').toLowerCase(); return items.find((i) => String(i.nombre).toLowerCase() === k) || items.find((i) => { const x = String(i.nombre).toLowerCase(); return x && (x.includes(k) || k.includes(x)); }); };
-  return mat.fotos.filter((f) => f.sin_fondo || f.tipo === 'foto_producto').map((f) => { const it = buscar(f.alt); const nom = f.recorte || f.sin_fondo ? (f.nombre || f.alt || it?.nombre) : (f.nombre || it?.nombre || f.alt); const it2 = it || buscar(nom); return { nombre: nom, precio: it2?.precio || '', descripcion: it2?.descripcion || '', img: f.sin_fondo || f.url, url: f.url, recortado: !!(f.sin_fondo || f.recorte), alto: f.alto, ancho: f.ancho }; }).filter((p) => p.nombre);
+  return mat.fotos.filter((f) => f.sin_fondo || f.tipo === 'foto_producto').map((f) => { const it = buscar(f.alt); const nom = f.recorte || f.sin_fondo ? (f.nombre || f.alt || it?.nombre) : (f.nombre || it?.nombre || f.alt); const it2 = it || buscar(nom); return { nombre: nombreLimpio(nom), precio: it2?.precio || '', descripcion: it2?.descripcion || '', img: f.sin_fondo || f.url, url: f.url, recortado: !!(f.sin_fondo || f.recorte), alto: f.alto, ancho: f.ancho }; }).filter((p) => p.nombre);
 }
 
 /* ---------------- Plantilla ---------------- */

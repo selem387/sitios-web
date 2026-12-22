@@ -599,6 +599,19 @@ if (process.env.NODE_ENV !== 'test') setTimeout(async () => {
 // visible y horario agrupado) y Antojo (horario agrupado). Una sola vez cada una.
 if (process.env.NODE_ENV !== 'test') setTimeout(() => import('./rehacer_aprobadas.js').then(async (m) => { for (const letra of ['AG', 'AK']) await m.rehacerMontejoAJUnaVez({ clave: `rehacer_${letra.toLowerCase()}_v1_rka7xa_19dic`, folio: 'rka7xa', letra, mantener: true }); }).catch((e) => console.error('[aj-portada]', e.message)), 75000).unref?.();
 if (process.env.NODE_ENV !== 'test') setTimeout(() => import('./rehacer_aprobadas.js').then((m) => m.rehacerMontejoAJUnaVez({ clave: 'rehacer_ag_v2_rka7xa_19dic', folio: 'rka7xa', letra: 'AG', mantener: true })).catch((e) => console.error('[aj-portada]', e.message)), 90000).unref?.();
+// Crush (22-dic-2026, revisión de la primera tanda): rehacer sus propuestas con el generador de hoy (horario agrupado,
+// sin fotos ni frase repetidas, sin "en minutos" ni nombres con "posiblemente"). Una sola vez cada letra.
+if (process.env.NODE_ENV !== 'test') setTimeout(async () => {
+  try {
+    const pdb = await import('./db.js');
+    if (!pdb.activo()) return;
+    const n = await pdb.porFolio('74gn7a');
+    const letras = [...new Set((n?.opciones || []).map((o) => o.letra).filter(Boolean))];
+    console.log(`[crush] letras ${letras.join(',')} ocultas ${JSON.stringify(n?.ocultas || [])}`);
+    const m = await import('./rehacer_aprobadas.js');
+    for (const letra of letras) await m.rehacerMontejoAJUnaVez({ clave: `rehacer_${letra.toLowerCase()}_v1_74gn7a_22dic`, folio: '74gn7a', letra, mantener: true });
+  } catch (e) { console.error('[crush]', e.message); }
+}, 75000).unref?.();
 // Revisión por operadora (11-dic-2026): manda el correo del siguiente prospecto (o el primero).
   app.post('/prospectos/v1/operadora/siguiente', async (c) => {
     if (!llave(c)) return c.json({ error: 'no' }, 401);
