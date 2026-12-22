@@ -88,6 +88,7 @@ test('AG: la foto que queda para "Mira lo que preparamos" va en grande junto al 
   const html = await armar('AG');
   assert.match(html, /eg-gal pocas"/);
   assert.match(html.split('eg-gal pocas"')[1], /fria\.jpg/);
+  assert.match(html, /\.eg-gal\.pocas\{display:grid;grid-template-columns:max-content minmax\(0,1fr\)/, 'la foto nunca tapa el título: su columna mide lo que mide el título');
 });
 test('AJ: el menú corto lleva una foto a un lado y la del cierre es apaisada', async () => {
   const html = await armar('AJ');

@@ -236,7 +236,7 @@ header.barra nav a:first-child{background:var(--vino);color:var(--papel)}
 .eg-gal .eg-h2{font-size:clamp(34px,4.6vw,64px)}
 .eg-gal-fila{display:grid;grid-template-columns:repeat(var(--n,6),minmax(0,1fr));gap:12px;max-width:calc(var(--n,6) * 320px);margin:0 auto}
 /* 22-dic-2026 (Cafetería Impala): con una o dos fotos sobraba casi toda la pantalla; van a un lado del título, en grande. */
-@media (min-width:761px){.eg-gal.pocas{display:grid;grid-template-columns:minmax(0,.8fr) minmax(0,1.2fr);align-items:center;gap:clamp(30px,5vw,80px)}.eg-gal.pocas .eg-gal-cab{flex-direction:column;align-items:flex-start;margin:0}.eg-gal.pocas .eg-gal-fila{max-width:none;width:100%}.eg-gal.pocas .eg-gal-fila figure:only-child{aspect-ratio:4/3}}
+@media (min-width:761px){.eg-gal.pocas{display:grid;grid-template-columns:max-content minmax(0,1fr);align-items:center;gap:clamp(30px,5vw,80px)}.eg-gal.pocas .eg-h2{font-size:clamp(28px,4vw,56px)}.eg-gal.pocas .eg-gal-cab{flex-direction:column;align-items:flex-start;margin:0}.eg-gal.pocas .eg-gal-fila{max-width:900px;width:100%}.eg-gal.pocas .eg-gal-fila figure:only-child{aspect-ratio:4/3}}
 .eg-gal-fila figure{margin:0;aspect-ratio:3/4;border-radius:14px;overflow:hidden}
 .eg-gal-fila img{width:100%;height:100%;object-fit:cover}
 /* contacto */
