@@ -68,6 +68,9 @@ const ESQUEMA = {
   required: ['giro_texto', 'subtipo', 'estilo', 'items'],
 };
 
+/** Reseñas de 4 o 5 estrellas (22-dic-2026: la IA puso quejas de clientes como testimonios en la página del negocio). */
+export const soloDe4 = (reviews) => (reviews || []).filter((x) => x?.rating == null || x.rating >= 4);
+
 async function briefConIA(n, g) {
   const ig = n.redes?.instagram && typeof n.redes.instagram === 'object' ? n.redes.instagram : null;
   const fb = n.redes?.facebook && typeof n.redes.facebook === 'object' ? n.redes.facebook : null;
@@ -75,7 +78,7 @@ async function briefConIA(n, g) {
     nombre: n.nombre, tipo_google: n.tipo, direccion: n.direccion, calificacion: n.rating, resenas: n.resenas, precio: n.precio,
     resumen_google: g.editorialSummary?.text || null,
     atributos: { desayunos: g.servesBreakfast, cafe: g.servesCoffee, vegetariano: g.servesVegetarianFood, domicilio: g.delivery, para_llevar: g.takeout, comer_ahi: g.dineIn, terraza: g.outdoorSeating, reservaciones: g.reservable },
-    resenas_google: (g.reviews || []).slice(0, 5).map((x) => ({ autor: x.authorAttribution?.displayName, estrellas: x.rating, texto: x.originalText?.text || x.text?.text })),
+    resenas_google: soloDe4(g.reviews).slice(0, 5).map((x) => ({ autor: x.authorAttribution?.displayName, estrellas: x.rating, texto: x.originalText?.text || x.text?.text })),
     instagram: ig && { bio: ig.bio, categoria: ig.categoria, ultimas_publicaciones: (ig.ultimas || []).length },
     facebook: fb && { intro: fb.intro, categorias: fb.categorias },
   };

@@ -62,7 +62,8 @@ export function paginaRincon(d) {
   // va dentro solo si es corta; si no, ya está en la portada y en el texto de abajo.
   const frase = D.subtitulo.length <= 34 ? D.subtitulo || 'hecho en casa' : '';
   const sello = (alto, max) => `style="font-size:${tamanoQueCabe(D.nombre, { ancho: 62, alto, max, min: 4 })}cqw"`;
-  const parr = D.parrafos.length ? D.parrafos : [D.subtitulo].filter(Boolean);
+  // Sin historia no se repite la frase de la portada.
+  const parr = D.parrafos;
   const casa = `<section class="rc-casa${fotoOvalo ? ' con-foto' : ''}">${fotoOvalo ? `<figure class="rc-ovalo">${imgR(fotoOvalo, { eager: true })}</figure>` : ''}<div class="rc-casa-txt"><div class="rc-sello">${CORONA}<span class="rc-sello-in">${D.logo ? `<span class="rc-logo">${D.logo}</span>` : `<b ${sello(frase ? 27 : 38, 12.6)}>${esc(D.nombre)}</b>`}${frase ? `<i>${esc(frase)}</i>` : ''}</span></div>${parr.slice(0, 2).map((x) => `<p class="rc-maq">${esc(x)}</p>`).join('')}</div></section>`;
 
   const todos = `<section class="rc-todos"><h2 class="rc-script">Para todos</h2>${fotoTodos ? `<figure class="rc-ovalo2">${imgR(fotoTodos)}</figure>` : ''}<p class="rc-maq">${esc(parr[2] || D.promo || `En ${D.nombre} caben las familias, los amigos, quien viene solo con un libro y quien pasa por algo para llevar. Cada quien trae su historia y nosotros la acompañamos con algo rico.`)}</p></section>`;
@@ -80,7 +81,7 @@ export function paginaRincon(d) {
   const [cita1, ...otras] = D.testimonios;
   const resenas = cita1 ? `<section class="rc-resenas" id="resenas"><h2 class="rc-script">Nos dicen</h2><blockquote class="rc-gran"><p>“${esc(cita1.texto)}”</p><cite>${esc(cita1.nombre || 'Cliente')}</cite></blockquote>${otras.length ? `<ul class="rc-mas">${otras.slice(0, 2).map((x) => `<li>“${esc(x.texto)}” <b>${esc(x.nombre || 'Cliente')}</b></li>`).join('')}</ul>` : ''}</section>` : '';
   // Con dos o más renglones de horario, va en su propia tabla (día y horas); si no, se queda en la visita.
-  const filas = horas.map((h) => { const m = h.match(/^(.*?[a-záéíóúñ.])\s*:?\s*(\d.*)$/i); return m ? [m[1].trim(), m[2].trim()] : [h, '']; });
+  const filas = horas.map((h) => { const m = h.match(/^([^:0-9]+):\s*(\S.*)$/) || h.match(/^(.*?[a-záéíóúñ.])\s*:?\s*(\d.*)$/i); return m ? [m[1].trim(), m[2].trim()] : [h, '']; });
   const tablaHoras = horas.length >= 2 ? `<section class="rc-horario" id="horario"><h2>Horario</h2><table class="rc-tabla"><tbody>${filas.map(([a, b]) => (b ? `<tr><th scope="row">${esc(a)}</th><td>${esc(b)}</td></tr>` : `<tr><td colspan="2">${esc(a)}</td></tr>`)).join('')}</tbody></table></section>` : '';
 
   const visita = `<section class="rc-visita" id="contacto"><h2>${esc(D.visita)}</h2><div class="rc-datos">${D.direccion ? `<p><b>DÓNDE</b>${esc(D.direccion)}</p>` : ''}${horas.length && !tablaHoras ? `<p><b>HORARIO</b>${horas.map(esc).join('<br>')}</p>` : ''}${D.tel ? `<p><b>WHATSAPP</b><a${wa}>${esc(D.tel)}</a></p>` : ''}${D.email ? `<p><b>CORREO</b><a href="mailto:${esc(D.email)}">${esc(D.email)}</a></p>` : ''}</div><p class="rc-vbtn"><a class="rc-btn"${wa}>${esc(D.cta)}</a>${mapa ? `<a class="rc-btn rc-btn-l como-llegar" href="${esc(mapa)}" target="_blank" rel="noopener">Cómo llegar</a>` : ''}</p>${D.direccion ? `<div class="rc-mapa">${mapaHTML(D)}</div>` : ''}</section>`;
@@ -188,9 +189,11 @@ h1,h2,h3{font-family:'Young Serif',serif;font-weight:400;line-height:1.08}
 /* visita */
 .rc-visita{background:var(--beige)}
 .rc-datos{display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:24px;max-width:980px;margin:0 auto;text-align:center}
-.rc-datos p{display:grid;gap:4px;font-size:17px}.rc-datos b{letter-spacing:.14em;font-size:14px;color:var(--guinda)}.rc-datos a{text-decoration:none}
-.rc-vbtn{display:flex;justify-content:center;flex-wrap:wrap;gap:12px;margin-top:34px}
-.rc-mapa{max-width:900px;margin:50px auto 0;border-radius:50% / 22%;overflow:hidden;border:3px solid var(--tinta)}
+.rc-datos{align-items:start}.rc-datos p{display:grid;gap:4px;align-content:start;font-size:17px}.rc-datos b{letter-spacing:.14em;font-size:14px;color:var(--guinda)}.rc-datos a{text-decoration:none}
+.rc-tabla th+td{white-space:nowrap}
+.rc-vbtn{display:flex;justify-content:center;flex-wrap:wrap;gap:12px;margin:34px auto 0}
+/* El arco recortaba el botón "Abrir en Maps" del mapa (22-dic-2026). */
+.rc-mapa{max-width:900px;margin:50px auto 0;border-radius:24px;overflow:hidden;border:3px solid var(--tinta)}
 .rc-mapa iframe{display:block;width:100%;height:360px;border:0;filter:sepia(.35) saturate(.8)}
 /* galería */
 .rc-gal{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:14px;max-width:1180px;margin:0 auto}
@@ -201,7 +204,7 @@ h1,h2,h3{font-family:'Young Serif',serif;font-weight:400;line-height:1.08}
 .rc-sello-p{color:#F7EAD3;width:min(80vw,340px);margin-bottom:24px}
 .rc-rs{display:flex;justify-content:center;gap:12px;margin-bottom:20px}.rc-rs>*{display:inline-grid;place-items:center;width:36px;height:36px}.rc-rs svg{width:20px;height:20px;fill:currentColor}
 .rc-pnav{display:flex;justify-content:center;gap:24px;flex-wrap:wrap;font-size:15px}.rc-pnav a{text-decoration:none}
-.rc-copy{margin-top:40px;font-size:14px;opacity:.7}
+.rc-copy{margin:40px auto 0;font-size:14px;opacity:.7}
 .etq{position:fixed;left:14px;bottom:14px;z-index:50;background:var(--tinta);color:#F7EAD3;font:500 11px/1 'Sometype Mono',monospace;padding:8px 12px;border-radius:999px}
 @media (max-width:860px){.rc-barra{grid-template-columns:1fr auto}.rc-lugar{display:none}.rc-nav{min-width:min(86vw,300px)}}
 @media (max-width:760px){

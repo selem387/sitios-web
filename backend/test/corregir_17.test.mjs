@@ -50,16 +50,21 @@ test('mirar: sin respuesta de la IA la foto se queda y el logo no se usa', async
   assert.equal((await mirar('foto', 'u', 'N', falla)).sirve, true);
   assert.equal((await mirar('logo', 'u', 'N', falla)).sirve, false);
   assert.equal((await mirar('logo', 'u', 'N', { pedir: async () => ({ data: { sirve: true, motivo: 'ok' } }) })).sirve, true);
+  const f = (d) => mirar('foto', 'u', 'N', { pedir: async () => ({ data: { texto_encima: false, collage_o_anuncio: false, cartel: false, borrosa: false, ajena: false, calidad: 7, ...d } }) });
+  assert.equal((await f({})).sirve, true);
+  assert.equal((await f({ calidad: 3 })).sirve, false);
+  assert.deepEqual(await f({ texto_encima: true, cartel: true }), { sirve: false, calidad: 7, motivo: 'texto encima, es un cartel' });
 });
 
 test('rehace solo la que sigue igual y sin cambios pedidos, con el mismo material limpio', async () => {
   const n = { ...NEG, opciones: ['A1', 'B1', 'C1', 'D1', 'E1', 'CE', 'CX', 'CG'].map((letra) => ({ letra })) };
   const hechas = [], fin = []; let materiales = 0;
   await corregirNegocio(n, LAS_17.filter((x) => x.folio === 'pkmbak'), {
-    obtener: async () => ({ id: 9, brief: { confianza: { testimonios: [{ texto: 'Muy rico todo. '.repeat(40), nombre: 'Ana' }] } } }),
+    obtener: async () => ({ id: 9, brief: { confianza: { testimonios: [{ texto: 'Muy rico todo. '.repeat(40), nombre: 'Ana' }, { texto: 'queja' }] } } }),
+    buenas: async (t) => t.filter((x) => x.texto !== 'queja'),
     fresco: async () => n, editada: async (_, x) => x.letra === 'CG', decir: () => {},
     material: async () => { materiales++; return { mat: { logo: null, fotos: [1] }, fuera: [] }; },
-    rehacer: async (_, letra, o) => { hechas.push(letra); assert.ok(o.entrevista.brief.confianza.testimonios[0].texto.length <= 302); assert.deepEqual(await o.procesarMateriales(), { logo: null, fotos: [1] }); return { ok: true, motivos: [] }; },
+    rehacer: async (_, letra, o) => { hechas.push(letra); assert.equal(o.entrevista.brief.confianza.testimonios.length, 1); assert.ok(o.entrevista.brief.confianza.testimonios[0].texto.length <= 302); assert.deepEqual(await o.procesarMateriales(), { logo: null, fotos: [1] }); return { ok: true, motivos: [] }; },
     alTerminar: async (x, r) => fin.push([x.letra, r.ok]),
   });
   assert.deepEqual(hechas, ['CE']); assert.equal(materiales, 1);

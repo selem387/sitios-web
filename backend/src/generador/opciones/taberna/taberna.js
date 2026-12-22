@@ -46,7 +46,9 @@ export function paginaTaberna(d) {
   const parr = D.parrafos.length ? D.parrafos : [D.subtitulo].filter(Boolean);
   const casa = `<section class="tb-crema" id="la-casa"><p class="tb-rot">LA CASA</p>${parr.slice(0, 2).map((x) => `<p class="tb-cur">${esc(x)}</p>`).join('')}${fotoCasa ? `<figure class="tb-vert">${imgR(fotoCasa)}</figure>` : ''}</section>`;
 
-  const cocina = (fotoCocina || D.subtitulo) ? `<section class="tb-crema tb-cocina"><p class="tb-rot">LA COCINA</p><p class="tb-cur">${esc(D.subtitulo || D.destacados)}${D.promo ? ` ${esc(D.promo)}.` : ''}</p>${fotoCocina ? `<figure class="tb-ancha">${imgR(fotoCocina)}${fotoCocina.nombre ? `<figcaption>${esc(fotoCocina.nombre)}</figcaption>` : ''}</figure>` : ''}</section>` : '';
+  // Sin historia, la frase ya salió en "La casa": aquí no se repite (22-dic-2026).
+  const fraseCocina = parr.includes(D.subtitulo) ? '' : D.subtitulo;
+  const cocina = (fotoCocina || fraseCocina) ? `<section class="tb-crema tb-cocina"><p class="tb-rot">LA COCINA</p><p class="tb-cur">${esc(fraseCocina || D.destacados)}${D.promo ? ` ${esc(D.promo)}.` : ''}</p>${fotoCocina ? `<figure class="tb-ancha">${imgR(fotoCocina)}${fotoCocina.nombre ? `<figcaption>${esc(fotoCocina.nombre)}</figcaption>` : ''}</figure>` : ''}</section>` : '';
 
   const carta = D.grupos.length ? `<section class="tb-verde" id="menu"><p class="tb-rot">${esc(D.categorias.toUpperCase())}</p><div class="tb-carta n${Math.min(2, D.grupos.length)}">${D.grupos.map((g) => `<div class="tb-grupo"><h2>${esc(g.nombre)}</h2><ul>${g.items.map((it) => liMenu(it, `<span class="tb-it"><b>${esc(it.nombre)}</b>${it.precio ? `<span>${esc(it.precio)}</span>` : ''}</span>${it.descripcion ? `<i>${esc(it.descripcion)}</i>` : ''}`, { bloque: true })).join('')}</ul></div>`).join('')}</div>${D.docs.length ? `<p class="tb-docs">${D.docs.map((u, k) => `<a class="tb-etq tb-etq-l" href="${esc(u)}" target="_blank" rel="noopener">${D.docs.length > 1 ? `MENÚ ${k + 1} (PDF)` : 'MENÚ EN PDF'}</a>`).join('')}</p>` : ''}</section>` : '';
 
@@ -106,7 +108,7 @@ a:focus-visible{outline:2px solid var(--rojo);outline-offset:3px}
 .tb-portada h1{background:var(--crema);color:var(--verde);text-align:center;font-weight:400;font-size:clamp(30px,3.4vw,50px);line-height:1.15;padding:clamp(60px,7vw,100px) clamp(16px,8vw,120px) 0}
 /* crema */
 .tb-crema{padding:clamp(60px,7vw,110px) clamp(16px,6vw,90px);text-align:center}
-.tb-rot{color:var(--verde);font-size:15px;margin-bottom:34px}
+.tb-rot{color:var(--verde);font-size:15px;margin:0 auto 34px}
 .tb-vert{width:min(78vw,300px);margin:46px auto 0}.tb-vert img{width:100%;aspect-ratio:3/4;object-fit:cover}
 .tb-ancha{max-width:760px;margin:46px auto 0}.tb-ancha img{width:100%;aspect-ratio:16/10;object-fit:cover}
 .tb-ancha figcaption{font-style:italic;font-size:16px;margin-top:10px}
