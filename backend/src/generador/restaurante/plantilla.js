@@ -22,6 +22,7 @@ import { esDireccionRef } from '../estilo_ref.js';
 import { logoLleno, JS_LOGO_UNICO, paginasGenerales, logoHTML, redes, urlsPorUbicacion, conOpcionP, conOpcionG, conOpcionH, conOpcionI, conOpcionJ, conOpcionK, conOpcionL, conOpcionM } from '../propuestas_general.js';
 import { completarMaterial } from '../validar_material.js';
 import { direccionTexto, testimoniosValidos } from '../datos_brief.js';
+import { direccionSinRepetir } from '../kit/datos_restaurante.js';
 import { indiceDeLetra, porLetra, OPCIONES, LETRAS as LETRAS_GENERALES } from '../opciones/registro.js';
 import { giro as GIRO_RESTAURANTE } from '../giros/restaurante.js';
 import { refrescarAprobadas, aprobadasDe, listaConPlantillas } from '../plantillas_ref.js';
@@ -267,7 +268,7 @@ export async function paginasRestaurante({ brief, mat, textos, fijo, solo, cps, 
   // Imágenes de portada: productos sin fondo más altos (vasos completos), distintos por propuesta.
   const altos = prods.filter((x) => x.img).sort((x, y) => (y.alto || 0) - (x.alto || 0));
   const c = brief.contacto || {};
-  const dir = direccionTexto(brief);
+  const dir = direccionSinRepetir(direccionTexto(brief));
   const cats = categorias(mat.menu_texto);
   // Fotos reales para el slider (no recortes de producto): local, trabajos, equipo y fotos con fondo.
   const vistas = new Set();

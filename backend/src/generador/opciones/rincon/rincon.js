@@ -16,6 +16,7 @@ import { esc } from '../../kit/utiles.js';
 import { enlacesRedes } from '../../iconos_redes.js';
 import { li as liMenu } from '../../kit/menu_foto.js';
 import { fotosParejas, columnasParejas } from '../../kit/filas_parejas.js';
+import { tamanoQueCabe } from '../../kit/nombre_cabe.js';
 import { datosRestaurante, imgR, horasR, mapaLiga, mapaHTML, ligaWa } from '../../kit/datos_restaurante.js';
 
 export const PAR_CE = { titulos: 'Young Serif', cuerpo: 'Sometype Mono', ui: 'Sometype Mono', estilo: 'clasico' };
@@ -57,8 +58,12 @@ export function paginaRincon(d) {
   // Portada de puro texto grande (sin foto): la foto en óvalo baja a la sección de la casa.
   const portada = `<section class="rc-portada" id="inicio"><span class="rc-rama izq">${RAMA}</span><span class="rc-rama der">${RAMA}</span><h1><span class="rc-arriba">${esc(T.arriba)}</span>${T.abajo ? `<span class="rc-abajo">${esc(T.abajo)}</span>` : ''}</h1>${D.subtitulo ? `<p class="rc-bajada">${esc(D.subtitulo)}</p>` : ''}<p class="rc-cta"><a class="rc-btn"${wa}>${esc(D.cta)}</a>${D.grupos.length ? `<a class="rc-btn rc-btn-l" href="#menu">${esc(D.categorias)}</a>` : ''}</p></section>`;
 
+  // El nombre cabe entero en la corona, en cualquier ancho (el tamaño va en cqw: centésimas del ancho del sello). La frase
+  // va dentro solo si es corta; si no, ya está en la portada y en el texto de abajo.
+  const frase = D.subtitulo.length <= 34 ? D.subtitulo || 'hecho en casa' : '';
+  const sello = (alto, max) => `style="font-size:${tamanoQueCabe(D.nombre, { ancho: 62, alto, max, min: 4 })}cqw"`;
   const parr = D.parrafos.length ? D.parrafos : [D.subtitulo].filter(Boolean);
-  const casa = `<section class="rc-casa${fotoOvalo ? ' con-foto' : ''}">${fotoOvalo ? `<figure class="rc-ovalo">${imgR(fotoOvalo, { eager: true })}</figure>` : ''}<div class="rc-casa-txt"><div class="rc-sello">${CORONA}<span class="rc-sello-in">${D.logo ? `<span class="rc-logo">${D.logo}</span>` : `<b>${esc(D.nombre)}</b>`}<i>${esc(D.subtitulo || 'hecho en casa')}</i></span></div>${parr.slice(0, 2).map((x) => `<p class="rc-maq">${esc(x)}</p>`).join('')}</div></section>`;
+  const casa = `<section class="rc-casa${fotoOvalo ? ' con-foto' : ''}">${fotoOvalo ? `<figure class="rc-ovalo">${imgR(fotoOvalo, { eager: true })}</figure>` : ''}<div class="rc-casa-txt"><div class="rc-sello">${CORONA}<span class="rc-sello-in">${D.logo ? `<span class="rc-logo">${D.logo}</span>` : `<b ${sello(frase ? 27 : 38, 12.6)}>${esc(D.nombre)}</b>`}${frase ? `<i>${esc(frase)}</i>` : ''}</span></div>${parr.slice(0, 2).map((x) => `<p class="rc-maq">${esc(x)}</p>`).join('')}</div></section>`;
 
   const todos = `<section class="rc-todos"><h2 class="rc-script">Para todos</h2>${fotoTodos ? `<figure class="rc-ovalo2">${imgR(fotoTodos)}</figure>` : ''}<p class="rc-maq">${esc(parr[2] || D.promo || `En ${D.nombre} caben las familias, los amigos, quien viene solo con un libro y quien pasa por algo para llevar. Cada quien trae su historia y nosotros la acompañamos con algo rico.`)}</p></section>`;
 
@@ -82,7 +87,7 @@ export function paginaRincon(d) {
 
   const fotos = galeria.length ? `<section class="rc-galeria" aria-label="Fotos de ${esc(D.nombre)}"><div class="rc-gal n${columnasParejas(galeria.length)}">${galeria.map((x) => `<figure>${imgR(x)}</figure>`).join('')}</div></section>` : '';
 
-  const pie = `<footer class="rc-pie"><div class="rc-sello rc-sello-p">${CORONA}<span class="rc-sello-in">${D.logoOscuro ? `<span class="rc-logo">${D.logoOscuro}</span>` : `<b>${esc(D.nombre)}</b>`}</span></div>${D.redes.length ? `<p class="rc-rs">${enlacesRedes(D.redes)}</p>` : ''}<nav class="rc-pnav" aria-label="Pie">${nav}</nav><p class="rc-copy">© ${new Date().getFullYear()} ${esc(D.nombre)} · Propuesta ${esc(D.letra)}: Rincón</p></footer>`;
+  const pie = `<footer class="rc-pie"><div class="rc-sello rc-sello-p">${CORONA}<span class="rc-sello-in">${D.logoOscuro ? `<span class="rc-logo">${D.logoOscuro}</span>` : `<b ${sello(38, 14)}>${esc(D.nombre)}</b>`}</span></div>${D.redes.length ? `<p class="rc-rs">${enlacesRedes(D.redes)}</p>` : ''}<nav class="rc-pnav" aria-label="Pie">${nav}</nav><p class="rc-copy">© ${new Date().getFullYear()} ${esc(D.nombre)} · Propuesta ${esc(D.letra)}: Rincón</p></footer>`;
 
   return `<!doctype html><html lang="es"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><meta name="robots" content="noindex">
 <title>${esc(D.nombre)} · Propuesta ${esc(D.letra)}</title>
@@ -138,12 +143,12 @@ h1,h2,h3{font-family:'Young Serif',serif;font-weight:400;line-height:1.08}
 .rc-cta{margin-top:clamp(26px,3vw,40px);position:relative;z-index:1}
 /* la casa */
 .rc-casa,.rc-todos,.rc-vitrina,.rc-resenas,.rc-visita,.rc-galeria{padding:clamp(70px,8vw,120px) clamp(16px,6vw,90px);text-align:center}
-.rc-sello{position:relative;width:min(84vw,460px);aspect-ratio:4/3;margin:0 auto 40px;color:var(--guinda);display:grid;place-items:center}
+.rc-sello{container-type:inline-size;position:relative;width:min(84vw,460px);aspect-ratio:4/3;margin:0 auto 40px;color:var(--guinda);display:grid;place-items:center}
 .rc-corona{position:absolute;inset:0;width:100%;height:100%}
 .rc-sello-in{position:relative;display:grid;justify-items:center;gap:6px;max-width:70%}
-.rc-sello-in b{font-family:'Young Serif',serif;font-weight:400;font-size:clamp(34px,4.4vw,58px);line-height:1;overflow-wrap:anywhere}
-.rc-sello-in i{font-family:'Pinyon Script',cursive;font-style:normal;font-size:clamp(24px,2.4vw,32px);border-top:2px solid currentColor;padding-top:6px;line-height:1.2}
-.rc-sello-in .rc-logo img{max-height:120px;max-width:220px}
+.rc-sello-in b{font-family:'Young Serif',serif;font-weight:400;line-height:1}
+.rc-sello-in i{font-family:'Pinyon Script',cursive;font-style:normal;font-size:clamp(20px,7cqw,32px);border-top:2px solid currentColor;padding-top:6px;line-height:1.2}
+.rc-sello-in .rc-logo img{max-height:min(120px,38cqw);max-width:min(220px,56cqw)}
 .rc-maq{max-width:46ch;margin:0 auto 18px;font-size:17px}
 /* para todos */
 .rc-todos{background:var(--beige)}
@@ -194,7 +199,7 @@ h1,h2,h3{font-family:'Young Serif',serif;font-weight:400;line-height:1.08}
 /* pie */
 .rc-pie{background:var(--guinda);color:#F7EAD3;padding:70px 16px 40px;text-align:center}
 .rc-sello-p{color:#F7EAD3;width:min(80vw,340px);margin-bottom:24px}
-.rc-rs{display:flex;justify-content:center;gap:12px;margin-bottom:20px}.rc-rs a{display:inline-grid;place-items:center;width:36px;height:36px}.rc-rs svg{width:20px;height:20px;fill:currentColor}
+.rc-rs{display:flex;justify-content:center;gap:12px;margin-bottom:20px}.rc-rs>*{display:inline-grid;place-items:center;width:36px;height:36px}.rc-rs svg{width:20px;height:20px;fill:currentColor}
 .rc-pnav{display:flex;justify-content:center;gap:24px;flex-wrap:wrap;font-size:15px}.rc-pnav a{text-decoration:none}
 .rc-copy{margin-top:40px;font-size:14px;opacity:.7}
 .etq{position:fixed;left:14px;bottom:14px;z-index:50;background:var(--tinta);color:#F7EAD3;font:500 11px/1 'Sometype Mono',monospace;padding:8px 12px;border-radius:999px}

@@ -106,7 +106,7 @@ h1,h2,h3{font-family:'Roboto Slab',serif;line-height:1.15}
 .pz-botones{display:flex;gap:8px;flex-wrap:wrap}
 .pz-datos{display:flex;align-items:center;gap:16px;font-weight:600;font-size:15px}
 .pz-tel{text-decoration:none;letter-spacing:.04em}
-.pz-rs{display:flex;gap:10px}.pz-rs a{display:inline-grid;place-items:center;width:34px;height:34px}.pz-rs svg{width:20px;height:20px;fill:currentColor}
+.pz-rs{display:flex;gap:10px}.pz-rs>*{display:inline-grid;place-items:center;width:34px;height:34px}.pz-rs svg{width:20px;height:20px;fill:currentColor}
 .pz-centro{display:grid;justify-items:center;align-content:center;gap:22px;text-align:center;padding:40px 0}
 .pz-escudo{border:3px double var(--gis);outline:1px solid var(--gis);outline-offset:8px;padding:clamp(22px,3vw,40px) clamp(26px,4vw,60px);max-width:min(88vw,560px)}
 .pz-nombre{display:block;font-family:'Roboto Slab',serif;font-weight:800;font-size:clamp(34px,4.6vw,64px);line-height:1.02;letter-spacing:.04em;text-transform:uppercase;overflow-wrap:anywhere}

@@ -1,0 +1,148 @@
+// 22-dic-2026 (Sebastián: "si" a corregir las 17 propuestas que siguen sin aparecer). Se rehacen en su misma liga con los
+// diseños ya corregidos y solo con material que sirve: sin logos que no son del negocio (una foto de personas, un collage,
+// otro nombre) y sin fotos con fecha, texto, teléfonos o marcos encima. No se borra ni se apaga ningún material: solo se
+// deja fuera de esta vuelta. Quedan escondidas al negocio (su revisión guardada no cambia) hasta abrirlas una por una; las
+// que se ven bien se listan en BUENAS. No le escribe a nadie.
+import * as edb from '../entrevista/db.js';
+import * as pdb from './db.js';
+
+export const LAS_17 = [
+  ['62zsfr', 5, 'CE'], ['62zsfr', 6, 'P'], ['dz35xs', 5, 'CE'], ['76e6s9', 6, 'CE'], ['t5cwj3', 5, 'CG'],
+  ['pkmbak', 6, 'CE'], ['pkmbak', 7, 'CF'], ['pkmbak', 8, 'CG'], ['6yg3pc', 5, 'CE'], ['6yg3pc', 6, 'P'],
+  ['3h32t7', 5, 'CE'], ['3h32t7', 6, 'CF'], ['6354qd', 5, 'CE'], ['2ww53h', 6, 'CF'], ['bn58uy', 6, 'CF'],
+  ['zewrfc', 6, 'AG'], ['2uub36', 5, 'Z'],
+].map(([folio, numero, letra]) => ({ folio, numero, letra }));
+
+const MINIMO_FOTOS = 4;
+const LARGO_RESENA = 300;
+
+/** Reseña larga: solo sus primeras frases enteras, con "…" al final. Las cortas quedan igual. */
+export function resenaCorta(texto, max = LARGO_RESENA) {
+  const t = String(texto || '').trim();
+  if (t.length <= max) return t;
+  const frases = t.match(/[^.!?…]+[.!?…]+["”)]*\s*/g) || [];
+  let out = '';
+  for (const f of frases) { if ((out + f).trim().length > max) break; out += f; }
+  if (out.trim().length < 60) out = t.slice(0, max).replace(/\s+\S*$/, '');
+  return `${out.trim().replace(/[,;:]$/, '')} …`;
+}
+
+const PREGUNTA = {
+  logo: (n) => `Negocio: "${n}". ¿Esta imagen es el logotipo de ESTE negocio (letras, símbolo o emblema diseñado) y serviría sola en el encabezado de su página web? NO sirve: una foto de personas, de comida o de un lugar; un collage; un anuncio; un logotipo con otro nombre que no corresponde a este negocio.`,
+  foto: (n) => `Negocio: "${n}". ¿Esta foto sirve para su página web profesional? NO sirve si trae encima texto, fecha u hora impresa, teléfono, precio, marca de agua, marco o adornos agregados; si es un collage, una captura de pantalla o un anuncio; si lo principal es un cartel, letrero o cuadro con datos; o si está borrosa. El nombre del negocio en su fachada, en un plato o en un uniforme no es problema. En calidad pon de 1 a 10 qué tan bien se ve.`,
+};
+
+/** ¿Sirve la imagen? → { sirve, calidad, motivo }. Si la IA no contesta, la foto se queda y el logo no se usa. */
+export async function mirar(clase, url, negocio, { pedir = null } = {}) {
+  try {
+    const f = pedir || (await import('../entrevista/claude.js')).pedirJSON;
+    const r = await f({
+      system: 'Escoges qué imágenes de un negocio se usan en su página web. Contestas solo por lo que se ve.',
+      contenido: [{ type: 'image', source: { type: 'url', url } }, { type: 'text', text: PREGUNTA[clase](negocio) }],
+      schema: { type: 'object', properties: { sirve: { type: 'boolean' }, calidad: { type: 'integer' }, motivo: { type: 'string', description: 'en pocas palabras' } }, required: ['sirve', 'motivo'] },
+      max_tokens: 300, timeoutMs: 60000,
+    });
+    const d = r?.data || r;
+    if (typeof d?.sirve !== 'boolean') throw new Error('sin respuesta');
+    return { sirve: d.sirve, calidad: Number(d.calidad) || 5, motivo: String(d.motivo || '').slice(0, 120) };
+  } catch (err) { return { sirve: clase === 'foto', calidad: 5, motivo: `no se pudo mirar: ${err.message}`.slice(0, 120) }; }
+}
+
+const esImagen = (a) => /\.(jpe?g|png|webp|heic)(\?|$)/i.test(a.url) || /^image\//.test(a.mime || '');
+
+/**
+ * Material del negocio sin lo que no sirve. Las fotos que no sirven se dejan fuera, pero nunca quedan menos de
+ * MINIMO_FOTOS si las había: regresan las de mejor calidad. El logo que puso la operadora no se toca.
+ * → { mat, fuera:[{clave, motivo}] }
+ */
+export async function materialQueSirve(n, e, { procesar, assetsDe, ver = mirar } = {}) {
+  const P = procesar || (await import('../generador/materiales.js')).procesarMateriales;
+  const listar = assetsDe || edb.assetsDe;
+  await P(e.id, e.brief, { aceptarLoQueHay: true }); // deja analizado todo lo que tiene
+  const usables = (await listar(e.id)).filter((a) => a.usar !== false);
+  const imagenes = usables.filter(esImagen).slice(0, 60);
+  const url = (a) => a.analisis?.contenido?.url || a.url;
+  const malas = [], fuera = [];
+  const revisar = async (a) => {
+    const tipo = a.analisis?.tipo || a.tipo;
+    if (tipo === 'logo') {
+      if (a.origen === 'operadora') return;
+      const v = await ver('logo', a.url, n.nombre);
+      if (!v.sirve) fuera.push({ id: a.id, clave: a.clave, motivo: `logo: ${v.motivo}` });
+    } else if (/^foto_|^otro$|^flyer$/.test(tipo || '')) {
+      const v = await ver('foto', url(a), n.nombre);
+      if (!v.sirve) malas.push({ id: a.id, clave: a.clave, calidad: v.calidad, motivo: `foto: ${v.motivo}` });
+    }
+  };
+  for (let i = 0; i < imagenes.length; i += 4) await Promise.all(imagenes.slice(i, i + 4).map(revisar));
+  const fotos = imagenes.filter((a) => /^foto_/.test(a.analisis?.tipo || a.tipo || ''));
+  const quedan = () => fotos.filter((a) => !malas.some((m) => m.id === a.id)).length;
+  malas.sort((a, b) => a.calidad - b.calidad);
+  while (malas.length && quedan() < Math.min(MINIMO_FOTOS, fotos.length)) {
+    const k = malas.findLastIndex((m) => fotos.some((a) => a.id === m.id));
+    if (k < 0) break;
+    malas.splice(k, 1);
+  }
+  fuera.push(...malas);
+  const ids = usables.filter((a) => !fuera.some((f) => f.id === a.id)).map((a) => a.id);
+  const mat = await P(e.id, e.brief, { aceptarLoQueHay: true, solo: ids });
+  // Logo recortado de otra imagen (un menú, una fachada): también se mira.
+  const origen = mat.logo && usables.find((a) => a.analisis?.logo?.url === mat.logo.url);
+  if (mat.logo && (origen?.analisis?.tipo || origen?.tipo) !== 'logo' && origen?.origen !== 'operadora') {
+    const v = await ver('logo', mat.logo.url, n.nombre);
+    if (!v.sirve) { fuera.push({ clave: `recorte de ${origen?.clave || '?'}`, motivo: `logo: ${v.motivo}` }); mat.logo = null; }
+  }
+  return { mat, fuera };
+}
+
+/** Rehace las de un negocio, una tras otra. */
+export async function corregirNegocio(n, lista, { rehacer, material = materialQueSirve, obtener = edb.obtener, fresco = pdb.porId, hecha = async () => false, alTerminar = async () => {}, editada = async () => false, decir = console.log } = {}) {
+  const R = rehacer || (await import('./rehacer_aprobadas.js')).rehacerLetra;
+  const e0 = await obtener(n.entrevista_id);
+  if (!e0?.brief) throw new Error('no se encontró su entrevista');
+  const tes = e0.brief.confianza?.testimonios;
+  const e = Array.isArray(tes) ? { ...e0, brief: { ...e0.brief, confianza: { ...e0.brief.confianza, testimonios: tes.map((x) => ({ ...x, texto: resenaCorta(x?.texto) })) } } } : e0;
+  let m = null;
+  for (const x of lista) {
+    if (await hecha(x)) continue;
+    const act = await fresco(n.id);
+    if ((act?.opciones || [])[x.numero - 1]?.letra !== x.letra) { decir(`${x.folio} · ${x.numero}: ya no es la ${x.letra}, no se toca`); await alTerminar(x, { ok: false, motivos: ['cambió'] }); continue; }
+    if (await editada(act, x)) { decir(`${x.folio} · ${x.numero}: tiene cambios pedidos, no se rehace para no perderlos`); await alTerminar(x, { ok: false, motivos: ['tiene cambios pedidos'] }); continue; }
+    if (!m) { m = await material(n, e); decir(`${x.folio} ${n.nombre}: logo ${m.mat.logo ? 'sí' : 'no'}, fotos ${(m.mat.fotos || []).length}; fuera ${m.fuera.map((f) => `${f.clave} (${f.motivo})`).join(', ') || 'nada'}`); }
+    const r = await R(act, x.letra, { entrevista: e, procesarMateriales: async () => structuredClone(m.mat), mantenerSiSinFallasTecnicas: true }).catch((err) => ({ ok: false, motivos: [err.message] }));
+    decir(`${r.ok ? 'PASA' : r.mantenida ? 'NUEVA, la IA objeta' : 'SE QUEDÓ LA ANTERIOR'} ${x.folio} ${n.nombre} · ${x.numero} (${x.letra})${r.motivos?.length ? ` · ${r.motivos.join(' | ').slice(0, 700)}` : ''}`);
+    await alTerminar(x, r);
+  }
+}
+
+/** Una vez por propuesta; si un despliegue corta la vuelta, sigue con las que falten. */
+export async function corregir17UnaVez({ clave = 'corregir_17_22dic', lista = LAS_17 } = {}) {
+  if (!pdb.activo()) return;
+  const hecho = async (k) => (await pdb.q(`SELECT 1 FROM prospeccion.config WHERE clave = $1`, [k])).rows.length > 0;
+  const marcar = (k, v) => pdb.q(`INSERT INTO prospeccion.config (clave, valor) VALUES ($1, $2) ON CONFLICT DO NOTHING`, [k, v]);
+  if (await hecho(clave)) return;
+  const decir = (t) => console.log(`[corregir17] ${t}`);
+  const llave = (x) => `${clave}_${x.folio}_${x.letra}`;
+  const cola = [...new Set(lista.map((x) => x.folio))];
+  decir(`empieza: ${cola.length} negocios`);
+  const { DIR_PROPUESTAS } = await import('../generador/propuestas_html.js');
+  const fs = await import('node:fs/promises');
+  const path = await import('node:path');
+  const editada = async (n, x) => {
+    const st = await fs.stat(path.join(DIR_PROPUESTAS, n.token, `${x.letra}.html`)).catch(() => null);
+    if (!st) return false;
+    return (await pdb.q(`SELECT 1 FROM prospeccion.pedidos_operadora WHERE folio = $1 AND letra = $2 AND creado > $3 LIMIT 1`, [x.folio, x.letra, st.mtime]).catch(() => ({ rows: [] }))).rows.length > 0;
+  };
+  const trabajador = async () => {
+    for (let folio = cola.shift(); folio; folio = cola.shift()) {
+      const n = await pdb.porFolio(folio);
+      if (!n) { decir(`${folio} no existe`); continue; }
+      await corregirNegocio(n, lista.filter((x) => x.folio === folio), { hecha: (x) => hecho(llave(x)), alTerminar: (x, r) => marcar(llave(x), JSON.stringify(r)), editada, decir }).catch((err) => decir(`${folio} no se pudo: ${err.message}`));
+    }
+  };
+  await Promise.all([trabajador(), trabajador(), trabajador()]);
+  const faltan = [];
+  for (const x of lista) if (!await hecho(llave(x))) faltan.push(`${x.folio} ${x.numero}`);
+  if (!faltan.length) await marcar(clave, new Date().toISOString());
+  decir(`listo${faltan.length ? `; sin terminar ${faltan.join(', ')}` : ''}`);
+}

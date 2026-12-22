@@ -78,7 +78,10 @@ export function agruparOferta(items = []) {
 export function giroCorto(giro, max = 48) {
   let t = String(giro || '').split(/[:;(]/)[0].trim();
   if (t.length > max) { t = t.slice(0, max); t = t.slice(0, Math.max(t.lastIndexOf(','), t.lastIndexOf(' '))).replace(/[,\s]+$/, ''); }
-  return t;
+  // Nunca termina a media frase (22-dic-2026: "Taquería especializada en").
+  const suelta = /[,\s]+(?:(?:especializad|dedicad|enfocad)[oa]s?\s+(?:en|a)|en|de|del|la|el|las|los|y|e|o|u|con|para|por|a|al|un|una|que|su|sus)$/i;
+  while (suelta.test(t)) t = t.replace(suelta, '');
+  return t.replace(/[,\s]+(?:especializad|dedicad|enfocad)[oa]s?$/i, '');
 }
 
 /** Texto largo del cliente: un <p> por párrafo (renglón en blanco), saltos simples respetados y **negritas** del chat como <strong>. */

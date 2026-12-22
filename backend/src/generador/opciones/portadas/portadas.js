@@ -39,7 +39,7 @@ export function rejillaPortadas({ titulo, fotos, items, img, waFoto, wa, antetit
     const [bg, fg] = TONOS[k % TONOS.length];
     return `<a class="pz-tarjeta${t.solo ? ' pz-texto' : ''}" style="--bg:${bg};--fg:${fg}"${t.href}>${t.arriba ? `<h3 class="pz-cab">${esc(t.arriba)}</h3>` : ''}${t.html}</a>`;
   }).join('');
-  return `<div class="pz-rejilla" id="trabajo"><div class="wrap"><h2 class="pz-oculto">${esc(titulo)}</h2><div class="pz-grid">${cards}</div></div></div>`;
+  return `<div class="pz-rejilla" id="trabajo"><div class="wrap"><h2 class="pz-oculto">${esc(titulo)}</h2><div class="pz-grid${tarjetas.length < 4 ? ` pz-n${tarjetas.length}` : ''}">${cards}</div></div></div>`;
 }
 
 /** Adorno entre los títulos enormes del cierre. */
@@ -84,6 +84,8 @@ body.l-portadas .barra nav{font:500 12px/1 Inter,sans-serif;letter-spacing:.12em
 .pz-texto{justify-content:center}.pz-texto .pz-cab{font-size:clamp(34px,3.2vw,52px)}.pz-texto h3{display:none}
 .pz-det{font-size:15px;line-height:1.4;max-width:24ch;margin:0;opacity:.9}
 .pz-precio{font:500 12px/1 Inter,sans-serif;letter-spacing:.1em;text-transform:uppercase;margin:0}
+/* con menos de cuatro portadas, tantas columnas como portadas y al centro: sin hueco a la derecha (22-dic-2026) */
+@media (min-width:1001px){.pz-n1,.pz-n2,.pz-n3{justify-content:center}.pz-n1{grid-template-columns:minmax(0,340px)}.pz-n2{grid-template-columns:repeat(2,minmax(0,340px))}.pz-n3{grid-template-columns:repeat(3,minmax(0,340px))}}
 @media (max-width:1000px){.pz-grid{grid-template-columns:repeat(2,minmax(0,1fr))}.pz-grid .pz-tarjeta:nth-child(4n+4){margin-top:0}.pz-grid .pz-tarjeta:nth-child(2n){margin-top:-12px}}
 @media (max-width:560px){.pz-grid{gap:12px}.pz-tarjeta{min-height:300px;padding:16px 12px 22px}.pz-cab{font-size:26px}.pz-tarjeta h3{font-size:19px}.pz-ventana{width:76%}}
 /* secciones del kit con el tono del modelo */

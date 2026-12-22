@@ -17,6 +17,8 @@
 // animaciones (scroll-ties.js), capas position:fixed y videos MP4. Aquí: CSS (variable --p del avance) y un script mínimo,
 // sin librerías ni video generado. Sin JS o con "reducir movimiento": todo quieto, completo y en orden de lectura.
 import { li as liMenu } from '../../kit/menu_foto.js';
+import { lineasHorario } from '../../kit/horas.js';
+import { direccionSinRepetir } from '../../kit/datos_restaurante.js';
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const dos = (n) => String(n).padStart(2, '0');
 const corto = (t, n) => { const s = String(t || '').replace(/\s+/g, ' ').trim(); if (s.length <= n) return s; const c = s.slice(0, n); return `${c.slice(0, Math.max(c.lastIndexOf(' '), n - 20)).replace(/[,.;:\s]+$/, '')}…`; };
@@ -60,6 +62,7 @@ export function datosFicha(d) {
   const giro = giroCorto(neg.giro_texto);
   const dir = d.direccion || [c.direccion?.calle || (typeof c.direccion === 'string' ? c.direccion : ''), c.direccion?.colonia].filter(Boolean).join(', ') || '';
   const horario = typeof c.horarios === 'string' ? c.horarios : '';
+  const horas = lineasHorario(horario);
   const historia = String(t.sobre || conf.historia_corta || brief.oferta?.diferenciador || '').trim();
 
   // Productos o servicios, agrupados por categoría: [{nombre, items:[{nombre, precio, desc}]}]
@@ -98,8 +101,8 @@ export function datosFicha(d) {
   const desde = todos.map((x) => precioNum(x.precio)).filter(Boolean);
   if (desde.length) add('precio', `Desde $${Math.min(...desde)}`, 'Precios', grupos.map((g) => { const p = g.items.map((x) => precioNum(x.precio)).filter(Boolean); return p.length ? `${g.nombre}: desde $${Math.min(...p)}` : ''; }).filter(Boolean).join(' · '));
   if (todos.length) add('lista', `${todos.length} ${todos.length === 1 ? 'opción' : 'opciones'}`, d.menu ? 'En el menú' : 'Para elegir', grupos.map((g) => g.nombre).join(' · '));
-  if (horario) add('reloj', horario.split(/[,;\n]/)[0], 'Horario', horario);
-  if (dir || neg.ciudad) add('pin', c.direccion?.colonia || neg.ciudad || dir, 'Dónde', [dir, neg.ciudad].filter(Boolean).join(', '));
+  if (horario) add('reloj', horas[0], 'Horario', horas.join(' · '));
+  if (dir || neg.ciudad) add('pin', c.direccion?.colonia || neg.ciudad || dir, 'Dónde', direccionSinRepetir([dir, neg.ciudad].filter(Boolean).join(', ')));
   if (brief.oferta?.diferenciador) add('estrella', brief.oferta.diferenciador, 'Lo que nos distingue', brief.oferta.diferenciador);
   for (const linea of (t.info || []).slice(0, 3)) add('check', linea, 'Ventaja', linea);
   if (conf.fundador?.nombre) add('persona', conf.fundador.nombre, conf.fundador.rol || 'Quién te atiende');
@@ -146,11 +149,11 @@ export function datosFicha(d) {
   return {
     letra: d.letra || 'P', nombre: d.nombre || neg.nombre || '', giro, ciudad: neg.ciudad || '', titular: t.titular || '', subtitulo: t.subtitulo || '', cta: t.cta || 'Escríbenos por WhatsApp',
     notas, heroFoto, datos, resumen: historia ? corto(historia, 230) : (t.subtitulo || ''),
-    historia: { texto: historia, foto: fotoHistoria, video: (mat.videos || [])[0] || null, anillo: [giro, neg.ciudad, dir, horario.split(/[,;\n]/)[0]].filter(Boolean).join('  |  ') },
+    historia: { texto: historia, foto: fotoHistoria, video: (mat.videos || [])[0] || null, anillo: [giro, neg.ciudad, dir, horas[0]].filter(Boolean).join('  |  ') },
     guia: { titulo: d.menu ? 'nuestro menú' : String(d.titulos?.servicios || 'lo que hacemos').toLowerCase(), pestanas, docs: d.menu?.docs || [], menus: (mat.menus || []).filter((x) => x?.url) },
     claros, resenas: { testimonios, capturas }, sellos, pares, promo: brief.oferta?.promocion_actual || '',
     pedido: todos.filter((x) => x.nombre).slice(0, 40),
-    contacto: { dir, ciudad: neg.ciudad || '', horario, email: c.email || '', tel: d.tel || '', redes: d.redes || [] },
+    contacto: { dir, ciudad: neg.ciudad || '', horas, email: c.email || '', tel: d.tel || '', redes: d.redes || [] },
   };
 }
 
@@ -234,7 +237,7 @@ function pieHTML(D, wa, ctaHTML) {
   const c = D.contacto;
   const redes = (c.redes || []).map(([n, u]) => `<a href="${esc(u)}" target="_blank" rel="noopener">${esc(n)}</a>`).join('');
   return `<section class="fp-pie" id="contacto" aria-labelledby="fp-pie-t"><div class="fp-wrap"><div class="fp-pie-a"><h2 class="fp-h2" id="fp-pie-t">visítanos</h2><p class="fp-intro-t">${esc([D.giro, D.ciudad].filter(Boolean).join(' · '))}</p>${ctaHTML}</div>
-<div class="datos">${c.dir ? `<p><b>Dónde</b>${esc([c.dir, c.ciudad].filter(Boolean).join(', '))}</p>` : ''}${c.horario ? `<p><b>Horario</b>${esc(c.horario)}</p>` : ''}${c.tel && wa ? `<p><b>WhatsApp</b><a${wa}>${esc(c.tel)}</a></p>` : ''}${c.email ? `<p><b>Correo</b><a href="mailto:${esc(c.email)}">${esc(c.email)}</a></p>` : ''}${redes ? `<p><b>Redes</b><span class="fp-redes">${redes}</span></p>` : ''}</div></div></section>`;
+<div class="datos">${c.dir ? `<p><b>Dónde</b>${esc(direccionSinRepetir([c.dir, c.ciudad].filter(Boolean).join(', ')))}</p>` : ''}${c.horas.length ? `<p><b>Horario</b>${c.horas.map((h) => `<span>${esc(h)}</span>`).join('')}</p>` : ''}${c.tel && wa ? `<p><b>WhatsApp</b><a${wa}>${esc(c.tel)}</a></p>` : ''}${c.email ? `<p><b>Correo</b><a href="mailto:${esc(c.email)}">${esc(c.email)}</a></p>` : ''}${redes ? `<p><b>Redes</b><span class="fp-redes">${redes}</span></p>` : ''}</div></div></section>`;
 }
 
 function pedidoHTML(D, numero) {

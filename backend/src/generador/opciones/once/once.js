@@ -15,6 +15,7 @@ import { esc } from '../../kit/utiles.js';
 import { enlacesRedes } from '../../iconos_redes.js';
 import { li as liMenu } from '../../kit/menu_foto.js';
 import { fotosParejas, columnasParejas } from '../../kit/filas_parejas.js';
+import { palabraMasLarga } from '../../kit/nombre_cabe.js';
 import { datosRestaurante, imgR, horasR, mapaLiga, mapaHTML, ligaWa } from '../../kit/datos_restaurante.js';
 
 export const PAR_CG = { titulos: 'Big Shoulders Display', cuerpo: 'Jost', ui: 'Jost', estilo: 'moderno' };
@@ -40,7 +41,9 @@ export function paginaOnce(d) {
   const secs = [['#nosotros', 'Nosotros'], D.grupos.length && ['#menu', 'Carta'], D.testimonios.length && ['#resenas', 'Reseñas'], ['#contacto', 'Visítanos']].filter(Boolean);
   const indice = `<nav class="on-indice" aria-label="Secciones">${secs.map(([h, x], k) => `<a href="${h}"><b>${String(k + 1).padStart(2, '0')}</b><span>${esc(x)}</span></a>`).join('')}</nav>`;
   // Sin barra arriba: el logo va en la placa y las redes en la visita y el pie. La navegación es solo el índice.
-  const portada = `<section class="on-portada" id="inicio"><div class="on-tira n${tira.length}">${tira.map((x, k) => `<figure class="f${k + 1}">${imgR(x, { eager: true })}</figure>`).join('')}</div><div class="on-placa">${D.logo ? `<span class="on-logo">${D.logo}</span>` : ''}<p class="on-nombre">${esc(D.nombre)}</p>${D.ciudad ? `<p class="on-ciudad">${esc(D.ciudad)}</p>` : ''}<a class="on-btn"${wa}>${esc(D.cta)}</a></div></section>`;
+  // El nombre se achica lo necesario para que su palabra más larga quepa entera en la placa y en el pie.
+  const largo = (palabraMasLarga(D.nombre.toUpperCase(), 0.68) + 0.1).toFixed(2);
+  const portada = `<section class="on-portada" id="inicio"><div class="on-tira n${tira.length}">${tira.map((x, k) => `<figure class="f${k + 1}">${imgR(x, { eager: true })}</figure>`).join('')}</div><div class="on-placa">${D.logo ? `<span class="on-logo">${D.logo}</span>` : ''}<p class="on-nombre" style="--l:${largo}">${esc(D.nombre)}</p>${D.ciudad ? `<p class="on-ciudad">${esc(D.ciudad)}</p>` : ''}<a class="on-btn"${wa}>${esc(D.cta)}</a></div></section>`;
 
   const parr = D.parrafos.length ? D.parrafos : [D.subtitulo].filter(Boolean);
   const nosotros = `<section class="on-frase" id="nosotros"><h1>${esc(D.titular || D.nombre)}</h1>${parr.slice(0, 2).map((x) => `<p>${esc(x)}</p>`).join('')}</section>`;
@@ -55,7 +58,7 @@ export function paginaOnce(d) {
 
   const fotos = galeria.length ? `<section class="on-galeria" aria-label="Fotos de ${esc(D.nombre)}"><div class="on-gal n${columnasParejas(galeria.length)}">${galeria.map((x) => `<figure>${imgR(x)}</figure>`).join('')}</div></section>` : '';
 
-  const pie = `<footer class="on-pie"><p class="on-grande">${esc(D.nombre)}</p><div class="on-pcols">${D.direccion ? `<p>${esc(D.direccion)}</p>` : ''}${D.redes.length ? `<p class="on-rs">${enlacesRedes(D.redes)}</p>` : ''}<p>© ${new Date().getFullYear()} ${esc(D.nombre)} · Propuesta ${esc(D.letra)}: Once</p></div></footer>`;
+  const pie = `<footer class="on-pie"><p class="on-grande" style="--l:${largo}">${esc(D.nombre)}</p><div class="on-pcols">${D.direccion ? `<p>${esc(D.direccion)}</p>` : ''}${D.redes.length ? `<p class="on-rs">${enlacesRedes(D.redes)}</p>` : ''}<p>© ${new Date().getFullYear()} ${esc(D.nombre)} · Propuesta ${esc(D.letra)}: Once</p></div></footer>`;
 
   return `<!doctype html><html lang="es"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><meta name="robots" content="noindex">
 <title>${esc(D.nombre)} · Propuesta ${esc(D.letra)}</title>
@@ -94,7 +97,7 @@ a:focus-visible{outline:2px solid var(--oro);outline-offset:3px}
 .on-indice b{font-family:'Big Shoulders Display',sans-serif;font-weight:900;font-size:22px;color:var(--oro)}
 .on-indice span{font-family:'Big Shoulders Display',sans-serif;font-weight:700;font-size:15px;letter-spacing:.16em;text-transform:uppercase}
 .on-indice a.activo span,.on-indice a:hover span{color:var(--oro)}
-.on-rs{display:flex;gap:10px}.on-rs a{display:inline-grid;place-items:center;width:36px;height:36px}.on-rs svg{width:19px;height:19px;fill:currentColor}
+.on-rs{display:flex;gap:10px}.on-rs>*{display:inline-grid;place-items:center;width:36px;height:36px}.on-rs svg{width:19px;height:19px;fill:currentColor}
 /* portada: collage de fotos sueltas, enmarcadas y giradas, alrededor de la placa */
 .on-portada{padding:clamp(40px,6vw,80px) 0}
 .on-tira{position:absolute;inset:0}
@@ -106,7 +109,7 @@ a:focus-visible{outline:2px solid var(--oro);outline-offset:3px}
 .on-tira.n1 .f1{left:6%;top:10%;width:40%;height:70%}
 .on-tira.n2 .f2{top:auto;bottom:7%;right:6%;width:32%;height:52%}
 .on-placa{position:relative;z-index:3;background:var(--placa);padding:clamp(34px,4vw,56px) clamp(30px,5vw,70px);text-align:center;display:grid;justify-items:center;gap:14px;max-width:min(92vw,640px);box-shadow:0 30px 60px rgba(0,0,0,.45)}
-.on-nombre{font-family:'Big Shoulders Display',sans-serif;font-weight:900;font-size:clamp(54px,8vw,120px);line-height:.88;text-transform:uppercase;letter-spacing:.02em;overflow-wrap:anywhere}
+.on-nombre{font-family:'Big Shoulders Display',sans-serif;font-weight:900;font-size:min(clamp(54px,8vw,120px),calc((min(92vw,640px) - 2*clamp(30px,5vw,70px))/var(--l,6)));line-height:1;text-transform:uppercase;letter-spacing:.02em}
 .on-ciudad{color:var(--oro);font-size:16px}
 /* frase */
 .on-frase{padding:clamp(80px,10vw,150px) clamp(18px,8vw,140px);text-align:center;max-width:1100px;margin:0 auto}
@@ -152,7 +155,7 @@ a:focus-visible{outline:2px solid var(--oro);outline-offset:3px}
 .on-gal figure{margin:0}.on-gal img{width:100%;aspect-ratio:1;object-fit:cover}
 /* pie */
 .on-pie{padding:60px clamp(16px,3vw,44px) 40px;border-top:1px solid rgba(201,163,106,.3);overflow:hidden}
-.on-grande{font-family:'Big Shoulders Display',sans-serif;font-weight:900;font-size:clamp(64px,15vw,230px);line-height:.82;text-transform:uppercase;color:var(--oro);text-align:center;overflow-wrap:anywhere}
+.on-grande{font-family:'Big Shoulders Display',sans-serif;font-weight:900;font-size:min(clamp(64px,15vw,230px),calc((100vw - 2*clamp(16px,3vw,44px) - 20px)/var(--l,6)));line-height:1;text-transform:uppercase;color:var(--oro);text-align:center}
 .on-pcols{display:flex;justify-content:space-between;align-items:center;gap:20px;flex-wrap:wrap;margin-top:30px;font-size:15px;color:#BDAF9B}
 .etq{position:fixed;left:14px;bottom:14px;z-index:50;background:var(--oro);color:var(--on-oro);font:600 11px/1 'Jost',sans-serif;padding:8px 12px;letter-spacing:.08em}
 @media (max-width:760px){
