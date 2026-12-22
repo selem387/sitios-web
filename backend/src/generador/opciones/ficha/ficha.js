@@ -59,7 +59,9 @@ const fotoOk = (x) => x?.url && !x.captura && x.calidad !== 'regular';
 export function datosFicha(d) {
   const brief = d.brief || {}, mat = d.mat || {}, t = d.t || {};
   const neg = brief.negocio || {}, conf = brief.confianza || {}, c = brief.contacto || {};
-  const giro = giroCorto(neg.giro_texto);
+  // El giro a veces trae el nombre del negocio (Burger's 66): no se repite como si fuera su especialidad.
+  const giro0 = giroCorto(neg.giro_texto), igual = (a, b) => String(a || '').trim().toLowerCase() === String(b || '').trim().toLowerCase();
+  const giro = igual(giro0, neg.nombre) ? (neg.arquetipo === 'restaurante' ? 'Restaurante' : '') : giro0;
   const dir = d.direccion || [c.direccion?.calle || (typeof c.direccion === 'string' ? c.direccion : ''), c.direccion?.colonia].filter(Boolean).join(', ') || '';
   const horario = typeof c.horarios === 'string' ? c.horarios : '';
   const horas = lineasHorario(horario);
@@ -194,7 +196,7 @@ function guiaHTML(D, ctaHTML) {
   const tabs = varias ? `<div class="fp-tabs" role="tablist" aria-label="${esc(g.titulo)}">${g.pestanas.map((p, k) => `<button type="button" role="tab" class="fp-tab" id="fp-t${k}" aria-controls="fp-p${k}" aria-selected="${k ? 'false' : 'true'}" tabindex="${k ? -1 : 0}">${esc(p.nombre)}</button>`).join('')}</div>` : '';
   const paneles = g.pestanas.map((p, k) => `<div class="fp-panel"${varias ? ` role="tabpanel" aria-labelledby="fp-t${k}"` : ''} id="fp-p${k}"><h3 class="fp-ptit">${esc(p.nombre)}</h3><div class="fp-pgrid">
 ${p.foto ? `<figure class="fp-pfoto${p.foto.recorte ? ' recorte' : ''}">${imgTag(p.foto, { sizes: '(min-width:900px) 50vw, 100vw' })}</figure>` : ''}
-<div class="fp-pcard"><p class="fp-pk">${esc(p.nombre)}</p><ul class="fp-plist">${p.items.map((i) => liMenu(i, `<span><b>${esc(i.nombre)}</b>${i.desc ? `<small>${esc(i.desc)}</small>` : ''}</span>${i.precio ? `<em>${esc(i.precio)}</em>` : ''}`)).join('')}</ul></div></div>
+<div class="fp-pcard${p.items.length <= 6 ? ' pocos' : ''}"><p class="fp-pk">${esc(p.nombre)}</p><ul class="fp-plist">${p.items.map((i) => liMenu(i, `<span><b>${esc(i.nombre)}</b>${i.desc ? `<small>${esc(i.desc)}</small>` : ''}</span>${i.precio ? `<em>${esc(i.precio)}</em>` : ''}`)).join('')}</ul></div></div>
 ${p.tira.length ? `<ul class="fp-tira">${p.tira.map((x) => `<li>${esc(x)}</li>`).join('')}</ul>` : ''}</div>`).join('');
   const docs = g.docs.map((u, i, a) => `<a class="fp-btn fp-lin" href="${esc(u)}" target="_blank" rel="noopener">${a.length > 1 ? `Ver el menú completo (${i + 1})` : 'Ver el menú completo'}</a>`).join('');
   const menus = g.menus.length ? `<div class="fp-menus">${g.menus.map((x, i) => `<a href="${esc(x.url)}" target="_blank" rel="noopener" aria-label="Imagen del menú ${i + 1}">${imgTag(x)}</a>`).join('')}</div>` : '';
@@ -370,12 +372,15 @@ html.fp-js .fp-panel[hidden]{display:none}html.fp-js .fp-tabs~.fp-panel .fp-ptit
 .fp-pfoto{margin:0;background:#000;aspect-ratio:4/3;overflow:hidden;display:grid;place-items:center}.fp-pfoto img{width:100%;height:100%;object-fit:cover}
 .fp-pfoto.recorte{background:radial-gradient(ellipse at 50% 45%,color-mix(in srgb,var(--fg) 14%,var(--bg)),#000 75%)}.fp-pfoto.recorte img{width:auto;height:86%;object-fit:contain;filter:drop-shadow(0 20px 26px rgba(0,0,0,.6))}
 .fp-pcard{background:#000;color:#fff;padding:24px 22px}.fp-pk{font-weight:700;margin-bottom:10px}
+/* menú corto: letra grande y centrado, sin medio panel vacío (22-dic-2026) */
+.fp-pcard.pocos{display:grid;align-content:center;padding:clamp(24px,4vw,56px)}
 .fp-plist{list-style:none;columns:1;column-gap:28px}.fp-plist li{display:flex;justify-content:space-between;gap:12px;padding:6px 0;break-inside:avoid;font-size:15px}.fp-plist small{display:block;color:#bdb8b0;font-size:13px}.fp-plist em{font-style:normal;font-weight:700;white-space:nowrap}
 .fp-tira{list-style:none;display:flex;flex-wrap:wrap;justify-content:center;margin-top:14px;border-block:1px solid var(--bor)}.fp-tira li{flex:1 1 160px;text-align:center;padding:14px 10px;font-family:var(--fl);text-transform:uppercase;letter-spacing:.12em;font-size:13px;color:var(--soft)}.fp-tira li+li{border-left:1px solid var(--bor)}
 .fp-menus{display:flex;gap:10px;overflow-x:auto;margin-top:26px;padding-bottom:6px}.fp-menus a{flex:0 0 min(60%,260px)}
 .fp-docs{display:flex;flex-wrap:wrap;gap:10px;justify-content:center;margin-top:20px}.fp-lin{background:transparent;color:var(--fg);border:1px solid var(--bor)}
 .fp-listo{display:grid;justify-items:center;gap:14px;margin-top:clamp(48px,7vw,90px)}.fp-listo-t{font-family:var(--fl);font-weight:600;text-transform:uppercase;font-size:clamp(30px,4vw,52px);letter-spacing:.02em;line-height:1;max-width:none}
 @media (min-width:900px){.fp-pgrid{grid-template-columns:1.15fr 1fr}.fp-pfoto{aspect-ratio:auto;min-height:380px}.fp-plist{columns:2}}
+@media (min-width:900px){.fp-pcard.pocos .fp-plist{columns:1}.fp-pcard.pocos .fp-plist li{font-size:clamp(20px,1.9vw,26px);padding:12px 0;border-bottom:1px solid rgba(255,255,255,.14)}.fp-pcard.pocos .fp-plist small{font-size:15px}.fp-pgrid:has(.pocos) .fp-pfoto{max-height:560px}}
 /* 5. en claro */
 .fp-claros{padding:clamp(80px,10vw,130px) 0;background:linear-gradient(color-mix(in srgb,var(--bg) 80%,#000),var(--bg))}
 .fp-cols{list-style:none;display:grid;grid-template-columns:1fr;border-top:1px solid var(--bor)}

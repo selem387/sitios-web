@@ -190,6 +190,7 @@ h1,h2,h3{font-family:'Young Serif',serif;font-weight:400;line-height:1.08}
 .rc-visita{background:var(--beige)}
 .rc-datos{display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:24px;max-width:980px;margin:0 auto;text-align:center}
 .rc-datos{align-items:start}.rc-datos p{display:grid;gap:4px;align-content:start;font-size:17px}.rc-datos b{letter-spacing:.14em;font-size:14px;color:var(--guinda)}.rc-datos a{text-decoration:none}
+.rc-tabla th+td{white-space:nowrap}
 .rc-vbtn{display:flex;justify-content:center;flex-wrap:wrap;gap:12px;margin:34px auto 0}
 /* El arco recortaba el botón "Abrir en Maps" del mapa (22-dic-2026). */
 .rc-mapa{max-width:900px;margin:50px auto 0;border-radius:24px;overflow:hidden;border:3px solid var(--tinta)}
