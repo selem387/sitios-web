@@ -21,7 +21,11 @@ export const OTRA_VEZ = LAS_17.filter((x) => ['dz35xs 5', '76e6s9 6', '2ww53h 6'
 // Cuarta vuelta: la tercera le quitó fotos buenas a Barbacoa por tomarlas como sobras; en las P faltaba el correo entero y sobraban rellenos.
 export const CUARTA = LAS_17.filter((x) => ['76e6s9 6', '62zsfr 6', '6yg3pc 6', 'zewrfc 6', 'bn58uy 6', '2uub36 5'].includes(`${x.folio} ${x.numero}`));
 
+// Quinta vuelta: Villa Italia enseñaba una mesa usada con vasos vacíos; en Taco árabe el WhatsApp de una foto decía "el plato platillo de…".
+export const QUINTA = LAS_17.filter((x) => ['bn58uy', '2uub36'].includes(x.folio));
+
 const MINIMO_FOTOS = 4;
+const FOTOS_DE_SOBRA = 8; // con estas o más fotos buenas, las de sobras ya no hacen falta
 const LARGO_RESENA = 300;
 
 /** Reseña larga: solo sus primeras frases enteras, con "…" al final. Las cortas quedan igual. */
@@ -42,7 +46,7 @@ const FOTO = (n) => `Foto de "${n}" para su página web. Marca solo lo que de ve
 - cartel: lo principal de la foto es un cartel, letrero o cuadro con datos o letras (no una fachada).
 - borrosa: está movida, pixelada (cuadro de un video) o tan desenfocada que no se distingue.
 - ajena: no muestra su comida, sus bebidas, su local ni a su gente atendiendo o a clientes comiendo (por ejemplo un grupo posando con motos, un objeto suelto o un empaque sin chiste).
-- restos: plato ya comido en buena parte o revuelto, con sobras. No cuenta un platillo recién servido, un taco en la mano ni una mesa con comida.
+- restos: plato ya comido en buena parte o revuelto, con sobras; o una mesa usada, con vasos vacíos o a medias, migas o manchas y sin un platillo a la vista. No cuenta un platillo recién servido, un taco en la mano ni una mesa con comida.
 - calidad: de 1 a 10 qué tan antojable y profesional se ve en su página.`;
 const DEFECTOS = { texto_encima: 'texto encima', collage_o_anuncio: 'collage o anuncio', cartel: 'es un cartel', borrosa: 'borrosa', ajena: 'no es de su comida ni de su local' };
 
@@ -83,7 +87,7 @@ export async function mirar(clase, url, negocio, { pedir = null } = {}) {
     if (!pedir && await fetch(url, { signal: AbortSignal.timeout(20000) }).then(async (x) => franjaNegra(Buffer.from(await x.arrayBuffer()))).catch(() => false)) malos.push('franja negra');
     if (!malos.length && calidad < 5) malos.push(`se ve mal (${calidad} de 10)`);
     // Con sobras se queda, pero al final: nunca en la portada si hay otra.
-    return { sirve: !malos.length, calidad: d.restos === true ? Math.min(calidad, 4) : calidad, motivo: malos.join(', ') };
+    return { sirve: !malos.length, calidad: d.restos === true ? Math.min(calidad, 4) : calidad, motivo: malos.join(', '), ...(d.restos === true ? { restos: true } : {}) };
   } catch (err) { return { sirve: clase === 'foto', calidad: 5, motivo: `no se pudo mirar: ${err.message}`.slice(0, 120) }; }
 }
 
@@ -101,7 +105,7 @@ export async function materialQueSirve(n, e, { procesar, assetsDe, ver = mirar }
   const usables = (await listar(e.id)).filter((a) => a.usar !== false);
   const imagenes = usables.filter(esImagen).slice(0, 60);
   const url = (a) => a.analisis?.contenido?.url || a.url;
-  const malas = [], fuera = [], notas = new Map();
+  const malas = [], fuera = [], sobras = [], notas = new Map();
   const revisar = async (a) => {
     const tipo = a.analisis?.tipo || a.tipo;
     if (tipo === 'logo') {
@@ -112,6 +116,7 @@ export async function materialQueSirve(n, e, { procesar, assetsDe, ver = mirar }
       const v = await ver('foto', url(a), n.nombre);
       notas.set(url(a), v.calidad);
       if (!v.sirve) malas.push({ id: a.id, clave: a.clave, calidad: v.calidad, motivo: `foto: ${v.motivo}` });
+      else if (v.restos) sobras.push({ id: a.id, clave: a.clave, calidad: v.calidad, motivo: 'foto: mesa usada o con sobras' });
     }
   };
   for (let i = 0; i < imagenes.length; i += 4) await Promise.all(imagenes.slice(i, i + 4).map(revisar));
@@ -124,6 +129,8 @@ export async function materialQueSirve(n, e, { procesar, assetsDe, ver = mirar }
     malas.splice(k, 1);
   }
   fuera.push(...malas);
+  const limpias = fotos.filter((a) => ![...malas, ...sobras].some((m) => m.id === a.id)).length;
+  if (limpias >= FOTOS_DE_SOBRA) fuera.push(...sobras); // si hay pocas, se quedan al final
   const ids = usables.filter((a) => !fuera.some((f) => f.id === a.id)).map((a) => a.id);
   const mat = await P(e.id, e.brief, { aceptarLoQueHay: true, solo: ids });
   mejorPrimero(mat, notas);

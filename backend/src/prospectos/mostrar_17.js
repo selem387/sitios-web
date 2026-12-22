@@ -7,6 +7,7 @@ import { unir } from './revisar_faltantes.js';
 export const BUENAS = [
   ['62zsfr', 5, 'CE'], ['dz35xs', 5, 'CE'], ['t5cwj3', 5, 'CG'], ['pkmbak', 6, 'CE'], ['pkmbak', 7, 'CF'], ['pkmbak', 8, 'CG'],
   ['6yg3pc', 5, 'CE'], ['3h32t7', 5, 'CE'], ['3h32t7', 6, 'CF'], ['6354qd', 5, 'CE'], ['2ww53h', 6, 'CF'],
+  ['62zsfr', 6, 'P'], ['6yg3pc', 6, 'P'], ['76e6s9', 6, 'CE'], ['zewrfc', 6, 'AG'],
 ].map(([folio, numero, letra]) => ({ folio, numero, letra }));
 
 /** La propuesta aprobada en la revisión vigente. null si ya no es la misma plantilla o ya estaba aprobada. */

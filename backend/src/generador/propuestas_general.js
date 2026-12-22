@@ -132,7 +132,7 @@ function pagina(d) {
     if (!d.wa) return ' href="#contacto"';
     try {
       const u0 = new URL(d.wa), tel = (u0.pathname.match(/\d{8,}/) || [u0.searchParams.get('phone') || ''])[0];
-      const nombre = (x.nombre || (x.alt || '').split(/[,.;]/)[0] || 'este producto').trim();
+      const nombre = (x.nombre || (x.alt || '').split(/[,.;]/)[0] || 'este producto').trim().replace(/^platos?\s+(?=platillos?\b)/i, '');
       const art = x.articulo || articuloDe(nombre);
       const texto = `Hola, me interesa ${art} ${nombre.toLowerCase()}. ¿Me das más información?`;
       // api.whatsapp.com/send con app_absent=0 abre el chat directo (app en celular, WhatsApp Web en computadora).

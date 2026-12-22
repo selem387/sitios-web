@@ -53,7 +53,7 @@ test('mirar: sin respuesta de la IA la foto se queda y el logo no se usa', async
   const f = (d) => mirar('foto', 'u', 'N', { pedir: async () => ({ data: { texto_encima: false, collage_o_anuncio: false, cartel: false, borrosa: false, ajena: false, calidad: 7, ...d } }) });
   assert.equal((await f({})).sirve, true);
   assert.equal((await f({ calidad: 3 })).sirve, false);
-  assert.deepEqual(await f({ restos: true }), { sirve: true, calidad: 4, motivo: '' });
+  assert.deepEqual(await f({ restos: true }), { sirve: true, calidad: 4, motivo: '', restos: true });
   assert.deepEqual(await f({ texto_encima: true, cartel: true }), { sirve: false, calidad: 7, motivo: 'texto encima, es un cartel' });
 });
 
@@ -114,4 +114,20 @@ test('la mejor foto va primero y a la portada', async () => {
   const [a, b, c] = [['a', 1200], ['b', 1200], ['c', 400]].map(([url, ancho]) => ({ url, ancho }));
   const m = mejorPrimero({ hero: a, fotos: [a, b, c], local: [a, b] }, new Map([['a', 5], ['b', 8], ['c', 9]]));
   assert.equal(m.hero.url, 'b'); assert.deepEqual(m.local.map((x) => x.url), ['b', 'a']); assert.equal(m.fotos.length, 3);
+});
+
+test('mesa usada o con sobras: fuera si hay 8 fotos buenas; con pocas se queda', async () => {
+  const con = async (k) => {
+    let solo;
+    const r = await materialQueSirve(NEG, { id: 9, brief: {} }, {
+      assetsDe: async () => Array.from({ length: k }, (_, i) => foto(i + 1)),
+      procesar: async (id, b, o) => { solo = o.solo; return { logo: null, fotos: [] }; },
+      ver: async (c, url) => (/\D1\.jpg/.test(url) ? { sirve: true, calidad: 4, motivo: '', restos: true } : { sirve: true, calidad: 7, motivo: '' }),
+    });
+    return { solo, fuera: r.fuera.length };
+  };
+  const muchas = await con(9);
+  assert.equal(muchas.fuera, 1); assert.ok(!muchas.solo.includes(1)); assert.equal(muchas.solo.length, 8);
+  const pocas = await con(6);
+  assert.equal(pocas.fuera, 0); assert.ok(pocas.solo.includes(1));
 });
