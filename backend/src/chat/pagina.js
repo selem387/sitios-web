@@ -25,6 +25,7 @@ header{position:sticky;top:0;z-index:2;background:rgba(255,255,255,.95);backdrop
 .ari{border-top-left-radius:4px}.yo{border-top-right-radius:4px}
 button.prim{transition:transform .15s,box-shadow .15s}button.prim:hover:not(:disabled){transform:translateY(-1px);box-shadow:0 4px 10px rgba(56,94,148,.25)}
 button.sec{border-radius:8px;font-weight:600;color:var(--acento);border-color:var(--linea)}
+a.volver{display:inline-flex;align-items:center;justify-content:center;flex:none;min-height:36px;padding:0 14px;border:1px solid var(--linea);border-radius:8px;font-size:14px;font-weight:600;color:var(--acento);text-decoration:none;white-space:nowrap}a.volver:hover{background:rgba(56,94,148,.08)}
 .rapidas button{border-color:var(--acento);color:var(--acento);font-weight:600}.rapidas button:hover,.rapidas button:focus-visible{background:rgba(56,94,148,.08)}
 textarea{border-radius:12px;background:var(--panel)}
 #puerta form,#lista .caja,.sitio{border-radius:12px}
@@ -120,6 +121,7 @@ ${tw ? `  <a class="marca" href="/" aria-label="websites.timewins.ai">${RELOJ}<b
   <div class="info"><h1>Creador de sitios web</h1><p><span id="cliente"></span><span id="estado">Tu página web en una conversación</span></p></div>` : `  <div class="avatar" aria-hidden="true">A</div>
   <div><h1>${T}</h1><p><span id="cliente"></span><span id="estado">Tu página web en una conversación</span></p></div>`}
   <span class="quien" id="quien" hidden></span>
+  <a class="sec volver" id="volverLista" href="/negocios" hidden>Volver a la lista</a>
   <button class="sec" id="paginas" type="button" aria-haspopup="dialog">Mis páginas</button>
   ${botonSalir({ clase: 'salir', claseBoton: 'sec', oculto: true })}
 </header>
@@ -178,6 +180,8 @@ if (valido(usuario)) {
 // Solo aplica a conversaciones NUEVAS; las que ya existen siguen con la Ari con la que empezaron.
 let motor = '';
 try { const a = new URLSearchParams(location.search).get('ari'); if (a === '2') mem.set('ari_motor', 'ari2'); else if (a === '1') mem.del('ari_motor'); motor = mem.get('ari_motor') || ''; } catch {}
+// "Nuevo negocio" de la lista (22-dic-2026): /chat?nuevo=1 empieza una conversación nueva; al recargar sigue en la misma.
+try { if (new URLSearchParams(location.search).get('nuevo') === '1') { usuario = 'web-' + crypto.randomUUID(); mem.set('ari_usuario', usuario); recordar(usuario); history.replaceState(null, '', location.pathname); } } catch {}
 try { const q = new URLSearchParams(location.search).get('c'); if (valido(q)) { usuario = q; mem.set('ari_usuario', q); recordar(q); history.replaceState(null, '', location.pathname); } } catch {}
 let pendientes = [], ocupado = false, sondeo = null;
 
@@ -496,6 +500,9 @@ async function iniciar(){
     $('#cuentaQuien').textContent = 'Entraste como ' + (k.nombre || k.email || k.telefono || '');
     { const q = $('#quien'); q.textContent = k.email || k.telefono || k.nombre || ''; q.title = 'Entraste como ' + q.textContent; q.hidden = !q.textContent; }
     $('#miCuenta').href = cuenta.perfil; $('#salirF').hidden = false;
+    // El equipo tiene su lista en /negocios (22-dic-2026): "Volver a la lista" en vez de "Mis páginas". Lo demás de ese panel
+    // (su cuenta, operadores, liga de Facebook) queda al tocar su correo.
+    if (k.operador) { $('#paginas').hidden = true; $('#volverLista').hidden = false; const q = $('#quien'); q.setAttribute('role', 'button'); q.tabIndex = 0; q.style.cursor = 'pointer'; q.setAttribute('aria-label', 'Mi cuenta: ' + q.textContent); q.onclick = () => $('#paginas').onclick(); q.onkeydown = (e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); q.onclick(); } }; }
     $('#operadoresLiga').hidden = k.operador !== 'general';
     $('#ligaRedes').hidden = !k.operador;
     $('#ligaRedes').onclick = async (ev) => {

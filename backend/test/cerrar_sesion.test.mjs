@@ -112,6 +112,8 @@ test('cada pantalla con sesión trae el botón Cerrar sesión', async () => {
   assert.match(chat, /form="salirF"[^>]*>Cerrar sesión/, 'también dentro de Mis páginas');
   assert.doesNotMatch(chat, /salirLiga'\)\.href/, 'ya no hay liga GET para salir');
 
+  const { paginaNegocios } = await import('../src/prospectos/negocios_pagina.js');
+  assert.match(paginaNegocios({ items: [], cuenta: {} }), /action="\/salir"[^>]*data-salir[\s\S]*Cerrar sesión/, 'Negocios');
   const { paginaArranque } = await import('../src/prospectos/arranque.js');
   const cero = { enviadas: 0, abrieron: 0, respondieron: 0, eligieron: 0, liga_de_pago: 0, pagaron: 0 };
   const emb = { total: cero, a_mano: cero, hoy: cero, filas: [] };
@@ -122,7 +124,7 @@ test('cada pantalla con sesión trae el botón Cerrar sesión', async () => {
   const n = { folio: 'abc123', nombre: 'Negocio', opciones: [{ n: 1 }] };
   const equipo = E.paginaEditor(n, 1, {});
   assert.match(equipo, /action="\/salir"/);
-  assert.match(equipo, /form="salirF" class="b-salir">Cerrar sesión/);
+  assert.match(equipo, /form="salirF" class="b-salir[^"]*">Cerrar sesión/);
   const negocio = E.paginaEditor(n, 1, { negocio: true });
   assert.doesNotMatch(negocio, /Cerrar sesión|\/salir/, 'el editor del negocio no tiene sesión');
 });

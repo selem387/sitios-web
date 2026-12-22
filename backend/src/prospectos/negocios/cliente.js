@@ -1,0 +1,164 @@
+// Pantalla de "Negocios" en el navegador. Los datos vienen de negocios.js; aquí solo se pintan, se filtran y se piden las acciones.
+{
+const $ = (i) => document.getElementById(i), esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+const CFG = JSON.parse($('cfg').textContent);
+let items = CFG.items;
+const mem = { get(k) { try { return sessionStorage.getItem(k); } catch { return null; } }, set(k, v) { try { sessionStorage.setItem(k, v); } catch {} }, del(k) { try { sessionStorage.removeItem(k); } catch {} } };
+const E = {
+  preparacion: { n: 'En preparación', b: 'Ver avance', que: 'El sistema está armando sus propuestas. Solo entras si algo se atoró.', vac: 'Nada en preparación', sig: 'Los negocios nuevos aparecen aquí en cuanto el sistema empieza a armar sus propuestas.' },
+  revisar: { n: 'Por revisar', b: 'Editar propuestas', que: 'Mira las propuestas, quita las que no sirvan y aprueba el resto.', vac: 'No hay nada por revisar', sig: 'Lo que apruebes pasa a Por enviar.' },
+  listos: { n: 'Por enviar', b: 'Enviar Propuestas', que: 'Ya están aprobados. Antes de enviar ves el mensaje y a quién le llega.', vac: 'No hay nada por enviar', sig: 'Aprueba alguno en Por revisar y aparecerá aquí con su mensaje escrito.' },
+  enviados: { n: 'Enviados', b: 'Dar seguimiento', que: 'Ya se les escribió y no han contestado. Si contestan, pasan solos a Interesados.', vac: 'Nadie pendiente de contestar', sig: 'Envía alguno de Por enviar.' },
+  interesados: { n: 'Interesados', b: 'Dar seguimiento', que: 'Contestaron, eligieron una propuesta o ya tienen su liga de pago. Cuando se suscriben, pasan solos a Clientes.', vac: 'Todavía no hay interesados', sig: 'En cuanto un negocio conteste, aparecerá aquí.' },
+  clientes: { n: 'Clientes', b: 'Ver cliente', que: 'Tienen su página en línea y su suscripción de publicaciones.', vac: 'Todavía no hay clientes', sig: 'Un interesado pasa aquí cuando activa su suscripción.' },
+  bajas: { n: 'Bajas', b: '', que: 'Pidieron no recibir mensajes. No se les vuelve a escribir.', vac: 'No hay bajas', sig: '' },
+};
+const ET = Object.keys(E).slice(0, 6), SOL = ET.slice(1), HS = { revisar: 'por-revisar', listos: 'por-enviar', preparacion: 'en-preparacion' };
+const GI = CFG.giros;
+let S = { tab: 'revisar', q: '', giro: '', op: '' }, abierto = null, reloj = 0, des = null;
+try { const g = JSON.parse(mem.get('neg_estado') || 'null'); if (g && E[g.tab]) S = { ...S, ...g }; } catch {}
+const guarda = () => mem.set('neg_estado', JSON.stringify(S));
+
+const sin = (s) => String(s).normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
+const pasa = (b) => (!S.q || sin(b.n).includes(sin(S.q.trim()))) && (!S.giro || b.g === S.giro) && (!S.op || b.o === S.op);
+const de = (e) => items.filter((b) => b.e === e && pasa(b)); // ya vienen ordenados: lo más atrasado primero
+const boton = (b) => (b.fase === 'nada' ? 'Generar más' : b.fase === 'chat' ? (b.chat ? 'Seguir en el chat' : '') : b.fila ? 'Ver mensaje' : E[b.e].b);
+const editorDe = (b, i) => '/editor/' + b.f + '/' + (i || b.p1 || 1);
+const vista = (b) => CFG.negocio + '/p/' + b.f + '?eq=1&de=negocios';
+const mini = (b, i) => `<span class="mini">${i ? `<img alt="" loading="lazy" data-mini="/negocios/mini/${b.f}/${i}" src="/negocios/mini/${b.f}/${i}">` : ''}</span>`;
+const accion = (b) => {
+  const t = boton(b), al = `aria-label="${esc(t)}: ${esc(b.n)}"`;
+  if (!t) return '';
+  // Del chat: el primer toque le da su folio y abre el editor (POST, porque lo da de alta).
+  if (b.e === 'revisar' && b.chat !== undefined) return `<form method="post" action="/negocios/${b.f}/editar"><button class="b2" type="submit" ${al}>${t}</button></form>`;
+  if (b.fase === 'chat') return b.chat ? `<a class="b2" href="${b.chat}" aria-label="Seguir en el chat: ${esc(b.n)}">Seguir en el chat</a>` : '';
+  if (b.e === 'revisar') return `<a class="b2" href="${editorDe(b)}" ${al}>${t}</a>`;
+  return `<button class="${b.e === 'listos' ? 'b1' : 'b2'}" type="button" data-abre="${b.f}" ${al}>${t}</button>`;
+};
+const quienEs = (b) => esc([GI[b.g], b.o].filter(Boolean).join(' · '));
+const fila = (b) => `<li>${mini(b, b.p1)}<div><h3>${esc(b.n)}</h3><small>${quienEs(b)}</small></div><div class="estado">${esc(b.s)}${b.tarde ? `<span class="tarde">${esc(b.tarde)}</span>` : ''}</div><div class="acc">${b.e === 'listos' ? `<a class="b2" href="${vista(b)}" aria-label="Vista del negocio: ${esc(b.n)}">Vista del negocio</a>` : ''}${accion(b)}</div></li>`;
+
+function minis(raiz) {
+  for (const im of raiz.querySelectorAll('img[data-mini]')) {
+    im.onload = () => im.classList.add('ya');
+    if (im.complete && im.naturalWidth) im.classList.add('ya');
+    // Si todavía no está hecha, se vuelve a pedir un rato después (el servidor la deja encargada).
+    im.onerror = () => { const k = (Number(im.dataset.k) || 0) + 1; im.dataset.k = k; if (k <= 12) setTimeout(() => { if (im.isConnected) im.src = im.dataset.mini + '?v=' + k; }, 15000); };
+  }
+}
+function pinta() {
+  const sol = (e, c = '') => `<button type="button" ${c} data-tab="${e}" aria-current="${S.tab === e}">${E[e].n}${E[e].n.startsWith('Por ') ? '&nbsp;' : ' '}(${de(e).length})</button>`;
+  $('tabs').innerHTML = SOL.map((e) => sol(e)).join(''); $('aparte').innerHTML = ['preparacion', 'bajas'].map((e) => sol(e, 'class="enlace"')).join('');
+  $('queT').hidden = SOL.includes(S.tab); $('queT').textContent = E[S.tab].n;
+  $('que').textContent = E[S.tab].que;
+  const l = de(S.tab);
+  let h;
+  if (!l.length) {
+    const otras = [...ET, 'bajas'].filter((e) => e !== S.tab && de(e).length), f = S.q || S.giro || S.op, ira = (e) => `<button class="b1" type="button" data-tab="${e}">Ir a ${E[e].n}</button>`;
+    h = f ? `<div class="vacio"><h2>Ninguno en ${E[S.tab].n} con esa búsqueda</h2>${otras.length ? `<p>Sí hay en otra etapa:</p>${otras.map((e) => `<button class="b2" type="button" data-tab="${e}">${E[e].n} (${de(e).length})</button>`).join('')}` : '<p>Tampoco en las otras etapas.</p>'}<button class="enlace" type="button" data-limpia>Quitar búsqueda y filtros</button></div>`
+      : `<div class="vacio"><h2>${E[S.tab].vac}</h2><p>${E[S.tab].sig}</p>${S.tab === 'listos' && de('revisar').length ? ira('revisar') : ['revisar', 'enviados'].includes(S.tab) && de('listos').length ? ira('listos') : ''}</div>`;
+  } else h = `<ul class="lista${S.tab === 'listos' ? ' dos' : ''}">${l.map(fila).join('')}</ul>`;
+  $('list').innerHTML = h; minis($('list'));
+  const s = l[0] && boton(l[0]) ? l[0] : null; $('sig').hidden = !s;
+  if (s) { $('sigB').textContent = boton(s) + ': ' + s.n; $('sigB').dataset.sig = s.f; }
+  guarda();
+}
+function ir(e) {
+  S.tab = e; pinta(); try { history.replaceState(null, '', '#' + (HS[e] || e)); } catch {}
+  const t = $('tabs').querySelector('[aria-current=true]'); if (t) { const w = $('tabs'); w.scrollLeft += t.getBoundingClientRect().left - w.getBoundingClientRect().left - 16; }
+}
+
+/* ---------------- Ficha ---------------- */
+const para = (b) => `<div><h3>A quién le llega</h3><dl class="quien"><dt>Negocio</dt><dd>${esc(b.n)}</dd><dt>WhatsApp</dt><dd>${esc(b.cel || 'No tiene')}</dd><dt>Sale desde</dt><dd>WhatsApp de Intiviso (${esc(CFG.intiviso)})</dd></dl></div>`;
+const carta = (t, m) => `<div><h3>${t}</h3><div class="msg">${esc(m)}</div></div>`;
+const props = (b) => `<div><h3>Propuestas que verá</h3><div class="props">${b.props.map(([i, nom]) => `<div class="prop"><a class="abre" href="${editorDe(b, i)}" aria-label="Abrir la propuesta ${i} en el editor">${mini(b, i)}</a><b>Propuesta ${i}${nom ? ' · ' + esc(nom) : ''}</b><div class="fila"><a class="enlace" href="${editorDe(b, i)}">Editar</a></div></div>`).join('')}</div></div>`;
+// Abre WhatsApp en otra pestaña con el texto escrito: el servidor lo anota y no manda nada.
+const waForm = (b, a, t, dentro = '') => `<form method="post" action="/negocios/${b.f}/${a}" target="_blank" data-wa="${a}">${dentro}<button class="b1" type="submit"${b.cel ? '' : ' disabled'}>${t}</button></form>`;
+const AVISO = '<p>Se abre WhatsApp con el mensaje escrito. Mándalo desde ahí.</p>';
+function ficha() {
+  const b = items.find((x) => x.f === abierto); if (!b) return $('d').close();
+  let c = '', p = '';
+  const pr = (a, t) => `<button class="b1" type="button" data-hace="${a}">${t}</button>`;
+  if (b.e === 'preparacion') {
+    if (b.fase === 'nada') { c = `<div class="nota"><b>${esc(b.s)}.</b>El negocio sigue aquí: lo que sigue es generar más.</div>`; p = pr('generar', 'Generar más propuestas'); }
+    else { c = `<div class="nota"><b>${esc(b.s)}.</b>Cuando termine, pasa solo a Por revisar. No tienes que hacer nada.</div>`; p = '<button class="b2" type="button" data-cierra>Cerrar</button>'; }
+  }
+  if (b.e === 'listos') {
+    const k = b.com;
+    c = (k?.estado === 'por_comentar' ? `<div class="nota"><b>Primero, comenta en su ${k.red}.</b>Así el mensaje no les llega en frío.${k.liga ? `<a href="${esc(k.liga)}" target="_blank" rel="noopener">Abrir la publicación</a>` : ''}${k.texto ? `<span>Comentario sugerido: <q>${esc(k.texto)}</q></span>` : ''}<span>Con "Ya comenté", su WhatsApp sale solo mañana entre 10 y 12.</span><div class="par"><button class="b2" type="button" data-hace="ya-comente">Ya comenté</button></div></div>` : '')
+      + (k?.estado === 'comentado' || b.fila ? `<div class="nota"><b>${esc(b.s)}.</b>No hace falta mandarlo a mano.</div>` : '')
+      + para(b) + carta('Lo que va a leer', b.texto) + props(b);
+    p = `<a class="b2" href="${vista(b)}">Vista del negocio</a>` + (k?.estado === 'comentado' || b.fila ? '' : waForm(b, 'enviar', 'Enviar Propuestas') + AVISO) + '<button class="enlace" type="button" data-hace="quitar-aprobacion">Regresar a Por revisar</button>';
+  }
+  if (b.e === 'enviados' && b.sinWa) { c = `<div class="nota"><b>${esc(b.s)}.</b>Para darle seguimiento, copia este mensaje y mándaselo por sus redes.${b.redes.length ? `<div class="par">${b.redes.map(([t, l]) => `<a class="b2" href="${esc(l)}" target="_blank" rel="noopener">Abrir su ${t}</a>`).join('')}</div>` : ''}</div>` + carta('Seguimiento', b.texto); p = '<button class="b1" type="button" data-copia>Copiar mensaje</button><button class="b2" type="button" data-hace="contesto">Ya me contestó</button>'; }
+  else if (b.e === 'enviados') { c = `<div class="nota"><b>${esc(b.s)}</b>${b.d ? `Se le escribió hace ${b.d} día${b.d > 1 ? 's' : ''}.` : 'Se le escribió hoy.'}</div>` + para(b) + carta('Seguimiento que va a leer', b.texto); p = waForm(b, 'seguir', 'Enviar seguimiento') + AVISO + '<button class="b2" type="button" data-hace="contesto">Ya me contestó por otro lado</button>' + (b.mano ? '<button class="enlace" type="button" data-hace="deshacer">No lo mandé, regresarlo a Por enviar</button>' : ''); }
+  if (b.e === 'interesados') { c = `<div class="nota"><b>${esc(b.s)}</b></div><div><h3>Su último mensaje</h3><div class="msg el">${esc(b.m || 'Contestó por otro medio.')}</div></div><div><h3>Tu respuesta</h3><textarea id="resp" name="texto" form="fr" required maxlength="3000" aria-label="Tu respuesta" placeholder="Escribe tu respuesta"></textarea></div>` + para(b); p = waForm(b, 'responder', 'Enviar respuesta').replace('<form ', '<form id="fr" ') + AVISO; }
+  if (b.e === 'clientes') {
+    c = (b.mal ? `<div class="nota"><b>${esc(b.mal)}.</b>Si no se cubre, su página se pone en pausa.</div>` : '') + `<div>${mini(b, b.p1)}</div><dl class="quien"><dt>Dominio</dt><dd>${esc(b.dom || 'Sin dominio todavía')}</dd>${b.plan ? `<dt>Plan</dt><dd>${esc(b.plan)}</dd>` : ''}<dt>Estado</dt><dd>${esc(b.s)}</dd></dl>` + (b.mal && b.texto ? carta('Aviso que va a leer', b.texto) : '');
+    p = (b.mal && b.texto ? waForm(b, 'cobro', 'Enviar aviso de cobro') + AVISO : '') + (b.dom || b.pag ? `<a class="${b.mal ? 'b2' : 'b1'}" href="${esc(b.pag || 'https://' + b.dom)}" target="_blank" rel="noopener">Abrir su página</a>${b.chat ? `<a class="b2" href="${b.chat}">Abrir su chat</a>` : ''}` : b.p1 ? `<a class="b2" href="${editorDe(b)}">Abrir en el editor</a>` : '');
+  }
+  $('d').innerHTML = `<div class="dt"><div><span class="et">${E[b.e].n}</span><h2 id="dn">${esc(b.n)}</h2><span class="sm">${quienEs(b)}</span>${b.tarde ? `<span class="tarde">${esc(b.tarde)}</span>` : ''}</div><button class="x" type="button" data-cierra aria-label="Cerrar">✕</button></div><div class="dc">${c}</div><div class="dp">${p}</div>`;
+  minis($('d'));
+  if (!$('d').open) $('d').showModal();
+}
+function abre(f) { const b = items.find((x) => x.f === f); if (!b) return; if (b.fase === 'chat') { location.href = b.chat; return; } if (b.e === 'revisar') { const fo = $('list').querySelector(`form[action="/negocios/${b.f}/editar"]`); if (fo) fo.requestSubmit(); else location.href = editorDe(b); return; } abierto = f; ficha(); }
+
+/* ---------------- Avisos y acciones ---------------- */
+function toast(t, deshacer = null, seg = 8) { des = deshacer; $('toast').firstElementChild.textContent = t; $('toast').querySelector('button').hidden = !deshacer; $('toast').hidden = false; clearTimeout(reloj); reloj = setTimeout(() => { $('toast').hidden = true; des = null; }, seg * 1000); }
+let pidiendo = false;
+async function refresca() {
+  if (pidiendo) return; pidiendo = true;
+  try {
+    const r = await fetch('/negocios/datos', { cache: 'no-store', redirect: 'manual' });
+    if (r.type === 'opaqueredirect' || r.status === 401 || r.status === 403) { location.reload(); return; }
+    if (!r.ok) return;
+    const n = (await r.json()).items;
+    if (JSON.stringify(n) === JSON.stringify(items)) return;
+    items = n; campos();
+    // Con la ficha abierta o escribiendo una respuesta no se repinta la ficha: se perdería lo escrito.
+    pinta();
+  } catch {} finally { pidiendo = false; }
+}
+async function hace(f, a, { callado = false } = {}) {
+  try {
+    const r = await fetch('/negocios/' + f + '/' + a, { method: 'POST' }), d = await r.json();
+    $('d').close(); await refresca();
+    if (!callado || !d.ok) toast(d.ok ? d.mensaje : d.motivo, d.ok && a === 'quitar-aprobacion' ? { f, a: 'aprobar' } : null);
+    return d.ok;
+  } catch { toast('No se pudo. Revisa tu conexión e intenta otra vez.'); return false; }
+}
+document.addEventListener('click', (ev) => {
+  const t = ev.target.closest('button'); if (!t) return; const x = t.dataset;
+  if (x.tab) return ir(x.tab); if (x.abre) return abre(x.abre); if (x.sig) return abre(x.sig);
+  if ('limpia' in x) { S.q = S.giro = S.op = ''; campos(); return pinta(); }
+  if ('cierra' in x) return $('d').close();
+  if ('copia' in x) { const b = items.find((y) => y.f === abierto); navigator.clipboard.writeText(b.texto).then(() => { t.textContent = 'Copiado'; }, () => toast('No se pudo copiar. Selecciónalo y cópialo a mano.')); return; }
+  if (x.hace) { t.disabled = true; return hace(abierto, x.hace); }
+});
+document.addEventListener('submit', (ev) => {
+  const a = ev.target.dataset.wa; if (!a) return;
+  const b = items.find((y) => y.f === abierto), dicho = { enviar: `Se abrió WhatsApp con el mensaje para ${b.n}. Ya está en Enviados.`, seguir: `Se abrió WhatsApp con el seguimiento para ${b.n}.`, responder: `Se abrió WhatsApp con tu respuesta para ${b.n}.`, cobro: `Se abrió WhatsApp con el aviso para ${b.n}.` }[a];
+  // Se cierra después de que el navegador tomó el formulario.
+  setTimeout(() => { $('d').close(); toast(dicho, a === 'enviar' ? { f: b.f, a: 'deshacer' } : null, 12); setTimeout(refresca, 1200); }, 60);
+});
+$('toast').querySelector('button').onclick = () => { const x = des; $('toast').hidden = true; if (x) hace(x.f, x.a); };
+$('d').addEventListener('click', (e) => { if (e.target === $('d')) $('d').close(); });
+$('q').oninput = (e) => { S.q = e.target.value; pinta(); }; $('giro').onchange = (e) => { S.giro = e.target.value; pinta(); }; $('op').onchange = (e) => { S.op = e.target.value; pinta(); };
+const campos = () => {
+  const ops = [...new Set(items.map((b) => b.o).filter(Boolean))].sort((a, b) => a.localeCompare(b, 'es')), gs = Object.keys(GI).filter((g) => items.some((b) => b.g === g));
+  if (S.op && !ops.includes(S.op)) S.op = ''; if (S.giro && !gs.includes(S.giro)) S.giro = '';
+  $('giro').innerHTML = '<option value="">Giro</option>' + gs.map((k) => `<option value="${k}">${GI[k]}</option>`).join('');
+  $('op').innerHTML = '<option value="">Operadora</option>' + ops.map((o) => `<option>${esc(o)}</option>`).join('');
+  $('q').value = S.q; $('giro').value = S.giro; $('op').value = S.op;
+};
+const delHash = () => { const h = location.hash.slice(1), k = Object.keys(HS).find((x) => HS[x] === h); return k || (Object.hasOwn(E, h) ? h : null); };
+const primera = () => ['revisar', 'listos', 'interesados', 'enviados'].find((e) => items.some((b) => b.e === e)) || 'preparacion';
+addEventListener('hashchange', () => { const h = delHash(); if (h && h !== S.tab) ir(h); });
+// Al volver del editor, de WhatsApp o de otra pestaña, la lista se pone al día sola.
+document.addEventListener('visibilitychange', () => { if (!document.hidden) refresca(); });
+addEventListener('pageshow', (e) => { if (e.persisted) refresca(); });
+setInterval(() => { if (!document.hidden && !$('d').open) refresca(); }, 60000);
+const h0 = delHash(); if (h0) S.tab = h0; else if (!mem.get('neg_estado')) S.tab = primera();
+campos(); ir(S.tab);
+const av = mem.get('neg_aviso'); if (av) { mem.del('neg_aviso'); try { const x = JSON.parse(av); toast(x.t, x.d || null); } catch {} }
+}

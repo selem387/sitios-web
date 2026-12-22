@@ -23,7 +23,7 @@ export async function migrarArranque() {
   if (listo) return;
   await pdb.migrar();
   await pdb.q(`CREATE TABLE IF NOT EXISTS prospeccion.ajustes (clave text PRIMARY KEY, valor jsonb NOT NULL, actualizado timestamptz NOT NULL DEFAULT now())`);
-  for (const col of ['oferta_hasta timestamptz', 'pago_estado text', 'operadora text', 'wa_texto text', 'revision_estado text', 'revision_auto text', 'ocultas jsonb', 'revision_correo timestamptz', 'regenerado_en timestamptz']) {
+  for (const col of ['oferta_hasta timestamptz', 'pago_estado text', 'operadora text', 'wa_texto text', 'revision_estado text', 'revision_auto text', 'ocultas jsonb', 'revision_correo timestamptz', 'regenerado_en timestamptz', 'propuestas_aprobadas_en timestamptz', 'propuestas_aprobadas_por text']) {
     await pdb.q(`ALTER TABLE prospeccion.negocios ADD COLUMN IF NOT EXISTS ${col}`);
   }
   await pdb.q(`CREATE TABLE IF NOT EXISTS prospeccion.wa_mensajes (id serial PRIMARY KEY, negocio_id int NOT NULL, de text NOT NULL, texto text,
@@ -89,7 +89,8 @@ export const SQL_REVISION_APROBADA = `EXISTS (SELECT 1 FROM (SELECT r.veredicto,
       WHERE u.veredicto = 'aprobada' AND coalesce(u.buenas, 0) >= ${MINIMO_OPCIONES} AND u.creado >= $1
         AND (n.regenerado_en IS NULL OR u.creado >= n.regenerado_en))`;
 
-export async function mejores(limite = 30) {
+/** soloAprobadas (22-dic-2026, Sebastián): "al listado de por enviar solamente están los que pasaron por el botón aprobar propuestas". */
+export async function mejores(limite = 30, { soloAprobadas = false } = {}) {
   await migrarArranque();
   const { REVISION_VALIDA_DESDE, migrarAuto } = await import('./revision_auto.js');
   await migrarAuto();
@@ -99,6 +100,7 @@ export async function mejores(limite = 30) {
       AND ${SQL_REVISION_APROBADA}
       AND coalesce(nullif(n.celular,''), nullif(n.telefono,'')) IS NOT NULL
       AND coalesce(n.pago_estado,'') = ''
+      ${soloAprobadas ? "AND n.propuestas_aprobadas_en IS NOT NULL AND (n.regenerado_en IS NULL OR n.propuestas_aprobadas_en >= n.regenerado_en)" : ''}
       AND NOT EXISTS (SELECT 1 FROM prospeccion.envios v WHERE v.negocio_id = n.id AND v.canal = 'whatsapp')
       AND NOT EXISTS (SELECT 1 FROM prospeccion.clics k WHERE k.negocio_id = n.id AND k.tipo IN ('elige','elige_cambios','whatsapp','baja'))
     ORDER BY n.resenas DESC NULLS LAST LIMIT 1500`, [REVISION_VALIDA_DESDE])).rows;
@@ -144,16 +146,17 @@ export async function ocultasConRevision(n, { vigente } = {}) {
 }
 
 /** Registra que se le escribió a mano (no manda nada). Arranca el plazo del precio de hoy, igual que Ari. */
-export async function marcarEnviado(n, { quien, correo, ahora = new Date() }) {
+export async function marcarEnviado(n, { quien, correo, ahora = new Date(), texto: textoDado = null, comoEstan = false }) {
   await migrarArranque();
   const cel = celular(n);
   if (!cel) throw new Error('sin celular');
-  const texto = mensajeManual(n, { quien, ahora });
+  const texto = textoDado || mensajeManual(n, { quien, ahora });
   const r = await pdb.q(`INSERT INTO prospeccion.envios (negocio_id, canal, paso, destino, estado, detalle) VALUES ($1,'whatsapp',0,$2,'manual',$3)
     ON CONFLICT (negocio_id, canal, paso) DO NOTHING RETURNING id`, [n.id, cel, JSON.stringify({ texto, manual: true, por: correo || null, firma: quien })]);
   if (!r.rows.length) return { nuevo: false, texto, cel };
   const { CORREO_OPERADORA } = await import('./operadora.js');
-  const oc = await ocultasConRevision(n);
+  // comoEstan: el equipo ya las aprobó una por una (página Negocios); se quedan a la vista las que dejó.
+  const oc = comoEstan ? null : await ocultasConRevision(n);
   await pdb.actualizar(n.id, {
     ...(oc ? { ocultas: oc } : {}),
     ...(n.operadora ? {} : { operadora: CORREO_OPERADORA() }),
@@ -238,7 +241,7 @@ export async function pasadaTandas({ ahora = new Date() } = {}) {
   if (cupo <= 0) return { esperando: 'tope del día' };
   const { textoWhatsApp, nombreOperadora, CORREO_OPERADORA, ligaWhatsApp } = await import('./operadora.js');
   const correo = CORREO_OPERADORA(), operadora = nombreOperadora(correo);
-  const ns = await mejores(cupo);
+  const ns = await mejores(cupo, { soloAprobadas: true });
   const tanda = ahora.toISOString();
   for (const n of ns) {
     // Una sola liga al negocio: su editor, abierto en la primera que ve (Sebastián, 17-dic-2026).
