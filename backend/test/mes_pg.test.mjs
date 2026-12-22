@@ -1,0 +1,73 @@
+// El mes de un negocio de punta a punta con Postgres (PRUEBAS_PG_URL): encargar → guiones → videos → revisión → calendario.
+// La IA, el publicador y ffmpeg están simulados; aquí se prueba que nada se repita, que lo que falla cambie de formato y que
+// un corte a medias siga donde iba.
+import test from 'node:test';
+import assert from 'node:assert/strict';
+
+const PG = process.env.PRUEBAS_PG_URL;
+test('Mes de publicaciones', { skip: !PG && 'sin PRUEBAS_PG_URL' }, async (t) => {
+  const base = await (await import('./ayuda/pg.mjs')).basePropia('mes');
+  process.env.DATABASE_URL = base.url; process.env.PROSPECCION_DATABASE_URL = base.url; process.env.ENTREVISTA_DB = `${base.db}_entrevista`;
+  const pg = (await import('pg')).default, pool = new pg.Pool({ connectionString: base.url, max: 2 }), q = (s, p = []) => pool.query(s, p);
+  await q(`CREATE SCHEMA prospeccion`);
+  await q(`CREATE TABLE prospeccion.negocios (id serial PRIMARY KEY, place_id text NOT NULL UNIQUE, folio text NOT NULL UNIQUE, giro text NOT NULL, zona text NOT NULL, nombre text NOT NULL,
+    tipo text, direccion text, telefono text, celular text, correo text, maps_url text, rating numeric, resenas int NOT NULL DEFAULT 0, redes jsonb, estado text NOT NULL DEFAULT 'nuevo', creado timestamptz NOT NULL DEFAULT now(), actualizado timestamptz NOT NULL DEFAULT now())`);
+  await (await import('../src/entrevista/db.js')).migrar();
+  await (await import('../src/prospectos/negocios.js')).migrarNegocios();
+  const G = await import('../src/mes/generar.js'), I = await import('../src/mes/index.js'), C = await import('../src/calendario/index.js');
+  t.after(async () => { await pool.end(); setTimeout(() => process.exit(), 300).unref(); });
+  await q(`INSERT INTO prospeccion.negocios (place_id, folio, giro, zona, nombre, token) VALUES ('p1','aaaa11','restaurante','z','Burger Sol','tok1'), ('p2','bbbb11','restaurante','z','Fonda','tok2')`);
+
+  const llamadas = { escribir: 0, catalogar: 0, piezas: [] };
+  let caido = false, falla = () => false;
+  const fotos = Array.from({ length: 8 }, (_, i) => ({ id: String(i + 1), url: `https://x.mx/${i + 1}.jpg`, que: `foto ${i + 1}`, nombre: '' }));
+  const deps = {
+    materialDe: async (n) => ({ folio: n.folio, nombre: n.nombre, giro: 'hamburguesas', direccion: { ciudad: 'Mérida' }, whatsapp: '9991234567', redes: {}, logo: null, fotos: [...fotos], productos: [], resenas: [], preguntas: [], publicaciones: [] }),
+    catalogar: async (m) => { llamadas.catalogar++; return m.fotos; }, colores: async () => ['#1b2452', '#ffcc33'],
+    escribir: async (m, { cuantas, previas }) => { llamadas.escribir++; return { publicaciones: Array.from({ length: cuantas }, (_, i) => { const k = previas.length + i; return { angulo: ['producto', 'antojo', 'pregunta'][k % 3], tema: `t${k}`, fuente: { cita: 'x' }, texto: `Texto de la publicación ${k + 1}`,
+      escenas: [0, 1, 2, 3].map((j) => ({ foto: String(((k + j) % 8) + 1), pantalla: `P${k}${j}`, voz: 'uno dos tres' })), cta: { titulo: 'Ven', accion: 'Escríbenos', voz: 'Escríbenos ya.' } }; }) }; },
+    pieza: async (n, ref, p) => { if (caido) throw Object.assign(new Error('publicador 404: no existe'), { status: 404 }); llamadas.piezas.push(ref); return { url: `https://pub.mx/media/${ref}.mp4`, duracion: 14 }; },
+    bajar: async () => {}, revisarVideo: async () => ({ ok: true, motivos: [], cuadros: ['/tmp/a.jpg', '/tmp/b.jpg'], duracion: 14.2 }),
+    mirar: async (p) => (falla(p) ? { ok: false, motivos: ['letras cortadas'] } : { ok: true, motivos: [] }), guardarImagen: async () => 'https://x.mx/portada.jpg',
+  };
+  const fila = async (id) => (await q('SELECT * FROM prospeccion.meses WHERE id=$1', [id])).rows[0];
+  let id;
+
+  await t.test('encargar dos veces es el mismo encargo', async () => {
+    const a = await G.encargar(1, { mes: '2027-01' }), b = await G.encargar(1, { mes: '2027-01' });
+    assert.equal(a.id, b.id); id = a.id; assert.equal(a.estado, 'pendiente');
+  });
+  await t.test('con el publicador caído escribe los guiones, se queda en pausa y no gasta intentos', async () => {
+    caido = true;
+    const r = await I.pasada({ deps });
+    assert.match(r.pausa, /404/);
+    const f = await fila(id);
+    assert.equal(f.publicaciones.length, 30); assert.equal(f.estado, 'videos'); assert.equal(f.intentos, 0); assert.equal(f.calendario, null);
+    assert.ok(f.publicaciones.every((p) => p.estado === 'pendiente' && !p.intentos && !(p.sin || []).length));
+  });
+  await t.test('al volver sigue donde iba: no reescribe, cambia de formato lo que no pasa y arma el calendario', async () => {
+    caido = false; falla = (p) => p.n === 3 && p.intentos === 1;
+    const r = await I.pasada({ deps });
+    assert.equal(r.estado, 'listo');
+    assert.deepEqual([llamadas.escribir, llamadas.catalogar], [1, 1]);
+    const f = await fila(id), tres = f.publicaciones[2];
+    assert.equal(tres.intentos, 2); assert.equal(tres.estado, 'lista'); assert.ok(!tres.sin.includes(tres.formato), 'salió con otro formato');
+    assert.equal(llamadas.piezas.length, 31); assert.equal(new Set(llamadas.piezas).size, 31, 'ninguna pieza se pidió dos veces');
+    const c = await C.leer(f.calendario);
+    assert.equal(c.publicaciones.length, 30); assert.equal(c.mes, '2027-01'); assert.equal(c.negocio, 'Burger Sol'); assert.ok(c.publicaciones.every((p) => p.video && p.imagen && p.texto));
+    assert.equal(c.abierto, null, 'nadie lo ha abierto'); assert.equal(f.enviado_en, null, 'no se le mandó a nadie');
+  });
+  await t.test('ya listo no se vuelve a hacer; sin fotos suficientes lo dice y no inventa', async () => {
+    assert.deepEqual(await I.pasada({ deps }), { nada: true });
+    const b = await G.encargar(2, { mes: '2027-01' });
+    const r = await I.pasada({ deps: { ...deps, catalogar: async (m) => m.fotos.slice(0, 2) } });
+    assert.equal(r.estado, 'error'); assert.match((await fila(b.id)).error, /2 fotos/);
+    assert.deepEqual(await I.pasada({ deps }), { nada: true }, 'no insiste enseguida');
+  });
+  await t.test('el mes que se prepara es el que sigue, con hora de Mérida', () => {
+    assert.equal(G.mesSiguiente(new Date('2026-12-22T18:00:00Z')), '2027-01');
+    assert.equal(G.mesSiguiente(new Date('2027-01-31T23:00:00Z')), '2027-02');
+    assert.equal(G.mesSiguiente(new Date('2027-02-01T03:00:00Z')), '2027-02', 'en Mérida todavía es 31 de enero');
+    assert.equal(G.diasDe('2027-02'), 28);
+  });
+});

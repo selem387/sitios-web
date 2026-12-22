@@ -23,3 +23,18 @@ test('sin entrevista ni redes no truena y no inventa nada', async () => {
   const m = await materialDe({ folio: 'abcdef', nombre: 'Fonda', redes: null });
   assert.deepEqual([m.productos, m.fotos, m.publicaciones, m.resenas, m.logo], [[], [], [], [], null]);
 });
+
+test('la fecha del día en que se leyeron sus redes no cuenta como fecha de la publicación', () => {
+  const p = publicacionesDe({ redes_datos: { en: '2026-12-21T10:00:00Z', blog: [{ texto: 'Mañana Día del padre inauguramos la terraza', publicada: '2026-12-21T09:59:00Z' }, { texto: 'Noche de tacos con todos ustedes', publicada: '2026-11-01' }] } });
+  assert.deepEqual(p.map((x) => x.fecha), ['2026-11-01', null]);
+});
+
+test('redes sin comprobar o de otro negocio no aportan logo, biografía, fotos ni publicaciones; y si dos horarios chocan no se usa ninguno', async () => {
+  const e = { obtener: async () => ({ id: 1, brief: { contacto: { horarios: 'lunes: 14:00–22:00' } } }), assetsDe: async () => [a(1), a(2, { origen: 'redes' }), { id: 3, tipo: 'logo', url: 'https://x.mx/l.png', origen: 'redes' }] };
+  const n = { folio: 'zzzzzz', nombre: 'Sushi', entrevista_id: 1, redes: { instagram: { bio: 'Otra sucursal', usuario: 'otro', ultimas: [{ caption: 'Una publicación de alguien más' }] } } };
+  const m = await materialDe({ ...n, redes_estado: 'sin_datos' }, e);
+  assert.deepEqual([m.logo, m.bio, m.fotos.length, m.publicaciones.length, m.redes.instagram], [null, '', 1, 0, null]);
+  assert.equal(m.horarios, 'lunes: 14:00–22:00');
+  const s = await materialDe({ ...n, redes_estado: 'listo', redes: { instagram: { bio: 'De jueves a martes (2PM a 10PM)' } } }, e);
+  assert.deepEqual([s.horarios, s.fotos.length, s.logo], ['', 2, 'https://x.mx/l.png']);
+});

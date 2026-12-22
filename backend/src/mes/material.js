@@ -5,6 +5,8 @@ import * as edb from '../entrevista/db.js';
 
 const limpio = (s, max = 600) => String(s ?? '').replace(/\s+/g, ' ').trim().slice(0, max);
 const DIA = 86400e3;
+/** Negocios cuyas redes guardadas son de otro. */
+const AJENAS = new Set(['zewrfc']);
 
 /** Fotos que sirven: las que el negocio usa en su página, sin logos, capturas, volantes ni repetidas. */
 export function fotosUtiles(assets) {
@@ -24,15 +26,20 @@ export function fotosUtiles(assets) {
   return out;
 }
 
-/** Publicaciones de sus redes, con fecha: de ahí salen promociones y eventos (y se sabe si ya pasaron). */
+/**
+ * Publicaciones de sus redes, con fecha: de ahí salen promociones y eventos (y se sabe si ya pasaron). Facebook casi nunca
+ * trae la fecha y entonces quedó guardada la del día en que se leyó: esa no cuenta como fecha (22-dic-2026: "Mañana Día del
+ * padre" salía fechado en diciembre).
+ */
 export function publicacionesDe(n) {
-  const out = [], vistos = new Set();
+  const out = [], vistos = new Set(), leido = [n?.redes_en, n?.redes_datos?.en].filter(Boolean).map((x) => +new Date(x));
+  const dudosa = (f) => leido.some((x) => Math.abs(x - f) < 1.5 * DIA);
   const poner = (texto, fecha, liga, red) => {
     const t = limpio(texto, 900), k = t.toLowerCase().replace(/[^a-z0-9ñáéíóú]/g, '').slice(0, 70);
     if (t.length < 15 || vistos.has(k)) return;
     vistos.add(k);
     const f = fecha ? new Date(typeof fecha === 'number' && fecha < 1e12 ? fecha * 1000 : fecha) : null;
-    out.push({ texto: t, fecha: f && !Number.isNaN(+f) ? f.toISOString().slice(0, 10) : null, liga: liga || null, red });
+    out.push({ texto: t, fecha: f && !Number.isNaN(+f) && !dudosa(+f) ? f.toISOString().slice(0, 10) : null, liga: liga || null, red });
   };
   for (const red of ['instagram', 'facebook']) {
     const r = n?.redes?.[red];
@@ -51,7 +58,13 @@ export async function materialDe(n, deps = {}) {
   const e = n.entrevista_id ? await obtener(n.entrevista_id) : null;
   const b = e?.brief || {}, assets = e ? await assetsDe(e.id) : [];
   const ig = n.redes?.instagram && typeof n.redes.instagram === 'object' ? n.redes.instagram : {}, fb = n.redes?.facebook && typeof n.redes.facebook === 'object' ? n.redes.facebook : {};
-  const logo = n.logo_url || assets.find((a) => a.usar !== false && (a.tipo === 'logo' || a.analisis?.tipo === 'logo'))?.url || null;
+  // Sus redes solo cuentan si se comprobó que son suyas (redes_enriquecer: 'listo'). Sushi BaRa (22-dic-2026): la página que se
+  // le encontró es de otro restaurante, con otra dirección y otro logo.
+  const confia = n.redes_estado === 'listo' && !AJENAS.has(n.folio);
+  const logo = AJENAS.has(n.folio) ? null : n.logo_url || assets.find((a) => a.usar !== false && (confia || a.origen !== 'redes') && (a.tipo === 'logo' || a.analisis?.tipo === 'logo'))?.url || null;
+  const bio = confia ? limpio([ig.bio, fb.intro].filter(Boolean).join(' · '), 500) : '';
+  // Si su biografía dice otros días u horas que Google, no se sabe cuál es el bueno: no se habla del horario.
+  const horarios = /\b\d{1,2}(:\d\d)?\s*(am|pm|a\.m|p\.m|hrs)/i.test(bio) ? '' : limpio(b.contacto?.horarios, 600);
   return {
     folio: n.folio, nombre: n.nombre, giro: b.negocio?.giro_texto || n.tipo || n.giro || '', giro_clave: n.giro || '',
     productos: (b.oferta?.items || []).map((x) => ({ nombre: limpio(x.nombre, 90), detalle: limpio(x.descripcion_corta || x.descripcion, 200) })).filter((x) => x.nombre),
@@ -59,29 +72,9 @@ export async function materialDe(n, deps = {}) {
     resenas: (b.confianza?.testimonios || []).map((t) => ({ texto: limpio(t.texto, 400), nombre: limpio(t.nombre, 40) })).filter((t) => t.texto),
     calificacion: Number(n.rating) || null, total_resenas: Number(n.resenas) || 0,
     preguntas: (b.faq || []).map((f) => ({ pregunta: limpio(f.pregunta, 160), respuesta: limpio(f.respuesta, 300) })),
-    horarios: limpio(b.contacto?.horarios, 600), direccion: b.contacto?.direccion || {}, whatsapp: b.contacto?.whatsapp || null,
-    bio: limpio([ig.bio, fb.intro].filter(Boolean).join(' · '), 500), colores: b.marca?.colores || b.marca?.paleta || null, logo,
-    redes: { instagram: ig.usuario || null, facebook: fb.url || null, estado: n.redes_estado || null },
-    publicaciones: publicacionesDe(n), fotos: fotosUtiles(assets), assets: assets.length,
+    horarios, direccion: b.contacto?.direccion || {}, whatsapp: b.contacto?.whatsapp || null,
+    bio, colores: b.marca?.colores || b.marca?.paleta || null, logo,
+    redes: { instagram: confia ? ig.usuario || null : null, facebook: confia ? fb.url || null : null, estado: n.redes_estado || null },
+    publicaciones: confia ? publicacionesDe(n) : [], fotos: fotosUtiles(confia ? assets : assets.filter((a) => a.origen !== 'redes')), assets: assets.length,
   };
-}
-
-/** Deja en el registro qué hay de cada negocio. Solo lee: no cambia nada ni le escribe a nadie. */
-export async function inventario(folios) {
-  const pdb = await import('../prospectos/db.js');
-  if (!pdb.activo()) return;
-  for (const f of folios) {
-    try {
-      const n = await pdb.porFolio(f);
-      if (!n) { console.log(`[mes material] ${f} no está`); continue; }
-      const m = await materialDe(n), L = (t) => console.log(`[mes material] ${f} ${t}`);
-      L(`${m.nombre} | ${m.giro} | assets=${m.assets} fotos=${m.fotos.length} posts=${m.publicaciones.length} logo=${m.logo} redes=${JSON.stringify(m.redes)} ligas=${JSON.stringify(n.redes_datos?.ligas || null)} nombre_redes=${n.redes_datos?.nombre_redes || ''} motivo=${n.redes_datos?.motivo || ''}`);
-      L(`datos ${JSON.stringify({ productos: m.productos, diferenciador: m.diferenciador, historia: m.historia, resenas: m.resenas, cal: m.calificacion, total: m.total_resenas, preguntas: m.preguntas, horarios: m.horarios, direccion: m.direccion, bio: m.bio, colores: m.colores })}`);
-      for (const x of m.fotos) L(`foto ${x.id} ${x.origen} ${x.tipo} ${x.ancho}x${x.alto} ${x.nombre} | ${x.que.slice(0, 170)} | ${x.url}`);
-      for (const p of m.publicaciones) L(`post ${p.red} ${p.fecha} ${p.texto.slice(0, 420)}`);
-    } catch (e) { console.log(`[mes material] ${f} error ${e.message}`); }
-  }
-  // ¿De quién es el chat de Telegram ligado como operadora? Solo nombre y últimos 4 dígitos.
-  const r = (await pdb.q(`SELECT nombre, right(celular, 4) termina, creado FROM prospeccion.operadoras_tg`).catch(() => ({ rows: [] }))).rows;
-  console.log(`[mes material] telegram operadoras ligadas: ${JSON.stringify(r)}`);
 }

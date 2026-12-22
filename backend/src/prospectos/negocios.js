@@ -214,6 +214,8 @@ export async function aprobarPropuestas(n, { por = null, ahora = new Date() } = 
   const k = await nv(n);
   if (k < MINIMO) return { ok: false, motivo: `Tiene ${plural(k, 'propuesta', 'propuestas')} a la vista y cada negocio recibe por lo menos ${MINIMO}.` };
   await pdb.actualizar(n.id, { propuestas_aprobadas_en: ahora, propuestas_aprobadas_por: por });
+  // Al aprobarlas se encargan sus publicaciones del mes (22-dic-2026). Se hacen de fondo; al negocio no se le manda nada.
+  await (await import('../mes/index.js')).alAprobar(n);
   return { ok: true, mensaje: `${n.nombre} pasó a Por enviar.` };
 }
 export async function quitarAprobacion(n) {

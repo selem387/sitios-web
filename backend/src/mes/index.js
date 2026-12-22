@@ -1,0 +1,55 @@
+// Publicaciones del mes: qué se encarga y cuándo corre (22-dic-2026).
+// Se encarga al tocar "Aprobar propuestas" y corre de fondo, un negocio a la vez. Nada de aquí le escribe a nadie.
+import * as pdb from '../prospectos/db.js';
+import { encargar, migrar, preparar, mesSiguiente } from './generar.js';
+
+/** Los cinco que Sebastián ya aprobó (22-dic-2026: "Género las 5"). Mare Que Burger va primero. */
+export const PRIMEROS = ['rka7xa', 'yw5ubh', 'w9dja9', '76e6s9', 'zewrfc'];
+const TOPE_INTENTOS = 6;
+
+/** Encarga el mes de un negocio; si algo falla solo queda en el registro (aprobar propuestas nunca se detiene por esto). */
+export async function alAprobar(n) {
+  try { const f = await encargar(n.id); console.log(`[mes] ${n.folio} encargado para ${f.mes} (${f.estado})`); return f; } catch (e) { console.error('[mes] encargar', n?.folio, e.message); return null; }
+}
+
+/** El que sigue: los que se quedaron a medias primero, luego en orden de llegada. */
+export async function siguiente() {
+  await migrar();
+  return (await pdb.q(`SELECT m.* FROM prospeccion.meses m JOIN prospeccion.negocios n ON n.id = m.negocio_id
+    WHERE NOT n.baja AND m.intentos < $1 AND (m.estado IN ('pendiente','guiones','videos') OR (m.estado='error' AND m.latido < now() - interval '3 hours'))
+    ORDER BY (m.estado='error'), (m.estado IN ('guiones','videos')) DESC, m.id LIMIT 1`, [TOPE_INTENTOS])).rows[0] || null;
+}
+
+let corriendo = false;
+/** Una pasada: prepara el siguiente. Si el publicador no contesta se queda en pausa y no gasta intentos. */
+export async function pasada({ deps } = {}) {
+  if (corriendo) return { ocupado: true };
+  corriendo = true;
+  try {
+    const f = await siguiente();
+    if (!f) return { nada: true };
+    if (f.estado === 'error') await pdb.q(`UPDATE prospeccion.meses SET estado='pendiente', publicaciones=(SELECT coalesce(jsonb_agg(CASE WHEN p->>'estado'='fallo' THEN p || '{"estado":"pendiente","intentos":0,"sin":[]}'::jsonb ELSE p END), '[]'::jsonb) FROM jsonb_array_elements(publicaciones) p) WHERE id=$1`, [f.id]);
+    let r;
+    try { r = await preparar(f.id, { deps }); } catch (e) {
+      console.error('[mes]', f.id, e.message);
+      await pdb.q(`UPDATE prospeccion.meses SET estado='error', error=$2, intentos=intentos+1, latido=now() WHERE id=$1`, [f.id, String(e.message).slice(0, 300)]);
+      return { id: f.id, error: e.message };
+    }
+    if (r?.estado === 'error') await pdb.q('UPDATE prospeccion.meses SET intentos=intentos+1 WHERE id=$1', [f.id]);
+    return { id: f.id, estado: r?.estado, pausa: r?.estado === 'videos' ? r.error : null };
+  } finally { corriendo = false; }
+}
+
+/** Al arrancar: encarga los cinco aprobados (una sola vez cada uno) y revisa cada 3 minutos si hay algo por hacer. */
+export async function iniciar() {
+  if (!pdb.activo()) return;
+  await migrar();
+  for (const folio of PRIMEROS) { const n = await pdb.porFolio(folio); if (n) await encargar(n.id, { mes: '2027-01' }); }
+  const vuelta = async () => {
+    let espera = 3 * 60000;
+    try { const r = await pasada(); if (r.estado === 'listo') espera = 5000; } catch (e) { console.error('[mes]', e.message); }
+    setTimeout(vuelta, espera).unref?.();
+  };
+  setTimeout(vuelta, 20000).unref?.();
+  console.log(`[mes] de fondo; mes que se prepara: ${mesSiguiente()}`);
+}
