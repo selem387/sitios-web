@@ -21,6 +21,8 @@ test('negocio vegano: ningún texto habla de carne', async () => {
   const { esVegano, sinCarne, hablaDeCarne } = await import('../src/generador/kit/promesas.js');
   assert.equal(esVegano({ negocio: { giro_texto: 'Restaurante vegano' } }), true);
   assert.equal(esVegano({ negocio: { giro_texto: 'Hamburguesería' } }), false);
+  assert.equal(esVegano({ negocio: { giro_texto: 'Restaurante' }, oferta: { items: ['Hamburguesas', 'Comida vegana'] }, confianza: { testimonios: [{ texto: 'Gran lugar de comida vegana' }] } }), true, 'Crush: el giro no lo dice, el menú y las reseñas sí');
+  assert.equal(esVegano({ negocio: { giro_texto: 'Restaurante' }, oferta: { items: ['Ensalada vegana'] } }), false, 'una sola mención no basta');
   assert.equal(sinCarne('Hechas con carne jugosa, pan artesanal y toppings frescos. Todo en un solo bocado.'), 'Todo en un solo bocado.');
   assert.equal(hablaDeCarne('Hamburguesa de carne vegetal'), false);
   const { readFileSync } = await import('node:fs');

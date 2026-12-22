@@ -37,7 +37,10 @@ export function sinPromesasInventadas(texto, fuente = '', { modo = 'oracion' } =
 // vegetariano ningún texto habla de carne: se quita la oración (o se descarta el titular) salvo que diga que es vegetal.
 const ANIMAL = /\b(carnes?|pollo|res|cerdo|puerco|pescados?|mariscos?|camar[oó]n(?:es)?|tocino|jam[oó]n|chorizo|at[uú]n|salm[oó]n)\b/iu;
 const VEGETAL = /\b(vegan[oa]s?|vegetal(?:es)?|de soya|plant[- ]based|seit[aá]n|tofu)\b/iu;
-export const esVegano = (brief) => /vegan|vegetarian/i.test(JSON.stringify(brief?.negocio || {}));
+// El giro de Google ("Restaurante vegano") no siempre llega al brief (Crush: giro_texto "Restaurante"); también cuentan
+// su menú y sus reseñas cuando hablan de lo vegano dos veces o más.
+export const esVegano = (brief) => /vegan|vegetarian/i.test(JSON.stringify(brief?.negocio || {}))
+  || (JSON.stringify({ o: brief?.oferta || {}, c: brief?.confianza || {} }).match(/vegan|vegetarian/gi) || []).length >= 2;
 export const hablaDeCarne = (t) => String(t || '').split(/(?<=[.!?])\s+/).some((o) => ANIMAL.test(o) && !VEGETAL.test(o));
 export function sinCarne(texto) {
   const oraciones = String(texto || '').match(/[^.!?]+[.!?]*/g) || [];
