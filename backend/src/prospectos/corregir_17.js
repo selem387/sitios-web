@@ -34,8 +34,9 @@ const FOTO = (n) => `Foto de "${n}" para su página web. Marca solo lo que de ve
 - collage_o_anuncio: es un collage, una captura de pantalla, un anuncio o un menú.
 - cartel: lo principal de la foto es un cartel, letrero o cuadro con datos o letras (no una fachada).
 - borrosa: está movida o tan desenfocada que no se distingue.
-- calidad: de 1 a 10 qué tan bien se ve en una página profesional.`;
-const DEFECTOS = { texto_encima: 'texto encima', collage_o_anuncio: 'collage o anuncio', cartel: 'es un cartel', borrosa: 'borrosa' };
+- ajena: no muestra su comida, sus bebidas, su local ni a su gente atendiendo o a clientes comiendo (por ejemplo un grupo posando con motos, un objeto suelto o un empaque sin chiste).
+- calidad: de 1 a 10 qué tan antojable y profesional se ve en su página.`;
+const DEFECTOS = { texto_encima: 'texto encima', collage_o_anuncio: 'collage o anuncio', cartel: 'es un cartel', borrosa: 'borrosa', ajena: 'no es de su comida ni de su local' };
 
 /** ¿Sirve la imagen? → { sirve, calidad, motivo }. Si la IA no contesta, la foto se queda y el logo no se usa. */
 export async function mirar(clase, url, negocio, { pedir = null } = {}) {
@@ -57,7 +58,9 @@ export async function mirar(clase, url, negocio, { pedir = null } = {}) {
     }
     if (typeof d?.texto_encima !== 'boolean') throw new Error('sin respuesta');
     const malos = Object.keys(DEFECTOS).filter((k) => d[k] === true).map((k) => DEFECTOS[k]);
-    return { sirve: !malos.length, calidad: Number(d.calidad) || 5, motivo: malos.join(', ') };
+    const calidad = Number(d.calidad) || 5;
+    if (!malos.length && calidad < 5) malos.push(`se ve mal (${calidad} de 10)`);
+    return { sirve: !malos.length, calidad, motivo: malos.join(', ') };
   } catch (err) { return { sirve: clase === 'foto', calidad: 5, motivo: `no se pudo mirar: ${err.message}`.slice(0, 120) }; }
 }
 

@@ -50,8 +50,9 @@ test('mirar: sin respuesta de la IA la foto se queda y el logo no se usa', async
   assert.equal((await mirar('foto', 'u', 'N', falla)).sirve, true);
   assert.equal((await mirar('logo', 'u', 'N', falla)).sirve, false);
   assert.equal((await mirar('logo', 'u', 'N', { pedir: async () => ({ data: { sirve: true, motivo: 'ok' } }) })).sirve, true);
-  const f = (d) => mirar('foto', 'u', 'N', { pedir: async () => ({ data: { texto_encima: false, collage_o_anuncio: false, cartel: false, borrosa: false, calidad: 7, ...d } }) });
+  const f = (d) => mirar('foto', 'u', 'N', { pedir: async () => ({ data: { texto_encima: false, collage_o_anuncio: false, cartel: false, borrosa: false, ajena: false, calidad: 7, ...d } }) });
   assert.equal((await f({})).sirve, true);
+  assert.equal((await f({ calidad: 3 })).sirve, false);
   assert.deepEqual(await f({ texto_encima: true, cartel: true }), { sirve: false, calidad: 7, motivo: 'texto encima, es un cartel' });
 });
 

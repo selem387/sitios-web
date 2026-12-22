@@ -329,6 +329,7 @@ body.l-ficha .fp-ct{font-family:var(--ft);font-weight:700;font-size:clamp(30px,4
  html.fp-js .fp-esc{height:280svh}
  html.fp-js .fp-stage{position:sticky;top:0;height:100svh;min-height:0;padding:0}
  html.fp-js .fp-tit{position:absolute;top:78px;left:0;right:0}
+ html.fp-js .fp-prod,html.fp-js .fp-res{width:auto}/* con 100% la foto quedaba corrida a la derecha (22-dic-2026) */
  html.fp-js .fp-prod{position:absolute;inset:200px var(--margen) 30px;align-content:center;opacity:clamp(0,calc(1 - var(--p,0)*3.2),1);transform:translateY(calc(var(--p,0)*-60px)) scale(calc(1 - var(--p,0)*.25))}
  html.fp-js .fp-res{position:absolute;inset:170px var(--margen) 24px;margin:0 auto;opacity:clamp(0,calc((var(--p,0) - .28)*4),1);pointer-events:none}
  html.fp-js .fp-esc.res .fp-res{pointer-events:auto}
