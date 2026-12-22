@@ -27,6 +27,7 @@ import { registerPanelRoutes } from './panel/index.js';
 import { registerIapropRoutes } from './panel/iaprop.js';
 import { registerProspectosRoutes } from './prospectos/rutas.js';
 import { registerSenalesRoutes } from './senales/rutas.js';
+import { registerCalendarioRoutes } from './calendario/index.js';
 import { middlewareDominios } from './generador/dominios.js';
 import { middlewareFavicon } from './chat/favicon_websites.js';
 import { registrarSalir, middlewareSinCache } from './cuentas/salir.js';
@@ -172,6 +173,7 @@ if (process.env.NODE_ENV !== 'test') (await import('./panel/auto_publicar.js')).
 if (process.env.NODE_ENV !== 'test') (await import('./semillas/index.js')).iniciarSemillas();
 registerProspectosRoutes(app);
 registerSenalesRoutes(app);
+registerCalendarioRoutes(app, wrap);
 // Prueba de plantillas (13-dic-2026): toda plantilla nueva o cambiada pasa la revisión visual antes de quedar lista para
 // que Sebastián la apruebe; las correcciones que la dejan pasar se cargan aquí y salen en todas sus páginas.
 {
