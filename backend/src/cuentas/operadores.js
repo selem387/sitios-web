@@ -13,6 +13,24 @@ async function general(c) {
   return cuenta;
 }
 
+/**
+ * Operadoras que Sebastián pidió dar de alta (cuentas: tabla operadores; operadora normal, nunca general). Solo agrega
+ * a quien falte; no le manda nada a nadie: ella entra sola en cuentas.timewins.ai con ese correo (código o Google).
+ * 22-dic-2026, por voz: "Sí, crear la cuenta con ese Gmail." → Blanca.
+ */
+export const ALTAS_OPERADORAS = ['blanca.banderasrogel95@gmail.com'];
+export async function asegurarOperadoras({ lista = ALTAS_OPERADORAS, llamar = interno } = {}) {
+  const hay = new Set((await llamar('/interno/operadores', { method: 'GET' })).map((o) => String(o.email || '').toLowerCase()));
+  const agregadas = [];
+  for (const email of lista.map((e) => e.trim().toLowerCase())) {
+    if (hay.has(email)) continue;
+    await llamar('/interno/operadores', { body: { email } });
+    agregadas.push(email);
+  }
+  const despues = await llamar('/interno/operadores', { method: 'GET' });
+  return { agregadas, operadoras: despues.map((o) => ({ email: o.email, general: Boolean(o.general), entro: Boolean(o.ultimo_acceso) })) };
+}
+
 export async function paginaOperadores(c) {
   const cuenta = await cuentaDe(c).catch(() => null);
   const host = String(c.req.header('x-forwarded-host') || c.req.header('host') || '').split(':')[0];
