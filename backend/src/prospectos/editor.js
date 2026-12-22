@@ -225,7 +225,18 @@ export const textoOpcion = (o) => `${o.etq}${o.nombre ? ` · ${o.nombre}` : ''}$
 /** Marca arriba a la izquierda de los dos editores (negocio y equipo), en PC y celular (Sebastián, 17-dic-2026). */
 export const MARCA_EDITOR = 'websites.timewins.ai';
 
-export function paginaEditor(n, i, { hist = [], chat = null, negocio = false, base = '', dominio = DOMINIOS()[0], prueba = false } = {}) {
+/** Mínimo de propuestas a la vista para aprobarlas (cada negocio recibe por lo menos 4). */
+const MINIMO_APROBAR = 4;
+/** Botones de la lista "Negocios" (22-dic-2026): quitar o volver a mostrar la que se ve, y aprobar todas si está Por revisar. */
+export function accionesLista(n, i, etapa) {
+  const v = visibles(n).length, oc = ocultas(n).has(i);
+  const quitar = `<button type="button" id="quitar" class="b-orig" data-a="${oc ? 'mostrar' : 'quitar'}">${oc ? 'Volver a mostrar' : 'Quitar propuesta'}</button>`;
+  if (etapa !== 'revisar') return { quitar, aprobar: '' };
+  return { quitar, aprobar: v >= MINIMO_APROBAR ? '<button type="button" class="b-quiero" data-lista="aprobar">Aprobar propuestas</button>'
+    : `<p class="faltan">${v === 1 ? 'Queda 1' : `Quedan ${v}`}. Cada negocio recibe por lo menos ${MINIMO_APROBAR}.</p><button type="button" class="b-quiero" data-lista="generar">Generar más propuestas</button>` };
+}
+
+export function paginaEditor(n, i, { hist = [], chat = null, negocio = false, base = '', dominio = DOMINIOS()[0], prueba = false, etapa = null } = {}) {
   // El negocio solo ve sus propuestas visibles, con el número en el orden en que las ve; el equipo, todas.
   // La prueba del equipo (?eq=1) también ve todas, con su número fijo (el de Telegram y la revisión, 15-dic-2026).
   const ops = opcionesEditor(n, { negocio, prueba });
@@ -239,9 +250,10 @@ export function paginaEditor(n, i, { hist = [], chat = null, negocio = false, ba
   const dir = negocio ? `${base}/p/${n.folio}/${i}/editar` : `/editor/${n.folio}/${i}`;
   const trabajo = negocio ? `${base}/editar/trabajo/` : '/editor/trabajo/';
   const nota = negocio ? 'Escribe qué le cambiarías y lo vas viendo a la derecha. Sin costo.' : 'La vista de la derecha se actualiza sola, también con lo que cambies desde Telegram. Solo el equipo ve esta pantalla.';
+  const lista = negocio ? null : accionesLista(n, i, etapa);
   const links = negocio
     ? `<button type="button" id="orig" class="b-orig">Regresar a la original</button><a class="b-quiero" href="${base}/w/${esc(n.folio)}/${i}">Me gusta así, la quiero</a>`
-    : `<a class="b-azul" href="https://${esc(dominio)}/p/${esc(n.folio)}/${i}" target="_blank" rel="noopener">Ver como el negocio</a><a class="b-azul" href="/arranque">Volver a la lista</a><button type="submit" form="salirF" class="b-salir">Cerrar sesión</button>`;
+    : `${lista.quitar}<a class="b-azul" href="https://${esc(dominio)}/p/${esc(n.folio)}/${i}?eq=1" target="_blank" rel="noopener">Vista del negocio</a><a class="b-azul" href="/negocios">Volver a la lista</a>${lista.aprobar}<button type="submit" form="salirF" class="b-salir b-ancho">Cerrar sesión</button>`;
   const saludo = negocio ? `¿Qué le cambiarías a esta opción? Por ejemplo: "pon el título más grande", "cambia el color a verde", "quita la sección de equipo".`
     : `Aquí revisas las propuestas de ${n.nombre}. Pídeme cambios a la que ves a la derecha (la ${i}), califícalas ("la 6: 8"), oculta las que no sirvan o pide el WhatsApp del negocio. Es la misma plática que en Telegram.`;
   return `<!doctype html><html lang="es"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="robots" content="noindex">
@@ -253,7 +265,7 @@ export function paginaEditor(n, i, { hist = [], chat = null, negocio = false, ba
 .cab .marca{margin:0;font-size:13px;font-weight:800;letter-spacing:.02em;color:#fff;opacity:.95}.cab b{font-size:15px}.cab small{font-size:12px;color:#DCE6F4}
 .b-vermas{font:inherit;font-size:13px;font-weight:700;align-self:flex-start;background:transparent;color:#fff;border:1px solid rgba(255,255,255,.7);border-radius:999px;padding:6px 14px;cursor:pointer}.b-vermas:hover,.b-vermas:focus-visible{background:rgba(255,255,255,.15);outline:none}
 .cab select{width:100%;font-size:14px;padding:6px 10px;border-radius:10px;border:1px solid rgba(255,255,255,.5);min-height:38px;color:#1E3557;background:#F5F8FC;font-weight:600;box-shadow:0 2px 6px rgba(10,25,55,.18)}
-.fila{display:grid;grid-template-columns:1fr 1fr;gap:8px}.fila a,.fila button{font:inherit;font-size:13px;font-weight:700;line-height:1.2;text-align:center;justify-content:center;border-radius:12px;padding:8px 10px;min-height:40px;width:100%;text-decoration:none;cursor:pointer;display:inline-flex;align-items:center;border:1px solid transparent;box-shadow:0 2px 6px rgba(10,25,55,.22),inset 0 1px 0 rgba(255,255,255,.6);transition:transform .15s,box-shadow .2s,filter .2s;-webkit-tap-highlight-color:transparent}.fila a:hover,.fila button:hover,.fila a:focus-visible,.fila button:focus-visible{transform:translateY(-2px);filter:brightness(1.04);box-shadow:0 8px 18px rgba(10,25,55,.32),inset 0 1px 0 rgba(255,255,255,.6);outline:none}.fila a:active,.fila button:active{transform:scale(.97);box-shadow:0 1px 3px rgba(10,25,55,.3)}.fila .b-desh{background:linear-gradient(180deg,#FFE3C4,#FFD0A1);color:#7A3E00;border-color:#F2B877}.fila .b-orig{background:linear-gradient(180deg,#FFD9D9,#FDC2C2);color:#8A1C1C;border-color:#EFA0A0}.fila .b-quiero{grid-column:1/-1;background:linear-gradient(180deg,#D6F5DD,#B7EBC3);color:#11592A;border-color:#86D39A;font-size:15px;min-height:46px;box-shadow:0 0 0 3px rgba(183,235,195,.45),0 4px 12px rgba(10,25,55,.28),inset 0 1px 0 rgba(255,255,255,.7)}.fila .b-azul{background:linear-gradient(180deg,#E4EEFA,#CFE0F5);color:#1E3557;border-color:#A9C3E6}.fila .b-ancho{grid-column:1/-1}.fila .b-salir{background:linear-gradient(180deg,#F4F6FA,#E3E8F0);color:#3A4658;border-color:#C5CEDB}
+.fila{display:grid;grid-template-columns:1fr 1fr;gap:8px}.fila a,.fila button{font:inherit;font-size:13px;font-weight:700;line-height:1.2;text-align:center;justify-content:center;border-radius:12px;padding:8px 10px;min-height:40px;width:100%;text-decoration:none;cursor:pointer;display:inline-flex;align-items:center;border:1px solid transparent;box-shadow:0 2px 6px rgba(10,25,55,.22),inset 0 1px 0 rgba(255,255,255,.6);transition:transform .15s,box-shadow .2s,filter .2s;-webkit-tap-highlight-color:transparent}.fila a:hover,.fila button:hover,.fila a:focus-visible,.fila button:focus-visible{transform:translateY(-2px);filter:brightness(1.04);box-shadow:0 8px 18px rgba(10,25,55,.32),inset 0 1px 0 rgba(255,255,255,.6);outline:none}.fila a:active,.fila button:active{transform:scale(.97);box-shadow:0 1px 3px rgba(10,25,55,.3)}.fila .b-desh{background:linear-gradient(180deg,#FFE3C4,#FFD0A1);color:#7A3E00;border-color:#F2B877}.fila .b-orig{background:linear-gradient(180deg,#FFD9D9,#FDC2C2);color:#8A1C1C;border-color:#EFA0A0}.fila .b-quiero{grid-column:1/-1;background:linear-gradient(180deg,#D6F5DD,#B7EBC3);color:#11592A;border-color:#86D39A;font-size:15px;min-height:46px;box-shadow:0 0 0 3px rgba(183,235,195,.45),0 4px 12px rgba(10,25,55,.28),inset 0 1px 0 rgba(255,255,255,.7)}.fila .faltan{grid-column:1/-1;margin:2px 0 0;font-size:13px;line-height:1.35;color:#fff}.fila button:disabled{opacity:.6;cursor:default}.fila .b-azul{background:linear-gradient(180deg,#E4EEFA,#CFE0F5);color:#1E3557;border-color:#A9C3E6}.fila .b-ancho{grid-column:1/-1}.fila .b-salir{background:linear-gradient(180deg,#F4F6FA,#E3E8F0);color:#3A4658;border-color:#C5CEDB}
 .msgs{flex:1;overflow-y:auto;padding:12px;display:flex;flex-direction:column;gap:10px;background:linear-gradient(180deg,#E4EEFA 0%,#D3E3F6 100%);min-height:0}
 .m{max-width:88%;padding:10px 13px;border-radius:16px;font-size:14px;line-height:1.45;animation:entra .25s ease-out;white-space:pre-wrap;word-wrap:break-word;margin:0}
 .m.ellos{background:#fff;color:#1E2A3B;align-self:flex-start;border-bottom-left-radius:4px;border:1px solid #D7E2F1;border-left:3px solid #4A74B2;box-shadow:0 2px 8px rgba(44,74,120,.08)}.m.yo{background:linear-gradient(135deg,#C9DBF2 0%,#B5CDEC 100%);box-shadow:0 2px 6px rgba(44,74,120,.15);color:#1E3557;border:1px solid #A9C3E6;align-self:flex-end;border-bottom-right-radius:4px}
@@ -270,6 +282,7 @@ textarea:focus{outline:none;background:#fff;border-color:#385E94;box-shadow:0 0 
 .cargando{position:absolute;top:10px;right:10px;background:linear-gradient(135deg,#4A74B2 0%,#385E94 55%,#2C4A78 100%);box-shadow:0 4px 12px rgba(44,74,120,.35);color:#fff;font-size:13px;padding:6px 12px;border-radius:999px;display:none}.cargando.on{display:block}
 .marca-cel{display:none}
 @media (max-width:760px){.marca-cel{display:block;order:0;flex:none;margin:0;padding:8px 12px;font-size:14px;font-weight:800;letter-spacing:.02em;color:#fff;background:linear-gradient(135deg,#4A74B2 0%,#385E94 55%,#2C4A78 100%)}.cab .marca{display:none}.app{flex-direction:column}.vista{order:1;flex:none;height:52dvh}.chat{order:2;width:auto;flex:1;border-right:0;border-top:1px solid #D3DEEE}}
+${negocio ? '' : `@media (max-width:760px){.cab small{display:none}.cab{padding:8px 12px}.fila{gap:6px}.fila a,.fila button{min-height:36px;padding:6px 8px}.fila .b-quiero{min-height:42px}.fila .b-salir{position:fixed;top:3px;right:6px;width:auto;min-height:30px;padding:4px 8px;background:none;border:0;box-shadow:none;color:#fff;font-weight:600}.app .vista{height:40dvh}}`}
 </style></head><body><div class="app"><header class="marca-cel">${MARCA_EDITOR}</header>
 <section class="chat" aria-label="Chat de cambios"><div class="cab"><p class="marca">${MARCA_EDITOR}</p><b>${esc(n.nombre)}</b><small>${nota}</small>
 <select id="sel" aria-label="Propuesta">${sel}</select>${verMas}
@@ -294,7 +307,10 @@ document.getElementById('f').addEventListener('submit',function(e){e.preventDefa
 function chips(bs){var c=document.getElementById('chips');c.innerHTML='';(bs||[]).forEach(function(x){var b=document.createElement('button');b.type='button';b.textContent=x;b.onclick=function(){if(ocupado)return;t.value=x;env.disabled=false;document.getElementById('f').requestSubmit()};c.appendChild(b)})}
 function esperar(id,w){setTimeout(function(){fetch(TR+id).then(function(r){return r.json()}).then(function(d){if(d.estado==='trabajando')return esperar(id,w);var ms=(d.mensajes&&d.mensajes.length)?d.mensajes:[d.mensaje||'Listo.'];w.className='m ellos';w.textContent=ms[0];for(var k=1;k<ms.length;k++)bur(ms[k],'ellos');chips(d.botones);ocupado=false;if(d.estado==='listo')recargar()}).catch(function(){esperar(id,w)})},1500)}
 document.getElementById('desh').addEventListener('click',function(){fetch(B+'/deshacer'+Q,{method:'POST'}).then(function(r){return r.json()}).then(function(d){bur(d.ok?'Regresé la propuesta a como estaba antes del último cambio.':(d.motivo||'No se pudo deshacer.'),'ellos');if(d.ok)recargar()})});
-${negocio ? '' : `var VER=null;function vigilar(){if(document.hidden||ocupado)return;fetch(B+'/version',{cache:'no-store'}).then(function(r){return r.json()}).then(function(d){if(!d)return;if(d.ops){var se=document.getElementById('sel');var todas=[].slice.call(se.options).concat(EXTRA);d.ops.forEach(function(o){for(var k=0;k<todas.length;k++)if(Number(todas[k].value)===o.i&&todas[k].textContent!==o.t)todas[k].textContent=o.t})}if(d.v==null)return;if(VER!==null&&d.v!==VER)recargar();VER=d.v}).catch(function(){})}vigilar();setInterval(vigilar,4000);document.addEventListener('visibilitychange',vigilar);`}
+${negocio ? '' : `var VER=null;function vigilar(){if(document.hidden||ocupado)return;fetch(B+'/version',{cache:'no-store'}).then(function(r){return r.json()}).then(function(d){if(!d)return;if(d.ops){var se=document.getElementById('sel');var todas=[].slice.call(se.options).concat(EXTRA);d.ops.forEach(function(o){for(var k=0;k<todas.length;k++)if(Number(todas[k].value)===o.i&&todas[k].textContent!==o.t)todas[k].textContent=o.t})}if(d.v==null)return;if(VER!==null&&d.v!==VER)recargar();VER=d.v}).catch(function(){})}vigilar();setInterval(vigilar,4000);document.addEventListener('visibilitychange',vigilar);
+function pideJ(u){return fetch(u,{method:'POST'}).then(function(r){return r.json()})}
+var QU=document.getElementById('quitar');if(QU)QU.addEventListener('click',function(){QU.disabled=true;pideJ(B+'/'+QU.dataset.a).then(function(d){if(d.ok){location.reload();return}QU.disabled=false;bur(d.motivo||'No se pudo.','ellos')}).catch(function(){QU.disabled=false;bur('No se pudo. Revisa tu conexión e inténtalo otra vez.','ellos')})});
+var LI=document.querySelector('[data-lista]');if(LI)LI.addEventListener('click',function(){if(ocupado){bur('Espera a que termine el cambio que está en curso.','ellos');return}LI.disabled=true;pideJ('/negocios/'+${JSON.stringify(n.folio)}+'/'+LI.dataset.lista).then(function(d){if(!d.ok){LI.disabled=false;bur(d.motivo||'No se pudo.','ellos');return}try{sessionStorage.setItem('neg_aviso',JSON.stringify({t:d.mensaje||'Listo.',d:LI.dataset.lista==='aprobar'?{f:${JSON.stringify(n.folio)},a:'quitar-aprobacion'}:null}))}catch(e){}location.href='/negocios'}).catch(function(){LI.disabled=false;bur('No se pudo. Revisa tu conexión e inténtalo otra vez.','ellos')})});`}
 var o=document.getElementById('orig');if(o)o.addEventListener('click',function(){fetch(B+'/original'+Q,{method:'POST'}).then(function(r){return r.json()}).then(function(d){bur(d.ok?'Listo, regresé esta opción a como te la mandamos.':(d.motivo||'No se pudo.'),'ellos');if(d.ok)recargar()})});
 </script>${negocio ? '' : botonSalir({ clase: 'salir-oculto', oculto: true })}</body></html>`;
 }
@@ -327,7 +343,15 @@ export function registrarEditor(app, operador, deps = {}) {
   app.get('/editor/:folio/:n{[0-9]+}', async (c) => {
     const { res, n, i } = await cargar(c);
     if (res) return res;
-    return c.html(paginaEditor(n, i, { chat: await historialSesion(n) }), 200, sinCache);
+    const etapa = await (deps.etapa || (async (x) => { const N = await import('./negocios.js'); const f = await N.unNegocio(x.folio); return f ? N.etapaDe(f, visibles(f).length).e : null; }))(n)
+      .catch((e) => { console.error('[editor] etapa', n.folio, e.message); return null; });
+    return c.html(paginaEditor(n, i, { chat: await historialSesion(n), etapa }), 200, sinCache);
+  });
+  // Quitar la propuesta que se ve o volver a mostrarla (22-dic-2026): lo mismo que pedirlo en el chat, con un botón.
+  for (const [accion, ver] of [['quitar', false], ['mostrar', true]]) app.post(`/editor/:folio/:n{[0-9]+}/${accion}`, async (c) => {
+    const { res, n, i } = await cargar(c);
+    if (res) return res;
+    return c.json(await (await import('./negocios.js')).mostrarPropuesta(n, i, ver), 200, sinCache);
   });
   app.get('/editor/:folio/:n{[0-9]+}/html', async (c) => {
     const { res, n, i } = await cargar(c);

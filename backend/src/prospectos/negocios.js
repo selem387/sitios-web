@@ -1,0 +1,344 @@
+// Página "Negocios" (22-dic-2026, Sebastián: "necesitamos organizar un poco toda esta funcionalidad"). Reemplaza a
+// /arranque: una sola lista en websites.timewins.ai/negocios con cada negocio en la solapa de su etapa.
+//   Por revisar → Por enviar → Enviados → Interesados → Clientes, y aparte En preparación y Bajas.
+// Reglas de Sebastián:
+// - "al listado de por enviar solamente están los que pasaron por el botón aprobar propuestas" (propuestas_aprobadas_en).
+//   Aprobar propuestas NO aprueba el envío ni manda nada. OJO: no es aprobado_en, que sí dispara el correo al negocio.
+// - Los negocios no se descartan; lo que se descarta son las propuestas. Si no queda ninguna, lo que sigue es generar más.
+// - "Atrasado" solo sale en el listado y dice con qué criterio (LIMITE, en días).
+// La etapa la calcula el sistema con lo que ya hay en la base. Esta página no manda ningún mensaje por su cuenta: "Enviar
+// Propuestas", "Enviar seguimiento" y "Enviar respuesta" abren WhatsApp con el texto escrito, igual que hacía /arranque.
+import * as pdb from './db.js';
+import { DOMINIOS } from './correos.js';
+import { aprobadasPorEquipo } from './rutas.js';
+
+const R = () => import('./rutas.js');
+const DIA = 86400e3;
+
+export const LIMITE = { revisar: 2, listos: 1, enviados: 3, interesados: 1 };
+const SIN = { revisar: 'sin revisar', listos: 'sin enviar', enviados: 'sin respuesta', interesados: 'sin seguimiento' };
+export const MINIMO = 4; // cada negocio recibe por lo menos 4 propuestas
+/** Un despliegue corta la generación: pasado este tiempo ya no se dice que está en curso. */
+export const GENERANDO_MS = 60 * 60e3;
+
+let listo = false;
+export async function migrarNegocios({ q = pdb.q } = {}) {
+  if (listo && q === pdb.q) return;
+  if (q === pdb.q) {
+    await (await import('./arranque.js')).migrarArranque();
+    await (await import('./whatsapp.js')).migrarWhatsapp();
+    await (await import('./suscripcion_prospecto.js')).migrarSuscripcion();
+    await (await import('./calentamiento.js')).migrarCalentamiento();
+    await (await import('./revision_auto.js')).migrarAuto();
+  }
+  for (const col of ['propuestas_aprobadas_en timestamptz', 'propuestas_aprobadas_por text', 'generando_desde timestamptz']) await q(`ALTER TABLE prospeccion.negocios ADD COLUMN IF NOT EXISTS ${col}`);
+  if (q === pdb.q) listo = true;
+}
+
+/* ---------------- Etapa ---------------- */
+
+const fecha = (x) => (x ? new Date(x) : null);
+const max = (...xs) => { const v = xs.map(fecha).filter(Boolean); return v.length ? new Date(Math.max(...v.map((d) => d.getTime()))) : null; };
+const plural = (n, uno, varios) => `${n} ${n === 1 ? uno : varios}`;
+const hora = (x) => new Date(x).toLocaleString('es-MX', { timeZone: 'America/Merida', weekday: 'long', hour: 'numeric', minute: '2-digit' });
+const dia = (x) => new Date(x).toLocaleDateString('es-MX', { timeZone: 'America/Merida', day: 'numeric', month: 'long' });
+
+/** ¿Aprobaron sus propuestas con el botón, y son las de ahora? Si se rehicieron después, hay que volver a verlas. */
+export const aprobadas = (n) => aprobadasPorEquipo(n);
+/** WhatsApp que ya va a salir solo (lo pidieron en el chat de revisión): se dice en la lista. */
+const porSalir = (f) => (f.calentamiento?.estado === 'comentado' && f.calentamiento.programado ? `Su WhatsApp sale solo el ${hora(f.calentamiento.programado)}`
+  : f.wa0 && ['pendiente', 'enviando'].includes(f.wa0.estado) ? 'Su WhatsApp está en la fila de salida' : null);
+
+/**
+ * Etapa de un negocio. f = fila de prospeccion.negocios con lo que agrega leer(): wa0 (primer WhatsApp), correo0, seguido
+ * (último seguimiento), ultimo_de_ellos {texto, creado}, ultimo_nuestro, respondio, eligio {opcion, creado}, abrio, veces.
+ * nv = cuántas propuestas tiene a la vista. → { e, desde, estado } (desde: null si no hay una fecha real; no se inventa).
+ */
+export function etapaDe(f, nv, { ahora = new Date() } = {}) {
+  if (f.baja) return { e: 'bajas', desde: null, estado: 'Pidió la baja' };
+  if (f.pago_estado === 'pagado' || f.pago_estado === 'baja') {
+    const s = f.suscripcion_estado;
+    const mal = f.pausada ? 'su página está en pausa' : s === 'pago_fallido' ? 'falló el cobro de este mes' : s === 'cancelara' ? 'canceló y termina este mes' : f.pago_estado === 'baja' || s === 'baja' ? `dejó de pagar${f.pausa_en ? `, su página se pausa el ${dia(f.pausa_en)}` : ''}` : null;
+    const gratis = f.mes_gratis_hasta && new Date(f.mes_gratis_hasta) > ahora ? Math.ceil((new Date(f.mes_gratis_hasta) - ahora) / DIA) : 0;
+    return { e: 'clientes', desde: null, mal, estado: mal ? 'Suscripción con problema' : gratis ? `Mes gratis, le quedan ${plural(gratis, 'día', 'días')}` : 'Suscripción activa' };
+  }
+  const enviado = fecha(f.enviado_en);
+  // Solo cuenta como interés lo que pasó después de escribirle: antes, quien tocó "Me gusta esta" fue alguien del equipo.
+  const interes = (enviado && (f.respondio || f.eligio)) || f.pago_estado === 'liga_enviada';
+  if (interes) {
+    const ellos = f.ultimo_de_ellos;
+    const estado = f.pago_estado === 'liga_enviada' ? 'Tiene liga de pago, sin activar' : f.eligio ? `Eligió la propuesta ${f.eligio.opcion || ''}`.trim() : 'Contestó';
+    return { e: 'interesados', desde: max(f.respondio, f.eligio?.creado, ellos?.creado, f.ultimo_nuestro, f.seguido), estado };
+  }
+  if (enviado) {
+    if (!f.wa0 || !['manual', 'enviado'].includes(f.wa0.estado)) return { e: 'enviados', desde: max(enviado, f.seguido), sinWa: true, estado: 'No tiene WhatsApp: se le escribió por correo' };
+    return { e: 'enviados', desde: max(enviado, f.seguido), estado: f.abrio ? (f.veces > 1 ? `Abrió la liga ${f.veces} veces` : 'Abrió la liga') : 'No ha abierto la liga' };
+  }
+  const generando = f.generando_desde && ahora - new Date(f.generando_desde) < GENERANDO_MS;
+  if (generando) return { e: 'preparacion', desde: null, estado: 'Armando propuestas nuevas', fase: 'armando' };
+  if (!f.token || !nv) {
+    if (f.token || ['fallo', 'descartado'].includes(f.revision_estado) || f.estado === 'error') return { e: 'preparacion', desde: null, estado: f.token ? 'Se quedó sin propuestas' : 'No se pudieron armar sus propuestas', fase: 'nada' };
+    return { e: 'preparacion', desde: null, estado: 'Armando sus propuestas', fase: 'armando' };
+  }
+  if (aprobadas(f) && nv >= MINIMO) {
+    const c = f.calentamiento?.estado;
+    const estado = porSalir(f) || (f.wa0?.estado === 'error' ? 'WhatsApp no lo aceptó'
+      : c === 'por_comentar' ? `Falta comentar en su ${f.calentamiento.red === 'facebook' ? 'Facebook' : 'Instagram'}`
+        : plural(nv, 'propuesta aprobada', 'propuestas aprobadas'));
+    return { e: 'listos', desde: fecha(f.propuestas_aprobadas_en), estado };
+  }
+  // Desde cuándo están sus propuestas de ahora: cuando se rehicieron o, si no se guardó, la primera revisión de ese juego.
+  return { e: 'revisar', desde: max(f.regenerado_en, f.primera_revision), estado: porSalir(f) || (nv < MINIMO ? `${plural(nv, 'propuesta', 'propuestas')}, ${MINIMO - nv === 1 ? 'falta' : 'faltan'} ${MINIMO - nv} para el mínimo` : plural(nv, 'propuesta', 'propuestas')) };
+}
+
+/** Atraso con su criterio a la vista. → { dias, tarde: texto | null } */
+export function atraso({ e, desde, mal }, { ahora = new Date() } = {}) {
+  if (e === 'clientes') return { dias: null, tarde: mal ? `Atrasado: ${mal}` : null };
+  if (!desde || !LIMITE[e]) return { dias: null, tarde: null };
+  const dias = Math.max(0, Math.floor((ahora - new Date(desde)) / DIA));
+  return { dias, tarde: dias > LIMITE[e] ? `Atrasado: ${plural(dias, 'día', 'días')} ${SIN[e]}, el límite es ${LIMITE[e]}` : null };
+}
+
+/* ---------------- Lectura ---------------- */
+
+export const SQL_NEGOCIOS = `SELECT n.*,
+    (SELECT json_build_object('estado', v.estado, 'destino', v.destino, 'creado', v.creado, 'enviado', v.detalle->>'enviado', 'manual', v.detalle->>'manual')
+      FROM prospeccion.envios v WHERE v.negocio_id = n.id AND v.canal = 'whatsapp' AND v.paso = 0) AS wa0,
+    (SELECT json_build_object('estado', v.estado, 'creado', v.creado) FROM prospeccion.envios v WHERE v.negocio_id = n.id AND v.canal = 'correo' AND v.paso = 0) AS correo0,
+    greatest((SELECT max(v.creado) FROM prospeccion.envios v WHERE v.negocio_id = n.id AND v.canal = 'whatsapp' AND v.paso > 0 AND v.estado IN ('manual','enviado')),
+      (SELECT max(k.creado) FROM prospeccion.clics k WHERE k.negocio_id = n.id AND k.tipo IN ('seguimiento_manual','respuesta_manual'))) AS seguido,
+    (SELECT json_build_object('texto', m.texto, 'creado', m.creado) FROM prospeccion.wa_mensajes m WHERE m.negocio_id = n.id AND m.de = 'prospecto' ORDER BY m.creado DESC, m.id DESC LIMIT 1) AS ultimo_de_ellos,
+    (SELECT max(m.creado) FROM prospeccion.wa_mensajes m WHERE m.negocio_id = n.id AND m.de <> 'prospecto') AS ultimo_nuestro,
+    env.enviado_en,
+    (SELECT min(r.creado) FROM prospeccion.revision_auto r WHERE r.negocio_id = n.id AND r.token = n.token AND NOT r.prueba) AS primera_revision,
+    least((SELECT min(m.creado) FROM prospeccion.wa_mensajes m WHERE m.negocio_id = n.id AND m.de = 'prospecto'),
+      (SELECT min(k.creado) FROM prospeccion.clics k WHERE k.negocio_id = n.id AND k.tipo IN ('respondio_manual','whatsapp') AND k.creado >= env.enviado_en)) AS respondio,
+    (SELECT json_build_object('opcion', k.opcion, 'creado', k.creado) FROM prospeccion.clics k WHERE k.negocio_id = n.id AND k.tipo IN ('elige','elige_cambios') AND k.creado >= env.enviado_en ORDER BY k.creado DESC, k.id DESC LIMIT 1) AS eligio,
+    (SELECT min(k.creado) FROM prospeccion.clics k WHERE k.negocio_id = n.id AND k.tipo = 'ver' AND k.creado >= env.enviado_en) AS abrio,
+    (SELECT count(*)::int FROM prospeccion.clics k WHERE k.negocio_id = n.id AND k.tipo = 'ver' AND k.creado >= env.enviado_en) AS veces
+  FROM prospeccion.negocios n
+  LEFT JOIN LATERAL (SELECT min(v.creado) AS enviado_en FROM prospeccion.envios v WHERE v.negocio_id = n.id AND v.paso = 0
+    AND ((v.canal = 'whatsapp' AND v.estado IN ('manual','enviado')) OR (v.canal = 'correo' AND v.estado = 'enviado'))) env ON true
+  WHERE (n.token IS NOT NULL OR n.generando_desde IS NOT NULL OR n.estado IN ('autorizado','construyendo') OR n.revision_estado = 'fallo')`;
+
+export const GIROS = { R: 'Restaurante', I: 'Inmobiliaria', A: 'Arquitectura', O: 'Oficios', X: 'Otro' };
+export function giroDe(n) {
+  const t = `${n.giro || ''} ${n.tipo || ''}`.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
+  if (/restaur|caf|comid|taquer|pizz|burger|hambur|sushi|marisc|bar\b|panader|cocina|food|grill|bistro|helad|poster|parrill|cantina|loncher/.test(t)) return 'R';
+  if (/inmobil|bienes raices|real estate|realt/.test(t)) return 'I';
+  if (/arquitect|architect|constructor|interior/.test(t)) return 'A';
+  if (/plomer|electric|carpint|herrer|albanil|pintor|cerraj|jardin|fumig|taller|mecanic|oficio|plumb|repair|instalaci/.test(t)) return 'O';
+  return 'X';
+}
+
+export const textoSeguimiento = (n) => `Hola, equipo de ${n.nombre}. ¿Pudieron ver las propuestas de página web que les preparamos? Si alguna les gustó, contesten por aquí y les contamos cómo dejarla publicada.\nhttps://${DOMINIOS()[0]}/p/${n.folio}`;
+/** +52 999 123 4567; con lada de dos dígitos (55, 56, 33, 81), +52 55 1234 5678. */
+export const conMas = (cel) => { const d = String(cel || '').replace(/\D/g, ''); if (d.length !== 12) return d ? `+${d}` : ''; const k = /^(55|56|33|81)/.test(d.slice(2)) ? 4 : 5; return `+${d.slice(0, 2)} ${d.slice(2, k)} ${d.slice(k, 8)} ${d.slice(8)}`; };
+const FRECUENCIA = { diario: 'Una publicación diaria', tres: '3 publicaciones por semana', dos: '2 publicaciones por semana' };
+
+/** Lo que la página necesita de un negocio (nada más: sin correos, tokens ni datos de cobro). */
+export async function paraPagina(f, { ahora = new Date(), operadora = null } = {}) {
+  const { visibles, paraNegocio } = await R();
+  const A = await import('./arranque.js');
+  const O = await import('./operadora.js');
+  const vis = visibles(f), et = etapaDe(f, vis.length, { ahora }), at = atraso(et, { ahora });
+  const op = operadora ? await operadora(f.operadora) : (f.operadora ? O.nombreOperadora(f.operadora) : '');
+  const x = { f: f.folio, n: f.nombre, g: giroDe(f), e: et.e, d: at.dias, o: op === 'el equipo' ? '' : op || '', s: et.estado, tarde: at.tarde, p1: vis[0]?.i || null };
+  const cel = f.wa0?.destino || A.celular(f);
+  if (et.e === 'preparacion') x.fase = et.fase;
+  if (et.e === 'listos') {
+    Object.assign(x, { cel: conMas(cel), texto: O.textoWhatsApp(f), props: paraNegocio(f).map((o) => [o.i, o.nombre || '']) });
+    const c = f.calentamiento;
+    if (['por_comentar', 'comentado'].includes(c?.estado)) x.com = { estado: c.estado, red: c.red === 'facebook' ? 'Facebook' : 'Instagram', liga: /^https:\/\//.test(c.liga || '') ? c.liga : '', texto: c.comentario || '' };
+    if (porSalir(f)) x.fila = 1;
+  }
+  if (et.e === 'enviados') Object.assign(x, { cel: conMas(cel), texto: textoSeguimiento(f), mano: f.wa0?.manual === 'true' ? 1 : 0 });
+  if (et.sinWa) { const r = await (await import('./sin_whatsapp.js')).redesDe(f).catch(() => ({})); Object.assign(x, { sinWa: 1, cel: '', redes: [['Instagram', r.instagram && !/^https?:/.test(r.instagram) ? `https://www.instagram.com/${String(r.instagram).replace(/^@/, '')}/` : r.instagram], ['Messenger', r.messenger]].filter(([, l]) => /^https:\/\//.test(l || '')) }); }
+  if (et.e === 'interesados') Object.assign(x, { cel: conMas(cel), m: f.ultimo_de_ellos?.texto ? String(f.ultimo_de_ellos.texto).slice(0, 1500) : '' });
+  if (et.e === 'clientes') {
+    Object.assign(x, { dom: f.dominio_elegido || '', plan: FRECUENCIA[f.frecuencia] || '', mal: et.mal ? et.mal[0].toUpperCase() + et.mal.slice(1) : '', cel: conMas(cel) });
+    if (et.mal) x.texto = (await import('./suscripcion_prospecto.js')).textos.pagoFallido(f);
+  }
+  return x;
+}
+
+/** Todos los negocios con su etapa, lo más atrasado primero. */
+export async function leerNegocios({ q = pdb.q, ahora = new Date(), cuenta = null, chat = null } = {}) {
+  await migrarNegocios({ q });
+  const filas = (await q(SQL_NEGOCIOS)).rows;
+  const nombres = new Map();
+  const operadora = async (correo) => {
+    if (!correo) return '';
+    if (!nombres.has(correo)) nombres.set(correo, await (await import('./remitente.js')).nombreDe(correo).catch(() => null) || (await import('./operadora.js')).nombreOperadora(correo));
+    return nombres.get(correo);
+  };
+  const out = [];
+  for (const f of filas) out.push(await paraPagina(f, { ahora, operadora }));
+  // Los que nacen en el chat. Si esa base no contesta, la lista sale sin ellos.
+  out.push(...await (chat || (async () => (await import('./negocios_chat.js')).leerChat({ cuenta, ahora })))().catch((e) => { console.error('[negocios] chat', e.message); return []; }));
+  return out.sort((a, b) => (b.tarde ? 1 : 0) - (a.tarde ? 1 : 0) || (b.d ?? -1) - (a.d ?? -1) || a.n.localeCompare(b.n, 'es'));
+}
+/** Al arrancar: cuántos hay en cada etapa y cuáles, para revisar desde el registro que la lista está bien. Solo lee. */
+export async function bitacoraNegocios({ leer = leerNegocios, decir = console.log } = {}) {
+  const l = await leer(), por = {};
+  for (const x of l) (por[x.e] ||= []).push(`${x.f.startsWith('chat-') ? 'chat' : x.f} ${x.n} (${x.s}${x.tarde ? '; ' + x.tarde : ''})`);
+  decir(`[negocios] etapas ${JSON.stringify(Object.fromEntries(Object.entries(por).map(([e, v]) => [e, v.length])))}`);
+  for (const [e, v] of Object.entries(por)) for (let i = 0; i < v.length; i += 6) decir(`[negocios] ${e}: ${v.slice(i, i + 6).join(' · ')}`);
+}
+export const unNegocio = async (folio, { q = pdb.q } = {}) => {
+  if (!/^[a-z0-9]{4,12}$/.test(String(folio || ''))) return null;
+  await migrarNegocios({ q });
+  return (await q(`SELECT * FROM (${SQL_NEGOCIOS}) t WHERE folio = $1`, [folio])).rows[0] || null;
+};
+
+/* ---------------- Acciones ---------------- */
+
+const nv = async (n) => (await R()).visibles(n).length;
+
+/** "Aprobar propuestas": pasa a Por enviar. No aprueba el envío ni manda nada. */
+export async function aprobarPropuestas(n, { por = null, ahora = new Date() } = {}) {
+  const { e } = etapaDe(n, await nv(n), { ahora });
+  if (e === 'listos') return { ok: true, ya: true };
+  if (e !== 'revisar') return { ok: false, motivo: 'Este negocio ya no está en Por revisar.' };
+  const k = await nv(n);
+  if (k < MINIMO) return { ok: false, motivo: `Tiene ${plural(k, 'propuesta', 'propuestas')} a la vista y cada negocio recibe por lo menos ${MINIMO}.` };
+  await pdb.actualizar(n.id, { propuestas_aprobadas_en: ahora, propuestas_aprobadas_por: por });
+  return { ok: true, mensaje: `${n.nombre} pasó a Por enviar.` };
+}
+export async function quitarAprobacion(n) {
+  const { e } = etapaDe(n, await nv(n));
+  if (e !== 'listos') return { ok: false, motivo: 'Este negocio ya no está en Por enviar.' };
+  await pdb.actualizar(n.id, { propuestas_aprobadas_en: null, propuestas_aprobadas_por: null });
+  return { ok: true, mensaje: `${n.nombre} regresó a Por revisar.` };
+}
+
+/** Quita una propuesta o la vuelve a mostrar. Nunca se quedan todas quitadas (el negocio abriría una página vacía). */
+export async function mostrarPropuesta(n, i, ver) {
+  const { ocultas } = await R();
+  const oc = ocultas(n);
+  if (!(i >= 1 && i <= (n.opciones || []).length)) return { ok: false, motivo: 'No existe esa propuesta.' };
+  if (ver) oc.delete(i); else oc.add(i);
+  if (oc.size >= (n.opciones || []).length) return { ok: false, motivo: 'Es la última que queda. Genera más propuestas y luego quítala.' };
+  await pdb.actualizar(n.id, { ocultas: [...oc].sort((a, b) => a - b) });
+  return { ok: true, mensaje: ver ? `La propuesta ${i} se vuelve a mostrar.` : `Quité la propuesta ${i}.` };
+}
+
+const enCurso = new Set();
+/** "Generar más propuestas": en segundo plano. Con alguna a la vista se agregan sin tocar las de ahora; si no queda ninguna, se rehacen. No le avisa a nadie. */
+export async function generarMas(n, deps = {}) {
+  if (enCurso.has(n.id)) return { ok: true, ya: true, mensaje: `Ya se están generando para ${n.nombre}.` };
+  enCurso.add(n.id);
+  await pdb.actualizar(n.id, { generando_desde: new Date() });
+  const hacer = deps.hacer || (async () => {
+    // Los del chat no tienen ficha de Google con qué rehacerse: siempre se agregan.
+    if ((n.token && await nv(n)) || /^chat:/.test(n.place_id || '')) return (await import('./agente_operadora.js')).masSinReemplazar(n);
+    await pdb.actualizar(n.id, { puntajes: null }).catch(() => {});
+    return (await import('./operadora.js')).regenerar(n.id);
+  });
+  const fin = Promise.resolve().then(hacer).then(() => console.log(`[negocios] más propuestas ${n.folio}: listas`))
+    .catch((e) => console.error('[negocios] más propuestas', n.folio, e.message))
+    .finally(async () => { enCurso.delete(n.id); await pdb.actualizar(n.id, { generando_desde: null }).catch(() => {}); });
+  if (deps.esperar) await fin;
+  return { ok: true, mensaje: `Generando más para ${n.nombre}. Está en En preparación.` };
+}
+
+/** Anota que se le escribió a mano y devuelve la liga de WhatsApp con el texto. El servidor no manda nada. */
+export async function abrirEnvio(n, { correo = null } = {}) {
+  const A = await import('./arranque.js');
+  const O = await import('./operadora.js');
+  const { e } = etapaDe(n, await nv(n));
+  if (e !== 'listos') return { ok: false, motivo: e === 'enviados' || e === 'interesados' ? 'A este negocio ya se le escribió.' : 'Primero hay que aprobar sus propuestas.' };
+  if (porSalir(n)) return { ok: false, motivo: `${porSalir(n)}. No hace falta mandarlo a mano.` };
+  if (!A.celular(n)) return { ok: false, motivo: 'Este negocio no tiene celular.' };
+  const r = await A.marcarEnviado(n, { quien: O.nombreOperadora(correo), correo, texto: O.textoWhatsApp(n), comoEstan: true });
+  return { ok: true, liga: A.waMe(r.cel, r.texto) };
+}
+const waDe = async (n, texto) => {
+  const A = await import('./arranque.js');
+  const cel = String(n.wa0?.destino || A.celular(n) || '').replace(/\D/g, '');
+  return cel ? { ok: true, liga: A.waMe(cel, texto) } : { ok: false, motivo: 'Este negocio no tiene celular.' };
+};
+/** Seguimiento a mano: queda como el único seguimiento, así el automático no le escribe lo mismo. */
+export async function abrirSeguimiento(n, { correo = null } = {}) {
+  if (etapaDe(n, await nv(n)).e !== 'enviados') return { ok: false, motivo: 'Este negocio ya no está en Enviados.' };
+  const r = await waDe(n, textoSeguimiento(n));
+  if (!r.ok) return r;
+  await pdb.q(`INSERT INTO prospeccion.envios (negocio_id, canal, paso, destino, estado, detalle) VALUES ($1,'whatsapp',1,$2,'manual',$3) ON CONFLICT (negocio_id, canal, paso) DO NOTHING`, [n.id, n.wa0?.destino || null, JSON.stringify({ texto: textoSeguimiento(n), manual: true, por: correo })]);
+  await pdb.q(`INSERT INTO prospeccion.clics (negocio_id, tipo) VALUES ($1,'seguimiento_manual')`, [n.id]);
+  return r;
+}
+export async function abrirRespuesta(n, texto) {
+  const t = String(texto || '').trim().slice(0, 3000);
+  if (!t) return { ok: false, motivo: 'Escribe tu respuesta.' };
+  const r = await waDe(n, t);
+  if (r.ok) await pdb.q(`INSERT INTO prospeccion.clics (negocio_id, tipo) VALUES ($1,'respuesta_manual')`, [n.id]);
+  return r;
+}
+export async function abrirCobro(n) { return waDe(n, (await import('./suscripcion_prospecto.js')).textos.pagoFallido(n)); }
+
+/* ---------------- Rutas (websites.timewins.ai/negocios, solo operadores) ---------------- */
+
+export function registrarNegocios(app, operador, deps = {}) {
+  const sinCache = { 'cache-control': 'no-store', 'x-robots-tag': 'noindex' };
+  const leer = deps.leer || leerNegocios;
+  const uno = deps.uno || unNegocio;
+  app.get('/negocios', async (c) => {
+    const { res, cuenta } = await operador(c);
+    if (res) return res;
+    const { paginaNegocios } = await import('./negocios_pagina.js');
+    return c.html(paginaNegocios({ items: await leer({ cuenta }), cuenta }), 200, sinCache);
+  });
+  app.get('/negocios/datos', async (c) => {
+    const { res, cuenta } = await operador(c);
+    if (res) return res;
+    return c.json({ items: await leer({ cuenta }) }, 200, sinCache);
+  });
+  // Miniatura de una propuesta (captura en chico, guardada). Si aún no está, se encarga y la página la vuelve a pedir.
+  app.get('/negocios/mini/:folio/:n{[0-9]+}', async (c) => {
+    const { res } = await operador(c);
+    if (res) return res;
+    const M = await import('./negocios_minis.js'), f = c.req.param('folio');
+    const n = f.startsWith('chat-') ? null : await (deps.porFolio || pdb.porFolio)(f);
+    const buf = f.startsWith('chat-') ? await M.miniChat(f.slice(5)) : n?.token ? await M.mini(n, Number(c.req.param('n'))) : null;
+    if (!buf) return c.body(null, 404, { 'cache-control': 'no-store' });
+    return c.body(buf, 200, { 'content-type': 'image/jpeg', 'cache-control': 'private, max-age=300' });
+  });
+  const mismo = deps.mismoSitio || (async (c) => (await import('../cuentas/salir.js')).mismoSitio(c));
+  // Acciones que contestan en la misma página (JSON).
+  const ACCION = {
+    aprobar: (n, c, cuenta) => aprobarPropuestas(n, { por: cuenta.email || cuenta.telefono || null }),
+    'quitar-aprobacion': (n) => quitarAprobacion(n),
+    generar: (n) => generarMas(n),
+    contesto: async (n) => { await (await import('./arranque.js')).marcarRespondio(n); return { ok: true, mensaje: `${n.nombre} pasó a Interesados.` }; },
+    deshacer: async (n) => { const r = await (await import('./arranque.js')).deshacer(n); return r.ok ? { ok: true, mensaje: `${n.nombre} regresó a Por enviar.` } : { ok: false, motivo: r.motivo === 'ya contestó' ? 'No se puede deshacer: ya contestó.' : 'No se puede deshacer: no salió a mano desde aquí.' }; },
+    'ya-comente': async (n) => { const r = await (await import('./calentamiento.js')).yaComente(n); return r.ok ? { ok: true, mensaje: r.texto } : { ok: false, motivo: r.motivo }; },
+  };
+  // Acciones que abren WhatsApp con el texto escrito (formulario en otra pestaña).
+  const ABRE = {
+    enviar: (n, c, cuenta) => abrirEnvio(n, { correo: cuenta.email || null }),
+    seguir: (n, c, cuenta) => abrirSeguimiento(n, { correo: cuenta.email || null }),
+    responder: async (n, c) => abrirRespuesta(n, (await c.req.parseBody()).texto),
+    cobro: (n) => abrirCobro(n),
+  };
+  app.post('/negocios/:folio/:accion', async (c) => {
+    const { res, cuenta } = await operador(c);
+    if (res) return res;
+    if (!(await mismo(c))) return c.text('Solicitud no válida.', 403);
+    const a = c.req.param('accion'), abre = Object.hasOwn(ABRE, a);
+    if (!abre && a !== 'editar' && !Object.hasOwn(ACCION, a)) return c.text('No encontrado', 404);
+    const folio = c.req.param('folio');
+    if (a === 'editar') {
+      const r = await (deps.desdeChat || (await import('./negocios_chat.js')).desdeChat)(folio.replace(/^chat-/, ''), { cuenta }).catch((e) => { console.error('[negocios] chat', folio, e.message); return { ok: false, motivo: 'No se pudo abrir. Intenta otra vez.' }; });
+      if (r.ok) return c.redirect(`/editor/${r.folio}`, 303);
+      return c.html((await import('./negocios_pagina.js')).paginaAviso(r.motivo, 'No se abrió el editor'), 409, sinCache);
+    }
+    const n = await uno(folio);
+    if (!n) return abre ? c.text('No encontrado', 404) : c.json({ ok: false, motivo: 'No encontré ese negocio.' }, 404, sinCache);
+    const r = await (deps.acciones?.[a] || (abre ? ABRE : ACCION)[a])(n, c, cuenta).catch((e) => { console.error('[negocios]', a, n.folio, e.message); return { ok: false, motivo: 'No se pudo. Intenta otra vez.' }; });
+    if (r.ok) console.log(`[negocios] ${a} ${n.folio} por ${cuenta.email || cuenta.id || '-'}`);
+    if (!abre) return c.json(r, 200, sinCache);
+    if (r.ok) return c.redirect(r.liga, 303);
+    const { paginaAviso } = await import('./negocios_pagina.js');
+    return c.html(paginaAviso(r.motivo), 409, sinCache);
+  });
+}

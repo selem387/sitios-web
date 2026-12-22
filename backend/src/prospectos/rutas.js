@@ -23,6 +23,7 @@ import * as pdb from './db.js';
 import { registrarEditor, atenderEditorNegocio } from './editor.js';
 import { encolar, enCola, usuarioDe, reanudar } from './construir.js';
 import { registrarMiEnvio } from './mi_envio.js';
+import { registrarNegocios } from './negocios.js';
 import { LETRAS } from '../generador/opciones/registro.js';
 
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -67,8 +68,20 @@ const pagina = (titulo, cuerpo, extraCss = '') => `<!doctype html><html lang="es
 export const POR_TANDA = 4;
 export const TEXTO_VER_MAS = 'Ver más';
 
-export function selectorProspecto(n, base) {
+/** Barra de la "Vista del negocio" cuando se abre desde la lista: dice qué es y regresa a su solapa. Colores del chat de websites.timewins.ai. */
+function barraVista(n) {
+  const lista = `${String(process.env.PROSPECCION_EQUIPO_URL || 'https://websites.timewins.ai').replace(/\/$/, '')}/negocios#por-enviar`;
+  return `<style>.vb{position:sticky;top:0;z-index:5;background:#fff;border-bottom:1px solid #DEE0E3;display:flex;flex-wrap:wrap;align-items:center;gap:8px 20px;padding:10px 16px;color:#1A1D23;font-family:'Plus Jakarta Sans',system-ui,sans-serif}.vb div{flex:1 1 220px}.vb b{display:block;font-size:14px}.vb p{font-size:13px;color:#4F5664}.vb a{display:inline-flex;align-items:center;justify-content:center;min-height:40px;padding:0 14px;border:1px solid #DEE0E3;border-radius:8px;color:#385E94;font-weight:600;font-size:14px;text-decoration:none}@media(max-width:520px){.vb a{width:100%}}</style>
+<div class="vb"><div><b>Vista del negocio</b><p>Así ve ${esc(n.nombre)} su liga. Aquí no se manda nada.</p></div><a href="${esc(lista)}">Volver a Por enviar</a></div>`;
+}
+/** Botones que en la vista del equipo no hacen nada: lo dicen al tocarlos. */
+const JS_SOLO = `document.addEventListener('click',function(e){var a=e.target.closest('[data-solo]');if(!a)return;e.preventDefault();var t=document.getElementById('solo');if(!t){t=document.createElement('p');t.id='solo';t.setAttribute('role','status');t.style.cssText='position:fixed;left:50%;bottom:24px;transform:translateX(-50%);z-index:9;background:#fff;color:#1A1D23;border:1px solid #DEE0E3;border-radius:12px;padding:14px;width:max-content;max-width:calc(100vw - 32px);box-shadow:0 4px 10px rgba(56,94,148,.25);font-size:14px';document.body.appendChild(t)}t.textContent='Ese botón es del negocio. En esta vista no hace nada.';t.hidden=false;clearTimeout(window.solo_t);window.solo_t=setTimeout(function(){t.hidden=true},5000)});`;
+
+/** equipo: la "Vista del negocio" (22-dic-2026): se ve igual, pero no cuenta como visita y los botones del negocio no hacen nada. */
+export function selectorProspecto(n, base, { equipo = false, desdeLista = false } = {}) {
   const ops = paraNegocio(n);
+  const eq = equipo ? `?eq=1${desdeLista ? '&de=negocios' : ''}` : '';
+  const suyo = (href) => (equipo ? 'href="#" data-solo' : `href="${href}"`);
   const css = `header{text-align:center;max-width:640px;margin:0 auto}h1{font-size:clamp(28px,6vw,42px);margin-top:6px}header p{margin-top:10px;color:#6B5E52}
 .g{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(300px,100%),1fr));gap:18px;max-width:720px;margin:28px auto 0}
 .op{background:#fff;border:1px solid #E5DACB;border-radius:20px;overflow:hidden;display:flex;flex-direction:column}
@@ -76,14 +89,14 @@ export function selectorProspecto(n, base) {
 .pie{padding:14px 16px;display:flex;flex-direction:column;gap:10px}.pie b{font-size:17px}.acc{display:flex;gap:10px;flex-wrap:wrap}.acc .btn{flex:1 1 120px;white-space:nowrap}
 footer{text-align:center;margin-top:36px;font-size:14px}
 .op.mas{display:none}.mas-box{text-align:center;margin-top:26px}.mas-btn{font-size:20px;font-weight:800;padding:18px 34px;border-radius:999px;border:0;background:#1F5E4B;color:#fff;cursor:pointer;box-shadow:0 6px 18px rgba(31,94,75,.35)}.mas-btn:hover{filter:brightness(1.1)}`;
-  const cards = ops.map((o, k) => `<article class="op${k >= POR_TANDA ? ' mas' : ''}"><a class="vista" href="${base}/p/${n.folio}/${o.i}" aria-label="Ver la opción ${k + 1} completa"><iframe src="${base}/p/${n.folio}/${o.i}?vista=1" loading="lazy" tabindex="-1" title="Vista previa de la opción ${k + 1}"></iframe></a>
-<div class="pie"><b>Opción ${k + 1} · ${esc(o.nombre)}</b><div class="acc"><a class="btn sec" href="${base}/p/${n.folio}/${o.i}">Verla completa</a><a class="btn wa" href="${base}/w/${n.folio}/${o.i}">Me gusta esta</a></div></div></article>`).join('');
+  const cards = ops.map((o, k) => `<article class="op${k >= POR_TANDA ? ' mas' : ''}"><a class="vista" href="${base}/p/${n.folio}/${o.i}${eq}" aria-label="Ver la opción ${k + 1} completa"><iframe src="${base}/p/${n.folio}/${o.i}?vista=1" loading="lazy" tabindex="-1" title="Vista previa de la opción ${k + 1}"></iframe></a>
+<div class="pie"><b>Opción ${k + 1} · ${esc(o.nombre)}</b><div class="acc"><a class="btn sec" href="${base}/p/${n.folio}/${o.i}${eq}">Verla completa</a><a class="btn wa" ${suyo(`${base}/w/${n.folio}/${o.i}`)}>Me gusta esta</a></div></div></article>`).join('');
   const hayMas = ops.length > POR_TANDA;
   const boton = hayMas ? `<div class="mas-box" id="mas"><button class="mas-btn" type="button" onclick="verMas()">${TEXTO_VER_MAS}</button></div><noscript><style>.op.mas{display:flex}#mas{display:none}</style></noscript>` : '';
   const js = `<script>function ajustar(){document.querySelectorAll('.vista').forEach(function(v){var f=v.querySelector('iframe');f.style.transform='scale('+(v.clientWidth/390)+')'})}addEventListener('resize',ajustar);ajustar();
-function verMas(){document.querySelectorAll('.op.mas').forEach(function(x){x.classList.remove('mas')});document.getElementById('mas').style.display='none';ajustar()}</script>`;
-  return pagina(`${n.nombre} · opciones de página`, `<div class="w"><header><p class="muted">Hecho para ${esc(n.nombre)}</p><h1>${ops.length === 1 ? 'Te hicimos una propuesta de página web' : 'Te hicimos varias opciones de página web'}</h1><p>Las armamos con tus fotos de Google Maps y tus redes. ${hayMas ? 'Aquí van primero las que más nos gustan; abajo puedes ver las demás. ' : ''}Ábrelas en tu celular y, si alguna te gusta, elígela: te atendemos por WhatsApp para terminarla con tu información.</p></header><div class="g">${cards}</div>${boton}
-<footer class="muted">¿Dudas? <a href="${base}/w/${n.folio}">Escríbenos por WhatsApp</a> · <a href="${base}/baja/${n.folio}">No quiero recibir más correos</a></footer></div>${js}`, css);
+function verMas(){document.querySelectorAll('.op.mas').forEach(function(x){x.classList.remove('mas')});document.getElementById('mas').style.display='none';ajustar()}${equipo ? JS_SOLO : ''}</script>`;
+  return pagina(`${n.nombre} · opciones de página`, `${equipo && desdeLista ? barraVista(n) : ''}<div class="w"><header><p class="muted">Hecho para ${esc(n.nombre)}</p><h1>${ops.length === 1 ? 'Te hicimos una propuesta de página web' : 'Te hicimos varias opciones de página web'}</h1><p>Las armamos con tus fotos de Google Maps y tus redes. ${hayMas ? 'Aquí van primero las que más nos gustan; abajo puedes ver las demás. ' : ''}Ábrelas en tu celular y, si alguna te gusta, elígela: te atendemos por WhatsApp para terminarla con tu información.</p></header><div class="g">${cards}</div>${boton}
+<footer class="muted">¿Dudas? <a ${suyo(`${base}/w/${n.folio}`)}>Escríbenos por WhatsApp</a> · <a ${suyo(`${base}/baja/${n.folio}`)}>No quiero recibir más correos</a></footer></div>${js}`, css);
 }
 
 /** Página del equipo (15-dic-2026, Sebastián: "una sola liga donde se pudieran ver todas las propuestas"): todas en una
@@ -129,7 +142,9 @@ export const PAQUETE = 4;
 export const paquete = (n) => visibles(n).slice(0, PAQUETE);
 /** Las que ve el negocio (22-dic-2026, Sebastián: "tienen que aparecer todas"): todas las que no se quitaron. Las que pasan
  *  de 4 salen solo si su última revisión automática las aprobó (n.aprobadas, lo pone conRevision); sin ese dato, solo 4. */
-export const paraNegocio = (n) => visibles(n).filter((o, k) => k < PAQUETE || (n.aprobadas || []).includes(o.i));
+export const paraNegocio = (n) => visibles(n).filter((o, k) => k < PAQUETE || aprobadasPorEquipo(n) || (n.aprobadas || []).includes(o.i));
+/** ¿Alguien del equipo aprobó sus propuestas con el botón (negocios.js), y son las de ahora? Entonces el negocio ve todas las que dejó a la vista. */
+export const aprobadasPorEquipo = (n) => Boolean(n.propuestas_aprobadas_en) && (!n.regenerado_en || new Date(n.propuestas_aprobadas_en) >= new Date(n.regenerado_en));
 /** Números de las propuestas aprobadas en una revisión: mismo número y misma plantilla que la lista actual. */
 export const aprobadasEn = (n, rev) => (rev?.opciones || []).filter((x) => x.ok === true && letraDe(n, x.numero) === x.letra).map((x) => Number(x.numero));
 /** Le pone a un negocio las propuestas aprobadas en su revisión vigente. Si no se puede leer, ninguna (solo ve 4). */
@@ -166,7 +181,7 @@ export function ordenRevisor(n) {
   return [...paq.map((o) => ({ ...o, extra: false, reserva: false, oculta: false })), ...resto.map((o) => ({ ...o, extra: true, reserva: true, oculta: false })), ...oc.map((o) => ({ ...o, extra: true, reserva: false, oculta: true }))];
 }
 
-async function opcionHtml(n, i, base, { vista = false, equipo = false } = {}) {
+async function opcionHtml(n, i, base, { vista = false, equipo = false, desdeLista = false } = {}) {
   const letra = letraDe(n, i);
   // Cuadrículas sin huecos (14-dic-2026): tarjetas de ejemplo donde la última fila queda incompleta.
   let html = conCuadriculasCompletas(await fs.readFile(path.join(DIR_PROPUESTAS, n.token, `${letra}.html`), 'utf8'), { negocio: { giro: n.giro, tipo: n.tipo, nombre: n.nombre } });
@@ -174,7 +189,7 @@ async function opcionHtml(n, i, base, { vista = false, equipo = false } = {}) {
   // Barra borrador: un solo botón "Pedir cambios" (Sebastián, 14-dic-2026) que abre el editor con chat (editor.js).
   // Una oculta solo la ve el equipo, y el equipo edita en su prueba (?eq=1): sin eso el editor decía "No encontrada".
   const acciones = { cambios: `${base}/p/${n.folio}/${i}/editar${equipo || ocultas(n).has(i) ? '?eq=1' : ''}` };
-  return conBarraBorrador(html, { acciones, modo: 'ir', volver: { url: `${base}/p/${n.folio}`, texto: `‹ ${textoVerLas(n)}` } });
+  return conBarraBorrador(html, { acciones, modo: 'ir', volver: { url: `${base}/p/${n.folio}${equipo ? `?eq=1${desdeLista ? '&de=negocios' : ''}` : ''}`, texto: `‹ ${textoVerLas(n)}` } });
 }
 
 function fichaBlanca(n, s, base, extra) {
@@ -291,7 +306,7 @@ async function atender(c, ruta, base, host) {
       await pdb.q(`INSERT INTO prospeccion.clics (negocio_id, tipo, ip, agente) VALUES ($1,'ver',$2,$3)`, [n.id, c.req.header('x-forwarded-for')?.split(',')[0] || null, agente.slice(0, 200)]).catch(() => {});
       import('./ghl_embudo.js').then((g) => g.sincronizarUno(n.id)).catch(() => {});
     }
-    return c.html(selectorProspecto(await conRevision(n), base), 200, { 'cache-control': 'no-store' });
+    return c.html(selectorProspecto(await conRevision(n), base, { equipo: c.req.query('eq') === '1', desdeLista: c.req.query('de') === 'negocios' }), 200, { 'cache-control': 'no-store' });
   }
   if (ruta.startsWith('/editar/') || /^\/p\/[a-z0-9]{4,12}\/\d{1,2}\/editar/.test(ruta)) { const r = await atenderEditorNegocio(c, ruta, base); if (r) return r; }
   if ((m = ruta.match(/^\/p\/([a-z0-9]{4,12})\/([1-9]|1[0-2])$/))) {
@@ -302,7 +317,7 @@ async function atender(c, ruta, base, host) {
     // Oculta: el negocio no la ve. Antes era un "No encontrada" seco y el equipo llegaba ahí con ligas viejas de la
     // lista (16-dic-2026, Impala); ahora dice que está oculta y lleva al editor del equipo (pide cuenta).
     if (ocultas(n).has(Number(m[2])) && !(await sesion(c)) && c.req.query('vista') !== '1') return c.html(paginaOculta(n, Number(m[2]), (await import('./revision_flujo.js')).ligaEquipo(n, Number(m[2]))), 404, { 'cache-control': 'no-store', 'x-robots-tag': 'noindex' });
-    try { return c.html(await opcionHtml(n, Number(m[2]), base, { vista: c.req.query('vista') === '1', equipo: c.req.query('eq') === '1' }), 200, { 'cache-control': 'no-store', 'x-robots-tag': 'noindex' }); }
+    try { return c.html(await opcionHtml(n, Number(m[2]), base, { vista: c.req.query('vista') === '1', equipo: c.req.query('eq') === '1', desdeLista: c.req.query('de') === 'negocios' }), 200, { 'cache-control': 'no-store', 'x-robots-tag': 'noindex' }); }
     catch { return c.text('No encontrada', 404); }
   }
   if ((m = ruta.match(/^\/w\/([a-z0-9]{4,12})(?:\/([1-9]|1[0-2]))?$/))) {
@@ -592,7 +607,7 @@ if (process.env.NODE_ENV !== 'test') setTimeout(() => import('./rehacer_aprobada
       FROM prospeccion.revision_auto r JOIN prospeccion.negocios n ON n.id = r.negocio_id ORDER BY r.creado DESC LIMIT $1`, [Math.min(100, Number(c.req.query('limite') || 20))])).rows;
     return c.json({ auto_aprobar: A.autoActiva(), minimo: A.minimoOpciones(), tope_dia: A.topeDia(), filas });
   });
-  if (process.env.NODE_ENV !== 'test') setTimeout(() => import('./negocios_diag.js').then((m) => m.diagNegocios()).catch((e) => console.error('[negocios diag]', e.message)), 25000).unref?.();
+  if (process.env.NODE_ENV !== 'test') setTimeout(() => import('./negocios.js').then((m) => m.bitacoraNegocios()).catch((e) => console.error('[negocios] bitácora', e.message)), 25000).unref?.();
   if (process.env.NODE_ENV !== 'test') setTimeout(() => bitacoraNegocioVe().catch((e) => console.error('[negocio ve todas]', e.message)), 20000).unref?.();
   // 22-dic-2026 (Sebastián): pasarles la revisión a las propuestas que el negocio no ve por no tenerla aprobada. Una vez; no le escribe a nadie.
   if (process.env.NODE_ENV !== 'test') setTimeout(() => import('./revisar_faltantes.js').then((m) => m.revisarFaltantesUnaVez().then(() => m.nombrePartidoUnaVez())).catch((e) => console.error('[faltantes]', e.message)), 45000).unref?.();
@@ -705,7 +720,7 @@ if (process.env.NODE_ENV !== 'test') setTimeout(() => import('./rehacer_aprobada
 // websites.timewins.ai/arranque: solo operadores con cuenta de timewins.ai (Sebastián = general, Jessica = operadora).
 export const volverA = (c) => {
   const ruta = String(c.req.path || '');
-  return c.req.method === 'GET' && /^\/editor\/[a-z0-9]{4,12}\/\d{1,2}$/.test(ruta) ? ruta : '/arranque';
+  return c.req.method === 'GET' && (ruta === '/negocios' || /^\/editor\/[a-z0-9]{4,12}\/\d{1,2}$/.test(ruta)) ? ruta : '/arranque';
 };
 function registrarArranque(app) {
   const operador = async (c) => {
@@ -721,15 +736,24 @@ function registrarArranque(app) {
   registrarEditor(app, operador);
   // Correo y WhatsApp de envío de cada operadora (16-dic-2026), con el mismo candado.
   registrarMiEnvio(app, operador);
+  // "Negocios" (22-dic-2026): la lista por etapas que reemplaza a /arranque.
+  registrarNegocios(app, operador);
   const firma = (c, cuenta) => String(c.req.query('firma') || (cuenta.operador === 'general' ? 'Jessica' : String(cuenta.nombre || 'Jessica').split(' ')[0])).slice(0, 40);
   const A = () => import('./arranque.js');
+  // 22-dic-2026: la lista es /negocios; las ligas viejas a /arranque siguen sirviendo. La página de antes, con el embudo y los
+  // envíos por tandas (apagados), queda en /arranque/tandas solo para el operador general.
   app.get('/arranque', async (c) => {
+    const { res } = await operador(c);
+    return res || c.redirect('/negocios', 302);
+  });
+  app.get('/arranque/tandas', async (c) => {
     const { cuenta, res } = await operador(c);
     if (res) return res;
+    if (cuenta.operador !== 'general') return c.redirect('/negocios', 302);
     const a = await A();
     const { resultadoConfiguracion } = await import('./ycloud_config.js');
     const { estadoCarrusel } = await import('./carrusel.js');
-    const [lista, emb, tandas, car] = await Promise.all([a.mejores(30), a.embudo(), a.ajuste('tandas', {}), estadoCarrusel().catch(() => ({ listo: false }))]);
+    const [lista, emb, tandas, car] = await Promise.all([a.mejores(30, { soloAprobadas: true }), a.embudo(), a.ajuste('tandas', {}), estadoCarrusel().catch(() => ({ listo: false }))]);
     return c.html(a.paginaArranque({ lista, emb, quien: firma(c, cuenta), general: cuenta.operador === 'general', tandas: { ...a.TANDAS_DEF, ...tandas }, plantilla: resultadoConfiguracion().plantilla_estado,
       carrusel: !!car.listo, aviso: String(c.req.query('aviso') || '').slice(0, 300) }),
       200, { 'cache-control': 'no-store', 'x-robots-tag': 'noindex' });
@@ -752,7 +776,7 @@ function registrarArranque(app) {
     const { enviarCarrusel } = await import('./carrusel.js');
     const r = await enviarCarrusel(n, { correo: cuenta.email || cuenta.telefono || null, nombre: firma(c, cuenta) }).catch((e) => ({ ok: false, motivo: e.message }));
     const aviso = r.ok ? `Listo: le llegó el carrusel a ${n.nombre}.` : `No se mandó a ${n.nombre}: ${r.motivo}`;
-    return c.redirect(`/arranque?firma=${encodeURIComponent(firma(c, cuenta))}&aviso=${encodeURIComponent(aviso)}`, 303);
+    return c.redirect(`/arranque/tandas?firma=${encodeURIComponent(firma(c, cuenta))}&aviso=${encodeURIComponent(aviso)}`, 303);
   });
   app.post('/arranque/deshacer/:folio', async (c) => {
     const { res } = await operador(c);
@@ -778,7 +802,7 @@ function registrarArranque(app) {
     const num = (v, min, max, def) => Math.min(max, Math.max(min, Number(v) || def));
     await a.ponerAjuste('tandas', { ...t, encendido: b.encendido === '1', tamano: num(b.tamano, 1, 50, 10), cada_horas: num(b.cada_horas, 1, 24, 2), tope_dia: num(b.tope_dia, 1, 200, 30) });
     console.log(`[tandas] ${b.encendido === '1' ? 'encendidas' : 'apagadas'} por ${cuenta.email || cuenta.id}`);
-    return c.redirect('/arranque', 303);
+    return c.redirect('/arranque/tandas', 303);
   });
   if (process.env.NODE_ENV !== 'test') {
     import('node-cron').then(({ default: cron }) => cron.schedule('*/10 * * * *', () => A().then((a) => a.pasadaTandas()).then((r) => { if (r.en_fila) console.log('[tandas]', JSON.stringify(r)); })
