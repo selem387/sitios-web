@@ -10,7 +10,7 @@ import * as pdb from './db.js';
 export const FOLIO = 'nprsx9';
 export const ENSAYO = 'ensayoImpala22dic';
 /** Al cambiar textos, fotos o plantillas se sube, para que el ensayo se vuelva a armar. */
-export const VUELTA = 2;
+export const VUELTA = 3;
 /** Las que ya se vieron bien en el ensayo y pasan a la liga del negocio. */
 export const LISTAS = ['AG', 'AK', 'AJ'];
 
