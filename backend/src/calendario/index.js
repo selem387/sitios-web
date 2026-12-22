@@ -8,6 +8,7 @@
 // - POST /calendario/<token>/evento: qué hizo el cliente (abrió, vio un día, vio los planes, eligió plan). De aquí sale el
 //   segundo WhatsApp: calendarios.abierto y calendarios.plan.
 // Planes (22-dic-2026): $10 por publicación por red, 30 al mes en 2 redes = $600; 3 meses con 20% menos; 1 año con 50%.
+// El cobro (Stripe) está en cobro.js.
 import crypto from 'node:crypto';
 import fs from 'node:fs/promises';
 import path from 'node:path';
@@ -17,18 +18,24 @@ import { config } from '../config.js';
 import { HttpError } from '../util.js';
 import { FRECUENCIAS, PRECIO_PUBLICACION } from '../prospectos/oferta.js';
 import { paginaCalendario, paginaNoEsta } from './pagina.js';
+import { msiActivo } from './msi.js';
 
 const DIR_MUESTRA = path.join(path.dirname(fileURLToPath(import.meta.url)), 'muestra');
 const REDES = new Set(['facebook', 'instagram', 'tiktok', 'youtube', 'x']);
 export const EVENTOS = ['abierto', 'dia', 'planes', 'plan'];
 
-function plan(clave, nombre, meses, descuento) {
+function plan(clave, nombre, meses, descuento, menos = 0) {
   const mes = FRECUENCIAS.diario.mensual;
   const normal = mes * meses;
-  const total = Math.round(normal * (1 - descuento));
+  const total = Math.round(normal * (1 - descuento)) - menos;
   return { clave, nombre, meses, descuento, total, al_mes: Math.round(total / meses), ahorro: normal - total, por_publicacion: Math.round(PRECIO_PUBLICACION * (1 - descuento)) };
 }
-export const PLANES = [plan('mes', 'Mes a mes', 1, 0), plan('trimestre', '3 meses', 3, 0.2), plan('anio', '1 año', 12, 0.5)];
+// El año se cobra a $3,599 y no a $3,600: Stripe solo limita los meses sin intereses por monto y para toda la cuenta. Con los
+// 6 meses activos desde $3,600, esta compra ofrece hasta 3 y la de rescate (RESCATE, $3,600) hasta 6.
+export const PLANES = [plan('mes', 'Mes a mes', 1, 0), plan('trimestre', '3 meses', 3, 0.2), plan('anio', '1 año', 12, 0.5, 1)];
+
+/** Año con hasta 6 meses sin intereses (6 pagos de $600): no sale en la página, se manda a quien no se decide. */
+export const RESCATE = { ...PLANES[2], clave: 'anio6', total: PLANES[2].total + 1 };
 
 let listo = null;
 export function migrar({ q = db.q } = {}) {
@@ -49,7 +56,10 @@ export function migrar({ q = db.q } = {}) {
       plan_elegido   timestamptz,
       creado         timestamptz NOT NULL DEFAULT now(),
       actualizado    timestamptz NOT NULL DEFAULT now()
-    );`).catch((e) => { listo = null; throw e; });
+    );
+    ALTER TABLE calendarios ADD COLUMN IF NOT EXISTS entrevista_id uuid;      -- sin ella no se puede activar el plan: no se cobra
+    ALTER TABLE calendarios ADD COLUMN IF NOT EXISTS pagado timestamptz;
+    ALTER TABLE calendarios ADD COLUMN IF NOT EXISTS pago jsonb;`).catch((e) => { listo = null; throw e; });
   return listo;
 }
 
@@ -79,7 +89,9 @@ export function validar(d) {
   }).sort((x, y) => x.dia - y.dia);
   const ligas_pago = {};
   for (const p of PLANES) if (d.ligas_pago?.[p.clave]) ligas_pago[p.clave] = esHttps(d.ligas_pago[p.clave]) ? d.ligas_pago[p.clave] : mal(`liga de pago no válida: ${p.clave}`);
-  return { referencia, negocio, mes, color: /^#[0-9a-f]{6}$/i.test(d.color || '') ? d.color.toLowerCase() : null, logo: esHttps(d.logo) ? d.logo : null, publicaciones, ligas_pago };
+  const entrevista_id = d.entrevista_id || null;
+  if (entrevista_id && !/^[0-9a-f]{8}-([0-9a-f]{4}-){3}[0-9a-f]{12}$/i.test(entrevista_id)) mal('entrevista_id no válido');
+  return { entrevista_id, referencia, negocio, mes, color: /^#[0-9a-f]{6}$/i.test(d.color || '') ? d.color.toLowerCase() : null, logo: esHttps(d.logo) ? d.logo : null, publicaciones, ligas_pago };
 }
 
 export const urlCalendario = (token) => `${config.urlClientes}/calendario/${token}`;
@@ -88,10 +100,10 @@ export const urlCalendario = (token) => `${config.urlClientes}/calendario/${toke
 export async function guardar(datos, { q = db.q } = {}) {
   const d = validar(datos);
   await migrar({ q });
-  const r = await q(`INSERT INTO calendarios (token, referencia, negocio, mes, color, logo, publicaciones, ligas_pago) VALUES ($1,$2,$3,$4,$5,$6,$7,$8)
+  const r = await q(`INSERT INTO calendarios (token, referencia, negocio, mes, color, logo, publicaciones, ligas_pago, entrevista_id) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9)
       ON CONFLICT (referencia) DO UPDATE SET negocio=EXCLUDED.negocio, mes=EXCLUDED.mes, color=EXCLUDED.color, logo=EXCLUDED.logo,
-        publicaciones=EXCLUDED.publicaciones, ligas_pago=EXCLUDED.ligas_pago, actualizado=now() RETURNING token`,
-  [crypto.randomBytes(16).toString('base64url'), d.referencia, d.negocio, d.mes, d.color, d.logo, JSON.stringify(d.publicaciones), JSON.stringify(d.ligas_pago)]);
+        publicaciones=EXCLUDED.publicaciones, ligas_pago=EXCLUDED.ligas_pago, entrevista_id=coalesce(EXCLUDED.entrevista_id, calendarios.entrevista_id), actualizado=now() RETURNING token`,
+  [crypto.randomBytes(16).toString('base64url'), d.referencia, d.negocio, d.mes, d.color, d.logo, JSON.stringify(d.publicaciones), JSON.stringify(d.ligas_pago), d.entrevista_id]);
   return { token: r.rows[0].token, url: urlCalendario(r.rows[0].token) };
 }
 
@@ -117,7 +129,7 @@ export async function anotar(token, ev, { q = db.q } = {}) {
   if (ev.tipo === 'plan') {
     if (!PLANES.some((p) => p.clave === ev.plan)) mal('plan no válido');
     await q('UPDATE calendarios SET plan=$2, plan_elegido=now() WHERE token=$1', [token, ev.plan]);
-    return { ok: true, pago: c.ligas_pago?.[ev.plan] || null };
+    return { ok: true, pago: c.ligas_pago?.[ev.plan] || (await import('./cobro.js')).ligaPagar(c, ev.plan) };
   }
   return { ok: true };
 }
@@ -154,7 +166,8 @@ function autorizar(c) {
   if (!b.length || a.length !== b.length || !crypto.timingSafeEqual(a, b)) throw new HttpError(401, 'X-API-Key inválida');
 }
 
-export function registerCalendarioRoutes(app, wrap, { q = db.q } = {}) {
+export function registerCalendarioRoutes(app, wrap, { q = db.q, cobro = {} } = {}) {
+  import('./cobro.js').then((m) => m.rutasCobro(app, { q, ...cobro })).catch((e) => console.error('[calendario] cobro', e.message));
   app.post('/calendario/v1', wrap(async (c) => { autorizar(c); return guardar(await c.req.json().catch(() => mal('JSON inválido')), { q }); }));
   app.get('/calendario/muestra/:nombre', servirMuestra);
   app.get('/calendario/:token', wrap(async (c) => {
@@ -162,7 +175,7 @@ export function registerCalendarioRoutes(app, wrap, { q = db.q } = {}) {
     const cal = t === 'ejemplo' ? await ejemplo() : await leer(t, { q });
     c.header('x-robots-tag', 'noindex, nofollow');
     c.header('cache-control', 'no-cache');
-    return cal ? c.html(paginaCalendario(cal, PLANES)) : c.html(paginaNoEsta(), 404);
+    return cal ? c.html(paginaCalendario(cal, PLANES, { msi: msiActivo() })) : c.html(paginaNoEsta(), 404);
   }));
   app.post('/calendario/:token/evento', wrap(async (c) => {
     const ev = await c.req.json().catch(() => mal('JSON inválido'));

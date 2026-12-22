@@ -15,11 +15,11 @@ export function colorLegible(hex) {
   return `#${c.map((x) => x.toString(16).padStart(2, '0')).join('')}`;
 }
 
-function tarjetas(planes) {
+function tarjetas(planes, { msi = false } = {}) {
   return `<div class="planes">${planes.map((p) => `<article class="plan${p.clave === 'anio' ? ' mejor' : ''}">
 <h3>${esc(p.nombre)}${p.clave === 'anio' ? '<span class="sello">La más conveniente</span>' : ''}</h3>
 <p class="precio"><b>${peso(p.al_mes)}</b> al mes</p>
-<p class="cobro">${p.meses === 1 ? 'Pagas cada mes' : `Un solo pago de ${peso(p.total)}. Ahorras ${peso(p.ahorro)}`}</p>
+<p class="cobro">${p.meses === 1 ? 'Pagas cada mes' : `Un solo pago de ${peso(p.total)}. Ahorras ${peso(p.ahorro)}`}</p>${msi && p.clave === 'anio' ? '\n<p class="cobro">O hasta 3 meses sin intereses con tarjeta de crédito</p>' : ''}
 <p class="cada">${peso(p.por_publicacion)} por publicación</p>
 <button type="button" class="elegir" data-plan="${p.clave}">Elegir ${esc(p.nombre.toLowerCase())}</button></article>`).join('')}</div>
 <ul class="incluye"><li>Una publicación diaria en Facebook e Instagram</li><li>Videos, imágenes y textos hechos para tu negocio</li><li>Tú apruebas cada una antes de que salga</li><li>Tu primer mes va de regalo; el plan empieza después</li></ul>
@@ -28,7 +28,7 @@ function tarjetas(planes) {
 
 const FUENTES = '<link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin><link href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,600;12..96,800&family=Figtree:wght@400;600;700&display=swap" rel="stylesheet">';
 
-export function paginaCalendario(cal, planes) {
+export function paginaCalendario(cal, planes, opciones = {}) {
   const [a, m] = cal.mes.split('-').map(Number);
   const mes = MESES[m - 1];
   const total = new Date(Date.UTC(a, m, 0)).getUTCDate();
@@ -105,12 +105,12 @@ dialog{border:0;padding:0;margin:0;color:var(--tinta);background:#fff;max-width:
 <h1>Tu ${mes} ya está listo</h1><p>${pubs.length} publicaciones${cuenta ? `, ${cuenta}` : ''}. Toca un día para verla.</p></div></header>
 <main class="marco"><div class="semana" aria-hidden="true">${DIAS.map((d) => `<span>${d[0].toUpperCase()}<span>${d.slice(1)}</span></span>`).join('')}</div>
 <div class="mes">${celdas}</div>${videos ? '<p class="nota">Las que tienen un triángulo son videos.</p>' : ''}
-<section id="planes"><h2>Sigue publicando todos los días</h2>${tarjetas(planes)}</section></main>
+<section id="planes"><h2>Sigue publicando todos los días</h2>${tarjetas(planes, opciones)}</section></main>
 <div class="barra"><button type="button" class="cta" id="quiero">Quiero estas publicaciones</button></div>
 <dialog id="ver" aria-labelledby="fecha"><div class="tope"><strong id="fecha"></strong><button type="button" class="redondo" data-cerrar aria-label="Cerrar"><svg viewBox="0 0 24 24"><path d="M5 5l14 14M19 5L5 19"/></svg></button></div>
 <div class="cuerpo"><div class="medio"><div id="pieza" style="display:contents"></div><button type="button" class="redondo ant" aria-label="Día anterior"><svg viewBox="0 0 24 24"><path d="M15 4l-8 8 8 8"/></svg></button><button type="button" class="redondo sig" aria-label="Día siguiente"><svg viewBox="0 0 24 24"><path d="M9 4l8 8-8 8"/></svg></button></div>
 <div class="texto"><p class="en"></p><p id="copy"></p></div></div></dialog>
-<dialog id="oferta" aria-labelledby="ofertat"><div class="tope"><h2 id="ofertat">Elige tu plan</h2><button type="button" class="redondo" data-cerrar aria-label="Cerrar"><svg viewBox="0 0 24 24"><path d="M5 5l14 14M19 5L5 19"/></svg></button></div>${tarjetas(planes)}</dialog>
+<dialog id="oferta" aria-labelledby="ofertat"><div class="tope"><h2 id="ofertat">Elige tu plan</h2><button type="button" class="redondo" data-cerrar aria-label="Cerrar"><svg viewBox="0 0 24 24"><path d="M5 5l14 14M19 5L5 19"/></svg></button></div>${tarjetas(planes, opciones)}</dialog>
 <script>(()=>{
 const D=${json(datos)},$=(s,r=document)=>r.querySelector(s),$$=(s)=>[...document.querySelectorAll(s)];
 const ver=$('#ver'),oferta=$('#oferta'),vistos=new Set(),NOMBRE={facebook:'Facebook',instagram:'Instagram',tiktok:'TikTok',youtube:'YouTube',x:'X'};
@@ -158,5 +158,8 @@ $$('.elegir').forEach(b=>b.onclick=async()=>{const caja=b.closest('#oferta,#plan
   $$('.elegir').forEach(x=>x.disabled=false);av.textContent=t;av.hidden=false;av.scrollIntoView({block:'nearest',behavior:'smooth'})});
 })()</script></body></html>`;
 }
+
+/** Página corta de aviso (pago recibido, liga que ya no aplica). */
+export const paginaAviso = (titulo, texto, extra = '') => `<!doctype html><html lang="es-MX"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="robots" content="noindex">${extra}<title>${esc(titulo)}</title>${FUENTES}</head><body style="font:18px/1.5 Figtree,system-ui,sans-serif;max-width:30em;margin:16vh auto;padding:0 20px;color:#1c1d1b"><h1 style="font:800 34px/1.1 'Bricolage Grotesque',sans-serif">${esc(titulo)}</h1><p>${esc(texto)}</p></body></html>`;
 
 export const paginaNoEsta = () => `<!doctype html><html lang="es-MX"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Calendario no encontrado</title>${FUENTES}</head><body style="font:18px/1.5 Figtree,system-ui,sans-serif;max-width:30em;margin:16vh auto;padding:0 20px;color:#1c1d1b"><h1 style="font:800 34px/1.1 'Bricolage Grotesque',sans-serif">No encontramos este calendario</h1><p>Revisa que la liga esté completa o vuelve a abrirla desde el mensaje de WhatsApp.</p></body></html>`;
