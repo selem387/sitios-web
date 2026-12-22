@@ -24,7 +24,7 @@ import crypto from 'node:crypto';
 import * as pdb from './db.js';
 import { DIR_PROPUESTAS } from '../generador/propuestas_html.js';
 import { conCuadriculasCompletas } from '../generador/kit/cuadriculas.js';
-import { letraDe, ocultas, visibles, paquete, ordenRevisor, sesion } from './rutas.js';
+import { letraDe, ocultas, visibles, paraNegocio, conRevision, ordenRevisor, sesion } from './rutas.js';
 import { puntajesDe } from './puntajes.js';
 import { DOMINIOS } from './correos.js';
 import { botonSalir } from '../cuentas/salir.js';
@@ -215,9 +215,9 @@ export async function historialSesion(n, { q = null, cuantos = 30 } = {}) {
 
 /** Opciones del desplegable (número fijo, nombre, puntaje y si está oculta). */
 export function opcionesEditor(n, { negocio = false, prueba = false } = {}) {
-  // El negocio ve su paquete de 4. El equipo (17-dic-2026, Sebastián): primero esas mismas 4 en el mismo orden y, con el
+  // El negocio ve las mismas que en su página (paraNegocio, 22-dic-2026). El equipo (17-dic-2026, Sebastián): primero las 4 del paquete en el mismo orden y, con el
   // botón "Ver las otras N", las de reserva y las ocultas (extra: true), para cambiar alguna.
-  return negocio && !prueba ? paquete(n).map((o, k) => ({ i: o.i, etq: `Opción ${k + 1}`, nombre: o.nombre || '', oculta: false, extra: false }))
+  return negocio && !prueba ? paraNegocio(n).map((o, k) => ({ i: o.i, etq: `Opción ${k + 1}`, nombre: o.nombre || '', oculta: false, extra: false }))
     : ordenRevisor(n).map((o) => ({ i: o.i, etq: `Propuesta ${o.i}`, nombre: o.nombre || '', oculta: o.oculta, reserva: o.reserva, extra: o.extra, puntaje: puntajesDe(n).get(o.i) ?? null }));
 }
 export const textoOpcion = (o) => `${o.etq}${o.nombre ? ` · ${o.nombre}` : ''}${o.puntaje != null ? ` · ${o.puntaje}/10` : ''}${o.oculta ? ' (oculta)' : o.reserva ? ' (reserva)' : ''}`;
@@ -407,7 +407,7 @@ export async function atenderEditorNegocio(c, ruta, base) {
   const post = c.req.method === 'POST';
   if (!accion && !post) {
     if (!prueba) await pdb.q(`INSERT INTO prospeccion.clics (negocio_id, tipo, opcion) VALUES ($1,'editor',$2)`, [n.id, i]).catch(() => {});
-    return c.html(paginaEditor(n, i, { hist: await historial(n, i, prueba ? 'prueba' : 'negocio'), negocio: true, base, prueba }), 200, sinCache);
+    return c.html(paginaEditor(await conRevision(n), i, { hist: await historial(n, i, prueba ? 'prueba' : 'negocio'), negocio: true, base, prueba }), 200, sinCache);
   }
   if (accion === 'html' && !post) {
     const html = await fs.readFile(archivoDe(n, i), 'utf8').catch(() => null);

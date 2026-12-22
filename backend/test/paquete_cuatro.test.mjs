@@ -1,4 +1,4 @@
-// Regla de Sebastián (17-dic-2026): se generan mínimo 6 propuestas; el negocio ve 4 en su primer paquete; el revisor del
+// Regla de Sebastián (17-dic-2026): se generan mínimo 6 propuestas; el negocio ve primero 4 y las demás con "Ver más" (22-dic-2026, negocio_ve_todas.test.mjs); el revisor del
 // equipo muestra primero esas 4 (mismo orden) y un botón "Ver las otras N" con las de reserva y las ocultas; con menos de
 // 4 visibles no sale el WhatsApp.
 import { test } from 'node:test';
@@ -16,13 +16,13 @@ test('constantes de la regla', () => {
   assert.equal(MINIMO_GENERADAS, 6);
 });
 
-test('el negocio ve solo 4 aunque haya 6 visibles; si oculta una, entra una de reserva', () => {
+test('el paquete (mínimo para mandar y orden del equipo) sigue siendo de 4; sin revisión aprobada el negocio ve solo esas', () => {
   assert.deepEqual(paquete(neg(6)).map((o) => o.i), [1, 2, 3, 4]);
   assert.deepEqual(paquete(neg(6, [2])).map((o) => o.i), [1, 3, 4, 5]);
   const ops = opcionesEditor(neg(6, [2]), { negocio: true });
   assert.deepEqual(ops.map((o) => o.etq), ['Opción 1', 'Opción 2', 'Opción 3', 'Opción 4']);
   const html = selectorProspecto(neg(6), 'https://timewins.site');
-  assert.match(html, /Te hicimos 4 opciones/);
+  assert.match(html, /Te hicimos varias opciones de página web/);
   assert.doesNotMatch(html, /\/p\/nprsx9\/5\?vista/);
 });
 

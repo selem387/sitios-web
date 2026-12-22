@@ -62,26 +62,27 @@ a{color:inherit}.w{max-width:1080px;margin:0 auto;padding:28px 16px 64px}h1,h2{f
 .muted{color:#6B5E52}`;
 const pagina = (titulo, cuerpo, extraCss = '') => `<!doctype html><html lang="es"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><meta name="robots" content="noindex,nofollow"><title>${esc(titulo)}</title>${FUENTES}<style>${BASE_CSS}${extraCss}</style></head><body>${cuerpo}</body></html>`;
 
-export const POR_TANDA = 3;
-export const textoVerMas = (resto) => (resto >= POR_TANDA ? `Ver ${POR_TANDA} diseños más` : resto === 1 ? 'Ver 1 diseño más' : `Ver ${resto} diseños más`);
+// 22-dic-2026 (Sebastián: "tienen que aparecer todas", "que no diga cuántas", "que diga simplemente ver más"): primero 4 y
+// un botón "Ver más" que muestra todas las demás. Ningún texto de la página dice cuántas son.
+export const POR_TANDA = 4;
+export const TEXTO_VER_MAS = 'Ver más';
 
 export function selectorProspecto(n, base) {
-  const ops = paquete(n);
+  const ops = paraNegocio(n);
   const css = `header{text-align:center;max-width:640px;margin:0 auto}h1{font-size:clamp(28px,6vw,42px);margin-top:6px}header p{margin-top:10px;color:#6B5E52}
-.g{display:grid;grid-template-columns:repeat(auto-fill,minmax(300px,1fr));gap:18px;margin-top:28px}
+.g{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(300px,100%),1fr));gap:18px;max-width:720px;margin:28px auto 0}
 .op{background:#fff;border:1px solid #E5DACB;border-radius:20px;overflow:hidden;display:flex;flex-direction:column}
 .vista{position:relative;aspect-ratio:4/5;overflow:hidden;background:#EFE7DA}.vista iframe{position:absolute;top:0;left:0;width:390px;height:780px;border:0;transform-origin:0 0;pointer-events:none}
 .pie{padding:14px 16px;display:flex;flex-direction:column;gap:10px}.pie b{font-size:17px}.acc{display:flex;gap:10px;flex-wrap:wrap}.acc .btn{flex:1 1 120px;white-space:nowrap}
 footer{text-align:center;margin-top:36px;font-size:14px}
-.op.mas{display:none}.mas-box{text-align:center;margin-top:26px}.mas-btn{font-size:20px;font-weight:800;padding:18px 34px;border-radius:999px;border:0;background:#1F5E4B;color:#fff;cursor:pointer;box-shadow:0 6px 18px rgba(31,94,75,.35)}.mas-btn:hover{filter:brightness(1.1)}.mas-box p{margin-top:8px;font-size:15px}`;
-  // De 3 en 3 (13-dic-2026, Sebastián): las 3 mejor calificadas primero y un botón muy visible para ver las siguientes.
+.op.mas{display:none}.mas-box{text-align:center;margin-top:26px}.mas-btn{font-size:20px;font-weight:800;padding:18px 34px;border-radius:999px;border:0;background:#1F5E4B;color:#fff;cursor:pointer;box-shadow:0 6px 18px rgba(31,94,75,.35)}.mas-btn:hover{filter:brightness(1.1)}`;
   const cards = ops.map((o, k) => `<article class="op${k >= POR_TANDA ? ' mas' : ''}"><a class="vista" href="${base}/p/${n.folio}/${o.i}" aria-label="Ver la opción ${k + 1} completa"><iframe src="${base}/p/${n.folio}/${o.i}?vista=1" loading="lazy" tabindex="-1" title="Vista previa de la opción ${k + 1}"></iframe></a>
 <div class="pie"><b>Opción ${k + 1} · ${esc(o.nombre)}</b><div class="acc"><a class="btn sec" href="${base}/p/${n.folio}/${o.i}">Verla completa</a><a class="btn wa" href="${base}/w/${n.folio}/${o.i}">Me gusta esta</a></div></div></article>`).join('');
-  const resto = Math.max(0, ops.length - POR_TANDA);
-  const boton = resto ? `<div class="mas-box" id="mas"><button class="mas-btn" type="button" onclick="verMas()">${textoVerMas(resto)}</button><p class="muted">Tenemos ${resto} ${resto === 1 ? 'diseño más' : 'diseños más'} para ti</p></div><noscript><style>.op.mas{display:flex}#mas{display:none}</style></noscript>` : '';
+  const hayMas = ops.length > POR_TANDA;
+  const boton = hayMas ? `<div class="mas-box" id="mas"><button class="mas-btn" type="button" onclick="verMas()">${TEXTO_VER_MAS}</button></div><noscript><style>.op.mas{display:flex}#mas{display:none}</style></noscript>` : '';
   const js = `<script>function ajustar(){document.querySelectorAll('.vista').forEach(function(v){var f=v.querySelector('iframe');f.style.transform='scale('+(v.clientWidth/390)+')'})}addEventListener('resize',ajustar);ajustar();
-function verMas(){var q=document.querySelectorAll('.op.mas');for(var k=0;k<q.length&&k<${POR_TANDA};k++)q[k].classList.remove('mas');ajustar();var r=document.querySelectorAll('.op.mas').length,b=document.getElementById('mas');if(!r){b.style.display='none';return}b.querySelector('button').textContent=r>=${POR_TANDA}?'Ver ${POR_TANDA} diseños más':(r===1?'Ver 1 diseño más':'Ver '+r+' diseños más');b.querySelector('p').textContent='Tenemos '+r+(r===1?' diseño más':' diseños más')+' para ti'}</script>`;
-  return pagina(`${n.nombre} · ${ops.length} opciones de página`, `<div class="w"><header><p class="muted">Hecho para ${esc(n.nombre)}</p><h1>Te hicimos ${ops.length} opciones de página web</h1><p>Las armamos con tus fotos de Google Maps y tus redes. ${resto ? `Aquí van primero las ${POR_TANDA} que más nos gustan; abajo puedes ver las demás. ` : ''}Ábrelas en tu celular y, si alguna te gusta, elígela: te atendemos por WhatsApp para terminarla con tu información.</p></header><div class="g">${cards}</div>${boton}
+function verMas(){document.querySelectorAll('.op.mas').forEach(function(x){x.classList.remove('mas')});document.getElementById('mas').style.display='none';ajustar()}</script>`;
+  return pagina(`${n.nombre} · opciones de página`, `<div class="w"><header><p class="muted">Hecho para ${esc(n.nombre)}</p><h1>${ops.length === 1 ? 'Te hicimos una propuesta de página web' : 'Te hicimos varias opciones de página web'}</h1><p>Las armamos con tus fotos de Google Maps y tus redes. ${hayMas ? 'Aquí van primero las que más nos gustan; abajo puedes ver las demás. ' : ''}Ábrelas en tu celular y, si alguna te gusta, elígela: te atendemos por WhatsApp para terminarla con tu información.</p></header><div class="g">${cards}</div>${boton}
 <footer class="muted">¿Dudas? <a href="${base}/w/${n.folio}">Escríbenos por WhatsApp</a> · <a href="${base}/baja/${n.folio}">No quiero recibir más correos</a></footer></div>${js}`, css);
 }
 
@@ -120,17 +121,42 @@ export const letraDe = (n, i) => n.opciones?.[i - 1]?.letra || LETRAS[i - 1];
 export const ocultas = (n) => new Set((Array.isArray(n.ocultas) ? n.ocultas : []).map(Number));
 // Orden (13-dic-2026): las que la operadora calificó, de mayor a menor puntaje; después las demás en su orden.
 export const visibles = (n) => ordenarPorPuntaje(n, (n.opciones || []).map((o, i) => ({ ...o, i: i + 1 })).filter((o) => !ocultas(n).has(o.i)));
-// Regla de Sebastián (17-dic-2026): se generan mínimo 6 propuestas y en el primer paquete el negocio ve 4; las demás
-// quedan de reserva (entran solas si la operadora oculta alguna del paquete).
+// Regla de Sebastián (17-dic-2026): se generan mínimo 6 propuestas y en el primer paquete el negocio ve 4. Desde el
+// 22-dic-2026 ve las demás con "Ver más" (paraNegocio).
 export const MINIMO_GENERADAS = 6;
 export const PAQUETE = 4;
-/** Las que ve el negocio: las primeras 4 visibles, en el orden en que las ve. */
+/** Las primeras 4 visibles, en el orden en que las ve el negocio (mínimo para mandar y orden del editor del equipo). */
 export const paquete = (n) => visibles(n).slice(0, PAQUETE);
-/** Texto "Ver las N" (17-dic-2026): cuenta solo las que ve el negocio, no todas las generadas. */
-export function textoVerLas(n) {
-  const k = paquete(n).length;
-  return k === 1 ? 'Ver la propuesta' : k ? `Ver las ${k}` : 'Ver las propuestas';
+/** Las que ve el negocio (22-dic-2026, Sebastián: "tienen que aparecer todas"): todas las que no se quitaron. Las que pasan
+ *  de 4 salen solo si su última revisión automática las aprobó (n.aprobadas, lo pone conRevision); sin ese dato, solo 4. */
+export const paraNegocio = (n) => visibles(n).filter((o, k) => k < PAQUETE || (n.aprobadas || []).includes(o.i));
+/** Números de las propuestas aprobadas en una revisión: mismo número y misma plantilla que la lista actual. */
+export const aprobadasEn = (n, rev) => (rev?.opciones || []).filter((x) => x.ok === true && letraDe(n, x.numero) === x.letra).map((x) => Number(x.numero));
+/** Le pone a un negocio las propuestas aprobadas en su revisión vigente. Si no se puede leer, ninguna (solo ve 4). */
+export async function conRevision(n, { vigente = null } = {}) {
+  if (!n) return n;
+  const rev = visibles(n).length > PAQUETE ? await (vigente || (async (x) => (await import('./revision_auto.js')).revisionVigente(x)))(n).catch((err) => { console.error('[negocio ve todas] revisión', n.folio, err.message); return null; }) : null;
+  return { ...n, aprobadas: aprobadasEn(n, rev) };
 }
+/** Bitácora (22-dic-2026): propuestas que todavía no se le muestran al negocio por no tener la revisión aprobada, y negocios con menos de 6 a la vista. */
+export async function bitacoraNegocioVe({ negocios = null, vigente = null, decir = console.log } = {}) {
+  const lista = negocios || (await pdb.q(`SELECT * FROM prospeccion.negocios WHERE token IS NOT NULL AND baja IS NOT TRUE ORDER BY folio`)).rows;
+  const faltan = [], cortos = [], porCuantas = {};
+  for (const x of lista) {
+    const n = await conRevision(x, { vigente }), v = visibles(n), ve = new Set(paraNegocio(n).map((o) => o.i));
+    porCuantas[ve.size] = [...(porCuantas[ve.size] || []), n.folio];
+    const sin = v.filter((o) => !ve.has(o.i)).map((o) => o.i);
+    if (sin.length) faltan.push({ folio: n.folio, nombre: n.nombre, sin });
+    if (v.length < MINIMO_GENERADAS) cortos.push({ folio: n.folio, nombre: n.nombre, visibles: v.length });
+  }
+  decir(`[negocio ve todas] ${lista.length} negocios · ${Object.entries(porCuantas).map(([k, f]) => `ven ${k}: ${f.length} (${f.slice(0, 5).join(',')})`).join(' · ')}`);
+  decir(`[negocio ve todas] sin revisión aprobada, no se muestran: ${faltan.length} negocios`);
+  for (const f of faltan) decir(`[negocio ve todas] pendiente ${f.folio} ${f.nombre}: ${f.sin.join(',')}`);
+  decir(`[negocio ve todas] con menos de ${MINIMO_GENERADAS} a la vista: ${cortos.length} · ${cortos.map((x) => `${x.folio} ${x.nombre} (${x.visibles})`).join(', ')}`);
+  return { faltan, cortos, porCuantas };
+}
+/** Texto para volver a la página de propuestas, sin decir cuántas son. */
+export const textoVerLas = (n) => (visibles(n).length === 1 ? 'Ver la propuesta' : 'Ver todas');
 /** Para el revisor del equipo: primero el paquete (igual que el negocio), después las de reserva y al final las ocultas. */
 export function ordenRevisor(n) {
   const paq = paquete(n);
@@ -265,7 +291,7 @@ async function atender(c, ruta, base, host) {
       await pdb.q(`INSERT INTO prospeccion.clics (negocio_id, tipo, ip, agente) VALUES ($1,'ver',$2,$3)`, [n.id, c.req.header('x-forwarded-for')?.split(',')[0] || null, agente.slice(0, 200)]).catch(() => {});
       import('./ghl_embudo.js').then((g) => g.sincronizarUno(n.id)).catch(() => {});
     }
-    return c.html(selectorProspecto(n, base), 200, { 'cache-control': 'no-store' });
+    return c.html(selectorProspecto(await conRevision(n), base), 200, { 'cache-control': 'no-store' });
   }
   if (ruta.startsWith('/editar/') || /^\/p\/[a-z0-9]{4,12}\/\d{1,2}\/editar/.test(ruta)) { const r = await atenderEditorNegocio(c, ruta, base); if (r) return r; }
   if ((m = ruta.match(/^\/p\/([a-z0-9]{4,12})\/([1-9]|1[0-2])$/))) {
@@ -291,7 +317,7 @@ async function atender(c, ruta, base, host) {
     else await pdb.q(`INSERT INTO prospeccion.clics (negocio_id, tipo) VALUES ($1,'whatsapp')`, [n.id]).catch(() => {});
     const corto = `${DOMINIOS()[0]}/p/${n.folio}${i ? `/${i}` : ''}`;
     // El número que el negocio vio en su página (las ordena el puntaje de la operadora), no el interno.
-    const pos = i ? visibles(n).findIndex((x) => x.i === i) + 1 : 0;
+    const pos = i ? paraNegocio(await conRevision(n)).findIndex((x) => x.i === i) + 1 : 0;
     const nom = `la opción ${pos || i}${o?.nombre ? ` (${o.nombre})` : ''}`;
     const texto = !i ? `Hola, vi las páginas que me hicieron para ${n.nombre} y me interesa.\n${corto}`
       : r === 'no' ? `Hola, vi ${nom} para ${n.nombre} y no me gustó. Te cuento qué cambiaría:\n${corto}`
@@ -566,6 +592,7 @@ if (process.env.NODE_ENV !== 'test') setTimeout(() => import('./rehacer_aprobada
       FROM prospeccion.revision_auto r JOIN prospeccion.negocios n ON n.id = r.negocio_id ORDER BY r.creado DESC LIMIT $1`, [Math.min(100, Number(c.req.query('limite') || 20))])).rows;
     return c.json({ auto_aprobar: A.autoActiva(), minimo: A.minimoOpciones(), tope_dia: A.topeDia(), filas });
   });
+  if (process.env.NODE_ENV !== 'test') setTimeout(() => bitacoraNegocioVe().catch((e) => console.error('[negocio ve todas]', e.message)), 20000).unref?.();
   import('./operadora.js').then((m) => m.programarAuto()).catch((e) => console.error('[operadora] auto', e.message));
   // Lote de revisión automática sobre la fila (12-dic-2026): al arrancar sigue el lote vigente (muestra de 50) donde se
   // quedó; revisa, corrige o regenera las que no pasan. No le escribe a nadie. Avance en el log "[revision lote]" y en
