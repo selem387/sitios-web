@@ -4,6 +4,10 @@
 const UNIDAD = '(?:minutos?|mins?\\.?|horas?|hrs?\\.?|segundos?|d[ií]as?)';
 const PROMESA = new RegExp(`(?:\\s*(?:en|a)\\s+)?(?:(?:menos de|m[aá]ximo|solo|s[oó]lo|apenas|unos?)\\s+)?(\\d+)\\s*${UNIDAD}(?![\\p{L}])`, 'giu');
 
+// 22-dic-2026 (Crush, Bistró): "Tu antojo listo en minutos" promete tiempo sin cifra. Cuenta igual, salvo que el negocio
+// hable de minutos en sus datos.
+const VAGA = /(?:\s*(?:en|a los)\s+)(?:(?:pocos|unos|solo|s[oó]lo)\s+)?minutos(?![\p{L}])/giu;
+
 const norm = (s) => String(s || '').toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, '');
 
 /** Números de tiempo que aparecen en el texto y no en la fuente (los datos del negocio). */
@@ -14,6 +18,7 @@ export function promesasInventadas(texto, fuente = '') {
     const n = m[1];
     if (!new RegExp(`\\b${n}\\s*${UNIDAD}`, 'iu').test(f)) fuera.push(m[0].trim());
   }
+  if (!/minutos/.test(f)) for (const m of String(texto || '').matchAll(VAGA)) fuera.push(m[0].trim());
   return fuera;
 }
 
@@ -22,7 +27,7 @@ export function sinPromesasInventadas(texto, fuente = '', { modo = 'oracion' } =
   const t = String(texto || '');
   if (!promesasInventadas(t, fuente).length) return t;
   if (modo === 'frase') {
-    return t.replace(PROMESA, (m, n) => (promesasInventadas(m, fuente).length ? '' : m)).replace(/\s{2,}/g, ' ').replace(/\s+([,.;:!?])/g, '$1').replace(/,\s*([.!?]|$)/g, '$1').trim();
+    return t.replace(PROMESA, (m, n) => (promesasInventadas(m, fuente).length ? '' : m)).replace(VAGA, (m) => (promesasInventadas(m, fuente).length ? '' : m)).replace(/\s{2,}/g, ' ').replace(/\s+([,.;:!?])/g, '$1').replace(/,\s*([.!?]|$)/g, '$1').trim();
   }
   const oraciones = t.match(/[^.!?]+[.!?]*/g) || [t];
   return oraciones.filter((o) => !promesasInventadas(o, fuente).length).join('').replace(/\s{2,}/g, ' ').trim();
