@@ -16,6 +16,7 @@
 // Lo mismo cuando la operadora pide mandar el WhatsApp y el negocio no tiene celular válido.
 import cron from 'node-cron';
 import * as pdb from './db.js';
+import { conLigaUnica } from './ligas.js';
 
 /** Códigos de error de WhatsApp que significan que el número no recibe WhatsApp. */
 export const ERRORES_SIN_WA = ['131026'];
@@ -181,20 +182,25 @@ export async function planB(n, { motivo = 'sin_whatsapp', codigo = null, cel = n
   texto ||= textoWhatsApp(n, '', liga);
   const { DOMINIOS } = await import('./correos.js');
   const dominio = n.dominio_envio && DOMINIOS().includes(n.dominio_envio) ? n.dominio_envio : DOMINIOS()[0];
+  // Dos envíos distintos: el correo y lo que la operadora le pega en Instagram o Messenger. Cada uno con su liga.
+  const porRedes = await conLigaUnica(n, { texto }, { canal: 'redes', q });
+  texto = porRedes.texto;
   let correo = null;
   const quien = await operadoraDe(n, operadora);
   if (n.correo && !n.baja) {
+    const u = await conLigaUnica(n, { liga }, { canal: 'correo', q }), codigo = u.codigo;
+    liga = u.liga;
     try {
       const r = await (deps.correo || correoComoOperadora)(n, liga, dominio, quien);
       correo = { ok: true, ...r };
       await q(`INSERT INTO prospeccion.envios (negocio_id, canal, paso, dominio, destino, estado, detalle) VALUES ($1,'correo',0,$2,$3,'enviado',$4)
-        ON CONFLICT (negocio_id, canal, paso) DO NOTHING`, [n.id, dominio, n.correo, JSON.stringify({ ...r, plan_b: true, liga, operadora: quien })]);
+        ON CONFLICT (negocio_id, canal, paso) DO NOTHING`, [n.id, dominio, n.correo, JSON.stringify({ ...r, plan_b: true, liga, codigo, operadora: quien })]);
     } catch (err) {
       if (err.pendiente) {
         const { textoPendiente } = await import('./remitente.js');
         correo = { ok: false, pendiente: err.pendiente, texto: textoPendiente(err.pendiente, { datos: err.datos }) };
         await q(`INSERT INTO prospeccion.envios (negocio_id, canal, paso, dominio, destino, estado, detalle) VALUES ($1,'correo',0,$2,$3,'pendiente',$4)
-          ON CONFLICT (negocio_id, canal, paso) DO NOTHING`, [n.id, dominio, n.correo, JSON.stringify({ plan_b: true, liga, operadora: quien, pendiente: err.pendiente, ...err.datos })]);
+          ON CONFLICT (negocio_id, canal, paso) DO NOTHING`, [n.id, dominio, n.correo, JSON.stringify({ plan_b: true, liga, codigo, operadora: quien, pendiente: err.pendiente, ...err.datos })]);
       } else {
         correo = { ok: false, error: err.message.slice(0, 200) };
         console.error('[sin whatsapp] correo', n.folio, err.message);
@@ -301,9 +307,11 @@ export async function pasadaPendientes({ q = pdb.q, operadora = null, enviar = c
     if (Date.now() - new Date(v.creado) > dias * 86400000) { out.vencidos++; await q(`UPDATE prospeccion.envios SET estado='vencido' WHERE id=$1`, [v.id]); continue; }
     const n = { id: v.negocio_id, nombre: v.nombre, folio: v.folio, correo: v.destino || v.correo_negocio, giro: v.giro, telefono: v.telefono };
     try {
-      const r = await enviar(n, v.detalle?.liga, v.dominio, v.detalle?.operadora);
+      // Los que ya esperaban desde antes no llevan código en su liga.
+      const u = v.detalle?.codigo ? { liga: v.detalle.liga, codigo: v.detalle.codigo } : await conLigaUnica(n, { liga: v.detalle?.liga }, { canal: 'correo', q });
+      const r = await enviar(n, u.liga, v.dominio, v.detalle?.operadora);
       out.enviados++;
-      await q(`UPDATE prospeccion.envios SET estado='enviado', detalle = detalle || $2::jsonb WHERE id=$1`, [v.id, JSON.stringify({ ...r, enviado: new Date().toISOString(), pendiente: null })]);
+      await q(`UPDATE prospeccion.envios SET estado='enviado', detalle = detalle || $2::jsonb WHERE id=$1`, [v.id, JSON.stringify({ ...r, liga: u.liga, codigo: u.codigo, enviado: new Date().toISOString(), pendiente: null })]);
       console.log(`[sin whatsapp] correo pendiente enviado: ${v.folio} ${v.nombre} desde ${r.desde || v.detalle?.operadora}`);
     } catch (err) {
       if (err.pendiente) out.esperan++;

@@ -113,7 +113,10 @@ test('Negocios: revisar, aprobar, enviar, dar seguimiento e interesados', { skip
     const a = await uno('aaaa11'), r = await post('/negocios/aaaa11/enviar');
     assert.equal(r.status, 303);
     const l = new URL(r.headers.get('location'));
-    assert.equal(l.hostname, 'wa.me'); assert.equal(l.pathname, '/529991234567'); assert.equal(l.searchParams.get('text'), a.texto, 'el mismo texto que se vio');
+    assert.equal(l.hostname, 'wa.me'); assert.equal(l.pathname, '/529991234567'); 
+    const texto = l.searchParams.get('text'), codigo = texto.match(/\/p\/aaaa11\/([a-z0-9]{7})\n/)?.[1];
+    assert.ok(codigo, 'la liga que sale lleva su código');
+    assert.equal(texto.replace(`/${codigo}`, ''), a.texto, 'lo demás es lo mismo que se vio, y ahí la liga va sin código');
     assert.deepEqual((await q(`SELECT canal, paso, estado FROM prospeccion.envios`)).rows, [{ canal: 'whatsapp', paso: 0, estado: 'manual' }], 'a mano: la fila automática no lo toma');
     assert.deepEqual([(await uno('aaaa11')).e, (await uno('aaaa11')).mano], ['enviados', 1]);
     assert.equal((await post('/negocios/aaaa11/enviar')).status, 409, 'dos veces no');
@@ -125,10 +128,14 @@ test('Negocios: revisar, aprobar, enviar, dar seguimiento e interesados', { skip
     await q(`UPDATE prospeccion.envios SET creado = now() - interval '6 days'`);
     await q(`INSERT INTO prospeccion.clics (negocio_id, tipo) VALUES ($1,'ver')`, [idA]);
     await q(`UPDATE prospeccion.clics SET creado = now() - interval '9 days' WHERE id <= 2`);
+    assert.equal((await uno('aaaa11')).s, 'No ha abierto la liga', 'una visita a la liga sin código no es del negocio');
+    const suya = (await q(`SELECT detalle->>'codigo' c FROM prospeccion.envios WHERE negocio_id=$1`, [idA])).rows[0].c;
+    await q(`INSERT INTO prospeccion.clics (negocio_id, tipo, codigo, creado) VALUES ($1,'ver',$2, now() - interval '1 day')`, [idA, suya]);
     let a = await uno('aaaa11');
-    assert.deepEqual([a.e, a.s, a.tarde], ['enviados', 'Abrió la liga', 'Atrasado: 6 días sin respuesta, el límite es 3']);
+    assert.deepEqual([a.e, a.s, a.tarde], ['enviados', a.s, 'Atrasado: 6 días sin respuesta, el límite es 3']); assert.match(a.s, /^Abrió su liga el \d+ de [a-z]+, \d+:\d\d [ap]\.m\.$/);
     const r = await post('/negocios/aaaa11/seguir');
-    assert.equal(r.status, 303); assert.match(new URL(r.headers.get('location')).searchParams.get('text'), /¿Pudieron ver las propuestas/);
+    assert.equal(r.status, 303); assert.match(new URL(r.headers.get('location')).searchParams.get('text'), /¿Pudieron ver las propuestas[^]*\/p\/aaaa11\/[a-z0-9]{7}$/);
+    assert.ok(!r.headers.get('location').includes(suya), 'el seguimiento lleva otra liga');
     a = await uno('aaaa11'); assert.deepEqual([a.e, a.tarde], ['enviados', null], 'el seguimiento reinicia la cuenta');
     await q(`INSERT INTO prospeccion.wa_mensajes (negocio_id, de, texto) VALUES ($1,'prospecto','Nos gustó la 2')`, [idA]);
     a = await uno('aaaa11'); assert.deepEqual([a.e, a.m], ['interesados', 'Nos gustó la 2']);
@@ -143,6 +150,7 @@ test('Negocios: revisar, aprobar, enviar, dar seguimiento e interesados', { skip
     await q(`INSERT INTO prospeccion.envios (negocio_id, canal, paso, estado) VALUES ($1,'whatsapp',0,'sin_whatsapp'),($1,'correo',0,'enviado')`, [id]);
     const x = await uno('ffff11');
     assert.deepEqual([x.e, x.sinWa, x.s], ['enviados', 1, 'No tiene WhatsApp: se le escribió por correo']);
+    assert.match(x.texto, /\/p\/ffff11\/[a-z0-9]{7}$/, 'este se copia y se pega: ya lleva su liga con código'); assert.equal((await uno('ffff11')).texto, x.texto, 'y es siempre la misma');
   });
   await t.test('los que nacen en el chat: preparación, por revisar (con folio al editar) y clientes', async () => {
     const marca = { propuestas: { token: 'tokchat1234567890', opciones: JSON.parse(ops(6)) } };

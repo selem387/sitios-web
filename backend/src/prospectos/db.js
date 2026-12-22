@@ -31,6 +31,11 @@ export async function migrar() {
   await q(`CREATE TABLE IF NOT EXISTS prospeccion.envios (id serial PRIMARY KEY, negocio_id int NOT NULL, canal text NOT NULL, paso int NOT NULL,
     dominio text, destino text, estado text NOT NULL, detalle jsonb NOT NULL DEFAULT '{}', creado timestamptz NOT NULL DEFAULT now(),
     UNIQUE (negocio_id, canal, paso))`);
+  // Liga única por envío (22-dic-2026, ligas.js): cada mensaje a un negocio lleva su código; el clic guarda con cuál entró.
+  await q(`CREATE TABLE IF NOT EXISTS prospeccion.ligas (codigo text PRIMARY KEY, negocio_id int NOT NULL, canal text NOT NULL, paso int NOT NULL DEFAULT 0,
+    creado timestamptz NOT NULL DEFAULT now())`);
+  await q(`CREATE INDEX IF NOT EXISTS ligas_negocio ON prospeccion.ligas (negocio_id)`);
+  await q(`ALTER TABLE prospeccion.clics ADD COLUMN IF NOT EXISTS codigo text`);
   listo = true;
 }
 

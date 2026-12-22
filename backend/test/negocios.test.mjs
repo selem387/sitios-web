@@ -24,7 +24,12 @@ test('etapa: enviados, interesados, clientes, preparación y bajas', () => {
   assert.equal(et({ eligio: { opcion: 2, creado: hace(1) } }).e, 'revisar', 'sin haberle escrito, ese clic fue del equipo');
   const env = { enviado_en: hace(4), wa0: { estado: 'manual' } };
   assert.deepEqual([et(env).e, et(env).estado], ['enviados', 'No ha abierto la liga']);
-  assert.equal(et({ ...env, abrio: hace(3), veces: 2 }).estado, 'Abrió la liga 2 veces');
+  const v = new Date('2026-12-19T22:15:00Z');
+  assert.equal(et({ ...env, abrio: v, veces: 1 }).estado, 'Abrió su liga el 19 de diciembre, 4:15 p.m.');
+  assert.equal(et({ ...env, abrio: v, veces: 2 }).estado, 'Abrió su liga 2 veces, la primera el 19 de diciembre, 4:15 p.m.');
+  // Envío de antes del 22-dic-2026, sin código: no se sabe quién la abrió.
+  assert.equal(et({ ...env, abrio: null, abrio_sin: v, veces_sin: 2 }).estado, 'Se abrió su liga 2 veces, pero pudo ser alguien del equipo');
+  assert.equal(et({ enviado_en: hace(4), wa0: { estado: 'sin_whatsapp' }, abrio: v, veces: 1 }).estado, 'No tiene WhatsApp: se le escribió por correo. Abrió su liga el 19 de diciembre, 4:15 p.m.');
   assert.deepEqual([et({ ...env, eligio: { opcion: 2, creado: hace(1) } }).e, et({ ...env, eligio: { opcion: 2, creado: hace(1) } }).estado], ['interesados', 'Eligió la propuesta 2']);
   assert.equal(et({ ...env, respondio: hace(1) }).estado, 'Contestó');
   assert.equal(et({ pago_estado: 'liga_enviada' }).e, 'interesados');

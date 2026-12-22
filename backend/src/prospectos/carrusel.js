@@ -11,6 +11,7 @@ import crypto from 'node:crypto';
 import * as pdb from './db.js';
 import { visibles } from './rutas.js';
 import { DOMINIOS } from './correos.js';
+import { conLigaUnica } from './ligas.js';
 
 export const PLANTILLA_CARRUSEL_NOMBRE = 'propuesta_carrusel';
 export const POR_CARRUSEL = 3;
@@ -181,12 +182,13 @@ export async function enviarCarrusel(n, { correo = null, nombre = null, referenc
   const operadora = nombre || O.nombreOperadora(correo || n.operadora || O.CORREO_OPERADORA());
   // La mención del comentario solo si Meta ya aprobó esa variante.
   const ref = referencia && (await (deps.comentarioAprobado || comentarioAprobado)().catch(() => false)) ? String(referencia).slice(0, 80) : null;
-  const v = { negocio: n.nombre, operadora, liga: `https://${dom()}/p/${n.folio}`, folio: n.folio, referencia: ref,
-    tarjetas: tanda.map((o, k) => ({ numero: k + 1, ruta: `${n.folio}/${o.i}`, imagen: imagenes[k] })) };
+  const { liga, codigo } = await conLigaUnica(n, { liga: `https://${dom()}/p/${n.folio}` }, { canal: 'whatsapp' });
+  const v = { negocio: n.nombre, operadora, liga, folio: n.folio, referencia: ref,
+    tarjetas: tanda.map((o, k) => ({ numero: k + 1, ruta: `${n.folio}/${codigo ? `${codigo}/` : ''}${o.i}`, imagen: imagenes[k] })) };
   const texto = textoCarrusel(v);
   // Apartado: si ya hay un primer WhatsApp (a mano, plantilla o carrusel), no se manda otro.
   const r0 = await pdb.q(`INSERT INTO prospeccion.envios (negocio_id, canal, paso, destino, estado, detalle) VALUES ($1,'whatsapp',0,$2,'enviando',$3)
-    ON CONFLICT (negocio_id, canal, paso) DO NOTHING RETURNING id`, [n.id, cel, JSON.stringify({ texto, carrusel: true, por: correo })]);
+    ON CONFLICT (negocio_id, canal, paso) DO NOTHING RETURNING id`, [n.id, cel, JSON.stringify({ texto, codigo, carrusel: true, por: correo })]);
   if (!r0.rows.length) return { ok: false, motivo: 'a este negocio ya se le escribió por WhatsApp' };
   let r;
   try { r = await (deps.enviar || ((c) => ycloud('/whatsapp/messages/sendDirectly', c)))(cuerpoCarrusel(cel, v)); }
@@ -218,7 +220,8 @@ export async function mandarMas(n, { deps = {} } = {}) {
   }
   const yaVistas = (n.wa_carrusel || []).length;
   const imagenes = await Promise.all(tanda.map((o) => (deps.miniatura || miniatura)(n, o.i)));
-  const tarjetas = tanda.map((o, k) => ({ numero: yaVistas + k + 1, url: `https://${dom()}/p/${n.folio}/${o.i}`, imagen: imagenes[k] }));
+  const { liga: suya } = await conLigaUnica(n, { liga }, { canal: 'respuesta' });
+  const tarjetas = tanda.map((o, k) => ({ numero: yaVistas + k + 1, url: `${suya}/${o.i}`, imagen: imagenes[k] }));
   const texto = `Aquí van ${tanda.length === 1 ? 'otro diseño' : `${tanda.length} diseños más`} para ${n.nombre}. Si alguno le gusta, dígame cuál y le cuento cómo dejarlo publicado.`;
   try {
     if (imagenes.some((x) => !x)) throw new Error('sin miniaturas');
