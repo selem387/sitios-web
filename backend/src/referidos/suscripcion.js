@@ -68,11 +68,7 @@ export async function procesarEventoSuscripcion(ev, { avisar, fetchFn = fetch, q
     await avisar(e.id, [`¡Listo! ✅ Quedó tu plan de publicación ${PLANES[plan].nombre} ($${PLANES[plan].precio} al mes). Tus redes siguen publicando sin pausa.`], { evento: 'suscripcion_activada' }).catch(() => {});
     const res = { ok: true, plan };
     await q(`UPDATE entrevistas SET brief = jsonb_set(brief, '{suscripcion_publicacion}', $2::jsonb) WHERE id=$1`, [e.id, JSON.stringify({ plan, desde: new Date().toISOString() })]).catch(() => {});
-    if (esArranqueGratis(e.brief)) {
-      res.referidor = await acreditarReferidor(e, { avisar, q, fetchFn }).catch((err) => { console.error('[suscripcion] referidor', err.message); return null; });
-      res.dominio = await dominioAlContratar(e, { avisar, iniciar: iniciarDominio }).catch((err) => { console.error('[suscripcion] dominio', err.message); return null; });
-    }
-    return res;
+    return { ...res, ...(await alContratar(e, { avisar, q, fetchFn, iniciarDominio })) };
   }
   if (ev.type === 'customer.subscription.deleted') {
     const plan = esPlan(o.metadata?.plan) ? o.metadata.plan : 'diario';
@@ -81,6 +77,15 @@ export async function procesarEventoSuscripcion(ev, { avisar, fetchFn = fetch, q
     return { ok: true, cancelada: true };
   }
   return { ignorado: ev.type };
+}
+
+/** Lo que pasa cuando quien arrancó gratis contrata (mes a mes, o 3 meses y 1 año desde el calendario). */
+export async function alContratar(e, { avisar, q = db.q, fetchFn = fetch, iniciarDominio = null } = {}) {
+  if (!esArranqueGratis(e.brief)) return {};
+  return {
+    referidor: await acreditarReferidor(e, { avisar, q, fetchFn }).catch((err) => { console.error('[suscripcion] referidor', err.message); return null; }),
+    dominio: await dominioAlContratar(e, { avisar, iniciar: iniciarDominio }).catch((err) => { console.error('[suscripcion] dominio', err.message); return null; }),
+  };
 }
 
 /**

@@ -81,6 +81,9 @@ export function registerEntrevistaRoutes(app, wrap) {
     if (fallo) return c.json({ error: fallo.message }, 400);
     try {
       const ref = ev?.data?.object?.client_reference_id;
+      // Planes de 3 meses y 1 año pagados desde el calendario de publicaciones (22-dic-2026): cal_<token>.
+      const cal = await (await import('../calendario/cobro.js')).procesarEventoCalendario(ev);
+      if (cal) { await registrarEventoStripe(ev); return c.json(cal); }
       // Suscripción mensual al publicador (15-dic-2026): sus_<entrevista> y bajas de suscripción.
       const sus = await (await import('../referidos/suscripcion.js')).procesarEventoSuscripcion(ev);
       if (sus) { await registrarEventoStripe(ev); return c.json(sus); }
