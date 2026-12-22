@@ -22,7 +22,9 @@ test('poner el código: en todas las ligas de ese negocio y en ninguna otra', ()
 const PG = process.env.PRUEBAS_PG_URL;
 test('cada envío con su liga, y solo cuenta quien entra por ella', { skip: !PG && 'sin PRUEBAS_PG_URL' }, async (t) => {
   const base = await (await import('./ayuda/pg.mjs')).basePropia('ligas');
-  Object.assign(process.env, { DATABASE_URL: base.url, PROSPECCION_DATABASE_URL: base.url, ENTREVISTA_DB: `${base.db}_entrevista`, YCLOUD_API_KEY: 'x', YCLOUD_PLANTILLA_PRIMER_MENSAJE: 'propuesta_pagina_web', PROSPECCION_DOMINIOS: 'timewins.site' });
+  const fs = await import('node:fs/promises'), path = await import('node:path');
+  const datos = await fs.mkdtemp(path.join((await import('node:os')).tmpdir(), 'ligas-'));
+  Object.assign(process.env, { DATA_DIR: datos, DATABASE_URL: base.url, PROSPECCION_DATABASE_URL: base.url, ENTREVISTA_DB: `${base.db}_entrevista`, YCLOUD_API_KEY: 'x', YCLOUD_PLANTILLA_PRIMER_MENSAJE: 'propuesta_pagina_web', PROSPECCION_DOMINIOS: 'timewins.site' });
   const pg = (await import('pg')).default;
   const pool = new pg.Pool({ connectionString: base.url, max: 2 }), q = (s, p = []) => pool.query(s, p);
   await q(`CREATE SCHEMA prospeccion`);
@@ -39,7 +41,7 @@ test('cada envío con su liga, y solo cuenta quien entra por ella', { skip: !PG 
     if (/ycloud/.test(String(u))) { salio.push(JSON.parse(o.body)); return new Response(JSON.stringify({ id: `y${salio.length}` }), { status: 200 }); }
     ajeno.push(String(u?.url || u)); throw new Error('sin internet en la prueba');
   };
-  t.after(async () => { globalThis.fetch = original; await pool.end(); });
+  t.after(async () => { globalThis.fetch = original; await pool.end(); await fs.rm(datos, { recursive: true, force: true }); });
   const alta = async (folio, nombre) => (await q(`INSERT INTO prospeccion.negocios (place_id, folio, giro, zona, nombre, celular, estado, token, opciones) VALUES ($1,$2,'restaurante','Mérida',$3,'9991234567','construido',$4,$5) RETURNING id`,
     [`g-${folio}`, folio, nombre, `tok-${folio}`, JSON.stringify(Array.from({ length: 6 }, (_, i) => ({ letra: 'ABCDEF'[i], nombre: `Diseño ${i + 1}` })))])).rows[0].id;
   const enFila = (id, folio) => q(`INSERT INTO prospeccion.envios (negocio_id, canal, paso, destino, estado, detalle) VALUES ($1,'whatsapp',0,'529991234567','pendiente',$2)`,
@@ -108,8 +110,8 @@ test('cada envío con su liga, y solo cuenta quien entra por ella', { skip: !PG 
   await t.test('lo que contesta Ari también, y una propuesta suelta abre y cuenta', async () => {
     await W.enviarTexto({ id: b, folio: 'bbbb11' }, 'La 2 está aquí: https://timewins.site/p/bbbb11/2');
     const l = salio.at(-1).text.body.match(/\/p\/bbbb11\/[a-z0-9]{7}\/2$/)?.[0]; assert.ok(l);
-    const fs = await import('node:fs/promises'), path = await import('node:path'), { DIR_PROPUESTAS } = await import('../src/generador/propuestas_html.js');
-    const dir = path.join(DIR_PROPUESTAS, 'tok-bbbb11'); await fs.mkdir(dir, { recursive: true }); t.after(() => fs.rm(dir, { recursive: true, force: true }));
+    const { DIR_PROPUESTAS } = await import('../src/generador/propuestas_html.js');
+    const dir = path.join(DIR_PROPUESTAS, 'tok-bbbb11'); assert.ok(dir.startsWith(datos)); await fs.mkdir(dir, { recursive: true });
     await fs.writeFile(path.join(dir, 'B.html'), '<!doctype html><html><body><h1>Fonda Norte</h1></body></html>');
     const { r, html, u } = await abre(l); assert.equal(r.status, 200); assert.match(html, /Fonda Norte/); assert.ok(u);
     assert.doesNotMatch(await (await pide(`${l}?vista=1`)).text(), /abierta/, 'las miniaturas no avisan');
