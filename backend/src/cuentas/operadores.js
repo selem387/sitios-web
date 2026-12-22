@@ -68,7 +68,7 @@ button.x{background:transparent;border:1px solid var(--linea);color:var(--tinta)
 .arriba{display:flex;justify-content:space-between;align-items:center;gap:12px;margin:0 0 8px}.salir{margin:0}.salir button{background:transparent;border:1px solid var(--linea);color:var(--tinta)}.salir button:hover,.salir button:focus-visible{border-color:#9B2C2C;color:#9B2C2C}
 .f{display:flex;gap:8px;flex-wrap:wrap;align-items:center}#m{min-height:20px;font-size:14px}.mal{color:#9B2C2C}.ok{color:var(--acento)}
 </style></head><body><main>
-<div class="arriba"><a href="/">← Volver a mis páginas</a>${botonSalir({ clase: 'salir' })}</div><h1>Operadores</h1>
+<div class="arriba"><a href="/negocios">← Volver a la lista</a>${botonSalir({ clase: 'salir' })}</div><h1>Operadores</h1>
 <p class="s">La lista de operadores es la misma del publicador. Aquí eliges qué páginas de websites maneja cada uno; las que crean ya son suyas. El general ve todas. Los cambios valen al momento.</p>
 <div class="c"><h2>Nombrar operador</h2><form class="f" id="fa"><input id="ne" type="email" placeholder="correo@ejemplo.com" required><button>Agregar</button></form></div>
 <div id="lista"></div>
