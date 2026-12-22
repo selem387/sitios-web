@@ -73,7 +73,7 @@ var b=el('button',{type:'button','aria-haspopup':'dialog'},C.boton);b.addEventLi
 if(C.volver){barra.appendChild(el('a',{href:C.volver.url,'class':'tw-volver'},C.volver.texto))}
 document.body.insertBefore(barra,document.body.firstChild);
 // Encabezados fijos arriba (position:fixed;top:0) se recorren para no tapar la barra mientras se ve.
-var fijos=[];function medirFijos(){fijos=[];var all=document.body.querySelectorAll('header,nav,[class*="nav"],[class*="header"],[class*="barra"],[class*="top"]');for(var i=0;i<all.length;i++){var n=all[i];if(barra.contains(n))continue;var cs=getComputedStyle(n);if(cs.position==='fixed'&&parseFloat(cs.top||'0')<=1)fijos.push(n)}}
+var fijos=[];function medirFijos(){for(var j=0;j<fijos.length;j++)fijos[j].style.removeProperty('top');fijos=[];var all=document.body.querySelectorAll('header,nav,[class*="nav"],[class*="header"],[class*="barra"],[class*="top"]');for(var i=0;i<all.length;i++){var n=all[i];if(barra.contains(n))continue;var cs=getComputedStyle(n);if(cs.position==='fixed'&&parseFloat(cs.top||'0')<=1)fijos.push(n)}}
 function recorrer(){var h=Math.max(0,barra.offsetHeight-window.scrollY);for(var i=0;i<fijos.length;i++)fijos[i].style.setProperty('top',h+'px','important')}
 medirFijos();recorrer();addEventListener('scroll',recorrer,{passive:true});addEventListener('resize',function(){medirFijos();recorrer()});addEventListener('load',function(){medirFijos();recorrer()});
 // Ventana de chat: el negocio escribe los cambios específicos de esta propuesta.

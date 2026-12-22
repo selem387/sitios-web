@@ -96,5 +96,12 @@ test('foto con franja negra lisa no se usa; una foto de noche sí', async () => 
   assert.equal(await franjaNegra(foto), false);
   assert.equal(await franjaNegra(conFranja), true);
   assert.equal(await franjaNegra(await sharp(color({ r: 25, g: 22, b: 30 })).png().toBuffer()), false);
-  assert.equal(OTRA_VEZ.length, 5);
+  assert.equal(OTRA_VEZ.length, 8);
+});
+
+test('platillos recortados de un menú con letras se quedan fuera', async () => {
+  const mat0 = { logo: null, fotos: [{ url: 'r1.png', recorte: true, nombre: 'Sopa' }, { url: 'r2.png', recorte: true, nombre: 'Kimchi' }, { url: 'f.jpg', tipo: 'foto_trabajo' }] };
+  const { mat, fuera } = await materialQueSirve({ nombre: 'N' }, { id: 1, brief: {} }, { procesar: async () => structuredClone(mat0), assetsDe: async () => [], ver: async (c, u) => (u === 'r1.png' ? { sirve: false, calidad: 3, motivo: 'texto encima' } : { sirve: true, calidad: 7, motivo: '' }) });
+  assert.deepEqual(mat.fotos.map((f) => f.url), ['r2.png', 'f.jpg']);
+  assert.match(fuera[0].clave, /Sopa/);
 });

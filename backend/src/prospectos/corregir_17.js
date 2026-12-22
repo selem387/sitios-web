@@ -15,7 +15,7 @@ export const LAS_17 = [
 ].map(([folio, numero, letra]) => ({ folio, numero, letra }));
 
 // Tercera vuelta, solo las que al abrirlas todavía traían algo: foto con franja negra, nombres de foto en la carta, índice chueco.
-export const OTRA_VEZ = LAS_17.filter((x) => ['dz35xs 5', '76e6s9 6', '2ww53h 6', 't5cwj3 5', 'pkmbak 8'].includes(`${x.folio} ${x.numero}`));
+export const OTRA_VEZ = LAS_17.filter((x) => ['dz35xs 5', '76e6s9 6', '2ww53h 6', 't5cwj3 5', 'pkmbak 8', '62zsfr 6', '6yg3pc 6', '6354qd 5'].includes(`${x.folio} ${x.numero}`));
 
 const MINIMO_FOTOS = 4;
 const LARGO_RESENA = 300;
@@ -56,7 +56,7 @@ export async function mirar(clase, url, negocio, { pedir = null } = {}) {
   try {
     const f = pedir || (await import('../entrevista/claude.js')).pedirJSON;
     const bool = { type: 'boolean' };
-    const r = await f({
+    const preguntar = () => f({
       system: 'Escoges qué imágenes de un negocio se usan en su página web. Contestas solo por lo que se ve.',
       contenido: [{ type: 'image', source: { type: 'url', url } }, { type: 'text', text: (clase === 'logo' ? LOGO : FOTO)(negocio) }],
       schema: clase === 'logo'
@@ -64,6 +64,9 @@ export async function mirar(clase, url, negocio, { pedir = null } = {}) {
         : { type: 'object', properties: { ...Object.fromEntries(Object.keys(DEFECTOS).map((k) => [k, bool])), calidad: { type: 'integer' } }, required: [...Object.keys(DEFECTOS), 'calidad'] },
       max_tokens: 300, timeoutMs: 60000,
     });
+    const contesto = (x) => typeof (x?.data || x)?.[clase === 'logo' ? 'sirve' : 'texto_encima'] === 'boolean';
+    let r = await preguntar().catch(() => null);
+    if (!contesto(r)) r = await preguntar(); // una vez más antes de darlo por no visto
     const d = r?.data || r;
     if (clase === 'logo') {
       if (typeof d?.sirve !== 'boolean') throw new Error('sin respuesta');
@@ -116,6 +119,14 @@ export async function materialQueSirve(n, e, { procesar, assetsDe, ver = mirar }
   fuera.push(...malas);
   const ids = usables.filter((a) => !fuera.some((f) => f.id === a.id)).map((a) => a.id);
   const mat = await P(e.id, e.brief, { aceptarLoQueHay: true, solo: ids });
+  // Platillos recortados de un menú: a veces traen letras y precios del menú (22-dic-2026, Korean Grill). También se miran.
+  const recortes = (mat.fotos || []).filter((f) => f.recorte && f.url);
+  const mal = new Set();
+  for (let i = 0; i < recortes.length; i += 4) await Promise.all(recortes.slice(i, i + 4).map(async (f) => {
+    const v = await ver('foto', typeof f.sin_fondo === 'string' ? f.sin_fondo : f.url, n.nombre);
+    if (!v.sirve) { mal.add(f.url); fuera.push({ clave: `recorte ${f.nombre || f.alt || ''}`.trim(), motivo: `foto: ${v.motivo}` }); }
+  }));
+  if (mal.size) mat.fotos = mat.fotos.filter((f) => !mal.has(f.url));
   // Logo recortado de otra imagen (un menú, una fachada): también se mira.
   const origen = mat.logo && usables.find((a) => a.analisis?.logo?.url === mat.logo.url);
   if (mat.logo && (origen?.analisis?.tipo || origen?.tipo) !== 'logo' && origen?.origen !== 'operadora') {

@@ -18,3 +18,9 @@ test('la carta y las fotos salen limpias y sin repetir', () => {
   assert.deepEqual(r.platillos.map((x) => x.nombre), ['Pizza hawaiana']);
   assert.ok(r.reales.some((x) => x.url === 'b.jpg'));
 });
+test('el número del menú impreso no sale', () => {
+  assert.equal(nombreDeCarta('26) KIMCHI CHI GUE'), 'KIMCHI CHI GUE');
+  assert.equal(nombreDeCarta('3 quesos'), '3 quesos');
+  const r = datosRestaurante({ menu: { categorias: [{ nombre: 'Soup', items: [{ nombre: '27) SOON DO BU', precio: '$225' }] }] } });
+  assert.equal(r.grupos[0].items[0].nombre, 'SOON DO BU');
+});

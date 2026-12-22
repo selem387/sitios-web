@@ -14,9 +14,11 @@ const noPlatillo = (x) => /\b(bolsas?|empaques?|envolturas?|local|fachada|interi
 // típicos y pizzas") ni dicen en qué se sirvió ("Pizza hawaiana en bandeja metálica").
 const NO_ES_DE_LA_CARTA = /\b(eventos?|trajes?|personas?|clientes?|comensales|grupo de|mujeres|hombres|meser[oa]s?|mascota|triciclo|celebracion|ambiente|mesas? con|decoracion)\b/;
 const RECIPIENTE = /\s+(?:servid[oa]s?\s+)?(?:en|sobre)\s+(?:una?\s+)?(?:bandeja|charola|caja|tabla|plato|canasta|mesa|envase|recipiente|empaque)\b(?!\s+de\s+(?!madera|cart[oó]n|metal|pl[aá]stico|unicel|barro)).*$/i;
+/** "26) KIMCHI CHI GUE" → "KIMCHI CHI GUE" (número del menú impreso; "4 quesos" y "2x1" quedan igual). */
+export const sinNumero = (nombre) => String(nombre || '').trim().replace(/^\d{1,3}\s*[).]\s*(?=\p{L})/u, '');
 /** Nombre como va en una carta; '' si no es algo que se pida. */
 export function nombreDeCarta(nombre) {
-  const t = String(nombre || '').trim();
+  const t = sinNumero(nombre);
   if (NO_ES_DE_LA_CARTA.test(k0(t)) || noPlatillo({ nombre: t })) return '';
   const corto = t.replace(RECIPIENTE, '').trim();
   return corto.length >= 4 ? corto : t;
@@ -38,7 +40,7 @@ export function direccionSinRepetir(dir) {
 export function datosRestaurante(d) {
   const brief = d.brief || {}, mat = d.mat || {}, c = brief.contacto || {};
   const t = d.t || d.textos || {};
-  let grupos = (d.menu?.categorias || []).map((g) => ({ nombre: g.nombre, items: (g.items || []).slice(0, MAX_ITEMS) })).filter((g) => g.items.length);
+  let grupos = (d.menu?.categorias || []).map((g) => ({ nombre: g.nombre, items: (g.items || []).slice(0, MAX_ITEMS).map((x) => ({ ...x, nombre: sinNumero(x.nombre) })) })).filter((g) => g.items.length);
   if (!grupos.length) {
     const m = new Map();
     for (const it of brief.oferta?.items || []) {

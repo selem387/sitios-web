@@ -69,3 +69,21 @@ test('elegir la P por chat: letra, "la 16" y "decimosexta"', () => {
   assert.equal(interpretarEleccion('la decimosexta').elegido, 'P');
   assert.equal(interpretarEleccion('la 16').elegido, 'P');
 });
+
+test('22-dic (La Espiga): una reseña va grande al centro, "va bien con" sin fotos repetidas y el negocio habla de "nosotros"', async () => {
+  const { enNuestraVoz } = await import('./ficha.js');
+  assert.equal(enNuestraVoz('Sí, ofrecen servicio a domicilio.'), 'Sí, ofrecemos servicio a domicilio.');
+  assert.equal(enNuestraVoz('Tienen terraza.'), 'Tenemos terraza.');
+  assert.equal(enNuestraVoz('Depende del caso.'), 'Depende del caso.');
+  const [p] = gen({ solo: 'P', testimonios: [{ nombre: 'Ana', texto: 'Muy rico todo.' }] });
+  if (/id="resenas"/.test(p.html)) { assert.match(p.html, /class="fp-una"/); assert.doesNotMatch(p.html, /<div class="fp-rbar"/); }
+  const D = datosFicha({ nombre: 'La Espiga', brief: { negocio: { nombre: 'La Espiga', giro_texto: 'Taquería', ciudad: 'Mérida' }, contacto: {}, confianza: { historia_corta: 'Rico.' }, oferta: { items: [{ nombre: 'Tacos' }] } },
+    textos: { info: ['Local en Mérida', '537 reseñas en Google'] }, mat: { hero: foto(1), trabajos: [foto(2, { nombre: 'Plato de tacos' }), foto(3, { nombre: 'Área de cocina' })], local: [], equipo: [], fotos: [] } });
+  assert.deepEqual(D.pares, []);
+  assert.ok(!D.notas.includes('Local en Mérida'));
+});
+
+test('22-dic: la barra de muestra vuelve a medir los encabezados sin dejarlos flotando', async () => {
+  const src = await import('node:fs').then((f) => f.readFileSync(new URL('../../barra_borrador.js', import.meta.url), 'utf8'));
+  assert.match(src, /function medirFijos\(\)\{for\([^)]*\)fijos\[j\]\.style\.removeProperty\('top'\);fijos=\[\]/);
+});

@@ -18,7 +18,7 @@
 // sin librerías ni video generado. Sin JS o con "reducir movimiento": todo quieto, completo y en orden de lectura.
 import { li as liMenu } from '../../kit/menu_foto.js';
 import { lineasHorario } from '../../kit/horas.js';
-import { direccionSinRepetir } from '../../kit/datos_restaurante.js';
+import { direccionSinRepetir, nombreDeCarta } from '../../kit/datos_restaurante.js';
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const dos = (n) => String(n).padStart(2, '0');
 const corto = (t, n) => { const s = String(t || '').replace(/\s+/g, ' ').trim(); if (s.length <= n) return s; const c = s.slice(0, n); return `${c.slice(0, Math.max(c.lastIndexOf(' '), n - 20)).replace(/[,.;:\s]+$/, '')}…`; };
@@ -112,7 +112,7 @@ export function datosFicha(d) {
   for (const g of grupos.slice(0, 4)) { const p = g.items.map((x) => precioNum(x.precio)).filter(Boolean); add('taza', g.nombre, p.length ? `Desde $${Math.min(...p)}` : `${g.items.length} opciones`, g.items.slice(0, 6).map((x) => x.nombre).join(' · ')); }
 
   // Notas bajo el nombre (Onyx: "MILK CHOCOLATE | PLUM | CANDIED WALNUTS | JUICY & CITRUS FINISH").
-  const notas = (grupos.length >= 2 ? grupos.map((g) => g.nombre) : [giro, neg.ciudad, ...(t.info || [])]).filter(Boolean).slice(0, 4);
+  const notas = (grupos.length >= 2 ? grupos.map((g) => g.nombre) : [giro, neg.ciudad, ...(t.info || []).filter((x) => !neg.ciudad || !new RegExp(`^local en ${neg.ciudad}$`, 'i').test(String(x).trim()))]).filter(Boolean).slice(0, 4);
 
   // Guía con pestañas: una por categoría (hasta 5); cada una con la foto de uno de sus productos o, si no, una del cliente.
   const usadasGuia = new Set([heroFoto?.url]);
@@ -132,7 +132,7 @@ export function datosFicha(d) {
   });
 
   // "en claro": preguntas frecuentes del cliente; si no, los pasos de su proceso.
-  const faq = (brief.faq || []).filter((x) => x?.pregunta && x?.respuesta).slice(0, 6).map((x, k) => ({ etq: `Pregunta ${dos(k + 1)}`, valor: x.pregunta, texto: x.respuesta }));
+  const faq = (brief.faq || []).filter((x) => x?.pregunta && x?.respuesta).slice(0, 6).map((x, k) => ({ etq: `Pregunta ${dos(k + 1)}`, valor: x.pregunta, texto: enNuestraVoz(x.respuesta) }));
   const pasosRaw = Array.isArray(t.proceso) ? t.proceso : (brief.oferta?.proceso_pasos || []);
   const pasos = pasosRaw.slice(0, 6).map((x, k) => { const o = typeof x === 'object' && x ? x : { titulo: String(x).split('\n')[0], texto: String(x).split('\n').slice(1).join(' ') }; return { etq: `Paso ${dos(k + 1)}`, valor: o.titulo || '', texto: o.texto || '' }; }).filter((x) => x.valor);
   const claros = faq.length >= 2 ? { titulo: 'en claro', intro: 'Lo que más nos preguntan, sin letra chica.', cols: faq } : pasos.length >= 2 ? { titulo: 'cómo trabajamos', intro: t.proceso_intro || 'Así es el proceso, paso a paso.', cols: pasos } : null;
@@ -146,7 +146,10 @@ export function datosFicha(d) {
 
   // "va bien con": productos con foto y precio (recortes) o, en servicios, fotos de trabajo con su nombre.
   const pares = (recortes.length >= 3 ? recortes.filter((x) => x.url !== heroFoto?.url).slice(0, 4).map((x) => ({ nombre: x.nombre, precio: x.precio || '', foto: { ...x, recorte: true } }))
-    : restoFondo.filter((x) => x.nombre).slice(0, 4).map((x) => ({ nombre: x.nombre, precio: '', foto: { ...x, recorte: false } }))).filter((x) => x.nombre);
+    // 22-dic-2026 (La Espiga): solo fotos que no salen ya arriba y con nombre de platillo; si no, quedaban cinco rellenos seguidos.
+    : [...restoFondo, ...(mat.fotos || []).filter((x) => x?.url && x.tipo === 'foto_producto' && !x.sin_fondo)]
+      .filter((x, k, a) => x.nombre && x.url !== fotoHistoria?.url && x.url !== heroFoto?.url && !pestanas.some((g) => g.foto?.url === x.url) && a.findIndex((y) => y.url === x.url) === k)
+      .slice(0, 4).map((x) => ({ nombre: d.menu || /restaur|taquer|comida|caf|pizz|hambur|cocina/i.test(giro) ? nombreDeCarta(x.nombre) : x.nombre, precio: '', foto: { ...x, recorte: false } }))).filter((x) => x.nombre);
 
   return {
     letra: d.letra || 'P', nombre: d.nombre || neg.nombre || '', giro, ciudad: neg.ciudad || '', titular: t.titular || '', subtitulo: t.subtitulo || '', cta: t.cta || 'Escríbenos por WhatsApp',
@@ -211,17 +214,28 @@ function clarosHTML(D) {
 <ul class="fp-cols">${c.cols.map((x, k) => `<li class="fp-colu${k ? '' : ' abierta'}"><button type="button" class="fp-cb" aria-expanded="${k ? 'false' : 'true'}" aria-controls="fp-cx${k}"><span class="fp-ck">${esc(x.etq)}</span><span class="fp-cv">${esc(x.valor)}</span></button><div class="fp-cd" id="fp-cx${k}">${x.texto ? `<p>${esc(x.texto)}</p>` : ''}</div></li>`).join('')}</ul></div></section>`;
 }
 
+/** "Sí, ofrecen servicio a domicilio." → "Sí, ofrecemos servicio a domicilio.": la página habla el negocio. */
+export function enNuestraVoz(texto) {
+  const V = { ofrecen: 'ofrecemos', tienen: 'tenemos', cuentan: 'contamos', aceptan: 'aceptamos', hacen: 'hacemos', sirven: 'servimos', manejan: 'manejamos', abren: 'abrimos' };
+  return String(texto || '').replace(/^((?:s[ií]|no|también),?\s+)?(ofrecen|tienen|cuentan|aceptan|hacen|sirven|manejan|abren)\b/i, (m, a = '', v) => { const w = V[v.toLowerCase()]; return a + (a ? w : w[0].toUpperCase() + w.slice(1)); });
+}
+
 function resenasHTML(D) {
   const { testimonios, capturas } = D.resenas;
   const n = testimonios.length + capturas.length;
   if (!n) return '';
+  // Una sola reseña: va entera, grande y al centro, sin barra ni flechas (en una lista dejaba tres cuartos en blanco).
+  if (n === 1 && testimonios.length) {
+    const x = testimonios[0];
+    return `<section class="fp-resenas" id="resenas" aria-labelledby="fp-re-t"><div class="fp-wrap"><h2 class="fp-h2" id="fp-re-t">lo que dicen</h2><blockquote class="fp-una"><p>“${esc(x.texto)}”</p>${x.nombre ? `<footer class="fp-rn">${esc(x.nombre)}</footer>` : ''}</blockquote></div></section>`;
+  }
   const tarjetas = testimonios.map((x, k) => {
     const largo = x.texto.length > 220;
     return `<li class="fp-rev"><p class="fp-rt">${esc(primeraFrase(x.texto).split(' ').slice(0, 5).join(' ').replace(/[.,;:!?…]+$/, ''))}</p><p class="fp-rx">${esc(largo ? corto(x.texto, 220) : x.texto)}</p>${largo ? `<button type="button" class="fp-lee" data-dlg="fp-dlg-r${k}">Leer más</button><dialog class="fp-dlg" id="fp-dlg-r${k}" aria-label="Reseña${x.nombre ? ` de ${esc(x.nombre)}` : ''}"><div class="fp-dlg-in"><button type="button" class="fp-x" aria-label="Cerrar">&#10005;</button><p>${esc(x.texto)}</p>${x.nombre ? `<p class="fp-rn">${esc(x.nombre)}</p>` : ''}</div></dialog>` : ''}${x.nombre ? `<p class="fp-rn">${esc(x.nombre)}</p><p class="fp-rs">Cliente</p>` : ''}</li>`;
   }).join('') + capturas.map((x) => `<li class="fp-rev fp-cap"><figure>${imgTag(x)}</figure></li>`).join('');
   return `<section class="fp-resenas" id="resenas" aria-labelledby="fp-re-t"><div class="fp-wrap"><h2 class="fp-h2" id="fp-re-t">lo que dicen</h2><p class="fp-intro-t">Lo que escriben nuestros clientes, tal cual.</p>
 <div class="fp-rbar"><span><b>${n}</b> ${n === 1 ? 'reseña' : 'reseñas'}</span><span>Clientes reales</span><span class="fp-rnav"><button type="button" class="fp-rb" data-d="-1" aria-label="Reseñas anteriores">&#8249;</button><button type="button" class="fp-rb" data-d="1" aria-label="Más reseñas">&#8250;</button></span></div>
-<ul class="fp-rlist" tabindex="0" aria-label="Reseñas">${tarjetas}</ul></div></section>`;
+<ul class="fp-rlist${n <= 3 ? ' pocas' : ''}" tabindex="0" aria-label="Reseñas">${tarjetas}</ul></div></section>`;
 }
 
 function sellosHTML(D) {
@@ -288,7 +302,7 @@ body.l-ficha .fp-h2{font-family:var(--ft);font-weight:700;font-size:clamp(40px,6
 .fp-promo{text-align:center;padding:14px var(--margen);background:var(--acc);color:var(--on-acc);font-weight:700;max-width:none}
 /* barra */
 header.barra{position:fixed;top:0;left:0;right:0;z-index:40;background:transparent;transition:background .3s}
-header.barra.solida{background:color-mix(in srgb,var(--bg) 92%,transparent)}
+header.barra.solida{background:var(--bg)}
 header.barra .in{display:flex;align-items:center;justify-content:space-between;padding:12px var(--margen);gap:16px}
 header.barra .logo,header.barra img{height:46px;width:auto;max-width:150px;object-fit:contain}header.barra .nombre{font-family:var(--ft);font-size:20px;font-weight:700}
 header.barra nav{display:flex;gap:22px;font-family:var(--fl);text-transform:uppercase;letter-spacing:.12em;font-size:14px}header.barra nav a{text-decoration:none}
@@ -403,6 +417,7 @@ html.fp-js .fp-colu:not(.abierta) .fp-cd{display:none}
 .fp-rlist{list-style:none;display:flex;gap:28px;overflow-x:auto;scroll-snap-type:x mandatory;scrollbar-width:none;padding-bottom:6px}.fp-rlist::-webkit-scrollbar{display:none}
 .fp-rev{flex:0 0 min(82vw,300px);scroll-snap-align:start;display:flex;flex-direction:column;gap:8px}
 .fp-rt{font-weight:700;font-size:17px}.fp-rx{font-size:15px;color:var(--soft)}.fp-rn{font-weight:700;font-size:18px;margin-top:auto;padding-top:10px}.fp-rs{color:var(--soft);font-size:14px}
+.fp-una{max-width:820px;margin:0 auto;text-align:center}.fp-una p{font-size:clamp(18px,1.9vw,25px);line-height:1.55;max-width:none}.fp-una footer{background:none;padding:18px 0 0}@media (min-width:900px){.fp-rlist.pocas{justify-content:center}.fp-rlist.pocas .fp-rev{flex:0 1 340px}}
 .fp-cap figure{margin:0}.fp-cap img{border-radius:8px}
 /* 7. sellos, va bien con, pie */
 .fp-sellos{padding:clamp(40px,6vw,70px) 0}.fp-sl{list-style:none;display:flex;flex-wrap:wrap;justify-content:center;gap:clamp(18px,4vw,44px)}
@@ -415,8 +430,8 @@ html.fp-js .fp-colu:not(.abierta) .fp-cd{display:none}
 .fp-plist2 figure{margin:0 0 12px;aspect-ratio:4/5;display:grid;place-items:center;overflow:hidden}.fp-plist2 figure img{width:100%;height:100%;object-fit:cover}.fp-plist2 figure.recorte img{width:auto;height:92%;object-fit:contain;filter:drop-shadow(0 16px 18px rgba(0,0,0,.25))}
 .fp-pan{font-family:var(--fl);font-weight:600;text-transform:uppercase;letter-spacing:.1em;margin:0 auto}.fp-pap{font-weight:700;margin:0 auto}
 .fp-pie{background:#000;color:#fff;padding:clamp(60px,8vw,100px) 0}.fp-pie .fp-wrap{display:grid;gap:36px}.fp-pie-a{display:grid;justify-items:center;text-align:center}.fp-pie .fp-intro-t{color:#cfcac2;margin-bottom:18px}
-.fp-pie .datos{display:grid;grid-template-columns:repeat(auto-fit,minmax(200px,1fr));gap:22px}.fp-pie .datos p{display:flex;flex-direction:column;gap:4px;font-size:15px}.fp-pie .datos b{font-family:var(--fl);text-transform:uppercase;letter-spacing:.14em;font-size:13px;font-weight:600;color:#cfcac2}
-.fp-redes{display:flex;gap:14px;flex-wrap:wrap}
+.fp-pie .datos{display:grid;grid-template-columns:repeat(auto-fit,minmax(200px,1fr));gap:22px}.fp-pie .datos p{min-width:0;display:flex;flex-direction:column;gap:4px;font-size:15px}.fp-pie .datos b{font-family:var(--fl);text-transform:uppercase;letter-spacing:.14em;font-size:13px;font-weight:600;color:#cfcac2}
+.fp-pie .datos a{overflow-wrap:anywhere}.fp-redes{display:flex;gap:14px;flex-wrap:wrap}
 .fp-pie .mapa{margin-top:10px;border-radius:8px;overflow:hidden}
 footer.fp-f{background:#000;color:#9f9a92;text-align:center;font-size:13px;padding:0 20px 28px}.fp-guia,.fp-claros,.fp-resenas{scroll-margin-top:60px}
 .etq{position:fixed;left:16px;bottom:92px;z-index:30;background:#111;color:#fff;font:700 14px/1 var(--fc);padding:9px 12px;border-radius:999px}
