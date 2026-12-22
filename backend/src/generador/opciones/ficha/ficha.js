@@ -18,6 +18,7 @@
 // sin librerías ni video generado. Sin JS o con "reducir movimiento": todo quieto, completo y en orden de lectura.
 import { li as liMenu } from '../../kit/menu_foto.js';
 import { lineasHorario } from '../../kit/horas.js';
+import { enNuestraVoz } from '../../kit/voz.js';
 import { direccionSinRepetir, nombreDeCarta } from '../../kit/datos_restaurante.js';
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const dos = (n) => String(n).padStart(2, '0');
@@ -212,12 +213,6 @@ function clarosHTML(D) {
   if (!c) return '';
   return `<section class="fp-claros" id="claros" aria-labelledby="fp-cl-t"><div class="fp-wrap"><h2 class="fp-h2" id="fp-cl-t">${esc(c.titulo)}</h2><p class="fp-intro-t">${esc(c.intro)}</p>
 <ul class="fp-cols">${c.cols.map((x, k) => `<li class="fp-colu${k ? '' : ' abierta'}"><button type="button" class="fp-cb" aria-expanded="${k ? 'false' : 'true'}" aria-controls="fp-cx${k}"><span class="fp-ck">${esc(x.etq)}</span><span class="fp-cv">${esc(x.valor)}</span></button><div class="fp-cd" id="fp-cx${k}">${x.texto ? `<p>${esc(x.texto)}</p>` : ''}</div></li>`).join('')}</ul></div></section>`;
-}
-
-/** "Sí, ofrecen servicio a domicilio." → "Sí, ofrecemos servicio a domicilio.": la página habla el negocio. */
-export function enNuestraVoz(texto) {
-  const V = { ofrecen: 'ofrecemos', tienen: 'tenemos', cuentan: 'contamos', aceptan: 'aceptamos', hacen: 'hacemos', sirven: 'servimos', manejan: 'manejamos', abren: 'abrimos' };
-  return String(texto || '').replace(/^((?:s[ií]|no|también),?\s+)?(ofrecen|tienen|cuentan|aceptan|hacen|sirven|manejan|abren)\b/i, (m, a = '', v) => { const w = V[v.toLowerCase()]; return a + (a ? w : w[0].toUpperCase() + w.slice(1)); });
 }
 
 /** Título de la reseña: su primera frase si es corta y entera ("¡Qué lugar!"); nunca un pedazo ("La verdad la pasé muy"). */

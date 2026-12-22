@@ -6,6 +6,7 @@
 import * as edb from '../entrevista/db.js';
 import * as pdb from './db.js';
 import { soloBuenas } from './resenas_malas.js';
+import { enNuestraVoz, sinEmojis } from '../generador/kit/voz.js';
 
 export const LAS_17 = [
   ['62zsfr', 5, 'CE'], ['62zsfr', 6, 'P'], ['dz35xs', 5, 'CE'], ['76e6s9', 6, 'CE'], ['t5cwj3', 5, 'CG'],
@@ -22,7 +23,7 @@ const LARGO_RESENA = 300;
 
 /** Reseña larga: solo sus primeras frases enteras, con "…" al final. Las cortas quedan igual. */
 export function resenaCorta(texto, max = LARGO_RESENA) {
-  const t = String(texto || '').trim();
+  const t = sinEmojis(texto);
   if (t.length <= max) return t;
   const frases = t.match(/[^.!?…]+[.!?…]+["”)]*\s*/g) || [];
   let out = '';
@@ -156,7 +157,8 @@ export async function corregirNegocio(n, lista, { rehacer, buenas = soloBuenas, 
   const tes = e0.brief.confianza?.testimonios;
   const tesBuenas = Array.isArray(tes) && tes.length ? await buenas(tes) : tes;
   if (tes?.length !== tesBuenas?.length) decir(`${n.folio} ${n.nombre}: fuera ${tes.length - tesBuenas.length} de ${tes.length} reseñas por ser quejas`);
-  const e = Array.isArray(tes) ? { ...e0, brief: { ...e0.brief, confianza: { ...e0.brief.confianza, testimonios: tesBuenas.map((x) => ({ ...x, texto: resenaCorta(x?.texto) })) } } } : e0;
+  const faq = Array.isArray(e0.brief.faq) ? { faq: e0.brief.faq.map((x) => (x?.respuesta ? { ...x, respuesta: enNuestraVoz(x.respuesta) } : x)) } : {};
+  const e = Array.isArray(tes) ? { ...e0, brief: { ...e0.brief, ...faq, confianza: { ...e0.brief.confianza, testimonios: tesBuenas.map((x) => ({ ...x, texto: resenaCorta(x?.texto) })) } } } : e0;
   let m = null;
   for (const x of lista) {
     if (await hecha(x)) continue;

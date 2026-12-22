@@ -13,6 +13,7 @@ import { pedirJSON } from '../entrevista/claude.js';
 import { procesarMateriales, analizarAsset } from '../generador/materiales.js';
 import { mostrar } from '../entrevista/propuestas.js';
 import * as pdb from './db.js';
+import { enNuestraVoz, sinEmojis } from '../generador/kit/voz.js';
 
 const KEY = () => process.env.GOOGLE_PLACES_KEY || '';
 const DIR = path.join(config.dataDir, 'chat');
@@ -134,8 +135,8 @@ export async function construir(id, { mensaje = null } = {}) {
       negocio: { nombre: n.nombre, giro_texto: ia.giro_texto || n.tipo, arquetipo: 'restaurante', subtipo: ia.subtipo || (/caf/i.test(n.tipo || '') ? 'cafeteria_panaderia' : 'restaurante'), subtipo_fuente: 'prospeccion', ciudad: 'Mérida', estado: 'Yucatán', modalidad: 'local', tamano: 'equipo_pequeno' },
       oferta: { items: (ia.items || []).slice(0, 9), diferenciador: ia.diferenciador || '', mostrar_precios: false },
       marca: { estilo: ia.estilo || 'calido', personalidad: (ia.personalidad || []).slice(0, 3), tono_textos: 'tu', tiene_logo: Boolean(ig?.foto || fb?.foto) },
-      confianza: { historia_corta: ia.historia_corta || '', testimonios: (ia.testimonios || []).slice(0, 3).map((t) => ({ ...t, fuente: 'Google' })), cifras: n.resenas ? [`${n.resenas.toLocaleString('es-MX')} reseñas en Google${n.rating ? ` con ${n.rating} estrellas` : ''}`] : [] },
-      faq: (ia.faq || []).slice(0, 4),
+      confianza: { historia_corta: ia.historia_corta || '', testimonios: (ia.testimonios || []).slice(0, 3).map((t) => ({ ...t, texto: sinEmojis(t.texto), fuente: 'Google' })), cifras: n.resenas ? [`${n.resenas.toLocaleString('es-MX')} reseñas en Google${n.rating ? ` con ${n.rating} estrellas` : ''}`] : [] },
+      faq: (ia.faq || []).slice(0, 4).map((x) => ({ ...x, respuesta: enNuestraVoz(x.respuesta) })),
       contacto: { whatsapp: tel || null, horarios: horarios(g), direccion: direccion(g, n), redes, email: n.correo || null, mensaje_whatsapp_inicial: `Hola, vi su página y quiero hacer un pedido en ${n.nombre}` },
       modulos: { servicio: ia.servicio || (g.delivery ? 'mixto' : 'comer_aqui'), restaurante: { reservaciones: Boolean(g.reservable), entregas_domicilio: Boolean(g.delivery) } },
       fotos: { acepta_lo_que_hay: true, origen: 'google_maps_y_redes' },

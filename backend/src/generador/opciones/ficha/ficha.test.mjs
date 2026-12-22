@@ -71,7 +71,8 @@ test('elegir la P por chat: letra, "la 16" y "decimosexta"', () => {
 });
 
 test('22-dic (La Espiga): una reseña va grande al centro, "va bien con" sin fotos repetidas y el negocio habla de "nosotros"', async () => {
-  const { enNuestraVoz } = await import('./ficha.js');
+  const { enNuestraVoz, sinEmojis } = await import('../../kit/voz.js');
+  assert.equal(sinEmojis('Nunca fallan 👌🏻. Están deli ❤️'), 'Nunca fallan. Están deli');
   assert.equal(enNuestraVoz('Sí, ofrecen servicio a domicilio.'), 'Sí, ofrecemos servicio a domicilio.');
   assert.equal(enNuestraVoz('Tienen terraza.'), 'Tenemos terraza.');
   assert.equal(enNuestraVoz('Depende del caso.'), 'Depende del caso.');
