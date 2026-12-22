@@ -32,8 +32,8 @@ function palabras(g){var c=contexto(g).toLowerCase();
  if(/promo/.test(c))return{foto:'promoción',tit:'Nombre de tu promoción',desc:'Aquí va la descripción de una de tus promociones'};
  if(/servic/.test(c))return{foto:CFG.giro&&CFG.giro!=='platillo'?CFG.giro:'servicio',tit:'Nombre de tu servicio',desc:'Aquí va la descripción de uno de tus servicios'};
  if(/propiedad|inmueble|casa|depa/.test(c)||CFG.giro==='propiedad')return{foto:'propiedad',tit:'Nombre de tu propiedad',desc:'Aquí va la descripción de una de tus propiedades'};
- if(/proyecto|portafolio|obra/.test(c)||CFG.giro==='proyecto')return{foto:'proyecto',tit:'Nombre de tu proyecto',desc:'Aquí va la descripción de uno de tus proyectos'};
- if(/trabajo/.test(c)||(/galer/.test(c)&&!CFG.giro)||CFG.giro==='trabajo terminado')return{foto:'trabajo terminado',tit:'Nombre de tu trabajo',desc:'Aquí va la descripción de uno de tus trabajos'};
+ if((/proyecto|portafolio|obra/.test(c)&&CFG.giro!=='platillo')||CFG.giro==='proyecto')return{foto:'proyecto',tit:'Nombre de tu proyecto',desc:'Aquí va la descripción de uno de tus proyectos'};
+ if((/trabajo/.test(c)&&CFG.giro!=='platillo')||(/galer/.test(c)&&!CFG.giro)||CFG.giro==='trabajo terminado')return{foto:'trabajo terminado',tit:'Nombre de tu trabajo',desc:'Aquí va la descripción de uno de tus trabajos'};
  var p=CFG.giro||'producto';return{foto:p,tit:'Nombre de tu '+p,desc:'Aquí va la descripción de uno de tus productos más pedidos'}}
 function excluido(g){return !!g.closest('header,nav,footer,[aria-hidden="true"],#tw-borrador,.sl,.sl-cta-bar,[data-relleno-tarjeta]')}
 function cuadricula(g){var cs=getComputedStyle(g);var grid=/grid/.test(cs.display);var flex=/flex/.test(cs.display)&&cs.flexWrap==='wrap'&&cs.flexDirection.indexOf('row')===0;

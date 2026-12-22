@@ -69,3 +69,29 @@ test('elegir la P por chat: letra, "la 16" y "decimosexta"', () => {
   assert.equal(interpretarEleccion('la decimosexta').elegido, 'P');
   assert.equal(interpretarEleccion('la 16').elegido, 'P');
 });
+
+test('22-dic (La Espiga): una reseña va grande al centro, "va bien con" sin fotos repetidas y el negocio habla de "nosotros"', async () => {
+  const { enNuestraVoz, sinEmojis } = await import('../../kit/voz.js');
+  assert.equal(sinEmojis('Nunca fallan 👌🏻. Están deli ❤️'), 'Nunca fallan. Están deli');
+  assert.equal(enNuestraVoz('Sí, ofrecen servicio a domicilio.'), 'Sí, ofrecemos servicio a domicilio.');
+  assert.equal(enNuestraVoz('Tienen terraza.'), 'Tenemos terraza.');
+  assert.equal(enNuestraVoz('Depende del caso.'), 'Depende del caso.');
+  const [p] = gen({ solo: 'P', testimonios: [{ nombre: 'Ana', texto: 'Muy rico todo.' }] });
+  if (/id="resenas"/.test(p.html)) { assert.match(p.html, /class="fp-una"/); assert.doesNotMatch(p.html, /<div class="fp-rbar"/); }
+  const D = datosFicha({ nombre: 'La Espiga', brief: { negocio: { nombre: 'La Espiga', giro_texto: 'Taquería', ciudad: 'Mérida' }, contacto: {}, confianza: { historia_corta: 'Rico.' }, oferta: { items: [{ nombre: 'Tacos' }] } },
+    textos: { info: ['Local en Mérida', '537 reseñas en Google'] }, mat: { hero: foto(1), trabajos: [foto(2, { nombre: 'Plato de tacos' }), foto(3, { nombre: 'Área de cocina' })], local: [], equipo: [], fotos: [] } });
+  assert.deepEqual(D.pares, []);
+  assert.ok(!D.notas.includes('Local en Mérida'));
+});
+
+test('22-dic: la barra de muestra vuelve a medir los encabezados sin dejarlos flotando', async () => {
+  const src = await import('node:fs').then((f) => f.readFileSync(new URL('../../barra_borrador.js', import.meta.url), 'utf8'));
+  assert.match(src, /function medirFijos\(\)\{for\([^)]*\)fijos\[j\]\.style\.removeProperty\('top'\);fijos=\[\]/);
+});
+
+test('22-dic (Burger\'s 66): el título de una reseña es una frase entera, no un pedazo', async () => {
+  const { partirResena } = await import('./ficha.js');
+  assert.deepEqual(partirResena('¡Qué lugar tan bueno! Se nota el amor.'), { titulo: '¡Qué lugar tan bueno!', cuerpo: 'Se nota el amor.' });
+  assert.equal(partirResena('La verdad la pasé muy bien, todo muy rico, la decoración muy bonita. Volveré.').titulo, '');
+  assert.equal(partirResena('Delicioso.').titulo, '');
+});

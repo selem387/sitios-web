@@ -143,11 +143,11 @@ a:focus-visible,button:focus-visible{outline:3px solid var(--rosa);outline-offse
 .eg-h2 i{font-family:var(--fi);font-style:italic;font-weight:500;text-transform:none;font-stretch:100%;letter-spacing:0}
 .eg-pill{display:inline-flex;align-items:center;min-height:40px;padding:0 18px;border-radius:999px;background:var(--rosa);color:var(--on-rosa);font:700 11px/1 var(--fc);letter-spacing:.08em;text-transform:uppercase;text-decoration:none;border:1px solid var(--rosa)}
 .eg-pill-o{background:transparent;color:var(--vino);border-color:var(--vino)}
-.eg-etq{display:flex;align-items:center;justify-content:center;gap:12px;font:600 10px/1 var(--fc);letter-spacing:.2em;text-transform:uppercase;margin-bottom:18px}
+.eg-etq{max-width:none;display:flex;align-items:center;justify-content:center;gap:12px;font:600 10px/1 var(--fc);letter-spacing:.2em;text-transform:uppercase;margin-bottom:18px}
 .eg-etq::before,.eg-etq::after{content:"";width:22px;height:1px;background:currentColor;opacity:.6}
 /* barra */
 header.barra{position:fixed;top:0;left:0;right:0;z-index:40;transition:background .3s}
-header.barra.solida{background:color-mix(in srgb,var(--papel) 94%,transparent)}
+header.barra.solida{background:var(--papel)}
 header.barra .in{display:flex;align-items:center;justify-content:space-between;gap:16px;padding:14px clamp(20px,3vw,40px)}
 header.barra .nombre{font:800 22px/1 var(--ft);font-stretch:125%;text-transform:uppercase;color:var(--crema);mix-blend-mode:difference}
 header.barra.solida .nombre{color:var(--vino);mix-blend-mode:normal}
@@ -244,7 +244,7 @@ header.barra nav a:first-child{background:var(--vino);color:var(--papel)}
 .eg-datos small{display:block;font:600 10px/1.4 var(--fc);letter-spacing:.18em;text-transform:uppercase;opacity:.7}
 .eg-datos a{text-decoration:none}
 .eg-datos .eg-pill{justify-self:start;margin-top:6px}
-.eg-datos .rs{display:flex;gap:10px}.eg-datos .rs a{display:inline-grid;place-items:center;width:34px;height:34px}.eg-datos .rs svg{width:20px;height:20px;fill:currentColor}
+.eg-datos .rs{display:flex;gap:10px;align-items:center;margin-left:-7px}.eg-datos .rs .red{margin:0;background:none;color:inherit;display:inline-grid;place-items:center;width:34px;height:34px}.eg-datos .rs svg{width:20px;height:20px;fill:currentColor}
 .eg-pie{background:var(--vino);color:var(--crema);text-align:center;padding:20px 20px 100px;border-top:1px solid color-mix(in srgb,var(--crema) 18%,transparent)}
 .eg-pie-n{font:800 clamp(40px,7vw,100px)/1 var(--ft);font-stretch:125%;text-transform:uppercase;margin:20px 0 30px}
 .eg-pie p:last-child{font-size:11px;letter-spacing:.12em;text-transform:uppercase;opacity:.7}
