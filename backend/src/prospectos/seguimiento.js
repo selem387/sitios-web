@@ -11,6 +11,7 @@
 import cron from 'node-cron';
 import * as pdb from './db.js';
 import { encendido } from './automaticos.js';
+import { conLigaUnica, SQL_ES_DEL_NEGOCIO } from './ligas.js';
 
 export const PLANTILLA_SEGUIMIENTO = {
   nombre: 'seguimiento_propuesta',
@@ -34,6 +35,7 @@ export async function candidatosAbrio({ q = pdb.q, limite = 20 } = {}) {
     JOIN prospeccion.envios v ON v.negocio_id = n.id AND v.canal = 'whatsapp' AND v.paso = 0 AND v.estado IN ('enviado','manual')
     JOIN prospeccion.clics k ON k.negocio_id = n.id AND k.tipo IN ('ver','elige','elige_cambios','no_gusta','whatsapp')
       AND k.creado > coalesce((v.detalle->>'enviado')::timestamptz, v.creado) AND coalesce(k.agente, '') !~* $2
+      AND (k.tipo <> 'ver' OR ${SQL_ES_DEL_NEGOCIO("v.detalle->>'codigo' IS NULL")})
     WHERE NOT n.baja AND NOT coalesce(n.wa_humano, false) AND coalesce(n.pago_estado, '') <> 'pagado'
       AND NOT EXISTS (SELECT 1 FROM prospeccion.wa_mensajes m WHERE m.negocio_id = n.id AND m.de = 'prospecto')
       AND NOT EXISTS (SELECT 1 FROM prospeccion.envios s WHERE s.negocio_id = n.id AND s.canal = 'whatsapp' AND s.paso = ${PASO_ABRIO})
@@ -93,13 +95,13 @@ export async function pasadaSeguimiento({ que = 'ambos', mandar = null, ...deps 
       const enviar = deps.enviarPlantilla || (await import('./whatsapp.js')).enviarPlantilla;
       const dom = deps.dominio || (await import('./correos.js')).DOMINIOS()[0];
       for (const f of filas.slice(0, 5)) {
-        const liga = `https://${dom}/p/${f.folio}`;
         const id = await apartar(q, f.id, PASO_ABRIO, f.destino, { plantilla: PLANTILLA_SEGUIMIENTO.nombre });
         if (!id) continue;
         try {
+          const { liga, codigo } = await conLigaUnica(f, { liga: `https://${dom}/p/${f.folio}` }, { canal: 'whatsapp', paso: PASO_ABRIO, q });
           const texto = PLANTILLA_SEGUIMIENTO.cuerpo.replace('{{1}}', f.nombre).replace('{{2}}', liga);
           const r = await enviar(f.id, f.destino, PLANTILLA_SEGUIMIENTO.nombre, [f.nombre, liga], texto);
-          await marcar(q, id, 'enviado', { ycloud_id: r?.id || null, enviado: new Date().toISOString() });
+          await marcar(q, id, 'enviado', { codigo, ycloud_id: r?.id || null, enviado: new Date().toISOString() });
           (out.mandados ||= []).push(f.folio);
         } catch (err) {
           console.error('[seguimiento] abrió', f.folio, err.message);

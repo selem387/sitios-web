@@ -68,7 +68,10 @@ test('plan B: marca el negocio, manda el correo y avisa a la operadora una sola 
     avisar: async (x, texto) => { avisos.push(texto); return { web: 1, telegram: 1 }; } };
   const r = await planB(n, { motivo: 'sin_whatsapp', codigo: '131026', cel: '529991234567', liga: 'https://timewins.site/p/abc123', texto: TEXTO }, deps);
   assert.equal(r.correo.ok, true);
-  assert.deepEqual(correos, [{ a: 'prueba@example.com', liga: 'https://timewins.site/p/abc123' }]);
+  assert.equal(correos.length, 1); assert.equal(correos[0].a, 'prueba@example.com');
+  assert.match(correos[0].liga, /^https:\/\/timewins\.site\/p\/abc123\/[a-z0-9]{7}$/);
+  const pegar = avisos[0].match(/https:\/\/timewins\.site\/p\/abc123\/[a-z0-9]{7}/)?.[0];
+  assert.ok(pegar && pegar !== correos[0].liga, 'lo que se pega en sus redes lleva otra liga que el correo');
   assert.equal(avisos.length, 1);
   assert.match(avisos[0], /Instagram: https:\/\/www\.instagram\.com\/tacosprueba\//);
   assert.ok(llamadas.some((l) => /INSERT INTO prospeccion\.envios/.test(l.sql) && l.params.includes('prueba@example.com')));

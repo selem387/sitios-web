@@ -60,7 +60,7 @@ test('seguimiento encendido con plantilla aprobada manda dentro del horario y fu
   assert.equal(vars.length, 0);
   const r = await seg.pasadaSeguimiento({ ...deps, ahora: '2026-12-12T18:00:00Z' }); // 12 pm Mérida
   assert.deepEqual(r.mandados, ['abc1']);
-  assert.deepEqual(vars[0], ['Tacos', 'https://x.test/p/abc1']);
+  assert.equal(vars[0][0], 'Tacos'); assert.match(vars[0][1], /^https:\/\/x\.test\/p\/abc1\/[a-z0-9]{7}$/);
 });
 
 test('el recordatorio de precio está apagado y su texto ya no tiene precio de página ni urgencia', () => {

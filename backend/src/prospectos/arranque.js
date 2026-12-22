@@ -9,13 +9,14 @@ import { DOMINIOS } from './correos.js';
 import { ocultas } from './rutas.js';
 import { PRECIO_PUBLICACION } from './oferta.js';
 import { botonSalir } from '../cuentas/salir.js';
+import { conLigaUnica, SQL_ES_DEL_NEGOCIO } from './ligas.js';
 
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const peso = (x) => `$${Number(x).toLocaleString('es-MX')}`;
 const MERIDA_MS = 6 * 3600e3;
 
 /** Agentes que abren ligas solos (vista previa de WhatsApp, Telegram, Facebook, curl…): no cuentan como "abrió". */
-export const ES_ROBOT = /bot\b|bot\/|crawl|spider|preview|facebookexternalhit|facebookcatalog|whatsapp|telegram|slack|twitter|discord|skype|curl\/|wget|python|go-http|node-fetch|undici|axios|headless|lighthouse|okhttp/i;
+export const ES_ROBOT = /bot\b|meta-external|bot\/|crawl|spider|preview|facebookexternalhit|facebookcatalog|whatsapp|telegram|slack|twitter|discord|skype|curl\/|wget|python|go-http|node-fetch|undici|axios|headless|lighthouse|okhttp/i;
 export const esRobot = (agente) => !agente || ES_ROBOT.test(String(agente));
 
 let listo = false;
@@ -150,9 +151,9 @@ export async function marcarEnviado(n, { quien, correo, ahora = new Date(), text
   await migrarArranque();
   const cel = celular(n);
   if (!cel) throw new Error('sin celular');
-  const texto = textoDado || mensajeManual(n, { quien, ahora });
+  const { texto, codigo } = await conLigaUnica(n, { texto: textoDado || mensajeManual(n, { quien, ahora }) }, { canal: 'whatsapp' });
   const r = await pdb.q(`INSERT INTO prospeccion.envios (negocio_id, canal, paso, destino, estado, detalle) VALUES ($1,'whatsapp',0,$2,'manual',$3)
-    ON CONFLICT (negocio_id, canal, paso) DO NOTHING RETURNING id`, [n.id, cel, JSON.stringify({ texto, manual: true, por: correo || null, firma: quien })]);
+    ON CONFLICT (negocio_id, canal, paso) DO NOTHING RETURNING id`, [n.id, cel, JSON.stringify({ texto, codigo, manual: true, por: correo || null, firma: quien })]);
   if (!r.rows.length) return { nuevo: false, texto, cel };
   const { CORREO_OPERADORA } = await import('./operadora.js');
   // comoEstan: el equipo ya las aprobó una por una (página Negocios); se quedan a la vista las que dejó.
@@ -187,7 +188,7 @@ export async function marcarRespondio(n) {
 export const SQL_ETAPAS = `
   SELECT n.id, n.folio, n.nombre, n.giro, n.rating, n.resenas, n.pago_estado, v.estado AS envio, v.destino, v.creado AS enviado,
     v.detalle->>'manual' = 'true' AS manual,
-    (SELECT min(k.creado) FROM prospeccion.clics k WHERE k.negocio_id = n.id AND k.tipo = 'ver' AND k.creado >= v.creado) AS abrio,
+    (SELECT min(k.creado) FROM prospeccion.clics k WHERE k.negocio_id = n.id AND k.tipo = 'ver' AND k.creado >= v.creado AND ${SQL_ES_DEL_NEGOCIO("v.detalle->>'codigo' IS NULL")}) AS abrio,
     least((SELECT min(m.creado) FROM prospeccion.wa_mensajes m WHERE m.negocio_id = n.id AND m.de = 'prospecto'),
       (SELECT min(k.creado) FROM prospeccion.clics k WHERE k.negocio_id = n.id AND k.tipo IN ('respondio_manual','whatsapp') AND k.creado >= v.creado)) AS respondio,
     (SELECT min(k.creado) FROM prospeccion.clics k WHERE k.negocio_id = n.id AND k.tipo IN ('elige','elige_cambios') AND k.creado >= v.creado) AS eligio

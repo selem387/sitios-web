@@ -7,6 +7,7 @@
 import cron from 'node-cron';
 import * as pdb from './db.js';
 import { textoVerLas } from './rutas.js';
+import { conLigaUnica } from './ligas.js';
 
 const GHL = 'https://services.leadconnectorhq.com';
 const PIT = () => process.env.GHL_PIT_PROSPECTOS || '';
@@ -75,13 +76,14 @@ export async function ghlTags(contactId, method, tags) {
 export async function enviarCorreo(n, paso, dominio, { destino = n.correo } = {}) {
   const etiqueta = ETIQUETA[dominio];
   if (!etiqueta) throw new Error(`sin workflow para ${dominio}`);
-  const { asunto, html } = armarCorreo(n, paso, dominio);
+  const { asunto, html: sinCodigo } = armarCorreo(n, paso, dominio);
+  const { html, codigo } = await conLigaUnica(n, { html: sinCodigo }, { canal: 'correo', paso });
   const c = await ghl('/contacts/upsert', { locationId: LOC(), email: destino, companyName: n.nombre, name: n.nombre, phone: n.telefono || undefined, tags: ['prospecto-sitio', `giro-${n.giro}`], source: 'prospeccion google maps',
     customFields: [{ key: 'asunto_prospeccion', field_value: asunto }, { key: 'cuerpo_prospeccion', field_value: html }] });
   const contactId = c.contact?.id || c.id;
   await ghlTags(contactId, 'DELETE', [etiqueta]).catch(() => {});
   await ghlTags(contactId, 'POST', [etiqueta]);
-  return { contactId, via: 'workflow', etiqueta };
+  return { contactId, via: 'workflow', etiqueta, codigo };
 }
 
 /** Una pasada: manda lo que toca respetando el cupo diario por dominio. */

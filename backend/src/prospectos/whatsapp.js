@@ -12,6 +12,7 @@
 import crypto from 'node:crypto';
 import cron from 'node-cron';
 import * as pdb from './db.js';
+import { conLigaUnica } from './ligas.js';
 import { plantillaAprobada, refrescarPlantilla, PLANTILLA_NOMBRE, PLANTILLA_NUEVA_NOMBRE, plantillaExtraAprobada, refrescarPlantillaExtra } from './ycloud_config.js';
 
 const API = () => (process.env.YCLOUD_API_URL || 'https://api.ycloud.com/v2').replace(/\/$/, '');
@@ -59,6 +60,7 @@ export async function enviarTexto(negocio, texto, { de = 'ari' } = {}) {
   await migrarWhatsapp();
   const destino = (await pdb.q(`SELECT destino FROM prospeccion.envios WHERE negocio_id=$1 AND canal='whatsapp' AND paso=0`, [negocio.id])).rows[0]?.destino;
   if (!destino) throw new Error('este negocio no tiene WhatsApp de prospección');
+  ({ texto } = await conLigaUnica(negocio, { texto }, { canal: 'respuesta' }));
   const r = await ycloud('/whatsapp/messages/sendDirectly', { from: FROM(), to: `+${destino}`, type: 'text', text: { body: String(texto).slice(0, 4000) } });
   await pdb.q(`INSERT INTO prospeccion.wa_mensajes (negocio_id, de, texto, externo) VALUES ($1,$2,$3,$4)`, [negocio.id, de, texto, r.id || null]);
   return r;
@@ -80,14 +82,18 @@ export async function pasadaWhatsapp({ max = 5 } = {}) {
   if (KEY() && !process.env.YCLOUD_PLANTILLA_PRIMER_MENSAJE && !nuevaLista()) await refrescarPlantillaExtra(PLANTILLA_NUEVA_NOMBRE).catch((e) => console.error('[whatsapp] plantilla nueva', e.message));
   if (!whatsappActivo()) return { apagado: true };
   await migrarWhatsapp();
-  const pend = (await pdb.q(`SELECT v.*, n.nombre FROM prospeccion.envios v JOIN prospeccion.negocios n ON n.id = v.negocio_id
+  const pend = (await pdb.q(`SELECT v.*, n.nombre, n.folio FROM prospeccion.envios v JOIN prospeccion.negocios n ON n.id = v.negocio_id
     WHERE v.canal='whatsapp' AND v.paso=0 AND v.estado='pendiente' AND NOT n.baja ORDER BY v.creado LIMIT $1`, [max])).rows;
   const hechos = [];
   for (const v of pend) {
     try {
-      const r = await ycloud('/whatsapp/messages/sendDirectly', cuerpoPlantilla(v.destino, v.detalle?.variables || {}));
-      await pdb.q(`UPDATE prospeccion.envios SET estado='enviado', detalle = detalle || $2::jsonb WHERE id=$1`, [v.id, JSON.stringify({ ycloud_id: r.id || null, enviado: new Date().toISOString() })]);
-      await pdb.q(`INSERT INTO prospeccion.wa_mensajes (negocio_id, de, texto, externo) VALUES ($1,'plantilla',$2,$3)`, [v.negocio_id, v.detalle?.texto || '', r.id || null]);
+      // Su liga con código nace aquí, al salir: la que se vio antes en el chat o en Negocios no lo lleva.
+      const vars = v.detalle?.variables || {};
+      const u = await conLigaUnica({ id: v.negocio_id, folio: v.folio }, { texto: v.detalle?.texto || '', liga: vars.liga }, { canal: 'whatsapp' });
+      v.detalle = { ...v.detalle, texto: u.texto, variables: { ...vars, liga: u.liga }, codigo: u.codigo };
+      const r = await ycloud('/whatsapp/messages/sendDirectly', cuerpoPlantilla(v.destino, v.detalle.variables));
+      await pdb.q(`UPDATE prospeccion.envios SET estado='enviado', detalle = detalle || $2::jsonb WHERE id=$1`, [v.id, JSON.stringify({ ycloud_id: r.id || null, enviado: new Date().toISOString(), texto: u.texto, variables: v.detalle.variables, codigo: u.codigo })]);
+      await pdb.q(`INSERT INTO prospeccion.wa_mensajes (negocio_id, de, texto, externo) VALUES ($1,'plantilla',$2,$3)`, [v.negocio_id, u.texto, r.id || null]);
       await pdb.actualizar(v.negocio_id, { revision_estado: 'whatsapp_enviado', estado: 'contactado' });
       hechos.push(v.negocio_id);
       import('./ghl_embudo.js').then((g) => g.sincronizarUno(v.negocio_id)).catch(() => {});

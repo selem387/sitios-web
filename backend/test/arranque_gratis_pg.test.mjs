@@ -91,7 +91,7 @@ test('arranque gratis de punta a punta: página sin costo, mes gratis, ligas de 
     // 3. Recordatorio diario: no antes de ~20 horas, no de noche, y sí al día siguiente en horario.
     const T0 = new Date(v.redes_desde);
     const enMx = (d, hora) => { const x = new Date(d); x.setUTCHours(hora + 6, 0, 0, 0); return x; }; // hora de Ciudad de México
-    const dia1 = new Date(T0.getTime() + 24 * 3600e3);
+    const dia1 = new Date(T0.getTime() + 44 * 3600e3); // más de 20 horas después a las 11, corra a la hora que corra la prueba
     const rec = (ahora) => R.recordarRedes({ fetchFn: pub.fetchFn, ahora });
     assert.equal((await rec(new Date(T0.getTime() + 3600e3))).recordados, 0, 'una hora después, nada');
     assert.equal((await rec(enMx(dia1, 23))).fuera_de_horario, true, 'de noche no se manda');

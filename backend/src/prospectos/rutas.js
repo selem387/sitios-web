@@ -25,6 +25,7 @@ import { encolar, enCola, usuarioDe, reanudar } from './construir.js';
 import { registrarMiEnvio } from './mi_envio.js';
 import { registrarNegocios } from './negocios.js';
 import { LETRAS } from '../generador/opciones/registro.js';
+import { RUTA_LIGA, deCodigo, abierta, jsAbierta, esEquipo, marcarEquipo, ligaDePrueba } from './ligas.js';
 
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const WA_BLANCA = () => (process.env.PROSPECCION_WA_ATENCION || '529992632568').replace(/\D/g, '');
@@ -78,7 +79,7 @@ function barraVista(n) {
 const JS_SOLO = `document.addEventListener('click',function(e){var a=e.target.closest('[data-solo]');if(!a)return;e.preventDefault();var t=document.getElementById('solo');if(!t){t=document.createElement('p');t.id='solo';t.setAttribute('role','status');t.style.cssText='position:fixed;left:50%;bottom:24px;transform:translateX(-50%);z-index:9;background:#fff;color:#1A1D23;border:1px solid #DEE0E3;border-radius:12px;padding:14px;width:max-content;max-width:calc(100vw - 32px);box-shadow:0 4px 10px rgba(56,94,148,.25);font-size:14px';document.body.appendChild(t)}t.textContent='Ese botón es del negocio. En esta vista no hace nada.';t.hidden=false;clearTimeout(window.solo_t);window.solo_t=setTimeout(function(){t.hidden=true},5000)});`;
 
 /** equipo: la "Vista del negocio" (22-dic-2026): se ve igual, pero no cuenta como visita y los botones del negocio no hacen nada. */
-export function selectorProspecto(n, base, { equipo = false, desdeLista = false } = {}) {
+export function selectorProspecto(n, base, { equipo = false, desdeLista = false, codigo = null } = {}) {
   const ops = paraNegocio(n);
   const eq = equipo ? `?eq=1${desdeLista ? '&de=negocios' : ''}` : '';
   const suyo = (href) => (equipo ? 'href="#" data-solo' : `href="${href}"`);
@@ -94,7 +95,7 @@ footer{text-align:center;margin-top:36px;font-size:14px}
   const hayMas = ops.length > POR_TANDA;
   const boton = hayMas ? `<div class="mas-box" id="mas"><button class="mas-btn" type="button" onclick="verMas()">${TEXTO_VER_MAS}</button></div><noscript><style>.op.mas{display:flex}#mas{display:none}</style></noscript>` : '';
   const js = `<script>function ajustar(){document.querySelectorAll('.vista').forEach(function(v){var f=v.querySelector('iframe');f.style.transform='scale('+(v.clientWidth/390)+')'})}addEventListener('resize',ajustar);ajustar();
-function verMas(){document.querySelectorAll('.op.mas').forEach(function(x){x.classList.remove('mas')});document.getElementById('mas').style.display='none';ajustar()}${equipo ? JS_SOLO : ''}</script>`;
+function verMas(){document.querySelectorAll('.op.mas').forEach(function(x){x.classList.remove('mas')});document.getElementById('mas').style.display='none';ajustar()}${equipo ? JS_SOLO : ''}</script>${codigo ? jsAbierta(base, n.folio, codigo) : ''}`;
   return pagina(`${n.nombre} · opciones de página`, `${equipo && desdeLista ? barraVista(n) : ''}<div class="w"><header><p class="muted">Hecho para ${esc(n.nombre)}</p><h1>${ops.length === 1 ? 'Te hicimos una propuesta de página web' : 'Te hicimos varias opciones de página web'}</h1><p>Las armamos con tus fotos de Google Maps y tus redes. ${hayMas ? 'Aquí van primero las que más nos gustan; abajo puedes ver las demás. ' : ''}Ábrelas en tu celular y, si alguna te gusta, elígela: te atendemos por WhatsApp para terminarla con tu información.</p></header><div class="g">${cards}</div>${boton}
 <footer class="muted">¿Dudas? <a ${suyo(`${base}/w/${n.folio}`)}>Escríbenos por WhatsApp</a> · <a ${suyo(`${base}/baja/${n.folio}`)}>No quiero recibir más correos</a></footer></div>${js}`, css);
 }
@@ -273,9 +274,28 @@ export const numeroWa = (n) => (n?.operadora ? WA_INTIVISO() : WA_BLANCA());
 const waLink = (texto, n = null) => `https://wa.me/${numeroWa(n)}?text=${encodeURIComponent(texto)}`;
 
 /* ---------------- Router ---------------- */
-async function atender(c, ruta, base, host) {
+export async function atender(c, ruta, base, host) {
   await pdb.migrar();
-  let m;
+  let m, codigo = null;
+  // Liga única por envío (ligas.js): /p/<folio>/<codigo> es la misma página que /p/<folio>, y /p/<folio>/<codigo>/<n> que
+  // /p/<folio>/<n>. Un código que no es de ese negocio abre la página igual, pero no cuenta.
+  if ((m = ruta.match(RUTA_LIGA))) {
+    const n = await pdb.porFolio(m[1]);
+    if (!n) return c.text('No encontrado', 404);
+    const suyo = await deCodigo(n, m[2]);
+    if (m[3] === 'abierta') {
+      if (c.req.method !== 'POST') return c.redirect(`${base}/p/${n.folio}/${m[2]}`, 302);
+      const agente = String(c.req.header('user-agent') || ''), equipo = esEquipo(c) || Boolean(await sesion(c));
+      if (suyo && !(await import('./arranque.js')).esRobot(agente) && await abierta(n, m[2], { ip: c.req.header('x-forwarded-for')?.split(',')[0] || null, agente, equipo, prueba: suyo.canal === 'prueba' })) {
+        console.log(`[ligas] ${n.folio} abrió la de ${suyo.canal} ${suyo.paso}${equipo ? ' (equipo, no cuenta)' : ''}`);
+        if (!equipo && suyo.canal !== 'prueba') import('./ghl_embudo.js').then((g) => g.sincronizarUno(n.id)).catch(() => {});
+      }
+      return c.body(null, 204);
+    }
+    if (suyo) codigo = m[2];
+    ruta = `/p/${n.folio}${m[3] ? `/${m[3]}` : ''}`;
+  }
+  if (c.req.query('eq') === '1') marcarEquipo(c);
   if ((m = ruta.match(/^\/acceso\/([A-Za-z0-9_-]{16,64})$/))) {
     const a = (await pdb.q(`SELECT * FROM prospeccion.accesos WHERE token_hash=$1 AND activo`, [hash(m[1])])).rows[0];
     if (!a) return c.html(pagina('Enlace inválido', '<div class="w"><h1>Este enlace ya no es válido</h1><p class="muted">Pide uno nuevo.</p></div>'), 404);
@@ -294,7 +314,7 @@ async function atender(c, ruta, base, host) {
     const s = await sesion(c);
     if (s) {
       const act = [];
-      for (const x of (await pdb.q(`SELECT tipo, opcion, creado FROM prospeccion.clics WHERE negocio_id=$1 ORDER BY id DESC LIMIT 20`, [n.id])).rows) act.push(`${x.creado.toLocaleString('es-MX', { timeZone: 'America/Merida' })}: ${x.tipo === 'elige' ? `le gustó la opción ${x.opcion} como está` : x.tipo === 'elige_cambios' ? `le gustó la opción ${x.opcion} con cambios` : x.tipo === 'no_gusta' ? `no le gustó la opción ${x.opcion}` : x.tipo}`);
+      for (const x of (await pdb.q(`SELECT tipo, opcion, creado, codigo FROM prospeccion.clics WHERE negocio_id=$1 ORDER BY id DESC LIMIT 20`, [n.id])).rows) act.push(`${x.creado.toLocaleString('es-MX', { timeZone: 'America/Merida' })}: ${x.tipo === 'elige' ? `le gustó la opción ${x.opcion} como está` : x.tipo === 'elige_cambios' ? `le gustó la opción ${x.opcion} con cambios` : x.tipo === 'no_gusta' ? `no le gustó la opción ${x.opcion}` : x.tipo === 'ver' ? (x.codigo ? 'abrió la liga que se le mandó' : 'se abrió su liga sin código') : x.tipo === 'ver_equipo' ? 'alguien del equipo abrió la liga que se le mandó' : x.tipo}`);
       for (const x of (await pdb.q(`SELECT canal, paso, dominio, estado, creado FROM prospeccion.envios WHERE negocio_id=$1 ORDER BY id DESC LIMIT 20`, [n.id])).rows) act.push(`${x.creado.toLocaleString('es-MX', { timeZone: 'America/Merida' })}: ${x.canal} paso ${x.paso + 1} (${x.dominio || ''}) ${x.estado}`);
       return c.html(fichaBlanca(n, s, base, act), 200, { 'cache-control': 'no-store' });
     }
@@ -302,11 +322,12 @@ async function atender(c, ruta, base, host) {
     // "Abrió" del embudo: sin las vistas previas de WhatsApp/Telegram ni las revisiones del equipo (?eq=1).
     const agente = String(c.req.header('user-agent') || '');
     const { esRobot } = await import('./arranque.js');
-    if (!c.req.query('eq') && !esRobot(agente)) {
+    // La liga con código no se cuenta aquí: avisa la propia página cuando alguien la tiene a la vista.
+    if (!codigo && !c.req.query('eq') && !esRobot(agente) && !esEquipo(c)) {
       await pdb.q(`INSERT INTO prospeccion.clics (negocio_id, tipo, ip, agente) VALUES ($1,'ver',$2,$3)`, [n.id, c.req.header('x-forwarded-for')?.split(',')[0] || null, agente.slice(0, 200)]).catch(() => {});
       import('./ghl_embudo.js').then((g) => g.sincronizarUno(n.id)).catch(() => {});
     }
-    return c.html(selectorProspecto(await conRevision(n), base, { equipo: c.req.query('eq') === '1', desdeLista: c.req.query('de') === 'negocios' }), 200, { 'cache-control': 'no-store' });
+    return c.html(selectorProspecto(await conRevision(n), base, { equipo: c.req.query('eq') === '1', desdeLista: c.req.query('de') === 'negocios', codigo: c.req.query('eq') ? null : codigo }), 200, { 'cache-control': 'no-store' });
   }
   if (ruta.startsWith('/editar/') || /^\/p\/[a-z0-9]{4,12}\/\d{1,2}\/editar/.test(ruta)) { const r = await atenderEditorNegocio(c, ruta, base); if (r) return r; }
   if ((m = ruta.match(/^\/p\/([a-z0-9]{4,12})\/([1-9]|1[0-2])$/))) {
@@ -317,7 +338,8 @@ async function atender(c, ruta, base, host) {
     // Oculta: el negocio no la ve. Antes era un "No encontrada" seco y el equipo llegaba ahí con ligas viejas de la
     // lista (16-dic-2026, Impala); ahora dice que está oculta y lleva al editor del equipo (pide cuenta).
     if (ocultas(n).has(Number(m[2])) && !(await sesion(c)) && c.req.query('vista') !== '1') return c.html(paginaOculta(n, Number(m[2]), (await import('./revision_flujo.js')).ligaEquipo(n, Number(m[2]))), 404, { 'cache-control': 'no-store', 'x-robots-tag': 'noindex' });
-    try { return c.html(await opcionHtml(n, Number(m[2]), base, { vista: c.req.query('vista') === '1', equipo: c.req.query('eq') === '1', desdeLista: c.req.query('de') === 'negocios' }), 200, { 'cache-control': 'no-store', 'x-robots-tag': 'noindex' }); }
+    const avisa = codigo && !c.req.query('eq') && !c.req.query('vista') ? jsAbierta(base, n.folio, codigo) : '';
+    try { return c.html((await opcionHtml(n, Number(m[2]), base, { vista: c.req.query('vista') === '1', equipo: c.req.query('eq') === '1', desdeLista: c.req.query('de') === 'negocios' })) + avisa, 200, { 'cache-control': 'no-store', 'x-robots-tag': 'noindex' }); }
     catch { return c.text('No encontrada', 404); }
   }
   if ((m = ruta.match(/^\/w\/([a-z0-9]{4,12})(?:\/([1-9]|1[0-2]))?$/))) {
@@ -608,6 +630,7 @@ if (process.env.NODE_ENV !== 'test') setTimeout(() => import('./rehacer_aprobada
     return c.json({ auto_aprobar: A.autoActiva(), minimo: A.minimoOpciones(), tope_dia: A.topeDia(), filas });
   });
   if (process.env.NODE_ENV !== 'test') setTimeout(() => import('./negocios.js').then((m) => m.bitacoraNegocios()).catch((e) => console.error('[negocios] bitácora', e.message)), 25000).unref?.();
+  if (process.env.NODE_ENV !== 'test') setTimeout(() => ligaDePrueba({ dominio: DOMINIOS()[0] }).catch((e) => console.error('[ligas] prueba', e.message)), 22000).unref?.();
   if (process.env.NODE_ENV !== 'test') setTimeout(() => bitacoraNegocioVe().catch((e) => console.error('[negocio ve todas]', e.message)), 20000).unref?.();
   // 22-dic-2026 (Sebastián): pasarles la revisión a las propuestas que el negocio no ve por no tenerla aprobada. Una vez; no le escribe a nadie.
   if (process.env.NODE_ENV !== 'test') setTimeout(() => import('./revisar_faltantes.js').then((m) => m.revisarFaltantesUnaVez().then(() => m.nombrePartidoUnaVez())).then(() => import('./mostrar_17.js')).then((m) => m.mostrar17UnaVez()).then(() => import('./corregir_17.js')).then((m) => m.corregir17UnaVez().then(() => m.corregir17UnaVez({ clave: 'corregir_17c_22dic', lista: m.OTRA_VEZ })).then(() => m.corregir17UnaVez({ clave: 'corregir_17d_22dic', lista: m.CUARTA })).then(() => m.corregir17UnaVez({ clave: 'corregir_17e_22dic', lista: m.QUINTA }))).then(() => import('./resenas_malas.js')).then((m) => m.contarResenasMalas()).catch((e) => console.error('[faltantes]', e.message)), 45000).unref?.();
