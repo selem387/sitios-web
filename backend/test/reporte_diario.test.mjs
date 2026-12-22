@@ -66,9 +66,9 @@ test('el lunes trae viernes en la noche, sábado, domingo y lunes por separado',
   assert.match(t, /Lunes 14 de diciembre, hasta las 7 pm\nSin envíos\./);
 });
 
-test('destinatarios por número: Sebastián, Jessica y Giancarlo', () => {
+test('destinatarios por número: Sebastián, Yesica y Giancarlo', () => {
   assert.equal(destinoDe('+52 1 55 1330 4596').nombre, 'Giancarlo');
-  assert.equal(destinoDe('5215544422461').nombre, 'Jessica');
+  assert.equal(destinoDe('5215544422461').nombre, 'Yesica');
   assert.equal(destinoDe('525527069296').nombre, 'Sebastián');
   assert.equal(destinoDe('5512345678'), null);
 });

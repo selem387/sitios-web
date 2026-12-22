@@ -780,7 +780,7 @@ function registrarArranque(app) {
   registrarMiEnvio(app, operador);
   // "Negocios" (22-dic-2026): la lista por etapas que reemplaza a /arranque.
   registrarNegocios(app, operador);
-  const firma = (c, cuenta) => String(c.req.query('firma') || (cuenta.operador === 'general' ? 'Jessica' : String(cuenta.nombre || 'Jessica').split(' ')[0])).slice(0, 40);
+  const firma = (c, cuenta) => String(c.req.query('firma') || (cuenta.operador === 'general' ? 'Yesica' : String(cuenta.nombre || 'Yesica').split(' ')[0].replace(/^jessica$/i, 'Yesica'))).slice(0, 40);
   const A = () => import('./arranque.js');
   // 22-dic-2026: la lista es /negocios; las ligas viejas a /arranque siguen sirviendo. La página de antes, con el embudo y los
   // envíos por tandas (apagados), queda en /arranque/tandas solo para el operador general.

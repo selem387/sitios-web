@@ -106,7 +106,7 @@ test('sugerencia: lo mismo en otro sitio del mismo giro va al generador; lo de u
 test('el aviso trae sitio, giro, plantilla, lo que pidió y la sugerencia, con los dos botones', async () => {
   const f = filaPedido({ canal: 'chat', operadora: 'intiviso.lab@gmail.com', n, numero: 3, pedido: 'logo más grande', r: { ok: true, resumen: 'ok', cambios: [] }, dominio: 'timewins.site' });
   const t = textoAviso(f, 12, { sugerencia: 'sitio', motivo: 'es el primer pedido así en restaurante y parece un ajuste de este cliente' });
-  for (const x of ['Pedido #12 de Jessica', 'Sitio: La Trankera (ab12cd)', 'Giro: restaurante', 'Plantilla: Estrellas (AG), propuesta 3', 'Pidió: "logo más grande"', 'https://timewins.site/p/ab12cd/3', 'Sugiero: Solo este sitio, porque es el primer pedido']) assert.ok(t.includes(x), x);
+  for (const x of ['Pedido #12 de Yesica', 'Sitio: La Trankera (ab12cd)', 'Giro: restaurante', 'Plantilla: Estrellas (AG), propuesta 3', 'Pidió: "logo más grande"', 'https://timewins.site/p/ab12cd/3', 'Sugiero: Solo este sitio, porque es el primer pedido']) assert.ok(t.includes(x), x);
   const enviados = [];
   assert.equal(await avisarPedido(f, 12, { sugerencia: 'generador', motivo: 'x' }, { activo: () => true, enviar: async (c) => enviados.push(c) }), true);
   assert.deepEqual(enviados[0].reply_markup.inline_keyboard[0].map((b) => [b.text, b.callback_data]), [['Al generador', 'ped:gen:12'], ['Solo este sitio', 'ped:sitio:12']]);

@@ -119,9 +119,10 @@ const DECISION = { generador: 'Al generador', sitio: 'Solo este sitio' };
 const nombreDe = (operadora) => {
   const o = String(operadora || '');
   if (o.startsWith('telegram:')) return o.slice(9);
-  let mapa = { 'intiviso.lab@gmail.com': 'Jessica' };
+  let mapa = { 'intiviso.lab@gmail.com': 'Yesica' };
   try { mapa = { ...mapa, ...JSON.parse(process.env.PROSPECCION_OPERADORAS || '{}') }; } catch {}
-  return mapa[o.toLowerCase()] || 'la operadora';
+  const n = mapa[o.toLowerCase()] || 'la operadora';
+  return /^jessica$/i.test(n) ? 'Yesica' : n;
 };
 
 /** Texto del aviso a Sebastián (su Telegram interno, @websites_timewins_bot). */

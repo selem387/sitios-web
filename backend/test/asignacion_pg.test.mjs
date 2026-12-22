@@ -85,7 +85,7 @@ test('Asignación: quien le da a "Editar propuestas" se queda con el negocio', {
     }
   });
   await t.test('a quien se le mandó la revisión no cuenta como asignado', async () => {
-    assert.equal((await lista('bea')).find((x) => x.f === 'dddd11').o, 'Jessica');
+    assert.equal((await lista('bea')).find((x) => x.f === 'dddd11').o, 'Yesica');
     assert.equal((await ver('bea', '/editor/dddd11/1')).status, 200);
     const n = (await q(`SELECT asignado_a, operadora FROM prospeccion.negocios WHERE folio='dddd11'`)).rows[0];
     assert.deepEqual([n.asignado_a, n.operadora], ['bea@x.mx', 'intiviso.lab@gmail.com'], 'el remitente del WhatsApp no cambia');
