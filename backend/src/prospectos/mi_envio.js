@@ -25,6 +25,7 @@ ${aviso ? `<p class="aviso">${esc(aviso)}</p>` : ''}
 <h2>Correo de envío</h2>
 <p>Desde este correo salen tus correos a los negocios, y sus respuestas te llegan ahí. Tiene que ser de un dominio propio (no Gmail, Hotmail, Outlook ni Yahoo).</p>
 <p>${rem.correo ? esc(rem.correo) + ': ' : ''}${est}</p>
+${rem.validado && dominio?.listo ? `<form method="post" action="/mi-envio/prueba"><input type="hidden" name="cuenta" value="${esc(quien)}"><button>Mandar una prueba a ${esc(process.env.PROSPECCION_CORREO_PRUEBA || 'selem387@gmail.com')}</button></form>` : ''}
 <form method="post" action="/mi-envio/correo"><input name="correo" type="email" required placeholder="nombre@tuempresa.com" value="${esc(rem.pendiente || '')}"><button>Mandarme el código</button></form>
 ${rem.pendiente ? `<p>Te mandé un código a ${esc(rem.pendiente)}.</p><form method="post" action="/mi-envio/codigo"><input name="codigo" inputmode="numeric" pattern="[0-9 ]{6,7}" required placeholder="Código de 6 dígitos"><button>Validar</button></form>` : ''}
 <h2>Nombre con el que firmas</h2>
@@ -68,14 +69,16 @@ export function registrarMiEnvio(app, operador, deps = {}) {
     const d = await (deps.alValidar || R.alValidar)(k).catch(() => null);
     return volver(c, `Listo, ${r.correo} quedó validado como tu correo de envío.${d?.enviados ? ` Salieron ${d.enviados} correos que esperaban.` : ''}`);
   });
-  // Solo Sebastián: manda un correo de prueba DESDE el correo de envío de una operadora, a su propio login.
+  // Correo de prueba DESDE el correo de envío de una operadora, siempre al buzón de prueba de Sebastián. El general
+  // prueba el de cualquiera; cada operadora solo el suyo (22-dic-2026: para probar sin cambiar de cuenta).
   app.post('/mi-envio/prueba', async (c) => {
     const { cuenta, res } = await operador(c);
     if (res) return res;
-    if (cuenta.operador !== 'general') return volver(c, 'Solo el operador general puede mandar pruebas.');
+    const pedida = String((await c.req.parseBody()).cuenta || '').toLowerCase();
+    if (cuenta.operador !== 'general' && pedida !== llave(cuenta)) return volver(c, 'Solo puedes mandar la prueba de tu propio correo de envío.');
     // Siempre al buzón de prueba de Sebastián, nunca a una operadora ni a un negocio.
     const yo = String(process.env.PROSPECCION_CORREO_PRUEBA || 'selem387@gmail.com').toLowerCase();
-    const de = String((await c.req.parseBody()).cuenta || '').toLowerCase();
+    const de = pedida;
     try {
       const r = await R.enviarComoOperadora(de, { para: yo, asunto: 'Prueba de envío de Intiviso',
         html: `<p>Prueba del correo de envío de ${esc(de)}.</p><p>Si te llegó, los correos a los negocios salen desde este remitente.</p>` }, { almacen: almacen(), enviar: deps.enviarCorreo, dominio: deps.dominio });
