@@ -49,15 +49,14 @@ export async function mesDe(n) {
 }
 
 /* ---------------- Textos ---------------- */
-const cuenta = (m) => `${m.listas} ${Number(m.listas) === 1 ? 'publicación' : 'publicaciones'}`;
 export function textoPublicaciones(n, m) {
   if (n.pago_estado === 'pagado') return `Hola, equipo de ${n.nombre}. Ya están listas sus publicaciones de ${nombreMes(m.mes)}. Entren a su calendario para verlas y aprobar las que salen:\n${urlDe(m.calendario)}`;
-  return `Hola, equipo de ${n.nombre}. Además de su página, les preparamos sus publicaciones de ${nombreMes(m.mes)}: ${cuenta(m)}, una por día, hechas con las fotos de su negocio. Ya las pueden ver en su calendario:\n${urlDe(m.calendario)}\n\nEl primer mes va de regalo. ¿Cuál les gusta más?`;
+  return `Hola, equipo de ${n.nombre}. Además de su página, les preparamos sus publicaciones de ${nombreMes(m.mes)}. Son ${m.listas}, una por día, hechas con las fotos de su negocio. Ya las pueden ver en su calendario:\n${urlDe(m.calendario)}\n\nEl primer mes va de regalo. ¿Cuál les gusta más?`;
 }
 export function textoPlanes(n, m) {
   const [mes, tri, anio] = PLANES;
   return `Hola, equipo de ${n.nombre}. ¿Qué les parecieron sus publicaciones de ${nombreMes(m.mes)}? El primer mes va de regalo. Para seguir publicando todos los días en Facebook e Instagram hay tres planes:\n\n`
-    + `*Mes a mes:* ${peso(mes.total)} al mes\n*3 meses:* ${peso(tri.total)} en un solo pago, ahorran ${peso(tri.ahorro)}\n*1 año:* ${peso(anio.total)} en un solo pago, ${peso(anio.por_publicacion)} por publicación\n\n`
+    + `*Mes a mes:* ${peso(mes.total)} al mes\n*3 meses:* ${peso(tri.total)} en un solo pago, ahorran ${peso(tri.ahorro)}\n*1 año:* ${peso(anio.total)} en un solo pago, ${anio.por_publicacion} pesos por publicación\n\n`
     + `Aquí eligen el suyo: ${urlDe(m.calendario)}#planes`;
 }
 
@@ -142,9 +141,17 @@ export function cuerpoPago(n, cal, plan, { ahora = new Date() } = {}) {
     success_url: `${urlDe(cal.token)}/listo`, cancel_url: `${urlDe(cal.token)}#planes`,
   };
 }
+/**
+ * Cuándo termina el mes de regalo. Si el mes de su calendario todavía no empieza (paga el 23 de diciembre su enero), termina
+ * con ese mes: si no, se le cobraría antes de haber recibido el mes completo. Si ya empezó, 30 días desde que paga.
+ */
+export function finRegalo(mes, desde = new Date()) {
+  const [a, m] = String(mes || '').split('-').map(Number), d = new Date(desde);
+  return a && Date.UTC(a, m - 1, 1) + MERIDA_MS > d.getTime() ? new Date(Date.UTC(a, m, 1) + MERIDA_MS + 12 * 3600e3) : new Date(d.getTime() + DIAS_REGALO * DIA);
+}
 /** Hasta cuándo tiene publicaciones: el mes de regalo y luego los meses que pagó. */
-export function planHasta(plan, desde = new Date()) {
-  const d = new Date(new Date(desde).getTime() + DIAS_REGALO * DIA);
+export function planHasta(plan, desde = new Date(), mes = null) {
+  const d = finRegalo(mes, desde);
   d.setUTCMonth(d.getUTCMonth() + plan.meses);
   return d;
 }
@@ -158,7 +165,7 @@ export async function pagar(cal, clave, { crear = null, ahora = new Date() } = {
   if (x.prueba) return { url: `/calendario/${cal.token}/pago-prueba/${plan.clave}` };
   crear ||= (await import('../dominio/stripe.js')).crearSesion;
   let s;
-  if (plan.clave === 'mes') s = await (await import('../prospectos/vendedora.js')).crearPago(x.n, 'diario', { crear, ahora, exito: `${urlDe(cal.token)}/listo`, cancelar: `${urlDe(cal.token)}#planes` });
+  if (plan.clave === 'mes') s = await (await import('../prospectos/vendedora.js')).crearPago(x.n, 'diario', { crear, ahora, primer: finRegalo(cal.mes, ahora), exito: `${urlDe(cal.token)}/listo`, cancelar: `${urlDe(cal.token)}#planes` });
   else {
     const cuerpo = cuerpoPago(x.n, cal, plan, { ahora: new Date(Math.floor(ahora / 36e5) * 36e5) }); // la misma hora: tocar dos veces abre el mismo pago
     s = await crear(cuerpo, `mes-${crypto.createHash('sha256').update(JSON.stringify(cuerpo)).digest('hex').slice(0, 40)}`);
@@ -173,7 +180,7 @@ export function eventoPrueba(n, cal, plan, ahora = new Date()) {
   const mes = plan.clave === 'mes';
   return { id: `evt_prueba_${crypto.randomBytes(6).toString('hex')}`, type: 'checkout.session.completed', livemode: false, created: Math.floor(ahora / 1000),
     data: { object: { id: `cs_prueba_${crypto.randomBytes(6).toString('hex')}`, object: 'checkout.session', client_reference_id: `pro_${n.id}`, currency: 'mxn', amount_total: mes ? 0 : plan.total * 100, payment_status: mes ? 'no_payment_required' : 'paid', subscription: null,
-      metadata: { ...cuerpoPago(n, cal, plan).metadata, ...(mes ? { mes_gratis: '1', mensual: '600', meses: '1' } : {}) } } } };
+      metadata: { ...cuerpoPago(n, cal, plan).metadata, ...(mes ? { mes_gratis: '1', mensual: '600', meses: '1', primer_cobro: finRegalo(cal.mes, ahora).toISOString() } : {}) } } } };
 }
 export async function pagarPrueba(cal, clave, { ahora = new Date() } = {}) {
   const x = await contexto(cal), plan = planDe(clave);
@@ -189,7 +196,8 @@ export async function pagarPrueba(cal, clave, { ahora = new Date() } = {}) {
 export async function alPagar(n, ses = {}, { ahora = new Date() } = {}) {
   await migrarVenta();
   const plan = planDe(ses.metadata?.plan) || PLANES[0], unico = plan.clave !== 'mes';
-  const hasta = unico ? planHasta(plan, ahora) : null;
+  const m = await mesDe(n);
+  const hasta = unico ? planHasta(plan, ahora, m?.mes) : null;
   await pdb.actualizar(n.id, { plan_clave: plan.clave, plan_hasta: hasta });
   await pdb.q(`UPDATE prospeccion.meses SET pagado_en=coalesce(pagado_en, now()), plan=$2, plan_en=coalesce(plan_en, now()) WHERE id=(SELECT id FROM prospeccion.meses WHERE negocio_id=$1 AND calendario IS NOT NULL ORDER BY mes DESC LIMIT 1)`, [n.id, plan.clave]);
   return { plan, unico, hasta };
@@ -272,7 +280,7 @@ export async function pasos(cal, x) {
     detalle: n.plan_hasta ? `${plan?.nombre || 'Tu plan'}: tienes publicaciones todos los días hasta el ${fechaLarga(n.plan_hasta)}, con tu mes de regalo incluido.` : n.mes_gratis_hasta ? `Hoy no se te cobró nada. Tu primer cobro es el ${fechaLarga(n.mes_gratis_hasta)}.` : 'Tus publicaciones están pagadas.',
     pasos: [
       { titulo: redes.length ? 'Tus redes están conectadas' : 'Conecta tu Facebook y tu Instagram', hecho: redes.length > 0, detalle: redes.length ? nombres : 'Entras con tu Facebook, aceptas los permisos y eliges la página de tu negocio. No nos das tu contraseña.', liga: redes.length ? '' : `/calendario/${cal.token}/redes`, boton: 'Conectar mis redes' },
-      { titulo: 'Aprueba tus publicaciones', hecho: faltan === 0, detalle: `${ap} de ${total} aprobadas${salio ? `, ${salio} ya salieron` : ''}. Solo sale lo que tú apruebas, una por día.`, liga: `/calendario/${cal.token}`, boton: faltan ? 'Ver y aprobar' : 'Ver mi calendario' },
+      { titulo: 'Aprueba tus publicaciones', hecho: faltan === 0, detalle: `${ap} de ${total} aprobadas${salio ? `, ${salio} ya ${salio === 1 ? 'salió' : 'salieron'}` : ''}. Solo sale lo que tú apruebas, una por día.`, liga: `/calendario/${cal.token}`, boton: faltan ? 'Ver y aprobar' : 'Ver mi calendario' },
       { titulo: falta.length ? 'Tu página web' : 'Tu página web va en camino', hecho: !falta.length, detalle: falta.length ? `Contéstanos por WhatsApp ${falta.join(' y ')}.` : `Se publica en ${n.dominio_elegido}. Te avisamos por WhatsApp cuando esté en línea.`, liga: falta.length && !n.opcion_elegida ? `https://${DOMINIOS()[0]}/p/${n.folio}` : '', boton: 'Ver mis propuestas' },
     ],
   };

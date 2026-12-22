@@ -64,6 +64,24 @@ test('Mes de publicaciones', { skip: !PG && 'sin PRUEBAS_PG_URL' }, async (t) =>
     assert.equal(r.estado, 'error'); assert.match((await fila(b.id)).error, /2 fotos/);
     assert.deepEqual(await I.pasada({ deps }), { nada: true }, 'no insiste enseguida');
   });
+  await t.test('rehacer una: guion y formato nuevos, los demás días no se mueven y lo decidido de ese día se olvida', async () => {
+    let f = await fila(id); const token = f.calendario, antes = (await C.leer(token)).publicaciones;
+    await C.decidir(token, { dia: 7, que: 'texto', texto: 'mío' }); await C.decidir(token, { dia: 8, que: 'aprobar' });
+    assert.match((await G.rehacer(await C.leer(token), 7, 'sale otra marca')).mensaje, /rehaciendo/);
+    assert.match((await G.rehacer(await C.leer(token), 7)).mensaje, /Ya se está/);
+    await assert.rejects(async () => G.rehacer(await C.leer(token), 31), /No encontré/);
+    assert.deepEqual((await C.leer(token)).publicaciones, antes, 'mientras, se queda la de antes');
+    let nota = null;
+    const r = await I.pasada({ deps: { ...deps, escribir: async (m, o) => { nota = o.nota; assert.equal(o.cuantas, 1); assert.equal(o.previas.length, 29); return { publicaciones: [{ angulo: 'pregunta', tema: 'nuevo', fuente: { cita: 'x' }, texto: 'Texto rehecho', escenas: [1, 2, 3].map((j) => ({ foto: String(j), pantalla: 'P', voz: 'v' })), cta: { titulo: 'a', accion: 'b', voz: 'c' } }] }; } } });
+    assert.equal(r.estado, 'listo'); assert.equal(nota, 'sale otra marca');
+    const c = await C.leer(token);
+    assert.equal(c.publicaciones.find((p) => p.dia === 7).texto, 'Texto rehecho'); assert.equal(c.decisiones[7], undefined); assert.equal(c.decisiones[8].estado, 'aprobada');
+    assert.deepEqual(c.publicaciones.filter((p) => p.dia !== 7), antes.filter((p) => p.dia !== 7));
+    // Si no sale, se queda la de antes.
+    await G.rehacer(c, 9); falla = (p) => p.dia === 9;
+    await I.pasada({ deps: { ...deps, revisarVideo: async () => ({ ok: false, motivos: ['negro'], cuadros: [], duracion: 1 }), escribir: async () => ({ publicaciones: [] }) } });
+    f = await fila(id); assert.equal(f.estado, 'listo'); assert.equal((await C.leer(token)).publicaciones.length, 30);
+  });
   await t.test('el mes que se prepara es el que sigue, con hora de Mérida', () => {
     assert.equal(G.mesSiguiente(new Date('2026-12-22T18:00:00Z')), '2027-01');
     assert.equal(G.mesSiguiente(new Date('2027-01-31T23:00:00Z')), '2027-02');

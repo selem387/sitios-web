@@ -90,7 +90,7 @@ test('Venta de planes', { skip: !PG && 'sin PRUEBAS_PG_URL' }, async (t) => {
     const x = (await items()).find((i) => i.f === folio);
     assert.equal(x.mes.puede, 'planes');
     const texto = decodeURIComponent((await post(`/negocios/${folio}/planes`)).headers.get('location').split('text=')[1]);
-    for (const s of ['$600', '$1,440', '$3,600', '5 por publicación', '#planes']) assert.ok(texto.includes(s), s);
+    for (const s of ['$600', '$1,440', '$3,600', '5 pesos por publicación', '#planes']) assert.ok(texto.includes(s), s);
   });
   await t.test('pago de prueba: elegir plan abre la página simulada; al pagar queda activo y con sus pasos', async () => {
     const r = await (await post(`/calendario/${token}/evento`, { tipo: 'plan', plan: 'trimestre' })).json();
@@ -101,7 +101,7 @@ test('Venta de planes', { skip: !PG && 'sin PRUEBAS_PG_URL' }, async (t) => {
     assert.equal((await post(`/calendario/${token}/pago-prueba/trimestre`)).status, 303);
     const n = await fila(folio);
     assert.equal(n.pago_estado, 'pagado'); assert.equal(n.plan_clave, 'trimestre'); assert.equal(n.publicar_estado, 'prueba', 'no compra dominio ni publica');
-    const dias = (new Date(n.plan_hasta) - Date.now()) / 864e5; assert.ok(dias > 115 && dias < 125, `mes de regalo + 3 meses: ${dias}`);
+    assert.ok(new Date(n.plan_hasta) > new Date(Date.now() + 115 * 864e5), `mes de regalo + 3 meses: ${n.plan_hasta}`);
     const h = await (await app.request(`/calendario/${token}/listo`)).text();
     assert.match(h, /Tu plan quedó activo/); assert.match(h, /Conecta tu Facebook y tu Instagram/); assert.match(h, /0 de 30 aprobadas/);
     assert.equal((await items()).find((i) => i.f === folio).e, 'clientes');
@@ -138,6 +138,13 @@ test('Venta de planes', { skip: !PG && 'sin PRUEBAS_PG_URL' }, async (t) => {
     assert.equal((await items()).find((i) => i.f === folio).e, 'revisar');
     const o = await fila('rka7xa'); assert.equal(o.token, 'tokmare'); assert.equal(o.prueba, false);
     assert.equal((await (await import('../src/prospectos/reporte_diario.js')).enviosEntre(new Date(0), new Date(Date.now() + 1e9))).length, 0, 'no cuenta en el reporte');
+  });
+
+  await t.test('el mes de regalo es el del calendario, o 30 días si ya empezó', () => {
+    const d = (x) => x.toISOString().slice(0, 10);
+    assert.equal(d(V.finRegalo('2027-01', new Date('2026-12-23T18:00:00Z'))), '2027-02-01');
+    assert.equal(d(V.finRegalo('2027-01', new Date('2027-01-10T18:00:00Z'))), '2027-02-09');
+    assert.equal(d(V.planHasta(V.planDe('trimestre'), new Date('2026-12-23T18:00:00Z'), '2027-01')), '2027-05-01');
   });
 
   // ---- Un negocio real ----
@@ -193,7 +200,7 @@ test('Venta de planes', { skip: !PG && 'sin PRUEBAS_PG_URL' }, async (t) => {
     const c = await C.leer(cal.token);
     for (const p of ['mes', 'trimestre', 'anio']) assert.equal((await V.pagar(c, p, { crear })).url, 'https://checkout.stripe.com/x');
     const [m, tri, anio] = pedidos.map((x) => x[0]);
-    assert.equal(m.mode, 'subscription'); assert.equal(m.line_items[0].price_data.unit_amount, 60000); assert.equal(m.subscription_data.trial_period_days, 30);
+    assert.equal(m.mode, 'subscription'); assert.equal(m.line_items[0].price_data.unit_amount, 60000); { const d = m.subscription_data.trial_period_days; const falta = (Date.UTC(2027, 1, 1) - Date.now()) / 864e5; assert.ok(d >= 30 && (falta < 30 || Math.abs(d - falta) < 2), `primer cobro al terminar enero: ${d}`); }
     assert.equal(tri.mode, 'payment'); assert.equal(tri.line_items[0].price_data.unit_amount, 144000); assert.equal(anio.line_items[0].price_data.unit_amount, 360000);
     for (const x of [m, tri, anio]) { assert.equal(x.client_reference_id, `pro_${n.id}`); assert.equal(x.success_url, `${V.urlDe(cal.token)}/listo`); }
     const antes = pedidos.length; await V.pagar(c, 'anio', { crear, ahora: new Date() }); assert.equal(pedidos[antes][1], pedidos[2][1], 'tocar dos veces es el mismo pago');
@@ -207,7 +214,7 @@ test('Venta de planes', { skip: !PG && 'sin PRUEBAS_PG_URL' }, async (t) => {
     assert.equal((await S.procesarPagoProspecto(ev, { avisar, enviar })).ok, true);
     assert.equal((await S.procesarPagoProspecto(ev, { avisar, enviar })).repetido, true);
     const x = await fila('real11');
-    assert.equal(x.plan_clave, 'anio'); assert.equal(new Date(x.plan_hasta).toISOString().slice(0, 10), '2028-01-22');
+    assert.equal(x.plan_clave, 'anio'); assert.equal(new Date(x.plan_hasta).toISOString().slice(0, 10), '2028-02-01', 'enero de regalo y luego 12 meses');
     assert.equal(textos.length, 1); assert.match(textos[0], /2028/); assert.match(avisos.at(-1), /1 año, un solo pago/);
   });
   await t.test('publicar: apagado no sale nada; encendido, la de hoy o la más vieja que falte, una por día', async () => {

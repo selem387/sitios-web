@@ -28,7 +28,7 @@ function tarjetas(planes) {
 
 const FUENTES = '<link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin><link href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,600;12..96,800&family=Figtree:wght@400;600;700&display=swap" rel="stylesheet">';
 
-const MARCA = (p) => `<i class="marca ${p.publicada ? 'aprobada' : esc(p.decision)}">${p.publicada ? 'Publicada' : { aprobada: 'Aprobada', no: 'No sale', cambio: 'Con cambio' }[p.decision] || ''}</i>`;
+const MARCA = (p) => `<i class="marca ${p.publicada ? 'aprobada' : esc(p.decision)}">${p.publicada ? 'Publicada' : { aprobada: 'Aprobada', no: 'No sale', cambio: 'Cambio' }[p.decision] || ''}</i>`;
 /**
  * Tres formas de la misma página: la del negocio antes de contratar (ver y elegir plan); la del cliente (aprobar sus
  * publicaciones); y la del equipo, que se ve como la primera pero no cuenta visitas ni elige plan. Con sesión de operador,
@@ -49,7 +49,7 @@ export function paginaCalendario(cal, planes, { equipo = false, operador = false
     const p = pubs[i];
     return `<button type="button" class="dia" data-i="${i}"${ini} aria-label="${semana(d)} ${d}, ver ${p.video ? 'video' : 'imagen'}"><span class="num">${d}</span><span class="foto"><img src="${esc(p.imagen)}" alt="" loading="${d < 22 ? 'eager' : 'lazy'}" decoding="async">${p.video ? '<svg class="tri" viewBox="0 0 10 12" aria-hidden="true"><path d="M0 0l10 6-10 6z"/></svg>' : ''}${p.decision || p.publicada ? MARCA(p) : ''}</span></button>`;
   }).join('');
-  const datos = { token: cal.token, ejemplo: cal.token === 'ejemplo', equipo, operador, cliente: cliente && !equipo, pubs: pubs.map((p) => ({ ...p, fecha: `${semana(p.dia)} ${p.dia} de ${mes}` })) };
+  const datos = { token: cal.token, ejemplo: cal.token === 'ejemplo', equipo, operador, cliente: cliente && !equipo, vende: !cliente, pubs: pubs.map((p) => ({ ...p, fecha: `${semana(p.dia)} ${p.dia} de ${mes}` })) };
   const cuenta = videos === pubs.length ? 'todas con video' : videos ? `${videos} con video` : '';
   return `<!doctype html><html lang="es-MX"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <title>Publicaciones de ${esc(cal.negocio)} para ${mes}</title><meta name="description" content="Mira día por día las ${pubs.length} publicaciones de ${esc(cal.negocio)} para ${mes}."><meta name="robots" content="noindex,nofollow"><meta name="theme-color" content="${colorLegible(cal.color)}">
@@ -100,23 +100,23 @@ dialog{border:0;padding:0;margin:0;color:var(--tinta);background:#fff;max-width:
 .texto{padding:18px 16px 0;max-width:62ch}.texto p{margin:0;white-space:pre-line;overflow-wrap:anywhere}.en{color:var(--gris);font-size:16px;margin-bottom:8px!important}
 #oferta{width:100%;max-height:94dvh;margin-top:auto;border-radius:18px 18px 0 0;overflow:auto;padding:6px 16px calc(22px + env(safe-area-inset-bottom));background:var(--fondo)}
 #oferta .tope{padding:8px 0 4px;align-items:flex-start}#oferta h2{margin:8px 0 12px;font-size:32px}
-.marca{position:absolute;left:0;right:0;top:0;font:700 11px/1.3 Figtree,sans-serif;font-style:normal;padding:3px 2px;text-align:center;background:#fff;color:#1c1d1b;overflow:hidden;white-space:nowrap}.marca.aprobada{background:#1d6b3a;color:#fff}.marca.no{background:#5b5e59;color:#fff}.marca.cambio{background:#ffe08a;color:#2b2100}
+.marca{position:absolute;left:0;right:0;top:0;font:700 12px/1.3 Figtree,sans-serif;letter-spacing:-.03em;padding:2px 0;text-align:center;background:#fff;color:#1c1d1b;overflow:hidden;white-space:nowrap}.marca.aprobada{background:#1d6b3a;color:#fff}.marca.no{background:#5b5e59;color:#fff}.marca.cambio{background:#ffe08a;color:#2b2100}
 .equipo{background:#fff3c9;color:#2b2100;font-size:16px;padding:10px 0}.equipo b{font-weight:700}
 .decide{display:grid;gap:10px;margin-top:20px}.decide .par{display:grid;grid-template-columns:1fr 1fr;gap:10px}.decide textarea{font:inherit;width:100%;min-height:150px;border:1px solid #8b8e88;border-radius:10px;padding:12px;background:#fff;color:inherit}.decide label{font-weight:600}
 .lleno{background:var(--c);color:#fff}.como{margin:0;font-weight:600}
 @media(hover:hover){.dia:not(.vacio):hover{transform:scale(1.04);z-index:1}.elegir:hover,.cta:hover{filter:brightness(.94)}}
-@media(min-width:760px){.marca{font-size:14px;padding:4px}.marco{padding:0 28px}.semana,.mes{gap:12px}.semana{font-size:16px;text-align:left}.semana span span{display:inline}.dia{text-align:left}.foto,.visto .foto::after{border-radius:10px}.dia .num{font-size:19px}.tri{width:18px;height:21px;right:11px;bottom:11px}
+@media(max-width:420px){.marca{font-size:10.5px;letter-spacing:-.04em}}@media(min-width:760px){.marca{font-size:14px;letter-spacing:0;padding:4px}.marco{padding:0 28px}.semana,.mes{gap:12px}.semana{font-size:16px;text-align:left}.semana span span{display:inline}.dia{text-align:left}.foto,.visto .foto::after{border-radius:10px}.dia .num{font-size:19px}.tri{width:18px;height:21px;right:11px;bottom:11px}
 .planes{grid-template-columns:repeat(3,1fr)}.elegir{margin-top:auto!important}.cada{margin-bottom:18px}.incluye{grid-template-columns:1fr 1fr}
 #ver{width:min(980px,94vw);height:min(720px,92dvh);margin:auto;border-radius:16px;overflow:hidden}.cuerpo{display:grid;grid-template-columns:minmax(0,1.15fr) minmax(0,1fr);padding:0}.medio{height:100%;min-height:0}.texto{padding:20px 26px;overflow:auto}
 #oferta{width:min(960px,94vw);margin:auto;border-radius:18px;padding:14px 28px 28px}}
 @media(prefers-reduced-motion:reduce){*{transition:none!important}}
 </style></head><body>
 ${equipo ? `<div class="equipo"><div class="marco"><b>Vista del equipo.</b> Así la ve el negocio. Lo que abras aquí no cuenta como su visita.${operador ? ' Al abrir un día puedes cambiar su texto o mandarla rehacer.' : ''}</div></div>` : ''}<header><div class="marco"><div class="quien">${cal.logo ? `<img src="${esc(cal.logo)}" alt="${esc(cal.negocio)}">` : `<span>${esc(cal.negocio)}</span>`}</div>
-<h1>${datos.cliente ? `Aprueba tus publicaciones de ${mes}` : `Tu ${mes} ya está listo`}</h1><p>${datos.cliente ? 'Toca un día, mírala y apruébala. Solo sale en tus redes lo que tú apruebas.' : `${pubs.length} publicaciones${cuenta ? `, ${cuenta}` : ''}. Toca un día para verla.`}</p></div></header>
+<h1>${cliente ? `Aprueba tus publicaciones de ${mes}` : `Tu ${mes} ya está listo`}</h1><p>${cliente ? 'Toca un día, mírala y apruébala. Solo sale en tus redes lo que tú apruebas.' : `${pubs.length} publicaciones${cuenta ? `, ${cuenta}` : ''}. Toca un día para verla.`}</p></div></header>
 <main class="marco"><div class="semana" aria-hidden="true">${DIAS.map((d) => `<span>${d[0].toUpperCase()}<span>${d.slice(1)}</span></span>`).join('')}</div>
 <div class="mes">${celdas}</div>${videos ? '<p class="nota">Las que tienen un triángulo son videos.</p>' : ''}
-${datos.cliente ? '<p class="aviso" id="avisoc" role="status" hidden></p>' : `<section id="planes"><h2>Sigue publicando todos los días</h2>${tarjetas(planes)}</section>`}</main>
-<div class="barra">${datos.cliente ? '<button type="button" class="cta" id="todas"></button>' : '<button type="button" class="cta" id="quiero">Quiero estas publicaciones</button>'}</div>
+${cliente ? '<p class="aviso" id="avisoc" role="status" hidden></p>' : `<section id="planes"><h2>Sigue publicando todos los días</h2>${tarjetas(planes)}</section>`}</main>
+${cliente && equipo ? '' : `<div class="barra">${cliente ? '<button type="button" class="cta" id="todas"></button>' : '<button type="button" class="cta" id="quiero">Quiero estas publicaciones</button>'}</div>`}
 <dialog id="ver" aria-labelledby="fecha"><div class="tope"><strong id="fecha"></strong><button type="button" class="redondo" data-cerrar aria-label="Cerrar"><svg viewBox="0 0 24 24"><path d="M5 5l14 14M19 5L5 19"/></svg></button></div>
 <div class="cuerpo"><div class="medio"><div id="pieza" style="display:contents"></div><button type="button" class="redondo ant" aria-label="Día anterior"><svg viewBox="0 0 24 24"><path d="M15 4l-8 8 8 8"/></svg></button><button type="button" class="redondo sig" aria-label="Día siguiente"><svg viewBox="0 0 24 24"><path d="M9 4l8 8-8 8"/></svg></button></div>
 <div class="texto"><p class="en"></p><p id="copy"></p>${datos.cliente || operador ? '<div class="decide"></div>' : ''}</div></div></dialog>
@@ -124,7 +124,7 @@ ${datos.cliente ? '<p class="aviso" id="avisoc" role="status" hidden></p>' : `<s
 <script>(()=>{
 const D=${json(datos)},$=(s,r=document)=>r.querySelector(s),$$=(s)=>[...document.querySelectorAll(s)];
 const ver=$('#ver'),oferta=$('#oferta'),vistos=new Set(),NOMBRE={facebook:'Facebook',instagram:'Instagram',tiktok:'TikTok',youtube:'YouTube',x:'X'};
-const VENDE=!D.cliente;
+const VENDE=D.vende;
 let k=0,ofrecido=false,guardia=false;
 const avisa=(ev)=>D.equipo?Promise.resolve({ok:true}):fetch('/calendario/'+D.token+'/evento',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify(ev),keepalive:true}).then(r=>r.ok?r.json():Promise.reject(r.status));
 const anota=(ev)=>{avisa(ev).catch(()=>{})};
@@ -147,7 +147,7 @@ function decide(i){const z=$('.decide');if(!z)return;const p=D.pubs[i];z.textCon
   if(p.publicada)return dice('Ya se publicó.');
   const hace=async(d,luego)=>{z.querySelectorAll('button').forEach(b=>b.disabled=true);try{const j=await pide({dia:p.dia,...d});luego(j);decide(i);marcas()}catch(e){decide(i);dice(e.message)}};
   const escribe=(titulo,valor,ok,f)=>{z.textContent='';const l=document.createElement('label'),t=document.createElement('textarea');l.textContent=titulo;t.value=valor;t.id='escrito';l.htmlFor='escrito';
-    const par=document.createElement('div');par.className='par';par.append(boton('Cancelar',()=>decide(i)),boton(ok,()=>f(t.value.trim()),'lleno'));z.append(l,t,par);t.focus()};
+    const par=document.createElement('div');par.className='par';par.append(boton('Cancelar',()=>decide(i)),boton(ok,()=>f(t.value.trim()),'lleno'));z.append(l,t,par);t.focus();par.scrollIntoView({block:'end'})};
   const texto=()=>escribe('Texto de la publicación',p.texto,'Guardar',(v)=>v&&hace({que:'texto',texto:v},()=>{p.texto=v;$('#copy').textContent=v}));
   if(D.cliente){if(p.decision)dice(LETRERO[p.decision]+(p.nota?' «'+p.nota+'»':''));
     const fin=(e)=>()=>{p.decision=e;p.nota=null};
@@ -157,7 +157,7 @@ function decide(i){const z=$('.decide');if(!z)return;const p=D.pubs[i];z.textCon
     if(p.decision!=='no')z.append(boton('Que no salga',()=>hace({que:'no'},fin('no'))));
   }else{if(p.decision)dice({aprobada:'El negocio la aprobó.',no:'El negocio no la quiere.',cambio:'El negocio pidió un cambio: '+(p.nota||'')}[p.decision]);
     const par=document.createElement('div');par.className='par';par.append(boton('Cambiar el texto',texto),boton('Rehacer esta publicación',()=>escribe('¿Qué está mal? Se hace otra desde cero y tarda varios minutos.','','Rehacer',(v)=>hace({que:'rehacer',nota:v},(j)=>{setTimeout(()=>dice(j.mensaje||'Se está rehaciendo.'),0)}))));z.append(par)}}
-function marcas(){D.pubs.forEach((p,i)=>{const f=$('[data-i="'+i+'"] .foto');let m=$('.marca',f);const t=p.publicada?'Publicada':{aprobada:'Aprobada',no:'No sale',cambio:'Con cambio'}[p.decision];if(!t)return m&&m.remove();if(!m){m=document.createElement('i');f.append(m)}m.className='marca '+(p.publicada?'aprobada':p.decision);m.textContent=t});
+function marcas(){D.pubs.forEach((p,i)=>{const f=$('[data-i="'+i+'"] .foto');let m=$('.marca',f);const t=p.publicada?'Publicada':{aprobada:'Aprobada',no:'No sale',cambio:'Cambio'}[p.decision];if(!t)return m&&m.remove();if(!m){m=document.createElement('i');f.append(m)}m.className='marca '+(p.publicada?'aprobada':p.decision);m.textContent=t});
   const b=$('#todas');if(!b)return;const n=D.pubs.filter(p=>!p.decision&&!p.publicada).length;b.dataset.n=n;b.dataset.seguro='';b.textContent=n?(n===D.pubs.length?'Aprobar las '+n:n===1?'Aprobar la que falta':'Aprobar las '+n+' que faltan'):'Ver qué sigue'}
 if($('#todas')){marcas();$('#todas').onclick=async()=>{const b=$('#todas');if(b.dataset.n==='0'){location.href='/calendario/'+D.token+'/listo';return}
   if(!b.dataset.seguro){b.dataset.seguro='1';b.textContent='Sí, que salgan en mis redes';return}

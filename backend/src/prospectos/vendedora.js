@@ -77,12 +77,13 @@ const HERRAMIENTAS = [
  * después de una baja), se cobra desde hoy.
  * La página y el dominio van de regalo (oferta 'pagina_gratis'); el candado lee esa marca en la suscripción.
  */
-export async function crearPago(n, frecuencia, { crear, ahora = new Date(), redes = REDES_BASE, mesGratis = tocaMesGratis(n), exito = null, cancelar = null } = {}) {
+export async function crearPago(n, frecuencia, { crear, ahora = new Date(), redes = REDES_BASE, mesGratis = tocaMesGratis(n), exito = null, cancelar = null, primer = null } = {}) {
+  const cobro = primer && mesGratis ? new Date(primer) : null, dias = cobro ? Math.max(DIAS_GRATIS, Math.round((cobro - ahora) / 86400e3)) : DIAS_GRATIS;
   const f = frecuencias(redesValidas(redes))[frecuencia];
   if (!f) throw new Error('frecuencia inválida');
   const base = `https://${DOMINIOS()[0]}`;
-  const metadata = { negocio_id: String(n.id), folio: n.folio, frecuencia, dominio: n.dominio_elegido || '', oferta: OFERTA, mensual: String(f.mensual), redes: String(f.redes), mes_gratis: mesGratis ? '1' : '0' };
-  const gratis = mesGratis ? `Primer mes gratis: hoy no se cobra nada y el primer cobro es ${DIAS_GRATIS} días después; si cancelas antes, no pagas. ` : '';
+  const metadata = { negocio_id: String(n.id), folio: n.folio, frecuencia, dominio: n.dominio_elegido || '', oferta: OFERTA, mensual: String(f.mensual), redes: String(f.redes), mes_gratis: mesGratis ? '1' : '0', ...(cobro ? { plan: 'mes', primer_cobro: cobro.toISOString() } : {}) };
+  const gratis = mesGratis ? `Primer mes gratis: hoy no se cobra nada y el primer cobro es ${cobro ? `el ${textoFecha(cobro)}` : `${DIAS_GRATIS} días después`}; si cancelas antes, no pagas. ` : '';
   const cuerpo = {
     mode: 'subscription', locale: 'es-419', client_reference_id: `pro_${n.id}`,
     expires_at: Math.floor(ahora.getTime() / 1000) + 23 * 3600,
@@ -90,14 +91,14 @@ export async function crearPago(n, frecuencia, { crear, ahora = new Date(), rede
       { quantity: 1, price_data: { currency: 'mxn', unit_amount: f.mensual * 100, recurring: { interval: 'month' },
         product_data: { name: `Publicaciones en tus redes: ${f.nombre.toLowerCase()}`, description: `${gratis}${f.publicaciones_por_red} publicaciones al mes en ${f.redes === 1 ? 'una red' : `cada una de ${f.redes} redes (Facebook e Instagram)`}, a $${PRECIO_PUBLICACION} cada una. Incluye de regalo tu página web${n.dominio_elegido ? ` en ${n.dominio_elegido}` : ' con tu dominio'}, en línea mientras tu suscripción esté activa.`.slice(0, 500) } } },
     ],
-    subscription_data: { metadata, description: `Publicaciones en redes (${f.nombre}) · página de regalo mientras esté activa${mesGratis ? ' · primer mes gratis' : ''}`, ...(mesGratis ? { trial_period_days: DIAS_GRATIS } : {}) },
+    subscription_data: { metadata, description: `Publicaciones en redes (${f.nombre}) · página de regalo mientras esté activa${mesGratis ? ' · primer mes gratis' : ''}`, ...(mesGratis ? { trial_period_days: dias } : {}) },
     ...(mesGratis ? { payment_method_collection: 'always' } : {}),
     metadata,
     success_url: exito || `${base}/p/${n.folio}?pago=listo`,
     cancel_url: cancelar || `${base}/p/${n.folio}?pago=cancelado`,
   };
   const s = await crear(cuerpo, `pro-${n.id}-${frecuencia}-${f.redes}-${f.mensual}-${(n.dominio_elegido || '').replace(/[^a-z0-9.]/gi, '')}${mesGratis ? '-g30' : ''}${exito ? '-cal' : ''}`);
-  return { url: s.url, id: s.id, mensual: f.mensual, mes_gratis: mesGratis, primer_cobro: mesGratis ? primerCobro(ahora) : ahora };
+  return { url: s.url, id: s.id, mensual: f.mensual, mes_gratis: mesGratis, primer_cobro: cobro || (mesGratis ? primerCobro(ahora) : ahora) };
 }
 
 export function crearEjecutorVendedora(ctx) {
@@ -195,7 +196,7 @@ export function crearEjecutorVendedora(ctx) {
 async function calendarioDe(n) {
   const V = await import('../mes/venta.js'), m = await V.mesDe(n).catch(() => null);
   if (!m?.calendario || !(m.enviado_en || n.pago_estado === 'pagado')) return {};
-  return { calendario: { mes: V.nombreMes(m.mes), publicaciones: Number(m.listas), liga: V.urlDe(m.calendario), ya_lo_abrio: Boolean(m.abierto_en), plan_que_eligio: V.planDe(m.plan)?.nombre || null, ...(n.pago_estado === 'pagado' ? { pasos: `${V.urlDe(m.calendario)}/listo`, plan_hasta: n.plan_hasta ? textoFecha(n.plan_hasta) : null } : {}) } };
+  return { calendario: { mes: V.nombreMes(m.mes), publicaciones: Number(m.listas), liga: V.urlDe(m.calendario), ya_lo_abrio: Boolean(m.abierto_en), ...(n.pago_estado === 'pagado' ? {} : { mes_a_mes_primer_cobro_si_activa_hoy: textoFecha(V.finRegalo(m.mes)) }), plan_que_eligio: V.planDe(m.plan)?.nombre || null, ...(n.pago_estado === 'pagado' ? { pasos: `${V.urlDe(m.calendario)}/listo`, plan_hasta: n.plan_hasta ? textoFecha(n.plan_hasta) : null } : {}) } };
 }
 
 /** Un turno: lee la plática, decide, contesta por WhatsApp. → { respuestas, avisoExtra } */
@@ -250,7 +251,7 @@ export async function procesarPagoProspecto(ev, { avisar, enviar = enviarTexto }
   if (n.prueba) avisar = null; // el negocio de prueba no le avisa a nadie
   // Mes gratis (21-dic-2026): Stripe guardó su tarjeta y no cobró nada; el primer cobro llega al terminar la prueba.
   const mesGratis = s.metadata?.mes_gratis === '1' && s.payment_status === 'no_payment_required' && Number(s.amount_total || 0) === 0;
-  const hasta = mesGratis ? primerCobro(ev.created ? ev.created * 1000 : Date.now()) : null;
+  const hasta = mesGratis ? (Date.parse(s.metadata?.primer_cobro || '') ? new Date(s.metadata.primer_cobro) : primerCobro(ev.created ? ev.created * 1000 : Date.now())) : null;
   const mensual = Number(s.metadata?.mensual) || null;
   await pdb.actualizar(n.id, { pago_estado: 'pagado', estado: 'cliente', ...(mesGratis ? { mes_gratis_hasta: hasta } : {}) });
   import('./ghl_embudo.js').then((g) => g.sincronizarUno(n.id)).catch(() => {});
