@@ -164,14 +164,21 @@ export async function enviarCodigoRemitente(correo, codigo) {
  * manda desde yesica@intiviso.com ("es con Y y con una sola S"), que ya existe. Solo se pone si esa cuenta todavía no
  * tiene un correo validado; si ella valida otro después, se respeta el suyo.
  */
-export const PRESEMBRADOS = [{ cuenta: 'intiviso.lab@gmail.com', correo: 'yesica@intiviso.com' }];
+// 22-dic-2026 (Sebastián, voz): "Jessica se escribe con Y y con una sola S" → el remitente se lee "Yesica · Intiviso".
+// Se pone si no tiene nombre o si tenía el viejo "Jessica"; si ella escribe otro en /mi-envio, se respeta.
+export const PRESEMBRADOS = [{ cuenta: 'intiviso.lab@gmail.com', correo: 'yesica@intiviso.com', nombre: 'Yesica', reemplaza: ['jessica'] }];
 export async function sembrarRemitentes({ almacen = almacenPg(), lista = PRESEMBRADOS, ahora = () => new Date() } = {}) {
   const hechos = [];
   for (const x of lista) {
     const r = await remitenteDe(x.cuenta, { almacen });
-    if (r.validado) continue;
-    await almacen.guardar(normalizar(x.cuenta), { correo: normalizar(x.correo), correo_validado: ahora() });
-    hechos.push(`${normalizar(x.cuenta)} → ${normalizar(x.correo)}`);
+    if (!r.validado) {
+      await almacen.guardar(normalizar(x.cuenta), { correo: normalizar(x.correo), correo_validado: ahora() });
+      hechos.push(`${normalizar(x.cuenta)} → ${normalizar(x.correo)}`);
+    }
+    if (x.nombre && (!r.nombre || (x.reemplaza || []).includes(String(r.nombre).trim().toLowerCase()))) {
+      await almacen.guardar(normalizar(x.cuenta), { nombre: x.nombre });
+      hechos.push(`${normalizar(x.cuenta)} firma "${x.nombre}"`);
+    }
   }
   return hechos;
 }
