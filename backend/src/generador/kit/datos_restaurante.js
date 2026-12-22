@@ -4,10 +4,24 @@
 // una vez, lo que no es platillo (bolsas, el local, el letrero) va con las fotos del negocio y a cada foto de producto le
 // toca el precio de su platillo en la carta.
 import { esc } from './utiles.js';
+import { lineasHorario } from './horas.js';
 
 const MAX_ITEMS = 14;
 const k0 = (s) => String(s || '').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/\s+/g, ' ').trim();
 const noPlatillo = (x) => /\b(bolsas?|empaques?|envolturas?|local|fachada|interior|letreros?|logos?|uniformes?)\b/.test(k0(x.nombre || x.alt));
+
+/** Dirección sin partes repetidas (22-dic-2026, La Coronela: "20 #45c Leandro Valle, Leandro Valle, 97144 Mérida, Yuc.,
+ *  Leandro Valle, 97144, Mérida, Yucatán"): la calle de Google ya trae colonia, código postal y ciudad. */
+export function direccionSinRepetir(dir) {
+  const norma = (s) => k0(s).replace(/[.#]/g, '').replace(/\byucatan\b/g, 'yuc').trim();
+  const out = [];
+  for (const p of String(dir || '').split(',').map((x) => x.trim()).filter(Boolean)) {
+    const n = norma(p);
+    const ya = out.some((q, i) => { const m = norma(q); return m === n || (i === 0 ? m.endsWith(` ${n}`) : ` ${m} `.includes(` ${n} `)); });
+    if (n && !ya) out.push(p);
+  }
+  return out.join(', ');
+}
 
 export function datosRestaurante(d) {
   const brief = d.brief || {}, mat = d.mat || {}, c = brief.contacto || {};
@@ -39,7 +53,7 @@ export function datosRestaurante(d) {
     const it = todos.find((x) => k0(x.nombre) === k0(f.nombre)) || todos.find((x) => k0(x.nombre) && k0(f.nombre) && (k0(x.nombre).includes(k0(f.nombre)) || k0(f.nombre).includes(k0(x.nombre))));
     if (it) { f.precio = f.precio || it.precio; f.descripcion = f.descripcion || it.descripcion; }
   }
-  const dir = d.direccion || [c.direccion?.calle || (typeof c.direccion === 'string' ? c.direccion : ''), c.direccion?.colonia, c.direccion?.ciudad].filter(Boolean).join(', ');
+  const dir = direccionSinRepetir(d.direccion || [c.direccion?.calle || (typeof c.direccion === 'string' ? c.direccion : ''), c.direccion?.colonia, c.direccion?.ciudad].filter(Boolean).join(', '));
   const historia = String(t.sobre || brief.confianza?.historia_corta || '').trim();
   return {
     letra: d.letra, nombre: d.nombre || brief.negocio?.nombre || '', logo: d.logoBarra || '', logoOscuro: d.logoOscuro || d.logoBarra || '',
@@ -55,8 +69,8 @@ export function datosRestaurante(d) {
 /** <img> de una foto del reparto. */
 export const imgR = (x, { cls = '', eager = false } = {}) => (x ? `<img${cls ? ` class="${cls}"` : ''} src="${esc(x.url)}" alt="${esc(x.alt || x.nombre || '')}" loading="${eager ? 'eager' : 'lazy'}"${x.ancho ? ` width="${x.ancho}" height="${x.alto}"` : ''}>` : '');
 
-/** Renglones del horario ("Lun a Vie 9 a 18; Sáb 10 a 14" → dos renglones). */
-export const horasR = (h) => String(h || '').split(/;|\n/).map((x) => x.trim()).filter(Boolean);
+/** Renglones del horario, con los días seguidos que abren igual en uno solo ("Martes a domingo: 17:30–22:30"). */
+export const horasR = (h) => lineasHorario(h);
 
 /** Liga de Google Maps y mapa incrustado (uno solo por página, con la clase "mapa" que vigilan las pruebas). */
 export const mapaLiga = (D) => (D.direccion ? `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(`${D.nombre} ${D.direccion}`)}` : '');

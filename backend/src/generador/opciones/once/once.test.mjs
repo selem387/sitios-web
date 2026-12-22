@@ -18,7 +18,7 @@ test('la CG (Once) sale por el camino de restaurantes con el menú, una sola h1,
   assert.match(html, /<body class="l-once">/);
   assert.match(html, /<h1>Cocina yucateca de casa en el centro de Mérida<\/h1>/);
   assert.match(html, /<div class="on-tira n3">/, 'la portada lleva la tira de tres fotos');
-  assert.match(html, /<p class="on-nombre">Fonda Doña Lupe<\/p>/, 'el nombre va en la placa del centro');
+  assert.match(html, /<p class="on-nombre" style="--l:[\d.]+">Fonda Doña Lupe<\/p>/, 'el nombre va en la placa del centro');
   assert.match(html, /<h2>Platos fuertes<\/h2>/);
   assert.match(html, /La mejor cochinita del centro/);
   assert.match(html, /family=Big\+Shoulders/);

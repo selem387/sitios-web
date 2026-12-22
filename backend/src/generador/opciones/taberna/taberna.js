@@ -141,7 +141,7 @@ a:focus-visible{outline:2px solid var(--rojo);outline-offset:3px}
 .tb-gal figure{margin:0}.tb-gal img{width:100%;aspect-ratio:1;object-fit:cover}
 /* pie */
 .tb-pie{background:var(--verde);color:#F4E7B8;padding:70px 16px 110px;text-align:center;display:grid;justify-items:center;gap:22px}
-.tb-rs{display:flex;gap:12px;justify-content:center}.tb-rs a{display:inline-grid;place-items:center;width:36px;height:36px}.tb-rs svg{width:20px;height:20px;fill:currentColor}
+.tb-rs{display:flex;gap:12px;justify-content:center}.tb-rs>*{display:inline-grid;place-items:center;width:36px;height:36px}.tb-rs svg{width:20px;height:20px;fill:currentColor}
 .tb-pnav{display:flex;gap:26px;flex-wrap:wrap;justify-content:center;font-size:14px}.tb-pnav a{text-decoration:none}
 .tb-copy{font-size:14px;opacity:.7}
 .tb-reserva{position:fixed;right:22px;bottom:22px;z-index:45;display:inline-flex;align-items:center;justify-content:center;min-height:52px;padding:0 30px;background:var(--rojo);color:var(--on-rojo);font-size:14px;text-decoration:none;box-shadow:0 10px 26px rgba(0,0,0,.3)}

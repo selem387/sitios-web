@@ -802,8 +802,10 @@ async function procesarMaterialesBase(entrevistaId, brief = {}, { aceptarLoQueHa
     else if (r.tipo !== 'foto_producto') res.otras.push(f);
     if (r.menu?.length) res.menu_texto.push(...r.menu.map((s) => ({ ...s, origen: r.tipo })));
     // Recortes de producto (de menús/flyers): van a destacados aunque sean pequeños; nunca a la portada si < MIN_HERO.
+    // De una foto que ya se muestra completa no se saca el recorte: sería la misma foto dos veces (22-dic-2026, Villa Italia:
+    // el tiramisú recortado en la portada y la misma foto en la galería).
     // Una promoción mandada como tal se muestra completa: sus recortes de producto no van a destacados.
-    for (const p of r.tipo === 'promocion' ? [] : r.productos || []) res.fotos.push({ url: p.url, ancho: p.ancho, alto: p.alto, alt: p.nombre, tipo: 'foto_producto', sin_fondo: p.sin_fondo ? p.url : null, recorte: true });
+    for (const p of r.tipo === 'promocion' || (/^foto_/.test(r.tipo) && !chica) ? [] : r.productos || []) res.fotos.push({ url: p.url, ancho: p.ancho, alto: p.alto, alt: p.nombre, tipo: 'foto_producto', sin_fondo: p.sin_fondo ? p.url : null, recorte: true });
   }
   // REGLA DURA (8-dic-2026, Sebastián, caso La Trankera): la imagen de un menú (o de un flyer con precios) nunca se usa
   // achicada como foto: es ilegible. Si se pudo leer, el menú va en HTML (menu_texto) y sus platillos como recortes

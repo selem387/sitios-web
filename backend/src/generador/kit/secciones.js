@@ -2,6 +2,8 @@
 // No conocen ninguna opción: reciben el contexto de la página (c) y devuelven HTML.
 import { esc, pasoHTML, parrafosHTML, detalleHTML, redes } from './utiles.js';
 import { direccionTexto, testimoniosValidos } from '../datos_brief.js';
+import { lineasHorario } from './horas.js';
+import { direccionSinRepetir } from './datos_restaurante.js';
 import { enlacesRedes } from '../iconos_redes.js';
 
 /** c: contexto de la página (ver pagina() en propuestas_general.js). Se llama después de armar la portada. */
@@ -79,10 +81,10 @@ export function seccionesComunes(c) {
   const secVideo = () => mat.videos.some((v) => !enPortada.has(v.url)) ? `<section class="sec"><div class="wrap">${mat.videos.filter((v) => !enPortada.has(v.url)).map((v) => { usadas.add(v.url); return `<video class="video" src="${esc(v.url)}" controls playsinline preload="metadata"></video>`; }).join('')}</div></section>` : '';
   const secContacto = () => {
     const c = brief.contacto || {};
-    const dir = direccionTexto(brief);
+    const dir = direccionSinRepetir(direccionTexto(brief));
     const zona = (brief.zona?.cobertura || []).join(' · ');
     const rs = enlacesRedes(redes(c));
-    return `<section class="sec contacto" id="contacto"><div class="wrap"><h2>${esc(T.contacto)}</h2><div class="datos">${d.tel ? `<p><b>WhatsApp</b><a${wa}>${esc(d.tel)}</a></p>` : ''}${dir ? `<p><b>Dónde</b>${esc(dir)}</p>` : zona ? `<p><b>Dónde</b>${esc(zona)}</p>` : ''}${typeof c.horarios === 'string' ? `<p><b>Horario</b>${esc(c.horarios)}</p>` : ''}${c.email ? `<p><b>Correo</b><a href="mailto:${esc(c.email)}">${esc(c.email)}</a></p>` : ''}${rs ? `<p><b>Redes</b><span class="rs">${rs}</span></p>` : ''}</div>${cta()}</div></section>`;
+    return `<section class="sec contacto" id="contacto"><div class="wrap"><h2>${esc(T.contacto)}</h2><div class="datos">${d.tel ? `<p><b>WhatsApp</b><a${wa}>${esc(d.tel)}</a></p>` : ''}${dir ? `<p><b>Dónde</b>${esc(dir)}</p>` : zona ? `<p><b>Dónde</b>${esc(zona)}</p>` : ''}${typeof c.horarios === 'string' ? `<p><b>Horario</b><span>${lineasHorario(c.horarios).map(esc).join('<br>')}</span></p>` : ''}${c.email ? `<p><b>Correo</b><a href="mailto:${esc(c.email)}">${esc(c.email)}</a></p>` : ''}${rs ? `<p><b>Redes</b><span class="rs">${rs}</span></p>` : ''}</div>${cta()}</div></section>`;
   };
 
   // Cada sección lleva su id (.seccion) para que el mapa del giro la ponga en su lugar (generador/giros/index.js).
