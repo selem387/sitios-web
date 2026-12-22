@@ -217,7 +217,7 @@ export async function revisarProspecto(n, { prueba = false, reusar = true, ...de
   return guardarRevision(n, resultados, { prueba, t0 });
 }
 
-async function guardarRevision(n, resultados, { prueba = false, t0 = Date.now() } = {}) {
+export async function guardarRevision(n, resultados, { prueba = false, t0 = Date.now() } = {}) {
   const v = veredictoProspecto(resultados);
   const fila = (await pdb.q(`INSERT INTO prospeccion.revision_auto (negocio_id, token, veredicto, buenas, total, ocultar, motivos, opciones, prueba, ms)
     VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10) RETURNING *`, [n.id, n.token, v.veredicto, v.buenas, v.total, JSON.stringify(v.ocultar), JSON.stringify(v.motivos), JSON.stringify(resultados), prueba, Date.now() - t0])).rows[0];
