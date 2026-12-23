@@ -119,3 +119,15 @@ test('el mapa no toca la orilla de la pantalla', async () => {
   const m = mapaHTML({ negocio: { nombre: 'X', direccion: 'Calle 1, Mérida' } });
   if (m) assert.match(m, /max-width:min\(980px,calc\(100% - 32px\)\)/);
 });
+
+test('sinRepetidasPorHuella cambia por relleno la misma foto con otro nombre (23-dic-2026, Coyote Maya AK)', async () => {
+  const { sinRepetidasPorHuella } = await import('../src/generador/imagenes_repetidas.js');
+  const huella = async (u) => (/plaza/.test(u) ? 0b1010n : /otra/.test(u) ? 0b111100001111n : null);
+  const html = '<main><section id="mas"><div class="mas-g"><figure><img src="/m/plaza-a.jpg" alt=""></figure><figure><img src="/m/otra.jpg" alt=""></figure><figure><img src="/m/rec-plaza-b.jpg" alt=""></figure></div></section></main>';
+  const r = await sinRepetidasPorHuella(html, { huella });
+  assert.equal(r.quitadas, 1);
+  assert.match(r.html, /<img src="\/m\/plaza-a\.jpg"/);
+  assert.match(r.html, /data-relleno-foto[\s\S]*rec-plaza-b\.jpg/);
+  const sin = await sinRepetidasPorHuella('<img src="/m/a.jpg"><img src="/m/b.jpg">', { huella: async () => null });
+  assert.equal(sin.quitadas, 0);
+});

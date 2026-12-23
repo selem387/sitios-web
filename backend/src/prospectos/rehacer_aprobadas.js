@@ -288,6 +288,14 @@ export async function rehacerLetra(n, letra, { intentos = 3, mantenerSiSinFallas
     if (!t) { ultimos = ['no se pudo armar']; continue; }
     const copiados = await copiarDiseno(DIR_PROPUESTAS, t.token, n.token, letra, { sobreescribir: true });
     if (!copiados.includes(`${letra}.html`)) { ultimos = ['no se pudo copiar']; continue; }
+    // La misma foto con dos nombres de archivo (23-dic-2026, Coyote Maya AK): la copia se cambia por el relleno antes de revisar.
+    const huella = deps.sinRepetidasPorHuella || (await import('../generador/imagenes_repetidas.js')).sinRepetidasPorHuella;
+    const html0 = await fs.readFile(archivo, 'utf8').catch(() => null);
+    if (html0 != null) {
+      const logos = [mat?.logo?.url, ...Object.values(mat?.logo?.tenidos || {})].filter(Boolean);
+      const sh = await huella(html0, { logos, negocio: e.brief?.negocio || null }).catch(() => ({ html: html0, quitadas: 0 }));
+      if (sh.quitadas) { await fs.writeFile(archivo, sh.html, 'utf8'); console.log(`[aprobadas] ${n.folio} ${letra} vuelta ${vuelta}: ${sh.quitadas} foto(s) repetida(s) con otro nombre cambiadas por relleno`); }
+    }
     let r = await revisar();
     const corregibles = (r.motivos || []).filter((x) => !/no se pudo revisar|no se encontró el archivo|fotos del negocio|se repite \d+ veces|foto repetida/.test(x));
     if (!r.ok && corregibles.length) {
