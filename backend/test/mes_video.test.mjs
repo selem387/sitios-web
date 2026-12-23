@@ -26,3 +26,13 @@ test('si el publicador choca al dar de alta al negocio, la pieza se pide otra ve
   assert.deepEqual([n, r.url], [2, 'u']);
   n = 0; await assert.rejects(pieza(neg, 'r', {}, { cada: 1, pedir: async () => { n++; throw new Error('publicador 404'); } }), /404/); assert.equal(n, 1);
 });
+test('un video que dice algo que la foto no muestra no se queda, ni al último intento; uno con un detalle de forma sí', async () => {
+  const { hacerUna, mirar } = await import('../src/mes/generar.js');
+  const m = { nombre: 'A', giro: 'pizzas', fotos: ['1', '2', '3'].map((id) => ({ id, url: `https://x.mx/${id}.jpg` })), redes: {}, direccion: {} };
+  const nueva = () => ({ n: 1, dia: 1, estado: 'pendiente', intentos: 2, formato: 'cine', texto: 't', escenas: m.fotos.map((f) => ({ foto: f.id, pantalla: 'P', voz: 'uno dos tres' })), cta: { titulo: 'a', accion: 'b', voz: 'c' } });
+  const deps = (falso) => ({ pieza: async () => ({ url: 'u' }), bajar: async () => {}, revisarVideo: async () => ({ ok: true, motivos: [], cuadros: ['/x'], duracion: 12 }), oir: async () => null, guardarImagen: async () => 'i', mirar: async () => ({ ok: false, motivos: ['algo'], falso }) });
+  const a = await hacerUna({ id: 1, folio: 'aaaa11', nombre: 'A' }, '2027-01', nueva(), m, { deps: deps(true) }), b = await hacerUna({ id: 1, folio: 'aaaa11', nombre: 'A' }, '2027-01', nueva(), m, { deps: deps(false) });
+  assert.deepEqual([a.estado, b.estado, b.aviso], ['fallo', 'lista', 'algo']);
+  const r = (fallas) => mirar(nueva(), [], m, { pedir: async () => ({ data: { ok: false, fallas } }) });
+  assert.equal((await r([{ falla: 'no hay huevo', tipo: 'foto_no_corresponde' }])).falso, true); assert.deepEqual(await r([{ falla: 'letra cortada', tipo: 'forma' }]), { ok: false, motivos: ['letra cortada'], falso: false });
+});

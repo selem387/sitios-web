@@ -135,6 +135,20 @@ REGLA DURA: solo puedes afirmar lo que está en los datos. No inventes ingredien
  */
 export async function catalogar(m, { pedir = pedirJSON } = {}) {
   const out = [];
+  // Una descripción equivocada se vuelve un dato falso en el guion (Santa Albahaca: una bola de queso fresco descrita como huevo).
+  const confirmar = async (fotos) => {
+    if (!fotos.length) return [];
+    const l = await pedirLista(pedir, 'fotos', { system: `Compruebas las descripciones de las fotos de un negocio: con ellas se escriben sus publicaciones, y lo que digan de más sale publicado como mentira.
+Mira cada foto con calma y compara cada cosa que dice su descripción.
+- dudas: lo que la descripción afirma y no se distingue sin ninguna duda. Una bola blanca puede ser huevo, burrata o queso; una salsa oscura puede ser mole, barbacoa o soya; una carne puede ser res, puerco o pollo; una hoja verde puede ser albahaca, espinaca o arúgula.
+- nombre y que: la misma descripción corregida. Lo que está en dudas se quita o se dice por cómo se ve ("una bola blanca de queso o huevo" no sirve: di "algo blanco al centro" o no lo menciones). No agregues ingredientes nuevos.
+- igual: true si la descripción estaba bien y no cambiaste nada.`,
+    contenido: [...fotos.flatMap((f) => [{ type: 'text', text: `Foto ${f.id}. Descripción: ${f.nombre}. ${f.que}` }, { type: 'image', source: { type: 'url', url: f.url } }]), { type: 'text', text: `Comprueba las ${fotos.length} descripciones.` }],
+    schema: { type: 'object', required: ['fotos'], properties: { fotos: { type: 'array', items: { type: 'object', required: ['id', 'dudas', 'nombre', 'que', 'igual'], properties: { id: { type: 'string' }, dudas: { type: 'array', items: { type: 'string' } }, nombre: { type: 'string' }, que: { type: 'string' }, igual: { type: 'boolean' } } } } } }, max_tokens: 2500, timeoutMs: 180000 });
+    const por = new Map(l.map((x) => [String(x.id).replace(/\D/g, ''), x]));
+    // La que nadie confirmó se queda sin descripción: puede salir en un video, pero no respalda ningún dato.
+    return fotos.map((f) => { const x = por.get(f.id); return !x ? { ...f, nombre: '', que: '' } : x.igual === true && !x.dudas?.length ? f : { ...f, nombre: String(x.nombre || '').slice(0, 80), que: String(x.que || '').slice(0, 260), dudas: (x.dudas || []).map(String).slice(0, 5) }; });
+  };
   for (let i = 0; i < m.fotos.length; i += 6) {
     const lote = m.fotos.slice(i, i + 6);
     const contenido = lote.flatMap((f) => [{ type: 'text', text: `Foto ${f.id}:` }, { type: 'image', source: { type: 'url', url: f.url } }]);
@@ -146,7 +160,8 @@ export async function catalogar(m, { pedir = pedirJSON } = {}) {
 - temporada: true si se ve decoración o comida de Navidad u otra fiesta.`,
     contenido, schema: { type: 'object', required: ['fotos'], properties: { fotos: { type: 'array', items: { type: 'object', required: ['id', 'nombre', 'que', 'sirve', 'temporada'], properties: { id: { type: 'string' }, nombre: { type: 'string' }, que: { type: 'string' }, sirve: { type: 'boolean' }, temporada: { type: 'boolean' } } } } } }, max_tokens: 2500, timeoutMs: 180000 });
     const por = new Map(l.map((x) => [String(x.id).replace(/\D/g, ''), x]));
-    for (const f of lote) { const x = por.get(f.id); if (x && x.sirve !== false && !x.temporada) out.push({ ...f, nombre: String(x.nombre).slice(0, 80), que: String(x.que).slice(0, 260) }); }
+    const sirven = lote.filter((f) => { const x = por.get(f.id); return x && x.sirve !== false && !x.temporada; }).map((f) => { const x = por.get(f.id); return { ...f, nombre: String(x.nombre).slice(0, 80), que: String(x.que).slice(0, 260) }; });
+    out.push(...await confirmar(sirven));
   }
   return out;
 }
@@ -175,9 +190,12 @@ No pongas en la lista las preguntas, las invitaciones, las bromas ni las opinion
     contenido: `DATOS\n${datos}\n\n${ps.map(enTexto).join('\n\n')}`, max_tokens: 7000, timeoutMs: 240000,
     schema: { type: 'object', required: ['revision'], properties: { revision: { type: 'array', items: { type: 'object', required: ['publicacion', 'afirmaciones'], properties: { publicacion: { type: 'number' }, afirmaciones: { type: 'array', items: { type: 'object', required: ['frase', 'respaldo', 'inventada'], properties: { frase: { type: 'string' }, respaldo: { type: 'string' }, inventada: { type: 'boolean' } } } } } } } } } })).data, 'revision');
   const sostiene = (r) => { const t = norm(r); if (t.length < 4) return false; if (base.includes(t)) return true; const w = t.split(' ').filter((x) => x.length > 3); return w.length > 0 && w.filter((x) => palabras.has(x)).length / w.length >= 0.8; };
+  const literal = (r) => { const t = norm(r); return t.length >= 8 && base.includes(t); };
+  // Lo que marca como inventado solo se perdona si copió un pedazo que sí está, o si sus propias palabras están en los datos; lo que da por bueno, solo si el pedazo que copió existe.
+  const enDatos = (f) => { const w = norm(f).split(' ').filter((x) => x.length > 4); return w.length > 0 && w.filter((x) => palabras.has(x) || palabras.has(`${x}s`) || palabras.has(x.replace(/s$/, ''))).length / w.length >= 0.85; };
   // Lo que el revisor no contestó no se da por bueno.
   return ps.map((_, i) => { const x = l.find((y) => Number(y.publicacion) === i + 1); if (!x || !Array.isArray(x.afirmaciones)) return null;
-    return x.afirmaciones.filter((a) => a && String(a.frase || '').trim() && (a.inventada === true || a.inventada === 'true' || !String(a.respaldo || '').trim()) && !sostiene(a.respaldo || '')).map((a) => String(a.frase).trim()); });
+    return x.afirmaciones.filter((a) => a && String(a.frase || '').trim() && (a.inventada === true || a.inventada === 'true' ? !enDatos(a.frase) && !literal(a.respaldo) : !sostiene(a.respaldo || ''))).map((a) => String(a.frase).trim()); });
 }
 
 /** Revisa los hechos y corrige una vez; lo que sigue con inventos se descarta. → { buenas, rechazos } */
