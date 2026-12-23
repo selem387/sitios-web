@@ -49,5 +49,7 @@ test('se oye cada video: que la voz diga lo escrito, sin comerse frases ni agreg
   const [p] = await escritosDe('rka7xa'), todo = [...p.escenas.map((e) => e.voz), p.cta.voz].join(' ');
   assert.deepEqual(compararVoz(p, todo.toUpperCase()), []);
   assert.match(compararVoz(p, p.escenas[0].voz.split(' ').slice(0, 3).join(' ')).join(), /% de lo escrito/);
+  const parte = todo.split(' ').slice(0, Math.ceil(todo.split(' ').length * 0.62)).join(' ');
+  assert.equal(compararVoz({ ...p, formato: 'recap' }, parte).length, 0, 'un montaje puede acortar'); assert.match(compararVoz({ ...p, formato: 'cine' }, parte).join(), /% de lo escrito/);
   assert.match(compararVoz(p, `${todo} Además tenemos promociones increíbles todos los martes con descuentos especiales para familias completas y clientes nuevos que lleguen temprano`).join(), /no están en el guion/);
 });
