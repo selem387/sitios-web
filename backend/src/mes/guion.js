@@ -5,6 +5,7 @@
 import { conFormulas, anotarFormulas } from './estudio/texto.js';
 import { hablaDeCarne } from '../generador/kit/promesas.js';
 import { pedirJSON } from '../entrevista/claude.js';
+import { ANGULOS_OFERTA, lineaDe, reglaPara, revisarOferta, soloSuHorario, horasDe } from './ofertas.js';
 
 /** La lista que se pidió, aunque el modelo la mande como texto JSON o dentro de un objeto (pasó en producción el 22-dic-2026). */
 export function listaDe(data, campo) {
@@ -28,6 +29,7 @@ export const ANGULOS = {
   horario: 'cuándo abre', para_quien: 'para quién es (familia, amigos, pareja)', ocasion: 'para qué ocasión sirve', diferenciador: 'lo que lo hace distinto', historia: 'su historia o quién está detrás',
   pregunta_frecuente: 'responde una duda de sus clientes', guia: 'guía para quien va por primera vez', lista: 'tres razones o tres cosas', etiqueta: 'etiqueta a alguien', detalle: 'un detalle de una foto que casi nadie nota',
   promocion: 'una promoción que el negocio publicó y sigue vigente', evento: 'un evento que el negocio publicó y sigue vigente', servicio: 'para llevar, a domicilio, reservar (solo si está en los datos)', reto: 'reto o juego para la gente',
+  precio: 'un producto con su precio, confirmado por el negocio',
 };
 const norm = (s) => String(s || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/[^a-z0-9ñ]+/g, ' ').trim();
 
@@ -47,7 +49,7 @@ export function textoMaterial(m) {
     ...m.resenas.map((r) => `Reseña de ${r.nombre || 'un cliente'}: "${r.texto}"`), ...m.preguntas.map((p) => `Pregunta: ${p.pregunta} Respuesta: ${p.respuesta}`),
     m.horarios && `Horario: ${m.horarios}`, m.horarios && horasDichas(m.horarios), (d.calle || d.colonia) && `Dirección: ${[d.calle, d.colonia, d.ciudad].filter(Boolean).join(', ')}`,
     ...m.fotos.filter((f) => f.que).map((f) => `Foto ${f.id}: ${f.nombre ? `${f.nombre}. ` : ''}${f.que}`),
-    ...m.publicaciones.map((p) => `Publicación suya en ${p.red} del ${p.fecha || 'fecha desconocida'}: ${p.texto}`)].filter(Boolean).join('\n');
+    ...m.publicaciones.map((p) => `Publicación suya en ${p.red} del ${p.fecha || 'fecha desconocida'}: ${p.texto}`), ...(m.ofertas || []).map(lineaDe)].filter(Boolean).join('\n');
 }
 
 /** Los guiones largos se quitan solos (casi siempre venían en textos buenos): coma, o guion corto entre números. */
@@ -93,7 +95,7 @@ export const textosDe = (p) => [p.texto, ...p.escenas.flatMap((e) => [e.pantalla
 export function revisar(p, m, { previas = [], ahora = new Date() } = {}) {
   const mal = [], fotos = new Set(m.fotos.map((f) => f.id)), mat = textoMaterial(m), nm = norm(mat);
   if (!p || !Array.isArray(p.escenas) || !p.cta) return ['incompleta'];
-  if (!ANGULOS[p.angulo]) mal.push(`ángulo desconocido: ${p.angulo}`);
+  if (!ANGULOS[p.angulo] || (p.angulo === 'precio' && !m.ofertas)) mal.push(`ángulo desconocido: ${p.angulo}`);
   if (p.escenas.length < 2 || p.escenas.length > 4) mal.push('debe tener de 2 a 4 escenas');
   for (const [i, e] of p.escenas.entries()) {
     if (!fotos.has(String(e.foto))) mal.push(`escena ${i + 1}: la foto ${e.foto} no existe`);
@@ -111,20 +113,25 @@ export function revisar(p, m, { previas = [], ahora = new Date() } = {}) {
   const cita = norm(p.fuente?.cita);
   if (cita.length < 4 || !nm.includes(cita)) mal.push('fuente.cita no está escrita así en los datos del negocio');
   const nums = new Set(DIGITOS(mat).flatMap((x) => [x, String(Number(x)), ...x.split(/[.:]/)]));
+  // "De 12 PM a 5 PM" se puede escribir "12:00 p. m.".
+  for (const h of (m.ofertas || []).flatMap((o) => horasDe(o.texto))) nums.add(`${h || 12}:00`);
   for (const n of DIGITOS(todo)) if (!nums.has(n) && !(Number(n) <= 4 && /^\d$/.test(n))) mal.push(`el número ${n} no está en los datos`);
-  if (/\$/.test(todo)) mal.push('no pongas precios');
-  if (p.angulo === 'promocion' || p.angulo === 'evento') {
+  // Con las promociones confirmadas (ofertas.js) manda lo que confirmó el negocio. Sin ellas (m.ofertas no existe), la regla de antes.
+  const conf = Array.isArray(m.ofertas), suya = conf && ANGULOS_OFERTA.includes(p.angulo);
+  if (conf) mal.push(...revisarOferta(p, m, todo));
+  else if (/\$/.test(todo)) mal.push('no pongas precios');
+  if ((p.angulo === 'promocion' && !conf) || p.angulo === 'evento') {
     const pub = m.publicaciones.find((x) => norm(x.texto).includes(cita));
     if (!pub?.fecha || ahora - new Date(pub.fecha) > 90 * 86400e3) mal.push('esa promoción o evento no es reciente: no se sabe si sigue');
     else if (!/\b(todos los|cada|siempre|de (lunes|martes|miercoles|jueves|viernes|sabado|domingo) a|(lunes|martes|miercoles|jueves|viernes|sabados?|domingos?) de)\b/.test(norm(pub.texto))) mal.push('esa promoción o evento no dice que se repita: pudo haber terminado');
-  } else if (PROMO.test(todo) && !PROMO.test(p.fuente?.cita || '')) mal.push('habla de una promoción y su fuente no es una promoción vigente');
+  } else if (!conf && PROMO.test(todo) && !PROMO.test(p.fuente?.cita || '')) mal.push('habla de una promoción y su fuente no es una promoción vigente');
   const fecha = CADUCA.exec(sinNombres(todo, m));
   if (fecha) mal.push(`menciona una fecha o temporada ("${fecha[0]}"); debe servir cualquier día`);
   if (EXAGERA.test(todo.replace(p.fuente?.cita || '\u0000', '')) && p.angulo !== 'resena') mal.push('presume algo que no se puede comprobar');
   if (/[—–]/.test(todo)) mal.push('no uses guiones largos');
   if (m.vegano && textosDe(p).some(hablaDeCarne)) mal.push('habla de carne y el negocio es vegano');
-  if (!m.horarios && HORARIO.test(todo)) mal.push('no menciones días ni horas de apertura: sus datos no coinciden');
-  for (const x of PROMESAS) { const h = x.exec(todo); if (h && !x.test(mat)) mal.push(`promete algo que el negocio no dice ("${h[0]}")`); }
+  if (!m.horarios && HORARIO.test(todo) && !(suya && m.ofertas[0] && soloSuHorario(todo, m.ofertas[0]))) mal.push('no menciones días ni horas de apertura: sus datos no coinciden');
+  for (const x of PROMESAS) { if (suya && x.source.includes('incluye')) continue; const h = x.exec(todo); if (h && !x.test(mat)) mal.push(`promete algo que el negocio no dice ("${h[0]}")`); }
   if (/\bfotos? \d/i.test(todo)) mal.push('menciona la foto; quien lo ve no sabe de números de foto');
   if (VAGO.test(todo)) mal.push(`dice "${VAGO.exec(todo)[0]}…": si no se sabe qué es, no se menciona`);
   // Leer en voz alta lo que se ve en la foto no es una publicación, y la misma frase en varias tampoco.
@@ -150,7 +157,7 @@ export function revisar(p, m, { previas = [], ahora = new Date() } = {}) {
 }
 
 const ESQ = { type: 'object', required: ['publicaciones'], properties: { publicaciones: { type: 'array', items: { type: 'object', required: ['angulo', 'tema', 'fuente', 'escenas', 'cta', 'texto'], properties: {
-  angulo: { type: 'string', enum: Object.keys(ANGULOS) }, tema: { type: 'string', description: 'De qué trata, en 2 a 6 palabras (el producto, la duda, la ocasión)' },
+  angulo: { type: 'string', enum: Object.keys(ANGULOS).filter((a) => a !== 'precio') }, tema: { type: 'string', description: 'De qué trata, en 2 a 6 palabras (el producto, la duda, la ocasión)' },
   fuente: { type: 'object', required: ['cita'], properties: { cita: { type: 'string', description: 'Fragmento COPIADO tal cual de los datos del negocio que respalda esta publicación' } } },
   escenas: { type: 'array', items: { type: 'object', required: ['foto', 'pantalla', 'voz'], properties: { foto: { type: 'string', description: 'Número de la foto' }, pantalla: { type: 'string', description: 'Texto en pantalla, máximo 44 letras; la palabra clave entre *asteriscos*' }, voz: { type: 'string', description: 'Lo que dice la voz, 3 a 20 palabras, distinto del texto en pantalla' } } } },
   cta: { type: 'object', required: ['titulo', 'accion', 'voz'], properties: { titulo: { type: 'string' }, accion: { type: 'string' }, voz: { type: 'string' } } },
@@ -182,6 +189,9 @@ ASÍ SUENAN LAS BUENAS (son de otros negocios: copia el tono, nunca sus datos ni
 1. pregunta, ¿dulce o salado? | "¿*Dulce*…" / Son las nueve. ¿Desayuno dulce? · "…o *salado*?" / ¿O desayuno salado? · "Se vale *compartir*" / Consejo: vengan dos y pidan los dos. | texto: La humanidad se divide en dos: los que desayunan dulce y los que están equivocados. O al revés. De un lado, pancakes con maple. Del otro, enchiladas con crema. ¿Tú de qué lado estás?
 2. para llevar | "¿Sin *tiempo*?" / ¿Se te hizo tarde y no has desayunado? · "Pide *para llevar*" / También tenemos servicio para llevar. · "Otro día *te quedas*" / Y el patio lo dejamos para otro día. | texto: Entre saltarte el desayuno y llegar tarde hay una tercera opción. Haces tu pedido, pasas y sigues tu camino con algo rico en la mano. Eso sí, nos debes una visita con calma. El patio no cabe en una bolsa.
 3. etiqueta | "\"Un *cafecito* rápido\"" / Hay alguien que siempre dice: un cafecito rápido. · "Van *tres horas*" / Y ya van tres horas de plática. · "*Etiquétalo*" / Etiquétalo, que ya le toca invitar. | texto: "Nos vemos para un cafecito rápido." No existe tal cosa. Etiqueta a la persona con la que empiezas hablando del trabajo y terminas arreglando el mundo.`;
+/** Las instrucciones, con la regla de promociones que toca (ofertas.js). */
+const esquemaDe = (m) => { if (!Array.isArray(m.ofertas)) return ESQ; const e = structuredClone(ESQ), a = e.properties.publicaciones.items.properties.angulo; a.enum = m.ofertas.length ? ANGULOS_OFERTA : a.enum.filter((x) => !ANGULOS_OFERTA.includes(x)); return e; };
+const sistemaDe = (m) => { const r = reglaPara(m); return r ? SISTEMA.replace(/^- Promociones y eventos: .*$/m, () => r) : SISTEMA; };
 /**
  * Los textos los escribe un modelo que redacta mejor; mirar fotos y comprobar datos siguen con el de siempre. En este servidor la IA
  * pasa por la pasarela de IAprop, que da qwen-plus (Crush, 23-dic-2026: 29 textos que solo describían las fotos).
@@ -283,7 +293,7 @@ export async function comprobar(ps, m, { pedir = pedirJSON, previas = [], ahora 
   if (!ps.length) return { buenas: [], rechazos: [] };
   const a = await inventos(ps, m, { pedir }), buenas = ps.filter((_, i) => a[i] && !a[i].length), malas = ps.map((p, i) => ({ p, inv: a[i] })).filter((x) => x.inv?.length), rechazos = ps.filter((_, i) => !a[i]).map((p) => `${p.tema}: no se pudo comprobar`);
   if (!malas.length) return { buenas, rechazos };
-  const l = await pedirLista(redactando(pedir), 'publicaciones', { system: SISTEMA, schema: ESQ, max_tokens: 9000, timeoutMs: 240000,
+  const l = await pedirLista(redactando(pedir), 'publicaciones', { system: sistemaDe(m), schema: esquemaDe(m), max_tokens: 9000, timeoutMs: 240000,
     contenido: `DATOS DEL NEGOCIO\n${textoMaterial(m)}\n\nEstas publicaciones tienen datos inventados. Reescríbelas en el mismo orden, con el mismo ángulo, tema, fuente.cita y fotos, quitando o cambiando SOLO lo inventado por algo que sí esté en los datos. Que se lean naturales.\n\n${malas.map((x, i) => `${enTexto(x.p, i)}\nfuente.cita: ${x.p.fuente.cita}\nINVENTADO: ${x.inv.map((t) => `"${t}"`).join('; ')}`).join('\n\n')}` });
   const arregladas = l.slice(0, malas.length).map(limpiar).filter((p, i) => { const mal = revisar(p, m, { previas: [...previas, ...buenas], ahora }); if (mal.length) rechazos.push(`${malas[i].p.tema}: ${mal.join('; ')}`); return !mal.length; });
   const b = arregladas.length ? await inventos(arregladas, m, { pedir }) : [];
@@ -292,14 +302,14 @@ export async function comprobar(ps, m, { pedir = pedirJSON, previas = [], ahora 
 }
 
 /** Pide `cuantas` publicaciones y se queda con las que pasan la revisión del código y la de los hechos. Dos tandas a la vez, con ángulos distintos. */
-export async function escribir(m, { cuantas = 30, previas = [], pedir = pedirJSON, ahora = new Date(), log = () => {}, nota = '', texto = '', comprueba = comprobar, alGuardar = null } = {}) {
+export async function escribir(m, { cuantas = 30, previas = [], pedir = pedirJSON, ahora = new Date(), log = () => {}, nota = '', texto = '', comprueba = comprobar, alGuardar = null, angulos: solo = null, encargo = '' } = {}) {
   const buenas = [], uso = new Map(), rechazos = [];
   const contar = (p) => p.escenas.forEach((e) => uso.set(String(e.foto), (uso.get(String(e.foto)) || 0) + 1));
   previas.forEach(contar);
   // Con el estudio de su giro (mes/estudio) se agregan sus fórmulas a lo que se pide. Sin él, se pide exactamente lo de siempre.
   const formulas = m.formulas || [];
-  if (formulas.length) pedir = conFormulas(pedir, formulas, () => [...previas, ...buenas]);
-  const mat = textoMaterial(m), claves = Object.keys(ANGULOS).filter((a) => (m.horarios || a !== 'horario') && (m.resenas.length || a !== 'resena') && (m.publicaciones.length || !['promocion', 'evento'].includes(a)));
+  if (formulas.length && !solo) pedir = conFormulas(pedir, formulas, () => [...previas, ...buenas]);
+  const mat = textoMaterial(m), claves = (solo || Object.keys(ANGULOS).filter((a) => a !== 'precio' && !(a === 'promocion' && m.ofertas))).filter((a) => (m.horarios || a !== 'horario') && (m.resenas.length || a !== 'resena') && (solo || m.publicaciones.length || !['promocion', 'evento'].includes(a)));
   const carriles = cuantas >= 12 ? [claves.filter((_, i) => i % 2 === 0), claves.filter((_, i) => i % 2)] : [claves];
   const vueltas = Math.ceil(cuantas / 3 / carriles.length) + 6;
   const carril = async (angulos) => {
@@ -307,14 +317,14 @@ export async function escribir(m, { cuantas = 30, previas = [], pedir = pedirJSO
       const n = Math.min(4, cuantas - buenas.length), ya = [...previas, ...buenas];
       const porAngulo = angulos.map((a) => `${a} (${ya.filter((p) => p.angulo === a).length}): ${ANGULOS[a]}`).join('\n');
       const contenido = `DATOS DEL NEGOCIO\n${mat}${m.horarios ? '' : '\nHorario: sus datos no coinciden, NO menciones días ni horas de apertura.'}\n\nFOTOS (prefiere las menos usadas, sobre todo en la primera escena)\n${fotosTexto(m, uso)}\n\nÁNGULOS (entre paréntesis, cuántas llevamos; prefiere los que llevan menos y que los datos respalden)\n${porAngulo}\n\n`
-        + `YA ESCRITAS (no las repitas)\n${ya.map((p) => `- ${p.angulo} | ${p.tema} | ${p.escenas[0].pantalla} | ${p.texto.slice(0, 40)}`).join('\n') || 'ninguna'}\n\n${nota ? `QUÉ ESTABA MAL EN LA ANTERIOR (lo dijo el equipo; corrígelo sin inventar datos)\n${nota}\n\n` : ''}${texto ? `SOLO CAMBIA EL VIDEO. El texto de esta publicación se queda como está; las escenas, la voz y el cierre hablan de lo mismo que él, sin contradecirlo, con otras fotos u otro arranque\n${texto}\n\n` : ''}${rechazos.length ? `ERRORES DE LA TANDA ANTERIOR, no los repitas\n${rechazos.slice(-8).join('\n')}\n\n` : ''}Escribe ${n} publicaciones nuevas.`;
-      const l = await pedirLista(redactando(pedir, log), 'publicaciones', { system: SISTEMA, contenido, schema: ESQ, max_tokens: 9000, timeoutMs: 240000 });
+        + `YA ESCRITAS (no las repitas)\n${ya.map((p) => `- ${p.angulo} | ${p.tema} | ${p.escenas[0].pantalla} | ${p.texto.slice(0, 40)}`).join('\n') || 'ninguna'}\n\n${encargo ? `DE QUÉ ES ESTA PUBLICACIÓN\n${encargo}\n\n` : ''}${nota ? `QUÉ ESTABA MAL EN LA ANTERIOR (lo dijo el equipo; corrígelo sin inventar datos)\n${nota}\n\n` : ''}${texto ? `SOLO CAMBIA EL VIDEO. El texto de esta publicación se queda como está; las escenas, la voz y el cierre hablan de lo mismo que él, sin contradecirlo, con otras fotos u otro arranque\n${texto}\n\n` : ''}${rechazos.length ? `ERRORES DE LA TANDA ANTERIOR, no los repitas\n${rechazos.slice(-8).join('\n')}\n\n` : ''}Escribe ${n} publicaciones nuevas.`;
+      const l = await pedirLista(redactando(pedir, log), 'publicaciones', { system: sistemaDe(m), contenido, schema: esquemaDe(m), max_tokens: 9000, timeoutMs: 240000 });
       const pasan = [];
       for (const x of l.slice(0, 8)) {
         const p = limpiar(x), mal = revisar(p, m, { previas: [...previas, ...buenas, ...pasan], ahora });
         if (mal.length) { rechazos.push(`${p.tema}: ${mal.join('; ')}`); log(`no pasa "${p.tema}": ${mal.join('; ')}`); } else pasan.push(p);
       }
-      if (formulas.length) anotarFormulas(pasan, l, formulas, [...previas, ...buenas]);
+      if (formulas.length && !solo) anotarFormulas(pasan, l, formulas, [...previas, ...buenas]);
       const c = await comprueba(pasan, m, { pedir, previas: [...previas, ...buenas], ahora });
       for (const t of c.rechazos) { rechazos.push(t); log(`no pasa ${t}`); }
       // El otro carril pudo haber guardado algo parecido mientras tanto.

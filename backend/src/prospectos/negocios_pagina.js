@@ -21,8 +21,8 @@ export function saleDesde(numero, intiviso = numeroIntiviso()) {
   return d(numero) === d(intiviso) ? `WhatsApp de Intiviso (${intiviso})` : `Tu WhatsApp (+52 ${d(numero).replace(/^(\d\d)(\d{4})(\d{4})$/, '$1 $2 $3')})`;
 }
 
-export function paginaNegocios({ items = [], cuenta = {}, whatsapp = null } = {}) {
-  const cfg = { items, giros: GIROS, sale: saleDesde(whatsapp) };
+export function paginaNegocios({ items = [], cuenta = {}, whatsapp = null, promos = false } = {}) {
+  const cfg = { items, giros: GIROS, sale: saleDesde(whatsapp), promos };
   return `${cabeza('Negocios')}
 <header class="barra"><div class="w"><a class="marca" href="/negocios" aria-label="websites.timewins.ai">${LOGO}<b>websites.timewins.ai</b></a><div class="info"><b>Creador de sitios web</b><p>${esc(cuenta.email || cuenta.nombre || cuenta.telefono || '')}</p></div><a class="b2" href="/chat?nuevo=1">Nuevo negocio</a>${botonSalir({ clase: 'salir', claseBoton: 'b2' })}</div></header>
 <main id="negocios">

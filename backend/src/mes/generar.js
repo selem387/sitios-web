@@ -13,6 +13,9 @@ import { materialDe } from './material.js';
 import { escribir, ordenar, catalogar, revisar, textoMaterial, fotoClara } from './guion.js';
 import { acomodarPantallas, esSubtitulo, PANTALLAS_V } from './pantallas.js';
 import { armarPieza, repartir, vozDe, porClave, pegarSignos, FORMATOS } from './plantillas.js';
+import { ponerOfertas, escribirOferta, escribirOfertas, una as laOferta } from './ofertas_confirmar.js';
+import { alcanza, TOPE_MES, vigente } from './ofertas.js';
+import { fechaDe, fechaLocal } from './fechas.js';
 import { letrasDe, medir, nuevoGasto, textoGasto } from './gasto.js';
 
 const correr = promisify(execFile);
@@ -317,7 +320,7 @@ export async function conservar(f) {
   await guardar(f);
   return true;
 }
-const volver = (p) => { const v = p.version; Object.assign(p, p.anterior, { version: v, estado: 'lista', aviso: NO_SALIO }); delete p.anterior; delete p.queda; return p; };
+const volver = (p) => { const v = p.version; delete p.oferta; Object.assign(p, p.anterior, { version: v, estado: 'lista', aviso: NO_SALIO }); delete p.anterior; delete p.queda; return p; };
 /** Las fotos se miran una sola vez; después se usa lo que quedó guardado. */
 async function verFotos(f, m, { deps = {}, L }) {
   if (!f.fotos) { f.fotos = await (deps.catalogar || catalogar)(m); await pdb.q('UPDATE prospeccion.meses SET fotos=$2, latido=now() WHERE id=$1', [f.id, JSON.stringify(f.fotos)]); L(`fotos que sirven: ${f.fotos.length} de ${m.fotos.length}`); }
@@ -391,6 +394,7 @@ export async function preparar(id, { log = (t) => console.log(`[mes] ${t}`), dep
     // El negocio de prueba es una copia sin fotos propias: su material es el del original (con esto "Modificar video" también se puede probar).
     const de = n.prueba ? await pdb.porFolio((await import('./prueba.js')).ORIGEN) || n : n, m = await (deps.materialDe || materialDe)(de);
     if (de !== n && !f.fotos?.length) f.fotos = (await pdb.q('SELECT fotos FROM prospeccion.meses WHERE negocio_id=$1 AND jsonb_array_length(fotos) > 0 ORDER BY mes DESC LIMIT 1', [de.id])).rows[0]?.fotos || null;
+    const ofertas = await (deps.ofertas || ponerOfertas)(m, n, { inicio: f.inicio }), escribe = deps.escribir || escribir;
     m.ciudad = m.direccion?.ciudad || ''; m.contacto = m.redes.instagram ? `@${String(m.redes.instagram).replace(/^@/, '')}` : m.whatsapp ? String(m.whatsapp).replace(/^(\d{3})(\d{3})(\d{4})$/, '$1 $2 $3') : '';
     if (f.fotos && f.flotante && !n.prueba) { const k = ponerAlDia(f, m); if (k) { await pdb.q('UPDATE prospeccion.meses SET fotos=$2 WHERE id=$1', [f.id, JSON.stringify(f.fotos)]); await guardar(f); L(`cambiaron sus fotos o su logo: ${k} se hacen otra vez`); } }
     if (f.logo !== (m.logo || '')) await pdb.q('UPDATE prospeccion.meses SET logo=$2 WHERE id=$1', [f.id, m.logo || '']);
@@ -414,6 +418,8 @@ export async function preparar(id, { log = (t) => console.log(`[mes] ${t}`), dep
         for (const p of aMano) { const mal = revisar(p, m, { previas: [...f.publicaciones, ...r.publicaciones] }); if (mal.length) L(`a mano no pasa "${p.tema}": ${mal.join('; ')}`); else r.publicaciones.push(p); }
         r.publicaciones = r.publicaciones.slice(0, total - f.publicaciones.length);
       } else {
+        // Primero las de sus promociones y precios confirmados (ofertas.js); null: el interruptor está apagado.
+        if (ofertas?.length) await escribirOfertas(m, ofertas, { ya: f.publicaciones, escribir: escribe, log: L, alGuardar: async (g) => { if (f.publicaciones.length < total) { f.publicaciones = [...f.publicaciones, { estado: 'pendiente', ...g }]; await guardar(f); } } });
         // Se va guardando: si el sitio se reinicia, sigue donde iba. Si no salieron todas, se piden otra vez las que faltan.
         const antes = f.publicaciones; r = { publicaciones: [] };
         // Lo que funciona en su giro (mes/estudio). Con el interruptor apagado viene vacío, y si falla se escribe como siempre.
@@ -436,7 +442,12 @@ export async function preparar(id, { log = (t) => console.log(`[mes] ${t}`), dep
     }
     // Las que el equipo mandó rehacer llevan guion nuevo, con lo que dijo que estaba mal. Pueden llegar más mientras se hacen otras.
     const reescribe = async () => { for (const p of f.publicaciones.filter((x) => x.estado === 'reescribir')) {
-      const r = await (deps.escribir || escribir)(m, { cuantas: 1, previas: f.publicaciones.filter((x) => x !== p && x.escenas), nota: p.nota, ...(p.queda ? { texto: p.queda } : {}), log: L }), g = r.publicaciones[0];
+      const otras = f.publicaciones.filter((x) => x !== p && x.escenas), o = p.oferta && await (deps.laOferta || laOferta)(n, p.oferta.id);
+      let g = o && vigente(o) ? await escribirOferta(m, o, { escribir: escribe, previas: otras, nota: p.nota, texto: p.queda && o.texto === p.oferta.texto ? p.queda : '', log: L }) : null;
+      if (g && p.queda && o.texto !== p.oferta.texto) delete p.queda;
+      // Sin promoción que decir, una de las otras; si ya tenía video se queda con el de antes.
+      if (!g && p.oferta && !p.anterior) { delete p.oferta; delete p.queda; }
+      if (!g && !p.oferta) g = (await escribe(m, { cuantas: 1, previas: otras, nota: p.nota, ...(p.queda ? { texto: p.queda } : {}), log: L })).publicaciones[0];
       if (g) { Object.assign(p, g, { estado: 'pendiente' }, p.queda ? { texto: p.queda } : {}); delete p.queda; delete p.pantallas; p.formato ||= repartir([p], { fotos: m.fotos.length, desde: p.n + (p.version || 0) })[0]; }
       else if (!p.anterior) Object.assign(p, { estado: 'fallo', motivo: 'no salió un texto nuevo' });
       else volver(p);
@@ -582,4 +593,53 @@ export async function rehacer(cal, dia, nota = '') {
   f.estado = 'videos';
   await (await import('../calendario/index.js')).olvidar(cal.token, dia, { texto: corregido });
   return { mensaje: 'El video se está regenerando.' };
+}
+
+/* ---------------- Promociones confirmadas (ofertas_confirmar.js) ---------------- */
+const mesNuevo = async (n) => { await migrar(); const f = (await pdb.q('SELECT * FROM prospeccion.meses WHERE negocio_id=$1 ORDER BY mes DESC LIMIT 1', [n.id])).rows[0]; return vivos.get(f?.id) || f || null; };
+/** Qué publicaciones de su mes hablan de cada oferta y si ya hay un mes escrito donde meter otra. → { usadas: { id: [días] }, puede } */
+export async function mesParaOfertas(n) {
+  const f = await mesNuevo(n), usadas = {};
+  for (const p of f?.publicaciones || []) if (p.oferta && p.dia) (usadas[p.oferta.id] ||= []).push(p.dia);
+  return { usadas, puede: Boolean(f?.publicaciones.some((p) => p.escenas)) };
+}
+const calendarioDe = async (n, f) => (await import('../calendario/index.js')).porReferencia(`prospecto:${n.folio}:${f.mes}`).catch(() => null);
+/** La manda escribir otra vez: con esa oferta, o sin ninguna. Mientras, se ve la que tenía. */
+async function mandarEscribir(f, cal, p, { oferta = null, nota = '' }) {
+  const { anterior: _, ...antes } = p, tenia = p.estado === 'lista' && p.video;
+  quitarVideo(p, { estado: 'reescribir', nota, rehecha: true, motivo: null });
+  delete p.queda; delete p.oferta;
+  Object.assign(p, tenia ? { anterior: antes } : {}, oferta ? { oferta: { id: oferta.id, texto: oferta.texto } } : {});
+  p.formato = repartir([p], { fotos: f.fotos?.length || 3, desde: p.n + p.version })[0];
+  // Solo un mes ya terminado vuelve a la fila; uno que se está haciendo sigue en su lugar.
+  await pdb.q(`UPDATE prospeccion.meses SET publicaciones=$2, estado=CASE WHEN estado IN ('listo','error') THEN 'videos' ELSE estado END, intentos=0 WHERE id=$1`, [f.id, JSON.stringify(f.publicaciones)]);
+  if (['listo', 'error'].includes(f.estado)) f.estado = 'videos';
+  if (cal && p.dia) await (await import('../calendario/index.js')).olvidar(cal.token, p.dia);
+}
+/** "Hacer su publicación": la mete en un mes ya escrito, en lugar de una que nadie ha aprobado, del ángulo que más se repite. Solo cuando el equipo lo pide. */
+export async function hacerDeOferta(n, id, { ahora = new Date() } = {}) {
+  const no = (motivo) => ({ ok: false, motivo }), o = await laOferta(n, id), f = await mesNuevo(n);
+  if (!vigente(o, ahora)) return no('Primero confirma que sigue vigente.');
+  if (!f?.publicaciones.some((p) => p.escenas)) return no('Sus publicaciones todavía no se escriben. Esta va a entrar sola.');
+  const de = f.publicaciones.filter((p) => p.oferta);
+  if (de.some((p) => p.oferta.id === o.id)) return no('Esa promoción ya tiene su publicación.');
+  if (de.length >= TOPE_MES) return no(`Su mes ya tiene ${TOPE_MES} publicaciones de promociones y precios.`);
+  const cal = await calendarioDe(n, f), hoy = fechaLocal(ahora), cuantas = (a) => f.publicaciones.filter((p) => p.angulo === a).length;
+  const aTiempo = (p) => { const d = f.flotante && !f.inicio ? null : fechaDe(f, p.dia); return d ? d > hoy && (!o.hasta || d <= o.hasta) : alcanza(o, { ahora }); };
+  const libre = (p) => p.dia && p.escenas && !p.oferta && !p.rehecha && !p.anterior && ['lista', 'pendiente'].includes(p.estado) && !cal?.decisiones?.[p.dia]?.estado && !cal?.decisiones?.[p.dia]?.publicada_en;
+  const l = f.publicaciones.filter(libre), t = l.filter(aTiempo);
+  if (!t.length) return no(l.length ? 'Termina antes de que salgan sus publicaciones.' : 'No queda ninguna publicación sin aprobar que se pueda cambiar.');
+  const p = t.sort((a, b) => Boolean(cal?.revision?.[a.dia]) - Boolean(cal?.revision?.[b.dia]) || cuantas(b.angulo) - cuantas(a.angulo) || b.dia - a.dia)[0];
+  await mandarEscribir(f, cal, p, { oferta: o });
+  console.log(`[ofertas] ${n.folio} día ${p.dia}: se escribe con "${o.texto}"`);
+  return { ok: true, dia: p.dia };
+}
+/** Cambió o terminó una oferta: sus publicaciones que no han salido se escriben otra vez, con lo nuevo o sin ella. → cuántas */
+export async function corregirOferta(n, o, { sigue }) {
+  const f = await mesNuevo(n), van = (f?.publicaciones || []).filter((p) => p.oferta?.id === o.id && !(sigue && p.oferta.texto === o.texto));
+  if (!van.length) return 0;
+  const cal = await calendarioDe(n, f);
+  let k = 0;
+  for (const p of van) if (!cal?.decisiones?.[p.dia]?.publicada_en) { await mandarEscribir(f, cal, p, { oferta: sigue ? o : null, nota: sigue ? '' : 'La promoción que decía ya terminó. Escribe otra, sin precios ni promociones.' }); k++; }
+  return k;
 }
