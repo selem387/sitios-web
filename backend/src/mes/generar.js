@@ -22,6 +22,8 @@ import { encendido } from '../prospectos/automaticos.js';
 import { tonoGuardado, tonoParaRegistro } from './tono.js';
 import { escribirConIdeas } from './ideas.js';
 import { CUANTAS, escribirTendencias, pideFormato, siguio, unaPorSemana } from './tendencias.js';
+import { pesosPara } from './resultados.js';
+import { resumen } from './aprender.js';
 
 const correr = promisify(execFile);
 export const EXTERNO = 'intiviso-prospectos';
@@ -420,6 +422,9 @@ export async function preparar(id, { log = (t) => console.log(`[mes] ${t}`), dep
       else if (f.publicaciones.length && aMano.length) { const c = cambiarGuiones(f.publicaciones, aMano, m, L); if (c.length) L(`guiones corregidos: ${c.join(', ')}; los demás videos se quedan`); }
       await pdb.q('UPDATE prospeccion.meses SET guion_v=$2, publicaciones=$3, ideas=$4 WHERE id=$1', [f.id, version, JSON.stringify(f.publicaciones), f.ideas ? JSON.stringify(f.ideas) : null]);
     }
+    // Qué le ha funcionado a él y a su giro (resultados.js). Solo hace falta al escribir; null = como siempre.
+    let pesos;
+    const conPesos = async () => { if (pesos === undefined) { pesos = await (deps.pesosDe || pesosPara)(de).catch((x) => { L(`resultados: ${x.message}`); return null; }) || null; if (pesos) L(`según sus resultados: ${resumen(pesos)}`); } return pesos; };
     if (f.publicaciones.length < total) {
       f.estado = 'guiones'; f.error = null; await guardar(f);
       anotarMaterial(m, L);
@@ -444,7 +449,7 @@ export async function preparar(id, { log = (t) => console.log(`[mes] ${t}`), dep
         const conIdeas = await (deps.conIdeas || (async () => (await import('../prospectos/automaticos.js')).encendido('ideas')))();
         const redacta = (o) => (conIdeas ? deps.escribirIdeas(m, { ...o, plan: f.ideas, alPlan: async (x) => { f.ideas = x; await pdb.q('UPDATE prospeccion.meses SET ideas=$2 WHERE id=$1', [f.id, JSON.stringify(x)]); } }) : (deps.escribir || escribir)(m, o));
         for (let v = 0; v < 3 && antes.length + r.publicaciones.length < total; v++) {
-          const van = [...antes, ...r.publicaciones], x = await redacta({ cuantas: total - van.length, previas: van, log: L,
+          const van = [...antes, ...r.publicaciones], x = await redacta({ cuantas: total - van.length, previas: van, log: L, pesos: await conPesos(),
             alGuardar: async (l) => { f.publicaciones = [...van, ...l].map((p) => ({ estado: 'pendiente', ...p })); await guardar(f); } });
           if (!x.publicaciones.length) break;
           r.publicaciones.push(...x.publicaciones);
@@ -452,7 +457,7 @@ export async function preparar(id, { log = (t) => console.log(`[mes] ${t}`), dep
         f.publicaciones = antes;
       }
       const todas = unaPorSemana(ordenar([...f.publicaciones, ...r.publicaciones]));
-      const formatos = repartir(todas, { fotos: m.fotos.length, desde: n.id % 24 });
+      const formatos = repartir(todas, { fotos: m.fotos.length, desde: n.id % 24, pesos: await conPesos() });
       f.publicaciones = todas.map((p, i) => ({ estado: 'pendiente', ...p, n: i + 1, dia: i + 1, formato: p.formato || formatos[i] }));
       if (f.publicaciones.length < total) f.error = `el material dio para ${f.publicaciones.length} de ${total} publicaciones`;
       await guardar(f);

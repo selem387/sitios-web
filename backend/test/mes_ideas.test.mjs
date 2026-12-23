@@ -177,3 +177,9 @@ test('con las promociones confirmadas, que se escriben aparte, no se proponen m�
   const previas = [1, 2, 3].map((i) => ({ angulo: 'promocion', tema: `Oferta ${i}`, fuente: { cita: `oferta número ${i}` }, texto: 'x', escenas: [], cta: {} })), { elegidas } = elegir(banco.map((x, i) => ({ n: i + 1, ...x })), m, { cuantas: 27, previas });
   assert.ok(elegidas.filter((x) => x.tipo === 'oferta').length <= 3, 'con 3 ya escritas quedan pocas de oferta');
 });
+test('lo que mejor le ha funcionado (mejora 10) mueve los ángulos y las cuotas, sin quitar ningún tipo', async () => {
+  const pesos = { familia: { platillo: 1.6, lugar: 0.6 }, angulo: { resena: 1.4 } }, a = ajustesDe(m), b = ajustesDe(m, AJUSTES, pesos), ca = cuotasPara(a.cuotas, 30), cb = cuotasPara(b.cuotas, 30);
+  assert.ok(b.angulos.detalle > a.angulos.detalle && b.angulos.ambiente < a.angulos.ambiente); assert.ok(Object.values(b.angulos).every((x) => x <= 1));
+  assert.ok(cb.producto > ca.producto && cb.lugar <= ca.lugar); assert.equal(Object.values(cb).reduce((x, y) => x + y, 0), 30); assert.ok(Object.values(cb).every((x) => x >= 1));
+  assert.deepEqual(ajustesDe(m), a, 'la tabla queda igual'); const M = modelo(), r = await escribirConIdeas(m, { cuantas: 30, pesos, pedir: M.pedir, comprueba: todas }); assert.equal(r.publicaciones.length, 30);
+});
