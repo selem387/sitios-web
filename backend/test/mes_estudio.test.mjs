@@ -75,7 +75,7 @@ const L = 'abcdefghij', pz = (k, x = {}) => ({ angulo: 'producto', tema: `pan ${
   texto: `${L[k].repeat(6)} Hay cafés que se recuerdan por el pan que sirven con ellos.\n\nEl nuestro lo hacemos en casa y se nota desde la primera mordida. #cafe #merida`, ...x });
 const correr = async (formulas) => {
   let k = 0; const pedidos = [];
-  const x = await escribir(m, { cuantas: 5, ...(formulas ? { formulas } : {}), ahora: AHORA, comprueba: async (ps) => ({ buenas: ps, rechazos: [] }), pedir: async (o) => { pedidos.push(o); return { data: { publicaciones: [pz(k++, { formula: k === 1 ? 'inventada' : 'f1' })] } }; } });
+  const x = await escribir({ ...m, ...(formulas ? { formulas } : {}) }, { cuantas: 5, ahora: AHORA, comprueba: async (ps) => ({ buenas: ps, rechazos: [] }), pedir: async (o) => { pedidos.push(o); return { data: { publicaciones: [pz(k++, { formula: k === 1 ? 'inventada' : 'f1' })] } }; } });
   return { x, pedidos };
 };
 test('sin estudio, las publicaciones se piden exactamente como siempre', async () => {
