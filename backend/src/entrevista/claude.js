@@ -1,4 +1,9 @@
 // Llamadas a Anthropic para la entrevista: JSON forzado vía tool_use, con usage para el log.
+import { execFile } from 'node:child_process';
+import { promisify } from 'node:util';
+import fs from 'node:fs/promises';
+import os from 'node:os';
+import path from 'node:path';
 import { config } from '../config.js';
 
 export const MODELO_ARI = config.entrevistaModel;
@@ -176,6 +181,19 @@ export async function transcribirAudio(url, { espera = 4000 } = {}) {
 const noOyo = (que, r, j) => { console.error(`[transcribir] ${que} ${r.status}: ${String(j?.error?.message || j?.error || 'sin texto').slice(0, 200)}`); return null; };
 /** ¿La IA sale por la pasarela de IAprop y no directo a Anthropic? */
 const hayPasarela = () => Boolean(config.anthropicApiKey) && !/api\.anthropic\.com/.test(config.anthropicBaseUrl);
+const correr = promisify(execFile);
+/** Lo que se oye de un video, en mp3 chico: enteros pesan de más y la pasarela los rechaza. → data URI, o null si no se pudo */
+async function soloAudio(url) {
+  const dir = await fs.mkdtemp(path.join(os.tmpdir(), 'oir-'));
+  try {
+    const r = await fetch(url, { signal: AbortSignal.timeout(120000) });
+    if (!r.ok) return null;
+    await fs.writeFile(path.join(dir, 'v.mp4'), Buffer.from(await r.arrayBuffer()));
+    await correr('ffmpeg', ['-v', 'error', '-i', path.join(dir, 'v.mp4'), '-vn', '-ac', '1', '-ar', '16000', '-b:a', '48k', path.join(dir, 'a.mp3')], { timeout: 60000 });
+    return `data:audio/mpeg;base64,${(await fs.readFile(path.join(dir, 'a.mp3'))).toString('base64')}`;
+  } catch (e) { console.error(`[transcribir] sin separar el audio: ${String(e.message).slice(0, 160)}`); return null; }
+  finally { await fs.rm(dir, { recursive: true, force: true }).catch(() => {}); }
+}
 /**
  * Segundo camino para oír: el 23-dic-2026 Google retiró el modelo que usa el render de creador_video y ni los videos ni las notas de
  * voz de los clientes se podían pasar a texto.
@@ -183,9 +201,10 @@ const hayPasarela = () => Boolean(config.anthropicApiKey) && !/api\.anthropic\.c
 async function transcribirPorPasarela(url) {
   if (!hayPasarela()) return null;
   try {
+    const audio = /\.mp4(\?|$)/i.test(url) ? await soloAudio(url) : null;
     const r = await fetch(`${config.anthropicBaseUrl}/v1/chat/completions`, {
       method: 'POST', headers: { 'x-api-key': config.anthropicApiKey, authorization: `Bearer ${config.anthropicApiKey}`, 'content-type': 'application/json' }, signal: AbortSignal.timeout(180000),
-      body: JSON.stringify({ model: 'qwen3-asr-flash', messages: [{ role: 'user', content: [{ type: 'input_audio', input_audio: { data: url } }] }], asr_options: { language: 'es', enable_itn: false } }),
+      body: JSON.stringify({ model: 'qwen3-asr-flash', messages: [{ role: 'user', content: [{ type: 'input_audio', input_audio: { data: audio || url } }] }], asr_options: { language: 'es', enable_itn: false } }),
     });
     const j = await r.json().catch(() => ({})), texto = String(j.choices?.[0]?.message?.content || '').trim();
     return r.ok && texto && texto !== '-' ? { texto, duracion: null } : noOyo('pasarela', r, j);
