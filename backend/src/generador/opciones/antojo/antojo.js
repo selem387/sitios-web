@@ -110,6 +110,8 @@ const PINCEL = (cls) => `<svg class="an-pincel ${cls}" viewBox="0 0 1440 60" pre
 // en el círculo, la letra se achica para que quepa entera.
 export const escalaSello = (nombre) => { const larga = Math.max(0, ...String(nombre || '').split(/\s+/).map((w) => [...w].length)); return larga > 6 ? Math.max(0.5, +(6 / larga).toFixed(2)) : 1; };
 const sello = (nombre) => { const k = escalaSello(nombre); return `<span class="an-sello" aria-hidden="true"><i>${ESTRELLA.repeat(5)}</i><b${k < 1 ? ` style="font-size:${(1.32 * k).toFixed(2)}em"` : ''}>${esc(nombre)}</b></span>`; };
+// Hashtag del pie: solo si es corto. Uno largo se partía en celular ("#LACORONELAHAMBURGUESA S", 23-dic-2026).
+export const hashtag = (nombre) => { const h = String(nombre || '').replace(/[^\p{L}\p{N}]/gu, ''); return h && h.length <= 18 ? `#${h}` : ''; };
 const precioHTML = (p) => { const g = precioGrande(p); return g ? `<p class="an-precio"><sup>$</sup>${esc(g.n)}${g.mas ? '<sup>+</sup>' : ''}</p>` : ''; };
 /** Palabra gigante del fondo: la primera con sentido y entera. De "Lo que ofrecemos" salía un "LO" suelto (22-dic-2026, Cafetería Impala). */
 const GENERICAS = /^(LOS|LAS|UNA|UNOS|UNAS|QUE|QUÉ|CON|PARA|POR|DEL|SUS|TUS|NUESTR[OA]S?|OFRECEMOS|MÁS|MENÚ|CASI|CAFETERÍA|RESTAURANTE|TAQUERÍA)$/;
@@ -177,7 +179,7 @@ export function paginaAntojo(d) {
 
   const fotos = galeria.length ? `<section class="an-sec an-galeria" aria-label="Fotos de ${esc(D.nombre)}"><div class="an-gal n${columnasParejas(galeria.length)}">${galeria.map((x) => `<figure>${img(x)}</figure>`).join('')}</div></section>` : '';
 
-  const pie = `<footer class="an-pie"><span class="an-agua" aria-hidden="true">${esc(D.nombre)}</span><nav class="an-pnav" aria-label="Pie">${nav}</nav><span class="an-pmarca">${D.logoOscuro ? `<span class="an-logo">${D.logoOscuro}</span>` : sello(D.nombre)}</span><div class="an-pder">${D.redes.length ? `<p class="an-rs">${enlacesRedes(D.redes)}</p>` : ''}<p class="an-hash">#${esc(D.nombre.replace(/[^\p{L}\p{N}]/gu, ''))}</p></div><p class="an-copy">© ${new Date().getFullYear()} ${esc(D.nombre)} · Propuesta ${esc(D.letra)}: Antojo</p></footer>`;
+  const pie = `<footer class="an-pie"><span class="an-agua" aria-hidden="true">${esc(D.nombre)}</span><nav class="an-pnav" aria-label="Pie">${nav}</nav><span class="an-pmarca">${D.logoOscuro ? `<span class="an-logo">${D.logoOscuro}</span>` : sello(D.nombre)}</span><div class="an-pder">${D.redes.length ? `<p class="an-rs">${enlacesRedes(D.redes)}</p>` : ''}${hashtag(D.nombre) ? `<p class="an-hash">${esc(hashtag(D.nombre))}</p>` : ''}</div><p class="an-copy">© ${new Date().getFullYear()} ${esc(D.nombre)} · Propuesta ${esc(D.letra)}: Antojo</p></footer>`;
 
   return `<!doctype html><html lang="es"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><meta name="robots" content="noindex">
 <title>${esc(D.nombre)} · Propuesta ${esc(D.letra)}</title>

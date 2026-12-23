@@ -61,3 +61,10 @@ test('el sello nunca parte una palabra: la letra se achica si la palabra es larg
   assert.ok(escalaSello('Restaurante') < 1);
   assert.ok(escalaSello('Supercalifragilístico') >= 0.5);
 });
+
+test('el hashtag del pie solo sale si es corto', async () => {
+  const { hashtag } = await import('./antojo.js');
+  assert.equal(hashtag('Crush'), '#Crush');
+  assert.equal(hashtag("Burger's 66 Mérida"), '#Burgers66Mérida');
+  assert.equal(hashtag('La Coronela Hamburguesas'), '');
+});
