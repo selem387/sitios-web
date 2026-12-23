@@ -243,3 +243,10 @@ test('de un video se manda solo su audio; si no se puede separar, se manda su di
   const con = async (video) => { globalThis.fetch = async (u, o) => { if (!o.body) return new Response(video); mando = JSON.parse(o.body).messages[0].content[0].input_audio.data; return new Response(JSON.stringify({ choices: [{ message: { content: 'hola' } }] })); }; return (await transcribirAudio('https://x.mx/v.mp4', { espera: 1 })).texto; };
   try { assert.equal(await con('no es un video'), 'hola'); assert.equal(mando, 'https://x.mx/v.mp4'); if (hay) { await con(fs.readFileSync(f)); assert.match(mando, /^data:audio\/mpeg;base64,/); } } finally { globalThis.fetch = antes; Object.assign(config, era); console.error = log; fs.rmSync(f, { force: true }); }
 });
+
+test('al cambiar solo el video, quien lo escribe recibe el texto que se queda', async () => {
+  const van = []; const pedir = async (x) => { van.push(JSON.stringify(x)); return { publicaciones: [] }; };
+  await escribir(m, { cuantas: 1, pedir, nota: 'más corto', texto: 'Ven por tu favorita', comprueba: async (l) => ({ buenas: l, rechazos: [] }) }).catch(() => {});
+  assert.match(van[0], /SOLO CAMBIA EL VIDEO/); assert.match(van[0], /Ven por tu favorita/); van.length = 0;
+  await escribir(m, { cuantas: 1, pedir, comprueba: async (l) => ({ buenas: l, rechazos: [] }) }).catch(() => {}); assert.doesNotMatch(van[0], /SOLO CAMBIA/);
+});

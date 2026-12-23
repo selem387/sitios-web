@@ -147,7 +147,7 @@ export async function decidir(token, { dia, que, texto, nota } = {}, { q = db.q,
 }
 
 /** Se rehizo esa publicación: lo decidido sobre la anterior ya no vale. */
-export const olvidar = (token, dia, { q = db.q } = {}) => q('UPDATE calendarios SET decisiones = decisiones - $2, revision = revision - $2, actualizado=now() WHERE token=$1', [token, String(dia)]);
+export const olvidar = (token, dia, { texto = null, q = db.q } = {}) => q('UPDATE calendarios SET decisiones = (decisiones - $2) || $3::jsonb, revision = revision - $2, actualizado=now() WHERE token=$1', [token, String(dia), JSON.stringify(texto ? { [dia]: { texto } } : {})]);
 
 /** Anota lo que hizo el cliente. → { ok, pago? } */
 export async function anotar(token, ev, { q = db.q } = {}) {

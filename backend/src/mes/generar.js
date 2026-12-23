@@ -418,10 +418,10 @@ export async function preparar(id, { log = (t) => console.log(`[mes] ${t}`), dep
     }
     // Las que el equipo mandó rehacer llevan guion nuevo, con lo que dijo que estaba mal. Pueden llegar más mientras se hacen otras.
     const reescribe = async () => { for (const p of f.publicaciones.filter((x) => x.estado === 'reescribir')) {
-      const r = await (deps.escribir || escribir)(m, { cuantas: 1, previas: f.publicaciones.filter((x) => x !== p && x.escenas), nota: p.nota, log: L }), g = r.publicaciones[0];
-      if (g) { Object.assign(p, g, { estado: 'pendiente' }); p.formato ||= repartir([p], { fotos: m.fotos.length, desde: p.n + (p.version || 0) })[0]; }
+      const r = await (deps.escribir || escribir)(m, { cuantas: 1, previas: f.publicaciones.filter((x) => x !== p && x.escenas), nota: p.nota, ...(p.queda ? { texto: p.queda } : {}), log: L }), g = r.publicaciones[0];
+      if (g) { Object.assign(p, g, { estado: 'pendiente' }, p.queda ? { texto: p.queda } : {}); delete p.queda; p.formato ||= repartir([p], { fotos: m.fotos.length, desde: p.n + (p.version || 0) })[0]; }
       else if (!p.anterior) Object.assign(p, { estado: 'fallo', motivo: 'no salió un texto nuevo' });
-      else { const v = p.version; Object.assign(p, p.anterior, { version: v, estado: 'lista', aviso: NO_SALIO }); delete p.anterior; }
+      else { const v = p.version; Object.assign(p, p.anterior, { version: v, estado: 'lista', aviso: NO_SALIO }); delete p.anterior; delete p.queda; }
       await guardar(f);
     } };
     await reescribe();
@@ -531,7 +531,7 @@ export async function ponerAdelanto(f, n, m, { colores = [], L = () => {} } = {}
   } catch (e) { L(`adelanto del calendario: ${e.message}`); return null; }
 }
 
-/** "Modificar video" (el equipo, desde el calendario): se hace otro desde cero, con guion, texto y formato nuevos; el de ahora se queda hasta que esté. */
+/** "Modificar video" (el equipo, desde el calendario): se hace otro desde cero, con guion y formato nuevos; el de ahora se queda hasta que esté. El texto de la publicación no cambia, tampoco si ya lo corrigieron (23-dic-2026, Sebastián: tiene su propio botón). */
 const NO_SALIO = 'fíjate: no salió el video nuevo y quedó el de antes';
 export async function rehacer(cal, dia, nota = '') {
   const [, folio, mes] = /^prospecto:([a-z0-9]+):(\d{4}-\d\d)$/.exec(cal.referencia || '') || [];
@@ -541,12 +541,12 @@ export async function rehacer(cal, dia, nota = '') {
   if (!p) throw Object.assign(new Error('No encontré esa publicación.'), { status: 404 });
   if (cal.decisiones?.[dia]?.publicada_en) throw Object.assign(new Error('Esa publicación ya salió.'), { status: 409 });
   if (p.estado !== 'lista') return { mensaje: 'Su video ya se está regenerando.' };
-  const { anterior: _, ...antes } = p;
-  Object.assign(p, { anterior: antes, rehecha: true, estado: 'reescribir', nota: String(nota).trim().slice(0, 600), version: (p.version || 0) + 1, intentos: 0, sin: [p.formato].filter(Boolean), motivo: null, aviso: null });
+  const { anterior: _, ...antes } = p, corregido = cal.decisiones?.[dia]?.texto || null, queda = corregido || p.texto;
+  Object.assign(p, { anterior: antes, rehecha: true, queda, estado: 'reescribir', nota: String(nota).trim().slice(0, 600), version: (p.version || 0) + 1, intentos: 0, sin: [p.formato].filter(Boolean), motivo: null, aviso: null });
   // Las del negocio de prueba son copias sin guion: su formato se escoge cuando ya lo tienen.
   p.formato = p.escenas?.length ? repartir([p], { fotos: f.fotos?.length || 3, desde: p.n + p.version })[0] : null;
   await pdb.q(`UPDATE prospeccion.meses SET publicaciones=$2, estado='videos', intentos=0 WHERE id=$1`, [f.id, JSON.stringify(f.publicaciones)]);
   f.estado = 'videos';
-  await (await import('../calendario/index.js')).olvidar(cal.token, dia);
+  await (await import('../calendario/index.js')).olvidar(cal.token, dia, { texto: corregido });
   return { mensaje: 'El video se está regenerando.' };
 }
