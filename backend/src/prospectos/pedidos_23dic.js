@@ -220,3 +220,28 @@ export async function repetidasPorCentroUnaVez({ clave = 'coyote_centro_23dic', 
   } catch (err) { console.error('[pedidos-23dic] repetidas por centro', folio, err.message); }
   await pdb.q(`INSERT INTO prospeccion.config (clave, valor) VALUES ($1, $2) ON CONFLICT DO NOTHING`, [clave, new Date().toISOString()]);
 }
+
+/** Solo lee (23-dic-2026, Coyote Maya Bistró): cada foto del archivo con su excepción, si es nuestra en disco y sus
+ * huellas, para ver por qué los chilaquiles repetidos no se detectan. No cambia nada. */
+export async function fotosDeUnaVez({ clave = 'diag_vamgfr_ai_fotos_23dic', folio = 'vamgfr', letra = 'AI' } = {}) {
+  if (!pdb.activo()) return;
+  if ((await pdb.q(`SELECT 1 FROM prospeccion.config WHERE clave = $1`, [clave])).rows.length) return;
+  try {
+    const n = await pdb.porFolio(folio);
+    const { DIR_PROPUESTAS } = await import('../generador/propuestas_html.js');
+    const IR = await import('../generador/imagenes_repetidas.js');
+    const { rutaLocal } = await import('../imagenes.js');
+    const html = await fs.readFile(path.join(DIR_PROPUESTAS, n.token, `${letra}.html`), 'utf8');
+    const imgs = IR.imagenesEn(html);
+    L(`${folio} ${letra}: ${imgs.length} imágenes`);
+    for (const o of imgs) {
+      const k = IR.claveUrl(o.src);
+      const h = await IR.huellaDe(k).catch(() => null);
+      const c = await IR.huellaCentroDe(k).catch(() => null);
+      const sec = [...o.ancestros].reverse().find((a) => a.name === 'section');
+      const papa = o.ancestros[o.ancestros.length - 1];
+      L(`${folio} ${letra} · ${o.tipo} ${k.slice(-48)} · exenta=${IR.exenta(o, {}) || '-'} · disco=${rutaLocal(k) ? 'sí' : 'no'} · h=${typeof h === 'bigint' ? h.toString(16) : h} · c=${typeof c === 'bigint' ? c.toString(16) : c} · sección=${sec ? (sec.attrs.match(/id="([^"]+)"/) || [])[1] || (sec.attrs.match(/class="([^"]+)"/) || [])[1] || '?' : '-'} · padre=${papa ? `${papa.name}.${(papa.attrs.match(/class="([^"]+)"/) || [])[1] || ''}` : '-'} · attrs=${o.el.attrs.replace(/\s+/g, ' ').slice(0, 160)}`);
+    }
+  } catch (err) { console.error('[pedidos-23dic] fotos de', folio, letra, err.message); }
+  await pdb.q(`INSERT INTO prospeccion.config (clave, valor) VALUES ($1, $2) ON CONFLICT DO NOTHING`, [clave, new Date().toISOString()]);
+}
