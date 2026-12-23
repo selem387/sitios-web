@@ -77,7 +77,8 @@ export function revisar(p, m, { previas = [], ahora = new Date() } = {}) {
   if (!p.cta.titulo || p.cta.titulo.length > 38 || !p.cta.accion || p.cta.accion.length > 24 || !p.cta.voz) mal.push('el cierre necesita titulo (38 letras), accion (24) y voz');
   const texto = String(p.texto || '');
   if (texto.length < 90 || texto.length > 900) mal.push('el texto de la publicación debe tener de 90 a 900 letras');
-  const todo = textosDe(p).join('\n');
+  // "100% vegano" no es un número inventado ni una promoción cuando el negocio lo es (Crush, 23-dic-2026: rechazaba casi la mitad).
+  const todo = m.vegano ? textosDe(p).join('\n').replace(/\b(?:100|cien)\s*(?:%|por ciento)\s+(?=vegan|vegetarian|vegetal|a base de plantas|plant)/gi, '') : textosDe(p).join('\n');
   // De dónde sale: la cita tiene que estar en el material, palabra por palabra.
   const cita = norm(p.fuente?.cita);
   if (cita.length < 4 || !nm.includes(cita)) mal.push('fuente.cita no está escrita así en los datos del negocio');
@@ -130,7 +131,7 @@ REGLA DURA: solo puedes afirmar lo que está en los datos. No inventes ingredien
 - La voz cuenta; la pantalla resalta. No digas lo mismo en las dos.
 - 3 o 4 escenas casi siempre, cada una con una foto distinta.
 - cta: titulo (hasta 38 letras, invita según el tema), accion (hasta 24 letras: "Escríbenos", "Ven a probarla", "Pide la tuya"…) y voz (una frase corta). Varía el cierre.
-- Escribe como habla la gente de ahí, con frases concretas sobre la comida o el lugar. Evita las fórmulas de anuncio: "No es solo…, es…", "una experiencia", "cada mordida", "sin complicaciones". Una idea por publicación.
+- Escribe como habla la gente de ahí, con frases concretas sobre la comida o el lugar. Evita las fórmulas de anuncio: "No es solo…, es…", "una experiencia", "cada mordida", "sin complicaciones", "no es casualidad". Una idea por publicación.
 - texto: abre con una línea que haga seguir leyendo, luego 2 a 5 frases útiles con aire (saltos de línea), una invitación y de 2 a 5 hashtags. Como máximo dos emojis. Sin guiones largos.`;
 
 const COMUN = new Set('foto plato grande grandes pequeno pequena blanco blanca negro negra rojo roja verde verdes amarillo oscura oscuro clara sobre algo parece podria mesa fondo entre color'.split(' '));
@@ -230,7 +231,7 @@ export async function comprobar(ps, m, { pedir = pedirJSON, previas = [], ahora 
 }
 
 /** Pide `cuantas` publicaciones y se queda con las que pasan la revisión del código y la de los hechos. Dos tandas a la vez, con ángulos distintos. */
-export async function escribir(m, { cuantas = 30, previas = [], pedir = pedirJSON, ahora = new Date(), log = () => {}, nota = '', comprueba = comprobar } = {}) {
+export async function escribir(m, { cuantas = 30, previas = [], pedir = pedirJSON, ahora = new Date(), log = () => {}, nota = '', comprueba = comprobar, alGuardar = null } = {}) {
   const buenas = [], uso = new Map(), rechazos = [];
   const contar = (p) => p.escenas.forEach((e) => uso.set(String(e.foto), (uso.get(String(e.foto)) || 0) + 1));
   previas.forEach(contar);
@@ -253,6 +254,7 @@ export async function escribir(m, { cuantas = 30, previas = [], pedir = pedirJSO
       for (const t of c.rechazos) { rechazos.push(t); log(`no pasa ${t}`); }
       // El otro carril pudo haber guardado algo parecido mientras tanto.
       for (const p of c.buenas) if (buenas.length < cuantas && !revisar(p, m, { previas: [...previas, ...buenas], ahora }).length) { buenas.push(p); contar(p); }
+      if (alGuardar && c.buenas.length) await alGuardar([...buenas]);
       log(`guiones ${buenas.length}/${cuantas} (de ${l.length} pasaron ${pasan.length} la revisión y ${c.buenas.length} los hechos)`);
     }
   };

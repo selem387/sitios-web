@@ -380,7 +380,17 @@ export async function preparar(id, { log = (t) => console.log(`[mes] ${t}`), dep
         r = { publicaciones: [] };
         for (const p of aMano) { const mal = revisar(p, m, { previas: [...f.publicaciones, ...r.publicaciones] }); if (mal.length) L(`a mano no pasa "${p.tema}": ${mal.join('; ')}`); else r.publicaciones.push(p); }
         r.publicaciones = r.publicaciones.slice(0, total - f.publicaciones.length);
-      } else r = await (deps.escribir || escribir)(m, { cuantas: total - f.publicaciones.length, previas: f.publicaciones, log: L });
+      } else {
+        // Se va guardando: si el sitio se reinicia, sigue donde iba. Si no salieron todas, se piden otra vez las que faltan.
+        const antes = f.publicaciones; r = { publicaciones: [] };
+        for (let v = 0; v < 3 && antes.length + r.publicaciones.length < total; v++) {
+          const van = [...antes, ...r.publicaciones], x = await (deps.escribir || escribir)(m, { cuantas: total - van.length, previas: van, log: L,
+            alGuardar: async (l) => { f.publicaciones = [...van, ...l].map((p) => ({ estado: 'pendiente', ...p })); await guardar(f); } });
+          if (!x.publicaciones.length) break;
+          r.publicaciones.push(...x.publicaciones);
+        }
+        f.publicaciones = antes;
+      }
       const todas = ordenar([...f.publicaciones, ...r.publicaciones]);
       const formatos = repartir(todas, { fotos: m.fotos.length, desde: n.id % 24 });
       f.publicaciones = todas.map((p, i) => ({ estado: 'pendiente', ...p, n: i + 1, dia: i + 1, formato: p.formato || formatos[i] }));

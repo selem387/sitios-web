@@ -166,4 +166,5 @@ test('una publicación que sale tarde toma el día libre y no mueve a las demás
 test('negocio vegano: nada de carne si no dice que es vegetal', () => {
   const t = (texto) => revisar(p({ texto: `${texto} ${"El pan lo hacemos en casa todos juntos. ".repeat(3)}` }), { ...m, vegano: true }, { ahora: AHORA }).join(' | ');
   assert.match(t('Una hamburguesa de carne jugosa.'), /habla de carne/); assert.ok(!/habla de carne/.test(t('Una hamburguesa de carne vegetal.')));
+  assert.ok(!/número 100|promoción/.test(t('Tacos 100% veganos.'))); assert.match(t('Con 100% de descuento.'), /número 100.*promoción/);
 });
