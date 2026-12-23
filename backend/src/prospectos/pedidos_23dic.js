@@ -245,3 +245,55 @@ export async function fotosDeUnaVez({ clave = 'diag_vamgfr_ai_fotos_23dic', foli
   } catch (err) { console.error('[pedidos-23dic] fotos de', folio, letra, err.message); }
   await pdb.q(`INSERT INTO prospeccion.config (clave, valor) VALUES ($1, $2) ON CONFLICT DO NOTHING`, [clave, new Date().toISOString()]);
 }
+
+/** Quita una palabra que los datos del negocio no respaldan (23-dic-2026, Coyote Maya: "Comida yucateca auténtica" en
+ * Estrellas y Taberna; nada en sus datos dice "auténtica"). El título grande se vuelve a armar con el mismo acomodo de su
+ * plantilla; en el resto del texto solo se quita la palabra. No toca nada más ni le escribe a nadie. */
+export function sinPalabra(html, palabra = /auténtic[ao]s?/i) {
+  let s = String(html || '');
+  let cambios = 0;
+  const quitar = (t) => t.replace(new RegExp(`\\s+${palabra.source}(?=[\\s.,;:!?)]|$)`, 'giu'), '').replace(new RegExp(`^${palabra.source}\\s+`, 'iu'), '');
+  s = s.replace(/<h1\b([^>]*)>([\s\S]*?)<\/h1>/gi, (todo, attrs, dentro) => {
+    const texto = dentro.replace(/<br\s*\/?>/gi, ' ').replace(/<[^>]+>/g, '').replace(/\s+/g, ' ').trim();
+    if (!palabra.test(texto)) return todo;
+    cambios++;
+    const nuevo = quitar(texto);
+    if (/\beg-tit\b/.test(attrs)) {
+      const ps = nuevo.split(/\s+/).filter(Boolean);
+      const n = Math.min(3, ps.length);
+      const por = Math.ceil(ps.length / n);
+      const rs = [];
+      for (let k = 0; k < ps.length; k += por) rs.push(ps.slice(k, k + por).join(' '));
+      return `<h1${attrs}>${ps.length < 2 ? `<b>${nuevo}</b>` : rs.map((r, k) => (k === rs.length - 1 ? `<b>${r}</b>` : `<span class="eg-cont">${r}</span>`)).join('<br>')}</h1>`;
+    }
+    return `<h1${attrs}>${nuevo}</h1>`;
+  });
+  // Resto del texto visible, el título de la pestaña y las descripciones (sin tocar estilos ni scripts).
+  s = s.replace(/(<(script|style)\b[\s\S]*?<\/\2>)|>([^<]+)</g, (todo, bloque, _t, texto) => {
+    if (bloque) return todo;
+    if (!palabra.test(texto)) return todo;
+    cambios++;
+    return `>${quitar(texto)}<`;
+  });
+  s = s.replace(/(<meta\b[^>]*\bcontent=")([^"]*)(")/gi, (todo, a, c, b) => (palabra.test(c) ? (cambios++, `${a}${quitar(c)}${b}`) : todo));
+  return { html: s, cambios };
+}
+
+export async function sinAutenticaUnaVez({ clave = 'coyote_sin_autentica_23dic', folio = 'vamgfr' } = {}) {
+  if (!pdb.activo()) return;
+  if ((await pdb.q(`SELECT 1 FROM prospeccion.config WHERE clave = $1`, [clave])).rows.length) return;
+  try {
+    const n = await pdb.porFolio(folio);
+    const { DIR_PROPUESTAS } = await import('../generador/propuestas_html.js');
+    const { visibles } = await import('./rutas.js');
+    for (const o of visibles(n)) {
+      const archivo = path.join(DIR_PROPUESTAS, n.token, `${o.letra}.html`);
+      const html = await fs.readFile(archivo, 'utf8').catch(() => null);
+      if (!html) continue;
+      const r = sinPalabra(html);
+      if (r.cambios) await fs.writeFile(archivo, r.html, 'utf8');
+      L(`${folio} ${o.letra}: "auténtica" quitada en ${r.cambios} lugar(es)`);
+    }
+  } catch (err) { console.error('[pedidos-23dic] sin auténtica', folio, err.message); }
+  await pdb.q(`INSERT INTO prospeccion.config (clave, valor) VALUES ($1, $2) ON CONFLICT DO NOTHING`, [clave, new Date().toISOString()]);
+}
