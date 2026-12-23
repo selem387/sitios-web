@@ -49,10 +49,10 @@ test('lo que no pasa se vuelve a pedir y solo se quedan las buenas', async () =>
   assert.match(pedidos[1], /tema 1/, 'le dice cuáles ya están');
 });
 
-test('30 publicaciones: usa los 24 formatos antes de repetir y nunca dos seguidas iguales', () => {
+test('30 publicaciones: usa los 23 formatos en uso antes de repetir y nunca dos seguidas iguales', () => {
   const treinta = Array.from({ length: 30 }, () => ({ escenas: [{}, {}, {}, {}] }));
   const f = repartir(treinta, { fotos: 12, desde: 5 });
-  assert.equal(new Set(f.slice(0, 24)).size, 24);
+  assert.equal(new Set(f.slice(0, 23)).size, 23);
   for (let i = 1; i < 30; i++) assert.notEqual(f[i], f[i - 1]);
   const pocas = repartir(treinta.map(() => ({ escenas: [{}, {}] })), { fotos: 4 });
   assert.ok(pocas.every((c) => porClave.get(c).min <= 2), 'con pocas fotos no escoge montajes que piden más');
@@ -148,4 +148,17 @@ test('lo que quedó en duda en una foto no se queda en su nombre ni en su descri
   const f = sinDudas({ id: '238', nombre: 'pizza con huevo poché y jamón', que: 'pizza con salsa roja, hojas verdes, jamón, queso rallado y un huevo cocido entero en el centro', dudas: ['huevo poché: parece huevo cocido entero'] });
   assert.equal(f.nombre, ''); assert.doesNotMatch(f.que, /huevo/); assert.match(f.que, /jamón/);
   const b = { id: '1', nombre: 'terraza', que: 'mesas', dudas: [] }; assert.equal(sinDudas(b), b);
+});
+
+test('cada frase se queda con su foto, y ningún video sale con el estilo que pinta de morado', async () => {
+  const { armarPieza, repartir, FORMATOS } = await import('../src/mes/plantillas.js');
+  const m = { nombre: 'A', giro: 'hamburguesas', fotos: ['1', '2', '3'].map((id) => ({ id, url: `u${id}` })) };
+  const p = { escenas: ['1', '2', '3'].map((foto) => ({ foto, pantalla: 'x', voz: 'y' })), cta: { titulo: 't', accion: 'a', voz: 'v' } };
+  for (const c of ['album', 'mesa', 'tira', 'dinamico', 'carrusel']) assert.deepEqual(armarPieza(p, c, m).cuerpo.escenas.slice(0, 3).map((e) => [e.visual.media_url, e.visual.fotos]), [['u1', undefined], ['u2', undefined], ['u3', undefined]], c);
+  assert.equal(armarPieza(p, 'mosaico', m).cuerpo.escenas[1].visual.fotos.length, 3, 'el mosaico sí las junta');
+  const cien = repartir(Array.from({ length: 100 }, () => p)); assert.ok(!cien.includes('y2k')); assert.ok(FORMATOS.some((f) => f.clave === 'y2k'), 'los videos ya hechos se siguen entendiendo');
+});
+test('una publicación que sale tarde toma el día libre y no mueve a las demás', async () => {
+  const { ponerDiaLibre } = await import('../src/mes/generar.js');
+  assert.deepEqual(ponerDiaLibre([{ n: 1, dia: 1 }, { n: 2, dia: null }, { n: 3, dia: 2 }, { n: 4, dia: 3 }]).map((p) => p.dia), [1, 4, 2, 3]);
 });
