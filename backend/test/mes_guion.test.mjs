@@ -41,7 +41,7 @@ test('fotos reales y distintas, textos de su tamaño y sin repetir ángulo con t
 test('lo que no pasa se vuelve a pedir y solo se quedan las buenas', async () => {
   let k = 0; const pedidos = [];
   const pedir = async (o) => { pedidos.push(o.contenido); k++;
-    return { data: { publicaciones: [p({ tema: `tema ${k}`, escenas: [{ ...p().escenas[0], pantalla: `Gancho *${['uno', 'dos', 'tres', 'cuatro'][k - 1]}*` }, p().escenas[1]], texto: `Inicio ${['uno', 'dos', 'tres', 'cuatro'][k - 1]}. ${p().texto}` }), p({ fuente: { cita: 'inventada por la IA' } })] } }; };
+    return { data: { publicaciones: [p({ tema: `tema ${k}`, escenas: [{ ...p().escenas[0], pantalla: `Gancho *${['uno', 'dos', 'tres', 'cuatro'][k - 1]}*`, voz: `Voz ${'abcd'[k - 1]}` }, { ...p().escenas[1], voz: `Otra ${'abcd'[k - 1]}` }], texto: `Inicio ${['uno', 'dos', 'tres', 'cuatro'][k - 1]}. ${p().texto}` }), p({ fuente: { cita: 'inventada por la IA' } })] } }; };
   const x = await escribir(m, { cuantas: 3, pedir, ahora: AHORA, comprueba: async (ps) => ({ buenas: ps, rechazos: [] }) });
   assert.equal(x.publicaciones.length, 3);
   assert.equal(pedidos.length, 3);
@@ -175,7 +175,7 @@ test('lo que no se sabe qué es no se dice, ni se le pasa a quien escribe', () =
   assert.match(r({ texto: `${p().texto} Lleva algo blanco picado.` }), /si no se sabe qué es/); assert.ok(!/no se sabe qué es/.test(r({ texto: `${p().texto} Con algo rico en la mano.` })));
 });
 test('escribe el modelo que mejor redacta; si no contesta, sigue el de siempre', async () => {
-  const vistos = [], pedir = (falla) => async (o) => { vistos.push(o.model || 'de siempre'); if (falla && o.model) throw new Error('model: not found'); return { data: { publicaciones: [p()] }, usage: {} }; };
+  const vistos = [], pedir = (falla) => async (o) => { vistos.push(o.chat || 'de siempre'); if (falla && o.chat) throw new Error('model: not found'); return { data: { publicaciones: [p()] }, usage: {} }; };
   const x = await escribir(m, { cuantas: 1, pedir: pedir(false), comprueba: async (l) => ({ buenas: l, rechazos: [] }) }); assert.equal(x.publicaciones.length, 1); assert.notEqual(vistos[0], 'de siempre');
   vistos.length = 0; assert.equal((await escribir(m, { cuantas: 1, pedir: pedir(true), comprueba: async (l) => ({ buenas: l, rechazos: [] }) })).publicaciones.length, 1); assert.equal(vistos[1], 'de siempre');
 });
@@ -185,4 +185,21 @@ test('una invitación o una pregunta suelta no cuentan como dato inventado; una 
   const ve = async (frase) => (await inventos([p()], m, { pedir: async () => ({ data: { revision: [{ publicacion: 1, afirmaciones: [{ frase, respaldo: '', inventada: true }] }] } }) }))[0].length;
   for (const f of ['Ven a sentarte.', 'Ven a probarla.', '¿Ya probaste algo vegano?', 'Etiquétalo', 'Trae a los tuyos']) assert.equal(await ve(f), 0, f);
   for (const f of ['¿Sabías que reciben gatos?', '¿Tenemos estacionamiento gratis?', 'Ven a probar la salsa de habanero ahumado', 'Reciben a los felinos']) assert.equal(await ve(f), 1, f);
+});
+
+test('la pasarela: se pide el modelo por su nombre, y si contesta otro no se acepta; el gasto se anota con el que contestó', async () => {
+  const { pedirJSON } = await import('../src/entrevista/claude.js'), { config } = await import('../src/config.js'), antes = globalThis.fetch, clave = config.anthropicApiKey; config.anthropicApiKey = 'x';
+  const pone = (cuerpo, h = {}) => { globalThis.fetch = async (u, o) => { pone.url = u; pone.b = JSON.parse(o.body); return new Response(JSON.stringify(cuerpo), { headers: h }); }; };
+  try {
+    const chat = { choices: [{ message: { content: '```json\n{"publicaciones":[]}\n```' } }], usage: { prompt_tokens: 5, completion_tokens: 7 } };
+    pone(chat, { 'x-ia-modelo': 'qwen4-max' }); const r = await pedirJSON({ system: 's', contenido: 'c', chat: 'qwen4-max' });
+    assert.deepEqual([r.data, r.usage, r.model], [{ publicaciones: [] }, { input_tokens: 5, output_tokens: 7 }, 'qwen4-max']); assert.match(pone.url, /chat\/completions$/); assert.equal(pone.b.model, 'qwen4-max');
+    pone(chat, { 'x-ia-modelo': 'deepseek/deepseek-v4.1-flash' }); await assert.rejects(pedirJSON({ system: 's', contenido: 'c', chat: 'qwen4-max' }), /contestó deepseek/);
+    pone({ content: [{ type: 'tool_use', name: 'responder', input: { a: 1 } }], _gateway: { modelo: 'qwen-plus' } }); assert.equal((await pedirJSON({ system: 's', contenido: 'c' })).model, 'qwen-plus');
+  } finally { globalThis.fetch = antes; config.anthropicApiKey = clave; }
+});
+test('una escena no puede ser la descripción de su foto ni repetir la voz de otra publicación', () => {
+  const mm = { ...m, fotos: m.fotos.map((f, i) => (i ? f : { ...f, nombre: 'bowl', que: 'Lechuga, frijoles negros, trozos fritos, salsa verde y totopos dorados.' })) }, q = p(), con = (voz) => ({ ...q, escenas: [{ ...q.escenas[0], foto: mm.fotos[0].id, voz }, ...q.escenas.slice(1)] });
+  assert.match(revisar(con('Frijoles negros, trozos fritos, salsa verde y totopos.'), mm).join(), /solo describe la foto/); assert.doesNotMatch(revisar(con('¿Y si hoy la ensalada es la que se antoja?'), mm).join(), /describe la foto/);
+  assert.match(revisar(con('¿Y si hoy la ensalada es la que se antoja?'), mm, { previas: Array(2).fill(con('Hoy la ensalada sí se antoja, ¿y si pides?')) }).join(), /repite la de otras/);
 });

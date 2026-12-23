@@ -1,7 +1,9 @@
 // Cuánto gasta el mes de un negocio (23-dic-2026): lo que se le pide a la IA, las letras que dice la voz y los minutos que se
 // transcriben. Se guarda en meses.gasto. Hacer el video no se cobra aparte: corre en el servidor propio.
 // Dólares por millón de tokens [entrada, salida], al 10-dic-2026. Un modelo que no esté aquí se cuenta sin precio y se dice.
-const PRECIOS = [[/opus-5-[56]/, 4, 20], [/opus/, 5, 25], [/sonnet-4/, 3, 15], [/sonnet/, 2, 10], [/haiku-4/, 1, 5], [/haiku/, 0.1, 0.5]];
+// La pasarela de IAprop contesta con Qwen: qwen-plus y qwen4-max según la página de precios de Alibaba (Singapur, 23-dic-2026); los de
+// fotos y deepseek son aproximados.
+const PRECIOS = [[/qwen4-max/, 1.5, 4.5], [/qwen-plus/, 0.4, 1.2], [/qwen3-vl/, 0.2, 1.6], [/deepseek|gemini/, 0.25, 1.5], [/opus-5-[56]/, 4, 20], [/opus/, 5, 25], [/sonnet-4/, 3, 15], [/sonnet/, 2, 10], [/haiku-4/, 1, 5], [/haiku/, 0.1, 0.5]];
 /** Voz Chirp 3 HD: 30 dólares por millón de letras. Transcribir: 0.006 dólares por minuto. */
 const VOZ = 30 / 1e6, OIR = 0.006;
 
