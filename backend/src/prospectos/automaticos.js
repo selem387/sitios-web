@@ -27,7 +27,9 @@ import * as pdb from './db.js';
 // - resultados: cada lunes se leen los likes, comentarios, envíos y alcance de lo publicado y se ajusta qué le funciona a cada negocio y
 //   a su giro (mes/resultados.js, 23-dic-2026). Solo lee y calcula.
 // - resultados_pesan: lo aprendido influye en las ideas de las publicaciones que se escriban de ahí en adelante.
-export const NOMBRES = ['seguimiento', 'bienvenida', 'revision_telegram', 'carrusel', 'calentamiento', 'entrega', 'mes', 'planes', 'cobro_planes', 'publicar_mes', 'aviso9', 'fila_mes', 'estudio_giro', 'estudio_textos', 'ofertas', 'ofertas_dueno', 'resenas_100', 'tono_propio', 'ideas', 'tendencias_mes', 'resultados', 'resultados_pesan'];
+// - fechas_locales: hasta dos publicaciones de cada cliente hablan de una fecha de Mérida (mes/fechas_mes.js, 23-dic-2026). Hacer cada una
+//   cuesta lo mismo que rehacer un video. No le escribe a nadie.
+export const NOMBRES = ['seguimiento', 'bienvenida', 'revision_telegram', 'carrusel', 'calentamiento', 'entrega', 'mes', 'planes', 'cobro_planes', 'publicar_mes', 'aviso9', 'fila_mes', 'estudio_giro', 'estudio_textos', 'ofertas', 'ofertas_dueno', 'resenas_100', 'tono_propio', 'ideas', 'tendencias_mes', 'resultados', 'resultados_pesan', 'fechas_locales'];
 let cache = { en: 0, v: null };
 
 async function migrar(q) {
