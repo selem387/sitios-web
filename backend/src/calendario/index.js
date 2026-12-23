@@ -236,7 +236,7 @@ export function registerCalendarioRoutes(app, wrap, { q = db.q, mira = quienMira
     // El negocio no las ve hasta que la operadora las revisó (mes/revision.js).
     const R = await import('../mes/revision.js'), espera = Boolean(x?.m) && !R.visible(x.n, x.m);
     if ((adelanto || espera) && !equipo) return c.html(paginaAviso(...AVISO_ADELANTO));
-    const revisa = operador && espera && !adelanto ? { faltan: await R.porRevisar(cal) } : null;
+    const revisa = operador && espera && !adelanto ? { faltan: await R.porRevisar(cal), notas: await R.notas(cal) } : null;
     return c.html(paginaCalendario({ ...cal, publicaciones: conCambios(cal) }, PLANES, { equipo, adelanto, operador: operador && Boolean(x) && !adelanto, cliente: Boolean(x?.pagado), prueba: Boolean(x?.prueba) && !equipo, rec: await (await V()).enLiga(cal, x), revisa, espera }));
   }));
   app.post('/calendario/:token/evento', wrap(async (c) => {
