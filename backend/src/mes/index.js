@@ -3,6 +3,7 @@
 import * as pdb from '../prospectos/db.js';
 import { encargar, encargarPrimero, migrar, preparar, mesSiguiente, escritosDe, alistar, reabrirCorregidos, reabrirSiCambio, reabrirSinOir, haciendose, conservar, versionDe } from './generar.js';
 import { encendido } from '../prospectos/automaticos.js';
+import * as Lote from './lote.js';
 
 /** Los cinco que Sebastián ya aprobó (22-dic-2026: "Género las 5"). Mare Que Burger va primero. */
 export const PRIMEROS = ['rka7xa', 'yw5ubh', 'w9dja9', '76e6s9', 'zewrfc'];
@@ -30,7 +31,7 @@ export async function alAprobar(n) {
 // Crush (vegano, ya con sus seis propuestas revisadas): con él se mide cuánto tarda y cuánto cuesta un negocio antes de encenderla.
 export const MUESTRA = ['74gn7a'];
 const POR_REVISAR_CADA = 15 * 60000;
-export async function encargarPorRevisar({ prendido = encendido, muestra = MUESTRA } = {}) {
+export async function encargarPorRevisar({ prendido = encendido, muestra = MUESTRA, maximo = Infinity } = {}) {
   await migrar();
   const N = await import('../prospectos/negocios.js'), { visibles } = await import('../prospectos/rutas.js');
   await N.migrarNegocios();
@@ -38,6 +39,7 @@ export async function encargarPorRevisar({ prendido = encendido, muestra = MUEST
   if (!todos && !muestra.length) return out;
   const filas = (await pdb.q(`SELECT * FROM (${N.SQL_NEGOCIOS}) t WHERE NOT t.baja AND NOT t.prueba AND t.place_id NOT LIKE 'chat:%' AND t.mes_pub IS NULL ORDER BY t.primera_revision NULLS LAST, t.id`)).rows;
   for (const f of filas) {
+    if (out.length >= maximo) break;
     if (!(todos || muestra.includes(f.folio)) || N.etapaDe(f, visibles(f).length).e !== 'revisar') continue;
     await encargarPrimero(f, { porRevisar: true }); out.push(f.folio);
   }
@@ -50,7 +52,7 @@ export async function siguiente({ enEspera = EN_ESPERA, sinGuiones = false } = {
   await migrar();
   return (await pdb.q(`SELECT m.* FROM prospeccion.meses m JOIN prospeccion.negocios n ON n.id = m.negocio_id
     WHERE NOT n.baja AND n.folio <> ALL($2) AND m.id <> ALL($4) ${sinGuiones ? `AND ((m.estado='pendiente' AND (m.publicaciones='[]' OR (m.por_revisar AND m.revisado_en IS NULL AND m.guion_v < ${versionDe([])}))) OR m.estado='guiones') AND (m.error IS NULL OR m.error LIKE 'el material dio%')` : ''} AND m.intentos < $1 AND (NOT coalesce((to_jsonb(n)->>'prueba')::boolean, false) OR m.estado='videos' OR (m.estado='error' AND m.listo_en IS NOT NULL)) AND (m.estado IN ('pendiente','guiones') OR (m.estado='videos' AND (coalesce(m.error,'') !~ '^(publicador|fetch failed|falta PUBLICADOR)' OR m.latido < now() - interval '10 minutes')) OR (m.estado='error' AND m.latido < now() - interval '10 minutes'))
-    ORDER BY (m.estado='error'), (m.listo_en IS NOT NULL AND m.estado='videos') DESC, (n.folio = $3 AND m.estado='videos') DESC, m.por_revisar, (m.estado IN ('guiones','videos') AND m.error IS NULL) DESC, m.id LIMIT 1`, [TOPE_INTENTOS, [...enEspera, ...await sinEscribir()], PRIMEROS[0], haciendose()])).rows[0] || null;
+    ORDER BY (m.estado='error'), (m.listo_en IS NOT NULL AND m.estado='videos') DESC, (n.folio = $3 AND m.estado='videos') DESC, m.por_revisar, (m.estado IN ('guiones','videos') AND m.error IS NULL) DESC, m.id LIMIT 1`, [TOPE_INTENTOS, [...enEspera, ...await sinEscribir(), ...await Lote.frenados()], PRIMEROS[0], haciendose()])).rows[0] || null;
 }
 
 let corriendo = false;
@@ -115,13 +117,13 @@ export async function iniciar() {
   const vuelta = async () => {
     let espera = 3 * 60000;
     await rondaDelDia();
-    try { const r = await pasada(); if (r.estado === 'listo') espera = 5000; } catch (e) { console.error('[mes]', e.message); }
+    try { const r = await pasada(); if (r.estado === 'listo') espera = 5000; await Lote.decir(); } catch (e) { console.error('[mes]', e.message); }
     setTimeout(vuelta, espera).unref?.();
   };
   setTimeout(vuelta, 20000).unref?.();
   const adelanta = async () => { let espera = 2 * 60000; try { if ((await pasadaGuiones()).id) espera = 5000; } catch (e) { console.error('[mes] guiones', e.message); } setTimeout(adelanta, espera).unref?.(); };
   setTimeout(adelanta, 45000).unref?.();
-  const entran = () => encargarPorRevisar().catch((e) => console.error('[mes] por revisar', e.message));
+  const entran = () => Lote.soltarUnaVez({ encargar: encargarPorRevisar, muestra: MUESTRA }).then(() => encargarPorRevisar()).catch((e) => console.error('[mes] por revisar', e.message));
   setTimeout(entran, 30000).unref?.(); setInterval(entran, POR_REVISAR_CADA).unref?.();
   // El Telegram de las 9 a la operadora (prospectos/recorrido.js). Apagado con el interruptor 'aviso9'.
   setInterval(() => { import('../prospectos/recorrido.js').then((x) => x.avisar9()).catch((e) => console.error('[recorrido] 9 am', e.message)); }, 5 * 60000).unref?.();

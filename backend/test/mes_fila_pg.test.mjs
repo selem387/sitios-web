@@ -33,6 +33,17 @@ test('Fila por revisar', { skip: !PG && 'sin PRUEBAS_PG_URL' }, async (t) => {
     assert.deepEqual(await I.encargarPorRevisar({ prendido: si }), []);
     const [m] = await mes('aaa111'); assert.ok(m.flotante && m.por_revisar && !m.inicio);
   });
+  await t.test('los 29: entran una sola vez, sin encender el interruptor; pasado el tope no sigue ninguno', async () => {
+    const L = await import('../src/mes/lote.js'), A = await import('../src/prospectos/automaticos.js');
+    await q(`DELETE FROM prospeccion.meses WHERE negocio_id IN (SELECT id FROM prospeccion.negocios WHERE folio='aaa111')`);
+    assert.equal(await L.estado(), null); assert.deepEqual(await L.frenados(), []);
+    assert.deepEqual(await L.soltarUnaVez({ encargar: I.encargarPorRevisar, muestra: ['bbb222'] }), ['aaa111']);
+    assert.equal(await L.soltarUnaVez({ encargar: I.encargarPorRevisar, muestra: ['bbb222'] }), null); assert.equal(await A.encendido('fila_mes', { fresco: true }), false);
+    const [m] = await mes('aaa111'), otro = await I.siguiente({ enEspera: ['bbb222'] }); assert.equal(otro.id, m.id);
+    await q('UPDATE prospeccion.meses SET gasto=$2 WHERE id=$1', [m.id, JSON.stringify({ letras: 1e6 })]);
+    assert.deepEqual(await L.frenados(), ['aaa111']); assert.equal(await I.siguiente({ enEspera: ['bbb222'] }), null); assert.match(JSON.stringify(await L.decir()), /"listos":0,"de":1/);
+    await q(`UPDATE prospeccion.meses SET gasto='{}' WHERE id=$1`, [m.id]);
+  });
   await t.test('si cambian las reglas de los textos, el carril de guiones retoma al que aún no se revisa, y a nadie más', async () => {
     const [m] = await mes('aaa111'), con = JSON.stringify([{ n: 1, estado: 'pendiente' }]); await q(`UPDATE prospeccion.meses SET estado='listo' WHERE id<>$1`, [m.id]);
     const cual = async (v, rev = null) => { await q('UPDATE prospeccion.meses SET publicaciones=$2, guion_v=$3, revisado_en=$4 WHERE id=$1', [m.id, con, v, rev]); return (await I.siguiente({ sinGuiones: true, enEspera: [] }))?.id; };

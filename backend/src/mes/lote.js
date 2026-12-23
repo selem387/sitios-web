@@ -1,0 +1,55 @@
+// Los 29 que estaban por revisar (23-dic-2026, Sebastián: "Genera la de los 29", por unos 28 dólares). Entran una sola vez y con tope:
+// si lo gastado más lo que falta va a pasar de ahí, no empieza otro negocio y queda en el registro para avisarle. El interruptor
+// 'fila_mes' sigue apagado: los que lleguen después no entran hasta que él lo diga. Nada de aquí le escribe a nadie.
+import * as pdb from '../prospectos/db.js';
+import { usd } from './gasto.js';
+
+export const TOPE = 28, CUANTOS = 29, POR_NEGOCIO = 0.95;
+const CLAVE = 'fila_29';
+const total = (g) => { const u = usd(g); return u.ia + u.voz + u.oir; };
+
+/** filas: [{ folio, estado, listo, empezo, gasto }] → { gastado, promedio, frenados: [folios que no deben seguir], listos } */
+export function cuenta(filas, { tope = TOPE } = {}) {
+  const x = filas.map((f) => ({ ...f, usd: total(f.gasto) })), listos = x.filter((f) => f.listo), faltan = x.filter((f) => !f.listo);
+  const gastado = x.reduce((t, f) => t + f.usd, 0), promedio = listos.length ? listos.reduce((t, f) => t + f.usd, 0) / listos.length : POR_NEGOCIO;
+  let va = gastado + faltan.filter((f) => f.empezo).reduce((t, f) => t + Math.max(0, promedio - f.usd), 0);
+  const frenados = gastado >= tope ? faltan.map((f) => f.folio) : [];
+  if (!frenados.length) for (const f of faltan.filter((y) => !y.empezo)) { va += promedio; if (va > tope + 0.005) frenados.push(f.folio); }
+  return { gastado, promedio, frenados, listos: listos.length, de: x.length };
+}
+
+async function folios() {
+  const v = (await pdb.q('SELECT valor FROM prospeccion.config WHERE clave=$1', [CLAVE])).rows[0]?.valor;
+  return v ? JSON.parse(v) : null;
+}
+export async function estado() {
+  const l = await folios().catch(() => null);
+  if (!l) return null;
+  const filas = (await pdb.q(`SELECT n.folio, m.estado, m.listo_en IS NOT NULL AS listo, jsonb_array_length(m.publicaciones) > 0 AS empezo, m.gasto FROM prospeccion.meses m JOIN prospeccion.negocios n ON n.id=m.negocio_id WHERE n.folio = ANY($1) ORDER BY m.id`, [l])).rows;
+  return cuenta(filas);
+}
+/** Los que no deben empezar (o seguir) para no pasar del tope. */
+export const frenados = async () => (await estado())?.frenados || [];
+
+let dicho = '';
+/** Deja en el registro cómo va, cuando cambia. */
+export async function decir() {
+  const e = await estado();
+  if (!e) return null;
+  const t = `van ${e.listos} de ${e.de}, ${e.gastado.toFixed(2)} USD de ${TOPE}, ${e.promedio.toFixed(2)} por negocio${e.listos === e.de ? '; TERMINADA' : e.frenados.length ? `; FRENADA por el tope: ${e.frenados.join(', ')}` : ''}`;
+  if (t !== dicho) console.log(`[fila 29] ${dicho = t}`);
+  return e;
+}
+
+/** Los mete a la fila una sola vez. → folios que entraron, o null si ya estaba */
+export async function soltarUnaVez({ encargar, muestra = [] }) {
+  await pdb.q(`CREATE TABLE IF NOT EXISTS prospeccion.config (clave text PRIMARY KEY, valor text NOT NULL, actualizado timestamptz NOT NULL DEFAULT now())`);
+  if (await folios()) return null;
+  const ya = async () => (await pdb.q('SELECT n.folio FROM prospeccion.meses m JOIN prospeccion.negocios n ON n.id=m.negocio_id WHERE m.por_revisar AND NOT n.prueba AND n.folio <> ALL($1) ORDER BY m.id', [muestra])).rows.map((x) => x.folio);
+  // Si un reinicio lo cortó a la mitad, completa los que falten.
+  await encargar({ prendido: async () => true, muestra: [], maximo: CUANTOS - (await ya()).length });
+  const l = await ya();
+  await pdb.q('INSERT INTO prospeccion.config (clave, valor) VALUES ($1,$2) ON CONFLICT DO NOTHING', [CLAVE, JSON.stringify(l)]);
+  console.log(`[fila 29] entraron ${l.length}: ${l.join(', ')}`);
+  return l;
+}
