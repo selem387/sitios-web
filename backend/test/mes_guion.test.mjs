@@ -179,3 +179,10 @@ test('escribe el modelo que mejor redacta; si no contesta, sigue el de siempre',
   const x = await escribir(m, { cuantas: 1, pedir: pedir(false), comprueba: async (l) => ({ buenas: l, rechazos: [] }) }); assert.equal(x.publicaciones.length, 1); assert.notEqual(vistos[0], 'de siempre');
   vistos.length = 0; assert.equal((await escribir(m, { cuantas: 1, pedir: pedir(true), comprueba: async (l) => ({ buenas: l, rechazos: [] }) })).publicaciones.length, 1); assert.equal(vistos[1], 'de siempre');
 });
+
+test('una invitación o una pregunta suelta no cuentan como dato inventado; una pregunta que afirma sí', async () => {
+  const { inventos } = await import('../src/mes/guion.js');
+  const ve = async (frase) => (await inventos([p()], m, { pedir: async () => ({ data: { revision: [{ publicacion: 1, afirmaciones: [{ frase, respaldo: '', inventada: true }] }] } }) }))[0].length;
+  for (const f of ['Ven a sentarte.', 'Ven a probarla.', '¿Ya probaste algo vegano?', 'Etiquétalo', 'Trae a los tuyos']) assert.equal(await ve(f), 0, f);
+  for (const f of ['¿Sabías que reciben gatos?', '¿Tenemos estacionamiento gratis?', 'Ven a probar la salsa de habanero ahumado', 'Reciben a los felinos']) assert.equal(await ve(f), 1, f);
+});
