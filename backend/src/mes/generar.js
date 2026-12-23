@@ -389,9 +389,9 @@ const quitarVideo = (p, x) => { for (const k of ['video', 'imagen', 'oido', 'avi
 
 /**
  * Lleva un mes hasta el final. Se puede llamar las veces que haga falta. Con solo='guiones' llega hasta el adelanto del calendario y
- * deja los videos para después. → fila
+ * deja los videos para después. `frenar(gasto)` dice por qué parar, si ya gastó de más: lo hecho se queda guardado. → fila
  */
-export async function preparar(id, { log = (t) => console.log(`[mes] ${t}`), deps = {}, solo = null } = {}) {
+export async function preparar(id, { log = (t) => console.log(`[mes] ${t}`), deps = {}, solo = null, frenar = null } = {}) {
   if (enMarcha.has(id)) return null;
   enMarcha.add(id);
   try {
@@ -403,6 +403,7 @@ export async function preparar(id, { log = (t) => console.log(`[mes] ${t}`), dep
     f.gasto = { ...nuevoGasto(), ...f.gasto };
     const desde = Date.now(), antes = f.gasto.segundos; Object.defineProperty(f.gasto, 'segundos', { enumerable: true, get: () => antes + Math.round((Date.now() - desde) / 1000) });
     deps = conMedidor(deps, f.gasto);
+    const parar = () => frenar?.(f.gasto) || null, seguimos = () => { const x = parar(); if (x) throw new Error(x); };
     const edb = await import('../entrevista/db.js');
     const e = n.entrevista_id ? await edb.obtener(n.entrevista_id).catch(() => null) : null;
     // El negocio de prueba es una copia sin fotos propias: su material es el del original (con esto "Modificar video" también se puede probar).
@@ -458,7 +459,7 @@ export async function preparar(id, { log = (t) => console.log(`[mes] ${t}`), dep
         const redacta = (o) => (conIdeas ? deps.escribirIdeas(m, { ...o, plan: f.ideas, alPlan: async (x) => { f.ideas = x; await pdb.q('UPDATE prospeccion.meses SET ideas=$2 WHERE id=$1', [f.id, JSON.stringify(x)]); } }) : (deps.escribir || escribir)(m, o));
         for (let v = 0; v < 3 && antes.length + r.publicaciones.length < total; v++) {
           const van = [...antes, ...r.publicaciones], x = await redacta({ cuantas: total - van.length, previas: van, log: L, pesos: await conPesos(),
-            alGuardar: async (l) => { f.publicaciones = [...van, ...l].map((p) => ({ estado: 'pendiente', ...p })); await guardar(f); } });
+            alGuardar: async (l) => { f.publicaciones = [...van, ...l].map((p) => ({ estado: 'pendiente', ...p })); await guardar(f); seguimos(); } });
           if (!x.publicaciones.length) break;
           r.publicaciones.push(...x.publicaciones);
         }
@@ -532,7 +533,7 @@ export async function preparar(id, { log = (t) => console.log(`[mes] ${t}`), dep
       if (!cola.length) break;
       let caido = null;
       await Promise.all(Array.from({ length: A_LA_VEZ }, async (_, i) => {
-        for (let p; !caido && (p = tomarDe(cola, i === 0));) {
+        for (let p; !(caido ||= parar()) && (p = tomarDe(cola, i === 0));) {
           await hacerUna(n, f.mes, p, m, { colores, deps, aMano: escritas.has(huella(p)), revisada: f.flotante });
           L(`${p.n} ${p.formato}: ${p.estado}${p.motivo ? ` (${p.motivo})${p.ultimo ? ` ${p.ultimo}` : ''}` : ''}${p.aviso ? ` aviso: ${p.aviso}` : ''}${p.estado === 'lista' ? ` | ${p.duracion}s | voz: ${p.oido || '(sin oír)'} | ${p.video}` : ''}`);
           // El publicador caído o sin la ruta no es culpa de la publicación: no le gasta intentos y se sigue después.
