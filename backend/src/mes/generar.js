@@ -145,7 +145,8 @@ export function compararVoz(p, oido) {
   for (const x of dicho) quedan.set(x, (quedan.get(x) || 0) + 1);
   const estan = guion.filter((x) => { const n = quedan.get(x) || 0; if (n) quedan.set(x, n - 1); return n; }).length;
   const de = estan / Math.max(1, guion.length), sobran = dicho.length - estan;
-  return [...(de < 0.7 ? [`la voz dice ${Math.round(de * 100)}% de lo escrito`] : []), ...(sobran > Math.max(8, guion.length * 0.4) ? ['la voz dice cosas que no están en el guion'] : [])];
+  // En los montajes la voz la acorta video.timewins.ai para que quepa en las fotos: basta con que diga la mitad y no agregue nada.
+  return [...(de < (porClave.get(p.formato)?.tipo === 'plantilla' ? 0.5 : 0.7) ? [`la voz dice ${Math.round(de * 100)}% de lo escrito`] : []), ...(sobran > Math.max(8, guion.length * 0.4) ? ['la voz dice cosas que no están en el guion'] : [])];
 }
 /** Escucha el video y devuelve lo que dice, o null si no hay con qué transcribir. */
 const oir = async (url) => (await (await import('../entrevista/claude.js')).transcribirAudio(url))?.texto || null;
