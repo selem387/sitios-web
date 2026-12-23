@@ -38,3 +38,12 @@ test('redes sin comprobar o de otro negocio no aportan logo, biografía, fotos n
   const s = await materialDe({ ...n, redes_estado: 'listo', redes: { instagram: { bio: 'De jueves a martes (2PM a 10PM)' } } }, e);
   assert.deepEqual([s.horarios, s.fotos.length, s.logo], ['', 2, 'https://x.mx/l.png']);
 });
+
+test('vegano solo si lo es: con opciones vegetarianas, o si sus propias publicaciones hablan de carne, no', async () => {
+  const con = (brief, n = {}) => materialDe({ folio: 'x', nombre: 'El Lugar', entrevista_id: 1, ...n }, { obtener: async () => ({ id: 1, brief }), assetsDe: async () => [] }).then((m) => m.vegano);
+  assert.equal(await con({ oferta: { items: [{ nombre: 'Opciones vegetarianas' }] }, confianza: { testimonios: [{ texto: 'muchas opciones ovo-lactovegetarianas' }] } }), false);
+  const b = { oferta: { items: [{ nombre: 'Comida vegana' }] }, confianza: { testimonios: [{ texto: 'rica comida vegana' }] } };
+  assert.equal(await con(b), true); assert.equal(await con({}, { tipo: 'Restaurante vegano' }), true);
+  const redes = { facebook: { ultimas: [{ texto: 'Pozole rojo de cerdo este fin de semana.' }, { texto: 'Ceviche de la casa con filete de pescado fresco.' }] } };
+  assert.equal(await con(b, { redes_estado: 'listo', redes }), false);
+});
