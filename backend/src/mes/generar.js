@@ -17,7 +17,7 @@ import { letrasDe, medir, nuevoGasto, textoGasto } from './gasto.js';
 const correr = promisify(execFile);
 export const EXTERNO = 'intiviso-prospectos';
 /** Sube cuando cambian las reglas de los guiones: los meses que aún no tienen ningún video se vuelven a escribir. */
-export const GUION_V = 4;
+export const GUION_V = 5;
 export const POR_MES = 30, A_LA_VEZ = 3, INTENTOS = 3;
 const MERIDA_MS = 6 * 3600e3;
 

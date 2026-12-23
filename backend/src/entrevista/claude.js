@@ -30,7 +30,26 @@ export async function pedirJSON(opciones) {
   }
 }
 
-async function pedirJSONUnaVez({ system, contenido, schema, model = MODELO_ARI, max_tokens = 2000, timeoutMs = 120000 }) {
+/**
+ * Pide a un modelo por su nombre. La pasarela contesta con qwen-plus cualquier petición con formato de Claude, sin importar cuál se
+ * pida; con formato de chat sí respeta el nombre, y corta a los 150 segundos. Si contesta otro modelo (su respaldo), lanza.
+ */
+async function pedirPorChat({ system, contenido, schema, chat, max_tokens, timeoutMs }) {
+  const t0 = Date.now(), res = await fetch(`${config.anthropicBaseUrl}/v1/chat/completions`, {
+    method: 'POST', headers: { 'x-api-key': config.anthropicApiKey, authorization: `Bearer ${config.anthropicApiKey}`, 'content-type': 'application/json' }, signal: AbortSignal.timeout(timeoutMs),
+    body: JSON.stringify({ model: chat, max_tokens, enable_thinking: true, thinking_budget: 2500, messages: [
+      { role: 'system', content: `${system}\n\nResponde solo con un objeto JSON válido, sin texto antes ni después, con esta forma:\n${JSON.stringify(schema || { type: 'object' })}` }, { role: 'user', content: contenido }] }),
+  });
+  const json = await res.json(), fue = res.headers.get('x-ia-modelo') || json?.model || chat;
+  if (!res.ok) throw new Error(`${chat}: ${json?.error?.message || res.status}`);
+  if (!fue.startsWith(chat)) throw new Error(`${chat}: contestó ${fue}`);
+  const m = String(json.choices?.[0]?.message?.content || '').match(/\{[\s\S]*\}/), data = m && parsearReparando(m[0]);
+  if (!data) throw new Error('Claude no devolvió JSON');
+  return { data, usage: { input_tokens: json.usage?.prompt_tokens || 0, output_tokens: json.usage?.completion_tokens || 0 }, model: chat, duracion_ms: Date.now() - t0 };
+}
+
+async function pedirJSONUnaVez({ system, contenido, schema, model = MODELO_ARI, max_tokens = 2000, timeoutMs = 120000, chat = null }) {
+  if (chat) return pedirPorChat({ system, contenido, schema, chat, max_tokens, timeoutMs });
   const apiKey = config.anthropicApiKey;
   if (!apiKey) throw new Error('Falta ANTHROPIC_API_KEY');
   const content = typeof contenido === 'string' ? [{ type: 'text', text: contenido }] : contenido;
@@ -69,7 +88,8 @@ async function pedirJSONUnaVez({ system, contenido, schema, model = MODELO_ARI, 
     }
   }
   if (!data) throw new Error('Claude no devolvió JSON');
-  return { data, usage: json.usage || {}, model, duracion_ms: Date.now() - t0 };
+  // La pasarela dice qué modelo contestó de verdad.
+  return { data, usage: json.usage || {}, model: json._gateway?.modelo || model, duracion_ms: Date.now() - t0 };
 }
 
 // Describe una imagen (contenido, calidad, orientación) para `assets.descripcion_ia`.
