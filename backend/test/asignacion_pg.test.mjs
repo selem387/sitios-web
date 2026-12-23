@@ -101,8 +101,10 @@ test('Asignación: quien le da a "Editar propuestas" se queda con el negocio', {
   });
   await t.test('"Info del negocio": sus datos y sus propuestas para cualquier operador, sin asignarlo; la de otro da el cartel', async () => {
     await q(`UPDATE prospeccion.negocios SET asignado_a=NULL, maps_url='https://maps.example/cafe', direccion='Calle 60', ocultas='[2]', redes='{"instagram":{"usuario":"cafe.dos","seguidores":1200}}' WHERE folio='bbbb11'`);
+    await q(`INSERT INTO prospeccion.clics (negocio_id, tipo, creado) SELECT id, 'ver', '2026-12-22T09:04:18Z' FROM prospeccion.negocios WHERE folio='bbbb11'`);
     for (const k of ['ana', 'bea', 'general']) {
       const r = await ver(k, '/negocios/bbbb11/info'), h = await r.text();
+      assert.match(h, /<li>22 dic 2026, 3:04\s?a\.\s?m\.: se abrió su liga/, 'la hora de Mérida, no la técnica');
       assert.equal(r.status, 200, k); assert.match(h, /<title>Info del negocio · Café Dos<\/title>/); assert.match(h, /<b>Info del negocio<\/b>/);
       for (const x of ['https://maps.example/cafe', '@cafe.dos', 'Calle 60', 'Sus 5 propuestas', 'Actividad']) assert.ok(h.includes(x), x);
       assert.equal([...h.matchAll(/href="https:\/\/timewins\.site\/p\/bbbb11\/\d\?eq=1"/g)].length, 5, 'un botón por propuesta, y no cuentan como visita');

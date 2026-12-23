@@ -196,9 +196,10 @@ async function opcionHtml(n, i, base, { vista = false, equipo = false, desdeList
 
 /** Lo que ha hecho el negocio y lo que se le ha mandado, para su ficha. */
 async function actividadDe(n) {
-  const act = [];
-  for (const x of (await pdb.q(`SELECT tipo, opcion, creado, codigo FROM prospeccion.clics WHERE negocio_id=$1 ORDER BY id DESC LIMIT 20`, [n.id])).rows) act.push(`${x.creado.toLocaleString('es-MX', { timeZone: 'America/Merida' })}: ${x.tipo === 'elige' ? `le gustó la opción ${x.opcion} como está` : x.tipo === 'elige_cambios' ? `le gustó la opción ${x.opcion} con cambios` : x.tipo === 'no_gusta' ? `no le gustó la opción ${x.opcion}` : x.tipo === 'ver' ? (x.codigo ? 'abrió la liga que se le mandó' : 'se abrió su liga sin código') : x.tipo === 'ver_equipo' ? 'alguien del equipo abrió la liga que se le mandó' : x.tipo}`);
-  for (const x of (await pdb.q(`SELECT canal, paso, dominio, estado, creado FROM prospeccion.envios WHERE negocio_id=$1 ORDER BY id DESC LIMIT 20`, [n.id])).rows) act.push(`${x.creado.toLocaleString('es-MX', { timeZone: 'America/Merida' })}: ${x.canal} paso ${x.paso + 1} (${x.dominio || ''}) ${x.estado}`);
+  // La base entrega las fechas como texto: sin convertirlas salían como "2026-12-22T09:04:18.533Z".
+  const act = [], cuando = (f) => new Date(f).toLocaleString('es-MX', { timeZone: 'America/Merida', day: 'numeric', month: 'short', year: 'numeric', hour: 'numeric', minute: '2-digit', hour12: true });
+  for (const x of (await pdb.q(`SELECT tipo, opcion, creado, codigo FROM prospeccion.clics WHERE negocio_id=$1 ORDER BY id DESC LIMIT 20`, [n.id])).rows) act.push(`${cuando(x.creado)}: ${x.tipo === 'elige' ? `le gustó la opción ${x.opcion} como está` : x.tipo === 'elige_cambios' ? `le gustó la opción ${x.opcion} con cambios` : x.tipo === 'no_gusta' ? `no le gustó la opción ${x.opcion}` : x.tipo === 'ver' ? (x.codigo ? 'abrió la liga que se le mandó' : 'se abrió su liga sin código') : x.tipo === 'ver_equipo' ? 'alguien del equipo abrió la liga que se le mandó' : x.tipo}`);
+  for (const x of (await pdb.q(`SELECT canal, paso, dominio, estado, creado FROM prospeccion.envios WHERE negocio_id=$1 ORDER BY id DESC LIMIT 20`, [n.id])).rows) act.push(`${cuando(x.creado)}: ${x.canal} paso ${x.paso + 1} (${x.dominio || ''}) ${x.estado}`);
   return act;
 }
 
