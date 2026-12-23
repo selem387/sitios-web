@@ -5,6 +5,7 @@
 import { giroProbable } from '../generador/fotos_por_seccion.js';
 import { pedirJSON } from '../entrevista/claude.js';
 import { ANGULOS, escribir, listaDe, redactando, revisar, sinGuion, textoMaterial, textosDe } from './guion.js';
+import { pesoAngulo } from './aprender.js';
 import { AJUSTES, FINOS, TIPOS } from './ideas_ajustes.js';
 
 export const PROPONER = 60, MINIMO = 10;
@@ -19,7 +20,7 @@ const parecidas = (a, b) => (a.size && b.size ? comunes(a, b) / Math.min(a.size,
 export const tipoDe = (angulo) => Object.keys(TIPOS).find((t) => TIPOS[t].angulos.includes(angulo)) || 'producto';
 const DEL_ESTUDIO = 0.2;
 /** → { giro, puntos, cuotas, por_resena, angulos } ya con lo heredado. */
-export function ajustesDe(m, ajustes = AJUSTES) {
+export function ajustesDe(m, ajustes = AJUSTES, pesos = null) {
   const t = norm(`${m.giro} ${m.giro_clave || ''}`), fino = FINOS.find(([, re]) => re.test(t))?.[0];
   const giro = [fino, giroProbable({ giro_texto: m.giro, giro: m.giro_clave, nombre: m.nombre })].find((g) => g && ajustes[g]) || 'general';
   const capas = [];
@@ -27,7 +28,13 @@ export function ajustesDe(m, ajustes = AJUSTES) {
   const junta = (k) => Object.assign({}, ...capas.map((c) => c[k])), angulos = junta('angulos');
   // Lo que se ve funcionar en su giro (m.formulas, del estudio de la mejora 5) pesa más que lo que se supuso aquí.
   for (const a of new Set((m.formulas || []).flatMap((f) => f.angulos || []))) if (angulos[a]) angulos[a] = Math.min(1, angulos[a] + DEL_ESTUDIO);
-  return { giro, puntos: junta('puntos'), cuotas: junta('cuotas'), angulos, por_resena: capas.reduce((v, c) => c.por_resena ?? v, 2) };
+  const cuotas = junta('cuotas');
+  // Y lo que mejor le ha funcionado a él y a su giro (aprender.js, mejora 10): suben o bajan sus ángulos y cuántas van de cada tipo.
+  if (pesos) {
+    for (const a of Object.keys(angulos)) angulos[a] = Math.min(1, angulos[a] * pesoAngulo(pesos, a));
+    for (const t of Object.keys(cuotas)) { const l = TIPOS[t].angulos.map((a) => pesoAngulo(pesos, a)); cuotas[t] *= l.reduce((x, y) => x + y, 0) / l.length; }
+  }
+  return { giro, puntos: junta('puntos'), cuotas, angulos, por_resena: capas.reduce((v, c) => c.por_resena ?? v, 2) };
 }
 /** Las cuotas son de cada 30: para otra cantidad se reparten en proporción y suman exacto. */
 export function cuotasPara(cuotas, cuantas) {
@@ -266,7 +273,7 @@ function intercalar(l) {
  * mitad no se proponen otra vez). Con pocas publicaciones por escribir, o si no salen ideas suficientes, escribe como siempre.
  */
 export async function escribirConIdeas(m, { plan = null, alPlan = null, escribe = escribir, extra = '', ...o } = {}) {
-  const { cuantas = 30, previas = [], pedir = pedirJSON, ahora = new Date(), log = () => {} } = o, aj = ajustesDe(m);
+  const { cuantas = 30, previas = [], pedir = pedirJSON, ahora = new Date(), log = () => {}, pesos = null } = o, aj = ajustesDe(m, AJUSTES, pesos);
   if (!plan?.elegidas?.length && cuantas < MINIMO) return escribe(m, o);
   if (!plan?.elegidas?.length) {
     const ideas = await proponer(m, { cuantas: Math.max(PROPONER, cuantas * 2), previas, pedir, aj, ahora, log, extra }).catch((e) => { log(`ideas: ${e.message}`); return []; });
