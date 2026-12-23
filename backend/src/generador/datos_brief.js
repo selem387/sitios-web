@@ -23,6 +23,10 @@ const norm = (t) => String(t || '').toLowerCase().normalize('NFD').replace(/[̀-
 export const QUEJA = /\b(muy mal[oa]?|p[eé]sim[oa]s?|horrible|asco|terrible|decepci[oó]n|decepcionante|no (lo |la |los |las )?recomiendo|no regres[a-záéíóú]*|no vuelvo|no volver[eé]|mal servicio|mala atenci[oó]n|groser[oa]s?|lleg[oó] fr[ií][oa]|estaba fr[ií][oa]|me cobraron de m[aá]s|nunca lleg[oó])\b/i;
 export const esQueja = (t) => QUEJA.test(String(t || ''));
 
+/** Nombre que se escribe en la página: el corto de su marca si lo tiene (23-dic-2026, Sebastián: "Crush" en letras, no
+ * "Crush Restaurante Mérida"); si no, el registrado. El registrado no cambia. */
+export const nombreVisible = (brief = {}) => String(brief.negocio?.nombre_marca || brief.negocio?.nombre || '').trim();
+
 export function testimoniosValidos(brief = {}, mat = {}) {
   const enCapturas = (mat.resenas || []).map((x) => norm(x.resena?.texto)).filter(Boolean);
   const vistos = new Set();

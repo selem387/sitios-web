@@ -21,7 +21,7 @@ import { resolverMapa, esLegado, elegirLetras } from '../giros/index.js';
 import { esDireccionRef } from '../estilo_ref.js';
 import { logoLleno, JS_LOGO_UNICO, paginasGenerales, logoHTML, redes, urlsPorUbicacion, conOpcionP, conOpcionG, conOpcionH, conOpcionI, conOpcionJ, conOpcionK, conOpcionL, conOpcionM } from '../propuestas_general.js';
 import { completarMaterial } from '../validar_material.js';
-import { direccionTexto, testimoniosValidos } from '../datos_brief.js';
+import { direccionTexto, testimoniosValidos, nombreVisible } from '../datos_brief.js';
 import { direccionSinRepetir } from '../kit/datos_restaurante.js';
 import { indiceDeLetra, porLetra, OPCIONES, LETRAS as LETRAS_GENERALES } from '../opciones/registro.js';
 import { giro as GIRO_RESTAURANTE } from '../giros/restaurante.js';
@@ -316,7 +316,7 @@ export async function paginasRestaurante({ brief, mat, textos, fijo, solo, cps, 
     const b = base(cp.colores);
     const rot = (k) => altos.length ? altos[(i * 2 + k) % altos.length].img : (mat.hero?.url || '');
     const d = {
-      letra, layout, mapa, nombre: brief.negocio?.nombre || '', logo: mat.logo?.url || null, logoObj: mat.logo || null,
+      letra, layout, mapa, nombre: nombreVisible(brief), logo: mat.logo?.url || null, logoObj: mat.logo || null,
       pal: fijo?.paleta || (opG ? paletaGeneralRest(opG, b) : conBotonAcento(corregirPaleta(paleta(layout, b)).paleta, cp)), f: fijo?.fuentes || (opG?.par ? opG.par(pares, i) : null) || pares[i % pares.length], fuentesUrl: opG?.urlFuentes && !fijo?.fuentes ? opG.urlFuentes : urlFuentes([fijo?.fuentes || pares[i % pares.length]]),
       textos: { titular: v.titular, subtitulo: v.subtitulo, foto_url: v.foto_url || null, cta: v.cta || 'Pide por WhatsApp', destacados: textos.destacados, categorias: textos.categorias, visita: textos.visita },
       fotosSl: reales.length ? reales.slice(i % reales.length).concat(reales.slice(0, i % reales.length)) : [], diapos, brief,
