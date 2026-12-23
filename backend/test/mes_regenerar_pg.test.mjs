@@ -35,9 +35,13 @@ test('Rehacer los calendarios con las mejoras', { skip: !PG && 'sin PRUEBAS_PG_U
   await C.decidir((await cal('rest02')).token, { dia: 3, que: 'texto', texto: 'Un texto corregido a mano por la operadora, distinto.' }, { por: 'equipo' });
   await q(`UPDATE prospeccion.meses SET enviado_en=now() WHERE negocio_id=3`); await q(`UPDATE prospeccion.meses SET publicaciones=jsonb_set(publicaciones,'{0,rehecha}','true') WHERE negocio_id=4`); await q(`UPDATE prospeccion.meses SET revisado_en=now() WHERE negocio_id=5`);
 
-  await t.test('sin plan no pasa nada', async () => { assert.equal(await R.correrPlan({ plan: null }), null); assert.equal(await R.estadoTanda(), null); });
+  // La fila de los 29 está detenida: rehacer no la suelta, y solo avanzan los que se están rehaciendo. El 6 tenía sus textos escritos sin videos.
+  const L = await import('../src/mes/lote.js'); await L.detenerUnaVez();
+  await q(`UPDATE prospeccion.meses SET listo_en=NULL, estado='videos', publicaciones=(SELECT jsonb_agg(p - 'video' || '{"estado":"pendiente"}'::jsonb) FROM jsonb_array_elements(publicaciones) p) WHERE negocio_id=6`);
+
+  await t.test('sin plan no pasa nada', async () => { assert.equal(await M.siguiente(), null, 'la fila detenida no sigue'); assert.equal(await R.correrPlan({ plan: null }), null); assert.equal(await R.estadoTanda(), null); });
   await t.test('primero uno: guarda lo anterior con su calendario, lo hace de nuevo y dice con qué', async () => {
-    const plan = { paso: 'prueba', encender: ['tendencias_mes'], folios: ['rest01'] };
+    const plan = { paso: 'prueba', encender: ['tendencias_mes'], folios: ['rest02', 'rest01', 'rest06'], cuantos: 1 };
     assert.deepEqual((await R.correrPlan({ plan, escritos, log })).entran, ['rest01']); assert.equal(await R.correrPlan({ plan, escritos, log }), null, 'un reinicio no lo repite');
     assert.equal((await A.interruptores({ fresco: true })).tendencias_mes, true);
     const g = (await q('SELECT * FROM prospeccion.meses_respaldo')).rows; assert.equal(g.length, 1); assert.deepEqual(g[0].fila.publicaciones, antes.publicaciones); assert.equal(g[0].calendario.token, antes.calendario); assert.equal(g[0].calendario.publicaciones.length, 30);
@@ -48,7 +52,7 @@ test('Rehacer los calendarios con las mejoras', { skip: !PG && 'sin PRUEBAS_PG_U
   });
   await t.test('luego todos los que se puede; los demás se quedan y dice por qué', async () => {
     const r = await R.correrPlan({ plan: { paso: 'todos' }, escritos, log }), no = Object.fromEntries(r.quedan.map((x) => [x.folio, x.no.join(' ')]));
-    assert.deepEqual(r.entran, ['rest06']);
+    assert.deepEqual(r.entran, ['rest06']); assert.ok(await L.detenida(), 'la fila sigue detenida'); assert.deepEqual((await fila('rest06')).publicaciones, [], 'sus textos viejos no se usan: se escriben otra vez antes de los videos');
     assert.match(no.rest02, /corregidos a mano/); assert.match(no.rest03, /envió/); assert.match(no.rest04, /mandó cambiar/); assert.match(no.rest05, /aprobó las 30/); assert.match(no.rest07, /a mano/);
     for (const x of ['rest02', 'rest03', 'rest04', 'rest05', 'rest07']) { const f = await fila(x); assert.equal(f.estado, 'listo'); assert.equal(f.publicaciones.length, 30); }
     assert.equal((await q(`SELECT count(*)::int n FROM prospeccion.meses_respaldo WHERE folio='rest01'`)).rows[0].n, 1, 'el ya hecho no se hace dos veces');

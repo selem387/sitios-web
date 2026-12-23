@@ -84,15 +84,16 @@ export async function rehacerMes(folio, { motivo = 'con las mejoras', escritos =
 /* ---------------- La tanda ---------------- */
 /**
  * Lo que se manda hacer al subir. Una orden nueva es otro `paso`; la misma no corre dos veces. null = nada.
- * { paso, encender: ['ideas', …], folios: ['43khae'] | null (todos los que se pueda) }
+ * { paso, encender: ['ideas', …], folios: ['43khae'] | null (todos los que se pueda), cuantos: 1 (los primeros que se pueda de esa lista) }
  */
-export const PLAN = null;
+// 23-dic-2026: primero uno, de punta a punta con la IA real, para medir su costo y leer sus 30 textos. Márago; si alguien ya lo tocó, el que sigue.
+export const PLAN = { paso: 'prueba-1', encender: ['tono_propio', 'ideas', 'tendencias_mes'], folios: ['43khae', 'g49mj2', '6yg3pc'], cuantos: 1 };
 export async function correrPlan({ plan = PLAN, escritos = null, log = console.log } = {}) {
   if (!plan) return null;
   await migrarRegenerar();
   if ((await leerTanda())?.pasos.includes(plan.paso)) return null;
   for (const k of plan.encender || []) { await cambiar(k, true); log(`[rehacer] encendido: ${k}`); }
-  return ordenar({ paso: plan.paso, folios: plan.folios ?? null, escritos, log });
+  return ordenar({ paso: plan.paso, folios: plan.folios ?? null, cuantos: plan.cuantos, escritos, log });
 }
 
 async function leerTanda() { const v = (await pdb.q('SELECT valor FROM prospeccion.config WHERE clave=$1', [CLAVE])).rows[0]?.valor; return v ? JSON.parse(v) : null; }
@@ -102,12 +103,14 @@ const ponerTanda = (t) => pdb.q('INSERT INTO prospeccion.config (clave, valor) V
  * Mete a la tanda los folios que se pueda (o todos). `paso` es el nombre de esta orden: la misma no corre dos veces, aunque el servidor
  * se reinicie. → { entran, quedan: [{ folio, nombre, no }] } o null si ya había corrido
  */
-export async function ordenar({ paso, folios = null, escritos = null, log = console.log } = {}) {
+export async function ordenar({ paso, folios = null, cuantos = Infinity, escritos = null, log = console.log } = {}) {
   await migrarRegenerar();
   const t = (await leerTanda()) || { pasos: [], folios: [] };
   if (t.pasos.includes(paso)) return null;
   const todos = await revisarTodos({ escritos }), van = todos.filter((x) => !t.folios.includes(x.folio) && (!folios || folios.includes(x.folio))), entran = [], quedan = [];
+  if (folios) van.sort((a, b) => folios.indexOf(a.folio) - folios.indexOf(b.folio));
   for (const x of van) {
+    if (entran.length >= cuantos) break;
     const r = x.no.length ? { no: x.no } : await rehacerMes(x.folio, { motivo: paso, escritos });
     if (r.ok) { entran.push(x.folio); await ponerTanda({ ...t, folios: [...t.folios, ...entran] }); } else quedan.push({ folio: x.folio, nombre: x.nombre, no: r.no });
   }
