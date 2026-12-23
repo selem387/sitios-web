@@ -29,7 +29,7 @@ export const ANGULOS = {
   pregunta_frecuente: 'responde una duda de sus clientes', guia: 'guía para quien va por primera vez', lista: 'tres razones o tres cosas', etiqueta: 'etiqueta a alguien', detalle: 'un detalle de una foto que casi nadie nota',
   promocion: 'una promoción que el negocio publicó y sigue vigente', evento: 'un evento que el negocio publicó y sigue vigente', servicio: 'para llevar, a domicilio, reservar (solo si está en los datos)', reto: 'reto o juego para la gente',
 };
-const norm = (s) => String(s || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/[^a-z0-9ñ]+/g, ' ').trim();
+export const norm = (s) => String(s || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/[^a-z0-9ñ]+/g, ' ').trim();
 
 /** "22:00" también se escribe "10 de la noche": sin esto, cerca de 30 textos se rechazaron el 23-dic-2026 porque "el número 10 no está en los datos". */
 export function horasDichas(horarios) {
@@ -86,6 +86,17 @@ const DEL_NEGOCIO = /\d|\b(aqu[ií]|nuestr[oa]s?|nosotros|nos|tenemos|hacemos|se
 export const cosaDeLaGente = (a) => a?.de === 'gente' && DE_GENTE.test(a.frase) && !DEL_NEGOCIO.test(a.frase);
 export const fotoClara = (f) => ({ ...f, nombre: VAGO.test(f.nombre) ? '' : f.nombre, que: sinVago(f.que) });
 
+/** Con muchas reseñas, ninguna respalda más de dos publicaciones del mes (Márago, 23-dic-2026: 8 de 30 salían de las mismas 3). */
+export const POR_RESENA = 2;
+const deCual = (cita, m) => { const c = norm(cita); return c.length < 4 ? -1 : m.resenas.findIndex((r) => norm(r.texto).includes(c)); };
+/** Lo que se sacó de leer sus reseñas (resenas.js): por dónde empezar, qué dudas resolver y cuáles ya se citaron bastante. */
+export function guiaResenas(m, ya = []) {
+  const van = m.resenas.map((_, i) => ya.filter((p) => deCual(p.fuente?.cita, m) === i).length), gastadas = m.resenas.some((r) => r.leida) ? m.resenas.filter((_, i) => van[i] >= POR_RESENA) : [];
+  return [m.elogios?.length && `LO QUE MÁS ELOGIAN SUS CLIENTES, de más a menos (empieza por ahí; lo que afirmes tiene que estar en los datos)\n${m.elogios.map((x) => `- ${x}`).join('\n')}`,
+    m.dudas?.length && `DUDAS QUE FRENAN A LA GENTE (haz al menos una publicación que resuelva cada una, contestando solo con la respuesta de al lado; nunca digas que alguien se quejó)\n${m.dudas.map((x) => `- ${x.duda} Respuesta en los datos: "${x.respuesta}"`).join('\n')}`,
+    gastadas.length && `RESEÑAS QUE YA NO PUEDES CITAR (ya salieron en ${POR_RESENA})\n${gastadas.map((r) => `- ${r.nombre || 'cliente'}: ${r.texto.slice(0, 50)}`).join('\n')}`].filter(Boolean).map((x) => `${x}\n\n`).join('');
+}
+
 /** Todo el texto que la gente ve u oye. */
 export const textosDe = (p) => [p.texto, ...p.escenas.flatMap((e) => [e.pantalla, e.voz]), p.cta.titulo, p.cta.accion, p.cta.voz].map((x) => String(x || ''));
 
@@ -110,7 +121,10 @@ export function revisar(p, m, { previas = [], ahora = new Date() } = {}) {
   // De dónde sale: la cita tiene que estar en el material, palabra por palabra.
   const cita = norm(p.fuente?.cita);
   if (cita.length < 4 || !nm.includes(cita)) mal.push('fuente.cita no está escrita así en los datos del negocio');
-  const nums = new Set(DIGITOS(mat).flatMap((x) => [x, String(Number(x)), ...x.split(/[.:]/)]));
+  // Que un cliente lo haya escrito una vez ("llevo 10 años yendo", "todo recién hecho") no deja que el negocio lo prometa: de las
+  // reseñas leídas solo cuenta lo que esta publicación cita.
+  const propio = m.resenas.some((x) => x.leida) ? `${textoMaterial({ ...m, resenas: m.resenas.filter((x) => !x.leida) })}\n${p.fuente?.cita || ''}` : mat;
+  const nums = new Set(DIGITOS(propio).flatMap((x) => [x, String(Number(x)), ...x.split(/[.:]/)]));
   for (const n of DIGITOS(todo)) if (!nums.has(n) && !(Number(n) <= 4 && /^\d$/.test(n))) mal.push(`el número ${n} no está en los datos`);
   if (/\$/.test(todo)) mal.push('no pongas precios');
   if (p.angulo === 'promocion' || p.angulo === 'evento') {
@@ -124,7 +138,7 @@ export function revisar(p, m, { previas = [], ahora = new Date() } = {}) {
   if (/[—–]/.test(todo)) mal.push('no uses guiones largos');
   if (m.vegano && textosDe(p).some(hablaDeCarne)) mal.push('habla de carne y el negocio es vegano');
   if (!m.horarios && HORARIO.test(todo)) mal.push('no menciones días ni horas de apertura: sus datos no coinciden');
-  for (const x of PROMESAS) { const h = x.exec(todo); if (h && !x.test(mat)) mal.push(`promete algo que el negocio no dice ("${h[0]}")`); }
+  for (const x of PROMESAS) { const h = x.exec(todo); if (h && !x.test(propio)) mal.push(`promete algo que el negocio no dice ("${h[0]}")`); }
   if (/\bfotos? \d/i.test(todo)) mal.push('menciona la foto; quien lo ve no sabe de números de foto');
   if (VAGO.test(todo)) mal.push(`dice "${VAGO.exec(todo)[0]}…": si no se sabe qué es, no se menciona`);
   // Leer en voz alta lo que se ve en la foto no es una publicación, y la misma frase en varias tampoco.
@@ -139,6 +153,8 @@ export function revisar(p, m, { previas = [], ahora = new Date() } = {}) {
   const abre = norm(texto).split(' ').slice(0, 2).join(' ');
   if (previas.filter((x) => norm(x.texto).split(' ').slice(0, 2).join(' ') === abre).length >= 2) mal.push(`ya hay dos que empiezan con "${abre}"`);
   if (p.angulo === 'resena' && !m.resenas.some((r) => norm(r.texto).includes(cita))) mal.push('la cita no es de una reseña');
+  const cual = m.resenas.some((x) => x.leida) ? deCual(p.fuente?.cita, m) : -1;
+  if (cual >= 0 && previas.filter((x) => deCual(x.fuente?.cita, m) === cual).length >= POR_RESENA) mal.push(`ya hay ${POR_RESENA} que salen de la reseña de ${m.resenas[cual].nombre || 'ese cliente'}; usa otra`);
   // Dos publicaciones con la misma frase de Veronika en el mismo mes (Crush, 23-dic-2026).
   if (p.angulo === 'resena' && previas.some((x) => { const c = norm(x.fuente?.cita); return x.angulo === 'resena' && c && (c.includes(cita) || cita.includes(c)); })) mal.push('ya hay otra con esa misma frase de la reseña');
   const g = norm(p.escenas[0]?.pantalla), t0 = norm(texto).slice(0, 45);
@@ -313,7 +329,7 @@ export async function escribir(m, { cuantas = 30, previas = [], pedir = pedirJSO
       const n = Math.min(4, cuantas - buenas.length), ya = [...previas, ...buenas], antes = rechazos.length, salen = [];
       const porAngulo = angulos.map((a) => `${a} (${ya.filter((p) => p.angulo === a).length}): ${ANGULOS[a]}`).join('\n');
       const contenido = `DATOS DEL NEGOCIO\n${mat}${m.horarios ? '' : '\nHorario: sus datos no coinciden, NO menciones días ni horas de apertura.'}\n\nFOTOS (prefiere las menos usadas, sobre todo en la primera escena)\n${fotosTexto(m, uso)}\n\n${toca ? '' : `ÁNGULOS (entre paréntesis, cuántas llevamos; prefiere los que llevan menos y que los datos respalden)\n${porAngulo}\n\n`}`
-        + `YA ESCRITAS (no las repitas)\n${ya.map((p) => `- ${p.angulo} | ${p.tema} | ${p.escenas[0].pantalla} | ${p.texto.slice(0, 40)}`).join('\n') || 'ninguna'}\n\n${toca ? '' : tocaFavorita(m.tono, ya, previas.length + cuantas)}${nota ? `QUÉ ESTABA MAL EN LA ANTERIOR (lo dijo el equipo; corrígelo sin inventar datos)\n${nota}\n\n` : ''}${texto ? `SOLO CAMBIA EL VIDEO. El texto de esta publicación se queda como está; las escenas, la voz y el cierre hablan de lo mismo que él, sin contradecirlo, con otras fotos u otro arranque\n${texto}\n\n` : ''}${rechazos.length ? `ERRORES DE LA TANDA ANTERIOR, no los repitas\n${rechazos.slice(-8).join('\n')}\n\n` : ''}${toca ? ideas.encargo(toca) : `Escribe ${n} publicaciones nuevas.`}`;
+        + `${toca ? '' : guiaResenas(m, ya)}YA ESCRITAS (no las repitas)\n${ya.map((p) => `- ${p.angulo} | ${p.tema} | ${p.escenas[0].pantalla} | ${p.texto.slice(0, 40)}`).join('\n') || 'ninguna'}\n\n${toca ? '' : tocaFavorita(m.tono, ya, previas.length + cuantas)}${nota ? `QUÉ ESTABA MAL EN LA ANTERIOR (lo dijo el equipo; corrígelo sin inventar datos)\n${nota}\n\n` : ''}${texto ? `SOLO CAMBIA EL VIDEO. El texto de esta publicación se queda como está; las escenas, la voz y el cierre hablan de lo mismo que él, sin contradecirlo, con otras fotos u otro arranque\n${texto}\n\n` : ''}${rechazos.length ? `ERRORES DE LA TANDA ANTERIOR, no los repitas\n${rechazos.slice(-8).join('\n')}\n\n` : ''}${toca ? ideas.encargo(toca) : `Escribe ${n} publicaciones nuevas.`}`;
       const l = await pedirLista(redactando(pedir, log), 'publicaciones', { system: sistemaDe(m), contenido, schema: toca ? ideas.esquema(esquemaDe(m)) : esquemaDe(m), max_tokens: 9000, timeoutMs: 240000 });
       const pasan = [];
       for (const x of l.slice(0, 8)) {
