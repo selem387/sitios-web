@@ -4,7 +4,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { ANGULOS, escribir, textosDe } from '../src/mes/guion.js';
 import { AJUSTES, TIPOS } from '../src/mes/ideas_ajustes.js';
-import { ajustesDe, calificar, cuotasPara, elegir, escribirConIdeas, fotosDe, noSirve, proponer, resenasEn, tipoDe } from '../src/mes/ideas.js';
+import { ajustesDe, calificar, cuotasPara, elegir, escribirConIdeas, fotosDe, noSirve, proponer, resenasEn, serviciosDe, tipoDe } from '../src/mes/ideas.js';
 
 const PLATILLOS = ['Molletes', 'Chilaquiles', 'Waffles', 'Bagel', 'Granola', 'Quiche', 'Panini', 'Crepas', 'Churros', 'Brownie', 'Cheesecake', 'Matcha', 'Capuchino', 'Espresso', 'Limonada', 'Ensalada', 'Lasagna', 'Focaccia', 'Galletas', 'Muffin'];
 const m = { nombre: 'Nube Azul', giro: 'Cafetería', giro_clave: 'restaurante', bio: '', diferenciador: '', historia: 'Abrimos con la receta de la tía Meche', calificacion: 4.6, total_resenas: 830, redes: {}, contacto: '', logo: null,
@@ -87,6 +87,15 @@ test('lo que ya está escrito cuenta para las cuotas y para no repetirse', () =>
   const { elegidas } = elegir(banco.map((x, i) => ({ n: i + 1, ...x })), m, { cuantas: 22, previas });
   assert.equal(elegidas.length, 22); assert.ok(cuentaTipos(elegidas).producto <= 5, JSON.stringify(cuentaTipos(elegidas)));
   assert.ok(!elegidas.some((x) => x.tipo === 'producto' && PLATILLOS.slice(0, 8).includes(x.tema)), 'no repite los platillos que ya salieron');
+});
+test('el mismo servicio con otras palabras no pasa de dos publicaciones (Márago, 23-dic-2026: tres eran "para llevar")', async () => {
+  const lleva = [['producto', 'Café para llevar'], ['ocasion', 'Café en el auto'], ['producto', 'Pedacito para llevar'], ['para_quien', 'El que va de paso']].map(([angulo, tema]) => idea({ angulo, tema, concreto: tema, idea: `${tema} y sigues tu día`, cita: 'Sí, preparamos pedidos para llevar', fotos: ['11'] }));
+  assert.deepEqual(serviciosDe({ tema: 'Omelette', concreto: 'omelette', idea: 'también para llevar' }), [], 'mencionarlo de paso no cuenta');
+  const todasLas = [...lleva, ...banco].map((x, i) => ({ n: i + 1, ...x })), { elegidas } = elegir(todasLas, m, { cuantas: 30 });
+  for (const k of [0, 1, 2, 3, 4]) assert.ok(elegidas.filter((x) => serviciosDe(x).includes(k)).length <= 2, `servicio ${k}`);
+  assert.equal(elegidas.length, 30); assert.equal(elegidas.filter((x) => serviciosDe(x).includes(0)).length, 2);
+  const ya = lleva.slice(0, 2).map((x) => ({ angulo: x.angulo, tema: x.tema, fuente: { cita: x.cita }, escenas: [{ foto: '11', pantalla: 'x', voz: 'x' }], cta: {}, texto: 'x' }));
+  assert.ok(!elegir(todasLas, m, { cuantas: 28, previas: ya }).elegidas.some((x) => serviciosDe(x).includes(0)), 'las ya escritas cuentan');
 });
 test('con pocas ideas las usa todas las que no se repiten, sin fallar', () => {
   assert.equal(elegir([], m).elegidas.length, 0);

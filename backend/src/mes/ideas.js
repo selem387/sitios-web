@@ -112,6 +112,14 @@ const HERMANOS = [['comparacion', 'pregunta', 'reto'], ['producto', 'antojo', 'd
 const hermanos = (a, b) => a === b || HERMANOS.some((h) => h.includes(a) && h.includes(b));
 /** revisar() no deja dos publicaciones de reseña con la misma frase. */
 const mismaFrase = (a, b) => { const [x, y] = [norm(a.cita), norm(b.cita)]; return a.angulo === 'resena' && b.angulo === 'resena' && Boolean(x && y) && (x.includes(y) || y.includes(x)); };
+/**
+ * El mismo servicio contado con otras palabras: en Márago salieron "Café para llevar", "Café en el auto" y "Pedacito para llevar", tres
+ * publicaciones que dicen lo mismo (23-dic-2026). Se mira de qué trata la idea, no lo que menciona de paso: de cada uno van dos a lo más.
+ */
+const SERVICIOS = [/\b(para llevar|llevartel[oa]|llevarsel[oa]|de paso|en el auto|en el coche|sin bajarse)\b/, /\b(terraza|aire libre|patio|jardin)\b/, /\b(abre|abrimos|abierto|cerramos|horario|de noche|deshoras|temprano|madrug\w*)\b/, /\b(domicilio|a tu casa|entregas?|repartidor)\b/, /\b(estaciona\w*)\b/];
+const POR_SERVICIO = 2;
+export const serviciosDe = (x) => { const t = norm(`${x.tema} ${x.concreto || ''}`); return SERVICIOS.map((re, i) => (re.test(t) ? i : -1)).filter((i) => i >= 0); };
+const cabeServicio = (x, otras) => serviciosDe(x).every((k) => otras.filter((y) => serviciosDe(y).includes(k)).length < POR_SERVICIO);
 const REPITE = 12; // puntos que pierde al escoger por cada una que ya va con su mismo tema; el doble si además es del mismo estilo
 
 const comoIdea = (p) => ({ angulo: p.angulo, tema: p.tema, concreto: '', cita: p.fuente?.cita || '', fotos: (p.escenas || []).map((e) => String(e.foto)), texto: textosDe(p).join(' '), ...(p.inspirada ? { inspirada: p.inspirada } : {}) });
@@ -134,7 +142,7 @@ export function elegir(ideas, m, { cuantas = 30, previas = [], aj = ajustesDe(m)
   const repetida = (x) => listas.some((y) => (y.angulo === x.angulo && parecidas(x.s, y.s) >= 0.75) || mismaFrase(x, y)) || listas.filter((y) => parecidas(x.s, y.s) >= 0.99).length >= 3;
   const repite = (x) => REPITE * listas.reduce((t, y) => t + (parecidas(x.s, y.s) >= 0.75 ? (hermanos(x.angulo, y.angulo) ? 2 : 1) : 0), 0);
   const inspiradas = () => listas.filter((x) => x.inspirada).length;
-  const cabe = (x) => (!x.inspirada || inspiradas() < Math.floor((cuantas + previas.length) / 3)) && x.r.every((i) => (porResena.get(i) || 0) < aj.por_resena) && !repetida(x);
+  const cabe = (x) => (!x.inspirada || inspiradas() < Math.floor((cuantas + previas.length) / 3)) && x.r.every((i) => (porResena.get(i) || 0) < aj.por_resena) && !repetida(x) && cabeServicio(x, listas);
   const tomar = (sirve) => {
     let mejor = null;
     for (const x of quedan) if (sirve(x) && cabe(x)) { const t = x.base + aj.puntos.novedad * novedad(x), v = t - repite(x); if (!mejor || v > mejor.v) mejor = { x, t, v }; }
@@ -222,7 +230,7 @@ export function fila({ elegidas, reservas }, m, { previas = [], aj = ajustesDe(m
   const hechas = new Set(previas.map((p) => p.idea?.n).filter(Boolean)), cola = intercalar(elegidas.filter((x) => !hechas.has(x.n))), res = reservas.filter((x) => !hechas.has(x.n)), vuelo = new Map(), intentos = new Map(), motivos = new Map(), uso = new Map();
   for (const p of previas) for (const e of p.escenas || []) uso.set(String(e.foto), (uso.get(String(e.foto)) || 0) + 1);
   const cuantasDe = (ps) => { const c = new Map(); for (const p of ps) for (const i of resenasEn(p.fuente?.cita, textosDe(p).join(' '), m)) c.set(i, (c.get(i) || 0) + 1); return c; };
-  const cabe = (x, ya) => { const c = cuantasDe(ya); return !resenasEn(x.cita, `${x.tema} ${x.idea}`, m).some((i) => (c.get(i) || 0) >= aj.por_resena) && ![...ya.map(comoIdea), ...cola, ...vuelo.values()].some((y) => mismaFrase(x, y) || (y.angulo === x.angulo && parecidas(temaDe(x, m), temaDe(y, m)) >= 0.75)); };
+  const cabe = (x, ya) => { const c = cuantasDe(ya); return cabeServicio(x, [...ya, ...cola, ...vuelo.values()]) && !resenasEn(x.cita, `${x.tema} ${x.idea}`, m).some((i) => (c.get(i) || 0) >= aj.por_resena) && ![...ya.map(comoIdea), ...cola, ...vuelo.values()].some((y) => mismaFrase(x, y) || (y.angulo === x.angulo && parecidas(temaDe(x, m), temaDe(y, m)) >= 0.75)); };
   return {
     /** Las siguientes; [] si las que faltan ya se están escribiendo; null si ya no hay ideas. */
     tomar(faltan, n = 4) {
