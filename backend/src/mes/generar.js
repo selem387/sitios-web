@@ -174,6 +174,9 @@ Un cuadro a media transición, una palabra a medio aparecer, los bordes propios 
 }
 
 const PALABRAS = (t) => String(t || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().match(/[a-zñ]{3,}/g) || [];
+/** "Doce y media del día de la noche": la voz leyó mal la hora. Desde plantillas.js (horasDichas) se le manda con letra. */
+export const HORA_MAL = /\bdel? (?:medio)?d[ií]a (?:de|en) la (?:noche|madrugada|tarde|ma[ñn]ana)\b/i;
+const HORA_VECES = 3;
 /** Lo que se oyó contra lo que se escribió: que no falte ni sobre. Las cifras no cuentan (se dicen con letra y se transcriben con número). → [motivos] */
 export function compararVoz(p, oido) {
   const guion = PALABRAS([...p.escenas.map((e) => e.voz), p.cta.voz].join(' ')), dicho = PALABRAS(oido), quedan = new Map();
@@ -181,7 +184,7 @@ export function compararVoz(p, oido) {
   const estan = guion.filter((x) => { const n = quedan.get(x) || 0; if (n) quedan.set(x, n - 1); return n; }).length;
   const de = estan / Math.max(1, guion.length), sobran = dicho.length - estan;
   // En los montajes la voz la acorta video.timewins.ai para que quepa en las fotos: basta con que diga la mitad y no agregue nada.
-  return [...(de < (porClave.get(p.formato)?.tipo === 'plantilla' ? 0.5 : 0.7) ? [`la voz dice ${Math.round(de * 100)}% de lo escrito`] : []), ...(sobran > Math.max(8, guion.length * 0.4) ? ['la voz dice cosas que no están en el guion'] : [])];
+  return [...(de < (porClave.get(p.formato)?.tipo === 'plantilla' ? 0.5 : 0.7) ? [`la voz dice ${Math.round(de * 100)}% de lo escrito`] : []), ...(sobran > Math.max(8, guion.length * 0.4) ? ['la voz dice cosas que no están en el guion'] : []), ...(HORA_MAL.test(oido || '') ? ['la voz dice mal la hora'] : [])];
 }
 /** Escucha el video y devuelve lo que dice, o null si no hay con qué transcribir. */
 const oir = async (url) => (await (await import('../entrevista/claude.js')).transcribirAudio(url))?.texto || null;
@@ -376,19 +379,19 @@ export async function reabrirSiCambio(n, { deps = {} } = {}) {
   if (k) { await pdb.q(`UPDATE prospeccion.meses SET publicaciones=$2, fotos=$3, estado='videos', intentos=0, error=NULL WHERE id=$1`, [f.id, JSON.stringify(f.publicaciones), JSON.stringify(f.fotos)]); console.log(`[mes] ${n.folio} cambiaron sus fotos o su logo: ${k} publicaciones se hacen otra vez`); }
   return k;
 }
-/** Meses terminados con videos que no se pudieron oír y que la operadora aún no revisa: vuelven a la fila solo para oírlos. → folios */
+/** Meses terminados con videos que no se pudieron oír y que la operadora aún no revisa: vuelven a la fila solo para oírlos. También los ya rehechos donde la voz leyó mal una hora: ese video se hace otra vez. → folios */
 export async function reabrirSinOir() {
   await migrar();
   return (await pdb.q(`UPDATE prospeccion.meses m SET estado='videos', intentos=0 FROM prospeccion.negocios n WHERE n.id=m.negocio_id AND m.por_revisar AND m.estado='listo' AND m.enviado_en IS NULL AND m.revisado_en IS NULL
-    AND EXISTS (SELECT 1 FROM jsonb_array_elements(m.publicaciones) p WHERE p->>'estado'='lista' AND p->>'video' IS NOT NULL AND p->>'oido' IS NULL) RETURNING n.folio`)).rows.map((x) => x.folio);
+    AND EXISTS (SELECT 1 FROM jsonb_array_elements(m.publicaciones) p WHERE p->>'estado'='lista' AND p->>'video' IS NOT NULL AND (p->>'oido' IS NULL OR (m.mejoras IS NOT NULL AND coalesce((p->>'version')::int,0) < ${HORA_VECES} AND p->>'oido' ~* 'del? (medio)?d[ií]a (de|en) la (noche|madrugada|tarde|ma[ñn]ana)'))) RETURNING n.folio`)).rows.map((x) => x.folio);
 }
 const quitarVideo = (p, x) => { for (const k of ['video', 'imagen', 'oido', 'aviso', 'anterior', 'portada', 'pantallas']) delete p[k]; Object.assign(p, { intentos: 0, sin: [], version: (p.version || 0) + 1 }, x); };
 
 /**
  * Lleva un mes hasta el final. Se puede llamar las veces que haga falta. Con solo='guiones' llega hasta el adelanto del calendario y
- * deja los videos para después. → fila
+ * deja los videos para después. `frenar(gasto)` dice por qué parar, si ya gastó de más: lo hecho se queda guardado. → fila
  */
-export async function preparar(id, { log = (t) => console.log(`[mes] ${t}`), deps = {}, solo = null } = {}) {
+export async function preparar(id, { log = (t) => console.log(`[mes] ${t}`), deps = {}, solo = null, frenar = null } = {}) {
   if (enMarcha.has(id)) return null;
   enMarcha.add(id);
   try {
@@ -400,6 +403,7 @@ export async function preparar(id, { log = (t) => console.log(`[mes] ${t}`), dep
     f.gasto = { ...nuevoGasto(), ...f.gasto };
     const desde = Date.now(), antes = f.gasto.segundos; Object.defineProperty(f.gasto, 'segundos', { enumerable: true, get: () => antes + Math.round((Date.now() - desde) / 1000) });
     deps = conMedidor(deps, f.gasto);
+    const parar = () => frenar?.(f.gasto) || null, seguimos = () => { const x = parar(); if (x) throw new Error(x); };
     const edb = await import('../entrevista/db.js');
     const e = n.entrevista_id ? await edb.obtener(n.entrevista_id).catch(() => null) : null;
     // El negocio de prueba es una copia sin fotos propias: su material es el del original (con esto "Modificar video" también se puede probar).
@@ -455,7 +459,7 @@ export async function preparar(id, { log = (t) => console.log(`[mes] ${t}`), dep
         const redacta = (o) => (conIdeas ? deps.escribirIdeas(m, { ...o, plan: f.ideas, alPlan: async (x) => { f.ideas = x; await pdb.q('UPDATE prospeccion.meses SET ideas=$2 WHERE id=$1', [f.id, JSON.stringify(x)]); } }) : (deps.escribir || escribir)(m, o));
         for (let v = 0; v < 3 && antes.length + r.publicaciones.length < total; v++) {
           const van = [...antes, ...r.publicaciones], x = await redacta({ cuantas: total - van.length, previas: van, log: L, pesos: await conPesos(),
-            alGuardar: async (l) => { f.publicaciones = [...van, ...l].map((p) => ({ estado: 'pendiente', ...p })); await guardar(f); } });
+            alGuardar: async (l) => { f.publicaciones = [...van, ...l].map((p) => ({ estado: 'pendiente', ...p })); await guardar(f); seguimos(); } });
           if (!x.publicaciones.length) break;
           r.publicaciones.push(...x.publicaciones);
         }
@@ -489,9 +493,9 @@ export async function preparar(id, { log = (t) => console.log(`[mes] ${t}`), dep
       await guardar(f);
     } };
     await reescribe();
-    // Los videos hechos antes de que se pudiera oír también se oyen; si la voz no dice su guion, se hacen otra vez.
-    for (const p of f.publicaciones.filter((x) => x.estado === 'lista' && x.video && x.escenas && x.oido === undefined)) {
-      p.oido = await Promise.resolve((deps.oir || oir)(p.video)).catch(() => null);
+    // Los videos hechos antes de que se pudiera oír también se oyen; si la voz no dice su guion o lee mal la hora, se hacen otra vez.
+    for (const p of f.publicaciones.filter((x) => x.estado === 'lista' && x.video && x.escenas && (x.oido === undefined || (HORA_MAL.test(x.oido || '') && (x.version || 0) < HORA_VECES)))) {
+      p.oido ??= await Promise.resolve((deps.oir || oir)(p.video)).catch(() => null);
       const mal = p.oido ? compararVoz(p, p.oido) : [];
       if (mal.length) Object.assign(p, { estado: 'pendiente', intentos: 0, motivo: mal.join('; '), version: (p.version || 0) + 1 });
       L(`${p.n} oída: ${p.estado}${mal.length ? ` (${mal.join('; ')})` : ''} | voz: ${p.oido || '(sin oír)'} | ${p.video}`);
@@ -529,7 +533,7 @@ export async function preparar(id, { log = (t) => console.log(`[mes] ${t}`), dep
       if (!cola.length) break;
       let caido = null;
       await Promise.all(Array.from({ length: A_LA_VEZ }, async (_, i) => {
-        for (let p; !caido && (p = tomarDe(cola, i === 0));) {
+        for (let p; !(caido ||= parar()) && (p = tomarDe(cola, i === 0));) {
           await hacerUna(n, f.mes, p, m, { colores, deps, aMano: escritas.has(huella(p)), revisada: f.flotante });
           L(`${p.n} ${p.formato}: ${p.estado}${p.motivo ? ` (${p.motivo})${p.ultimo ? ` ${p.ultimo}` : ''}` : ''}${p.aviso ? ` aviso: ${p.aviso}` : ''}${p.estado === 'lista' ? ` | ${p.duracion}s | voz: ${p.oido || '(sin oír)'} | ${p.video}` : ''}`);
           // El publicador caído o sin la ruta no es culpa de la publicación: no le gasta intentos y se sigue después.

@@ -74,6 +74,9 @@ test('Fila por revisar', { skip: !PG && 'sin PRUEBAS_PG_URL' }, async (t) => {
   await t.test('un mes terminado cuyos videos no se oyeron vuelve solo para oírlos; si ya se revisó o se oyeron todos, no', async () => {
     const [m] = await mes('aaa111'), pon = async (oido, rev) => { await q(`UPDATE prospeccion.meses SET estado='listo', publicaciones=$2, revisado_en=$3 WHERE id=$1`, [m.id, JSON.stringify([{ n: 1, dia: 1, estado: 'lista', video: 'v', oido }]), rev]); return G.reabrirSinOir(); };
     assert.deepEqual(await pon(null, null), ['aaa111']); assert.equal((await mes('aaa111'))[0].estado, 'videos'); assert.deepEqual(await pon('hola', null), []); assert.deepEqual(await pon(null, new Date()), []);
+    // La voz leyó "doce y media del día de la noche" (23-dic-2026): vuelve solo si ya se rehízo, y a lo más tres veces.
+    const mal = 'Seguimos hasta las 12:30 del día de la noche.'; assert.deepEqual(await pon(mal, null), []); await q(`UPDATE prospeccion.meses SET mejoras='{"con":["giro"]}' WHERE id=$1`, [m.id]);
+    assert.deepEqual(await pon('Abrimos todo el día, hasta la noche', null), []); assert.deepEqual(await pon(mal, null), ['aaa111']); assert.deepEqual(await pon(mal, new Date()), []); await q(`UPDATE prospeccion.meses SET mejoras=NULL WHERE id=$1`, [m.id]);
     await q(`UPDATE prospeccion.meses SET publicaciones='[]', revisado_en=NULL, estado='pendiente' WHERE id=$1`, [m.id]);
   });
   await t.test('los aprobados van antes que los que esperan; al aprobarlo pasa adelante con el mismo bloque', async () => {

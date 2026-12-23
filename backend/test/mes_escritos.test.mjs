@@ -57,3 +57,13 @@ test('se oye cada video: que la voz diga lo escrito, sin comerse frases ni agreg
 test('la voz no lleva nombres que se deletrean ("Óom" se oyó "o con acento agudo, om")', async () => {
   for (const f of PRIMEROS) for (const p of await escritosDe(f)) for (const v of [...p.escenas.map((e) => e.voz), p.cta.voz]) assert.doesNotMatch(v, /\b[ÁÉÍÓÚ][aeiou]/u, `${f} ${p.tema}: ${v}`);
 });
+test('la hora se le manda con letra a la voz, y si la leyó mal el video se hace otra vez', async () => {
+  const { horasDichas, armarPieza } = await import('../src/mes/plantillas.js'), { compararVoz } = await import('../src/mes/generar.js');
+  for (const [t, va] of [['Y seguimos hasta las 12:30 de la noche, lunes a domingo.', 'Y seguimos hasta las doce y media de la noche, lunes a domingo.'], ['Cierra a las 10:45 p.m. Ven.', 'Cierra a las diez cuarenta y cinco de la noche. Ven.'], ['De 6:00 PM a 12:30 AM.', 'De seis de la tarde a doce y media de la noche.'], ['Desde la 1:00 de la tarde', 'Desde la una de la tarde'], ['a las 23:30', 'a las once y media de la noche'], ['Todos los días a las 7:15.', 'Todos los días a las siete y cuarto.'], ['A las 9:20 ya hay pan', 'A las nueve y veinte ya hay pan'], ['4.6 estrellas y 972 reseñas en Google', '4.6 estrellas y 972 reseñas en Google']]) assert.equal(horasDichas(t), va);
+  const p = { formato: 'cine', escenas: [1, 2, 3].map((x) => ({ foto: x, pantalla: `Hasta las *12:30* ${x}`, voz: 'Seguimos hasta las 12:30 de la noche.' })), cta: { titulo: 'Ven', accion: 'Ven', voz: 'Abrimos a las 6:00 de la tarde.' } };
+  const m = { nombre: 'X', giro: 'taquería', fotos: [1, 2, 3].map((id) => ({ id, url: `https://x.mx/${id}.jpg` })) };
+  for (const f of ['cine', 'motion_elegante']) { const c = armarPieza(p, f, m, {}).cuerpo; assert.equal(c.escenas[0].locucion, 'Seguimos hasta las doce y media de la noche.'); assert.equal(c.escenas.at(-1).locucion, 'Abrimos a las seis de la tarde.'); assert.match(JSON.stringify(c), /12:30/, 'en pantalla sigue con números'); }
+  assert.equal(p.escenas[0].voz, 'Seguimos hasta las 12:30 de la noche.', 'el guion guardado no cambia');
+  assert.match(compararVoz(p, 'Seguimos hasta las 12:30 del día de la noche. '.repeat(3) + 'Abrimos a las 6 de la tarde').join(), /mal la hora/);
+  assert.deepEqual(compararVoz(p, 'Seguimos hasta las doce y media de la noche. '.repeat(3) + 'Abrimos a las 6 de la tarde'), []);
+});

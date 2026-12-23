@@ -48,6 +48,13 @@ test('Rehacer los calendarios con las mejoras', { skip: !PG && 'sin PRUEBAS_PG_U
     const f = await fila('rest01'); assert.equal(f.publicaciones.length, 0); assert.equal(f.estado, 'pendiente'); assert.equal(f.listo_en, null);
     assert.equal((await M.siguiente()).id, f.id); await A.cambiar('tendencias_mes', false); vuelta = 'nuevo';
     const h = await G.preparar(f.id, { deps, log }); assert.equal(h.estado, 'listo'); assert.equal(h.publicaciones.length, 30); assert.ok(h.publicaciones.every((p) => p.texto.startsWith('Texto nuevo')));
+    // Dos salieron con la hora mal dicha: al reiniciar vuelven solos, se hace solo su video y el texto queda igual.
+    const mal = structuredClone(h.publicaciones); for (const k of [3, 9]) mal[k].oido = 'Cerramos a las 12:30 del día de la noche.'; for (const [k, p] of mal.entries()) if (k !== 3 && k !== 9) p.oido = 'bien';
+    await q(`UPDATE prospeccion.meses SET publicaciones=$2 WHERE id=$1`, [f.id, JSON.stringify(mal)]);
+    const otros = (await q(`SELECT id FROM prospeccion.meses WHERE estado='listo' AND id<>$1`, [f.id])).rows.map((x) => x.id);
+    await G.reabrirSinOir(); assert.equal((await q('SELECT estado FROM prospeccion.meses WHERE id=$1', [f.id])).rows[0].estado, 'videos'); await q(`UPDATE prospeccion.meses SET estado='listo' WHERE id = ANY($1)`, [otros]);
+    const r = await G.preparar(f.id, { deps, log }); assert.equal(r.estado, 'listo');
+    assert.deepEqual(r.publicaciones.filter((p, k) => p.video !== mal[k].video).map((p) => p.n), [mal[3].n, mal[9].n]); assert.deepEqual(r.publicaciones.map((p) => p.texto), mal.map((p) => p.texto));
     assert.equal(h.calendario, antes.calendario, 'la misma liga'); assert.notEqual(h.publicaciones[0].video, antes.publicaciones[0].video, 'video nuevo'); assert.ok((await cal('rest01')).publicaciones.every((p) => p.texto.startsWith('Texto nuevo')));
   });
   await t.test('luego todos los que se puede; los demás se quedan y dice por qué', async () => {
@@ -58,11 +65,25 @@ test('Rehacer los calendarios con las mejoras', { skip: !PG && 'sin PRUEBAS_PG_U
     assert.equal((await q(`SELECT count(*)::int n FROM prospeccion.meses_respaldo WHERE folio='rest01'`)).rows[0].n, 1, 'el ya hecho no se hace dos veces');
     assert.match(logs.join('\n'), /se queda como está rest02 Resto 2: tiene textos corregidos a mano/);
   });
-  await t.test('si un negocio sale en más de un dólar, no empieza otro', async () => {
+  await t.test('el negocio que pasa de su tope se detiene solo él; los demás siguen, y con el total pasado se detienen todos', async () => {
+    const gasta = (id, letras) => q(`UPDATE prospeccion.meses SET gasto=$2 WHERE negocio_id=$1`, [id, JSON.stringify({ ia: {}, letras, minutos_oidos: 0 })]);
     assert.equal((await M.siguiente()).negocio_id, 6);
-    await q(`UPDATE prospeccion.meses SET gasto='{"ia":{},"letras":40000,"minutos_oidos":0}' WHERE negocio_id=1`);
-    const e = await R.estadoTanda(); assert.ok(e.frenada); assert.ok(Math.abs(e.promedio - 1.2) < 0.001); assert.equal(await M.siguiente(), null); await R.decirTanda(log); assert.match(logs.at(-1), /FRENADA/);
-    await q(`UPDATE prospeccion.meses SET gasto='{"ia":{},"letras":20000,"minutos_oidos":0}' WHERE negocio_id=1`); assert.equal((await M.siguiente()).negocio_id, 6);
+    // Uno ya entregado que salió caro no detiene a nadie.
+    await gasta(1, 60000); let e = await R.estadoTanda(); assert.equal(e.frenada, false); assert.deepEqual(e.detenidos, []); assert.equal((await M.siguiente()).negocio_id, 6);
+    // El que se está haciendo y pasa de 1.75 se detiene y deja su lugar.
+    await gasta(6, 60000); e = await R.estadoTanda(); assert.deepEqual(e.detenidos.map((x) => [x.folio, x.usd.toFixed(2)]), [['rest06', '1.80']]); assert.equal(e.haciendo, 0); assert.equal(await M.siguiente(), null);
+    await R.decirTanda(log); assert.match(logs.at(-1), /TERMINADA; detenidos por su tope de 1\.75: rest06 \(1\.80\)/);
+    await gasta(1, 20000); await gasta(6, 0); assert.equal((await M.siguiente()).negocio_id, 6);
+    assert.equal((await R.estadoTanda({ tope_total: 0.5 })).frenada, true); assert.deepEqual(R.frenadosTanda(await R.estadoTanda({ tope_total: 0.5 })), ['rest06']);
+  });
+  await t.test('a media hechura: los textos y los videos que ya llevaba se quedan, y no se pide ni uno más', async () => {
+    const f = await fila('rest06'), freno = await R.frenoDe(f); assert.equal(freno({ letras: 1000 }), null); assert.match(freno({ letras: 60000 }), /pasó de su tope de 1\.75/);
+    assert.equal(await R.frenoDe({ ...f, listo_en: new Date() }), null, 'el ya entregado no se detiene'); assert.equal(await R.frenoDe(await fila('rest02')), null, 'ni el que no es de la tanda');
+    let hechos = 0; const r = await G.preparar(f.id, { deps: { ...deps, pieza: async (n, ref) => { hechos += 1; return { url: `https://pub.mx/${ref}.mp4`, duracion: 14 }; } }, log, frenar: () => (hechos >= 6 ? 'pasó de su tope' : null) });
+    assert.equal(r.estado, 'videos'); assert.equal(r.error, 'pasó de su tope'); assert.equal(r.publicaciones.length, 30); assert.ok(hechos >= 6 && hechos < 12, `hizo ${hechos}`); assert.equal(r.publicaciones.filter((p) => p.video).length, hechos);
+    let van = 0; await q(`UPDATE prospeccion.meses SET publicaciones='[]', ideas=NULL, estado='pendiente', error=NULL WHERE id=$1`, [f.id]);
+    await assert.rejects(G.preparar(f.id, { deps: { ...deps, escribir: async (m, o) => { const x = await deps.escribir(m, o); await o.alGuardar?.(x.publicaciones); return x; } }, log, solo: 'guiones', frenar: () => (++van ? 'pasó de su tope' : null) }), /pasó de su tope/); assert.ok((await fila('rest06')).publicaciones.length > 0, 'lo escrito queda guardado');
+    await q(`UPDATE prospeccion.meses SET publicaciones='[]', ideas=NULL, estado='pendiente', error=NULL, calendario=NULL WHERE id=$1`, [f.id]);
   });
   await t.test('si la operadora lo aprueba mientras, no se vacía', async () => {
     await q(`UPDATE prospeccion.meses SET revisado_en=now() WHERE negocio_id=6`); assert.deepEqual((await R.rehacerMes('rest06', { escritos })).no, ['la operadora ya aprobó las 30']);
@@ -85,9 +106,9 @@ test('Rehacer los calendarios con las mejoras', { skip: !PG && 'sin PRUEBAS_PG_U
     await q(`UPDATE prospeccion.meses SET intentos=6, estado='error' WHERE negocio_id=$1`, [ids[1]]);
     const e = await R.estadoTanda(); assert.equal(e.haciendo, 1); assert.deepEqual(e.atorados, ['rest12']); assert.equal(e.cola.length, 0);
   });
-  await t.test('frenada por gasto, nadie más pierde su calendario', async () => {
+  await t.test('frenada por el total, nadie más pierde su calendario', async () => {
     await q(`UPDATE prospeccion.config SET valor=(valor::jsonb || '{"cola":["rest13"]}'::jsonb)::text WHERE clave='regenera'`); await q(`UPDATE prospeccion.meses SET revisado_en=NULL WHERE negocio_id=(SELECT id FROM prospeccion.negocios WHERE folio='rest13')`);
-    await q(`UPDATE prospeccion.meses SET gasto='{"ia":{},"letras":90000,"minutos_oidos":0}' WHERE listo_en IS NOT NULL`);
+    await q(`UPDATE prospeccion.meses SET gasto='{"ia":{},"letras":900000,"minutos_oidos":0}' WHERE listo_en IS NOT NULL`);
     assert.ok((await R.estadoTanda()).frenada); assert.deepEqual(await R.avanzar({ escritos, log }), []); assert.equal((await fila('rest13')).publicaciones.length, 30);
   });
 });
