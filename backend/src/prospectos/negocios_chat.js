@@ -30,7 +30,7 @@ export function filaChat(x, { ahora = new Date(), giroDe, atraso, urlSitio, mini
   if (ops.length) {
     // Desde cuándo: el último movimiento de su plática (no se guarda la fecha en que salieron sus propuestas).
     const at = atraso({ e: 'revisar', desde: x.actualizado }, { ahora });
-    return { ...base, e: 'revisar', s: `${ops.length} ${ops.length === 1 ? 'propuesta' : 'propuestas'}, hechas en el chat${ops.length < minimo ? `; faltan ${minimo - ops.length} para el mínimo` : ''}`, d: at.dias, tarde: at.tarde };
+    return { ...base, e: 'revisar', s: `${ops.length} ${ops.length === 1 ? 'sitio, hecho' : 'sitios, hechos'} en el chat${ops.length < minimo ? `; faltan ${minimo - ops.length} para el mínimo` : ''}`, d: at.dias, tarde: at.tarde };
   }
   if (ahora - new Date(x.actualizado) > DIAS_A_MEDIAS * DIA) return null;
   return { ...base, e: 'preparacion', fase: 'chat', s: 'Su plática sigue abierta' };

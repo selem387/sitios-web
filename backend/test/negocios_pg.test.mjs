@@ -60,9 +60,9 @@ test('Negocios: revisar, aprobar, enviar, dar seguimiento e interesados', { skip
     const l = await lista();
     assert.equal(l.length, 4, 'los que no tienen propuestas no salen');
     const a = l.find((x) => x.f === 'aaaa11');
-    assert.deepEqual([a.e, a.s, a.tarde], ['revisar', '6 propuestas', 'Atrasado: 5 días sin revisar, el límite es 2']);
+    assert.deepEqual([a.e, a.s, a.tarde], ['revisar', '6 sitios', 'Atrasado: 5 días sin revisar, el límite es 2']);
     assert.equal(l[0].f, 'aaaa11', 'lo atrasado va primero');
-    assert.deepEqual([(await uno('bbbb11')).s, (await uno('bbbb11')).tarde], ['3 propuestas, falta 1 para el mínimo', null]);
+    assert.deepEqual([(await uno('bbbb11')).s, (await uno('bbbb11')).tarde], ['3 sitios, falta 1 para el mínimo', null]);
     assert.equal((await uno('cccc11')).tarde, null, 'sin fecha real no se inventa el atraso');
     assert.deepEqual([(await uno('dddd11')).e, (await uno('dddd11')).fase], ['preparacion', 'nada']);
     assert.ok(!JSON.stringify(l).includes('tok-'), 'los tokens no salen a la página');
@@ -84,9 +84,9 @@ test('Negocios: revisar, aprobar, enviar, dar seguimiento e interesados', { skip
   });
   await t.test('en el editor: quitar una, volver a mostrarla y nunca quedarse sin ninguna', async () => {
     assert.equal((await (await post('/editor/aaaa11/2/quitar')).json()).ok, true);
-    assert.equal((await uno('aaaa11')).s, '5 propuestas');
+    assert.equal((await uno('aaaa11')).s, '5 sitios');
     assert.equal((await (await post('/editor/aaaa11/2/mostrar')).json()).ok, true);
-    assert.equal((await uno('aaaa11')).s, '6 propuestas');
+    assert.equal((await uno('aaaa11')).s, '6 sitios');
     for (const i of [1, 2]) assert.equal((await (await post(`/editor/bbbb11/${i}/quitar`)).json()).ok, true);
     assert.equal((await (await post('/editor/bbbb11/3/quitar')).json()).ok, false);
     assert.equal((await uno('bbbb11')).e, 'revisar');
@@ -171,7 +171,7 @@ test('Negocios: revisar, aprobar, enviar, dar seguimiento e interesados', { skip
     assert.match(folio, /^[a-z0-9]{6}$/);
     assert.equal((await post(`/negocios/chat-${b}/editar`)).headers.get('location'), `/editor/${folio}`, 'siempre el mismo folio');
     const x = await uno(folio);
-    assert.deepEqual([x.e, x.n, x.s], ['revisar', 'Galería Paso Lento', '6 propuestas']);
+    assert.deepEqual([x.e, x.n, x.s], ['revisar', 'Galería Paso Lento', '6 sitios']);
     assert.ok(!(await lista()).some((y) => y.f === `chat-${b}`), 'no sale dos veces');
     const e = await app.request(`/editor/${folio}/1`, { headers: o });
     assert.equal(e.status, 200); assert.match(await e.text(), /data-lista="aprobar"/);

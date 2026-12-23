@@ -43,7 +43,7 @@ test('etapa: enviados, interesados, clientes, preparación y bajas', () => {
 });
 test('el WhatsApp que ya va a salir solo se dice en la lista', () => {
   const x = et({ calentamiento: { estado: 'comentado', programado: '2026-12-22T17:10:00Z' } });
-  assert.equal(x.e, 'revisar'); assert.match(x.estado, /^Su WhatsApp sale solo el martes/);
+  assert.equal(x.e, 'revisar'); assert.match(x.estado, /^6 sitios\. Su WhatsApp sale solo el martes/);
   assert.match(et({ propuestas_aprobadas_en: hace(0), wa0: { estado: 'pendiente' } }).estado, /en la fila de salida/);
 });
 test('atraso: con su criterio a la vista y sin inventar fechas', () => {
@@ -68,9 +68,9 @@ test('a la página no llegan correos, tokens ni datos de cobro', async () => {
   assert.equal(x.props.length, 6);
 });
 test('la página: solapas con nombre, siempre en claro, y un nombre raro no rompe nada', () => {
-  const h = paginaNegocios({ items: [{ f: 'aaaa11', n: '</script><img src=x onerror=alert(1)>', g: 'R', e: 'revisar', d: 0, o: '', s: '6 propuestas', tarde: null, p1: 1 }], cuenta: { email: 'equipo@ejemplo.com' } });
+  const h = paginaNegocios({ items: [{ f: 'aaaa11', n: '</script><img src=x onerror=alert(1)>', g: 'R', e: 'revisar', d: 0, o: '', s: '6 sitios', tarde: null, p1: 1 }], cuenta: { email: 'equipo@ejemplo.com' } });
   assert.doesNotMatch(h, /<\/script><img/);
-  for (const t of ['Por revisar', 'Por enviar', 'Enviados', 'Interesados', 'Clientes', 'Negocios con propuestas generadas', 'Editar propuestas', 'Enviar Propuestas', 'Info del negocio']) assert.ok(h.includes(t), t);
+  for (const t of ['Por revisar', 'Por enviar', 'Enviados', 'Interesados', 'Clientes', 'Negocios con propuestas generadas', 'Editar sitios', 'Editar publicaciones', 'Sin publicaciones todavía', 'Enviar Propuestas', 'Info del negocio']) assert.ok(h.includes(t), t);
   assert.match(h, /href="\/chat\?nuevo=1"[^>]*>Nuevo negocio/);
   assert.doesNotMatch(h, /prefers-color-scheme|Mis páginas/);
   const js = [...h.matchAll(/<script(?![^>]*json)[^>]*>([\s\S]*?)<\/script>/g)].map((m) => m[1]);
@@ -80,6 +80,11 @@ test('la página: solapas con nombre, siempre en claro, y un nombre raro no romp
   assert.match(c, /b\.e === 'listos' \? `<a class="b2" href="\$\{info\(b\)\}"[^`]*Info del negocio<\/a>` : ''\}\$\{accion\(b\)\}/);
   assert.ok(c.indexOf(`<a class="b2" href="\${info(b)}">Info del negocio</a>`) < c.indexOf(`waForm(b, 'enviar', 'Enviar Propuestas')`));
   assert.doesNotMatch(h, /Vista del negocio/);
+  // Por revisar (23-dic-2026): dos columnas, sin el texto "Atrasado" en la fila; en las demás solapas sigue.
+  assert.doesNotMatch(h, /Editar propuestas/);
+  const rev = c.slice(c.indexOf('const filaRevisar'), c.indexOf('const fila = ')); assert.ok(rev.length > 100); assert.doesNotMatch(rev, /tarde/);
+  assert.ok(rev.indexOf('accion(b)') < rev.indexOf('editaPub(b)'));
+  assert.match(c.slice(c.indexOf('const fila = ')), /b\.tarde \?/);
   assert.match(paginaAviso('Ya <b>'), /Ya &lt;b&gt;/);
 });
 test('editor del equipo: aprobar, quitar, vista del negocio y volver a la lista; el del negocio no los trae', () => {
