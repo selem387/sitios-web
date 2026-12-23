@@ -1,10 +1,9 @@
 // Ensayo de los guiones que escribe la IA: los escribe con el material real de unos negocios y solo los deja en el registro, para
-// leerlos antes de fiarse de ellos. No guarda ni manda nada: los calendarios siguen con guion.js y material.js de siempre.
-// 23-dic-2026 (Sebastián, mejora del giro y los filtros: "Prueba, haz lo que necesites hacer"): se ensayan guion_giro.js y
-// material_giro.js en tres giros distintos. Si salen bien, reemplazan a los de siempre y estos dos archivos se van.
+// leerlos antes de fiarse de ellos. No guarda ni manda nada.
+// 23-dic-2026: con él se probaron el giro y los filtros nuevos en tres giros distintos antes de ponerlos en los calendarios.
 import * as pdb from '../prospectos/db.js';
-import { materialDe } from './material_giro.js';
-import { escribir, inventos, fotoClara } from './guion_giro.js';
+import { materialDe } from './material.js';
+import { escribir, inventos, fotoClara } from './guion.js';
 import { giroReal } from './giro.js';
 import { nuevoGasto, medir, textoGasto } from './gasto.js';
 

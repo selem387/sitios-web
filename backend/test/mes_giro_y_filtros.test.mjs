@@ -2,8 +2,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { giroReal, esSuNombre } from '../src/mes/giro.js';
-import { materialDe } from '../src/mes/material_giro.js';
-import { revisar, inventos, textoMaterial, horasDichas, cosaDeLaGente } from '../src/mes/guion_giro.js';
+import { materialDe } from '../src/mes/material.js';
+import { revisar, inventos, textoMaterial, horasDichas, cosaDeLaGente } from '../src/mes/guion.js';
 
 const m = { nombre: 'Márago Coffee', giro: 'Cafetería', resenas: [{ texto: 'El personal muy atento', nombre: 'Leyslie' }], productos: [{ nombre: 'Café de especialidad' }], preguntas: [], publicaciones: [], direccion: {},
   horarios: 'lunes: 8:00–22:00; domingo: 8:00–21:30', fotos: ['1', '2'].map((id) => ({ id, que: 'x' })) };

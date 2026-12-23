@@ -30,23 +30,33 @@ export const ANGULOS = {
 };
 const norm = (s) => String(s || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/[^a-z0-9ñ]+/g, ' ').trim();
 
+/** "22:00" también se escribe "10 de la noche": sin esto, cerca de 30 textos se rechazaron el 23-dic-2026 porque "el número 10 no está en los datos". */
+export function horasDichas(horarios) {
+  const h = [...new Set(String(horarios || '').match(/\b\d{1,2}:\d\d\b/g) || [])];
+  const dicha = (x) => { const [a, min] = x.split(':'), n = Number(a) % 24; return `${n % 12 || 12}:${min} ${n < 1 ? 'de la noche' : n < 6 ? 'de la madrugada' : n < 12 ? 'de la mañana' : n < 13 ? 'del mediodía' : n < 19 ? 'de la tarde' : 'de la noche'}`; };
+  return h.length ? `Esas horas, como se dicen: ${h.map((x) => `${x} = ${dicha(x)}`).join('; ')}` : '';
+}
+
 /** Todo lo que se sabe del negocio, en texto. Lo que no esté aquí no se puede afirmar. */
 export function textoMaterial(m) {
   const d = m.direccion || {};
-  return [`Nombre: ${m.nombre}`, `Giro: ${m.giro}`, m.vegano && 'Es un negocio vegano o vegetariano: nunca digas carne, pollo, pescado ni jamón sin aclarar que es vegetal.', m.bio && `Cómo se describe: ${m.bio}`, m.diferenciador && `Lo que más elogian: ${m.diferenciador}`, m.historia && `Historia: ${m.historia}`,
+  return [`Nombre: ${m.nombre}`, m.giro && `Giro: ${m.giro}`, m.vegano && 'Es un negocio vegano o vegetariano: nunca digas carne, pollo, pescado ni jamón sin aclarar que es vegetal.', m.bio && `Cómo se describe: ${m.bio}`, m.diferenciador && `Lo que más elogian: ${m.diferenciador}`, m.historia && `Historia: ${m.historia}`,
     m.productos.length && `Productos: ${m.productos.map((p) => `${p.nombre}${p.detalle ? ` (${p.detalle})` : ''}`).join('; ')}`,
     m.calificacion && `Google: ${m.calificacion} estrellas con ${m.total_resenas.toLocaleString('es-MX')} reseñas (${m.total_resenas})`,
     ...m.resenas.map((r) => `Reseña de ${r.nombre || 'un cliente'}: "${r.texto}"`), ...m.preguntas.map((p) => `Pregunta: ${p.pregunta} Respuesta: ${p.respuesta}`),
-    m.horarios && `Horario: ${m.horarios}`, (d.calle || d.colonia) && `Dirección: ${[d.calle, d.colonia, d.ciudad].filter(Boolean).join(', ')}`,
+    m.horarios && `Horario: ${m.horarios}`, m.horarios && horasDichas(m.horarios), (d.calle || d.colonia) && `Dirección: ${[d.calle, d.colonia, d.ciudad].filter(Boolean).join(', ')}`,
     ...m.fotos.filter((f) => f.que).map((f) => `Foto ${f.id}: ${f.nombre ? `${f.nombre}. ` : ''}${f.que}`),
     ...m.publicaciones.map((p) => `Publicación suya en ${p.red} del ${p.fecha || 'fecha desconocida'}: ${p.texto}`)].filter(Boolean).join('\n');
 }
 
 /** Los guiones largos se quitan solos (casi siempre venían en textos buenos): coma, o guion corto entre números. */
 export const sinGuion = (t) => String(t || '').replace(/(\d)\s*[—–]\s*(\d)/g, '$1-$2').replace(/^[ \t]*[—–][ \t]*/gm, '').replace(/[ \t]*[—–][ \t]*(?=[.,;:!?…\n]|$)/g, '').replace(/([.,;:!?…])[ \t]*[—–][ \t]*/g, '$1 ').replace(/[ \t]*[—–][ \t]*/g, ', ');
-// "¿Qué se te antoja hoy?" y "por la mañana" sirven cualquier día; "solo hoy" o "mañana abrimos", no.
-const CADUCA = /\b(solo (por )?hoy|hoy (es|abrimos|tenemos|hay|estrenamos|celebramos|cerramos)|(?<!\b(la|cada|una|esa|toda la) )mañana|ayer|esta semana|este (lunes|martes|miercoles|miércoles|jueves|viernes|sabado|sábado|domingo|fin de semana|mes)|navidad|nochebuena|año nuevo|reyes|san valentin|san valentín|carnaval|semana santa|dia de (las madres|muertos)|día de (las madres|muertos)|enero|febrero|marzo|abril|mayo|junio|julio|agosto|septiembre|octubre|noviembre|diciembre)\b/i;
-const PROMO = /\b(promo(cion|ción|ciones)?|descuento|gratis|cortes[ií]a|oferta|2 ?x ?1|dos por uno|3 ?x ?2|rebaja|cup[oó]n)\b|%/i;
+// "¿Qué se te antoja hoy?", "por la mañana", "a media mañana" y "hoy es buen día para un taco" sirven cualquier día; "solo hoy", "mañana abrimos" u "hoy es viernes", no.
+const CADUCA = /\b(solo (por )?hoy|hoy (es(?! (un |una )?(buen|buena|gran) (d[ií]a|momento|tarde|noche)\b| (un[oa] )?de es[oa]s\b)|abrimos|tenemos|hay|estrenamos|celebramos|cerramos)|(?<!\b(la|cada|una|esa|toda la|media|otra|buena|plena|tu) )mañana(?!, (la )?tarde (o|y)\b| (o|y) (la |por la |en la )?(tarde|noche)\b)|ayer|esta semana|este (lunes|martes|miercoles|miércoles|jueves|viernes|sabado|sábado|domingo|fin de semana|mes)|navidad|nochebuena|año nuevo|reyes|san valentin|san valentín|carnaval|semana santa|dia de (las madres|muertos)|día de (las madres|muertos)|enero|febrero|marzo|abril|mayo|junio|julio|agosto|septiembre|octubre|noviembre|diciembre)\b/i;
+/** Quien dejó la reseña puede llamarse Abril o Julio: su nombre no es una fecha (Osteria Piccoli, 23-dic-2026: cinco textos rechazados). */
+const sinNombres = (t, m) => (m.resenas || []).flatMap((r) => String(r.nombre || '').match(/\b(Abril|Julio|Agosto|Reyes)\b/g) || []).reduce((x, n) => x.replace(new RegExp(`(?<!\\b([Ee]n|[Ee]ste|[Tt]odo|[Dd]esde|[Hh]asta|[Pp]ara|[Mm]es de|[Ff]in(es)? de|[Dd][ií]a de|[Nn]oche de|[Rr]osca de|[Ll]os|\\d+ de) )\\b${n}\\b`, 'g'), ''), t);
+// "Con cortesía" es amabilidad y "100% de res" es un ingrediente: ninguno es una promoción.
+const PROMO = /\b(promo(cion|ción|ciones)?|descuento|gratis|(?<!\b(con|la|su|mucha|gran|tanta) )cortes[ií]a|cortes[ií]a de (la casa|nuestr[oa])|oferta|2 ?x ?1|dos por uno|3 ?x ?2|rebaja|cup[oó]n)\b|(?<!\b100 ?)%/i;
 const EXAGERA = /\b(el|la|los|las) (mejor|mejores|mas ricos?|más ric[oa]s?|número uno|numero uno)\b|\bmejor(es)? (de|en) (mérida|merida|la ciudad|yucat[aá]n|m[eé]xico)\b|garantizad/i;
 const DIGITOS = (t) => String(t).replace(/(\d),(\d{3})/g, '$1$2').match(/\d+(?:[.:]\d+)?/g) || [];
 
@@ -55,7 +65,8 @@ const D = '(lunes|lun|martes|mar|mi[eé]rcoles|mi[eé]|jueves|jue|viernes|vie|s[
 export const HORARIO = new RegExp(`\\b\\d{1,2}([:.]\\d\\d)?\\s*(a\\.? ?m\\b|p\\.? ?m\\b|hrs?\\b)|\\b${D}\\s*(a|al|-)\\s*${D}\\b|\\btodos los d[ií]as\\b|\\b(abrimos|cerramos) (los|el)\\b`, 'i');
 /** Promesas de servicio que casi siempre son inventadas: solo valen si el negocio las dice. */
 const PROMESAS = [/en minutos/i, /sin esper(a|as|ar)\b/i, /no hay (larga )?espera/i, /(llega|entrega|servicio|pedido)s? (muy )?r[aá]pid/i, /al instante|al momento/i, /hech[oa]s? a mano/i, /del horno|horneado aqu[ií]/i, /reci[eé]n (hech|hornead)/i, /d[ií]a a d[ií]a|cada d[ií]a|a diario/i, /sin reservaci[oó]n|reserva/i, /bien empa(cad|quetad)/i, /ingredientes? (locales|org[aá]nic|premium|de primera)/i, /receta (secreta|familiar|de la abuela)/i,
-  /todas las noches|cada noche/i, /\btod[oa]s (coinciden|dicen|lo dicen|repiten|vuelven)/i, /\bincluye[n]?\b/i, /\bsegur[oa]s? para\b|[eé]xito seguro/i, /m[uú]sica en vivo/i, /\b(muy )?fresc[oa]s?\b/i, /\bartesanal(es)?\b/i, /tiene[n]? (sus )?(fans|seguidores)/i];
+  /todas las noches|cada noche/i, /\btod[oa]s (coinciden|dicen|lo dicen|repiten|vuelven)/i, /\bincluye[n]?\b/i, /\bsegur[oa]s? para\b|[eé]xito seguro/i, /m[uú]sica en vivo/i, /\b(muy )?fresc[oa]s?\b/i, /\bartesanal(es)?\b/i, /tiene[n]? (sus )?(fans|seguidores)/i,
+  /\bnos (lo |la )?(preguntan|piden) (seguido|siempre|a cada rato|a diario|todo el tiempo|todos los d[ií]as)\b|\b(lo|pregunta|duda) que m[aá]s nos (llega|preguntan|piden)\b|\bnos pasa seguido\b/i];
 const GASTADA = /\bno es (solo|s[oó]lo|solamente|cualquier|magia|marketing|casualidad)\b|\bno es un[ao]? [^.?!\n]{0,40}\bcualquiera\b/i;
 
 // La descripción de la foto copiada tal cual: "bowl con algo rojo y espeso" (Crush, 23-dic-2026). Quien no sabe qué es, no lo dice.
@@ -64,7 +75,14 @@ const VAGO = /\balgo (de color )?(m[aá]s )?(roj|blanc|verde|negr|oscur|marr[oó
 export const sinVago = (t) => String(t || '').split(/(?<=[.;,])\s+|\s+(?=y algo\b)/).filter((x) => !VAGO.test(x)).join(' ').replace(/[,;]\s*$/, '.').trim();
 
 /** Una pregunta sola o una invitación de pocas palabras. Con más palabras puede traer un dato: se comprueba. */
-const SIN_AFIRMAR = /^¿(?![^?]*\b(sab[ií]as|tenemos|hay|hacemos|incluye|gratis|regal\w*|abr\w+|entreg\w+|lleva|son|es|est[aá]n?|recib\w+|acept\w+)\b)[^?]{1,60}\?$|^(ven|vengan|vente|vénganse|pasa|pasen|trae|escríbenos|etiqu[eé]tal[oa]|comenta|comparte|compártelo|gu[aá]rdala|cu[eé]ntanos|an[ií]mate)\b(\s+(a|y|con|al?|los|tuyos|tus|amigos|sentarte|probarl[oa]s?|conocerl[oa]s?|conocernos|comprobarlo|platicar|visitarnos))*[.!]?$/i;
+const SIN_AFIRMAR = /^¿(?![^?]*\b(sab[ií]as|tenemos|hay|hacemos|incluye|gratis|regal\w*|abr\w+|entreg\w+|lleva|son|es|est[aá]n?|recib\w+|acept\w+)\b)[^?]{1,60}\?$|^(ven|vengan|vente|vénganse|pasa|pasen|trae|escríbenos|etiqu[eé]tal[oa]|comenta|comparte|compártelo|gu[aá]rdala|cu[eé]ntanos|an[ií]mate)\b(\s+(a|y|con|al?|los|lo|el|la|por|tu|tuy[oa]s?|taza|calma|sin|prisas?|hambre|familia|elegir|probar|pasa|cuando|quieras|gustes|tus|amigos|sentarte|probarl[oa]s?|conocerl[oa]s?|conocernos|comprobarlo|platicar|visitarnos))*[.!]?$/i;
+/**
+ * "El amigo que dice que no tiene hambre es el mismo que se acaba las papas" no es un dato del negocio, y se rechazaba por inventado.
+ * Se perdona solo si el revisor dijo que habla de la gente, la frase habla de gente y no dice nada del negocio, su comida ni su servicio.
+ */
+const DE_GENTE = /\b(amig[oa]s?|alguien|quien(es)?|personas?|gente|nadie|todos (tenemos|conocemos)|(una|cada|toda) mesa|el grupo|(el|la|un[oa]) que (dice|pide|nunca|siempre|llega|no|jura)|hay (d[ií]as|noches|tardes|antojos|un[oa]))\b/i;
+const DEL_NEGOCIO = /\d|\b(aqu[ií]|nuestr[oa]s?|nosotros|nos|tenemos|hacemos|servimos|damos|abr\w+|cierr\w+|cerr\w+|llev(a|an)|trae[n]?|viene[n]? con|incluye[n]?|sabe[n]? a|hech[oa]s?|horn\w+|ahumad\w+|caser[oa]s?|fresc\w+|artesanal\w*|reci[eé]n|receta|ingredientes?|gratis|regal\w+|precios?|barat\w+|r[aá]pid\w+|minutos?|espera\w*|reserv\w+|estaciona\w+|mascotas?|favorit\w+|m[aá]s (pedid\w+|vendid\w+)|clientes?|calificaci[oó]n|estrellas?|reseñas?|segur[oa]s?|domicilio|mejor(es)?)(?!\p{L})/iu;
+export const cosaDeLaGente = (a) => a?.de === 'gente' && DE_GENTE.test(a.frase) && !DEL_NEGOCIO.test(a.frase);
 export const fotoClara = (f) => ({ ...f, nombre: VAGO.test(f.nombre) ? '' : f.nombre, que: sinVago(f.que) });
 
 /** Todo el texto que la gente ve u oye. */
@@ -99,7 +117,8 @@ export function revisar(p, m, { previas = [], ahora = new Date() } = {}) {
     if (!pub?.fecha || ahora - new Date(pub.fecha) > 90 * 86400e3) mal.push('esa promoción o evento no es reciente: no se sabe si sigue');
     else if (!/\b(todos los|cada|siempre|de (lunes|martes|miercoles|jueves|viernes|sabado|domingo) a|(lunes|martes|miercoles|jueves|viernes|sabados?|domingos?) de)\b/.test(norm(pub.texto))) mal.push('esa promoción o evento no dice que se repita: pudo haber terminado');
   } else if (PROMO.test(todo) && !PROMO.test(p.fuente?.cita || '')) mal.push('habla de una promoción y su fuente no es una promoción vigente');
-  if (CADUCA.test(todo)) mal.push(`menciona una fecha o temporada ("${CADUCA.exec(todo)[0]}"); debe servir cualquier día`);
+  const fecha = CADUCA.exec(sinNombres(todo, m));
+  if (fecha) mal.push(`menciona una fecha o temporada ("${fecha[0]}"); debe servir cualquier día`);
   if (EXAGERA.test(todo.replace(p.fuente?.cita || '\u0000', '')) && p.angulo !== 'resena') mal.push('presume algo que no se puede comprobar');
   if (/[—–]/.test(todo)) mal.push('no uses guiones largos');
   if (m.vegano && textosDe(p).some(hablaDeCarne)) mal.push('habla de carne y el negocio es vegano');
@@ -155,7 +174,7 @@ REGLA DURA: solo puedes afirmar lo que está en los datos. No inventes ingredien
 - texto: abre con una línea que haga seguir leyendo, luego 2 a 5 frases útiles con aire (saltos de línea), una invitación y de 2 a 5 hashtags. Como máximo dos emojis. Sin guiones largos.
 - No describas la foto: quien lo ve ya la está viendo. Nada de listas de ingredientes en cada escena. Cada publicación tiene UNA idea que se sigue de la primera escena al cierre: una situación que la gente reconoce, una duda, una confesión, un consejo.
 - fuente.cita: un solo pedazo SEGUIDO de los datos, de 3 a 12 palabras, copiado letra por letra. No juntes dos pedazos ni la resumas. En el ángulo resena, el pedazo sale de una reseña.
-- No escribas "no es solo", "no es casualidad" ni "reserva": se rechazan.
+- No escribas "no es solo", "no es casualidad" ni "reserva": se rechazan. Tampoco "nos lo preguntan seguido" ni "lo que más nos piden": nadie lo sabe.
 - Una reseña se cita, no se interpreta: si alguien vio un gato, no digas que reciben gatos.
 
 ASÍ SUENAN LAS BUENAS (son de otros negocios: copia el tono, nunca sus datos ni sus frases)
@@ -241,12 +260,13 @@ Para cada publicación haz la lista de sus afirmaciones concretas sobre el negoc
 - frase: tal como está en la publicación.
 - respaldo: el pedazo de los DATOS que la sostiene, copiado tal cual. Si no hay ninguno, déjalo vacío.
 - inventada: true solo si los DATOS no la sostienen.
+- de: "negocio" si dice algo del negocio, su comida, su lugar, su servicio o sus clientes; "gente" si es una broma o una situación de la vida que pasaría en cualquier lado. Si dudas, "negocio".
 Todo lo que está en los DATOS es verdad, también las descripciones de las fotos: si una foto se describe como "pizza con jamón y albahaca", decir que hay pizza con jamón y albahaca es correcto. Decir lo mismo con otras palabras también es correcto.
 SÍ es inventada: un ingrediente, cantidad, tamaño, forma de preparar, rapidez, empaque, horario o reservación que no está en los datos; algo que el cliente no escribió; algo que se le regala o se incluye; que todos opinan lo mismo; que algo es seguro o cómodo para alguien; decir un producto junto a una foto que se describe como otra cosa; "hecho aquí", "siempre", "todos los días" si los datos no lo dicen.
 No pongas en la lista las preguntas, las invitaciones, las bromas ni las opiniones ("se antoja", "qué rico").
 Tampoco lo que habla de la gente o de situaciones de la vida y no del negocio: "hay dos tipos de personas: los que le ponen salsa hasta al último bocado", "a veces llegas con hambre de picar algo y ya", "todos tenemos un amigo que llega tarde" no son datos del negocio.`,
     contenido: `DATOS\n${datos}\n\n${ps.map(enTexto).join('\n\n')}`, max_tokens: 7000, timeoutMs: 240000,
-    schema: { type: 'object', required: ['revision'], properties: { revision: { type: 'array', items: { type: 'object', required: ['publicacion', 'afirmaciones'], properties: { publicacion: { type: 'number' }, afirmaciones: { type: 'array', items: { type: 'object', required: ['frase', 'respaldo', 'inventada'], properties: { frase: { type: 'string' }, respaldo: { type: 'string' }, inventada: { type: 'boolean' } } } } } } } } } })).data, 'revision');
+    schema: { type: 'object', required: ['revision'], properties: { revision: { type: 'array', items: { type: 'object', required: ['publicacion', 'afirmaciones'], properties: { publicacion: { type: 'number' }, afirmaciones: { type: 'array', items: { type: 'object', required: ['frase', 'respaldo', 'inventada'], properties: { frase: { type: 'string' }, respaldo: { type: 'string' }, inventada: { type: 'boolean' }, de: { type: 'string', enum: ['negocio', 'gente'] } } } } } } } } } })).data, 'revision');
   const sostiene = (r) => { const t = norm(r); if (t.length < 4) return false; if (base.includes(t)) return true; const w = t.split(' ').filter((x) => x.length > 3); return w.length > 0 && w.filter((x) => palabras.has(x)).length / w.length >= 0.8; };
   const literal = (r) => { const t = norm(r); return t.length >= 8 && base.includes(t); };
   // Lo que marca como inventado solo se perdona si copió un pedazo que sí está, o si sus propias palabras están en los datos; lo que da por bueno, solo si el pedazo que copió existe.
@@ -254,7 +274,7 @@ Tampoco lo que habla de la gente o de situaciones de la vida y no del negocio: "
   // "Ven a sentarte." o "¿Ya probaste algo vegano?" no afirman nada, y el revisor a veces los marca (Crush, 23-dic-2026).
   // Lo que el revisor no contestó no se da por bueno.
   return ps.map((_, i) => { const x = l.find((y) => Number(y.publicacion) === i + 1); if (!x || !Array.isArray(x.afirmaciones)) return null;
-    return x.afirmaciones.filter((a) => a && String(a.frase || '').trim() && !SIN_AFIRMAR.test(String(a.frase).trim()) && (a.inventada === true || a.inventada === 'true' ? !enDatos(a.frase) && !literal(a.respaldo) : !sostiene(a.respaldo || ''))).map((a) => String(a.frase).trim()); });
+    return x.afirmaciones.filter((a) => a && String(a.frase || '').trim() && !SIN_AFIRMAR.test(String(a.frase).trim()) && !cosaDeLaGente(a) && (a.inventada === true || a.inventada === 'true' ? !enDatos(a.frase) && !literal(a.respaldo) : !sostiene(a.respaldo || ''))).map((a) => String(a.frase).trim()); });
 }
 
 /** Revisa los hechos y corrige una vez; lo que sigue con inventos se descarta. → { buenas, rechazos } */
