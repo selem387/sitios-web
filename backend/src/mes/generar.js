@@ -237,6 +237,7 @@ export async function preparar(id, { log = (t) => console.log(`[mes] ${t}`), dep
     // 2) Videos, de a tres
     f.estado = 'videos'; if (/^(publicador|fetch failed|falta PUBLICADOR)/.test(f.error || '')) f.error = null; await guardar(f);
     const colores = await (deps.colores || coloresDelNegocio)(m, e);
+    if (!f.calendario) await ponerAdelanto(f, n, m, { colores, L });
     for (;;) {
       const cola = f.publicaciones.filter((p) => p.estado === 'pendiente');
       if (!cola.length) break;
@@ -248,8 +249,10 @@ export async function preparar(id, { log = (t) => console.log(`[mes] ${t}`), dep
           // El publicador caído o sin la ruta no es culpa de la publicación: no le gasta intentos y se sigue después.
           if (/publicador (404|5\d\d)|fetch failed|falta PUBLICADOR/.test(p.motivo || '')) { p.intentos -= 1; p.estado = 'pendiente'; p.sin = []; caido = p.motivo; }
           await guardar(f);
+          if (p.video && !f.calendario) await ponerAdelanto(f, n, m, { colores });
         }
       }));
+      if (!f.calendario) await ponerAdelanto(f, n, m, { colores, L });
       if (caido) { f.error = caido; await guardar(f); L(`en pausa: ${caido}`); return f; }
     }
     // 3) Calendario
@@ -274,6 +277,24 @@ export async function ponerCalendario(f, n, m, { colores = [] } = {}) {
   const r = await C.guardar({ referencia: `prospecto:${n.folio}:${f.mes}`, negocio: n.nombre, mes: f.mes, color: c.fondo === '#17130f' ? (colores[0] || null) : c.fondo, logo: m.logo,
     publicaciones: f.publicaciones.filter((p) => p.estado === 'lista').map((p) => ({ dia: p.dia, imagen: p.imagen, video: p.video, texto: p.texto, redes: ['facebook', 'instagram'] })) });
   return r.token;
+}
+
+/**
+ * Adelanto para el equipo mientras se hacen los videos: el mismo calendario (y la misma liga) con la foto, el texto y lo que
+ * dirá cada video. El negocio no lo ve ni se le puede enviar: el mes sigue sin calendario hasta que esté completo.
+ */
+export async function ponerAdelanto(f, n, m, { colores = [], L = () => {} } = {}) {
+  try {
+    const url = new Map(m.fotos.map((x) => [String(x.id), x.url]));
+    const pubs = f.publicaciones.filter((p) => p.estado !== 'fallo' && p.escenas?.length).map((p) => (p.video
+      ? { dia: p.dia, imagen: p.imagen, video: p.video, texto: p.texto }
+      : { dia: p.dia, imagen: url.get(String(p.escenas[0].foto)), texto: p.texto, adelanto: { formato: porClave.get(p.formato)?.nombre || '', escenas: p.escenas.map((x) => ({ pantalla: x.pantalla, voz: x.voz })), cierre: `${p.cta.titulo}. ${p.cta.voz}` } })).filter((p) => p.imagen);
+    if (!pubs.some((p) => p.adelanto)) return null;
+    const { coloresVideo } = await import('./plantillas.js'), c = coloresVideo(colores), C = await import('../calendario/index.js');
+    const r = await C.guardar({ referencia: `prospecto:${n.folio}:${f.mes}`, negocio: n.nombre, mes: f.mes, color: c.fondo === '#17130f' ? (colores[0] || null) : c.fondo, logo: m.logo, publicaciones: pubs });
+    L(`adelanto del calendario ${r.token}: ${pubs.filter((p) => p.video).length} de ${pubs.length} con video`);
+    return r.token;
+  } catch (e) { L(`adelanto del calendario: ${e.message}`); return null; }
 }
 
 /** "Rehacer esta publicación" (el equipo, desde el calendario): se hace otra desde cero con otro formato; la de ahora se queda hasta que esté. */

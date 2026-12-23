@@ -31,7 +31,7 @@ test('Mes de publicaciones', { skip: !PG && 'sin PRUEBAS_PG_URL' }, async (t) =>
     mirar: async (p) => (falla(p) ? { ok: false, motivos: ['letras cortadas'] } : { ok: true, motivos: [] }), guardarImagen: async () => 'https://x.mx/portada.jpg',
   };
   const fila = async (id) => (await q('SELECT * FROM prospeccion.meses WHERE id=$1', [id])).rows[0];
-  let id;
+  let id, adelanto;
 
   await t.test('encargar dos veces es el mismo encargo', async () => {
     const a = await G.encargar(1, { mes: '2027-01' }), b = await G.encargar(1, { mes: '2027-01' });
@@ -44,6 +44,9 @@ test('Mes de publicaciones', { skip: !PG && 'sin PRUEBAS_PG_URL' }, async (t) =>
     const f = await fila(id);
     assert.equal(f.publicaciones.length, 30); assert.equal(f.estado, 'videos'); assert.equal(f.intentos, 0); assert.equal(f.calendario, null);
     assert.ok(f.publicaciones.every((p) => p.estado === 'pendiente' && !p.intentos && !(p.sin || []).length));
+    // El equipo ya puede ver el calendario con foto, texto y lo que dirá cada video; el mes sigue sin calendario, así que no se envía.
+    adelanto = (await (await import('../src/entrevista/db.js')).q(`SELECT * FROM calendarios WHERE referencia LIKE 'prospecto:%:2027-01'`)).rows[0];
+    assert.equal(adelanto.publicaciones.length, 30); assert.ok(C.enAdelanto(adelanto)); assert.ok(adelanto.publicaciones.every((p) => p.imagen && !p.video && p.adelanto.escenas.length));
   });
   await t.test('al volver sigue donde iba: no reescribe, cambia de formato lo que no pasa y arma el calendario', async () => {
     caido = false; falla = (p) => p.n === 3 && p.intentos === 1;
@@ -59,6 +62,7 @@ test('Mes de publicaciones', { skip: !PG && 'sin PRUEBAS_PG_URL' }, async (t) =>
     assert.equal(tres.intentos, 2); assert.equal(tres.estado, 'lista'); assert.ok(!tres.sin.includes(tres.formato), 'salió con otro formato');
     assert.equal(llamadas.piezas.length, 31); assert.equal(new Set(llamadas.piezas).size, 31, 'ninguna pieza se pidió dos veces');
     const c = await C.leer(f.calendario);
+    assert.equal(f.calendario, adelanto.token, 'la liga del adelanto es la misma'); assert.equal(C.enAdelanto(c), false);
     assert.equal(c.publicaciones.length, 30); assert.equal(c.mes, '2027-01'); assert.equal(c.negocio, 'Burger Sol'); assert.ok(c.publicaciones.every((p) => p.video && p.imagen && p.texto));
     assert.equal(c.abierto, null, 'nadie lo ha abierto'); assert.equal(f.enviado_en, null, 'no se le mandó a nadie');
   });

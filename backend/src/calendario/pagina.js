@@ -34,7 +34,7 @@ const MARCA = (p) => `<i class="marca ${p.publicada ? 'aprobada' : esc(p.decisio
  * publicaciones); y la del equipo, que se ve como la primera pero no cuenta visitas ni elige plan. Con sesión de operador,
  * además corrige textos y manda rehacer.
  */
-export function paginaCalendario(cal, planes, { equipo = false, operador = false, cliente = false } = {}) {
+export function paginaCalendario(cal, planes, { equipo = false, operador = false, cliente = false, adelanto = false } = {}) {
   const [a, m] = cal.mes.split('-').map(Number);
   const mes = MESES[m - 1];
   const total = new Date(Date.UTC(a, m, 0)).getUTCDate();
@@ -103,6 +103,7 @@ dialog{border:0;padding:0;margin:0;color:var(--tinta);background:#fff;max-width:
 .marca{position:absolute;left:0;right:0;top:0;font:700 12px/1.3 Figtree,sans-serif;letter-spacing:-.03em;padding:2px 0;text-align:center;background:#fff;color:#1c1d1b;overflow:hidden;white-space:nowrap}.marca.aprobada{background:#1d6b3a;color:#fff}.marca.no{background:#5b5e59;color:#fff}.marca.cambio{background:#ffe08a;color:#2b2100}
 .equipo{background:#fff3c9;color:#2b2100;font-size:16px;padding:10px 0}.equipo b{font-weight:700}
 .decide{display:grid;gap:10px;margin-top:20px}.decide .par{display:grid;grid-template-columns:1fr 1fr;gap:10px}.decide .elegir{margin-top:0!important}.decide textarea{font:inherit;width:100%;min-height:150px;border:1px solid #8b8e88;border-radius:10px;padding:12px;background:#fff;color:inherit}.decide label{font-weight:600}
+.falta{background:#dfe8ff;color:#14234f}.guion{margin-top:22px;border-top:1px solid var(--linea);padding-top:16px}.guion h3{margin:0 0 8px;font-size:20px}.guion ol{margin:0 0 12px;padding-left:22px}.guion li{margin-bottom:10px}.guion b{display:block}.guion p{color:var(--gris);font-size:16px;margin-top:4px}
 .lleno{background:var(--c);color:#fff}.como{margin:0;font-weight:600}
 @media(hover:hover){.dia:not(.vacio):hover{transform:scale(1.04);z-index:1}.elegir:hover,.cta:hover{filter:brightness(.94)}}
 @media(max-width:420px){.marca{font-size:10.5px;letter-spacing:-.04em}}@media(min-width:760px){.marca{font-size:14px;letter-spacing:0;padding:4px}.marco{padding:0 28px}.semana,.mes{gap:12px}.semana{font-size:16px;text-align:left}.semana span span{display:inline}.dia{text-align:left}.foto,.visto .foto::after{border-radius:10px}.dia .num{font-size:19px}.tri{width:18px;height:21px;right:11px;bottom:11px}
@@ -111,7 +112,7 @@ dialog{border:0;padding:0;margin:0;color:var(--tinta);background:#fff;max-width:
 #oferta{width:min(960px,94vw);margin:auto;border-radius:18px;padding:14px 28px 28px}}
 @media(prefers-reduced-motion:reduce){*{transition:none!important}}
 </style></head><body>
-${equipo ? `<div class="equipo"><div class="marco"><b>Vista del equipo.</b> Así la ve el negocio. Lo que abras aquí no cuenta como su visita.${operador ? ' Al abrir un día puedes cambiar su texto o mandarla rehacer.' : ''}</div></div>` : ''}<header><div class="marco"><div class="quien">${cal.logo ? `<img src="${esc(cal.logo)}" alt="${esc(cal.negocio)}">` : `<span>${esc(cal.negocio)}</span>`}</div>
+${equipo ? `<div class="equipo"><div class="marco"><b>Vista del equipo.</b> Así la ve el negocio. Lo que abras aquí no cuenta como su visita.${operador ? ' Al abrir un día puedes cambiar su texto o mandarla rehacer.' : ''}</div></div>${adelanto ? `<div class="equipo falta"><div class="marco"><b>Adelanto: ${videos ? `${videos} de ${pubs.length} videos hechos` : 'faltan los videos'}.</b> Por ahora ves una foto, el texto y lo que dirá cada video. El negocio todavía no puede abrirlo.</div></div>` : ''}` : ''}<header><div class="marco"><div class="quien">${cal.logo ? `<img src="${esc(cal.logo)}" alt="${esc(cal.negocio)}">` : `<span>${esc(cal.negocio)}</span>`}</div>
 <h1>${cliente ? `Aprueba tus publicaciones de ${mes}` : `Tu ${mes} ya está listo`}</h1><p>${cliente ? 'Toca un día, mírala y apruébala. Solo sale en tus redes lo que tú apruebas.' : `${pubs.length} publicaciones${cuenta ? `, ${cuenta}` : ''}. Toca un día para verla.`}</p></div></header>
 <main class="marco"><div class="semana" aria-hidden="true">${DIAS.map((d) => `<span>${d[0].toUpperCase()}<span>${d.slice(1)}</span></span>`).join('')}</div>
 <div class="mes">${celdas}</div>${videos ? '<p class="nota">Las que tienen un triángulo son videos.</p>' : ''}
@@ -119,7 +120,7 @@ ${cliente ? '<p class="aviso" id="avisoc" role="status" hidden></p>' : `<section
 ${cliente && equipo ? '' : `<div class="barra">${cliente ? '<button type="button" class="cta" id="todas"></button>' : '<button type="button" class="cta" id="quiero">Quiero estas publicaciones</button>'}</div>`}
 <dialog id="ver" aria-labelledby="fecha"><div class="tope"><strong id="fecha"></strong><button type="button" class="redondo" data-cerrar aria-label="Cerrar"><svg viewBox="0 0 24 24"><path d="M5 5l14 14M19 5L5 19"/></svg></button></div>
 <div class="cuerpo"><div class="medio"><div id="pieza" style="display:contents"></div><button type="button" class="redondo ant" aria-label="Día anterior"><svg viewBox="0 0 24 24"><path d="M15 4l-8 8 8 8"/></svg></button><button type="button" class="redondo sig" aria-label="Día siguiente"><svg viewBox="0 0 24 24"><path d="M9 4l8 8-8 8"/></svg></button></div>
-<div class="texto"><p class="en"></p><p id="copy"></p>${datos.cliente || operador ? '<div class="decide"></div>' : ''}</div></div></dialog>
+<div class="texto"><p class="en"></p><p id="copy"></p>${adelanto ? '<div id="guion" class="guion" hidden></div>' : ''}${datos.cliente || operador ? '<div class="decide"></div>' : ''}</div></div></dialog>
 <dialog id="oferta" aria-labelledby="ofertat"><div class="tope"><h2 id="ofertat">Elige tu plan</h2><button type="button" class="redondo" data-cerrar aria-label="Cerrar"><svg viewBox="0 0 24 24"><path d="M5 5l14 14M19 5L5 19"/></svg></button></div>${tarjetas(planes)}</dialog>
 <script>(()=>{
 const D=${json(datos)},$=(s,r=document)=>r.querySelector(s),$$=(s)=>[...document.querySelectorAll(s)];
@@ -135,6 +136,7 @@ function pinta(i){k=i;const p=D.pubs[i],z=$('#pieza');
   const e=document.createElement(p.video?'video':'img');
   if(p.video){Object.assign(e,{poster:p.imagen,muted:true,loop:true,playsInline:true,controls:true,preload:'auto'});e.setAttribute('playsinline','');e.src=p.video}else{e.src=p.imagen;e.alt='Publicación del '+p.fecha}
   z.append(e);if(p.video)e.play().catch(()=>{});
+  const g=$('#guion');if(g){g.textContent='';g.hidden=!p.adelanto;if(p.adelanto){const t=(e,x)=>{const n=document.createElement(e);n.textContent=x;return n},o=document.createElement('ol');g.append(t('h3','Lo que dirá el video'));p.adelanto.escenas.forEach(s=>{const l=document.createElement('li');l.append(t('b',s.pantalla),t('span',s.voz));o.append(l)});g.append(o,t('p','Cierre: '+p.adelanto.cierre),t('p','Formato: '+p.adelanto.formato))}}
   decide(i);
   $('.ant').disabled=i===0;$('.sig').disabled=i===D.pubs.length-1;$('.cuerpo').scrollTop=0;$('.texto').scrollTop=0;
   if(!vistos.has(i)){vistos.add(i);if(VENDE)$('[data-i="'+i+'"]').classList.add('visto');anota({tipo:'dia',dia:p.dia})}}

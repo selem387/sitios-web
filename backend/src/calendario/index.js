@@ -60,6 +60,12 @@ export function migrar({ q = db.q } = {}) {
 const esHttps = (u) => { try { return new URL(u).protocol === 'https:'; } catch { return false; } };
 const mal = (m) => { throw new HttpError(400, m); };
 
+/** Lo que dirá un video que todavía no está hecho; solo lo ve el equipo. */
+const limpiaAdelanto = (a) => ({ formato: String(a.formato || '').slice(0, 60), cierre: String(a.cierre || '').slice(0, 300),
+  escenas: (Array.isArray(a.escenas) ? a.escenas : []).slice(0, 8).map((e) => ({ pantalla: String(e?.pantalla || '').replace(/\*/g, '').slice(0, 80), voz: String(e?.voz || '').slice(0, 300) })) });
+/** ¿Le faltan videos? Entonces solo lo ve el equipo. */
+export const enAdelanto = (cal) => cal.publicaciones.some((p) => p.adelanto);
+const AVISO_ADELANTO = ['Tus publicaciones están casi listas', 'Estamos terminando los videos. Te avisamos por WhatsApp en cuanto puedas verlas.'];
 /** Revisa y limpia lo que manda el generador. Nunca se guarda un calendario incompleto. */
 export function validar(d) {
   const mes = String(d?.mes || '');
@@ -79,7 +85,7 @@ export function validar(d) {
     if (p.video && !esHttps(p.video)) mal(`día ${dia}: video no válido`);
     const texto = String(p.texto || '').trim() || mal(`día ${dia}: falta el texto`);
     const redes = (Array.isArray(p.redes) ? p.redes : []).filter((r) => REDES.has(r));
-    return { dia, imagen: p.imagen, video: p.video || null, texto: texto.slice(0, 5000), redes: redes.length ? redes : ['facebook', 'instagram'] };
+    return { dia, imagen: p.imagen, video: p.video || null, texto: texto.slice(0, 5000), redes: redes.length ? redes : ['facebook', 'instagram'], ...(p.adelanto && !p.video ? { adelanto: limpiaAdelanto(p.adelanto) } : {}) };
   }).sort((x, y) => x.dia - y.dia);
   const ligas_pago = {};
   for (const p of PLANES) if (d.ligas_pago?.[p.clave]) ligas_pago[p.clave] = esHttps(d.ligas_pago[p.clave]) ? d.ligas_pago[p.clave] : mal(`liga de pago no válida: ${p.clave}`);
@@ -140,6 +146,7 @@ export async function anotar(token, ev, { q = db.q } = {}) {
   if (!EVENTOS.includes(ev?.tipo)) mal('evento desconocido');
   const c = await leer(token, { q });
   if (!c) throw new HttpError(404, 'No existe ese calendario');
+  if (enAdelanto(c)) return { ok: true };
   if (ev.tipo === 'abierto') await q('UPDATE calendarios SET abierto=coalesce(abierto, now()) WHERE token=$1', [token]);
   if (ev.tipo === 'planes') await q('UPDATE calendarios SET planes_vistos=coalesce(planes_vistos, now()) WHERE token=$1', [token]);
   if (ev.tipo === 'dia') {
@@ -210,7 +217,9 @@ export function registerCalendarioRoutes(app, wrap, { q = db.q, mira = quienMira
     if (!cal) return c.html(paginaNoEsta(), 404);
     const x = esProspecto(cal) ? await (await V()).contexto(cal).catch((e) => { console.error('[calendario] contexto', e.message); return null; }) : null;
     const { equipo, operador } = t === 'ejemplo' ? {} : await quien(c, x);
-    return c.html(paginaCalendario({ ...cal, publicaciones: conCambios(cal) }, PLANES, { equipo, operador: operador && Boolean(x), cliente: Boolean(x?.pagado) }));
+    const adelanto = enAdelanto(cal);
+    if (adelanto && !equipo) return c.html(paginaAviso(...AVISO_ADELANTO));
+    return c.html(paginaCalendario({ ...cal, publicaciones: conCambios(cal) }, PLANES, { equipo, adelanto, operador: operador && Boolean(x) && !adelanto, cliente: Boolean(x?.pagado) }));
   }));
   app.post('/calendario/:token/evento', wrap(async (c) => {
     const ev = await cuerpo(c);
@@ -221,6 +230,7 @@ export function registerCalendarioRoutes(app, wrap, { q = db.q, mira = quienMira
   app.post('/calendario/:token/decidir', wrap(async (c) => {
     const t = c.req.param('token'), d = await cuerpo(c), cal = await leer(t, { q });
     if (!cal || !esProspecto(cal)) throw new HttpError(404, 'No existe ese calendario');
+    if (enAdelanto(cal)) throw new HttpError(409, 'Todavía se están haciendo los videos de este calendario.');
     const x = await (await V()).contexto(cal), { operador } = await quien(c, x);
     if (operador) {
       if (!(await propio(c))) throw new HttpError(403, 'Solicitud no válida.');
@@ -236,6 +246,7 @@ export function registerCalendarioRoutes(app, wrap, { q = db.q, mira = quienMira
     cabeceras(c);
     const cal = await leer(c.req.param('token'), { q }).catch(() => null);
     if (!esProspecto(cal)) return next();
+    if (enAdelanto(cal)) return c.html(paginaAviso(...AVISO_ADELANTO), 409);
     try { return await hacer(c, cal, await V()) || c.html(paginaNoEsta(), 404); } catch (e) {
       console.error('[calendario]', c.req.path.replace(/[\w-]{22}/, '…'), e.message);
       return c.html(paginaAviso('No pudimos abrir esta página', 'No se hizo ningún cargo. Vuelve a intentarlo en unos minutos.'), 502);
