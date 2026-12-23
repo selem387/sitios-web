@@ -1,5 +1,5 @@
 // La operadora revisa las 30 antes de que el negocio las vea (23-dic-2026, Sebastián: "si la operadora las revisa"). En el
-// calendario del equipo abre cada una y toca "Está bien", cambia el texto o la manda rehacer; con las 30 vistas, las aprueba. Hasta
+// calendario del equipo abre cada una y toca "Aprobar" o modifica su texto o su video; con las 30 vistas, las aprueba. Hasta
 // entonces el negocio ve "Estamos terminando" y no se le puede enviar. La revisión automática corre antes que la de ella.
 // calendarios.revision = { "<dia>": { ve, en, por } }: `ve` es la huella de lo que revisó, así que si esa publicación cambia después,
 // vuelve a quedar sin revisar.
@@ -11,31 +11,36 @@ const huella = (p) => crypto.createHash('sha1').update(JSON.stringify([p.video |
 const cambios = async (cal) => (await import('../calendario/index.js')).conCambios(cal);
 /** Días que faltan por revisar. */
 export async function porRevisar(cal) { return (await cambios(cal)).filter((p) => cal.revision?.[p.dia]?.ve !== huella(p)).map((p) => p.dia); }
+/** Las publicaciones como las lleva el mes (mes/generar.js), con su estado. */
+async function delMes(cal) {
+  const r = deReferencia(cal.referencia);
+  return (r && (await pdb.q('SELECT m.publicaciones FROM prospeccion.meses m JOIN prospeccion.negocios n ON n.id=m.negocio_id WHERE n.folio=$1 AND m.mes=$2', [r.folio, r.mes])).rows[0]?.publicaciones) || [];
+}
+/** Días cuyo video se está regenerando; mientras, se ve el de antes. */
+export const haciendo = async (cal) => (await delMes(cal)).filter((p) => p.anterior && p.estado !== 'lista').map((p) => p.dia);
 /**
  * En qué debe fijarse la operadora: el texto nombra algo que la foto no muestra, o la voz no dice lo escrito. Lo de forma ("letras
  * cortadas") no se le enseña: casi siempre son los subtítulos, que salen por partes. → { dia: texto }
  */
 export async function notas(cal) {
-  const r = deReferencia(cal.referencia);
-  const m = r && (await pdb.q('SELECT m.publicaciones FROM prospeccion.meses m JOIN prospeccion.negocios n ON n.id=m.negocio_id WHERE n.folio=$1 AND m.mes=$2', [r.folio, r.mes])).rows[0];
-  return Object.fromEntries((m?.publicaciones || []).filter((p) => p.dia && /^fíjate: /.test(p.aviso || '')).map((p) => [p.dia, p.aviso.slice(8)]));
+  return Object.fromEntries((await delMes(cal)).filter((p) => p.dia && /^fíjate: /.test(p.aviso || '')).map((p) => [p.dia, p.aviso.slice(8)]));
 }
 
 const mal = (status, m) => { throw Object.assign(new Error(m), { status }); };
 const cq = async (s, p) => (await import('../entrevista/db.js')).q(s, p);
-/** "Está bien" en un día. → { faltan } */
+/** "Aprobar" en un día: es la marca de la operadora, aparte de lo que apruebe el negocio (calendarios.decisiones). → { faltan } */
 export async function marcar(cal, dia, { por = null } = {}) {
   const p = (await cambios(cal)).find((x) => x.dia === Number(dia)) || mal(400, 'Ese día no existe.');
   const r = (await cq(`UPDATE calendarios SET revision = revision || $2::jsonb, actualizado=now() WHERE token=$1 RETURNING revision`, [cal.token, JSON.stringify({ [p.dia]: { ve: huella(p), en: new Date().toISOString(), por } })])).rows[0];
   return { faltan: await porRevisar({ ...cal, revision: r.revision }) };
 }
-/** "Aprobar sus publicaciones": desde aquí el negocio las puede ver. No le manda nada. */
+/** "Terminar y mostrárselas al negocio": desde aquí el negocio las puede ver. No le manda nada. */
 export async function aprobar(cal, { por = null } = {}) {
   const r = deReferencia(cal.referencia), faltan = await porRevisar(cal);
   if (!r) mal(404, 'Este calendario no es de un negocio.');
-  if (faltan.length) mal(409, faltan.length === 1 ? `Falta revisar la del día ${faltan[0]}.` : `Faltan ${faltan.length} por revisar.`);
+  if (faltan.length) mal(409, faltan.length === 1 ? `Falta aprobar la del día ${faltan[0]}.` : `Faltan ${faltan.length} por aprobar.`);
   const x = (await pdb.q(`UPDATE prospeccion.meses m SET revisado_en=coalesce(m.revisado_en, now()), revisado_por=coalesce(m.revisado_por, $3) FROM prospeccion.negocios n WHERE n.id=m.negocio_id AND n.folio=$1 AND m.mes=$2 AND m.estado='listo' RETURNING m.id`, [r.folio, r.mes, por])).rows[0];
-  if (!x) mal(409, 'Todavía se está rehaciendo alguna. Vuelve en unos minutos.');
+  if (!x) mal(409, 'Todavía se está regenerando algún video. Vuelve en unos minutos.');
   console.log(`[mes] ${r.folio} ${r.mes} revisadas por ${por || 'el equipo'}: ya las puede ver el negocio`);
   return { ok: true };
 }

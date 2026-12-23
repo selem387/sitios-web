@@ -48,9 +48,9 @@ const MARCA = (p) => `<i class="marca ${p.publicada ? 'aprobada' : esc(p.decisio
 /**
  * Tres formas de la misma página: la del negocio antes de contratar (ver y elegir plan); la del cliente (aprobar sus
  * publicaciones); y la del equipo, que se ve como la primera pero no cuenta visitas ni elige plan. Con sesión de operador,
- * además corrige textos y manda rehacer. rec: va en la liga única, { paso, sigue: { url, boton } }; ahí los planes van en su propio paso.
+ * además modifica su texto o su video. haciendo: los días cuyo video se está regenerando. rec: va en la liga única, { paso, sigue: { url, boton } }; ahí los planes van en su propio paso.
  */
-export function paginaCalendario(cal, planes, { equipo = false, operador = false, cliente = false, adelanto = false, prueba = false, rec = null, revisa = null, espera = false } = {}) {
+export function paginaCalendario(cal, planes, { equipo = false, operador = false, cliente = false, adelanto = false, prueba = false, rec = null, revisa = null, espera = false, haciendo = [] } = {}) {
   // Las fechas: un mes completo (los de antes) o 30 días desde que el negocio aceptó su página. Si todavía no acepta, van por número.
   const [a, m] = cal.mes.split('-').map(Number), sinFecha = cal.flotante && !cal.inicio;
   const mes = cal.flotante ? '' : MESES[m - 1];
@@ -68,9 +68,9 @@ export function paginaCalendario(cal, planes, { equipo = false, operador = false
     const d = k + 1, i = porDia.get(d), ini = d === 1 && hueco ? ` style="grid-column-start:${hueco + 1}"` : '';
     if (i === undefined) return `<div class="dia vacio"${ini}><span class="num">${letrero(d)}</span><span class="foto"></span></div>`;
     const p = pubs[i];
-    return `<button type="button" class="dia" data-i="${i}"${ini} aria-label="${cal.flotante ? larga(d) : `${semana(d)} ${d}`}, ver ${p.video ? 'video' : 'imagen'}"><span class="num">${letrero(d)}</span><span class="foto"><img src="${esc(p.imagen)}" alt="" loading="${d < 22 ? 'eager' : 'lazy'}" decoding="async">${p.video ? '<svg class="tri" viewBox="0 0 10 12" aria-hidden="true"><path d="M0 0l10 6-10 6z"/></svg>' : ''}${p.decision || p.publicada ? MARCA(p) : revisa && !revisa.faltan.includes(d) ? '<i class="marca aprobada">Revisada</i>' : ''}</span></button>`;
+    return `<button type="button" class="dia" data-i="${i}"${ini} aria-label="${cal.flotante ? larga(d) : `${semana(d)} ${d}`}, ver ${p.video ? 'video' : 'imagen'}"><span class="num">${letrero(d)}</span><span class="foto"><img src="${esc(p.imagen)}" alt="" loading="${d < 22 ? 'eager' : 'lazy'}" decoding="async">${p.video ? '<svg class="tri" viewBox="0 0 10 12" aria-hidden="true"><path d="M0 0l10 6-10 6z"/></svg>' : ''}${p.decision || p.publicada ? MARCA(p) : revisa && !revisa.faltan.includes(d) ? '<i class="marca aprobada">Aprobada</i>' : ''}</span></button>`;
   }).join('');
-  const datos = { token: cal.token, ejemplo: cal.token === 'ejemplo', equipo, operador, cliente: cliente && !equipo, vende: !cliente && !revisa && !rec, revisa: Boolean(revisa), pubs: pubs.map((p) => ({ ...p, fecha: larga(p.dia), ...(revisa ? { bien: !revisa.faltan.includes(p.dia), fijate: revisa.notas?.[p.dia] || null } : {}) })) };
+  const datos = { token: cal.token, ejemplo: cal.token === 'ejemplo', equipo, operador, cliente: cliente && !equipo, vende: !cliente && !revisa && !rec, revisa: Boolean(revisa), pubs: pubs.map((p) => ({ ...p, fecha: larga(p.dia), ...(haciendo.includes(p.dia) ? { haciendo: true } : {}), ...(revisa ? { bien: !revisa.faltan.includes(p.dia), fijate: revisa.notas?.[p.dia] || null } : {}) })) };
   const aviso = cliente ? null : avisoConectar(cal);
   const cuenta = videos === pubs.length ? 'todas con video' : videos ? `${videos} con video` : '';
   return `<!doctype html><html lang="es-MX"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
@@ -109,9 +109,10 @@ dialog{border:0;padding:0;margin:0;color:var(--tinta);background:#fff;max-width:
 .tope strong{font:600 20px/1.2 "Bricolage Grotesque",sans-serif}.tope strong::first-letter{text-transform:uppercase}
 .redondo{width:46px;height:46px;border-radius:50%;display:grid;place-items:center;flex:none}.redondo svg{width:22px;height:22px;fill:none;stroke:currentColor;stroke-width:2.6;stroke-linecap:round;stroke-linejoin:round}
 .cuerpo{overflow:auto;overscroll-behavior:contain;padding-bottom:calc(20px + env(safe-area-inset-bottom))}
-.medio{position:relative;background:#14150f;display:grid;grid-template:minmax(0,1fr)/minmax(0,1fr);place-items:center;overflow:hidden;height:min(64dvh,125vw);touch-action:pan-y}.medio:has(img){background:#fff}
+.medio{position:relative;background:#14150f;display:grid;grid-template:minmax(0,1fr)/minmax(0,1fr);place-items:center;overflow:hidden;height:min(60dvh,125vw);margin:4px 14px 0;border-radius:12px;touch-action:pan-y}.medio:has(img){background:#fff}
 .medio img,.medio video{width:100%;height:100%;object-fit:contain;display:block}
-.medio .redondo{position:absolute;top:50%;margin-top:-23px;background:#fff;box-shadow:0 1px 6px #0005}.ant{left:10px}.sig{right:10px}.redondo:disabled{visibility:hidden}
+.dias{gap:4px;padding-left:8px}.dias strong{flex:1;text-align:center;font-size:18px}.dias [data-cerrar]{margin-left:auto}.redondo:disabled{opacity:.25;cursor:default}
+.haciendo{margin:0;padding:14px 16px;border-radius:10px;background:#fff3c9;color:#2b2100}.haciendo b{display:block;font-size:18px;margin-bottom:4px}
 .texto{padding:18px 16px 0;max-width:62ch}.texto p{margin:0;white-space:pre-line;overflow-wrap:anywhere}.en{color:var(--gris);font-size:16px;margin-bottom:8px!important}
 #oferta{width:100%;max-height:94dvh;margin-top:auto;border-radius:18px 18px 0 0;overflow:auto;padding:6px 16px calc(22px + env(safe-area-inset-bottom));background:var(--fondo)}
 #oferta .tope{padding:8px 0 4px;align-items:flex-start}#oferta h2{margin:8px 0 12px;font-size:32px}
@@ -119,21 +120,24 @@ dialog{border:0;padding:0;margin:0;color:var(--tinta);background:#fff;max-width:
 .equipo{background:#fff3c9;color:#2b2100;font-size:16px;padding:10px 0}.equipo b{font-weight:700}.equipo a{color:inherit}
 .decide{display:grid;gap:10px;margin-top:20px}.decide .par{display:grid;grid-template-columns:1fr 1fr;gap:10px}.decide .elegir{margin-top:0!important}.decide textarea{font:inherit;width:100%;min-height:150px;border:1px solid #8b8e88;border-radius:10px;padding:12px;background:#fff;color:inherit}.decide label{font-weight:600}
 .falta{background:#dfe8ff;color:#14234f}.guion{margin-top:22px;border-top:1px solid var(--linea);padding-top:16px}.guion h3{margin:0 0 8px;font-size:20px}.guion ol{margin:0 0 12px;padding-left:22px}.guion li{margin-bottom:10px}.guion b{display:block}.guion p{color:var(--gris);font-size:16px;margin-top:4px}
+.revisa .falta{font-size:14px}.revisa .quien{gap:18px;font:800 clamp(26px,7vw,40px)/1.1 "Bricolage Grotesque",Figtree,sans-serif;letter-spacing:-.02em;overflow-wrap:anywhere}.revisa .quien img{height:clamp(72px,20vw,104px);max-width:45%;flex:none;border-radius:12px;padding:8px}
+.revisa .foto:has(.aprobada)::after{content:"";position:absolute;inset:0;border:4px solid #1d8a45;border-radius:inherit}.revisa .marca.aprobada{background:#1d8a45;padding:4px 0 3px}
+.revisa h1{font-size:clamp(20px,5vw,25.6px);line-height:1.2;letter-spacing:-.01em;margin:18px 0 4px}
 .lleno{background:var(--c);color:#fff}.como{margin:0;font-weight:600}
 @media(hover:hover){.dia:not(.vacio):hover{transform:scale(1.04);z-index:1}.elegir:hover,.cta:hover{filter:brightness(.94)}}
 @media(max-width:420px){.marca{font-size:10.5px;letter-spacing:-.04em}}@media(min-width:760px){.marca{font-size:14px;letter-spacing:0;padding:4px}.marco{padding:0 28px}.semana,.mes{gap:12px}.semana{font-size:16px;text-align:left}.semana span span{display:inline}.dia{text-align:left}.foto,.visto .foto::after{border-radius:10px}.dia .num{font-size:19px}.tri{width:18px;height:21px;right:11px;bottom:11px}
-#ver{width:min(980px,94vw);height:min(720px,92dvh);margin:auto;border-radius:16px;overflow:hidden}.cuerpo{display:grid;grid-template-columns:minmax(0,1.15fr) minmax(0,1fr);padding:0}.medio{height:100%;min-height:0}.texto{padding:20px 26px;overflow:auto}
+#ver{width:min(980px,94vw);height:min(720px,92dvh);margin:auto;border-radius:16px;overflow:hidden}.cuerpo{display:grid;grid-template-columns:minmax(0,1.15fr) minmax(0,1fr);padding:0}.dias{padding-left:16px}.dias strong{flex:none;min-width:19em;font-size:20px}.medio{height:auto;min-height:0;margin:4px 0 20px 20px}.texto{padding:4px 26px 20px;overflow:auto}
 #oferta{width:min(960px,94vw);margin:auto;border-radius:18px;padding:14px 28px 28px}}
 @media(prefers-reduced-motion:reduce){*{transition:none!important}}
-</style></head><body>
-${prueba ? '<div class="equipo deprueba"><div class="marco"><b>Prueba.</b> Así lo ve el negocio. <a href="/negocios/prueba">Volver a los pasos de la prueba</a></div></div>' : ''}${equipo ? `${revisa ? '' : `<div class="equipo"><div class="marco"><b>Vista del equipo.</b> Así la ve el negocio. Lo que abras aquí no cuenta como su visita.${operador ? ' Al abrir un día puedes cambiar su texto o mandarla rehacer.' : ''}</div></div>`}${espera ? `<div class="equipo falta"><div class="marco"><b>El negocio todavía no las ve.</b> ${revisa ? 'Abre cada una y toca "Está bien". Si algo está mal, cambia el texto o mándala rehacer. Al terminar, apruébalas aquí abajo.' : adelanto ? 'Primero se terminan los videos y luego se revisan.' : 'Para revisarlas, entra con tu cuenta de operadora.'}</div></div>` : ''}${adelanto ? `<div class="equipo falta"><div class="marco"><b>Adelanto: ${videos ? `${videos} de ${pubs.length} videos hechos` : 'faltan los videos'}.</b> Por ahora ves una foto, el texto y lo que dirá cada video.</div></div>` : ''}` : ''}<header><div class="marco">${rec && !cliente && !revisa ? pasosHtml('publicaciones') : ''}<div class="quien">${cal.logo ? `<img src="${esc(cal.logo)}" alt="${esc(cal.negocio)}">` : `<span>${esc(cal.negocio)}</span>`}</div>
+</style></head><body${revisa ? ' class="revisa"' : ''}>
+${prueba ? '<div class="equipo deprueba"><div class="marco"><b>Prueba.</b> Así lo ve el negocio. <a href="/negocios/prueba">Volver a los pasos de la prueba</a></div></div>' : ''}${equipo ? `${revisa ? '' : `<div class="equipo"><div class="marco"><b>Vista del equipo.</b> Así la ve el negocio. Lo que abras aquí no cuenta como su visita.${operador ? ' Al abrir un día puedes modificar su texto o su video.' : ''}</div></div>`}${espera ? `<div class="equipo falta"><div class="marco"><b>El negocio todavía no las ve.</b> ${revisa ? 'Abre cada una y toca "Aprobar", o modifica su texto o su video. Con todas aprobadas, termina con el botón de abajo.' : adelanto ? 'Primero se terminan los videos y luego se revisan.' : 'Para revisarlas, entra con tu cuenta de operadora.'}</div></div>` : ''}${adelanto ? `<div class="equipo falta"><div class="marco"><b>Adelanto: ${videos ? `${videos} de ${pubs.length} videos hechos` : 'faltan los videos'}.</b> Por ahora ves una foto, el texto y lo que dirá cada video.</div></div>` : ''}` : ''}<header><div class="marco">${rec && !cliente && !revisa ? pasosHtml('publicaciones') : ''}<div class="quien">${cal.logo ? `<img src="${esc(cal.logo)}" alt="${revisa ? '' : esc(cal.negocio)}">` : ''}${revisa || !cal.logo ? `<span>${esc(cal.negocio)}</span>` : ''}</div>
 <h1>${revisa ? `Revisa sus ${pubs.length} publicaciones` : cliente ? `Aprueba tus publicaciones${mes ? ` de ${mes}` : ''}` : rec?.paso === 'publicaciones' && !revisa ? '¡Felicidades! Ya elegiste tu página' : mes ? `Tu ${mes} ya está listo` : 'Tu mes de publicaciones ya está listo'}</h1><p>${cliente ? 'Toca un día, mírala y apruébala. Solo sale en tus redes lo que tú apruebas.' : `${rec?.paso === 'publicaciones' && !revisa ? `Estas son las ${pubs.length} publicaciones que preparamos para ti` : `${pubs.length} publicaciones`}${cuenta ? `, ${cuenta}` : ''}. Toca un día para verla.`}</p></div></header>
 <main class="marco">${aviso ? `<p class="aviso conecta">${esc(aviso)}</p>` : ''}${sinFecha ? '<p class="nota">Las fechas se acomodan desde el día en que el negocio elija su página.</p><div class="semana"></div>' : `<div class="semana" aria-hidden="true">${DIAS.map((d) => `<span>${d[0].toUpperCase()}<span>${d.slice(1)}</span></span>`).join('')}</div>`}
 <div class="mes">${celdas}</div>${videos ? '<p class="nota">Las que tienen un triángulo son videos.</p>' : ''}
 ${cliente || revisa || rec ? '<p class="aviso" id="avisoc" role="status" hidden></p>' : `<section id="planes"><h2>Sigue publicando todos los días</h2>${tarjetas(planes)}</section>`}</main>
 ${(cliente || (rec && !revisa)) && equipo ? '' : `<div class="barra">${cliente ? '<button type="button" class="cta" id="todas"></button>' : revisa ? '<button type="button" class="cta" id="revisadas"></button>' : rec ? `<a class="cta" href="${esc(rec.sigue.url)}">${esc(rec.sigue.boton)}</a>` : '<button type="button" class="cta" id="quiero">Quiero estas publicaciones</button>'}</div>`}
-<dialog id="ver" aria-labelledby="fecha"><div class="tope"><strong id="fecha"></strong><button type="button" class="redondo" data-cerrar aria-label="Cerrar"><svg viewBox="0 0 24 24"><path d="M5 5l14 14M19 5L5 19"/></svg></button></div>
-<div class="cuerpo"><div class="medio"><div id="pieza" style="display:contents"></div><button type="button" class="redondo ant" aria-label="Día anterior"><svg viewBox="0 0 24 24"><path d="M15 4l-8 8 8 8"/></svg></button><button type="button" class="redondo sig" aria-label="Día siguiente"><svg viewBox="0 0 24 24"><path d="M9 4l8 8-8 8"/></svg></button></div>
+<dialog id="ver" aria-labelledby="fecha"><div class="tope dias"><button type="button" class="redondo ant" aria-label="Día anterior"><svg viewBox="0 0 24 24"><path d="M15 4l-8 8 8 8"/></svg></button><strong id="fecha" aria-live="polite"></strong><button type="button" class="redondo sig" aria-label="Día siguiente"><svg viewBox="0 0 24 24"><path d="M9 4l8 8-8 8"/></svg></button><button type="button" class="redondo" data-cerrar aria-label="Cerrar"><svg viewBox="0 0 24 24"><path d="M5 5l14 14M19 5L5 19"/></svg></button></div>
+<div class="cuerpo"><div class="medio"><div id="pieza" style="display:contents"></div></div>
 <div class="texto"><p class="en"></p><p id="copy"></p>${adelanto ? '<div id="guion" class="guion" hidden></div>' : ''}${datos.cliente || operador ? '<div class="decide"></div>' : ''}</div></div></dialog>
 ${rec || revisa ? '' : `<dialog id="oferta" aria-labelledby="ofertat"><div class="tope"><h2 id="ofertat">Elige tu plan</h2><button type="button" class="redondo" data-cerrar aria-label="Cerrar"><svg viewBox="0 0 24 24"><path d="M5 5l14 14M19 5L5 19"/></svg></button></div>${tarjetas(planes)}</dialog>`}
 <script>(()=>{
@@ -146,7 +150,7 @@ const anota=(ev)=>{avisa(ev).catch(()=>{})};
 anota({tipo:'abierto'});
 const lista=(r)=>{const n=r.map(x=>NOMBRE[x]||x);return n.length>1?n.slice(0,-1).join(', ')+(/^i/i.test(n.at(-1))?' e ':' y ')+n.at(-1):n[0]};
 function pinta(i){k=i;const p=D.pubs[i],z=$('#pieza');
-  $('#fecha').textContent=p.fecha;$('.en').textContent='Se publica en '+lista(p.redes);$('#copy').textContent=p.texto;z.textContent='';
+  $('#fecha').textContent='Publicación del '+p.fecha;$('.en').textContent='Se publica en '+lista(p.redes);$('#copy').textContent=p.texto;z.textContent='';
   const e=document.createElement(p.video?'video':'img');
   if(p.video){Object.assign(e,{poster:p.imagen,muted:true,loop:true,playsInline:true,controls:true,preload:'auto'});e.setAttribute('playsinline','');e.src=p.video}else{e.src=p.imagen;e.alt='Publicación del '+p.fecha}
   z.append(e);if(p.video)e.play().catch(()=>{});
@@ -155,12 +159,15 @@ function pinta(i){k=i;const p=D.pubs[i],z=$('#pieza');
   $('.ant').disabled=i===0;$('.sig').disabled=i===D.pubs.length-1;$('.cuerpo').scrollTop=0;$('.texto').scrollTop=0;
   if(!vistos.has(i)){vistos.add(i);if(VENDE)$('[data-i="'+i+'"]').classList.add('visto');anota({tipo:'dia',dia:p.dia})}}
 // Cliente: aprobar, pedir un cambio o que no salga. Equipo con sesión: corregir el texto o rehacerla.
-const pide=async(d)=>{if(D.ejemplo)return{mensaje:'Esta es una muestra: no se rehace nada.'};const r=await fetch('/calendario/'+D.token+'/decidir'+(D.equipo?'?eq=1':''),{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify(d)}),j=await r.json().catch(()=>({}));if(!r.ok)throw new Error(j.error||'No se pudo. Intenta otra vez.');return j};
+const pide=async(d)=>{if(D.ejemplo)return{};const r=await fetch('/calendario/'+D.token+'/decidir'+(D.equipo?'?eq=1':''),{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify(d)}),j=await r.json().catch(()=>({}));if(!r.ok)throw new Error(j.error||'No se pudo. Intenta otra vez.');return j};
 const LETRERO={aprobada:'La aprobaste. Sale en su día.',no:'Dijiste que no salga.',cambio:'Pediste un cambio. Te avisamos cuando esté.'};
 function boton(t,f,c=''){const b=document.createElement('button');b.type='button';b.className='elegir '+c;b.textContent=t;b.onclick=f;return b}
 function decide(i){const z=$('.decide');if(!z)return;const p=D.pubs[i];z.textContent='';
   const dice=(t)=>{const e=document.createElement('p');e.className='como';e.setAttribute('role','status');e.textContent=t;z.prepend(e)};
   if(p.publicada)return dice('Ya se publicó.');
+  if(p.haciendo){const e=document.createElement('p'),b=document.createElement('b');e.className='haciendo';e.setAttribute('role','status');b.textContent='El video se está regenerando.';
+    e.append(b,D.ejemplo?'Esta es una muestra: aquí no se rehace nada.':'Tarda varios minutos, o más si hay otros antes. Mientras, ves el de antes. Puedes seguir con las demás: el nuevo aparece aquí en cuanto esté.');z.append(e);return}
+  if(p.aviso&&!p.bien)dice(p.aviso);
   const hace=async(d,luego)=>{z.querySelectorAll('button').forEach(b=>b.disabled=true);try{const j=await pide({dia:p.dia,...d});luego(j);decide(i);marcas()}catch(e){decide(i);dice(e.message)}};
   const escribe=(titulo,valor,ok,f)=>{z.textContent='';const l=document.createElement('label'),t=document.createElement('textarea');l.textContent=titulo;t.value=valor;t.id='escrito';l.htmlFor='escrito';
     const par=document.createElement('div');par.className='par';par.append(boton('Cancelar',()=>decide(i)),boton(ok,()=>f(t.value.trim()),'lleno'));z.append(l,t,par);t.focus();par.scrollIntoView({block:'end'})};
@@ -171,17 +178,22 @@ function decide(i){const z=$('.decide');if(!z)return;const p=D.pubs[i];z.textCon
     const par=document.createElement('div');par.className='par';
     par.append(boton('Cambiar el texto',texto),boton('Pedir otro cambio',()=>escribe('¿Qué le cambiamos?','','Pedir cambio',(v)=>v&&hace({que:'cambio',nota:v},()=>{p.decision='cambio';p.nota=v}))));z.append(par);
     if(p.decision!=='no')z.append(boton('Que no salga',()=>hace({que:'no'},fin('no'))));
-  }else{if(D.revisa){if(p.bien)dice('Ya la revisaste.');else z.append(boton('Está bien',()=>hace({que:'bien'},()=>{p.bien=true;const s=D.pubs.findIndex((x,j)=>j>i&&!x.bien),q=s>=0?s:D.pubs.findIndex(x=>!x.bien);if(q>=0)setTimeout(()=>{if(ver.open&&k===i)pinta(q)},500)}),'lleno'));if(!p.bien&&p.fijate)dice('Fíjate en esto: '+p.fijate)}
+  }else{if(D.revisa){if(p.bien)dice('Ya la aprobaste.');else z.append(boton('Aprobar',()=>hace({que:'bien'},()=>{p.bien=true;const s=D.pubs.findIndex((x,j)=>j>i&&!x.bien&&!x.haciendo),q=s>=0?s:D.pubs.findIndex(x=>!x.bien&&!x.haciendo);if(q>=0)setTimeout(()=>{if(ver.open&&k===i)pinta(q)},500)}),'lleno'));if(!p.bien&&p.fijate)dice('Fíjate en esto: '+p.fijate)}
     if(p.decision)dice({aprobada:'El negocio la aprobó.',no:'El negocio no la quiere.',cambio:'El negocio pidió un cambio: '+(p.nota||'')}[p.decision]);
-    const par=document.createElement('div');par.className='par';par.append(boton('Cambiar el texto',texto),boton('Rehacer esta publicación',()=>escribe('¿Qué está mal? Se hace otra desde cero y tarda varios minutos.','','Rehacer',(v)=>hace({que:'rehacer',nota:v},(j)=>{setTimeout(()=>dice(j.mensaje||'Se está rehaciendo.'),0)}))));z.append(par)}}
-function marcas(){D.pubs.forEach((p,i)=>{const f=$('[data-i="'+i+'"] .foto');let m=$('.marca',f);const t=p.publicada?'Publicada':{aprobada:'Aprobada',no:'No sale',cambio:'Cambio'}[p.decision]||(D.revisa&&p.bien?'Revisada':'');if(!t)return m&&m.remove();if(!m){m=document.createElement('i');f.append(m)}m.className='marca '+(p.publicada||!p.decision?'aprobada':p.decision);m.textContent=t});
-  const r=$('#revisadas');if(r){const n=D.pubs.filter(p=>!p.bien).length;r.dataset.n=n;r.textContent=n?(n===D.pubs.length?'Revisar las '+n:n===1?'Revisar la que falta':'Revisar las '+n+' que faltan'):'Aprobar sus publicaciones'}
+    const par=document.createElement('div');par.className='par';par.append(boton('Modificar texto',texto),boton('Modificar video',()=>escribe('¿Qué le cambiamos al video? Se hace otro, con un texto nuevo.','','Modificar video',(v)=>hace({que:'rehacer',nota:v},()=>{p.haciendo=true;p.bien=false;p.aviso=null;setTimeout(()=>{const e=$('.haciendo');if(e)e.scrollIntoView({block:'nearest'})},0);vigila()}))));z.append(par)}}
+// Mientras se regenera alguno, la página pregunta sola y enseña el nuevo sin recargar.
+let reloj=0;const vigila=()=>{if(reloj||D.ejemplo||!D.operador||!D.pubs.some(p=>p.haciendo))return;reloj=setTimeout(async()=>{reloj=0;try{const r=await fetch('/calendario/'+D.token+'/avance?eq=1');if(r.ok)(await r.json()).publicaciones.forEach(n=>{const i=D.pubs.findIndex(p=>p.dia===n.dia),p=D.pubs[i];if(!p||!p.haciendo||n.haciendo)return;
+  const nuevo=p.video!==n.video;Object.assign(p,{video:n.video,imagen:n.imagen,texto:n.texto,decision:n.decision,nota:n.nota,bien:n.bien,fijate:n.fijate,haciendo:false,aviso:nuevo?'Ya está el video nuevo.':n.fijate?null:'No salió el video nuevo y quedó el de antes.'});
+  const g=$('[data-i="'+i+'"] img');if(g)g.src=p.imagen;if(ver.open&&k===i)pinta(i)})}catch{}marcas();vigila()},20000)};
+function marcas(){D.pubs.forEach((p,i)=>{const f=$('[data-i="'+i+'"] .foto');let m=$('.marca',f);const t=p.haciendo?'Haciendo':p.publicada?'Publicada':{aprobada:'Aprobada',no:'No sale',cambio:'Cambio'}[p.decision]||(D.revisa&&p.bien?'Aprobada':'');if(!t)return m&&m.remove();if(!m){m=document.createElement('i');f.append(m)}m.className='marca '+(p.haciendo?'cambio':p.publicada||!p.decision?'aprobada':p.decision);m.textContent=t});
+  const r=$('#revisadas');if(r){const n=D.pubs.filter(p=>!p.bien).length;r.dataset.n=n;r.textContent=n?(n===D.pubs.length?'Revisar las '+n:n===1?'Revisar la que falta':'Revisar las '+n+' que faltan'):'Terminar y mostrárselas al negocio'}
   const b=$('#todas');if(!b)return;const n=D.pubs.filter(p=>!p.decision&&!p.publicada).length;b.dataset.n=n;b.dataset.seguro='';b.textContent=n?(n===D.pubs.length?'Aprobar las '+n:n===1?'Aprobar la que falta':'Aprobar las '+n+' que faltan'):'Ver qué sigue'}
 if($('#todas')){marcas();$('#todas').onclick=async()=>{const b=$('#todas');if(b.dataset.n==='0'){location.href='/calendario/'+D.token+'/listo';return}
   if(!b.dataset.seguro){b.dataset.seguro='1';b.textContent='Sí, que salgan en mis redes';return}
   b.disabled=true;try{await pide({dia:'todas',que:'aprobar'});D.pubs.forEach(p=>{if(!p.decision&&!p.publicada)p.decision='aprobada'});marcas()}catch(e){const a=$('#avisoc');a.textContent=e.message;a.hidden=false;marcas()}b.disabled=false}}
-if($('#revisadas')){marcas();$('#revisadas').onclick=async()=>{const b=$('#revisadas');if(b.dataset.n!=='0'){pinta(D.pubs.findIndex(p=>!p.bien));abre(ver);return}
+if($('#revisadas')){marcas();$('#revisadas').onclick=async()=>{const b=$('#revisadas');if(b.dataset.n!=='0'){const s=D.pubs.findIndex(p=>!p.bien&&!p.haciendo);pinta(s>=0?s:D.pubs.findIndex(p=>!p.bien));abre(ver);return}
   b.disabled=true;const a=$('#avisoc');try{await pide({que:'revisadas'});a.textContent='Listo, quedaron aprobadas. El negocio ya las puede ver cuando le mandes su liga.';b.hidden=true}catch(e){a.textContent=e.message;b.disabled=false}a.hidden=false;a.scrollIntoView({block:'center'})}}
+if(D.pubs.some(p=>p.haciendo)){marcas();vigila()}
 // Atrás: con algo abierto lo cierra; sin nada abierto, la primera vez enseña los planes y la segunda sí sale.
 function abre(d){if(d.open)return;d.showModal();document.body.classList.add('fijo');history.pushState({capa:1},'')}
 function cierra(d,porAtras){if(!d.open)return;d.close();$('#pieza').textContent='';document.body.classList.remove('fijo');
@@ -200,7 +212,7 @@ $$('[data-cerrar]').forEach(b=>b.onclick=()=>cierra(b.closest('dialog')));
 [ver,oferta].filter(d=>d.addEventListener).forEach(d=>{d.addEventListener('cancel',e=>{e.preventDefault();cierra(d)});d.addEventListener('click',e=>{if(e.target===d){const r=d.getBoundingClientRect();if(e.clientY<r.top||e.clientY>r.bottom||e.clientX<r.left||e.clientX>r.right)cierra(d)}})});
 const mueve=(n)=>{const i=k+n;if(i>=0&&i<D.pubs.length)pinta(i)};
 $('.ant').onclick=()=>mueve(-1);$('.sig').onclick=()=>mueve(1);
-ver.addEventListener('keydown',e=>{if(e.target.tagName==='VIDEO')return;if(e.key==='ArrowLeft')mueve(-1);if(e.key==='ArrowRight')mueve(1)});
+ver.addEventListener('keydown',e=>{if(/^(VIDEO|TEXTAREA)$/.test(e.target.tagName))return;if(e.key==='ArrowLeft')mueve(-1);if(e.key==='ArrowRight')mueve(1)});
 let x0=null,y0=0;const medio=$('.medio');medio.addEventListener('touchstart',e=>{x0=e.touches.length===1?e.touches[0].clientX:null;y0=e.touches[0].clientY},{passive:true});
 medio.addEventListener('touchend',e=>{if(x0===null)return;const t=e.changedTouches[0],dx=t.clientX-x0;if(Math.abs(dx)>50&&Math.abs(dx)>1.5*Math.abs(t.clientY-y0))mueve(dx<0?1:-1);x0=null});
 document.documentElement.addEventListener('mouseleave',e=>{if(e.clientY<=0&&vistos.size&&matchMedia('(hover:hover)').matches)ofrece()});

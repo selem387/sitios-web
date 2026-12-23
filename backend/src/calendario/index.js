@@ -147,7 +147,7 @@ export async function decidir(token, { dia, que, texto, nota } = {}, { q = db.q,
 }
 
 /** Se rehizo esa publicación: lo decidido sobre la anterior ya no vale. */
-export const olvidar = (token, dia, { q = db.q } = {}) => q('UPDATE calendarios SET decisiones = decisiones - $2, actualizado=now() WHERE token=$1', [token, String(dia)]);
+export const olvidar = (token, dia, { q = db.q } = {}) => q('UPDATE calendarios SET decisiones = decisiones - $2, revision = revision - $2, actualizado=now() WHERE token=$1', [token, String(dia)]);
 
 /** Anota lo que hizo el cliente. → { ok, pago? } */
 export async function anotar(token, ev, { q = db.q } = {}) {
@@ -237,14 +237,22 @@ export function registerCalendarioRoutes(app, wrap, { q = db.q, mira = quienMira
     const R = await import('../mes/revision.js'), espera = Boolean(x?.m) && !R.visible(x.n, x.m);
     if ((adelanto || espera) && !equipo) return c.html(paginaAviso(...AVISO_ADELANTO));
     const revisa = operador && espera && !adelanto ? { faltan: await R.porRevisar(cal), notas: await R.notas(cal) } : null;
-    return c.html(paginaCalendario({ ...cal, publicaciones: conCambios(cal) }, PLANES, { equipo, adelanto, operador: operador && Boolean(x) && !adelanto, cliente: Boolean(x?.pagado), prueba: Boolean(x?.prueba) && !equipo, rec: await (await V()).enLiga(cal, x), revisa, espera }));
+    return c.html(paginaCalendario({ ...cal, publicaciones: conCambios(cal) }, PLANES, { equipo, adelanto, operador: operador && Boolean(x) && !adelanto, cliente: Boolean(x?.pagado), prueba: Boolean(x?.prueba) && !equipo, rec: await (await V()).enLiga(cal, x), revisa, espera, haciendo: operador && x ? await R.haciendo(cal) : [] }));
+  }));
+  // Lo que pregunta la página del equipo mientras se regenera un video.
+  app.get('/calendario/:token/avance', wrap(async (c) => {
+    cabeceras(c);
+    const cal = await leer(c.req.param('token'), { q }), x = esProspecto(cal) ? await (await V()).contexto(cal) : null;
+    if (!x || !(await quien(c, x)).operador) throw new HttpError(404, 'No existe ese calendario');
+    const R = await import('../mes/revision.js'), haciendo = await R.haciendo(cal), faltan = await R.porRevisar(cal), notas = await R.notas(cal);
+    return { publicaciones: conCambios(cal).map((p) => ({ dia: p.dia, video: p.video, imagen: p.imagen, texto: p.texto, decision: p.decision, nota: p.nota, haciendo: haciendo.includes(p.dia), bien: !faltan.includes(p.dia), fijate: notas[p.dia] || null })) };
   }));
   app.post('/calendario/:token/evento', wrap(async (c) => {
     const ev = await cuerpo(c);
     return c.req.param('token') === 'ejemplo' ? { ok: true, ejemplo: true } : anotar(c.req.param('token'), ev, { q });
   }));
   // Aprobar, rechazar, pedir un cambio o corregir el texto: el cliente cuando ya tiene su plan; el equipo, con su sesión, solo
-  // corrige el texto o manda rehacer. Aprobar es siempre del cliente.
+  // corrige el texto o manda hacer otro video. Aprobar es siempre del cliente.
   app.post('/calendario/:token/decidir', wrap(async (c) => {
     const t = c.req.param('token'), d = await cuerpo(c), cal = await leer(t, { q });
     if (!cal || !esProspecto(cal)) throw new HttpError(404, 'No existe ese calendario');
@@ -254,6 +262,7 @@ export function registerCalendarioRoutes(app, wrap, { q = db.q, mira = quienMira
       if (!(await propio(c))) throw new HttpError(403, 'Solicitud no válida.');
       if (d.que === 'rehacer') return (await import('../mes/generar.js')).rehacer(cal, Number(d.dia), String(d.nota || '')).then((r) => ({ ok: true, ...r }));
       const R = await import('../mes/revision.js'), por = (await quienEs(c))?.email || null;
+      if (['bien', 'texto'].includes(d.que) && (await R.haciendo(cal)).includes(Number(d.dia))) throw new HttpError(409, 'Su video se está regenerando. Espera a que esté.');
       if (d.que === 'bien') return { ok: true, ...(await R.marcar(cal, d.dia, { por })) };
       if (d.que === 'revisadas') return R.aprobar(cal, { por });
       if (d.que !== 'texto') throw new HttpError(403, 'Aprobar sus publicaciones le toca al negocio.');

@@ -229,7 +229,7 @@ export async function hacerUna(n, mes, p, m, { colores, deps = {}, aMano = false
     p.sin = [...new Set([...(p.sin || []), p.formato])];
     p.estado = p.intentos >= INTENTOS ? 'fallo' : 'pendiente';
     // Si se estaba rehaciendo y no salió, se queda la que ya tenía.
-    if (p.estado === 'fallo' && p.anterior) { const a = p.anterior, v = p.version; Object.assign(p, a, { version: v, estado: 'lista', aviso: 'Se intentó rehacer y no salió; quedó la de antes.' }); delete p.anterior; return p; }
+    if (p.estado === 'fallo' && p.anterior) { const a = p.anterior, v = p.version; Object.assign(p, a, { version: v, estado: 'lista', aviso: NO_SALIO }); delete p.anterior; return p; }
     if (p.estado === 'pendiente') p.formato = repartir([p], { fotos: m.fotos.length, desde: p.n + p.intentos })[0];
   } finally { await fs.rm(dir, { recursive: true, force: true }).catch(() => {}); }
   return p;
@@ -260,7 +260,7 @@ export function conMedidor(deps, g) {
     pieza: async (n, ref, p) => { const r = await hacer(n, ref, p); g.piezas += 1; g.letras += letrasDe(p); return r; },
     oir: async (u) => { const t = await oye(u); if (t) g.minutos_oidos += 0.26; return t; } };
 }
-const enMarcha = new Set();
+const enMarcha = new Set(), vivos = new Map(); // vivos: la fila con la que trabaja preparar(), para que un pedido que llega a medias no se pierda al guardar
 /** Los que se están haciendo en este momento. */
 export const haciendose = () => [...enMarcha];
 /** Guiones escritos y revisados a mano para enero de 2027 (mes/escritos/<folio>.json). Si los hay, la IA no escribe los suyos. */
@@ -368,6 +368,7 @@ export async function preparar(id, { log = (t) => console.log(`[mes] ${t}`), dep
     await migrar();
     const f = (await pdb.q('SELECT * FROM prospeccion.meses WHERE id=$1', [id])).rows[0], n = f && await pdb.porId(f.negocio_id);
     if (!f || !n || f.estado === 'listo') return f || null;
+    vivos.set(id, f);
     const L = (t) => log(`${n.folio} ${f.mes} ${t}`);
     f.gasto = { ...nuevoGasto(), ...f.gasto };
     const desde = Date.now(), antes = f.gasto.segundos; Object.defineProperty(f.gasto, 'segundos', { enumerable: true, get: () => antes + Math.round((Date.now() - desde) / 1000) });
@@ -415,14 +416,15 @@ export async function preparar(id, { log = (t) => console.log(`[mes] ${t}`), dep
       for (const p of f.publicaciones) L(`guion ${p.n} ${p.formato} | ${p.angulo} | ${p.tema} | fuente: ${p.fuente.cita} | ${p.escenas.map((x) => `[${x.foto}] ${x.pantalla} / ${x.voz}`).join(' · ')} | ${p.cta.titulo} / ${p.cta.accion} / ${p.cta.voz} | ${p.texto.replace(/\n+/g, ' ⏎ ')}`);
       L(`guiones listos: ${f.publicaciones.length} de ${total}; ángulos ${JSON.stringify(f.publicaciones.reduce((o, p) => ({ ...o, [p.angulo]: (o[p.angulo] || 0) + 1 }), {}))}`);
     }
-    // Las que el equipo mandó rehacer llevan guion nuevo, con lo que dijo que estaba mal.
-    for (const p of f.publicaciones.filter((x) => x.estado === 'reescribir')) {
+    // Las que el equipo mandó rehacer llevan guion nuevo, con lo que dijo que estaba mal. Pueden llegar más mientras se hacen otras.
+    const reescribe = async () => { for (const p of f.publicaciones.filter((x) => x.estado === 'reescribir')) {
       const r = await (deps.escribir || escribir)(m, { cuantas: 1, previas: f.publicaciones.filter((x) => x !== p && x.escenas), nota: p.nota, log: L }), g = r.publicaciones[0];
-      if (g) Object.assign(p, g, { estado: 'pendiente' });
+      if (g) { Object.assign(p, g, { estado: 'pendiente' }); p.formato ||= repartir([p], { fotos: m.fotos.length, desde: p.n + (p.version || 0) })[0]; }
       else if (!p.anterior) Object.assign(p, { estado: 'fallo', motivo: 'no salió un texto nuevo' });
-      else { const v = p.version; Object.assign(p, p.anterior, { version: v, estado: 'lista', aviso: 'No salió un texto nuevo; quedó la de antes.' }); delete p.anterior; }
+      else { const v = p.version; Object.assign(p, p.anterior, { version: v, estado: 'lista', aviso: NO_SALIO }); delete p.anterior; }
       await guardar(f);
-    }
+    } };
+    await reescribe();
     // Los videos hechos antes de que se pudiera oír también se oyen; si la voz no dice su guion, se hacen otra vez.
     for (const p of f.publicaciones.filter((x) => x.estado === 'lista' && x.video && x.escenas && x.oido === undefined)) {
       p.oido = await Promise.resolve((deps.oir || oir)(p.video)).catch(() => null);
@@ -440,7 +442,10 @@ export async function preparar(id, { log = (t) => console.log(`[mes] ${t}`), dep
     const escritas = new Set(aMano.map(huella));
     if (!f.calendario) await ponerAdelanto(f, n, m, { colores, L });
     if (solo === 'guiones') { f.estado = 'pendiente'; await guardar(f); L(`guiones listos, ${textoGasto(f.gasto)}; los videos van en su turno`); return f; }
+    const queden = () => f.publicaciones.some((p) => ['pendiente', 'reescribir'].includes(p.estado));
+    do {
     for (;;) {
+      await reescribe(); ponerPortadas(f.publicaciones);
       const cola = f.publicaciones.filter((p) => p.estado === 'pendiente');
       if (!cola.length) break;
       let caido = null;
@@ -463,20 +468,21 @@ export async function preparar(id, { log = (t) => console.log(`[mes] ${t}`), dep
       const mal = p.oido ? compararVoz(p, p.oido) : [];
       if (mal.length) p.aviso = `fíjate: ${mal.join('; ')}`.slice(0, 300);
     }
+    } while (queden());
     // 3) Calendario
-    const buenas = f.publicaciones.filter((p) => p.estado === 'lista');
+    const buenas = f.publicaciones.filter((p) => p.estado === 'lista' || p.anterior);
     if (buenas.length < Math.min(total, 12)) { f.estado = 'error'; f.error = `solo salieron ${buenas.length} de ${total}`; await guardar(f); L(f.error); return f; }
     // El día se fija la primera vez: rehacer una no mueve las demás (lo que aprobó el cliente va por día).
     if (!f.calendario) buenas.forEach((p, i) => { p.dia = i + 1; });
     else ponerDiaLibre(buenas);
     f.calendario = await ponerCalendario(f, n, m, { colores });
-    f.estado = 'listo'; f.error = buenas.length < total ? `salieron ${buenas.length} de ${total}` : null;
+    f.estado = queden() ? 'videos' : 'listo'; f.error = buenas.length < total ? `salieron ${buenas.length} de ${total}` : null;
     await guardar(f);
     await pdb.q('UPDATE prospeccion.meses SET calendario=$2, listo_en=coalesce(listo_en, now()) WHERE id=$1', [f.id, f.calendario]);
     await (await import('./revision.js')).quitarSiCambio(f.id);
     L(`listo: ${buenas.length} publicaciones, calendario ${f.calendario}, ${textoGasto(f.gasto)}`);
     return f;
-  } finally { enMarcha.delete(id); }
+  } finally { enMarcha.delete(id); vivos.delete(id); }
 }
 
 /** Una que había fallado y salió después entra en el primer día libre; las que ya tenían su día no se mueven. */
@@ -502,7 +508,7 @@ export async function ponerCalendario(f, n, m, { colores = [] } = {}) {
   const { coloresVideo } = await import('./plantillas.js');
   const c = coloresVideo(colores);
   const r = await guardarCon(C, f, { referencia: `prospecto:${n.folio}:${f.mes}`, negocio: n.nombre, mes: f.mes, color: c.fondo === '#17130f' ? (colores[0] || null) : c.fondo, logo: m.logo,
-    publicaciones: f.publicaciones.filter((p) => p.estado === 'lista').map((p) => ({ dia: p.dia, imagen: p.imagen, video: p.video, texto: p.texto, redes: ['facebook', 'instagram'] })) });
+    publicaciones: f.publicaciones.map((p) => (p.estado === 'lista' ? p : p.anterior && { ...p.anterior, dia: p.dia })).filter(Boolean).map((p) => ({ dia: p.dia, imagen: p.imagen, video: p.video, texto: p.texto, redes: ['facebook', 'instagram'] })) });
   return r.token;
 }
 
@@ -525,20 +531,22 @@ export async function ponerAdelanto(f, n, m, { colores = [], L = () => {} } = {}
   } catch (e) { L(`adelanto del calendario: ${e.message}`); return null; }
 }
 
-/** "Rehacer esta publicación" (el equipo, desde el calendario): se hace otra desde cero con otro formato; la de ahora se queda hasta que esté. */
+/** "Modificar video" (el equipo, desde el calendario): se hace otro desde cero, con guion, texto y formato nuevos; el de ahora se queda hasta que esté. */
+const NO_SALIO = 'fíjate: no salió el video nuevo y quedó el de antes';
 export async function rehacer(cal, dia, nota = '') {
   const [, folio, mes] = /^prospecto:([a-z0-9]+):(\d{4}-\d\d)$/.exec(cal.referencia || '') || [];
   const n = folio && await pdb.porFolio(folio);
-  const f = n && (await pdb.q('SELECT * FROM prospeccion.meses WHERE negocio_id=$1 AND mes=$2', [n.id, mes])).rows[0];
+  const guardada = n && (await pdb.q('SELECT * FROM prospeccion.meses WHERE negocio_id=$1 AND mes=$2', [n.id, mes])).rows[0], f = vivos.get(guardada?.id) || guardada;
   const p = f?.publicaciones.find((x) => x.dia === dia && ['lista', 'pendiente', 'reescribir'].includes(x.estado));
   if (!p) throw Object.assign(new Error('No encontré esa publicación.'), { status: 404 });
   if (cal.decisiones?.[dia]?.publicada_en) throw Object.assign(new Error('Esa publicación ya salió.'), { status: 409 });
-  if (p.estado !== 'lista') return { mensaje: 'Ya se está rehaciendo. Tarda varios minutos.' };
+  if (p.estado !== 'lista') return { mensaje: 'Su video ya se está regenerando.' };
   const { anterior: _, ...antes } = p;
-  Object.assign(p, { anterior: antes, rehecha: true, estado: 'reescribir', nota: String(nota).trim().slice(0, 600), version: (p.version || 0) + 1, intentos: 0, sin: [p.formato], motivo: null, aviso: null });
-  p.formato = repartir([p], { fotos: f.fotos?.length || 3, desde: p.n + p.version })[0];
+  Object.assign(p, { anterior: antes, rehecha: true, estado: 'reescribir', nota: String(nota).trim().slice(0, 600), version: (p.version || 0) + 1, intentos: 0, sin: [p.formato].filter(Boolean), motivo: null, aviso: null });
+  // Las del negocio de prueba son copias sin guion: su formato se escoge cuando ya lo tienen.
+  p.formato = p.escenas?.length ? repartir([p], { fotos: f.fotos?.length || 3, desde: p.n + p.version })[0] : null;
   await pdb.q(`UPDATE prospeccion.meses SET publicaciones=$2, estado='videos', intentos=0 WHERE id=$1`, [f.id, JSON.stringify(f.publicaciones)]);
-  const C = await import('../calendario/index.js');
-  await C.olvidar(cal.token, dia);
-  return { mensaje: 'Se está rehaciendo. Tarda varios minutos y aparece aquí mismo.' };
+  f.estado = 'videos';
+  await (await import('../calendario/index.js')).olvidar(cal.token, dia);
+  return { mensaje: 'El video se está regenerando.' };
 }
