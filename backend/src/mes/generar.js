@@ -14,6 +14,8 @@ import { escribir, ordenar, catalogar, revisar, textoMaterial, fotoClara } from 
 import { acomodarPantallas, esSubtitulo, PANTALLAS_V } from './pantallas.js';
 import { armarPieza, repartir, vozDe, porClave, pegarSignos, FORMATOS } from './plantillas.js';
 import { letrasDe, medir, nuevoGasto, textoGasto } from './gasto.js';
+import { CUANTAS, escribirTendencias, pideFormato, siguio, unaPorSemana } from './tendencias.js';
+import { encendido } from '../prospectos/automaticos.js';
 
 const correr = promisify(execFile);
 export const EXTERNO = 'intiviso-prospectos';
@@ -259,7 +261,7 @@ export function tomarDe(cola, soloAnimados) {
 /** Los pasos del mes, anotando lo que gasta cada uno. Lo que ya venga en deps (las pruebas) se respeta. */
 export function conMedidor(deps, g) {
   const pedir = medir(g), hacer = deps.pieza || pieza, oye = deps.oir || oir;
-  return { catalogar: (m) => catalogar(m, { pedir }), escribir: (m, o) => escribir(m, { ...o, pedir }), mirar: (p, c, m) => mirar(p, c, m, { pedir }), acomodar: (ps, m, o) => acomodarPantallas(ps, m, { ...o, pedir }), ...deps,
+  return { catalogar: (m) => catalogar(m, { pedir }), escribir: (m, o) => escribir(m, { ...o, pedir }), mirar: (p, c, m) => mirar(p, c, m, { pedir }), seguir: (p, t) => siguio(p, t, { pedir }), acomodar: (ps, m, o) => acomodarPantallas(ps, m, { ...o, pedir }), ...deps,
     pieza: async (n, ref, p) => { const r = await hacer(n, ref, p); g.piezas += 1; g.letras += letrasDe(p); return r; },
     oir: async (u) => { const t = await oye(u); if (t) g.minutos_oidos += 0.26; return t; } };
 }
@@ -416,6 +418,10 @@ export async function preparar(id, { log = (t) => console.log(`[mes] ${t}`), dep
       } else {
         // Se va guardando: si el sitio se reinicia, sigue donde iba. Si no salieron todas, se piden otra vez las que faltan.
         const antes = f.publicaciones; r = { publicaciones: [] };
+        // Cuatro de las 30 van con formato de tendencia (tendencias.js). Se escriben primero; el resto llena lo que falte hasta 30.
+        const faltan = Math.min(CUANTAS - antes.filter((p) => p.tendencia).length, total - antes.length);
+        if (faltan > 0 && await (deps.prendido || encendido)('tendencias_mes')) r.publicaciones.push(...(await escribirTendencias(n, m, { cuantas: faltan, previas: antes, escribir: deps.escribir, seguir: deps.seguir, ...(deps.estudio ? { leer: deps.estudio } : {}), log: L,
+          alGuardar: async (l) => { f.publicaciones = [...antes, ...l].map((p) => ({ estado: 'pendiente', ...p })); await guardar(f); } })).publicaciones);
         for (let v = 0; v < 3 && antes.length + r.publicaciones.length < total; v++) {
           const van = [...antes, ...r.publicaciones], x = await (deps.escribir || escribir)(m, { cuantas: total - van.length, previas: van, log: L,
             alGuardar: async (l) => { f.publicaciones = [...van, ...l].map((p) => ({ estado: 'pendiente', ...p })); await guardar(f); } });
@@ -424,17 +430,20 @@ export async function preparar(id, { log = (t) => console.log(`[mes] ${t}`), dep
         }
         f.publicaciones = antes;
       }
-      const todas = ordenar([...f.publicaciones, ...r.publicaciones]);
+      const todas = unaPorSemana(ordenar([...f.publicaciones, ...r.publicaciones]));
       const formatos = repartir(todas, { fotos: m.fotos.length, desde: n.id % 24 });
       f.publicaciones = todas.map((p, i) => ({ estado: 'pendiente', ...p, n: i + 1, dia: i + 1, formato: p.formato || formatos[i] }));
       if (f.publicaciones.length < total) f.error = `el material dio para ${f.publicaciones.length} de ${total} publicaciones`;
       await guardar(f);
-      for (const p of f.publicaciones) L(`guion ${p.n} ${p.formato} | ${p.angulo} | ${p.tema} | fuente: ${p.fuente.cita} | ${p.escenas.map((x) => `[${x.foto}] ${x.pantalla} / ${x.voz}`).join(' · ')} | ${p.cta.titulo} / ${p.cta.accion} / ${p.cta.voz} | ${p.texto.replace(/\n+/g, ' ⏎ ')}`);
+      for (const p of f.publicaciones) L(`guion ${p.n} ${p.formato}${p.tendencia ? ` (tendencia ${p.tendencia.origen}: ${p.tendencia.nombre})` : ''} | ${p.angulo} | ${p.tema} | fuente: ${p.fuente.cita} | ${p.escenas.map((x) => `[${x.foto}] ${x.pantalla} / ${x.voz}`).join(' · ')} | ${p.cta.titulo} / ${p.cta.accion} / ${p.cta.voz} | ${p.texto.replace(/\n+/g, ' ⏎ ')}`);
       L(`guiones listos: ${f.publicaciones.length} de ${total}; ángulos ${JSON.stringify(f.publicaciones.reduce((o, p) => ({ ...o, [p.angulo]: (o[p.angulo] || 0) + 1 }), {}))}`);
     }
     // Las que el equipo mandó rehacer llevan guion nuevo, con lo que dijo que estaba mal. Pueden llegar más mientras se hacen otras.
     const reescribe = async () => { for (const p of f.publicaciones.filter((x) => x.estado === 'reescribir')) {
-      const r = await (deps.escribir || escribir)(m, { cuantas: 1, previas: f.publicaciones.filter((x) => x !== p && x.escenas), nota: p.nota, ...(p.queda ? { texto: p.queda } : {}), log: L }), g = r.publicaciones[0];
+      const otra = async (mas = {}) => (await (deps.escribir || escribir)(mas.formato ? { ...m, formulas: [] } : m, { cuantas: 1, previas: f.publicaciones.filter((x) => x !== p && x.escenas), nota: p.nota, ...(p.queda ? { texto: p.queda } : {}), log: L, ...mas })).publicaciones[0];
+      // La de tendencia conserva su formato; si con lo que pidieron ya no cabe, sale como una normal.
+      let g = p.tendencia && await otra(pideFormato(p.tendencia, deps.seguir ? { seguir: deps.seguir } : {}));
+      if (!g) { g = await otra(); if (g) delete p.tendencia; }
       if (g) { Object.assign(p, g, { estado: 'pendiente' }, p.queda ? { texto: p.queda } : {}); delete p.queda; delete p.pantallas; p.formato ||= repartir([p], { fotos: m.fotos.length, desde: p.n + (p.version || 0) })[0]; }
       else if (!p.anterior) Object.assign(p, { estado: 'fallo', motivo: 'no salió un texto nuevo' });
       else volver(p);

@@ -50,7 +50,7 @@ const MARCA = (p) => `<i class="marca ${p.publicada ? 'aprobada' : esc(p.decisio
  * publicaciones); y la del equipo, que se ve como la primera pero no cuenta visitas ni elige plan. Con sesión de operador,
  * además modifica su texto o su video. haciendo: los días cuyo video se está regenerando. rec: va en la liga única, { paso, sigue: { url, boton } }; ahí los planes van en su propio paso.
  */
-export function paginaCalendario(cal, planes, { equipo = false, operador = false, cliente = false, adelanto = false, prueba = false, rec = null, revisa = null, espera = false, haciendo = [] } = {}) {
+export function paginaCalendario(cal, planes, { equipo = false, operador = false, cliente = false, adelanto = false, prueba = false, rec = null, revisa = null, espera = false, haciendo = [], tendencias = {} } = {}) {
   // Las fechas: un mes completo (los de antes) o 30 días desde que el negocio aceptó su página. Si todavía no acepta, van por número.
   const [a, m] = cal.mes.split('-').map(Number), sinFecha = cal.flotante && !cal.inicio;
   const mes = cal.flotante ? '' : MESES[m - 1];
@@ -70,7 +70,7 @@ export function paginaCalendario(cal, planes, { equipo = false, operador = false
     const p = pubs[i];
     return `<button type="button" class="dia" data-i="${i}"${ini} aria-label="${cal.flotante ? larga(d) : `${semana(d)} ${d}`}, ver ${p.video ? 'video' : 'imagen'}"><span class="num">${letrero(d)}</span><span class="foto"><img src="${esc(p.imagen)}" alt="" loading="${d < 22 ? 'eager' : 'lazy'}" decoding="async">${p.video ? '<svg class="tri" viewBox="0 0 10 12" aria-hidden="true"><path d="M0 0l10 6-10 6z"/></svg>' : ''}${p.decision || p.publicada ? MARCA(p) : revisa && !revisa.faltan.includes(d) ? '<i class="marca aprobada">Aprobada</i>' : ''}</span></button>`;
   }).join('');
-  const datos = { token: cal.token, ejemplo: cal.token === 'ejemplo', equipo, operador, cliente: cliente && !equipo, vende: !cliente && !revisa && !rec, revisa: Boolean(revisa), pubs: pubs.map((p) => ({ ...p, fecha: larga(p.dia), ...(haciendo.includes(p.dia) ? { haciendo: true } : {}), ...(revisa ? { bien: !revisa.faltan.includes(p.dia), fijate: revisa.notas?.[p.dia] || null } : {}) })) };
+  const datos = { token: cal.token, ejemplo: cal.token === 'ejemplo', equipo, operador, cliente: cliente && !equipo, vende: !cliente && !revisa && !rec, revisa: Boolean(revisa), pubs: pubs.map((p) => ({ ...p, fecha: larga(p.dia), ...(haciendo.includes(p.dia) ? { haciendo: true } : {}), ...(tendencias[p.dia] ? { tendencia: tendencias[p.dia] } : {}), ...(revisa ? { bien: !revisa.faltan.includes(p.dia), fijate: revisa.notas?.[p.dia] || null } : {}) })) };
   const aviso = cliente ? null : avisoConectar(cal);
   const cuenta = videos === pubs.length ? 'todas con video' : videos ? `${videos} con video` : '';
   return `<!doctype html><html lang="es-MX"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
@@ -151,7 +151,7 @@ const anota=(ev)=>{avisa(ev).catch(()=>{})};
 anota({tipo:'abierto'});
 const lista=(r)=>{const n=r.map(x=>NOMBRE[x]||x);return n.length>1?n.slice(0,-1).join(', ')+(/^i/i.test(n.at(-1))?' e ':' y ')+n.at(-1):n[0]};
 function pinta(i){k=i;const p=D.pubs[i],z=$('#pieza');
-  $('#fecha').textContent='Publicación del '+p.fecha;$('.en').textContent='Se publica en '+lista(p.redes);$('#copy').textContent=p.texto;z.textContent='';
+  $('#fecha').textContent='Publicación del '+p.fecha;$('.en').textContent='Se publica en '+lista(p.redes)+(p.tendencia?'. '+p.tendencia:'');$('#copy').textContent=p.texto;z.textContent='';
   const e=document.createElement(p.video?'video':'img');
   if(p.video){Object.assign(e,{poster:p.imagen,muted:true,loop:true,playsInline:true,controls:true,preload:'auto'});e.setAttribute('playsinline','');e.src=p.video}else{e.src=p.imagen;e.alt='Publicación del '+p.fecha}
   z.append(e);if(p.video)e.play().catch(()=>{});
