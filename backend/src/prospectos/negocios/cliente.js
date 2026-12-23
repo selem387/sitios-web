@@ -25,7 +25,7 @@ const de = (e) => items.filter((b) => b.e === e && pasa(b)); // ya vienen ordena
 const MANDA = { publicaciones: 'Enviar publicaciones', planes: 'Enviar planes' };
 const boton = (b) => (b.mes?.puede && b.e !== 'listos' ? MANDA[b.mes.puede] : b.fase === 'nada' ? 'Generar más' : b.fase === 'chat' ? (b.chat ? 'Seguir en el chat' : '') : b.fila ? 'Ver mensaje' : E[b.e].b);
 const editorDe = (b, i) => '/editor/' + b.f + '/' + (i || b.p1 || 1);
-const vista = (b) => CFG.negocio + '/p/' + b.f + '?eq=1&de=negocios';
+const info = (b) => '/negocios/' + b.f + '/info';
 const mini = (b, i) => `<span class="mini">${i ? `<img alt="" loading="lazy" data-mini="/negocios/mini/${b.f}/${i}" src="/negocios/mini/${b.f}/${i}">` : ''}</span>`;
 const accion = (b) => {
   const t = boton(b), al = `aria-label="${esc(t)}: ${esc(b.n)}"`;
@@ -37,7 +37,7 @@ const accion = (b) => {
   return `<button class="${b.e === 'listos' ? 'b1' : 'b2'}" type="button" data-abre="${b.f}" ${al}>${t}</button>`;
 };
 const quienEs = (b) => esc([GI[b.g], b.o].filter(Boolean).join(' · '));
-const fila = (b) => `<li>${mini(b, b.p1)}<div><h3>${esc(b.n)}</h3><small>${quienEs(b)}</small></div><div class="estado">${esc(b.s)}${b.mes && b.e !== 'revisar' ? `<span class="demes">${esc(b.mes.titulo)}. ${esc(b.mes.estado)}</span>` : ''}${b.tarde ? `<span class="tarde">${esc(b.tarde)}</span>` : ''}</div><div class="acc">${b.e === 'listos' ? `<a class="b2" href="${vista(b)}" aria-label="Vista del negocio: ${esc(b.n)}">Vista del negocio</a>` : ''}${accion(b)}</div></li>`;
+const fila = (b) => `<li>${mini(b, b.p1)}<div><h3>${esc(b.n)}</h3><small>${quienEs(b)}</small></div><div class="estado">${esc(b.s)}${b.mes && b.e !== 'revisar' ? `<span class="demes">${esc(b.mes.titulo)}. ${esc(b.mes.estado)}</span>` : ''}${b.tarde ? `<span class="tarde">${esc(b.tarde)}</span>` : ''}</div><div class="acc">${b.e === 'listos' ? `<a class="b2" href="${info(b)}" aria-label="Info del negocio: ${esc(b.n)}">Info del negocio</a>` : ''}${accion(b)}</div></li>`;
 
 function minis(raiz) {
   for (const im of raiz.querySelectorAll('img[data-mini]')) {
@@ -89,7 +89,7 @@ function ficha() {
     c = (k?.estado === 'por_comentar' ? `<div class="nota"><b>Primero, comenta en su ${k.red}.</b>Así el mensaje no les llega en frío.${k.liga ? `<a href="${esc(k.liga)}" target="_blank" rel="noopener">Abrir la publicación</a>` : ''}${k.texto ? `<span>Comentario sugerido: <q>${esc(k.texto)}</q></span>` : ''}<span>Con "Ya comenté", su WhatsApp sale solo mañana entre 10 y 12.</span><div class="par"><button class="b2" type="button" data-hace="ya-comente">Ya comenté</button></div></div>` : '')
       + (k?.estado === 'comentado' || b.fila ? `<div class="nota"><b>${esc(b.s)}.</b>No hace falta mandarlo a mano.</div>` : '')
       + para(b) + carta('Lo que va a leer', b.texto) + props(b);
-    p = `<a class="b2" href="${vista(b)}">Vista del negocio</a>` + (k?.estado === 'comentado' || b.fila ? '' : waForm(b, 'enviar', 'Enviar Propuestas') + AVISO) + '<button class="enlace" type="button" data-hace="quitar-aprobacion">Regresar a Por revisar</button>';
+    p = `<a class="b2" href="${info(b)}">Info del negocio</a>` + (k?.estado === 'comentado' || b.fila ? '' : waForm(b, 'enviar', 'Enviar Propuestas') + AVISO) + '<button class="enlace" type="button" data-hace="quitar-aprobacion">Regresar a Por revisar</button>';
   }
   if (b.e === 'enviados' && b.sinWa) { c = `<div class="nota"><b>${esc(b.s)}.</b>Para darle seguimiento, copia este mensaje y mándaselo por sus redes.${b.redes.length ? `<div class="par">${b.redes.map(([t, l]) => `<a class="b2" href="${esc(l)}" target="_blank" rel="noopener">Abrir su ${t}</a>`).join('')}</div>` : ''}</div>` + carta('Seguimiento', b.texto); p = '<button class="b1" type="button" data-copia>Copiar mensaje</button><button class="b2" type="button" data-hace="contesto">Ya me contestó</button>'; }
   else if (b.e === 'enviados') { c = `<div class="nota"><b>${esc(b.s)}</b>${b.d ? `Se le escribió hace ${b.d} día${b.d > 1 ? 's' : ''}.` : 'Se le escribió hoy.'}</div>` + para(b) + carta('Seguimiento que va a leer', b.texto); p = waForm(b, 'seguir', 'Enviar seguimiento') + AVISO + '<button class="b2" type="button" data-hace="contesto">Ya me contestó por otro lado</button>' + (b.mano ? '<button class="enlace" type="button" data-hace="deshacer">No lo mandé, regresarlo a Por enviar</button>' : ''); }

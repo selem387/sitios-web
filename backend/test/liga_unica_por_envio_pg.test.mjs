@@ -88,6 +88,13 @@ test('cada envío con su liga, y solo cuenta quien entra por ella', { skip: !PG 
     assert.equal(await estado('aaaa11'), 'No ha abierto la liga');
     assert.equal((await q(`SELECT count(*)::int c FROM prospeccion.clics WHERE tipo='ver_equipo' AND codigo=$1`, [ca])).rows[0].c, 1);
   });
+  await t.test('con la sesión del panel viejo: ?eq=1 enseña lo que ve el negocio, no su ficha', async () => {
+    const llave = await R.crearAcceso('Equipo', 'atencion'), ck = (await pide(`/acceso/${llave}?d=1`)).headers.get('set-cookie').split(';')[0];
+    assert.match(await (await pide('/p/aaaa11', { cookie: ck })).text(), /<b>Info del negocio<\/b>/, 'a secas sigue siendo su ficha');
+    const h = await (await pide('/p/aaaa11?eq=1', { cookie: ck })).text();
+    assert.match(h, /opciones de página web/); assert.doesNotMatch(h, /Info del negocio/);
+    assert.equal(h, await (await pide('/p/aaaa11?eq=1')).text(), 'lo mismo con sesión que sin ella');
+  });
   await t.test('el negocio entra: se ve en Negocios cuándo, y recargar no es otra visita', async () => {
     const { html } = await abre(`/p/aaaa11/${ca}`);
     assert.equal(html.replace(/<script>\(function\(\)\{var ya[^]*?<\/script>/, ''), await (await pide('/p/aaaa11')).text(), 've la misma página de siempre');

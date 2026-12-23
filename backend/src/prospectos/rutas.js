@@ -194,7 +194,17 @@ async function opcionHtml(n, i, base, { vista = false, equipo = false, desdeList
   return conBarraBorrador(html, { acciones, modo: 'ir', volver: { url: `${base}/p/${n.folio}${equipo ? `?eq=1${desdeLista ? '&de=negocios' : ''}` : ''}`, texto: `‹ ${textoVerLas(n)}` } });
 }
 
-function fichaBlanca(n, s, base, extra) {
+/** Lo que ha hecho el negocio y lo que se le ha mandado, para su ficha. */
+async function actividadDe(n) {
+  const act = [];
+  for (const x of (await pdb.q(`SELECT tipo, opcion, creado, codigo FROM prospeccion.clics WHERE negocio_id=$1 ORDER BY id DESC LIMIT 20`, [n.id])).rows) act.push(`${x.creado.toLocaleString('es-MX', { timeZone: 'America/Merida' })}: ${x.tipo === 'elige' ? `le gustó la opción ${x.opcion} como está` : x.tipo === 'elige_cambios' ? `le gustó la opción ${x.opcion} con cambios` : x.tipo === 'no_gusta' ? `no le gustó la opción ${x.opcion}` : x.tipo === 'ver' ? (x.codigo ? 'abrió la liga que se le mandó' : 'se abrió su liga sin código') : x.tipo === 'ver_equipo' ? 'alguien del equipo abrió la liga que se le mandó' : x.tipo}`);
+  for (const x of (await pdb.q(`SELECT canal, paso, dominio, estado, creado FROM prospeccion.envios WHERE negocio_id=$1 ORDER BY id DESC LIMIT 20`, [n.id])).rows) act.push(`${x.creado.toLocaleString('es-MX', { timeZone: 'America/Merida' })}: ${x.canal} paso ${x.paso + 1} (${x.dominio || ''}) ${x.estado}`);
+  return act;
+}
+
+/** Ficha con los datos del negocio. operador: la "Info del negocio" de la página Negocios; sus ligas no cuentan como visita del
+ *  negocio, solo trae las propuestas que siguen a la vista y no lleva los botones del panel viejo (uno autoriza el correo). */
+function fichaBlanca(n, s, base, extra, { operador = false } = {}) {
   const ig = n.redes?.instagram && typeof n.redes.instagram === 'object' ? n.redes.instagram : null;
   const fb = n.redes?.facebook && typeof n.redes.facebook === 'object' ? n.redes.facebook : null;
   const fila = (k, v) => (v ? `<tr><th>${esc(k)}</th><td>${v}</td></tr>` : '');
@@ -204,10 +214,13 @@ function fichaBlanca(n, s, base, extra) {
 .card{background:#fff;border:1px solid #E5DACB;border-radius:18px;padding:18px;margin-top:18px}table{border-collapse:collapse;width:100%}th{text-align:left;color:#6B5E52;font-weight:600;padding:8px 12px 8px 0;vertical-align:top;width:34%}td{padding:8px 0;word-break:break-word}
 .ops{display:grid;grid-template-columns:repeat(auto-fill,minmax(220px,1fr));gap:10px}.ops a{display:block;padding:12px 14px;border-radius:14px;border:1px solid #E5DACB;text-decoration:none;background:#FBF8F3}.ops a.si{border:2px solid #1F7A4D;background:#EAF5EE}
 ul{padding-left:18px}`;
-  const elegida = n.opcion_elegida;
-  return pagina(`Ficha · ${n.nombre}`, `<div class="w"><div class="top"><div><p class="muted">Folio ${esc(n.folio)} · ${esc(n.giro)}</p><h1>${esc(n.nombre)}</h1></div><span class="chip">${esc(n.estado)}${elegida ? ` · eligió la ${elegida}` : ''}</span></div>
-<p style="margin-top:14px;display:flex;gap:10px;flex-wrap:wrap">${n.token && !n.aprobado_en ? `<a class="btn wa" href="${base}/prospectos/aprobar/${n.folio}">Autorizar envío del correo</a>` : ''}${n.entrevista_id ? `<a class="btn ${n.token && !n.aprobado_en ? 'sec' : 'wa'}" href="${base}/prospectos/chat/${n.folio}${n.aprobado_en ? '' : '?revision=1'}">${n.aprobado_en ? 'Continuar en el chat con Ari' : 'Revisar con Ari'}</a>` : ''}<a class="btn sec" href="${base}/prospectos">Todos los prospectos</a></p>
-${(n.opciones || []).length ? `<div class="card"><h2 style="font-size:20px;margin-bottom:12px">Sus ${n.opciones.length} opciones</h2><div class="ops">${n.opciones.map((o, i) => `<a class="${elegida === i + 1 ? 'si' : ''}" href="${base}/p/${n.folio}/${i + 1}" target="_blank" rel="noopener"><b>${i + 1} · ${esc(o.nombre)}</b>${puntajesDe(n).has(i + 1) ? ` <span class="muted">· ${puntajesDe(n).get(i + 1)}/10</span>` : ''}${elegida === i + 1 ? '<br><span class="muted">La eligió</span>' : ''}</a>`).join('')}</div></div>` : ''}
+  const elegida = n.opcion_elegida, oc = operador ? ocultas(n) : new Set();
+  const ops = (n.opciones || []).map((o, k) => ({ ...o, i: k + 1 })).filter((o) => !oc.has(o.i));
+  const botones = operador ? `<a class="btn sec" href="/negocios">Regresar al listado de negocios</a>`
+    : `${n.token && !n.aprobado_en ? `<a class="btn wa" href="${base}/prospectos/aprobar/${n.folio}">Autorizar envío del correo</a>` : ''}${n.entrevista_id ? `<a class="btn ${n.token && !n.aprobado_en ? 'sec' : 'wa'}" href="${base}/prospectos/chat/${n.folio}${n.aprobado_en ? '' : '?revision=1'}">${n.aprobado_en ? 'Continuar en el chat con Ari' : 'Revisar con Ari'}</a>` : ''}<a class="btn sec" href="${base}/prospectos">Todos los prospectos</a>`;
+  return pagina(`Info del negocio · ${n.nombre}`, `<div class="w"><div class="top"><div><p class="muted"><b>Info del negocio</b> · Folio ${esc(n.folio)} · ${esc(n.giro)}</p><h1>${esc(n.nombre)}</h1></div><span class="chip">${esc(n.estado)}${elegida ? ` · eligió la ${elegida}` : ''}</span></div>
+<p style="margin-top:14px;display:flex;gap:10px;flex-wrap:wrap">${botones}</p>
+${ops.length ? `<div class="card"><h2 style="font-size:20px;margin-bottom:12px">${ops.length === 1 ? 'Su propuesta' : `Sus ${ops.length} propuestas`}</h2><div class="ops">${ops.map(({ i, ...o }) => `<a class="${elegida === i ? 'si' : ''}" href="${base}/p/${n.folio}/${i}${operador ? '?eq=1' : ''}" target="_blank" rel="noopener"><b>${i} · ${esc(o.nombre)}</b>${puntajesDe(n).has(i) ? ` <span class="muted">· ${puntajesDe(n).get(i)}/10</span>` : ''}${elegida === i ? '<br><span class="muted">La eligió</span>' : ''}</a>`).join('')}</div></div>` : ''}
 <div class="card"><table>
 ${fila('Reseñas en Google', `${(n.resenas || 0).toLocaleString('es-MX')}${n.rating ? ` · ${n.rating} ★` : ''}`)}
 ${fila('Tipo', esc(n.tipo))}${fila('Teléfono', n.telefono ? `<a href="tel:${esc(n.telefono.replace(/\s/g, ''))}">${esc(n.telefono)}</a>` : '')}${fila('Celular en redes', esc(n.celular))}
@@ -218,6 +231,9 @@ ${fila('Bio', esc(ig?.bio || fb?.intro || ''))}</table></div>
 <div class="card"><h2 style="font-size:20px;margin-bottom:8px">Actividad</h2><ul>${extra.map((x) => `<li>${esc(x)}</li>`).join('') || '<li class="muted">Sin actividad todavía</li>'}</ul></div>
 <p class="muted" style="margin-top:18px;font-size:14px">Sesión de ${esc(s.nombre)}</p></div>`, css);
 }
+
+/** "Info del negocio" (23-dic-2026, Sebastián: "esa landing page no es vista de negocio, es información de negocio"). */
+export const infoNegocio = async (n, cuenta, base) => fichaBlanca(n, { nombre: cuenta?.nombre || cuenta?.email || cuenta?.telefono || '' }, base, await actividadDe(n), { operador: true });
 
 async function lista(c, s, base) {
   const giro = c.req.query('giro') || null;
@@ -312,13 +328,10 @@ export async function atender(c, ruta, base, host) {
     // La liga del equipo de antes (?equipo=1, sin chat) lleva ahora al editor: chat a la izquierda, lista arriba y vista
     // a la derecha (16-dic-2026). Así las ligas viejas que quedaron en Telegram y en el chat llevan al mismo lugar.
     if (c.req.query('equipo') === '1' && n.token) return c.redirect((await import('./revision_flujo.js')).ligaEquipo(n), 302);
-    const s = await sesion(c);
-    if (s) {
-      const act = [];
-      for (const x of (await pdb.q(`SELECT tipo, opcion, creado, codigo FROM prospeccion.clics WHERE negocio_id=$1 ORDER BY id DESC LIMIT 20`, [n.id])).rows) act.push(`${x.creado.toLocaleString('es-MX', { timeZone: 'America/Merida' })}: ${x.tipo === 'elige' ? `le gustó la opción ${x.opcion} como está` : x.tipo === 'elige_cambios' ? `le gustó la opción ${x.opcion} con cambios` : x.tipo === 'no_gusta' ? `no le gustó la opción ${x.opcion}` : x.tipo === 'ver' ? (x.codigo ? 'abrió la liga que se le mandó' : 'se abrió su liga sin código') : x.tipo === 'ver_equipo' ? 'alguien del equipo abrió la liga que se le mandó' : x.tipo}`);
-      for (const x of (await pdb.q(`SELECT canal, paso, dominio, estado, creado FROM prospeccion.envios WHERE negocio_id=$1 ORDER BY id DESC LIMIT 20`, [n.id])).rows) act.push(`${x.creado.toLocaleString('es-MX', { timeZone: 'America/Merida' })}: ${x.canal} paso ${x.paso + 1} (${x.dominio || ''}) ${x.estado}`);
-      return c.html(fichaBlanca(n, s, base, act), 200, { 'cache-control': 'no-store' });
-    }
+    // Con ?eq=1 se pidió ver lo que ve el negocio: la sesión del panel viejo no la cambia por su ficha (23-dic-2026: el botón
+    // "Vista del negocio" abría la ficha en las computadoras con esa sesión y las miniaturas en las demás).
+    const s = c.req.query('eq') === '1' ? null : await sesion(c);
+    if (s) return c.html(fichaBlanca(n, s, base, await actividadDe(n)), 200, { 'cache-control': 'no-store' });
     if (!n.token) return c.html(pagina(n.nombre, '<div class="w"><h1>Estamos terminando tus opciones</h1><p class="muted">Vuelve en unos minutos.</p></div>'));
     // "Abrió" del embudo: sin las vistas previas de WhatsApp/Telegram ni las revisiones del equipo (?eq=1).
     const agente = String(c.req.header('user-agent') || '');

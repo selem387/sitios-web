@@ -2,7 +2,6 @@
 // siempre en claro; el estilo y el código del navegador viven en negocios/estilo.css y negocios/cliente.js.
 import fs from 'node:fs';
 import { botonSalir } from '../cuentas/salir.js';
-import { DOMINIOS } from './correos.js';
 import { numeroIntiviso } from './arranque.js';
 import { GIROS } from './negocios.js';
 
@@ -23,7 +22,7 @@ export function saleDesde(numero, intiviso = numeroIntiviso()) {
 }
 
 export function paginaNegocios({ items = [], cuenta = {}, whatsapp = null } = {}) {
-  const cfg = { items, giros: GIROS, negocio: `https://${DOMINIOS()[0]}`, sale: saleDesde(whatsapp) };
+  const cfg = { items, giros: GIROS, sale: saleDesde(whatsapp) };
   return `${cabeza('Negocios')}
 <header class="barra"><div class="w"><a class="marca" href="/negocios" aria-label="websites.timewins.ai">${LOGO}<b>websites.timewins.ai</b></a><div class="info"><b>Creador de sitios web</b><p>${esc(cuenta.email || cuenta.nombre || cuenta.telefono || '')}</p></div><a class="b2" href="/chat?nuevo=1">Nuevo negocio</a>${botonSalir({ clase: 'salir', claseBoton: 'b2' })}</div></header>
 <main id="negocios">

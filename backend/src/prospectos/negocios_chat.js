@@ -2,7 +2,7 @@
 // lista de negocios"; "en cuanto termina el proceso de generación, pasan directamente a por revisar").
 // - Sin propuestas todavía: En preparación, con la liga para seguir en su chat.
 // - Con propuestas: Por revisar. Al tocar "Editar propuestas" se le da su folio (desdeChat) y desde ahí sigue el mismo camino
-//   que los demás: editor, aprobar, vista del negocio y enviar. Hasta ese toque no se crea nada.
+//   que los demás: editor, aprobar, info del negocio y enviar. Hasta ese toque no se crea nada.
 // - Con su página en línea: Clientes.
 // Las propuestas son los mismos archivos: lo que se cambia en el editor es lo que se ve en el chat, y al revés.
 import crypto from 'node:crypto';
