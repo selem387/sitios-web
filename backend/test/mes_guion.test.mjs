@@ -120,6 +120,7 @@ test('sin horario confirmado no se habla de días ni horas, y las promesas que e
   const con = (t, mm = m) => revisar(p({ texto: `${t} ${p().texto}` }), mm, { ahora: AHORA }).join(' | '), sin = { ...m, horarios: '' };
   for (const t of ['Abrimos de 2 a 10 PM.', 'Martes a domingo.', 'De jueves a martes.', 'Hasta las 10 p. m.', 'Todos los días.']) assert.match(con(t, sin), /días ni horas/, t);
   for (const t of ['Listo en minutos.', 'Llega rápido.', 'Sin esperas.', 'Una barra hecha a mano.', 'Pan recién horneado.', 'Reserva tu mesa.']) assert.match(con(t), /promete algo/, t);
+  assert.match(con('Así como en la foto 237.'), /menciona la foto/);
   assert.match(con('No es solo comida.'), /frase gastada/); assert.match(con('No es un hot dog cualquiera.'), /frase gastada/);
 });
 test('un respaldo que no está en los datos no sirve, y lo marcado como inventado no se perdona por parecerse', async () => {
