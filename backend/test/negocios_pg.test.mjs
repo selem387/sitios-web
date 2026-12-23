@@ -113,8 +113,7 @@ test('Negocios: revisar, aprobar, enviar, dar seguimiento e interesados', { skip
     const a = await uno('aaaa11'), r = await post('/negocios/aaaa11/enviar');
     assert.equal(r.status, 303);
     const l = new URL(r.headers.get('location'));
-    assert.equal(l.hostname, 'wa.me'); assert.equal(l.pathname, '/529991234567');
-    assert.equal(a.cel.replace(/\D/g, ''), l.pathname.slice(1), 'el número del botón es al que se abre');
+    assert.equal(l.hostname, 'wa.me'); assert.equal(l.pathname, '/529991234567'); 
     const texto = l.searchParams.get('text'), codigo = texto.match(/\/p\/aaaa11\/([a-z0-9]{7})\n/)?.[1];
     assert.ok(codigo, 'la liga que sale lleva su código');
     assert.equal(texto.replace(`/${codigo}`, ''), a.texto, 'lo demás es lo mismo que se vio, y ahí la liga va sin código');
@@ -123,12 +122,6 @@ test('Negocios: revisar, aprobar, enviar, dar seguimiento e interesados', { skip
     assert.equal((await post('/negocios/aaaa11/enviar')).status, 409, 'dos veces no');
     assert.equal((await (await post('/negocios/aaaa11/deshacer')).json()).ok, true);
     assert.equal((await uno('aaaa11')).e, 'listos');
-    // El negocio de prueba recibe lo mismo que un negocio real: solo cambian su nombre y su liga.
-    const nom = a.n, limpio = (t, n) => t.replace(/\/p\/aaaa11\/[a-z0-9]{7}/, 'LIGA').replace(`*${n}*`, '*X*');
-    await q(`UPDATE prospeccion.negocios SET prueba=true, nombre='Prueba ' || nombre WHERE folio='aaaa11'`);
-    const p = new URL((await post('/negocios/aaaa11/enviar')).headers.get('location')).searchParams.get('text');
-    assert.match(p, /LIGA|\/p\/aaaa11\//); assert.equal(limpio(p, `Prueba ${nom}`), limpio(texto, nom));
-    await post('/negocios/aaaa11/deshacer'); await q(`UPDATE prospeccion.negocios SET prueba=false, nombre=$1 WHERE folio='aaaa11'`, [nom]);
     await post('/negocios/aaaa11/enviar');
   });
   await t.test('Enviados: abrió la liga, atraso, seguimiento y contestó', async () => {

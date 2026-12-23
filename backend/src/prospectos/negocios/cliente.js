@@ -75,8 +75,6 @@ const carta = (t, m) => `<div><h3>${t}</h3><div class="msg">${esc(m)}</div></div
 const props = (b) => `<div><h3>Propuestas que verá</h3><div class="props">${b.props.map(([i, nom]) => `<div class="prop"><a class="abre" href="${editorDe(b, i)}" aria-label="Abrir la propuesta ${i} en el editor">${mini(b, i)}</a><b>Propuesta ${i}${nom ? ' · ' + esc(nom) : ''}</b><div class="fila"><a class="enlace" href="${editorDe(b, i)}">Editar</a></div></div>`).join('')}</div></div>`;
 // Abre WhatsApp en otra pestaña con el texto escrito: el servidor lo anota y no manda nada.
 const waForm = (b, a, t, dentro = '', cl = 'b1') => `<form method="post" action="/negocios/${b.f}/${a}" target="_blank" data-wa="${a}">${dentro}<button class="${cl}" type="submit"${b.cel ? '' : ' disabled'}>${t}</button></form>`;
-// A quién le va a llegar, en el propio botón (23-dic-2026, Sebastián: "a nombre del negocio y entre paréntesis el número").
-const enviaA = (b) => `Enviar propuesta por WhatsApp a ${esc(b.n)} (${b.cel ? `<span class="num">${esc(b.cel.replace(/^\+52 /, ''))}</span>` : 'no tiene celular'})`;
 const AVISO = '<p>Se abre WhatsApp con el mensaje escrito. Mándalo desde ahí.</p>';
 function ficha() {
   const b = items.find((x) => x.f === abierto); if (!b) return $('d').close();
@@ -91,7 +89,7 @@ function ficha() {
     c = (k?.estado === 'por_comentar' ? `<div class="nota"><b>Primero, comenta en su ${k.red}.</b>Así el mensaje no les llega en frío.${k.liga ? `<a href="${esc(k.liga)}" target="_blank" rel="noopener">Abrir la publicación</a>` : ''}${k.texto ? `<span>Comentario sugerido: <q>${esc(k.texto)}</q></span>` : ''}<span>Con "Ya comenté", su WhatsApp sale solo mañana entre 10 y 12.</span><div class="par"><button class="b2" type="button" data-hace="ya-comente">Ya comenté</button></div></div>` : '')
       + (k?.estado === 'comentado' || b.fila ? `<div class="nota"><b>${esc(b.s)}.</b>No hace falta mandarlo a mano.</div>` : '')
       + para(b) + carta('Lo que va a leer', b.texto) + props(b);
-    p = `<a class="b2" href="${info(b)}">Info del negocio</a>` + (k?.estado === 'comentado' || b.fila ? '' : waForm(b, 'enviar', enviaA(b)) + AVISO) + '<button class="enlace" type="button" data-hace="quitar-aprobacion">Regresar a Por revisar</button>';
+    p = `<a class="b2" href="${info(b)}">Info del negocio</a>` + (k?.estado === 'comentado' || b.fila ? '' : waForm(b, 'enviar', 'Enviar Propuestas') + AVISO) + '<button class="enlace" type="button" data-hace="quitar-aprobacion">Regresar a Por revisar</button>';
   }
   if (b.e === 'enviados' && b.sinWa) { c = `<div class="nota"><b>${esc(b.s)}.</b>Para darle seguimiento, copia este mensaje y mándaselo por sus redes.${b.redes.length ? `<div class="par">${b.redes.map(([t, l]) => `<a class="b2" href="${esc(l)}" target="_blank" rel="noopener">Abrir su ${t}</a>`).join('')}</div>` : ''}</div>` + carta('Seguimiento', b.texto); p = '<button class="b1" type="button" data-copia>Copiar mensaje</button><button class="b2" type="button" data-hace="contesto">Ya me contestó</button>'; }
   else if (b.e === 'enviados') { c = `<div class="nota"><b>${esc(b.s)}</b>${b.d ? `Se le escribió hace ${b.d} día${b.d > 1 ? 's' : ''}.` : 'Se le escribió hoy.'}</div>` + para(b) + carta('Seguimiento que va a leer', b.texto); p = waForm(b, 'seguir', 'Enviar seguimiento') + AVISO + '<button class="b2" type="button" data-hace="contesto">Ya me contestó por otro lado</button>' + (b.mano ? '<button class="enlace" type="button" data-hace="deshacer">No lo mandé, regresarlo a Por enviar</button>' : ''); }
