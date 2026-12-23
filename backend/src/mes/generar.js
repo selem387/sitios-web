@@ -11,13 +11,14 @@ import { config } from '../config.js';
 import * as pdb from '../prospectos/db.js';
 import { materialDe } from './material.js';
 import { escribir, ordenar, catalogar, revisar, textoMaterial, fotoClara } from './guion.js';
-import { armarPieza, repartir, vozDe, porClave, pegarSignos } from './plantillas.js';
+import { armarPieza, repartir, vozDe, porClave, pegarSignos, FORMATOS } from './plantillas.js';
 import { letrasDe, medir, nuevoGasto, textoGasto } from './gasto.js';
 
 const correr = promisify(execFile);
 export const EXTERNO = 'intiviso-prospectos';
 /** Sube cuando cambian las reglas de los guiones: los meses que aún no tienen ningún video se vuelven a escribir. */
 export const GUION_V = 5;
+const RETIRADOS = FORMATOS.filter((f) => f.retirado).map((f) => f.clave);
 export const POR_MES = 30, A_LA_VEZ = 3, INTENTOS = 3;
 const MERIDA_MS = 6 * 3600e3;
 
@@ -268,7 +269,8 @@ export async function escritosDe(folio, mes = '2027-01') {
   return JSON.parse(await fs.readFile(new URL(`./escritos/${folio}.json`, import.meta.url), 'utf8').catch(() => '[]'));
 }
 
-export const versionDe = (aMano) => GUION_V * 1e6 + (aMano.length ? 1 + parseInt(crypto.createHash('sha1').update(JSON.stringify(aMano)).digest('hex').slice(0, 8), 16) % 999999 : 0);
+/** Cambia si cambian los guiones escritos a mano o si se retira un formato (hay que hacer otra vez esos videos). */
+export const versionDe = (aMano) => GUION_V * 1e6 + (aMano.length ? 1 + parseInt(crypto.createHash('sha1').update(JSON.stringify([aMano, RETIRADOS])).digest('hex').slice(0, 8), 16) % 999999 : 0);
 /** Se corrigió un guion escrito a mano cuando ya había videos: solo esas publicaciones se hacen otra vez, en su mismo día. Las que el equipo mandó rehacer no se tocan. → [n] */
 export function cambiarGuiones(pubs, aMano, m, L = () => {}) {
   const estan = new Set(pubs.map(huella)), valen = new Set(aMano.map(huella)), nuevos = aMano.filter((p) => !estan.has(huella(p))), n = [];
@@ -281,6 +283,12 @@ export function cambiarGuiones(pubs, aMano, m, L = () => {}) {
     const base = { n: p.n, dia: p.estado === 'fallo' ? null : p.dia, formato: porClave.get(p.formato)?.retirado ? repartir([g], { fotos: m.fotos.length, desde: p.n })[0] : p.formato };
     for (const k of Object.keys(p)) delete p[k];
     Object.assign(p, { estado: 'pendiente' }, structuredClone(g), base);
+    n.push(p.n);
+  }
+  // Un video hecho con un formato que ya se retiró se hace otra vez con otro: mismo guion, mismo día.
+  for (const p of pubs.filter((x) => x.estado === 'lista' && !x.rehecha && porClave.get(x.formato)?.retirado)) {
+    p.formato = repartir([p], { fotos: m.fotos.length, desde: p.n })[0];
+    quitarVideo(p, { estado: 'pendiente' });
     n.push(p.n);
   }
   return n;
