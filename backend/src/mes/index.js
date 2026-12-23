@@ -1,7 +1,7 @@
 // Publicaciones del mes: qué se encarga y cuándo corre (22-dic-2026).
 // Se encarga al tocar "Aprobar propuestas" y corre de fondo, un negocio a la vez. Nada de aquí le escribe a nadie.
 import * as pdb from '../prospectos/db.js';
-import { encargar, encargarPrimero, migrar, preparar, mesSiguiente, escritosDe, alistar, reabrirCorregidos, reabrirSiCambio, reabrirSinOir, haciendose, versionDe } from './generar.js';
+import { encargar, encargarPrimero, migrar, preparar, mesSiguiente, escritosDe, alistar, reabrirCorregidos, reabrirSiCambio, reabrirSinOir, haciendose, conservar, versionDe } from './generar.js';
 import { encendido } from '../prospectos/automaticos.js';
 
 /** Los cinco que Sebastián ya aprobó (22-dic-2026: "Género las 5"). Mare Que Burger va primero. */
@@ -49,7 +49,7 @@ export async function encargarPorRevisar({ prendido = encendido, muestra = MUEST
 export async function siguiente({ enEspera = EN_ESPERA, sinGuiones = false } = {}) {
   await migrar();
   return (await pdb.q(`SELECT m.* FROM prospeccion.meses m JOIN prospeccion.negocios n ON n.id = m.negocio_id
-    WHERE NOT n.baja AND n.folio <> ALL($2) AND m.id <> ALL($4) ${sinGuiones ? `AND ((m.estado='pendiente' AND (m.publicaciones='[]' OR (m.por_revisar AND m.revisado_en IS NULL AND m.guion_v < ${versionDe([])}))) OR m.estado='guiones') AND (m.error IS NULL OR m.error LIKE 'el material dio%')` : ''} AND m.intentos < $1 AND (NOT coalesce((to_jsonb(n)->>'prueba')::boolean, false) OR m.estado='videos') AND (m.estado IN ('pendiente','guiones') OR (m.estado='videos' AND (coalesce(m.error,'') !~ '^(publicador|fetch failed|falta PUBLICADOR)' OR m.latido < now() - interval '10 minutes')) OR (m.estado='error' AND m.latido < now() - interval '10 minutes'))
+    WHERE NOT n.baja AND n.folio <> ALL($2) AND m.id <> ALL($4) ${sinGuiones ? `AND ((m.estado='pendiente' AND (m.publicaciones='[]' OR (m.por_revisar AND m.revisado_en IS NULL AND m.guion_v < ${versionDe([])}))) OR m.estado='guiones') AND (m.error IS NULL OR m.error LIKE 'el material dio%')` : ''} AND m.intentos < $1 AND (NOT coalesce((to_jsonb(n)->>'prueba')::boolean, false) OR m.estado='videos' OR (m.estado='error' AND m.listo_en IS NOT NULL)) AND (m.estado IN ('pendiente','guiones') OR (m.estado='videos' AND (coalesce(m.error,'') !~ '^(publicador|fetch failed|falta PUBLICADOR)' OR m.latido < now() - interval '10 minutes')) OR (m.estado='error' AND m.latido < now() - interval '10 minutes'))
     ORDER BY (m.estado='error'), (m.listo_en IS NOT NULL AND m.estado='videos') DESC, (n.folio = $3 AND m.estado='videos') DESC, m.por_revisar, (m.estado IN ('guiones','videos') AND m.error IS NULL) DESC, m.id LIMIT 1`, [TOPE_INTENTOS, [...enEspera, ...await sinEscribir()], PRIMEROS[0], haciendose()])).rows[0] || null;
 }
 
@@ -61,14 +61,17 @@ export async function pasada({ deps } = {}) {
   try {
     const f = await siguiente();
     if (!f) return { nada: true };
-    if (f.estado === 'error') await pdb.q(`UPDATE prospeccion.meses SET estado='pendiente', publicaciones=(SELECT coalesce(jsonb_agg(CASE WHEN p->>'estado'='fallo' THEN p || '{"estado":"pendiente","intentos":0,"sin":[]}'::jsonb ELSE p END), '[]'::jsonb) FROM jsonb_array_elements(publicaciones) p) WHERE id=$1`, [f.id]);
+    if (f.estado === 'error') await pdb.q(`UPDATE prospeccion.meses SET estado=CASE WHEN listo_en IS NULL THEN 'pendiente' ELSE 'videos' END, publicaciones=(SELECT coalesce(jsonb_agg(CASE WHEN p->>'estado'='fallo' THEN p || '{"estado":"pendiente","intentos":0,"sin":[]}'::jsonb ELSE p END), '[]'::jsonb) FROM jsonb_array_elements(publicaciones) p) WHERE id=$1`, [f.id]);
     let r;
+    // Al último intento, un calendario ya entregado se queda con el video de antes.
+    const rendirse = async () => { const x = f.intentos + 1 >= TOPE_INTENTOS && (await pdb.q('SELECT * FROM prospeccion.meses WHERE id=$1', [f.id])).rows[0]; return x ? conservar(x) : false; };
     try { r = await preparar(f.id, { deps }); } catch (e) {
       console.error('[mes]', f.id, e.message);
       await pdb.q(`UPDATE prospeccion.meses SET estado='error', error=$2, intentos=intentos+1, latido=now() WHERE id=$1`, [f.id, String(e.message).slice(0, 300)]);
+      await rendirse();
       return { id: f.id, error: e.message };
     }
-    if (r?.estado === 'error') await pdb.q('UPDATE prospeccion.meses SET intentos=intentos+1 WHERE id=$1', [f.id]);
+    if (r?.estado === 'error') { await pdb.q('UPDATE prospeccion.meses SET intentos=intentos+1 WHERE id=$1', [f.id]); await rendirse(); }
     return { id: f.id, estado: r?.estado, pausa: r?.estado === 'videos' ? r.error : null };
   } finally { corriendo = false; }
 }
