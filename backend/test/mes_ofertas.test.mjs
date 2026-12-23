@@ -147,3 +147,8 @@ test('la página escapa lo que viene de fuera y al dueño le habla de tú', () =
   for (const h of [e, d]) { assert.doesNotMatch(h, /<script>|<img src=x|<b>Luna/); assert.match(h, /Lo que nadie confirme no sale|Solo publicamos lo que confirmes/); }
   assert.match(e, /Sale en las publicaciones 5 y 9/); assert.match(d, /tus promociones/); assert.match(d, /Lo anunciaste en tu Facebook, sin fecha/); assert.doesNotMatch(d, /Hacer su publicación|Sale en las publicaciones/);
 });
+test('lo que a un cliente le regalaron una vez no se vuelve promesa (Osteria Piccoli, un postre)', async () => {
+  const O = await import('../src/mes/ofertas.js'), queda = (t) => { const m = { resenas: [{ nombre: 'Ana', texto: `Muy rica la pasta. ${t}` }] }; O.limpiarMaterial(m); return m.resenas[0].texto; };
+  for (const t of ['Nos regalaron un postre por el cumpleaños.', 'Te regalan el postre si cumples años.', 'Nos obsequiaron un postre.', 'El mesero nos obsequió un limoncello.', 'Nos invitaron el postre.', 'Me invitó un café el dueño.', 'Un detalle de la casa: el postre.', 'El postre fue por cuenta de la casa.', 'Me dieron un postre de cortesía.']) assert.equal(queda(t), 'Muy rica la pasta.', t);
+  for (const t of ['El mesero nos regaló una sonrisa.', 'Mis amigos me invitaron a cenar aquí.', 'La vista te regala una tarde bonita.', 'El pan de la casa es buenísimo.']) assert.match(queda(t), new RegExp(t.slice(0, 20)), t);
+});
