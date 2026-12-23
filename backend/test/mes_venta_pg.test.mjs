@@ -62,6 +62,43 @@ test('Venta de planes', { skip: !PG && 'sin PRUEBAS_PG_URL' }, async (t) => {
     const otra = { email: 'blanca@x.mx', operador: 'si', ids: [], id: 'b' };
     assert.ok(!(await N.leerNegocios({ cuenta: otra, chat: async () => [] })).some((i) => i.f === folio), 'otra operadora no la ve');
   });
+  // 23-dic-2026: la lista de pasos no tenía nada que tocar. Se recorre solo con los botones de la página de prueba.
+  const pagina = async () => (await app.request('/negocios/prueba')).text();
+  const paso = (h) => h.match(/<li class="sigue" id="sigue">.*?<\/li>/s)?.[0] || '';
+  const estado = async () => (await (await app.request('/negocios/prueba/estado')).json()).v;
+  const tocar = async (li) => { // el botón principal del paso que sigue
+    const f = li.match(/<form method="post" action="([^"]+)"( target="_blank")?>/), a = li.match(/<a class="b1" href="([^"]+)"/);
+    return a ? { liga: a[1], r: a[1].startsWith('/calendario') ? await app.request(a[1].split('#')[0]) : null } : { liga: f[1], r: await forma(f[1], {}) };
+  };
+  await t.test('la página de prueba se recorre de principio a fin con sus propios botones', async () => {
+    const otra = cuenta; cuenta = { email: 'nueva@x.mx', operador: 'si', ids: [], id: 'z' };
+    let h = await pagina();
+    assert.match(h, /Prueba todo el proceso con un negocio de mentira/);
+    assert.match(paso(h), /Ingresa el número de celular del negocio \(puedes usar el tuyo para probar\)/);
+    assert.equal((h.match(/<summary>/g) || []).length, 10); assert.equal((h.match(/Primero haz el paso 1\./g) || []).length, 9, 'los que faltan también se abren y dicen qué va antes');
+    assert.equal(await estado(), '0000000000');
+    const mala = await forma('/negocios/prueba', { celular: '12' }); assert.equal(mala.status, 400); assert.match(await mala.text(), /celular del negocio a 10 dígitos/);
+    assert.equal((await forma('/negocios/prueba/aprobar', {})).status, 400, 'sin empezar no hay nada que aprobar');
+    assert.equal((await forma('/negocios/prueba', { celular: '999 777 8800' })).headers.get('location'), '/negocios/prueba');
+    const f = P.folioDe(cuenta), va = [];
+    for (let i = 2; i <= 10; i++) {
+      h = await pagina(); const li = paso(h);
+      assert.match(li, new RegExp(`aria-hidden="true">${i}</span>`), `sigue el ${i}`); assert.match(h, new RegExp(`Llevas ${i - 1} de 10. Sigue el paso ${i}.`));
+      const { liga, r } = await tocar(li); va.push(liga);
+      assert.ok(!r || [200, 303].includes(r.status), `${liga}: ${r?.status}`);
+      if ([3, 4, 6].includes(i)) { assert.match(r.headers.get('location'), /^https:\/\/wa\.me\/529997778800\?text=/); assert.match(await pagina(), /Abrir otra vez el mensaje/); }
+      const tk = (await mes(f))?.calendario;
+      if (i === 5) await post(`/calendario/${tk}/evento`, { tipo: 'abierto' });
+      if (i === 7) { const e = await (await post(`/calendario/${tk}/evento`, { tipo: 'plan', plan: 'anio' })).json(); await app.request(e.pago); assert.match(paso(await pagina()), />7<\/span>/, 'elegir sin pagar no lo da por hecho'); await post(`/calendario/${tk}/pago-prueba/anio`); }
+      if (i === 9) { assert.match(await (await app.request(`/calendario/${tk}`)).text(), /Volver a los pasos de la prueba/); await post(`/calendario/${tk}/decidir`, { dia: 3, que: 'aprobar' }); }
+      assert.equal(await estado(), '1'.repeat(i).padEnd(10, '0'), `al hacer el ${i} la página avanza`);
+    }
+    h = await pagina(); assert.equal(paso(h), ''); assert.match(h, /Terminaste\. Ya recorriste todo el proceso\./); assert.ok(!/Primero haz/.test(h));
+    assert.ok(!JSON.stringify(va).includes('undefined'));
+    assert.equal((await forma('/negocios/prueba', { celular: '9997778800' })).status, 303); assert.equal(await estado(), '1000000000', 'otra vez desde el principio');
+    await q(`DELETE FROM prospeccion.negocios WHERE folio=$1`, [f]).catch(() => {});
+    cuenta = otra;
+  });
   await t.test('aprobar deja su calendario listo; los botones salen en su momento', async () => {
     assert.equal((await (await post(`/negocios/${folio}/aprobar`)).json()).ok, true);
     const m = await mes(folio); token = m.calendario;
