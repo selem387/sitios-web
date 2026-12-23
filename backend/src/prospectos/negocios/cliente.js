@@ -15,7 +15,7 @@ const E = {
 };
 const ET = Object.keys(E).slice(0, 6), SOL = ET.slice(1), HS = { revisar: 'por-revisar', listos: 'por-enviar', preparacion: 'en-preparacion' };
 const GI = CFG.giros;
-let S = { tab: 'revisar', q: '', giro: '', op: '' }, abierto = null, reloj = 0, des = null;
+let S = { tab: 'revisar', q: '', giro: '', op: '' }, abierto = null, reloj = 0, des = null, otro = null;
 try { const g = JSON.parse(mem.get('neg_estado') || 'null'); if (g && E[g.tab]) S = { ...S, ...g }; } catch {}
 const guarda = () => mem.set('neg_estado', JSON.stringify(S));
 
@@ -81,9 +81,23 @@ const props = (b) => `<div><h3>Propuestas que verá</h3><div class="props">${b.p
 // Abre WhatsApp en otra pestaña con el texto escrito: el servidor lo anota y no manda nada.
 const waForm = (b, a, t, dentro = '', cl = 'b1') => `<form method="post" action="/negocios/${b.f}/${a}" target="_blank" data-wa="${a}">${dentro}<button class="${cl}" type="submit"${b.cel ? '' : ' disabled'}>${t}</button></form>`;
 const AVISO = '<p>Se abre WhatsApp con el mensaje escrito. Mándalo desde ahí.</p>';
+// No tiene WhatsApp (23-dic-2026): el mensaje para copiar, por dónde escribirle y, al final, por dónde se lo mandó.
+const OTRO = (cl = 'enlace') => `<button class="${cl}" type="button" data-otro>No tiene WhatsApp, mandarlo por otro lado</button>`;
+const POR = [['instagram', 'Instagram'], ['messenger', 'Messenger'], ['correo', 'Correo'], ['otro', 'Otro medio']];
+const copia = (t = 'Copiar mensaje', cl = 'b1') => `<button class="${cl}" type="button" data-copia>${t}</button>`;
+const fichaOtro = (b) => [`<div class="nota"><b>1. Copia el mensaje y mándaselo por donde lo encuentres.</b>${otro.por.length ? `<div class="par">${otro.por.map(([, t, l]) => `<a class="b2" href="${esc(l)}" target="_blank" rel="noopener">${esc(t)}</a>`).join('')}</div>` : '<span>No tenemos sus redes ni su correo. Búscalo en Facebook o Instagram, o llámale y pregunta por dónde se lo mandas.</span>'}${otro.correo ? `<span>Correo: ${esc(otro.correo)}</span>` : ''}${otro.tel ? `<span>Teléfono: ${esc(otro.tel)}</span>` : ''}</div>`
+  + carta('Lo que va a leer', otro.texto) + `<div class="nota"><b>2. ¿Por dónde se lo mandaste?</b><span>Con esto pasa a Enviados.</span><div class="par">${POR.map(([k, t]) => `<button class="b2" type="button" data-hace="por-${k}">${t}</button>`).join('')}</div></div>`,
+  copia() + '<button class="enlace" type="button" data-regresa>Regresar</button>'];
+async function abreOtro(t) {
+  t.disabled = true;
+  try { const f = abierto, d = await (await fetch('/negocios/' + f + '/otro-medio', { method: 'POST' })).json(); if (abierto !== f) return; if (d.ok) { otro = { ...d, f }; ficha(); $('d').querySelector('.dc').scrollTop = 0; } else toast(d.motivo); }
+  catch { toast('No se pudo. Revisa tu conexión e intenta otra vez.'); }
+  t.disabled = false;
+}
 function ficha() {
   const b = items.find((x) => x.f === abierto); if (!b) return $('d').close();
   let c = '', p = '';
+  if (otro && otro.f !== b.f) otro = null;
   const pr = (a, t) => `<button class="b1" type="button" data-hace="${a}">${t}</button>`;
   if (b.e === 'preparacion') {
     if (b.fase === 'nada') { c = `<div class="nota"><b>${esc(b.s)}.</b>El negocio sigue aquí: lo que sigue es generar más.</div>`; p = pr('generar', 'Generar más propuestas'); }
@@ -97,11 +111,11 @@ function ficha() {
     if (b.pedido) {
       const ya = b.pedido === 'avisado';
       c = `<div class="nota"><b>${ya ? 'Su mensaje te llegó por Telegram.' : 'Mañana a las 9 te llega por Telegram.'}</b>${ya ? 'Mándalo desde ahí o desde aquí.' : 'Es este mensaje, con una sola liga: sus páginas y sus publicaciones del mes.'}</div>` + para(b) + carta('Lo que va a leer', b.texto) + props(b);
-      p = `<a class="b2" href="${info(b)}">Info del negocio</a>` + (ya || b.prueba ? waForm(b, 'enviar', 'Mandar por WhatsApp') + AVISO : '') + (ya ? '<button class="b2" type="button" data-hace="ya-lo-mande">Ya lo mandé</button>' : '') + (ya ? '' : '<button class="enlace" type="button" data-hace="no-pedir">No mandarlo mañana</button>');
-    } else p = `<a class="b2" href="${info(b)}">Info del negocio</a>` + (k?.estado === 'comentado' || b.fila ? '' : waForm(b, 'enviar', 'Enviar Propuestas') + AVISO) + '<button class="enlace" type="button" data-hace="quitar-aprobacion">Regresar a Por revisar</button>';
+      p = `<a class="b2" href="${info(b)}">Info del negocio</a>` + (ya || b.prueba ? waForm(b, 'enviar', 'Mandar por WhatsApp') + AVISO + OTRO() : '') + (ya ? '<button class="b2" type="button" data-hace="ya-lo-mande">Ya lo mandé</button>' : '') + (ya ? '' : '<button class="enlace" type="button" data-hace="no-pedir">No mandarlo mañana</button>');
+    } else p = `<a class="b2" href="${info(b)}">Info del negocio</a>` + (k?.estado === 'comentado' || b.fila ? '' : b.cel ? waForm(b, 'enviar', 'Enviar Propuestas') + AVISO + OTRO() : '<p>No tiene un celular al que escribirle.</p>' + OTRO('b1')) + '<button class="enlace" type="button" data-hace="quitar-aprobacion">Regresar a Por revisar</button>';
   }
-  if (b.e === 'enviados' && b.sinWa) { c = `<div class="nota"><b>${esc(b.s)}.</b>Para darle seguimiento, copia este mensaje y mándaselo por sus redes.${b.redes.length ? `<div class="par">${b.redes.map(([t, l]) => `<a class="b2" href="${esc(l)}" target="_blank" rel="noopener">Abrir su ${t}</a>`).join('')}</div>` : ''}</div>` + carta('Seguimiento', b.texto); p = '<button class="b1" type="button" data-copia>Copiar mensaje</button><button class="b2" type="button" data-hace="contesto">Ya me contestó</button>'; }
-  else if (b.e === 'enviados') { c = `<div class="nota"><b>${esc(b.s)}</b>${b.d ? `Se le escribió hace ${b.d} día${b.d > 1 ? 's' : ''}.` : 'Se le escribió hoy.'}</div>` + para(b) + carta('Seguimiento que va a leer', b.texto); p = waForm(b, 'seguir', 'Enviar seguimiento') + AVISO + '<button class="b2" type="button" data-hace="contesto">Ya me contestó por otro lado</button>' + (b.mano ? '<button class="enlace" type="button" data-hace="deshacer">No lo mandé, regresarlo a Por enviar</button>' : ''); }
+  if (b.e === 'enviados' && b.sinWa) { c = `<div class="nota"><b>${esc(b.s)}.</b>Para darle seguimiento, copia este mensaje y mándaselo por ahí mismo.${b.redes.length ? `<div class="par">${b.redes.map(([t, l]) => `<a class="b2" href="${esc(l)}" target="_blank" rel="noopener">Abrir su ${t}</a>`).join('')}</div>` : ''}</div>` + carta('Seguimiento', b.texto); p = copia() + '<button class="b2" type="button" data-hace="contesto">Ya me contestó</button>' + (b.otroMano ? '<button class="enlace" type="button" data-hace="deshacer">No lo mandé, regresarlo a Por enviar</button>' : ''); }
+  else if (b.e === 'enviados') { c = `<div class="nota"><b>${esc(b.s)}</b>${b.d ? `Se le escribió hace ${b.d} día${b.d > 1 ? 's' : ''}.` : 'Se le escribió hoy.'}</div>` + para(b) + carta('Seguimiento que va a leer', b.texto); p = waForm(b, 'seguir', 'Enviar seguimiento') + AVISO + (b.mano ? OTRO('b2') : '') + '<button class="b2" type="button" data-hace="contesto">Ya me contestó por otro lado</button>' + (b.mano ? '<button class="enlace" type="button" data-hace="deshacer">No lo mandé, regresarlo a Por enviar</button>' : ''); }
   if (b.e === 'interesados') { c = `<div class="nota"><b>${esc(b.s)}</b></div><div><h3>Su último mensaje</h3><div class="msg el">${esc(b.m || 'Contestó por otro medio.')}</div></div><div><h3>Tu respuesta</h3><textarea id="resp" name="texto" form="fr" required maxlength="3000" aria-label="Tu respuesta" placeholder="Escribe tu respuesta"></textarea></div>` + para(b); p = waForm(b, 'responder', 'Enviar respuesta').replace('<form ', '<form id="fr" ') + AVISO; }
   if (b.e === 'clientes') {
     c = (b.mal ? `<div class="nota"><b>${esc(b.mal)}.</b>Si no se cubre, su página se pone en pausa.</div>` : '') + `<div>${mini(b, b.p1)}</div><dl class="quien"><dt>Dominio</dt><dd>${esc(b.dom || 'Sin dominio todavía')}</dd>${b.plan ? `<dt>Plan</dt><dd>${esc(b.plan)}</dd>` : ''}<dt>Estado</dt><dd>${esc(b.s)}</dd></dl>` + (b.mal && b.texto ? carta('Aviso que va a leer', b.texto) : '');
@@ -112,13 +126,15 @@ function ficha() {
     const q = b.mes.puede;
     c = `<div class="nota"><b>${esc(b.mes.titulo)}.</b>${esc(b.mes.estado)}.${b.mes.liga ? `<div class="par"><a class="b2" href="${esc(b.mes.liga)}" target="_blank" rel="noopener">${b.mes.revisar ? 'Revisar sus publicaciones' : 'Ver su calendario'}</a></div>` : ''}</div>`
       + (q ? para(b) + carta(q === 'planes' ? 'Mensaje con los planes' : 'Mensaje con sus publicaciones', b.mes.texto) : '') + (q ? c.replace(para(b), '') : c);
-    if (q) p = waForm(b, q, MANDA[q]) + AVISO + p.replace(AVISO, '').replaceAll('class="b1"', 'class="b2"');
+    if (q && b.sinWa) p = copia() + `<button class="b2" type="button" data-hace="mande-${q}">Ya se lo mandé</button>` + p.replace(copia(), '');
+    else if (q) p = waForm(b, q, MANDA[q]) + AVISO + p.replace(AVISO, '').replaceAll('class="b1"', 'class="b2"');
   }
+  if (otro) [c, p] = fichaOtro(b);
   $('d').innerHTML = `<div class="dt"><div><span class="et">${E[b.e].n}</span><h2 id="dn">${esc(b.n)}</h2><span class="sm">${quienEs(b)}</span>${b.tarde ? `<span class="tarde">${esc(b.tarde)}</span>` : ''}</div><button class="x" type="button" data-cierra aria-label="Cerrar">✕</button></div><div class="dc">${c}</div><div class="dp">${p}</div>`;
   minis($('d'));
   if (!$('d').open) $('d').showModal();
 }
-function abre(f) { const b = items.find((x) => x.f === f); if (!b) return; if (b.fase === 'chat') { location.href = b.chat; return; } if (b.e === 'revisar') { const fo = $('list').querySelector(`form[action="/negocios/${b.f}/editar"]`); if (fo) fo.requestSubmit(); else location.href = editorDe(b); return; } abierto = f; ficha(); }
+function abre(f) { const b = items.find((x) => x.f === f); if (!b) return; if (b.fase === 'chat') { location.href = b.chat; return; } if (b.e === 'revisar') { const fo = $('list').querySelector(`form[action="/negocios/${b.f}/editar"]`); if (fo) fo.requestSubmit(); else location.href = editorDe(b); return; } abierto = f; otro = null; ficha(); }
 
 /* ---------------- "Generar propuestas" ---------------- */
 function ventana(b, texto) {
@@ -170,12 +186,13 @@ document.addEventListener('click', (ev) => {
   if (x.libera) return preguntaLiberar(x.libera); if (x.suelta) { $('v').close(); return hace(x.suelta, 'liberar'); }
   if ('limpia' in x) { S.q = S.giro = S.op = ''; campos(); return pinta(); }
   if ('cierra' in x) return $('d').close();
-  if ('copia' in x) { const b = items.find((y) => y.f === abierto); navigator.clipboard.writeText(b.texto).then(() => { t.textContent = 'Copiado'; }, () => toast('No se pudo copiar. Selecciónalo y cópialo a mano.')); return; }
+  if ('otro' in x) return abreOtro(t); if ('regresa' in x) { otro = null; return ficha(); }
+  if ('copia' in x) { const b = items.find((y) => y.f === abierto); navigator.clipboard.writeText(otro?.texto || (b.sinWa && b.mes?.puede ? b.mes.texto : b.texto)).then(() => { t.textContent = 'Copiado'; }, () => toast('No se pudo copiar. Selecciónalo y cópialo a mano.')); return; }
   if (x.hace) { t.disabled = true; return hace(abierto, x.hace); }
 });
 document.addEventListener('submit', (ev) => {
   const a = ev.target.dataset.wa; if (!a) return;
-  const b = items.find((y) => y.f === abierto), dicho = { enviar: `Se abrió WhatsApp con el mensaje para ${b.n}. Ya está en Enviados.`, seguir: `Se abrió WhatsApp con el seguimiento para ${b.n}.`, responder: `Se abrió WhatsApp con tu respuesta para ${b.n}.`, cobro: `Se abrió WhatsApp con el aviso para ${b.n}.`, publicaciones: `Se abrió WhatsApp con las publicaciones para ${b.n}.`, planes: `Se abrió WhatsApp con los planes para ${b.n}.` }[a];
+  const b = items.find((y) => y.f === abierto), dicho = { enviar: `Se abrió WhatsApp con el mensaje para ${b.n}. Ya está en Enviados. Si no tiene WhatsApp, ábrelo ahí y mándalo por otro lado.`, seguir: `Se abrió WhatsApp con el seguimiento para ${b.n}.`, responder: `Se abrió WhatsApp con tu respuesta para ${b.n}.`, cobro: `Se abrió WhatsApp con el aviso para ${b.n}.`, publicaciones: `Se abrió WhatsApp con las publicaciones para ${b.n}.`, planes: `Se abrió WhatsApp con los planes para ${b.n}.` }[a];
   // Se cierra después de que el navegador tomó el formulario.
   setTimeout(() => { $('d').close(); toast(dicho, a === 'enviar' ? { f: b.f, a: 'deshacer' } : null, 12); setTimeout(refresca, 1200); }, 60);
 });
