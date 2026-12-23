@@ -218,6 +218,15 @@ export async function coloresDelNegocio(m, e) {
   const c = await (await import('../generador/materiales.js')).coloresDeUrl(m.logo).catch(() => []);
   return [...lista, ...(c || []).map((x) => (typeof x === 'string' ? x : x?.hex)).filter(Boolean)];
 }
+/**
+ * video.timewins.ai tiene dos filas: una para los videos con estilo de fotos y otra para los animados y los montajes. El 23-dic la
+ * primera se quedó trabada y detuvo todo; por eso uno de los tres solo toma de la segunda y sigue avanzando aunque la otra no se mueva.
+ */
+export function tomarDe(cola, soloAnimados) {
+  const animado = (p) => porClave.get(p.formato)?.tipo !== 'video_spec', i = cola.findIndex((p) => animado(p) === soloAnimados);
+  if (i >= 0) return cola.splice(i, 1)[0];
+  return soloAnimados ? undefined : cola.shift();
+}
 const enMarcha = new Set();
 /** Guiones escritos y revisados a mano para enero de 2027 (mes/escritos/<folio>.json). Si los hay, la IA no escribe los suyos. */
 export async function escritosDe(folio, mes = '2027-01') {
@@ -338,8 +347,8 @@ export async function preparar(id, { log = (t) => console.log(`[mes] ${t}`), dep
       const cola = f.publicaciones.filter((p) => p.estado === 'pendiente');
       if (!cola.length) break;
       let caido = null;
-      await Promise.all(Array.from({ length: A_LA_VEZ }, async () => {
-        for (let p; !caido && (p = cola.shift());) {
+      await Promise.all(Array.from({ length: A_LA_VEZ }, async (_, i) => {
+        for (let p; !caido && (p = tomarDe(cola, i === 0));) {
           await hacerUna(n, f.mes, p, m, { colores, deps });
           L(`${p.n} ${p.formato}: ${p.estado}${p.motivo ? ` (${p.motivo})${p.ultimo ? ` ${p.ultimo}` : ''}` : ''}${p.aviso ? ` aviso: ${p.aviso}` : ''}${p.estado === 'lista' ? ` | ${p.duracion}s | voz: ${p.oido || '(sin oír)'} | ${p.video}` : ''}`);
           // El publicador caído o sin la ruta no es culpa de la publicación: no le gasta intentos y se sigue después.
