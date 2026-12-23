@@ -2,6 +2,7 @@
 // comunicación, según diferentes productos, diferentes promociones o eventos que encuentres").
 // La IA escribe; el código revisa que cada dato salga del material del negocio. Lo que no pasa se pide otra vez, y lo que
 // sigue sin pasar no se publica: es preferible una publicación menos que una inventada.
+import { conFormulas, anotarFormulas } from './estudio/texto.js';
 import { hablaDeCarne } from '../generador/kit/promesas.js';
 import { pedirJSON } from '../entrevista/claude.js';
 
@@ -295,6 +296,9 @@ export async function escribir(m, { cuantas = 30, previas = [], pedir = pedirJSO
   const buenas = [], uso = new Map(), rechazos = [];
   const contar = (p) => p.escenas.forEach((e) => uso.set(String(e.foto), (uso.get(String(e.foto)) || 0) + 1));
   previas.forEach(contar);
+  // Con el estudio de su giro (mes/estudio) se agregan sus fórmulas a lo que se pide. Sin él, se pide exactamente lo de siempre.
+  const formulas = m.formulas || [];
+  if (formulas.length) pedir = conFormulas(pedir, formulas, () => [...previas, ...buenas]);
   const mat = textoMaterial(m), claves = Object.keys(ANGULOS).filter((a) => (m.horarios || a !== 'horario') && (m.resenas.length || a !== 'resena') && (m.publicaciones.length || !['promocion', 'evento'].includes(a)));
   const carriles = cuantas >= 12 ? [claves.filter((_, i) => i % 2 === 0), claves.filter((_, i) => i % 2)] : [claves];
   const vueltas = Math.ceil(cuantas / 3 / carriles.length) + 6;
@@ -310,6 +314,7 @@ export async function escribir(m, { cuantas = 30, previas = [], pedir = pedirJSO
         const p = limpiar(x), mal = revisar(p, m, { previas: [...previas, ...buenas, ...pasan], ahora });
         if (mal.length) { rechazos.push(`${p.tema}: ${mal.join('; ')}`); log(`no pasa "${p.tema}": ${mal.join('; ')}`); } else pasan.push(p);
       }
+      if (formulas.length) anotarFormulas(pasan, l, formulas, [...previas, ...buenas]);
       const c = await comprueba(pasan, m, { pedir, previas: [...previas, ...buenas], ahora });
       for (const t of c.rechazos) { rechazos.push(t); log(`no pasa ${t}`); }
       // El otro carril pudo haber guardado algo parecido mientras tanto.
