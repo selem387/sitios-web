@@ -147,7 +147,11 @@ export async function decidir(token, { dia, que, texto, nota } = {}, { q = db.q,
     const a = c.decisiones?.[d] || {};
     if (a.publicada_en) throw new HttpError(409, 'Esa publicación ya salió.');
     const x = { ...a, en: new Date().toISOString(), por };
-    if (que === 'texto') x.texto = String(texto || '').trim().slice(0, 2200) || mal('El texto no puede quedar vacío.');
+    if (que === 'texto') {
+      x.texto = String(texto || '').trim().slice(0, 2200) || mal('El texto no puede quedar vacío.');
+      // Lo que aprobó el cliente es ese texto: si el equipo lo cambia después, le toca aprobarlo otra vez antes de que salga.
+      if (por === 'equipo' && a.estado === 'aprobada' && x.texto !== (a.texto || c.publicaciones.find((p) => p.dia === d).texto)) x.estado = null;
+    }
     else { x.estado = DECISIONES[que]; x.nota = que === 'cambio' ? String(nota || '').trim().slice(0, 1000) || mal('Escribe qué quieres cambiar.') : null; }
     nuevo[d] = x;
   }

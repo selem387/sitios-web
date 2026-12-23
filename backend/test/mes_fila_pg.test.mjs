@@ -103,9 +103,29 @@ test('Fila por revisar', { skip: !PG && 'sin PRUEBAS_PG_URL' }, async (t) => {
     await C.decidir(m.calendario, { dia: 'todas', que: 'aprobar' });
     assert.deepEqual(await primera(), { nada: true }, 'aprobó pero no ha conectado'); assert.equal(pedidos.length, 0);
     await q(`UPDATE prospeccion.negocios SET publicador_cliente_id='c1', redes_conectadas_en=now() WHERE id=$1`, [n.id]);
+    const pon = (s) => q(`UPDATE prospeccion.negocios SET ${s} WHERE id=$1`, [n.id]), nada = async (s, por) => { await pon(s); assert.deepEqual(await primera(), { nada: true }, por); assert.deepEqual(await Pub.pasadaPublicar({ ahora: new Date('2026-12-28T18:00:00Z'), prendido: si, pedir }), [], por); };
+    await nada(`plan_clave=NULL, plan_hasta=NULL`, 'pagó, pero no un plan'); await nada(`plan_clave='anio'`, 'plan sin fecha guardada'); await nada(`plan_clave='trimestre', plan_hasta='2026-12-01'`, 'plan terminado');
+    await nada(`plan_clave='mes', plan_hasta=NULL, suscripcion_estado='pago_fallido'`, 'no pasó su cobro'); await nada(`suscripcion_estado='activa', pago_estado='liga_enviada'`, 'no ha pagado'); await nada(`pago_estado='baja'`, 'canceló');
+    assert.equal(pedidos.length, 0); await pon(`pago_estado='pagado'`);
     assert.equal((await primera()).dia, 4, 'la de ese día (28 dic), aunque sean las 9 de la noche'); assert.deepEqual(await primera(), { nada: true });
     const alas = async (d) => (await Pub.pasadaPublicar({ ahora: new Date(d), prendido: si, pedir, avisar: async () => {} }))[0]?.dia;
     assert.equal(await alas('2026-12-28T18:00:00Z'), undefined); assert.equal(await alas('2026-12-29T18:00:00Z'), 5); assert.equal(await alas('2026-12-30T16:00:00Z'), undefined, 'antes de las 11 no'); assert.equal(await alas('2026-12-30T18:00:00Z'), 6);
+  });
+  await t.test('si el equipo cambia el texto de una aprobada, no sale hasta que el cliente la apruebe otra vez', async () => {
+    const [m] = await mes('aaa111'), tk = m.calendario, est = async (d) => (await C.leer(tk)).decisiones[d]?.estado, igual = (await C.leer(tk)).publicaciones.find((p) => p.dia === 8).texto;
+    await C.decidir(tk, { dia: 8, que: 'texto', texto: igual }, { por: 'equipo' }); assert.equal(await est(8), 'aprobada', 'mismo texto: sigue aprobada');
+    await C.decidir(tk, { dia: 8, que: 'texto', texto: 'Lo cambió el cliente' }); assert.equal(await est(8), 'aprobada', 'lo cambió él mismo');
+    await C.decidir(tk, { dia: 8, que: 'texto', texto: 'Lo cambió el equipo' }, { por: 'equipo' }); assert.equal(await est(8), null);
+    const c = await C.leer(tk), solo = { ...c, decisiones: { 8: c.decisiones[8] } }; assert.equal(Pub.laDeHoy([solo], new Date('2027-01-05T18:00:00Z')), null);
+    await C.decidir(tk, { dia: 8, que: 'aprobar' }); assert.equal(await est(8), 'aprobada');
+  });
+  await t.test('encenderla: con algo aprobado que saldría solo se queda apagada; sin eso se enciende una vez y no se vuelve a prender', async () => {
+    const A = await import('../src/prospectos/automaticos.js'), van = async () => (await A.interruptores({ fresco: true })).publicar_mes, callado = () => {};
+    const r = await Pub.encenderPublicarUnaVez({ log: callado }); assert.equal(r.encendida, false); assert.deepEqual(r.saldrian, ['aaa111']); assert.equal(await van(), false);
+    await q(`UPDATE prospeccion.negocios SET redes_conectadas_en=NULL WHERE folio='aaa111'`);
+    assert.equal((await Pub.encenderPublicarUnaVez({ log: callado })).encendida, true); assert.equal(await van(), true);
+    await A.cambiar('publicar_mes', false); assert.equal(await Pub.encenderPublicarUnaVez({ log: callado }), null); assert.equal(await van(), false, 'apagada a mano se queda apagada');
+    await q(`UPDATE prospeccion.negocios SET redes_conectadas_en=now() WHERE folio='aaa111'`);
   });
   await t.test('las 30 que siguen empiezan el día de su primer cobro, y los días que se le pasaron salen antes', async () => {
     assert.equal(V.finRegalo(null, new Date('2026-12-28T18:00:00Z')).toISOString(), '2027-01-27T18:00:00.000Z');
