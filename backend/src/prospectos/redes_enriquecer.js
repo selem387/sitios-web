@@ -228,6 +228,15 @@ async function extraer(ligas, referencia) {
   return { id, resultado: null, error: 'tardó más de 15 minutos' };
 }
 
+/** Hasta 40 publicaciones con sus likes y comentarios (23-dic-2026, para el tono de sus publicaciones del mes), de una lectura del extractor. */
+export const destacadasDeLectura = (res) => (res?.destacadas || []).filter((p) => String(p?.texto || '').trim()).slice(0, 40).map((p) => ({ fuente: p.fuente, liga: p.liga || null, texto: String(p.texto).slice(0, 400), fecha: p.fecha || null, me_gusta: Number(p.me_gusta) || 0, comentarios: Number(p.comentarios) || 0 }));
+/** Las de los negocios que se leyeron antes de guardarlas: el extractor conserva esa lectura (no vuelve a leer sus redes ni gasta). Se guardan. → [] si no hay */
+export async function destacadasGuardadas(n, { leer = (id) => api(`/v1/extracciones/${id}`), q = pdb.q } = {}) {
+  const l = destacadasDeLectura((await leer(n.redes_datos.extraccion))?.resultado);
+  if (l.length) await q(`UPDATE prospeccion.negocios SET redes_datos = redes_datos || jsonb_build_object('destacadas', $2::jsonb) WHERE id=$1 AND redes_datos->>'extraccion' = $3`, [n.id, JSON.stringify(l), n.redes_datos.extraccion]);
+  return l;
+}
+
 export const apifySinAcceso = (res, error) => /Apify[^·]*\b(401|402|403)\b|authentication token is not valid/i.test(`${(res?.avisos || []).join(' · ')} ${error || ''}`);
 
 /** Lo que contestó Apify, para el registro: sin saldo (402) y clave mala (401) se arreglan distinto. */
@@ -326,6 +335,7 @@ export async function enriquecer(n, deps = {}) {
   }
   datos.blog = entradasDeRedes(res);
   datos.estrella = estrellaDeRedes(res);
+  datos.destacadas = destacadasDeLectura(res);
   return { estado: 'listo', ...datos };
 }
 
