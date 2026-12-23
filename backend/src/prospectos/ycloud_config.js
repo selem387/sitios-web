@@ -32,6 +32,22 @@ export const PLANTILLA_NUEVA = {
   ],
 };
 
+// Plantilla con páginas y publicaciones (23-dic-2026, texto aprobado por Sebastián: "Me gusta. Sí, me gusta", y "Por supuesto" a mandarla
+// a Meta). Variables 1=negocio 2=liga. Dice "Soy Yesica, de Intiviso": los negocios de Blanca (TimeWins, marca.js) no salen con ella.
+// Mientras Meta no la apruebe, sigue el texto de antes, también en el mensaje a mano (operadora.js, textoWhatsApp).
+export const PLANTILLA_PUBS_NOMBRE = 'propuesta_paginas_y_publicaciones';
+export const cuerpoPubs = (negocio, liga, soy = 'Soy Yesica, de Intiviso.') => `Hola, equipo de ${negocio}. ${soy} Les hicimos propuestas de página web y 30 publicaciones con video para su Facebook e Instagram, con su propio contenido. Díganos si les gustan las páginas y qué les parecen las publicaciones. Pueden verlas aquí: ${liga}.`;
+export const PLANTILLA_PUBS = {
+  nombre: PLANTILLA_PUBS_NOMBRE, categoria: 'MARKETING',
+  componentes: [
+    { type: 'BODY', text: cuerpoPubs('{{1}}', '{{2}}'), example: { body_text: [['Café Montejo', 'https://timewins.site/p/ABC123']] } },
+    { type: 'FOOTER', text: PLANTILLA_PIE },
+    { type: 'BUTTONS', buttons: PLANTILLA_BOTONES.map((text) => ({ type: 'QUICK_REPLY', text })) },
+  ],
+};
+/** ¿Este mensaje es el de la plantilla de arriba? (el que la operadora vio al ponerlo en la fila) */
+export const esTextoPubs = (t) => /^Hola, equipo de .+\. Soy Yesica, de Intiviso\. Les hicimos propuestas de página web y 30 publicaciones con video /.test(String(t || ''));
+
 export function componentesPlantilla() {
   return [
     { type: 'BODY', text: PLANTILLA_CUERPO, example: { body_text: [['Taquería Los Arcos', 'Jessica', 'https://timewins.site/p/ABC123']] } },
@@ -112,12 +128,15 @@ export async function refrescarPlantillaExtra(nombre, { fetchFn, forzar = false 
   if (!KEY()) return e;
   if (!forzar && (e.estado === 'APPROVED' || Date.now() - e.revisado < 10 * 60 * 1000)) return e;
   e.revisado = Date.now();
+  const antes = e.estado;
   const waba = plantilla.wabaId || (await buscarWaba({ fetchFn })).wabaId;
   if (!waba) { extras.set(nombre, e); return e; }
   plantilla.wabaId = waba;
   const r = await yc('GET', `/whatsapp/templates/${encodeURIComponent(waba)}/${nombre}/${IDIOMA()}`, null, { fetchFn });
   e.estado = r.ok ? String(r.j.status || 'DESCONOCIDO').toUpperCase() : r.status === 404 ? 'NO_EXISTE' : `ERROR_${r.status}`;
   if (r.ok && r.j.reason) e.motivo = corto(r.j.reason);
+  // Para enterarse cuando Meta conteste: queda una línea en el registro.
+  if (antes && antes !== e.estado) console.log(`[ycloud] plantilla ${nombre}: ${antes} → ${e.estado}${e.motivo && e.motivo !== 'NONE' ? ` (${e.motivo})` : ''}`);
   extras.set(nombre, e);
   return e;
 }
@@ -175,10 +194,11 @@ export async function configurarYcloud({ fetchFn } = {}) {
   // Variante que menciona el comentario del día anterior (16-dic-2026, calentamiento.js).
   const carruselComentario = await (await import('./carrusel.js')).configurarCarrusel({ fetchFn, comentario: true }).catch((e) => ({ ok: false, error: corto(e.message) }));
   const nueva = await configurarPlantillaExtra(PLANTILLA_NUEVA, { fetchFn }).catch((e) => ({ ok: false, error: corto(e.message) }));
+  const pubs = await configurarPlantillaExtra(PLANTILLA_PUBS, { fetchFn }).catch((e) => ({ ok: false, error: corto(e.message) }));
   // Publicaciones del mes y planes (22-dic-2026, mes/venta.js): solo se mandan a revisión de Meta; enviarlas sigue apagado.
   const V = await import('../mes/venta.js'), venta = {};
   for (const def of [V.PLANTILLA_PUBLICACIONES, V.PLANTILLA_PLANES]) venta[def.nombre] = (await configurarPlantillaExtra(def, { fetchFn }).catch((e) => ({ error: corto(e.message) })));
-  resultado = { corrido: true, cuando: new Date().toISOString(), venta, webhook, plantilla: plant, webhook_viejo: viejo, plantilla_seguimiento: seguimiento, plantilla_carrusel: carrusel, plantilla_carrusel_comentario: carruselComentario, plantilla_nueva: nueva };
+  resultado = { corrido: true, cuando: new Date().toISOString(), venta, webhook, plantilla: plant, webhook_viejo: viejo, plantilla_seguimiento: seguimiento, plantilla_carrusel: carrusel, plantilla_carrusel_comentario: carruselComentario, plantilla_nueva: nueva, plantilla_pubs: pubs };
   console.log('[ycloud] configuración', JSON.stringify(resultado));
   return resultado;
 }

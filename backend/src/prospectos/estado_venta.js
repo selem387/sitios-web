@@ -59,6 +59,7 @@ export async function estadoVenta() {
     interruptores: await auto.interruptores({ fresco: true }),
     plantilla_seguimiento: yc.plantillas_extra?.[seg.PLANTILLA_SEGUIMIENTO.nombre]?.estado || null,
     plantilla_nueva: yc.plantillas_extra?.propuesta_pagina_web_v2?.estado || null,
+    plantilla_pubs: yc.plantillas_extra?.propuesta_paginas_y_publicaciones?.estado || null,
     seguimiento_ahora: vista.error ? vista : { abrio_sin_contestar: vista.abrio.length, por_vencer_precio: vista.precio.length },
     publicador: bien.viaPublicador(),
     clientes: await n(`SELECT count(*) FILTER (WHERE pago_estado='pagado')::int pagados, count(*) FILTER (WHERE redes_liga_en IS NOT NULL)::int con_liga_redes,

@@ -13,7 +13,9 @@ import { DOMINIOS, ETIQUETA, ghl, ghlTags } from './correos.js';
 import { textoResumen, ligaEquipo } from './revision_flujo.js';
 import { visibles, PAQUETE, TEXTO_VER_MAS } from './rutas.js';
 import { migrarCuentas } from '../cuentas/index.js';
-import { marcaDe } from './marca.js';
+import { marcaDe, MARCAS } from './marca.js';
+import { cuerpoPubs, plantillaExtraAprobada, PLANTILLA_PUBS_NOMBRE } from './ycloud_config.js';
+import { enRecorrido } from './recorrido.js';
 
 export const MOTOR_OPERADORA = 'operadora';
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -45,7 +47,25 @@ export function celularDe(n) {
 /** Texto del WhatsApp para el negocio, en palabras de Sebastián (14-dic-2026), firmado con el sitio de Intiviso.
  *  `operadora` se queda por compatibilidad; el texto ya no la nombra. */
 export const FIRMA_INTIVISO = 'https://intiviso.com';
-export function textoWhatsApp(n, operadora, liga = ligaWhatsApp(n)) {
+/** Trae su mes de publicaciones, que decide qué texto le toca. Sin "Generar propuestas" no hace falta: su liga no las enseña. */
+export const conMes = async (n) => (n && enRecorrido(n) && n.mes_pub === undefined ? { ...n, mes_pub: await (await import('../mes/venta.js')).mesDe(n) } : n);
+/** ¿Su liga le va a enseñar sus 30 publicaciones? Hechas, revisadas por la operadora y con el recorrido de una sola liga (recorrido.js). */
+export function tieneSus30(n) {
+  const m = n?.mes_pub;
+  return Boolean(enRecorrido(n) && m?.estado === 'listo' && Number(m.listas) >= 30 && (n.prueba || m.revisado_en || m.enviado_en));
+}
+/** "Soy Yesica, de Intiviso." o, en los negocios de Blanca, "Soy Blanca, de TimeWins." */
+export function presenta(n) {
+  const m = marcaDe(n);
+  if (m === MARCAS.intiviso) return 'Soy Yesica, de Intiviso.';
+  const correo = String(n.asignado_a || n.operadora || '').trim().toLowerCase(), q = nombreOperadora(correo);
+  const quien = q !== 'el equipo' ? q : /^blanca\./.test(correo) ? 'Blanca' : '';
+  return quien ? `Soy ${quien}, de ${m.nombre}.` : `Somos ${m.nombre}.`;
+}
+/** porPlantilla: sale solo por YCloud. Ahí el texto con publicaciones es el que aprobó Meta, firmado por Yesica: los de TimeWins siguen con el de antes. */
+export function textoWhatsApp(n, operadora, liga = ligaWhatsApp(n), { porPlantilla = false } = {}) {
+  // 23-dic-2026: páginas y publicaciones en un solo mensaje, cuando Meta lo apruebe y solo a quien ya las puede ver en su liga.
+  if (plantillaExtraAprobada(PLANTILLA_PUBS_NOMBRE) && tieneSus30(n) && !(porPlantilla && marcaDe(n) !== MARCAS.intiviso)) return cuerpoPubs(n.nombre, liga, presenta(n));
   // 23-dic-2026: la firma es la de la marca de la operadora del negocio (Blanca: TimeWins; las demás: Intiviso).
   const m = marcaDe(n);
   return `Hola, equipo de *${n.nombre}*,\nVimos que no tienen página web, donde los pueda encontrar la IA y Google. Hicimos propuestas de página web para su negocio, con sus fotos de Google y sus redes, y nos encantaría saber su opinión.\n${liga}\n\n${m.nombre}\n${m.sitio}`;

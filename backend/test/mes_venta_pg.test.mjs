@@ -321,7 +321,15 @@ test('Venta de planes', { skip: !PG && 'sin PRUEBAS_PG_URL' }, async (t) => {
     assert.equal(dichos.length, 3, 'listo, una sola vez'); assert.match(dichos[2][1][0], /\+52 999 444 0909/);
     assert.equal((dichos[2][1][1].match(/timewins\.site\/p\/gen111\/[a-z0-9]+/g) || []).length, 1); assert.ok(!/calendario/.test(dichos[2][1][1]));
     x = await uno(); assert.equal(x.pedido, 'avisado'); assert.equal(x.e, 'listos');
-    await post(`/negocios/${f}/ya-lo-mande`); x = await uno(); assert.equal(x.e, 'enviados'); assert.equal(x.mes.puede, null, 'no hay otro mensaje que mandar'); assert.ok((await mes(f)).enviado_en);
+    // El texto con páginas y publicaciones: igual que antes mientras Meta no lo apruebe; después, el aprobado por Sebastián, en el Telegram y a mano.
+    const Y = await import('../src/prospectos/ycloud_config.js'), llave = process.env.YCLOUD_API_KEY, meta = async (status) => { process.env.YCLOUD_API_KEY = 'x'; await Y.refrescarPlantillaExtra(Y.PLANTILLA_PUBS_NOMBRE, { forzar: true, fetchFn: async (u) => new Response(JSON.stringify(/phoneNumbers/.test(u) ? { items: [{ phoneNumber: '525535753914', wabaId: 'w' }] } : { status })) }); if (llave === undefined) delete process.env.YCLOUD_API_KEY; else process.env.YCLOUD_API_KEY = llave; };
+    assert.match(dichos[2][1][1], /Vimos que no tienen página web/); await meta('PENDING'); assert.match((await Rec.telegramDe(await fila(f), { fijo: true }))[1], /Vimos que no tienen página web/);
+    await meta('APPROVED');
+    const nuevo = /^Hola, equipo de Café Nueve\. Soy Yesica, de Intiviso\. Les hicimos propuestas de página web y 30 publicaciones con video para su Facebook e Instagram, con su propio contenido\. Díganos si les gustan las páginas y qué les parecen las publicaciones\. Pueden verlas aquí: https:\/\/timewins\.site\/p\/gen111\/[a-z0-9]{7}\.$/;
+    assert.match((await Rec.telegramDe(await fila(f), { fijo: true }))[1], nuevo); assert.match((await uno()).texto, /30 publicaciones con video/);
+    assert.match((await Rec.telegramDe({ ...await fila(f), asignado_a: 'blanca.banderasrogel95@gmail.com' }, { fijo: true }))[1], /Soy Blanca, de TimeWins\. Les hicimos/);
+    await q('UPDATE prospeccion.meses SET revisado_en=NULL WHERE negocio_id=$1', [n.id]); assert.match((await Rec.telegramDe(await fila(f), { fijo: true }))[1], /Vimos que no tienen página web/, 'sin revisar, el negocio todavía no las ve'); await q('UPDATE prospeccion.meses SET revisado_en=now() WHERE negocio_id=$1', [n.id]);
+    await post(`/negocios/${f}/ya-lo-mande`); assert.match((await q(`SELECT detalle->>'texto' AS t FROM prospeccion.envios WHERE negocio_id=$1 AND canal='whatsapp'`, [n.id])).rows[0].t, nuevo); await meta('PENDING'); x = await uno(); assert.equal(x.e, 'enviados'); assert.equal(x.mes.puede, null, 'no hay otro mensaje que mandar'); assert.ok((await mes(f)).enviado_en);
     // El de prueba y los que ya se mandaron nunca salen en el aviso.
     await q(`UPDATE prospeccion.negocios SET recorrido='{"pedido_en":"2026-12-20T00:00:00Z"}' WHERE prueba`); await Rec.avisar9({ ahora: new Date('2026-12-26T15:05:00Z'), avisar, escritos }); assert.equal(dichos.length, 3);
     await A.cambiar('aviso9', false);

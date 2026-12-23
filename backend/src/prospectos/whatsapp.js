@@ -13,7 +13,7 @@ import crypto from 'node:crypto';
 import cron from 'node-cron';
 import * as pdb from './db.js';
 import { conLigaUnica } from './ligas.js';
-import { plantillaAprobada, refrescarPlantilla, PLANTILLA_NOMBRE, PLANTILLA_NUEVA_NOMBRE, plantillaExtraAprobada, refrescarPlantillaExtra } from './ycloud_config.js';
+import { plantillaAprobada, refrescarPlantilla, PLANTILLA_NOMBRE, PLANTILLA_NUEVA_NOMBRE, plantillaExtraAprobada, refrescarPlantillaExtra, PLANTILLA_PUBS_NOMBRE, esTextoPubs } from './ycloud_config.js';
 
 const API = () => (process.env.YCLOUD_API_URL || 'https://api.ycloud.com/v2').replace(/\/$/, '');
 const KEY = () => process.env.YCLOUD_API_KEY || '';
@@ -22,6 +22,8 @@ const FROM = () => `+${String(process.env.YCLOUD_FROM || '525535753914').replace
 // Con la plantilla nueva (texto de Sebastián, 14-dic-2026) aprobada, el primer mensaje sale con ella; si no, con la vieja.
 const nuevaLista = () => !process.env.YCLOUD_PLANTILLA_PRIMER_MENSAJE && plantillaExtraAprobada(PLANTILLA_NUEVA_NOMBRE);
 const PLANTILLA = () => process.env.YCLOUD_PLANTILLA_PRIMER_MENSAJE || (nuevaLista() ? PLANTILLA_NUEVA_NOMBRE : plantillaAprobada() ? PLANTILLA_NOMBRE : '');
+/** La plantilla con la que sale un mensaje de la fila. El texto con publicaciones solo lo lleva quien ya las tiene (operadora.js), así que manda el texto guardado. */
+export const plantillaDe = (texto) => (!process.env.YCLOUD_PLANTILLA_PRIMER_MENSAJE && esTextoPubs(texto) && plantillaExtraAprobada(PLANTILLA_PUBS_NOMBRE) ? PLANTILLA_PUBS_NOMBRE : PLANTILLA());
 export const whatsappActivo = () => Boolean(KEY() && PLANTILLA());
 
 /** Últimos 10 dígitos (México; WhatsApp a veces manda 521…). */
@@ -49,10 +51,11 @@ async function ycloud(ruta, cuerpo) {
   return j;
 }
 
-export function cuerpoPlantilla(destino, v) {
+export function cuerpoPlantilla(destino, v, texto = '') {
+  const nombre = plantillaDe(texto);
   return { from: FROM(), to: `+${destino}`, type: 'template', externalId: `pr-${crypto.randomUUID()}`,
-    template: { name: PLANTILLA(), language: { code: process.env.YCLOUD_IDIOMA || 'es_MX' },
-      components: [{ type: 'body', parameters: (PLANTILLA() === PLANTILLA_NUEVA_NOMBRE ? [v.negocio, v.liga] : [v.negocio, v.operadora, v.liga]).map((text) => ({ type: 'text', text: String(text) })) }] } };
+    template: { name: nombre, language: { code: process.env.YCLOUD_IDIOMA || 'es_MX' },
+      components: [{ type: 'body', parameters: ([PLANTILLA_NUEVA_NOMBRE, PLANTILLA_PUBS_NOMBRE].includes(nombre) ? [v.negocio, v.liga] : [v.negocio, v.operadora, v.liga]).map((text) => ({ type: 'text', text: String(text) })) }] } };
 }
 
 /** Texto libre (solo dentro de las 24 horas desde el último mensaje del prospecto). */
@@ -80,6 +83,8 @@ export async function enviarPlantilla(negocioId, destino, nombre, variables, tex
 export async function pasadaWhatsapp({ max = 5 } = {}) {
   if (KEY() && !process.env.YCLOUD_PLANTILLA_PRIMER_MENSAJE && !plantillaAprobada()) await refrescarPlantilla().catch((e) => console.error('[whatsapp] plantilla', e.message));
   if (KEY() && !process.env.YCLOUD_PLANTILLA_PRIMER_MENSAJE && !nuevaLista()) await refrescarPlantillaExtra(PLANTILLA_NUEVA_NOMBRE).catch((e) => console.error('[whatsapp] plantilla nueva', e.message));
+  // Esta no detiene la fila: mientras Meta no conteste, nadie lleva su texto.
+  if (KEY() && !plantillaExtraAprobada(PLANTILLA_PUBS_NOMBRE)) await refrescarPlantillaExtra(PLANTILLA_PUBS_NOMBRE).catch((e) => console.error('[whatsapp] plantilla con publicaciones', e.message));
   if (!whatsappActivo()) return { apagado: true };
   await migrarWhatsapp();
   const pend = (await pdb.q(`SELECT v.*, n.nombre, n.folio FROM prospeccion.envios v JOIN prospeccion.negocios n ON n.id = v.negocio_id
@@ -91,7 +96,7 @@ export async function pasadaWhatsapp({ max = 5 } = {}) {
       const vars = v.detalle?.variables || {};
       const u = await conLigaUnica({ id: v.negocio_id, folio: v.folio }, { texto: v.detalle?.texto || '', liga: vars.liga }, { canal: 'whatsapp' });
       v.detalle = { ...v.detalle, texto: u.texto, variables: { ...vars, liga: u.liga }, codigo: u.codigo };
-      const r = await ycloud('/whatsapp/messages/sendDirectly', cuerpoPlantilla(v.destino, v.detalle.variables));
+      const r = await ycloud('/whatsapp/messages/sendDirectly', cuerpoPlantilla(v.destino, v.detalle.variables, v.detalle.texto));
       await pdb.q(`UPDATE prospeccion.envios SET estado='enviado', detalle = detalle || $2::jsonb WHERE id=$1`, [v.id, JSON.stringify({ ycloud_id: r.id || null, enviado: new Date().toISOString(), texto: u.texto, variables: v.detalle.variables, codigo: u.codigo })]);
       await pdb.q(`INSERT INTO prospeccion.wa_mensajes (negocio_id, de, texto, externo) VALUES ($1,'plantilla',$2,$3)`, [v.negocio_id, u.texto, r.id || null]);
       await pdb.actualizar(v.negocio_id, { revision_estado: 'whatsapp_enviado', estado: 'contactado' });
