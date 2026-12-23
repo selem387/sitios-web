@@ -2,9 +2,9 @@
 // comunicación, según diferentes productos, diferentes promociones o eventos que encuentres").
 // La IA escribe; el código revisa que cada dato salga del material del negocio. Lo que no pasa se pide otra vez, y lo que
 // sigue sin pasar no se publica: es preferible una publicación menos que una inventada.
+import { conFormulas, anotarFormulas } from './estudio/texto.js';
 import { hablaDeCarne } from '../generador/kit/promesas.js';
 import { pedirJSON } from '../entrevista/claude.js';
-import { textoFormulas, USOS } from './estudio/texto.js';
 
 /** La lista que se pidió, aunque el modelo la mande como texto JSON o dentro de un objeto (pasó en producción el 22-dic-2026). */
 export function listaDe(data, campo) {
@@ -137,9 +137,6 @@ const ESQ = { type: 'object', required: ['publicaciones'], properties: { publica
   cta: { type: 'object', required: ['titulo', 'accion', 'voz'], properties: { titulo: { type: 'string' }, accion: { type: 'string' }, voz: { type: 'string' } } },
   texto: { type: 'string', description: 'Texto de la publicación en Facebook e Instagram, 90 a 900 letras, con 2 a 5 hashtags al final' } } } } } };
 
-/** Con el estudio de su giro (mes/estudio), cada publicación dice qué fórmula usó. Sin él, se pide exactamente lo de siempre. */
-const conFormula = (formulas) => { if (!formulas.length) return ESQ; const e = structuredClone(ESQ); e.properties.publicaciones.items.properties.formula = { type: 'string', enum: ['', ...formulas.map((f) => f.id)], description: 'Clave de la fórmula del giro que usaste; vacío si ninguna' }; return e; };
-
 const SISTEMA = `Eres el equipo de contenido de un negocio de México. Escribes publicaciones para su Facebook e Instagram: cada una es un video corto hecho con SUS fotos, más el texto que la acompaña. Hablas como el negocio (nosotros), en español de México, claro, cálido y con gracia, sin sonar a anuncio.
 
 REGLA DURA: solo puedes afirmar lo que está en los datos. No inventes ingredientes, formas de preparar, tamaños, precios, promociones, eventos, premios, años, entregas a domicilio ni horarios. En fuente.cita copia tal cual el fragmento de los datos que respalda la publicación.
@@ -229,7 +226,7 @@ const fotosTexto = (m, uso) => m.fotos.map((f) => `Foto ${f.id}${f.nombre ? ` ($
 
 const limpiar = (x) => ({ angulo: x.angulo, tema: String(x.tema || '').trim(), fuente: { cita: String(x.fuente?.cita || '').trim() },
   escenas: listaDe(x, 'escenas').map((e) => ({ foto: String(e.foto ?? '').replace(/\D/g, ''), pantalla: sinGuion(e.pantalla).trim(), voz: sinGuion(e.voz).replace(/\*/g, '').trim() })),
-  cta: { titulo: sinGuion(x.cta?.titulo).replace(/\*/g, '').trim(), accion: sinGuion(x.cta?.accion).replace(/\*/g, '').trim(), voz: sinGuion(x.cta?.voz).trim() }, texto: sinGuion(x.texto).trim(), ...(x.formula ? { formula: String(x.formula).trim() } : {}) });
+  cta: { titulo: sinGuion(x.cta?.titulo).replace(/\*/g, '').trim(), accion: sinGuion(x.cta?.accion).replace(/\*/g, '').trim(), voz: sinGuion(x.cta?.voz).trim() }, texto: sinGuion(x.texto).trim() });
 const enTexto = (p, i) => `Publicación ${i + 1} (${p.angulo}: ${p.tema})\n${p.escenas.map((e) => `[foto ${e.foto}] pantalla: ${e.pantalla} | voz: ${e.voz}`).join('\n')}\ncierre: ${p.cta.titulo} | ${p.cta.accion} | ${p.cta.voz}\ntexto: ${p.texto}`;
 
 /**
@@ -279,7 +276,8 @@ export async function escribir(m, { cuantas = 30, previas = [], pedir = pedirJSO
   const buenas = [], uso = new Map(), rechazos = [];
   const contar = (p) => p.escenas.forEach((e) => uso.set(String(e.foto), (uso.get(String(e.foto)) || 0) + 1));
   previas.forEach(contar);
-  const usosDe = () => { const u = new Map(); for (const p of [...previas, ...buenas]) if (p.formula) u.set(p.formula, (u.get(p.formula) || 0) + 1); return u; }, suyas = new Set(formulas.map((f) => f.id));
+  // Con el estudio de su giro (mes/estudio) se agregan sus fórmulas a lo que se pide. Sin él, se pide exactamente lo de siempre.
+  if (formulas.length) pedir = conFormulas(pedir, formulas, () => [...previas, ...buenas]);
   const mat = textoMaterial(m), claves = Object.keys(ANGULOS).filter((a) => (m.horarios || a !== 'horario') && (m.resenas.length || a !== 'resena') && (m.publicaciones.length || !['promocion', 'evento'].includes(a)));
   const carriles = cuantas >= 12 ? [claves.filter((_, i) => i % 2 === 0), claves.filter((_, i) => i % 2)] : [claves];
   const vueltas = Math.ceil(cuantas / 3 / carriles.length) + 6;
@@ -287,16 +285,15 @@ export async function escribir(m, { cuantas = 30, previas = [], pedir = pedirJSO
     for (let vuelta = 0; buenas.length < cuantas && vuelta < vueltas; vuelta++) {
       const n = Math.min(4, cuantas - buenas.length), ya = [...previas, ...buenas];
       const porAngulo = angulos.map((a) => `${a} (${ya.filter((p) => p.angulo === a).length}): ${ANGULOS[a]}`).join('\n');
-      const contenido = `DATOS DEL NEGOCIO\n${mat}${m.horarios ? '' : '\nHorario: sus datos no coinciden, NO menciones días ni horas de apertura.'}\n\nFOTOS (prefiere las menos usadas, sobre todo en la primera escena)\n${fotosTexto(m, uso)}\n\nÁNGULOS (entre paréntesis, cuántas llevamos; prefiere los que llevan menos y que los datos respalden)\n${porAngulo}\n\n${textoFormulas(formulas, usosDe())}`
+      const contenido = `DATOS DEL NEGOCIO\n${mat}${m.horarios ? '' : '\nHorario: sus datos no coinciden, NO menciones días ni horas de apertura.'}\n\nFOTOS (prefiere las menos usadas, sobre todo en la primera escena)\n${fotosTexto(m, uso)}\n\nÁNGULOS (entre paréntesis, cuántas llevamos; prefiere los que llevan menos y que los datos respalden)\n${porAngulo}\n\n`
         + `YA ESCRITAS (no las repitas)\n${ya.map((p) => `- ${p.angulo} | ${p.tema} | ${p.escenas[0].pantalla} | ${p.texto.slice(0, 40)}`).join('\n') || 'ninguna'}\n\n${nota ? `QUÉ ESTABA MAL EN LA ANTERIOR (lo dijo el equipo; corrígelo sin inventar datos)\n${nota}\n\n` : ''}${texto ? `SOLO CAMBIA EL VIDEO. El texto de esta publicación se queda como está; las escenas, la voz y el cierre hablan de lo mismo que él, sin contradecirlo, con otras fotos u otro arranque\n${texto}\n\n` : ''}${rechazos.length ? `ERRORES DE LA TANDA ANTERIOR, no los repitas\n${rechazos.slice(-8).join('\n')}\n\n` : ''}Escribe ${n} publicaciones nuevas.`;
-      const l = await pedirLista(redactando(pedir, log), 'publicaciones', { system: SISTEMA, contenido, schema: conFormula(formulas), max_tokens: 9000, timeoutMs: 240000 });
+      const l = await pedirLista(redactando(pedir, log), 'publicaciones', { system: SISTEMA, contenido, schema: ESQ, max_tokens: 9000, timeoutMs: 240000 });
       const pasan = [];
       for (const x of l.slice(0, 8)) {
-        const p = limpiar(x);
-        if (p.formula && (!suyas.has(p.formula) || (usosDe().get(p.formula) || 0) + pasan.filter((y) => y.formula === p.formula).length >= USOS)) delete p.formula;
-        const mal = revisar(p, m, { previas: [...previas, ...buenas, ...pasan], ahora });
+        const p = limpiar(x), mal = revisar(p, m, { previas: [...previas, ...buenas, ...pasan], ahora });
         if (mal.length) { rechazos.push(`${p.tema}: ${mal.join('; ')}`); log(`no pasa "${p.tema}": ${mal.join('; ')}`); } else pasan.push(p);
       }
+      if (formulas.length) anotarFormulas(pasan, l, formulas, [...previas, ...buenas]);
       const c = await comprueba(pasan, m, { pedir, previas: [...previas, ...buenas], ahora });
       for (const t of c.rechazos) { rechazos.push(t); log(`no pasa ${t}`); }
       // El otro carril pudo haber guardado algo parecido mientras tanto.
