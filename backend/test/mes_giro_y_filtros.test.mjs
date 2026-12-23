@@ -2,8 +2,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { giroReal, esSuNombre } from '../src/mes/giro.js';
-import { materialDe } from '../src/mes/material_giro.js';
-import { revisar, inventos, textoMaterial, horasDichas, cosaDeLaGente } from '../src/mes/guion_giro.js';
+import { materialDe } from '../src/mes/material.js';
+import { revisar, inventos, textoMaterial, horasDichas, cosaDeLaGente } from '../src/mes/guion.js';
 
 const m = { nombre: 'Márago Coffee', giro: 'Cafetería', resenas: [{ texto: 'El personal muy atento', nombre: 'Leyslie' }], productos: [{ nombre: 'Café de especialidad' }], preguntas: [], publicaciones: [], direccion: {},
   horarios: 'lunes: 8:00–22:00; domingo: 8:00–21:30', fotos: ['1', '2'].map((id) => ({ id, que: 'x' })) };
@@ -23,6 +23,13 @@ test('el giro sale del brief si es bueno; si trae el nombre, de la categoría de
   assert.equal(giroReal({ nombre: 'Márago Coffee', giro_texto: 'Márago Coffee', giro: 'restaurante', subtipo: 'cafeteria_panaderia' }), 'Cafetería', 'sin categoría de Google');
   assert.equal(giroReal({ nombre: 'Due Torri', giro_texto: 'Due Torri', giro: 'restaurante' }), 'Restaurante');
   assert.equal(giroReal({ nombre: 'Due Torri', giro_texto: 'Due Torri' }), ''); assert.equal(giroReal(), '');
+});
+test('lo que se buscó en el mapa no le gana a Google (ensayo del 23-dic: 5 de 36 quedaban como "Cafeterias-restaurantes")', () => {
+  const giro = 'cafeterias-restaurantes';
+  assert.equal(giroReal({ nombre: 'Bem Brasileiro', giro_texto: 'Restaurante', tipo: 'Restaurante', giro }), 'Restaurante');
+  assert.equal(giroReal({ nombre: 'Santa Albahaca', giro_texto: 'Santa Albahaca', tipo: 'Restaurante', giro }), 'Restaurante');
+  assert.equal(giroReal({ nombre: 'Café Montejo Mérida', giro_texto: 'Café Montejo Mérida', tipo: 'Restaurante', giro, subtipo: 'cafeteria_panaderia' }), 'Restaurante', 'manda Google');
+  assert.equal(giroReal({ nombre: 'Due Torri', giro_texto: 'Due Torri', giro }), 'Restaurante o cafetería');
 });
 test('quien escribe recibe el giro y no el nombre dos veces; sin giro, no se le dice ninguno', async () => {
   const de = (n, brief) => materialDe({ folio: 'x', entrevista_id: 1, ...n }, { obtener: async () => ({ id: 1, brief }), assetsDe: async () => [] });

@@ -79,6 +79,8 @@ test('al confirmarse el pago se compra el dominio y se publica la propuesta eleg
     const estado = async (n) => (await pdb.porId(n.id)).publicar_estado;
     const compras = async (n) => (await edb.q('SELECT * FROM dominios_compras WHERE entrevista_id=$1 ORDER BY creado', [n.entrevista_id])).rows;
     const aOperadora = async (n) => (await q('SELECT texto FROM prospeccion.avisos_operadora WHERE negocio_id=$1 ORDER BY id', [n.id])).rows.map((r) => r.texto).join('\n---\n');
+    // El estado se guarda un instante antes que el aviso: se espera al aviso, no solo al estado (falló así en el PR 573).
+    const leLlega = async (n, re) => { await espera(async () => re.test(await aOperadora(n))); assert.match(await aOperadora(n), re); };
     const tool = (n, ctx = {}) => V.crearEjecutorVendedora({ n, ...ctx });
 
     await t.test('compra una vez, publica la propuesta con sus cambios y avisa a la operadora', async () => {
@@ -204,7 +206,7 @@ test('al confirmarse el pago se compra el dominio y se publica la propuesta eleg
         const n = await alta({ dominio: d, elegida: 1 }); await pago(n);
         await espera(async () => (await estado(n)) === 'falta_dominio');
         assert.equal((await pdb.porId(n.id)).dominio_elegido, null); assert.equal(registros.includes(d), false);
-        assert.match(await aOperadora(n), motivo);
+        await leLlega(n, motivo);
       }
     });
 
@@ -215,7 +217,7 @@ test('al confirmarse el pago se compra el dominio y se publica la propuesta eleg
       const id = await C.crearCompra(await edb.obtener(n.entrevista_id), { dominio: 'sube.online', titularidad: 'iaprop', cotizacion: { ...cotizacion, precio: { ...cotizacion.precio, monto: 2.5 } }, precio: { ...precio, incluido: true } });
       precioRegistro = 2.9; await C.registrarIncluida(id);
       await espera(async () => (await estado(n)) === 'revision'); precioRegistro = null;
-      assert.equal(registros.includes('sube.online'), false); assert.match(await aOperadora(n), /tope/);
+      await leLlega(n, /tope/); assert.equal(registros.includes('sube.online'), false);
     });
 
     await t.test('GoDaddy caído: queda pendiente y el cron lo retoma', async () => {
