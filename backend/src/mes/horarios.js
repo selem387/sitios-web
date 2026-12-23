@@ -94,7 +94,7 @@ export function horaPara(familia, { dia = 1, semana = null, dice = '', turno = 0
   else if (comida && NOCHE.test(t) && !MANANA.test(t) && (!abierto || abierto.cierra > 19 * 60)) { m = Math.max(m, 18 * 60); por = 'habla de la noche'; }
   if (abierto) {
     const desde = abierto.abre - 60, hasta = Math.max(desde, abierto.cierra - 90);
-    if (m < desde) { m = desde; por = `una hora antes de abrir (${texto(abierto.abre % 1440)})`; } else if (m > hasta) { m = hasta; por = `antes de cerrar (${texto(abierto.cierra % 1440)})`; }
+    if (m < desde) { m = desde; por = `una hora antes de abrir (${texto(abierto.abre % 1440)})`; } else if (m > hasta) { m = Math.floor(hasta / 5) * 5; por = `antes de cerrar (${texto(abierto.cierra % 1440)})`; }
   }
   if (cerrado) por += '; ese día no abre';
   return { h: texto(Math.min(HASTA, Math.max(DESDE, Math.round(m / 5) * 5))), por };
