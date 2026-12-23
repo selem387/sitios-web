@@ -226,3 +226,12 @@ test('una misma frase de una reseña no sale en dos publicaciones', () => {
   const q = p({ angulo: 'resena', fuente: { cita: m.resenas[0].texto } });
   assert.match(revisar(q, m, { previas: [q] }).join(), /esa misma frase de la reseña/); assert.doesNotMatch(revisar(q, m).join(), /misma frase/);
 });
+
+test('si el servicio de siempre no oye, se oye por la pasarela; directo a Anthropic no se intenta', async () => {
+  const { transcribirAudio } = await import('../src/entrevista/claude.js'), { config } = await import('../src/config.js'), antes = globalThis.fetch, era = { ...config }, log = console.error; console.error = () => {};
+  Object.assign(config, { openaiApiKey: '', transcribirUrl: 'https://t.mx', anthropicApiKey: 'x', anthropicBaseUrl: 'http://pasarela' }); const van = [];
+  globalThis.fetch = async (u, o) => { van.push(u); return u === 'https://t.mx' ? new Response('{"error":"404 modelo retirado"}', { status: 502 }) : (assert.equal(JSON.parse(o.body).messages[0].content[0].input_audio.data, 'https://v.mp4'), new Response(JSON.stringify({ choices: [{ message: { content: 'hola' } }] }))); };
+  try { assert.equal((await transcribirAudio('https://v.mp4', { espera: 1 })).texto, 'hola'); assert.deepEqual(van, ['https://t.mx', 'http://pasarela/v1/chat/completions']);
+    van.length = 0; config.anthropicBaseUrl = 'https://api.anthropic.com'; assert.equal(await transcribirAudio('https://v.mp4', { espera: 1 }), null); assert.deepEqual(van, ['https://t.mx', 'https://t.mx']);
+  } finally { globalThis.fetch = antes; Object.assign(config, era); console.error = log; }
+});

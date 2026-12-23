@@ -164,16 +164,33 @@ Transcribe TODO el texto visible de la imagen, letra por letra (sin corregir), e
 // Transcribe audio: Whisper (OpenAI) si hay llave; si no, un servicio externo compatible con
 // POST {url} → {texto, duracion} (por ejemplo el `render` de creador_video).
 export async function transcribirAudio(url, { espera = 4000 } = {}) {
-  if (!config.openaiApiKey && !config.transcribirUrl) return null;
+  if (!config.openaiApiKey && !config.transcribirUrl && !hayPasarela()) return null;
   for (let i = 0; i < 2; i++) {
     if (i) await new Promise((r) => setTimeout(r, espera));
-    const t = await transcribirUnaVez(url);
+    const t = await transcribirUnaVez(url) || await transcribirPorPasarela(url);
     if (t) return t;
   }
   return null;
 }
 // Lo que falla se dice en el registro: el 23-dic-2026 dejó de oír casi todos los videos y no quedó por qué.
 const noOyo = (que, r, j) => { console.error(`[transcribir] ${que} ${r.status}: ${String(j?.error?.message || j?.error || 'sin texto').slice(0, 200)}`); return null; };
+/** ¿La IA sale por la pasarela de IAprop y no directo a Anthropic? */
+const hayPasarela = () => Boolean(config.anthropicApiKey) && !/api\.anthropic\.com/.test(config.anthropicBaseUrl);
+/**
+ * Segundo camino para oír: el 23-dic-2026 Google retiró el modelo que usa el render de creador_video y ni los videos ni las notas de
+ * voz de los clientes se podían pasar a texto.
+ */
+async function transcribirPorPasarela(url) {
+  if (!hayPasarela()) return null;
+  try {
+    const r = await fetch(`${config.anthropicBaseUrl}/v1/chat/completions`, {
+      method: 'POST', headers: { 'x-api-key': config.anthropicApiKey, authorization: `Bearer ${config.anthropicApiKey}`, 'content-type': 'application/json' }, signal: AbortSignal.timeout(180000),
+      body: JSON.stringify({ model: 'qwen3-asr-flash', messages: [{ role: 'user', content: [{ type: 'input_audio', input_audio: { data: url } }] }], asr_options: { language: 'es', enable_itn: false } }),
+    });
+    const j = await r.json().catch(() => ({})), texto = String(j.choices?.[0]?.message?.content || '').trim();
+    return r.ok && texto && texto !== '-' ? { texto, duracion: null } : noOyo('pasarela', r, j);
+  } catch (e) { console.error(`[transcribir] pasarela: ${e.message}`); return null; }
+}
 async function transcribirUnaVez(url) {
   try {
     if (config.openaiApiKey) {
