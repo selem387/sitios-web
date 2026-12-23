@@ -283,20 +283,48 @@ export async function huellaDe(url) {
 }
 const distancia = (a, b) => { let x = a ^ b, n = 0; while (x) { n += Number(x & 1n); x >>= 1n; } return n; };
 
+const centros = new Map();
+/** Huella del cuadrado del centro de la foto (23-dic-2026, Coyote Maya Bistró: los mismos chilaquiles salían dos veces;
+ * una de las copias era un recorte de la otra, y la huella de la foto entera no se parecía). null si no se puede leer. */
+export async function huellaCentroDe(url) {
+  const ruta = rutaLocal(url);
+  if (!ruta) return null;
+  if (centros.has(ruta)) return centros.get(ruta);
+  let h = null;
+  try {
+    const sharp = (await import('sharp')).default;
+    const meta = await sharp(ruta).metadata();
+    const lado = Math.min(meta.width || 0, meta.height || 0);
+    if (lado >= 100) {
+      const cuadro = await sharp(ruta).rotate().resize(256, 256, { fit: 'cover', position: 'centre' }).toBuffer();
+      const px = await sharp(cuadro).greyscale().resize(9, 8, { fit: 'fill' }).raw().toBuffer();
+      let bits = 0n;
+      for (let y = 0; y < 8; y++) for (let x = 0; x < 8; x++) bits = (bits << 1n) | (px[y * 9 + x] > px[y * 9 + x + 1] ? 1n : 0n);
+      h = bits;
+    }
+  } catch { h = null; }
+  centros.set(ruta, h);
+  return h;
+}
+const cerca = (a, b) => typeof a === 'bigint' && typeof b === 'bigint' && distancia(a, b) <= 4;
+/** Dos fotos son la misma si tienen la misma URL, si se parecen enteras o si se parece el cuadrado del centro. */
+const mismaFoto = (a, b) => a.k === b.k || cerca(a.h, b.h) || cerca(a.c, b.c);
+
 /**
  * Revisión: fotos repetidas en la página (por URL y por huella). → [motivo] (vacío si no hay)
  * deps.huella se puede cambiar en pruebas.
  */
-export async function revisarRepetidas(html, { logos = [], huella = huellaDe } = {}) {
+export async function revisarRepetidas(html, { logos = [], huella = huellaDe, centro = huella === huellaDe ? huellaCentroDe : async () => null } = {}) {
   const imgs = imagenesQueCuentan(html, { logos });
-  const grupos = []; // {clave, h, nombre, veces}
+  const grupos = []; // {k, h, c, nombre, veces}
   for (const o of imgs) {
     const k = claveUrl(o.src);
     const h = await huella(k).catch(() => null);
     if (h === 'icono') continue;
-    const g = grupos.find((x) => x.clave === k || (typeof h === 'bigint' && typeof x.h === 'bigint' && distancia(h, x.h) <= 4));
+    const c = await centro(k).catch(() => null);
+    const g = grupos.find((x) => mismaFoto(x, { k, h, c }));
     if (g) g.veces++;
-    else grupos.push({ clave: k, h, nombre: k.split('?')[0].split('/').pop(), veces: 1 });
+    else grupos.push({ k, h, c, nombre: k.split('?')[0].split('/').pop(), veces: 1 });
   }
   return grupos.filter((g) => g.veces > 1).map((g) => `foto repetida: ${g.nombre} aparece ${g.veces} veces (ninguna foto debe repetirse, salvo el logo en la barra y el pie)`);
 }
@@ -306,7 +334,7 @@ export async function revisarRepetidas(html, { logos = [], huella = huellaDe } =
  * "Más de nosotros" con dos nombres de archivo distintos; sinRepetidas solo compara la URL). Igual que sinRepetidas,
  * pero por huella: cada copia que se ve igual a una anterior se cambia por el relleno. → {html, quitadas}
  */
-export async function sinRepetidasPorHuella(html, { logos = [], negocio = null, huella = huellaDe } = {}) {
+export async function sinRepetidasPorHuella(html, { logos = [], negocio = null, huella = huellaDe, centro = huella === huellaDe ? huellaCentroDe : async () => null } = {}) {
   let s = String(html || '');
   let quitadas = 0;
   for (let vuelta = 0; vuelta < 40; vuelta++) {
@@ -316,8 +344,9 @@ export async function sinRepetidasPorHuella(html, { logos = [], negocio = null, 
       const k = claveUrl(o.src);
       const h = await huella(k).catch(() => null);
       if (h === 'icono') continue;
-      const igual = vistos.some((x) => x.k === k || (typeof h === 'bigint' && typeof x.h === 'bigint' && distancia(h, x.h) <= 4));
-      if (!igual) { vistos.push({ k, h }); continue; }
+      const c = await centro(k).catch(() => null);
+      const igual = vistos.some((x) => mismaFoto(x, { k, h, c }));
+      if (!igual) { vistos.push({ k, h, c }); continue; }
       if (o.tipo === 'img') { objetivo = o; break; }
     }
     if (!objetivo) break;
