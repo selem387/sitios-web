@@ -20,6 +20,7 @@ import { config } from '../config.js';
 import { HttpError } from '../util.js';
 import { FRECUENCIAS, PRECIO_PUBLICACION } from '../prospectos/oferta.js';
 import { esFecha, fechaLocal } from '../mes/fechas.js';
+import { registrarOfertasDueno } from '../mes/ofertas_confirmar.js';
 import { paginaCalendario, paginaNoEsta, paginaAviso, paginaPagoPrueba, paginaPlan, paginaListo } from './pagina.js';
 
 const DIR_MUESTRA = path.join(path.dirname(fileURLToPath(import.meta.url)), 'muestra');
@@ -217,6 +218,7 @@ export function registerCalendarioRoutes(app, wrap, { q = db.q, mira = quienMira
   // El negocio de prueba lo recorre alguien del equipo con su sesión abierta: ahí hace de negocio, salvo en la vista del equipo (?eq=1).
   const quien = async (c, x) => (x?.prueba && c.req.query('eq') !== '1' ? { equipo: false, operador: false } : mira(c));
   const propio = async (c) => (mismoSitio || (await import('../cuentas/salir.js')).mismoSitio)(c);
+  registrarOfertasDueno(app, { mismoSitio });
   app.post('/calendario/v1', wrap(async (c) => { autorizar(c); return guardar(await cuerpo(c), { q }); }));
   app.get('/calendario/muestra/:nombre', servirMuestra);
   // La muestra enseña también los pasos de la liga única y la revisión de la operadora, para verlos y practicar sin tocar a nadie.
@@ -237,7 +239,7 @@ export function registerCalendarioRoutes(app, wrap, { q = db.q, mira = quienMira
     const R = await import('../mes/revision.js'), espera = Boolean(x?.m) && !R.visible(x.n, x.m);
     if ((adelanto || espera) && !equipo) return c.html(paginaAviso(...AVISO_ADELANTO));
     const revisa = operador && espera && !adelanto ? { faltan: await R.porRevisar(cal), notas: await R.notas(cal) } : null;
-    return c.html(paginaCalendario({ ...cal, publicaciones: conCambios(cal) }, PLANES, { equipo, adelanto, operador: operador && Boolean(x) && !adelanto, cliente: Boolean(x?.pagado), prueba: Boolean(x?.prueba) && !equipo, rec: await (await V()).enLiga(cal, x), revisa, espera, haciendo: operador && x ? await R.haciendo(cal) : [] }));
+    return c.html(paginaCalendario({ ...cal, publicaciones: conCambios(cal) }, PLANES, { equipo, adelanto, operador: operador && Boolean(x) && !adelanto, cliente: Boolean(x?.pagado), prueba: Boolean(x?.prueba) && !equipo, rec: await (await V()).enLiga(cal, x), revisa, espera, haciendo: operador && x ? await R.haciendo(cal) : [], ofertas: operador && x ? await (await import('../mes/ofertas_confirmar.js')).porConfirmar(x.n).catch((e) => { console.error('[calendario] ofertas', e.message); return null; }) : null }));
   }));
   // Lo que pregunta la página del equipo mientras se regenera un video.
   app.get('/calendario/:token/avance', wrap(async (c) => {
