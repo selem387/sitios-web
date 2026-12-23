@@ -239,7 +239,7 @@ export function registerCalendarioRoutes(app, wrap, { q = db.q, mira = quienMira
     const R = await import('../mes/revision.js'), espera = Boolean(x?.m) && !R.visible(x.n, x.m);
     if ((adelanto || espera) && !equipo) return c.html(paginaAviso(...AVISO_ADELANTO));
     const revisa = operador && espera && !adelanto ? { faltan: await R.porRevisar(cal), notas: await R.notas(cal) } : null;
-    return c.html(paginaCalendario({ ...cal, publicaciones: conCambios(cal) }, PLANES, { equipo, adelanto, operador: operador && Boolean(x) && !adelanto, cliente: Boolean(x?.pagado), prueba: Boolean(x?.prueba) && !equipo, rec: await (await V()).enLiga(cal, x), revisa, espera, haciendo: operador && x ? await R.haciendo(cal) : [], ofertas: operador && x ? await (await import('../mes/ofertas_confirmar.js')).porConfirmar(x.n).catch((e) => { console.error('[calendario] ofertas', e.message); return null; }) : null }));
+    return c.html(paginaCalendario({ ...cal, publicaciones: conCambios(cal) }, PLANES, { equipo, adelanto, operador: operador && Boolean(x) && !adelanto, cliente: Boolean(x?.pagado), prueba: Boolean(x?.prueba) && !equipo, rec: await (await V()).enLiga(cal, x), revisa, espera, haciendo: operador && x ? await R.haciendo(cal) : [], tendencias: equipo && x ? await R.tendencias(cal) : {}, ofertas: operador && x ? await (await import('../mes/ofertas_confirmar.js')).porConfirmar(x.n).catch((e) => { console.error('[calendario] ofertas', e.message); return null; }) : null }));
   }));
   // Lo que pregunta la página del equipo mientras se regenera un video.
   app.get('/calendario/:token/avance', wrap(async (c) => {
