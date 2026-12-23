@@ -48,6 +48,13 @@ test('Rehacer los calendarios con las mejoras', { skip: !PG && 'sin PRUEBAS_PG_U
     const f = await fila('rest01'); assert.equal(f.publicaciones.length, 0); assert.equal(f.estado, 'pendiente'); assert.equal(f.listo_en, null);
     assert.equal((await M.siguiente()).id, f.id); await A.cambiar('tendencias_mes', false); vuelta = 'nuevo';
     const h = await G.preparar(f.id, { deps, log }); assert.equal(h.estado, 'listo'); assert.equal(h.publicaciones.length, 30); assert.ok(h.publicaciones.every((p) => p.texto.startsWith('Texto nuevo')));
+    // Dos salieron con la hora mal dicha: al reiniciar vuelven solos, se hace solo su video y el texto queda igual.
+    const mal = structuredClone(h.publicaciones); for (const k of [3, 9]) mal[k].oido = 'Cerramos a las 12:30 del día de la noche.'; for (const [k, p] of mal.entries()) if (k !== 3 && k !== 9) p.oido = 'bien';
+    await q(`UPDATE prospeccion.meses SET publicaciones=$2 WHERE id=$1`, [f.id, JSON.stringify(mal)]);
+    const otros = (await q(`SELECT id FROM prospeccion.meses WHERE estado='listo' AND id<>$1`, [f.id])).rows.map((x) => x.id);
+    await G.reabrirSinOir(); assert.equal((await q('SELECT estado FROM prospeccion.meses WHERE id=$1', [f.id])).rows[0].estado, 'videos'); await q(`UPDATE prospeccion.meses SET estado='listo' WHERE id = ANY($1)`, [otros]);
+    const r = await G.preparar(f.id, { deps, log }); assert.equal(r.estado, 'listo');
+    assert.deepEqual(r.publicaciones.filter((p, k) => p.video !== mal[k].video).map((p) => p.n), [mal[3].n, mal[9].n]); assert.deepEqual(r.publicaciones.map((p) => p.texto), mal.map((p) => p.texto));
     assert.equal(h.calendario, antes.calendario, 'la misma liga'); assert.notEqual(h.publicaciones[0].video, antes.publicaciones[0].video, 'video nuevo'); assert.ok((await cal('rest01')).publicaciones.every((p) => p.texto.startsWith('Texto nuevo')));
   });
   await t.test('luego todos los que se puede; los demás se quedan y dice por qué', async () => {
