@@ -1,0 +1,75 @@
+// La fila de los que están por revisar, cuándo cuenta su día 1 y cuándo sale la primera, con Postgres (PRUEBAS_PG_URL).
+import test from 'node:test';
+import assert from 'node:assert/strict';
+
+const fechaDe = (c, d) => new Date(Date.parse(`${c.inicio}T00:00:00Z`) + (d - 1) * 864e5).toISOString().slice(0, 10);
+const pubs = (k = 30) => Array.from({ length: k }, (_, i) => ({ dia: i + 1, imagen: `https://x.mx/${i}.jpg`, video: `https://x.mx/${i}.mp4`, texto: `T${i + 1}`, redes: ['facebook', 'instagram'], decision: null }));
+const PG = process.env.PRUEBAS_PG_URL;
+test('Fila por revisar', { skip: !PG && 'sin PRUEBAS_PG_URL' }, async (t) => {
+  const base = await (await import('./ayuda/pg.mjs')).basePropia('fila');
+  process.env.DATABASE_URL = base.url; process.env.PROSPECCION_DATABASE_URL = base.url; process.env.ENTREVISTA_DB = `${base.db}_entrevista`; process.env.URL_CLIENTES = 'https://websites.timewins.ai';
+  const pg = (await import('pg')).default, pool = new pg.Pool({ connectionString: base.url, max: 2 }), q = (s, p = []) => pool.query(s, p);
+  await q('CREATE SCHEMA prospeccion');
+  await q(`CREATE TABLE prospeccion.negocios (id serial PRIMARY KEY, place_id text NOT NULL UNIQUE, folio text NOT NULL UNIQUE, giro text NOT NULL, zona text NOT NULL, nombre text NOT NULL,
+    tipo text, direccion text, telefono text, celular text, correo text, maps_url text, rating numeric, resenas int NOT NULL DEFAULT 0, redes jsonb, opcion_elegida int, estado text NOT NULL DEFAULT 'nuevo', creado timestamptz NOT NULL DEFAULT now(), actualizado timestamptz NOT NULL DEFAULT now())`);
+  const edb = await import('../src/entrevista/db.js'); await edb.migrar();
+  await (await import('../src/prospectos/operadora.js')).migrarOperadora(); await (await import('../src/prospectos/redes_enriquecer.js')).migrar();
+  await (await import('../src/prospectos/negocios.js')).migrarNegocios();
+  const V = await import('../src/mes/venta.js'), I = await import('../src/mes/index.js'), G = await import('../src/mes/generar.js'), F = await import('../src/mes/fechas.js'), Pub = await import('../src/mes/publicar.js'), C = await import('../src/calendario/index.js'), pdb = await import('../src/prospectos/db.js');
+  await V.migrarVenta(); await (await import('../src/prospectos/bienvenida.js')).migrarBienvenida(); await (await import('../src/prospectos/suscripcion_prospecto.js')).migrarSuscripcion();
+  t.after(async () => { await pool.end(); setTimeout(() => process.exit(), 300).unref(); });
+  const ops = JSON.stringify(['P', 'Z', 'H', 'K', 'I', 'V'].map((l) => ({ letra: l, nombre: l, url: `https://x.example/${l}` })));
+  for (const [f, place, extra] of [['aaa111', 'g1', ''], ['bbb222', 'g2', ''], ['ccc333', 'g3', `, propuestas_aprobadas_en=now()`], ['ddd444', 'chat:9', ''], ['eee555', 'g5', ', baja=true'], ['fff666', 'g6', ', prueba=true']]) {
+    await q(`INSERT INTO prospeccion.negocios (place_id, folio, giro, zona, nombre, celular, estado, token, opciones) VALUES ($1,$2,'restaurante','Mérida',$2,'9991112233','construido',$2,$3)`, [place, f, ops]);
+    if (extra) await q(`UPDATE prospeccion.negocios SET ${extra.slice(2)} WHERE folio=$1`, [f]);
+  }
+  const neg = async (f) => pdb.porFolio(f), mes = async (f) => (await q('SELECT m.* FROM prospeccion.meses m JOIN prospeccion.negocios n ON n.id=m.negocio_id WHERE folio=$1 ORDER BY mes DESC', [f])).rows;
+  const si = async () => true, no = async () => false;
+
+  await t.test('apagada no entra nadie; con muestra, solo ese; encendida, los que están por revisar y una sola vez', async () => {
+    assert.deepEqual(await I.encargarPorRevisar({ prendido: no, muestra: [] }), []);
+    assert.deepEqual(await I.encargarPorRevisar({ prendido: no, muestra: ['bbb222'] }), ['bbb222']);
+    assert.deepEqual(await I.encargarPorRevisar({ prendido: si }), ['aaa111'], 'ni aprobados, ni del chat, ni bajas, ni el de prueba');
+    assert.deepEqual(await I.encargarPorRevisar({ prendido: si }), []);
+    const [m] = await mes('aaa111'); assert.ok(m.flotante && m.por_revisar && !m.inicio);
+  });
+  await t.test('los aprobados van antes que los que esperan; al aprobarlo pasa adelante con el mismo bloque', async () => {
+    await G.encargarPrimero(await neg('ccc333'));
+    assert.equal((await I.siguiente({ enEspera: [] })).negocio_id, (await neg('ccc333')).id);
+    await G.encargarPrimero(await neg('aaa111')); const l = await mes('aaa111'); assert.equal(l.length, 1); assert.equal(l[0].por_revisar, false);
+    await q(`DELETE FROM prospeccion.meses WHERE negocio_id=$1`, [(await neg('ccc333')).id]);
+  });
+  const lista = async (f) => { const [m] = await mes(f), c = await C.guardar({ referencia: `prospecto:${f}:${m.mes}`, negocio: f, mes: m.mes, flotante: m.flotante, inicio: m.inicio, publicaciones: pubs().map(({ decision, ...p }) => p) });
+    await q(`UPDATE prospeccion.meses SET estado='listo', calendario=$2, revisado_en=now(), publicaciones=$3 WHERE id=$1`, [m.id, c.token, JSON.stringify(pubs().map((p) => ({ ...p, estado: 'lista' })))]); return c.token; };
+  await t.test('elige el 23 de diciembre: su día 1 es ese; si cambia de página antes de contratar, se vuelve a contar; al contratar queda fijo', async () => {
+    const tk = await lista('aaa111'), n = await neg('aaa111');
+    assert.equal(await F.alAceptar(n, { ahora: new Date('2026-12-24T02:00:00Z') }), '2026-12-23', 'fecha de Mérida'); assert.equal((await C.leer(tk)).inicio, '2026-12-23');
+    await F.alAceptar(n, { ahora: new Date('2026-12-25T18:00:00Z') }); assert.equal((await mes('aaa111'))[0].inicio, '2026-12-25');
+    await q(`UPDATE prospeccion.negocios SET pago_estado='pagado' WHERE folio='aaa111'`); await q(`UPDATE prospeccion.meses SET pagado_en='2026-12-28T18:00:00Z' WHERE calendario=$1`, [tk]);
+    assert.equal(await F.alAceptar(await neg('aaa111'), { ahora: new Date('2026-12-30T18:00:00Z') }), null); assert.equal(await F.alContratar(await neg('aaa111')), '2026-12-25');
+  });
+  await t.test('los cinco de enero también cuentan desde que eligen, sin tocar sus videos', async () => {
+    const n = await neg('ccc333'); await G.encargar(n.id, { mes: '2027-01' }); const tk = await lista('ccc333'), antes = (await mes('ccc333'))[0].publicaciones;
+    assert.equal(await F.alAceptar(n, { ahora: new Date('2026-12-26T18:00:00Z') }), '2026-12-26');
+    const c = await C.leer(tk), [m] = await mes('ccc333'); assert.ok(c.flotante && m.flotante); assert.equal(c.inicio, '2026-12-26'); assert.deepEqual(m.publicaciones, antes);
+  });
+  await t.test('la primera sale al tener las dos cosas, a cualquier hora y una vez; luego una por día a las 11', async () => {
+    const n = await neg('aaa111'), [m] = await mes('aaa111'), pedidos = [], pedir = async (r, b) => { pedidos.push([r, b]); return r.endsWith('listar') ? { conexiones: [{ id: 'fb', red: 'facebook', estado: 'activa' }] } : { publicaciones: [{ id: 'p' }] }; };
+    const noche = new Date('2026-12-29T03:00:00Z'), primera = (x = {}) => Pub.publicarPrimera(n, { ahora: noche, prendido: si, pedir, avisar: async () => {}, ...x });
+    assert.deepEqual(await primera({ prendido: no }), { apagado: true });
+    await C.decidir(m.calendario, { dia: 'todas', que: 'aprobar' });
+    assert.deepEqual(await primera(), { nada: true }, 'aprobó pero no ha conectado'); assert.equal(pedidos.length, 0);
+    await q(`UPDATE prospeccion.negocios SET publicador_cliente_id='c1', redes_conectadas_en=now() WHERE id=$1`, [n.id]);
+    assert.equal((await primera()).dia, 4, 'la de ese día (28 dic), aunque sean las 9 de la noche'); assert.deepEqual(await primera(), { nada: true });
+    const alas = async (d) => (await Pub.pasadaPublicar({ ahora: new Date(d), prendido: si, pedir, avisar: async () => {} }))[0]?.dia;
+    assert.equal(await alas('2026-12-28T18:00:00Z'), undefined); assert.equal(await alas('2026-12-29T18:00:00Z'), 5); assert.equal(await alas('2026-12-30T16:00:00Z'), undefined, 'antes de las 11 no'); assert.equal(await alas('2026-12-30T18:00:00Z'), 6);
+  });
+  await t.test('las 30 que siguen empiezan el día de su primer cobro, y los días que se le pasaron salen antes', async () => {
+    assert.equal(V.finRegalo(null, new Date('2026-12-28T18:00:00Z')).toISOString(), '2027-01-27T18:00:00.000Z');
+    assert.deepEqual(await Pub.encargarSiguientes({ ahora: new Date('2027-01-16T18:00:00Z') }), []);
+    assert.deepEqual(await Pub.encargarSiguientes({ ahora: new Date('2027-01-17T18:00:00Z') }), ['aaa111']); assert.deepEqual(await Pub.encargarSiguientes({ ahora: new Date('2027-01-18T18:00:00Z') }), []);
+    const l = await mes('aaa111'); assert.equal(l.length, 2); assert.equal(l[0].inicio, '2027-01-27'); assert.ok(l[0].flotante);
+    const c = await C.leer(l[1].calendario), dec = Object.fromEntries(pubs().map((p) => [p.dia, { estado: 'aprobada', ...(p.dia > 3 ? { publicada_en: `${fechaDe(c, p.dia)}T17:00:00Z` } : {}) }]));
+    assert.equal(Pub.laDeHoy([{ ...c, decisiones: dec }], new Date('2027-01-24T18:00:00Z')).p.dia, 1, 'el hueco lo llena la que se quedó atrás');
+  });
+});

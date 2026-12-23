@@ -1,7 +1,8 @@
 // Publicaciones del mes: qué se encarga y cuándo corre (22-dic-2026).
 // Se encarga al tocar "Aprobar propuestas" y corre de fondo, un negocio a la vez. Nada de aquí le escribe a nadie.
 import * as pdb from '../prospectos/db.js';
-import { encargar, migrar, preparar, mesSiguiente, escritosDe, alistar, reabrirCorregidos } from './generar.js';
+import { encargar, encargarPrimero, migrar, preparar, mesSiguiente, escritosDe, alistar, reabrirCorregidos, reabrirSiCambio, haciendose } from './generar.js';
+import { encendido } from '../prospectos/automaticos.js';
 
 /** Los cinco que Sebastián ya aprobó (22-dic-2026: "Género las 5"). Mare Que Burger va primero. */
 export const PRIMEROS = ['rka7xa', 'yw5ubh', 'w9dja9', '76e6s9', 'zewrfc'];
@@ -18,15 +19,38 @@ export async function sinEscribir(leer = escritosDe) {
 /** Encarga el mes de un negocio; si algo falla solo queda en el registro (aprobar propuestas nunca se detiene por esto). */
 export async function alAprobar(n) {
   try {
-    if (n.prueba) { await (await import('./prueba.js')).ponerMes(n); return null; } const f = await encargar(n.id); console.log(`[mes] ${n.folio} encargado para ${f.mes} (${f.estado})`); return f; } catch (e) { console.error('[mes] encargar', n?.folio, e.message); return null; }
+    if (n.prueba) { await (await import('./prueba.js')).ponerMes(n); return null; } const f = await encargarPrimero(n); console.log(`[mes] ${n.folio} encargado (${f.estado})`); await reabrirSiCambio(n); return f; } catch (e) { console.error('[mes] encargar', n?.folio, e.message); return null; }
+}
+
+/**
+ * La fila de los que están por revisar (23-dic-2026, Sebastián: "que vaya metiendo en cola y haciendo automáticamente todas las 30
+ * publicaciones (...) para cada uno de los negocios que están por revisar"). Entran solos, también los que lleguen después, y van
+ * detrás de los ya aprobados. Con el interruptor 'fila_mes' apagado solo entran los de MUESTRA.
+ */
+// Crush (vegano, ya con sus seis propuestas revisadas): con él se mide cuánto tarda y cuánto cuesta un negocio antes de encenderla.
+export const MUESTRA = ['74gn7a'];
+const POR_REVISAR_CADA = 15 * 60000;
+export async function encargarPorRevisar({ prendido = encendido, muestra = MUESTRA } = {}) {
+  await migrar();
+  const N = await import('../prospectos/negocios.js'), { visibles } = await import('../prospectos/rutas.js');
+  await N.migrarNegocios();
+  const todos = await prendido('fila_mes'), out = [];
+  if (!todos && !muestra.length) return out;
+  const filas = (await pdb.q(`SELECT * FROM (${N.SQL_NEGOCIOS}) t WHERE NOT t.baja AND NOT t.prueba AND t.place_id NOT LIKE 'chat:%' AND t.mes_pub IS NULL ORDER BY t.primera_revision NULLS LAST, t.id`)).rows;
+  for (const f of filas) {
+    if (!(todos || muestra.includes(f.folio)) || N.etapaDe(f, visibles(f).length).e !== 'revisar') continue;
+    await encargarPrimero(f, { porRevisar: true }); out.push(f.folio);
+  }
+  if (out.length) console.log(`[mes] entran a la fila ${out.length} por revisar: ${out.join(', ')}`);
+  return out;
 }
 
 /** El que sigue: el primero de la lista si le falta algún video, luego los que se quedaron a medias y luego en orden de llegada. */
-export async function siguiente({ enEspera = EN_ESPERA } = {}) {
+export async function siguiente({ enEspera = EN_ESPERA, sinGuiones = false } = {}) {
   await migrar();
   return (await pdb.q(`SELECT m.* FROM prospeccion.meses m JOIN prospeccion.negocios n ON n.id = m.negocio_id
-    WHERE NOT n.baja AND n.folio <> ALL($2) AND m.intentos < $1 AND NOT coalesce((to_jsonb(n)->>'prueba')::boolean, false) AND (m.estado IN ('pendiente','guiones') OR (m.estado='videos' AND (coalesce(m.error,'') !~ '^(publicador|fetch failed|falta PUBLICADOR)' OR m.latido < now() - interval '10 minutes')) OR (m.estado='error' AND m.latido < now() - interval '10 minutes'))
-    ORDER BY (m.estado='error'), (n.folio = $3 AND m.estado='videos') DESC, (m.estado IN ('guiones','videos') AND m.error IS NULL) DESC, m.id LIMIT 1`, [TOPE_INTENTOS, [...enEspera, ...await sinEscribir()], PRIMEROS[0]])).rows[0] || null;
+    WHERE NOT n.baja AND n.folio <> ALL($2) AND m.id <> ALL($4) ${sinGuiones ? `AND m.estado='pendiente' AND m.publicaciones='[]' AND m.error IS NULL` : ''} AND m.intentos < $1 AND NOT coalesce((to_jsonb(n)->>'prueba')::boolean, false) AND (m.estado IN ('pendiente','guiones') OR (m.estado='videos' AND (coalesce(m.error,'') !~ '^(publicador|fetch failed|falta PUBLICADOR)' OR m.latido < now() - interval '10 minutes')) OR (m.estado='error' AND m.latido < now() - interval '10 minutes'))
+    ORDER BY (m.estado='error'), (n.folio = $3 AND m.estado='videos') DESC, m.por_revisar, (m.estado IN ('guiones','videos') AND m.error IS NULL) DESC, m.id LIMIT 1`, [TOPE_INTENTOS, [...enEspera, ...await sinEscribir()], PRIMEROS[0], haciendose()])).rows[0] || null;
 }
 
 let corriendo = false;
@@ -47,6 +71,22 @@ export async function pasada({ deps } = {}) {
     if (r?.estado === 'error') await pdb.q('UPDATE prospeccion.meses SET intentos=intentos+1 WHERE id=$1', [f.id]);
     return { id: f.id, estado: r?.estado, pausa: r?.estado === 'videos' ? r.error : null };
   } finally { corriendo = false; }
+}
+
+let escribiendo = false;
+/** Los guiones no usan el servicio de videos: se adelantan mientras otro negocio hace los suyos, uno a la vez. */
+export async function pasadaGuiones({ deps } = {}) {
+  if (escribiendo) return { ocupado: true };
+  escribiendo = true;
+  try {
+    const f = await siguiente({ sinGuiones: true });
+    if (!f) return { nada: true };
+    try { const r = await preparar(f.id, { deps, solo: 'guiones' }); return { id: f.id, estado: r?.estado }; } catch (e) {
+      console.error('[mes] guiones', f.id, e.message);
+      await pdb.q(`UPDATE prospeccion.meses SET estado='error', error=$2, intentos=intentos+1, latido=now() WHERE id=$1`, [f.id, String(e.message).slice(0, 300)]);
+      return { id: f.id, error: e.message };
+    }
+  } finally { escribiendo = false; }
 }
 
 /** Lo que va con la hora: mensajes, publicar lo aprobado y encargar el mes que sigue. Los interruptores mandan. */
@@ -75,6 +115,10 @@ export async function iniciar() {
     setTimeout(vuelta, espera).unref?.();
   };
   setTimeout(vuelta, 20000).unref?.();
+  const adelanta = async () => { let espera = 2 * 60000; try { if ((await pasadaGuiones()).id) espera = 5000; } catch (e) { console.error('[mes] guiones', e.message); } setTimeout(adelanta, espera).unref?.(); };
+  setTimeout(adelanta, 45000).unref?.();
+  const entran = () => encargarPorRevisar().catch((e) => console.error('[mes] por revisar', e.message));
+  setTimeout(entran, 30000).unref?.(); setInterval(entran, POR_REVISAR_CADA).unref?.();
   // El Telegram de las 9 a la operadora (prospectos/recorrido.js). Apagado con el interruptor 'aviso9'.
   setInterval(() => { import('../prospectos/recorrido.js').then((x) => x.avisar9()).catch((e) => console.error('[recorrido] 9 am', e.message)); }, 5 * 60000).unref?.();
   setTimeout(() => { import('./ensayo.js').then((x) => x.ensayar()).catch((e) => console.error('[ensayo]', e.message)); }, 40000).unref?.();

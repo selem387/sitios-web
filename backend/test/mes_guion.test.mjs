@@ -162,3 +162,8 @@ test('una publicación que sale tarde toma el día libre y no mueve a las demás
   const { ponerDiaLibre } = await import('../src/mes/generar.js');
   assert.deepEqual(ponerDiaLibre([{ n: 1, dia: 1 }, { n: 2, dia: null }, { n: 3, dia: 2 }, { n: 4, dia: 3 }]).map((p) => p.dia), [1, 4, 2, 3]);
 });
+
+test('negocio vegano: nada de carne si no dice que es vegetal', () => {
+  const t = (texto) => revisar(p({ texto: `${texto} ${"El pan lo hacemos en casa todos juntos. ".repeat(3)}` }), { ...m, vegano: true }, { ahora: AHORA }).join(' | ');
+  assert.match(t('Una hamburguesa de carne jugosa.'), /habla de carne/); assert.ok(!/habla de carne/.test(t('Una hamburguesa de carne vegetal.')));
+});
