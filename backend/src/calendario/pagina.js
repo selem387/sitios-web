@@ -184,7 +184,7 @@ function decide(i){const z=$('.decide');if(!z)return;const p=D.pubs[i];z.textCon
   const hace=async(d,luego)=>{z.querySelectorAll('button').forEach(b=>b.disabled=true);try{const j=await pide({dia:p.dia,...d});luego(j);decide(i);marcas()}catch(e){decide(i);dice(e.message)}};
   const escribe=(titulo,valor,ok,f)=>{z.textContent='';const l=document.createElement('label'),t=document.createElement('textarea');l.textContent=titulo;t.value=valor;t.id='escrito';l.htmlFor='escrito';
     const par=document.createElement('div');par.className='par';par.append(boton('Cancelar',()=>decide(i)),boton(ok,()=>f(t.value.trim()),'lleno'));z.append(l,t,par);t.focus();par.scrollIntoView({block:'end'})};
-  const texto=()=>escribe('Texto de la publicación',p.texto,'Guardar',(v)=>v&&hace({que:'texto',texto:v},()=>{p.texto=v;p.bien=false;$('#copy').textContent=v}));
+  const texto=()=>escribe('Texto de la publicación',p.texto,'Guardar',(v)=>v&&hace({que:'texto',texto:v},()=>{if(!D.cliente&&p.decision==='aprobada'&&v!==p.texto)p.decision=null;p.texto=v;p.bien=false;$('#copy').textContent=v}));
   if(D.cliente){if(p.decision)dice(LETRERO[p.decision]+(p.nota?' «'+p.nota+'»':''));
     const fin=(e)=>()=>{p.decision=e;p.nota=null};
     if(p.decision!=='aprobada')z.append(boton('Aprobar',()=>hace({que:'aprobar'},()=>{fin('aprobada')();const s=D.pubs.findIndex((x,j)=>j>i&&!x.decision&&!x.publicada);if(s>=0)setTimeout(()=>{if(ver.open&&k===i)pinta(s)},700)}),'lleno'));

@@ -1,11 +1,11 @@
 // Publicar en sus redes lo que el cliente aprobó (22-dic-2026): una publicación por día, a la hora que le toca según su giro
 // (horarios.js, hora de Mérida); los calendarios de antes, a las 11.
 // Sale la de hoy si está aprobada; si no, la más vieja aprobada que se quedó atrás (pagó o aprobó a media mes). Nunca una de
-// un día que no ha llegado ni una sin aprobar. La primera de cada cliente sale en cuanto se conecta (publicarPrimera). Interruptor 'publicar_mes' (automaticos.js), APAGADO hasta que Sebastián diga.
+// un día que no ha llegado ni una sin aprobar. La primera de cada cliente sale en cuanto se conecta (publicarPrimera). Interruptor 'publicar_mes' (automaticos.js), encendido el 23-dic-2026 (encenderPublicarUnaVez).
 import * as pdb from '../prospectos/db.js';
 import * as edb from '../entrevista/db.js';
 import { config } from '../config.js';
-import { encendido } from '../prospectos/automaticos.js';
+import { encendido, cambiar, interruptores } from '../prospectos/automaticos.js';
 import { migrar as migrarCalendario, conCambios } from '../calendario/index.js';
 import { migrarVenta } from './venta.js';
 import { cualDia, fechaDe, fechaLocal, horaDe, sumarDias } from './fechas.js';
@@ -84,7 +84,9 @@ export async function publicarUna(n, { ahora = new Date(), pedir = servicio, pru
   }
 }
 
-const SQL_PUEDE = `pago_estado='pagado' AND NOT prueba AND NOT baja AND pausada IS NULL AND publicador_cliente_id IS NOT NULL AND redes_conectadas_en IS NOT NULL AND (plan_hasta IS NULL OR plan_hasta > $1)`;
+// Solo con un plan pagado y vigente: mes a mes mientras su cobro pase (si falla, se detiene hasta que se ponga al corriente), o 3 meses y
+// 1 año hasta su fecha. Quien pagó antes de que hubiera planes, o cuyo plan no quedó guardado, no publica.
+const SQL_PUEDE = `pago_estado='pagado' AND (plan_clave='mes' OR plan_hasta > $1) AND coalesce(suscripcion_estado,'') <> 'pago_fallido' AND NOT prueba AND NOT baja AND pausada IS NULL AND publicador_cliente_id IS NOT NULL AND redes_conectadas_en IS NOT NULL`;
 const migrarTodo = async () => { await migrarVenta(); await (await import('../prospectos/bienvenida.js')).migrarBienvenida(); await (await import('../prospectos/suscripcion_prospecto.js')).migrarSuscripcion(); };
 /**
  * La primera no espera a su hora (Sebastián, 23-dic-2026: "aprovecha desde hoy tu primera publicación"): sale en cuanto el cliente
@@ -107,6 +109,30 @@ export async function pasadaPublicar({ ahora = new Date(), prendido = encendido,
   const out = [];
   for (const n of ns) { const r = await publicarUna(n, { ahora, aSuHora: true, ...deps }); if (!r.nada) out.push(r); }
   return out;
+}
+
+/**
+ * Encendido de la publicación en redes (23-dic-2026). A "¿Enciendo la publicación en redes, para que salga solo lo que cada cliente apruebe?"
+ * Sebastián contestó "Si". Una sola vez, con la marca 'publicar_mes_inicio': si luego se apaga a mano, no se vuelve a prender. Encender no
+ * debe soltar nada de lo que ya estaba hecho: si algún negocio ya tiene algo aprobado que saldría solo, se queda apagado y lo dice.
+ */
+export async function encenderPublicarUnaVez({ ahora = new Date(), log = console.log } = {}) {
+  if (!pdb.activo()) return null;
+  await interruptores({ fresco: true }); // deja lista la tabla
+  if ((await pdb.q(`SELECT 1 FROM prospeccion.config WHERE clave='publicar_mes_inicio'`)).rows.length) return null;
+  await migrarTodo(); await migrarCalendario();
+  const pueden = (await pdb.q(`SELECT folio FROM prospeccion.negocios WHERE ${SQL_PUEDE}`, [ahora])).rows.map((x) => x.folio);
+  const pagados = (await pdb.q(`SELECT count(*)::int c FROM prospeccion.negocios WHERE pago_estado='pagado' AND NOT prueba`)).rows[0].c;
+  const cals = (await edb.q(`SELECT split_part(c.referencia, ':', 2) AS folio, count(d.key) FILTER (WHERE d.value->>'estado'='aprobada' AND d.value->>'publicada_en' IS NULL)::int AS aprobadas
+    FROM calendarios c LEFT JOIN LATERAL jsonb_each(c.decisiones) d ON true WHERE c.referencia LIKE 'prospecto:%' GROUP BY c.token, c.referencia`)).rows;
+  const saldrian = [...new Set(cals.filter((c) => c.aprobadas && pueden.includes(c.folio)).map((c) => c.folio))];
+  const r = { calendarios: cals.length, con_aprobadas: cals.filter((c) => c.aprobadas).length, pagados, pueden: pueden.length, saldrian };
+  if (!saldrian.length) {
+    await cambiar('publicar_mes', true);
+    await pdb.q(`INSERT INTO prospeccion.config (clave, valor) VALUES ('publicar_mes_inicio', $1) ON CONFLICT DO NOTHING`, [ahora.toISOString()]);
+  }
+  log(`[mes] publicación en redes ${saldrian.length ? 'SIGUE APAGADA: algo ya aprobado saldría solo' : 'encendida'}`, JSON.stringify(r));
+  return { encendida: !saldrian.length, ...r };
 }
 
 /** Clientes al corriente: del día 20 en adelante se encarga su mes siguiente. */
