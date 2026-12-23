@@ -121,3 +121,27 @@ export async function osteriaSinRepetidaUnaVez({ clave = 'osteria_sin_repetida_2
   const m = await import('./rehacer_aprobadas.js');
   for (const o of visibles(n)) await m.rehacerMontejoAJUnaVez({ clave: `${clave}_${o.letra.toLowerCase()}`, folio, letra: o.letra, mantener: true });
 }
+
+/** Pone al día la hoja de estilos del relleno en las propuestas de un negocio, sin tocar nada más del archivo
+ * (23-dic-2026, Coyote Maya AK: el relleno de "Más de nosotros" salía altísimo con un hueco blanco al lado). */
+export async function rellenoProporcionUnaVez({ clave = 'coyote_relleno_43_23dic', folio = 'vamgfr' } = {}) {
+  if (!pdb.activo()) return;
+  if ((await pdb.q(`SELECT 1 FROM prospeccion.config WHERE clave = $1`, [clave])).rows.length) return;
+  const n = await pdb.porFolio(folio);
+  if (n?.token) {
+    const { DIR_PROPUESTAS } = await import('../generador/propuestas_html.js');
+    const { conCssRelleno } = await import('../generador/imagenes_repetidas.js');
+    const dir = path.join(DIR_PROPUESTAS, n.token);
+    for (const f of await fs.readdir(dir).catch(() => [])) {
+      if (!f.endsWith('.html')) continue;
+      const archivo = path.join(dir, f);
+      const html = await fs.readFile(archivo, 'utf8').catch(() => null);
+      if (!html || !html.includes('class="foto-pendiente"')) continue;
+      const nuevo = conCssRelleno(html);
+      if (nuevo === html) continue;
+      await fs.writeFile(archivo, nuevo, 'utf8');
+      L(`${folio} ${f}: hoja del relleno al día (proporción 4:3)`);
+    }
+  }
+  await pdb.q(`INSERT INTO prospeccion.config (clave, valor) VALUES ($1, $2) ON CONFLICT DO NOTHING`, [clave, new Date().toISOString()]);
+}
