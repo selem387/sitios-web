@@ -650,6 +650,9 @@ if (process.env.NODE_ENV !== 'test') setTimeout(() => import('./espiga_resenas.j
 if (process.env.NODE_ENV !== 'test') setTimeout(() => import('./sin_logo.js').then((m) => m.nombreMarcaUnaVez({ clave: 'crush_nombre_marca_23dic', folio: '74gn7a', marca: 'Crush', rehacerClave: 'rehacer_v5_74gn7a_23dic' })).catch((e) => console.error('[nombre-marca]', e.message)), 70000).unref?.();
 // La Espiga y Burger's 66 (23-dic-2026): el sello de Antojo partía o desbordaba el nombre; se rehace su AK con el sello arreglado.
 if (process.env.NODE_ENV !== 'test') setTimeout(() => import('./rehacer_aprobadas.js').then((m) => m.rehacerMontejoAJUnaVez({ clave: 'rehacer_ak_sello_62zsfr_23dic', folio: '62zsfr', letra: 'AK', mantener: true }).then(() => m.rehacerMontejoAJUnaVez({ clave: 'rehacer_ak_sello_6yg3pc_23dic', folio: '6yg3pc', letra: 'AK', mantener: true })).then(() => m.rehacerMontejoAJUnaVez({ clave: 'rehacer_ak_hashtag_pkmbak_23dic', folio: 'pkmbak', letra: 'AK', mantener: true }))).catch((e) => console.error('[sello]', e.message)), 95000).unref?.();
+// La Coronela (23-dic-2026, "Sí, por favor" a su logo verdadero o el nombre en letras): el "logo" era un recorte de una foto
+// con una persona delante del letrero; queda el nombre en letras en sus propuestas a la vista.
+if (process.env.NODE_ENV !== 'test') setTimeout(() => import('./sin_logo.js').then((m) => m.sinLogoUnaVez({ clave: 'coronela_sin_logo_23dic', folio: 'pkmbak', rehacerClave: 'rehacer_v2_pkmbak_23dic', soloVisibles: true })).catch((e) => console.error('[sin-logo]', e.message)), 100000).unref?.();
 // Revisión por operadora (11-dic-2026): manda el correo del siguiente prospecto (o el primero).
   app.post('/prospectos/v1/operadora/siguiente', async (c) => {
     if (!llave(c)) return c.json({ error: 'no' }, 401);

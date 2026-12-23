@@ -12,7 +12,8 @@ const texto = (a) => [a.analisis?.descripcion, a.descripcion_ia, a.nota].filter(
 
 /** → { logos: [fotos con un logo dentro], archivos: [archivos que son logo], fotos: [ids de fotos cuyo texto cumple `fotoFuera`] } */
 export function elegir(assets = [], fotoFuera = null) {
-  const vivos = assets.filter((a) => a.usar !== false);
+  // El logo que puso la operadora nunca se toca.
+  const vivos = assets.filter((a) => a.usar !== false && a.origen !== 'operadora');
   return {
     // Logo dentro de una foto: la foto se queda, sin el recorte. Archivo que ES un logo: se deja de usar.
     logos: vivos.filter((a) => a.analisis?.logo && !esLogo(a)).map((a) => a.id),
@@ -21,7 +22,7 @@ export function elegir(assets = [], fotoFuera = null) {
   };
 }
 
-export async function sinLogoUnaVez({ clave, folio, fotoFuera = null, rehacerClave }) {
+export async function sinLogoUnaVez({ clave, folio, fotoFuera = null, rehacerClave, soloVisibles = false }) {
   if (!pdb.activo()) return;
   const hecho = (await pdb.q(`SELECT 1 FROM prospeccion.config WHERE clave = $1`, [clave])).rows.length > 0;
   const L = (t) => console.log(`[sin-logo] ${folio} ${t}`);
@@ -29,7 +30,8 @@ export async function sinLogoUnaVez({ clave, folio, fotoFuera = null, rehacerCla
   if (!n?.entrevista_id) { L('sin entrevista'); return; }
   // Si un despliegue cortó el trabajo, los cambios ya están: solo siguen las letras que faltan (cada una tiene su clave).
   if (!hecho) await quitar(n, { clave, fotoFuera, L });
-  const letras = [...new Set((n.opciones || []).map((o) => o.letra).filter(Boolean))];
+  const { visibles } = soloVisibles ? await import('./rutas.js') : {};
+  const letras = [...new Set((soloVisibles ? visibles(n) : (n.opciones || [])).map((o) => o.letra).filter(Boolean))];
   const m = await import('./rehacer_aprobadas.js');
   for (const letra of letras) await m.rehacerMontejoAJUnaVez({ clave: `${rehacerClave}_${letra.toLowerCase()}`, folio, letra, mantener: true });
 }
