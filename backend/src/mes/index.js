@@ -21,12 +21,12 @@ export async function alAprobar(n) {
     if (n.prueba) { await (await import('./prueba.js')).ponerMes(n); return null; } const f = await encargar(n.id); console.log(`[mes] ${n.folio} encargado para ${f.mes} (${f.estado})`); return f; } catch (e) { console.error('[mes] encargar', n?.folio, e.message); return null; }
 }
 
-/** El que sigue: los que se quedaron a medias primero, luego en orden de llegada. */
+/** El que sigue: el primero de la lista si le falta algún video, luego los que se quedaron a medias y luego en orden de llegada. */
 export async function siguiente({ enEspera = EN_ESPERA } = {}) {
   await migrar();
   return (await pdb.q(`SELECT m.* FROM prospeccion.meses m JOIN prospeccion.negocios n ON n.id = m.negocio_id
     WHERE NOT n.baja AND n.folio <> ALL($2) AND m.intentos < $1 AND NOT coalesce((to_jsonb(n)->>'prueba')::boolean, false) AND (m.estado IN ('pendiente','guiones') OR (m.estado='videos' AND (coalesce(m.error,'') !~ '^(publicador|fetch failed|falta PUBLICADOR)' OR m.latido < now() - interval '10 minutes')) OR (m.estado='error' AND m.latido < now() - interval '10 minutes'))
-    ORDER BY (m.estado='error'), (m.estado IN ('guiones','videos') AND m.error IS NULL) DESC, m.id LIMIT 1`, [TOPE_INTENTOS, [...enEspera, ...await sinEscribir()]])).rows[0] || null;
+    ORDER BY (m.estado='error'), (n.folio = $3 AND m.estado='videos') DESC, (m.estado IN ('guiones','videos') AND m.error IS NULL) DESC, m.id LIMIT 1`, [TOPE_INTENTOS, [...enEspera, ...await sinEscribir()], PRIMEROS[0]])).rows[0] || null;
 }
 
 let corriendo = false;
