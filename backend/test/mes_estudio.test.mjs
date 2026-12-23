@@ -37,6 +37,8 @@ test('anuncios: los que más duran, del giro y de la ciudad', () => {
   assert.deepEqual(r.map((x) => [x.url.split('=')[1], x.metricas.dias_activo]), [['3', 40], ['2', 100], ['1', 30]]);
   assert.ok(r.every((x) => ligaBuena('meta_ads', x.url)));
   assert.equal(anunciosDe([ad('8', 50, { snapshot: { body: { text: 'Café en Mérida, Venezuela, con envío' } } })], { giro: cafe, ahora: AHORA }).length, 0, 'la otra Mérida no');
+  const ajenos = ['Masaje y café para dos personas en Mérida', 'Locales comerciales para tu cafetería al norte de Mérida', 'Terrenos con casa club, gimnasio y cafetería en Mérida', 'Mobiliario para la terraza de tu cafetería en Mérida', 'Panadería por mayoreo para tu cafetería en Mérida'];
+  assert.equal(anunciosDe(ajenos.map((t, i) => ad(`9${i}`, 90, { snapshot: { body: { text: t } } })), { giro: cafe, ahora: AHORA }).length, 0, 'nombrar una cafetería no es ser una');
 });
 const tt = (id, dias, digg, x = {}) => ({ aweme_info: { aweme_id: id, create_time: hace(dias), desc: 'así se hace el latte en la cafeteria', author: { unique_id: `u${id}` }, statistics: { digg_count: digg, comment_count: 1, share_count: 1, play_count: 1 }, ...x } });
 test('virales: de esta semana, del giro, uno por cuenta y de las dos redes', () => {

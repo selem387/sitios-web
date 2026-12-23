@@ -50,7 +50,10 @@ export function cuando(medidas, { minimo = 6 } = {}) {
 
 /* ---------------- Anuncios: días activos por versiones ---------------- */
 export const ANUNCIOS = { dias: 21, porPagina: 2, tope: 10 };
-const ZONA = { merida: /\b(merida|yucatan|yucatec\w*|paseo de montejo)\b|\b999 \d{3}/, fuera: /\b(venezuela|espana|extremadura|badajoz|bolivares)\b/ };
+const ZONA = { merida: /merida|yucatan|yucatec|\bpaseo de montejo\b|\b999 \d{3}/, fuera: /\b(venezuela|espana|extremadura|badajoz|bolivares)\b/ };
+/** Anuncios que nombran el giro sin ser de un negocio del giro. Salieron en la búsqueda real de "cafetería mérida" (23-dic-2026): un spa que
+ *  regala café, una panadería que vende por mayoreo, locales en renta "para tu cafetería", terrenos y muebles. */
+const NO_ES = /\b(spa|masajes?|mayoreo|mayorista|proveedor\w*|terrenos?|locales comerciales|espacios comerciales|departamentos?|mobiliario|en renta|renta|franquicias?|vacantes?|contratando|solicitamos|cotiza\w*)\b/;
 export const zonaDe = (ciudad) => ZONA[norm(ciudad)] || new RegExp(`\\b${norm(ciudad).replace(/ /g, '\\s+')}\\b`);
 /**
  * Anuncios activos del mismo giro y de la ciudad (respuesta de /v1/facebook/adLibrary/search/ads). Días activos por versiones: dice que
@@ -65,7 +68,7 @@ export function anunciosDe(resultados, { giro, ciudad = 'Mérida', ahora = new D
     vistos.add(id);
     const t = texto([s.title, s.body?.text || s.cards?.[0]?.body, s.cards?.[0]?.title, s.caption].filter((x) => x && !/\{\{/.test(x)).join('. ')), todo = norm(`${a.page_name} ${t}`);
     const dias = Math.floor((ahora - ini) / DIA), versiones = Math.max(1, num(a.collation_count));
-    if (dias < r.dias || t.length < 15 || !zona.test(todo) || ZONA.fuera.test(todo) || !giro.es.test(todo)) continue;
+    if (dias < r.dias || t.length < 15 || !zona.test(todo) || ZONA.fuera.test(todo) || NO_ES.test(todo) || !giro.es.test(todo)) continue;
     out.push({ tipo: 'anuncio', red: 'meta_ads', autor: String(a.page_name || '').trim(), url: `https://www.facebook.com/ads/library/?id=${id}`, fecha: ini.toISOString().slice(0, 10), texto: t, puntaje: dias * versiones,
       metricas: { dias_activo: dias, versiones, formato: s.videos?.length ? 'video' : s.cards?.length > 1 ? 'carrusel' : 'foto', boton: s.cta_text || null } });
   }
