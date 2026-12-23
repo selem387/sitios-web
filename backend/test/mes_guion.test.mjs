@@ -49,10 +49,11 @@ test('lo que no pasa se vuelve a pedir y solo se quedan las buenas', async () =>
   assert.match(pedidos[1], /tema 1/, 'le dice cuáles ya están');
 });
 
-test('30 publicaciones: usa los 23 formatos en uso antes de repetir y nunca dos seguidas iguales', () => {
+test('30 publicaciones: usa los 21 formatos en uso antes de repetir y nunca dos seguidas iguales', () => {
   const treinta = Array.from({ length: 30 }, () => ({ escenas: [{}, {}, {}, {}] }));
   const f = repartir(treinta, { fotos: 12, desde: 5 });
-  assert.equal(new Set(f.slice(0, 23)).size, 23);
+  assert.equal(new Set(f.slice(0, 21)).size, 21);
+  assert.ok(!f.includes('recap') && !f.includes('vidrio'), 'los montajes sin texto están retirados');
   for (let i = 1; i < 30; i++) assert.notEqual(f[i], f[i - 1]);
   const pocas = repartir(treinta.map(() => ({ escenas: [{}, {}] })), { fotos: 4 });
   assert.ok(pocas.every((c) => porClave.get(c).min <= 2), 'con pocas fotos no escoge montajes que piden más');
@@ -202,4 +203,15 @@ test('una escena no puede ser la descripción de su foto ni repetir la voz de ot
   const mm = { ...m, fotos: m.fotos.map((f, i) => (i ? f : { ...f, nombre: 'bowl', que: 'Lechuga, frijoles negros, trozos fritos, salsa verde y totopos dorados.' })) }, q = p(), con = (voz) => ({ ...q, escenas: [{ ...q.escenas[0], foto: mm.fotos[0].id, voz }, ...q.escenas.slice(1)] });
   assert.match(revisar(con('Frijoles negros, trozos fritos, salsa verde y totopos.'), mm).join(), /solo describe la foto/); assert.doesNotMatch(revisar(con('¿Y si hoy la ensalada es la que se antoja?'), mm).join(), /describe la foto/);
   assert.match(revisar(con('¿Y si hoy la ensalada es la que se antoja?'), mm, { previas: Array(2).fill(con('Hoy la ensalada sí se antoja, ¿y si pides?')) }).join(), /repite la de otras/);
+});
+
+test('un video hecho con un formato retirado se hace otra vez con otro, sin tocar los demás ni los que pidió el equipo', async () => {
+  const { cambiarGuiones } = await import('../src/mes/generar.js');
+  const g = (n) => ({ tema: `t${n}`, texto: `x${n}`, escenas: [1, 2, 3].map((i) => ({ foto: String(i), pantalla: `P${i}`, voz: `v${i}` })), cta: { titulo: 'T', voz: 'V', accion: 'A' } });
+  const aMano = [1, 2, 3, 4].map(g), pubs = aMano.map((x, i) => ({ ...structuredClone(x), n: i + 1, dia: i + 1, estado: 'lista', video: `v${i}`, formato: ['cine', 'recap', 'vidrio', 'vidrio'][i], ...(i === 3 ? { rehecha: true } : {}) }));
+  assert.deepEqual(cambiarGuiones(pubs, aMano, { fotos: Array.from({ length: 9 }, (_, i) => ({ id: String(i + 1) })) }), [2, 3]);
+  assert.deepEqual(pubs.map((x) => x.estado), ['lista', 'pendiente', 'pendiente', 'lista']);
+  assert.deepEqual(pubs.map((x) => x.dia), [1, 2, 3, 4]);
+  for (const x of pubs.slice(1, 3)) { assert.ok(!x.video); assert.ok(!porClave.get(x.formato).retirado); assert.equal(x.version, 1); }
+  assert.equal(pubs[1].texto, 'x2');
 });

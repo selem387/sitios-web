@@ -11,7 +11,8 @@ export const FORMATOS = [
   E('album', 'Álbum de fotos', 'album', 'par_firma', 'vol-9', 'calida', 'normal', 3),
   E('cine', 'Cinematográfico', 'cine', 'bebas', 'vol-10', 'elegante', 'pausado'),
   E('dinamico', 'Dinámico tipo Reels', 'dinamico', 'montserrat', 'vol-12', 'emocionante', 'agil', 3),
-  { clave: 'recap', nombre: 'Recap de fotos', tipo: 'plantilla', min: 6, max: 12 },
+  // Retirados el 23-dic los dos montajes: las fotos salen sin una sola palabra y el cierre, casi medio video, deja un hueco donde va el título.
+  { clave: 'recap', nombre: 'Recap de fotos', tipo: 'plantilla', min: 6, max: 12, retirado: true },
   M('motion_elegante', 'Foto y panel, letra elegante', 'elegante', '9:16', 'linea', 'lento', 'baja', 'elegante'),
   E('mosaico', 'Mosaico', 'mosaico', 'poppins', 'vol-9', 'divertida', 'agil', 4),
   E('enfoque', 'Del desenfoque al enfoque', 'enfoque', 'dmserif', 'vol-10', 'calida', 'normal'),
@@ -19,7 +20,7 @@ export const FORMATOS = [
   M('motion_moderna', 'Foto y cinta, letra moderna', 'moderna', '4:5', 'golpe', 'rapido', 'alta', 'emocionante'),
   E('marco', 'Marco con sus colores', 'marco', 'par_impacto', 'vol-11', 'entusiasta', 'normal'),
   E('profundidad', 'Efecto 3D', 'profundidad', 'par_editorial', 'vol-1', 'calida', 'normal'),
-  { clave: 'vidrio', nombre: 'Vidrio roto', tipo: 'plantilla', min: 6, max: 12 },
+  { clave: 'vidrio', nombre: 'Vidrio roto', tipo: 'plantilla', min: 6, max: 12, retirado: true },
   E('mesa', 'Mesa de recuerdos', 'mesa', 'lobster', 'vol-9', 'calida', 'normal', 3),
   E('dividida', 'Pantalla dividida', 'dividida', 'bangers', 'vol-12', 'divertida', 'normal', 4),
   E('recuerdo', 'Recuerdo de película', 'recuerdo', 'lobster', 'vol-9', 'calida', 'pausado'),
