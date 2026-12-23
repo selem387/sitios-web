@@ -180,13 +180,14 @@ test('mensaje entrante de YCloud (directo o reenviado por n8n) y plantilla con s
   assert.deepEqual(c.template.components[0].parameters.map((x) => x.text), ['La Trankera', 'Jessica', 'https://timewins.site/p/ab12cd']);
 });
 
-test('correo de revisión: explica puntaje 1–10, los 3 mejores con "Ver 3 diseños más" y la nota del reenvío', async () => {
+test('correo de revisión: explica puntaje 1–10, las 4 mejores con "Ver más" y la nota del reenvío', async () => {
   const O = await import('../src/prospectos/operadora.js');
   const n = { folio: 'wykczb', nombre: 'Café La Habana', opciones: [{}, {}, {}, {}] };
   const { html } = O.correoRevision(n, { operadora: 'Jessica', liga: 'https://websites.timewins.ai/chat?c=x', nota: O.REENVIO_CORREO_FLUJO.nota });
   assert.ok(html.includes('del 1 al 10'));
-  assert.ok(html.includes('3 mejor calificadas'));
-  assert.ok(html.includes('Ver 3 diseños más'));
+  assert.ok(html.includes('El negocio verá primero las <b>4 mejor calificadas</b> y un botón <b>"Ver más"</b> para las demás.'));
+  assert.ok(O.mensajeRevision(n, n.opciones, 'timewins.site').includes('El negocio verá primero las 4 mejor calificadas y un botón *Ver más* para las demás.'));
+  assert.doesNotMatch(html + O.mensajeRevision(n, n.opciones, 'timewins.site'), /3 diseños|3 más|3 mejor/);
   assert.ok(html.includes('Te lo mando otra vez'));
   assert.ok(!O.correoRevision(n, { operadora: 'Jessica', liga: 'x' }).html.includes('Te lo mando otra vez'));
   assert.equal(O.REENVIO_CORREO_FLUJO.folio, 'wykczb');
