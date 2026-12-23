@@ -11,7 +11,7 @@ import { config } from '../config.js';
 import * as pdb from '../prospectos/db.js';
 import { materialDe } from './material.js';
 import { escribir, ordenar, catalogar, revisar, textoMaterial } from './guion.js';
-import { armarPieza, repartir, vozDe, porClave } from './plantillas.js';
+import { armarPieza, repartir, vozDe, porClave, pegarSignos } from './plantillas.js';
 
 const correr = promisify(execFile);
 export const EXTERNO = 'intiviso-prospectos';
@@ -117,7 +117,21 @@ Un cuadro a media transición, una palabra a medio aparecer, los bordes propios 
     contenido: [...imgs, { type: 'text', text: `Negocio: ${m.nombre} (${m.giro}). Formato: ${porClave.get(p.formato)?.nombre}. Textos en pantalla: ${p.escenas.map((e) => e.pantalla).join(' | ')}. Voz: ${p.escenas.map((e) => e.voz).join(' ')} Cierre: ${p.cta.titulo}. ${p.cta.accion}` }],
     schema: { type: 'object', required: ['ok'], properties: { ok: { type: 'boolean' }, fallas: { type: 'array', items: { type: 'object', required: ['falla', 'tipo'], properties: { falla: { type: 'string' }, tipo: { type: 'string', enum: ['foto_no_corresponde', 'forma'], description: 'foto_no_corresponde: nombra algo que la foto claramente no es o no tiene; forma: letras, colores, recortes' } } } } } }, max_tokens: 700, timeoutMs: 90000,
   });
-  const l = (Array.isArray(r.data?.fallas) ? r.data.fallas : [r.data?.fallas].filter(Boolean)).slice(0, 4);
+  let l = (Array.isArray(r.data?.fallas) ? r.data.fallas : [r.data?.fallas].filter(Boolean)).slice(0, 4);
+  if (r.data?.ok !== false) return { ok: true, motivos: [], falso: false };
+  // El revisor a veces ve letras cortadas que están completas (23-dic-2026, "Directo sobre la cebolla"): cada falla se mira otra vez
+  // y solo cuenta si se confirma. Hacer el video de nuevo tarda minutos; volver a mirar, segundos.
+  if (l.length) {
+    const c = await pedir({ system: `Otro revisor marcó fallas en un video y suele equivocarse. Mira los cuadros con calma, una falla a la vez.
+- lee: lo que de verdad se lee en ese lugar del cuadro, letra por letra.
+- cierta: true solo si la falla se ve sin ninguna duda. Si las letras están completas, aunque queden cerca de una orilla, sobre una franja o sobre la foto, es false. Los subtítulos que salen de dos o tres palabras no son falla.
+- Que el texto nombre algo que la foto no muestra es cierta solo si ese cuadro muestra claramente otra cosa.`,
+      contenido: [...imgs, { type: 'text', text: `Fallas marcadas:\n${l.map((x, i) => `${i + 1}. ${x?.falla || x}`).join('\n')}` }],
+      schema: { type: 'object', required: ['revision'], properties: { revision: { type: 'array', items: { type: 'object', required: ['numero', 'lee', 'cierta'], properties: { numero: { type: 'number' }, lee: { type: 'string' }, cierta: { type: 'boolean' } } } } } }, max_tokens: 900, timeoutMs: 90000 }).catch(() => null);
+    const v = Array.isArray(c?.data?.revision) ? c.data.revision : null;
+    if (v) l = l.filter((_, i) => v.find((y) => Number(y.numero) === i + 1)?.cierta !== false);
+    if (!l.length) return { ok: true, motivos: [], falso: false };
+  }
   return { ok: r.data?.ok !== false, motivos: l.map((x) => String(x?.falla || x)), falso: r.data?.ok === false && l.some((x) => x?.tipo === 'foto_no_corresponde') };
 }
 
@@ -182,7 +196,7 @@ export async function hacerUna(n, mes, p, m, { colores, deps = {} } = {}) {
     // Al último intento se queda con lo que salió si el archivo está bien, y queda anotado para que lo vea la operadora. Si lo que
     // dice no es lo que se ve en la foto, no: es preferible una publicación menos que una falsa.
     if (!t.ok || (!v.ok && (p.intentos < INTENTOS || v.falso))) throw new Error(motivos.join('; ') || 'no pasó la revisión');
-    Object.assign(p, { video: r.url, imagen: await D.guardarImagen(t.cuadros[cuadroDe(p)] || t.cuadros[0]), duracion: Math.round(t.duracion * 10) / 10, estado: 'lista', aviso: v.ok ? v.aviso || null : motivos.join('; '), motivo: null });
+    Object.assign(p, { video: r.url, imagen: await D.guardarImagen(t.cuadros[cuadroDe(p)] || t.cuadros[0]), duracion: Math.round(t.duracion * 10) / 10, pegado: true, estado: 'lista', aviso: v.ok ? v.aviso || null : motivos.join('; '), motivo: null });
     delete p.anterior; delete p.ultimo;
   } catch (e) {
     p.motivo = String(e.message).slice(0, 300);
@@ -313,6 +327,8 @@ export async function preparar(id, { log = (t) => console.log(`[mes] ${t}`), dep
       if (mal.length) Object.assign(p, { estado: 'pendiente', intentos: 0, motivo: mal.join('; '), version: (p.version || 0) + 1 });
       L(`${p.n} oída: ${p.estado}${mal.length ? ` (${mal.join('; ')})` : ''} | voz: ${p.oido || '(sin oír)'} | ${p.video}`);
     }
+    // Los animados con un signo pegado a la palabra resaltada salían "entras ?": se hacen otra vez.
+    for (const p of f.publicaciones.filter((x) => x.estado === 'lista' && !x.pegado && /^motion/.test(x.formato) && x.escenas?.some((e) => pegarSignos(e.pantalla) !== e.pantalla))) Object.assign(p, { estado: 'pendiente', intentos: 0, version: (p.version || 0) + 1 });
     // 2) Videos, de a tres
     f.estado = 'videos'; if (/^(publicador|fetch failed|falta PUBLICADOR)/.test(f.error || '')) f.error = null; await guardar(f);
     const colores = await (deps.colores || coloresDelNegocio)(m, e);

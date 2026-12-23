@@ -62,6 +62,8 @@ export function coloresVideo(colores) {
   return { fondo, acento, segundo: vivos.find((x) => x !== acento && contraste(x, acento) > 1.4) || '#fff4e0', texto: '#ffffff' };
 }
 
+/** El signo pegado a la palabra resaltada va dentro del resaltado; si no, el video lo separa ("entras ?"). */
+export const pegarSignos = (t) => String(t || '').replace(/\*([^*]+)\*([^\s*]+)/g, '*$1$2*').replace(/(^|\s)([^\s*]+)\*([^*]+)\*/g, '$1*$2$3*');
 const sinMarcas = (t) => String(t || '').replace(/\*/g, '');
 /** Guion + formato → lo que se le pide al publicador ({ tipo, cuerpo }). `m`: material; fotos: Map id → {url, que}. */
 export function armarPieza(p, clave, m, { colores, voz } = {}) {
@@ -71,7 +73,7 @@ export function armarPieza(p, clave, m, { colores, voz } = {}) {
   if (f.tipo === 'motion') return { tipo: 'motion', cuerpo: {
     formato: f.formato, voz: { voz_id: voz, tono: f.tono }, estilo: { letra: f.letra, entrada: f.entrada, ritmo: f.ritmo, musica: { energia: f.energia } },
     marca: { nombre: m.nombre, sitio: contacto, colores: [c.fondo, c.acento, c.texto, c.segundo], ...(m.logo ? { logo_url: m.logo } : {}) },
-    escenas: [...p.escenas.map((e, i) => ({ tipo: i === 0 ? 'gancho' : 'texto', texto: e.pantalla, locucion: e.voz, foto: url(e.foto) })),
+    escenas: [...p.escenas.map((e, i) => ({ tipo: i === 0 ? 'gancho' : 'texto', texto: pegarSignos(e.pantalla), locucion: e.voz, foto: url(e.foto) })),
       { tipo: 'cta', titular: p.cta.titulo, texto: p.cta.accion, locucion: p.cta.voz }],
   } };
   if (f.tipo === 'plantilla') {

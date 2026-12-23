@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { revisar, escribir, ordenar, ANGULOS, textoMaterial } from '../src/mes/guion.js';
-import { FORMATOS, repartir, armarPieza, coloresVideo, contraste, porClave } from '../src/mes/plantillas.js';
+import { FORMATOS, repartir, pegarSignos, armarPieza, coloresVideo, contraste, porClave } from '../src/mes/plantillas.js';
 
 const m = { nombre: 'Burger Sol', giro: 'hamburguesas', ciudad: 'Mérida', bio: '', diferenciador: 'El pan hecho en casa', historia: '', calificacion: 4.6, total_resenas: 1230,
   productos: [{ nombre: 'Hamburguesa clásica' }, { nombre: 'Papas gajo' }], resenas: [{ texto: 'La carne está jugosa y el pan es una delicia', nombre: 'Laura' }], preguntas: [{ pregunta: '¿Tienen terraza?', respuesta: 'Sí, tenemos mesas al aire libre' }],
@@ -138,4 +138,7 @@ test('cada descripción de foto se comprueba antes de usarla: lo dudoso se quita
   assert.equal(pasos.length, 2); assert.match(pasos[1], /huevo, burrata o queso/);
   assert.deepEqual(f.map((x) => x.que), ['pizza con jamón y hojas verdes', 'pizza con jamón y huevo poché', '']);
   assert.ok(!textoMaterial({ ...m, fotos: [f[0], f[2]] }).includes('huevo'));
+});
+test('los signos van pegados a la palabra resaltada', () => {
+  assert.deepEqual(['¿Le *entras*?', '¿*Sushi con carne*?', 'Mira cómo *cae*', '"*Muy fresco*"', 'Uno: *la viste*'].map(pegarSignos), ['¿Le *entras?*', '*¿Sushi con carne?*', 'Mira cómo *cae*', '*"Muy fresco"*', 'Uno: *la viste*']);
 });
