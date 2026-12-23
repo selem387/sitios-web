@@ -17,6 +17,8 @@ import { ponerOfertas, escribirOferta, escribirOfertas, una as laOferta } from '
 import { alcanza, TOPE_MES, vigente } from './ofertas.js';
 import { fechaDe, fechaLocal } from './fechas.js';
 import { letrasDe, medir, nuevoGasto, textoGasto } from './gasto.js';
+import { poner as ponerResenas } from './resenas.js';
+import { encendido } from '../prospectos/automaticos.js';
 
 const correr = promisify(execFile);
 export const EXTERNO = 'intiviso-prospectos';
@@ -262,7 +264,7 @@ export function tomarDe(cola, soloAnimados) {
 /** Los pasos del mes, anotando lo que gasta cada uno. Lo que ya venga en deps (las pruebas) se respeta. */
 export function conMedidor(deps, g) {
   const pedir = medir(g), hacer = deps.pieza || pieza, oye = deps.oir || oir;
-  return { catalogar: (m) => catalogar(m, { pedir }), escribir: (m, o) => escribir(m, { ...o, pedir }), mirar: (p, c, m) => mirar(p, c, m, { pedir }), acomodar: (ps, m, o) => acomodarPantallas(ps, m, { ...o, pedir }), ...deps,
+  return { catalogar: (m) => catalogar(m, { pedir }), escribir: (m, o) => escribir(m, { ...o, pedir }), mirar: (p, c, m) => mirar(p, c, m, { pedir }), acomodar: (ps, m, o) => acomodarPantallas(ps, m, { ...o, pedir }), resenas: (m, n, o) => ponerResenas(m, n, { ...o, pedir }), ...deps,
     pieza: async (n, ref, p) => { const r = await hacer(n, ref, p); g.piezas += 1; g.letras += letrasDe(p); return r; },
     oir: async (u) => { const t = await oye(u); if (t) g.minutos_oidos += 0.26; return t; } };
 }
@@ -394,6 +396,8 @@ export async function preparar(id, { log = (t) => console.log(`[mes] ${t}`), dep
     // El negocio de prueba es una copia sin fotos propias: su material es el del original (con esto "Modificar video" también se puede probar).
     const de = n.prueba ? await pdb.porFolio((await import('./prueba.js')).ORIGEN) || n : n, m = await (deps.materialDe || materialDe)(de);
     if (de !== n && !f.fotos?.length) f.fotos = (await pdb.q('SELECT fotos FROM prospeccion.meses WHERE negocio_id=$1 AND jsonb_array_length(fotos) > 0 ORDER BY mes DESC LIMIT 1', [de.id])).rows[0]?.fotos || null;
+    // Unas 100 reseñas de Google en vez de 3. Cada lectura se paga: solo con su interruptor encendido y para un mes que todavía no tiene guiones.
+    if (!n.prueba) await deps.resenas(m, n, { L, leer: !f.publicaciones.length && !f.listo_en && !(await (deps.escritos || escritosDe)(n.folio, f.mes)).length && await encendido('resenas_100') });
     const ofertas = await (deps.ofertas || ponerOfertas)(m, n, { inicio: f.inicio }), escribe = deps.escribir || escribir;
     m.ciudad = m.direccion?.ciudad || ''; m.contacto = m.redes.instagram ? `@${String(m.redes.instagram).replace(/^@/, '')}` : m.whatsapp ? String(m.whatsapp).replace(/^(\d{3})(\d{3})(\d{4})$/, '$1 $2 $3') : '';
     if (f.fotos && f.flotante && !n.prueba) { const k = ponerAlDia(f, m); if (k) { await pdb.q('UPDATE prospeccion.meses SET fotos=$2 WHERE id=$1', [f.id, JSON.stringify(f.fotos)]); await guardar(f); L(`cambiaron sus fotos o su logo: ${k} se hacen otra vez`); } }
