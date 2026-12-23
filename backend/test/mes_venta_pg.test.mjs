@@ -105,6 +105,7 @@ test('Venta de planes', { skip: !PG && 'sin PRUEBAS_PG_URL' }, async (t) => {
     assert.equal(n.pago_estado, 'pagado'); assert.equal(n.plan_clave, 'trimestre'); assert.equal(n.publicar_estado, 'prueba', 'no compra dominio ni publica');
     assert.ok(new Date(n.plan_hasta) > new Date(Date.now() + 115 * 864e5), `mes de regalo + 3 meses: ${n.plan_hasta}`);
     const h = await (await app.request(`/calendario/${token}/listo`)).text();
+    assert.match(h, /hasta el 30 de abril de 2027/, 'el último día, no el siguiente');
     assert.match(h, /Tu plan quedó activo/); assert.match(h, /Conecta tu Facebook y tu Instagram/); assert.match(h, /0 de 30 aprobadas/);
     assert.equal((await items()).find((i) => i.f === folio).e, 'clientes');
   });

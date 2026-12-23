@@ -94,7 +94,7 @@ dialog{border:0;padding:0;margin:0;color:var(--tinta);background:#fff;max-width:
 .tope strong{font:600 20px/1.2 "Bricolage Grotesque",sans-serif}.tope strong::first-letter{text-transform:uppercase}
 .redondo{width:46px;height:46px;border-radius:50%;display:grid;place-items:center;flex:none}.redondo svg{width:22px;height:22px;fill:none;stroke:currentColor;stroke-width:2.6;stroke-linecap:round;stroke-linejoin:round}
 .cuerpo{overflow:auto;overscroll-behavior:contain;padding-bottom:calc(20px + env(safe-area-inset-bottom))}
-.medio{position:relative;background:#14150f;display:grid;place-items:center;height:min(64dvh,125vw);touch-action:pan-y}
+.medio{position:relative;background:#14150f;display:grid;grid-template:minmax(0,1fr)/minmax(0,1fr);place-items:center;overflow:hidden;height:min(64dvh,125vw);touch-action:pan-y}
 .medio img,.medio video{width:100%;height:100%;object-fit:contain;display:block}
 .medio .redondo{position:absolute;top:50%;margin-top:-23px;background:#fff;box-shadow:0 1px 6px #0005}.ant{left:10px}.sig{right:10px}.redondo:disabled{visibility:hidden}
 .texto{padding:18px 16px 0;max-width:62ch}.texto p{margin:0;white-space:pre-line;overflow-wrap:anywhere}.en{color:var(--gris);font-size:16px;margin-bottom:8px!important}
@@ -129,7 +129,7 @@ let k=0,ofrecido=false,guardia=false;
 const avisa=(ev)=>D.equipo?Promise.resolve({ok:true}):fetch('/calendario/'+D.token+'/evento',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify(ev),keepalive:true}).then(r=>r.ok?r.json():Promise.reject(r.status));
 const anota=(ev)=>{avisa(ev).catch(()=>{})};
 anota({tipo:'abierto'});
-const lista=(r)=>{const n=r.map(x=>NOMBRE[x]||x);return n.length>1?n.slice(0,-1).join(', ')+' y '+n.at(-1):n[0]};
+const lista=(r)=>{const n=r.map(x=>NOMBRE[x]||x);return n.length>1?n.slice(0,-1).join(', ')+(/^i/i.test(n.at(-1))?' e ':' y ')+n.at(-1):n[0]};
 function pinta(i){k=i;const p=D.pubs[i],z=$('#pieza');
   $('#fecha').textContent=p.fecha;$('.en').textContent='Se publica en '+lista(p.redes);$('#copy').textContent=p.texto;z.textContent='';
   const e=document.createElement(p.video?'video':'img');

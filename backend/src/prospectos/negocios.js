@@ -69,7 +69,7 @@ export function etapaDe(f, nv, { ahora = new Date() } = {}) {
     const s = f.suscripcion_estado;
     const mal = f.pausada ? 'su página está en pausa' : s === 'pago_fallido' ? 'falló el cobro de este mes' : s === 'cancelara' ? 'canceló y termina este mes' : f.pago_estado === 'baja' || s === 'baja' ? `dejó de pagar${f.pausa_en ? `, su página se pausa el ${dia(f.pausa_en)}` : ''}` : null;
     const gratis = f.mes_gratis_hasta && new Date(f.mes_gratis_hasta) > ahora ? Math.ceil((new Date(f.mes_gratis_hasta) - ahora) / DIA) : 0;
-    return { e: 'clientes', desde: null, mal, estado: mal ? 'Suscripción con problema' : f.plan_hasta ? `Plan de ${f.plan_clave === 'anio' ? '1 año' : '3 meses'}, llega hasta el ${dia(f.plan_hasta)} de ${new Date(f.plan_hasta).getUTCFullYear()}` : gratis ? `Mes gratis, le quedan ${plural(gratis, 'día', 'días')}` : 'Suscripción activa' };
+    return { e: 'clientes', desde: null, mal, estado: mal ? 'Suscripción con problema' : f.plan_hasta ? `Plan de ${f.plan_clave === 'anio' ? '1 año' : '3 meses'}, llega hasta el ${dia(new Date(new Date(f.plan_hasta) - DIA))} de ${new Date(new Date(f.plan_hasta) - DIA).getUTCFullYear()}` : gratis ? `Mes gratis, le quedan ${plural(gratis, 'día', 'días')}` : 'Suscripción activa' };
   }
   const enviado = fecha(f.enviado_en);
   // Solo cuenta como interés lo que pasó después de escribirle: antes, quien tocó "Me gusta esta" fue alguien del equipo.

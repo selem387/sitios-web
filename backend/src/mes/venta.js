@@ -268,16 +268,19 @@ export async function pasadaMensajes({ ahora = new Date(), prendido = encendido,
 const fechaLarga = (d) => new Date(d).toLocaleDateString('es-MX', { timeZone: 'America/Merida', day: 'numeric', month: 'long', year: 'numeric' });
 const conectadas = (n) => (Array.isArray(n.redes_conectadas) ? n.redes_conectadas : []).filter((c) => c.estado === 'activa' && ['facebook', 'instagram'].includes(c.red));
 
+/** plan_hasta es el instante en que termina; lo que se le dice es el último día con publicación. */
+export const ultimoDia = (hasta) => new Date(new Date(hasta) - 864e5);
+
 /** Lo que ve en /listo: su plan y los pasos que siguen, cada uno con su avance. */
 export async function pasos(cal, x) {
   const { n } = x, plan = planDe(n.plan_clave), dec = Object.values(cal.decisiones || {}), total = cal.publicaciones.length;
   const ap = dec.filter((d) => d.estado === 'aprobada').length, salio = dec.filter((d) => d.publicada_en).length, faltan = total - dec.filter((d) => d.estado).length;
   const redes = conectadas(n), { DOMINIOS } = await import('../prospectos/correos.js');
-  const nombres = redes.map((c) => `${c.red === 'instagram' ? 'Instagram' : 'Facebook'} ${c.usuario || c.nombre || ''}`.trim()).join(' y ');
+  const nombres = redes.map((c) => `${c.red === 'instagram' ? 'Instagram' : 'Facebook'} ${c.usuario || c.nombre || ''}`.trim()).join(' y ').replace(' y Insta', ' e Insta');
   const falta = [!n.opcion_elegida && 'cuál de tus propuestas quieres', !n.dominio_elegido && 'cómo quieres que se llame tu dirección en internet'].filter(Boolean);
   return {
     pagado: x.pagado, prueba: x.prueba, simular: x.prueba && redes.length > 0 && ap > salio, titulo: 'Tu plan quedó activo',
-    detalle: n.plan_hasta ? `${plan?.nombre || 'Tu plan'}: tienes publicaciones todos los días hasta el ${fechaLarga(n.plan_hasta)}, con tu mes de regalo incluido.` : n.mes_gratis_hasta ? `Hoy no se te cobró nada. Tu primer cobro es el ${fechaLarga(n.mes_gratis_hasta)}.` : 'Tus publicaciones están pagadas.',
+    detalle: n.plan_hasta ? `${plan?.nombre || 'Tu plan'}: tienes publicaciones todos los días hasta el ${fechaLarga(ultimoDia(n.plan_hasta))}, con tu mes de regalo incluido.` : n.mes_gratis_hasta ? `Hoy no se te cobró nada. Tu primer cobro es el ${fechaLarga(n.mes_gratis_hasta)}.` : 'Tus publicaciones están pagadas.',
     pasos: [
       { titulo: redes.length ? 'Tus redes están conectadas' : 'Conecta tu Facebook y tu Instagram', hecho: redes.length > 0, detalle: redes.length ? nombres : 'Entras con tu Facebook, aceptas los permisos y eliges la página de tu negocio. No nos das tu contraseña.', liga: redes.length ? '' : `/calendario/${cal.token}/redes`, boton: 'Conectar mis redes' },
       { titulo: 'Aprueba tus publicaciones', hecho: faltan === 0, detalle: `${ap} de ${total} aprobadas${salio ? `, ${salio} ya ${salio === 1 ? 'salió' : 'salieron'}` : ''}. Solo sale lo que tú apruebas, una por día.`, liga: `/calendario/${cal.token}`, boton: faltan ? 'Ver y aprobar' : 'Ver mi calendario' },
