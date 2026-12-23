@@ -383,7 +383,7 @@ export async function preparar(id, { log = (t) => console.log(`[mes] ${t}`), dep
       await pdb.q('UPDATE prospeccion.meses SET guion_v=$2, publicaciones=$3 WHERE id=$1', [f.id, version, JSON.stringify(f.publicaciones)]);
     }
     if (f.publicaciones.length < total) {
-      f.estado = 'guiones'; await guardar(f);
+      f.estado = 'guiones'; f.error = null; await guardar(f);
       anotarMaterial(m, L);
       let r;
       if (aMano.length) {

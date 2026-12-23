@@ -37,7 +37,10 @@ test('Fila por revisar', { skip: !PG && 'sin PRUEBAS_PG_URL' }, async (t) => {
     const [m] = await mes('aaa111'), con = JSON.stringify([{ n: 1, estado: 'pendiente' }]); await q(`UPDATE prospeccion.meses SET estado='listo' WHERE id<>$1`, [m.id]);
     const cual = async (v, rev = null) => { await q('UPDATE prospeccion.meses SET publicaciones=$2, guion_v=$3, revisado_en=$4 WHERE id=$1', [m.id, con, v, rev]); return (await I.siguiente({ sinGuiones: true, enEspera: [] }))?.id; };
     assert.equal(await cual(G.versionDe([]) - 1), m.id); assert.equal(await cual(G.versionDe([])), undefined); assert.equal(await cual(1, new Date()), undefined);
-    await q(`UPDATE prospeccion.meses SET publicaciones='[]', guion_v=1, revisado_en=NULL, estado='pendiente'`);
+    // El aviso "el material dio para 29 de 30" de la vuelta anterior no lo deja fuera; un error de verdad sí (Crush, 23-dic-2026).
+    const conError = async (e) => { await q('UPDATE prospeccion.meses SET error=$2, revisado_en=NULL WHERE id=$1', [m.id, e]); return cual(1); };
+    assert.equal(await conError('el material dio para 29 de 30 publicaciones'), m.id); assert.equal(await conError('solo tiene 2 fotos que sirvan'), undefined);
+    await q(`UPDATE prospeccion.meses SET publicaciones='[]', guion_v=1, revisado_en=NULL, estado='pendiente', error=NULL`);
   });
   await t.test('los aprobados van antes que los que esperan; al aprobarlo pasa adelante con el mismo bloque', async () => {
     await G.encargarPrimero(await neg('ccc333'));
