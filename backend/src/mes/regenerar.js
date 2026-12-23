@@ -86,9 +86,9 @@ export async function rehacerMes(folio, { motivo = 'con las mejoras', escritos =
  * Lo que se manda hacer al subir. Una orden nueva es otro `paso`; la misma no corre dos veces. null = nada.
  * { paso, encender: ['ideas', …], folios: ['43khae'] | null (todos los que se pueda), cuantos: 1 (los primeros que se pueda de esa lista) }
  */
-// 23-dic-2026: primero uno, de punta a punta con la IA real, para medir su costo y leer sus 30 textos. Márago; si alguien ya lo tocó, el que sigue.
-// Las promociones confirmadas y las fechas de Mérida pasaron su ensayo con la IA real (4 de 4 cada una). Las fechas se escriben cuando el negocio acepta.
-export const PLAN = { paso: 'prueba-1', encender: ['ofertas', 'tono_propio', 'ideas', 'tendencias_mes', 'fechas_locales'], folios: ['43khae', 'g49mj2', '6yg3pc'], cuantos: 1 };
+// 23-dic-2026: la prueba con Márago salió bien y siguen todos los que se pueda, de a uno. Las promociones confirmadas y las fechas de
+// Mérida pasaron su ensayo con la IA real (4 de 4 cada una); las fechas se escriben cuando el negocio acepta.
+export const PLAN = { paso: 'todos-1', encender: ['fechas_locales'], folios: null };
 export async function correrPlan({ plan = PLAN, escritos = null, log = console.log } = {}) {
   if (!plan) return null;
   await migrarRegenerar();
