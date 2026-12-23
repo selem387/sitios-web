@@ -304,10 +304,11 @@ async function servirPropiedad(c, sv, slug, { previa }) {
     const base = S.rutaBase(sv, { previa });
     const url = `${S.urlPublica(sv, { previa })}propiedad/${p.slug}`;
     const html = await S.renderSitio(sv, { previa });
-    const wa = String(sv.contenido?.contacto?.whatsapp || e?.brief?.contacto?.whatsapp || '').replace(/\D/g, '');
+    // El número es el de Contacto en el panel de cada asesor; si no hay, la ficha sale sin botón.
+    const wa = P.numeroWhatsapp(sv.contenido?.contacto?.whatsapp || e?.brief?.contacto?.whatsapp);
     P.contarVista(p.id);
     const { conImagenesOptimizadas } = await import('../imagenes.js');
-    let ficha = P.paginaPropiedad(html, p, { base, url, negocio: e?.brief?.negocio?.nombre || '', wa: wa ? (wa.length === 10 ? `52${wa}` : wa) : null });
+    let ficha = P.paginaPropiedad(html, p, { base, url, negocio: e?.brief?.negocio?.nombre || '', wa });
     if (PP.plantillaDe(sv)) ficha = PP.anclasAPortada(ficha, base);
     return c.html(await conImagenesOptimizadas(ficha), 200, { 'cache-control': 'no-cache', ...(previa ? { 'x-robots-tag': 'noindex' } : {}) });
   } catch (x) {
