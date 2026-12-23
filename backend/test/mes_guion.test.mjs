@@ -88,3 +88,14 @@ test('la lista se lee aunque el modelo la mande como texto o envuelta', async ()
   for (const d of [{ fotos: l }, l, { fotos: JSON.stringify(l) }, { fotos: `Aquí va: ${JSON.stringify(l)}` }, { fotos: { fotos: l } }, { fotos: { a: l[0], b: l[1] } }, { fotos: JSON.stringify({ fotos: l }) }]) assert.deepEqual(listaDe(d, 'fotos'), l, JSON.stringify(d));
   for (const d of [null, {}, { fotos: 'nada' }, { fotos: 3 }, { fotos: null }]) assert.deepEqual(listaDe(d, 'fotos'), []);
 });
+
+test('los guiones largos se corrigen solos y "hoy" no estorba si sirve cualquier día', async () => {
+  const { sinGuion } = await import('../src/mes/guion.js');
+  assert.equal(sinGuion('Papas — crujientes'), 'Papas, crujientes'); assert.equal(sinGuion('Abrimos 13:00 – 22:00'), 'Abrimos 13:00-22:00');
+  assert.equal(sinGuion('Ven. — Te esperamos'), 'Ven. Te esperamos'); assert.equal(sinGuion('— Hola\nque tal —'), 'Hola\nque tal'); assert.ok(!/[—–]/.test(sinGuion('a—b–c')));
+});
+test('lo que caduca no pasa; "hoy" y "por la mañana" sueltos sí', () => {
+  const con = (t) => r({ texto: `${t} El pan hecho en casa se nota desde la primera mordida y va con cualquiera de nuestras hamburguesas. #BurgerSol` });
+  for (const t of ['¿Qué se te antoja hoy?', 'Un café por la mañana cae bien.', 'Cada mañana amasamos.']) assert.ok(!/fecha o temporada/.test(con(t)), t);
+  for (const t of ['Solo hoy.', 'Mañana abrimos.', 'Esta Navidad ven.', 'Hoy tenemos algo.', 'Ven este viernes.']) assert.match(con(t), /fecha o temporada/, t);
+});

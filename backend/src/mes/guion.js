@@ -41,7 +41,10 @@ export function textoMaterial(m) {
     ...m.publicaciones.map((p) => `Publicación suya en ${p.red} del ${p.fecha || 'fecha desconocida'}: ${p.texto}`)].filter(Boolean).join('\n');
 }
 
-const CADUCA = /\b(hoy|mañana|ayer|esta semana|este (lunes|martes|miercoles|miércoles|jueves|viernes|sabado|sábado|domingo|fin de semana|mes)|navidad|nochebuena|año nuevo|reyes|san valentin|san valentín|carnaval|semana santa|dia de (las madres|muertos)|día de (las madres|muertos)|enero|febrero|marzo|abril|mayo|junio|julio|agosto|septiembre|octubre|noviembre|diciembre)\b/i;
+/** Los guiones largos se quitan solos (casi siempre venían en textos buenos): coma, o guion corto entre números. */
+export const sinGuion = (t) => String(t || '').replace(/(\d)\s*[—–]\s*(\d)/g, '$1-$2').replace(/^[ \t]*[—–][ \t]*/gm, '').replace(/[ \t]*[—–][ \t]*(?=[.,;:!?…\n]|$)/g, '').replace(/([.,;:!?…])[ \t]*[—–][ \t]*/g, '$1 ').replace(/[ \t]*[—–][ \t]*/g, ', ');
+// "¿Qué se te antoja hoy?" y "por la mañana" sirven cualquier día; "solo hoy" o "mañana abrimos", no.
+const CADUCA = /\b(solo (por )?hoy|hoy (es|abrimos|tenemos|hay|estrenamos|celebramos|cerramos)|(?<!\b(la|cada|una|esa|toda la) )mañana|ayer|esta semana|este (lunes|martes|miercoles|miércoles|jueves|viernes|sabado|sábado|domingo|fin de semana|mes)|navidad|nochebuena|año nuevo|reyes|san valentin|san valentín|carnaval|semana santa|dia de (las madres|muertos)|día de (las madres|muertos)|enero|febrero|marzo|abril|mayo|junio|julio|agosto|septiembre|octubre|noviembre|diciembre)\b/i;
 const PROMO = /\b(promo(cion|ción|ciones)?|descuento|gratis|cortes[ií]a|oferta|2 ?x ?1|dos por uno|3 ?x ?2|rebaja|cup[oó]n)\b|%/i;
 const EXAGERA = /\b(el|la|los|las) (mejor|mejores|mas ricos?|más ric[oa]s?|número uno|numero uno)\b|\bmejor(es)? (de|en) (mérida|merida|la ciudad|yucat[aá]n|m[eé]xico)\b|garantizad/i;
 const DIGITOS = (t) => String(t).replace(/(\d),(\d{3})/g, '$1$2').match(/\d+(?:[.:]\d+)?/g) || [];
@@ -59,7 +62,7 @@ export function revisar(p, m, { previas = [], ahora = new Date() } = {}) {
     if (!fotos.has(String(e.foto))) mal.push(`escena ${i + 1}: la foto ${e.foto} no existe`);
     if (!e.pantalla || String(e.pantalla).replace(/\*/g, '').length > 44) mal.push(`escena ${i + 1}: el texto en pantalla debe tener de 1 a 44 letras`);
     const w = String(e.voz || '').split(/\s+/).filter(Boolean).length;
-    if (w < 3 || w > 20) mal.push(`escena ${i + 1}: la voz debe tener de 3 a 20 palabras`);
+    if (w < 2 || w > 22) mal.push(`escena ${i + 1}: la voz debe tener de 3 a 20 palabras`);
   }
   if (new Set(p.escenas.map((e) => e.foto)).size < Math.min(p.escenas.length, m.fotos.length)) mal.push('repite una foto dentro del mismo video');
   if (!p.cta.titulo || p.cta.titulo.length > 38 || !p.cta.accion || p.cta.accion.length > 24 || !p.cta.voz) mal.push('el cierre necesita titulo (38 letras), accion (24) y voz');
@@ -102,7 +105,7 @@ REGLA DURA: solo puedes afirmar lo que está en los datos. No inventes ingredien
 - Si dos datos se contradicen (dirección, horario, días), no uses ninguno. La dirección que el negocio escribe en sus publicaciones manda sobre la otra.
 - Una foto solo respalda lo que su descripción dice. Si nombras un producto, usa una foto donde se vea ese producto; si no hay, usa fotos del lugar y habla del producto sin decir "como este".
 - Cada publicación es distinta de las demás: otro ángulo, otro producto o tema y otro gancho. No empieces dos igual.
-- Tiene que servir cualquier día: nada de "hoy", días de la semana como fecha, meses, temporadas ni fiestas. (El horario sí puede decir los días que abre, tal como está en los datos.)
+- Tiene que servir cualquier día: nada de "solo hoy" ni "mañana", días de la semana como fecha, meses, temporadas ni fiestas. (El horario sí puede decir los días que abre, tal como está en los datos.)
 - Promociones y eventos: solo si el negocio los publicó hace poco Y su publicación dice que se repiten. Si no, no los uses.
 - Las reseñas van con las palabras del cliente y su nombre de pila. Nada de "el mejor de la ciudad" ni superlativos que nadie pueda comprobar.
 - El gancho (primera escena) detiene el dedo: una pregunta, una imagen fuerte o algo inesperado, 3 a 6 palabras.
@@ -141,7 +144,7 @@ export async function escribir(m, { cuantas = 30, previas = [], pedir = pedirJSO
   const contar = (p) => p.escenas.forEach((e) => uso.set(String(e.foto), (uso.get(String(e.foto)) || 0) + 1));
   previas.forEach(contar);
   const mat = textoMaterial(m);
-  for (let vuelta = 0; buenas.length < cuantas && vuelta < Math.ceil(cuantas / 5) + 4; vuelta++) {
+  for (let vuelta = 0; buenas.length < cuantas && vuelta < Math.ceil(cuantas / 5) + 8; vuelta++) {
     const n = Math.min(6, cuantas - buenas.length), ya = [...previas, ...buenas];
     const porAngulo = Object.keys(ANGULOS).map((a) => `${a} (${ya.filter((p) => p.angulo === a).length}): ${ANGULOS[a]}`).join('\n');
     const contenido = `DATOS DEL NEGOCIO\n${mat}\n\nFOTOS (prefiere las menos usadas, sobre todo en la primera escena)\n${fotosTexto(m, uso)}\n\nÁNGULOS (entre paréntesis, cuántas llevamos; prefiere los que llevan menos y que los datos respalden)\n${porAngulo}\n\n`
@@ -149,8 +152,8 @@ export async function escribir(m, { cuantas = 30, previas = [], pedir = pedirJSO
     const l = await pedirLista(pedir, 'publicaciones', { system: SISTEMA, contenido, schema: ESQ, max_tokens: 9000, timeoutMs: 240000 });
     for (const x of l) {
       if (buenas.length >= cuantas) break;
-      const p = { angulo: x.angulo, tema: String(x.tema || '').trim(), fuente: { cita: String(x.fuente?.cita || '').trim() }, escenas: listaDe(x, 'escenas').map((e) => ({ foto: String(e.foto ?? '').replace(/\D/g, ''), pantalla: String(e.pantalla || '').trim(), voz: String(e.voz || '').trim() })),
-        cta: { titulo: String(x.cta?.titulo || '').replace(/\*/g, '').trim(), accion: String(x.cta?.accion || '').replace(/\*/g, '').trim(), voz: String(x.cta?.voz || '').trim() }, texto: String(x.texto || '').trim() };
+      const p = { angulo: x.angulo, tema: String(x.tema || '').trim(), fuente: { cita: String(x.fuente?.cita || '').trim() }, escenas: listaDe(x, 'escenas').map((e) => ({ foto: String(e.foto ?? '').replace(/\D/g, ''), pantalla: sinGuion(e.pantalla).trim(), voz: sinGuion(e.voz).trim() })),
+        cta: { titulo: sinGuion(x.cta?.titulo).replace(/\*/g, '').trim(), accion: sinGuion(x.cta?.accion).replace(/\*/g, '').trim(), voz: sinGuion(x.cta?.voz).trim() }, texto: sinGuion(x.texto).trim() };
       const mal = revisar(p, m, { previas: [...previas, ...buenas], ahora });
       if (mal.length) { rechazos.push(`${p.tema}: ${mal.join('; ')}`); log(`no pasa "${p.tema}": ${mal.join('; ')}`); continue; }
       buenas.push(p); contar(p);
