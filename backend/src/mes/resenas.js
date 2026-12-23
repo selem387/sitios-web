@@ -156,6 +156,12 @@ export async function leer(n, { pedirA = api, cada = 10000, tope = 8 * 60000 } =
   }
 }
 
+/** Si hace falta leerlas: no hay lectura vigente ni falló hace poco. La base entrega las fechas como texto (db.js): se convierten antes de restar, o nunca estarían vigentes. */
+export function tocaLeer(f, ahora = new Date()) {
+  const hace = (x) => (x ? ahora - new Date(x) : Infinity);
+  return !(hace(f?.leido_en) < VIGENCIA_DIAS * DIA) && !(f?.error && hace(f.intentado_en) < REINTENTO_MS);
+}
+
 /**
  * Pone en el material lo que haya de sus reseñas. Con leer=true y sin una lectura vigente, primero las lee; si no se pudo, no lo
  * vuelve a intentar en 6 horas. Nunca lanza: sin reseñas nuevas el mes se escribe como siempre.
@@ -165,8 +171,7 @@ export async function poner(m, n, { leer: puede = false, pedir = pedirJSON, lect
     await migrar();
     const traer = async () => (await pdb.q('SELECT * FROM prospeccion.resenas_google WHERE negocio_id=$1', [n.id])).rows[0] || null;
     let f = await traer();
-    const vigente = f?.leido_en && ahora - f.leido_en < VIGENCIA_DIAS * DIA, espera = f?.intentado_en && f.error && ahora - f.intentado_en < REINTENTO_MS;
-    if (puede && !vigente && !espera && /^(ChIJ|GhIJ)/.test(n.place_id || '')) {
+    if (puede && tocaLeer(f, ahora) && /^(ChIJ|GhIJ)/.test(n.place_id || '')) {
       try {
         const r = await lectura(n);
         await pdb.q(`INSERT INTO prospeccion.resenas_google (negocio_id, resenas, leido_en, intentado_en) VALUES ($1,$2,$3,$3)

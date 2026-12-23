@@ -1,7 +1,7 @@
 // Las 100 reseñas (mes/resenas.js): qué se puede citar, qué se comprueba de lo que dice la IA y qué cambia al escribir.
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { aplicar, citable, clasificar, contestar, escoger, leer, queLoDicen, recortar, resumir } from '../src/mes/resenas.js';
+import { aplicar, citable, clasificar, contestar, escoger, leer, queLoDicen, recortar, resumir, tocaLeer } from '../src/mes/resenas.js';
 import { escribir, guiaResenas, revisar, textoMaterial } from '../src/mes/guion.js';
 import { cien, ia, material } from './ayuda/resenas.mjs';
 
@@ -97,4 +97,16 @@ test('leer: espera a que esté y dice por qué no se pudo', async () => {
   assert.equal(l.length, 1); assert.deepEqual(rutas, ['/v1/resenas', ...Array(3).fill('/v1/extracciones/x')]);
   await assert.rejects(leer(n, { cada: 1, pedirA: async (_, c) => (c ? { id: 'x' } : { estado: 'error', resultado: { causa: 'sin_saldo' }, error: 'Apify x 402' }) }), /se le acabó el uso del mes/);
   await assert.rejects(leer(n, { cada: 1, tope: 5, pedirA: async (_, c) => (c ? { id: 'x' } : { estado: 'procesando' }) }), /tardó demasiado/);
+});
+
+test('una lectura vigente no se repite, venga la fecha como texto (así la da la base) o como fecha', () => {
+  const hace = (dias) => new Date(AHORA - dias * 86400e3);
+  for (const como of [(d) => d.toISOString(), (d) => d]) {
+    assert.equal(tocaLeer({ leido_en: como(hace(1)), intentado_en: como(hace(1)) }, AHORA), false, 'leída ayer');
+    assert.equal(tocaLeer({ leido_en: como(hace(59)) }, AHORA), false);
+    assert.equal(tocaLeer({ leido_en: como(hace(61)) }, AHORA), true, 'ya caducó');
+    assert.equal(tocaLeer({ leido_en: null, error: 'sin saldo', intentado_en: como(hace(0.1)) }, AHORA), false, 'falló hace 2 horas');
+    assert.equal(tocaLeer({ leido_en: null, error: 'sin saldo', intentado_en: como(hace(0.3)) }, AHORA), true, 'falló hace 7 horas');
+  }
+  assert.equal(tocaLeer(null, AHORA), true);
 });
