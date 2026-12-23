@@ -41,14 +41,14 @@ import { filaPedido, registrarPedido } from './pedidos.js';
 import { calificar, puntajesDe } from './puntajes.js';
 import { BOTON_MAS, BOTON_OTRO, botonesClaros, ligaEquipo, sinLigasPropuestas, textoResumen } from './revision_flujo.js';
 import { BOTON_YA_COMENTE, BOTON_SIN_COMENTAR } from './calentamiento.js';
-import { textoWhatsApp, nombreOperadora, celularDe, ligaWhatsApp, mandarSiguiente, migrarOperadora } from './operadora.js';
+import { textoWhatsApp, conMes, nombreOperadora, celularDe, ligaWhatsApp, mandarSiguiente, migrarOperadora } from './operadora.js';
 
 /** El WhatsApp al negocio lleva UNA sola liga: su página de propuestas (miniaturas de su paquete de 4); desde cada una
  *  pide cambios en su editor. Sebastián, 17-dic-2026 (antes abría directo el editor). */
 export const BOTON_ENVIAR_WA = 'Enviar WhatsApp al negocio';
 export function whatsappNegocio(n, operadora) {
   const liga = ligaWhatsApp(n);
-  return { liga, texto: textoWhatsApp(n, operadora, liga) };
+  return { liga, texto: textoWhatsApp(n, operadora, liga, { porPlantilla: true }) };
 }
 
 export const SISTEMA_OPERADORA = `Eres la asistente de revisión de Intiviso. Hablas con la operadora (una persona del equipo, no con el negocio).
@@ -299,7 +299,7 @@ export function crearEjecutorOperadora(ctx) {
       const corto = faltanVisibles(n);
       if (corto) { ctx.botonesFijos = [BOTON_MAS]; return corto; }
       const op = nombreOperadora(ctx.correo);
-      const { texto } = whatsappNegocio(n, op);
+      const { texto } = whatsappNegocio(await conMes(n), op);
       await (ctx.actualizar || pdb.actualizar)(n.id, { wa_texto: texto });
       // Sin liga wa.me (Sebastián, 15-dic-2026): si ella lo manda desde su teléfono, el sistema no se entera de que el número
       // no tiene WhatsApp. Sale siempre por el número de Intiviso; si no llega, entra el plan B (correo + Instagram/Messenger).
@@ -315,7 +315,7 @@ export function crearEjecutorOperadora(ctx) {
       const corto = faltanVisibles(n);
       if (corto) { ctx.botonesFijos = [BOTON_MAS]; return corto; }
       // Una sola liga (el editor). textos[liga] y textos.ligas[liga] quedan así para no tocar el resto del envío.
-      const w = whatsappNegocio(n, nombreOperadora(ctx.correo));
+      const w = whatsappNegocio(await conMes(n), nombreOperadora(ctx.correo));
       const liga = 'editor';
       const textos = { editor: w.texto, ligas: { editor: w.liga } };
       const cel = celularDe(n);

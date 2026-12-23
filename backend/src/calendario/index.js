@@ -226,7 +226,7 @@ export function registerCalendarioRoutes(app, wrap, { q = db.q, mira = quienMira
     const t = c.req.param('token'), ver = t === 'ejemplo' ? c.req.query('ver') : null;
     if (ver === 'elegida') { cabeceras(c); return c.html(paginaCalendario(await muestraDe30(fechaLocal(new Date())), PLANES, { rec: { paso: 'publicaciones', sigue: { url: '/calendario/ejemplo/plan', boton: 'Elegir mi dominio' } } })); }
     if (ver === 'revisar') { cabeceras(c); const m = await muestraDe30(null); return c.html(paginaCalendario(m, PLANES, { equipo: true, operador: true, espera: true, revisa: { faltan: m.publicaciones.map((p) => p.dia) } })); }
-    if (ver === 'fotos') { cabeceras(c); const m = await muestraDe30(fechaLocal(new Date())), F = await import('../mes/fotos_dueno.js'); return c.html(paginaCalendario(m, PLANES, { rec: { paso: 'publicaciones', sigue: { url: '/calendario/ejemplo/plan', boton: 'Elegir mi dominio' } }, fotos: { estado: 'pedir', liga: '/calendario/ejemplo/fotos', antes: F.textoAviso({ usadas: 6, total: m.publicaciones.length }) } })); }
+    if (ver === 'fotos') { cabeceras(c); const m = await muestraDe30(fechaLocal(new Date())), F = await import('../mes/fotos_dueno.js'); return c.html(paginaCalendario(m, PLANES, { rec: { paso: 'publicaciones', sigue: { url: '/calendario/ejemplo/plan', boton: 'Elegir mi dominio' } }, fotos: { estado: 'pedir', liga: '/calendario/ejemplo/fotos', texto: F.textoVentana({ usadas: 6 }), repiten: m.publicaciones.map((p) => p.dia) } })); }
     const cal = t === 'ejemplo' ? await ejemplo() : await leer(t, { q });
     c.header('x-robots-tag', 'noindex, nofollow');
     c.header('cache-control', 'no-cache');
@@ -237,12 +237,11 @@ export function registerCalendarioRoutes(app, wrap, { q = db.q, mira = quienMira
     // El negocio no las ve hasta que la operadora las revisó (mes/revision.js).
     const R = await import('../mes/revision.js'), espera = Boolean(x?.m) && !R.visible(x.n, x.m);
     if ((adelanto || espera) && !equipo) return c.html(paginaAviso(...AVISO_ADELANTO));
-    // Con pocas fotos se le dice antes de verlas (mes/fotos_dueno.js, interruptor 'pedir_fotos'). Las que se rehicieron con las que mandó las
+    // Con pocas fotos se le dice en la ventana de cada una y ahí agrega más (mes/fotos_dueno.js, interruptor 'pedir_fotos'). Las que se rehicieron con las que mandó las
     // revisa primero la operadora; mientras, él ve las de antes.
     const F = await import('../mes/fotos_dueno.js'), nuevas = espera || adelanto || !x?.m ? [] : F.enEspera(x.m);
     const revisa = operador && !adelanto && (espera || nuevas.length) ? { faltan: (await R.porRevisar(cal)).filter((d) => espera || nuevas.includes(d)), notas: await R.notas(cal), rehechas: nuevas.length } : null;
     const fotos = x && !equipo && !adelanto && !espera ? await F.paraCalendario(cal, x).catch((e) => { console.error('[calendario] fotos', e.message); return null; }) : null;
-    if (fotos?.estado === 'pedir') fotos.antes = F.textoAviso(fotos);
     return c.html(paginaCalendario({ ...cal, publicaciones: conCambios(equipo || !x?.m ? cal : F.comoLoVe(cal, x.m)) }, PLANES, { fotos, equipo, adelanto, operador: operador && Boolean(x) && !adelanto, cliente: Boolean(x?.pagado), prueba: Boolean(x?.prueba) && !equipo, rec: await (await V()).enLiga(cal, x), revisa, espera, haciendo: operador && x ? await R.haciendo(cal) : [] }));
   }));
   // Lo que pregunta la página del equipo mientras se regenera un video.

@@ -1,4 +1,4 @@
-// Pedirle fotos al dueño, de punta a punta con Postgres (PRUEBAS_PG_URL): avisarle antes de ver su calendario → pedirlas → subirlas →
+// Pedirle fotos al dueño, de punta a punta con Postgres (PRUEBAS_PG_URL): el texto en cada publicación → pedirlas → subirlas →
 // rehacer las que más repiten. La IA, los videos, WhatsApp y Telegram están simulados; si algo intenta salir a internet, la prueba lo ve.
 import test from 'node:test';
 import assert from 'node:assert/strict';
@@ -65,7 +65,7 @@ test('Fotos del dueño', { skip: !PG && 'sin PRUEBAS_PG_URL' }, async (t) => {
   await t.test('apagado: su calendario sale igual que siempre, no recibe fotos y no se le pide nada', async () => {
     assert.equal((await A.interruptores({ fresco: true })).pedir_fotos, false, 'nace apagado');
     const { s, h } = await ver(`/calendario/${luna.token}`);
-    assert.equal(s, 200); assert.ok(!/id="antes"|class="mas"|Mandar mis fotos/.test(h));
+    assert.equal(s, 200); assert.ok(!/id="pidef"|class="mas"|Agregar fotos/.test(h));
     assert.equal((await ver(`/calendario/${luna.token}/fotos`)).s, 404);
     assert.equal((await subir(png(600, [1, 2, 3]))).s, 404);
     await q(`UPDATE prospeccion.meses SET abierto_en=$1, visto_en=$1`, [new Date(MEDIODIA - 20 * 60e3)]);
@@ -73,18 +73,19 @@ test('Fotos del dueño', { skip: !PG && 'sin PRUEBAS_PG_URL' }, async (t) => {
     assert.deepEqual(r, { usadas: [], pedidas: [] }); assert.deepEqual(e.x, { wa: [], tpl: [], op: [] });
   });
 
-  await t.test('encendido: antes de ver sus publicaciones lee con cuántas fotos se hicieron; el que tiene bastantes, no', async () => {
+  await t.test('encendido: en la ventana de cada publicación lee con cuántas fotos se hizo y agrega más ahí; el que tiene bastantes, no', async () => {
     const v = await A.encenderFotosUnaVez(); assert.equal(v.pedir_fotos, true); assert.equal(v.pedir_fotos_wa, false, 'el envío solo sigue apagado');
     await A.cambiar('pedir_fotos', false); assert.equal((await A.encenderFotosUnaVez()).pedir_fotos, false, 'si se apaga, un arranque no lo vuelve a encender');
     await A.cambiar('pedir_fotos', true);
     const { h } = await ver(`/calendario/${luna.token}`);
-    assert.match(h, /id="antes" role="dialog"/); assert.match(h, /Hicimos tus 30 publicaciones con las 6 fotos que encontramos de tu negocio\. Por eso vas a ver fotos repetidas/);
-    assert.match(h, /los textos, los videos, la música, el ritmo y las ideas/); assert.match(h, /Después te pedimos más fotos y rehacemos gratis algunas/);
-    assert.ok(h.indexOf('id="antes"') < h.indexOf('class="mes"'), 'va antes que el calendario');
-    assert.match(h, new RegExp(`href="/calendario/${luna.token}/fotos">Mandar mis fotos`));
-    assert.ok(!/id="antes"|class="mas"/.test((await ver(`/calendario/${sol.token}`)).h), '14 fotos: no hay nada que avisar');
-    assert.ok(!/id="antes"/.test((await ver(`/calendario/${luna.token}?eq=1`)).h), 'al equipo no le tapa el calendario');
-    assert.match((await ver('/calendario/ejemplo?ver=fotos')).h, /id="antes"/);
+    const ven = h.slice(h.indexOf('<dialog id="ver"'), h.indexOf('</dialog>', h.indexOf('<dialog id="ver"')));
+    assert.match(ven, /La hicimos con las 6 fotos que encontramos de su negocio, y por eso algunas se repiten\. ¿Nos comparten unas 10 más\? Con ellas rehacemos algunas publicaciones\./, 'va en la ventana de cada publicación');
+    assert.match(ven, /Agregar fotos<\/label><input id="fotos" type="file"/); assert.ok(ven.indexOf('id="pieza"') < ven.indexOf('id="pidef"') && ven.indexOf('id="pidef"') < ven.indexOf('id="copy"'), 'debajo del video');
+    assert.equal((h.match(/"repite":true/g) || []).length, 30, 'con 6 fotos, las 30 repiten alguna'); assert.ok(h.includes(`subeFotos($('#pidef'),"/calendario/${luna.token}/fotos"`)); assert.ok(!/antes de ver/i.test(h), 'ya no hay aviso previo');
+    for (const u of [`/calendario/${luna.token}`, `/calendario/${luna.token}/fotos`, `/calendario/${sol.token}`, '/calendario/ejemplo?ver=fotos', '/calendario/ejemplo/fotos']) for (const [, js] of (await ver(u)).h.matchAll(/<script>([^]*?)<\/script>/g)) assert.doesNotThrow(() => new Function(js), u);
+    assert.ok(!/id="pidef"|class="mas"/.test((await ver(`/calendario/${sol.token}`)).h), '14 fotos: no hay nada que avisar');
+    assert.ok(!/id="pidef"/.test((await ver(`/calendario/${luna.token}?eq=1`)).h), 'al equipo no le sale');
+    assert.match((await ver('/calendario/ejemplo?ver=fotos')).h, /id="pidef"/);
   });
 
   await t.test('la operadora se las pide a mano: Negocios abre su WhatsApp con el texto y el sistema no manda nada', async () => {
@@ -157,7 +158,7 @@ test('Fotos del dueño', { skip: !PG && 'sin PRUEBAS_PG_URL' }, async (t) => {
     const a = (await edb.assetsDe(luna.ent)).filter((x) => x.origen === 'dueno');
     assert.equal(a.length, 4); assert.ok(a.every((x) => /^https:\/\/api\.prueba\/chat\/archivos\/dueno-[\w-]+\.jpg$/.test(x.url)));
     const guardada = await fs.readFile(path.join(datos, 'chat', a[0].url.split('/').at(-1))); assert.deepEqual([...guardada.subarray(0, 2)], [0xff, 0xd8], 'queda como JPG');
-    const h = (await ver(`/calendario/${luna.token}`)).h; assert.ok(!/id="antes"/.test(h)); assert.match(h, /Ya tenemos tus fotos/);
+    const h = (await ver(`/calendario/${luna.token}`)).h; assert.ok(!/id="pidef"/.test(h)); assert.match(h, /Ya tenemos tus fotos/);
   });
 
   const nuevasDe = async () => (await edb.assetsDe(luna.ent)).filter((x) => x.origen === 'dueno').map((x) => String(x.id));
@@ -200,7 +201,7 @@ test('Fotos del dueño', { skip: !PG && 'sin PRUEBAS_PG_URL' }, async (t) => {
     assert.equal(cal.decisiones[aprobada].estado, 'aprobada'); assert.equal(cal.decisiones[2].texto, 'lo corregí yo');
     const m = await mes(); assert.ok(m.revisado_en, 'lo sigue viendo'); assert.deepEqual(m.fotos_dueno.dias, cambio); assert.ok(m.publicaciones.every((p) => p.estado === 'lista' && !p.por_fotos && !p.respaldo && !p.anterior));
     assert.deepEqual(F.enEspera(m), cambio); assert.equal(deps.op.length, 1); assert.match(deps.op[0], /El negocio sigue viendo las de antes hasta que las apruebes/);
-    h = (await ver(`/calendario/${luna.token}`)).h; assert.ok(!h.includes('nuevo.mx'), 'el dueño todavía no ve ninguna nueva'); assert.match(h, /Estamos rehaciendo algunas/); assert.ok(!/id="antes"/.test(h));
+    h = (await ver(`/calendario/${luna.token}`)).h; assert.ok(!h.includes('nuevo.mx'), 'el dueño todavía no ve ninguna nueva'); assert.match(h, /Estamos rehaciendo algunas/); assert.ok(!/id="pidef"/.test(h));
     assert.ok((await R.mesDelNegocio(await fila())).fotos.every((u) => !/nuevo\.mx/.test(u)), 'tampoco en las miniaturas de su liga');
     assert.match(V.paraFicha({ ...await fila(), mes_pub: await V.mesDe(await fila()) }, { fotos: true }).estado, /rehechas con sus fotos\. Falta que las revises/);
   });
@@ -263,7 +264,7 @@ test('Fotos del dueño', { skip: !PG && 'sin PRUEBAS_PG_URL' }, async (t) => {
 });
 
 test('cuáles se rehacen', async () => {
-  const { elegirRehacer, cuenta, textoAviso, textoPeticion } = await import('../src/mes/fotos_dueno.js');
+  const { elegirRehacer, cuenta, textoVentana, textoPeticion, repiten } = await import('../src/mes/fotos_dueno.js');
   const pub = (dia, ...f) => ({ n: dia, dia, estado: 'lista', escenas: f.map((foto) => ({ foto })) });
   const pubs = [pub(1, 1, 2), pub(2, 1, 2), pub(3, 1, 2), pub(4, 3, 4), pub(5, 5, 6)];
   assert.deepEqual(elegirRehacer(pubs, { fotos: 6, nuevas: 0 }), []);
@@ -271,7 +272,20 @@ test('cuáles se rehacen', async () => {
   assert.deepEqual(elegirRehacer(pubs, { fotos: 9, nuevas: 3, decisiones: { 1: { estado: 'aprobada' } } }).map((p) => p.dia), [2, 3]);
   assert.equal(elegirRehacer(Array.from({ length: 30 }, (_, i) => pub(i + 1, 1, 2, 3)), { fotos: 40, nuevas: 37 }).length, 15, 'cuando mucho, la mitad');
   assert.deepEqual(cuenta({ fotos: [1, 2, 3], publicaciones: pubs.slice(0, 1) }), { hay: 3, usadas: 2 }); assert.equal(cuenta({ fotos: null }), null);
-  assert.match(textoAviso({ usadas: 1, total: 30 }).parrafos[0], /con la única foto que encontramos de tu negocio/);
+  assert.match(textoVentana({ usadas: 1 }), /con la única foto que encontramos de su negocio, y por eso se repite\./);
+  assert.deepEqual(repiten(pubs), [1, 2, 3]);
   assert.match(textoPeticion({ nombre: 'Taller Sosa', giro: 'taller mecánico' }, { usadas: 4, liga: 'L' }), /sus productos o trabajos, su local y su equipo/);
-  assert.ok(!/[—–]/.test(textoPeticion({ nombre: 'x' }, { usadas: 4, liga: 'L' }) + textoAviso({ usadas: 4, total: 30 }).parrafos.join('')));
+  assert.ok(!/[—–]/.test(textoPeticion({ nombre: 'x' }, { usadas: 4, liga: 'L' }) + textoVentana({ usadas: 4 })));
+});
+
+test('el botón "Agregar fotos" las manda sin salir de la ventana y dice cuáles no se pudieron', async () => {
+  const { SUBE } = await import('../src/calendario/pagina.js');
+  const el = () => ({ hijos: [], textContent: '', hidden: true, className: '', classList: { add() {}, remove() {} }, append(...x) { this.hijos.push(...x); } });
+  const inp = { ...el(), files: [], value: 'x' }, va = el(), minis = el(), lab = el(), z = { querySelector: (s) => ({ 'input[type=file]': inp, '.va': va, '.minis': minis, label: lab })[s] }, van = [], fin = [];
+  const doc = { createElement: el }, fetchFn = async (u, o) => { const f = o.body.get('foto'), chica = (await f.text()) === 'chica'; van.push(u); return { ok: !chica, json: async () => (chica ? { error: 'Esa foto es muy chica' } : { ok: true }) }; };
+  new Function('document', 'fetch', 'Image', 'z', 'fin', `${SUBE}\nsubeFotos(z,'/calendario/T/fotos',{su:'su',alTerminar:(k)=>fin.push(k)})`)(doc, fetchFn, class { async decode() { throw new Error('sin imagen'); } }, z, fin);
+  inp.files = [new Blob(['a']), new Blob(['b']), new Blob(['chica']), new Blob(['d'])]; await inp.onchange();
+  assert.deepEqual(van, Array(4).fill('/calendario/T/fotos')); assert.deepEqual(fin, [3]); assert.equal(lab.textContent, 'Agregar más fotos'); assert.equal(va.hidden, false); assert.equal(inp.disabled, false);
+  assert.equal(va.textContent, '¡Gracias! Recibimos 3 fotos. Vamos a rehacer algunas de sus publicaciones con ellas y las verán en su calendario. Una no se pudo; abajo dice por qué.');
+  assert.deepEqual(minis.hijos.map((d) => d.className), ['ya', 'ya', 'mal', 'ya']); assert.equal(minis.hijos[2].hijos[1].textContent, 'Esa foto es muy chica');
 });

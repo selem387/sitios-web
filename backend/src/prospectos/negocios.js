@@ -284,7 +284,7 @@ export async function abrirEnvio(n, { correo = null } = {}) {
   if (!A.celular(n)) return { ok: false, motivo: 'Este negocio no tiene celular.' };
   // Con una sola liga, sus publicaciones se mandan en este mismo mensaje.
   if (enRecorrido(n)) await pdb.q(`UPDATE prospeccion.meses SET enviado_en=coalesce(enviado_en, now()), enviado_por=coalesce(enviado_por, $2) WHERE negocio_id=$1 AND calendario IS NOT NULL AND (revisado_en IS NOT NULL OR $3)`, [n.id, correo || 'a mano', Boolean(n.prueba)]);
-  const r = await A.marcarEnviado(n, { quien: O.nombreOperadora(correo), correo, texto: O.textoWhatsApp(n), comoEstan: true });
+  const r = await A.marcarEnviado(n, { quien: O.nombreOperadora(correo), correo, texto: O.textoWhatsApp(await O.conMes(n)), comoEstan: true });
   return { ok: true, liga: A.waMe(r.cel, r.texto) };
 }
 const waDe = async (n, texto) => {

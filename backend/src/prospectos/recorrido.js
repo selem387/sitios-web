@@ -197,7 +197,7 @@ export async function queFalta(n, m) {
 }
 /** El mensaje para el negocio, con su liga única. fijo: el mismo código siempre (se copia de Telegram). */
 export async function mensajeDe(n, { fijo = false } = {}) {
-  const O = await import('./operadora.js'), L = await import('./ligas.js'), t = O.textoWhatsApp(n);
+  const O = await import('./operadora.js'), L = await import('./ligas.js'), t = O.textoWhatsApp(await O.conMes(n));
   return fijo ? L.ponerCodigo(t, n.folio, await L.codigoFijo(n, { canal: 'whatsapp', paso: 0 })) : t;
 }
 /** Lo que le llega a la operadora: a quién y, aparte, el mensaje tal como se manda. */

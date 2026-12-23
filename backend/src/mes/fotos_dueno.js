@@ -5,8 +5,8 @@
 // hicieron y por qué las va a ver repetidas, para que él antes de verlas repetidas sepa por qué (…) y que le vas a pedir más fotos para
 // rehacerlas con más variedad."
 //
-// 1. Al abrir su calendario, antes de ver las publicaciones: con cuántas fotos se hicieron y en qué fijarse (textoAviso). Debajo del
-//    calendario queda el botón para mandar las suyas.
+// 1. En su calendario, al abrir una publicación que repite fotos: con cuántas se hicieron y el botón para agregar más ahí mismo
+//    (textoVentana). Sebastián, 23-dic-2026: "poner el texto en la ventana emergente que muestra cada publicación".
 // 2. Cuando ya lo vio: la operadora le manda a mano, con el botón "Pedir fotos" de Negocios, el texto con la liga (textoPeticion).
 // 3. Sube sus fotos en /calendario/<token>/fotos, o las manda por WhatsApp. Se guardan en su entrevista con origen 'dueno'.
 // 4. Unos minutos después de la última: se miran, y con las que sirven se hacen otra vez las publicaciones que más repiten (hasta
@@ -42,6 +42,12 @@ export function cuenta(m) {
   const s = new Set((m.publicaciones || []).filter((p) => p.estado === 'lista' || p.anterior).flatMap((p) => ((p.estado !== 'lista' && p.anterior) || p).escenas || []).map((e) => String(e.foto)));
   return { hay: m.fotos.length, usadas: s.size || m.fotos.length };
 }
+/** Días que llevan alguna foto que también sale en otra publicación. */
+export function repiten(pubs) {
+  const de = (pubs || []).map((p) => [p.dia, [...new Set((((p.estado !== 'lista' && p.anterior) || p).escenas || []).map((e) => String(e.foto)))]]), uso = new Map();
+  for (const [, l] of de) for (const f of l) uso.set(f, (uso.get(f) || 0) + 1);
+  return de.filter(([, l]) => l.some((f) => uso.get(f) > 1)).map(([d]) => d);
+}
 /** Lo que conviene fotografiar, dicho para su giro. tu: de tú (la página) o de ustedes (WhatsApp). */
 export function queFotos(n, { tu = false } = {}) {
   const comida = /restaur|caf[eé]|comida|cocina|taq|tac[oa]|pizz|burg|hambur|panad|pastel|repost|bar\b|cantina|marisc|sushi|helad|postre|asad|parrill|pollo|desayun|antoj|food/i.test(`${n?.giro || ''} ${n?.tipo || ''}`), su = tu ? 'tu' : 'su';
@@ -49,16 +55,8 @@ export function queFotos(n, { tu = false } = {}) {
 }
 
 /* ---------------- Textos ---------------- */
-/** Lo que lee antes de ver sus publicaciones. → { titulo, parrafos, boton } */
-export const textoAviso = ({ usadas, total }) => ({
-  titulo: 'Antes de ver tus publicaciones',
-  parrafos: [
-    `Hicimos tus ${total} publicaciones con ${plural(usadas, 'la única foto que encontramos', `las ${usadas} fotos que encontramos`)} de tu negocio. Por eso vas a ver fotos repetidas: no hubo de dónde sacar más.`,
-    'Fíjate en lo demás: los textos, los videos, la música, el ritmo y las ideas.',
-    'Después te pedimos más fotos y rehacemos gratis algunas, para que tengan más variedad.',
-  ],
-  boton: 'Ver mis publicaciones',
-});
+/** En la ventana de la publicación, debajo del video. */
+export const textoVentana = ({ usadas }) => `La hicimos con ${plural(usadas, 'la única foto que encontramos', `las ${usadas} fotos que encontramos`)} de su negocio, y por eso ${plural(usadas, 'se repite', 'algunas se repiten')}. ¿Nos comparten unas ${PIDE} más? Con ellas rehacemos algunas publicaciones.`;
 /** El WhatsApp, cuando terminó de verlas. */
 export const textoPeticion = (n, { usadas, liga }) => `Hola, equipo de ${n.nombre}. Hicimos sus publicaciones gratuitas con ${plural(usadas, 'la única foto que encontramos', `las ${usadas} fotos que encontramos`)} de su negocio, y por eso algunas se repiten.\n\n¿Nos mandan unas ${PIDE} fotos más? Sirven las del celular: ${queFotos(n)}. Las pueden subir todas juntas aquí:\n${liga}\n\nCon ellas vamos a rehacer algunas de sus publicaciones gratuitas, para que tengan más variedad.`;
 /** Solo si las mandó por WhatsApp: que sepa que llegaron. */
@@ -93,7 +91,7 @@ export async function paraCalendario(cal, x, { prendido = encendido } = {}) {
   }
   if (!x.prueba && !(await prendido('pedir_fotos').catch(() => false))) return null;
   const c = await cuentaDe(x.n, x.m);
-  return c && c.usadas && (c.hay < MIN_FOTOS || x.prueba) ? { ...base, estado: 'pedir', usadas: c.usadas } : null;
+  return c && c.usadas && (c.hay < MIN_FOTOS || x.prueba) ? { ...base, estado: 'pedir', usadas: c.usadas, texto: textoVentana(c), repiten: repiten(cuenta(x.m) ? x.m.publicaciones : (await delOriginal())?.publicaciones) } : null;
 }
 /* ---------------- La operadora revisa las rehechas antes que el dueño ---------------- */
 /** Días rehechos que la operadora todavía no aprueba. m: fila de prospeccion.meses (o su resumen, con fotos_dueno). */
