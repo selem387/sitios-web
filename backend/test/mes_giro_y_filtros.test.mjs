@@ -24,6 +24,13 @@ test('el giro sale del brief si es bueno; si trae el nombre, de la categoría de
   assert.equal(giroReal({ nombre: 'Due Torri', giro_texto: 'Due Torri', giro: 'restaurante' }), 'Restaurante');
   assert.equal(giroReal({ nombre: 'Due Torri', giro_texto: 'Due Torri' }), ''); assert.equal(giroReal(), '');
 });
+test('lo que se buscó en el mapa no le gana a Google (ensayo del 23-dic: 5 de 36 quedaban como "Cafeterias-restaurantes")', () => {
+  const giro = 'cafeterias-restaurantes';
+  assert.equal(giroReal({ nombre: 'Bem Brasileiro', giro_texto: 'Restaurante', tipo: 'Restaurante', giro }), 'Restaurante');
+  assert.equal(giroReal({ nombre: 'Santa Albahaca', giro_texto: 'Santa Albahaca', tipo: 'Restaurante', giro }), 'Restaurante');
+  assert.equal(giroReal({ nombre: 'Café Montejo Mérida', giro_texto: 'Café Montejo Mérida', tipo: 'Restaurante', giro, subtipo: 'cafeteria_panaderia' }), 'Restaurante', 'manda Google');
+  assert.equal(giroReal({ nombre: 'Due Torri', giro_texto: 'Due Torri', giro }), 'Restaurante o cafetería');
+});
 test('quien escribe recibe el giro y no el nombre dos veces; sin giro, no se le dice ninguno', async () => {
   const de = (n, brief) => materialDe({ folio: 'x', entrevista_id: 1, ...n }, { obtener: async () => ({ id: 1, brief }), assetsDe: async () => [] });
   const a = await de({ nombre: 'Due Torri', tipo: 'Restaurante italiano' }, { negocio: { giro_texto: 'Due Torri' } });

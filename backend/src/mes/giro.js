@@ -7,16 +7,18 @@ const VACIAS = new Set('de del la el los las y e en con a al and the of'.split('
 const DE_GIRO = /^(restauran\w*|caf|cafe|cafes|cafeteria\w*|coffee|bar|cantina\w*|cerveceria\w*|taquer\w*|tacos?|pizz\w*|hamburgues\w*|burgers?|sushi|marisc\w*|ceviche\w*|panader\w*|pasteler\w*|reposter\w*|postres?|helad\w*|neveria\w*|paleter\w*|parrill\w*|asador\w*|carnes?|carnitas|barbacoa|birria|torter\w*|tortas?|loncher\w*|cocina|comidas?|antojitos|desayunos|brunch|buffet|bistro\w*|grill|pastas?|alitas|pollos?|vegan\w*|vegetarian\w*|especialidad|tradicional|artesanal|familiar|casera?|rapida|local|negocio|tienda|servicio|mexican\w*|yucatec\w*|italian\w*|corean\w*|japones\w*|chin[oa]s?|arabes?|libanes\w*|argentin\w*|espanol\w*|frances\w*|american\w*|oriental\w*|asiatic\w*|peruan\w*|mediterrane\w*|internacional)$/;
 const GENERICO = /^(restaurantes?|comida|negocio( local)?|tienda|establecimiento|punto de interes|bar restaurante)$/;
 /** Google a veces contesta en inglés. */
-const EN_ESPANOL = { restaurant: 'Restaurante', 'coffee shop': 'Cafetería', cafe: 'Cafetería', bakery: 'Panadería', 'hamburger restaurant': 'Hamburguesería', 'pizza restaurant': 'Pizzería', 'mexican restaurant': 'Restaurante mexicano', 'italian restaurant': 'Restaurante italiano', 'seafood restaurant': 'Restaurante de mariscos', 'sushi restaurant': 'Restaurante de sushi', 'ice cream shop': 'Heladería', 'taco restaurant': 'Taquería', 'breakfast restaurant': 'Restaurante de desayunos' };
+const EN_ESPANOL = { 'cafeterias restaurantes': 'Restaurante o cafetería', restaurant: 'Restaurante', 'coffee shop': 'Cafetería', cafe: 'Cafetería', bakery: 'Panadería', 'hamburger restaurant': 'Hamburguesería', 'pizza restaurant': 'Pizzería', 'mexican restaurant': 'Restaurante mexicano', 'italian restaurant': 'Restaurante italiano', 'seafood restaurant': 'Restaurante de mariscos', 'sushi restaurant': 'Restaurante de sushi', 'ice cream shop': 'Heladería', 'taco restaurant': 'Taquería', 'breakfast restaurant': 'Restaurante de desayunos' };
 
 /** ¿Ese giro es en realidad el nombre del negocio? Lo es si, quitando las palabras de giro, todo lo que queda está en su nombre. */
 export function esSuNombre(giro, nombre) {
   const suyas = new Set(norm(nombre).split(' ')), queda = norm(giro).split(' ').filter((w) => w && !VACIAS.has(w) && !DE_GIRO.test(w));
   return queda.length > 0 && queda.every((w) => suyas.has(w));
 }
-/** El giro de verdad: el del brief si lo es; si no, la categoría de Google; si no, el que se buscó. Entre "Restaurante" y "Restaurante mexicano", el segundo. */
+/** El giro de verdad: el del brief si lo es; si no, la categoría de Google. Entre "Restaurante" y "Restaurante mexicano", el segundo.
+ *  Lo que se buscó en el mapa ("cafeterias-restaurantes") es una canasta, no un giro: solo cuando no hay nada mejor. */
 export function giroReal({ nombre = '', giro_texto = '', tipo = '', giro = '', subtipo = '' } = {}) {
-  const hay = [giro_texto, tipo, giro].map((x) => String(x || '').replace(/_/g, ' ').replace(/\s+/g, ' ').trim()).filter((x) => x && !esSuNombre(x, nombre)).map((x) => EN_ESPANOL[norm(x)] || x);
-  const claro = hay.find((x) => !GENERICO.test(norm(x))), x = claro || (subtipo === 'cafeteria_panaderia' ? 'Cafetería' : hay[0]) || '';
+  const limpio = (x) => { const t = String(x || '').replace(/_/g, ' ').replace(/\s+/g, ' ').trim(); return !t || esSuNombre(t, nombre) ? '' : EN_ESPANOL[norm(t)] || t; };
+  const hay = [giro_texto, tipo].map(limpio).filter(Boolean);
+  const x = hay.find((t) => !GENERICO.test(norm(t))) || hay[0] || (subtipo === 'cafeteria_panaderia' ? 'Cafetería' : limpio(giro));
   return x && x[0].toUpperCase() + x.slice(1);
 }
