@@ -1,0 +1,42 @@
+// La pantalla no nombra lo que la foto no muestra (Korean Grill, 23-dic-2026).
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { acomodarPantallas, esSubtitulo } from '../src/mes/pantallas.js';
+
+const m = { nombre: 'Korean Grill', giro: 'restaurante', productos: [{ nombre: 'Rapokki con queso' }], resenas: [], preguntas: [], publicaciones: [], fotos: [
+  { id: '133', nombre: 'postre con fresas', que: 'hielo picado con fresas y helado' }, { id: '136', nombre: 'fideos y bibimbap', que: 'plato de fideos y bibimbap en tazón' },
+  { id: '137', nombre: 'fachada', que: 'fachada blanca con letrero' }, { id: '138', nombre: 'bibimbap', que: 'tazón con carne, huevo y verduras' }] };
+const p = (n, escenas) => ({ n, angulo: 'reto', tema: `tema ${n}`, fuente: { cita: 'Rapokki con queso' }, texto: `Texto ${n} de la publicación que explica con calma lo que se ofrece en el restaurante y termina invitando a venir. #KoreanGrill`,
+  escenas: escenas.map(([foto, pantalla, voz]) => ({ foto, pantalla, voz })), cta: { titulo: 'Ven a probarlo', accion: 'Escríbenos', voz: 'Aquí te esperamos.' } });
+const con = (cambios) => async () => ({ data: { cambios } });
+const comprueba = async () => [[]];
+
+test('cambia la foto por una que sí lo muestra y, si no hay, la frase; lo demás no se toca', async () => {
+  const a = p(1, [['137', '¿Te animas al *reto*?', 'Pide rapokki sin trabarte.'], ['138', 'Rapokki con *queso*', 'Está en el menú del restaurante.']]);
+  const b = p(2, [['137', '¿Algo *dulce*?', 'Después de comer siempre cae.'], ['138', 'Hielo con *fresas*', 'Llega en copa de cristal.']]);
+  const c = p(3, [['137', 'Los *martes* cerramos', 'Mejor avisarte antes.'], ['138', 'Ven *otro día*', 'Escoge el que quieras.']]), igual = structuredClone(c);
+  const voz = a.escenas[1].voz, texto = a.texto;
+  const r = await acomodarPantallas([a, b, c], m, { comprueba, pedir: con([{ publicacion: 1, escena: 2, nombra: 'rapokki', pantalla: 'Dilo *completo*' }, { publicacion: 2, escena: 2, nombra: 'fresas', foto: '133', pantalla: 'x' }]) });
+  assert.deepEqual(r, [1, 2]);
+  assert.deepEqual([a.escenas[1].pantalla, a.escenas[1].foto, a.escenas[1].voz, a.texto], ['Dilo *completo*', '138', voz, texto]);
+  assert.deepEqual([b.escenas[1].foto, b.escenas[1].pantalla], ['133', 'Hielo con *fresas*']);
+  assert.deepEqual(c, { ...igual, pantallas: true });
+});
+test('una frase nueva que no pasa la revisión no entra, y si la IA no contesta todo sigue igual', async () => {
+  const a = p(1, [['137', '¿Te *animas*?', 'Pide rapokki sin trabarte.'], ['138', 'Rapokki con *queso*', 'Está en el menú del restaurante.']]), antes = structuredClone(a.escenas);
+  const cambio = (pantalla, x = {}) => acomodarPantallas([a], m, { comprueba, pedir: con([{ publicacion: 1, escena: 2, nombra: 'rapokki', pantalla }]), ...x });
+  assert.deepEqual(await cambio('Recién hecho y *gratis*'), []);
+  assert.deepEqual(await cambio('El *favorito* de aquí', { comprueba: async () => [['El favorito de aquí']] }), []);
+  assert.deepEqual(await cambio('Dilo ya', { comprueba: async () => [null] }), []);
+  // Una foto que ya está en el mismo video tampoco.
+  assert.deepEqual(await acomodarPantallas([a], m, { comprueba, pedir: con([{ publicacion: 1, escena: 2, nombra: 'x', foto: '137' }]) }), []);
+  assert.deepEqual(await acomodarPantallas([a], m, { pedir: async () => { throw new Error('caída'); } }), []);
+  assert.deepEqual(a.escenas, antes); assert.equal(a.pantallas, true);
+});
+test('un pedazo de subtítulo no es una frase cortada', () => {
+  const a = p(27, [['133', '¿O *fresas*?', 'La otra opción trae fresas. Aquí la mesa se divide.'], ['138', 'Llega el *comodín*', 'Y cuando nadie se decide, aparece el de Oreo y se acaba el debate.']]);
+  assert.equal(esSubtitulo("En el tercer cuadro, el texto 'aparece el de' está incompleto y no nombra claramente el producto (debería ser 'Oreo' o similar)", a), true);
+  assert.equal(esSubtitulo("el texto 'Llega el comodín' no se lee", a), false);
+  assert.equal(esSubtitulo('la foto está borrosa', a), false);
+  assert.equal(esSubtitulo("'aparece el de' tapa 'Llega el comodín'", a), false);
+});

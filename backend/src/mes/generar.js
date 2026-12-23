@@ -11,6 +11,7 @@ import { config } from '../config.js';
 import * as pdb from '../prospectos/db.js';
 import { materialDe } from './material.js';
 import { escribir, ordenar, catalogar, revisar, textoMaterial, fotoClara } from './guion.js';
+import { acomodarPantallas, esSubtitulo } from './pantallas.js';
 import { armarPieza, repartir, vozDe, porClave, pegarSignos, FORMATOS } from './plantillas.js';
 import { letrasDe, medir, nuevoGasto, textoGasto } from './gasto.js';
 
@@ -135,8 +136,10 @@ Un cuadro a media transición, una palabra a medio aparecer, los bordes propios 
     contenido: [...imgs, { type: 'text', text: `Negocio: ${m.nombre} (${m.giro}). Formato: ${porClave.get(p.formato)?.nombre}. Textos en pantalla: ${p.escenas.map((e) => e.pantalla).join(' | ')}. Voz: ${p.escenas.map((e) => e.voz).join(' ')} Cierre: ${p.cta.titulo}. ${p.cta.accion}` }],
     schema: { type: 'object', required: ['ok'], properties: { ok: { type: 'boolean' }, fallas: { type: 'array', items: { type: 'object', required: ['falla', 'tipo'], properties: { falla: { type: 'string' }, tipo: { type: 'string', enum: ['foto_no_corresponde', 'forma'], description: 'foto_no_corresponde: nombra algo que la foto claramente no es o no tiene; forma: letras, colores, recortes' } } } } } }, max_tokens: 700, timeoutMs: 90000,
   });
-  let l = (Array.isArray(r.data?.fallas) ? r.data.fallas : [r.data?.fallas].filter(Boolean)).slice(0, 4);
-  if (r.data?.ok !== false) return { ok: true, motivos: [], falso: false };
+  const marcadas = Array.isArray(r.data?.fallas) ? r.data.fallas : [r.data?.fallas].filter(Boolean);
+  // "El texto 'aparece el de' está incompleto" (Korean Grill, 23-dic-2026): era el subtítulo a la mitad de la frase.
+  let l = marcadas.filter((x) => !esSubtitulo(x?.falla || x, p)).slice(0, 4);
+  if (r.data?.ok !== false || (marcadas.length && !l.length)) return { ok: true, motivos: [], falso: false };
   // El revisor a veces ve letras cortadas que están completas (23-dic-2026, "Directo sobre la cebolla"): cada falla se mira otra vez
   // y solo cuenta si se confirma. Hacer el video de nuevo tarda minutos; volver a mirar, segundos.
   if (l.length) {
@@ -256,7 +259,7 @@ export function tomarDe(cola, soloAnimados) {
 /** Los pasos del mes, anotando lo que gasta cada uno. Lo que ya venga en deps (las pruebas) se respeta. */
 export function conMedidor(deps, g) {
   const pedir = medir(g), hacer = deps.pieza || pieza, oye = deps.oir || oir;
-  return { catalogar: (m) => catalogar(m, { pedir }), escribir: (m, o) => escribir(m, { ...o, pedir }), mirar: (p, c, m) => mirar(p, c, m, { pedir }), ...deps,
+  return { catalogar: (m) => catalogar(m, { pedir }), escribir: (m, o) => escribir(m, { ...o, pedir }), mirar: (p, c, m) => mirar(p, c, m, { pedir }), acomodar: (ps, m, o) => acomodarPantallas(ps, m, { ...o, pedir }), ...deps,
     pieza: async (n, ref, p) => { const r = await hacer(n, ref, p); g.piezas += 1; g.letras += letrasDe(p); return r; },
     oir: async (u) => { const t = await oye(u); if (t) g.minutos_oidos += 0.26; return t; } };
 }
@@ -365,7 +368,7 @@ export async function reabrirSinOir() {
   return (await pdb.q(`UPDATE prospeccion.meses m SET estado='videos', intentos=0 FROM prospeccion.negocios n WHERE n.id=m.negocio_id AND m.por_revisar AND m.estado='listo' AND m.enviado_en IS NULL AND m.revisado_en IS NULL
     AND EXISTS (SELECT 1 FROM jsonb_array_elements(m.publicaciones) p WHERE p->>'estado'='lista' AND p->>'video' IS NOT NULL AND p->>'oido' IS NULL) RETURNING n.folio`)).rows.map((x) => x.folio);
 }
-const quitarVideo = (p, x) => { for (const k of ['video', 'imagen', 'oido', 'aviso', 'anterior', 'portada']) delete p[k]; Object.assign(p, { intentos: 0, sin: [], version: (p.version || 0) + 1 }, x); };
+const quitarVideo = (p, x) => { for (const k of ['video', 'imagen', 'oido', 'aviso', 'anterior', 'portada', 'pantallas']) delete p[k]; Object.assign(p, { intentos: 0, sin: [], version: (p.version || 0) + 1 }, x); };
 
 /**
  * Lleva un mes hasta el final. Se puede llamar las veces que haga falta. Con solo='guiones' llega hasta el adelanto del calendario y
@@ -432,7 +435,7 @@ export async function preparar(id, { log = (t) => console.log(`[mes] ${t}`), dep
     // Las que el equipo mandó rehacer llevan guion nuevo, con lo que dijo que estaba mal. Pueden llegar más mientras se hacen otras.
     const reescribe = async () => { for (const p of f.publicaciones.filter((x) => x.estado === 'reescribir')) {
       const r = await (deps.escribir || escribir)(m, { cuantas: 1, previas: f.publicaciones.filter((x) => x !== p && x.escenas), nota: p.nota, ...(p.queda ? { texto: p.queda } : {}), log: L }), g = r.publicaciones[0];
-      if (g) { Object.assign(p, g, { estado: 'pendiente' }, p.queda ? { texto: p.queda } : {}); delete p.queda; p.formato ||= repartir([p], { fotos: m.fotos.length, desde: p.n + (p.version || 0) })[0]; }
+      if (g) { Object.assign(p, g, { estado: 'pendiente' }, p.queda ? { texto: p.queda } : {}); delete p.queda; delete p.pantallas; p.formato ||= repartir([p], { fotos: m.fotos.length, desde: p.n + (p.version || 0) })[0]; }
       else if (!p.anterior) Object.assign(p, { estado: 'fallo', motivo: 'no salió un texto nuevo' });
       else volver(p);
       await guardar(f);
@@ -458,7 +461,10 @@ export async function preparar(id, { log = (t) => console.log(`[mes] ${t}`), dep
     const queden = () => f.publicaciones.some((p) => ['pendiente', 'reescribir'].includes(p.estado));
     do {
     for (;;) {
-      await reescribe(); ponerPortadas(f.publicaciones);
+      await reescribe();
+      const porVer = f.publicaciones.filter((p) => p.estado === 'pendiente' && !p.pantallas && p.escenas?.length && !escritas.has(huella(p)));
+      if (porVer.length) { await deps.acomodar(porVer, m, { log: L }); await guardar(f); }
+      ponerPortadas(f.publicaciones);
       const cola = f.publicaciones.filter((p) => p.estado === 'pendiente');
       if (!cola.length) break;
       let caido = null;

@@ -66,6 +66,15 @@ test('Mes de publicaciones', { skip: !PG && 'sin PRUEBAS_PG_URL' }, async (t) =>
     assert.equal(c.publicaciones.length, 30); assert.equal(c.mes, '2027-01'); assert.equal(c.negocio, 'Burger Sol'); assert.ok(c.publicaciones.every((p) => p.video && p.imagen && p.texto));
     assert.equal(c.abierto, null, 'nadie lo ha abierto'); assert.equal(f.enviado_en, null, 'no se le mandó a nadie');
   });
+  await t.test('las que salieron con una foto que no va se hacen otra vez una sola vez, con el calendario completo mientras tanto', async () => {
+    const L = await import('../src/mes/lote.js'), antes = await fila(id), vistas = [];
+    assert.equal(await L.corregirUnaVez({ folio: 'aaaa11', dias: [11, 24, 30], clave: 'prueba_fotos' }), 3);
+    assert.equal(await L.corregirUnaVez({ folio: 'aaaa11', dias: [11, 24, 30], clave: 'prueba_fotos' }), 0, 'una sola vez');
+    const r = await I.pasada({ deps: { ...deps, acomodar: async (ps) => { for (const p of ps) { vistas.push(p.dia); p.escenas[1].pantalla = 'Otra'; p.pantallas = true; } }, pieza: async (n, ref, p) => { assert.equal((await C.leer(antes.calendario)).publicaciones.length, 30); return deps.pieza(n, ref, p); } } });
+    assert.equal(r.estado, 'listo'); assert.deepEqual(vistas, [11, 24, 30], 'se comparan con su foto antes de hacer el video');
+    const d = await fila(id); assert.equal(d.calendario, antes.calendario);
+    for (const p of d.publicaciones) { const x = antes.publicaciones.find((y) => y.n === p.n), toca = [11, 24, 30].includes(p.dia); assert.equal(p.dia, x.dia); assert.equal(p.texto, x.texto); assert.equal(p.video !== x.video, toca); assert.equal(p.anterior, undefined); assert.equal(p.estado, 'lista'); }
+  });
   await t.test('ya listo no se vuelve a hacer; sin fotos suficientes lo dice y no inventa', async () => {
     assert.deepEqual(await I.pasada({ deps }), { nada: true });
     const b = await G.encargar(2, { mes: '2027-01' });
