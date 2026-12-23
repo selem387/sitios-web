@@ -34,7 +34,7 @@ const MARCA = (p) => `<i class="marca ${p.publicada ? 'aprobada' : esc(p.decisio
  * publicaciones); y la del equipo, que se ve como la primera pero no cuenta visitas ni elige plan. Con sesión de operador,
  * además corrige textos y manda rehacer.
  */
-export function paginaCalendario(cal, planes, { equipo = false, operador = false, cliente = false, adelanto = false, prueba = false } = {}) {
+export function paginaCalendario(cal, planes, { equipo = false, operador = false, cliente = false, adelanto = false, prueba = false, pasos = false } = {}) {
   const [a, m] = cal.mes.split('-').map(Number);
   const mes = MESES[m - 1];
   const total = new Date(Date.UTC(a, m, 0)).getUTCDate();
@@ -65,6 +65,7 @@ header{background:var(--c);color:#fff;padding:calc(26px + env(safe-area-inset-to
 .quien{display:flex;align-items:center;gap:12px;font-weight:600}.quien img{height:44px;max-width:150px;object-fit:contain;background:#fff;border-radius:8px;padding:5px}
 h1{font-size:clamp(34px,9.4vw,64px);line-height:1;letter-spacing:-.025em;font-weight:800;margin:16px 0 12px;text-wrap:balance}
 header p{margin:0;font-size:18px;max-width:34em}
+.rec{list-style:none;margin:0 0 22px;padding:0;max-width:640px;display:grid;grid-template-columns:repeat(4,1fr);gap:8px;font-size:14px;line-height:1.25}.rec li{border-top:4px solid #ffffff59;padding-top:8px}.rec .ya,.rec .aqui{border-color:#fff}.rec .aqui{font-weight:700}
 .semana,.mes{display:grid;grid-template-columns:repeat(7,minmax(0,1fr));gap:5px}
 .semana{padding:20px 0 8px;color:var(--gris);font-size:15px;font-weight:600;text-align:center}.semana span span{display:none}
 .dia{display:block;width:100%;text-align:center;transition:transform .2s}
@@ -112,7 +113,7 @@ dialog{border:0;padding:0;margin:0;color:var(--tinta);background:#fff;max-width:
 #oferta{width:min(960px,94vw);margin:auto;border-radius:18px;padding:14px 28px 28px}}
 @media(prefers-reduced-motion:reduce){*{transition:none!important}}
 </style></head><body>
-${prueba ? '<div class="equipo deprueba"><div class="marco"><b>Prueba.</b> Así lo ve el negocio. <a href="/negocios/prueba">Volver a los pasos de la prueba</a></div></div>' : ''}${equipo ? `<div class="equipo"><div class="marco"><b>Vista del equipo.</b> Así la ve el negocio. Lo que abras aquí no cuenta como su visita.${operador ? ' Al abrir un día puedes cambiar su texto o mandarla rehacer.' : ''}</div></div>${adelanto ? `<div class="equipo falta"><div class="marco"><b>Adelanto: ${videos ? `${videos} de ${pubs.length} videos hechos` : 'faltan los videos'}.</b> Por ahora ves una foto, el texto y lo que dirá cada video. El negocio todavía no puede abrirlo.</div></div>` : ''}` : ''}<header><div class="marco"><div class="quien">${cal.logo ? `<img src="${esc(cal.logo)}" alt="${esc(cal.negocio)}">` : `<span>${esc(cal.negocio)}</span>`}</div>
+${prueba ? '<div class="equipo deprueba"><div class="marco"><b>Prueba.</b> Así lo ve el negocio. <a href="/negocios/prueba">Volver a los pasos de la prueba</a></div></div>' : ''}${equipo ? `<div class="equipo"><div class="marco"><b>Vista del equipo.</b> Así la ve el negocio. Lo que abras aquí no cuenta como su visita.${operador ? ' Al abrir un día puedes cambiar su texto o mandarla rehacer.' : ''}</div></div>${adelanto ? `<div class="equipo falta"><div class="marco"><b>Adelanto: ${videos ? `${videos} de ${pubs.length} videos hechos` : 'faltan los videos'}.</b> Por ahora ves una foto, el texto y lo que dirá cada video. El negocio todavía no puede abrirlo.</div></div>` : ''}` : ''}<header><div class="marco">${pasos && !cliente ? '<ol class="rec" aria-label="Pasos"><li class="ya">Tu página ✓</li><li class="ya">Tu dominio ✓</li><li class="aqui" aria-current="step">Tus publicaciones</li><li>Tu plan</li></ol>' : ''}<div class="quien">${cal.logo ? `<img src="${esc(cal.logo)}" alt="${esc(cal.negocio)}">` : `<span>${esc(cal.negocio)}</span>`}</div>
 <h1>${cliente ? `Aprueba tus publicaciones de ${mes}` : `Tu ${mes} ya está listo`}</h1><p>${cliente ? 'Toca un día, mírala y apruébala. Solo sale en tus redes lo que tú apruebas.' : `${pubs.length} publicaciones${cuenta ? `, ${cuenta}` : ''}. Toca un día para verla.`}</p></div></header>
 <main class="marco"><div class="semana" aria-hidden="true">${DIAS.map((d) => `<span>${d[0].toUpperCase()}<span>${d.slice(1)}</span></span>`).join('')}</div>
 <div class="mes">${celdas}</div>${videos ? '<p class="nota">Las que tienen un triángulo son videos.</p>' : ''}

@@ -116,6 +116,7 @@ test('Venta de planes', { skip: !PG && 'sin PRUEBAS_PG_URL' }, async (t) => {
         const y = await (await sitio(`/p/${f}`)).text(); assert.match(y, /Ya tienes tu página y tu dominio/); assert.match(y, /el mes de publicaciones que hemos preparado para ti/); assert.match(y, new RegExp(`calendario/${tk}"`));
         assert.match(await (await sitio(`/p/${f}?elegir=1`)).text(), /Me gusta esta/);
       }
+      if (i === 7) assert.match(await (await app.request(`/calendario/${tk}`)).text(), /aria-current="step">Tus publicaciones/);
       if (i === 7) await post(`/calendario/${tk}/evento`, { tipo: 'abierto' });
       if (i === 8) { const e = await (await post(`/calendario/${tk}/evento`, { tipo: 'plan', plan: 'anio' })).json(); await app.request(e.pago); assert.match(paso(await pagina()), />8<\/span>/, 'elegir sin pagar no lo da por hecho'); await post(`/calendario/${tk}/pago-prueba/anio`); assert.match((await sitio(`/p/${f}`)).headers.get('location'), new RegExp(`calendario/${tk}/listo`)); }
       if (i === 10) { assert.match(await (await app.request(`/calendario/${tk}`)).text(), /Volver a los pasos de la prueba/); await post(`/calendario/${tk}/decidir`, { dia: 3, que: 'aprobar' }); }
@@ -126,6 +127,14 @@ test('Venta de planes', { skip: !PG && 'sin PRUEBAS_PG_URL' }, async (t) => {
     assert.equal((await forma('/negocios/prueba', { celular: '9997778800' })).status, 303); assert.equal(await estado(), '10000000000', 'otra vez desde el principio');
     await q(`DELETE FROM prospeccion.negocios WHERE folio=$1`, [f]).catch(() => {});
     cuenta = otra;
+  });
+  await t.test('el calendario de la prueba es el de Mare Que Burger aunque le falten videos', async () => {
+    const o = await fila('rka7xa'), pubs = Array.from({ length: 24 }, (_, i) => ({ dia: i + 1, imagen: `https://x.example/f${i}.jpg`, texto: `Mare ${i}`, ...(i % 2 ? { video: `https://x.example/v${i}.mp4` } : { adelanto: { formato: 'x', escenas: [{ pantalla: 'a', voz: 'b' }], cierre: 'c' } }) }));
+    await q(`INSERT INTO prospeccion.meses (negocio_id, mes, estado, publicaciones) VALUES ($1,'2027-01','videos','[]')`, [o.id]);
+    await C.guardar({ referencia: 'prospecto:rka7xa:2027-01', negocio: 'Mare', mes: '2027-01', publicaciones: pubs });
+    const tk = await P.ponerMes(await fila(folio)), c = await C.leer(tk);
+    assert.equal(c.publicaciones.length, 24); assert.equal(c.publicaciones[0].texto, 'Mare 0'); assert.equal(C.enAdelanto(c), false, 'el negocio de prueba sí lo abre');
+    await q(`DELETE FROM prospeccion.meses WHERE negocio_id=$1`, [o.id]); await P.ponerMes(await fila(folio));
   });
   await t.test('aprobar deja su calendario listo; los botones salen en su momento', async () => {
     assert.equal((await (await post(`/negocios/${folio}/aprobar`)).json()).ok, true);
@@ -293,7 +302,8 @@ test('Venta de planes', { skip: !PG && 'sin PRUEBAS_PG_URL' }, async (t) => {
     const buscar = async (que) => { veces++; return que === 'otro' ? { opciones: [{ dominio: 'otro.mx' }], pedidoNoLibre: ['otro.com'] } : { opciones: [{ dominio: 'cafereal.com' }] }; };
     assert.deepEqual((await Rec.opcionesDominio(n, { buscar })).opciones, ['cafereal.com']); n = await fila('real11');
     await Rec.opcionesDominio(n, { buscar }); assert.equal(veces, 1, 'no busca dos veces lo mismo');
-    assert.deepEqual(await Rec.opcionesDominio(n, { idea: 'otro', buscar }), { opciones: ['otro.mx'], ocupados: ['otro.com'] });
+    assert.deepEqual(await Rec.opcionesDominio(n, { idea: 'otro', buscar }), { opciones: ['otro.mx'], ocupados: ['otro.com'], aparte: [] });
+    assert.match(Rec.listaDominios(n, '', { opciones: ['mare.online'], ocupados: [], aparte: ['mare.com'] }, { idea: 'mare.com' }), /mare\.com no entra en el regalo\. Estos sí\./);
     const cabe = (p) => p < 20;
     assert.match((await Rec.elegirDominio(n, 'x.com', { cotizar: async () => { throw Object.assign(new Error('x'), { codigo: 'no_disponible' }); }, cabe })).motivo, /ya está ocupado/);
     assert.equal((await Rec.elegirDominio(n, 'x.com', { cotizar: async () => ({ precio: 90 }), cabe })).ok, false);
