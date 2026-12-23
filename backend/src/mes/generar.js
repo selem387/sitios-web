@@ -426,6 +426,8 @@ export async function preparar(id, { log = (t) => console.log(`[mes] ${t}`), dep
         await conTono();
         // Se va guardando: si el sitio se reinicia, sigue donde iba. Si no salieron todas, se piden otra vez las que faltan.
         const antes = f.publicaciones; r = { publicaciones: [] };
+        // Lo que funciona en su giro (mes/estudio). Con el interruptor apagado viene vacío, y si falla se escribe como siempre.
+        m.formulas = await (deps.formulas || (await import('./estudio/index.js')).formulasPara)(n, f.mes, { giro: m.giro, log: L }).catch((e) => { L(`sin el estudio de su giro: ${e.message}`); return []; });
         // Con el interruptor 'ideas', primero se califican 60 y se escriben las mejores (ideas.js). Las calificadas se guardan: un reinicio no las propone otra vez.
         const conIdeas = await (deps.conIdeas || (async () => (await import('../prospectos/automaticos.js')).encendido('ideas')))();
         const redacta = (o) => (conIdeas ? deps.escribirIdeas(m, { ...o, plan: f.ideas, alPlan: async (x) => { f.ideas = x; await pdb.q('UPDATE prospeccion.meses SET ideas=$2 WHERE id=$1', [f.id, JSON.stringify(x)]); } }) : (deps.escribir || escribir)(m, o));

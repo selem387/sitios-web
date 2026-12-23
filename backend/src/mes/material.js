@@ -8,7 +8,7 @@ import { giroReal } from './giro.js';
 const limpio = (s, max = 600) => String(s ?? '').replace(/\s+/g, ' ').trim().slice(0, max);
 const DIA = 86400e3;
 /** Negocios cuyas redes guardadas son de otro. */
-const AJENAS = new Set(['zewrfc', '62zsfr']); // Sushi BaRa; La Espiga: su Facebook es de un restaurante de otro país
+export const AJENAS = new Set(['zewrfc', '62zsfr']); // Sushi BaRa; La Espiga: su Facebook es de un restaurante de otro país
 
 /** Sus redes solo cuentan si se comprobó que son suyas (redes_enriquecer: 'listo'). Sushi BaRa (22-dic-2026): la página que se le encontró es de otro restaurante, con otra dirección y otro logo. */
 export const redesPropias = (n) => n?.redes_estado === 'listo' && !AJENAS.has(n.folio);

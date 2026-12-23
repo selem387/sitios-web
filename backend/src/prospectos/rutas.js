@@ -554,6 +554,14 @@ export function registerProspectosRoutes(app) {
     try { return c.json(await (await import('./automaticos.js')).cambiar(b.nombre, b.encendido)); }
     catch (err) { return c.json({ error: err.message }, 400); }
   });
+  // Estudio por giro (mes/estudio): verlo con sus ligas y lo gastado, y hacer uno solo sin encender la renovación. Este sí gasta consultas.
+  app.get('/prospectos/v1/estudios', async (c) => (claveInterna(c) ? c.json(await (await import('../mes/estudio/index.js')).resumen({ clave: c.req.query('giro') || null })) : c.json({ error: 'no' }, 401)));
+  app.post('/prospectos/v1/estudios', async (c) => {
+    if (!claveInterna(c)) return c.json({ error: 'no' }, 401);
+    const b = await c.req.json().catch(() => ({}));
+    try { return c.json(await (await import('../mes/estudio/index.js')).estudiar(String(b.giro || ''), String(b.tipo || 'mes'))); }
+    catch (err) { return c.json({ error: err.message }, 400); }
+  });
   // Vista sin mandar nada: a quién le llegaría el seguimiento ahora mismo.
   app.get('/prospectos/v1/seguimiento/vista', async (c) => {
     if (!claveInterna(c)) return c.json({ error: 'no' }, 401);
