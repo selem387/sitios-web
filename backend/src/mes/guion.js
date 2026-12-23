@@ -271,7 +271,7 @@ export async function comprobar(ps, m, { pedir = pedirJSON, previas = [], ahora 
 }
 
 /** Pide `cuantas` publicaciones y se queda con las que pasan la revisión del código y la de los hechos. Dos tandas a la vez, con ángulos distintos. */
-export async function escribir(m, { cuantas = 30, previas = [], pedir = pedirJSON, ahora = new Date(), log = () => {}, nota = '', comprueba = comprobar, alGuardar = null } = {}) {
+export async function escribir(m, { cuantas = 30, previas = [], pedir = pedirJSON, ahora = new Date(), log = () => {}, nota = '', texto = '', comprueba = comprobar, alGuardar = null } = {}) {
   const buenas = [], uso = new Map(), rechazos = [];
   const contar = (p) => p.escenas.forEach((e) => uso.set(String(e.foto), (uso.get(String(e.foto)) || 0) + 1));
   previas.forEach(contar);
@@ -283,7 +283,7 @@ export async function escribir(m, { cuantas = 30, previas = [], pedir = pedirJSO
       const n = Math.min(4, cuantas - buenas.length), ya = [...previas, ...buenas];
       const porAngulo = angulos.map((a) => `${a} (${ya.filter((p) => p.angulo === a).length}): ${ANGULOS[a]}`).join('\n');
       const contenido = `DATOS DEL NEGOCIO\n${mat}${m.horarios ? '' : '\nHorario: sus datos no coinciden, NO menciones días ni horas de apertura.'}\n\nFOTOS (prefiere las menos usadas, sobre todo en la primera escena)\n${fotosTexto(m, uso)}\n\nÁNGULOS (entre paréntesis, cuántas llevamos; prefiere los que llevan menos y que los datos respalden)\n${porAngulo}\n\n`
-        + `YA ESCRITAS (no las repitas)\n${ya.map((p) => `- ${p.angulo} | ${p.tema} | ${p.escenas[0].pantalla} | ${p.texto.slice(0, 40)}`).join('\n') || 'ninguna'}\n\n${nota ? `QUÉ ESTABA MAL EN LA ANTERIOR (lo dijo el equipo; corrígelo sin inventar datos)\n${nota}\n\n` : ''}${rechazos.length ? `ERRORES DE LA TANDA ANTERIOR, no los repitas\n${rechazos.slice(-8).join('\n')}\n\n` : ''}Escribe ${n} publicaciones nuevas.`;
+        + `YA ESCRITAS (no las repitas)\n${ya.map((p) => `- ${p.angulo} | ${p.tema} | ${p.escenas[0].pantalla} | ${p.texto.slice(0, 40)}`).join('\n') || 'ninguna'}\n\n${nota ? `QUÉ ESTABA MAL EN LA ANTERIOR (lo dijo el equipo; corrígelo sin inventar datos)\n${nota}\n\n` : ''}${texto ? `SOLO CAMBIA EL VIDEO. El texto de esta publicación se queda como está; las escenas, la voz y el cierre hablan de lo mismo que él, sin contradecirlo, con otras fotos u otro arranque\n${texto}\n\n` : ''}${rechazos.length ? `ERRORES DE LA TANDA ANTERIOR, no los repitas\n${rechazos.slice(-8).join('\n')}\n\n` : ''}Escribe ${n} publicaciones nuevas.`;
       const l = await pedirLista(redactando(pedir, log), 'publicaciones', { system: SISTEMA, contenido, schema: ESQ, max_tokens: 9000, timeoutMs: 240000 });
       const pasan = [];
       for (const x of l.slice(0, 8)) {
