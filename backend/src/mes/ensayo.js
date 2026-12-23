@@ -5,7 +5,7 @@ import { materialDe } from './material.js';
 import { catalogar, escribir, textoMaterial } from './guion.js';
 
 /** Qué se ensaya; cambiar la clave lo corre otra vez. */
-export const ENSAYO = { clave: 'ensayo_1', folios: ['yw5ubh', 'w9dja9'], cuantas: 10 };
+export const ENSAYO = { clave: 'ensayo_2', folios: ['yw5ubh', 'w9dja9'], cuantas: 10 };
 
 export async function ensayar({ ensayo = ENSAYO, log = (t) => console.log(`[ensayo] ${t}`), deps = {} } = {}) {
   const q = deps.q || pdb.q, clave = `mes_${ensayo.clave}`;

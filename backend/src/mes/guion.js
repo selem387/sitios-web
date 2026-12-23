@@ -53,7 +53,8 @@ const DIGITOS = (t) => String(t).replace(/(\d),(\d{3})/g, '$1$2').match(/\d+(?:[
 const D = '(lunes|lun|martes|mar|mi[eé]rcoles|mi[eé]|jueves|jue|viernes|vie|s[aá]bados?|s[aá]b|domingos?|dom)';
 export const HORARIO = new RegExp(`\\b\\d{1,2}([:.]\\d\\d)?\\s*(a\\.? ?m\\b|p\\.? ?m\\b|hrs?\\b)|\\b${D}\\s*(a|al|-)\\s*${D}\\b|\\btodos los d[ií]as\\b|\\b(abrimos|cerramos) (los|el)\\b`, 'i');
 /** Promesas de servicio que casi siempre son inventadas: solo valen si el negocio las dice. */
-const PROMESAS = [/en minutos/i, /sin esper(a|as|ar)\b/i, /no hay (larga )?espera/i, /(llega|entrega|servicio|pedido)s? (muy )?r[aá]pid/i, /al instante|al momento/i, /hech[oa]s? a mano/i, /del horno|horneado aqu[ií]/i, /reci[eé]n (hech|hornead)/i, /d[ií]a a d[ií]a|cada d[ií]a|a diario/i, /sin reservaci[oó]n|reserva/i, /bien empa(cad|quetad)/i, /ingredientes? (locales|org[aá]nic|premium|de primera)/i, /receta (secreta|familiar|de la abuela)/i];
+const PROMESAS = [/en minutos/i, /sin esper(a|as|ar)\b/i, /no hay (larga )?espera/i, /(llega|entrega|servicio|pedido)s? (muy )?r[aá]pid/i, /al instante|al momento/i, /hech[oa]s? a mano/i, /del horno|horneado aqu[ií]/i, /reci[eé]n (hech|hornead)/i, /d[ií]a a d[ií]a|cada d[ií]a|a diario/i, /sin reservaci[oó]n|reserva/i, /bien empa(cad|quetad)/i, /ingredientes? (locales|org[aá]nic|premium|de primera)/i, /receta (secreta|familiar|de la abuela)/i,
+  /todas las noches|cada noche/i, /\btod[oa]s (coinciden|dicen|lo dicen|repiten|vuelven)/i, /\bincluye[n]?\b/i, /\bsegur[oa]s? para\b|[eé]xito seguro/i, /m[uú]sica en vivo/i, /\b(muy )?fresc[oa]s?\b/i, /\bartesanal(es)?\b/i, /tiene[n]? (sus )?(fans|seguidores)/i];
 const GASTADA = /\bno es (solo|s[oó]lo|solamente|cualquier|magia|marketing|casualidad)\b|\bno es un[ao]? [^.?!\n]{0,40}\bcualquiera\b/i;
 
 /** Todo el texto que la gente ve u oye. */
@@ -129,6 +130,18 @@ REGLA DURA: solo puedes afirmar lo que está en los datos. No inventes ingredien
 - Escribe como habla la gente de ahí, con frases concretas sobre la comida o el lugar. Evita las fórmulas de anuncio: "No es solo…, es…", "una experiencia", "cada mordida", "sin complicaciones". Una idea por publicación.
 - texto: abre con una línea que haga seguir leyendo, luego 2 a 5 frases útiles con aire (saltos de línea), una invitación y de 2 a 5 hashtags. Como máximo dos emojis. Sin guiones largos.`;
 
+const COMUN = new Set('foto plato grande grandes pequeno pequena blanco blanca negro negra rojo roja verde verdes amarillo oscura oscuro clara sobre algo parece podria mesa fondo entre color'.split(' '));
+/**
+ * El revisor pone en duda "huevo poché" y a veces deja "huevo poché" en el nombre (ensayo del 23-dic-2026). Lo que quedó en duda se
+ * quita aquí: del nombre entero, y de la descripción solo el pedazo que lo dice.
+ */
+export function sinDudas(f) {
+  const raiz = (w) => w.replace(/e?s$/, ''), malas = new Set((f.dudas || []).flatMap((d) => norm(String(d).split(/[:;(]/)[0]).split(' ')).filter((w) => w.length > 3 && !COMUN.has(w)).map(raiz));
+  if (!malas.size) return f;
+  const dice = (t) => norm(t).split(' ').some((w) => malas.has(raiz(w)));
+  return { ...f, nombre: dice(f.nombre) ? '' : f.nombre, que: !dice(f.que) ? f.que : String(f.que || '').split(/(?:,|;| con | y | sobre | junto a )/).map((x) => x.trim()).filter((x) => x && !dice(x)).join(', ') };
+}
+
 /**
  * Mira las fotos una por una: qué se ve de verdad y cuáles no sirven (borrosas, con letreros encima, de temporada, de otra
  * marca). Las descripciones guardadas a veces traen datos que no se ven.
@@ -147,7 +160,7 @@ Mira cada foto con calma y compara cada cosa que dice su descripción.
     schema: { type: 'object', required: ['fotos'], properties: { fotos: { type: 'array', items: { type: 'object', required: ['id', 'dudas', 'nombre', 'que', 'igual'], properties: { id: { type: 'string' }, dudas: { type: 'array', items: { type: 'string' } }, nombre: { type: 'string' }, que: { type: 'string' }, igual: { type: 'boolean' } } } } } }, max_tokens: 2500, timeoutMs: 180000 });
     const por = new Map(l.map((x) => [String(x.id).replace(/\D/g, ''), x]));
     // La que nadie confirmó se queda sin descripción: puede salir en un video, pero no respalda ningún dato.
-    return fotos.map((f) => { const x = por.get(f.id); return !x ? { ...f, nombre: '', que: '' } : x.igual === true && !x.dudas?.length ? f : { ...f, nombre: String(x.nombre || '').slice(0, 80), que: String(x.que || '').slice(0, 260), dudas: (x.dudas || []).map(String).slice(0, 5) }; });
+    return fotos.map((f) => { const x = por.get(f.id); return !x ? { ...f, nombre: '', que: '' } : x.igual === true && !x.dudas?.length ? f : sinDudas({ ...f, nombre: String(x.nombre || '').slice(0, 80), que: String(x.que || '').slice(0, 260), dudas: (x.dudas || []).map(String).slice(0, 5) }); });
   };
   for (let i = 0; i < m.fotos.length; i += 6) {
     const lote = m.fotos.slice(i, i + 6);
@@ -178,6 +191,8 @@ const enTexto = (p, i) => `Publicación ${i + 1} (${p.angulo}: ${p.tema})\n${p.e
  * los datos, porque preguntarle solo "¿qué es inventado?" hacía que marcara hasta lo que dicen las fotos. → [[frases], …] o null si no contestó
  */
 export async function inventos(ps, m, { pedir = pedirJSON } = {}) {
+  // De a una: con seis juntas el revisor dejaba pasar "eso incluye agua y cariño extra" (ensayo del 23-dic-2026).
+  if (ps.length > 1) return (await Promise.all(ps.map((p) => inventos([p], m, { pedir }).catch(() => [null])))).map((x) => x[0]);
   const datos = textoMaterial(m), base = norm(datos), palabras = new Set(base.split(' '));
   const l = listaDe((await pedir({ system: `Revisas publicaciones de un negocio antes de que salgan, para que no prometan nada falso.
 Para cada publicación haz la lista de sus afirmaciones concretas sobre el negocio, su comida, su lugar o su servicio. De cada una:
@@ -185,7 +200,7 @@ Para cada publicación haz la lista de sus afirmaciones concretas sobre el negoc
 - respaldo: el pedazo de los DATOS que la sostiene, copiado tal cual. Si no hay ninguno, déjalo vacío.
 - inventada: true solo si los DATOS no la sostienen.
 Todo lo que está en los DATOS es verdad, también las descripciones de las fotos: si una foto se describe como "pizza con jamón y albahaca", decir que hay pizza con jamón y albahaca es correcto. Decir lo mismo con otras palabras también es correcto.
-SÍ es inventada: un ingrediente, cantidad, tamaño, forma de preparar, rapidez, empaque, horario o reservación que no está en los datos; algo que el cliente no escribió; "hecho aquí", "siempre", "todos los días" si los datos no lo dicen.
+SÍ es inventada: un ingrediente, cantidad, tamaño, forma de preparar, rapidez, empaque, horario o reservación que no está en los datos; algo que el cliente no escribió; algo que se le regala o se incluye; que todos opinan lo mismo; que algo es seguro o cómodo para alguien; decir un producto junto a una foto que se describe como otra cosa; "hecho aquí", "siempre", "todos los días" si los datos no lo dicen.
 No pongas en la lista las preguntas, las invitaciones, las bromas ni las opiniones ("se antoja", "qué rico").`,
     contenido: `DATOS\n${datos}\n\n${ps.map(enTexto).join('\n\n')}`, max_tokens: 7000, timeoutMs: 240000,
     schema: { type: 'object', required: ['revision'], properties: { revision: { type: 'array', items: { type: 'object', required: ['publicacion', 'afirmaciones'], properties: { publicacion: { type: 'number' }, afirmaciones: { type: 'array', items: { type: 'object', required: ['frase', 'respaldo', 'inventada'], properties: { frase: { type: 'string' }, respaldo: { type: 'string' }, inventada: { type: 'boolean' } } } } } } } } } })).data, 'revision');

@@ -107,12 +107,12 @@ test('los hechos se revisan aparte: lo inventado se corrige una vez y, si sigue,
   const pedir = async (o) => { llamadas.push(o.contenido);
     const ok = (publicacion) => ({ publicacion, afirmaciones: [{ frase: 'El pan de la casa', respaldo: 'El pan hecho en casa', inventada: false }, { frase: 'pan casero', respaldo: 'pan hecho en casa', inventada: true }] });
     const mal = (publicacion, frase) => ({ publicacion, afirmaciones: [{ frase, respaldo: '', inventada: true }] });
-    if (llamadas.length === 1) return { data: { revision: [ok(1), mal(2, 'con ajo de la casa'), mal(3, 'Carne de búfalo')] } };
-    if (llamadas.length === 2) return { data: { publicaciones: [p({ tema: 'papas', texto: `Unas papas al lado. ${p().texto}`, escenas: [{ ...p().escenas[0], pantalla: 'Papas' }, p().escenas[1]] }), terca] } };
-    return { data: { revision: [ok(1), mal(2, 'Carne de búfalo')] } }; };
+    if (/INVENTADO/.test(o.contenido)) return { data: { publicaciones: [p({ tema: 'papas', texto: `Unas papas al lado. ${p().texto}`, escenas: [{ ...p().escenas[0], pantalla: 'Papas' }, p().escenas[1]] }), terca] } };
+    return { data: { revision: [/ajo de la casa/.test(o.contenido) ? mal(1, 'con ajo de la casa') : /búfalo/.test(o.contenido) ? mal(1, 'Carne de búfalo') : ok(1)] } }; };
   const x = await comprobar([buena, mala, terca], m, { pedir, ahora: AHORA });
   assert.deepEqual(x.buenas.map((y) => y.tema), ['pan de la casa', 'papas']); assert.match(x.buenas[1].texto, /Unas papas/); assert.match(x.rechazos.join(), /necia: inventa "Carne de búfalo"/);
-  assert.match(llamadas[1], /INVENTADO: "con ajo de la casa"/);
+  assert.match(llamadas.find((t) => /INVENTADO/.test(t)), /INVENTADO: "con ajo de la casa"/);
+  assert.equal(llamadas.filter((t) => !/INVENTADO/.test(t)).length, 5, 'cada publicación se revisa sola: tres y luego las dos corregidas');
   const mudo = await comprobar([buena], m, { pedir: async () => ({ data: {} }), ahora: AHORA });
   assert.equal(mudo.buenas.length, 0, 'si el revisor no contesta, no se da por buena');
 });
@@ -141,4 +141,10 @@ test('cada descripción de foto se comprueba antes de usarla: lo dudoso se quita
 });
 test('los signos van pegados a la palabra resaltada', () => {
   assert.deepEqual(['¿Le *entras*?', '¿*Sushi con carne*?', 'Mira cómo *cae*', '"*Muy fresco*"', 'Uno: *la viste*'].map(pegarSignos), ['¿Le *entras?*', '*¿Sushi con carne?*', 'Mira cómo *cae*', '*"Muy fresco"*', 'Uno: *la viste*']);
+});
+test('lo que quedó en duda en una foto no se queda en su nombre ni en su descripción', async () => {
+  const { sinDudas } = await import('../src/mes/guion.js');
+  const f = sinDudas({ id: '238', nombre: 'pizza con huevo poché y jamón', que: 'pizza con salsa roja, hojas verdes, jamón, queso rallado y un huevo cocido entero en el centro', dudas: ['huevo poché: parece huevo cocido entero'] });
+  assert.equal(f.nombre, ''); assert.doesNotMatch(f.que, /huevo/); assert.match(f.que, /jamón/);
+  const b = { id: '1', nombre: 'terraza', que: 'mesas', dudas: [] }; assert.equal(sinDudas(b), b);
 });

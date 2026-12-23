@@ -37,3 +37,10 @@ test('un video que dice algo que la foto no muestra no se queda, ni al último i
   assert.deepEqual(await r([{ falla: 'letra cortada', tipo: 'forma' }], false), { ok: true, motivos: [], falso: false }, 'una falla que no se confirma no rechaza el video');
   assert.equal((await r([{ falla: 'no hay huevo', tipo: 'foto_no_corresponde' }])).falso, true); assert.deepEqual(await r([{ falla: 'letra cortada', tipo: 'forma' }]), { ok: false, motivos: ['letra cortada'], falso: false });
 });
+
+test('si la fila de los videos con estilo de fotos se traba, los animados siguen', async () => {
+  const { tomarDe } = await import('../src/mes/generar.js');
+  const cola = ['cine', 'motion_moderna', 'album', 'recap'].map((formato) => ({ formato }));
+  assert.equal(tomarDe(cola, true).formato, 'motion_moderna'); assert.equal(tomarDe(cola, false).formato, 'cine'); assert.equal(tomarDe(cola, true).formato, 'recap');
+  assert.equal(tomarDe(cola, true), undefined, 'no toma de la fila trabada'); assert.equal(tomarDe(cola, false).formato, 'album'); assert.equal(tomarDe(cola, false), undefined);
+});
