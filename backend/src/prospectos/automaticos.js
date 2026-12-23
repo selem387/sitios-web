@@ -90,3 +90,14 @@ export async function encenderCalentamientoUnaVez({ q = pdb.q } = {}) {
   await q(`INSERT INTO prospeccion.config (clave, valor) VALUES ('calentamiento_inicio', $1) ON CONFLICT DO NOTHING`, [new Date().toISOString()]);
   return cambiar('calentamiento', true, { q });
 }
+
+/**
+ * Encendido de las promociones confirmadas por el equipo (23-dic-2026, Sebastián: "Sí, sí", tras ensayarlas con la IA real: 4 de 4). Una
+ * sola vez, con la marca 'ofertas_inicio': si luego se apaga a mano, no se vuelve a prender. No le escribe a nadie; 'ofertas_dueno' sigue apagado.
+ */
+export async function encenderOfertasUnaVez({ q = pdb.q } = {}) {
+  if (q === pdb.q && !pdb.activo()) return null;
+  await migrar(q);
+  const puesta = await q(`INSERT INTO prospeccion.config (clave, valor) VALUES ('ofertas_inicio', $1) ON CONFLICT DO NOTHING RETURNING clave`, [new Date().toISOString()]);
+  return puesta.rows.length ? cambiar('ofertas', true, { q }) : interruptores({ q, fresco: true });
+}
