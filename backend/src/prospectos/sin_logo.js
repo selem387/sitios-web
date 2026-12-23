@@ -22,7 +22,7 @@ export function elegir(assets = [], fotoFuera = null) {
   };
 }
 
-export async function sinLogoUnaVez({ clave, folio, fotoFuera = null, rehacerClave, soloVisibles = false }) {
+export async function sinLogoUnaVez({ clave, folio, fotoFuera = null, rehacerClave, soloVisibles = false, conMaterialRevisado = false }) {
   if (!pdb.activo()) return;
   const hecho = (await pdb.q(`SELECT 1 FROM prospeccion.config WHERE clave = $1`, [clave])).rows.length > 0;
   const L = (t) => console.log(`[sin-logo] ${folio} ${t}`);
@@ -32,6 +32,14 @@ export async function sinLogoUnaVez({ clave, folio, fotoFuera = null, rehacerCla
   if (!hecho) await quitar(n, { clave, fotoFuera, L });
   const { visibles } = soloVisibles ? await import('./rutas.js') : {};
   const letras = [...new Set((soloVisibles ? visibles(n) : (n.opciones || [])).map((o) => o.letra).filter(Boolean))];
+  // Con material revisado (corregir_17.js): deja fuera las fotos que no son del negocio, como en la corrección anterior.
+  // Sin esto, rehacer trae de vuelta fotos y logos que ya se habían quitado (23-dic-2026, Burger's 66).
+  if (conMaterialRevisado) {
+    const { corregir17UnaVez } = await import('./corregir_17.js');
+    const vis = (await import('./rutas.js')).visibles(n).filter((o) => letras.includes(o.letra));
+    await corregir17UnaVez({ clave: rehacerClave, lista: vis.map((o) => ({ folio, numero: o.i, letra: o.letra })) });
+    return;
+  }
   const m = await import('./rehacer_aprobadas.js');
   for (const letra of letras) await m.rehacerMontejoAJUnaVez({ clave: `${rehacerClave}_${letra.toLowerCase()}`, folio, letra, mantener: true });
 }
