@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { limpiarPropiedad, conPropiedades, paginaPropiedad, precioTexto } from '../src/panel/propiedades.js';
+import { limpiarPropiedad, conPropiedades, paginaPropiedad, precioTexto, numeroWhatsapp } from '../src/panel/propiedades.js';
 import { ideaDePropiedad } from '../src/panel/publicador.js';
 
 const HTML = '<html><head><title>X</title><meta name="description" content="d"></head><body class="l-portada"><header class="barra"><nav><a href="#servicios">Servicios</a></nav></header><main><section class="hero h-portada"><h1>Hola</h1></section><section class="sec" id="servicios">S</section></main><footer>F</footer><a class="wa" href="https://wa.me/52999?text=x" target="_blank">wa</a></body></html>';
@@ -27,7 +27,11 @@ test('la ficha pública conserva el diseño y lleva WhatsApp con la propiedad', 
   assert.match(h, /<header class="barra">/);
   assert.match(h, /<h1>Casa en Cholul<\/h1>/);
   assert.match(h, /RealEstateListing/);
-  assert.match(h, /<a class="wa" href="https:\/\/wa\.me\/529991112233\?text=[^"]*Casa%20en%20Cholul/);
+  const liga = new URL(h.match(/<a class="wa-ficha" href="([^"]+)"/)[1].replace(/&amp;/g, '&'));
+  assert.equal(liga.origin + liga.pathname, 'https://wa.me/529991112233');
+  assert.equal(liga.searchParams.get('text'), 'Hola, me interesa la propiedad "Casa en Cholul": https://inmo.mx/propiedad/casa-cholul-p-1');
+  assert.match(h, /Preguntar por WhatsApp/);
+  assert.equal((h.match(/wa\.me/g) || []).length, 1, 'un solo botón de WhatsApp: el flotante del diseño se quita');
   assert.match(h, /<nav><a href="\/#servicios">/);
   assert.doesNotMatch(h, /id="servicios"/);
 });
@@ -46,4 +50,24 @@ test('un precio con "$1" no rompe la página (bug de marcadores de reemplazo)', 
   assert.equal((h.match(/class="hero/g) || []).length, 1);
   const f = paginaPropiedad(HTML, T, { wa: '52999' });
   assert.match(f, /\$1,200,000 MXN/);
+});
+
+test('la clave de la propiedad va en el mensaje y las comillas o signos del título no rompen la liga', () => {
+  const T = { ...P, datos: { ...P.datos, titulo: 'Casa "Zamia" & jardín 100%', clave: 'IA-7' } };
+  const h = paginaPropiedad(HTML, T, { url: 'https://inmo.mx/propiedad/z', wa: '529991112233' });
+  const liga = new URL(h.match(/<a class="wa-ficha" href="([^"]+)"/)[1].replace(/&amp;/g, '&'));
+  assert.equal(liga.searchParams.get('text'), 'Hola, me interesa la propiedad "Casa "Zamia" & jardín 100%" (IA-7): https://inmo.mx/propiedad/z');
+});
+
+test('sin número la ficha sale sin botón de WhatsApp (nunca uno roto)', () => {
+  const sin = HTML.replace(/<a class="wa"[\s\S]*?<\/a>/, '');
+  for (const wa of [null, undefined, '']) assert.doesNotMatch(paginaPropiedad(sin, P, { url: 'https://inmo.mx/x', wa }), /wa\.me|wa-ficha/);
+});
+
+test('número de WhatsApp: agrega la lada de México y descarta los incompletos', () => {
+  assert.equal(numeroWhatsapp('999 111 2233'), '529991112233');
+  assert.equal(numeroWhatsapp('+52 1 999 111 2233'), '529991112233');
+  assert.equal(numeroWhatsapp('+529991112233'), '529991112233');
+  assert.equal(numeroWhatsapp('0034 612 345 678'), '34612345678');
+  for (const v of ['', null, undefined, '12345', 'pendiente']) assert.equal(numeroWhatsapp(v), null);
 });

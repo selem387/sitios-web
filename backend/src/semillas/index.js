@@ -28,7 +28,8 @@ async function sembrar(carpeta) {
     if (ya) {
       const pp = await aplicarPlantilla(ya, e, s.plantilla_propia);
       const dom = s.dominio ? await conectarDominio(ya, e, s.dominio) : null;
-      return pp || dom ? { ...(pp ? { plantilla: pp } : {}), ...(dom ? { dominio: dom } : {}) } : null;
+      const wa = await ponerWhatsapp(ya, e, s.whatsapp);
+      return pp || dom || wa ? { ...(pp ? { plantilla: pp } : {}), ...(dom ? { dominio: dom } : {}), ...(wa ? { whatsapp: wa } : {}) } : null;
     }
   }
   if (!e) {
@@ -67,6 +68,7 @@ async function sembrar(carpeta) {
   await AP.ponerAuto(sv, true).catch((x) => console.error('[semillas] auto', x.message));
   await db.evento(e.id, 'semilla_sitio_vivo', { carpeta, letra, sitio_vivo_id: sv.id, slug: sv.slug });
   await aplicarPlantilla(sv, e, s.plantilla_propia);
+  await ponerWhatsapp(sv, e, s.whatsapp);
   const dom = s.dominio ? await conectarDominio(sv, e, s.dominio) : null;
   return { carpeta, letra, sitio_vivo_id: sv.id, slug: sv.slug, ...(dom ? { dominio: dom } : {}) };
 }
@@ -85,6 +87,24 @@ export async function aplicarPlantilla(sv, e, nombre) {
   invalidar(sv.id);
   await db.evento(e.id, 'semilla_plantilla', { sitio_vivo_id: sv.id, plantilla: nuevo });
   return nuevo || 'ninguna';
+}
+
+/**
+ * WhatsApp del sitio (23-dic-2026): lo guarda en Contacto, igual que si se escribiera en su panel, para el botón de las
+ * fichas de propiedad. Una sola vez por número: si después se cambia o se borra en el panel, manda lo del panel.
+ */
+export async function ponerWhatsapp(sv, e, numero) {
+  const n = String(numero || '').replace(/\D/g, '');
+  if (!n) return null;
+  const { q } = db;
+  const { porId, contenidoActual, invalidar } = await import('../panel/sitios.js');
+  const actual = await porId(sv.id); // la fila puede haber cambiado en los pasos anteriores
+  if (actual.contenido?.whatsapp_semilla === n) return null;
+  const contacto = { ...contenidoActual(e, actual).contacto, whatsapp: n };
+  await q(`UPDATE sitios_vivos SET contenido = contenido || $2::jsonb, version=version+1, actualizado=now() WHERE id=$1`, [sv.id, JSON.stringify({ contacto, whatsapp_semilla: n })]);
+  invalidar(sv.id);
+  await db.evento(e.id, 'semilla_whatsapp', { sitio_vivo_id: sv.id, whatsapp: n });
+  return n;
 }
 
 export const normalizarDominio = (d) => String(d || '').toLowerCase().trim().replace(/^https?:\/\//, '').replace(/\/.*$/, '').replace(/^www\./, '');

@@ -216,14 +216,37 @@ export function jsonLdPropiedad(p, url, negocio) {
   };
 }
 
+// Botón de WhatsApp de la ficha (pedido de Sebastián, 23-dic-2026): uno solo por página, siempre a la vista; en el celular
+// es una barra abajo y en la computadora va en la esquina. Los flotantes propios de cada diseño se ocultan en la ficha.
+const CSS_WA = `
+.wa-ficha{position:fixed;z-index:48;right:24px;bottom:24px;display:inline-flex;align-items:center;justify-content:center;gap:10px;min-height:56px;padding:0 26px;border-radius:999px;background:#25D366;color:#06281a;font-family:inherit;font-size:17px;font-weight:700;line-height:1.2;text-decoration:none;box-shadow:0 8px 24px rgba(0,0,0,.35)}
+.wa-ficha svg{width:26px;height:26px;flex:none;fill:currentColor}.wa-ficha:hover{background:#3be07c;color:#06281a}.wa-ficha:focus-visible{outline:3px solid #fff;outline-offset:3px;box-shadow:0 0 0 6px #06281a}
+.wa,.vq-wa,.hu-flota,.ix-flot{display:none!important}
+@media (max-width:767px){.wa-ficha{left:16px;right:16px;bottom:calc(14px + env(safe-area-inset-bottom,0px))}body{padding-bottom:calc(84px + env(safe-area-inset-bottom,0px))!important}}
+@media print{.wa-ficha{display:none}}`;
+const ICONO_WA = '<svg viewBox="0 0 32 32" aria-hidden="true"><path d="M16 3a13 13 0 0 0-11.2 19.6L3 29l6.6-1.7A13 13 0 1 0 16 3Zm0 23.7c-2 0-4-.6-5.7-1.6l-.4-.2-3.9 1 1-3.8-.3-.4A10.7 10.7 0 1 1 16 26.7Zm5.9-8c-.3-.2-1.9-1-2.2-1-.3-.1-.5-.2-.7.1l-1 1.3c-.2.2-.4.2-.7.1a8.8 8.8 0 0 1-4.4-3.8c-.3-.6.3-.5.9-1.7.1-.2 0-.4 0-.6l-1-2.4c-.3-.6-.5-.5-.7-.5h-.6c-.2 0-.6.1-.9.4-.3.3-1.2 1.1-1.2 2.8s1.2 3.2 1.4 3.5c.2.2 2.4 3.6 5.7 5 2.1.9 3 1 4 .8.7-.1 1.9-.8 2.2-1.5.3-.8.3-1.4.2-1.5l-.6-.3Z"/></svg>';
+
+/**
+ * Número para wa.me (solo dígitos, con país) a partir de lo que haya en Contacto, o null si no sirve: sin un número
+ * completo la ficha no lleva botón, para no mandar a nadie a un chat que no existe.
+ */
+export function numeroWhatsapp(v) {
+  let n = String(v ?? '').replace(/\D/g, '').replace(/^00/, '');
+  if (n.length === 10) n = `52${n}`;
+  if (/^521\d{10}$/.test(n)) n = `52${n.slice(3)}`; // formato viejo de celular en México
+  return n.length >= 11 && n.length <= 15 ? n : null;
+}
+
+/** Mensaje ya escrito con el que llega la persona: título, clave y liga de la propiedad. */
+export const mensajeWhatsapp = (d, url = '') => `Hola, me interesa la propiedad "${d.titulo}"${d.clave ? ` (${d.clave})` : ''}${url ? `: ${url}` : ''}`;
+
 /**
  * Ficha pública de una propiedad, armada sobre el HTML del sitio (mismo encabezado, paleta, letras y pie).
  * html = página de inicio ya renderizada; wa = número de WhatsApp (solo dígitos) o null.
  */
 export function paginaPropiedad(html, p, { base = '', url = '', negocio = '', wa = null } = {}) {
   const d = p.datos;
-  const msg = `Hola, me interesa la propiedad "${d.titulo}"${d.clave ? ` (${d.clave})` : ''}: ${url}`;
-  const waUrl = wa ? `https://wa.me/${wa}?text=${encodeURIComponent(msg)}` : null;
+  const waUrl = wa ? `https://wa.me/${wa}?text=${encodeURIComponent(mensajeWhatsapp(d, url))}` : null;
   const filas = [
     ['Operación', OPERACIONES[d.operacion]], ['Tipo', TIPOS[d.tipo]], ['Estado', d.estado === 'disponible' ? null : ESTADOS[d.estado]],
     ['Recámaras', d.recamaras], ['Baños', d.banos ? `${d.banos}${d.medios_banos ? ` + ${d.medios_banos} medio${d.medios_banos > 1 ? 's' : ''}` : ''}` : null],
@@ -245,7 +268,7 @@ ${d.amenidades?.length ? `<div class="caja" style="margin-top:18px"><h2>Amenidad
 ${d.servicios?.length ? `<div class="caja" style="margin-top:18px"><h2>Servicios</h2><ul class="am">${d.servicios.map((x) => `<li>${esc(x)}</li>`).join('')}</ul></div>` : ''}
 ${d.inversion ? `<div class="caja desc" style="margin-top:18px"><h2>Potencial de inversión</h2>${parrafos(d.inversion)}</div>` : ''}
 </div><aside class="lado"><div class="caja"><h2>Datos</h2><dl>${filas.map(([k, v]) => `<dt>${esc(k)}</dt><dd>${esc(v)}</dd>`).join('')}</dl>
-<div class="cta">${waUrl ? `<a class="btn" href="${esc(waUrl)}" target="_blank" rel="noopener">Me interesa</a>` : ''}${d.mapa_url ? `<a class="btn inv" style="background:var(--card);color:var(--fg);border:1px solid var(--bor)" href="${esc(d.mapa_url)}" target="_blank" rel="noopener">Ver ubicación</a>` : ''}</div></div></aside></div>
+${d.mapa_url ? `<div class="cta"><a class="btn inv" style="background:var(--card);color:var(--fg);border:1px solid var(--bor)" href="${esc(d.mapa_url)}" target="_blank" rel="noopener">Ver ubicación</a></div>` : ''}</div></aside></div>
 </div></main>`;
   const titulo = `${d.titulo} · ${precioTexto(d)}${negocio ? ` · ${negocio}` : ''}`;
   const desc = `${OPERACIONES[d.operacion]} · ${TIPOS[d.tipo]}${lugarTexto(d) ? ` en ${lugarTexto(d)}` : ''}. ${datosClave(d).join(', ')}.`.slice(0, 300);
@@ -253,8 +276,11 @@ ${d.inversion ? `<div class="caja desc" style="margin-top:18px"><h2>Potencial de
   let out = html.replace(/<!--seo-->[\s\S]*?<!--\/seo-->/, '').replace(/<link rel="canonical"[^>]*>/, '').replace(/<main>[\s\S]*<\/main>/, () => main)
     .replace(/<title>[^<]*<\/title>/, () => `<title>${esc(titulo)}</title>`)
     .replace('</head>', () => `<meta name="description" content="${esc(desc)}"><meta property="og:title" content="${esc(d.titulo)}"><meta property="og:description" content="${esc(desc)}">${p.imagenes?.[0] ? `<meta property="og:image" content="${esc(p.imagenes[0])}">` : ''}<meta property="og:type" content="website">${url ? `<link rel="canonical" href="${esc(url)}">` : ''}${ld}</head>`);
-  // El botón flotante de WhatsApp lleva el mensaje de esta propiedad.
-  if (waUrl) out = out.replace(/<a class="wa" href="[^"]*"/, () => `<a class="wa" href="${esc(waUrl)}"`);
+  if (waUrl) {
+    const boton = `<style>${CSS_WA}</style><a class="wa-ficha" href="${esc(waUrl)}" target="_blank" rel="noopener">${ICONO_WA}<span>Preguntar por WhatsApp</span></a>`;
+    out = out.replace(/<a class="wa"[^>]*>[\s\S]*?<\/a>/, '');
+    out = out.includes('</body>') ? out.replace('</body>', () => `${boton}</body>`) : out + boton;
+  }
   // Enlaces del menú (anclas de la página de inicio) apuntan a la portada.
   out = out.replace(/(<nav>[\s\S]*?<\/nav>)/, (nav) => nav.replace(/href="#/g, `href="${base}/#`));
   return out;
