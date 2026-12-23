@@ -20,14 +20,15 @@ export const FORMATOS = [
   E('marco', 'Marco con sus colores', 'marco', 'par_impacto', 'vol-11', 'entusiasta', 'normal'),
   E('profundidad', 'Efecto 3D', 'profundidad', 'par_editorial', 'vol-1', 'calida', 'normal'),
   { clave: 'vidrio', nombre: 'Vidrio roto', tipo: 'plantilla', min: 6, max: 12 },
-  E('mesa', 'Mesa de recuerdos', 'mesa', 'pacifico', 'vol-9', 'calida', 'normal', 3),
+  E('mesa', 'Mesa de recuerdos', 'mesa', 'lobster', 'vol-9', 'calida', 'normal', 3),
   E('dividida', 'Pantalla dividida', 'dividida', 'bangers', 'vol-12', 'divertida', 'normal', 4),
   E('recuerdo', 'Recuerdo de película', 'recuerdo', 'lobster', 'vol-9', 'calida', 'pausado'),
   E('tira', 'Tira de película', 'tira', 'bebas', 'vol-1', 'divertida', 'normal', 3),
   E('bn_color', 'Del blanco y negro al color', 'bn_color', 'par_premium', 'vol-10', 'elegante', 'normal'),
   E('elegante', 'Suave y elegante', 'elegante', 'dmserif', 'vol-10', 'elegante', 'pausado'),
   M('motion_rustica_45', 'Foto con sello, formato cuadro', 'rustica', '4:5', 'golpe', 'medio', 'media', 'divertida'),
-  E('y2k', 'Brillo', 'y2k', 'righteous', 'vol-12', 'divertida', 'agil'),
+  // Retirado el 23-dic: pinta todo de morado y la comida se ve de un color que no es.
+  { ...E('y2k', 'Brillo', 'y2k', 'righteous', 'vol-12', 'divertida', 'agil'), retirado: true },
   M('motion_elegante_45', 'Foto y panel, formato cuadro', 'elegante', '4:5', 'palabra', 'medio', 'media', 'calida'),
   M('motion_moderna_v', 'Foto y cinta, formato vertical', 'moderna', '9:16', 'linea', 'medio', 'media', 'calida'),
 ];
@@ -42,7 +43,7 @@ export function repartir(posts, { fotos = 99, desde = 0 } = {}) {
   const uso = new Map(), out = [];
   for (const p of posts) {
     const n = Math.min(fotos, p.escenas.length);
-    const sirve = (f) => (f.tipo === 'plantilla' ? fotos >= f.min : n >= Math.min(f.min, 4)) && !(p.sin || []).includes(f.clave);
+    const sirve = (f) => !f.retirado && (f.tipo === 'plantilla' ? fotos >= f.min : n >= Math.min(f.min, 4)) && !(p.sin || []).includes(f.clave);
     const orden = FORMATOS.map((f, i) => ({ f, i: (i - desde + FORMATOS.length * 9) % FORMATOS.length })).filter((x) => sirve(x.f));
     orden.sort((a, b) => (uso.get(a.f.clave) || 0) - (uso.get(b.f.clave) || 0) || a.i - b.i);
     const f = (orden.find((x) => x.f.clave !== out.at(-1)) || orden[0]).f;
@@ -82,10 +83,11 @@ export function armarPieza(p, clave, m, { colores, voz } = {}) {
       brief: { nombre: m.nombre, giro: m.giro, texto_usuario: `${p.escenas.map((e) => e.voz).join(' ')} (Usa estas frases tal cual, sin agregar datos, precios, promociones ni horarios.)`,
         cta: p.cta.accion, contacto, voz_id: voz, colores: [c.acento, '#ffffff', c.fondo] } } };
   }
-  // Los estilos con varias fotos a la vez (mosaico, dividida, álbum…) juntan las fotos en una sola escena larga con cada frase.
+  // Los estilos con varias fotos a la vez (mosaico y dividida) juntan las fotos en cada escena. En los demás cada frase
+  // se queda con su foto: antes se le sumaba la de la primera escena y "Tocino ahumado" terminaba sobre la foto de las sillas.
   const deFoto = p.escenas.map((e, i) => {
-    const extra = f.min >= 3 ? p.escenas.map((x) => x.foto).filter((x) => x !== e.foto) : [];
-    const ids = [e.foto, ...(f.min >= 4 ? extra.slice(0, 3) : f.min === 3 && i > 0 ? extra.slice(0, 1) : [])].map(url).filter(Boolean);
+    const extra = f.min >= 4 ? p.escenas.map((x) => x.foto).filter((x) => x !== e.foto) : [];
+    const ids = [e.foto, ...(f.min >= 4 ? extra.slice(0, 3) : [])].map(url).filter(Boolean);
     return { id: `s${i + 1}`, rol: i === 0 ? 'gancho' : i === p.escenas.length - 1 ? 'prueba' : 'beneficio', duracion: 3, locucion: e.voz, texto_pantalla: sinMarcas(e.pantalla),
       visual: { tipo: 'foto', media_url: ids[0], ...(ids.length > 1 ? { fotos: ids } : {}) } };
   });

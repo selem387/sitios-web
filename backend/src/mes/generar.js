@@ -251,7 +251,7 @@ export function cambiarGuiones(pubs, aMano, m, L = () => {}) {
     nuevos.splice(i, 1);
     const mal = revisar(g, m, { previas: pubs.filter((x) => x !== p) });
     if (mal.length) { L(`a mano no pasa "${g.tema}": ${mal.join('; ')}`); continue; }
-    const base = { n: p.n, dia: p.dia, formato: p.formato };
+    const base = { n: p.n, dia: p.estado === 'fallo' ? null : p.dia, formato: porClave.get(p.formato)?.retirado ? repartir([g], { fotos: m.fotos.length, desde: p.n })[0] : p.formato };
     for (const k of Object.keys(p)) delete p[k];
     Object.assign(p, { estado: 'pendiente' }, structuredClone(g), base);
     n.push(p.n);
@@ -347,6 +347,7 @@ export async function preparar(id, { log = (t) => console.log(`[mes] ${t}`), dep
     for (const p of f.publicaciones.filter((x) => x.estado === 'lista' && !x.pegado && /^motion/.test(x.formato) && x.escenas?.some((e) => pegarSignos(e.pantalla) !== e.pantalla))) Object.assign(p, { estado: 'pendiente', intentos: 0, version: (p.version || 0) + 1 });
     // 2) Videos, de a tres
     f.estado = 'videos'; if (/^(publicador|fetch failed|falta PUBLICADOR)/.test(f.error || '')) f.error = null; await guardar(f);
+    for (const p of f.publicaciones.filter((x) => x.estado === 'pendiente' && porClave.get(x.formato)?.retirado)) p.formato = repartir([p], { fotos: m.fotos.length, desde: p.n })[0];
     const colores = await (deps.colores || coloresDelNegocio)(m, e);
     ponerPortadas(f.publicaciones);
     const escritas = new Set(aMano.map(huella));
@@ -373,6 +374,7 @@ export async function preparar(id, { log = (t) => console.log(`[mes] ${t}`), dep
     if (buenas.length < Math.min(total, 12)) { f.estado = 'error'; f.error = `solo salieron ${buenas.length} de ${total}`; await guardar(f); L(f.error); return f; }
     // El día se fija la primera vez: rehacer una no mueve las demás (lo que aprobó el cliente va por día).
     if (!f.calendario) buenas.forEach((p, i) => { p.dia = i + 1; });
+    else ponerDiaLibre(buenas);
     f.calendario = await ponerCalendario(f, n, m, { colores });
     f.estado = 'listo'; f.error = buenas.length < total ? `salieron ${buenas.length} de ${total}` : null;
     await guardar(f);
@@ -380,6 +382,14 @@ export async function preparar(id, { log = (t) => console.log(`[mes] ${t}`), dep
     L(`listo: ${buenas.length} publicaciones, calendario ${f.calendario}`);
     return f;
   } finally { enMarcha.delete(id); }
+}
+
+/** Una que había fallado y salió después entra en el primer día libre; las que ya tenían su día no se mueven. */
+export function ponerDiaLibre(pubs) {
+  const visto = new Set(), sobran = [];
+  for (const p of pubs) { if (p.dia && !visto.has(p.dia)) visto.add(p.dia); else sobran.push(p); }
+  for (const p of sobran) { let d = 1; while (visto.has(d)) d++; p.dia = d; visto.add(d); }
+  return pubs;
 }
 
 /** Crea o actualiza la página del calendario con lo que ya está. Los días quedan seguidos, sin huecos. → token */

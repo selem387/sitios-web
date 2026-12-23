@@ -115,6 +115,14 @@ test('Mes de publicaciones', { skip: !PG && 'sin PRUEBAS_PG_URL' }, async (t) =>
     const d = (await fila(otro)).publicaciones;
     assert.equal(llamadas.piezas.length, 1, 'solo se hizo el corregido'); assert.equal(d[1].escenas[0].voz, 'uno dos cuatro'); assert.equal(d[1].dia, cambio.dia); assert.equal(d[1].estado, 'lista');
     assert.deepEqual([d[0].video, d[2].video, d[3].video, d[3].texto], ['v1', 'v3', 'v4', 'La que pidió el equipo']);
+    // La que había fallado vuelve con guion corregido: sale con un estilo vigente.
+    Object.assign(d[1], { estado: 'fallo', formato: 'y2k', video: null });
+    await q(`UPDATE prospeccion.meses SET publicaciones=$2, estado='listo' WHERE id=$1`, [otro, JSON.stringify(d)]);
+    const otraVez = corregidos.map((x) => (x.tema === cambio.tema ? { ...x, escenas: [{ ...x.escenas[0], voz: 'uno dos cinco' }, x.escenas[1]] } : x)), lee2 = async () => otraVez;
+    assert.deepEqual(await G.reabrirCorregidos([folio], { mes: '2027-03', leer: lee2 }), [folio]);
+    await G.preparar(otro, { deps: { ...deps, escritos: lee2, oir: async () => null } });
+    const e = (await fila(otro)).publicaciones;
+    assert.ok(e.every((x) => x.estado === 'lista')); assert.equal(e[1].escenas[0].voz, 'uno dos cinco'); assert.notEqual(e[1].formato, 'y2k');
     await q('DELETE FROM prospeccion.meses WHERE id=$1', [otro]);
   });
   await t.test('el mes que se prepara es el que sigue, con hora de Mérida', () => {

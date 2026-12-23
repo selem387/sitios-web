@@ -5,8 +5,8 @@ import { encargar, migrar, preparar, mesSiguiente, escritosDe, alistar, reabrirC
 
 /** Los cinco que Sebastián ya aprobó (22-dic-2026: "Género las 5"). Mare Que Burger va primero. */
 export const PRIMEROS = ['rka7xa', 'yw5ubh', 'w9dja9', '76e6s9', 'zewrfc'];
-/** Pedido del 23-dic: primero los videos de Mare Que Burger; los demás esperan a que se revisen completos. */
-export const EN_ESPERA = PRIMEROS.slice(1);
+/** Mare Que Burger ya se revisó completo (23-dic) y siguen los demás, de a uno. Sushi BaRa espera a confirmar que sus redes son suyas. */
+export const EN_ESPERA = ['zewrfc'];
 const TOPE_INTENTOS = 6;
 /** Los guiones de esos cinco se escriben a mano (la IA inventaba datos): mientras no estén, su mes espera y no se gasta en IA. */
 export async function sinEscribir(leer = escritosDe) {
