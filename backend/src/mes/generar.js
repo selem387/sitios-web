@@ -163,12 +163,30 @@ export async function coloresDelNegocio(m, e) {
   return [...lista, ...(c || []).map((x) => (typeof x === 'string' ? x : x?.hex)).filter(Boolean)];
 }
 const enMarcha = new Set();
-/** Guiones escritos y revisados a mano para un negocio (mes/escritos/<folio>.json). Si los hay, la IA no escribe los suyos. */
-export async function escritosDe(folio) {
-  if (!/^[a-z0-9]+$/.test(folio)) return [];
+/** Guiones escritos y revisados a mano para enero de 2027 (mes/escritos/<folio>.json). Si los hay, la IA no escribe los suyos. */
+export async function escritosDe(folio, mes = '2027-01') {
+  if (!/^[a-z0-9]+$/.test(folio) || mes !== '2027-01') return [];
   return JSON.parse(await fs.readFile(new URL(`./escritos/${folio}.json`, import.meta.url), 'utf8').catch(() => '[]'));
 }
 
+/** Las fotos se miran una sola vez; después se usa lo que quedó guardado. */
+async function verFotos(f, m, { deps = {}, L }) {
+  if (!f.fotos) { f.fotos = await (deps.catalogar || catalogar)(m); await pdb.q('UPDATE prospeccion.meses SET fotos=$2, latido=now() WHERE id=$1', [f.id, JSON.stringify(f.fotos)]); L(`fotos que sirven: ${f.fotos.length} de ${m.fotos.length}`); }
+  m.fotos = f.fotos;
+}
+function anotarMaterial(m, L) {
+  for (const l of textoMaterial(m).split('\n')) L(`material | ${l.slice(0, 900)}`);
+  if (!m.horarios) L('material | (horario: sus datos no coinciden o no hay)');
+}
+/** Solo deja en el registro lo que se sabe de un negocio, para escribir sus guiones a mano. */
+export async function alistar(n, mes, { deps = {}, log = (t) => console.log(`[mes] ${t}`) } = {}) {
+  const f = (await pdb.q('SELECT * FROM prospeccion.meses WHERE negocio_id=$1 AND mes=$2', [n.id, mes])).rows[0];
+  if (!f) return null;
+  const L = (t) => log(`${n.folio} ${mes} ${t}`), m = await (deps.materialDe || materialDe)(n);
+  await verFotos(f, m, { deps, L });
+  anotarMaterial(m, L);
+  return m;
+}
 
 /** Lleva un mes hasta el final. Se puede llamar las veces que haga falta. → fila */
 export async function preparar(id, { log = (t) => console.log(`[mes] ${t}`), deps = {} } = {}) {
@@ -183,21 +201,18 @@ export async function preparar(id, { log = (t) => console.log(`[mes] ${t}`), dep
     const e = n.entrevista_id ? await edb.obtener(n.entrevista_id).catch(() => null) : null;
     const m = await (deps.materialDe || materialDe)(n);
     m.ciudad = m.direccion?.ciudad || ''; m.contacto = m.redes.instagram ? `@${String(m.redes.instagram).replace(/^@/, '')}` : m.whatsapp ? String(m.whatsapp).replace(/^(\d{3})(\d{3})(\d{4})$/, '$1 $2 $3') : '';
-    // Las fotos se miran una sola vez; después se usa lo que quedó guardado.
-    if (!f.fotos) { f.fotos = await (deps.catalogar || catalogar)(m); await pdb.q('UPDATE prospeccion.meses SET fotos=$2, latido=now() WHERE id=$1', [f.id, JSON.stringify(f.fotos)]); L(`fotos que sirven: ${f.fotos.length} de ${m.fotos.length}`); }
-    m.fotos = f.fotos;
+    await verFotos(f, m, { deps, L });
     if (m.fotos.length < 3) { f.estado = 'error'; f.error = `solo tiene ${m.fotos.length} fotos que sirvan; hacen falta 3`; await guardar(f); L(f.error); return f; }
     const total = Math.min(POR_MES, diasDe(f.mes));
     // 1) Guiones
-    const aMano = await (deps.escritos || escritosDe)(n.folio), version = GUION_V * 1000 + aMano.length;
+    const aMano = await (deps.escritos || escritosDe)(n.folio, f.mes), version = GUION_V * 1e6 + (aMano.length ? 1 + parseInt(crypto.createHash('sha1').update(JSON.stringify(aMano)).digest('hex').slice(0, 8), 16) % 999999 : 0);
     if (f.guion_v !== version) {
       if (f.publicaciones.length && !f.publicaciones.some((p) => p.video)) { L(`guiones de la versión ${f.guion_v}: se escriben otra vez`); f.publicaciones = []; }
       await pdb.q('UPDATE prospeccion.meses SET guion_v=$2, publicaciones=$3 WHERE id=$1', [f.id, version, JSON.stringify(f.publicaciones)]);
     }
     if (f.publicaciones.length < total) {
       f.estado = 'guiones'; await guardar(f);
-      for (const l of textoMaterial(m).split('\n')) L(`material | ${l.slice(0, 900)}`);
-      if (!m.horarios) L('material | (horario: sus datos no coinciden o no hay)');
+      anotarMaterial(m, L);
       let r;
       if (aMano.length) {
         r = { publicaciones: [] };

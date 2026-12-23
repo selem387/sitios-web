@@ -1,11 +1,17 @@
 // Publicaciones del mes: qué se encarga y cuándo corre (22-dic-2026).
 // Se encarga al tocar "Aprobar propuestas" y corre de fondo, un negocio a la vez. Nada de aquí le escribe a nadie.
 import * as pdb from '../prospectos/db.js';
-import { encargar, migrar, preparar, mesSiguiente } from './generar.js';
+import { encargar, migrar, preparar, mesSiguiente, escritosDe, alistar } from './generar.js';
 
 /** Los cinco que Sebastián ya aprobó (22-dic-2026: "Género las 5"). Mare Que Burger va primero. */
 export const PRIMEROS = ['rka7xa', 'yw5ubh', 'w9dja9', '76e6s9', 'zewrfc'];
 const TOPE_INTENTOS = 6;
+/** Los guiones de esos cinco se escriben a mano (la IA inventaba datos): mientras no estén, su mes espera y no se gasta en IA. */
+export async function sinEscribir(leer = escritosDe) {
+  const out = [];
+  for (const folio of PRIMEROS) if (!(await leer(folio)).length) out.push(folio);
+  return out;
+}
 
 /** Encarga el mes de un negocio; si algo falla solo queda en el registro (aprobar propuestas nunca se detiene por esto). */
 export async function alAprobar(n) {
@@ -17,8 +23,8 @@ export async function alAprobar(n) {
 export async function siguiente() {
   await migrar();
   return (await pdb.q(`SELECT m.* FROM prospeccion.meses m JOIN prospeccion.negocios n ON n.id = m.negocio_id
-    WHERE NOT n.baja AND m.intentos < $1 AND NOT coalesce((to_jsonb(n)->>'prueba')::boolean, false) AND (m.estado IN ('pendiente','guiones') OR (m.estado='videos' AND (coalesce(m.error,'') !~ '^(publicador|fetch failed|falta PUBLICADOR)' OR m.latido < now() - interval '10 minutes')) OR (m.estado='error' AND m.latido < now() - interval '10 minutes'))
-    ORDER BY (m.estado='error'), (m.estado IN ('guiones','videos') AND m.error IS NULL) DESC, m.id LIMIT 1`, [TOPE_INTENTOS])).rows[0] || null;
+    WHERE NOT n.baja AND n.folio <> ALL($2) AND m.intentos < $1 AND NOT coalesce((to_jsonb(n)->>'prueba')::boolean, false) AND (m.estado IN ('pendiente','guiones') OR (m.estado='videos' AND (coalesce(m.error,'') !~ '^(publicador|fetch failed|falta PUBLICADOR)' OR m.latido < now() - interval '10 minutes')) OR (m.estado='error' AND m.latido < now() - interval '10 minutes'))
+    ORDER BY (m.estado='error'), (m.estado IN ('guiones','videos') AND m.error IS NULL) DESC, m.id LIMIT 1`, [TOPE_INTENTOS, await sinEscribir()])).rows[0] || null;
 }
 
 let corriendo = false;
@@ -58,6 +64,7 @@ export async function iniciar() {
   await migrar();
   await (await import('./venta.js')).migrarVenta();
   for (const folio of PRIMEROS) { const n = await pdb.porFolio(folio); if (n) await encargar(n.id, { mes: '2027-01' }); }
+  setTimeout(async () => { for (const folio of await sinEscribir()) { const n = await pdb.porFolio(folio); if (n) await alistar(n, '2027-01').catch((e) => console.error('[mes] material', folio, e.message)); } }, 8000).unref?.();
   const vuelta = async () => {
     let espera = 3 * 60000;
     await rondaDelDia();

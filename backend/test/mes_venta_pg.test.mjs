@@ -214,7 +214,9 @@ test('Venta de planes', { skip: !PG && 'sin PRUEBAS_PG_URL' }, async (t) => {
   await t.test('pago confirmado de 1 año: hasta cuándo, qué se le dice, y dos veces el mismo aviso no repite', async () => {
     const textos = [], enviar = async (_, x) => textos.push(x), avisar = async (_, l) => avisos.push(l.join(' '));
     const ev = { type: 'checkout.session.completed', livemode: false, created: Date.parse('2026-12-23T18:00:00Z') / 1000, data: { object: { client_reference_id: `pro_${n.id}`, currency: 'mxn', amount_total: 360000, payment_status: 'paid', subscription: null, metadata: { plan: 'anio', meses: '12', mensual: '300' } } } };
-    assert.equal((await S.procesarPagoProspecto(ev, { avisar, enviar })).ok, true);
+    // Con OXXO primero llega "completado" sin pagar y días después el pago: activa hasta que entra el dinero.
+    assert.ok((await S.procesarPagoProspecto({ ...ev, data: { object: { ...ev.data.object, payment_status: 'unpaid' } } }, { avisar, enviar })).ignorado);
+    assert.equal((await S.procesarPagoProspecto({ ...ev, type: 'checkout.session.async_payment_succeeded' }, { avisar, enviar })).ok, true);
     assert.equal((await S.procesarPagoProspecto(ev, { avisar, enviar })).repetido, true);
     const x = await fila('real11');
     assert.equal(x.plan_clave, 'anio'); assert.equal(new Date(x.plan_hasta).toISOString().slice(0, 10), '2028-02-01', 'enero de regalo y luego 12 meses');
