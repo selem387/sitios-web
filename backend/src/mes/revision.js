@@ -6,6 +6,7 @@
 import crypto from 'node:crypto';
 import * as pdb from '../prospectos/db.js';
 import { deReferencia } from './venta.js';
+import { letrero } from './tendencias.js';
 
 const huella = (p) => crypto.createHash('sha1').update(JSON.stringify([p.video || p.imagen, p.texto])).digest('hex').slice(0, 12);
 const cambios = async (cal) => (await import('../calendario/index.js')).conCambios(cal);
@@ -24,6 +25,11 @@ export const haciendo = async (cal) => (await delMes(cal)).filter((p) => p.anter
  */
 export async function notas(cal) {
   return Object.fromEntries((await delMes(cal)).filter((p) => p.dia && /^fíjate: /.test(p.aviso || '')).map((p) => [p.dia, p.aviso.slice(8)]));
+}
+
+/** Las que van con formato de tendencia, para que la operadora sepa por qué suenan distinto. El negocio no lo ve. → { dia: texto } */
+export async function tendencias(cal) {
+  return Object.fromEntries((await delMes(cal)).filter((p) => p.dia && p.tendencia).map((p) => [p.dia, letrero(p.tendencia)]));
 }
 
 const mal = (status, m) => { throw Object.assign(new Error(m), { status }); };
