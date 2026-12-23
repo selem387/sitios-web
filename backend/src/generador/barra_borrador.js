@@ -70,6 +70,9 @@ var est=el('style',{},C.css);document.head.appendChild(est);
 var barra=el('div',{id:'tw-borrador',role:'region','aria-label':'Muestra borrador'});
 barra.appendChild(el('p',{},C.texto));
 var b=el('button',{type:'button','aria-haspopup':'dialog'},C.boton);b.addEventListener('click',function(){if(C.modo==='ir'){location.href=C.url;return}abrir(false)});barra.appendChild(b);
+if(C.elegir){var fe=el('form',{method:'post',action:C.elegir.url});fe.style.cssText='margin:0;display:inline-flex';fe.addEventListener('submit',marcar);var be=el('button',{type:'submit'},C.elegir.texto);fe.appendChild(be);barra.insertBefore(fe,b);
+ // Al terminar de verla, el mismo botón: nadie sube hasta arriba para elegirla.
+ var fin=el('div',{id:'tw-fin'}),f2=fe.cloneNode(true);f2.addEventListener('submit',marcar);fin.style.cssText='position:relative;z-index:2147482000;background:#385E94;color:#fff;padding:26px 16px;text-align:center;font-family:system-ui,sans-serif;font-size:18px';fin.appendChild(el('p',{},'\u00bfTe gusta esta p\u00e1gina?')).style.cssText='margin:0 0 12px;color:#fff;font-size:18px;font-weight:700';var b2=f2.querySelector('button');b2.style.cssText='min-height:50px;padding:10px 26px;border-radius:999px;border:0;background:#fff;color:#385E94;font:700 18px system-ui,sans-serif;cursor:pointer';fin.appendChild(f2);document.body.appendChild(fin)}
 if(C.volver){barra.appendChild(el('a',{href:C.volver.url,'class':'tw-volver'},C.volver.texto))}
 document.body.insertBefore(barra,document.body.firstChild);
 // Encabezados fijos arriba (position:fixed;top:0) se recorren para no tapar la barra mientras se ve.
@@ -109,9 +112,9 @@ var oculto=false;document.addEventListener('visibilitychange',function(){if(docu
 }
 
 /** Inyecta la barra borrador (un solo botón, "Pedir cambios") y su ventana de chat en el HTML de una opción. */
-export function conBarraBorrador(html, { acciones, modo = 'chat', volver = null } = {}) {
+export function conBarraBorrador(html, { acciones, modo = 'chat', volver = null, elegir = null } = {}) {
   if (!acciones?.cambios || /id="tw-borrador"|tw_cambios_|tw_reaccion_/.test(html)) return html;
-  const cfg = { texto: TEXTO_BORRADOR, boton: TEXTO_BOTON, sub: 'Dinos qué le cambiarías, sin costo', saludo: SALUDO_CHAT, url: acciones.cambios, modo: modo === 'ir' ? 'ir' : 'chat', volver, css: CSS.trim() };
+  const cfg = { texto: TEXTO_BORRADOR, boton: TEXTO_BOTON, sub: 'Dinos qué le cambiarías, sin costo', saludo: SALUDO_CHAT, url: acciones.cambios, modo: modo === 'ir' ? 'ir' : 'chat', volver, elegir, css: CSS.trim() };
   // Solo ASCII (\uXXXX) para que los acentos se vean bien aunque la página no declare UTF-8.
   const s = script(cfg).replace(/[\u0080-\uffff]/g, (ch) => `\\u${ch.charCodeAt(0).toString(16).padStart(4, '0')}`);
   return /<\/body>/i.test(html) ? html.replace(/<\/body>(?![\s\S]*<\/body>)/i, `${s}</body>`) : html + s;

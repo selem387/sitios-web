@@ -173,6 +173,7 @@ export async function deshacer(n) {
   const hay = (await pdb.q(`SELECT 1 FROM prospeccion.wa_mensajes WHERE negocio_id=$1 AND de='prospecto' LIMIT 1`, [n.id])).rows[0];
   if (hay) return { ok: false, motivo: 'ya contestó' };
   const r = await pdb.q(`DELETE FROM prospeccion.envios WHERE negocio_id=$1 AND canal='whatsapp' AND paso=0 AND estado='manual' RETURNING id`, [n.id]);
+  if (r.rows.length && n.recorrido?.pedido_en) await pdb.q(`UPDATE prospeccion.meses SET enviado_en=NULL, enviado_por=NULL WHERE negocio_id=$1`, [n.id]);
   if (r.rows.length) await pdb.actualizar(n.id, { revision_estado: null, oferta_hasta: null, estado: 'construido' });
   return { ok: r.rows.length > 0 };
 }

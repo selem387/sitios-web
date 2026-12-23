@@ -13,7 +13,9 @@ import * as pdb from './db.js';
 // - planes: los tres planes, cuando terminó de ver su calendario (mes/venta.js).
 // - cobro_planes: el calendario abre el pago real de Stripe al elegir plan. Apagado, solo se anota y se avisa al equipo.
 // - publicar_mes: cada día sale en sus redes la publicación que el cliente aprobó (mes/publicar.js).
-export const NOMBRES = ['seguimiento', 'bienvenida', 'revision_telegram', 'carrusel', 'calentamiento', 'entrega', 'mes', 'planes', 'cobro_planes', 'publicar_mes'];
+// - aviso9: a las 9 de la mañana le llega a la operadora, por Telegram, el mensaje con la liga de cada negocio al que le tocó "Generar
+//   propuestas" un día antes (recorrido.js, 23-dic-2026). Encendido, Negocios cambia "Enviar Propuestas" por "Generar propuestas".
+export const NOMBRES = ['seguimiento', 'bienvenida', 'revision_telegram', 'carrusel', 'calentamiento', 'entrega', 'mes', 'planes', 'cobro_planes', 'publicar_mes', 'aviso9'];
 let cache = { en: 0, v: null };
 
 async function migrar(q) {

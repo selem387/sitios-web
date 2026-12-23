@@ -33,6 +33,7 @@ export function paginaNegocios({ items = [], cuenta = {}, whatsapp = null } = {}
 <p class="w pruebaL"><a class="enlace" href="/negocios/prueba">Negocio de prueba</a></p>
 <div class="sig" id="sig" hidden><button class="b1" type="button" id="sigB"></button></div>
 <dialog id="d" aria-labelledby="dn"></dialog>
+<dialog id="v" class="ven" aria-labelledby="vt"></dialog>
 <div id="toast" role="status" hidden><span></span><button class="b2" type="button">Deshacer</button></div>
 <script type="application/json" id="cfg">${jsonSeguro(cfg)}</script>
 <script>${JS}</script></body></html>`;
