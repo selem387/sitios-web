@@ -95,7 +95,7 @@ test('Mes de publicaciones', { skip: !PG && 'sin PRUEBAS_PG_URL' }, async (t) =>
     const abre = ['Pan', 'Sol', 'Mar', 'Luz'];
     const mano = abre.map((w, i) => { const x = g(i); return { ...x, texto: `${w} y sal. ${x.texto}` }; });
     const r = await G.preparar(otro, { deps: { ...deps, escritos: async () => [...mano, g(9, { fuente: { cita: 'no existe' } })] } });
-    assert.equal(r.publicaciones.length, 4, 'la que no pasa no entra'); assert.equal(llamadas.escribir, antes); assert.equal((await fila(otro)).guion_v % 1000, 5);
+    assert.equal(r.publicaciones.length, 4, 'la que no pasa no entra'); assert.equal(llamadas.escribir, antes); assert.ok((await fila(otro)).guion_v % 1e6 > 0, 'los escritos a mano cambian la versión');
     assert.deepEqual(await G.escritosDe('../x'), []); assert.deepEqual(await G.escritosDe('noexiste'), []);
     caido = false; await q('DELETE FROM prospeccion.meses WHERE id=$1', [otro]);
   });

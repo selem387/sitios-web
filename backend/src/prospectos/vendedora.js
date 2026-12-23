@@ -228,7 +228,8 @@ export async function atenderProspecto(negocio, texto, { llamar = llamarAnthropi
 export const esReferenciaProspecto = (ref) => /^pro_\d+$/.test(String(ref || ''));
 export async function procesarPagoProspecto(ev, { avisar, enviar = enviarTexto } = {}) {
   const s = ev?.data?.object || {};
-  if (ev.type !== 'checkout.session.completed' || !['paid', 'no_payment_required'].includes(s.payment_status)) return { ignorado: ev.type };
+  // OXXO y transferencia se pagan después: Stripe avisa con async_payment_succeeded cuando entra el dinero.
+  if (!['checkout.session.completed', 'checkout.session.async_payment_succeeded'].includes(ev.type) || !['paid', 'no_payment_required'].includes(s.payment_status)) return { ignorado: ev.type };
   if (String(s.currency || '').toLowerCase() !== 'mxn') return { ignorado: 'moneda' };
   const id = Number(String(s.client_reference_id).slice(4));
   const n = await pdb.porId(id);
