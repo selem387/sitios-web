@@ -23,8 +23,8 @@ export function promesasInventadas(texto, fuente = '') {
 }
 
 // 23-dic-2026 (Osteria Piccoli): la portada decía "Pasta hecha a mano, cada día" y "con ingredientes locales"; nada de
-// eso viene de sus datos. Cómo se hace la comida es un dato del negocio: si su ficha, menú o reseñas no lo dicen, no va.
-const OFICIO = /(?<![\p{L}])(hech[oa]s?\s+a\s+mano|artesanal(?:es)?|ingredientes\s+locales|reci[eé]n\s+hech[oa]s?)(?![\p{L}])/giu;
+// eso viene de sus datos. "Postre casero" tampoco, si sus datos no lo dicen (23-dic-2026, Osteria Piccoli, Once). Cómo se hace la comida es un dato del negocio: si su ficha, menú o reseñas no lo dicen, no va.
+const OFICIO = /(?<![\p{L}])(hech[oa]s?\s+a\s+mano|artesanal(?:es)?|ingredientes\s+locales|reci[eé]n\s+hech[oa]s?|caser[oa]s?)(?![\p{L}])/giu;
 /** Afirmaciones de cómo se hace la comida que no están en la fuente. */
 export function oficioInventado(texto, fuente = '') {
   const raiz = (x) => ` ${(norm(x).match(/[a-z0-9]+/g) || []).map((w) => w.replace(/(es|s)$/, '').replace(/[oa]$/, '')).join(' ')} `;

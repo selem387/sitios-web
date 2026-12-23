@@ -66,3 +66,10 @@ test('los títulos de sección también pasan el filtro de oficio (23-dic-2026, 
   assert.match(src, /for \(const k of \['destacados', 'categorias', 'visita'\]\)/);
   assert.match(src, /d\.secciones\[k\] = t/);
 });
+
+test('"postre casero" sin que sus datos lo digan se quita (23-dic-2026, Osteria Piccoli, Once)', async () => {
+  const { sinPromesasInventadas, oficioInventado } = await import('../src/generador/kit/promesas.js');
+  const fuente = { negocio: { nombre: 'Osteria Piccoli' }, oferta: { texto: 'Pasta, entradas y postres' } };
+  assert.equal(sinPromesasInventadas('Empieza con una entrada y termina con un postre casero. Todo en un solo lugar.', fuente), 'Todo en un solo lugar.');
+  assert.deepEqual(oficioInventado('Tortillas caseras', { menu: [{ items: [{ nombre: 'Tortillas caseras' }] }] }), []);
+});
