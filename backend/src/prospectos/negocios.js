@@ -308,7 +308,7 @@ export async function otroMedio(n, { redes = null, q = pdb.q } = {}) {
   if (e !== 'listos' && !(e === 'enviados' && n.wa0?.manual === 'true')) return { ok: false, motivo: e === 'enviados' ? 'Su WhatsApp salió solo: si no le llega, el sistema te avisa.' : 'Primero hay que aprobar sus propuestas.' };
   if (porSalir(n)) return { ok: false, motivo: `${porSalir(n)}. No hace falta mandarlo a mano.` };
   const O = await import('./operadora.js'), S = await import('./sin_whatsapp.js');
-  const texto = ponerCodigo(O.textoWhatsApp(n).replace(/\*/g, ''), n.folio, await codigoFijo(n, { canal: 'redes', q }));
+  const texto = ponerCodigo(O.textoWhatsApp(await O.conMes(n)).replace(/\*/g, ''), n.folio, await codigoFijo(n, { canal: 'redes', q }));
   const r = await (redes || S.redesDe)(n).catch(() => ({}));
   const web = (l, base) => { const u = !l ? '' : /^https?:/.test(l) ? l.replace(/^http:/, 'https:') : `${base}${String(l).replace(/^@/, '')}/`; return /^https:\/\//.test(u) ? u : ''; };
   const por = [['instagram', 'Abrir su Instagram', web(r.instagram, 'https://www.instagram.com/')],
