@@ -1,0 +1,94 @@
+// El estudio por giro con Postgres (PRUEBAS_PG_URL): nace apagado, no paga dos veces, respeta el tope y nunca da la misma fórmula a dos
+// negocios en la misma semana. ScrapeCreators y la IA están simulados.
+import test from 'node:test';
+import assert from 'node:assert/strict';
+
+const PG = process.env.PRUEBAS_PG_URL;
+test('Estudio por giro', { skip: !PG && 'sin PRUEBAS_PG_URL' }, async (t) => {
+  const base = await (await import('./ayuda/pg.mjs')).basePropia('estudio');
+  process.env.DATABASE_URL = base.url; process.env.PROSPECCION_DATABASE_URL = base.url; process.env.ENTREVISTA_DB = `${base.db}_entrevista`; delete process.env.SCRAPECREATORS_KEY; delete process.env.ESTUDIO_TOPE_MES;
+  const pg = (await import('pg')).default, pool = new pg.Pool({ connectionString: base.url, max: 2 }), q = (s, p = []) => pool.query(s, p);
+  await q('CREATE SCHEMA prospeccion');
+  await q(`CREATE TABLE prospeccion.negocios (id serial PRIMARY KEY, place_id text NOT NULL UNIQUE, folio text NOT NULL UNIQUE, giro text NOT NULL, zona text NOT NULL, nombre text NOT NULL, tipo text, direccion text, telefono text, celular text, correo text, maps_url text, rating numeric,
+    resenas int NOT NULL DEFAULT 0, redes jsonb, estado text NOT NULL DEFAULT 'nuevo', creado timestamptz NOT NULL DEFAULT now(), actualizado timestamptz NOT NULL DEFAULT now())`);
+  await (await import('../src/prospectos/negocios.js')).migrarNegocios();
+  await q('ALTER TABLE prospeccion.negocios ADD COLUMN IF NOT EXISTS redes_estado text, ADD COLUMN IF NOT EXISTS redes_datos jsonb');
+  const G = await import('../src/mes/generar.js'), I = await import('../src/mes/index.js'), E = await import('../src/mes/estudio/index.js'), A = await import('../src/prospectos/automaticos.js'), S = await import('../src/mes/estudio/consultas.js');
+  t.after(async () => { await pool.end(); setTimeout(() => process.exit(), 300).unref(); });
+  for (let i = 1; i <= 6; i++) await q(`INSERT INTO prospeccion.negocios (place_id, folio, giro, zona, nombre, tipo, resenas, token, redes_estado, redes) VALUES ($1,$2,'restaurante','z',$3,'Cafetería',$4,$5,'listo',$6)`, [`p${i}`, `fol${i}`, `Café ${i}`, i, `t${i}`, JSON.stringify({ instagram: { usuario: `cafe_${i}`, seguidores: i * 100 } })]);
+  for (let i = 1; i <= 6; i++) await G.encargar(i, { mes: '2027-01' });
+
+  const ahora = new Date(), hace = (d) => Math.floor((ahora - d * 86400e3) / 1000), pedidas = [];
+  let credito = true, ia = 0, iaCae = false;
+  const falso = ({ quedan = 99, anotar = async () => {} } = {}) => ({ saldo: () => 500 - pedidas.length, verSaldo: async () => 500 - pedidas.length, async pedir(ruta, p) {
+    if (!credito) throw new S.SinCredito('Out of credits');
+    if (quedan-- <= 0) throw new S.SinPresupuesto('tope');
+    pedidas.push([ruta, p]); await anotar(1);
+    if (/adLibrary/.test(ruta)) return { searchResults: [1, 2, 3].map((i) => ({ ad_archive_id: `${i}${i}`, page_name: `Coffee ${i}`, start_date: hace(40 + i), is_active: true, collation_count: 1, snapshot: { body: { text: `Tu café número ${'abc'[i - 1]} en Mérida, desde temprano` } } })) };
+    if (/user\/posts/.test(ruta)) return { items: [90, 10, 11, 9, 10, 10, 10].map((n, i) => ({ code: `${p.handle}${i}`, taken_at: hace(i + 3), like_count: n, comment_count: 0, caption: { text: `Publicación ${i} de la casa con café` } })) };
+    if (/reels/.test(ruta)) return { reels: [] };
+    if (/tiktok\/search/.test(ruta)) return { search_item_list: [1, 2, 3, 4].map((i) => ({ aweme_info: { aweme_id: `${i}`, create_time: hace(1), desc: 'latte de cafeteria', author: { unique_id: `u${i}` }, statistics: { digg_count: 1000 * i } } })) };
+    return { transcript: 'WEBVTT\n\n00:00:00.1 --> 00:00:02.0\nHola que tal' };
+  } });
+  const pedir = async (o) => { ia++; if (iaCae) throw new Error('IA caída'); const n = /hasta (\d+)/.exec(o.contenido)[1] - 2; return { model: 'claude-opus-5-6', usage: { input_tokens: 5000, output_tokens: 1000 }, data: { formulas: Array.from({ length: n }, (_, i) => ({ nombre: `Forma ${'abcdefghij'[i]}`, gancho: 'Abre con [una duda de sus clientes]', pasos: ['Responde con [su platillo]', 'Invita a venir'], ritmo: 'medio', angulos: ['pregunta'], con_fotos: true, evidencias: ['h1', 'h2'], por_que: 'x' })) } }; };
+  const deps = { cliente: falso, pedir }, pasada = (o = {}) => E.pasada({ deps, clave: () => true, prendido: async () => true, log: () => {}, ahora, ...o }), n = async (id) => (await q('SELECT * FROM prospeccion.negocios WHERE id=$1', [id])).rows[0];
+
+  await t.test('nace apagado: ni busca ni entra en los textos', async () => {
+    const x = await A.interruptores(true); assert.equal(x.estudio_giro, false); assert.equal(x.estudio_textos, false);
+    assert.deepEqual(await E.pasada({ deps, clave: () => true, ahora }), { apagado: true });
+    assert.deepEqual(await E.formulasPara(await n(1), '2027-01'), []);
+    assert.deepEqual(await E.pasada({ deps, prendido: async () => true, ahora }), { sin_clave: true });
+    assert.equal(pedidas.length, 0);
+  });
+  await t.test('sin crédito descansa un día y no lo vuelve a intentar', async () => {
+    credito = false; assert.match((await pasada()).motivo, /credits/); credito = true;
+    assert.ok((await pasada()).pausa); assert.equal(pedidas.length, 0);
+    await q(`DELETE FROM prospeccion.config WHERE clave='estudio_pausa'`);
+  });
+  await t.test('si falla la IA no se vuelven a pagar las consultas', async () => {
+    iaCae = true; assert.deepEqual([(await pasada()).tipo, pedidas.length], ['mes', 8], 'dos de anuncios y seis cuentas'); iaCae = false;
+    assert.deepEqual(pedidas.slice(2).map((x) => x[1].handle), ['cafe_6', 'cafe_5', 'cafe_4', 'cafe_3', 'cafe_2', 'cafe_1'], 'las de más seguidores primero');
+    await q(`UPDATE prospeccion.estudios SET latido = now() - interval '7 hours'`);
+    assert.equal((await pasada()).estado, 'listo'); assert.equal(pedidas.length, 8);
+    const f = (await q(`SELECT * FROM prospeccion.estudios WHERE tipo='mes'`)).rows[0];
+    assert.equal(f.consultas, 8); assert.equal(f.formulas.length, 8); assert.ok(f.hallazgos.every((h) => /^https:/.test(h.url) && h.fecha && h.id)); assert.equal(f.gasto.ia['claude-opus-5-6'].veces, 1);
+  });
+  await t.test('lo viral va aparte, y una vez hechos los dos no gasta más', async () => {
+    const r = await pasada(); assert.deepEqual([r.tipo, r.estado], ['semana', 'listo']); assert.equal(pedidas.length, 14, 'tres búsquedas y tres transcripciones');
+    assert.equal((await q(`SELECT hallazgos FROM prospeccion.estudios WHERE tipo='semana'`)).rows[0].hallazgos[0].dice, 'Hola que tal');
+    assert.deepEqual(await pasada(), { nada: true }); assert.equal((await E.estudiar('cafeteria', 'mes', { ahora, deps, log: () => {} })).estado, 'listo'); assert.equal(pedidas.length, 14);
+  });
+  await t.test('a la semana siguiente solo se renueva lo viral, y al otro mes las dos cosas', async () => {
+    const hoy = new Date('2027-01-06T18:00:00Z'), sem = new Date('2027-01-13T18:00:00Z'), giros = async () => [{ clave: 'pizzeria', negocios: 1 }], marca = (tipo, periodo) => q(`INSERT INTO prospeccion.estudios (giro, ciudad, tipo, periodo, estado) VALUES ('pizzeria','Mérida',$1,$2,'listo')`, [tipo, periodo]);
+    assert.equal((await E.siguiente({ ahora: hoy, giros })).tipo, 'mes'); await marca('mes', '2027-01'); assert.equal((await E.siguiente({ ahora: hoy, giros })).tipo, 'semana'); await marca('semana', '2027-W01');
+    assert.equal(await E.siguiente({ ahora: hoy, giros }), null); assert.equal((await E.siguiente({ ahora: sem, giros })).tipo, 'semana');
+    assert.equal((await E.siguiente({ ahora: new Date('2027-02-03T18:00:00Z'), giros })).tipo, 'mes');
+    await q(`DELETE FROM prospeccion.estudios WHERE giro='pizzeria'`);
+  });
+  await t.test('dos negocios nunca reciben la misma fórmula en la misma semana, ni pidiéndolas a la vez', async () => {
+    const pide = async (id, mes = '2027-01', a = ahora) => E.formulasPara(await n(id), mes, { ahora: a, prendido: async () => true });
+    const l = await Promise.all([1, 2, 3, 4, 5].map((id) => pide(id))), ids = l.flat().map((f) => f.id);
+    assert.equal(ids.length, 12, 'ocho del mes y cuatro de la semana'); assert.equal(new Set(ids).size, 12);
+    assert.deepEqual((await pide(1)).map((f) => f.id).sort(), l[0].map((f) => f.id).sort(), 'si las vuelve a pedir son las mismas');
+    assert.deepEqual(await pide(6), [], 'cuando se acaban, el siguiente escribe como siempre');
+    const luego = await pide(1, '2027-02', new Date(+ahora + 7 * 86400e3)); assert.ok(luego.length && luego.every((f) => !l[0].some((x) => x.id === f.id)), 'a él no se le repite ninguna');
+    assert.deepEqual(await pide(6, '2027-04', new Date(+ahora + 90 * 86400e3)), [], 'un estudio viejo ya no cuenta');
+  });
+  await t.test('el tope del mes detiene la búsqueda antes de gastar', async () => {
+    process.env.ESTUDIO_TOPE_MES = '15'; const antes = pedidas.length;
+    await assert.rejects(E.estudiar('pizzeria', 'mes', { ahora, deps, log: () => {} }), S.SinPresupuesto); assert.equal(pedidas.length, antes); delete process.env.ESTUDIO_TOPE_MES;
+  });
+  await t.test('los guiones del mes reciben las fórmulas, y si el estudio falla se escriben igual', async () => {
+    await q('DELETE FROM prospeccion.meses'); let vio = null;
+    const fotos = Array.from({ length: 8 }, (_, i) => ({ id: String(i + 1), url: `https://x.mx/${i + 1}.jpg`, que: `foto ${i + 1}`, nombre: '' }));
+    const d = { materialDe: async (x) => ({ folio: x.folio, nombre: x.nombre, giro: 'cafetería', direccion: { ciudad: 'Mérida' }, whatsapp: '9991234567', redes: {}, logo: null, fotos, productos: [], resenas: [], preguntas: [], publicaciones: [] }), catalogar: async (m) => m.fotos, colores: async () => ['#1b2452', '#ffcc33'], pieza: async () => { throw Object.assign(new Error('publicador 404'), { status: 404 }); },
+      escribir: async (m, { cuantas, previas, formulas }) => { vio = formulas; return { publicaciones: Array.from({ length: cuantas }, (_, i) => { const k = previas.length + i; return { angulo: 'producto', tema: `t${k}`, fuente: { cita: 'x' }, texto: `Texto ${k}`, escenas: [0, 1, 2].map((j) => ({ foto: String(((k + j) % 8) + 1), pantalla: `P${k}${j}`, voz: 'uno dos tres' })), cta: { titulo: 'Ven', accion: 'Escríbenos', voz: 'Escríbenos ya.' }, ...(k === 0 ? { formula: 'f' } : {}) }; }) }; } };
+    const prep = async (id, x) => { vio = null; const e = await G.encargar(id, { mes: '2027-03' }); await G.preparar(e.id, { deps: { ...d, ...x }, log: () => {} }).catch(() => {}); return (await q('SELECT publicaciones FROM prospeccion.meses WHERE id=$1', [e.id])).rows[0].publicaciones; };
+    assert.equal((await prep(1, {})).length, 30); assert.deepEqual(vio, [], 'apagado: vacío');
+    const p = await prep(2, { formulas: async () => [{ id: 'f' }] }); assert.deepEqual(vio, [{ id: 'f' }]); assert.equal(p.filter((x) => x.formula === 'f').length, 1, 'queda anotado cuál usó');
+    assert.equal((await prep(3, { formulas: async () => { throw new Error('caído'); } })).length, 30);
+  });
+  await t.test('el resumen dice cuánto gastaría al mes', async () => {
+    await G.encargar(1, { mes: '2027-01' }); const r = await E.resumen({ deps }); assert.deepEqual(r.giros.map((g) => g.clave), ['cafeteria']); assert.equal(r.consultas_al_mes_como_maximo, 37); assert.equal(r.gastadas_este_mes, 14); assert.equal(r.estudios.length >= 2, true);
+  });
+});

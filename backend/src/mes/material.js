@@ -7,7 +7,7 @@ import { esVegano, sinOpciones, hablaDeCarne } from '../generador/kit/promesas.j
 const limpio = (s, max = 600) => String(s ?? '').replace(/\s+/g, ' ').trim().slice(0, max);
 const DIA = 86400e3;
 /** Negocios cuyas redes guardadas son de otro. */
-const AJENAS = new Set(['zewrfc', '62zsfr']); // Sushi BaRa; La Espiga: su Facebook es de un restaurante de otro país
+export const AJENAS = new Set(['zewrfc', '62zsfr']); // Sushi BaRa; La Espiga: su Facebook es de un restaurante de otro país
 
 /** Fotos que sirven: las que el negocio usa en su página, sin logos, capturas, volantes ni repetidas. */
 export function fotosUtiles(assets) {
