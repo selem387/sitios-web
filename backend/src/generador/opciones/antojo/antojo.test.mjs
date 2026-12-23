@@ -53,3 +53,11 @@ test('la AK también se arma por la plantilla general, usa todas las fotos y nin
   assert.deepEqual(validarMaterial(p.html, m), []);
   assert.deepEqual(fotosRepetidas(p.html, m), []);
 });
+
+test('el sello nunca parte una palabra: la letra se achica si la palabra es larga', async () => {
+  const { escalaSello } = await import('./antojo.js');
+  assert.equal(escalaSello('Crush'), 1);
+  assert.ok(escalaSello('TAQUERÍA LA ESPIGA') < 1);
+  assert.ok(escalaSello('Restaurante') < 1);
+  assert.ok(escalaSello('Supercalifragilístico') >= 0.5);
+});
