@@ -165,7 +165,7 @@ export async function poner(m, n, { leer: puede = false, pedir = pedirJSON, lect
     await migrar();
     const traer = async () => (await pdb.q('SELECT * FROM prospeccion.resenas_google WHERE negocio_id=$1', [n.id])).rows[0] || null;
     let f = await traer();
-    const vigente = f?.leido_en && ahora - f.leido_en < VIGENCIA_DIAS * DIA, espera = f?.intentado_en && f.error && ahora - f.intentado_en < REINTENTO_MS;
+    const vigente = f?.leido_en && ahora - new Date(f.leido_en) < VIGENCIA_DIAS * DIA, espera = f?.intentado_en && f.error && ahora - new Date(f.intentado_en) < REINTENTO_MS;
     if (puede && !vigente && !espera && /^(ChIJ|GhIJ)/.test(n.place_id || '')) {
       try {
         const r = await lectura(n);
