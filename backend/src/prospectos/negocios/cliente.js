@@ -37,7 +37,7 @@ const accion = (b) => {
   return `<button class="${b.e === 'listos' ? 'b1' : 'b2'}" type="button" data-${b.e === 'listos' && b.nuevo ? 'pide' : 'abre'}="${b.f}" ${al}>${t}</button>`;
 };
 const quienEs = (b) => esc([GI[b.g], b.o].filter(Boolean).join(' · '));
-const fila = (b) => `<li>${mini(b, b.p1)}<div><h3>${esc(b.n)}</h3><small>${quienEs(b)}</small></div><div class="estado">${esc(b.s)}${b.mes && b.e !== 'revisar' ? `<span class="demes">${esc(b.mes.titulo)}. ${esc(b.mes.estado)}</span>` : ''}${b.tarde ? `<span class="tarde">${esc(b.tarde)}</span>` : ''}</div><div class="acc">${b.e === 'listos' ? `<a class="b2" href="${info(b)}" aria-label="Info del negocio: ${esc(b.n)}">Info del negocio</a>` : ''}${accion(b)}</div></li>`;
+const fila = (b) => `<li>${mini(b, b.p1)}<div><h3>${esc(b.n)}</h3><small>${quienEs(b)}</small></div><div class="estado">${esc(b.s)}${b.mes && b.e !== 'revisar' ? `<span class="demes">${esc(b.mes.titulo)}. ${esc(b.mes.estado)}</span>` : ''}${b.tarde ? `<span class="tarde">${esc(b.tarde)}</span>` : ''}</div><div class="acc">${b.e === 'listos' ? `<a class="b2" href="${info(b)}" aria-label="Info del negocio: ${esc(b.n)}">Info del negocio</a>` : ''}${accion(b)}${b.lib ? `<button class="b2" type="button" data-libera="${b.f}" aria-label="Liberar negocio: ${esc(b.n)}">Liberar negocio</button>` : ''}</div></li>`;
 
 function minis(raiz) {
   for (const im of raiz.querySelectorAll('img[data-mini]')) {
@@ -127,6 +127,13 @@ async function pide(f, t) {
   t.disabled = false;
 }
 
+/* ---------------- "Liberar negocio" (solo la cuenta general) ---------------- */
+function preguntaLiberar(f) {
+  const b = items.find((x) => x.f === f); if (!b) return;
+  $('v').innerHTML = `<h2 id="vt">¿Liberar ${esc(b.n)}?</h2><p>${b.o ? `Lo tiene ${esc(b.o)}. ` : ''}Si lo liberas, vuelve a aparecer en el listado de todas las operadoras.</p><button class="b1" type="button" data-suelta="${b.f}">Liberar negocio</button><button class="enlace" type="button" data-entendido>Cancelar</button>`;
+  $('v').showModal();
+}
+
 /* ---------------- Avisos y acciones ---------------- */
 function toast(t, deshacer = null, seg = 8) { des = deshacer; $('toast').firstElementChild.textContent = t; $('toast').querySelector('button').hidden = !deshacer; $('toast').hidden = false; clearTimeout(reloj); reloj = setTimeout(() => { $('toast').hidden = true; des = null; }, seg * 1000); }
 let pidiendo = false;
@@ -155,6 +162,7 @@ document.addEventListener('click', (ev) => {
   const t = ev.target.closest('button'); if (!t) return; const x = t.dataset;
   if (x.tab) return ir(x.tab); if (x.pide) return pide(x.pide, t); if (x.abre) return abre(x.abre); if (x.sig) return items.find((b) => b.f === x.sig)?.nuevo ? pide(x.sig, t) : abre(x.sig);
   if ('entendido' in x) return $('v').close(); if (x.arrepiente) { $('v').close(); return hace(x.arrepiente, 'no-pedir'); }
+  if (x.libera) return preguntaLiberar(x.libera); if (x.suelta) { $('v').close(); return hace(x.suelta, 'liberar'); }
   if ('limpia' in x) { S.q = S.giro = S.op = ''; campos(); return pinta(); }
   if ('cierra' in x) return $('d').close();
   if ('copia' in x) { const b = items.find((y) => y.f === abierto); navigator.clipboard.writeText(b.texto).then(() => { t.textContent = 'Copiado'; }, () => toast('No se pudo copiar. Selecciónalo y cópialo a mano.')); return; }

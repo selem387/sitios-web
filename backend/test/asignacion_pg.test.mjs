@@ -118,6 +118,51 @@ test('Asignación: quien le da a "Editar propuestas" se queda con el negocio', {
     const r = await ver('bea', '/negocios/bbbb11/info'); assert.equal(r.status, 409); assert.match(await r.text(), /asignado a otro operador/);
     assert.equal((await ver('ana', '/negocios/zzzz99/info')).status, 404);
   });
+  await t.test('"Liberar negocio": una operadora no lo ve ni puede usarlo, ni con la dirección directa', async () => {
+    await q(`UPDATE prospeccion.negocios SET asignado_a='ana@x.mx', asignado_en=now() WHERE folio='aaaa11'`);
+    for (const k of ['ana', 'bea']) {
+      assert.ok((await lista(k)).every((x) => !('lib' in x)), `${k}: su lista no trae el botón`);
+      assert.doesNotMatch(await (await ver(k, '/negocios')).text(), /"lib":/);
+      for (const f of ['aaaa11', 'dddd11', 'zzzz99']) {
+        const r = await post(k, `/negocios/${f}/liberar`);
+        assert.equal(r.status, 403, `${k} ${f}`); assert.equal((await r.json()).motivo, 'Solo la cuenta general puede liberar un negocio.');
+      }
+      assert.equal((await ver(k, '/negocios/aaaa11/liberar')).status, 404, 'abrir la dirección tampoco hace nada');
+    }
+    assert.equal(await dueno('aaaa11'), 'ana@x.mx', 'sigue siendo de Ana, ni ella misma lo suelta');
+    assert.equal((await (await import('../src/prospectos/asignacion.js')).liberar({ id: 1 }, null)).ok, false, 'sin cuenta no se libera');
+    const r = await app.request('/negocios/aaaa11/liberar', { method: 'POST', headers: { ...h('general'), origin: 'https://otro.example' } });
+    assert.equal(r.status, 403); assert.equal(await dueno('aaaa11'), 'ana@x.mx', 'desde otro sitio no');
+  });
+  await t.test('la general lo libera: vuelve al listado de todas y lo toma quien lo edite', async () => {
+    const antes = (await q(`SELECT * FROM prospeccion.negocios WHERE folio='aaaa11'`)).rows[0];
+    await q(`UPDATE prospeccion.negocios SET asignado_a=NULL WHERE folio='cccc11'`);
+    const l = await lista('general');
+    assert.equal(l.find((x) => x.f === 'aaaa11').lib, 1); assert.ok(!('lib' in l.find((x) => x.f === 'cccc11')), 'el que nadie tiene no lleva botón');
+    assert.ok(!(await folios('bea')).includes('aaaa11'));
+    const r = await post('general', '/negocios/aaaa11/liberar'); assert.equal(r.status, 200);
+    assert.deepEqual(await r.json(), { ok: true, mensaje: 'Café Uno quedó libre. Ya aparece en el listado de todas las operadoras.' });
+    for (const k of ['ana', 'bea', 'general']) assert.ok((await folios(k)).includes('aaaa11'), k);
+    const x = (await lista('general')).find((y) => y.f === 'aaaa11'); assert.ok(!('lib' in x)); assert.equal(x.o, ''); assert.equal(x.e, 'listos', 'sigue en su etapa');
+    const luego = (await q(`SELECT * FROM prospeccion.negocios WHERE folio='aaaa11'`)).rows[0];
+    assert.deepEqual({ ...luego }, { ...antes, asignado_a: null, asignado_en: null }, 'no cambia nada más');
+    assert.equal((await (await post('general', '/negocios/aaaa11/liberar')).json()).ok, true, 'otra vez no falla');
+    assert.equal((await ver('bea', '/editor/aaaa11/1')).status, 200); assert.equal(await dueno('aaaa11'), 'bea@x.mx');
+    assert.ok(!(await folios('ana')).includes('aaaa11')); assert.equal((await ver('ana', '/editor/aaaa11/1')).status, 409);
+  });
+  await t.test('los tres de Yesica quedan a su nombre una sola vez, sin quitarle nada a nadie', async () => {
+    const { asignarYesicaUnaVez, YESICA } = await import('../src/prospectos/asignar_yesica.js');
+    await q(`CREATE TABLE IF NOT EXISTS prospeccion.config (clave text PRIMARY KEY, valor text NOT NULL, actualizado timestamptz NOT NULL DEFAULT now())`);
+    await q(`UPDATE prospeccion.negocios SET asignado_a=NULL, asignado_en=NULL WHERE folio IN ('aaaa11','bbbb11')`); await q(`UPDATE prospeccion.negocios SET asignado_a='bea@x.mx' WHERE folio='cccc11'`);
+    CUENTAS.yesica = de('Intiviso.Lab@gmail.com', 'asignado');
+    const dicho = [], folios3 = ['aaaa11', 'bbbb11', 'cccc11', 'zzzz99'], va = () => asignarYesicaUnaVez({ folios: folios3, decir: (x) => dicho.push(x) });
+    const rs = await Promise.all([va(), va()]);
+    assert.deepEqual(Object.assign({}, ...rs), { aaaa11: 'asignado', bbbb11: 'asignado', cccc11: 'lo tiene otra persona', zzzz99: 'no existe' });
+    assert.deepEqual([await dueno('aaaa11'), await dueno('bbbb11'), await dueno('cccc11')], [YESICA, YESICA, 'bea@x.mx']);
+    for (const f of ['aaaa11', 'bbbb11']) { assert.ok((await folios('yesica')).includes(f)); assert.ok(!(await folios('ana')).includes(f)); assert.ok((await folios('general')).includes(f)); }
+    assert.ok(dicho.some((x) => /Blanca ve \d+ y de esos tres: ninguno/.test(x)), dicho.join(' | '));
+    await post('general', '/negocios/aaaa11/liberar'); assert.deepEqual(await va(), {}); assert.equal(await dueno('aaaa11'), null, 'si se libera, otro arranque no se lo devuelve');
+  });
   await t.test('el editor que abre el negocio no cambia', async () => {
     const r = await app.request('/x'); assert.equal(r.status, 404);
     const c = { req: { path: '/p/aaaa11/1/editar', method: 'GET', query: () => undefined, header: () => undefined }, html: (b, s = 200) => ({ b, s }), text: (b, s = 200) => ({ b, s }), json: (b, s = 200) => ({ b, s }), redirect: (b, s) => ({ b, s }) };

@@ -11,7 +11,7 @@ import * as pdb from './db.js';
 import { construir, usuarioDe } from './construir.js';
 import { DOMINIOS, ETIQUETA, ghl, ghlTags } from './correos.js';
 import { textoResumen, ligaEquipo } from './revision_flujo.js';
-import { visibles } from './rutas.js';
+import { visibles, PAQUETE, TEXTO_VER_MAS } from './rutas.js';
 import { migrarCuentas } from '../cuentas/index.js';
 
 export const MOTOR_OPERADORA = 'operadora';
@@ -73,7 +73,7 @@ async function candidatos(limite = 2, { sinDudosas = false } = {}) {
  *  y qué puede hacer la operadora (15-dic-2026: antes iba una liga por propuesta). */
 export function mensajeRevision(n, opciones, dom) {
   const m = { ...n, opciones: opciones || n.opciones || [] };
-  return `Propuestas para *${n.nombre}* (folio ${n.folio}), hechas con sus fotos de Google Maps y sus redes.\n\n${textoResumen(m, { dom, canal: 'chat' })}\n\nEl negocio verá primero las 3 mejor calificadas y un botón *Ver 3 diseños más* para las demás. Cuando todo esté bien, toca *Generar WhatsApp del negocio*.`;
+  return `Propuestas para *${n.nombre}* (folio ${n.folio}), hechas con sus fotos de Google Maps y sus redes.\n\n${textoResumen(m, { dom, canal: 'chat' })}\n\nEl negocio verá primero las ${PAQUETE} mejor calificadas y un botón *${TEXTO_VER_MAS}* para las demás. Cuando todo esté bien, toca *Generar WhatsApp del negocio*.`;
 }
 
 const corriendo = new Map(); // id → promesa de regeneración en este proceso
@@ -167,7 +167,7 @@ export function correoRevision(n, { operadora, liga, revision = null, bloque = n
   const html = `<div style="font-family:Arial,Helvetica,sans-serif;font-size:15px;line-height:1.55;color:#222;max-width:600px">
 <p>Hola, ${esc(operadora)}:</p>
 ${nota ? `<p style="background:#FFF7E0;border-radius:8px;padding:10px 12px">${esc(nota)}</p>` : ''}<p>Ya están listas las <b>${ops} propuestas</b> de página web para <b>${esc(n.nombre)}</b>. Revísalas en el chat: ahí puedes pedir cambios, ocultar las que no te gusten y calificar cada una del 1 al 10 (por ejemplo "1: 8, 2: 5, 3: 9"), y al final generar el WhatsApp para el negocio.</p>
-<p>El negocio verá primero las <b>3 mejor calificadas</b> y un botón <b>"Ver 3 diseños más"</b> para las demás.</p>
+<p>El negocio verá primero las <b>${PAQUETE} mejor calificadas</b> y un botón <b>"${TEXTO_VER_MAS}"</b> para las demás.</p>
 ${bloque ? bloque(revision) : ''}
 <p style="margin:22px 0"><a href="${esc(liga)}" style="background:#1F5E4B;color:#fff;padding:12px 20px;border-radius:10px;text-decoration:none;font-weight:bold">Abrir las propuestas de ${esc(n.nombre)}</a></p>
 <table style="width:100%;border-collapse:collapse;border-top:1px solid #eee">
@@ -287,7 +287,7 @@ export function programarAuto() {
  * Café La Habana (wykczb) con la nota de los cambios. Nada al negocio. La marca en prospeccion.config evita repetirlo.
  */
 export const REENVIO_CORREO_FLUJO = { clave: 'revision_correo_reenvio_flujo_13dic', folio: 'wykczb',
-  nota: 'Te lo mando otra vez con dos cambios: ahora puedes calificar cada diseño del 1 al 10, y el negocio verá primero los 3 mejor calificados, con un botón para ver 3 más.' };
+  nota: 'Te lo mando otra vez con dos cambios: ahora puedes calificar cada diseño del 1 al 10, y el negocio verá primero los 4 mejor calificados, con un botón para ver más.' };
 export async function reenviarCorreoFlujoUnaVez(correo = CORREO_OPERADORA()) {
   if (!pdb.activo()) return;
   await migrarOperadora();

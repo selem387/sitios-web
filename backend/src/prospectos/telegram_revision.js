@@ -11,7 +11,7 @@ import { config } from '../config.js';
 import * as pdb from './db.js';
 import { registrarPedidoTelegram } from './pedidos.js';
 import { DOMINIOS } from './correos.js';
-import { ocultas } from './rutas.js';
+import { ocultas, PAQUETE, TEXTO_VER_MAS } from './rutas.js';
 import { BOTON_OTRO, BOTON_MAS, BOTON_WHATSAPP, filasPanel, textoResumen } from './revision_flujo.js';
 import { BOTON_YA_COMENTE, BOTON_SIN_COMENTAR } from './calentamiento.js';
 
@@ -230,7 +230,7 @@ export function textoRevisionTg(n, { liga, dom = DOMINIOS()[0], rev = null, nota
   return [
     `${nota ? `${nota}\n\n` : ''}Nuevo prospecto para revisar: ${n.nombre}${datos ? `\n${datos}` : ''}${auto}`,
     textoResumen(n, { dom }),
-    `Califica cada una del 1 al 10: el negocio verá primero las 3 mejor calificadas y un botón "Ver 3 diseños más" para las demás. Cuando estén bien, toca ${BOTON_WHATSAPP}.`,
+    `Califica cada una del 1 al 10: el negocio verá primero las ${PAQUETE} mejor calificadas y un botón "${TEXTO_VER_MAS}" para las demás. Cuando estén bien, toca ${BOTON_WHATSAPP}.`,
   ].join('\n\n').slice(0, 3900);
 }
 
@@ -436,7 +436,7 @@ export async function encenderUnaVez() {
  * explicación del puntaje y los 3 diseños. Nada al negocio. La marca en prospeccion.config evita repetirlo.
  */
 export const REENVIO_FLUJO = { clave: 'revision_telegram_reenvio_flujo_13dic', folio: 'wykczb',
-  nota: 'Te lo mando otra vez con dos cambios: ahora puedes calificar cada diseño del 1 al 10, y el negocio verá primero los 3 mejor calificados, con un botón para ver 3 más.' };
+  nota: 'Te lo mando otra vez con dos cambios: ahora puedes calificar cada diseño del 1 al 10, y el negocio verá primero los 4 mejor calificados, con un botón para ver más.' };
 export async function reenviarFlujoUnaVez() {
   if (!pdb.activo()) return;
   await migrar();

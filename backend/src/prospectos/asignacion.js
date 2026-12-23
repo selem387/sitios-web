@@ -2,6 +2,7 @@
 // queda asignado a esa operadora y los otros operadores no pueden verlo más en sus listados").
 // - Se asigna al abrir su editor, venga de la lista o de una liga. El primero que llega se lo queda, aunque entren al mismo tiempo.
 // - La cuenta general ve todo ("ve todo"), nunca se topa con el cartel y no se queda con ninguno.
+// - Solo la cuenta general lo libera (23-dic-2026, por si alguien lo tocó por error): vuelve al listado de todas las operadoras.
 // - `operadora` es otra cosa: a quién se le mandó la revisión y desde qué número sale el WhatsApp. Aquí no se toca.
 import * as pdb from './db.js';
 
@@ -26,6 +27,19 @@ export async function tomar(n, cuenta, { q = pdb.q } = {}) {
   if (r.length) { console.log(`[negocios] ${n.folio} asignado a ${yo}`); return true; }
   const a = (await q(`SELECT asignado_a FROM prospeccion.negocios WHERE id = $1`, [n.id])).rows[0];
   return !ajeno(a, cuenta);
+}
+
+/** Solo la cuenta general libera. Aquí no vale "sin cuenta": hace falta que lo sea. */
+export const puedeLiberar = (cuenta) => cuenta?.operador === 'general';
+export const NO_LIBERA = 'Solo la cuenta general puede liberar un negocio.';
+/** Deja el negocio sin operador. No cambia nada más de él. */
+export async function liberar(n, cuenta, { q = pdb.q } = {}) {
+  if (!puedeLiberar(cuenta)) return { ok: false, motivo: NO_LIBERA };
+  const mensaje = `${n.nombre} quedó libre. Ya aparece en el listado de todas las operadoras.`;
+  const r = (await q(`UPDATE prospeccion.negocios SET asignado_a = NULL, asignado_en = NULL WHERE id = $1 AND asignado_a IS NOT NULL RETURNING id`, [n.id])).rows;
+  if (!r.length) return { ok: true, ya: true, mensaje };
+  console.log(`[negocios] ${n.folio} liberado, lo tenía ${n.asignado_a || '-'}`);
+  return { ok: true, mensaje };
 }
 
 /** El cartel. */
