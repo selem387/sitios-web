@@ -389,7 +389,7 @@ export async function preparar(id, { log = (t) => console.log(`[mes] ${t}`), dep
     const de = n.prueba ? await pdb.porFolio((await import('./prueba.js')).ORIGEN) || n : n, m = await (deps.materialDe || materialDe)(de);
     if (de !== n && !f.fotos?.length) f.fotos = (await pdb.q('SELECT fotos FROM prospeccion.meses WHERE negocio_id=$1 AND jsonb_array_length(fotos) > 0 ORDER BY mes DESC LIMIT 1', [de.id])).rows[0]?.fotos || null;
     m.ciudad = m.direccion?.ciudad || ''; m.contacto = m.redes.instagram ? `@${String(m.redes.instagram).replace(/^@/, '')}` : m.whatsapp ? String(m.whatsapp).replace(/^(\d{3})(\d{3})(\d{4})$/, '$1 $2 $3') : '';
-    if (f.fotos && f.flotante) { const k = ponerAlDia(f, m); if (k) { await pdb.q('UPDATE prospeccion.meses SET fotos=$2 WHERE id=$1', [f.id, JSON.stringify(f.fotos)]); await guardar(f); L(`cambiaron sus fotos o su logo: ${k} se hacen otra vez`); } }
+    if (f.fotos && f.flotante && !n.prueba) { const k = ponerAlDia(f, m); if (k) { await pdb.q('UPDATE prospeccion.meses SET fotos=$2 WHERE id=$1', [f.id, JSON.stringify(f.fotos)]); await guardar(f); L(`cambiaron sus fotos o su logo: ${k} se hacen otra vez`); } }
     if (f.logo !== (m.logo || '')) await pdb.q('UPDATE prospeccion.meses SET logo=$2 WHERE id=$1', [f.id, m.logo || '']);
     await verFotos(f, m, { deps, L });
     if (m.fotos.length < 3 && await conservar(f)) { L('sin fotos para otro video: se quedan los de antes'); return f; }
@@ -398,7 +398,7 @@ export async function preparar(id, { log = (t) => console.log(`[mes] ${t}`), dep
     // 1) Guiones
     const aMano = await (deps.escritos || escritosDe)(n.folio, f.mes), version = versionDe(aMano);
     if (f.guion_v !== version) {
-      if (f.publicaciones.length && (!f.publicaciones.some((p) => p.video) || (!aMano.length && f.por_revisar && !f.revisado_en))) { L(`guiones de la versión ${f.guion_v}: se escriben otra vez`); f.publicaciones = []; }
+      if (f.publicaciones.length && ((!f.listo_en && !f.publicaciones.some((p) => p.video)) || (!aMano.length && f.por_revisar && !f.revisado_en))) { L(`guiones de la versión ${f.guion_v}: se escriben otra vez`); f.publicaciones = []; }
       else if (f.publicaciones.length && aMano.length) { const c = cambiarGuiones(f.publicaciones, aMano, m, L); if (c.length) L(`guiones corregidos: ${c.join(', ')}; los demás videos se quedan`); }
       await pdb.q('UPDATE prospeccion.meses SET guion_v=$2, publicaciones=$3 WHERE id=$1', [f.id, version, JSON.stringify(f.publicaciones)]);
     }

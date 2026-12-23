@@ -2,7 +2,7 @@
 // "Modificar video" en el sitio de verdad. Queda sin token de propuestas: no sale en ningún listado, y no le escribe a nadie.
 import * as pdb from '../prospectos/db.js';
 
-const CLAVE = 'prueba_video_23dic';
+const CLAVE = 'prueba_video_23dic_b';
 export async function prepararPruebaVideo({ q = pdb.q, P = null } = {}) {
   if (q === pdb.q && !pdb.activo()) return null;
   if ((await q('SELECT 1 FROM prospeccion.config WHERE clave=$1', [CLAVE])).rows.length) return null;
