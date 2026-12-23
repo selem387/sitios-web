@@ -302,6 +302,13 @@ export async function preparar(id, { log = (t) => console.log(`[mes] ${t}`), dep
       else { const v = p.version; Object.assign(p, p.anterior, { version: v, estado: 'lista', aviso: 'No salió un texto nuevo; quedó la de antes.' }); delete p.anterior; }
       await guardar(f);
     }
+    // Los videos hechos antes de que se pudiera oír también se oyen; si la voz no dice su guion, se hacen otra vez.
+    for (const p of f.publicaciones.filter((x) => x.estado === 'lista' && x.video && x.escenas && x.oido === undefined)) {
+      p.oido = await Promise.resolve((deps.oir || oir)(p.video)).catch(() => null);
+      const mal = p.oido ? compararVoz(p, p.oido) : [];
+      if (mal.length) Object.assign(p, { estado: 'pendiente', intentos: 0, motivo: mal.join('; '), version: (p.version || 0) + 1 });
+      L(`${p.n} oída: ${p.estado}${mal.length ? ` (${mal.join('; ')})` : ''} | voz: ${p.oido || '(sin oír)'} | ${p.video}`);
+    }
     // 2) Videos, de a tres
     f.estado = 'videos'; if (/^(publicador|fetch failed|falta PUBLICADOR)/.test(f.error || '')) f.error = null; await guardar(f);
     const colores = await (deps.colores || coloresDelNegocio)(m, e);

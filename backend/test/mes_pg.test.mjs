@@ -109,7 +109,9 @@ test('Mes de publicaciones', { skip: !PG && 'sin PRUEBAS_PG_URL' }, async (t) =>
     assert.deepEqual(await G.reabrirCorregidos(['noexiste'], { mes: '2027-03', leer }), []);
     const folio = (await q('SELECT folio FROM prospeccion.negocios WHERE id=2')).rows[0].folio;
     assert.deepEqual(await G.reabrirCorregidos([folio], { mes: '2027-03', leer }), [folio]);
-    await G.preparar(otro, { deps: { ...deps, escritos: leer } });
+    let oidas = 0;
+    await G.preparar(otro, { deps: { ...deps, escritos: leer, oir: async (u) => { if (!/^v\d$/.test(u)) return null; oidas += 1; return 'uno dos tres uno dos tres Escríbenos ya.'; } } });
+    assert.equal(oidas, 3, 'las que ya estaban se oyen una vez');
     const d = (await fila(otro)).publicaciones;
     assert.equal(llamadas.piezas.length, 1, 'solo se hizo el corregido'); assert.equal(d[1].escenas[0].voz, 'uno dos cuatro'); assert.equal(d[1].dia, cambio.dia); assert.equal(d[1].estado, 'lista');
     assert.deepEqual([d[0].video, d[2].video, d[3].video, d[3].texto], ['v1', 'v3', 'v4', 'La que pidió el equipo']);
