@@ -4,6 +4,7 @@ import * as pdb from '../prospectos/db.js';
 import { encargar, encargarPrimero, migrar, preparar, mesSiguiente, escritosDe, alistar, reabrirCorregidos, reabrirSiCambio, reabrirSinOir, haciendose, conservar, versionDe } from './generar.js';
 import { encendido } from '../prospectos/automaticos.js';
 import * as Lote from './lote.js';
+import * as Rehacer from './regenerar.js';
 
 /** Los cinco que Sebastián ya aprobó (22-dic-2026: "Género las 5"). Mare Que Burger va primero. */
 export const PRIMEROS = ['rka7xa', 'yw5ubh', 'w9dja9', '76e6s9', 'zewrfc'];
@@ -47,12 +48,17 @@ export async function encargarPorRevisar({ prendido = encendido, muestra = MUEST
   return out;
 }
 
+/** Los que no deben empezar. Los que se están rehaciendo con las mejoras (regenerar.js) llevan su propio freno, no el de la fila de los 29. */
+async function frenados() {
+  const t = await Rehacer.estadoTanda().catch(() => null), suyos = new Set(t?.folios || []);
+  return [...(await Lote.frenados()).filter((x) => !suyos.has(x)), ...(t?.frenada ? t.faltan : [])];
+}
 /** El que sigue: antes que nada un calendario ya entregado al que le pidieron otro video (la operadora está esperando; también en el negocio de prueba); luego el primero de la lista si le falta algún video, luego los que se quedaron a medias y luego en orden de llegada. */
 export async function siguiente({ enEspera = EN_ESPERA, sinGuiones = false } = {}) {
   await migrar();
   return (await pdb.q(`SELECT m.* FROM prospeccion.meses m JOIN prospeccion.negocios n ON n.id = m.negocio_id
     WHERE NOT n.baja AND n.folio <> ALL($2) AND m.id <> ALL($4) ${sinGuiones ? `AND ((m.estado='pendiente' AND (m.publicaciones='[]' OR (m.por_revisar AND m.revisado_en IS NULL AND m.guion_v < ${versionDe([])}))) OR m.estado='guiones') AND (m.error IS NULL OR m.error LIKE 'el material dio%')` : ''} AND m.intentos < $1 AND (NOT coalesce((to_jsonb(n)->>'prueba')::boolean, false) OR m.estado='videos' OR (m.estado='error' AND m.listo_en IS NOT NULL)) AND (m.estado IN ('pendiente','guiones') OR (m.estado='videos' AND (coalesce(m.error,'') !~ '^(publicador|fetch failed|falta PUBLICADOR)' OR m.latido < now() - interval '10 minutes')) OR (m.estado='error' AND m.latido < now() - interval '10 minutes'))
-    ORDER BY (m.estado='error'), (m.listo_en IS NOT NULL AND m.estado='videos') DESC, (n.folio = $3 AND m.estado='videos') DESC, m.por_revisar, (m.estado IN ('guiones','videos') AND m.error IS NULL) DESC, m.id LIMIT 1`, [TOPE_INTENTOS, [...enEspera, ...await sinEscribir(), ...await Lote.frenados()], PRIMEROS[0], haciendose()])).rows[0] || null;
+    ORDER BY (m.estado='error'), (m.listo_en IS NOT NULL AND m.estado='videos') DESC, (n.folio = $3 AND m.estado='videos') DESC, m.por_revisar, (m.estado IN ('guiones','videos') AND m.error IS NULL) DESC, m.id LIMIT 1`, [TOPE_INTENTOS, [...enEspera, ...await sinEscribir(), ...await frenados()], PRIMEROS[0], haciendose()])).rows[0] || null;
 }
 
 let corriendo = false;
@@ -128,11 +134,12 @@ export async function iniciar() {
   const vuelta = async () => {
     let espera = 3 * 60000;
     await rondaDelDia();
-    try { const r = await pasada(); if (r.estado === 'listo') espera = 5000; await Lote.decir(); } catch (e) { console.error('[mes]', e.message); }
+    try { const r = await pasada(); if (r.estado === 'listo') espera = 5000; await Lote.decir(); await Rehacer.decirTanda(); } catch (e) { console.error('[mes]', e.message); }
     setTimeout(vuelta, espera).unref?.();
   };
   await Lote.repetirUnaVez().catch((e) => console.error('[fila 29]', e.message));
   await Lote.corregirUnaVez().catch((e) => console.error('[fila 29]', e.message));
+  await Rehacer.correrPlan().catch((e) => console.error('[rehacer]', e.message));
   setTimeout(vuelta, 20000).unref?.();
   setInterval(rondaPublicar, 5 * 60000).unref?.();
   const adelanta = async () => { let espera = 2 * 60000; try { if ((await pasadaGuiones()).id) espera = 5000; } catch (e) { console.error('[mes] guiones', e.message); } setTimeout(adelanta, espera).unref?.(); };
