@@ -128,6 +128,7 @@ test('sinRepetidasPorHuella cambia por relleno la misma foto con otro nombre (23
   assert.equal(r.quitadas, 1);
   assert.match(r.html, /<img src="\/m\/plaza-a\.jpg"/);
   assert.match(r.html, /data-relleno-foto[\s\S]*rec-plaza-b\.jpg/);
+  assert.match(r.html, /<style id="foto-pendiente-css">/);
   const sin = await sinRepetidasPorHuella('<img src="/m/a.jpg"><img src="/m/b.jpg">', { huella: async () => null });
   assert.equal(sin.quitadas, 0);
 });
