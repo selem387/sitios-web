@@ -645,7 +645,7 @@ if (process.env.NODE_ENV !== 'test') setTimeout(async () => {
 if (process.env.NODE_ENV !== 'test') setTimeout(() => import('./sin_logo.js').then((m) => m.sinLogoUnaVez({ clave: 'crush_sin_logo_23dic', folio: '74gn7a', fotoFuera: /canul/i, rehacerClave: 'rehacer_v4_74gn7a_23dic' })).catch((e) => console.error('[sin-logo]', e.message)), 80000).unref?.();
 // La Espiga (23-dic-2026, Sebastián: "Por supuesto"): sin quejas como recomendaciones; reseñas buenas y reales de Google.
 // Luego solo se cuentan las demás propuestas ya hechas que muestran una queja (no se cambian: solo pidió La Espiga).
-if (process.env.NODE_ENV !== 'test') setTimeout(() => import('./espiga_resenas.js').then((m) => m.resenasBuenasUnaVez({ clave: 'espiga_sin_quejas_23dic', folio: '62zsfr' })).then(() => import('./resenas_malas.js')).then((m) => m.contarResenasMalas({ clave: 'resenas_malas_23dic' })).catch((e) => console.error('[sin-quejas]', e.message)), 85000).unref?.();
+if (process.env.NODE_ENV !== 'test') setTimeout(() => import('./espiga_resenas.js').then((m) => m.resenasBuenasUnaVez({ clave: 'espiga_sin_quejas_23dic', folio: '62zsfr' })).then(() => import('./resenas_malas.js')).then((m) => m.contarResenasMalas({ clave: 'resenas_malas_23dic' })).then(() => import('./pedidos_23dic.js')).then((m) => m.revisarDatos().then(() => m.logosReales()).then(() => m.seisNuevas())).catch((e) => console.error('[sin-quejas]', e.message)), 85000).unref?.();
 // Revisión por operadora (11-dic-2026): manda el correo del siguiente prospecto (o el primero).
   app.post('/prospectos/v1/operadora/siguiente', async (c) => {
     if (!llave(c)) return c.json({ error: 'no' }, 401);
