@@ -63,6 +63,8 @@ const VAGO = /\balgo (de color )?(m[aá]s )?(roj|blanc|verde|negr|oscur|marr[oó
 /** Quita de lo que se ve en una foto los pedazos que no dicen qué es. */
 export const sinVago = (t) => String(t || '').split(/(?<=[.;,])\s+|\s+(?=y algo\b)/).filter((x) => !VAGO.test(x)).join(' ').replace(/[,;]\s*$/, '.').trim();
 
+/** Una pregunta sola o una invitación de pocas palabras. Con más palabras puede traer un dato: se comprueba. */
+const SIN_AFIRMAR = /^¿(?![^?]*\b(sab[ií]as|tenemos|hay|hacemos|incluye|gratis|regal\w*|abr\w+|entreg\w+|lleva|son|es|est[aá]n?|recib\w+|acept\w+)\b)[^?]{1,60}\?$|^(ven|vengan|vente|vénganse|pasa|pasen|trae|escríbenos|etiqu[eé]tal[oa]|comenta|comparte|compártelo|gu[aá]rdala|cu[eé]ntanos|an[ií]mate)\b(\s+(a|y|con|al?|los|tuyos|tus|amigos|sentarte|probarl[oa]s?|conocerl[oa]s?|conocernos|comprobarlo|platicar|visitarnos))*[.!]?$/i;
 export const fotoClara = (f) => ({ ...f, nombre: VAGO.test(f.nombre) ? '' : f.nombre, que: sinVago(f.que) });
 
 /** Todo el texto que la gente ve u oye. */
@@ -142,6 +144,8 @@ REGLA DURA: solo puedes afirmar lo que está en los datos. No inventes ingredien
 - Escribe como habla la gente de ahí, con frases concretas sobre la comida o el lugar. Evita las fórmulas de anuncio: "No es solo…, es…", "una experiencia", "cada mordida", "sin complicaciones", "no es casualidad". Una idea por publicación.
 - texto: abre con una línea que haga seguir leyendo, luego 2 a 5 frases útiles con aire (saltos de línea), una invitación y de 2 a 5 hashtags. Como máximo dos emojis. Sin guiones largos.
 - No describas la foto: quien lo ve ya la está viendo. Nada de listas de ingredientes en cada escena. Cada publicación tiene UNA idea que se sigue de la primera escena al cierre: una situación que la gente reconoce, una duda, una confesión, un consejo.
+- fuente.cita: un solo pedazo SEGUIDO de los datos, de 3 a 12 palabras, copiado letra por letra. No juntes dos pedazos ni la resumas. En el ángulo resena, el pedazo sale de una reseña.
+- No escribas "no es solo", "no es casualidad" ni "reserva": se rechazan.
 - Una reseña se cita, no se interpreta: si alguien vio un gato, no digas que reciben gatos.
 
 ASÍ SUENAN LAS BUENAS (son de otros negocios: copia el tono, nunca sus datos ni sus frases)
@@ -233,9 +237,10 @@ No pongas en la lista las preguntas, las invitaciones, las bromas ni las opinion
   const literal = (r) => { const t = norm(r); return t.length >= 8 && base.includes(t); };
   // Lo que marca como inventado solo se perdona si copió un pedazo que sí está, o si sus propias palabras están en los datos; lo que da por bueno, solo si el pedazo que copió existe.
   const enDatos = (f) => { const w = norm(f).split(' ').filter((x) => x.length > 4); return w.length > 0 && w.filter((x) => palabras.has(x) || palabras.has(`${x}s`) || palabras.has(x.replace(/s$/, ''))).length / w.length >= 0.85; };
+  // "Ven a sentarte." o "¿Ya probaste algo vegano?" no afirman nada, y el revisor a veces los marca (Crush, 23-dic-2026).
   // Lo que el revisor no contestó no se da por bueno.
   return ps.map((_, i) => { const x = l.find((y) => Number(y.publicacion) === i + 1); if (!x || !Array.isArray(x.afirmaciones)) return null;
-    return x.afirmaciones.filter((a) => a && String(a.frase || '').trim() && (a.inventada === true || a.inventada === 'true' ? !enDatos(a.frase) && !literal(a.respaldo) : !sostiene(a.respaldo || ''))).map((a) => String(a.frase).trim()); });
+    return x.afirmaciones.filter((a) => a && String(a.frase || '').trim() && !SIN_AFIRMAR.test(String(a.frase).trim()) && (a.inventada === true || a.inventada === 'true' ? !enDatos(a.frase) && !literal(a.respaldo) : !sostiene(a.respaldo || ''))).map((a) => String(a.frase).trim()); });
 }
 
 /** Revisa los hechos y corrige una vez; lo que sigue con inventos se descarta. → { buenas, rechazos } */
