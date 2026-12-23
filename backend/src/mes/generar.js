@@ -132,7 +132,10 @@ Un cuadro a media transición, una palabra a medio aparecer, los bordes propios 
     if (v) l = l.filter((_, i) => v.find((y) => Number(y.numero) === i + 1)?.cierta !== false);
     if (!l.length) return { ok: true, motivos: [], falso: false };
   }
-  return { ok: r.data?.ok !== false, motivos: l.map((x) => String(x?.falla || x)), falso: r.data?.ok === false && l.some((x) => x?.tipo === 'foto_no_corresponde') };
+  // Solo se rechaza lo que sería mentira: nombrar algo que la foto no es. Lo de forma queda anotado para el equipo: los textos y los
+  // estilos los pone el código, y este revisor "vio" letras cortadas, una foto rota y "enormees" en cuatro videos que estaban bien.
+  const graves = l.filter((x) => x?.tipo === 'foto_no_corresponde'), forma = l.filter((x) => x?.tipo !== 'foto_no_corresponde').map((x) => String(x?.falla || x)).join('; ');
+  return { ok: !graves.length, motivos: graves.map((x) => String(x?.falla || x)), falso: graves.length > 0, ...(forma ? { aviso: `por revisar: ${forma}`.slice(0, 300) } : {}) };
 }
 
 const PALABRAS = (t) => String(t || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().match(/[a-zñ]{3,}/g) || [];

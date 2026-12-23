@@ -93,6 +93,7 @@ export function revisar(p, m, { previas = [], ahora = new Date() } = {}) {
   if (/[—–]/.test(todo)) mal.push('no uses guiones largos');
   if (!m.horarios && HORARIO.test(todo)) mal.push('no menciones días ni horas de apertura: sus datos no coinciden');
   for (const x of PROMESAS) { const h = x.exec(todo); if (h && !x.test(mat)) mal.push(`promete algo que el negocio no dice ("${h[0]}")`); }
+  if (/\bfotos? \d/i.test(todo)) mal.push('menciona la foto; quien lo ve no sabe de números de foto');
   if (GASTADA.test(todo)) mal.push(`frase gastada ("${GASTADA.exec(todo)[0]}"): dilo directo`);
   const abre = norm(texto).split(' ').slice(0, 2).join(' ');
   if (previas.filter((x) => norm(x.texto).split(' ').slice(0, 2).join(' ') === abre).length >= 2) mal.push(`ya hay dos que empiezan con "${abre}"`);

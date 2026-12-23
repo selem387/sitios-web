@@ -35,7 +35,7 @@ test('un video que dice algo que la foto no muestra no se queda, ni al último i
   assert.deepEqual([a.estado, b.estado, b.aviso], ['fallo', 'lista', 'algo']);
   const r = (fallas, cierta = true) => { let n = 0; return mirar(nueva(), [], m, { pedir: async () => (n++ ? { data: { revision: fallas.map((_, i) => ({ numero: i + 1, lee: 'x', cierta })) } } : { data: { ok: false, fallas } }) }); };
   assert.deepEqual(await r([{ falla: 'letra cortada', tipo: 'forma' }], false), { ok: true, motivos: [], falso: false }, 'una falla que no se confirma no rechaza el video');
-  assert.equal((await r([{ falla: 'no hay huevo', tipo: 'foto_no_corresponde' }])).falso, true); assert.deepEqual(await r([{ falla: 'letra cortada', tipo: 'forma' }]), { ok: false, motivos: ['letra cortada'], falso: false });
+  assert.equal((await r([{ falla: 'no hay huevo', tipo: 'foto_no_corresponde' }])).falso, true); assert.deepEqual(await r([{ falla: 'letra cortada', tipo: 'forma' }]), { ok: true, motivos: [], falso: false, aviso: 'por revisar: letra cortada' }, 'lo de forma se anota, no rechaza');
 });
 
 test('si la fila de los videos con estilo de fotos se traba, los animados siguen', async () => {
