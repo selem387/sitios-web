@@ -661,6 +661,8 @@ if (process.env.NODE_ENV !== 'test') setTimeout(() => import('./rehacer_aprobada
 // La Coronela (23-dic-2026, "Sí, por favor" a su logo verdadero o el nombre en letras): el "logo" era un recorte de una foto
 // con una persona delante del letrero; queda el nombre en letras en sus propuestas a la vista.
 if (process.env.NODE_ENV !== 'test') setTimeout(() => import('./sin_logo.js').then((m) => m.sinLogoUnaVez({ clave: 'coronela_sin_logo_23dic', folio: 'pkmbak', rehacerClave: 'corregir_pkmbak_sin_logo_23dic', soloVisibles: true, conMaterialRevisado: true }).then(() => import('./corregir_17.js')).then((c) => c.corregir17UnaVez({ clave: 'corregir_6yg3pc_ak_23dic', lista: [{ folio: '6yg3pc', numero: 2, letra: 'AK' }] }))).catch((e) => console.error('[sin-logo]', e.message)), 100000).unref?.();
+// Fotos que no cargan en las propuestas guardadas (23-dic-2026, Biggy Burguer): solo lee y lo deja en el registro, una vez.
+if (process.env.NODE_ENV !== 'test') setTimeout(() => import('./diag_imagenes.js').then((m) => m.diagImagenesUnaVez()).catch((e) => console.error('[diag imágenes]', e.message)), 45000).unref?.();
 // Revisión por operadora (11-dic-2026): manda el correo del siguiente prospecto (o el primero).
   app.post('/prospectos/v1/operadora/siguiente', async (c) => {
     if (!llave(c)) return c.json({ error: 'no' }, 401);
