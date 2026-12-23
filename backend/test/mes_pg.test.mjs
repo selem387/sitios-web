@@ -68,8 +68,10 @@ test('Mes de publicaciones', { skip: !PG && 'sin PRUEBAS_PG_URL' }, async (t) =>
   });
   await t.test('las que salieron con una foto que no va se hacen otra vez una sola vez, con el calendario completo mientras tanto', async () => {
     const L = await import('../src/mes/lote.js'), { PANTALLAS_V } = await import('../src/mes/pantallas.js'), antes = await fila(id), vistas = [];
-    const que = { aaaa11: Object.fromEntries([11, 24, 30].map((d) => [d, [antes.publicaciones.find((p) => p.dia === d).escenas[1].pantalla, 'De antes']])) }; que.aaaa11[5] = ['no la dice', 'x'];
-    assert.equal(await L.corregirUnaVez({ que, repasa: ['aaaa11'], clave: 'prueba_fotos' }), 3);
+    const que = { aaaa11: [...[11, 24, 30].map((d) => [antes.publicaciones.find((p) => p.dia === d).escenas[1].pantalla, 'De antes']), ['no la dice', 'x']] };
+    // Una que se quedó a medias vuelve a su video de antes.
+    const cinco = antes.publicaciones.find((p) => p.dia === 5); await q('UPDATE prospeccion.meses SET publicaciones=$2 WHERE id=$1', [id, JSON.stringify(antes.publicaciones.map((p) => (p === cinco ? { ...p, video: undefined, estado: 'pendiente', escenas: p.escenas.map((e) => ({ ...e, pantalla: 'Floja' })), version: 7, anterior: p } : p)))]);
+    assert.equal(await L.corregirUnaVez({ que, clave: 'prueba_fotos' }), 3);
     assert.equal(await L.corregirUnaVez({ que, clave: 'prueba_fotos' }), 0, 'una sola vez');
     const r = await I.pasada({ deps: { ...deps, acomodar: async (ps) => { if (ps.length === 27) { ps[0].escenas[0].pantalla = 'Repasada'; return [ps[0].n]; } for (const p of ps) { if (p.dia === 1) continue; vistas.push(p.dia); assert.equal(p.escenas[1].pantalla, 'De antes'); p.escenas[1].pantalla = 'Otra'; p.pantallas = PANTALLAS_V; } }, pieza: async (n, ref, p) => { assert.equal((await C.leer(antes.calendario)).publicaciones.length, 30); return deps.pieza(n, ref, p); } } });
     assert.equal(r.estado, 'listo'); assert.deepEqual(vistas, [11, 24, 30], 'se comparan con su foto antes de hacer el video');
