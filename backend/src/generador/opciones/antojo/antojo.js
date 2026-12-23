@@ -106,7 +106,10 @@ const img = (x, { cls = '', eager = false } = {}) => x ? `<img${cls ? ` class="$
 const ESTRELLA = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 2.5l2.9 6.6 7.1.6-5.4 4.7 1.6 7-6.2-3.7-6.2 3.7 1.6-7L2 9.7l7.1-.6z" fill="currentColor"/></svg>';
 // Pinceladas: borde irregular para pasar de la foto al blanco y de blanco a hueso.
 const PINCEL = (cls) => `<svg class="an-pincel ${cls}" viewBox="0 0 1440 60" preserveAspectRatio="none" aria-hidden="true"><path d="M0 60V22l30 6 26-9 40 7 22-12 45 10 18-6 52 8 30-11 41 9 24-5 38 7 46-10 27 8 33-4 44 9 29-12 38 10 21-5 49 7 35-9 26 6 43-8 31 10 47-7 22 5 39-9 28 8 42-6 36 9 25-10 48 8 30-6 41 7 27-9 37 8 29-5 46 9 33-11 24 6 38-4L1440 26V60z" fill="currentColor"/><path d="M0 60V36l55-4 70 6 90-5 80 7 110-6 95 5 120-4 85 6 130-5 100 4 120-6 95 5 150-4 90 5 50-3L1440 33V60z" fill="currentColor" opacity=".6"/></svg>`;
-const sello = (nombre) => `<span class="an-sello" aria-hidden="true"><i>${ESTRELLA.repeat(5)}</i><b>${esc(nombre)}</b></span>`;
+// Sello del nombre: nunca parte una palabra (23-dic-2026: "Restauran-te", "TAQUERI-A"). Si la palabra más larga no cabe
+// en el círculo, la letra se achica para que quepa entera.
+export const escalaSello = (nombre) => { const larga = Math.max(0, ...String(nombre || '').split(/\s+/).map((w) => [...w].length)); return larga > 6 ? Math.max(0.5, +(6 / larga).toFixed(2)) : 1; };
+const sello = (nombre) => { const k = escalaSello(nombre); return `<span class="an-sello" aria-hidden="true"><i>${ESTRELLA.repeat(5)}</i><b${k < 1 ? ` style="font-size:${(1.32 * k).toFixed(2)}em"` : ''}>${esc(nombre)}</b></span>`; };
 const precioHTML = (p) => { const g = precioGrande(p); return g ? `<p class="an-precio"><sup>$</sup>${esc(g.n)}${g.mas ? '<sup>+</sup>' : ''}</p>` : ''; };
 /** Palabra gigante del fondo: la primera con sentido y entera. De "Lo que ofrecemos" salía un "LO" suelto (22-dic-2026, Cafetería Impala). */
 const GENERICAS = /^(LOS|LAS|UNA|UNOS|UNAS|QUE|QUÉ|CON|PARA|POR|DEL|SUS|TUS|NUESTR[OA]S?|OFRECEMOS|MÁS|MENÚ|CASI|CAFETERÍA|RESTAURANTE|TAQUERÍA)$/;
@@ -203,7 +206,7 @@ a:focus-visible{outline:2px solid var(--rojo);outline-offset:3px}
 /* sello del nombre (cuando no hay logo) */
 .an-sello{display:inline-grid;place-items:center;align-content:center;width:7.4em;height:7.4em;border-radius:50%;border:.14em solid currentColor;box-shadow:inset 0 0 0 .3em transparent,inset 0 0 0 .38em currentColor;text-align:center;padding:1.1em .7em .9em;gap:.25em}
 .an-sello i{display:flex;gap:.08em}.an-sello i svg{width:.8em;height:.8em}
-.an-sello b{font:400 1.32em/1.05 'Kaushan Script',cursive;overflow-wrap:anywhere;display:-webkit-box;-webkit-line-clamp:3;-webkit-box-orient:vertical;overflow:hidden}
+.an-sello b{font:400 1.32em/1.05 'Kaushan Script',cursive;overflow-wrap:normal;word-break:normal;hyphens:none;display:-webkit-box;-webkit-line-clamp:3;-webkit-box-orient:vertical;overflow:hidden}
 .an-logo img{max-height:70px;width:auto;max-width:170px}
 /* portada */
 .an-portada{position:relative;min-height:100svh;display:grid;place-items:center;color:#FFFFFF;overflow:hidden;background:var(--carbon)}
