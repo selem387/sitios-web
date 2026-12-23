@@ -59,7 +59,7 @@ export async function revisarTodos({ escritos = null } = {}) {
   await migrarRegenerar();
   escritos ||= (await import('./generar.js')).escritosDe;
   const l = (await pdb.q(`SELECT m.*, n.folio, n.nombre FROM prospeccion.meses m JOIN prospeccion.negocios n ON n.id=m.negocio_id WHERE NOT n.baja AND NOT n.prueba ORDER BY m.id`)).rows, out = [];
-  for (const f of l) out.push({ folio: f.folio, nombre: f.nombre, mes: f.mes, id: f.id, no: porQueNo(f, await calDe(f.folio, f.mes), { aMano: await escritos(f.folio, f.mes) }) });
+  for (const f of l) out.push({ folio: f.folio, nombre: f.nombre, mes: f.mes, id: f.id, listo: Boolean(f.listo_en), no: porQueNo(f, await calDe(f.folio, f.mes), { aMano: await escritos(f.folio, f.mes) }) });
   return out;
 }
 
@@ -108,27 +108,48 @@ export async function ordenar({ paso, folios = null, cuantos = Infinity, escrito
   await migrarRegenerar();
   const t = (await leerTanda()) || { pasos: [], folios: [] };
   if (t.pasos.includes(paso)) return null;
-  const todos = await revisarTodos({ escritos }), van = todos.filter((x) => !t.folios.includes(x.folio) && (!folios || folios.includes(x.folio))), entran = [], quedan = [];
-  if (folios) van.sort((a, b) => folios.indexOf(a.folio) - folios.indexOf(b.folio));
+  const cola = t.cola || [], todos = await revisarTodos({ escritos }), van = todos.filter((x) => !t.folios.includes(x.folio) && !cola.includes(x.folio) && (!folios || folios.includes(x.folio))), entran = [], quedan = [];
+  // Primero los que no tienen calendario completo: a esos no se les quita nada mientras esperan.
+  van.sort((a, b) => (folios ? folios.indexOf(a.folio) - folios.indexOf(b.folio) : a.listo - b.listo));
   for (const x of van) {
     if (entran.length >= cuantos) break;
-    const r = x.no.length ? { no: x.no } : await rehacerMes(x.folio, { motivo: paso, escritos });
-    if (r.ok) { entran.push(x.folio); await ponerTanda({ ...t, folios: [...t.folios, ...entran] }); } else quedan.push({ folio: x.folio, nombre: x.nombre, no: r.no });
+    if (x.no.length) quedan.push({ folio: x.folio, nombre: x.nombre, no: x.no }); else entran.push(x.folio);
   }
-  await ponerTanda({ pasos: [...t.pasos, paso], folios: [...t.folios, ...entran] });
+  await ponerTanda({ ...t, pasos: [...t.pasos, paso], cola: [...cola, ...entran], motivo: paso });
   log(`[rehacer] ${paso}: entran ${entran.length}: ${entran.join(', ') || '-'}`);
   for (const x of quedan) log(`[rehacer] se queda como está ${x.folio} ${x.nombre}: ${x.no.join('; ')}`);
+  await avanzar({ escritos, log });
   return { entran, quedan };
+}
+
+/**
+ * Empieza los que siguen, de a VENTANA: uno hace sus videos mientras el otro escribe. Cada calendario se vacía hasta que le toca, así el
+ * anterior se sigue viendo; y si la tanda se frena por gasto, los que faltan se quedan con el suyo. → los que empezaron
+ */
+export const VENTANA = 2;
+export async function avanzar({ ventana = VENTANA, escritos = null, log = console.log } = {}) {
+  await migrarRegenerar();
+  const out = [];
+  for (let t = await leerTanda(); t?.cola?.length; t = await leerTanda()) {
+    const e = await estadoTanda();
+    if (e.frenada || e.haciendo >= ventana) break;
+    const [folio, ...cola] = t.cola, r = await rehacerMes(folio, { motivo: t.motivo || 'con las mejoras', escritos });
+    await ponerTanda({ ...t, cola, folios: r.ok ? [...t.folios, folio] : t.folios });
+    if (r.ok) out.push(folio); else log(`[rehacer] se queda como está ${folio}: ${r.no.join('; ')}`);
+  }
+  if (out.length) log(`[rehacer] empiezan: ${out.join(', ')}`);
+  return out;
 }
 
 /** Cómo va: { de, listos, gastado, promedio, frenada }. null si no hay tanda. */
 export async function estadoTanda({ tope = TOPE_NEGOCIO } = {}) {
   await migrarRegenerar();
   const t = await leerTanda();
-  if (!t?.folios.length) return null;
-  const l = (await pdb.q(`SELECT n.folio, m.estado, m.listo_en IS NOT NULL AS listo, m.gasto FROM prospeccion.meses m JOIN prospeccion.negocios n ON n.id=m.negocio_id WHERE n.folio = ANY($1) ORDER BY m.id`, [t.folios])).rows.map((x) => ({ ...x, usd: dolares(x.gasto) }));
+  if (!t?.folios.length && !t?.cola?.length) return null;
+  const l = (await pdb.q(`SELECT n.folio, m.estado, m.intentos, m.listo_en IS NOT NULL AS listo, m.gasto FROM prospeccion.meses m JOIN prospeccion.negocios n ON n.id=m.negocio_id WHERE n.folio = ANY($1) ORDER BY m.id`, [t.folios])).rows.map((x) => ({ ...x, usd: dolares(x.gasto) }));
   const listos = l.filter((x) => x.listo), promedio = listos.length ? listos.reduce((s, x) => s + x.usd, 0) / listos.length : 0;
-  return { folios: t.folios, de: l.length, listos: listos.length, gastado: l.reduce((s, x) => s + x.usd, 0), promedio, frenada: promedio > tope, faltan: l.filter((x) => !x.listo).map((x) => x.folio) };
+  // Uno que ya agotó sus intentos no detiene a los demás.
+  return { folios: t.folios, cola: t.cola || [], haciendo: l.filter((x) => !x.listo && x.intentos < 6).length, atorados: l.filter((x) => !x.listo && x.intentos >= 6).map((x) => x.folio), de: l.length + (t.cola || []).length, listos: listos.length, gastado: l.reduce((s, x) => s + x.usd, 0), promedio, frenada: promedio > tope, faltan: l.filter((x) => !x.listo).map((x) => x.folio) };
 }
 /** Los que no deben empezar: todos los que faltan, si el promedio ya pasó del tope. */
 export const frenadosTanda = async () => { const e = await estadoTanda(); return e?.frenada ? e.faltan : []; };
@@ -136,7 +157,7 @@ let dicho = '';
 export async function decirTanda(log = console.log) {
   const e = await estadoTanda();
   if (!e) return null;
-  const t = `van ${e.listos} de ${e.de}, ${e.gastado.toFixed(2)} USD, ${e.promedio.toFixed(2)} por negocio${e.listos === e.de ? '; TERMINADA' : e.frenada ? `; FRENADA: pasa de ${TOPE_NEGOCIO} USD por negocio` : ''}`;
+  const t = `van ${e.listos} de ${e.de}, ${e.gastado.toFixed(2)} USD, ${e.promedio.toFixed(2)} por negocio${e.listos === e.de ? '; TERMINADA' : e.frenada ? `; FRENADA: pasa de ${TOPE_NEGOCIO} USD por negocio` : ''}${e.atorados.length ? `; no salieron: ${e.atorados.join(', ')}` : ''}`;
   if (t !== dicho) log(`[rehacer] ${dicho = t}`);
   return e;
 }

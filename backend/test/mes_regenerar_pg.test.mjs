@@ -67,4 +67,27 @@ test('Rehacer los calendarios con las mejoras', { skip: !PG && 'sin PRUEBAS_PG_U
   await t.test('si la operadora lo aprueba mientras, no se vacía', async () => {
     await q(`UPDATE prospeccion.meses SET revisado_en=now() WHERE negocio_id=6`); assert.deepEqual((await R.rehacerMes('rest06', { escritos })).no, ['la operadora ya aprobó las 30']);
   });
+  await t.test('de a dos: el calendario de los demás se sigue viendo hasta su turno, y si la tanda se frena se quedan con el suyo', async () => {
+    await q(`INSERT INTO prospeccion.negocios (place_id, folio, giro, zona, nombre, token) SELECT 'p'||i, 'rest'||i, 'restaurante', 'z', 'Resto '||i, 'tok'||i FROM generate_series(11,15) i`);
+    const ids = (await q(`SELECT id FROM prospeccion.negocios WHERE folio LIKE 'rest1_' ORDER BY id`)).rows.map((x) => x.id);
+    await L.seguir(); vuelta = 'viejo'; for (const i of ids) assert.equal((await hacer(i)).estado, 'listo');
+    await q(`UPDATE prospeccion.config SET valor=now()::text WHERE clave='fila_detenida'`); await q(`UPDATE prospeccion.meses SET revisado_en=NULL, listo_en=now(), estado='listo' WHERE negocio_id=6`);
+    await q(`UPDATE prospeccion.meses SET listo_en=NULL WHERE negocio_id=$1`, [ids[4]]);
+    const vacio = async (x) => !(await fila(x)).publicaciones.length, r = await R.correrPlan({ plan: { paso: 'otros' }, escritos, log });
+    assert.deepEqual(r.entran, ['rest15', 'rest11', 'rest12', 'rest13', 'rest14'], 'primero el que no tenía calendario completo');
+    assert.deepEqual([await vacio('rest15'), await vacio('rest11'), await vacio('rest12'), await vacio('rest14')], [true, true, false, false]);
+    assert.deepEqual(await R.avanzar({ escritos, log }), [], 'con dos en marcha no empieza otro');
+    const listo = async (folio, letras) => q(`UPDATE prospeccion.meses SET listo_en=now(), estado='listo', gasto=$2 WHERE negocio_id=(SELECT id FROM prospeccion.negocios WHERE folio=$1)`, [folio, JSON.stringify({ ia: {}, letras, minutos_oidos: 0 })]);
+    await listo('rest15', 30000); assert.deepEqual(await R.avanzar({ escritos, log }), ['rest12']);
+    // Mientras esperaba, la operadora aprobó el 13: se queda con el suyo y sigue el 14.
+    await q(`UPDATE prospeccion.meses SET revisado_en=now() WHERE negocio_id=$1`, [ids[2]]); await listo('rest11', 30000);
+    assert.deepEqual(await R.avanzar({ escritos, log }), ['rest14']); assert.equal(await vacio('rest13'), false); assert.match(logs.join('\n'), /se queda como está rest13: la operadora ya aprobó las 30/);
+    await q(`UPDATE prospeccion.meses SET intentos=6, estado='error' WHERE negocio_id=$1`, [ids[1]]);
+    const e = await R.estadoTanda(); assert.equal(e.haciendo, 1); assert.deepEqual(e.atorados, ['rest12']); assert.equal(e.cola.length, 0);
+  });
+  await t.test('frenada por gasto, nadie más pierde su calendario', async () => {
+    await q(`UPDATE prospeccion.config SET valor=(valor::jsonb || '{"cola":["rest13"]}'::jsonb)::text WHERE clave='regenera'`); await q(`UPDATE prospeccion.meses SET revisado_en=NULL WHERE negocio_id=(SELECT id FROM prospeccion.negocios WHERE folio='rest13')`);
+    await q(`UPDATE prospeccion.meses SET gasto='{"ia":{},"letras":90000,"minutos_oidos":0}' WHERE listo_en IS NOT NULL`);
+    assert.ok((await R.estadoTanda()).frenada); assert.deepEqual(await R.avanzar({ escritos, log }), []); assert.equal((await fila('rest13')).publicaciones.length, 30);
+  });
 });
