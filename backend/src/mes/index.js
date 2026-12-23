@@ -134,7 +134,7 @@ export async function iniciar() {
   const vuelta = async () => {
     let espera = 3 * 60000;
     await rondaDelDia();
-    try { const r = await pasada(); if (r.estado === 'listo') espera = 5000; await Lote.decir(); await Rehacer.decirTanda(); } catch (e) { console.error('[mes]', e.message); }
+    try { const r = await pasada(); if (r.estado === 'listo') espera = 5000; await Lote.decir(); await Rehacer.avanzar(); await Rehacer.decirTanda(); } catch (e) { console.error('[mes]', e.message); }
     setTimeout(vuelta, espera).unref?.();
   };
   await Lote.repetirUnaVez().catch((e) => console.error('[fila 29]', e.message));
