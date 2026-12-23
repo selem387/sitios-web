@@ -152,6 +152,52 @@ test('Negocios: revisar, aprobar, enviar, dar seguimiento e interesados', { skip
     assert.deepEqual([x.e, x.sinWa, x.s], ['enviados', 1, 'No tiene WhatsApp: se le escribió por correo']);
     assert.match(x.texto, /\/p\/ffff11\/[a-z0-9]{7}$/, 'este se copia y se pega: ya lleva su liga con código'); assert.equal((await uno('ffff11')).texto, x.texto, 'y es siempre la misma');
   });
+  // 23-dic-2026, Yesica con Biggy Burguer: "mandé el WhatsApp pero no tiene, y no me dio opción de mandarlo por otro lado".
+  await t.test('su número no tiene WhatsApp: se copia, se manda por otro lado, se anota y se puede deshacer', async () => {
+    const id = await alta('gggg11', 'Burguer Sin Whats', 4);
+    const j = async (a) => (await post(`/negocios/gggg11/${a}`)).json();
+    const filas = async () => (await q(`SELECT canal, estado, destino FROM prospeccion.envios WHERE negocio_id=$1 AND paso=0 ORDER BY canal`, [id])).rows;
+    assert.match((await j('otro-medio')).motivo, /Primero hay que aprobar/);
+    assert.match((await j('por-instagram')).motivo, /Primero hay que aprobar/);
+    await q(`UPDATE prospeccion.negocios SET correo='hola@burguer.example', redes_datos='{"ligas":{"facebook":"https://www.facebook.com/burguersinwhats"}}' WHERE id=$1`, [id]);
+    await post('/negocios/gggg11/aprobar');
+    assert.equal((await post('/negocios/gggg11/enviar')).status, 303, 'abre WhatsApp y queda en Enviados');
+    assert.deepEqual([(await uno('gggg11')).e, (await uno('gggg11')).mano], ['enviados', 1]);
+    const o = await j('otro-medio');
+    assert.equal(o.ok, true); assert.match(o.texto, /\/p\/gggg11\/[a-z0-9]{7}\n/, 'lleva su liga con código'); assert.ok(!o.texto.includes('*'), 'sin los asteriscos de WhatsApp');
+    assert.deepEqual(o.por.map(([k, , l]) => [k, l.slice(0, 35)]), [['messenger', 'https://m.me/burguersinwhats'], ['correo', 'mailto:hola@burguer.example?subject']]);
+    assert.equal((await j('otro-medio')).texto, o.texto, 'siempre la misma liga');
+    assert.deepEqual((await filas()).map((x) => x.estado), ['manual'], 'verlo no anota nada');
+    assert.equal((await post('/negocios/gggg11/por-paloma')).status, 404);
+    assert.match((await j('por-messenger')).mensaje, /por Messenger\. Está en Enviados/);
+    assert.deepEqual(await filas(), [{ canal: 'messenger', estado: 'enviado', destino: null }, { canal: 'whatsapp', estado: 'sin_whatsapp', destino: '529991234567' }]);
+    let x = await uno('gggg11');
+    assert.deepEqual([x.e, x.sinWa, x.s, x.cel, x.otroMano], ['enviados', 1, 'No tiene WhatsApp: se le escribió por Messenger', '', 1]);
+    assert.match((await j('por-correo')).motivo, /Ya quedó anotado/, 'dos veces no');
+    assert.equal((await post('/negocios/gggg11/seguir')).status, 409, 'el seguimiento por WhatsApp ya no sale');
+    // Si abre la liga que se le copió, se sabe que fue el negocio.
+    const codigo = o.texto.match(/gggg11\/([a-z0-9]{7})/)[1];
+    await q(`INSERT INTO prospeccion.clics (negocio_id, tipo, codigo) VALUES ($1,'ver',$2)`, [id, codigo]);
+    assert.match((await uno('gggg11')).s, /por Messenger\. Abrió su liga el/);
+    // Se deshace: vuelve a Por enviar como si nada.
+    assert.match((await j('deshacer')).mensaje, /regresó a Por enviar/);
+    assert.deepEqual([(await uno('gggg11')).e, (await filas()).length], ['listos', 0]);
+    // Sin pasar por WhatsApp (por ejemplo, un negocio sin celular) también se puede, y con un correo pendiente no sale otro.
+    await q(`UPDATE prospeccion.negocios SET celular=NULL WHERE id=$1`, [id]);
+    await q(`INSERT INTO prospeccion.envios (negocio_id, canal, paso, estado, detalle) VALUES ($1,'correo',0,'pendiente','{"plan_b":true}')`, [id]);
+    assert.equal((await post('/negocios/gggg11/enviar')).status, 409);
+    assert.equal((await j('por-correo')).ok, true);
+    assert.deepEqual(await filas(), [{ canal: 'correo', estado: 'enviado', destino: null }]);
+    x = await uno('gggg11');
+    assert.equal(x.s.split('.')[0], 'No tiene WhatsApp: se le escribió por correo');
+    const g = (await q(`SELECT wa_invalido, wa_invalido_motivo, revision_estado, estado FROM prospeccion.negocios WHERE id=$1`, [id])).rows[0];
+    assert.deepEqual(g, { wa_invalido: true, wa_invalido_motivo: 'sin celular', revision_estado: 'sin_whatsapp', estado: 'contactado' });
+    // Ya contestó: no se deshace, y pasa a Interesados.
+    await j('contesto');
+    assert.equal((await uno('gggg11')).e, 'interesados');
+    assert.match((await j('deshacer')).motivo, /ya contestó/);
+    await q(`UPDATE prospeccion.negocios SET baja=true WHERE id=$1`, [id]);
+  });
   await t.test('los que nacen en el chat: preparación, por revisar (con folio al editar) y clientes', async () => {
     const marca = { propuestas: { token: 'tokchat1234567890', opciones: JSON.parse(ops(6)) } };
     const nueva = async (u, brief, estado = 'en_curso') => { const id = crypto.randomUUID(); await edb.crear({ id, usuario_id: u, canal: 'web' }); await edb.guardar(id, { brief, estado }); return id; };

@@ -30,6 +30,8 @@ test('etapa: enviados, interesados, clientes, preparación y bajas', () => {
   // Envío de antes del 22-dic-2026, sin código: no se sabe quién la abrió.
   assert.equal(et({ ...env, abrio: null, abrio_sin: v, veces_sin: 2 }).estado, 'Se abrió su liga 2 veces, pero pudo ser alguien del equipo');
   assert.equal(et({ enviado_en: hace(4), wa0: { estado: 'sin_whatsapp' }, abrio: v, veces: 1 }).estado, 'No tiene WhatsApp: se le escribió por correo. Abrió su liga el 19 de diciembre, 4:15 p.m.');
+  assert.equal(et({ enviado_en: hace(1), wa0: { estado: 'sin_whatsapp' }, medios: ['messenger', 'instagram'] }).estado, 'No tiene WhatsApp: se le escribió por Instagram y Messenger');
+  assert.equal(et({ enviado_en: hace(1), wa0: null, medios: ['otro'] }).estado, 'No tiene WhatsApp: se le escribió por otro medio');
   assert.deepEqual([et({ ...env, eligio: { opcion: 2, creado: hace(1) } }).e, et({ ...env, eligio: { opcion: 2, creado: hace(1) } }).estado], ['interesados', 'Eligió la propuesta 2']);
   assert.equal(et({ ...env, respondio: hace(1) }).estado, 'Contestó');
   assert.equal(et({ pago_estado: 'liga_enviada' }).e, 'interesados');

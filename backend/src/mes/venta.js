@@ -68,7 +68,8 @@ export function textoPlanes(n, m) {
 /* ---------------- Cómo va, para la página Negocios ---------------- */
 const cuando = (x) => `el ${new Date(x).toLocaleDateString('es-MX', { timeZone: 'America/Merida', day: 'numeric', month: 'long' })}, ${new Date(x).toLocaleTimeString('es-MX', { timeZone: 'America/Merida', hour: 'numeric', minute: '2-digit', hour12: true }).replace(/\s/g, ' ')}`;
 const diaLocal = (x) => new Date(new Date(x).getTime() - MERIDA_MS).toISOString().slice(0, 10);
-const enviadas = (f) => Boolean(f.wa0 && ['manual', 'enviado'].includes(f.wa0.estado));
+// medios: se le escribió a mano por Instagram, Messenger, correo u otro, porque su número no tiene WhatsApp (negocios.js).
+const porWa = (f) => Boolean(f.wa0 && ['manual', 'enviado'].includes(f.wa0.estado)), enviadas = (f) => porWa(f) || Boolean(f.medios?.length);
 
 /** f = fila de Negocios (con mes_pub y wa0). → { titulo, estado, puede: 'publicaciones'|'planes'|null, texto, liga } o null. */
 export function paraFicha(f, { ahora = new Date() } = {}) {
@@ -89,7 +90,7 @@ export function paraFicha(f, { ahora = new Date() } = {}) {
   if (cliente && (m.pagado_en || m.enviado_en)) x.estado = 'Las aprueba en su calendario';
   else if (!m.enviado_en) {
     x.puede = cliente || enviadas(f) ? 'publicaciones' : null;
-    const hoy = f.wa0?.creado && diaLocal(f.wa0.creado) === diaLocal(ahora);
+    const van = porWa(f) ? f.wa0.creado : f.enviado_en, hoy = van && diaLocal(van) === diaLocal(ahora);
     x.estado = `Listas las ${m.listas}. ${!x.puede ? 'Se envían un día después de sus propuestas' : hoy ? 'Toca enviarlas mañana en la mañana' : 'Toca enviarlas'}`;
   } else if (m.plan) { x.estado = `Eligió ${planDe(m.plan)?.nombre.toLowerCase() || m.plan} ${cuando(m.plan_en)}${cliente ? '' : '. Falta su pago'}`; x.puede = cliente ? null : 'planes'; }
   else if (m.planes_en) x.estado = `Se le enviaron los planes ${cuando(m.planes_en)}. No ha elegido`;
@@ -100,14 +101,15 @@ export function paraFicha(f, { ahora = new Date() } = {}) {
 }
 
 /* ---------------- Botones de Negocios: abren WhatsApp con el texto; el servidor no manda nada ---------------- */
-async function abrir(n, que, { correo = null } = {}) {
+// copiado: no tiene WhatsApp, lo copia y lo manda por donde se le escribió; aquí solo se anota.
+async function abrir(n, que, { correo = null, copiado = false } = {}) {
   await migrarVenta();
   const f = n.mes_pub ? n : { ...n, mes_pub: await mesDe(n) }, x = paraFicha(f);
   if (!x || x.puede !== que) return { ok: false, motivo: que === 'planes' ? 'Los planes se envían cuando ya abrió su calendario.' : 'Sus publicaciones todavía no se pueden enviar.' };
   const A = await import('../prospectos/arranque.js'), cel = String(n.wa0?.destino || A.celular(n) || '').replace(/\D/g, '');
-  if (!cel) return { ok: false, motivo: 'Este negocio no tiene celular.' };
+  if (!cel && !copiado) return { ok: false, motivo: 'Este negocio no tiene celular.' };
   await pdb.q(que === 'planes' ? `UPDATE prospeccion.meses SET planes_en=now(), planes_por=$2 WHERE id=$1` : `UPDATE prospeccion.meses SET enviado_en=now(), enviado_por=$2 WHERE id=$1`, [f.mes_pub.id, correo || 'a mano']);
-  return { ok: true, liga: A.waMe(cel, x.texto) };
+  return copiado ? { ok: true, mensaje: que === 'planes' ? 'Anotado: ya tiene los planes.' : 'Anotado: ya tiene sus publicaciones.' } : { ok: true, liga: A.waMe(cel, x.texto) };
 }
 export const abrirPublicaciones = (n, o) => abrir(n, 'publicaciones', o);
 export const abrirPlanes = (n, o) => abrir(n, 'planes', o);

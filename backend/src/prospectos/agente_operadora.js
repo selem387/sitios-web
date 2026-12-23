@@ -8,6 +8,7 @@ import { config } from '../config.js';
 import { pedirJSON } from '../entrevista/claude.js';
 import { DIR_PROPUESTAS } from '../generador/propuestas_html.js';
 import { validarEdiciones } from '../panel/ediciones.js';
+import { candadoFotos } from './fotos_perdidas.js';
 import { conversar, llamarAnthropic } from '../ari2/modelo.js';
 import * as pdb from './db.js';
 import { letraDe, ocultas, visibles, PAQUETE } from './rutas.js';
@@ -146,6 +147,7 @@ export const existentes = (html, bloques) => [...bloques, ...new Set(String(html
 // estilos de un slider suelen estar repartidos o los pone un script, así que se le enseña a la IA a agregar una regla
 // nueva con !important justo antes de </head>, que gana sobre lo que haya.
 export const SISTEMA_EDITAR = `Editas el HTML de una propuesta de página web según el pedido. Devuelve ediciones {buscar, reemplazar}: "buscar" es un pedazo copiado EXACTO del HTML (único y lo bastante largo para no repetirse), "reemplazar" es cómo debe quedar y tiene que ser distinto de "buscar". Los scripts y los íconos <svg> aparecen abreviados como <svg data-tw-oculto="N">…</svg> o <script data-tw-oculto="N">…</script>: si tu pedazo los incluye, cópialos así tal cual (en "buscar" y, si se quedan, en "reemplazar"); para quitarlos, déjalos fuera de "reemplazar". Un mismo texto puede estar en el alt de una foto y en un párrafo: para que "buscar" sea único, incluye la etiqueta que lo rodea (por ejemplo <p class="…">texto</p> o alt="texto"). Para estilos puedes editar el <style> o atributos style. No agregues scripts, formularios ni atributos on…=. Cambia solo lo pedido.
+Fotos: nunca quites ni vacíes una <img> si el pedido no lo pide. Para cambiar un nombre o un texto usa un pedazo chico que no incluya la foto; si la incluye, cópiala completa en "reemplazar" (src, srcset y todo). "quita_fotos": true solo cuando el pedido pide quitar o reducir fotos.
 Cambios de estilo que deben ganarle a lo que ya hay (fotos, sliders, carruseles, galerías, tamaños, colores): la forma segura es agregar una regla nueva justo antes de </head>, con buscar "</head>" y reemplazar "<style>…tu regla con !important…</style></head>". Usa selectores que alcancen a TODAS las fotos del slider o sección (las clases que ves en el HTML, por ejemplo ".hero img, .slide img"). Para que unas fotos llenen el ancho de su contenedor sin deformarse, recortando lo que sobre: en el contenedor y en cada slide fija la altura o aspect-ratio y overflow:hidden; en cada img width:100%!important; height:100%!important; max-width:none!important; object-fit:cover!important; object-position:center!important. Si las fotos son fondos (background-image), usa background-size:cover!important; background-position:center!important. Nunca cambies solo height:auto por height:100% sin object-fit:cover: eso no recorta ni llena. Ojo con los sliders de nuestras plantillas (clase "sl", cada foto en "sl-d" con img.sl-img): un script le pone la clase "entera" a las fotos que no caben (por ejemplo verticales en un slider ancho) y las muestra completas (object-fit:contain) sobre un canvas.sl-fondo difuminado; esa clase no sale en el HTML porque se pone al cargar. Para que esas fotos llenen el slider recortadas: <style>.sl-d.entera>img.sl-img,.sl-d>img.sl-img{object-fit:cover!important;object-position:center!important}.sl-d>canvas.sl-fondo{display:none!important}</style>. Si el slider se volvió carrusel de fotos verticales (.sl.carrusel), di que esas fotos son verticales y no hay forma de llenar sin cortar mucho, salvo que pidan cortarlas de todos modos.
 Si el pedido no se puede hacer editando, deja "ediciones" vacío y explica en "imposible" en una frase sencilla para el dueño del negocio. "resumen": qué cambiaste, en una frase sencilla.`;
 
@@ -156,6 +158,7 @@ export function motivoSencillo(errores) {
   if (/no está tal cual/.test(e)) return 'no encontré en el código de la página el pedazo exacto que había que cambiar. Intenta decirlo con otras palabras o di en qué sección está.';
   if (/dejaban la página igual/.test(e)) return 'lo que intenté dejaba la página igual. Intenta decirlo con otras palabras o di en qué sección está.';
   if (/scripts|formularios|iframes/.test(e)) return 'ese cambio necesitaba código que no está permitido en la página (scripts, formularios o videos de otros sitios).';
+  if (/fotos que no se pidió quitar/.test(e)) return 'ese cambio se llevaba fotos de la página que no pediste quitar, así que no lo guardé. Pídelo otra vez diciendo solo el texto que cambia; si quieres quitar una foto, dilo así: "quita la foto de…".';
   if (/demasiado/.test(e)) return 'el cambio era demasiado grande para hacerlo de una vez. Pídelo por partes.';
   return `no pude aplicarlo (${e.slice(0, 200)}).`;
 }
@@ -164,9 +167,9 @@ export async function editarHtml(archivo, pedido, { pedir = pedirJSON } = {}) {
   const html = await fs.readFile(archivo, 'utf8');
   const { visible, bloques } = ocultarBloques(html);
   const permitidos = existentes(html, bloques);
-  const esquema = { type: 'object', properties: { ediciones: { type: 'array', items: { type: 'object', properties: { buscar: { type: 'string' }, reemplazar: { type: 'string' } }, required: ['buscar', 'reemplazar'] } }, resumen: { type: 'string' }, imposible: { type: 'string' } }, required: ['ediciones'] };
-  let errores = [], ediciones = [];
-  for (let intento = 0; intento < 2; intento++) {
+  const esquema = { type: 'object', properties: { ediciones: { type: 'array', items: { type: 'object', properties: { buscar: { type: 'string' }, reemplazar: { type: 'string' } }, required: ['buscar', 'reemplazar'] } }, resumen: { type: 'string' }, imposible: { type: 'string' }, quita_fotos: { type: 'boolean' } }, required: ['ediciones'] };
+  let errores = [], ediciones = [], intentos = 2;
+  for (let intento = 0; intento < intentos; intento++) {
     const r = await pedir({
       system: SISTEMA_EDITAR,
       contenido: `PEDIDO: ${pedido}${errores.length ? `\n\nTU INTENTO ANTERIOR FALLÓ:\n- ${errores.join('\n- ')}` : ''}\n\nHTML ACTUAL:\n${visible}`,
@@ -191,6 +194,10 @@ export async function editarHtml(archivo, pedido, { pedir = pedirJSON } = {}) {
     if (!errores.length && ediciones.length) {
       let out = html;
       for (const ed of ediciones) out = out.split(ed.buscar).join(ed.reemplazar);
+      // Candado de fotos (23-dic-2026, Biggy Burguer): un cambio de texto no puede llevarse fotos. Se le devuelve a la IA y,
+      // si insiste, no se guarda.
+      const falta = candadoFotos(html, out, pedido, { declarado: d.quita_fotos === true });
+      if (falta) { console.log(`[editor] candado de fotos: ${falta.slice(0, 200)} · pedido: ${String(pedido).slice(0, 160)}`); errores = [falta]; intentos = 3; continue; }
       // Respaldo del original la primera vez que se toca.
       await fs.access(`${archivo}.orig`).catch(() => fs.writeFile(`${archivo}.orig`, html));
       await fs.writeFile(archivo, out);
