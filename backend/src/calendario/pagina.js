@@ -34,7 +34,7 @@ const MARCA = (p) => `<i class="marca ${p.publicada ? 'aprobada' : esc(p.decisio
  * publicaciones); y la del equipo, que se ve como la primera pero no cuenta visitas ni elige plan. Con sesión de operador,
  * además corrige textos y manda rehacer.
  */
-export function paginaCalendario(cal, planes, { equipo = false, operador = false, cliente = false, adelanto = false } = {}) {
+export function paginaCalendario(cal, planes, { equipo = false, operador = false, cliente = false, adelanto = false, prueba = false } = {}) {
   const [a, m] = cal.mes.split('-').map(Number);
   const mes = MESES[m - 1];
   const total = new Date(Date.UTC(a, m, 0)).getUTCDate();
@@ -101,7 +101,7 @@ dialog{border:0;padding:0;margin:0;color:var(--tinta);background:#fff;max-width:
 #oferta{width:100%;max-height:94dvh;margin-top:auto;border-radius:18px 18px 0 0;overflow:auto;padding:6px 16px calc(22px + env(safe-area-inset-bottom));background:var(--fondo)}
 #oferta .tope{padding:8px 0 4px;align-items:flex-start}#oferta h2{margin:8px 0 12px;font-size:32px}
 .marca{position:absolute;left:0;right:0;top:0;font:700 12px/1.3 Figtree,sans-serif;letter-spacing:-.03em;padding:2px 0;text-align:center;background:#fff;color:#1c1d1b;overflow:hidden;white-space:nowrap}.marca.aprobada{background:#1d6b3a;color:#fff}.marca.no{background:#5b5e59;color:#fff}.marca.cambio{background:#ffe08a;color:#2b2100}
-.equipo{background:#fff3c9;color:#2b2100;font-size:16px;padding:10px 0}.equipo b{font-weight:700}
+.equipo{background:#fff3c9;color:#2b2100;font-size:16px;padding:10px 0}.equipo b{font-weight:700}.equipo a{color:inherit}
 .decide{display:grid;gap:10px;margin-top:20px}.decide .par{display:grid;grid-template-columns:1fr 1fr;gap:10px}.decide .elegir{margin-top:0!important}.decide textarea{font:inherit;width:100%;min-height:150px;border:1px solid #8b8e88;border-radius:10px;padding:12px;background:#fff;color:inherit}.decide label{font-weight:600}
 .falta{background:#dfe8ff;color:#14234f}.guion{margin-top:22px;border-top:1px solid var(--linea);padding-top:16px}.guion h3{margin:0 0 8px;font-size:20px}.guion ol{margin:0 0 12px;padding-left:22px}.guion li{margin-bottom:10px}.guion b{display:block}.guion p{color:var(--gris);font-size:16px;margin-top:4px}
 .lleno{background:var(--c);color:#fff}.como{margin:0;font-weight:600}
@@ -112,7 +112,7 @@ dialog{border:0;padding:0;margin:0;color:var(--tinta);background:#fff;max-width:
 #oferta{width:min(960px,94vw);margin:auto;border-radius:18px;padding:14px 28px 28px}}
 @media(prefers-reduced-motion:reduce){*{transition:none!important}}
 </style></head><body>
-${equipo ? `<div class="equipo"><div class="marco"><b>Vista del equipo.</b> Así la ve el negocio. Lo que abras aquí no cuenta como su visita.${operador ? ' Al abrir un día puedes cambiar su texto o mandarla rehacer.' : ''}</div></div>${adelanto ? `<div class="equipo falta"><div class="marco"><b>Adelanto: ${videos ? `${videos} de ${pubs.length} videos hechos` : 'faltan los videos'}.</b> Por ahora ves una foto, el texto y lo que dirá cada video. El negocio todavía no puede abrirlo.</div></div>` : ''}` : ''}<header><div class="marco"><div class="quien">${cal.logo ? `<img src="${esc(cal.logo)}" alt="${esc(cal.negocio)}">` : `<span>${esc(cal.negocio)}</span>`}</div>
+${prueba ? '<div class="equipo deprueba"><div class="marco"><b>Prueba.</b> Así lo ve el negocio. <a href="/negocios/prueba">Volver a los pasos de la prueba</a></div></div>' : ''}${equipo ? `<div class="equipo"><div class="marco"><b>Vista del equipo.</b> Así la ve el negocio. Lo que abras aquí no cuenta como su visita.${operador ? ' Al abrir un día puedes cambiar su texto o mandarla rehacer.' : ''}</div></div>${adelanto ? `<div class="equipo falta"><div class="marco"><b>Adelanto: ${videos ? `${videos} de ${pubs.length} videos hechos` : 'faltan los videos'}.</b> Por ahora ves una foto, el texto y lo que dirá cada video. El negocio todavía no puede abrirlo.</div></div>` : ''}` : ''}<header><div class="marco"><div class="quien">${cal.logo ? `<img src="${esc(cal.logo)}" alt="${esc(cal.negocio)}">` : `<span>${esc(cal.negocio)}</span>`}</div>
 <h1>${cliente ? `Aprueba tus publicaciones de ${mes}` : `Tu ${mes} ya está listo`}</h1><p>${cliente ? 'Toca un día, mírala y apruébala. Solo sale en tus redes lo que tú apruebas.' : `${pubs.length} publicaciones${cuenta ? `, ${cuenta}` : ''}. Toca un día para verla.`}</p></div></header>
 <main class="marco"><div class="semana" aria-hidden="true">${DIAS.map((d) => `<span>${d[0].toUpperCase()}<span>${d.slice(1)}</span></span>`).join('')}</div>
 <div class="mes">${celdas}</div>${videos ? '<p class="nota">Las que tienen un triángulo son videos.</p>' : ''}
@@ -202,19 +202,19 @@ const SUELTA = (titulo, cuerpo, { extra = '', color = null } = {}) => `<!doctype
 h1,h2{font-family:"Bricolage Grotesque",Figtree,sans-serif;letter-spacing:-.02em;text-wrap:balance}h1{font-weight:800;font-size:clamp(32px,8vw,46px);line-height:1.05;margin:0 0 14px}h2{font-size:22px;line-height:1.2;margin:0 0 4px;font-weight:600}p{margin:0 0 12px}
 ol{list-style:none;margin:28px 0 0;padding:0;counter-reset:n}li{counter-increment:n;border-top:1px solid #cfd2cb;padding:20px 0 22px 46px;position:relative}li::before{content:counter(n);position:absolute;left:0;top:19px;width:30px;height:30px;border-radius:50%;border:2px solid var(--c);color:var(--c);font-weight:700;display:grid;place-items:center;line-height:1}
 li.hecho::before{content:"✓";background:var(--c);color:#fff}.b{display:inline-block;min-height:50px;border-radius:10px;padding:11px 20px;font:700 18px/1.4 Figtree,sans-serif;border:2px solid var(--c);background:var(--c);color:#fff;text-decoration:none;cursor:pointer;margin-top:6px}.b.s{background:#fff;color:var(--c)}
-.prueba{background:#fff3c9;color:#2b2100;border-radius:10px;padding:12px 16px;font-weight:600;margin-bottom:22px}:focus-visible{outline:3px solid var(--c);outline-offset:3px}@media(max-width:480px){.b{display:block;width:100%;text-align:center}}
+.prueba a{color:inherit}.prueba{background:#fff3c9;color:#2b2100;border-radius:10px;padding:12px 16px;font-weight:600;margin-bottom:22px}:focus-visible{outline:3px solid var(--c);outline-offset:3px}@media(max-width:480px){.b{display:block;width:100%;text-align:center}}
 </style></head><body><main>${cuerpo}</main></body></html>`;
 export const paginaAviso = (titulo, texto, extra = '') => SUELTA(titulo, `<h1>${esc(titulo)}</h1><p>${esc(texto)}</p>`, { extra });
 
 /** Pago del negocio de prueba: hace las veces de Stripe. No pide tarjeta ni cobra. */
-export const paginaPagoPrueba = (cal, plan) => SUELTA('Pago de prueba', `<p class="prueba">Prueba: aquí no se cobra nada ni se pide tarjeta. Un negocio real vería la página de pago de Stripe.</p><h1>${esc(plan.nombre)}: ${plan.clave === 'mes' ? 'hoy $0' : peso(plan.total)}</h1>
+export const paginaPagoPrueba = (cal, plan) => SUELTA('Pago de prueba', `<p class="prueba">Prueba: aquí no se cobra nada ni se pide tarjeta. Un negocio real vería la página de pago de Stripe. <a href="/negocios/prueba">Volver a los pasos de la prueba</a></p><h1>${esc(plan.nombre)}: ${plan.clave === 'mes' ? 'hoy $0' : peso(plan.total)}</h1>
 <p>${plan.clave === 'mes' ? `Deja su tarjeta, hoy no paga nada y después son ${peso(plan.total)} al mes.` : `Un solo pago de ${peso(plan.total)}. No se renueva solo.`}</p>
 <form method="post"><button class="b">Simular pago aprobado</button></form><p style="margin-top:12px"><a class="b s" href="/calendario/${esc(cal.token)}#planes">Regresar sin pagar</a></p>`, { color: cal.color });
 
 /** Después de pagar: lo que sigue, con su avance. x = venta.pasos() */
 export function paginaListo(cal, x) {
   if (!x.pagado) return SUELTA('Estamos confirmando tu pago', '<h1>Estamos confirmando tu pago</h1><p>Tarda unos segundos. Esta página se actualiza sola.</p>', { extra: '<meta http-equiv="refresh" content="5">', color: cal.color });
-  return SUELTA(x.titulo, `${x.prueba ? '<p class="prueba">Prueba: nada de lo que hagas aquí sale en redes ni se cobra.</p>' : ''}<h1>${esc(x.titulo)}</h1><p>${esc(x.detalle)}</p>
+  return SUELTA(x.titulo, `${x.prueba ? '<p class="prueba">Prueba: nada de lo que hagas aquí sale en redes ni se cobra. <a href="/negocios/prueba">Volver a los pasos de la prueba</a></p>' : ''}<h1>${esc(x.titulo)}</h1><p>${esc(x.detalle)}</p>
 <ol>${x.pasos.map((p) => `<li${p.hecho ? ' class="hecho"' : ''}><h2>${esc(p.titulo)}</h2><p>${esc(p.detalle)}</p>${p.liga ? `<a class="b${p.hecho ? ' s' : ''}" href="${esc(p.liga)}">${esc(p.boton)}</a>` : ''}</li>`).join('')}</ol>
 ${x.simular ? `<form method="post" action="/calendario/${esc(cal.token)}/simular"><button class="b s">Simular la publicación de hoy</button></form>` : ''}`, { color: cal.color });
 }
