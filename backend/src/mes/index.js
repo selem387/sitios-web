@@ -110,6 +110,7 @@ export async function iniciar() {
   if (!pdb.activo()) return;
   await migrar();
   await (await import('./venta.js')).migrarVenta();
+  await Lote.detenerUnaVez();
   for (const folio of PRIMEROS) { const n = await pdb.porFolio(folio); if (n) await encargar(n.id, { mes: '2027-01' }); }
   const otra = await reabrirCorregidos(PRIMEROS); if (otra.length) console.log(`[mes] guiones corregidos, se rehacen: ${otra.join(', ')}`);
   const oir = await reabrirSinOir(); if (oir.length) console.log(`[mes] se vuelven a oír: ${oir.join(', ')}`);
