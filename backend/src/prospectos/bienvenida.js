@@ -14,6 +14,7 @@
 import crypto from 'node:crypto';
 import * as pdb from './db.js';
 import { config } from '../config.js';
+import { marcaDe } from './marca.js';
 
 export const SISTEMA_EXTERNO = 'intiviso-prospectos';
 const API_PUBLICA = () => (process.env.SITIOS_API_URL || 'https://sitios-web-api.x6jqxs.easypanel.host').replace(/\/$/, '');
@@ -98,8 +99,8 @@ export function textoBienvenida(n, { liga = null, frecuencia = null, propuestaLi
   pasos.push(`${pasos.length + 1}. ¿No tienes página de Facebook o cuenta de Instagram de negocio? Contéstame "no tengo" y te ayudo a crearlas paso a paso.`);
   // Mes gratis (21-dic-2026): no hubo cobro; se le dice cuándo llega el primero.
   const inicio = mesGratis
-    ? `¡Listo, quedó activado tu mes gratis! ✅ Muchas gracias por confiar en Intiviso. Hoy no se te cobró nada; tu primer cobro${mesGratis.mensual ? ` ($${Number(mesGratis.mensual).toLocaleString('es-MX')})` : ''} es el ${new Date(mesGratis.hasta).toLocaleDateString('es-MX', { timeZone: 'America/Merida', weekday: 'long', day: 'numeric', month: 'long' })}, y cancelas cuando quieras.`
-    : '¡Recibimos tu pago! ✅ Muchas gracias por confiar en Intiviso.';
+    ? `¡Listo, quedó activado tu mes gratis! ✅ Muchas gracias por confiar en ${marcaDe(n).nombre}. Hoy no se te cobró nada; tu primer cobro${mesGratis.mensual ? ` ($${Number(mesGratis.mensual).toLocaleString('es-MX')})` : ''} es el ${new Date(mesGratis.hasta).toLocaleDateString('es-MX', { timeZone: 'America/Merida', weekday: 'long', day: 'numeric', month: 'long' })}, y cancelas cuando quieras.`
+    : `¡Recibimos tu pago! ✅ Muchas gracias por confiar en ${marcaDe(n).nombre}.`;
   return `${inicio}\n\nEsto sigue:\n${pasos.join('\n')}\n\nCualquier duda, aquí estoy.`;
 }
 

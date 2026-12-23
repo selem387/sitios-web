@@ -10,6 +10,7 @@ import { ocultas } from './rutas.js';
 import { PRECIO_PUBLICACION } from './oferta.js';
 import { botonSalir } from '../cuentas/salir.js';
 import { conLigaUnica, SQL_ES_DEL_NEGOCIO } from './ligas.js';
+import { marcaDe } from './marca.js';
 
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const peso = (x) => `$${Number(x).toLocaleString('es-MX')}`;
@@ -121,10 +122,11 @@ export function numeroIntiviso() {
 export const ligaDe = (n) => `https://${DOMINIOS()[0]}/p/${n.folio}`;
 
 // Oferta del 17-dic-2026: la página va de regalo; solo se pagan las publicaciones (oferta.js). Sin fecha límite.
-export function mensajeManual(n, { quien = 'Yesica' } = {}) {
+export function mensajeManual(n, { quien = 'Yesica', marca = null } = {}) {
+  const m = marca || marcaDe(n);
   const r = Number(n.rating || 0), res = Number(n.resenas || 0);
   const elogio = r >= 4.3 && res >= 20 ? ` (${r} ⭐ con ${res.toLocaleString('es-MX')} reseñas, ¡felicidades!)` : '';
-  return `Hola, ¿qué tal? Soy ${quien}, de Intiviso 👋\n`
+  return `Hola, ¿qué tal? Soy ${quien}, de ${m.nombre} 👋\n`
     + `Vi ${n.nombre} en Google Maps${elogio} y les armamos unas propuestas de página web con sus propias fotos, sin compromiso:\n${ligaDe(n)}\n\n`
     + `Si alguna les gusta, se la regalamos publicada con su propio dominio; solo pagarían sus publicaciones en redes, a ${peso(PRECIO_PUBLICACION)} cada una.\n`
     + '¿Cuál les gusta más?';

@@ -17,6 +17,7 @@
 import cron from 'node-cron';
 import * as pdb from './db.js';
 import { conLigaUnica } from './ligas.js';
+import { MARCAS, marcaDe } from './marca.js';
 
 /** Códigos de error de WhatsApp que significan que el número no recibe WhatsApp. */
 export const ERRORES_SIN_WA = ['131026'];
@@ -62,7 +63,7 @@ export async function redesDe(n) {
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 
 /** Correo con el texto de Sebastián (el mismo de la plantilla de WhatsApp) y la liga elegida. */
-export function armarCorreoPlanB(n, liga, dominio) {
+export function armarCorreoPlanB(n, liga, dominio, marca = MARCAS.intiviso) {
   const b = `https://${dominio}`;
   return {
     asunto: `Propuestas de página web para ${n.nombre}`,
@@ -70,7 +71,7 @@ export function armarCorreoPlanB(n, liga, dominio) {
 <p>Hola, equipo de <b>${esc(n.nombre)}</b>:</p>
 <p>Vimos que no tienen página web, donde los pueda encontrar la IA y Google. Hicimos propuestas de página web para su negocio, con sus fotos de Google y sus redes, y nos encantaría saber su opinión.</p>
 <p><a href="${esc(liga)}" style="color:#1a56db;font-weight:bold">${esc(liga)}</a></p>
-<p>Intiviso<br><a href="https://intiviso.com" style="color:#1a56db">https://intiviso.com</a></p>
+<p>${esc(marca.nombre)}<br><a href="${esc(marca.sitio)}" style="color:#1a56db">${esc(marca.sitio)}</a></p>
 <p style="margin-top:28px;color:#888;font-size:12px">Si no quieren recibir más correos sobre esto: <a href="${b}/baja/${n.folio}" style="color:#888">${dominio}/baja/${n.folio}</a></p></div>`,
   };
 }
@@ -99,7 +100,7 @@ export async function correoNegociosAbierto() {
 export async function correoComoOperadora(n, liga, dominio, operadora, { abierto = correoNegociosAbierto } = {}) {
   const R = await import('./remitente.js');
   if (!(await abierto())) throw new R.Pendiente('espera_sebastian');
-  const { asunto, html } = armarCorreoPlanB(n, liga, dominio);
+  const { asunto, html } = armarCorreoPlanB(n, liga, dominio, marcaDe(operadora));
   return R.enviarComoOperadora(operadora, { para: n.correo, asunto, html });
 }
 

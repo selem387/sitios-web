@@ -324,7 +324,7 @@ export async function enviarComoOperadora(cuenta, { para, asunto, html }, deps =
   const est = await (deps.dominio || estadoDominio)(dominioDe(rem.correo));
   if (!est.listo) throw new Pendiente('dominio', { estado: est.estado, proveedor: est.proveedor, dominios: est.dominios });
   const nombre = (await nombreDe(cuenta, { almacen })) || 'Intiviso';
-  const from = `${nombre.replace(/[<>"]/g, '')} · Intiviso <${rem.correo}>`;
+  const from = `${nombre.replace(/[<>"]/g, '')} · ${(await import('./marca.js')).marcaDe(cuenta).nombre} <${rem.correo}>`;
   const porDefecto = est.proveedor === 'ghl' ? (m) => enviarPorGhl(m) : (m) => resend('/emails', { method: 'POST', body: m });
   const r = await (deps.enviar || porDefecto)({ from, to: [para], subject: asunto, html, reply_to: rem.correo });
   return { via: est.proveedor || 'resend', id: r?.id || null, desde: rem.correo };

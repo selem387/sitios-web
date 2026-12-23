@@ -177,7 +177,7 @@ export async function clasificarTema({ plat, texto, llamar }) {
   }
 }
 
-export const textoPasoAEquipo = (operadora) => `¡Gracias por escribirnos! 🙌 Eso lo ve directamente ${operadora ? `${operadora}, del equipo de Intiviso` : 'el equipo de Intiviso'}. Ya le avisé y en un momento te escribe por aquí.`;
+export const textoPasoAEquipo = (operadora, marca = 'Intiviso') => `¡Gracias por escribirnos! 🙌 Eso lo ve directamente ${operadora ? `${operadora}, del equipo de ${marca}` : `el equipo de ${marca}`}. Ya le avisé y en un momento te escribe por aquí.`;
 
 const platica = async (id) => (await pdb.q(`SELECT de, texto FROM prospeccion.wa_mensajes WHERE negocio_id=$1 ORDER BY id DESC LIMIT 20`, [id])).rows.reverse()
   .map((m) => `${m.de === 'prospecto' ? 'NEGOCIO' : m.de === 'operadora' ? 'EQUIPO (persona)' : 'NOSOTROS'}: ${m.texto}`).join('\n');
@@ -253,7 +253,7 @@ export async function entrante(cuerpo, deps) {
     if (c.tema === 'otro') {
       await db.actualizar(n.id, { wa_humano: true, wa_humano_motivo: 'no_es_pagina' });
       const nom = await operadora(n).catch(() => '');
-      const aviso = textoPasoAEquipo(nom === 'el equipo' ? '' : nom);
+      const aviso = textoPasoAEquipo(nom === 'el equipo' ? '' : nom, (await import('./marca.js')).marcaDe(n).nombre);
       let enviado = true;
       try { await enviar(n, aviso, { de: 'ari' }); } catch (err) { enviado = false; console.error('[whatsapp] paso a equipo', err.message); }
       return avisar(n, [`📨 *${n.nombre}* escribió algo que no es de su página: ${m.texto}`,
