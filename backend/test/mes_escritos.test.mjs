@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import { revisar, sinGuion } from '../src/mes/guion.js';
-import { PRIMEROS, sinEscribir } from '../src/mes/index.js';
+import { PRIMEROS, EN_ESPERA, sinEscribir } from '../src/mes/index.js';
 import { escritosDe } from '../src/mes/generar.js';
 
 const DIR = new URL('../src/mes/escritos/', import.meta.url);
@@ -40,4 +40,7 @@ test('la foto de cada día en el calendario no se repite con la del día anterio
   }
   const con = [{ dia: 1, video: 'v', portada: 2, escenas: [{ foto: 1 }, { foto: 2 }, { foto: 3 }] }];
   assert.equal(ponerPortadas(con)[0].portada, 2, 'la que ya tiene su video no cambia');
+});
+test('Mare Que Burger va primero; quien espera es uno de los otros cuatro', () => {
+  assert.equal(PRIMEROS[0], 'rka7xa'); assert.ok(!EN_ESPERA.includes('rka7xa')); assert.ok(EN_ESPERA.every((f) => PRIMEROS.includes(f)));
 });

@@ -5,6 +5,8 @@ import { encargar, migrar, preparar, mesSiguiente, escritosDe, alistar } from '.
 
 /** Los cinco que Sebastián ya aprobó (22-dic-2026: "Género las 5"). Mare Que Burger va primero. */
 export const PRIMEROS = ['rka7xa', 'yw5ubh', 'w9dja9', '76e6s9', 'zewrfc'];
+/** Pedido del 23-dic: primero los videos de Mare Que Burger; los demás esperan a que se revisen completos. */
+export const EN_ESPERA = PRIMEROS.slice(1);
 const TOPE_INTENTOS = 6;
 /** Los guiones de esos cinco se escriben a mano (la IA inventaba datos): mientras no estén, su mes espera y no se gasta en IA. */
 export async function sinEscribir(leer = escritosDe) {
@@ -20,11 +22,11 @@ export async function alAprobar(n) {
 }
 
 /** El que sigue: los que se quedaron a medias primero, luego en orden de llegada. */
-export async function siguiente() {
+export async function siguiente({ enEspera = EN_ESPERA } = {}) {
   await migrar();
   return (await pdb.q(`SELECT m.* FROM prospeccion.meses m JOIN prospeccion.negocios n ON n.id = m.negocio_id
     WHERE NOT n.baja AND n.folio <> ALL($2) AND m.intentos < $1 AND NOT coalesce((to_jsonb(n)->>'prueba')::boolean, false) AND (m.estado IN ('pendiente','guiones') OR (m.estado='videos' AND (coalesce(m.error,'') !~ '^(publicador|fetch failed|falta PUBLICADOR)' OR m.latido < now() - interval '10 minutes')) OR (m.estado='error' AND m.latido < now() - interval '10 minutes'))
-    ORDER BY (m.estado='error'), (m.estado IN ('guiones','videos') AND m.error IS NULL) DESC, m.id LIMIT 1`, [TOPE_INTENTOS, await sinEscribir()])).rows[0] || null;
+    ORDER BY (m.estado='error'), (m.estado IN ('guiones','videos') AND m.error IS NULL) DESC, m.id LIMIT 1`, [TOPE_INTENTOS, [...enEspera, ...await sinEscribir()]])).rows[0] || null;
 }
 
 let corriendo = false;
