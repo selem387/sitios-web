@@ -23,7 +23,7 @@ test('Tono propio en el mes', { skip: !PG && 'sin PRUEBAS_PG_URL' }, async (t) =
   const G = await import('../src/mes/generar.js'), { escribir, ANGULOS } = await import('../src/mes/guion.js'), { materialDe } = await import('../src/mes/material.js');
   t.after(async () => { ext.close(); await pool.end(); setTimeout(() => process.exit(), 300).unref(); });
   await q(`INSERT INTO prospeccion.negocios (place_id, folio, giro, zona, nombre, token, redes_estado, redes_datos) VALUES
-    ('p1','aaaa11','restaurante','z','Burger Sol','tok1','listo','{"extraccion":"e-1","blog":[]}'), ('p2','bbbb11','restaurante','z','Fonda Luz','tok2','no_coincide','{"extraccion":"e-2"}'), ('p3','cccc11','restaurante','z','Burger Mar','tok3','listo','{"extraccion":"e-3"}')`);
+    ('p1','aaaa11','restaurante','z','Burger Sol','tok1','listo','{"extraccion":"e-1","blog":[]}'), ('p2','bbbb11','restaurante','z','Fonda Luz','tok2','no_coincide','{"extraccion":"e-2"}'), ('p3','cccc11','restaurante','z','Burger Mar','tok3','listo','{"extraccion":"e-3"}'), ('p4','dddd11','restaurante','z','Burger Luna','tok4','listo','{"extraccion":"e-4"}')`);
 
   const fotos = Array.from({ length: 8 }, (_, i) => ({ id: String(i + 1), url: `https://x.mx/${i + 1}.jpg`, que: `foto ${i + 1}`, nombre: '' })), num = (k) => String(k).replace(/\d/g, (d) => 'abcdefghij'[d]);
   const sistemas = []; let k = 0;
@@ -41,6 +41,12 @@ test('Tono propio en el mes', { skip: !PG && 'sin PRUEBAS_PG_URL' }, async (t) =
   };
   const correr = async (id) => { sistemas.length = 0; registro.length = 0; const f = await G.encargar(id, { mes: '2027-02' }); return G.preparar(f.id, { deps, solo: 'guiones', log: (x) => registro.push(x) }); };
 
+  await t.test('apagado, que es como queda al subirlo: no pide la lectura ni cambia cómo se escribe', async () => {
+    const f = await correr(4);
+    assert.equal(f.publicaciones.length, 28); assert.equal(pedidos.length, 0); assert.doesNotMatch(registro.join('\n'), /tono \|/);
+    assert.ok(sistemas.length && sistemas.every((s) => !/CÓMO ESCRIBE ESTE NEGOCIO/.test(s)));
+    await (await import('../src/prospectos/automaticos.js')).cambiar('tono_propio', true);
+  });
   await t.test('con redes comprobadas: pide la lectura guardada, escribe con su tono y parte de ellas sale de lo que más gustó', async () => {
     const f = await correr(1);
     assert.equal(f.publicaciones.length, 28);

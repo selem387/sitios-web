@@ -15,6 +15,7 @@ import { acomodarPantallas, esSubtitulo, PANTALLAS_V } from './pantallas.js';
 import { armarPieza, repartir, vozDe, porClave, pegarSignos, FORMATOS } from './plantillas.js';
 import { letrasDe, medir, nuevoGasto, textoGasto } from './gasto.js';
 import { tonoGuardado, tonoParaRegistro } from './tono.js';
+import { encendido } from '../prospectos/automaticos.js';
 
 const correr = promisify(execFile);
 export const EXTERNO = 'intiviso-prospectos';
@@ -399,7 +400,7 @@ export async function preparar(id, { log = (t) => console.log(`[mes] ${t}`), dep
     if (m.fotos.length < 3 && await conservar(f)) { L('sin fotos para otro video: se quedan los de antes'); return f; }
     if (m.fotos.length < 3) { f.estado = 'error'; f.error = `solo tiene ${m.fotos.length} fotos que sirvan; hacen falta 3`; await guardar(f); L(f.error); return f; }
     // Cómo escribe el negocio: solo hace falta al escribir. Si no se puede saber, se escribe como siempre.
-    const conTono = async () => { if (m.tono === undefined) { m.tono = await (deps.tonoDe || tonoGuardado)(de).catch((x) => { L(`tono: ${x.message}`); return null; }) || null; for (const l of tonoParaRegistro(m.tono)) L(l); } };
+    const conTono = async () => { if (m.tono === undefined) { if (!await (deps.prendido || encendido)('tono_propio')) { m.tono = null; return; } m.tono = await (deps.tonoDe || tonoGuardado)(de).catch((x) => { L(`tono: ${x.message}`); return null; }) || null; for (const l of tonoParaRegistro(m.tono)) L(l); } };
     const total = f.flotante ? POR_MES : Math.min(POR_MES, diasDe(f.mes));
     // 1) Guiones
     const aMano = await (deps.escritos || escritosDe)(n.folio, f.mes), version = versionDe(aMano);
