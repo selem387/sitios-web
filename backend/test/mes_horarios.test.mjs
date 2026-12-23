@@ -115,7 +115,7 @@ test('la que habla de una fecha puede decirla tal cual; lo demás se revisa como
 test('el ángulo de fecha solo se le ofrece a la IA con su fecha, y entonces es el único', async () => {
   const pide = async (mm) => { let c = ''; await escribir(mm, { cuantas: 1, pedir: async (o) => { c ||= o.contenido; return { data: { publicaciones: [] } }; } }); return c; };
   const sin = await pide(mat), con = await pide({ ...mat, ...marca({ ...FEST, sale: '2027-01-05', vence: FEST.hasta }) });
-  assert.doesNotMatch(sin, /fecha_local|Fecha local/); assert.match(con, /fecha_local \(0\)/); assert.doesNotMatch(con, /producto \(0\)/); assert.match(con, /Fecha local: Mérida Fest, del 5 al 24 de enero\./); assert.equal(textoMaterial(mat).includes('Fecha local'), false); assert.equal(ANGULOS.fecha_local, undefined); assert.match(lineaDe(FEST), /acceso libre/);
+  assert.doesNotMatch(sin, /fecha_local|Fecha local/); assert.match(con, /fecha_local \(0\)/); assert.doesNotMatch(con, /producto \(0\)/); assert.match(con, /Fecha local: Mérida Fest, del 5 al 24 de enero\./); assert.equal(textoMaterial(mat).includes('Fecha local'), false); assert.ok(!Object.keys(ANGULOS).includes('fecha_local')); assert.match(revisar(p('x'), mat).join(), /ninguna fecha local/); assert.match(lineaDe(FEST), /acceso libre/);
 });
 
 test('corregir un guion escrito a mano no pisa la publicación de una fecha local', async () => {

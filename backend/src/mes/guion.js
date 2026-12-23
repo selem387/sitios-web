@@ -29,9 +29,6 @@ export const ANGULOS = {
   pregunta_frecuente: 'responde una duda de sus clientes', guia: 'guía para quien va por primera vez', lista: 'tres razones o tres cosas', etiqueta: 'etiqueta a alguien', detalle: 'un detalle de una foto que casi nadie nota',
   promocion: 'una promoción que el negocio publicó y sigue vigente', evento: 'un evento que el negocio publicó y sigue vigente', servicio: 'para llevar, a domicilio, reservar (solo si está en los datos)', reto: 'reto o juego para la gente',
 };
-/** Ángulo aparte, solo para cuando el material trae su fecha (fechas_locales.js): no entra en el reparto de los demás. */
-const ANGULO_LOCAL = { fecha_local: 'la "Fecha local" de los datos y cómo se antoja vivirla con lo que ofrece este negocio. Es la única que SÍ puede nombrar esa fiesta y sus días, escritos igual que en los datos. No digas "hoy", "mañana" ni "este viernes", ni que el negocio participa en el evento; la cita sale de la línea "Fecha local"' };
-const angulosDe = (m) => (m.fecha_local ? ANGULO_LOCAL : ANGULOS);
 const norm = (s) => String(s || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/[^a-z0-9ñ]+/g, ' ').trim();
 
 /** Todo lo que se sabe del negocio, en texto. Lo que no esté aquí no se puede afirmar. */
@@ -78,9 +75,10 @@ export const textosDe = (p) => [p.texto, ...p.escenas.flatMap((e) => [e.pantalla
 /** Motivos por los que una publicación no sirve; vacío = pasa. `previas`: las que ya pasaron. */
 export function revisar(p, m, { previas = [], ahora = new Date() } = {}) {
   if (m.fecha_local && !p?.tapada) return [...revisarLocal(m.fecha_local, p, p?.escenas && p.cta ? textosDe(p).join('\n') : ''), ...revisar({ ...(p?.escenas && p.cta ? taparFecha(m.fecha_local, p) : p), tapada: true }, m, { previas, ahora })];
+  if (p?.angulo === 'fecha_local' && !p.tapada && !p.fecha_local) return ['no hay ninguna fecha local en los datos'];
   const mal = [], fotos = new Set(m.fotos.map((f) => f.id)), mat = textoMaterial(m), nm = norm(mat);
   if (!p || !Array.isArray(p.escenas) || !p.cta) return ['incompleta'];
-  if (!angulosDe(m)[p.angulo]) mal.push(`ángulo desconocido: ${p.angulo}`);
+  if (!ANGULOS[p.angulo]) mal.push(`ángulo desconocido: ${p.angulo}`);
   if (p.escenas.length < 2 || p.escenas.length > 4) mal.push('debe tener de 2 a 4 escenas');
   for (const [i, e] of p.escenas.entries()) {
     if (!fotos.has(String(e.foto))) mal.push(`escena ${i + 1}: la foto ${e.foto} no existe`);
@@ -134,6 +132,9 @@ export function revisar(p, m, { previas = [], ahora = new Date() } = {}) {
   }
   return mal;
 }
+
+// El ángulo de las fechas locales (fechas_locales.js) no se enumera: quien reparte ángulos con Object.keys(ANGULOS) no lo ve, y solo se usa cuando el material trae su fecha.
+Object.defineProperty(ANGULOS, 'fecha_local', { value: 'la "Fecha local" de los datos y cómo se antoja vivirla con lo que ofrece este negocio. Es la única que SÍ puede nombrar esa fiesta y sus días, escritos igual que en los datos. No digas "hoy", "mañana" ni "este viernes", ni que el negocio participa en el evento; la cita sale de la línea "Fecha local"' });
 
 const ESQ = { type: 'object', required: ['publicaciones'], properties: { publicaciones: { type: 'array', items: { type: 'object', required: ['angulo', 'tema', 'fuente', 'escenas', 'cta', 'texto'], properties: {
   angulo: { type: 'string', enum: [...Object.keys(ANGULOS), 'fecha_local'] }, tema: { type: 'string', description: 'De qué trata, en 2 a 6 palabras (el producto, la duda, la ocasión)' },
@@ -281,13 +282,13 @@ export async function escribir(m, { cuantas = 30, previas = [], pedir = pedirJSO
   const buenas = [], uso = new Map(), rechazos = [];
   const contar = (p) => p.escenas.forEach((e) => uso.set(String(e.foto), (uso.get(String(e.foto)) || 0) + 1));
   previas.forEach(contar);
-  const mat = textoMaterial(m), claves = Object.keys(angulosDe(m)).filter((a) => (m.horarios || a !== 'horario') && (m.resenas.length || a !== 'resena') && (m.publicaciones.length || !['promocion', 'evento'].includes(a)));
+  const mat = textoMaterial(m), claves = m.fecha_local ? ['fecha_local'] : Object.keys(ANGULOS).filter((a) => (m.horarios || a !== 'horario') && (m.resenas.length || a !== 'resena') && (m.publicaciones.length || !['promocion', 'evento'].includes(a)));
   const carriles = cuantas >= 12 ? [claves.filter((_, i) => i % 2 === 0), claves.filter((_, i) => i % 2)] : [claves];
   const vueltas = Math.ceil(cuantas / 3 / carriles.length) + 6;
   const carril = async (angulos) => {
     for (let vuelta = 0; buenas.length < cuantas && vuelta < vueltas; vuelta++) {
       const n = Math.min(4, cuantas - buenas.length), ya = [...previas, ...buenas];
-      const porAngulo = angulos.map((a) => `${a} (${ya.filter((p) => p.angulo === a).length}): ${angulosDe(m)[a]}`).join('\n');
+      const porAngulo = angulos.map((a) => `${a} (${ya.filter((p) => p.angulo === a).length}): ${ANGULOS[a]}`).join('\n');
       const contenido = `DATOS DEL NEGOCIO\n${mat}${m.horarios ? '' : '\nHorario: sus datos no coinciden, NO menciones días ni horas de apertura.'}\n\nFOTOS (prefiere las menos usadas, sobre todo en la primera escena)\n${fotosTexto(m, uso)}\n\nÁNGULOS (entre paréntesis, cuántas llevamos; prefiere los que llevan menos y que los datos respalden)\n${porAngulo}\n\n`
         + `YA ESCRITAS (no las repitas)\n${ya.map((p) => `- ${p.angulo} | ${p.tema} | ${p.escenas[0].pantalla} | ${p.texto.slice(0, 40)}`).join('\n') || 'ninguna'}\n\n${nota ? `QUÉ ESTABA MAL EN LA ANTERIOR (lo dijo el equipo; corrígelo sin inventar datos)\n${nota}\n\n` : ''}${texto ? `SOLO CAMBIA EL VIDEO. El texto de esta publicación se queda como está; las escenas, la voz y el cierre hablan de lo mismo que él, sin contradecirlo, con otras fotos u otro arranque\n${texto}\n\n` : ''}${rechazos.length ? `ERRORES DE LA TANDA ANTERIOR, no los repitas\n${rechazos.slice(-8).join('\n')}\n\n` : ''}Escribe ${n} publicaciones nuevas.`;
       const l = await pedirLista(redactando(pedir, log), 'publicaciones', { system: SISTEMA, contenido, schema: ESQ, max_tokens: 9000, timeoutMs: 240000 });
