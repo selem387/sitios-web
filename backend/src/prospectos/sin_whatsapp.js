@@ -178,9 +178,9 @@ export async function planB(n, { motivo = 'sin_whatsapp', codigo = null, cel = n
       wa_invalido_motivo = $2, plan_b_en = now() WHERE id = $1 AND plan_b_en IS NULL RETURNING *`, [n.id, codigo ? `${motivo} ${codigo}` : motivo])).rows[0];
   if (!fila) return { ya: true };
   n = fila;
-  const { ligaWhatsApp, textoWhatsApp } = await import('./operadora.js');
+  const { ligaWhatsApp, textoWhatsApp, conMes } = await import('./operadora.js');
   liga ||= ligaWhatsApp(n);
-  texto ||= textoWhatsApp(n, '', liga);
+  texto ||= textoWhatsApp(await conMes(n), '', liga);
   const { DOMINIOS } = await import('./correos.js');
   const dominio = n.dominio_envio && DOMINIOS().includes(n.dominio_envio) ? n.dominio_envio : DOMINIOS()[0];
   // Dos envíos distintos: el correo y lo que la operadora le pega en Instagram o Messenger. Cada uno con su liga.
