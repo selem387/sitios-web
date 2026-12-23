@@ -15,8 +15,8 @@ const plano = (t) => String(t || '').toLowerCase().replace(/[^\p{L}\p{N}]+/gu, '
 /** Reseñas de Google de 4 o 5 estrellas como testimonios del brief (texto original). */
 export const deGoogle = (reviews = []) => reviews
   .filter((r) => (r?.rating ?? 0) >= 4)
-  .map((r) => ({ autor: nombrePila(r.authorAttribution?.displayName), texto: String(r.originalText?.text || r.text?.text || '').trim(), fuente: 'Google', estrellas: r.rating }))
-  .filter((x) => x.autor && x.texto.length >= 20);
+  .map((r) => ({ nombre: nombrePila(r.authorAttribution?.displayName), texto: String(r.originalText?.text || r.text?.text || '').trim(), fuente: 'Google', estrellas: r.rating }))
+  .filter((x) => x.nombre && x.texto.length >= 20);
 
 /** Las buenas que ya tenía y, detrás, las de Google que no repiten ninguna; hasta `max`. */
 export function juntar(propias = [], google = [], max = 3) {
@@ -50,7 +50,7 @@ export async function resenasBuenasUnaVez({ clave, folio }) {
     try { const { fichaGoogle } = await import('./construir.js'); google = await soloBuenas(deGoogle((await fichaGoogle(n.place_id)).reviews)); }
     catch (err) { L(`Google: ${err.message}`); }
     const nuevas = juntar(buenasAntes, google);
-    L(`reseñas: tenía ${tes.length} (${malas.length} quejas); de Google sirven ${google.length}; quedan ${nuevas.length}: ${nuevas.map((x) => `${x.autor}: ${String(x.texto).slice(0, 60)}`).join(' | ')}`);
+    L(`reseñas: tenía ${tes.length} (${malas.length} quejas); de Google sirven ${google.length}; quedan ${nuevas.length}: ${nuevas.map((x) => `${x.nombre || x.autor || '?'}: ${String(x.texto).slice(0, 60)}`).join(' | ')}`);
     await edb.guardar(n.entrevista_id, { brief: { ...e.brief, confianza: { ...(e.brief.confianza || {}), testimonios: nuevas } } });
     await pdb.q(`INSERT INTO prospeccion.config (clave, valor) VALUES ($1, $2) ON CONFLICT DO NOTHING`, [clave, JSON.stringify({ antes: tes, despues: nuevas, con_queja: conQueja })]);
   }
