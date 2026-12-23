@@ -29,3 +29,15 @@ test('los cinco primeros ya tienen sus guiones escritos y ninguno repite un tema
   assert.deepEqual(await sinEscribir(escritosDe), []);
   for (const f of PRIMEROS) { const l = await escritosDe(f); assert.equal(new Set(l.map((p) => `${p.angulo}|${p.tema}`)).size, l.length, f); }
 });
+test('la foto de cada día en el calendario no se repite con la del día anterior y varía en el mes', async () => {
+  const { ponerPortadas, cuadroDe } = await import('../src/mes/generar.js');
+  for (const f of PRIMEROS) {
+    const l = ponerPortadas((await escritosDe(f)).map((p, i) => ({ ...p, dia: i + 1 }))), fotos = l.map((p) => p.escenas[p.portada].foto), veces = Object.values(fotos.reduce((o, x) => ({ ...o, [x]: (o[x] || 0) + 1 }), {}));
+    assert.ok(fotos.every((x, i) => !i || x !== fotos[i - 1]), `${f}: dos días seguidos con la misma foto`);
+    const distintas = new Set(l.flatMap((p) => p.escenas.map((e) => e.foto))).size;
+    assert.ok(Math.max(...veces) <= Math.ceil(30 / distintas) + 3, `${f}: ${veces}`);
+    assert.ok(l.every((p) => [0, 1, 2].includes(cuadroDe(p))));
+  }
+  const con = [{ dia: 1, video: 'v', portada: 2, escenas: [{ foto: 1 }, { foto: 2 }, { foto: 3 }] }];
+  assert.equal(ponerPortadas(con)[0].portada, 2, 'la que ya tiene su video no cambia');
+});

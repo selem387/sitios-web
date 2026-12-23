@@ -94,7 +94,7 @@ export async function revisarVideo(archivo, dir, { ejecutar = correr } = {}) {
   const vol = /mean_volume: (-?[\d.]+) dB/.exec(stderr);
   if (vol && Number(vol[1]) < -45) motivos.push('casi no se oye');
   const cuadros = [];
-  for (const [i, x] of [0.12, 0.4, 0.68, 0.95].entries()) {
+  for (const [i, x] of CUADROS.entries()) {
     const s = path.join(dir, `c${i}.jpg`);
     await ejecutar('ffmpeg', ['-y', '-v', 'error', '-ss', String(Math.max(0.5, Math.min(dur - 0.4, dur * x))), '-i', archivo, '-frames:v', '1', '-vf', 'scale=720:-2', '-q:v', '3', s]).then(() => cuadros.push(s)).catch(() => {});
   }
@@ -125,6 +125,26 @@ async function guardarImagen(ruta) {
   return `${config.publicUrl}/chat/archivos/${nombre}`;
 }
 
+/**
+ * Qué escena da la foto de cada día en el calendario: la menos usada y nunca la de los días de al lado, para que el mes no se
+ * vea repetido. Respeta la que ya tenga su video. Deja `portada` (número de escena) en cada publicación.
+ */
+export function ponerPortadas(pubs) {
+  const uso = new Map(), orden = pubs.filter((p) => p.escenas?.length).sort((a, b) => a.dia - b.dia), fotoDe = (p) => String(p.escenas[p.portada]?.foto);
+  for (const [i, p] of orden.entries()) {
+    if (!(p.video && p.portada != null)) {
+      const cerca = orden.slice(Math.max(0, i - 3), i).map(fotoDe);
+      const nota = (k) => { const f = String(p.escenas[k].foto); return (uso.get(f) || 0) * 10 + (f === cerca.at(-1) ? 1000 : cerca.includes(f) ? 25 : 0) + (k === 1 ? 0 : k === 0 ? 2 : 1); };
+      p.portada = p.escenas.map((_, k) => k).sort((a, b) => nota(a) - nota(b))[0];
+    }
+    uso.set(fotoDe(p), (uso.get(fotoDe(p)) || 0) + 1);
+  }
+  return pubs;
+}
+const CUADROS = [0.12, 0.4, 0.68, 0.95];
+/** El cuadro del video donde sale esa escena (el último es el cierre y no sirve de portada). */
+export const cuadroDe = (p) => { const t = ((p.portada ?? 1) + 0.5) / ((p.escenas?.length || 3) + 1); return CUADROS.slice(0, 3).reduce((m, x, i, l) => (Math.abs(x - t) < Math.abs(l[m] - t) ? i : m), 0); };
+
 /** Hace el video de una publicación y lo revisa; si no pasa, prueba con otro formato. Cambia `p`. */
 export async function hacerUna(n, mes, p, m, { colores, deps = {} } = {}) {
   const D = { pieza, revisarVideo, mirar, guardarImagen, bajar: async (u, a) => { const r = await fetch(u, { signal: AbortSignal.timeout(120000) }); if (!r.ok) throw new Error(`video ${r.status}`); await fs.writeFile(a, Buffer.from(await r.arrayBuffer())); }, ...deps };
@@ -140,7 +160,7 @@ export async function hacerUna(n, mes, p, m, { colores, deps = {} } = {}) {
     const motivos = [...t.motivos, ...v.motivos];
     // Al último intento se queda con lo que salió si el archivo está bien, y queda anotado para que lo vea la operadora.
     if (!t.ok || (!v.ok && p.intentos < INTENTOS)) throw new Error(motivos.join('; ') || 'no pasó la revisión');
-    Object.assign(p, { video: r.url, imagen: await D.guardarImagen(t.cuadros[1] || t.cuadros[0]), duracion: Math.round(t.duracion * 10) / 10, estado: 'lista', aviso: v.ok ? v.aviso || null : motivos.join('; '), motivo: null });
+    Object.assign(p, { video: r.url, imagen: await D.guardarImagen(t.cuadros[cuadroDe(p)] || t.cuadros[0]), duracion: Math.round(t.duracion * 10) / 10, estado: 'lista', aviso: v.ok ? v.aviso || null : motivos.join('; '), motivo: null });
     delete p.anterior;
   } catch (e) {
     p.motivo = String(e.message).slice(0, 300);
@@ -237,6 +257,7 @@ export async function preparar(id, { log = (t) => console.log(`[mes] ${t}`), dep
     // 2) Videos, de a tres
     f.estado = 'videos'; if (/^(publicador|fetch failed|falta PUBLICADOR)/.test(f.error || '')) f.error = null; await guardar(f);
     const colores = await (deps.colores || coloresDelNegocio)(m, e);
+    ponerPortadas(f.publicaciones);
     if (!f.calendario) await ponerAdelanto(f, n, m, { colores, L });
     for (;;) {
       const cola = f.publicaciones.filter((p) => p.estado === 'pendiente');
@@ -285,10 +306,11 @@ export async function ponerCalendario(f, n, m, { colores = [] } = {}) {
  */
 export async function ponerAdelanto(f, n, m, { colores = [], L = () => {} } = {}) {
   try {
+    ponerPortadas(f.publicaciones);
     const url = new Map(m.fotos.map((x) => [String(x.id), x.url]));
     const pubs = f.publicaciones.filter((p) => p.estado !== 'fallo' && p.escenas?.length).map((p) => (p.video
       ? { dia: p.dia, imagen: p.imagen, video: p.video, texto: p.texto }
-      : { dia: p.dia, imagen: url.get(String(p.escenas[0].foto)), texto: p.texto, adelanto: { formato: porClave.get(p.formato)?.nombre || '', escenas: p.escenas.map((x) => ({ pantalla: x.pantalla, voz: x.voz })), cierre: `${p.cta.titulo}. ${p.cta.voz}` } })).filter((p) => p.imagen);
+      : { dia: p.dia, imagen: url.get(String(p.escenas[p.portada].foto)), texto: p.texto, adelanto: { formato: porClave.get(p.formato)?.nombre || '', escenas: p.escenas.map((x) => ({ pantalla: x.pantalla, voz: x.voz })), cierre: `${p.cta.titulo}. ${p.cta.voz}` } })).filter((p) => p.imagen);
     if (!pubs.some((p) => p.adelanto)) return null;
     const { coloresVideo } = await import('./plantillas.js'), c = coloresVideo(colores), C = await import('../calendario/index.js');
     const r = await C.guardar({ referencia: `prospecto:${n.folio}:${f.mes}`, negocio: n.nombre, mes: f.mes, color: c.fondo === '#17130f' ? (colores[0] || null) : c.fondo, logo: m.logo, publicaciones: pubs });
