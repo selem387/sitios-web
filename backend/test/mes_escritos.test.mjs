@@ -53,3 +53,7 @@ test('se oye cada video: que la voz diga lo escrito, sin comerse frases ni agreg
   assert.equal(compararVoz({ ...p, formato: 'recap' }, parte).length, 0, 'un montaje puede acortar'); assert.match(compararVoz({ ...p, formato: 'cine' }, parte).join(), /% de lo escrito/);
   assert.match(compararVoz(p, `${todo} Además tenemos promociones increíbles todos los martes con descuentos especiales para familias completas y clientes nuevos que lleguen temprano`).join(), /no están en el guion/);
 });
+
+test('la voz no lleva nombres que se deletrean ("Óom" se oyó "o con acento agudo, om")', async () => {
+  for (const f of PRIMEROS) for (const p of await escritosDe(f)) for (const v of [...p.escenas.map((e) => e.voz), p.cta.voz]) assert.doesNotMatch(v, /\b[ÁÉÍÓÚ][aeiou]/u, `${f} ${p.tema}: ${v}`);
+});
