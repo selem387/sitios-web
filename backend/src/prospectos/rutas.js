@@ -648,8 +648,8 @@ if (process.env.NODE_ENV !== 'test') setTimeout(() => import('./sin_logo.js').th
 if (process.env.NODE_ENV !== 'test') setTimeout(() => import('./espiga_resenas.js').then((m) => m.resenasBuenasUnaVez({ clave: 'espiga_sin_quejas_23dic', folio: '62zsfr' })).then(() => import('./resenas_malas.js')).then((m) => m.contarResenasMalas({ clave: 'resenas_malas_23dic' })).then(() => import('./pedidos_23dic.js')).then((m) => m.revisarDatos().then(() => m.logosReales()).then(() => m.seisNuevas())).catch((e) => console.error('[sin-quejas]', e.message)), 85000).unref?.();
 // Crush (23-dic-2026): "Crush" en letras, no el nombre registrado completo, en las 6.
 if (process.env.NODE_ENV !== 'test') setTimeout(() => import('./sin_logo.js').then((m) => m.nombreMarcaUnaVez({ clave: 'crush_nombre_marca_23dic', folio: '74gn7a', marca: 'Crush', rehacerClave: 'rehacer_v5_74gn7a_23dic' })).catch((e) => console.error('[nombre-marca]', e.message)), 70000).unref?.();
-// La Espiga (23-dic-2026): el sello de Antojo partía "TAQUERI-A"; se rehace su AK con el sello arreglado.
-if (process.env.NODE_ENV !== 'test') setTimeout(() => import('./rehacer_aprobadas.js').then((m) => m.rehacerMontejoAJUnaVez({ clave: 'rehacer_ak_sello_62zsfr_23dic', folio: '62zsfr', letra: 'AK', mantener: true })).catch((e) => console.error('[sello]', e.message)), 95000).unref?.();
+// La Espiga y Burger's 66 (23-dic-2026): el sello de Antojo partía o desbordaba el nombre; se rehace su AK con el sello arreglado.
+if (process.env.NODE_ENV !== 'test') setTimeout(() => import('./rehacer_aprobadas.js').then((m) => m.rehacerMontejoAJUnaVez({ clave: 'rehacer_ak_sello_62zsfr_23dic', folio: '62zsfr', letra: 'AK', mantener: true }).then(() => m.rehacerMontejoAJUnaVez({ clave: 'rehacer_ak_sello_6yg3pc_23dic', folio: '6yg3pc', letra: 'AK', mantener: true }))).catch((e) => console.error('[sello]', e.message)), 95000).unref?.();
 // Revisión por operadora (11-dic-2026): manda el correo del siguiente prospecto (o el primero).
   app.post('/prospectos/v1/operadora/siguiente', async (c) => {
     if (!llave(c)) return c.json({ error: 'no' }, 401);
