@@ -132,3 +132,9 @@ test('sinRepetidasPorHuella cambia por relleno la misma foto con otro nombre (23
   const sin = await sinRepetidasPorHuella('<img src="/m/a.jpg"><img src="/m/b.jpg">', { huella: async () => null });
   assert.equal(sin.quitadas, 0);
 });
+
+test('el relleno sin proporción de la plantilla queda 4:3, con la menor prioridad (Coyote Maya AK, 23-dic)', async () => {
+  const { cssRelleno } = await import('../src/generador/imagenes_repetidas.js');
+  const css = cssRelleno('#c00');
+  assert.match(css, /:where\(\.foto-pendiente:not\(\[data-fondo\]\)\)>img\{aspect-ratio:4\/3\}/);
+});
