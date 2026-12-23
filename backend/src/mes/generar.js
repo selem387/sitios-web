@@ -15,6 +15,8 @@ import { armarPieza, repartir, vozDe, porClave } from './plantillas.js';
 
 const correr = promisify(execFile);
 export const EXTERNO = 'intiviso-prospectos';
+/** Sube cuando cambian las reglas de los guiones: los meses que aún no tienen ningún video se vuelven a escribir. */
+export const GUION_V = 2;
 export const POR_MES = 30, A_LA_VEZ = 3, INTENTOS = 3;
 const MERIDA_MS = 6 * 3600e3;
 
@@ -42,7 +44,8 @@ export function migrar() {
       listo_en      timestamptz,
       enviado_en    timestamptz,                         -- cuándo se le mandaron sus publicaciones
       planes_en     timestamptz,                         -- cuándo se le mandaron los planes
-      UNIQUE (negocio_id, mes))`).catch((e) => { listo = null; throw e; });
+      UNIQUE (negocio_id, mes));
+    ALTER TABLE prospeccion.meses ADD COLUMN IF NOT EXISTS guion_v int NOT NULL DEFAULT 1`).catch((e) => { listo = null; throw e; });
   return listo;
 }
 
@@ -180,6 +183,10 @@ export async function preparar(id, { log = (t) => console.log(`[mes] ${t}`), dep
     if (m.fotos.length < 3) { f.estado = 'error'; f.error = `solo tiene ${m.fotos.length} fotos que sirvan; hacen falta 3`; await guardar(f); L(f.error); return f; }
     const total = Math.min(POR_MES, diasDe(f.mes));
     // 1) Guiones
+    if (f.guion_v !== GUION_V) {
+      if (f.publicaciones.length && !f.publicaciones.some((p) => p.video)) { L(`guiones de la versión ${f.guion_v}: se escriben otra vez`); f.publicaciones = []; }
+      await pdb.q('UPDATE prospeccion.meses SET guion_v=$2, publicaciones=$3 WHERE id=$1', [f.id, GUION_V, JSON.stringify(f.publicaciones)]);
+    }
     if (f.publicaciones.length < total) {
       f.estado = 'guiones'; await guardar(f);
       const r = await (deps.escribir || escribir)(m, { cuantas: total - f.publicaciones.length, previas: f.publicaciones, log: L });
@@ -199,7 +206,7 @@ export async function preparar(id, { log = (t) => console.log(`[mes] ${t}`), dep
       await guardar(f);
     }
     // 2) Videos, de a tres
-    f.estado = 'videos'; await guardar(f);
+    f.estado = 'videos'; if (/^(publicador|fetch failed|falta PUBLICADOR)/.test(f.error || '')) f.error = null; await guardar(f);
     const colores = await (deps.colores || coloresDelNegocio)(m, e);
     for (;;) {
       const cola = f.publicaciones.filter((p) => p.estado === 'pendiente');

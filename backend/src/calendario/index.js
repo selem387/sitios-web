@@ -197,6 +197,8 @@ export function registerCalendarioRoutes(app, wrap, { q = db.q, mira = quienMira
   const V = () => import('../mes/venta.js');
   const cabeceras = (c) => { c.header('x-robots-tag', 'noindex, nofollow'); c.header('cache-control', 'no-store'); };
   const cuerpo = (c) => c.req.json().catch(() => mal('JSON inválido'));
+  // El negocio de prueba lo recorre alguien del equipo con su sesión abierta: ahí hace de negocio, salvo en la vista del equipo (?eq=1).
+  const quien = async (c, x) => (x?.prueba && c.req.query('eq') !== '1' ? { equipo: false, operador: false } : mira(c));
   const propio = async (c) => (mismoSitio || (await import('../cuentas/salir.js')).mismoSitio)(c);
   app.post('/calendario/v1', wrap(async (c) => { autorizar(c); return guardar(await cuerpo(c), { q }); }));
   app.get('/calendario/muestra/:nombre', servirMuestra);
@@ -206,8 +208,8 @@ export function registerCalendarioRoutes(app, wrap, { q = db.q, mira = quienMira
     c.header('x-robots-tag', 'noindex, nofollow');
     c.header('cache-control', 'no-cache');
     if (!cal) return c.html(paginaNoEsta(), 404);
-    const { equipo, operador } = t === 'ejemplo' ? {} : await mira(c);
     const x = esProspecto(cal) ? await (await V()).contexto(cal).catch((e) => { console.error('[calendario] contexto', e.message); return null; }) : null;
+    const { equipo, operador } = t === 'ejemplo' ? {} : await quien(c, x);
     return c.html(paginaCalendario({ ...cal, publicaciones: conCambios(cal) }, PLANES, { equipo, operador: operador && Boolean(x), cliente: Boolean(x?.pagado) }));
   }));
   app.post('/calendario/:token/evento', wrap(async (c) => {
@@ -219,7 +221,7 @@ export function registerCalendarioRoutes(app, wrap, { q = db.q, mira = quienMira
   app.post('/calendario/:token/decidir', wrap(async (c) => {
     const t = c.req.param('token'), d = await cuerpo(c), cal = await leer(t, { q });
     if (!cal || !esProspecto(cal)) throw new HttpError(404, 'No existe ese calendario');
-    const { operador } = await mira(c), x = await (await V()).contexto(cal);
+    const x = await (await V()).contexto(cal), { operador } = await quien(c, x);
     if (operador) {
       if (!(await propio(c))) throw new HttpError(403, 'Solicitud no válida.');
       if (d.que === 'rehacer') return (await import('../mes/generar.js')).rehacer(cal, Number(d.dia), String(d.nota || '')).then((r) => ({ ok: true, ...r }));
@@ -241,7 +243,7 @@ export function registerCalendarioRoutes(app, wrap, { q = db.q, mira = quienMira
   };
   const ir = (c, r) => (r?.url ? c.redirect(r.url, 303) : r?.aviso ? c.html(paginaAviso(...r.aviso), 409) : null);
   app.get('/calendario/:token/pagar/:plan', prospecto(async (c, cal, v) => {
-    if ((await mira(c)).equipo) return c.html(paginaAviso('Vista del equipo', 'Aquí el negocio pasa a pagar su plan. Desde una cuenta del equipo no se abre el pago.'));
+    if ((await quien(c, await v.contexto(cal))).equipo) return c.html(paginaAviso('Vista del equipo', 'Aquí el negocio pasa a pagar su plan. Desde una cuenta del equipo no se abre el pago.'));
     return ir(c, await v.pagar(cal, c.req.param('plan')));
   }));
   app.get('/calendario/:token/pago-prueba/:plan', prospecto(async (c, cal, v) => {

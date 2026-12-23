@@ -77,6 +77,8 @@ test('Venta de planes', { skip: !PG && 'sin PRUEBAS_PG_URL' }, async (t) => {
     x = (await items()).find((i) => i.f === folio);
     assert.equal(x.mes.puede, null); assert.match(x.mes.estado, /No ha abierto/);
   });
+  // Quien prueba suele tener su sesión abierta en el mismo navegador: el negocio de prueba lo ve como negocio.
+  mira = { operador: true, equipo: true };
   await t.test('la vista del equipo no cuenta; la del negocio sí, y entonces tocan los planes', async () => {
     const eq = await (await app.request(`/calendario/${token}?eq=1`)).text();
     assert.match(eq, /Vista del equipo/); assert.match(eq, /"equipo":true/);
@@ -126,9 +128,8 @@ test('Venta de planes', { skip: !PG && 'sin PRUEBAS_PG_URL' }, async (t) => {
     assert.equal((await d({ dia: 1, que: 'no' })).status, 409, 'lo que ya salió no cambia');
   });
   await t.test('el equipo corrige textos pero no aprueba por el negocio', async () => {
-    mira = { operador: true, equipo: true };
-    assert.equal((await post(`/calendario/${token}/decidir`, { dia: 5, que: 'aprobar' })).status, 403);
-    assert.equal((await post(`/calendario/${token}/decidir`, { dia: 5, que: 'texto', texto: 'Corregido' })).status, 200);
+    assert.equal((await post(`/calendario/${token}/decidir?eq=1`, { dia: 5, que: 'aprobar' })).status, 403);
+    assert.equal((await post(`/calendario/${token}/decidir?eq=1`, { dia: 5, que: 'texto', texto: 'Corregido' })).status, 200);
     mira = { operador: false, equipo: false };
   });
   await t.test('empezar de cero lo deja como nuevo y no toca al original', async () => {
@@ -153,6 +154,7 @@ test('Venta de planes', { skip: !PG && 'sin PRUEBAS_PG_URL' }, async (t) => {
   await t.test('negocio real con el cobro apagado: elegir plan solo se anota y se avisa al equipo una vez', async () => {
     n = await fila('real11');
     const pub = Array.from({ length: 30 }, (_, i) => ({ dia: i + 1, imagen: `https://x.mx/${i}.jpg`, video: `https://x.mx/${i}.mp4`, texto: `T${i + 1}` }));
+    mira = { operador: false, equipo: false };
     cal = await C.guardar({ referencia: 'prospecto:real11:2027-01', negocio: 'Café Real', mes: '2027-01', publicaciones: pub });
     await q(`INSERT INTO prospeccion.meses (negocio_id, mes, estado, publicaciones, calendario, listo_en) VALUES ($1,'2027-01','listo',$2,$3,'2026-12-22T20:00:00Z')`, [n.id, JSON.stringify(pub.map((p) => ({ ...p, estado: 'lista' }))), cal.token]);
     const c = await C.leer(cal.token), avisar = async (_, l) => avisos.push(l.join(' '));
@@ -205,7 +207,7 @@ test('Venta de planes', { skip: !PG && 'sin PRUEBAS_PG_URL' }, async (t) => {
     for (const x of [m, tri, anio]) { assert.equal(x.client_reference_id, `pro_${n.id}`); assert.equal(x.success_url, `${V.urlDe(cal.token)}/listo`); }
     const antes = pedidos.length; await V.pagar(c, 'anio', { crear, ahora: new Date() }); assert.equal(pedidos[antes][1], pedidos[2][1], 'tocar dos veces es el mismo pago');
     mira = { operador: true, equipo: true };
-    assert.match(await (await app.request(`/calendario/${cal.token}/pagar/anio`)).text(), /Vista del equipo/); mira = { operador: false, equipo: false };
+    assert.match(await (await app.request(`/calendario/${cal.token}/pagar/anio`)).text(), /Vista del equipo/); assert.match(await (await app.request(`/calendario/${cal.token}`)).text(), /class="equipo"/, 'en un negocio real la sesión sí es del equipo'); mira = { operador: false, equipo: false };
     await A.cambiar('cobro_planes', false);
   });
   await t.test('pago confirmado de 1 año: hasta cuándo, qué se le dice, y dos veces el mismo aviso no repite', async () => {

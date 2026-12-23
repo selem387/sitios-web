@@ -139,7 +139,7 @@ function pinta(i){k=i;const p=D.pubs[i],z=$('#pieza');
   $('.ant').disabled=i===0;$('.sig').disabled=i===D.pubs.length-1;$('.cuerpo').scrollTop=0;$('.texto').scrollTop=0;
   if(!vistos.has(i)){vistos.add(i);if(VENDE)$('[data-i="'+i+'"]').classList.add('visto');anota({tipo:'dia',dia:p.dia})}}
 // Cliente: aprobar, pedir un cambio o que no salga. Equipo con sesión: corregir el texto o rehacerla.
-const pide=async(d)=>{const r=await fetch('/calendario/'+D.token+'/decidir',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify(d)}),j=await r.json().catch(()=>({}));if(!r.ok)throw new Error(j.error||'No se pudo. Intenta otra vez.');return j};
+const pide=async(d)=>{const r=await fetch('/calendario/'+D.token+'/decidir'+(D.equipo?'?eq=1':''),{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify(d)}),j=await r.json().catch(()=>({}));if(!r.ok)throw new Error(j.error||'No se pudo. Intenta otra vez.');return j};
 const LETRERO={aprobada:'La aprobaste. Sale en su día.',no:'Dijiste que no salga.',cambio:'Pediste un cambio. Te avisamos cuando esté.'};
 function boton(t,f,c=''){const b=document.createElement('button');b.type='button';b.className='elegir '+c;b.textContent=t;b.onclick=f;return b}
 function decide(i){const z=$('.decide');if(!z)return;const p=D.pubs[i];z.textContent='';

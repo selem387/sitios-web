@@ -42,7 +42,7 @@ test('lo que no pasa se vuelve a pedir y solo se quedan las buenas', async () =>
   let k = 0; const pedidos = [];
   const pedir = async (o) => { pedidos.push(o.contenido); k++;
     return { data: { publicaciones: [p({ tema: `tema ${k}`, escenas: [{ ...p().escenas[0], pantalla: `Gancho *${['uno', 'dos', 'tres', 'cuatro'][k - 1]}*` }, p().escenas[1]], texto: `Inicio ${['uno', 'dos', 'tres', 'cuatro'][k - 1]}. ${p().texto}` }), p({ fuente: { cita: 'inventada por la IA' } })] } }; };
-  const x = await escribir(m, { cuantas: 3, pedir, ahora: AHORA });
+  const x = await escribir(m, { cuantas: 3, pedir, ahora: AHORA, comprueba: async (ps) => ({ buenas: ps, rechazos: [] }) });
   assert.equal(x.publicaciones.length, 3);
   assert.equal(pedidos.length, 3);
   assert.match(pedidos[1], /ERRORES DE LA TANDA ANTERIOR/);
@@ -87,4 +87,36 @@ test('la lista se lee aunque el modelo la mande como texto o envuelta', async ()
   const l = [{ id: '1' }, { id: '2' }];
   for (const d of [{ fotos: l }, l, { fotos: JSON.stringify(l) }, { fotos: `Aquí va: ${JSON.stringify(l)}` }, { fotos: { fotos: l } }, { fotos: { a: l[0], b: l[1] } }, { fotos: JSON.stringify({ fotos: l }) }]) assert.deepEqual(listaDe(d, 'fotos'), l, JSON.stringify(d));
   for (const d of [null, {}, { fotos: 'nada' }, { fotos: 3 }, { fotos: null }]) assert.deepEqual(listaDe(d, 'fotos'), []);
+});
+
+test('los guiones largos se corrigen solos y "hoy" no estorba si sirve cualquier día', async () => {
+  const { sinGuion } = await import('../src/mes/guion.js');
+  assert.equal(sinGuion('Papas — crujientes'), 'Papas, crujientes'); assert.equal(sinGuion('Abrimos 13:00 – 22:00'), 'Abrimos 13:00-22:00');
+  assert.equal(sinGuion('Ven. — Te esperamos'), 'Ven. Te esperamos'); assert.equal(sinGuion('— Hola\nque tal —'), 'Hola\nque tal'); assert.ok(!/[—–]/.test(sinGuion('a—b–c')));
+});
+test('lo que caduca no pasa; "hoy" y "por la mañana" sueltos sí', () => {
+  const con = (t) => r({ texto: `${t} El pan hecho en casa se nota desde la primera mordida y va con cualquiera de nuestras hamburguesas. #BurgerSol` });
+  for (const t of ['¿Qué se te antoja hoy?', 'Un café por la mañana cae bien.', 'Cada mañana amasamos.']) assert.ok(!/fecha o temporada/.test(con(t)), t);
+  for (const t of ['Solo hoy.', 'Mañana abrimos.', 'Esta Navidad ven.', 'Hoy tenemos algo.', 'Ven este viernes.']) assert.match(con(t), /fecha o temporada/, t);
+});
+
+test('los hechos se revisan aparte: lo inventado se corrige una vez y, si sigue, no sale', async () => {
+  const { comprobar } = await import('../src/mes/guion.js');
+  const buena = p(), mala = p({ tema: 'papas', texto: `Papas con ajo de la casa. ${p().texto}`, escenas: [{ ...p().escenas[0], pantalla: 'Papas' }, p().escenas[1]] }), terca = p({ tema: 'necia', texto: `Carne de búfalo. ${p().texto}`, escenas: [{ ...p().escenas[0], pantalla: 'Búfalo' }, p().escenas[1]] });
+  const llamadas = [];
+  const pedir = async (o) => { llamadas.push(o.contenido);
+    if (llamadas.length === 1) return { data: { revision: [{ publicacion: 1, inventos: [] }, { publicacion: 2, inventos: ['con ajo de la casa'] }, { publicacion: 3, inventos: ['Carne de búfalo'] }] } };
+    if (llamadas.length === 2) return { data: { publicaciones: [p({ tema: 'papas', texto: `Unas papas al lado. ${p().texto}`, escenas: [{ ...p().escenas[0], pantalla: 'Papas' }, p().escenas[1]] }), terca] } };
+    return { data: { revision: [{ publicacion: 1, inventos: [] }, { publicacion: 2, inventos: ['Carne de búfalo'] }] } }; };
+  const x = await comprobar([buena, mala, terca], m, { pedir, ahora: AHORA });
+  assert.deepEqual(x.buenas.map((y) => y.tema), ['pan de la casa', 'papas']); assert.match(x.buenas[1].texto, /Unas papas/); assert.match(x.rechazos.join(), /necia: inventa "Carne de búfalo"/);
+  assert.match(llamadas[1], /INVENTADO: "con ajo de la casa"/);
+  const mudo = await comprobar([buena], m, { pedir: async () => ({ data: {} }), ahora: AHORA });
+  assert.equal(mudo.buenas.length, 0, 'si el revisor no contesta, no se da por buena');
+});
+test('sin horario confirmado no se habla de días ni horas, y las promesas que el negocio no hace no pasan', () => {
+  const con = (t, mm = m) => revisar(p({ texto: `${t} ${p().texto}` }), mm, { ahora: AHORA }).join(' | '), sin = { ...m, horarios: '' };
+  for (const t of ['Abrimos de 2 a 10 PM.', 'Martes a domingo.', 'De jueves a martes.', 'Hasta las 10 p. m.', 'Todos los días.']) assert.match(con(t, sin), /días ni horas/, t);
+  for (const t of ['Listo en minutos.', 'Llega rápido.', 'Sin esperas.', 'Una barra hecha a mano.', 'Pan recién horneado.', 'Reserva tu mesa.']) assert.match(con(t), /promete algo/, t);
+  assert.match(con('No es solo comida.'), /frase gastada/); assert.match(con('No es un hot dog cualquiera.'), /frase gastada/);
 });
