@@ -230,8 +230,16 @@ test('una misma frase de una reseña no sale en dos publicaciones', () => {
 test('si el servicio de siempre no oye, se oye por la pasarela; directo a Anthropic no se intenta', async () => {
   const { transcribirAudio } = await import('../src/entrevista/claude.js'), { config } = await import('../src/config.js'), antes = globalThis.fetch, era = { ...config }, log = console.error; console.error = () => {};
   Object.assign(config, { openaiApiKey: '', transcribirUrl: 'https://t.mx', anthropicApiKey: 'x', anthropicBaseUrl: 'http://pasarela' }); const van = [];
-  globalThis.fetch = async (u, o) => { van.push(u); return u === 'https://t.mx' ? new Response('{"error":"404 modelo retirado"}', { status: 502 }) : (assert.equal(JSON.parse(o.body).messages[0].content[0].input_audio.data, 'https://v.mp4'), new Response(JSON.stringify({ choices: [{ message: { content: 'hola' } }] }))); };
-  try { assert.equal((await transcribirAudio('https://v.mp4', { espera: 1 })).texto, 'hola'); assert.deepEqual(van, ['https://t.mx', 'http://pasarela/v1/chat/completions']);
-    van.length = 0; config.anthropicBaseUrl = 'https://api.anthropic.com'; assert.equal(await transcribirAudio('https://v.mp4', { espera: 1 }), null); assert.deepEqual(van, ['https://t.mx', 'https://t.mx']);
+  globalThis.fetch = async (u, o) => { van.push(u); return u === 'https://t.mx' ? new Response('{"error":"404 modelo retirado"}', { status: 502 }) : (assert.equal(JSON.parse(o.body).messages[0].content[0].input_audio.data, 'https://v.mx/n.ogg'), new Response(JSON.stringify({ choices: [{ message: { content: 'hola' } }] }))); };
+  try { assert.equal((await transcribirAudio('https://v.mx/n.ogg', { espera: 1 })).texto, 'hola'); assert.deepEqual(van, ['https://t.mx', 'http://pasarela/v1/chat/completions']);
+    van.length = 0; config.anthropicBaseUrl = 'https://api.anthropic.com'; assert.equal(await transcribirAudio('https://v.mx/n.ogg', { espera: 1 }), null); assert.deepEqual(van, ['https://t.mx', 'https://t.mx']);
   } finally { globalThis.fetch = antes; Object.assign(config, era); console.error = log; }
+});
+
+test('de un video se manda solo su audio; si no se puede separar, se manda su dirección', async () => {
+  const { transcribirAudio } = await import('../src/entrevista/claude.js'), { config } = await import('../src/config.js'), { execFileSync } = await import('node:child_process'), fs = await import('node:fs');
+  const f = `/tmp/oir-${process.pid}.mp4`; let hay = true; try { execFileSync('ffmpeg', ['-y', '-v', 'error', '-f', 'lavfi', '-i', 'sine=d=1', '-f', 'lavfi', '-i', 'color=s=64x64:d=1', '-shortest', f]); } catch { hay = false; }
+  const antes = globalThis.fetch, era = { ...config }, log = console.error; console.error = () => {}; Object.assign(config, { openaiApiKey: '', transcribirUrl: '', anthropicApiKey: 'x', anthropicBaseUrl: 'http://pasarela' }); let mando;
+  const con = async (video) => { globalThis.fetch = async (u, o) => { if (!o.body) return new Response(video); mando = JSON.parse(o.body).messages[0].content[0].input_audio.data; return new Response(JSON.stringify({ choices: [{ message: { content: 'hola' } }] })); }; return (await transcribirAudio('https://x.mx/v.mp4', { espera: 1 })).texto; };
+  try { assert.equal(await con('no es un video'), 'hola'); assert.equal(mando, 'https://x.mx/v.mp4'); if (hay) { await con(fs.readFileSync(f)); assert.match(mando, /^data:audio\/mpeg;base64,/); } } finally { globalThis.fetch = antes; Object.assign(config, era); console.error = log; fs.rmSync(f, { force: true }); }
 });
