@@ -97,7 +97,7 @@ function ficha() {
     if (b.pedido) {
       const ya = b.pedido === 'avisado';
       c = `<div class="nota"><b>${ya ? 'Su mensaje te llegó por Telegram.' : 'Mañana a las 9 te llega por Telegram.'}</b>${ya ? 'Mándalo desde ahí o desde aquí.' : 'Es este mensaje, con una sola liga: sus páginas y sus publicaciones del mes.'}</div>` + para(b) + carta('Lo que va a leer', b.texto) + props(b);
-      p = `<a class="b2" href="${info(b)}">Info del negocio</a>` + (ya || b.prueba ? waForm(b, 'enviar', 'Mandar por WhatsApp') + AVISO : '') + (ya ? '<button class="b2" type="button" data-hace="ya-lo-mande">Ya lo mandé</button>' : '') + (b.leer && b.mes?.liga ? '<button class="b2" type="button" data-hace="leido">Ya leí sus publicaciones</button>' : '') + (ya ? '' : '<button class="enlace" type="button" data-hace="no-pedir">No mandarlo mañana</button>');
+      p = `<a class="b2" href="${info(b)}">Info del negocio</a>` + (ya || b.prueba ? waForm(b, 'enviar', 'Mandar por WhatsApp') + AVISO : '') + (ya ? '<button class="b2" type="button" data-hace="ya-lo-mande">Ya lo mandé</button>' : '') + (ya ? '' : '<button class="enlace" type="button" data-hace="no-pedir">No mandarlo mañana</button>');
     } else p = `<a class="b2" href="${info(b)}">Info del negocio</a>` + (k?.estado === 'comentado' || b.fila ? '' : waForm(b, 'enviar', 'Enviar Propuestas') + AVISO) + '<button class="enlace" type="button" data-hace="quitar-aprobacion">Regresar a Por revisar</button>';
   }
   if (b.e === 'enviados' && b.sinWa) { c = `<div class="nota"><b>${esc(b.s)}.</b>Para darle seguimiento, copia este mensaje y mándaselo por sus redes.${b.redes.length ? `<div class="par">${b.redes.map(([t, l]) => `<a class="b2" href="${esc(l)}" target="_blank" rel="noopener">Abrir su ${t}</a>`).join('')}</div>` : ''}</div>` + carta('Seguimiento', b.texto); p = '<button class="b1" type="button" data-copia>Copiar mensaje</button><button class="b2" type="button" data-hace="contesto">Ya me contestó</button>'; }
@@ -110,7 +110,7 @@ function ficha() {
   // Sus publicaciones del mes: cómo van y, si toca, el mensaje que sigue. Va arriba porque es lo que hay que hacer.
   if (b.mes && !(b.pedido && b.e === 'listos' && !b.mes.liga)) {
     const q = b.mes.puede;
-    c = `<div class="nota"><b>${esc(b.mes.titulo)}.</b>${esc(b.mes.estado)}.${b.mes.liga ? `<div class="par"><a class="b2" href="${esc(b.mes.liga)}" target="_blank" rel="noopener">Ver su calendario</a></div>` : ''}</div>`
+    c = `<div class="nota"><b>${esc(b.mes.titulo)}.</b>${esc(b.mes.estado)}.${b.mes.liga ? `<div class="par"><a class="b2" href="${esc(b.mes.liga)}" target="_blank" rel="noopener">${b.mes.revisar ? 'Revisar sus publicaciones' : 'Ver su calendario'}</a></div>` : ''}</div>`
       + (q ? para(b) + carta(q === 'planes' ? 'Mensaje con los planes' : 'Mensaje con sus publicaciones', b.mes.texto) : '') + (q ? c.replace(para(b), '') : c);
     if (q) p = waForm(b, q, MANDA[q]) + AVISO + p.replace(AVISO, '').replaceAll('class="b1"', 'class="b2"');
   }

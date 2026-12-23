@@ -165,6 +165,8 @@ export async function webhookPublicador(crudo, firma, { avisar, enviar, encendid
   if (b.evento !== 'conexion.conectada') return { status: 200, cuerpo: { ignorado: b.evento } };
   const cuentas = Array.isArray(b.datos.conexiones) ? b.datos.conexiones : [];
   await q(`UPDATE prospeccion.negocios SET redes_conectadas=$2, redes_conectadas_en=now() WHERE id=$1`, [n.id, JSON.stringify(cuentas.map((c) => ({ red: c.red, nombre: c.nombre, usuario: c.usuario, estado: c.estado })))]);
+  // Si ya aprobó alguna, la primera sale en cuanto se conecta (mes/publicar.js, interruptor 'publicar_mes').
+  if (q === pdb.q && cuentas.some((c) => c.estado === 'activa')) import('../mes/publicar.js').then((P) => P.publicarPrimera(n)).catch((e) => console.error('[bienvenida] primera', n.folio, e.message));
   const texto = textoConectadas(cuentas, b.datos.nuevas);
   let mandado = false;
   if (encendida && enviar) { try { await enviar(n, texto); mandado = true; } catch (err) { console.error('[bienvenida] conectadas', n.folio, err.message); } }

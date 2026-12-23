@@ -1,17 +1,17 @@
 // Publicar en sus redes lo que el cliente aprobó (22-dic-2026): una publicación por día, a las 11 de la mañana de Mérida.
 // Sale la de hoy si está aprobada; si no, la más vieja aprobada que se quedó atrás (pagó o aprobó a media mes). Nunca una de
-// un día que no ha llegado ni una sin aprobar. Interruptor 'publicar_mes' (automaticos.js), APAGADO hasta que Sebastián diga.
+// un día que no ha llegado ni una sin aprobar. La primera de cada cliente sale en cuanto se conecta (publicarPrimera). Interruptor 'publicar_mes' (automaticos.js), APAGADO hasta que Sebastián diga.
 import * as pdb from '../prospectos/db.js';
 import * as edb from '../entrevista/db.js';
 import { config } from '../config.js';
 import { encendido } from '../prospectos/automaticos.js';
 import { migrar as migrarCalendario, conCambios } from '../calendario/index.js';
 import { migrarVenta } from './venta.js';
+import { fechaDe, fechaLocal, HORA_PUBLICA, sumarDias } from './fechas.js';
 
-export const HORA_PUBLICA = 11;
+export { fechaLocal, HORA_PUBLICA };
 const MERIDA_MS = 6 * 3600e3;
 const local = (d) => new Date(new Date(d).getTime() - MERIDA_MS);
-export const fechaLocal = (d) => local(d).toISOString().slice(0, 10);
 
 async function servicio(ruta, cuerpo) {
   const clave = process.env.PUBLICADOR_SERVICIO_CLAVE || '';
@@ -22,10 +22,10 @@ async function servicio(ruta, cuerpo) {
   return j;
 }
 
-/** La que toca hoy entre todos sus calendarios. cals: [{ token, mes, publicaciones, decisiones }] → { cal, p } | null */
+/** La que toca hoy entre todos sus calendarios. cals: [{ token, mes, flotante, inicio, publicaciones, decisiones }] → { cal, p } | null */
 export function laDeHoy(cals, ahora = new Date(), { cualquiera = false } = {}) {
   const hoy = fechaLocal(ahora);
-  const todas = cals.flatMap((cal) => conCambios(cal).map((p) => ({ cal, p, fecha: `${cal.mes}-${String(p.dia).padStart(2, '0')}` }))).sort((a, b) => a.fecha.localeCompare(b.fecha));
+  const todas = cals.flatMap((cal) => conCambios(cal).map((p) => ({ cal, p, fecha: fechaDe(cal, p.dia) }))).filter((x) => x.fecha).sort((a, b) => a.fecha.localeCompare(b.fecha));
   if (!cualquiera && todas.some((x) => x.p.publicada && fechaLocal(x.p.publicada) === hoy)) return null; // una por día
   const puede = todas.filter((x) => x.p.decision === 'aprobada' && !x.p.publicada && (cualquiera || x.fecha <= hoy));
   return puede.find((x) => x.fecha === hoy) || puede[0] || null;
@@ -34,7 +34,7 @@ export function laDeHoy(cals, ahora = new Date(), { cualquiera = false } = {}) {
 /** Publica la que toca de un negocio. → { folio, dia, mes } | { nada } | { error } */
 export async function publicarUna(n, { ahora = new Date(), pedir = servicio, prueba = false, avisar = null } = {}) {
   await migrarCalendario();
-  const cals = (await edb.q(`SELECT token, mes, publicaciones, decisiones FROM calendarios WHERE referencia LIKE $1`, [`prospecto:${n.folio}:%`])).rows;
+  const cals = (await edb.q(`SELECT token, mes, flotante, inicio, publicaciones, decisiones FROM calendarios WHERE referencia LIKE $1`, [`prospecto:${n.folio}:%`])).rows;
   const x = laDeHoy(cals, ahora, { cualquiera: prueba });
   if (!x) return { nada: true };
   const poner = (cambios) => edb.q(`UPDATE calendarios SET decisiones = jsonb_set(decisiones, ARRAY[$2], (decisiones->$2) || $3::jsonb) WHERE token=$1`, [x.cal.token, String(x.p.dia), JSON.stringify(cambios)]);
@@ -60,13 +60,26 @@ export async function publicarUna(n, { ahora = new Date(), pedir = servicio, pru
   }
 }
 
+const SQL_PUEDE = `pago_estado='pagado' AND NOT prueba AND NOT baja AND pausada IS NULL AND publicador_cliente_id IS NOT NULL AND redes_conectadas_en IS NOT NULL AND (plan_hasta IS NULL OR plan_hasta > $1)`;
+const migrarTodo = async () => { await migrarVenta(); await (await import('../prospectos/bienvenida.js')).migrarBienvenida(); await (await import('../prospectos/suscripcion_prospecto.js')).migrarSuscripcion(); };
+/**
+ * La primera no espera a las 11 (Sebastián, 23-dic-2026: "aprovecha desde hoy tu primera publicación"): sale en cuanto el cliente
+ * tiene las dos cosas, sus redes conectadas y al menos una aprobada, en el orden en que las haga. De ahí en adelante, una por día.
+ */
+export async function publicarPrimera(n, { ahora = new Date(), prendido = encendido, ...deps } = {}) {
+  if (!(await prendido('publicar_mes'))) return { apagado: true };
+  await migrarTodo(); await migrarCalendario();
+  const f = (await pdb.q(`SELECT * FROM prospeccion.negocios WHERE id=$2 AND ${SQL_PUEDE}`, [ahora, n.id])).rows[0];
+  if (!f) return { nada: true };
+  const ya = (await edb.q(`SELECT 1 FROM calendarios c, jsonb_each(c.decisiones) d WHERE c.referencia LIKE $1 AND d.value->>'publicada_en' IS NOT NULL LIMIT 1`, [`prospecto:${f.folio}:%`])).rows.length;
+  return ya ? { nada: true } : publicarUna(f, { ahora, ...deps });
+}
+
 export async function pasadaPublicar({ ahora = new Date(), prendido = encendido, ...deps } = {}) {
   const h = local(ahora).getUTCHours();
   if (h < HORA_PUBLICA || h >= HORA_PUBLICA + 8 || !(await prendido('publicar_mes'))) return [];
-  await migrarVenta();
-  await (await import('../prospectos/bienvenida.js')).migrarBienvenida();
-  await (await import('../prospectos/suscripcion_prospecto.js')).migrarSuscripcion();
-  const ns = (await pdb.q(`SELECT * FROM prospeccion.negocios WHERE pago_estado='pagado' AND NOT prueba AND NOT baja AND pausada IS NULL AND publicador_cliente_id IS NOT NULL AND redes_conectadas_en IS NOT NULL AND (plan_hasta IS NULL OR plan_hasta > $1)`, [ahora])).rows;
+  await migrarTodo();
+  const ns = (await pdb.q(`SELECT * FROM prospeccion.negocios WHERE ${SQL_PUEDE}`, [ahora])).rows;
   const out = [];
   for (const n of ns) { const r = await publicarUna(n, { ahora, ...deps }); if (!r.nada) out.push(r); }
   return out;
@@ -74,13 +87,28 @@ export async function pasadaPublicar({ ahora = new Date(), prendido = encendido,
 
 /** Clientes al corriente: del día 20 en adelante se encarga su mes siguiente. */
 export async function encargarSiguientes({ ahora = new Date(), encargar = null, mesSiguiente = null } = {}) {
-  if (local(ahora).getUTCDate() < 20) return [];
   await migrarVenta();
   const G = await import('./generar.js'); encargar ||= G.encargar; mesSiguiente ||= G.mesSiguiente;
   await (await import('../prospectos/suscripcion_prospecto.js')).migrarSuscripcion();
+  const flotantes = await siguientesFlotantes({ ahora, encargar });
+  if (local(ahora).getUTCDate() < 20) return flotantes;
   const mes = mesSiguiente(ahora);
   const ns = (await pdb.q(`SELECT n.id, n.folio FROM prospeccion.negocios n WHERE n.pago_estado='pagado' AND NOT n.prueba AND NOT n.baja AND n.pausada IS NULL AND (n.plan_hasta IS NULL OR n.plan_hasta > $1)
-    AND EXISTS (SELECT 1 FROM prospeccion.meses m WHERE m.negocio_id=n.id AND m.pagado_en IS NOT NULL) AND NOT EXISTS (SELECT 1 FROM prospeccion.meses m WHERE m.negocio_id=n.id AND m.mes=$2)`, [new Date(`${mes}-01T06:00:00Z`), mes])).rows;
+    AND EXISTS (SELECT 1 FROM prospeccion.meses m WHERE m.negocio_id=n.id AND m.pagado_en IS NOT NULL) AND NOT EXISTS (SELECT 1 FROM prospeccion.meses m WHERE m.negocio_id=n.id AND (m.mes=$2 OR m.flotante))`, [new Date(`${mes}-01T06:00:00Z`), mes])).rows;
   for (const n of ns) { await encargar(n.id, { mes }); console.log(`[mes] ${n.folio} encargado para ${mes} (cliente)`); }
-  return ns.map((n) => n.folio);
+  return [...flotantes, ...ns.map((n) => n.folio)];
+}
+/** Los que cuentan desde el día que aceptaron: diez días antes de que se acaben sus 30 se encargan las 30 que siguen.
+ * Empiezan el día 31, o el día de su primer cobro si contrató después de elegir su página: así el segundo mes empieza cuando se paga y
+ * los días que se le habían pasado salen antes, en el hueco. */
+async function siguientesFlotantes({ ahora, encargar }) {
+  const hoy = fechaLocal(ahora), out = [];
+  const ns = (await pdb.q(`SELECT * FROM (SELECT n.*, m.mes, to_char(greatest(m.inicio::date, (m.pagado_en AT TIME ZONE 'America/Merida')::date) + 30, 'YYYY-MM-DD') AS sigue FROM prospeccion.negocios n JOIN LATERAL (SELECT x.* FROM prospeccion.meses x WHERE x.negocio_id=n.id ORDER BY x.mes DESC LIMIT 1) m ON true
+    WHERE n.pago_estado='pagado' AND NOT n.prueba AND NOT n.baja AND n.pausada IS NULL AND m.flotante AND m.inicio IS NOT NULL) x
+    WHERE x.sigue <= $1 AND (x.plan_hasta IS NULL OR x.plan_hasta > (x.sigue::date::timestamp AT TIME ZONE 'America/Merida'))`, [sumarDias(hoy, 10)])).rows;
+  for (const n of ns) {
+    const [a, k] = n.mes.split('-').map(Number), mes = new Date(Date.UTC(a, k, 1)).toISOString().slice(0, 7), inicio = n.sigue;
+    await encargar(n.id, { mes, flotante: true, inicio }); console.log(`[mes] ${n.folio} encargadas las que siguen, desde ${inicio} (cliente)`); out.push(n.folio);
+  }
+  return out;
 }

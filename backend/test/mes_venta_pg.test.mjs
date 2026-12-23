@@ -22,7 +22,7 @@ test('Venta de planes', { skip: !PG && 'sin PRUEBAS_PG_URL' }, async (t) => {
   await (await import('../src/panel/sitios.js')).migrarPanel();
   await (await import('../src/prospectos/operadora.js')).migrarOperadora();
   await (await import('../src/prospectos/redes_enriquecer.js')).migrar();
-  const N = await import('../src/prospectos/negocios.js'), V = await import('../src/mes/venta.js'), C = await import('../src/calendario/index.js'), P = await import('../src/mes/prueba.js'), Pub = await import('../src/mes/publicar.js');
+  const N = await import('../src/prospectos/negocios.js'), V = await import('../src/mes/venta.js'), C = await import('../src/calendario/index.js'), P = await import('../src/mes/prueba.js'), F = await import('../src/mes/fechas.js'), Pub = await import('../src/mes/publicar.js');
   const pdb = await import('../src/prospectos/db.js'), W = await import('../src/prospectos/whatsapp.js'), S = await import('../src/prospectos/vendedora.js'), A = await import('../src/prospectos/automaticos.js');
   await N.migrarNegocios();
   const original = globalThis.fetch, salio = [];
@@ -103,22 +103,33 @@ test('Venta de planes', { skip: !PG && 'sin PRUEBAS_PG_URL' }, async (t) => {
         const el = t1.match(/action="(\/r\/[a-z0-9]+\/elegir\/\d+)"/)[1], v = await sitio(el.replace('/r/', '/p/').replace('/elegir', '')); assert.match(await v.text(), /"elegir":\{"url":"\/r\//);
         assert.match(await (await sitio(el.replace('/r/', '/p/').replace('/elegir', '') + '/editar')).text(), /<form method="post" action="\/r\/[a-z0-9]+\/elegir\/\d+"[^>]*><button type="submit" class="b-quiero">Me gusta así, la quiero/);
         assert.equal((await sitio(`/r/${f}/dominio`)).headers.get('location'), `/p/${f}`, 'el dominio espera a la página');
-        assert.equal((await sitio(el, {})).headers.get('location'), `/r/${f}/dominio`);
+        assert.equal((await C.leer(tk)).inicio, null, 'sin fechas hasta que elige');
+        assert.equal((await sitio(el, {})).headers.get('location'), V.urlDe(tk), 'al elegir su página ve sus publicaciones');
+        assert.equal((await C.leer(tk)).inicio, F.fechaLocal(new Date()), 'el día 1 es hoy');
       }
       if (i === 6) {
-        assert.match(await (await sitio(`/p/${f}`)).text(), /Ya elegiste tu página/, 'al volver a abrir su liga sigue donde iba');
-        assert.equal((await sitio(`/r/${f}/tuyo`)).headers.get('location'), `/r/${f}/dominio`);
+        const y = await (await sitio(`/p/${f}`)).text(); assert.match(y, /Ya elegiste tu página/, 'al volver a abrir su liga sigue donde iba'); assert.match(y, new RegExp(`calendario/${tk}"`)); assert.ok(!/Elegir mi plan/.test(y));
+        const h6 = await (await app.request(`/calendario/${tk}`)).text();
+        assert.match(h6, /aria-current="step">Tus publicaciones/); assert.match(h6, /¡Felicidades! Ya elegiste tu página/); assert.match(h6, /Aprovecha desde hoy tu primera publicación: conecta tu Instagram y tu Facebook hoy mismo\./);
+        assert.match(h6, new RegExp(`class="cta" href="https://[^"]+/r/${f}/dominio">Elegir mi dominio`)); assert.ok(!/id="planes"|\$600/.test(h6), 'los planes van después del dominio');
+        await post(`/calendario/${tk}/evento`, { tipo: 'abierto' });
+      }
+      if (i === 7) {
+        const d7 = await (await sitio(`/r/${f}/dominio`)).text(); assert.match(d7, /aria-current="step">Tu dominio/); assert.match(d7, /Ver mis publicaciones/);
         await q(`UPDATE prospeccion.negocios SET recorrido = recorrido || $2::jsonb WHERE folio=$1`, [f, JSON.stringify({ dominios: { en: new Date().toISOString(), opciones: ['marequeburger.com', 'marequeburger.mx'] }, vistos: { 'marequeburger.com': Date.now(), 'marequeburger.mx': Date.now() } })]);
         const l = await (await sitio(`/r/${f}/dominios`)).text(); assert.match(l, /marequeburger\.com.*marequeburger\.mx/s);
         const mal = await sitio(`/r/${f}/dominio`, { dominio: 'no es dominio' }); assert.equal(mal.status, 409); assert.match(await mal.text(), /no es válido/);
-        assert.equal((await sitio(`/r/${f}/dominio`, { dominio: 'marequeburger.com' })).headers.get('location'), `/r/${f}/tuyo`);
+        assert.equal((await sitio(`/r/${f}/dominio`, { dominio: 'marequeburger.com' })).headers.get('location'), `${V.urlDe(tk)}/plan`);
         assert.equal((await fila(f)).dominio_elegido, 'marequeburger.com');
-        const y = await (await sitio(`/p/${f}`)).text(); assert.match(y, /Ya tienes tu página y tu dominio/); assert.match(y, /el mes de publicaciones que hemos preparado para ti/); assert.match(y, new RegExp(`calendario/${tk}"`));
+        const y = await (await sitio(`/p/${f}`)).text(); assert.match(y, /Ya tienes tu página y tu dominio/); assert.match(y, /Las publicaciones del primer mes van de regalo/); assert.match(y, new RegExp(`calendario/${tk}/plan"`));
         assert.match(await (await sitio(`/p/${f}?elegir=1`)).text(), /Me gusta esta/);
       }
-      if (i === 7) assert.match(await (await app.request(`/calendario/${tk}`)).text(), /aria-current="step">Tus publicaciones/);
-      if (i === 7) await post(`/calendario/${tk}/evento`, { tipo: 'abierto' });
-      if (i === 8) { const e = await (await post(`/calendario/${tk}/evento`, { tipo: 'plan', plan: 'anio' })).json(); await app.request(e.pago); assert.match(paso(await pagina()), />8<\/span>/, 'elegir sin pagar no lo da por hecho'); await post(`/calendario/${tk}/pago-prueba/anio`); assert.match((await sitio(`/p/${f}`)).headers.get('location'), new RegExp(`calendario/${tk}/listo`)); }
+      if (i === 8) {
+        const p8 = await (await app.request(`/calendario/${tk}/plan`)).text(); assert.match(p8, /aria-current="step">Tu plan/); assert.match(p8, /<h1>Elige tu plan<\/h1><p>Las publicaciones del primer mes van de regalo\.<\/p>/); assert.match(p8, /marequeburger\.com/);
+        for (const s of ['$600', '$1,440', '$3,600', 'Hoy no pagas nada. Tu primer cobro es el']) assert.ok(p8.includes(s), s);
+        assert.match(await (await app.request(`/calendario/${tk}`)).text(), new RegExp(`href="/calendario/${tk}/plan">Elegir mi plan`));
+        assert.match(await (await app.request(`/calendario/${tk}/pago-prueba/anio`)).text(), new RegExp(`href="/calendario/${tk}/plan">Regresar`));
+      const e = await (await post(`/calendario/${tk}/evento`, { tipo: 'plan', plan: 'anio' })).json(); await app.request(e.pago); assert.match(paso(await pagina()), />8<\/span>/, 'elegir sin pagar no lo da por hecho'); await post(`/calendario/${tk}/pago-prueba/anio`); assert.match((await sitio(`/p/${f}`)).headers.get('location'), new RegExp(`calendario/${tk}/listo`)); }
       if (i === 10) { assert.match(await (await app.request(`/calendario/${tk}`)).text(), /Volver a los pasos de la prueba/); await post(`/calendario/${tk}/decidir`, { dia: 3, que: 'aprobar' }); }
       assert.equal(await estado(), '1'.repeat(i).padEnd(11, '0'), `al hacer el ${i} la página avanza`);
     }
@@ -181,7 +192,7 @@ test('Venta de planes', { skip: !PG && 'sin PRUEBAS_PG_URL' }, async (t) => {
     assert.equal(n.pago_estado, 'pagado'); assert.equal(n.plan_clave, 'trimestre'); assert.equal(n.publicar_estado, 'prueba', 'no compra dominio ni publica');
     assert.ok(new Date(n.plan_hasta) > new Date(Date.now() + 115 * 864e5), `mes de regalo + 3 meses: ${n.plan_hasta}`);
     const h = await (await app.request(`/calendario/${token}/listo`)).text();
-    assert.match(h, /hasta el 30 de abril de 2027/, 'el último día, no el siguiente');
+    { const d = V.planHasta(V.planDe('trimestre'), new Date(n.plan_hasta) && new Date()); assert.ok(Math.abs(d - new Date(n.plan_hasta)) < 6e4, '30 días de regalo desde que paga y 3 meses'); assert.ok(h.includes(`hasta el ${new Date(d - 864e5).toLocaleDateString('es-MX', { timeZone: 'America/Merida', day: 'numeric', month: 'long', year: 'numeric' })}`), 'el último día, no el siguiente'); }
     assert.match(h, /Tu plan quedó activo/); assert.match(h, /Conecta tu Facebook y tu Instagram/); assert.match(h, /0 de 30 aprobadas/);
     assert.equal((await items()).find((i) => i.f === folio).e, 'clientes');
   });
@@ -235,6 +246,19 @@ test('Venta de planes', { skip: !PG && 'sin PRUEBAS_PG_URL' }, async (t) => {
     cal = await C.guardar({ referencia: 'prospecto:real11:2027-01', negocio: 'Café Real', mes: '2027-01', publicaciones: pub });
     await q(`INSERT INTO prospeccion.meses (negocio_id, mes, estado, publicaciones, calendario, listo_en) VALUES ($1,'2027-01','listo',$2,$3,'2026-12-22T20:00:00Z')`, [n.id, JSON.stringify(pub.map((p) => ({ ...p, estado: 'lista' }))), cal.token]);
     const c = await C.leer(cal.token), avisar = async (_, l) => avisos.push(l.join(' '));
+    // Mientras la operadora no las revise, el negocio no las ve ni cuenta nada.
+    assert.match(await (await app.request(`/calendario/${cal.token}`)).text(), /Estamos terminando/); await V.alEvento(c, { tipo: 'plan', plan: 'anio' }, { avisar }); assert.equal(avisos.length, 0); assert.equal((await mes('real11')).plan, null);
+    assert.equal((await app.request('/negocios/real11/publicaciones')).headers.get('location'), `${V.urlDe(cal.token)}?eq=1`);
+    mira = { operador: true, equipo: true };
+    const op = (b) => post(`/calendario/${cal.token}/decidir?eq=1`, b), rv = await (await app.request(`/calendario/${cal.token}?eq=1`)).text();
+    assert.match(rv, /El negocio todavía no las ve/); assert.match(rv, /id="revisadas"/); assert.match(rv, /"revisa":true/);
+    assert.equal((await op({ que: 'revisadas' })).status, 409, 'faltan las 30');
+    for (const p of pub) assert.equal((await op({ dia: p.dia, que: 'bien' })).status, 200);
+    assert.equal((await op({ dia: 4, que: 'texto', texto: 'Texto corregido' })).status, 200);
+    const falta = await op({ que: 'revisadas' }); assert.equal(falta.status, 409, 'la que cambió se vuelve a ver'); assert.match((await falta.json()).error, /día 4/);
+    await op({ dia: 4, que: 'bien' }); assert.equal((await op({ que: 'revisadas' })).status, 200);
+    mira = { operador: false, equipo: false };
+    assert.ok((await mes('real11')).revisado_en); assert.match(await (await app.request(`/calendario/${cal.token}`)).text(), /Tu enero ya está listo/);
     assert.deepEqual(await V.alEvento(c, { tipo: 'plan', plan: 'anio' }, { avisar }), {});
     await V.alEvento(c, { tipo: 'plan', plan: 'anio' }, { avisar });
     assert.equal(avisos.length, 1); assert.match(avisos[0], /1 año.*\$3,600/);
@@ -284,8 +308,9 @@ test('Venta de planes', { skip: !PG && 'sin PRUEBAS_PG_URL' }, async (t) => {
     // Completo pero sin que nadie lo haya leído: tampoco sale.
     await q(`UPDATE prospeccion.meses SET estado='listo', publicaciones=(SELECT jsonb_agg('{"estado":"lista"}'::jsonb) FROM generate_series(1,30)), calendario='calnueve11' WHERE negocio_id=$1`, [n.id]);
     const d2 = new Date('2026-12-24T15:05:00Z'); await Rec.avisar9({ ahora: d2, avisar, escritos });
-    assert.match(dichos[1][1][0], /falta que alguien lea sus publicaciones/);
-    await post(`/negocios/${f}/leido`);
+    assert.match(dichos[1][1][0], /falta que revises sus publicaciones/);
+    assert.equal((await post(`/negocios/${f}/leido`)).ok, false, 'leerlas ya no basta: se revisan en su calendario');
+    await q('UPDATE prospeccion.meses SET revisado_en=now() WHERE negocio_id=$1', [n.id]);
     const d3 = new Date('2026-12-25T15:05:00Z'); await Rec.avisar9({ ahora: d3, avisar, escritos }); await Rec.avisar9({ ahora: d3, avisar, escritos });
     assert.equal(dichos.length, 3, 'listo, una sola vez'); assert.match(dichos[2][1][0], /\+52 999 444 0909/);
     assert.equal((dichos[2][1][1].match(/timewins\.site\/p\/gen111\/[a-z0-9]+/g) || []).length, 1); assert.ok(!/calendario/.test(dichos[2][1][1]));

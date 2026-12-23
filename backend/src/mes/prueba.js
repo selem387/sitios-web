@@ -10,6 +10,7 @@ import * as edb from '../entrevista/db.js';
 import { DIR_PROPUESTAS } from '../generador/propuestas_html.js';
 import { claves } from '../prospectos/asignacion.js';
 import { migrarVenta, mesDe, urlDe } from './venta.js';
+import { fechaLocal } from './fechas.js';
 import { AVISO_9, anotar, enRecorrido, migrarRecorrido, pedir } from '../prospectos/recorrido.js';
 import * as C from '../calendario/index.js';
 
@@ -79,10 +80,12 @@ export async function ponerMes(n) {
   const suyo = m ? (m.calendario ? await C.leer(m.calendario) : await C.porReferencia(`prospecto:${ORIGEN}:${m.mes}`)) : null;
   const cal = suyo?.publicaciones?.filter((p) => p.imagen).length >= 20 ? suyo : null, e = cal || await C.ejemplo(), abs = (u) => (u && u.startsWith('/') ? `${urlDe('').replace(/\/calendario\/$/, '')}${u}` : u);
   const { mesSiguiente } = await import('./generar.js'), mes = cal ? cal.mes : mesSiguiente();
-  const publicaciones = e.publicaciones.map((p) => ({ dia: p.dia, imagen: abs(p.imagen), video: abs(p.video), texto: p.texto, redes: p.redes }));
-  const { token } = await C.guardar({ referencia: `prospecto:${n.folio}:${mes}`, negocio: n.nombre, mes, color: e.color, logo: e.logo, publicaciones });
-  await pdb.q(`INSERT INTO prospeccion.meses (negocio_id, mes, estado, publicaciones, calendario, listo_en) VALUES ($1,$2,'listo',$3,$4,now())
-    ON CONFLICT (negocio_id, mes) DO UPDATE SET estado='listo', publicaciones=EXCLUDED.publicaciones, calendario=EXCLUDED.calendario, listo_en=now()`, [n.id, mes, JSON.stringify(publicaciones.map((p, i) => ({ ...p, n: i + 1, estado: 'lista' }))), token]);
+  // Con fechas desde el día en que elige su página, como los de verdad (fechas.js).
+  const eligio = n.recorrido?.eligio_en, inicio = eligio ? fechaLocal(eligio) : null;
+  const publicaciones = e.publicaciones.filter((p) => p.dia <= 30).map((p) => ({ dia: p.dia, imagen: abs(p.imagen), video: abs(p.video), texto: p.texto, redes: p.redes }));
+  const { token } = await C.guardar({ referencia: `prospecto:${n.folio}:${mes}`, negocio: n.nombre, mes, color: e.color, logo: e.logo, publicaciones, flotante: true, inicio });
+  await pdb.q(`INSERT INTO prospeccion.meses (negocio_id, mes, estado, publicaciones, calendario, listo_en, flotante, inicio) VALUES ($1,$2,'listo',$3,$4,now(),true,$5)
+    ON CONFLICT (negocio_id, mes) DO UPDATE SET estado='listo', publicaciones=EXCLUDED.publicaciones, calendario=EXCLUDED.calendario, listo_en=now(), flotante=true, inicio=EXCLUDED.inicio`, [n.id, mes, JSON.stringify(publicaciones.map((p, i) => ({ ...p, n: i + 1, estado: 'lista' }))), token, inicio]);
   return token;
 }
 
@@ -107,9 +110,9 @@ export function pasosPrueba(n, { m = null, decisiones = [], enviada = false, tel
     { titulo: 'Recibe el mensaje de las 9 y mándalo', quien: OPERADOR, hecho: pedido && enviada, telegram, texto: 'Con un negocio real te llega mañana a las 9 por Telegram. Aquí ya lo tienes, no hay que esperar:', luego: `Con el botón se abre WhatsApp con el mensaje escrito para el ${cel}. Mándalo y regresa aquí.`,
       hacer: [{ accion: `/negocios/${f}/enviar`, boton: 'Mandar por WhatsApp', nueva: true }], hechoTexto: 'Si no lo mandaste, ábrelo otra vez.', despues: [wa && abre(wa, 'Abrir otra vez el mensaje')] },
     { titulo: 'Abre la liga y elige una página', quien: NEGOCIO, hecho: pagado || Boolean(r.eligio_en), texto: 'Ábrela desde el mensaje que te llegó o con este botón. De aquí en adelante todo pasa en la página, un paso tras otro.', hacer: [abre(liga, 'Abrir la liga del negocio')], despues: [!pagado && abre(`${sitio}/p/${f}?elegir=1`, 'Elegir otra')] },
-    { titulo: 'Elige su dominio', quien: NEGOCIO, hecho: pagado || Boolean(r.dominio_en), texto: 'La página te ofrece dominios libres de verdad. En la prueba no se compra ninguno.', hacer: [abre(`${sitio}/r/${f}/dominio`, 'Elegir el dominio')], hechoTexto: n?.dominio_elegido ? `Elegiste ${n.dominio_elegido}. No se compró.` : '', despues: [!pagado && abre(`${sitio}/r/${f}/tuyo`, 'Ver la felicitación')] },
-    { titulo: 'Mira las publicaciones del mes', quien: NEGOCIO, hecho: pagado || Boolean(m?.abierto_en), texto: 'Toca varios días para ver sus videos, fotos y textos. Al cerrar te aparecen los planes.', hacer: [abre(cal, 'Ver las publicaciones')], despues: [abre(cal, 'Verlas otra vez')] },
-    { titulo: 'Elige un plan y págalo', quien: NEGOCIO, hecho: pagado, texto: 'El pago es de mentira: no pide tarjeta ni cobra.', hacer: [abre(`${cal}#planes`, 'Elegir un plan')], despues: [abre(`${cal}/listo`, 'Ver qué recibe al pagar')] },
+    { titulo: 'Mira sus 30 publicaciones', quien: NEGOCIO, hecho: pagado || Boolean(r.eligio_en && m?.abierto_en), texto: 'Salen en cuanto elige su página, con fechas desde hoy. Toca varios días para ver sus videos, fotos y textos.', hacer: [abre(cal, 'Ver las publicaciones')], despues: [abre(cal, 'Verlas otra vez')] },
+    { titulo: 'Elige su dominio', quien: NEGOCIO, hecho: pagado || Boolean(r.dominio_en), texto: 'La página te ofrece dominios libres de verdad. En la prueba no se compra ninguno.', hacer: [abre(`${sitio}/r/${f}/dominio`, 'Elegir el dominio')], hechoTexto: n?.dominio_elegido ? `Elegiste ${n.dominio_elegido}. No se compró.` : '', despues: [!pagado && abre(`${sitio}/r/${f}/dominio`, 'Cambiar de dominio')] },
+    { titulo: 'Elige un plan y págalo', quien: NEGOCIO, hecho: pagado, texto: 'Las publicaciones del primer mes van de regalo. El pago es de mentira: no pide tarjeta ni cobra.', hacer: [abre(`${cal}/plan`, 'Elegir un plan')], despues: [abre(`${cal}/listo`, 'Ver qué recibe al pagar')] },
     { titulo: 'Conecta su Facebook y su Instagram', quien: NEGOCIO, hecho: Boolean(n?.redes_conectadas_en), texto: 'También es de mentira: se conectan dos cuentas inventadas con un toque.', hacer: [abre(`${cal}/redes`, 'Conectar las redes de prueba')], despues: [abre(`${cal}/listo`, 'Ver las redes conectadas')] },
     { titulo: 'Aprueba publicaciones', quien: NEGOCIO, hecho: aprobo, texto: 'Toca un día del calendario y apruébalo, pide un cambio o di que no salga.', hacer: [abre(cal, 'Aprobar publicaciones')], despues: [abre(cal, 'Aprobar más')] },
     { titulo: 'Mira salir la primera', quien: NEGOCIO, hecho: salio, texto: 'Hace como que hoy tocó publicar. No sale nada en redes.', hacer: [{ accion: `${cal}/simular`, boton: 'Simular la publicación de hoy', nueva: true }], despues: [abre(`${cal}/listo`, 'Ver cuántas salieron')] },
@@ -157,7 +160,7 @@ async function leerPrueba(cuenta) {
   // "Empezar otra vez" vuelve de verdad al paso 1: pide el número de nuevo, con el de antes ya escrito (si no era inventado).
   if (!n || n.recorrido?.pide_numero) return { n: null, pasos: pasosPrueba(null), antes: /0{6}/.test(n?.celular || '') ? '' : n?.celular || '' };
   let m = await mesDe(n);
-  if (n.propuestas_aprobadas_en && !m?.calendario) { await ponerMes(n); m = await mesDe(n); }
+  if (n.propuestas_aprobadas_en && (!m?.calendario || !m.flotante)) { await ponerMes(n); m = await mesDe(n); }
   const A = await import('../prospectos/arranque.js'), { telegramDe } = await import('../prospectos/recorrido.js'), { DOMINIOS } = await import('../prospectos/correos.js');
   const e = (await pdb.q(`SELECT detalle FROM prospeccion.envios WHERE negocio_id=$1 AND canal='whatsapp' AND paso=0`, [n.id])).rows[0], sitio = `https://${DOMINIOS()[0]}`, cel = A.celular(n);
   return { n, pasos: pasosPrueba(n, { m, decisiones: m?.calendario ? Object.values((await C.leer(m.calendario))?.decisiones || {}) : [], enviada: Boolean(e), telegram: await telegramDe(n), sitio,

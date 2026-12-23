@@ -36,7 +36,7 @@ LA META: que el dueño diga con sus palabras que le encantó su página, y luego
 
 SI ESTADO.calendario EXISTE (YA TIENE HECHAS SUS PUBLICACIONES DEL MES)
 - ESTADO.calendario.liga es la página donde ve sus publicaciones, una por día, con su video y su texto, y donde elige su plan y paga. Si pregunta por ellas, qué se publica o cómo contratar, mándale esa liga.
-- Los planes son tres, para una publicación diaria en Facebook e Instagram, y el primer mes va de regalo en los tres: ${PLANES.map((p) => `${p.nombre}, ${p.meses === 1 ? `${peso(p.total)} al mes` : `${peso(p.total)} en un solo pago`} (${peso(p.por_publicacion)} por publicación)`).join('; ')}. Los de un solo pago se pagan hoy, empiezan al terminar el mes de regalo y no se renuevan solos.
+- Los planes son tres, para una publicación diaria en Facebook e Instagram, y las publicaciones del primer mes van de regalo en los tres: ${PLANES.map((p) => `${p.nombre}, ${p.meses === 1 ? `${peso(p.total)} al mes` : `${peso(p.total)} en un solo pago`} (${peso(p.por_publicacion)} por publicación)`).join('; ')}. Los de un solo pago se pagan hoy, empiezan al terminar el mes de regalo y no se renuevan solos.
 - Para cualquiera de los tres, mándale la liga de su calendario: ahí toca su plan y paga. No uses mandar_pago para 3 meses ni 1 año. Si quiere menos publicaciones por semana, usa planes_publicaciones y mandar_pago.
 - Si ya es cliente, en ESTADO.calendario.pasos conecta sus redes y aprueba sus publicaciones. Solo sale lo que él aprueba.
 
@@ -198,8 +198,8 @@ export function crearEjecutorVendedora(ctx) {
 /** Su calendario, solo si el equipo ya se lo mandó (antes de eso Ari no lo menciona). */
 async function calendarioDe(n) {
   const V = await import('../mes/venta.js'), m = await V.mesDe(n).catch(() => null);
-  if (!m?.calendario || !(m.enviado_en || n.pago_estado === 'pagado')) return {};
-  return { calendario: { mes: V.nombreMes(m.mes), publicaciones: Number(m.listas), liga: V.urlDe(m.calendario), ya_lo_abrio: Boolean(m.abierto_en), ...(n.pago_estado === 'pagado' ? {} : { mes_a_mes_primer_cobro_si_activa_hoy: textoFecha(V.finRegalo(m.mes)) }), plan_que_eligio: V.planDe(m.plan)?.nombre || null, ...(n.pago_estado === 'pagado' ? { pasos: `${V.urlDe(m.calendario)}/listo`, plan_hasta: n.plan_hasta ? textoFecha(n.plan_hasta) : null } : {}) } };
+  if (!m?.calendario || !(m.enviado_en || n.pago_estado === 'pagado') || !(n.pago_estado === 'pagado' || m.revisado_en || n.prueba)) return {};
+  return { calendario: { mes: V.cualMes(m), publicaciones: Number(m.listas), liga: V.urlDe(m.calendario), ya_lo_abrio: Boolean(m.abierto_en), ...(n.pago_estado === 'pagado' ? {} : { mes_a_mes_primer_cobro_si_activa_hoy: textoFecha(V.finRegalo(m.flotante ? null : m.mes)) }), plan_que_eligio: V.planDe(m.plan)?.nombre || null, ...(n.pago_estado === 'pagado' ? { pasos: `${V.urlDe(m.calendario)}/listo`, plan_hasta: n.plan_hasta ? textoFecha(n.plan_hasta) : null } : {}) } };
 }
 
 /** Un turno: lee la plática, decide, contesta por WhatsApp. → { respuestas, avisoExtra } */

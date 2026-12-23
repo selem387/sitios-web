@@ -1,0 +1,43 @@
+// La operadora revisa las 30 antes de que el negocio las vea (23-dic-2026, Sebastián: "si la operadora las revisa"). En el
+// calendario del equipo abre cada una y toca "Está bien", cambia el texto o la manda rehacer; con las 30 vistas, las aprueba. Hasta
+// entonces el negocio ve "Estamos terminando" y no se le puede enviar. La revisión automática corre antes que la de ella.
+// calendarios.revision = { "<dia>": { ve, en, por } }: `ve` es la huella de lo que revisó, así que si esa publicación cambia después,
+// vuelve a quedar sin revisar.
+import crypto from 'node:crypto';
+import * as pdb from '../prospectos/db.js';
+import { deReferencia } from './venta.js';
+
+const huella = (p) => crypto.createHash('sha1').update(JSON.stringify([p.video || p.imagen, p.texto])).digest('hex').slice(0, 12);
+const cambios = async (cal) => (await import('../calendario/index.js')).conCambios(cal);
+/** Días que faltan por revisar. */
+export async function porRevisar(cal) { return (await cambios(cal)).filter((p) => cal.revision?.[p.dia]?.ve !== huella(p)).map((p) => p.dia); }
+
+const mal = (status, m) => { throw Object.assign(new Error(m), { status }); };
+const cq = async (s, p) => (await import('../entrevista/db.js')).q(s, p);
+/** "Está bien" en un día. → { faltan } */
+export async function marcar(cal, dia, { por = null } = {}) {
+  const p = (await cambios(cal)).find((x) => x.dia === Number(dia)) || mal(400, 'Ese día no existe.');
+  const r = (await cq(`UPDATE calendarios SET revision = revision || $2::jsonb, actualizado=now() WHERE token=$1 RETURNING revision`, [cal.token, JSON.stringify({ [p.dia]: { ve: huella(p), en: new Date().toISOString(), por } })])).rows[0];
+  return { faltan: await porRevisar({ ...cal, revision: r.revision }) };
+}
+/** "Aprobar sus publicaciones": desde aquí el negocio las puede ver. No le manda nada. */
+export async function aprobar(cal, { por = null } = {}) {
+  const r = deReferencia(cal.referencia), faltan = await porRevisar(cal);
+  if (!r) mal(404, 'Este calendario no es de un negocio.');
+  if (faltan.length) mal(409, faltan.length === 1 ? `Falta revisar la del día ${faltan[0]}.` : `Faltan ${faltan.length} por revisar.`);
+  const x = (await pdb.q(`UPDATE prospeccion.meses m SET revisado_en=coalesce(m.revisado_en, now()), revisado_por=coalesce(m.revisado_por, $3) FROM prospeccion.negocios n WHERE n.id=m.negocio_id AND n.folio=$1 AND m.mes=$2 AND m.estado='listo' RETURNING m.id`, [r.folio, r.mes, por])).rows[0];
+  if (!x) mal(409, 'Todavía se está rehaciendo alguna. Vuelve en unos minutos.');
+  console.log(`[mes] ${r.folio} ${r.mes} revisadas por ${por || 'el equipo'}: ya las puede ver el negocio`);
+  return { ok: true };
+}
+/** Terminó de hacerse o de rehacerse: si algo quedó distinto de lo que se revisó y el negocio todavía no lo recibe, se revisa otra vez. */
+export async function quitarSiCambio(id) {
+  const m = (await pdb.q('SELECT calendario, revisado_en, enviado_en, pagado_en FROM prospeccion.meses WHERE id=$1', [id])).rows[0];
+  if (!m?.revisado_en || m.enviado_en || m.pagado_en) return false;
+  const cal = m.calendario && await (await import('../calendario/index.js')).leer(m.calendario);
+  if (!cal || !(await porRevisar(cal)).length) return false;
+  await pdb.q('UPDATE prospeccion.meses SET revisado_en=NULL, revisado_por=NULL WHERE id=$1', [id]);
+  return true;
+}
+/** ¿El negocio ya las puede ver? n y m: sus filas. El de prueba no espera revisión: ahí se recorre lo que ve el negocio. */
+export const visible = (n, m) => Boolean(n?.prueba || m?.revisado_en || m?.enviado_en || m?.pagado_en);

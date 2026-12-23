@@ -1,6 +1,7 @@
 // El recorrido del negocio con una sola liga (23-dic-2026, Sebastián por voz: "Mejor con una sola liga, que lo lleve por el proceso
 // paso a paso", "para que al cliente le llegue todo junto y no se olvide de pagar"):
-//   miniaturas → elige una → felicidades, elige tu dominio → felicidades, ya tienes tu página y tu dominio → su mes → planes y pago.
+//   miniaturas → elige una → sus 30 publicaciones, con el aviso de que conecte sus redes → elige su dominio → planes y pago → redes.
+// Orden de Sebastián, 23-dic-2026 (13:23 y 13:28): "las publicaciones se muestran en cuanto elige una propuesta", antes de pedirle nada.
 // Todo en la página, sin saltar a WhatsApp. Lo tienen los negocios a los que se les tocó "Generar propuestas"
 // (negocios.recorrido.pedido_en); los que recibieron la liga de antes siguen viendo lo de antes.
 // Elegir dominio no lo compra: se compra al contratar, con las reglas de siempre (libre y con precio incluido).
@@ -20,11 +21,11 @@ export async function anotar(n, x) {
   if (r) n.recorrido = r.recorrido;
   return n;
 }
-/** En qué paso va: pagina → dominio → publicaciones → cliente. Solo cuenta lo que eligió aquí, no lo que tocó alguien del equipo antes. */
+/** En qué paso va: pagina → publicaciones → dominio → plan → cliente. Solo cuenta lo que eligió aquí, no lo que tocó alguien del equipo antes. */
 export function pasoDe(n) {
   if (n.pago_estado === 'pagado') return 'cliente';
   const r = n.recorrido || {};
-  return !r.eligio_en || !n.opcion_elegida ? 'pagina' : !r.dominio_en ? 'dominio' : 'publicaciones';
+  return !r.eligio_en || !n.opcion_elegida ? 'pagina' : r.dominio_en ? 'plan' : r.pubs_en ? 'dominio' : 'publicaciones';
 }
 
 /* ---------------- Dominio ---------------- */
@@ -61,7 +62,7 @@ export async function elegirDominio(n, dominio, { cotizar = null, cabe = null, a
 
 /* ---------------- Páginas ---------------- */
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
-const PASOS = [['pagina', 'Tu página'], ['dominio', 'Tu dominio'], ['publicaciones', 'Tus publicaciones'], ['plan', 'Tu plan']];
+const PASOS = [['pagina', 'Tu página'], ['publicaciones', 'Tus publicaciones'], ['dominio', 'Tu dominio'], ['plan', 'Tu plan']];
 export const CSS_PASOS = `.rec{list-style:none;padding:0;margin:0 auto 26px;max-width:640px;display:grid;grid-template-columns:repeat(4,1fr);gap:8px;font-size:14px;line-height:1.25}.rec li{border-top:4px solid #DDD2C2;padding-top:8px;color:#6B5E52}.rec .ya{border-color:#1F7A4D}.rec .aqui{border-color:#1F7A4D;color:#2A2420;font-weight:700}`;
 export const pasosHtml = (aqui) => { const k = PASOS.findIndex(([c]) => c === aqui); return `<ol class="rec" aria-label="Pasos">${PASOS.map(([, t], i) => `<li class="${i < k ? 'ya' : i === k ? 'aqui' : ''}"${i === k ? ' aria-current="step"' : ''}>${t}${i < k ? ' ✓' : ''}</li>`).join('')}</ol>`; };
 const CSS = `${CSS_PASOS}.rw{max-width:640px}h1{font-size:clamp(30px,7vw,44px)}.rw>p{margin-top:12px;font-size:18px}.rw h2{font-size:21px;margin-top:30px}
@@ -72,13 +73,13 @@ const CSS = `${CSS_PASOS}.rw{max-width:640px}h1{font-size:clamp(30px,7vw,44px)}.
 /** Lo que entra en la lista de dominios. */
 export const listaDominios = (n, base, r, { idea = '' } = {}) => `${r.ocupados.length && idea ? `<p class="muted">${r.ocupados.map(esc).join(' y ')} ya ${r.ocupados.length === 1 ? 'está ocupado' : 'están ocupados'}.</p>` : ''}${r.aparte?.length && idea && /\./.test(idea) ? `<p class="muted">${r.aparte.map(esc).join(' y ')} no ${r.aparte.length === 1 ? 'entra' : 'entran'} en el regalo.${r.opciones.length ? ' Estos sí.' : ''}</p>` : ''}${r.opciones.length ? `<ul class="doms">${r.opciones.map((d) => `<li><form method="post" action="${base}/r/${n.folio}/dominio"><input type="hidden" name="dominio" value="${esc(d)}"><b>${esc(d)}</b><button class="btn wa" type="submit" aria-label="Elegir ${esc(d)}">Elegir este</button></form></li>`).join('')}</ul>` : '<p>No encontramos uno libre con ese nombre. Prueba con otro más corto o más específico.</p>'}`;
 
-export function paginaDominio(pagina, n, base, { numero = null, error = '', extra = '' } = {}) {
-  return pagina(`${n.nombre} · elige tu dominio`, `<div class="w rw">${pasosHtml('dominio')}<h1>¡Felicidades! Ya elegiste tu página</h1>
-<p>Ahora elige tu dominio: es la dirección con la que te van a encontrar en internet. Va de regalo mientras sigan tus publicaciones, y lo renovamos nosotros.</p>
+export function paginaDominio(pagina, n, base, { numero = null, error = '', extra = '', publicaciones = '' } = {}) {
+  return pagina(`${n.nombre} · elige tu dominio`, `<div class="w rw">${pasosHtml('dominio')}<h1>Elige tu dominio</h1>
+<p>Es la dirección con la que te van a encontrar en internet. Va de regalo mientras sigan tus publicaciones, y lo renovamos nosotros.</p>
 ${error ? `<p class="mal" role="alert">${esc(error)}</p>` : ''}
 <h2>Estos están libres para ti</h2><div id="doms" aria-live="polite"><p class="muted">Buscando dominios libres para tu negocio. Tarda unos segundos.</p></div>
 <h2>¿Prefieres otro nombre?</h2><form class="otro" id="otro"><input name="idea" maxlength="60" aria-label="Otro nombre para tu dominio" placeholder="Escríbelo aquí" autocomplete="off" required><button class="btn sec" type="submit">Buscar</button></form>
-<div class="links"><a href="${base}/p/${n.folio}?elegir=1">Cambiar de página${numero ? ` (elegiste la opción ${numero})` : ''}</a><form method="post" action="${base}/r/${n.folio}/dominio"><input type="hidden" name="despues" value="1"><button type="submit">Elegir mi dominio después</button></form></div></div>
+<div class="links">${publicaciones ? `<a href="${esc(publicaciones)}">Ver mis publicaciones</a>` : ''}<a href="${base}/p/${n.folio}?elegir=1">Cambiar de página${numero ? ` (elegiste la opción ${numero})` : ''}</a><form method="post" action="${base}/r/${n.folio}/dominio"><input type="hidden" name="despues" value="1"><button type="submit">Elegir mi dominio después</button></form></div></div>
 <script>(function(){var d=document.getElementById('doms'),f=document.getElementById('otro'),v=0;
 function pide(i){var k=++v;d.innerHTML='<p class="muted">Buscando dominios libres'+(i?'':' para tu negocio')+'. Tarda unos segundos.</p>';
 fetch('${base}/r/${n.folio}/dominios'+(i?'?idea='+encodeURIComponent(i):''),{cache:'no-store'}).then(function(r){if(!r.ok)throw 0;return r.text()}).then(function(h){if(k===v)d.innerHTML=h}).catch(function(){if(k===v){d.innerHTML='<p>No pudimos buscar en este momento. </p><button class="btn sec" type="button">Intentar otra vez</button>';d.querySelector('button').onclick=function(){pide(i)}}})}
@@ -87,14 +88,14 @@ document.addEventListener('submit',function(e){if(e.target===f)return;if(e.targe
 addEventListener('pageshow',function(e){if(e.persisted)location.reload()});pide('')})()</script>${extra}`, CSS);
 }
 
-/** mes: { nombre, liga, fotos } o null si su mes todavía no se puede ver. */
+/** Donde va: por ver sus publicaciones o por elegir su plan. mes: { nombre, liga, plan, fotos } o null si su mes todavía no se puede ver. */
 export function paginaTuyo(pagina, n, base, { mes = null, extra = '' } = {}) {
-  const d = n.recorrido?.dominio_despues ? null : n.dominio_elegido;
-  return pagina(`${n.nombre} · tu página`, `<div class="w rw">${pasosHtml('publicaciones')}<h1>¡Felicidades! ${d ? 'Ya tienes tu página y tu dominio' : 'Ya tienes tu página'}</h1>
+  const d = n.recorrido?.dominio_despues ? null : n.dominio_elegido, plan = pasoDe(n) === 'plan';
+  return pagina(`${n.nombre} · tu página`, `<div class="w rw">${pasosHtml(plan ? 'plan' : 'publicaciones')}<h1>¡Felicidades! ${d ? 'Ya tienes tu página y tu dominio' : plan ? 'Ya tienes tu página' : 'Ya elegiste tu página'}</h1>
 ${d ? `<p class="eleg">${esc(d)}</p>` : ''}
-${mes ? `<p>Ahora te vamos a mostrar el mes de publicaciones que hemos preparado para ti.</p>${mes.fotos.length ? `<div class="fotos">${mes.fotos.map((u) => `<img src="${esc(u)}" alt="" loading="lazy">`).join('')}</div>` : ''}<p><a class="btn wa g1" href="${esc(mes.liga)}">Ver mis publicaciones de ${esc(mes.nombre)}</a></p>` : '<p>Estamos terminando el mes de publicaciones que preparamos para ti. Vuelve a abrir esta liga más tarde y aquí estará.</p>'}
+${mes ? `<p>${plan ? 'Ahora elige tu plan. Las publicaciones del primer mes van de regalo.' : 'Estas son las publicaciones que preparamos para ti, una por día desde hoy.'}</p>${mes.fotos.length ? `<div class="fotos">${mes.fotos.map((u) => `<img src="${esc(u)}" alt="" loading="lazy">`).join('')}</div>` : ''}<p><a class="btn wa g1" href="${esc(plan ? mes.plan : mes.liga)}">${plan ? 'Elegir mi plan' : `Ver mis publicaciones${mes.nombre ? ` de ${esc(mes.nombre)}` : ' del mes'}`}</a></p>` : '<p>Estamos terminando el mes de publicaciones que preparamos para ti. Vuelve a abrir esta liga más tarde y aquí estará.</p>'}${!mes && !plan ? `<p><a class="btn wa g1" href="${base}/r/${n.folio}/dominio">Mientras, elegir mi dominio</a></p>` : ''}
 <p class="muted" style="font-size:16px">Tu página se publica${d ? ` en ${esc(d)}` : ''} cuando actives tu plan.</p>
-<div class="links"><a href="${base}/r/${n.folio}/dominio">${d ? 'Cambiar de dominio' : 'Elegir mi dominio'}</a><a href="${base}/p/${n.folio}?elegir=1">Cambiar de página</a></div></div>
+<div class="links">${plan && mes ? `<a href="${esc(mes.liga)}">Ver mis publicaciones</a>` : ''}${plan ? `<a href="${base}/r/${n.folio}/dominio">${d ? 'Cambiar de dominio' : 'Elegir mi dominio'}</a>` : ''}<a href="${base}/p/${n.folio}?elegir=1">Cambiar de página</a></div></div>
 <script>addEventListener('pageshow',function(e){if(e.persisted)location.reload()})</script>${extra}`, CSS);
 }
 
@@ -103,9 +104,17 @@ export async function mesDelNegocio(n) {
   const V = await import('../mes/venta.js'), C = await import('../calendario/index.js'), m = await V.mesDe(n);
   const cal = m?.estado === 'listo' && m.calendario ? await C.leer(m.calendario) : null;
   if (!cal || C.enAdelanto(cal)) return null;
-  return { nombre: V.nombreMes(m.mes), liga: V.urlDe(m.calendario), fotos: cal.publicaciones.map((p) => p.imagen).filter(Boolean).slice(0, 4) };
+  if (!(await import('../mes/revision.js')).visible(n, m)) return null;
+  return { nombre: m.flotante ? '' : V.nombreMes(m.mes), liga: V.urlDe(m.calendario), plan: `${V.urlDe(m.calendario)}/plan`, fotos: cal.publicaciones.map((p) => p.imagen).filter(Boolean).slice(0, 4) };
 }
 
+/** A dónde sigue: directo a sus publicaciones o a los planes si ya se pueden ver; si no, a la página que se lo dice. */
+async function siguiente(n, base) {
+  const p = pasoDe(n);
+  if (p === 'dominio') return `${base}/r/${n.folio}/dominio`;
+  const mes = await mesDelNegocio(n).catch((e) => { console.error('[recorrido] mes', n.folio, e.message); return null; });
+  return !mes ? `${base}/r/${n.folio}/tuyo` : p === 'plan' ? mes.plan : mes.liga;
+}
 export const RUTA = /^\/r\/([a-z0-9]{4,12})\/(elegir\/([1-9]|1[0-2])|dominio|dominios|tuyo)$/;
 const SIN = { 'cache-control': 'no-store', 'x-robots-tag': 'noindex' };
 /** deps: { pagina, visiblesDe, registrarEleccion, numeroDe } de rutas.js. */
@@ -121,11 +130,16 @@ export async function atenderRecorrido(c, m, base, { pagina, visiblesDe, registr
     if (!(await visiblesDe(n)).some((o) => o.i === i)) return va(`/p/${n.folio}?elegir=1`);
     await registrarEleccion(n, i, c);
     await anotar(n, { eligio_en: new Date().toISOString() });
+    // Sus 30 publicaciones cuentan desde hoy.
+    await (await import('../mes/fechas.js')).alAceptar(n).catch((e) => console.error('[recorrido] fechas', n.folio, e.message));
     console.log(`[recorrido] ${n.folio} eligió la ${i}`);
-    return va(n.recorrido?.dominio_en ? `/r/${n.folio}/tuyo` : `/r/${n.folio}/dominio`);
+    n.opcion_elegida = i;
+    return c.redirect(await siguiente(n, base), 303);
   }
   if (pasoDe(n) === 'pagina') return a === 'dominios' ? c.text('No encontrado', 404) : va(`/p/${n.folio}`);
-  const ver = async (error = '') => c.html(paginaDominio(pagina, n, base, { error, numero: (await visiblesDe(n)).findIndex((o) => o.i === n.opcion_elegida) + 1 || null }), error ? 409 : 200, SIN);
+  // Pasó a elegir su dominio: ya vio sus publicaciones.
+  if (a !== 'tuyo' && !n.recorrido.pubs_en) await anotar(n, { pubs_en: new Date().toISOString() });
+  const ver = async (error = '') => c.html(paginaDominio(pagina, n, base, { error, publicaciones: (await mesDelNegocio(n).catch(() => null))?.liga, numero: (await visiblesDe(n)).findIndex((o) => o.i === n.opcion_elegida) + 1 || null }), error ? 409 : 200, SIN);
   if (a === 'dominios') {
     const idea = String(c.req.query('idea') || '').trim();
     try { return c.html(listaDominios(n, base, await opcionesDominio(n, { idea, buscar }), { idea }), 200, SIN); }
@@ -134,11 +148,11 @@ export async function atenderRecorrido(c, m, base, { pagina, visiblesDe, registr
   if (a === 'dominio') {
     if (!POST) return ver();
     const b = await c.req.parseBody();
-    if (b.despues) { await pdb.actualizar(n.id, { dominio_elegido: null }); await anotar(n, { dominio_en: new Date().toISOString(), dominio_despues: true }); return va(`/r/${n.folio}/tuyo`); }
+    if (b.despues) { await pdb.actualizar(n.id, { dominio_elegido: null }); await anotar(n, { dominio_en: new Date().toISOString(), dominio_despues: true }); return c.redirect(await siguiente(n, base), 303); }
     const r = await elegirDominio(n, b.dominio, { cotizar, cabe });
     if (!r.ok) return ver(r.motivo);
     console.log(`[recorrido] ${n.folio} eligió ${r.dominio}`);
-    return va(`/r/${n.folio}/tuyo`);
+    return c.redirect(await siguiente(n, base), 303);
   }
   if (pasoDe(n) === 'dominio') return va(`/r/${n.folio}/dominio`);
   return c.html(paginaTuyo(pagina, n, base, { mes: await mesDelNegocio(n) }), 200, SIN);
@@ -147,8 +161,8 @@ export async function atenderRecorrido(c, m, base, { pagina, visiblesDe, registr
 /** Al volver a abrir su liga sigue donde se quedó. → HTML, o null si le tocan las miniaturas. extra: el aviso de apertura. */
 export async function dondeIba(n, base, { pagina, visiblesDe, extra = '' }) {
   const p = pasoDe(n);
-  if (p === 'dominio') return paginaDominio(pagina, n, base, { extra, numero: (await visiblesDe(n)).findIndex((o) => o.i === n.opcion_elegida) + 1 || null });
-  if (p === 'publicaciones') return paginaTuyo(pagina, n, base, { mes: await mesDelNegocio(n), extra });
+  if (p === 'dominio') return paginaDominio(pagina, n, base, { extra, publicaciones: (await mesDelNegocio(n).catch(() => null))?.liga, numero: (await visiblesDe(n)).findIndex((o) => o.i === n.opcion_elegida) + 1 || null });
+  if (p === 'publicaciones' || p === 'plan') return paginaTuyo(pagina, n, base, { mes: await mesDelNegocio(n), extra });
   return null;
 }
 
@@ -160,7 +174,7 @@ export const AVISO_9 = 'Mañana a las 9 de la mañana te llega un Telegram con e
 export async function pedir(n, { por = null, ahora = new Date() } = {}) {
   await migrarRecorrido();
   if (enRecorrido(n)) return { ok: true, ya: true, mensaje: AVISO_9 };
-  await anotar(n, { pedido_en: ahora.toISOString(), pedido_por: por, eligio_en: null, dominio_en: null, dominio_despues: null, avisado_en: null });
+  await anotar(n, { pedido_en: ahora.toISOString(), pedido_por: por, eligio_en: null, pubs_en: null, dominio_en: null, dominio_despues: null, avisado_en: null });
   await (await import('../mes/index.js')).alAprobar(n);
   // Los dominios se buscan desde ahora: cuando el negocio elija su página, ya están.
   opcionesDominio(n).catch((e) => console.error('[recorrido] dominios', n.folio, e.message));
@@ -172,13 +186,12 @@ export async function cancelar(n) {
   await anotar(n, { pedido_en: null });
   return { ok: true, mensaje: `${n.nombre} ya no sale en el aviso de mañana.` };
 }
-/** ¿Su mes se puede mandar? Completo, y con datos que alguien comprobó: los guiones escritos a mano, o el equipo lo leyó y lo dijo. → null o qué falta. */
-export async function queFalta(n, m, { escritos = null } = {}) {
+/** ¿Su mes se puede mandar? Completo y revisado por la operadora (mes/revision.js). → null o qué falta. */
+export async function queFalta(n, m) {
   if (!m) return 'su mes de publicaciones no se ha empezado';
   if (m.estado === 'error') return `sus publicaciones no se pudieron terminar (${m.error || 'hay que revisarlas'})`;
   if (m.estado !== 'listo' || Number(m.listas) < Number(m.total)) return `sus publicaciones van en ${m.listas || 0} de ${m.total || 30}`;
-  escritos ||= (await import('../mes/generar.js')).escritosDe;
-  if (!n.prueba && !n.recorrido?.leido_en && !(await escritos(n.folio, m.mes)).length) return 'falta que alguien lea sus publicaciones y toque "Ya leí sus publicaciones" en Negocios';
+  if (!(await import('../mes/revision.js')).visible(n, m)) return 'falta que revises sus publicaciones y toques "Aprobar sus publicaciones" en su calendario';
   return null;
 }
 /** El mensaje para el negocio, con su liga única. fijo: el mismo código siempre (se copia de Telegram). */
@@ -195,7 +208,7 @@ export async function telegramDe(n, opts) {
  * A las 9 de la mañana (Mérida), una vez por negocio: el mensaje de los que ya están; de los que no, qué les falta (una vez al día).
  * Apagado con el interruptor 'aviso9' hasta que Sebastián diga que sí. Los negocios de prueba no pasan por aquí.
  */
-export async function avisar9({ ahora = new Date(), prendido = null, avisar = null, escritos = null } = {}) {
+export async function avisar9({ ahora = new Date(), prendido = null, avisar = null } = {}) {
   const r = { listos: [], faltan: [] }, h = new Date(ahora.getTime() - MERIDA_MS).getUTCHours();
   if (h !== HORA) return r;
   prendido ||= (await import('./automaticos.js')).encendido;
@@ -207,7 +220,7 @@ export async function avisar9({ ahora = new Date(), prendido = null, avisar = nu
     AND coalesce(n.pago_estado,'') <> 'pagado' AND NOT EXISTS (SELECT 1 FROM prospeccion.envios v WHERE v.negocio_id=n.id AND v.canal='whatsapp' AND v.paso=0) ORDER BY n.recorrido->>'pedido_en'`)).rows;
   for (const n of filas) {
     if (diaLocal(n.recorrido.pedido_en) >= hoy) continue;
-    const falta = await queFalta(n, await V.mesDe(n), { escritos });
+    const falta = await queFalta(n, await V.mesDe(n));
     if (falta && n.recorrido.falta_dia === hoy) continue;
     await anotar(n, falta ? { falta_dia: hoy } : { avisado_en: ahora.toISOString() }); // se aparta antes: dos pasadas no mandan dos
     try { await avisar(n, falta ? [`${n.nombre} todavía no se puede mandar: ${falta}. Mañana a las 9 te vuelvo a decir.`] : await telegramDe(n, { fijo: true })); (falta ? r.faltan : r.listos).push(n.folio); }

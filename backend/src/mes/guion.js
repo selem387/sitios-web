@@ -2,6 +2,7 @@
 // comunicación, según diferentes productos, diferentes promociones o eventos que encuentres").
 // La IA escribe; el código revisa que cada dato salga del material del negocio. Lo que no pasa se pide otra vez, y lo que
 // sigue sin pasar no se publica: es preferible una publicación menos que una inventada.
+import { hablaDeCarne } from '../generador/kit/promesas.js';
 import { pedirJSON } from '../entrevista/claude.js';
 
 /** La lista que se pidió, aunque el modelo la mande como texto JSON o dentro de un objeto (pasó en producción el 22-dic-2026). */
@@ -32,7 +33,7 @@ const norm = (s) => String(s || '').normalize('NFD').replace(/[\u0300-\u036f]/g,
 /** Todo lo que se sabe del negocio, en texto. Lo que no esté aquí no se puede afirmar. */
 export function textoMaterial(m) {
   const d = m.direccion || {};
-  return [`Nombre: ${m.nombre}`, `Giro: ${m.giro}`, m.bio && `Cómo se describe: ${m.bio}`, m.diferenciador && `Lo que más elogian: ${m.diferenciador}`, m.historia && `Historia: ${m.historia}`,
+  return [`Nombre: ${m.nombre}`, `Giro: ${m.giro}`, m.vegano && 'Es un negocio vegano o vegetariano: nunca digas carne, pollo, pescado ni jamón sin aclarar que es vegetal.', m.bio && `Cómo se describe: ${m.bio}`, m.diferenciador && `Lo que más elogian: ${m.diferenciador}`, m.historia && `Historia: ${m.historia}`,
     m.productos.length && `Productos: ${m.productos.map((p) => `${p.nombre}${p.detalle ? ` (${p.detalle})` : ''}`).join('; ')}`,
     m.calificacion && `Google: ${m.calificacion} estrellas con ${m.total_resenas.toLocaleString('es-MX')} reseñas (${m.total_resenas})`,
     ...m.resenas.map((r) => `Reseña de ${r.nombre || 'un cliente'}: "${r.texto}"`), ...m.preguntas.map((p) => `Pregunta: ${p.pregunta} Respuesta: ${p.respuesta}`),
@@ -91,6 +92,7 @@ export function revisar(p, m, { previas = [], ahora = new Date() } = {}) {
   if (CADUCA.test(todo)) mal.push(`menciona una fecha o temporada ("${CADUCA.exec(todo)[0]}"); debe servir cualquier día`);
   if (EXAGERA.test(todo.replace(p.fuente?.cita || '\u0000', '')) && p.angulo !== 'resena') mal.push('presume algo que no se puede comprobar');
   if (/[—–]/.test(todo)) mal.push('no uses guiones largos');
+  if (m.vegano && textosDe(p).some(hablaDeCarne)) mal.push('habla de carne y el negocio es vegano');
   if (!m.horarios && HORARIO.test(todo)) mal.push('no menciones días ni horas de apertura: sus datos no coinciden');
   for (const x of PROMESAS) { const h = x.exec(todo); if (h && !x.test(mat)) mal.push(`promete algo que el negocio no dice ("${h[0]}")`); }
   if (/\bfotos? \d/i.test(todo)) mal.push('menciona la foto; quien lo ve no sabe de números de foto');
