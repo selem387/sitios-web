@@ -10,6 +10,9 @@ const DIA = 86400e3;
 /** Negocios cuyas redes guardadas son de otro. */
 const AJENAS = new Set(['zewrfc', '62zsfr']); // Sushi BaRa; La Espiga: su Facebook es de un restaurante de otro país
 
+/** Sus redes solo cuentan si se comprobó que son suyas (redes_enriquecer: 'listo'). Sushi BaRa (22-dic-2026): la página que se le encontró es de otro restaurante, con otra dirección y otro logo. */
+export const redesPropias = (n) => n?.redes_estado === 'listo' && !AJENAS.has(n.folio);
+
 /** Fotos que sirven: las que el negocio usa en su página, sin logos, capturas, volantes ni repetidas. */
 export function fotosUtiles(assets) {
   const out = [], huellas = new Set();
@@ -60,9 +63,7 @@ export async function materialDe(n, deps = {}) {
   const e = n.entrevista_id ? await obtener(n.entrevista_id) : null;
   const b = e?.brief || {}, assets = e ? await assetsDe(e.id) : [];
   const ig = n.redes?.instagram && typeof n.redes.instagram === 'object' ? n.redes.instagram : {}, fb = n.redes?.facebook && typeof n.redes.facebook === 'object' ? n.redes.facebook : {};
-  // Sus redes solo cuentan si se comprobó que son suyas (redes_enriquecer: 'listo'). Sushi BaRa (22-dic-2026): la página que se
-  // le encontró es de otro restaurante, con otra dirección y otro logo.
-  const confia = n.redes_estado === 'listo' && !AJENAS.has(n.folio);
+  const confia = redesPropias(n);
   const logo = AJENAS.has(n.folio) ? null : n.logo_url || assets.find((a) => a.usar !== false && (confia || a.origen !== 'redes') && (a.tipo === 'logo' || a.analisis?.tipo === 'logo'))?.url || null;
   const bio = confia ? limpio([ig.bio, fb.intro].filter(Boolean).join(' · '), 500) : '';
   // Si su biografía dice otros días u horas que Google, no se sabe cuál es el bueno: no se habla del horario.
