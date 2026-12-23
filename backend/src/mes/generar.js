@@ -111,7 +111,7 @@ export async function mirar(p, cuadros, m, { pedir } = {}) {
 - una foto rota, en blanco, muy borrosa o deformada; logo de otro negocio;
 - el texto nombra un producto y la foto que lo acompaña muestra claramente otra cosa;
 - faltas de ortografía en pantalla.
-Un cuadro a media transición, una palabra a medio aparecer, los bordes propios de un estilo (marco, polaroid, franjas de cine) o los subtítulos por palabra NO son fallas. Si todo está bien, ok es true.`,
+Un cuadro a media transición, una palabra a medio aparecer, los bordes propios de un estilo (marco, polaroid, franjas de cine) o los subtítulos NO son fallas: abajo salen de dos o tres palabras a la vez, así que una frase incompleta ("hojas grandes de") es normal, y las letras blancas con borde negro sobre la foto sí se leen. Si todo está bien, ok es true.`,
     contenido: [...imgs, { type: 'text', text: `Negocio: ${m.nombre} (${m.giro}). Formato: ${porClave.get(p.formato)?.nombre}. Textos en pantalla: ${p.escenas.map((e) => e.pantalla).join(' | ')}. Voz: ${p.escenas.map((e) => e.voz).join(' ')} Cierre: ${p.cta.titulo}. ${p.cta.accion}` }],
     schema: { type: 'object', required: ['ok'], properties: { ok: { type: 'boolean' }, fallas: { type: 'array', items: { type: 'string' } } } }, max_tokens: 700, timeoutMs: 90000,
   });
@@ -157,13 +157,15 @@ const CUADROS = [0.12, 0.4, 0.68, 0.95];
 /** El cuadro del video donde sale esa escena (el último es el cierre y no sirve de portada). */
 export const cuadroDe = (p) => { const t = ((p.portada ?? 1) + 0.5) / ((p.escenas?.length || 3) + 1); return CUADROS.slice(0, 3).reduce((m, x, i, l) => (Math.abs(x - t) < Math.abs(l[m] - t) ? i : m), 0); };
 
+const huella = (p) => crypto.createHash('sha1').update(JSON.stringify([p.texto, (p.escenas || []).map((e) => [String(e.foto), e.pantalla, e.voz]), p.cta?.titulo, p.cta?.voz])).digest('hex');
 /** Hace el video de una publicación y lo revisa; si no pasa, prueba con otro formato. Cambia `p`. */
 export async function hacerUna(n, mes, p, m, { colores, deps = {} } = {}) {
   const D = { pieza, revisarVideo, mirar, oir, guardarImagen, bajar: async (u, a) => { const r = await fetch(u, { signal: AbortSignal.timeout(120000) }); if (!r.ok) throw new Error(`video ${r.status}`); await fs.writeFile(a, Buffer.from(await r.arrayBuffer())); }, ...deps };
   const dir = await fs.mkdtemp(path.join(os.tmpdir(), 'mes-'));
   try {
     p.intentos = (p.intentos || 0) + 1;
-    const ref = `${mes}-${String(p.n).padStart(2, '0')}-${p.formato}${p.version ? `-v${p.version}` : ''}`;
+    // La huella del guion va en la referencia: el publicador devuelve el video que ya tiene de esa referencia, y con otro texto debe hacer otro.
+    const ref = `${mes}-${String(p.n).padStart(2, '0')}-${p.formato}${p.version ? `-v${p.version}` : ''}-${huella(p).slice(0, 6)}`;
     const r = await D.pieza(n, ref, armarPieza(p, p.formato, m, { colores, voz: vozDe(n.folio) }));
     const archivo = path.join(dir, 'v.mp4');
     await D.bajar(r.url, archivo);
@@ -204,6 +206,35 @@ export async function escritosDe(folio, mes = '2027-01') {
   return JSON.parse(await fs.readFile(new URL(`./escritos/${folio}.json`, import.meta.url), 'utf8').catch(() => '[]'));
 }
 
+export const versionDe = (aMano) => GUION_V * 1e6 + (aMano.length ? 1 + parseInt(crypto.createHash('sha1').update(JSON.stringify(aMano)).digest('hex').slice(0, 8), 16) % 999999 : 0);
+/** Se corrigió un guion escrito a mano cuando ya había videos: solo esas publicaciones se hacen otra vez, en su mismo día. Las que el equipo mandó rehacer no se tocan. → [n] */
+export function cambiarGuiones(pubs, aMano, m, L = () => {}) {
+  const estan = new Set(pubs.map(huella)), valen = new Set(aMano.map(huella)), nuevos = aMano.filter((p) => !estan.has(huella(p))), n = [];
+  for (const p of pubs.filter((x) => !valen.has(huella(x)) && !x.rehecha)) {
+    const i = Math.max(0, nuevos.findIndex((x) => x.tema === p.tema)), g = nuevos[i];
+    if (!g) break;
+    nuevos.splice(i, 1);
+    const mal = revisar(g, m, { previas: pubs.filter((x) => x !== p) });
+    if (mal.length) { L(`a mano no pasa "${g.tema}": ${mal.join('; ')}`); continue; }
+    const base = { n: p.n, dia: p.dia, formato: p.formato };
+    for (const k of Object.keys(p)) delete p[k];
+    Object.assign(p, { estado: 'pendiente' }, structuredClone(g), base);
+    n.push(p.n);
+  }
+  return n;
+}
+/** Un mes ya terminado cuyos guiones se corrigieron vuelve a la cola, si todavía no se le envió al negocio. */
+export async function reabrirCorregidos(folios, { mes = '2027-01', leer = escritosDe } = {}) {
+  const out = [];
+  for (const folio of folios) {
+    const aMano = await leer(folio, mes);
+    if (!aMano.length) continue;
+    const r = await pdb.q(`UPDATE prospeccion.meses m SET estado='videos', intentos=0 FROM prospeccion.negocios n WHERE n.id=m.negocio_id AND n.folio=$1 AND m.mes=$2 AND m.estado='listo' AND m.enviado_en IS NULL AND m.guion_v IS DISTINCT FROM $3 RETURNING m.id`, [folio, mes, versionDe(aMano)]);
+    if (r.rows.length) out.push(folio);
+  }
+  return out;
+}
+
 /** Las fotos se miran una sola vez; después se usa lo que quedó guardado. */
 async function verFotos(f, m, { deps = {}, L }) {
   if (!f.fotos) { f.fotos = await (deps.catalogar || catalogar)(m); await pdb.q('UPDATE prospeccion.meses SET fotos=$2, latido=now() WHERE id=$1', [f.id, JSON.stringify(f.fotos)]); L(`fotos que sirven: ${f.fotos.length} de ${m.fotos.length}`); }
@@ -240,9 +271,10 @@ export async function preparar(id, { log = (t) => console.log(`[mes] ${t}`), dep
     if (m.fotos.length < 3) { f.estado = 'error'; f.error = `solo tiene ${m.fotos.length} fotos que sirvan; hacen falta 3`; await guardar(f); L(f.error); return f; }
     const total = Math.min(POR_MES, diasDe(f.mes));
     // 1) Guiones
-    const aMano = await (deps.escritos || escritosDe)(n.folio, f.mes), version = GUION_V * 1e6 + (aMano.length ? 1 + parseInt(crypto.createHash('sha1').update(JSON.stringify(aMano)).digest('hex').slice(0, 8), 16) % 999999 : 0);
+    const aMano = await (deps.escritos || escritosDe)(n.folio, f.mes), version = versionDe(aMano);
     if (f.guion_v !== version) {
       if (f.publicaciones.length && !f.publicaciones.some((p) => p.video)) { L(`guiones de la versión ${f.guion_v}: se escriben otra vez`); f.publicaciones = []; }
+      else if (f.publicaciones.length && aMano.length) { const c = cambiarGuiones(f.publicaciones, aMano, m, L); if (c.length) L(`guiones corregidos: ${c.join(', ')}; los demás videos se quedan`); }
       await pdb.q('UPDATE prospeccion.meses SET guion_v=$2, publicaciones=$3 WHERE id=$1', [f.id, version, JSON.stringify(f.publicaciones)]);
     }
     if (f.publicaciones.length < total) {
@@ -344,7 +376,7 @@ export async function rehacer(cal, dia, nota = '') {
   if (cal.decisiones?.[dia]?.publicada_en) throw Object.assign(new Error('Esa publicación ya salió.'), { status: 409 });
   if (p.estado !== 'lista') return { mensaje: 'Ya se está rehaciendo. Tarda varios minutos.' };
   const { anterior: _, ...antes } = p;
-  Object.assign(p, { anterior: antes, estado: 'reescribir', nota: String(nota).trim().slice(0, 600), version: (p.version || 0) + 1, intentos: 0, sin: [p.formato], motivo: null, aviso: null });
+  Object.assign(p, { anterior: antes, rehecha: true, estado: 'reescribir', nota: String(nota).trim().slice(0, 600), version: (p.version || 0) + 1, intentos: 0, sin: [p.formato], motivo: null, aviso: null });
   p.formato = repartir([p], { fotos: f.fotos?.length || 3, desde: p.n + p.version })[0];
   await pdb.q(`UPDATE prospeccion.meses SET publicaciones=$2, estado='videos', intentos=0 WHERE id=$1`, [f.id, JSON.stringify(f.publicaciones)]);
   const C = await import('../calendario/index.js');
