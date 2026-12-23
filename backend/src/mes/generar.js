@@ -11,7 +11,7 @@ import { config } from '../config.js';
 import * as pdb from '../prospectos/db.js';
 import { materialDe } from './material.js';
 import { escribir, ordenar, catalogar, revisar, textoMaterial, fotoClara } from './guion.js';
-import { acomodarPantallas, esSubtitulo } from './pantallas.js';
+import { acomodarPantallas, esSubtitulo, PANTALLAS_V } from './pantallas.js';
 import { armarPieza, repartir, vozDe, porClave, pegarSignos, FORMATOS } from './plantillas.js';
 import { letrasDe, medir, nuevoGasto, textoGasto } from './gasto.js';
 
@@ -462,7 +462,7 @@ export async function preparar(id, { log = (t) => console.log(`[mes] ${t}`), dep
     do {
     for (;;) {
       await reescribe();
-      const porVer = f.publicaciones.filter((p) => p.estado === 'pendiente' && !p.pantallas && p.escenas?.length && !escritas.has(huella(p)));
+      const porVer = f.publicaciones.filter((p) => p.estado === 'pendiente' && p.pantallas !== PANTALLAS_V && p.escenas?.length && !escritas.has(huella(p)));
       if (porVer.length) { await deps.acomodar(porVer, m, { log: L }); await guardar(f); }
       ponerPortadas(f.publicaciones);
       const cola = f.publicaciones.filter((p) => p.estado === 'pendiente');
