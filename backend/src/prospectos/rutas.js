@@ -641,6 +641,8 @@ if (process.env.NODE_ENV !== 'test') setTimeout(async () => {
     for (const letra of letras) await m.rehacerMontejoAJUnaVez({ clave: `rehacer_${letra.toLowerCase()}_v3_74gn7a_22dic`, folio: '74gn7a', letra, mantener: true });
   } catch (e) { console.error('[crush]', e.message); }
 }, 75000).unref?.();
+// Crush (23-dic-2026, Sebastián: "Sí"): su nombre en letras en lugar del logo borroso y sin la foto de Canul Jr.
+if (process.env.NODE_ENV !== 'test') setTimeout(() => import('./sin_logo.js').then((m) => m.sinLogoUnaVez({ clave: 'crush_sin_logo_23dic', folio: '74gn7a', fotoFuera: /canul/i, rehacerClave: 'rehacer_v4_74gn7a_23dic' })).catch((e) => console.error('[sin-logo]', e.message)), 80000).unref?.();
 // Revisión por operadora (11-dic-2026): manda el correo del siguiente prospecto (o el primero).
   app.post('/prospectos/v1/operadora/siguiente', async (c) => {
     if (!llave(c)) return c.json({ error: 'no' }, 401);

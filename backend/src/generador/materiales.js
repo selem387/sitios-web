@@ -524,6 +524,10 @@ async function ampliarHastaFondo(original, a, W, H) {
 }
 
 export const LOGO_V = 9;
+// Un asset marcado a mano para no sacar de él el logo (23-dic-2026, Sebastián sobre Crush: el logo era un recorte
+// borroso de la foto de su letrero; pidió el nombre escrito en letras). Sin logo, las plantillas escriben el nombre.
+export const NO_LOGO = 'no usar como logo';
+export const sirveDeLogo = (a) => !String(a?.nota || '').toLowerCase().includes(NO_LOGO);
 /** Caja ampliada del logo, o null si se desbordó: más de 3 veces el área que marcó el modelo, más de 45% de la imagen, o
  * creció de más hacia un lado (7-dic-2026, caso La Tranquera: el logo venía en una foto de su menú y la ampliación cruzó
  * por los renglones de texto hasta tragarse la foto de un postre; ese recorte salió como logo en la barra). El nombre o
@@ -757,7 +761,7 @@ async function procesarMaterialesBase(entrevistaId, brief = {}, { aceptarLoQueHa
   }
   res.duplicadas = [...copias].map(([id, k]) => ({ copia: analisis.find((x) => x.a.id === id)?.a.clave, se_queda: k.a.clave }));
   // Logo: primero los de un asset que ES el logo; los detectados dentro de otras imágenes solo si no hay, y nunca miniaturas.
-  const logos = analisis.filter((x) => x.r.logo).map((x) => ({ ...x.r.logo, propio: x.r.tipo === 'logo' || x.r.logo.propio }))
+  const logos = analisis.filter((x) => x.r.logo && sirveDeLogo(x.a)).map((x) => ({ ...x.r.logo, propio: x.r.tipo === 'logo' || x.r.logo.propio }))
     .filter((l, _, arr) => l.propio || (!arr.some((o) => o.propio) && l.ancho >= MIN_LOGO))
     .sort((p, q) => (q.propio - p.propio) || (q.ancho * q.alto - p.ancho * p.alto));
   if (logos[0]) res.logo = logos[0];
