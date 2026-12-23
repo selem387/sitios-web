@@ -296,3 +296,30 @@ export async function revisarRepetidas(html, { logos = [], huella = huellaDe } =
   }
   return grupos.filter((g) => g.veces > 1).map((g) => `foto repetida: ${g.nombre} aparece ${g.veces} veces (ninguna foto debe repetirse, salvo el logo en la barra y el pie)`);
 }
+
+/**
+ * Generador, después de armar la página (23-dic-2026, Coyote Maya AK: la misma foto de la plaza salía dos veces en
+ * "Más de nosotros" con dos nombres de archivo distintos; sinRepetidas solo compara la URL). Igual que sinRepetidas,
+ * pero por huella: cada copia que se ve igual a una anterior se cambia por el relleno. → {html, quitadas}
+ */
+export async function sinRepetidasPorHuella(html, { logos = [], negocio = null, huella = huellaDe } = {}) {
+  let s = String(html || '');
+  let quitadas = 0;
+  for (let vuelta = 0; vuelta < 40; vuelta++) {
+    const vistos = [];
+    let objetivo = null;
+    for (const o of imagenesQueCuentan(s, { logos })) {
+      const k = claveUrl(o.src);
+      const h = await huella(k).catch(() => null);
+      if (h === 'icono') continue;
+      const igual = vistos.some((x) => x.k === k || (typeof h === 'bigint' && typeof x.h === 'bigint' && distancia(h, x.h) <= 4));
+      if (!igual) { vistos.push({ k, h }); continue; }
+      if (o.tipo === 'img') { objetivo = o; break; }
+    }
+    if (!objetivo) break;
+    const tag = s.slice(objetivo.el.start, objetivo.el.openEnd);
+    s = s.slice(0, objetivo.el.start) + rellenoFoto(tag, palabraRelleno(s, objetivo.el.start, negocio), { fondo: esFotoDeFondo(s, tag) }) + s.slice(objetivo.el.openEnd);
+    quitadas++;
+  }
+  return { html: s, quitadas };
+}
