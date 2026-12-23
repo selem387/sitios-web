@@ -28,7 +28,13 @@ function tarjetas(planes) {
 
 const FUENTES = '<link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin><link href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,600;12..96,800&family=Figtree:wght@400;600;700&display=swap" rel="stylesheet">';
 
-export function paginaCalendario(cal, planes) {
+const MARCA = (p) => `<i class="marca ${p.publicada ? 'aprobada' : esc(p.decision)}">${p.publicada ? 'Publicada' : { aprobada: 'Aprobada', no: 'No sale', cambio: 'Cambio' }[p.decision] || ''}</i>`;
+/**
+ * Tres formas de la misma página: la del negocio antes de contratar (ver y elegir plan); la del cliente (aprobar sus
+ * publicaciones); y la del equipo, que se ve como la primera pero no cuenta visitas ni elige plan. Con sesión de operador,
+ * además corrige textos y manda rehacer.
+ */
+export function paginaCalendario(cal, planes, { equipo = false, operador = false, cliente = false } = {}) {
   const [a, m] = cal.mes.split('-').map(Number);
   const mes = MESES[m - 1];
   const total = new Date(Date.UTC(a, m, 0)).getUTCDate();
@@ -41,9 +47,9 @@ export function paginaCalendario(cal, planes) {
     const d = k + 1, i = porDia.get(d), ini = d === 1 && hueco ? ` style="grid-column-start:${hueco + 1}"` : '';
     if (i === undefined) return `<div class="dia vacio"${ini}><span class="num">${d}</span><span class="foto"></span></div>`;
     const p = pubs[i];
-    return `<button type="button" class="dia" data-i="${i}"${ini} aria-label="${semana(d)} ${d}, ver ${p.video ? 'video' : 'imagen'}"><span class="num">${d}</span><span class="foto"><img src="${esc(p.imagen)}" alt="" loading="${d < 22 ? 'eager' : 'lazy'}" decoding="async">${p.video ? '<svg class="tri" viewBox="0 0 10 12" aria-hidden="true"><path d="M0 0l10 6-10 6z"/></svg>' : ''}</span></button>`;
+    return `<button type="button" class="dia" data-i="${i}"${ini} aria-label="${semana(d)} ${d}, ver ${p.video ? 'video' : 'imagen'}"><span class="num">${d}</span><span class="foto"><img src="${esc(p.imagen)}" alt="" loading="${d < 22 ? 'eager' : 'lazy'}" decoding="async">${p.video ? '<svg class="tri" viewBox="0 0 10 12" aria-hidden="true"><path d="M0 0l10 6-10 6z"/></svg>' : ''}${p.decision || p.publicada ? MARCA(p) : ''}</span></button>`;
   }).join('');
-  const datos = { token: cal.token, ejemplo: cal.token === 'ejemplo', pubs: pubs.map((p) => ({ ...p, fecha: `${semana(p.dia)} ${p.dia} de ${mes}` })) };
+  const datos = { token: cal.token, ejemplo: cal.token === 'ejemplo', equipo, operador, cliente: cliente && !equipo, vende: !cliente, pubs: pubs.map((p) => ({ ...p, fecha: `${semana(p.dia)} ${p.dia} de ${mes}` })) };
   const cuenta = videos === pubs.length ? 'todas con video' : videos ? `${videos} con video` : '';
   return `<!doctype html><html lang="es-MX"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <title>Publicaciones de ${esc(cal.negocio)} para ${mes}</title><meta name="description" content="Mira día por día las ${pubs.length} publicaciones de ${esc(cal.negocio)} para ${mes}."><meta name="robots" content="noindex,nofollow"><meta name="theme-color" content="${colorLegible(cal.color)}">
@@ -94,28 +100,33 @@ dialog{border:0;padding:0;margin:0;color:var(--tinta);background:#fff;max-width:
 .texto{padding:18px 16px 0;max-width:62ch}.texto p{margin:0;white-space:pre-line;overflow-wrap:anywhere}.en{color:var(--gris);font-size:16px;margin-bottom:8px!important}
 #oferta{width:100%;max-height:94dvh;margin-top:auto;border-radius:18px 18px 0 0;overflow:auto;padding:6px 16px calc(22px + env(safe-area-inset-bottom));background:var(--fondo)}
 #oferta .tope{padding:8px 0 4px;align-items:flex-start}#oferta h2{margin:8px 0 12px;font-size:32px}
+.marca{position:absolute;left:0;right:0;top:0;font:700 12px/1.3 Figtree,sans-serif;letter-spacing:-.03em;padding:2px 0;text-align:center;background:#fff;color:#1c1d1b;overflow:hidden;white-space:nowrap}.marca.aprobada{background:#1d6b3a;color:#fff}.marca.no{background:#5b5e59;color:#fff}.marca.cambio{background:#ffe08a;color:#2b2100}
+.equipo{background:#fff3c9;color:#2b2100;font-size:16px;padding:10px 0}.equipo b{font-weight:700}
+.decide{display:grid;gap:10px;margin-top:20px}.decide .par{display:grid;grid-template-columns:1fr 1fr;gap:10px}.decide textarea{font:inherit;width:100%;min-height:150px;border:1px solid #8b8e88;border-radius:10px;padding:12px;background:#fff;color:inherit}.decide label{font-weight:600}
+.lleno{background:var(--c);color:#fff}.como{margin:0;font-weight:600}
 @media(hover:hover){.dia:not(.vacio):hover{transform:scale(1.04);z-index:1}.elegir:hover,.cta:hover{filter:brightness(.94)}}
-@media(min-width:760px){.marco{padding:0 28px}.semana,.mes{gap:12px}.semana{font-size:16px;text-align:left}.semana span span{display:inline}.dia{text-align:left}.foto,.visto .foto::after{border-radius:10px}.dia .num{font-size:19px}.tri{width:18px;height:21px;right:11px;bottom:11px}
+@media(max-width:420px){.marca{font-size:10.5px;letter-spacing:-.04em}}@media(min-width:760px){.marca{font-size:14px;letter-spacing:0;padding:4px}.marco{padding:0 28px}.semana,.mes{gap:12px}.semana{font-size:16px;text-align:left}.semana span span{display:inline}.dia{text-align:left}.foto,.visto .foto::after{border-radius:10px}.dia .num{font-size:19px}.tri{width:18px;height:21px;right:11px;bottom:11px}
 .planes{grid-template-columns:repeat(3,1fr)}.elegir{margin-top:auto!important}.cada{margin-bottom:18px}.incluye{grid-template-columns:1fr 1fr}
 #ver{width:min(980px,94vw);height:min(720px,92dvh);margin:auto;border-radius:16px;overflow:hidden}.cuerpo{display:grid;grid-template-columns:minmax(0,1.15fr) minmax(0,1fr);padding:0}.medio{height:100%;min-height:0}.texto{padding:20px 26px;overflow:auto}
 #oferta{width:min(960px,94vw);margin:auto;border-radius:18px;padding:14px 28px 28px}}
 @media(prefers-reduced-motion:reduce){*{transition:none!important}}
 </style></head><body>
-<header><div class="marco"><div class="quien">${cal.logo ? `<img src="${esc(cal.logo)}" alt="${esc(cal.negocio)}">` : `<span>${esc(cal.negocio)}</span>`}</div>
-<h1>Tu ${mes} ya está listo</h1><p>${pubs.length} publicaciones${cuenta ? `, ${cuenta}` : ''}. Toca un día para verla.</p></div></header>
+${equipo ? `<div class="equipo"><div class="marco"><b>Vista del equipo.</b> Así la ve el negocio. Lo que abras aquí no cuenta como su visita.${operador ? ' Al abrir un día puedes cambiar su texto o mandarla rehacer.' : ''}</div></div>` : ''}<header><div class="marco"><div class="quien">${cal.logo ? `<img src="${esc(cal.logo)}" alt="${esc(cal.negocio)}">` : `<span>${esc(cal.negocio)}</span>`}</div>
+<h1>${cliente ? `Aprueba tus publicaciones de ${mes}` : `Tu ${mes} ya está listo`}</h1><p>${cliente ? 'Toca un día, mírala y apruébala. Solo sale en tus redes lo que tú apruebas.' : `${pubs.length} publicaciones${cuenta ? `, ${cuenta}` : ''}. Toca un día para verla.`}</p></div></header>
 <main class="marco"><div class="semana" aria-hidden="true">${DIAS.map((d) => `<span>${d[0].toUpperCase()}<span>${d.slice(1)}</span></span>`).join('')}</div>
 <div class="mes">${celdas}</div>${videos ? '<p class="nota">Las que tienen un triángulo son videos.</p>' : ''}
-<section id="planes"><h2>Sigue publicando todos los días</h2>${tarjetas(planes)}</section></main>
-<div class="barra"><button type="button" class="cta" id="quiero">Quiero estas publicaciones</button></div>
+${cliente ? '<p class="aviso" id="avisoc" role="status" hidden></p>' : `<section id="planes"><h2>Sigue publicando todos los días</h2>${tarjetas(planes)}</section>`}</main>
+${cliente && equipo ? '' : `<div class="barra">${cliente ? '<button type="button" class="cta" id="todas"></button>' : '<button type="button" class="cta" id="quiero">Quiero estas publicaciones</button>'}</div>`}
 <dialog id="ver" aria-labelledby="fecha"><div class="tope"><strong id="fecha"></strong><button type="button" class="redondo" data-cerrar aria-label="Cerrar"><svg viewBox="0 0 24 24"><path d="M5 5l14 14M19 5L5 19"/></svg></button></div>
 <div class="cuerpo"><div class="medio"><div id="pieza" style="display:contents"></div><button type="button" class="redondo ant" aria-label="Día anterior"><svg viewBox="0 0 24 24"><path d="M15 4l-8 8 8 8"/></svg></button><button type="button" class="redondo sig" aria-label="Día siguiente"><svg viewBox="0 0 24 24"><path d="M9 4l8 8-8 8"/></svg></button></div>
-<div class="texto"><p class="en"></p><p id="copy"></p></div></div></dialog>
+<div class="texto"><p class="en"></p><p id="copy"></p>${datos.cliente || operador ? '<div class="decide"></div>' : ''}</div></div></dialog>
 <dialog id="oferta" aria-labelledby="ofertat"><div class="tope"><h2 id="ofertat">Elige tu plan</h2><button type="button" class="redondo" data-cerrar aria-label="Cerrar"><svg viewBox="0 0 24 24"><path d="M5 5l14 14M19 5L5 19"/></svg></button></div>${tarjetas(planes)}</dialog>
 <script>(()=>{
 const D=${json(datos)},$=(s,r=document)=>r.querySelector(s),$$=(s)=>[...document.querySelectorAll(s)];
 const ver=$('#ver'),oferta=$('#oferta'),vistos=new Set(),NOMBRE={facebook:'Facebook',instagram:'Instagram',tiktok:'TikTok',youtube:'YouTube',x:'X'};
+const VENDE=D.vende;
 let k=0,ofrecido=false,guardia=false;
-const avisa=(ev)=>fetch('/calendario/'+D.token+'/evento',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify(ev),keepalive:true}).then(r=>r.ok?r.json():Promise.reject(r.status));
+const avisa=(ev)=>D.equipo?Promise.resolve({ok:true}):fetch('/calendario/'+D.token+'/evento',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify(ev),keepalive:true}).then(r=>r.ok?r.json():Promise.reject(r.status));
 const anota=(ev)=>{avisa(ev).catch(()=>{})};
 anota({tipo:'abierto'});
 const lista=(r)=>{const n=r.map(x=>NOMBRE[x]||x);return n.length>1?n.slice(0,-1).join(', ')+' y '+n.at(-1):n[0]};
@@ -124,21 +135,46 @@ function pinta(i){k=i;const p=D.pubs[i],z=$('#pieza');
   const e=document.createElement(p.video?'video':'img');
   if(p.video){Object.assign(e,{poster:p.imagen,muted:true,loop:true,playsInline:true,controls:true,preload:'auto'});e.setAttribute('playsinline','');e.src=p.video}else{e.src=p.imagen;e.alt='Publicación del '+p.fecha}
   z.append(e);if(p.video)e.play().catch(()=>{});
+  decide(i);
   $('.ant').disabled=i===0;$('.sig').disabled=i===D.pubs.length-1;$('.cuerpo').scrollTop=0;$('.texto').scrollTop=0;
-  if(!vistos.has(i)){vistos.add(i);$('[data-i="'+i+'"]').classList.add('visto');anota({tipo:'dia',dia:p.dia})}}
+  if(!vistos.has(i)){vistos.add(i);if(VENDE)$('[data-i="'+i+'"]').classList.add('visto');anota({tipo:'dia',dia:p.dia})}}
+// Cliente: aprobar, pedir un cambio o que no salga. Equipo con sesión: corregir el texto o rehacerla.
+const pide=async(d)=>{const r=await fetch('/calendario/'+D.token+'/decidir',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify(d)}),j=await r.json().catch(()=>({}));if(!r.ok)throw new Error(j.error||'No se pudo. Intenta otra vez.');return j};
+const LETRERO={aprobada:'La aprobaste. Sale en su día.',no:'Dijiste que no salga.',cambio:'Pediste un cambio. Te avisamos cuando esté.'};
+function boton(t,f,c=''){const b=document.createElement('button');b.type='button';b.className='elegir '+c;b.textContent=t;b.onclick=f;return b}
+function decide(i){const z=$('.decide');if(!z)return;const p=D.pubs[i];z.textContent='';
+  const dice=(t)=>{const e=document.createElement('p');e.className='como';e.setAttribute('role','status');e.textContent=t;z.prepend(e)};
+  if(p.publicada)return dice('Ya se publicó.');
+  const hace=async(d,luego)=>{z.querySelectorAll('button').forEach(b=>b.disabled=true);try{const j=await pide({dia:p.dia,...d});luego(j);decide(i);marcas()}catch(e){decide(i);dice(e.message)}};
+  const escribe=(titulo,valor,ok,f)=>{z.textContent='';const l=document.createElement('label'),t=document.createElement('textarea');l.textContent=titulo;t.value=valor;t.id='escrito';l.htmlFor='escrito';
+    const par=document.createElement('div');par.className='par';par.append(boton('Cancelar',()=>decide(i)),boton(ok,()=>f(t.value.trim()),'lleno'));z.append(l,t,par);t.focus();par.scrollIntoView({block:'end'})};
+  const texto=()=>escribe('Texto de la publicación',p.texto,'Guardar',(v)=>v&&hace({que:'texto',texto:v},()=>{p.texto=v;$('#copy').textContent=v}));
+  if(D.cliente){if(p.decision)dice(LETRERO[p.decision]+(p.nota?' «'+p.nota+'»':''));
+    const fin=(e)=>()=>{p.decision=e;p.nota=null};
+    if(p.decision!=='aprobada')z.append(boton('Aprobar',()=>hace({que:'aprobar'},()=>{fin('aprobada')();const s=D.pubs.findIndex((x,j)=>j>i&&!x.decision&&!x.publicada);if(s>=0)setTimeout(()=>{if(ver.open&&k===i)pinta(s)},700)}),'lleno'));
+    const par=document.createElement('div');par.className='par';
+    par.append(boton('Cambiar el texto',texto),boton('Pedir otro cambio',()=>escribe('¿Qué le cambiamos?','','Pedir cambio',(v)=>v&&hace({que:'cambio',nota:v},()=>{p.decision='cambio';p.nota=v}))));z.append(par);
+    if(p.decision!=='no')z.append(boton('Que no salga',()=>hace({que:'no'},fin('no'))));
+  }else{if(p.decision)dice({aprobada:'El negocio la aprobó.',no:'El negocio no la quiere.',cambio:'El negocio pidió un cambio: '+(p.nota||'')}[p.decision]);
+    const par=document.createElement('div');par.className='par';par.append(boton('Cambiar el texto',texto),boton('Rehacer esta publicación',()=>escribe('¿Qué está mal? Se hace otra desde cero y tarda varios minutos.','','Rehacer',(v)=>hace({que:'rehacer',nota:v},(j)=>{setTimeout(()=>dice(j.mensaje||'Se está rehaciendo.'),0)}))));z.append(par)}}
+function marcas(){D.pubs.forEach((p,i)=>{const f=$('[data-i="'+i+'"] .foto');let m=$('.marca',f);const t=p.publicada?'Publicada':{aprobada:'Aprobada',no:'No sale',cambio:'Cambio'}[p.decision];if(!t)return m&&m.remove();if(!m){m=document.createElement('i');f.append(m)}m.className='marca '+(p.publicada?'aprobada':p.decision);m.textContent=t});
+  const b=$('#todas');if(!b)return;const n=D.pubs.filter(p=>!p.decision&&!p.publicada).length;b.dataset.n=n;b.dataset.seguro='';b.textContent=n?(n===D.pubs.length?'Aprobar las '+n:n===1?'Aprobar la que falta':'Aprobar las '+n+' que faltan'):'Ver qué sigue'}
+if($('#todas')){marcas();$('#todas').onclick=async()=>{const b=$('#todas');if(b.dataset.n==='0'){location.href='/calendario/'+D.token+'/listo';return}
+  if(!b.dataset.seguro){b.dataset.seguro='1';b.textContent='Sí, que salgan en mis redes';return}
+  b.disabled=true;try{await pide({dia:'todas',que:'aprobar'});D.pubs.forEach(p=>{if(!p.decision&&!p.publicada)p.decision='aprobada'});marcas()}catch(e){const a=$('#avisoc');a.textContent=e.message;a.hidden=false;marcas()}b.disabled=false}}
 // Atrás: con algo abierto lo cierra; sin nada abierto, la primera vez enseña los planes y la segunda sí sale.
 function abre(d){if(d.open)return;d.showModal();document.body.classList.add('fijo');history.pushState({capa:1},'')}
 function cierra(d,porAtras){if(!d.open)return;d.close();$('#pieza').textContent='';document.body.classList.remove('fijo');
   if(!porAtras)history.back();
   if(d===ver&&vistos.size>=3)setTimeout(ofrece,350)}
-function planes(){ofrecido=true;abre(oferta);oferta.scrollTop=0;anota({tipo:'planes'})}
-function ofrece(){if(!ofrecido&&!ver.open&&!oferta.open)planes()}
+function planes(){if(!VENDE)return;ofrecido=true;abre(oferta);oferta.scrollTop=0;anota({tipo:'planes'})}
+function ofrece(){if(VENDE&&!ofrecido&&!ver.open&&!oferta.open)planes()}
 let ignora=0;
 const back=history.back.bind(history);history.back=()=>{ignora++;back()};
 addEventListener('popstate',()=>{if(ignora){ignora--;return}
   const d=ver.open?ver:oferta.open?oferta:null;if(d)return cierra(d,true);
   if(guardia){guardia=false;if(!ofrecido)planes();else back()}});
-addEventListener('pointerdown',()=>{if(!guardia&&!ofrecido&&!ver.open&&!oferta.open){guardia=true;history.pushState({guardia:1},'')}},{once:true});
+addEventListener('pointerdown',()=>{if(VENDE&&!guardia&&!ofrecido&&!ver.open&&!oferta.open){guardia=true;history.pushState({guardia:1},'')}},{once:true});
 $$('.dia[data-i]').forEach(b=>b.onclick=()=>{pinta(+b.dataset.i);abre(ver)});
 $$('[data-cerrar]').forEach(b=>b.onclick=()=>cierra(b.closest('dialog')));
 [ver,oferta].forEach(d=>{d.addEventListener('cancel',e=>{e.preventDefault();cierra(d)});d.addEventListener('click',e=>{if(e.target===d){const r=d.getBoundingClientRect();if(e.clientY<r.top||e.clientY>r.bottom||e.clientX<r.left||e.clientX>r.right)cierra(d)}})});
@@ -148,15 +184,37 @@ ver.addEventListener('keydown',e=>{if(e.target.tagName==='VIDEO')return;if(e.key
 let x0=null,y0=0;const medio=$('.medio');medio.addEventListener('touchstart',e=>{x0=e.touches.length===1?e.touches[0].clientX:null;y0=e.touches[0].clientY},{passive:true});
 medio.addEventListener('touchend',e=>{if(x0===null)return;const t=e.changedTouches[0],dx=t.clientX-x0;if(Math.abs(dx)>50&&Math.abs(dx)>1.5*Math.abs(t.clientY-y0))mueve(dx<0?1:-1);x0=null});
 document.documentElement.addEventListener('mouseleave',e=>{if(e.clientY<=0&&vistos.size&&matchMedia('(hover:hover)').matches)ofrece()});
-$('#quiero').onclick=planes;
-new IntersectionObserver((v,o)=>{if(v[0].isIntersecting){ofrecido=true;o.disconnect();anota({tipo:'planes'})}},{threshold:.35}).observe($('#planes .planes'));
+if(VENDE){$('#quiero').onclick=planes;
+new IntersectionObserver((v,o)=>{if(v[0].isIntersecting){ofrecido=true;o.disconnect();anota({tipo:'planes'})}},{threshold:.35}).observe($('#planes .planes'))}
 $$('.elegir').forEach(b=>b.onclick=async()=>{const caja=b.closest('#oferta,#planes'),av=$('.aviso',caja);let t;
   $$('.elegir').forEach(x=>x.disabled=true);
   try{const r=await avisa({tipo:'plan',plan:b.dataset.plan});if(r.pago){location.href=r.pago;return}
-    t=D.ejemplo?'Esta es una muestra. En la página de tu negocio, aquí sigue el pago.':'Anotamos tu plan. Contéstanos por WhatsApp y lo dejamos activo.'}
+    t=D.equipo?'Vista del equipo. Al negocio, aquí le sigue el pago.':D.ejemplo?'Esta es una muestra. En la página de tu negocio, aquí sigue el pago.':'Anotamos tu plan. Contéstanos por WhatsApp y lo dejamos activo.'}
   catch{t='No se pudo guardar tu plan. Revisa tu conexión y vuelve a tocar el botón.'}
   $$('.elegir').forEach(x=>x.disabled=false);av.textContent=t;av.hidden=false;av.scrollIntoView({block:'nearest',behavior:'smooth'})});
 })()</script></body></html>`;
+}
+
+const SUELTA = (titulo, cuerpo, { extra = '', color = null } = {}) => `<!doctype html><html lang="es-MX"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="robots" content="noindex,nofollow"><title>${esc(titulo)}</title>${extra}${FUENTES}<style>
+:root{--c:${colorLegible(color)}}*{box-sizing:border-box}body{margin:0;background:#f7f8f5;color:#1c1d1b;font:18px/1.5 Figtree,system-ui,sans-serif}main{max-width:36em;margin:0 auto;padding:clamp(40px,9vh,96px) 18px 60px}
+h1,h2{font-family:"Bricolage Grotesque",Figtree,sans-serif;letter-spacing:-.02em;text-wrap:balance}h1{font-weight:800;font-size:clamp(32px,8vw,46px);line-height:1.05;margin:0 0 14px}h2{font-size:22px;line-height:1.2;margin:0 0 4px;font-weight:600}p{margin:0 0 12px}
+ol{list-style:none;margin:28px 0 0;padding:0;counter-reset:n}li{counter-increment:n;border-top:1px solid #cfd2cb;padding:20px 0 22px 46px;position:relative}li::before{content:counter(n);position:absolute;left:0;top:19px;width:30px;height:30px;border-radius:50%;border:2px solid var(--c);color:var(--c);font-weight:700;display:grid;place-items:center;line-height:1}
+li.hecho::before{content:"✓";background:var(--c);color:#fff}.b{display:inline-block;min-height:50px;border-radius:10px;padding:11px 20px;font:700 18px/1.4 Figtree,sans-serif;border:2px solid var(--c);background:var(--c);color:#fff;text-decoration:none;cursor:pointer;margin-top:6px}.b.s{background:#fff;color:var(--c)}
+.prueba{background:#fff3c9;color:#2b2100;border-radius:10px;padding:12px 16px;font-weight:600;margin-bottom:22px}:focus-visible{outline:3px solid var(--c);outline-offset:3px}@media(max-width:480px){.b{display:block;width:100%;text-align:center}}
+</style></head><body><main>${cuerpo}</main></body></html>`;
+export const paginaAviso = (titulo, texto, extra = '') => SUELTA(titulo, `<h1>${esc(titulo)}</h1><p>${esc(texto)}</p>`, { extra });
+
+/** Pago del negocio de prueba: hace las veces de Stripe. No pide tarjeta ni cobra. */
+export const paginaPagoPrueba = (cal, plan) => SUELTA('Pago de prueba', `<p class="prueba">Prueba: aquí no se cobra nada ni se pide tarjeta. Un negocio real vería la página de pago de Stripe.</p><h1>${esc(plan.nombre)}: ${plan.clave === 'mes' ? 'hoy $0' : peso(plan.total)}</h1>
+<p>${plan.clave === 'mes' ? `Deja su tarjeta, hoy no paga nada y después son ${peso(plan.total)} al mes.` : `Un solo pago de ${peso(plan.total)}. No se renueva solo.`}</p>
+<form method="post"><button class="b">Simular pago aprobado</button></form><p style="margin-top:12px"><a class="b s" href="/calendario/${esc(cal.token)}#planes">Regresar sin pagar</a></p>`, { color: cal.color });
+
+/** Después de pagar: lo que sigue, con su avance. x = venta.pasos() */
+export function paginaListo(cal, x) {
+  if (!x.pagado) return SUELTA('Estamos confirmando tu pago', '<h1>Estamos confirmando tu pago</h1><p>Tarda unos segundos. Esta página se actualiza sola.</p>', { extra: '<meta http-equiv="refresh" content="5">', color: cal.color });
+  return SUELTA(x.titulo, `${x.prueba ? '<p class="prueba">Prueba: nada de lo que hagas aquí sale en redes ni se cobra.</p>' : ''}<h1>${esc(x.titulo)}</h1><p>${esc(x.detalle)}</p>
+<ol>${x.pasos.map((p) => `<li${p.hecho ? ' class="hecho"' : ''}><h2>${esc(p.titulo)}</h2><p>${esc(p.detalle)}</p>${p.liga ? `<a class="b${p.hecho ? ' s' : ''}" href="${esc(p.liga)}">${esc(p.boton)}</a>` : ''}</li>`).join('')}</ol>
+${x.simular ? `<form method="post" action="/calendario/${esc(cal.token)}/simular"><button class="b s">Simular la publicación de hoy</button></form>` : ''}`, { color: cal.color });
 }
 
 export const paginaNoEsta = () => `<!doctype html><html lang="es-MX"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Calendario no encontrado</title>${FUENTES}</head><body style="font:18px/1.5 Figtree,system-ui,sans-serif;max-width:30em;margin:16vh auto;padding:0 20px;color:#1c1d1b"><h1 style="font:800 34px/1.1 'Bricolage Grotesque',sans-serif">No encontramos este calendario</h1><p>Revisa que la liga esté completa o vuelve a abrirla desde el mensaje de WhatsApp.</p></body></html>`;

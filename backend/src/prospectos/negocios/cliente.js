@@ -22,7 +22,8 @@ const guarda = () => mem.set('neg_estado', JSON.stringify(S));
 const sin = (s) => String(s).normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
 const pasa = (b) => (!S.q || sin(b.n).includes(sin(S.q.trim()))) && (!S.giro || b.g === S.giro) && (!S.op || b.o === S.op);
 const de = (e) => items.filter((b) => b.e === e && pasa(b)); // ya vienen ordenados: lo más atrasado primero
-const boton = (b) => (b.fase === 'nada' ? 'Generar más' : b.fase === 'chat' ? (b.chat ? 'Seguir en el chat' : '') : b.fila ? 'Ver mensaje' : E[b.e].b);
+const MANDA = { publicaciones: 'Enviar publicaciones', planes: 'Enviar planes' };
+const boton = (b) => (b.mes?.puede && b.e !== 'listos' ? MANDA[b.mes.puede] : b.fase === 'nada' ? 'Generar más' : b.fase === 'chat' ? (b.chat ? 'Seguir en el chat' : '') : b.fila ? 'Ver mensaje' : E[b.e].b);
 const editorDe = (b, i) => '/editor/' + b.f + '/' + (i || b.p1 || 1);
 const vista = (b) => CFG.negocio + '/p/' + b.f + '?eq=1&de=negocios';
 const mini = (b, i) => `<span class="mini">${i ? `<img alt="" loading="lazy" data-mini="/negocios/mini/${b.f}/${i}" src="/negocios/mini/${b.f}/${i}">` : ''}</span>`;
@@ -36,7 +37,7 @@ const accion = (b) => {
   return `<button class="${b.e === 'listos' ? 'b1' : 'b2'}" type="button" data-abre="${b.f}" ${al}>${t}</button>`;
 };
 const quienEs = (b) => esc([GI[b.g], b.o].filter(Boolean).join(' · '));
-const fila = (b) => `<li>${mini(b, b.p1)}<div><h3>${esc(b.n)}</h3><small>${quienEs(b)}</small></div><div class="estado">${esc(b.s)}${b.tarde ? `<span class="tarde">${esc(b.tarde)}</span>` : ''}</div><div class="acc">${b.e === 'listos' ? `<a class="b2" href="${vista(b)}" aria-label="Vista del negocio: ${esc(b.n)}">Vista del negocio</a>` : ''}${accion(b)}</div></li>`;
+const fila = (b) => `<li>${mini(b, b.p1)}<div><h3>${esc(b.n)}</h3><small>${quienEs(b)}</small></div><div class="estado">${esc(b.s)}${b.mes && b.e !== 'revisar' ? `<span class="demes">${esc(b.mes.titulo)}. ${esc(b.mes.estado)}</span>` : ''}${b.tarde ? `<span class="tarde">${esc(b.tarde)}</span>` : ''}</div><div class="acc">${b.e === 'listos' ? `<a class="b2" href="${vista(b)}" aria-label="Vista del negocio: ${esc(b.n)}">Vista del negocio</a>` : ''}${accion(b)}</div></li>`;
 
 function minis(raiz) {
   for (const im of raiz.querySelectorAll('img[data-mini]')) {
@@ -73,7 +74,7 @@ const para = (b) => `<div><h3>A quién le llega</h3><dl class="quien"><dt>Negoci
 const carta = (t, m) => `<div><h3>${t}</h3><div class="msg">${esc(m)}</div></div>`;
 const props = (b) => `<div><h3>Propuestas que verá</h3><div class="props">${b.props.map(([i, nom]) => `<div class="prop"><a class="abre" href="${editorDe(b, i)}" aria-label="Abrir la propuesta ${i} en el editor">${mini(b, i)}</a><b>Propuesta ${i}${nom ? ' · ' + esc(nom) : ''}</b><div class="fila"><a class="enlace" href="${editorDe(b, i)}">Editar</a></div></div>`).join('')}</div></div>`;
 // Abre WhatsApp en otra pestaña con el texto escrito: el servidor lo anota y no manda nada.
-const waForm = (b, a, t, dentro = '') => `<form method="post" action="/negocios/${b.f}/${a}" target="_blank" data-wa="${a}">${dentro}<button class="b1" type="submit"${b.cel ? '' : ' disabled'}>${t}</button></form>`;
+const waForm = (b, a, t, dentro = '', cl = 'b1') => `<form method="post" action="/negocios/${b.f}/${a}" target="_blank" data-wa="${a}">${dentro}<button class="${cl}" type="submit"${b.cel ? '' : ' disabled'}>${t}</button></form>`;
 const AVISO = '<p>Se abre WhatsApp con el mensaje escrito. Mándalo desde ahí.</p>';
 function ficha() {
   const b = items.find((x) => x.f === abierto); if (!b) return $('d').close();
@@ -96,6 +97,13 @@ function ficha() {
   if (b.e === 'clientes') {
     c = (b.mal ? `<div class="nota"><b>${esc(b.mal)}.</b>Si no se cubre, su página se pone en pausa.</div>` : '') + `<div>${mini(b, b.p1)}</div><dl class="quien"><dt>Dominio</dt><dd>${esc(b.dom || 'Sin dominio todavía')}</dd>${b.plan ? `<dt>Plan</dt><dd>${esc(b.plan)}</dd>` : ''}<dt>Estado</dt><dd>${esc(b.s)}</dd></dl>` + (b.mal && b.texto ? carta('Aviso que va a leer', b.texto) : '');
     p = (b.mal && b.texto ? waForm(b, 'cobro', 'Enviar aviso de cobro') + AVISO : '') + (b.dom || b.pag ? `<a class="${b.mal ? 'b2' : 'b1'}" href="${esc(b.pag || 'https://' + b.dom)}" target="_blank" rel="noopener">Abrir su página</a>${b.chat ? `<a class="b2" href="${b.chat}">Abrir su chat</a>` : ''}` : b.p1 ? `<a class="b2" href="${editorDe(b)}">Abrir en el editor</a>` : '');
+  }
+  // Sus publicaciones del mes: cómo van y, si toca, el mensaje que sigue. Va arriba porque es lo que hay que hacer.
+  if (b.mes) {
+    const q = b.mes.puede;
+    c = `<div class="nota"><b>${esc(b.mes.titulo)}.</b>${esc(b.mes.estado)}.${b.mes.liga ? `<div class="par"><a class="b2" href="${esc(b.mes.liga)}" target="_blank" rel="noopener">Ver su calendario</a></div>` : ''}</div>`
+      + (q ? para(b) + carta(q === 'planes' ? 'Mensaje con los planes' : 'Mensaje con sus publicaciones', b.mes.texto) : '') + (q ? c.replace(para(b), '') : c);
+    if (q) p = waForm(b, q, MANDA[q]) + AVISO + p.replace(AVISO, '').replaceAll('class="b1"', 'class="b2"');
   }
   $('d').innerHTML = `<div class="dt"><div><span class="et">${E[b.e].n}</span><h2 id="dn">${esc(b.n)}</h2><span class="sm">${quienEs(b)}</span>${b.tarde ? `<span class="tarde">${esc(b.tarde)}</span>` : ''}</div><button class="x" type="button" data-cierra aria-label="Cerrar">✕</button></div><div class="dc">${c}</div><div class="dp">${p}</div>`;
   minis($('d'));
@@ -137,7 +145,7 @@ document.addEventListener('click', (ev) => {
 });
 document.addEventListener('submit', (ev) => {
   const a = ev.target.dataset.wa; if (!a) return;
-  const b = items.find((y) => y.f === abierto), dicho = { enviar: `Se abrió WhatsApp con el mensaje para ${b.n}. Ya está en Enviados.`, seguir: `Se abrió WhatsApp con el seguimiento para ${b.n}.`, responder: `Se abrió WhatsApp con tu respuesta para ${b.n}.`, cobro: `Se abrió WhatsApp con el aviso para ${b.n}.` }[a];
+  const b = items.find((y) => y.f === abierto), dicho = { enviar: `Se abrió WhatsApp con el mensaje para ${b.n}. Ya está en Enviados.`, seguir: `Se abrió WhatsApp con el seguimiento para ${b.n}.`, responder: `Se abrió WhatsApp con tu respuesta para ${b.n}.`, cobro: `Se abrió WhatsApp con el aviso para ${b.n}.`, publicaciones: `Se abrió WhatsApp con las publicaciones para ${b.n}.`, planes: `Se abrió WhatsApp con los planes para ${b.n}.` }[a];
   // Se cierra después de que el navegador tomó el formulario.
   setTimeout(() => { $('d').close(); toast(dicho, a === 'enviar' ? { f: b.f, a: 'deshacer' } : null, 12); setTimeout(refresca, 1200); }, 60);
 });

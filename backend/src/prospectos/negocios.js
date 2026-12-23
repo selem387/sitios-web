@@ -12,6 +12,8 @@ import * as pdb from './db.js';
 import { DOMINIOS } from './correos.js';
 import { aprobadasPorEquipo } from './rutas.js';
 import { conLigaUnica, codigoFijo, ponerCodigo } from './ligas.js';
+import { SQL_MES, paraFicha } from '../mes/venta.js';
+import { registrarPrueba } from '../mes/prueba.js';
 import { COLUMNAS, AJENO, ajeno, cartel } from './asignacion.js';
 
 const R = () => import('./rutas.js');
@@ -32,6 +34,7 @@ export async function migrarNegocios({ q = pdb.q } = {}) {
     await (await import('./suscripcion_prospecto.js')).migrarSuscripcion();
     await (await import('./calentamiento.js')).migrarCalentamiento();
     await (await import('./revision_auto.js')).migrarAuto();
+    await (await import('../mes/venta.js')).migrarVenta();
   }
   for (const col of ['propuestas_aprobadas_en timestamptz', 'propuestas_aprobadas_por text', 'generando_desde timestamptz', ...COLUMNAS]) await q(`ALTER TABLE prospeccion.negocios ADD COLUMN IF NOT EXISTS ${col}`);
   if (q === pdb.q) listo = true;
@@ -66,7 +69,7 @@ export function etapaDe(f, nv, { ahora = new Date() } = {}) {
     const s = f.suscripcion_estado;
     const mal = f.pausada ? 'su página está en pausa' : s === 'pago_fallido' ? 'falló el cobro de este mes' : s === 'cancelara' ? 'canceló y termina este mes' : f.pago_estado === 'baja' || s === 'baja' ? `dejó de pagar${f.pausa_en ? `, su página se pausa el ${dia(f.pausa_en)}` : ''}` : null;
     const gratis = f.mes_gratis_hasta && new Date(f.mes_gratis_hasta) > ahora ? Math.ceil((new Date(f.mes_gratis_hasta) - ahora) / DIA) : 0;
-    return { e: 'clientes', desde: null, mal, estado: mal ? 'Suscripción con problema' : gratis ? `Mes gratis, le quedan ${plural(gratis, 'día', 'días')}` : 'Suscripción activa' };
+    return { e: 'clientes', desde: null, mal, estado: mal ? 'Suscripción con problema' : f.plan_hasta ? `Plan de ${f.plan_clave === 'anio' ? '1 año' : '3 meses'}, llega hasta el ${dia(f.plan_hasta)} de ${new Date(f.plan_hasta).getUTCFullYear()}` : gratis ? `Mes gratis, le quedan ${plural(gratis, 'día', 'días')}` : 'Suscripción activa' };
   }
   const enviado = fecha(f.enviado_en);
   // Solo cuenta como interés lo que pasó después de escribirle: antes, quien tocó "Me gusta esta" fue alguien del equipo.
@@ -112,10 +115,12 @@ export const SQL_NEGOCIOS = `SELECT n.*,
       FROM prospeccion.envios v WHERE v.negocio_id = n.id AND v.canal = 'whatsapp' AND v.paso = 0) AS wa0,
     (SELECT json_build_object('estado', v.estado, 'creado', v.creado) FROM prospeccion.envios v WHERE v.negocio_id = n.id AND v.canal = 'correo' AND v.paso = 0) AS correo0,
     greatest((SELECT max(v.creado) FROM prospeccion.envios v WHERE v.negocio_id = n.id AND v.canal = 'whatsapp' AND v.paso > 0 AND v.estado IN ('manual','enviado')),
+      (SELECT greatest(max(m.enviado_en), max(m.planes_en)) FROM prospeccion.meses m WHERE m.negocio_id = n.id),
       (SELECT max(k.creado) FROM prospeccion.clics k WHERE k.negocio_id = n.id AND k.tipo IN ('seguimiento_manual','respuesta_manual'))) AS seguido,
     (SELECT json_build_object('texto', m.texto, 'creado', m.creado) FROM prospeccion.wa_mensajes m WHERE m.negocio_id = n.id AND m.de = 'prospecto' ORDER BY m.creado DESC, m.id DESC LIMIT 1) AS ultimo_de_ellos,
     (SELECT max(m.creado) FROM prospeccion.wa_mensajes m WHERE m.negocio_id = n.id AND m.de <> 'prospecto') AS ultimo_nuestro,
     env.enviado_en,
+    ${SQL_MES},
     (SELECT min(r.creado) FROM prospeccion.revision_auto r WHERE r.negocio_id = n.id AND r.token = n.token AND NOT r.prueba) AS primera_revision,
     least((SELECT min(m.creado) FROM prospeccion.wa_mensajes m WHERE m.negocio_id = n.id AND m.de = 'prospecto'),
       (SELECT min(k.creado) FROM prospeccion.clics k WHERE k.negocio_id = n.id AND k.tipo IN ('respondio_manual','whatsapp') AND k.creado >= env.enviado_en)) AS respondio,
@@ -156,6 +161,10 @@ export async function paraPagina(f, { ahora = new Date(), operadora = null, q = 
   const x = { f: f.folio, n: f.nombre, g: giroDe(f), e: et.e, d: at.dias, o: op === 'el equipo' ? '' : op || '', s: et.estado, tarde: at.tarde, p1: vis[0]?.i || null };
   const cel = f.wa0?.destino || A.celular(f);
   if (et.e === 'preparacion') x.fase = et.fase;
+  // Sus publicaciones del mes y qué toca mandarle (mes/venta.js).
+  const mp = et.e === 'bajas' ? null : paraFicha(f, { ahora });
+  if (mp) { x.mes = mp; if (mp.puede && !x.cel) x.cel = conMas(cel); }
+  if (f.prueba) x.prueba = 1;
   if (et.e === 'listos') {
     Object.assign(x, { cel: conMas(cel), texto: O.textoWhatsApp(f), props: paraNegocio(f).map((o) => [o.i, o.nombre || '']) });
     const c = f.calentamiento;
@@ -293,6 +302,7 @@ export async function abrirCobro(n) { return waDe(n, (await import('./suscripcio
 /* ---------------- Rutas (websites.timewins.ai/negocios, solo operadores) ---------------- */
 
 export function registrarNegocios(app, operador, deps = {}) {
+  registrarPrueba(app, operador, deps);
   const sinCache = { 'cache-control': 'no-store', 'x-robots-tag': 'noindex' };
   const leer = deps.leer || leerNegocios;
   const uno = deps.uno || unNegocio;
@@ -333,6 +343,8 @@ export function registrarNegocios(app, operador, deps = {}) {
     seguir: (n, c, cuenta) => abrirSeguimiento(n, { correo: cuenta.email || null }),
     responder: async (n, c) => abrirRespuesta(n, (await c.req.parseBody()).texto),
     cobro: (n) => abrirCobro(n),
+    publicaciones: async (n, c, cuenta) => (await import('../mes/venta.js')).abrirPublicaciones(n, { correo: cuenta.email || null }),
+    planes: async (n, c, cuenta) => (await import('../mes/venta.js')).abrirPlanes(n, { correo: cuenta.email || null }),
   };
   app.post('/negocios/:folio/:accion', async (c) => {
     const { res, cuenta } = await operador(c);

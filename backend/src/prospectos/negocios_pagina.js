@@ -24,12 +24,16 @@ export function paginaNegocios({ items = [], cuenta = {} } = {}) {
 <nav class="etapas" aria-label="Etapas"><div class="w"><div id="tabs"></div></div></nav>
 <div class="w"><div class="panel"><div class="que"><div><h2 id="queT" hidden></h2><p id="que"></p></div><div id="aparte"></div></div><div id="list" aria-live="polite"></div></div></div>
 </main>
+<p class="w pruebaL"><a class="enlace" href="/negocios/prueba">Negocio de prueba</a></p>
 <div class="sig" id="sig" hidden><button class="b1" type="button" id="sigB"></button></div>
 <dialog id="d" aria-labelledby="dn"></dialog>
 <div id="toast" role="status" hidden><span></span><button class="b2" type="button">Deshacer</button></div>
 <script type="application/json" id="cfg">${jsonSeguro(cfg)}</script>
 <script>${JS}</script></body></html>`;
 }
+
+/** Página suelta con la misma barra (negocio de prueba). */
+export const paginaSuelta = (titulo, cuerpo) => `${cabeza(titulo)}<header class="barra"><div class="w"><a class="marca" href="/negocios" aria-label="websites.timewins.ai">${LOGO}<b>websites.timewins.ai</b></a><div class="info"></div><a class="b2" href="/negocios">Negocios</a></div></header><main class="w"><div class="panel suelta">${cuerpo}</div></main></body></html>`;
 
 /** Pestaña que se abrió para WhatsApp y no se pudo: dice por qué y cómo volver. */
 export function paginaAviso(motivo, titulo = 'No se abrió WhatsApp', boton = 'Volver a la lista') {

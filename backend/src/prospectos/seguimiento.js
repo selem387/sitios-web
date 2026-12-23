@@ -36,7 +36,7 @@ export async function candidatosAbrio({ q = pdb.q, limite = 20 } = {}) {
     JOIN prospeccion.clics k ON k.negocio_id = n.id AND k.tipo IN ('ver','elige','elige_cambios','no_gusta','whatsapp')
       AND k.creado > coalesce((v.detalle->>'enviado')::timestamptz, v.creado) AND coalesce(k.agente, '') !~* $2
       AND (k.tipo <> 'ver' OR ${SQL_ES_DEL_NEGOCIO("v.detalle->>'codigo' IS NULL")})
-    WHERE NOT n.baja AND NOT coalesce(n.wa_humano, false) AND coalesce(n.pago_estado, '') <> 'pagado'
+    WHERE NOT n.baja AND to_jsonb(n)->>'prueba' IS DISTINCT FROM 'true' AND NOT coalesce(n.wa_humano, false) AND coalesce(n.pago_estado, '') <> 'pagado'
       AND NOT EXISTS (SELECT 1 FROM prospeccion.wa_mensajes m WHERE m.negocio_id = n.id AND m.de = 'prospecto')
       AND NOT EXISTS (SELECT 1 FROM prospeccion.envios s WHERE s.negocio_id = n.id AND s.canal = 'whatsapp' AND s.paso = ${PASO_ABRIO})
     GROUP BY n.id, n.folio, n.nombre, v.destino

@@ -7,6 +7,9 @@
 // - GET /calendario/<token>: la página. GET /calendario/ejemplo: muestra con un café ficticio (no guarda nada ni cobra).
 // - POST /calendario/<token>/evento: qué hizo el cliente (abrió, vio un día, vio los planes, eligió plan). De aquí sale el
 //   segundo WhatsApp: calendarios.abierto y calendarios.plan.
+// - ?eq=1 (o la sesión de un operador): vista del equipo. Se ve igual, pero no cuenta como visita ni elige plan.
+// - Calendario de un prospecto (referencia prospecto:<folio>:<mes>): pago, siguientes pasos y aprobación en mes/venta.js y
+//   mes/publicar.js. `decisiones` guarda lo que se decidió de cada día; el generador nunca la toca.
 // Planes (22-dic-2026): $10 por publicación por red, 30 al mes en 2 redes = $600; 3 meses con 20% menos; 1 año con 50%.
 import crypto from 'node:crypto';
 import fs from 'node:fs/promises';
@@ -16,7 +19,7 @@ import * as db from '../entrevista/db.js';
 import { config } from '../config.js';
 import { HttpError } from '../util.js';
 import { FRECUENCIAS, PRECIO_PUBLICACION } from '../prospectos/oferta.js';
-import { paginaCalendario, paginaNoEsta } from './pagina.js';
+import { paginaCalendario, paginaNoEsta, paginaAviso, paginaPagoPrueba, paginaListo } from './pagina.js';
 
 const DIR_MUESTRA = path.join(path.dirname(fileURLToPath(import.meta.url)), 'muestra');
 const REDES = new Set(['facebook', 'instagram', 'tiktok', 'youtube', 'x']);
@@ -49,7 +52,8 @@ export function migrar({ q = db.q } = {}) {
       plan_elegido   timestamptz,
       creado         timestamptz NOT NULL DEFAULT now(),
       actualizado    timestamptz NOT NULL DEFAULT now()
-    );`).catch((e) => { listo = null; throw e; });
+    );
+    ALTER TABLE calendarios ADD COLUMN IF NOT EXISTS decisiones jsonb NOT NULL DEFAULT '{}'; -- { "<dia>": { estado: aprobada|no|cambio, texto, nota, en, publicada_en } }`).catch((e) => { listo = null; throw e; });
   return listo;
 }
 
@@ -102,6 +106,35 @@ export async function leer(token, { q = db.q } = {}) {
   return (await q('SELECT * FROM calendarios WHERE token=$1', [token])).rows[0] || null;
 }
 
+const esProspecto = (cal) => /^prospecto:/.test(cal?.referencia || '');
+/** Publicaciones con el texto corregido por el cliente o el equipo, si lo hay. */
+export const conCambios = (cal) => cal.publicaciones.map((p) => { const d = cal.decisiones?.[p.dia]; return { ...p, ...(d?.texto ? { texto: d.texto } : {}), decision: d?.estado || null, nota: d?.nota || null, publicada: d?.publicada_en || null }; });
+
+export const DECISIONES = { aprobar: 'aprobada', no: 'no', cambio: 'cambio', pendiente: null };
+/** Decide sobre un día (o 'todas' las que faltan). Lo ya publicado no cambia. → decisiones */
+export async function decidir(token, { dia, que, texto, nota } = {}, { q = db.q, por = 'cliente' } = {}) {
+  const c = await leer(token, { q });
+  if (!c) throw new HttpError(404, 'No existe ese calendario');
+  if (que !== 'texto' && !Object.hasOwn(DECISIONES, que)) mal('acción desconocida');
+  const dias = dia === 'todas' ? c.publicaciones.map((p) => p.dia).filter((d) => !c.decisiones?.[d]?.estado) : [Number(dia)];
+  if (dia === 'todas' && que !== 'aprobar') mal('solo se pueden aprobar todas');
+  const nuevo = {};
+  for (const d of dias) {
+    if (!c.publicaciones.some((p) => p.dia === d)) mal('día no válido');
+    const a = c.decisiones?.[d] || {};
+    if (a.publicada_en) throw new HttpError(409, 'Esa publicación ya salió.');
+    const x = { ...a, en: new Date().toISOString(), por };
+    if (que === 'texto') x.texto = String(texto || '').trim().slice(0, 2200) || mal('El texto no puede quedar vacío.');
+    else { x.estado = DECISIONES[que]; x.nota = que === 'cambio' ? String(nota || '').trim().slice(0, 1000) || mal('Escribe qué quieres cambiar.') : null; }
+    nuevo[d] = x;
+  }
+  if (!dias.length) return c.decisiones || {};
+  return (await q('UPDATE calendarios SET decisiones = decisiones || $2::jsonb, actualizado=now() WHERE token=$1 RETURNING decisiones', [token, JSON.stringify(nuevo)])).rows[0].decisiones;
+}
+
+/** Se rehizo esa publicación: lo decidido sobre la anterior ya no vale. */
+export const olvidar = (token, dia, { q = db.q } = {}) => q('UPDATE calendarios SET decisiones = decisiones - $2, actualizado=now() WHERE token=$1', [token, String(dia)]);
+
 /** Anota lo que hizo el cliente. → { ok, pago? } */
 export async function anotar(token, ev, { q = db.q } = {}) {
   if (!EVENTOS.includes(ev?.tipo)) mal('evento desconocido');
@@ -117,9 +150,9 @@ export async function anotar(token, ev, { q = db.q } = {}) {
   if (ev.tipo === 'plan') {
     if (!PLANES.some((p) => p.clave === ev.plan)) mal('plan no válido');
     await q('UPDATE calendarios SET plan=$2, plan_elegido=now() WHERE token=$1', [token, ev.plan]);
-    return { ok: true, pago: c.ligas_pago?.[ev.plan] || null };
   }
-  return { ok: true };
+  const r = esProspecto(c) ? await (await import('../mes/venta.js')).alEvento(c, ev).catch((e) => { console.error('[calendario] prospecto', e.message); return {}; }) : {};
+  return ev.tipo === 'plan' ? { ok: true, pago: r.pago || c.ligas_pago?.[ev.plan] || null } : { ok: true };
 }
 
 let muestra = null;
@@ -154,18 +187,72 @@ function autorizar(c) {
   if (!b.length || a.length !== b.length || !crypto.timingSafeEqual(a, b)) throw new HttpError(401, 'X-API-Key inválida');
 }
 
-export function registerCalendarioRoutes(app, wrap, { q = db.q } = {}) {
-  app.post('/calendario/v1', wrap(async (c) => { autorizar(c); return guardar(await c.req.json().catch(() => mal('JSON inválido')), { q }); }));
+/** ¿Quien mira es del equipo? Por ?eq=1 (solo mira) o por su sesión de operador (además puede corregir). */
+async function quienMira(c) {
+  const cuenta = await (await import('../cuentas/index.js')).cuentaDe(c).catch(() => null);
+  return { operador: Boolean(cuenta?.operador), equipo: Boolean(cuenta?.operador) || c.req.query('eq') === '1' };
+}
+
+export function registerCalendarioRoutes(app, wrap, { q = db.q, mira = quienMira, mismoSitio = null } = {}) {
+  const V = () => import('../mes/venta.js');
+  const cabeceras = (c) => { c.header('x-robots-tag', 'noindex, nofollow'); c.header('cache-control', 'no-store'); };
+  const cuerpo = (c) => c.req.json().catch(() => mal('JSON inválido'));
+  const propio = async (c) => (mismoSitio || (await import('../cuentas/salir.js')).mismoSitio)(c);
+  app.post('/calendario/v1', wrap(async (c) => { autorizar(c); return guardar(await cuerpo(c), { q }); }));
   app.get('/calendario/muestra/:nombre', servirMuestra);
   app.get('/calendario/:token', wrap(async (c) => {
     const t = c.req.param('token');
     const cal = t === 'ejemplo' ? await ejemplo() : await leer(t, { q });
     c.header('x-robots-tag', 'noindex, nofollow');
     c.header('cache-control', 'no-cache');
-    return cal ? c.html(paginaCalendario(cal, PLANES)) : c.html(paginaNoEsta(), 404);
+    if (!cal) return c.html(paginaNoEsta(), 404);
+    const { equipo, operador } = t === 'ejemplo' ? {} : await mira(c);
+    const x = esProspecto(cal) ? await (await V()).contexto(cal).catch((e) => { console.error('[calendario] contexto', e.message); return null; }) : null;
+    return c.html(paginaCalendario({ ...cal, publicaciones: conCambios(cal) }, PLANES, { equipo, operador: operador && Boolean(x), cliente: Boolean(x?.pagado) }));
   }));
   app.post('/calendario/:token/evento', wrap(async (c) => {
-    const ev = await c.req.json().catch(() => mal('JSON inválido'));
+    const ev = await cuerpo(c);
     return c.req.param('token') === 'ejemplo' ? { ok: true, ejemplo: true } : anotar(c.req.param('token'), ev, { q });
   }));
+  // Aprobar, rechazar, pedir un cambio o corregir el texto: el cliente cuando ya tiene su plan; el equipo, con su sesión, solo
+  // corrige el texto o manda rehacer. Aprobar es siempre del cliente.
+  app.post('/calendario/:token/decidir', wrap(async (c) => {
+    const t = c.req.param('token'), d = await cuerpo(c), cal = await leer(t, { q });
+    if (!cal || !esProspecto(cal)) throw new HttpError(404, 'No existe ese calendario');
+    const { operador } = await mira(c), x = await (await V()).contexto(cal);
+    if (operador) {
+      if (!(await propio(c))) throw new HttpError(403, 'Solicitud no válida.');
+      if (d.que === 'rehacer') return (await import('../mes/generar.js')).rehacer(cal, Number(d.dia), String(d.nota || '')).then((r) => ({ ok: true, ...r }));
+      if (d.que !== 'texto') throw new HttpError(403, 'Aprobar sus publicaciones le toca al negocio.');
+    } else if (!x?.pagado) throw new HttpError(403, 'Todavía no se puede.');
+    const decisiones = await decidir(t, d, { q, por: operador ? 'equipo' : 'cliente' });
+    if (!operador && d.que === 'cambio') await (await V()).alPedirCambio(cal, x, d).catch((e) => console.error('[calendario] aviso de cambio', e.message));
+    return { ok: true, decisiones };
+  }));
+  // Pago de los planes de un prospecto. Los demás calendarios siguen a la ruta que siga (o al 404).
+  const prospecto = (hacer) => async (c, next) => {
+    cabeceras(c);
+    const cal = await leer(c.req.param('token'), { q }).catch(() => null);
+    if (!esProspecto(cal)) return next();
+    try { return await hacer(c, cal, await V()) || c.html(paginaNoEsta(), 404); } catch (e) {
+      console.error('[calendario]', c.req.path.replace(/[\w-]{22}/, '…'), e.message);
+      return c.html(paginaAviso('No pudimos abrir esta página', 'No se hizo ningún cargo. Vuelve a intentarlo en unos minutos.'), 502);
+    }
+  };
+  const ir = (c, r) => (r?.url ? c.redirect(r.url, 303) : r?.aviso ? c.html(paginaAviso(...r.aviso), 409) : null);
+  app.get('/calendario/:token/pagar/:plan', prospecto(async (c, cal, v) => {
+    if ((await mira(c)).equipo) return c.html(paginaAviso('Vista del equipo', 'Aquí el negocio pasa a pagar su plan. Desde una cuenta del equipo no se abre el pago.'));
+    return ir(c, await v.pagar(cal, c.req.param('plan')));
+  }));
+  app.get('/calendario/:token/pago-prueba/:plan', prospecto(async (c, cal, v) => {
+    const x = await v.contexto(cal), plan = v.planDe(c.req.param('plan'));
+    return x?.prueba && plan ? c.html(paginaPagoPrueba(cal, plan)) : null;
+  }));
+  app.post('/calendario/:token/pago-prueba/:plan', prospecto(async (c, cal, v) => ir(c, await v.pagarPrueba(cal, c.req.param('plan')))));
+  app.get('/calendario/:token/listo', prospecto(async (c, cal, v) => {
+    const x = await v.contexto(cal);
+    return x ? c.html(paginaListo(cal, await v.pasos(cal, x))) : null;
+  }));
+  app.post('/calendario/:token/simular', prospecto(async (c, cal, v) => ir(c, await v.simularDia(cal))));
+  app.get('/calendario/:token/redes', prospecto(async (c, cal, v) => ir(c, await v.ligaRedesDe(cal))));
 }

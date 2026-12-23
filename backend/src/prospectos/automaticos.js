@@ -9,7 +9,11 @@ import * as pdb from './db.js';
 // - entrega: al cliente que pagó le llegan por WhatsApp los avisos de su dominio, su página publicada y su panel
 //   (publicacion_pagada.js, 17-dic-2026). Apagado, le llegan a la operadora para que los mande ella.
 // - calentamiento: antes del primer WhatsApp, la operadora comenta su publicación estrella y sale al día siguiente (16-dic-2026).
-export const NOMBRES = ['seguimiento', 'bienvenida', 'revision_telegram', 'carrusel', 'calentamiento', 'entrega'];
+// - mes: al otro día en la mañana se manda la liga del calendario con sus publicaciones (mes/venta.js, 22-dic-2026).
+// - planes: los tres planes, cuando terminó de ver su calendario (mes/venta.js).
+// - cobro_planes: el calendario abre el pago real de Stripe al elegir plan. Apagado, solo se anota y se avisa al equipo.
+// - publicar_mes: cada día sale en sus redes la publicación que el cliente aprobó (mes/publicar.js).
+export const NOMBRES = ['seguimiento', 'bienvenida', 'revision_telegram', 'carrusel', 'calentamiento', 'entrega', 'mes', 'planes', 'cobro_planes', 'publicar_mes'];
 let cache = { en: 0, v: null };
 
 async function migrar(q) {
