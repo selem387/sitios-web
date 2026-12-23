@@ -82,7 +82,11 @@ export function paginaHistoria(x) {
   const neg = brief.negocio || {}, conf = brief.confianza || {}, fund = conf.fundador || {};
   const ctaTxt = t.cta || 'Escríbeme';
   const btn = (v = '', texto = ctaTxt, attrs = wa) => botonSv(texto, attrs, v);
-  const navs = [['trabajo', T.trabajo], grupos.length ? ['servicios', T.servicios] : null, ['sobre', T.sobre], testimonios.length || resenasCap.length ? ['resenas', T.resenas] : null, ['contacto', T.contacto]].filter(Boolean);
+  // 23-dic-2026 (Coyote Maya): sin texto, sin fundador y sin retrato la sección "Nuestra historia" quedaba con solo su
+  // título repetido y un botón. Sin nada que contar, no va (ni su enlace en el menú).
+  const textoSobre = String(t.sobre || conf.historia_corta || '').replace(/\r/g, '').split(/\n\s*\n/).map((s) => s.trim()).filter(Boolean);
+  const haySobre = Boolean(textoSobre.length || retrato || fund.nombre);
+  const navs = [['trabajo', T.trabajo], grupos.length ? ['servicios', T.servicios] : null, haySobre ? ['sobre', T.sobre] : null, testimonios.length || resenasCap.length ? ['resenas', T.resenas] : null, ['contacto', T.contacto]].filter(Boolean);
   const lin = (s) => `<span class="sv-lin sv-partir">${esc(s)}</span>`;
 
   // NavBar + TheMenu
@@ -105,8 +109,7 @@ export function paginaHistoria(x) {
 
   // StoryCanvasOutro → Sobre mí
   const [s1, s2] = dosRenglones(fund.nombre || T.sobre);
-  const textoSobre = String(t.sobre || conf.historia_corta || '').replace(/\r/g, '').split(/\n\s*\n/).map((s) => s.trim()).filter(Boolean);
-  const sobre = `<section class="sv-sobre" id="sobre">${retrato ? `<figure class="sv-retrato">${img(retrato, { cls: retrato.rep ? 'rep-ok' : '' })}</figure>` : ''}<h2 class="sv-t2 sv-escalon"><span class="sv-r1">${lin(s1)}</span>${s2 ? `<span class="sv-r2">${lin(s2)}</span>` : ''}</h2><div class="sv-sobre-txt sv-rev"><p class="sv-firma">${esc(T.sobre)}${fund.rol ? ` · ${esc(fund.rol)}` : ''}</p>${textoSobre.map((s) => `<p>${esc(s).replace(/\n/g, '<br>')}</p>`).join('')}${btn('claro')}</div></section>`;
+  const sobre = !haySobre ? '' : `<section class="sv-sobre" id="sobre">${retrato ? `<figure class="sv-retrato">${img(retrato, { cls: retrato.rep ? 'rep-ok' : '' })}</figure>` : ''}<h2 class="sv-t2 sv-escalon"><span class="sv-r1">${lin(s1)}</span>${s2 ? `<span class="sv-r2">${lin(s2)}</span>` : ''}</h2><div class="sv-sobre-txt sv-rev"><p class="sv-firma">${esc(T.sobre)}${fund.rol ? ` · ${esc(fund.rol)}` : ''}</p>${textoSobre.map((s) => `<p>${esc(s).replace(/\n/g, '<br>')}</p>`).join('')}${btn('claro')}</div></section>`;
 
   // EntrypointChain → Mi trabajo (cascada en zigzag + texto fijo)
   const ANCHOS = [62, 48, 56, 44, 60, 50], SANGRIA = [0, 34, 12, 46, 6, 28], RITMO = [0.6, -0.4, 0.9, -0.2, 0.5, -0.6];
