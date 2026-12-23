@@ -50,24 +50,31 @@ export async function repetirUnaVez({ folio = 'qhat2x', clave = 'fila_29_qhat2x'
 }
 
 /**
- * Korean Grill salió antes de que se comparara la pantalla con la foto: días 11 y 30 (los que se vieron) y 24 ("Rapokki con queso" sobre
- * un bibimbap) se hacen otra vez, con el video de ahora puesto hasta que salga el nuevo. El aviso del 27 era un subtítulo a medias.
+ * Korean Grill, días 24 y 30: nombraban algo que su foto no muestra, y la primera frase de reemplazo no se entendía ("¿Lo dices
+ * *coreanas*?", 23-dic-2026). Vuelven a su frase original y se hacen otra vez, con el video de ahora puesto hasta que salga el nuevo.
  */
-export async function corregirUnaVez({ folio = '6354qd', dias = [11, 24, 30], clave = 'fila_29_6354qd_fotos_2' } = {}) {
+export const CORRIGE = { '6354qd': { 24: ['También se *lleva*', 'Rapokki *con queso*'], 30: ['¿Lo dices *coreanas*?', '¿Botanas *coreanas*?'] } };
+/** Salieron antes de esta revisión: se repasan enteros (El Apapacho decía "Un café y ya" sobre un ceviche). */
+export const REPASA = ['6354qd', 'qhat2x', '43khae'];
+export async function corregirUnaVez({ que = CORRIGE, repasa = REPASA, clave = 'fila_29_fotos_3' } = {}) {
   await pdb.q(`CREATE TABLE IF NOT EXISTS prospeccion.config (clave text PRIMARY KEY, valor text NOT NULL, actualizado timestamptz NOT NULL DEFAULT now())`);
-  const f = (await pdb.q(`SELECT m.* FROM prospeccion.meses m JOIN prospeccion.negocios n ON n.id=m.negocio_id WHERE n.folio=$1 AND m.listo_en IS NOT NULL AND m.estado IN ('listo','videos') AND m.enviado_en IS NULL AND m.revisado_en IS NULL ORDER BY m.id LIMIT 1`, [folio])).rows[0];
-  if (!f || !(await pdb.q('INSERT INTO prospeccion.config (clave, valor) VALUES ($1,now()::text) ON CONFLICT DO NOTHING RETURNING clave', [clave])).rows.length) return 0;
+  if (!(await pdb.q('INSERT INTO prospeccion.config (clave, valor) VALUES ($1,now()::text) ON CONFLICT DO NOTHING RETURNING clave', [clave])).rows.length) return 0;
   let k = 0;
-  for (const p of f.publicaciones) {
-    if (/aparece el de/.test(p.aviso || '')) p.aviso = null;
-    // Las que sigan sin su video nuevo ya están en la fila: se comparan otra vez con su foto.
-    if (!dias.includes(p.dia) || p.estado !== 'lista') continue;
-    const antes = { ...p };
-    delete p.pantallas; delete p.portada;
-    Object.assign(p, { anterior: antes, estado: 'pendiente', version: (p.version || 0) + 1, intentos: 0, sin: [], motivo: null, aviso: null }); k++;
+  for (const folio of new Set([...Object.keys(que), ...repasa])) {
+    const dias = que[folio] || {};
+    const f = (await pdb.q(`SELECT m.* FROM prospeccion.meses m JOIN prospeccion.negocios n ON n.id=m.negocio_id WHERE n.folio=$1 AND m.estado IN ('listo','videos') AND m.enviado_en IS NULL AND m.revisado_en IS NULL ORDER BY m.id LIMIT 1`, [folio])).rows[0];
+    for (const p of f?.publicaciones || []) {
+      if (repasa.includes(folio) && p.estado === 'lista') p.repasar = true;
+      const [mala, buena] = dias[p.dia] || [], e = p.escenas?.find((x) => x.pantalla === mala);
+      if (!e) continue;
+      const antes = p.estado === 'lista' && !p.anterior ? structuredClone(p) : p.anterior;
+      if (antes) delete antes.repasar;
+      e.pantalla = buena; delete p.pantallas; delete p.portada; delete p.repasar;
+      Object.assign(p, { ...(antes ? { anterior: antes } : {}), estado: 'pendiente', version: (p.version || 0) + 1, intentos: 0, sin: [], motivo: null, aviso: null }); k++;
+    }
+    if (f) await pdb.q(`UPDATE prospeccion.meses SET publicaciones=$2, estado='videos', intentos=0 WHERE id=$1`, [f.id, JSON.stringify(f.publicaciones)]);
   }
-  await pdb.q(`UPDATE prospeccion.meses SET publicaciones=$2, estado='videos', intentos=0 WHERE id=$1`, [f.id, JSON.stringify(f.publicaciones)]);
-  console.log(`[fila 29] ${folio}: ${k} videos se hacen otra vez`);
+  console.log(`[fila 29] ${k} videos se hacen otra vez`);
   return k;
 }
 

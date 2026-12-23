@@ -168,7 +168,7 @@ ASÍ SUENAN LAS BUENAS (son de otros negocios: copia el tono, nunca sus datos ni
  */
 const REDACTA = () => process.env.MES_MODELO_REDACTA || 'qwen4-max';
 /** Si ese modelo no contesta, se sigue con el de siempre. */
-const redactando = (pedir, log = () => {}) => async (o) => {
+export const redactando = (pedir, log = () => {}) => async (o) => {
   try { return await pedir({ ...o, chat: REDACTA(), max_tokens: 20000, timeoutMs: 400000 }); } catch (e) { log(`${REDACTA()}: ${e.message}; sigue el de siempre`); return pedir(o); }
 };
 
