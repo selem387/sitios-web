@@ -29,7 +29,8 @@ async function sembrar(carpeta) {
       const pp = await aplicarPlantilla(ya, e, s.plantilla_propia);
       const dom = s.dominio ? await conectarDominio(ya, e, s.dominio) : null;
       const wa = await ponerWhatsapp(ya, e, s.whatsapp);
-      return pp || dom || wa ? { ...(pp ? { plantilla: pp } : {}), ...(dom ? { dominio: dom } : {}), ...(wa ? { whatsapp: wa } : {}) } : null;
+      const cb = await ponerClavesBot(ya, s.claves_bot);
+      return pp || dom || wa || cb ? { ...(pp ? { plantilla: pp } : {}), ...(dom ? { dominio: dom } : {}), ...(wa ? { whatsapp: wa } : {}), ...(cb ? { claves_bot: cb } : {}) } : null;
     }
   }
   if (!e) {
@@ -105,6 +106,24 @@ export async function ponerWhatsapp(sv, e, numero) {
   invalidar(sv.id);
   await db.evento(e.id, 'semilla_whatsapp', { sitio_vivo_id: sv.id, whatsapp: n });
   return n;
+}
+
+/**
+ * Claves del bot de WhatsApp para las propiedades que ya estaban en el sitio ({ id de IAprop: clave }). Solo llena las que
+ * no tienen: lo que mande el publicador de IAprop manda. Devuelve cuántas puso, o null si ninguna.
+ */
+export async function ponerClavesBot(sv, claves) {
+  const pares = Object.entries(claves || {});
+  if (!pares.length) return null;
+  const { ponerClaveBot } = await import('../panel/propiedades.js');
+  const { migrarIaprop } = await import('../panel/iaprop.js');
+  const { subirVersion } = await import('../panel/sitios.js');
+  await migrarIaprop();
+  const faltan = (await db.q(`SELECT id, externo FROM propiedades WHERE sitio_id=$1 AND externo = ANY($2) AND clave_bot IS NULL`, [sv.id, pares.map(([k]) => k)])).rows;
+  let n = 0;
+  for (const p of faltan) if (await ponerClaveBot(sv.id, p.id, claves[p.externo])) n++;
+  if (n) await subirVersion(sv);
+  return n || null;
 }
 
 export const normalizarDominio = (d) => String(d || '').toLowerCase().trim().replace(/^https?:\/\//, '').replace(/\/.*$/, '').replace(/^www\./, '');

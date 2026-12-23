@@ -23,6 +23,7 @@ CREATE TABLE IF NOT EXISTS propiedades (
 );
 CREATE INDEX IF NOT EXISTS propiedades_sitio_idx ON propiedades (sitio_id, orden, id);
 ALTER TABLE sitios_vivos ADD COLUMN IF NOT EXISTS publicador jsonb NOT NULL DEFAULT '{}';
+ALTER TABLE propiedades ADD COLUMN IF NOT EXISTS clave_bot text;
 `;
 let migrado = false;
 export async function migrarPropiedades() { if (!migrado) { await q(SCHEMA_PROPIEDADES); migrado = true; } }
@@ -237,8 +238,36 @@ export function numeroWhatsapp(v) {
   return n.length >= 11 && n.length <= 15 ? n : null;
 }
 
-/** Mensaje ya escrito con el que llega la persona: título, clave y liga de la propiedad. */
-export const mensajeWhatsapp = (d, url = '') => `Hola, me interesa la propiedad "${d.titulo}"${d.clave ? ` (${d.clave})` : ''}${url ? `: ${url}` : ''}`;
+/**
+ * Clave con la que el bot de WhatsApp de IAprop reconoce la propiedad (tabla map_post_prop, columna token_ruteo): IA más 4
+ * letras o números con al menos un número, o IAP- más 8 hexadecimales. Devuelve la clave limpia, o null si el bot no la
+ * reconocería ("IA-332", la clave interna de la ficha, no sirve).
+ */
+export function claveBot(v) {
+  const c = String(v ?? '').trim().toUpperCase();
+  return /^(IA(?=[0-9A-Z]{0,3}[0-9])[0-9A-Z]{4}|IAP-[0-9A-F]{8})$/.test(c) ? c : null;
+}
+
+/**
+ * Guarda la clave del bot de una propiedad (null la quita). Si otra propiedad ya tiene esa clave no se guarda: un mensaje
+ * sin clave es mejor que uno que lleve a otra casa. Devuelve la propiedad actualizada o null si no se guardó.
+ */
+export async function ponerClaveBot(sitioId, id, clave) {
+  await migrarPropiedades();
+  const c = claveBot(clave);
+  if (clave && !c) return null;
+  return (await q(`UPDATE propiedades SET clave_bot=$3 WHERE sitio_id=$1 AND id=$2
+    AND ($3::text IS NULL OR NOT EXISTS (SELECT 1 FROM propiedades o WHERE o.clave_bot=$3 AND o.id<>$2)) RETURNING *`, [sitioId, Number(id), c])).rows[0] || null;
+}
+
+/**
+ * Mensaje ya escrito con el que llega la persona: el título y, si la hay, la clave que reconoce el bot. Sin la clave
+ * interna (se confunde con la del bot) y sin liga: el bot toma cualquier liga como la ficha de una propiedad nueva.
+ */
+export function mensajeWhatsapp(p) {
+  const c = claveBot(p.clave_bot);
+  return `Hola, me interesa la propiedad "${p.datos.titulo}"${c ? `. Clave: ${c}` : ''}`;
+}
 
 /**
  * Ficha pública de una propiedad, armada sobre el HTML del sitio (mismo encabezado, paleta, letras y pie).
@@ -246,7 +275,7 @@ export const mensajeWhatsapp = (d, url = '') => `Hola, me interesa la propiedad 
  */
 export function paginaPropiedad(html, p, { base = '', url = '', negocio = '', wa = null } = {}) {
   const d = p.datos;
-  const waUrl = wa ? `https://wa.me/${wa}?text=${encodeURIComponent(mensajeWhatsapp(d, url))}` : null;
+  const waUrl = wa ? `https://wa.me/${wa}?text=${encodeURIComponent(mensajeWhatsapp(p))}` : null;
   const filas = [
     ['Operación', OPERACIONES[d.operacion]], ['Tipo', TIPOS[d.tipo]], ['Estado', d.estado === 'disponible' ? null : ESTADOS[d.estado]],
     ['Recámaras', d.recamaras], ['Baños', d.banos ? `${d.banos}${d.medios_banos ? ` + ${d.medios_banos} medio${d.medios_banos > 1 ? 's' : ''}` : ''}` : null],

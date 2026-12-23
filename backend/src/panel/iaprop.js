@@ -13,7 +13,8 @@
 //   POST   /servicio/iaprop/v1/sitios/:id/vincular {webhook_url, secreto, cliente_id}
 //   DELETE /servicio/iaprop/v1/sitios/:id/vincular
 //   GET    /servicio/iaprop/v1/sitios/:id/propiedades              → todas (para importar a IAprop)
-//   PUT    /servicio/iaprop/v1/sitios/:id/propiedades/:externo     {datos, imagenes?}  crear o actualizar
+//   PUT    /servicio/iaprop/v1/sitios/:id/propiedades/:externo     {datos, imagenes?, clave_bot?}  crear o actualizar
+//          clave_bot = la clave con la que el bot de WhatsApp reconoce la propiedad (va en el mensaje del botón); null la quita
 //   DELETE /servicio/iaprop/v1/sitios/:id/propiedades/:externo
 //   POST   /servicio/iaprop/v1/sitios/:id/propiedades/:pid/externo {externo}  liga una propiedad existente del sitio
 import crypto from 'node:crypto';
@@ -41,7 +42,7 @@ ALTER TABLE propiedades ADD COLUMN IF NOT EXISTS origen text;`);
 export const vinculo = (sv) => (sv?.publicador?.iaprop?.webhook_url ? sv.publicador.iaprop : null);
 
 const urlBase = (sv) => (sv.dominio ? `https://${sv.dominio}` : `${config.publicUrl}/s/${sv.slug}`);
-export const vistaServicio = (sv, p) => ({ id: p.id, externo: p.externo || null, slug: p.slug, url: `${urlBase(sv)}/propiedad/${p.slug}`, datos: p.datos, imagenes: p.imagenes || [], vistas: p.vistas, actualizado: p.actualizado });
+export const vistaServicio = (sv, p) => ({ id: p.id, externo: p.externo || null, clave_bot: p.clave_bot || null, slug: p.slug, url: `${urlBase(sv)}/propiedad/${p.slug}`, datos: p.datos, imagenes: p.imagenes || [], vistas: p.vistas, actualizado: p.actualizado });
 
 /** Aviso firmado a IAprop. No lanza: si falla, reintenta 2 veces y lo deja en el log. */
 export async function avisar(sv, tipo, cuerpo) {
@@ -197,6 +198,10 @@ export function registerIapropRoutes(app) {
     let p = actual ? await P.actualizar(x.sv.id, actual.id, b.datos || {}) : await P.crear(x.sv.id, b.datos || {});
     if (!actual) p = (await q(`UPDATE propiedades SET externo=$3, origen='iaprop' WHERE sitio_id=$1 AND id=$2 RETURNING *`, [x.sv.id, p.id, externo])).rows[0];
     if (Array.isArray(b.imagenes)) p = await P.ponerImagenes(x.sv.id, p.id, b.imagenes);
+    if (b.clave_bot !== undefined) {
+      const con = await P.ponerClaveBot(x.sv.id, p.id, b.clave_bot);
+      if (con) p = con; else console.error('[iaprop] clave del bot no guardada (inválida o de otra propiedad)', externo, String(b.clave_bot).slice(0, 20));
+    }
     await S.subirVersion(x.sv);
     return json(c, { ok: true, creada: !actual, propiedad: vistaServicio(x.sv, p) });
   }));
