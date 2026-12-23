@@ -1,7 +1,7 @@
 // Publicaciones del mes: qué se encarga y cuándo corre (22-dic-2026).
 // Se encarga al tocar "Aprobar propuestas" y corre de fondo, un negocio a la vez. Nada de aquí le escribe a nadie.
 import * as pdb from '../prospectos/db.js';
-import { encargar, migrar, preparar, mesSiguiente, escritosDe, alistar } from './generar.js';
+import { encargar, migrar, preparar, mesSiguiente, escritosDe, alistar, reabrirCorregidos } from './generar.js';
 
 /** Los cinco que Sebastián ya aprobó (22-dic-2026: "Género las 5"). Mare Que Burger va primero. */
 export const PRIMEROS = ['rka7xa', 'yw5ubh', 'w9dja9', '76e6s9', 'zewrfc'];
@@ -66,6 +66,7 @@ export async function iniciar() {
   await migrar();
   await (await import('./venta.js')).migrarVenta();
   for (const folio of PRIMEROS) { const n = await pdb.porFolio(folio); if (n) await encargar(n.id, { mes: '2027-01' }); }
+  const otra = await reabrirCorregidos(PRIMEROS); if (otra.length) console.log(`[mes] guiones corregidos, se rehacen: ${otra.join(', ')}`);
   setTimeout(async () => { for (const folio of await sinEscribir()) { const n = await pdb.porFolio(folio); if (n) await alistar(n, '2027-01').catch((e) => console.error('[mes] material', folio, e.message)); } }, 8000).unref?.();
   const vuelta = async () => {
     let espera = 3 * 60000;

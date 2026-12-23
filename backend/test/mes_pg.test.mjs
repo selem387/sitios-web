@@ -101,7 +101,21 @@ test('Mes de publicaciones', { skip: !PG && 'sin PRUEBAS_PG_URL' }, async (t) =>
     const r = await G.preparar(otro, { deps: { ...deps, escritos: async () => [...mano, g(9, { fuente: { cita: 'no existe' } })] } });
     assert.equal(r.publicaciones.length, 4, 'la que no pasa no entra'); assert.equal(llamadas.escribir, antes); assert.ok((await fila(otro)).guion_v % 1e6 > 0, 'los escritos a mano cambian la versión');
     assert.deepEqual(await G.escritosDe('../x'), []); assert.deepEqual(await G.escritosDe('noexiste'), []);
-    caido = false; await q('DELETE FROM prospeccion.meses WHERE id=$1', [otro]);
+    // Ya con videos, corregir un guion rehace solo ese día y con otra referencia (si no, el publicador devolvería el video viejo).
+    caido = false; llamadas.piezas.length = 0;
+    const f = await fila(otro); f.publicaciones.forEach((p) => Object.assign(p, { estado: 'lista', video: `v${p.n}`, imagen: 'i' })); f.publicaciones[3].rehecha = true; f.publicaciones[3].texto = 'La que pidió el equipo';
+    await q(`UPDATE prospeccion.meses SET publicaciones=$2, estado='listo' WHERE id=$1`, [otro, JSON.stringify(f.publicaciones)]);
+    const cambio = f.publicaciones[1], corregidos = mano.map((x) => (x.tema === cambio.tema ? { ...x, escenas: [{ ...x.escenas[0], voz: 'uno dos cuatro' }, x.escenas[1]] } : x)), leer = async () => corregidos;
+    assert.deepEqual(await G.reabrirCorregidos(['noexiste'], { mes: '2027-03', leer }), []);
+    const folio = (await q('SELECT folio FROM prospeccion.negocios WHERE id=2')).rows[0].folio;
+    assert.deepEqual(await G.reabrirCorregidos([folio], { mes: '2027-03', leer }), [folio]);
+    let oidas = 0;
+    await G.preparar(otro, { deps: { ...deps, escritos: leer, oir: async (u) => { if (!/^v\d$/.test(u)) return null; oidas += 1; return 'uno dos tres uno dos tres Escríbenos ya.'; } } });
+    assert.equal(oidas, 3, 'las que ya estaban se oyen una vez');
+    const d = (await fila(otro)).publicaciones;
+    assert.equal(llamadas.piezas.length, 1, 'solo se hizo el corregido'); assert.equal(d[1].escenas[0].voz, 'uno dos cuatro'); assert.equal(d[1].dia, cambio.dia); assert.equal(d[1].estado, 'lista');
+    assert.deepEqual([d[0].video, d[2].video, d[3].video, d[3].texto], ['v1', 'v3', 'v4', 'La que pidió el equipo']);
+    await q('DELETE FROM prospeccion.meses WHERE id=$1', [otro]);
   });
   await t.test('el mes que se prepara es el que sigue, con hora de Mérida', () => {
     assert.equal(G.mesSiguiente(new Date('2026-12-22T18:00:00Z')), '2027-01');

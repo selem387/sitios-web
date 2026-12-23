@@ -44,3 +44,10 @@ test('la foto de cada día en el calendario no se repite con la del día anterio
 test('Mare Que Burger va primero; quien espera es uno de los otros cuatro', () => {
   assert.equal(PRIMEROS[0], 'rka7xa'); assert.ok(!EN_ESPERA.includes('rka7xa')); assert.ok(EN_ESPERA.every((f) => PRIMEROS.includes(f)));
 });
+test('se oye cada video: que la voz diga lo escrito, sin comerse frases ni agregar', async () => {
+  const { compararVoz } = await import('../src/mes/generar.js');
+  const [p] = await escritosDe('rka7xa'), todo = [...p.escenas.map((e) => e.voz), p.cta.voz].join(' ');
+  assert.deepEqual(compararVoz(p, todo.toUpperCase()), []);
+  assert.match(compararVoz(p, p.escenas[0].voz.split(' ').slice(0, 3).join(' ')).join(), /% de lo escrito/);
+  assert.match(compararVoz(p, `${todo} Además tenemos promociones increíbles todos los martes con descuentos especiales para familias completas y clientes nuevos que lleguen temprano`).join(), /no están en el guion/);
+});
