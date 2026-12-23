@@ -15,6 +15,7 @@ import { conLigaUnica, codigoFijo, ponerCodigo } from './ligas.js';
 import { SQL_MES, paraFicha } from '../mes/venta.js';
 import { migrarRecorrido, pedir, cancelar, enRecorrido } from './recorrido.js';
 import { registrarPrueba } from '../mes/prueba.js';
+import { registrarOfertas } from '../mes/ofertas_confirmar.js';
 import { COLUMNAS, AJENO, NO_LIBERA, ajeno, cartel, liberar, puedeLiberar, tomar } from './asignacion.js';
 
 const R = () => import('./rutas.js');
@@ -322,6 +323,7 @@ export async function dondePublicaciones(n) {
 
 export function registrarNegocios(app, operador, deps = {}) {
   registrarPrueba(app, operador, deps);
+  registrarOfertas(app, operador, deps);
   const sinCache = { 'cache-control': 'no-store', 'x-robots-tag': 'noindex' };
   const leer = deps.leer || leerNegocios;
   const uno = deps.uno || unNegocio;
