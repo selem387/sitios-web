@@ -82,3 +82,21 @@ export async function diagnostico({ folios = ['bggac4', 'vamgfr'], limite = 8 } 
     }
   }
 }
+
+/** Solo lectura: en qué parte de sus datos aparece una frase (23-dic-2026: "hecha a mano" en Osteria Piccoli). */
+export async function dondeDice({ folio = 'bggac4', patron = /hech[oa]s?\s+a\s+mano|artesanal|casera/i } = {}) {
+  const D = (t) => console.log(`[donde-dice] ${folio} ${t}`);
+  const n = await pdb.porFolio(folio).catch(() => null);
+  const e = n?.entrevista_id ? await edb.obtener(n.entrevista_id).catch(() => null) : null;
+  if (!e?.brief) { D('sin brief'); return; }
+  const hallados = [];
+  const rec = (x, ruta) => {
+    if (typeof x === 'string') { if (patron.test(x)) hallados.push(`${ruta}: ${x.slice(0, 300)}`); return; }
+    if (Array.isArray(x)) x.forEach((v, i) => rec(v, `${ruta}[${i}]`));
+    else if (x && typeof x === 'object') for (const [k, v] of Object.entries(x)) rec(v, ruta ? `${ruta}.${k}` : k);
+  };
+  rec(e.brief, 'brief');
+  const a = await edb.assetsDe(n.entrevista_id).catch(() => []);
+  for (const x of a) rec({ descripcion: x.descripcion_ia, nota: x.nota }, `asset ${x.id}`);
+  D(hallados.length ? hallados.join(' || ') : 'no aparece en el brief ni en las fotos');
+}
