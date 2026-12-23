@@ -554,6 +554,14 @@ export function registerProspectosRoutes(app) {
     try { return c.json(await (await import('./automaticos.js')).cambiar(b.nombre, b.encendido)); }
     catch (err) { return c.json({ error: err.message }, 400); }
   });
+  // Estudio por giro (mes/estudio): verlo con sus ligas y lo gastado, y hacer uno solo sin encender la renovación. Este sí gasta consultas.
+  app.get('/prospectos/v1/estudios', async (c) => (claveInterna(c) ? c.json(await (await import('../mes/estudio/index.js')).resumen({ clave: c.req.query('giro') || null })) : c.json({ error: 'no' }, 401)));
+  app.post('/prospectos/v1/estudios', async (c) => {
+    if (!claveInterna(c)) return c.json({ error: 'no' }, 401);
+    const b = await c.req.json().catch(() => ({}));
+    try { return c.json(await (await import('../mes/estudio/index.js')).estudiar(String(b.giro || ''), String(b.tipo || 'mes'))); }
+    catch (err) { return c.json({ error: err.message }, 400); }
+  });
   // Vista sin mandar nada: a quién le llegaría el seguimiento ahora mismo.
   app.get('/prospectos/v1/seguimiento/vista', async (c) => {
     if (!claveInterna(c)) return c.json({ error: 'no' }, 401);
@@ -653,6 +661,8 @@ if (process.env.NODE_ENV !== 'test') setTimeout(() => import('./rehacer_aprobada
 // La Coronela (23-dic-2026, "Sí, por favor" a su logo verdadero o el nombre en letras): el "logo" era un recorte de una foto
 // con una persona delante del letrero; queda el nombre en letras en sus propuestas a la vista.
 if (process.env.NODE_ENV !== 'test') setTimeout(() => import('./sin_logo.js').then((m) => m.sinLogoUnaVez({ clave: 'coronela_sin_logo_23dic', folio: 'pkmbak', rehacerClave: 'corregir_pkmbak_sin_logo_23dic', soloVisibles: true, conMaterialRevisado: true }).then(() => import('./corregir_17.js')).then((c) => c.corregir17UnaVez({ clave: 'corregir_6yg3pc_ak_23dic', lista: [{ folio: '6yg3pc', numero: 2, letra: 'AK' }] }))).catch((e) => console.error('[sin-logo]', e.message)), 100000).unref?.();
+// Fotos que no cargan en las propuestas guardadas (23-dic-2026, Biggy Burguer): solo lee y lo deja en el registro, una vez.
+if (process.env.NODE_ENV !== 'test') setTimeout(() => import('./diag_imagenes.js').then((m) => m.diagImagenesUnaVez()).catch((e) => console.error('[diag imágenes]', e.message)), 45000).unref?.();
 // Revisión por operadora (11-dic-2026): manda el correo del siguiente prospecto (o el primero).
   app.post('/prospectos/v1/operadora/siguiente', async (c) => {
     if (!llave(c)) return c.json({ error: 'no' }, 401);

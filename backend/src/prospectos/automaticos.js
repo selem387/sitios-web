@@ -16,7 +16,9 @@ import * as pdb from './db.js';
 // - aviso9: a las 9 de la mañana le llega a la operadora, por Telegram, el mensaje con la liga de cada negocio al que le tocó "Generar
 //   propuestas" un día antes (recorrido.js, 23-dic-2026). Encendido, Negocios cambia "Enviar Propuestas" por "Generar propuestas".
 // - fila_mes: los negocios que están por revisar entran solos a la fila de sus 30 publicaciones (mes/index.js). No le escribe a nadie.
-export const NOMBRES = ['seguimiento', 'bienvenida', 'revision_telegram', 'carrusel', 'calentamiento', 'entrega', 'mes', 'planes', 'cobro_planes', 'publicar_mes', 'aviso9', 'fila_mes'];
+// - estudio_giro: renueva el estudio de cada giro, competencia y anuncios cada mes y lo viral cada semana. Gasta consultas (mes/estudio).
+// - estudio_textos: las publicaciones que se escriban desde entonces usan las fórmulas de ese estudio (mes/estudio).
+export const NOMBRES = ['seguimiento', 'bienvenida', 'revision_telegram', 'carrusel', 'calentamiento', 'entrega', 'mes', 'planes', 'cobro_planes', 'publicar_mes', 'aviso9', 'fila_mes', 'estudio_giro', 'estudio_textos'];
 let cache = { en: 0, v: null };
 
 async function migrar(q) {
