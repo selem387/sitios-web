@@ -67,3 +67,25 @@ test('si ya tiene las 4, no genera nada', async () => {
   assert.equal(vueltas(), 0);
   assert.deepEqual(r.agregadas, []);
 });
+
+test('cambia por relleno la foto repetida con otro nombre antes de revisar (Coyote Maya, 23-dic)', async () => {
+  const fsp = await import('node:fs/promises');
+  const os = await import('node:os');
+  const path = await import('node:path');
+  const dir = await fsp.mkdtemp(path.join(os.tmpdir(), 'compl-'));
+  await fsp.mkdir(path.join(dir, 'tok'), { recursive: true });
+  await fsp.writeFile(path.join(dir, 'tok', 'AJ.html'), '<img src="a.jpg"><img src="b.jpg">');
+  await fsp.writeFile(path.join(dir, 'tok', 'AK.html'), '<img src="c.jpg">');
+  const { fila, deps } = armar();
+  const escritos = {};
+  const vistoAlRevisar = {};
+  deps.dir = dir;
+  deps.escribir = async (f, t) => { escritos[path.basename(f)] = t; await fsp.writeFile(f, t); };
+  deps.sinRepetidasPorHuella = async (html) => (html.includes('b.jpg') ? { html: html.replace('<img src="b.jpg">', '<span class="foto-pendiente"></span>'), quitadas: 1 } : { html, quitadas: 0 });
+  deps.ra = { revisarOpcion: async (n, { letra }) => { vistoAlRevisar[letra] = await fsp.readFile(path.join(dir, 'tok', `${letra}.html`), 'utf8'); return { ok: true }; } };
+  await completarAprobadas(fila, deps);
+  assert.match(escritos['AJ.html'], /foto-pendiente/);
+  assert.equal(escritos['AK.html'], undefined);
+  assert.match(vistoAlRevisar.AJ, /foto-pendiente/);
+  assert.doesNotMatch(vistoAlRevisar.AJ, /b\.jpg/);
+});

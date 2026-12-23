@@ -174,6 +174,18 @@ export async function completarAprobadas(n, { letras = CUATRO_RESTAURANTE, inten
         if (!faltan.includes(o.letra)) continue;
         const copiados = await copiar(DIR_PROPUESTAS, t.token, n.token, o.letra, { sobreescribir: true });
         if (!copiados.includes(`${o.letra}.html`)) continue;
+        // La misma foto con dos nombres de archivo (23-dic-2026, Coyote Maya: Bistró y Cantina no pasaban por la foto de la
+        // plaza repetida): igual que en rehacerLetra, la copia se cambia por el relleno antes de revisar.
+        {
+          const archivoH = path.join(DIR_PROPUESTAS, n.token, `${o.letra}.html`);
+          const huella = deps.sinRepetidasPorHuella || (await import('../generador/imagenes_repetidas.js')).sinRepetidasPorHuella;
+          const html0 = await fs.readFile(archivoH, 'utf8').catch(() => null);
+          if (html0 != null) {
+            const logos = [mat?.logo?.url, ...Object.values(mat?.logo?.tenidos || {})].filter(Boolean);
+            const sh = await huella(html0, { logos, negocio: e.brief?.negocio || null }).catch(() => ({ html: html0, quitadas: 0 }));
+            if (sh.quitadas) { await escribir(archivoH, sh.html); console.log(`[aprobadas] ${n.folio} vuelta ${vuelta} ${o.letra}: ${sh.quitadas} foto(s) repetida(s) con otro nombre cambiadas por relleno`); }
+          }
+        }
         const c = { letra: o.letra, nombre: o.nombre, url: String(o.url).split(t.token).join(n.token), completa: o, tokenNuevo: t.token };
         const actual = await db.porId(n.id);
         const numero = (actual.opciones || []).length + 1;
