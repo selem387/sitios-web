@@ -39,14 +39,15 @@ const suma = (s) => [...String(s)].reduce((t, c) => (t * 31 + c.charCodeAt(0)) >
 /** La misma voz todo el mes: es la voz del negocio. */
 export const vozDe = (folio) => VOCES[suma(folio) % VOCES.length];
 
-/** Un formato por publicación, sin repetir hasta usarlos todos y respetando cuántas fotos pide cada uno. */
-export function repartir(posts, { fotos = 99, desde = 0 } = {}) {
+/** Un formato por publicación, sin repetir hasta usarlos todos y respetando cuántas fotos pide cada uno. Con `pesos` (aprender.js) sale más el que mejor funciona. */
+export function repartir(posts, { fotos = 99, desde = 0, pesos = null } = {}) {
   const uso = new Map(), out = [];
   for (const p of posts) {
     const n = Math.min(fotos, p.escenas.length);
     const sirve = (f) => !f.retirado && (f.tipo === 'plantilla' ? fotos >= f.min : n >= Math.min(f.min, 4)) && !(p.sin || []).includes(f.clave);
     const orden = FORMATOS.map((f, i) => ({ f, i: (i - desde + FORMATOS.length * 9) % FORMATOS.length })).filter((x) => sirve(x.f));
-    orden.sort((a, b) => (uso.get(a.f.clave) || 0) - (uso.get(b.f.clave) || 0) || a.i - b.i);
+    const van = (f) => ((uso.get(f.clave) || 0) + 1) / (pesos?.formato?.[f.clave] ?? 1);
+    orden.sort((a, b) => van(a.f) - van(b.f) || a.i - b.i);
     const f = (orden.find((x) => x.f.clave !== out.at(-1)) || orden[0]).f;
     uso.set(f.clave, (uso.get(f.clave) || 0) + 1); out.push(f.clave);
   }

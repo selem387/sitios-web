@@ -228,7 +228,19 @@ async function extraer(ligas, referencia) {
   return { id, resultado: null, error: 'tardó más de 15 minutos' };
 }
 
-export const apifySinAcceso = (res, error) => /Apify[^·]*\b(401|403)\b|authentication token is not valid/i.test(`${(res?.avisos || []).join(' · ')} ${error || ''}`);
+/** Hasta 40 publicaciones con sus likes y comentarios (23-dic-2026, para el tono de sus publicaciones del mes), de una lectura del extractor. */
+export const destacadasDeLectura = (res) => (res?.destacadas || []).filter((p) => String(p?.texto || '').trim()).slice(0, 40).map((p) => ({ fuente: p.fuente, liga: p.liga || null, texto: String(p.texto).slice(0, 400), fecha: p.fecha || null, me_gusta: Number(p.me_gusta) || 0, comentarios: Number(p.comentarios) || 0 }));
+/** Las de los negocios que se leyeron antes de guardarlas: el extractor conserva esa lectura (no vuelve a leer sus redes ni gasta). Se guardan. → [] si no hay */
+export async function destacadasGuardadas(n, { leer = (id) => api(`/v1/extracciones/${id}`), q = pdb.q } = {}) {
+  const l = destacadasDeLectura((await leer(n.redes_datos.extraccion))?.resultado);
+  if (l.length) await q(`UPDATE prospeccion.negocios SET redes_datos = redes_datos || jsonb_build_object('destacadas', $2::jsonb) WHERE id=$1 AND redes_datos->>'extraccion' = $3`, [n.id, JSON.stringify(l), n.redes_datos.extraccion]);
+  return l;
+}
+
+export const apifySinAcceso = (res, error) => /Apify[^·]*\b(401|402|403)\b|authentication token is not valid/i.test(`${(res?.avisos || []).join(' · ')} ${error || ''}`);
+
+/** Lo que contestó Apify, para el registro: sin saldo (402) y clave mala (401) se arreglan distinto. */
+export const motivoApify = (res, error) => (`${(res?.avisos || []).join(' · ')} ${error || ''}`.match(/Apify[^·]*\b40[123]\b[^·]*/)?.[0] || 'Apify sin acceso').trim().slice(0, 260);
 
 // ---------- Base de datos ----------
 
@@ -273,7 +285,7 @@ export async function enriquecer(n, deps = {}) {
   const ligas = { facebook: c.facebook, instagram: c.instagram };
   const { id: extraccion, resultado: res, error } = await extraerFn(ligas, `prospecto:${n.folio}`);
   // Sin acceso a Apify el extractor solo lee la portada pública (sin fotos ni publicaciones): se espera a que vuelva.
-  if (apifySinAcceso(res, error)) return { estado: 'espera_apify', ligas, fuente: c.fuente, extraccion, motivo: 'Apify sin acceso (token)' };
+  if (apifySinAcceso(res, error)) return { estado: 'espera_apify', ligas, fuente: c.fuente, extraccion, motivo: motivoApify(res, error) };
   if (!res) return { estado: 'sin_datos', ligas, fuente: c.fuente, extraccion, error };
   // Confiable si todas las ligas que se leyeron vienen de Google o de su página web.
   const confiable = Object.entries(c.fuente).filter(([red]) => ligas[red]).every(([, f]) => f === 'google' || f === 'su página web');
@@ -323,6 +335,7 @@ export async function enriquecer(n, deps = {}) {
   }
   datos.blog = entradasDeRedes(res);
   datos.estrella = estrellaDeRedes(res);
+  datos.destacadas = destacadasDeLectura(res);
   return { estado: 'listo', ...datos };
 }
 
@@ -387,7 +400,7 @@ export async function despertarApify({ q = pdb.q, gasto = () => api('/v1/gasto')
   const g = await gasto().catch(() => null);
   if (g?.apify_leido !== true) return 0;
   await q(`UPDATE prospeccion.negocios SET redes_en = now() - interval '2 hours' WHERE redes_estado='espera_apify'`);
-  console.log(`[redes] Apify ya acepta la clave: ${n} negocios vuelven a la fila`);
+  console.log(`[redes] la clave de Apify responde: ${n} negocios vuelven a la fila`);
   return n;
 }
 
@@ -409,7 +422,7 @@ export async function unPaso() {
     let r;
     try { r = await enriquecer(n); } catch (err) { r = { estado: 'error', error: String(err.message || err).slice(0, 300) }; }
     await marcar(n.id, r.estado, { ...r, estado: undefined, en: new Date().toISOString() });
-    if (r.estado === 'espera_apify') { console.log(`[redes] en pausa: Apify no acepta el token; se reintenta cada hora`); return { sin_presupuesto: true, apify: false }; }
+    if (r.estado === 'espera_apify') { console.log(`[redes] en pausa: ${r.motivo}; se reintenta cada hora`); return { sin_presupuesto: true, apify: false }; }
     ultimo = { folio: n.folio, nombre: n.nombre, ...r, blog: r.blog?.length };
     console.log(`[redes] folio ${n.folio} (${n.nombre}): ${r.estado}`, JSON.stringify({ ligas: r.ligas, fuente: r.fuente, por: r.validado_por, motivo: r.motivo || r.error, logo: Boolean(r.logo), logo_en: r.logo_en, fotos: r.fotos, promociones: r.promociones, blog: r.blog?.length }));
     return ultimo;
