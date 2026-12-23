@@ -54,6 +54,7 @@ test('se sabe qué reseña usa un texto, aunque solo la mencione', () => {
   assert.deepEqual(resenasEn('nos juntaron las mesas con una sonrisa', '', m), [1]);
   assert.deepEqual(resenasEn('', 'llegaron y nos juntaron las mesas con gusto', m), [1]);
   assert.deepEqual(resenasEn('Molletes; Chilaquiles', 'unos molletes', m), []);
+  assert.deepEqual(resenasEn('', 'Laura lo dijo mejor', { ...m, resenas: [...m.resenas, { nombre: 'Laura Pech', texto: 'Todo muy rico' }] }), [], 'dos Lauras: no se sabe cuál');
 });
 
 /** 60 ideas buenas de mentira: 20 productos, y de lo demás lo que dan los datos. */
@@ -167,5 +168,5 @@ test('sin ideas, escribir() pide lo mismo que siempre', async () => {
 test('lo que más gustó en sus redes pesa más, pero no pasa de una de cada tres', async () => {
   const l = banco.map((x, i) => ({ n: i + 1, ...x, ...(i % 2 ? { inspirada: 'G1' } : {}) })), { elegidas } = elegir(l, m, { cuantas: 30 });
   assert.equal(elegidas.length, 30); assert.ok(elegidas.filter((x) => x.inspirada).length <= 10); assert.equal(calificar({ ...l[1], angulo: 'detalle' }, m).partes.giro, 25);
-  let pidio = ''; await proponer({ ...m, tono: { gustan: [{ id: 'G1', texto: 'El que no madruga también desayuna' }] } }, { pedir: async (o) => { pidio = o.contenido; assert.ok(o.schema.properties.ideas.items.properties.inspirada); return { data: { ideas: banco } }; } }); assert.match(pidio, /G1\. El que no madruga/);
+  let pidio = ''; await proponer({ ...m, elogios: ['la atención'], dudas: [{ duda: '¿Hay terraza?', respuesta: 'tenemos mesas al aire libre' }], tono: { gustan: [{ id: 'G1', texto: 'El que no madruga también desayuna' }] } }, { pedir: async (o) => { pidio = o.contenido; assert.ok(o.schema.properties.ideas.items.properties.inspirada); return { data: { ideas: banco } }; } }); assert.match(pidio, /- la atención[\s\S]*¿Hay terraza\? Respuesta en los datos[\s\S]*G1\. El que no madruga/);
 });

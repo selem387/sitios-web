@@ -42,13 +42,13 @@ function respaldoDe(cita, m) {
   const c = norm(cita), l = textoMaterial(m).split('\n').filter((x) => norm(x).includes(c));
   return l.length ? Math.max(...l.map((x) => RESPALDO.find(([re]) => re.test(x))?.[1] ?? 1)) : 0;
 }
-/** Qué reseñas usa: la cita sale de ella, o el texto trae cinco palabras seguidas suyas o el nombre de quien la escribió. → [índice en m.resenas] */
+/** Qué reseñas usa: la cita sale de ella, o el texto trae cinco palabras seguidas suyas o el nombre de quien la escribió (si no hay dos que se llamen igual). → [índice en m.resenas] */
 export function resenasEn(cita, texto, m) {
-  const t = ` ${norm(texto)} `, c = norm(cita);
+  const t = ` ${norm(texto)} `, c = norm(cita), nombres = (m.resenas || []).map((r) => norm(r.nombre).split(' ')[0]);
   return (m.resenas || []).map((r, i) => {
-    const w = norm(r.texto).split(' '), nombre = norm(r.nombre).split(' ')[0];
+    const w = norm(r.texto).split(' '), nombre = nombres[i];
     if (c.split(' ').length >= 4 && w.join(' ').includes(c)) return i;
-    return (nombre.length > 3 && t.includes(` ${nombre} `)) || w.some((_, k) => k + 5 <= w.length && t.includes(` ${w.slice(k, k + 5).join(' ')} `)) ? i : -1;
+    return (nombre.length > 3 && nombres.filter((x) => x === nombre).length === 1 && t.includes(` ${nombre} `)) || w.some((_, k) => k + 5 <= w.length && t.includes(` ${w.slice(k, k + 5).join(' ')} `)) ? i : -1;
   }).filter((i) => i >= 0);
 }
 const DE_LUGAR = /\b(interior|terraza|fachada|barra|mesas?|patio|salon|entrada|exterior|jardin|letrero|local|consultorio|recepcion|mostrador)\b/;
@@ -160,6 +160,11 @@ REGLA DURA: solo puedes usar lo que está en los datos. No inventes ingredientes
 Promociones y eventos: solo si el negocio los publicó hace poco Y su publicación dice que se repiten. Si no hay fecha, no los uses. No pongas precios que no estén confirmados.
 Las que son para compartir hacen pensar en una persona ("el que siempre dice que no tiene hambre") y la llevan a algo del negocio.`;
 
+/** Lo que dejaron las otras mejoras en el material, si está: lo que más elogian y las dudas de sus reseñas, y lo que más gustó en sus redes. */
+const pistas = (m) => [m.elogios?.length && `LO QUE MÁS ELOGIAN SUS CLIENTES, de más a menos: empieza por ahí\n${m.elogios.map((x) => `- ${x}`).join('\n')}`,
+  m.dudas?.length && `DUDAS QUE FRENAN A LA GENTE: una idea para cada una, con la respuesta de al lado; nunca digas que alguien se quejó\n${m.dudas.map((x) => `- ${x.duda} Respuesta en los datos: "${x.respuesta}"`).join('\n')}`,
+  m.tono?.gustan?.length && `LO QUE MÁS LE GUSTA A SU GENTE (sus publicaciones con más reacciones): una de cada tres ideas parte de una de estas, con otro producto o momento, y lleva su clave en inspirada\n${m.tono.gustan.map((g) => `${g.id}. ${g.texto}`).join('\n')}`].filter(Boolean).map((x) => `${x}\n\n`).join('');
+
 const angulosPosibles = (m) => Object.keys(ANGULOS).filter((a) => (m.horarios || a !== 'horario') && (m.resenas.length || a !== 'resena') && (m.publicaciones.some((p) => p.fecha) || !['promocion', 'evento'].includes(a)));
 const limpiar = (x) => ({ angulo: x.angulo, tema: sinGuion(x.tema).trim().slice(0, 80), idea: sinGuion(x.idea).trim().slice(0, 260), concreto: sinGuion(x.concreto).trim().slice(0, 80), cita: String(x.cita || '').trim(), fotos: (Array.isArray(x.fotos) ? x.fotos : [x.fotos]).map((f) => String(f ?? '').replace(/\D/g, '')).filter(Boolean), ...(/^G\d$/.test(x.inspirada) ? { inspirada: x.inspirada } : {}) });
 /** Pide las ideas por tipos, dos pedidos a la vez, y deja fuera las que no pasarían las revisiones. Si quedan pocas, pide una vez más. → [{ n, ...idea }] */
@@ -170,7 +175,7 @@ export async function proponer(m, { cuantas = PROPONER, previas = [], pedir = pe
     if (!tipos.length) return;
     const angulos = tipos.flatMap(([t]) => TIPOS[t].angulos.filter((a) => posibles.includes(a) && (aj.angulos[a] ?? 0.6) > 0));
     const ya = [...previas.map((p) => `- ${p.angulo} | ${p.tema}`), ...buenas.map((x) => `- ${x.angulo} | ${x.tema}`)];
-    const contenido = `DATOS DEL NEGOCIO\n${textoMaterial(m)}${m.horarios ? '' : '\nHorario: sus datos no coinciden, NO menciones días ni horas de apertura.'}\n\n${extra ? `${extra}\n\n` : ''}${gustan.length ? `LO QUE MÁS LE GUSTA A SU GENTE (sus publicaciones con más reacciones): una de cada tres ideas parte de una de estas, con otro producto o momento, y lleva su clave en inspirada\n${gustan.map((g) => `${g.id}. ${g.texto}`).join('\n')}\n\n` : ''}CUÁNTAS IDEAS DE CADA TIPO\n${tipos.map(([t, n]) => `- ${n} de ${TIPOS[t].que}. Ángulos: ${TIPOS[t].angulos.filter((a) => angulos.includes(a)).map((a) => `${a} (${ANGULOS[a]})`).join('; ')}`).join('\n')}\n\n`
+    const contenido = `DATOS DEL NEGOCIO\n${textoMaterial(m)}${m.horarios ? '' : '\nHorario: sus datos no coinciden, NO menciones días ni horas de apertura.'}\n\n${extra ? `${extra}\n\n` : ''}${pistas(m)}CUÁNTAS IDEAS DE CADA TIPO\n${tipos.map(([t, n]) => `- ${n} de ${TIPOS[t].que}. Ángulos: ${TIPOS[t].angulos.filter((a) => angulos.includes(a)).map((a) => `${a} (${ANGULOS[a]})`).join('; ')}`).join('\n')}\n\n`
       + `${m.resenas.length ? `Reparte las reseñas: ninguna en más de ${aj.por_resena} ideas.\n` : ''}${ya.length ? `YA ESTÁN (no las repitas)\n${ya.join('\n')}\n\n` : ''}${fallas.length ? `ESTAS NO SIRVIERON, no repitas el error\n${fallas.slice(-10).join('\n')}\n\n` : ''}Propón ${tipos.reduce((t, [, n]) => t + n, 0)} ideas.`;
     const o = { system: SISTEMA, contenido, schema: ESQ(angulos, gustan), max_tokens: 9000, timeoutMs: 240000 };
     let l = listaDe((await pide(o)).data, 'ideas');
