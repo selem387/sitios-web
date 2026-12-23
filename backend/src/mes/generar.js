@@ -14,6 +14,7 @@ import { escribir, ordenar, catalogar, revisar, textoMaterial, fotoClara } from 
 import { acomodarPantallas, esSubtitulo, PANTALLAS_V } from './pantallas.js';
 import { armarPieza, repartir, vozDe, porClave, pegarSignos, FORMATOS } from './plantillas.js';
 import { letrasDe, medir, nuevoGasto, textoGasto } from './gasto.js';
+import { tonoGuardado, tonoParaRegistro } from './tono.js';
 
 const correr = promisify(execFile);
 export const EXTERNO = 'intiviso-prospectos';
@@ -397,6 +398,8 @@ export async function preparar(id, { log = (t) => console.log(`[mes] ${t}`), dep
     await verFotos(f, m, { deps, L });
     if (m.fotos.length < 3 && await conservar(f)) { L('sin fotos para otro video: se quedan los de antes'); return f; }
     if (m.fotos.length < 3) { f.estado = 'error'; f.error = `solo tiene ${m.fotos.length} fotos que sirvan; hacen falta 3`; await guardar(f); L(f.error); return f; }
+    // Cómo escribe el negocio: solo hace falta al escribir. Si no se puede saber, se escribe como siempre.
+    const conTono = async () => { if (m.tono === undefined) { m.tono = await (deps.tonoDe || tonoGuardado)(de).catch((x) => { L(`tono: ${x.message}`); return null; }) || null; for (const l of tonoParaRegistro(m.tono)) L(l); } };
     const total = f.flotante ? POR_MES : Math.min(POR_MES, diasDe(f.mes));
     // 1) Guiones
     const aMano = await (deps.escritos || escritosDe)(n.folio, f.mes), version = versionDe(aMano);
@@ -414,6 +417,7 @@ export async function preparar(id, { log = (t) => console.log(`[mes] ${t}`), dep
         for (const p of aMano) { const mal = revisar(p, m, { previas: [...f.publicaciones, ...r.publicaciones] }); if (mal.length) L(`a mano no pasa "${p.tema}": ${mal.join('; ')}`); else r.publicaciones.push(p); }
         r.publicaciones = r.publicaciones.slice(0, total - f.publicaciones.length);
       } else {
+        await conTono();
         // Se va guardando: si el sitio se reinicia, sigue donde iba. Si no salieron todas, se piden otra vez las que faltan.
         const antes = f.publicaciones; r = { publicaciones: [] };
         for (let v = 0; v < 3 && antes.length + r.publicaciones.length < total; v++) {
@@ -430,10 +434,11 @@ export async function preparar(id, { log = (t) => console.log(`[mes] ${t}`), dep
       if (f.publicaciones.length < total) f.error = `el material dio para ${f.publicaciones.length} de ${total} publicaciones`;
       await guardar(f);
       for (const p of f.publicaciones) L(`guion ${p.n} ${p.formato} | ${p.angulo} | ${p.tema} | fuente: ${p.fuente.cita} | ${p.escenas.map((x) => `[${x.foto}] ${x.pantalla} / ${x.voz}`).join(' · ')} | ${p.cta.titulo} / ${p.cta.accion} / ${p.cta.voz} | ${p.texto.replace(/\n+/g, ' ⏎ ')}`);
-      L(`guiones listos: ${f.publicaciones.length} de ${total}; ángulos ${JSON.stringify(f.publicaciones.reduce((o, p) => ({ ...o, [p.angulo]: (o[p.angulo] || 0) + 1 }), {}))}`);
+      L(`guiones listos: ${f.publicaciones.length} de ${total}; ${m.tono?.gustan.length ? `${f.publicaciones.filter((p) => p.inspirada).length} inspiradas en lo que más gusta; ` : ''}ángulos ${JSON.stringify(f.publicaciones.reduce((o, p) => ({ ...o, [p.angulo]: (o[p.angulo] || 0) + 1 }), {}))}`);
     }
     // Las que el equipo mandó rehacer llevan guion nuevo, con lo que dijo que estaba mal. Pueden llegar más mientras se hacen otras.
     const reescribe = async () => { for (const p of f.publicaciones.filter((x) => x.estado === 'reescribir')) {
+      await conTono();
       const r = await (deps.escribir || escribir)(m, { cuantas: 1, previas: f.publicaciones.filter((x) => x !== p && x.escenas), nota: p.nota, ...(p.queda ? { texto: p.queda } : {}), log: L }), g = r.publicaciones[0];
       if (g) { Object.assign(p, g, { estado: 'pendiente' }, p.queda ? { texto: p.queda } : {}); delete p.queda; delete p.pantallas; p.formato ||= repartir([p], { fotos: m.fotos.length, desde: p.n + (p.version || 0) })[0]; }
       else if (!p.anterior) Object.assign(p, { estado: 'fallo', motivo: 'no salió un texto nuevo' });
