@@ -118,6 +118,18 @@ Un cuadro a media transición, una palabra a medio aparecer, los bordes propios 
   return { ok: r.data?.ok !== false, motivos: (Array.isArray(r.data?.fallas) ? r.data.fallas : [r.data?.fallas].filter(Boolean)).map(String).slice(0, 4) };
 }
 
+const PALABRAS = (t) => String(t || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().match(/[a-zñ]{3,}/g) || [];
+/** Lo que se oyó contra lo que se escribió: que no falte ni sobre. Las cifras no cuentan (se dicen con letra y se transcriben con número). → [motivos] */
+export function compararVoz(p, oido) {
+  const guion = PALABRAS([...p.escenas.map((e) => e.voz), p.cta.voz].join(' ')), dicho = PALABRAS(oido), quedan = new Map();
+  for (const x of dicho) quedan.set(x, (quedan.get(x) || 0) + 1);
+  const estan = guion.filter((x) => { const n = quedan.get(x) || 0; if (n) quedan.set(x, n - 1); return n; }).length;
+  const de = estan / Math.max(1, guion.length), sobran = dicho.length - estan;
+  return [...(de < 0.7 ? [`la voz dice ${Math.round(de * 100)}% de lo escrito`] : []), ...(sobran > Math.max(8, guion.length * 0.4) ? ['la voz dice cosas que no están en el guion'] : [])];
+}
+/** Escucha el video y devuelve lo que dice, o null si no hay con qué transcribir. */
+const oir = async (url) => (await (await import('../entrevista/claude.js')).transcribirAudio(url))?.texto || null;
+
 async function guardarImagen(ruta) {
   const dir = path.join(config.dataDir, 'chat'), nombre = `${crypto.randomBytes(12).toString('base64url').replace(/_/g, '-')}.jpg`;
   await fs.mkdir(dir, { recursive: true });
@@ -147,7 +159,7 @@ export const cuadroDe = (p) => { const t = ((p.portada ?? 1) + 0.5) / ((p.escena
 
 /** Hace el video de una publicación y lo revisa; si no pasa, prueba con otro formato. Cambia `p`. */
 export async function hacerUna(n, mes, p, m, { colores, deps = {} } = {}) {
-  const D = { pieza, revisarVideo, mirar, guardarImagen, bajar: async (u, a) => { const r = await fetch(u, { signal: AbortSignal.timeout(120000) }); if (!r.ok) throw new Error(`video ${r.status}`); await fs.writeFile(a, Buffer.from(await r.arrayBuffer())); }, ...deps };
+  const D = { pieza, revisarVideo, mirar, oir, guardarImagen, bajar: async (u, a) => { const r = await fetch(u, { signal: AbortSignal.timeout(120000) }); if (!r.ok) throw new Error(`video ${r.status}`); await fs.writeFile(a, Buffer.from(await r.arrayBuffer())); }, ...deps };
   const dir = await fs.mkdtemp(path.join(os.tmpdir(), 'mes-'));
   try {
     p.intentos = (p.intentos || 0) + 1;
@@ -157,7 +169,10 @@ export async function hacerUna(n, mes, p, m, { colores, deps = {} } = {}) {
     await D.bajar(r.url, archivo);
     const t = await D.revisarVideo(archivo, dir);
     const v = t.ok && t.cuadros.length ? await D.mirar(p, t.cuadros, m).catch((e) => ({ ok: true, motivos: [], aviso: `no se pudo mirar: ${e.message}` })) : { ok: t.ok, motivos: [] };
-    const motivos = [...t.motivos, ...v.motivos];
+    p.oido = t.ok ? await Promise.resolve(D.oir(r.url)).catch(() => null) : null;
+    const voz = p.oido ? compararVoz(p, p.oido) : [];
+    if (voz.length) v.ok = false;
+    const motivos = [...t.motivos, ...v.motivos, ...voz];
     // Al último intento se queda con lo que salió si el archivo está bien, y queda anotado para que lo vea la operadora.
     if (!t.ok || (!v.ok && p.intentos < INTENTOS)) throw new Error(motivos.join('; ') || 'no pasó la revisión');
     Object.assign(p, { video: r.url, imagen: await D.guardarImagen(t.cuadros[cuadroDe(p)] || t.cuadros[0]), duracion: Math.round(t.duracion * 10) / 10, estado: 'lista', aviso: v.ok ? v.aviso || null : motivos.join('; '), motivo: null });
@@ -266,7 +281,7 @@ export async function preparar(id, { log = (t) => console.log(`[mes] ${t}`), dep
       await Promise.all(Array.from({ length: A_LA_VEZ }, async () => {
         for (let p; !caido && (p = cola.shift());) {
           await hacerUna(n, f.mes, p, m, { colores, deps });
-          L(`${p.n} ${p.formato}: ${p.estado}${p.motivo ? ` (${p.motivo})` : ''}${p.aviso ? ` aviso: ${p.aviso}` : ''}`);
+          L(`${p.n} ${p.formato}: ${p.estado}${p.motivo ? ` (${p.motivo})` : ''}${p.aviso ? ` aviso: ${p.aviso}` : ''}${p.estado === 'lista' ? ` | ${p.duracion}s | voz: ${p.oido || '(sin oír)'} | ${p.video}` : ''}`);
           // El publicador caído o sin la ruta no es culpa de la publicación: no le gasta intentos y se sigue después.
           if (/publicador (404|5\d\d)|fetch failed|falta PUBLICADOR/.test(p.motivo || '')) { p.intentos -= 1; p.estado = 'pendiente'; p.sin = []; caido = p.motivo; }
           await guardar(f);
