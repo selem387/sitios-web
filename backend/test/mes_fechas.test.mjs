@@ -11,7 +11,7 @@ test('la muestra enseña lo que ve el negocio al elegir, los planes y la revisi�
   C.registerCalendarioRoutes(app, (h) => async (c) => { const r = await h(c); return r instanceof Response ? r : c.json(r); }, { mira: async () => ({}) });
   const ver = async (u) => { const r = await app.request(u); assert.equal(r.status, 200, u); return r.text(); };
   const a = await ver('/calendario/ejemplo?ver=elegida'); assert.match(a, /Ya elegiste tu página/); assert.match(a, /conecta tu Instagram y tu Facebook hoy mismo/); assert.match(a, /Elegir mi dominio/);
-  assert.match(await ver('/calendario/ejemplo/plan'), /Las publicaciones del primer mes van de regalo\./); assert.match(await ver('/calendario/ejemplo?ver=revisar'), /id="revisadas"/);
+  assert.match(await ver('/calendario/ejemplo/plan'), /Las publicaciones del primer mes van de regalo\./); assert.match(await ver('/calendario/ejemplo?ver=revisar'), /<h1>Revisa sus 30 publicaciones<\/h1>[^]*id="revisadas"/);
   const n = await ver('/calendario/ejemplo'); assert.match(n, /Tu enero ya está listo/); assert.match(n, /id="planes"/); assert.match(n, /id="oferta"/);
 });
 const PLANES = [{ clave: 'mes', nombre: 'Mes a mes', meses: 1, total: 600, al_mes: 600, ahorro: 0, por_publicacion: 10 }];

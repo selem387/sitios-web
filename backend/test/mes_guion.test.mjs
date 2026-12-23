@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { revisar, escribir, ordenar, ANGULOS, textoMaterial } from '../src/mes/guion.js';
+import { revisar, escribir, sinVago, ordenar, ANGULOS, textoMaterial } from '../src/mes/guion.js';
 import { FORMATOS, repartir, pegarSignos, armarPieza, coloresVideo, contraste, porClave } from '../src/mes/plantillas.js';
 
 const m = { nombre: 'Burger Sol', giro: 'hamburguesas', ciudad: 'Mérida', bio: '', diferenciador: 'El pan hecho en casa', historia: '', calificacion: 4.6, total_resenas: 1230,
@@ -166,4 +166,15 @@ test('una publicación que sale tarde toma el día libre y no mueve a las demás
 test('negocio vegano: nada de carne si no dice que es vegetal', () => {
   const t = (texto) => revisar(p({ texto: `${texto} ${"El pan lo hacemos en casa todos juntos. ".repeat(3)}` }), { ...m, vegano: true }, { ahora: AHORA }).join(' | ');
   assert.match(t('Una hamburguesa de carne jugosa.'), /habla de carne/); assert.ok(!/habla de carne/.test(t('Una hamburguesa de carne vegetal.')));
+  assert.ok(!/número 100|promoción/.test(t('Tacos 100% veganos.'))); assert.match(t('Con 100% de descuento.'), /número 100.*promoción/);
+});
+
+test('lo que no se sabe qué es no se dice, ni se le pasa a quien escribe', () => {
+  assert.equal(sinVago('Bowl con quinoa, algo rojo y espeso, frijoles negros y algo verde.'), 'Bowl con quinoa, frijoles negros');
+  assert.match(r({ texto: `${p().texto} Lleva algo blanco picado.` }), /si no se sabe qué es/); assert.ok(!/no se sabe qué es/.test(r({ texto: `${p().texto} Con algo rico en la mano.` })));
+});
+test('escribe el modelo que mejor redacta; si no contesta, sigue el de siempre', async () => {
+  const vistos = [], pedir = (falla) => async (o) => { vistos.push(o.model || 'de siempre'); if (falla && o.model) throw new Error('model: not found'); return { data: { publicaciones: [p()] }, usage: {} }; };
+  const x = await escribir(m, { cuantas: 1, pedir: pedir(false), comprueba: async (l) => ({ buenas: l, rechazos: [] }) }); assert.equal(x.publicaciones.length, 1); assert.notEqual(vistos[0], 'de siempre');
+  vistos.length = 0; assert.equal((await escribir(m, { cuantas: 1, pedir: pedir(true), comprueba: async (l) => ({ buenas: l, rechazos: [] }) })).publicaciones.length, 1); assert.equal(vistos[1], 'de siempre');
 });

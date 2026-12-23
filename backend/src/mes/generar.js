@@ -17,7 +17,7 @@ import { letrasDe, medir, nuevoGasto, textoGasto } from './gasto.js';
 const correr = promisify(execFile);
 export const EXTERNO = 'intiviso-prospectos';
 /** Sube cuando cambian las reglas de los guiones: los meses que aún no tienen ningún video se vuelven a escribir. */
-export const GUION_V = 3;
+export const GUION_V = 4;
 export const POR_MES = 30, A_LA_VEZ = 3, INTENTOS = 3;
 const MERIDA_MS = 6 * 3600e3;
 
@@ -368,7 +368,7 @@ export async function preparar(id, { log = (t) => console.log(`[mes] ${t}`), dep
     // 1) Guiones
     const aMano = await (deps.escritos || escritosDe)(n.folio, f.mes), version = versionDe(aMano);
     if (f.guion_v !== version) {
-      if (f.publicaciones.length && !f.publicaciones.some((p) => p.video)) { L(`guiones de la versión ${f.guion_v}: se escriben otra vez`); f.publicaciones = []; }
+      if (f.publicaciones.length && (!f.publicaciones.some((p) => p.video) || (!aMano.length && f.por_revisar && !f.revisado_en))) { L(`guiones de la versión ${f.guion_v}: se escriben otra vez`); f.publicaciones = []; }
       else if (f.publicaciones.length && aMano.length) { const c = cambiarGuiones(f.publicaciones, aMano, m, L); if (c.length) L(`guiones corregidos: ${c.join(', ')}; los demás videos se quedan`); }
       await pdb.q('UPDATE prospeccion.meses SET guion_v=$2, publicaciones=$3 WHERE id=$1', [f.id, version, JSON.stringify(f.publicaciones)]);
     }
@@ -380,7 +380,17 @@ export async function preparar(id, { log = (t) => console.log(`[mes] ${t}`), dep
         r = { publicaciones: [] };
         for (const p of aMano) { const mal = revisar(p, m, { previas: [...f.publicaciones, ...r.publicaciones] }); if (mal.length) L(`a mano no pasa "${p.tema}": ${mal.join('; ')}`); else r.publicaciones.push(p); }
         r.publicaciones = r.publicaciones.slice(0, total - f.publicaciones.length);
-      } else r = await (deps.escribir || escribir)(m, { cuantas: total - f.publicaciones.length, previas: f.publicaciones, log: L });
+      } else {
+        // Se va guardando: si el sitio se reinicia, sigue donde iba. Si no salieron todas, se piden otra vez las que faltan.
+        const antes = f.publicaciones; r = { publicaciones: [] };
+        for (let v = 0; v < 3 && antes.length + r.publicaciones.length < total; v++) {
+          const van = [...antes, ...r.publicaciones], x = await (deps.escribir || escribir)(m, { cuantas: total - van.length, previas: van, log: L,
+            alGuardar: async (l) => { f.publicaciones = [...van, ...l].map((p) => ({ estado: 'pendiente', ...p })); await guardar(f); } });
+          if (!x.publicaciones.length) break;
+          r.publicaciones.push(...x.publicaciones);
+        }
+        f.publicaciones = antes;
+      }
       const todas = ordenar([...f.publicaciones, ...r.publicaciones]);
       const formatos = repartir(todas, { fotos: m.fotos.length, desde: n.id % 24 });
       f.publicaciones = todas.map((p, i) => ({ estado: 'pendiente', ...p, n: i + 1, dia: i + 1, formato: p.formato || formatos[i] }));

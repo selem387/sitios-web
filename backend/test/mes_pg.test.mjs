@@ -125,6 +125,17 @@ test('Mes de publicaciones', { skip: !PG && 'sin PRUEBAS_PG_URL' }, async (t) =>
     assert.ok(e.every((x) => x.estado === 'lista')); assert.equal(e[1].escenas[0].voz, 'uno dos cinco'); assert.notEqual(e[1].formato, 'y2k');
     await q('DELETE FROM prospeccion.meses WHERE id=$1', [otro]);
   });
+  await t.test('los guiones se guardan conforme salen: si el sitio se reinicia no se pagan dos veces, y se completan las 30', async () => {
+    const id3 = (await G.encargar(2, { mes: '2027-06', flotante: true })).id, van = [];
+    const corta = async (m, o) => { const r = await deps.escribir(m, { ...o, cuantas: 12 }); await o.alGuardar(r.publicaciones); throw new Error('se reinició'); };
+    await assert.rejects(() => G.preparar(id3, { deps: { ...deps, escribir: corta }, solo: 'guiones' }), /se reinició/);
+    let f = await fila(id3); assert.equal(f.estado, 'guiones'); assert.equal(f.publicaciones.length, 12);
+    assert.equal((await I.siguiente({ sinGuiones: true })).id, id3, 'el carril de guiones lo retoma');
+    await I.pasadaGuiones({ deps: { ...deps, escribir: async (m, o) => { van.push([o.previas.length, o.cuantas]); return deps.escribir(m, { ...o, cuantas: Math.min(10, o.cuantas) }); } } });
+    f = await fila(id3); assert.deepEqual(van, [[12, 18], [22, 8]], 'pide solo las que faltan, y otra vez si no salieron todas');
+    assert.equal(f.publicaciones.length, 30); assert.equal(f.estado, 'pendiente'); assert.deepEqual(f.publicaciones.map((x) => x.dia), Array.from({ length: 30 }, (_, i) => i + 1)); assert.ok(f.publicaciones.every((x) => x.formato));
+    await q('DELETE FROM prospeccion.meses WHERE id=$1', [id3]);
+  });
   await t.test('el mes que se prepara es el que sigue, con hora de Mérida', () => {
     assert.equal(G.mesSiguiente(new Date('2026-12-22T18:00:00Z')), '2027-01');
     assert.equal(G.mesSiguiente(new Date('2027-01-31T23:00:00Z')), '2027-02');
