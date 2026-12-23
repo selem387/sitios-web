@@ -191,7 +191,7 @@ export async function queFalta(n, m) {
   if (!m) return 'su mes de publicaciones no se ha empezado';
   if (m.estado === 'error') return `sus publicaciones no se pudieron terminar (${m.error || 'hay que revisarlas'})`;
   if (m.estado !== 'listo' || Number(m.listas) < Number(m.total)) return `sus publicaciones van en ${m.listas || 0} de ${m.total || 30}`;
-  if (!(await import('../mes/revision.js')).visible(n, m)) return 'falta que revises sus publicaciones y toques "Aprobar sus publicaciones" en su calendario';
+  if (!(await import('../mes/revision.js')).visible(n, m)) return 'falta que revises sus publicaciones y toques "Terminar y mostrárselas al negocio" en su calendario';
   return null;
 }
 /** El mensaje para el negocio, con su liga única. fijo: el mismo código siempre (se copia de Telegram). */

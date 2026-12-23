@@ -255,6 +255,12 @@ test('Venta de planes', { skip: !PG && 'sin PRUEBAS_PG_URL' }, async (t) => {
     assert.equal((await op({ que: 'revisadas' })).status, 409, 'faltan las 30');
     for (const p of pub) assert.equal((await op({ dia: p.dia, que: 'bien' })).status, 200);
     assert.equal((await op({ dia: 4, que: 'texto', texto: 'Texto corregido' })).status, 200);
+    // Mientras se regenera un video se dice, y de esa no se puede tocar nada más.
+    const avance = async () => (await (await app.request(`/calendario/${cal.token}/avance?eq=1`)).json()).publicaciones, guardadas = JSON.stringify((await mes('real11')).publicaciones);
+    assert.match((await (await op({ dia: 6, que: 'rehacer', nota: 'x' })).json()).mensaje, /El video se está regenerando/); assert.deepEqual((await avance()).filter((p) => p.haciendo).map((p) => p.dia), [6]);
+    assert.equal((await op({ dia: 6, que: 'bien' })).status, 409); assert.match(await (await app.request(`/calendario/${cal.token}?eq=1`)).text(), /"dia":6,[^}]*"haciendo":true/);
+    mira = { operador: false, equipo: true }; assert.equal((await app.request(`/calendario/${cal.token}/avance?eq=1`)).status, 404); mira = { operador: true, equipo: true };
+    await q(`UPDATE prospeccion.meses SET publicaciones=$1, estado='listo' WHERE calendario=$2`, [guardadas, cal.token]); assert.equal((await avance()).find((p) => p.dia === 6).bien, false); await op({ dia: 6, que: 'bien' });
     const falta = await op({ que: 'revisadas' }); assert.equal(falta.status, 409, 'la que cambió se vuelve a ver'); assert.match((await falta.json()).error, /día 4/);
     await op({ dia: 4, que: 'bien' }); assert.equal((await op({ que: 'revisadas' })).status, 200);
     mira = { operador: false, equipo: false };

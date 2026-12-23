@@ -14,7 +14,7 @@ test('Mes de publicaciones', { skip: !PG && 'sin PRUEBAS_PG_URL' }, async (t) =>
     tipo text, direccion text, telefono text, celular text, correo text, maps_url text, rating numeric, resenas int NOT NULL DEFAULT 0, redes jsonb, estado text NOT NULL DEFAULT 'nuevo', creado timestamptz NOT NULL DEFAULT now(), actualizado timestamptz NOT NULL DEFAULT now())`);
   await (await import('../src/entrevista/db.js')).migrar();
   await (await import('../src/prospectos/negocios.js')).migrarNegocios();
-  const G = await import('../src/mes/generar.js'), I = await import('../src/mes/index.js'), C = await import('../src/calendario/index.js');
+  const R = await import('../src/mes/revision.js'), G = await import('../src/mes/generar.js'), I = await import('../src/mes/index.js'), C = await import('../src/calendario/index.js');
   t.after(async () => { await pool.end(); setTimeout(() => process.exit(), 300).unref(); });
   await q(`INSERT INTO prospeccion.negocios (place_id, folio, giro, zona, nombre, token) VALUES ('p1','aaaa11','restaurante','z','Burger Sol','tok1'), ('p2','bbbb11','restaurante','z','Fonda','tok2')`);
 
@@ -76,8 +76,9 @@ test('Mes de publicaciones', { skip: !PG && 'sin PRUEBAS_PG_URL' }, async (t) =>
   await t.test('rehacer una: guion y formato nuevos, los demás días no se mueven y lo decidido de ese día se olvida', async () => {
     let f = await fila(id); const token = f.calendario, antes = (await C.leer(token)).publicaciones;
     await C.decidir(token, { dia: 7, que: 'texto', texto: 'mío' }); await C.decidir(token, { dia: 8, que: 'aprobar' });
-    assert.match((await G.rehacer(await C.leer(token), 7, 'sale otra marca')).mensaje, /rehaciendo/);
-    assert.match((await G.rehacer(await C.leer(token), 7)).mensaje, /Ya se está/);
+    assert.match((await G.rehacer(await C.leer(token), 7, 'sale otra marca')).mensaje, /El video se está regenerando/);
+    assert.deepEqual(await R.haciendo(await C.leer(token)), [7]);
+    assert.match((await G.rehacer(await C.leer(token), 7)).mensaje, /ya se está regenerando/);
     await assert.rejects(async () => G.rehacer(await C.leer(token), 31), /No encontré/);
     assert.deepEqual((await C.leer(token)).publicaciones, antes, 'mientras, se queda la de antes');
     let nota = null;
@@ -90,6 +91,27 @@ test('Mes de publicaciones', { skip: !PG && 'sin PRUEBAS_PG_URL' }, async (t) =>
     await G.rehacer(c, 9); falla = (p) => p.dia === 9;
     await I.pasada({ deps: { ...deps, revisarVideo: async () => ({ ok: false, motivos: ['negro'], cuadros: [], duracion: 1 }), escribir: async () => ({ publicaciones: [] }) } });
     f = await fila(id); assert.equal(f.estado, 'listo'); assert.equal((await C.leer(token)).publicaciones.length, 30);
+    assert.deepEqual(await R.haciendo(await C.leer(token)), []); assert.match((await R.notas(await C.leer(token)))[9], /no salió el video nuevo/);
+  });
+  await t.test('modificar varios seguidos: el que se pide mientras se hace otro no se pierde, y ninguno sale del calendario', async () => {
+    falla = () => false; const token = (await fila(id)).calendario, antes = (await C.leer(token)).publicaciones;
+    await R.marcar(await C.leer(token), 12); await G.rehacer(await C.leer(token), 11);
+    let k = 0;
+    const r = await I.pasada({ deps: { ...deps, escribir: async (m, o) => { const x = await deps.escribir(m, o); x.publicaciones[0].texto = `Nuevo ${++k}`; return x; },
+      pieza: async (n, ref, p) => { if (k === 1) await G.rehacer(await C.leer(token), 12); return deps.pieza(n, ref, p); } } });
+    assert.equal(r.estado, 'listo'); const c = await C.leer(token);
+    assert.deepEqual([11, 12].map((d) => c.publicaciones.find((p) => p.dia === d).texto), ['Nuevo 1', 'Nuevo 2']);
+    assert.deepEqual(c.publicaciones.filter((p) => ![11, 12].includes(p.dia)), antes.filter((p) => ![11, 12].includes(p.dia)));
+    assert.equal(c.revision[12], undefined, 'se revisa otra vez'); assert.deepEqual(await I.pasada({ deps }), { nada: true });
+  });
+  await t.test('el negocio de prueba también regenera un video, y nada más', async () => {
+    const f = await fila(id), nid = (await q(`INSERT INTO prospeccion.negocios (place_id, folio, giro, zona, nombre, token, prueba) VALUES ('p9','prab12','restaurante','z','Prueba','tok9',true) RETURNING id`)).rows[0].id;
+    const pub = (await C.leer(f.calendario)).publicaciones, { token } = await C.guardar({ referencia: 'prospecto:prab12:2027-01', negocio: 'Prueba', mes: '2027-01', publicaciones: pub, flotante: true });
+    await q(`INSERT INTO prospeccion.meses (negocio_id, mes, estado, publicaciones, calendario, listo_en, flotante) VALUES ($1,'2027-01','listo',$2,$3,now(),true)`, [nid, JSON.stringify(pub.map((p, i) => ({ ...p, n: i + 1, estado: 'lista' }))), token]);
+    assert.deepEqual(await I.pasada({ deps }), { nada: true });
+    await G.rehacer(await C.leer(token), 5, 'otra foto'); assert.equal((await I.pasada({ deps })).estado, 'listo');
+    const c = await C.leer(token); assert.notEqual(c.publicaciones[4].video, pub[4].video); assert.deepEqual(c.publicaciones.filter((p) => p.dia !== 5), pub.filter((p) => p.dia !== 5));
+    await q('DELETE FROM prospeccion.meses WHERE negocio_id=$1', [nid]);
   });
   await t.test('si hay guiones escritos a mano se usan esos, con las mismas reglas, y la IA no escribe', async () => {
     falla = () => false; caido = true;

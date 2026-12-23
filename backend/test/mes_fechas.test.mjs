@@ -31,7 +31,7 @@ test('calendario con fechas propias: números reales, el mes en el cambio y sin 
   assert.match(h, /aria-label="viernes 1 de enero, ver video"><span class="num">1 <small>ene<\/small>/); assert.match(h, /aria-label="jueves 21 de enero/);
   assert.ok(!/Tu enero|para enero/.test(h)); assert.equal((h.match(/class="dia"/g) || []).length, 30);
   const s = paginaCalendario({ ...cal, inicio: null }, PLANES, { equipo: true, operador: true, revisa: { faltan: [2] }, espera: true });
-  assert.match(s, /aria-label="día 1, ver video"/); assert.match(s, /Las fechas se acomodan desde el día en que el negocio elija su página/); assert.equal((s.match(/>Revisada</g) || []).length, 29); assert.ok(!/id="oferta"|id="planes"/.test(s));
+  assert.match(s, /aria-label="día 1, ver video"/); assert.match(s, /Las fechas se acomodan desde el día en que el negocio elija su página/); assert.equal((s.match(/>Aprobada</g) || []).length, 29); assert.ok(!/id="oferta"|id="planes"/.test(s));
 });
 test('la operadora ve en qué fijarse; el negocio nunca', () => {
   const cal = { token: 'x', negocio: 'Sol', mes: '2027-01', flotante: true, inicio: null, publicaciones: pubs() };

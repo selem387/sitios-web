@@ -70,6 +70,18 @@ test('muestra: 30 publicaciones con todos sus archivos y textos que coinciden co
   assert.equal((await app.request('/calendario/muestra/..%2Findex.js')).status, 404);
 });
 
+test('revisión del equipo: logo y nombre, ventana con flechas en el título; la del negocio no cambia de encabezado', () => {
+  const base = { ...cal.validar(datos({ negocio: 'Restaurante Los Almendros de la Calle Sesenta', logo: 'https://x.mx/l.png' })), token: 't' }, pinta = (o, x = {}) => paginaCalendario({ ...base, ...x }, cal.PLANES, o);
+  const eq = pinta({ equipo: true, operador: true, espera: true, revisa: { faltan: [1, 2] } }), neg = pinta({});
+  assert.match(eq, /<body class="deequipo revisa">/); assert.match(eq, /class="quien"><img [^>]*><span>Restaurante Los Almendros/); assert.match(neg, /<body>/); assert.doesNotMatch(neg, /class="quien"><img [^>]*><span>/);
+  assert.match(pinta({ equipo: true, operador: true, revisa: { faltan: [] } }, { logo: null }), /class="quien"><span>/);
+  assert.match(eq, /class="tope dias"><button[^>]*ant"[^]*id="fecha"[^]*sig"/); assert.match(eq, /'Publicación del '\+p\.fecha/); assert.match(eq, /'Modificar texto'[^]*'Modificar video'/);
+  assert.doesNotMatch(eq, /[Rr]ehacer esta|mándala rehacer/); assert.match(eq, /El video se está regenerando\./);
+  assert.equal((eq.match(/<video/g) || []).length, 0, 'los videos no se cargan de entrada'); assert.match(eq, /'touchend'/);
+  assert.match(eq, /toca "Aprobar"/); assert.doesNotMatch(eq, /Está bien|Revisada/); assert.match(eq, /Terminar y mostrárselas al negocio/); assert.equal((pinta({ equipo: true, operador: true, revisa: { faltan: [1] } }).match(/marca aprobada">Aprobada/g) || []).length, 1);
+  new Function(eq.match(/<script>([^]*)<\/script>/)[1]); // el guion de la página compila
+});
+
 test('sin clave no se crea; token desconocido da 404', async () => {
   assert.equal((await app.request('/calendario/v1', { method: 'POST', body: '{}' })).status, 401);
   assert.equal((await app.request('/calendario/corto')).status, 404);
