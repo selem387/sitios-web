@@ -68,7 +68,9 @@ async function publicador(metodo, ruta, cuerpo) {
 const espera = (ms) => new Promise((ok) => setTimeout(ok, ms));
 /** Pide una pieza y espera a que esté. Pedir la misma ref dos veces regresa la misma. */
 export async function pieza(n, ref, p, { pedir = publicador, cada = 8000, tope = 70 * 60000 } = {}) {
-  let r = await pedir('POST', '/v1/servicio/piezas', { externo: { sistema: EXTERNO, id: String(n.id) }, nombre: n.nombre, ref, ...p });
+  const encargo = () => pedir('POST', '/v1/servicio/piezas', { externo: { sistema: EXTERNO, id: String(n.id) }, nombre: n.nombre, ref, ...p });
+  // Las tres primeras de un negocio llegan juntas y el publicador intenta darlo de alta tres veces: la que choca se pide otra vez.
+  let r = await encargo().catch(async (e) => { if (!/clientes_externo/.test(e.message)) throw e; await espera(Math.min(cada, 1500)); return encargo(); });
   const fin = Date.now() + tope;
   while (r.estado === 'haciendo') {
     if (Date.now() > fin) throw new Error('la pieza tardó demasiado');
