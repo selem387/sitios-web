@@ -73,3 +73,44 @@ export async function encenderCobroUnaVez({ q = pdb.q, encender = encenderCobro,
   if (r.ok) await q('INSERT INTO prospeccion.config (clave, valor) VALUES ($1,$2) ON CONFLICT DO NOTHING', [MARCA, new Date().toISOString()]);
   return r;
 }
+
+/**
+ * Lo que ve un cliente de verdad: con el cobro encendido, elegir cada plan en el calendario de un negocio real abre Stripe con su
+ * monto. Usa el mismo camino que su botón, pero no anota nada en el negocio, no avisa a nadie y la referencia del pago no es la
+ * suya. Tocar dos veces debe abrir el mismo pago. Las ligas quedan abiertas `abiertaMs` para verlas y luego se cierran sin pagar.
+ */
+export async function comprobarCalendario(cal, { stripe = null, ahora = new Date(), abiertaMs = 0, log = (t) => console.log(`[mes] ${t}`) } = {}) {
+  stripe ||= await import('../dominio/stripe.js');
+  const V = await import('./venta.js'), out = [];
+  const crear = (c, llave) => {
+    const metadata = { comprobacion: '1' }, x = { ...c, client_reference_id: 'comprobacion_calendario', metadata };
+    for (const k of ['subscription_data', 'payment_intent_data']) if (x[k]) x[k] = { ...x[k], metadata };
+    return stripe.crearSesion(x, `comprobacion-${llave}`);
+  };
+  for (const p of PLANES) {
+    const r = { plan: p.clave, ok: false };
+    try {
+      const a = await V.pagar(cal, p.clave, { crear, ahora, anotar: false }), b = await V.pagar(cal, p.clave, { crear, ahora: new Date(+ahora + 1000), anotar: false });
+      r.sesion = a?.sesion || null; r.url = a?.url || null;
+      const g = r.sesion ? await stripe.obtenerCheckout(r.sesion) : {};
+      r.hoy = g.amount_total == null ? null : g.amount_total / 100;
+      r.motivo = !/^https:\/\/checkout\.stripe\.com\//.test(r.url || '') ? `no abre Stripe${a?.aviso ? `: ${a.aviso[0]}` : ''}` : g.livemode !== true ? 'no es cobro real' : b?.sesion !== r.sesion ? 'tocar dos veces abre dos pagos' : r.hoy !== (p.clave === 'mes' ? 0 : p.total) ? `hoy cobraría ${r.hoy}` : '';
+      r.ok = !r.motivo;
+    } catch (e) { r.motivo = String(e.message).slice(0, 200); }
+    out.push(r); log(`calendario ${cal.referencia} plan ${p.clave}: ${r.ok ? 'abre Stripe' : r.motivo} | hoy ${r.hoy} | ${r.url}`);
+  }
+  if (abiertaMs) await espera(abiertaMs);
+  for (const r of out) if (r.sesion) await stripe.vencerSesion(r.sesion).then(() => { r.cerrada = true; }, (e) => { r.cerrada = false; r.motivo ||= e.message; });
+  log(`calendario ${cal.referencia}: ${out.filter((r) => r.ok).length} de ${out.length} planes bien; ligas de comprobación cerradas: ${out.filter((r) => r.cerrada).length}`);
+  return out;
+}
+/** Una sola vez, ya con el cobro encendido, con el calendario del primer negocio. */
+export async function comprobarCalendarioUnaVez(folio, mes, o = {}) {
+  if (!pdb.activo() || !(await interruptores({ fresco: true })).cobro_planes) return null;
+  const clave = 'cobro_planes_calendario';
+  if ((await pdb.q('SELECT 1 FROM prospeccion.config WHERE clave=$1', [clave])).rows.length) return null;
+  const cal = (await (await import('../entrevista/db.js')).q('SELECT * FROM calendarios WHERE referencia=$1', [`prospecto:${folio}:${mes}`])).rows[0];
+  if (!cal) return null;
+  await pdb.q('INSERT INTO prospeccion.config (clave, valor) VALUES ($1,$2) ON CONFLICT DO NOTHING', [clave, new Date().toISOString()]);
+  return comprobarCalendario(cal, { abiertaMs: 10 * 60000, ...o });
+}

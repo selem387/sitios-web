@@ -4,6 +4,7 @@
 // de Stripe de 30 días con su tarjeta; no se cobra nada hasta que termina), igual que en el chat de Ari. La página sigue en línea mientras la suscripción
 // esté pagada (candado: suscripcion_prospecto.js). Guion: sacarle el "wow", hacerle los cambios que pida, preguntarle
 // cuánto cree que cuesta una página así, decirle que va de regalo, que elija la frecuencia y mandarle la liga de Stripe.
+import crypto from 'node:crypto';
 import * as edb from '../entrevista/db.js';
 import { conversar, llamarAnthropic } from '../ari2/modelo.js';
 import * as pdb from './db.js';
@@ -78,7 +79,9 @@ const HERRAMIENTAS = [
  * La página y el dominio van de regalo (oferta 'pagina_gratis'); el candado lee esa marca en la suscripción.
  */
 export async function crearPago(n, frecuencia, { crear, ahora = new Date(), redes = REDES_BASE, mesGratis = tocaMesGratis(n), exito = null, cancelar = null, primer = null } = {}) {
-  const cobro = primer && mesGratis ? new Date(primer) : null, dias = cobro ? Math.max(DIAS_GRATIS, Math.round((cobro - ahora) / 86400e3)) : DIAS_GRATIS;
+  // La misma hora da el mismo cuerpo: tocar dos veces abre el mismo pago. Stripe rechaza una llave repetida con otro contenido.
+  const hora = Math.floor(ahora / 36e5) * 36e5;
+  const cobro = primer && mesGratis ? new Date(primer) : null, dias = cobro ? Math.max(DIAS_GRATIS, Math.round((cobro - hora) / 86400e3)) : DIAS_GRATIS;
   const f = frecuencias(redesValidas(redes))[frecuencia];
   if (!f) throw new Error('frecuencia inválida');
   const base = `https://${DOMINIOS()[0]}`;
@@ -86,7 +89,7 @@ export async function crearPago(n, frecuencia, { crear, ahora = new Date(), rede
   const gratis = mesGratis ? `Primer mes gratis: hoy no se cobra nada y el primer cobro es ${cobro ? `el ${textoFecha(cobro)}` : `${DIAS_GRATIS} días después`}; si cancelas antes, no pagas. ` : '';
   const cuerpo = {
     mode: 'subscription', locale: 'es-419', client_reference_id: `pro_${n.id}`,
-    expires_at: Math.floor(ahora.getTime() / 1000) + 23 * 3600,
+    expires_at: hora / 1000 + 23 * 3600,
     line_items: [
       { quantity: 1, price_data: { currency: 'mxn', unit_amount: f.mensual * 100, recurring: { interval: 'month' },
         product_data: { name: `Publicaciones en tus redes: ${f.nombre.toLowerCase()}`, description: `${gratis}${f.publicaciones_por_red} publicaciones al mes en ${f.redes === 1 ? 'una red' : `cada una de ${f.redes} redes (Facebook e Instagram)`}, a $${PRECIO_PUBLICACION} cada una. Incluye de regalo tu página web${n.dominio_elegido ? ` en ${n.dominio_elegido}` : ' con tu dominio'}, en línea mientras tu suscripción esté activa.`.slice(0, 500) } } },
@@ -97,7 +100,7 @@ export async function crearPago(n, frecuencia, { crear, ahora = new Date(), rede
     success_url: exito || `${base}/p/${n.folio}?pago=listo`,
     cancel_url: cancelar || `${base}/p/${n.folio}?pago=cancelado`,
   };
-  const s = await crear(cuerpo, `pro-${n.id}-${frecuencia}-${f.redes}-${f.mensual}-${(n.dominio_elegido || '').replace(/[^a-z0-9.]/gi, '')}${mesGratis ? '-g30' : ''}${exito ? '-cal' : ''}`);
+  const s = await crear(cuerpo, `pro-${n.id}-${frecuencia}-${f.redes}-${f.mensual}-${(n.dominio_elegido || '').replace(/[^a-z0-9.]/gi, '')}${mesGratis ? '-g30' : ''}${exito ? '-cal' : ''}-${crypto.createHash('sha256').update(JSON.stringify(cuerpo)).digest('hex').slice(0, 16)}`);
   return { url: s.url, id: s.id, mensual: f.mensual, mes_gratis: mesGratis, primer_cobro: cobro || (mesGratis ? primerCobro(ahora) : ahora) };
 }
 

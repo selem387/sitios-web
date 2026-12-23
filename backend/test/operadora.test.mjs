@@ -159,7 +159,10 @@ test('la liga de pago cobra solo las publicaciones, en pesos, con el primer mes 
   assert.doesNotMatch(llave, /g30/);
   // La llave de la sesión con mes gratis es distinta a la de antes (Stripe no devuelve una sesión vieja sin prueba).
   let llave2; await crearPago({ id: 7, folio: 'ab12cd', nombre: 'X' }, 'tres', { crear: async (c, k) => { llave2 = k; return {}; } });
-  assert.match(llave2, /-g30$/);
+  assert.match(llave2, /-g30-[0-9a-f]{16}$/);
+  // Tocar dos veces manda lo mismo con la misma llave (Stripe rechaza la llave repetida con otro contenido); otra hora, otra llave.
+  const pide = async (iso) => { let x; await crearPago({ id: 7, folio: 'ab12cd', nombre: 'X' }, 'diario', { ahora: new Date(iso), crear: async (c, k) => { x = [JSON.stringify(c), k]; return {}; } }); return x; };
+  assert.deepEqual(await pide('2026-12-23T18:01:00Z'), await pide('2026-12-23T18:40:07Z')); assert.notEqual((await pide('2026-12-23T18:01:00Z'))[1], (await pide('2026-12-23T19:01:00Z'))[1]);
   assert.equal(OF.tocaMesGratis({}), true);
   assert.equal(OF.tocaMesGratis({ pago_estado: 'baja' }), false);
   assert.equal(OF.tocaMesGratis({ suscripcion_id: 'sub_9' }), false);

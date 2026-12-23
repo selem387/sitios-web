@@ -209,7 +209,16 @@ test('Venta de planes', { skip: !PG && 'sin PRUEBAS_PG_URL' }, async (t) => {
     const antes = pedidos.length; await V.pagar(c, 'anio', { crear, ahora: new Date() }); assert.equal(pedidos[antes][1], pedidos[2][1], 'tocar dos veces es el mismo pago');
     mira = { operador: true, equipo: true };
     assert.match(await (await app.request(`/calendario/${cal.token}/pagar/anio`)).text(), /Vista del equipo/); assert.match(await (await app.request(`/calendario/${cal.token}`)).text(), /class="equipo"/, 'en un negocio real la sesión sí es del equipo'); mira = { operador: false, equipo: false };
+    // La comprobación en un calendario real usa ese mismo camino, sin dejar rastro en el negocio, y cierra lo que abre.
+    const antesN = JSON.stringify(await fila('real11')), sesiones = new Map(), cerradas = [], porLlave = new Map(), E = await import('../src/mes/encender_cobro.js');
+    const stripe = { crearSesion: async (x, k) => { if (porLlave.has(k)) { assert.deepEqual(porLlave.get(k)[0], x, 'misma llave, mismo contenido'); return porLlave.get(k)[1]; } const s1 = { id: `cs_r${sesiones.size}`, url: 'https://checkout.stripe.com/c/x' }; sesiones.set(s1.id, x); porLlave.set(k, [x, s1]); return s1; },
+      obtenerCheckout: async (i) => { const x = sesiones.get(i); return { livemode: true, amount_total: x.mode === 'subscription' ? 0 : x.line_items[0].price_data.unit_amount }; }, vencerSesion: async (i) => cerradas.push(i) };
+    const res = await E.comprobarCalendario(c, { stripe, ahora: new Date('2026-12-23T18:20:00Z'), log: () => {} });
+    assert.deepEqual(res.map((x) => [x.plan, x.ok, x.hoy]), [['mes', true, 0], ['trimestre', true, 1440], ['anio', true, 3600]]); assert.equal(cerradas.length, 3); assert.equal(sesiones.size, 3, 'el segundo toque no abre otro pago');
+    for (const x of sesiones.values()) assert.ok(!JSON.stringify(x).includes(`pro_${n.id}`) && !JSON.stringify(x).includes('negocio_id'));
+    assert.equal(JSON.stringify(await fila('real11')), antesN, 'el negocio queda igual');
     await A.cambiar('cobro_planes', false);
+    assert.equal((await E.comprobarCalendario(c, { stripe, log: () => {} })).some((x) => x.ok), false, 'apagado, ninguno abre Stripe');
   });
   await t.test('pago confirmado de 1 año: hasta cuándo, qué se le dice, y dos veces el mismo aviso no repite', async () => {
     const textos = [], enviar = async (_, x) => textos.push(x), avisar = async (_, l) => avisos.push(l.join(' '));

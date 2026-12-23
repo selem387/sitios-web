@@ -157,19 +157,21 @@ export function planHasta(plan, desde = new Date(), mes = null) {
 }
 
 /** Abre el pago de un plan. → { url } | { aviso: [título, texto] } */
-export async function pagar(cal, clave, { crear = null, ahora = new Date() } = {}) {
+export async function pagar(cal, clave, { crear = null, ahora = new Date(), anotar = true } = {}) {
   const plan = planDe(clave), x = await contexto(cal);
   if (!plan || !x) return null;
   if (x.pagado) return { url: `/calendario/${cal.token}/listo` };
   if (!x.cobra) return { aviso: ['Esta liga todavía no está disponible', 'No se hizo ningún cargo. Contéstanos por WhatsApp y te ayudamos.'] };
   if (x.prueba) return { url: `/calendario/${cal.token}/pago-prueba/${plan.clave}` };
   crear ||= (await import('../dominio/stripe.js')).crearSesion;
+  const hora = new Date(Math.floor(ahora / 36e5) * 36e5); // la misma hora: tocar dos veces abre el mismo pago
   let s;
-  if (plan.clave === 'mes') s = await (await import('../prospectos/vendedora.js')).crearPago(x.n, 'diario', { crear, ahora, primer: finRegalo(cal.mes, ahora), exito: `${urlDe(cal.token)}/listo`, cancelar: `${urlDe(cal.token)}#planes` });
+  if (plan.clave === 'mes') s = await (await import('../prospectos/vendedora.js')).crearPago(x.n, 'diario', { crear, ahora: hora, primer: finRegalo(cal.mes, hora), exito: `${urlDe(cal.token)}/listo`, cancelar: `${urlDe(cal.token)}#planes` });
   else {
-    const cuerpo = cuerpoPago(x.n, cal, plan, { ahora: new Date(Math.floor(ahora / 36e5) * 36e5) }); // la misma hora: tocar dos veces abre el mismo pago
+    const cuerpo = cuerpoPago(x.n, cal, plan, { ahora: hora });
     s = await crear(cuerpo, `mes-${crypto.createHash('sha256').update(JSON.stringify(cuerpo)).digest('hex').slice(0, 40)}`);
   }
+  if (!anotar) return { url: s.url, sesion: s.id };
   await (await import('../prospectos/suscripcion_prospecto.js')).migrarSuscripcion();
   await pdb.actualizar(x.n.id, { frecuencia: 'diario', redes_pago: 2, pago_estado: 'liga_enviada', pago_sesion: s.id, plan_clave: plan.clave });
   return { url: s.url };
