@@ -175,7 +175,7 @@ export async function paraPagina(f, { ahora = new Date(), operadora = null, q = 
     if (porSalir(f)) x.fila = 1;
     // "Generar propuestas" en lugar de enviar (23-dic-2026): con el aviso de las 9 encendido, y siempre en el negocio de prueba.
     if (enRecorrido(f)) { x.pedido = f.recorrido.avisado_en ? 'avisado' : 'manana'; if (!f.recorrido.avisado_en) x.s = 'El mensaje te llega mañana a las 9'; else x.s = 'Ya te llegó su mensaje por Telegram'; x.leer = f.recorrido.leido_en || f.prueba ? 0 : 1; }
-    else if (f.prueba || await aviso9()) x.nuevo = 1;
+    else if (f.prueba || await aviso9()) { x.nuevo = 1; if (x.mes?.estado) x.mes = { ...x.mes, estado: x.mes.estado.replace('Se envían un día después de sus propuestas', 'Van en la misma liga que sus propuestas') }; }
   }
   if (et.e === 'enviados') Object.assign(x, { cel: conMas(cel), texto: textoSeguimiento(f), mano: f.wa0?.manual === 'true' ? 1 : 0 });
   // Este se copia y se pega en sus redes: no hay un momento de envío, así que su liga con código ya va en el texto.
