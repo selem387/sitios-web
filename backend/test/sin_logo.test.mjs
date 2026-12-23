@@ -27,3 +27,10 @@ test('materiales salta el logo de un asset marcado a mano', () => {
   assert.equal(sirveDeLogo({ nota: 'de Google' }), true);
   assert.equal(sirveDeLogo({}), true);
 });
+
+test('la página usa el nombre corto de la marca si lo tiene; si no, el registrado', async () => {
+  const { nombreVisible } = await import('../src/generador/datos_brief.js');
+  assert.equal(nombreVisible({ negocio: { nombre: 'Crush Restaurante Mérida', nombre_marca: 'Crush' } }), 'Crush');
+  assert.equal(nombreVisible({ negocio: { nombre: 'Café Montejo' } }), 'Café Montejo');
+  assert.equal(nombreVisible({}), '');
+});

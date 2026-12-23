@@ -47,3 +47,25 @@ async function quitar(n, { clave, fotoFuera, L }) {
   await pdb.q(`INSERT INTO prospeccion.config (clave, valor) VALUES ($1, $2) ON CONFLICT (clave) DO UPDATE SET valor = EXCLUDED.valor`, [clave, JSON.stringify(e)]);
   L(`sin logo: fotos ${e.logos.join(',') || '-'}, archivos ${e.archivos.join(',') || '-'}; fotos fuera: ${e.fotos.join(',') || 'ninguna'}`);
 }
+
+/**
+ * Nombre corto de su marca en la página (23-dic-2026, Crush: "Crush" en letras; con el nombre registrado completo el sello
+ * partía "Restauran-te" y "Mérida" salía dos veces). Se guarda en el brief como negocio.nombre_marca; el nombre
+ * registrado del negocio no cambia. Luego se rehacen sus opciones en la misma liga.
+ */
+export async function nombreMarcaUnaVez({ clave, folio, marca, rehacerClave }) {
+  if (!pdb.activo()) return;
+  const L = (t) => console.log(`[nombre-marca] ${folio} ${t}`);
+  const n = await pdb.porFolio(folio);
+  if (!n?.entrevista_id) { L('sin entrevista'); return; }
+  if (!(await pdb.q(`SELECT 1 FROM prospeccion.config WHERE clave = $1`, [clave])).rows.length) {
+    const e = await edb.obtener(n.entrevista_id);
+    await edb.guardar(n.entrevista_id, { brief: { ...e.brief, negocio: { ...(e.brief?.negocio || {}), nombre_marca: marca } } });
+    await pdb.q(`INSERT INTO prospeccion.config (clave, valor) VALUES ($1, $2) ON CONFLICT DO NOTHING`, [clave, JSON.stringify({ marca, registrado: e.brief?.negocio?.nombre })]);
+    L(`en la página: "${marca}" (registrado: "${e.brief?.negocio?.nombre}")`);
+  }
+  const letras = [...new Set((n.opciones || []).map((o) => o.letra).filter(Boolean))];
+  const m = await import('./rehacer_aprobadas.js');
+  for (const letra of letras) await m.rehacerMontejoAJUnaVez({ clave: `${rehacerClave}_${letra.toLowerCase()}`, folio, letra, mantener: true });
+  L('terminado');
+}
