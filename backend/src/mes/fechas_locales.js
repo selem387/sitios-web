@@ -29,7 +29,7 @@ export function revisarFecha(x) {
   if (n.join() !== van.join()) mal.push('cuando no dice esos días');
   return mal;
 }
-export const lineaDe = (x) => `Fecha local: ${x.nombre}, ${x.cuando}. ${x.que}`;
+export const lineaLocal = (x) => `Fecha local: ${x.nombre}, ${x.cuando}. ${x.que}`;
 const leToca = (x, familia) => x.para.includes(familia) || (x.para.includes('comida*') && DE_COMIDA.has(familia));
 
 /**

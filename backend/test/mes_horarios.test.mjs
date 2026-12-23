@@ -3,7 +3,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import { agendar, diaSemana, esHora, familiaDe, FAMILIAS, horaDicha, horaPara, semanaDe, DIAS_ANGULO } from '../src/mes/horarios.js';
-import { fechasPara, lineaDe, lista, marca, revisarFecha, revisarLocal, taparFecha, vieja } from '../src/mes/fechas_locales.js';
+import { fechasPara, lineaLocal, lista, marca, revisarFecha, revisarLocal, taparFecha, vieja } from '../src/mes/fechas_locales.js';
 import { cualDia, fechaDe, horaDe, sumarDias } from '../src/mes/fechas.js';
 import { esSuHora, laDeHoy } from '../src/mes/publicar.js';
 import { ANGULOS, escribir, revisar, textoMaterial } from '../src/mes/guion.js';
@@ -109,13 +109,13 @@ test('la que habla de una fecha puede decirla tal cual; lo demás se revisa como
     ['Participamos en el Mérida Fest.', /participa/], ['Estaremos en el Mérida Fest.', /participa/], ['Encuéntranos en el Mérida Fest.', /participa/]]) assert.match(mal(p(t)), re, t);
   assert.match(mal(p('Hay fiesta en la ciudad.', { escenas: p('').escenas.map((e) => ({ ...e, pantalla: 'Un *café*', voz: 'Antes del paseo, pide tu café.' })), tema: 'x' })), /no nombra Mérida Fest/);
   assert.match(mal(p('Mérida Fest.', { cta: { titulo: 'Ven al Mérida Fest con tu café en la mano ya', accion: 'Ven', voz: 'Ven ya.' } })), /demasiado largo/); assert.match(mal(p('Mérida Fest.', { angulo: 'producto' })), /ángulo debe ser/);
-  assert.match(mal(null), /incompleta/); assert.match(mal(p('El Mérida Fest es del 5 al 24 de enero.'), mat), /fecha o temporada|cita/, 'sin la fecha en su material, no');
+  assert.match(mal(null), /incompleta/); assert.match(mal(p('El Mérida Fest es del 5 al 24 de enero.'), mat), /ninguna fecha local/, 'sin la fecha en su material, no');
   assert.equal(taparFecha(FEST, p('Mérida Fest del 5 al 24 de enero.')).texto.includes('enero'), false); assert.deepEqual(revisarLocal(FEST, p('x'), 'merida fest'), []);
 });
 test('el ángulo de fecha solo se le ofrece a la IA con su fecha, y entonces es el único', async () => {
   const pide = async (mm) => { let c = ''; await escribir(mm, { cuantas: 1, pedir: async (o) => { c ||= o.contenido; return { data: { publicaciones: [] } }; } }); return c; };
   const sin = await pide(mat), con = await pide({ ...mat, ...marca({ ...FEST, sale: '2027-01-05', vence: FEST.hasta }) });
-  assert.doesNotMatch(sin, /fecha_local|Fecha local/); assert.match(con, /fecha_local \(0\)/); assert.doesNotMatch(con, /producto \(0\)/); assert.match(con, /Fecha local: Mérida Fest, del 5 al 24 de enero\./); assert.equal(textoMaterial(mat).includes('Fecha local'), false); assert.ok(!Object.keys(ANGULOS).includes('fecha_local')); assert.match(revisar(p('x'), mat).join(), /ninguna fecha local/); assert.match(lineaDe(FEST), /acceso libre/);
+  assert.doesNotMatch(sin, /fecha_local|Fecha local/); assert.match(con, /fecha_local \(0\)/); assert.doesNotMatch(con, /producto \(0\)/); assert.match(con, /Fecha local: Mérida Fest, del 5 al 24 de enero\./); assert.equal(textoMaterial(mat).includes('Fecha local'), false); assert.ok(!Object.keys(ANGULOS).includes('fecha_local')); assert.match(revisar(p('x'), mat).join(), /ninguna fecha local/); assert.match(lineaLocal(FEST), /acceso libre/);
 });
 
 test('corregir un guion escrito a mano no pisa la publicación de una fecha local', async () => {
