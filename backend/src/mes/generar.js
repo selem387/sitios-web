@@ -277,10 +277,10 @@ export async function escritosDe(folio, mes = '2027-01') {
 
 /** Cambia si cambian los guiones escritos a mano o si se retira un formato (hay que hacer otra vez esos videos). */
 export const versionDe = (aMano) => GUION_V * 1e6 + (aMano.length ? 1 + parseInt(crypto.createHash('sha1').update(JSON.stringify([aMano, RETIRADOS])).digest('hex').slice(0, 8), 16) % 999999 : 0);
-/** Se corrigió un guion escrito a mano cuando ya había videos: solo esas publicaciones se hacen otra vez, en su mismo día. Las que el equipo mandó rehacer no se tocan. → [n] */
+/** Se corrigió un guion escrito a mano cuando ya había videos: solo esas publicaciones se hacen otra vez, en su mismo día. Las que el equipo mandó rehacer y las de una fecha local no se tocan. → [n] */
 export function cambiarGuiones(pubs, aMano, m, L = () => {}) {
   const estan = new Set(pubs.map(huella)), valen = new Set(aMano.map(huella)), nuevos = aMano.filter((p) => !estan.has(huella(p))), n = [];
-  for (const p of pubs.filter((x) => !valen.has(huella(x)) && !x.rehecha)) {
+  for (const p of pubs.filter((x) => !valen.has(huella(x)) && !x.rehecha && !x.fecha_local)) {
     const i = Math.max(0, nuevos.findIndex((x) => x.tema === p.tema)), g = nuevos[i];
     if (!g) break;
     nuevos.splice(i, 1);
