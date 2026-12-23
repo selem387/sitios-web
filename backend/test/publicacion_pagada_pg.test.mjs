@@ -236,8 +236,19 @@ test('al confirmarse el pago se compra el dominio y se publica la propuesta eleg
       for (const d of ['prueba.online', 'gratis.online', 'viejo.online']) assert.equal(registros.includes(d), false, d);
     });
 
-    await t.test('primer mes gratis (21-dic-2026), como lo vive el prospecto: Ari manda la liga con hoy $0 y la fecha del primer cobro, deja su tarjeta, se compra su dominio, se publica y la bienvenida dice cuándo se le cobra', async () => {
-      const n = await alta({ dominio: 'mesgratis.online', elegida: 2 });
+    await t.test('mes a mes desde el primer día (23-dic-2026): Ari dice lo que paga hoy y la liga cobra hoy', async () => {
+      const n = await alta({ dominio: 'desdehoy.online', elegida: 1 }); let sesion;
+      const crearSesion = async (c) => { sesion = c; return { id: 'cs_hoy', url: 'https://checkout.stripe.test/hoy' }; };
+      assert.match((await tool(n)('planes_publicaciones', {})).cobro, /^hoy paga su primer mes y luego lo mismo cada mes/);
+      const r = await tool(n, { crearSesion })('mandar_pago', { frecuencia: 'diario' });
+      assert.equal(r.hoy, '$600'); assert.equal(r.al_mes, '$600'); assert.doesNotMatch(r.nota, /gratis/); assert.equal(sesion.subscription_data.trial_period_days, undefined); assert.equal(sesion.metadata.mes_gratis, '0');
+    });
+
+    await t.test('mes gratis prometido antes del cambio, como lo vive el prospecto: Ari manda la liga con hoy $0 y la fecha del primer cobro, deja su tarjeta, se compra su dominio, se publica y la bienvenida dice cuándo se le cobra', async () => {
+      let n = await alta({ dominio: 'mesgratis.online', elegida: 2 });
+      // La marca se pone una sola vez, al crear la columna, y solo a quien ya tenía su liga o su plan mensual sin pagar.
+      await (await import('../src/mes/venta.js')).migrarVenta(); assert.equal((await pdb.porId(n.id)).mes_gratis_prometido, false);
+      await q('UPDATE prospeccion.negocios SET mes_gratis_prometido=true WHERE id=$1', [n.id]); n = await pdb.porId(n.id);
       let sesion;
       const crearSesion = async (c) => { sesion = c; return { id: 'cs_mg', url: 'https://checkout.stripe.test/mg' }; };
       // Lo que Ari ve y dice antes de mandar la liga.
@@ -268,7 +279,7 @@ test('al confirmarse el pago se compra el dominio y se publica la propuesta eleg
       await pdb.actualizar(n.id, { pago_estado: 'baja' });
       const otra = await tool(await pdb.porId(n.id), { crearSesion })('mandar_pago', { frecuencia: 'tres' });
       assert.equal(otra.ok, true); assert.equal(sesion.subscription_data.trial_period_days, undefined);
-      assert.match(otra.nota, /Ya usó su mes gratis: se cobra hoy/);
+      assert.match(otra.nota, /Hoy se le cobra su primer mes/);
     });
 
     await t.test('Ari: sin propuesta elegida no manda la liga de pago, y un dominio sin buscar se revisa antes de guardarlo', async () => {

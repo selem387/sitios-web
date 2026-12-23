@@ -1,10 +1,11 @@
 // Oferta a los negocios prospectados (17-dic-2026, Sebastián por voz: "Lo que va de regalo es la página y el mes de
 // publicación es lo que se cobra", a 10 pesos por publicación).
 // - La página (con su dominio) va de regalo y sigue en línea mientras la suscripción de publicaciones esté pagada.
-// - 21-dic-2026 (Sebastián: "cambia oferta a los prospectos con el primer mes gratis", igual que el chat de Ari): el primer
-//   mes de publicaciones es gratis (prueba de Stripe de DIAS_GRATIS días: deja su tarjeta y no se le cobra nada hasta que
-//   termine; si cancela antes, no paga) y después 10 pesos por publicación en cada red, cada mes. Solo la primera vez:
-//   quien ya fue cliente y vuelve, paga desde el primer día.
+// - 23-dic-2026 (Sebastián por voz: "si quieres pagar mes con mes, tienes que empezar por pagar el mes que te generé
+//   gratuitamente", "te generamos las publicaciones gratuitamente, pero no que las publicamos"): el pago mensual se cobra desde
+//   el primer día, 10 pesos por publicación en cada red. El mes de regalo queda solo en 3 meses y 1 año (mes/venta.js).
+// - Del 21 al 23-dic el mensual empezaba con un mes gratis (prueba de Stripe de DIAS_GRATIS días). A quien ya lo había elegido
+//   se le respeta: negocios.mes_gratis_prometido, que se marca una sola vez (mes/venta.js, migrarVenta).
 // - Redes: solo las que el publicador conecta hoy, Facebook e Instagram (17-dic, Sebastián dijo que sí a no prometer
 //   TikTok). Base 2 redes; si solo quiere una, 1.
 // Aquí solo viven los números, para que Ari, el arranque, el seguimiento y GHL digan lo mismo.
@@ -44,14 +45,14 @@ const peso = (n) => `$${Number(n).toLocaleString('es-MX')}`;
 /** Una línea con las tres opciones, como la dice Ari. */
 export const textoPlanes = () => Object.values(FRECUENCIAS).map((p) => `${p.nombre.toLowerCase()} ${peso(p.mensual)}`).join(', ');
 
-// Primer mes de publicaciones gratis (21-dic-2026).
+// Mes gratis del pago mensual: solo para quien lo eligió antes del cambio del 23-dic-2026.
 export const DIAS_GRATIS = 30;
 /** Fecha del primer cobro si activa en "desde". */
 export const primerCobro = (desde = new Date()) => new Date(new Date(desde).getTime() + DIAS_GRATIS * 86400e3);
 /** "sábado 20 de enero", hora de Mérida. */
 export const textoFecha = (d) => new Date(d).toLocaleDateString('es-MX', { timeZone: 'America/Merida', weekday: 'long', day: 'numeric', month: 'long' });
-/** ¿Le toca el mes gratis? Solo a quien nunca ha tenido suscripción (no a quien se dio de baja y vuelve). */
-export const tocaMesGratis = (n = {}) => n.pago_estado !== 'baja' && !n.suscripcion_id;
+/** ¿El pago mensual le empieza con un mes gratis? Solo a quien se le prometió antes del cambio y no ha tenido suscripción. */
+export const tocaMesGratis = (n = {}) => Boolean(n.mes_gratis_prometido) && n.pago_estado !== 'baja' && !n.suscripcion_id;
 
 // Candado: días de gracia entre el aviso de que se acabó la suscripción y la pausa de la página.
 export const DIAS_GRACIA = 3;
