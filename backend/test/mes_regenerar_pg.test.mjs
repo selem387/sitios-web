@@ -1,0 +1,66 @@
+// Rehacer los calendarios con las mejoras, con Postgres (PRUEBAS_PG_URL): se guarda lo anterior, no se toca lo que alguien decidió, queda
+// dicho con qué se hizo cada uno y hay freno de gasto. La IA y los videos están simulados; nada sale del servidor.
+import test from 'node:test';
+import assert from 'node:assert/strict';
+
+const PG = process.env.PRUEBAS_PG_URL;
+test('Rehacer los calendarios con las mejoras', { skip: !PG && 'sin PRUEBAS_PG_URL' }, async (t) => {
+  const base = await (await import('./ayuda/pg.mjs')).basePropia('rehacer');
+  process.env.DATABASE_URL = base.url; process.env.PROSPECCION_DATABASE_URL = base.url; process.env.ENTREVISTA_DB = `${base.db}_entrevista`;
+  const pg = (await import('pg')).default, pool = new pg.Pool({ connectionString: base.url, max: 2 }), q = (s, p = []) => pool.query(s, p);
+  await q('CREATE SCHEMA prospeccion');
+  await q(`CREATE TABLE prospeccion.negocios (id serial PRIMARY KEY, place_id text NOT NULL UNIQUE, folio text NOT NULL UNIQUE, giro text NOT NULL, zona text NOT NULL, nombre text NOT NULL,
+    tipo text, direccion text, telefono text, celular text, correo text, maps_url text, rating numeric, resenas int NOT NULL DEFAULT 0, redes jsonb, estado text NOT NULL DEFAULT 'nuevo', creado timestamptz NOT NULL DEFAULT now(), actualizado timestamptz NOT NULL DEFAULT now())`);
+  await (await import('../src/entrevista/db.js')).migrar();
+  await (await import('../src/prospectos/negocios.js')).migrarNegocios();
+  const G = await import('../src/mes/generar.js'), R = await import('../src/mes/regenerar.js'), M = await import('../src/mes/index.js'), C = await import('../src/calendario/index.js'), A = await import('../src/prospectos/automaticos.js');
+  await (await import('../src/mes/venta.js')).migrarVenta();
+  t.after(async () => { await pool.end(); setTimeout(() => process.exit(), 300).unref(); });
+  await q(`INSERT INTO prospeccion.negocios (place_id, folio, giro, zona, nombre, token) SELECT 'p'||i, 'rest0'||i, 'restaurante', 'z', 'Resto '||i, 'tok'||i FROM generate_series(1,7) i`);
+
+  let vuelta = 'viejo';
+  const deps = {
+    materialDe: async (n) => ({ nombre: n.nombre, giro: 'Restaurante', redes: {}, logo: null, direccion: {}, productos: [], resenas: [], preguntas: [], publicaciones: [], fotos: Array.from({ length: 6 }, (_, i) => ({ id: String(i + 1), url: `https://x.mx/${i + 1}.jpg`, nombre: '', que: 'foto' })) }),
+    catalogar: async (m) => m.fotos, colores: async () => ['#1b2452', '#ffcc33'], acomodar: async (ps) => { for (const p of ps) p.pantallas = (await import('../src/mes/pantallas.js')).PANTALLAS_V; },
+    escribir: async (m, { cuantas, previas }) => ({ publicaciones: Array.from({ length: cuantas }, (_, i) => { const k = previas.length + i; return { angulo: 'producto', tema: `t${k}`, fuente: { cita: 'x' }, texto: `Texto ${vuelta} ${k}`, escenas: [0, 1, 2].map((j) => ({ foto: String(((k + j) % 6) + 1), pantalla: `P${k}${j}`, voz: 'uno dos tres' })), cta: { titulo: 'Ven', accion: 'Escríbenos', voz: 'Aquí estamos' } }; }) }),
+    pieza: async (n, ref) => ({ url: `https://pub.mx/${ref}.mp4`, duracion: 14 }), bajar: async () => {}, oir: async () => null, mirar: async () => ({ ok: true, motivos: [] }), revisarVideo: async () => ({ ok: true, motivos: [], cuadros: ['/tmp/a.jpg', '/tmp/b.jpg'], duracion: 14.2 }), guardarImagen: async () => 'https://x.mx/portada.jpg', escritos: async (f) => (f === 'rest07' ? [{}] : []),
+  };
+  const escritos = deps.escritos, logs = [], log = (x) => logs.push(x);
+  const hacer = async (i) => { const f = await G.encargar(i, { mes: '2027-01', flotante: true, porRevisar: true }); return G.preparar(f.id, { deps: { ...deps, escritos: async () => [] }, log }); };
+  const fila = async (folio) => (await q('SELECT m.* FROM prospeccion.meses m JOIN prospeccion.negocios n ON n.id=m.negocio_id WHERE n.folio=$1', [folio])).rows[0];
+  for (let i = 1; i <= 7; i++) assert.equal((await hacer(i)).estado, 'listo');
+  const antes = await fila('rest01'), cal = async (x) => C.porReferencia(`prospecto:${x}:2027-01`);
+  assert.deepEqual(antes.mejoras.con, ['giro']); assert.deepEqual(antes.mejoras.van, { ideas: 0, tendencias: 0, ofertas: 0, inspiradas: 0 });
+  // 2: el equipo corrigió un texto; 3: ya se le envió; 4: mandaron cambiar un video; 5: la operadora aprobó las 30; 7: escrito a mano.
+  await C.decidir((await cal('rest02')).token, { dia: 3, que: 'texto', texto: 'Un texto corregido a mano por la operadora, distinto.' }, { por: 'equipo' });
+  await q(`UPDATE prospeccion.meses SET enviado_en=now() WHERE negocio_id=3`); await q(`UPDATE prospeccion.meses SET publicaciones=jsonb_set(publicaciones,'{0,rehecha}','true') WHERE negocio_id=4`); await q(`UPDATE prospeccion.meses SET revisado_en=now() WHERE negocio_id=5`);
+
+  await t.test('sin plan no pasa nada', async () => { assert.equal(await R.correrPlan({ plan: null }), null); assert.equal(await R.estadoTanda(), null); });
+  await t.test('primero uno: guarda lo anterior con su calendario, lo hace de nuevo y dice con qué', async () => {
+    const plan = { paso: 'prueba', encender: ['tendencias_mes'], folios: ['rest01'] };
+    assert.deepEqual((await R.correrPlan({ plan, escritos, log })).entran, ['rest01']); assert.equal(await R.correrPlan({ plan, escritos, log }), null, 'un reinicio no lo repite');
+    assert.equal((await A.interruptores({ fresco: true })).tendencias_mes, true);
+    const g = (await q('SELECT * FROM prospeccion.meses_respaldo')).rows; assert.equal(g.length, 1); assert.deepEqual(g[0].fila.publicaciones, antes.publicaciones); assert.equal(g[0].calendario.token, antes.calendario); assert.equal(g[0].calendario.publicaciones.length, 30);
+    const f = await fila('rest01'); assert.equal(f.publicaciones.length, 0); assert.equal(f.estado, 'pendiente'); assert.equal(f.listo_en, null);
+    assert.equal((await M.siguiente()).id, f.id); await A.cambiar('tendencias_mes', false); vuelta = 'nuevo';
+    const h = await G.preparar(f.id, { deps, log }); assert.equal(h.estado, 'listo'); assert.equal(h.publicaciones.length, 30); assert.ok(h.publicaciones.every((p) => p.texto.startsWith('Texto nuevo')));
+    assert.equal(h.calendario, antes.calendario, 'la misma liga'); assert.notEqual(h.publicaciones[0].video, antes.publicaciones[0].video, 'video nuevo'); assert.ok((await cal('rest01')).publicaciones.every((p) => p.texto.startsWith('Texto nuevo')));
+  });
+  await t.test('luego todos los que se puede; los demás se quedan y dice por qué', async () => {
+    const r = await R.correrPlan({ plan: { paso: 'todos' }, escritos, log }), no = Object.fromEntries(r.quedan.map((x) => [x.folio, x.no.join(' ')]));
+    assert.deepEqual(r.entran, ['rest06']);
+    assert.match(no.rest02, /corregidos a mano/); assert.match(no.rest03, /envió/); assert.match(no.rest04, /mandó cambiar/); assert.match(no.rest05, /aprobó las 30/); assert.match(no.rest07, /a mano/);
+    for (const x of ['rest02', 'rest03', 'rest04', 'rest05', 'rest07']) { const f = await fila(x); assert.equal(f.estado, 'listo'); assert.equal(f.publicaciones.length, 30); }
+    assert.equal((await q(`SELECT count(*)::int n FROM prospeccion.meses_respaldo WHERE folio='rest01'`)).rows[0].n, 1, 'el ya hecho no se hace dos veces');
+    assert.match(logs.join('\n'), /se queda como está rest02 Resto 2: tiene textos corregidos a mano/);
+  });
+  await t.test('si un negocio sale en más de un dólar, no empieza otro', async () => {
+    assert.equal((await M.siguiente()).negocio_id, 6);
+    await q(`UPDATE prospeccion.meses SET gasto='{"ia":{},"letras":40000,"minutos_oidos":0}' WHERE negocio_id=1`);
+    const e = await R.estadoTanda(); assert.ok(e.frenada); assert.ok(Math.abs(e.promedio - 1.2) < 0.001); assert.equal(await M.siguiente(), null); await R.decirTanda(log); assert.match(logs.at(-1), /FRENADA/);
+    await q(`UPDATE prospeccion.meses SET gasto='{"ia":{},"letras":20000,"minutos_oidos":0}' WHERE negocio_id=1`); assert.equal((await M.siguiente()).negocio_id, 6);
+  });
+  await t.test('si la operadora lo aprueba mientras, no se vacía', async () => {
+    await q(`UPDATE prospeccion.meses SET revisado_en=now() WHERE negocio_id=6`); assert.deepEqual((await R.rehacerMes('rest06', { escritos })).no, ['la operadora ya aprobó las 30']);
+  });
+});

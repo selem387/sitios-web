@@ -68,6 +68,7 @@ export function migrar() {
     ALTER TABLE prospeccion.meses ADD COLUMN IF NOT EXISTS revisado_por text;
     ALTER TABLE prospeccion.meses ADD COLUMN IF NOT EXISTS logo text;                               -- con qué logo se hicieron sus videos
     ALTER TABLE prospeccion.meses ADD COLUMN IF NOT EXISTS gasto jsonb NOT NULL DEFAULT '{}';
+    ALTER TABLE prospeccion.meses ADD COLUMN IF NOT EXISTS mejoras jsonb;                           -- con qué se escribió: { en, con: [..], van: { ideas: 21, … } } (regenerar.js)
     ALTER TABLE prospeccion.meses ADD COLUMN IF NOT EXISTS ideas jsonb`).catch((e) => { listo = null; throw e; });
   return listo;
 }
@@ -428,6 +429,7 @@ export async function preparar(id, { log = (t) => console.log(`[mes] ${t}`), dep
     let pesos;
     const conPesos = async () => { if (pesos === undefined) { pesos = await (deps.pesosDe || pesosPara)(de).catch((x) => { L(`resultados: ${x.message}`); return null; }) || null; if (pesos) L(`según sus resultados: ${resumen(pesos)}`); } return pesos; };
     if (f.publicaciones.length < total) {
+      if (!f.publicaciones.length) { f.mejoras = await (await import('./regenerar.js')).conQue(); await pdb.q('UPDATE prospeccion.meses SET mejoras=$2 WHERE id=$1', [f.id, JSON.stringify(f.mejoras)]); L(`se escribe con: ${f.mejoras.con.join(', ')}`); }
       f.estado = 'guiones'; f.error = null; await guardar(f);
       anotarMaterial(m, L);
       let r;
@@ -465,6 +467,8 @@ export async function preparar(id, { log = (t) => console.log(`[mes] ${t}`), dep
       if (f.publicaciones.length < total) f.error = `el material dio para ${f.publicaciones.length} de ${total} publicaciones`;
       await guardar(f);
       for (const p of f.publicaciones) L(`guion ${p.n} ${p.formato}${p.tendencia ? ` (tendencia ${p.tendencia.origen}: ${p.tendencia.nombre})` : ''} | ${p.angulo} | ${p.tema} | fuente: ${p.fuente.cita} | ${p.escenas.map((x) => `[${x.foto}] ${x.pantalla} / ${x.voz}`).join(' · ')} | ${p.cta.titulo} / ${p.cta.accion} / ${p.cta.voz} | ${p.texto.replace(/\n+/g, ' ⏎ ')}`);
+      const van = { ideas: f.publicaciones.filter((p) => p.idea).length, tendencias: f.publicaciones.filter((p) => p.tendencia).length, ofertas: f.publicaciones.filter((p) => p.oferta).length, inspiradas: f.publicaciones.filter((p) => p.inspirada).length };
+      if (f.mejoras) { f.mejoras = { ...f.mejoras, van }; await pdb.q('UPDATE prospeccion.meses SET mejoras=$2 WHERE id=$1', [f.id, JSON.stringify(f.mejoras)]); }
       L(`guiones listos: ${f.publicaciones.length} de ${total}; ${m.tono?.gustan.length ? `${f.publicaciones.filter((p) => p.inspirada).length} inspiradas en lo que más gusta; ` : ''}ángulos ${JSON.stringify(f.publicaciones.reduce((o, p) => ({ ...o, [p.angulo]: (o[p.angulo] || 0) + 1 }), {}))}`);
     }
     // Las que el equipo mandó rehacer llevan guion nuevo, con lo que dijo que estaba mal. Pueden llegar más mientras se hacen otras.
