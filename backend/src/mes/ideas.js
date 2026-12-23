@@ -17,14 +17,17 @@ const parecidas = (a, b) => (a.size && b.size ? comunes(a, b) / Math.min(a.size,
 
 /* ---------------- Ajustes del giro ---------------- */
 export const tipoDe = (angulo) => Object.keys(TIPOS).find((t) => TIPOS[t].angulos.includes(angulo)) || 'producto';
+const DEL_ESTUDIO = 0.2;
 /** → { giro, puntos, cuotas, por_resena, angulos } ya con lo heredado. */
 export function ajustesDe(m, ajustes = AJUSTES) {
   const t = norm(`${m.giro} ${m.giro_clave || ''}`), fino = FINOS.find(([, re]) => re.test(t))?.[0];
   const giro = [fino, giroProbable({ giro_texto: m.giro, giro: m.giro_clave, nombre: m.nombre })].find((g) => g && ajustes[g]) || 'general';
   const capas = [];
   for (let g = giro; g && !capas.includes(ajustes[g]); g = ajustes[g]?.hereda || (g === 'general' ? null : 'general')) if (ajustes[g]) capas.unshift(ajustes[g]);
-  const junta = (k) => Object.assign({}, ...capas.map((c) => c[k]));
-  return { giro, puntos: junta('puntos'), cuotas: junta('cuotas'), angulos: junta('angulos'), por_resena: capas.reduce((v, c) => c.por_resena ?? v, 2) };
+  const junta = (k) => Object.assign({}, ...capas.map((c) => c[k])), angulos = junta('angulos');
+  // Lo que se ve funcionar en su giro (m.formulas, del estudio de la mejora 5) pesa más que lo que se supuso aquí.
+  for (const a of new Set((m.formulas || []).flatMap((f) => f.angulos || []))) if (angulos[a]) angulos[a] = Math.min(1, angulos[a] + DEL_ESTUDIO);
+  return { giro, puntos: junta('puntos'), cuotas: junta('cuotas'), angulos, por_resena: capas.reduce((v, c) => c.por_resena ?? v, 2) };
 }
 /** Las cuotas son de cada 30: para otra cantidad se reparten en proporción y suman exacto. */
 export function cuotasPara(cuotas, cuantas) {
@@ -160,8 +163,9 @@ REGLA DURA: solo puedes usar lo que está en los datos. No inventes ingredientes
 Promociones y eventos: solo si el negocio los publicó hace poco Y su publicación dice que se repiten. Si no hay fecha, no los uses. No pongas precios que no estén confirmados.
 Las que son para compartir hacen pensar en una persona ("el que siempre dice que no tiene hambre") y la llevan a algo del negocio.`;
 
-/** Lo que dejaron las otras mejoras en el material, si está: lo que más elogian y las dudas de sus reseñas, y lo que más gustó en sus redes. */
-const pistas = (m) => [m.elogios?.length && `LO QUE MÁS ELOGIAN SUS CLIENTES, de más a menos: empieza por ahí\n${m.elogios.map((x) => `- ${x}`).join('\n')}`,
+/** Lo que dejaron las otras mejoras en el material, si está: las fórmulas de su giro, lo que más elogian y las dudas de sus reseñas, y lo que más gustó en sus redes. */
+const pistas = (m) => [m.formulas?.length && `LO QUE FUNCIONA EN SU GIRO (copia la forma, nunca el contenido: lo que diga sale de los datos)\n${m.formulas.map((f) => `- ${f.nombre}: ${f.gancho}${f.angulos?.length ? ` (ángulos: ${f.angulos.join(', ')})` : ''}`).join('\n')}`,
+  m.elogios?.length && `LO QUE MÁS ELOGIAN SUS CLIENTES, de más a menos: empieza por ahí\n${m.elogios.map((x) => `- ${x}`).join('\n')}`,
   m.dudas?.length && `DUDAS QUE FRENAN A LA GENTE: una idea para cada una, con la respuesta de al lado; nunca digas que alguien se quejó\n${m.dudas.map((x) => `- ${x.duda} Respuesta en los datos: "${x.respuesta}"`).join('\n')}`,
   m.tono?.gustan?.length && `LO QUE MÁS LE GUSTA A SU GENTE (sus publicaciones con más reacciones): una de cada tres ideas parte de una de estas, con otro producto o momento, y lleva su clave en inspirada\n${m.tono.gustan.map((g) => `${g.id}. ${g.texto}`).join('\n')}`].filter(Boolean).map((x) => `${x}\n\n`).join('');
 
