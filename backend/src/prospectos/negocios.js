@@ -318,6 +318,15 @@ export function registrarNegocios(app, operador, deps = {}) {
     if (res) return res;
     return c.json({ items: await leer({ cuenta }) }, 200, sinCache);
   });
+  // "Info del negocio": sus datos de Google Maps, sus redes y sus propuestas. La ve cualquier operador con su cuenta, y mirarla no lo asigna.
+  app.get('/negocios/:folio/info', async (c) => {
+    const { res, cuenta } = await operador(c);
+    if (res) return res;
+    const n = await (deps.porFolio || pdb.porFolio)(c.req.param('folio'));
+    if (!n) return c.text('No encontrado', 404);
+    if (ajeno(n, cuenta)) return cartel(c, n);
+    return c.html(await (await import('./rutas.js')).infoNegocio(n, cuenta, `https://${DOMINIOS()[0]}`), 200, sinCache);
+  });
   // Miniatura de una propuesta (captura en chico, guardada). Si aún no está, se encarga y la página la vuelve a pedir.
   app.get('/negocios/mini/:folio/:n{[0-9]+}', async (c) => {
     const { res } = await operador(c);

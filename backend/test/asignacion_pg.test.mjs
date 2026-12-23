@@ -99,6 +99,23 @@ test('Asignación: quien le da a "Editar propuestas" se queda con el negocio', {
     const dir = (await ver('ana', r.headers.get('location'))).headers.get('location'); assert.equal((await ver('ana', dir)).status, 200);
     const f = dir.split('/')[2]; assert.equal(await dueno(f), 'ana@x.mx'); assert.ok(!(await folios('bea')).includes(f)); assert.equal((await ver('bea', dir)).status, 409);
   });
+  await t.test('"Info del negocio": sus datos y sus propuestas para cualquier operador, sin asignarlo; la de otro da el cartel', async () => {
+    await q(`UPDATE prospeccion.negocios SET asignado_a=NULL, maps_url='https://maps.example/cafe', direccion='Calle 60', ocultas='[2]', redes='{"instagram":{"usuario":"cafe.dos","seguidores":1200}}' WHERE folio='bbbb11'`);
+    for (const k of ['ana', 'bea', 'general']) {
+      const r = await ver(k, '/negocios/bbbb11/info'), h = await r.text();
+      assert.equal(r.status, 200, k); assert.match(h, /<title>Info del negocio · Café Dos<\/title>/); assert.match(h, /<b>Info del negocio<\/b>/);
+      for (const x of ['https://maps.example/cafe', '@cafe.dos', 'Calle 60', 'Sus 5 propuestas', 'Actividad']) assert.ok(h.includes(x), x);
+      assert.equal([...h.matchAll(/href="https:\/\/timewins\.site\/p\/bbbb11\/\d\?eq=1"/g)].length, 5, 'un botón por propuesta, y no cuentan como visita');
+      assert.match(h, /href="\/negocios">Regresar al listado de negocios</); assert.doesNotMatch(h, /\/prospectos|Autorizar envío/);
+      assert.equal(r.headers.get('cache-control'), 'no-store');
+    }
+    assert.equal(await dueno('bbbb11'), null, 'mirar la info no lo asigna');
+    assert.match(await (await ver('ana', '/negocios')).text(), /Info del negocio/); assert.doesNotMatch(await (await ver('ana', '/negocios')).text(), /Vista del negocio/);
+    await q(`UPDATE prospeccion.negocios SET asignado_a='ana@x.mx' WHERE folio='bbbb11'`);
+    assert.equal((await ver('ana', '/negocios/bbbb11/info')).status, 200); assert.equal((await ver('general', '/negocios/bbbb11/info')).status, 200);
+    const r = await ver('bea', '/negocios/bbbb11/info'); assert.equal(r.status, 409); assert.match(await r.text(), /asignado a otro operador/);
+    assert.equal((await ver('ana', '/negocios/zzzz99/info')).status, 404);
+  });
   await t.test('el editor que abre el negocio no cambia', async () => {
     const r = await app.request('/x'); assert.equal(r.status, 404);
     const c = { req: { path: '/p/aaaa11/1/editar', method: 'GET', query: () => undefined, header: () => undefined }, html: (b, s = 200) => ({ b, s }), text: (b, s = 200) => ({ b, s }), json: (b, s = 200) => ({ b, s }), redirect: (b, s) => ({ b, s }) };

@@ -70,15 +70,16 @@ test('a la página no llegan correos, tokens ni datos de cobro', async () => {
 test('la página: solapas con nombre, siempre en claro, y un nombre raro no rompe nada', () => {
   const h = paginaNegocios({ items: [{ f: 'aaaa11', n: '</script><img src=x onerror=alert(1)>', g: 'R', e: 'revisar', d: 0, o: '', s: '6 propuestas', tarde: null, p1: 1 }], cuenta: { email: 'equipo@ejemplo.com' } });
   assert.doesNotMatch(h, /<\/script><img/);
-  for (const t of ['Por revisar', 'Por enviar', 'Enviados', 'Interesados', 'Clientes', 'Negocios con propuestas generadas', 'Editar propuestas', 'Enviar Propuestas', 'Vista del negocio']) assert.ok(h.includes(t), t);
+  for (const t of ['Por revisar', 'Por enviar', 'Enviados', 'Interesados', 'Clientes', 'Negocios con propuestas generadas', 'Editar propuestas', 'Enviar Propuestas', 'Info del negocio']) assert.ok(h.includes(t), t);
   assert.match(h, /href="\/chat\?nuevo=1"[^>]*>Nuevo negocio/);
   assert.doesNotMatch(h, /prefers-color-scheme|Mis páginas/);
   const js = [...h.matchAll(/<script(?![^>]*json)[^>]*>([\s\S]*?)<\/script>/g)].map((m) => m[1]);
   for (const s of js) assert.doesNotThrow(() => new Function(s));
-  // "Vista del negocio" va arriba de "Enviar Propuestas" (Sebastián, 05:32 UTC), en la fila y en la ficha.
+  // "Info del negocio" (23-dic-2026; antes "Vista del negocio") va arriba de "Enviar Propuestas" (Sebastián, 05:32 UTC), en la fila y en la ficha.
   const c = js.join('\n');
-  assert.match(c, /b\.e === 'listos' \? `<a class="b2" href="\$\{vista\(b\)\}"[^`]*Vista del negocio<\/a>` : ''\}\$\{accion\(b\)\}/);
-  assert.ok(c.indexOf(`<a class="b2" href="\${vista(b)}">Vista del negocio</a>`) < c.indexOf(`waForm(b, 'enviar', 'Enviar Propuestas')`));
+  assert.match(c, /b\.e === 'listos' \? `<a class="b2" href="\$\{info\(b\)\}"[^`]*Info del negocio<\/a>` : ''\}\$\{accion\(b\)\}/);
+  assert.ok(c.indexOf(`<a class="b2" href="\${info(b)}">Info del negocio</a>`) < c.indexOf(`waForm(b, 'enviar', 'Enviar Propuestas')`));
+  assert.doesNotMatch(h, /Vista del negocio/);
   assert.match(paginaAviso('Ya <b>'), /Ya &lt;b&gt;/);
 });
 test('editor del equipo: aprobar, quitar, vista del negocio y volver a la lista; el del negocio no los trae', () => {
