@@ -138,3 +138,18 @@ test('el relleno sin proporción de la plantilla queda 4:3, con la menor priorid
   const css = cssRelleno('#c00');
   assert.match(css, /:where\(\.foto-pendiente:not\(\[data-fondo\]\)\)>img\{aspect-ratio:4\/3\}/);
 });
+
+test('la misma foto recortada (se parece el centro, no la foto entera) también pasa a relleno (Coyote Maya, 23-dic)', async () => {
+  const { sinRepetidasPorHuella, revisarRepetidas } = await import('../src/generador/imagenes_repetidas.js');
+  const huella = async (u) => (/chila-a/.test(u) ? 0b1n : /chila-b/.test(u) ? 0xffffffffn : 0xf0f0f0f0f0n);
+  const centro = async (u) => (/chila/.test(u) ? 0b1010n : /otra/.test(u) ? 0xff00ff00ffn : null);
+  const html = '<section><img src="/m/chila-a.jpg"><img src="/m/otra.jpg"><img src="/m/chila-b.jpg"></section>';
+  const r = await sinRepetidasPorHuella(html, { huella, centro });
+  assert.equal(r.quitadas, 1);
+  assert.match(r.html, /chila-a\.jpg/);
+  assert.match(r.html, /<span class="foto-pendiente"[^>]*><img src="\/m\/chila-b\.jpg"/);
+  assert.match(r.html, /<img src="\/m\/otra\.jpg">/);
+  const m = await revisarRepetidas(html, { huella, centro });
+  assert.equal(m.length, 1);
+  assert.match(m[0], /chila-a\.jpg aparece 2 veces/);
+});

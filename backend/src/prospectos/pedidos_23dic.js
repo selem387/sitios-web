@@ -192,3 +192,31 @@ export async function porQueNoSalioUnaVez({ clave = 'diag_vamgfr_aj_23dic', foli
   } catch (err) { console.error('[pedidos-23dic] por qué no salió', folio, letra, err.message); }
   await pdb.q(`INSERT INTO prospeccion.config (clave, valor) VALUES ($1, $2) ON CONFLICT DO NOTHING`, [clave, new Date().toISOString()]);
 }
+
+/** Vuelve a buscar fotos repetidas en las propuestas a la vista de un negocio, ahora también por el centro de la foto
+ * (23-dic-2026, Coyote Maya Bistró: los chilaquiles salían dos veces, una copia recortada). Cambia la copia por el relleno
+ * y no toca nada más del archivo. No le escribe a nadie. */
+export async function repetidasPorCentroUnaVez({ clave = 'coyote_centro_23dic', folio = 'vamgfr' } = {}) {
+  if (!pdb.activo()) return;
+  if ((await pdb.q(`SELECT 1 FROM prospeccion.config WHERE clave = $1`, [clave])).rows.length) return;
+  try {
+    const n = await pdb.porFolio(folio);
+    if (n?.token && n.entrevista_id) {
+      const e = await edb.obtener(n.entrevista_id);
+      const mat = await (await import('../generador/materiales.js')).procesarMateriales(e.id, e.brief, { aceptarLoQueHay: true });
+      const logos = [mat?.logo?.url, ...Object.values(mat?.logo?.tenidos || {})].filter(Boolean);
+      const { DIR_PROPUESTAS } = await import('../generador/propuestas_html.js');
+      const { sinRepetidasPorHuella } = await import('../generador/imagenes_repetidas.js');
+      const { visibles } = await import('./rutas.js');
+      for (const o of visibles(n)) {
+        const archivo = path.join(DIR_PROPUESTAS, n.token, `${o.letra}.html`);
+        const html = await fs.readFile(archivo, 'utf8').catch(() => null);
+        if (!html) continue;
+        const r = await sinRepetidasPorHuella(html, { logos, negocio: e.brief?.negocio || null });
+        if (r.quitadas) await fs.writeFile(archivo, r.html, 'utf8');
+        L(`${folio} ${o.letra}: ${r.quitadas} foto(s) repetida(s) por el centro cambiadas por relleno`);
+      }
+    }
+  } catch (err) { console.error('[pedidos-23dic] repetidas por centro', folio, err.message); }
+  await pdb.q(`INSERT INTO prospeccion.config (clave, valor) VALUES ($1, $2) ON CONFLICT DO NOTHING`, [clave, new Date().toISOString()]);
+}
