@@ -321,5 +321,7 @@ export async function sinRepetidasPorHuella(html, { logos = [], negocio = null, 
     s = s.slice(0, objetivo.el.start) + rellenoFoto(tag, palabraRelleno(s, objetivo.el.start, negocio), { fondo: esFotoDeFondo(s, tag) }) + s.slice(objetivo.el.openEnd);
     quitadas++;
   }
+  // Sin su hoja de estilos el relleno sale como una cámara enorme (23-dic-2026, Coyote Maya AK en computadora).
+  if (quitadas) s = conCssRelleno(s);
   return { html: s, quitadas };
 }
