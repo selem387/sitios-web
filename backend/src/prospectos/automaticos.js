@@ -20,7 +20,8 @@ import * as pdb from './db.js';
 // - estudio_textos: las publicaciones que se escriban desde entonces usan las fórmulas de ese estudio (mes/estudio).
 // - ofertas: las publicaciones del mes usan las promociones y precios que alguien confirmó, y ningún otro (mes/ofertas.js, 23-dic-2026).
 // - ofertas_dueno: además, el equipo puede pasarle al dueño la liga para que él las confirme. Nada se manda solo.
-export const NOMBRES = ['seguimiento', 'bienvenida', 'revision_telegram', 'carrusel', 'calentamiento', 'entrega', 'mes', 'planes', 'cobro_planes', 'publicar_mes', 'aviso9', 'fila_mes', 'estudio_giro', 'estudio_textos', 'ofertas', 'ofertas_dueno'];
+// - resenas_100: antes de escribir un mes nuevo se leen unas 100 reseñas de Google del negocio (mes/resenas.js). Cada lectura se paga en Apify.
+export const NOMBRES = ['seguimiento', 'bienvenida', 'revision_telegram', 'carrusel', 'calentamiento', 'entrega', 'mes', 'planes', 'cobro_planes', 'publicar_mes', 'aviso9', 'fila_mes', 'estudio_giro', 'estudio_textos', 'ofertas', 'ofertas_dueno', 'resenas_100'];
 let cache = { en: 0, v: null };
 
 async function migrar(q) {
