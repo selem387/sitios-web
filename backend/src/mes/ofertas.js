@@ -16,8 +16,8 @@ const plano = (s) => String(s || '').normalize('NFD').replace(/[\u0300-\u036f]/g
 const norm = (s) => plano(s).replace(/[^a-z0-9ñ]+/g, ' ').trim();
 
 export const PRECIO = /\$+\s?\d|\b\d[\d.,]*\s*(pesos|mxn)\b/i;
-/** Palabras de oferta. "Perdonar gratis… jamás" es una broma (Biggy Burguer). */
-export const OFERTA = /\b(promo|promoci[oó]n|promociones|descuentos?|(?<!\b(?:con|la|su|mucha|gran|tanta) )cortes[ií]as?|cortes[ií]a de (?:la casa|nuestr[oa])|ofertas?|dos por uno|rebajas?|rebajad[oa]s?|cup[oó]n(es)?|preventa|regalamos|de regalo|sin costo)\b|\bgratis\b(?![\s.…]*(jam[aá]s|nunca))|\b\d\s?[x×]\s?\$*\s?\d|\b\d{1,2}\s?%/i;
+/** Palabras de oferta. "Perdonar gratis… jamás" es una broma (Biggy Burguer). También lo que un cliente cuenta que le regalaron: Osteria Piccoli iba a prometer un postre. */
+export const OFERTA = /\b(promo|promoci[oó]n|promociones|descuentos?|(?<!\b(?:con|la|su|mucha|gran|tanta) )cortes[ií]as?|cortes[ií]a de (?:la casa|nuestr[oa])|ofertas?|dos por uno|rebajas?|rebajad[oa]s?|cup[oó]n(es)?|preventa|regalamos|de regalo|sin costo)\b|\bgratis\b(?![\s.…]*(jam[aá]s|nunca))|\b(?:nos|me|te|les?) (?:regal|obsequi)(?![a-záéíóú]* (?:un[ao]?s? |mucha |su )?(?:sonrisa|momento|tarde|noche|experiencia|vista|recuerdo))[a-záéíóú]+|\bobsequios?\b|\b(?:nos|me) invit(?:aron|[oó]) (?:el|la|los|las|un|una|unos|unas) |\b(?:detalle|cuenta) de la casa\b|\b\d\s?[x×]\s?\$*\s?\d|\b\d{1,2}\s?%/i;
 /** Las que por sí solas ya dicen algo que se puede confirmar ("promociones" a secas, no). */
 const CONCRETA = /\bpromoci[oó]n (de|en)\b|\b(descuento|cortes[ií]a|dos por uno|gratis|regalamos|de regalo)\b|\b\d\s?[x×]\s?\$*\s?\d|\b\d{1,2}\s?% (de )?(desc|menos|off)/i;
 /** Cargos y condiciones, no ofertas: "anticipo del 50%", "15% de servicio", "tienen costo extra". */
