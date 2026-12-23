@@ -27,7 +27,7 @@ function baseFalsa({ abrio = [], precio = [], negocio = null } = {}) {
 
 test('los interruptores nacen apagados y solo cambian con cambiar()', async () => {
   const b = baseFalsa();
-  assert.deepEqual(await auto.interruptores({ q: b.q, fresco: true }), { seguimiento: false, bienvenida: false, revision_telegram: false, carrusel: false, calentamiento: false, entrega: false, mes: false, planes: false, cobro_planes: false, publicar_mes: false, aviso9: false, fila_mes: false, estudio_giro: false, estudio_textos: false, ofertas: false, ofertas_dueno: false });
+  assert.deepEqual(await auto.interruptores({ q: b.q, fresco: true }), { seguimiento: false, bienvenida: false, revision_telegram: false, carrusel: false, calentamiento: false, entrega: false, mes: false, planes: false, cobro_planes: false, publicar_mes: false, aviso9: false, fila_mes: false, estudio_giro: false, estudio_textos: false, ofertas: false, ofertas_dueno: false, resenas_100: false, tono_propio: false, ideas: false, tendencias_mes: false, resultados: false, resultados_pesan: false, fechas_locales: false });
   await auto.cambiar('bienvenida', true, { q: b.q });
   assert.equal((await auto.interruptores({ q: b.q, fresco: true })).bienvenida, true);
   await assert.rejects(() => auto.cambiar('otro', true, { q: b.q }), /desconocido/);

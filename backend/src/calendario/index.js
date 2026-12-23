@@ -62,6 +62,7 @@ export function migrar({ q = db.q } = {}) {
     ALTER TABLE calendarios ADD COLUMN IF NOT EXISTS decisiones jsonb NOT NULL DEFAULT '{}';
     ALTER TABLE calendarios ADD COLUMN IF NOT EXISTS flotante boolean NOT NULL DEFAULT false; -- las fechas salen de inicio (mes/fechas.js)
     ALTER TABLE calendarios ADD COLUMN IF NOT EXISTS inicio text;
+    ALTER TABLE calendarios ADD COLUMN IF NOT EXISTS agenda jsonb; -- { "<dia>": { f: fecha, h: hora, por } } (mes/horarios.js); sin ella, en orden y a las 11
     ALTER TABLE calendarios ADD COLUMN IF NOT EXISTS revision jsonb NOT NULL DEFAULT '{}'; -- lo que ya revisó la operadora (mes/revision.js)
     -- { "<dia>": { estado: aprobada|no|cambio, texto, nota, en, publicada_en } }`).catch((e) => { listo = null; throw e; });
   return listo;
@@ -96,7 +97,7 @@ export function validar(d) {
     if (p.video && !esHttps(p.video)) mal(`día ${dia}: video no válido`);
     const texto = String(p.texto || '').trim() || mal(`día ${dia}: falta el texto`);
     const redes = (Array.isArray(p.redes) ? p.redes : []).filter((r) => REDES.has(r));
-    return { dia, imagen: p.imagen, video: p.video || null, texto: texto.slice(0, 5000), redes: redes.length ? redes : ['facebook', 'instagram'], ...(p.adelanto && !p.video ? { adelanto: limpiaAdelanto(p.adelanto) } : {}) };
+    return { dia, imagen: p.imagen, video: p.video || null, texto: texto.slice(0, 5000), redes: redes.length ? redes : ['facebook', 'instagram'], ...(p.adelanto && !p.video ? { adelanto: limpiaAdelanto(p.adelanto) } : {}), ...(esFecha(p.vence) ? { vence: p.vence } : {}) };
   }).sort((x, y) => x.dia - y.dia);
   const ligas_pago = {};
   for (const p of PLANES) if (d.ligas_pago?.[p.clave]) ligas_pago[p.clave] = esHttps(d.ligas_pago[p.clave]) ? d.ligas_pago[p.clave] : mal(`liga de pago no válida: ${p.clave}`);
@@ -115,6 +116,9 @@ export async function guardar(datos, { q = db.q } = {}) {
   [crypto.randomBytes(16).toString('base64url'), d.referencia, d.negocio, d.mes, d.color, d.logo, JSON.stringify(d.publicaciones), JSON.stringify(d.ligas_pago), d.flotante, d.inicio]);
   return { token: r.rows[0].token, url: urlCalendario(r.rows[0].token) };
 }
+
+/** El día y la hora de cada publicación (mes/horarios.js). null: en orden y a las 11. */
+export const ponerAgenda = (token, agenda, { q = db.q } = {}) => q('UPDATE calendarios SET agenda=$2, actualizado=now() WHERE token=$1', [token, agenda && JSON.stringify(agenda)]);
 
 const tokenOk = (t) => /^[A-Za-z0-9_-]{22}$/.test(t);
 /** El de esa referencia, o null. */
@@ -226,7 +230,7 @@ export function registerCalendarioRoutes(app, wrap, { q = db.q, mira = quienMira
   app.post('/calendario/v1', wrap(async (c) => { autorizar(c); return guardar(await cuerpo(c), { q }); }));
   app.get('/calendario/muestra/:nombre', servirMuestra);
   // La muestra enseña también los pasos de la liga única y la revisión de la operadora, para verlos y practicar sin tocar a nadie.
-  const muestraDe30 = async (inicio) => { const e = await ejemplo(); return { ...e, flotante: true, inicio, publicaciones: conCambios({ ...e, publicaciones: e.publicaciones.filter((p) => p.dia <= 30) }) }; };
+  const muestraDe30 = async (inicio) => { const e = await ejemplo(); const publicaciones = e.publicaciones.filter((p) => p.dia <= 30), agenda = inicio ? (await import('../mes/horarios.js')).agendar(publicaciones, inicio, { familia: 'cafeteria' }) : null; return { ...e, flotante: true, inicio, agenda, publicaciones: conCambios({ ...e, publicaciones }) }; };
   app.get('/calendario/ejemplo/plan', async (c) => { cabeceras(c); return c.html(paginaPlan(await muestraDe30(null), PLANES, { dominio: 'cafeluna.com', enlaces: [['/calendario/ejemplo?ver=elegida', 'Ver mis publicaciones']] })); });
   app.get('/calendario/:token', wrap(async (c) => {
     const t = c.req.param('token'), ver = t === 'ejemplo' ? c.req.query('ver') : null;
@@ -243,7 +247,7 @@ export function registerCalendarioRoutes(app, wrap, { q = db.q, mira = quienMira
     const R = await import('../mes/revision.js'), espera = Boolean(x?.m) && !R.visible(x.n, x.m);
     if ((adelanto || espera) && !equipo) return c.html(paginaAviso(...AVISO_ADELANTO));
     const revisa = operador && espera && !adelanto ? { faltan: await R.porRevisar(cal), notas: await R.notas(cal) } : null;
-    return c.html(paginaCalendario({ ...cal, publicaciones: conCambios(cal) }, PLANES, { equipo, adelanto, operador: operador && Boolean(x) && !adelanto, cliente: Boolean(x?.pagado), prueba: Boolean(x?.prueba) && !equipo, rec: await (await V()).enLiga(cal, x), revisa, espera, haciendo: operador && x ? await R.haciendo(cal) : [], ofertas: operador && x ? await (await import('../mes/ofertas_confirmar.js')).porConfirmar(x.n).catch((e) => { console.error('[calendario] ofertas', e.message); return null; }) : null }));
+    return c.html(paginaCalendario({ ...cal, publicaciones: conCambios(cal) }, PLANES, { equipo, adelanto, operador: operador && Boolean(x) && !adelanto, cliente: Boolean(x?.pagado), prueba: Boolean(x?.prueba) && !equipo, rec: await (await V()).enLiga(cal, x), revisa, espera, haciendo: operador && x ? await R.haciendo(cal) : [], tendencias: equipo && x ? await R.tendencias(cal) : {}, ofertas: operador && x ? await (await import('../mes/ofertas_confirmar.js')).porConfirmar(x.n).catch((e) => { console.error('[calendario] ofertas', e.message); return null; }) : null }));
   }));
   // Lo que pregunta la página del equipo mientras se regenera un video.
   app.get('/calendario/:token/avance', wrap(async (c) => {

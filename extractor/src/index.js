@@ -7,6 +7,7 @@
 // API (header X-API-Key = EXTRACTOR_API_KEY):
 //   POST /v1/extracciones {facebook?, instagram?, referencia?, max_fotos?=18, captura?=true}  → 202 {id, estado}
 //   GET  /v1/extracciones/:id                                                                → {id, estado, resultado?, error?}
+//   POST /v1/resenas {place_id, max?=100, referencia?}  → 202 {id, estado}; se lee con GET /v1/extracciones/:id (resultado.resenas)
 //   GET  /v1/gasto                                → {mes, apify_usd, otros_usd, total_usd, tope_usd, disponible_usd}
 //   POST /v1/gasto {fuente, usd, nota?}           → registra gasto de fuera de Apify (p. ej. Google Places) para el tope compartido
 //   GET  /files/<id>/<archivo>                    → imágenes rehospedadas (públicas, nombres no adivinables)
@@ -19,6 +20,7 @@ import fs from 'node:fs/promises';
 import path from 'node:path';
 import * as A from './apify.js';
 import * as F from './fuentes.js';
+import * as R from './resenas.js';
 import { elegirFotos, guardar, carpetaArchivos } from './fotos.js';
 import { pedirJSON, hayClaude } from './claude.js';
 
@@ -118,9 +120,22 @@ function fotosDeActorFotos(items = []) {
   return out;
 }
 
+/** Reseñas de Google: misma cola y mismo tope que las redes. Sin saldo queda en 'error' con su causa, y se puede volver a pedir. */
+async function procesarResenas({ id, entrada }) {
+  const cerrar = (estado, resultado, error, costo) => q(`UPDATE extracciones SET estado=$2, resultado=$3, error=$4, costo_estimado_usd=$5, actualizado=now() WHERE id=$1`, [id, estado, resultado, error, costo]);
+  try {
+    const g = await gasto();
+    if (g.total_usd + A.COSTO_ESTIMADO.resenas > TOPE_USD) return await cerrar('error', { causa: 'tope' }, `tope mensual alcanzado (${g.total_usd}/${TOPE_USD} USD)`, 0);
+    const r = await R.leer(entrada);
+    if (r.error) { console.error(`reseñas ${entrada.place_id}: ${r.causa}: ${r.error}`); return await cerrar('error', { causa: r.causa }, r.error.slice(0, 500), 0); }
+    return await cerrar(r.resenas.length ? 'lista' : 'sin_datos', { place_id: entrada.place_id, leidas: r.leidas, resenas: r.resenas }, r.resenas.length ? null : 'ninguna reseña trae texto', A.COSTO_ESTIMADO.resenas);
+  } catch (err) { console.error('reseñas', id, err); return cerrar('error', { causa: 'otro' }, String(err.message).slice(0, 500), 0); }
+}
+
 async function procesar(id) {
   const fila = (await q(`UPDATE extracciones SET estado='procesando', actualizado=now() WHERE id=$1 AND estado='pendiente' RETURNING *`, [id])).rows[0];
   if (!fila) return;
+  if (fila.entrada.tipo === 'resenas') return procesarResenas(fila);
   const { facebook, instagram, max_fotos = 18, captura = true } = fila.entrada;
   const avisos = [];
   const fuentes = {};
@@ -253,6 +268,19 @@ app.post('/v1/extracciones', async (c) => {
   if (previa && !b.forzar) return c.json({ id: previa.id, estado: previa.estado, reutilizada: true }, 202);
   const id = crypto.randomUUID();
   const entrada = { facebook, instagram, max_fotos: b.max_fotos || 18, captura: b.captura !== false };
+  await q(`INSERT INTO extracciones (id, referencia, entrada) VALUES ($1,$2,$3)`, [id, b.referencia ? String(b.referencia).slice(0, 120) : null, entrada]);
+  bombear().catch(() => {});
+  return c.json({ id, estado: 'pendiente', entrada }, 202);
+});
+
+app.post('/v1/resenas', async (c) => {
+  const b = await c.req.json().catch(() => ({}));
+  if (!R.placeIdValido(b.place_id)) return c.json({ error: 'place_id de Google inválido' }, 400);
+  // La misma lectura se reutiliza: pedirla dos veces (un reinicio a la mitad) no la paga dos veces. Las que fallaron no cuentan.
+  const previa = (await q(`SELECT id, estado FROM extracciones WHERE entrada->>'tipo'='resenas' AND entrada->>'place_id'=$1
+    AND estado IN ('pendiente','procesando','lista','sin_datos') AND creado > now() - make_interval(days => $2) ORDER BY creado DESC LIMIT 1`, [b.place_id, R.VIGENCIA_DIAS])).rows[0];
+  if (previa) return c.json({ id: previa.id, estado: previa.estado, reutilizada: true }, 202);
+  const id = crypto.randomUUID(), entrada = { tipo: 'resenas', place_id: b.place_id, max: R.cuantas(b.max) };
   await q(`INSERT INTO extracciones (id, referencia, entrada) VALUES ($1,$2,$3)`, [id, b.referencia ? String(b.referencia).slice(0, 120) : null, entrada]);
   bombear().catch(() => {});
   return c.json({ id, estado: 'pendiente', entrada }, 202);

@@ -16,7 +16,7 @@ import { encendido } from '../prospectos/automaticos.js';
 import { migrar as migrarMeses } from './generar.js';
 import { visible } from './revision.js';
 import { PLANES } from '../calendario/index.js';
-import { alContratar, avisoConectar, mesFijo } from './fechas.js';
+import { alContratar, avisoConectar, cualDia, mesFijo } from './fechas.js';
 import { enRecorrido, pasoDe } from '../prospectos/recorrido.js';
 import { mensualDe } from '../prospectos/oferta.js';
 
@@ -241,6 +241,7 @@ export async function alPagar(n, ses = {}, { ahora = new Date() } = {}) {
   await pdb.actualizar(n.id, { plan_clave: plan.clave, plan_hasta: hasta });
   await alContratar(n, { ahora }).catch((e) => console.error('[mes] fechas', n.folio, e.message));
   await pdb.q(`UPDATE prospeccion.meses SET pagado_en=coalesce(pagado_en, now()), plan=$2, plan_en=coalesce(plan_en, now()) WHERE id=(SELECT id FROM prospeccion.meses WHERE negocio_id=$1 AND calendario IS NOT NULL ORDER BY mes DESC LIMIT 1)`, [n.id, plan.clave]);
+  await (await import('./fechas_mes.js')).sumarLocales({ ...n, pago_estado: 'pagado' }, { ahora }).catch((e) => console.error('[mes] fechas locales', n.folio, e.message));
   return { plan, unico, hasta };
 }
 export const ligaListo = async (n) => { const m = await mesDe(n).catch(() => null); return m?.calendario ? `${urlDe(m.calendario)}/listo` : null; };
@@ -350,7 +351,7 @@ export async function ligaRedesDe(cal, { ligar = null } = {}) {
 export async function alPedirCambio(cal, x, d, { avisar = null } = {}) {
   if (!x?.n || x.prueba) return null;
   avisar ||= (await import('../prospectos/telegram_revision.js')).avisarOperadora;
-  return avisar(x.n, [`✏️ *${x.n.nombre}* pidió un cambio en su publicación del día ${Number(d.dia)}: ${String(d.nota).slice(0, 600)}`, `Se corrige en su calendario: ${urlDe(cal.token)}`]);
+  return avisar(x.n, [`✏️ *${x.n.nombre}* pidió un cambio en su publicación ${cualDia(cal, Number(d.dia))}: ${String(d.nota).slice(0, 600)}`, `Se corrige en su calendario: ${urlDe(cal.token)}`]);
 }
 
 /** Solo el negocio de prueba: hace como que hoy tocó publicar. */

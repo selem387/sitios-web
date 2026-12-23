@@ -20,7 +20,16 @@ import * as pdb from './db.js';
 // - estudio_textos: las publicaciones que se escriban desde entonces usan las fórmulas de ese estudio (mes/estudio).
 // - ofertas: las publicaciones del mes usan las promociones y precios que alguien confirmó, y ningún otro (mes/ofertas.js, 23-dic-2026).
 // - ofertas_dueno: además, el equipo puede pasarle al dueño la liga para que él las confirme. Nada se manda solo.
-export const NOMBRES = ['seguimiento', 'bienvenida', 'revision_telegram', 'carrusel', 'calentamiento', 'entrega', 'mes', 'planes', 'cobro_planes', 'publicar_mes', 'aviso9', 'fila_mes', 'estudio_giro', 'estudio_textos', 'ofertas', 'ofertas_dueno'];
+// - resenas_100: antes de escribir un mes nuevo se leen unas 100 reseñas de Google del negocio (mes/resenas.js). Cada lectura se paga en Apify.
+// - tono_propio: las publicaciones que se escriban desde entonces suenan como el negocio y parten de lo que más gustó en sus redes (mes/tono.js).
+// - ideas: antes de escribir las publicaciones del mes se califican 60 ideas y se escriben las 30 mejores (mes/ideas.js). No le escribe a nadie.
+// - tendencias_mes: cuatro de las 30 publicaciones se escriben con un formato de tendencia (mes/tendencias.js, 23-dic-2026). No le escribe a nadie.
+// - resultados: cada lunes se leen los likes, comentarios, envíos y alcance de lo publicado y se ajusta qué le funciona a cada negocio y
+//   a su giro (mes/resultados.js, 23-dic-2026). Solo lee y calcula.
+// - resultados_pesan: lo aprendido influye en las ideas de las publicaciones que se escriban de ahí en adelante.
+// - fechas_locales: hasta dos publicaciones de cada cliente hablan de una fecha de Mérida (mes/fechas_mes.js, 23-dic-2026). Hacer cada una
+//   cuesta lo mismo que rehacer un video. No le escribe a nadie.
+export const NOMBRES = ['seguimiento', 'bienvenida', 'revision_telegram', 'carrusel', 'calentamiento', 'entrega', 'mes', 'planes', 'cobro_planes', 'publicar_mes', 'aviso9', 'fila_mes', 'estudio_giro', 'estudio_textos', 'ofertas', 'ofertas_dueno', 'resenas_100', 'tono_propio', 'ideas', 'tendencias_mes', 'resultados', 'resultados_pesan', 'fechas_locales'];
 let cache = { en: 0, v: null };
 
 async function migrar(q) {
