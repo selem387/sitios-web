@@ -4,6 +4,7 @@
 //    es el de ese negocio, queda el nombre en letras; el logo que puso la operadora no se toca).
 //  - Osteria Piccoli (bggac4) y Coyote Maya (vamgfr): sin ninguna propuesta a la vista; se les completan 6 con plantillas
 //    aprobadas de restaurante.
+//    Su logo guardado trae piezas sueltas (foto o texto alrededor) y el revisor rechazaba todas: va el nombre en letras.
 //  - Solo lectura: correo y Facebook guardados de La Espiga (62zsfr) y Sushi BaRa (zewrfc); estado de Pizza & Corre (2ww53h).
 import fs from 'node:fs/promises';
 import path from 'node:path';
