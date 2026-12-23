@@ -1,0 +1,65 @@
+// Pedidos de Sebastián en la llamada del 23-dic-2026 (todos con su "sí"). Nada de esto le escribe a nadie.
+//  - La Coronela (pkmbak) y Burger's 66 (6yg3pc): algunas propuestas llevan un logo que no es el suyo. Se rehacen sus
+//    propuestas a la vista con el material revisado (corregir_17.js: el logo de redes o recortado pasa por la IA y, si no
+//    es el de ese negocio, queda el nombre en letras; el logo que puso la operadora no se toca).
+//  - Osteria Piccoli (bggac4) y Coyote Maya (vamgfr): sin ninguna propuesta a la vista; se les completan 6 con plantillas
+//    aprobadas de restaurante.
+//  - Solo lectura: correo y Facebook guardados de La Espiga (62zsfr) y Sushi BaRa (zewrfc); estado de Pizza & Corre (2ww53h).
+import fs from 'node:fs/promises';
+import path from 'node:path';
+import * as pdb from './db.js';
+import * as edb from '../entrevista/db.js';
+
+const L = (t) => console.log(`[pedidos-23dic] ${t}`);
+const logoEn = (html) => {
+  const m = String(html).match(/<img\b[^>]*class="[^"]*\blogo[^"]*"[^>]*>|<img\b[^>]*data-logo-operadora[^>]*>/i);
+  return m ? (m[0].match(/\bsrc="([^"]+)"/i) || [])[1]?.split('/').pop() || 'sí' : 'no';
+};
+
+/** Lista para corregir17UnaVez: las propuestas a la vista de cada negocio. */
+export function listaDe(negocios, visiblesDe) {
+  return negocios.flatMap((n) => visiblesDe(n).map((o) => ({ folio: n.folio, numero: o.i, letra: o.letra })));
+}
+
+export async function logosReales({ clave = 'logos_reales_23dic', folios = ['pkmbak', '6yg3pc'] } = {}) {
+  if (!pdb.activo()) return;
+  const { visibles } = await import('./rutas.js');
+  const { DIR_PROPUESTAS } = await import('../generador/propuestas_html.js');
+  const negocios = [];
+  for (const f of folios) {
+    const n = await pdb.porFolio(f);
+    if (!n) { L(`${f} no existe`); continue; }
+    negocios.push(n);
+    const assets = n.entrevista_id ? await edb.assetsDe(n.entrevista_id) : [];
+    L(`${f} ${n.nombre}: logos guardados ${assets.filter((a) => a.tipo === 'logo' || a.analisis?.tipo === 'logo' || a.analisis?.logo).map((a) => `${a.id} ${a.clave} tipo=${a.tipo} origen=${a.origen || '-'} usar=${a.usar} · ${(a.nota || a.descripcion_ia || '').slice(0, 60)}`).join(' | ') || 'ninguno'} · redes ${JSON.stringify(n.redes || {}).slice(0, 200)}`);
+    for (const o of visibles(n)) L(`${f} propuesta ${o.i} (${o.letra}): logo ${logoEn(await fs.readFile(path.join(DIR_PROPUESTAS, n.token, `${o.letra}.html`), 'utf8').catch(() => ''))}`);
+  }
+  const { corregir17UnaVez } = await import('./corregir_17.js');
+  await corregir17UnaVez({ clave, lista: listaDe(negocios, visibles) });
+}
+
+export async function seisNuevas({ folios = ['bggac4', 'vamgfr'] } = {}) {
+  if (!pdb.activo()) return;
+  const { visibles } = await import('./rutas.js');
+  const { completarAprobadasUnaVez } = await import('./rehacer_aprobadas.js');
+  for (const f of folios) {
+    const n = await pdb.porFolio(f);
+    if (!n) { L(`${f} no existe`); continue; }
+    const giro = n.entrevista_id ? (await edb.obtener(n.entrevista_id).catch(() => null))?.brief?.negocio?.arquetipo : null;
+    L(`${f} ${n.nombre}: giro ${giro || '-'} · a la vista ${visibles(n).length} · tiene ${(n.opciones || []).map((o) => o.letra).join(',')} · ocultas ${JSON.stringify(n.ocultas || [])}`);
+    if (giro !== 'restaurante') { L(`${f}: no es restaurante, no se completa`); continue; }
+    await completarAprobadasUnaVez({ clave: `completar_seis_${f}_23dic`, folio: f, hasta: 6 });
+  }
+}
+
+export async function revisarDatos() {
+  if (!pdb.activo()) return;
+  const { visibles } = await import('./rutas.js');
+  for (const f of ['62zsfr', 'zewrfc', '2ww53h']) {
+    const n = await pdb.porFolio(f);
+    if (!n) { L(`${f} no existe`); continue; }
+    const e = n.entrevista_id ? await edb.obtener(n.entrevista_id).catch(() => null) : null;
+    L(`datos ${f} ${n.nombre}: correo ${n.correo || '-'} · web ${n.web || n.sitio || '-'} · redes ${JSON.stringify(n.redes || {}).slice(0, 400)} · brief redes ${JSON.stringify(e?.brief?.contacto?.redes || {})} · brief correo ${e?.brief?.contacto?.email || '-'} · maps ${n.maps_url || '-'}`);
+    L(`datos ${f}: opciones ${(n.opciones || []).map((o, k) => `${k + 1}=${o.letra}`).join(',')} · ocultas ${JSON.stringify(n.ocultas || [])} · a la vista ${visibles(n).map((o) => `${o.i}=${o.letra}`).join(',')} · revisión ${JSON.stringify(n.revision || n.revision_auto || null)?.slice(0, 600)}`);
+  }
+}
