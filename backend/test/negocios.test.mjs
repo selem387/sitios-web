@@ -78,8 +78,13 @@ test('la página: solapas con nombre, siempre en claro, y un nombre raro no romp
   // "Info del negocio" (23-dic-2026; antes "Vista del negocio") va arriba de "Enviar Propuestas" (Sebastián, 05:32 UTC), en la fila y en la ficha.
   const c = js.join('\n');
   assert.match(c, /b\.e === 'listos' \? `<a class="b2" href="\$\{info\(b\)\}"[^`]*Info del negocio<\/a>` : ''\}\$\{accion\(b\)\}/);
-  assert.ok(c.indexOf(`<a class="b2" href="\${info(b)}">Info del negocio</a>`) < c.indexOf(`waForm(b, 'enviar', 'Enviar Propuestas')`));
+  assert.ok(c.indexOf(`<a class="b2" href="\${info(b)}">Info del negocio</a>`) < c.indexOf(`waForm(b, 'enviar', enviaA(b))`));
   assert.doesNotMatch(h, /Vista del negocio/);
+  // El botón que abre WhatsApp dice a quién y a qué número (Sebastián, 23-dic-2026).
+  const enviaA = new Function('esc', `${c.match(/const enviaA = .*/)[0]} return enviaA;`)((x) => x.replace(/&/g, '&amp;').replace(/</g, '&lt;'));
+  const sin = (x) => enviaA(x).replace(/<\/?span[^>]*>/g, '');
+  assert.equal(sin({ n: 'Mare Que Burger', cel: conMas('529991234567') }), 'Enviar propuesta por WhatsApp a Mare Que Burger (999 123 4567)');
+  assert.equal(sin({ n: 'Tacos & <b>Más', cel: '' }), 'Enviar propuesta por WhatsApp a Tacos &amp; &lt;b>Más (no tiene celular)');
   assert.match(paginaAviso('Ya <b>'), /Ya &lt;b&gt;/);
 });
 test('editor del equipo: aprobar, quitar, vista del negocio y volver a la lista; el del negocio no los trae', () => {

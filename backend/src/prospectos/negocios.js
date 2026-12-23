@@ -166,7 +166,8 @@ export async function paraPagina(f, { ahora = new Date(), operadora = null, q = 
   if (mp) { x.mes = mp; if (mp.puede && !x.cel) x.cel = conMas(cel); }
   if (f.prueba) x.prueba = 1;
   if (et.e === 'listos') {
-    Object.assign(x, { cel: conMas(cel), texto: O.textoWhatsApp(f), props: paraNegocio(f).map((o) => [o.i, o.nombre || '']) });
+    // El número del botón es el mismo al que abre WhatsApp (abrirEnvio); si ya está por salir solo, al que va ese envío.
+    Object.assign(x, { cel: conMas(porSalir(f) ? cel : A.celular(f)), texto: O.textoWhatsApp(f), props: paraNegocio(f).map((o) => [o.i, o.nombre || '']) });
     const c = f.calentamiento;
     if (['por_comentar', 'comentado'].includes(c?.estado)) x.com = { estado: c.estado, red: c.red === 'facebook' ? 'Facebook' : 'Instagram', liga: /^https:\/\//.test(c.liga || '') ? c.liga : '', texto: c.comentario || '' };
     if (porSalir(f)) x.fila = 1;

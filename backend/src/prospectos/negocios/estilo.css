@@ -70,6 +70,8 @@ dialog[open]{display:flex;flex-direction:column}dialog::backdrop{background:rgba
 .pasos{list-style:none;margin:0;padding:0;display:grid;gap:14px}.pasos li{display:grid;grid-template-columns:20px 1fr;gap:12px}.pasos svg{width:20px;height:20px;margin-top:1px;color:var(--acento)}
 #toast{position:fixed;left:50%;bottom:24px;transform:translateX(-50%);z-index:9;background:var(--panel);color:var(--tinta);border:1px solid var(--linea);border-radius:12px;padding:10px 10px 10px 14px;min-height:58px;display:flex;gap:16px;align-items:center;width:max-content;max-width:calc(100vw - 32px);box-shadow:0 4px 10px rgba(56,94,148,.25);font-size:14px}
 #toast button{flex:none}
+/* Botón de WhatsApp con nombre y número: se lee completo aunque el nombre sea largo; el número no se parte */
+.dp .b1{white-space:normal;overflow-wrap:anywhere;line-height:1.3;padding-block:8px}.dp .num{white-space:nowrap}
 /* Por enviar: Info del negocio arriba y Enviar Propuestas abajo */
 .dos .acc{display:flex;flex-direction:column;gap:8px}.dos .acc .b1,.dos .acc .b2{width:100%;min-height:36px;padding:0 12px;font-size:14px}
 @media(max-width:1000px){.cab{flex-direction:column;align-items:stretch}.cab h1{margin:0}.filtros input{flex:1;width:auto}
