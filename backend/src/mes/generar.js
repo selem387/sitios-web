@@ -349,6 +349,12 @@ export async function reabrirSiCambio(n, { deps = {} } = {}) {
   if (k) { await pdb.q(`UPDATE prospeccion.meses SET publicaciones=$2, fotos=$3, estado='videos', intentos=0, error=NULL WHERE id=$1`, [f.id, JSON.stringify(f.publicaciones), JSON.stringify(f.fotos)]); console.log(`[mes] ${n.folio} cambiaron sus fotos o su logo: ${k} publicaciones se hacen otra vez`); }
   return k;
 }
+/** Meses terminados con videos que no se pudieron oír y que la operadora aún no revisa: vuelven a la fila solo para oírlos. → folios */
+export async function reabrirSinOir() {
+  await migrar();
+  return (await pdb.q(`UPDATE prospeccion.meses m SET estado='videos', intentos=0 FROM prospeccion.negocios n WHERE n.id=m.negocio_id AND m.por_revisar AND m.estado='listo' AND m.enviado_en IS NULL AND m.revisado_en IS NULL
+    AND EXISTS (SELECT 1 FROM jsonb_array_elements(m.publicaciones) p WHERE p->>'estado'='lista' AND p->>'video' IS NOT NULL AND p->>'oido' IS NULL) RETURNING n.folio`)).rows.map((x) => x.folio);
+}
 const quitarVideo = (p, x) => { for (const k of ['video', 'imagen', 'oido', 'aviso', 'anterior', 'portada']) delete p[k]; Object.assign(p, { intentos: 0, sin: [], version: (p.version || 0) + 1 }, x); };
 
 /**

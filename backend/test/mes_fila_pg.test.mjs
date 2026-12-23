@@ -42,6 +42,11 @@ test('Fila por revisar', { skip: !PG && 'sin PRUEBAS_PG_URL' }, async (t) => {
     assert.equal(await conError('el material dio para 29 de 30 publicaciones'), m.id); assert.equal(await conError('solo tiene 2 fotos que sirvan'), undefined);
     await q(`UPDATE prospeccion.meses SET publicaciones='[]', guion_v=1, revisado_en=NULL, estado='pendiente', error=NULL`);
   });
+  await t.test('un mes terminado cuyos videos no se oyeron vuelve solo para oírlos; si ya se revisó o se oyeron todos, no', async () => {
+    const [m] = await mes('aaa111'), pon = async (oido, rev) => { await q(`UPDATE prospeccion.meses SET estado='listo', publicaciones=$2, revisado_en=$3 WHERE id=$1`, [m.id, JSON.stringify([{ n: 1, dia: 1, estado: 'lista', video: 'v', oido }]), rev]); return G.reabrirSinOir(); };
+    assert.deepEqual(await pon(null, null), ['aaa111']); assert.equal((await mes('aaa111'))[0].estado, 'videos'); assert.deepEqual(await pon('hola', null), []); assert.deepEqual(await pon(null, new Date()), []);
+    await q(`UPDATE prospeccion.meses SET publicaciones='[]', revisado_en=NULL, estado='pendiente' WHERE id=$1`, [m.id]);
+  });
   await t.test('los aprobados van antes que los que esperan; al aprobarlo pasa adelante con el mismo bloque', async () => {
     await G.encargarPrimero(await neg('ccc333'));
     assert.equal((await I.siguiente({ enEspera: [] })).negocio_id, (await neg('ccc333')).id);
