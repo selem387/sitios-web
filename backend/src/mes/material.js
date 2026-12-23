@@ -3,6 +3,7 @@
 // Junta lo que ya está guardado (ficha de Google, reseñas, redes y fotos) sin salir a buscar nada. Nada se inventa.
 import * as edb from '../entrevista/db.js';
 import { esVegano, sinOpciones, hablaDeCarne } from '../generador/kit/promesas.js';
+import { giroReal } from './giro.js';
 
 const limpio = (s, max = 600) => String(s ?? '').replace(/\s+/g, ' ').trim().slice(0, max);
 const DIA = 86400e3;
@@ -67,7 +68,7 @@ export async function materialDe(n, deps = {}) {
   // Si su biografía dice otros días u horas que Google, no se sabe cuál es el bueno: no se habla del horario.
   const horarios = /\b\d{1,2}(:\d\d)?\s*(am|pm|a\.m|p\.m|hrs)/i.test(bio) ? '' : limpio(b.contacto?.horarios, 600);
   return {
-    folio: n.folio, nombre: n.nombre, giro: b.negocio?.giro_texto || n.tipo || n.giro || '', giro_clave: n.giro || '', vegano: /vegan|vegetarian/i.test(sinOpciones(`${n.tipo || ''} ${n.nombre}. ${bio}`)) || (esVegano(b) && !(confia && publicacionesDe(n).filter((p) => hablaDeCarne(p.texto)).length >= 2)),
+    folio: n.folio, nombre: n.nombre, giro: giroReal({ nombre: n.nombre, giro_texto: b.negocio?.giro_texto, tipo: n.tipo, giro: n.giro, subtipo: b.negocio?.subtipo }), giro_clave: n.giro || '', vegano: /vegan|vegetarian/i.test(sinOpciones(`${n.tipo || ''} ${n.nombre}. ${bio}`)) || (esVegano(b) && !(confia && publicacionesDe(n).filter((p) => hablaDeCarne(p.texto)).length >= 2)),
     productos: (b.oferta?.items || []).map((x) => ({ nombre: limpio(x.nombre, 90), detalle: limpio(x.descripcion_corta || x.descripcion, 200) })).filter((x) => x.nombre),
     diferenciador: limpio(b.oferta?.diferenciador, 300), historia: limpio(b.confianza?.historia_corta, 500),
     resenas: (b.confianza?.testimonios || []).map((t) => ({ texto: limpio(t.texto, 400), nombre: limpio(t.nombre, 40) })).filter((t) => t.texto),
