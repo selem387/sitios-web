@@ -8,7 +8,8 @@ const m = { nombre: 'Korean Grill', giro: 'restaurante', productos: [{ nombre: '
   { id: '137', nombre: 'fachada', que: 'fachada blanca con letrero' }, { id: '138', nombre: 'bibimbap', que: 'tazón con carne, huevo y verduras' }] };
 const p = (n, escenas) => ({ n, angulo: 'reto', tema: `tema ${n}`, fuente: { cita: 'Rapokki con queso' }, texto: `Texto ${n} de la publicación que explica con calma lo que se ofrece en el restaurante y termina invitando a venir. #KoreanGrill`,
   escenas: escenas.map(([foto, pantalla, voz]) => ({ foto, pantalla, voz })), cta: { titulo: 'Ven a probarlo', accion: 'Escríbenos', voz: 'Aquí te esperamos.' } });
-const con = (l) => async () => ({ data: { escenas: l.map((x) => ({ se_ve: false, foto: '', ...x })) } });
+// La primera petición dice qué nombra cada escena; la segunda escribe las frases, en el orden de los casos.
+const con = (l) => async (o) => (/escena por escena|por CADA escena/.test(o.system) ? { data: { escenas: l.map((x) => ({ foto: '', ...x })) } } : { data: { casos: l.filter((x) => !x.sola).map((x, i) => ({ caso: i + 1, va_bien: Boolean(x.bien), frase: x.pantalla || '' })) } });
 const comprueba = async () => [[]];
 
 test('cambia la foto por una que sí lo muestra y, si no hay, la frase; lo demás no se toca', async () => {
@@ -29,6 +30,8 @@ test('no se le cree a la IA la foto: "rapokki con queso" no pasa a la de un bibi
   const b = p(30, [['133', '¿Botanas *coreanas*?', 'Tenemos un espacio chiquito.'], ['138', 'Panes y *refrescos*', 'Cosas que no salen en el menú.']]);
   assert.deepEqual(await acomodarPantallas([b], m, { comprueba, pedir: con([{ publicacion: 1, escena: 1, nombra: 'botanas', pantalla: '¿Ya viste la *tiendita*?' }, { publicacion: 1, escena: 2, nombra: 'panes, refrescos', pantalla: 'Más panes y *algo más*' }]) }), [30]);
   assert.deepEqual(b.escenas.map((e) => e.pantalla), ['¿Ya viste la *tiendita*?', 'Panes y *refrescos*'], 'la frase nueva no puede nombrar lo mismo');
+  const d = p(8, [['133', '¿Lo *pruebas*?', 'Hoy decide tú con calma.'], ['136', '*Japchae* al centro', 'Llega en su plato, al centro.']]);
+  assert.deepEqual(await acomodarPantallas([d], m, { comprueba, pedir: con([{ publicacion: 1, escena: 2, nombra: 'japchae', bien: true, pantalla: 'Otra *cosa*' }]) }), [], 'son los fideos de la foto, dicho con otra palabra');
   const c = p(7, [['136', '¿*Fideos* o qué?', 'Hoy decide tú con calma.'], ['138', 'El del *huevo* encima', 'Llega en su tazón.']]), igual = structuredClone(c.escenas);
   assert.deepEqual(await acomodarPantallas([c], m, { comprueba, pedir: con([{ publicacion: 1, escena: 1, nombra: 'fideos', pantalla: 'Otra *cosa*' }, { publicacion: 1, escena: 2, nombra: 'huevos', pantalla: 'Otra *más*' }]) }), []);
   assert.deepEqual(c.escenas, igual);
