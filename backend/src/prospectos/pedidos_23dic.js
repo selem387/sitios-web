@@ -104,7 +104,8 @@ export async function dondeDice({ folio = 'bggac4', patron = /hech[oa]s?\s+a\s+m
 /**
  * Osteria Piccoli (23-dic-2026): la foto de la charola caprese está dos veces (de Google y de su Facebook, archivos
  * distintos) y salía repetida en sus propuestas. Se deja fuera la copia y se rehacen sus propuestas a la vista, ya sin
- * "Pasta hecha a mano" (venía solo de textos nuestros de antes, no de sus datos).
+ * "Pasta hecha a mano" (venía solo de textos nuestros de antes, no de sus datos). Coyote Maya: la foto del platillo con
+ * cerveza (asset 84) salía recortada sin fondo, como mancha borrosa; se deja fuera y se rehacen sus 6.
  */
 export async function osteriaSinRepetidaUnaVez({ clave = 'osteria_sin_repetida_23dic', folio = 'bggac4', fuera = [886] } = {}) {
   if (!pdb.activo()) return;
