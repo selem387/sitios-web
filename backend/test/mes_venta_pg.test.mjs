@@ -124,7 +124,9 @@ test('Venta de planes', { skip: !PG && 'sin PRUEBAS_PG_URL' }, async (t) => {
     }
     h = await pagina(); assert.equal(paso(h), ''); assert.match(h, /Terminaste\. Ya recorriste todo el proceso\./); assert.ok(!/Primero haz/.test(h));
     assert.ok(!JSON.stringify(va).includes('undefined'));
-    assert.equal((await forma('/negocios/prueba', { celular: '9997778800' })).status, 303); assert.equal(await estado(), '10000000000', 'otra vez desde el principio');
+    assert.match(h, /action="\/negocios\/prueba\/otra"/); assert.equal((await forma('/negocios/prueba/otra', {})).status, 303);
+    assert.equal(await estado(), '00000000000', 'otra vez desde el paso 1 de verdad'); h = await pagina(); assert.match(paso(h), /value="9997778800"/); assert.match(paso(h), /Empezar la prueba/);
+    assert.equal((await forma('/negocios/prueba', { celular: '9997778800' })).status, 303); assert.equal(await estado(), '10000000000');
     await q(`DELETE FROM prospeccion.negocios WHERE folio=$1`, [f]).catch(() => {});
     cuenta = otra;
   });

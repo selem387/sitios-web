@@ -10,7 +10,7 @@ import * as edb from '../entrevista/db.js';
 import { DIR_PROPUESTAS } from '../generador/propuestas_html.js';
 import { claves } from '../prospectos/asignacion.js';
 import { migrarVenta, mesDe, urlDe } from './venta.js';
-import { AVISO_9, enRecorrido, migrarRecorrido, pedir } from '../prospectos/recorrido.js';
+import { AVISO_9, anotar, enRecorrido, migrarRecorrido, pedir } from '../prospectos/recorrido.js';
 import * as C from '../calendario/index.js';
 
 export const ORIGEN = 'rka7xa';
@@ -123,12 +123,12 @@ export const avance = (pasos) => pasos.map((p) => (p.hecho ? 1 : 0)).join('');
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const boton = (b, clase) => (b.href ? `<a class="${clase}" href="${esc(b.href)}" target="_blank" rel="noopener">${esc(b.boton)}</a>`
   : `<form method="post" action="${esc(b.accion)}"${b.nueva ? ' target="_blank"' : ''}><button class="${clase}">${esc(b.boton)}</button></form>`);
-const formaNumero = (n) => `<form method="post" action="/negocios/prueba" class="num"><label for="cel">Ingresa el número de celular del negocio (puedes usar el tuyo para probar)</label><input id="cel" name="celular" type="tel" inputmode="numeric" autocomplete="tel-national" placeholder="10 dígitos" required value="${esc(n?.celular || '')}"><button class="${n ? 'b2' : 'b1'}">${n ? 'Cambiarlo y empezar otra vez' : 'Empezar la prueba'}</button></form>`;
+const formaNumero = (n, antes = '') => `<form method="post" action="/negocios/prueba" class="num"><label for="cel">Ingresa el número de celular del negocio (puedes usar el tuyo para probar)</label><input id="cel" name="celular" type="tel" inputmode="numeric" autocomplete="tel-national" placeholder="10 dígitos" required value="${esc(n?.celular || antes)}"><button class="${n ? 'b2' : 'b1'}">${n ? 'Cambiarlo y empezar otra vez' : 'Empezar la prueba'}</button></form>`;
 
-export function cuerpoPrueba(n, pasos, { error = '', aviso = '' } = {}) {
+export function cuerpoPrueba(n, pasos, { error = '', aviso = '', antes = '' } = {}) {
   const hechos = pasos.filter((p) => p.hecho).length, fin = hechos === pasos.length;
   const dentro = (p) => {
-    if (p.numero) return `<p>${esc(p.texto)}</p>${formaNumero(n)}`;
+    if (p.numero) return `<p>${esc(p.texto)}</p>${formaNumero(n, antes)}`;
     if (p.estado === 'falta') return `<p>${esc(p.texto.split('. ')[0].replace(/\.$/, ''))}.</p><p>Primero haz el paso ${p.toca}.</p><button type="button" class="b2" data-ir>Ir al paso ${p.toca}</button>`;
     const b = p.hecho ? p.despues : p.hacer;
     return `${p.hecho ? (p.hechoTexto ? `<p>${esc(p.hechoTexto)}</p>` : '') : `<p>${esc(p.texto)}</p>${p.telegram?.length ? `<div class="tele">${p.telegram.map((t) => `<p>${esc(t)}</p>`).join('')}</div><p>${esc(p.luego)}</p>` : ''}`}<div class="bot">${b.map((x, i) => boton(x, i || p.hecho ? 'b2' : 'b1')).join('')}</div>`;
@@ -139,7 +139,7 @@ export function cuerpoPrueba(n, pasos, { error = '', aviso = '' } = {}) {
 ${error ? `<p class="tarde" role="alert">${esc(error)}</p>` : ''}${aviso ? `<p role="status"><b>${esc(aviso)}</b></p>` : ''}
 ${n ? `<p class="llevas" role="status"><b>${fin ? 'Terminaste. Ya recorriste todo el proceso.' : `Llevas ${hechos} de ${pasos.length}. Sigue el paso ${hechos < pasos.length ? pasos.find((p) => p.estado === 'sigue').n : ''}.`}</b></p>` : ''}
 <ol class="pasos" data-v="${avance(pasos)}">${pasos.map((p) => `<li class="${p.estado}"${p.estado === 'sigue' ? ' id="sigue"' : ''}><details${p.estado === 'sigue' ? ' open' : ''}><summary><span class="n" aria-hidden="true">${p.hecho ? '✓' : p.n}</span><span class="t"><b>${esc(p.titulo)}</b><small>${esc(p.quien)}</small></span><span class="e">${DICE[p.estado]}</span></summary><div class="d">${dentro(p)}</div></details></li>`).join('')}</ol>
-${n ? `<form method="post" action="/negocios/prueba"><input type="hidden" name="celular" value="${esc(n.celular)}"><button class="b2">Empezar otra vez desde el paso 1</button></form>` : ''}
+${n ? `<form method="post" action="/negocios/prueba/otra"><button class="b2">Empezar otra vez desde el paso 1</button></form>` : ''}
 <script>${CLIENTE}</script>`;
 }
 /* Al volver de WhatsApp o del calendario, la lista se pone al día sola. Mientras escribe un número no se mueve nada. */
@@ -154,7 +154,8 @@ document.addEventListener('visibilitychange',mira);addEventListener('focus',mira
 /** Todo lo que la página necesita saber de la prueba de este operador. */
 async function leerPrueba(cuenta) {
   const n = await mio(cuenta);
-  if (!n) return { n: null, pasos: pasosPrueba(null) };
+  // "Empezar otra vez" vuelve de verdad al paso 1: pide el número de nuevo, con el de antes ya escrito (si no era inventado).
+  if (!n || n.recorrido?.pide_numero) return { n: null, pasos: pasosPrueba(null), antes: /0{6}/.test(n?.celular || '') ? '' : n?.celular || '' };
   let m = await mesDe(n);
   if (n.propuestas_aprobadas_en && !m?.calendario) { await ponerMes(n); m = await mesDe(n); }
   const A = await import('../prospectos/arranque.js'), { telegramDe } = await import('../prospectos/recorrido.js'), { DOMINIOS } = await import('../prospectos/correos.js');
@@ -166,8 +167,8 @@ async function leerPrueba(cuenta) {
 export function registrarPrueba(app, operador, { mismoSitio = null } = {}) {
   const sin = { 'cache-control': 'no-store', 'x-robots-tag': 'noindex' };
   const pinta = async (c, cuenta, x = {}) => {
-    const { paginaSuelta } = await import('../prospectos/negocios_pagina.js'), { n, pasos } = await leerPrueba(cuenta);
-    return c.html(paginaSuelta('Prueba del proceso', cuerpoPrueba(n, pasos, x)), x.error ? 400 : 200, sin);
+    const { paginaSuelta } = await import('../prospectos/negocios_pagina.js'), { n, pasos, antes } = await leerPrueba(cuenta);
+    return c.html(paginaSuelta('Prueba del proceso', cuerpoPrueba(n, pasos, { ...x, antes })), x.error ? 400 : 200, sin);
   };
   const propio = async (c) => (mismoSitio || (await import('../cuentas/salir.js')).mismoSitio)(c);
   const post = (ruta, hacer) => app.post(ruta, async (c) => {
@@ -180,6 +181,7 @@ export function registrarPrueba(app, operador, { mismoSitio = null } = {}) {
   app.get('/negocios/prueba', async (c) => { const { res, cuenta } = await operador(c); return res || pinta(c, cuenta, {}); });
   app.get('/negocios/prueba/estado', async (c) => { const { res, cuenta } = await operador(c); return res || c.json({ v: avance((await leerPrueba(cuenta)).pasos) }, 200, sin); });
   post('/negocios/prueba', async (c, cuenta) => { const n = await empezar(cuenta, (await c.req.parseBody()).celular); console.log(`[prueba] ${n.folio} de cero por ${claves(cuenta)[0]}`); });
+  post('/negocios/prueba/otra', async (c, cuenta) => { const v = await mio(cuenta); if (v) await anotar(await empezar(cuenta, v.celular), { pide_numero: true }); return null; });
   post('/negocios/prueba/aprobar', async (c, cuenta) => {
     const n = await mio(cuenta);
     if (!n) return { motivo: 'Primero escribe el celular del negocio.' };
