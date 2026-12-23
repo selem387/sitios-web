@@ -356,7 +356,9 @@ Responde SOLO JSON: {${sinDescripcion.length ? '"descripciones":{"nombre exacto 
   const limpio = (s) => String(s || '').replace(/\p{Extended_Pictographic}/gu, '').replace(/\s*→\s*/g, ' ').trim();
   const urlDe = (id) => cat.find((f) => f.id === String(id || '').trim())?.url || null;
   // Tiempos de espera que el negocio no dio ("recoge en menos de 15 minutos") se quitan (16-dic-2026, Mare Que Burger).
-  const fuenteDatos = JSON.stringify({ brief, menu: mat.menu_texto || [] });
+  // Sin los textos que ya generamos antes (brief.marca.propuestas): si no, una frase inventada en una ronda pasada
+  // contaba como dato del negocio en la siguiente (23-dic-2026, Osteria Piccoli: "Pasta hecha a mano").
+  const fuenteDatos = JSON.stringify({ brief: { ...brief, marca: { ...(brief.marca || {}), propuestas: undefined } }, menu: mat.menu_texto || [] });
   const veg = esVegano(brief);
   const sinProm = (x, modo) => { const t = sinPromesasInventadas(limpio(x), fuenteDatos, { modo }); return veg ? (modo === 'frase' ? (hablaDeCarne(t) ? '' : t) : sinCarne(t)) : t; };
   d.variantes = (d.variantes || []).map((v) => ({ titular: sinProm(v.titular, 'frase'), subtitulo: sinProm(v.subtitulo), cta: sinProm(v.cta, 'frase'), foto_url: urlDe(v.foto) })).filter((v, i, a) => v.titular || a.every((x) => !x.titular));

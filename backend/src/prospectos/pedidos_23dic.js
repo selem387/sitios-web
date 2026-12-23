@@ -100,3 +100,23 @@ export async function dondeDice({ folio = 'bggac4', patron = /hech[oa]s?\s+a\s+m
   for (const x of a) rec({ descripcion: x.descripcion_ia, nota: x.nota }, `asset ${x.id}`);
   D(hallados.length ? hallados.join(' || ') : 'no aparece en el brief ni en las fotos');
 }
+
+/**
+ * Osteria Piccoli (23-dic-2026): la foto de la charola caprese está dos veces (de Google y de su Facebook, archivos
+ * distintos) y salía repetida en sus propuestas. Se deja fuera la copia y se rehacen sus propuestas a la vista, ya sin
+ * "Pasta hecha a mano" (venía solo de textos nuestros de antes, no de sus datos).
+ */
+export async function osteriaSinRepetidaUnaVez({ clave = 'osteria_sin_repetida_23dic', folio = 'bggac4', fuera = [886] } = {}) {
+  if (!pdb.activo()) return;
+  const n = await pdb.porFolio(folio);
+  if (!n?.entrevista_id) return;
+  const hecho = (await pdb.q(`SELECT 1 FROM prospeccion.config WHERE clave = $1`, [clave])).rows.length > 0;
+  if (!hecho) {
+    await edb.q(`UPDATE assets SET usar = false WHERE entrevista_id = $1 AND id = ANY($2::int[])`, [n.entrevista_id, fuera]);
+    await pdb.q(`INSERT INTO prospeccion.config (clave, valor) VALUES ($1, $2) ON CONFLICT (clave) DO UPDATE SET valor = EXCLUDED.valor`, [clave, JSON.stringify({ fuera })]);
+    L(`${folio} foto repetida fuera: ${fuera.join(',')}`);
+  }
+  const { visibles } = await import('./rutas.js');
+  const m = await import('./rehacer_aprobadas.js');
+  for (const o of visibles(n)) await m.rehacerMontejoAJUnaVez({ clave: `${clave}_${o.letra.toLowerCase()}`, folio, letra: o.letra, mantener: true });
+}
