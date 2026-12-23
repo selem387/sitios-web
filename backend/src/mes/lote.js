@@ -36,7 +36,7 @@ let dicho = '';
 export async function decir() {
   const e = await estado();
   if (!e) return null;
-  const t = `van ${e.listos} de ${e.de}, ${e.gastado.toFixed(2)} USD de ${TOPE}, ${e.promedio.toFixed(2)} por negocio${e.listos === e.de ? '; TERMINADA' : e.frenados.length ? `; FRENADA por el tope: ${e.frenados.join(', ')}` : ''}`;
+  const t = `van ${e.listos} de ${e.de}, ${e.gastado.toFixed(2)} USD de ${TOPE}, ${e.promedio.toFixed(2)} por negocio${e.listos === e.de ? '; TERMINADA' : e.frenados.length && e.frenados.length >= e.de - e.listos ? `; FRENADA por el tope, faltan: ${e.frenados.join(', ')}` : e.frenados.length ? `; sigue, pero a este paso no alcanzaría para: ${e.frenados.join(', ')}` : ''}`;
   if (t !== dicho) console.log(`[fila 29] ${dicho = t}`);
   return e;
 }
@@ -50,29 +50,35 @@ export async function repetirUnaVez({ folio = 'qhat2x', clave = 'fila_29_qhat2x'
 }
 
 /**
- * Korean Grill, días 24 y 30: nombraban algo que su foto no muestra, y la primera frase de reemplazo no se entendía ("¿Lo dices
- * *coreanas*?", 23-dic-2026). Vuelven a su frase original y se hacen otra vez, con el video de ahora puesto hasta que salga el nuevo.
+ * El primer repaso de pantallas cambió de más: en El Apapacho quitó "¿Comer o *leer*?" y "¿Ceviche con *nopal*?" por frases más flojas
+ * (23-dic-2026). Lo que todavía se está haciendo vuelve a su video de antes; lo que ya salió vuelve a su frase y se hace otra vez.
+ * Todo pasa después por la regla nueva, que solo mira platillos y productos. [la que quedó, la original]
  */
-export const CORRIGE = { '6354qd': { 24: ['También se *lleva*', 'Rapokki *con queso*'], 30: ['¿Lo dices *coreanas*?', '¿Botanas *coreanas*?'] } };
-/** Salieron antes de esta revisión: se repasan enteros (El Apapacho decía "Un café y ya" sobre un ceviche). */
-export const REPASA = ['6354qd', 'qhat2x', '43khae'];
-export async function corregirUnaVez({ que = CORRIGE, repasa = REPASA, clave = 'fila_29_fotos_3' } = {}) {
+export const CORRIGE = { qhat2x: [['Todo va bien *revuelto*', '¿Ceviche con *nopal*?'], ['El sabor empieza *abajo*', 'La base es *miltomate*'], ['Para seguir a *gusto*', 'Sí, hay *mosquitos*'], ['Para *elegir* con calma', 'Ella pidió *probar*'], ['Alexandra lo *contó*', 'Y arriba, una *librería*'],
+  ['No hay que *escoger*', '¿Comer o *leer*?'], ['Después toca *curiosear*', 'Arriba, *librería feminista*'], ['Lleva de *todo* dentro', 'Nopal *curado* dentro'], ['Todo en una *dirección*', 'Mole, libros y *murales*'], ['Conectada con el *restaurante*', 'Dos: una librería *arriba*'],
+  ['Con *pico de gallo*', 'Lleva *nopal* curado'], ['*Totopos* van al lado', 'Base de *miltomate* tatemado'], ['El nombre lo *dice*', 'Y luego está el *arte*'], ['Ese es el *fondo*', 'Salsa de *miltomate*'], ['Son sus *palabras*', '"Pero el mole *uff*"']],
+'6354qd': [['También se *lleva*', 'Rapokki *con queso*'], ['¿Lo dices *coreanas*?', '¿Botanas *coreanas*?']], '43khae': [] };
+export async function corregirUnaVez({ que = CORRIGE, clave = 'fila_29_fotos_4' } = {}) {
   await pdb.q(`CREATE TABLE IF NOT EXISTS prospeccion.config (clave text PRIMARY KEY, valor text NOT NULL, actualizado timestamptz NOT NULL DEFAULT now())`);
   if (!(await pdb.q('INSERT INTO prospeccion.config (clave, valor) VALUES ($1,now()::text) ON CONFLICT DO NOTHING RETURNING clave', [clave])).rows.length) return 0;
   let k = 0;
-  for (const folio of new Set([...Object.keys(que), ...repasa])) {
-    const dias = que[folio] || {};
+  for (const [folio, pares] of Object.entries(que)) {
     const f = (await pdb.q(`SELECT m.* FROM prospeccion.meses m JOIN prospeccion.negocios n ON n.id=m.negocio_id WHERE n.folio=$1 AND m.estado IN ('listo','videos') AND m.enviado_en IS NULL AND m.revisado_en IS NULL ORDER BY m.id LIMIT 1`, [folio])).rows[0];
-    for (const p of f?.publicaciones || []) {
-      if (repasa.includes(folio) && p.estado === 'lista') p.repasar = true;
-      const [mala, buena] = dias[p.dia] || [], e = p.escenas?.find((x) => x.pantalla === mala);
-      if (!e) continue;
-      const antes = p.estado === 'lista' && !p.anterior ? structuredClone(p) : p.anterior;
-      if (antes) delete antes.repasar;
-      e.pantalla = buena; delete p.pantallas; delete p.portada; delete p.repasar;
-      Object.assign(p, { ...(antes ? { anterior: antes } : {}), estado: 'pendiente', version: (p.version || 0) + 1, intentos: 0, sin: [], motivo: null, aviso: null }); k++;
+    if (!f) continue;
+    for (const p of f.publicaciones) {
+      // Las que mandó rehacer el equipo no se tocan.
+      if (p.rehecha || !p.escenas) continue;
+      if (p.anterior && p.estado === 'pendiente') { const { version } = p, a = p.anterior; for (const x of Object.keys(p)) delete p[x]; Object.assign(p, a, { version, estado: 'lista' }); }
+      const van = p.escenas.map((e) => [e, pares.find(([mala]) => mala === e.pantalla)?.[1]]).filter(([, buena]) => buena);
+      if (van.length) {
+        const antes = p.estado === 'lista' ? structuredClone(p) : null;
+        if (antes) delete antes.repasar;
+        for (const [e, buena] of van) e.pantalla = buena;
+        for (const x of ['pantallas', 'portada', 'repasar']) delete p[x];
+        Object.assign(p, { ...(antes ? { anterior: antes } : {}), estado: 'pendiente', version: (p.version || 0) + 1, intentos: 0, sin: [], motivo: null, aviso: null }); k++;
+      } else if (p.estado === 'lista') p.repasar = true;
     }
-    if (f) await pdb.q(`UPDATE prospeccion.meses SET publicaciones=$2, estado='videos', intentos=0 WHERE id=$1`, [f.id, JSON.stringify(f.publicaciones)]);
+    await pdb.q(`UPDATE prospeccion.meses SET publicaciones=$2, estado='videos', intentos=0 WHERE id=$1`, [f.id, JSON.stringify(f.publicaciones)]);
   }
   console.log(`[fila 29] ${k} videos se hacen otra vez`);
   return k;

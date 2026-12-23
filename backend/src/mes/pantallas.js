@@ -6,17 +6,17 @@ import { inventos, listaDe, redactando, revisar, sinGuion } from './guion.js';
 
 const SISTEMA = `Revisas los videos de un negocio antes de hacerlos. Cada escena tiene una foto (te la describo) y unas palabras en pantalla encima de ella.
 Regresa un renglón por CADA escena, en orden y sin saltarte ninguna:
-- nombra: el platillo, bebida, ingrediente, producto u objeto concreto que nombran sus palabras en pantalla ("Rapokki con queso" nombra "rapokki"; "Panes y refrescos" nombra "panes, refrescos"; "¿Botanas coreanas?" nombra "botanas"). Vacío si no nombra ninguno: preguntas, invitaciones, bromas, opiniones, horarios, direcciones, números y palabras generales ("postre", "comida", "menú", "antojo", "plato", "tazón").
+- nombra: el platillo, bebida o producto que se vende y que nombran sus palabras en pantalla ("Rapokki con queso" nombra "rapokki"; "Panes y refrescos" nombra "panes, refrescos"; "¿Botanas coreanas?" nombra "botanas"). Vacío en todo lo demás: ingredientes ("nopal", "miltomate"), lugares ("librería", "patio"), acciones ("¿Comer o leer?", "Ella pidió probar"), animales, personas, horarios, números, bromas y palabras generales ("postre", "comida", "menú", "antojo", "plato", "tazón").
 - foto: el número de otra foto cuya descripción diga eso mismo, si la descripción de SU foto no lo dice y esa otra no la usa otra escena de la publicación. Si ninguna lo dice, vacío. Una foto parecida no sirve.`;
 const ESQ = { type: 'object', required: ['escenas'], properties: { escenas: { type: 'array', items: { type: 'object', required: ['publicacion', 'escena', 'nombra'], properties: {
   publicacion: { type: 'number' }, escena: { type: 'number' }, nombra: { type: 'string' }, foto: { type: 'string' } } } } } };
 // Las frases las escribe el mismo modelo que escribe las publicaciones: el que revisa copiaba los ejemplos ("¿Lo dices *coreanas*?", 23-dic-2026).
 const FRASES = `Corriges las palabras que salen en pantalla en los videos de un negocio de México. En cada caso la frase parece nombrar algo que su foto no muestra.
-- va_bien: true si la foto SÍ muestra eso, aunque su descripción lo diga con otras palabras ("fideos" y "japchae"; "patio" y "terraza con plantas"). Entonces deja frase vacía.
-- frase: si no lo muestra, escribe la que va en su lugar: de 2 a 5 palabras, máximo 36 letras, con la palabra clave entre *asteriscos*. Debe entenderse sola, sonar natural y acompañar lo que la voz dice en ese momento, sin nombrar el platillo o producto que no se ve ni otro que tampoco se vea, y sin afirmar nada nuevo del negocio. No repitas las frases de las otras escenas.`;
+- va_bien: true si la foto SÍ muestra eso, aunque su descripción lo diga con otras palabras ("fideos" y "japchae"); si es un ingrediente del platillo que se ve; o si es un lugar, una acción o una broma y nadie esperaría verlo en la foto. Ante la duda, true: la frase original suele ser mejor. Entonces deja frase vacía. Es false solo cuando el dueño diría "ese no es ese platillo".
+- frase: si no lo muestra, escribe la que va en su lugar: de 2 a 5 palabras, máximo 36 letras, con la palabra clave entre *asteriscos*. Debe entenderse sola, sonar natural y acompañar lo que la voz dice en ese momento, sin nombrar el platillo o producto que no se ve ni otro que tampoco se vea, y sin afirmar nada nuevo del negocio. Si la original cuenta ("Dos: …"), la nueva también. No repitas las frases de las otras escenas.`;
 const ESQ_FRASES = { type: 'object', required: ['casos'], properties: { casos: { type: 'array', items: { type: 'object', required: ['caso', 'va_bien', 'frase'], properties: { caso: { type: 'number' }, va_bien: { type: 'boolean' }, frase: { type: 'string' } } } } } };
 /** Con otra versión, lo que todavía no tiene su video se revisa de nuevo. */
-export const PANTALLAS_V = 3;
+export const PANTALLAS_V = 4;
 const plano = (t) => String(t || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/[^a-z0-9ñ]+/g, ' ').trim();
 const raices = (t) => plano(t).split(' ').filter((w) => w.length > 3).map((w) => w.replace(/e?s$/, ''));
 // La IA dio por buena la foto de un bibimbap para "rapokki con queso" (23-dic-2026): se comprueba con las palabras. De cada cosa cuenta
