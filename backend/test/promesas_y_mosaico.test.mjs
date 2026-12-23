@@ -43,3 +43,13 @@ test('cantina: las bolsas de entrega no salen en "Recién salido de la cocina"',
   assert.doesNotMatch(seccion('ca-pinta'), /Bolsas de entrega/);
   assert.match(seccion('ca-somos'), /x\/3\.jpg/, 'la foto se usa en Quiénes somos');
 });
+
+test('sin oficio inventado: "hecha a mano" o "ingredientes locales" solo si lo dicen sus datos (23-dic-2026, Osteria Piccoli)', async () => {
+  const { sinPromesasInventadas, oficioInventado } = await import('../src/generador/kit/promesas.js');
+  const fuente = { negocio: { nombre: 'Osteria Piccoli' }, confianza: { testimonios: [{ texto: 'Todo muy rico.' }] } };
+  assert.equal(sinPromesasInventadas('Pasta hecha a mano, cada día', fuente, { modo: 'frase' }), '');
+  assert.equal(sinPromesasInventadas('Espaguetis con salsas frescas y ingredientes locales. Todo preparado en Osteria Piccoli.', fuente), 'Todo preparado en Osteria Piccoli.');
+  assert.deepEqual(oficioInventado('Pasta hecha a mano', { oferta: { texto: 'Nuestra pasta es hecha a mano' } }), []);
+  assert.deepEqual(oficioInventado('Hamburguesas artesanales', { menu: [{ items: [{ nombre: 'Hamburguesa artesanal con queso' }] }] }), []);
+  assert.equal(sinPromesasInventadas('Tu antojo italiano, servido ya', fuente, { modo: 'frase' }), 'Tu antojo italiano, servido ya');
+});

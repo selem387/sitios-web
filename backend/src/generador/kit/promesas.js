@@ -22,9 +22,24 @@ export function promesasInventadas(texto, fuente = '') {
   return fuera;
 }
 
+// 23-dic-2026 (Osteria Piccoli): la portada decía "Pasta hecha a mano, cada día" y "con ingredientes locales"; nada de
+// eso viene de sus datos. Cómo se hace la comida es un dato del negocio: si su ficha, menú o reseñas no lo dicen, no va.
+const OFICIO = /(?<![\p{L}])(hech[oa]s?\s+a\s+mano|artesanal(?:es)?|ingredientes\s+locales|reci[eé]n\s+hech[oa]s?)(?![\p{L}])/giu;
+/** Afirmaciones de cómo se hace la comida que no están en la fuente. */
+export function oficioInventado(texto, fuente = '') {
+  const raiz = (x) => ` ${(norm(x).match(/[a-z0-9]+/g) || []).map((w) => w.replace(/(es|s)$/, '').replace(/[oa]$/, '')).join(' ')} `;
+  const f = raiz(typeof fuente === 'string' ? fuente : JSON.stringify(fuente || {}));
+  return [...String(texto || '').matchAll(OFICIO)].map((m) => m[0]).filter((m) => !f.includes(raiz(m)));
+}
+
 /** Quita las oraciones con una promesa de tiempo que no está en la fuente. modo 'frase' quita solo la frase. */
 export function sinPromesasInventadas(texto, fuente = '', { modo = 'oracion' } = {}) {
-  const t = String(texto || '');
+  let t = String(texto || '');
+  // Un titular o botón con un oficio inventado no se puede recortar sin dejarlo cojo: se descarta.
+  if (oficioInventado(t, fuente).length) {
+    if (modo === 'frase') return '';
+    t = (t.match(/[^.!?]+[.!?]*/g) || [t]).filter((o) => !oficioInventado(o, fuente).length).join('').replace(/\s{2,}/g, ' ').trim();
+  }
   if (!promesasInventadas(t, fuente).length) return t;
   if (modo === 'frase') {
     return t.replace(PROMESA, (m, n) => (promesasInventadas(m, fuente).length ? '' : m)).replace(VAGA, (m) => (promesasInventadas(m, fuente).length ? '' : m)).replace(/\s{2,}/g, ' ').replace(/\s+([,.;:!?])/g, '$1').replace(/,\s*([.!?]|$)/g, '$1').trim();
