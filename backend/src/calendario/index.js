@@ -106,6 +106,8 @@ export async function guardar(datos, { q = db.q } = {}) {
 }
 
 const tokenOk = (t) => /^[A-Za-z0-9_-]{22}$/.test(t);
+/** El de esa referencia, o null. */
+export const porReferencia = async (ref) => (await db.q('SELECT * FROM calendarios WHERE referencia=$1', [ref])).rows[0] || null;
 export async function leer(token, { q = db.q } = {}) {
   if (!tokenOk(token)) return null;
   await migrar({ q });
@@ -219,7 +221,7 @@ export function registerCalendarioRoutes(app, wrap, { q = db.q, mira = quienMira
     const { equipo, operador } = t === 'ejemplo' ? {} : await quien(c, x);
     const adelanto = enAdelanto(cal);
     if (adelanto && !equipo) return c.html(paginaAviso(...AVISO_ADELANTO));
-    return c.html(paginaCalendario({ ...cal, publicaciones: conCambios(cal) }, PLANES, { equipo, adelanto, operador: operador && Boolean(x) && !adelanto, cliente: Boolean(x?.pagado), prueba: Boolean(x?.prueba) && !equipo }));
+    return c.html(paginaCalendario({ ...cal, publicaciones: conCambios(cal) }, PLANES, { equipo, adelanto, operador: operador && Boolean(x) && !adelanto, cliente: Boolean(x?.pagado), prueba: Boolean(x?.prueba) && !equipo, pasos: Boolean(x?.n?.recorrido?.pedido_en) }));
   }));
   app.post('/calendario/:token/evento', wrap(async (c) => {
     const ev = await cuerpo(c);

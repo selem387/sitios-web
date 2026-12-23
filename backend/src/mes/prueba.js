@@ -74,8 +74,10 @@ export async function empezar(cuenta, celular) {
 /** Su mes: al aprobar las propuestas no espera a los videos; toma lo que ya tenga el original (foto y texto donde falte el video) o la muestra. */
 export async function ponerMes(n) {
   await migrarVenta();
-  const m = (await pdb.q(`SELECT m.* FROM prospeccion.meses m JOIN prospeccion.negocios n ON n.id=m.negocio_id WHERE n.folio=$1 AND m.calendario IS NOT NULL ORDER BY m.mes DESC LIMIT 1`, [ORIGEN])).rows[0];
-  const cal = m ? await C.leer(m.calendario) : null, e = cal || await C.ejemplo(), abs = (u) => (u && u.startsWith('/') ? `${urlDe('').replace(/\/calendario\/$/, '')}${u}` : u);
+  const m = (await pdb.q(`SELECT m.* FROM prospeccion.meses m JOIN prospeccion.negocios n ON n.id=m.negocio_id WHERE n.folio=$1 ORDER BY m.mes DESC LIMIT 1`, [ORIGEN])).rows[0];
+  // El de Mare Que Burger aunque le falten videos: esos días van con su foto y su texto. Sin nada de ella todavía, uno de muestra.
+  const suyo = m ? (m.calendario ? await C.leer(m.calendario) : await C.porReferencia(`prospecto:${ORIGEN}:${m.mes}`)) : null;
+  const cal = suyo?.publicaciones?.filter((p) => p.imagen).length >= 20 ? suyo : null, e = cal || await C.ejemplo(), abs = (u) => (u && u.startsWith('/') ? `${urlDe('').replace(/\/calendario\/$/, '')}${u}` : u);
   const { mesSiguiente } = await import('./generar.js'), mes = cal ? cal.mes : mesSiguiente();
   const publicaciones = e.publicaciones.map((p) => ({ dia: p.dia, imagen: abs(p.imagen), video: abs(p.video), texto: p.texto, redes: p.redes }));
   const { token } = await C.guardar({ referencia: `prospecto:${n.folio}:${mes}`, negocio: n.nombre, mes, color: e.color, logo: e.logo, publicaciones });
@@ -89,7 +91,7 @@ export async function ponerMes(n) {
  * la prueba sí se creó, pero la página solo enseñaba una lista sin nada que tocar. "Una página, si hay que explicarla, porque está mal
  * hecha." Ahora cada paso se abre, tiene su botón, dice de quién es y al hacerlo la página pasa sola al que sigue. */
 const OPERADOR = 'Tú, como operador', NEGOCIO = 'Tú, como el negocio';
-const bonito = (cel) => String(cel || '').replace(/^(\d{3})(\d{3})(\d{4})$/, '$1 $2 $3');
+const bonito = (cel) => { const c = String(cel || ''); return /^(55|56|33|81)/.test(c) ? c.replace(/^(\d{2})(\d{4})(\d{4})$/, '$1 $2 $3') : c.replace(/^(\d{3})(\d{3})(\d{4})$/, '$1 $2 $3'); };
 
 /** x = { m: mes de mesDe(), decisiones: [...], enviada, telegram: [a quién, mensaje], wa: el mensaje en WhatsApp, liga: la del mensaje, sitio }. n null = sin empezar. */
 export function pasosPrueba(n, { m = null, decisiones = [], enviada = false, telegram = [], wa = '', liga = '', sitio = '' } = {}) {

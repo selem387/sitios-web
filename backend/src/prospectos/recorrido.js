@@ -30,16 +30,18 @@ export function pasoDe(n) {
 /* ---------------- Dominio ---------------- */
 const VIGENCIA = 12 * 3600e3;
 const formaDominio = /^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?(\.[a-z]{2,})+$/;
+// Primero las terminaciones que la gente reconoce.
+const ORDEN = ['com', 'com.mx', 'mx', 'online', 'store', 'shop', 'site'], rango = (d) => { const k = ORDEN.indexOf(d.slice(d.indexOf('.') + 1)); return k < 0 ? 99 : k; };
 /** Dominios libres e incluidos. Los de su nombre se guardan unas horas: buscarlos tarda varios segundos. → { opciones: [..], ocupados: [..] } */
 export async function opcionesDominio(n, { idea = '', buscar = null, ahora = Date.now() } = {}) {
   const suya = String(idea || '').trim().slice(0, 60), g = n.recorrido?.dominios;
-  if (!suya && g?.opciones?.length && ahora - Date.parse(g.en) < VIGENCIA) return { opciones: g.opciones, ocupados: [] };
+  if (!suya && g?.opciones?.length && ahora - Date.parse(g.en) < VIGENCIA) return { opciones: g.opciones, ocupados: [], aparte: [] };
   buscar ||= (await import('../entrevista/dominio.js')).buscarOpciones;
   const nombre = n.prueba ? n.nombre.replace(/^Prueba /, '') : n.nombre;
   const r = await buscar(suya || nombre, { negocio: { nombre } });
-  const opciones = (r.opciones || []).map((o) => o.dominio), vistos = { ...(n.recorrido?.vistos || {}), ...Object.fromEntries(opciones.map((d) => [d, ahora])) };
+  const opciones = (r.opciones || []).map((o) => o.dominio).sort((a, b) => rango(a) - rango(b)), vistos = { ...(n.recorrido?.vistos || {}), ...Object.fromEntries(opciones.map((d) => [d, ahora])) };
   await anotar(n, { ...(suya ? {} : { dominios: { en: new Date(ahora).toISOString(), opciones } }), vistos });
-  return { opciones, ocupados: r.pedidoNoLibre || [] };
+  return { opciones, ocupados: r.pedidoNoLibre || [], aparte: (r.aparte || []).map((o) => o.dominio) };
 }
 /** Guarda el dominio que eligió. Si no salió en su búsqueda de hace rato, se vuelve a revisar que esté libre y entre en lo incluido. */
 export async function elegirDominio(n, dominio, { cotizar = null, cabe = null, ahora = Date.now() } = {}) {
@@ -68,7 +70,7 @@ const CSS = `${CSS_PASOS}.rw{max-width:640px}h1{font-size:clamp(30px,7vw,44px)}.
 .eleg{background:#fff;border:1px solid #E5DACB;border-radius:16px;padding:14px 18px;margin-top:20px;font-size:21px;font-weight:700;overflow-wrap:anywhere}.fotos{display:grid;grid-template-columns:repeat(4,1fr);gap:8px;margin:22px 0}.fotos img{width:100%;aspect-ratio:4/5;object-fit:cover;border-radius:12px;display:block}.g1{font-size:19px;min-height:56px;padding:14px 28px}@media(max-width:520px){.fotos img:nth-child(4){display:none}.fotos{grid-template-columns:repeat(3,1fr)}.g1{width:100%}}`;
 
 /** Lo que entra en la lista de dominios. */
-export const listaDominios = (n, base, r, { idea = '' } = {}) => `${r.ocupados.length && idea ? `<p class="muted">${r.ocupados.map(esc).join(' y ')} ya ${r.ocupados.length === 1 ? 'está ocupado' : 'están ocupados'}.</p>` : ''}${r.opciones.length ? `<ul class="doms">${r.opciones.map((d) => `<li><form method="post" action="${base}/r/${n.folio}/dominio"><input type="hidden" name="dominio" value="${esc(d)}"><b>${esc(d)}</b><button class="btn wa" type="submit" aria-label="Elegir ${esc(d)}">Elegir este</button></form></li>`).join('')}</ul>` : '<p>No encontramos uno libre con ese nombre. Prueba con otro más corto o más específico.</p>'}`;
+export const listaDominios = (n, base, r, { idea = '' } = {}) => `${r.ocupados.length && idea ? `<p class="muted">${r.ocupados.map(esc).join(' y ')} ya ${r.ocupados.length === 1 ? 'está ocupado' : 'están ocupados'}.</p>` : ''}${r.aparte?.length && idea && /\./.test(idea) ? `<p class="muted">${r.aparte.map(esc).join(' y ')} no ${r.aparte.length === 1 ? 'entra' : 'entran'} en el regalo.${r.opciones.length ? ' Estos sí.' : ''}</p>` : ''}${r.opciones.length ? `<ul class="doms">${r.opciones.map((d) => `<li><form method="post" action="${base}/r/${n.folio}/dominio"><input type="hidden" name="dominio" value="${esc(d)}"><b>${esc(d)}</b><button class="btn wa" type="submit" aria-label="Elegir ${esc(d)}">Elegir este</button></form></li>`).join('')}</ul>` : '<p>No encontramos uno libre con ese nombre. Prueba con otro más corto o más específico.</p>'}`;
 
 export function paginaDominio(pagina, n, base, { numero = null, error = '', extra = '' } = {}) {
   return pagina(`${n.nombre} · elige tu dominio`, `<div class="w rw">${pasosHtml('dominio')}<h1>¡Felicidades! Ya elegiste tu página</h1>
