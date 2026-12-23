@@ -324,7 +324,7 @@ export async function escribir(m, { cuantas = 30, previas = [], pedir = pedirJSO
         const p = limpiar(x), mal = revisar(p, m, { previas: [...previas, ...buenas, ...pasan], ahora });
         if (mal.length) { rechazos.push(`${p.tema}: ${mal.join('; ')}`); log(`no pasa "${p.tema}": ${mal.join('; ')}`); } else pasan.push(p);
       }
-      if (formulas.length) anotarFormulas(pasan, l, formulas, [...previas, ...buenas]);
+      if (formulas.length && !solo) anotarFormulas(pasan, l, formulas, [...previas, ...buenas]);
       const c = await comprueba(pasan, m, { pedir, previas: [...previas, ...buenas], ahora });
       for (const t of c.rechazos) { rechazos.push(t); log(`no pasa ${t}`); }
       // El otro carril pudo haber guardado algo parecido mientras tanto.
