@@ -6,18 +6,18 @@
 import { PLANES } from '../calendario/index.js';
 import * as pdb from '../prospectos/db.js';
 import { cambiar, interruptores } from '../prospectos/automaticos.js';
-import { cuerpoPago, finRegalo } from './venta.js';
+import { cuerpoPago } from './venta.js';
 
 const NEGOCIO = { id: 0, folio: 'comprobacion', nombre: 'Comprobación del cobro', dominio_elegido: '' };
 const FALSO = { token: 'comprobacion' };
 const espera = (ms) => new Promise((r) => setTimeout(r, ms));
 
 /** Lo mismo que abre un cliente, con una referencia que ningún aviso reconoce como suya. */
-export async function cuerpos({ ahora = new Date(), mes = null } = {}) {
+export async function cuerpos({ ahora = new Date() } = {}) {
   const { crearPago } = await import('../prospectos/vendedora.js'), out = [];
   for (const p of PLANES) {
     let c;
-    if (p.clave === 'mes') await crearPago(NEGOCIO, 'diario', { crear: async (x) => { c = x; return { id: '', url: '' }; }, ahora, mesGratis: true, primer: finRegalo(mes, ahora) });
+    if (p.clave === 'mes') await crearPago(NEGOCIO, 'diario', { crear: async (x) => { c = x; return { id: '', url: '' }; }, ahora, mesGratis: false });
     else c = cuerpoPago(NEGOCIO, FALSO, p, { ahora });
     const metadata = { comprobacion: '1', plan: p.clave };
     c = { ...c, client_reference_id: `comprobacion_${p.clave}`, metadata };
@@ -29,16 +29,16 @@ export async function cuerpos({ ahora = new Date(), mes = null } = {}) {
 }
 
 /** → { ok, planes: [{ plan, ok, motivo }], firmas, motivo? } */
-export async function comprobarCobro({ stripe = null, firmas = null, ahora = new Date(), mes = null, esperaMs = 60000, paso = 2000 } = {}) {
+export async function comprobarCobro({ stripe = null, firmas = null, ahora = new Date(), esperaMs = 60000, paso = 2000 } = {}) {
   stripe ||= await import('../dominio/stripe.js');
   firmas ||= (await import('../prospectos/stripe_config.js')).firmas;
   const antes = { validas: firmas.validas, invalidas: firmas.invalidas }, planes = [];
-  for (const { plan, cuerpo } of await cuerpos({ ahora, mes })) {
+  for (const { plan, cuerpo } of await cuerpos({ ahora })) {
     let id = null, motivo = '';
     try {
       const s = await stripe.crearSesion(cuerpo, `comprobacion-${plan.clave}-${ahora.getTime()}`);
       id = s.id;
-      const g = await stripe.obtenerCheckout(id), debe = plan.clave === 'mes' ? 0 : plan.total * 100;
+      const g = await stripe.obtenerCheckout(id), debe = plan.total * 100;
       motivo = g.livemode !== true ? 'la llave no es la real' : g.currency !== 'mxn' ? `moneda ${g.currency}` : g.amount_total !== debe ? `cobraría hoy ${g.amount_total / 100} y debe ser ${debe / 100}`
         : plan.clave === 'mes' && g.mode !== 'subscription' ? 'no es suscripción' : !g.url ? 'no tiene liga de pago' : '';
     } catch (e) { motivo = String(e.message).slice(0, 200); }
@@ -94,7 +94,7 @@ export async function comprobarCalendario(cal, { stripe = null, ahora = new Date
       r.sesion = a?.sesion || null; r.url = a?.url || null;
       const g = r.sesion ? await stripe.obtenerCheckout(r.sesion) : {};
       r.hoy = g.amount_total == null ? null : g.amount_total / 100;
-      r.motivo = !/^https:\/\/checkout\.stripe\.com\//.test(r.url || '') ? `no abre Stripe${a?.aviso ? `: ${a.aviso[0]}` : ''}` : g.livemode !== true ? 'no es cobro real' : b?.sesion !== r.sesion ? 'tocar dos veces abre dos pagos' : r.hoy !== (p.clave === 'mes' ? 0 : p.total) ? `hoy cobraría ${r.hoy}` : '';
+      r.motivo = !/^https:\/\/checkout\.stripe\.com\//.test(r.url || '') ? `no abre Stripe${a?.aviso ? `: ${a.aviso[0]}` : ''}` : g.livemode !== true ? 'no es cobro real' : b?.sesion !== r.sesion ? 'tocar dos veces abre dos pagos' : r.hoy !== p.total ? `hoy cobraría ${r.hoy}` : '';
       r.ok = !r.motivo;
     } catch (e) { r.motivo = String(e.message).slice(0, 200); }
     out.push(r); log(`calendario ${cal.referencia} plan ${p.clave}: ${r.ok ? 'abre Stripe' : r.motivo} | hoy ${r.hoy} | ${r.url}`);

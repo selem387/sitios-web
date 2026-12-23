@@ -121,12 +121,15 @@ test('Venta de planes', { skip: !PG && 'sin PRUEBAS_PG_URL' }, async (t) => {
         const mal = await sitio(`/r/${f}/dominio`, { dominio: 'no es dominio' }); assert.equal(mal.status, 409); assert.match(await mal.text(), /no es válido/);
         assert.equal((await sitio(`/r/${f}/dominio`, { dominio: 'marequeburger.com' })).headers.get('location'), `${V.urlDe(tk)}/plan`);
         assert.equal((await fila(f)).dominio_elegido, 'marequeburger.com');
-        const y = await (await sitio(`/p/${f}`)).text(); assert.match(y, /Ya tienes tu página y tu dominio/); assert.match(y, /Las publicaciones del primer mes van de regalo/); assert.match(y, new RegExp(`calendario/${tk}/plan"`));
+        const y = await (await sitio(`/p/${f}`)).text(); assert.match(y, /Ya tienes tu página y tu dominio/); assert.match(y, /Tus publicaciones ya están hechas\. Elige tu plan y nosotros las publicamos/); assert.doesNotMatch(y, /regalo\.<\/p>/); assert.match(y, new RegExp(`calendario/${tk}/plan"`));
         assert.match(await (await sitio(`/p/${f}?elegir=1`)).text(), /Me gusta esta/);
       }
       if (i === 8) {
-        const p8 = await (await app.request(`/calendario/${tk}/plan`)).text(); assert.match(p8, /aria-current="step">Tu plan/); assert.match(p8, /<h1>Elige tu plan<\/h1><p>Las publicaciones del primer mes van de regalo\.<\/p>/); assert.match(p8, /marequeburger\.com/);
-        for (const s of ['$600', '$1,440', '$3,600', 'Hoy no pagas nada. Tu primer cobro es el']) assert.ok(p8.includes(s), s);
+        const p8 = await (await app.request(`/calendario/${tk}/plan`)).text(); assert.match(p8, /aria-current="step">Tu plan/); assert.match(p8, /<h1>Tu primer mes ya está hecho\. Solo falta publicarlo\.<\/h1><p>Hicimos tus 30 publicaciones sin costo\./); assert.match(p8, /marequeburger\.com/);
+        for (const s of ['<b>$600</b> hoy', '<b>$1,440</b> en un solo pago', '<b>$3,600</b> en un solo pago', 'Son 13 meses a $277 cada uno. Ahorras $4,200 contra pagar mes a mes.', 'Son 4 meses a $360 cada uno.', 'Por publicar tu primer mes', 'Después, $600 cada mes.']) assert.ok(p8.includes(s), s);
+        assert.deepEqual([...p8.matchAll(/data-plan="(\w+)"/g)].map((x) => x[1]), ['anio', 'trimestre', 'mes'], 'el que más conviene va primero');
+        assert.doesNotMatch(p8, /enero|Hoy no pagas nada|ustedes|sus? publicaci/i, 'sus fechas cuentan desde hoy, no son un mes del año; y siempre de tú');
+        assert.match(await (await app.request(`/calendario/${tk}/pago-prueba/mes`)).text(), /Mes a mes: hoy \$600.*Hoy paga \$600 y después \$600 cada mes/s);
         assert.match(await (await app.request(`/calendario/${tk}`)).text(), new RegExp(`href="/calendario/${tk}/plan">Elegir mi plan`));
         assert.match(await (await app.request(`/calendario/${tk}/pago-prueba/anio`)).text(), new RegExp(`href="/calendario/${tk}/plan">Regresar`));
       const e = await (await post(`/calendario/${tk}/evento`, { tipo: 'plan', plan: 'anio' })).json(); await app.request(e.pago); assert.match(paso(await pagina()), />8<\/span>/, 'elegir sin pagar no lo da por hecho'); await post(`/calendario/${tk}/pago-prueba/anio`); assert.match((await sitio(`/p/${f}`)).headers.get('location'), new RegExp(`calendario/${tk}/listo`)); }
@@ -179,7 +182,7 @@ test('Venta de planes', { skip: !PG && 'sin PRUEBAS_PG_URL' }, async (t) => {
     const x = (await items()).find((i) => i.f === folio);
     assert.equal(x.mes.puede, 'planes');
     const texto = decodeURIComponent((await post(`/negocios/${folio}/planes`)).headers.get('location').split('text=')[1]);
-    for (const s of ['$600', '$1,440', '$3,600', '5 pesos por publicación', '#planes']) assert.ok(texto.includes(s), s);
+    for (const s of ['$600 hoy y $600 cada mes', '$1,440 en un solo pago, con el primer mes de regalo. Son 4 meses a $360', '$3,600 en un solo pago, con el primer mes de regalo. Son 13 meses a $277', 'ahorran $4,200', 'Ustedes aprueban cada una', '#planes']) assert.ok(texto.includes(s), s);
   });
   await t.test('pago de prueba: elegir plan abre la página simulada; al pagar queda activo y con sus pasos', async () => {
     const r = await (await post(`/calendario/${token}/evento`, { tipo: 'plan', plan: 'trimestre' })).json();
@@ -219,6 +222,16 @@ test('Venta de planes', { skip: !PG && 'sin PRUEBAS_PG_URL' }, async (t) => {
     assert.equal((await post(`/calendario/${token}/decidir?eq=1`, { dia: 5, que: 'aprobar' })).status, 403);
     assert.equal((await post(`/calendario/${token}/decidir?eq=1`, { dia: 5, que: 'texto', texto: 'Corregido' })).status, 200);
     mira = { operador: false, equipo: false };
+  });
+  await t.test('mes a mes en la prueba: paga $600 el mismo día y no queda con mes gratis', async () => {
+    const otra = cuenta; cuenta = { email: 'mensual@x.mx', operador: 'si', ids: [], id: 'm' };
+    await forma('/negocios/prueba', { celular: '9997778811' }); await post('/negocios/prueba/aprobar'); await post('/negocios/prueba/pedir');
+    const f = P.folioDe(cuenta), tk = (await mes(f)).calendario, antes = Date.now();
+    assert.equal((await post(`/calendario/${tk}/pago-prueba/mes`)).status, 303);
+    const x = await fila(f); assert.equal(x.pago_estado, 'pagado'); assert.equal(x.plan_clave, 'mes'); assert.equal(x.mes_gratis_hasta, null); assert.equal(x.plan_hasta, null);
+    assert.equal(V.eventoPrueba(x, { token: tk }, V.planDe('mes')).data.object.amount_total, 60000); assert.ok(antes);
+    const l = await (await app.request(`/calendario/${tk}/listo`)).text(); assert.match(l, /tu primer mes está pagado\. Después son \$600 cada mes, en la misma fecha/); assert.doesNotMatch(l, /no se te cobró nada/);
+    cuenta = otra;
   });
   await t.test('empezar de cero lo deja como nuevo y no toca al original', async () => {
     assert.equal((await forma('/negocios/prueba', { celular: '9997778899' })).status, 303);
@@ -284,14 +297,17 @@ test('Venta de planes', { skip: !PG && 'sin PRUEBAS_PG_URL' }, async (t) => {
     assert.equal((await V.pasadaMensajes({ ...deps, prendido: si, ahora: new Date('2026-12-22T21:00:00Z') })).publicaciones.length, 0, 'el mismo día no');
     assert.equal((await V.pasadaMensajes({ ...deps, prendido: si, ahora: new Date('2026-12-23T14:30:00Z') })).publicaciones.length, 0, '8:30 a. m. todavía no');
     assert.deepEqual((await V.pasadaMensajes({ ...deps, prendido: si, aprobada: () => false, ahora: new Date('2026-12-23T15:05:00Z') })).publicaciones, [], 'sin plantilla aprobada no sale');
-    assert.deepEqual((await V.pasadaMensajes({ ...deps, prendido: si, ahora: new Date('2026-12-23T15:05:00Z') })).publicaciones, ['real11']);
+    // Las plantillas que ya tiene Meta prometen el primer mes de regalo en los tres planes: aunque estén aprobadas, no salen.
+    assert.deepEqual((await V.pasadaMensajes({ ...deps, prendido: si, ahora: new Date('2026-12-23T15:05:00Z') })).publicaciones, []); assert.equal(mandados.length, 0);
+    delete V.PLANTILLA_PUBLICACIONES.vieja;
+    assert.deepEqual((await V.pasadaMensajes({ ...deps, prendido: si, ahora: new Date('2026-12-23T15:05:00Z') })).publicaciones, ['real11']); V.PLANTILLA_PUBLICACIONES.vieja = true;
     assert.equal((await V.pasadaMensajes({ ...deps, prendido: si, ahora: new Date('2026-12-23T15:15:00Z') })).publicaciones.length, 0);
     assert.deepEqual(mandados, [['publicaciones_del_mes', '529994445566', ['Café Real', 'enero', `${V.urlDe(cal.token)}`]]]);
     await q(`UPDATE prospeccion.meses SET abierto_en='2026-12-23T16:00:00Z', visto_en='2026-12-23T16:10:00Z' WHERE negocio_id=$1`, [n.id]);
     assert.equal((await V.pasadaMensajes({ ...deps, prendido: si, ahora: new Date('2026-12-23T16:20:00Z') })).planes.length, 0, 'sigue viendo');
     await q(`UPDATE prospeccion.negocios SET ultimo_entrante='2026-12-23T16:05:00Z' WHERE id=$1`, [n.id]);
     assert.deepEqual((await V.pasadaMensajes({ ...deps, prendido: si, ahora: new Date('2026-12-23T16:26:00Z') })).planes, ['real11']);
-    assert.equal(mandados.at(-1)[0], 'libre'); assert.match(mandados.at(-1)[2], /tres planes/);
+    assert.equal(mandados.at(-1)[0], 'libre'); assert.match(mandados.at(-1)[2], /tres planes/); assert.doesNotMatch(mandados.at(-1)[2], /van de regalo/);
   });
   await t.test('"Generar propuestas" en un negocio real: con el aviso apagado se manda como hoy; encendido, deja el mensaje para las 9', async () => {
     const Rec = await import('../src/prospectos/recorrido.js'), f = 'gen111';
@@ -362,13 +378,25 @@ test('Venta de planes', { skip: !PG && 'sin PRUEBAS_PG_URL' }, async (t) => {
       assert.equal((await fila('real11')).wa_humano, true, 'un mensaje a mano sí la apaga');
     } else assert.fail('el eco de prueba ya no tiene la forma que lee leerSaliente');
   });
+  await t.test('al cambiar la oferta, solo quien ya había elegido mes a mes conserva su mes gratis, y se marca una sola vez', async () => {
+    const quienes = async () => (await q('SELECT folio FROM prospeccion.negocios WHERE mes_gratis_prometido ORDER BY folio')).rows.map((r) => r.folio), antes = (await mes('real11')).plan;
+    await q('ALTER TABLE prospeccion.negocios DROP COLUMN mes_gratis_prometido'); await q(`UPDATE prospeccion.meses SET plan='mes' WHERE negocio_id=$1`, [n.id]);
+    await (await import('../src/mes/venta.js?arranque=1')).migrarVenta(); assert.deepEqual(await quienes(), ['real11']);
+    await q(`UPDATE prospeccion.negocios SET pago_estado='liga_enviada', plan_clave='mes' WHERE folio='gen111'`);
+    await (await import('../src/mes/venta.js?arranque=2')).migrarVenta(); assert.deepEqual(await quienes(), ['real11'], 'el que elige después del cambio no entra');
+    await q('UPDATE prospeccion.meses SET plan=$2 WHERE negocio_id=$1', [n.id, antes]); await q('UPDATE prospeccion.negocios SET mes_gratis_prometido=false'); await q(`UPDATE prospeccion.negocios SET pago_estado=NULL, plan_clave=NULL WHERE folio='gen111'`);
+  });
   await t.test('cobro encendido: cada plan abre un pago con su monto y las ligas del calendario', async () => {
     const pedidos = [], crear = async (cuerpo, llave) => { pedidos.push([cuerpo, llave]); return { id: `cs_${pedidos.length}`, url: 'https://checkout.stripe.com/x' }; };
     await A.cambiar('cobro_planes', true);
     const c = await C.leer(cal.token);
     for (const p of ['mes', 'trimestre', 'anio']) assert.equal((await V.pagar(c, p, { crear })).url, 'https://checkout.stripe.com/x');
     const [m, tri, anio] = pedidos.map((x) => x[0]);
-    assert.equal(m.mode, 'subscription'); assert.equal(m.line_items[0].price_data.unit_amount, 60000); { const d = m.subscription_data.trial_period_days; const falta = (Date.UTC(2027, 1, 1) - Date.now()) / 864e5; assert.ok(d >= 30 && (falta < 30 || Math.abs(d - falta) < 2), `primer cobro al terminar enero: ${d}`); }
+    assert.equal(m.mode, 'subscription'); assert.equal(m.line_items[0].price_data.unit_amount, 60000); assert.equal(m.subscription_data.trial_period_days, undefined, 'se cobra hoy'); assert.equal(m.metadata.mes_gratis, '0'); assert.deepEqual(m.line_items[0].price_data.recurring, { interval: 'month' }); assert.match(m.line_items[0].price_data.product_data.description, /^Se cobra hoy y luego cada mes en la misma fecha/);
+    { // A quien ya había elegido mes a mes con el mes gratis se le respeta: la página se lo dice y Stripe no le cobra hoy.
+      await q('UPDATE prospeccion.negocios SET mes_gratis_prometido=true WHERE id=$1', [n.id]); const g = []; await V.pagar(c, 'mes', { crear: async (x) => { g.push(x); return { id: 'cs_g', url: 'x' }; }, anotar: false });
+      assert.ok(g[0].subscription_data.trial_period_days >= 30); assert.equal(g[0].metadata.mes_gratis, '1'); await q('UPDATE prospeccion.negocios SET mes_gratis_prometido=false WHERE id=$1', [n.id]);
+    }
     assert.equal(tri.mode, 'payment'); assert.equal(tri.line_items[0].price_data.unit_amount, 144000); assert.equal(anio.line_items[0].price_data.unit_amount, 360000);
     for (const x of [m, tri, anio]) { assert.equal(x.client_reference_id, `pro_${n.id}`); assert.equal(x.success_url, `${V.urlDe(cal.token)}/listo`); }
     const antes = pedidos.length; await V.pagar(c, 'anio', { crear, ahora: new Date() }); assert.equal(pedidos[antes][1], pedidos[2][1], 'tocar dos veces es el mismo pago');
@@ -377,9 +405,9 @@ test('Venta de planes', { skip: !PG && 'sin PRUEBAS_PG_URL' }, async (t) => {
     // La comprobación en un calendario real usa ese mismo camino, sin dejar rastro en el negocio, y cierra lo que abre.
     const antesN = JSON.stringify(await fila('real11')), sesiones = new Map(), cerradas = [], porLlave = new Map(), E = await import('../src/mes/encender_cobro.js');
     const stripe = { crearSesion: async (x, k) => { if (porLlave.has(k)) { assert.deepEqual(porLlave.get(k)[0], x, 'misma llave, mismo contenido'); return porLlave.get(k)[1]; } const s1 = { id: `cs_r${sesiones.size}`, url: 'https://checkout.stripe.com/c/x' }; sesiones.set(s1.id, x); porLlave.set(k, [x, s1]); return s1; },
-      obtenerCheckout: async (i) => { const x = sesiones.get(i); return { livemode: true, amount_total: x.mode === 'subscription' ? 0 : x.line_items[0].price_data.unit_amount }; }, vencerSesion: async (i) => cerradas.push(i) };
+      obtenerCheckout: async (i) => { const x = sesiones.get(i); return { livemode: true, amount_total: x.subscription_data?.trial_period_days ? 0 : x.line_items[0].price_data.unit_amount }; }, vencerSesion: async (i) => cerradas.push(i) };
     const res = await E.comprobarCalendario(c, { stripe, ahora: new Date('2026-12-23T18:20:00Z'), log: () => {} });
-    assert.deepEqual(res.map((x) => [x.plan, x.ok, x.hoy]), [['mes', true, 0], ['trimestre', true, 1440], ['anio', true, 3600]]); assert.equal(cerradas.length, 3); assert.equal(sesiones.size, 3, 'el segundo toque no abre otro pago');
+    assert.deepEqual(res.map((x) => [x.plan, x.ok, x.hoy]), [['mes', true, 600], ['trimestre', true, 1440], ['anio', true, 3600]]); assert.equal(cerradas.length, 3); assert.equal(sesiones.size, 3, 'el segundo toque no abre otro pago');
     for (const x of sesiones.values()) assert.ok(!JSON.stringify(x).includes(`pro_${n.id}`) && !JSON.stringify(x).includes('negocio_id'));
     assert.equal(JSON.stringify(await fila('real11')), antesN, 'el negocio queda igual');
     await A.cambiar('cobro_planes', false);

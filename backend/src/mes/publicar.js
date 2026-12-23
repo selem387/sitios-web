@@ -99,7 +99,7 @@ export async function encargarSiguientes({ ahora = new Date(), encargar = null, 
   return [...flotantes, ...ns.map((n) => n.folio)];
 }
 /** Los que cuentan desde el día que aceptaron: diez días antes de que se acaben sus 30 se encargan las 30 que siguen.
- * Empiezan el día 31, o el día de su primer cobro si contrató después de elegir su página: así el segundo mes empieza cuando se paga y
+ * Empiezan el día 31, o 30 días después de su primer pago si contrató después de elegir su página: así el segundo mes empieza cuando se paga y
  * los días que se le habían pasado salen antes, en el hueco. */
 async function siguientesFlotantes({ ahora, encargar }) {
   const hoy = fechaLocal(ahora), out = [];

@@ -11,6 +11,7 @@
 // - Calendario de un prospecto (referencia prospecto:<folio>:<mes>): pago, siguientes pasos y aprobación en mes/venta.js y
 //   mes/publicar.js. `decisiones` guarda lo que se decidió de cada día; el generador nunca la toca.
 // Planes (22-dic-2026): $10 por publicación por red, 30 al mes en 2 redes = $600; 3 meses con 20% menos; 1 año con 50%.
+// 23-dic-2026: 3 meses y 1 año traen además el primer mes de regalo (4 y 13 meses); mes a mes se paga desde el primer día.
 import crypto from 'node:crypto';
 import fs from 'node:fs/promises';
 import path from 'node:path';
@@ -30,7 +31,10 @@ function plan(clave, nombre, meses, descuento) {
   const mes = FRECUENCIAS.diario.mensual;
   const normal = mes * meses;
   const total = Math.round(normal * (1 - descuento));
-  return { clave, nombre, meses, descuento, total, al_mes: Math.round(total / meses), ahorro: normal - total, por_publicacion: Math.round(PRECIO_PUBLICACION * (1 - descuento)) };
+  // con_regalo: lo que recibe de verdad contando el mes de regalo, y lo que ahorra contra pagar esos mismos meses uno por uno.
+  const n = meses + (meses > 1 ? 1 : 0);
+  return { clave, nombre, meses, descuento, total, al_mes: Math.round(total / meses), ahorro: normal - total, por_publicacion: Math.round(PRECIO_PUBLICACION * (1 - descuento)),
+    con_regalo: { meses: n, al_mes: Math.round(total / n), ahorro: mes * n - total } };
 }
 export const PLANES = [plan('mes', 'Mes a mes', 1, 0), plan('trimestre', '3 meses', 3, 0.2), plan('anio', '1 año', 12, 0.5)];
 
@@ -221,7 +225,7 @@ export function registerCalendarioRoutes(app, wrap, { q = db.q, mira = quienMira
   app.get('/calendario/muestra/:nombre', servirMuestra);
   // La muestra enseña también los pasos de la liga única y la revisión de la operadora, para verlos y practicar sin tocar a nadie.
   const muestraDe30 = async (inicio) => { const e = await ejemplo(); return { ...e, flotante: true, inicio, publicaciones: conCambios({ ...e, publicaciones: e.publicaciones.filter((p) => p.dia <= 30) }) }; };
-  app.get('/calendario/ejemplo/plan', async (c) => { cabeceras(c); return c.html(paginaPlan(await muestraDe30(null), PLANES, { dominio: 'cafeluna.com', primer: (await V()).fechaLarga(new Date(Date.now() + 30 * 864e5)), enlaces: [['/calendario/ejemplo?ver=elegida', 'Ver mis publicaciones']] })); });
+  app.get('/calendario/ejemplo/plan', async (c) => { cabeceras(c); return c.html(paginaPlan(await muestraDe30(null), PLANES, { dominio: 'cafeluna.com', enlaces: [['/calendario/ejemplo?ver=elegida', 'Ver mis publicaciones']] })); });
   app.get('/calendario/:token', wrap(async (c) => {
     const t = c.req.param('token'), ver = t === 'ejemplo' ? c.req.query('ver') : null;
     if (ver === 'elegida') { cabeceras(c); return c.html(paginaCalendario(await muestraDe30(fechaLocal(new Date())), PLANES, { rec: { paso: 'publicaciones', sigue: { url: '/calendario/ejemplo/plan', boton: 'Elegir mi dominio' } } })); }

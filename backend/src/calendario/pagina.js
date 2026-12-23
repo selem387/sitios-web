@@ -16,15 +16,24 @@ export function colorLegible(hex) {
   return `#${c.map((x) => x.toString(16).padStart(2, '0')).join('')}`;
 }
 
-/** primer: fecha del primer cobro del plan mensual, si se sabe. */
-function tarjetas(planes, { primer = '' } = {}) {
-  return `<div class="planes">${planes.map((p) => `<article class="plan${p.clave === 'anio' ? ' mejor' : ''}">
-<h3>${esc(p.nombre)}${p.clave === 'anio' ? '<span class="sello">La más conveniente</span>' : ''}</h3>
-<p class="precio"><b>${peso(p.al_mes)}</b> al mes</p>
-<p class="cobro">${p.meses === 1 ? (primer ? `Hoy no pagas nada. Tu primer cobro es el ${esc(primer)}` : 'Pagas cada mes') : `Un solo pago de ${peso(p.total)}. Ahorras ${peso(p.ahorro)}`}</p>
-<p class="cada">${peso(p.por_publicacion)} por publicación</p>
-<button type="button" class="elegir" data-plan="${p.clave}">Elegir ${esc(p.nombre.toLowerCase())}</button></article>`).join('')}</div>
-<ul class="incluye"><li>Una publicación diaria en Facebook e Instagram</li><li>Videos, imágenes y textos hechos para tu negocio</li><li>Tú apruebas cada una antes de que salga</li><li>Las publicaciones del primer mes van de regalo; el plan empieza después</li></ul>
+/** El primer mes de un calendario, para decir "Tu enero ya está hecho". Si sus fechas cuentan desde que eligió su página, no es un mes del año. */
+const primerMes = (cal) => (cal.flotante ? 'primer mes' : MESES[Number(cal.mes.slice(5, 7)) - 1]);
+// Texto de cierre (23-dic-2026, Sebastián por voz: "te generamos las publicaciones gratuitamente, pero no que las publicamos").
+const gancho = (cal) => ({ titulo: `Tu ${primerMes(cal)} ya está hecho. Solo falta publicarlo.`,
+  bajada: `Hicimos tus ${cal.publicaciones.length} publicaciones sin costo. Elige tu plan y nosotros las publicamos en tu Facebook e Instagram. Tú apruebas cada una antes de que salga.` });
+
+/** Los planes, el que más conviene primero. gratisHasta: solo quien eligió mes a mes cuando empezaba gratis (oferta.js), la fecha de su primer cobro. */
+function tarjetas(cal, planes, { gratisHasta = '' } = {}) {
+  const mes = primerMes(cal);
+  const dice = (p) => (p.meses > 1 ? ['en un solo pago', `Con tu ${mes} de regalo`, `Son ${p.con_regalo.meses} meses a ${peso(p.con_regalo.al_mes)} cada uno. ${p.clave === 'anio' ? `Ahorras ${peso(p.con_regalo.ahorro)} contra pagar mes a mes.` : ''}`]
+    : gratisHasta ? ['al mes', 'Hoy no pagas nada', `Tu primer cobro es el ${gratisHasta}.`] : ['hoy', `Por publicar tu ${mes}`, `Después, ${peso(p.total)} cada mes.`]);
+  return `<div class="planes">${[...planes].sort((a, b) => b.meses - a.meses).map((p) => { const [cuando, que, cuenta] = dice(p); return `<article class="plan${p.clave === 'anio' ? ' mejor' : ''}">
+<h3>${esc(p.nombre)}${p.clave === 'anio' ? '<span class="sello">El que más conviene</span>' : ''}</h3>
+<p class="precio"><b>${peso(p.total)}</b> ${cuando}</p>
+<p class="cada">${esc(que)}</p>
+<p class="cobro">${esc(cuenta.trim())}</p>
+<button type="button" class="elegir" data-plan="${p.clave}" aria-label="Publicar mi ${mes}, plan ${esc(p.nombre.toLowerCase())}">Publicar mi ${mes}</button></article>`; }).join('')}</div>
+<ul class="incluye"><li>Una publicación diaria en Facebook e Instagram</li><li>Videos, imágenes y textos hechos para tu negocio</li><li>1 año y 3 meses no se renuevan solos</li><li>Mes a mes, cancelas cuando quieras</li></ul>
 <p class="aviso" role="status" hidden></p>`;
 }
 
@@ -41,7 +50,7 @@ const CSS_PLANES = `.planes{display:grid;gap:14px}.plan{background:#fff;border:1
 .incluye{margin:20px 0 0;padding:0;list-style:none;display:grid;gap:8px}.incluye li{padding-left:28px;position:relative}
 .incluye li::before{content:"";position:absolute;left:4px;top:6px;width:7px;height:12px;border:solid var(--c);border-width:0 3px 3px 0;transform:rotate(45deg)}
 .aviso{margin:18px 0 0;padding:14px 16px;border-radius:10px;background:#fff3c9;color:#2b2100;font-weight:600}
-@media(min-width:760px){.planes{grid-template-columns:repeat(3,1fr)}.elegir{margin-top:auto!important}.cada{margin-bottom:18px}.incluye{grid-template-columns:1fr 1fr}}`;
+@media(min-width:760px){.planes{grid-template-columns:repeat(3,1fr)}.elegir{margin-top:auto!important}.cobro{margin-bottom:18px}.incluye{grid-template-columns:1fr 1fr}}`;
 const FUENTES = '<link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin><link href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,600;12..96,800&family=Figtree:wght@400;600;700&display=swap" rel="stylesheet">';
 
 const MARCA = (p) => `<i class="marca ${p.publicada ? 'aprobada' : esc(p.decision)}">${p.publicada ? 'Publicada' : { aprobada: 'Aprobada', no: 'No sale', cambio: 'Cambio' }[p.decision] || ''}</i>`;
@@ -135,12 +144,12 @@ ${prueba ? '<div class="equipo deprueba"><div class="marco"><b>Prueba.</b> Así 
 <h1>${revisa ? `Revisa sus ${pubs.length} publicaciones` : cliente ? `Aprueba tus publicaciones${mes ? ` de ${mes}` : ''}` : rec?.paso === 'publicaciones' && !revisa ? '¡Felicidades! Ya elegiste tu página' : mes ? `Tu ${mes} ya está listo` : 'Tu mes de publicaciones ya está listo'}</h1><p>${cliente ? 'Toca un día, mírala y apruébala. Solo sale en tus redes lo que tú apruebas.' : `${rec?.paso === 'publicaciones' && !revisa ? `Estas son las ${pubs.length} publicaciones que preparamos para ti` : `${pubs.length} publicaciones`}${cuenta ? `, ${cuenta}` : ''}. Toca un día para verla.`}</p></div></header>
 <main class="marco">${aviso ? `<p class="aviso conecta">${esc(aviso)}</p>` : ''}${sinFecha ? '<p class="nota">Las fechas se acomodan desde el día en que el negocio elija su página.</p><div class="semana"></div>' : `<div class="semana" aria-hidden="true">${DIAS.map((d) => `<span>${d[0].toUpperCase()}<span>${d.slice(1)}</span></span>`).join('')}</div>`}
 <div class="mes">${celdas}</div>${videos ? '<p class="nota">Las que tienen un triángulo son videos.</p>' : ''}
-${cliente || revisa || rec ? '<p class="aviso" id="avisoc" role="status" hidden></p>' : `<section id="planes"><h2>Sigue publicando todos los días</h2>${tarjetas(planes)}</section>`}</main>
+${cliente || revisa || rec ? '<p class="aviso" id="avisoc" role="status" hidden></p>' : `<section id="planes"><h2>${esc(gancho(cal).titulo)}</h2><p>${esc(gancho(cal).bajada)}</p>${tarjetas(cal, planes)}</section>`}</main>
 ${(cliente || (rec && !revisa)) && equipo ? '' : `<div class="barra">${cliente ? '<button type="button" class="cta" id="todas"></button>' : revisa ? '<button type="button" class="cta" id="revisadas"></button>' : rec ? `<a class="cta" href="${esc(rec.sigue.url)}">${esc(rec.sigue.boton)}</a>` : '<button type="button" class="cta" id="quiero">Quiero estas publicaciones</button>'}</div>`}
 <dialog id="ver" aria-labelledby="fecha"><div class="tope dias"><button type="button" class="redondo ant" aria-label="Día anterior"><svg viewBox="0 0 24 24"><path d="M15 4l-8 8 8 8"/></svg></button><strong id="fecha" aria-live="polite"></strong><button type="button" class="redondo sig" aria-label="Día siguiente"><svg viewBox="0 0 24 24"><path d="M9 4l8 8-8 8"/></svg></button><button type="button" class="redondo" data-cerrar aria-label="Cerrar"><svg viewBox="0 0 24 24"><path d="M5 5l14 14M19 5L5 19"/></svg></button></div>
 <div class="cuerpo"><div class="medio"><div id="pieza" style="display:contents"></div></div>
 <div class="texto"><p class="en"></p><p id="copy"></p>${adelanto ? '<div id="guion" class="guion" hidden></div>' : ''}${datos.cliente || operador ? '<div class="decide"></div>' : ''}</div></div></dialog>
-${rec || revisa ? '' : `<dialog id="oferta" aria-labelledby="ofertat"><div class="tope"><h2 id="ofertat">Elige tu plan</h2><button type="button" class="redondo" data-cerrar aria-label="Cerrar"><svg viewBox="0 0 24 24"><path d="M5 5l14 14M19 5L5 19"/></svg></button></div>${tarjetas(planes)}</dialog>`}
+${rec || revisa ? '' : `<dialog id="oferta" aria-labelledby="ofertat"><div class="tope"><h2 id="ofertat">${esc(gancho(cal).titulo)}</h2><button type="button" class="redondo" data-cerrar aria-label="Cerrar"><svg viewBox="0 0 24 24"><path d="M5 5l14 14M19 5L5 19"/></svg></button></div><p>${esc(gancho(cal).bajada)}</p>${tarjetas(cal, planes)}</dialog>`}
 <script>(()=>{
 const D=${json(datos)},$=(s,r=document)=>r.querySelector(s),$$=(s)=>[...document.querySelectorAll(s)];
 const ver=$('#ver'),oferta=$('#oferta')||{open:false},vistos=new Set(),NOMBRE={facebook:'Facebook',instagram:'Instagram',tiktok:'TikTok',youtube:'YouTube',x:'X'};
@@ -250,13 +259,13 @@ ${css}</style></head><body><main>${cuerpo}</main></body></html>`;
 export const paginaAviso = (titulo, texto, extra = '') => SUELTA(titulo, `<h1>${esc(titulo)}</h1><p>${esc(texto)}</p>`, { extra });
 
 /** Pago del negocio de prueba: hace las veces de Stripe. No pide tarjeta ni cobra. */
-export const paginaPagoPrueba = (cal, plan, volver = `/calendario/${cal.token}#planes`) => SUELTA('Pago de prueba', `<p class="prueba">Prueba: aquí no se cobra nada ni se pide tarjeta. Un negocio real vería la página de pago de Stripe. <a href="/negocios/prueba">Volver a los pasos de la prueba</a></p><h1>${esc(plan.nombre)}: ${plan.clave === 'mes' ? 'hoy $0' : peso(plan.total)}</h1>
-<p>${plan.clave === 'mes' ? `Deja su tarjeta, hoy no paga nada y después son ${peso(plan.total)} al mes.` : `Un solo pago de ${peso(plan.total)}. No se renueva solo.`}</p>
+export const paginaPagoPrueba = (cal, plan, volver = `/calendario/${cal.token}#planes`) => SUELTA('Pago de prueba', `<p class="prueba">Prueba: aquí no se cobra nada ni se pide tarjeta. Un negocio real vería la página de pago de Stripe. <a href="/negocios/prueba">Volver a los pasos de la prueba</a></p><h1>${esc(plan.nombre)}: ${plan.clave === 'mes' ? 'hoy ' : ''}${peso(plan.total)}</h1>
+<p>${plan.clave === 'mes' ? `Hoy paga ${peso(plan.total)} y después ${peso(plan.total)} cada mes, en la misma fecha. Cancela cuando quiera.` : `Un solo pago de ${peso(plan.total)}. No se renueva solo.`}</p>
 <form method="post"><button class="b">Simular pago aprobado</button></form><p style="margin-top:12px"><a class="b s" href="${esc(volver)}">Regresar sin pagar</a></p>`, { color: cal.color });
 
-/** El paso de los planes en la liga única. x: { dominio, primer, enlaces: [[url, texto]], equipo, prueba } */
-export const paginaPlan = (cal, planes, { dominio = '', primer = '', enlaces = [], equipo = false, prueba = false } = {}) => SUELTA('Elige tu plan', `${prueba ? '<p class="prueba">Prueba: aquí no se cobra nada. <a href="/negocios/prueba">Volver a los pasos de la prueba</a></p>' : ''}${pasosHtml('plan')}<p><b>${dominio ? `¡Felicidades! Ya tienes tu página y tu dominio: ${esc(dominio)}` : '¡Felicidades! Ya tienes tu página'}</b></p><h1>Elige tu plan</h1><p>Las publicaciones del primer mes van de regalo.</p>
-<div id="planes">${tarjetas(planes, { primer })}</div><p class="enl">${enlaces.map(([u, t]) => `<a href="${esc(u)}">${esc(t)}</a>`).join('')}</p>
+/** El paso de los planes en la liga única. x: { dominio, gratisHasta, enlaces: [[url, texto]], equipo, prueba } */
+export const paginaPlan = (cal, planes, { dominio = '', gratisHasta = '', enlaces = [], equipo = false, prueba = false } = {}) => SUELTA('Elige tu plan', `${prueba ? '<p class="prueba">Prueba: aquí no se cobra nada. <a href="/negocios/prueba">Volver a los pasos de la prueba</a></p>' : ''}${pasosHtml('plan')}<p><b>${dominio ? `¡Felicidades! Ya tienes tu página y tu dominio: ${esc(dominio)}` : '¡Felicidades! Ya tienes tu página'}</b></p><h1>${esc(gancho(cal).titulo)}</h1><p>${esc(gancho(cal).bajada)}</p>
+<div id="planes">${tarjetas(cal, planes, { gratisHasta })}</div><p class="enl">${enlaces.map(([u, t]) => `<a href="${esc(u)}">${esc(t)}</a>`).join('')}</p>
 <script>(()=>{const E=${equipo ? 'true' : 'false'},u='/calendario/${esc(cal.token)}/evento',av=document.querySelector('.aviso'),bs=[...document.querySelectorAll('.elegir')];
 const manda=(o)=>fetch(u,{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify(o),keepalive:true}).then(r=>r.ok?r.json():Promise.reject(r.status));
 if(!E)manda({tipo:'planes'}).catch(()=>{});
