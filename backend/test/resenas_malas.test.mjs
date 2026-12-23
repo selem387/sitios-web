@@ -13,7 +13,8 @@ test('las quejas se quedan fuera, aunque traigan elogios', async () => {
   assert.doesNotMatch(pedido, /Muy muy mal/);
 });
 test('si la IA no contesta, por lo menos salen las obvias', async () => {
-  assert.deepEqual(await soloBuenas(T, { pedir: async () => { throw new Error('x'); } }), [T[0], T[2]]);
+  // 23-dic: "me cobraron de más" ya se nota por sus palabras, sin la IA.
+  assert.deepEqual(await soloBuenas(T, { pedir: async () => { throw new Error('x'); } }), [T[0]]);
   assert.deepEqual(await soloBuenas([]), []);
 });
 test('al armar el brief solo entran reseñas de 4 y 5 estrellas', () => {

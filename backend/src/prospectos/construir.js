@@ -34,7 +34,7 @@ async function guardarImagen(url, { headers = {} } = {}) {
   return { url: `${config.publicUrl}/chat/archivos/${nombre}`, mime };
 }
 
-async function fichaGoogle(placeId) {
+export async function fichaGoogle(placeId) {
   const campos = 'displayName,photos,regularOpeningHours,reviews,editorialSummary,priceLevel,primaryTypeDisplayName,servesBreakfast,servesCoffee,servesVegetarianFood,delivery,takeout,dineIn,outdoorSeating,reservable,addressComponents,formattedAddress';
   const r = await fetch(`https://places.googleapis.com/v1/places/${placeId}?languageCode=es`, { headers: { 'X-Goog-Api-Key': KEY(), 'X-Goog-FieldMask': campos } });
   const j = await r.json();
@@ -131,11 +131,14 @@ export async function construir(id, { mensaje = null } = {}) {
     if (ig?.usuario) redes.instagram = `https://www.instagram.com/${ig.usuario}/`;
     if (fb?.url) redes.facebook = fb.url;
     const tel = soloDigitos(n.celular || n.telefono);
+    // 23-dic-2026 (Sebastián, La Espiga): ninguna propuesta nueva muestra quejas, aunque la reseña traiga 4 o 5 estrellas.
+    const { soloBuenas } = await import('./resenas_malas.js');
+    const testimonios = await soloBuenas((ia.testimonios || []).slice(0, 3).map((t) => ({ ...t, texto: sinEmojis(t.texto), fuente: 'Google' })));
     const brief = {
       negocio: { nombre: n.nombre, giro_texto: ia.giro_texto || n.tipo, arquetipo: 'restaurante', subtipo: ia.subtipo || (/caf/i.test(n.tipo || '') ? 'cafeteria_panaderia' : 'restaurante'), subtipo_fuente: 'prospeccion', ciudad: 'Mérida', estado: 'Yucatán', modalidad: 'local', tamano: 'equipo_pequeno' },
       oferta: { items: (ia.items || []).slice(0, 9), diferenciador: ia.diferenciador || '', mostrar_precios: false },
       marca: { estilo: ia.estilo || 'calido', personalidad: (ia.personalidad || []).slice(0, 3), tono_textos: 'tu', tiene_logo: Boolean(ig?.foto || fb?.foto) },
-      confianza: { historia_corta: ia.historia_corta || '', testimonios: (ia.testimonios || []).slice(0, 3).map((t) => ({ ...t, texto: sinEmojis(t.texto), fuente: 'Google' })), cifras: n.resenas ? [`${n.resenas.toLocaleString('es-MX')} reseñas en Google${n.rating ? ` con ${n.rating} estrellas` : ''}`] : [] },
+      confianza: { historia_corta: ia.historia_corta || '', testimonios, cifras: n.resenas ? [`${n.resenas.toLocaleString('es-MX')} reseñas en Google${n.rating ? ` con ${n.rating} estrellas` : ''}`] : [] },
       faq: (ia.faq || []).slice(0, 4).map((x) => ({ ...x, respuesta: enNuestraVoz(x.respuesta) })),
       contacto: { whatsapp: tel || null, horarios: horarios(g), direccion: direccion(g, n), redes, email: n.correo || null, mensaje_whatsapp_inicial: `Hola, vi su página y quiero hacer un pedido en ${n.nombre}` },
       modulos: { servicio: ia.servicio || (g.delivery ? 'mixto' : 'comer_aqui'), restaurante: { reservaciones: Boolean(g.reservable), entregas_domicilio: Boolean(g.delivery) } },
