@@ -23,6 +23,7 @@ test('negocio vegano: ningún texto habla de carne', async () => {
   assert.equal(esVegano({ negocio: { giro_texto: 'Hamburguesería' } }), false);
   assert.equal(esVegano({ negocio: { giro_texto: 'Restaurante' }, oferta: { items: ['Hamburguesas', 'Comida vegana'] }, confianza: { testimonios: [{ texto: 'Gran lugar de comida vegana' }] } }), true, 'Crush: el giro no lo dice, el menú y las reseñas sí');
   assert.equal(esVegano({ negocio: { giro_texto: 'Restaurante' }, oferta: { items: ['Ensalada vegana'] } }), false, 'una sola mención no basta');
+  assert.equal(esVegano({ negocio: { giro_texto: 'Restaurante' }, oferta: { items: ['Comida mexicana', 'Opciones ovo-lactovegetarianas'] }, confianza: { testimonios: [{ texto: 'Con muchísimas opciones ovo-lactovegetarianas. Y opción vegana' }] } }), false, 'El Apapacho: tener opciones no lo hace vegetariano');
   assert.equal(sinCarne('Hechas con carne jugosa, pan artesanal y toppings frescos. Todo en un solo bocado.'), 'Todo en un solo bocado.');
   assert.equal(hablaDeCarne('Hamburguesa de carne vegetal'), false);
   const { readFileSync } = await import('node:fs');

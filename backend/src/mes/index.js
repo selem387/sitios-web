@@ -120,6 +120,7 @@ export async function iniciar() {
     try { const r = await pasada(); if (r.estado === 'listo') espera = 5000; await Lote.decir(); } catch (e) { console.error('[mes]', e.message); }
     setTimeout(vuelta, espera).unref?.();
   };
+  await Lote.repetirUnaVez().catch((e) => console.error('[fila 29]', e.message));
   setTimeout(vuelta, 20000).unref?.();
   const adelanta = async () => { let espera = 2 * 60000; try { if ((await pasadaGuiones()).id) espera = 5000; } catch (e) { console.error('[mes] guiones', e.message); } setTimeout(adelanta, espera).unref?.(); };
   setTimeout(adelanta, 45000).unref?.();

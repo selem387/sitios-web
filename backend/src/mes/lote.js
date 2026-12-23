@@ -41,6 +41,14 @@ export async function decir() {
   return e;
 }
 
+/** El Apapacho se empezó a escribir como si fuera vegano (tiene opciones vegetarianas, pero sirve pescado y cerdo): empieza otra vez. */
+export async function repetirUnaVez({ folio = 'qhat2x', clave = 'fila_29_qhat2x' } = {}) {
+  if (!(await pdb.q('INSERT INTO prospeccion.config (clave, valor) VALUES ($1,now()::text) ON CONFLICT DO NOTHING RETURNING clave', [clave])).rows.length) return 0;
+  const r = await pdb.q(`UPDATE prospeccion.meses m SET publicaciones='[]', estado='pendiente', error=NULL, intentos=0 FROM prospeccion.negocios n WHERE n.id=m.negocio_id AND n.folio=$1 AND m.listo_en IS NULL AND jsonb_array_length(m.publicaciones) > 0 RETURNING m.id`, [folio]);
+  if (r.rows.length) console.log(`[fila 29] ${folio} empieza otra vez`);
+  return r.rows.length;
+}
+
 /** Los mete a la fila una sola vez. → folios que entraron, o null si ya estaba */
 export async function soltarUnaVez({ encargar, muestra = [] }) {
   await pdb.q(`CREATE TABLE IF NOT EXISTS prospeccion.config (clave text PRIMARY KEY, valor text NOT NULL, actualizado timestamptz NOT NULL DEFAULT now())`);

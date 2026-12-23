@@ -43,6 +43,9 @@ test('Fila por revisar', { skip: !PG && 'sin PRUEBAS_PG_URL' }, async (t) => {
     await q('UPDATE prospeccion.meses SET gasto=$2 WHERE id=$1', [m.id, JSON.stringify({ letras: 1e6 })]);
     assert.deepEqual(await L.frenados(), ['aaa111']); assert.equal(await I.siguiente({ enEspera: ['bbb222'] }), null); assert.match(JSON.stringify(await L.decir()), /"listos":0,"de":1/);
     await q(`UPDATE prospeccion.meses SET gasto='{}' WHERE id=$1`, [m.id]);
+    await q(`UPDATE prospeccion.meses SET publicaciones='[{"n":1}]', estado='videos' WHERE id=$1`, [m.id]);
+    assert.equal(await L.repetirUnaVez({ folio: 'aaa111', clave: 'k' }), 1); assert.deepEqual((await mes('aaa111'))[0].publicaciones, []); assert.equal((await mes('aaa111'))[0].estado, 'pendiente');
+    assert.equal(await L.repetirUnaVez({ folio: 'aaa111', clave: 'k' }), 0);
   });
   await t.test('si cambian las reglas de los textos, el carril de guiones retoma al que aún no se revisa, y a nadie más', async () => {
     const [m] = await mes('aaa111'), con = JSON.stringify([{ n: 1, estado: 'pendiente' }]); await q(`UPDATE prospeccion.meses SET estado='listo' WHERE id<>$1`, [m.id]);

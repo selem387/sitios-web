@@ -54,8 +54,10 @@ const ANIMAL = /\b(carnes?|pollo|res|cerdo|puerco|pescados?|mariscos?|camar[oó]
 const VEGETAL = /\b(vegan[oa]s?|vegetal(?:es)?|de soya|plant[- ]based|seit[aá]n|tofu)\b/iu;
 // El giro de Google ("Restaurante vegano") no siempre llega al brief (Crush: giro_texto "Restaurante"); también cuentan
 // su menú y sus reseñas cuando hablan de lo vegano dos veces o más.
-export const esVegano = (brief) => /vegan|vegetarian/i.test(JSON.stringify(brief?.negocio || {}))
-  || (JSON.stringify({ o: brief?.oferta || {}, c: brief?.confianza || {} }).match(/vegan|vegetarian/gi) || []).length >= 2;
+// Tener "opciones vegetarianas" no lo hace vegano (El Apapacho, 23-dic-2026: sirve ceviche y pozole de cerdo): esas frases no cuentan.
+export const sinOpciones = (t) => String(t || '').replace(/\b(?:opci[oó]n(?:es)?|alternativas?)\b[^.,;:"!?]{0,45}?(?:vegan|vegetarian)\p{L}*/giu, '');
+export const esVegano = (brief) => /vegan|vegetarian/i.test(sinOpciones(JSON.stringify(brief?.negocio || {})))
+  || (sinOpciones(JSON.stringify({ o: brief?.oferta || {}, c: brief?.confianza || {} })).match(/vegan|vegetarian/gi) || []).length >= 2;
 export const hablaDeCarne = (t) => String(t || '').split(/(?<=[.!?])\s+/).some((o) => ANIMAL.test(o) && !VEGETAL.test(o));
 export function sinCarne(texto) {
   const oraciones = String(texto || '').match(/[^.!?]+[.!?]*/g) || [];
