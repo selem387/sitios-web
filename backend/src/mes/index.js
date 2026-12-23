@@ -103,6 +103,7 @@ export async function rondaDelDia({ ahora = new Date() } = {}) {
     if (r.length) console.log(`[mes] publicadas: ${r.map((x) => `${x.folio}${x.error ? ' (error)' : ` día ${x.dia}`}`).join(', ')}`);
     await P.encargarSiguientes({ ahora });
   } catch (e) { console.error('[mes] ronda', e.message); }
+  await import('./resultados.js').then((R) => R.pasadaResultados({ ahora })).catch((e) => console.error('[resultados]', e.message));
 }
 
 /** Al arrancar: encarga los cinco aprobados (una sola vez cada uno) y revisa cada 3 minutos si hay algo por hacer. */

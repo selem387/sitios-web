@@ -8,6 +8,7 @@ import { encendido } from '../prospectos/automaticos.js';
 import { migrar as migrarCalendario, conCambios } from '../calendario/index.js';
 import { migrarVenta } from './venta.js';
 import { fechaDe, fechaLocal, HORA_PUBLICA, sumarDias } from './fechas.js';
+import { anotarPublicada } from './resultados.js';
 
 export { fechaLocal, HORA_PUBLICA };
 const MERIDA_MS = 6 * 3600e3;
@@ -49,6 +50,8 @@ export async function publicarUna(n, { ahora = new Date(), pedir = servicio, pru
     if (!ids.length) throw new Error('no tiene cuentas activas');
     const r = await pedir('/v1/servicio/publicaciones', { cliente_id: n.publicador_cliente_id, conexion_ids: ids, texto: x.p.texto, medios: [{ url: x.p.video || x.p.imagen, tipo: x.p.video ? 'video' : 'imagen' }], directa: true, guardar_medios: true, origen: 'calendario', metadata: { calendario: x.cal.token, dia: x.p.dia } });
     await poner({ publicaciones: (r.publicaciones || []).map((p) => p.id).filter(Boolean) });
+    // Para aprender después qué funcionó. Ya salió: si esto falla, solo queda en el registro.
+    await anotarPublicada(n, { mes: x.cal.mes, p: x.p, publicaciones: r.publicaciones, ahora }).catch((e) => console.error('[resultados] anotar', n.folio, e.message));
     return { folio: n.folio, dia: x.p.dia, mes: x.cal.mes };
   } catch (e) {
     // Puede haber salido: no se reintenta sola. Queda marcada con su error y se avisa al equipo.
