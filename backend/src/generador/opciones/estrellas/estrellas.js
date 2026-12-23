@@ -28,6 +28,19 @@ const ONDA_ABAJO = '<svg class="eg-onda" viewBox="0 0 1440 90" preserveAspectRat
 const ONDA_ARRIBA = '<svg class="eg-onda eg-onda-arr" viewBox="0 0 1440 90" preserveAspectRatio="none" aria-hidden="true"><path d="M0 50C240 90 480 90 720 60S1200 0 1440 40V0H0Z" fill="currentColor"/></svg>';
 
 /** Titular en renglones: todos con contorno menos el último, que va relleno. */
+// Sello circular (23-dic-2026): con el nombre repetido 3 veces, un nombre largo daba más de una vuelta y se encimaba
+// ("LA CORO LA CORONELA…", "OSTOSTERIA…"). Se repite las veces que caben (~30 letras por vuelta) y textLength lo
+// ajusta para que cierre justo en la vuelta. Recibe el nombre ya escapado y en mayúsculas.
+export const LARGO_SELLO = 237;
+export const textoSello = (nombreEsc) => {
+  const base = `${nombreEsc} · `;
+  const letras = base.replace(/&[a-z#0-9]+;/gi, 'x').length;
+  const veces = Math.max(1, Math.min(3, Math.round(30 / letras)));
+  return `<textPath href="#eg-c" textLength="${LARGO_SELLO}" lengthAdjust="spacingAndGlyphs">${base.repeat(veces)}</textPath>`;
+};
+/** Arregla el sello de una Estrellas ya guardada (idempotente: solo toca el sello viejo, sin textLength). */
+export const conSelloQueCierra = (html) => String(html).replace(/<textPath href="#eg-c">([^<]*)<\/textPath>/, (m, t) => textoSello(t.split(' · ')[0]));
+
 export function contorno(texto, { renglones = 3 } = {}) {
   const ps = String(texto || '').trim().split(/\s+/).filter(Boolean);
   if (ps.length < 2) return `<b>${esc(ps.join(' '))}</b>`;
@@ -101,7 +114,7 @@ export function paginaEstrellas(d) {
   const colsCel = (n) => (n <= 3 ? n : n === 4 ? 2 : 3);
   const parrafos = D.historia.split(/\n\s*\n|\n/).map((x) => x.trim()).filter(Boolean);
   const nav = [['inicio', 'Inicio'], parrafos.length ? ['historia', 'Historia'] : null, D.grupos.length ? ['carta', 'Carta'] : null, ['contacto', D.visita]].filter(Boolean);
-  const sello = `<span class="eg-sello" aria-hidden="true"><svg viewBox="0 0 100 100"><defs><path id="eg-c" d="M50 50m-38 0a38 38 0 1 1 76 0a38 38 0 1 1-76 0"/></defs><text><textPath href="#eg-c">${esc(`${D.nombre} · ${D.nombre} · ${D.nombre} · `.toUpperCase())}</textPath></text></svg></span>`;
+  const sello = `<span class="eg-sello" aria-hidden="true"><svg viewBox="0 0 100 100"><defs><path id="eg-c" d="M50 50m-38 0a38 38 0 1 1 76 0a38 38 0 1 1-76 0"/></defs><text>${textoSello(esc(String(D.nombre).toUpperCase()))}</text></svg></span>`;
   const portada = `<section class="eg-hero" id="inicio"><div class="eg-hero-tarj">${hero ? img(hero, { cls: 'eg-hero-img', eager: true }) : ''}<div class="eg-hero-txt"><h1 class="eg-tit">${contorno(D.titular)}</h1>${D.subtitulo ? `<p class="eg-sub">${esc(D.subtitulo)}</p>` : ''}<p class="eg-acc"><a class="eg-pill"${wa}>${esc(D.cta)} →</a>${D.grupos.length ? '<a class="eg-link" href="#carta">Ver la carta</a>' : ''}</p></div>${sello}</div></section>`;
   const historia = parrafos.length ? `<section class="eg-hist" id="historia"><p class="eg-etq">Nuestra historia</p><h2 class="eg-h2">${contorno(D.nombre, { renglones: 1 }).replace(/<\/?b>/g, '').replace(/^/, '<span class="eg-cont">').replace(/$/, '</span>')}<br><i>${esc(parrafos.length > 1 ? 'desde el principio' : 'en pocas palabras')}</i></h2>${parrafos.slice(0, 3).map((x) => `<p>${esc(x)}</p>`).join('')}</section>` : '';
   const bandaMazo = mazo.length ? `<section class="eg-vino eg-mazo-sec">${ONDA_ARRIBA}<div class="eg-mazo-in"><div class="eg-mazo-txt"><p>${esc(parrafos[3] || `Un vistazo a ${D.nombre}.`)}</p>${mazo.length > 1 ? `<p class="eg-flechas"><button type="button" class="eg-ant" aria-label="Foto anterior">←</button><button type="button" class="eg-sig" aria-label="Foto siguiente">→</button><span class="eg-cuenta">01 / ${String(mazo.length).padStart(2, '0')}</span></p>` : ''}</div><div class="eg-mazo" data-n="${mazo.length}">${mazo.map((x, k) => `<figure class="eg-carta" style="--k:${k}">${img(x)}</figure>`).join('')}</div></div>${ONDA_ABAJO}</section>` : '';

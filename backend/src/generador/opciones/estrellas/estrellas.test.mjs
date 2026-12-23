@@ -45,3 +45,18 @@ test('la AG también se arma por la plantilla general si se pide para otro giro'
   assert.equal(p.letra, 'AG');
   assert.match(p.html, /Caja de pan/);
 });
+
+test('el sello circular no se encima con un nombre largo y cierra justo en la vuelta (23-dic-2026)', async () => {
+  const { textoSello, conSelloQueCierra, LARGO_SELLO } = await import('./estrellas.js');
+  const largo = textoSello('LA CORONELA HAMBURGUESAS');
+  assert.equal((largo.match(/LA CORONELA HAMBURGUESAS · /g) || []).length, 1);
+  assert.match(largo, new RegExp(`textLength="${LARGO_SELLO}"`));
+  const corto = textoSello('CRUSH');
+  assert.equal((corto.match(/CRUSH · /g) || []).length, 3);
+  assert.equal((textoSello('OSTERIA PICCOLI').match(/OSTERIA PICCOLI · /g) || []).length, 2);
+  const viejo = '<svg><text><textPath href="#eg-c">OSTERIA PICCOLI · OSTERIA PICCOLI · OSTERIA PICCOLI · </textPath></text></svg>';
+  const nuevo = conSelloQueCierra(viejo);
+  assert.equal((nuevo.match(/OSTERIA PICCOLI · /g) || []).length, 2);
+  assert.equal(conSelloQueCierra(nuevo), nuevo);
+  assert.equal(conSelloQueCierra('<p>otra</p>'), '<p>otra</p>');
+});

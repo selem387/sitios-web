@@ -21,6 +21,7 @@ import { pedirJSON } from '../entrevista/claude.js';
 import { DIR_PROPUESTAS } from '../generador/propuestas_html.js';
 import { conRedesEnLinea } from '../generador/iconos_redes.js';
 import { conLetraLegible } from '../generador/legibilidad.js';
+import { conSelloQueCierra } from '../generador/opciones/estrellas/estrellas.js';
 import { CSS_REVISION, objetivas, FALLAS_TECNICAS, textoVisible, buscarRelleno, corregirUna } from '../generador/revision_visual.js';
 import * as pdb from './db.js';
 import { letraDe, ocultas } from './rutas.js';
@@ -287,7 +288,7 @@ export async function redesEnLineaEnArchivos(dir = DIR_PROPUESTAS) {
       if (e.isDirectory()) await recorrer(p);
       else if (e.name.endsWith('.html')) {
         const html = await fs.readFile(p, 'utf8');
-        const nuevo = conLetraLegible(conRedesEnLinea(html));
+        const nuevo = conSelloQueCierra(conLetraLegible(conRedesEnLinea(html)));
         if (nuevo !== html) { await fs.writeFile(p, nuevo); cambiadas++; }
       }
     }
