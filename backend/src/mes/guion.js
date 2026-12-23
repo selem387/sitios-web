@@ -295,8 +295,11 @@ export async function comprobar(ps, m, { pedir = pedirJSON, previas = [], ahora 
   return { buenas, rechazos };
 }
 
-/** Pide `cuantas` publicaciones y se queda con las que pasan la revisión del código y la de los hechos. Dos tandas a la vez, con ángulos distintos. */
-export async function escribir(m, { cuantas = 30, previas = [], pedir = pedirJSON, ahora = new Date(), log = () => {}, nota = '', texto = '', comprueba = comprobar, alGuardar = null } = {}) {
+/**
+ * `ideas` (ideas.js): la fila de ideas ya calificadas; mientras haya, cada tanda escribe las que le tocan en lugar de escoger ángulo.
+ * Pide `cuantas` publicaciones y se queda con las que pasan la revisión del código y la de los hechos. Dos tandas a la vez, con ángulos distintos.
+ */
+export async function escribir(m, { cuantas = 30, previas = [], pedir = pedirJSON, ahora = new Date(), log = () => {}, nota = '', texto = '', comprueba = comprobar, alGuardar = null, ideas = null } = {}) {
   const buenas = [], uso = new Map(), rechazos = [];
   const contar = (p) => p.escenas.forEach((e) => uso.set(String(e.foto), (uso.get(String(e.foto)) || 0) + 1));
   previas.forEach(contar);
@@ -305,20 +308,26 @@ export async function escribir(m, { cuantas = 30, previas = [], pedir = pedirJSO
   const vueltas = Math.ceil(cuantas / 3 / carriles.length) + 6;
   const carril = async (angulos) => {
     for (let vuelta = 0; buenas.length < cuantas && vuelta < vueltas; vuelta++) {
-      const n = Math.min(4, cuantas - buenas.length), ya = [...previas, ...buenas];
+      const toca = ideas?.tomar(cuantas - buenas.length);
+      if (toca && !toca.length) break; // las que faltan las está escribiendo el otro carril
+      const n = Math.min(4, cuantas - buenas.length), ya = [...previas, ...buenas], antes = rechazos.length, salen = [];
       const porAngulo = angulos.map((a) => `${a} (${ya.filter((p) => p.angulo === a).length}): ${ANGULOS[a]}`).join('\n');
-      const contenido = `DATOS DEL NEGOCIO\n${mat}${m.horarios ? '' : '\nHorario: sus datos no coinciden, NO menciones días ni horas de apertura.'}\n\nFOTOS (prefiere las menos usadas, sobre todo en la primera escena)\n${fotosTexto(m, uso)}\n\nÁNGULOS (entre paréntesis, cuántas llevamos; prefiere los que llevan menos y que los datos respalden)\n${porAngulo}\n\n`
-        + `YA ESCRITAS (no las repitas)\n${ya.map((p) => `- ${p.angulo} | ${p.tema} | ${p.escenas[0].pantalla} | ${p.texto.slice(0, 40)}`).join('\n') || 'ninguna'}\n\n${tocaFavorita(m.tono, ya, previas.length + cuantas)}${nota ? `QUÉ ESTABA MAL EN LA ANTERIOR (lo dijo el equipo; corrígelo sin inventar datos)\n${nota}\n\n` : ''}${texto ? `SOLO CAMBIA EL VIDEO. El texto de esta publicación se queda como está; las escenas, la voz y el cierre hablan de lo mismo que él, sin contradecirlo, con otras fotos u otro arranque\n${texto}\n\n` : ''}${rechazos.length ? `ERRORES DE LA TANDA ANTERIOR, no los repitas\n${rechazos.slice(-8).join('\n')}\n\n` : ''}Escribe ${n} publicaciones nuevas.`;
-      const l = await pedirLista(redactando(pedir, log), 'publicaciones', { system: sistemaDe(m), contenido, schema: esquemaDe(m), max_tokens: 9000, timeoutMs: 240000 });
+      const contenido = `DATOS DEL NEGOCIO\n${mat}${m.horarios ? '' : '\nHorario: sus datos no coinciden, NO menciones días ni horas de apertura.'}\n\nFOTOS (prefiere las menos usadas, sobre todo en la primera escena)\n${fotosTexto(m, uso)}\n\n${toca ? '' : `ÁNGULOS (entre paréntesis, cuántas llevamos; prefiere los que llevan menos y que los datos respalden)\n${porAngulo}\n\n`}`
+        + `YA ESCRITAS (no las repitas)\n${ya.map((p) => `- ${p.angulo} | ${p.tema} | ${p.escenas[0].pantalla} | ${p.texto.slice(0, 40)}`).join('\n') || 'ninguna'}\n\n${toca ? '' : tocaFavorita(m.tono, ya, previas.length + cuantas)}${nota ? `QUÉ ESTABA MAL EN LA ANTERIOR (lo dijo el equipo; corrígelo sin inventar datos)\n${nota}\n\n` : ''}${texto ? `SOLO CAMBIA EL VIDEO. El texto de esta publicación se queda como está; las escenas, la voz y el cierre hablan de lo mismo que él, sin contradecirlo, con otras fotos u otro arranque\n${texto}\n\n` : ''}${rechazos.length ? `ERRORES DE LA TANDA ANTERIOR, no los repitas\n${rechazos.slice(-8).join('\n')}\n\n` : ''}${toca ? ideas.encargo(toca) : `Escribe ${n} publicaciones nuevas.`}`;
+      const l = await pedirLista(redactando(pedir, log), 'publicaciones', { system: sistemaDe(m), contenido, schema: toca ? ideas.esquema(esquemaDe(m)) : esquemaDe(m), max_tokens: 9000, timeoutMs: 240000 });
       const pasan = [];
       for (const x of l.slice(0, 8)) {
-        const p = limpiar(x), mal = [...revisar(p, m, { previas: [...previas, ...buenas, ...pasan], ahora }), ...revisarTono(p, m.tono)];
+        const p = toca ? ideas.ligar(limpiar(x), x.idea, toca) : limpiar(x), van = [...previas, ...buenas, ...pasan], mal = [...revisar(p, m, { previas: van, ahora }), ...revisarTono(p, m.tono), ...(ideas?.revisar(p, van) || [])];
         if (mal.length) { rechazos.push(`${p.tema}: ${mal.join('; ')}`); log(`no pasa "${p.tema}": ${mal.join('; ')}`); } else pasan.push(p);
       }
       const c = await comprueba(pasan, m, { pedir, previas: [...previas, ...buenas], ahora });
       for (const t of c.rechazos) { rechazos.push(t); log(`no pasa ${t}`); }
       // El otro carril pudo haber guardado algo parecido mientras tanto.
-      for (const p of c.buenas) if (buenas.length < cuantas && !revisar(p, m, { previas: [...previas, ...buenas], ahora }).length) { buenas.push(p); contar(p); }
+      for (const b of c.buenas) {
+        const p = toca && !b.idea ? ideas.ligar(b, null, toca) : b, van = [...previas, ...buenas];
+        if (buenas.length < cuantas && !revisar(p, m, { previas: van, ahora }).length && !ideas?.revisar(p, van).length) { buenas.push(p); salen.push(p); contar(p); }
+      }
+      if (toca) ideas.cerrar(toca, salen, rechazos.slice(antes), [...previas, ...buenas]);
       if (alGuardar && c.buenas.length) await alGuardar([...buenas]);
       log(`guiones ${buenas.length}/${cuantas} (de ${l.length} pasaron ${pasan.length} la revisión y ${c.buenas.length} los hechos)`);
     }
