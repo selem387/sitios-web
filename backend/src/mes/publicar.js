@@ -31,12 +31,24 @@ export function laDeHoy(cals, ahora = new Date(), { cualquiera = false } = {}) {
   return puede.find((x) => x.fecha === hoy) || puede[0] || null;
 }
 
+/** ¿Se puede publicar? Falso solo si esa publicación anuncia algo que ya nadie confirma. */
+async function ofertaSigue(n, x, ahora) {
+  const p = (await pdb.q(`SELECT p FROM prospeccion.meses m, jsonb_array_elements(m.publicaciones) p WHERE m.negocio_id=$1 AND m.mes=$2 AND (p->>'dia')::int=$3 AND p ? 'oferta'`, [n.id, x.cal.mes, x.p.dia])).rows[0]?.p;
+  return !p || (await import('./ofertas_confirmar.js')).sigueVigente(n, p, { ahora });
+}
+
 /** Publica la que toca de un negocio. → { folio, dia, mes } | { nada } | { error } */
 export async function publicarUna(n, { ahora = new Date(), pedir = servicio, prueba = false, avisar = null } = {}) {
   await migrarCalendario();
   const cals = (await edb.q(`SELECT token, mes, flotante, inicio, publicaciones, decisiones FROM calendarios WHERE referencia LIKE $1`, [`prospecto:${n.folio}:%`])).rows;
   const x = laDeHoy(cals, ahora, { cualquiera: prueba });
   if (!x) return { nada: true };
+  // Una promoción se comprueba otra vez al salir: si terminó, cambió o su confirmación ya es vieja, no se publica y sigue la que toque.
+  if (!prueba && !(await ofertaSigue(n, x, ahora))) {
+    await edb.q(`UPDATE calendarios SET decisiones = jsonb_set(decisiones, ARRAY[$2], (decisiones->$2) || $3::jsonb) WHERE token=$1`, [x.cal.token, String(x.p.dia), JSON.stringify({ estado: 'no', nota: 'La promoción ya no está confirmada.' })]);
+    console.log(`[mes] ${n.folio} día ${x.p.dia}: no sale, su promoción ya no está confirmada`);
+    return publicarUna(n, { ahora, pedir, prueba, avisar });
+  }
   const poner = (cambios) => edb.q(`UPDATE calendarios SET decisiones = jsonb_set(decisiones, ARRAY[$2], (decisiones->$2) || $3::jsonb) WHERE token=$1`, [x.cal.token, String(x.p.dia), JSON.stringify(cambios)]);
   // Se aparta antes de publicar: dos pasadas a la vez no publican dos veces.
   const mia = (await edb.q(`UPDATE calendarios SET decisiones = jsonb_set(decisiones, ARRAY[$2], (decisiones->$2) || $3::jsonb) WHERE token=$1 AND decisiones->$2->>'estado'='aprobada' AND decisiones->$2->>'publicada_en' IS NULL RETURNING token`,

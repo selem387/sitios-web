@@ -8,7 +8,7 @@ const { cuerpoPlantilla, plantillaDe } = await import('../src/prospectos/whatsap
 const { ponerCodigo } = await import('../src/prospectos/ligas.js');
 
 const LIGA = 'https://timewins.site/p/w9dja9';
-const APROBADO = `Hola, equipo de Café Montejo. Soy Yesica, de Intiviso. Les hicimos propuestas de página web y 30 publicaciones con video para su Facebook e Instagram, con su propio contenido. Díganos si les gustan las páginas y qué les parecen las publicaciones. Pueden verlas aquí: ${LIGA}.`;
+const APROBADO = `Hola, equipo de Café Montejo. Soy Yesica, de Intiviso. Les hicimos propuestas de página web y 30 publicaciones con video para su Facebook e Instagram, con su propio contenido. Díganos si les gustan las páginas y qué les parecen las publicaciones. Pueden verlas aquí: ${LIGA}. Al elegir una página, ven enseguida sus 30 publicaciones.`;
 const mes = { estado: 'listo', listas: 30, revisado_en: '2026-12-23T20:00:00Z' };
 const n = { id: 1, folio: 'w9dja9', nombre: 'Café Montejo', operadora: 'intiviso.lab@gmail.com', recorrido: { pedido_en: '2026-12-23T20:00:00Z' }, mes_pub: mes };
 const deBlanca = { ...n, asignado_a: 'blanca.banderasrogel95@gmail.com' };
@@ -39,6 +39,14 @@ test('se manda a Meta una sola vez, con el texto aprobado, sin tocar pie ni boto
   assert.ok(!llamadas.some((x) => /messages/.test(x.ruta)));
 });
 
+// Meta la rechazó el 23-dic-2026 a las 21:43 UTC ("Variables can't be at the start or end of the template"): el punto final no cuenta.
+test('ninguna plantilla empieza ni termina con una variable', () => {
+  for (const p of [Y.PLANTILLA_PUBS, Y.PLANTILLA_NUEVA]) {
+    const t = p.componentes.find((c) => c.type === 'BODY').text.replace(/[^\p{L}\p{N}{}]+$/u, '');
+    assert.doesNotMatch(t, /^\{\{\d+\}\}|\{\{\d+\}\}$/, p.nombre);
+  }
+});
+
 test('mientras Meta no conteste, sigue el texto de antes a mano y por la fila', () => {
   assert.match(textoWhatsApp(n), /Vimos que no tienen página web/);
   assert.notEqual(plantillaDe(APROBADO), Y.PLANTILLA_PUBS_NOMBRE);
@@ -55,7 +63,7 @@ test('cuando Meta contesta queda una línea en el registro', async (t) => {
 test('aprobada: el texto exacto, y el mismo que manda la plantilla', () => {
   assert.equal(textoWhatsApp(n), APROBADO);
   const conCodigo = ponerCodigo(APROBADO, n.folio, 'bcd2345');
-  assert.ok(conCodigo.endsWith('/p/w9dja9/bcd2345.'));
+  assert.ok(conCodigo.endsWith('/p/w9dja9/bcd2345. Al elegir una página, ven enseguida sus 30 publicaciones.'));
   const c = cuerpoPlantilla('5299999999', vars, conCodigo);
   assert.equal(c.template.name, Y.PLANTILLA_PUBS_NOMBRE);
   assert.deepEqual(c.template.components[0].parameters.map((x) => x.text), ['Café Montejo', LIGA]);

@@ -33,10 +33,10 @@ export const PLANTILLA_NUEVA = {
 };
 
 // Plantilla con páginas y publicaciones (23-dic-2026, texto aprobado por Sebastián: "Me gusta. Sí, me gusta", y "Por supuesto" a mandarla
-// a Meta). Variables 1=negocio 2=liga. Dice "Soy Yesica, de Intiviso": los negocios de Blanca (TimeWins, marca.js) no salen con ella.
+// a Meta). La última frase, "mándalo con ese final": Meta no acepta que el mensaje termine con la liga, ni con un punto después. Variables 1=negocio 2=liga. Dice "Soy Yesica, de Intiviso": los negocios de Blanca (TimeWins, marca.js) no salen con ella.
 // Mientras Meta no la apruebe, sigue el texto de antes, también en el mensaje a mano (operadora.js, textoWhatsApp).
 export const PLANTILLA_PUBS_NOMBRE = 'propuesta_paginas_y_publicaciones';
-export const cuerpoPubs = (negocio, liga, soy = 'Soy Yesica, de Intiviso.') => `Hola, equipo de ${negocio}. ${soy} Les hicimos propuestas de página web y 30 publicaciones con video para su Facebook e Instagram, con su propio contenido. Díganos si les gustan las páginas y qué les parecen las publicaciones. Pueden verlas aquí: ${liga}.`;
+export const cuerpoPubs = (negocio, liga, soy = 'Soy Yesica, de Intiviso.') => `Hola, equipo de ${negocio}. ${soy} Les hicimos propuestas de página web y 30 publicaciones con video para su Facebook e Instagram, con su propio contenido. Díganos si les gustan las páginas y qué les parecen las publicaciones. Pueden verlas aquí: ${liga}. Al elegir una página, ven enseguida sus 30 publicaciones.`;
 export const PLANTILLA_PUBS = {
   nombre: PLANTILLA_PUBS_NOMBRE, categoria: 'MARKETING',
   componentes: [
