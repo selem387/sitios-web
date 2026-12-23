@@ -1,6 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { limpiarPropiedad, conPropiedades, paginaPropiedad, precioTexto, numeroWhatsapp } from '../src/panel/propiedades.js';
+import fs from 'node:fs/promises';
+import { limpiarPropiedad, conPropiedades, paginaPropiedad, precioTexto, numeroWhatsapp, claveBot, mensajeWhatsapp } from '../src/panel/propiedades.js';
 import { ideaDePropiedad } from '../src/panel/publicador.js';
 
 const HTML = '<html><head><title>X</title><meta name="description" content="d"></head><body class="l-portada"><header class="barra"><nav><a href="#servicios">Servicios</a></nav></header><main><section class="hero h-portada"><h1>Hola</h1></section><section class="sec" id="servicios">S</section></main><footer>F</footer><a class="wa" href="https://wa.me/52999?text=x" target="_blank">wa</a></body></html>';
@@ -29,7 +30,7 @@ test('la ficha pública conserva el diseño y lleva WhatsApp con la propiedad', 
   assert.match(h, /RealEstateListing/);
   const liga = new URL(h.match(/<a class="wa-ficha" href="([^"]+)"/)[1].replace(/&amp;/g, '&'));
   assert.equal(liga.origin + liga.pathname, 'https://wa.me/529991112233');
-  assert.equal(liga.searchParams.get('text'), 'Hola, me interesa la propiedad "Casa en Cholul": https://inmo.mx/propiedad/casa-cholul-p-1');
+  assert.equal(liga.searchParams.get('text'), 'Hola, me interesa la propiedad "Casa en Cholul"');
   assert.match(h, /Preguntar por WhatsApp/);
   assert.equal((h.match(/wa\.me/g) || []).length, 1, 'un solo botón de WhatsApp: el flotante del diseño se quita');
   assert.match(h, /<nav><a href="\/#servicios">/);
@@ -52,11 +53,37 @@ test('un precio con "$1" no rompe la página (bug de marcadores de reemplazo)', 
   assert.match(f, /\$1,200,000 MXN/);
 });
 
-test('la clave de la propiedad va en el mensaje y las comillas o signos del título no rompen la liga', () => {
-  const T = { ...P, datos: { ...P.datos, titulo: 'Casa "Zamia" & jardín 100%', clave: 'IA-7' } };
+// Lo que hace el bot con el primer mensaje: busca una clave en el texto y toma cualquier liga como ficha de una casa nueva.
+// Misma regla que CODIGO_RE de pauta-meta-inmobiliaria/portal/organico.py, más el token IAP- de los anuncios.
+const loQueLeeElBot = (texto) => ({
+  clave: texto.toUpperCase().match(/IAP-[A-F0-9]{8}/)?.[0] || texto.toUpperCase().match(/(?:^|[^0-9A-Z])(IA(?=[0-9A-Z]{0,3}[0-9])[0-9A-Z]{4})(?![0-9A-Z])/)?.[1] || null,
+  liga: /https?:\/\//i.test(texto),
+});
+
+test('el mensaje lleva la clave que reconoce el bot, sin liga y sin la clave interna', () => {
+  const T = { ...P, clave_bot: 'IA74MF', datos: { ...P.datos, titulo: 'Casa "Zamia" & jardín 100%', clave: 'IA-332' } };
   const h = paginaPropiedad(HTML, T, { url: 'https://inmo.mx/propiedad/z', wa: '529991112233' });
-  const liga = new URL(h.match(/<a class="wa-ficha" href="([^"]+)"/)[1].replace(/&amp;/g, '&'));
-  assert.equal(liga.searchParams.get('text'), 'Hola, me interesa la propiedad "Casa "Zamia" & jardín 100%" (IA-7): https://inmo.mx/propiedad/z');
+  const texto = new URL(h.match(/<a class="wa-ficha" href="([^"]+)"/)[1].replace(/&amp;/g, '&')).searchParams.get('text');
+  assert.equal(texto, 'Hola, me interesa la propiedad "Casa "Zamia" & jardín 100%". Clave: IA74MF');
+  assert.deepEqual(loQueLeeElBot(texto), { clave: 'IA74MF', liga: false });
+  assert.deepEqual(loQueLeeElBot(mensajeWhatsapp({ ...T, clave_bot: 'IAP-22B59821' })), { clave: 'IAP-22B59821', liga: false });
+});
+
+test('sin clave del bot, o con una que el bot no reconoce, el mensaje va sin clave', () => {
+  for (const clave_bot of [undefined, null, '', 'IA-332', 'IAGRBL', 'IA74M', 'IA74MFX', 'IAP-123']) {
+    const texto = mensajeWhatsapp({ ...P, clave_bot, datos: { ...P.datos, clave: 'IA-332' } });
+    assert.equal(texto, 'Hola, me interesa la propiedad "Casa en Cholul"');
+    assert.equal(loQueLeeElBot(texto).clave, null);
+  }
+  assert.equal(claveBot(' ia74mf '), 'IA74MF');
+});
+
+test('las claves sembradas de Ángeles las reconoce el bot y ninguna se repite', async () => {
+  const s = JSON.parse(await fs.readFile(new URL('../src/semillas/angelesalatorre/semilla.json', import.meta.url), 'utf8'));
+  const claves = Object.values(s.claves_bot);
+  assert.ok(claves.length >= 25);
+  for (const c of claves) assert.equal(loQueLeeElBot(mensajeWhatsapp({ ...P, clave_bot: c })).clave, c);
+  assert.equal(new Set(claves).size, claves.length);
 });
 
 test('sin número la ficha sale sin botón de WhatsApp (nunca uno roto)', () => {
