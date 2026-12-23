@@ -59,3 +59,10 @@ test('una frase de una ronda anterior no cuenta como dato del negocio (23-dic-20
   const src = await fs.readFile(new URL('../src/generador/propuestas_html.js', import.meta.url), 'utf8');
   assert.match(src, /propuestas: undefined/);
 });
+
+test('los títulos de sección también pasan el filtro de oficio (23-dic-2026, Osteria Piccoli, Cantina)', async () => {
+  const fs = await import('node:fs/promises');
+  const src = await fs.readFile(new URL('../src/generador/propuestas_html.js', import.meta.url), 'utf8');
+  assert.match(src, /for \(const k of \['destacados', 'categorias', 'visita'\]\)/);
+  assert.match(src, /d\.secciones\[k\] = t/);
+});
