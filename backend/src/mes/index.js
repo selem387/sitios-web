@@ -140,6 +140,7 @@ export async function iniciar() {
   // El Telegram de las 9 a la operadora (prospectos/recorrido.js). Apagado con el interruptor 'aviso9'.
   setInterval(() => { import('../prospectos/recorrido.js').then((x) => x.avisar9()).catch((e) => console.error('[recorrido] 9 am', e.message)); }, 5 * 60000).unref?.();
   setTimeout(() => { import('./ensayo.js').then((x) => x.ensayar()).catch((e) => console.error('[ensayo]', e.message)); }, 40000).unref?.();
+  setTimeout(() => { import('./fechas_ensayo.js').then((x) => x.ensayar()).catch((e) => console.error('[ensayo fechas]', e.message)); }, 90000).unref?.();
   setTimeout(() => { import('./prueba_video.js').then((x) => x.prepararPruebaVideo()).catch((e) => console.error('[prueba video]', e.message)); }, 50000).unref?.();
   // Con espera, para que los avisos de Stripe ya lleguen a este arranque y no al anterior.
   setTimeout(async () => { try { const E = await import('./encender_cobro.js'); await E.encenderCobroUnaVez({ mes: mesSiguiente() }); await E.comprobarCalendarioUnaVez(PRIMEROS[0], '2027-01'); } catch (e) { console.error('[mes] cobro real', e.message); } }, 75000).unref?.();

@@ -224,7 +224,7 @@ export function registerCalendarioRoutes(app, wrap, { q = db.q, mira = quienMira
   app.post('/calendario/v1', wrap(async (c) => { autorizar(c); return guardar(await cuerpo(c), { q }); }));
   app.get('/calendario/muestra/:nombre', servirMuestra);
   // La muestra enseña también los pasos de la liga única y la revisión de la operadora, para verlos y practicar sin tocar a nadie.
-  const muestraDe30 = async (inicio) => { const e = await ejemplo(); return { ...e, flotante: true, inicio, publicaciones: conCambios({ ...e, publicaciones: e.publicaciones.filter((p) => p.dia <= 30) }) }; };
+  const muestraDe30 = async (inicio) => { const e = await ejemplo(); const publicaciones = e.publicaciones.filter((p) => p.dia <= 30), agenda = inicio ? (await import('../mes/horarios.js')).agendar(publicaciones, inicio, { familia: 'cafeteria' }) : null; return { ...e, flotante: true, inicio, agenda, publicaciones: conCambios({ ...e, publicaciones }) }; };
   app.get('/calendario/ejemplo/plan', async (c) => { cabeceras(c); return c.html(paginaPlan(await muestraDe30(null), PLANES, { dominio: 'cafeluna.com', primer: (await V()).fechaLarga(new Date(Date.now() + 30 * 864e5)), enlaces: [['/calendario/ejemplo?ver=elegida', 'Ver mis publicaciones']] })); });
   app.get('/calendario/:token', wrap(async (c) => {
     const t = c.req.param('token'), ver = t === 'ejemplo' ? c.req.query('ver') : null;

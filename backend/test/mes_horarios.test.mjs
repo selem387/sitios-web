@@ -123,3 +123,27 @@ test('corregir un guion escrito a mano no pisa la publicación de una fecha loca
   const local = { ...g('Mérida Fest'), angulo: 'fecha_local', fecha_local: { clave: 'merida-fest-2027' }, n: 1, dia: 1, estado: 'lista' }, pubs = [local];
   assert.deepEqual(cambiarGuiones(pubs, [g('Café')], { fotos: [{ id: '1' }] }), []); assert.equal(pubs[0].tema, 'Mérida Fest');
 });
+
+test('la fecha se puede decir con letra en la voz, y su nombre corto también la nombra', () => {
+  const amor = { ...FEST, nombre: 'Día del Amor y la Amistad', cuando: 'el 14 de febrero' }, fiesta = taparFecha(FEST, p('Del cinco al veinticuatro de enero y el veinticuatro de enero.'));
+  assert.doesNotMatch(fiesta.texto, /enero/); assert.doesNotMatch(taparFecha(amor, p('El catorce de febrero.')).texto, /febrero/);
+  assert.match(taparFecha(amor, p('El quince de febrero.')).texto, /quince de febrero/); assert.match(taparFecha(FEST, p('El treinta y cinco de enero.')).texto, /./);
+  const q = p('Lo mejor de la Candelaria empieza después.'); assert.deepEqual(revisarLocal({ ...FEST, nombre: 'Día de la Candelaria' }, q, q.texto), []);
+  assert.match(revisarLocal({ ...FEST, nombre: 'Día de la Candelaria' }, q, 'Ven por tamales.').join(), /no nombra/);
+});
+
+test('el ensayo de fechas corre una sola vez, no guarda ni toca ningún mes', async () => {
+  const { ensayar } = await import('../src/mes/fechas_ensayo.js'), hecho = [], dicho = []; let ya = false;
+  const q = async (s) => { hecho.push(s); if (/^INSERT/.test(s)) { const r = ya ? [] : [{}]; ya = true; return { rows: r }; } return { rows: [{ fotos: [{ id: '1', nombre: 'café', que: 'café' }] }] }; };
+  const o = { ensayo: { clave: 'x', casos: [['a', 'merida-fest-2027'], ['a', 'carnaval-2027']] }, log: (t) => dicho.push(t), deps: { q, porFolio: async () => ({ id: 1 }), materialDe: async () => ({}), escribir: async (m) => { assert.equal(m.fecha_local.clave, 'merida-fest-2027'); return { publicaciones: [p('Hola')] }; } } };
+  assert.equal(await ensayar(o), 1); assert.equal(await ensayar(o), null); assert.ok(dicho.some((t) => /carnaval.*no se ensaya/.test(t)));
+  assert.ok(hecho.every((s) => /^SELECT|^INSERT INTO prospeccion.config/.test(s)));
+});
+
+test('un texto del atardecer no sale en la mañana, y la muestra pública enseña fecha y hora', async () => {
+  assert.equal(horaPara('cafeteria', { dice: 'Cuando baja el sol, el café sabe distinto.' }).h, '17:00'); assert.equal(horaPara('cafeteria', { dice: 'Un café y ya.' }).h, '08:00');
+  const cal = await import('../src/calendario/index.js'), { Hono } = await import('hono'), app = new Hono(); cal.registerCalendarioRoutes(app, (h) => h);
+  const pubs = async (v) => JSON.parse((await (await app.request(`/calendario/ejemplo?ver=${v}`)).text()).match(/const D=(\{.*\}),\$=/)[1]).pubs, a = await pubs('elegida');
+  assert.equal(a.length, 30); assert.equal(new Set(a.map((x) => x.fecha)).size, 30); assert.ok(a.every((x) => /^a las? /.test(x.hora) && !x.porque)); assert.match(a.find((x) => /baja el sol/.test(x.texto)).hora, /tarde/);
+  assert.ok((await pubs('revisar')).every((x) => !x.hora));
+});

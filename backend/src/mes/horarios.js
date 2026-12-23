@@ -72,7 +72,7 @@ export function semanaDe(horarios) {
 }
 
 /** Lo que el texto dice del momento: un "¿no has desayunado?" no puede salir a las 6 de la tarde. */
-const MANANA = /desayun|buenos dias|por la manana|media manana|antes del trabajo/, NOCHE = /\bcen(a|as|ar|amos)\b|esta noche|por la noche|de noche|buenas noches/;
+const MANANA = /desayun|buenos dias|por la manana|media manana|antes del trabajo/, NOCHE = /\bcen(a|as|ar|amos)\b|esta noche|por la noche|de noche|buenas noches|anochec/, TARDE = /(baja|cae|se mete|ponga|pone) el sol|atardecer|(cae|caer|cayendo) la tarde|puesta de sol/;
 /** Los días que nombra el texto: "de martes a jueves" sale en uno de esos; "domingo familiar", en domingo. */
 const SEMANA = ['domingo', 'lunes', 'martes', 'miercoles', 'jueves', 'viernes', 'sabado'];
 function diasDichos(t) {
@@ -92,6 +92,7 @@ export function horaPara(familia, { dia = 1, semana = null, dice = '', turno = 0
   let m = lista[turno % lista.length], por = propios.length ? 'hora ajustada para su giro' : 'hora sugerida para su giro';
   if (comida && MANANA.test(t) && !NOCHE.test(t) && (!abierto || abierto.abre < 11 * 60)) { m = 8 * 60; por = 'habla de la mañana'; }
   else if (comida && NOCHE.test(t) && !MANANA.test(t) && (!abierto || abierto.cierra > 19 * 60)) { m = Math.max(m, 18 * 60); por = 'habla de la noche'; }
+  else if (comida && TARDE.test(t) && !MANANA.test(t) && (!abierto || abierto.cierra > 18 * 60)) { m = Math.max(m, 17 * 60); por = 'habla del atardecer'; }
   if (abierto) {
     const desde = abierto.abre - 60, hasta = Math.max(desde, abierto.cierra - 90);
     if (m < desde) { m = desde; por = `una hora antes de abrir (${texto(abierto.abre % 1440)})`; } else if (m > hasta) { m = Math.floor(hasta / 5) * 5; por = `antes de cerrar (${texto(abierto.cierra % 1440)})`; }

@@ -54,6 +54,10 @@ export const marca = (x) => ({ fecha: x.sale, vence: x.vence, fecha_local: { cla
 /** El material de una publicación que habla de una fecha la lleva consigo (guion.js la lee de aquí). */
 export const conFecha = (m, p) => (p?.fecha_local ? { ...m, fecha_local: p.fecha_local } : m);
 
+/** El nombre sin "Día de": "la Candelaria" y "la rosca de Reyes" también la nombran. */
+const corto = (x) => x.nombre.replace(/^Día (de la|del|de) /, '');
+// La voz dice los números con letra: "el catorce de febrero".
+const DIA_LETRA = ['', 'uno|primero', 'dos', 'tres', 'cuatro', 'cinco', 'seis', 'siete', 'ocho', 'nueve', 'diez', 'once', 'doce', 'trece', 'catorce', 'quince', 'diecis[eé]is', 'diecisiete', 'dieciocho', 'diecinueve', 'veinte', 'veintiuno', 'veintid[oó]s', 'veintitr[eé]s', 'veinticuatro', 'veinticinco', 'veintis[eé]is', 'veintisiete', 'veintiocho', 'veintinueve', 'treinta', 'treinta y uno'];
 const PARTICIPA = /\b(participa(mos|remos)|somos (la )?sede|sede oficial|patrocin\w+|nuestro (stand|puesto)|(estaremos|vamos a estar|nos vemos|encu[eé]ntranos|b[uú]scanos) en (el|la|los) (m[eé]rida|carnaval|filey|feria|festival|evento)|aliad[oa]s? del?)\b/i;
 /** Reglas de más para la que habla de una fecha. x: la fecha; p: la publicación; texto: todo lo que se ve y se oye. → [motivos] */
 export function revisarLocal(x, p, texto) {
@@ -61,14 +65,14 @@ export function revisarLocal(x, p, texto) {
   if (!p?.escenas || !p.cta) return mal; // incompleta: ya lo dice guion.js
   if (p.angulo !== 'fecha_local') mal.push('el ángulo debe ser fecha_local');
   if (p.escenas?.some((e) => largo(e.pantalla) > 44) || largo(p.cta?.titulo) > 38 || largo(p.cta?.accion) > 24) mal.push('un texto en pantalla o el cierre es demasiado largo');
-  if (!t.includes(norm(x.nombre))) mal.push(`no nombra ${x.nombre}`);
+  if (!t.includes(norm(corto(x)))) mal.push(`no nombra ${x.nombre}`);
   if (PARTICIPA.test(texto)) mal.push('dice que el negocio participa en el evento, y no lo sabemos');
   return mal;
 }
 /** La publicación con su fecha tapada ("el 6 de enero" → "ese día"), para revisar lo demás con las reglas de siempre: "mañana", "este viernes" u otro mes siguen sin pasar. */
 export function taparFecha(x, p) {
-  const mes = /(\p{L}+)$/u.exec(x.cuando)?.[1] || '', re = (s) => new RegExp(s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'), 'gi'), junto = norm(x.nombre).replace(/[^a-z0-9]/g, '');
-  const t = (s) => String(s ?? '').replace(re(x.cuando), 'ese día').replace(re(x.nombre), 'esa fiesta').replace(mes ? new RegExp(`\\b(${(x.cuando.match(/\d+/g) || []).join('|')}) de ${mes}(?!\\p{L})`, 'giu') : /$^/, 'ese día').replace(/#[\p{L}\d]+/gu, (h) => (norm(h.slice(1)) === junto ? '#Fiesta' : h));
+  const dias = (x.cuando.match(/\d+/g) || []).map((n) => `${n}|${DIA_LETRA[Number(n)]}`), mes = /(\p{L}+)$/u.exec(x.cuando)?.[1] || '', re = (s) => new RegExp(s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'), 'gi'), junto = norm(x.nombre).replace(/[^a-z0-9]/g, '');
+  const t = (s) => String(s ?? '').replace(re(x.cuando), 'ese día').replace(re(x.nombre), 'esa fiesta').replace(mes ? new RegExp(`(?<![\\p{L}\\d])(${dias.length === 2 ? `(${dias[0]}) al (${dias[1]})|` : ''}${dias.join('|')}) de ${mes}(?!\\p{L})`, 'giu') : /$^/, 'ese día').replace(/#[\p{L}\d]+/gu, (h) => (norm(h.slice(1)) === junto ? '#Fiesta' : h));
   return { ...p, texto: t(p.texto), escenas: p.escenas.map((e) => ({ ...e, pantalla: t(e.pantalla).replace(/\*/g, '') === String(e.pantalla).replace(/\*/g, '') ? e.pantalla : t(e.pantalla), voz: t(e.voz) })), cta: { ...p.cta, titulo: t(p.cta?.titulo), accion: t(p.cta?.accion), voz: t(p.cta?.voz) } };
 }
 const norm = (s) => String(s || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
