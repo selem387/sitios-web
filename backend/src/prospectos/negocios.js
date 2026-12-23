@@ -332,7 +332,9 @@ export function registrarNegocios(app, operador, deps = {}) {
     if (res) return res;
     const { paginaNegocios } = await import('./negocios_pagina.js');
     const whatsapp = await import('./remitente.js').then((m) => m.whatsappDe(cuenta.email)).catch(() => null);
-    return c.html(paginaNegocios({ items: await leer({ cuenta }), cuenta, whatsapp }), 200, sinCache);
+    // Con las promociones encendidas, cada negocio por revisar tiene la liga para confirmarlas por teléfono (mes/ofertas_confirmar.js).
+    const promos = await (await import('./automaticos.js')).encendido('ofertas').catch(() => false);
+    return c.html(paginaNegocios({ items: await leer({ cuenta }), cuenta, whatsapp, promos }), 200, sinCache);
   });
   app.get('/negocios/datos', async (c) => {
     const { res, cuenta } = await operador(c);
