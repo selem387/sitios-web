@@ -122,3 +122,20 @@ test('sin horario confirmado no se habla de días ni horas, y las promesas que e
   for (const t of ['Listo en minutos.', 'Llega rápido.', 'Sin esperas.', 'Una barra hecha a mano.', 'Pan recién horneado.', 'Reserva tu mesa.']) assert.match(con(t), /promete algo/, t);
   assert.match(con('No es solo comida.'), /frase gastada/); assert.match(con('No es un hot dog cualquiera.'), /frase gastada/);
 });
+test('un respaldo que no está en los datos no sirve, y lo marcado como inventado no se perdona por parecerse', async () => {
+  const { inventos } = await import('../src/mes/guion.js');
+  const con = async (afirmaciones) => (await inventos([p()], m, { pedir: async () => ({ data: { revision: [{ publicacion: 1, afirmaciones }] } }) }))[0];
+  assert.deepEqual(await con([{ frase: 'carne de Sonora', respaldo: 'carne traída de Sonora cada semana', inventada: false }]), ['carne de Sonora'], 'se inventó el respaldo');
+  assert.deepEqual(await con([{ frase: 'pan de masa madre', respaldo: 'pan casa hecho madre', inventada: true }]), ['pan de masa madre']);
+  assert.deepEqual(await con([{ frase: 'el pan hecho en casa', respaldo: 'El pan hecho en casa', inventada: false }]), []);
+});
+test('cada descripción de foto se comprueba antes de usarla: lo dudoso se quita y la que nadie confirma no respalda nada', async () => {
+  const { catalogar } = await import('../src/mes/guion.js'), pasos = [];
+  const pedir = async (o) => { pasos.push(o.system);
+    if (pasos.length === 1) return { data: { fotos: ['1', '2', '3'].map((id) => ({ id, nombre: 'pizza con huevo', que: 'pizza con jamón y huevo poché', sirve: true, temporada: false })) } };
+    return { data: { fotos: [{ id: '1', dudas: ['huevo'], nombre: 'pizza con jamón', que: 'pizza con jamón y hojas verdes', igual: false }, { id: '2', dudas: [], nombre: 'pizza con huevo', que: 'pizza con jamón y huevo poché', igual: true }] } }; };
+  const f = await catalogar({ ...m, fotos: m.fotos.slice(0, 3) }, { pedir });
+  assert.equal(pasos.length, 2); assert.match(pasos[1], /huevo, burrata o queso/);
+  assert.deepEqual(f.map((x) => x.que), ['pizza con jamón y hojas verdes', 'pizza con jamón y huevo poché', '']);
+  assert.ok(!textoMaterial({ ...m, fotos: [f[0], f[2]] }).includes('huevo'));
+});

@@ -115,9 +115,10 @@ export async function mirar(p, cuadros, m, { pedir } = {}) {
 - faltas de ortografía en pantalla.
 Un cuadro a media transición, una palabra a medio aparecer, los bordes propios de un estilo (marco, polaroid, franjas de cine) o los subtítulos NO son fallas: abajo salen de dos o tres palabras a la vez, así que una frase incompleta ("hojas grandes de") es normal, y las letras blancas con borde negro sobre la foto, o sobre el borde de un marco o polaroid, sí se leen y no están cortadas. "Cortada" es solo la letra a la que le falta un pedazo. Si todo está bien, ok es true.`,
     contenido: [...imgs, { type: 'text', text: `Negocio: ${m.nombre} (${m.giro}). Formato: ${porClave.get(p.formato)?.nombre}. Textos en pantalla: ${p.escenas.map((e) => e.pantalla).join(' | ')}. Voz: ${p.escenas.map((e) => e.voz).join(' ')} Cierre: ${p.cta.titulo}. ${p.cta.accion}` }],
-    schema: { type: 'object', required: ['ok'], properties: { ok: { type: 'boolean' }, fallas: { type: 'array', items: { type: 'string' } } } }, max_tokens: 700, timeoutMs: 90000,
+    schema: { type: 'object', required: ['ok'], properties: { ok: { type: 'boolean' }, fallas: { type: 'array', items: { type: 'object', required: ['falla', 'tipo'], properties: { falla: { type: 'string' }, tipo: { type: 'string', enum: ['foto_no_corresponde', 'forma'], description: 'foto_no_corresponde: nombra algo que la foto claramente no es o no tiene; forma: letras, colores, recortes' } } } } } }, max_tokens: 700, timeoutMs: 90000,
   });
-  return { ok: r.data?.ok !== false, motivos: (Array.isArray(r.data?.fallas) ? r.data.fallas : [r.data?.fallas].filter(Boolean)).map(String).slice(0, 4) };
+  const l = (Array.isArray(r.data?.fallas) ? r.data.fallas : [r.data?.fallas].filter(Boolean)).slice(0, 4);
+  return { ok: r.data?.ok !== false, motivos: l.map((x) => String(x?.falla || x)), falso: r.data?.ok === false && l.some((x) => x?.tipo === 'foto_no_corresponde') };
 }
 
 const PALABRAS = (t) => String(t || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().match(/[a-zñ]{3,}/g) || [];
@@ -178,8 +179,9 @@ export async function hacerUna(n, mes, p, m, { colores, deps = {} } = {}) {
     const voz = p.oido ? compararVoz(p, p.oido) : [];
     if (voz.length) v.ok = false;
     const motivos = [...t.motivos, ...v.motivos, ...voz];
-    // Al último intento se queda con lo que salió si el archivo está bien, y queda anotado para que lo vea la operadora.
-    if (!t.ok || (!v.ok && p.intentos < INTENTOS)) throw new Error(motivos.join('; ') || 'no pasó la revisión');
+    // Al último intento se queda con lo que salió si el archivo está bien, y queda anotado para que lo vea la operadora. Si lo que
+    // dice no es lo que se ve en la foto, no: es preferible una publicación menos que una falsa.
+    if (!t.ok || (!v.ok && (p.intentos < INTENTOS || v.falso))) throw new Error(motivos.join('; ') || 'no pasó la revisión');
     Object.assign(p, { video: r.url, imagen: await D.guardarImagen(t.cuadros[cuadroDe(p)] || t.cuadros[0]), duracion: Math.round(t.duracion * 10) / 10, estado: 'lista', aviso: v.ok ? v.aviso || null : motivos.join('; '), motivo: null });
     delete p.anterior; delete p.ultimo;
   } catch (e) {
