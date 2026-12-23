@@ -53,3 +53,9 @@ test('sin oficio inventado: "hecha a mano" o "ingredientes locales" solo si lo d
   assert.deepEqual(oficioInventado('Hamburguesas artesanales', { menu: [{ items: [{ nombre: 'Hamburguesa artesanal con queso' }] }] }), []);
   assert.equal(sinPromesasInventadas('Tu antojo italiano, servido ya', fuente, { modo: 'frase' }), 'Tu antojo italiano, servido ya');
 });
+
+test('una frase de una ronda anterior no cuenta como dato del negocio (23-dic-2026, Osteria Piccoli)', async () => {
+  const fs = await import('node:fs/promises');
+  const src = await fs.readFile(new URL('../src/generador/propuestas_html.js', import.meta.url), 'utf8');
+  assert.match(src, /propuestas: undefined/);
+});
