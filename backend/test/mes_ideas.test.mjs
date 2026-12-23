@@ -171,3 +171,9 @@ test('lo que más gustó en sus redes pesa más, pero no pasa de una de cada tre
   let pidio = ''; assert.ok(ajustesDe({ ...m, formulas: [{ angulos: ['detalle'] }] }).angulos.detalle > ajustesDe(m).angulos.detalle, 'el estudio del giro sube sus ángulos'); assert.equal(AJUSTES.general.angulos.detalle, 0.6, 'sin tocar la tabla');
   await proponer({ ...m, formulas: [{ id: 'S1', nombre: 'El veredicto', gancho: '¿[A] o [B]?', angulos: ['comparacion'] }], elogios: ['la atención'], dudas: [{ duda: '¿Hay terraza?', respuesta: 'tenemos mesas al aire libre' }], tono: { gustan: [{ id: 'G1', texto: 'El que no madruga también desayuna' }] } }, { pedir: async (o) => { pidio = o.contenido; assert.ok(o.schema.properties.ideas.items.properties.inspirada); return { data: { ideas: banco } }; } }); assert.match(pidio, /El veredicto: ¿\[A\] o \[B\]\?[\s\S]*- la atención[\s\S]*¿Hay terraza\? Respuesta en los datos[\s\S]*G1\. El que no madruga/);
 });
+test('con las promociones confirmadas, que se escriben aparte, no se proponen más y cuentan en su cuota', async () => {
+  const con = { ...m, publicaciones: [{ red: 'facebook', fecha: '2026-12-01', texto: 'Todos los martes hay música' }] }, pide = async (x) => { let l = []; await proponer(x, { pedir: async (o) => { l = l.concat(o.schema.properties.ideas.items.properties.angulo.enum); return { data: { ideas: banco } }; } }); return l; };
+  assert.ok((await pide(con)).includes('promocion')); const l = await pide({ ...con, ofertas: [] }); assert.ok(!l.includes('promocion') && !l.includes('precio') && l.includes('evento'));
+  const previas = [1, 2, 3].map((i) => ({ angulo: 'promocion', tema: `Oferta ${i}`, fuente: { cita: `oferta número ${i}` }, texto: 'x', escenas: [], cta: {} })), { elegidas } = elegir(banco.map((x, i) => ({ n: i + 1, ...x })), m, { cuantas: 27, previas });
+  assert.ok(elegidas.filter((x) => x.tipo === 'oferta').length <= 3, 'con 3 ya escritas quedan pocas de oferta');
+});
