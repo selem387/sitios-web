@@ -115,7 +115,7 @@ export function tonoDe(n, { destacadas = null, google = [] } = {}) {
     pregunta: textos.filter((t) => /\?/.test(t)).length / textos.length, exclama: textos.filter((t) => /!/.test(t)).length / textos.length,
     frases: frasesDe(ms.map((p) => sinContacto(p.texto))), hashtags: repetidos(hashtags, 4),
     ejemplos: ejemplos.map((p) => p.limpio.slice(0, 260)),
-    gustan, textos: ms.map((p) => p.texto),
+    gustan, textos: ms.map((p) => sinContacto(p.texto)),
   };
 }
 function limpiar(ms) {

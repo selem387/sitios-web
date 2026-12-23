@@ -61,6 +61,9 @@ test('no pasa si cambia el trato o si copia una publicación suya; lo que dice u
   assert.deepEqual(revisarTono({ texto: 'Venga por su consomé. "Te atienden muy bien", escribió Ana.', escenas: e, cta: formal }, usted), []);
   assert.match(revisarTono({ texto: '¿Usted ya la probó?', escenas: [], cta }, tu).join(), /habla de tú/);
   assert.match(revisarTono({ texto: 'Ya sabes: se te olvidó tu dosis de felicidad. Sí, tu hamburguesa. Aquí sigue, preguntando por ti.', escenas: [], cta }, tu).join(), /copia una publicación suya/);
+  // Decir dónde está con las mismas palabras no es copiar (Mare Que Burger, ensayo del 23-dic-2026).
+  const lugar = tonoDe(negocio([...BROMA, '¿Un jocho? Te lo mereces. 📍 Plaza Banderas a un costado de la Rochavi de Altabrisa https://wa.me/529990000000']));
+  assert.deepEqual(revisarTono({ texto: 'Estamos en Plaza Banderas, a un costado de la Rochavi de Altabrisa.', escenas: [], cta }, lugar), []);
   assert.deepEqual(revisarTono({ texto: 'Máre, tu lunes necesita una hamburguesa y no lo sabe.', escenas: [], cta }, tu), []);
 });
 
