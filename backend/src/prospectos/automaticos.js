@@ -16,11 +16,13 @@ import * as pdb from './db.js';
 // - aviso9: a las 9 de la mañana le llega a la operadora, por Telegram, el mensaje con la liga de cada negocio al que le tocó "Generar
 //   propuestas" un día antes (recorrido.js, 23-dic-2026). Encendido, Negocios cambia "Enviar Propuestas" por "Generar propuestas".
 // - fila_mes: los negocios que están por revisar entran solos a la fila de sus 30 publicaciones (mes/index.js). No le escribe a nadie.
+// - ofertas: las publicaciones del mes usan las promociones y precios que alguien confirmó, y ningún otro (mes/ofertas.js, 23-dic-2026).
+// - ofertas_dueno: además, el equipo puede pasarle al dueño la liga para que él las confirme. Nada se manda solo.
 // - estudio_giro: renueva el estudio de cada giro, competencia y anuncios cada mes y lo viral cada semana. Gasta consultas (mes/estudio).
 // - estudio_textos: las publicaciones que se escriban desde entonces usan las fórmulas de ese estudio (mes/estudio).
 // - resenas_100: antes de escribir un mes nuevo se leen unas 100 reseñas de Google del negocio (mes/resenas.js). Cada lectura se paga en Apify.
 // - ideas: antes de escribir las publicaciones del mes se califican 60 ideas y se escriben las 30 mejores (mes/ideas.js). No le escribe a nadie.
-export const NOMBRES = ['seguimiento', 'bienvenida', 'revision_telegram', 'carrusel', 'calentamiento', 'entrega', 'mes', 'planes', 'cobro_planes', 'publicar_mes', 'aviso9', 'fila_mes', 'ideas', 'resenas_100', 'estudio_giro', 'estudio_textos'];
+export const NOMBRES = ['seguimiento', 'bienvenida', 'revision_telegram', 'carrusel', 'calentamiento', 'entrega', 'mes', 'planes', 'cobro_planes', 'publicar_mes', 'aviso9', 'fila_mes', 'ideas', 'resenas_100', 'estudio_giro', 'estudio_textos', 'ofertas', 'ofertas_dueno'];
 let cache = { en: 0, v: null };
 
 async function migrar(q) {

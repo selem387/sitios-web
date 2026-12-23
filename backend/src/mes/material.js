@@ -2,6 +2,7 @@
 // según diferentes productos, diferentes promociones o eventos que encuentres en Google Maps o el Instagram o el Facebook").
 // Junta lo que ya está guardado (ficha de Google, reseñas, redes y fotos) sin salir a buscar nada. Nada se inventa.
 import * as edb from '../entrevista/db.js';
+import { anunciosDe } from './ofertas.js';
 import { esVegano, sinOpciones, hablaDeCarne } from '../generador/kit/promesas.js';
 import { giroReal } from './giro.js';
 
@@ -79,5 +80,7 @@ export async function materialDe(n, deps = {}) {
     bio, colores: b.marca?.colores || b.marca?.paleta || null, logo,
     redes: { instagram: confia ? ig.usuario || null : null, facebook: confia ? fb.url || null : null, estado: n.redes_estado || null },
     publicaciones: confia ? publicacionesDe(n) : [], fotos: fotosUtiles(confia ? assets : assets.filter((a) => a.origen !== 'redes')), assets: assets.length,
+    // Lo que anuncia en imágenes y listas: solo se usa si alguien lo confirma (ofertas.js).
+    anuncios: anunciosDe(confia ? assets : assets.filter((a) => a.origen !== 'redes')), precios: (b.oferta?.items || []).filter((x) => x.nombre && /\d/.test(x.precio_o_rango || x.precio || '')).map((x) => ({ nombre: limpio(x.nombre, 90), precio: limpio(x.precio_o_rango || x.precio, 40).replace(/^(?=\d)/, '$') })),
   };
 }
