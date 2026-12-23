@@ -36,9 +36,17 @@ export async function marcar(cal, dia, { por = null } = {}) {
 }
 /** "Terminar y mostrárselas al negocio": desde aquí el negocio las puede ver. No le manda nada. */
 export async function aprobar(cal, { por = null } = {}) {
-  const r = deReferencia(cal.referencia), faltan = await porRevisar(cal);
+  const r = deReferencia(cal.referencia);
   if (!r) mal(404, 'Este calendario no es de un negocio.');
+  const y = (await pdb.q('SELECT m.id, m.estado, m.fotos_dueno FROM prospeccion.meses m JOIN prospeccion.negocios n ON n.id=m.negocio_id WHERE n.folio=$1 AND m.mes=$2 AND m.revisado_en IS NOT NULL', [r.folio, r.mes])).rows[0];
+  const F = await import('./fotos_dueno.js'), nuevas = F.enEspera(y), faltan = (await porRevisar(cal)).filter((d) => !nuevas.length || nuevas.includes(d));
   if (faltan.length) mal(409, faltan.length === 1 ? `Falta aprobar la del día ${faltan[0]}.` : `Faltan ${faltan.length} por aprobar.`);
+  if (nuevas.length) {
+    if (y.estado !== 'listo') mal(409, 'Todavía se está regenerando algún video. Vuelve en unos minutos.');
+    await F.mostrar(y.id);
+    console.log(`[mes] ${r.folio} ${r.mes} revisadas las que se rehicieron con sus fotos, por ${por || 'el equipo'}`);
+    return { ok: true };
+  }
   const x = (await pdb.q(`UPDATE prospeccion.meses m SET revisado_en=coalesce(m.revisado_en, now()), revisado_por=coalesce(m.revisado_por, $3) FROM prospeccion.negocios n WHERE n.id=m.negocio_id AND n.folio=$1 AND m.mes=$2 AND m.estado='listo' RETURNING m.id`, [r.folio, r.mes, por])).rows[0];
   if (!x) mal(409, 'Todavía se está regenerando algún video. Vuelve en unos minutos.');
   console.log(`[mes] ${r.folio} ${r.mes} revisadas por ${por || 'el equipo'}: ya las puede ver el negocio`);
@@ -46,8 +54,10 @@ export async function aprobar(cal, { por = null } = {}) {
 }
 /** Terminó de hacerse o de rehacerse: si algo quedó distinto de lo que se revisó y el negocio todavía no lo recibe, se revisa otra vez. */
 export async function quitarSiCambio(id) {
-  const m = (await pdb.q('SELECT calendario, revisado_en, enviado_en, pagado_en FROM prospeccion.meses WHERE id=$1', [id])).rows[0];
+  const m = (await pdb.q('SELECT calendario, revisado_en, enviado_en, pagado_en, abierto_en, fotos_dueno FROM prospeccion.meses WHERE id=$1', [id])).rows[0];
   if (!m?.revisado_en || m.enviado_en || m.pagado_en) return false;
+  // El dueño ya lo estaba viendo y mandó fotos: no se le quita el calendario. Ve las de antes hasta que la operadora aprueba las nuevas (fotos_dueno.comoLoVe).
+  if (m.abierto_en && m.fotos_dueno?.usadas_a) return false;
   const cal = m.calendario && await (await import('../calendario/index.js')).leer(m.calendario);
   if (!cal || !(await porRevisar(cal)).length) return false;
   await pdb.q('UPDATE prospeccion.meses SET revisado_en=NULL, revisado_por=NULL WHERE id=$1', [id]);

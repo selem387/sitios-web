@@ -151,6 +151,7 @@ export const textoSeguimiento = (n) => `Hola, equipo de ${n.nombre}. ¿Pudieron 
 export const conMas = (cel) => { const d = String(cel || '').replace(/\D/g, ''); if (d.length !== 12) return d ? `+${d}` : ''; const k = /^(55|56|33|81)/.test(d.slice(2)) ? 4 : 5; return `+${d.slice(0, 2)} ${d.slice(2, k)} ${d.slice(k, 8)} ${d.slice(8)}`; };
 const FRECUENCIA = { diario: 'Una publicación diaria', tres: '3 publicaciones por semana', dos: '2 publicaciones por semana' };
 
+const pideFotos = async () => (await import('./automaticos.js')).encendido('pedir_fotos').catch(() => false);
 const aviso9 = async () => (await import('./automaticos.js')).encendido('aviso9').catch(() => false);
 /** Lo que la página necesita de un negocio (nada más: sin correos, tokens ni datos de cobro). */
 export async function paraPagina(f, { ahora = new Date(), operadora = null, libera = false, q = pdb.q } = {}) {
@@ -167,7 +168,7 @@ export async function paraPagina(f, { ahora = new Date(), operadora = null, libe
   // "N publicaciones" (23-dic-2026): las que ya están hechas y revisadas de su mes más nuevo.
   if (et.e === 'revisar') x.pub = Number(f.mes_pub?.listas) || 0;
   // Sus publicaciones del mes y qué toca mandarle (mes/venta.js).
-  const mp = et.e === 'bajas' ? null : paraFicha(f, { ahora });
+  const mp = et.e === 'bajas' ? null : paraFicha(f, { ahora, fotos: await pideFotos() });
   if (mp) { x.mes = mp; if (mp.puede && !x.cel) x.cel = conMas(cel); }
   if (f.prueba) x.prueba = 1;
   if (libera && f.asignado_a) x.lib = 1; // "Liberar negocio": solo le llega a la cuenta general
@@ -393,6 +394,7 @@ export function registrarNegocios(app, operador, deps = {}) {
     cobro: (n) => abrirCobro(n),
     publicaciones: async (n, c, cuenta) => (await import('../mes/venta.js')).abrirPublicaciones(n, { correo: cuenta.email || null }),
     planes: async (n, c, cuenta) => (await import('../mes/venta.js')).abrirPlanes(n, { correo: cuenta.email || null }),
+    fotos: async (n, c, cuenta) => (await import('../mes/venta.js')).abrirFotos(n, { correo: cuenta.email || null }),
   };
   app.post('/negocios/:folio/:accion', async (c) => {
     const { res, cuenta } = await operador(c);

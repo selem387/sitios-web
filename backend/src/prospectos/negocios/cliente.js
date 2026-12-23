@@ -22,7 +22,7 @@ const guarda = () => mem.set('neg_estado', JSON.stringify(S));
 const sin = (s) => String(s).normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
 const pasa = (b) => (!S.q || sin(b.n).includes(sin(S.q.trim()))) && (!S.giro || b.g === S.giro) && (!S.op || b.o === S.op);
 const de = (e) => items.filter((b) => b.e === e && pasa(b)); // ya vienen ordenados: lo más atrasado primero
-const MANDA = { publicaciones: 'Enviar publicaciones', planes: 'Enviar planes' };
+const MANDA = { publicaciones: 'Enviar publicaciones', planes: 'Enviar planes', fotos: 'Pedir fotos' };
 const boton = (b) => (b.e === 'listos' && b.nuevo ? 'Generar propuestas' : b.e === 'listos' && b.pedido ? 'Ver mensaje' : b.mes?.puede && b.e !== 'listos' ? MANDA[b.mes.puede] : b.fase === 'nada' ? 'Generar más' : b.fase === 'chat' ? (b.chat ? 'Seguir en el chat' : '') : b.fila ? 'Ver mensaje' : E[b.e].b);
 const editorDe = (b, i) => '/editor/' + b.f + '/' + (i || b.p1 || 1);
 const info = (b) => '/negocios/' + b.f + '/info';
@@ -111,7 +111,7 @@ function ficha() {
   if (b.mes && !(b.pedido && b.e === 'listos' && !b.mes.liga)) {
     const q = b.mes.puede;
     c = `<div class="nota"><b>${esc(b.mes.titulo)}.</b>${esc(b.mes.estado)}.${b.mes.liga ? `<div class="par"><a class="b2" href="${esc(b.mes.liga)}" target="_blank" rel="noopener">${b.mes.revisar ? 'Revisar sus publicaciones' : 'Ver su calendario'}</a></div>` : ''}</div>`
-      + (q ? para(b) + carta(q === 'planes' ? 'Mensaje con los planes' : 'Mensaje con sus publicaciones', b.mes.texto) : '') + (q ? c.replace(para(b), '') : c);
+      + (q ? para(b) + carta(q === 'fotos' ? 'Mensaje para pedirle fotos' : q === 'planes' ? 'Mensaje con los planes' : 'Mensaje con sus publicaciones', b.mes.texto) : '') + (q ? c.replace(para(b), '') : c);
     if (q) p = waForm(b, q, MANDA[q]) + AVISO + p.replace(AVISO, '').replaceAll('class="b1"', 'class="b2"');
   }
   $('d').innerHTML = `<div class="dt"><div><span class="et">${E[b.e].n}</span><h2 id="dn">${esc(b.n)}</h2><span class="sm">${quienEs(b)}</span>${b.tarde ? `<span class="tarde">${esc(b.tarde)}</span>` : ''}</div><button class="x" type="button" data-cierra aria-label="Cerrar">✕</button></div><div class="dc">${c}</div><div class="dp">${p}</div>`;
@@ -175,7 +175,7 @@ document.addEventListener('click', (ev) => {
 });
 document.addEventListener('submit', (ev) => {
   const a = ev.target.dataset.wa; if (!a) return;
-  const b = items.find((y) => y.f === abierto), dicho = { enviar: `Se abrió WhatsApp con el mensaje para ${b.n}. Ya está en Enviados.`, seguir: `Se abrió WhatsApp con el seguimiento para ${b.n}.`, responder: `Se abrió WhatsApp con tu respuesta para ${b.n}.`, cobro: `Se abrió WhatsApp con el aviso para ${b.n}.`, publicaciones: `Se abrió WhatsApp con las publicaciones para ${b.n}.`, planes: `Se abrió WhatsApp con los planes para ${b.n}.` }[a];
+  const b = items.find((y) => y.f === abierto), dicho = { enviar: `Se abrió WhatsApp con el mensaje para ${b.n}. Ya está en Enviados.`, seguir: `Se abrió WhatsApp con el seguimiento para ${b.n}.`, responder: `Se abrió WhatsApp con tu respuesta para ${b.n}.`, cobro: `Se abrió WhatsApp con el aviso para ${b.n}.`, publicaciones: `Se abrió WhatsApp con las publicaciones para ${b.n}.`, planes: `Se abrió WhatsApp con los planes para ${b.n}.`, fotos: `Se abrió WhatsApp con el mensaje para pedirle fotos a ${b.n}.` }[a];
   // Se cierra después de que el navegador tomó el formulario.
   setTimeout(() => { $('d').close(); toast(dicho, a === 'enviar' ? { f: b.f, a: 'deshacer' } : null, 12); setTimeout(refresca, 1200); }, 60);
 });

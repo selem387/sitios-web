@@ -16,7 +16,10 @@ import * as pdb from './db.js';
 // - aviso9: a las 9 de la mañana le llega a la operadora, por Telegram, el mensaje con la liga de cada negocio al que le tocó "Generar
 //   propuestas" un día antes (recorrido.js, 23-dic-2026). Encendido, Negocios cambia "Enviar Propuestas" por "Generar propuestas".
 // - fila_mes: los negocios que están por revisar entran solos a la fila de sus 30 publicaciones (mes/index.js). No le escribe a nadie.
-export const NOMBRES = ['seguimiento', 'bienvenida', 'revision_telegram', 'carrusel', 'calentamiento', 'entrega', 'mes', 'planes', 'cobro_planes', 'publicar_mes', 'aviso9', 'fila_mes'];
+// - pedir_fotos: con menos de 12 fotos, en la ventana de cada publicación se le dice con cuántas se hizo y puede agregar más, y la
+//   operadora tiene en Negocios el botón para pedírselas (mes/fotos_dueno.js, 23-dic-2026). No le escribe a nadie.
+// - pedir_fotos_wa: además, el sistema le manda solo el WhatsApp para pedirlas y las gracias. Apagado hasta que Sebastián revise cómo está todo.
+export const NOMBRES = ['seguimiento', 'bienvenida', 'revision_telegram', 'carrusel', 'calentamiento', 'entrega', 'mes', 'planes', 'cobro_planes', 'publicar_mes', 'aviso9', 'fila_mes', 'pedir_fotos', 'pedir_fotos_wa'];
 let cache = { en: 0, v: null };
 
 async function migrar(q) {
@@ -44,6 +47,17 @@ export async function cambiar(nombre, valor, { q = pdb.q } = {}) {
   await q(`INSERT INTO prospeccion.config (clave, valor) VALUES ($1,$2) ON CONFLICT (clave) DO UPDATE SET valor=EXCLUDED.valor, actualizado=now()`, [`auto_${nombre}`, valor ? 'si' : 'no']);
   cache = { en: 0, v: null };
   return interruptores({ q, fresco: true });
+}
+
+/**
+ * Encendido de "pedir fotos" (23-dic-2026, Sebastián: "enciéndelo (…) pero todavía que no envíe ningún mensaje. Eso lo tiene que hacer a
+ * mano la operadora"). Una sola vez, con su marca, para no volver a encenderlo si luego se apaga. 'pedir_fotos_wa' no se toca: sigue apagado.
+ */
+export async function encenderFotosUnaVez({ q = pdb.q } = {}) {
+  if (q === pdb.q && !pdb.activo()) return null;
+  await migrar(q);
+  const mio = (await q(`INSERT INTO prospeccion.config (clave, valor) VALUES ('pedir_fotos_inicio','si') ON CONFLICT (clave) DO NOTHING RETURNING clave`)).rows.length > 0;
+  return mio ? cambiar('pedir_fotos', true, { q }) : interruptores({ q, fresco: true });
 }
 
 /**

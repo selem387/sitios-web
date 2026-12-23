@@ -197,7 +197,9 @@ export async function configurarYcloud({ fetchFn } = {}) {
   const pubs = await configurarPlantillaExtra(PLANTILLA_PUBS, { fetchFn }).catch((e) => ({ ok: false, error: corto(e.message) }));
   // Publicaciones del mes y planes (22-dic-2026, mes/venta.js): solo se mandan a revisión de Meta; enviarlas sigue apagado.
   const V = await import('../mes/venta.js'), venta = {};
-  for (const def of [V.PLANTILLA_PUBLICACIONES, V.PLANTILLA_PLANES]) venta[def.nombre] = (await configurarPlantillaExtra(def, { fetchFn }).catch((e) => ({ error: corto(e.message) })));
+  // Pedir fotos al dueño (23-dic-2026, Sebastián: "prepara la plantilla para la revisión de meta"); enviarla sigue apagado ('pedir_fotos_wa').
+  const { PLANTILLA_FOTOS } = await import('../mes/fotos_dueno.js');
+  for (const def of [V.PLANTILLA_PUBLICACIONES, V.PLANTILLA_PLANES, PLANTILLA_FOTOS]) venta[def.nombre] = (await configurarPlantillaExtra(def, { fetchFn }).catch((e) => ({ error: corto(e.message) })));
   resultado = { corrido: true, cuando: new Date().toISOString(), venta, webhook, plantilla: plant, webhook_viejo: viejo, plantilla_seguimiento: seguimiento, plantilla_carrusel: carrusel, plantilla_carrusel_comentario: carruselComentario, plantilla_nueva: nueva, plantilla_pubs: pubs };
   console.log('[ycloud] configuración', JSON.stringify(resultado));
   return resultado;
