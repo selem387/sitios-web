@@ -10,7 +10,7 @@ import { promisify } from 'node:util';
 import { config } from '../config.js';
 import * as pdb from '../prospectos/db.js';
 import { materialDe } from './material.js';
-import { escribir, ordenar, catalogar, revisar, textoMaterial } from './guion.js';
+import { escribir, ordenar, catalogar, revisar, textoMaterial, fotoClara } from './guion.js';
 import { armarPieza, repartir, vozDe, porClave, pegarSignos } from './plantillas.js';
 import { letrasDe, medir, nuevoGasto, textoGasto } from './gasto.js';
 
@@ -299,7 +299,8 @@ export async function reabrirCorregidos(folios, { mes = '2027-01', leer = escrit
 /** Las fotos se miran una sola vez; después se usa lo que quedó guardado. */
 async function verFotos(f, m, { deps = {}, L }) {
   if (!f.fotos) { f.fotos = await (deps.catalogar || catalogar)(m); await pdb.q('UPDATE prospeccion.meses SET fotos=$2, latido=now() WHERE id=$1', [f.id, JSON.stringify(f.fotos)]); L(`fotos que sirven: ${f.fotos.length} de ${m.fotos.length}`); }
-  m.fotos = f.fotos;
+  // Las que se miraron antes de esta regla quedaron guardadas con "algo rojo".
+  m.fotos = f.fotos.map(fotoClara);
 }
 function anotarMaterial(m, L) {
   for (const l of textoMaterial(m).split('\n')) L(`material | ${l.slice(0, 900)}`);

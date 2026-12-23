@@ -63,6 +63,8 @@ const VAGO = /\balgo (de color )?(m[aá]s )?(roj|blanc|verde|negr|oscur|marr[oó
 /** Quita de lo que se ve en una foto los pedazos que no dicen qué es. */
 export const sinVago = (t) => String(t || '').split(/(?<=[.;,])\s+|\s+(?=y algo\b)/).filter((x) => !VAGO.test(x)).join(' ').replace(/[,;]\s*$/, '.').trim();
 
+export const fotoClara = (f) => ({ ...f, nombre: VAGO.test(f.nombre) ? '' : f.nombre, que: sinVago(f.que) });
+
 /** Todo el texto que la gente ve u oye. */
 export const textosDe = (p) => [p.texto, ...p.escenas.flatMap((e) => [e.pantalla, e.voz]), p.cta.titulo, p.cta.accion, p.cta.voz].map((x) => String(x || ''));
 
@@ -183,7 +185,7 @@ Mira cada foto con calma y compara cada cosa que dice su descripción.
     schema: { type: 'object', required: ['fotos'], properties: { fotos: { type: 'array', items: { type: 'object', required: ['id', 'dudas', 'nombre', 'que', 'igual'], properties: { id: { type: 'string' }, dudas: { type: 'array', items: { type: 'string' } }, nombre: { type: 'string' }, que: { type: 'string' }, igual: { type: 'boolean' } } } } } }, max_tokens: 2500, timeoutMs: 180000 });
     const por = new Map(l.map((x) => [String(x.id).replace(/\D/g, ''), x]));
     // La que nadie confirmó se queda sin descripción: puede salir en un video, pero no respalda ningún dato.
-    return fotos.map((f) => { const x = por.get(f.id); const y = !x ? null : x.igual === true && !x.dudas?.length ? f : sinDudas({ ...f, nombre: String(x.nombre || '').slice(0, 80), que: String(x.que || '').slice(0, 260), dudas: (x.dudas || []).map(String).slice(0, 5) }); return y ? { ...y, nombre: VAGO.test(y.nombre) ? '' : y.nombre, que: sinVago(y.que) } : { ...f, nombre: '', que: '' }; });
+    return fotos.map((f) => { const x = por.get(f.id); const y = !x ? null : x.igual === true && !x.dudas?.length ? f : sinDudas({ ...f, nombre: String(x.nombre || '').slice(0, 80), que: String(x.que || '').slice(0, 260), dudas: (x.dudas || []).map(String).slice(0, 5) }); return y ? fotoClara(y) : { ...f, nombre: '', que: '' }; });
   };
   for (let i = 0; i < m.fotos.length; i += 6) {
     const lote = m.fotos.slice(i, i + 6);
