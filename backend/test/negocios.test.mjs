@@ -118,3 +118,10 @@ test('después de entrar se regresa a Negocios', () => {
   assert.equal(volverA(c('/negocios')), '/negocios'); assert.equal(volverA(c('/editor/aaaa11/2')), '/editor/aaaa11/2');
   assert.equal(volverA(c('/negocios/aaaa11/enviar', 'POST')), '/arranque');
 });
+
+test('la ficha dice de qué WhatsApp sale: el de Intiviso, el propio de la operadora o el que tenga abierto', async () => {
+  const { saleDesde } = await import('../src/prospectos/negocios_pagina.js');
+  assert.equal(saleDesde('525535753914', '+52 55 3575 3914'), 'WhatsApp de Intiviso (+52 55 3575 3914)');
+  assert.equal(saleDesde('529991112233', '+52 55 3575 3914'), 'Tu WhatsApp (+52 99 9111 2233)');
+  assert.equal(saleDesde(null, '+52 55 3575 3914'), 'El WhatsApp que tengas abierto');
+});

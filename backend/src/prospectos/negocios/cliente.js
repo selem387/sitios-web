@@ -70,7 +70,7 @@ function ir(e) {
 }
 
 /* ---------------- Ficha ---------------- */
-const para = (b) => `<div><h3>A quién le llega</h3><dl class="quien"><dt>Negocio</dt><dd>${esc(b.n)}</dd><dt>WhatsApp</dt><dd>${esc(b.cel || 'No tiene')}</dd><dt>Sale desde</dt><dd>WhatsApp de Intiviso (${esc(CFG.intiviso)})</dd></dl></div>`;
+const para = (b) => `<div><h3>A quién le llega</h3><dl class="quien"><dt>Negocio</dt><dd>${esc(b.n)}</dd><dt>WhatsApp</dt><dd>${esc(b.cel || 'No tiene')}</dd><dt>Sale desde</dt><dd>${esc(CFG.sale)}</dd></dl></div>`;
 const carta = (t, m) => `<div><h3>${t}</h3><div class="msg">${esc(m)}</div></div>`;
 const props = (b) => `<div><h3>Propuestas que verá</h3><div class="props">${b.props.map(([i, nom]) => `<div class="prop"><a class="abre" href="${editorDe(b, i)}" aria-label="Abrir la propuesta ${i} en el editor">${mini(b, i)}</a><b>Propuesta ${i}${nom ? ' · ' + esc(nom) : ''}</b><div class="fila"><a class="enlace" href="${editorDe(b, i)}">Editar</a></div></div>`).join('')}</div></div>`;
 // Abre WhatsApp en otra pestaña con el texto escrito: el servidor lo anota y no manda nada.

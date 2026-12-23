@@ -310,7 +310,8 @@ export function registrarNegocios(app, operador, deps = {}) {
     const { res, cuenta } = await operador(c);
     if (res) return res;
     const { paginaNegocios } = await import('./negocios_pagina.js');
-    return c.html(paginaNegocios({ items: await leer({ cuenta }), cuenta }), 200, sinCache);
+    const whatsapp = await import('./remitente.js').then((m) => m.whatsappDe(cuenta.email)).catch(() => null);
+    return c.html(paginaNegocios({ items: await leer({ cuenta }), cuenta, whatsapp }), 200, sinCache);
   });
   app.get('/negocios/datos', async (c) => {
     const { res, cuenta } = await operador(c);
