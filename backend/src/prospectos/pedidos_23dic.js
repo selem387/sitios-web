@@ -169,3 +169,26 @@ export async function cambiarPorAprobadasUnaVez({ clave = 'coyote_cambio_cc_i_23
   } catch (err) { console.error('[pedidos-23dic] cambiar', folio, err.message); }
   await pdb.q(`INSERT INTO prospeccion.config (clave, valor) VALUES ($1, $2) ON CONFLICT DO NOTHING`, [clave, JSON.stringify(r ? { agregadas: r.agregadas, siguenFaltando: r.siguenFaltando } : null)]);
 }
+
+/** Solo lee (23-dic-2026, Coyote Maya): por qué una letra no salió al completar. Escribe en la bitácora lo que la revisión
+ * de las propuestas guardó sobre esa letra en los últimos intentos. No cambia nada. */
+export async function porQueNoSalioUnaVez({ clave = 'diag_vamgfr_aj_23dic', folio = 'vamgfr', letra = 'AJ', limite = 8 } = {}) {
+  if (!pdb.activo()) return;
+  if ((await pdb.q(`SELECT 1 FROM prospeccion.config WHERE clave = $1`, [clave])).rows.length) return;
+  try {
+    const n = await pdb.porFolio(folio);
+    if (!n?.entrevista_id) return;
+    const r = await edb.q(`SELECT creado, datos FROM eventos WHERE entrevista_id = $1 AND tipo = 'revision_opciones' ORDER BY id DESC LIMIT 40`, [n.entrevista_id]).catch(async () => edb.q(`SELECT datos FROM eventos WHERE entrevista_id = $1 AND tipo = 'revision_opciones' ORDER BY id DESC LIMIT 40`, [n.entrevista_id]));
+    let vistos = 0;
+    for (const fila of r.rows) {
+      const d = typeof fila.datos === 'string' ? JSON.parse(fila.datos) : fila.datos;
+      const v = (d?.revision || []).find((x) => x.letra === letra);
+      const genero = (d?.sin_defectos || []).includes(letra) || (d?.pasan || []).includes(letra) || v;
+      if (!genero) continue;
+      L(`${folio} ${letra} ${fila.creado ? new Date(fila.creado).toISOString() : ''} intento ${d.intento}: ${v ? `ok=${v.ok} medibles=${v.medibles} · ${(v.problemas || []).slice(0, 4).join(' | ').slice(0, 700)}` : 'sin revisión guardada'} · sin defectos: ${(d.sin_defectos || []).join(',')}`);
+      if (++vistos >= limite) break;
+    }
+    if (!vistos) L(`${folio} ${letra}: ningún intento guardado con esa letra (${r.rows.length} revisiones vistas)`);
+  } catch (err) { console.error('[pedidos-23dic] por qué no salió', folio, letra, err.message); }
+  await pdb.q(`INSERT INTO prospeccion.config (clave, valor) VALUES ($1, $2) ON CONFLICT DO NOTHING`, [clave, new Date().toISOString()]);
+}
