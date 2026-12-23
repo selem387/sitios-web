@@ -87,7 +87,8 @@ export async function rehacerMes(folio, { motivo = 'con las mejoras', escritos =
  * { paso, encender: ['ideas', …], folios: ['43khae'] | null (todos los que se pueda), cuantos: 1 (los primeros que se pueda de esa lista) }
  */
 // 23-dic-2026: primero uno, de punta a punta con la IA real, para medir su costo y leer sus 30 textos. Márago; si alguien ya lo tocó, el que sigue.
-export const PLAN = { paso: 'prueba-1', encender: ['tono_propio', 'ideas', 'tendencias_mes'], folios: ['43khae', 'g49mj2', '6yg3pc'], cuantos: 1 };
+// Las promociones confirmadas y las fechas de Mérida pasaron su ensayo con la IA real (4 de 4 cada una). Las fechas se escriben cuando el negocio acepta.
+export const PLAN = { paso: 'prueba-1', encender: ['ofertas', 'tono_propio', 'ideas', 'tendencias_mes', 'fechas_locales'], folios: ['43khae', 'g49mj2', '6yg3pc'], cuantos: 1 };
 export async function correrPlan({ plan = PLAN, escritos = null, log = console.log } = {}) {
   if (!plan) return null;
   await migrarRegenerar();
