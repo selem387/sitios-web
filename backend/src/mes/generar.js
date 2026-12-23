@@ -111,7 +111,7 @@ export async function mirar(p, cuadros, m, { pedir } = {}) {
 - una foto rota, en blanco, muy borrosa o deformada; logo de otro negocio;
 - el texto nombra un producto y la foto que lo acompaña muestra claramente otra cosa;
 - faltas de ortografía en pantalla.
-Un cuadro a media transición, una palabra a medio aparecer, los bordes propios de un estilo (marco, polaroid, franjas de cine) o los subtítulos NO son fallas: abajo salen de dos o tres palabras a la vez, así que una frase incompleta ("hojas grandes de") es normal, y las letras blancas con borde negro sobre la foto sí se leen. Si todo está bien, ok es true.`,
+Un cuadro a media transición, una palabra a medio aparecer, los bordes propios de un estilo (marco, polaroid, franjas de cine) o los subtítulos NO son fallas: abajo salen de dos o tres palabras a la vez, así que una frase incompleta ("hojas grandes de") es normal, y las letras blancas con borde negro sobre la foto, o sobre el borde de un marco o polaroid, sí se leen y no están cortadas. "Cortada" es solo la letra a la que le falta un pedazo. Si todo está bien, ok es true.`,
     contenido: [...imgs, { type: 'text', text: `Negocio: ${m.nombre} (${m.giro}). Formato: ${porClave.get(p.formato)?.nombre}. Textos en pantalla: ${p.escenas.map((e) => e.pantalla).join(' | ')}. Voz: ${p.escenas.map((e) => e.voz).join(' ')} Cierre: ${p.cta.titulo}. ${p.cta.accion}` }],
     schema: { type: 'object', required: ['ok'], properties: { ok: { type: 'boolean' }, fallas: { type: 'array', items: { type: 'string' } } } }, max_tokens: 700, timeoutMs: 90000,
   });
@@ -167,6 +167,7 @@ export async function hacerUna(n, mes, p, m, { colores, deps = {} } = {}) {
     // La huella del guion va en la referencia: el publicador devuelve el video que ya tiene de esa referencia, y con otro texto debe hacer otro.
     const ref = `${mes}-${String(p.n).padStart(2, '0')}-${p.formato}${p.version ? `-v${p.version}` : ''}-${huella(p).slice(0, 6)}`;
     const r = await D.pieza(n, ref, armarPieza(p, p.formato, m, { colores, voz: vozDe(n.folio) }));
+    p.ultimo = r.url;
     const archivo = path.join(dir, 'v.mp4');
     await D.bajar(r.url, archivo);
     const t = await D.revisarVideo(archivo, dir);
@@ -178,7 +179,7 @@ export async function hacerUna(n, mes, p, m, { colores, deps = {} } = {}) {
     // Al último intento se queda con lo que salió si el archivo está bien, y queda anotado para que lo vea la operadora.
     if (!t.ok || (!v.ok && p.intentos < INTENTOS)) throw new Error(motivos.join('; ') || 'no pasó la revisión');
     Object.assign(p, { video: r.url, imagen: await D.guardarImagen(t.cuadros[cuadroDe(p)] || t.cuadros[0]), duracion: Math.round(t.duracion * 10) / 10, estado: 'lista', aviso: v.ok ? v.aviso || null : motivos.join('; '), motivo: null });
-    delete p.anterior;
+    delete p.anterior; delete p.ultimo;
   } catch (e) {
     p.motivo = String(e.message).slice(0, 300);
     p.sin = [...new Set([...(p.sin || []), p.formato])];
@@ -313,7 +314,7 @@ export async function preparar(id, { log = (t) => console.log(`[mes] ${t}`), dep
       await Promise.all(Array.from({ length: A_LA_VEZ }, async () => {
         for (let p; !caido && (p = cola.shift());) {
           await hacerUna(n, f.mes, p, m, { colores, deps });
-          L(`${p.n} ${p.formato}: ${p.estado}${p.motivo ? ` (${p.motivo})` : ''}${p.aviso ? ` aviso: ${p.aviso}` : ''}${p.estado === 'lista' ? ` | ${p.duracion}s | voz: ${p.oido || '(sin oír)'} | ${p.video}` : ''}`);
+          L(`${p.n} ${p.formato}: ${p.estado}${p.motivo ? ` (${p.motivo})${p.ultimo ? ` ${p.ultimo}` : ''}` : ''}${p.aviso ? ` aviso: ${p.aviso}` : ''}${p.estado === 'lista' ? ` | ${p.duracion}s | voz: ${p.oido || '(sin oír)'} | ${p.video}` : ''}`);
           // El publicador caído o sin la ruta no es culpa de la publicación: no le gasta intentos y se sigue después.
           if (/publicador (404|5\d\d)|fetch failed|falta PUBLICADOR/.test(p.motivo || '')) { p.intentos -= 1; p.estado = 'pendiente'; p.sin = []; caido = p.motivo; }
           await guardar(f);
