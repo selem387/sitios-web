@@ -10,7 +10,7 @@ import { promisify } from 'node:util';
 import { config } from '../config.js';
 import * as pdb from '../prospectos/db.js';
 import { materialDe } from './material.js';
-import { escribir, ordenar, catalogar } from './guion.js';
+import { escribir, ordenar, catalogar, revisar, textoMaterial } from './guion.js';
 import { armarPieza, repartir, vozDe, porClave } from './plantillas.js';
 
 const correr = promisify(execFile);
@@ -163,6 +163,12 @@ export async function coloresDelNegocio(m, e) {
   return [...lista, ...(c || []).map((x) => (typeof x === 'string' ? x : x?.hex)).filter(Boolean)];
 }
 const enMarcha = new Set();
+/** Guiones escritos y revisados a mano para un negocio (mes/escritos/<folio>.json). Si los hay, la IA no escribe los suyos. */
+export async function escritosDe(folio) {
+  if (!/^[a-z0-9]+$/.test(folio)) return [];
+  return JSON.parse(await fs.readFile(new URL(`./escritos/${folio}.json`, import.meta.url), 'utf8').catch(() => '[]'));
+}
+
 
 /** Lleva un mes hasta el final. Se puede llamar las veces que haga falta. → fila */
 export async function preparar(id, { log = (t) => console.log(`[mes] ${t}`), deps = {} } = {}) {
@@ -183,13 +189,21 @@ export async function preparar(id, { log = (t) => console.log(`[mes] ${t}`), dep
     if (m.fotos.length < 3) { f.estado = 'error'; f.error = `solo tiene ${m.fotos.length} fotos que sirvan; hacen falta 3`; await guardar(f); L(f.error); return f; }
     const total = Math.min(POR_MES, diasDe(f.mes));
     // 1) Guiones
-    if (f.guion_v !== GUION_V) {
+    const aMano = await (deps.escritos || escritosDe)(n.folio), version = GUION_V * 1000 + aMano.length;
+    if (f.guion_v !== version) {
       if (f.publicaciones.length && !f.publicaciones.some((p) => p.video)) { L(`guiones de la versión ${f.guion_v}: se escriben otra vez`); f.publicaciones = []; }
-      await pdb.q('UPDATE prospeccion.meses SET guion_v=$2, publicaciones=$3 WHERE id=$1', [f.id, GUION_V, JSON.stringify(f.publicaciones)]);
+      await pdb.q('UPDATE prospeccion.meses SET guion_v=$2, publicaciones=$3 WHERE id=$1', [f.id, version, JSON.stringify(f.publicaciones)]);
     }
     if (f.publicaciones.length < total) {
       f.estado = 'guiones'; await guardar(f);
-      const r = await (deps.escribir || escribir)(m, { cuantas: total - f.publicaciones.length, previas: f.publicaciones, log: L });
+      for (const l of textoMaterial(m).split('\n')) L(`material | ${l.slice(0, 900)}`);
+      if (!m.horarios) L('material | (horario: sus datos no coinciden o no hay)');
+      let r;
+      if (aMano.length) {
+        r = { publicaciones: [] };
+        for (const p of aMano) { const mal = revisar(p, m, { previas: [...f.publicaciones, ...r.publicaciones] }); if (mal.length) L(`a mano no pasa "${p.tema}": ${mal.join('; ')}`); else r.publicaciones.push(p); }
+        r.publicaciones = r.publicaciones.slice(0, total - f.publicaciones.length);
+      } else r = await (deps.escribir || escribir)(m, { cuantas: total - f.publicaciones.length, previas: f.publicaciones, log: L });
       const todas = ordenar([...f.publicaciones, ...r.publicaciones]);
       const formatos = repartir(todas, { fotos: m.fotos.length, desde: n.id % 24 });
       f.publicaciones = todas.map((p, i) => ({ estado: 'pendiente', ...p, n: i + 1, dia: i + 1, formato: p.formato || formatos[i] }));

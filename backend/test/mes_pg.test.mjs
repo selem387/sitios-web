@@ -87,6 +87,18 @@ test('Mes de publicaciones', { skip: !PG && 'sin PRUEBAS_PG_URL' }, async (t) =>
     await I.pasada({ deps: { ...deps, revisarVideo: async () => ({ ok: false, motivos: ['negro'], cuadros: [], duracion: 1 }), escribir: async () => ({ publicaciones: [] }) } });
     f = await fila(id); assert.equal(f.estado, 'listo'); assert.equal((await C.leer(token)).publicaciones.length, 30);
   });
+  await t.test('si hay guiones escritos a mano se usan esos, con las mismas reglas, y la IA no escribe', async () => {
+    falla = () => false; caido = true;
+    const { id: otro } = await G.encargar(2, { mes: '2027-03' }), antes = llamadas.escribir;
+    const g = (i, x = {}) => ({ angulo: 'producto', tema: `tema ${i}`, fuente: { cita: 'foto 1' }, texto: `Número distinto ${'abcdefghijklmn'[i]} de las que hay. Una frase más para llegar al largo que pide la revisión, sin decir nada que no sepamos.`,
+      escenas: [{ foto: '1', pantalla: `Gancho ${'abcdefghijklmn'[i]}`, voz: 'uno dos tres' }, { foto: '2', pantalla: 'Otra', voz: 'uno dos tres' }], cta: { titulo: 'Ven', accion: 'Escríbenos', voz: 'Escríbenos ya.' }, ...x });
+    const abre = ['Pan', 'Sol', 'Mar', 'Luz'];
+    const mano = abre.map((w, i) => { const x = g(i); return { ...x, texto: `${w} y sal. ${x.texto}` }; });
+    const r = await G.preparar(otro, { deps: { ...deps, escritos: async () => [...mano, g(9, { fuente: { cita: 'no existe' } })] } });
+    assert.equal(r.publicaciones.length, 4, 'la que no pasa no entra'); assert.equal(llamadas.escribir, antes); assert.equal((await fila(otro)).guion_v % 1000, 5);
+    assert.deepEqual(await G.escritosDe('../x'), []); assert.deepEqual(await G.escritosDe('noexiste'), []);
+    caido = false; await q('DELETE FROM prospeccion.meses WHERE id=$1', [otro]);
+  });
   await t.test('el mes que se prepara es el que sigue, con hora de Mérida', () => {
     assert.equal(G.mesSiguiente(new Date('2026-12-22T18:00:00Z')), '2027-01');
     assert.equal(G.mesSiguiente(new Date('2027-01-31T23:00:00Z')), '2027-02');
