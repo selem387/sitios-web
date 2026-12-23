@@ -229,7 +229,7 @@ export async function hacerUna(n, mes, p, m, { colores, deps = {}, aMano = false
     p.sin = [...new Set([...(p.sin || []), p.formato])];
     p.estado = p.intentos >= INTENTOS ? 'fallo' : 'pendiente';
     // Si se estaba rehaciendo y no salió, se queda la que ya tenía.
-    if (p.estado === 'fallo' && p.anterior) { const a = p.anterior, v = p.version; Object.assign(p, a, { version: v, estado: 'lista', aviso: NO_SALIO }); delete p.anterior; return p; }
+    if (p.estado === 'fallo' && p.anterior) return volver(p);
     if (p.estado === 'pendiente') p.formato = repartir([p], { fotos: m.fotos.length, desde: p.n + p.intentos })[0];
   } finally { await fs.rm(dir, { recursive: true, force: true }).catch(() => {}); }
   return p;
@@ -305,6 +305,16 @@ export async function reabrirCorregidos(folios, { mes = '2027-01', leer = escrit
   return out;
 }
 
+/** Un calendario entregado al que ya no se le pudo hacer el video nuevo se queda con el de antes: nadie se queda viendo "se está regenerando" para siempre. → ¿había algo que conservar? */
+export async function conservar(f) {
+  const van = f.calendario ? f.publicaciones.filter((p) => p.anterior && p.estado !== 'lista') : [];
+  if (!van.length) return false;
+  for (const p of van) volver(p);
+  Object.assign(f, { estado: 'listo', error: null });
+  await guardar(f);
+  return true;
+}
+const volver = (p) => { const v = p.version; Object.assign(p, p.anterior, { version: v, estado: 'lista', aviso: NO_SALIO }); delete p.anterior; delete p.queda; return p; };
 /** Las fotos se miran una sola vez; después se usa lo que quedó guardado. */
 async function verFotos(f, m, { deps = {}, L }) {
   if (!f.fotos) { f.fotos = await (deps.catalogar || catalogar)(m); await pdb.q('UPDATE prospeccion.meses SET fotos=$2, latido=now() WHERE id=$1', [f.id, JSON.stringify(f.fotos)]); L(`fotos que sirven: ${f.fotos.length} de ${m.fotos.length}`); }
@@ -375,11 +385,14 @@ export async function preparar(id, { log = (t) => console.log(`[mes] ${t}`), dep
     deps = conMedidor(deps, f.gasto);
     const edb = await import('../entrevista/db.js');
     const e = n.entrevista_id ? await edb.obtener(n.entrevista_id).catch(() => null) : null;
-    const m = await (deps.materialDe || materialDe)(n);
+    // El negocio de prueba es una copia sin fotos propias: su material es el del original (con esto "Modificar video" también se puede probar).
+    const de = n.prueba ? await pdb.porFolio((await import('./prueba.js')).ORIGEN) || n : n, m = await (deps.materialDe || materialDe)(de);
+    if (de !== n && !f.fotos?.length) f.fotos = (await pdb.q('SELECT fotos FROM prospeccion.meses WHERE negocio_id=$1 AND jsonb_array_length(fotos) > 0 ORDER BY mes DESC LIMIT 1', [de.id])).rows[0]?.fotos || null;
     m.ciudad = m.direccion?.ciudad || ''; m.contacto = m.redes.instagram ? `@${String(m.redes.instagram).replace(/^@/, '')}` : m.whatsapp ? String(m.whatsapp).replace(/^(\d{3})(\d{3})(\d{4})$/, '$1 $2 $3') : '';
     if (f.fotos && f.flotante) { const k = ponerAlDia(f, m); if (k) { await pdb.q('UPDATE prospeccion.meses SET fotos=$2 WHERE id=$1', [f.id, JSON.stringify(f.fotos)]); await guardar(f); L(`cambiaron sus fotos o su logo: ${k} se hacen otra vez`); } }
     if (f.logo !== (m.logo || '')) await pdb.q('UPDATE prospeccion.meses SET logo=$2 WHERE id=$1', [f.id, m.logo || '']);
     await verFotos(f, m, { deps, L });
+    if (m.fotos.length < 3 && await conservar(f)) { L('sin fotos para otro video: se quedan los de antes'); return f; }
     if (m.fotos.length < 3) { f.estado = 'error'; f.error = `solo tiene ${m.fotos.length} fotos que sirvan; hacen falta 3`; await guardar(f); L(f.error); return f; }
     const total = f.flotante ? POR_MES : Math.min(POR_MES, diasDe(f.mes));
     // 1) Guiones
@@ -421,7 +434,7 @@ export async function preparar(id, { log = (t) => console.log(`[mes] ${t}`), dep
       const r = await (deps.escribir || escribir)(m, { cuantas: 1, previas: f.publicaciones.filter((x) => x !== p && x.escenas), nota: p.nota, ...(p.queda ? { texto: p.queda } : {}), log: L }), g = r.publicaciones[0];
       if (g) { Object.assign(p, g, { estado: 'pendiente' }, p.queda ? { texto: p.queda } : {}); delete p.queda; p.formato ||= repartir([p], { fotos: m.fotos.length, desde: p.n + (p.version || 0) })[0]; }
       else if (!p.anterior) Object.assign(p, { estado: 'fallo', motivo: 'no salió un texto nuevo' });
-      else { const v = p.version; Object.assign(p, p.anterior, { version: v, estado: 'lista', aviso: NO_SALIO }); delete p.anterior; delete p.queda; }
+      else volver(p);
       await guardar(f);
     } };
     await reescribe();
