@@ -248,7 +248,7 @@ test('Venta de planes', { skip: !PG && 'sin PRUEBAS_PG_URL' }, async (t) => {
     const c = await C.leer(cal.token), avisar = async (_, l) => avisos.push(l.join(' '));
     // Mientras la operadora no las revise, el negocio no las ve ni cuenta nada.
     assert.match(await (await app.request(`/calendario/${cal.token}`)).text(), /Estamos terminando/); await V.alEvento(c, { tipo: 'plan', plan: 'anio' }, { avisar }); assert.equal(avisos.length, 0); assert.equal((await mes('real11')).plan, null);
-    assert.equal((await app.request('/negocios/real11/publicaciones')).headers.get('location'), `/calendario/${cal.token}?eq=1`);
+    assert.equal((await app.request('/negocios/real11/publicaciones')).headers.get('location'), `${V.urlDe(cal.token)}?eq=1`);
     mira = { operador: true, equipo: true };
     const op = (b) => post(`/calendario/${cal.token}/decidir?eq=1`, b), rv = await (await app.request(`/calendario/${cal.token}?eq=1`)).text();
     assert.match(rv, /El negocio todavía no las ve/); assert.match(rv, /id="revisadas"/); assert.match(rv, /"revisa":true/);

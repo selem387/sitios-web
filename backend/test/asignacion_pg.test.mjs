@@ -5,7 +5,7 @@ import assert from 'node:assert/strict';
 import crypto from 'node:crypto';
 
 const PG = process.env.PRUEBAS_PG_URL;
-test('Asignación: quien le da a "Editar propuestas" se queda con el negocio', { skip: !PG && 'sin PRUEBAS_PG_URL' }, async (t) => {
+test('Asignación: quien le da a "Editar sitios" se queda con el negocio', { skip: !PG && 'sin PRUEBAS_PG_URL' }, async (t) => {
   const base = await (await import('./ayuda/pg.mjs')).basePropia('asignacion');
   process.env.DATABASE_URL = base.url; process.env.PROSPECCION_DATABASE_URL = base.url; process.env.ENTREVISTA_DB = `${base.db}_entrevista`;
   const pg = (await import('pg')).default, pool = new pg.Pool({ connectionString: base.url, max: 2 }), q = (s, p = []) => pool.query(s, p);
@@ -45,7 +45,7 @@ test('Asignación: quien le da a "Editar propuestas" se queda con el negocio', {
     await ver('ana', '/negocios');
     for (const f of TODOS) assert.equal(await dueno(f), null, f);
   });
-  await t.test('Ana le da a "Editar propuestas": es suyo, Bea ya no lo ve y la general sí', async () => {
+  await t.test('Ana le da a "Editar sitios": es suyo, Bea ya no lo ve y la general sí', async () => {
     const r = await ver('ana', '/editor/aaaa11/1');
     assert.equal(r.status, 200); assert.match(await r.text(), /data-lista="aprobar"/);
     assert.equal(await dueno('aaaa11'), 'ana@x.mx');
@@ -117,6 +117,26 @@ test('Asignación: quien le da a "Editar propuestas" se queda con el negocio', {
     assert.equal((await ver('ana', '/negocios/bbbb11/info')).status, 200); assert.equal((await ver('general', '/negocios/bbbb11/info')).status, 200);
     const r = await ver('bea', '/negocios/bbbb11/info'); assert.equal(r.status, 409); assert.match(await r.text(), /asignado a otro operador/);
     assert.equal((await ver('ana', '/negocios/zzzz99/info')).status, 404);
+  });
+  await t.test('"Editar publicaciones": cuenta las hechas, abre su calendario de equipo y respeta la asignación', async () => {
+    const M = await import('../src/mes/generar.js'), C = await import('../src/calendario/index.js');
+    await M.migrar(); await C.migrar();
+    await q(`UPDATE prospeccion.negocios SET asignado_a=NULL WHERE folio IN ('bbbb11','cccc11')`);
+    const pub = async (k, f) => (await lista(k)).find((x) => x.f === f).pub, ruta = '/negocios/cccc11/publicaciones';
+    assert.equal(await pub('ana', 'cccc11'), 0);
+    const vacio = await ver('ana', ruta); assert.equal(vacio.status, 404); assert.match(await vacio.text(), /todavía no tiene publicaciones/);
+    assert.equal(await dueno('cccc11'), null, 'sin publicaciones no se queda con él');
+    // Mes a medio hacer: su calendario ya existe con la referencia, pero el mes todavía no lo tiene puesto.
+    const tok = 'a'.repeat(22), ps = [{ estado: 'lista' }, { estado: 'lista' }, { estado: 'pendiente' }];
+    await q(`INSERT INTO prospeccion.meses (negocio_id, mes, publicaciones) SELECT id, '2027-01', $1 FROM prospeccion.negocios WHERE folio='cccc11'`, [JSON.stringify(ps)]);
+    await edb.q(`INSERT INTO calendarios (token, referencia, negocio, mes, publicaciones) VALUES ($1,'prospecto:cccc11:2027-01','Café Tres','2027-01','[]')`, [tok]);
+    assert.equal(await pub('ana', 'cccc11'), 2, 'solo las que ya están hechas');
+    assert.ok(!JSON.stringify(await lista('ana')).includes(tok), 'el token no sale a la página');
+    const r = await ver('ana', ruta); assert.equal(r.status, 302); assert.match(r.headers.get('location'), new RegExp(`/calendario/${tok}\\?eq=1$`)); assert.equal(r.headers.get('cache-control'), 'no-store');
+    assert.equal(await dueno('cccc11'), 'ana@x.mx', 'como al editar sus sitios: se queda con él');
+    const b = await ver('bea', ruta); assert.equal(b.status, 409); assert.match(await b.text(), /asignado a otro operador/);
+    assert.equal((await ver('general', ruta)).status, 302); assert.equal(await dueno('cccc11'), 'ana@x.mx');
+    assert.equal((await ver('ana', '/negocios/zzzz99/publicaciones')).status, 404);
   });
   await t.test('"Liberar negocio": una operadora no lo ve ni puede usarlo, ni con la dirección directa', async () => {
     await q(`UPDATE prospeccion.negocios SET asignado_a='ana@x.mx', asignado_en=now() WHERE folio='aaaa11'`);

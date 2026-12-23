@@ -15,7 +15,7 @@ import { conLigaUnica, codigoFijo, ponerCodigo } from './ligas.js';
 import { SQL_MES, paraFicha } from '../mes/venta.js';
 import { migrarRecorrido, pedir, cancelar, enRecorrido } from './recorrido.js';
 import { registrarPrueba } from '../mes/prueba.js';
-import { COLUMNAS, AJENO, NO_LIBERA, ajeno, cartel, liberar, puedeLiberar } from './asignacion.js';
+import { COLUMNAS, AJENO, NO_LIBERA, ajeno, cartel, liberar, puedeLiberar, tomar } from './asignacion.js';
 
 const R = () => import('./rutas.js');
 const DIA = 86400e3;
@@ -99,7 +99,7 @@ export function etapaDe(f, nv, { ahora = new Date() } = {}) {
     return { e: 'listos', desde: fecha(f.propuestas_aprobadas_en), estado };
   }
   // Desde cuándo están sus propuestas de ahora: cuando se rehicieron o, si no se guardó, la primera revisión de ese juego.
-  return { e: 'revisar', desde: max(f.regenerado_en, f.primera_revision), estado: porSalir(f) || (nv < MINIMO ? `${plural(nv, 'propuesta', 'propuestas')}, ${MINIMO - nv === 1 ? 'falta' : 'faltan'} ${MINIMO - nv} para el mínimo` : plural(nv, 'propuesta', 'propuestas')) };
+  return { e: 'revisar', desde: max(f.regenerado_en, f.primera_revision), estado: `${plural(nv, 'sitio', 'sitios')}${porSalir(f) ? `. ${porSalir(f)}` : nv < MINIMO ? `, ${MINIMO - nv === 1 ? 'falta' : 'faltan'} ${MINIMO - nv} para el mínimo` : ''}` };
 }
 
 /** Atraso con su criterio a la vista. → { dias, tarde: texto | null } */
@@ -164,6 +164,8 @@ export async function paraPagina(f, { ahora = new Date(), operadora = null, libe
   const x = { f: f.folio, n: f.nombre, g: giroDe(f), e: et.e, d: at.dias, o: op === 'el equipo' ? '' : op || '', s: et.estado, tarde: at.tarde, p1: vis[0]?.i || null };
   const cel = f.wa0?.destino || A.celular(f);
   if (et.e === 'preparacion') x.fase = et.fase;
+  // "N publicaciones" (23-dic-2026): las que ya están hechas y revisadas de su mes más nuevo.
+  if (et.e === 'revisar') x.pub = Number(f.mes_pub?.listas) || 0;
   // Sus publicaciones del mes y qué toca mandarle (mes/venta.js).
   const mp = et.e === 'bajas' ? null : paraFicha(f, { ahora });
   if (mp) { x.mes = mp; if (mp.puede && !x.cel) x.cel = conMas(cel); }
@@ -308,6 +310,14 @@ export async function abrirRespuesta(n, texto) {
 }
 export async function abrirCobro(n) { return waDe(n, (await import('./suscripcion_prospecto.js')).textos.pagoFallido(n)); }
 
+/** Dónde revisa el equipo las publicaciones de un negocio: su calendario en la vista del equipo (también en adelanto). null si no hay. */
+export async function dondePublicaciones(n) {
+  const V = await import('../mes/venta.js'), m = await V.mesDe(n);
+  if (!Number(m?.listas)) return null;
+  const token = m.calendario || (await (await import('../calendario/index.js')).porReferencia(`prospecto:${n.folio}:${m.mes}`).catch(() => null))?.token;
+  return token ? `${V.urlDe(token)}?eq=1` : null;
+}
+
 /* ---------------- Rutas (websites.timewins.ai/negocios, solo operadores) ---------------- */
 
 export function registrarNegocios(app, operador, deps = {}) {
@@ -336,20 +346,19 @@ export function registrarNegocios(app, operador, deps = {}) {
     if (ajeno(n, cuenta)) return cartel(c, n);
     return c.html(await (await import('./rutas.js')).infoNegocio(n, cuenta, `https://${DOMINIOS()[0]}`), 200, sinCache);
   });
-  // "Editar publicaciones": siempre esta dirección por folio. Lleva a su calendario como lo ve el equipo, donde la operadora revisa las 30,
-  // las corrige o las manda rehacer y las aprueba (mes/revision.js). Mirarlo no lo asigna.
+  // "Editar publicaciones" (23-dic-2026, Sebastián). Como "Editar sitios": quien lo abre se queda con el negocio, y si ya es de otro
+  // sale el cartel. Dirección fija para el equipo; la página donde se revisan es la que diga dondePublicaciones.
   app.get('/negocios/:folio/publicaciones', async (c) => {
     const { res, cuenta } = await operador(c);
     if (res) return res;
     const n = await (deps.porFolio || pdb.porFolio)(c.req.param('folio'));
     if (!n) return c.text('No encontrado', 404);
     if (ajeno(n, cuenta)) return cartel(c, n);
-    const m = await (deps.mesDe || (await import('../mes/venta.js')).mesDe)(n);
-    // Mientras se hacen los videos ya hay un adelanto con foto y texto.
-    const cal = m && (m.calendario || (await (deps.porReferencia || (await import('../calendario/index.js')).porReferencia)(`prospecto:${n.folio}:${m.mes}`).catch(() => null))?.token);
-    if (cal) return c.redirect(`/calendario/${cal}?eq=1`, 302);
-    const { paginaSuelta } = await import('./negocios_pagina.js');
-    return c.html(paginaSuelta('Sus publicaciones', `<h1>${m ? 'Se están haciendo' : 'Todavía no se empiezan'}</h1><p>${m?.estado === 'error' ? 'No se pudieron terminar. El equipo técnico las revisa.' : m ? 'Primero se escriben las 30 y luego se hacen sus videos. En cuanto estén escritas las ves aquí.' : 'Este negocio todavía no tiene sus 30 publicaciones.'}</p><p><a href="/negocios">Regresar al listado</a></p>`), 200, sinCache);
+    const liga = await (deps.dondePublicaciones || dondePublicaciones)(n);
+    if (!liga) return c.html((await import('./negocios_pagina.js')).paginaAviso(`${n.nombre} todavía no tiene publicaciones que se puedan abrir.`, 'Aún no hay publicaciones'), 404, sinCache);
+    if (!(await tomar(n, cuenta))) return cartel(c, n);
+    c.header('cache-control', 'no-store');
+    return c.redirect(liga, 302);
   });
   // Miniatura de una propuesta (captura en chico, guardada). Si aún no está, se encarga y la página la vuelve a pedir.
   app.get('/negocios/mini/:folio/:n{[0-9]+}', async (c) => {

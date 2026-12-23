@@ -6,7 +6,7 @@ let items = CFG.items;
 const mem = { get(k) { try { return sessionStorage.getItem(k); } catch { return null; } }, set(k, v) { try { sessionStorage.setItem(k, v); } catch {} }, del(k) { try { sessionStorage.removeItem(k); } catch {} } };
 const E = {
   preparacion: { n: 'En preparación', b: 'Ver avance', que: 'El sistema está armando sus propuestas. Solo entras si algo se atoró.', vac: 'Nada en preparación', sig: 'Los negocios nuevos aparecen aquí en cuanto el sistema empieza a armar sus propuestas.' },
-  revisar: { n: 'Por revisar', b: 'Editar propuestas', que: 'Mira las propuestas, quita las que no sirvan y aprueba el resto.', vac: 'No hay nada por revisar', sig: 'Lo que apruebes pasa a Por enviar.' },
+  revisar: { n: 'Por revisar', b: 'Editar sitios', que: 'Mira sus sitios, quita los que no sirvan y aprueba el resto.', vac: 'No hay nada por revisar', sig: 'Lo que apruebes pasa a Por enviar.' },
   listos: { n: 'Por enviar', b: 'Enviar Propuestas', que: 'Ya están aprobados. Antes de enviar ves el mensaje y a quién le llega.', vac: 'No hay nada por enviar', sig: 'Aprueba alguno en Por revisar y aparecerá aquí con su mensaje escrito.' },
   enviados: { n: 'Enviados', b: 'Dar seguimiento', que: 'Ya se les escribió y no han contestado. Si contestan, pasan solos a Interesados.', vac: 'Nadie pendiente de contestar', sig: 'Envía alguno de Por enviar.' },
   interesados: { n: 'Interesados', b: 'Dar seguimiento', que: 'Contestaron, eligieron una propuesta o ya tienen su liga de pago. Cuando se suscriben, pasan solos a Clientes.', vac: 'Todavía no hay interesados', sig: 'En cuanto un negocio conteste, aparecerá aquí.' },
@@ -37,7 +37,12 @@ const accion = (b) => {
   return `<button class="${b.e === 'listos' ? 'b1' : 'b2'}" type="button" data-${b.e === 'listos' && b.nuevo ? 'pide' : 'abre'}="${b.f}" ${al}>${t}</button>`;
 };
 const quienEs = (b) => esc([GI[b.g], b.o].filter(Boolean).join(' · '));
-const fila = (b) => `<li>${mini(b, b.p1)}<div><h3>${esc(b.n)}</h3><small>${quienEs(b)}</small></div><div class="estado">${esc(b.s)}${b.mes && (b.e !== 'revisar' || b.mes.revisar) ? `<span class="demes">${esc(b.mes.titulo)}. ${esc(b.mes.estado)}</span>` : ''}${b.tarde ? `<span class="tarde">${esc(b.tarde)}</span>` : ''}</div><div class="acc">${b.e === 'listos' ? `<a class="b2" href="${info(b)}" aria-label="Info del negocio: ${esc(b.n)}">Info del negocio</a>` : ''}${accion(b)}${b.lib ? `<button class="b2" type="button" data-libera="${b.f}" aria-label="Liberar negocio: ${esc(b.n)}">Liberar negocio</button>` : ''}</div></li>`;
+// Por revisar (23-dic-2026, Sebastián): los sitios con su botón al lado y, en otra columna, las publicaciones con el suyo.
+const pubs = (b) => (b.pub ? `${b.pub} ${b.pub === 1 ? 'publicación' : 'publicaciones'}` : 'Sin publicaciones todavía');
+const editaPub = (b) => { const t = 'Editar publicaciones', al = `aria-label="${t}: ${esc(b.n)}"`; return b.pub ? `<a class="b2" href="/negocios/${b.f}/publicaciones" ${al}>${t}</a>` : `<button class="b2" type="button" disabled ${al}>${t}</button>`; };
+const libera = (b, c) => (b.lib ? `<button class="${c}" type="button" data-libera="${b.f}" aria-label="Liberar negocio: ${esc(b.n)}">Liberar negocio</button>` : '');
+const filaRevisar = (b) => `<li>${mini(b, b.p1)}<div><h3>${esc(b.n)}</h3><small>${quienEs(b)}</small>${libera(b, 'enlace')}</div><div class="par2"><span>${esc(b.s)}</span>${accion(b)}</div><div class="par2"><span>${pubs(b)}</span>${editaPub(b)}</div></li>`;
+const fila = (b) => b.e === 'revisar' ? filaRevisar(b) : `<li>${mini(b, b.p1)}<div><h3>${esc(b.n)}</h3><small>${quienEs(b)}</small></div><div class="estado">${esc(b.s)}${b.mes ? `<span class="demes">${esc(b.mes.titulo)}. ${esc(b.mes.estado)}</span>` : ''}${b.tarde ? `<span class="tarde">${esc(b.tarde)}</span>` : ''}</div><div class="acc">${b.e === 'listos' ? `<a class="b2" href="${info(b)}" aria-label="Info del negocio: ${esc(b.n)}">Info del negocio</a>` : ''}${accion(b)}${libera(b, 'b2')}</div></li>`;
 
 function minis(raiz) {
   for (const im of raiz.querySelectorAll('img[data-mini]')) {
@@ -58,7 +63,7 @@ function pinta() {
     const otras = [...ET, 'bajas'].filter((e) => e !== S.tab && de(e).length), f = S.q || S.giro || S.op, ira = (e) => `<button class="b1" type="button" data-tab="${e}">Ir a ${E[e].n}</button>`;
     h = f ? `<div class="vacio"><h2>Ninguno en ${E[S.tab].n} con esa búsqueda</h2>${otras.length ? `<p>Sí hay en otra etapa:</p>${otras.map((e) => `<button class="b2" type="button" data-tab="${e}">${E[e].n} (${de(e).length})</button>`).join('')}` : '<p>Tampoco en las otras etapas.</p>'}<button class="enlace" type="button" data-limpia>Quitar búsqueda y filtros</button></div>`
       : `<div class="vacio"><h2>${E[S.tab].vac}</h2><p>${E[S.tab].sig}</p>${S.tab === 'listos' && de('revisar').length ? ira('revisar') : ['revisar', 'enviados'].includes(S.tab) && de('listos').length ? ira('listos') : ''}</div>`;
-  } else h = `<ul class="lista${S.tab === 'listos' ? ' dos' : ''}">${l.map(fila).join('')}</ul>`;
+  } else h = `<ul class="lista${S.tab === 'listos' ? ' dos' : S.tab === 'revisar' ? ' rev' : ''}">${l.map(fila).join('')}</ul>`;
   $('list').innerHTML = h; minis($('list'));
   const s = l[0] && boton(l[0]) ? l[0] : null; $('sig').hidden = !s;
   if (s) { $('sigB').textContent = boton(s) + ': ' + s.n; $('sigB').dataset.sig = s.f; }
