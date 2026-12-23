@@ -32,12 +32,12 @@ export async function pedirJSON(opciones) {
 
 /**
  * Pide a un modelo por su nombre. La pasarela contesta con qwen-plus cualquier petición con formato de Claude, sin importar cuál se
- * pida; con formato de chat sí respeta el nombre. Si contesta otro modelo (su respaldo), lanza.
+ * pida; con formato de chat sí respeta el nombre, y corta a los 150 segundos. Si contesta otro modelo (su respaldo), lanza.
  */
 async function pedirPorChat({ system, contenido, schema, chat, max_tokens, timeoutMs }) {
   const t0 = Date.now(), res = await fetch(`${config.anthropicBaseUrl}/v1/chat/completions`, {
     method: 'POST', headers: { 'x-api-key': config.anthropicApiKey, authorization: `Bearer ${config.anthropicApiKey}`, 'content-type': 'application/json' }, signal: AbortSignal.timeout(timeoutMs),
-    body: JSON.stringify({ model: chat, max_tokens, enable_thinking: true, thinking_budget: 6000, messages: [
+    body: JSON.stringify({ model: chat, max_tokens, enable_thinking: true, thinking_budget: 2500, messages: [
       { role: 'system', content: `${system}\n\nResponde solo con un objeto JSON válido, sin texto antes ni después, con esta forma:\n${JSON.stringify(schema || { type: 'object' })}` }, { role: 'user', content: contenido }] }),
   });
   const json = await res.json(), fue = res.headers.get('x-ia-modelo') || json?.model || chat;

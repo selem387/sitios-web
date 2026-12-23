@@ -274,10 +274,10 @@ export async function escribir(m, { cuantas = 30, previas = [], pedir = pedirJSO
   previas.forEach(contar);
   const mat = textoMaterial(m), claves = Object.keys(ANGULOS).filter((a) => (m.horarios || a !== 'horario') && (m.resenas.length || a !== 'resena') && (m.publicaciones.length || !['promocion', 'evento'].includes(a)));
   const carriles = cuantas >= 12 ? [claves.filter((_, i) => i % 2 === 0), claves.filter((_, i) => i % 2)] : [claves];
-  const vueltas = Math.ceil(cuantas / 5 / carriles.length) + 6;
+  const vueltas = Math.ceil(cuantas / 3 / carriles.length) + 6;
   const carril = async (angulos) => {
     for (let vuelta = 0; buenas.length < cuantas && vuelta < vueltas; vuelta++) {
-      const n = Math.min(6, cuantas - buenas.length), ya = [...previas, ...buenas];
+      const n = Math.min(4, cuantas - buenas.length), ya = [...previas, ...buenas];
       const porAngulo = angulos.map((a) => `${a} (${ya.filter((p) => p.angulo === a).length}): ${ANGULOS[a]}`).join('\n');
       const contenido = `DATOS DEL NEGOCIO\n${mat}${m.horarios ? '' : '\nHorario: sus datos no coinciden, NO menciones días ni horas de apertura.'}\n\nFOTOS (prefiere las menos usadas, sobre todo en la primera escena)\n${fotosTexto(m, uso)}\n\nÁNGULOS (entre paréntesis, cuántas llevamos; prefiere los que llevan menos y que los datos respalden)\n${porAngulo}\n\n`
         + `YA ESCRITAS (no las repitas)\n${ya.map((p) => `- ${p.angulo} | ${p.tema} | ${p.escenas[0].pantalla} | ${p.texto.slice(0, 40)}`).join('\n') || 'ninguna'}\n\n${nota ? `QUÉ ESTABA MAL EN LA ANTERIOR (lo dijo el equipo; corrígelo sin inventar datos)\n${nota}\n\n` : ''}${rechazos.length ? `ERRORES DE LA TANDA ANTERIOR, no los repitas\n${rechazos.slice(-8).join('\n')}\n\n` : ''}Escribe ${n} publicaciones nuevas.`;
