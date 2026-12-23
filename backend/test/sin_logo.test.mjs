@@ -34,3 +34,9 @@ test('la página usa el nombre corto de la marca si lo tiene; si no, el registra
   assert.equal(nombreVisible({ negocio: { nombre: 'Café Montejo' } }), 'Café Montejo');
   assert.equal(nombreVisible({}), '');
 });
+
+test('el logo que puso la operadora nunca se quita', () => {
+  const e = elegir([{ id: 9, tipo: 'logo', usar: true, origen: 'operadora', analisis: { tipo: 'logo' } }, { id: 10, tipo: 'foto_local', usar: true, analisis: { logo: { url: 'z' } } }]);
+  assert.deepEqual(e.archivos, []);
+  assert.deepEqual(e.logos, [10]);
+});

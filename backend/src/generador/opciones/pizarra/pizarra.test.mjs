@@ -52,3 +52,11 @@ test('la CD con logo: el logo del riel, del escudo y del pie no cuentan como fot
   assert.equal(JSON.stringify(lista).includes('logo'), false, 'el logo no sale como repetido');
   assert.doesNotMatch(html, /Aquí va una foto de tu local/);
 });
+
+test('sin reseñas, la CD no pone el subtítulo entre comillas firmado por el negocio', async () => {
+  const b = { ...brief, oferta: {}, confianza: { testimonios: [] } };
+  const r = await renderPropuestas(b, mat(), textos, { mapa: 'nuevo', solo: 'CD' });
+  const { html } = r.paginas[0];
+  assert.doesNotMatch(html, /<blockquote class="pz-cita">/);
+  assert.equal((html.match(/Recetas de la abuela, todos los días\./g) || []).length <= 2, true, 'el subtítulo no se repite una tercera vez');
+});
