@@ -93,6 +93,7 @@ header p{margin:0;font-size:18px;max-width:34em}
 .dia{display:block;width:100%;text-align:center;transition:transform .2s}
 .foto{position:relative;display:block;aspect-ratio:4/5;border-radius:7px;overflow:hidden;background:#e7e9e4}
 .dia img{width:100%;height:100%;object-fit:cover;display:block}
+.previa{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;pointer-events:none}.deequipo .dia{-webkit-touch-callout:none;-webkit-user-select:none;user-select:none}.deequipo .dia img{-webkit-user-drag:none;pointer-events:none}
 .dia .num{display:block;font-weight:600;font-size:16px;line-height:1.5}
 .num small{font:600 12px/1 Figtree,sans-serif}.conecta{font-size:19px;line-height:1.35}
 .vacio .foto{background:none;border:1px solid var(--linea)}.vacio .num{color:var(--gris)}
@@ -129,7 +130,7 @@ dialog{border:0;padding:0;margin:0;color:var(--tinta);background:#fff;max-width:
 #ver{width:min(980px,94vw);height:min(720px,92dvh);margin:auto;border-radius:16px;overflow:hidden}.cuerpo{display:grid;grid-template-columns:minmax(0,1.15fr) minmax(0,1fr);padding:0}.dias{padding-left:16px}.dias strong{flex:none;min-width:19em;font-size:20px}.medio{height:auto;min-height:0;margin:4px 0 20px 20px}.texto{padding:4px 26px 20px;overflow:auto}
 #oferta{width:min(960px,94vw);margin:auto;border-radius:18px;padding:14px 28px 28px}}
 @media(prefers-reduced-motion:reduce){*{transition:none!important}}
-</style></head><body${revisa ? ' class="revisa"' : ''}>
+</style></head><body${equipo ? ` class="deequipo${revisa ? ' revisa' : ''}"` : ''}>
 ${prueba ? '<div class="equipo deprueba"><div class="marco"><b>Prueba.</b> Así lo ve el negocio. <a href="/negocios/prueba">Volver a los pasos de la prueba</a></div></div>' : ''}${equipo ? `${revisa ? '' : `<div class="equipo"><div class="marco"><b>Vista del equipo.</b> Así la ve el negocio. Lo que abras aquí no cuenta como su visita.${operador ? ' Al abrir un día puedes modificar su texto o su video.' : ''}</div></div>`}${espera ? `<div class="equipo falta"><div class="marco"><b>El negocio todavía no las ve.</b> ${revisa ? 'Abre cada una y toca "Aprobar", o modifica su texto o su video. Con todas aprobadas, termina con el botón de abajo.' : adelanto ? 'Primero se terminan los videos y luego se revisan.' : 'Para revisarlas, entra con tu cuenta de operadora.'}</div></div>` : ''}${adelanto ? `<div class="equipo falta"><div class="marco"><b>Adelanto: ${videos ? `${videos} de ${pubs.length} videos hechos` : 'faltan los videos'}.</b> Por ahora ves una foto, el texto y lo que dirá cada video.</div></div>` : ''}` : ''}<header><div class="marco">${rec && !cliente && !revisa ? pasosHtml('publicaciones') : ''}<div class="quien">${cal.logo ? `<img src="${esc(cal.logo)}" alt="${revisa ? '' : esc(cal.negocio)}">` : ''}${revisa || !cal.logo ? `<span>${esc(cal.negocio)}</span>` : ''}</div>
 <h1>${revisa ? `Revisa sus ${pubs.length} publicaciones` : cliente ? `Aprueba tus publicaciones${mes ? ` de ${mes}` : ''}` : rec?.paso === 'publicaciones' && !revisa ? '¡Felicidades! Ya elegiste tu página' : mes ? `Tu ${mes} ya está listo` : 'Tu mes de publicaciones ya está listo'}</h1><p>${cliente ? 'Toca un día, mírala y apruébala. Solo sale en tus redes lo que tú apruebas.' : `${rec?.paso === 'publicaciones' && !revisa ? `Estas son las ${pubs.length} publicaciones que preparamos para ti` : `${pubs.length} publicaciones`}${cuenta ? `, ${cuenta}` : ''}. Toca un día para verla.`}</p></div></header>
 <main class="marco">${aviso ? `<p class="aviso conecta">${esc(aviso)}</p>` : ''}${sinFecha ? '<p class="nota">Las fechas se acomodan desde el día en que el negocio elija su página.</p><div class="semana"></div>' : `<div class="semana" aria-hidden="true">${DIAS.map((d) => `<span>${d[0].toUpperCase()}<span>${d.slice(1)}</span></span>`).join('')}</div>`}
@@ -207,7 +208,19 @@ addEventListener('popstate',()=>{if(ignora){ignora--;return}
   const d=ver.open?ver:oferta.open?oferta:null;if(d)return cierra(d,true);
   if(guardia){guardia=false;if(!ofrecido)planes();else back()}});
 addEventListener('pointerdown',()=>{if(VENDE&&!guardia&&!ofrecido&&!ver.open&&!oferta.open){guardia=true;history.pushState({guardia:1},'')}},{once:true});
-$$('.dia[data-i]').forEach(b=>b.onclick=()=>{pinta(+b.dataset.i);abre(ver)});
+const abreDia=(b)=>{pinta(+b.dataset.i);abre(ver)};
+$$('.dia[data-i]').forEach(b=>b.onclick=()=>abreDia(b));
+// El equipo ve moverse la miniatura, sin sonido: con mouse al pasar por encima; en celular mientras deja el dedo, y al levantarlo se abre
+// (si lo desliza para bajar por la página, no). El video se carga en ese momento, no los 30 de entrada.
+if(D.equipo){const quieto=matchMedia('(prefers-reduced-motion:reduce)').matches;$$('.dia[data-i]').forEach(b=>{let v=null,t=0,dedo=null;
+  const para=()=>{clearTimeout(t);if(v){v.pause();v.removeAttribute('src');v.load();v.remove();v=null}};
+  const anda=()=>{para();const p=D.pubs[+b.dataset.i];if(quieto||!p.video)return;t=setTimeout(()=>{v=document.createElement('video');v.className='previa';for(const a of ['muted','loop','playsinline'])v.setAttribute(a,'');v.setAttribute('aria-hidden','true');v.muted=true;v.src=p.video;$('.foto img',b).after(v);const r=v.play();if(r)r.catch(()=>{})},120)};
+  b.addEventListener('pointerenter',e=>{if(e.pointerType==='mouse')anda()});b.addEventListener('pointerleave',e=>{if(e.pointerType==='mouse')para()});b.addEventListener('click',para);
+  b.addEventListener('contextmenu',e=>{if(dedo)e.preventDefault()});
+  b.addEventListener('touchstart',e=>{if(e.touches.length>1){dedo=null;return para()}const q=e.touches[0];dedo={x:q.clientX,y:q.clientY};anda()},{passive:true});
+  b.addEventListener('touchmove',e=>{const q=e.touches[0];if(dedo&&Math.hypot(q.clientX-dedo.x,q.clientY-dedo.y)>10){dedo=null;para()}},{passive:true});
+  b.addEventListener('touchcancel',()=>{dedo=null;para()});
+  b.addEventListener('touchend',e=>{para();if(!dedo)return;dedo=null;e.preventDefault();abreDia(b)})})}
 $$('[data-cerrar]').forEach(b=>b.onclick=()=>cierra(b.closest('dialog')));
 [ver,oferta].filter(d=>d.addEventListener).forEach(d=>{d.addEventListener('cancel',e=>{e.preventDefault();cierra(d)});d.addEventListener('click',e=>{if(e.target===d){const r=d.getBoundingClientRect();if(e.clientY<r.top||e.clientY>r.bottom||e.clientX<r.left||e.clientX>r.right)cierra(d)}})});
 const mueve=(n)=>{const i=k+n;if(i>=0&&i<D.pubs.length)pinta(i)};
