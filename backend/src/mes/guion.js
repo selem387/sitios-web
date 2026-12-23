@@ -8,6 +8,7 @@ import { pedirJSON } from '../entrevista/claude.js';
 import { ANGULOS_OFERTA, lineaDe, reglaPara, revisarOferta, soloSuHorario, horasDe } from './ofertas.js';
 import { tonoEnTexto, tocaFavorita, revisarTono } from './tono.js';
 import { angulosConPeso } from './aprender.js';
+import { lineaLocal, revisarLocal, taparFecha } from './fechas_locales.js';
 
 /** La lista que se pidió, aunque el modelo la mande como texto JSON o dentro de un objeto (pasó en producción el 22-dic-2026). */
 export function listaDe(data, campo) {
@@ -47,6 +48,7 @@ export function textoMaterial(m) {
   const d = m.direccion || {};
   return [`Nombre: ${m.nombre}`, m.giro && `Giro: ${m.giro}`, m.vegano && 'Es un negocio vegano o vegetariano: nunca digas carne, pollo, pescado ni jamón sin aclarar que es vegetal.', m.bio && `Cómo se describe: ${m.bio}`, m.diferenciador && `Lo que más elogian: ${m.diferenciador}`, m.historia && `Historia: ${m.historia}`,
     m.productos.length && `Productos: ${m.productos.map((p) => `${p.nombre}${p.detalle ? ` (${p.detalle})` : ''}`).join('; ')}`,
+    m.fecha_local && lineaLocal(m.fecha_local),
     m.calificacion && `Google: ${m.calificacion} estrellas con ${m.total_resenas.toLocaleString('es-MX')} reseñas (${m.total_resenas})`,
     ...m.resenas.map((r) => `Reseña de ${r.nombre || 'un cliente'}: "${r.texto}"`), ...m.preguntas.map((p) => `Pregunta: ${p.pregunta} Respuesta: ${p.respuesta}`),
     m.horarios && `Horario: ${m.horarios}`, m.horarios && horasDichas(m.horarios), (d.calle || d.colonia) && `Dirección: ${[d.calle, d.colonia, d.ciudad].filter(Boolean).join(', ')}`,
@@ -106,6 +108,8 @@ export const textosDe = (p) => [p.texto, ...p.escenas.flatMap((e) => [e.pantalla
 
 /** Motivos por los que una publicación no sirve; vacío = pasa. `previas`: las que ya pasaron. */
 export function revisar(p, m, { previas = [], ahora = new Date() } = {}) {
+  if (m.fecha_local && !p?.tapada) return [...revisarLocal(m.fecha_local, p, p?.escenas && p.cta ? textosDe(p).join('\n') : ''), ...revisar({ ...(p?.escenas && p.cta ? taparFecha(m.fecha_local, p) : p), tapada: true }, m, { previas, ahora })];
+  if (p?.angulo === 'fecha_local' && !p.tapada && !p.fecha_local) return ['no hay ninguna fecha local en los datos'];
   const mal = [], fotos = new Set(m.fotos.map((f) => f.id)), mat = textoMaterial(m), nm = norm(mat);
   if (!p || !Array.isArray(p.escenas) || !p.cta) return ['incompleta'];
   if (!ANGULOS[p.angulo] || (p.angulo === 'precio' && !m.ofertas)) mal.push(`ángulo desconocido: ${p.angulo}`);
@@ -174,8 +178,11 @@ export function revisar(p, m, { previas = [], ahora = new Date() } = {}) {
   return mal;
 }
 
+// El ángulo de las fechas locales (fechas_locales.js) no se enumera: quien reparte ángulos con Object.keys(ANGULOS) no lo ve, y solo se usa cuando el material trae su fecha.
+Object.defineProperty(ANGULOS, 'fecha_local', { value: 'la "Fecha local" de los datos y cómo se antoja vivirla con lo que ofrece este negocio. Es la única que SÍ puede nombrar esa fiesta y sus días, escritos igual que en los datos. No digas "hoy", "mañana" ni "este viernes", ni que el negocio participa en el evento; la cita sale de la línea "Fecha local"' });
+
 const ESQ = { type: 'object', required: ['publicaciones'], properties: { publicaciones: { type: 'array', items: { type: 'object', required: ['angulo', 'tema', 'fuente', 'escenas', 'cta', 'texto'], properties: {
-  angulo: { type: 'string', enum: Object.keys(ANGULOS).filter((a) => a !== 'precio') }, tema: { type: 'string', description: 'De qué trata, en 2 a 6 palabras (el producto, la duda, la ocasión)' },
+  angulo: { type: 'string', enum: [...Object.keys(ANGULOS).filter((a) => a !== 'precio'), 'fecha_local'] }, tema: { type: 'string', description: 'De qué trata, en 2 a 6 palabras (el producto, la duda, la ocasión)' },
   fuente: { type: 'object', required: ['cita'], properties: { cita: { type: 'string', description: 'Fragmento COPIADO tal cual de los datos del negocio que respalda esta publicación' } } },
   escenas: { type: 'array', items: { type: 'object', required: ['foto', 'pantalla', 'voz'], properties: { foto: { type: 'string', description: 'Número de la foto' }, pantalla: { type: 'string', description: 'Texto en pantalla, máximo 44 letras; la palabra clave entre *asteriscos*' }, voz: { type: 'string', description: 'Lo que dice la voz, 3 a 20 palabras, distinto del texto en pantalla' } } } },
   cta: { type: 'object', required: ['titulo', 'accion', 'voz'], properties: { titulo: { type: 'string' }, accion: { type: 'string' }, voz: { type: 'string' } } },
@@ -333,7 +340,7 @@ export async function escribir(m, { cuantas = 30, previas = [], pedir = pedirJSO
   // Con el estudio de su giro (mes/estudio) se agregan sus fórmulas a lo que se pide. Sin él, se pide exactamente lo de siempre.
   const formulas = m.formulas || [];
   if (formulas.length) pedir = conFormulas(pedir, formulas, () => [...previas, ...buenas]);
-  const mat = textoMaterial(m), claves = (solo || Object.keys(ANGULOS).filter((a) => a !== 'precio' && !(a === 'promocion' && m.ofertas))).filter((a) => (m.horarios || a !== 'horario') && (m.resenas.length || a !== 'resena') && (solo || m.publicaciones.length || !['promocion', 'evento'].includes(a)));
+  const mat = textoMaterial(m), claves = (m.fecha_local ? ['fecha_local'] : solo || Object.keys(ANGULOS).filter((a) => a !== 'precio' && !(a === 'promocion' && m.ofertas))).filter((a) => (m.horarios || a !== 'horario') && (m.resenas.length || a !== 'resena') && (solo || m.publicaciones.length || !['promocion', 'evento'].includes(a)));
   const carriles = cuantas >= 12 ? [claves.filter((_, i) => i % 2 === 0), claves.filter((_, i) => i % 2)] : [claves];
   const vueltas = tope || Math.ceil(cuantas / 3 / carriles.length) + 6;
   const carril = async (angulos) => {

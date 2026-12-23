@@ -15,7 +15,9 @@ import { acomodarPantallas, esSubtitulo, PANTALLAS_V } from './pantallas.js';
 import { armarPieza, repartir, vozDe, porClave, pegarSignos, FORMATOS } from './plantillas.js';
 import { ponerOfertas, escribirOferta, escribirOfertas, una as laOferta } from './ofertas_confirmar.js';
 import { alcanza, TOPE_MES, vigente } from './ofertas.js';
-import { fechaDe, fechaLocal } from './fechas.js';
+import { agendaPara, fechaDe, fechaLocal } from './fechas.js';
+import { conFecha } from './fechas_locales.js';
+import { escribirLocales, estrenar } from './fechas_mes.js';
 import { letrasDe, medir, nuevoGasto, textoGasto } from './gasto.js';
 import { poner as ponerResenas } from './resenas.js';
 import { encendido } from '../prospectos/automaticos.js';
@@ -285,10 +287,10 @@ export async function escritosDe(folio, mes = '2027-01') {
 
 /** Cambia si cambian los guiones escritos a mano o si se retira un formato (hay que hacer otra vez esos videos). */
 export const versionDe = (aMano) => GUION_V * 1e6 + (aMano.length ? 1 + parseInt(crypto.createHash('sha1').update(JSON.stringify([aMano, RETIRADOS])).digest('hex').slice(0, 8), 16) % 999999 : 0);
-/** Se corrigió un guion escrito a mano cuando ya había videos: solo esas publicaciones se hacen otra vez, en su mismo día. Las que el equipo mandó rehacer no se tocan. → [n] */
+/** Se corrigió un guion escrito a mano cuando ya había videos: solo esas publicaciones se hacen otra vez, en su mismo día. Las que el equipo mandó rehacer y las de una fecha local no se tocan. → [n] */
 export function cambiarGuiones(pubs, aMano, m, L = () => {}) {
   const estan = new Set(pubs.map(huella)), valen = new Set(aMano.map(huella)), nuevos = aMano.filter((p) => !estan.has(huella(p))), n = [];
-  for (const p of pubs.filter((x) => !valen.has(huella(x)) && !x.rehecha)) {
+  for (const p of pubs.filter((x) => !valen.has(huella(x)) && !x.rehecha && !x.fecha_local)) {
     const i = Math.max(0, nuevos.findIndex((x) => x.tema === p.tema)), g = nuevos[i];
     if (!g) break;
     nuevos.splice(i, 1);
@@ -328,7 +330,7 @@ export async function conservar(f) {
   await guardar(f);
   return true;
 }
-const volver = (p) => { const v = p.version; delete p.oferta; Object.assign(p, p.anterior, { version: v, estado: 'lista', aviso: NO_SALIO }); delete p.anterior; delete p.queda; return p; };
+const volver = (p) => { const v = p.version; for (const k of ['oferta', 'tendencia', 'fecha', 'vence', 'fecha_local', 'estrena']) if (!(k in p.anterior)) delete p[k]; Object.assign(p, p.anterior, { version: v, estado: 'lista', aviso: NO_SALIO }); delete p.anterior; delete p.queda; return p; };
 /** Las fotos se miran una sola vez; después se usa lo que quedó guardado. */
 async function verFotos(f, m, { deps = {}, L }) {
   if (!f.fotos) { f.fotos = await (deps.catalogar || catalogar)(m); await pdb.q('UPDATE prospeccion.meses SET fotos=$2, latido=now() WHERE id=$1', [f.id, JSON.stringify(f.fotos)]); L(`fotos que sirven: ${f.fotos.length} de ${m.fotos.length}`); }
@@ -438,7 +440,8 @@ export async function preparar(id, { log = (t) => console.log(`[mes] ${t}`), dep
         // Primero las de sus promociones y precios confirmados (ofertas.js); null: el interruptor está apagado.
         if (ofertas?.length) await escribirOfertas(m, ofertas, { ya: f.publicaciones, escribir: escribe, log: L, alGuardar: async (g) => { if (f.publicaciones.length < total) { f.publicaciones = [...f.publicaciones, { estado: 'pendiente', ...g }]; await guardar(f); } } });
         // Se va guardando: si el sitio se reinicia, sigue donde iba. Si no salieron todas, se piden otra vez las que faltan.
-        const antes = f.publicaciones; r = { publicaciones: [] };
+        const locales = (await escribirLocales(f, n, m, { escribir: escribe, L })).map((p) => ({ estado: 'pendiente', ...p }));
+        const antes = [...f.publicaciones, ...locales]; r = { publicaciones: [] };
         // Cuatro de las 30 van con formato de tendencia (tendencias.js). Se escriben primero; el resto llena lo que falte hasta 30.
         const faltan = Math.min(CUANTAS - antes.filter((p) => p.tendencia).length, total - antes.length);
         if (faltan > 0 && await (deps.prendido || encendido)('tendencias_mes')) r.publicaciones.push(...(await escribirTendencias(n, m, { cuantas: faltan, previas: antes, escribir: deps.escribir, seguir: deps.seguir, ...(deps.estudio ? { leer: deps.estudio } : {}), log: L,
@@ -472,7 +475,7 @@ export async function preparar(id, { log = (t) => console.log(`[mes] ${t}`), dep
       if (g && p.queda && o.texto !== p.oferta.texto) delete p.queda;
       // Sin promoción que decir, una de las otras; si ya tenía video se queda con el de antes.
       if (!g && p.oferta && !p.anterior) { delete p.oferta; delete p.queda; }
-      const otra = async (mas = {}) => (await escribe(mas.formato ? { ...m, formulas: [] } : m, { cuantas: 1, previas: otras, nota: p.nota, ...(p.queda ? { texto: p.queda } : {}), log: L, ...mas })).publicaciones[0];
+      const otra = async (mas = {}) => (await escribe(mas.formato ? { ...m, formulas: [] } : conFecha(m, p), { cuantas: 1, previas: otras, nota: p.nota, ...(p.queda ? { texto: p.queda } : {}), log: L, ...mas })).publicaciones[0];
       // La de tendencia conserva su formato; si con lo que pidieron ya no cabe, sale como una normal.
       if (!g && p.tendencia) g = await otra(pideFormato(p.tendencia, deps.seguir ? { seguir: deps.seguir } : {}));
       if (!g && !p.oferta) { g = await otra(); if (g) delete p.tendencia; }
@@ -547,6 +550,7 @@ export async function preparar(id, { log = (t) => console.log(`[mes] ${t}`), dep
     // El día se fija la primera vez: rehacer una no mueve las demás (lo que aprobó el cliente va por día).
     if (!f.calendario) buenas.forEach((p, i) => { p.dia = i + 1; });
     else ponerDiaLibre(buenas);
+    await estrenar(f);
     f.calendario = await ponerCalendario(f, n, m, { colores });
     f.estado = queden() ? 'videos' : 'listo'; f.error = buenas.length < total ? `salieron ${buenas.length} de ${total}` : null;
     await guardar(f);
@@ -566,11 +570,14 @@ export function ponerDiaLibre(pubs) {
 }
 
 /** Hacer un mes tarda horas y el negocio puede aceptar entre tanto: el inicio se lee al guardar y otra vez después. */
-async function guardarCon(C, f, datos) {
+async function guardarCon(C, f, datos, n) {
   if (!f.flotante) return C.guardar(datos);
+  await C.migrar(); const tenia = (await C.porReferencia(datos.referencia))?.inicio || null;
   const inicio = async () => (await pdb.q('SELECT inicio FROM prospeccion.meses WHERE id=$1', [f.id])).rows[0]?.inicio || null;
   const antes = await inicio(), r = await C.guardar({ ...datos, flotante: true, inicio: antes }), ahora = await inicio();
   if (ahora !== antes) await C.guardar({ ...datos, flotante: true, inicio: ahora });
+  // El día y la hora se ponen mientras el calendario se arma o cuando empieza a tener fechas; uno terminado que ya las tenía no se mueve.
+  if (ahora && (!f.calendario || tenia !== ahora)) await C.ponerAgenda(r.token, await agendaPara(n, f.publicaciones.filter((p) => p.dia), ahora));
   return r;
 }
 
@@ -580,7 +587,7 @@ export async function ponerCalendario(f, n, m, { colores = [] } = {}) {
   const { coloresVideo } = await import('./plantillas.js');
   const c = coloresVideo(colores);
   const r = await guardarCon(C, f, { referencia: `prospecto:${n.folio}:${f.mes}`, negocio: n.nombre, mes: f.mes, color: c.fondo === '#17130f' ? (colores[0] || null) : c.fondo, logo: m.logo,
-    publicaciones: f.publicaciones.map((p) => (p.estado === 'lista' ? p : p.anterior && { ...p.anterior, dia: p.dia })).filter(Boolean).map((p) => ({ dia: p.dia, imagen: p.imagen, video: p.video, texto: p.texto, redes: ['facebook', 'instagram'] })) });
+    publicaciones: f.publicaciones.map((p) => (p.estado === 'lista' ? p : p.anterior && { ...p.anterior, dia: p.dia })).filter(Boolean).map((p) => ({ dia: p.dia, imagen: p.imagen, video: p.video, texto: p.texto, vence: p.vence, redes: ['facebook', 'instagram'] })) }, n);
   return r.token;
 }
 
@@ -593,11 +600,11 @@ export async function ponerAdelanto(f, n, m, { colores = [], L = () => {} } = {}
     ponerPortadas(f.publicaciones);
     const url = new Map(m.fotos.map((x) => [String(x.id), x.url]));
     const pubs = f.publicaciones.filter((p) => p.estado !== 'fallo' && p.escenas?.length).map((p) => (p.video
-      ? { dia: p.dia, imagen: p.imagen, video: p.video, texto: p.texto }
-      : { dia: p.dia, imagen: url.get(String(p.escenas[p.portada].foto)), texto: p.texto, adelanto: { formato: porClave.get(p.formato)?.nombre || '', escenas: p.escenas.map((x) => ({ pantalla: x.pantalla, voz: x.voz })), cierre: `${p.cta.titulo}. ${p.cta.voz}` } })).filter((p) => p.imagen);
+      ? { dia: p.dia, imagen: p.imagen, video: p.video, texto: p.texto, vence: p.vence }
+      : { dia: p.dia, imagen: url.get(String(p.escenas[p.portada].foto)), texto: p.texto, vence: p.vence, adelanto: { formato: porClave.get(p.formato)?.nombre || '', escenas: p.escenas.map((x) => ({ pantalla: x.pantalla, voz: x.voz })), cierre: `${p.cta.titulo}. ${p.cta.voz}` } })).filter((p) => p.imagen);
     if (!pubs.some((p) => p.adelanto)) return null;
     const { coloresVideo } = await import('./plantillas.js'), c = coloresVideo(colores), C = await import('../calendario/index.js');
-    const r = await guardarCon(C, f, { referencia: `prospecto:${n.folio}:${f.mes}`, negocio: n.nombre, mes: f.mes, color: c.fondo === '#17130f' ? (colores[0] || null) : c.fondo, logo: m.logo, publicaciones: pubs });
+    const r = await guardarCon(C, f, { referencia: `prospecto:${n.folio}:${f.mes}`, negocio: n.nombre, mes: f.mes, color: c.fondo === '#17130f' ? (colores[0] || null) : c.fondo, logo: m.logo, publicaciones: pubs }, n);
     L(`adelanto del calendario ${r.token}: ${pubs.filter((p) => p.video).length} de ${pubs.length} con video`);
     return r.token;
   } catch (e) { L(`adelanto del calendario: ${e.message}`); return null; }
