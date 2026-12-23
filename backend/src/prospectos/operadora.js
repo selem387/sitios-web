@@ -13,6 +13,7 @@ import { DOMINIOS, ETIQUETA, ghl, ghlTags } from './correos.js';
 import { textoResumen, ligaEquipo } from './revision_flujo.js';
 import { visibles, PAQUETE, TEXTO_VER_MAS } from './rutas.js';
 import { migrarCuentas } from '../cuentas/index.js';
+import { marcaDe } from './marca.js';
 
 export const MOTOR_OPERADORA = 'operadora';
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -45,7 +46,9 @@ export function celularDe(n) {
  *  `operadora` se queda por compatibilidad; el texto ya no la nombra. */
 export const FIRMA_INTIVISO = 'https://intiviso.com';
 export function textoWhatsApp(n, operadora, liga = ligaWhatsApp(n)) {
-  return `Hola, equipo de *${n.nombre}*,\nVimos que no tienen página web, donde los pueda encontrar la IA y Google. Hicimos propuestas de página web para su negocio, con sus fotos de Google y sus redes, y nos encantaría saber su opinión.\n${liga}\n\nIntiviso\n${FIRMA_INTIVISO}`;
+  // 23-dic-2026: la firma es la de la marca de la operadora del negocio (Blanca: TimeWins; las demás: Intiviso).
+  const m = marcaDe(n);
+  return `Hola, equipo de *${n.nombre}*,\nVimos que no tienen página web, donde los pueda encontrar la IA y Google. Hicimos propuestas de página web para su negocio, con sus fotos de Google y sus redes, y nos encantaría saber su opinión.\n${liga}\n\n${m.nombre}\n${m.sitio}`;
 }
 
 let listo = false;

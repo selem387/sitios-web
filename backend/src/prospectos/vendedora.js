@@ -213,7 +213,9 @@ export async function atenderProspecto(negocio, texto, { llamar = llamarAnthropi
     ...(negocio.pago_estado === 'pagado' ? (negocio.mes_gratis_hasta ? { primer_cobro: textoFecha(negocio.mes_gratis_hasta) } : {}) : { primer_cobro_si_activa_hoy: tocaMesGratis(negocio) ? textoFecha(primerCobro(ahora || new Date())) : 'hoy (ya usó su mes gratis)' }), propuesta_elegida: negocio.opcion_elegida ? `numero ${negocio.opcion_elegida} (él la ve como Opción ${await numeroVisible(negocio, negocio.opcion_elegida)})` : null, ...(negocio.pago_estado === 'pagado' ? { publicacion: textoAvance(negocio.publicar_estado) } : {}) };
   let r;
   try {
-    r = await conversar({ system: SISTEMA_VENDEDORA, tools: HERRAMIENTAS, llamar, ejecutar: crearEjecutorVendedora(ctx),
+    // 23-dic-2026: Ari se presenta con la marca de la operadora del negocio (Blanca: TimeWins).
+    const marca = (await import('./marca.js')).marcaDe(negocio).nombre;
+    r = await conversar({ system: SISTEMA_VENDEDORA.replaceAll('Intiviso', marca), tools: HERRAMIENTAS, llamar, ejecutar: crearEjecutorVendedora(ctx),
       messages: [{ role: 'user', content: `ESTADO: ${JSON.stringify(estado)}\n\nPLÁTICA POR WHATSAPP:\n${plat}\n\nÚLTIMO MENSAJE DEL NEGOCIO: ${texto}` }] });
   } catch (err) {
     console.error('[vendedora]', negocio.folio, err.message);
@@ -245,7 +247,7 @@ export async function procesarPagoProspecto(ev, { avisar, enviar = enviarTexto }
     await pdb.actualizar(n.id, { pago_estado: 'pagado', estado: 'cliente' });
     await C.reactivar(n, { suscripcion: s.subscription || null });
     await (await import('../mes/venta.js')).alPagar(n, s).catch((e) => console.error('[vendedora] plan', n.folio, e.message));
-    await enviar(n, '¡Recibimos tu pago! ✅ Tus publicaciones siguen y tu página queda en línea. Gracias por seguir con Intiviso.').catch((err) => console.error('[vendedora] reactivar', err.message));
+    await enviar(n, `¡Recibimos tu pago! ✅ Tus publicaciones siguen y tu página queda en línea. Gracias por seguir con ${(await import('./marca.js')).marcaDe(n).nombre}.`).catch((err) => console.error('[vendedora] reactivar', err.message));
     if (avisar) await avisar(n, [`🔁 *${n.nombre}* reactivó sus publicaciones ($${Math.round((s.amount_total || 0) / 100).toLocaleString('es-MX')}). Su página vuelve a estar en línea.`]).catch(() => {});
     return { ok: true, reactivado: true };
   }

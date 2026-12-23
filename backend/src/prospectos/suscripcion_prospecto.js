@@ -14,6 +14,7 @@
 import * as pdb from './db.js';
 import * as edb from '../entrevista/db.js';
 import { OFERTA, DIAS_GRACIA } from './oferta.js';
+import { marcaDe } from './marca.js';
 
 export const EVENTOS = ['invoice.payment_failed', 'customer.subscription.updated', 'customer.subscription.deleted'];
 
@@ -36,10 +37,10 @@ const fecha = (d) => new Date(d).toLocaleDateString('es-MX', { timeZone: 'Americ
 const finPeriodo = (o) => (o.cancel_at || o.current_period_end || o.items?.data?.[0]?.current_period_end || null);
 
 export const textos = {
-  pagoFallido: (n) => `Hola, te escribo de Intiviso. No pasó el cobro de tus publicaciones de este mes 😕 Se vuelve a intentar en unos días. Si cambiaste de tarjeta, contéstame y te ayudamos. Tu página${n.dominio_elegido ? ` ${n.dominio_elegido}` : ''} sigue en línea mientras tus publicaciones estén pagadas; si no se cubre, se pone en pausa.`,
-  terminara: (n, cuando) => `Hola, te escribo de Intiviso. Vi que tus publicaciones terminan el ${fecha(cuando)}. Ese día también se pone en pausa tu página${n.dominio_elegido ? ` ${n.dominio_elegido}` : ''}, porque va de regalo mientras tus publicaciones estén activas. Si quieres seguir, no tienes que hacer nada más que avisarme.`,
-  baja: (n, cuando) => `Hola, te escribo de Intiviso. Tu suscripción de publicaciones se canceló. Tu página${n.dominio_elegido ? ` ${n.dominio_elegido}` : ''} sigue en línea hasta el ${fecha(cuando)}; ese día se pone en pausa. Si quieres seguir, contéstame y te mando la liga para reactivarla.`,
-  pausada: (n) => `Hola, te escribo de Intiviso. Tu página${n.dominio_elegido ? ` ${n.dominio_elegido}` : ''} quedó en pausa porque tus publicaciones ya no están activas. Todo queda guardado: si quieres reactivarla, contéstame y te mando la liga.`,
+  pagoFallido: (n) => `Hola, te escribo de ${marcaDe(n).nombre}. No pasó el cobro de tus publicaciones de este mes 😕 Se vuelve a intentar en unos días. Si cambiaste de tarjeta, contéstame y te ayudamos. Tu página${n.dominio_elegido ? ` ${n.dominio_elegido}` : ''} sigue en línea mientras tus publicaciones estén pagadas; si no se cubre, se pone en pausa.`,
+  terminara: (n, cuando) => `Hola, te escribo de ${marcaDe(n).nombre}. Vi que tus publicaciones terminan el ${fecha(cuando)}. Ese día también se pone en pausa tu página${n.dominio_elegido ? ` ${n.dominio_elegido}` : ''}, porque va de regalo mientras tus publicaciones estén activas. Si quieres seguir, no tienes que hacer nada más que avisarme.`,
+  baja: (n, cuando) => `Hola, te escribo de ${marcaDe(n).nombre}. Tu suscripción de publicaciones se canceló. Tu página${n.dominio_elegido ? ` ${n.dominio_elegido}` : ''} sigue en línea hasta el ${fecha(cuando)}; ese día se pone en pausa. Si quieres seguir, contéstame y te mando la liga para reactivarla.`,
+  pausada: (n) => `Hola, te escribo de ${marcaDe(n).nombre}. Tu página${n.dominio_elegido ? ` ${n.dominio_elegido}` : ''} quedó en pausa porque tus publicaciones ya no están activas. Todo queda guardado: si quieres reactivarla, contéstame y te mando la liga.`,
 };
 
 /** Al negocio (si se puede) y siempre a la operadora. */
