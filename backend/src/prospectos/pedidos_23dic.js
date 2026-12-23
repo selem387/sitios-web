@@ -63,3 +63,21 @@ export async function revisarDatos() {
     L(`datos ${f}: opciones ${(n.opciones || []).map((o, k) => `${k + 1}=${o.letra}`).join(',')} · ocultas ${JSON.stringify(n.ocultas || [])} · a la vista ${visibles(n).map((o) => `${o.i}=${o.letra}`).join(',')} · revisión ${JSON.stringify(n.revision || n.revision_auto || null)?.slice(0, 600)}`);
   }
 }
+
+/** Solo lectura: por qué no se arman las propuestas de un negocio (eventos revision_opciones y opciones_retenidas). */
+export async function diagnostico({ folios = ['bggac4', 'vamgfr'], limite = 8 } = {}) {
+  const D = (t) => console.log(`[diag-23dic] ${t}`);
+  for (const f of folios) {
+    const n = await pdb.porFolio(f).catch(() => null);
+    if (!n) { D(`${f} no existe`); continue; }
+    const e = await edb.obtener(n.entrevista_id).catch(() => null);
+    const a = await edb.assetsDe(n.entrevista_id).catch(() => []);
+    D(`${f} ${n.nombre}: entrevista ${n.entrevista_id} · brief ${e?.brief ? 'sí' : 'no'} · arquetipo ${e?.brief?.negocio?.arquetipo || '-'} · assets ${a.length} (usar ${a.filter((x) => x.usar !== false).length}) · tipos ${JSON.stringify(a.reduce((m, x) => ({ ...m, [x.tipo || '?']: (m[x.tipo || '?'] || 0) + 1 }), {}))}`);
+    const r = await edb.q(`SELECT tipo, datos, creado FROM eventos WHERE entrevista_id = $1 AND tipo IN ('revision_opciones','opciones_retenidas') ORDER BY id DESC LIMIT $2`, [n.entrevista_id, limite]).catch((err) => { D(`${f} eventos: ${err.message}`); return { rows: [] }; });
+    for (const ev of r.rows) {
+      const d = ev.datos || {};
+      const rev = (d.revision || []).map((x) => `${x.letra}${x.ok ? ' ok' : ''} med=${x.medibles}: ${(x.problemas || []).slice(0, 3).join(' / ').slice(0, 400)}`).join(' | ');
+      D(`${f} ${ev.tipo} ${ev.creado ? new Date(ev.creado).toISOString() : ''} intento=${d.intento ?? '-'} sin_defectos=${JSON.stringify(d.sin_defectos || [])} ${rev}`);
+    }
+  }
+}
