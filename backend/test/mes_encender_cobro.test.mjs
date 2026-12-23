@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { comprobarCobro, encenderCobro, cuerpos } from '../src/mes/encender_cobro.js';
+import { comprobarCobro, encenderCobro, encenderCobroUnaVez, cuerpos } from '../src/mes/encender_cobro.js';
 import { esReferenciaProspecto } from '../src/prospectos/vendedora.js';
 
 const ahora = new Date('2026-12-23T18:00:00Z');
@@ -31,4 +31,17 @@ test('es lo que ve un cliente, pero ningún aviso lo toma por un negocio', async
   assert.deepEqual(l.map((x) => x.cuerpo.line_items[0].price_data.unit_amount), [60000, 144000, 360000]);
   assert.ok(l[0].cuerpo.subscription_data.trial_period_days >= 30);
   for (const x of l) { assert.equal(esReferenciaProspecto(x.cuerpo.client_reference_id), false); assert.ok(!JSON.stringify(x.cuerpo).includes('negocio_id')); }
+});
+
+test('se enciende una sola vez: si no pasa se intenta en el siguiente arranque, y si luego se apaga a mano no se vuelve a prender', async () => {
+  const config = new Map(); let veces = 0, pasa = false;
+  const q = async (sql, v = []) => {
+    if (/^INSERT/.test(sql.trim())) { if (!config.has(v[0])) config.set(v[0], v[1]); return { rows: [] }; }
+    if (/^SELECT 1/.test(sql.trim())) return { rows: config.has(v[0]) ? [{}] : [] };
+    return { rows: [] };
+  };
+  const encender = async (o) => { veces++; assert.equal(o.mes, '2027-01'); return { ok: pasa }; };
+  assert.equal((await encenderCobroUnaVez({ q, encender, mes: '2027-01' })).ok, false); assert.equal(config.size, 0);
+  pasa = true; assert.equal((await encenderCobroUnaVez({ q, encender, mes: '2027-01' })).ok, true);
+  assert.equal(await encenderCobroUnaVez({ q, encender, mes: '2027-01' }), null); assert.equal(veces, 2);
 });

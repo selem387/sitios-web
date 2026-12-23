@@ -1,9 +1,11 @@
-// Encender el cobro real de los planes (23-dic-2026). Nadie lo llama: se corre cuando Sebastián diga que sí a ese paso.
+// Encender el cobro real de los planes (23-dic-2026). A "¿Enciendo el cobro real de los planes?" Sebastián contestó
+// "si hagamos todos los pasos necesarios para dejarlo listo" (23-dic, 01:45 UTC): se enciende al arrancar, una sola vez.
 // Antes de encenderlo se comprueba con la llave que usa el sitio, sin cobrar nada: se abre un pago de cada plan, se revisa que
 // Stripe lo guardó con su monto, se cierra sin pagar y se espera a que llegue su aviso con la firma buena. Si algo no cuadra,
 // el interruptor se queda apagado.
 import { PLANES } from '../calendario/index.js';
-import { cambiar } from '../prospectos/automaticos.js';
+import * as pdb from '../prospectos/db.js';
+import { cambiar, interruptores } from '../prospectos/automaticos.js';
 import { cuerpoPago, finRegalo } from './venta.js';
 
 const NEGOCIO = { id: 0, folio: 'comprobacion', nombre: 'Comprobación del cobro', dominio_elegido: '' };
@@ -55,5 +57,19 @@ export async function encenderCobro(o = {}) {
   const r = await comprobarCobro(o);
   if (r.ok) await (o.cambiar || cambiar)('cobro_planes', true);
   console.log(`[mes] cobro real ${r.ok ? 'encendido' : 'sigue apagado'}`, JSON.stringify(r));
+  return r;
+}
+
+const MARCA = 'cobro_planes_inicio';
+/**
+ * Corre al arrancar hasta que la comprobación pase una vez; de ahí en adelante manda el interruptor (si luego se apaga a
+ * mano, un despliegue no lo vuelve a prender). Si no pasa, se queda apagado y se intenta en el siguiente arranque.
+ */
+export async function encenderCobroUnaVez({ q = pdb.q, encender = encenderCobro, ...o } = {}) {
+  if (q === pdb.q && !pdb.activo()) return null;
+  await interruptores({ q, fresco: true }); // deja lista la tabla
+  if ((await q('SELECT 1 FROM prospeccion.config WHERE clave=$1', [MARCA])).rows.length) return null;
+  const r = await encender(o);
+  if (r.ok) await q('INSERT INTO prospeccion.config (clave, valor) VALUES ($1,$2) ON CONFLICT DO NOTHING', [MARCA, new Date().toISOString()]);
   return r;
 }

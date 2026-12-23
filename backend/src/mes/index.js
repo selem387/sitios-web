@@ -74,5 +74,7 @@ export async function iniciar() {
     setTimeout(vuelta, espera).unref?.();
   };
   setTimeout(vuelta, 20000).unref?.();
+  // Con espera, para que los avisos de Stripe ya lleguen a este arranque y no al anterior.
+  setTimeout(async () => { try { await (await import('./encender_cobro.js')).encenderCobroUnaVez({ mes: mesSiguiente() }); } catch (e) { console.error('[mes] cobro real', e.message); } }, 75000).unref?.();
   console.log(`[mes] de fondo; mes que se prepara: ${mesSiguiente()}`);
 }

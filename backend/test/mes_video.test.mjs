@@ -5,7 +5,7 @@ import fs from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import { execFileSync, spawnSync } from 'node:child_process';
-import { revisarVideo } from '../src/mes/generar.js';
+import { revisarVideo, pieza } from '../src/mes/generar.js';
 
 const hay = !spawnSync('ffmpeg', ['-version']).error;
 test('revisión del archivo de video', { skip: !hay && 'sin ffmpeg' }, async () => {
@@ -19,4 +19,10 @@ test('revisión del archivo de video', { skip: !hay && 'sin ffmpeg' }, async () 
     assert.match((await revisarVideo(hacer('n.mp4', 'color=black', 8), dir)).motivos.join(), /negro/);
     assert.match((await revisarVideo(hacer('c.mp4', 'testsrc2', 2), dir)).motivos.join(), /dura 2/);
   } finally { await fs.rm(dir, { recursive: true, force: true }); }
+});
+test('si el publicador choca al dar de alta al negocio, la pieza se pide otra vez; otro error no se repite', async () => {
+  let n = 0; const neg = { id: 1, nombre: 'A' };
+  const r = await pieza(neg, 'r', {}, { cada: 1, pedir: async () => { n++; if (n === 1) throw new Error('publicador 500: duplicate key value violates unique constraint "clientes_externo"'); return { estado: 'lista', url: 'u' }; } });
+  assert.deepEqual([n, r.url], [2, 'u']);
+  n = 0; await assert.rejects(pieza(neg, 'r', {}, { cada: 1, pedir: async () => { n++; throw new Error('publicador 404'); } }), /404/); assert.equal(n, 1);
 });
