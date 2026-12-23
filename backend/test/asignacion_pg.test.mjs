@@ -150,6 +150,19 @@ test('Asignación: quien le da a "Editar propuestas" se queda con el negocio', {
     assert.equal((await ver('bea', '/editor/aaaa11/1')).status, 200); assert.equal(await dueno('aaaa11'), 'bea@x.mx');
     assert.ok(!(await folios('ana')).includes('aaaa11')); assert.equal((await ver('ana', '/editor/aaaa11/1')).status, 409);
   });
+  await t.test('los tres de Yesica quedan a su nombre una sola vez, sin quitarle nada a nadie', async () => {
+    const { asignarYesicaUnaVez, YESICA } = await import('../src/prospectos/asignar_yesica.js');
+    await q(`CREATE TABLE IF NOT EXISTS prospeccion.config (clave text PRIMARY KEY, valor text NOT NULL, actualizado timestamptz NOT NULL DEFAULT now())`);
+    await q(`UPDATE prospeccion.negocios SET asignado_a=NULL, asignado_en=NULL WHERE folio IN ('aaaa11','bbbb11')`); await q(`UPDATE prospeccion.negocios SET asignado_a='bea@x.mx' WHERE folio='cccc11'`);
+    CUENTAS.yesica = de('Intiviso.Lab@gmail.com', 'asignado');
+    const dicho = [], folios3 = ['aaaa11', 'bbbb11', 'cccc11', 'zzzz99'], va = () => asignarYesicaUnaVez({ folios: folios3, decir: (x) => dicho.push(x) });
+    const rs = await Promise.all([va(), va()]);
+    assert.deepEqual(Object.assign({}, ...rs), { aaaa11: 'asignado', bbbb11: 'asignado', cccc11: 'lo tiene otra persona', zzzz99: 'no existe' });
+    assert.deepEqual([await dueno('aaaa11'), await dueno('bbbb11'), await dueno('cccc11')], [YESICA, YESICA, 'bea@x.mx']);
+    for (const f of ['aaaa11', 'bbbb11']) { assert.ok((await folios('yesica')).includes(f)); assert.ok(!(await folios('ana')).includes(f)); assert.ok((await folios('general')).includes(f)); }
+    assert.ok(dicho.some((x) => /Blanca ve \d+ y de esos tres: ninguno/.test(x)), dicho.join(' | '));
+    await post('general', '/negocios/aaaa11/liberar'); assert.deepEqual(await va(), {}); assert.equal(await dueno('aaaa11'), null, 'si se libera, otro arranque no se lo devuelve');
+  });
   await t.test('el editor que abre el negocio no cambia', async () => {
     const r = await app.request('/x'); assert.equal(r.status, 404);
     const c = { req: { path: '/p/aaaa11/1/editar', method: 'GET', query: () => undefined, header: () => undefined }, html: (b, s = 200) => ({ b, s }), text: (b, s = 200) => ({ b, s }), json: (b, s = 200) => ({ b, s }), redirect: (b, s) => ({ b, s }) };
