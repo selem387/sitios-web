@@ -6,6 +6,7 @@ import { conFormulas, anotarFormulas } from './estudio/texto.js';
 import { hablaDeCarne } from '../generador/kit/promesas.js';
 import { pedirJSON } from '../entrevista/claude.js';
 import { ANGULOS_OFERTA, lineaDe, reglaPara, revisarOferta, soloSuHorario, horasDe } from './ofertas.js';
+import { tonoEnTexto, tocaFavorita, revisarTono } from './tono.js';
 
 /** La lista que se pidió, aunque el modelo la mande como texto JSON o dentro de un objeto (pasó en producción el 22-dic-2026). */
 export function listaDe(data, campo) {
@@ -206,8 +207,7 @@ ASÍ SUENAN LAS BUENAS (son de otros negocios: copia el tono, nunca sus datos ni
 2. para llevar | "¿Sin *tiempo*?" / ¿Se te hizo tarde y no has desayunado? · "Pide *para llevar*" / También tenemos servicio para llevar. · "Otro día *te quedas*" / Y el patio lo dejamos para otro día. | texto: Entre saltarte el desayuno y llegar tarde hay una tercera opción. Haces tu pedido, pasas y sigues tu camino con algo rico en la mano. Eso sí, nos debes una visita con calma. El patio no cabe en una bolsa.
 3. etiqueta | "\"Un *cafecito* rápido\"" / Hay alguien que siempre dice: un cafecito rápido. · "Van *tres horas*" / Y ya van tres horas de plática. · "*Etiquétalo*" / Etiquétalo, que ya le toca invitar. | texto: "Nos vemos para un cafecito rápido." No existe tal cosa. Etiqueta a la persona con la que empiezas hablando del trabajo y terminas arreglando el mundo.`;
 /** Las instrucciones, con la regla de promociones que toca (ofertas.js). */
-const esquemaDe = (m) => { if (!Array.isArray(m.ofertas)) return ESQ; const e = structuredClone(ESQ), a = e.properties.publicaciones.items.properties.angulo; a.enum = m.ofertas.length ? ANGULOS_OFERTA : a.enum.filter((x) => !ANGULOS_OFERTA.includes(x)); return e; };
-const sistemaDe = (m) => { const r = reglaPara(m); return r ? SISTEMA.replace(/^- Promociones y eventos: .*$/m, () => r) : SISTEMA; };
+const conOferta = (m) => { if (!Array.isArray(m.ofertas)) return ESQ; const e = structuredClone(ESQ), a = e.properties.publicaciones.items.properties.angulo; a.enum = m.ofertas.length ? ANGULOS_OFERTA : a.enum.filter((x) => !ANGULOS_OFERTA.includes(x)); return e; };
 /**
  * Los textos los escribe un modelo que redacta mejor; mirar fotos y comprobar datos siguen con el de siempre. En este servidor la IA
  * pasa por la pasarela de IAprop, que da qwen-plus (Crush, 23-dic-2026: 29 textos que solo describían las fotos).
@@ -217,6 +217,10 @@ const REDACTA = () => process.env.MES_MODELO_REDACTA || 'qwen4-max';
 export const redactando = (pedir, log = () => {}) => async (o) => {
   try { return await pedir({ ...o, chat: REDACTA(), max_tokens: 20000, timeoutMs: 400000 }); } catch (e) { log(`${REDACTA()}: ${e.message}; sigue el de siempre`); return pedir(o); }
 };
+
+/** Con el tono del negocio si se sabe; si no, las instrucciones de siempre, tal cual. */
+const sistemaDe = (m) => { const r = reglaPara(m); return (r ? SISTEMA.replace(/^- Promociones y eventos: .*$/m, () => r) : SISTEMA) + tonoEnTexto(m.tono); };
+const esquemaDe = (m) => { if (!m.tono?.gustan.length) return conOferta(m); const e = structuredClone(conOferta(m)); e.properties.publicaciones.items.properties.inspirada = { type: 'string', enum: [...m.tono.gustan.map((g) => g.id), ''], description: 'Clave de la publicación suya de la que toma la idea; vacío si de ninguna' }; return e; };
 
 const COMUN = new Set('foto plato grande grandes pequeno pequena blanco blanca negro negra rojo roja verde verdes amarillo oscura oscuro clara sobre algo parece podria mesa fondo entre color'.split(' '));
 /**
@@ -271,7 +275,7 @@ const fotosTexto = (m, uso) => m.fotos.map((f) => `Foto ${f.id}${f.nombre ? ` ($
 
 const limpiar = (x) => ({ angulo: x.angulo, tema: String(x.tema || '').trim(), fuente: { cita: String(x.fuente?.cita || '').trim() },
   escenas: listaDe(x, 'escenas').map((e) => ({ foto: String(e.foto ?? '').replace(/\D/g, ''), pantalla: sinGuion(e.pantalla).trim(), voz: sinGuion(e.voz).replace(/\*/g, '').trim() })),
-  cta: { titulo: sinGuion(x.cta?.titulo).replace(/\*/g, '').trim(), accion: sinGuion(x.cta?.accion).replace(/\*/g, '').trim(), voz: sinGuion(x.cta?.voz).trim() }, texto: sinGuion(x.texto).trim() });
+  cta: { titulo: sinGuion(x.cta?.titulo).replace(/\*/g, '').trim(), accion: sinGuion(x.cta?.accion).replace(/\*/g, '').trim(), voz: sinGuion(x.cta?.voz).trim() }, texto: sinGuion(x.texto).trim(), ...(/^G\d$/.test(x.inspirada) ? { inspirada: x.inspirada } : {}) });
 const enTexto = (p, i) => `Publicación ${i + 1} (${p.angulo}: ${p.tema})\n${p.escenas.map((e) => `[foto ${e.foto}] pantalla: ${e.pantalla} | voz: ${e.voz}`).join('\n')}\ncierre: ${p.cta.titulo} | ${p.cta.accion} | ${p.cta.voz}\ntexto: ${p.texto}`;
 
 /**
@@ -310,8 +314,8 @@ export async function comprobar(ps, m, { pedir = pedirJSON, previas = [], ahora 
   const a = await inventos(ps, m, { pedir }), buenas = ps.filter((_, i) => a[i] && !a[i].length), malas = ps.map((p, i) => ({ p, inv: a[i] })).filter((x) => x.inv?.length), rechazos = ps.filter((_, i) => !a[i]).map((p) => `${p.tema}: no se pudo comprobar`);
   if (!malas.length) return { buenas, rechazos };
   const l = await pedirLista(redactando(pedir), 'publicaciones', { system: sistemaDe(m), schema: esquemaDe(m), max_tokens: 9000, timeoutMs: 240000,
-    contenido: `DATOS DEL NEGOCIO\n${textoMaterial(m)}\n\nEstas publicaciones tienen datos inventados. Reescríbelas en el mismo orden, con el mismo ángulo, tema, fuente.cita y fotos, quitando o cambiando SOLO lo inventado por algo que sí esté en los datos. Que se lean naturales.\n\n${malas.map((x, i) => `${enTexto(x.p, i)}\nfuente.cita: ${x.p.fuente.cita}\nINVENTADO: ${x.inv.map((t) => `"${t}"`).join('; ')}`).join('\n\n')}` });
-  const arregladas = l.slice(0, malas.length).map(limpiar).filter((p, i) => { const mal = revisar(p, m, { previas: [...previas, ...buenas], ahora }); if (mal.length) rechazos.push(`${malas[i].p.tema}: ${mal.join('; ')}`); return !mal.length; });
+    contenido: `DATOS DEL NEGOCIO\n${textoMaterial(m)}\n\nEstas publicaciones tienen datos inventados. Reescríbelas en el mismo orden, con el mismo ángulo, tema, fuente.cita y fotos, quitando o cambiando SOLO lo inventado por algo que sí esté en los datos. Que se lean naturales${m.tono ? ' y sigan sonando a este negocio' : ''}.\n\n${malas.map((x, i) => `${enTexto(x.p, i)}\nfuente.cita: ${x.p.fuente.cita}\nINVENTADO: ${x.inv.map((t) => `"${t}"`).join('; ')}`).join('\n\n')}` });
+  const arregladas = l.slice(0, malas.length).map((x, i) => ({ ...limpiar(x), ...(malas[i].p.inspirada ? { inspirada: malas[i].p.inspirada } : {}) })).filter((p, i) => { const mal = [...revisar(p, m, { previas: [...previas, ...buenas], ahora }), ...revisarTono(p, m.tono)]; if (mal.length) rechazos.push(`${malas[i].p.tema}: ${mal.join('; ')}`); return !mal.length; });
   const b = arregladas.length ? await inventos(arregladas, m, { pedir }) : [];
   arregladas.forEach((p, i) => (b[i] && !b[i].length ? buenas.push(p) : rechazos.push(`${p.tema}: inventa ${b[i]?.length ? b[i].map((t) => `"${t}"`).join(', ') : '(sin comprobar)'}`)));
   return { buenas, rechazos };
@@ -333,11 +337,11 @@ export async function escribir(m, { cuantas = 30, previas = [], pedir = pedirJSO
       const n = Math.min(4, cuantas - buenas.length), ya = [...previas, ...buenas];
       const porAngulo = angulos.map((a) => `${a} (${ya.filter((p) => p.angulo === a).length}): ${ANGULOS[a]}`).join('\n');
       const contenido = `DATOS DEL NEGOCIO\n${mat}${m.horarios ? '' : '\nHorario: sus datos no coinciden, NO menciones días ni horas de apertura.'}\n\nFOTOS (prefiere las menos usadas, sobre todo en la primera escena)\n${fotosTexto(m, uso)}\n\nÁNGULOS (entre paréntesis, cuántas llevamos; prefiere los que llevan menos y que los datos respalden)\n${porAngulo}\n\n`
-        + `${guiaResenas(m, ya)}YA ESCRITAS (no las repitas)\n${ya.map((p) => `- ${p.angulo} | ${p.tema} | ${p.escenas[0].pantalla} | ${p.texto.slice(0, 40)}`).join('\n') || 'ninguna'}\n\n${encargo ? `DE QUÉ ES ESTA PUBLICACIÓN\n${encargo}\n\n` : ''}${nota ? `QUÉ ESTABA MAL EN LA ANTERIOR (lo dijo el equipo; corrígelo sin inventar datos)\n${nota}\n\n` : ''}${texto ? `SOLO CAMBIA EL VIDEO. El texto de esta publicación se queda como está; las escenas, la voz y el cierre hablan de lo mismo que él, sin contradecirlo, con otras fotos u otro arranque\n${texto}\n\n` : ''}${rechazos.length ? `ERRORES DE LA TANDA ANTERIOR, no los repitas\n${rechazos.slice(-8).join('\n')}\n\n` : ''}Escribe ${n} publicaciones nuevas.`;
+        + `${guiaResenas(m, ya)}YA ESCRITAS (no las repitas)\n${ya.map((p) => `- ${p.angulo} | ${p.tema} | ${p.escenas[0].pantalla} | ${p.texto.slice(0, 40)}`).join('\n') || 'ninguna'}\n\n${encargo || solo ? '' : tocaFavorita(m.tono, ya, previas.length + cuantas)}${encargo ? `DE QUÉ ES ESTA PUBLICACIÓN\n${encargo}\n\n` : ''}${nota ? `QUÉ ESTABA MAL EN LA ANTERIOR (lo dijo el equipo; corrígelo sin inventar datos)\n${nota}\n\n` : ''}${texto ? `SOLO CAMBIA EL VIDEO. El texto de esta publicación se queda como está; las escenas, la voz y el cierre hablan de lo mismo que él, sin contradecirlo, con otras fotos u otro arranque\n${texto}\n\n` : ''}${rechazos.length ? `ERRORES DE LA TANDA ANTERIOR, no los repitas\n${rechazos.slice(-8).join('\n')}\n\n` : ''}Escribe ${n} publicaciones nuevas.`;
       const l = await pedirLista(redactando(pedir, log), 'publicaciones', { system: sistemaDe(m), contenido, schema: esquemaDe(m), max_tokens: 9000, timeoutMs: 240000 });
       const pasan = [];
       for (const x of l.slice(0, 8)) {
-        const p = limpiar(x), mal = revisar(p, m, { previas: [...previas, ...buenas, ...pasan], ahora });
+        const p = limpiar(x), mal = [...revisar(p, m, { previas: [...previas, ...buenas, ...pasan], ahora }), ...revisarTono(p, m.tono)];
         if (mal.length) { rechazos.push(`${p.tema}: ${mal.join('; ')}`); log(`no pasa "${p.tema}": ${mal.join('; ')}`); } else pasan.push(p);
       }
       if (formulas.length) anotarFormulas(pasan, l, formulas, [...previas, ...buenas]);

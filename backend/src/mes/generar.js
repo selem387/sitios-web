@@ -19,6 +19,7 @@ import { fechaDe, fechaLocal } from './fechas.js';
 import { letrasDe, medir, nuevoGasto, textoGasto } from './gasto.js';
 import { poner as ponerResenas } from './resenas.js';
 import { encendido } from '../prospectos/automaticos.js';
+import { tonoGuardado, tonoParaRegistro } from './tono.js';
 
 const correr = promisify(execFile);
 export const EXTERNO = 'intiviso-prospectos';
@@ -405,6 +406,9 @@ export async function preparar(id, { log = (t) => console.log(`[mes] ${t}`), dep
     await verFotos(f, m, { deps, L });
     if (m.fotos.length < 3 && await conservar(f)) { L('sin fotos para otro video: se quedan los de antes'); return f; }
     if (m.fotos.length < 3) { f.estado = 'error'; f.error = `solo tiene ${m.fotos.length} fotos que sirvan; hacen falta 3`; await guardar(f); L(f.error); return f; }
+    // Cómo escribe el negocio: solo hace falta al escribir. Si no se puede saber, se escribe como siempre.
+    // Con el interruptor 'tono_propio' apagado no hay tono y se escribe como siempre.
+    const conTono = async () => { if (m.tono === undefined) { if (!await encendido('tono_propio')) { m.tono = null; return; } m.tono = await (deps.tonoDe || tonoGuardado)(de).catch((x) => { L(`tono: ${x.message}`); return null; }) || null; for (const l of tonoParaRegistro(m.tono)) L(l); } };
     const total = f.flotante ? POR_MES : Math.min(POR_MES, diasDe(f.mes));
     // 1) Guiones
     const aMano = await (deps.escritos || escritosDe)(n.folio, f.mes), version = versionDe(aMano);
@@ -422,6 +426,7 @@ export async function preparar(id, { log = (t) => console.log(`[mes] ${t}`), dep
         for (const p of aMano) { const mal = revisar(p, m, { previas: [...f.publicaciones, ...r.publicaciones] }); if (mal.length) L(`a mano no pasa "${p.tema}": ${mal.join('; ')}`); else r.publicaciones.push(p); }
         r.publicaciones = r.publicaciones.slice(0, total - f.publicaciones.length);
       } else {
+        await conTono();
         // Primero las de sus promociones y precios confirmados (ofertas.js); null: el interruptor está apagado.
         if (ofertas?.length) await escribirOfertas(m, ofertas, { ya: f.publicaciones, escribir: escribe, log: L, alGuardar: async (g) => { if (f.publicaciones.length < total) { f.publicaciones = [...f.publicaciones, { estado: 'pendiente', ...g }]; await guardar(f); } } });
         // Se va guardando: si el sitio se reinicia, sigue donde iba. Si no salieron todas, se piden otra vez las que faltan.
@@ -442,10 +447,11 @@ export async function preparar(id, { log = (t) => console.log(`[mes] ${t}`), dep
       if (f.publicaciones.length < total) f.error = `el material dio para ${f.publicaciones.length} de ${total} publicaciones`;
       await guardar(f);
       for (const p of f.publicaciones) L(`guion ${p.n} ${p.formato} | ${p.angulo} | ${p.tema} | fuente: ${p.fuente.cita} | ${p.escenas.map((x) => `[${x.foto}] ${x.pantalla} / ${x.voz}`).join(' · ')} | ${p.cta.titulo} / ${p.cta.accion} / ${p.cta.voz} | ${p.texto.replace(/\n+/g, ' ⏎ ')}`);
-      L(`guiones listos: ${f.publicaciones.length} de ${total}; ángulos ${JSON.stringify(f.publicaciones.reduce((o, p) => ({ ...o, [p.angulo]: (o[p.angulo] || 0) + 1 }), {}))}`);
+      L(`guiones listos: ${f.publicaciones.length} de ${total}; ${m.tono?.gustan.length ? `${f.publicaciones.filter((p) => p.inspirada).length} inspiradas en lo que más gusta; ` : ''}ángulos ${JSON.stringify(f.publicaciones.reduce((o, p) => ({ ...o, [p.angulo]: (o[p.angulo] || 0) + 1 }), {}))}`);
     }
     // Las que el equipo mandó rehacer llevan guion nuevo, con lo que dijo que estaba mal. Pueden llegar más mientras se hacen otras.
     const reescribe = async () => { for (const p of f.publicaciones.filter((x) => x.estado === 'reescribir')) {
+      await conTono();
       const otras = f.publicaciones.filter((x) => x !== p && x.escenas), o = p.oferta && await (deps.laOferta || laOferta)(n, p.oferta.id);
       let g = o && vigente(o) ? await escribirOferta(m, o, { escribir: escribe, previas: otras, nota: p.nota, texto: p.queda && o.texto === p.oferta.texto ? p.queda : '', log: L }) : null;
       if (g && p.queda && o.texto !== p.oferta.texto) delete p.queda;
