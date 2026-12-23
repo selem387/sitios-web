@@ -114,10 +114,11 @@ test('Mes de publicaciones', { skip: !PG && 'sin PRUEBAS_PG_URL' }, async (t) =>
     // Su copia no tiene fotos: usa el material y las fotos ya vistas del original.
     const oid = (await q(`INSERT INTO prospeccion.negocios (place_id, folio, giro, zona, nombre, token) VALUES ('p10','rka7xa','restaurante','z','Mare','tok10') RETURNING id`)).rows[0].id;
     await q(`INSERT INTO prospeccion.meses (negocio_id, mes, estado, publicaciones, fotos, listo_en) VALUES ($1,'2027-01','listo','[]',$2,now())`, [oid, JSON.stringify(fotos)]);
-    await q(`UPDATE prospeccion.meses SET fotos='[]' WHERE negocio_id=$1`, [nid]);
+    await q(`UPDATE prospeccion.meses SET fotos='[]', logo='otro', guion_v=0 WHERE negocio_id=$1`, [nid]); const del6 = (await C.leer(token)).publicaciones;
     const vistas = llamadas.catalogar, van = []; await G.rehacer(await C.leer(token), 6);
     const solo = (n) => { van.push(n.folio); return n.prueba ? deps.materialDe(n).then((m) => ({ ...m, fotos: [] })) : deps.materialDe(n); };
     assert.equal((await I.pasada({ deps: { ...deps, materialDe: solo } })).estado, 'listo'); assert.deepEqual(van, ['rka7xa']); assert.equal(llamadas.catalogar, vistas, 'no se miran otra vez');
+    assert.deepEqual((await C.leer(token)).publicaciones.filter((p) => p.dia !== 6), del6.filter((p) => p.dia !== 6), 'aunque su logo no sea el mismo, solo se hace el que se pidió');
     // Sin fotos con qué hacerlo, o si se acaban los intentos, se queda el de antes y deja de decir que se está regenerando.
     await q('DELETE FROM prospeccion.meses WHERE negocio_id=$1', [oid]); await q('DELETE FROM prospeccion.negocios WHERE id=$1', [oid]);
     const era = (await C.leer(token)).publicaciones; await q(`UPDATE prospeccion.meses SET fotos=NULL WHERE negocio_id=$1`, [nid]); await G.rehacer(await C.leer(token), 7);
