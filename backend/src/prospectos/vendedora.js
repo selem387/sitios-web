@@ -1,7 +1,7 @@
 // Ari vendedora por WhatsApp para los prospectos que revisó la operadora (11-dic-2026, decisiones de Sebastián).
 // Oferta desde el 17-dic-2026 (oferta.js): la página con su dominio va de regalo; se cobra la suscripción mensual de
-// publicaciones a $10 por publicación en cada red. Desde el 21-dic-2026 el primer mes de publicaciones es gratis (prueba
-// de Stripe de 30 días con su tarjeta; no se cobra nada hasta que termina), igual que en el chat de Ari. La página sigue en línea mientras la suscripción
+// publicaciones a $10 por publicación en cada red, desde el primer día (23-dic-2026; el mes de regalo es solo de 3 meses y
+// 1 año). La página sigue en línea mientras la suscripción
 // esté pagada (candado: suscripcion_prospecto.js). Guion: sacarle el "wow", hacerle los cambios que pida, preguntarle
 // cuánto cree que cuesta una página así, decirle que va de regalo, que elija la frecuencia y mandarle la liga de Stripe.
 import crypto from 'node:crypto';
