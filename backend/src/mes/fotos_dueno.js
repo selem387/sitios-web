@@ -173,7 +173,8 @@ export async function porWhatsapp(n, imagen, { deps = {}, ahora = new Date() } =
 /* ---------------- Usarlas ---------------- */
 /**
  * Cuáles se hacen otra vez: las que más repiten fotos, tantas como para que las nuevas salgan lo mismo que las demás. Nunca una que el
- * negocio ya decidió, que tiene texto corregido o que se está rehaciendo. fotos: cuántas tendrá ya con las nuevas. → [publicación]
+ * negocio ya decidió, que tiene texto corregido o que se está rehaciendo; tampoco
+ * las de promoción, tendencia o fecha especial, que perderían lo suyo. fotos: cuántas tendrá ya con las nuevas. → [publicación]
  */
 export function elegirRehacer(pubs, { fotos, nuevas, decisiones = {}, tope = TOPE_REHACER }) {
   if (!nuevas) return [];
@@ -181,7 +182,7 @@ export function elegirRehacer(pubs, { fotos, nuevas, decisiones = {}, tope = TOP
   for (const f of vivas.flatMap(de)) uso.set(f, (uso.get(f) || 0) + 1);
   const total = [...uso.values()].reduce((a, b) => a + b, 0), porVideo = Math.max(1, total / Math.max(1, vivas.length));
   const cuantas = Math.min(tope, Math.max(1, Math.round((nuevas * (total / Math.max(1, fotos) || porVideo)) / porVideo)));
-  const libres = vivas.filter((p) => p.estado === 'lista' && p.dia && !(decisiones[p.dia] && Object.keys(decisiones[p.dia]).length)), van = [];
+  const libres = vivas.filter((p) => p.estado === 'lista' && p.dia && !p.oferta && !p.tendencia && !p.fecha && !p.fecha_local && !(decisiones[p.dia] && Object.keys(decisiones[p.dia]).length)), van = [];
   const nota = (p) => { const l = de(p); return l.length ? l.reduce((a, f) => a + uso.get(f), 0) / l.length : 0; };
   while (van.length < cuantas && libres.length) {
     libres.sort((a, b) => nota(b) - nota(a) || a.dia - b.dia);

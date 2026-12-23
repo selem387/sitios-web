@@ -15,6 +15,7 @@ import { conLigaUnica, codigoFijo, ponerCodigo } from './ligas.js';
 import { SQL_MES, paraFicha } from '../mes/venta.js';
 import { migrarRecorrido, pedir, cancelar, enRecorrido } from './recorrido.js';
 import { registrarPrueba } from '../mes/prueba.js';
+import { registrarOfertas } from '../mes/ofertas_confirmar.js';
 import { COLUMNAS, AJENO, NO_LIBERA, ajeno, cartel, liberar, puedeLiberar, tomar } from './asignacion.js';
 
 const R = () => import('./rutas.js');
@@ -323,6 +324,7 @@ export async function dondePublicaciones(n) {
 
 export function registrarNegocios(app, operador, deps = {}) {
   registrarPrueba(app, operador, deps);
+  registrarOfertas(app, operador, deps);
   const sinCache = { 'cache-control': 'no-store', 'x-robots-tag': 'noindex' };
   const leer = deps.leer || leerNegocios;
   const uno = deps.uno || unNegocio;
@@ -331,7 +333,9 @@ export function registrarNegocios(app, operador, deps = {}) {
     if (res) return res;
     const { paginaNegocios } = await import('./negocios_pagina.js');
     const whatsapp = await import('./remitente.js').then((m) => m.whatsappDe(cuenta.email)).catch(() => null);
-    return c.html(paginaNegocios({ items: await leer({ cuenta }), cuenta, whatsapp }), 200, sinCache);
+    // Con las promociones encendidas, cada negocio por revisar tiene la liga para confirmarlas por teléfono (mes/ofertas_confirmar.js).
+    const promos = await (await import('./automaticos.js')).encendido('ofertas').catch(() => false);
+    return c.html(paginaNegocios({ items: await leer({ cuenta }), cuenta, whatsapp, promos }), 200, sinCache);
   });
   app.get('/negocios/datos', async (c) => {
     const { res, cuenta } = await operador(c);

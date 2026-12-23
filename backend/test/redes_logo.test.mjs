@@ -125,6 +125,15 @@ test('sin acceso a Apify no se da por revisado', async () => {
   assert.equal(r.estado, 'espera_apify');
 });
 
+test('sin saldo en Apify (402) el negocio espera en vez de quedar "sin datos", y se dice el motivo de verdad', async () => {
+  // Korean Grill, 21-dic-2026: el 402 lo dejó en sin_datos y ya no se volvió a leer. El motivo decía "token" y la clave servía.
+  const error = "Apify apify~facebook-pages-scraper 402: Your remaining usage of $0.00 this billing cycle isn't enough for this run. · Apify apify~facebook-posts-scraper 402: igual";
+  const n = { folio: 'zz4', nombre: 'Pizza', opciones: [], entrevista_id: null, web: 'https://www.facebook.com/pizza' };
+  const r = await enriquecer(n, { ligasWeb: async () => ({}), extraerFn: async () => ({ id: 'z', resultado: null, error }) });
+  assert.equal(r.estado, 'espera_apify');
+  assert.equal(r.motivo, "Apify apify~facebook-pages-scraper 402: Your remaining usage of $0.00 this billing cycle isn't enough for this run.");
+});
+
 test('pasarBlogs: lleva al sitio lo de redes y lo pendiente del chat, una vez', async () => {
   const { pasarBlogs, entradasPendientes } = await import('../src/prospectos/redes_enriquecer.js');
   const pend = [{ titulo: 'Nuevo pastel', texto: 'Ya tenemos pastel de tres leches.', imagen: 'https://x/a.jpg', permalink: 'https://instagram.com/p/1', fuente: 'instagram' }, { titulo: '', texto: 'nada' }];

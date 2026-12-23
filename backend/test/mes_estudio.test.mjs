@@ -1,0 +1,93 @@
+// Estudio por giro (src/mes/estudio): qué entra como hallazgo, qué fórmula pasa y que sin estudio las publicaciones se pidan como siempre.
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { giroDe, giroPorClave } from '../src/mes/estudio/giros.js';
+import { competenciaDe, publicacionesDe, anunciosDe, viralesDe, semanaDe, mesDe, ligaBuena, cuando } from '../src/mes/estudio/reglas.js';
+import { cliente, SinCredito, SinPresupuesto } from '../src/mes/estudio/consultas.js';
+import { sacarFormulas } from '../src/mes/estudio/formulas.js';
+import { textoFormulas } from '../src/mes/estudio/texto.js';
+import { escribir } from '../src/mes/guion.js';
+
+const AHORA = new Date('2026-12-23T18:00:00Z'), DIA = 86400e3, hace = (d) => Math.floor((AHORA - d * DIA) / 1000), cafe = giroPorClave('cafeteria');
+
+test('cada negocio cae en su giro, aunque Google solo diga Restaurante', () => {
+  const de = (tipo, nombre = '', giro = '') => giroDe({ tipo, nombre, giro })?.clave;
+  assert.deepEqual(['Cafetería', 'coffee_shop', 'Hamburguesería', 'Restaurante de mariscos', 'Taquería', 'Pizzería', 'Restaurante de sushi', 'Restaurante yucateco', 'Panadería', 'Bar'].map((x) => de(x)), ['cafeteria', 'cafeteria', 'hamburgueseria', 'mariscos', 'taqueria', 'pizzeria', 'asiatico', 'mexicano', 'panaderia', 'bar']);
+  assert.equal(de('Restaurante', "Burger's 66"), 'hamburgueseria');
+  assert.equal(de('Restaurante', 'La Fuente', 'restaurante'), 'restaurante');
+  assert.equal(de('Clínica dental', 'Sonrisas'), 'clinica_dental');
+  assert.equal(giroPorClave('clinica_dental').clave, 'clinica_dental');
+  assert.equal(de('', ''), undefined);
+});
+const pub = (code, dias, me_gusta, x = {}) => ({ code, taken_at: hace(dias), like_count: me_gusta, comment_count: 0, media_type: 2, caption: { text: `Texto de la publicación ${code}` }, ...x });
+test('competencia: contra lo normal de su propia cuenta, con liga y fecha', () => {
+  const chica = publicacionesDe([pub('a1', 5, 90), pub('a2', 9, 10), pub('a3', 12, 11), pub('a4', 15, 9), pub('a5', 20, 10), pub('a6', 25, 10), pub('nueva', 0.5, 900), pub('vieja', 200, 900), pub('pagada', 8, 900, { is_paid_partnership: true })], 'chica');
+  const grande = publicacionesDe([1, 2, 3, 4, 5, 6, 7].map((i) => pub(`g${i}`, i + 3, 5000)), 'grande');
+  const r = competenciaDe([chica, grande], { ahora: AHORA });
+  assert.deepEqual(r.mejores.map((x) => x.url), ['https://www.instagram.com/p/a1/'], 'la grande, siempre igual, no gana por tamaño');
+  assert.equal(r.mejores[0].metricas.veces, 9); assert.equal(r.mejores[0].fecha, '2026-12-18');
+  assert.equal(competenciaDe([chica.slice(0, 4)], { ahora: AHORA }).mejores.length, 0, 'con pocas publicaciones no se sabe qué es normal');
+  assert.equal(publicacionesDe([{ taken_at: hace(3), like_count: 9 }], 'x').length, 0, 'sin liga no entra');
+  assert.deepEqual(cuando([{ fecha: new Date('2026-12-19T03:00:00Z'), veces: 2 }], { minimo: 1 }), { dias: [{ que: 'viernes', veces: 2, de: 1 }], horas: [{ que: 'noche', veces: 2, de: 1 }] }, 'hora de Mérida');
+});
+const ad = (id, dias, x = {}) => ({ ad_archive_id: id, page_name: `Página ${id}`, start_date: hace(dias), is_active: true, collation_count: 1, snapshot: { body: { text: 'El mejor café de Mérida te espera en la mañana' } }, ...x });
+test('anuncios: los que más duran, del giro y de la ciudad', () => {
+  const l = [ad('1', 30), ad('2', 100), ad('3', 40, { collation_count: 5 }), ad('4', 10), ad('5', 300, { snapshot: { body: { text: 'Café de olla en Monterrey todos los días' } } }), ad('6', 300, { snapshot: { body: { text: 'Taller mecánico en Mérida, afinación completa' } } }), ad('7', 300, { is_active: false }), ad('2', 100)];
+  const r = anunciosDe(l, { giro: cafe, ahora: AHORA });
+  assert.deepEqual(r.map((x) => [x.url.split('=')[1], x.metricas.dias_activo]), [['3', 40], ['2', 100], ['1', 30]]);
+  assert.ok(r.every((x) => ligaBuena('meta_ads', x.url)));
+  assert.equal(anunciosDe([ad('8', 50, { snapshot: { body: { text: 'Café en Mérida, Venezuela, con envío' } } })], { giro: cafe, ahora: AHORA }).length, 0, 'la otra Mérida no');
+  const ajenos = ['Masaje y café para dos personas en Mérida', 'Locales comerciales para tu cafetería al norte de Mérida', 'Terrenos con casa club, gimnasio y cafetería en Mérida', 'Mobiliario para la terraza de tu cafetería en Mérida', 'Panadería por mayoreo para tu cafetería en Mérida'];
+  assert.equal(anunciosDe(ajenos.map((t, i) => ad(`9${i}`, 90, { snapshot: { body: { text: t } } })), { giro: cafe, ahora: AHORA }).length, 0, 'nombrar una cafetería no es ser una');
+});
+const tt = (id, dias, digg, x = {}) => ({ aweme_info: { aweme_id: id, create_time: hace(dias), desc: 'así se hace el latte en la cafeteria', author: { unique_id: `u${id}` }, statistics: { digg_count: digg, comment_count: 1, share_count: 1, play_count: 1 }, ...x } });
+test('virales: de esta semana, del giro, uno por cuenta y de las dos redes', () => {
+  const reels = [{ shortcode: 'r1', url: 'https://www.instagram.com/reel/r1/', caption: 'café frío', taken_at: hace(2), like_count: 900, comment_count: 3, owner: { username: 'a' } }];
+  const r = viralesDe({ reels, tiktoks: [tt('11', 1, 9000), tt('12', 2, 8000), tt('13', 20, 99999), tt('14', 1, 20), tt('15', 1, 9999, { desc: 'mi gato' }), tt('16', 1, 7000, { author: { unique_id: 'u11' } })] }, { giro: cafe, ahora: AHORA });
+  assert.deepEqual(r.map((x) => x.url), ['https://www.tiktok.com/@u11/video/11', 'https://www.instagram.com/reel/r1/', 'https://www.tiktok.com/@u12/video/12']);
+});
+test('semana de lunes a domingo y mes, en hora de Mérida', () => {
+  assert.equal(semanaDe(new Date('2026-12-28T05:00:00Z')), '2026-W52'); assert.equal(semanaDe(new Date('2026-12-28T07:00:00Z')), '2026-W53');
+  assert.equal(semanaDe(new Date('2027-01-05T18:00:00Z')), '2027-W01'); assert.equal(mesDe(new Date('2027-01-01T05:00:00Z')), '2026-12');
+});
+test('consultas: cuenta lo cobrado, respeta el tope y sin crédito se detiene', async () => {
+  const res = (status, j) => ({ ok: status < 400, status, json: async () => j }), notas = [], urls = [];
+  let sig = res(200, { credits_remaining: 41, credits_charged: 1, items: [] });
+  const sc = cliente({ clave: 'x', quedan: 2, anotar: async (n) => notas.push(n), fetchFn: async (u) => { urls.push(String(u)); return sig; } });
+  await sc.pedir('/v2/instagram/user/posts', { handle: 'a' }); assert.equal(sc.saldo(), 41);
+  sig = res(500, { message: 'x' }); await assert.rejects(sc.pedir('/v2/x'), /500/); assert.deepEqual(notas, [1], 'lo que falla no se cobra');
+  sig = res(402, { message: 'Out of credits' }); await assert.rejects(sc.pedir('/v2/x'), SinCredito);
+  sig = res(200, {}); await sc.pedir('/v2/x'); await assert.rejects(sc.pedir('/v2/x'), SinPresupuesto);
+  assert.equal(urls.length, 4, 'al llegar al tope ya no pregunta'); assert.ok(!urls.some((u) => /x-api-key|clave/.test(u)));
+});
+const H = [{ id: 'h1', tipo: 'viral', red: 'tiktok', autor: 'cafe.luna', url: 'u', texto: 'tres errores que cometes cuando preparas tu café en casa', metricas: {} }, { id: 'h2', tipo: 'anuncio', red: 'meta_ads', autor: 'Tostador Maya', url: 'u', texto: 'Ven por tu latte', metricas: {} }];
+const F = (x = {}) => ({ nombre: 'La duda resuelta', gancho: 'Abre con [una duda de sus clientes] en pantalla', pasos: ['Muestra [su platillo] y responde', 'Cierra con una invitación'], ritmo: 'medio', angulos: ['pregunta'], con_fotos: true, evidencias: ['h1', 'h2'], por_que: 'Las dos abren con una duda', ...x });
+test('fórmulas: solo la forma, con hallazgos que existen y sin copiar', async () => {
+  const pedir = async () => ({ data: { formulas: [F(), F({ nombre: 'Baile', con_fotos: false }), F({ nombre: 'Sin prueba', evidencias: ['h9'] }), F({ nombre: 'Copia', gancho: 'Di errores que cometes cuando preparas tu bebida' }), F({ nombre: 'Precio', pasos: ['Pon el combo de $99', 'Cierra'] }), F({ nombre: 'Como Tostador Maya' }), F()] } });
+  const r = await sacarFormulas(H, { giro: cafe, tipo: 'semana', prefijo: 'cafeteria-2026-W52', pedir });
+  assert.deepEqual(r.formulas.map((f) => [f.id, f.nombre, f.cuentas]), [['cafeteria-2026-W52-1', 'La duda resuelta', 2]]);
+  for (const x of [/Baile: no sale con fotos/, /Sin prueba: no cita/, /Copia: copia "/, /Precio: trae un precio/, /Maya: nombra a/, /repetida/]) assert.ok(r.rechazos.some((y) => x.test(y)), `${x} en ${r.rechazos}`);
+});
+
+const m = { nombre: 'Café Sol', giro: 'cafetería', ciudad: 'Mérida', bio: '', diferenciador: 'El pan hecho en casa', historia: '', calificacion: 4.6, total_resenas: 100, productos: [{ nombre: 'Latte' }], resenas: [], preguntas: [], horarios: '', direccion: { calle: 'Calle 60', colonia: 'Centro', ciudad: 'Mérida' }, contacto: '@cafesol', publicaciones: [],
+  fotos: [1, 2, 3, 4, 5, 6].map((i) => ({ id: String(i), url: `https://x.mx/${i}.jpg`, que: `foto ${i}` })) };
+const L = 'abcdefghij', pz = (k, x = {}) => ({ angulo: 'producto', tema: `pan ${L[k]}`, fuente: { cita: 'El pan hecho en casa' }, escenas: [{ foto: '1', pantalla: `El pan ${L[k]}`, voz: `El pan de la casa se nota ${L[k]}.` }, { foto: '2', pantalla: 'Hecho aquí', voz: `Lo hacemos cada mañana ${L[k]}.` }], cta: { titulo: 'Ven a probarlo', accion: 'Escríbenos', voz: 'Escríbenos y te esperamos.' },
+  texto: `${L[k].repeat(6)} Hay cafés que se recuerdan por el pan que sirven con ellos.\n\nEl nuestro lo hacemos en casa y se nota desde la primera mordida. #cafe #merida`, ...x });
+const correr = async (formulas) => {
+  let k = 0; const pedidos = [];
+  const x = await escribir({ ...m, ...(formulas ? { formulas } : {}) }, { cuantas: 5, ahora: AHORA, comprueba: async (ps) => ({ buenas: ps, rechazos: [] }), pedir: async (o) => { pedidos.push(o); return { data: { publicaciones: [pz(k++, { formula: k === 1 ? 'inventada' : 'f1' })] } }; } });
+  return { x, pedidos };
+};
+test('sin estudio, las publicaciones se piden exactamente como siempre', async () => {
+  const { pedidos } = await correr(null), vacias = (await correr([])).pedidos;
+  assert.deepEqual(vacias.map((o) => o.contenido), pedidos.map((o) => o.contenido));
+  assert.ok(pedidos.every((o) => !/FÓRMULAS/.test(o.contenido) && !o.schema.properties.publicaciones.items.properties.formula));
+  assert.equal(textoFormulas([]), '');
+});
+test('con estudio, usa la fórmula del giro a lo más tres veces y no acepta claves inventadas', async () => {
+  const f = { id: 'f1', ...F() }, { x, pedidos } = await correr([f]);
+  assert.match(pedidos[0].contenido, /FÓRMULAS QUE FUNCIONAN EN SU GIRO[\s\S]*f1 · La duda resuelta/);
+  assert.deepEqual(pedidos[0].schema.properties.publicaciones.items.properties.formula.enum, ['', 'f1']);
+  assert.deepEqual(x.publicaciones.map((p) => p.formula), [undefined, 'f1', 'f1', 'f1', undefined]);
+  assert.ok(!/f1 ·/.test(pedidos.at(-1).contenido), 'ya usada tres veces, no se ofrece más');
+});
