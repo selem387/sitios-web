@@ -153,3 +153,17 @@ test('la misma foto recortada (se parece el centro, no la foto entera) también 
   assert.equal(m.length, 1);
   assert.match(m[0], /chila-a\.jpg aparece 2 veces/);
 });
+
+test('la huella solo baja fotos de nuestros propios servicios (23-dic)', async () => {
+  const { huellaDe, huellaCentroDe } = await import('../src/generador/imagenes_repetidas.js');
+  const antes = globalThis.fetch;
+  const pedidas = [];
+  globalThis.fetch = async (u) => { pedidas.push(String(u)); return { ok: false }; };
+  try {
+    assert.equal(await huellaDe('https://otro-sitio.com/files/x/f1.jpg'), null);
+    assert.equal(await huellaCentroDe('https://otro-sitio.com/files/x/f1.jpg'), null);
+    assert.equal(pedidas.length, 0);
+    assert.equal(await huellaDe('https://sitios-web-extractor-redes.x6jqxs.easypanel.host/files/abc/f16.jpg'), null);
+    assert.deepEqual(pedidas, ['https://sitios-web-extractor-redes.x6jqxs.easypanel.host/files/abc/f16.jpg']);
+  } finally { globalThis.fetch = antes; }
+});

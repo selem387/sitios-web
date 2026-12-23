@@ -261,12 +261,37 @@ function quitarSeccionesVacias(html) {
 
 /* ---------- Revisión: misma foto aunque tenga otro nombre (huella de la imagen) ---------- */
 
+// Fotos de redes (23-dic-2026, Coyote Maya Bistró): las que bajó el extractor de redes no están en el disco de este
+// servicio, sino en el extractor (otro servicio nuestro). Sin leerlas, su huella salía vacía y la misma foto de Google y de
+// Facebook se colaba dos veces. Solo se leen de nuestros propios servicios.
+const HOST_PROPIO = /^https:\/\/[\w.-]+\.x6jqxs\.easypanel\.host\//i;
+const remotas = new Map();
+async function bajarPropia(url) {
+  const u = String(url || '');
+  if (!HOST_PROPIO.test(u) || !/\.(?:jpe?g|png|webp)(?:$|[?#])/i.test(u)) return null;
+  if (remotas.has(u)) return remotas.get(u);
+  const p = (async () => {
+    try {
+      const r = await fetch(u, { signal: AbortSignal.timeout(10000) });
+      if (!r.ok) return null;
+      const b = Buffer.from(await r.arrayBuffer());
+      return b.length > 0 && b.length < 25e6 ? b : null;
+    } catch { return null; }
+  })();
+  remotas.set(u, p);
+  return p;
+}
+/** Lo que sharp puede leer: la ruta en disco o, si es de otro servicio nuestro, la foto bajada. */
+async function origenDe(url) { return rutaLocal(url) || await bajarPropia(url); }
+
 const huellas = new Map();
-/** Huella perceptual (dHash de 64 bits) de una foto nuestra en disco; null si no se puede leer o es un ícono. */
+/** Huella perceptual (dHash de 64 bits) de una foto nuestra (en disco o en otro servicio nuestro); null si no se puede
+ * leer o es un ícono. */
 export async function huellaDe(url) {
-  const ruta = rutaLocal(url);
+  const ruta = await origenDe(url);
   if (!ruta) return null;
-  if (huellas.has(ruta)) return huellas.get(ruta);
+  const clave = typeof ruta === 'string' ? ruta : String(url);
+  if (huellas.has(clave)) return huellas.get(clave);
   let h = null;
   try {
     const sharp = (await import('sharp')).default;
@@ -278,7 +303,7 @@ export async function huellaDe(url) {
       h = bits;
     } else h = 'icono';
   } catch { h = null; }
-  huellas.set(ruta, h);
+  huellas.set(clave, h);
   return h;
 }
 const distancia = (a, b) => { let x = a ^ b, n = 0; while (x) { n += Number(x & 1n); x >>= 1n; } return n; };
@@ -287,9 +312,10 @@ const centros = new Map();
 /** Huella del cuadrado del centro de la foto (23-dic-2026, Coyote Maya Bistró: los mismos chilaquiles salían dos veces;
  * una de las copias era un recorte de la otra, y la huella de la foto entera no se parecía). null si no se puede leer. */
 export async function huellaCentroDe(url) {
-  const ruta = rutaLocal(url);
+  const ruta = await origenDe(url);
   if (!ruta) return null;
-  if (centros.has(ruta)) return centros.get(ruta);
+  const clave = typeof ruta === 'string' ? ruta : String(url);
+  if (centros.has(clave)) return centros.get(clave);
   let h = null;
   try {
     const sharp = (await import('sharp')).default;
@@ -303,7 +329,7 @@ export async function huellaCentroDe(url) {
       h = bits;
     }
   } catch { h = null; }
-  centros.set(ruta, h);
+  centros.set(clave, h);
   return h;
 }
 const cerca = (a, b) => typeof a === 'bigint' && typeof b === 'bigint' && distancia(a, b) <= 4;
