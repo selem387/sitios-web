@@ -18,12 +18,17 @@ const norm = (t) => String(t || '').toLowerCase().normalize('NFD').replace(/[̀-
 
 /** Testimonios en texto que sí son de clientes: sin repetidos, sin preguntas (12-nov-2026: quedó guardado cuatro veces
  * un mensaje de Ari, "¿Me las puedes mandar?", como si fuera reseña) y sin los que ya salen en una captura de reseña. */
+// Quejas que se notan por sus palabras (23-dic-2026, La Espiga: "Muy muy mal!" salía como testimonio). Las que no se notan
+// las separa la IA al construir el negocio (resenas_malas.js); esta es la red de seguridad de cada plantilla.
+export const QUEJA = /\b(muy mal[oa]?|p[eé]sim[oa]s?|horrible|asco|terrible|decepci[oó]n|decepcionante|no (lo |la |los |las )?recomiendo|no regres[a-záéíóú]*|no vuelvo|no volver[eé]|mal servicio|mala atenci[oó]n|groser[oa]s?|lleg[oó] fr[ií][oa]|estaba fr[ií][oa]|me cobraron de m[aá]s|nunca lleg[oó])\b/i;
+export const esQueja = (t) => QUEJA.test(String(t || ''));
+
 export function testimoniosValidos(brief = {}, mat = {}) {
   const enCapturas = (mat.resenas || []).map((x) => norm(x.resena?.texto)).filter(Boolean);
   const vistos = new Set();
   return (brief.confianza?.testimonios || []).filter((x) => {
     const t = norm(x?.texto);
-    if (!t || t.length < 8 || /[¿?]/.test(String(x.texto))) return false;
+    if (!t || t.length < 8 || /[¿?]/.test(String(x.texto)) || esQueja(x.texto)) return false;
     if (vistos.has(t) || enCapturas.some((c) => c.includes(t) || t.includes(c))) return false;
     vistos.add(t);
     return true;

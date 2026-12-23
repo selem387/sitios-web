@@ -5,7 +5,7 @@ import fs from 'node:fs/promises';
 import path from 'node:path';
 import * as pdb from './db.js';
 
-const QUEJA = /\b(muy mal[oa]?|p[eé]sim[oa]|horrible|asco|terrible|decepci[oó]n|no (lo |la |los )?recomiendo|no regres|no vuelvo|fr[ií]as?\b.*mal)/i;
+import { QUEJA } from '../generador/datos_brief.js';
 
 /** Testimonios sin las quejas. Una reseña con reclamos no va en la página del negocio aunque también traiga elogios. */
 export async function soloBuenas(tes = [], { pedir = null } = {}) {
