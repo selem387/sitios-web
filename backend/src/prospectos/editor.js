@@ -18,6 +18,7 @@
 //   POST /editor/<folio>/<n>/pedir    {texto} → {trabajo}
 //   GET  /editor/trabajo/<id>         {estado: 'trabajando'|'listo'|'error', mensaje}
 //   POST /editor/<folio>/<n>/deshacer regresa al HTML de antes del último cambio
+import { enRecorrido } from './recorrido.js';
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import crypto from 'node:crypto';
@@ -229,15 +230,16 @@ export const MARCA_EDITOR = 'websites.timewins.ai';
 /** Mínimo de propuestas a la vista para aprobarlas (cada negocio recibe por lo menos 4). */
 const MINIMO_APROBAR = 4;
 /** Botones de la lista "Negocios" (22-dic-2026): quitar o volver a mostrar la que se ve, y aprobar todas si está Por revisar. */
-export function accionesLista(n, i, etapa) {
+export function accionesLista(n, i, etapa, nuevo = false) {
   const v = visibles(n).length, oc = ocultas(n).has(i);
   const quitar = `<button type="button" id="quitar" class="b-orig" data-a="${oc ? 'mostrar' : 'quitar'}">${oc ? 'Volver a mostrar' : 'Quitar propuesta'}</button>`;
-  if (etapa !== 'revisar') return { quitar, aprobar: '' };
+  // Ya aprobadas: lo que sigue es "Generar propuestas" (recorrido.js), que abre su ventana en Negocios.
+  if (etapa !== 'revisar') return { quitar, aprobar: etapa === 'listos' && nuevo ? '<button type="button" class="b-quiero" data-lista="pedir">Generar propuestas</button>' : '' };
   return { quitar, aprobar: v >= MINIMO_APROBAR ? '<button type="button" class="b-quiero" data-lista="aprobar">Aprobar propuestas</button>'
     : `<p class="faltan">${v === 1 ? 'Queda 1' : `Quedan ${v}`}. Cada negocio recibe por lo menos ${MINIMO_APROBAR}.</p><button type="button" class="b-quiero" data-lista="generar">Generar más propuestas</button>` };
 }
 
-export function paginaEditor(n, i, { hist = [], chat = null, negocio = false, base = '', dominio = DOMINIOS()[0], prueba = false, etapa = null } = {}) {
+export function paginaEditor(n, i, { hist = [], chat = null, negocio = false, base = '', dominio = DOMINIOS()[0], prueba = false, etapa = null, nuevo = false } = {}) {
   // El negocio solo ve sus propuestas visibles, con el número en el orden en que las ve; el equipo, todas.
   // La prueba del equipo (?eq=1) también ve todas, con su número fijo (el de Telegram y la revisión, 15-dic-2026).
   const ops = opcionesEditor(n, { negocio, prueba });
@@ -251,9 +253,9 @@ export function paginaEditor(n, i, { hist = [], chat = null, negocio = false, ba
   const dir = negocio ? `${base}/p/${n.folio}/${i}/editar` : `/editor/${n.folio}/${i}`;
   const trabajo = negocio ? `${base}/editar/trabajo/` : '/editor/trabajo/';
   const nota = negocio ? 'Escribe qué le cambiarías y lo vas viendo a la derecha. Sin costo.' : 'La vista de la derecha se actualiza sola, también con lo que cambies desde Telegram. Solo el equipo ve esta pantalla.';
-  const lista = negocio ? null : accionesLista(n, i, etapa);
+  const lista = negocio ? null : accionesLista(n, i, etapa, nuevo);
   const links = negocio
-    ? `<button type="button" id="orig" class="b-orig">Regresar a la original</button><a class="b-quiero" href="${base}/w/${esc(n.folio)}/${i}">Me gusta así, la quiero</a>`
+    ? `<button type="button" id="orig" class="b-orig">Regresar a la original</button>${enRecorrido(n) && !prueba && n.pago_estado !== 'pagado' ? `<form method="post" action="${base}/r/${esc(n.folio)}/elegir/${i}" style="display:contents"><button type="submit" class="b-quiero">Me gusta así, la quiero</button></form>` : `<a class="b-quiero" href="${base}/w/${esc(n.folio)}/${i}">Me gusta así, la quiero</a>`}`
     : `${lista.quitar}<a class="b-azul" href="https://${esc(dominio)}/p/${esc(n.folio)}/${i}?eq=1" target="_blank" rel="noopener">Vista del negocio</a><a class="b-azul" href="/negocios">Volver a la lista</a>${lista.aprobar}<button type="submit" form="salirF" class="b-salir b-ancho">Cerrar sesión</button>`;
   const saludo = negocio ? `¿Qué le cambiarías a esta opción? Por ejemplo: "pon el título más grande", "cambia el color a verde", "quita la sección de equipo".`
     : `Aquí revisas las propuestas de ${n.nombre}. Pídeme cambios a la que ves a la derecha (la ${i}), califícalas ("la 6: 8"), oculta las que no sirvan o pide el WhatsApp del negocio. Es la misma plática que en Telegram.`;
@@ -311,7 +313,7 @@ document.getElementById('desh').addEventListener('click',function(){fetch(B+'/de
 ${negocio ? '' : `var VER=null;function vigilar(){if(document.hidden||ocupado)return;fetch(B+'/version',{cache:'no-store'}).then(function(r){return r.json()}).then(function(d){if(!d)return;if(d.ops){var se=document.getElementById('sel');var todas=[].slice.call(se.options).concat(EXTRA);d.ops.forEach(function(o){for(var k=0;k<todas.length;k++)if(Number(todas[k].value)===o.i&&todas[k].textContent!==o.t)todas[k].textContent=o.t})}if(d.v==null)return;if(VER!==null&&d.v!==VER)recargar();VER=d.v}).catch(function(){})}vigilar();setInterval(vigilar,4000);document.addEventListener('visibilitychange',vigilar);
 function pideJ(u){return fetch(u,{method:'POST'}).then(function(r){return r.json()})}
 var QU=document.getElementById('quitar');if(QU)QU.addEventListener('click',function(){QU.disabled=true;pideJ(B+'/'+QU.dataset.a).then(function(d){if(d.ok){location.reload();return}QU.disabled=false;bur(d.motivo||'No se pudo.','ellos')}).catch(function(){QU.disabled=false;bur('No se pudo. Revisa tu conexión e inténtalo otra vez.','ellos')})});
-var LI=document.querySelector('[data-lista]');if(LI)LI.addEventListener('click',function(){if(ocupado){bur('Espera a que termine el cambio que está en curso.','ellos');return}LI.disabled=true;pideJ('/negocios/'+${JSON.stringify(n.folio)}+'/'+LI.dataset.lista).then(function(d){if(!d.ok){LI.disabled=false;bur(d.motivo||'No se pudo.','ellos');return}try{sessionStorage.setItem('neg_aviso',JSON.stringify({t:d.mensaje||'Listo.',d:LI.dataset.lista==='aprobar'?{f:${JSON.stringify(n.folio)},a:'quitar-aprobacion'}:null}))}catch(e){}location.href='/negocios'}).catch(function(){LI.disabled=false;bur('No se pudo. Revisa tu conexión e inténtalo otra vez.','ellos')})});`}
+var LI=document.querySelector('[data-lista]');if(LI)LI.addEventListener('click',function(){if(ocupado){bur('Espera a que termine el cambio que está en curso.','ellos');return}LI.disabled=true;pideJ('/negocios/'+${JSON.stringify(n.folio)}+'/'+LI.dataset.lista).then(function(d){if(!d.ok){LI.disabled=false;bur(d.motivo||'No se pudo.','ellos');return}try{sessionStorage.setItem('neg_aviso',JSON.stringify({t:d.mensaje||'Listo.',v:LI.dataset.lista==='pedir'?1:0,f:${JSON.stringify(n.folio)},d:LI.dataset.lista==='aprobar'?{f:${JSON.stringify(n.folio)},a:'quitar-aprobacion'}:null}))}catch(e){}location.href='/negocios'}).catch(function(){LI.disabled=false;bur('No se pudo. Revisa tu conexión e inténtalo otra vez.','ellos')})});`}
 var o=document.getElementById('orig');if(o)o.addEventListener('click',function(){fetch(B+'/original'+Q,{method:'POST'}).then(function(r){return r.json()}).then(function(d){bur(d.ok?'Listo, regresé esta opción a como te la mandamos.':(d.motivo||'No se pudo.'),'ellos');if(d.ok)recargar()})});
 </script>${negocio ? '' : botonSalir({ clase: 'salir-oculto', oculto: true })}</body></html>`;
 }
@@ -349,7 +351,7 @@ export function registrarEditor(app, operador, deps = {}) {
     if (res) return res;
     const etapa = await (deps.etapa || (async (x) => { const N = await import('./negocios.js'); const f = await N.unNegocio(x.folio); return f ? N.etapaDe(f, visibles(f).length).e : null; }))(n)
       .catch((e) => { console.error('[editor] etapa', n.folio, e.message); return null; });
-    return c.html(paginaEditor(n, i, { chat: await historialSesion(n), etapa }), 200, sinCache);
+    return c.html(paginaEditor(n, i, { chat: await historialSesion(n), etapa, nuevo: etapa === 'listos' && !enRecorrido(n) && (Boolean(n.prueba) || await (await import('./automaticos.js')).encendido('aviso9').catch(() => false)) }), 200, sinCache);
   });
   // Quitar la propuesta que se ve o volver a mostrarla (22-dic-2026): lo mismo que pedirlo en el chat, con un botón.
   for (const [accion, ver] of [['quitar', false], ['mostrar', true]]) app.post(`/editor/:folio/:n{[0-9]+}/${accion}`, async (c) => {

@@ -72,7 +72,13 @@ export function paraFicha(f, { ahora = new Date() } = {}) {
   const mes = nombreMes(m.mes), x = { titulo: `Sus publicaciones de ${mes}`, estado: '', puede: null, texto: '', liga: m.calendario ? `${urlDe(m.calendario)}?eq=1` : '' };
   if (m.estado === 'error') return { ...x, estado: `No se pudieron terminar: ${m.error || 'hay que revisarlas'}` };
   if (m.estado !== 'listo') return { ...x, estado: m.estado === 'videos' ? `Se están haciendo los videos: ${m.listas} de ${m.total}` : 'Se están escribiendo' };
-  const cliente = f.pago_estado === 'pagado';
+  const cliente = f.pago_estado === 'pagado', rec = !cliente && f.recorrido?.pedido_en ? f.recorrido : null;
+  // Una sola liga (recorrido.js): sus publicaciones y los planes van en la misma, no hay más mensajes que mandar.
+  if (rec) {
+    x.estado = m.plan ? `Eligió ${planDe(m.plan)?.nombre.toLowerCase() || m.plan}. Falta su pago` : m.abierto_en ? `Abrió su calendario ${cuando(m.abierto_en)}${m.dias_vistos ? `, vio ${m.dias_vistos}` : ''}. No ha elegido plan`
+      : rec.dominio_en ? `Eligió su página${f.dominio_elegido ? ` y ${f.dominio_elegido}` : ''}. No ha visto sus publicaciones` : rec.eligio_en ? 'Eligió su página. Le falta su dominio' : `Listas las ${m.listas}. Van en la misma liga que sus propuestas`;
+    return x;
+  }
   const lleva = m.dias_vistos ? `, vio ${m.dias_vistos}` : '';
   if (cliente && (m.pagado_en || m.enviado_en)) x.estado = 'Las aprueba en su calendario';
   else if (!m.enviado_en) {

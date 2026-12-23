@@ -26,6 +26,7 @@ import { registrarMiEnvio } from './mi_envio.js';
 import { registrarNegocios } from './negocios.js';
 import { ajeno, cartel } from './asignacion.js';
 import { LETRAS } from '../generador/opciones/registro.js';
+import { enRecorrido, pasoDe, atenderRecorrido, dondeIba, migrarRecorrido, pasosHtml, CSS_PASOS, RUTA as RUTA_RECORRIDO } from './recorrido.js';
 import { RUTA_LIGA, deCodigo, abierta, jsAbierta, esEquipo, marcarEquipo, ligaDePrueba } from './ligas.js';
 
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -84,7 +85,9 @@ export function selectorProspecto(n, base, { equipo = false, desdeLista = false,
   const ops = paraNegocio(n);
   const eq = equipo ? `?eq=1${desdeLista ? '&de=negocios' : ''}` : '';
   const suyo = (href) => (equipo ? 'href="#" data-solo' : `href="${href}"`);
-  const css = `header{text-align:center;max-width:640px;margin:0 auto}h1{font-size:clamp(28px,6vw,42px);margin-top:6px}header p{margin-top:10px;color:#6B5E52}
+  // Con una sola liga (recorrido.js): elegir aquí lleva al paso que sigue, no a WhatsApp.
+  const guiado = enRecorrido(n), elige = (i) => (guiado && !equipo ? `<form method="post" action="${base}/r/${n.folio}/elegir/${i}"><button class="btn wa" type="submit">Me gusta esta</button></form>` : `<a class="btn wa" ${suyo(`${base}/w/${n.folio}/${i}`)}>Me gusta esta</a>`);
+  const css = `${guiado ? `${CSS_PASOS}.acc form{flex:1 1 120px;display:flex}` : ''}header{text-align:center;max-width:640px;margin:0 auto}h1{font-size:clamp(28px,6vw,42px);margin-top:6px}header p{margin-top:10px;color:#6B5E52}
 .g{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(300px,100%),1fr));gap:18px;max-width:720px;margin:28px auto 0}
 .op{background:#fff;border:1px solid #E5DACB;border-radius:20px;overflow:hidden;display:flex;flex-direction:column}
 .vista{position:relative;aspect-ratio:4/5;overflow:hidden;background:#EFE7DA}.vista iframe{position:absolute;top:0;left:0;width:390px;height:780px;border:0;transform-origin:0 0;pointer-events:none}
@@ -92,12 +95,12 @@ export function selectorProspecto(n, base, { equipo = false, desdeLista = false,
 footer{text-align:center;margin-top:36px;font-size:14px}
 .op.mas{display:none}.mas-box{text-align:center;margin-top:26px}.mas-btn{font-size:20px;font-weight:800;padding:18px 34px;border-radius:999px;border:0;background:#1F5E4B;color:#fff;cursor:pointer;box-shadow:0 6px 18px rgba(31,94,75,.35)}.mas-btn:hover{filter:brightness(1.1)}`;
   const cards = ops.map((o, k) => `<article class="op${k >= POR_TANDA ? ' mas' : ''}"><a class="vista" href="${base}/p/${n.folio}/${o.i}${eq}" aria-label="Ver la opción ${k + 1} completa"><iframe src="${base}/p/${n.folio}/${o.i}?vista=1" loading="lazy" tabindex="-1" title="Vista previa de la opción ${k + 1}"></iframe></a>
-<div class="pie"><b>Opción ${k + 1} · ${esc(o.nombre)}</b><div class="acc"><a class="btn sec" href="${base}/p/${n.folio}/${o.i}${eq}">Verla completa</a><a class="btn wa" ${suyo(`${base}/w/${n.folio}/${o.i}`)}>Me gusta esta</a></div></div></article>`).join('');
+<div class="pie"><b>Opción ${k + 1} · ${esc(o.nombre)}</b><div class="acc"><a class="btn sec" href="${base}/p/${n.folio}/${o.i}${eq}">Verla completa</a>${elige(o.i)}</div></div></article>`).join('');
   const hayMas = ops.length > POR_TANDA;
   const boton = hayMas ? `<div class="mas-box" id="mas"><button class="mas-btn" type="button" onclick="verMas()">${TEXTO_VER_MAS}</button></div><noscript><style>.op.mas{display:flex}#mas{display:none}</style></noscript>` : '';
   const js = `<script>function ajustar(){document.querySelectorAll('.vista').forEach(function(v){var f=v.querySelector('iframe');f.style.transform='scale('+(v.clientWidth/390)+')'})}addEventListener('resize',ajustar);ajustar();
 function verMas(){document.querySelectorAll('.op.mas').forEach(function(x){x.classList.remove('mas')});document.getElementById('mas').style.display='none';ajustar()}${equipo ? JS_SOLO : ''}</script>${codigo ? jsAbierta(base, n.folio, codigo) : ''}`;
-  return pagina(`${n.nombre} · opciones de página`, `${equipo && desdeLista ? barraVista(n) : ''}<div class="w"><header><p class="muted">Hecho para ${esc(n.nombre)}</p><h1>${ops.length === 1 ? 'Te hicimos una propuesta de página web' : 'Te hicimos varias opciones de página web'}</h1><p>Las armamos con tus fotos de Google Maps y tus redes. ${hayMas ? 'Aquí van primero las que más nos gustan; abajo puedes ver las demás. ' : ''}Ábrelas en tu celular y, si alguna te gusta, elígela: te atendemos por WhatsApp para terminarla con tu información.</p></header><div class="g">${cards}</div>${boton}
+  return pagina(`${n.nombre} · opciones de página`, `${equipo && desdeLista ? barraVista(n) : ''}<div class="w">${guiado ? pasosHtml('pagina') : ''}<header><p class="muted">Hecho para ${esc(n.nombre)}</p><h1>${ops.length === 1 ? 'Te hicimos una propuesta de página web' : 'Te hicimos varias opciones de página web'}</h1><p>Las armamos con tus fotos de Google Maps y tus redes. ${hayMas ? 'Aquí van primero las que más nos gustan; abajo puedes ver las demás. ' : ''}${guiado ? 'Ábrelas y elige la que más te guste. Después escoges tu dominio y te enseñamos el mes de publicaciones que preparamos para ti.' : 'Ábrelas en tu celular y, si alguna te gusta, elígela: te atendemos por WhatsApp para terminarla con tu información.'}</p></header><div class="g">${cards}</div>${boton}
 <footer class="muted">¿Dudas? <a ${suyo(`${base}/w/${n.folio}`)}>Escríbenos por WhatsApp</a> · <a ${suyo(`${base}/baja/${n.folio}`)}>No quiero recibir más correos</a></footer></div>${js}`, css);
 }
 
@@ -191,7 +194,8 @@ async function opcionHtml(n, i, base, { vista = false, equipo = false, desdeList
   // Barra borrador: un solo botón "Pedir cambios" (Sebastián, 14-dic-2026) que abre el editor con chat (editor.js).
   // Una oculta solo la ve el equipo, y el equipo edita en su prueba (?eq=1): sin eso el editor decía "No encontrada".
   const acciones = { cambios: `${base}/p/${n.folio}/${i}/editar${equipo || ocultas(n).has(i) ? '?eq=1' : ''}` };
-  return conBarraBorrador(html, { acciones, modo: 'ir', volver: { url: `${base}/p/${n.folio}${equipo ? `?eq=1${desdeLista ? '&de=negocios' : ''}` : ''}`, texto: `‹ ${textoVerLas(n)}` } });
+  const elegir = !equipo && enRecorrido(n) && n.pago_estado !== 'pagado' ? { url: `${base}/r/${n.folio}/elegir/${i}`, texto: 'Elegir esta página' } : null;
+  return conBarraBorrador(html, { acciones, modo: 'ir', elegir, volver: { url: `${base}/p/${n.folio}${equipo ? `?eq=1${desdeLista ? '&de=negocios' : ''}` : elegir ? '?elegir=1' : ''}`, texto: `‹ ${textoVerLas(n)}` } });
 }
 
 /** Lo que ha hecho el negocio y lo que se le ha mandado, para su ficha. */
@@ -290,9 +294,11 @@ const WA_INTIVISO = () => (process.env.PROSPECCION_WA_INTIVISO || '525535753914'
 export const numeroWa = (n) => (n?.operadora ? WA_INTIVISO() : WA_BLANCA());
 const waLink = (texto, n = null) => `https://wa.me/${numeroWa(n)}?text=${encodeURIComponent(texto)}`;
 
+const visiblesDe = async (n) => paraNegocio(await conRevision(n));
+
 /* ---------------- Router ---------------- */
 export async function atender(c, ruta, base, host) {
-  await pdb.migrar();
+  await pdb.migrar(); await migrarRecorrido();
   let m, codigo = null;
   // Liga única por envío (ligas.js): /p/<folio>/<codigo> es la misma página que /p/<folio>, y /p/<folio>/<codigo>/<n> que
   // /p/<folio>/<n>. Un código que no es de ese negocio abre la página igual, pero no cuenta.
@@ -341,6 +347,12 @@ export async function atender(c, ruta, base, host) {
       await pdb.q(`INSERT INTO prospeccion.clics (negocio_id, tipo, ip, agente) VALUES ($1,'ver',$2,$3)`, [n.id, c.req.header('x-forwarded-for')?.split(',')[0] || null, agente.slice(0, 200)]).catch(() => {});
       import('./ghl_embudo.js').then((g) => g.sincronizarUno(n.id)).catch(() => {});
     }
+    // Con una sola liga, al volver a abrirla sigue en el paso donde se quedó (recorrido.js).
+    if (enRecorrido(n) && !c.req.query('eq') && c.req.query('elegir') !== '1') {
+      if (pasoDe(n) === 'cliente') { const l = await (await import('../mes/venta.js')).ligaListo(n); if (l) return c.redirect(l, 302); }
+      const h = await dondeIba(n, base, { pagina, visiblesDe, extra: codigo ? jsAbierta(base, n.folio, codigo) : '' });
+      if (h) return c.html(h, 200, { 'cache-control': 'no-store', 'x-robots-tag': 'noindex' });
+    }
     return c.html(selectorProspecto(await conRevision(n), base, { equipo: c.req.query('eq') === '1', desdeLista: c.req.query('de') === 'negocios', codigo: c.req.query('eq') ? null : codigo }), 200, { 'cache-control': 'no-store' });
   }
   if (ruta.startsWith('/editar/') || /^\/p\/[a-z0-9]{4,12}\/\d{1,2}\/editar/.test(ruta)) { const r = await atenderEditorNegocio(c, ruta, base); if (r) return r; }
@@ -356,6 +368,7 @@ export async function atender(c, ruta, base, host) {
     try { return c.html((await opcionHtml(n, Number(m[2]), base, { vista: c.req.query('vista') === '1', equipo: c.req.query('eq') === '1', desdeLista: c.req.query('de') === 'negocios' })) + avisa, 200, { 'cache-control': 'no-store', 'x-robots-tag': 'noindex' }); }
     catch { return c.text('No encontrada', 404); }
   }
+  if ((m = ruta.match(RUTA_RECORRIDO))) return atenderRecorrido(c, m, base, { pagina, visiblesDe, registrarEleccion });
   if ((m = ruta.match(/^\/w\/([a-z0-9]{4,12})(?:\/([1-9]|1[0-2]))?$/))) {
     const n = await pdb.porFolio(m[1]);
     if (!n) return c.redirect(waLink('Hola, vi las páginas que me hicieron y me interesa.'), 302);

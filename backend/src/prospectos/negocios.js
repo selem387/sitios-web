@@ -13,6 +13,7 @@ import { DOMINIOS } from './correos.js';
 import { aprobadasPorEquipo } from './rutas.js';
 import { conLigaUnica, codigoFijo, ponerCodigo } from './ligas.js';
 import { SQL_MES, paraFicha } from '../mes/venta.js';
+import { migrarRecorrido, pedir, cancelar, anotar, enRecorrido } from './recorrido.js';
 import { registrarPrueba } from '../mes/prueba.js';
 import { COLUMNAS, AJENO, ajeno, cartel } from './asignacion.js';
 
@@ -36,6 +37,7 @@ export async function migrarNegocios({ q = pdb.q } = {}) {
     await (await import('./revision_auto.js')).migrarAuto();
     await (await import('../mes/venta.js')).migrarVenta();
   }
+  await migrarRecorrido({ q });
   for (const col of ['propuestas_aprobadas_en timestamptz', 'propuestas_aprobadas_por text', 'generando_desde timestamptz', ...COLUMNAS]) await q(`ALTER TABLE prospeccion.negocios ADD COLUMN IF NOT EXISTS ${col}`);
   if (q === pdb.q) listo = true;
 }
@@ -149,6 +151,7 @@ export const textoSeguimiento = (n) => `Hola, equipo de ${n.nombre}. ¿Pudieron 
 export const conMas = (cel) => { const d = String(cel || '').replace(/\D/g, ''); if (d.length !== 12) return d ? `+${d}` : ''; const k = /^(55|56|33|81)/.test(d.slice(2)) ? 4 : 5; return `+${d.slice(0, 2)} ${d.slice(2, k)} ${d.slice(k, 8)} ${d.slice(8)}`; };
 const FRECUENCIA = { diario: 'Una publicación diaria', tres: '3 publicaciones por semana', dos: '2 publicaciones por semana' };
 
+const aviso9 = async () => (await import('./automaticos.js')).encendido('aviso9').catch(() => false);
 /** Lo que la página necesita de un negocio (nada más: sin correos, tokens ni datos de cobro). */
 export async function paraPagina(f, { ahora = new Date(), operadora = null, q = pdb.q } = {}) {
   const { visibles, paraNegocio } = await R();
@@ -170,6 +173,9 @@ export async function paraPagina(f, { ahora = new Date(), operadora = null, q = 
     const c = f.calentamiento;
     if (['por_comentar', 'comentado'].includes(c?.estado)) x.com = { estado: c.estado, red: c.red === 'facebook' ? 'Facebook' : 'Instagram', liga: /^https:\/\//.test(c.liga || '') ? c.liga : '', texto: c.comentario || '' };
     if (porSalir(f)) x.fila = 1;
+    // "Generar propuestas" en lugar de enviar (23-dic-2026): con el aviso de las 9 encendido, y siempre en el negocio de prueba.
+    if (enRecorrido(f)) { x.pedido = f.recorrido.avisado_en ? 'avisado' : 'manana'; if (!f.recorrido.avisado_en) x.s = 'El mensaje te llega mañana a las 9'; else x.s = 'Ya te llegó su mensaje por Telegram'; x.leer = f.recorrido.leido_en || f.prueba ? 0 : 1; }
+    else if (f.prueba || await aviso9()) x.nuevo = 1;
   }
   if (et.e === 'enviados') Object.assign(x, { cel: conMas(cel), texto: textoSeguimiento(f), mano: f.wa0?.manual === 'true' ? 1 : 0 });
   // Este se copia y se pega en sus redes: no hay un momento de envío, así que su liga con código ya va en el texto.
@@ -272,6 +278,8 @@ export async function abrirEnvio(n, { correo = null } = {}) {
   if (e !== 'listos') return { ok: false, motivo: e === 'enviados' || e === 'interesados' ? 'A este negocio ya se le escribió.' : 'Primero hay que aprobar sus propuestas.' };
   if (porSalir(n)) return { ok: false, motivo: `${porSalir(n)}. No hace falta mandarlo a mano.` };
   if (!A.celular(n)) return { ok: false, motivo: 'Este negocio no tiene celular.' };
+  // Con una sola liga, sus publicaciones se mandan en este mismo mensaje.
+  if (enRecorrido(n)) await pdb.q(`UPDATE prospeccion.meses SET enviado_en=coalesce(enviado_en, now()), enviado_por=coalesce(enviado_por, $2) WHERE negocio_id=$1 AND calendario IS NOT NULL`, [n.id, correo || 'a mano']);
   const r = await A.marcarEnviado(n, { quien: O.nombreOperadora(correo), correo, texto: O.textoWhatsApp(n), comoEstan: true });
   return { ok: true, liga: A.waMe(r.cel, r.texto) };
 }
@@ -343,6 +351,11 @@ export function registrarNegocios(app, operador, deps = {}) {
     aprobar: (n, c, cuenta) => aprobarPropuestas(n, { por: cuenta.email || cuenta.telefono || null }),
     'quitar-aprobacion': (n) => quitarAprobacion(n),
     generar: (n) => generarMas(n),
+    // "Generar propuestas" (recorrido.js): encarga su mes y deja el mensaje para el Telegram de mañana a las 9. No manda nada.
+    pedir: async (n, c, cuenta) => { const { e } = etapaDe(n, await nv(n)); if (e !== 'listos') return { ok: false, motivo: 'Primero hay que aprobar sus propuestas.' }; if (!n.prueba && !(await aviso9())) return { ok: false, motivo: 'El aviso de las 9 todavía está apagado. Por ahora se manda a mano.' }; return pedir(n, { por: cuenta.email || cuenta.id || null }); },
+    'no-pedir': (n) => cancelar(n),
+    leido: async (n, c, cuenta) => { await anotar(n, { leido_en: new Date().toISOString(), leido_por: cuenta.email || cuenta.id || null }); return { ok: true, mensaje: `Anotado: leíste las publicaciones de ${n.nombre}.` }; },
+    'ya-lo-mande': async (n, c, cuenta) => { const r = await abrirEnvio(n, { correo: cuenta.email || null }); return r.ok ? { ok: true, mensaje: `${n.nombre} pasó a Enviados.` } : r; },
     contesto: async (n) => { await (await import('./arranque.js')).marcarRespondio(n); return { ok: true, mensaje: `${n.nombre} pasó a Interesados.` }; },
     deshacer: async (n) => { const r = await (await import('./arranque.js')).deshacer(n); return r.ok ? { ok: true, mensaje: `${n.nombre} regresó a Por enviar.` } : { ok: false, motivo: r.motivo === 'ya contestó' ? 'No se puede deshacer: ya contestó.' : 'No se puede deshacer: no salió a mano desde aquí.' }; },
     'ya-comente': async (n) => { const r = await (await import('./calentamiento.js')).yaComente(n); return r.ok ? { ok: true, mensaje: r.texto } : { ok: false, motivo: r.motivo }; },
