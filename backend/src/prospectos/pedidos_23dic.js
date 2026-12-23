@@ -145,3 +145,27 @@ export async function rellenoProporcionUnaVez({ clave = 'coyote_relleno_43_23dic
   }
   await pdb.q(`INSERT INTO prospeccion.config (clave, valor) VALUES ($1, $2) ON CONFLICT DO NOTHING`, [clave, new Date().toISOString()]);
 }
+
+/** Cambia propuestas a la vista por plantillas aprobadas de restaurante (23-dic-2026, Coyote Maya: la 11 "Hogaza" y la 12
+ * "I" salieron con fallas a la vista). Las que salen se ocultan, no se borran; se completan las que faltan para llegar a
+ * `hasta` con las letras dadas, en ese orden. No le escribe a nadie ni aprueba nada para envío. */
+export async function cambiarPorAprobadasUnaVez({ clave = 'coyote_cambio_cc_i_23dic', folio = 'vamgfr', fuera = ['CC', 'I'], letras = ['AI', 'AJ', 'CF', 'CG'], hasta = 6 } = {}) {
+  if (!pdb.activo()) return;
+  if ((await pdb.q(`SELECT 1 FROM prospeccion.config WHERE clave = $1`, [clave])).rows.length) return;
+  const { APROBADAS_RESTAURANTE, completarAprobadas } = await import('./rehacer_aprobadas.js');
+  let r = null;
+  try {
+    const n = await pdb.porFolio(folio);
+    if (!n) { L(`${folio} no existe`); return; }
+    const noAprobadas = letras.filter((l) => !APROBADAS_RESTAURANTE.includes(l));
+    if (noAprobadas.length) { L(`${folio}: ${noAprobadas.join(',')} no están aprobadas; no se cambia nada`); return; }
+    const nums = (n.opciones || []).map((o, k) => (fuera.includes(o.letra) ? k + 1 : null)).filter(Boolean);
+    const ocultas = [...new Set([...(n.ocultas || []).map(Number), ...nums])].sort((a, b) => a - b);
+    await pdb.actualizar(n.id, { ocultas });
+    L(`${folio} ${n.nombre}: ocultas ahora ${JSON.stringify(ocultas)} (salen ${fuera.join(',')} = ${nums.join(',')})`);
+    r = await completarAprobadas(await pdb.porId(n.id), { letras, hasta, mantenerSinFallasTecnicas: true });
+    const f = await pdb.porId(n.id);
+    L(`${folio}: agregadas ${r.agregadas.map((a) => `${a.numero}=${a.letra}${a.mantenida ? ' (mantenida)' : ''}`).join(', ') || 'ninguna'}${r.siguenFaltando?.length ? ` · no pasan ${r.siguenFaltando.map((x) => `${x.letra} (${x.motivos.join('; ')})`).join(' | ')}` : ''} · lista ${(f.opciones || []).map((o, k) => `${k + 1}=${o.letra}`).join(', ')} · ocultas ${JSON.stringify(f.ocultas || [])}`);
+  } catch (err) { console.error('[pedidos-23dic] cambiar', folio, err.message); }
+  await pdb.q(`INSERT INTO prospeccion.config (clave, valor) VALUES ($1, $2) ON CONFLICT DO NOTHING`, [clave, JSON.stringify(r ? { agregadas: r.agregadas, siguenFaltando: r.siguenFaltando } : null)]);
+}
