@@ -47,6 +47,11 @@ test('Mes de publicaciones', { skip: !PG && 'sin PRUEBAS_PG_URL' }, async (t) =>
   });
   await t.test('al volver sigue donde iba: no reescribe, cambia de formato lo que no pasa y arma el calendario', async () => {
     caido = false; falla = (p) => p.n === 3 && p.intentos === 1;
+    assert.equal(await I.siguiente(), null, 'espera 10 minutos antes de volver a tocar la puerta');
+    await q(`INSERT INTO prospeccion.meses (negocio_id, mes) VALUES (2, '2027-02')`);
+    assert.equal((await I.siguiente()).negocio_id, 2, 'mientras, otro negocio puede escribir sus guiones');
+    await q(`DELETE FROM prospeccion.meses WHERE negocio_id=2`);
+    await q(`UPDATE prospeccion.meses SET latido = now() - interval '11 minutes'`);
     const r = await I.pasada({ deps });
     assert.equal(r.estado, 'listo');
     assert.deepEqual([llamadas.escribir, llamadas.catalogar], [1, 1]);
