@@ -97,6 +97,13 @@ test('el mismo servicio con otras palabras no pasa de dos publicaciones (Márago
   const ya = lleva.slice(0, 2).map((x) => ({ angulo: x.angulo, tema: x.tema, fuente: { cita: x.cita }, escenas: [{ foto: '11', pantalla: 'x', voz: 'x' }], cta: {}, texto: 'x' }));
   assert.ok(!elegir(todasLas, m, { cuantas: 28, previas: ya }).elegidas.some((x) => serviciosDe(x).includes(0)), 'las ya escritas cuentan');
 });
+test('un mismo tema con otro ángulo, o de la misma frase, no sale dos veces', () => {
+  const pares = [['horario', 'antojo de medianoche', 'lunes: 8:00–22:00'], ['antojo', 'antojo de medianoche', 'Molletes; Chilaquiles'], ['reto', 'sin escatimar en salsa', 'Sí, preparamos pedidos para llevar'], ['para_quien', 'el que cuida la salsa', 'Sí, preparamos pedidos para llevar']]
+    .map(([angulo, tema, cita]) => idea({ angulo, tema, concreto: tema, idea: tema, cita }));
+  const { elegidas } = elegir([...pares, ...banco].map((x, i) => ({ n: i + 1, ...x })), m, { cuantas: 30 });
+  assert.equal(elegidas.length, 30); assert.ok(elegidas.filter((x) => x.n <= 2).length <= 1); assert.ok(elegidas.filter((x) => x.n === 3 || x.n === 4).length <= 1);
+  const { elegidas: pocas } = elegir(pares.map((x, i) => ({ n: i + 1, ...x })), m, { cuantas: 4 }); assert.equal(pocas.length, 2);
+});
 test('con pocas ideas las usa todas las que no se repiten, sin fallar', () => {
   assert.equal(elegir([], m).elegidas.length, 0);
   const pocas = elegir(banco.slice(0, 5).map((x, i) => ({ n: i + 1, ...x })), m, { cuantas: 30 }); assert.equal(pocas.elegidas.length, 5);
