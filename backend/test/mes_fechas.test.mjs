@@ -33,6 +33,10 @@ test('calendario con fechas propias: números reales, el mes en el cambio y sin 
   const s = paginaCalendario({ ...cal, inicio: null }, PLANES, { equipo: true, operador: true, revisa: { faltan: [2] }, espera: true });
   assert.match(s, /aria-label="día 1, ver video"/); assert.match(s, /Las fechas se acomodan desde el día en que el negocio elija su página/); assert.equal((s.match(/>Revisada</g) || []).length, 29); assert.ok(!/id="oferta"|id="planes"/.test(s));
 });
+test('la operadora ve en qué fijarse; el negocio nunca', () => {
+  const cal = { token: 'x', negocio: 'Sol', mes: '2027-01', flotante: true, inicio: null, publicaciones: pubs() };
+  assert.match(paginaCalendario(cal, PLANES, { equipo: true, operador: true, revisa: { faltan: [2], notas: { 2: 'el tercer cuadro' } } }), /"fijate":"el tercer cuadro"/); assert.doesNotMatch(paginaCalendario(cal, PLANES), /"fijate"/);
+});
 test('gasto: suma por modelo y se lee en una línea', () => {
   const g = nuevoGasto(); g.ia['claude-sonnet-5-5'] = { veces: 3, entra: 1e6, sale: 1e5 }; g.letras = 1e4;
   assert.deepEqual(usd(g), { ia: 3, voz: 0.3, oir: 0 }); assert.match(textoGasto(g), /gasto 3\.300 USD/);

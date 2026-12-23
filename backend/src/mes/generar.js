@@ -197,7 +197,7 @@ export const cuadroDe = (p) => { const t = ((p.portada ?? 1) + 0.5) / ((p.escena
 
 const huella = (p) => crypto.createHash('sha1').update(JSON.stringify([p.texto, (p.escenas || []).map((e) => [String(e.foto), e.pantalla, e.voz]), p.cta?.titulo, p.cta?.voz])).digest('hex');
 /** Hace el video de una publicación y lo revisa; si no pasa, prueba con otro formato. Cambia `p`. */
-export async function hacerUna(n, mes, p, m, { colores, deps = {}, aMano = false } = {}) {
+export async function hacerUna(n, mes, p, m, { colores, deps = {}, aMano = false, revisada = false } = {}) {
   const D = { pieza, revisarVideo, mirar, oir, guardarImagen, bajar: async (u, a) => { const r = await fetch(u, { signal: AbortSignal.timeout(120000) }); if (!r.ok) throw new Error(`video ${r.status}`); await fs.writeFile(a, Buffer.from(await r.arrayBuffer())); }, ...deps };
   const dir = await fs.mkdtemp(path.join(os.tmpdir(), 'mes-'));
   try {
@@ -212,7 +212,8 @@ export async function hacerUna(n, mes, p, m, { colores, deps = {}, aMano = false
     const v = t.ok && t.cuadros.length ? await D.mirar(p, t.cuadros, m).catch((e) => ({ ok: true, motivos: [], aviso: `no se pudo mirar: ${e.message}` })) : { ok: t.ok, motivos: [] };
     // Los guiones escritos a mano ya se compararon foto por foto: lo que marque el revisor se anota y no se hace el video otra vez.
     // (Rechazó "Tocino ahumado y quesos" porque la foto no probaba el plural.)
-    if (aMano && !v.ok && v.motivos?.length) Object.assign(v, { ok: true, falso: false, aviso: `por revisar: ${v.motivos.join('; ')}`.slice(0, 300), motivos: [] });
+    // Si la operadora las revisa, que el texto y la foto no casen se le dice a ella: con otro formato el texto sigue siendo el mismo.
+    if ((aMano || (revisada && v.falso)) && !v.ok && v.motivos?.length) Object.assign(v, { ok: true, falso: false, aviso: `por revisar: ${v.motivos.join('; ')}`.slice(0, 300), motivos: [] });
     p.oido = t.ok ? await Promise.resolve(D.oir(r.url)).catch(() => null) : null;
     const voz = p.oido ? compararVoz(p, p.oido) : [];
     if (voz.length) v.ok = false;
@@ -431,7 +432,7 @@ export async function preparar(id, { log = (t) => console.log(`[mes] ${t}`), dep
       let caido = null;
       await Promise.all(Array.from({ length: A_LA_VEZ }, async (_, i) => {
         for (let p; !caido && (p = tomarDe(cola, i === 0));) {
-          await hacerUna(n, f.mes, p, m, { colores, deps, aMano: escritas.has(huella(p)) });
+          await hacerUna(n, f.mes, p, m, { colores, deps, aMano: escritas.has(huella(p)), revisada: f.flotante });
           L(`${p.n} ${p.formato}: ${p.estado}${p.motivo ? ` (${p.motivo})${p.ultimo ? ` ${p.ultimo}` : ''}` : ''}${p.aviso ? ` aviso: ${p.aviso}` : ''}${p.estado === 'lista' ? ` | ${p.duracion}s | voz: ${p.oido || '(sin oír)'} | ${p.video}` : ''}`);
           // El publicador caído o sin la ruta no es culpa de la publicación: no le gasta intentos y se sigue después.
           if (/publicador (404|5\d\d)|fetch failed|falta PUBLICADOR/.test(p.motivo || '')) { p.intentos -= 1; p.estado = 'pendiente'; p.sin = []; caido = p.motivo; }
