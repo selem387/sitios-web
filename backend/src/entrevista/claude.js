@@ -163,7 +163,18 @@ Transcribe TODO el texto visible de la imagen, letra por letra (sin corregir), e
 
 // Transcribe audio: Whisper (OpenAI) si hay llave; si no, un servicio externo compatible con
 // POST {url} → {texto, duracion} (por ejemplo el `render` de creador_video).
-export async function transcribirAudio(url) {
+export async function transcribirAudio(url, { espera = 4000 } = {}) {
+  if (!config.openaiApiKey && !config.transcribirUrl) return null;
+  for (let i = 0; i < 2; i++) {
+    if (i) await new Promise((r) => setTimeout(r, espera));
+    const t = await transcribirUnaVez(url);
+    if (t) return t;
+  }
+  return null;
+}
+// Lo que falla se dice en el registro: el 23-dic-2026 dejó de oír casi todos los videos y no quedó por qué.
+const noOyo = (que, r, j) => { console.error(`[transcribir] ${que} ${r.status}: ${String(j?.error?.message || j?.error || 'sin texto').slice(0, 200)}`); return null; };
+async function transcribirUnaVez(url) {
   try {
     if (config.openaiApiKey) {
       const src = await fetch(url, { signal: AbortSignal.timeout(60000) });
@@ -177,15 +188,15 @@ export async function transcribirAudio(url) {
         method: 'POST', headers: { authorization: `Bearer ${config.openaiApiKey}` }, body: fd, signal: AbortSignal.timeout(180000),
       });
       const j = await r.json().catch(() => ({}));
-      return r.ok && j.text ? { texto: j.text, duracion: null } : null;
+      return r.ok && j.text ? { texto: j.text, duracion: null } : noOyo('openai', r, j);
     }
     if (config.transcribirUrl) {
       const r = await fetch(config.transcribirUrl, {
         method: 'POST', headers: { 'content-type': 'application/json', 'x-key': config.transcribirKey }, body: JSON.stringify({ url }), signal: AbortSignal.timeout(180000),
       });
       const j = await r.json().catch(() => ({}));
-      return r.ok && j.texto ? j : null;
+      return r.ok && j.texto ? j : noOyo('servicio', r, j);
     }
-  } catch { /* sin transcripción */ }
+  } catch (e) { console.error(`[transcribir] ${e.message}`); }
   return null;
 }

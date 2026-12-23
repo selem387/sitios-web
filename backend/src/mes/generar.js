@@ -214,7 +214,7 @@ export async function hacerUna(n, mes, p, m, { colores, deps = {}, aMano = false
     // Los guiones escritos a mano ya se compararon foto por foto: lo que marque el revisor se anota y no se hace el video otra vez.
     // (Rechazó "Tocino ahumado y quesos" porque la foto no probaba el plural.)
     // Si la operadora las revisa, que el texto y la foto no casen se le dice a ella: con otro formato el texto sigue siendo el mismo.
-    if ((aMano || (revisada && v.falso)) && !v.ok && v.motivos?.length) Object.assign(v, { ok: true, falso: false, aviso: `por revisar: ${v.motivos.join('; ')}`.slice(0, 300), motivos: [] });
+    if ((aMano || (revisada && v.falso)) && !v.ok && v.motivos?.length) Object.assign(v, { ok: true, falso: false, aviso: `${aMano ? 'por revisar' : 'fíjate'}: ${v.motivos.join('; ')}`.slice(0, 300), motivos: [] });
     p.oido = t.ok ? await Promise.resolve(D.oir(r.url)).catch(() => null) : null;
     const voz = p.oido ? compararVoz(p, p.oido) : [];
     if (voz.length) v.ok = false;
@@ -450,6 +450,12 @@ export async function preparar(id, { log = (t) => console.log(`[mes] ${t}`), dep
       }));
       if (!f.calendario) await ponerAdelanto(f, n, m, { colores, L });
       if (caido) { f.error = caido; await guardar(f); L(`en pausa: ${caido}`); return f; }
+    }
+    // Los que no se pudieron oír se intentan otra vez al final; si la voz no dice su texto, se le avisa a la operadora.
+    for (const p of f.publicaciones.filter((x) => x.estado === 'lista' && x.video && x.escenas && !x.oido)) {
+      p.oido = await Promise.resolve((deps.oir || oir)(p.video)).catch(() => null);
+      const mal = p.oido ? compararVoz(p, p.oido) : [];
+      if (mal.length) p.aviso = `fíjate: ${mal.join('; ')}`.slice(0, 300);
     }
     // 3) Calendario
     const buenas = f.publicaciones.filter((p) => p.estado === 'lista');

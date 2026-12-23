@@ -244,14 +244,14 @@ test('Venta de planes', { skip: !PG && 'sin PRUEBAS_PG_URL' }, async (t) => {
     const pub = Array.from({ length: 30 }, (_, i) => ({ dia: i + 1, imagen: `https://x.mx/${i}.jpg`, video: `https://x.mx/${i}.mp4`, texto: `T${i + 1}` }));
     mira = { operador: false, equipo: false };
     cal = await C.guardar({ referencia: 'prospecto:real11:2027-01', negocio: 'Café Real', mes: '2027-01', publicaciones: pub });
-    await q(`INSERT INTO prospeccion.meses (negocio_id, mes, estado, publicaciones, calendario, listo_en) VALUES ($1,'2027-01','listo',$2,$3,'2026-12-22T20:00:00Z')`, [n.id, JSON.stringify(pub.map((p) => ({ ...p, estado: 'lista', ...(p.dia === 3 ? { aviso: 'por revisar: la foto es otra' } : {}) }))), cal.token]);
+    await q(`INSERT INTO prospeccion.meses (negocio_id, mes, estado, publicaciones, calendario, listo_en) VALUES ($1,'2027-01','listo',$2,$3,'2026-12-22T20:00:00Z')`, [n.id, JSON.stringify(pub.map((p) => ({ ...p, estado: 'lista', ...(p.dia === 3 ? { aviso: 'fíjate: la foto es otra' } : p.dia === 5 ? { aviso: 'por revisar: letra cortada' } : {}) }))), cal.token]);
     const c = await C.leer(cal.token), avisar = async (_, l) => avisos.push(l.join(' '));
     // Mientras la operadora no las revise, el negocio no las ve ni cuenta nada.
     assert.match(await (await app.request(`/calendario/${cal.token}`)).text(), /Estamos terminando/); await V.alEvento(c, { tipo: 'plan', plan: 'anio' }, { avisar }); assert.equal(avisos.length, 0); assert.equal((await mes('real11')).plan, null);
     assert.equal((await app.request('/negocios/real11/publicaciones')).headers.get('location'), `${V.urlDe(cal.token)}?eq=1`);
     mira = { operador: true, equipo: true };
     const op = (b) => post(`/calendario/${cal.token}/decidir?eq=1`, b), rv = await (await app.request(`/calendario/${cal.token}?eq=1`)).text();
-    assert.match(rv, /El negocio todavía no las ve/); assert.match(rv, /id="revisadas"/); assert.match(rv, /"revisa":true/); assert.equal((rv.match(/"fijate":"la foto es otra"/g) || []).length, 1);
+    assert.match(rv, /El negocio todavía no las ve/); assert.match(rv, /id="revisadas"/); assert.match(rv, /"revisa":true/); assert.equal((rv.match(/"fijate":"/g) || []).length, 1); assert.match(rv, /"fijate":"la foto es otra"/);
     assert.equal((await op({ que: 'revisadas' })).status, 409, 'faltan las 30');
     for (const p of pub) assert.equal((await op({ dia: p.dia, que: 'bien' })).status, 200);
     assert.equal((await op({ dia: 4, que: 'texto', texto: 'Texto corregido' })).status, 200);

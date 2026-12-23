@@ -11,11 +11,14 @@ const huella = (p) => crypto.createHash('sha1').update(JSON.stringify([p.video |
 const cambios = async (cal) => (await import('../calendario/index.js')).conCambios(cal);
 /** Días que faltan por revisar. */
 export async function porRevisar(cal) { return (await cambios(cal)).filter((p) => cal.revision?.[p.dia]?.ve !== huella(p)).map((p) => p.dia); }
-/** Lo que marcó la revisión automática de cada video, para que la operadora se fije. → { dia: texto } */
+/**
+ * En qué debe fijarse la operadora: el texto nombra algo que la foto no muestra, o la voz no dice lo escrito. Lo de forma ("letras
+ * cortadas") no se le enseña: casi siempre son los subtítulos, que salen por partes. → { dia: texto }
+ */
 export async function notas(cal) {
   const r = deReferencia(cal.referencia);
   const m = r && (await pdb.q('SELECT m.publicaciones FROM prospeccion.meses m JOIN prospeccion.negocios n ON n.id=m.negocio_id WHERE n.folio=$1 AND m.mes=$2', [r.folio, r.mes])).rows[0];
-  return Object.fromEntries((m?.publicaciones || []).filter((p) => p.dia && /^por revisar: /.test(p.aviso || '')).map((p) => [p.dia, p.aviso.slice(13)]));
+  return Object.fromEntries((m?.publicaciones || []).filter((p) => p.dia && /^fíjate: /.test(p.aviso || '')).map((p) => [p.dia, p.aviso.slice(8)]));
 }
 
 const mal = (status, m) => { throw Object.assign(new Error(m), { status }); };
