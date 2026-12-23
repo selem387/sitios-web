@@ -129,7 +129,8 @@ export async function iniciar() {
   setTimeout(entran, 30000).unref?.(); setInterval(entran, POR_REVISAR_CADA).unref?.();
   // El Telegram de las 9 a la operadora (prospectos/recorrido.js). Apagado con el interruptor 'aviso9'.
   setInterval(() => { import('../prospectos/recorrido.js').then((x) => x.avisar9()).catch((e) => console.error('[recorrido] 9 am', e.message)); }, 5 * 60000).unref?.();
-  // Fotos que manda el dueño y, con el interruptor 'pedir_fotos', pedírselas (fotos_dueno.js).
+  // Fotos que manda el dueño (fotos_dueno.js). Se enciende el aviso y el botón de la operadora; el envío solo sigue apagado ('pedir_fotos_wa').
+  setTimeout(() => { import('../prospectos/automaticos.js').then((x) => x.encenderFotosUnaVez()).then((v) => v && console.log('[fotos dueño] aviso y botón:', v.pedir_fotos ? 'encendido' : 'apagado', '| envío solo:', v.pedir_fotos_wa ? 'encendido' : 'apagado')).catch((e) => console.error('[fotos dueño] encender', e.message)); }, 30000).unref?.();
   setInterval(() => { import('./fotos_dueno.js').then((x) => x.pasadaFotos()).catch((e) => console.error('[fotos dueño]', e.message)); }, 4 * 60000).unref?.();
   setTimeout(() => { import('./ensayo.js').then((x) => x.ensayar()).catch((e) => console.error('[ensayo]', e.message)); }, 40000).unref?.();
   setTimeout(() => { import('./prueba_video.js').then((x) => x.prepararPruebaVideo()).catch((e) => console.error('[prueba video]', e.message)); }, 50000).unref?.();

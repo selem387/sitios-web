@@ -7,13 +7,16 @@
 //
 // 1. Al abrir su calendario, antes de ver las publicaciones: con cuántas fotos se hicieron y en qué fijarse (textoAviso). Debajo del
 //    calendario queda el botón para mandar las suyas.
-// 2. Cuando terminó de verlo: un WhatsApp con la liga para subirlas (textoPeticion). Una sola vez.
+// 2. Cuando ya lo vio: la operadora le manda a mano, con el botón "Pedir fotos" de Negocios, el texto con la liga (textoPeticion).
 // 3. Sube sus fotos en /calendario/<token>/fotos, o las manda por WhatsApp. Se guardan en su entrevista con origen 'dueno'.
 // 4. Unos minutos después de la última: se miran, y con las que sirven se hacen otra vez las publicaciones que más repiten (hasta
-//    TOPE_REHACER). Nunca las que ya decidió o corrigió. Mientras, sigue viendo las de antes.
+//    TOPE_REHACER). Nunca las que ya decidió o corrigió.
+// 5. La operadora revisa las rehechas. Hasta que las aprueba, el dueño sigue viendo las de antes (previas).
 //
-// Interruptor 'pedir_fotos' (automaticos.js), APAGADO hasta que Sebastián apruebe los textos. Apagado no avisa, no pide y no recibe; solo
-// el negocio de prueba lo enseña. Las fotos que ya se recibieron se usan aunque se apague después.
+// Dos interruptores (automaticos.js). 'pedir_fotos': el aviso, la página para subirlas y el botón de la operadora; no le escribe a nadie.
+// 'pedir_fotos_wa': que el sistema mande solo el WhatsApp y las gracias. Sebastián, 23-dic-2026, por voz: "prepara la plantilla para la
+// revisión de Meta, déjalo listo, pero todavía que no envíe ningún mensaje. Eso lo tiene que hacer a mano la operadora por ahora, hasta que
+// revise cómo está todo." Las fotos que ya se recibieron se usan aunque se apague después.
 import crypto from 'node:crypto';
 import fs from 'node:fs/promises';
 import path from 'node:path';
@@ -45,7 +48,7 @@ export function queFotos(n, { tu = false } = {}) {
   return `${su}s ${comida ? 'platillos' : 'productos o trabajos'}, ${su} local y ${su} equipo`;
 }
 
-/* ---------------- Textos (los aprueba Sebastián antes de encender) ---------------- */
+/* ---------------- Textos ---------------- */
 /** Lo que lee antes de ver sus publicaciones. → { titulo, parrafos, boton } */
 export const textoAviso = ({ usadas, total }) => ({
   titulo: 'Antes de ver tus publicaciones',
@@ -63,8 +66,9 @@ export const textoRecibidas = ({ k, rehechas, liga }) => (rehechas
   ? `¡Gracias! Ya tenemos ${plural(k, 'su foto', `sus ${k} fotos`)}. Vamos a rehacer algunas de sus publicaciones gratuitas con ${plural(k, 'ella', 'ellas')}. En cuanto estén, las ven en su calendario:\n${liga}`
   : `¡Gracias! Ya tenemos ${plural(k, 'su foto', `sus ${k} fotos`)}. ${plural(k, 'La', 'Las')} vamos a usar en sus próximas publicaciones.`);
 
-// Fuera de las 24 horas WhatsApp solo deja mandar una plantilla aprobada por Meta. Esta dice lo mismo que textoPeticion. NO se manda a
-// revisión sola: no está en ycloud_config.configurarYcloud a propósito; se agrega ahí cuando Sebastián apruebe el texto.
+// Fuera de las 24 horas WhatsApp solo deja mandar una plantilla aprobada por Meta. Esta dice lo mismo que textoPeticion. Se manda a revisión
+// al arrancar (ycloud_config.js); que Meta la apruebe no enciende nada. Para cambiarle el texto se le pone otro nombre (…_v2): la que ya está
+// en Meta no se edita, y como nadie la usa mientras 'pedir_fotos_wa' esté apagado, se puede cambiar cuando sea.
 const cuerpoPet = `Hola, equipo de {{1}}. Hicimos sus publicaciones gratuitas con las {{2}} fotos que encontramos de su negocio, y por eso algunas se repiten. ¿Nos mandan unas ${PIDE} fotos más? Sirven las del celular: {{3}}. Las pueden subir todas juntas aquí: {{4}} Con ellas vamos a rehacer algunas de sus publicaciones gratuitas, para que tengan más variedad.`;
 export const PLANTILLA_FOTOS = { nombre: 'pedir_fotos_publicaciones', categoria: 'MARKETING', cuerpo: cuerpoPet, componentes: [
   { type: 'BODY', text: cuerpoPet, example: { body_text: [['Café Luna', '6', 'sus platillos, su local y su equipo', 'https://websites.timewins.ai/calendario/ejemplo/fotos']] } },
@@ -84,13 +88,37 @@ export async function paraCalendario(cal, x, { prendido = encendido } = {}) {
   if (!x?.m || !uuidOk(x.n)) return null;
   const f = x.m.fotos_dueno || {}, base = { liga: `/calendario/${cal.token}/fotos`, total: cal.publicaciones.length };
   if (f.ultima_en) {
-    const enUso = f.usadas_en && f.usadas_en >= f.ultima_en, haciendo = (x.m.publicaciones || []).some((p) => p.por_fotos);
+    const enUso = f.usadas_en && f.usadas_en >= f.ultima_en, haciendo = (x.m.publicaciones || []).some((p) => p.por_fotos) || enEspera(x.m).length > 0;
     return { ...base, estado: enUso && !haciendo ? 'listas' : 'recibidas', recibidas: Number(f.recibidas) || 0, sirven: enUso ? Number(f.sirven) || 0 : null, dias: enUso && !haciendo ? f.dias || [] : [] };
   }
   if (!x.prueba && !(await prendido('pedir_fotos').catch(() => false))) return null;
   const c = await cuentaDe(x.n, x.m);
   return c && c.usadas && (c.hay < MIN_FOTOS || x.prueba) ? { ...base, estado: 'pedir', usadas: c.usadas } : null;
 }
+/* ---------------- La operadora revisa las rehechas antes que el dueño ---------------- */
+/** Días rehechos que la operadora todavía no aprueba. m: fila de prospeccion.meses (o su resumen, con fotos_dueno). */
+export const enEspera = (m) => (m?.fotos_dueno?.revisadas_en ? [] : Object.keys(m?.fotos_dueno?.previas || {}).map(Number).sort((a, b) => a - b));
+/** El calendario como lo ve el dueño: mientras no estén revisadas, en esos días sale la de antes. */
+export function comoLoVe(cal, m) {
+  const van = new Set(enEspera(m)), antes = m?.fotos_dueno?.previas;
+  return van.size ? { ...cal, publicaciones: cal.publicaciones.map((p) => (van.has(p.dia) ? { ...p, video: antes[p.dia].video, imagen: antes[p.dia].imagen, texto: antes[p.dia].texto } : p)) } : cal;
+}
+/** La operadora terminó de revisarlas: el dueño ya ve las nuevas. No le manda nada. */
+export const mostrar = async (id) => anotar(id, { revisadas_en: new Date().toISOString() });
+/** El dueño decidió sobre una que está en espera: lo que decidió es la que ve, así que esa se queda. */
+export async function quedarse(cal, m, dias) {
+  const van = enEspera(m).filter((d) => dias.includes(d));
+  if (!van.length) return cal;
+  if (m.estado !== 'listo') throw Object.assign(new Error('Estamos trabajando en esa publicación. Vuelve a intentarlo en unos minutos.'), { status: 409 });
+  const previas = { ...m.fotos_dueno.previas }, vista = comoLoVe(cal, m), pubs = m.publicaciones.map((p) => (van.includes(p.dia) ? { ...previas[p.dia], dia: p.dia, version: p.version } : p));
+  for (const d of van) delete previas[d];
+  const publicaciones = cal.publicaciones.map((p) => (van.includes(p.dia) ? vista.publicaciones.find((v) => v.dia === p.dia) : p));
+  await (await import('../entrevista/db.js')).q('UPDATE calendarios SET publicaciones=$2, actualizado=now() WHERE token=$1', [cal.token, JSON.stringify(publicaciones)]);
+  await pdb.q('UPDATE prospeccion.meses SET publicaciones=$2 WHERE id=$1', [m.id, JSON.stringify(pubs)]);
+  await anotar(m.id, { previas, dias: (m.fotos_dueno.dias || []).filter((d) => !van.includes(d)) });
+  return { ...cal, publicaciones };
+}
+
 /** ¿Puede subir fotos en esta liga? Se le pidieron, o su calendario se las está pidiendo. */
 export async function puedeSubir(cal, x, deps) {
   if (!x?.m || !uuidOk(x.n) || x.n.baja) return false;
@@ -189,25 +217,48 @@ export async function usar(n, m, { deps = {}, ahora = new Date(), log = (t) => c
   const dias = pubs.filter((p) => p.por_fotos).map((p) => p.dia), recibidas = todas.filter((a) => a.origen === 'dueno').length;
   // Solo si nadie lo movió entre tanto; si no, se intenta en la próxima pasada (las fotos ya miradas no se vuelven a mirar).
   const r = (await pdb.q(`UPDATE prospeccion.meses SET fotos=$2, publicaciones=$3, gasto=$4, fotos_dueno = fotos_dueno || $5::jsonb, estado=$6, intentos=0, error=CASE WHEN $6='videos' THEN NULL ELSE error END WHERE id=$1 AND estado='listo' RETURNING id`,
-    [m.id, JSON.stringify([...base, ...sirven]), JSON.stringify(pubs), JSON.stringify(gasto), JSON.stringify({ recibidas, usadas_en: m.fotos_dueno.ultima_en, usadas_a: ahora.toISOString(), sirven: sirven.length, dias, listas_en: null }), dias.length ? 'videos' : 'listo'])).rows[0];
+    [m.id, JSON.stringify([...base, ...sirven]), JSON.stringify(pubs), JSON.stringify(gasto), JSON.stringify({ recibidas, usadas_en: m.fotos_dueno.ultima_en, usadas_a: ahora.toISOString(), sirven: sirven.length, rehace: dias, listas_en: null }), dias.length ? 'videos' : 'listo'])).rows[0];
   if (!r) return null;
   log(`mandó ${recibidas}; sirven ${sirven.length} de ${nuevas.length}${repetidas.length ? `, ${repetidas.length} ya las teníamos` : ''}; se hacen otra vez los días ${dias.join(', ') || '-'}`);
   return { sirven: sirven.length, dias, recibidas };
 }
-/** Mientras se rehacían pudo aprobar o corregir alguna: se queda la que él vio. Lo llama generar.preparar al terminar. Cambia pubs. → { nuevas: [días], quedan: [días] } */
+/** Mientras se rehacían pudo aprobar o corregir alguna: se queda la que él vio. Lo llama generar.preparar al terminar. Cambia pubs. → { nuevas: [días], quedan: [días], previas: { día: la de antes } } */
 export function respetar(pubs, decisiones) {
-  const nuevas = [], quedan = [];
+  const nuevas = [], quedan = [], previas = {};
   for (const [i, p] of pubs.entries()) {
     if (!p.por_fotos) continue;
-    const d = decisiones?.[p.dia], suya = Boolean(p.respaldo && d && Object.keys(d).length);
+    const d = decisiones?.[p.dia], suya = Boolean(p.respaldo && d && Object.keys(d).length), antes = p.respaldo;
     if (suya) pubs[i] = { ...p.respaldo, version: p.version };
     delete pubs[i].por_fotos; delete pubs[i].respaldo;
-    if (suya || pubs[i].estado !== 'lista') quedan.push(p.dia); else nuevas.push(p.dia);
+    if (suya || pubs[i].estado !== 'lista') quedan.push(p.dia); else { nuevas.push(p.dia); if (antes) previas[p.dia] = antes; }
   }
-  return { nuevas, quedan };
+  return { nuevas, quedan, previas };
+}
+/** Al terminar de rehacerlas: qué queda esperando a la operadora. Si había otras sin revisar, el dueño sigue viendo la que veía. n: su negocio. */
+export async function alTerminar(n, f, r) {
+  const ahora = new Date().toISOString(), previas = { ...r.previas, ...(f.fotos_dueno.revisadas_en ? {} : f.fotos_dueno.previas) }, k = Object.keys(previas).length;
+  // El de prueba no espera revisión (revision.visible): ahí se recorre lo que ve el negocio.
+  f.fotos_dueno = await anotar(f.id, { dias: Object.keys(previas).map(Number).sort((a, b) => a - b), previas, listas_en: ahora, revisadas_en: k && !n.prueba ? null : ahora });
+}
+/** Ya están en su calendario: que la operadora las revise. */
+export async function avisarListas(n, f, { avisar } = {}) {
+  const van = enEspera(f);
+  if (!van.length || n.prueba) return;
+  avisar ||= (await import('../prospectos/telegram_revision.js')).avisarOperadora;
+  await avisar(n, [`📷 Ya ${plural(van.length, 'está la publicación que se rehizo', `están las ${van.length} publicaciones que se rehicieron`)} con las fotos de *${n.nombre}*. El negocio sigue viendo ${plural(van.length, 'la de antes', 'las de antes')} hasta que ${plural(van.length, 'la apruebes', 'las apruebes')}: ${urlDe(f.calendario)}?eq=1`]).catch((e) => console.error('[fotos dueño] listas', n.folio, e.message));
 }
 
 /* ---------------- Pedirlas ---------------- */
+/** Para Negocios: si a la operadora le toca pedírselas. m: resumen del mes (venta.SQL_MES). → { puede, texto, estado } | null */
+export function paraOperadora(n, m) {
+  const f = m?.fotos_dueno || {}, dia = (x) => new Date(x).toLocaleDateString('es-MX', { timeZone: 'America/Merida', day: 'numeric', month: 'long' });
+  if (!m?.calendario || !uuidOk(n)) return null;
+  if (enEspera(m).length) return { estado: `${enEspera(m).length} rehechas con sus fotos. Falta que las revises`, revisar: 1 };
+  if (f.ultima_en) return { estado: `Mandó ${f.recibidas} ${plural(f.recibidas, 'foto', 'fotos')}` };
+  if (f.pedidas_en) return { estado: `Se le pidieron más fotos el ${dia(f.pedidas_en)}` };
+  if (n.prueba || !m.abierto_en || !m.n_fotos || m.n_fotos >= MIN_FOTOS) return null;
+  return { estado: `Se hicieron con ${m.usa_fotos || m.n_fotos} ${plural(m.usa_fotos || m.n_fotos, 'foto', 'fotos')}. Toca pedirle más`, puede: 'fotos', texto: textoPeticion(n, { usadas: m.usa_fotos || m.n_fotos, liga: ligaFotos(m.calendario) }) };
+}
 /** A quién le toca: terminó de ver su calendario, tiene pocas fotos, no se le han pedido y no le acaba de llegar otro mensaje nuestro. */
 export async function tocaPedir({ ahora = new Date(), limite = TOPE_DIA } = {}) {
   await migrarVenta();
@@ -251,7 +302,7 @@ export async function pedir(f, { ahora = new Date(), texto, plantilla, aprobada,
 }
 
 let corriendo = false;
-/** Cada pocos minutos: usa las fotos que ya llegaron y, con el interruptor encendido y en horario, pide las que tocan. */
+/** Cada pocos minutos: usa las fotos que ya llegaron y, con los dos interruptores encendidos y en horario, pide las que tocan. */
 export async function pasadaFotos({ ahora = new Date(), prendido = encendido, deps = {}, ...envio } = {}) {
   const r = { usadas: [], pedidas: [] };
   if (corriendo || !pdb.activo()) return r;
@@ -265,23 +316,23 @@ export async function pasadaFotos({ ahora = new Date(), prendido = encendido, de
         const x = n && !n.baja ? await usar(n, m, { deps, ahora }) : null;
         if (!x) continue;
         r.usadas.push({ folio: n.folio, ...x });
-        await contar(n, m, x, { ahora, ...envio });
+        await contar(n, m, x, { ahora, prendido, ...envio });
       } catch (e) { console.error('[fotos dueño] usar', n?.folio, e.message); }
     }
     const h = new Date(ahora - MERIDA_MS).getUTCHours();
-    if (h >= HORA_MANANA && h < HORA_FIN && await prendido('pedir_fotos')) for (const f of await tocaPedir({ ahora })) { const por = await pedir(f, { ahora, ...envio }); if (por) r.pedidas.push({ folio: f.folio, por }); }
+    if (h >= HORA_MANANA && h < HORA_FIN && await prendido('pedir_fotos') && await prendido('pedir_fotos_wa')) for (const f of await tocaPedir({ ahora })) { const por = await pedir(f, { ahora, ...envio }); if (por) r.pedidas.push({ folio: f.folio, por }); }
   } finally { corriendo = false; }
   return r;
 }
 /** Le dice a la operadora qué llegó y, si las mandó por WhatsApp, al dueño que las recibimos. */
-async function contar(n, m, x, { ahora, texto, avisar } = {}) {
+async function contar(n, m, x, { ahora, prendido, texto, avisar } = {}) {
   if (n.prueba) return;
   avisar ||= (await import('../prospectos/telegram_revision.js')).avisarOperadora; texto ||= (await import('../prospectos/whatsapp.js')).enviarTexto;
   const f = m.fotos_dueno, k = x.recibidas;
   await avisar(n, [`📷 *${n.nombre}* mandó ${plural(k, 'una foto', `${k} fotos`)} y ${x.sirven ? plural(x.sirven, 'sirve 1', `sirven ${x.sirven}`) : 'ninguna sirve (borrosas, capturas, con letras o repetidas)'}.`,
-    x.dias.length ? `Se están rehaciendo sus publicaciones ${x.dias.join(', ')}. Cuando estén, dales una mirada: ${urlDe(m.calendario)}?eq=1` : x.sirven ? 'No se rehace ninguna: ya decidió todas. Se usan en las que siguen.' : 'Escríbele tú si hace falta pedirle otras.']).catch((e) => console.error('[fotos dueño] aviso', n.folio, e.message));
+    x.dias.length ? `Se están rehaciendo sus publicaciones ${x.dias.join(', ')}. Cuando estén te aviso para que las revises; mientras, el negocio ve las de antes.` : x.sirven ? 'No se rehace ninguna: ya decidió todas. Se usan en las que siguen.' : 'Escríbele tú si hace falta pedirle otras.']).catch((e) => console.error('[fotos dueño] aviso', n.folio, e.message));
   const abierta = n.ultimo_entrante && ahora - new Date(n.ultimo_entrante) < 23 * 3600e3;
-  if (f.via === 'whatsapp' && x.sirven && abierta && !n.wa_humano) await texto(n, textoRecibidas({ k, rehechas: x.dias.length, liga: urlDe(m.calendario) })).catch((e) => console.error('[fotos dueño] gracias', n.folio, e.message));
+  if (f.via === 'whatsapp' && x.sirven && abierta && !n.wa_humano && await prendido('pedir_fotos_wa')) await texto(n, textoRecibidas({ k, rehechas: x.dias.length, liga: urlDe(m.calendario) })).catch((e) => console.error('[fotos dueño] gracias', n.folio, e.message));
 }
 
 /** Para las rutas del calendario: quién es y si aquí se reciben fotos. → { x, info } | null */

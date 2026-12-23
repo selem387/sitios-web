@@ -237,11 +237,13 @@ export function registerCalendarioRoutes(app, wrap, { q = db.q, mira = quienMira
     // El negocio no las ve hasta que la operadora las revisó (mes/revision.js).
     const R = await import('../mes/revision.js'), espera = Boolean(x?.m) && !R.visible(x.n, x.m);
     if ((adelanto || espera) && !equipo) return c.html(paginaAviso(...AVISO_ADELANTO));
-    const revisa = operador && espera && !adelanto ? { faltan: await R.porRevisar(cal), notas: await R.notas(cal) } : null;
-    // Con pocas fotos se le dice antes de verlas (mes/fotos_dueno.js, interruptor 'pedir_fotos').
-    const F = await import('../mes/fotos_dueno.js'), fotos = x && !equipo && !adelanto && !espera ? await F.paraCalendario(cal, x).catch((e) => { console.error('[calendario] fotos', e.message); return null; }) : null;
+    // Con pocas fotos se le dice antes de verlas (mes/fotos_dueno.js, interruptor 'pedir_fotos'). Las que se rehicieron con las que mandó las
+    // revisa primero la operadora; mientras, él ve las de antes.
+    const F = await import('../mes/fotos_dueno.js'), nuevas = espera || adelanto || !x?.m ? [] : F.enEspera(x.m);
+    const revisa = operador && !adelanto && (espera || nuevas.length) ? { faltan: (await R.porRevisar(cal)).filter((d) => espera || nuevas.includes(d)), notas: await R.notas(cal), rehechas: nuevas.length } : null;
+    const fotos = x && !equipo && !adelanto && !espera ? await F.paraCalendario(cal, x).catch((e) => { console.error('[calendario] fotos', e.message); return null; }) : null;
     if (fotos?.estado === 'pedir') fotos.antes = F.textoAviso(fotos);
-    return c.html(paginaCalendario({ ...cal, publicaciones: conCambios(cal) }, PLANES, { fotos, equipo, adelanto, operador: operador && Boolean(x) && !adelanto, cliente: Boolean(x?.pagado), prueba: Boolean(x?.prueba) && !equipo, rec: await (await V()).enLiga(cal, x), revisa, espera, haciendo: operador && x ? await R.haciendo(cal) : [] }));
+    return c.html(paginaCalendario({ ...cal, publicaciones: conCambios(equipo || !x?.m ? cal : F.comoLoVe(cal, x.m)) }, PLANES, { fotos, equipo, adelanto, operador: operador && Boolean(x) && !adelanto, cliente: Boolean(x?.pagado), prueba: Boolean(x?.prueba) && !equipo, rec: await (await V()).enLiga(cal, x), revisa, espera, haciendo: operador && x ? await R.haciendo(cal) : [] }));
   }));
   // Lo que pregunta la página del equipo mientras se regenera un video.
   app.get('/calendario/:token/avance', wrap(async (c) => {
@@ -271,6 +273,8 @@ export function registerCalendarioRoutes(app, wrap, { q = db.q, mira = quienMira
       if (d.que === 'revisadas') return R.aprobar(cal, { por });
       if (d.que !== 'texto') throw new HttpError(403, 'Aprobar sus publicaciones le toca al negocio.');
     } else if (!x?.pagado) throw new HttpError(403, 'Todavía no se puede.');
+    // Si decide sobre una que se rehizo y la operadora no ha revisado, vale la que él está viendo.
+    if (!operador && x.m) await (await import('../mes/fotos_dueno.js')).quedarse(cal, x.m, d.dia === 'todas' ? cal.publicaciones.map((p) => p.dia).filter((k) => !cal.decisiones?.[k]?.estado) : [Number(d.dia)]);
     const decisiones = await decidir(t, d, { q, por: operador ? 'equipo' : 'cliente' });
     // Ya con sus redes conectadas, la primera que aprueba sale en ese momento (con el interruptor 'publicar_mes').
     if (!operador && d.que === 'aprobar' && x.n.redes_conectadas_en) (await import('../mes/publicar.js')).publicarPrimera(x.n).catch((e) => console.error('[calendario] primera', x.n.folio, e.message));

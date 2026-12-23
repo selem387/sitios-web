@@ -522,9 +522,10 @@ export async function preparar(id, { log = (t) => console.log(`[mes] ${t}`), dep
       if (mal.length) p.aviso = `fíjate: ${mal.join('; ')}`.slice(0, 300);
     }
     } while (queden());
-    if (f.fotos_dueno?.dias?.length && !f.fotos_dueno.listas_en) {
-      const C = await import('../calendario/index.js'), r = (await import('./fotos_dueno.js')).respetar(f.publicaciones, (await C.leer(f.calendario))?.decisiones);
-      await pdb.q('UPDATE prospeccion.meses SET fotos_dueno = fotos_dueno || $2::jsonb WHERE id=$1', [f.id, JSON.stringify({ dias: r.nuevas, listas_en: new Date().toISOString() })]);
+    const conFotos = f.fotos_dueno?.rehace?.length && !f.fotos_dueno.listas_en ? await import('./fotos_dueno.js') : null;
+    if (conFotos) {
+      const C = await import('../calendario/index.js'), r = conFotos.respetar(f.publicaciones, (await C.leer(f.calendario))?.decisiones);
+      await conFotos.alTerminar(n, f, r);
       L(`con sus fotos: días ${r.nuevas.join(', ') || '-'}${r.quedan.length ? `; ya las había decidido y se quedan como estaban: ${r.quedan.join(', ')}` : ''}`);
     }
     // 3) Calendario
@@ -538,6 +539,7 @@ export async function preparar(id, { log = (t) => console.log(`[mes] ${t}`), dep
     await guardar(f);
     await pdb.q('UPDATE prospeccion.meses SET calendario=$2, listo_en=coalesce(listo_en, now()) WHERE id=$1', [f.id, f.calendario]);
     await (await import('./revision.js')).quitarSiCambio(f.id);
+    if (conFotos) await conFotos.avisarListas(n, f, { avisar: deps.avisar });
     L(`listo: ${buenas.length} publicaciones, calendario ${f.calendario}, ${textoGasto(f.gasto)}`);
     return f;
   } finally { enMarcha.delete(id); vivos.delete(id); }

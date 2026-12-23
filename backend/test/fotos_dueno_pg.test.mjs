@@ -55,6 +55,8 @@ test('Fotos del dueño', { skip: !PG && 'sin PRUEBAS_PG_URL' }, async (t) => {
   const { Hono } = await import('hono');
   const app = new Hono();
   C.registerCalendarioRoutes(app, (h) => async (c) => { try { const r = await h(c); return r instanceof Response ? r : c.json(r); } catch (e) { return c.json({ error: e.message }, e.status || 500); } }, { mira: async (c) => ({ operador: false, equipo: c.req.query('eq') === '1' }), mismoSitio: () => true });
+  const opera = new Hono();
+  C.registerCalendarioRoutes(opera, (h) => async (c) => { try { const r = await h(c); return r instanceof Response ? r : c.json(r); } catch (e) { return c.json({ error: e.message }, e.status || 500); } }, { mira: async () => ({ operador: true, equipo: true }), mismoSitio: () => true });
   const ver = async (u) => { const r = await app.request(u); return { s: r.status, h: await r.text() }; };
   const subir = async (buf, tk = luna.token, nombre = 'a.png', tipo = 'image/png') => { const b = new FormData(); b.append('foto', new Blob([buf], { type: tipo }), nombre); const r = await app.request(`/calendario/${tk}/fotos`, { method: 'POST', headers: { accept: 'application/json' }, body: b }); return { s: r.status, j: await r.json() }; };
   const envio = () => { const x = { wa: [], tpl: [], op: [] }; return { x, texto: async (n, m) => { x.wa.push([n.folio, m]); }, plantilla: async (...a) => { x.tpl.push(a); }, avisar: async (n, l) => { x.op.push([n.folio, l.join('\n\n')]); }, aprobada: async () => false }; };
@@ -72,6 +74,8 @@ test('Fotos del dueño', { skip: !PG && 'sin PRUEBAS_PG_URL' }, async (t) => {
   });
 
   await t.test('encendido: antes de ver sus publicaciones lee con cuántas fotos se hicieron; el que tiene bastantes, no', async () => {
+    const v = await A.encenderFotosUnaVez(); assert.equal(v.pedir_fotos, true); assert.equal(v.pedir_fotos_wa, false, 'el envío solo sigue apagado');
+    await A.cambiar('pedir_fotos', false); assert.equal((await A.encenderFotosUnaVez()).pedir_fotos, false, 'si se apaga, un arranque no lo vuelve a encender');
     await A.cambiar('pedir_fotos', true);
     const { h } = await ver(`/calendario/${luna.token}`);
     assert.match(h, /id="antes" role="dialog"/); assert.match(h, /Hicimos tus 30 publicaciones con las 6 fotos que encontramos de tu negocio\. Por eso vas a ver fotos repetidas/);
@@ -83,6 +87,21 @@ test('Fotos del dueño', { skip: !PG && 'sin PRUEBAS_PG_URL' }, async (t) => {
     assert.match((await ver('/calendario/ejemplo?ver=fotos')).h, /id="antes"/);
   });
 
+  await t.test('la operadora se las pide a mano: Negocios abre su WhatsApp con el texto y el sistema no manda nada', async () => {
+    await q('UPDATE prospeccion.meses SET visto_en=$1', [new Date(MEDIODIA - 20 * 60e3)]); await q('UPDATE prospeccion.negocios SET ultimo_entrante=$1 WHERE id=$2', [new Date(MEDIODIA - 3600e3), luna.id]);
+    const e = envio(); e.aprobada = async () => true;
+    assert.deepEqual((await F.pasadaFotos({ ahora: MEDIODIA, ...e })).pedidas, [], 'ni con la plantilla aprobada ni dentro de las 24 horas'); assert.deepEqual(e.x, { wa: [], tpl: [], op: [] });
+    const conMes = async (x) => { const f = await fila(x); return { ...f, mes_pub: await V.mesDe(f) }; }, b = V.paraFicha(await conMes(luna), { fotos: true });
+    assert.equal(b.puede, 'fotos'); assert.match(b.estado, /Se hicieron con 6 fotos\. Toca pedirle más/); assert.equal(b.texto, F.textoPeticion({ nombre: 'Café Luna', giro: 'cafeteria' }, { usadas: 6, liga: F.ligaFotos(luna.token) }));
+    assert.equal(V.paraFicha(await conMes(luna)).puede, null, 'con el interruptor apagado no sale el botón'); assert.equal(V.paraFicha(await conMes(sol), { fotos: true }).puede, null, 'tiene bastantes');
+    assert.equal((await V.abrirFotos(await fila(sol))).ok, false); assert.equal((await V.abrirFotos(await fila(), { prendido: async () => false })).ok, false);
+    const r = await V.abrirFotos(await fila(), { correo: 'op@x.mx' });
+    assert.equal(r.ok, true); assert.ok(new URL(r.liga).searchParams.get('text').includes('¿Nos mandan unas 10 fotos más?')); assert.equal((await mes()).fotos_dueno.pedidas_por, 'op@x.mx');
+    const d = V.paraFicha(await conMes(luna), { fotos: true }); assert.equal(d.puede, null); assert.match(d.estado, /Se le pidieron más fotos el/);
+    await q(`UPDATE prospeccion.meses SET fotos_dueno='{}'`); await q('UPDATE prospeccion.negocios SET ultimo_entrante=NULL');
+  });
+
+  // Lo que sigue es el envío solo, que se queda apagado hasta que Sebastián diga ('pedir_fotos_wa').
   await t.test('se le piden una sola vez, cuando terminó de verlo, en horario y sin encimarse con otro mensaje', async () => {
     const e = envio(), pasa = (ahora) => F.pasadaFotos({ ahora, prendido, ...e }).then((r) => r.pedidas);
     await q('UPDATE prospeccion.meses SET visto_en=$1', [new Date(MEDIODIA - 5 * 60e3)]);
@@ -117,7 +136,14 @@ test('Fotos del dueño', { skip: !PG && 'sin PRUEBAS_PG_URL' }, async (t) => {
     // La plantilla dice lo mismo que el mensaje libre, y nada la manda a revisión de Meta.
     const llena = F.PLANTILLA_FOTOS.cuerpo.replace('{{1}}', 'X').replace('{{2}}', '6').replace('{{3}}', F.queFotos({ giro: 'cafeteria' })).replace('{{4}}', 'L');
     assert.equal(llena, F.textoPeticion({ nombre: 'X', giro: 'cafeteria' }, { usadas: 6, liga: 'L' }).replace(/\s+/g, ' '));
-    assert.ok(!(await fs.readFile(new URL('../src/prospectos/ycloud_config.js', import.meta.url), 'utf8')).includes('FOTOS'));
+    // Al arrancar se manda a revisión de Meta una vez; si ya existe no se toca.
+    const Y = await import('../src/prospectos/ycloud_config.js'), pide = []; process.env.YCLOUD_API_KEY = 'x';
+    let hay = false; const meta = async (u, o = {}) => { pide.push([o.method, u, o.body && JSON.parse(o.body)]); const j = /phoneNumbers/.test(u) ? { items: [{ phoneNumber: '+525535753914', wabaId: 'w1' }] } : o.method === 'POST' ? { status: 'PENDING' } : { status: 'PENDING' }; const ok = o.method === 'POST' || /phoneNumbers/.test(u) || hay; return { ok, status: ok ? 200 : 404, json: async () => j }; };
+    const c1 = await Y.configurarPlantillaExtra(F.PLANTILLA_FOTOS, { fetchFn: meta }); assert.equal(c1.creada, true); assert.equal(c1.estado, 'PENDING');
+    const p = pide.find((x) => x[0] === 'POST'); assert.equal(p[2].name, 'pedir_fotos_publicaciones'); assert.equal(p[2].components[0].text.match(/{{\d}}/g).length, p[2].components[0].example.body_text[0].length);
+    hay = true; pide.length = 0; assert.equal((await Y.configurarPlantillaExtra(F.PLANTILLA_FOTOS, { fetchFn: meta })).ya, true); assert.ok(!pide.some((x) => x[0] === 'POST'));
+    delete process.env.YCLOUD_API_KEY;
+    assert.match(await fs.readFile(new URL('../src/prospectos/ycloud_config.js', import.meta.url), 'utf8'), /V\.PLANTILLA_PLANES, PLANTILLA_FOTOS\]/);
   });
 
   await t.test('sube sus fotos: se guardan, la misma no cuenta dos veces y lo que no sirve se le dice', async () => {
@@ -140,7 +166,7 @@ test('Fotos del dueño', { skip: !PG && 'sin PRUEBAS_PG_URL' }, async (t) => {
     materialDe: async (n) => { const M = await import('../src/mes/material.js'); return { folio: n.folio, nombre: n.nombre, giro: 'cafetería', direccion: {}, whatsapp: '9991112233', redes: {}, logo: null, productos: [], resenas: [], preguntas: [], publicaciones: [], fotos: M.fotosUtiles(await edb.assetsDe(n.entrevista_id)) }; },
     catalogar: async (m) => m.fotos.slice(0, 3), colores: async () => ['#1b2452', '#ffcc33'], acomodar: async () => [],
     escribir: async (m, { cuantas, previas }) => { deps.pidio.push({ cuantas, fotos: m.fotos.map((f) => f.id), previas: previas.length }); return { publicaciones: Array.from({ length: cuantas }, (_, i) => ({ angulo: 'antojo', tema: `nuevo${i}`, fuente: { cita: 'x' }, texto: `Texto nuevo ${i}`, escenas: [0, 1, 2].map((j) => ({ foto: m.fotos[(i + j) % 3].id, pantalla: `N${i}${j}`, voz: 'uno dos tres' })), cta: { titulo: 'Ven', accion: 'Escríbenos', voz: 'Escríbenos ya.' } })) }; },
-    pieza: async (n, ref) => { await deps.durante?.(); return { url: `https://nuevo.mx/${ref}.mp4`, duracion: 14 }; }, bajar: async () => {}, revisarVideo: async () => ({ ok: true, motivos: [], cuadros: ['/tmp/a.jpg'], duracion: 14 }), mirar: async () => ({ ok: true, motivos: [] }), oir: async () => 'uno dos tres uno dos tres uno dos tres escríbenos ya', guardarImagen: async () => 'https://nuevo.mx/p.jpg', pidio: [],
+    pieza: async (n, ref) => { await deps.durante?.(); return { url: `https://nuevo.mx/${ref}.mp4`, duracion: 14 }; }, bajar: async () => {}, revisarVideo: async () => ({ ok: true, motivos: [], cuadros: ['/tmp/a.jpg'], duracion: 14 }), mirar: async () => ({ ok: true, motivos: [] }), avisar: async (n, l) => { deps.op.push(l.join(' ')); }, op: [], oir: async () => 'uno dos tres uno dos tres uno dos tres escríbenos ya', guardarImagen: async () => 'https://nuevo.mx/p.jpg', pidio: [],
   };
   let van;
   await t.test('espera a que termine de mandar y pone a rehacer las que más repiten, nunca las que ya decidió', async () => {
@@ -156,7 +182,8 @@ test('Fotos del dueño', { skip: !PG && 'sin PRUEBAS_PG_URL' }, async (t) => {
     assert.equal((await F.pasadaFotos({ ahora: new Date(+ultima + 20 * 60e3), prendido: async () => false, deps, ...e })).usadas.length, 0, 'no se repite');
   });
 
-  await t.test('mientras se rehacen sigue viendo las de antes; al terminar ve las nuevas y no se le quita el calendario', async () => {
+  let cambio;
+  await t.test('mientras se rehacen y hasta que la operadora las aprueba, el dueño sigue viendo las de antes', async () => {
     const liga = async () => (await R.mesDelNegocio(await fila()))?.liga;
     assert.equal(await liga(), V.urlDe(luna.token), 'su liga lo sigue llevando a sus publicaciones');
     let h = (await ver(`/calendario/${luna.token}`)).h; assert.match(h, /Estamos rehaciendo algunas/); assert.ok(h.includes('https://v.mx/luna11/5.mp4') && !h.includes('nuevo.mx'));
@@ -167,13 +194,37 @@ test('Fotos del dueño', { skip: !PG && 'sin PRUEBAS_PG_URL' }, async (t) => {
     assert.equal(f.estado, 'listo');
     const n = await nuevasDe(), pide = deps.pidio[0]; assert.equal(deps.pidio.length, 1, 'se escriben juntas, en un solo encargo'); assert.equal(pide.cuantas, van.length); assert.equal(pide.previas, 30 - van.length);
     assert.ok(n.slice(0, 3).every((x) => pide.fotos.slice(0, 3).includes(x)), 'primero las fotos nuevas');
-    const cal = await C.leer(luna.token), cambio = cal.publicaciones.filter((p) => /nuevo\.mx/.test(p.video)).map((p) => p.dia);
+    const cal = await C.leer(luna.token); cambio = cal.publicaciones.filter((p) => /nuevo\.mx/.test(p.video)).map((p) => p.dia);
     assert.deepEqual(cambio, van.filter((d) => d !== aprobada)); assert.equal(cal.publicaciones.length, 30);
     assert.equal(cal.publicaciones.find((p) => p.dia === aprobada).video, `https://v.mx/luna11/${aprobada}.mp4`);
     assert.equal(cal.decisiones[aprobada].estado, 'aprobada'); assert.equal(cal.decisiones[2].texto, 'lo corregí yo');
     const m = await mes(); assert.ok(m.revisado_en, 'lo sigue viendo'); assert.deepEqual(m.fotos_dueno.dias, cambio); assert.ok(m.publicaciones.every((p) => p.estado === 'lista' && !p.por_fotos && !p.respaldo && !p.anterior));
-    h = (await ver(`/calendario/${luna.token}`)).h; assert.match(h, new RegExp(`Rehicimos ${cambio.length} publicaciones con tus fotos`)); assert.equal((h.match(/marca cambio">Nueva/g) || []).length, cambio.length);
-    assert.ok(!/id="antes"/.test(h));
+    assert.deepEqual(F.enEspera(m), cambio); assert.equal(deps.op.length, 1); assert.match(deps.op[0], /El negocio sigue viendo las de antes hasta que las apruebes/);
+    h = (await ver(`/calendario/${luna.token}`)).h; assert.ok(!h.includes('nuevo.mx'), 'el dueño todavía no ve ninguna nueva'); assert.match(h, /Estamos rehaciendo algunas/); assert.ok(!/id="antes"/.test(h));
+    assert.ok((await R.mesDelNegocio(await fila())).fotos.every((u) => !/nuevo\.mx/.test(u)), 'tampoco en las miniaturas de su liga');
+    assert.match(V.paraFicha({ ...await fila(), mes_pub: await V.mesDe(await fila()) }, { fotos: true }).estado, /rehechas con sus fotos\. Falta que las revises/);
+  });
+
+  await t.test('la operadora las revisa: hasta que aprueba todas y termina, el dueño no ve las nuevas', async () => {
+    const eq = async () => (await opera.request(`/calendario/${luna.token}?eq=1`)).text(), manda = async (d) => { const r = await opera.request(`/calendario/${luna.token}/decidir?eq=1`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(d) }); return { s: r.status, j: await r.json() }; };
+    let h = await eq(); assert.match(h, new RegExp(`Revisa las ${cambio.length} que se rehicieron`)); assert.match(h, /El negocio todavía ve las de antes/); assert.ok(h.includes('nuevo.mx') && h.includes('id="revisadas"'));
+    assert.equal((h.match(/marca aprobada">Aprobada/g) || []).length, 30 - cambio.length, 'solo le tocan las que cambiaron');
+    assert.equal((await manda({ que: 'revisadas' })).s, 409);
+    for (const dia of cambio) assert.equal((await manda({ que: 'bien', dia })).s, 200);
+    assert.ok(!(await ver(`/calendario/${luna.token}`)).h.includes('nuevo.mx'), 'falta que termine');
+    assert.equal((await manda({ que: 'revisadas' })).s, 200);
+    h = (await ver(`/calendario/${luna.token}`)).h; assert.match(h, new RegExp(`Rehicimos ${cambio.length} publicaciones con tus fotos`)); assert.equal((h.match(/marca cambio">Nueva/g) || []).length, cambio.length); assert.ok(h.includes('nuevo.mx'));
+    assert.ok(!(await eq()).includes('id="revisadas"'), 'ya no hay nada que revisar');
+  });
+
+  await t.test('si el dueño decide sobre una que espera a la operadora, vale la que él estaba viendo', async () => {
+    const antes = await mes(), cal0 = await C.leer(luna.token), d = cambio[0], vieja = { ...antes.publicaciones.find((p) => p.dia === d), video: 'https://v.mx/luna11/vieja.mp4' };
+    await q(`UPDATE prospeccion.meses SET fotos_dueno = fotos_dueno || $1::jsonb WHERE id=$2`, [JSON.stringify({ previas: { [d]: vieja }, revisadas_en: null }), antes.id]);
+    await F.quedarse(cal0, await mes(), [d]);
+    assert.equal((await C.leer(luna.token)).publicaciones.find((p) => p.dia === d).video, vieja.video); const m = await mes(); assert.equal(m.publicaciones.find((p) => p.dia === d).video, vieja.video); assert.deepEqual(F.enEspera(m), []);
+    await assert.rejects(F.quedarse(cal0, { ...antes, estado: 'videos', fotos_dueno: { previas: { [d]: vieja } } }, [d]), /Vuelve a intentarlo/);
+    await q('UPDATE prospeccion.meses SET fotos_dueno=$1, publicaciones=$2 WHERE id=$3', [JSON.stringify(antes.fotos_dueno), JSON.stringify(antes.publicaciones), antes.id]);
+    await edb.q('UPDATE calendarios SET publicaciones=$2 WHERE token=$1', [luna.token, JSON.stringify(cal0.publicaciones)]);
   });
 
   await t.test('si no sale el video nuevo, se queda el de antes', async () => {
@@ -186,7 +237,7 @@ test('Fotos del dueño', { skip: !PG && 'sin PRUEBAS_PG_URL' }, async (t) => {
     const p = await ver(`/calendario/${luna.token}`); assert.equal(p.s, 200); assert.match(p.h, /Las vamos a usar en tus próximas publicaciones/); assert.ok(!p.h.includes('Rehicimos'));
   });
 
-  await t.test('las manda por WhatsApp: se guardan sin que Ari conteste cada una y al final se le agradece una vez', async () => {
+  await t.test('las manda por WhatsApp: se guardan sin que Ari conteste cada una y el sistema no le contesta nada', async () => {
     const yc = (wamid, extra = {}) => ({ type: 'whatsapp.inbound_message.received', whatsappInboundMessage: { id: wamid, wamid, from: '+5219991112233', type: 'image', image: { link: `https://api.ycloud.com/v2/whatsapp/media/download/${wamid}?sig=x`, mime_type: 'image/jpeg', ...extra } } });
     const op = [], ari = [], trabajos = [], colores = { w1: [90, 10, 90], w2: [10, 90, 90] };
     const d = { avisar: async (n, l) => { op.push(l.join('\n')); }, atender: async (n, x) => { ari.push(x); return { respuestas: [] }; }, clasificar: async () => ({ tema: 'pagina' }), operadora: async () => '', segundoPlano: (f) => trabajos.push(f()),
@@ -195,10 +246,9 @@ test('Fotos del dueño', { skip: !PG && 'sin PRUEBAS_PG_URL' }, async (t) => {
     assert.deepEqual(ari, []); assert.equal(op.length, 1, 'a la operadora se le avisa una vez');
     await W.entrante(yc('w3', { caption: '¿cuánto cuesta el plan?' }), d); await Promise.all(trabajos);
     assert.deepEqual(ari, ['(mandó una imagen) ¿cuánto cuesta el plan?'], 'si pregunta algo, Ari le contesta');
-    const e = envio(), r = await F.pasadaFotos({ ahora: new Date('2026-12-24T18:30:00Z'), prendido: async () => false, deps: { ...deps, catalogar: async (m) => m.fotos }, ...e });
+    const e = envio(), r = await F.pasadaFotos({ ahora: new Date('2026-12-24T18:30:00Z'), prendido: async (k) => k === 'pedir_fotos', deps: { ...deps, catalogar: async (m) => m.fotos }, ...e });
     assert.equal(r.usadas.length, 1);
-    await q('UPDATE prospeccion.negocios SET ultimo_entrante=NULL'); assert.ok(e.x.wa.length <= 1);
-    if (e.x.wa.length) assert.match(e.x.wa[0][1], /¡Gracias! Ya tenemos sus 8 fotos/);
+        assert.deepEqual(e.x.wa, [], 'las gracias tampoco salen solas');
     // De otro negocio al que no se le pidieron, sigue como siempre.
     assert.equal(await F.porWhatsapp(await fila(sol), { link: 'https://api.ycloud.com/x' }), null);
     // La llave de YCloud no se le manda a nadie más.
