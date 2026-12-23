@@ -59,6 +59,11 @@ test('Promociones confirmadas', { skip: !PG && 'sin PRUEBAS_PG_URL' }, async (t)
   });
   const deAntes = await publicadas('aaaa11'), pilaAntes = piezas.length;
 
+  await t.test('se enciende solo una vez, y nunca la pregunta al dueño; si se apaga a mano, se queda apagado', async () => {
+    let r = await A.encenderOfertasUnaVez(); assert.equal(r.ofertas, true); assert.equal(r.ofertas_dueno, false); assert.equal(Object.values(r).filter(Boolean).length, 1);
+    await A.cambiar('ofertas', false); r = await A.encenderOfertasUnaVez(); assert.equal(r.ofertas, false);
+  });
+
   await t.test('encendido: el equipo ve lo que anuncia, avisado en el calendario, y encenderlo no cambia ninguna publicación', async () => {
     await A.cambiar('ofertas', true);
     const { s, h } = await ver(EQ); assert.equal(s, 200);
