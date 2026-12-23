@@ -450,6 +450,18 @@ export async function preparar(id, { log = (t) => console.log(`[mes] ${t}`), dep
     }
     // Los animados con un signo pegado a la palabra resaltada salían "entras ?": se hacen otra vez.
     for (const p of f.publicaciones.filter((x) => x.estado === 'lista' && !x.pegado && /^motion/.test(x.formato) && x.escenas?.some((e) => pegarSignos(e.pantalla) !== e.pantalla))) Object.assign(p, { estado: 'pendiente', intentos: 0, version: (p.version || 0) + 1 });
+    // Un mes que salió con otra versión de esta revisión se repasa entero: solo se hacen otra vez las que cambian, con su video puesto mientras.
+    const repaso = f.publicaciones.filter((p) => p.repasar && p.estado === 'lista' && p.escenas?.length && !p.anterior);
+    if (repaso.length) {
+      const copias = repaso.map((p) => { const c = structuredClone(p); delete c.repasar; return c; }), van = new Set(await deps.acomodar(copias, m, { log: L }));
+      for (const [i, p] of repaso.entries()) {
+        delete p.repasar;
+        if (!van.has(p.n)) { p.pantallas = copias[i].pantallas; continue; }
+        const antes = structuredClone(p);
+        quitarVideo(p, { estado: 'pendiente', motivo: null }); Object.assign(p, { escenas: copias[i].escenas, pantallas: copias[i].pantallas, anterior: antes });
+      }
+      await guardar(f); L(`repaso de pantallas: ${van.size} de ${repaso.length} se hacen otra vez`);
+    }
     // 2) Videos, de a tres
     f.estado = 'videos'; if (/^(publicador|fetch failed|falta PUBLICADOR)/.test(f.error || '')) f.error = null; await guardar(f);
     for (const p of f.publicaciones.filter((x) => x.estado === 'pendiente' && porClave.get(x.formato)?.retirado)) p.formato = repartir([p], { fotos: m.fotos.length, desde: p.n })[0];
