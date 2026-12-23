@@ -20,7 +20,7 @@ import { config } from '../config.js';
 import { HttpError } from '../util.js';
 import { FRECUENCIAS, PRECIO_PUBLICACION } from '../prospectos/oferta.js';
 import { esFecha, fechaLocal } from '../mes/fechas.js';
-import { paginaCalendario, paginaNoEsta, paginaAviso, paginaPagoPrueba, paginaPlan, paginaListo } from './pagina.js';
+import { paginaCalendario, paginaNoEsta, paginaAviso, paginaPagoPrueba, paginaPlan, paginaListo, paginaFotos } from './pagina.js';
 
 const DIR_MUESTRA = path.join(path.dirname(fileURLToPath(import.meta.url)), 'muestra');
 const REDES = new Set(['facebook', 'instagram', 'tiktok', 'youtube', 'x']);
@@ -226,6 +226,7 @@ export function registerCalendarioRoutes(app, wrap, { q = db.q, mira = quienMira
     const t = c.req.param('token'), ver = t === 'ejemplo' ? c.req.query('ver') : null;
     if (ver === 'elegida') { cabeceras(c); return c.html(paginaCalendario(await muestraDe30(fechaLocal(new Date())), PLANES, { rec: { paso: 'publicaciones', sigue: { url: '/calendario/ejemplo/plan', boton: 'Elegir mi dominio' } } })); }
     if (ver === 'revisar') { cabeceras(c); const m = await muestraDe30(null); return c.html(paginaCalendario(m, PLANES, { equipo: true, operador: true, espera: true, revisa: { faltan: m.publicaciones.map((p) => p.dia) } })); }
+    if (ver === 'fotos') { cabeceras(c); const m = await muestraDe30(fechaLocal(new Date())), F = await import('../mes/fotos_dueno.js'); return c.html(paginaCalendario(m, PLANES, { rec: { paso: 'publicaciones', sigue: { url: '/calendario/ejemplo/plan', boton: 'Elegir mi dominio' } }, fotos: { estado: 'pedir', liga: '/calendario/ejemplo/fotos', antes: F.textoAviso({ usadas: 6, total: m.publicaciones.length }) } })); }
     const cal = t === 'ejemplo' ? await ejemplo() : await leer(t, { q });
     c.header('x-robots-tag', 'noindex, nofollow');
     c.header('cache-control', 'no-cache');
@@ -237,7 +238,10 @@ export function registerCalendarioRoutes(app, wrap, { q = db.q, mira = quienMira
     const R = await import('../mes/revision.js'), espera = Boolean(x?.m) && !R.visible(x.n, x.m);
     if ((adelanto || espera) && !equipo) return c.html(paginaAviso(...AVISO_ADELANTO));
     const revisa = operador && espera && !adelanto ? { faltan: await R.porRevisar(cal), notas: await R.notas(cal) } : null;
-    return c.html(paginaCalendario({ ...cal, publicaciones: conCambios(cal) }, PLANES, { equipo, adelanto, operador: operador && Boolean(x) && !adelanto, cliente: Boolean(x?.pagado), prueba: Boolean(x?.prueba) && !equipo, rec: await (await V()).enLiga(cal, x), revisa, espera, haciendo: operador && x ? await R.haciendo(cal) : [] }));
+    // Con pocas fotos se le dice antes de verlas (mes/fotos_dueno.js, interruptor 'pedir_fotos').
+    const F = await import('../mes/fotos_dueno.js'), fotos = x && !equipo && !adelanto && !espera ? await F.paraCalendario(cal, x).catch((e) => { console.error('[calendario] fotos', e.message); return null; }) : null;
+    if (fotos?.estado === 'pedir') fotos.antes = F.textoAviso(fotos);
+    return c.html(paginaCalendario({ ...cal, publicaciones: conCambios(cal) }, PLANES, { fotos, equipo, adelanto, operador: operador && Boolean(x) && !adelanto, cliente: Boolean(x?.pagado), prueba: Boolean(x?.prueba) && !equipo, rec: await (await V()).enLiga(cal, x), revisa, espera, haciendo: operador && x ? await R.haciendo(cal) : [] }));
   }));
   // Lo que pregunta la página del equipo mientras se regenera un video.
   app.get('/calendario/:token/avance', wrap(async (c) => {
@@ -307,6 +311,23 @@ export function registerCalendarioRoutes(app, wrap, { q = db.q, mira = quienMira
   app.get('/calendario/:token/listo', prospecto(async (c, cal, v) => {
     const x = await v.contexto(cal);
     return x ? c.html(paginaListo(cal, await v.pasos(cal, x))) : null;
+  }));
+  // El dueño manda más fotos (mes/fotos_dueno.js).
+  app.get('/calendario/ejemplo/fotos', async (c) => { cabeceras(c); return c.html(paginaFotos(await ejemplo(), { usadas: 6, pide: (await import('../mes/fotos_dueno.js')).PIDE, estado: 'pedir', que: 'tus platillos, tu local y tu equipo' })); });
+  app.post('/calendario/ejemplo/fotos', async (c) => c.json({ error: 'Esta es una muestra: aquí no se guarda nada.' }, 409));
+  app.get('/calendario/:token/fotos', prospecto(async (c, cal) => {
+    const F = await import('../mes/fotos_dueno.js'), a = await F.abrir(cal);
+    return a && c.html(paginaFotos(cal, { usadas: a.usadas, pide: F.PIDE, estado: a.info?.estado || 'pedir', que: a.que, prueba: a.x.prueba }));
+  }));
+  app.post('/calendario/:token/fotos', prospecto(async (c, cal) => {
+    const F = await import('../mes/fotos_dueno.js'), a = await F.abrir(cal), json = /json/.test(c.req.header('accept') || '');
+    if (!a) return json ? c.json({ error: 'Esta liga ya no recibe fotos.' }, 404) : null;
+    if (Number(c.req.header('content-length')) > (json ? 1 : 12) * F.MAX_MB * 1024 * 1024 + 65536) return json ? c.json({ error: `Esa foto pesa más de ${F.MAX_MB} MB. Prueba con otra.` }, 413) : c.html(paginaAviso('Pesan demasiado', 'Manda menos fotos a la vez.'), 413);
+    const l = [(await c.req.parseBody({ all: true })).foto].flat().filter((f) => f && typeof f !== 'string' && f.size).slice(0, json ? 1 : 20), van = [], error = [];
+    if (!l.length) error.push('No llegó ninguna foto. Vuelve a escogerla.');
+    for (const f of l) try { van.push(await F.recibir(a.x.n, a.x.m.id, Buffer.from(await f.arrayBuffer()))); } catch (e) { if (!e.amable) console.error('[fotos dueño] recibir', a.x.n.folio, e.message); error.push(e.amable ? e.message : 'No se pudo guardar. Vuelve a intentarlo.'); if (json) return c.json({ error: error[0] }, e.status || 500); }
+    if (json) return van.length ? c.json({ ok: true, recibidas: van.at(-1).recibidas }) : c.json({ error: error[0] }, 400);
+    return c.html(paginaAviso(van.length ? '¡Gracias! Ya tenemos tus fotos' : 'No se pudo', van.length ? 'Vamos a rehacer algunas de tus publicaciones con ellas y las vas a ver en tu calendario.' : error[0]), van.length ? 200 : 400);
   }));
   app.post('/calendario/:token/simular', prospecto(async (c, cal, v) => ir(c, await v.simularDia(cal))));
   app.get('/calendario/:token/redes', prospecto(async (c, cal, v) => ir(c, await v.ligaRedesDe(cal))));

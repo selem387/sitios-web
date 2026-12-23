@@ -9,7 +9,7 @@ import { execFile } from 'node:child_process';
 import { promisify } from 'node:util';
 import { config } from '../config.js';
 import * as pdb from '../prospectos/db.js';
-import { materialDe } from './material.js';
+import { materialDe, fotosUtiles } from './material.js';
 import { escribir, ordenar, catalogar, revisar, textoMaterial, fotoClara } from './guion.js';
 import { acomodarPantallas, esSubtitulo, PANTALLAS_V } from './pantallas.js';
 import { armarPieza, repartir, vozDe, porClave, pegarSignos, FORMATOS } from './plantillas.js';
@@ -55,7 +55,8 @@ export function migrar() {
     ALTER TABLE prospeccion.meses ADD COLUMN IF NOT EXISTS revisado_en timestamptz;                 -- la operadora aprobó las 30: ya las puede ver el negocio
     ALTER TABLE prospeccion.meses ADD COLUMN IF NOT EXISTS revisado_por text;
     ALTER TABLE prospeccion.meses ADD COLUMN IF NOT EXISTS logo text;                               -- con qué logo se hicieron sus videos
-    ALTER TABLE prospeccion.meses ADD COLUMN IF NOT EXISTS gasto jsonb NOT NULL DEFAULT '{}'`).catch((e) => { listo = null; throw e; });
+    ALTER TABLE prospeccion.meses ADD COLUMN IF NOT EXISTS gasto jsonb NOT NULL DEFAULT '{}';
+    ALTER TABLE prospeccion.meses ADD COLUMN IF NOT EXISTS fotos_dueno jsonb NOT NULL DEFAULT '{}' -- lo que se le pidió y lo que mandó (fotos_dueno.js)`).catch((e) => { listo = null; throw e; });
   return listo;
 }
 
@@ -317,7 +318,7 @@ export async function conservar(f) {
   await guardar(f);
   return true;
 }
-const volver = (p) => { const v = p.version; Object.assign(p, p.anterior, { version: v, estado: 'lista', aviso: NO_SALIO }); delete p.anterior; delete p.queda; return p; };
+const volver = (p) => { const v = p.version; Object.assign(p, p.anterior, { version: v, estado: 'lista', aviso: NO_SALIO }); for (const k of ['anterior', 'queda', 'por_fotos', 'respaldo']) delete p[k]; return p; };
 /** Las fotos se miran una sola vez; después se usa lo que quedó guardado. */
 async function verFotos(f, m, { deps = {}, L }) {
   if (!f.fotos) { f.fotos = await (deps.catalogar || catalogar)(m); await pdb.q('UPDATE prospeccion.meses SET fotos=$2, latido=now() WHERE id=$1', [f.id, JSON.stringify(f.fotos)]); L(`fotos que sirven: ${f.fotos.length} de ${m.fotos.length}`); }
@@ -370,6 +371,13 @@ export async function reabrirSinOir() {
 }
 const quitarVideo = (p, x) => { for (const k of ['video', 'imagen', 'oido', 'aviso', 'anterior', 'portada', 'pantallas']) delete p[k]; Object.assign(p, { intentos: 0, sin: [], version: (p.version || 0) + 1 }, x); };
 
+/** El negocio de prueba es una copia sin fotos propias: su material es el del original (con esto "Modificar video" también se puede probar), más las que se le hayan mandado a él. */
+export async function materialDelMes(n, deps = {}) {
+  const de = n.prueba ? await pdb.porFolio((await import('./prueba.js')).ORIGEN) || n : n, m = await (deps.materialDe || materialDe)(de);
+  if (de !== n && n.entrevista_id) m.fotos.push(...fotosUtiles((await (await import('../entrevista/db.js')).assetsDe(n.entrevista_id)).filter((a) => a.origen === 'dueno')));
+  return { de, m };
+}
+
 /**
  * Lleva un mes hasta el final. Se puede llamar las veces que haga falta. Con solo='guiones' llega hasta el adelanto del calendario y
  * deja los videos para después. → fila
@@ -388,8 +396,7 @@ export async function preparar(id, { log = (t) => console.log(`[mes] ${t}`), dep
     deps = conMedidor(deps, f.gasto);
     const edb = await import('../entrevista/db.js');
     const e = n.entrevista_id ? await edb.obtener(n.entrevista_id).catch(() => null) : null;
-    // El negocio de prueba es una copia sin fotos propias: su material es el del original (con esto "Modificar video" también se puede probar).
-    const de = n.prueba ? await pdb.porFolio((await import('./prueba.js')).ORIGEN) || n : n, m = await (deps.materialDe || materialDe)(de);
+    const { de, m } = await materialDelMes(n, deps);
     if (de !== n && !f.fotos?.length) f.fotos = (await pdb.q('SELECT fotos FROM prospeccion.meses WHERE negocio_id=$1 AND jsonb_array_length(fotos) > 0 ORDER BY mes DESC LIMIT 1', [de.id])).rows[0]?.fotos || null;
     m.ciudad = m.direccion?.ciudad || ''; m.contacto = m.redes.instagram ? `@${String(m.redes.instagram).replace(/^@/, '')}` : m.whatsapp ? String(m.whatsapp).replace(/^(\d{3})(\d{3})(\d{4})$/, '$1 $2 $3') : '';
     if (f.fotos && f.flotante && !n.prueba) { const k = ponerAlDia(f, m); if (k) { await pdb.q('UPDATE prospeccion.meses SET fotos=$2 WHERE id=$1', [f.id, JSON.stringify(f.fotos)]); await guardar(f); L(`cambiaron sus fotos o su logo: ${k} se hacen otra vez`); } }
@@ -433,7 +440,22 @@ export async function preparar(id, { log = (t) => console.log(`[mes] ${t}`), dep
       L(`guiones listos: ${f.publicaciones.length} de ${total}; ángulos ${JSON.stringify(f.publicaciones.reduce((o, p) => ({ ...o, [p.angulo]: (o[p.angulo] || 0) + 1 }), {}))}`);
     }
     // Las que el equipo mandó rehacer llevan guion nuevo, con lo que dijo que estaba mal. Pueden llegar más mientras se hacen otras.
-    const reescribe = async () => { for (const p of f.publicaciones.filter((x) => x.estado === 'reescribir')) {
+    // Las que se rehacen con fotos del dueño (fotos_dueno.js) se escriben juntas y solo con las fotos menos usadas, que son las nuevas.
+    const conSusFotos = async () => {
+      const van = f.publicaciones.filter((p) => p.por_fotos && p.estado === 'reescribir');
+      if (!van.length) return;
+      const previas = f.publicaciones.filter((p) => !van.includes(p) && p.escenas), uso = (x) => previas.reduce((t, p) => t + p.escenas.filter((s) => String(s.foto) === String(x.id)).length, 0);
+      const fotos = [...m.fotos].sort((a, b) => uso(a) - uso(b)).slice(0, Math.max(6, m.fotos.filter((x) => x.origen === 'dueno').length));
+      const r = await (deps.escribir || escribir)({ ...m, fotos }, { cuantas: van.length, previas, nota: van[0].nota, log: L });
+      for (const [i, p] of van.entries()) {
+        const g = r.publicaciones[i];
+        if (g) { Object.assign(p, g, { estado: 'pendiente' }); delete p.pantallas; delete p.portada; p.formato = repartir([p], { fotos: m.fotos.length, desde: p.n + (p.version || 0) })[0]; }
+        else volver(p);
+      }
+      await guardar(f);
+      L(`con sus fotos nuevas: ${r.publicaciones.length} de ${van.length} guiones`);
+    };
+    const reescribe = async () => { await conSusFotos(); for (const p of f.publicaciones.filter((x) => x.estado === 'reescribir')) {
       const r = await (deps.escribir || escribir)(m, { cuantas: 1, previas: f.publicaciones.filter((x) => x !== p && x.escenas), nota: p.nota, ...(p.queda ? { texto: p.queda } : {}), log: L }), g = r.publicaciones[0];
       if (g) { Object.assign(p, g, { estado: 'pendiente' }, p.queda ? { texto: p.queda } : {}); delete p.queda; delete p.pantallas; p.formato ||= repartir([p], { fotos: m.fotos.length, desde: p.n + (p.version || 0) })[0]; }
       else if (!p.anterior) Object.assign(p, { estado: 'fallo', motivo: 'no salió un texto nuevo' });
@@ -500,6 +522,11 @@ export async function preparar(id, { log = (t) => console.log(`[mes] ${t}`), dep
       if (mal.length) p.aviso = `fíjate: ${mal.join('; ')}`.slice(0, 300);
     }
     } while (queden());
+    if (f.fotos_dueno?.dias?.length && !f.fotos_dueno.listas_en) {
+      const C = await import('../calendario/index.js'), r = (await import('./fotos_dueno.js')).respetar(f.publicaciones, (await C.leer(f.calendario))?.decisiones);
+      await pdb.q('UPDATE prospeccion.meses SET fotos_dueno = fotos_dueno || $2::jsonb WHERE id=$1', [f.id, JSON.stringify({ dias: r.nuevas, listas_en: new Date().toISOString() })]);
+      L(`con sus fotos: días ${r.nuevas.join(', ') || '-'}${r.quedan.length ? `; ya las había decidido y se quedan como estaban: ${r.quedan.join(', ')}` : ''}`);
+    }
     // 3) Calendario
     const buenas = f.publicaciones.filter((p) => p.estado === 'lista' || p.anterior);
     if (buenas.length < Math.min(total, 12)) { f.estado = 'error'; f.error = `solo salieron ${buenas.length} de ${total}`; await guardar(f); L(f.error); return f; }

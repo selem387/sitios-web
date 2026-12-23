@@ -46,8 +46,10 @@ export async function aprobar(cal, { por = null } = {}) {
 }
 /** Terminó de hacerse o de rehacerse: si algo quedó distinto de lo que se revisó y el negocio todavía no lo recibe, se revisa otra vez. */
 export async function quitarSiCambio(id) {
-  const m = (await pdb.q('SELECT calendario, revisado_en, enviado_en, pagado_en FROM prospeccion.meses WHERE id=$1', [id])).rows[0];
+  const m = (await pdb.q('SELECT calendario, revisado_en, enviado_en, pagado_en, abierto_en, fotos_dueno FROM prospeccion.meses WHERE id=$1', [id])).rows[0];
   if (!m?.revisado_en || m.enviado_en || m.pagado_en) return false;
+  // El dueño ya lo estaba viendo y mandó fotos: no se le quita el calendario. A la operadora se le avisó cuáles cambian.
+  if (m.abierto_en && m.fotos_dueno?.usadas_a) return false;
   const cal = m.calendario && await (await import('../calendario/index.js')).leer(m.calendario);
   if (!cal || !(await porRevisar(cal)).length) return false;
   await pdb.q('UPDATE prospeccion.meses SET revisado_en=NULL, revisado_por=NULL WHERE id=$1', [id]);

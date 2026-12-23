@@ -120,7 +120,8 @@ export function leerEntrante(b) {
   const x = evento(b)?.whatsappInboundMessage;
   if (!x?.from) return null;
   return { de: diez(x.from), texto: textoDe(x), id: x.wamid || x.id || null, nombre: x.customerProfile?.name || null,
-    payload: x.button?.payload || x.interactive?.button_reply?.id || null };
+    payload: x.button?.payload || x.interactive?.button_reply?.id || null,
+    ...(x.type === 'image' && x.image?.link ? { imagen: { link: x.image.link, pie: String(x.image.caption || '').trim() } } : {}) };
 }
 
 function textoDe(x) {
@@ -242,6 +243,11 @@ export async function entrante(cuerpo, deps) {
   await db.actualizar(n.id, { ultimo_entrante: new Date() });
   if (!deps.db) import('./ghl_embudo.js').then((g) => g.sincronizarUno(n.id)).catch(() => {});
   segundoPlano(async () => {
+    // Fotos que le pedimos para sus publicaciones (mes/fotos_dueno.js). Ari no contesta cada una; si trae un mensaje, sigue como siempre.
+    if (m.imagen) {
+      const r = await (deps.foto || (async (...a) => (await import('../mes/fotos_dueno.js')).porWhatsapp(...a)))(n, m.imagen).catch((err) => { console.error('[whatsapp] foto', n.folio, err.message); return null; });
+      if (r && !m.imagen.pie && !n.wa_humano) return r.primera ? avisar(n, [`📷 *${n.nombre}* está mandando fotos para sus publicaciones. Te aviso cuando termine.`]) : null;
+    }
     if (n.wa_humano) return avisar(n, [`💬 *${n.nombre}*: ${m.texto}`, '(La conversación la llevas tú: contesta a este mensaje o escríbele desde WhatsApp Business.)']);
     // Carrusel (13-dic-2026): tocó "Ver 3 diseños más" → le llegan los siguientes, sin pasar por Ari.
     const C = await import('./carrusel.js');

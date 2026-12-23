@@ -46,7 +46,7 @@ export function migrarVenta() {
 /** Lo que Negocios necesita del mes más nuevo de cada negocio (columna mes_pub de SQL_NEGOCIOS). */
 export const SQL_MES = `(SELECT json_build_object('id', m.id, 'mes', m.mes, 'estado', m.estado, 'error', m.error, 'calendario', m.calendario, 'total', jsonb_array_length(m.publicaciones),
       'listas', (SELECT count(*) FROM jsonb_array_elements(m.publicaciones) p WHERE p->>'estado' = 'lista'), 'listo_en', m.listo_en, 'enviado_en', m.enviado_en, 'flotante', m.flotante, 'inicio', m.inicio, 'revisado_en', m.revisado_en, 'abierto_en', m.abierto_en, 'visto_en', m.visto_en,
-      'planes_vistos_en', m.planes_vistos_en, 'dias_vistos', m.dias_vistos, 'planes_en', m.planes_en, 'plan', m.plan, 'plan_en', m.plan_en, 'pagado_en', m.pagado_en)
+      'planes_vistos_en', m.planes_vistos_en, 'dias_vistos', m.dias_vistos, 'planes_en', m.planes_en, 'plan', m.plan, 'plan_en', m.plan_en, 'pagado_en', m.pagado_en, 'fotos_dueno', m.fotos_dueno)
       FROM prospeccion.meses m WHERE m.negocio_id = n.id ORDER BY m.mes DESC LIMIT 1) AS mes_pub`;
 export async function mesDe(n) {
   await migrarVenta();

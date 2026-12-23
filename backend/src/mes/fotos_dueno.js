@@ -1,0 +1,292 @@
+// Pedirle fotos al dueño cuando su negocio tiene pocas (23-dic-2026, mejora 7). De 29 negocios, 17 tenían menos de 12 fotos que
+// sirvieran, y con 6 se hicieron 30 videos.
+//
+// Sebastián, 23-dic-2026, por voz: "vas a generar las primeras 30 con lo que tengas (…) cuando se lo muestres, dile con cuántas fotos se
+// hicieron y por qué las va a ver repetidas, para que él antes de verlas repetidas sepa por qué (…) y que le vas a pedir más fotos para
+// rehacerlas con más variedad."
+//
+// 1. Al abrir su calendario, antes de ver las publicaciones: con cuántas fotos se hicieron y en qué fijarse (textoAviso). Debajo del
+//    calendario queda el botón para mandar las suyas.
+// 2. Cuando terminó de verlo: un WhatsApp con la liga para subirlas (textoPeticion). Una sola vez.
+// 3. Sube sus fotos en /calendario/<token>/fotos, o las manda por WhatsApp. Se guardan en su entrevista con origen 'dueno'.
+// 4. Unos minutos después de la última: se miran, y con las que sirven se hacen otra vez las publicaciones que más repiten (hasta
+//    TOPE_REHACER). Nunca las que ya decidió o corrigió. Mientras, sigue viendo las de antes.
+//
+// Interruptor 'pedir_fotos' (automaticos.js), APAGADO hasta que Sebastián apruebe los textos. Apagado no avisa, no pide y no recibe; solo
+// el negocio de prueba lo enseña. Las fotos que ya se recibieron se usan aunque se apague después.
+import crypto from 'node:crypto';
+import fs from 'node:fs/promises';
+import path from 'node:path';
+import * as pdb from '../prospectos/db.js';
+import { config } from '../config.js';
+import { encendido } from '../prospectos/automaticos.js';
+import { PAUSA_MIN, HORA_MANANA, HORA_FIN, TOPE_DIA, urlDe, contexto, migrarVenta } from './venta.js';
+
+/** Con menos de MIN_FOTOS se avisa y se piden más. */
+export const MIN_FOTOS = 12, PIDE = 10, MAX_FOTOS = 40, MAX_MB = 16, LADO_MIN = 500, TOPE_REHACER = 15;
+/** Minutos sin que llegue otra foto para dar por terminado el envío. */
+export const CALMA_MIN = 5;
+/** Horas sin que le haya salido otro mensaje nuestro: así no recibe dos seguidos. */
+export const HORAS_ENTRE = 2;
+const MERIDA_MS = 6 * 3600e3, DIA = 86400e3;
+const uuidOk = (n) => Boolean(n?.entrevista_id);
+const plural = (k, uno, varios) => (k === 1 ? uno : varios);
+
+/* ---------------- Cuántas tiene ---------------- */
+/** m: fila de prospeccion.meses. → { hay: fotos que sirven, usadas: las que salen en sus publicaciones } | null si aún no se sabe */
+export function cuenta(m) {
+  if (!Array.isArray(m?.fotos)) return null;
+  const s = new Set((m.publicaciones || []).filter((p) => p.estado === 'lista' || p.anterior).flatMap((p) => ((p.estado !== 'lista' && p.anterior) || p).escenas || []).map((e) => String(e.foto)));
+  return { hay: m.fotos.length, usadas: s.size || m.fotos.length };
+}
+/** Lo que conviene fotografiar, dicho para su giro. tu: de tú (la página) o de ustedes (WhatsApp). */
+export function queFotos(n, { tu = false } = {}) {
+  const comida = /restaur|caf[eé]|comida|cocina|taq|tac[oa]|pizz|burg|hambur|panad|pastel|repost|bar\b|cantina|marisc|sushi|helad|postre|asad|parrill|pollo|desayun|antoj|food/i.test(`${n?.giro || ''} ${n?.tipo || ''}`), su = tu ? 'tu' : 'su';
+  return `${su}s ${comida ? 'platillos' : 'productos o trabajos'}, ${su} local y ${su} equipo`;
+}
+
+/* ---------------- Textos (los aprueba Sebastián antes de encender) ---------------- */
+/** Lo que lee antes de ver sus publicaciones. → { titulo, parrafos, boton } */
+export const textoAviso = ({ usadas, total }) => ({
+  titulo: 'Antes de ver tus publicaciones',
+  parrafos: [
+    `Hicimos tus ${total} publicaciones con ${plural(usadas, 'la única foto que encontramos', `las ${usadas} fotos que encontramos`)} de tu negocio. Por eso vas a ver fotos repetidas: no hubo de dónde sacar más.`,
+    'Fíjate en lo demás: los textos, los videos, la música, el ritmo y las ideas.',
+    'Después te pedimos más fotos y rehacemos gratis algunas, para que tengan más variedad.',
+  ],
+  boton: 'Ver mis publicaciones',
+});
+/** El WhatsApp, cuando terminó de verlas. */
+export const textoPeticion = (n, { usadas, liga }) => `Hola, equipo de ${n.nombre}. Hicimos sus publicaciones gratuitas con ${plural(usadas, 'la única foto que encontramos', `las ${usadas} fotos que encontramos`)} de su negocio, y por eso algunas se repiten.\n\n¿Nos mandan unas ${PIDE} fotos más? Sirven las del celular: ${queFotos(n)}. Las pueden subir todas juntas aquí:\n${liga}\n\nCon ellas vamos a rehacer algunas de sus publicaciones gratuitas, para que tengan más variedad.`;
+/** Solo si las mandó por WhatsApp: que sepa que llegaron. */
+export const textoRecibidas = ({ k, rehechas, liga }) => (rehechas
+  ? `¡Gracias! Ya tenemos ${plural(k, 'su foto', `sus ${k} fotos`)}. Vamos a rehacer algunas de sus publicaciones gratuitas con ${plural(k, 'ella', 'ellas')}. En cuanto estén, las ven en su calendario:\n${liga}`
+  : `¡Gracias! Ya tenemos ${plural(k, 'su foto', `sus ${k} fotos`)}. ${plural(k, 'La', 'Las')} vamos a usar en sus próximas publicaciones.`);
+
+// Fuera de las 24 horas WhatsApp solo deja mandar una plantilla aprobada por Meta. Esta dice lo mismo que textoPeticion. NO se manda a
+// revisión sola: no está en ycloud_config.configurarYcloud a propósito; se agrega ahí cuando Sebastián apruebe el texto.
+const cuerpoPet = `Hola, equipo de {{1}}. Hicimos sus publicaciones gratuitas con las {{2}} fotos que encontramos de su negocio, y por eso algunas se repiten. ¿Nos mandan unas ${PIDE} fotos más? Sirven las del celular: {{3}}. Las pueden subir todas juntas aquí: {{4}} Con ellas vamos a rehacer algunas de sus publicaciones gratuitas, para que tengan más variedad.`;
+export const PLANTILLA_FOTOS = { nombre: 'pedir_fotos_publicaciones', categoria: 'MARKETING', cuerpo: cuerpoPet, componentes: [
+  { type: 'BODY', text: cuerpoPet, example: { body_text: [['Café Luna', '6', 'sus platillos, su local y su equipo', 'https://websites.timewins.ai/calendario/ejemplo/fotos']] } },
+  { type: 'FOOTER', text: 'Si no le interesa, responda BAJA.' }] };
+
+/* ---------------- Lo que enseña su calendario ---------------- */
+export const ligaFotos = (token) => `${urlDe(token)}/fotos`;
+const anotar = async (id, x) => (await pdb.q(`UPDATE prospeccion.meses SET fotos_dueno = fotos_dueno || $2::jsonb WHERE id=$1 RETURNING fotos_dueno`, [id, JSON.stringify(x)])).rows[0]?.fotos_dueno || null;
+/** El negocio de prueba es una copia sin fotos: se cuenta con las del original, para poder ver el aviso. */
+const delOriginal = async () => (await pdb.q('SELECT m.fotos, m.publicaciones FROM prospeccion.meses m JOIN prospeccion.negocios n ON n.id=m.negocio_id WHERE n.folio=$1 AND m.fotos IS NOT NULL ORDER BY m.mes DESC LIMIT 1', [(await import('./prueba.js')).ORIGEN])).rows[0] || null;
+const cuentaDe = async (n, m) => cuenta(m) || (n?.prueba ? cuenta(await delOriginal()) : null);
+/**
+ * x: venta.contexto(cal). → null (no hay nada que decir) o { estado, usadas, total, recibidas, dias, liga }.
+ * estado: 'pedir' (tiene pocas), 'recibidas' (ya mandó y se están usando) o 'listas' (dias: las que ya llevan sus fotos).
+ */
+export async function paraCalendario(cal, x, { prendido = encendido } = {}) {
+  if (!x?.m || !uuidOk(x.n)) return null;
+  const f = x.m.fotos_dueno || {}, base = { liga: `/calendario/${cal.token}/fotos`, total: cal.publicaciones.length };
+  if (f.ultima_en) {
+    const enUso = f.usadas_en && f.usadas_en >= f.ultima_en, haciendo = (x.m.publicaciones || []).some((p) => p.por_fotos);
+    return { ...base, estado: enUso && !haciendo ? 'listas' : 'recibidas', recibidas: Number(f.recibidas) || 0, sirven: enUso ? Number(f.sirven) || 0 : null, dias: enUso && !haciendo ? f.dias || [] : [] };
+  }
+  if (!x.prueba && !(await prendido('pedir_fotos').catch(() => false))) return null;
+  const c = await cuentaDe(x.n, x.m);
+  return c && c.usadas && (c.hay < MIN_FOTOS || x.prueba) ? { ...base, estado: 'pedir', usadas: c.usadas } : null;
+}
+/** ¿Puede subir fotos en esta liga? Se le pidieron, o su calendario se las está pidiendo. */
+export async function puedeSubir(cal, x, deps) {
+  if (!x?.m || !uuidOk(x.n) || x.n.baja) return false;
+  return Boolean(x.m.fotos_dueno?.pedidas_en || x.m.fotos_dueno?.ultima_en) || Boolean(await paraCalendario(cal, x, deps));
+}
+
+/* ---------------- Recibir ---------------- */
+const amable = (m, status = 400) => Object.assign(new Error(m), { status, amable: true });
+/** Endereza, achica y vuelve a guardar la foto como JPG: así tampoco se guarda dónde ni cuándo se tomó. */
+export async function normalizar(buf) {
+  const sharp = (await import('sharp')).default;
+  const { data, info } = await sharp(buf, { failOn: 'error' }).rotate().resize(2400, 2400, { fit: 'inside', withoutEnlargement: true }).flatten({ background: '#ffffff' }).jpeg({ quality: 88, mozjpeg: true }).toBuffer({ resolveWithObject: true });
+  return { data, ancho: info.width, alto: info.height };
+}
+/** Guarda una foto del dueño. La misma dos veces cuenta una. → { ok, url, recibidas, ya } ; lanza con un mensaje que se le puede enseñar. */
+export async function recibir(n, mesId, buf, { via = 'pagina', deps = {} } = {}) {
+  const edb = deps.edb || await import('../entrevista/db.js');
+  if (!buf?.length) throw amable('Esa foto llegó vacía. Vuelve a intentarlo.');
+  if (buf.length > MAX_MB * 1024 * 1024) throw amable(`Esa foto pesa más de ${MAX_MB} MB. Prueba con otra.`, 413);
+  const tiene = (await edb.assetsDe(n.entrevista_id)).filter((a) => a.origen === 'dueno');
+  if (tiene.length >= MAX_FOTOS) throw amable(`Ya tenemos ${MAX_FOTOS} fotos tuyas. Con esas alcanza, gracias.`, 409);
+  const foto = await (deps.normalizar || normalizar)(buf).catch(() => { throw amable('No pudimos abrir ese archivo. Manda la foto en JPG o PNG.', 415); });
+  if (Math.min(foto.ancho, foto.alto) < LADO_MIN) throw amable('Esa foto es muy chica y se vería borrosa. Manda la original de tu celular.', 422);
+  const clave = `dueno_${crypto.createHash('sha1').update(foto.data).digest('hex').slice(0, 16)}`;
+  const ya = tiene.find((a) => a.clave === clave);
+  if (ya) return { ok: true, ya: true, url: ya.url, recibidas: tiene.length };
+  const dir = path.join(config.dataDir, 'chat'), nombre = `dueno-${crypto.randomBytes(12).toString('base64url').replace(/_/g, '-')}.jpg`;
+  await fs.mkdir(dir, { recursive: true });
+  await fs.writeFile(path.join(dir, nombre), foto.data);
+  const url = `${config.publicUrl}/chat/archivos/${nombre}`;
+  await edb.insertarAsset(n.entrevista_id, { clave, tipo: 'foto_otro', url, mime: 'image/jpeg', nota: 'La mandó el dueño para sus publicaciones', origen: 'dueno' });
+  await anotar(mesId, { ultima_en: (deps.ahora || new Date()).toISOString(), recibidas: tiene.length + 1, via });
+  return { ok: true, url, recibidas: tiene.length + 1 };
+}
+
+const mesActual = async (n) => { await migrarVenta(); return (await pdb.q('SELECT * FROM prospeccion.meses WHERE negocio_id=$1 AND calendario IS NOT NULL ORDER BY mes DESC LIMIT 1', [n.id])).rows[0] || null; };
+/** Baja una imagen de WhatsApp. Solo de YCloud: la llave no se le manda a nadie más. */
+export async function bajarDeWhatsapp(imagen, { fetchFn = fetch } = {}) {
+  const u = new URL(String(imagen?.link || ''));
+  if (u.protocol !== 'https:' || u.host !== 'api.ycloud.com') throw new Error('la imagen no viene de YCloud');
+  const r = await fetchFn(u.href, { headers: { 'X-API-Key': process.env.YCLOUD_API_KEY || '' }, redirect: 'error', signal: AbortSignal.timeout(30000) });
+  if (!r.ok) throw new Error(`imagen ${r.status}`);
+  if (Number(r.headers.get('content-length')) > MAX_MB * 1024 * 1024) throw new Error('imagen demasiado grande');
+  return Buffer.from(await r.arrayBuffer());
+}
+/** Mandó una foto por WhatsApp y se le habían pedido: se guarda. → { primera } o null si no le toca a esto (sigue como siempre). */
+export async function porWhatsapp(n, imagen, { deps = {}, ahora = new Date() } = {}) {
+  const m = await mesActual(n);
+  if (!m || !uuidOk(n) || !(m.fotos_dueno?.pedidas_en || m.fotos_dueno?.ultima_en)) return null;
+  const r = await recibir(n, m.id, await (deps.bajar || bajarDeWhatsapp)(imagen), { via: 'whatsapp', deps: { ...deps, ahora } });
+  return { ...r, primera: !(m.fotos_dueno.ultima_en && ahora - new Date(m.fotos_dueno.ultima_en) < 3600e3) };
+}
+
+/* ---------------- Usarlas ---------------- */
+/**
+ * Cuáles se hacen otra vez: las que más repiten fotos, tantas como para que las nuevas salgan lo mismo que las demás. Nunca una que el
+ * negocio ya decidió, que tiene texto corregido o que se está rehaciendo. fotos: cuántas tendrá ya con las nuevas. → [publicación]
+ */
+export function elegirRehacer(pubs, { fotos, nuevas, decisiones = {}, tope = TOPE_REHACER }) {
+  if (!nuevas) return [];
+  const de = (p) => (p.escenas || []).map((e) => String(e.foto)), uso = new Map(), vivas = pubs.filter((p) => p.estado === 'lista' || p.anterior);
+  for (const f of vivas.flatMap(de)) uso.set(f, (uso.get(f) || 0) + 1);
+  const total = [...uso.values()].reduce((a, b) => a + b, 0), porVideo = Math.max(1, total / Math.max(1, vivas.length));
+  const cuantas = Math.min(tope, Math.max(1, Math.round((nuevas * (total / Math.max(1, fotos) || porVideo)) / porVideo)));
+  const libres = vivas.filter((p) => p.estado === 'lista' && p.dia && !(decisiones[p.dia] && Object.keys(decisiones[p.dia]).length)), van = [];
+  const nota = (p) => { const l = de(p); return l.length ? l.reduce((a, f) => a + uso.get(f), 0) / l.length : 0; };
+  while (van.length < cuantas && libres.length) {
+    libres.sort((a, b) => nota(b) - nota(a) || a.dia - b.dia);
+    const p = libres.shift();
+    van.push(p);
+    for (const f of de(p)) uso.set(f, uso.get(f) - 1);
+  }
+  return van.sort((a, b) => a.dia - b.dia);
+}
+
+/** Mira las fotos nuevas de un negocio y pone a rehacer publicaciones con ellas. Su mes debe estar terminado. → { sirven, dias, recibidas } | null si todavía no se puede */
+export async function usar(n, m, { deps = {}, ahora = new Date(), log = (t) => console.log(`[fotos dueño] ${n.folio} ${t}`) } = {}) {
+  if (m.estado !== 'listo' || !Array.isArray(m.fotos) && !n.prueba) return null;
+  const G = await import('./generar.js'), edb = deps.edb || await import('../entrevista/db.js'), C = await import('../calendario/index.js'), g = await import('./gasto.js');
+  // Se miran igual que las demás: calidad, si es captura o volante y su huella, para no contar otra vez una que ya teníamos.
+  const analizar = deps.analizar || (async (a) => (await import('../generador/materiales.js')).analizarAsset(a, { negocio: n.nombre }));
+  const todas = await edb.assetsDe(n.entrevista_id), pend = todas.filter((a) => a.origen === 'dueno' && a.usar !== false && !a.analisis);
+  for (let i = 0; i < pend.length; i += 3) await Promise.all(pend.slice(i, i + 3).map(async (a) => { a.analisis = await analizar(a); }));
+  const misma = deps.misma || (await import('../generador/materiales.js')).mismaFoto, repetidas = [];
+  for (const a of pend) {
+    const h = a.analisis?.huella;
+    if (h && todas.some((b) => b.id !== a.id && b.usar !== false && b.analisis?.huella && !repetidas.includes(b.id) && (b.origen !== 'dueno' || b.id < a.id) && misma(h, b.analisis.huella))) repetidas.push(a.id);
+  }
+  if (repetidas.length) await edb.q('UPDATE assets SET usar=false WHERE id = ANY($1::int[])', [repetidas]);
+  const { m: mat } = await G.materialDelMes(n, deps), base = (Array.isArray(m.fotos) ? m.fotos : n.prueba && (await delOriginal())?.fotos) || [], hay = new Set(base.map((f) => String(f.id)));
+  const nuevas = mat.fotos.filter((f) => f.origen === 'dueno' && !hay.has(String(f.id)));
+  const gasto = { ...g.nuevoGasto(), ...m.gasto };
+  const sirven = nuevas.length ? await (deps.catalogar || (async (x) => (await import('./guion.js')).catalogar(x, { pedir: g.medir(gasto) })))({ ...mat, fotos: nuevas }) : [];
+  const cal = await C.leer(m.calendario), van = new Set(elegirRehacer(m.publicaciones, { fotos: base.length + sirven.length, nuevas: sirven.length, decisiones: cal?.decisiones || {} }).map((p) => p.n));
+  const pubs = m.publicaciones.map((p) => (van.has(p.n) ? { ...p, anterior: { ...p }, respaldo: { ...p }, por_fotos: true, estado: 'reescribir', nota: 'Repetía fotos que salen en muchas otras. El negocio mandó fotos nuevas: úsalas, sobre todo en la primera escena.', version: (p.version || 0) + 1, intentos: 0, sin: [p.formato].filter(Boolean), motivo: null, aviso: null } : p));
+  const dias = pubs.filter((p) => p.por_fotos).map((p) => p.dia), recibidas = todas.filter((a) => a.origen === 'dueno').length;
+  // Solo si nadie lo movió entre tanto; si no, se intenta en la próxima pasada (las fotos ya miradas no se vuelven a mirar).
+  const r = (await pdb.q(`UPDATE prospeccion.meses SET fotos=$2, publicaciones=$3, gasto=$4, fotos_dueno = fotos_dueno || $5::jsonb, estado=$6, intentos=0, error=CASE WHEN $6='videos' THEN NULL ELSE error END WHERE id=$1 AND estado='listo' RETURNING id`,
+    [m.id, JSON.stringify([...base, ...sirven]), JSON.stringify(pubs), JSON.stringify(gasto), JSON.stringify({ recibidas, usadas_en: m.fotos_dueno.ultima_en, usadas_a: ahora.toISOString(), sirven: sirven.length, dias, listas_en: null }), dias.length ? 'videos' : 'listo'])).rows[0];
+  if (!r) return null;
+  log(`mandó ${recibidas}; sirven ${sirven.length} de ${nuevas.length}${repetidas.length ? `, ${repetidas.length} ya las teníamos` : ''}; se hacen otra vez los días ${dias.join(', ') || '-'}`);
+  return { sirven: sirven.length, dias, recibidas };
+}
+/** Mientras se rehacían pudo aprobar o corregir alguna: se queda la que él vio. Lo llama generar.preparar al terminar. Cambia pubs. → { nuevas: [días], quedan: [días] } */
+export function respetar(pubs, decisiones) {
+  const nuevas = [], quedan = [];
+  for (const [i, p] of pubs.entries()) {
+    if (!p.por_fotos) continue;
+    const d = decisiones?.[p.dia], suya = Boolean(p.respaldo && d && Object.keys(d).length);
+    if (suya) pubs[i] = { ...p.respaldo, version: p.version };
+    delete pubs[i].por_fotos; delete pubs[i].respaldo;
+    if (suya || pubs[i].estado !== 'lista') quedan.push(p.dia); else nuevas.push(p.dia);
+  }
+  return { nuevas, quedan };
+}
+
+/* ---------------- Pedirlas ---------------- */
+/** A quién le toca: terminó de ver su calendario, tiene pocas fotos, no se le han pedido y no le acaba de llegar otro mensaje nuestro. */
+export async function tocaPedir({ ahora = new Date(), limite = TOPE_DIA } = {}) {
+  await migrarVenta();
+  await (await import('../prospectos/negocios.js')).migrarNegocios();
+  await (await import('../prospectos/whatsapp.js')).migrarWhatsapp();
+  return (await pdb.q(`SELECT n.*, m.id AS mes_id, m.calendario, m.publicaciones, m.fotos AS fotos_mes, v.destino FROM prospeccion.negocios n
+    JOIN LATERAL (SELECT x.* FROM prospeccion.meses x WHERE x.negocio_id=n.id AND x.calendario IS NOT NULL ORDER BY x.mes DESC LIMIT 1) m ON true
+    LEFT JOIN prospeccion.envios v ON v.negocio_id=n.id AND v.canal='whatsapp' AND v.paso=0 AND v.estado IN ('manual','enviado')
+    WHERE NOT n.baja AND NOT n.prueba AND n.entrevista_id IS NOT NULL AND coalesce(n.pago_estado,'') <> 'baja' AND m.estado IN ('listo','videos')
+      AND (m.revisado_en IS NOT NULL OR m.enviado_en IS NOT NULL OR m.pagado_en IS NOT NULL)
+      AND m.abierto_en IS NOT NULL AND m.visto_en < $1 AND m.visto_en > $2 AND jsonb_typeof(m.fotos)='array' AND jsonb_array_length(m.fotos) BETWEEN 1 AND $3
+      AND m.fotos_dueno->>'pedidas_en' IS NULL AND m.fotos_dueno->>'ultima_en' IS NULL
+      AND NOT EXISTS (SELECT 1 FROM prospeccion.wa_mensajes w WHERE w.negocio_id=n.id AND w.de <> 'prospecto' AND w.creado > $4)
+    ORDER BY m.visto_en LIMIT $5`, [new Date(ahora - PAUSA_MIN * 60e3), new Date(ahora - 3 * DIA), MIN_FOTOS - 1, new Date(ahora - HORAS_ENTRE * 3600e3), limite])).rows;
+}
+
+/** Se las pide: por WhatsApp si se le puede escribir; si no, la operadora recibe el mensaje para mandarlo ella. → 'whatsapp' | 'plantilla' | 'operadora' | 'error' | null */
+export async function pedir(f, { ahora = new Date(), texto, plantilla, aprobada, avisar } = {}) {
+  const W = await import('../prospectos/whatsapp.js'), Y = await import('../prospectos/ycloud_config.js');
+  texto ||= W.enviarTexto; plantilla ||= W.enviarPlantilla; avisar ||= (await import('../prospectos/telegram_revision.js')).avisarOperadora;
+  // Consultar si está aprobada no la crea ni la manda a revisión.
+  aprobada ||= async (nombre) => { await Y.refrescarPlantillaExtra(nombre).catch(() => {}); return Y.plantillaExtraAprobada(nombre); };
+  const c = cuenta({ fotos: f.fotos_mes, publicaciones: f.publicaciones }), liga = ligaFotos(f.calendario), t = textoPeticion(f, { usadas: c.usadas, liga });
+  // Se aparta antes de mandar: dos pasadas a la vez no mandan dos.
+  if (!(await pdb.q(`UPDATE prospeccion.meses SET fotos_dueno = fotos_dueno || $2::jsonb WHERE id=$1 AND fotos_dueno->>'pedidas_en' IS NULL RETURNING id`, [f.mes_id, JSON.stringify({ pedidas_en: ahora.toISOString() })])).rows[0]) return null;
+  const libre = f.destino && !f.wa_humano && f.ultimo_entrante && ahora - new Date(f.ultimo_entrante) < 23 * 3600e3;
+  let por = 'operadora';
+  try {
+    if (libre) { por = 'whatsapp'; await texto(f, t); }
+    else if (f.destino && !f.wa_humano && c.usadas > 1 && await aprobada(PLANTILLA_FOTOS.nombre)) { por = 'plantilla'; await plantilla(f.id, f.destino, PLANTILLA_FOTOS.nombre, [f.nombre, String(c.usadas), queFotos(f), liga], t); }
+    else await avisar(f, [`📷 *${f.nombre}* ya vio sus publicaciones y tiene pocas fotos (${c.hay}). Mándale este mensaje por WhatsApp para pedirle más:`, t]);
+  } catch (e) {
+    // Pudo haber salido: no se reintenta solo.
+    console.error('[fotos dueño] pedir', f.folio, por, e.message);
+    if (por !== 'operadora') await avisar(f, [`⚠️ No sé si le llegó a *${f.nombre}* el mensaje para pedirle fotos. Revisa su conversación; si no está, es este:`, t]).catch(() => {});
+    por = 'error';
+  }
+  await anotar(f.mes_id, { pedidas_por: por });
+  console.log(`[fotos dueño] ${f.folio} pedidas (${por}); tiene ${c.hay}`);
+  return por;
+}
+
+let corriendo = false;
+/** Cada pocos minutos: usa las fotos que ya llegaron y, con el interruptor encendido y en horario, pide las que tocan. */
+export async function pasadaFotos({ ahora = new Date(), prendido = encendido, deps = {}, ...envio } = {}) {
+  const r = { usadas: [], pedidas: [] };
+  if (corriendo || !pdb.activo()) return r;
+  corriendo = true;
+  try {
+    await migrarVenta();
+    const llegaron = (await pdb.q(`SELECT * FROM prospeccion.meses m WHERE m.estado='listo' AND m.fotos_dueno->>'ultima_en' IS NOT NULL AND (m.fotos_dueno->>'usadas_en' IS NULL OR m.fotos_dueno->>'usadas_en' < m.fotos_dueno->>'ultima_en') AND (m.fotos_dueno->>'ultima_en')::timestamptz < $1 ORDER BY m.id LIMIT 5`, [new Date(ahora - CALMA_MIN * 60e3)])).rows;
+    for (const m of llegaron) {
+      const n = await pdb.porId(m.negocio_id);
+      try {
+        const x = n && !n.baja ? await usar(n, m, { deps, ahora }) : null;
+        if (!x) continue;
+        r.usadas.push({ folio: n.folio, ...x });
+        await contar(n, m, x, { ahora, ...envio });
+      } catch (e) { console.error('[fotos dueño] usar', n?.folio, e.message); }
+    }
+    const h = new Date(ahora - MERIDA_MS).getUTCHours();
+    if (h >= HORA_MANANA && h < HORA_FIN && await prendido('pedir_fotos')) for (const f of await tocaPedir({ ahora })) { const por = await pedir(f, { ahora, ...envio }); if (por) r.pedidas.push({ folio: f.folio, por }); }
+  } finally { corriendo = false; }
+  return r;
+}
+/** Le dice a la operadora qué llegó y, si las mandó por WhatsApp, al dueño que las recibimos. */
+async function contar(n, m, x, { ahora, texto, avisar } = {}) {
+  if (n.prueba) return;
+  avisar ||= (await import('../prospectos/telegram_revision.js')).avisarOperadora; texto ||= (await import('../prospectos/whatsapp.js')).enviarTexto;
+  const f = m.fotos_dueno, k = x.recibidas;
+  await avisar(n, [`📷 *${n.nombre}* mandó ${plural(k, 'una foto', `${k} fotos`)} y ${x.sirven ? plural(x.sirven, 'sirve 1', `sirven ${x.sirven}`) : 'ninguna sirve (borrosas, capturas, con letras o repetidas)'}.`,
+    x.dias.length ? `Se están rehaciendo sus publicaciones ${x.dias.join(', ')}. Cuando estén, dales una mirada: ${urlDe(m.calendario)}?eq=1` : x.sirven ? 'No se rehace ninguna: ya decidió todas. Se usan en las que siguen.' : 'Escríbele tú si hace falta pedirle otras.']).catch((e) => console.error('[fotos dueño] aviso', n.folio, e.message));
+  const abierta = n.ultimo_entrante && ahora - new Date(n.ultimo_entrante) < 23 * 3600e3;
+  if (f.via === 'whatsapp' && x.sirven && abierta && !n.wa_humano) await texto(n, textoRecibidas({ k, rehechas: x.dias.length, liga: urlDe(m.calendario) })).catch((e) => console.error('[fotos dueño] gracias', n.folio, e.message));
+}
+
+/** Para las rutas del calendario: quién es y si aquí se reciben fotos. → { x, info } | null */
+export async function abrir(cal, deps) {
+  const x = await contexto(cal);
+  if (!x || !(await puedeSubir(cal, x, deps))) return null;
+  return { x, info: await paraCalendario(cal, x, deps), usadas: (await cuentaDe(x.n, x.m))?.usadas || 0, que: queFotos(x.n, { tu: true }) };
+}

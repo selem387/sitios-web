@@ -102,7 +102,8 @@ ${mes ? `<p>${plan ? 'Ahora elige tu plan. Las publicaciones del primer mes van 
 /** Su mes, si ya se puede ver. */
 export async function mesDelNegocio(n) {
   const V = await import('../mes/venta.js'), C = await import('../calendario/index.js'), m = await V.mesDe(n);
-  const cal = m?.estado === 'listo' && m.calendario ? await C.leer(m.calendario) : null;
+  // Si se están rehaciendo algunas con las fotos que mandó, sigue viendo las de antes.
+  const cal = (m?.estado === 'listo' || (m?.estado === 'videos' && m.listo_en && m.fotos_dueno?.dias?.length)) && m.calendario ? await C.leer(m.calendario) : null;
   if (!cal || C.enAdelanto(cal)) return null;
   if (!(await import('../mes/revision.js')).visible(n, m)) return null;
   return { nombre: m.flotante ? '' : V.nombreMes(m.mes), liga: V.urlDe(m.calendario), plan: `${V.urlDe(m.calendario)}/plan`, fotos: cal.publicaciones.map((p) => p.imagen).filter(Boolean).slice(0, 4) };
