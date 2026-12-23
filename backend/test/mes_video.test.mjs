@@ -36,7 +36,9 @@ test('un video que dice algo que la foto no muestra no se queda, ni al último i
   const c = await hacerUna({ id: 1, folio: 'aaaa11', nombre: 'A' }, '2027-01', { ...nueva(), intentos: 0 }, m, { deps: deps(true), aMano: true });
   assert.deepEqual([c.estado, c.aviso], ['lista', 'por revisar: algo'], 'un guion escrito a mano ya se comparó con su foto: se anota');
   const d = await hacerUna({ id: 1, folio: 'aaaa11', nombre: 'A' }, '2027-01', { ...nueva(), intentos: 0 }, m, { deps: deps(true), revisada: true });
-  assert.deepEqual([d.estado, d.aviso], ['lista', 'por revisar: algo'], 'si la operadora las revisa, se le dice a ella');
+  assert.deepEqual([d.estado, d.aviso], ['lista', 'fíjate: algo'], 'si la operadora las revisa, se le dice a ella');
+  let pide = ''; await mirar(nueva(), [], { ...m, vegano: true }, { pedir: async (o) => { pide = o.system; return { data: { ok: true } }; } }); assert.match(pide, /es vegano: lo que parece carne/); assert.match(pide, /equipo croqueta/);
+  await mirar(nueva(), [], m, { pedir: async (o) => { pide = o.system; return { data: { ok: true } }; } }); assert.doesNotMatch(pide, /es vegano/);
   const r = (fallas, cierta = true) => { let n = 0; return mirar(nueva(), [], m, { pedir: async () => (n++ ? { data: { revision: fallas.map((_, i) => ({ numero: i + 1, lee: 'x', cierta })) } } : { data: { ok: false, fallas } }) }); };
   assert.deepEqual(await r([{ falla: 'letra cortada', tipo: 'forma' }], false), { ok: true, motivos: [], falso: false }, 'una falla que no se confirma no rechaza el video');
   assert.equal((await r([{ falla: 'no hay huevo', tipo: 'foto_no_corresponde' }])).falso, true); assert.deepEqual(await r([{ falla: 'letra cortada', tipo: 'forma' }]), { ok: true, motivos: [], falso: false, aviso: 'por revisar: letra cortada' }, 'lo de forma se anota, no rechaza');

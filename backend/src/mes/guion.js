@@ -119,6 +119,8 @@ export function revisar(p, m, { previas = [], ahora = new Date() } = {}) {
   const abre = norm(texto).split(' ').slice(0, 2).join(' ');
   if (previas.filter((x) => norm(x.texto).split(' ').slice(0, 2).join(' ') === abre).length >= 2) mal.push(`ya hay dos que empiezan con "${abre}"`);
   if (p.angulo === 'resena' && !m.resenas.some((r) => norm(r.texto).includes(cita))) mal.push('la cita no es de una reseña');
+  // Dos publicaciones con la misma frase de Veronika en el mismo mes (Crush, 23-dic-2026).
+  if (p.angulo === 'resena' && previas.some((x) => { const c = norm(x.fuente?.cita); return x.angulo === 'resena' && c && (c.includes(cita) || cita.includes(c)); })) mal.push('ya hay otra con esa misma frase de la reseña');
   const g = norm(p.escenas[0]?.pantalla), t0 = norm(texto).slice(0, 45);
   for (const x of previas) {
     if (norm(x.escenas[0].pantalla) === g || norm(x.texto).slice(0, 45) === t0) { mal.push('empieza igual que otra publicación'); break; }

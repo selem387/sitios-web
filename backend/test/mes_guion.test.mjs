@@ -215,3 +215,14 @@ test('un video hecho con un formato retirado se hace otra vez con otro, sin toca
   for (const x of pubs.slice(1, 3)) { assert.ok(!x.video); assert.ok(!porClave.get(x.formato).retirado); assert.equal(x.version, 1); }
   assert.equal(pubs[1].texto, 'x2');
 });
+
+test('si no se puede oír un video se intenta dos veces y queda dicho por qué', async () => {
+  const { transcribirAudio } = await import('../src/entrevista/claude.js'), { config } = await import('../src/config.js'), antes = globalThis.fetch, era = [config.openaiApiKey, config.transcribirUrl], log = console.error; config.openaiApiKey = ''; config.transcribirUrl = 'https://t.mx';
+  let n = 0; const dicho = []; console.error = (x) => dicho.push(x);
+  globalThis.fetch = async () => (n++ ? new Response(JSON.stringify({ texto: 'hola' })) : new Response(JSON.stringify({ error: 'saturado' }), { status: 429 }));
+  try { assert.equal((await transcribirAudio('u', { espera: 1 })).texto, 'hola'); assert.equal(n, 2); assert.match(dicho.join(), /servicio 429: saturado/); } finally { globalThis.fetch = antes; [config.openaiApiKey, config.transcribirUrl] = era; console.error = log; }
+});
+test('una misma frase de una reseña no sale en dos publicaciones', () => {
+  const q = p({ angulo: 'resena', fuente: { cita: m.resenas[0].texto } });
+  assert.match(revisar(q, m, { previas: [q] }).join(), /esa misma frase de la reseña/); assert.doesNotMatch(revisar(q, m).join(), /misma frase/);
+});
