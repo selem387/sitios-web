@@ -47,6 +47,21 @@ test('Fila por revisar', { skip: !PG && 'sin PRUEBAS_PG_URL' }, async (t) => {
     assert.equal(await L.repetirUnaVez({ folio: 'aaa111', clave: 'k' }), 1); assert.deepEqual((await mes('aaa111'))[0].publicaciones, []); assert.equal((await mes('aaa111'))[0].estado, 'pendiente');
     assert.equal(await L.repetirUnaVez({ folio: 'aaa111', clave: 'k' }), 0);
   });
+  await t.test('detenida: no sigue nadie que esté por revisar, ni a medias ni sus textos, tampoco al reiniciar; los aprobados y "Modificar video" sí', async () => {
+    const L = await import('../src/mes/lote.js'), [m] = await mes('aaa111'), pon = (x) => q(`UPDATE prospeccion.meses SET ${x} WHERE id=$1`, [m.id]), sigue = async (x = {}) => (await I.siguiente({ enEspera: ['bbb222'], ...x }))?.id ?? null;
+    await pon(`publicaciones='[{"n":1,"estado":"lista","video":"v"},{"n":2,"estado":"pendiente"}]', estado='videos', error=NULL`);
+    assert.equal(await sigue(), m.id, 'suelta, sigue donde iba');
+    assert.equal(await L.detenerUnaVez(), true); assert.equal(await L.detenerUnaVez(), false, 'otro arranque no cambia nada'); assert.ok(await L.detenida());
+    assert.equal(await sigue(), null, 'tampoco el que iba a medias'); assert.deepEqual(await I.pasada(), { nada: true });
+    assert.equal((await mes('aaa111'))[0].publicaciones.length, 2, 'lo hecho se queda');
+    assert.ok((await L.decir()).detenida);
+    await pon(`publicaciones='[]', estado='pendiente'`);
+    assert.equal(await sigue(), null); assert.equal(await sigue({ sinGuiones: true }), null); assert.deepEqual(await I.pasadaGuiones(), { nada: true });
+    await pon('por_revisar=false'); assert.equal(await sigue(), m.id, 'aprobado: ya no es de esta fila');
+    await pon(`por_revisar=true, listo_en=now(), estado='videos'`); assert.equal(await sigue(), m.id, 'terminado y con un video por rehacer');
+    await pon(`listo_en=NULL, estado='pendiente'`); assert.equal(await sigue(), null);
+    await L.seguir(); assert.equal(await L.detenida(), null); assert.equal(await sigue(), m.id); assert.equal(await L.detenerUnaVez(), false, 'soltarla no se deshace al reiniciar');
+  });
   await t.test('si cambian las reglas de los textos, el carril de guiones retoma al que aún no se revisa, y a nadie más', async () => {
     const [m] = await mes('aaa111'), con = JSON.stringify([{ n: 1, estado: 'pendiente' }]); await q(`UPDATE prospeccion.meses SET estado='listo' WHERE id<>$1`, [m.id]);
     const cual = async (v, rev = null) => { await q('UPDATE prospeccion.meses SET publicaciones=$2, guion_v=$3, revisado_en=$4 WHERE id=$1', [m.id, con, v, rev]); return (await I.siguiente({ sinGuiones: true, enEspera: [] }))?.id; };

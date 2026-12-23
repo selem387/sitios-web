@@ -28,14 +28,42 @@ export async function estado() {
   const filas = (await pdb.q(`SELECT n.folio, m.estado, m.listo_en IS NOT NULL AS listo, jsonb_array_length(m.publicaciones) > 0 AS empezo, m.gasto FROM prospeccion.meses m JOIN prospeccion.negocios n ON n.id=m.negocio_id WHERE n.folio = ANY($1) ORDER BY m.id`, [l])).rows;
   return cuenta(filas);
 }
-/** Los que no deben empezar (o seguir) para no pasar del tope. */
-export const frenados = async () => (await estado())?.frenados || [];
+/**
+ * La fila de los que están por revisar, detenida (23-dic-2026, Sebastián: "que pares lo que estás haciendo para no gastar más" hasta que
+ * terminen las mejoras). Se guarda en la base: no vuelve a arrancar sola, tampoco con un despliegue. No borra nada: lo hecho se queda.
+ * No alcanza a los aprobados, a los que ya son clientes ni a "Modificar video" en un calendario terminado.
+ */
+const DETENIDA = 'fila_detenida';
+export async function detenerUnaVez() {
+  await pdb.q(`CREATE TABLE IF NOT EXISTS prospeccion.config (clave text PRIMARY KEY, valor text NOT NULL, actualizado timestamptz NOT NULL DEFAULT now())`);
+  const r = await pdb.q('INSERT INTO prospeccion.config (clave, valor) VALUES ($1,now()::text) ON CONFLICT DO NOTHING RETURNING valor', [DETENIDA]);
+  if (r.rows.length) console.log(`[fila 29] DETENIDA ${r.rows[0].valor}`);
+  return r.rows.length > 0;
+}
+/** La suelta otra vez. La clave se queda, vacía, para que el siguiente arranque no la vuelva a detener. */
+export const seguir = () => pdb.q(`UPDATE prospeccion.config SET valor='', actualizado=now() WHERE clave=$1`, [DETENIDA]);
+/** Desde cuándo está detenida, o null. Si la base no contesta, falla: es preferible no trabajar que gastar sin permiso. */
+export async function detenida() {
+  try { return (await pdb.q('SELECT valor FROM prospeccion.config WHERE clave=$1', [DETENIDA])).rows[0]?.valor || null; } catch (e) { if (e.code === '42P01') return null; throw e; }
+}
+const parados = async () => (await pdb.q(`SELECT n.folio FROM prospeccion.meses m JOIN prospeccion.negocios n ON n.id=m.negocio_id WHERE m.por_revisar AND m.listo_en IS NULL AND NOT coalesce((to_jsonb(n)->>'prueba')::boolean, false)`)).rows.map((x) => x.folio);
+
+/** Los que no deben empezar (o seguir): todos si está detenida; si no, los que pasarían del tope. */
+export const frenados = async () => ((await detenida()) ? parados() : (await estado())?.frenados || []);
 
 let dicho = '';
 /** Deja en el registro cómo va, cuando cambia. */
 export async function decir() {
   const e = await estado();
   if (!e) return null;
+  const alto = await detenida();
+  if (alto) {
+    const c = (await pdb.q(`SELECT count(*) FILTER (WHERE listo) AS listos, count(*) FILTER (WHERE NOT listo AND videos > 0) AS medias, coalesce(sum(videos) FILTER (WHERE NOT listo), 0) AS videos, count(*) FILTER (WHERE NOT listo AND videos = 0 AND textos > 0) AS textos, count(*) FILTER (WHERE NOT listo AND textos = 0) AS nada
+      FROM (SELECT m.listo_en IS NOT NULL AS listo, jsonb_array_length(m.publicaciones) AS textos, (SELECT count(*) FROM jsonb_array_elements(m.publicaciones) p WHERE p->>'video' IS NOT NULL) AS videos FROM prospeccion.meses m JOIN prospeccion.negocios n ON n.id=m.negocio_id WHERE n.folio = ANY($1)) x`, [await folios()])).rows[0];
+    const t = `DETENIDA desde ${alto}: ${c.listos} de ${e.de} completos, ${c.medias} con videos a medias (${c.videos} videos), ${c.textos} solo con textos, ${c.nada} sin empezar; ${e.gastado.toFixed(2)} USD de ${TOPE}`;
+    if (t !== dicho) console.log(`[fila 29] ${dicho = t}`);
+    return { ...e, detenida: alto };
+  }
   const t = `van ${e.listos} de ${e.de}, ${e.gastado.toFixed(2)} USD de ${TOPE}, ${e.promedio.toFixed(2)} por negocio${e.listos === e.de ? '; TERMINADA' : e.frenados.length && e.frenados.length >= e.de - e.listos ? `; FRENADA por el tope, faltan: ${e.frenados.join(', ')}` : e.frenados.length ? `; sigue, pero a este paso no alcanzaría para: ${e.frenados.join(', ')}` : ''}`;
   if (t !== dicho) console.log(`[fila 29] ${dicho = t}`);
   return e;

@@ -18,6 +18,11 @@ import { registrarPrueba } from '../mes/prueba.js';
 import { COLUMNAS, AJENO, NO_LIBERA, ajeno, cartel, liberar, puedeLiberar, tomar } from './asignacion.js';
 
 const R = () => import('./rutas.js');
+/** Por dónde se le puede escribir a mano cuando su número no tiene WhatsApp (23-dic-2026, pedido de Yesica). Es el canal del envío. */
+export const MEDIOS = { instagram: 'Instagram', messenger: 'Messenger', correo: 'correo', otro: 'otro medio' };
+const SQL_MEDIOS = Object.keys(MEDIOS).map((k) => `'${k}'`).join(',');
+/** "correo", "Instagram y Messenger". */
+const porDonde = (f) => { const v = Object.keys(MEDIOS).filter((k) => (f.medios || []).includes(k)).map((k) => MEDIOS[k]); return v.length > 1 ? `${v.slice(0, -1).join(', ')} y ${v.at(-1)}` : v[0] || 'correo'; };
 const DIA = 86400e3;
 
 export const LIMITE = { revisar: 2, listos: 1, enviados: 3, interesados: 1 };
@@ -82,7 +87,7 @@ export function etapaDe(f, nv, { ahora = new Date() } = {}) {
     return { e: 'interesados', desde: max(f.respondio, f.eligio?.creado, ellos?.creado, f.ultimo_nuestro, f.seguido), estado };
   }
   if (enviado) {
-    if (!f.wa0 || !['manual', 'enviado'].includes(f.wa0.estado)) return { e: 'enviados', desde: max(enviado, f.seguido), sinWa: true, estado: `No tiene WhatsApp: se le escribió por correo${f.abrio || f.abrio_sin ? `. ${textoAbrio(f)}` : ''}` };
+    if (!f.wa0 || !['manual', 'enviado'].includes(f.wa0.estado)) return { e: 'enviados', desde: max(enviado, f.seguido), sinWa: true, estado: `No tiene WhatsApp: se le escribió por ${porDonde(f)}${f.abrio || f.abrio_sin ? `. ${textoAbrio(f)}` : ''}` };
     return { e: 'enviados', desde: max(enviado, f.seguido), estado: textoAbrio(f) };
   }
   const generando = f.generando_desde && ahora - new Date(f.generando_desde) < GENERANDO_MS;
@@ -116,6 +121,8 @@ export const SQL_NEGOCIOS = `SELECT n.*,
     (SELECT json_build_object('estado', v.estado, 'destino', v.destino, 'creado', v.creado, 'enviado', v.detalle->>'enviado', 'manual', v.detalle->>'manual')
       FROM prospeccion.envios v WHERE v.negocio_id = n.id AND v.canal = 'whatsapp' AND v.paso = 0) AS wa0,
     (SELECT json_build_object('estado', v.estado, 'creado', v.creado) FROM prospeccion.envios v WHERE v.negocio_id = n.id AND v.canal = 'correo' AND v.paso = 0) AS correo0,
+    (SELECT json_agg(v.canal) FROM prospeccion.envios v WHERE v.negocio_id = n.id AND v.canal IN (${SQL_MEDIOS}) AND v.paso = 0 AND v.estado = 'enviado') AS medios,
+    EXISTS (SELECT 1 FROM prospeccion.envios v WHERE v.negocio_id = n.id AND v.paso = 0 AND v.detalle->>'otro_medio' = 'true') AS otro_medio,
     greatest((SELECT max(v.creado) FROM prospeccion.envios v WHERE v.negocio_id = n.id AND v.canal = 'whatsapp' AND v.paso > 0 AND v.estado IN ('manual','enviado')),
       (SELECT greatest(max(m.enviado_en), max(m.planes_en)) FROM prospeccion.meses m WHERE m.negocio_id = n.id),
       (SELECT max(k.creado) FROM prospeccion.clics k WHERE k.negocio_id = n.id AND k.tipo IN ('seguimiento_manual','respuesta_manual'))) AS seguido,
@@ -133,7 +140,7 @@ export const SQL_NEGOCIOS = `SELECT n.*,
     (SELECT count(*)::int FROM prospeccion.clics k WHERE k.negocio_id = n.id AND k.tipo = 'ver' AND k.codigo IS NULL AND env.sin_codigo AND k.creado >= env.enviado_en) AS veces_sin
   FROM prospeccion.negocios n
   LEFT JOIN LATERAL (SELECT min(v.creado) AS enviado_en, bool_and(v.detalle->>'codigo' IS NULL) AS sin_codigo FROM prospeccion.envios v WHERE v.negocio_id = n.id AND v.paso = 0
-    AND ((v.canal = 'whatsapp' AND v.estado IN ('manual','enviado')) OR (v.canal = 'correo' AND v.estado = 'enviado'))) env ON true
+    AND ((v.canal = 'whatsapp' AND v.estado IN ('manual','enviado')) OR (v.canal IN (${SQL_MEDIOS}) AND v.estado = 'enviado'))) env ON true
   WHERE (n.token IS NOT NULL OR n.generando_desde IS NOT NULL OR n.estado IN ('autorizado','construyendo') OR n.revision_estado = 'fallo')`;
 
 export const GIROS = { R: 'Restaurante', I: 'Inmobiliaria', A: 'Arquitectura', O: 'Oficios', X: 'Otro' };
@@ -182,7 +189,7 @@ export async function paraPagina(f, { ahora = new Date(), operadora = null, libe
   }
   if (et.e === 'enviados') Object.assign(x, { cel: conMas(cel), texto: textoSeguimiento(f), mano: f.wa0?.manual === 'true' ? 1 : 0 });
   // Este se copia y se pega en sus redes: no hay un momento de envío, así que su liga con código ya va en el texto.
-  if (et.sinWa) { x.texto = ponerCodigo(x.texto, f.folio, await codigoFijo(f, { canal: 'redes', paso: 1, q })); const r = await (await import('./sin_whatsapp.js')).redesDe(f).catch(() => ({})); Object.assign(x, { sinWa: 1, cel: '', redes: [['Instagram', r.instagram && !/^https?:/.test(r.instagram) ? `https://www.instagram.com/${String(r.instagram).replace(/^@/, '')}/` : r.instagram], ['Messenger', r.messenger]].filter(([, l]) => /^https:\/\//.test(l || '')) }); }
+  if (et.sinWa) { x.texto = ponerCodigo(x.texto, f.folio, await codigoFijo(f, { canal: 'redes', paso: 1, q })); const r = await (await import('./sin_whatsapp.js')).redesDe(f).catch(() => ({})); Object.assign(x, { sinWa: 1, cel: '', otroMano: f.otro_medio ? 1 : 0, redes: [['Instagram', r.instagram && !/^https?:/.test(r.instagram) ? `https://www.instagram.com/${String(r.instagram).replace(/^@/, '')}/` : r.instagram], ['Messenger', r.messenger]].filter(([, l]) => /^https:\/\//.test(l || '')) }); }
   if (et.e === 'interesados') Object.assign(x, { cel: conMas(cel), m: f.ultimo_de_ellos?.texto ? String(f.ultimo_de_ellos.texto).slice(0, 1500) : '' });
   if (et.e === 'clientes') {
     Object.assign(x, { dom: f.dominio_elegido || '', plan: FRECUENCIA[f.frecuencia] || '', mal: et.mal ? et.mal[0].toUpperCase() + et.mal.slice(1) : '', cel: conMas(cel) });
@@ -291,9 +298,53 @@ const waDe = async (n, texto) => {
   const cel = String(n.wa0?.destino || A.celular(n) || '').replace(/\D/g, '');
   return cel ? { ok: true, liga: A.waMe(cel, texto) } : { ok: false, motivo: 'Este negocio no tiene celular.' };
 };
+/**
+ * "No tiene WhatsApp" (23-dic-2026, Yesica: "mandé el WhatsApp pero no tiene, y no me dio opción de mandarlo por otro lado").
+ * Da el mensaje con su liga y por dónde se le puede escribir. No anota nada ni manda nada: lo anota mandadoPor.
+ */
+export async function otroMedio(n, { redes = null, q = pdb.q } = {}) {
+  const { e, sinWa } = etapaDe(n, await nv(n));
+  if (sinWa) return { ok: false, motivo: 'Ya quedó anotado que se le escribió por otro lado.' };
+  if (e !== 'listos' && !(e === 'enviados' && n.wa0?.manual === 'true')) return { ok: false, motivo: e === 'enviados' ? 'Su WhatsApp salió solo: si no le llega, el sistema te avisa.' : 'Primero hay que aprobar sus propuestas.' };
+  if (porSalir(n)) return { ok: false, motivo: `${porSalir(n)}. No hace falta mandarlo a mano.` };
+  const O = await import('./operadora.js'), S = await import('./sin_whatsapp.js');
+  const texto = ponerCodigo(O.textoWhatsApp(await O.conMes(n)).replace(/\*/g, ''), n.folio, await codigoFijo(n, { canal: 'redes', q }));
+  const r = await (redes || S.redesDe)(n).catch(() => ({}));
+  const web = (l, base) => { const u = !l ? '' : /^https?:/.test(l) ? l.replace(/^http:/, 'https:') : `${base}${String(l).replace(/^@/, '')}/`; return /^https:\/\//.test(u) ? u : ''; };
+  const por = [['instagram', 'Abrir su Instagram', web(r.instagram, 'https://www.instagram.com/')],
+    ['messenger', r.messenger ? 'Abrir su Messenger' : 'Abrir su Facebook', web(r.messenger || r.facebook, 'https://www.facebook.com/')],
+    ['correo', 'Escribirle por correo', n.correo && !n.baja ? `mailto:${encodeURIComponent(n.correo).replace('%40', '@')}?subject=${encodeURIComponent(`Propuestas de página web para ${n.nombre}`)}&body=${encodeURIComponent(texto)}` : '']].filter(([, , l]) => l);
+  return { ok: true, texto, por, correo: n.correo || '', tel: conMas((await import('./arranque.js')).celular(n)) };
+}
+/** Anota por dónde se lo mandó la operadora. El WhatsApp que se abrió y no servía queda como "sin WhatsApp", así nada le vuelve a escribir ahí. */
+export async function mandadoPor(n, medio, { correo = null, q = pdb.q } = {}) {
+  if (!Object.hasOwn(MEDIOS, String(medio))) return { ok: false, motivo: 'Dinos por dónde lo mandaste.' };
+  const o = await otroMedio(n, { q });
+  if (!o.ok) return o;
+  const codigo = await codigoFijo(n, { canal: 'redes', q }), por = correo || null, en = new Date().toISOString();
+  const wa = (await q(`UPDATE prospeccion.envios SET estado='sin_whatsapp', detalle = coalesce(detalle,'{}'::jsonb) || $2::jsonb WHERE negocio_id=$1 AND canal='whatsapp' AND paso=0 AND estado='manual' RETURNING id`, [n.id, JSON.stringify({ sin_whatsapp_por: por, sin_whatsapp_en: en })])).rows.length > 0;
+  await q(`INSERT INTO prospeccion.envios (negocio_id, canal, paso, destino, estado, detalle) VALUES ($1,$2,0,$3,'enviado',$4)
+    ON CONFLICT (negocio_id, canal, paso) DO UPDATE SET estado='enviado', detalle = coalesce(prospeccion.envios.detalle,'{}'::jsonb) || EXCLUDED.detalle`, [n.id, medio, medio === 'correo' ? n.correo || null : null, JSON.stringify({ manual: true, otro_medio: true, por, enviado: en, texto: o.texto, codigo })]);
+  if (enRecorrido(n)) await q(`UPDATE prospeccion.meses SET enviado_en=coalesce(enviado_en, now()), enviado_por=coalesce(enviado_por, $2) WHERE negocio_id=$1 AND calendario IS NOT NULL AND (revisado_en IS NOT NULL OR $3)`, [n.id, correo || 'a mano', Boolean(n.prueba)]);
+  await (await import('./sin_whatsapp.js')).migrarSinWhatsapp({ q });
+  await q(`UPDATE prospeccion.negocios SET wa_invalido=true, wa_invalido_en=coalesce(wa_invalido_en, now()), wa_invalido_motivo=coalesce(wa_invalido_motivo, $2), revision_estado='sin_whatsapp', estado='contactado', operadora=coalesce(operadora, $3), wa_texto=$4, actualizado=now() WHERE id=$1`, [n.id, wa || o.tel ? 'lo dijo la operadora' : 'sin celular', correo, o.texto]);
+  return { ok: true, mensaje: `Anotado: se le escribió a ${n.nombre} por ${MEDIOS[medio]}. Está en Enviados.` };
+}
+/** Regresa a Por enviar lo que se anotó por error con mandadoPor. */
+export async function deshacerOtroMedio(n, { q = pdb.q } = {}) {
+  if (n.respondio || n.ultimo_de_ellos) return { ok: false, motivo: 'No se puede deshacer: ya contestó.' };
+  const r = await q(`DELETE FROM prospeccion.envios WHERE negocio_id=$1 AND paso=0 AND detalle->>'otro_medio'='true' RETURNING id`, [n.id]);
+  if (!r.rows.length) return { ok: false, motivo: 'No se puede deshacer: no se anotó a mano desde aquí.' };
+  await q(`DELETE FROM prospeccion.envios WHERE negocio_id=$1 AND canal='whatsapp' AND paso=0 AND estado='sin_whatsapp' AND detalle->>'manual'='true'`, [n.id]);
+  if (enRecorrido(n)) await q(`UPDATE prospeccion.meses SET enviado_en=NULL, enviado_por=NULL WHERE negocio_id=$1`, [n.id]);
+  await q(`UPDATE prospeccion.negocios SET wa_invalido=false, wa_invalido_en=NULL, wa_invalido_motivo=NULL, revision_estado=NULL, oferta_hasta=NULL, estado='construido', actualizado=now() WHERE id=$1`, [n.id]);
+  return { ok: true, mensaje: `${n.nombre} regresó a Por enviar.` };
+}
 /** Seguimiento a mano: queda como el único seguimiento, así el automático no le escribe lo mismo. */
 export async function abrirSeguimiento(n, { correo = null } = {}) {
-  if (etapaDe(n, await nv(n)).e !== 'enviados') return { ok: false, motivo: 'Este negocio ya no está en Enviados.' };
+  const et = etapaDe(n, await nv(n));
+  if (et.e !== 'enviados') return { ok: false, motivo: 'Este negocio ya no está en Enviados.' };
+  if (et.sinWa) return { ok: false, motivo: 'Este negocio no tiene WhatsApp. Copia el seguimiento y mándaselo por donde le escribiste.' };
   const { texto, codigo } = await conLigaUnica(n, { texto: textoSeguimiento(n) }, { canal: 'whatsapp', paso: 1 });
   const r = await waDe(n, texto);
   if (!r.ok) return r;
@@ -382,7 +433,13 @@ export function registrarNegocios(app, operador, deps = {}) {
     'no-pedir': (n) => cancelar(n),
     'ya-lo-mande': async (n, c, cuenta) => { const r = await abrirEnvio(n, { correo: cuenta.email || null }); return r.ok ? { ok: true, mensaje: `${n.nombre} pasó a Enviados.` } : r; },
     contesto: async (n) => { await (await import('./arranque.js')).marcarRespondio(n); return { ok: true, mensaje: `${n.nombre} pasó a Interesados.` }; },
-    deshacer: async (n) => { const r = await (await import('./arranque.js')).deshacer(n); return r.ok ? { ok: true, mensaje: `${n.nombre} regresó a Por enviar.` } : { ok: false, motivo: r.motivo === 'ya contestó' ? 'No se puede deshacer: ya contestó.' : 'No se puede deshacer: no salió a mano desde aquí.' }; },
+    // Su número no tiene WhatsApp: el mensaje para copiar y por dónde mandarlo, y luego por dónde se lo mandó.
+    'otro-medio': (n) => otroMedio(n),
+    ...Object.fromEntries(Object.keys(MEDIOS).map((m) => [`por-${m}`, (n, c, cuenta) => mandadoPor(n, m, { correo: cuenta.email || null })])),
+    // Sus publicaciones y los planes, cuando no tiene WhatsApp: se copian y se mandan por donde se le escribió.
+    'mande-publicaciones': async (n, c, cuenta) => (await import('../mes/venta.js')).abrirPublicaciones(n, { correo: cuenta.email || null, copiado: true }),
+    'mande-planes': async (n, c, cuenta) => (await import('../mes/venta.js')).abrirPlanes(n, { correo: cuenta.email || null, copiado: true }),
+    deshacer: async (n) => { if (n.otro_medio) return deshacerOtroMedio(n); const r = await (await import('./arranque.js')).deshacer(n); return r.ok ? { ok: true, mensaje: `${n.nombre} regresó a Por enviar.` } : { ok: false, motivo: r.motivo === 'ya contestó' ? 'No se puede deshacer: ya contestó.' : 'No se puede deshacer: no salió a mano desde aquí.' }; },
     'ya-comente': async (n) => { const r = await (await import('./calentamiento.js')).yaComente(n); return r.ok ? { ok: true, mensaje: r.texto } : { ok: false, motivo: r.motivo }; },
   };
   // Acciones que abren WhatsApp con el texto escrito (formulario en otra pestaña).
