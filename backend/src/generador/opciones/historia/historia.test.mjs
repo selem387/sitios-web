@@ -90,3 +90,11 @@ test('el cliente puede elegir la I', () => {
   assert.equal(interpretarEleccion('la novena').elegido, 'I');
   assert.equal(interpretarEleccion('la 9').elegido, 'I');
 });
+
+test('sin texto, fundador ni retrato no va la sección "Nuestra historia" vacía (23-dic-2026, Coyote Maya)', () => {
+  const [h] = paginasGenerales({ brief, mat: matDe(6), textos: { ...textos, sobre: '' }, pares, urlFuentes: () => '', solo: 'I' });
+  assert.doesNotMatch(h.html, /class="sv-sobre"/);
+  assert.doesNotMatch(h.html, /href="#sobre"/);
+  const [con] = paginasGenerales({ brief, mat: matDe(6), textos, pares, urlFuentes: () => '', solo: 'I' });
+  assert.match(con.html, /class="sv-sobre"/);
+});
