@@ -15,7 +15,7 @@ import { conLigaUnica, codigoFijo, ponerCodigo } from './ligas.js';
 import { SQL_MES, paraFicha } from '../mes/venta.js';
 import { migrarRecorrido, pedir, cancelar, anotar, enRecorrido } from './recorrido.js';
 import { registrarPrueba } from '../mes/prueba.js';
-import { COLUMNAS, AJENO, ajeno, cartel } from './asignacion.js';
+import { COLUMNAS, AJENO, NO_LIBERA, ajeno, cartel, liberar, puedeLiberar } from './asignacion.js';
 
 const R = () => import('./rutas.js');
 const DIA = 86400e3;
@@ -153,7 +153,7 @@ const FRECUENCIA = { diario: 'Una publicación diaria', tres: '3 publicaciones p
 
 const aviso9 = async () => (await import('./automaticos.js')).encendido('aviso9').catch(() => false);
 /** Lo que la página necesita de un negocio (nada más: sin correos, tokens ni datos de cobro). */
-export async function paraPagina(f, { ahora = new Date(), operadora = null, q = pdb.q } = {}) {
+export async function paraPagina(f, { ahora = new Date(), operadora = null, libera = false, q = pdb.q } = {}) {
   const { visibles, paraNegocio } = await R();
   const A = await import('./arranque.js');
   const O = await import('./operadora.js');
@@ -168,6 +168,7 @@ export async function paraPagina(f, { ahora = new Date(), operadora = null, q = 
   const mp = et.e === 'bajas' ? null : paraFicha(f, { ahora });
   if (mp) { x.mes = mp; if (mp.puede && !x.cel) x.cel = conMas(cel); }
   if (f.prueba) x.prueba = 1;
+  if (libera && f.asignado_a) x.lib = 1; // "Liberar negocio": solo le llega a la cuenta general
   if (et.e === 'listos') {
     Object.assign(x, { cel: conMas(cel), texto: O.textoWhatsApp(f), props: paraNegocio(f).map((o) => [o.i, o.nombre || '']) });
     const c = f.calentamiento;
@@ -199,7 +200,7 @@ export async function leerNegocios({ q = pdb.q, ahora = new Date(), cuenta = nul
     return nombres.get(correo);
   };
   const out = [];
-  for (const f of filas) out.push(await paraPagina(f, { ahora, operadora, q }));
+  for (const f of filas) out.push(await paraPagina(f, { ahora, operadora, q, libera: puedeLiberar(cuenta) }));
   // Los que nacen en el chat. Si esa base no contesta, la lista sale sin ellos.
   out.push(...await (chat || (async () => (await import('./negocios_chat.js')).leerChat({ cuenta, ahora })))().catch((e) => { console.error('[negocios] chat', e.message); return []; }));
   return out.sort((a, b) => (b.tarde ? 1 : 0) - (a.tarde ? 1 : 0) || (b.d ?? -1) - (a.d ?? -1) || a.n.localeCompare(b.n, 'es'));
@@ -351,6 +352,7 @@ export function registrarNegocios(app, operador, deps = {}) {
     aprobar: (n, c, cuenta) => aprobarPropuestas(n, { por: cuenta.email || cuenta.telefono || null }),
     'quitar-aprobacion': (n) => quitarAprobacion(n),
     generar: (n) => generarMas(n),
+    liberar: (n, c, cuenta) => liberar(n, cuenta),
     // "Generar propuestas" (recorrido.js): encarga su mes y deja el mensaje para el Telegram de mañana a las 9. No manda nada.
     pedir: async (n, c, cuenta) => { const { e } = etapaDe(n, await nv(n)); if (e !== 'listos') return { ok: false, motivo: 'Primero hay que aprobar sus propuestas.' }; if (!n.prueba && !(await aviso9())) return { ok: false, motivo: 'El aviso de las 9 todavía está apagado. Por ahora se manda a mano.' }; return pedir(n, { por: cuenta.email || cuenta.id || null }); },
     'no-pedir': (n) => cancelar(n),
@@ -375,6 +377,7 @@ export function registrarNegocios(app, operador, deps = {}) {
     if (!(await mismo(c))) return c.text('Solicitud no válida.', 403);
     const a = c.req.param('accion'), abre = Object.hasOwn(ABRE, a);
     if (!abre && a !== 'editar' && !Object.hasOwn(ACCION, a)) return c.text('No encontrado', 404);
+    if (a === 'liberar' && !puedeLiberar(cuenta)) return c.json({ ok: false, motivo: NO_LIBERA }, 403, sinCache);
     const folio = c.req.param('folio');
     if (a === 'editar') {
       const r = await (deps.desdeChat || (await import('./negocios_chat.js')).desdeChat)(folio.replace(/^chat-/, ''), { cuenta }).catch((e) => { console.error('[negocios] chat', folio, e.message); return { ok: false, motivo: 'No se pudo abrir. Intenta otra vez.' }; });
