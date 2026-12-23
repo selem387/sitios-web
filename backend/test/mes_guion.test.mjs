@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { revisar, escribir, sinVago, ordenar, ANGULOS, textoMaterial } from '../src/mes/guion.js';
+import { revisar, escribir, sinVago, fotoClara, ordenar, ANGULOS, textoMaterial } from '../src/mes/guion.js';
 import { FORMATOS, repartir, pegarSignos, armarPieza, coloresVideo, contraste, porClave } from '../src/mes/plantillas.js';
 
 const m = { nombre: 'Burger Sol', giro: 'hamburguesas', ciudad: 'Mérida', bio: '', diferenciador: 'El pan hecho en casa', historia: '', calificacion: 4.6, total_resenas: 1230,
@@ -171,6 +171,7 @@ test('negocio vegano: nada de carne si no dice que es vegetal', () => {
 
 test('lo que no se sabe qué es no se dice, ni se le pasa a quien escribe', () => {
   assert.equal(sinVago('Bowl con quinoa, algo rojo y espeso, frijoles negros y algo verde.'), 'Bowl con quinoa, frijoles negros');
+  assert.deepEqual(fotoClara({ id: '1', nombre: 'bowl con algo rojo', que: 'Quinoa con frijoles.' }), { id: '1', nombre: '', que: 'Quinoa con frijoles.' });
   assert.match(r({ texto: `${p().texto} Lleva algo blanco picado.` }), /si no se sabe qué es/); assert.ok(!/no se sabe qué es/.test(r({ texto: `${p().texto} Con algo rico en la mano.` })));
 });
 test('escribe el modelo que mejor redacta; si no contesta, sigue el de siempre', async () => {
