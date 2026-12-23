@@ -265,7 +265,7 @@ export async function procesarPagoProspecto(ev, { avisar, enviar = enviarTexto }
   const encendida = await encendido('bienvenida').catch(() => false);
   const gracias = mesGratis
     ? `¡Listo, quedó activado tu mes gratis! ✅ Hoy no se te cobró nada; tu primer cobro${mensual ? ` (${peso(mensual)})` : ''} es el ${textoFecha(hasta)}. En un momento te escribimos para dejar tu página publicada con tu dominio y arrancar tus publicaciones.`
-    : `¡Recibimos tu pago! ✅ Muchas gracias.${pl.unico ? ` Tienes publicaciones todos los días hasta el ${textoFecha(pl.hasta)} de ${new Date(pl.hasta).getUTCFullYear()}, con tu mes de regalo incluido.` : ''} En un momento te escribimos para dejar tu página publicada con tu dominio y arrancar tus publicaciones.`;
+    : `¡Recibimos tu pago! ✅ Muchas gracias.${pl.unico ? ` Tienes publicaciones todos los días hasta el ${textoFecha(new Date(new Date(pl.hasta) - 864e5))} de ${new Date(new Date(pl.hasta) - 864e5).getUTCFullYear()}, con tu mes de regalo incluido.` : ''} En un momento te escribimos para dejar tu página publicada con tu dominio y arrancar tus publicaciones.`;
   if (!encendida) await enviar(n, gracias).catch((err) => console.error('[vendedora] gracias', err.message));
   const titulo = mesGratis
     ? `🎉 *${n.nombre}* ACTIVÓ SU MES GRATIS (dejó su tarjeta; hoy $0, primer cobro${mensual ? ` de ${peso(mensual)}` : ''} el ${textoFecha(hasta)}) · dominio ${n.dominio_elegido || '(por elegir)'} · publicaciones ${nombreFrecuencia(n.frecuencia) || '?'}.`

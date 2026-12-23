@@ -15,8 +15,15 @@ const cabeza = (t) => `<!doctype html><html lang="es"><head><meta charset="utf-8
 /** JSON dentro de una etiqueta <script>: ningún nombre de negocio puede cerrarla. */
 export const jsonSeguro = (x) => JSON.stringify(x).replace(/</g, '\\u003c').replace(/\u2028/g, '\\u2028').replace(/\u2029/g, '\\u2029');
 
-export function paginaNegocios({ items = [], cuenta = {} } = {}) {
-  const cfg = { items, giros: GIROS, negocio: `https://${DOMINIOS()[0]}`, intiviso: numeroIntiviso() };
+/** Desde qué WhatsApp sale lo que se manda con los botones: abren el WhatsApp que tenga abierto quien los toca. */
+export function saleDesde(numero, intiviso = numeroIntiviso()) {
+  const d = (x) => String(x || '').replace(/\D/g, '').slice(-10);
+  if (d(numero).length !== 10) return 'El WhatsApp que tengas abierto';
+  return d(numero) === d(intiviso) ? `WhatsApp de Intiviso (${intiviso})` : `Tu WhatsApp (+52 ${d(numero).replace(/^(\d\d)(\d{4})(\d{4})$/, '$1 $2 $3')})`;
+}
+
+export function paginaNegocios({ items = [], cuenta = {}, whatsapp = null } = {}) {
+  const cfg = { items, giros: GIROS, negocio: `https://${DOMINIOS()[0]}`, sale: saleDesde(whatsapp) };
   return `${cabeza('Negocios')}
 <header class="barra"><div class="w"><a class="marca" href="/negocios" aria-label="websites.timewins.ai">${LOGO}<b>websites.timewins.ai</b></a><div class="info"><b>Creador de sitios web</b><p>${esc(cuenta.email || cuenta.nombre || cuenta.telefono || '')}</p></div><a class="b2" href="/chat?nuevo=1">Nuevo negocio</a>${botonSalir({ clase: 'salir', claseBoton: 'b2' })}</div></header>
 <main id="negocios">
