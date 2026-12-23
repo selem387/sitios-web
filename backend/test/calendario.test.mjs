@@ -92,3 +92,19 @@ test('ciclo completo con Postgres', { skip: !PG && 'sin PRUEBAS_PG_URL' }, async
   assert.ok(c.abierto && c.planes_vistos && c.plan_elegido);
   assert.deepEqual(c.dias_vistos, [1]); assert.equal(c.plan, 'anio');
 });
+
+test('adelanto (faltan videos): el equipo ve foto, texto y lo que dirá; el negocio todavía no', { skip: !PG }, async () => {
+  const guion = { formato: 'Cine', cierre: 'Ven. Ven hoy.', escenas: [{ pantalla: '*Hola* tú', voz: 'Hola a ti.' }] };
+  const { token } = await cal.guardar(datos({ referencia: 'prospecto:zz11zz:2027-02', publicaciones: [pub(1, { video: 'https://x.mx/1.mp4' }), pub(2, { adelanto: guion })] }));
+  const de = await app.request(`/calendario/${token}`), h = await de.text();
+  assert.match(h, /casi listas/); assert.doesNotMatch(h, /Texto 2|Hola a ti/);
+  const eq = await (await app.request(`/calendario/${token}?eq=1`)).text();
+  assert.match(eq, /1 de 2 videos hechos/); assert.match(eq, /Hola a ti\./); assert.match(eq, /"pantalla":"Hola tú"/);
+  for (const r of ['pagar/mes', 'listo', 'redes']) assert.equal((await app.request(`/calendario/${token}/${r}`)).status, 409, r);
+  const manda = (r, b) => app.request(`/calendario/${token}/${r}`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(b) });
+  assert.equal((await manda('decidir', { dia: 1, que: 'aprobar' })).status, 409);
+  assert.deepEqual(await (await manda('evento', { tipo: 'plan', plan: 'mes' })).json(), { ok: true });
+  const c = await cal.leer(token); assert.equal(c.plan, null); assert.equal(c.abierto, null);
+  await cal.guardar(datos({ referencia: 'prospecto:zz11zz:2027-02', publicaciones: [pub(1, { video: 'https://x.mx/1.mp4' }), pub(2, { video: 'https://x.mx/2.mp4' })] }));
+  assert.match(await (await app.request(`/calendario/${token}`)).text(), /Tu febrero ya está listo/, 'la misma liga, ya completa');
+});
