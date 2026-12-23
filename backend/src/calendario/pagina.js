@@ -2,6 +2,7 @@
 // Cuándo salen los planes solos (una sola vez): al cerrar la tercera publicación, al tocar Atrás o, en computadora, cuando
 // el mouse sale por arriba. Además siempre están al final de la página y en el botón fijo de abajo.
 import { avisoConectar, sumarDias } from '../mes/fechas.js';
+import { horaDicha } from '../mes/horarios.js';
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (x) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[x]));
 const json = (o) => JSON.stringify(o).replace(/</g, '\\u003c').replace(/\u2028/g, '\\u2028').replace(/\u2029/g, '\\u2029');
 const peso = (n) => `$${Number(n).toLocaleString('es-MX')}`;
@@ -60,17 +61,19 @@ export function paginaCalendario(cal, planes, { equipo = false, operador = false
   const fechaN = (d) => { const f = sumarDias(uno, d - 1); return { d: Number(f.slice(8)), mes: MESES[Number(f.slice(5, 7)) - 1] }; };
   const letrero = (d) => { if (sinFecha) return d; const f = fechaN(d); return cal.flotante && (d === 1 || f.d === 1) ? `${f.d} <small>${f.mes.slice(0, 3)}</small>` : f.d; };
   const larga = (d) => { if (sinFecha) return `día ${d}`; const f = fechaN(d); return `${semana(d)} ${f.d} de ${f.mes}`; };
-  const pubs = cal.publicaciones;
-  const porDia = new Map(pubs.map((p, i) => [p.dia, i]));
+  // Con agenda, cada una va en su fecha y no en el orden de su número (que es el que se manda al decidir).
+  const agenda = cal.flotante && !sinFecha ? cal.agenda || {} : {}, lugar = (p) => (agenda[p.dia]?.f ? Math.round((Date.parse(agenda[p.dia].f) - Date.parse(uno)) / 86400e3) + 1 : p.dia);
+  const pubs = [...cal.publicaciones].sort((x, y) => lugar(x) - lugar(y));
+  const porDia = new Map(pubs.map((p, i) => [lugar(p), i]));
   const videos = pubs.filter((p) => p.video).length;
   const semana = (d) => DIAS[(hueco + d - 1) % 7];
   const celdas = Array.from({ length: total }, (_, k) => {
     const d = k + 1, i = porDia.get(d), ini = d === 1 && hueco ? ` style="grid-column-start:${hueco + 1}"` : '';
     if (i === undefined) return `<div class="dia vacio"${ini}><span class="num">${letrero(d)}</span><span class="foto"></span></div>`;
     const p = pubs[i];
-    return `<button type="button" class="dia" data-i="${i}"${ini} aria-label="${cal.flotante ? larga(d) : `${semana(d)} ${d}`}, ver ${p.video ? 'video' : 'imagen'}"><span class="num">${letrero(d)}</span><span class="foto"><img src="${esc(p.imagen)}" alt="" loading="${d < 22 ? 'eager' : 'lazy'}" decoding="async">${p.video ? '<svg class="tri" viewBox="0 0 10 12" aria-hidden="true"><path d="M0 0l10 6-10 6z"/></svg>' : ''}${p.decision || p.publicada ? MARCA(p) : revisa && !revisa.faltan.includes(d) ? '<i class="marca aprobada">Aprobada</i>' : ''}</span></button>`;
+    return `<button type="button" class="dia" data-i="${i}"${ini} aria-label="${cal.flotante ? larga(d) : `${semana(d)} ${d}`}, ver ${p.video ? 'video' : 'imagen'}"><span class="num">${letrero(d)}</span><span class="foto"><img src="${esc(p.imagen)}" alt="" loading="${d < 22 ? 'eager' : 'lazy'}" decoding="async">${p.video ? '<svg class="tri" viewBox="0 0 10 12" aria-hidden="true"><path d="M0 0l10 6-10 6z"/></svg>' : ''}${p.decision || p.publicada ? MARCA(p) : revisa && !revisa.faltan.includes(p.dia) ? '<i class="marca aprobada">Aprobada</i>' : ''}</span></button>`;
   }).join('');
-  const datos = { token: cal.token, ejemplo: cal.token === 'ejemplo', equipo, operador, cliente: cliente && !equipo, vende: !cliente && !revisa && !rec, revisa: Boolean(revisa), pubs: pubs.map((p) => ({ ...p, fecha: larga(p.dia), ...(haciendo.includes(p.dia) ? { haciendo: true } : {}), ...(revisa ? { bien: !revisa.faltan.includes(p.dia), fijate: revisa.notas?.[p.dia] || null } : {}) })) };
+  const datos = { token: cal.token, ejemplo: cal.token === 'ejemplo', equipo, operador, cliente: cliente && !equipo, vende: !cliente && !revisa && !rec, revisa: Boolean(revisa), pubs: pubs.map((p) => ({ ...p, fecha: larga(lugar(p)), ...(agenda[p.dia]?.h ? { hora: horaDicha(agenda[p.dia].h), ...(equipo ? { porque: agenda[p.dia].por } : {}) } : {}), ...(haciendo.includes(p.dia) ? { haciendo: true } : {}), ...(revisa ? { bien: !revisa.faltan.includes(p.dia), fijate: revisa.notas?.[p.dia] || null } : {}) })) };
   const aviso = cliente ? null : avisoConectar(cal);
   const cuenta = videos === pubs.length ? 'todas con video' : videos ? `${videos} con video` : '';
   return `<!doctype html><html lang="es-MX"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
@@ -151,7 +154,7 @@ const anota=(ev)=>{avisa(ev).catch(()=>{})};
 anota({tipo:'abierto'});
 const lista=(r)=>{const n=r.map(x=>NOMBRE[x]||x);return n.length>1?n.slice(0,-1).join(', ')+(/^i/i.test(n.at(-1))?' e ':' y ')+n.at(-1):n[0]};
 function pinta(i){k=i;const p=D.pubs[i],z=$('#pieza');
-  $('#fecha').textContent='Publicación del '+p.fecha;$('.en').textContent='Se publica en '+lista(p.redes);$('#copy').textContent=p.texto;z.textContent='';
+  $('#fecha').textContent='Publicación del '+p.fecha;$('.en').textContent='Se publica en '+lista(p.redes)+(p.hora?', '+p.hora:'')+(p.porque?' ('+p.porque+')':'');$('#copy').textContent=p.texto;z.textContent='';
   const e=document.createElement(p.video?'video':'img');
   if(p.video){Object.assign(e,{poster:p.imagen,muted:true,loop:true,playsInline:true,controls:true,preload:'auto'});e.setAttribute('playsinline','');e.src=p.video}else{e.src=p.imagen;e.alt='Publicación del '+p.fecha}
   z.append(e);if(p.video)e.play().catch(()=>{});

@@ -4,6 +4,7 @@
 // sigue sin pasar no se publica: es preferible una publicación menos que una inventada.
 import { hablaDeCarne } from '../generador/kit/promesas.js';
 import { pedirJSON } from '../entrevista/claude.js';
+import { lineaDe, revisarLocal, taparFecha } from './fechas_locales.js';
 
 /** La lista que se pidió, aunque el modelo la mande como texto JSON o dentro de un objeto (pasó en producción el 22-dic-2026). */
 export function listaDe(data, campo) {
@@ -27,6 +28,8 @@ export const ANGULOS = {
   horario: 'cuándo abre', para_quien: 'para quién es (familia, amigos, pareja)', ocasion: 'para qué ocasión sirve', diferenciador: 'lo que lo hace distinto', historia: 'su historia o quién está detrás',
   pregunta_frecuente: 'responde una duda de sus clientes', guia: 'guía para quien va por primera vez', lista: 'tres razones o tres cosas', etiqueta: 'etiqueta a alguien', detalle: 'un detalle de una foto que casi nadie nota',
   promocion: 'una promoción que el negocio publicó y sigue vigente', evento: 'un evento que el negocio publicó y sigue vigente', servicio: 'para llevar, a domicilio, reservar (solo si está en los datos)', reto: 'reto o juego para la gente',
+  // Solo cuando el material trae su fecha (fechas_locales.js).
+  fecha_local: 'la "Fecha local" de los datos y cómo se antoja vivirla con lo que ofrece este negocio. Es la única que SÍ puede nombrar esa fiesta y sus días, escritos igual que en los datos. No digas "hoy", "mañana" ni "este viernes", ni que el negocio participa en el evento; la cita sale de la línea "Fecha local"',
 };
 const norm = (s) => String(s || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/[^a-z0-9ñ]+/g, ' ').trim();
 
@@ -35,6 +38,7 @@ export function textoMaterial(m) {
   const d = m.direccion || {};
   return [`Nombre: ${m.nombre}`, `Giro: ${m.giro}`, m.vegano && 'Es un negocio vegano o vegetariano: nunca digas carne, pollo, pescado ni jamón sin aclarar que es vegetal.', m.bio && `Cómo se describe: ${m.bio}`, m.diferenciador && `Lo que más elogian: ${m.diferenciador}`, m.historia && `Historia: ${m.historia}`,
     m.productos.length && `Productos: ${m.productos.map((p) => `${p.nombre}${p.detalle ? ` (${p.detalle})` : ''}`).join('; ')}`,
+    m.fecha_local && lineaDe(m.fecha_local),
     m.calificacion && `Google: ${m.calificacion} estrellas con ${m.total_resenas.toLocaleString('es-MX')} reseñas (${m.total_resenas})`,
     ...m.resenas.map((r) => `Reseña de ${r.nombre || 'un cliente'}: "${r.texto}"`), ...m.preguntas.map((p) => `Pregunta: ${p.pregunta} Respuesta: ${p.respuesta}`),
     m.horarios && `Horario: ${m.horarios}`, (d.calle || d.colonia) && `Dirección: ${[d.calle, d.colonia, d.ciudad].filter(Boolean).join(', ')}`,
@@ -72,6 +76,7 @@ export const textosDe = (p) => [p.texto, ...p.escenas.flatMap((e) => [e.pantalla
 
 /** Motivos por los que una publicación no sirve; vacío = pasa. `previas`: las que ya pasaron. */
 export function revisar(p, m, { previas = [], ahora = new Date() } = {}) {
+  if (m.fecha_local && !p?.tapada) return [...revisarLocal(m.fecha_local, p, p?.escenas && p.cta ? textosDe(p).join('\n') : ''), ...revisar({ ...(p?.escenas && p.cta ? taparFecha(m.fecha_local, p) : p), tapada: true }, m, { previas, ahora })];
   const mal = [], fotos = new Set(m.fotos.map((f) => f.id)), mat = textoMaterial(m), nm = norm(mat);
   if (!p || !Array.isArray(p.escenas) || !p.cta) return ['incompleta'];
   if (!ANGULOS[p.angulo]) mal.push(`ángulo desconocido: ${p.angulo}`);
@@ -275,7 +280,7 @@ export async function escribir(m, { cuantas = 30, previas = [], pedir = pedirJSO
   const buenas = [], uso = new Map(), rechazos = [];
   const contar = (p) => p.escenas.forEach((e) => uso.set(String(e.foto), (uso.get(String(e.foto)) || 0) + 1));
   previas.forEach(contar);
-  const mat = textoMaterial(m), claves = Object.keys(ANGULOS).filter((a) => (m.horarios || a !== 'horario') && (m.resenas.length || a !== 'resena') && (m.publicaciones.length || !['promocion', 'evento'].includes(a)));
+  const mat = textoMaterial(m), claves = Object.keys(ANGULOS).filter((a) => (a === 'fecha_local') === Boolean(m.fecha_local) && (m.horarios || a !== 'horario') && (m.resenas.length || a !== 'resena') && (m.publicaciones.length || !['promocion', 'evento'].includes(a)));
   const carriles = cuantas >= 12 ? [claves.filter((_, i) => i % 2 === 0), claves.filter((_, i) => i % 2)] : [claves];
   const vueltas = Math.ceil(cuantas / 3 / carriles.length) + 6;
   const carril = async (angulos) => {

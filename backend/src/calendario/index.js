@@ -57,6 +57,7 @@ export function migrar({ q = db.q } = {}) {
     ALTER TABLE calendarios ADD COLUMN IF NOT EXISTS decisiones jsonb NOT NULL DEFAULT '{}';
     ALTER TABLE calendarios ADD COLUMN IF NOT EXISTS flotante boolean NOT NULL DEFAULT false; -- las fechas salen de inicio (mes/fechas.js)
     ALTER TABLE calendarios ADD COLUMN IF NOT EXISTS inicio text;
+    ALTER TABLE calendarios ADD COLUMN IF NOT EXISTS agenda jsonb; -- { "<dia>": { f: fecha, h: hora, por } } (mes/horarios.js); sin ella, en orden y a las 11
     ALTER TABLE calendarios ADD COLUMN IF NOT EXISTS revision jsonb NOT NULL DEFAULT '{}'; -- lo que ya revisó la operadora (mes/revision.js)
     -- { "<dia>": { estado: aprobada|no|cambio, texto, nota, en, publicada_en } }`).catch((e) => { listo = null; throw e; });
   return listo;
@@ -91,7 +92,7 @@ export function validar(d) {
     if (p.video && !esHttps(p.video)) mal(`día ${dia}: video no válido`);
     const texto = String(p.texto || '').trim() || mal(`día ${dia}: falta el texto`);
     const redes = (Array.isArray(p.redes) ? p.redes : []).filter((r) => REDES.has(r));
-    return { dia, imagen: p.imagen, video: p.video || null, texto: texto.slice(0, 5000), redes: redes.length ? redes : ['facebook', 'instagram'], ...(p.adelanto && !p.video ? { adelanto: limpiaAdelanto(p.adelanto) } : {}) };
+    return { dia, imagen: p.imagen, video: p.video || null, texto: texto.slice(0, 5000), redes: redes.length ? redes : ['facebook', 'instagram'], ...(p.adelanto && !p.video ? { adelanto: limpiaAdelanto(p.adelanto) } : {}), ...(esFecha(p.vence) ? { vence: p.vence } : {}) };
   }).sort((x, y) => x.dia - y.dia);
   const ligas_pago = {};
   for (const p of PLANES) if (d.ligas_pago?.[p.clave]) ligas_pago[p.clave] = esHttps(d.ligas_pago[p.clave]) ? d.ligas_pago[p.clave] : mal(`liga de pago no válida: ${p.clave}`);
@@ -110,6 +111,9 @@ export async function guardar(datos, { q = db.q } = {}) {
   [crypto.randomBytes(16).toString('base64url'), d.referencia, d.negocio, d.mes, d.color, d.logo, JSON.stringify(d.publicaciones), JSON.stringify(d.ligas_pago), d.flotante, d.inicio]);
   return { token: r.rows[0].token, url: urlCalendario(r.rows[0].token) };
 }
+
+/** El día y la hora de cada publicación (mes/horarios.js). null: en orden y a las 11. */
+export const ponerAgenda = (token, agenda, { q = db.q } = {}) => q('UPDATE calendarios SET agenda=$2, actualizado=now() WHERE token=$1', [token, agenda && JSON.stringify(agenda)]);
 
 const tokenOk = (t) => /^[A-Za-z0-9_-]{22}$/.test(t);
 /** El de esa referencia, o null. */

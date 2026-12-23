@@ -1,4 +1,5 @@
-// Publicar en sus redes lo que el cliente aprobó (22-dic-2026): una publicación por día, a las 11 de la mañana de Mérida.
+// Publicar en sus redes lo que el cliente aprobó (22-dic-2026): una publicación por día, a la hora que le toca según su giro
+// (horarios.js, hora de Mérida); los calendarios de antes, a las 11.
 // Sale la de hoy si está aprobada; si no, la más vieja aprobada que se quedó atrás (pagó o aprobó a media mes). Nunca una de
 // un día que no ha llegado ni una sin aprobar. La primera de cada cliente sale en cuanto se conecta (publicarPrimera). Interruptor 'publicar_mes' (automaticos.js), APAGADO hasta que Sebastián diga.
 import * as pdb from '../prospectos/db.js';
@@ -7,9 +8,11 @@ import { config } from '../config.js';
 import { encendido } from '../prospectos/automaticos.js';
 import { migrar as migrarCalendario, conCambios } from '../calendario/index.js';
 import { migrarVenta } from './venta.js';
-import { fechaDe, fechaLocal, HORA_PUBLICA, sumarDias } from './fechas.js';
+import { cualDia, fechaDe, fechaLocal, horaDe, sumarDias } from './fechas.js';
 
-export { fechaLocal, HORA_PUBLICA };
+export { fechaLocal };
+/** Si el servidor estuvo apagado a su hora, todavía sale en las 8 horas que siguen, y nunca después de las 10 de la noche. */
+export const ESPERA_MIN = 8 * 60, FIN_MIN = 22 * 60;
 const MERIDA_MS = 6 * 3600e3;
 const local = (d) => new Date(new Date(d).getTime() - MERIDA_MS);
 
@@ -22,20 +25,27 @@ async function servicio(ruta, cuerpo) {
   return j;
 }
 
-/** La que toca hoy entre todos sus calendarios. cals: [{ token, mes, flotante, inicio, publicaciones, decisiones }] → { cal, p } | null */
+/** La que toca hoy entre todos sus calendarios. cals: [{ token, mes, flotante, inicio, agenda, publicaciones, decisiones }] → { cal, p } | null */
 export function laDeHoy(cals, ahora = new Date(), { cualquiera = false } = {}) {
   const hoy = fechaLocal(ahora);
   const todas = cals.flatMap((cal) => conCambios(cal).map((p) => ({ cal, p, fecha: fechaDe(cal, p.dia) }))).filter((x) => x.fecha).sort((a, b) => a.fecha.localeCompare(b.fecha));
   if (!cualquiera && todas.some((x) => x.p.publicada && fechaLocal(x.p.publicada) === hoy)) return null; // una por día
-  const puede = todas.filter((x) => x.p.decision === 'aprobada' && !x.p.publicada && (cualquiera || x.fecha <= hoy));
+  const puede = todas.filter((x) => x.p.decision === 'aprobada' && !x.p.publicada && (cualquiera || (x.fecha <= hoy && !(x.p.vence < hoy)))); // la de una fiesta que ya pasó no sale
   return puede.find((x) => x.fecha === hoy) || puede[0] || null;
 }
 
+/** ¿Ya es la hora de hoy para este negocio? Es la de la publicación que tiene hoy en su calendario, aunque salga otra que se quedó atrás. */
+export function esSuHora(cals, ahora = new Date()) {
+  const hoy = fechaLocal(ahora), l = local(ahora), va = l.getUTCHours() * 60 + l.getUTCMinutes();
+  const h = cals.flatMap((cal) => cal.publicaciones.filter((p) => fechaDe(cal, p.dia) === hoy).map((p) => horaDe(cal, p.dia))).at(-1) || '11:00', [a, b] = h.split(':').map(Number);
+  return va >= a * 60 + b && va < Math.min(FIN_MIN, a * 60 + b + ESPERA_MIN);
+}
+
 /** Publica la que toca de un negocio. → { folio, dia, mes } | { nada } | { error } */
-export async function publicarUna(n, { ahora = new Date(), pedir = servicio, prueba = false, avisar = null } = {}) {
+export async function publicarUna(n, { ahora = new Date(), pedir = servicio, prueba = false, avisar = null, aSuHora = false } = {}) {
   await migrarCalendario();
-  const cals = (await edb.q(`SELECT token, mes, flotante, inicio, publicaciones, decisiones FROM calendarios WHERE referencia LIKE $1`, [`prospecto:${n.folio}:%`])).rows;
-  const x = laDeHoy(cals, ahora, { cualquiera: prueba });
+  const cals = (await edb.q(`SELECT token, mes, flotante, inicio, agenda, publicaciones, decisiones FROM calendarios WHERE referencia LIKE $1 ORDER BY mes`, [`prospecto:${n.folio}:%`])).rows;
+  const x = (!aSuHora || esSuHora(cals, ahora)) && laDeHoy(cals, ahora, { cualquiera: prueba });
   if (!x) return { nada: true };
   const poner = (cambios) => edb.q(`UPDATE calendarios SET decisiones = jsonb_set(decisiones, ARRAY[$2], (decisiones->$2) || $3::jsonb) WHERE token=$1`, [x.cal.token, String(x.p.dia), JSON.stringify(cambios)]);
   // Se aparta antes de publicar: dos pasadas a la vez no publican dos veces.
@@ -55,7 +65,7 @@ export async function publicarUna(n, { ahora = new Date(), pedir = servicio, pru
     await poner({ error: String(e.message).slice(0, 300) });
     console.error('[mes] publicar', n.folio, e.message);
     avisar ||= (await import('../prospectos/telegram_revision.js')).avisarOperadora;
-    await avisar(n, [`⚠️ No pude publicar la del día ${x.p.dia} de *${n.nombre}*: ${e.message.slice(0, 200)}`]).catch(() => {});
+    await avisar(n, [`⚠️ No pude publicar la ${cualDia(x.cal, x.p.dia)} de *${n.nombre}*: ${e.message.slice(0, 200)}`]).catch(() => {});
     return { folio: n.folio, error: e.message };
   }
 }
@@ -63,7 +73,7 @@ export async function publicarUna(n, { ahora = new Date(), pedir = servicio, pru
 const SQL_PUEDE = `pago_estado='pagado' AND NOT prueba AND NOT baja AND pausada IS NULL AND publicador_cliente_id IS NOT NULL AND redes_conectadas_en IS NOT NULL AND (plan_hasta IS NULL OR plan_hasta > $1)`;
 const migrarTodo = async () => { await migrarVenta(); await (await import('../prospectos/bienvenida.js')).migrarBienvenida(); await (await import('../prospectos/suscripcion_prospecto.js')).migrarSuscripcion(); };
 /**
- * La primera no espera a las 11 (Sebastián, 23-dic-2026: "aprovecha desde hoy tu primera publicación"): sale en cuanto el cliente
+ * La primera no espera a su hora (Sebastián, 23-dic-2026: "aprovecha desde hoy tu primera publicación"): sale en cuanto el cliente
  * tiene las dos cosas, sus redes conectadas y al menos una aprobada, en el orden en que las haga. De ahí en adelante, una por día.
  */
 export async function publicarPrimera(n, { ahora = new Date(), prendido = encendido, ...deps } = {}) {
@@ -77,11 +87,11 @@ export async function publicarPrimera(n, { ahora = new Date(), prendido = encend
 
 export async function pasadaPublicar({ ahora = new Date(), prendido = encendido, ...deps } = {}) {
   const h = local(ahora).getUTCHours();
-  if (h < HORA_PUBLICA || h >= HORA_PUBLICA + 8 || !(await prendido('publicar_mes'))) return [];
+  if (h < 7 || h * 60 >= FIN_MIN || !(await prendido('publicar_mes'))) return [];
   await migrarTodo();
   const ns = (await pdb.q(`SELECT * FROM prospeccion.negocios WHERE ${SQL_PUEDE}`, [ahora])).rows;
   const out = [];
-  for (const n of ns) { const r = await publicarUna(n, { ahora, ...deps }); if (!r.nada) out.push(r); }
+  for (const n of ns) { const r = await publicarUna(n, { ahora, aSuHora: true, ...deps }); if (!r.nada) out.push(r); }
   return out;
 }
 

@@ -94,15 +94,24 @@ export async function pasadaGuiones({ deps } = {}) {
   } finally { escribiendo = false; }
 }
 
-/** Lo que va con la hora: mensajes, publicar lo aprobado y encargar el mes que sigue. Los interruptores mandan. */
+/** Lo que va con la hora: mensajes y encargar el mes que sigue. Los interruptores mandan. */
 export async function rondaDelDia({ ahora = new Date() } = {}) {
   try {
     const m = await (await import('./venta.js')).pasadaMensajes({ ahora });
     if (m.publicaciones.length || m.planes.length) console.log(`[mes] mensajes: publicaciones ${m.publicaciones.join(', ') || '-'}; planes ${m.planes.join(', ') || '-'}`);
-    const P = await import('./publicar.js'), r = await P.pasadaPublicar({ ahora });
-    if (r.length) console.log(`[mes] publicadas: ${r.map((x) => `${x.folio}${x.error ? ' (error)' : ` día ${x.dia}`}`).join(', ')}`);
-    await P.encargarSiguientes({ ahora });
+    await (await import('./publicar.js')).encargarSiguientes({ ahora });
   } catch (e) { console.error('[mes] ronda', e.message); }
+}
+let publicando = false;
+/** Publicar va aparte, cada 5 minutos: la ronda espera a que termine el negocio que se está haciendo, que tarda más de media hora, y así ninguna saldría a su hora. */
+export async function rondaPublicar({ ahora = new Date(), ...deps } = {}) {
+  if (publicando) return null;
+  publicando = true;
+  try {
+    const r = await (await import('./publicar.js')).pasadaPublicar({ ahora, ...deps });
+    if (r.length) console.log(`[mes] publicadas: ${r.map((x) => `${x.folio}${x.error ? ' (error)' : ` día ${x.dia}`}`).join(', ')}`);
+    return r;
+  } catch (e) { console.error('[mes] publicar', e.message); return null; } finally { publicando = false; }
 }
 
 /** Al arrancar: encarga los cinco aprobados (una sola vez cada uno) y revisa cada 3 minutos si hay algo por hacer. */
@@ -123,6 +132,7 @@ export async function iniciar() {
   await Lote.repetirUnaVez().catch((e) => console.error('[fila 29]', e.message));
   await Lote.corregirUnaVez().catch((e) => console.error('[fila 29]', e.message));
   setTimeout(vuelta, 20000).unref?.();
+  setInterval(rondaPublicar, 5 * 60000).unref?.();
   const adelanta = async () => { let espera = 2 * 60000; try { if ((await pasadaGuiones()).id) espera = 5000; } catch (e) { console.error('[mes] guiones', e.message); } setTimeout(adelanta, espera).unref?.(); };
   setTimeout(adelanta, 45000).unref?.();
   const entran = () => Lote.soltarUnaVez({ encargar: encargarPorRevisar, muestra: MUESTRA }).then(() => encargarPorRevisar()).catch((e) => console.error('[mes] por revisar', e.message));
