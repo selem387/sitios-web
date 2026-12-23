@@ -105,9 +105,11 @@ test('los hechos se revisan aparte: lo inventado se corrige una vez y, si sigue,
   const buena = p(), mala = p({ tema: 'papas', texto: `Papas con ajo de la casa. ${p().texto}`, escenas: [{ ...p().escenas[0], pantalla: 'Papas' }, p().escenas[1]] }), terca = p({ tema: 'necia', texto: `Carne de búfalo. ${p().texto}`, escenas: [{ ...p().escenas[0], pantalla: 'Búfalo' }, p().escenas[1]] });
   const llamadas = [];
   const pedir = async (o) => { llamadas.push(o.contenido);
-    if (llamadas.length === 1) return { data: { revision: [{ publicacion: 1, inventos: [] }, { publicacion: 2, inventos: ['con ajo de la casa'] }, { publicacion: 3, inventos: ['Carne de búfalo'] }] } };
+    const ok = (publicacion) => ({ publicacion, afirmaciones: [{ frase: 'El pan de la casa', respaldo: 'El pan hecho en casa', inventada: false }, { frase: 'pan casero', respaldo: 'pan hecho en casa', inventada: true }] });
+    const mal = (publicacion, frase) => ({ publicacion, afirmaciones: [{ frase, respaldo: '', inventada: true }] });
+    if (llamadas.length === 1) return { data: { revision: [ok(1), mal(2, 'con ajo de la casa'), mal(3, 'Carne de búfalo')] } };
     if (llamadas.length === 2) return { data: { publicaciones: [p({ tema: 'papas', texto: `Unas papas al lado. ${p().texto}`, escenas: [{ ...p().escenas[0], pantalla: 'Papas' }, p().escenas[1]] }), terca] } };
-    return { data: { revision: [{ publicacion: 1, inventos: [] }, { publicacion: 2, inventos: ['Carne de búfalo'] }] } }; };
+    return { data: { revision: [ok(1), mal(2, 'Carne de búfalo')] } }; };
   const x = await comprobar([buena, mala, terca], m, { pedir, ahora: AHORA });
   assert.deepEqual(x.buenas.map((y) => y.tema), ['pan de la casa', 'papas']); assert.match(x.buenas[1].texto, /Unas papas/); assert.match(x.rechazos.join(), /necia: inventa "Carne de búfalo"/);
   assert.match(llamadas[1], /INVENTADO: "con ajo de la casa"/);

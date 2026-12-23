@@ -158,16 +158,26 @@ const limpiar = (x) => ({ angulo: x.angulo, tema: String(x.tema || '').trim(), f
   cta: { titulo: sinGuion(x.cta?.titulo).replace(/\*/g, '').trim(), accion: sinGuion(x.cta?.accion).replace(/\*/g, '').trim(), voz: sinGuion(x.cta?.voz).trim() }, texto: sinGuion(x.texto).trim() });
 const enTexto = (p, i) => `Publicación ${i + 1} (${p.angulo}: ${p.tema})\n${p.escenas.map((e) => `[foto ${e.foto}] pantalla: ${e.pantalla} | voz: ${e.voz}`).join('\n')}\ncierre: ${p.cta.titulo} | ${p.cta.accion} | ${p.cta.voz}\ntexto: ${p.texto}`;
 
-/** Una segunda lectura, desconfiada: qué afirma cada publicación que no esté en los datos. → [[frases], …] en el mismo orden */
+/**
+ * Una segunda lectura: qué afirma cada publicación que no esté en los datos. Se le pide el respaldo de cada afirmación, copiado de
+ * los datos, porque preguntarle solo "¿qué es inventado?" hacía que marcara hasta lo que dicen las fotos. → [[frases], …] o null si no contestó
+ */
 export async function inventos(ps, m, { pedir = pedirJSON } = {}) {
-  const l = listaDe((await pedir({ system: `Revisas publicaciones de un negocio antes de que salgan. Tu trabajo es encontrar lo inventado. El dueño se enoja si su página promete algo que no es cierto.
-Para cada publicación, compara CADA afirmación concreta sobre el negocio, su comida, su lugar o su servicio contra los DATOS. Anota como invento la que no esté ahí: ingredientes, cantidades, cómo se prepara, tamaño, rapidez, empaque, qué tan crujiente o fresco, quién lo hace, horarios, reservaciones, lo que hace o dice un cliente. También si le pone al video una foto que no muestra lo que dice, o si le atribuye a una persona palabras que no escribió.
-No son inventos: las preguntas, las invitaciones, las bromas evidentes y las opiniones generales ("se antoja").
-En inventos copia la frase tal como está. Si no hay, lista vacía.`,
-    contenido: `DATOS\n${textoMaterial(m)}\n\n${ps.map(enTexto).join('\n\n')}`, max_tokens: 4000, timeoutMs: 240000,
-    schema: { type: 'object', required: ['revision'], properties: { revision: { type: 'array', items: { type: 'object', required: ['publicacion', 'inventos'], properties: { publicacion: { type: 'number' }, inventos: { type: 'array', items: { type: 'string' } } } } } } } })).data, 'revision');
+  const datos = textoMaterial(m), base = norm(datos), palabras = new Set(base.split(' '));
+  const l = listaDe((await pedir({ system: `Revisas publicaciones de un negocio antes de que salgan, para que no prometan nada falso.
+Para cada publicación haz la lista de sus afirmaciones concretas sobre el negocio, su comida, su lugar o su servicio. De cada una:
+- frase: tal como está en la publicación.
+- respaldo: el pedazo de los DATOS que la sostiene, copiado tal cual. Si no hay ninguno, déjalo vacío.
+- inventada: true solo si los DATOS no la sostienen.
+Todo lo que está en los DATOS es verdad, también las descripciones de las fotos: si una foto se describe como "pizza con jamón y albahaca", decir que hay pizza con jamón y albahaca es correcto. Decir lo mismo con otras palabras también es correcto.
+SÍ es inventada: un ingrediente, cantidad, tamaño, forma de preparar, rapidez, empaque, horario o reservación que no está en los datos; algo que el cliente no escribió; "hecho aquí", "siempre", "todos los días" si los datos no lo dicen.
+No pongas en la lista las preguntas, las invitaciones, las bromas ni las opiniones ("se antoja", "qué rico").`,
+    contenido: `DATOS\n${datos}\n\n${ps.map(enTexto).join('\n\n')}`, max_tokens: 7000, timeoutMs: 240000,
+    schema: { type: 'object', required: ['revision'], properties: { revision: { type: 'array', items: { type: 'object', required: ['publicacion', 'afirmaciones'], properties: { publicacion: { type: 'number' }, afirmaciones: { type: 'array', items: { type: 'object', required: ['frase', 'respaldo', 'inventada'], properties: { frase: { type: 'string' }, respaldo: { type: 'string' }, inventada: { type: 'boolean' } } } } } } } } } })).data, 'revision');
+  const sostiene = (r) => { const t = norm(r); if (t.length < 4) return false; if (base.includes(t)) return true; const w = t.split(' ').filter((x) => x.length > 3); return w.length > 0 && w.filter((x) => palabras.has(x)).length / w.length >= 0.8; };
   // Lo que el revisor no contestó no se da por bueno.
-  return ps.map((_, i) => { const x = l.find((y) => Number(y.publicacion) === i + 1); return x ? (Array.isArray(x.inventos) ? x.inventos : [x.inventos]).map(String).filter((t) => t.trim() && !/^(ningun[oa]?|null|\[\])$/i.test(t.trim())) : null; });
+  return ps.map((_, i) => { const x = l.find((y) => Number(y.publicacion) === i + 1); if (!x || !Array.isArray(x.afirmaciones)) return null;
+    return x.afirmaciones.filter((a) => a && String(a.frase || '').trim() && (a.inventada === true || a.inventada === 'true' || !String(a.respaldo || '').trim()) && !sostiene(a.respaldo || '')).map((a) => String(a.frase).trim()); });
 }
 
 /** Revisa los hechos y corrige una vez; lo que sigue con inventos se descarta. → { buenas, rechazos } */
@@ -207,7 +217,7 @@ export async function escribir(m, { cuantas = 30, previas = [], pedir = pedirJSO
       for (const t of c.rechazos) { rechazos.push(t); log(`no pasa ${t}`); }
       // El otro carril pudo haber guardado algo parecido mientras tanto.
       for (const p of c.buenas) if (buenas.length < cuantas && !revisar(p, m, { previas: [...previas, ...buenas], ahora }).length) { buenas.push(p); contar(p); }
-      log(`guiones ${buenas.length}/${cuantas}`);
+      log(`guiones ${buenas.length}/${cuantas} (de ${l.length} pasaron ${pasan.length} la revisión y ${c.buenas.length} los hechos)`);
     }
   };
   await Promise.all(carriles.map(carril));
