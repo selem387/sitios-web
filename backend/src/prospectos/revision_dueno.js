@@ -57,6 +57,9 @@ const abierto = () => uno(`SELECT * FROM prospeccion.revision_dueno WHERE estado
 
 /* ---------------- Cuál sigue ---------------- */
 
+/** Con qué mejoras debe estar hecho un calendario para enseñárselo (23-dic-2026: los que se hicieron sin las reseñas y sin el estudio del giro se rehacen). */
+export const MEJORAS_PEDIDAS = ['resenas_100', 'estudio_textos'];
+
 /** Los que ya tienen sus páginas y sus publicaciones terminadas y todavía no le llegan, en el orden en que le tocan. */
 export async function candidatos({ escritos = null, tanda = null } = {}) {
   await migrarRevisionDueno();
@@ -70,6 +73,7 @@ export async function candidatos({ escritos = null, tanda = null } = {}) {
       AND NOT EXISTS (SELECT 1 FROM prospeccion.revision_dueno r WHERE r.negocio_id = t.id) ORDER BY (m.mejoras IS NULL), m.listo_en, t.id`)).rows, out = [];
   for (const f of filas) {
     if (esperan.has(f.folio)) continue;
+    if (f.mes_mejoras && !MEJORAS_PEDIDAS.every((k) => (f.mes_mejoras.con || []).includes(k))) continue;
     if (!f.mes_mejoras && !(await escritos(f.folio, f.mes_pub.mes)).length) continue;
     const nv = visibles(f).length;
     if (nv >= N.MINIMO && ['revisar', 'listos'].includes(N.etapaDe(f, nv).e)) out.push(f);
@@ -259,6 +263,7 @@ export async function bitacoraDueno(decirlo = console.log) {
 export function iniciarDueno() {
   if (!activo()) return;
   const avisa = (e) => console.error('[dueño]', e.message);
-  setTimeout(() => import('./automaticos.js').then((A) => A.encenderDuenoUnaVez()).then(() => bitacoraDueno()).catch(avisa), 40000).unref?.();
+  // Sube apagada: el primero sale cuando su calendario esté rehecho con todas las mejoras. Entonces se enciende con encenderDuenoUnaVez().
+  setTimeout(() => bitacoraDueno().catch(avisa), 40000).unref?.();
   setInterval(() => pasadaDueno().catch(avisa), 60000).unref?.();
 }

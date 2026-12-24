@@ -32,6 +32,7 @@ test('Revisión de Sebastián, uno por uno', { skip: !PG && 'sin PRUEBAS_PG_URL'
   await (await import('../src/entrevista/db.js')).migrar();
   const N = await import('../src/prospectos/negocios.js'), D = await import('../src/prospectos/revision_dueno.js'), C = await import('../src/calendario/index.js'), A = await import('../src/prospectos/automaticos.js'), R = await import('../src/prospectos/rutas.js');
   await N.migrarNegocios();
+  await A.encendido('revision_dueno', { fresco: true });
   const { DIR_PROPUESTAS } = await import('../src/generador/propuestas_html.js');
 
   const pubs = (k = 30, que = 'Texto') => Array.from({ length: k }, (_, i) => ({ dia: i + 1, imagen: `https://x.mx/${i}.jpg`, video: `https://x.mx/${i}.mp4`, texto: `${que} ${i + 1}`, estado: 'lista' }));
@@ -41,12 +42,13 @@ test('Revisión de Sebastián, uno por uno', { skip: !PG && 'sin PRUEBAS_PG_URL'
     await fs.mkdir(path.join(DIR_PROPUESTAS, `tok-${folio}`), { recursive: true });
     for (const o of ops) await fs.writeFile(path.join(DIR_PROPUESTAS, `tok-${folio}`, `${o.letra}.html`), `<!doctype html><html><head><title>${nombre}</title></head><body><h1>${nombre} ${o.letra}</h1></body></html>`);
     const { token } = await C.guardar({ referencia: `prospecto:${folio}:2027-01`, negocio: nombre, mes: '2027-01', publicaciones: pubs(), flotante: true });
-    await q(`INSERT INTO prospeccion.meses (negocio_id, mes, estado, publicaciones, calendario, listo_en, mejoras, flotante, por_revisar) VALUES ($1,'2027-01',$2,$3,$4, now() - ($5::int * interval '1 minute'), $6, true, true)`, [id, estado, JSON.stringify(pubs()), token, hace, mejoras ? '{"con":["giro","ideas"]}' : null]);
+    await q(`INSERT INTO prospeccion.meses (negocio_id, mes, estado, publicaciones, calendario, listo_en, mejoras, flotante, por_revisar) VALUES ($1,'2027-01',$2,$3,$4, now() - ($5::int * interval '1 minute'), $6, true, true)`, [id, estado, JSON.stringify(pubs()), token, hace, mejoras ? JSON.stringify({ con: ['giro', 'ideas', ...(mejoras === 'viejas' ? [] : ['resenas_100', 'estudio_textos'])] }) : null]);
     return { id, token };
   };
   const uno = await alta('uno111', 'Café Uno', { hace: 90 }), dos = await alta('dos222', 'Tacos Dos', { hace: 60 }), tres = await alta('tres33', 'Pizzas Tres', { hace: 30 });
   await alta('zewrfc', 'Sushi a mano', { hace: 500, mejoras: false }); // sus guiones están escritos a mano: también va, al final
   await alta('viejo1', 'Calendario viejo', { hace: 600, mejoras: false });
+  await alta('sinmas', 'Hecho sin todas las mejoras', { hace: 650, mejoras: 'viejas' });
   await alta('hacen1', 'Haciéndose', { estado: 'videos' });
   await alta('pocas1', 'Tres páginas', { opciones: 3 });
   await alta('cola11', 'En la tanda', { hace: 700 });
