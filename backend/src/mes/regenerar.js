@@ -88,15 +88,25 @@ export async function rehacerMes(folio, { motivo = 'con las mejoras', escritos =
 /* ---------------- La tanda ---------------- */
 /**
  * Lo que se manda hacer al subir. Una orden nueva es otro `paso`; la misma no corre dos veces. null = nada.
+ * { paso, pausar: 'por qué' } detiene la tanda entera, también lo que va a medias, sin borrar nada; { paso, seguir: true } la reanuda.
  * { paso, encender: ['ideas', …], folios: ['43khae'] | null (todos los que se pueda), cuantos: 1 (los primeros que se pueda de esa lista) }
  */
 // 23-dic-2026: la prueba con Márago salió bien y siguen todos los que se pueda, de a uno. Las promociones confirmadas y las fechas de
 // Mérida pasaron su ensayo con la IA real (4 de 4 cada una); las fechas se escriben cuando el negocio acepta.
-export const PLAN = { paso: 'todos-1', encender: ['fechas_locales'], folios: null };
+// 24-dic-2026: detenida. Sebastián quiere que las publicaciones que ven antes de aceptar tengan "la mejor calidad posible", y faltan la 3
+// (reseñas) y la 5 (estudio de su giro). Para seguir: otro paso con seguir: true.
+export const PLAN = { paso: 'pausa-1', pausar: 'espera las mejoras 3 y 5' };
 export async function correrPlan({ plan = PLAN, escritos = null, log = console.log } = {}) {
   if (!plan) return null;
   await migrarRegenerar();
   if ((await leerTanda())?.pasos.includes(plan.paso)) return null;
+  if (plan.pausar || plan.seguir) {
+    const t = (await leerTanda()) || { pasos: [], folios: [] };
+    await ponerTanda({ ...t, pasos: [...t.pasos, plan.paso], pausa: plan.pausar || null });
+    log(`[rehacer] ${plan.pausar ? `DETENIDA: ${plan.pausar}` : 'sigue'}`);
+    await decirTanda(log);
+    return { pausa: plan.pausar || null };
+  }
   for (const k of plan.encender || []) { await cambiar(k, true); log(`[rehacer] encendido: ${k}`); }
   return ordenar({ paso: plan.paso, folios: plan.folios ?? null, cuantos: plan.cuantos, escritos, log });
 }
@@ -157,7 +167,7 @@ export async function estadoTanda({ tope = TOPE_NEGOCIO, tope_total = TOPE_TOTAL
   const l = (await pdb.q(`SELECT n.folio, m.estado, m.intentos, m.listo_en IS NOT NULL AS listo, m.gasto FROM prospeccion.meses m JOIN prospeccion.negocios n ON n.id=m.negocio_id WHERE n.folio = ANY($1) ORDER BY m.id`, [t.folios])).rows.map((x) => ({ ...x, usd: dolares(x.gasto) }));
   const listos = l.filter((x) => x.listo), gastado = l.reduce((s, x) => s + x.usd, 0), detenidos = l.filter((x) => !x.listo && x.usd > tope), vivos = l.filter((x) => !x.listo && x.usd <= tope);
   // Uno que ya agotó sus intentos no detiene a los demás.
-  return { folios: t.folios, cola: t.cola || [], haciendo: vivos.filter((x) => x.intentos < 6).length, atorados: vivos.filter((x) => x.intentos >= 6).map((x) => x.folio), detenidos: detenidos.map((x) => ({ folio: x.folio, usd: x.usd })), de: l.length + (t.cola || []).length, listos: listos.length, gastado, promedio: listos.length ? listos.reduce((s, x) => s + x.usd, 0) / listos.length : 0, frenada: gastado > tope_total, faltan: l.filter((x) => !x.listo).map((x) => x.folio) };
+  return { folios: t.folios, cola: t.cola || [], haciendo: vivos.filter((x) => x.intentos < 6).length, atorados: vivos.filter((x) => x.intentos >= 6).map((x) => x.folio), detenidos: detenidos.map((x) => ({ folio: x.folio, usd: x.usd })), de: l.length + (t.cola || []).length, listos: listos.length, gastado, promedio: listos.length ? listos.reduce((s, x) => s + x.usd, 0) / listos.length : 0, frenada: gastado > tope_total || Boolean(t.pausa), pausa: t.pausa || null, faltan: l.filter((x) => !x.listo).map((x) => x.folio) };
 }
 /** Los de la tanda que no deben seguir: el que pasó de su tope, o todos los que faltan si ya se pasó del total. */
 export const frenadosTanda = (e) => (!e ? [] : e.frenada ? e.faltan : e.detenidos.map((x) => x.folio));
@@ -165,14 +175,14 @@ export const frenadosTanda = (e) => (!e ? [] : e.frenada ? e.faltan : e.detenido
 export async function frenoDe(f, { tope = TOPE_NEGOCIO } = {}) {
   const t = !f.listo_en && await leerTanda().catch(() => null);
   if (!t?.folios?.length || !(await pdb.q('SELECT 1 FROM prospeccion.negocios WHERE id=$1 AND folio = ANY($2)', [f.negocio_id, t.folios])).rows.length) return null;
-  return (g) => (dolares(g) > tope ? `pasó de su tope de ${tope} USD` : null);
+  return (g) => (t.pausa ? `detenida: ${t.pausa}` : dolares(g) > tope ? `pasó de su tope de ${tope} USD` : null);
 }
 let dicho = '';
 export async function decirTanda(log = console.log) {
   const e = await estadoTanda();
   if (!e) return null;
   const fin = !e.cola.length && !e.haciendo;
-  const t = `van ${e.listos} de ${e.de}, ${e.gastado.toFixed(2)} USD, ${e.promedio.toFixed(2)} por negocio${e.frenada ? `; FRENADA: el tope de todos es ${TOPE_TOTAL} USD` : fin ? '; TERMINADA' : ''}${e.detenidos.length ? `; detenidos por su tope de ${TOPE_NEGOCIO}: ${e.detenidos.map((x) => `${x.folio} (${x.usd.toFixed(2)})`).join(', ')}` : ''}${e.atorados.length ? `; no salieron: ${e.atorados.join(', ')}` : ''}`;
+  const t = `van ${e.listos} de ${e.de}, ${e.gastado.toFixed(2)} USD, ${e.promedio.toFixed(2)} por negocio${e.pausa ? `; DETENIDA: ${e.pausa}; a medias o sin empezar: ${[...e.faltan, ...e.cola].join(', ')}` : e.frenada ? `; FRENADA: el tope de todos es ${TOPE_TOTAL} USD` : fin ? '; TERMINADA' : ''}${e.detenidos.length ? `; detenidos por su tope de ${TOPE_NEGOCIO}: ${e.detenidos.map((x) => `${x.folio} (${x.usd.toFixed(2)})`).join(', ')}` : ''}${e.atorados.length ? `; no salieron: ${e.atorados.join(', ')}` : ''}`;
   if (t !== dicho) log(`[rehacer] ${dicho = t}`);
   return e;
 }
