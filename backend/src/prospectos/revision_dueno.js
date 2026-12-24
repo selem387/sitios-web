@@ -263,6 +263,7 @@ export async function bitacoraDueno(decirlo = console.log) {
 export function iniciarDueno() {
   if (!activo()) return;
   const avisa = (e) => console.error('[dueño]', e.message);
+  console.log(`[dueño] su chat ${/^\d+$/.test(CHAT()) ? 'es privado: puede escribir cambios' : 'es un GRUPO: ahí no se aceptan mensajes'}`);
   // Sube apagada: el primero sale cuando su calendario esté rehecho con todas las mejoras. Entonces se enciende con encenderDuenoUnaVez().
   setTimeout(() => bitacoraDueno().catch(avisa), 40000).unref?.();
   setInterval(() => pasadaDueno().catch(avisa), 60000).unref?.();
