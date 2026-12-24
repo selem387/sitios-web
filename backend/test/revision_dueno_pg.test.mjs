@@ -91,7 +91,7 @@ test('Revisión de Sebastián, uno por uno', { skip: !PG && 'sin PRUEBAS_PG_URL'
   await t.test('el mensaje trae su nombre y sus dos ligas, que se abren sin cuenta y no cuentan como visita', async () => {
     const m = ultimo();
     assert.equal(String(m.chat_id), '123'); assert.match(m.text, /Café Uno/); assert.deepEqual(botones(m).map((b) => b.text), ['Aprobar']);
-    const [pag, cal] = m.text.match(/https:\/\/\S+/g);
+    const [pag, cal] = m.text.match(/https?:\/\/\S+/g);
     assert.equal(pag, 'https://timewins.site/p/uno111?eq=1'); assert.match(cal, new RegExp(`/calendario/${uno.token}\\?eq=1$`)); assert.match(m.text, /Sus páginas \(4\)|Sus páginas \(6\)/); assert.match(m.text, /Sus publicaciones \(30\)/);
     const a = await tw.request(pag), b = await app.request(new URL(cal).pathname + '?eq=1');
     assert.equal(a.status, 200); assert.match(await a.text(), /Café Uno/); assert.equal(b.status, 200); const h = await b.text(); assert.match(h, /Texto 17/); assert.doesNotMatch(h, /Estamos terminando los videos/);
