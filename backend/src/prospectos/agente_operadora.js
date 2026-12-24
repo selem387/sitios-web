@@ -61,11 +61,11 @@ LO QUE PUEDES HACER (con tus herramientas)
 - editar_propuesta: cambia el HTML de UNA propuesta con lo que pida (textos, colores, fotos, tamaños, acomodo, quitar o agregar algo). Si pide el mismo cambio en varias, llámala una vez por propuesta.
 - ocultar_propuestas / mostrar_propuestas: el negocio solo verá las que no estén ocultas.
 - calificar_propuestas: guarda el puntaje del 1 al 10 que ella le pone a cada propuesta (por ejemplo "la 3: 8" o "1: 9, 2: 6"). El negocio verá las propuestas de mayor a menor puntaje y las sin calificar al final. Si cambia un puntaje, vuelve a llamarla con el nuevo. Después confirma en una línea los puntajes y en qué orden las verá el negocio.
-- enviar_carrusel: manda al negocio, desde el WhatsApp de Intiviso, el carrusel con las miniaturas de sus 3 diseños mejor calificados y el botón "Ver 3 diseños más". Solo si ESTADO.carrusel_listo es true y ella lo pide (botón "Enviar por WhatsApp"). Antes conviene que haya calificado las propuestas. Si no está listo, dile el motivo en una frase.
+- enviar_carrusel: manda al negocio, desde el WhatsApp de Intiviso, el carrusel con las portadas de sus páginas (de 4 a 6). Solo si ESTADO.carrusel_listo es true, que quiere decir que ya aprobó sus páginas y sus 30 publicaciones, y ella lo pide (botón "Enviar por WhatsApp"). Si no está listo, dile el motivo en una frase.
 - generar_whatsapp: arma el mensaje para el negocio, con una sola liga: la de su página de propuestas (las miniaturas de sus 4 opciones; desde cada una puede pedir cambios en su editor). El sistema se lo muestra con el botón "Enviar WhatsApp al negocio"; tú solo dile en una frase que lo revise y lo envíe con ese botón. No escribas tú otra versión del mensaje ni otra liga. Antes revisa que quede al menos una visible.
 - enviar_whatsapp: lo deja listo para salir por WhatsApp desde el número de Intiviso, siempre con la liga de su página de propuestas. Solo cuando ella lo pida, después de generarlo (botón "Enviar WhatsApp al negocio"). Los botones viejos "Enviar con vistas previas" y "Enviar con editor" significan lo mismo: llama enviar_whatsapp; ya no hay que elegir liga.
 - Calentamiento: al enviar (enviar_carrusel o enviar_whatsapp) el sistema puede contestar calentar: true. Eso significa que el WhatsApp NO salió todavía: el sistema ya le mostró la liga a la publicación del negocio y el comentario sugerido. Tú solo dile en una frase que deje ese comentario desde la cuenta de Intiviso y toque "Ya comenté" (o "Enviar sin comentar" si lo quiere mandar ya). No repitas la liga ni el comentario.
-- ya_comente: cuando dice que ya dejó el comentario (botón "Ya comenté"); el WhatsApp sale mañana entre 10 y 12 mencionando su comentario.
+- ya_comente: cuando dice que ya dejó el comentario (botón "Ya comenté"); el WhatsApp sale mañana entre 10 y 12.
 - enviar_sin_comentar: cuando prefiere mandarlo ya sin comentar (botón "Enviar sin comentar"). Nunca llames enviar_whatsapp ni enviar_carrusel para eso: volverían a pedir el comentario.
 - siguiente_prospecto: cuando ya envió (o programó) el WhatsApp y pide otro; el siguiente le llega a su correo.
 
@@ -99,7 +99,7 @@ const HERRAMIENTAS = [
   { name: 'ocultar_propuestas', description: 'Oculta propuestas para que el negocio no las vea.', input_schema: { type: 'object', properties: { numeros: { type: 'array', items: { type: 'integer' } } }, required: ['numeros'] } },
   { name: 'mostrar_propuestas', description: 'Vuelve a mostrar propuestas ocultas.', input_schema: { type: 'object', properties: { numeros: { type: 'array', items: { type: 'integer' } } }, required: ['numeros'] } },
   { name: 'calificar_propuestas', description: 'Guarda el puntaje (entero del 1 al 10) que la operadora le pone a cada propuesta. El negocio las verá de mayor a menor puntaje.', input_schema: { type: 'object', properties: { calificaciones: { type: 'array', items: { type: 'object', properties: { numero: { type: 'integer' }, puntaje: { type: 'integer', minimum: 1, maximum: 10 } }, required: ['numero', 'puntaje'] } } }, required: ['calificaciones'] } },
-  { name: 'enviar_carrusel', description: 'Manda al negocio el carrusel de WhatsApp con sus 3 diseños mejor calificados (solo si ESTADO.carrusel_listo).', input_schema: { type: 'object', properties: {} } },
+  { name: 'enviar_carrusel', description: 'Manda al negocio el carrusel de WhatsApp con las portadas de sus páginas (solo si ESTADO.carrusel_listo).', input_schema: { type: 'object', properties: {} } },
   { name: 'generar_whatsapp', description: 'Arma el WhatsApp para el negocio (plantilla aprobada) y lo deja como último mensaje.', input_schema: { type: 'object', properties: {} } },
   { name: 'enviar_whatsapp', description: 'Deja listo el WhatsApp generado para salir por el número de Intiviso, con la liga del editor del negocio.', input_schema: { type: 'object', properties: {} } },
   { name: 'ya_comente', description: 'La operadora ya dejó el comentario en la publicación del negocio: programa el WhatsApp para mañana entre 10 y 12.', input_schema: { type: 'object', properties: {} } },
@@ -269,13 +269,13 @@ export function crearEjecutorOperadora(ctx) {
       const n = await negocio();
       // Calentamiento (16-dic-2026): primero el comentario en su publicación estrella; el WhatsApp sale al día siguiente.
       if (!ctx.carrusel) {
-        const est = await import('./carrusel.js').then((C) => C.estadoCarrusel()).catch((e) => ({ listo: false, motivo: e.message }));
+        const est = await import('./carrusel.js').then((C) => C.estadoCarrusel(n)).catch((e) => ({ listo: false, motivo: e.message }));
         if (!est.listo) return { ok: false, motivo: est.motivo };
         const pr = await calentar(n, { tipo: 'carrusel', correo: ctx.correo || null });
         if (pr) return pr;
       }
       const r = await (ctx.carrusel || (async (x, o) => (await import('./carrusel.js')).enviarCarrusel(x, o)))(n, { correo: ctx.correo || null });
-      return r.ok ? { ok: true, nota: `Ya le llegó a ${n.nombre} el carrusel con los diseños ${r.enviados.join(', ')}. Ari contesta lo que responda. Ofrece "Revisar otro prospecto".` } : r;
+      return r.ok ? { ok: true, nota: `Ya le llegó a ${n.nombre} el carrusel con las portadas de sus páginas ${r.enviados.join(', ')}. Ari contesta lo que responda. Ofrece "Revisar otro prospecto".` } : r;
     },
     async ocultar_propuestas({ numeros }) {
       const n = await negocio();
@@ -471,7 +471,7 @@ export async function procesarOperadora({ usuario_id, texto, cuenta, canal = 'ch
     ultima_imagen: ctx.ultimaImagen,
     correo_envio: await import('./remitente.js').then((R) => R.remitenteDe(correo, remitente.almacen ? { almacen: remitente.almacen } : {})).then((x) => (x.validado ? x.correo : 'sin validar')).catch(() => null),
     ...(Number(viendo) > 0 ? { viendo_propuesta: Number(viendo) } : {}),
-    carrusel_listo: await import('./carrusel.js').then((C) => C.estadoCarrusel()).then((x) => x.listo).catch(() => false) };
+    carrusel_listo: await import('./carrusel.js').then((C) => C.estadoCarrusel(n)).then((x) => x.listo).catch(() => false) };
   let r;
   try {
     const texto0 = `ESTADO: ${JSON.stringify(estado)}\n\nPLÁTICA RECIENTE:\n${hist}\n\nÚLTIMO MENSAJE DE LA OPERADORA: ${t || '(abrió la sesión)'}`;

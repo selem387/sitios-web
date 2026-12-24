@@ -247,13 +247,12 @@ export async function entrante(cuerpo, deps) {
   await db.actualizar(n.id, { ultimo_entrante: new Date() });
   if (!deps.db) import('./ghl_embudo.js').then((g) => g.sincronizarUno(n.id)).catch(() => {});
   segundoPlano(async () => {
-    if (n.wa_humano) return avisar(n, [`💬 *${n.nombre}*: ${m.texto}`, '(La conversación la llevas tú: contesta a este mensaje o escríbele desde WhatsApp Business.)']);
-    // Carrusel (13-dic-2026): tocó "Ver 3 diseños más" → le llegan los siguientes, sin pasar por Ari.
-    const C = await import('./carrusel.js');
-    if (Array.isArray(n.wa_carrusel) && C.pideMas(m)) {
-      const r = await (deps.mas || C.mandarMas)(n);
-      return avisar(n, [`💬 *${n.nombre}* pidió ver más diseños.`, r?.acabadas ? '🤖 Ya los vio todos; le mandé la liga con todos.' : r?.mandadas ? `🤖 Le mandé ${r.mandadas.length} más${r.quedan ? ` (le quedan ${r.quedan})` : ' (ya son todos)'}.` : `⚠️ No se le pudieron mandar: ${r?.error || 'error'}`]);
+    // Carrusel de portadas (24-dic-2026): el mensaje dice "respondan BAJA". Con eso ya no le sale nada más, ni recordatorios ni correos.
+    if (Array.isArray(n.wa_carrusel) && (await import('./carrusel.js')).pideBaja(m.texto)) {
+      await db.actualizar(n.id, { baja: true });
+      return avisar(n, [`🚫 *${n.nombre}* pidió la baja. Ya no le sale ningún mensaje; no le escribas otra vez.`]);
     }
+    if (n.wa_humano) return avisar(n, [`💬 *${n.nombre}*: ${m.texto}`, '(La conversación la llevas tú: contesta a este mensaje o escríbele desde WhatsApp Business.)']);
     const c = await clasificar({ plat: await db.platica(n.id), texto: m.texto });
     if (c.tema === 'otro') {
       await db.actualizar(n.id, { wa_humano: true, wa_humano_motivo: 'no_es_pagina' });

@@ -1,8 +1,8 @@
 // Calentamiento antes del primer WhatsApp (16-dic-2026, Sebastián): cuando la operadora toca enviar, en vez de mandar el
 // WhatsApp al momento, el sistema le da la liga a la publicación estrella del prospecto (Instagram o Facebook, la de más
 // interacción) con un comentario sugerido. Ella lo deja a mano desde la cuenta de Intiviso (Instagram y Facebook no dejan
-// comentar por API en cuentas ajenas), toca "Ya comenté" y el WhatsApp sale al día siguiente entre 10 y 12, mencionando
-// ese comentario (plantilla propuesta_carrusel_comentario, cuando Meta la apruebe; antes, con la de siempre).
+// comentar por API en cuentas ajenas), toca "Ya comenté" y el WhatsApp sale al día siguiente entre 10 y 12. Desde el
+// 24-dic-2026 el WhatsApp ya no menciona ese comentario: el carrusel de portadas (carrusel.js) lleva un solo texto.
 // - Sin redes, o si no vale la pena (valeLaPena: pocas reseñas y poca interacción) → el WhatsApp sale como antes.
 // - "Enviar sin comentar" → sale al momento, como antes.
 // - Interruptor 'calentamiento' (automaticos.js). Apagado → todo como antes.
@@ -128,7 +128,7 @@ export async function yaComente(n, { ahora = new Date() } = {}) {
   if (!c || c.estado !== 'por_comentar') return { ok: false, motivo: c?.estado === 'comentado' ? `ya estaba programado: sale ${cuando(c.programado)}` : 'no hay comentario pendiente para este negocio' };
   const programado = horaManana(ahora).toISOString();
   await pdb.actualizar(n.id, { calentamiento: { ...c, estado: 'comentado', comentado_en: ahora.toISOString(), programado }, revision_estado: 'whatsapp_pendiente' });
-  return { ok: true, programado, texto: `Listo: el WhatsApp a ${n.nombre} sale ${cuando(programado)}, mencionando tu comentario.` };
+  return { ok: true, programado, texto: `Listo: el WhatsApp a ${n.nombre} sale ${cuando(programado)}.` };
 }
 
 /** "Enviar sin comentar": lo manda ya, sin mencionar comentario. → {ok, enviados?, motivo?} */
@@ -146,7 +146,7 @@ export async function mandar(n, { deps = {} } = {}) {
   const e = c.envio || {};
   if (e.tipo === 'carrusel') {
     const enviar = deps.carrusel || (await import('./carrusel.js')).enviarCarrusel;
-    return enviar(n, { correo: e.correo || null, referencia: c.referencia || null });
+    return enviar(n, { correo: e.correo || null });
   }
   if (e.tipo === 'plantilla' && e.destino) {
     // Fila del primer WhatsApp con plantilla (whatsapp.js la manda en su siguiente pasada).
