@@ -194,7 +194,7 @@ export async function revisionTgEncendida() {
 
 // Carrusel de WhatsApp (13-dic-2026): este botón lo manda directo, sin pasar por la asistente. Solo aparece cuando está listo.
 export const BOTON_ENVIAR = 'Enviar por WhatsApp';
-const carruselListo = async () => Boolean((await import('./carrusel.js').then((C) => C.estadoCarrusel()).catch(() => ({}))).listo);
+const carruselListo = async (n) => Boolean((await import('./carrusel.js').then((C) => C.estadoCarrusel(n)).catch(() => ({}))).listo);
 
 /** callback_data ≤ 64 bytes: "rt:<negocio>:<texto del botón>" recortado por bytes. */
 export function datoBoton(negocioId, texto) {
@@ -219,7 +219,7 @@ export function teclado(negocioId, botones) {
 /** Panel: una fila por propuesta visible y abajo los botones del negocio entero. */
 export async function panel(n) {
   const filas = filasPanel(n);
-  if (await carruselListo()) filas.splice(filas.length - 2, 0, [{ texto: BOTON_ENVIAR, accion: 't' }]);
+  if (await carruselListo(n)) filas.splice(filas.length - 2, 0, [{ texto: BOTON_ENVIAR, accion: 't' }]);
   return filas;
 }
 
@@ -384,12 +384,12 @@ async function enviarBoton(chat, n) {
   const [C, { CORREO_OPERADORA }] = await Promise.all([import('./carrusel.js'), import('./operadora.js')]);
   await tg('sendChatAction', { chat_id: chat, action: 'typing' }).catch(() => {});
   // Calentamiento (16-dic-2026): primero el comentario en su publicación estrella; el WhatsApp sale al día siguiente.
-  const est = await C.estadoCarrusel().catch((e) => ({ listo: false, motivo: e.message }));
+  const est = await C.estadoCarrusel(n).catch((e) => ({ listo: false, motivo: e.message }));
   if (!est.listo) return enviarRev(chat, n, `No se mandó a ${n.nombre}: ${est.motivo}`, await panel(n));
   const pr = await (await import('./calentamiento.js')).preparar(n, { tipo: 'carrusel', correo: CORREO_OPERADORA() }).catch((e) => { console.error('[calentamiento] preparar', n.folio, e.message); return { calentar: false }; });
   if (pr.calentar) return enviarRev(chat, n, pr.texto, pr.ya ? [BOTON_OTRO] : pr.botones);
   const r = await C.enviarCarrusel(n, { correo: CORREO_OPERADORA() }).catch((e) => ({ ok: false, motivo: e.message }));
-  return enviarRev(chat, n, r.ok ? `Listo: a ${n.nombre} le llegó por WhatsApp el carrusel con los diseños ${r.enviados.join(', ')}. Ari contesta lo que responda y aquí te aviso.` : `No se mandó a ${n.nombre}: ${r.motivo}`,
+  return enviarRev(chat, n, r.ok ? `Listo: a ${n.nombre} le llegó por WhatsApp el carrusel con las portadas de sus páginas ${r.enviados.join(', ')}. Ari contesta lo que responda y aquí te aviso.` : `No se mandó a ${n.nombre}: ${r.motivo}`,
     r.ok ? [BOTON_OTRO] : await panel(n));
 }
 

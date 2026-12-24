@@ -189,16 +189,14 @@ export async function configurarYcloud({ fetchFn } = {}) {
     : { ok: false, error: 'no se pausó porque el webhook nuevo no está activo' };
   const { PLANTILLA_SEGUIMIENTO } = await import('./seguimiento.js');
   const seguimiento = await configurarPlantillaExtra(PLANTILLA_SEGUIMIENTO, { fetchFn }).catch((e) => ({ ok: false, error: corto(e.message) }));
-  // Carrusel con miniaturas (13-dic-2026): solo se manda a revisión de Meta; enviarlo sigue apagado.
-  const carrusel = await (await import('./carrusel.js')).configurarCarrusel({ fetchFn }).catch((e) => ({ ok: false, error: corto(e.message) }));
-  // Variante que menciona el comentario del día anterior (16-dic-2026, calentamiento.js).
-  const carruselComentario = await (await import('./carrusel.js')).configurarCarrusel({ fetchFn, comentario: true }).catch((e) => ({ ok: false, error: corto(e.message) }));
+  // Carrusel de portadas (24-dic-2026): solo lee cómo van. No las manda a Meta hasta el sí de Sebastián (PLANTILLAS_A_META).
+  const portadas = await (await import('./carrusel.js')).configurarPortadas({ fetchFn }).catch((e) => ({ ok: false, error: corto(e.message) }));
   const nueva = await configurarPlantillaExtra(PLANTILLA_NUEVA, { fetchFn }).catch((e) => ({ ok: false, error: corto(e.message) }));
   const pubs = await configurarPlantillaExtra(PLANTILLA_PUBS, { fetchFn }).catch((e) => ({ ok: false, error: corto(e.message) }));
   // Publicaciones del mes y planes (22-dic-2026, mes/venta.js): solo se mandan a revisión de Meta; enviarlas sigue apagado.
   const V = await import('../mes/venta.js'), venta = {};
   for (const def of [V.PLANTILLA_PUBLICACIONES, V.PLANTILLA_PLANES]) venta[def.nombre] = (await configurarPlantillaExtra(def, { fetchFn }).catch((e) => ({ error: corto(e.message) })));
-  resultado = { corrido: true, cuando: new Date().toISOString(), venta, webhook, plantilla: plant, webhook_viejo: viejo, plantilla_seguimiento: seguimiento, plantilla_carrusel: carrusel, plantilla_carrusel_comentario: carruselComentario, plantilla_nueva: nueva, plantilla_pubs: pubs };
+  resultado = { corrido: true, cuando: new Date().toISOString(), venta, webhook, plantilla: plant, webhook_viejo: viejo, plantilla_seguimiento: seguimiento, plantillas_portadas: portadas, plantilla_nueva: nueva, plantilla_pubs: pubs };
   console.log('[ycloud] configuración', JSON.stringify(resultado));
   return resultado;
 }
