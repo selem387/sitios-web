@@ -69,7 +69,7 @@ export const noQuiere = (texto) => /\bno (?:(?:me|nos|le|les) )?interesa|\bno gr
 /** El mensaje. Va en cuanto contesta: ya habló con la operadora, así que no vende ni pone precios. */
 export const textoHola = (n, m) => `¡Gracias por contestar! Estas son las ${m.listas} publicaciones gratuitas que hicimos para *${n.nombre}*, con su propio contenido:\n${urlDe(m.calendario)}\n\nDíganos qué les parecen. Si quieren cambiar algo, lo ajustamos.\n\nEquipo de Intiviso`;
 
-/** Qué falta para poder mandárselas, dicho a la operadora. Vacío: nada. f = fila de candidatos(). */
+/** Por qué no se le pueden mandar, dicho a la operadora. Vacío: nada. f = fila de candidatos(). */
 export async function falta(f) {
   const m = f.mes_pub, x = [];
   if (f.baja) return ['pidió no recibir mensajes'];
@@ -77,9 +77,9 @@ export async function falta(f) {
   if (f.prueba) return x; // el de prueba no espera revisión (mes/revision.js)
   if (marcaDe(f) !== MARCAS.intiviso) x.push('es un negocio de TimeWins y este WhatsApp es el de Intiviso');
   const { visibles, aprobadasPorEquipo } = await import('./rutas.js');
-  if (!aprobadasPorEquipo(f) || visibles(f).length < MINIMO_PAGINAS) x.push('que apruebes sus páginas en Negocios');
-  if (!m.revisado_en) x.push(`que apruebes sus ${PUBLICACIONES} publicaciones en su calendario`);
-  if (f.dueno !== 'aprobado') x.push('la aprobación de Sebastián');
+  if (!aprobadasPorEquipo(f) || visibles(f).length < MINIMO_PAGINAS) x.push('falta que apruebes sus páginas en Negocios');
+  if (!m.revisado_en) x.push(`falta que apruebes sus ${PUBLICACIONES} publicaciones en su calendario`);
+  if (f.dueno !== 'aprobado') x.push('falta la aprobación de Sebastián');
   return x;
 }
 const lista = (x) => (x.length > 1 ? `${x.slice(0, -1).join(', ')} y ${x.at(-1)}` : x[0]);
@@ -127,8 +127,8 @@ export async function alSaludar(s, { avisar, segundoPlano }) {
   if (!(await guardar(f.id, 'operadora', s.texto, s.ids[0] || null))) return { atiende: true, operador: true, repetido: true };
   await pdb.q(`INSERT INTO prospeccion.holas AS h (negocio_id, cel, estado) VALUES ($1,$2,'espera')
     ON CONFLICT (negocio_id) DO UPDATE SET cel=EXCLUDED.cel, estado='espera', hola_en=now(), automatico_en=NULL, respondio_en=NULL WHERE h.estado <> 'enviando' OR h.hola_en < now() - interval '10 minutes'`, [f.id, s.a]);
-  console.log(`[hola] ${f.folio} ${f.nombre}: la operadora lo saludó${faltan.get(f).length ? `; falta ${lista(faltan.get(f))}` : ''}`);
-  if (faltan.get(f).length) segundoPlano(() => avisar(f, [`⚠️ *${f.nombre}*: aunque conteste tu hola, todavía no se le pueden mandar sus publicaciones. Falta: ${lista(faltan.get(f))}.`]));
+  console.log(`[hola] ${f.folio} ${f.nombre}: la operadora lo saludó${faltan.get(f).length ? `; ${lista(faltan.get(f))}` : ''}`);
+  if (faltan.get(f).length) segundoPlano(() => avisar(f, [`⚠️ *${f.nombre}*: aunque conteste tu hola, no se le pueden mandar sus publicaciones. Motivo: ${lista(faltan.get(f))}.`]));
   return { atiende: true, operador: true, hola: true };
 }
 
@@ -166,7 +166,7 @@ async function responder(n, h, m, { avisar, mandar }) {
     return primera ? avisar(n, [dijo, 'Parece su respuesta automática, así que todavía no se le mandaron sus publicaciones. Pídele en la llamada que conteste el hola.']) : null;
   }
   const f = await falta(n);
-  if (f.length) return avisar(n, [dijo, `⚠️ No se le mandaron sus publicaciones. Falta: ${lista(f)}.`]);
+  if (f.length) return avisar(n, [dijo, `⚠️ No se le mandaron sus publicaciones. Motivo: ${lista(f)}.`]);
   // Se aparta antes de mandar: si contesta dos mensajes seguidos, sale uno solo.
   if (!(await cerrar('enviando')).rows.length) return avisar(n, [dijo]);
   await pdb.actualizar(n.id, mia);

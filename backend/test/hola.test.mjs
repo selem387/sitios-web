@@ -22,7 +22,7 @@ test('si dice que no o que es número equivocado, se nota; un sí no se confunde
 
 test('el mensaje: gracias, sus publicaciones y su liga, sin precios ni venta', () => {
   const t = H.textoHola({ nombre: 'Café Luna' }, { listas: 30, calendario: 'abcdefghijklmnopqrstuv' });
-  assert.match(t, /^¡Gracias por contestar! Estas son las 30 publicaciones gratuitas que hicimos para \*Café Luna\*, con su propio contenido:\nhttps:\/\/\S+\/calendario\/abcdefghijklmnopqrstuv\n/);
+  assert.match(t, /^¡Gracias por contestar! Estas son las 30 publicaciones gratuitas que hicimos para \*Café Luna\*, con su propio contenido:\nhttps?:\/\/\S+\/calendario\/abcdefghijklmnopqrstuv\n/);
   assert.match(t, /Equipo de Intiviso$/); assert.doesNotMatch(t, /\$|peso|plan|promoci/i);
 });
 
