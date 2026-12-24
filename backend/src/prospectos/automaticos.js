@@ -29,7 +29,9 @@ import * as pdb from './db.js';
 // - resultados_pesan: lo aprendido influye en las ideas de las publicaciones que se escriban de ahí en adelante.
 // - fechas_locales: hasta dos publicaciones de cada cliente hablan de una fecha de Mérida (mes/fechas_mes.js, 23-dic-2026). Hacer cada una
 //   cuesta lo mismo que rehacer un video. No le escribe a nadie.
-export const NOMBRES = ['seguimiento', 'bienvenida', 'revision_telegram', 'carrusel', 'calentamiento', 'entrega', 'mes', 'planes', 'cobro_planes', 'publicar_mes', 'aviso9', 'fila_mes', 'estudio_giro', 'estudio_textos', 'ofertas', 'ofertas_dueno', 'resenas_100', 'tono_propio', 'ideas', 'tendencias_mes', 'resultados', 'resultados_pesan', 'fechas_locales'];
+// - revision_dueno: a Sebastián le llega a su Telegram cada negocio terminado, uno por uno, y al aprobarlo el siguiente (revision_dueno.js,
+//   23-dic-2026). No le escribe a nadie más.
+export const NOMBRES = ['seguimiento', 'bienvenida', 'revision_telegram', 'carrusel', 'calentamiento', 'entrega', 'mes', 'planes', 'cobro_planes', 'publicar_mes', 'aviso9', 'fila_mes', 'estudio_giro', 'estudio_textos', 'ofertas', 'ofertas_dueno', 'resenas_100', 'tono_propio', 'ideas', 'tendencias_mes', 'resultados', 'resultados_pesan', 'fechas_locales', 'revision_dueno'];
 let cache = { en: 0, v: null };
 
 async function migrar(q) {
@@ -109,4 +111,12 @@ export async function encenderOfertasUnaVez({ q = pdb.q } = {}) {
   await migrar(q);
   const puesta = await q(`INSERT INTO prospeccion.config (clave, valor) VALUES ('ofertas_inicio', $1) ON CONFLICT DO NOTHING RETURNING clave`, [new Date().toISOString()]);
   return puesta.rows.length ? cambiar('ofertas', true, { q }) : interruptores({ q, fresco: true });
+}
+
+/** Encendido de la revisión uno por uno (23-dic-2026, la pidió Sebastián). Una sola vez, con la marca 'revision_dueno_inicio': si luego se apaga a mano, no se vuelve a prender. */
+export async function encenderDuenoUnaVez({ q = pdb.q } = {}) {
+  if (q === pdb.q && !pdb.activo()) return null;
+  await migrar(q);
+  const puesta = await q(`INSERT INTO prospeccion.config (clave, valor) VALUES ('revision_dueno_inicio', $1) ON CONFLICT DO NOTHING RETURNING clave`, [new Date().toISOString()]);
+  return puesta.rows.length ? cambiar('revision_dueno', true, { q }) : interruptores({ q, fresco: true });
 }

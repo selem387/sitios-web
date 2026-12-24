@@ -71,7 +71,8 @@ test('Telegram: solo el secreto del webhook y el chat de Sebastián', async () =
   process.env.TELEGRAM_WEBHOOK_SECRET = 'sec'; process.env.TELEGRAM_CHAT_ID = '123';
   assert.equal((await atenderTelegram({}, 'otro')).motivo, 'secreto');
   assert.equal((await atenderTelegram({ callback_query: { data: 'ref:aprobar:1', message: { chat: { id: 999 } } } }, 'sec')).motivo, 'chat');
-  assert.equal((await atenderTelegram({ message: { text: '/start' } }, 'sec')).ok, true);
+  assert.equal((await atenderTelegram({ message: { text: '/start', chat: { id: 999, type: 'private' } } }, 'sec')).motivo, 'chat');
+  assert.equal((await atenderTelegram({}, 'sec')).ok, true);
   delete process.env.TELEGRAM_WEBHOOK_SECRET; delete process.env.TELEGRAM_CHAT_ID;
 });
 
