@@ -92,7 +92,7 @@ test('Revisión de Sebastián, uno por uno', { skip: !PG && 'sin PRUEBAS_PG_URL'
     const m = ultimo();
     assert.equal(String(m.chat_id), '123'); assert.match(m.text, /Café Uno/); assert.deepEqual(botones(m).map((b) => b.text), ['Aprobar']);
     const [pag, cal] = m.text.match(/https?:\/\/\S+/g);
-    assert.equal(pag, 'https://timewins.site/p/uno111?eq=1'); assert.match(cal, new RegExp(`/calendario/${uno.token}\\?eq=1$`)); assert.match(m.text, /Sus páginas \(4\)|Sus páginas \(6\)/); assert.match(m.text, /Sus publicaciones \(30\)/);
+    assert.equal(pag, 'https://timewins.site/p/uno111?eq=1'); assert.match(cal, new RegExp(`/calendario/${uno.token}\\?eq=1$`)); assert.match(m.text, /Sus páginas \(4\)|Sus páginas \(6\)/); assert.match(m.text, /Sus publicaciones \(30\)/); assert.doesNotMatch(m.text, /sin las reseñas/);
     const a = await tw.request(pag), b = await app.request(new URL(cal).pathname + '?eq=1');
     assert.equal(a.status, 200); assert.match(await a.text(), /Café Uno/); assert.equal(b.status, 200); const h = await b.text(); assert.match(h, /Texto 17/); assert.doesNotMatch(h, /Estamos terminando los videos/);
     assert.equal((await q('SELECT count(*)::int c FROM prospeccion.clics'))[0].c, 0); assert.equal((await q('SELECT abierto_en FROM prospeccion.meses WHERE negocio_id=$1', [uno.id]))[0].abierto_en, null);
@@ -126,7 +126,7 @@ test('Revisión de Sebastián, uno por uno', { skip: !PG && 'sin PRUEBAS_PG_URL'
     await D.pasadaDueno({ ahora: dia }); assert.equal(enviados().length, 0, 'espera a que termine con el que tiene abierto');
     await escribir('Aprobado'); assert.equal((await fila(tres.id)).estado, 'aprobado');
     assert.match(ultimo().text, /Tacos Dos cambió después de lo que pediste/); assert.match(ultimo().text, /- En la opción 2 cambia el título/);
-    limpiar(); await tocar(`rev:ok:${dos.id}`); assert.match(ultimo().text, /Sushi a mano/); assert.match(ultimo().text, /Ojo: .*Má K Sushi/);
+    limpiar(); await tocar(`rev:ok:${dos.id}`); assert.match(ultimo().text, /Sushi a mano/); assert.match(ultimo().text, /Ojo: .*Má K Sushi/); assert.match(ultimo().text, /se hicieron sin las reseñas de Google ni el estudio de su giro/);
   });
   await t.test('nota de voz, y cambiar de opinión sobre uno ya aprobado', async () => {
     limpiar(); await D.atenderMensajeDueno({ message_id: ++mid, chat: { id: 123, type: 'private' }, voice: { file_id: 'v' } }, { transcribir: async (u) => { assert.match(u, /\/chat\/archivos\/[\w-]+\.ogg$/); return { texto: 'quita el logo' }; } });

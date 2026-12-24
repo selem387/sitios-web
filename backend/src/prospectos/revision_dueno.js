@@ -99,13 +99,14 @@ const boton = (texto, accion, id) => [{ text: texto, callback_data: `rev:${accio
 const teclado = (filas) => ({ inline_keyboard: filas });
 const plural = (n, u, v) => `${n} ${n === 1 ? u : v}`;
 
-export function textoNegocio(n, { sitios, publicaciones, calendario, notas = [], cambios = [] }) {
+export function textoNegocio(n, { sitios, publicaciones, calendario, notas = [], cambios = [], sinMejoras = false }) {
   const pedidos = cambios.slice(-5).map((c) => `- ${String(c.texto).slice(0, 300)}`);
   return [
     cambios.length ? `${n.nombre} cambió después de lo que pediste` : `Negocio por revisar: ${n.nombre}`,
     cambios.length ? `Lo que pediste:\n${pedidos.join('\n')}` : null,
     `Sus páginas (${sitios}):\nhttps://${DOMINIOS()[0]}/p/${n.folio}?eq=1`,
     `Sus publicaciones (${publicaciones}):\n${calendario}?eq=1`,
+    sinMejoras ? 'Estas publicaciones se hicieron sin las reseñas de Google ni el estudio de su giro.' : null,
     DUDAS[n.folio] ? `Ojo: ${DUDAS[n.folio]}` : null,
     notas.length ? `Fíjate en estas publicaciones:\n${notas.slice(0, 3).map(([d, t]) => `- Día ${d}: ${String(t).slice(0, 200)}`).join('\n')}` : null,
     'Si está bien, toca Aprobar y te llega el siguiente. Si quieres un cambio, escríbelo aquí.',
@@ -122,7 +123,8 @@ async function mandar(fila, n) {
     throw new Error(`${n.folio} sin calendario`);
   }
   const notas = Object.entries(await (await import('../mes/revision.js')).notas(cal));
-  const texto = textoNegocio(n, { sitios: (await comoLasVe(n)).length, publicaciones: cal.publicaciones.length, calendario: (await import('../mes/venta.js')).urlDe(m.calendario), notas, cambios: fila.cambios });
+  const con = (await uno('SELECT mejoras FROM prospeccion.meses WHERE id=$1', [m.id]))?.mejoras?.con || [];
+  const texto = textoNegocio(n, { sinMejoras: !MEJORAS_PEDIDAS.every((k) => con.includes(k)), sitios: (await comoLasVe(n)).length, publicaciones: cal.publicaciones.length, calendario: (await import('../mes/venta.js')).urlDe(m.calendario), notas, cambios: fila.cambios });
   const x = await tg('sendMessage', { chat_id: CHAT(), text: texto, link_preview_options: { is_disabled: true }, reply_markup: teclado([boton('Aprobar', 'ok', n.id)]) });
   await pdb.q('UPDATE prospeccion.revision_dueno SET mensaje_id=$2, mensajes=array_append(mensajes, $2::bigint), enviado_en=now() WHERE negocio_id=$1', [n.id, x.message_id]);
   console.log(`[dueño] enviado ${n.folio} ${n.nombre}`);
@@ -264,7 +266,7 @@ export function iniciarDueno() {
   if (!activo()) return;
   const avisa = (e) => console.error('[dueño]', e.message);
   console.log(`[dueño] su chat ${/^\d+$/.test(CHAT()) ? 'es privado: puede escribir cambios' : 'es un GRUPO: ahí no se aceptan mensajes'}`);
-  // Sube apagada: el primero sale cuando su calendario esté rehecho con todas las mejoras. Entonces se enciende con encenderDuenoUnaVez().
-  setTimeout(() => bitacoraDueno().catch(avisa), 40000).unref?.();
+  // Encendida el 24-dic-2026: empieza con los que tienen sus guiones a mano, que no se van a rehacer; los demás llegan cuando se rehagan.
+  setTimeout(() => import('./automaticos.js').then((A) => A.encenderDuenoUnaVez()).then(() => bitacoraDueno()).catch(avisa), 40000).unref?.();
   setInterval(() => pasadaDueno().catch(avisa), 60000).unref?.();
 }
