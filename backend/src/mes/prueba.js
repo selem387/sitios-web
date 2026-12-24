@@ -66,6 +66,7 @@ export async function empezar(cuenta, celular) {
     ON CONFLICT (folio) DO UPDATE SET ${todo.filter(([k]) => k !== 'folio').map(([k]) => `${k}=EXCLUDED.${k}`).join(', ')} RETURNING id`, val)).rows[0].id;
   // Lo que pasó en la prueba anterior (solo de este negocio de prueba).
   for (const t of ['envios', 'clics', 'wa_mensajes', 'ligas']) await pdb.q(`DELETE FROM prospeccion.${t} WHERE negocio_id=$1`, [id]);
+  await pdb.q('DELETE FROM prospeccion.holas WHERE negocio_id=$1', [id]).catch(() => {}); // hola.js: la tabla nace al usarse
   await edb.q(`UPDATE calendarios SET decisiones='{}', abierto=NULL, dias_vistos='{}', planes_vistos=NULL, plan=NULL, plan_elegido=NULL WHERE referencia LIKE $1`, [`prospecto:${folio}:%`]).catch(() => {});
   await pdb.q(`DELETE FROM prospeccion.meses WHERE negocio_id=$1`, [id]);
   await pdb.q(`INSERT INTO prospeccion.revision_auto (negocio_id, token, veredicto, creado) SELECT $1, $2, 'aprobada', now() WHERE NOT EXISTS (SELECT 1 FROM prospeccion.revision_auto WHERE negocio_id=$1)`, [id, token]).catch(() => {});
