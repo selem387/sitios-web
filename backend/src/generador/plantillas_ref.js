@@ -49,7 +49,7 @@ export function listaConPlantillas(lista = [], giro, aprobadas = aprobadasDe(gir
 }
 
 // ---------------- Telegram ----------------
-const TG = () => `https://api.telegram.org/bot${process.env.TELEGRAM_BOT_TOKEN}`;
+const TG = () => `${(process.env.TELEGRAM_API_URL || 'https://api.telegram.org').replace(/\/$/, '')}/bot${process.env.TELEGRAM_BOT_TOKEN}`;
 export const telegramActivo = () => !!(process.env.TELEGRAM_BOT_TOKEN && process.env.TELEGRAM_CHAT_ID);
 
 async function tg(metodo, cuerpo) {
@@ -83,10 +83,17 @@ export async function decidir(id, aprobar) {
   return rows[0] || null;
 }
 
-/** Webhook del bot: solo acepta botones del chat de Sebastián y con el secreto del webhook. */
+/** Webhook del bot: solo acepta botones y mensajes del chat de Sebastián y con el secreto del webhook. */
 export async function atenderTelegram(update, secreto) {
   if (!process.env.TELEGRAM_WEBHOOK_SECRET || secreto !== process.env.TELEGRAM_WEBHOOK_SECRET) return { ok: false, motivo: 'secreto' };
-  const cb = update?.callback_query;
+  const cb = update?.callback_query, msj = update?.message;
+  // Lo que escribe o dicta (23-dic-2026): cambios para el negocio que está revisando (prospectos/revision_dueno.js).
+  if (msj && !cb) {
+    if (String(msj.chat?.id) !== String(process.env.TELEGRAM_CHAT_ID) || msj.chat?.type !== 'private') return { ok: false, motivo: 'chat' };
+    const D = await import('../prospectos/revision_dueno.js');
+    if (D.activo()) await D.atenderMensajeDueno(msj).catch((err) => console.error('[dueño] mensaje', err.message));
+    return { ok: true };
+  }
   if (!cb) return { ok: true };
   if (String(cb.message?.chat?.id) !== String(process.env.TELEGRAM_CHAT_ID)) return { ok: false, motivo: 'chat' };
   // Botones de los pedidos de la operadora (17-dic-2026): Sebastián decide si van al generador o se quedan en el sitio.
@@ -98,6 +105,15 @@ export async function atenderTelegram(update, secreto) {
       await tg('sendMessage', { chat_id: cb.message.chat.id, text: aviso, reply_to_message_id: cb.message.message_id }).catch(() => {});
       return { ok: true, pedido: aviso };
     }
+  }
+  if (/^rev:/.test(cb.data || '')) {
+    // Aprobar un negocio: que lo toque él, no otra persona si el chat llegara a ser un grupo.
+    if (String(cb.from?.id) !== String(process.env.TELEGRAM_CHAT_ID)) return { ok: false, motivo: 'chat' };
+    const { atenderBotonDueno } = await import('../prospectos/revision_dueno.js');
+    // Se contesta el toque de inmediato: mandar el siguiente tarda y el botón se quedaría girando.
+    await tg('answerCallbackQuery', { callback_query_id: cb.id }).catch(() => {});
+    const aviso = await atenderBotonDueno(cb.data).catch((err) => { console.error('[dueño] botón', err.message); return null; });
+    return { ok: true, revision: aviso };
   }
   const m =/^ref:(aprobar|descartar):(\d+)$/.exec(cb.data || '');
   if (!m) return { ok: true };
@@ -112,6 +128,6 @@ export async function atenderTelegram(update, secreto) {
 /** Configura el webhook del bot (se llama al arrancar si hay token, secreto y URL pública). */
 export async function configurarWebhook(urlPublica) {
   if (!process.env.TELEGRAM_BOT_TOKEN || !process.env.TELEGRAM_WEBHOOK_SECRET || !/^https:/.test(urlPublica || '')) return false;
-  await tg('setWebhook', { url: `${urlPublica}/telegram/webhook`, secret_token: process.env.TELEGRAM_WEBHOOK_SECRET, allowed_updates: ['callback_query'] }).catch((err) => console.error('[telegram] webhook', err.message));
+  await tg('setWebhook', { url: `${urlPublica}/telegram/webhook`, secret_token: process.env.TELEGRAM_WEBHOOK_SECRET, allowed_updates: ['callback_query', 'message'] }).then(() => console.log('[telegram] bot de Sebastián: botones y mensajes')).catch((err) => console.error('[telegram] webhook', err.message));
   return true;
 }

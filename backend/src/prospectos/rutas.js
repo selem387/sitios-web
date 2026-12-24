@@ -591,6 +591,8 @@ export function registerProspectosRoutes(app) {
   if (process.env.NODE_ENV !== 'test') setTimeout(() => import('./bienvenida.js').then((m) => m.probarPublicador()).then((r) => console.log('[publicador] prueba', JSON.stringify(r))).catch((e) => console.error('[publicador] prueba', e.message)), 40000).unref?.();
   if (process.env.NODE_ENV !== 'test') setTimeout(() => import('./arranque.js').then((m) => m.resumenPrimeraTanda()).then((l) => l.forEach((x) => console.log('[arranque] primera tanda', JSON.stringify(x)))).catch((e) => console.error('[arranque] primera tanda', e.message)), 45000).unref?.();
   import('./telegram_revision.js').then((m) => m.iniciarRevision()).catch((e) => console.error('[revision]', e.message));
+  // Revisión de Sebastián, un negocio a la vez por su Telegram (23-dic-2026).
+  if (process.env.NODE_ENV !== 'test') import('./revision_dueno.js').then((m) => m.iniciarDueno()).catch((e) => console.error('[dueño]', e.message));
   // Reporte diario de propuestas enviadas por Telegram, de lunes a viernes a las 7 pm (Sebastián, 15-dic-2026).
   import('./reporte_diario.js').then((m) => m.programarReporte()).catch((e) => console.error('[reporte]', e.message));
   if (process.env.NODE_ENV !== 'test') import('./operadora.js').then((m) => m.reenviarCorreoFlujoUnaVez()).catch((e) => console.error('[operadora] reenvío correo flujo', e.message));
