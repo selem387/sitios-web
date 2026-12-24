@@ -59,15 +59,15 @@ test('CANDADO: solo pasa con las páginas Y las 30 publicaciones aprobadas por l
   no({ asignado_a: 'blanca.banderasrogel95@gmail.com' }, mes(), /TimeWins/);
 });
 
-test('las plantillas no se le mandan a Meta mientras Sebastián no diga: solo se pregunta cómo van', async () => {
-  assert.equal(C.PLANTILLAS_A_META, false);
+test('las tres plantillas van a revisión de Meta (Sebastián dijo que sí el 23-dic); con crear: false solo se pregunta cómo van', async () => {
+  assert.equal(C.PLANTILLAS_A_META, true);
   process.env.YCLOUD_API_KEY = 'k';
   const pedidos = [];
   const fetchFn = async (u, o = {}) => { pedidos.push([o.method || 'GET', String(u)]); const tel = /phoneNumbers/.test(u); return { ok: tel, status: tel ? 200 : 404, json: async () => (tel ? { items: [{ phoneNumber: '+525535753914', wabaId: 'w1' }] } : {}) }; };
-  const r = await C.configurarPortadas({ fetchFn });
+  const r = await C.configurarPortadas({ fetchFn, crear: false });
   assert.deepEqual(Object.keys(r), ['propuesta_portadas_4', 'propuesta_portadas_5', 'propuesta_portadas_6']);
   assert.ok(pedidos.length >= 4 && pedidos.every(([m]) => m === 'GET'), JSON.stringify(pedidos));
-  await C.configurarPortadas({ fetchFn, crear: true, imagen: 'https://r.test/x.png' });
+  await C.configurarPortadas({ fetchFn, imagen: 'https://r.test/x.png' });
   assert.equal(pedidos.filter(([m, u]) => m === 'POST' && /whatsapp\/templates$/.test(u)).length, 3, 'con el sí, las tres');
   delete process.env.YCLOUD_API_KEY;
 });

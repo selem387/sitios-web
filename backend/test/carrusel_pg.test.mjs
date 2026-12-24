@@ -128,5 +128,4 @@ test('Carrusel de portadas: candados, envío de uno en uno, baja y medición', {
     const js = await (await import('node:fs/promises')).readFile(new URL('../src/prospectos/negocios/cliente.js', import.meta.url), 'utf8');
     assert.match(js, /data-portadas=/); assert.match(js, /¿Mandárselo a/); assert.doesNotMatch(js, /data-hace="carrusel"/);
   });
-  assert.equal(C.PLANTILLAS_A_META, false);
 });

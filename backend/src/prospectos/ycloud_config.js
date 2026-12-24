@@ -189,7 +189,7 @@ export async function configurarYcloud({ fetchFn } = {}) {
     : { ok: false, error: 'no se pausó porque el webhook nuevo no está activo' };
   const { PLANTILLA_SEGUIMIENTO } = await import('./seguimiento.js');
   const seguimiento = await configurarPlantillaExtra(PLANTILLA_SEGUIMIENTO, { fetchFn }).catch((e) => ({ ok: false, error: corto(e.message) }));
-  // Carrusel de portadas (24-dic-2026): solo lee cómo van. No las manda a Meta hasta el sí de Sebastián (PLANTILLAS_A_META).
+  // Carrusel de portadas (24-dic-2026): manda a revisión las que falten (Sebastián dijo que sí, PLANTILLAS_A_META) y lee cómo van.
   const portadas = await (await import('./carrusel.js')).configurarPortadas({ fetchFn }).catch((e) => ({ ok: false, error: corto(e.message) }));
   const nueva = await configurarPlantillaExtra(PLANTILLA_NUEVA, { fetchFn }).catch((e) => ({ ok: false, error: corto(e.message) }));
   const pubs = await configurarPlantillaExtra(PLANTILLA_PUBS, { fetchFn }).catch((e) => ({ ok: false, error: corto(e.message) }));

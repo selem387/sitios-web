@@ -15,8 +15,11 @@ import { DOMINIOS } from './correos.js';
 import { conLigaUnica } from './ligas.js';
 import { MARCAS, marcaDe } from './marca.js';
 
-/** false: el servidor no le manda estas plantillas a Meta. Se cambia a true cuando Sebastián apruebe el ejemplo. */
-export const PLANTILLAS_A_META = false;
+/** true: al arrancar, el servidor manda a revisión de Meta las que falten. Sebastián, 23-dic-2026: "Sube carrusel apagado y manda las tres
+ *  plantillas a revisión de meta." Eso no enciende el envío: sigue el interruptor 'carrusel'. */
+export const PLANTILLAS_A_META = true;
+/** La portada de ejemplo que ve Meta: una de las que vio Sebastián (Café Montejo Mérida, página 2). */
+export const EJEMPLO = { folio: 'w9dja9', pagina: 2 };
 export const MINIMO = 4, MAXIMO = 6, PUBLICACIONES = 30;
 /** Cuántos negocios lo reciben en la prueba antes de que se detenga solo. Se cambia en prospeccion.ajustes, clave 'carrusel_tope'. */
 export const TOPE_PRUEBA = 20;
@@ -151,8 +154,9 @@ export async function configurarPortadas({ fetchFn, crear = PLANTILLAS_A_META, i
     r[nombre] = { estado: e.estado, motivo: e.motivo || null };
     if (!crear || e.estado !== 'NO_EXISTE') continue;
     if (!imagen) {
-      const n = (await pdb.q(`SELECT * FROM prospeccion.negocios WHERE token IS NOT NULL AND jsonb_array_length(coalesce(opciones, '[]'::jsonb)) > 0 AND NOT baja ORDER BY resenas DESC NULLS LAST LIMIT 1`)).rows[0];
-      imagen = n ? await portada(n, visibles(n)[0]?.i || 1) : null;
+      const n = (await pdb.q(`SELECT * FROM prospeccion.negocios WHERE folio=$1 AND NOT baja`, [EJEMPLO.folio])).rows[0];
+      imagen = n ? await portada(n, EJEMPLO.pagina) : null;
+      console.log(`[carrusel] portada de ejemplo para Meta: ${imagen || 'no se pudo tomar'}`);
     }
     r[nombre] = imagen ? await Y.configurarPlantillaExtra(defPortadas(k, imagen), { fetchFn }) : { ok: false, error: 'no se pudo tomar la portada de ejemplo' };
   }
