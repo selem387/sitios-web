@@ -33,7 +33,10 @@ import * as pdb from './db.js';
 //   cuesta lo mismo que rehacer un video. No le escribe a nadie.
 // - revision_dueno: a Sebastián le llega a su Telegram cada negocio terminado, uno por uno, y al aprobarlo el siguiente (revision_dueno.js,
 //   23-dic-2026). No le escribe a nadie más.
-export const NOMBRES = ['seguimiento', 'bienvenida', 'revision_telegram', 'carrusel', 'calentamiento', 'entrega', 'mes', 'planes', 'cobro_planes', 'publicar_mes', 'aviso9', 'fila_mes', 'estudio_giro', 'estudio_textos', 'ofertas', 'ofertas_dueno', 'resenas_100', 'tono_propio', 'ideas', 'tendencias_mes', 'resultados', 'resultados_pesan', 'fechas_locales', 'revision_dueno'];
+// - hola_publicaciones: la operadora saluda al negocio a mano durante la llamada y, cuando contesta, le llega la liga de sus publicaciones
+//   aprobadas (hola.js, 24-dic-2026). El hola no lo manda el sistema.
+// - hola_prueba: lo mismo, solo con los negocios de prueba.
+export const NOMBRES = ['seguimiento', 'bienvenida', 'revision_telegram', 'carrusel', 'calentamiento', 'entrega', 'mes', 'planes', 'cobro_planes', 'publicar_mes', 'aviso9', 'fila_mes', 'estudio_giro', 'estudio_textos', 'ofertas', 'ofertas_dueno', 'resenas_100', 'tono_propio', 'ideas', 'tendencias_mes', 'resultados', 'resultados_pesan', 'fechas_locales', 'revision_dueno', 'hola_publicaciones', 'hola_prueba'];
 let cache = { en: 0, v: null };
 
 async function migrar(q) {
