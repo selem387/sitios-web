@@ -76,6 +76,13 @@ test('Rehacer los calendarios con las mejoras', { skip: !PG && 'sin PRUEBAS_PG_U
     await gasta(1, 20000); await gasta(6, 0); assert.equal((await M.siguiente()).negocio_id, 6);
     assert.equal((await R.estadoTanda({ tope_total: 0.5 })).frenada, true); assert.deepEqual(R.frenadosTanda(await R.estadoTanda({ tope_total: 0.5 })), ['rest06']);
   });
+  await t.test('en pausa no empieza ni sigue ninguno, no se borra nada, y al reanudar sigue donde iba', async () => {
+    const antes = await fila('rest06'); assert.deepEqual(await R.correrPlan({ plan: { paso: 'pausa-x', pausar: 'espera algo' }, log }), { pausa: 'espera algo' });
+    assert.equal(await M.siguiente(), null); assert.equal(await M.siguiente({ sinGuiones: true }), null); assert.deepEqual(await R.avanzar({ escritos, log }), []); assert.match((await R.frenoDe(antes))({}), /detenida: espera algo/);
+    assert.match(logs.at(-1), /DETENIDA: espera algo; a medias o sin empezar: rest06/); assert.deepEqual((await fila('rest06')).publicaciones, antes.publicaciones);
+    assert.equal(await R.correrPlan({ plan: { paso: 'pausa-x', pausar: 'espera algo' }, log }), null, 'una sola vez');
+    await R.correrPlan({ plan: { paso: 'sigue-x', seguir: true }, log }); assert.equal((await M.siguiente()).negocio_id, 6); assert.equal((await R.estadoTanda()).frenada, false);
+  });
   await t.test('a media hechura: los textos y los videos que ya llevaba se quedan, y no se pide ni uno más', async () => {
     const f = await fila('rest06'), freno = await R.frenoDe(f); assert.equal(freno({ letras: 1000 }), null); assert.match(freno({ letras: 60000 }), /pasó de su tope de 1\.75/);
     assert.equal(await R.frenoDe({ ...f, listo_en: new Date() }), null, 'el ya entregado no se detiene'); assert.equal(await R.frenoDe(await fila('rest02')), null, 'ni el que no es de la tanda');
