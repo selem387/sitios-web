@@ -8,6 +8,8 @@ import * as pdb from './db.js';
 // - revision_telegram: el prospecto que le toca revisar a la operadora le llega también a su Telegram (13-dic-2026).
 // - entrega: al cliente que pagó le llegan por WhatsApp los avisos de su dominio, su página publicada y su panel
 //   (publicacion_pagada.js, 17-dic-2026). Apagado, le llegan a la operadora para que los mande ella.
+// - carrusel: la operadora puede mandarle a un negocio el WhatsApp con las portadas de sus páginas, uno por uno y solo con sus páginas y
+//   sus 30 publicaciones aprobadas (carrusel.js). Encenderlo no manda nada: hace que aparezca el botón.
 // - calentamiento: antes del primer WhatsApp, la operadora comenta su publicación estrella y sale al día siguiente (16-dic-2026).
 // - mes: al otro día en la mañana se manda la liga del calendario con sus publicaciones (mes/venta.js, 22-dic-2026).
 // - planes: los tres planes, cuando terminó de ver su calendario (mes/venta.js).

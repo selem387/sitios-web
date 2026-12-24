@@ -114,6 +114,7 @@ function ficha() {
       p = `<a class="b2" href="${info(b)}">Info del negocio</a>` + (ya || b.prueba ? waForm(b, 'enviar', 'Mandar por WhatsApp') + AVISO + OTRO() : '') + (ya ? '<button class="b2" type="button" data-hace="ya-lo-mande">Ya lo mandé</button>' : '') + (ya ? '' : '<button class="enlace" type="button" data-hace="no-pedir">No mandarlo mañana</button>');
     } else p = `<a class="b2" href="${info(b)}">Info del negocio</a>` + (k?.estado === 'comentado' || b.fila ? '' : b.cel ? waForm(b, 'enviar', 'Enviar Propuestas') + AVISO + OTRO() : '<p>No tiene un celular al que escribirle.</p>' + OTRO('b1')) + '<button class="enlace" type="button" data-hace="quitar-aprobacion">Regresar a Por revisar</button>';
   }
+  if (b.carr) p = `<button class="b1" type="button" data-portadas="${b.f}">Mandar WhatsApp con sus ${b.carr.n} portadas</button>` + p.replaceAll('class="b1"', 'class="b2"');
   if (b.e === 'enviados' && b.sinWa) { c = `<div class="nota"><b>${esc(b.s)}.</b>Para darle seguimiento, copia este mensaje y mándaselo por ahí mismo.${b.redes.length ? `<div class="par">${b.redes.map(([t, l]) => `<a class="b2" href="${esc(l)}" target="_blank" rel="noopener">Abrir su ${t}</a>`).join('')}</div>` : ''}</div>` + carta('Seguimiento', b.texto); p = copia() + '<button class="b2" type="button" data-hace="contesto">Ya me contestó</button>' + (b.otroMano ? '<button class="enlace" type="button" data-hace="deshacer">No lo mandé, regresarlo a Por enviar</button>' : ''); }
   else if (b.e === 'enviados') { c = `<div class="nota"><b>${esc(b.s)}</b>${b.d ? `Se le escribió hace ${b.d} día${b.d > 1 ? 's' : ''}.` : 'Se le escribió hoy.'}</div>` + para(b) + carta('Seguimiento que va a leer', b.texto); p = waForm(b, 'seguir', 'Enviar seguimiento') + AVISO + (b.mano ? OTRO('b2') : '') + '<button class="b2" type="button" data-hace="contesto">Ya me contestó por otro lado</button>' + (b.mano ? '<button class="enlace" type="button" data-hace="deshacer">No lo mandé, regresarlo a Por enviar</button>' : ''); }
   if (b.e === 'interesados') { c = `<div class="nota"><b>${esc(b.s)}</b></div><div><h3>Su último mensaje</h3><div class="msg el">${esc(b.m || 'Contestó por otro medio.')}</div></div><div><h3>Tu respuesta</h3><textarea id="resp" name="texto" form="fr" required maxlength="3000" aria-label="Tu respuesta" placeholder="Escribe tu respuesta"></textarea></div>` + para(b); p = waForm(b, 'responder', 'Enviar respuesta').replace('<form ', '<form id="fr" ') + AVISO; }
@@ -155,6 +156,13 @@ function preguntaLiberar(f) {
   $('v').showModal();
 }
 
+/* ---------------- WhatsApp con las portadas ---------------- */
+function preguntaPortadas(f) {
+  const b = items.find((x) => x.f === f); if (!b?.carr) return;
+  $('v').innerHTML = `<h2 id="vt">¿Mandárselo a ${esc(b.n)}?</h2><p>Sale en este momento al ${esc(b.cel)}, desde el número de Intiviso, con las ${b.carr.n} portadas de sus páginas. No se puede deshacer.</p><div class="msg">${esc(b.carr.texto)}</div><button class="b1" type="button" data-manda="${b.f}">Sí, mandarlo</button><button class="enlace" type="button" data-entendido>Todavía no</button>`;
+  $('v').showModal();
+}
+
 /* ---------------- Avisos y acciones ---------------- */
 function toast(t, deshacer = null, seg = 8) { des = deshacer; $('toast').firstElementChild.textContent = t; $('toast').querySelector('button').hidden = !deshacer; $('toast').hidden = false; clearTimeout(reloj); reloj = setTimeout(() => { $('toast').hidden = true; des = null; }, seg * 1000); }
 let pidiendo = false;
@@ -183,6 +191,7 @@ document.addEventListener('click', (ev) => {
   const t = ev.target.closest('button'); if (!t) return; const x = t.dataset;
   if (x.tab) return ir(x.tab); if (x.pide) return pide(x.pide, t); if (x.abre) return abre(x.abre); if (x.sig) return items.find((b) => b.f === x.sig)?.nuevo ? pide(x.sig, t) : abre(x.sig);
   if ('entendido' in x) return $('v').close(); if (x.arrepiente) { $('v').close(); return hace(x.arrepiente, 'no-pedir'); }
+  if (x.portadas) return preguntaPortadas(x.portadas); if (x.manda) { t.disabled = true; t.textContent = 'Mandando. Tarda un minuto.'; return hace(x.manda, 'carrusel').then(() => $('v').close()); }
   if (x.libera) return preguntaLiberar(x.libera); if (x.suelta) { $('v').close(); return hace(x.suelta, 'liberar'); }
   if ('limpia' in x) { S.q = S.giro = S.op = ''; campos(); return pinta(); }
   if ('cierra' in x) return $('d').close();

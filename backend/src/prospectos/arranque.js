@@ -279,7 +279,7 @@ form.in{display:inline}label{font-size:14px}`;
 
 const hora = (d) => (d ? new Date(d).toLocaleString('es-MX', { timeZone: 'America/Merida', day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit' }) : '');
 
-export function paginaArranque({ lista, emb, quien, general, tandas, plantilla, base = '', carrusel = false, aviso = '' }) {
+export function paginaArranque({ lista, emb, quien, general, tandas, plantilla, base = '', aviso = '' }) {
   const q = `?firma=${encodeURIComponent(quien)}`;
   const t = emb.total;
   const kpis = [['Enviadas', t.enviadas], ['Abrieron', t.abrieron], ['Respondieron', t.respondieron], ['Eligieron', t.eligieron], ['Liga de pago', t.liga_de_pago], ['Pagaron', t.pagaron]]
@@ -287,10 +287,7 @@ export function paginaArranque({ lista, emb, quien, general, tandas, plantilla, 
   const tarjeta = (n, i) => {
     const texto = mensajeManual(n, { quien });
     return `<article class="card"><div class="top"><div><span class="n">${i + 1}</span><b>${esc(n.nombre)}</b><div class="mut">${esc(n.tipo || n.giro || '')} · ${n.rating ? `${n.rating} ⭐ · ` : ''}${Number(n.resenas || 0).toLocaleString('es-MX')} reseñas · +${celular(n)}</div></div><span class="chip">${n.puntaje}</span></div>
-<pre>${esc(texto)}</pre><div class="acc">${carrusel
-    // Con la plantilla de carrusel aprobada y el interruptor 'carrusel' encendido, el envío sale directo por YCloud (carrusel.js).
-    ? `<form class="in" method="post" action="${base}/arranque/carrusel/${n.folio}${q}"><button class="btn wa">Enviar por WhatsApp</button></form>`
-    : `<a class="btn wa" href="${base}/arranque/enviar/${n.folio}${q}">Abrir WhatsApp y marcar enviado</a>`}<a class="btn sec" href="${esc(ligaDe(n))}?eq=1" target="_blank" rel="noopener">Ver propuesta</a></div></article>`;
+<pre>${esc(texto)}</pre><div class="acc"><a class="btn wa" href="${base}/arranque/enviar/${n.folio}${q}">Abrir WhatsApp y marcar enviado</a><a class="btn sec" href="${esc(ligaDe(n))}?eq=1" target="_blank" rel="noopener">Ver propuesta</a></div></article>`;
   };
   // Primera tanda (10) y las siguientes, para ir de 10 en 10.
   const tarjetas = lista.length ? `<h3 style="margin-top:14px">Primera tanda (${Math.min(10, lista.length)})</h3>${lista.slice(0, 10).map(tarjeta).join('')}`
@@ -307,7 +304,7 @@ export function paginaArranque({ lista, emb, quien, general, tandas, plantilla, 
 <label>Por tanda<br><input name="tamano" type="number" min="1" max="50" value="${tandas.tamano}"></label><label>Cada (horas)<br><input name="cada_horas" type="number" min="1" max="24" value="${tandas.cada_horas}"></label><label>Máximo al día<br><input name="tope_dia" type="number" min="1" max="200" value="${tandas.tope_dia}"></label>
 <button class="btn ${tandas.encendido ? 'sec' : 'wa'}" name="encendido" value="${tandas.encendido ? '0' : '1'}">${tandas.encendido ? 'Apagar tandas' : 'Encender tandas'}</button><button class="btn sec" name="encendido" value="${tandas.encendido ? '1' : '0'}">Guardar números</button></form></div>` : '';
   return `<!doctype html><html lang="es"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="robots" content="noindex,nofollow"><title>Arranque de ventas</title><style>${CSS}</style></head><body><div class="w">
-<div class="arriba">${botonSalir({ clase: 'salir' })}</div><h1>Arranque de ventas de páginas</h1><p class="mut" style="margin-top:6px">Los ${lista.length} prospectos más prometedores, con su mensaje listo. ${carrusel ? 'Cada botón manda por WhatsApp, desde el número de Intiviso, el carrusel con los 3 diseños mejor calificados y el botón para ver 3 más.' : 'Cada botón abre WhatsApp con el mensaje escrito: solo toca enviar.'}</p>${aviso ? `<div class="nota">${esc(aviso)}</div>` : ''}
+<div class="arriba">${botonSalir({ clase: 'salir' })}</div><h1>Arranque de ventas de páginas</h1><p class="mut" style="margin-top:6px">Los ${lista.length} prospectos más prometedores, con su mensaje listo. Cada botón abre WhatsApp con el mensaje escrito: solo toca enviar.</p>${aviso ? `<div class="nota">${esc(aviso)}</div>` : ''}
 <div class="nota">Todas pasaron la revisión automática. Mándalos desde el WhatsApp Business de Intiviso (${numeroIntiviso()}): así Ari contesta y las respuestas se miden solas. Ve de 10 en 10 y espera a ver respuestas antes de seguir. La página va de regalo; Ari les cobra solo las publicaciones (${peso(PRECIO_PUBLICACION)} cada una por red).</div>
 <form method="get" style="margin-top:12px" class="mut"><label>Firmar como <input name="firma" value="${esc(quien)}"></label> <button class="btn sec" style="min-height:36px;padding:6px 12px">Cambiar</button></form>
 <h2>Embudo</h2><div class="kpi">${kpis}</div><p class="mut" style="margin-top:6px">A mano: ${emb.a_mano.enviadas} enviadas · ${emb.a_mano.abrieron} abrieron · ${emb.a_mano.respondieron} respondieron · ${emb.a_mano.pagaron} pagaron. Hoy: ${emb.hoy.enviadas} enviadas.</p>

@@ -3,7 +3,6 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { publicacionDe, valeLaPena, horaManana, textoOperadora, sugerir, BOTON_YA_COMENTE, BOTON_SIN_COMENTAR } from '../src/prospectos/calentamiento.js';
 import { estrellaDeRedes } from '../src/prospectos/redes_enriquecer.js';
-import { defCarrusel, cuerpoCarrusel, textoCarrusel, PLANTILLA_CARRUSEL_COMENTARIO, PLANTILLA_CARRUSEL_NOMBRE } from '../src/prospectos/carrusel.js';
 import { destacadasDe } from '../../extractor/src/fuentes.js';
 
 test('extractor: cada publicación con liga trae me gusta y comentarios (Instagram y Facebook)', () => {
@@ -52,21 +51,6 @@ test('texto para la operadora: liga, comentario y los dos botones', () => {
   assert.match(t, /https:\/\/i\/1/);
   assert.match(t, /120 me gusta, 8 comentarios/);
   assert.ok(t.includes(BOTON_YA_COMENTE) && t.includes(BOTON_SIN_COMENTAR));
-});
-
-test('plantilla con comentario: 4 variables, no empieza ni termina en variable; el envío usa la referencia', () => {
-  const d = defCarrusel('https://r/x.png', { dominio: 'timewins.site', comentario: true });
-  assert.equal(d.nombre, PLANTILLA_CARRUSEL_COMENTARIO);
-  const cuerpo = d.componentes[0];
-  assert.equal(cuerpo.example.body_text[0].length, 4);
-  assert.match(cuerpo.text, /^Hola,/);
-  assert.doesNotMatch(cuerpo.text.trim(), /\}\}$/);
-  const v = { negocio: 'La Trankera', operadora: 'Jessica', liga: 'https://timewins.site/p/ab', folio: 'ab', tarjetas: [], referencia: 'su foto del pan de elote en Instagram' };
-  const c = cuerpoCarrusel('529991234567', v);
-  assert.equal(c.template.name, PLANTILLA_CARRUSEL_COMENTARIO);
-  assert.deepEqual(c.template.components[0].parameters.map((p) => p.text), ['La Trankera', 'Jessica', 'su foto del pan de elote en Instagram', 'https://timewins.site/p/ab']);
-  assert.match(textoCarrusel(v), /Ayer le dejamos un comentario en su foto del pan de elote en Instagram/);
-  assert.equal(cuerpoCarrusel('529991234567', { ...v, referencia: null }).template.name, PLANTILLA_CARRUSEL_NOMBRE);
 });
 
 test('solo los que valen la pena: 100 reseñas o 50 de interacción en su estrella; el perfil solo no cuenta', () => {

@@ -184,6 +184,9 @@ export async function paraPagina(f, { ahora = new Date(), operadora = null, libe
     const c = f.calentamiento;
     if (['por_comentar', 'comentado'].includes(c?.estado)) x.com = { estado: c.estado, red: c.red === 'facebook' ? 'Facebook' : 'Instagram', liga: /^https:\/\//.test(c.liga || '') ? c.liga : '', texto: c.comentario || '' };
     if (porSalir(f)) x.fila = 1;
+    // El WhatsApp con las portadas: solo llega a la página cuando ya aprobó sus páginas y sus 30 publicaciones (carrusel.js, candado).
+    const C = await import('./carrusel.js');
+    if (cel && !x.fila && (await C.estadoCarrusel(f).catch(() => ({}))).listo) x.carr = { texto: C.cuerpo(f.nombre), n: C.portadasDe(f).length };
     // "Generar propuestas" en lugar de enviar (23-dic-2026): con el aviso de las 9 encendido, y siempre en el negocio de prueba.
     if (enRecorrido(f)) { x.pedido = f.recorrido.avisado_en ? 'avisado' : 'manana'; if (!f.recorrido.avisado_en) x.s = 'El mensaje te llega mañana a las 9'; else x.s = 'Ya te llegó su mensaje por Telegram'; }
     else if (f.prueba || await aviso9()) { x.nuevo = 1; if (x.mes?.estado) x.mes = { ...x.mes, estado: x.mes.estado.replace('Se envían un día después de sus propuestas', 'Van en la misma liga que sus propuestas') }; }
@@ -436,6 +439,8 @@ export function registrarNegocios(app, operador, deps = {}) {
     pedir: async (n, c, cuenta) => { const { e } = etapaDe(n, await nv(n)); if (e !== 'listos') return { ok: false, motivo: 'Primero hay que aprobar sus propuestas.' }; if (!n.prueba && !(await aviso9())) return { ok: false, motivo: 'El aviso de las 9 todavía está apagado. Por ahora se manda a mano.' }; return pedir(n, { por: cuenta.email || cuenta.id || null }); },
     'no-pedir': (n) => cancelar(n),
     'ya-lo-mande': async (n, c, cuenta) => { const r = await abrirEnvio(n, { correo: cuenta.email || null }); return r.ok ? { ok: true, mensaje: `${n.nombre} pasó a Enviados.` } : r; },
+    // El WhatsApp con las portadas de sus páginas (carrusel.js). Este sí lo manda el servidor: la página pregunta antes.
+    carrusel: async (n, c, cuenta) => { const r = await (await import('./carrusel.js')).enviarCarrusel(n, { correo: cuenta.email || null }); return r.ok ? { ok: true, mensaje: `Se le mandó a ${n.nombre} el WhatsApp con ${r.enviados.length} portadas. Ya está en Enviados.` } : { ok: false, motivo: `No se mandó: ${r.motivo}.` }; },
     contesto: async (n) => { await (await import('./arranque.js')).marcarRespondio(n); return { ok: true, mensaje: `${n.nombre} pasó a Interesados.` }; },
     // Su número no tiene WhatsApp: el mensaje para copiar y por dónde mandarlo, y luego por dónde se lo mandó.
     'otro-medio': (n) => otroMedio(n),
