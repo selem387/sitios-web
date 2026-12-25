@@ -35,7 +35,7 @@ import * as pdb from './db.js';
 //   23-dic-2026). No le escribe a nadie más.
 // - hola_publicaciones: la operadora saluda al negocio a mano durante la llamada y, cuando contesta, le llega la liga de sus publicaciones
 //   aprobadas (hola.js, 24-dic-2026). El hola no lo manda el sistema.
-// - hola_prueba: lo mismo, solo con los negocios de prueba.
+// - hola_prueba: lo mismo, solo con el celular de Sebastián y su negocio de prueba (mes/prueba_hola.js).
 // - turnos: los negocios que Sebastián ya aprobó se reparten por turnos en Telegram, uno por persona, con plazo para tomarlo (turnos.js,
 //   25-dic-2026). No le escribe a ningún negocio.
 // - turnos_prueba: lo mismo, solo con Sebastián y su negocio de prueba.

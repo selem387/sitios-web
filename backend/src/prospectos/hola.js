@@ -8,16 +8,19 @@
 // - Si contesta un mensaje automático, no cuenta como respuesta: se sigue esperando a una persona. Si dice que no o que es número
 //   equivocado, no se le manda nada.
 // - Después de mandarlas, Ari no entra: lo que escriba el negocio le llega a la operadora, que es quien habló con él.
-// Interruptores (automaticos.js), los dos nacen APAGADOS: 'hola_publicaciones' para los negocios y 'hola_prueba' solo para los negocios
-// de prueba (mes/prueba.js). Apagados, whatsapp.js trabaja igual que antes.
+// Interruptores (automaticos.js), los dos nacen APAGADOS: 'hola_publicaciones' para los negocios y 'hola_prueba' solo para el
+// celular de Sebastián, con el negocio de prueba que prepara mes/prueba_hola.js (25-dic-2026). Apagados, whatsapp.js trabaja igual que antes.
 import * as pdb from './db.js';
 import { interruptores } from './automaticos.js';
 import { SQL_MES, urlDe } from '../mes/venta.js';
 import { MARCAS, marcaDe } from './marca.js';
+import { SEBASTIAN } from './reporte_diario.js';
 
 export const PUBLICACIONES = 30, MINIMO_PAGINAS = 4;
 /** Un hola que nadie contestó en estos días ya no espera nada. */
 export const DIAS_ESPERA = 7;
+/** De quién es el negocio de esta prueba (asignado_a). Los de prueba de los operadores son otros y aquí no entran. */
+export const CUENTA_PRUEBA = 'prueba.hola';
 
 let listo = null;
 export function migrarHola() {
@@ -96,7 +99,8 @@ export async function candidatos(cel10) {
     OR EXISTS (SELECT 1 FROM prospeccion.envios v WHERE v.negocio_id=n.id AND v.canal='whatsapp' AND ${diezSql('v.destino')}=$1) ORDER BY n.id`, [cel10])).rows;
 }
 const porId = async (id) => (await pdb.q(`${FILA} WHERE n.id=$1`, [id])).rows[0] || null;
-const prendido = (v, f) => Boolean(f.prueba ? v.hola_prueba : v.hola_publicaciones);
+/** ¿Se atiende a este negocio en este número? cel = 10 dígitos de con quién es el mensaje, que es también a donde se contesta. */
+export const prendido = (v, f, cel) => Boolean(f.prueba ? v.hola_prueba && f.asignado_a === CUENTA_PRUEBA && cel === SEBASTIAN : v.hola_publicaciones);
 const alguno = (v) => v.hola_publicaciones || v.hola_prueba;
 
 const guardar = async (id, de, texto, externo) => (await pdb.q(`INSERT INTO prospeccion.wa_mensajes (negocio_id, de, texto, externo) VALUES ($1,$2,$3,$4) ON CONFLICT DO NOTHING RETURNING id`, [id, de, texto, externo])).rows.length > 0;
@@ -111,7 +115,7 @@ export async function alSaludar(s, { avisar, segundoPlano }) {
   // La operadora ya le mandó su calendario a mano: que no le llegue dos veces.
   if (/\/calendario\/[\w-]{22}/.test(s.texto)) { await pdb.q(`UPDATE prospeccion.holas SET estado='a_mano' WHERE cel=$1 AND estado='espera'`, [s.a]); return null; }
   if (!/\b(?:hol+a|buen)/i.test(s.texto)) return null;
-  const filas = (await candidatos(s.a)).filter((f) => prendido(v, f) && esHola(s.texto, f.nombre));
+  const filas = (await candidatos(s.a)).filter((f) => prendido(v, f, s.a) && esHola(s.texto, f.nombre));
   if (!filas.length) return null;
   const faltan = new Map();
   for (const f of filas) faltan.set(f, await falta(f));
@@ -123,7 +127,7 @@ export async function alSaludar(s, { avisar, segundoPlano }) {
   }
   const f = listos[0] || filas.find((x) => x.mes_pub) || filas[0];
   // Clientes, a quien ya se le mandaron así y quien ya platicaba con nosotros: ahí un "hola" es un saludo más.
-  if (['pagado', 'baja'].includes(f.pago_estado) || (f.hola?.estado === 'enviado' && !f.prueba) || (!f.hola && f.hablo)) return null;
+  if (['pagado', 'baja'].includes(f.pago_estado) || (f.hola?.estado === 'enviado' && !f.prueba) || (!f.hola && f.hablo && !f.prueba)) return null;
   if (!(await guardar(f.id, 'operadora', s.texto, s.ids[0] || null))) return { atiende: true, operador: true, repetido: true };
   await pdb.q(`INSERT INTO prospeccion.holas AS h (negocio_id, cel, estado) VALUES ($1,$2,'espera')
     ON CONFLICT (negocio_id) DO UPDATE SET cel=EXCLUDED.cel, estado='espera', hola_en=now(), automatico_en=NULL, respondio_en=NULL WHERE h.estado <> 'enviando' OR h.hola_en < now() - interval '10 minutes'`, [f.id, s.a]);
@@ -141,7 +145,7 @@ export async function alContestar(m, { avisar, mandar, segundoPlano }) {
   await migrarHola();
   const h = (await pdb.q(`SELECT * FROM prospeccion.holas WHERE cel=$1 AND estado IN ('espera','enviando') AND hola_en > now() - $2::int * interval '1 day' ORDER BY hola_en DESC LIMIT 1`, [m.de, DIAS_ESPERA])).rows[0];
   const n = h && await porId(h.negocio_id);
-  if (!n || !prendido(v, n)) return null;
+  if (!n || !prendido(v, n, m.de)) return null;
   if (!(await guardar(n.id, 'prospecto', m.texto, m.id))) return { atiende: true, repetido: true };
   await pdb.actualizar(n.id, { ultimo_entrante: new Date() });
   segundoPlano(() => responder(n, h, m, { avisar, mandar }));
