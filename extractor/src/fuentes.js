@@ -104,6 +104,21 @@ export function fotosDePosts(posts = [], fuente) {
 }
 
 /**
+ * Cuándo se publicó, en ISO, o null. El actor de publicaciones de Facebook manda `time` en ISO y `timestamp` en segundos: hasta el
+ * 25-dic-2026 se leía primero el número, Date.parse no lo entendía y la fecha se perdía en todas las de Facebook.
+ */
+export function fechaDePost(p) {
+  for (const v of [p?.time, p?.timestamp, p?.date, p?.publishedAt, p?.takenAtTimestamp]) {
+    if (v == null || v === '') continue;
+    const n = typeof v === 'number' || /^\d{9,13}$/.test(v) ? Number(v) : null;
+    const f = new Date(n == null ? v : n < 1e12 ? n * 1000 : n);
+    // Ni antes de que existiera Facebook ni en el futuro: eso no es la fecha de una publicación.
+    if (!Number.isNaN(+f) && +f > Date.UTC(2004, 0, 1) && +f < Date.now() + 2 * 86400000) return f.toISOString();
+  }
+  return null;
+}
+
+/**
  * Publicaciones con texto (13-dic-2026, para el blog de cada sitio): {clave, fuente, texto, fecha, liga}.
  * `clave` = "<fuente>:<posición>", la misma que llevan sus fotos en fotosDePosts.
  */
@@ -112,8 +127,7 @@ export function publicacionesDe(posts = [], fuente) {
   posts.forEach((p, k) => {
     const texto = limpio(p?.caption || p?.text || p?.message || p?.postText || '').slice(0, 2500);
     if (texto.length < 40) return;
-    const f = p?.timestamp || p?.time || p?.date || p?.publishedAt || (typeof p?.takenAtTimestamp === 'number' ? new Date(p.takenAtTimestamp * 1000).toISOString() : null);
-    const fecha = f && !Number.isNaN(Date.parse(f)) ? new Date(f).toISOString() : null;
+    const fecha = fechaDePost(p);
     const liga = [p?.url, p?.postUrl, p?.topLevelUrl, p?.facebookUrl].find(esUrl) || null;
     out.push({ clave: `${fuente}:${k}`, fuente, texto, fecha, liga, id: String(p?.id || p?.postId || p?.shortCode || `${fuente}${k}`) });
   });
@@ -131,9 +145,8 @@ export function destacadasDe(posts = [], fuente) {
   posts.forEach((p) => {
     const liga = [p?.url, p?.postUrl, p?.topLevelUrl, p?.facebookUrl].find(esUrl) || null;
     if (!liga) return;
-    const f = p?.timestamp || p?.time || p?.date || p?.publishedAt || (typeof p?.takenAtTimestamp === 'number' ? new Date(p.takenAtTimestamp * 1000).toISOString() : null);
     out.push({ fuente, liga, texto: limpio(p?.caption || p?.text || p?.message || p?.postText || '').slice(0, 400),
-      fecha: f && !Number.isNaN(Date.parse(f)) ? new Date(f).toISOString() : null,
+      fecha: fechaDePost(p),
       me_gusta: num(p?.likesCount, p?.likes, p?.reactionsCount, p?.reactions, p?.topReactionsCount),
       comentarios: num(p?.commentsCount, p?.comments) });
   });

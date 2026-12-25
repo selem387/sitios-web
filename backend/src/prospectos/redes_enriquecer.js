@@ -164,7 +164,7 @@ export function entradasDeRedes(res) {
     const origenId = `${p.fuente}:${p.id || p.clave}`;
     const publicada = p.fecha || new Date().toISOString();
     const titulo = tituloDe(texto, publicada);
-    out.push({ origen: 'redes', origen_id: origenId, titulo, slug: slugDe(titulo, origenId), texto, publicada,
+    out.push({ origen: 'redes', origen_id: origenId, titulo, slug: slugDe(titulo, origenId), texto, publicada, fecha_real: Boolean(p.fecha),
       imagenes: (p.fotos || []).filter((u) => /^https:\/\//.test(u)).slice(0, 6), videos: [],
       redes: /^https:\/\//.test(p.liga || '') ? [{ red: p.fuente, url: p.liga }] : [] });
     if (out.length >= 12) break;

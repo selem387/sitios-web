@@ -5,6 +5,7 @@ import * as edb from '../entrevista/db.js';
 import { anunciosDe } from './ofertas.js';
 import { esVegano, sinOpciones, hablaDeCarne } from '../generador/kit/promesas.js';
 import { giroReal } from './giro.js';
+import { fechaLocal } from './fechas.js';
 
 const limpio = (s, max = 600) => String(s ?? '').replace(/\s+/g, ' ').trim().slice(0, max);
 const DIA = 86400e3;
@@ -40,19 +41,20 @@ export function fotosUtiles(assets) {
 export function publicacionesDe(n) {
   const out = [], vistos = new Set(), leido = [n?.redes_en, n?.redes_datos?.en].filter(Boolean).map((x) => +new Date(x));
   const dudosa = (f) => leido.some((x) => Math.abs(x - f) < 1.5 * DIA);
-  const poner = (texto, fecha, liga, red) => {
+  // sabida: la red dijo la fecha, así que no puede ser la del día en que se leyó.
+  const poner = (texto, fecha, liga, red, sabida = false) => {
     const t = limpio(texto, 900), k = t.toLowerCase().replace(/[^a-z0-9ñáéíóú]/g, '').slice(0, 70);
     if (t.length < 15 || vistos.has(k)) return;
     vistos.add(k);
     const f = fecha ? new Date(typeof fecha === 'number' && fecha < 1e12 ? fecha * 1000 : fecha) : null;
-    out.push({ texto: t, fecha: f && !Number.isNaN(+f) && !dudosa(+f) ? f.toISOString().slice(0, 10) : null, liga: liga || null, red });
+    out.push({ texto: t, fecha: f && !Number.isNaN(+f) && (sabida || !dudosa(+f)) ? (/^\d{4}-\d\d-\d\d$/.test(fecha) ? fecha : fechaLocal(f)) : null, liga: liga || null, red });
   };
   for (const red of ['instagram', 'facebook']) {
     const r = n?.redes?.[red];
     if (!r || typeof r !== 'object') continue;
     for (const p of r.ultimas || r.publicaciones || []) poner(p.texto || p.caption || p.text, p.fecha || p.timestamp || p.time, p.liga || p.url, red);
   }
-  for (const p of n?.redes_datos?.blog || []) poner(p.texto, p.publicada, p.redes?.[0]?.url, p.redes?.[0]?.red || 'redes');
+  for (const p of n?.redes_datos?.blog || []) poner(p.texto, p.publicada, p.redes?.[0]?.url, p.redes?.[0]?.red || 'redes', p.fecha_real === true);
   for (const p of n?.blog_pendiente || []) poner(p.texto, p.publicada, p.permalink, p.fuente || 'redes');
   if (n?.redes_datos?.estrella?.texto) poner(n.redes_datos.estrella.texto, n.redes_datos.estrella.fecha, n.redes_datos.estrella.liga, n.redes_datos.estrella.fuente || 'redes');
   return out.sort((a, b) => String(b.fecha || '').localeCompare(String(a.fecha || ''))).slice(0, 40);

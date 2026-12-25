@@ -145,7 +145,7 @@ test('la página escapa lo que viene de fuera y al dueño le habla de tú', () =
   const s = { faltan: [{ ...una(CAFE), texto: '<script>alert(1)</script> $80', original: '<img src=x onerror=1>', liga: 'https://facebook.com/x?a=1&b="2"' }], otraFecha: [], vigentes: [{ ...OF, respondio: 'dueño' }], vencidas: [], no: [] }, n = { nombre: 'Café <b>Luna</b>', folio: 'aaaa11' };
   const e = cuerpo(n, s, { accion: '/x', puede: true, usadas: { 7: [5, 9] } }), d = cuerpo(n, s, { accion: '/x', dueno: true });
   for (const h of [e, d]) { assert.doesNotMatch(h, /<script>|<img src=x|<b>Luna/); assert.match(h, /Lo que nadie confirme no sale|Solo publicamos lo que confirmes/); }
-  assert.match(e, /Sale en las publicaciones 5 y 9/); assert.match(d, /tus promociones/); assert.match(d, /Lo anunciaste en tu Facebook, sin fecha/); assert.doesNotMatch(d, /Hacer su publicación|Sale en las publicaciones/);
+  assert.match(e, /Sale en las publicaciones 5 y 9/); assert.match(d, /tus promociones/); assert.match(d, /Lo anunciaste en tu Facebook\. <b>Abre la publicación para ver de cuándo es\./); assert.doesNotMatch(d, /Hacer su publicación|Sale en las publicaciones/);
 });
 test('lo que a un cliente le regalaron una vez no se vuelve promesa (Osteria Piccoli, un postre)', async () => {
   const O = await import('../src/mes/ofertas.js'), queda = (t) => { const m = { resenas: [{ nombre: 'Ana', texto: `Muy rica la pasta. ${t}` }] }; O.limpiarMaterial(m); return m.resenas[0].texto; };
