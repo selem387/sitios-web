@@ -232,9 +232,13 @@ async function ronda(modo, ahora, j) {
 async function entrar(modo, ahora, por) {
   for (const f of por.values()) {
     if (modo === 'real' && f.asignado_a) continue;
-    const r = await uno(`INSERT INTO prospeccion.rondas AS r (negocio_id, modo, estado, desde) VALUES ($1,$2,'ronda',$3)
-      ON CONFLICT (negocio_id) DO UPDATE SET estado='ronda', vuelta=r.vuelta+1, desde=EXCLUDED.desde, tomado_por=NULL, decide_en=NULL, decide_int=NULL, decide_msgs='{}', cerrado_en=NULL
-        WHERE r.modo='real' AND r.estado IN ('fuera','tomado') AND r.cerrado_en < EXCLUDED.desde - interval '5 minutes' RETURNING vuelta`, [f.id, modo, ahora]);
+    const r = await uno(`INSERT INTO prospeccion.rondas (negocio_id, modo, estado, desde) VALUES ($1,$2,'ronda',$3) ON CONFLICT DO NOTHING RETURNING vuelta`, [f.id, modo, ahora])
+      // Ya había pasado por aquí. Se lee otra vez con su renglón bloqueado: pudo tomarlo alguien mientras corría esta pasada.
+      || (modo === 'real' && await enTransaccion(async (q) => {
+        const x = await q(`SELECT estado FROM prospeccion.rondas WHERE negocio_id=$1 AND modo='real' FOR UPDATE`, [f.id]);
+        if (!['fuera', 'tomado'].includes(x?.estado) || (await q('SELECT asignado_a FROM prospeccion.negocios WHERE id=$1', [f.id])).asignado_a) return null;
+        return q(`UPDATE prospeccion.rondas SET estado='ronda', vuelta=vuelta+1, desde=$2, tomado_por=NULL, decide_en=NULL, decide_int=NULL, decide_msgs='{}', cerrado_en=NULL WHERE negocio_id=$1 RETURNING vuelta`, [f.id, ahora]);
+      }));
     if (r) console.log(`[turnos] entra ${f.folio} ${f.nombre}${r.vuelta > 1 ? `, vuelta ${r.vuelta}` : ''}`);
   }
 }
@@ -243,7 +247,8 @@ async function entrar(modo, ahora, por) {
 async function salir(modo, ahora, por) {
   for (const r of await filas(`SELECT r.*, n.folio, n.nombre, n.asignado_a FROM prospeccion.rondas r JOIN prospeccion.negocios n ON n.id=r.negocio_id WHERE r.modo=$1 AND r.estado IN ('ronda','decide')`, [modo])) {
     const suyo = modo === 'real' ? r.asignado_a : null;
-    if (!suyo && por.has(r.negocio_id)) continue;
+    // El que acaba de entrar pudo aprobarse después de leer la lista (otro servidor encendido): se ve en la siguiente.
+    if (!suyo && (por.has(r.negocio_id) || +new Date(r.desde) > +ahora - MIN)) continue;
     const t = await uno(`SELECT * FROM prospeccion.turnos WHERE negocio_id=$1 AND estado='abierto'`, [r.negocio_id]), mio = Boolean(suyo && t && t.cuenta === suyo);
     const c = await uno(`UPDATE prospeccion.rondas SET estado=$2, tomado_por=$3, cerrado_en=$4 WHERE negocio_id=$1 AND estado IN ('ronda','decide') RETURNING negocio_id`, [r.negocio_id, suyo ? 'tomado' : 'fuera', mio ? t.persona : suyo, ahora]);
     if (!c) continue;
