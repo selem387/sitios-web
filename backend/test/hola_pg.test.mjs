@@ -2,11 +2,15 @@
 // n8n; YCloud es falso, así que no sale nada. Al final se abre la liga del mensaje como la abriría el negocio.
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import fs from 'node:fs/promises';
+import os from 'node:os';
+import path from 'node:path';
 
 const PG = process.env.PRUEBAS_PG_URL;
 test('La operadora saluda, el negocio contesta y le llegan sus publicaciones', { skip: !PG && 'sin PRUEBAS_PG_URL' }, async (t) => {
   const base = await (await import('./ayuda/pg.mjs')).basePropia('hola');
-  Object.assign(process.env, { NODE_ENV: 'test', DATABASE_URL: base.url, PROSPECCION_DATABASE_URL: base.url, ENTREVISTA_DB: `${base.db}_entrevista`, YCLOUD_API_KEY: 'k', YCLOUD_API_URL: 'https://yc.test', PROSPECCION_WEBHOOK_CLAVE: 'clave' });
+  const datos = await fs.mkdtemp(path.join(os.tmpdir(), 'hola-'));
+  Object.assign(process.env, { NODE_ENV: 'test', DATA_DIR: datos, DATABASE_URL: base.url, PROSPECCION_DATABASE_URL: base.url, ENTREVISTA_DB: `${base.db}_entrevista`, YCLOUD_API_KEY: 'k', YCLOUD_API_URL: 'https://yc.test', PROSPECCION_WEBHOOK_CLAVE: 'clave' });
   delete process.env.TELEGRAM_REVISION_TOKEN;
   const pg = (await import('pg')).default, pool = new pg.Pool({ connectionString: base.url, max: 2 }), q = async (s, p = []) => (await pool.query(s, p)).rows;
   await q('CREATE SCHEMA prospeccion');
@@ -27,7 +31,7 @@ test('La operadora saluda, el negocio contesta y le llegan sus publicaciones', {
     enviados.push(JSON.parse(o.body));
     return new Response(JSON.stringify({ id: `yc-${enviados.length}` }), { status: 200, headers: { 'content-type': 'application/json' } });
   };
-  t.after(async () => { globalThis.fetch = original; await pool.end(); setTimeout(() => process.exit(), 300).unref(); });
+  t.after(async () => { globalThis.fetch = original; await pool.end(); await fs.rm(datos, { recursive: true, force: true }); setTimeout(() => process.exit(), 300).unref(); });
 
   const { Hono } = await import('hono'), app = new Hono(), wrap = (h) => async (c) => { const r = await h(c); return r instanceof Response ? r : c.json(r); };
   (await import('../src/prospectos/rutas.js')).registerProspectosRoutes(app);
@@ -146,8 +150,7 @@ test('La operadora saluda, el negocio contesta y le llegan sus publicaciones', {
     const { SEBASTIAN } = await import('../src/prospectos/reporte_diario.js'), P = await import('../src/mes/prueba.js'), { prepararPruebaHola } = await import('../src/mes/prueba_hola.js');
     // El que prepara el arranque: copia de Mare Que Burger, con el celular de Sebastián y sus 30 publicaciones.
     await alta(P.ORIGEN, 'Mare Que Burger', '9998880000', { sin: ['dueno'] });
-    const { DIR_PROPUESTAS } = await import('../src/generador/propuestas_html.js'), fs = await import('node:fs/promises');
-    await fs.mkdir(`${DIR_PROPUESTAS}/tok-${P.ORIGEN}`, { recursive: true });
+    await fs.mkdir(path.join(datos, 'propuestas', `tok-${P.ORIGEN}`), { recursive: true });
     const r = await prepararPruebaHola(); assert.deepEqual(r.falta, []); assert.equal(await prepararPruebaHola(), null, 'una sola vez');
     const mio = (await q('SELECT * FROM prospeccion.negocios WHERE asignado_a=$1', [H.CUENTA_PRUEBA]))[0]; assert.equal(mio.celular, SEBASTIAN); assert.equal(mio.prueba, true); assert.equal(mio.token, null);
     const antes = enviados.length;
