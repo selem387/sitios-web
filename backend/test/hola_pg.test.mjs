@@ -151,7 +151,8 @@ test('La operadora saluda, el negocio contesta y le llegan sus publicaciones', {
     // El que prepara el arranque: copia de Mare Que Burger, con el celular de Sebastián y sus 30 publicaciones.
     await alta(P.ORIGEN, 'Mare Que Burger', '9998880000', { sin: ['dueno'] });
     await fs.mkdir(path.join(datos, 'propuestas', `tok-${P.ORIGEN}`), { recursive: true });
-    const r = await prepararPruebaHola(); assert.deepEqual(r.falta, []); assert.equal(await prepararPruebaHola(), null, 'una sola vez');
+    await A.cambiar('hola_publicaciones', false);
+    const r = await prepararPruebaHola(); assert.deepEqual(r.falta, []); const v0 = await A.interruptores({ fresco: true }); assert.equal(v0.hola_prueba, true); assert.equal(v0.hola_publicaciones, false, 'el de los negocios no se toca'); assert.equal(await prepararPruebaHola(), null, 'una sola vez');
     const mio = (await q('SELECT * FROM prospeccion.negocios WHERE asignado_a=$1', [H.CUENTA_PRUEBA]))[0]; assert.equal(mio.celular, SEBASTIAN); assert.equal(mio.prueba, true); assert.equal(mio.token, null);
     const antes = enviados.length;
     // Con su mismo número: el negocio de prueba de la ronda y uno de verdad. Y el de prueba de otra operadora.
