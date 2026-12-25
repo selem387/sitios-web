@@ -142,12 +142,31 @@ test('La operadora saluda, el negocio contesta y le llegan sus publicaciones', {
     const e = (await q(`SELECT estado, detalle FROM prospeccion.envios WHERE negocio_id=$1`, [id])); assert.equal(e.length, 1); assert.equal(e[0].estado, 'manual'); assert.equal(e[0].detalle.texto, 'propuestas'); assert.equal(e[0].detalle.hola, true);
   });
 
-  await t.test('la prueba tiene su propio interruptor y se puede repetir', async () => {
-    const id = await alta('prhh11', 'Prueba Café', '9998880001', { sin: ['paginas', 'publicaciones', 'dueno'], x: { prueba: true } }), antes = enviados.length;
-    assert.equal((await saluda('9998880001')).hola, undefined, 'el de los negocios no la enciende');
-    await A.cambiar('hola_publicaciones', false); await A.cambiar('hola_prueba', true);
-    await alta('hhhh12', 'Real', '9998880002'); assert.equal((await saluda('9998880002')).hola, undefined, 'el de prueba no toca a los de verdad');
-    for (let i = 1; i <= 2; i++) { await saluda('9998880001'); await contesta('9998880001'); await hasta(() => enviados.length === antes + i, 'mensaje de prueba'); await hasta(async () => (await hola(id)).estado === 'enviado', 'anotado'); await quieto(); }
-    assert.equal(enviados.at(-1).to, '+529998880001');
+  await t.test('la prueba solo contesta al celular de Sebastián, con su negocio de prueba, y se puede repetir', async () => {
+    const { SEBASTIAN } = await import('../src/prospectos/reporte_diario.js'), P = await import('../src/mes/prueba.js'), { prepararPruebaHola } = await import('../src/mes/prueba_hola.js');
+    // El que prepara el arranque: copia de Mare Que Burger, con el celular de Sebastián y sus 30 publicaciones.
+    await alta(P.ORIGEN, 'Mare Que Burger', '9998880000', { sin: ['dueno'] });
+    const { DIR_PROPUESTAS } = await import('../src/generador/propuestas_html.js'), fs = await import('node:fs/promises');
+    await fs.mkdir(`${DIR_PROPUESTAS}/tok-${P.ORIGEN}`, { recursive: true });
+    const r = await prepararPruebaHola(); assert.deepEqual(r.falta, []); assert.equal(await prepararPruebaHola(), null, 'una sola vez');
+    const mio = (await q('SELECT * FROM prospeccion.negocios WHERE asignado_a=$1', [H.CUENTA_PRUEBA]))[0]; assert.equal(mio.celular, SEBASTIAN); assert.equal(mio.prueba, true); assert.equal(mio.token, null);
+    const antes = enviados.length;
+    // Con su mismo número: el negocio de prueba de la ronda y uno de verdad. Y el de prueba de otra operadora.
+    const ronda = await alta('prhh11', 'Prueba Ronda', SEBASTIAN, { x: { prueba: true, asignado_a: 'selem387@gmail.com' } }), real = await alta('hhhh13', 'Real Con Su Numero', SEBASTIAN);
+    const otra = await alta('prhh12', 'Prueba Yesica', '9998880001', { x: { prueba: true, asignado_a: 'intiviso.lab@gmail.com' } });
+    await A.cambiar('hola_publicaciones', false); await A.cambiar('hola_prueba', false);
+    await saluda(SEBASTIAN); await contesta(SEBASTIAN); await quieto(); assert.equal(enviados.length, antes, 'apagada no manda nada');
+    await A.cambiar('hola_prueba', true);
+    await alta('hhhh12', 'Real', '9998880002');
+    for (const cel of ['9998880001', '9998880002']) { assert.equal((await saluda(cel)).hola, undefined); assert.deepEqual(await contesta(cel), { atiende: false }); }
+    // Aunque el negocio de esta prueba tuviera otro número, a ese no se le contesta.
+    await q('UPDATE prospeccion.negocios SET celular=$2 WHERE id=$1', [mio.id, '9998880003']); await saluda('9998880003'); await contesta('9998880003'); await q('UPDATE prospeccion.negocios SET celular=$2 WHERE id=$1', [mio.id, SEBASTIAN]);
+    await quieto(); assert.equal(enviados.length, antes, 'a nadie más');
+    for (let i = 1; i <= 2; i++) { assert.equal((await saluda(SEBASTIAN)).hola, true); await contesta(SEBASTIAN); await hasta(() => enviados.length === antes + i, 'mensaje de prueba'); await hasta(async () => (await hola(mio.id)).estado === 'enviado', 'anotado'); await quieto(); }
+    assert.deepEqual(enviados.slice(antes).map((m) => m.to), [`+52${SEBASTIAN}`, `+52${SEBASTIAN}`]);
+    assert.match(enviados.at(-1).text.body, /30 publicaciones gratuitas que hicimos para \*Prueba Mare Que Burger\*/);
+    const v = await app.request(new URL(enviados.at(-1).text.body.match(/https?:\/\/\S+/)[0]).pathname); assert.equal(v.status, 200); assert.match(await v.text(), /Texto 30/);
+    for (const id of [ronda, real, otra]) assert.equal(await hola(id), undefined);
+    assert.deepEqual(await avisos(mio.id), [], 'a la operadora no le llega nada de la prueba');
   });
 });
