@@ -227,6 +227,56 @@ export const textoOpcion = (o) => `${o.etq}${o.nombre ? ` · ${o.nombre}` : ''}$
 /** Marca arriba a la izquierda de los dos editores (negocio y equipo), en PC y celular (Sebastián, 17-dic-2026). */
 export const MARCA_EDITOR = 'websites.timewins.ai';
 
+/**
+ * Celular (25-dic-2026, Sebastián: "no deja espacio para ver la bitácora de mensajes"): los botones ocupaban unos 250 px y
+ * a la conversación le quedaban 24. Ahora la conversación tiene un alto mínimo (cede la vista de la página), a la mano
+ * quedan la propuesta, Deshacer y el botón verde, y los demás se abren encima con "Más". Con el teclado abierto (clase
+ * .tecla, la pone GUION_CELULAR) se quitan la barra y el nombre, y si queda muy poco alto (.corta) también la vista.
+ * Acostado: conversación y página lado a lado. En computadora no aplica nada de esto.
+ */
+export const MEDIA_CELULAR = '(max-width:760px),(max-height:500px) and (pointer:coarse)';
+const CSS_CELULAR = `@media ${MEDIA_CELULAR}{
+.app{position:fixed;top:var(--arriba,0px);left:0;right:0;height:var(--alto,100dvh);flex-direction:column;overflow:hidden}
+.marca-cel{display:block;order:0;flex:none;margin:0;padding:8px 12px;font-size:14px;font-weight:800;letter-spacing:.02em;color:#fff;background:linear-gradient(135deg,#4A74B2 0%,#385E94 55%,#2C4A78 100%)}
+.vista{order:1;flex:0 1 32%;overflow:hidden}
+.chat{order:2;width:auto;flex:1 0 auto;border-right:0;border-top:1px solid #D3DEEE}
+.cab{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:6px 8px;padding:8px 12px;flex:none;z-index:2}
+.cab .marca{display:none}.cab small{display:none}.cab b{grid-column:1/-1;font-size:14px;line-height:1.25;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.cab select{min-height:40px;min-width:0}
+.b-mas{display:block;font:inherit;font-size:14px;font-weight:700;color:#fff;background:rgba(255,255,255,.14);border:1px solid rgba(255,255,255,.7);border-radius:10px;padding:0 14px;min-height:40px;cursor:pointer}
+.fila{grid-column:1/-1;display:flex;gap:8px}.fila>button,.fila>a,.fila>form>button{flex:1 1 0;min-width:0;padding:6px 8px}.fila .b-quiero{flex-grow:1.3;font-size:14px;min-height:40px}
+.mas-p{display:none;position:absolute;top:100%;left:8px;right:8px;grid-template-columns:1fr 1fr;gap:8px;padding:12px;background:#2C4A78;border-radius:0 0 14px 14px;box-shadow:0 12px 24px rgba(10,25,55,.35);max-height:calc(var(--alto,100dvh) * .5);overflow-y:auto}
+.cab.abierto .mas-p{display:grid}.mas-p button,.mas-p a{min-height:44px}.mas-p .b-vermas{grid-column:1/-1;background:transparent;color:#fff;border-color:rgba(255,255,255,.7);box-shadow:none}
+.fila .b-salir{position:fixed;top:3px;right:6px;width:auto;min-height:30px;padding:4px 8px;background:none;border:0;box-shadow:none;color:#fff;font-weight:600}
+.msgs{flex:1 1 0px;min-height:160px;overscroll-behavior:contain}
+.chips{flex:none;flex-wrap:nowrap;overflow-x:auto;padding-top:2px}.chips button{flex:none;min-height:36px}
+.chat>form{flex:none;padding:8px 10px}.chat textarea{height:44px}
+.tecla .marca-cel,.tecla .cab b,.tecla .fila .b-salir{display:none}.tecla textarea{max-height:92px}
+.corta .vista{display:none}.corta .msgs{min-height:60px}.minima .cab{display:none}
+}
+@media (max-width:760px) and (max-height:560px){.cab b{display:none}}
+@media (min-width:560px) and (max-height:500px) and (pointer:coarse){.app{flex-direction:row}.marca-cel,.fila .b-salir,.cab b{display:none}.chat{order:0;width:50%;flex:none;border-right:1px solid #D3DEEE;border-top:0}.vista,.corta .vista{display:block;flex:1}.msgs{min-height:0}}`;
+/** Alto real a la vista (teclado abierto o no), menú "Más" y último mensaje siempre visible. Solo actúa en celular. */
+const GUION_CELULAR = `(function(){var MQ=matchMedia(${JSON.stringify(MEDIA_CELULAR)}),app=document.querySelector('.app'),cab=document.querySelector('.cab'),mas=document.getElementById('mas'),panel=document.getElementById('masP'),vv=window.visualViewport,maxH=0,ancho=0,pegado=true,altoVista=0;
+function menu(si){cab.classList.toggle('abierto',si);mas.setAttribute('aria-expanded',si?'true':'false')}
+mas.addEventListener('click',function(){menu(!cab.classList.contains('abierto'))});
+document.addEventListener('click',function(e){if(cab.classList.contains('abierto')&&!mas.contains(e.target)&&(!panel.contains(e.target)||e.target.closest('button,a')))menu(false)});
+document.addEventListener('keydown',function(e){if(e.key==='Escape')menu(false)});
+if(MQ.matches&&VM)panel.insertBefore(VM,panel.firstChild);
+msgs.addEventListener('scroll',function(){pegado=msgs.scrollHeight-msgs.scrollTop-msgs.clientHeight<40},{passive:true});
+function abajo(){if(MQ.matches&&pegado)msgs.scrollTop=msgs.scrollHeight}
+function medir(){if(!MQ.matches){app.style.removeProperty('--alto');app.style.removeProperty('--arriba');app.classList.remove('tecla','corta','minima');fr.style.height='';return}
+if(vv&&Math.abs(vv.scale-1)>.02)return;
+var h=Math.round(vv?vv.height:innerHeight),w=innerWidth;if(w!==ancho){ancho=w;maxH=0}maxH=Math.max(maxH,h);
+var tecla=h<maxH*.78,v=fr.parentNode;if(!tecla)fr.style.height='';else if(!app.classList.contains('tecla')&&altoVista)fr.style.height=altoVista+'px';
+app.style.setProperty('--alto',h+'px');app.style.setProperty('--arriba',Math.round(vv?vv.offsetTop:0)+'px');
+app.classList.toggle('tecla',tecla);app.classList.toggle('corta',h<440);app.classList.toggle('minima',h<300);if(!tecla)altoVista=v.clientHeight;abajo()}
+if(vv){vv.addEventListener('resize',medir);vv.addEventListener('scroll',medir)}addEventListener('resize',medir);MQ.addEventListener('change',medir);
+document.getElementById('f').addEventListener('submit',function(){if(MQ.matches&&!t.value)t.style.height=''});
+if(window.ResizeObserver)new ResizeObserver(abajo).observe(msgs);
+new MutationObserver(function(){if(MQ.matches){var u=msgs.lastElementChild;msgs.scrollTop=Math.min(msgs.scrollHeight,u.offsetTop-msgs.offsetTop-10)}}).observe(msgs,{childList:true,characterData:true,subtree:true});
+medir();if(MQ.matches)msgs.scrollTop=msgs.scrollHeight})();`;
+
 /** Mínimo de propuestas a la vista para aprobarlas (cada negocio recibe por lo menos 4). */
 const MINIMO_APROBAR = 4;
 /** Botones de la lista "Negocios" (22-dic-2026): quitar o volver a mostrar la que se ve, y aprobar todas si está Por revisar. */
@@ -235,8 +285,8 @@ export function accionesLista(n, i, etapa, nuevo = false) {
   const quitar = `<button type="button" id="quitar" class="b-orig" data-a="${oc ? 'mostrar' : 'quitar'}">${oc ? 'Volver a mostrar' : 'Quitar propuesta'}</button>`;
   // Ya aprobadas: lo que sigue es "Generar propuestas" (recorrido.js), que abre su ventana en Negocios.
   if (etapa !== 'revisar') return { quitar, aprobar: etapa === 'listos' && nuevo ? '<button type="button" class="b-quiero" data-lista="pedir">Generar propuestas</button>' : '' };
-  return { quitar, aprobar: v >= MINIMO_APROBAR ? '<button type="button" class="b-quiero" data-lista="aprobar">Aprobar propuestas</button>'
-    : `<p class="faltan">${v === 1 ? 'Queda 1' : `Quedan ${v}`}. Cada negocio recibe por lo menos ${MINIMO_APROBAR}.</p><button type="button" class="b-quiero" data-lista="generar">Generar más propuestas</button>` };
+  return { quitar, faltan: v >= MINIMO_APROBAR ? '' : `<p class="faltan">${v === 1 ? 'Queda 1' : `Quedan ${v}`}. Cada negocio recibe por lo menos ${MINIMO_APROBAR}.</p>`, aprobar: v >= MINIMO_APROBAR ? '<button type="button" class="b-quiero" data-lista="aprobar">Aprobar propuestas</button>'
+    : '<button type="button" class="b-quiero" data-lista="generar">Generar más propuestas</button>' };
 }
 
 export function paginaEditor(n, i, { hist = [], chat = null, negocio = false, base = '', dominio = DOMINIOS()[0], prueba = false, etapa = null, nuevo = false } = {}) {
@@ -255,11 +305,11 @@ export function paginaEditor(n, i, { hist = [], chat = null, negocio = false, ba
   const nota = negocio ? 'Escribe qué le cambiarías y lo vas viendo a la derecha. Sin costo.' : 'La vista de la derecha se actualiza sola, también con lo que cambies desde Telegram. Solo el equipo ve esta pantalla.';
   const lista = negocio ? null : accionesLista(n, i, etapa, nuevo);
   const links = negocio
-    ? `<button type="button" id="orig" class="b-orig">Regresar a la original</button>${enRecorrido(n) && !prueba && n.pago_estado !== 'pagado' ? `<form method="post" action="${base}/r/${esc(n.folio)}/elegir/${i}" style="display:contents"><button type="submit" class="b-quiero">Me gusta así, la quiero</button></form>` : `<a class="b-quiero" href="${base}/w/${esc(n.folio)}/${i}">Me gusta así, la quiero</a>`}`
-    : `${lista.quitar}<a class="b-azul" href="https://${esc(dominio)}/p/${esc(n.folio)}/${i}?eq=1" target="_blank" rel="noopener">Vista del negocio</a><a class="b-azul" href="/negocios">Volver a la lista</a>${lista.aprobar}<button type="submit" form="salirF" class="b-salir b-ancho">Cerrar sesión</button>`;
+    ? `<div class="mas-p" id="masP"><button type="button" id="orig" class="b-orig">Regresar a la original</button></div>${enRecorrido(n) && !prueba && n.pago_estado !== 'pagado' ? `<form method="post" action="${base}/r/${esc(n.folio)}/elegir/${i}" style="display:contents"><button type="submit" class="b-quiero">Me gusta así, la quiero</button></form>` : `<a class="b-quiero" href="${base}/w/${esc(n.folio)}/${i}">Me gusta así, la quiero</a>`}`
+    : `<div class="mas-p" id="masP">${lista.quitar}<a class="b-azul" href="https://${esc(dominio)}/p/${esc(n.folio)}/${i}?eq=1" target="_blank" rel="noopener">Vista del negocio</a><a class="b-azul" href="/negocios">Volver a la lista</a>${lista.faltan || ''}</div>${lista.aprobar}<button type="submit" form="salirF" class="b-salir b-ancho">Cerrar sesión</button>`;
   const saludo = negocio ? `¿Qué le cambiarías a esta opción? Por ejemplo: "pon el título más grande", "cambia el color a verde", "quita la sección de equipo".`
     : `Aquí revisas las propuestas de ${n.nombre}. Pídeme cambios a la que ves a la derecha (la ${i}), califícalas ("la 6: 8"), oculta las que no sirvan o pide el WhatsApp del negocio. Es la misma plática que en Telegram.`;
-  return `<!doctype html><html lang="es"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="robots" content="noindex">
+  return `<!doctype html><html lang="es"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,interactive-widget=resizes-content"><meta name="robots" content="noindex">
 <title>${negocio ? 'Pide cambios' : 'Editar'} · ${esc(n.nombre)} · ${yo.etq} · ${MARCA_EDITOR}</title><style>
 *{box-sizing:border-box}html,body{margin:0;height:100%;font-family:system-ui,-apple-system,"Segoe UI",Roboto,Arial,sans-serif;color:#111}
 .app{display:flex;height:100dvh}
@@ -283,12 +333,11 @@ textarea:focus{outline:none;background:#fff;border-color:#385E94;box-shadow:0 0 
 .vista{flex:1;position:relative;background:#E6EDF7;min-width:0;min-height:0}
 .vista iframe{width:100%;height:100%;border:0;background:#fff;display:block}
 .cargando{position:absolute;top:10px;right:10px;background:linear-gradient(135deg,#4A74B2 0%,#385E94 55%,#2C4A78 100%);box-shadow:0 4px 12px rgba(44,74,120,.35);color:#fff;font-size:13px;padding:6px 12px;border-radius:999px;display:none}.cargando.on{display:block}
-.marca-cel{display:none}
-@media (max-width:760px){.marca-cel{display:block;order:0;flex:none;margin:0;padding:8px 12px;font-size:14px;font-weight:800;letter-spacing:.02em;color:#fff;background:linear-gradient(135deg,#4A74B2 0%,#385E94 55%,#2C4A78 100%)}.cab .marca{display:none}.app{flex-direction:column}.vista{order:1;flex:none;height:52dvh}.chat{order:2;width:auto;flex:1;border-right:0;border-top:1px solid #D3DEEE}}
-${negocio ? '' : `@media (max-width:760px){.cab small{display:none}.cab{padding:8px 12px}.fila{gap:6px}.fila a,.fila button{min-height:36px;padding:6px 8px}.fila .b-quiero{min-height:42px}.fila .b-salir{position:fixed;top:3px;right:6px;width:auto;min-height:30px;padding:4px 8px;background:none;border:0;box-shadow:none;color:#fff;font-weight:600}.app .vista{height:40dvh}}`}
+.marca-cel{display:none}.b-mas{display:none}.mas-p{display:contents}
+${CSS_CELULAR}
 </style></head><body><div class="app"><header class="marca-cel">${MARCA_EDITOR}</header>
 <section class="chat" aria-label="Chat de cambios"><div class="cab"><p class="marca">${MARCA_EDITOR}</p><b>${esc(n.nombre)}</b><small>${nota}</small>
-<select id="sel" aria-label="Propuesta">${sel}</select>${verMas}
+<select id="sel" aria-label="Propuesta">${sel}</select><button type="button" id="mas" class="b-mas" aria-expanded="false" aria-controls="masP">Más ▾</button>${verMas}
 <div class="fila"><button type="button" id="desh" class="b-desh">Deshacer último cambio</button>${links}</div></div>
 <div class="msgs" id="msgs" aria-live="polite"><p class="m ellos">${esc(saludo)}</p>${burbujas}</div>
 <div class="chips" id="chips"></div><form id="f"><textarea id="t" rows="2" maxlength="2000" placeholder="Escribe el cambio…" aria-label="Cambio que quieres"></textarea><button id="env" type="submit" disabled>Enviar</button></form></section>
@@ -315,6 +364,7 @@ function pideJ(u){return fetch(u,{method:'POST'}).then(function(r){return r.json
 var QU=document.getElementById('quitar');if(QU)QU.addEventListener('click',function(){QU.disabled=true;pideJ(B+'/'+QU.dataset.a).then(function(d){if(d.ok){location.reload();return}QU.disabled=false;bur(d.motivo||'No se pudo.','ellos')}).catch(function(){QU.disabled=false;bur('No se pudo. Revisa tu conexión e inténtalo otra vez.','ellos')})});
 var LI=document.querySelector('[data-lista]');if(LI)LI.addEventListener('click',function(){if(ocupado){bur('Espera a que termine el cambio que está en curso.','ellos');return}LI.disabled=true;pideJ('/negocios/'+${JSON.stringify(n.folio)}+'/'+LI.dataset.lista).then(function(d){if(!d.ok){LI.disabled=false;bur(d.motivo||'No se pudo.','ellos');return}try{sessionStorage.setItem('neg_aviso',JSON.stringify({t:d.mensaje||'Listo.',v:LI.dataset.lista==='pedir'?1:0,f:${JSON.stringify(n.folio)},d:LI.dataset.lista==='aprobar'?{f:${JSON.stringify(n.folio)},a:'quitar-aprobacion'}:null}))}catch(e){}location.href='/negocios'}).catch(function(){LI.disabled=false;bur('No se pudo. Revisa tu conexión e inténtalo otra vez.','ellos')})});`}
 var o=document.getElementById('orig');if(o)o.addEventListener('click',function(){fetch(B+'/original'+Q,{method:'POST'}).then(function(r){return r.json()}).then(function(d){bur(d.ok?'Listo, regresé esta opción a como te la mandamos.':(d.motivo||'No se pudo.'),'ellos');if(d.ok)recargar()})});
+${GUION_CELULAR}
 </script>${negocio ? '' : botonSalir({ clase: 'salir-oculto', oculto: true })}</body></html>`;
 }
 
