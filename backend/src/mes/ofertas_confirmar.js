@@ -10,6 +10,8 @@ import { config } from '../config.js';
 import { encendido } from '../prospectos/automaticos.js';
 import { alcanza, candidatas, claveDe, limpiarMaterial, porEscribir, revisarTexto, TEXTO_MAX, vigente } from './ofertas.js';
 import { esFecha, fechaLocal } from './fechas.js';
+import { conFecha, cuando, guion, pregunta } from './guion_llamada.js';
+export { pregunta };
 
 const prendido = (k) => encendido(k).catch(() => false);
 let listo = null;
@@ -41,7 +43,8 @@ export async function respuestas(negocioId) {
 const material = async (n) => { const de = n.prueba ? await pdb.porFolio((await import('./prueba.js')).ORIGEN) || n : n; return (await import('./material.js')).materialDe(de); };
 /** Todo lo del negocio, junto: → { faltan, otraFecha, vigentes, vencidas, no } */
 export async function situacion(n, { m = null, ahora = new Date() } = {}) {
-  const r = await respuestas(n.id), ya = new Set(r.map((x) => x.clave)), c = candidatas(m || await material(n)).filter((x) => !ya.has(x.clave));
+  const todas = conFecha(n.prueba ? (await import('./prueba.js')).ORIGEN : n.folio, candidatas(m || await material(n))), salio = new Map(todas.map((x) => [x.clave, { fecha: x.fecha, antes: x.antes }]));
+  const r = (await respuestas(n.id)).map((x) => ({ ...x, ...salio.get(x.clave) })), ya = new Set(r.map((x) => x.clave)), c = todas.filter((x) => !ya.has(x.clave));
   return { faltan: c.filter((x) => !x.pasada), otraFecha: c.filter((x) => x.pasada), vigentes: r.filter((x) => vigente(x, ahora)), vencidas: r.filter((x) => x.estado === 'vigente' && !vigente(x, ahora)), no: r.filter((x) => x.estado === 'no') };
 }
 /** Cuántas esperan respuesta, para avisarlo donde el equipo revisa las publicaciones. null con el interruptor apagado. */
@@ -130,10 +133,12 @@ export async function telefonoDe(n, { q = pdb.q } = {}) {
   const duda = otros.length ? `Este número también aparece en ${otros.join(' y ')}. Al contestar, comprueba que hablas con ${n.nombre}.` : d === g ? '' : `Este número no viene de su ficha de Google. Al contestar, comprueba que hablas con ${n.nombre}.`;
   return { numero: bonito(d), llamar: `+52${d}`, duda, mapa };
 }
-/** Lo que se pregunta de una promoción, con sus palabras. */
-export function pregunta(x) {
-  const t = /^(Falta|Quita)/.test(revisarTexto(x.texto).mal || '') ? '' : x.texto.split(/(?<=[.!?…])(?<!\b(?:Suc|Av|Col|No|a\. ?m|p\. ?m)\.)\s+(?=[A-ZÁÉÍÓÚÑ¿])/)[0].replace(/[.\s]+$/, '');
-  return t && t.length <= 110 && !/[¿?]/.test(t) ? `Hola, ¿siguen con esto?: ${t}. ¿Qué días y a qué hora? ¿Sigue al mismo precio?` : 'Hola, vi en su Facebook esta promoción, ¿todavía la tienen? ¿Qué incluye, qué días y cuánto cuesta?';
+/** El guion para quien llama. cuenta: la de quien abrió la página. */
+async function guionDe(n, s, cuenta) {
+  if (n.prueba) return null;
+  const { MARCAS, marcaDe } = await import('../prospectos/marca.js'), suya = marcaDe(n);
+  const nombre = cuenta?.email ? await (await import('../prospectos/remitente.js')).nombreDe(cuenta.email).catch(() => null) : null;
+  return guion({ faltan: s.faltan, quien: String(nombre || cuenta?.nombre || '').trim().split(/\s+/)[0], marca: (suya !== MARCAS.intiviso ? suya : marcaDe(cuenta?.email || n)).nombre, hola: await prendido('hola_publicaciones'), hoy: fechaLocal(new Date()) });
 }
 
 /* ---------------- La liga del dueño ---------------- */
@@ -159,12 +164,12 @@ export const CSS = `.of{list-style:none;margin:14px 0 0;padding:0;display:grid;g
 .of form{max-width:none!important;margin:0!important;display:grid;gap:10px}.of label{font-weight:600;display:grid;gap:6px}.of label small{font-weight:400}.of textarea{font:inherit;width:100%;min-height:76px;border:1px solid var(--linea,#b9bdb5);border-radius:10px;padding:10px 12px;background:#fff;color:inherit;resize:vertical}
 .of input[type=date]{width:100%;max-width:240px;height:44px;border:1px solid var(--linea,#b9bdb5);border-radius:10px;padding:0 12px;font:inherit;background:#fff}.of .bots{display:flex;flex-wrap:wrap;gap:10px}.of .bots button{width:auto!important;min-height:44px}
 .of small{display:block;font-size:14px;color:var(--suave,#5b5e59)}.of blockquote{margin:8px 0 0;padding:10px 14px;border-left:3px solid var(--linea,#dfe1dc);font-size:15px;overflow-wrap:anywhere}.of summary{cursor:pointer;min-height:32px;font-weight:600}.of .dice{font-size:17px;font-weight:600;overflow-wrap:anywhere;margin:0 0 4px}
-.tel{border:1px solid var(--linea,#dfe1dc);border-radius:12px;padding:16px;margin:16px 0 0;background:var(--panel,#fff)}.tel h2{margin:0 0 6px}.tel p{margin:8px 0 0}.tel ol{margin:8px 0 0;padding-left:22px}.tel .num{display:inline-flex;align-items:center;min-height:44px;font-size:24px;font-weight:700}.of .pide{margin:10px 0;padding:10px 14px;border-radius:10px;background:rgba(56,94,148,.08)}
+.tel{border:1px solid var(--linea,#dfe1dc);border-radius:12px;padding:16px;margin:16px 0 0;background:var(--panel,#fff)}.tel h2{margin:0 0 6px}.tel p{margin:8px 0 0}.tel ol{margin:8px 0 0;padding-left:22px}.tel .num{display:inline-flex;align-items:center;min-height:44px;font-size:24px;font-weight:700}.guion li{margin:12px 0 0}.guion blockquote{margin:6px 0 0;padding:10px 14px;border-left:3px solid #385e94;background:rgba(56,94,148,.08);border-radius:0 10px 10px 0;overflow-wrap:anywhere}.guion small{display:block;margin-top:6px;font-size:14px;color:var(--suave,#5b5e59)}.of .pide{margin:10px 0;padding:10px 14px;border-radius:10px;background:rgba(56,94,148,.08)}
 .ofaviso{padding:12px 14px;border-radius:10px;background:#fff3c9;color:#2b2100;font-weight:600;margin:14px 0 0!important}.ofbien{background:#e2f1e6;color:#123d21}.ofmas{margin-top:22px}.ofmas>summary{cursor:pointer;font-weight:600;min-height:44px;display:list-item;padding:10px 0}
 @media(max-width:520px){.of .bots button{flex:1 1 100%}}`;
 
 /** s = situacion(); usadas: { idOferta: [días] }. dueno: habla con el dueño y no con el equipo. */
-export function cuerpo(n, s, { dueno = false, accion, error = '', aviso = '', escrito = null, usadas = {}, puede = false, wa = '', tel = null } = {}) {
+export function cuerpo(n, s, { dueno = false, accion, error = '', aviso = '', escrito = null, usadas = {}, puede = false, wa = '', tel = null, llamada = null, hoy = fechaLocal(new Date()) } = {}) {
   const tu = (a, b) => (dueno ? a : b);
   const forma = (x, { boton = 'Sigue vigente', id = '' } = {}) => {
     const mio = escrito && (id ? String(escrito.id) === String(id) : escrito.clave === x.clave) ? escrito : null;
@@ -174,19 +179,19 @@ export function cuerpo(n, s, { dueno = false, accion, error = '', aviso = '', es
 ${dueno ? '' : `<label>Qué te dijeron <small>Opcional. Solo lo ve el equipo.</small><textarea name="nota" rows="2" maxlength="300" style="min-height:0">${esc(mio?.nota ?? x.nota ?? '')}</textarea></label>
 `}<div class="bots"><button class="b1" name="estado" value="vigente">${boton}</button><button class="b2" name="estado" value="no" formnovalidate>Ya no</button></div></form>`;
   };
-  const visto = (x) => `<small>${tu('Lo anunciaste en', 'Lo anunció en')} ${esc(tu(String(x.fuente || '').replace(/^su /, 'tu ').replace(/ sus? /, ' tus '), x.fuente))}${x.fecha ? ` el ${fecha(x.fecha)}` : /Facebook|Instagram/.test(x.fuente || '') ? ', sin fecha' : ''}.${x.pasada ? ` Menciona "${esc(x.pasada)}".` : /^Falta decir/.test(revisarTexto(x.texto).mal || '') ? ' Agrega de qué producto habla antes de confirmarla.' : ''}</small>`;
+  const visto = (x) => `<small>${tu('Lo anunciaste en', 'Lo anunció en')} ${esc(tu(String(x.fuente || '').replace(/^su /, 'tu ').replace(/ sus? /, ' tus '), x.fuente))}.${cuando(x, hoy, { dueno }) ? ` <b>${esc(cuando(x, hoy, { dueno }))}</b>` : ''}${x.pasada ? ` Menciona "${esc(x.pasada)}".` : /^Falta decir/.test(revisarTexto(x.texto).mal || '') ? ' Agrega de qué producto habla antes de confirmarla.' : ''}</small>`;
   const tarjeta = (x) => `<li id="o-${esc(x.clave)}">${visto(x)}${x.original && x.original !== x.texto ? `<details${revisarTexto(x.texto).mal ? ' open' : ''}><summary>Ver el anuncio completo</summary><blockquote>${esc(x.original)}</blockquote></details>` : ''}${x.liga || x.imagen ? `<p style="margin:6px 0"><a href="${esc(x.liga || x.imagen)}" target="_blank" rel="noopener noreferrer">${x.liga ? 'Abrir la publicación' : 'Ver la imagen'}</a></p>` : ''}${tel?.llamar && !x.pasada ? `<p class="pide"><b>Pregunta:</b> ${esc(pregunta(x))}</p>` : ''}${forma(x)}</li>`;
   const sirve = (x) => { const d = usadas[x.id] || []; return d.length ? `Sale en ${d.length === 1 ? 'la publicación' : 'las publicaciones'} ${d.join(' y ')}.` : puede ? 'Todavía no tiene publicación.' : 'Va en las siguientes publicaciones que se escriban.'; };
   const quien = (x) => `${x.respondio !== 'dueño' && x.por ? ` (${esc(x.por)})` : ''}${x.respondida_en ? ` el ${fecha(fechaLocal(new Date(x.respondida_en)))}` : ''}`;
-  const buena = (x) => `<li><p class="dice">${esc(x.texto)}</p><small>${x.hasta ? `Termina el ${fecha(x.hasta)}. ` : ''}La confirmó ${x.respondio === 'dueño' ? tu('tu negocio', 'el dueño') : 'el equipo'}${dueno ? '' : quien(x)}.${dueno ? '' : ` ${sirve(x)}`}</small>${!dueno && x.nota ? `<small>Les dijeron: ${esc(x.nota)}</small>` : ''}
+  const buena = (x) => `<li><p class="dice">${esc(x.texto)}</p><small>${x.fecha || x.antes ? `${esc(cuando(x, hoy, { dueno }))} ` : ''}${x.hasta ? `Termina el ${fecha(x.hasta)}. ` : ''}La confirmó ${x.respondio === 'dueño' ? tu('tu negocio', 'el dueño') : 'el equipo'}${dueno ? '' : quien(x)}.${dueno ? '' : ` ${sirve(x)}`}</small>${!dueno && x.nota ? `<small>Les dijeron: ${esc(x.nota)}</small>` : ''}
 ${!dueno && puede && !(usadas[x.id] || []).length ? `<form method="post" action="${esc(accion)}" style="margin-top:10px!important"><input type="hidden" name="id" value="${x.id}"><div class="bots"><button class="b1" name="estado" value="hacer">Hacer su publicación</button></div><small>Reemplaza una de sus 30, la que más se parezca a otras.</small></form>` : ''}
 <details style="margin-top:8px"><summary>Cambiarla o quitarla</summary>${forma(x, { boton: 'Guardar', id: x.id })}</details></li>`;
   const lista = (l, f) => `<ul class="of">${l.map(f).join('')}</ul>`;
   return `<h1>${tu('¿Cuáles de tus promociones siguen vigentes?', `Promociones y precios de ${esc(n.nombre)}`)}</h1>
-<p>${tu('Encontramos esto en lo que ya anuncias. Confirma lo que sigue igual, corrígelo o dinos que ya no. Solo publicamos lo que confirmes.', 'Confirma con el negocio cuáles siguen vigentes. Lo que nadie confirme no sale en sus publicaciones.')}</p>
+<p>${tu('Encontramos esto en lo que ya anuncias. Confirma lo que sigue igual, corrígelo o dinos que ya no. Solo publicamos lo que confirmes.', 'Pregunta al negocio cuáles siguen vigentes. Lo que nadie confirme no sale en sus publicaciones.')}</p>
 ${error ? `<p class="ofaviso" role="alert">${esc(error)}</p>` : ''}${aviso ? `<p class="ofaviso ofbien" role="status">${esc(aviso)}</p>` : ''}
 ${!dueno && tel ? `<section class="tel"><h2>Pregunta por teléfono</h2>${tel.llamar ? `<p><a class="num" href="tel:${esc(tel.llamar)}">${esc(tel.numero)}</a></p>` : ''}${tel.duda ? `<p class="ofaviso">${esc(tel.duda)}</p>` : ''}${tel.mapa ? `<p><a href="${esc(tel.mapa)}" target="_blank" rel="noopener noreferrer">Ver su ficha de Google Maps</a></p>` : ''}
-${tel.prueba ? '' : `<p>Llama en su horario y pregunta como cualquier cliente. Con una llamada resuelves todas:</p><ol><li>Las de abajo: si siguen, qué días y a qué hora, y a qué precio.</li><li>"¿Tienen alguna otra promoción?" Si te dicen una, agrégala abajo.</li></ol><p>Solo pregunta: no hagas un pedido ni una reservación, y no digas que eres otra persona. Si no contestan o no te saben decir, déjala sin marcar y no sale.</p>`}</section>` : ''}
+${llamada ? `${llamada.alto ? `<p class="ofaviso">${esc(llamada.alto)}</p>` : ''}<h2 style="margin-top:18px">Qué decir</h2><ol class="guion">${llamada.pasos.map((p) => `<li><b>${esc(p.que)}:</b>${p.dice.map((d) => `<blockquote>${esc(d)}</blockquote>`).join('')}${p.nota ? `<small>${esc(p.nota)}</small>` : ''}</li>`).join('')}</ol><p>${esc(llamada.cierre)}</p><p>Si no contestan o no te saben decir, deja la promoción sin marcar y no sale.</p>` : ''}</section>` : ''}
 ${wa && s.faltan.length ? `<form method="post" action="${esc(accion)}" target="_blank" style="max-width:none"><button class="b2" style="min-height:44px" name="estado" value="dueno">Preguntarle al dueño por WhatsApp</button><small>Se abre WhatsApp con el mensaje escrito y la liga para que él conteste. Mándalo desde ahí.</small></form>` : ''}
 ${s.faltan.length ? `<h2>Por confirmar (${s.faltan.length})</h2>${lista(s.faltan, tarjeta)}` : `<p><b>${s.vigentes.length ? 'No queda ninguna por confirmar.' : tu('No encontramos promociones ni precios en lo que anuncias.', 'No encontré promociones ni precios en lo que anuncia.')}</b></p>`}
 ${s.vencidas.length ? `<h2>Se confirmaron hace tiempo o ya terminaron</h2>${lista(s.vencidas, (x) => `<li>${forma(x, { id: x.id })}</li>`)}` : ''}
@@ -215,12 +220,12 @@ export function registrarOfertas(app, operador, deps = {}) {
     const { ajeno, cartel } = await import('../prospectos/asignacion.js');
     return ajeno(n, cuenta) ? { res: cartel(c, n) } : { n, cuenta };
   };
-  const pinta = async (c, n, x = {}, estado = 200) => {
+  const pinta = async (c, n, cuenta, x = {}, estado = 200) => {
     const { paginaSuelta } = await import('../prospectos/negocios_pagina.js'), G = await import('./generar.js'), A = await import('../prospectos/arranque.js');
-    const mes = await G.mesParaOfertas(n), wa = await prendido('ofertas_dueno') && A.celular(n);
-    return c.html(paginaSuelta('Promociones y precios', `<style>${CSS}</style>${cuerpo(n, await situacion(n), { ...x, accion: `/negocios/${n.folio}/promociones`, usadas: mes.usadas, puede: mes.puede, wa, tel: await telefonoDe(n) })}`), estado, SIN);
+    const s = await situacion(n), mes = await G.mesParaOfertas(n), wa = await prendido('ofertas_dueno') && A.celular(n);
+    return c.html(paginaSuelta('Promociones y precios', `<style>${CSS}</style>${cuerpo(n, s, { ...x, accion: `/negocios/${n.folio}/promociones`, usadas: mes.usadas, puede: mes.puede, wa, tel: await telefonoDe(n), llamada: await guionDe(n, s, cuenta) })}`), estado, SIN);
   };
-  app.get('/negocios/:folio/promociones', async (c) => { const { res, n } = await entrar(c); return res || pinta(c, n, { aviso: DICHO[c.req.query('q')] || '' }); });
+  app.get('/negocios/:folio/promociones', async (c) => { const { res, n, cuenta } = await entrar(c); return res || pinta(c, n, cuenta, { aviso: DICHO[c.req.query('q')] || '' }); });
   app.post('/negocios/:folio/promociones', async (c) => {
     const { res, n, cuenta } = await entrar(c);
     if (res) return res;
@@ -229,11 +234,11 @@ export function registrarOfertas(app, operador, deps = {}) {
     try {
       if (d.estado === 'dueno') {
         const A = await import('../prospectos/arranque.js'), cel = await prendido('ofertas_dueno') && A.celular(n);
-        return cel ? c.redirect(A.waMe(cel, textoDueno(n, await tokenDe(n))), 303) : pinta(c, n, { error: 'Este negocio no tiene celular o la pregunta al dueño está apagada.' }, 409);
+        return cel ? c.redirect(A.waMe(cel, textoDueno(n, await tokenDe(n))), 303) : pinta(c, n, cuenta, { error: 'Este negocio no tiene celular o la pregunta al dueño está apagada.' }, 409);
       }
       const r = d.estado === 'hacer' ? await (await import('./generar.js')).hacerDeOferta(n, Number(d.id)) : await contestar(n, d, { de: 'equipo', por });
-      return r.ok ? c.redirect(`/negocios/${n.folio}/promociones?q=${d.estado}`, 303) : pinta(c, n, { error: r.motivo, escrito: d }, 400);
-    } catch (e) { console.error('[ofertas]', n.folio, e.message); return pinta(c, n, { error: 'No se pudo guardar. Intenta otra vez.', escrito: d }, 500); }
+      return r.ok ? c.redirect(`/negocios/${n.folio}/promociones?q=${d.estado}`, 303) : pinta(c, n, cuenta, { error: r.motivo, escrito: d }, 400);
+    } catch (e) { console.error('[ofertas]', n.folio, e.message); return pinta(c, n, cuenta, { error: 'No se pudo guardar. Intenta otra vez.', escrito: d }, 500); }
   });
 }
 /** La del dueño. Va antes de /calendario/:token. */

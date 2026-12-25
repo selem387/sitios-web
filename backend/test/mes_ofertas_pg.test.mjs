@@ -32,7 +32,7 @@ test('Promociones confirmadas', { skip: !PG && 'sin PRUEBAS_PG_URL' }, async (t)
   C.registerCalendarioRoutes(app, (h) => async (c) => { try { const r = await h(c); return r instanceof Response ? r : c.json(r); } catch (e) { return c.json({ error: e.message }, e.status || 500); } }, { mira: async () => ({ equipo: Boolean(cuenta), operador: Boolean(cuenta) }), mismoSitio: () => sitio });
   const ver = async (u) => { const r = await app.request(u); return { s: r.status, h: await r.text(), r }; };
   const mandar = async (u, d) => { const r = await app.request(u, { method: 'POST', body: new URLSearchParams(d) }); return { s: r.status, a: r.headers.get('location'), h: await r.text() }; };
-  const EQ = '/negocios/aaaa11/promociones', claveEn = (h, texto) => h.split('<li').find((x) => x.includes(texto))?.match(/name="clave" value="([^"]+)"/)?.[1];
+  const EQ = '/negocios/aaaa11/promociones', claveEn = (h, texto) => h.split('<li id="o-').slice(1).find((x) => x.includes(texto))?.match(/name="clave" value="([^"]+)"/)?.[1];
 
   // La que escribe las de una promoción pasa por la revisión de verdad; las demás solo anotan lo que vieron.
   const vistos = [], pedidas = [], PAL = ['Pausa', 'Antojo', 'Respiro', 'Recreo', 'Descanso', 'Plan', 'Gusto', 'Ratito', 'Alto', 'Media']; let k = 0;
@@ -119,17 +119,22 @@ test('Promociones confirmadas', { skip: !PG && 'sin PRUEBAS_PG_URL' }, async (t)
   await t.test('por teléfono: enseña el número del local, qué preguntar, y guarda qué dijeron, quién lo anotó y cuándo', async () => {
     await q(`UPDATE prospeccion.negocios SET telefono='+52 999 123 4567', maps_url='https://maps.google.com/?cid=1' WHERE id=2`);
     const E2 = '/negocios/bbbb11/promociones'; let h = (await ver(E2)).h;
-    assert.match(h, /href="tel:\+529991234567">999 123 4567</); assert.match(h, /También|también aparece en Café Luna/, 'el otro negocio tiene el mismo'); assert.match(h, /maps\.google\.com/); assert.match(h, /¿Tienen alguna otra promoción\?/); assert.match(h, /no digas que eres otra persona/);
+    assert.match(h, /href="tel:\+529991234567">999 123 4567</); assert.match(h, /También|también aparece en Café Luna/, 'el otro negocio tiene el mismo'); assert.match(h, /maps\.google\.com/); assert.match(h, /Qué decir/); assert.match(h, /Todavía no llames/); assert.match(h, /Una consulta: ¿/);
     await q(`UPDATE prospeccion.negocios SET telefono='9997654321' WHERE id=2`); h = (await ver(E2)).h; assert.match(h, /999 765 4321/); assert.doesNotMatch(h, /comprueba que hablas/);
     await q(`UPDATE prospeccion.negocios SET telefono=NULL, celular='9990000001' WHERE id=2`); assert.match((await ver(E2)).h, /no viene de su ficha de Google/);
     await q(`UPDATE prospeccion.negocios SET celular=NULL WHERE id=2`); h = (await ver(E2)).h; assert.match(h, /No tenemos su teléfono/); assert.doesNotMatch(h, /href="tel:/);
-    h = (await ver(EQ)).h; assert.match(h, /no viene de su ficha de Google/); assert.match(h, /Pregunta:<\/b> Hola, ¿siguen con esto\?: Croissandwich \+ Americano/);
+    h = (await ver(EQ)).h; assert.match(h, /no viene de su ficha de Google/); assert.match(h, /Pregunta:<\/b> ¿Todavía tienen esto\?: Croissandwich \+ Americano/);
     // Una que solo le dijeron por teléfono: no toca lo ya hecho y no hay que buscarla en su Facebook.
     const antes = await publicadas('bbbb11'), r = await mandar(E2, { clave: 'nueva', estado: 'vigente', texto: '2x1 en frappés los martes.', nota: 'Contestó la caja: todos los martes, <b>solo</b> en barra' }); assert.equal(r.s, 303);
     const o = (await O.respuestas(2)).find((x) => /frappés/.test(x.texto)); assert.equal(o.por, 'equipo@x.mx'); assert.match(o.nota, /Contestó la caja/); assert.ok(o.respondida_en);
     h = (await ver(E2)).h; assert.match(h, /La confirmó el equipo \(equipo@x\.mx\) el \d+ de /); assert.match(h, /Les dijeron: Contestó la caja: todos los martes, &lt;b&gt;solo/); assert.deepEqual(await publicadas('bbbb11'), antes);
     const m = await deps.materialDe(await negocio('bbbb11')), of = await O.ponerOfertas(m, { id: 2 }); assert.ok(of.some((x) => /frappés/.test(x.texto))); assert.doesNotMatch(textoMaterial({ ...m, ofertas: of }), /Contestó la caja/, 'lo anotado no llega a quien escribe');
     assert.match((await ver('/negocios')).h, /"promos":true/);
+  });
+
+  await t.test('el guion lleva las promociones de ese negocio y el nombre de quien entró; el aviso se quita al encender el envío', async () => {
+    let h = (await ver('/negocios/aaaa11/promociones')).h; assert.match(h, /Una consulta: ¿todavía tienen esto\?: Croissandwich \+ Americano[^<]*\$115/); assert.match(h, /Soy \(tu nombre\), de Intiviso/); assert.match(h, /Todavía no llames/); assert.match(h, /Abre la publicación para ver de cuándo es|No tenemos de cuándo es/);
+    cuenta = { ...cuenta, nombre: 'Yesica Moreno' }; await A.cambiar('hola_publicaciones', true); h = (await ver('/negocios/aaaa11/promociones')).h; assert.match(h, /Soy Yesica, de Intiviso/); assert.doesNotMatch(h, /Todavía no llames/); await A.cambiar('hola_publicaciones', false); delete cuenta.nombre;
   });
 
   await t.test('el ensayo con la IA lee anuncios reales sin confirmarlos ni guardar nada, y corre una sola vez', async () => {
@@ -166,7 +171,7 @@ test('Promociones confirmadas', { skip: !PG && 'sin PRUEBAS_PG_URL' }, async (t)
     const n = await negocio('aaaa11'), tk = await O.tokenDe(n), L = `/calendario/promociones/${tk}`; assert.equal((await ver(L)).s, 404); await A.cambiar('ofertas_dueno', true);
     assert.match((await ver(EQ)).h, /Preguntarle al dueño por WhatsApp/);
     const r = await mandar(EQ, { estado: 'dueno' }); assert.equal(r.s, 303); assert.match(r.a, /^https:\/\/wa\.me\/52\d*9991234567\?text=/); assert.ok(decodeURIComponent(r.a).includes(tk)); assert.equal(await O.tokenDe(n), tk, 'la liga no cambia');
-    cuenta = null; const v = await ver(L); assert.equal(v.s, 200); assert.match(v.h, /¿Cuáles de tus promociones siguen vigentes\?/); assert.match(v.h, /\$115/); assert.doesNotMatch(v.h, /equipo@x\.mx|Hacer su publicación|\/negocios\/|Pregunta por teléfono|Qué te dijeron|tel:/); assert.equal(v.r.headers.get('referrer-policy'), 'same-origin'); assert.match(v.r.headers.get('x-robots-tag'), /noindex/);
+    cuenta = null; const v = await ver(L); assert.equal(v.s, 200); assert.match(v.h, /¿Cuáles de tus promociones siguen vigentes\?/); assert.match(v.h, /\$115/); assert.doesNotMatch(v.h, /equipo@x\.mx|Hacer su publicación|\/negocios\/|Pregunta por teléfono|Qué decir|Intiviso|5 pesos|Qué te dijeron|tel:/); assert.equal(v.r.headers.get('referrer-policy'), 'same-origin'); assert.match(v.r.headers.get('x-robots-tag'), /noindex/);
     sitio = false; assert.equal((await mandar(L, { clave: 'nueva', estado: 'vigente', texto: '2x1 en café' })).s, 403); sitio = true;
     const b = await mandar(L, { clave: claveEn(v.h, '$115'), estado: 'vigente', texto: 'Croissandwich + Americano por $115, de lunes a viernes de 12 PM a 5 PM.', hasta: '2099-01-31' }); assert.equal(b.s, 303);
     const o = (await O.respuestas(1)).find((x) => x.texto.includes('115')); assert.deepEqual([o.respondio, o.estado, o.hasta], ['dueño', 'vigente', '2099-01-31']);
