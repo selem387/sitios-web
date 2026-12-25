@@ -29,11 +29,18 @@ export const VISTAS = {
   dz35xs: [{ dice: 'Prepárate para una explosión de sabor', fecha: '2026-10-20', decir: 'la hamburguesa Yummy con papas y aderezo por $149' }],
   '9x8juq': [{ dice: '¿Un 2x1 y cervezas a $25?', antes: '2026-12-05', decir: 'las entradas, los boneless y las pastas al 2x1, y las cervezas a $25' }],
   qvz8uv: [{ dice: 'SUPERBOWL Este domingo', fecha: '2025-02-07' }, { dice: 'Los Burritos están hoy a ¡2×$299!', fecha: '2025-01-16' }, { dice: 'Festeja a tus hij@s en su día', fecha: '2022-04-30' },
-    ...['Los Burritos están ¡2×$220!', "¡HOY DOMINGO! Las Burger's están ¡2×$150!", "Hoy nuestras Burger's de sirloin están al", "Cervezas ¡2×$40! Y Burger's ¡2×$150! SOLO HOY SÁBADO"].map((dice) => ({ dice, antes: '2022-03-07' }))],
+    { dice: 'Los Burritos están ¡2×$220!', antes: '2022-03-07', decir: 'los burritos a dos por $220 y las cervezas a dos por $40' }, ...["¡HOY DOMINGO! Las Burger's están ¡2×$150!", "Hoy nuestras Burger's de sirloin están al", "Cervezas ¡2×$40! Y Burger's ¡2×$150! SOLO HOY SÁBADO"].map((dice) => ({ dice, antes: '2022-03-07' }))],
   qy3wbs: [{ dice: 'nuestra promoción de 2 capuchinos con un tiramisú', antes: '2024-07-09' }],
 };
-/** A las que no tienen fecha les pone la que se vio. No cambia las que recibe. */
+/** Lo que dicen los anuncios en imagen, vistos el 25-dic-2026: de ellos solo se guardó una descripción de la foto. texto: como se propone publicarla; sin él, se escribe al confirmar. */
+export const LEIDAS = {
+  dz35xs: [{ imagen: 'bb3d08c2-bd86-4333-a1bb-48f7b477da7c/f2.jpg', decir: 'los smoothies de mango y de tamarindo' }, { imagen: 'bb3d08c2-bd86-4333-a1bb-48f7b477da7c/f6.jpg', decir: 'los jueves de papas gratis en la compra de 24 alitas', texto: 'Los jueves, en la compra de 24 alitas, gratis una orden de papas a la francesa.' }],
+  qvz8uv: [{ imagen: '8e3cfc4e-1796-4da0-a4e5-d670f66f4e60/f6.jpg', decir: 'las hamburguesas de atún a dos por $150', texto: 'Hamburguesas de atún 2×$150.' }, { imagen: '8e3cfc4e-1796-4da0-a4e5-d670f66f4e60/f14.jpg', decir: 'las hamburguesas al 2x1, de 6 de la tarde a 1 de la mañana', texto: 'Hamburguesas al 2x1, de 6 PM a 1 AM. Aplican restricciones.' }],
+};
+/** A las que no tienen fecha les pone la que se vio, y a las de imagen lo que dice. No cambia las que recibe. */
 export const conFecha = (folio, lista) => lista.map((x) => {
+  const i = x.descrita && LEIDAS[folio]?.find((y) => x.imagen?.endsWith(`/${y.imagen}`));
+  if (i) return { ...x, decir: i.decir, ...(i.texto ? { texto: i.texto, descrita: false } : {}) };
   if (x.fecha || !VISTAS[folio]) return x;
   const o = plano(x.original), v = VISTAS[folio].find((y) => o.includes(plano(y.dice)));
   return v ? { ...x, ...(v.fecha ? { fecha: v.fecha } : { antes: v.antes }), ...(v.decir ? { decir: v.decir } : {}) } : x;
@@ -44,7 +51,7 @@ export function cuando(x, hoy, { dueno = false } = {}) {
   const h = haceCuanto(x.fecha, hoy), a = haceCuanto(x.antes, hoy);
   if (h) return `${sujeto} ${h} (${diaDe(x.fecha, hoy)}).`;
   if (a) return `${sujeto} antes del ${diaDe(x.antes, hoy)}: ${/^hace/.test(a) ? a.replace(/hace (?!más)/, 'hace más de ') : 'hace más de un día'}.`;
-  if (!/Facebook|Instagram|red social/.test(x.fuente || '')) return '';
+  if (!/Facebook|Instagram|red social|anuncio en imagen/.test(x.fuente || '')) return '';
   return x.liga ? 'Abre la publicación para ver de cuándo es.' : 'No tenemos de cuándo es.';
 }
 /** ¿Tiene más de un año? A esas no se les abre la llamada: casi seguro ya no están. */
@@ -52,6 +59,7 @@ export const vieja = (x, hoy) => dias(x.fecha || x.antes || hoy, hoy) > 365;
 
 /** La promoción con sus palabras, para decirla en voz alta: hasta donde dice su precio u oferta. '' si no se entiende sola. */
 export function dicha(x) {
+  if (x.descrita) return '';
   if (/^(Falta|Quita)/.test(revisarTexto(x.texto).mal || '')) return '';
   const p = x.texto.split(/(?<=[.!?…])(?<!\b(?:Suc|Av|Col|No|a\. ?m|p\. ?m)\.)\s+(?=[A-ZÁÉÍÓÚÑ¿\d])/).filter((y) => !/[¿?]/.test(y)), k = p.findIndex((y) => PRECIO.test(y) || OFERTA.test(y));
   const corta = (t = '') => t.replace(/[.\s]+$/, ''), sirve = (t) => t && t.length <= 130;
@@ -60,7 +68,7 @@ export function dicha(x) {
 /** "¿Todavía tienen el café con pan por $80?" '' si no hay cómo decirla. */
 const tienen = (x) => (x.decir ? `¿todavía tienen ${x.decir}?` : dicha(x) ? `¿todavía tienen esto?: ${dicha(x)}.` : '');
 const Mayus = (t) => t.replace(/^(¿?)(.)/, (_, a, b) => a + b.toUpperCase());
-export const pregunta = (x) => (tienen(x) ? `${Mayus(tienen(x))} ¿Qué días y a qué hora? ¿Sigue al mismo precio?` : 'Vi en su Facebook esta promoción, ¿todavía la tienen? ¿Qué incluye, qué días y cuánto cuesta?');
+export const pregunta = (x) => (tienen(x) ? `${Mayus(tienen(x))} ¿Qué días y a qué hora? ${x.descrita ? '¿Cuánto cuesta?' : '¿Sigue al mismo precio?'}` : x.descrita ? 'Mira la imagen y pregunta si todavía tienen eso, qué incluye, qué días y cuánto cuesta.' : 'Vi en su Facebook esta promoción, ¿todavía la tienen? ¿Qué incluye, qué días y cuánto cuesta?');
 
 /**
  * El guion con lo de este negocio. faltan = promociones por confirmar; quien = nombre de pila de quien llama; marca = con la que se presenta;
