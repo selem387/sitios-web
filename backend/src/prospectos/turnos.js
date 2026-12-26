@@ -86,7 +86,7 @@ export async function personas(j = {}, { todas = false } = {}) {
   ].map((p) => { const x = j.personas?.[p.clave] || {}; return { ...p, ...(typeof x.cuenta === 'string' && x.cuenta.includes('@') ? { cuenta: x.cuenta.trim().toLowerCase() } : {}), fuera: x.fuera === true }; }).filter((p) => todas || !p.fuera);
 }
 /** Todo el equipo, también quien no recibe negocios libres (avisos_quien.js). */
-export const equipo = async () => personas(await guardados(), { todas: true });
+export async function equipo() { await (await import('./reporte_diario.js')).migrarReporte(); return personas(await guardados(), { todas: true }); }
 /** A quién se le puede mandar y qué le falta a los demás. → { listas: [{…, chat}], faltan: [{ nombre, falta }] } */
 export async function quienes(j = {}, modo = 'real') {
   const { chatsDe } = await import('./reporte_diario.js'), r = { listas: [], faltan: [] };
