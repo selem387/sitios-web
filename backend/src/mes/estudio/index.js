@@ -9,7 +9,7 @@ import { medir, nuevoGasto, textoGasto } from '../gasto.js';
 import { AJENAS } from '../material.js';
 import { giroDe, giroPorClave } from './giros.js';
 import { competenciaDe, publicacionesDe, anunciosDe, viralesDe, cuando, mesDe, semanaDe, periodoDe } from './reglas.js';
-import { cliente, hayClave, SinCredito, SinPresupuesto } from './consultas.js';
+import { cliente, hayClave, cargarClave, SinCredito, SinPresupuesto } from './consultas.js';
 import { sacarFormulas } from './formulas.js';
 
 export const CIUDAD = 'Mérida', CUENTAS = 8, TRANSCRITOS = 3, INTENTOS = 3;
@@ -99,6 +99,7 @@ const enMarcha = new Set();
 export async function estudiar(clave, tipo, { ciudad = CIUDAD, ahora = new Date(), deps = {}, log = (t) => console.log(`[estudio] ${t}`) } = {}) {
   if (!['mes', 'semana'].includes(tipo)) throw new Error(`tipo desconocido: ${tipo}`);
   await migrar();
+  if (!deps.cliente) await cargarClave();
   const giro = giroPorClave(clave), periodo = periodoDe(tipo, ahora), llave = `${clave} ${tipo} ${periodo}`, L = (t) => log(`${llave} ${t}`);
   if (!giro) throw new Error(`giro desconocido: ${clave}`);
   if (enMarcha.has(llave)) return null;
@@ -167,6 +168,7 @@ export async function pasada({ ahora = new Date(), prendido = encendido, deps = 
   corriendo = true;
   try {
     if (!await prendido('estudio_giro')) return { apagado: true };
+    await cargarClave();
     if (!clave()) return { sin_clave: true };
     await migrar();
     const hasta = (await pdb.q('SELECT valor FROM prospeccion.config WHERE clave=$1', [PAUSA])).rows[0]?.valor;
@@ -215,6 +217,7 @@ export async function formulasPara(n, mes, { giro = '', ahora = new Date(), cuan
 /** Para revisarlo: los estudios guardados con sus ligas, lo gastado y lo que costaría renovar cada mes. */
 export async function resumen({ clave = null, ahora = new Date(), deps = {} } = {}) {
   await migrar();
+  if (!deps.cliente) await cargarClave();
   const giros = await girosActivos(), semanas = 365.25 / 12 / 7, alMes = Math.ceil(giros.length * (CUESTA.mes + CUESTA.semana * semanas)), c = (await pdb.q('SELECT consultas, saldo FROM prospeccion.estudio_consultas WHERE mes=$1', [mesDe(ahora)])).rows[0];
   const saldo = hayClave() || deps.cliente ? await (deps.cliente || cliente)({}).verSaldo().catch((e) => e.message) : 'falta SCRAPECREATORS_KEY';
   const filas = (await pdb.q(`SELECT giro, ciudad, tipo, periodo, estado, hallazgos, formulas, cuando, avisos, consultas, gasto, intentos, listo_en FROM prospeccion.estudios WHERE $1::text IS NULL OR giro=$1 ORDER BY latido DESC LIMIT 40`, [clave])).rows;

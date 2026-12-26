@@ -1,13 +1,26 @@
 // ScrapeCreators, el servicio que lee Instagram, TikTok y la biblioteca de anuncios de Meta (la misma cuenta que usan el analista y el
 // publicador). Va directo y no por el analista (23-dic-2026): su búsqueda suelta no pide país ni fecha, y devuelve mezclado lo de semanas
 // anteriores. Cada consulta cuesta un crédito y se cuenta aquí; nunca compra nada.
+import * as pdb from '../../prospectos/db.js';
 export class SinCredito extends Error {}
 export class SinPresupuesto extends Error {}
 const BASE = () => (process.env.SCRAPECREATORS_URL || 'https://api.scrapecreators.com').replace(/\/$/, '');
-export const hayClave = () => Boolean((process.env.SCRAPECREATORS_KEY || '').trim());
+// La clave viene de la variable del servicio o de la que Sebastián pegó en /negocios/estudio (26-dic-2026). Nunca se imprime ni se devuelve.
+const EN_BASE = 'scrapecreators_clave';
+let guardada = '';
+const laClave = () => (process.env.SCRAPECREATORS_KEY || '').trim() || guardada;
+export const hayClave = () => Boolean(laClave());
+export async function cargarClave() {
+  if (!laClave() && pdb.activo()) guardada = (await pdb.q('SELECT valor FROM prospeccion.config WHERE clave=$1', [EN_BASE])).rows[0]?.valor || '';
+  return hayClave();
+}
+export async function guardarClave(valor) {
+  await pdb.q('INSERT INTO prospeccion.config (clave, valor) VALUES ($1,$2) ON CONFLICT (clave) DO UPDATE SET valor=EXCLUDED.valor, actualizado=now()', [EN_BASE, valor]);
+  guardada = valor;
+}
 
 /** → { pedir(ruta, params), usadas(), saldo() }. `quedan`: cuántas consultas se pueden gastar; `anotar(n)` se llama después de cada una. */
-export function cliente({ fetchFn = fetch, clave = (process.env.SCRAPECREATORS_KEY || '').trim(), quedan = Infinity, anotar = async () => {} } = {}) {
+export function cliente({ fetchFn = fetch, clave = laClave(), quedan = Infinity, anotar = async () => {} } = {}) {
   if (!clave) throw new Error('falta SCRAPECREATORS_KEY');
   let usadas = 0, saldo = null;
   const leer = async (ruta, params) => {
