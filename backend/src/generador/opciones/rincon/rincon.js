@@ -12,6 +12,7 @@
 // 5. La carta como hoja de cuaderno: categorías con renglones de puntos hasta el precio.
 // Color: beige (#EFDDBF), crema (#F7EAD3), verde hoja (#55744A), tinta verde muy oscura y guinda (#5B2A22) en la corona.
 // Letra: Young Serif (titulares), Sometype Mono (texto) y Pinyon Script (palabras a mano).
+import { repartidor } from '../../kit/acomodo_fotos.js';
 import { esc } from '../../kit/utiles.js';
 import { enlacesRedes } from '../../iconos_redes.js';
 import { li as liMenu } from '../../kit/menu_foto.js';
@@ -41,12 +42,13 @@ export function paginaRincon(d) {
   const D = datosRestaurante(d);
   const p = d.pal || {};
   const wa = ligaWa(D.wa);
-  const reales = [...D.reales], plats = [...D.platillos];
-  const fotoOvalo = reales.shift() || plats.shift();
-  const fotoTodos = reales.shift() || plats.shift();
+  const R = D.acomodo ? repartidor({ reales: D.reales, platillos: D.platillos, portada: null }) : null;
+  const reales = R ? [] : [...D.reales], plats = R ? R.plats : [...D.platillos];
+  const fotoOvalo = R ? R.local() : reales.shift() || plats.shift();
+  const fotoTodos = R ? R.gente() : reales.shift() || plats.shift();
   const nDest = plats.length >= 6 ? 6 : plats.length >= 4 ? 4 : plats.length >= 2 ? 2 : plats.length;
   const vitrina = plats.splice(0, nDest);
-  const galeria = fotosParejas([...reales, ...plats]);
+  const galeria = fotosParejas(R ? R.sobran() : [...reales, ...plats]);
   const horas = horasR(D.horario);
   const mapa = mapaLiga(D);
   const T = titularPartido(D.titular || D.nombre);

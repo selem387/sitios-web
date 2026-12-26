@@ -16,6 +16,7 @@
 //
 // Técnica: CSS nativo (text-stroke para el contorno, ondas en SVG); el mazo de fotos cambia con un script corto.
 // Sin librerías. Con "reducir movimiento" el sello no gira.
+import { sinPlatillos, repartidor, temaFoto } from '../../kit/acomodo_fotos.js';
 import { esc } from '../../kit/utiles.js';
 import { enlacesRedes } from '../../iconos_redes.js';
 import { lineasHorario } from '../../kit/horas.js';
@@ -74,7 +75,7 @@ export function datosEstrellas(d) {
   const usadas = new Set();
   const conFoto = grupos.map((g) => ({ ...g, items: g.items.map((it) => { if (it.img && !usadas.has(it.img)) { usadas.add(it.img); return it; } const p = fotoDe(it.nombre); if (p && !usadas.has(p.img)) { usadas.add(p.img); return { ...it, img: p.img, recortado: p.recortado }; } return it; }) }));
   // Fotos reales (local, trabajos): restaurantes las traen en fotosSl; la plantilla general, en mat.
-  const reales = (d.fotosSl?.length ? d.fotosSl : [mat.hero, ...(mat.local || []), ...(mat.trabajos || []), ...(mat.fotos || []).filter((x) => !x.sin_fondo && x.tipo !== 'foto_producto')])
+  const reales = sinPlatillos(d, d.fotosSl?.length ? d.fotosSl : [mat.hero, ...(mat.local || []), ...(mat.trabajos || []), ...(mat.fotos || []).filter((x) => !x.sin_fondo && x.tipo !== 'foto_producto')].filter(Boolean))
     .filter((x, i, a) => x?.url && a.findIndex((y) => y?.url === x.url) === i);
   const dir = d.direccion || [c.direccion?.calle || (typeof c.direccion === 'string' ? c.direccion : ''), c.direccion?.colonia, c.direccion?.ciudad].filter(Boolean).join(', ');
   return {
@@ -82,8 +83,8 @@ export function datosEstrellas(d) {
     titular: t.titular || '', subtitulo: t.subtitulo || '', cta: t.cta || 'Pide por WhatsApp', visita: t.visita || 'Visítanos',
     historia: String(t.sobre || brief.confianza?.historia_corta || '').trim(),
     promo: d.promo || brief.oferta?.promocion_actual || '',
-    grupos: conFoto, sueltos: prods.filter((p) => !usadas.has(p.img)).slice(0, 6), docs: d.menuDocs || d.menu?.docs || [], menus: d.menus || [],
-    reales, testimonios: d.testimonios || [], horario: d.horarios || (typeof c.horarios === 'string' ? c.horarios : ''), direccion: dir,
+    grupos: conFoto, sueltos: prods.filter((p) => !usadas.has(p.img)).slice(0, d.acomodo ? 13 : 6), docs: d.menuDocs || d.menu?.docs || [], menus: d.menus || [],
+    reales, acomodo: !!d.acomodo, portada: d.acomodo ? d.portada || null : null, testimonios: d.testimonios || [], horario: d.horarios || (typeof c.horarios === 'string' ? c.horarios : ''), direccion: dir,
     tel: d.tel || '', email: d.email || c.email || '', redes: d.redes || [], instagram: String(c.instagram || '').replace(/^@/, ''),
   };
 }
@@ -101,13 +102,27 @@ export function paginaEstrellas(d) {
   const clave = (u) => String(u || '').replace(/&amp;/g, '&').split('#')[0].replace(/[?&]w=\d+/, '').replace(/\?$/, '');
   const vistas = new Set();
   const tomar = (u) => { const k = clave(u); if (!k || vistas.has(k)) return false; vistas.add(k); return true; };
-  const reales = D.reales.filter((x) => !vistas.has(clave(x.url)));
+  // Con acomodo (kit/acomodo_fotos.js): el mazo "Un vistazo a…" lleva el lugar y su gente; la banda "¿Se te antojó?" y
+  // "Mira lo que preparamos", comida. Los platillos con renglón en la carta van junto a su nombre.
+  const R = D.acomodo ? repartidor({ reales: D.reales, portada: D.portada }) : null;
+  const lugarR = [];
+  if (R) while (lugarR.length < 4 && R.hayLocal()) lugarR.push(R.local({ estricto: true }));
+  const reales = (R ? [D.portada || lugarR.shift(), ...lugarR, ...R.sobran()].filter(Boolean) : D.reales).filter((x) => !vistas.has(clave(x.url)));
   const [hero, ...resto0] = reales; if (hero) tomar(hero.url);
-  const mazo = resto0.filter((x) => tomar(x.url)).slice(0, 4);
+  const mazo = R ? resto0.slice(0, Math.max(lugarR.length, Math.min(2, resto0.length))).filter((x) => tomar(x.url)) : resto0.filter((x) => tomar(x.url)).slice(0, 4);
   for (const x of resto0) if (!mazo.includes(x)) vistas.delete(clave(x.url));
   D.grupos = D.grupos.map((g) => ({ ...g, items: g.items.map((it) => (it.img && !tomar(it.img) ? { ...it, img: '', recortado: false } : it)) }));
   D.sueltos = D.sueltos.filter((x) => tomar(x.img));
-  const resto = resto0.filter((x) => !mazo.includes(x) && !vistas.has(clave(x.url)));
+  let resto = resto0.filter((x) => !mazo.includes(x) && !vistas.has(clave(x.url)));
+  if (R) {
+    resto = resto.filter((x) => temaFoto(x) === 'comida');
+    // Los platillos sin renglón en la carta (sueltos) se reparten: uno a la banda; con 4 o más, parte a "Mira lo que
+    // preparamos", y hasta 6 se quedan junto a la carta con su nombre.
+    const m = resto.length + D.sueltos.length - 1;
+    const enGaleria = m < 4 ? 0 : m === 4 ? 2 : Math.min(6, Math.max(3, m - 6));
+    while (resto.length < 1 + enGaleria && D.sueltos.length) { const p = D.sueltos.pop(); resto.push({ url: p.img, alt: p.nombre, nombre: p.nombre, ancho: p.ancho, alto: p.alto }); vistas.delete(clave(p.img)); }
+    D.sueltos = D.sueltos.slice(0, 6);
+  }
   const banda = resto[0] || null; if (banda) tomar(banda.url);
   const galeria = resto.slice(banda ? 1 : 0).filter((x) => tomar(x.url)).slice(0, 6);
   // Columnas sin fila a medias: en computadora una por foto; en celular 2 o 3 según cuántas haya.

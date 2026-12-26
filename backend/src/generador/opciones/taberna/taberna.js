@@ -12,6 +12,7 @@
 // 4. Botón rojo "BOOK NOW" que en celular se queda pegado abajo.
 // Color: verde botella (#2F4A35), crema (#FBF3D3), rojo (#B4121B) en el botón y tinta casi negra.
 // Letra: Libre Caslon Text (cursivas y nombre) y Mulish (rótulos en mayúsculas espaciadas).
+import { repartidor } from '../../kit/acomodo_fotos.js';
 import { esc } from '../../kit/utiles.js';
 import { enlacesRedes } from '../../iconos_redes.js';
 import { li as liMenu } from '../../kit/menu_foto.js';
@@ -26,14 +27,15 @@ export function paginaTaberna(d) {
   const D = datosRestaurante(d);
   const p = d.pal || {};
   const wa = ligaWa(D.wa);
-  const reales = [...D.reales], plats = [...D.platillos];
-  const fotoIzq = reales.shift() || plats.shift();
-  const fotoDer = plats.shift() || reales.shift();
-  const fotoCasa = reales.shift() || plats.shift();
-  const fotoCocina = plats.shift() || reales.shift();
+  const R = D.acomodo ? repartidor({ reales: D.reales, platillos: D.platillos, portada: null }) : null;
+  const reales = R ? [] : [...D.reales], plats = R ? R.plats : [...D.platillos];
+  const fotoIzq = R ? R.local() : reales.shift() || plats.shift();
+  const fotoDer = R ? R.comida() : plats.shift() || reales.shift();
+  const fotoCasa = R ? R.local() : reales.shift() || plats.shift();
+  const fotoCocina = R ? R.comida() : plats.shift() || reales.shift();
   const nDest = plats.length >= 6 ? 6 : plats.length >= 4 ? 4 : plats.length >= 2 ? 2 : plats.length;
   const platos = plats.splice(0, nDest);
-  const galeria = fotosParejas([...reales, ...plats]);
+  const galeria = fotosParejas(R ? R.sobran() : [...reales, ...plats]);
   const horas = horasR(D.horario);
   const mapa = mapaLiga(D);
   const ciudad = D.ciudad ? `${D.ciudad.toUpperCase()}` : '';

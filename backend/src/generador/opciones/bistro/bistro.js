@@ -15,6 +15,7 @@
 //
 // Técnica: CSS nativo (position: sticky, unidades de contenedor para los títulos gigantes, details/summary para el
 // acordeón). Un script corto cambia las fotos de la derecha; con "reducir movimiento" no cambian solas.
+import { sinPlatillos, repartidor } from '../../kit/acomodo_fotos.js';
 import { esc, noEsPlatillo } from '../../kit/utiles.js';
 import { enlacesRedes } from '../../iconos_redes.js';
 import { li as liMenu } from '../../kit/menu_foto.js';
@@ -53,7 +54,7 @@ export function datosBistro(d) {
     grupos = [...m.values()];
   }
   const prods = (d.menu?.productos || []).filter((x) => x.img);
-  const reales = (d.fotosSl?.length ? d.fotosSl : [mat.hero, ...(mat.local || []), ...(mat.trabajos || []), ...(mat.fotos || []).filter((x) => !x.sin_fondo && x.tipo !== 'foto_producto')])
+  const reales = sinPlatillos(d, d.fotosSl?.length ? d.fotosSl : [mat.hero, ...(mat.local || []), ...(mat.trabajos || []), ...(mat.fotos || []).filter((x) => !x.sin_fondo && x.tipo !== 'foto_producto')].filter(Boolean))
     .filter((x, i, a) => x?.url && a.findIndex((y) => y?.url === x.url) === i);
   let productosF = (prods.length || d.menu?.administrado ? prods.map((p) => ({ url: p.img, alt: p.nombre, nombre: p.nombre, recortado: p.recortado }))
     : (mat.fotos || []).filter((x) => x.tipo === 'foto_producto').map((x) => ({ url: x.url, alt: x.nombre || x.alt, nombre: x.nombre })))
@@ -66,7 +67,7 @@ export function datosBistro(d) {
   return {
     letra: d.letra, nombre: d.nombre || brief.negocio?.nombre || '', logo: d.logoBarra || '',
     titular: t.titular || '', subtitulo: t.subtitulo || '', cta: t.cta || 'Pide por WhatsApp', visita: t.visita || 'Visítanos',
-    historia: String(t.sobre || brief.confianza?.historia_corta || '').trim(), cinta, grupos, productosF, reales,
+    historia: String(t.sobre || brief.confianza?.historia_corta || '').trim(), cinta, grupos, productosF, reales, acomodo: !!d.acomodo, portada: d.acomodo ? d.portada || null : null,
     docs: [...(d.menuDocs || d.menu?.docs || []), ...(d.menus || [])], testimonios: d.testimonios || [],
     horario: d.horarios || (typeof c.horarios === 'string' ? c.horarios : ''), direccion: dir,
     tel: d.tel || '', email: d.email || c.email || '', redes: d.redes || [],
@@ -82,9 +83,19 @@ export function paginaBistro(d) {
   const p = d.pal || {};
   const wa = d.wa ? ` href="${esc(d.wa)}" target="_blank" rel="noopener"` : ' href="#contacto"';
   // A la derecha van hasta 4 fotos del local; las demás, a la historia y a la tira final.
-  const fijas = D.reales.slice(0, 4), resto = D.reales.slice(4);
-  const fotoHist = resto[0] || null, tiraFin = resto.slice(1, 7);
   const parrafos = D.historia.split(/\n\s*\n|\n/).map((x) => x.trim()).filter(Boolean);
+  let fijas = D.reales.slice(0, 4), resto = D.reales.slice(4);
+  let fotoHist = resto[0] || null, tiraFin = resto.slice(1, 7);
+  if (D.acomodo) {
+    // "Nosotros" y las fotos de la derecha, del lugar o su gente; la comida va en su tira, con nombre, y al final.
+    const R = repartidor({ reales: D.reales, platillos: D.productosF.slice(8), portada: D.portada });
+    D.productosF = D.productosF.filter((x) => x.url !== D.portada?.url).slice(0, 8);
+    fotoHist = parrafos.length ? R.local({ estricto: true }) : null;
+    fijas = D.portada ? [D.portada] : [];
+    while (fijas.length < 4 && R.hayLocal()) fijas.push(R.local({ estricto: true }));
+    tiraFin = R.sobran().filter((x) => !D.productosF.some((y) => y.url === x.url)).slice(0, 6);
+    if (!fijas.length && tiraFin.length) fijas = [tiraFin.shift()];
+  }
   const mapa = D.direccion ? `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(`${D.nombre} ${D.direccion}`)}` : '';
   const derecha = fijas.length ? `<aside class="bi-der" aria-label="Fotos de ${esc(D.nombre)}"><div class="bi-fotos">${fijas.map((x, k) => `<figure class="bi-f${k ? '' : ' on'}">${img(x, { eager: k === 0 })}</figure>`).join('')}${D.horario ? `<p class="bi-abierto">${esc(horarioBistro(D.horario).arriba)}</p>` : ''}${fijas.length > 1 ? `<p class="bi-puntos">${fijas.map((_, k) => `<span class="${k ? '' : 'on'}"></span>`).join('')}</p>` : ''}${D.direccion ? `<a class="bi-find" href="${esc(mapa)}" target="_blank" rel="noopener"><b>Encuéntranos <span aria-hidden="true">→</span></b><small>${esc(D.direccion)}</small></a>` : ''}</div></aside>` : '';
   const cab = `<header class="bi-caja bi-cab"><span class="bi-marca">${D.logo || esc(D.nombre)}</span><a class="bi-pedir"${wa}>Pedir</a></header>`;

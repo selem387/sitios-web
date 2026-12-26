@@ -11,6 +11,7 @@
 // 5. Cita centrada en dorado, visita partida (mapa oscuro y datos) y el nombre enorme en el pie.
 // Color: casi negro (#120D0B), hueso (#E9DCC9) y dorado (#C9A36A).
 // Letra: Big Shoulders Display (nombre y rótulos), Cormorant Garamond (frases) y Jost (texto).
+import { repartidor } from '../../kit/acomodo_fotos.js';
 import { esc } from '../../kit/utiles.js';
 import { enlacesRedes } from '../../iconos_redes.js';
 import { li as liMenu } from '../../kit/menu_foto.js';
@@ -26,14 +27,17 @@ export function paginaOnce(d) {
   const D = datosRestaurante(d);
   const p = d.pal || {};
   const wa = ligaWa(D.wa);
-  const reales = [...D.reales], plats = [...D.platillos];
+  const R = D.acomodo ? repartidor({ reales: D.reales, platillos: D.platillos, portada: null }) : null;
+  const reales = R ? [] : [...D.reales], plats = R ? R.plats : [...D.platillos];
+  const visitaR = R?.local() || null;
   // La tira de la portada: hasta 3 fotos (lugar primero); el resto va a la tira de platillos y a la galería.
   const tira = [];
-  while (tira.length < 3 && (reales.length || plats.length)) tira.push((tira.length % 2 ? plats.shift() : reales.shift()) || reales.shift() || plats.shift());
+  if (R) tira.push(...[R.local({ estricto: true }), R.comida(), R.local()].filter(Boolean));
+  while (!R && tira.length < 3 && (reales.length || plats.length)) tira.push((tira.length % 2 ? plats.shift() : reales.shift()) || reales.shift() || plats.shift());
   const nRow = plats.length >= 6 ? 6 : plats.length >= 4 ? 4 : plats.length >= 2 ? 2 : plats.length;
   const fila = plats.splice(0, nRow);
-  const fotoVisita = reales.shift() || plats.shift();
-  const galeria = fotosParejas([...reales, ...plats]);
+  const fotoVisita = R ? visitaR : reales.shift() || plats.shift();
+  const galeria = fotosParejas(R ? R.sobran() : [...reales, ...plats]);
   const horas = horasR(D.horario);
   const mapa = mapaLiga(D);
 

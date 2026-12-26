@@ -5,6 +5,7 @@
 // toca el precio de su platillo en la carta.
 import { esc } from './utiles.js';
 import { lineasHorario } from './horas.js';
+import { sinPlatillos } from './acomodo_fotos.js';
 
 const MAX_ITEMS = 14;
 const k0 = (s) => String(s || '').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/\s+/g, ' ').trim();
@@ -56,7 +57,7 @@ export function datosRestaurante(d) {
   }
   const prods = (d.menu?.productos || []).filter((x) => x.img);
   if (!grupos.length && prods.length) grupos = [{ nombre: 'Lo más pedido', items: prods.slice(0, MAX_ITEMS).map((p) => ({ nombre: p.nombre, precio: p.precio, descripcion: p.descripcion })) }];
-  const reales = (d.fotosSl?.length ? d.fotosSl : [mat.hero, ...(mat.local || []), ...(mat.trabajos || []), ...(mat.fotos || []).filter((x) => !x.sin_fondo && x.tipo !== 'foto_producto')])
+  const reales = sinPlatillos(d, d.fotosSl?.length ? d.fotosSl : [mat.hero, ...(mat.local || []), ...(mat.trabajos || []), ...(mat.fotos || []).filter((x) => !x.sin_fondo && x.tipo !== 'foto_producto')].filter(Boolean))
     .filter((x, i, a) => x?.url && a.findIndex((y) => y?.url === x.url) === i).map((x) => ({ ...x, ...(x.nombre ? { nombre: nombreDeCarta(x.nombre) } : {}) }));
   let platillos = (prods.length || d.menu?.administrado ? prods.map((p) => ({ url: p.img, alt: p.nombre, nombre: p.nombre, recortado: p.recortado, precio: p.precio, descripcion: p.descripcion, ancho: p.ancho, alto: p.alto }))
     : (mat.fotos || []).filter((x) => x.tipo === 'foto_producto').map((x) => ({ url: x.url, alt: x.nombre || x.alt, nombre: x.nombre, recortado: x.sin_fondo, ancho: x.ancho, alto: x.alto })))
@@ -77,7 +78,7 @@ export function datosRestaurante(d) {
     titular: t.titular || '', subtitulo: t.subtitulo || '', cta: t.cta || 'Pide por WhatsApp', visita: t.visita || 'Visítanos',
     destacados: t.destacados || 'Lo más pedido', categorias: t.categorias || 'Nuestra carta', info: (t.info || d.info || []).filter(Boolean).slice(0, 3),
     historia, parrafos: historia.split(/\n\s*\n|\n/).map((x) => x.trim()).filter(Boolean), promo: d.promo || brief.oferta?.promocion_actual || '',
-    grupos, platillos, reales, docs: [...(d.menuDocs || d.menu?.docs || []), ...(d.menus || [])].filter((x, i, a) => x && a.indexOf(x) === i), testimonios: d.testimonios || [],
+    grupos, platillos, reales, acomodo: !!d.acomodo, portada: d.acomodo ? d.portada || null : null, docs: [...(d.menuDocs || d.menu?.docs || []), ...(d.menus || [])].filter((x, i, a) => x && a.indexOf(x) === i), testimonios: d.testimonios || [],
     horario: d.horarios || (typeof c.horarios === 'string' ? c.horarios : ''), direccion: dir, ciudad: c.direccion?.ciudad || brief.negocio?.ciudad || '',
     tel: d.tel || '', email: d.email || c.email || '', redes: d.redes || [], wa: d.wa || '',
   };

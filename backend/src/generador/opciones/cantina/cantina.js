@@ -21,6 +21,7 @@
 // Los tamaños de letra pasan por el piso de 20 px (conPisoTexto); la placa del nombre usa "font:" porque es un logo.
 // Técnica: CSS nativo (grid con encimados, details/summary para las preguntas). Un script corto cambia las categorías
 // del menú y oscurece la barra al bajar. Sin librerías; con "reducir movimiento" no hay desplazamiento suave.
+import { sinPlatillos, repartidor } from '../../kit/acomodo_fotos.js';
 import { esc, noEsPlatillo } from '../../kit/utiles.js';
 import { enlacesRedes } from '../../iconos_redes.js';
 import { li as liMenu } from '../../kit/menu_foto.js';
@@ -68,7 +69,7 @@ export function datosCantina(d) {
   }
   const prods = (d.menu?.productos || []).filter((x) => x.img);
   if (!grupos.length && prods.length) grupos = [{ nombre: 'Lo más pedido', items: prods.slice(0, MAX_ITEMS).map((p) => ({ nombre: p.nombre, precio: p.precio, descripcion: p.descripcion })) }];
-  const reales = (d.fotosSl?.length ? d.fotosSl : [mat.hero, ...(mat.local || []), ...(mat.trabajos || []), ...(mat.fotos || []).filter((x) => !x.sin_fondo && x.tipo !== 'foto_producto')])
+  const reales = sinPlatillos(d, d.fotosSl?.length ? d.fotosSl : [mat.hero, ...(mat.local || []), ...(mat.trabajos || []), ...(mat.fotos || []).filter((x) => !x.sin_fondo && x.tipo !== 'foto_producto')].filter(Boolean))
     .filter((x, i, a) => x?.url && a.findIndex((y) => y?.url === x.url) === i);
   const productosF = (prods.length || d.menu?.administrado ? prods.map((p) => (p.recortado && p.url && p.url !== p.img ? { url: p.url, alt: p.nombre, nombre: p.nombre } : { url: p.img, alt: p.nombre, nombre: p.nombre, recortado: !!p.recortado }))
     : (mat.fotos || []).filter((x) => x.tipo === 'foto_producto').map((x) => ({ url: x.url, alt: x.nombre || x.alt, nombre: x.nombre })))
@@ -79,7 +80,7 @@ export function datosCantina(d) {
     letra: d.letra, nombre: d.nombre || brief.negocio?.nombre || '', logo: d.logoOscuro || d.logoBarra || '', // Cantina es de fondo negro: siempre la versión del logo para fondo oscuro.
     titular: t.titular || '', subtitulo: t.subtitulo || '', cta: t.cta || 'Pide por WhatsApp', visita: t.visita || 'Visítanos',
     destacados: t.destacados || 'Para compartir', historia, desde: anioDesde(historia), promo: d.promo || brief.oferta?.promocion_actual || '',
-    grupos, productosF, reales, faq: (brief.faq || []).filter((x) => x?.pregunta && x?.respuesta).slice(0, 8),
+    grupos, productosF, reales, acomodo: !!d.acomodo, portada: d.acomodo ? d.portada || null : null, faq: (brief.faq || []).filter((x) => x?.pregunta && x?.respuesta).slice(0, 8),
     docs: [...(d.menuDocs || d.menu?.docs || []), ...(d.menus || [])], testimonios: d.testimonios || [],
     horario: d.horarios || (typeof c.horarios === 'string' ? c.horarios : ''), direccion: dir, ciudad: c.direccion?.ciudad || brief.negocio?.ciudad || '',
     tel: d.tel || '', email: d.email || c.email || '', redes: d.redes || [],
@@ -130,10 +131,27 @@ export function paginaCantina(d) {
   const cola = [];
   for (let k = 0; k < Math.max(D.reales.length, D.productosF.length); k++) { if (D.reales[k]) cola.push(D.reales[k]); if (D.productosF[k]) cola.push(D.productosF[k]); }
   const toma = (n) => cola.splice(0, n);
-  const [heroA, heroB] = toma(2);
-  const pinta = toma(2);
-  const somos = toma(2);
-  const cierre = cola.length >= 3 ? [cola.shift(), cola.pop()] : [];
+  let heroA, heroB, pinta, somos, cierre, menuR = null;
+  if (D.acomodo) {
+    // Cada lugar pide lo suyo: "Lo más pedido", el menú y "Recién salido de la cocina", comida; "Quiénes somos" y
+    // "Visítanos", el lugar o su gente. Lo del lugar que sobra va a "Más de nosotros".
+    const R = repartidor({ reales: D.reales, platillos: D.productosF.filter((x) => !noEsPlatillo(x)), portada: D.portada });
+    const conHistoria = !!D.historia.trim();
+    cierre = R.hayLocal() + R.hayComida() >= 8 || R.hayLocal() >= 3 ? [R.local()] : [];
+    somos = conHistoria ? [R.local()].filter(Boolean) : [];
+    heroA = D.portada || R.local(); pinta = [R.comida(), R.comida()].filter(Boolean);
+    if (cierre.length) cierre.push(R.local());
+    if (conHistoria && R.hayLocal()) somos.push(R.local());
+    heroB = R.comida() || R.local();
+    if (D.grupos.length && R.hayComida() >= 3) menuR = R.comida();
+    cola.length = 0;
+    for (let f = R.comida(); f; f = R.comida()) cola.push(f);
+  } else {
+    [heroA, heroB] = toma(2);
+    pinta = toma(2);
+    somos = toma(2);
+    cierre = cola.length >= 3 ? [cola.shift(), cola.pop()] : [];
+  }
   // 16-dic-2026 (AJ de Santa Albahaca): el mosaico en columnas dejaba la última fila con una sola foto y dos huecos, y
   // los recortes sin fondo de los productos se veían mal cortados. Ahora va en cuadrícula pareja, solo con fotos
   // completas y en un número que llena todas las filas en computadora (4, 3 o 2 columnas) y en celular (2).
@@ -150,8 +168,8 @@ export function paginaCantina(d) {
     }
   }
   // 22-dic-2026 (Cafetería Impala): junto a un menú corto quedaba media pantalla vacía; ahí va una foto, si alcanzan.
-  const j = D.grupos.length && cola.length >= 5 ? cola.findIndex((x) => !x.recortado && !empaques.has(x.url)) : -1;
-  const fotoMenu = j >= 0 ? cola.splice(j, 1)[0] : null;
+  const j = !D.acomodo && D.grupos.length && cola.length >= 5 ? cola.findIndex((x) => !x.recortado && !empaques.has(x.url)) : -1;
+  const fotoMenu = j >= 0 ? cola.splice(j, 1)[0] : menuR;
   const mosaico = fotosMosaico(cola);
   const T = titularCantina(D.titular);
   const parrafos = D.historia.split(/\n\s*\n|\n/).map((x) => x.trim()).filter(Boolean);
