@@ -74,7 +74,7 @@ export function ajustesDe(j = {}, modo = 'real') {
  * El equipo (Sebastián, 26-dic-2026: Yesica, Giancarlo, Blanca y él). A Yesica le llegan en el celular de Intiviso, que es el que lee:
  * en los dos le llegaría doble cada negocio.
  */
-export async function personas(j = {}) {
+export async function personas(j = {}, { todas = false } = {}) {
   const R = await import('./reporte_diario.js'), O = await import('./operadora.js'), { CELULARES_EXTRA } = await import('./telegram_revision.js'), { ALTAS_OPERADORAS } = await import('../cuentas/operadores.js'), privadas = await (await import('../cuentas/equipo_privado.js')).cuentasPrivadas();
   const cel = (nombre) => R.DESTINOS().find((d) => new RegExp(`^${nombre}`, 'i').test(d.nombre || ''))?.cel || null;
   const intiviso = String(process.env.PROSPECCION_OPERADORAS_CEL || '525535753914').split(',')[0].replace(/\D/g, '').slice(-10);
@@ -83,8 +83,10 @@ export async function personas(j = {}) {
     { clave: 'giancarlo', nombre: 'Giancarlo', cel: cel('Giancarlo'), cuenta: privadas.giancarlo || null }, // su correo no va en el repositorio (cuentas/equipo_privado.js)
     { clave: 'blanca', nombre: 'Blanca', cel: CELULARES_EXTRA[0].slice(-10), cuenta: ALTAS_OPERADORAS[0] },
     { clave: 'sebastian', nombre: 'Sebastián', cel: R.SEBASTIAN, cuenta: 'selem387@gmail.com' },
-  ].map((p) => { const x = j.personas?.[p.clave] || {}; return { ...p, ...(typeof x.cuenta === 'string' && x.cuenta.includes('@') ? { cuenta: x.cuenta.trim().toLowerCase() } : {}), fuera: x.fuera === true }; }).filter((p) => !p.fuera);
+  ].map((p) => { const x = j.personas?.[p.clave] || {}; return { ...p, ...(typeof x.cuenta === 'string' && x.cuenta.includes('@') ? { cuenta: x.cuenta.trim().toLowerCase() } : {}), fuera: x.fuera === true }; }).filter((p) => todas || !p.fuera);
 }
+/** Todo el equipo, también quien no recibe negocios libres (avisos_quien.js). */
+export const equipo = async () => personas(await guardados(), { todas: true });
 /** A quién se le puede mandar y qué le falta a los demás. → { listas: [{…, chat}], faltan: [{ nombre, falta }] } */
 export async function quienes(j = {}, modo = 'real') {
   const { chatsDe } = await import('./reporte_diario.js'), r = { listas: [], faltan: [] };
