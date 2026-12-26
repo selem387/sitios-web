@@ -59,6 +59,15 @@ test('Página del estudio por giro', { skip: !PG && 'sin PRUEBAS_PG_URL' }, asyn
     assert.ok(!x.includes(CLAVE)); assert.ok(!registros.some((r) => r.includes(CLAVE)));
     const antes = pedidas, n = registros.length; await mandar('probar', { giro: 'cafeteria' }); await espera(async () => registros.slice(n).some((r) => /terminada/.test(r))); assert.equal(pedidas, antes);
   });
+  await t.test('las fórmulas de reglas anteriores se rehacen una vez, sin búsquedas, y no si un negocio ya las usa', async () => {
+    const antes = pedidas, deps = { pedir }, viejo = () => q(`UPDATE prospeccion.estudios SET gasto = gasto - 'version' - 'intento_version', formulas='[]'`);
+    assert.equal(await E.rehacerFormulas({ deps }), 0, 'las nuevas ya están al día');
+    await viejo(); assert.equal(await E.rehacerFormulas({ deps }), 2); assert.equal(await E.rehacerFormulas({ deps }), 0); assert.equal(pedidas, antes);
+    assert.ok((await q('SELECT formulas FROM prospeccion.estudios')).rows.every((f) => f.formulas.length));
+    await q(`UPDATE prospeccion.estudios SET gasto = gasto - 'version' - 'intento_version'`);
+    assert.equal(await E.rehacerFormulas({ deps: { pedir: async () => { throw new Error('IA caída'); } } }), 0); assert.ok((await q('SELECT formulas FROM prospeccion.estudios')).rows.every((f) => f.formulas.length), 'si falla se queda la que había');
+    await viejo(); await q(`INSERT INTO prospeccion.estudio_usos (giro, formula, semana, negocio_id, mes) VALUES ('cafeteria','x','2026-W52',1,'2027-01')`); assert.equal(await E.rehacerFormulas({ deps }), 0);
+  });
   await t.test('el crédito se anota solo cuando cambia', async () => {
     const n = registros.length; await P.mirarSaldo({ hacer: falso }); assert.equal(registros.length, n); credito -= 12; await P.mirarSaldo({ hacer: falso }); assert.match(registros.at(-1), /antes/);
   });
