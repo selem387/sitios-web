@@ -32,8 +32,8 @@ test('Negocios libres para todo el equipo', { skip: !PG && 'sin PRUEBAS_PG_URL' 
   const T = await import('../src/prospectos/turnos.js'), A = await import('../src/prospectos/automaticos.js'), R = await import('../src/prospectos/telegram_revision.js'), S = await import('../src/prospectos/asignacion.js');
   await T.migrarTurnos();
 
-  const YES = 11, INT = 22, GIA = 33, SEB = 44, NOM = { [YES]: 'Yesica', [INT]: 'Intiviso', [GIA]: 'Giancarlo', [SEB]: 'Sebastián' };
-  const INTIVISO = 'intiviso.lab@gmail.com', GENERAL = 'selem387@gmail.com';
+  const YES = 11, GIA = 33, BLA = 55, SEB = 44, NOM = { [YES]: 'Yesica', [GIA]: 'Giancarlo', [BLA]: 'Blanca', [SEB]: 'Sebastián' };
+  const BLANCA = 'blanca.banderasrogel95@gmail.com', INTIVISO = 'intiviso.lab@gmail.com', GENERAL = 'selem387@gmail.com';
   const ops = JSON.stringify(Array.from({ length: 6 }, (_, i) => ({ letra: 'ABCDEF'[i], nombre: `Diseño ${i + 1}` })));
   let orden = 0;
   const alta = async (folio, nombre, { dueno = 'aprobado', asignado = null, prueba = false } = {}) => {
@@ -51,13 +51,13 @@ test('Negocios libres para todo el equipo', { skip: !PG && 'sin PRUEBAS_PG_URL' 
   const de = async (folio) => (await q('SELECT asignado_a FROM prospeccion.negocios WHERE folio=$1', [folio]))[0].asignado_a;
   const libre = async (folio) => (await q('SELECT r.* FROM prospeccion.libres r JOIN prospeccion.negocios n ON n.id=r.negocio_id WHERE n.folio=$1', [folio]))[0];
   const dato = async (folio) => { const r = await libre(folio); return `tur:t:${r.negocio_id}:${r.vez}`; };
-  const TODOS = ['Yesica', 'Intiviso', 'Giancarlo', 'Sebastián'], quitados = () => tel.filter((x) => x.metodo === 'editMessageReplyMarkup' && !x.cuerpo.reply_markup.inline_keyboard.length).map((x) => [x.cuerpo.chat_id, x.cuerpo.message_id]);
+  const TODOS = ['Yesica', 'Giancarlo', 'Blanca', 'Sebastián'], quitados = () => tel.filter((x) => x.metodo === 'editMessageReplyMarkup' && !x.cuerpo.reply_markup.inline_keyboard.length).map((x) => [x.cuerpo.chat_id, x.cuerpo.message_id]);
 
   await alta('uno111', 'Café Uno');
   await alta('nodue1', 'Sin aprobar', { dueno: null }); await alta('envdue', 'Lo está viendo', { dueno: 'enviado' }); await alta('cambio', 'Con cambios', { dueno: 'aparte' });
   await alta('deotra', 'Ya de alguien', { asignado: 'ana@x.mx' });
   const ya = await alta('yamand', 'Ya enviado'); await q(`INSERT INTO prospeccion.envios (negocio_id, canal, paso, estado) VALUES ($1,'whatsapp',0,'manual')`, [ya]);
-  await q(`INSERT INTO prospeccion.operadoras_tg (chat_id, celular) VALUES (${INT}, '5500000002')`);
+  await q(`INSERT INTO prospeccion.operadoras_tg (chat_id, celular) VALUES (${YES}, '5500000002')`);
   await q(`INSERT INTO prospeccion.reporte_tg (chat_id, celular, nombre) VALUES (${SEB}, '5527069296', 'Sebastián')`);
   const foto = async () => JSON.stringify([await q('SELECT id, propuestas_aprobadas_en, recorrido, revision_estado, estado FROM prospeccion.negocios ORDER BY id'), await q('SELECT * FROM prospeccion.envios'), await q('SELECT * FROM prospeccion.revision_dueno')]);
 
@@ -69,47 +69,54 @@ test('Negocios libres para todo el equipo', { skip: !PG && 'sin PRUEBAS_PG_URL' 
   });
   await t.test('quién puede recibir: sin Telegram o sin cuenta no le llega, y se dice qué le falta', async () => {
     const x = await T.quienes();
-    assert.deepEqual(x.listas.map((p) => p.clave), ['intiviso', 'sebastian']);
-    assert.deepEqual(x.faltan, [{ nombre: 'Yesica', falta: 'no ha compartido su número con el bot' }, { nombre: 'Giancarlo', falta: 'no ha compartido su número con el bot y no tiene cuenta de operador' }]);
-    const l = []; await T.bitacoraTurnos((y) => l.push(y)); assert.match(l[0], /les llega a: el celular de Intiviso, Sebastián; faltan: Yesica/); assert.match(l[1], /sin nadie ahora: uno111;/);
-    // Yesica comparte su número con el bot; Giancarlo todavía no.
-    await q(`INSERT INTO prospeccion.reporte_tg (chat_id, celular, nombre) VALUES (${YES}, '5500000001', 'Yesica')`);
-    await q(`INSERT INTO prospeccion.config (clave, valor) VALUES ('turnos_ajustes', $1)`, [JSON.stringify({ personas: { giancarlo: { cuenta: 'Gian@x.mx' } } })]);
-    assert.deepEqual((await T.personas()).map((p) => p.clave), ['yesica', 'intiviso', 'giancarlo', 'sebastian']);
+    assert.deepEqual(x.listas.map((p) => p.clave), ['intiviso', 'sebastian']); assert.deepEqual((await T.personas()).map((p) => p.nombre), ['Yesica', 'Giancarlo', 'Blanca', 'Sebastián']);
+    assert.deepEqual(x.faltan, [{ nombre: 'Giancarlo', falta: 'no ha compartido su número con el bot y no tiene cuenta de operador' }, { nombre: 'Blanca', falta: 'no ha compartido su número con el bot' }]);
+    const l = []; await T.bitacoraTurnos((y) => l.push(y)); assert.match(l[0], /les llega a: Yesica, Sebastián; faltan: Giancarlo/); assert.match(l[1], /sin nadie ahora: uno111;/);
+  });
+  const comparte = (chat, cel) => R.atenderUpdate({ message: { chat: { id: chat, type: 'private' }, from: { id: chat, first_name: 'X' }, contact: { phone_number: cel, user_id: chat } } }, { enviar: () => { throw new Error('no'); } });
+  await t.test('se enciende una sola vez y sin mandar nada; al compartir su número, el bot le dice lo que le va a llegar', async () => {
+    limpiar(); await A.cambiar('turnos_prueba', true); await T.encenderTurnosUnaVez(); let v = await A.interruptores({ fresco: true }); assert.equal(v.turnos, true); assert.equal(v.turnos_prueba, false); assert.equal(tel.length, 0);
+    // Blanca comparte el suyo.
+    await comparte(BLA, '+52 999 263 2568'); assert.equal(salen().length, 1); assert.match(salen()[0].texto, /mensajes de tus prospectos/); assert.match(salen()[0].texto, /Blanca, aquí te van a llegar los negocios libres, de lunes a viernes de 9 a 19 h de Mérida\.\n\nToca "Lo tomo yo"/); assert.doesNotMatch(salen()[0].texto, /reporte/);
+    // El celular propio de Yesica queda registrado, pero no le llega doble. Un extraño no entra.
+    limpiar(); await comparte(66, '5500000001'); assert.equal(salen()[0].texto, 'Listo ✅ Tu número quedó registrado.'); await comparte(67, '5599999999'); assert.match(salen()[1].texto, /no está dado de alta/);
+    assert.deepEqual((await T.quienes()).listas.map((p) => p.nombre), ['Yesica', 'Blanca', 'Sebastián']);
+    await A.cambiar('turnos', false); await T.encenderTurnosUnaVez(); assert.equal(await A.encendido('turnos', { fresco: true }), false, 'si se apaga a mano, un reinicio no lo prende');
   });
   const antes = await foto();
   await t.test('solo el que Sebastián aprobó y nadie tiene; les llega a todos con un solo botón y no se repite', async () => {
     limpiar(); await pasa('2026-12-28T15:00:00Z');
-    assert.deepEqual(ofertas(), [['Yesica', 'Café Uno'], ['Intiviso', 'Café Uno'], ['Sebastián', 'Café Uno']]);
+    assert.deepEqual(ofertas(), [['Yesica', 'Café Uno'], ['Blanca', 'Café Uno'], ['Sebastián', 'Café Uno']]);
     for (const m of salen()) { assert.deepEqual(m.botones.map((b) => b.text), ['Lo tomo yo']); assert.match(m.texto, /timewins\.site\/p\/uno111\?eq=1/); assert.match(m.texto, /Es de quien lo tome primero\. Tomarlo no le manda nada al negocio\./); }
     const T2 = await import('../src/prospectos/turnos.js?otro');
     await Promise.all([pasa('2026-12-28T15:10:00Z'), T2.pasada({ ahora: d('2026-12-28T15:10:00Z'), prendidos: on })]); await pasa('2026-12-29T15:00:00Z');
     assert.equal(salen().length, 3, 'ni recordatorios ni plazos');
-    // Giancarlo comparte su número: le llega el que sigue libre, solo a él.
-    await q(`INSERT INTO prospeccion.reporte_tg (chat_id, celular, nombre) VALUES (${GIA}, '5500000003', 'Giancarlo')`);
-    limpiar(); await pasa('2026-12-29T15:01:00Z'); assert.deepEqual(ofertas(), [['Giancarlo', 'Café Uno']]);
+    // Giancarlo comparte su número: falta su cuenta. Con ella le llega el que sigue libre, solo a él.
+    limpiar(); await A.cambiar('turnos', true); await comparte(GIA, '5500000003'); assert.match(salen()[0].texto, /^Listo ✅ Giancarlo, tu número ya quedó\. Falta tu cuenta para entrar a Negocios; en cuanto esté, aquí te van a llegar/); await A.cambiar('turnos', false);
+    limpiar(); await pasa('2026-12-29T15:00:30Z'); assert.equal(salen().length, 0); await q(`INSERT INTO prospeccion.config (clave, valor) VALUES ('turnos_ajustes', $1)`, [JSON.stringify({ personas: { giancarlo: { cuenta: 'Gian@x.mx' } } })]);
+    await pasa('2026-12-29T15:01:00Z'); assert.deepEqual(ofertas(), [['Giancarlo', 'Café Uno']]);
   });
   await t.test('nadie de fuera puede tocar el botón', async () => {
     limpiar(); const b = await dato('uno111');
-    assert.equal((await tocar(INT, b, { sec: 'otro' })).status, 401); await tocar(INT, b, { de: GIA }); await tocar(999, b); await tocar(YES, 'tur:t:99999:1'); await tocar(999, 'tur:o:1');
+    assert.equal((await tocar(BLA, b, { sec: 'otro' })).status, 401); await tocar(BLA, b, { de: GIA }); await tocar(999, b); await tocar(YES, 'tur:t:99999:1'); await tocar(999, 'tur:o:1');
     assert.equal(await de('uno111'), null); assert.equal(salen().length, 0);
   });
   await t.test('dos lo tocan a la vez: se lo queda uno solo; al otro se le dice, con "Ver otro negocio"', async () => {
     limpiar(); const b = await dato('uno111');
-    await Promise.all([tocar(GIA, b, { id: 71 }), tocar(SEB, b, { id: 72 }), tocar(INT, b, { id: 73 }), pasa('2026-12-29T15:05:00Z')]);
+    await Promise.all([tocar(GIA, b, { id: 71 }), tocar(SEB, b, { id: 72 }), tocar(BLA, b, { id: 73 }), pasa('2026-12-29T15:05:00Z')]);
     const m = salen(), gano = m.filter((x) => /^Café Uno es tuyo\./.test(x.texto)), tarde = m.filter((x) => x.texto === 'Café Uno ya lo tomó otra persona.');
     assert.equal(gano.length, 1); assert.equal(tarde.length, 2); assert.equal(m.length, 3);
     for (const x of tarde) assert.deepEqual(x.botones.map((y) => y.text), ['Ver otro negocio']);
-    assert.equal(await de('uno111'), { Giancarlo: 'gian@x.mx', Sebastián: GENERAL, Intiviso: INTIVISO }[gano[0].a]);
+    assert.equal(await de('uno111'), { Giancarlo: 'gian@x.mx', Sebastián: GENERAL, Blanca: BLANCA }[gano[0].a]);
     assert.match(gano[0].texto, /Lo que sigue:\n\n1\. Revisa sus páginas y apruébalas:\nhttps:\/\/websites\.timewins\.ai\/editor\/uno111\/1/); assert.match(gano[0].texto, /Mándaselo desde Negocios/);
-    assert.deepEqual(quitados().sort(), [[INT, 73], [GIA, 71], [SEB, 72]].sort(), 'el mensaje tocado se queda sin botón');
+    assert.deepEqual(quitados().sort(), [[BLA, 73], [GIA, 71], [SEB, 72]].sort(), 'el mensaje tocado se queda sin botón');
     assert.equal(await foto(), antes, 'ni aprobaciones, ni envíos, ni la revisión de Sebastián cambiaron');
     // El que ganó lo vuelve a tocar: sigue siendo suyo.
     const chat = Number(Object.keys(NOM).find((k) => NOM[k] === gano[0].a)); limpiar(); await tocar(chat, b); assert.equal(salen()[0].texto, 'Café Uno ya es tuyo.');
   });
-  await t.test('Yesica y el celular de Intiviso comparten cuenta: el que llega tarde también lo sabe', async () => {
+  await t.test('si Yesica lo toma, queda en la cuenta de Intiviso', async () => {
     await alta('compa1', 'Compartido'); await pasa('2026-12-29T15:06:00Z'); const b = await dato('compa1');
-    limpiar(); await tocar(YES, b); await tocar(INT, b); assert.match(salen()[0].texto, /es tuyo/); assert.equal(salen()[1].texto, 'Compartido ya lo tomó otra persona.'); assert.equal((await libre('compa1')).persona, 'yesica');
+    limpiar(); await tocar(YES, b); await tocar(BLA, b); assert.match(salen()[0].texto, /es tuyo/); assert.equal(salen()[1].texto, 'Compartido ya lo tomó otra persona.'); assert.equal(await de('compa1'), INTIVISO);
   });
   await t.test('"Ver otro negocio" manda el siguiente libre, y así hasta que no queda ninguno', async () => {
     for (let i = 1; i <= 4; i++) await alta(`var00${i}`, `Local ${i}`);
@@ -122,10 +129,10 @@ test('Negocios libres para todo el equipo', { skip: !PG && 'sin PRUEBAS_PG_URL' 
     await tocar(SEB, await dato('var003')); await otro(); assert.equal(m.texto, 'Local 3 ya lo tomó otra persona.');
     await otro(); assert.match(m.texto, /^Negocio libre: Local 4/); await tocar(SEB, await dato('var004')); await otro();
     await otro(); assert.match(m.texto, /^Negocio libre: Local 1/); await otro(); assert.match(m.texto, /^Local 1 es tuyo/); assert.equal(await de('var001'), 'gian@x.mx');
-    limpiar(); await tocar(INT, await dato('var001')); [m] = salen(); const b = m.botones[0].callback_data; limpiar(); await tocar(INT, b, { id: 81 });
+    limpiar(); await tocar(BLA, await dato('var001')); [m] = salen(); const b = m.botones[0].callback_data; limpiar(); await tocar(BLA, b, { id: 81 });
     assert.equal(salen()[0].texto, 'No hay otro negocio libre por ahora. El próximo te llega aquí.'); assert.deepEqual(quitados(), [], 'el botón se queda para volver a ver');
     // Llega uno nuevo de noche: con el botón ya se puede ver, y en la mañana no se le repite.
-    await alta('noche1', 'De Noche'); await pasa('2026-12-30T04:00:00Z'); limpiar(); await tocar(INT, b); assert.deepEqual(ofertas(), [['Intiviso', 'De Noche']]);
+    await alta('noche1', 'De Noche'); await pasa('2026-12-30T04:00:00Z'); limpiar(); await tocar(BLA, b); assert.deepEqual(ofertas(), [['Blanca', 'De Noche']]);
     limpiar(); await pasa('2026-12-30T15:00:00Z'); assert.deepEqual(ofertas().map((o) => o[0]), ['Yesica', 'Giancarlo', 'Sebastián']);
   });
   await t.test('si lo abren desde Negocios ya no está libre', async () => {
@@ -149,10 +156,10 @@ test('Negocios libres para todo el equipo', { skip: !PG && 'sin PRUEBAS_PG_URL' 
     limpiar(); await pasa('2026-12-30T15:50:00Z'); assert.deepEqual(ofertas(), TODOS.map((n) => [n, 'Local 4'])); await tocar(YES, await dato('var004'));
   });
   await t.test('Telegram rechaza o no contesta: se manda otra vez a esa persona; bloqueó el bot: no se insiste', async () => {
-    await alta('rech01', 'Rechazado'); falla = (m, c) => (m !== 'sendMessage' ? null : c.chat_id === YES ? 500 : c.chat_id === INT ? 'corta' : c.chat_id === GIA ? 403 : null);
-    limpiar(); await pasa('2027-01-05T15:00:00Z'); falla = null; assert.deepEqual(ofertas().filter((o) => o[0] !== 'Intiviso'), [['Sebastián', 'Rechazado']]);
+    await alta('rech01', 'Rechazado'); falla = (m, c) => (m !== 'sendMessage' ? null : c.chat_id === YES ? 500 : c.chat_id === BLA ? 'corta' : c.chat_id === GIA ? 403 : null);
+    limpiar(); await pasa('2027-01-05T15:00:00Z'); falla = null; assert.deepEqual(ofertas().filter((o) => o[0] !== 'Blanca'), [['Sebastián', 'Rechazado']]);
     limpiar(); await pasa('2027-01-05T15:02:00Z'); assert.equal(salen().length, 0, 'espera cinco minutos');
-    await pasa('2027-01-05T15:05:00Z'); await pasa('2027-01-05T15:30:00Z'); assert.deepEqual(ofertas(), [['Yesica', 'Rechazado'], ['Intiviso', 'Rechazado']]); await tocar(YES, await dato('rech01'));
+    await pasa('2027-01-05T15:05:00Z'); await pasa('2027-01-05T15:30:00Z'); assert.deepEqual(ofertas(), [['Yesica', 'Rechazado'], ['Blanca', 'Rechazado']]); await tocar(YES, await dato('rech01'));
   });
   await t.test('dos servidores a la vez: uno por persona', async () => {
     await alta('dos001', 'Dos Servidores'); limpiar(); const T3 = await import('../src/prospectos/turnos.js?tres');
@@ -171,8 +178,7 @@ test('Negocios libres para todo el equipo', { skip: !PG && 'sin PRUEBAS_PG_URL' 
   await t.test('la prueba es solo con Sebastián: ve los dos caminos y no se asigna nada', async () => {
     const { folioDe } = await import('../src/mes/prueba.js'), folio = folioDe({ email: GENERAL });
     await alta(folio, 'Prueba Mare Que Burger', { dueno: null, asignado: GENERAL, prueba: true }); await alta('pr99999', 'Prueba de otra', { dueno: null, asignado: INTIVISO, prueba: true });
-    await A.encenderTurnosPruebaUnaVez(); const v = await A.interruptores({ fresco: true }); assert.equal(v.turnos_prueba, true); assert.equal(v.turnos, false);
-    await A.cambiar('turnos_prueba', false); await A.encenderTurnosPruebaUnaVez(); assert.equal(await A.encendido('turnos_prueba', { fresco: true }), false, 'si se apaga a mano, un reinicio no la prende'); await A.cambiar('turnos_prueba', true);
+    await A.cambiar('turnos', false); await A.cambiar('turnos_prueba', true);
     await alta('real99', 'De Verdad');
     // Sábado a las 8:30 de Buenos Aires: para el equipo estaría cerrado.
     limpiar(); await T.pasada({ ahora: d('2026-12-26T11:30:00Z') }); await T.pasada({ ahora: d('2026-12-26T11:40:00Z') });
@@ -185,6 +191,8 @@ test('Negocios libres para todo el equipo', { skip: !PG && 'sin PRUEBAS_PG_URL' 
     // Vuelve al primero: ya no queda otro.
     limpiar(); await tocar(SEB, ejemplo); [m] = salen(); await sigue(/No hay otro negocio libre por ahora/, []);
     limpiar(); await T.pasada({ ahora: d('2026-12-26T12:30:00Z') }); assert.equal(salen().length, 0); assert.equal(await libre('real99'), undefined);
+    // Encenderlo para el equipo borra lo de la prueba.
+    await q(`DELETE FROM prospeccion.config WHERE clave='turnos_inicio'`); await T.encenderTurnosUnaVez(); assert.equal((await q(`SELECT 1 FROM prospeccion.libres WHERE modo='prueba'`)).length, 0); assert.equal(await A.encendido('turnos_prueba', { fresco: true }), false); limpiar();
     // Los botones de la versión anterior.
     await tocar(SEB, 'tur:v:1:1'); assert.match(salen()[0].texto, /ya no se usa/);
   });

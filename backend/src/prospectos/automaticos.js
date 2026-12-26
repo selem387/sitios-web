@@ -128,11 +128,3 @@ export async function encenderDuenoUnaVez({ q = pdb.q } = {}) {
   const puesta = await q(`INSERT INTO prospeccion.config (clave, valor) VALUES ('revision_dueno_inicio', $1) ON CONFLICT DO NOTHING RETURNING clave`, [new Date().toISOString()]);
   return puesta.rows.length ? cambiar('revision_dueno', true, { q }) : interruptores({ q, fresco: true });
 }
-
-/** Los negocios libres (turnos.js), solo la prueba con Sebastián (25-dic-2026, la pidió por voz). Una sola vez, con la marca 'turnos_prueba_inicio'. 'turnos' sigue apagado hasta su sí. */
-export async function encenderTurnosPruebaUnaVez({ q = pdb.q } = {}) {
-  if (q === pdb.q && !pdb.activo()) return null;
-  await migrar(q);
-  const puesta = await q(`INSERT INTO prospeccion.config (clave, valor) VALUES ('turnos_prueba_inicio', $1) ON CONFLICT DO NOTHING RETURNING clave`, [new Date().toISOString()]);
-  return puesta.rows.length ? cambiar('turnos_prueba', true, { q }) : interruptores({ q, fresco: true });
-}
