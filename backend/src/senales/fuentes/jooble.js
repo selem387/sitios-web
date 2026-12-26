@@ -35,16 +35,25 @@ export async function buscar({ puestos, dias = 1, ubicacion = 'México', llamar 
   return out;
 }
 
-// Para entender una pasada vacía: cuántas vacantes reporta Jooble por host y ubicación (sin la llave en el resultado).
-export async function diagnostico({ puesto = 'community manager', llamar = pedir } = {}) {
+// Para entender una pasada vacía: qué contesta Jooble por host y ubicación (sin la llave en el resultado).
+export async function diagnostico({ puesto = 'community manager', crudo = fetch } = {}) {
   if (!lista()) return [];
+  const pruebas = [
+    ['jooble.org', 'México'], ['jooble.org', 'Ciudad de México'], ['jooble.org', 'Monterrey'], ['jooble.org', ''],
+    ['mx.jooble.org', 'México'], ['mx.jooble.org', 'México', true],
+  ];
   const out = [];
-  for (const host of ['jooble.org', 'mx.jooble.org']) for (const location of ['México', 'Mexico', '']) {
+  for (const [host, location, comoNavegador] of pruebas) {
+    const headers = { 'Content-Type': 'application/json', Accept: 'application/json' };
+    if (comoNavegador) headers['User-Agent'] = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120 Safari/537.36';
     try {
-      const j = await llamar(`https://${host}/api/${process.env.JOOBLE_API_KEY}`, { method: 'POST', headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ keywords: puesto, location, ResultOnPage: 5 }) });
-      const jobs = j.jobs || [];
-      out.push({ host, location, total: j.totalCount ?? null, trae: jobs.length, ejemplo: jobs[0] ? { empresa: jobs[0].company, puesto: jobs[0].title, lugar: jobs[0].location, fecha: jobs[0].updated } : null });
+      const r = await crudo(`https://${host}/api/${process.env.JOOBLE_API_KEY}`, { method: 'POST', headers, body: JSON.stringify({ keywords: puesto, location, ResultOnPage: 5 }), signal: AbortSignal.timeout(30000) });
+      const texto = await r.text();
+      let j = null; try { j = JSON.parse(texto); } catch {}
+      const jobs = j?.jobs || [];
+      out.push({ host, location, navegador: Boolean(comoNavegador), status: r.status, tipo: r.headers.get('content-type'), servidor: r.headers.get('server'), cf: Boolean(r.headers.get('cf-ray')),
+        total: j?.totalCount ?? null, ejemplo: jobs[0] ? { empresa: jobs[0].company, lugar: jobs[0].location } : null,
+        cuerpo: j ? null : texto.replace(/\s+/g, ' ').slice(0, 160).split(process.env.JOOBLE_API_KEY).join('[llave]') });
     } catch (e) { out.push({ host, location, error: String(e.message).slice(0, 120) }); }
   }
   return out;

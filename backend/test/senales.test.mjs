@@ -90,8 +90,14 @@ test('Jooble sin llave no consulta', async () => {
 
 test('Jooble: el diagnóstico no deja la llave en el resultado', async () => {
   process.env.JOOBLE_API_KEY = 'llave-secreta';
-  const d = await jooble.diagnostico({ llamar: async (url) => { if (url.includes('mx.')) throw new Error('mx.jooble.org 403: {}'); return { totalCount: 3, jobs: [{ company: 'A', title: 't', location: 'CDMX', updated: 'x' }] }; } });
+  const crudo = async (url) => {
+    const mx = url.includes('mx.');
+    return { status: mx ? 403 : 200, headers: new Map([['content-type', mx ? 'text/html' : 'application/json']]),
+      text: async () => (mx ? '<html>bloqueado llave-secreta</html>' : JSON.stringify({ totalCount: 3, jobs: [{ company: 'A', location: 'CDMX' }] })) };
+  };
+  const d = await jooble.diagnostico({ crudo });
   assert.equal(d.length, 6);
   assert.ok(!JSON.stringify(d).includes('llave-secreta'));
+  assert.equal(d[4].status, 403);
   delete process.env.JOOBLE_API_KEY;
 });
