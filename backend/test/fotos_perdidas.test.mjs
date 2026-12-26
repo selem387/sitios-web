@@ -49,7 +49,8 @@ const conArchivo = async (fn) => {
   await fs.writeFile(f, PAG);
   try { return await fn(f); } finally { await fs.rm(dir, { recursive: true, force: true }); }
 };
-const PEDIDO = "Cambia 'Hot dog con tocino' por 'Hot Dogs' y 'Hamburguesas' por 'Burguers'";
+// "en la sección del menú" lo manda a la IA; el cambio de texto a secas ya se hace sin ella (texto_literal.js, 26-dic-2026).
+const PEDIDO = "Cambia 'Hot dog con tocino' por 'Hot Dogs' y 'Hamburguesas' por 'Burguers' en la sección del menú";
 const MALA = { ediciones: [{ buscar: PAG.slice(PAG.indexOf('<aside'), PAG.indexOf('<p class="bi-abierto">')), reemplazar: '<aside class="bi-der"><div class="bi-fotos"><figure class="bi-f on"></figure><figure class="bi-f"></figure>' }, { buscar: '<li>Hamburguesas</li>', reemplazar: '<li>Burguers</li>' }], resumen: 'Cambié los nombres.', quita_fotos: true };
 
 test('editor: si el cambio de texto se lleva fotos, se le regresa a la IA y se guarda el bueno', () => conArchivo(async (f) => {
@@ -70,6 +71,14 @@ test('editor: si la IA insiste, la página se queda como estaba y se dice por qu
   assert.match(r.motivo, /fotos de la página que no pediste quitar/);
   assert.equal(await fs.readFile(f, 'utf8'), PAG);
   await assert.rejects(fs.access(`${f}.orig`));
+}));
+
+test('editor: el mismo cambio de texto a secas no pasa por la IA y no toca ninguna foto', () => conArchivo(async (f) => {
+  const r = await editarHtml(f, "Cambia 'Hot dog con tocino' por 'Hot Dogs' y 'Hamburguesas' por 'Burguers'", { pedir: async () => assert.fail('no debe llamar a la IA') });
+  assert.equal(r.ok, true, r.motivo);
+  const h = await fs.readFile(f, 'utf8');
+  assert.doesNotMatch(h, /Hot dog con tocino|Hamburguesas/);
+  assert.deepEqual(fotosPerdidas(PAG, h), { urls: [], menos: 0 });
 }));
 
 test('editor: pedir que se quite una foto sigue funcionando', () => conArchivo(async (f) => {
