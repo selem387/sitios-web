@@ -507,8 +507,9 @@ export async function atenderEditorNegocio(c, ruta, base) {
 
 /** Al arrancar: deja en el log los últimos pedidos hechos desde el editor (para revisar qué se pidió y cómo salió). */
 export async function logPedidosRecientes({ q = pdb.q, horas = 6 } = {}) {
-  const r = await q(`SELECT id, creado, canal, folio, negocio, numero, letra, left(pedido, 200) pedido, resultado, left(resumen, 160) resumen
+  await (await import('./pedidos.js')).migrarPedidos({ q });
+  const r = await q(`SELECT id, creado, canal, folio, negocio, numero, letra, grupo, (avisado IS NOT NULL) AS avisado, left(pedido, 200) pedido, resultado, left(resumen, 160) resumen
     FROM prospeccion.pedidos_operadora WHERE canal IN ('editor','negocio','prueba') AND creado > now() - ($1 || ' hours')::interval ORDER BY id DESC LIMIT 15`, [String(horas)]);
-  for (const p of r.rows || []) console.log(`[editor] pedidos recientes #${p.id} ${new Date(p.creado).toISOString()} ${p.canal} ${p.folio}/${p.numero} (${p.letra}) ${p.negocio || ''} — ${p.resultado}: ${p.pedido} | ${p.resumen || ''}`);
+  for (const p of r.rows || []) console.log(`[editor] pedidos recientes #${p.id}${p.grupo && p.grupo !== p.id ? ` (junto con #${p.grupo})` : ''}${p.avisado ? '' : ' (sin aviso)'} ${new Date(p.creado).toISOString()} ${p.canal} ${p.folio}/${p.numero} (${p.letra}) ${p.negocio || ''} — ${p.resultado}: ${p.pedido} | ${p.resumen || ''}`);
   return r.rows || [];
 }
