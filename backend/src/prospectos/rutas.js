@@ -674,6 +674,8 @@ if (process.env.NODE_ENV !== 'test') setTimeout(() => import('./rehacer_aprobada
 if (process.env.NODE_ENV !== 'test') setTimeout(() => import('./sin_logo.js').then((m) => m.sinLogoUnaVez({ clave: 'coronela_sin_logo_23dic', folio: 'pkmbak', rehacerClave: 'corregir_pkmbak_sin_logo_23dic', soloVisibles: true, conMaterialRevisado: true }).then(() => import('./corregir_17.js')).then((c) => c.corregir17UnaVez({ clave: 'corregir_6yg3pc_ak_23dic', lista: [{ folio: '6yg3pc', numero: 2, letra: 'AK' }] }))).catch((e) => console.error('[sin-logo]', e.message)), 100000).unref?.();
 // Fotos que se perdieron con un cambio de texto (23-dic-2026, Biggy Burguer propuesta 1): las regresa, una vez.
 if (process.env.NODE_ENV !== 'test') setTimeout(() => import('./fotos_perdidas.js').then((m) => m.regresarFotosUnaVez()).catch((e) => console.error('[fotos perdidas]', e.message)), 45000).unref?.();
+// Auditoría de fotos (26-dic-2026, pedido de Sebastián): solo lee y deja en el registro cómo se analizó cada foto y dónde quedó.
+if (process.env.NODE_ENV !== 'test') setTimeout(() => import('./auditoria_fotos.js').then((m) => m.auditarFotosUnaVez({ detalle: 'todos' })).catch((e) => console.error('[auditoria fotos]', e.message)), 30000).unref?.();
 // Revisión por operadora (11-dic-2026): manda el correo del siguiente prospecto (o el primero).
   app.post('/prospectos/v1/operadora/siguiente', async (c) => {
     if (!llave(c)) return c.json({ error: 'no' }, 401);
