@@ -593,7 +593,7 @@ export function registerProspectosRoutes(app) {
   import('./telegram_revision.js').then((m) => m.iniciarRevision()).catch((e) => console.error('[revision]', e.message));
   // Revisión de Sebastián, un negocio a la vez por su Telegram (23-dic-2026).
   if (process.env.NODE_ENV !== 'test') import('./revision_dueno.js').then((m) => m.iniciarDueno()).catch((e) => console.error('[dueño]', e.message));
-  // Los que él aprueba se reparten por turnos entre el equipo, en el bot de revisión (25-dic-2026). Nace apagado.
+  // Los que él aprueba le llegan a todo el equipo en el bot de revisión y los toma el primero (26-dic-2026). Nace apagado.
   if (process.env.NODE_ENV !== 'test') import('./turnos.js').then((m) => m.iniciarTurnos()).catch((e) => console.error('[turnos]', e.message));
   // Reporte diario de propuestas enviadas por Telegram, de lunes a viernes a las 7 pm (Sebastián, 15-dic-2026).
   import('./reporte_diario.js').then((m) => m.programarReporte()).catch((e) => console.error('[reporte]', e.message));

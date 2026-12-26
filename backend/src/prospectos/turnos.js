@@ -1,27 +1,24 @@
-// La ronda de negocios (25-dic-2026, Sebastián por voz: "un negocio cada uno de nosotros. Una vez que uno lo agarre, se sigue el
-// proceso"; "apliquemos el round robin de notificaciones"). Los negocios que él ya aprobó (revision_dueno.js) y que nadie tiene se
-// reparten por turnos en @revision_websites_bot:
-//   1. Cada negocio le llega a UNA persona con el botón "Tomarlo". Nadie tiene dos ofertas abiertas a la vez.
-//   2. A la mitad del plazo, si no lo ha tomado, le llega un recordatorio. Al vencer pasa a quien lleve más tiempo sin recibir uno.
-//   3. Si pasó por todos y nadie lo tomó, le llega a Sebastián para que decida: tomarlo, darle otra vuelta o sacarlo de la ronda.
+// Los negocios libres (Sebastián por voz, 25 y 26-dic-2026). Los que él ya aprobó (revision_dueno.js) y que nadie tiene les llegan a TODOS
+// en @revision_websites_bot, con un solo botón: "Lo tomo yo".
+//   - El primero que lo toca se lo queda. A quien llega después el bot le dice que ya lo tomó otra persona, con el botón "Ver otro negocio".
+//   - "Ver otro negocio" le manda el siguiente que siga libre, con su "Lo tomo yo", y así hasta que no quede ninguno.
+//   - Sin plazos, turnos ni recordatorios. El que nadie toma sigue libre, y Sebastián lo ve en el resumen al cerrar el día.
 // - Tomarlo lo asigna igual que abrir su editor (asignacion.js): desaparece de la lista de los demás. No aprueba ni manda nada: siguen
 //   haciendo falta sus páginas y sus publicaciones aprobadas en Negocios.
-// - El plazo se cuenta en horario laboral (AJUSTES). Fuera de él no sale ningún mensaje, pero una oferta abierta se puede tomar.
-// - Todo vive en la base: cada paso se aparta con una sola instrucción antes de mandar, así un reinicio o dos servidores encendidos
-//   durante un despliegue no pierden turnos ni mandan dos veces.
-// - Quien no ha compartido su número con el bot o no tiene cuenta de operador no recibe turnos; entra solo en cuanto los tenga.
-// Interruptores (automaticos.js), los dos nacen APAGADOS: 'turnos' (los negocios de verdad) y 'turnos_prueba' (solo Sebastián, con su
-// negocio de prueba y un plazo de minutos).
+// - Los avisos salen en horario laboral (AJUSTES). Los botones contestan a cualquier hora.
+// - Todo vive en la base: cada aviso se aparta antes de mandar, así un reinicio o dos servidores encendidos durante un despliegue no lo
+//   repiten. El que Telegram no confirmó se manda otra vez: repetirlo no hace daño, perderlo sí.
+// - Quien no ha compartido su número con el bot o no tiene cuenta de operador no recibe nada; entra solo en cuanto los tenga.
+// Interruptores (automaticos.js): 'turnos' (los negocios de verdad, APAGADO hasta el sí de Sebastián) y 'turnos_prueba' (solo él, con su
+// negocio de prueba; antes le llega uno inventado que "ya tomó otra persona", para que vea los dos caminos).
 // Personas y horario se cambian sin desplegar en prospeccion.config, clave 'turnos_ajustes':
-//   { "plazo": 120, "recordatorio": 60, "desde": 9, "hasta": 19, "dias": [1,2,3,4,5], "personas": { "giancarlo": { "cuenta": "correo" }, "yesica": { "fuera": true } } }
+//   { "desde": 9, "hasta": 19, "dias": [1,2,3,4,5], "personas": { "giancarlo": { "cuenta": "correo" }, "yesica": { "fuera": true } } }
 import * as pdb from './db.js';
 import { DOMINIOS } from './correos.js';
 
-const MIN = 60e3, HORA = 60 * MIN, DIA = 24 * HORA, MERIDA_MS = 6 * HORA; // Mérida: UTC-6 todo el año
-const MERIDA = 'America/Merida';
-/** Horario propuesto el 25-dic-2026: entre el aviso de las 9 y el reporte de las 7, de lunes a viernes. Minutos y horas de Mérida. */
-export const AJUSTES = { plazo: 120, recordatorio: 60, desde: 9, hasta: 19, dias: [1, 2, 3, 4, 5] };
-export const PRUEBA = { plazo: 10, recordatorio: 5 };
+const MIN = 60e3, HORA = 60 * MIN, MERIDA_MS = 6 * HORA; // Mérida: UTC-6 todo el año
+/** Horario propuesto el 25-dic-2026: entre el aviso de las 9 y el reporte de las 7, de lunes a viernes, hora de Mérida. */
+export const AJUSTES = { desde: 9, hasta: 19, dias: [1, 2, 3, 4, 5] };
 const REINTENTO = 5 * MIN, MAX_INTENTOS = 24;
 
 const tg = async (metodo, cuerpo) => (await import('./telegram_revision.js')).tgRevision(metodo, cuerpo);
@@ -34,41 +31,24 @@ export function migrarTurnos() {
     await (await import('./negocios.js')).migrarNegocios();
     await (await import('./revision_dueno.js')).migrarRevisionDueno();
     await (await import('./reporte_diario.js')).migrarReporte();
-    await pdb.q(`CREATE TABLE IF NOT EXISTS prospeccion.rondas (
+    // Las tablas rondas y turnos son de la versión por turnos (25-dic-2026): solo tuvo la prueba de Sebastián y ya no se usan.
+    await pdb.q(`CREATE TABLE IF NOT EXISTS prospeccion.libres (
       negocio_id  int PRIMARY KEY,
       modo        text NOT NULL,                      -- real | prueba
-      estado      text NOT NULL,                      -- ronda | decide (Sebastián) | tomado | aparte (él lo sacó) | fuera (dejó de estar aprobado)
-      vuelta      int NOT NULL DEFAULT 1,
-      tomado_por  text,
-      decide_en   timestamptz,                        -- cuándo se le preguntó; null: falta mandárselo
-      decide_int  timestamptz,
-      decide_msgs bigint[] NOT NULL DEFAULT '{}',
+      estado      text NOT NULL,                      -- libre | tomado | fuera (dejó de estar aprobado o ya se mandó)
+      vez         int NOT NULL DEFAULT 1,             -- sube si vuelve a quedar libre: les llega otra vez a todos
+      persona     text,                               -- quién lo tomó desde Telegram; null si fue desde Negocios
+      cuenta      text,
       desde       timestamptz NOT NULL,
       cerrado_en  timestamptz);
-    CREATE TABLE IF NOT EXISTS prospeccion.turnos (
-      id           serial PRIMARY KEY,
-      negocio_id   int NOT NULL,
-      modo         text NOT NULL,
-      vuelta       int NOT NULL,
-      persona      text NOT NULL,
-      nombre       text NOT NULL,
-      cuenta       text NOT NULL,
-      chat_id      bigint NOT NULL,
-      estado       text NOT NULL DEFAULT 'abierto',   -- abierto | tomado | paso | fuera
-      motivo       text,                              -- vencio | no_llego | lo que lo cerró
-      texto        text,
-      mensajes     bigint[] NOT NULL DEFAULT '{}',
-      ofrecido_en  timestamptz NOT NULL,
-      enviando_en  timestamptz,                       -- se intentó mandar y Telegram no lo rechazó
-      intento_en   timestamptz NOT NULL,
-      intentos     int NOT NULL DEFAULT 1,
-      recordar_en  timestamptz NOT NULL,
-      recordado_en timestamptz,
-      vence_en     timestamptz NOT NULL,
-      cerrado_en   timestamptz);
-    CREATE UNIQUE INDEX IF NOT EXISTS turnos_un_negocio ON prospeccion.turnos (negocio_id) WHERE estado='abierto';
-    CREATE UNIQUE INDEX IF NOT EXISTS turnos_una_persona ON prospeccion.turnos (modo, persona) WHERE estado='abierto';
-    CREATE UNIQUE INDEX IF NOT EXISTS turnos_una_vez ON prospeccion.turnos (negocio_id, vuelta, persona)`);
+    CREATE TABLE IF NOT EXISTS prospeccion.libres_avisos (
+      negocio_id  int NOT NULL,
+      vez         int NOT NULL,
+      persona     text NOT NULL,
+      estado      text NOT NULL,                      -- mandando | enviado | no_llego
+      intento_en  timestamptz NOT NULL,
+      intentos    int NOT NULL DEFAULT 1,
+      PRIMARY KEY (negocio_id, vez, persona))`);
   })().catch((e) => { listo = null; throw e; });
   return listo;
 }
@@ -82,17 +62,15 @@ async function guardados() {
   if (!v) return {};
   try { const j = JSON.parse(v); return j && typeof j === 'object' ? j : {}; } catch { console.error(`[turnos] ${CLAVE} no es JSON: se usa lo de siempre`); return {}; }
 }
-/** Lo guardado encima de lo de siempre. Un valor que no sirve se ignora: nunca deja la ronda sin horario. */
+/** Lo guardado encima de lo de siempre. Un valor que no sirve se ignora: nunca se queda sin horario. */
 export function ajustesDe(j = {}, modo = 'real') {
   const a = { ...AJUSTES };
-  if (entero(j.plazo, 2, 6000)) a.plazo = j.plazo;
   if (entero(j.desde, 0, 23) && entero(j.hasta, 1, 24) && j.desde < j.hasta) Object.assign(a, { desde: j.desde, hasta: j.hasta });
   if (Array.isArray(j.dias) && j.dias.length && j.dias.every((d) => entero(d, 0, 6))) a.dias = j.dias;
-  a.recordatorio = entero(j.recordatorio, 1, a.plazo - 1) ? j.recordatorio : Math.floor(a.plazo / 2);
-  return modo === 'prueba' ? { ...a, ...PRUEBA, prueba: true } : a;
+  return modo === 'prueba' ? { ...a, prueba: true } : a;
 }
 
-/** Quiénes están en la ronda, en su orden (Sebastián, 25-dic-2026: Yesica, el celular de Intiviso, Giancarlo y él). */
+/** El equipo (Sebastián, 25-dic-2026: Yesica, el celular de Intiviso, Giancarlo y él). */
 export async function personas(j = {}) {
   const R = await import('./reporte_diario.js'), O = await import('./operadora.js');
   const cel = (nombre) => R.DESTINOS().find((d) => new RegExp(`^${nombre}`, 'i').test(d.nombre || ''))?.cel || null;
@@ -101,8 +79,8 @@ export async function personas(j = {}) {
     { clave: 'yesica', nombre: 'Yesica', cel: cel('Yesica'), cuenta: O.CORREO_OPERADORA() },
     { clave: 'intiviso', nombre: 'el celular de Intiviso', cel: intiviso, cuenta: O.CORREO_OPERADORA() }, // también lo lee Yesica: "déjalo"
     { clave: 'giancarlo', nombre: 'Giancarlo', cel: cel('Giancarlo'), cuenta: null },
-    { clave: 'sebastian', nombre: 'Sebastián', cel: R.SEBASTIAN, cuenta: 'selem387@gmail.com', zona: 'America/Argentina/Buenos_Aires' }, // está en Buenos Aires: ve las dos horas
-  ].map((p) => { const x = j.personas?.[p.clave] || {}; return { ...p, ...(typeof x.cuenta === 'string' && x.cuenta.includes('@') ? { cuenta: x.cuenta.trim().toLowerCase() } : {}), ...(typeof x.zona === 'string' ? { zona: x.zona } : {}), fuera: x.fuera === true }; }).filter((p) => !p.fuera);
+    { clave: 'sebastian', nombre: 'Sebastián', cel: R.SEBASTIAN, cuenta: 'selem387@gmail.com' },
+  ].map((p) => { const x = j.personas?.[p.clave] || {}; return { ...p, ...(typeof x.cuenta === 'string' && x.cuenta.includes('@') ? { cuenta: x.cuenta.trim().toLowerCase() } : {}), fuera: x.fuera === true }; }).filter((p) => !p.fuera);
 }
 /** A quién se le puede mandar y qué le falta a los demás. → { listas: [{…, chat}], faltan: [{ nombre, falta }] } */
 export async function quienes(j = {}, modo = 'real') {
@@ -124,32 +102,15 @@ export function esFestivo(d) {
   return ['1-1', '5-1', '9-16', '12-25'].includes(`${m}-${dia}`) || (lunes && ((m === 2 && k === 1) || (m === 3 && k === 3) || (m === 11 && k === 3)));
 }
 const habil = (d, a) => a.dias.includes(local(d).getUTCDay()) && !esFestivo(d);
-/** ¿Se puede mandar ahora? La prueba solo respeta el silencio de la noche. */
-export function abierta(d, a) { const h = local(d).getUTCHours(); return a.prueba ? h >= 8 && h < 23 : habil(d, a) && h >= a.desde && h < a.hasta; }
-/** El instante en que se cumplen esos minutos contando solo horario laboral. */
-export function sumar(desde, minutos, a) {
-  if (a.prueba) return new Date(+desde + minutos * MIN);
-  let t = +desde, falta = minutos * MIN;
-  for (let i = 0; i < 1000; i++) {
-    const dia0 = Math.floor((t - MERIDA_MS) / DIA) * DIA + MERIDA_MS, ini = Math.max(t, dia0 + a.desde * HORA), fin = dia0 + a.hasta * HORA;
-    if (habil(t, a) && ini < fin) { if (falta <= fin - ini) return new Date(ini + falta); falta -= fin - ini; }
-    t = dia0 + DIA;
-  }
-  throw new Error('sin horario laboral');
-}
-const enZona = (d, timeZone, o) => new Intl.DateTimeFormat('es-MX', { timeZone, ...o }).format(d);
-const reloj = (d, z) => enZona(d, z, { hour: 'numeric', minute: '2-digit', hour12: true }).replace(/\s/g, ' ');
-/** "las 3:15 p.m." o "el lunes 28 a las 10:30 a.m."; a quien está en otra zona, también en la suya. */
-export function cuando(fecha, { ahora = new Date(), zona = null } = {}) {
-  const d = new Date(fecha);
-  const dia = (z) => enZona(d, z, { weekday: 'long', day: 'numeric' }).replace(',', ''), hoy = local(d).toISOString().slice(0, 10) === local(ahora).toISOString().slice(0, 10);
-  const mia = zona && zona !== MERIDA && reloj(d, zona) !== reloj(d, MERIDA) ? ` de Mérida (${reloj(d, zona)} para ti)` : '';
-  return `${hoy ? '' : `el ${dia(MERIDA)} a `}${/^1:/.test(reloj(d, MERIDA)) ? 'la' : 'las'} ${reloj(d, MERIDA)}${mia}`;
+/** ¿Se puede avisar ahora? La prueba solo respeta la noche de Sebastián, que está en Buenos Aires (UTC-3). */
+export function abierta(d, a) {
+  if (a.prueba) { const h = new Date(+d - 3 * HORA).getUTCHours(); return h >= 8 && h < 23; }
+  const h = local(d).getUTCHours(); return habil(d, a) && h >= a.desde && h < a.hasta;
 }
 
 /* ---------------- Qué negocios ---------------- */
 
-/** Los que pueden estar en la ronda: aprobados por Sebastián y todavía sin mandar. Los que ya tienen a alguien vienen con asignado_a. */
+/** Los que se pueden repartir: aprobados por Sebastián y todavía sin mandar. Los que ya tienen a alguien vienen con asignado_a. */
 export async function negocios(modo = 'real') {
   const N = await import('./negocios.js'), { visibles } = await import('./rutas.js');
   if (modo === 'prueba') {
@@ -163,17 +124,17 @@ export async function negocios(modo = 'real') {
 /* ---------------- Los mensajes ---------------- */
 
 const boton = (texto, dato) => [{ text: texto, callback_data: `tur:${dato}` }];
-const cabeza = (a) => (a.prueba ? 'PRUEBA. Solo te llega a ti y el plazo es de minutos.\n\n' : '');
-const plural = (n, u, v) => `${n} ${n === 1 ? u : v}`;
+const cabeza = (a) => (a.prueba ? 'PRUEBA. Solo te llega a ti.\n\n' : '');
+const EJEMPLO = 'Café de Ejemplo';
 const calendarioDe = async (f) => (f.mes_pub?.calendario ? (await import('../mes/venta.js')).urlDe(f.mes_pub.calendario) : null);
 async function ligasDe(f) {
   const { visibles } = await import('./rutas.js'), cal = await calendarioDe(f);
   return [`Sus páginas (${visibles(f).length}):\nhttps://${DOMINIOS()[0]}/p/${f.folio}?eq=1`, cal && `Sus publicaciones (${Number(f.mes_pub.listas) || 0}):\n${cal}?eq=1`].filter(Boolean);
 }
-async function textoOferta(f, p, t, a, ahora) {
+const CIERRE = 'Es de quien lo tome primero. Tomarlo no le manda nada al negocio.';
+async function textoLibre(f, a) {
   const datos = [f.giro || f.tipo, f.resenas ? `${Number(f.resenas).toLocaleString('es-MX')} reseñas${f.rating ? `, ${f.rating} estrellas` : ''}` : null].filter(Boolean).join(' · ');
-  return [`${cabeza(a)}Te toca un negocio: ${f.nombre}${datos ? `\n${datos}` : ''}`, ...(await ligasDe(f)),
-    `Tienes hasta ${cuando(t.vence_en, { ahora, zona: p.zona })} para tomarlo. Si no, le toca a otra persona.`, 'Tomarlo no le manda nada al negocio.'].join('\n\n').slice(0, 3900);
+  return [`${cabeza(a)}Negocio libre: ${f.nombre}${datos ? `\n${datos}` : ''}`, ...(await ligasDe(f)), CIERRE].join('\n\n').slice(0, 3900);
 }
 /** Lo que sigue al tomarlo: el proceso de siempre en Negocios. */
 export async function textoTomado(f, cuenta, a = {}) {
@@ -184,18 +145,15 @@ export async function textoTomado(f, cuenta, a = {}) {
     !aprobadas(f) && `Revisa sus páginas y apruébalas:\n${ligaEquipo(f)}`,
     f.mes_pub?.calendario && !f.mes_pub.revisado_en && `Revisa sus publicaciones y apruébalas:\n${origenEquipo()}/negocios/${f.folio}/publicaciones`,
     `Mándaselo desde Negocios:\n${origenEquipo()}/negocios`].filter(Boolean);
-  return [`${cabeza(a)}${f.nombre} es tuyo. Ya no le llega a nadie más.`, `Entra con ${cuenta}. Lo que sigue:`, ...pasos.map((x, i) => `${i + 1}. ${x}`)].join('\n\n').slice(0, 3900);
+  return [`${cabeza(a)}${f.nombre} es tuyo.`, `Entra con ${cuenta}. Lo que sigue:`, ...pasos.map((x, i) => `${i + 1}. ${x}`)].join('\n\n').slice(0, 3900);
 }
 const decir = (chat, text, filasBotones = null) => tg('sendMessage', { chat_id: chat, text, disable_web_page_preview: true, ...(filasBotones ? { reply_markup: { inline_keyboard: filasBotones } } : {}) });
-const sinBotones = (chat, ids) => Promise.all((ids || []).map((id) => tg('editMessageReplyMarkup', { chat_id: chat, message_id: Number(id), reply_markup: { inline_keyboard: [] } }).catch(() => {})));
-/** El turno se cerró: el mensaje dice qué pasó y se queda sin botón, sin mandar otro. */
-async function cerrarMensajes(t, nota) {
-  const [primero, ...otros] = t.mensajes || [];
-  if (primero && t.texto) await tg('editMessageText', { chat_id: Number(t.chat_id), message_id: Number(primero), text: `${t.texto}\n\n${nota}`, disable_web_page_preview: true }).catch(() => sinBotones(Number(t.chat_id), [primero]));
-  await sinBotones(Number(t.chat_id), otros);
-}
-/** Si Telegram contestó que no, es seguro que no llegó. Sin respuesta no se sabe: no se repite. */
-const rechazo = (e) => Boolean(e?.respondio), bloqueado = (e) => rechazo(e) && [400, 403].includes(e.codigo);
+const sinBoton = (chat, id) => tg('editMessageReplyMarkup', { chat_id: chat, message_id: Number(id), reply_markup: { inline_keyboard: [] } }).catch(() => {});
+const mandarLibre = async (chat, f, vez, a) => decir(chat, await textoLibre(f, a), [boton('Lo tomo yo', `t:${f.id}:${vez}`)]);
+/** En la prueba, el primero es inventado y "ya lo tomó otra persona". */
+const mandarEjemplo = (chat, f, a) => decir(chat, `${cabeza(a)}Negocio libre: ${EJEMPLO}\nInventado, para que veas qué pasa cuando otra persona llegó antes.\n\n${CIERRE}`, [boton('Lo tomo yo', `e:${f.id}`)]);
+/** Telegram contestó que a esa persona no se le puede mandar. */
+const bloqueado = (e) => Boolean(e?.respondio) && [400, 403].includes(e.codigo);
 
 /* ---------------- La pasada ---------------- */
 
@@ -209,142 +167,62 @@ export async function pasada({ ahora = new Date(), prendidos = null } = {}) {
   try {
     await migrarTurnos();
     const j = await guardados();
-    if (v.turnos_prueba) await ronda('prueba', ahora, j);
-    if (v.turnos) { await ronda('real', ahora, j); await resumenDelDia(ahora, ajustesDe(j)); }
+    if (v.turnos_prueba) await vuelta('prueba', ahora, j);
+    if (v.turnos) { await vuelta('real', ahora, j); await resumenDelDia(ahora, ajustesDe(j)); }
     return true;
   } finally { corriendo = false; }
 }
-
-async function ronda(modo, ahora, j) {
-  const a = ajustesDe(j, modo);
-  if (!abierta(ahora, a)) return;
-  const q = await quienes(j, modo), por = new Map((await negocios(modo)).map((f) => [f.id, f]));
+async function vuelta(modo, ahora, j) {
+  const a = ajustesDe(j, modo), por = new Map((await negocios(modo)).map((f) => [f.id, f]));
   await entrar(modo, ahora, por);
   await salir(modo, ahora, por);
-  await vencer(modo, ahora);
-  await reintentar(modo, ahora, a, por, q);
-  await recordar(modo, ahora, a, por, q);
-  await repartir(modo, ahora, a, por, q);
-  await preguntar(modo, ahora, a, por);
+  if (abierta(ahora, a)) await avisar(modo, ahora, a, por, (await quienes(j, modo)).listas);
 }
 
 /** Entran los que nadie tiene. Vuelven a entrar los que se aprobaron otra vez y los que la cuenta general liberó. */
 async function entrar(modo, ahora, por) {
   for (const f of por.values()) {
     if (modo === 'real' && f.asignado_a) continue;
-    const r = await uno(`INSERT INTO prospeccion.rondas (negocio_id, modo, estado, desde) VALUES ($1,$2,'ronda',$3) ON CONFLICT DO NOTHING RETURNING vuelta`, [f.id, modo, ahora])
+    const r = await uno(`INSERT INTO prospeccion.libres (negocio_id, modo, estado, desde) VALUES ($1,$2,'libre',$3) ON CONFLICT DO NOTHING RETURNING vez`, [f.id, modo, ahora])
       // Ya había pasado por aquí. Se lee otra vez con su renglón bloqueado: pudo tomarlo alguien mientras corría esta pasada.
       || (modo === 'real' && await enTransaccion(async (q) => {
-        const x = await q(`SELECT estado FROM prospeccion.rondas WHERE negocio_id=$1 AND modo='real' FOR UPDATE`, [f.id]);
+        const x = await q(`SELECT estado FROM prospeccion.libres WHERE negocio_id=$1 AND modo='real' FOR UPDATE`, [f.id]);
         if (!['fuera', 'tomado'].includes(x?.estado) || (await q('SELECT asignado_a FROM prospeccion.negocios WHERE id=$1', [f.id])).asignado_a) return null;
-        return q(`UPDATE prospeccion.rondas SET estado='ronda', vuelta=vuelta+1, desde=$2, tomado_por=NULL, decide_en=NULL, decide_int=NULL, decide_msgs='{}', cerrado_en=NULL WHERE negocio_id=$1 RETURNING vuelta`, [f.id, ahora]);
+        return q(`UPDATE prospeccion.libres SET estado='libre', vez=vez+1, desde=$2, persona=NULL, cuenta=NULL, cerrado_en=NULL WHERE negocio_id=$1 RETURNING vez`, [f.id, ahora]);
       }));
-    if (r) console.log(`[turnos] entra ${f.folio} ${f.nombre}${r.vuelta > 1 ? `, vuelta ${r.vuelta}` : ''}`);
+    if (r) console.log(`[turnos] libre ${f.folio} ${f.nombre}${r.vez > 1 ? `, vez ${r.vez}` : ''}`);
   }
 }
 
-/** Salen los que alguien tomó por otro lado (Negocios) y los que dejaron de estar aprobados o ya se mandaron. */
+/** Salen los que alguien tomó desde Negocios y los que dejaron de estar aprobados o ya se mandaron. */
 async function salir(modo, ahora, por) {
-  for (const r of await filas(`SELECT r.*, n.folio, n.nombre, n.asignado_a FROM prospeccion.rondas r JOIN prospeccion.negocios n ON n.id=r.negocio_id WHERE r.modo=$1 AND r.estado IN ('ronda','decide')`, [modo])) {
+  for (const r of await filas(`SELECT r.*, n.folio, n.nombre, n.asignado_a FROM prospeccion.libres r JOIN prospeccion.negocios n ON n.id=r.negocio_id WHERE r.modo=$1 AND r.estado='libre'`, [modo])) {
     const suyo = modo === 'real' ? r.asignado_a : null;
     // El que acaba de entrar pudo aprobarse después de leer la lista (otro servidor encendido): se ve en la siguiente.
     if (!suyo && (por.has(r.negocio_id) || +new Date(r.desde) > +ahora - MIN)) continue;
-    const t = await uno(`SELECT * FROM prospeccion.turnos WHERE negocio_id=$1 AND estado='abierto'`, [r.negocio_id]), mio = Boolean(suyo && t && t.cuenta === suyo);
-    const c = await uno(`UPDATE prospeccion.rondas SET estado=$2, tomado_por=$3, cerrado_en=$4 WHERE negocio_id=$1 AND estado IN ('ronda','decide') RETURNING negocio_id`, [r.negocio_id, suyo ? 'tomado' : 'fuera', mio ? t.persona : suyo, ahora]);
-    if (!c) continue;
-    const g = t && await uno(`UPDATE prospeccion.turnos SET estado=$2, motivo=$3, cerrado_en=$4 WHERE id=$1 AND estado='abierto' RETURNING *`, [t.id, mio ? 'tomado' : 'fuera', suyo ? 'desde Negocios' : 'ya no está en la ronda', ahora]);
-    if (g) await cerrarMensajes(g, mio ? 'Ya lo tomaste desde Negocios.' : suyo ? 'Lo tomó otra persona desde Negocios.' : 'Ya no está en la ronda. No tienes que hacer nada.');
-    if (r.decide_msgs.length) await sinBotones(await chatSebastian(), r.decide_msgs);
-    console.log(`[turnos] sale ${r.folio} ${r.nombre}: ${suyo ? `lo tiene ${suyo}` : 'ya no está aprobado o ya se mandó'}`);
+    if (await uno(`UPDATE prospeccion.libres SET estado=$2, cuenta=$3, cerrado_en=$4 WHERE negocio_id=$1 AND estado='libre' RETURNING negocio_id`, [r.negocio_id, suyo ? 'tomado' : 'fuera', suyo, ahora])) console.log(`[turnos] sale ${r.folio} ${r.nombre}: ${suyo ? `lo tiene ${suyo}` : 'ya no está aprobado o ya se mandó'}`);
   }
 }
 
-async function vencer(modo, ahora) {
-  for (const t of await filas(`UPDATE prospeccion.turnos SET estado='paso', motivo=CASE WHEN enviando_en IS NULL THEN 'no_llego' ELSE 'vencio' END, cerrado_en=$2 WHERE modo=$1 AND estado='abierto' AND vence_en <= $2 RETURNING *`, [modo, ahora])) {
-    await cerrarMensajes(t, 'Se cumplió el plazo y ya no es tu turno.');
-    console.log(`[turnos] ${t.nombre} dejó pasar ${(await pdb.porId(t.negocio_id))?.folio} (${t.motivo})`);
-  }
-}
-
-async function enviarOferta(t, f, p, a, ahora) {
-  const texto = await textoOferta(f, p, t, a, ahora);
-  try {
-    const x = await decir(p.chat, texto, [boton('Tomarlo', `t:${t.id}`)]);
-    await pdb.q(`UPDATE prospeccion.turnos SET texto=$2, mensajes=array_append(mensajes, $3::bigint) WHERE id=$1`, [t.id, texto, x.message_id]);
-    console.log(`[turnos] ${f.folio} ${f.nombre} → ${p.nombre}, hasta ${new Date(t.vence_en).toISOString()}`);
-  } catch (e) {
-    console.error(`[turnos] ${f.folio} → ${p.nombre}`, e.message);
-    if (bloqueado(e)) await pdb.q(`UPDATE prospeccion.turnos SET estado='paso', motivo='no_llego', cerrado_en=$2 WHERE id=$1 AND estado='abierto'`, [t.id, ahora]);
-    else if (rechazo(e)) await pdb.q(`UPDATE prospeccion.turnos SET enviando_en=NULL WHERE id=$1 AND estado='abierto'`, [t.id]);
-    // Sin respuesta: pudo haber llegado. No se repite; su recordatorio también trae el botón.
-  }
-}
-const personaDe = (q, t) => q.listas.find((p) => p.clave === t.persona) || { nombre: t.nombre, chat: Number(t.chat_id) };
-
-/** Las que Telegram rechazó: otra vez cada cinco minutos, con su plazo desde cero. */
-async function reintentar(modo, ahora, a, por, q) {
-  for (const t of await filas(`UPDATE prospeccion.turnos SET enviando_en=$2, intento_en=$2, intentos=intentos+1, ofrecido_en=$2, recordar_en=$3, vence_en=$4
-      WHERE modo=$1 AND estado='abierto' AND enviando_en IS NULL AND intento_en <= $5 AND intentos < ${MAX_INTENTOS} RETURNING *`, [modo, ahora, sumar(ahora, a.recordatorio, a), sumar(ahora, a.plazo, a), new Date(+ahora - REINTENTO)])) await enviarOferta(t, por.get(t.negocio_id), personaDe(q, t), a, ahora);
-}
-
-async function recordar(modo, ahora, a, por, q) {
-  for (const t of await filas(`UPDATE prospeccion.turnos SET recordado_en=$2 WHERE modo=$1 AND estado='abierto' AND enviando_en IS NOT NULL AND recordado_en IS NULL AND recordar_en <= $2 AND vence_en > $2 RETURNING *`, [modo, ahora])) {
-    const f = por.get(t.negocio_id), p = personaDe(q, t);
-    try {
-      const x = await decir(p.chat, `${cabeza(a)}Recordatorio: ${f.nombre} sigue esperando que lo tomes. Tienes hasta ${cuando(t.vence_en, { ahora, zona: p.zona })} para hacerlo.`, [boton('Tomarlo', `t:${t.id}`)]);
-      const g = await uno(`UPDATE prospeccion.turnos SET mensajes=array_append(mensajes, $2::bigint) WHERE id=$1 RETURNING estado`, [t.id, x.message_id]);
-      if (g.estado !== 'abierto') await sinBotones(p.chat, [x.message_id]); // lo tomó mientras salía
-      console.log(`[turnos] recordatorio de ${f.folio} a ${p.nombre}`);
-    } catch (e) {
-      console.error(`[turnos] recordatorio ${f.folio}`, e.message);
-      if (rechazo(e) && !bloqueado(e)) await pdb.q(`UPDATE prospeccion.turnos SET recordado_en=NULL, recordar_en=$2 WHERE id=$1 AND estado='abierto'`, [t.id, new Date(+ahora + REINTENTO)]);
-    }
-  }
-}
-
-/** A cada negocio sin turno abierto le toca la persona libre que lleve más tiempo sin recibir uno y que no lo haya visto en esta vuelta. */
-async function repartir(modo, ahora, a, por, q) {
-  if (!q.listas.length) return;
-  const ocupadas = new Set((await filas(`SELECT persona FROM prospeccion.turnos WHERE modo=$1 AND estado='abierto'`, [modo])).map((x) => x.persona));
-  const ultimo = new Map((await filas(`SELECT persona, max(id) AS id FROM prospeccion.turnos WHERE modo=$1 GROUP BY persona`, [modo])).map((x) => [x.persona, x.id]));
-  for (const r of await filas(`SELECT r.* FROM prospeccion.rondas r WHERE r.modo=$1 AND r.estado='ronda' AND NOT EXISTS (SELECT 1 FROM prospeccion.turnos t WHERE t.negocio_id=r.negocio_id AND t.estado='abierto') ORDER BY r.desde, r.negocio_id`, [modo])) {
+/** A cada persona, cada negocio libre que no le ha llegado. Lo que Telegram no confirmó se intenta otra vez cada cinco minutos. */
+async function avisar(modo, ahora, a, por, listas) {
+  for (const r of await filas(`SELECT * FROM prospeccion.libres WHERE modo=$1 AND estado='libre' ORDER BY desde, negocio_id`, [modo])) {
     const f = por.get(r.negocio_id);
     if (!f) continue;
-    const ya = new Set((await filas(`SELECT persona FROM prospeccion.turnos WHERE negocio_id=$1 AND vuelta=$2`, [r.negocio_id, r.vuelta])).map((x) => x.persona));
-    const quedan = q.listas.filter((p) => !ya.has(p.clave));
-    if (!quedan.length) { await pdb.q(`UPDATE prospeccion.rondas SET estado='decide', decide_en=NULL, decide_int=NULL WHERE negocio_id=$1 AND estado='ronda' AND vuelta=$2`, [r.negocio_id, r.vuelta]); continue; }
-    const p = quedan.filter((x) => !ocupadas.has(x.clave)).sort((x, y) => (ultimo.get(x.clave) || 0) - (ultimo.get(y.clave) || 0))[0]; // empate: el orden de la lista
-    if (!p) continue; // los que faltan tienen otro en la mano: espera
-    // Se aparta antes de mandar. Los índices únicos dejan pasar a uno aunque haya dos servidores, y solo si nadie lo tiene.
-    const t = await uno(`INSERT INTO prospeccion.turnos (negocio_id, modo, vuelta, persona, nombre, cuenta, chat_id, ofrecido_en, enviando_en, intento_en, recordar_en, vence_en)
-      SELECT n.id,$2,$3,$4,$5,$6,$7,$8,$8,$8,$9,$10 FROM prospeccion.negocios n JOIN prospeccion.rondas r ON r.negocio_id=n.id AND r.estado='ronda' AND r.vuelta=$3 WHERE n.id=$1 AND ($2='prueba' OR n.asignado_a IS NULL)
-      ON CONFLICT DO NOTHING RETURNING *`, [f.id, modo, r.vuelta, p.clave, p.nombre, p.cuenta, p.chat, ahora, sumar(ahora, a.recordatorio, a), sumar(ahora, a.plazo, a)]);
-    if (!t) continue;
-    ocupadas.add(p.clave); ultimo.set(p.clave, t.id);
-    await enviarOferta(t, f, p, a, ahora);
-  }
-}
-
-/** Dio la vuelta completa: decide Sebastián. Se le vuelve a preguntar cada día hábil hasta que conteste. */
-async function preguntar(modo, ahora, a, por) {
-  const chat = await chatSebastian();
-  if (!chat) return;
-  const hoy0 = new Date(Math.floor((+ahora - MERIDA_MS) / DIA) * DIA + MERIDA_MS);
-  for (const r of await filas(`UPDATE prospeccion.rondas SET decide_en=$2, decide_int=$2 WHERE modo=$1 AND estado='decide' AND (decide_en IS NULL OR decide_en < $3) AND (decide_int IS NULL OR decide_int <= $4) RETURNING *`, [modo, ahora, hoy0, new Date(+ahora - REINTENTO)])) {
-    const f = por.get(r.negocio_id);
-    if (!f) continue;
-    const l = await filas(`SELECT nombre, motivo FROM prospeccion.turnos WHERE negocio_id=$1 AND vuelta=$2 AND estado='paso' ORDER BY id`, [r.negocio_id, r.vuelta]);
-    const de = (m) => l.filter((x) => (m === 'no_llego') === (x.motivo === 'no_llego')).map((x) => x.nombre).join(', ');
-    const k = `${r.negocio_id}:${r.vuelta}`;
-    try {
-      const x = await decir(chat, [`${cabeza(a)}Nadie tomó ${f.nombre}. ¿Qué hacemos?`, [de('vencio') && `Lo dejaron pasar: ${de('vencio')}.`, de('no_llego') && `No les llegó: ${de('no_llego')}.`].filter(Boolean).join('\n'), ...(await ligasDe(f))].filter(Boolean).join('\n\n').slice(0, 3900),
-        [boton('Lo tomo yo', `y:${k}`), boton('Darle otra vuelta', `v:${k}`), boton('Sacarlo de la ronda', `f:${k}`)]);
-      await sinBotones(chat, r.decide_msgs);
-      await pdb.q(`UPDATE prospeccion.rondas SET decide_msgs=ARRAY[$2::bigint] WHERE negocio_id=$1`, [r.negocio_id, x.message_id]);
-      console.log(`[turnos] ${f.folio} ${f.nombre}: dio la vuelta completa, decide Sebastián`);
-    } catch (e) {
-      console.error(`[turnos] decisión ${f.folio}`, e.message);
-      if (rechazo(e)) await pdb.q(`UPDATE prospeccion.rondas SET decide_en=NULL WHERE negocio_id=$1 AND estado='decide'`, [r.negocio_id]);
+    for (const p of listas) {
+      const k = [f.id, r.vez, p.clave];
+      // Se aparta antes de mandar, y solo si sigue libre.
+      if (!(await uno(`INSERT INTO prospeccion.libres_avisos AS v (negocio_id, vez, persona, estado, intento_en) SELECT negocio_id, vez, $3, 'mandando', $4 FROM prospeccion.libres WHERE negocio_id=$1 AND vez=$2 AND estado='libre'
+        ON CONFLICT (negocio_id, vez, persona) DO UPDATE SET intento_en=$4, intentos=v.intentos+1 WHERE v.estado='mandando' AND v.intento_en <= $5 AND v.intentos < ${MAX_INTENTOS} RETURNING persona`, [...k, ahora, new Date(+ahora - REINTENTO)]))) continue;
+      const queda = (estado) => pdb.q(`UPDATE prospeccion.libres_avisos SET estado=$4 WHERE negocio_id=$1 AND vez=$2 AND persona=$3`, [...k, estado]);
+      try {
+        await (a.prueba ? mandarEjemplo(p.chat, f, a) : mandarLibre(p.chat, f, r.vez, a));
+        await queda('enviado');
+        console.log(`[turnos] ${f.folio} ${f.nombre} → ${p.nombre}`);
+      } catch (e) {
+        console.error(`[turnos] ${f.folio} → ${p.nombre}`, e.message);
+        if (bloqueado(e)) await queda('no_llego');
+      }
     }
   }
 }
@@ -357,71 +235,71 @@ async function enTransaccion(hacer) {
   catch (e) { await c.query('ROLLBACK').catch(() => {}); throw e; } finally { c.release(); }
 }
 
-/** "Tomarlo". Los renglones quedan bloqueados mientras se decide: si dos lo tocan a la vez, o justo vence, solo uno se lo queda. */
-async function tomar(id, chat, ahora) {
-  return enTransaccion(async (q) => {
-    const t = await q(`SELECT * FROM prospeccion.turnos WHERE id=$1 AND chat_id=$2 FOR UPDATE`, [id, chat]);
-    if (!t) return null;
-    if (t.estado !== 'abierto') return { t, como: t.estado };
-    const n = await q(`SELECT asignado_a FROM prospeccion.negocios WHERE id=$1 FOR UPDATE`, [t.negocio_id]), otro = t.modo === 'real' && n.asignado_a && n.asignado_a !== t.cuenta;
-    if (t.modo === 'real' && !n.asignado_a) await q(`UPDATE prospeccion.negocios SET asignado_a=$2, asignado_en=$3 WHERE id=$1`, [t.negocio_id, t.cuenta, ahora]);
-    const g = await q(`UPDATE prospeccion.turnos SET estado=$2, motivo=$3, cerrado_en=$4 WHERE id=$1 RETURNING *`, [id, otro ? 'fuera' : 'tomado', otro ? 'desde Negocios' : null, ahora]);
-    await q(`UPDATE prospeccion.rondas SET estado='tomado', tomado_por=$2, cerrado_en=$3 WHERE negocio_id=$1`, [t.negocio_id, otro ? n.asignado_a : t.persona, ahora]);
-    return { t: g, como: otro ? 'otro' : 'ahora' };
-  });
-}
-/** Lo que decide Sebastián de uno que dio la vuelta. */
-const decidir = (id, vuelta, que, ahora) => enTransaccion(async (q) => {
-  const r = await q(`SELECT * FROM prospeccion.rondas WHERE negocio_id=$1 FOR UPDATE`, [id]);
-  if (r?.estado !== 'decide' || r.vuelta !== vuelta) return null;
-  if (que === 'v') return q(`UPDATE prospeccion.rondas SET estado='ronda', vuelta=vuelta+1, desde=$2, decide_en=NULL, decide_int=NULL WHERE negocio_id=$1 RETURNING *`, [id, ahora]);
-  if (que === 'f') return q(`UPDATE prospeccion.rondas SET estado='aparte', cerrado_en=$2 WHERE negocio_id=$1 RETURNING *`, [id, ahora]);
-  const yo = (await personas(await guardados())).find((p) => p.clave === 'sebastian')?.cuenta || 'selem387@gmail.com';
-  if (r.modo === 'real' && !(await q(`UPDATE prospeccion.negocios SET asignado_a=$2, asignado_en=$3 WHERE id=$1 AND (asignado_a IS NULL OR asignado_a=$2) RETURNING id`, [id, yo, ahora]))) return null;
-  return { ...(await q(`UPDATE prospeccion.rondas SET estado='tomado', tomado_por='sebastian', cerrado_en=$2 WHERE negocio_id=$1 RETURNING *`, [id, ahora])), cuenta: yo };
+/** "Lo tomo yo". El renglón queda bloqueado mientras se decide: si dos lo tocan a la vez, solo uno se lo queda. → ahora | mio | otro | fuera */
+const tomar = (id, p, sigue, ahora) => enTransaccion(async (q) => {
+  const r = await q(`SELECT * FROM prospeccion.libres WHERE negocio_id=$1 FOR UPDATE`, [id]);
+  if (!r) return 'fuera';
+  if (r.estado === 'tomado') return r.persona === p.clave || (!r.persona && r.cuenta === p.cuenta) ? 'mio' : 'otro';
+  if (r.estado !== 'libre' || !sigue) return 'fuera';
+  const real = r.modo === 'real', de = real ? (await q(`SELECT asignado_a FROM prospeccion.negocios WHERE id=$1 FOR UPDATE`, [id])).asignado_a : null, otro = de && de !== p.cuenta;
+  if (real && !de) await q(`UPDATE prospeccion.negocios SET asignado_a=$2, asignado_en=$3 WHERE id=$1`, [id, p.cuenta, ahora]);
+  await q(`UPDATE prospeccion.libres SET estado='tomado', persona=$2, cuenta=$3, cerrado_en=$4 WHERE negocio_id=$1`, [id, otro ? null : p.clave, otro ? de : p.cuenta, ahora]);
+  return otro ? 'otro' : 'ahora';
 });
+/** El siguiente libre después de ese, dando la vuelta a la lista. Se comprueba que siga aprobado y sin nadie. */
+async function siguiente(modo, id) {
+  const por = new Map((await negocios(modo)).filter((f) => modo === 'prueba' || !f.asignado_a).map((f) => [f.id, f]));
+  const l = await filas(`SELECT negocio_id, vez FROM prospeccion.libres WHERE modo=$1 AND estado='libre' ORDER BY (desde, negocio_id) <= (SELECT desde, negocio_id FROM prospeccion.libres WHERE negocio_id=$2), desde, negocio_id`, [modo, id]);
+  const r = l.find((x) => por.has(x.negocio_id));
+  return r ? { f: por.get(r.negocio_id), vez: r.vez } : null;
+}
 
 const conMes = async (id) => { const n = await pdb.porId(id); return n && { ...n, mes_pub: await (await import('../mes/venta.js')).mesDe(n) }; };
-/** Botón de estos mensajes, desde el webhook del bot (que ya comprobó el secreto). Solo cuenta en el chat privado al que se le mandó. */
+/** Botón de estos mensajes, desde el webhook del bot (que ya comprobó el secreto). Solo cuenta en el chat privado de alguien del equipo. */
 export async function atenderBotonTurno(cq, { ahora = new Date() } = {}) {
-  const chat = Number(cq.message?.chat?.id), m = /^tur:(?:t:(\d+)|([yvf]):(\d+):(\d+))$/.exec(String(cq.data || ''));
-  if (!m || !chat || Number(cq.from?.id) !== chat) return null;
+  const chat = Number(cq.message?.chat?.id), m = /^tur:(?:t:(\d+):(\d+)|([oe]):(\d+))$/.exec(String(cq.data || ''));
+  if (!chat || Number(cq.from?.id) !== chat) return null;
   await migrarTurnos();
-  if (m[1]) {
-    const r = await tomar(Number(m[1]), chat, ahora);
-    if (!r) return null;
-    const f = await conMes(r.t.negocio_id), a = ajustesDe({}, r.t.modo);
-    if (r.como === 'tomado') return decir(chat, `${f.nombre} ya es tuyo.`);
-    if (r.como === 'paso') return decir(chat, `Se cumplió tu plazo para ${f.nombre}. Ya no es tu turno.`);
-    if (r.como === 'fuera') return decir(chat, `${f.nombre} ya no está en la ronda.`);
-    if (r.como === 'otro') { await cerrarMensajes(r.t, 'Lo tomó otra persona desde Negocios.'); return decir(chat, `${f.nombre} lo acaba de tomar otra persona.`); }
-    await cerrarMensajes(r.t, 'Lo tomaste.');
-    console.log(`[turnos] ${r.t.nombre} tomó ${f.folio} ${f.nombre}`);
-    return decir(chat, await textoTomado(f, r.t.cuenta, a));
+  const p = (await quienes(await guardados())).listas.find((x) => x.chat === chat), aqui = cq.message.message_id;
+  if (!p) return null;
+  if (!m) { await sinBoton(chat, aqui); return decir(chat, 'Ese botón es de un mensaje viejo y ya no se usa.'); }
+  const id = Number(m[1] || m[4]), r = await uno(`SELECT * FROM prospeccion.libres WHERE negocio_id=$1`, [id]);
+  if (!r || (r.modo === 'prueba' && p.clave !== 'sebastian')) return null;
+  const a = ajustesDe({}, r.modo), otroBoton = [boton('Ver otro negocio', `o:${id}`)];
+  const yaTomado = async (nombre) => { await sinBoton(chat, aqui); return decir(chat, `${cabeza(a)}${nombre} ya lo tomó otra persona.`, otroBoton); };
+  if (m[3] === 'e') return r.modo === 'prueba' ? yaTomado(EJEMPLO) : null;
+  if (m[3] === 'o') {
+    const s = await siguiente(r.modo, id);
+    if (!s) return decir(chat, `${cabeza(a)}No hay otro negocio libre por ahora. El próximo te llega aquí.`); // el botón se queda: sirve para volver a ver
+    await sinBoton(chat, aqui);
+    const x = await mandarLibre(chat, s.f, s.vez, a);
+    // Ya le llegó: su aviso no sale otra vez.
+    await pdb.q(`INSERT INTO prospeccion.libres_avisos (negocio_id, vez, persona, estado, intento_en) VALUES ($1,$2,$3,'enviado',$4) ON CONFLICT (negocio_id, vez, persona) DO UPDATE SET estado='enviado'`, [s.f.id, s.vez, p.clave, ahora]);
+    console.log(`[turnos] ${p.nombre} pidió otro: ${s.f.folio} ${s.f.nombre}`);
+    return x;
   }
-  if (chat !== await chatSebastian()) return null;
-  const id = Number(m[3]), r = await decidir(id, Number(m[4]), m[2], ahora), f = await conMes(id);
-  if (!f) return null;
-  if (!r) return decir(chat, `${f.nombre} ya se había resuelto.`);
-  await sinBotones(chat, [cq.message.message_id]);
-  console.log(`[turnos] Sebastián decidió ${f.folio} ${f.nombre}: ${{ y: 'lo toma', v: 'otra vuelta', f: 'sale de la ronda' }[m[2]]}`);
-  return decir(chat, m[2] === 'y' ? await textoTomado(f, r.cuenta, ajustesDe({}, r.modo)) : m[2] === 'v' ? `${f.nombre} empieza otra vuelta.` : `${f.nombre} salió de la ronda. Sigue en Negocios, sin nadie asignado.`);
+  const como = await tomar(id, p, (await negocios(r.modo)).some((x) => x.id === id), ahora), f = await conMes(id);
+  if (como === 'otro') return yaTomado(f.nombre);
+  if (como === 'fuera') { await sinBoton(chat, aqui); return decir(chat, `${cabeza(a)}${f.nombre} ya no está disponible.`, otroBoton); }
+  if (como === 'mio') { await sinBoton(chat, aqui); return decir(chat, `${cabeza(a)}${f.nombre} ya es tuyo.`); }
+  await sinBoton(chat, aqui);
+  console.log(`[turnos] ${p.nombre} tomó ${f.folio} ${f.nombre}`);
+  return decir(chat, await textoTomado(f, p.cuenta, a));
 }
 
-/* ---------------- Quién toma y quién deja pasar ---------------- */
+/* ---------------- El resumen del día ---------------- */
 
-const veces = (v) => [...new Set(v)].map((x) => { const k = v.filter((y) => y === x).length; return k > 1 ? `${x} (${k} veces)` : x; }).join(', ');
-const contar = (l) => Object.entries(l.reduce((o, x) => { (o[x.quien] ||= []).push(x.negocio); return o; }, {})).map(([k, v]) => `- ${k[0].toUpperCase()}${k.slice(1)}: ${veces(v)}`).join('\n');
-/** Texto del día, o null si no se movió nada. */
+/** Quién tomó cuáles y cuáles siguen libres, o null si no hay nada que decir. */
 export async function textoResumen(desde, hasta) {
-  const l = await filas(`SELECT t.nombre AS quien, t.estado, t.motivo, n.nombre AS negocio FROM prospeccion.turnos t JOIN prospeccion.negocios n ON n.id=t.negocio_id WHERE t.modo='real' AND t.cerrado_en >= $1 AND t.cerrado_en < $2 AND t.estado IN ('tomado','paso') ORDER BY t.cerrado_en, t.id`, [desde, hasta]);
-  if (!l.length) return null;
-  const tomaron = l.filter((x) => x.estado === 'tomado'), pasaron = l.filter((x) => x.estado === 'paso' && x.motivo !== 'no_llego'), no = l.filter((x) => x.motivo === 'no_llego');
-  const espera = await filas(`SELECT n.nombre FROM prospeccion.rondas r JOIN prospeccion.negocios n ON n.id=r.negocio_id WHERE r.modo='real' AND r.estado='decide' ORDER BY r.desde`);
-  return [`La ronda de hoy: ${plural(tomaron.length, 'negocio tomado', 'negocios tomados')} y ${plural(pasaron.length, 'turno que se dejó pasar', 'turnos que se dejaron pasar')}.`, tomaron.length && `Tomaron:\n${contar(tomaron)}`, pasaron.length && `Dejaron pasar:\n${contar(pasaron)}`,
-    no.length && `No les llegó:\n${contar(no)}`, espera.length && `Esperan que decidas: ${espera.map((x) => x.nombre).join(', ')}.`].filter(Boolean).join('\n\n').slice(0, 3900);
+  const l = await filas(`SELECT r.persona, r.cuenta, n.nombre FROM prospeccion.libres r JOIN prospeccion.negocios n ON n.id=r.negocio_id WHERE r.modo='real' AND r.estado='tomado' AND r.cerrado_en >= $1 AND r.cerrado_en < $2 ORDER BY r.cerrado_en, n.id`, [desde, hasta]);
+  const libres = await filas(`SELECT n.nombre FROM prospeccion.libres r JOIN prospeccion.negocios n ON n.id=r.negocio_id WHERE r.modo='real' AND r.estado='libre' ORDER BY r.desde, n.id`);
+  if (!l.length && !libres.length) return null;
+  const nombres = new Map((await personas(await guardados())).map((p) => [p.clave, p.nombre])), quien = new Map();
+  for (const x of l) { const k = nombres.get(x.persona) || x.persona || `${x.cuenta} (desde Negocios)`; quien.set(k, [...(quien.get(k) || []), x.nombre]); }
+  return ['Negocios de hoy', l.length ? `Los tomaron:\n${[...quien].map(([k, v]) => `- ${k[0].toUpperCase()}${k.slice(1)}: ${v.join(', ')}`).join('\n')}` : 'Nadie tomó ninguno.',
+    libres.length ? `Siguen libres (${libres.length}): ${libres.map((x) => x.nombre).join(', ')}.` : 'No queda ninguno libre.'].join('\n\n').slice(0, 3900);
 }
-/** Al cerrar el horario, a Sebastián. Una vez por día y solo si hubo movimiento. */
+/** Al cerrar el horario, a Sebastián. Una vez por día hábil. */
 async function resumenDelDia(ahora, a) {
   if (!habil(ahora, a) || local(ahora).getUTCHours() < a.hasta) return;
   const dia = local(ahora).toISOString().slice(0, 10), inicio = new Date(Date.parse(`${dia}T00:00:00Z`) + MERIDA_MS), chat = await chatSebastian();
@@ -439,9 +317,9 @@ async function resumenDelDia(ahora, a) {
 /** Cómo va, en el registro. Solo lee. */
 export async function bitacoraTurnos(decirlo = console.log) {
   await migrarTurnos();
-  const j = await guardados(), a = ajustesDe(j), q = await quienes(j), l = await filas(`SELECT r.*, n.folio, n.nombre, (SELECT t.nombre FROM prospeccion.turnos t WHERE t.negocio_id=r.negocio_id AND t.estado='abierto') AS de FROM prospeccion.rondas r JOIN prospeccion.negocios n ON n.id=r.negocio_id ORDER BY r.desde`);
-  decirlo(`[turnos] en la ronda: ${q.listas.map((p) => p.nombre).join(', ') || 'nadie'}; faltan: ${q.faltan.map((x) => `${x.nombre} (${x.falta})`).join(', ') || 'ninguno'}; ${a.plazo} min de plazo, de ${a.desde} a ${a.hasta} h de Mérida, días ${a.dias.join(',')}`);
-  decirlo(`[turnos] entrarían ahora: ${(await negocios()).filter((f) => !f.asignado_a).map((f) => f.folio).join(', ') || 'ninguno'}; ${l.map((r) => `${r.modo === 'prueba' ? 'prueba ' : ''}${r.folio} ${r.estado}${r.de ? ` (${r.de})` : r.tomado_por ? ` (${r.tomado_por})` : ''}`).join(', ') || 'sin rondas'}`);
+  const j = await guardados(), a = ajustesDe(j), q = await quienes(j), l = await filas(`SELECT r.*, n.folio FROM prospeccion.libres r JOIN prospeccion.negocios n ON n.id=r.negocio_id ORDER BY r.desde`);
+  decirlo(`[turnos] les llega a: ${q.listas.map((p) => p.nombre).join(', ') || 'nadie'}; faltan: ${q.faltan.map((x) => `${x.nombre} (${x.falta})`).join(', ') || 'ninguno'}; de ${a.desde} a ${a.hasta} h de Mérida, días ${a.dias.join(',')}`);
+  decirlo(`[turnos] sin nadie ahora: ${(await negocios()).filter((f) => !f.asignado_a).map((f) => f.folio).join(', ') || 'ninguno'}; ${l.map((r) => `${r.modo === 'prueba' ? 'prueba ' : ''}${r.folio} ${r.estado}${r.persona || r.cuenta ? ` (${r.persona || r.cuenta})` : ''}`).join(', ') || 'ninguno repartido'}`);
 }
 export function iniciarTurnos() {
   if (!pdb.activo()) return;

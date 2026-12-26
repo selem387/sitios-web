@@ -34,7 +34,7 @@ async function tg(metodo, cuerpo) {
   if (!j.ok) throw Object.assign(new Error(`${metodo}: ${r.status} ${j.description || ''}`.trim()), { codigo: j.error_code || r.status, respondio: j.ok === false });
   return j.result;
 }
-export const tgRevision = tg; // lo usa la ronda por turnos (turnos.js)
+export const tgRevision = tg; // lo usan los negocios libres (turnos.js)
 
 /** Texto suelto a un chat (lo usa el reporte diario). */
 export const enviarTexto = (chat_id, text) => tg('sendMessage', { chat_id, text: String(text).slice(0, 4000), disable_web_page_preview: true });
@@ -314,7 +314,7 @@ async function atenderBoton(cq, { turno }) {
   const chat = cq.message?.chat?.id;
   await tg('answerCallbackQuery', { callback_query_id: cq.id }).catch(() => {});
   const dato = String(cq.data || '');
-  if (/^tur:/.test(dato)) return (await import('./turnos.js')).atenderBotonTurno(cq); // la ronda de negocios
+  if (/^tur:/.test(dato)) return (await import('./turnos.js')).atenderBotonTurno(cq); // los negocios libres
   const x = dato.match(/^rx:(\d+):(ig|ms)$/);
   if (x && chat) return botonRed(cq, Number(x[1]), x[2] === 'ig' ? 'instagram' : 'messenger');
   const m = dato.match(/^rt:(\d+):(.+)$/s);
