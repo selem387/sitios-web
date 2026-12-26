@@ -1,6 +1,7 @@
 // Un negocio, un operador (22-dic-2026, Sebastián: "una vez que una operadora le da a editar propuestas de un negocio ese negocio
 // queda asignado a esa operadora y los otros operadores no pueden verlo más en sus listados").
 // - Se asigna al abrir su editor, venga de la lista o de una liga. El primero que llega se lo queda, aunque entren al mismo tiempo.
+// - También al escribirle desde Negocios, si nadie lo tenía (26-dic-2026): lo que conteste le llega a quien le escribió (avisos_quien.js).
 // - La cuenta general ve todo ("ve todo"), nunca se topa con el cartel y no se queda con ninguno.
 // - Solo la cuenta general lo libera (23-dic-2026, por si alguien lo tocó por error): vuelve al listado de todas las operadoras.
 // - `operadora` es otra cosa: a quién se le mandó la revisión y desde qué número sale el WhatsApp. Aquí no se toca.
