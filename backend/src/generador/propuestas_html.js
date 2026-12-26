@@ -364,6 +364,9 @@ Responde SOLO JSON: {${sinDescripcion.length ? '"descripciones":{"nombre exacto 
   d.variantes = (d.variantes || []).map((v) => ({ titular: sinProm(v.titular, 'frase'), subtitulo: sinProm(v.subtitulo), cta: sinProm(v.cta, 'frase'), foto_url: urlDe(v.foto) })).filter((v, i, a) => v.titular || a.every((x) => !x.titular));
   d.diapositivas = (Array.isArray(d.diapositivas) ? d.diapositivas : []).map((x) => ({ tipo: limpio(x?.tipo), titular: sinProm(x?.titular, 'frase'), apoyo: sinProm(x?.apoyo), cta: sinProm(x?.cta, 'frase'), foto_url: urlDe(x?.foto) })).filter((x) => x.titular && x.titular.length <= 60).slice(0, 4);
   if (d.sobre) d.sobre = sinProm(d.sobre);
+  // Marca de las propuestas nuevas: cada foto va al lugar de lo que muestra (kit/acomodo_fotos.js). Se guarda con los
+  // textos, así el sitio que salga de esta propuesta se vuelve a armar igual; los ya hechos no la traen y no cambian.
+  d.acomodo = 1;
   // Títulos de sección cortos (23-dic-2026, Osteria Piccoli, Cantina: "Pasta hecha a mano" salía como título de la
   // sección de destacados): pasan por el mismo filtro; si quedan vacíos, cada plantilla pone su título de siempre.
   for (const k of ['destacados', 'categorias', 'visita']) if (typeof d[k] === 'string') { const t = sinProm(d[k], 'frase'); if (t) d[k] = t; else delete d[k]; }

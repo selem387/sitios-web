@@ -23,6 +23,7 @@
 //
 // Técnica: CSS nativo (position: sticky, bordes de pincel en SVG, contornos punteados con border dashed). Un script
 // corto cambia las reseñas; con "reducir movimiento" no cambian solas.
+import { sinPlatillos, repartidor } from '../../kit/acomodo_fotos.js';
 import { esc } from '../../kit/utiles.js';
 import { lineasHorario } from '../../kit/horas.js';
 import { enlacesRedes } from '../../iconos_redes.js';
@@ -70,7 +71,7 @@ export function datosAntojo(d) {
   }
   const prods = (d.menu?.productos || []).filter((x) => x.img);
   if (!grupos.length && prods.length) grupos = [{ nombre: 'Lo más pedido', items: prods.slice(0, MAX_ITEMS).map((p) => ({ nombre: p.nombre, precio: p.precio, descripcion: p.descripcion })) }];
-  const reales = (d.fotosSl?.length ? d.fotosSl : [mat.hero, ...(mat.local || []), ...(mat.trabajos || []), ...(mat.fotos || []).filter((x) => !x.sin_fondo && x.tipo !== 'foto_producto')])
+  const reales = sinPlatillos(d, d.fotosSl?.length ? d.fotosSl : [mat.hero, ...(mat.local || []), ...(mat.trabajos || []), ...(mat.fotos || []).filter((x) => !x.sin_fondo && x.tipo !== 'foto_producto')].filter(Boolean))
     .filter((x, i, a) => x?.url && a.findIndex((y) => y?.url === x.url) === i);
   const k0 = (s) => String(s || '').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/\s+/g, ' ').trim();
   let productosF = (prods.length || d.menu?.administrado ? prods.map((p) => ({ url: p.img, alt: p.nombre, nombre: p.nombre, recortado: p.recortado, precio: p.precio, descripcion: p.descripcion }))
@@ -96,7 +97,7 @@ export function datosAntojo(d) {
     titular: t.titular || '', subtitulo: t.subtitulo || '', cta: t.cta || 'Pide por WhatsApp', visita: t.visita || 'Visítanos',
     destacados: t.destacados || 'Lo más pedido', categorias: t.categorias || 'Nuestra carta', info: (t.info || d.info || []).filter(Boolean).slice(0, 3),
     historia: String(t.sobre || brief.confianza?.historia_corta || '').trim(), promo: d.promo || brief.oferta?.promocion_actual || '',
-    grupos, productosF, reales, docs: [...(d.menuDocs || d.menu?.docs || []), ...(d.menus || [])], testimonios: d.testimonios || [],
+    grupos, productosF, reales, acomodo: !!d.acomodo, portada: d.acomodo ? d.portada || null : null, docs: [...(d.menuDocs || d.menu?.docs || []), ...(d.menus || [])], testimonios: d.testimonios || [],
     horario: d.horarios || (typeof c.horarios === 'string' ? c.horarios : ''), direccion: dir, ciudad: c.direccion?.ciudad || brief.negocio?.ciudad || '',
     tel: d.tel || '', email: d.email || c.email || '', redes: d.redes || [],
   };
@@ -129,24 +130,32 @@ export function paginaAntojo(d) {
   const p = d.pal || {};
   const wa = d.wa ? ` href="${esc(d.wa)}" target="_blank" rel="noopener"` : ' href="#contacto"';
   // Reparto: cada foto sale una sola vez.
-  const reales = [...D.reales], prods = [...D.productosF];
-  const fondo = reales.shift() || prods.shift();
+  const R = D.acomodo ? repartidor({ reales: D.reales, platillos: D.productosF, portada: D.portada }) : null;
+  const reales = R ? [] : [...D.reales], prods = R ? R.plats : [...D.productosF];
+  const parrafos = D.historia.split(/\n\s*\n|\n/).map((x) => x.trim()).filter(Boolean);
+  // Con acomodo: primero los lugares que hablan del negocio (Visítanos, Nosotros, Historia, Reseñas) y luego los de comida.
+  const visitaR = R?.local() || null;
+  const conIntro = parrafos.length || D.info.length >= 2 || D.subtitulo;
+  const introR = R && conIntro ? R.local() : null, resenaR = R && D.testimonios.length ? R.gente() : null, causaR = R && parrafos.length > 1 ? R.local() : null;
+  const fondo = R ? D.portada || R.local() : reales.shift() || prods.shift();
   const conPrecio = prods.filter((x) => precioGrande(x.precio));
   const estrellas = conPrecio.slice(0, 2);
   const solo = conPrecio[2] || null;
   const usados = new Set([...estrellas, solo].filter(Boolean).map((x) => x.url));
   let resto = prods.filter((x) => !usados.has(x.url));
-  const fotoIntro = resto.shift() || reales.shift();
-  const fotoCausa = reales.shift() || resto.shift();
-  const fotoCarta = resto.shift() || reales.shift();
+  if (R) R.plats.splice(0, R.plats.length, ...resto);
+  const cartaR = R?.comida() || null;
+  if (R) resto = R.plats;
+  const fotoIntro = R ? introR : resto.shift() || reales.shift();
+  const fotoCausa = R ? causaR : reales.shift() || resto.shift();
+  const fotoCarta = R ? cartaR : resto.shift() || reales.shift();
   // Tarjetas: 6 (3 columnas en computadora), 4 o 2 (2 columnas): filas siempre llenas, también en celular.
   const tarjetas = resto.splice(0, resto.length >= 6 ? 6 : resto.length >= 4 ? 4 : resto.length >= 2 ? 2 : resto.length);
-  const fotoResena = D.testimonios.length ? (reales.shift() || resto.shift()) : null;
-  const fotoVisita = reales.shift() || resto.shift();
+  const fotoResena = R ? resenaR : D.testimonios.length ? (reales.shift() || resto.shift()) : null;
+  const fotoVisita = R ? visitaR : reales.shift() || resto.shift();
   // Galería: solo fotos completas y en un número que llena las filas (sin huecos ni recortes sin fondo).
-  const galeria = fotosParejas([...reales, ...resto]);
+  const galeria = fotosParejas(R ? R.sobran() : [...reales, ...resto]);
   const T = titularAntojo(D.titular);
-  const parrafos = D.historia.split(/\n\s*\n|\n/).map((x) => x.trim()).filter(Boolean);
   const frases = (D.info.length >= 2 ? D.info : D.subtitulo.split(/(?<=[.!?])\s+/)).map((x) => x.trim()).filter(Boolean).slice(0, 3);
   const horas = D.horario ? lineasHorario(D.horario) : [];
   const marca = D.logoOscuro ? `<span class="an-logo">${D.logoOscuro}</span>` : sello(D.nombre);

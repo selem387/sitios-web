@@ -14,6 +14,7 @@
 //    (contacto, síguenos, horario).
 // Color: pizarrón (#1F211F), estraza (#D3B58A), negro y el color de la marca en los botones (el modelo usa naranja rojizo).
 // Letra: Roboto Slab (títulos y marco del nombre), Source Sans 3 (texto) y Caveat (firma y frases a mano).
+import { repartidor } from '../../kit/acomodo_fotos.js';
 import { esc } from '../../kit/utiles.js';
 import { enlacesRedes } from '../../iconos_redes.js';
 import { li as liMenu } from '../../kit/menu_foto.js';
@@ -34,13 +35,15 @@ export function paginaPizarra(d) {
   const p = d.pal || {};
   const wa = ligaWa(D.wa);
   // Reparto: cada foto sale una sola vez.
-  const reales = [...D.reales], plats = [...D.platillos];
-  const fotoBanda = reales.shift() || plats.shift();
+  const R = D.acomodo ? repartidor({ reales: D.reales, platillos: D.platillos, portada: null }) : null;
+  const reales = R ? [] : [...D.reales], plats = R ? R.plats : [...D.platillos];
+  const visitaR = R?.local() || null;
+  const fotoBanda = R ? R.gente() : reales.shift() || plats.shift();
   const flotan = plats.splice(0, 2);
   const nDest = plats.length >= 6 ? 6 : plats.length >= 4 ? 4 : plats.length >= 2 ? 2 : plats.length;
   const destacados = plats.splice(0, nDest);
-  const fotoVisita = reales.shift() || plats.shift();
-  const galeria = fotosParejas([...reales, ...plats]);
+  const fotoVisita = R ? visitaR : reales.shift() || plats.shift();
+  const galeria = fotosParejas(R ? R.sobran() : [...reales, ...plats]);
   const horas = horasR(D.horario);
   const mapa = mapaLiga(D);
   const marca = D.logoOscuro ? `<span class="pz-logo">${D.logoOscuro}</span>` : `<span class="pz-nombre">${esc(D.nombre)}</span>`;
