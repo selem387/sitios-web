@@ -1,6 +1,6 @@
 // 26-dic-2026 (Sebastián: que las fotos se usen "coherentemente en la sección correspondiente y la ubicación acorde a la
-// descripción de la imagen"). Tres negocios con descripciones tomadas de sus propuestas (La Barrita, Café & Canela) o parecidas
-// (Coyote Maya). La primera columna está puesta a mano, no por el programa: C comida o bebida, L el lugar, G gente, T adorno
+// descripción de la imagen"). Descripciones tomadas de las propuestas de La Barrita, Café & Canela y Coyote Maya, y un caso
+// inventado con gente. La primera columna está puesta a mano, no por el programa: C comida o bebida, L el lugar, G gente, T adorno
 // de temporada.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
@@ -29,20 +29,37 @@ const CASOS = {
     ['L', 'foto_local', 'Vista exterior de la fachada de la cafetería Café & Canela con señalización clara y entrada de cristal.', 'Fachada'],
   ],
   coyote: [
-    ['L', 'foto_local', 'Interior del restaurante con letrero de neón y mesas de madera.', 'Interior con neón'],
+    ['L', 'foto_local', "Patio interior del restaurante Coyote Maya con mesas negras, césped artificial verde, paredes de piedra, murales mayas y decoración colgante artesanal bajo techo translúcido.", 'Patio interior'],
+    ['L', 'foto_local', 'Interior acogedor del restaurante Coyote Maya con paredes verdes, techo decorado con plantas y luces, mesas redondas de madera y sillas rojas.', 'Interior con plantas'],
+    ['L', 'foto_local', 'Vista nocturna del exterior del restaurante Coyote Maya con iluminación cálida y menús laterales visibles.', 'Exterior de noche'],
+    ['L', 'foto_local', 'Interior acogedor del restaurante Coyote Maya con pared decorada con botellas de vidrio, sillas tradicionales y cuadros artísticos.', 'Pared de botellas'],
+    ['T', 'foto_local', 'Altar decorado con calavera artesanal y flores, en interior con pared de piedra y objetos tradicionales.', 'Altar con calavera'],
+    ['L', 'foto_local', "Escena nocturna del restaurante 'Coyote Maya' en una plaza con iglesia colonial, mostrando mesas al aire libre y clientes disfrutando.", 'Plaza de noche'],
+    ['L', 'foto_local', "Espacio interior del restaurante 'Coyote Maya' con pared de piedra, iluminación multicolor neon y vegetación, mostrando la atmósfera del local.", 'Interior con neón'],
+    ['C', 'foto_producto', "Cocktail servido en vaso dorado con borde de sal y chile, frente al patio iluminado del restaurante 'Patio' con músico en vivo y comensales.", 'Cocktail con sal y chile'],
+    ['T', 'foto_local', 'Árbol navideño ricamente adornado con cintas rojas y doradas, guirnaldas moradas brillantes, bolas coloridas y regalos envueltos bajo la base, en el interior del local Coyote Maya.', 'Árbol navideño'],
+    ['L', 'foto_local', "Vista exterior del restaurante 'Coyote Maya' por la noche, con comensales en mesas al aire libre frente a fachadas coloniales iluminadas.", 'Exterior con mesas'],
+    ['L', 'foto_local', 'Espacio interior con mesas cubiertas de mantel a cuadros, sillas grises, decoración de estrellas negras y una réplica blanca de pirámide maya sobre césped artificial, en paredes de piedra.', 'Interior con pirámide'],
+    ['L', 'foto_local', 'Mesas con comida típica mexicana (enchiladas, frutas) en un patio con decoración maya, incluyendo una pirámide de escaleras y elementos artesanales colgantes bajo techo transparente.', 'Mesas en el patio'],
+    ['C', 'foto_producto', 'Platillos servidos en mesa con mantel a cuadros, incluyendo carne asada con arroz, ensalada y salsa, junto con fajitas y bebidas; persona parcialmente visible al fondo.', 'Carne asada con arroz'],
+    ['C', 'foto_producto', 'Platillo servido: tostadas y sopaipilla con pollo deshebrado, repollo, cebolla morada encurtida, aguacate y salsa roja.', 'Tostadas y sopaipilla con pollo'],
+    ['C', 'foto_producto', 'Platillo servido: cuatro tacos de maíz con carne, cebolla y queso, acompañados de salsa amarilla y pico de gallo en recipientes negros sobre plato blanco.', 'Tacos de maíz con carne y salsa amarilla'],
+    ['C', 'foto_producto', 'Platillo de chilaquiles verdes con carne deshebrada, crema, queso y salsa roja en molcajete, servido en mesa al aire libre.', 'Chilaquiles verdes con carne en molcajete'],
+    ['C', 'foto_producto', 'Platillo tradicional mexicano servido en plato blanco con huevo frito, plátano maduro asado, chícharos, tomate y crema, acompañado de cerveza y bebida refrescante en un ambiente de restaurante con paredes de piedra y arte mural.', 'Huevo frito con plátano'],
+    ['C', 'foto_producto', 'Mesa con platillos típicos mexicanos como pollo frito, carne asada, tortillas y salsas, acompañados de bebidas refrescantes en ambiente nocturno.', 'Pollo frito y carne asada'],
+    ['C', 'foto_producto', 'Platillo tradicional mexicano servido en plato blanco con salsa verde, queso fresco, cebolla morada y cilantro, acompañado de jugo de naranja y salsa en molcajete, frente a mural de jaguar y selva.', 'Comida yucateca con salsa verde'],
+  ],
+  gente: [
     ['L', 'foto_local', 'Vista exterior del restaurante con mesas al aire libre.', 'Exterior con mesas'],
-    ['L', 'foto_local', 'Plaza nocturna iluminada con mesas de comensales.', 'Plaza de noche'],
-    ['T', 'foto_local', 'Árbol de Navidad decorado con esferas dentro del local.', 'Árbol navideño'],
-    ['T', 'foto_trabajo', 'Altar de Día de Muertos con flores de cempasúchil y velas.', 'Altar de muertos'],
+    ['L', 'foto_local', 'Interior del restaurante con mesas de madera.', 'Interior'],
     ['G', 'foto_equipo', 'Meseros sonriendo junto a la barra.', 'Equipo del restaurante'],
     ['G', 'foto_trabajo', 'Tres amigas sonríen en su mesa con hamburguesas al frente.', 'Amigas en la mesa'],
-    ['C', 'foto_producto', 'Coctel rosado con sal en el borde y limón.', 'Coctel rosado'],
-    ['C', 'foto_producto', 'Chilaquiles rojos con crema, queso y frijoles.', 'Chilaquiles rojos'],
+    ['G', 'foto_trabajo', 'Una familia posa con sus platos de tacos.', 'Familia en la mesa'],
     ['C', 'foto_producto', 'Tacos de cochinita con cebolla morada en plato de barro.', 'Tacos de cochinita'],
-    ['C', 'foto_producto', 'Tostadas con pollo, lechuga y aguacate.', 'Tostadas con pollo'],
-    ['C', 'foto_producto', 'Huevos con salsa de tomate, chícharos y plátano frito.', 'Huevos con salsa'],
     ['C', 'foto_producto', 'Sopa de lima servida en tazón con tiras de tortilla.', 'Sopa de lima'],
     ['C', 'foto_producto', 'Enchiladas de mole con ajonjolí.', 'Enchiladas de mole'],
+    ['C', 'foto_producto', 'Hamburguesa doble con queso y papas.', 'Hamburguesa doble'],
+    ['C', 'foto_trabajo', 'Hot dog con tocino y papas a la francesa.', 'Hot dog con tocino'],
   ],
 };
 const material = (caso) => {
@@ -105,9 +122,9 @@ test('cada foto queda en la sección de lo que muestra, sin repetir ni perder ni
 test('la portada habla de lo que dice su titular, no es de temporada y no se repite entre propuestas', () => {
   const m = material('coyote');
   const reales = [...m.local, ...m.trabajos];
-  const v = [{ titular: 'En pleno Leandro Valle', foto_url: m.fotos[9].url }, { titular: 'Tacos de cochinita como en casa' }, { titular: 'Pide hoy', foto_url: m.fotos[8].url }];
+  const v = [{ titular: 'En pleno Leandro Valle', foto_url: m.fotos[14].url }, { titular: 'Chilaquiles como en casa' }, { titular: 'Pide hoy', foto_url: m.fotos[2].url }];
   const p = portadasPorTitular({ reales, variantes: v, n: 6, colonia: 'Leandro Valle' });
-  assert.equal(p[0].que, 'L'); assert.equal(p[1].que, 'C'); assert.equal(p[2].url, m.fotos[8].url);
+  assert.equal(p[0].que, 'L'); assert.equal(p[1].que, 'C'); assert.equal(p[2].url, m.fotos[2].url);
   assert.equal(new Set(p.map((x) => x.url)).size, 6); assert.ok(p.every((x) => x.que !== 'T'));
 });
 
@@ -126,4 +143,11 @@ test('el sitio que sale de una propuesta nueva lleva las mismas fotos en el mism
     const sitio = (await renderPropuestas(brief, material('coyote'), t, { fijo: { letra: p.letra, paleta: p.paleta, fuentes: p.fuentes, ronda: 0 } })).paginas[0];
     assert.deepEqual(orden(sitio.html), orden(p.html), p.letra);
   }
+});
+
+test('Estrellas con muchos platillos: "Mira lo que preparamos" lleva al menos 3, todos de comida', async () => {
+  const m = material('coyote'), t = textos(true);
+  const h = (await renderPropuestas(brief, m, t, { mapa: 'nuevo', solo: 'AG' })).paginas[0].html;
+  const f = fotosDe(h.match(/class="eg-gal-fila[\s\S]*?<\/section>/)?.[0] || '', m);
+  assert.ok(f.length >= 3, `${f.length}`); assert.ok(f.every((x) => x.que === 'C'));
 });

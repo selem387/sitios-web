@@ -14,7 +14,7 @@ const COMIDA = new RegExp(`\\b(${[
   'hamburguesas?', 'burgers?', 'hot ?dogs?', 'papas', 'alitas', 'costillas?', 'pollo', 'carnes?', 'cortes?', 'filetes?', 'arrachera', 'bistec', 'chorizo', 'sandwich(es)?', 'paninis?', 'baguettes?', 'bagels?', 'croissants?', 'wraps?',
   'pizzas?', 'pastas?', 'espagueti', 'spaghetti', 'penne', 'fettuccine', 'lasagna', 'lasana', 'ravioles', 'gnocchi', 'risotto', 'berenjenas?', 'bruschettas?', 'carpaccio', 'ensaladas?', 'sopas?', 'cremas? de', 'caldos?', 'arroz', 'huevos?', 'omelettes?',
   'sushi', 'rollos?', 'ramen', 'mariscos', 'camarones?', 'camaron', 'pescados?', 'ceviches?', 'aguachiles?', 'pulpo', 'ostiones', 'salmon', 'atun', 'tiradito', 'salchichas?', 'quesos?', 'botanas?', 'bowls?', 'tapas', 'croquetas',
-  'cafes?', 'lattes?', 'capuchinos?', 'cappuccinos?', 'espressos?', 'frappes?', 'matcha', 'smoothies?', 'malteadas?', 'milkshakes?', 'batidos?', 'licuados?', 'jugos?', 'limonadas?', 'refrescos?', 'cervezas?', 'micheladas?', 'margaritas?', 'mojitos?', 'cocteles?', 'coctel', 'vinos?', 'bebidas?', 'tragos?', 'mezcal', 'tequila',
+  'cafes?', 'lattes?', 'capuchinos?', 'cappuccinos?', 'espressos?', 'frappes?', 'matcha', 'smoothies?', 'malteadas?', 'milkshakes?', 'batidos?', 'licuados?', 'jugos?', 'limonadas?', 'refrescos?', 'cervezas?', 'micheladas?', 'margaritas?', 'mojitos?', 'cocteles?', 'coctel', 'cocktails?', 'vinos?', 'bebidas?', 'tragos?', 'mezcal', 'tequila',
 ].join('|')})\\b`);
 const TEMPORADA = /\b(navid(ad|en[oa]s?)|arbol de navidad|santa claus|nochebuena|nacimiento navideno|halloween|telaranas?|dia de (los )?muertos|ofrenda|altar|cempasuchil|san valentin|fiestas patrias|reyes magos|rosca de reyes|posadas?)\b/;
 const lugar = (re, t) => { const m = re.exec(t); return m ? m.index : Infinity; };
@@ -49,6 +49,13 @@ export function sinPlatillos(d, reales) {
 }
 
 const DE_LUGAR = /\b(calle|avenida|colonia|centro|esquina|local|lugar|ambiente|terraza|patio|rincon|ubicad[oa]s?|visitanos|ven a|te esperamos|corazon de|en pleno|aqui)\b/;
+const BEBIDA = /\b(cocktails?|cocteles?|coctel|bebidas?|cervezas?|vinos?|cafes?|lattes?|batidos?|jugos?|frappes?|malteadas?|milkshakes?|limonadas?|margaritas?|tragos?)\b/;
+/** De varias fotos del mismo tema, la que comparte más palabras con el titular; una bebida, solo si el titular habla de eso. */
+const parecida = (t, fotos) => {
+  const w = t.split(/[^a-z0-9]+/).filter((x) => x.length >= 5).map((x) => x.replace(/(es|s)$/, ''));
+  const puntos = (x) => { const d = k0(`${x.nombre || ''} ${x.alt || ''}`); return w.filter((y) => d.includes(y)).length * 2 - (BEBIDA.test(k0(x.nombre || x.alt)) && !BEBIDA.test(t) ? 1 : 0); };
+  return [...fotos].sort((p, q) => puntos(q) - puntos(p))[0] || null;
+};
 /** Foto de portada de cada propuesta: la que eligió la IA para ese titular; si no, una del tema del titular; y ninguna se
  *  repite entre propuestas mientras alcancen. n: cuántas propuestas hay en la lista. */
 export function portadasPorTitular({ reales = [], variantes = [], n = 0, colonia = '' }) {
@@ -64,7 +71,7 @@ export function portadasPorTitular({ reales = [], variantes = [], n = 0, colonia
     const tema = DE_LUGAR.test(t) || (k0(colonia).length > 3 && t.includes(k0(colonia))) ? 'local' : COMIDA.test(t) ? 'comida' : null;
     const elegida = libres.find((x) => x.url === v.foto_url);
     const f = (elegida && (tema !== 'local' || temaFoto(elegida) !== 'comida') ? elegida : null)
-      || (tema && libres.find((x) => temaFoto(x) === tema)) || elegida || libres.find((x) => temaFoto(x) === 'local') || libres[0];
+      || (tema && parecida(t, libres.filter((x) => temaFoto(x) === tema))) || elegida || libres.find((x) => temaFoto(x) === 'local') || libres[0];
     usadas.add(f.url); out.push(f);
   }
   return out;

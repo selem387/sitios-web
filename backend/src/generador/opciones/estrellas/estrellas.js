@@ -83,7 +83,7 @@ export function datosEstrellas(d) {
     titular: t.titular || '', subtitulo: t.subtitulo || '', cta: t.cta || 'Pide por WhatsApp', visita: t.visita || 'Visítanos',
     historia: String(t.sobre || brief.confianza?.historia_corta || '').trim(),
     promo: d.promo || brief.oferta?.promocion_actual || '',
-    grupos: conFoto, sueltos: prods.filter((p) => !usadas.has(p.img)).slice(0, 6), docs: d.menuDocs || d.menu?.docs || [], menus: d.menus || [],
+    grupos: conFoto, sueltos: prods.filter((p) => !usadas.has(p.img)).slice(0, d.acomodo ? 13 : 6), docs: d.menuDocs || d.menu?.docs || [], menus: d.menus || [],
     reales, acomodo: !!d.acomodo, portada: d.acomodo ? d.portada || null : null, testimonios: d.testimonios || [], horario: d.horarios || (typeof c.horarios === 'string' ? c.horarios : ''), direccion: dir,
     tel: d.tel || '', email: d.email || c.email || '', redes: d.redes || [], instagram: String(c.instagram || '').replace(/^@/, ''),
   };
@@ -116,8 +116,12 @@ export function paginaEstrellas(d) {
   let resto = resto0.filter((x) => !mazo.includes(x) && !vistas.has(clave(x.url)));
   if (R) {
     resto = resto.filter((x) => temaFoto(x) === 'comida');
-    // Faltan para la banda y la galería: se toman de los platillos sueltos (sin renglón en la carta), los últimos.
-    while (resto.length < 4 && D.sueltos.length > (resto.length ? 3 : 0)) { const p = D.sueltos.pop(); resto.push({ url: p.img, alt: p.nombre, nombre: p.nombre, ancho: p.ancho, alto: p.alto }); vistas.delete(clave(p.img)); }
+    // Los platillos sin renglón en la carta (sueltos) se reparten: uno a la banda; con 4 o más, parte a "Mira lo que
+    // preparamos", y hasta 6 se quedan junto a la carta con su nombre.
+    const m = resto.length + D.sueltos.length - 1;
+    const enGaleria = m < 4 ? 0 : m === 4 ? 2 : Math.min(6, Math.max(3, m - 6));
+    while (resto.length < 1 + enGaleria && D.sueltos.length) { const p = D.sueltos.pop(); resto.push({ url: p.img, alt: p.nombre, nombre: p.nombre, ancho: p.ancho, alto: p.alto }); vistas.delete(clave(p.img)); }
+    D.sueltos = D.sueltos.slice(0, 6);
   }
   const banda = resto[0] || null; if (banda) tomar(banda.url);
   const galeria = resto.slice(banda ? 1 : 0).filter((x) => tomar(x.url)).slice(0, 6);
