@@ -1,8 +1,9 @@
 // El guion de quien llama, con las promociones de ese negocio, y de cuándo es cada una. Los anuncios son reales.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { candidatas } from '../src/mes/ofertas.js';
-import { conFecha, cuando, dicha, guion, haceCuanto, pregunta, vieja, VISTAS } from '../src/mes/guion_llamada.js';
+import { anunciosDe, candidatas, revisarTexto } from '../src/mes/ofertas.js';
+import { conFecha, cuando, dicha, guion, haceCuanto, LEIDAS, pregunta, vieja, VISTAS } from '../src/mes/guion_llamada.js';
+import { cuerpo } from '../src/mes/ofertas_confirmar.js';
 import { publicacionesDe } from '../src/mes/material.js';
 import { entradasDeRedes } from '../src/prospectos/redes_enriquecer.js';
 
@@ -49,6 +50,28 @@ test('sin promociones, o con unas de hace años, abre como cualquier cliente', (
 test('de otro negocio, sin nada escrito a mano, se dice su propio texto con el precio', () => {
   assert.deepEqual(guion({ faltan: de('zzzzzz', CROI), hola: true, hoy: HOY }).pasos[0].dice[0], 'Hola, ¿qué tal? Una consulta: ¿todavía tienen esto?: Croissandwich + Americano o Latte Frío De lunes a viernes. 12 PM – 5 PM. Todo por solo $115.');
   assert.match(pregunta(de('43khae', CAFE)[0]), /^¿Todavía tienen el café con pan por \$80, los martes, miércoles y jueves\? ¿Qué días/);
+});
+// Lo que se guardó de esas imágenes, tal cual se vio en el sitio el 25-dic: habla de la foto, no de la promoción.
+const FOTOS = { dz35xs: ['Promoción de smoothies con texto grande y diseño gráfico; no sirve para página web', 'Promoción de jueves con oferta de papas gratis; texto grande e informativo, no apto para página web'], qvz8uv: ["Promoción con texto grande: '2×$150', logo y gráficos decorativos; no sirve para página web como foto.", "Flyer promocional con oferta '2x1', horario y dirección; no sirve para página web por texto grande y promocional."] };
+const deImagen = (folio, notas, base = 'https://x.mx/files/') => conFecha(folio, candidatas({ anuncios: anunciosDe(notas.map((t, i) => ({ url: `${base}${LEIDAS[folio]?.[i].imagen || `${i}.jpg`}`, nota: `Promoción en su facebook: ${t}` }))) }));
+const DESCRIBE = /p[aá]gina web|texto grande|diseño|flyer|gráfico/i;
+test('de un anuncio en imagen se pregunta lo que anuncia, nunca cómo se ve la foto', () => {
+  for (const f of Object.keys(FOTOS)) {
+    const l = deImagen(f, FOTOS[f]), g = guion({ faltan: l, hola: true, hoy: HOY }); assert.equal(l.length, 2, f);
+    assert.equal(g.pasos[0].dice.length, 3); assert.doesNotMatch(JSON.stringify(g) + l.map(pregunta).join(), DESCRIBE);
+    for (const x of l) { assert.equal(cuando(x, HOY), 'No tenemos de cuándo es.'); if (!x.descrita) assert.ok(!revisarTexto(x.texto).mal, `${x.texto}: ${revisarTexto(x.texto).mal}`); }
+    assert.doesNotMatch(cuerpo({ nombre: 'N' }, { faltan: l, otraFecha: [], vigentes: [], vencidas: [], no: [] }, { accion: '/x', tel: { llamar: '+5299', numero: '99' }, llamada: g, hoy: HOY }), DESCRIBE);
+  }
+  assert.deepEqual(guion({ faltan: deImagen('dz35xs', FOTOS.dz35xs), hola: true, hoy: HOY }).pasos[0].dice.slice(0, 2), ['Hola, ¿qué tal? Una consulta: ¿todavía tienen los smoothies de mango y de tamarindo?', '¿Y los jueves de papas gratis en la compra de 24 alitas?']);
+});
+test('la de otro negocio que nadie ha leído manda a ver la imagen y deja el texto en blanco', () => {
+  for (const dueno of [false, true]) {
+    const l = deImagen('zzzzzz', FOTOS.qvz8uv), h = cuerpo({ nombre: 'N' }, { faltan: l, otraFecha: [], vigentes: [], vencidas: [], no: [] }, { accion: '/x', dueno, tel: dueno ? null : { llamar: '+5299', numero: '99' }, hoy: HOY });
+    assert.equal(l.length, 2); assert.doesNotMatch(h, DESCRIBE); assert.match(h, /Escribe abajo lo que anuncia la imagen/); assert.match(h, /Ver la imagen/); assert.match(h, /name="texto"[^>]*required><\/textarea>/);
+    if (!dueno) assert.match(h, /Mira la imagen y pregunta si todavía tienen eso/);
+  }
+  assert.deepEqual(guion({ faltan: deImagen('zzzzzz', FOTOS.qvz8uv), hoy: HOY }).pasos[0].dice, ['Hola, ¿qué tal? Una consulta: ¿qué promociones tienen esta semana?']);
+  assert.ok(!deImagen('zzzzzz', ['Martes de 2x1 en alitas'])[0].descrita, 'la que sí dice la promoción se queda como está');
 });
 test('avisa si todavía no se debe llamar', () => {
   assert.match(guion({ hoy: HOY }).alto, /Todavía no llames/); assert.match(guion({ marca: 'TimeWins', hola: true, hoy: HOY }).alto, /solo sale del WhatsApp de Intiviso/); assert.match(guion({ marca: 'TimeWins', hoy: HOY }).pasos[1].dice[0], /de TimeWins\./);
