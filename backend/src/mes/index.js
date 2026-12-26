@@ -146,7 +146,8 @@ export async function iniciar() {
   setTimeout(adelanta, 45000).unref?.();
   const entran = () => Lote.soltarUnaVez({ encargar: encargarPorRevisar, muestra: MUESTRA }).then(() => encargarPorRevisar()).catch((e) => console.error('[mes] por revisar', e.message));
   setTimeout(entran, 30000).unref?.(); setInterval(entran, POR_REVISAR_CADA).unref?.();
-  // El estudio por giro (mes/estudio): cada media hora ve si toca renovar alguno. Apagado con el interruptor 'estudio_giro'.
+  // El estudio por giro (mes/estudio): cada media hora ve si toca renovar alguno. Interruptores 'estudio_giro' y 'estudio_textos'.
+  setTimeout(() => { import('./estudio/index.js').then((x) => x.arrancar()).catch((e) => console.error('[estudio] arrancar:', e.message)); }, 100000).unref?.();
   setInterval(() => { import('./estudio/index.js').then((x) => x.pasada()).catch((e) => console.error('[estudio]', e.message)); }, 30 * 60000).unref?.();
   // El crédito es el mismo que usa el analista: cada media hora se anota si cambió, para saber cuánto gasta al día. Verlo no gasta.
   setTimeout(() => { import('./estudio/index.js').then((x) => x.rehacerFormulas()).catch((e) => console.error('[estudio] rehacer:', e.message)); }, 70000).unref?.();

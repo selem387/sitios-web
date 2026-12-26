@@ -65,6 +65,12 @@ test('Estudio por giro', { skip: !PG && 'sin PRUEBAS_PG_URL' }, async (t) => {
     assert.equal((await E.siguiente({ ahora: new Date('2027-02-03T18:00:00Z'), giros })).tipo, 'mes');
     await q(`DELETE FROM prospeccion.estudios WHERE giro='pizzeria'`);
   });
+  await t.test('uno hecho hace poco no se paga otra vez al cambiar el mes o la semana', async () => {
+    const giros = async () => [{ clave: 'pizzeria', negocios: 1 }], en = (d) => E.siguiente({ ahora: new Date(d), giros }).then((x) => x?.tipo || null);
+    for (const [tipo, periodo] of [['mes', '2026-12'], ['semana', '2026-W52']]) await q(`INSERT INTO prospeccion.estudios (giro, ciudad, tipo, periodo, estado, listo_en) VALUES ('pizzeria','Mérida',$1,$2,'listo','2026-12-26T18:00:00Z')`, [tipo, periodo]);
+    assert.equal(await en('2026-12-29T18:00:00Z'), null, 'el lunes siguiente todavía no'); assert.equal(await en('2027-01-01T18:00:00Z'), 'semana', 'el mes nuevo todavía no'); assert.equal(await en('2027-01-16T18:00:00Z'), 'mes');
+    await q(`DELETE FROM prospeccion.estudios WHERE giro='pizzeria'`);
+  });
   await t.test('dos negocios nunca reciben la misma fórmula en la misma semana, ni pidiéndolas a la vez', async () => {
     const pide = async (id, mes = '2027-01', a = ahora) => E.formulasPara(await n(id), mes, { ahora: a, prendido: async () => true });
     const l = await Promise.all([1, 2, 3, 4, 5].map((id) => pide(id))), ids = l.flat().map((f) => f.id);
@@ -77,6 +83,17 @@ test('Estudio por giro', { skip: !PG && 'sin PRUEBAS_PG_URL' }, async (t) => {
   await t.test('el tope del mes detiene la búsqueda antes de gastar', async () => {
     process.env.ESTUDIO_TOPE_MES = '15'; const antes = pedidas.length;
     await assert.rejects(E.estudiar('pizzeria', 'mes', { ahora, deps, log: () => {} }), S.SinPresupuesto); assert.equal(pedidas.length, antes); delete process.env.ESTUDIO_TOPE_MES;
+  });
+  await t.test('se enciende una sola vez, se pone al día sin pasar del tope y nada más se prende', async () => {
+    const cfg = await A.interruptores({ fresco: true }), antes = pedidas.length, dicho = [], log = (x) => dicho.push(x), giros = async () => ['pizzeria', 'taqueria', 'sushi', 'mariscos'].map((clave) => ({ clave, negocios: 1 }));
+    process.env.ESTUDIO_TOPE_MES = '30';
+    await E.arrancar({ deps: { ...deps, giros }, clave: () => true, ahora, log });
+    const x = await A.interruptores({ fresco: true }); assert.deepEqual(Object.keys(x).filter((k) => x[k] !== cfg[k]).sort(), ['estudio_giro', 'estudio_textos']);
+    const van = Number((await q('SELECT sum(consultas) n FROM prospeccion.estudio_consultas')).rows[0].n); assert.ok(pedidas.length > antes); assert.ok(van <= 30, `van ${van}`);
+    assert.ok(dicho.some((l) => /^encendido: estudio_giro true, estudio_textos true/.test(l))); assert.ok(dicho.some((l) => /EN PAUSA/.test(l)), 'al llegar al tope descansa'); assert.ok(dicho.some((l) => /estudios hechos/.test(l)));
+    await A.cambiar('estudio_giro', false); await A.cambiar('estudio_textos', false); assert.equal(await E.encenderUnaVez(), false); assert.equal((await A.interruptores({ fresco: true })).estudio_giro, false, 'apagado a mano se queda apagado');
+    delete process.env.ESTUDIO_TOPE_MES; assert.equal(E.topeMes(), 434);
+    await q(`DELETE FROM prospeccion.estudios WHERE giro <> 'cafeteria'`); await q('UPDATE prospeccion.estudio_consultas SET consultas = 14');
   });
   await t.test('los guiones del mes reciben las fórmulas, y si el estudio falla se escriben igual', async () => {
     await q('DELETE FROM prospeccion.meses'); let vio = null;
