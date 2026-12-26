@@ -36,8 +36,8 @@ import * as pdb from './db.js';
 // - hola_publicaciones: la operadora saluda al negocio a mano durante la llamada y, cuando contesta, le llega la liga de sus publicaciones
 //   aprobadas (hola.js, 24-dic-2026). El hola no lo manda el sistema.
 // - hola_prueba: lo mismo, solo con el celular de Sebastián y su negocio de prueba (mes/prueba_hola.js).
-// - turnos: los negocios que Sebastián ya aprobó se reparten por turnos en Telegram, uno por persona, con plazo para tomarlo (turnos.js,
-//   25-dic-2026). No le escribe a ningún negocio.
+// - turnos: los negocios que Sebastián ya aprobó y nadie tiene les llegan a todo el equipo por Telegram con el botón "Lo tomo yo"; se lo
+//   queda el primero (turnos.js, 26-dic-2026). No le escribe a ningún negocio.
 // - turnos_prueba: lo mismo, solo con Sebastián y su negocio de prueba.
 export const NOMBRES = ['seguimiento', 'bienvenida', 'revision_telegram', 'carrusel', 'calentamiento', 'entrega', 'mes', 'planes', 'cobro_planes', 'publicar_mes', 'aviso9', 'fila_mes', 'estudio_giro', 'estudio_textos', 'ofertas', 'ofertas_dueno', 'resenas_100', 'tono_propio', 'ideas', 'tendencias_mes', 'resultados', 'resultados_pesan', 'fechas_locales', 'revision_dueno', 'hola_publicaciones', 'hola_prueba', 'turnos', 'turnos_prueba'];
 let cache = { en: 0, v: null };
@@ -129,7 +129,7 @@ export async function encenderDuenoUnaVez({ q = pdb.q } = {}) {
   return puesta.rows.length ? cambiar('revision_dueno', true, { q }) : interruptores({ q, fresco: true });
 }
 
-/** La ronda por turnos, solo la prueba con Sebastián (25-dic-2026, la pidió por voz). Una sola vez, con la marca 'turnos_prueba_inicio'. 'turnos' sigue apagado hasta su sí. */
+/** Los negocios libres (turnos.js), solo la prueba con Sebastián (25-dic-2026, la pidió por voz). Una sola vez, con la marca 'turnos_prueba_inicio'. 'turnos' sigue apagado hasta su sí. */
 export async function encenderTurnosPruebaUnaVez({ q = pdb.q } = {}) {
   if (q === pdb.q && !pdb.activo()) return null;
   await migrar(q);
