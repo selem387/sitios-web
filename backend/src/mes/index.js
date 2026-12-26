@@ -149,6 +149,7 @@ export async function iniciar() {
   // El estudio por giro (mes/estudio): cada media hora ve si toca renovar alguno. Apagado con el interruptor 'estudio_giro'.
   setInterval(() => { import('./estudio/index.js').then((x) => x.pasada()).catch((e) => console.error('[estudio]', e.message)); }, 30 * 60000).unref?.();
   // El crédito es el mismo que usa el analista: cada media hora se anota si cambió, para saber cuánto gasta al día. Verlo no gasta.
+  setTimeout(() => { import('./estudio/index.js').then((x) => x.rehacerFormulas()).catch((e) => console.error('[estudio] rehacer:', e.message)); }, 70000).unref?.();
   setInterval(() => { import('./estudio/pagina.js').then((x) => x.mirarSaldo()).catch((e) => console.error('[estudio] saldo:', e.message)); }, 30 * 60000).unref?.();
   // El Telegram de las 9 a la operadora (prospectos/recorrido.js). Apagado con el interruptor 'aviso9'.
   setInterval(() => { import('../prospectos/recorrido.js').then((x) => x.avisar9()).catch((e) => console.error('[recorrido] 9 am', e.message)); }, 5 * 60000).unref?.();
