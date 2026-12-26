@@ -1,10 +1,10 @@
 // Estudio por giro (23-dic-2026, Sebastián: "Sí, y creo que hay que repetirla (…) una vez por mes" y lo viral "cada semana"): qué le
 // funciona a la competencia, qué anuncios llevan más tiempo activos y qué se hizo viral en cada giro. Se hace una vez y sirve para todos
 // sus negocios. Competencia y anuncios se renuevan cada mes; lo viral, cada semana.
-// Nace APAGADO con dos interruptores (prospectos/automaticos.js): 'estudio_giro' busca y renueva (gasta consultas) y 'estudio_textos'
+// ENCENDIDO el 26-dic-2026 con el sí de Sebastián, con un tope de 434 búsquedas al mes. Dos interruptores (prospectos/automaticos.js): 'estudio_giro' busca y renueva (gasta consultas) y 'estudio_textos'
 // deja que las publicaciones nuevas usen las fórmulas. No le escribe a nadie ni toca los calendarios ya escritos.
 import * as pdb from '../../prospectos/db.js';
-import { encendido } from '../../prospectos/automaticos.js';
+import { cambiar, encendido } from '../../prospectos/automaticos.js';
 import { medir, nuevoGasto, textoGasto } from '../gasto.js';
 import { AJENAS } from '../material.js';
 import { giroDe, giroPorClave } from './giros.js';
@@ -17,7 +17,9 @@ export const CIUDAD = 'Mérida', CUENTAS = 8, TRANSCRITOS = 3, INTENTOS = 3;
 export const POR_NEGOCIO = 3, VIGENCIA = { mes: 45, semana: 10 };
 /** Lo más que gasta un estudio y el tope del mes para todos los giros juntos (ESTUDIO_TOPE_MES). */
 export const CUESTA = { mes: 2 + CUENTAS, semana: 3 + TRANSCRITOS };
-export const topeMes = () => { const n = Number(process.env.ESTUDIO_TOPE_MES); return Number.isFinite(n) && n >= 0 && process.env.ESTUDIO_TOPE_MES ? n : 600; };
+export const topeMes = () => { const n = Number(process.env.ESTUDIO_TOPE_MES); return Number.isFinite(n) && n >= 0 && process.env.ESTUDIO_TOPE_MES ? n : 434; };
+/** Días que se deja descansar un estudio: uno hecho a fin de mes o de semana no se paga otra vez al cambiar el calendario. */
+export const DESCANSO = { mes: 20, semana: 5 };
 const HORA = 3600e3;
 
 let listo = null;
@@ -182,7 +184,10 @@ export async function girosActivos() {
 export async function siguiente({ ciudad = CIUDAD, ahora = new Date(), giros = girosActivos } = {}) {
   await migrar();
   const hechos = new Map((await pdb.q('SELECT giro, tipo, estado, intentos, latido FROM prospeccion.estudios WHERE ciudad=$1 AND ((tipo=$2 AND periodo=$3) OR (tipo=$4 AND periodo=$5))', [ciudad, 'mes', mesDe(ahora), 'semana', semanaDe(ahora)])).rows.map((x) => [`${x.giro} ${x.tipo}`, x]));
+  const recientes = new Set((await pdb.q(`SELECT giro, tipo FROM prospeccion.estudios WHERE ciudad=$1 AND estado IN ('listo','vacio') AND listo_en <= $2::timestamptz
+    AND listo_en > $2::timestamptz - (CASE tipo WHEN 'mes' THEN $3::int ELSE $4::int END) * interval '1 day'`, [ciudad, new Date(ahora).toISOString(), DESCANSO.mes, DESCANSO.semana])).rows.map((x) => `${x.giro} ${x.tipo}`));
   for (const tipo of ['mes', 'semana']) for (const g of await giros()) {
+    if (recientes.has(`${g.clave} ${tipo}`)) continue;
     const h = hechos.get(`${g.clave} ${tipo}`);
     if (!h || (!['listo', 'vacio'].includes(h.estado) && h.intentos < INTENTOS && (!h.intentos || ahora - new Date(h.latido) > 6 * HORA))) return { clave: g.clave, tipo };
   }
@@ -211,6 +216,36 @@ export async function pasada({ ahora = new Date(), prendido = encendido, deps = 
       return { ...s, pausa: h, motivo: e.message };
     }
   } finally { corriendo = false; }
+}
+
+/** Hace uno tras otro los que falten. Se detiene al terminar, en pausa, apagado o si algo revienta. → cuántos */
+export async function ponerseAlDia(o = {}) {
+  let hechos = 0;
+  while (hechos < 60) { const r = await pasada(o); if (!r.estado) break; hechos++; }
+  return hechos;
+}
+/**
+ * Encendido (26-dic-2026, Sebastián por voz: "Sí" a encenderlo para todos los giros). Una sola vez, con la marca 'estudio_inicio': si luego
+ * se apaga a mano, un reinicio no lo prende. Solo las publicaciones que se escriban desde entonces usan las fórmulas.
+ */
+export async function encenderUnaVez() {
+  if (!pdb.activo()) return false;
+  await migrar();
+  const puesta = await pdb.q(`INSERT INTO prospeccion.config (clave, valor) VALUES ('estudio_inicio', $1) ON CONFLICT DO NOTHING RETURNING clave`, [new Date().toISOString()]);
+  if (!puesta.rows.length) return false;
+  await cambiar('estudio_giro', true); await cambiar('estudio_textos', true);
+  return true;
+}
+/** Al arrancar: enciende la primera vez, se pone al día y deja dicho en qué quedó. */
+export async function arrancar(o = {}) {
+  const log = o.log || ((t) => console.log(`[estudio] ${t}`)), nuevo = await encenderUnaVez(), di = async (que) => {
+    const r = await resumen({ deps: o.deps }), l = r.estudios.filter((f) => [mesDe(o.ahora || new Date()), semanaDe(o.ahora || new Date())].includes(f.periodo));
+    log(`${que}: estudio_giro ${await encendido('estudio_giro')}, estudio_textos ${await encendido('estudio_textos')}; ${r.giros.length} giros (${r.giros.map((g) => `${g.clave} ${g.negocios}`).join(', ')}), máximo calculado ${r.consultas_al_mes_como_maximo} al mes; van ${r.gastadas_este_mes} de ${r.tope_del_mes} este mes; quedan ${r.saldo}; ${l.map((f) => `${f.giro} ${f.tipo} ${f.estado} ${f.formulas.length}f/${f.consultas}c`).join(', ')}`);
+  };
+  await di(nuevo ? 'encendido' : 'al arrancar');
+  const n = await ponerseAlDia(o);
+  if (n) await di(`${n} estudios hechos`);
+  return n;
 }
 
 /** Las fórmulas vigentes de un giro: las del último estudio de cada tipo que sí salió. Las de la semana van primero. */
