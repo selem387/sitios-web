@@ -4,6 +4,7 @@
 import * as db from '../entrevista/db.js';
 import { HttpError } from '../util.js';
 import { botonSalir } from './salir.js';
+import { cuentasPrivadas } from './equipo_privado.js';
 import { cuentaDe, pideCuenta, loginUrl, interno, migrarCuentas } from './index.js';
 
 async function general(c) {
@@ -16,10 +17,12 @@ async function general(c) {
 /**
  * Operadoras que Sebastián pidió dar de alta (cuentas: tabla operadores; operadora normal, nunca general). Solo agrega
  * a quien falte; no le manda nada a nadie: ella entra sola en cuentas.timewins.ai con ese correo (código o Google).
- * 22-dic-2026, por voz: "Sí, crear la cuenta con ese Gmail." → Blanca.
+ * 22-dic-2026, por voz: "Sí, crear la cuenta con ese Gmail." → Blanca. 26-dic-2026: Giancarlo, con el correo que dio Sebastián
+ * (equipo_privado.js, fuera del repositorio).
  */
 export const ALTAS_OPERADORAS = ['blanca.banderasrogel95@gmail.com'];
-export async function asegurarOperadoras({ lista = ALTAS_OPERADORAS, llamar = interno } = {}) {
+export async function asegurarOperadoras({ lista = null, llamar = interno } = {}) {
+  lista ||= [...ALTAS_OPERADORAS, ...Object.values(await cuentasPrivadas())];
   const hay = new Set((await llamar('/interno/operadores', { method: 'GET' })).map((o) => String(o.email || '').toLowerCase()));
   const agregadas = [];
   for (const email of lista.map((e) => e.trim().toLowerCase())) {
