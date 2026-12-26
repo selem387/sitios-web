@@ -105,16 +105,21 @@ export async function atenderUpdate(u, { enviar, turno = turnoOperadora }) {
     // Reporte diario de propuestas enviadas (15-dic-2026): Sebastián, Jessica y Giancarlo.
     if (rep) {
       await R.ligar(chat, cel, rep.nombre);
-      textos.push(`${esOp ? '' : 'Listo ✅ '}${rep.nombre ? `${rep.nombre}, a` : 'A'}quí te llegará de lunes a viernes a las 7 pm el reporte de las propuestas de página web que se enviaron.`);
+      // Solo se le promete a quien lo recibe (26-dic-2026): hoy, a Sebastián.
+      if (R.ACTIVOS().includes(cel)) textos.push(`${esOp ? '' : 'Listo ✅ '}${rep.nombre ? `${rep.nombre}, a` : 'A'}quí te llegará de lunes a viernes a las 7 pm el reporte de las propuestas de página web que se enviaron.`);
       console.log(`[reporte] ligado ${rep.nombre || ''} (…${cel.slice(-4)})`);
     }
+    // Los negocios libres (turnos.js).
+    const equipo = await (await import('./turnos.js')).textoEquipo(cel).catch(() => null);
+    if (equipo) textos.push(`${textos.length ? '' : 'Listo ✅ '}${equipo}`);
+    if (!textos.length) textos.push('Listo ✅ Tu número quedó registrado.');
     await tg('sendMessage', { chat_id: chat, text: textos.join('\n\n'), reply_markup: { remove_keyboard: true } });
     if (rep && cel === R.SEBASTIAN) await R.pruebaUnaVez().catch((e) => console.error('[reporte] prueba', e.message));
     return;
   }
   if (!ligada) {
     const R = await import('./reporte_diario.js');
-    if (await R.chatEnReporte(chat)) return tg('sendMessage', { chat_id: chat, text: 'Aquí te llega el reporte de las propuestas enviadas de lunes a viernes a las 7 pm. No hace falta que escribas nada.' });
+    if (await R.chatEnReporte(chat)) return tg('sendMessage', { chat_id: chat, text: 'Aquí te llegan los avisos en cuanto haya. No hace falta que escribas nada.' });
     return tg('sendMessage', { chat_id: chat, text: 'Hola 👋 Para recibir aquí los avisos de Intiviso, comparte tu número con el botón de abajo.',
       reply_markup: { keyboard: [[{ text: 'Compartir mi número', request_contact: true }]], resize_keyboard: true, one_time_keyboard: true } });
   }

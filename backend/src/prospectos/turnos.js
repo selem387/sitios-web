@@ -9,10 +9,10 @@
 // - Todo vive en la base: cada aviso se aparta antes de mandar, así un reinicio o dos servidores encendidos durante un despliegue no lo
 //   repiten. El que Telegram no confirmó se manda otra vez: repetirlo no hace daño, perderlo sí.
 // - Quien no ha compartido su número con el bot o no tiene cuenta de operador no recibe nada; entra solo en cuanto los tenga.
-// Interruptores (automaticos.js): 'turnos' (los negocios de verdad, APAGADO hasta el sí de Sebastián) y 'turnos_prueba' (solo él, con su
-// negocio de prueba; antes le llega uno inventado que "ya tomó otra persona", para que vea los dos caminos).
+// Interruptores (automaticos.js): 'turnos' (los negocios de verdad; encendido el 26-dic-2026 con el sí de Sebastián) y 'turnos_prueba' (solo
+// él, con su negocio de prueba; antes le llega uno inventado que "ya tomó otra persona", para que vea los dos caminos).
 // Personas y horario se cambian sin desplegar en prospeccion.config, clave 'turnos_ajustes':
-//   { "desde": 9, "hasta": 19, "dias": [1,2,3,4,5], "personas": { "giancarlo": { "cuenta": "correo" }, "yesica": { "fuera": true } } }
+//   { "desde": 9, "hasta": 19, "dias": [1,2,3,4,5], "personas": { "giancarlo": { "cuenta": "correo" }, "blanca": { "fuera": true } } }
 import * as pdb from './db.js';
 import { DOMINIOS } from './correos.js';
 
@@ -70,15 +70,18 @@ export function ajustesDe(j = {}, modo = 'real') {
   return modo === 'prueba' ? { ...a, prueba: true } : a;
 }
 
-/** El equipo (Sebastián, 25-dic-2026: Yesica, el celular de Intiviso, Giancarlo y él). */
+/**
+ * El equipo (Sebastián, 26-dic-2026: Yesica, Giancarlo, Blanca y él). A Yesica le llegan en el celular de Intiviso, que es el que lee:
+ * en los dos le llegaría doble cada negocio.
+ */
 export async function personas(j = {}) {
-  const R = await import('./reporte_diario.js'), O = await import('./operadora.js');
+  const R = await import('./reporte_diario.js'), O = await import('./operadora.js'), { CELULARES_EXTRA } = await import('./telegram_revision.js'), { ALTAS_OPERADORAS } = await import('../cuentas/operadores.js');
   const cel = (nombre) => R.DESTINOS().find((d) => new RegExp(`^${nombre}`, 'i').test(d.nombre || ''))?.cel || null;
   const intiviso = String(process.env.PROSPECCION_OPERADORAS_CEL || '525535753914').split(',')[0].replace(/\D/g, '').slice(-10);
   return [
-    { clave: 'yesica', nombre: 'Yesica', cel: cel('Yesica'), cuenta: O.CORREO_OPERADORA() },
-    { clave: 'intiviso', nombre: 'el celular de Intiviso', cel: intiviso, cuenta: O.CORREO_OPERADORA() }, // también lo lee Yesica: "déjalo"
-    { clave: 'giancarlo', nombre: 'Giancarlo', cel: cel('Giancarlo'), cuenta: null },
+    { clave: 'intiviso', nombre: 'Yesica', cel: intiviso, cuenta: O.CORREO_OPERADORA() },
+    { clave: 'giancarlo', nombre: 'Giancarlo', cel: cel('Giancarlo'), cuenta: null }, // falta su cuenta: se pone en 'turnos_ajustes'
+    { clave: 'blanca', nombre: 'Blanca', cel: CELULARES_EXTRA[0].slice(-10), cuenta: ALTAS_OPERADORAS[0] },
     { clave: 'sebastian', nombre: 'Sebastián', cel: R.SEBASTIAN, cuenta: 'selem387@gmail.com' },
   ].map((p) => { const x = j.personas?.[p.clave] || {}; return { ...p, ...(typeof x.cuenta === 'string' && x.cuenta.includes('@') ? { cuenta: x.cuenta.trim().toLowerCase() } : {}), fuera: x.fuera === true }; }).filter((p) => !p.fuera);
 }
@@ -92,6 +95,14 @@ export async function quienes(j = {}, modo = 'real') {
     if (falta.length) r.faltan.push({ nombre: p.nombre, falta: falta.join(' y ') }); else r.listas.push({ ...p, chat });
   }
   return r;
+}
+/** Lo que el bot le dice a alguien del equipo cuando comparte su número. null: ese celular no recibe negocios, o están apagados. */
+export async function textoEquipo(cel) {
+  if (!(await (await import('./automaticos.js')).encendido('turnos').catch(() => false))) return null;
+  const j = await guardados(), a = ajustesDe(j), p = (await personas(j)).find((x) => x.cel === cel);
+  if (!p) return null;
+  const llegan = `aquí te van a llegar los negocios libres, ${a.dias.join() === '1,2,3,4,5' ? 'de lunes a viernes ' : ''}de ${a.desde} a ${a.hasta} h de Mérida.`;
+  return `${p.nombre}, ${p.cuenta ? llegan : `tu número ya quedó. Falta tu cuenta para entrar a Negocios; en cuanto esté, ${llegan}`}\n\nToca "Lo tomo yo" en el que quieras: se lo queda quien lo toque primero.`;
 }
 const chatSebastian = async () => { const R = await import('./reporte_diario.js'); return (await R.chatsDe(R.SEBASTIAN)).map(Number).sort((a, b) => a - b)[0] || null; };
 
@@ -321,9 +332,23 @@ export async function bitacoraTurnos(decirlo = console.log) {
   decirlo(`[turnos] les llega a: ${q.listas.map((p) => p.nombre).join(', ') || 'nadie'}; faltan: ${q.faltan.map((x) => `${x.nombre} (${x.falta})`).join(', ') || 'ninguno'}; de ${a.desde} a ${a.hasta} h de Mérida, días ${a.dias.join(',')}`);
   decirlo(`[turnos] sin nadie ahora: ${(await negocios()).filter((f) => !f.asignado_a).map((f) => f.folio).join(', ') || 'ninguno'}; ${l.map((r) => `${r.modo === 'prueba' ? 'prueba ' : ''}${r.folio} ${r.estado}${r.persona || r.cuenta ? ` (${r.persona || r.cuenta})` : ''}`).join(', ') || 'ninguno repartido'}`);
 }
+/**
+ * Encendido para el equipo (26-dic-2026, Sebastián por voz: "Enciéndelo para..." Yesica, Giancarlo y Blanca). Una sola vez, con la marca
+ * 'turnos_inicio': si luego se apaga a mano, un reinicio no lo prende. Apaga la prueba y borra lo que dejó. No le manda nada a nadie.
+ */
+export async function encenderTurnosUnaVez() {
+  await migrarTurnos();
+  const A = await import('./automaticos.js'); await A.interruptores({ fresco: true });
+  if (!(await uno(`INSERT INTO prospeccion.config (clave, valor) VALUES ('turnos_inicio', $1) ON CONFLICT DO NOTHING RETURNING clave`, [new Date().toISOString()]))) return A.interruptores({ fresco: true });
+  await A.cambiar('turnos_prueba', false);
+  await pdb.q(`DELETE FROM prospeccion.libres_avisos v USING prospeccion.libres r WHERE r.negocio_id=v.negocio_id AND r.modo='prueba'`);
+  await pdb.q(`DELETE FROM prospeccion.libres WHERE modo='prueba'`);
+  console.log('[turnos] encendido para el equipo; la prueba queda apagada');
+  return A.cambiar('turnos', true);
+}
 export function iniciarTurnos() {
   if (!pdb.activo()) return;
   const avisa = (e) => console.error('[turnos]', e.message);
-  setTimeout(() => import('./automaticos.js').then((A) => A.encenderTurnosPruebaUnaVez()).then(() => bitacoraTurnos()).catch(avisa), 55000).unref?.();
+  setTimeout(() => encenderTurnosUnaVez().then(() => bitacoraTurnos()).catch(avisa), 55000).unref?.();
   setInterval(() => pasada().catch(avisa), 60000).unref?.();
 }
