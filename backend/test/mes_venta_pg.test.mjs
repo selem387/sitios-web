@@ -215,8 +215,9 @@ test('Venta de planes', { skip: !PG && 'sin PRUEBAS_PG_URL' }, async (t) => {
     assert.equal(cal.decisiones[2].estado, 'no'); assert.equal(cal.decisiones[3].nota, 'otra foto');
     assert.equal(C.conCambios(cal).find((p) => p.dia === 4).texto, 'Mi texto');
     assert.equal((await post(`/calendario/${token}/simular`)).status, 303);
-    assert.ok((await C.leer(token)).decisiones[1].publicada_en);
-    assert.equal((await d({ dia: 1, que: 'no' })).status, 409, 'lo que ya salió no cambia');
+    // Cuál sale depende del día de la semana en que corre la prueba: la agenda reparte las 30 según el giro. Sale una, y era de las aprobadas.
+    const salio = Object.entries((await C.leer(token)).decisiones).filter(([, x]) => x.publicada_en); assert.equal(salio.length, 1); assert.equal(salio[0][1].estado, 'aprobada');
+    assert.equal((await d({ dia: Number(salio[0][0]), que: 'no' })).status, 409, 'lo que ya salió no cambia');
   });
   await t.test('el equipo corrige textos pero no aprueba por el negocio', async () => {
     assert.equal((await post(`/calendario/${token}/decidir?eq=1`, { dia: 5, que: 'aprobar' })).status, 403);

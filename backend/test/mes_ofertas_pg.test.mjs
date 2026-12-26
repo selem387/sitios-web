@@ -2,6 +2,7 @@
 // el calendario → publicar. La IA, los videos y el publicador están simulados, y cualquier salida a internet hace fallar la prueba.
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { anunciosDe, candidatas } from '../src/mes/ofertas.js';
 import { Hono } from 'hono';
 
 const PG = process.env.PRUEBAS_PG_URL;
@@ -124,6 +125,11 @@ test('Promociones confirmadas', { skip: !PG && 'sin PRUEBAS_PG_URL' }, async (t)
     await q(`UPDATE prospeccion.negocios SET telefono=NULL, celular='9990000001' WHERE id=2`); assert.match((await ver(E2)).h, /no viene de su ficha de Google/);
     await q(`UPDATE prospeccion.negocios SET celular=NULL WHERE id=2`); h = (await ver(E2)).h; assert.match(h, /No tenemos su teléfono/); assert.doesNotMatch(h, /href="tel:/);
     h = (await ver(EQ)).h; assert.match(h, /no viene de su ficha de Google/); assert.match(h, /Pregunta:<\/b> ¿Todavía tienen esto\?: Croissandwich \+ Americano/);
+    // La de una imagen que solo está descrita: no se confirma con la descripción, ni se guarda si ya no está.
+    const mi = { anuncios: anunciosDe([{ url: 'https://x.mx/f.jpg', nota: "Promoción en su facebook: Flyer con oferta '2x1'; no sirve para página web" }]) }, img = candidatas(mi)[0], n2 = await negocio('bbbb11');
+    assert.equal((await O.contestar(n2, { clave: img.clave, estado: 'vigente' }, { m: mi })).ok, false); assert.equal((await O.contestar(n2, { clave: img.clave, estado: 'vigente', texto: '' }, { m: mi })).ok, false);
+    const ya = await O.contestar(n2, { clave: img.clave, estado: 'no', texto: '' }, { m: mi }); assert.ok(ya.ok); assert.doesNotMatch(ya.oferta.texto, /página web/); assert.equal((await O.situacion(n2, { m: mi })).no.find((x) => x.clave === img.clave).descrita, true);
+    assert.equal((await O.contestar(n2, { id: ya.oferta.id, estado: 'vigente', texto: '2x1 en hamburguesas.' }, { m: mi })).oferta.texto, '2x1 en hamburguesas.'); await q('DELETE FROM prospeccion.ofertas WHERE id=$1', [ya.oferta.id]);
     // Una que solo le dijeron por teléfono: no toca lo ya hecho y no hay que buscarla en su Facebook.
     const antes = await publicadas('bbbb11'), r = await mandar(E2, { clave: 'nueva', estado: 'vigente', texto: '2x1 en frappés los martes.', nota: 'Contestó la caja: todos los martes, <b>solo</b> en barra' }); assert.equal(r.s, 303);
     const o = (await O.respuestas(2)).find((x) => /frappés/.test(x.texto)); assert.equal(o.por, 'equipo@x.mx'); assert.match(o.nota, /Contestó la caja/); assert.ok(o.respondida_en);

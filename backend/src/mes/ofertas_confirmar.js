@@ -44,7 +44,7 @@ const material = async (n) => { const de = n.prueba ? await pdb.porFolio((await 
 /** Todo lo del negocio, junto: → { faltan, otraFecha, vigentes, vencidas, no } */
 export async function situacion(n, { m = null, ahora = new Date() } = {}) {
   const todas = conFecha(n.prueba ? (await import('./prueba.js')).ORIGEN : n.folio, candidatas(m || await material(n))), salio = new Map(todas.map((x) => [x.clave, { fecha: x.fecha, antes: x.antes }]));
-  const r = (await respuestas(n.id)).map((x) => ({ ...x, ...salio.get(x.clave) })), ya = new Set(r.map((x) => x.clave)), c = todas.filter((x) => !ya.has(x.clave));
+  const r = (await respuestas(n.id)).map((x) => ({ ...x, ...salio.get(x.clave), descrita: x.texto === SIN_LEER })), ya = new Set(r.map((x) => x.clave)), c = todas.filter((x) => !ya.has(x.clave));
   return { faltan: c.filter((x) => !x.pasada), otraFecha: c.filter((x) => x.pasada), vigentes: r.filter((x) => vigente(x, ahora)), vencidas: r.filter((x) => x.estado === 'vigente' && !vigente(x, ahora)), no: r.filter((x) => x.estado === 'no') };
 }
 /** Cuántas esperan respuesta, para avisarlo donde el equipo revisa las publicaciones. null con el interruptor apagado. */
@@ -88,6 +88,8 @@ export async function sigueVigente(n, p, { ahora = new Date() } = {}) {
 export async function una(n, id) { await migrarOfertas(); return (await pdb.q('SELECT * FROM prospeccion.ofertas WHERE id=$1 AND negocio_id=$2', [id, n.id])).rows[0] || null; }
 
 /* ---------------- Contestar ---------------- */
+/** Lo que se guarda de un anuncio en imagen que ya no está y nadie escribió. */
+const SIN_LEER = '(anuncio en imagen)';
 const falla = (m) => ({ ok: false, motivo: m });
 /** d: { clave | id, estado: 'vigente'|'no', texto, hasta, nota }. clave 'nueva' = la escribe quien contesta. → { ok, oferta } | { ok: false, motivo } */
 export async function contestar(n, d, { de = 'equipo', por = null, ahora = new Date(), m = null } = {}) {
@@ -96,6 +98,8 @@ export async function contestar(n, d, { de = 'equipo', por = null, ahora = new D
   const c = !antes && !nueva ? candidatas(m || await material(n)).find((x) => x.clave === d.clave) : null;
   if (!antes && !nueva && !c) return falla('Esa promoción ya no está. Actualiza la página.');
   let { texto, tipo } = antes || c || {};
+  // De un anuncio en imagen solo hay una descripción de la foto: vale lo que escriba quien contesta.
+  if (c?.descrita) texto = d.estado === 'no' ? String(d.texto || '').replace(/\s+/g, ' ').trim().slice(0, TEXTO_MAX) || SIN_LEER : '';
   const hasta = String(d.hasta || '').trim() || null;
   if (d.estado === 'vigente') {
     const r = revisarTexto(d.texto ?? texto);
@@ -172,15 +176,15 @@ export const CSS = `.of{list-style:none;margin:14px 0 0;padding:0;display:grid;g
 export function cuerpo(n, s, { dueno = false, accion, error = '', aviso = '', escrito = null, usadas = {}, puede = false, wa = '', tel = null, llamada = null, hoy = fechaLocal(new Date()) } = {}) {
   const tu = (a, b) => (dueno ? a : b);
   const forma = (x, { boton = 'Sigue vigente', id = '' } = {}) => {
-    const mio = escrito && (id ? String(escrito.id) === String(id) : escrito.clave === x.clave) ? escrito : null;
+    const propuesto = x.descrita ? '' : x.texto, mio = escrito && (id ? String(escrito.id) === String(id) : escrito.clave === x.clave) ? escrito : null;
     return `<form method="post" action="${esc(accion)}">${id ? `<input type="hidden" name="id" value="${esc(id)}">` : `<input type="hidden" name="clave" value="${esc(x.clave)}">`}
-<label>Así se va a decir<textarea name="texto" rows="${Math.max(3, Math.ceil(String(mio?.texto ?? x.texto).length / 27) + 1)}" maxlength="${TEXTO_MAX}" required>${esc(mio?.texto ?? x.texto)}</textarea></label>
+<label>Así se va a decir<textarea name="texto" rows="${Math.max(3, Math.ceil(String(mio?.texto ?? propuesto).length / 27) + 1)}" maxlength="${TEXTO_MAX}" required>${esc(mio?.texto ?? propuesto)}</textarea></label>
 <label>Termina el <small>Déjalo vacío si no tiene fecha de fin.</small><input type="date" name="hasta" value="${esc(mio?.hasta ?? x.hasta ?? '')}"></label>
 ${dueno ? '' : `<label>Qué te dijeron <small>Opcional. Solo lo ve el equipo.</small><textarea name="nota" rows="2" maxlength="300" style="min-height:0">${esc(mio?.nota ?? x.nota ?? '')}</textarea></label>
 `}<div class="bots"><button class="b1" name="estado" value="vigente">${boton}</button><button class="b2" name="estado" value="no" formnovalidate>Ya no</button></div></form>`;
   };
-  const visto = (x) => `<small>${tu('Lo anunciaste en', 'Lo anunció en')} ${esc(tu(String(x.fuente || '').replace(/^su /, 'tu ').replace(/ sus? /, ' tus '), x.fuente))}.${cuando(x, hoy, { dueno }) ? ` <b>${esc(cuando(x, hoy, { dueno }))}</b>` : ''}${x.pasada ? ` Menciona "${esc(x.pasada)}".` : /^Falta decir/.test(revisarTexto(x.texto).mal || '') ? ' Agrega de qué producto habla antes de confirmarla.' : ''}</small>`;
-  const tarjeta = (x) => `<li id="o-${esc(x.clave)}">${visto(x)}${x.original && x.original !== x.texto ? `<details${revisarTexto(x.texto).mal ? ' open' : ''}><summary>Ver el anuncio completo</summary><blockquote>${esc(x.original)}</blockquote></details>` : ''}${x.liga || x.imagen ? `<p style="margin:6px 0"><a href="${esc(x.liga || x.imagen)}" target="_blank" rel="noopener noreferrer">${x.liga ? 'Abrir la publicación' : 'Ver la imagen'}</a></p>` : ''}${tel?.llamar && !x.pasada ? `<p class="pide"><b>Pregunta:</b> ${esc(pregunta(x))}</p>` : ''}${forma(x)}</li>`;
+  const visto = (x) => `<small>${tu('Lo anunciaste en', 'Lo anunció en')} ${esc(tu(String(x.fuente || '').replace(/^su /, 'tu ').replace(/ sus? /, ' tus '), x.fuente))}.${cuando(x, hoy, { dueno }) ? ` <b>${esc(cuando(x, hoy, { dueno }))}</b>` : ''}${x.descrita ? ' Escribe abajo lo que anuncia la imagen antes de confirmarla.' : x.pasada ? ` Menciona "${esc(x.pasada)}".` : /^Falta decir/.test(revisarTexto(x.texto).mal || '') ? ' Agrega de qué producto habla antes de confirmarla.' : ''}</small>`;
+  const tarjeta = (x) => `<li id="o-${esc(x.clave)}">${visto(x)}${x.original && x.original !== x.texto && x.fuente !== 'un anuncio en imagen' ? `<details${revisarTexto(x.texto).mal ? ' open' : ''}><summary>Ver el anuncio completo</summary><blockquote>${esc(x.original)}</blockquote></details>` : ''}${x.liga || x.imagen ? `<p style="margin:6px 0"><a href="${esc(x.liga || x.imagen)}" target="_blank" rel="noopener noreferrer">${x.liga ? 'Abrir la publicación' : 'Ver la imagen'}</a></p>` : ''}${tel?.llamar && !x.pasada ? `<p class="pide">${x.descrita && !x.decir ? '' : '<b>Pregunta:</b> '}${esc(pregunta(x))}</p>` : ''}${forma(x)}</li>`;
   const sirve = (x) => { const d = usadas[x.id] || []; return d.length ? `Sale en ${d.length === 1 ? 'la publicación' : 'las publicaciones'} ${d.join(' y ')}.` : puede ? 'Todavía no tiene publicación.' : 'Va en las siguientes publicaciones que se escriban.'; };
   const quien = (x) => `${x.respondio !== 'dueño' && x.por ? ` (${esc(x.por)})` : ''}${x.respondida_en ? ` el ${fecha(fechaLocal(new Date(x.respondida_en)))}` : ''}`;
   const buena = (x) => `<li><p class="dice">${esc(x.texto)}</p><small>${x.fecha || x.antes ? `${esc(cuando(x, hoy, { dueno }))} ` : ''}${x.hasta ? `Termina el ${fecha(x.hasta)}. ` : ''}La confirmó ${x.respondio === 'dueño' ? tu('tu negocio', 'el dueño') : 'el equipo'}${dueno ? '' : quien(x)}.${dueno ? '' : ` ${sirve(x)}`}</small>${!dueno && x.nota ? `<small>Les dijeron: ${esc(x.nota)}</small>` : ''}

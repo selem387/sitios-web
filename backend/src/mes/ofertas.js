@@ -63,13 +63,15 @@ export const TEXTO_MAX = 240;
 export const claveDe = (t) => crypto.createHash('sha1').update(norm(t)).digest('hex').slice(0, 12);
 const tipoDe = (t) => (OFERTA.test(t) || PRECIO.test(t) && /\bcombo|paquete|por solo|a solo\b/i.test(t) ? 'promocion' : 'precio');
 
+/** Una nota que cuenta cómo se ve la imagen y no lo que anuncia: "Flyer con oferta '2x1'; no sirve para página web por texto grande" (Biggy Burguer y Surf and Turf, 25-dic). */
+const COMO_SE_VE = /p[aá]gina web|\btexto (grande|encima|promocional)|gr[aá]fic[oa]|\bdise[ñn]o\b|\b(flyer|cartel|p[oó]ster|banner|logo(tipo)?|imagen|foto)\b|\bno (sirve|es apt[ao]|apt[ao])\b/i;
 /** Lo que hay en las imágenes guardadas del negocio: anuncios ya leídos y precios de su menú. assets = los de su entrevista. */
 export function anunciosDe(assets) {
   const out = [];
   for (const a of assets || []) {
     const r = a.analisis || {}, imagen = /^https:\/\//.test(a.url || '') ? a.url : null, p = r.promo_texto;
     if (p?.titulo && (p.precio || CONCRETA.test(`${p.titulo} ${p.descripcion}`))) out.push({ texto: [p.titulo, p.precio].filter(Boolean).join(': ') + (p.descripcion ? `. ${p.descripcion}` : ''), fuente: 'un anuncio en imagen', imagen });
-    else if (/^Promoci[oó]n en su /.test(a.nota || '')) out.push({ texto: String(a.nota).replace(/^Promoci[oó]n en su [^:]*:?\s*/, ''), fuente: 'un anuncio en imagen', imagen });
+    else if (/^Promoci[oó]n en su /.test(a.nota || '')) out.push({ texto: String(a.nota).replace(/^Promoci[oó]n en su [^:]*:?\s*/, ''), fuente: 'un anuncio en imagen', imagen, descrita: COMO_SE_VE.test(a.nota) });
     for (const s of ['menu', 'catalogo', 'flyer', 'promocion'].includes(r.tipo) && Array.isArray(r.menu) ? r.menu : []) for (const x of s?.items || []) if (x?.nombre && /\d/.test(x.precio || '')) out.push({ texto: `${x.nombre}: ${/\$/.test(x.precio) ? x.precio : `$${x.precio}`}`, fuente: 'su menú', imagen, menu: true });
   }
   return out;
@@ -77,7 +79,8 @@ export function anunciosDe(assets) {
 
 /**
  * Las promociones y precios que el negocio anuncia en lo que ya está guardado. m = materialDe(n).
- * → [{ clave, tipo, texto (como se propone decirlo), original, fuente, fecha, liga, imagen, pasada: motivo | null }], primero las que parecen seguir.
+ * → [{ clave, tipo, texto (como se propone decirlo), original, fuente, fecha, liga, imagen, pasada: motivo | null, descrita? }], primero las que parecen seguir.
+ * descrita: su texto cuenta cómo se ve la imagen ("texto grande; no sirve para página web"). No se enseña ni se dice: hay que ver la imagen.
  */
 export function candidatas(m) {
   const out = [], vistas = new Set();
@@ -88,7 +91,7 @@ export function candidatas(m) {
     out.push({ clave: claveDe(o), tipo: tipoDe(texto), texto, original: o.slice(0, 900), fecha: null, liga: null, imagen: null, pasada: deFecha(o), ...x });
   };
   for (const p of m.publicaciones || []) poner(p.texto, { fuente: `su ${p.red === 'instagram' ? 'Instagram' : p.red === 'facebook' ? 'Facebook' : 'red social'}`, fecha: p.fecha || null, liga: /^https:\/\//.test(p.liga || '') ? p.liga : null });
-  for (const a of (m.anuncios || []).filter((x) => !x.menu)) poner(a.texto, { fuente: a.fuente, imagen: a.imagen });
+  for (const a of (m.anuncios || []).filter((x) => !x.menu)) poner(a.texto, { fuente: a.fuente, imagen: a.imagen, ...(a.descrita ? { descrita: true } : {}) });
   for (const q of m.preguntas || []) if (/promo|descuento|oferta|2 ?x ?1/i.test(q.pregunta)) poner(q.respuesta, { fuente: 'las preguntas de su página' });
   for (const x of m.precios || []) poner(`${x.nombre}: ${x.precio}`, { fuente: 'la lista de sus productos', tipo: 'precio' });
   for (const a of (m.anuncios || []).filter((x) => x.menu).slice(0, 12)) poner(a.texto, { fuente: a.fuente, imagen: a.imagen, tipo: 'precio' });

@@ -9,8 +9,8 @@ import { medir, nuevoGasto, textoGasto } from '../gasto.js';
 import { AJENAS } from '../material.js';
 import { giroDe, giroPorClave } from './giros.js';
 import { competenciaDe, publicacionesDe, anunciosDe, viralesDe, cuando, mesDe, semanaDe, periodoDe } from './reglas.js';
-import { cliente, hayClave, SinCredito, SinPresupuesto } from './consultas.js';
-import { sacarFormulas } from './formulas.js';
+import { cliente, hayClave, cargarClave, SinCredito, SinPresupuesto } from './consultas.js';
+import { sacarFormulas, VERSION } from './formulas.js';
 
 export const CIUDAD = 'Mérida', CUENTAS = 8, TRANSCRITOS = 3, INTENTOS = 3;
 /** Fórmulas que recibe un negocio para su mes, y cuánto vale un estudio si el siguiente no sale. */
@@ -99,6 +99,7 @@ const enMarcha = new Set();
 export async function estudiar(clave, tipo, { ciudad = CIUDAD, ahora = new Date(), deps = {}, log = (t) => console.log(`[estudio] ${t}`) } = {}) {
   if (!['mes', 'semana'].includes(tipo)) throw new Error(`tipo desconocido: ${tipo}`);
   await migrar();
+  if (!deps.cliente) await cargarClave();
   const giro = giroPorClave(clave), periodo = periodoDe(tipo, ahora), llave = `${clave} ${tipo} ${periodo}`, L = (t) => log(`${llave} ${t}`);
   if (!giro) throw new Error(`giro desconocido: ${clave}`);
   if (enMarcha.has(llave)) return null;
@@ -129,7 +130,7 @@ export async function estudiar(clave, tipo, { ciudad = CIUDAD, ahora = new Date(
       f.gasto = { ...nuevoGasto(), ...f.gasto };
       const x = await sacarFormulas(f.hallazgos, { giro, tipo, prefijo: `${clave}-${periodo}`, pedir: medir(f.gasto, deps.pedir), log: L });
       if (!x.formulas.length) throw new Error(`ninguna fórmula pasó la revisión${x.rechazos.length ? `: ${x.rechazos.slice(0, 3).join(' | ')}` : ''}`);
-      Object.assign(f, { formulas: x.formulas, estado: 'listo' });
+      Object.assign(f, { formulas: x.formulas, estado: 'listo' }); f.gasto.version = VERSION;
       L(`${f.formulas.length} fórmulas, ${textoGasto(f.gasto)}`);
       return await guardar();
     } catch (e) {
@@ -140,6 +141,34 @@ export async function estudiar(clave, tipo, { ciudad = CIUDAD, ahora = new Date(
       return await guardar();
     }
   } finally { enMarcha.delete(llave); }
+}
+
+/**
+ * Las fórmulas vigentes que se escribieron con reglas anteriores se escriben otra vez desde los hallazgos guardados: no busca nada, solo pide
+ * texto. No toca las de un giro que ya se le dio a algún negocio. Si la nueva no sale, se queda la que había. → cuántas rehízo
+ */
+export async function rehacerFormulas({ ciudad = CIUDAD, ahora = new Date(), deps = {}, log = (t) => console.log(`[estudio] ${t}`) } = {}) {
+  await migrar();
+  const filas = (await pdb.q(`SELECT * FROM prospeccion.estudios e WHERE ciudad=$1 AND estado='listo' AND jsonb_array_length(hallazgos) >= 3 AND ((tipo='mes' AND periodo=$2) OR (tipo='semana' AND periodo=$3))
+    AND coalesce((gasto->>'version')::int, 1) < $4 AND coalesce((gasto->>'intento_version')::int, 0) < $4
+    AND NOT EXISTS (SELECT 1 FROM prospeccion.estudio_usos u WHERE u.giro = e.giro) ORDER BY id LIMIT 4`, [ciudad, mesDe(ahora), semanaDe(ahora), VERSION])).rows;
+  let hechas = 0;
+  for (const f of filas) {
+    const llave = `${f.giro} ${f.tipo} ${f.periodo}`, L = (t) => log(`${llave} ${t}`), giro = giroPorClave(f.giro);
+    if (!giro || enMarcha.has(llave)) continue;
+    enMarcha.add(llave);
+    const g = { ...nuevoGasto(), ...f.gasto, intento_version: VERSION };
+    try {
+      const x = await sacarFormulas(f.hallazgos, { giro, tipo: f.tipo, prefijo: `${f.giro}-${f.periodo}`, pedir: medir(g, deps.pedir), log: L });
+      if (x.formulas.length) { f.formulas = x.formulas; g.version = VERSION; hechas++; }
+      L(`rehecho sin búsquedas: ${x.formulas.length} fórmulas, ${textoGasto(g)}`);
+      for (const y of x.formulas) L(`fórmula ${y.id}: ${y.nombre} · ${y.gancho} · ${y.pasos.join(' / ')} · de ${y.evidencias.join(', ')} · ${y.por_que}`);
+    } catch (e) { L(`no se rehízo: ${e.message}`); } finally {
+      await pdb.q('UPDATE prospeccion.estudios SET formulas=$2, gasto=$3 WHERE id=$1', [f.id, JSON.stringify(f.formulas), JSON.stringify(g)]).catch((e) => L(e.message));
+      enMarcha.delete(llave);
+    }
+  }
+  return hechas;
 }
 
 /** Los giros que hacen falta: los de negocios con publicaciones encargadas en los últimos dos meses. El que tiene más negocios va primero. */
@@ -167,6 +196,7 @@ export async function pasada({ ahora = new Date(), prendido = encendido, deps = 
   corriendo = true;
   try {
     if (!await prendido('estudio_giro')) return { apagado: true };
+    await cargarClave();
     if (!clave()) return { sin_clave: true };
     await migrar();
     const hasta = (await pdb.q('SELECT valor FROM prospeccion.config WHERE clave=$1', [PAUSA])).rows[0]?.valor;
@@ -215,6 +245,7 @@ export async function formulasPara(n, mes, { giro = '', ahora = new Date(), cuan
 /** Para revisarlo: los estudios guardados con sus ligas, lo gastado y lo que costaría renovar cada mes. */
 export async function resumen({ clave = null, ahora = new Date(), deps = {} } = {}) {
   await migrar();
+  if (!deps.cliente) await cargarClave();
   const giros = await girosActivos(), semanas = 365.25 / 12 / 7, alMes = Math.ceil(giros.length * (CUESTA.mes + CUESTA.semana * semanas)), c = (await pdb.q('SELECT consultas, saldo FROM prospeccion.estudio_consultas WHERE mes=$1', [mesDe(ahora)])).rows[0];
   const saldo = hayClave() || deps.cliente ? await (deps.cliente || cliente)({}).verSaldo().catch((e) => e.message) : 'falta SCRAPECREATORS_KEY';
   const filas = (await pdb.q(`SELECT giro, ciudad, tipo, periodo, estado, hallazgos, formulas, cuando, avisos, consultas, gasto, intentos, listo_en FROM prospeccion.estudios WHERE $1::text IS NULL OR giro=$1 ORDER BY latido DESC LIMIT 40`, [clave])).rows;
