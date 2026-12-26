@@ -3,12 +3,14 @@
 // de cualquier propuesta, ocultar/mostrar propuestas, generar el WhatsApp, enviarlo, descartar y pedir el siguiente.
 import fs from 'node:fs/promises';
 import path from 'node:path';
+import crypto from 'node:crypto';
 import * as edb from '../entrevista/db.js';
 import { config } from '../config.js';
 import { pedirJSON } from '../entrevista/claude.js';
 import { DIR_PROPUESTAS } from '../generador/propuestas_html.js';
 import { validarEdiciones } from '../panel/ediciones.js';
 import { candadoFotos } from './fotos_perdidas.js';
+import { resolverLiteral, pistas, alReves } from './texto_literal.js';
 import { conversar, llamarAnthropic } from '../ari2/modelo.js';
 import * as pdb from './db.js';
 import { letraDe, ocultas, visibles, PAQUETE } from './rutas.js';
@@ -58,7 +60,7 @@ Ella revisa las propuestas de página web que armamos para UN negocio (el prospe
 LO QUE PUEDES HACER (con tus herramientas)
 - ver_propuestas: la lista con número, nombre, si está oculta y su puntaje. El sistema le muestra la lista y la única liga (el editor: chat a la izquierda, lista de propuestas arriba y la vista a la derecha); tú no la copies.
 - poner_logo: pone la imagen que ella mandó en el chat como logo, en la barra de arriba (encabezado) de todas las propuestas visibles (o de las que diga), y revisa con una captura que se vea.
-- editar_propuesta: cambia el HTML de UNA propuesta con lo que pida (textos, colores, fotos, tamaños, acomodo, quitar o agregar algo). Si pide el mismo cambio en varias, llámala una vez por propuesta.
+- editar_propuesta: cambia el HTML de UNA propuesta con lo que pida (textos, colores, fotos, tamaños, acomodo, quitar o agregar algo). Si pide el mismo cambio en varias, llámala una vez por propuesta y con el pedido escrito IGUAL en todas. Para cambiar un texto usa la forma: cambia 'texto de ahora' por 'texto nuevo'.
 - ocultar_propuestas / mostrar_propuestas: el negocio solo verá las que no estén ocultas.
 - calificar_propuestas: guarda el puntaje del 1 al 10 que ella le pone a cada propuesta (por ejemplo "la 3: 8" o "1: 9, 2: 6"). El negocio verá las propuestas de mayor a menor puntaje y las sin calificar al final. Si cambia un puntaje, vuelve a llamarla con el nuevo. Después confirma en una línea los puntajes y en qué orden las verá el negocio.
 - enviar_carrusel: manda al negocio, desde el WhatsApp de Intiviso, el carrusel con las portadas de sus páginas (de 4 a 6). Solo si ESTADO.carrusel_listo es true, que quiere decir que ya aprobó sus páginas y sus 30 publicaciones, y ella lo pide (botón "Enviar por WhatsApp"). Si no está listo, dile el motivo en una frase.
@@ -159,20 +161,38 @@ export function motivoSencillo(errores) {
   if (/dejaban la página igual/.test(e)) return 'lo que intenté dejaba la página igual. Intenta decirlo con otras palabras o di en qué sección está.';
   if (/scripts|formularios|iframes/.test(e)) return 'ese cambio necesitaba código que no está permitido en la página (scripts, formularios o videos de otros sitios).';
   if (/fotos que no se pidió quitar/.test(e)) return 'ese cambio se llevaba fotos de la página que no pediste quitar, así que no lo guardé. Pídelo otra vez diciendo solo el texto que cambia; si quieres quitar una foto, dilo así: "quita la foto de…".';
+  if (/cambio al revés/.test(e)) return 'el cambio me salió al revés, así que no lo guardé. Pídelo otra vez diciendo en qué sección está ese texto.';
   if (/demasiado/.test(e)) return 'el cambio era demasiado grande para hacerlo de una vez. Pídelo por partes.';
   return `no pude aplicarlo (${e.slice(0, 200)}).`;
+}
+
+/** Escribe la página nueva (con respaldo del original la primera vez que se toca) y dice qué cambió. */
+async function guardarEdicion(archivo, html, out, ediciones, resumen) {
+  await fs.access(`${archivo}.orig`).catch(() => fs.writeFile(`${archivo}.orig`, html));
+  await fs.writeFile(archivo, out);
+  return { ok: true, resumen: resumen || 'Listo.', ediciones: ediciones.length, cambios: ediciones.map(({ buscar, reemplazar }) => ({ buscar, reemplazar })) };
 }
 
 export async function editarHtml(archivo, pedido, { pedir = pedirJSON } = {}) {
   const html = await fs.readFile(archivo, 'utf8');
   const { visible, bloques } = ocultarBloques(html);
   const permitidos = existentes(html, bloques);
+  // Cambiar un texto por otro se hace exacto, sin IA; si ese texto no está en esta propuesta, se dice así (26-dic-2026).
+  const literal = resolverLiteral(html, pedido);
+  if (literal?.noEsta) return { ok: false, noEsta: true, motivo: literal.motivo };
+  if (literal) {
+    const v = validarEdiciones(literal.ediciones, html, { existentes: permitidos });
+    let out = html;
+    for (const ed of v.ediciones) out = out.split(ed.buscar).join(ed.reemplazar);
+    if (!v.errores.length && v.ediciones.length && !candadoFotos(html, out, pedido, {})) return guardarEdicion(archivo, html, out, v.ediciones, literal.resumen);
+  }
+  const donde = pistas(html, pedido);
   const esquema = { type: 'object', properties: { ediciones: { type: 'array', items: { type: 'object', properties: { buscar: { type: 'string' }, reemplazar: { type: 'string' } }, required: ['buscar', 'reemplazar'] } }, resumen: { type: 'string' }, imposible: { type: 'string' }, quita_fotos: { type: 'boolean' } }, required: ['ediciones'] };
   let errores = [], ediciones = [], intentos = 2;
   for (let intento = 0; intento < intentos; intento++) {
     const r = await pedir({
       system: SISTEMA_EDITAR,
-      contenido: `PEDIDO: ${pedido}${errores.length ? `\n\nTU INTENTO ANTERIOR FALLÓ:\n- ${errores.join('\n- ')}` : ''}\n\nHTML ACTUAL:\n${visible}`,
+      contenido: `PEDIDO: ${pedido}${donde.length ? `\n\nDÓNDE ESTÁ LO QUE VA ENTRE COMILLAS (pedazos exactos del HTML, cópialos de aquí):\n${donde.map((x) => `- ${x}`).join('\n')}` : ''}${errores.length ? `\n\nTU INTENTO ANTERIOR FALLÓ:\n- ${errores.join('\n- ')}` : ''}\n\nHTML ACTUAL:\n${visible}`,
       schema: esquema, max_tokens: 8000, timeoutMs: 180000,
     });
     const d = r?.data || {};
@@ -198,10 +218,10 @@ export async function editarHtml(archivo, pedido, { pedir = pedirJSON } = {}) {
       // si insiste, no se guarda.
       const falta = candadoFotos(html, out, pedido, { declarado: d.quita_fotos === true });
       if (falta) { console.log(`[editor] candado de fotos: ${falta.slice(0, 200)} · pedido: ${String(pedido).slice(0, 160)}`); errores = [falta]; intentos = 3; continue; }
-      // Respaldo del original la primera vez que se toca.
-      await fs.access(`${archivo}.orig`).catch(() => fs.writeFile(`${archivo}.orig`, html));
-      await fs.writeFile(archivo, out);
-      return { ok: true, resumen: d.resumen || 'Listo.', ediciones: ediciones.length, cambios: ediciones.map(({ buscar, reemplazar }) => ({ buscar, reemplazar })) };
+      // "Cambia A por B" hecho al revés (26-dic-2026, Barbacoa Tulancingo): no se guarda y se le devuelve a la IA.
+      const reves = alReves(html, out, pedido);
+      if (reves) { console.log(`[editor] ${reves.slice(0, 200)}`); errores = [reves]; intentos = 3; continue; }
+      return guardarEdicion(archivo, html, out, ediciones, d.resumen);
     }
   }
   return { ok: false, motivo: motivoSencillo(errores), detalle: errores.slice(0, 3).join('; ') };
@@ -239,7 +259,8 @@ export function crearEjecutorOperadora(ctx) {
       // chat del editor): antes solo el editor viejo dejaba el .prev y el botón decía "No hay un cambio que deshacer" (17-dic-2026).
       if (r.ok && antes != null) await fs.writeFile(`${archivo}.prev`, antes).catch(() => {});
       // Registro de pedidos (12-dic-2026): con sitio, plantilla y giro, se haya podido aplicar o no.
-      await (ctx.registrar || registrarPedido)(filaPedido({ canal: ctx.canal || 'chat', operadora: ctx.correo || null, n, brief: ctx.e?.brief, numero: i, pedido: String(pedido), r, dominio: dom() }));
+      await (ctx.registrar || registrarPedido)(filaPedido({ canal: ctx.canal || 'chat', operadora: ctx.correo || null, n, brief: ctx.e?.brief, numero: i, pedido: String(pedido), r, dominio: dom(), turno: ctx.turno || null }));
+      if (r.noEsta) return { ...r, nota: 'Esa propuesta no trae ese texto: no la vuelvas a intentar ni lo pidas con otras palabras. Si en las demás sí quedó, dilo en una frase.' };
       if (!r.ok) return r;
       await edb.evento(ctx.e.id, 'operadora_edito', { numero: i, pedido: String(pedido).slice(0, 500) }).catch(() => {});
       ctx.cambio = true;
@@ -462,7 +483,8 @@ export async function procesarOperadora({ usuario_id, texto, cuenta, canal = 'ch
     await edb.insertarMensaje(e.id, { rol: 'agente', contenido: atajo.texto });
     return { sesion_id: e.id, usuario_id, estado: e.estado, nombre: atajo.nombre, bloque: null, paso: 0, total_pasos: 0, esperando: 'texto', respuestas: [atajo.texto], botones: atajo.botones, botones_fijos: true, motor: 'operadora' };
   }
-  const ctx = { e, negocioId, correo, canal, n: null, final: null, botonesFijos: null, editar, registrar };
+  // Un mensaje de la operadora = un turno: así los cambios que salen de él se juntan en un solo aviso (pedidos.js).
+  const ctx = { turno: crypto.randomUUID(), e, negocioId, correo, canal, n: null, final: null, botonesFijos: null, editar, registrar };
   const n = await pdb.porId(negocioId);
   const ultimos = await edb.ultimosMensajes(e.id, 24);
   ctx.ultimaImagen = [...ultimos].reverse().map((m) => String(m.contenido || '').match(/\[imagen adjunta: (\S+)\]/g)).filter(Boolean).map((x) => x[x.length - 1].slice(17, -1))[0] || null;
