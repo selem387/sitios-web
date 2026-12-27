@@ -1,0 +1,115 @@
+// El embudo del anuncio (27-dic-2026): entender lo que contesta el café, encontrar el suyo sin confundirlo con otro y decidir qué puede salir.
+import test from 'node:test';
+import assert from 'node:assert/strict';
+
+const A = await import('../src/prospectos/anuncio.js'), L = await import('../src/prospectos/anuncio_lugares.js'), P = await import('../src/prospectos/anuncio_produccion.js');
+const { leerEntrante } = await import('../src/prospectos/whatsapp.js'), { ajeno } = await import('../src/prospectos/asignacion.js'), { medirTodo, anotarIA, anotarPago } = await import('../src/medidor.js');
+
+const lugar = (nombre, direccion = 'C. 60 491, Centro, 97000 Mérida, Yuc., México', x = {}) => ({ place_id: `g-${nombre}-${direccion}`, nombre, direccion, telefono: null, ...x });
+
+test('el mensaje que llega de un anuncio dice de cuál, también reenviado por n8n', () => {
+  const ev = { type: 'whatsapp.inbound_message.received', whatsappInboundMessage: { id: 'y1', wamid: 'w1', from: '+5219991234567', type: 'text', text: { body: 'Lo quiero' },
+    referral: { source_url: 'https://fb.me/x', source_type: 'ad', source_id: '120210000000000001', headline: 'Tu café', ctwa_clid: 'clic' } } };
+  for (const b of [ev, { body: ev }, [{ body: ev }]]) assert.deepEqual(leerEntrante(b).anuncio, { tipo: 'ad', id: '120210000000000001', liga: 'https://fb.me/x', titulo: 'Tu café', clic: 'clic' });
+  delete ev.whatsappInboundMessage.referral;
+  assert.equal('anuncio' in leerEntrante(ev), false);
+});
+
+test('solo cuentan los anuncios dados de alta: a los clientes de Intiviso no se les pregunta por su café', () => {
+  const a = { anuncios: { '120210000000000001': 'cafeteria' }, textos: ['¡Hola! Lo quiero para mi café'] };
+  assert.deepEqual(A.esDelAnuncio({ texto: 'x', anuncio: { tipo: 'ad', id: '120210000000000001' } }, a), { giro: 'cafeteria' });
+  assert.equal(A.esDelAnuncio({ texto: '¡Hola! Lo quiero para mi café', anuncio: { tipo: 'ad', id: '999999' } }, a), null, 'otro anuncio de Intiviso');
+  assert.equal(A.esDelAnuncio({ texto: 'Hola, ¿ya está mi lona?' }, a), null);
+  assert.deepEqual(A.esDelAnuncio({ texto: 'hola lo quiero para mi cafe' }, a), { giro: 'cafeteria' }, 'WhatsApp no mandó de qué anuncio viene');
+  assert.equal(A.esDelAnuncio({ texto: 'Lo quiero' }, A.AJUSTES), null, 'sin nada dado de alta, nadie');
+});
+
+test('el primer mensaje: si solo dice que lo quiere se le pregunta; si ya trae el nombre, no', () => {
+  for (const t of ['Hola', '¡Hola! Lo quiero', 'Lo quiero para mi café', 'Buenas tardes, me interesa', 'Quiero más información', 'info', '¿Cuánto cuesta?', '']) assert.equal(A.soloLoQuiere(t), true, t);
+  for (const t of ['Lo quiero para Café Luna', 'Hola, soy del Tinoc Café', 'Café Luna']) assert.equal(A.soloLoQuiere(t), false, t);
+});
+
+test('entiende el nombre y no acepta uno que él no escribió', async () => {
+  const con = (data) => ({ pedir: async () => ({ data }) });
+  assert.deepEqual(await A.entender('se llama luna nueva, en la itzimná', con({ tipo: 'nombre', nombre: 'luna nueva', zona: 'itzimná' })), { tipo: 'nombre', nombre: 'luna nueva', zona: 'itzimná' });
+  assert.deepEqual(await A.entender('Mi café se llama Luna', con({ tipo: 'nombre', nombre: 'Starbucks' })), { tipo: 'nombre', nombre: 'Luna' }, 'la IA inventó otro');
+  assert.deepEqual(await A.entender('¿cuánto cuesta?', con({ tipo: 'pregunta' })), { tipo: 'pregunta' });
+  const sin = { pedir: async () => { throw new Error('se cayó'); } };
+  assert.deepEqual(await A.entender('Hola, mi café se llama La Negrita', sin), { tipo: 'nombre', nombre: 'La Negrita' });
+  assert.deepEqual(await A.entender('¿y eso qué incluye?', sin), { tipo: 'otro' });
+});
+
+test('mismo nombre aunque lo escriba distinto; otro nombre no', () => {
+  assert.equal(L.parecido('tinoc', 'Tinoc Café'), 'igual');
+  assert.equal(L.parecido('Cafe Luna nueva', 'LunaNueva Coffee Shop'), 'igual');
+  assert.equal(L.parecido('kiin cafe', "Ki'in Café"), 'igual');
+  assert.equal(L.parecido('Manifesto', 'Manifiesto Casa Tostadora Calabrese'), 'contiene');
+  assert.equal(L.parecido('Luna', 'Media Luna'), 'contiene');
+  assert.equal(L.parecido('Café Sol', 'Café Luna'), null, 'compartir "café" no es parecerse');
+  assert.equal(L.parecido('Café Roma', 'Café Rosa'), null, 'palabras cortas: una letra cambia el negocio');
+});
+
+test('cuál es: sigue sin preguntar solo si no hay duda', () => {
+  const u = L.elegir('Tinoc café', [lugar('Tinoc Café'), lugar('Café Montejo')]);
+  assert.equal(u.es, 'uno'); assert.equal(u.seguro, true); assert.equal(u.lugar.nombre, 'Tinoc Café'); assert.equal('p' in u.lugar, false);
+  assert.equal(L.elegir('Luna', [lugar('Media Luna')]).seguro, false, 'se le pregunta si es ese');
+  const v = L.elegir('Manifiesto', [lugar('Manifiesto Casa Tostadora', 'C. 59 508, Centro'), lugar('Manifiesto Casa Tostadora', 'C. 18 99, México')]);
+  assert.equal(v.es, 'varios'); assert.equal(v.lugares.length, 2);
+  assert.equal(L.elegir('Café Luna', [lugar('Café Luna'), lugar('Café Luna Norte')]).es, 'varios', 'puede ser la otra sucursal');
+  assert.equal(L.elegir('Café Luna', [lugar('Café Luna'), lugar('Media Luna Bistro')]).seguro, true);
+  assert.equal(L.elegir('Zuhuy', [lugar('Café Montejo'), lugar('Tinoc Café')]).es, 'ninguno');
+  const s = L.elegir('Café Luna', [lugar('Café Luna', 'Centro'), lugar('Café Luna', 'Norte', { telefono: '999 123 4567' })], { cel: '9991234567' });
+  assert.equal(s.es, 'uno'); assert.equal(s.lugar.direccion, 'Norte', 'escribe desde el número de su ficha');
+});
+
+test('de Google solo pasan los abiertos, de comida y de Yucatán', async () => {
+  process.env.GOOGLE_PLACES_KEY = 'k';
+  const p = (nombre, x = {}) => ({ id: nombre, displayName: { text: nombre }, formattedAddress: 'C. 60 1, Centro, 97000 Mérida, Yuc., México', types: ['cafe', 'food'], ...x });
+  let pidio;
+  const l = await L.buscarEnGoogle('Luna', { zona: 'Itzimná', pedir: async (u, o) => { pidio = JSON.parse(o.body); return new Response(JSON.stringify({ places: [p('Luna'), p('Cerrado', { businessStatus: 'CLOSED_PERMANENTLY' }), p('Luna CDMX', { formattedAddress: 'Roma, Ciudad de México, CDMX, México' }), p('Luna Spa', { types: ['spa'] })] })); } });
+  assert.deepEqual(l.map((x) => x.nombre), ['Luna']);
+  assert.equal(pidio.textQuery, 'Luna cafetería Itzimná Mérida, Yucatán');
+  assert.equal(L.donde('C. 60 491, Parque Santa Lucia, Centro, 97000 Mérida, Yuc., México'), 'C. 60 491, Parque Santa Lucia');
+});
+
+test('cuál eligió', () => {
+  const l = [lugar('Manifiesto', 'Calle 59 508, Centro'), lugar('Manifiesto', 'Calle 18 99, México')];
+  for (const [t, i] of [['1', 0], ['la 2', 1], ['El segundo', 1], ['el del centro', 0], ['calle 18', 1], ['0', -1], ['Ninguno de estos', -1], ['7', null], ['el de siempre', null], ['Manifiesto', null]]) assert.equal(A.cualEligio(t, l), i, t);
+  for (const [t, i] of [['Sí', 0], ['si, ese', 0], ['no', -1], ['cuál', null]]) assert.equal(A.cualEligio(t, l.slice(0, 1)), i, t);
+});
+
+test('dice que no, o que no es ese', () => {
+  for (const t of ['No gracias', 'ya no lo quiero', 'BAJA', 'me equivoqué']) assert.equal(A.noQuiere(t), true, t);
+  for (const t of ['No Name Café', 'no', 'Lo quiero']) assert.equal(A.noQuiere(t), false, t);
+  for (const t of ['No es ese', 'ese no es mi café', 'es otro']) assert.equal(A.noEsEse(t), true, t);
+  for (const t of ['¿ya está?', 'gracias', '¿no es muy caro?']) assert.equal(A.noEsEse(t), false, t);
+});
+
+test('las publicaciones que no pasan: la que nombra lo que no se ve, la que dice otra cosa y la que no salió. La forma no cuenta', () => {
+  const bien = { estado: 'lista', video: 'v', oido: 'algo' }, pubs = Array.from({ length: 30 }, (_, i) => ({ n: i + 1, ...bien }));
+  assert.deepEqual(P.revisarPublicaciones(pubs), { buenas: 30, malas: [], dudas: 0 });
+  pubs[0].aviso = 'fíjate: dice tacos y se ve una pizza'; pubs[1].aviso = 'por revisar: letras cortadas'; pubs[2] = { n: 3, estado: 'fallo', motivo: 'tiene un tramo en negro' }; pubs[3].aviso = 'no se pudo mirar: 500'; pubs[4].oido = null;
+  const r = P.revisarPublicaciones(pubs);
+  assert.equal(r.buenas, 28); assert.deepEqual(r.malas, [{ n: 1, porque: 'dice tacos y se ve una pizza' }, { n: 3, porque: 'tiene un tramo en negro' }]); assert.equal(r.dudas, 2);
+  assert.equal(P.revisarPublicaciones(pubs.slice(0, 20)).buenas, 18);
+});
+
+test('cuándo se manda: de día, y de noche solo si esperar pasa de las 24 horas de WhatsApp', () => {
+  const a = (iso) => ({ ultimo_entrante: iso }); // Mérida = UTC-6
+  assert.equal(P.momento(a('2026-12-28T15:00:00Z'), new Date('2026-12-28T17:00:00Z')), 'ya');
+  assert.equal(P.momento(a('2026-12-28T23:00:00Z'), new Date('2026-12-29T05:00:00Z')), 'espera', '11 de la noche');
+  assert.equal(P.momento(a('2026-12-28T08:00:00Z'), new Date('2026-12-29T04:00:00Z')), 'ya', 'a las 8 ya no se podría');
+  assert.equal(P.momento(a('2026-12-27T15:00:00Z'), new Date('2026-12-28T17:00:00Z')), 'tarde');
+});
+
+test('el que llegó por el anuncio solo lo ve la cuenta general, hasta que se le asigne a alguien', () => {
+  const yo = { email: 'op@x.mx', operador: 'limitado' }, g = { email: 'g@x.mx', operador: 'general' }, n = { anuncio_en: new Date(), asignado_a: null };
+  assert.equal(ajeno(n, yo), true); assert.equal(ajeno(n, g), false); assert.equal(ajeno({ ...n, asignado_a: 'op@x.mx' }, yo), false); assert.equal(ajeno({ asignado_a: null }, yo), false);
+});
+
+test('el medidor junta lo que se gasta adentro, aunque falle, y nada de afuera', async () => {
+  const g = {}, r = (e, s) => ({ usage: { input_tokens: e, output_tokens: s }, _gateway: { modelo: 'qwen-plus' } });
+  anotarIA(r(9, 9)); anotarPago(9);
+  await assert.rejects(medirTodo(g, async () => { await Promise.all([1, 2].map(async () => { await null; anotarIA(r(10, 5)); })); anotarPago(0.035); throw new Error('x'); }));
+  assert.deepEqual(g, { ia: { 'qwen-plus': { veces: 2, entra: 20, sale: 10 } }, otros: 0.035 });
+});

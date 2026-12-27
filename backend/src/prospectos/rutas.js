@@ -595,6 +595,8 @@ export function registerProspectosRoutes(app) {
   if (process.env.NODE_ENV !== 'test') import('./revision_dueno.js').then((m) => m.iniciarDueno()).catch((e) => console.error('[dueño]', e.message));
   // Los que él aprueba le llegan a todo el equipo en el bot de revisión y los toma el primero (26-dic-2026). Nace apagado.
   if (process.env.NODE_ENV !== 'test') import('./turnos.js').then((m) => m.iniciarTurnos()).catch((e) => console.error('[turnos]', e.message));
+  // El embudo del anuncio (anuncio.js). Con su interruptor apagado no le contesta a nadie.
+  if (process.env.NODE_ENV !== 'test') import('./anuncio_produccion.js').then((m) => m.iniciarAnuncio()).catch((e) => console.error('[anuncio]', e.message));
   // Reporte diario de propuestas enviadas por Telegram, de lunes a viernes a las 7 pm (Sebastián, 15-dic-2026).
   import('./reporte_diario.js').then((m) => m.programarReporte()).catch((e) => console.error('[reporte]', e.message));
   if (process.env.NODE_ENV !== 'test') import('./operadora.js').then((m) => m.reenviarCorreoFlujoUnaVez()).catch((e) => console.error('[operadora] reenvío correo flujo', e.message));

@@ -20,7 +20,7 @@ export async function terminados({ escritos = null, tanda = null } = {}) {
   // Los que se están rehaciendo con las mejoras esperan a que les toque: su calendario de ahora es el de antes.
   const t = await (tanda || (await import('../mes/regenerar.js')).estadoTanda)(), esperan = new Set([...(t?.cola || []), ...(t?.faltan || [])]);
   const filas = (await pdb.q(`SELECT t.*, m.mejoras AS mes_mejoras FROM (${N.SQL_NEGOCIOS}) t JOIN prospeccion.meses m ON m.id = (t.mes_pub->>'id')::int
-    WHERE NOT t.baja AND NOT t.prueba AND t.place_id NOT LIKE 'chat:%' AND t.token IS NOT NULL AND m.estado='listo' AND m.listo_en IS NOT NULL AND m.calendario IS NOT NULL
+    WHERE NOT t.baja AND NOT t.prueba AND t.anuncio_en IS NULL AND t.place_id NOT LIKE 'chat:%' AND t.token IS NOT NULL AND m.estado='listo' AND m.listo_en IS NOT NULL AND m.calendario IS NOT NULL
       ORDER BY (m.mejoras IS NULL), m.listo_en, t.id`)).rows, out = [];
   for (const f of filas) {
     if (esperan.has(f.folio)) continue;

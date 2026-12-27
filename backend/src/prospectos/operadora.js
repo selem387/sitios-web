@@ -84,7 +84,7 @@ export async function migrarOperadora() {
 /** Prospectos que faltan por revisar, de más a menos reseñas. */
 async function candidatos(limite = 2, { sinDudosas = false } = {}) {
   return (await pdb.q(`SELECT n.* FROM prospeccion.negocios n
-    WHERE NOT n.baja AND n.revision_correo IS NULL AND coalesce(n.revision_estado, '') NOT IN ('descartado', 'fallo')
+    WHERE NOT n.baja AND n.anuncio_en IS NULL AND n.revision_correo IS NULL AND coalesce(n.revision_estado, '') NOT IN ('descartado', 'fallo')
       AND coalesce(nullif(n.celular, ''), nullif(n.telefono, '')) IS NOT NULL AND n.place_id IS NOT NULL
       AND NOT EXISTS (SELECT 1 FROM prospeccion.envios v WHERE v.negocio_id = n.id AND v.canal = 'whatsapp')
       AND NOT EXISTS (SELECT 1 FROM prospeccion.clics k WHERE k.negocio_id = n.id AND k.tipo IN ('elige', 'elige_cambios', 'whatsapp', 'baja'))

@@ -326,6 +326,7 @@ async function atenderBoton(cq, { turno }) {
   await tg('answerCallbackQuery', { callback_query_id: cq.id }).catch(() => {});
   const dato = String(cq.data || '');
   if (/^tur:/.test(dato)) return (await import('./turnos.js')).atenderBotonTurno(cq); // los negocios libres
+  if (/^anu:/.test(dato)) return (await import('./anuncio_produccion.js')).atenderBotonAnuncio(cq); // los que llegaron por el anuncio
   const x = dato.match(/^rx:(\d+):(ig|ms)$/);
   if (x && chat) return botonRed(cq, Number(x[1]), x[2] === 'ig' ? 'instagram' : 'messenger');
   const m = dato.match(/^rt:(\d+):(.+)$/s);

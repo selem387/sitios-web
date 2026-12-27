@@ -8,15 +8,15 @@
 // - `operadora` es otra cosa: a quién se le mandó la revisión y desde qué número sale el WhatsApp. Aquí no se toca.
 import * as pdb from './db.js';
 
-export const COLUMNAS = ['asignado_a text', 'asignado_en timestamptz'];
+export const COLUMNAS = ['asignado_a text', 'asignado_en timestamptz', 'anuncio_en timestamptz'];
 export const AJENO = 'Este negocio está asignado a otro operador.';
 
 /** Con qué se reconoce a un operador: su correo, o sus cuentas si entró con celular. La primera es la que se guarda. */
 export const claves = (cuenta) => [cuenta?.email ? String(cuenta.email).toLowerCase() : null, ...[cuenta?.id, ...(cuenta?.ids || [])].filter(Boolean).map((x) => `cuenta:${x}`)].filter(Boolean);
 const general = (cuenta) => !cuenta || cuenta.operador === 'general';
 
-/** ¿Es de otro operador? */
-export const ajeno = (n, cuenta) => Boolean(n?.asignado_a) && !general(cuenta) && !claves(cuenta).includes(n.asignado_a);
+/** ¿Es de otro operador? El que llegó por el anuncio (27-dic-2026, Sebastián: son líneas distintas) solo lo ve la cuenta general, hasta que se le asigne a alguien. */
+export const ajeno = (n, cuenta) => Boolean(n?.asignado_a || n?.anuncio_en) && !general(cuenta) && !claves(cuenta).includes(n.asignado_a);
 
 /** Se lo queda si nadie lo tiene. aprueba: lo aprobó o le escribió; entonces la cuenta general también se lo queda. → true si puede seguir; false si ya es de otro. */
 export async function tomar(n, cuenta, { q = pdb.q, aprueba = false } = {}) {
@@ -27,9 +27,9 @@ export async function tomar(n, cuenta, { q = pdb.q, aprueba = false } = {}) {
   if (!yo) return !n.asignado_a;
   await (await import('./negocios.js')).migrarNegocios({ q });
   // Una sola instrucción: si dos entran a la vez, la base deja pasar a uno.
-  const r = (await q(`UPDATE prospeccion.negocios SET asignado_a = $2, asignado_en = now() WHERE id = $1 AND asignado_a IS NULL RETURNING id`, [n.id, yo])).rows;
+  const r = (await q(`UPDATE prospeccion.negocios SET asignado_a = $2, asignado_en = now() WHERE id = $1 AND asignado_a IS NULL${general(cuenta) ? '' : ' AND anuncio_en IS NULL'} RETURNING id`, [n.id, yo])).rows;
   if (r.length) { console.log(`[negocios] ${n.folio} asignado a ${yo}`); return true; }
-  const a = (await q(`SELECT asignado_a FROM prospeccion.negocios WHERE id = $1`, [n.id])).rows[0];
+  const a = (await q(`SELECT asignado_a, anuncio_en FROM prospeccion.negocios WHERE id = $1`, [n.id])).rows[0];
   return !ajeno(a, cuenta);
 }
 

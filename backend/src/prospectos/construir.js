@@ -214,7 +214,7 @@ export function reanudar() {
     if (trabajando || cola.length) return;
     try {
       await pdb.migrar();
-      const ids = (await pdb.q(`SELECT id FROM prospeccion.negocios WHERE estado='autorizado' OR (estado='construyendo' AND actualizado < now() - interval '15 minutes') ORDER BY resenas DESC LIMIT 50`)).rows.map((r) => r.id);
+      const ids = (await pdb.q(`SELECT id FROM prospeccion.negocios WHERE anuncio_en IS NULL AND (estado='autorizado' OR (estado='construyendo' AND actualizado < now() - interval '15 minutes')) ORDER BY resenas DESC LIMIT 50`)).rows.map((r) => r.id);
       if (ids.length) encolar(ids);
     } catch (err) { console.error('[prospectos] reanudar', err.message); }
   };

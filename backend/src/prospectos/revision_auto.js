@@ -333,7 +333,7 @@ export function conteoReglas(rev) {
 
 async function siguientesDelLote(nombre, cuantos, excluir, de = null) {
   return (await pdb.q(`SELECT n.* FROM prospeccion.negocios n
-    WHERE NOT n.baja AND n.revision_correo IS NULL AND coalesce(n.revision_estado, '') NOT IN ('descartado', 'fallo', 'whatsapp_pendiente')
+    WHERE NOT n.baja AND n.anuncio_en IS NULL AND n.revision_correo IS NULL AND coalesce(n.revision_estado, '') NOT IN ('descartado', 'fallo', 'whatsapp_pendiente')
       AND n.token IS NOT NULL AND jsonb_array_length(coalesce(n.opciones, '[]'::jsonb)) > 0
       AND coalesce(nullif(n.celular, ''), nullif(n.telefono, '')) IS NOT NULL AND n.place_id IS NOT NULL
       AND NOT EXISTS (SELECT 1 FROM prospeccion.envios v WHERE v.negocio_id = n.id AND v.canal = 'whatsapp')

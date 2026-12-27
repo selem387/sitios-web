@@ -32,6 +32,7 @@ import { LEGADO } from './giros/index.js';
 import { refrescarAprobadas, aprobadasDe, listaConPlantillas } from './plantillas_ref.js';
 import { conCorreccionPlantilla } from './correccion_plantilla.js';
 import { conReglas, paraPropuesta, protegidosDe } from './reglas_activas.js';
+import { anotarIA } from '../medidor.js';
 // Solo si la página es de verdad esa opción del registro (las A–F de restaurantes son otras, con la misma letra).
 const nombrePlantilla = (pg) => { const op = porLetra(pg.letra); return op && op.nombre === pg.layout ? op.nombre : null; };
 import { ilustrativasActivas, RELLENABLES, rellenablesPara, construirRelleno, dependenciasReales, aplicarRelleno, conCredito } from './ilustrativas.js';
@@ -360,6 +361,7 @@ Responde SOLO JSON: {${sinDescripcion.length ? '"descripciones":{"nombre exacto 
       signal: AbortSignal.timeout(120000),
     });
     const j = await res.json();
+    anotarIA(j, config.anthropicModel);
     if (res.ok) gasto?.(j);
     if (!res.ok) throw new Error(`Claude: ${j?.error?.message || res.status}`);
     const t = (j.content || []).filter((x) => x.type === 'text').map((x) => x.text).join('');
