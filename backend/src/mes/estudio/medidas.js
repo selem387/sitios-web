@@ -5,7 +5,7 @@ import { norm } from './giros.js';
 import { mediana, diaDe, franjaDe } from './reglas.js';
 
 /** Sube cuando cambia lo que se calcula: lo guardado se vuelve a calcular desde lo crudo, sin gastar (index.js, reanalizar). */
-export const VERSION_ANALISIS = 1;
+export const VERSION_ANALISIS = 2;
 
 /* ---------------- Cómo abre ---------------- */
 const primera = (t) => String(t || '').split(/(?<=[.!?…\n])\s|\n/)[0].slice(0, 160);
@@ -44,13 +44,25 @@ export function queFunciona(medidas, { giro, estado = '', minimo } = {}) {
 }
 
 /* ---------------- Cuánto publica cada quien ---------------- */
+/** Instagram pone hasta tres fijadas al principio, que pueden ser de hace años: no dicen cada cuánto publica. Se reconocen porque después viene una más nueva. */
+const sinFijadas = (l) => l.filter((p, i) => i >= 3 || !l.slice(i + 1).some((x) => x.fecha > p.fecha));
 /** Publicaciones por semana y mezcla de formatos de cada cuenta, con lo que se alcanzó a leer. */
 export function ritmoDe(cuentas) {
-  return cuentas.filter((l) => l.length >= 3).map((l) => {
+  return cuentas.map(sinFijadas).filter((l) => l.length >= 3).map((l) => {
     const f = l.map((p) => +p.fecha).sort((a, b) => b - a), dias = Math.max(1, (f[0] - f.at(-1)) / 86400e3), n = {};
     for (const p of l) n[p.formato] = (n[p.formato] || 0) + 1;
     return { autor: l[0].autor, por_semana: Math.round(((l.length - 1) / dias) * 70) / 10, ultima: new Date(f[0]).toISOString().slice(0, 10), leidas: l.length, formatos: n };
   }).sort((a, b) => b.por_semana - a.por_semana);
+}
+
+/* ---------------- Lo que la gente busca ---------------- */
+// Las sugerencias de TikTok traen salones con nombre propio y de otras ciudades ("salón de eventos cochabamba"): solo sirve lo que dice qué quiere la gente.
+const DE_BUSCAR = /\b(cerca|alberca|piscina|jardin|patio|terraza|playa|precios?|cuanto|costo|barat[ao]s?|economic[ao]s?|gratis|pequen[ao]s?|grandes?|chic[ao]s?|elegantes?|modern[ao]s?|rustic[ao]s?|aesthetic|bonit[ao]s?|decorac\w*|decorad[ao]s?|disenos?|ideas?|recetas?|como|que|mejor(es)?|nuev[ao]s?|casa|domicilio|infantil(es)?|ninos|vista|noche|desayuno\w*|navidad\w*|amor|temporada|abiert[ao]s?|negocio|menu|paquetes?|sencill[ao]s?|lujo\w*)\b/;
+const LEJOS = /\b(houston|dallas|chicago|los angeles|miami|texas|tx|usa|cochabamba|la paz|bogota|medellin|cali|lima|quito|guayaquil|caracas|santiago|buenos aires|madrid|barcelona|monterrey|mty|guadalajara|gdl|cdmx|puebla|culiacan|tijuana|leon|queretaro|toluca|cancun|merida|hermosillo|chihuahua|veracruz|saltillo|torreon|morelia|uruapan|oaxaca|acapulco|mazatlan|aguascalientes|san luis|reynosa|juarez|villahermosa|tampico|zapopan|ecatepec)\b/;
+export function loQueBuscan(sugerencias, { giro, ciudad = '' } = {}) {
+  const base = new Set(norm(giro?.busca?.[0] || '').split(' ')), v = new Set();
+  return (sugerencias || []).filter((s) => { const x = norm(s), resto = x.split(' ').filter((w) => !base.has(w)).join(' ').replace(new RegExp(`\\b${norm(ciudad) || '-'}\\b`, 'g'), ' ');
+    return !v.has(x) && v.add(x) && !LEJOS.test(resto) && (DE_BUSCAR.test(resto) || temasDe(resto, giro).length > 0); });
 }
 
 /* ---------------- Huecos: lo que funciona o se busca y casi nadie publica ---------------- */

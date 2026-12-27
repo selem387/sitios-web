@@ -56,3 +56,21 @@ jobs:
             exit 1
           fi
           echo "Todos los archivos están en $carpeta"
+
+  # La mejora automática del analizador (rama mejora-analizador/<nombre>) solo puede tocar lo suyo, sin quitar pruebas ni frenos.
+  # Se usa la copia de main, no la del cambio.
+  frenos-analizador:
+    if: github.event_name == 'pull_request' && startsWith(github.head_ref, 'mejora-analizador/')
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: Dentro de sus límites
+        env:
+          RAMA: ${{ github.head_ref }}
+          BASE: ${{ github.event.pull_request.base.sha }}
+          CABEZA: ${{ github.event.pull_request.head.sha }}
+        run: |
+          git show "$BASE:.github/frenos-analizador.sh" > "$RUNNER_TEMP/frenos.sh"
+          bash "$RUNNER_TEMP/frenos.sh" "$BASE" "$CABEZA" "$RAMA"

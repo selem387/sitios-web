@@ -57,9 +57,9 @@ test('consultas: cuenta lo cobrado, respeta el tope y sin crédito se detiene', 
   let sig = res(200, { credits_remaining: 41, credits_charged: 1, items: [] });
   const sc = cliente({ clave: 'x', quedan: 2, anotar: async (n) => notas.push(n), fetchFn: async (u) => { urls.push(String(u)); return sig; } });
   await sc.pedir('/v2/instagram/user/posts', { handle: 'a' }); assert.equal(sc.saldo(), 41);
-  sig = res(500, { message: 'x' }); await assert.rejects(sc.pedir('/v2/x'), /500/); assert.deepEqual(notas, [1], 'lo que falla no se cobra');
-  sig = res(402, { message: 'Out of credits' }); await assert.rejects(sc.pedir('/v2/x'), SinCredito);
-  sig = res(200, {}); await sc.pedir('/v2/x'); await assert.rejects(sc.pedir('/v2/x'), SinPresupuesto);
+  sig = res(500, { message: 'x' }); await assert.rejects(sc.pedir('/v2/instagram/user/posts'), /500/); assert.deepEqual(notas, [1], 'lo que falla no se cobra');
+  sig = res(402, { message: 'Out of credits' }); await assert.rejects(sc.pedir('/v2/instagram/user/posts'), SinCredito);
+  sig = res(200, {}); await sc.pedir('/v2/instagram/user/posts'); await assert.rejects(sc.pedir('/v2/instagram/user/posts'), SinPresupuesto);
   assert.equal(urls.length, 4, 'al llegar al tope ya no pregunta'); assert.ok(!urls.some((u) => /x-api-key|clave/.test(u)));
 });
 const H = [{ id: 'h1', tipo: 'viral', red: 'tiktok', autor: 'cafe.luna', url: 'u', texto: 'tres errores que cometes cuando preparas tu café en casa', metricas: {} }, { id: 'h2', tipo: 'anuncio', red: 'meta_ads', autor: 'Tostador Maya', url: 'u', texto: 'Ven por tu latte', metricas: {} }];
