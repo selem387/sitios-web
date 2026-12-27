@@ -7,17 +7,24 @@ import * as pdb from '../../prospectos/db.js';
 import { cambiar, encendido } from '../../prospectos/automaticos.js';
 import { medir, nuevoGasto, textoGasto } from '../gasto.js';
 import { AJENAS } from '../material.js';
-import { giroDe, giroPorClave } from './giros.js';
-import { competenciaDe, publicacionesDe, anunciosDe, viralesDe, cuando, mesDe, semanaDe, periodoDe } from './reglas.js';
+import { giroDe, giroPorClave, norm } from './giros.js';
+import { competenciaDe, publicacionesDe, anunciosDe, viralesDe, candidatosDe, cuando, medidasDe, mesDe, semanaDe, periodoDe } from './reglas.js';
+import { CIUDAD, mismaCiudad, sello } from './lugar.js';
+import { buscarCuentas, hecho, migrarObjetivos, objetivoDe, objetivos, sembrar } from './objetivos.js';
+import { contarDudas, deResenas } from './dudas.js';
+import { VERSION_ANALISIS, deAnuncios, oportunidades, queFunciona, queSube, ritmoDe, senalesDe } from './medidas.js';
 import { cliente, hayClave, cargarClave, SinCredito, SinPresupuesto } from './consultas.js';
 import { sacarFormulas, VERSION } from './formulas.js';
 import { conMarca, leQueda, ofertaGrande } from './especial.js';
 
-export const CIUDAD = 'Mérida', CUENTAS = 8, TRANSCRITOS = 3, INTENTOS = 3;
+export { CIUDAD };
+export const CUENTAS = 8, TRANSCRITOS = 3, INTENTOS = 3, COMENTADAS = 3;
 /** Fórmulas que recibe un negocio para su mes, y cuánto vale un estudio si el siguiente no sale. */
 export const POR_NEGOCIO = 3, VIGENCIA = { mes: 45, semana: 10 };
 /** Lo más que gasta un estudio y el tope del mes para todos los giros juntos (ESTUDIO_TOPE_MES). */
-export const CUESTA = { mes: 2 + CUENTAS, semana: 3 + TRANSCRITOS };
+/** Mes: dos de anuncios, las cuentas, los comentarios de tres publicaciones y lo que la gente busca. Con cuenta propia o sin competencia dicha, una más por cada cosa. */
+export const CUESTA = { mes: 2 + CUENTAS + COMENTADAS + 1, semana: 3 + TRANSCRITOS };
+export const cuestaDe = (tipo, o = null) => CUESTA[tipo] + (tipo === 'mes' && o ? (o.propia ? 1 : 0) + (o.cuentas?.length || o.buscadas ? 0 : 1) : 0);
 export const topeMes = () => { const n = Number(process.env.ESTUDIO_TOPE_MES); return Number.isFinite(n) && n >= 0 && process.env.ESTUDIO_TOPE_MES ? n : 434; };
 /** Días que se deja descansar un estudio: uno hecho a fin de mes o de semana no se paga otra vez al cambiar el calendario. */
 export const DESCANSO = { mes: 20, semana: 5 };
@@ -53,12 +60,16 @@ export function migrar() {
       creado     timestamptz NOT NULL DEFAULT now(),
       PRIMARY KEY (giro, formula, semana));
     CREATE INDEX IF NOT EXISTS estudio_usos_negocio ON prospeccion.estudio_usos (negocio_id, mes);
-    CREATE TABLE IF NOT EXISTS prospeccion.estudio_consultas (mes text PRIMARY KEY, consultas int NOT NULL DEFAULT 0, saldo int)`).catch((e) => { listo = null; throw e; });
+    CREATE TABLE IF NOT EXISTS prospeccion.estudio_consultas (mes text PRIMARY KEY, consultas int NOT NULL DEFAULT 0, saldo int);
+    ALTER TABLE prospeccion.estudios ADD COLUMN IF NOT EXISTS crudo jsonb,      -- lo leído, corto y sin quién comentó: para volver a analizar sin gastar
+      ADD COLUMN IF NOT EXISTS analisis jsonb,                                 -- lo que se calculó con eso (medidas.js, dudas.js)
+      ADD COLUMN IF NOT EXISTS version int NOT NULL DEFAULT 0`).then(migrarObjetivos).catch((e) => { listo = null; throw e; });
   return listo;
 }
 
 const gastadas = async (ahora) => Number((await pdb.q('SELECT consultas FROM prospeccion.estudio_consultas WHERE mes=$1', [mesDe(ahora)])).rows[0]?.consultas || 0);
 
+const negociosDe = async (clave) => (await pdb.q(`SELECT id, tipo, giro, nombre FROM prospeccion.negocios n WHERE NOT coalesce((to_jsonb(n)->>'prueba')::boolean, false)`)).rows.filter((n) => giroDe(n)?.clave === clave).map((n) => n.id);
 /** Las cuentas de Instagram comprobadas de los negocios de ese giro que ya están en la base: son la competencia de verdad, en la misma ciudad. */
 export async function cuentasDe(giro, { cuantas = CUENTAS } = {}) {
   const filas = (await pdb.q(`SELECT folio, nombre, tipo, giro, redes, to_jsonb(n)->'redes_datos'->'ligas'->>'instagram' AS liga, resenas FROM prospeccion.negocios n
@@ -74,24 +85,49 @@ async function intentar(avisos, que, hacer) {
   try { return await hacer(); } catch (e) { if (e instanceof SinCredito || e instanceof SinPresupuesto) throw e; avisos.push(`${que}: ${e.message}`.slice(0, 200)); return null; }
 }
 const ciudadTexto = (c) => c.toLowerCase();
-async function buscarMes(giro, { sc, ciudad, ahora, avisos, cuentas }) {
-  const ads = [];
+/** Lo que se guarda de cada publicación y de cada video: corto, sin fotos ni datos de quien comenta. */
+const cortaPub = ({ autor, url, fecha, texto, me_gusta, comentarios, vistas, audio, duracion, formato, pagada, red }) => ({ red, autor, url, fecha, texto: texto.slice(0, 400), me_gusta, comentarios, vistas, audio, duracion, formato, ...(pagada ? { pagada } : {}) });
+const deGuardada = (p) => ({ ...p, fecha: new Date(p.fecha) });
+async function buscarMes(giro, { sc, ciudad, ahora, avisos, cuentas, objetivo }) {
+  const ads = [], estado = objetivo?.estado || '';
   for (const b of giro.busca.slice(0, 2)) ads.push(...((await intentar(avisos, `anuncios "${b}"`, () => sc.pedir('/v1/facebook/adLibrary/search/ads', { query: `${b} ${ciudadTexto(ciudad)}`, country: 'MX', status: 'ACTIVE' })))?.searchResults || []));
-  const l = await cuentas(giro), pubs = [];
-  for (const c of l) { const j = await intentar(avisos, `@${c.usuario}`, () => sc.pedir('/v2/instagram/user/posts', { handle: c.usuario, trim: 'true' })); if (j) pubs.push(publicacionesDe(j.items, c.usuario)); }
+  let l = await cuentas(giro);
+  if (!l.length && objetivo && !objetivo.buscadas) l = (await intentar(avisos, 'buscar su competencia', () => buscarCuentas(objetivo, { giro, sc }))) || [];
+  const leer = async (u) => { const j = await intentar(avisos, `@${u}`, () => sc.pedir('/v2/instagram/user/posts', { handle: u, trim: 'true' })); return j ? publicacionesDe(j.items, u) : null; }, pubs = [];
+  for (const c of l) { const x = await leer(c.usuario); if (x) pubs.push(x); }
   if (!l.length) avisos.push('ningún negocio de este giro tiene Instagram comprobado en la base');
-  const c = competenciaDe(pubs, { ahora });
-  return { hallazgos: [...c.mejores, ...anunciosDe(ads, { giro, ciudad, ahora })], cuando: cuando(c.medidas) };
+  const suyas = objetivo?.propia ? await leer(objetivo.propia) : null;
+  // Qué pregunta la gente: los comentarios de las más comentadas de la competencia. Se cuentan aquí mismo y no se guardan.
+  const c = competenciaDe(pubs, { ahora }), comentarios = [];
+  const conversadas = c.medidas.filter((p) => p.comentarios >= 3).sort((a, b) => b.comentarios - a.comentarios), porCuenta = new Set(), elegidas = [...conversadas.filter((p) => !porCuenta.has(p.autor) && porCuenta.add(p.autor)), ...conversadas].filter((p, i, x) => x.indexOf(p) === i).slice(0, COMENTADAS);
+  for (const p of elegidas) for (const x of (await intentar(avisos, 'comentarios', () => sc.pedir('/v2/instagram/post/comments', { url: p.url })))?.comments || []) comentarios.push({ texto: x?.text, quien: x?.user?.username, de: p.url, dueno: p.autor });
+  const sug = (await intentar(avisos, 'lo que se busca', () => sc.pedir('/v1/tiktok/search/suggestions', { query: giro.busca[0], region: 'MX' })))?.suggestions || [];
+  const crudo = { pubs: pubs.map((x) => x.map(cortaPub)), propias: suyas?.map(cortaPub) || null, sugerencias: sug.map((x) => String(x?.text || '').slice(0, 80)).filter(Boolean).slice(0, 12), dudas: contarDudas(comentarios, giro), comentadas: elegidas.length };
+  return { hallazgos: [...c.mejores, ...anunciosDe(ads, { giro, ciudad, estado, ahora })], cuando: cuando(c.medidas, { estado }), crudo };
 }
+/** Todo lo que se calcula con lo ya leído. No gasta: se puede repetir cuando cambian las reglas. antes: los estudios anteriores del mismo tipo, del más nuevo al más viejo. */
+export function analizar(f, { giro, estado = '', antes = [], ahora = new Date(f.listo_en || Date.now()) }) {
+  const c = f.crudo;
+  if (!c) return null;
+  if (f.tipo === 'semana') { const s = senalesDe(c.videos || [], { giro }); return { ...s, ...queSube(s, antes.map((x) => x.analisis).filter(Boolean)), dudas: c.dudas || null }; }
+  const cuentas = (c.pubs || []).map((l) => l.map(deGuardada)), medidas = cuentas.flatMap((l) => medidasDe(l, { ahora })), funciona = queFunciona(medidas, { giro, estado }), propias = (c.propias || []).map(deGuardada), mias = medidasDe(propias, { ahora });
+  const nuevas = antes[0]?.crudo?.sugerencias ? (c.sugerencias || []).filter((x) => !antes[0].crudo.sugerencias.some((y) => norm(y) === norm(x))) : [];
+  return { publicaciones: medidas.length, cuentas: new Set(medidas.map((p) => p.autor)).size, con_vistas: medidas.filter((p) => p.vistas > 0).length, funciona, ritmo: ritmoDe(cuentas), oportunidades: oportunidades(medidas, { giro, tema: funciona.tema, sugerencias: c.sugerencias }),
+    anuncios: deAnuncios(f.hallazgos.filter((h) => h.tipo === 'anuncio'), antes[0]?.hallazgos?.filter((h) => h.tipo === 'anuncio') || null), dudas: c.dudas || null, comentadas: c.comentadas || 0, sugerencias: c.sugerencias || [], sugerencias_nuevas: nuevas, resenas: c.resenas || null,
+    propia: mias.length ? { autor: mias[0].autor, publicaciones: mias.length, ritmo: ritmoDe([propias])[0] || null, funciona: queFunciona(mias, { giro, estado, minimo: { publicaciones: 4, cuentas: 1 } }), mejores: competenciaDe([propias], { ahora, r: { minimo: 6, veces: 1.5, vistas: 2, minimo_vistas: 5, madura: 2 * 86400e3, ventana: 120 * 86400e3, porCuenta: 4, tope: 4 } }).mejores } : null };
+}
+const anteriores = async (f) => (await pdb.q(`SELECT hallazgos, analisis, crudo->'sugerencias' AS sugerencias FROM prospeccion.estudios WHERE giro=$1 AND ciudad=$2 AND tipo=$3 AND id<>$4 AND listo_en IS NOT NULL AND ($5::timestamptz IS NULL OR listo_en < $5) ORDER BY listo_en DESC LIMIT 4`, [f.giro, f.ciudad, f.tipo, f.id, f.listo_en || null])).rows.map((x) => ({ ...x, crudo: { sugerencias: x.sugerencias } }));
 const sinTiempos = (t) => String(t || '').replace(/^WEBVTT.*$/m, '').replace(/^.*-->.*$/gm, '').replace(/\s+/g, ' ').trim().slice(0, 700);
 async function buscarSemana(giro, { sc, ahora, avisos }) {
-  const b = giro.busca, tiktoks = [];
+  const b = giro.viral || giro.busca, tiktoks = [];
   const reels = (await intentar(avisos, `reels "${b[0]}"`, () => sc.pedir('/v2/instagram/reels/search', { query: b[0], region: 'MX', language: 'es', date_posted: 'last-week' })))?.reels || [];
   for (const x of b.slice(0, 2)) tiktoks.push(...((await intentar(avisos, `tiktok "${x}"`, () => sc.pedir('/v1/tiktok/search/keyword', { query: x, region: 'MX', date_posted: 'this-week', sort_by: 'relevance' })))?.search_item_list || []));
-  const h = viralesDe({ reels, tiktoks }, { giro, ahora });
+  const h = viralesDe({ reels, tiktoks }, { giro, ahora }), videos = candidatosDe({ reels, tiktoks }, { giro, ahora });
+  // La búsqueda de Reels trae algunos comentarios de cada uno, sin costo.
+  const dudas = contarDudas(reels.flatMap((x) => (x?.comments || []).map((y) => ({ texto: y?.text, quien: y?.owner?.username || y?.owner?.id, de: x.shortcode, dueno: x?.owner?.username }))), giro);
   // El texto no dice cómo abre el video; lo que dice la voz, sí.
   for (const v of h.filter((x) => x.red === 'tiktok').slice(0, TRANSCRITOS)) { const j = await intentar(avisos, 'transcripción', () => sc.pedir('/v1/tiktok/video/transcript', { url: v.url, language: 'es' })); const t = sinTiempos(j?.transcript); if (t) v.dice = t; }
-  return { hallazgos: h, cuando: null };
+  return { hallazgos: h, cuando: null, crudo: { videos: videos.map(({ red, autor, url, fecha, texto, me_gusta, comentarios, compartidos, guardados, vistas, audio, seguidores, duracion }) => ({ red, autor, url, fecha, texto: texto.slice(0, 400), me_gusta, comentarios, compartidos, guardados, vistas, audio, seguidores, duracion })), dudas } };
 }
 
 const enMarcha = new Set();
@@ -103,26 +139,33 @@ export async function estudiar(clave, tipo, { ciudad = CIUDAD, ahora = new Date(
   if (!['mes', 'semana'].includes(tipo)) throw new Error(`tipo desconocido: ${tipo}`);
   await migrar();
   if (!deps.cliente) await cargarClave();
-  const giro = giroPorClave(clave), periodo = periodoDe(tipo, ahora), llave = `${clave} ${tipo} ${periodo}`, L = (t) => log(`${llave} ${t}`);
+  const giro = giroPorClave(clave), periodo = periodoDe(tipo, ahora), llave = `${clave}${sello(ciudad)} ${tipo} ${periodo}`, L = (t) => log(`${llave} ${t}`);
   if (!giro) throw new Error(`giro desconocido: ${clave}`);
+  const objetivo = await objetivoDe(clave, ciudad), cuesta = cuestaDe(tipo, objetivo);
+  // En Mérida, los negocios del giro que ya están comprobados; en otra ciudad, las cuentas que se dijeron. Las dichas van primero.
+  const cuentas = deps.cuentas || (async (g) => { const v = new Set(), propia = objetivo?.propia; return [...(objetivo?.cuentas || []), ...(mismaCiudad(ciudad, CIUDAD) ? await cuentasDe(g) : [])].filter((c) => c.usuario !== propia && !v.has(c.usuario) && v.add(c.usuario)).slice(0, CUENTAS); });
   if (enMarcha.has(llave)) return null;
   enMarcha.add(llave);
   try {
     const f = (await pdb.q(`INSERT INTO prospeccion.estudios (giro, ciudad, tipo, periodo) VALUES ($1,$2,$3,$4) ON CONFLICT (giro, ciudad, tipo, periodo) DO UPDATE SET latido=now() RETURNING *`, [clave, ciudad, tipo, periodo])).rows[0];
     if (['listo', 'vacio'].includes(f.estado)) return f;
-    const guardar = async () => { await pdb.q(`UPDATE prospeccion.estudios SET estado=$2, hallazgos=$3, formulas=$4, cuando=$5, avisos=$6, consultas=$7, gasto=$8, intentos=$9, latido=now(), listo_en=CASE WHEN $2 IN ('listo','vacio') THEN coalesce(listo_en, now()) END WHERE id=$1`,
-      [f.id, f.estado, JSON.stringify(f.hallazgos), JSON.stringify(f.formulas), f.cuando ? JSON.stringify(f.cuando) : null, JSON.stringify(f.avisos), f.consultas, JSON.stringify(f.gasto), f.intentos]); return f; };
+    const guardar = async () => { await pdb.q(`UPDATE prospeccion.estudios SET estado=$2, hallazgos=$3, formulas=$4, cuando=$5, avisos=$6, consultas=$7, gasto=$8, intentos=$9, latido=now(), crudo=$10, analisis=$11, version=$12, listo_en=CASE WHEN $2 IN ('listo','vacio') THEN coalesce(listo_en, now()) END WHERE id=$1`,
+      [f.id, f.estado, JSON.stringify(f.hallazgos), JSON.stringify(f.formulas), f.cuando ? JSON.stringify(f.cuando) : null, JSON.stringify(f.avisos), f.consultas, JSON.stringify(f.gasto), f.intentos, f.crudo ? JSON.stringify(f.crudo) : null, f.analisis ? JSON.stringify(f.analisis) : null, f.version || 0]); return f; };
     try {
       if (!f.hallazgos.length) {
         const quedan = topeMes() - await gastadas(ahora);
-        if (quedan < CUESTA[tipo]) throw new SinPresupuesto(`quedan ${Math.max(0, quedan)} consultas del tope de ${topeMes()} de este mes y este estudio puede usar ${CUESTA[tipo]}`);
-        const sc = (deps.cliente || cliente)({ quedan: CUESTA[tipo], anotar: async (n) => { f.consultas += n; await pdb.q(`INSERT INTO prospeccion.estudio_consultas (mes, consultas) VALUES ($1,$2) ON CONFLICT (mes) DO UPDATE SET consultas = prospeccion.estudio_consultas.consultas + $2`, [mesDe(ahora), n]); } });
+        if (quedan < cuesta) throw new SinPresupuesto(`quedan ${Math.max(0, quedan)} consultas del tope de ${topeMes()} de este mes y este estudio puede usar ${cuesta}`);
+        const sc = (deps.cliente || cliente)({ quedan: cuesta, anotar: async (n) => { f.consultas += n; await pdb.q(`INSERT INTO prospeccion.estudio_consultas (mes, consultas) VALUES ($1,$2) ON CONFLICT (mes) DO UPDATE SET consultas = prospeccion.estudio_consultas.consultas + $2`, [mesDe(ahora), n]); } });
         f.avisos = [];
         let r;
-        try { r = await (tipo === 'mes' ? buscarMes : buscarSemana)(giro, { sc, ciudad, ahora, avisos: f.avisos, cuentas: deps.cuentas || cuentasDe }); }
+        try { r = await (tipo === 'mes' ? buscarMes : buscarSemana)(giro, { sc, ciudad, ahora, avisos: f.avisos, cuentas, objetivo }); }
         finally { if (sc.saldo?.() != null) await pdb.q('UPDATE prospeccion.estudio_consultas SET saldo=$2 WHERE mes=$1', [mesDe(ahora), sc.saldo()]); }
         const visto = new Date(ahora).toISOString().slice(0, 10);
-        f.hallazgos = r.hallazgos.map((h, i) => ({ id: `h${i + 1}`, ...h, visto })); f.cuando = r.cuando;
+        f.hallazgos = r.hallazgos.map((h, i) => ({ id: `h${i + 1}`, ...h, visto })); f.cuando = r.cuando; f.crudo = r.crudo;
+        if (tipo === 'mes' && mismaCiudad(ciudad, CIUDAD)) f.crudo.resenas = await deResenas(await negociosDe(clave)).catch((e) => { f.avisos.push(`reseñas: ${e.message}`.slice(0, 200)); return null; });
+        // Lo calculado no puede tirar un estudio que ya se pagó: si algo truena, se guarda sin eso y se vuelve a calcular después.
+        try { f.analisis = analizar(f, { giro, estado: objetivo?.estado, antes: await anteriores(f), ahora }); f.version = VERSION_ANALISIS; } catch (e) { f.analisis = null; f.version = 0; f.avisos.push(`análisis: ${e.message}`.slice(0, 200)); }
+        if (ciudad !== CIUDAD) decirAnalisis(f, log);
         L(`${f.hallazgos.length} hallazgos con ${f.consultas} consultas${sc.saldo?.() != null ? `, quedan ${sc.saldo()} de crédito` : ''}${f.avisos.length ? `; ${f.avisos.join('; ')}` : ''}`);
         // Si todo lo que se pidió falló, no es que no haya: se intenta otra vez.
         if (!f.hallazgos.length && f.avisos.length && !f.consultas) throw new Error(f.avisos.join('; '));
@@ -131,7 +174,7 @@ export async function estudiar(clave, tipo, { ciudad = CIUDAD, ahora = new Date(
         f.estado = 'hallazgos'; await guardar();
       }
       f.gasto = { ...nuevoGasto(), ...f.gasto };
-      const x = await sacarFormulas(f.hallazgos, { giro, tipo, prefijo: `${clave}-${periodo}`, pedir: medir(f.gasto, deps.pedir), log: L });
+      const x = await sacarFormulas(f.hallazgos, { giro, tipo, prefijo: `${clave}${sello(ciudad)}-${periodo}`, pedir: medir(f.gasto, deps.pedir), log: L });
       if (!x.formulas.length) throw new Error(`ninguna fórmula pasó la revisión${x.rechazos.length ? `: ${x.rechazos.slice(0, 3).join(' | ')}` : ''}`);
       Object.assign(f, { formulas: x.formulas, estado: 'listo' }); f.gasto.version = VERSION;
       L(`${f.formulas.length} fórmulas, ${textoGasto(f.gasto)}`);
@@ -181,17 +224,27 @@ export async function girosActivos() {
   for (const n of filas) { const g = giroDe(n); if (g) cuenta.set(g.clave, (cuenta.get(g.clave) || 0) + 1); }
   return [...cuenta].sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0])).map(([clave, negocios]) => ({ clave, negocios }));
 }
-/** El estudio que toca ahora, o null. Los de un giro que ya falló esperan seis horas entre intentos. */
+/** Cómo va cada giro en una ciudad hoy: 'toca', 'espera' (falló hace menos de seis horas) o 'hecho'. */
+async function comoVa(ciudad, ahora) {
+  const hechos = new Map((await pdb.q('SELECT giro, tipo, estado, intentos, latido FROM prospeccion.estudios WHERE ciudad=$1 AND ((tipo=$2 AND periodo=$3) OR (tipo=$4 AND periodo=$5))', [ciudad, 'mes', mesDe(ahora), 'semana', semanaDe(ahora)])).rows.map((x) => [`${x.giro} ${x.tipo}`, x]));
+  // Lo viral es de todo México: en otra ciudad no se paga si ese giro ya lo tiene de esta semana en cualquiera.
+  const otra = ciudad !== CIUDAD, recientes = new Set((await pdb.q(`SELECT giro, tipo FROM prospeccion.estudios WHERE (ciudad=$1 OR ($5 AND tipo='semana' AND estado='listo')) AND estado IN ('listo','vacio') AND listo_en <= $2::timestamptz
+    AND listo_en > $2::timestamptz - (CASE tipo WHEN 'mes' THEN $3::int ELSE $4::int END) * interval '1 day'`, [ciudad, new Date(ahora).toISOString(), DESCANSO.mes, DESCANSO.semana, otra])).rows.map((x) => `${x.giro} ${x.tipo}`));
+  return (clave, tipo) => {
+    if (recientes.has(`${clave} ${tipo}`)) return 'hecho';
+    const h = hechos.get(`${clave} ${tipo}`);
+    if (h && (['listo', 'vacio'].includes(h.estado) || h.intentos >= INTENTOS)) return 'hecho';
+    return !h || !h.intentos || ahora - new Date(h.latido) > 6 * HORA ? 'toca' : 'espera';
+  };
+}
+/** El estudio que toca ahora, o null. Primero lo que alguien pidió, luego los giros de Mérida de siempre y al final los de otras ciudades que se renuevan. */
 export async function siguiente({ ciudad = CIUDAD, ahora = new Date(), giros = girosActivos } = {}) {
   await migrar();
-  const hechos = new Map((await pdb.q('SELECT giro, tipo, estado, intentos, latido FROM prospeccion.estudios WHERE ciudad=$1 AND ((tipo=$2 AND periodo=$3) OR (tipo=$4 AND periodo=$5))', [ciudad, 'mes', mesDe(ahora), 'semana', semanaDe(ahora)])).rows.map((x) => [`${x.giro} ${x.tipo}`, x]));
-  const recientes = new Set((await pdb.q(`SELECT giro, tipo FROM prospeccion.estudios WHERE ciudad=$1 AND estado IN ('listo','vacio') AND listo_en <= $2::timestamptz
-    AND listo_en > $2::timestamptz - (CASE tipo WHEN 'mes' THEN $3::int ELSE $4::int END) * interval '1 day'`, [ciudad, new Date(ahora).toISOString(), DESCANSO.mes, DESCANSO.semana])).rows.map((x) => `${x.giro} ${x.tipo}`));
-  for (const tipo of ['mes', 'semana']) for (const g of await giros()) {
-    if (recientes.has(`${g.clave} ${tipo}`)) continue;
-    const h = hechos.get(`${g.clave} ${tipo}`);
-    if (!h || (!['listo', 'vacio'].includes(h.estado) && h.intentos < INTENTOS && (!h.intentos || ahora - new Date(h.latido) > 6 * HORA))) return { clave: g.clave, tipo };
-  }
+  const l = await objetivos(), TIPOS = ['mes', 'semana'], de = async (o) => { const va = await comoVa(o.ciudad, ahora), x = TIPOS.map((t) => va(o.giro, t)), i = x.indexOf('toca'); return { toca: i >= 0 ? { clave: o.giro, tipo: TIPOS[i], ciudad: o.ciudad } : null, hecho: x.every((y) => y === 'hecho') }; };
+  for (const o of l.filter((x) => x.pedido)) { const x = await de(o); if (x.toca) return x.toca; if (x.hecho) await hecho(o.id); }
+  const va = await comoVa(ciudad, ahora), activos = await giros();
+  for (const tipo of TIPOS) for (const g of activos) if (va(g.clave, tipo) === 'toca') return { clave: g.clave, tipo, ciudad };
+  for (const o of l.filter((x) => x.renovar)) { const x = await de(o); if (x.toca) return x.toca; }
   return null;
 }
 const PAUSA = 'estudio_pausa';
@@ -209,7 +262,7 @@ export async function pasada({ ahora = new Date(), prendido = encendido, deps = 
     if (hasta && new Date(hasta) > ahora) return { pausa: hasta };
     const s = await siguiente({ ahora, ...(deps.giros ? { giros: deps.giros } : {}) });
     if (!s) return { nada: true };
-    try { const f = await estudiar(s.clave, s.tipo, { ahora, deps, log }); return { ...s, estado: f?.estado }; } catch (e) {
+    try { const f = await estudiar(s.clave, s.tipo, { ciudad: s.ciudad, ahora, deps, log }); return { ...s, estado: f?.estado }; } catch (e) {
       if (!(e instanceof SinCredito || e instanceof SinPresupuesto)) throw e;
       const h = new Date(+ahora + 24 * HORA).toISOString();
       await pdb.q('INSERT INTO prospeccion.config (clave, valor) VALUES ($1,$2) ON CONFLICT (clave) DO UPDATE SET valor=EXCLUDED.valor, actualizado=now()', [PAUSA, h]);
@@ -258,13 +311,38 @@ export async function decirEspeciales(log, { ahora = new Date() } = {}) {
   log(`de las especiales, apartadas para negocios: ${usadas}; ya en publicaciones: ${pubs}`);
   return { todas: todas.length, especiales: e.length, con_fecha: con.length };
 }
+/** Deja dicho en el registro lo que salió, con sus ligas, para poder revisarlo sin entrar a la base. No trae a nadie que comentó. */
+export function decirAnalisis(f, log) {
+  const k = `${f.giro}${sello(f.ciudad)} ${f.tipo} ${f.periodo}`, a = f.analisis;
+  for (const h of f.hallazgos) log(`${k} ${h.id} ${h.tipo} ${h.autor} ${h.url} ${h.fecha} ${JSON.stringify(h.metricas)} ${String(h.texto).slice(0, 180)}`);
+  for (const [x, v] of Object.entries(a || {})) log(`${k} análisis ${x}: ${JSON.stringify(v).slice(0, 2500)}`);
+}
+/**
+ * Cuando cambia lo que se calcula (VERSION_ANALISIS), los estudios vigentes se vuelven a analizar desde lo guardado: no busca nada ni gasta. Si el
+ * cálculo nuevo truena, se queda el que había. → cuántos
+ */
+export async function reanalizar({ log = (t) => console.log(`[estudio] ${t}`), version = VERSION_ANALISIS, calcular = analizar } = {}) {
+  await migrar();
+  const filas = (await pdb.q(`SELECT * FROM prospeccion.estudios WHERE crudo IS NOT NULL AND version < $1 AND listo_en > now() - interval '45 days' ORDER BY listo_en`, [version])).rows;
+  let n = 0;
+  for (const f of filas) {
+    try {
+      const o = await objetivoDe(f.giro, f.ciudad), a = calcular(f, { giro: giroPorClave(f.giro), estado: o?.estado, antes: await anteriores(f) });
+      await pdb.q('UPDATE prospeccion.estudios SET analisis=$2, version=$3 WHERE id=$1', [f.id, JSON.stringify(a), version]); n++;
+    } catch (e) { log(`${f.giro}${sello(f.ciudad)} ${f.tipo} ${f.periodo}: no se pudo volver a analizar, se queda el anterior (${e.message})`); }
+  }
+  if (filas.length) log(`análisis ${version}: ${n} de ${filas.length} estudios vueltos a calcular sin gastar búsquedas`);
+  return n;
+}
 /** Al arrancar: enciende la primera vez, se pone al día y deja dicho en qué quedó. */
 export async function arrancar(o = {}) {
   const log = o.log || ((t) => console.log(`[estudio] ${t}`)), nuevo = await encenderUnaVez(), di = async (que) => {
     const r = await resumen({ deps: o.deps }), l = r.estudios.filter((f) => [mesDe(o.ahora || new Date()), semanaDe(o.ahora || new Date())].includes(f.periodo));
-    log(`${que}: estudio_giro ${await encendido('estudio_giro')}, estudio_textos ${await encendido('estudio_textos')}; ${r.giros.length} giros (${r.giros.map((g) => `${g.clave} ${g.negocios}`).join(', ')}), máximo calculado ${r.consultas_al_mes_como_maximo} al mes; van ${r.gastadas_este_mes} de ${r.tope_del_mes} este mes; quedan ${r.saldo}; ${l.map((f) => `${f.giro} ${f.tipo} ${f.estado} ${f.formulas.length}f/${f.consultas}c`).join(', ')}`);
+    log(`${que}: estudio_giro ${await encendido('estudio_giro')}, estudio_textos ${await encendido('estudio_textos')}; ${r.giros.length} giros (${r.giros.map((g) => `${g.clave} ${g.negocios}`).join(', ')}), máximo calculado ${r.consultas_al_mes_como_maximo} al mes; van ${r.gastadas_este_mes} de ${r.tope_del_mes} este mes; quedan ${r.saldo}; ${l.map((f) => `${f.giro}${sello(f.ciudad)} ${f.tipo} ${f.estado} ${f.formulas.length}f/${f.consultas}c`).join(', ')}`);
   };
   await di(nuevo ? 'encendido' : 'al arrancar');
+  if (o.sembrar !== false && await sembrar()) log('se pidió el estudio de salones de eventos en Uruapan');
+  await reanalizar({ log });
   await reabrirVacios();
   const n = await ponerseAlDia(o);
   await decirEspeciales(log, o);
@@ -347,8 +425,8 @@ export async function ideaParaOferta(n, o, { giro = '', ahora = new Date(), pren
 export async function resumen({ clave = null, ahora = new Date(), deps = {} } = {}) {
   await migrar();
   if (!deps.cliente) await cargarClave();
-  const giros = await girosActivos(), semanas = 365.25 / 12 / 7, alMes = Math.ceil(giros.length * (CUESTA.mes + CUESTA.semana * semanas)), c = (await pdb.q('SELECT consultas, saldo FROM prospeccion.estudio_consultas WHERE mes=$1', [mesDe(ahora)])).rows[0];
+  const giros = await girosActivos(), otros = (await objetivos()).filter((x) => x.renovar), semanas = 365.25 / 12 / 7, alMes = Math.ceil((giros.length + otros.length) * (CUESTA.mes + CUESTA.semana * semanas) + otros.filter((x) => x.propia).length), c = (await pdb.q('SELECT consultas, saldo FROM prospeccion.estudio_consultas WHERE mes=$1', [mesDe(ahora)])).rows[0];
   const saldo = hayClave() || deps.cliente ? await (deps.cliente || cliente)({}).verSaldo().catch((e) => e.message) : 'falta SCRAPECREATORS_KEY';
-  const filas = (await pdb.q(`SELECT giro, ciudad, tipo, periodo, estado, hallazgos, formulas, cuando, avisos, consultas, gasto, intentos, listo_en FROM prospeccion.estudios WHERE $1::text IS NULL OR giro=$1 ORDER BY latido DESC LIMIT 40`, [clave])).rows;
+  const filas = (await pdb.q(`SELECT giro, ciudad, tipo, periodo, estado, hallazgos, formulas, cuando, avisos, consultas, gasto, intentos, listo_en, analisis FROM prospeccion.estudios WHERE $1::text IS NULL OR giro=$1 ORDER BY latido DESC LIMIT 40`, [clave])).rows;
   return { giros, consultas_al_mes_como_maximo: alMes, gastadas_este_mes: c?.consultas || 0, tope_del_mes: topeMes(), saldo, estudios: filas };
 }

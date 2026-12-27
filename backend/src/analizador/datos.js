@@ -5,6 +5,7 @@ import { giroDe, giroPorClave, norm } from '../mes/estudio/giros.js';
 import { VIGENCIA, migrar as migrarEstudios, cuentasDe } from '../mes/estudio/index.js';
 import { conMarca } from '../mes/estudio/especial.js';
 import { ligaBuena } from '../mes/estudio/reglas.js';
+import { mismaCiudad } from '../mes/estudio/lugar.js';
 import { ciudadDe } from './lugares.js';
 
 const DIA = 86400e3;
@@ -125,7 +126,7 @@ export async function analisis(n, { ahora = new Date() } = {}) {
   if (!giro) return vacio;
   const filas = (await pdb.q(`SELECT DISTINCT ON (tipo, ciudad) tipo, ciudad, periodo, hallazgos, formulas, listo_en FROM prospeccion.estudios
     WHERE giro=$1 AND estado='listo' AND listo_en IS NOT NULL ORDER BY tipo, ciudad, listo_en DESC`, [n.giro])).rows.filter((f) => ahora - new Date(f.listo_en) < VIGENCIA[f.tipo] * DIA);
-  const suya = (f) => norm(f.ciudad) === norm(n.ciudad), mes = filas.find((f) => f.tipo === 'mes' && suya(f)), semana = filas.find((f) => f.tipo === 'semana' && suya(f)) || filas.filter((f) => f.tipo === 'semana').sort((a, b) => new Date(b.listo_en) - new Date(a.listo_en))[0];
+  const suya = (f) => mismaCiudad(f.ciudad, n.ciudad), mes = filas.find((f) => f.tipo === 'mes' && suya(f)), semana = filas.find((f) => f.tipo === 'semana' && suya(f)) || filas.filter((f) => f.tipo === 'semana').sort((a, b) => new Date(b.listo_en) - new Date(a.listo_en))[0];
   const elegidas = new Set((n.competidores || []).map((c) => c.usuario)), grupos = new Map();
   for (const h of (mes?.hallazgos || []).filter((x) => x.tipo === 'competencia' && buena(x) && !esSuya(n, x.autor))) grupos.set(h.autor, [...(grupos.get(h.autor) || []), h]);
   const competencia = [...grupos].map(([autor, posts]) => ({ autor, elegida: elegidas.has(String(autor).toLowerCase()), posts })).sort((a, b) => b.elegida - a.elegida);
