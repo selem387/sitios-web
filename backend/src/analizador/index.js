@@ -13,6 +13,9 @@ import * as D from './datos.js';
 import { buscar, redesDe } from './lugares.js';
 import { escribirFrases, VERSION } from './frases.js';
 import * as V from './pagina.js';
+import { giroPorClave, TODOS } from '../mes/estudio/giros.js';
+import { estadoDe } from '../mes/estudio/lugar.js';
+import { ciudadDe } from './lugares.js';
 
 const SIN = { 'cache-control': 'no-store', 'x-robots-tag': 'noindex' }, HOY = 'analizador_ejemplo';
 
@@ -29,6 +32,12 @@ export async function ejemplo(cual = 'cafeteria') {
   return { llave, n };
 }
 const igual = (a, b) => { const x = Buffer.from(String(a)), y = Buffer.from(String(b)); return x.length === y.length && crypto.timingSafeEqual(x, y); };
+
+/** Lo que le dice al operador antes de pedirlo: si ya está pedido, o cuánto puede gastar. */
+async function costoDe(n) {
+  const E = await import('../mes/estudio/index.js'), O = await import('../mes/estudio/objetivos.js'), o = n.giro ? await O.objetivoDe(n.giro, n.ciudad) : null;
+  return o?.pedido ? 'Ya está pedido. Se hace en unos minutos.' : `Solo lo ves tú. Usa hasta ${E.CUESTA.mes + E.CUESTA.semana + 2} búsquedas.`;
+}
 
 /* ---------------- Rutas ---------------- */
 export function registrarAnalizador(app, deps = {}) {
@@ -107,8 +116,20 @@ export function registrarAnalizador(app, deps = {}) {
     const a = await D.analisis(n), mios = await D.misNegocios(cuenta);
     await pdb.q('UPDATE prospeccion.analizador SET visto=now() WHERE id=$1', [n.id]);
     hacerFrases(n, a.ideas);
-    return html(c, V.paginaAnalisis(n, a, { nota: await nota(cuenta), varios: Boolean(cuenta.operador) || mios.length > 1 }));
+    return html(c, V.paginaAnalisis(n, a, { nota: await nota(cuenta), varios: Boolean(cuenta.operador) || mios.length > 1, estudiar: cuenta.operador === 'general' && n.ciudad ? await costoDe(n) : null }));
   }));
+  // Solo el operador general: pide el estudio de ese giro en esa ciudad. Gasta búsquedas del tope del mes; un cliente no puede.
+  app.post('/analizador/:id{[0-9]+}/estudiar', suyo(async (c, n, cuenta) => {
+    if (cuenta.operador !== 'general') return html(c, V.paginaNoEsta(), 404);
+    const E = await import('../mes/estudio/index.js'), O = await import('../mes/estudio/objetivos.js'), estado = estadoDe(ciudadDe(n.direccion).estado)?.nombre;
+    if (n.giro && n.ciudad) {
+      await O.ponerObjetivo({ giro: n.giro, ciudad: n.ciudad, estado, propia: n.redes?.instagram || undefined, ...((n.competidores || []).length ? { cuentas: n.competidores } : {}) });
+      (async () => { for (let i = 0; i < 2; i++) await E.pasada(deps.estudio ? { deps: deps.estudio } : {}); })().catch((e) => console.error('[analizador] estudiar', e.message));
+    }
+    return ir(c, `/analizador/${n.id}`);
+  }, { post: true }));
+  app.get('/analizador/:id{[0-9]+}/giro', suyo(async (c, n) => { await D.migrar(); const g = TODOS(), suyo_ = n.giro && giroPorClave(n.giro); return html(c, V.paginaGiro({ n, giros: suyo_ && !g.some((x) => x.clave === suyo_.clave) ? [suyo_, ...g] : g })); }));
+  app.post('/analizador/:id{[0-9]+}/giro', suyo(async (c, n, cuenta, b) => { if (TODOS().some((g) => g.clave === textoDe(b.giro)) || textoDe(b.giro) === n.giro) await D.cambiarGiro(n.id, textoDe(b.giro)); return ir(c, `/analizador/${n.id}`); }, { post: true }));
   app.get('/analizador/:id{[0-9]+}/frases', suyo(async (c, n) => {
     const { ideas } = await D.analisis(n), { INTENTOS } = await import('./frases.js');
     return c.json({ frases: n.frases, escribiendo: ideas.some((x) => !n.frases[x.id] && Number(n.intentos[x.id] || 0) < INTENTOS + 1) }, 200, SIN);

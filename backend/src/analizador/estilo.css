@@ -52,6 +52,10 @@ section{padding-top:32px;display:grid;gap:14px}section>.sub{margin-top:-8px}
 .post+.post{border-top:1px solid var(--linea);padding-top:14px;margin-top:4px}.post{display:grid;gap:8px}
 .t>a,.post>a{justify-self:start;padding-block:6px}
 .nada{border:1px dashed #A9B0BC;border-radius:12px;padding:20px 16px;color:var(--suave)}
+select{width:100%;min-height:52px;border:1px solid #8A92A0;border-radius:10px;background:var(--panel);padding:10px 14px;font:inherit;font-size:16px;color:inherit}
+.datos{display:grid;gap:12px}.datos>div{display:grid;gap:2px}.datos dt{font-size:14px;color:var(--suave)}.datos dd b{display:block;font-size:18px;line-height:1.35}
+.puntos{display:grid;gap:8px}.puntos li{padding-left:14px;position:relative;overflow-wrap:anywhere}.puntos li::before{content:"";position:absolute;left:0;top:.62em;width:5px;height:5px;border-radius:50%;background:var(--acento)}
+@media(min-width:760px){.datos{grid-template-columns:1fr 1fr;gap:18px 28px}}
 details summary{cursor:pointer;font-weight:600;color:var(--acento);padding-block:8px}
 @media(min-width:760px){h1{font-size:34px}main{padding-top:40px}.dos{display:grid;grid-template-columns:1fr 1fr;gap:14px;align-items:start}.dos>*{height:100%}.dos .t{align-content:start}.res .w,.res.w{max-width:1080px}}
 @media(min-width:420px){.b1.ancho{justify-self:start}}
