@@ -21,6 +21,8 @@ export const ajeno = (n, cuenta) => Boolean(n?.asignado_a) && !general(cuenta) &
 /** Se lo queda si nadie lo tiene. aprueba: lo aprobó o le escribió; entonces la cuenta general también se lo queda. → true si puede seguir; false si ya es de otro. */
 export async function tomar(n, cuenta, { q = pdb.q, aprueba = false } = {}) {
   if (general(cuenta) && !(aprueba && cuenta?.email)) return true;
+  // El que ya se le dio a otra operadora (hoy, Blanca) sigue siendo para ella: si pasara a la general, también cambiaría con qué marca se le escribe.
+  if (general(cuenta) && n.operadora && n.operadora.toLowerCase() !== (await import('./operadora.js')).CORREO_OPERADORA()) return true;
   const [yo] = claves(cuenta);
   if (!yo) return !n.asignado_a;
   await (await import('./negocios.js')).migrarNegocios({ q });
