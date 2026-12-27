@@ -54,7 +54,7 @@ export function fechasPara(familia, desde, hasta, { fechas = LISTA.fechas, maxim
 }
 
 /** Lo que se guarda en la publicación: en qué día va, hasta cuándo sirve y de qué habla (así se puede rehacer aunque la lista ya haya cambiado). */
-export const marca = (x) => ({ fecha: x.sale, vence: x.vence, fecha_local: { clave: x.clave, nombre: x.nombre, cuando: x.cuando, que: x.que, ...(x.idea ? { idea: x.idea } : {}) } });
+export const marca = (x) => ({ fecha: x.sale, vence: x.vence, fecha_local: { clave: x.clave, nombre: x.nombre, cuando: x.cuando, que: x.que, ...(x.aviso ? { aviso: x.aviso } : {}), ...(x.idea ? { idea: x.idea } : {}) } });
 /** El material de una publicación que habla de una fecha la lleva consigo (guion.js la lee de aquí). */
 export const conFecha = (m, p) => (p?.fecha_local ? { ...m, fecha_local: p.fecha_local } : m);
 
@@ -65,6 +65,8 @@ const DIA_LETRA = ['', 'uno|primero', 'dos', 'tres', 'cuatro', 'cinco', 'seis', 
 const PARTICIPA = /\b(participa(mos|remos)|somos (la )?sede|sede oficial|patrocin\w+|nuestro (stand|puesto)|(estaremos|vamos a estar|nos vemos|encu[eé]ntranos|b[uú]scanos) en (el|la|los) (m[eé]rida|carnaval|filey|feria|festival|evento)|aliad[oa]s? del?)\b/i;
 // Lo que se antoja inventar para una fiesta: solo se dice si está en los datos del negocio.
 const INVENTA = /\b(edici[oó]n (especial|limitada)|men[uú] (especial|navide[ñn]o|de temporada)|(platillo|sabor|bebida|postre|paquete)s? (especial(es)?|de temporada|navide[ñn][oa]s?)|nuevos? sabor(es)?|(taco|hamburguesa|pizza|latte|caf[eé]|roll|postre|c[oó]ctel)s? (especial(es)? )?de (reyes|la candelaria|san valent[ií]n|navidad|(d[ií]a de )?muertos|(la )?posadas?|esa fiesta)|inspirad[ao]s? en|(cena|evento|noche) especial)\b/gi;
+// En una fiesta en que muchos cierran no se dice horario (ensayo del 27-dic-2026: un café "de 8 a 10, todos los días" para el 25 de diciembre).
+const ABRE = /\b(todos los d[ií]as|abrimos|abiertos?|horarios?|de (\d{1,2}(:\d\d)?|ocho|nueve|diez|once) (de la ma[ñn]ana )?a (\d{1,2}|la|las|ocho|nueve|diez|once)|\d{1,2}(:\d\d)? ?[ap]\.? ?m\b|(mesa|comida|cena|reserv\w+|apart\w+)( \S+){0,3} (del|para el|el) (25|veinticinco)|ese d[ií]a (los|te|las) esperamos|(los|te|las) esperamos (ese d[ií]a|el 25|cuando se acabe|despu[eé]s del recalentado))/i;
 /** Reglas de más para la que habla de una fecha. x: la fecha; p: la publicación; texto: todo lo que se ve y se oye; datos: el material del negocio. → [motivos] */
 export function revisarLocal(x, p, texto, datos = '') {
   const mal = [], t = norm(texto), largo = (s) => String(s || '').replace(/\*/g, '').length;
@@ -74,13 +76,15 @@ export function revisarLocal(x, p, texto, datos = '') {
   if (!t.includes(norm(corto(x)))) mal.push(`no nombra ${x.nombre}`);
   const inventa = (texto.match(INVENTA) || []).find((s) => !norm(datos).includes(norm(s)));
   if (inventa) mal.push(`ofrece algo para la fecha que no está en los datos ("${inventa}")`);
+  if (x.aviso && ABRE.test(texto)) mal.push(`no sabemos si ese día abre: no digas horario ("${ABRE.exec(texto)[0]}")`);
   if (PARTICIPA.test(texto)) mal.push('dice que el negocio participa en el evento, y no lo sabemos');
   return mal;
 }
 /** La publicación con su fecha tapada ("el 6 de enero" → "ese día"), para revisar lo demás con las reglas de siempre: "mañana", "este viernes" u otro mes siguen sin pasar. */
 export function taparFecha(x, p) {
   const dias = (x.cuando.match(/\d+/g) || []).map((n) => `${n}|${DIA_LETRA[Number(n)]}`), mes = /(\p{L}+)$/u.exec(x.cuando)?.[1] || '', re = (s) => new RegExp(s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'), 'gi'), junto = norm(x.nombre).replace(/[^a-z0-9]/g, '');
-  const t = (s) => String(s ?? '').replace(re(x.cuando), 'ese día').replace(re(x.nombre), 'esa fiesta').replace(mes ? new RegExp(`(?<![\\p{L}\\d])(${dias.length === 2 ? `(${dias[0]}) al (${dias[1]})|` : ''}${dias.join('|')}) de ${mes}(?!\\p{L})`, 'giu') : /$^/, 'ese día').replace(/#[\p{L}\d]+/gu, (h) => (norm(h.slice(1)) === junto ? '#Fiesta' : h));
+  // "Rosca de Reyes" es el pan, no otra fecha.
+  const t = (s) => String(s ?? '').replace(re(x.cuando), 'ese día').replace(/D[ií]a de Reyes/i.test(x.nombre) ? /\brosca de reyes\b/gi : /$^/, 'rosca').replace(re(x.nombre), 'esa fiesta').replace(mes ? new RegExp(`(?<![\\p{L}\\d])(${dias.length === 2 ? `(${dias[0]}) al (${dias[1]})|` : ''}${dias.join('|')}) de ${mes}(?!\\p{L})`, 'giu') : /$^/, 'ese día').replace(/#[\p{L}\d]+/gu, (h) => (norm(h.slice(1)) === junto ? '#Fiesta' : h));
   return { ...p, texto: t(p.texto), escenas: p.escenas.map((e) => ({ ...e, pantalla: t(e.pantalla).replace(/\*/g, '') === String(e.pantalla).replace(/\*/g, '') ? e.pantalla : t(e.pantalla), voz: t(e.voz) })), cta: { ...p.cta, titulo: t(p.cta?.titulo), accion: t(p.cta?.accion), voz: t(p.cta?.voz) } };
 }
 const norm = (s) => String(s || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();

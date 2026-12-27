@@ -33,7 +33,8 @@ export async function ensayar({ ensayo = ENSAYO, log = (t) => console.log(`[ensa
  * verdad (escribirLocales, escribirOferta), pero con un mes inventado: solo deja los textos en el registro, no guarda publicaciones, no toca
  * calendarios y suelta las ideas que apartó. No usa búsquedas. Unos centavos, una sola vez por clave.
  */
-export const IDEAS = { clave: 'ideas_fecha_1', casos: [['prueba', '2027-02-01'], ['43khae', '2027-01-04'], ['43khae', '2027-12-10'], ['g49mj2', '2027-12-10']], oferta: '2x1 en hamburguesas clásicas los martes' };
+// La primera vuelta (ideas_fecha_1) escribió 7 de 7; en la de Navidad el café daba su horario del 25 sin saber si abre, y de ahí el aviso.
+export const IDEAS = { clave: 'ideas_fecha_2', casos: [['prueba', '2027-12-18'], ['43khae', '2027-12-18'], ['g49mj2', '2027-12-18'], ['43khae', '2027-01-04']], oferta: null };
 export async function ensayarIdeas({ ensayo = IDEAS, log = (t) => console.log(`[ensayo ideas] ${t}`), deps = {} } = {}) {
   const q = deps.q || pdb.q;
   if (!deps.q && !pdb.activo()) return null;
@@ -53,7 +54,7 @@ export async function ensayarIdeas({ ensayo = IDEAS, log = (t) => console.log(`[
       id = -(n.id * 10 + i); // un número que no es de ningún negocio: lo que aparte no cuenta para el de verdad
       const como = { ...n, id, prueba: false, entrevista_id: de.entrevista_id };
       for (const p of await escribirLocales({ flotante: true, inicio, publicaciones: [] }, como, m, { escribir: escribe, prendido: async () => true, L })) { van.escritas++; if (p.formula) van.con_idea++; L(`${p.fecha_local.nombre}, sale ${p.fecha} → ${dicha(p)}`); }
-      if (folio !== 'prueba') continue;
+      if (folio !== 'prueba' || !ensayo.oferta) continue;
       // Sin una promoción grande confirmada, las que viven de un descuento se quedan guardadas.
       for (const o of [{ id: 1, tipo: 'promocion', texto: '10% de descuento en malteadas' }, { id: 2, tipo: 'precio', texto: 'Hamburguesa clásica a $95' }]) L(`"${o.texto}": ${(await ideaParaOferta(como, o, { giro: m.giro }))?.nombre || 'ninguna idea de descuento, se quedan guardadas'}`);
       const o = { id: 3, tipo: 'promocion', texto: ensayo.oferta }, idea = await ideaParaOferta(como, o, { giro: m.giro }), p = idea && await escribirOferta(m, o, { escribir: escribe, log: L, idea });
