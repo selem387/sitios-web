@@ -3,6 +3,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { Hono } from 'hono';
 import { rutasConectarCorto, destinoValido, diagnostico, olvidar, URL_LISTO } from '../src/referidos/conectar_corto.js';
+import { config } from '../src/config.js';
 
 process.env.PUBLICADOR_SERVICIO_CLAVE ||= 'clave-prueba';
 const FB = 'https://publicador.timewins.ai/conectar/AbCdEf123456GhIj';
@@ -32,6 +33,17 @@ test('facebook lleva a la página de conexión del publicador y da de alta la em
   assert.equal(r.headers.get('cache-control'), 'no-store');
   assert.deepEqual(llamadas.map((l) => l.ruta), ['/v1/servicio/conexiones/meta/liga']);
   assert.deepEqual(llamadas[0].b, { externo: { sistema: 'timewins-enlaces', id: 'cherangueran' }, nombre: 'Cheranguerán', agencia_emails: ['general@ejemplo.com'] });
+});
+
+test('funciona aunque el publicador se llame por su dirección interna, como en producción', async () => {
+  const antes = config.publicadorUrl;
+  config.publicadorUrl = 'http://publicador_api:3000';
+  try {
+    const { app } = montar();
+    const r = await app.request('/redes/conectar/cherangueran/facebook');
+    assert.equal(r.status, 302);
+    assert.equal(r.headers.get('location'), FB);
+  } finally { config.publicadorUrl = antes; }
 });
 
 test('youtube pide una liga nueva de Google para esa empresa y regresa a timewins.ai', async () => {
