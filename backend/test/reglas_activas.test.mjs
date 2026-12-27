@@ -83,6 +83,7 @@ test('los avisos son cortos y la página pública no enseña el pedido de una op
   const t = textoRegla(r, { id: 9, grupo: 9, pedido: "cambia 'bacon' por 'tocino'" });
   assert.match(t, /^Regla 4 activa para las páginas nuevas\.\n\nLas páginas nuevas dirán tocino\./);
   assert.match(t, /3 sitios de muestra/); assert.match(t, /0\.03 dólares/); assert.ok(t.length < 700); assert.ok(!t.includes('—'));
+  assert.match(textoRegla({ ...r, efecto: { css: [{ letra: 'F', css: '' }] } }, null), /vale para la plantilla F\./);
   const h = pagina([{ ...r, estado: 'en_fila', explicacion: null, regla: 'texto crudo de Fonda Lupita' }, r]);
   assert.ok(!h.includes('Fonda Lupita')); assert.match(h, /Usar tocino/); assert.match(h, /noindex/);
 });

@@ -126,7 +126,18 @@ test('del botón a la regla activa', { skip: !PG && 'sin PRUEBAS_PG_URL' }, asyn
     assert.equal(r.estado, 'no_paso'); assert.match(r.nota, /desborde/);
     assert.equal(A.reglasActivas().length, 1);
     assert.match(ultimo().text, /no entró al generador; las páginas nuevas siguen igual/);
-    mundo.rompe = null; mundo.guion = [{ ...s, textos: [{ de: 'ensalada', a: 'verduras' }] }];
+    // Que se arregle en una página pero no en otra de la misma plantilla tampoco basta.
+    mundo.rompe = null; mundo.ver = { arregla: 'no', dana: false, detalle: 'siguen las franjas' }; mundo.guion = [s, s, s];
+    await q(`UPDATE prospeccion.reglas_candidatas SET estado='en_fila', intentos=0 WHERE id=$1`, [r.id]);
+    await correr();
+    r = await regla(p);
+    assert.equal(r.estado, 'no_paso'); assert.match(r.nota, /sigue sin cumplirse/);
+    // Ni que se vea bien después, si antes ya se veía bien: ahí no se comprobó nada (pasó en el ensayo en vivo).
+    mundo.ver = { arregla: 'ya_cumplia', dana: false, detalle: 'ya llenaban' }; mundo.guion = [s, s, s];
+    await q(`UPDATE prospeccion.reglas_candidatas SET estado='en_fila', intentos=0 WHERE id=$1`, [r.id]);
+    await correr();
+    assert.match((await regla(p)).nota, /no se puede comprobar/);
+    mundo.ver = { arregla: 'si', dana: false, detalle: 'bien' }; mundo.guion = [{ ...s, textos: [{ de: 'ensalada', a: 'verduras' }] }];
     await q(`UPDATE prospeccion.reglas_candidatas SET estado='en_fila', intentos=0 WHERE id=$1`, [r.id]);
     await correr();
     r = await regla(p);
