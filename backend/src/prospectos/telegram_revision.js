@@ -189,6 +189,7 @@ export async function iniciarRevision() {
     await tg('setMyDescription', { description: 'Avisos de los prospectos de Intiviso por WhatsApp. Comparte tu número para recibirlos.' }).catch(() => {});
     console.log('[revision] bot listo');
     if (pdb.activo()) await (await import('./avisos_quien.js')).bitacoraAvisos().catch((e) => console.error('[avisos]', e.message));
+    await (await import('./recados.js')).mandarRecados().catch((e) => console.error('[recados]', e.message));
     await encenderUnaVez().catch((e) => console.error('[revision] encender telegram', e.message));
     await reenviarFlujoUnaVez().catch((e) => console.error('[revision] reenvío flujo', e.message));
   } catch (err) { console.error('[revision] inicio', err.message); }
