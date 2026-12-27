@@ -6,14 +6,19 @@
 //     foto, su texto) o algo que también saldría mal en otros sitios (diseño general o falla del generador)?
 //  2. Agrupar los pedidos generales que se parecen y, cuando el mismo problema se repite en negocios distintos,
 //     dejarlo como regla candidata en prospeccion.reglas_candidatas con estado 'propuesta'.
-// Una candidata solo cambia de estado cuando Sebastián decide (aprobada / rechazada). Aprobar no la mete sola al
-// generador: queda en fila para programarla y probarla con capturas, como cualquier otra regla.
+// Una candidata solo cambia de estado cuando Sebastián decide (aprobada / rechazada). Lo que él manda con el botón "Al
+// generador" no pasa por aquí: reglas_generador.js lo escribe, lo prueba y lo activa, y lo guarda en esta misma tabla con
+// clave pedido-N (esas filas esta evaluación no las toca).
 // Nada de esto manda mensajes a la operadora ni a prospectos.
 import * as pdb from './db.js';
 import { pedirJSON, MODELO_ARI, MODELO_MEMORIA } from '../entrevista/claude.js';
 import { config } from '../config.js';
 import { migrarPedidos } from './pedidos.js';
 
+// pedirJSON contesta {data, usage}. Se leía directo y nunca se clasificó nada hasta el 27-dic-2026.
+const datos = (r) => r?.data ?? r ?? {};
+/** Filas que salieron del botón "Al generador" (reglas_generador.js). */
+const DEL_BOTON = /^(pedido|ensayo)-\d+$/;
 const corto = (s, n) => (s == null ? '' : String(s).replace(/\s+/g, ' ').trim().slice(0, n));
 
 // Lo que el generador y la revisión ya cumplen: una candidata que diga lo mismo no se propone.
@@ -98,7 +103,7 @@ export async function clasificarNuevos({ q = pdb.q, pedir = pedirJSON, tanda = 2
     const parte = filas.slice(i, i + tanda);
     const r = await pedir({ system: SISTEMA_CLASIFICAR, contenido: `Pedidos de la operadora:\n${parte.map(lineaPedido).join('\n')}`, schema: ESQUEMA_CLASIFICAR, model: MODELO_MEMORIA, max_tokens: 4000 });
     const validos = new Set(parte.map((p) => p.id));
-    for (const c of Array.isArray(r?.pedidos) ? r.pedidos : []) {
+    for (const c of Array.isArray(datos(r).pedidos) ? datos(r).pedidos : []) {
       const id = Number(c.id);
       if (!validos.has(id) || !ESQUEMA_CLASIFICAR.properties.pedidos.items.properties.categoria.enum.includes(c.categoria)) continue;
       validos.delete(id);
@@ -150,17 +155,18 @@ export async function agruparEnReglas({ q = pdb.q, pedir = pedirJSON, minimo = M
   const pedidos = (await q(`SELECT id, negocio_id, folio, giro, letra, clasificacion, categoria, pedido FROM prospeccion.pedidos_operadora
     WHERE estado = 'clasificado' AND categoria IN ('diseno_general', 'falla_generador') ORDER BY id DESC LIMIT 300`)).rows;
   if (!pedidos.length) return { candidatas: 0, propuestas: 0 };
-  const existentes = (await q(`SELECT id, clave, regla, estado, pedidos FROM prospeccion.reglas_candidatas ORDER BY id`)).rows;
-  const contenido = `Candidatas existentes:\n${existentes.map((e) => `- ${e.clave} (${e.estado}): ${corto(e.regla, 200)}`).join('\n') || '(ninguna)'}\n\nPedidos:\n${pedidos.map((p) => `#${p.id} [giro: ${corto(p.giro, 40) || '?'} · plantilla ${p.letra || '?'}] ${corto(p.clasificacion, 200)} — pidió: ${corto(p.pedido, 200)}`).join('\n')}`;
+  const todas = (await q(`SELECT id, clave, regla, estado, pedidos FROM prospeccion.reglas_candidatas ORDER BY id`)).rows;
+  const existentes = todas.filter((e) => !DEL_BOTON.test(e.clave)), activas = todas.filter((e) => DEL_BOTON.test(e.clave) && e.estado === 'aplicada');
+  const contenido = `Candidatas existentes:\n${existentes.map((e) => `- ${e.clave} (${e.estado}): ${corto(e.regla, 200)}`).join('\n') || '(ninguna)'}${activas.length ? `\n\nReglas que ya están activas en el generador (no las propongas otra vez):\n${activas.map((e) => `- ${corto(e.regla, 200)}`).join('\n')}` : ''}\n\nPedidos:\n${pedidos.map((p) => `#${p.id} [giro: ${corto(p.giro, 40) || '?'} · plantilla ${p.letra || '?'}] ${corto(p.clasificacion, 200)} — pidió: ${corto(p.pedido, 200)}`).join('\n')}`;
   const r = await pedir({ system: SISTEMA_AGRUPAR, contenido, schema: ESQUEMA_AGRUPAR, model: MODELO_ARI, max_tokens: 6000 });
   const porId = new Map(pedidos.map((p) => [p.id, p]));
   const porClave = new Map(existentes.map((e) => [e.clave, e]));
   const usados = new Set();
   let candidatas = 0, propuestas = 0;
-  for (const g of Array.isArray(r?.grupos) ? r.grupos : []) {
+  for (const g of Array.isArray(datos(r).grupos) ? datos(r).grupos : []) {
     const clave = limpiaClave(g.clave);
     const ids = [...new Set((g.ids || []).map(Number))].filter((i) => porId.has(i) && !usados.has(i));
-    if (!clave || !ids.length || !corto(g.regla, 10)) continue;
+    if (!clave || DEL_BOTON.test(clave) || !ids.length || !corto(g.regla, 10)) continue;
     ids.forEach((i) => usados.add(i));
     const previa = porClave.get(clave);
     const todos = [...new Set([...(previa?.pedidos || []), ...ids])];

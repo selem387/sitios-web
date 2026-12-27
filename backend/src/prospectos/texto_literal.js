@@ -162,3 +162,30 @@ export function alReves(antes, despues, pedido) {
   }
   return null;
 }
+
+/**
+ * Cambia palabras en todo lo que se lee de una página (textos y alt/title), respetando las mayúsculas de donde estaban.
+ * Lo usan las reglas del generador (27-dic-2026). No toca scripts, estilos, dibujos, ligas ni lo que venga en `proteger`:
+ * el nombre del negocio se queda igual dentro de una frase, y una frase que sea parte de una reseña no se cambia.
+ */
+export function cambiarTextos(html, pares, { proteger = [] } = {}) {
+  const ps = (pares || []).filter((p) => String(p?.de || '').trim() && String(p?.a || '').trim());
+  if (!ps.length) return String(html || '');
+  const re = reDe(ps.map((p) => p.de)), deCual = ps.map((p) => [new RegExp(`^(?:${patron(p.de)})$`, 'iu'), p]);
+  const fijos = proteger.map((x) => String(x).trim()).filter((x) => x.length > 2), nombres = fijos.filter((x) => x.length <= 80), frases = fijos.map(plano).filter((x) => x.length > 25);
+  const guarda = nombres.length ? new RegExp(nombres.sort((a, b) => b.length - a.length).map(patron).join('|'), 'giu') : null;
+  const cambia = (t) => {
+    const pl = plano(t);
+    if (!pl || frases.some((f) => f.includes(pl) && pl.length > 12 || pl.includes(f))) return t;
+    const swap = (x) => x.replace(re, (h) => { const p = (deCual.find(([r]) => r.test(h)) || [])[1]; return p ? escapar(comoEstaba(h, p.de, p.a)) : h; });
+    if (!guarda) return swap(t);
+    let out = '', i = 0;
+    for (const m of t.matchAll(guarda)) { out += swap(t.slice(i, m.index)) + m[0]; i = m.index + m[0].length; }
+    return out + swap(t.slice(i));
+  };
+  return String(html || '').replace(RE_PIEZA, (p, bloque) => {
+    if (bloque || p.startsWith('<!--')) return p;
+    if (p[0] !== '<') return p.trim() ? cambia(p) : p;
+    return p.replace(RE_ATRIBUTO, (a, x, y) => { const v = x ?? y; const n = v.trim() ? cambia(v) : v; return n === v ? a : a.replace(v, () => n); });
+  });
+}

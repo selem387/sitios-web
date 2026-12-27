@@ -181,6 +181,10 @@ registerCalendarioRoutes(app, wrap);
 {
   const pp = await import('./generador/prueba_plantillas.js');
   pp.rutas(app);
+  // Reglas que Sebastián manda "Al generador" (27-dic-2026): se cargan antes de armar cualquier página nueva.
+  const rg = await import('./prospectos/reglas_generador.js');
+  rg.rutas(app);
+  rg.iniciar().catch((e) => console.error('[reglas generador] inicio', e.message));
   if (process.env.NODE_ENV !== 'test') setTimeout(() => pp.iniciar().catch((e) => console.error('[prueba plantillas]', e.message)), 45000).unref?.();
 }
 

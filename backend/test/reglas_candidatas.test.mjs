@@ -93,6 +93,17 @@ test('una decisión de Sebastián no se pisa y un caso nuevo suma a la candidata
   assert.equal(c.negocios, 2);
 });
 
+test('lee la respuesta como la da pedirJSON ({data}) y no toca las reglas del botón', async () => {
+  const db = baseFalsa([pedido(1, 10, 'x', 'AG', 'a'), pedido(2, 11, 'y', 'AG', 'b')]);
+  db.reglas.push({ id: 1, clave: 'pedido-9', regla: 'ya activa', estado: 'aplicada', pedidos: [9] });
+  let visto = '';
+  const pedir = async ({ contenido, schema }) => (schema.properties.pedidos ? { data: { pedidos: [1, 2].map((id) => ({ id, categoria: 'diseno_general', problema: 'p' })) }, usage: {} }
+    : (visto = contenido, { data: { grupos: [{ clave: 'pedido-9', regla: 'pisar', alcance: 'ambos', por_que: '', ids: [1] }, { clave: 'nueva', regla: 'regla nueva', alcance: 'ambos', por_que: '', ids: [1, 2] }] } }));
+  assert.deepEqual(await R.evaluar({ q: db.q, pedir }), { ok: true, clasificados: 2, candidatas: 1, propuestas: 1 });
+  assert.match(visto, /ya están activas[^]*ya activa/);
+  assert.equal(db.reglas[0].regla, 'ya activa');
+});
+
 test('decidir solo acepta estados válidos', async () => {
   const db = baseFalsa([]);
   assert.equal((await R.decidirRegla(1, { estado: 'aplicada' }, { q: db.q })).ok, false);

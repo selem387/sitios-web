@@ -230,7 +230,7 @@ export function textoAviso(fila, id, { sugerencia, motivo }, filas = [fila]) {
 }
 
 const tgActivo = () => Boolean(process.env.TELEGRAM_BOT_TOKEN && process.env.TELEGRAM_CHAT_ID);
-async function tgLlamar(metodo, cuerpo) {
+export async function tgLlamar(metodo, cuerpo) {
   const r = await fetch(`https://api.telegram.org/bot${process.env.TELEGRAM_BOT_TOKEN}/${metodo}`, { method: 'POST', headers: { 'content-type': 'application/json' },
     body: JSON.stringify({ chat_id: process.env.TELEGRAM_CHAT_ID, ...cuerpo }), signal: AbortSignal.timeout(20000) });
   const j = await r.json().catch(() => ({}));
@@ -289,13 +289,20 @@ export async function decidirPedido(id, decision, { q = pdb.q } = {}) {
 }
 
 /** Botón del aviso ("ped:gen:12" / "ped:sitio:12") → texto de confirmación, o null si el botón no es de pedidos. */
-export async function atenderBotonPedido(data, { q = pdb.q } = {}) {
+export async function atenderBotonPedido(data, { q = pdb.q, reglas = q === pdb.q ? () => import('./reglas_generador.js') : null } = {}) {
   const m = /^ped:(gen|sitio):(\d+)$/.exec(String(data || ''));
   if (!m) return null;
   const r = await decidirPedido(Number(m[2]), m[1] === 'gen' ? 'generador' : 'sitio', { q });
   if (!r) return `No encontré el pedido #${m[2]}.`;
   const todas = r.propuestas > 1 ? ` Vale para las ${r.propuestas} propuestas donde lo pidió.` : '';
-  return (r.decision === 'generador' ? `Guardado: el pedido #${r.id} va al generador${r.giro ? ` (${r.giro})` : ''}.` : `Guardado: el pedido #${r.id} se queda solo en ${r.negocio || 'ese sitio'}.`) + todas;
+  // Desde el 27-dic-2026 el botón hace el trabajo: reglas_generador.js escribe la regla, la prueba y le avisa.
+  const G = reglas ? await reglas() : null;
+  let sigue = '';
+  if (G && r.decision === 'generador') {
+    const f = G.activo() ? await G.encolarPedido(r.id, { q }) : null;
+    sigue = !f ? '' : f.nueva ? ' Escribo la regla, la pruebo en sitios de muestra y te aviso aquí.' : f.estado === 'aplicada' ? ' Su regla ya está activa.' : ' Su regla ya está en camino; te aviso aquí.';
+  } else if (G && await G.retirarPedido(r.id, { q })) sigue = ' Quité del generador la regla que había salido de este pedido.';
+  return (r.decision === 'generador' ? `Guardado: el pedido #${r.id} va al generador${r.giro ? ` (${r.giro})` : ''}.` : `Guardado: el pedido #${r.id} se queda solo en ${r.negocio || 'ese sitio'}.`) + todas + sigue;
 }
 
 /**

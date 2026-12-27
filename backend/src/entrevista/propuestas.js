@@ -18,6 +18,7 @@ import { estudiarReferencias } from './referencias.js';
 import { atenderMostradas, clasificarImagenesPedido } from './propuestas_cambios.js';
 import { construirDireccion, PRESETS, LISTA_PRESETS } from '../generador/estilo_ref.js';
 import { reLigaPropuesta } from '../generador/opciones/letras.js';
+import { instrucciones } from '../generador/reglas_activas.js';
 
 const RE_LIGA_PROPUESTA = reLigaPropuesta();
 
@@ -228,7 +229,7 @@ export async function mostrar(e, brief, mat, { ronda = 0, excluir = [], minimoLi
   if (excluir.length && !esLegado(mapa) && mapa.lista.filter((l) => !excluir.includes(l)).length >= 4) mapa = { ...mapa, excluir: [...new Set(excluir)] };
   const ref = brief.negocio?.arquetipo === 'restaurante' ? { brief, plano_ref: null, fallo: null } : await prepararReferencia(e, brief, mat, mapa);
   brief = ref.brief;
-  const textos = await textosPropuestas(brief, mat, { mapa });
+  const textos = await textosPropuestas(brief, mat, { mapa, reglas: instrucciones('textos') });
   const prev = brief.marca?.propuestas || {};
   // Agente de revisión visual y corrección (10-nov-2026): antes de mandarlas, cada opción se revisa (código + IA) y las
   // que fallan se corrigen y se vuelven a revisar. Solo se mandan las que pasan; con menos de 4, se intenta otra ronda.
@@ -273,8 +274,8 @@ export async function mostrar(e, brief, mat, { ronda = 0, excluir = [], minimoLi
   if (s && ref.plano_ref && ref.plano_ref !== prev.plano_ref) guardarCandidata({ giro: brief.negocio?.arquetipo || 'generico', subtipo: brief.negocio?.subtipo_resuelto || brief.negocio?.subtipo || null, plano: ref.plano_ref.plano, urlOrigen: ref.plano_ref.url, urlMuestra: s.url, entrevistaId: e?.id, parecido: ref.plano_ref.parecido, negocio: brief.negocio?.nombre }).catch(() => {});
   // Rondas anteriores (3-dic-2026, caso Tacuara): se guardan para que el cliente pueda regresar a una opción que ya vio
   // ("me gustó la I") aunque después le hayamos mandado otras.
-  const anteriores = [...(prev.anteriores || []), prev.token && prev.opciones?.length ? { token: prev.token, ronda: prev.ronda || 0, opciones: prev.opciones, textos: prev.textos || null, mapa: prev.mapa || null, relleno: prev.relleno || null } : null].filter(Boolean).slice(-5);
-  return { propuestas: { ...prev, anteriores, estado: 'mostradas', token: r.token, opciones, textos, mapa: r.mapa, relleno: r.relleno || null, plano_ref: ref.plano_ref || r.plano_ref || null, referencia_fallo: ref.fallo || prev.referencia_fallo || null, referencias_fallidas: ref.fallidas || prev.referencias_fallidas || [], ronda: mejor.ronda, asesor_color: r.asesor?.hallazgos || [], usados: [...(prev.usados || []), r.token] }, salida: mensajeOpciones({ opciones, asesor: r.asesor, relleno: r.relleno, referencia: { ...ref, sale: opciones.some((o) => o.letra === 'S' && ref.plano_ref) } }, brief, mat, mejor.ronda) };
+  const anteriores = [...(prev.anteriores || []), prev.token && prev.opciones?.length ? { token: prev.token, ronda: prev.ronda || 0, opciones: prev.opciones, textos: prev.textos || null, mapa: prev.mapa || null, relleno: prev.relleno || null, reglas: prev.reglas || [] } : null].filter(Boolean).slice(-5);
+  return { propuestas: { ...prev, anteriores, estado: 'mostradas', token: r.token, opciones, textos, mapa: r.mapa, relleno: r.relleno || null, reglas: r.reglas || [], plano_ref: ref.plano_ref || r.plano_ref || null, referencia_fallo: ref.fallo || prev.referencia_fallo || null, referencias_fallidas: ref.fallidas || prev.referencias_fallidas || [], ronda: mejor.ronda, asesor_color: r.asesor?.hallazgos || [], usados: [...(prev.usados || []), r.token] }, salida: mensajeOpciones({ opciones, asesor: r.asesor, relleno: r.relleno, referencia: { ...ref, sale: opciones.some((o) => o.letra === 'S' && ref.plano_ref) } }, brief, mat, mejor.ronda) };
 }
 
 /**
@@ -397,8 +398,8 @@ async function atenderBase(e, brief, { texto = '', huboMedia = false, clavesNuev
         const pedidoAntes = (rech?.comentarios || []).filter((x) => x && x.trim() && !/^\s*(ninguna?|no me gust\w*)\W*$/i.test(x));
         const ahora = r.pendiente?.texto || (/agreg|cambi|quit|destac|resalt|pon|muev/i.test(texto) ? texto : '');
         const pt = [...new Set([...pedidoAntes, ahora].filter(Boolean))].join('\n');
-        const actual = p.token && p.opciones?.length ? [{ token: p.token, ronda: p.ronda || 0, opciones: p.opciones, textos: p.textos || null, mapa: p.mapa || null, relleno: p.relleno || null }] : [];
-        p = { ...p, token: g.token, opciones: g.opciones, textos: g.textos || p.textos, mapa: g.mapa || p.mapa, relleno: g.relleno ?? p.relleno, ronda: g.ronda ?? p.ronda,
+        const actual = p.token && p.opciones?.length ? [{ token: p.token, ronda: p.ronda || 0, opciones: p.opciones, textos: p.textos || null, mapa: p.mapa || null, relleno: p.relleno || null, reglas: p.reglas || [] }] : [];
+        p = { ...p, token: g.token, opciones: g.opciones, textos: g.textos || p.textos, mapa: g.mapa || p.mapa, relleno: g.relleno ?? p.relleno, reglas: g.reglas || [], ronda: g.ronda ?? p.ronda,
           anteriores: [...(p.anteriores || []).filter((x) => x.token !== g.token), ...actual].slice(-5) };
         if (pt || r.pendiente?.claves?.length) r = { ...r, pendiente: { texto: pt, claves: r.pendiente?.claves || clavesNuevas || [] } };
         await db.evento(e.id, 'eleccion_ronda_anterior', { letra: r.elegido, token: g.token, pendiente: r.pendiente || null }).catch(() => {});
