@@ -11,6 +11,7 @@ import * as db from '../entrevista/db.js';
 import { oklch } from './tipo_color.js';
 import { tipoColocado } from './fotos_por_seccion.js';
 import { instrucciones } from './reglas_activas.js';
+import { anotarIA } from '../medidor.js';
 
 const DIR = path.join(config.dataDir, 'chat'); // se sirve en /chat/archivos/
 const urlPublica = (nombre) => `${config.publicUrl}/chat/archivos/${nombre}`;
@@ -57,6 +58,7 @@ async function visionJSON(buf, mime, negocio, prompt = PROMPT(negocio)) {
     signal: AbortSignal.timeout(120000),
   });
   const j = await res.json();
+  anotarIA(j, config.anthropicModel);
   if (!res.ok) throw new Error(`Claude visión: ${j?.error?.message || res.status}`);
   const t = (j.content || []).filter((b) => b.type === 'text').map((b) => b.text).join('');
   const i = t.indexOf('{'), k = t.lastIndexOf('}');
@@ -92,6 +94,7 @@ async function nombrarFotos(analisis, brief = {}) {
     signal: AbortSignal.timeout(60000),
   });
   const j = await res.json();
+  anotarIA(j, config.anthropicModel);
   if (!res.ok) throw new Error(j?.error?.message || res.status);
   const t = (j.content || []).filter((b) => b.type === 'text').map((b) => b.text).join('');
   const resp = JSON.parse(t.slice(t.indexOf('{'), t.lastIndexOf('}') + 1));

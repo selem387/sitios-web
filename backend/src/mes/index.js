@@ -5,6 +5,7 @@ import { encargar, encargarPrimero, migrar, preparar, mesSiguiente, escritosDe, 
 import { encendido } from '../prospectos/automaticos.js';
 import * as Lote from './lote.js';
 import * as Rehacer from './regenerar.js';
+import { frenoAnuncio, frenadosAnuncio } from '../prospectos/anuncio_gasto.js';
 
 /** Los cinco que Sebastián ya aprobó (22-dic-2026: "Género las 5"). Mare Que Burger va primero. */
 export const PRIMEROS = ['rka7xa', 'yw5ubh', 'w9dja9', '76e6s9', 'zewrfc'];
@@ -38,7 +39,7 @@ export async function encargarPorRevisar({ prendido = encendido, muestra = MUEST
   await N.migrarNegocios();
   const todos = await prendido('fila_mes'), out = [];
   if (!todos && !muestra.length) return out;
-  const filas = (await pdb.q(`SELECT * FROM (${N.SQL_NEGOCIOS}) t WHERE NOT t.baja AND NOT t.prueba AND t.place_id NOT LIKE 'chat:%' AND t.mes_pub IS NULL ORDER BY t.primera_revision NULLS LAST, t.id`)).rows;
+  const filas = (await pdb.q(`SELECT * FROM (${N.SQL_NEGOCIOS}) t WHERE NOT t.baja AND NOT t.prueba AND t.anuncio_en IS NULL AND t.place_id NOT LIKE 'chat:%' AND t.mes_pub IS NULL ORDER BY t.primera_revision NULLS LAST, t.id`)).rows;
   for (const f of filas) {
     if (out.length >= maximo) break;
     if (!(todos || muestra.includes(f.folio)) || N.etapaDe(f, visibles(f).length).e !== 'revisar') continue;
@@ -51,7 +52,7 @@ export async function encargarPorRevisar({ prendido = encendido, muestra = MUEST
 /** Los que no deben empezar. Los que se están rehaciendo con las mejoras (regenerar.js) llevan su propio freno, no el de la fila de los 29. */
 async function frenados() {
   const t = await Rehacer.estadoTanda().catch(() => null), suyos = new Set(t?.folios || []);
-  return [...(await Lote.frenados()).filter((x) => !suyos.has(x)), ...Rehacer.frenadosTanda(t)];
+  return [...(await Lote.frenados()).filter((x) => !suyos.has(x)), ...Rehacer.frenadosTanda(t), ...await frenadosAnuncio()];
 }
 /** El que sigue: antes que nada un calendario ya entregado al que le pidieron otro video (la operadora está esperando; también en el negocio de prueba); luego el primero de la lista si le falta algún video, luego los que se quedaron a medias y luego en orden de llegada. */
 export async function siguiente({ enEspera = EN_ESPERA, sinGuiones = false } = {}) {
@@ -73,7 +74,7 @@ export async function pasada({ deps } = {}) {
     let r;
     // Al último intento, un calendario ya entregado se queda con el video de antes.
     const rendirse = async () => { const x = f.intentos + 1 >= TOPE_INTENTOS && (await pdb.q('SELECT * FROM prospeccion.meses WHERE id=$1', [f.id])).rows[0]; return x ? conservar(x) : false; };
-    try { r = await preparar(f.id, { deps, frenar: await Rehacer.frenoDe(f) }); } catch (e) {
+    try { r = await preparar(f.id, { deps, frenar: await frenoAnuncio(f) || await Rehacer.frenoDe(f) }); } catch (e) {
       console.error('[mes]', f.id, e.message);
       await pdb.q(`UPDATE prospeccion.meses SET estado='error', error=$2, intentos=intentos+1, latido=now() WHERE id=$1`, [f.id, String(e.message).slice(0, 300)]);
       await rendirse();
@@ -92,7 +93,7 @@ export async function pasadaGuiones({ deps } = {}) {
   try {
     const f = await siguiente({ sinGuiones: true });
     if (!f) return { nada: true };
-    try { const r = await preparar(f.id, { deps, solo: 'guiones', frenar: await Rehacer.frenoDe(f) }); return { id: f.id, estado: r?.estado }; } catch (e) {
+    try { const r = await preparar(f.id, { deps, solo: 'guiones', frenar: await frenoAnuncio(f) || await Rehacer.frenoDe(f) }); return { id: f.id, estado: r?.estado }; } catch (e) {
       console.error('[mes] guiones', f.id, e.message);
       await pdb.q(`UPDATE prospeccion.meses SET estado='error', error=$2, intentos=intentos+1, latido=now() WHERE id=$1`, [f.id, String(e.message).slice(0, 300)]);
       return { id: f.id, error: e.message };

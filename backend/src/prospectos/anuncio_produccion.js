@@ -1,0 +1,299 @@
+// Lo que pasa después de saber qué café es (anuncio.js, 27-dic-2026): se le hacen sus páginas y sus publicaciones con las piezas de siempre, se
+// revisan, y le llega una sola liga. Aquí no se genera nada nuevo; se decide qué sigue y, sobre todo, qué NO sale:
+//   paginas    → operadora.regenerar (6 propuestas)
+//   redes      → redes_enriquecer; si trajeron fotos, las páginas se hacen otra vez con ellas. Sin Apify sigue solo con lo de Google
+//   revision   → revision_auto: capturas de cada propuesta, arreglar las que fallan, regenerar una vez. Pasan 4 o más, o lo ve una persona
+//   calendario → mes/: 30 publicaciones, cada video mirado y oído. La que nombra algo que la foto no muestra o dice otra cosa se escribe otra
+//                vez (hasta REPASOS); si después de eso no hay 30 buenas, lo ve una persona
+// - Sebastián, 27-dic-2026: que salga sin validar, pero que nadie se quede sin comprar por la calidad. Los que pasan le llegan primero a él, con
+//   "Mandárselo"; cuando vea que casi ninguno falla, enciende 'anuncio_solo' y salen sin esperarlo. Los que no pasan nunca salen solos.
+// - Un café a la vez, con el tope de 1.75 dólares por calendario (anuncio_gasto.js) y un máximo de cafés nuevos por día (anuncio_ajustes).
+// - Todo queda en prospeccion.anuncios: un despliegue a media hechura sigue donde iba.
+import * as pdb from './db.js';
+import { medirTodo } from '../medidor.js';
+import { encendido, interruptores } from './automaticos.js';
+import { DOMINIOS } from './correos.js';
+import { ajustes, aPersona, decirle, migrarAnuncio, poner, uno } from './anuncio.js';
+import { dolares, TOPE_CALENDARIO } from './anuncio_gasto.js';
+
+export const PUBLICACIONES = 30, MINIMO_PAGINAS = 4, REPASOS = 2, FALLOS = 3;
+const HORA = 3600e3, MERIDA_MS = 6 * HORA; // Mérida: UTC-6 todo el año
+
+/* ---------------- Avisos a Sebastián ---------------- */
+
+const conMas = (cel) => String(cel).replace(/^(\d{3})(\d{3})(\d{4})$/, '+52 $1 $2 $3');
+const chatsSuyos = async () => { const R = await import('./reporte_diario.js'); return (await R.chatsDe(R.SEBASTIAN)).map(Number).sort((a, b) => a - b); };
+/** A su Telegram (@revision_websites_bot). El ensayo solo lo deja en el registro. */
+export async function avisarle(a, texto, botones = null) {
+  if (a.ensayo) return console.log(`[ensayo anuncio] a Sebastián le llegaría: ${texto.replace(/\n+/g, ' / ')}${botones ? ` [${botones.flat().map((b) => b.text).join('] [')}]` : ''}`);
+  try {
+    const T = await import('./telegram_revision.js'), [chat] = T.revisionActivo() ? await chatsSuyos() : [];
+    if (!chat) return console.log(`[anuncio] (sin Telegram) ${texto.replace(/\n+/g, ' / ').slice(0, 400)}`);
+    return await T.tgRevision('sendMessage', { chat_id: chat, text: texto.slice(0, 3900), disable_web_page_preview: true, ...(botones ? { reply_markup: { inline_keyboard: botones } } : {}) });
+  } catch (e) { console.error('[anuncio] aviso', a.id, e.message); return null; }
+}
+const nombreDe = (a, n) => n?.nombre || a.opciones?.[0]?.nombre || a.dicho || 'un café que todavía no dice su nombre';
+const deNegocio = async (a) => (a.negocio_id ? pdb.porId(a.negocio_id) : null);
+export const textoPersona = async (a, motivo) => [`Del anuncio, necesita a una persona: ${nombreDe(a, await deNegocio(a))}`, `Motivo: ${motivo.trim()}${/\n/.test(motivo) ? '' : '.'}`, `Su WhatsApp es ${conMas(a.cel)}. Escríbele desde el WhatsApp Business de Intiviso. El sistema ya no le contesta.`].join('\n\n');
+export const textoEscribio = async (a, texto) => `Del anuncio, ${nombreDe(a, await deNegocio(a))} (${conMas(a.cel)}) escribió:\n${String(texto).slice(0, 1500)}`;
+
+/* ---------------- Alta del negocio ---------------- */
+
+/** Por qué un negocio que ya teníamos no puede seguir solo, o null. */
+export async function yaLoTeniamos(n) {
+  if (n.pago_estado === 'pagado' || n.pago_estado === 'baja') return 'ya es cliente';
+  if (n.baja) return 'antes había pedido que no le escribiéramos, y ahora escribió por el anuncio';
+  if (await uno(`SELECT 1 FROM prospeccion.envios WHERE negocio_id=$1 AND paso=0 AND canal <> 'revision' AND estado NOT IN ('error','sin_whatsapp') LIMIT 1`, [n.id])) return 'ya se le habían mandado sus propuestas';
+  if (n.asignado_a) return `ya lo tiene asignado ${n.asignado_a.replace(/^cuenta:.*/, 'otro operador')}`;
+  const t = await (await import('../mes/regenerar.js')).estadoTanda().catch(() => null);
+  if ([...(t?.folios || []), ...(t?.cola || [])].includes(n.folio) && (await uno('SELECT 1 FROM prospeccion.meses WHERE negocio_id=$1 AND listo_en IS NULL', [n.id]))) return 'sus publicaciones están en la fila que está en pausa';
+  return null;
+}
+/** Lo da de alta, o toma el que ya estaba con esa ficha de Google. Desde aquí nadie lo ve como un negocio al que hay que llamar. → fila del anuncio */
+export async function darDeAlta(a, lugar) {
+  await migrarAnuncio();
+  const leer = () => uno('SELECT * FROM prospeccion.negocios WHERE place_id=$1', [lugar.place_id]);
+  let n = await leer();
+  if (n) {
+    const no = await yaLoTeniamos(n);
+    if (no) { a = await poner(a.id, { negocio_id: n.id }); await aPersona(a, no); return a; }
+    await pdb.q(`UPDATE prospeccion.negocios SET anuncio_en=coalesce(anuncio_en, now()), celular=coalesce($2, celular) WHERE id=$1`, [n.id, a.ensayo ? null : a.cel]);
+    console.log(`[anuncio] ${a.id} ya estaba en la base: ${n.folio} ${n.nombre}`);
+  } else {
+    const { folioNuevo } = await import('./negocios_chat.js');
+    for (let k = 0; k < 5 && !n; k++) {
+      await pdb.q(`INSERT INTO prospeccion.negocios (place_id, folio, giro, zona, nombre, tipo, direccion, telefono, celular, maps_url, rating, resenas, estado, anuncio_en)
+        VALUES ($1,$2,$3,'anuncio',$4,$5,$6,$7,$8,$9,$10,$11,'nuevo',now()) ON CONFLICT DO NOTHING`, [lugar.place_id, folioNuevo(), a.giro || 'cafeteria', lugar.nombre, lugar.tipo, lugar.direccion, lugar.telefono, a.ensayo ? null : a.cel, lugar.maps_url, lugar.rating, lugar.resenas || 0]);
+      n = await leer();
+    }
+    if (!n) throw new Error('no se pudo dar de alta');
+    console.log(`[anuncio] ${a.id} alta: ${n.folio} ${n.nombre}`);
+  }
+  return poner(a.id, { negocio_id: n.id });
+}
+
+/* ---------------- Los pasos ---------------- */
+
+const sumar = async (id, g) => { const f = await uno('SELECT gasto FROM prospeccion.anuncios WHERE id=$1', [id]), t = structuredClone(f?.gasto || {}); t.ia ||= {}; t.otros = (t.otros || 0) + (g.otros || 0);
+  for (const [m, x] of Object.entries(g.ia || {})) { const y = t.ia[m] ||= { veces: 0, entra: 0, sale: 0 }; y.veces += x.veces; y.entra += x.entra; y.sale += x.sale; }
+  await poner(id, { gasto: t }); };
+/** Pasa al siguiente y anota cuánto tardó este. */
+const sigue = (a, paso, mas = {}) => { const ahora = Date.now(), desde = a.tiempos?.desde || +new Date(a.empezo_en || a.creado); return poner(a.id, { paso, fallos: 0, tiempos: { ...a.tiempos, [a.paso]: Math.round((ahora - desde) / 1000), desde: ahora }, ...mas }, { desde: 'preparando' }); };
+
+const PASOS = {
+  async paginas(a, n, D) {
+    if (!n.token || !(n.opciones || []).length) n = await D.regenerar(n.id);
+    if (!n?.token) throw new Error('no salieron sus páginas');
+    return sigue(a, 'redes');
+  },
+  async redes(a, n, D) {
+    if (!['listo', 'sin_redes', 'no_coincide', 'sin_datos'].includes(n.redes_estado)) { const r = await D.redes(n); console.log(`[anuncio] ${n.folio} sus redes: ${r.estado}`); n = await pdb.porId(n.id); }
+    if (D.pideRegenerar(n)) await D.regenerar(n.id);
+    return sigue(a, 'revision');
+  },
+  async revision(a, n, D) {
+    const { inicial, final, metodo } = await D.revisar(n);
+    const paginas = { al_inicio: inicial.buenas, buenas: final.buenas, total: final.total, metodo, motivos: (final.motivos || []).slice(0, 6) };
+    console.log(`[anuncio] ${n.folio} revisión de sus páginas: pasan ${final.buenas} de ${final.total} (${metodo})${paginas.motivos.length ? ` · ${paginas.motivos.join(' | ').slice(0, 500)}` : ''}`);
+    if (final.veredicto !== 'aprobada' || final.buenas < MINIMO_PAGINAS) {
+      await poner(a.id, { revision: { ...a.revision, paginas } });
+      return aPersona(a, `solo ${final.buenas} de sus ${final.total} páginas pasaron la revisión y hacen falta ${MINIMO_PAGINAS}. ${paginas.motivos.slice(0, 2).join('; ')}`.slice(0, 600));
+    }
+    const f = await pdb.porId(n.id), { ocultas } = await import('./rutas.js');
+    await pdb.actualizar(n.id, { ocultas: [...new Set([...ocultas(f), ...(final.ocultar || [])])].sort((x, y) => x - y) });
+    return sigue(a, 'calendario', { revision: { ...a.revision, paginas } });
+  },
+  async calendario(a, n, D) {
+    const m = await uno('SELECT * FROM prospeccion.meses WHERE negocio_id=$1 ORDER BY mes DESC LIMIT 1', [n.id]);
+    if (!m) { await D.encargar(n); return a; }
+    if (m.por_revisar && !m.listo_en) { await D.encargar(n); return a; }
+    if (m.estado !== 'listo') {
+      const g = dolares(m.gasto);
+      if (g > TOPE_CALENDARIO) return aPersona(a, `sus publicaciones pasaron del tope: llevan ${g.toFixed(2)} dólares de ${TOPE_CALENDARIO}`);
+      if (m.estado === 'error' && (Number(m.intentos) >= 6 || /^solo (?:tiene|salieron)/.test(m.error || ''))) return aPersona(a, `sus publicaciones no se pudieron terminar: ${m.error || 'hay que revisarlas'}`);
+      return a; // las hace mes/index.js, un negocio a la vez
+    }
+    const r = revisarPublicaciones(m.publicaciones);
+    console.log(`[anuncio] ${n.folio} revisión de sus publicaciones: pasan ${r.buenas} de ${PUBLICACIONES}${r.malas.length ? ` · ${r.malas.map((p) => `${p.n}: ${p.porque}`).join(' | ').slice(0, 600)}` : ''}${r.dudas ? ` · ${r.dudas} sin mirar u oír` : ''}`);
+    const publicaciones = { buenas: r.buenas, dudas: r.dudas, repasos: a.repasos, motivos: r.malas.map((p) => p.porque).slice(0, 6) };
+    if (r.buenas < PUBLICACIONES) {
+      if (a.repasos >= REPASOS) { await poner(a.id, { revision: { ...a.revision, publicaciones } }); return aPersona(a, `${r.buenas} de sus ${PUBLICACIONES} publicaciones pasaron la revisión. ${publicaciones.motivos.slice(0, 2).join('; ')}`.slice(0, 600)); }
+      await repasar(m, r.malas);
+      return poner(a.id, { repasos: a.repasos + 1 }, { desde: 'preparando' });
+    }
+    return terminado(await sigue(a, 'listo', { revision: { ...a.revision, publicaciones } }), D);
+  },
+};
+
+/** Lo que dijo el revisor de cada video (mes/generar.js). La forma ("letras cortadas") no cuenta: casi siempre son los subtítulos. → { buenas, malas, dudas } */
+export function revisarPublicaciones(pubs = []) {
+  const malas = pubs.filter((p) => p.estado !== 'lista' || !p.video || /^fíjate: /.test(p.aviso || '')).map((p) => ({ n: p.n, porque: String(p.estado === 'lista' && p.aviso ? p.aviso.slice(8) : p.motivo || 'no salió su video').slice(0, 200) }));
+  const dudas = pubs.filter((p) => p.estado === 'lista' && (/^no se pudo mirar/.test(p.aviso || '') || !p.oido)).length;
+  return { buenas: Math.min(PUBLICACIONES, pubs.length - malas.length), malas, dudas };
+}
+/** Las que no pasaron se escriben otra vez, con otro tema y otro video. Las demás no se tocan. */
+export async function repasar(m, malas) {
+  const van = new Map(malas.map((x) => [x.n, x.porque]));
+  for (const p of m.publicaciones) {
+    if (!van.has(p.n)) continue;
+    for (const k of ['video', 'imagen', 'oido', 'aviso', 'anterior', 'portada', 'pantallas', 'motivo', 'ultimo']) delete p[k];
+    Object.assign(p, { estado: 'reescribir', intentos: 0, sin: [], version: (p.version || 0) + 1, nota: `La anterior no pasó la revisión: ${van.get(p.n)}. Escribe otra, de otro tema, que solo nombre lo que se ve en sus fotos.` });
+  }
+  await pdb.q(`UPDATE prospeccion.meses SET publicaciones=$2, estado='videos', intentos=0, error=NULL WHERE id=$1 AND estado='listo'`, [m.id, JSON.stringify(m.publicaciones)]);
+}
+
+/* ---------------- Terminó: ¿sale? ---------------- */
+
+const boton = (text, que, id) => ({ text, callback_data: `anu:${que}:${id}` });
+export async function costoDe(a) {
+  const m = a.negocio_id && await uno('SELECT gasto FROM prospeccion.meses WHERE negocio_id=$1 ORDER BY mes DESC LIMIT 1', [a.negocio_id]);
+  const paginas = dolares((await uno('SELECT gasto FROM prospeccion.anuncios WHERE id=$1', [a.id]))?.gasto), publicaciones = dolares(m?.gasto);
+  return { paginas, publicaciones, total: paginas + publicaciones };
+}
+async function terminado(a, D) {
+  if (!a) return null;
+  const n = await pdb.porId(a.negocio_id), c = await costoDe(a), minutos = Math.round((Date.now() - new Date(a.empezo_en || a.creado)) / 60000), dudas = a.revision?.publicaciones?.dudas || 0;
+  console.log(`[anuncio] ${n.folio} ${n.nombre} terminado en ${minutos} min, ${c.total.toFixed(2)} USD (páginas y revisión ${c.paginas.toFixed(2)}, publicaciones ${c.publicaciones.toFixed(2)})`);
+  a = await poner(a.id, { estado: 'revisar' }, { desde: 'preparando' });
+  if (!a) return null;
+  // Solo sin él lo que se pudo revisar entero.
+  if (!a.ensayo && !dudas && await D.encendido('anuncio_solo')) return aprobar(a.id, 'solo');
+  const { urlDe } = await import('../mes/venta.js'), m = await uno('SELECT calendario FROM prospeccion.meses WHERE negocio_id=$1 ORDER BY mes DESC LIMIT 1', [n.id]);
+  const van = await uno(`SELECT count(*) FILTER (WHERE decidio='sebastian')::int AS si, count(*) FILTER (WHERE motivo='dijiste que no se le mandara')::int AS no FROM prospeccion.anuncios WHERE NOT ensayo`);
+  await avisarle(a, [`Listo para mandar, del anuncio: ${n.nombre}`, `Pasaron la revisión ${a.revision.paginas.buenas} de sus ${a.revision.paginas.total} páginas y las ${PUBLICACIONES} publicaciones.${dudas ? ` Ojo: ${dudas} videos no se pudieron revisar bien; míralos.` : ''}`,
+    `Sus páginas:\nhttps://${DOMINIOS()[0]}/p/${n.folio}?eq=1`, `Sus publicaciones:\n${urlDe(m.calendario)}?eq=1`, `Tardó ${minutos} minutos y costó ${c.total.toFixed(2)} dólares.`,
+    `Con "Mandárselo" le llega su liga por WhatsApp.${van.si + van.no ? ` Llevas ${van.si + van.no} revisados: ${van.si} mandados y ${van.no} no.` : ''}`].join('\n\n'), [[boton('Mandárselo', 'm', a.id), boton('No mandarlo', 'n', a.id)]]);
+  return a.ensayo ? aprobar(a.id, 'ensayo') : a; // el ensayo sigue como si él hubiera dicho que sí, hasta un paso antes de mandar
+}
+
+/** Se le puede enseñar: queda como si el equipo hubiera aprobado sus páginas y sus publicaciones, y con el recorrido de una sola liga. */
+export async function aprobar(id, por) {
+  const a = await poner(id, { estado: 'aprobado', decidio: por }, { desde: 'revisar' });
+  if (!a) return null;
+  const n = await pdb.porId(a.negocio_id), quien = por === 'solo' ? 'revisión automática (anuncio)' : por, R = await import('./recorrido.js');
+  await pdb.actualizar(n.id, { propuestas_aprobadas_en: new Date(), propuestas_aprobadas_por: quien });
+  await pdb.q(`UPDATE prospeccion.meses SET revisado_en=coalesce(revisado_en, now()), revisado_por=coalesce(revisado_por, $2) WHERE id=(SELECT id FROM prospeccion.meses WHERE negocio_id=$1 AND estado='listo' ORDER BY mes DESC LIMIT 1)`, [n.id, quien]);
+  if (!R.enRecorrido(n)) await R.anotar(n, { pedido_en: new Date().toISOString(), pedido_por: 'anuncio', eligio_en: null, pubs_en: null, dominio_en: null, dominio_despues: null });
+  if (process.env.NODE_ENV !== 'test') R.opcionesDominio(n).catch((e) => console.error('[anuncio] dominios', n.folio, e.message));
+  return a;
+}
+
+/** Su mensaje. La liga lo lleva paso a paso: páginas, publicaciones, dominio y plan (recorrido.js). */
+export const textoListo = (n, paginas, liga) => `¡Ya está lo de *${n.nombre}*! Son ${paginas} propuestas de página web y ${PUBLICACIONES} publicaciones con video, hechas con tus propias fotos:\n${liga}\n\nVelo y dime qué te parece.\n\nEquipo de Intiviso`;
+/** ¿Se manda ahora? De 8 a 21 h de Mérida, salvo que esperar a la mañana pase de las 24 horas en que WhatsApp deja escribirle. → 'ya' | 'espera' | 'tarde' */
+export function momento(a, ahora = new Date()) {
+  const fin = +new Date(a.ultimo_entrante || a.creado) + 24 * HORA - 20 * 60000, h = new Date(+ahora - MERIDA_MS).getUTCHours();
+  if (+ahora >= fin) return 'tarde';
+  if (h >= 8 && h < 21) return 'ya';
+  const l = new Date(+ahora - MERIDA_MS); if (h >= 21) l.setUTCDate(l.getUTCDate() + 1); l.setUTCHours(8, 0, 0, 0);
+  return +l + MERIDA_MS < fin ? 'espera' : 'ya';
+}
+export async function mandarla(a, D, ahora = new Date()) {
+  const cuando = a.ensayo ? 'ya' : momento(a, ahora);
+  if (cuando === 'espera') return a;
+  const n = await pdb.porId(a.negocio_id), { paraNegocio, conRevision } = await import('./rutas.js'), L = await import('./ligas.js'), paginas = paraNegocio(await conRevision(n)).length;
+  const { texto, codigo } = await L.conLigaUnica(n, { texto: textoListo(n, paginas, `https://${DOMINIOS()[0]}/p/${n.folio}`) }, { canal: a.ensayo ? 'prueba' : 'whatsapp' });
+  if (cuando === 'tarde') return aPersona(a, `ya está listo, pero pasaron 24 horas desde que escribió y WhatsApp no deja que el sistema le escriba. Mándale esto tú:\n\n${texto}\n\n`);
+  if (!(await poner(a.id, { estado: 'enviando' }, { desde: 'aprobado' }))) return null; // se aparta antes: dos vueltas no mandan dos
+  if (a.ensayo) { console.log(`[ensayo anuncio] al café le llegaría: ${texto.replace(/\n+/g, ' / ')}`); return poner(a.id, { estado: 'ensayado', enviado_en: new Date() }); }
+  let r;
+  try { r = await decirle(a, texto, D.mandar); } catch (e) {
+    console.error('[anuncio] envío', a.id, e.message);
+    return aPersona(a, /^YCloud \S+ 4\d\d/.test(e.message) ? `WhatsApp no aceptó el mensaje con su liga. Mándaselo tú:\n\n${texto}\n\n` : `no se sabe si le llegó su liga. Revisa la conversación y, si no está, mándale esto:\n\n${texto}\n\n`);
+  }
+  await yaSalio(a, n, { texto, codigo, externo: r?.id || null });
+  return avisarle(a, `Ya le llegó su liga a ${n.nombre}. Lo que conteste lo atiende Ari, y te llega aquí.`);
+}
+/** Queda como los demás a los que ya se les escribió: lo que conteste lo atiende el embudo de siempre (whatsapp.js). */
+export async function yaSalio(a, n, { texto, codigo = null, externo = null, aMano = false }) {
+  await poner(a.id, { estado: 'enviado', enviado_en: new Date() });
+  await pdb.q(`INSERT INTO prospeccion.wa_mensajes (negocio_id, de, texto, externo) VALUES ($1,'plantilla',$2,$3) ON CONFLICT DO NOTHING`, [n.id, texto, externo]);
+  await pdb.q(`INSERT INTO prospeccion.envios (negocio_id, canal, paso, destino, estado, detalle) VALUES ($1,'whatsapp',0,$2,$3,$4) ON CONFLICT (negocio_id, canal, paso) DO UPDATE SET destino=EXCLUDED.destino, estado=EXCLUDED.estado, detalle=EXCLUDED.detalle`,
+    [n.id, `52${a.cel}`, aMano ? 'manual' : 'enviado', JSON.stringify({ anuncio: true, texto, codigo, ycloud_id: externo, enviado: new Date().toISOString() })]);
+  await pdb.q(`UPDATE prospeccion.meses SET enviado_en=coalesce(enviado_en, now()), enviado_por=coalesce(enviado_por, 'anuncio') WHERE negocio_id=$1 AND estado='listo'`, [n.id]);
+  await pdb.actualizar(n.id, { wa_texto: texto, revision_estado: 'whatsapp_enviado', estado: 'contactado', ultimo_entrante: a.ultimo_entrante });
+  console.log(`[anuncio] ${n.folio} ${n.nombre}: le llegó su liga${aMano ? ' (a mano)' : ''}`);
+}
+
+/* ---------------- Botones de Telegram ---------------- */
+
+export async function atenderBotonAnuncio(cq, { mandar = null } = {}) {
+  const chat = Number(cq.message?.chat?.id), m = /^anu:([mn]):(\d+)$/.exec(String(cq.data || ''));
+  if (!m || !chat || Number(cq.from?.id) !== chat || !(await chatsSuyos()).includes(chat)) return null;
+  await migrarAnuncio();
+  const T = await import('./telegram_revision.js'), decir = (text) => T.tgRevision('sendMessage', { chat_id: chat, text }), id = Number(m[2]);
+  await T.tgRevision('editMessageReplyMarkup', { chat_id: chat, message_id: Number(cq.message.message_id), reply_markup: { inline_keyboard: [] } }).catch(() => {});
+  const f = await uno('SELECT * FROM prospeccion.anuncios WHERE id=$1', [id]), n = f && await deNegocio(f);
+  if (!f || f.estado !== 'revisar') return decir(f?.estado === 'enviado' ? `A ${n.nombre} ya se le mandó.` : 'Ese ya no está esperando tu respuesta.');
+  if (m[1] === 'n') { await poner(id, { estado: 'persona', motivo: 'dijiste que no se le mandara' }, { desde: 'revisar' }); return decir(`No se le mandó nada a ${n.nombre}. Lo que escriba te sigue llegando aquí. Su WhatsApp es ${conMas(f.cel)}.`); }
+  if (!(await encendido('anuncio'))) { return decir('El embudo del anuncio está apagado: no se mandó nada.'); }
+  const a = await aprobar(id, 'sebastian');
+  if (!a) return null;
+  if (momento(a) === 'espera') return decir(`Va. A ${n.nombre} le llega a las 8 de la mañana de Mérida.`);
+  return mandarla(a, await piezas(mandar ? { mandar } : {}));
+}
+
+/* ---------------- La vuelta de cada minuto ---------------- */
+
+/** Las piezas de siempre (se sustituyen en las pruebas). */
+export async function piezas(mas = {}) {
+  const O = () => import('./operadora.js');
+  return { encendido, regenerar: async (id) => (await O()).regenerar(id), pideRegenerar: (await O()).pideRegenerar, redes: async (n) => (await import('./redes_enriquecer.js')).enriquecerYa(n),
+    revisar: async (n) => (await import('./revision_auto.js')).revisarYArreglar(n), encargar: async (n) => (await import('../mes/generar.js')).encargarPrimero(n), mandar: async (...x) => (await import('./whatsapp.js')).mandarTexto(...x), ...mas };
+}
+
+async function unPaso(a, D) {
+  const g = {};
+  try {
+    return await medirTodo(g, async () => {
+      if (!a.empezo_en) a = await poner(a.id, { empezo_en: new Date() });
+      if (!a.negocio_id) { a = await darDeAlta(a, a.opciones[0]); if (a.estado !== 'preparando' || !a.negocio_id) return a; }
+      const n = await pdb.porId(a.negocio_id);
+      return PASOS[a.paso](a, n, D);
+    });
+  } catch (e) {
+    console.error(`[anuncio] ${a.id} ${a.paso}`, e.message);
+    const f = await poner(a.id, { fallos: a.fallos + 1 }, { desde: 'preparando' });
+    if (f && (f.fallos >= FALLOS || /tope mensual/.test(e.message))) return aPersona(f, `no se pudo terminar (${{ paginas: 'sus páginas', redes: 'sus redes', revision: 'la revisión de sus páginas', calendario: 'sus publicaciones' }[a.paso] || a.paso}): ${e.message.slice(0, 200)}`);
+    return f;
+  } finally { if (g.otros || Object.keys(g.ia || {}).length) await sumar(a.id, g).catch((e) => console.error('[anuncio] gasto', a.id, e.message)); }
+}
+
+let corriendo = false;
+export async function pasada({ deps = {}, ahora = new Date() } = {}) {
+  if (corriendo) return { ocupado: true };
+  corriendo = true;
+  try {
+    await migrarAnuncio();
+    const D = await piezas(deps), prendido = await D.encendido('anuncio'), hechos = [];
+    const filas = async (donde, p = []) => (await pdb.q(`SELECT * FROM prospeccion.anuncios WHERE (ensayo OR $1::boolean) AND ${donde} ORDER BY id`, [prendido, ...p])).rows;
+    // Un reinicio en el momento de mandar: no se sabe si salió, y no se repite.
+    for (const a of await filas(`estado='enviando' AND actualizado < now() - interval '10 minutes'`)) await aPersona(a, 'el sistema se reinició al mandarle su liga y no se sabe si le llegó. Revisa la conversación');
+    for (const a of await filas(`estado='aprobado'`)) { await mandarla(a, D, ahora); hechos.push(a.id); }
+    // Los que esperan su calendario se miran todos; páginas y revisión, de a uno: son las que ocupan al generador.
+    for (const a of await filas(`estado='preparando' AND paso IN ('calendario','listo')`)) { await (a.paso === 'listo' ? terminado(a, D) : unPaso(a, D)); hechos.push(a.id); }
+    const { maximo_dia: maximo } = await ajustes(), hoy = (await uno(`SELECT count(*)::int AS n FROM prospeccion.anuncios WHERE NOT ensayo AND empezo_en > now() - interval '24 hours'`)).n;
+    const [sig] = await filas(`estado='preparando' AND paso NOT IN ('calendario','listo') AND (ensayo OR empezo_en IS NOT NULL OR $2::boolean)`, [hoy < maximo]);
+    if (sig) { await unPaso(sig, D); hechos.push(sig.id); }
+    else if (hoy >= maximo) await decirTope(maximo, ahora);
+    return { hechos };
+  } finally { corriendo = false; }
+}
+async function decirTope(maximo, ahora) {
+  const l = await uno(`SELECT count(*)::int AS n FROM prospeccion.anuncios WHERE NOT ensayo AND estado='preparando' AND empezo_en IS NULL`);
+  if (!l.n) return;
+  const mio = await uno(`INSERT INTO prospeccion.config (clave, valor) VALUES ($1,'si') ON CONFLICT DO NOTHING RETURNING clave`, [`anuncio_tope_${new Date(+ahora - MERIDA_MS).toISOString().slice(0, 10)}`]);
+  if (mio) await avisarle({}, `Del anuncio: hoy ya se empezaron ${maximo} cafés, que es el máximo por día. ${l.n === 1 ? 'Espera 1 más' : `Esperan ${l.n} más`} y siguen solos en cuanto se abra lugar.`);
+}
+
+/** En el registro: apagado o encendido, qué anuncios están dados de alta y cómo van. */
+export async function bitacora(decir = console.log) {
+  await migrarAnuncio();
+  const v = await interruptores({ fresco: true }), a = await ajustes(), l = (await pdb.q('SELECT estado, count(*)::int AS n FROM prospeccion.anuncios WHERE NOT ensayo GROUP BY 1 ORDER BY 1')).rows;
+  decir(`[anuncio] ${v.anuncio ? 'ENCENDIDO' : 'apagado'}; mandar sin que lo vea Sebastián: ${v.anuncio_solo ? 'encendido' : 'apagado'}; anuncios dados de alta: ${Object.keys(a.anuncios).join(', ') || 'ninguno'}; máximo ${a.maximo_dia} al día; ${l.map((x) => `${x.estado} ${x.n}`).join(', ') || 'nadie ha escrito'}`);
+}
+export function iniciarAnuncio() {
+  if (!pdb.activo()) return;
+  setTimeout(() => bitacora().then(async () => (await import('./anuncio_ensayo.js')).ensayar()).catch((e) => console.error('[anuncio] inicio', e.message)), 110000).unref?.();
+  setInterval(() => pasada().catch((e) => console.error('[anuncio]', e.message)), 60000).unref?.();
+}

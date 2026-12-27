@@ -97,7 +97,7 @@ export async function mejores(limite = 30, { soloAprobadas = false } = {}) {
   const { REVISION_VALIDA_DESDE, migrarAuto } = await import('./revision_auto.js');
   await migrarAuto();
   const filas = (await pdb.q(`SELECT n.* FROM prospeccion.negocios n
-    WHERE NOT n.baja AND n.token IS NOT NULL AND jsonb_array_length(coalesce(n.opciones,'[]'::jsonb)) > 0
+    WHERE NOT n.baja AND n.anuncio_en IS NULL AND n.token IS NOT NULL AND jsonb_array_length(coalesce(n.opciones,'[]'::jsonb)) > 0
       AND coalesce(n.revision_estado,'') NOT IN ('descartado','fallo','en_revision')
       AND ${SQL_REVISION_APROBADA}
       AND coalesce(nullif(n.celular,''), nullif(n.telefono,'')) IS NOT NULL

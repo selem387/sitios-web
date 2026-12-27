@@ -130,8 +130,12 @@ export function leerEntrante(b) {
   if (!x?.from) return null;
   return { de: diez(x.from), texto: textoDe(x), id: x.wamid || x.id || null, nombre: x.customerProfile?.name || null,
     payload: x.button?.payload || x.interactive?.button_reply?.id || null,
+    // Llegó tocando un anuncio: WhatsApp dice cuál, solo en ese primer mensaje.
+    ...(x.referral ? { anuncio: anuncioDe(x.referral) } : {}),
     ...(x.type === 'image' && x.image?.link ? { imagen: { link: x.image.link, pie: String(x.image.caption || '').trim() } } : {}) };
 }
+
+const anuncioDe = (r) => ({ tipo: r.source_type || r.sourceType || null, id: String(r.source_id || r.sourceId || '') || null, liga: r.source_url || r.sourceUrl || null, titulo: String(r.headline || '').slice(0, 200) || null, clic: r.ctwa_clid || r.ctwaClid || null });
 
 function textoDe(x) {
   const tipo = x.type;
@@ -227,12 +231,16 @@ export async function entrante(cuerpo, deps) {
   const hola = deps.db ? deps.hola : await import('./hola.js');
   const primero = async (f) => { try { return hola ? await f() : null; } catch (err) { console.error('[hola]', err.message); return null; } };
 
+  const anuncio = deps.db ? deps.anuncio : await import('./anuncio.js');
+  const delAnuncio = async (f) => { try { return anuncio ? await f(anuncio) : null; } catch (err) { console.error('[anuncio]', err.message); return null; } };
+
   const s = leerSaliente(cuerpo);
   if (s) {
     const h = await primero(() => hola.alSaludar(s, { avisar, segundoPlano }));
     if (h) return h;
     const n = await db.buscar(s.a);
-    if (!n) return { atiende: false, operador: true };
+    // Alguien del equipo le escribió a un café que llegó por el anuncio: el sistema se calla ahí (anuncio.js).
+    if (!n) return (await delAnuncio((x) => x.alIntervenir(s))) || { atiende: false, operador: true };
     if (await db.esPropio(s.ids)) return { atiende: true, propio: true };
     // Primer mensaje mandado a mano desde WhatsApp Business (página /arranque): lleva la liga de sus propuestas y es el
     // primero de la plática. No es una toma de control: Ari sigue atendiendo lo que conteste.
@@ -255,7 +263,8 @@ export async function entrante(cuerpo, deps) {
   const h = await primero(() => hola.alContestar(m, { avisar, mandar: deps.mandar || mandarTexto, segundoPlano }));
   if (h) return h;
   const n = await db.buscar(m.de);
-  if (!n) return { atiende: false };
+  // El que llega por el anuncio (anuncio.js): con su interruptor apagado no hace nada.
+  if (!n) return (await delAnuncio((x) => x.alLlegar(m, { mandar: deps.mandar || mandarTexto, segundoPlano }))) || { atiende: false };
   if (!(await db.guardar(n.id, 'prospecto', m.texto, m.id))) return { atiende: true, repetido: true };
   await db.actualizar(n.id, { ultimo_entrante: new Date() });
   if (!deps.db) import('./ghl_embudo.js').then((g) => g.sincronizarUno(n.id)).catch(() => {});

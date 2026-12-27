@@ -6,6 +6,7 @@
 // herramientas nativas, y el modelo, sin poder actuar, decía que guardaba datos y preparaba opciones sin hacerlo.
 // El JSON en texto funciona igual con la API directa y con cualquier pasarela, y es lo que el código puede verificar.
 import { config } from '../config.js';
+import { anotarIA } from '../medidor.js';
 
 export async function llamarAnthropic({ system, messages, model = config.entrevistaModel, max_tokens = 1500, timeoutMs = 120000 }) {
   if (!config.anthropicApiKey) throw new Error('Falta ANTHROPIC_API_KEY');
@@ -16,6 +17,7 @@ export async function llamarAnthropic({ system, messages, model = config.entrevi
     signal: AbortSignal.timeout(timeoutMs),
   });
   const json = await res.json().catch(() => ({}));
+  anotarIA(json, model);
   if (!res.ok) throw new Error(`Claude: ${json?.error?.message || res.status}`);
   return json;
 }

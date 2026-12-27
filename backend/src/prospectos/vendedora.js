@@ -202,6 +202,11 @@ async function calendarioDe(n) {
   return { calendario: { mes: V.cualMes(m), publicaciones: Number(m.listas), liga: V.urlDe(m.calendario), ya_lo_abrio: Boolean(m.abierto_en), ...(!tocaMesGratis(n) || n.pago_estado === 'pagado' ? {} : { mes_a_mes_primer_cobro_si_activa_hoy: textoFecha(V.finRegalo(m.flotante ? null : m.mes)) }), plan_que_eligio: V.planDe(m.plan)?.nombre || null, ...(n.pago_estado === 'pagado' ? { pasos: `${V.urlDe(m.calendario)}/listo`, plan_hasta: n.plan_hasta ? textoFecha(n.plan_hasta) : null } : {}) } };
 }
 
+/** El que llegó por el anuncio (anuncio.js) pidió esto: la plática no empieza como con los demás. */
+export const DEL_ANUNCIO = `
+
+ESTE NEGOCIO LLEGÓ POR UN ANUNCIO: él escribió primero, dijo que lo quería y se le prepararon sus propuestas de página web y sus publicaciones. Nunca le digas que se las hicimos sin que las pidiera ni que una persona del equipo le escribió antes. Ya tiene una sola liga donde ve sus páginas, sus publicaciones, elige su dominio y su plan.`;
+
 /** Un turno: lee la plática, decide, contesta por WhatsApp. → { respuestas, avisoExtra } */
 export async function atenderProspecto(negocio, texto, { llamar = llamarAnthropic, enviar = enviarTexto, editar = null, crearSesion = null, ahora = null } = {}) {
   await migrarWhatsapp();
@@ -215,7 +220,7 @@ export async function atenderProspecto(negocio, texto, { llamar = llamarAnthropi
   try {
     // 23-dic-2026: Ari se presenta con la marca de la operadora del negocio (Blanca: TimeWins).
     const marca = (await import('./marca.js')).marcaDe(negocio).nombre;
-    r = await conversar({ system: SISTEMA_VENDEDORA.replaceAll('Intiviso', marca), tools: HERRAMIENTAS, llamar, ejecutar: crearEjecutorVendedora(ctx),
+    r = await conversar({ system: SISTEMA_VENDEDORA.replaceAll('Intiviso', marca) + (negocio.anuncio_en ? DEL_ANUNCIO : ''), tools: HERRAMIENTAS, llamar, ejecutar: crearEjecutorVendedora(ctx),
       messages: [{ role: 'user', content: `ESTADO: ${JSON.stringify(estado)}\n\nPLÁTICA POR WHATSAPP:\n${plat}\n\nÚLTIMO MENSAJE DEL NEGOCIO: ${texto}` }] });
   } catch (err) {
     console.error('[vendedora]', negocio.folio, err.message);

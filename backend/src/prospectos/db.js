@@ -2,6 +2,7 @@
 // Ahí viven los negocios encontrados en Google Maps, su enriquecimiento (redes, correo) y los gastos.
 // Este módulo solo agrega lo que necesita el constructor: accesos, clics, envíos y la liga con la entrevista.
 import pg from 'pg';
+import { anotarPago } from '../medidor.js';
 
 let pool = null;
 export const activo = () => Boolean(process.env.PROSPECCION_DATABASE_URL);
@@ -36,6 +37,9 @@ export async function migrar() {
     creado timestamptz NOT NULL DEFAULT now())`);
   await q(`CREATE INDEX IF NOT EXISTS ligas_negocio ON prospeccion.ligas (negocio_id)`);
   await q(`ALTER TABLE prospeccion.clics ADD COLUMN IF NOT EXISTS codigo text`);
+  // Escribió por el anuncio (anuncio.js): es una conversación que ya empezó. No entra a la lista de los operadores ni a los negocios
+  // libres, para que nadie lo llame como si no nos conociera.
+  await q(`ALTER TABLE prospeccion.negocios ADD COLUMN IF NOT EXISTS anuncio_en timestamptz`);
   listo = true;
 }
 
@@ -50,7 +54,7 @@ export async function actualizar(id, cambios) {
   const vals = k.map((x) => (cambios[x] && typeof cambios[x] === 'object' && !(cambios[x] instanceof Date) ? JSON.stringify(cambios[x]) : cambios[x]));
   await q(`UPDATE prospeccion.negocios SET ${k.map((x, i) => `${x}=$${i + 2}`).join(', ')}, actualizado=now() WHERE id=$1`, [id, ...vals]);
 }
-export const gasto = (proveedor, concepto, usd) => q(`INSERT INTO prospeccion.gastos (proveedor, concepto, usd) VALUES ($1,$2,$3)`, [proveedor, concepto, usd]).catch(() => {});
+export const gasto = (proveedor, concepto, usd) => (anotarPago(usd), q(`INSERT INTO prospeccion.gastos (proveedor, concepto, usd) VALUES ($1,$2,$3)`, [proveedor, concepto, usd]).catch(() => {}));
 export async function gastoMes() {
   return Number((await q(`SELECT coalesce(sum(usd),0) s FROM prospeccion.gastos WHERE creado >= date_trunc('month', now())`)).rows[0].s);
 }

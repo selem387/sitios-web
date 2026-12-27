@@ -180,6 +180,7 @@ export async function paraPagina(f, { ahora = new Date(), operadora = null, libe
   const mp = et.e === 'bajas' ? null : paraFicha(f, { ahora, fotos: await pideFotos() });
   if (mp) { x.mes = mp; if (mp.puede && !x.cel) x.cel = conMas(cel); }
   if (f.prueba) x.prueba = 1;
+  if (f.anuncio_en) x.s = `${x.s}. Escribió por el anuncio`; // solo lo ve la cuenta general (asignacion.js)
   if (libera && f.asignado_a) x.lib = 1; // "Liberar negocio": solo le llega a la cuenta general
   if (et.e === 'listos') {
     Object.assign(x, { cel: conMas(cel), texto: O.textoWhatsApp(f), props: paraNegocio(f).map((o) => [o.i, o.nombre || '']) });

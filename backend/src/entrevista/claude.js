@@ -5,6 +5,7 @@ import fs from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import { config } from '../config.js';
+import { anotarIA } from '../medidor.js';
 
 export const MODELO_ARI = config.entrevistaModel;
 export const MODELO_MEMORIA = config.entrevistaMemoriaModel;
@@ -46,6 +47,7 @@ async function pedirPorChat({ system, contenido, schema, chat, max_tokens, timeo
       { role: 'system', content: `${system}\n\nResponde solo con un objeto JSON válido, sin texto antes ni después, con esta forma:\n${JSON.stringify(schema || { type: 'object' })}` }, { role: 'user', content: contenido }] }),
   });
   const json = await res.json(), fue = res.headers.get('x-ia-modelo') || json?.model || chat;
+  anotarIA({ usage: json?.usage }, fue);
   if (!res.ok) throw new Error(`${chat}: ${json?.error?.message || res.status}`);
   if (!fue.startsWith(chat)) throw new Error(`${chat}: contestó ${fue}`);
   const m = String(json.choices?.[0]?.message?.content || '').match(/\{[\s\S]*\}/), data = m && parsearReparando(m[0]);
@@ -75,6 +77,7 @@ async function pedirJSONUnaVez({ system, contenido, schema, model = MODELO_ARI, 
     signal: AbortSignal.timeout(timeoutMs),
   });
   const json = await res.json();
+  anotarIA(json, model);
   if (!res.ok) throw new Error(`Claude: ${json?.error?.message || res.status}`);
   const call = (json.content || []).find((b) => b.type === 'tool_use' && b.name === 'responder');
   let data = call?.input;

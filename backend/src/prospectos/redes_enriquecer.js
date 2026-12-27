@@ -339,6 +339,18 @@ export async function enriquecer(n, deps = {}) {
   return { estado: 'listo', ...datos };
 }
 
+/** Uno en particular, sin esperar su turno de la fila de fondo (anuncio_produccion.js). Con el mismo tope de gasto. → estado */
+export async function enriquecerYa(n) {
+  if (!activo()) return { estado: 'apagado' };
+  await migrar();
+  const p = await hayPresupuesto();
+  if (!p.ok) return { estado: 'sin_presupuesto' };
+  let r;
+  try { r = await enriquecer(n); } catch (err) { r = { estado: 'error', error: String(err.message || err).slice(0, 300) }; }
+  await marcar(n.id, r.estado, { ...r, estado: undefined, en: new Date().toISOString() });
+  return r;
+}
+
 /** Las entradas de blog de redes pasan al blog del sitio cuando el negocio ya tiene sitio en vivo. → cuántas nuevas. */
 /** Entradas que logo_propuestas.blogDeRedes dejó en negocios.blog_pendiente, al formato del blog del sitio. */
 export function entradasPendientes(lista) {

@@ -215,9 +215,9 @@ export async function avisar9({ ahora = new Date(), prendido = null, avisar = nu
   prendido ||= (await import('./automaticos.js')).encendido;
   if (!(await prendido('aviso9'))) return r;
   avisar ||= (await import('./telegram_revision.js')).avisarOperadora;
-  await migrarRecorrido();
+  await pdb.migrar(); await migrarRecorrido();
   const V = await import('../mes/venta.js'), hoy = diaLocal(ahora);
-  const filas = (await pdb.q(`SELECT n.* FROM prospeccion.negocios n WHERE n.recorrido->>'pedido_en' IS NOT NULL AND n.recorrido->>'avisado_en' IS NULL AND NOT n.baja AND NOT n.prueba
+  const filas = (await pdb.q(`SELECT n.* FROM prospeccion.negocios n WHERE n.recorrido->>'pedido_en' IS NOT NULL AND n.recorrido->>'avisado_en' IS NULL AND NOT n.baja AND NOT n.prueba AND n.anuncio_en IS NULL
     AND coalesce(n.pago_estado,'') <> 'pagado' AND NOT EXISTS (SELECT 1 FROM prospeccion.envios v WHERE v.negocio_id=n.id AND v.canal='whatsapp' AND v.paso=0) ORDER BY n.recorrido->>'pedido_en'`)).rows;
   for (const n of filas) {
     if (diaLocal(n.recorrido.pedido_en) >= hoy) continue;
