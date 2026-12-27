@@ -69,6 +69,18 @@ test('fórmulas: solo la forma, con hallazgos que existen y sin copiar', async (
   for (const x of [/Baile: no sale con fotos/, /Sin prueba: no cita/, /Copia: copia "/, /Precio: trae un precio/, /Maya: nombra a/, /repetida/]) assert.ok(r.rechazos.some((y) => x.test(y)), `${x} en ${r.rechazos}`);
 });
 
+test('fórmulas: las que copian se escriben otra vez; ni con una palabra cambiada pasan', async () => {
+  const HH = [{ ...H[0], texto: 'Tu próximo brunch empieza con una reserva' }, { ...H[1], texto: 'Vamos? Enviar. Un lugar que parece sacado de una película' }], pedidos = [];
+  const malas = [F(), F({ nombre: 'Brunch', gancho: 'Tu próximo [ocasión] empieza con una reserva' }), F({ nombre: 'Película', pasos: ['Un sitio que parece sacado de una película', 'Cierra'] }), F({ nombre: 'Vamos', gancho: 'Vamos? 🎄✨🎄✨' }), F({ nombre: 'Baile', con_fotos: false })];
+  const pedir = async (o) => { pedidos.push(o.contenido); return { data: { formulas: pedidos.length === 1 ? malas : [F({ nombre: 'Brunch', gancho: 'Abre invitando a apartar mesa' }), F({ nombre: 'Vamos', gancho: 'Abre con una invitación de una sola palabra' })] } }; };
+  const r = await sacarFormulas(HH, { giro: cafe, tipo: 'semana', prefijo: 'x', pedir });
+  assert.deepEqual(r.formulas.map((f) => f.nombre).sort(), ['Brunch', 'La duda resuelta', 'Vamos']);
+  assert.equal(pedidos.length, 2, 'una sola vuelta más'); const extra = pedidos[1].split('NO PASARON')[1];
+  for (const x of ['Brunch', 'Película', 'Vamos']) assert.ok(extra.includes(x)); assert.ok(!extra.includes('Baile'), 'la que no sale con fotos no se repite');
+  let n = 0; const cae = await sacarFormulas(HH, { giro: cafe, tipo: 'semana', prefijo: 'x', pedir: async () => { if (n++) throw new Error('caída'); return { data: { formulas: malas } }; } });
+  assert.deepEqual(cae.formulas.map((f) => f.nombre), ['La duda resuelta'], 'si la segunda vuelta falla quedan las buenas');
+});
+
 const m = { nombre: 'Café Sol', giro: 'cafetería', ciudad: 'Mérida', bio: '', diferenciador: 'El pan hecho en casa', historia: '', calificacion: 4.6, total_resenas: 100, productos: [{ nombre: 'Latte' }], resenas: [], preguntas: [], horarios: '', direccion: { calle: 'Calle 60', colonia: 'Centro', ciudad: 'Mérida' }, contacto: '@cafesol', publicaciones: [],
   fotos: [1, 2, 3, 4, 5, 6].map((i) => ({ id: String(i), url: `https://x.mx/${i}.jpg`, que: `foto ${i}` })) };
 const L = 'abcdefghij', pz = (k, x = {}) => ({ angulo: 'producto', tema: `pan ${L[k]}`, fuente: { cita: 'El pan hecho en casa' }, escenas: [{ foto: '1', pantalla: `El pan ${L[k]}`, voz: `El pan de la casa se nota ${L[k]}.` }, { foto: '2', pantalla: 'Hecho aquí', voz: `Lo hacemos cada mañana ${L[k]}.` }], cta: { titulo: 'Ven a probarlo', accion: 'Escríbenos', voz: 'Escríbenos y te esperamos.' },

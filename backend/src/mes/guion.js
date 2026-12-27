@@ -339,7 +339,7 @@ export async function escribir(m, { cuantas = 30, previas = [], pedir = pedirJSO
   previas.forEach(contar);
   // Con el estudio de su giro (mes/estudio) se agregan sus fórmulas a lo que se pide. Sin él, se pide exactamente lo de siempre.
   const formulas = m.formulas || [];
-  if (formulas.length) pedir = conFormulas(pedir, formulas, () => [...previas, ...buenas]);
+  if (formulas.length && !solo) pedir = conFormulas(pedir, formulas, () => [...previas, ...buenas]);
   const mat = textoMaterial(m), claves = (m.fecha_local ? ['fecha_local'] : solo || Object.keys(ANGULOS).filter((a) => a !== 'precio' && !(a === 'promocion' && m.ofertas))).filter((a) => (m.horarios || a !== 'horario') && (m.resenas.length || a !== 'resena') && (solo || m.publicaciones.length || !['promocion', 'evento'].includes(a)));
   const carriles = cuantas >= 12 ? [claves.filter((_, i) => i % 2 === 0), claves.filter((_, i) => i % 2)] : [claves];
   const vueltas = tope || Math.ceil(cuantas / 3 / carriles.length) + 6;
@@ -357,7 +357,7 @@ export async function escribir(m, { cuantas = 30, previas = [], pedir = pedirJSO
         const p = toca ? ideas.ligar(limpiar(x), x.idea, toca) : limpiar(x), van = [...previas, ...buenas, ...pasan], mal = [...revisar(p, m, { previas: van, ahora }), ...revisarTono(p, m.tono), ...(ideas?.revisar(p, van) || [])];
         if (mal.length) { rechazos.push(`${p.tema}: ${mal.join('; ')}`); log(`no pasa "${p.tema}": ${mal.join('; ')}`); } else pasan.push(p);
       }
-      if (formulas.length) anotarFormulas(pasan, l, formulas, [...previas, ...buenas]);
+      if (formulas.length && !solo) anotarFormulas(pasan, l, formulas, [...previas, ...buenas]);
       const c = await comprueba(pasan, m, { pedir, previas: [...previas, ...buenas], ahora });
       for (const t of c.rechazos) { rechazos.push(t); log(`no pasa ${t}`); }
       // El otro carril pudo haber guardado algo parecido mientras tanto.

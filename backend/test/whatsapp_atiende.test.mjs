@@ -115,15 +115,14 @@ test('el clasificador lee el JSON del modelo y, si falla, deja que Ari siga', as
   assert.equal((await clasificarTema({ plat: '', texto: 'x', llamar: resp('no sé') })).tema, 'pagina');
 });
 
-test('"Ver 3 diseños más" de quien recibió el carrusel manda los siguientes sin pasar por Ari', async () => {
-  const s = escenario({ negocio: { id: 7, nombre: 'Tacos Don Pepe', folio: 'F7', wa_humano: false, wa_carrusel: [1, 2, 3] } });
-  const mas = [];
-  s.deps.mas = async (n) => { mas.push(n.id); return { mandadas: [4, 5, 6], quedan: 0 }; };
-  const ev = { type: 'whatsapp.inbound_message.received', whatsappInboundMessage: { wamid: 'wamid.B1', from: '+529991234567', type: 'button', button: { text: 'Ver 3 diseños más', payload: 'mas:F7' } } };
-  assert.equal(leerEntrante(ev).payload, 'mas:F7');
-  await entrante(ev, s.deps);
-  await s.listo();
-  assert.deepEqual(mas, [7]);
-  assert.equal(s.r.atendidos.length, 0);
-  assert.match(s.r.avisos[0], /pidió ver más diseños/);
+test('"BAJA" de quien recibió el carrusel: queda de baja sin pasar por Ari; dentro de otra frase, o sin carrusel, no', async () => {
+  const con = (texto, wa_carrusel, wa_humano = false) => { const s = escenario({ negocio: { id: 7, nombre: 'Tacos Don Pepe', folio: 'F7', wa_humano, wa_carrusel } }); return entrante(entranteYC('9991234567', texto), s.deps).then(() => s.listo()).then(() => s); };
+  for (const [t, humano] of [['BAJA', false], ['Baja.', false], ['baja, por favor', true]]) {
+    const s = await con(t, [1, 2, 3, 4], humano);
+    assert.equal(s.negocio.baja, true, t);
+    assert.equal(s.r.atendidos.length, 0);
+    assert.match(s.r.avisos[0], /pidió la baja/);
+  }
+  assert.notEqual((await con('¿Me bajan el precio?', [1, 2, 3, 4])).negocio.baja, true);
+  assert.notEqual((await con('BAJA', undefined)).negocio.baja, true);
 });

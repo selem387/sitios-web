@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
-import { filaPedido, registrarPedido, registrarPedidoTelegram, referenciasDe, sugerir, textoAviso, avisarPedido, atenderBotonPedido } from '../src/prospectos/pedidos.js';
+import { filaPedido, registrarPedido, registrarPedidoTelegram, referenciasDe, sugerir, textoAviso, avisarPedido, atenderBotonPedido, mismaInstruccion, anteriorIgual } from '../src/prospectos/pedidos.js';
 import { editarHtml } from '../src/prospectos/agente_operadora.js';
 import { porLetra } from '../src/generador/opciones/registro.js';
 
@@ -162,4 +162,54 @@ test('el botón llega por el bot de Sebastián: solo de su chat, y contesta en T
     globalThis.fetch = fetchAntes;
     for (const k of Object.keys(process.env)) if (!(k in antes)) delete process.env[k];
   }
+});
+
+// ---------------- 26-dic-2026: la misma instrucción no se repite en pedidos distintos ----------------
+test('misma instrucción: los pedidos reales de Yesica del 23-dic se juntan y los distintos no', () => {
+  const f = (pedido, numero = 1, resultado = 'aplicado', turno = 't1') => ({ pedido, numero, resultado, turno });
+  const M = (a, b) => mismaInstruccion(a, b);
+  const barb = "cambia 'Barbacoa deshebrada en plato de madera' por 'Barbacoa'", bowl = "quitar la palabra 'bowl' de todo el texto y de los atributos alt de las imágenes";
+  const ali1 = "Agrega 'Alitas' al menú, en la misma sección donde están las hamburguesas y los combos, con un formato consistente (mismo estilo de tipografía, viñeta o separador que el resto del menú).";
+  const ali2 = "Agrega 'Alitas' al menú, en la sección de platillos, justo después de 'Hamburguesas', con el mismo formato de viñeta y tipografía que los demás ítems.";
+  const ali3 = "Agrega 'Alitas' al menú, en la sección de platillos, justo después de 'Hamburguesas'. Usa el mismo formato que los demás ítems (viñeta o elemento de lista, con estilo coherente).";
+  const tres = "Cambia 'Hot dog con tocino' por 'Hot Dogs', 'Pasta con pollo empanizado y queso' por 'Pastas', y 'Hamburguesas' por 'Burguers'";
+  // Se juntan
+  assert.ok(M(f(barb), f(barb, 2)));
+  assert.ok(M(f(barb, 1, 'no_aplicado'), f(`${barb} en el texto visible y en el atributo alt de la imagen correspondiente`, 1)));
+  assert.ok(M(f(bowl), f("Quita la palabra 'bowl'", 3, 'aplicado', 't2')));
+  assert.ok(M(f(ali1, 3, 'no_aplicado'), f(ali2, 3)), 'reintento con otras palabras en el mismo mensaje');
+  assert.ok(M(f(ali2, 3, 'no_aplicado'), f(ali3, 3, 'no_aplicado', 't2')), 'reintento en el siguiente mensaje');
+  assert.ok(M(f(tres), f(`${tres} en la sección de menú titulada 'Nuestro Menú'`, 6, 'aplicado', 't9')));
+  assert.ok(M(f('En la propuesta 3 el logo más grande'), f('el logo más grande', 2)));
+  // No se juntan
+  assert.ok(!M(f(barb), f(bowl)));
+  assert.ok(!M(f(barb), f("cambia 'Barbacoa' por 'Barbacoa deshebrada en plato de madera'")), 'al revés es otro pedido');
+  assert.ok(!M(f(barb), f("cambia 'Barbacoa deshebrada en plato de madera' por 'Birria'")));
+  assert.ok(!M(f("quita 'Alitas' del menú"), f("agrega 'Alitas' al menú")));
+  assert.ok(!M(f('pon el botón de reservar del encabezado en rojo'), f('pon el botón de reservar del encabezado en azul', 1, 'aplicado', 't2')));
+  assert.ok(!M(f('logo más grande', 1, 'no_aplicado'), f('pon el mapa abajo', 1)));
+  assert.ok(!M(f("agrega 'Alitas'", 1, 'no_aplicado'), f("agrega 'Combos'", 1)));
+  assert.ok(!M(f('pon el logo de la propuesta 3 en la portada'), f('pon el logo de la propuesta 4 en la portada')));
+  assert.ok(!M(f(''), f('')));
+});
+
+test('se suma al pedido de la misma persona y el mismo negocio, dentro de 7 días', () => {
+  const p = { id: 5, grupo: 4, folio: 'ab12cd', canal: 'editor', operadora: 'intiviso.lab@gmail.com', numero: 1, pedido: 'logo más grande', resultado: 'aplicado', creado: new Date() };
+  const f = { ...p, id: undefined, numero: 2, creado: undefined };
+  assert.equal(anteriorIgual(f, [p])?.id, 5);
+  assert.equal(anteriorIgual({ ...f, canal: 'telegram', operadora: 'telegram:Yesica' }, [p])?.id, 5, 'Yesica por Telegram es la misma Yesica');
+  assert.equal(anteriorIgual({ ...f, folio: 'zz99yy' }, [p]), null);
+  assert.equal(anteriorIgual({ ...f, folio: null }, [{ ...p, folio: null }]), null);
+  assert.equal(anteriorIgual({ ...f, canal: 'negocio' }, [p]), null);
+  assert.equal(anteriorIgual({ ...f, operadora: 'telegram:Blanca' }, [p]), null);
+  assert.equal(anteriorIgual(f, [{ ...p, creado: new Date(Date.now() - 8 * 864e5) }]), null);
+});
+
+test('aviso junto: si en otro mensaje lo pidió con algo más, se lee en su renglón', () => {
+  const base = { canal: 'editor', operadora: 'intiviso.lab@gmail.com', folio: 'ab12cd', negocio: 'X', giro: 'g', letra: 'AG', plantilla: 'Estrellas', resultado: 'aplicado', liga: 'https://timewins.site/p/ab12cd/1' };
+  const t = textoAviso(base, 9, { sugerencia: 'sitio', motivo: 'm' }, [{ ...base, numero: 1, turno: 'a', pedido: "cambia 'A' por 'B'" }, { ...base, numero: 2, turno: 'b', pedido: "cambia 'A' por 'B' y agrega el mapa" }, { ...base, numero: 3, turno: 'a', resultado: 'no_aplicado', resumen: 'no pude', pedido: "cambia 'A' por 'B'" }]);
+  assert.match(t, /Propuesta 1, Estrellas \(AG\): ya quedó\n/);
+  assert.match(t, /Propuesta 2, Estrellas \(AG\): ya quedó · lo pidió así: "cambia 'A' por 'B' y agrega el mapa"/);
+  assert.match(t, /Propuesta 3, Estrellas \(AG\): no se pudo \(no pude\)/);
+  assert.match(t, /Liga: https:\/\/timewins\.site\/p\/ab12cd\n/);
 });

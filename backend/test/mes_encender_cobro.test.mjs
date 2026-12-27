@@ -4,7 +4,7 @@ import { comprobarCobro, encenderCobro, encenderCobroUnaVez, cuerpos } from '../
 import { esReferenciaProspecto } from '../src/prospectos/vendedora.js';
 
 const ahora = new Date('2026-12-23T18:00:00Z');
-function falso({ live = true, monto = (c) => (c.mode === 'subscription' ? 0 : c.line_items[0].price_data.unit_amount), aviso = 'buena' } = {}) {
+function falso({ live = true, monto = (c) => (c.subscription_data?.trial_period_days ? 0 : c.line_items[0].price_data.unit_amount), aviso = 'buena' } = {}) {
   const firmas = { validas: 3, invalidas: 0 }, abiertas = new Map(), cerradas = [];
   return { firmas, abiertas, cerradas, stripe: {
     crearSesion: async (c) => { const id = `cs_${abiertas.size + 1}`; abiertas.set(id, c); return { id }; },
@@ -29,7 +29,7 @@ test('si algo no cuadra se queda apagado y no deja pagos abiertos', async () => 
 test('es lo que ve un cliente, pero ningún aviso lo toma por un negocio', async () => {
   const l = await cuerpos({ ahora, mes: '2027-01' });
   assert.deepEqual(l.map((x) => x.cuerpo.line_items[0].price_data.unit_amount), [60000, 144000, 360000]);
-  assert.ok(l[0].cuerpo.subscription_data.trial_period_days >= 30);
+  assert.equal(l[0].cuerpo.subscription_data.trial_period_days, undefined, 'mes a mes se cobra hoy');
   for (const x of l) { assert.equal(esReferenciaProspecto(x.cuerpo.client_reference_id), false); assert.ok(!JSON.stringify(x.cuerpo).includes('negocio_id')); }
 });
 

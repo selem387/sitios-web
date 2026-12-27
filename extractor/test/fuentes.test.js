@@ -33,3 +33,13 @@ test('publicaciones para el blog: texto con sustancia, fecha y liga', async () =
   assert.equal(p[0].fecha, '2026-12-01T10:00:00.000Z');
   assert.equal(p[0].liga, 'https://www.instagram.com/p/abc/');
 });
+
+test('la fecha de una publicación de Facebook: viene en ISO y en segundos', async () => {
+  const { publicacionesDe, destacadasDe, fechaDePost } = await import('../src/fuentes.js');
+  const fb = { time: '2026-10-20T15:11:02.000Z', timestamp: 1792509062, url: 'https://www.facebook.com/x/posts/pfbid0', postId: '9', text: 'Te presentamos la nueva hamburguesa Yummy por solo $149, con papas.' };
+  assert.equal(publicacionesDe([fb], 'facebook')[0].fecha, fb.time);
+  assert.equal(destacadasDe([fb], 'facebook')[0].fecha, fb.time);
+  assert.equal(fechaDePost({ timestamp: 1792509062 }), '2026-10-20T15:11:02.000Z', 'solo el número');
+  assert.equal(fechaDePost({ takenAtTimestamp: 1792509062 }), '2026-10-20T15:11:02.000Z');
+  for (const p of [{}, null, { timestamp: 0 }, { time: 'hace 3 días' }, { timestamp: 5 }, { time: '2099-01-01T00:00:00Z' }]) assert.equal(fechaDePost(p), null);
+});

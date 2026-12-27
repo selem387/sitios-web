@@ -36,6 +36,7 @@ const O = await import('../../src/prospectos/agente_operadora.js');
 await (await import('../../src/prospectos/whatsapp.js')).migrarWhatsapp();
 await (await import('../../src/prospectos/carrusel.js')).migrarCarrusel();
 await C.migrarCalentamiento();
+await (await import('../../src/prospectos/negocios.js')).migrarNegocios();
 await T.migrar();
 await pdb.q(`INSERT INTO prospeccion.operadoras_tg (chat_id, celular) VALUES (777, '5535753914')`);
 await A.encenderCalentamientoUnaVez();
@@ -46,11 +47,15 @@ const ops = Array.from({ length: 6 }, (_, i) => ({ letra: String.fromCharCode(65
 const estrella = { fuente: 'instagram', liga: 'https://www.instagram.com/p/PANELOTE/', texto: 'Pan de elote recién horneado', me_gusta: 120, comentarios: 8 };
 const alta = async (folio, extra) => (await pdb.q(`INSERT INTO prospeccion.negocios (folio, token, nombre, giro, resenas, celular, redes_datos, revision_estado, wa_texto, opciones)
   VALUES ($1,$1,$2,'panadería',$3,'9991234567',$4,'en_revision','Hola',$5) RETURNING id`, [folio, extra.nombre, extra.resenas, JSON.stringify(extra.redes || {}), JSON.stringify(ops)])).rows[0].id;
+// El carrusel solo sale con sus páginas y sus 30 publicaciones aprobadas (carrusel.js, candado).
+const aprobado = async (id) => { await pdb.q(`UPDATE prospeccion.negocios SET propuestas_aprobadas_en=now() WHERE id=$1`, [id]); await pdb.q(`INSERT INTO prospeccion.meses (negocio_id, mes, estado, publicaciones, calendario, revisado_en) VALUES ($1::int,'2027-01','listo',$2,'cal-'||$1::int,now())`, [id, JSON.stringify(Array.from({ length: 30 }, (_, i) => ({ dia: i + 1, estado: 'lista' })))]); };
 const idTg = await alta('aaa111', { nombre: 'Panadería Grande', resenas: 150, redes: { estrella } });
 const idWeb = await alta('bbb222', { nombre: 'Café Mediano', resenas: 30, redes: { estrella: { ...estrella, liga: 'https://www.facebook.com/x/posts/9', fuente: 'facebook', me_gusta: 40, comentarios: 5 } } });
 const idChico = await alta('ccc333', { nombre: 'Tacos Chicos', resenas: 8, redes: { estrella: { ...estrella, me_gusta: 3, comentarios: 0 } } });
 const idSinRedes = await alta('ddd444', { nombre: 'Sin Redes', resenas: 400, redes: {} });
 const idSaltar = await alta('eee555', { nombre: 'Saltar Comentario', resenas: 200, redes: { estrella } });
+
+for (const id of [idTg, idWeb, idChico, idSinRedes, idSaltar]) await aprobado(id);
 
 const tgTextos = () => llamadas.filter((l) => l.ruta.endsWith('/sendMessage')).map((l) => l.cuerpo.text);
 const boton = (id, texto) => T.atenderUpdate({ callback_query: { id: 'q', data: T.datoBoton(id, texto), message: { chat: { id: 777 }, message_id: 5, reply_markup: { inline_keyboard: [] } } } }, { enviar: async () => {} });
@@ -74,13 +79,12 @@ assert.match(tgTextos().at(-1), /sale mañana a las 1[01]:/);
 // Volver a tocar enviar no duplica
 await boton(idTg, T.BOTON_ENVIAR);
 assert.match(tgTextos().at(-1), /Ya comentaste/);
-// 3) La pasada antes de la hora no manda; después sí, con la plantilla que menciona el comentario
+// 3) La pasada antes de la hora no manda; después sí, con sus portadas
 assert.equal((await C.pasadaCalentamiento()).enviados, 0);
 await pdb.q(`UPDATE prospeccion.negocios SET calentamiento = jsonb_set(calentamiento, '{programado}', to_jsonb((now() - interval '1 minute')::text)) WHERE id=$1`, [idTg]);
 assert.equal((await C.pasadaCalentamiento()).enviados, 1);
 const s1 = sends().at(-1).cuerpo;
-assert.equal(s1.template.name, 'propuesta_carrusel_comentario', 'sale con la plantilla que menciona el comentario');
-assert.equal(s1.template.components[0].parameters.length, 4);
+assert.equal(s1.template.name, 'propuesta_portadas_6');
 n = await pdb.porId(idTg);
 assert.equal(n.calentamiento.estado, 'enviado');
 assert.equal(n.revision_estado, 'whatsapp_enviado');
@@ -89,7 +93,7 @@ assert.equal((await C.pasadaCalentamiento()).enviados, 0, 'no se repite');
 // 4) Telegram, "Enviar sin comentar": sale ya, plantilla de siempre
 await boton(idSaltar, T.BOTON_ENVIAR);
 await boton(idSaltar, C.BOTON_SIN_COMENTAR);
-assert.equal(sends().at(-1).cuerpo.template.name, 'propuesta_carrusel');
+assert.equal(sends().at(-1).cuerpo.template.name, 'propuesta_portadas_6');
 assert.equal((await pdb.porId(idSaltar)).calentamiento.estado, 'omitido');
 assert.match(tgTextos().at(-1), /sin el comentario/);
 

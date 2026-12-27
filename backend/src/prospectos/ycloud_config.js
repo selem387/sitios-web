@@ -33,10 +33,10 @@ export const PLANTILLA_NUEVA = {
 };
 
 // Plantilla con páginas y publicaciones (23-dic-2026, texto aprobado por Sebastián: "Me gusta. Sí, me gusta", y "Por supuesto" a mandarla
-// a Meta). Variables 1=negocio 2=liga. Dice "Soy Yesica, de Intiviso": los negocios de Blanca (TimeWins, marca.js) no salen con ella.
+// a Meta). La última frase, "mándalo con ese final": Meta no acepta que el mensaje termine con la liga, ni con un punto después. Variables 1=negocio 2=liga. Dice "Soy Yesica, de Intiviso": los negocios de Blanca (TimeWins, marca.js) no salen con ella.
 // Mientras Meta no la apruebe, sigue el texto de antes, también en el mensaje a mano (operadora.js, textoWhatsApp).
 export const PLANTILLA_PUBS_NOMBRE = 'propuesta_paginas_y_publicaciones';
-export const cuerpoPubs = (negocio, liga, soy = 'Soy Yesica, de Intiviso.') => `Hola, equipo de ${negocio}. ${soy} Les hicimos propuestas de página web y 30 publicaciones con video para su Facebook e Instagram, con su propio contenido. Díganos si les gustan las páginas y qué les parecen las publicaciones. Pueden verlas aquí: ${liga}.`;
+export const cuerpoPubs = (negocio, liga, soy = 'Soy Yesica, de Intiviso.') => `Hola, equipo de ${negocio}. ${soy} Les hicimos propuestas de página web y 30 publicaciones con video para su Facebook e Instagram, con su propio contenido. Díganos si les gustan las páginas y qué les parecen las publicaciones. Pueden verlas aquí: ${liga}. Al elegir una página, ven enseguida sus 30 publicaciones.`;
 export const PLANTILLA_PUBS = {
   nombre: PLANTILLA_PUBS_NOMBRE, categoria: 'MARKETING',
   componentes: [
@@ -189,10 +189,8 @@ export async function configurarYcloud({ fetchFn } = {}) {
     : { ok: false, error: 'no se pausó porque el webhook nuevo no está activo' };
   const { PLANTILLA_SEGUIMIENTO } = await import('./seguimiento.js');
   const seguimiento = await configurarPlantillaExtra(PLANTILLA_SEGUIMIENTO, { fetchFn }).catch((e) => ({ ok: false, error: corto(e.message) }));
-  // Carrusel con miniaturas (13-dic-2026): solo se manda a revisión de Meta; enviarlo sigue apagado.
-  const carrusel = await (await import('./carrusel.js')).configurarCarrusel({ fetchFn }).catch((e) => ({ ok: false, error: corto(e.message) }));
-  // Variante que menciona el comentario del día anterior (16-dic-2026, calentamiento.js).
-  const carruselComentario = await (await import('./carrusel.js')).configurarCarrusel({ fetchFn, comentario: true }).catch((e) => ({ ok: false, error: corto(e.message) }));
+  // Carrusel de portadas (24-dic-2026): manda a revisión las que falten (Sebastián dijo que sí, PLANTILLAS_A_META) y lee cómo van.
+  const portadas = await (await import('./carrusel.js')).configurarPortadas({ fetchFn }).catch((e) => ({ ok: false, error: corto(e.message) }));
   const nueva = await configurarPlantillaExtra(PLANTILLA_NUEVA, { fetchFn }).catch((e) => ({ ok: false, error: corto(e.message) }));
   const pubs = await configurarPlantillaExtra(PLANTILLA_PUBS, { fetchFn }).catch((e) => ({ ok: false, error: corto(e.message) }));
   // Publicaciones del mes y planes (22-dic-2026, mes/venta.js): solo se mandan a revisión de Meta; enviarlas sigue apagado.
@@ -200,7 +198,7 @@ export async function configurarYcloud({ fetchFn } = {}) {
   // Pedir fotos al dueño (23-dic-2026, Sebastián: "prepara la plantilla para la revisión de meta"); enviarla sigue apagado ('pedir_fotos_wa').
   const { PLANTILLA_FOTOS } = await import('../mes/fotos_dueno.js');
   for (const def of [V.PLANTILLA_PUBLICACIONES, V.PLANTILLA_PLANES, PLANTILLA_FOTOS]) venta[def.nombre] = (await configurarPlantillaExtra(def, { fetchFn }).catch((e) => ({ error: corto(e.message) })));
-  resultado = { corrido: true, cuando: new Date().toISOString(), venta, webhook, plantilla: plant, webhook_viejo: viejo, plantilla_seguimiento: seguimiento, plantilla_carrusel: carrusel, plantilla_carrusel_comentario: carruselComentario, plantilla_nueva: nueva, plantilla_pubs: pubs };
+  resultado = { corrido: true, cuando: new Date().toISOString(), venta, webhook, plantilla: plant, webhook_viejo: viejo, plantilla_seguimiento: seguimiento, plantillas_portadas: portadas, plantilla_nueva: nueva, plantilla_pubs: pubs };
   console.log('[ycloud] configuración', JSON.stringify(resultado));
   return resultado;
 }

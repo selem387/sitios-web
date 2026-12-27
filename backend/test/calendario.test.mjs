@@ -49,7 +49,9 @@ test('la página escapa los datos del negocio y acomoda el mes', () => {
   assert.ok(!h.includes('</script><script>alert'));
   assert.match(h, /aria-label="lunes 1, ver imagen"/); // 1 de febrero de 2027 es lunes
   assert.equal((h.match(/class="dia vacio"/g) || []).length, 27);
-  assert.ok(h.indexOf('Mes a mes') < h.indexOf('3 meses') && h.indexOf('3 meses') < h.indexOf('1 año'));
+  // El que más conviene va primero (23-dic-2026), en la página y en la ventana.
+  assert.deepEqual([...h.matchAll(/<h3>(1 año|3 meses|Mes a mes)/g)].map((x) => x[1]), ['1 año', '3 meses', 'Mes a mes', '1 año', '3 meses', 'Mes a mes']);
+  assert.match(h, /Tu febrero ya está hecho\. Solo falta publicarlo\./);
 });
 
 test('el color del negocio siempre deja leer el texto blanco', () => {

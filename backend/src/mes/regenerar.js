@@ -3,12 +3,16 @@
 // - Lo que alguien ya decidió no se pierde: el que ya se envió, aceptó, pagó o tiene correcciones se queda como está y se dice cuál es.
 // - Antes de vaciarlo se guarda entero en prospeccion.meses_respaldo, con su calendario, por si hay que volver.
 // - `meses.mejoras` dice con qué se hizo cada calendario: es lo que permite medir después.
-// - Con freno: si el promedio pasa de TOPE_NEGOCIO dólares no empieza otro. Nada de aquí le escribe a nadie ni publica.
+// - Con freno: el negocio que pasa de TOPE_NEGOCIO dólares se detiene y siguen los demás; si todos juntos pasan de TOPE_TOTAL, se
+//   detiene la tanda. Nada de aquí le escribe a nadie ni publica.
 import * as pdb from '../prospectos/db.js';
 import { cambiar, interruptores } from '../prospectos/automaticos.js';
 import { usd } from './gasto.js';
 
-export const TOPE_NEGOCIO = 1;
+/** 23-dic-2026: con tope de 1 dólar en promedio se frenó en 1.03 (Los Taquitos Árabes costó 1.16) y Sebastián lo puso en 1.75 por negocio. */
+export const TOPE_NEGOCIO = 1.75;
+/** Se le dijo que los 30 costarían unos 30 dólares en total; bastante más que eso se le pregunta. */
+export const TOPE_TOTAL = 33;
 /** Los interruptores que cambian lo que se escribe. */
 export const DE_TEXTO = ['ofertas', 'resenas_100', 'tono_propio', 'estudio_textos', 'ideas', 'tendencias_mes', 'resultados_pesan'];
 const CLAVE = 'regenera';
@@ -59,7 +63,7 @@ export async function revisarTodos({ escritos = null } = {}) {
   await migrarRegenerar();
   escritos ||= (await import('./generar.js')).escritosDe;
   const l = (await pdb.q(`SELECT m.*, n.folio, n.nombre FROM prospeccion.meses m JOIN prospeccion.negocios n ON n.id=m.negocio_id WHERE NOT n.baja AND NOT n.prueba ORDER BY m.id`)).rows, out = [];
-  for (const f of l) out.push({ folio: f.folio, nombre: f.nombre, mes: f.mes, id: f.id, no: porQueNo(f, await calDe(f.folio, f.mes), { aMano: await escritos(f.folio, f.mes) }) });
+  for (const f of l) out.push({ folio: f.folio, nombre: f.nombre, mes: f.mes, id: f.id, listo: Boolean(f.listo_en), no: porQueNo(f, await calDe(f.folio, f.mes), { aMano: await escritos(f.folio, f.mes) }) });
   return out;
 }
 
@@ -84,15 +88,27 @@ export async function rehacerMes(folio, { motivo = 'con las mejoras', escritos =
 /* ---------------- La tanda ---------------- */
 /**
  * Lo que se manda hacer al subir. Una orden nueva es otro `paso`; la misma no corre dos veces. null = nada.
- * { paso, encender: ['ideas', …], folios: ['43khae'] | null (todos los que se pueda) }
+ * { paso, pausar: 'por qué' } detiene la tanda entera, también lo que va a medias, sin borrar nada; { paso, seguir: true } la reanuda.
+ * { paso, encender: ['ideas', …], folios: ['43khae'] | null (todos los que se pueda), cuantos: 1 (los primeros que se pueda de esa lista) }
  */
-export const PLAN = null;
+// 23-dic-2026: la prueba con Márago salió bien y siguen todos los que se pueda, de a uno. Las promociones confirmadas y las fechas de
+// Mérida pasaron su ensayo con la IA real (4 de 4 cada una); las fechas se escriben cuando el negocio acepta.
+// 24-dic-2026: detenida. Sebastián quiere que las publicaciones que ven antes de aceptar tengan "la mejor calidad posible", y faltan la 3
+// (reseñas) y la 5 (estudio de su giro). Para seguir: otro paso con seguir: true.
+export const PLAN = { paso: 'pausa-1', pausar: 'espera las mejoras 3 y 5' };
 export async function correrPlan({ plan = PLAN, escritos = null, log = console.log } = {}) {
   if (!plan) return null;
   await migrarRegenerar();
   if ((await leerTanda())?.pasos.includes(plan.paso)) return null;
+  if (plan.pausar || plan.seguir) {
+    const t = (await leerTanda()) || { pasos: [], folios: [] };
+    await ponerTanda({ ...t, pasos: [...t.pasos, plan.paso], pausa: plan.pausar || null });
+    log(`[rehacer] ${plan.pausar ? `DETENIDA: ${plan.pausar}` : 'sigue'}`);
+    await decirTanda(log);
+    return { pausa: plan.pausar || null };
+  }
   for (const k of plan.encender || []) { await cambiar(k, true); log(`[rehacer] encendido: ${k}`); }
-  return ordenar({ paso: plan.paso, folios: plan.folios ?? null, escritos, log });
+  return ordenar({ paso: plan.paso, folios: plan.folios ?? null, cuantos: plan.cuantos, escritos, log });
 }
 
 async function leerTanda() { const v = (await pdb.q('SELECT valor FROM prospeccion.config WHERE clave=$1', [CLAVE])).rows[0]?.valor; return v ? JSON.parse(v) : null; }
@@ -102,37 +118,71 @@ const ponerTanda = (t) => pdb.q('INSERT INTO prospeccion.config (clave, valor) V
  * Mete a la tanda los folios que se pueda (o todos). `paso` es el nombre de esta orden: la misma no corre dos veces, aunque el servidor
  * se reinicie. → { entran, quedan: [{ folio, nombre, no }] } o null si ya había corrido
  */
-export async function ordenar({ paso, folios = null, escritos = null, log = console.log } = {}) {
+export async function ordenar({ paso, folios = null, cuantos = Infinity, escritos = null, log = console.log } = {}) {
   await migrarRegenerar();
   const t = (await leerTanda()) || { pasos: [], folios: [] };
   if (t.pasos.includes(paso)) return null;
-  const todos = await revisarTodos({ escritos }), van = todos.filter((x) => !t.folios.includes(x.folio) && (!folios || folios.includes(x.folio))), entran = [], quedan = [];
+  const cola = t.cola || [], todos = await revisarTodos({ escritos }), van = todos.filter((x) => !t.folios.includes(x.folio) && !cola.includes(x.folio) && (!folios || folios.includes(x.folio))), entran = [], quedan = [];
+  // Primero los que no tienen calendario completo: a esos no se les quita nada mientras esperan.
+  van.sort((a, b) => (folios ? folios.indexOf(a.folio) - folios.indexOf(b.folio) : a.listo - b.listo));
   for (const x of van) {
-    const r = x.no.length ? { no: x.no } : await rehacerMes(x.folio, { motivo: paso, escritos });
-    if (r.ok) { entran.push(x.folio); await ponerTanda({ ...t, folios: [...t.folios, ...entran] }); } else quedan.push({ folio: x.folio, nombre: x.nombre, no: r.no });
+    if (entran.length >= cuantos) break;
+    if (x.no.length) quedan.push({ folio: x.folio, nombre: x.nombre, no: x.no }); else entran.push(x.folio);
   }
-  await ponerTanda({ pasos: [...t.pasos, paso], folios: [...t.folios, ...entran] });
+  await ponerTanda({ ...t, pasos: [...t.pasos, paso], cola: [...cola, ...entran], motivo: paso });
   log(`[rehacer] ${paso}: entran ${entran.length}: ${entran.join(', ') || '-'}`);
   for (const x of quedan) log(`[rehacer] se queda como está ${x.folio} ${x.nombre}: ${x.no.join('; ')}`);
+  await avanzar({ escritos, log });
   return { entran, quedan };
 }
 
-/** Cómo va: { de, listos, gastado, promedio, frenada }. null si no hay tanda. */
-export async function estadoTanda({ tope = TOPE_NEGOCIO } = {}) {
+/**
+ * Empieza los que siguen, de a VENTANA: uno hace sus videos mientras el otro escribe. Cada calendario se vacía hasta que le toca, así el
+ * anterior se sigue viendo; y si la tanda se frena por gasto, los que faltan se quedan con el suyo. → los que empezaron
+ */
+export const VENTANA = 2;
+export async function avanzar({ ventana = VENTANA, escritos = null, log = console.log } = {}) {
+  await migrarRegenerar();
+  const out = [];
+  for (let t = await leerTanda(); t?.cola?.length; t = await leerTanda()) {
+    const e = await estadoTanda();
+    if (e.frenada || e.haciendo >= ventana) break;
+    const [folio, ...cola] = t.cola, r = await rehacerMes(folio, { motivo: t.motivo || 'con las mejoras', escritos });
+    await ponerTanda({ ...t, cola, folios: r.ok ? [...t.folios, folio] : t.folios });
+    if (r.ok) out.push(folio); else log(`[rehacer] se queda como está ${folio}: ${r.no.join('; ')}`);
+  }
+  if (out.length) log(`[rehacer] empiezan: ${out.join(', ')}`);
+  return out;
+}
+
+/**
+ * Cómo va: { de, listos, gastado, promedio, detenidos, atorados, frenada }. null si no hay tanda.
+ * El que pasa de su tope se detiene solo él y siguen los demás (23-dic-2026, Sebastián: "Solo para el negocio que pase el tope.
+ * Continúa con los demás."). `frenada` es para todos: cuando la suma pasa de TOPE_TOTAL.
+ */
+export async function estadoTanda({ tope = TOPE_NEGOCIO, tope_total = TOPE_TOTAL } = {}) {
   await migrarRegenerar();
   const t = await leerTanda();
-  if (!t?.folios.length) return null;
-  const l = (await pdb.q(`SELECT n.folio, m.estado, m.listo_en IS NOT NULL AS listo, m.gasto FROM prospeccion.meses m JOIN prospeccion.negocios n ON n.id=m.negocio_id WHERE n.folio = ANY($1) ORDER BY m.id`, [t.folios])).rows.map((x) => ({ ...x, usd: dolares(x.gasto) }));
-  const listos = l.filter((x) => x.listo), promedio = listos.length ? listos.reduce((s, x) => s + x.usd, 0) / listos.length : 0;
-  return { folios: t.folios, de: l.length, listos: listos.length, gastado: l.reduce((s, x) => s + x.usd, 0), promedio, frenada: promedio > tope, faltan: l.filter((x) => !x.listo).map((x) => x.folio) };
+  if (!t?.folios.length && !t?.cola?.length) return null;
+  const l = (await pdb.q(`SELECT n.folio, m.estado, m.intentos, m.listo_en IS NOT NULL AS listo, m.gasto FROM prospeccion.meses m JOIN prospeccion.negocios n ON n.id=m.negocio_id WHERE n.folio = ANY($1) ORDER BY m.id`, [t.folios])).rows.map((x) => ({ ...x, usd: dolares(x.gasto) }));
+  const listos = l.filter((x) => x.listo), gastado = l.reduce((s, x) => s + x.usd, 0), detenidos = l.filter((x) => !x.listo && x.usd > tope), vivos = l.filter((x) => !x.listo && x.usd <= tope);
+  // Uno que ya agotó sus intentos no detiene a los demás.
+  return { folios: t.folios, cola: t.cola || [], haciendo: vivos.filter((x) => x.intentos < 6).length, atorados: vivos.filter((x) => x.intentos >= 6).map((x) => x.folio), detenidos: detenidos.map((x) => ({ folio: x.folio, usd: x.usd })), de: l.length + (t.cola || []).length, listos: listos.length, gastado, promedio: listos.length ? listos.reduce((s, x) => s + x.usd, 0) / listos.length : 0, frenada: gastado > tope_total || Boolean(t.pausa), pausa: t.pausa || null, faltan: l.filter((x) => !x.listo).map((x) => x.folio) };
 }
-/** Los que no deben empezar: todos los que faltan, si el promedio ya pasó del tope. */
-export const frenadosTanda = async () => { const e = await estadoTanda(); return e?.frenada ? e.faltan : []; };
+/** Los de la tanda que no deben seguir: el que pasó de su tope, o todos los que faltan si ya se pasó del total. */
+export const frenadosTanda = (e) => (!e ? [] : e.frenada ? e.faltan : e.detenidos.map((x) => x.folio));
+/** Para detener a uno a media hechura: una función que dice por qué parar, o null si ese mes no es de la tanda o ya estaba entregado. */
+export async function frenoDe(f, { tope = TOPE_NEGOCIO } = {}) {
+  const t = !f.listo_en && await leerTanda().catch(() => null);
+  if (!t?.folios?.length || !(await pdb.q('SELECT 1 FROM prospeccion.negocios WHERE id=$1 AND folio = ANY($2)', [f.negocio_id, t.folios])).rows.length) return null;
+  return (g) => (t.pausa ? `detenida: ${t.pausa}` : dolares(g) > tope ? `pasó de su tope de ${tope} USD` : null);
+}
 let dicho = '';
 export async function decirTanda(log = console.log) {
   const e = await estadoTanda();
   if (!e) return null;
-  const t = `van ${e.listos} de ${e.de}, ${e.gastado.toFixed(2)} USD, ${e.promedio.toFixed(2)} por negocio${e.listos === e.de ? '; TERMINADA' : e.frenada ? `; FRENADA: pasa de ${TOPE_NEGOCIO} USD por negocio` : ''}`;
+  const fin = !e.cola.length && !e.haciendo;
+  const t = `van ${e.listos} de ${e.de}, ${e.gastado.toFixed(2)} USD, ${e.promedio.toFixed(2)} por negocio${e.pausa ? `; DETENIDA: ${e.pausa}; a medias o sin empezar: ${[...e.faltan, ...e.cola].join(', ')}` : e.frenada ? `; FRENADA: el tope de todos es ${TOPE_TOTAL} USD` : fin ? '; TERMINADA' : ''}${e.detenidos.length ? `; detenidos por su tope de ${TOPE_NEGOCIO}: ${e.detenidos.map((x) => `${x.folio} (${x.usd.toFixed(2)})`).join(', ')}` : ''}${e.atorados.length ? `; no salieron: ${e.atorados.join(', ')}` : ''}`;
   if (t !== dicho) log(`[rehacer] ${dicho = t}`);
   return e;
 }

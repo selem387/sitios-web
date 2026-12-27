@@ -357,6 +357,12 @@ export async function atender(c, ruta, base, host) {
     return c.html(selectorProspecto(await conRevision(n), base, { equipo: c.req.query('eq') === '1', desdeLista: c.req.query('de') === 'negocios', codigo: c.req.query('eq') ? null : codigo }), 200, { 'cache-control': 'no-store' });
   }
   if (ruta.startsWith('/editar/') || /^\/p\/[a-z0-9]{4,12}\/\d{1,2}\/editar/.test(ruta)) { const r = await atenderEditorNegocio(c, ruta, base); if (r) return r; }
+  // La portada de una propuesta con el nombre del negocio, para la tarjeta del carrusel de WhatsApp (carrusel.js). No cuenta como visita.
+  if (ruta.includes('/portada/')) {
+    const C = await import('./carrusel.js'), n = (m = ruta.match(C.RUTA_PORTADA)) && await pdb.porFolio(m[1]);
+    if (!n?.token || Number(m[2]) > (n.opciones || []).length || ocultas(n).has(Number(m[2]))) return c.text('No encontrado', 404);
+    return c.html(C.paginaPortada(n, Number(m[2]), base, (await import('../generador/revision_visual.js')).CSS_REVISION), 200, { 'cache-control': 'no-store', 'x-robots-tag': 'noindex' });
+  }
   if ((m = ruta.match(/^\/p\/([a-z0-9]{4,12})\/([1-9]|1[0-2])$/))) {
     const n = await pdb.porFolio(m[1]);
     if (!n?.token) return c.text('No encontrado', 404);
@@ -531,6 +537,7 @@ export function registerProspectosRoutes(app) {
     return c.json({ ok: true });
   });
   import('./whatsapp.js').then((m) => m.programarWhatsapp()).catch((e) => console.error('[whatsapp] cron', e.message));
+  import('./carrusel_medicion.js').then((m) => m.programarMedicion()).catch((e) => console.error('[carrusel] cron', e.message));
   // Negocios sin WhatsApp (Sebastián, 15-dic-2026): revisa si llegaron los primeros WhatsApp y, si no, plan B (correo + aviso a la operadora).
   import('./sin_whatsapp.js').then((m) => { m.programarSinWhatsapp(); if (process.env.NODE_ENV !== 'test') setTimeout(() => m.diagnosticoUnaVez().catch((e) => console.error('[sin whatsapp] diagnóstico', e.message)), 70000).unref?.(); }).catch((e) => console.error('[sin whatsapp] cron', e.message));
   // Configuración de YCloud (webhook a n8n y plantilla del primer mensaje) con la llave del servicio: corre al arrancar.
@@ -580,10 +587,14 @@ export function registerProspectosRoutes(app) {
   import('./seguimiento.js').then((m) => m.programarSeguimiento()).catch((e) => console.error('[seguimiento] cron', e.message));
   import('./calentamiento.js').then((m) => m.migrarCalentamiento().catch(() => {}).then(() => m.programarCalentamiento())).catch((e) => console.error('[calentamiento] cron', e.message));
   if (process.env.NODE_ENV !== 'test') setTimeout(() => import('./stripe_config.js').then((m) => m.configurarStripe()).catch((e) => console.error('[stripe]', e.message)), 25000).unref?.();
-  if (process.env.NODE_ENV !== 'test') setTimeout(() => import('./automaticos.js').then((m) => m.encenderBienvenidaUnaVez().then(() => m.encenderSeguimientoUnaVez()).then(() => m.encenderCalentamientoUnaVez())).then((r) => console.log('[automaticos] interruptores', JSON.stringify(r))).then(() => import('./seguimiento.js')).then((S) => S.pasadaSeguimiento({ mandar: false })).then((v) => console.log('[seguimiento] fila', JSON.stringify({ abrio: v.abrio.length, precio: v.precio.length, plantilla_aprobada: v.plantilla_aprobada }))).catch((e) => console.error('[automaticos] encender bienvenida', e.message)), 30000).unref?.();
+  if (process.env.NODE_ENV !== 'test') setTimeout(() => import('./automaticos.js').then((m) => m.encenderBienvenidaUnaVez().then(() => m.encenderSeguimientoUnaVez()).then(() => m.encenderCalentamientoUnaVez()).then(() => m.encenderOfertasUnaVez()).then(async (r) => ((await (await import('../mes/publicar.js')).encenderPublicarUnaVez()) ? m.interruptores({ fresco: true }) : r))).then((r) => console.log('[automaticos] interruptores', JSON.stringify(r))).then(() => import('./seguimiento.js')).then((S) => S.pasadaSeguimiento({ mandar: false })).then((v) => console.log('[seguimiento] fila', JSON.stringify({ abrio: v.abrio.length, precio: v.precio.length, plantilla_aprobada: v.plantilla_aprobada }))).catch((e) => console.error('[automaticos] encender bienvenida', e.message)), 30000).unref?.();
   if (process.env.NODE_ENV !== 'test') setTimeout(() => import('./bienvenida.js').then((m) => m.probarPublicador()).then((r) => console.log('[publicador] prueba', JSON.stringify(r))).catch((e) => console.error('[publicador] prueba', e.message)), 40000).unref?.();
   if (process.env.NODE_ENV !== 'test') setTimeout(() => import('./arranque.js').then((m) => m.resumenPrimeraTanda()).then((l) => l.forEach((x) => console.log('[arranque] primera tanda', JSON.stringify(x)))).catch((e) => console.error('[arranque] primera tanda', e.message)), 45000).unref?.();
   import('./telegram_revision.js').then((m) => m.iniciarRevision()).catch((e) => console.error('[revision]', e.message));
+  // Revisión de Sebastián, un negocio a la vez por su Telegram (23-dic-2026).
+  if (process.env.NODE_ENV !== 'test') import('./revision_dueno.js').then((m) => m.iniciarDueno()).catch((e) => console.error('[dueño]', e.message));
+  // Los que él aprueba le llegan a todo el equipo en el bot de revisión y los toma el primero (26-dic-2026). Nace apagado.
+  if (process.env.NODE_ENV !== 'test') import('./turnos.js').then((m) => m.iniciarTurnos()).catch((e) => console.error('[turnos]', e.message));
   // Reporte diario de propuestas enviadas por Telegram, de lunes a viernes a las 7 pm (Sebastián, 15-dic-2026).
   import('./reporte_diario.js').then((m) => m.programarReporte()).catch((e) => console.error('[reporte]', e.message));
   if (process.env.NODE_ENV !== 'test') import('./operadora.js').then((m) => m.reenviarCorreoFlujoUnaVez()).catch((e) => console.error('[operadora] reenvío correo flujo', e.message));
@@ -661,6 +672,8 @@ if (process.env.NODE_ENV !== 'test') setTimeout(() => import('./rehacer_aprobada
 // La Coronela (23-dic-2026, "Sí, por favor" a su logo verdadero o el nombre en letras): el "logo" era un recorte de una foto
 // con una persona delante del letrero; queda el nombre en letras en sus propuestas a la vista.
 if (process.env.NODE_ENV !== 'test') setTimeout(() => import('./sin_logo.js').then((m) => m.sinLogoUnaVez({ clave: 'coronela_sin_logo_23dic', folio: 'pkmbak', rehacerClave: 'corregir_pkmbak_sin_logo_23dic', soloVisibles: true, conMaterialRevisado: true }).then(() => import('./corregir_17.js')).then((c) => c.corregir17UnaVez({ clave: 'corregir_6yg3pc_ak_23dic', lista: [{ folio: '6yg3pc', numero: 2, letra: 'AK' }] }))).catch((e) => console.error('[sin-logo]', e.message)), 100000).unref?.();
+// Fotos que se perdieron con un cambio de texto (23-dic-2026, Biggy Burguer propuesta 1): las regresa, una vez.
+if (process.env.NODE_ENV !== 'test') setTimeout(() => import('./fotos_perdidas.js').then((m) => m.regresarFotosUnaVez()).catch((e) => console.error('[fotos perdidas]', e.message)), 45000).unref?.();
 // Revisión por operadora (11-dic-2026): manda el correo del siguiente prospecto (o el primero).
   app.post('/prospectos/v1/operadora/siguiente', async (c) => {
     if (!llave(c)) return c.json({ error: 'no' }, 401);
@@ -842,10 +855,9 @@ function registrarArranque(app) {
     if (cuenta.operador !== 'general') return c.redirect('/negocios', 302);
     const a = await A();
     const { resultadoConfiguracion } = await import('./ycloud_config.js');
-    const { estadoCarrusel } = await import('./carrusel.js');
-    const [lista, emb, tandas, car] = await Promise.all([a.mejores(30, { soloAprobadas: true }), a.embudo(), a.ajuste('tandas', {}), estadoCarrusel().catch(() => ({ listo: false }))]);
+    const [lista, emb, tandas] = await Promise.all([a.mejores(30, { soloAprobadas: true }), a.embudo(), a.ajuste('tandas', {})]);
     return c.html(a.paginaArranque({ lista, emb, quien: firma(c, cuenta), general: cuenta.operador === 'general', tandas: { ...a.TANDAS_DEF, ...tandas }, plantilla: resultadoConfiguracion().plantilla_estado,
-      carrusel: !!car.listo, aviso: String(c.req.query('aviso') || '').slice(0, 300) }),
+      aviso: String(c.req.query('aviso') || '').slice(0, 300) }),
       200, { 'cache-control': 'no-store', 'x-robots-tag': 'noindex' });
   });
   app.get('/arranque/enviar/:folio', async (c) => {
@@ -858,17 +870,14 @@ function registrarArranque(app) {
     const r = await a.marcarEnviado(n, { quien: firma(c, cuenta), correo: cuenta.email || cuenta.telefono || null });
     return c.redirect(a.waMe(r.cel, r.texto), 302);
   });
-  // Envío directo del carrusel por YCloud (13-dic-2026). Solo funciona con la plantilla aprobada por Meta y el interruptor 'carrusel' encendido.
-  app.post('/arranque/carrusel/:folio', async (c) => {
+  // Cómo va la prueba del carrusel de portadas (carrusel_medicion.js). Solo lee; el envío es desde Negocios, uno por uno.
+  app.get('/arranque/carrusel', async (c) => {
     const { cuenta, res } = await operador(c);
     if (res) return res;
-    const n = await pdb.porFolio(c.req.param('folio'));
-    if (!n?.token) return c.text('No encontrado', 404);
-    if (ajeno(n, cuenta)) return cartel(c, n);
-    const { enviarCarrusel } = await import('./carrusel.js');
-    const r = await enviarCarrusel(n, { correo: cuenta.email || cuenta.telefono || null, nombre: firma(c, cuenta) }).catch((e) => ({ ok: false, motivo: e.message }));
-    const aviso = r.ok ? `Listo: le llegó el carrusel a ${n.nombre}.` : `No se mandó a ${n.nombre}: ${r.motivo}`;
-    return c.redirect(`/arranque/tandas?firma=${encodeURIComponent(firma(c, cuenta))}&aviso=${encodeURIComponent(aviso)}`, 303);
+    if (cuenta.operador !== 'general') return c.redirect('/negocios', 302);
+    const M = await import('./carrusel_medicion.js'), { TOPE_PRUEBA } = await import('./carrusel.js');
+    const cal = (await pdb.q(`SELECT valor FROM prospeccion.config WHERE clave='carrusel_calidad'`)).rows[0]?.valor;
+    return c.html(M.paginaMedicion(await M.filasMedicion(), cal ? JSON.parse(cal) : null, await (await A()).ajuste('carrusel_tope', TOPE_PRUEBA)), 200, { 'cache-control': 'no-store', 'x-robots-tag': 'noindex' });
   });
   app.post('/arranque/deshacer/:folio', async (c) => {
     const { cuenta, res } = await operador(c);

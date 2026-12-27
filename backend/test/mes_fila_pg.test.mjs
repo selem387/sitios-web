@@ -47,6 +47,21 @@ test('Fila por revisar', { skip: !PG && 'sin PRUEBAS_PG_URL' }, async (t) => {
     assert.equal(await L.repetirUnaVez({ folio: 'aaa111', clave: 'k' }), 1); assert.deepEqual((await mes('aaa111'))[0].publicaciones, []); assert.equal((await mes('aaa111'))[0].estado, 'pendiente');
     assert.equal(await L.repetirUnaVez({ folio: 'aaa111', clave: 'k' }), 0);
   });
+  await t.test('detenida: no sigue nadie que esté por revisar, ni a medias ni sus textos, tampoco al reiniciar; los aprobados y "Modificar video" sí', async () => {
+    const L = await import('../src/mes/lote.js'), [m] = await mes('aaa111'), pon = (x) => q(`UPDATE prospeccion.meses SET ${x} WHERE id=$1`, [m.id]), sigue = async (x = {}) => (await I.siguiente({ enEspera: ['bbb222'], ...x }))?.id ?? null;
+    await pon(`publicaciones='[{"n":1,"estado":"lista","video":"v"},{"n":2,"estado":"pendiente"}]', estado='videos', error=NULL`);
+    assert.equal(await sigue(), m.id, 'suelta, sigue donde iba');
+    assert.equal(await L.detenerUnaVez(), true); assert.equal(await L.detenerUnaVez(), false, 'otro arranque no cambia nada'); assert.ok(await L.detenida());
+    assert.equal(await sigue(), null, 'tampoco el que iba a medias'); assert.deepEqual(await I.pasada(), { nada: true });
+    assert.equal((await mes('aaa111'))[0].publicaciones.length, 2, 'lo hecho se queda');
+    assert.ok((await L.decir()).detenida);
+    await pon(`publicaciones='[]', estado='pendiente'`);
+    assert.equal(await sigue(), null); assert.equal(await sigue({ sinGuiones: true }), null); assert.deepEqual(await I.pasadaGuiones(), { nada: true });
+    await pon('por_revisar=false'); assert.equal(await sigue(), m.id, 'aprobado: ya no es de esta fila');
+    await pon(`por_revisar=true, listo_en=now(), estado='videos'`); assert.equal(await sigue(), m.id, 'terminado y con un video por rehacer');
+    await pon(`listo_en=NULL, estado='pendiente'`); assert.equal(await sigue(), null);
+    await L.seguir(); assert.equal(await L.detenida(), null); assert.equal(await sigue(), m.id); assert.equal(await L.detenerUnaVez(), false, 'soltarla no se deshace al reiniciar');
+  });
   await t.test('si cambian las reglas de los textos, el carril de guiones retoma al que aún no se revisa, y a nadie más', async () => {
     const [m] = await mes('aaa111'), con = JSON.stringify([{ n: 1, estado: 'pendiente' }]); await q(`UPDATE prospeccion.meses SET estado='listo' WHERE id<>$1`, [m.id]);
     const cual = async (v, rev = null) => { await q('UPDATE prospeccion.meses SET publicaciones=$2, guion_v=$3, revisado_en=$4 WHERE id=$1', [m.id, con, v, rev]); return (await I.siguiente({ sinGuiones: true, enEspera: [] }))?.id; };
@@ -59,6 +74,9 @@ test('Fila por revisar', { skip: !PG && 'sin PRUEBAS_PG_URL' }, async (t) => {
   await t.test('un mes terminado cuyos videos no se oyeron vuelve solo para oírlos; si ya se revisó o se oyeron todos, no', async () => {
     const [m] = await mes('aaa111'), pon = async (oido, rev) => { await q(`UPDATE prospeccion.meses SET estado='listo', publicaciones=$2, revisado_en=$3 WHERE id=$1`, [m.id, JSON.stringify([{ n: 1, dia: 1, estado: 'lista', video: 'v', oido }]), rev]); return G.reabrirSinOir(); };
     assert.deepEqual(await pon(null, null), ['aaa111']); assert.equal((await mes('aaa111'))[0].estado, 'videos'); assert.deepEqual(await pon('hola', null), []); assert.deepEqual(await pon(null, new Date()), []);
+    // La voz leyó "doce y media del día de la noche" (23-dic-2026): vuelve solo si ya se rehízo, y a lo más tres veces.
+    const mal = 'Seguimos hasta las 12:30 del día de la noche.'; assert.deepEqual(await pon(mal, null), []); await q(`UPDATE prospeccion.meses SET mejoras='{"con":["giro"]}' WHERE id=$1`, [m.id]);
+    assert.deepEqual(await pon('Abrimos todo el día, hasta la noche', null), []); assert.deepEqual(await pon(mal, null), ['aaa111']); assert.deepEqual(await pon(mal, new Date()), []); await q(`UPDATE prospeccion.meses SET mejoras=NULL WHERE id=$1`, [m.id]);
     await q(`UPDATE prospeccion.meses SET publicaciones='[]', revisado_en=NULL, estado='pendiente' WHERE id=$1`, [m.id]);
   });
   await t.test('los aprobados van antes que los que esperan; al aprobarlo pasa adelante con el mismo bloque', async () => {
@@ -88,9 +106,29 @@ test('Fila por revisar', { skip: !PG && 'sin PRUEBAS_PG_URL' }, async (t) => {
     await C.decidir(m.calendario, { dia: 'todas', que: 'aprobar' });
     assert.deepEqual(await primera(), { nada: true }, 'aprobó pero no ha conectado'); assert.equal(pedidos.length, 0);
     await q(`UPDATE prospeccion.negocios SET publicador_cliente_id='c1', redes_conectadas_en=now() WHERE id=$1`, [n.id]);
+    const pon = (s) => q(`UPDATE prospeccion.negocios SET ${s} WHERE id=$1`, [n.id]), nada = async (s, por) => { await pon(s); assert.deepEqual(await primera(), { nada: true }, por); assert.deepEqual(await Pub.pasadaPublicar({ ahora: new Date('2026-12-28T18:00:00Z'), prendido: si, pedir }), [], por); };
+    await nada(`plan_clave=NULL, plan_hasta=NULL`, 'pagó, pero no un plan'); await nada(`plan_clave='anio'`, 'plan sin fecha guardada'); await nada(`plan_clave='trimestre', plan_hasta='2026-12-01'`, 'plan terminado');
+    await nada(`plan_clave='mes', plan_hasta=NULL, suscripcion_estado='pago_fallido'`, 'no pasó su cobro'); await nada(`suscripcion_estado='activa', pago_estado='liga_enviada'`, 'no ha pagado'); await nada(`pago_estado='baja'`, 'canceló');
+    assert.equal(pedidos.length, 0); await pon(`pago_estado='pagado'`);
     assert.equal((await primera()).dia, 4, 'la de ese día (28 dic), aunque sean las 9 de la noche'); assert.deepEqual(await primera(), { nada: true });
     const alas = async (d) => (await Pub.pasadaPublicar({ ahora: new Date(d), prendido: si, pedir, avisar: async () => {} }))[0]?.dia;
     assert.equal(await alas('2026-12-28T18:00:00Z'), undefined); assert.equal(await alas('2026-12-29T18:00:00Z'), 5); assert.equal(await alas('2026-12-30T16:00:00Z'), undefined, 'antes de las 11 no'); assert.equal(await alas('2026-12-30T18:00:00Z'), 6);
+  });
+  await t.test('si el equipo cambia el texto de una aprobada, no sale hasta que el cliente la apruebe otra vez', async () => {
+    const [m] = await mes('aaa111'), tk = m.calendario, est = async (d) => (await C.leer(tk)).decisiones[d]?.estado, igual = (await C.leer(tk)).publicaciones.find((p) => p.dia === 8).texto;
+    await C.decidir(tk, { dia: 8, que: 'texto', texto: igual }, { por: 'equipo' }); assert.equal(await est(8), 'aprobada', 'mismo texto: sigue aprobada');
+    await C.decidir(tk, { dia: 8, que: 'texto', texto: 'Lo cambió el cliente' }); assert.equal(await est(8), 'aprobada', 'lo cambió él mismo');
+    await C.decidir(tk, { dia: 8, que: 'texto', texto: 'Lo cambió el equipo' }, { por: 'equipo' }); assert.equal(await est(8), null);
+    const c = await C.leer(tk), solo = { ...c, decisiones: { 8: c.decisiones[8] } }; assert.equal(Pub.laDeHoy([solo], new Date('2027-01-05T18:00:00Z')), null);
+    await C.decidir(tk, { dia: 8, que: 'aprobar' }); assert.equal(await est(8), 'aprobada');
+  });
+  await t.test('encenderla: con algo aprobado que saldría solo se queda apagada; sin eso se enciende una vez y no se vuelve a prender', async () => {
+    const A = await import('../src/prospectos/automaticos.js'), van = async () => (await A.interruptores({ fresco: true })).publicar_mes, callado = () => {};
+    const r = await Pub.encenderPublicarUnaVez({ log: callado }); assert.equal(r.encendida, false); assert.deepEqual(r.saldrian, ['aaa111']); assert.equal(await van(), false);
+    await q(`UPDATE prospeccion.negocios SET redes_conectadas_en=NULL WHERE folio='aaa111'`);
+    assert.equal((await Pub.encenderPublicarUnaVez({ log: callado })).encendida, true); assert.equal(await van(), true);
+    await A.cambiar('publicar_mes', false); assert.equal(await Pub.encenderPublicarUnaVez({ log: callado }), null); assert.equal(await van(), false, 'apagada a mano se queda apagada');
+    await q(`UPDATE prospeccion.negocios SET redes_conectadas_en=now() WHERE folio='aaa111'`);
   });
   await t.test('las 30 que siguen empiezan el día de su primer cobro, y los días que se le pasaron salen antes', async () => {
     assert.equal(V.finRegalo(null, new Date('2026-12-28T18:00:00Z')).toISOString(), '2027-01-27T18:00:00.000Z');

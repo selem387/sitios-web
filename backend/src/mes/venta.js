@@ -19,6 +19,7 @@ import { paraOperadora } from './fotos_dueno.js';
 import { PLANES } from '../calendario/index.js';
 import { alContratar, avisoConectar, cualDia, mesFijo } from './fechas.js';
 import { enRecorrido, pasoDe } from '../prospectos/recorrido.js';
+import { mensualDe } from '../prospectos/oferta.js';
 
 const MERIDA_MS = 6 * 3600e3, DIA = 86400e3;
 export const DIAS_REGALO = 30;
@@ -39,7 +40,15 @@ export function migrarVenta() {
     await migrarMeses();
     for (const col of ['abierto_en timestamptz', 'visto_en timestamptz', 'planes_vistos_en timestamptz', 'dias_vistos int NOT NULL DEFAULT 0', 'plan text', 'plan_en timestamptz', 'pagado_en timestamptz', 'enviado_por text', 'planes_por text'])
       await pdb.q(`ALTER TABLE prospeccion.meses ADD COLUMN IF NOT EXISTS ${col}`);
-    for (const col of ['plan_clave text', 'plan_hasta timestamptz', 'prueba boolean NOT NULL DEFAULT false']) await pdb.q(`ALTER TABLE prospeccion.negocios ADD COLUMN IF NOT EXISTS ${col}`);
+    for (const col of ['plan_clave text', 'plan_hasta timestamptz', 'prueba boolean NOT NULL DEFAULT false', 'pago_estado text']) await pdb.q(`ALTER TABLE prospeccion.negocios ADD COLUMN IF NOT EXISTS ${col}`);
+    // 23-dic-2026: mes a mes se paga desde el primer día. A quien ya lo había elegido con el mes gratis se le respeta. Se marca una
+    // sola vez, al crear la columna: nadie que elija después entra aquí.
+    if (!(await pdb.q(`SELECT 1 FROM information_schema.columns WHERE table_schema='prospeccion' AND table_name='negocios' AND column_name='mes_gratis_prometido'`)).rows.length) {
+      const r = await pdb.q(`ALTER TABLE prospeccion.negocios ADD COLUMN IF NOT EXISTS mes_gratis_prometido boolean NOT NULL DEFAULT false;
+        UPDATE prospeccion.negocios n SET mes_gratis_prometido=true WHERE NOT n.prueba AND coalesce(n.pago_estado,'') NOT IN ('pagado','baja')
+          AND ((n.pago_estado='liga_enviada' AND coalesce(n.plan_clave,'mes')='mes') OR EXISTS (SELECT 1 FROM prospeccion.meses m WHERE m.negocio_id=n.id AND m.plan='mes' AND m.pagado_en IS NULL))`);
+      console.log(`[mes] ya habían elegido mes a mes con el mes gratis: ${(Array.isArray(r) ? r.at(-1) : r).rowCount}`);
+    }
   })().catch((e) => { listo = null; throw e; });
   return listo;
 }
@@ -58,19 +67,20 @@ export async function mesDe(n) {
 /* ---------------- Textos ---------------- */
 export function textoPublicaciones(n, m) {
   if (n.pago_estado === 'pagado') return `Hola, equipo de ${n.nombre}. Ya están listas sus publicaciones de ${cualMes(m)}. Entren a su calendario para verlas y aprobar las que salen:\n${urlDe(m.calendario)}`;
-  return `Hola, equipo de ${n.nombre}. Además de su página, les preparamos sus publicaciones de ${cualMes(m)}. Son ${m.listas}, una por día, hechas con las fotos de su negocio. Ya las pueden ver en su calendario:\n${urlDe(m.calendario)}\n\nLas publicaciones del primer mes van de regalo. ¿Cuál les gusta más?`;
+  return `Hola, equipo de ${n.nombre}. Además de su página, les preparamos sus publicaciones de ${cualMes(m)}. Son ${m.listas}, una por día, hechas con las fotos de su negocio y sin costo. Ya las pueden ver en su calendario:\n${urlDe(m.calendario)}\n\n¿Cuál les gusta más?`;
 }
 export function textoPlanes(n, m) {
-  const [mes, tri, anio] = PLANES;
-  return `Hola, equipo de ${n.nombre}. ¿Qué les parecieron sus publicaciones de ${cualMes(m)}? Las publicaciones del primer mes van de regalo. Para seguir publicando todos los días en Facebook e Instagram hay tres planes:\n\n`
-    + `*Mes a mes:* ${peso(mes.total)} al mes\n*3 meses:* ${peso(tri.total)} en un solo pago, ahorran ${peso(tri.ahorro)}\n*1 año:* ${peso(anio.total)} en un solo pago, ${anio.por_publicacion} pesos por publicación\n\n`
+  const [mes, tri, anio] = PLANES, largo = (p) => `${peso(p.total)} en un solo pago, con el primer mes de regalo. Son ${p.con_regalo.meses} meses a ${peso(p.con_regalo.al_mes)} cada uno`;
+  return `Hola, equipo de ${n.nombre}. ¿Qué les parecieron sus publicaciones de ${cualMes(m)}? Ya están hechas, solo falta publicarlas en su Facebook e Instagram. Ustedes aprueban cada una antes de que salga. Hay tres planes:\n\n`
+    + `*1 año, el que más conviene:* ${largo(anio)}, y ahorran ${peso(anio.con_regalo.ahorro)} contra pagar mes a mes\n*3 meses:* ${largo(tri)}\n*Mes a mes:* ${n.mes_gratis_prometido ? `hoy no pagan nada y después ${peso(mes.total)} cada mes` : `${peso(mes.total)} hoy y ${peso(mes.total)} cada mes`}\n\n`
     + `Aquí eligen el suyo: ${urlDe(m.calendario)}#planes`;
 }
 
 /* ---------------- Cómo va, para la página Negocios ---------------- */
 const cuando = (x) => `el ${new Date(x).toLocaleDateString('es-MX', { timeZone: 'America/Merida', day: 'numeric', month: 'long' })}, ${new Date(x).toLocaleTimeString('es-MX', { timeZone: 'America/Merida', hour: 'numeric', minute: '2-digit', hour12: true }).replace(/\s/g, ' ')}`;
 const diaLocal = (x) => new Date(new Date(x).getTime() - MERIDA_MS).toISOString().slice(0, 10);
-const enviadas = (f) => Boolean(f.wa0 && ['manual', 'enviado'].includes(f.wa0.estado));
+// medios: se le escribió a mano por Instagram, Messenger, correo u otro, porque su número no tiene WhatsApp (negocios.js).
+const porWa = (f) => Boolean(f.wa0 && ['manual', 'enviado'].includes(f.wa0.estado)), enviadas = (f) => porWa(f) || Boolean(f.medios?.length);
 
 /** f = fila de Negocios (con mes_pub y wa0). fotos: el interruptor 'pedir_fotos'. → { titulo, estado, puede: 'publicaciones'|'planes'|'fotos'|null, texto, liga } o null. */
 export function paraFicha(f, { ahora = new Date(), fotos = false } = {}) {
@@ -99,7 +109,7 @@ function fichaMes(f, { ahora }) {
   if (cliente && (m.pagado_en || m.enviado_en)) x.estado = 'Las aprueba en su calendario';
   else if (!m.enviado_en) {
     x.puede = cliente || enviadas(f) ? 'publicaciones' : null;
-    const hoy = f.wa0?.creado && diaLocal(f.wa0.creado) === diaLocal(ahora);
+    const van = porWa(f) ? f.wa0.creado : f.enviado_en, hoy = van && diaLocal(van) === diaLocal(ahora);
     x.estado = `Listas las ${m.listas}. ${!x.puede ? 'Se envían un día después de sus propuestas' : hoy ? 'Toca enviarlas mañana en la mañana' : 'Toca enviarlas'}`;
   } else if (m.plan) { x.estado = `Eligió ${planDe(m.plan)?.nombre.toLowerCase() || m.plan} ${cuando(m.plan_en)}${cliente ? '' : '. Falta su pago'}`; x.puede = cliente ? null : 'planes'; }
   else if (m.planes_en) x.estado = `Se le enviaron los planes ${cuando(m.planes_en)}. No ha elegido`;
@@ -110,15 +120,16 @@ function fichaMes(f, { ahora }) {
 }
 
 /* ---------------- Botones de Negocios: abren WhatsApp con el texto; el servidor no manda nada ---------------- */
-async function abrir(n, que, { correo = null, prendido = encendido } = {}) {
+// copiado: no tiene WhatsApp, lo copia y lo manda por donde se le escribió; aquí solo se anota.
+async function abrir(n, que, { correo = null, copiado = false, prendido = encendido } = {}) {
   await migrarVenta();
   const f = n.mes_pub ? n : { ...n, mes_pub: await mesDe(n) }, x = paraFicha(f, { fotos: que === 'fotos' && await prendido('pedir_fotos') });
   if (!x || x.puede !== que) return { ok: false, motivo: que === 'fotos' ? 'A este negocio no le toca que le pidas fotos.' : que === 'planes' ? 'Los planes se envían cuando ya abrió su calendario.' : 'Sus publicaciones todavía no se pueden enviar.' };
   const A = await import('../prospectos/arranque.js'), cel = String(n.wa0?.destino || A.celular(n) || '').replace(/\D/g, '');
-  if (!cel) return { ok: false, motivo: 'Este negocio no tiene celular.' };
+  if (!cel && !copiado) return { ok: false, motivo: 'Este negocio no tiene celular.' };
   if (que === 'fotos') await pdb.q('UPDATE prospeccion.meses SET fotos_dueno = fotos_dueno || $2::jsonb WHERE id=$1', [f.mes_pub.id, JSON.stringify({ pedidas_en: new Date().toISOString(), pedidas_por: correo || 'a mano' })]);
   else await pdb.q(que === 'planes' ? `UPDATE prospeccion.meses SET planes_en=now(), planes_por=$2 WHERE id=$1` : `UPDATE prospeccion.meses SET enviado_en=now(), enviado_por=$2 WHERE id=$1`, [f.mes_pub.id, correo || 'a mano']);
-  return { ok: true, liga: A.waMe(cel, x.texto) };
+  return copiado ? { ok: true, mensaje: que === 'fotos' ? 'Anotado: ya le pediste más fotos.' : que === 'planes' ? 'Anotado: ya tiene los planes.' : 'Anotado: ya tiene sus publicaciones.' } : { ok: true, liga: A.waMe(cel, x.texto) };
 }
 export const abrirPublicaciones = (n, o) => abrir(n, 'publicaciones', o);
 export const abrirPlanes = (n, o) => abrir(n, 'planes', o);
@@ -165,7 +176,7 @@ export async function enLiga(cal, x) {
 export async function pasoPlan(cal, x, { ahora = new Date() } = {}) {
   if (!enRecorrido(x.n)) return null;
   const { tocaMesGratis } = await import('../prospectos/oferta.js'), sitio = await sitioDe(), n = x.n;
-  return { dominio: n.dominio_elegido || '', primer: tocaMesGratis(n) ? fechaLarga(finRegalo(mesFijo(cal), ahora)) : '',
+  return { dominio: n.dominio_elegido || '', gratisHasta: tocaMesGratis(n) ? fechaLarga(finRegalo(mesFijo(cal), ahora)) : '',
     enlaces: [[`/calendario/${cal.token}`, 'Ver mis publicaciones'], [`${sitio}/r/${n.folio}/dominio`, n.dominio_elegido ? 'Cambiar de dominio' : 'Elegir mi dominio'], [`${sitio}/p/${n.folio}?elegir=1`, 'Cambiar de página']] };
 }
 /** A dónde regresa si no paga. */
@@ -221,10 +232,9 @@ export async function pagar(cal, clave, { crear = null, ahora = new Date(), anot
 
 /** Evento como el que manda Stripe, para el negocio de prueba. livemode false: no compra dominio ni publica. */
 export function eventoPrueba(n, cal, plan, ahora = new Date()) {
-  const mes = plan.clave === 'mes';
   return { id: `evt_prueba_${crypto.randomBytes(6).toString('hex')}`, type: 'checkout.session.completed', livemode: false, created: Math.floor(ahora / 1000),
-    data: { object: { id: `cs_prueba_${crypto.randomBytes(6).toString('hex')}`, object: 'checkout.session', client_reference_id: `pro_${n.id}`, currency: 'mxn', amount_total: mes ? 0 : plan.total * 100, payment_status: mes ? 'no_payment_required' : 'paid', subscription: null,
-      metadata: { ...cuerpoPago(n, cal, plan).metadata, ...(mes ? { mes_gratis: '1', mensual: '600', meses: '1', primer_cobro: finRegalo(mesFijo(cal), ahora).toISOString() } : {}) } } } };
+    data: { object: { id: `cs_prueba_${crypto.randomBytes(6).toString('hex')}`, object: 'checkout.session', client_reference_id: `pro_${n.id}`, currency: 'mxn', amount_total: plan.total * 100, payment_status: 'paid', subscription: null,
+      metadata: { ...cuerpoPago(n, cal, plan).metadata, mes_gratis: '0' } } } };
 }
 export async function pagarPrueba(cal, clave, { ahora = new Date() } = {}) {
   const x = await contexto(cal), plan = planDe(clave);
@@ -251,10 +261,12 @@ export async function alPagar(n, ses = {}, { ahora = new Date() } = {}) {
 export const ligaListo = async (n) => { const m = await mesDe(n).catch(() => null); return m?.calendario ? `${urlDe(m.calendario)}/listo` : null; };
 
 /* ---------------- Mensajes solos (apagados) ---------------- */
+// 23-dic-2026: estas dos plantillas ya están en Meta con la oferta anterior ("el primer mes va de regalo" en los tres planes). Hoy
+// mes a mes se paga desde el primer día, así que no se usan (vieja) hasta que haya otras con la oferta vigente, aprobadas por Meta.
 const cuerpoPub = 'Hola, equipo de {{1}}. Además de su página, les preparamos sus publicaciones de {{2}}, una por día, hechas con las fotos de su negocio. Ya las pueden ver en su calendario: {{3}} El primer mes va de regalo. ¿Cuál les gusta más?';
 const cuerpoPla = 'Hola, equipo de {{1}}. ¿Qué les parecieron sus publicaciones de {{2}}? El primer mes va de regalo. Para seguir publicando todos los días en Facebook e Instagram hay tres planes: mes a mes por $600, 3 meses por $1,440 y 1 año por $3,600, que son 5 pesos por publicación. Aquí eligen el suyo: {{3}} Con gusto resolvemos sus dudas.';
 const ej = [['Café Luna', 'enero', 'https://websites.timewins.ai/calendario/ejemplo']];
-const plantilla = (nombre, cuerpo) => ({ nombre, categoria: 'MARKETING', cuerpo, componentes: [{ type: 'BODY', text: cuerpo, example: { body_text: ej } }, { type: 'FOOTER', text: 'Si no le interesa, responda BAJA.' }] });
+const plantilla = (nombre, cuerpo) => ({ nombre, vieja: true, categoria: 'MARKETING', cuerpo, componentes: [{ type: 'BODY', text: cuerpo, example: { body_text: ej } }, { type: 'FOOTER', text: 'Si no le interesa, responda BAJA.' }] });
 export const PLANTILLA_PUBLICACIONES = plantilla('publicaciones_del_mes', cuerpoPub);
 export const PLANTILLA_PLANES = plantilla('planes_publicaciones', cuerpoPla);
 
@@ -285,6 +297,7 @@ export async function pasadaMensajes({ ahora = new Date(), prendido = encendido,
   const mandar = async (que, fila, def, t) => {
     const campo = que === 'planes' ? 'planes' : 'enviado';
     const abierta = fila.ultimo_entrante && ahora - new Date(fila.ultimo_entrante) < 23 * 3600e3;
+    if (!abierta && def.vieja) { r.motivo = 'El mensaje aprobado por Meta trae la oferta anterior. Ábrele WhatsApp con el botón y mándalo a mano.'; return console.log(`[mes] ${que} ${fila.folio}: la plantilla ${def.nombre} trae la oferta anterior`); }
     if (!abierta && !aprobada(def.nombre)) r.motivo = `Contéstale primero cualquier cosa al mensaje de las propuestas: WhatsApp solo deja escribir libre a quien escribió en las últimas 24 horas.`;
     if (!abierta && !aprobada(def.nombre)) return console.log(`[mes] ${que} ${fila.folio}: la plantilla ${def.nombre} no está aprobada por Meta`);
     // Se aparta antes de mandar: dos pasadas a la vez no mandan dos.
@@ -326,7 +339,7 @@ export async function pasos(cal, x) {
   const falta = [!n.opcion_elegida && 'cuál de tus propuestas quieres', !n.dominio_elegido && 'cómo quieres que se llame tu dirección en internet'].filter(Boolean);
   return {
     pagado: x.pagado, prueba: x.prueba, simular: x.prueba && redes.length > 0 && ap > salio, titulo: 'Tu plan quedó activo', aviso: redes.length ? null : avisoConectar(cal),
-    detalle: n.plan_hasta ? `${plan?.nombre || 'Tu plan'}: tienes publicaciones todos los días hasta el ${fechaLarga(ultimoDia(n.plan_hasta))}, con tu mes de regalo incluido.` : n.mes_gratis_hasta ? `Hoy no se te cobró nada. Tu primer cobro es el ${fechaLarga(n.mes_gratis_hasta)}.` : 'Tus publicaciones están pagadas.',
+    detalle: n.plan_hasta ? `${plan?.nombre || 'Tu plan'}: tienes publicaciones todos los días hasta el ${fechaLarga(ultimoDia(n.plan_hasta))}, con tu mes de regalo incluido.` : n.mes_gratis_hasta ? `Hoy no se te cobró nada. Tu primer cobro es el ${fechaLarga(n.mes_gratis_hasta)}.` : plan?.clave === 'mes' ? `Mes a mes: tu primer mes está pagado. Después son ${peso(mensualDe(n.frecuencia, n.redes_pago))} cada mes, en la misma fecha. Cancelas cuando quieras.` : 'Tus publicaciones están pagadas.',
     pasos: [
       { titulo: redes.length ? 'Tus redes están conectadas' : 'Conecta tu Facebook y tu Instagram', hecho: redes.length > 0, detalle: redes.length ? nombres : 'Te abrimos una página con los pasos, uno por uno. Los haces desde tu Facebook y nunca nos das tu contraseña.', liga: redes.length ? '' : `/calendario/${cal.token}/redes`, boton: 'Conectar mis redes' },
       { titulo: 'Aprueba tus publicaciones', hecho: faltan === 0, detalle: `${ap} de ${total} aprobadas${salio ? `, ${salio} ya ${salio === 1 ? 'salió' : 'salieron'}` : ''}. Solo sale lo que tú apruebas, una por día.`, liga: `/calendario/${cal.token}`, boton: faltan ? 'Ver y aprobar' : 'Ver mi calendario' },

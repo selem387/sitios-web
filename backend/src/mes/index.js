@@ -51,7 +51,7 @@ export async function encargarPorRevisar({ prendido = encendido, muestra = MUEST
 /** Los que no deben empezar. Los que se están rehaciendo con las mejoras (regenerar.js) llevan su propio freno, no el de la fila de los 29. */
 async function frenados() {
   const t = await Rehacer.estadoTanda().catch(() => null), suyos = new Set(t?.folios || []);
-  return [...(await Lote.frenados()).filter((x) => !suyos.has(x)), ...(t?.frenada ? t.faltan : [])];
+  return [...(await Lote.frenados()).filter((x) => !suyos.has(x)), ...Rehacer.frenadosTanda(t)];
 }
 /** El que sigue: antes que nada un calendario ya entregado al que le pidieron otro video (la operadora está esperando; también en el negocio de prueba); luego el primero de la lista si le falta algún video, luego los que se quedaron a medias y luego en orden de llegada. */
 export async function siguiente({ enEspera = EN_ESPERA, sinGuiones = false } = {}) {
@@ -73,7 +73,7 @@ export async function pasada({ deps } = {}) {
     let r;
     // Al último intento, un calendario ya entregado se queda con el video de antes.
     const rendirse = async () => { const x = f.intentos + 1 >= TOPE_INTENTOS && (await pdb.q('SELECT * FROM prospeccion.meses WHERE id=$1', [f.id])).rows[0]; return x ? conservar(x) : false; };
-    try { r = await preparar(f.id, { deps }); } catch (e) {
+    try { r = await preparar(f.id, { deps, frenar: await Rehacer.frenoDe(f) }); } catch (e) {
       console.error('[mes]', f.id, e.message);
       await pdb.q(`UPDATE prospeccion.meses SET estado='error', error=$2, intentos=intentos+1, latido=now() WHERE id=$1`, [f.id, String(e.message).slice(0, 300)]);
       await rendirse();
@@ -92,7 +92,7 @@ export async function pasadaGuiones({ deps } = {}) {
   try {
     const f = await siguiente({ sinGuiones: true });
     if (!f) return { nada: true };
-    try { const r = await preparar(f.id, { deps, solo: 'guiones' }); return { id: f.id, estado: r?.estado }; } catch (e) {
+    try { const r = await preparar(f.id, { deps, solo: 'guiones', frenar: await Rehacer.frenoDe(f) }); return { id: f.id, estado: r?.estado }; } catch (e) {
       console.error('[mes] guiones', f.id, e.message);
       await pdb.q(`UPDATE prospeccion.meses SET estado='error', error=$2, intentos=intentos+1, latido=now() WHERE id=$1`, [f.id, String(e.message).slice(0, 300)]);
       return { id: f.id, error: e.message };
@@ -126,6 +126,7 @@ export async function iniciar() {
   if (!pdb.activo()) return;
   await migrar();
   await (await import('./venta.js')).migrarVenta();
+  await Lote.detenerUnaVez();
   for (const folio of PRIMEROS) { const n = await pdb.porFolio(folio); if (n) await encargar(n.id, { mes: '2027-01' }); }
   const otra = await reabrirCorregidos(PRIMEROS); if (otra.length) console.log(`[mes] guiones corregidos, se rehacen: ${otra.join(', ')}`);
   const oir = await reabrirSinOir(); if (oir.length) console.log(`[mes] se vuelven a oír: ${oir.join(', ')}`);
@@ -133,7 +134,7 @@ export async function iniciar() {
   const vuelta = async () => {
     let espera = 3 * 60000;
     await rondaDelDia();
-    try { const r = await pasada(); if (r.estado === 'listo') espera = 5000; await Lote.decir(); await Rehacer.decirTanda(); } catch (e) { console.error('[mes]', e.message); }
+    try { const r = await pasada(); if (r.estado === 'listo') espera = 5000; await Lote.decir(); await Rehacer.avanzar(); await Rehacer.decirTanda(); } catch (e) { console.error('[mes]', e.message); }
     setTimeout(vuelta, espera).unref?.();
   };
   await Lote.repetirUnaVez().catch((e) => console.error('[fila 29]', e.message));
@@ -145,8 +146,12 @@ export async function iniciar() {
   setTimeout(adelanta, 45000).unref?.();
   const entran = () => Lote.soltarUnaVez({ encargar: encargarPorRevisar, muestra: MUESTRA }).then(() => encargarPorRevisar()).catch((e) => console.error('[mes] por revisar', e.message));
   setTimeout(entran, 30000).unref?.(); setInterval(entran, POR_REVISAR_CADA).unref?.();
-  // El estudio por giro (mes/estudio): cada media hora ve si toca renovar alguno. Apagado con el interruptor 'estudio_giro'.
+  // El estudio por giro (mes/estudio): cada media hora ve si toca renovar alguno. Interruptores 'estudio_giro' y 'estudio_textos'.
+  setTimeout(() => { import('./estudio/index.js').then((x) => x.arrancar()).catch((e) => console.error('[estudio] arrancar:', e.message)); }, 100000).unref?.();
   setInterval(() => { import('./estudio/index.js').then((x) => x.pasada()).catch((e) => console.error('[estudio]', e.message)); }, 30 * 60000).unref?.();
+  // El crédito es el mismo que usa el analista: cada media hora se anota si cambió, para saber cuánto gasta al día. Verlo no gasta.
+  setTimeout(() => { import('./estudio/index.js').then((x) => x.rehacerFormulas()).catch((e) => console.error('[estudio] rehacer:', e.message)); }, 70000).unref?.();
+  setInterval(() => { import('./estudio/pagina.js').then((x) => x.mirarSaldo()).catch((e) => console.error('[estudio] saldo:', e.message)); }, 30 * 60000).unref?.();
   // El Telegram de las 9 a la operadora (prospectos/recorrido.js). Apagado con el interruptor 'aviso9'.
   setInterval(() => { import('../prospectos/recorrido.js').then((x) => x.avisar9()).catch((e) => console.error('[recorrido] 9 am', e.message)); }, 5 * 60000).unref?.();
   // Fotos que manda el dueño (fotos_dueno.js). Se enciende el aviso y el botón de la operadora; el envío solo sigue apagado ('pedir_fotos_wa').
@@ -156,6 +161,7 @@ export async function iniciar() {
   setTimeout(() => { import('./ensayo.js').then((x) => x.ensayar()).catch((e) => console.error('[ensayo]', e.message)); }, 40000).unref?.();
   setTimeout(() => { import('./fechas_ensayo.js').then((x) => x.ensayar()).catch((e) => console.error('[ensayo fechas]', e.message)); }, 90000).unref?.();
   setTimeout(() => { import('./prueba_video.js').then((x) => x.prepararPruebaVideo()).catch((e) => console.error('[prueba video]', e.message)); }, 50000).unref?.();
+  setTimeout(() => { import('./prueba_hola.js').then((x) => x.prepararPruebaHola()).catch((e) => console.error('[prueba hola]', e.message)); }, 55000).unref?.();
   // Con espera, para que los avisos de Stripe ya lleguen a este arranque y no al anterior.
   setTimeout(async () => { try { const E = await import('./encender_cobro.js'); await E.encenderCobroUnaVez({ mes: mesSiguiente() }); await E.comprobarCalendarioUnaVez(PRIMEROS[0], '2027-01'); } catch (e) { console.error('[mes] cobro real', e.message); } }, 75000).unref?.();
   console.log(`[mes] de fondo; mes que se prepara: ${mesSiguiente()}`);

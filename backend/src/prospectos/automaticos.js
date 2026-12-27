@@ -8,6 +8,8 @@ import * as pdb from './db.js';
 // - revision_telegram: el prospecto que le toca revisar a la operadora le llega también a su Telegram (13-dic-2026).
 // - entrega: al cliente que pagó le llegan por WhatsApp los avisos de su dominio, su página publicada y su panel
 //   (publicacion_pagada.js, 17-dic-2026). Apagado, le llegan a la operadora para que los mande ella.
+// - carrusel: la operadora puede mandarle a un negocio el WhatsApp con las portadas de sus páginas, uno por uno y solo con sus páginas y
+//   sus 30 publicaciones aprobadas (carrusel.js). Encenderlo no manda nada: hace que aparezca el botón.
 // - calentamiento: antes del primer WhatsApp, la operadora comenta su publicación estrella y sale al día siguiente (16-dic-2026).
 // - mes: al otro día en la mañana se manda la liga del calendario con sus publicaciones (mes/venta.js, 22-dic-2026).
 // - planes: los tres planes, cuando terminó de ver su calendario (mes/venta.js).
@@ -29,10 +31,18 @@ import * as pdb from './db.js';
 // - resultados_pesan: lo aprendido influye en las ideas de las publicaciones que se escriban de ahí en adelante.
 // - fechas_locales: hasta dos publicaciones de cada cliente hablan de una fecha de Mérida (mes/fechas_mes.js, 23-dic-2026). Hacer cada una
 //   cuesta lo mismo que rehacer un video. No le escribe a nadie.
+// - revision_dueno: a Sebastián le llega a su Telegram cada negocio terminado, uno por uno, y al aprobarlo el siguiente (revision_dueno.js,
+//   23-dic-2026). No le escribe a nadie más.
+// - hola_publicaciones: la operadora saluda al negocio a mano durante la llamada y, cuando contesta, le llega la liga de sus publicaciones
+//   aprobadas (hola.js, 24-dic-2026). El hola no lo manda el sistema.
+// - hola_prueba: lo mismo, solo con el celular de Sebastián y su negocio de prueba (mes/prueba_hola.js).
+// - turnos: los negocios que Sebastián ya aprobó y nadie tiene les llegan a todo el equipo por Telegram con el botón "Lo tomo yo"; se lo
+//   queda el primero (turnos.js, 26-dic-2026). No le escribe a ningún negocio.
+// - turnos_prueba: lo mismo, solo con Sebastián y su negocio de prueba.
 // - pedir_fotos: con menos de 12 fotos, en la ventana de cada publicación se le dice con cuántas se hizo y puede agregar más, y la
 //   operadora tiene en Negocios el botón para pedírselas (mes/fotos_dueno.js, 23-dic-2026). No le escribe a nadie.
 // - pedir_fotos_wa: además, el sistema le manda solo el WhatsApp para pedirlas y las gracias. Apagado hasta que Sebastián revise cómo está todo.
-export const NOMBRES = ['seguimiento', 'bienvenida', 'revision_telegram', 'carrusel', 'calentamiento', 'entrega', 'mes', 'planes', 'cobro_planes', 'publicar_mes', 'aviso9', 'fila_mes', 'estudio_giro', 'estudio_textos', 'ofertas', 'ofertas_dueno', 'resenas_100', 'tono_propio', 'ideas', 'tendencias_mes', 'resultados', 'resultados_pesan', 'fechas_locales', 'pedir_fotos', 'pedir_fotos_wa'];
+export const NOMBRES = ['seguimiento', 'bienvenida', 'revision_telegram', 'carrusel', 'calentamiento', 'entrega', 'mes', 'planes', 'cobro_planes', 'publicar_mes', 'aviso9', 'fila_mes', 'estudio_giro', 'estudio_textos', 'ofertas', 'ofertas_dueno', 'resenas_100', 'tono_propio', 'ideas', 'tendencias_mes', 'resultados', 'resultados_pesan', 'fechas_locales', 'revision_dueno', 'hola_publicaciones', 'hola_prueba', 'turnos', 'turnos_prueba', 'pedir_fotos', 'pedir_fotos_wa'];
 let cache = { en: 0, v: null };
 
 async function migrar(q) {
@@ -63,8 +73,8 @@ export async function cambiar(nombre, valor, { q = pdb.q } = {}) {
 }
 
 /**
- * Encendido de "pedir fotos" (23-dic-2026, Sebastián: "enciéndelo (…) pero todavía que no envíe ningún mensaje. Eso lo tiene que hacer a
- * mano la operadora"). Una sola vez, con su marca, para no volver a encenderlo si luego se apaga. 'pedir_fotos_wa' no se toca: sigue apagado.
+ * Encendido de "pedir fotos" (Sebastián aprobó el texto y subirlo el 27-dic-2026; el 23: "todavía que no envíe ningún mensaje. Eso lo tiene
+ * que hacer a mano la operadora por ahora"). Una sola vez, con su marca, para no volver a encenderlo si luego se apaga. 'pedir_fotos_wa' no se toca: sigue apagado.
  */
 export async function encenderFotosUnaVez({ q = pdb.q } = {}) {
   if (q === pdb.q && !pdb.activo()) return null;
@@ -112,4 +122,23 @@ export async function encenderCalentamientoUnaVez({ q = pdb.q } = {}) {
   if (ya) return interruptores({ q, fresco: true });
   await q(`INSERT INTO prospeccion.config (clave, valor) VALUES ('calentamiento_inicio', $1) ON CONFLICT DO NOTHING`, [new Date().toISOString()]);
   return cambiar('calentamiento', true, { q });
+}
+
+/**
+ * Encendido de las promociones confirmadas por el equipo (23-dic-2026, Sebastián: "Sí, sí", tras ensayarlas con la IA real: 4 de 4). Una
+ * sola vez, con la marca 'ofertas_inicio': si luego se apaga a mano, no se vuelve a prender. No le escribe a nadie; 'ofertas_dueno' sigue apagado.
+ */
+export async function encenderOfertasUnaVez({ q = pdb.q } = {}) {
+  if (q === pdb.q && !pdb.activo()) return null;
+  await migrar(q);
+  const puesta = await q(`INSERT INTO prospeccion.config (clave, valor) VALUES ('ofertas_inicio', $1) ON CONFLICT DO NOTHING RETURNING clave`, [new Date().toISOString()]);
+  return puesta.rows.length ? cambiar('ofertas', true, { q }) : interruptores({ q, fresco: true });
+}
+
+/** Encendido de la revisión uno por uno (23-dic-2026, la pidió Sebastián). Una sola vez, con la marca 'revision_dueno_inicio': si luego se apaga a mano, no se vuelve a prender. */
+export async function encenderDuenoUnaVez({ q = pdb.q } = {}) {
+  if (q === pdb.q && !pdb.activo()) return null;
+  await migrar(q);
+  const puesta = await q(`INSERT INTO prospeccion.config (clave, valor) VALUES ('revision_dueno_inicio', $1) ON CONFLICT DO NOTHING RETURNING clave`, [new Date().toISOString()]);
+  return puesta.rows.length ? cambiar('revision_dueno', true, { q }) : interruptores({ q, fresco: true });
 }

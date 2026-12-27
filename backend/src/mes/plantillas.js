@@ -69,7 +69,20 @@ export function coloresVideo(colores) {
 export const pegarSignos = (t) => String(t || '').replace(/\*([^*]+)\*([^\s*]+)/g, '*$1$2*').replace(/(^|\s)([^\s*]+)\*([^*]+)\*/g, '$1*$2$3*');
 const sinMarcas = (t) => String(t || '').replace(/\*/g, '');
 /** Guion + formato → lo que se le pide al publicador ({ tipo, cuerpo }). `m`: material; fotos: Map id → {url, que}. */
-export function armarPieza(p, clave, m, { colores, voz } = {}) {
+const NUM = 'cero una dos tres cuatro cinco seis siete ocho nueve diez once doce trece catorce quince dieciséis diecisiete dieciocho diecinueve veinte veintiuno veintidós veintitrés veinticuatro veinticinco veintiséis veintisiete veintiocho veintinueve'.split(' ');
+const enLetra = (n) => (n < 30 ? NUM[n] : `${['treinta', 'cuarenta', 'cincuenta'][Math.floor(n / 10) - 3]}${n % 10 ? ` y ${n % 10 === 1 ? 'uno' : NUM[n % 10]}` : ''}`);
+/**
+ * Las horas, con letra para la voz: con "12:30 de la noche" dijo "doce y media del día de la noche" (Los Taquitos Árabes, 23-dic-2026).
+ * Si no dice de qué parte del día es, solo se le agrega cuando viene en 24 horas o con AM o PM.
+ */
+export const horasDichas = (t) => String(t || '').replace(/(?<![\d:.])([01]?\d|2[0-4]):([0-5]\d)(?::00)?(?![\d:])(?:\s*(a|p)\.?\s?m\b\.?)?(?:\s*(?:hrs?|horas)\b\.?)?(\s+(?:de la|del|en la) (?:ma[ñn]ana|tarde|noche|madrugada|mediod[ií]a|d[ií]a))?/gi, (todo, hh, mm, ap, parte, i, s) => {
+  const h = (Number(hh) % 12) + (ap ? (/p/i.test(ap) ? 12 : 0) : Number(hh) >= 12 ? 12 : 0), min = Number(mm), doce = h % 12 || 12, solas = ap || Number(hh) > 12 || Number(hh) === 0 || Number(hh) === 24;
+  const real = Number(hh) === 24 ? 0 : h;
+  const de = parte || (solas ? ` ${real < 1 ? 'de la noche' : real < 6 ? 'de la madrugada' : real < 12 ? 'de la mañana' : real < 13 ? 'del mediodía' : real < 19 ? 'de la tarde' : 'de la noche'}` : '');
+  return `${NUM[doce]}${min === 0 ? '' : min === 30 ? ' y media' : min === 15 ? ' y cuarto' : ` ${min < 30 ? 'y ' : ''}${enLetra(min)}`}${de}${todo.endsWith('.') && /^(\s+[A-ZÁÉÍÓÚÑ¿¡]|\s*$)/.test(s.slice(i + todo.length)) ? '.' : ''}`;
+});
+export function armarPieza(q, clave, m, { colores, voz } = {}) {
+  const p = { ...q, escenas: q.escenas.map((e) => ({ ...e, voz: horasDichas(e.voz) })), cta: { ...q.cta, voz: horasDichas(q.cta?.voz) } };
   const f = porClave.get(clave), c = coloresVideo(colores), fotos = new Map(m.fotos.map((x) => [x.id, x]));
   const url = (id) => fotos.get(id)?.url;
   const contacto = p.dato || m.contacto || '';

@@ -8,6 +8,7 @@
 //   con la persona del equipo de Intiviso, se apaga en esa conversación y avisa a la operadora por Telegram.
 // - Toma de control: si alguien del equipo le escribe desde la app WhatsApp Business (coexistencia; YCloud manda
 //   whatsapp.smb.message.echoes / .created), Ari se apaga en esa conversación. Para que retome: /ari en Telegram.
+// - "Contésteme el hola" (24-dic-2026, hola.js): la operadora saluda a mano y, al contestar, al negocio le llegan sus publicaciones.
 // Variables: YCLOUD_API_KEY, YCLOUD_FROM (+525535753914), YCLOUD_PLANTILLA_PRIMER_MENSAJE, YCLOUD_IDIOMA (es_MX).
 import crypto from 'node:crypto';
 import cron from 'node-cron';
@@ -68,6 +69,9 @@ export async function enviarTexto(negocio, texto, { de = 'ari' } = {}) {
   await pdb.q(`INSERT INTO prospeccion.wa_mensajes (negocio_id, de, texto, externo) VALUES ($1,$2,$3,$4)`, [negocio.id, de, texto, r.id || null]);
   return r;
 }
+
+/** Texto libre a un número, sin buscar su envío (hola.js: a esos negocios no se les ha escrito antes). El que llama guarda el mensaje. */
+export const mandarTexto = (destino, texto) => ycloud('/whatsapp/messages/sendDirectly', { from: FROM(), to: `+${String(destino).replace(/\D/g, '')}`, type: 'text', text: { body: String(texto).slice(0, 4000) } });
 
 /** Plantilla con nombre propio (seguimiento.js). Fuera de las 24 horas solo se puede escribir con plantilla aprobada. */
 export async function enviarPlantilla(negocioId, destino, nombre, variables, texto) {
@@ -219,8 +223,14 @@ export async function entrante(cuerpo, deps) {
   const clasificar = deps.clasificar || (async (x) => clasificarTema({ ...x, llamar: (await import('../ari2/modelo.js')).llamarAnthropic }));
   const operadora = deps.operadora || (async (n) => (await import('./operadora.js')).nombreOperadora(n.operadora));
 
+  // "Contésteme el hola" (hola.js): con su interruptor apagado no hace nada. Si algo le falla, sigue lo de siempre.
+  const hola = deps.db ? deps.hola : await import('./hola.js');
+  const primero = async (f) => { try { return hola ? await f() : null; } catch (err) { console.error('[hola]', err.message); return null; } };
+
   const s = leerSaliente(cuerpo);
   if (s) {
+    const h = await primero(() => hola.alSaludar(s, { avisar, segundoPlano }));
+    if (h) return h;
     const n = await db.buscar(s.a);
     if (!n) return { atiende: false, operador: true };
     if (await db.esPropio(s.ids)) return { atiende: true, propio: true };
@@ -242,24 +252,25 @@ export async function entrante(cuerpo, deps) {
 
   const m = leerEntrante(cuerpo);
   if (!m) return { atiende: false, motivo: 'sin mensaje' };
+  const h = await primero(() => hola.alContestar(m, { avisar, mandar: deps.mandar || mandarTexto, segundoPlano }));
+  if (h) return h;
   const n = await db.buscar(m.de);
   if (!n) return { atiende: false };
   if (!(await db.guardar(n.id, 'prospecto', m.texto, m.id))) return { atiende: true, repetido: true };
   await db.actualizar(n.id, { ultimo_entrante: new Date() });
   if (!deps.db) import('./ghl_embudo.js').then((g) => g.sincronizarUno(n.id)).catch(() => {});
   segundoPlano(async () => {
+    // Carrusel de portadas (24-dic-2026): el mensaje dice "respondan BAJA". Con eso ya no le sale nada más, ni recordatorios ni correos.
+    if (Array.isArray(n.wa_carrusel) && (await import('./carrusel.js')).pideBaja(m.texto)) {
+      await db.actualizar(n.id, { baja: true });
+      return avisar(n, [`🚫 *${n.nombre}* pidió la baja. Ya no le sale ningún mensaje; no le escribas otra vez.`]);
+    }
     // Fotos que le pedimos para sus publicaciones (mes/fotos_dueno.js). Ari no contesta cada una; si trae un mensaje, sigue como siempre.
     if (m.imagen) {
       const r = await (deps.foto || (async (...a) => (await import('../mes/fotos_dueno.js')).porWhatsapp(...a)))(n, m.imagen).catch((err) => { console.error('[whatsapp] foto', n.folio, err.message); return null; });
       if (r && !m.imagen.pie && !n.wa_humano) return r.primera ? avisar(n, [`📷 *${n.nombre}* está mandando fotos para sus publicaciones. Te aviso cuando termine.`]) : null;
     }
     if (n.wa_humano) return avisar(n, [`💬 *${n.nombre}*: ${m.texto}`, '(La conversación la llevas tú: contesta a este mensaje o escríbele desde WhatsApp Business.)']);
-    // Carrusel (13-dic-2026): tocó "Ver 3 diseños más" → le llegan los siguientes, sin pasar por Ari.
-    const C = await import('./carrusel.js');
-    if (Array.isArray(n.wa_carrusel) && C.pideMas(m)) {
-      const r = await (deps.mas || C.mandarMas)(n);
-      return avisar(n, [`💬 *${n.nombre}* pidió ver más diseños.`, r?.acabadas ? '🤖 Ya los vio todos; le mandé la liga con todos.' : r?.mandadas ? `🤖 Le mandé ${r.mandadas.length} más${r.quedan ? ` (le quedan ${r.quedan})` : ' (ya son todos)'}.` : `⚠️ No se le pudieron mandar: ${r?.error || 'error'}`]);
-    }
     const c = await clasificar({ plat: await db.platica(n.id), texto: m.texto });
     if (c.tema === 'otro') {
       await db.actualizar(n.id, { wa_humano: true, wa_humano_motivo: 'no_es_pagina' });

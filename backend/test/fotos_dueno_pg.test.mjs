@@ -99,6 +99,10 @@ test('Fotos del dueño', { skip: !PG && 'sin PRUEBAS_PG_URL' }, async (t) => {
     const r = await V.abrirFotos(await fila(), { correo: 'op@x.mx' });
     assert.equal(r.ok, true); assert.ok(new URL(r.liga).searchParams.get('text').includes('¿Nos mandan unas 10 fotos más?')); assert.equal((await mes()).fotos_dueno.pedidas_por, 'op@x.mx');
     const d = V.paraFicha(await conMes(luna), { fotos: true }); assert.equal(d.puede, null); assert.match(d.estado, /Se le pidieron más fotos el/);
+    await q(`UPDATE prospeccion.meses SET fotos_dueno='{}'`);
+    // Sin WhatsApp: copia el texto, lo manda por donde le escribió y aquí solo se anota.
+    const c = await V.abrirFotos({ ...(await fila()), celular: null, telefono: null }, { correo: 'op@x.mx', copiado: true });
+    assert.deepEqual(c, { ok: true, mensaje: 'Anotado: ya le pediste más fotos.' }); assert.equal((await mes()).fotos_dueno.pedidas_por, 'op@x.mx');
     await q(`UPDATE prospeccion.meses SET fotos_dueno='{}'`); await q('UPDATE prospeccion.negocios SET ultimo_entrante=NULL');
   });
 
@@ -259,6 +263,7 @@ test('Fotos del dueño', { skip: !PG && 'sin PRUEBAS_PG_URL' }, async (t) => {
   await t.test('las fotos del dueño no cambian su página web', async () => {
     const src = await fs.readFile(new URL('../src/generador/materiales.js', import.meta.url), 'utf8');
     assert.match(src, /a\.usar && a\.origen !== 'dueno'/);
+    assert.match(await fs.readFile(new URL('../src/panel/propuesta_fija.js', import.meta.url), 'utf8'), /a\.usar && a\.origen !== 'dueno'/, 'tampoco la que ya se publicó');
   });
   await t.test('nada salió a internet', () => assert.deepEqual(salio, []));
 });
