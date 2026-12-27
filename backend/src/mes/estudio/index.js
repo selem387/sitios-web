@@ -11,7 +11,7 @@ import { giroDe, giroPorClave } from './giros.js';
 import { competenciaDe, publicacionesDe, anunciosDe, viralesDe, cuando, mesDe, semanaDe, periodoDe } from './reglas.js';
 import { cliente, hayClave, cargarClave, SinCredito, SinPresupuesto } from './consultas.js';
 import { sacarFormulas, VERSION } from './formulas.js';
-import { conMarca } from './especial.js';
+import { conMarca, leQueda, ofertaGrande } from './especial.js';
 
 export const CIUDAD = 'Mérida', CUENTAS = 8, TRANSCRITOS = 3, INTENTOS = 3;
 /** Fórmulas que recibe un negocio para su mes, y cuánto vale un estudio si el siguiente no sale. */
@@ -249,10 +249,14 @@ export async function decirEspeciales(log, { ahora = new Date() } = {}) {
   const e = todas.filter((f) => f.especial);
   log(`${e.length} de ${todas.length} ideas son solo para fechas especiales`);
   for (const f of todas) log(`idea ${f.id} ${f.especial ? `ESPECIAL (${f.especial}: ${f.especial_por})` : 'de diario'}: ${f.nombre} · ${f.gancho} · ${f.pasos.join(' / ').slice(0, 220)}`);
+  // En qué fecha del calendario entra cada una (fechas_locales.js), y cuáles esperan una promoción confirmada o no tienen fecha.
+  const { proximas } = await import('../fechas_locales.js'), { fechaLocal } = await import('../fechas.js'), van = proximas(fechaLocal(ahora)), cual = (f) => (f.con_descuento ? null : van.filter((x) => f.fecha === 'cualquiera' || x.ocasion === f.fecha)), con = e.filter((f) => cual(f)?.length);
+  log(`de las especiales: ${con.length} con fecha en el calendario, ${e.filter((f) => f.con_descuento).length} esperan una promoción confirmada, ${e.filter((f) => !f.con_descuento && !cual(f).length).length} sin fecha`);
+  for (const f of e) log(`especial ${f.id} · ${f.nombre}: ${f.con_descuento ? 'espera una promoción grande confirmada' : cual(f).map((x) => `${x.nombre} ${x.desde}`).join(', ') || `sin fecha en el calendario (${f.fecha || 'depende del negocio'})`}`);
   const usadas = (await pdb.q(`SELECT count(*)::int AS n FROM prospeccion.estudio_usos WHERE formula = ANY($1)`, [e.map((f) => f.id)])).rows[0].n;
   const pubs = (await pdb.q(`SELECT count(*)::int AS n FROM prospeccion.meses m, jsonb_array_elements(m.publicaciones) p WHERE p->>'formula' = ANY($1) OR p->'tendencia'->>'id' = ANY($1)`, [e.map((f) => f.id)])).rows[0].n;
   log(`de las especiales, apartadas para negocios: ${usadas}; ya en publicaciones: ${pubs}`);
-  return { todas: todas.length, especiales: e.length };
+  return { todas: todas.length, especiales: e.length, con_fecha: con.length };
 }
 /** Al arrancar: enciende la primera vez, se pone al día y deja dicho en qué quedó. */
 export async function arrancar(o = {}) {
@@ -298,6 +302,45 @@ export async function formulasPara(n, mes, { giro = '', ahora = new Date(), cuan
   // La de la semana puede estar tomada y haber otra más adelante en la fila: por eso se recorre completa.
   log(out.length ? `fórmulas de ${g.clave}: ${out.map((f) => f.id).join(', ')}` : `sin fórmulas libres de ${g.clave} esta semana (${todas.length} vigentes)`);
   return out;
+}
+
+/** Cuánto se guarda una idea especial: hasta que su fecha vuelva a caer, aunque el estudio del que salió ya no esté vigente. */
+export const GUARDA = 400;
+/** Las ideas especiales de un giro, de todos sus estudios guardados. Las más nuevas primero. */
+export async function especialesDe(clave, { ciudad = CIUDAD, ahora = new Date() } = {}) {
+  const filas = (await pdb.q(`SELECT formulas, hallazgos FROM prospeccion.estudios WHERE giro=$1 AND ciudad=$2 AND estado='listo' AND listo_en > $3::timestamptz - $4::int * interval '1 day' ORDER BY listo_en DESC`, [clave, ciudad, new Date(ahora).toISOString(), GUARDA])).rows;
+  return filas.flatMap((f) => conMarca(f.formulas, f.hallazgos)).filter((f) => f.especial);
+}
+const corta = (f) => f && { id: f.id, nombre: f.nombre, gancho: f.gancho, pasos: f.pasos };
+/** Aparta para el negocio la primera libre; si ya tenía una para eso mismo, es la misma. A él no se le repite y a otro del giro no le toca esa semana. */
+async function apartar(n, g, lista, para, cuando) {
+  const suyas = (await pdb.q('SELECT formula, mes FROM prospeccion.estudio_usos WHERE negocio_id=$1', [n.id])).rows, ya = suyas.find((x) => x.mes === para);
+  if (ya) return corta(lista.find((f) => f.id === ya.formula)) || null;
+  for (const f of lista) {
+    if (suyas.some((x) => x.formula === f.id)) continue;
+    if ((await pdb.q('INSERT INTO prospeccion.estudio_usos (giro, formula, semana, negocio_id, mes) VALUES ($1,$2,$3,$4,$5) ON CONFLICT DO NOTHING RETURNING formula', [g.clave, f.id, semanaDe(cuando), n.id, para])).rows.length) return corta(f);
+  }
+  return null;
+}
+const giroDelNegocio = (n, giro) => giroDe({ tipo: n.tipo, giro, nombre: n.nombre });
+/**
+ * La idea especial para la publicación de una fecha del calendario (x: fechas_locales.js, con el día en que sale). Primero las que hablan de
+ * esa fiesta y luego las que se adaptan a cualquiera. Las que viven de un descuento nunca van aquí. En un evento de la ciudad (sin `ocasion`)
+ * no entra ninguna: parecería que el negocio participa. → { id, nombre, gancho, pasos } | null
+ */
+export async function ideaParaFecha(n, x, { giro = '', ahora = new Date(), prendido = encendido } = {}) {
+  const g = x.ocasion && await prendido('estudio_textos') ? giroDelNegocio(n, giro) : null;
+  if (!g) return null;
+  await migrar();
+  const l = (await especialesDe(g.clave, { ahora })).filter((f) => !f.con_descuento);
+  return apartar(n, g, [...l.filter((f) => f.fecha === x.ocasion), ...l.filter((f) => f.fecha === 'cualquiera')], `fecha-${x.clave}`, new Date(`${x.sale || x.desde}T18:00:00Z`));
+}
+/** La idea que vive de un descuento, solo para una promoción grande que el negocio ya confirmó. Sin ella se queda guardada. → idea | null */
+export async function ideaParaOferta(n, o, { giro = '', ahora = new Date(), prendido = encendido } = {}) {
+  const g = ofertaGrande(o) && await prendido('estudio_textos') ? giroDelNegocio(n, giro) : null;
+  if (!g) return null;
+  await migrar();
+  return apartar(n, g, (await especialesDe(g.clave, { ahora })).filter((f) => f.con_descuento && leQueda(f, o)), `oferta-${o.id}`, ahora);
 }
 
 /** Para revisarlo: los estudios guardados con sus ligas, lo gastado y lo que costaría renovar cada mes. */

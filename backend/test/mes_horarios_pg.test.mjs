@@ -64,6 +64,22 @@ test('Día y hora por giro', { skip: !PG && 'sin PRUEBAS_PG_URL' }, async (t) =>
     await I.pasada({ deps: { ...deps, escribir: async () => ({ publicaciones: [] }) } }); const [d] = await mes('bigg11'); assert.equal(d.estado, 'listo'); assert.ok(d.publicaciones.every((p) => p.estado === 'lista' && !p.fecha_local && !p.vence && !p.estrena && !p.anterior));
     await q('UPDATE prospeccion.meses SET publicaciones=$2 WHERE id=$1', [m.id, JSON.stringify(guarda)]); await G.ponerCalendario({ ...m, publicaciones: guarda }, await neg('bigg11'), { logo: null });
   });
+  await t.test('al contratar, la de una fiesta usa la idea especial de su giro; si con ella no sale, se escribe sin ella', async () => {
+    const E = await import('../src/mes/estudio/index.js'); await E.migrar(); await A.cambiar('estudio_textos', true);
+    await q(`INSERT INTO prospeccion.estudios (giro, ciudad, tipo, periodo, estado, hallazgos, formulas, listo_en) VALUES ('hamburgueseria','Mérida','mes','x','listo',$1,$2, now())`, [JSON.stringify([{ id: 'h1', texto: 'Feliz navidad 🎄' }]), JSON.stringify([{ id: 'ham-1', nombre: 'Para la ocasión', gancho: 'Abre diciendo que [una festividad] se vive aquí', pasos: ['Muestra', 'Invita'], angulos: ['ocasion'], evidencias: ['h1'], con_fotos: true }])]);
+    const FIESTA = { clave: 'fiesta', nombre: 'Día de Prueba', ocasion: 'reyes', tipo: 'fija', desde: '2027-01-06', hasta: '2027-01-06', cuando: 'el 6 de enero', que: 'Se celebra.', antes: 2, para: ['hamburguesas'], confirmada: true };
+    const [m] = await mes('bigg11'), guarda = structuredClone(m.publicaciones);
+    for (const falla of [false, true]) {
+      for (const p of m.publicaciones) for (const k of ['fecha', 'vence', 'fecha_local', 'formula']) delete p[k];
+      await q('UPDATE prospeccion.meses SET publicaciones=$2 WHERE id=$1', [m.id, JSON.stringify(m.publicaciones)]); await G.ponerCalendario({ ...m }, await neg('bigg11'), { logo: null });
+      assert.deepEqual(await M.sumarLocales(await neg('bigg11'), { ahora: new Date('2026-12-29T18:00:00Z'), fechas: [FIESTA] }), ['fiesta']);
+      const ideas = []; assert.equal((await I.pasada({ deps: { ...deps, escribir: async (mm, o) => { ideas.push(mm.fecha_local?.idea?.id || null); return falla && mm.fecha_local?.idea ? { publicaciones: [] } : deps.escribir(mm, o); } } })).estado, 'listo');
+      assert.deepEqual(ideas, falla ? ['ham-1', null] : ['ham-1']);
+      const p = (await mes('bigg11'))[0].publicaciones.find((x) => x.fecha_local); assert.equal(p.estado, 'lista'); assert.match(p.texto, /Día de Prueba/); assert.equal(Boolean(p.fecha_local.idea), !falla);
+      assert.equal((await C.leer(token)).agenda[p.dia].f, '2027-01-04'); assert.ok(!JSON.stringify((await C.leer(token)).publicaciones).includes('ham-1'), 'el negocio no ve de dónde salió');
+    }
+    await A.cambiar('estudio_textos', false); await q('UPDATE prospeccion.meses SET publicaciones=$2 WHERE id=$1', [m.id, JSON.stringify(guarda)]); await G.ponerCalendario({ ...m, publicaciones: guarda }, await neg('bigg11'), { logo: null });
+  });
   await t.test('todo el mes, revisando cada 5 minutos: sale una por día, en su fecha y a su hora', async () => {
     await C.decidir(token, { dia: 'todas', que: 'aprobar' }); const pedir = async (r) => (r.endsWith('listar') ? { conexiones: [{ id: 'fb', red: 'facebook', estado: 'activa' }] } : { publicaciones: [{ id: 'p' }] });
     const c = await C.leer(token), salieron = []; assert.deepEqual(await Pub.pasadaPublicar({ ahora: new Date('2026-12-28T23:59:00Z'), prendido: async () => false, pedir }), []);

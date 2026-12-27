@@ -24,3 +24,8 @@ export function anotarFormulas(pasan, l, formulas, ya) {
     if (ids.has(k) && (u.get(k) || 0) < USOS) { p.formula = k; u.set(k, (u.get(k) || 0) + 1); }
   }
 }
+
+/** Una idea especial para la única publicación que se escribe: la de una fecha del calendario o la de una promoción confirmada. */
+export const textoIdea = (f, { oferta = false } = {}) => `IDEA PARA ESTA PUBLICACIÓN (una forma que le funcionó a la competencia ${oferta ? 'con una promoción' : 'en una fecha como esta'}. Copia la forma, nunca el contenido: lo que va en los [huecos] sale de los DATOS DEL NEGOCIO)
+Abre: ${f.gancho} Luego: ${(f.pasos || []).join(' → ')}
+Si un paso pide algo que no está en los datos, sáltalo. No inventes un platillo, un sabor, un paquete, un evento ni una edición especial para la fecha. ${oferta ? 'La única promoción que existe es la confirmada, dicha con sus mismas condiciones.' : 'No lleva precios, descuentos, regalos ni promociones, aunque la idea hable de uno.'}`;
