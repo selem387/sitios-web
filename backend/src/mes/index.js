@@ -160,7 +160,7 @@ export async function iniciar() {
   setInterval(() => { import('./fotos_dueno.js').then((x) => x.pasadaFotos()).catch((e) => console.error('[fotos dueño]', e.message)); }, 4 * 60000).unref?.();
   setTimeout(() => { import('./ofertas_ensayo.js').then((x) => x.ensayar()).catch((e) => console.error('[ensayo ofertas]', e.message)); }, 60000).unref?.();
   setTimeout(() => { import('./ensayo.js').then((x) => x.ensayar()).catch((e) => console.error('[ensayo]', e.message)); }, 40000).unref?.();
-  setTimeout(() => { import('./fechas_ensayo.js').then((x) => x.ensayar()).catch((e) => console.error('[ensayo fechas]', e.message)); }, 90000).unref?.();
+  setTimeout(() => { import('./fechas_ensayo.js').then(async (x) => { await x.ensayar(); await x.ensayarIdeas(); }).catch((e) => console.error('[ensayo fechas]', e.message)); }, 90000).unref?.();
   setTimeout(() => { import('./prueba_video.js').then((x) => x.prepararPruebaVideo()).catch((e) => console.error('[prueba video]', e.message)); }, 50000).unref?.();
   setTimeout(() => { import('./prueba_fotos.js').then((x) => x.prepararPruebaFotos()).catch((e) => console.error('[prueba fotos]', e.message)); }, 50000).unref?.();
   setTimeout(() => { import('./prueba_hola.js').then((x) => x.prepararPruebaHola()).catch((e) => console.error('[prueba hola]', e.message)); }, 55000).unref?.();

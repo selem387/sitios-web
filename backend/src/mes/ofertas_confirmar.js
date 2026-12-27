@@ -64,15 +64,17 @@ export async function ponerOfertas(m, n, { inicio = null, ahora = new Date(), pr
   return (await respuestas(n.id)).filter((x) => vigente(x, ahora) && alcanza(x, { inicio, ahora }));
 }
 /** Una publicación de esa oferta, o null si no salió ninguna que pase la revisión. Solo ve esa: así no mezcla el precio de otra. */
-export async function escribirOferta(m, o, { escribir, previas = [], log = () => {}, nota = '', texto = '' }) {
-  const r = await escribir({ ...m, ofertas: [o] }, { cuantas: 1, previas, log, texto, angulos: [o.tipo], encargo: `De ${o.tipo === 'precio' ? 'este precio' : 'esta promoción'}: ${o.texto}`, nota }), g = r.publicaciones[0];
+export async function escribirOferta(m, o, { escribir, previas = [], log = () => {}, nota = '', texto = '', idea = null }) {
+  const una = async (con) => (await escribir({ ...m, ofertas: [o], idea: con }, { cuantas: 1, previas, log, texto, angulos: [o.tipo], encargo: `De ${o.tipo === 'precio' ? 'este precio' : 'esta promoción'}: ${o.texto}`, nota })).publicaciones[0];
+  // idea: una del estudio que vive de un descuento (estudio/index.js, ideaParaOferta). Si con ella no sale, se escribe como siempre.
+  const g = (idea && await una(idea)) || await una(null);
   return g ? { ...g, oferta: { id: o.id, texto: o.texto } } : null;
 }
 /** Las del mes que hablan de una oferta confirmada, antes que las demás. alGuardar recibe cada una. */
-export async function escribirOfertas(m, ofertas, { ya = [], escribir, log = () => {}, alGuardar = async () => {} }) {
+export async function escribirOfertas(m, ofertas, { ya = [], escribir, log = () => {}, alGuardar = async () => {}, ideaPara = async () => null }) {
   const out = [];
   for (const o of porEscribir(ofertas, ya)) {
-    const g = await escribirOferta(m, o, { escribir, previas: [...ya, ...out], log });
+    const g = await escribirOferta(m, o, { escribir, previas: [...ya, ...out], log, idea: await ideaPara(o) });
     if (g) { out.push(g); await alGuardar(g); } else log(`no salió la publicación de "${o.texto}"`);
   }
   return out;

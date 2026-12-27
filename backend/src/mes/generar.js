@@ -431,6 +431,8 @@ export async function preparar(id, { log = (t) => console.log(`[mes] ${t}`), dep
     // Con el interruptor 'tono_propio' apagado no hay tono y se escribe como siempre.
     const conTono = async () => { if (m.tono === undefined) { if (!await encendido('tono_propio')) { m.tono = null; return; } m.tono = await (deps.tonoDe || tonoGuardado)(de).catch((x) => { L(`tono: ${x.message}`); return null; }) || null; for (const l of tonoParaRegistro(m.tono)) L(l); } };
     const total = f.flotante ? POR_MES : Math.min(POR_MES, diasDe(f.mes));
+    // Las ideas del estudio que viven de un descuento solo entran con una promoción grande ya confirmada.
+    const ideaPara = async (o) => { const i = await (await import('./estudio/index.js')).ideaParaOferta(n, o, { giro: m.giro }).catch((x) => { L(`sin idea para la promoción: ${x.message}`); return null; }); if (i) L(`promoción confirmada con la idea "${i.nombre}" (${i.id})`); return i; };
     // 1) Guiones
     const aMano = await (deps.escritos || escritosDe)(n.folio, f.mes), version = versionDe(aMano);
     if (f.guion_v !== version) {
@@ -453,7 +455,7 @@ export async function preparar(id, { log = (t) => console.log(`[mes] ${t}`), dep
       } else {
         await conTono();
         // Primero las de sus promociones y precios confirmados (ofertas.js); null: el interruptor está apagado.
-        if (ofertas?.length) await escribirOfertas(m, ofertas, { ya: f.publicaciones, escribir: escribe, log: L, alGuardar: async (g) => { if (f.publicaciones.length < total) { f.publicaciones = [...f.publicaciones, { estado: 'pendiente', ...g }]; await guardar(f); } } });
+        if (ofertas?.length) await escribirOfertas(m, ofertas, { ya: f.publicaciones, escribir: escribe, log: L, ideaPara, alGuardar: async (g) => { if (f.publicaciones.length < total) { f.publicaciones = [...f.publicaciones, { estado: 'pendiente', ...g }]; await guardar(f); } } });
         // Se va guardando: si el sitio se reinicia, sigue donde iba. Si no salieron todas, se piden otra vez las que faltan.
         const locales = (await escribirLocales(f, n, m, { escribir: escribe, L })).map((p) => ({ estado: 'pendiente', ...p }));
         const antes = [...f.publicaciones, ...locales]; r = { publicaciones: [] };
@@ -504,14 +506,14 @@ export async function preparar(id, { log = (t) => console.log(`[mes] ${t}`), dep
     const reescribe = async () => { await conSusFotos(); for (const p of f.publicaciones.filter((x) => x.estado === 'reescribir')) {
       await conTono();
       const otras = f.publicaciones.filter((x) => x !== p && x.escenas), o = p.oferta && await (deps.laOferta || laOferta)(n, p.oferta.id);
-      let g = o && vigente(o) ? await escribirOferta(m, o, { escribir: escribe, previas: otras, nota: p.nota, texto: p.queda && o.texto === p.oferta.texto ? p.queda : '', log: L }) : null;
+      let g = o && vigente(o) ? await escribirOferta(m, o, { escribir: escribe, previas: otras, nota: p.nota, texto: p.queda && o.texto === p.oferta.texto ? p.queda : '', log: L, idea: await ideaPara(o) }) : null;
       if (g && p.queda && o.texto !== p.oferta.texto) delete p.queda;
       // Sin promoción que decir, una de las otras; si ya tenía video se queda con el de antes.
       if (!g && p.oferta && !p.anterior) { delete p.oferta; delete p.queda; }
       const otra = async (mas = {}) => (await escribe(mas.formato ? { ...m, formulas: [] } : conFecha(m, p), { cuantas: 1, previas: otras, nota: p.nota, ...(p.queda ? { texto: p.queda } : {}), log: L, ...mas })).publicaciones[0];
       // La de tendencia conserva su formato; si con lo que pidieron ya no cabe, sale como una normal.
       if (!g && p.tendencia) g = await otra(pideFormato(p.tendencia, deps.seguir ? { seguir: deps.seguir } : {}));
-      if (!g && !p.oferta) { g = await otra(); if (g) delete p.tendencia; }
+      if (!g && !p.oferta) { g = await otra(); if (!g && p.fecha_local?.idea) { delete p.fecha_local.idea; g = await otra(); } if (g) delete p.tendencia; }
       if (g) { Object.assign(p, g, { estado: 'pendiente' }, p.queda ? { texto: p.queda } : {}); delete p.queda; delete p.pantallas; p.formato ||= repartir([p], { fotos: m.fotos.length, desde: p.n + (p.version || 0) })[0]; }
       else if (!p.anterior) Object.assign(p, { estado: 'fallo', motivo: 'no salió un texto nuevo' });
       else volver(p);

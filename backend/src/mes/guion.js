@@ -2,7 +2,7 @@
 // comunicación, según diferentes productos, diferentes promociones o eventos que encuentres").
 // La IA escribe; el código revisa que cada dato salga del material del negocio. Lo que no pasa se pide otra vez, y lo que
 // sigue sin pasar no se publica: es preferible una publicación menos que una inventada.
-import { conFormulas, anotarFormulas } from './estudio/texto.js';
+import { conFormulas, anotarFormulas, textoIdea } from './estudio/texto.js';
 import { hablaDeCarne } from '../generador/kit/promesas.js';
 import { pedirJSON } from '../entrevista/claude.js';
 import { ANGULOS_OFERTA, DISFRAZADA, lineaDe, reglaPara, revisarOferta, soloSuHorario, horasDe } from './ofertas.js';
@@ -108,7 +108,7 @@ export const textosDe = (p) => [p.texto, ...p.escenas.flatMap((e) => [e.pantalla
 
 /** Motivos por los que una publicación no sirve; vacío = pasa. `previas`: las que ya pasaron. */
 export function revisar(p, m, { previas = [], ahora = new Date() } = {}) {
-  if (m.fecha_local && !p?.tapada) return [...revisarLocal(m.fecha_local, p, p?.escenas && p.cta ? textosDe(p).join('\n') : ''), ...revisar({ ...(p?.escenas && p.cta ? taparFecha(m.fecha_local, p) : p), tapada: true }, m, { previas, ahora })];
+  if (m.fecha_local && !p?.tapada) return [...revisarLocal(m.fecha_local, p, p?.escenas && p.cta ? textosDe(p).join('\n') : '', textoMaterial(m)), ...revisar({ ...(p?.escenas && p.cta ? taparFecha(m.fecha_local, p) : p), tapada: true }, m, { previas, ahora })];
   if (p?.angulo === 'fecha_local' && !p.tapada && !p.fecha_local) return ['no hay ninguna fecha local en los datos'];
   const mal = [], fotos = new Set(m.fotos.map((f) => f.id)), mat = textoMaterial(m), nm = norm(mat);
   if (!p || !Array.isArray(p.escenas) || !p.cta) return ['incompleta'];
@@ -338,7 +338,8 @@ export async function escribir(m, { cuantas = 30, previas = [], pedir = pedirJSO
   const contar = (p) => p.escenas.forEach((e) => uso.set(String(e.foto), (uso.get(String(e.foto)) || 0) + 1));
   previas.forEach(contar);
   // Con el estudio de su giro (mes/estudio) se agregan sus fórmulas a lo que se pide. Sin él, se pide exactamente lo de siempre.
-  const formulas = m.formulas || [];
+  // Una idea para fecha especial (o para una promoción confirmada) va sola: es la forma de esa única publicación.
+  const idea = m.fecha_local ? m.fecha_local.idea : m.idea, formulas = idea ? [] : m.formulas || [];
   if (formulas.length && !solo) pedir = conFormulas(pedir, formulas, () => [...previas, ...buenas]);
   const mat = textoMaterial(m), claves = (m.fecha_local ? ['fecha_local'] : solo || Object.keys(ANGULOS).filter((a) => a !== 'precio' && !(a === 'promocion' && m.ofertas))).filter((a) => (m.horarios || a !== 'horario') && (m.resenas.length || a !== 'resena') && (solo || m.publicaciones.length || !['promocion', 'evento'].includes(a)));
   const carriles = cuantas >= 12 ? [claves.filter((_, i) => i % 2 === 0), claves.filter((_, i) => i % 2)] : [claves];
@@ -350,7 +351,7 @@ export async function escribir(m, { cuantas = 30, previas = [], pedir = pedirJSO
       const n = Math.min(4, cuantas - buenas.length), ya = [...previas, ...buenas], antes = rechazos.length, salen = [];
       const porAngulo = pesos ? angulosConPeso(pesos, angulos, ya, Math.round(((previas.length + cuantas) * angulos.length) / claves.length), ANGULOS) : angulos.map((a) => `${a} (${ya.filter((p) => p.angulo === a).length}): ${ANGULOS[a]}`).join('\n');
       const contenido = `DATOS DEL NEGOCIO\n${mat}${m.horarios ? '' : '\nHorario: sus datos no coinciden, NO menciones días ni horas de apertura.'}\n\nFOTOS (prefiere las menos usadas, sobre todo en la primera escena)\n${fotosTexto(m, uso)}\n\n${toca ? '' : `ÁNGULOS (entre paréntesis, ${pesos ? 'cuántas llevamos de cuántas conviene, según lo que mejor le ha funcionado; empieza por los primeros, siempre que los datos los respalden' : 'cuántas llevamos; prefiere los que llevan menos y que los datos respalden'})\n${porAngulo}\n\n`}`
-        + `${toca ? '' : guiaResenas(m, ya)}YA ESCRITAS (no las repitas)\n${ya.map((p) => `- ${p.angulo} | ${p.tema} | ${p.escenas[0].pantalla} | ${p.texto.slice(0, 40)}`).join('\n') || 'ninguna'}\n\n${toca || encargo || solo || formato ? '' : tocaFavorita(m.tono, ya, previas.length + cuantas)}${encargo ? `DE QUÉ ES ESTA PUBLICACIÓN\n${encargo}\n\n` : ''}${nota ? `QUÉ ESTABA MAL EN LA ANTERIOR (lo dijo el equipo; corrígelo sin inventar datos)\n${nota}\n\n` : ''}${texto ? `SOLO CAMBIA EL VIDEO. El texto de esta publicación se queda como está; las escenas, la voz y el cierre hablan de lo mismo que él, sin contradecirlo, con otras fotos u otro arranque\n${texto}\n\n` : ''}${formato ? `FORMATO DE ESTA PUBLICACIÓN. Es una forma de contar que la gente ya reconoce: respeta su gancho y el orden de sus escenas. De ahí sale solo la forma; todo lo que se afirme sale de los DATOS DEL NEGOCIO, y si un dato no alcanza se cambia por una situación o una pregunta. No digas que es una tendencia\n${formato}\n\n` : ''}${rechazos.length ? `ERRORES DE LA TANDA ANTERIOR, no los repitas\n${rechazos.slice(-8).join('\n')}\n\n` : ''}${toca ? ideas.encargo(toca) : `Escribe ${n} publicaciones nuevas.`}`;
+        + `${toca ? '' : guiaResenas(m, ya)}YA ESCRITAS (no las repitas)\n${ya.map((p) => `- ${p.angulo} | ${p.tema} | ${p.escenas[0].pantalla} | ${p.texto.slice(0, 40)}`).join('\n') || 'ninguna'}\n\n${toca || encargo || solo || formato ? '' : tocaFavorita(m.tono, ya, previas.length + cuantas)}${encargo ? `DE QUÉ ES ESTA PUBLICACIÓN\n${encargo}\n\n` : ''}${idea ? `${textoIdea(idea, { oferta: !m.fecha_local })}\n\n` : ''}${nota ? `QUÉ ESTABA MAL EN LA ANTERIOR (lo dijo el equipo; corrígelo sin inventar datos)\n${nota}\n\n` : ''}${texto ? `SOLO CAMBIA EL VIDEO. El texto de esta publicación se queda como está; las escenas, la voz y el cierre hablan de lo mismo que él, sin contradecirlo, con otras fotos u otro arranque\n${texto}\n\n` : ''}${formato ? `FORMATO DE ESTA PUBLICACIÓN. Es una forma de contar que la gente ya reconoce: respeta su gancho y el orden de sus escenas. De ahí sale solo la forma; todo lo que se afirme sale de los DATOS DEL NEGOCIO, y si un dato no alcanza se cambia por una situación o una pregunta. No digas que es una tendencia\n${formato}\n\n` : ''}${rechazos.length ? `ERRORES DE LA TANDA ANTERIOR, no los repitas\n${rechazos.slice(-8).join('\n')}\n\n` : ''}${toca ? ideas.encargo(toca) : `Escribe ${n} publicaciones nuevas.`}`;
       const l = await pedirLista(redactando(pedir, log), 'publicaciones', { system: sistemaDe(m), contenido, schema: toca ? ideas.esquema(esquemaDe(m)) : esquemaDe(m), max_tokens: 9000, timeoutMs: 240000 });
       const pasan = [];
       for (const x of l.slice(0, 8)) {
@@ -371,6 +372,7 @@ export async function escribir(m, { cuantas = 30, previas = [], pedir = pedirJSO
     }
   };
   await Promise.all(carriles.map(carril));
+  if (idea) for (const p of buenas) p.formula = idea.id;
   return { publicaciones: buenas, rechazos };
 }
 
