@@ -119,6 +119,11 @@ test('la publicación de la fecha recibe su idea, sola y sin poder inventar un e
   const buena = P('El Día del Amor y la Amistad es el 14 de febrero.');
   assert.deepEqual(revisar(buena, m), []);
   for (const [t, re] of [['Día del Amor y la Amistad con 2x1.', /promoción/], ['Día del Amor y la Amistad: tu cuenta a la mitad.', /promoción/], ['Día del Amor y la Amistad con nuestro menú especial.', /no está en los datos/], ['Día del Amor y la Amistad, edición limitada.', /no está en los datos/]]) assert.match(revisar(P(t), m).join(' | '), re, t);
+  // Navidad: muchos cierran, así que nada de horario; y la rosca de Reyes no es otra fecha.
+  const nav = { ...m, fecha_local: marca({ ...lista().find((y) => y.clave === 'navidad-2027'), sale: '2027-12-21', vence: '2027-12-25' }).fecha_local }, N = (t) => revisar(P(t, { fuente: { cita: 'Es el día del recalentado en familia' } }), nav).join(' | ');
+  assert.equal(N('Navidad es el 25 de diciembre. Date una pausa antes de la fiesta.'), ''); for (const t of ['Navidad: abrimos todos los días.', 'Navidad: de 8:00 a 10:00.', 'Navidad: te esperamos cuando se acabe el recalentado.', 'Navidad: aparta la mesa del 25.', 'Navidad: la comida del 25 se alarga aquí.']) assert.match(N(t), /no sabemos si ese día abre/, t);
+  const rey = { ...m, fecha_local: marca({ ...lista().find((y) => y.clave === 'reyes-2027'), sale: '2027-01-04', vence: '2027-01-06' }).fecha_local }; assert.deepEqual(revisar(P('El 6 de enero es Día de Reyes y hay rosca de Reyes en familia.', { fuente: { cita: 'En México se parte la rosca en familia' } }), rey), []);
+  let cn = ''; await escribir(nav, { cuantas: 1, vueltas: 1, pedir: async (o) => { cn ||= o.contenido; return { data: { publicaciones: [] } }; } }); assert.match(cn, /OJO CON ESTA FECHA\nNo sabemos si el 25 de diciembre abre/);
   const r = await escribir(m, { cuantas: 1, comprueba: async (l) => ({ buenas: l, rechazos: [] }), pedir: async (o) => { c ||= o.contenido; return { data: { publicaciones: [structuredClone(buena)] } }; } });
   assert.match(c, /IDEA PARA ESTA PUBLICACIÓN[^]*escapadita[^]*No lleva precios, descuentos, regalos ni promociones/); assert.doesNotMatch(c, /FÓRMULAS QUE FUNCIONAN/); assert.equal(r.publicaciones[0].formula, idea.id);
 });
