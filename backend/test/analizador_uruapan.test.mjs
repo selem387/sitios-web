@@ -3,6 +3,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { medidasDe, anunciosDe, competenciaDe } from '../src/mes/estudio/reglas.js';
 import { ritmoDe, loQueBuscan } from '../src/mes/estudio/medidas.js';
+import { cadaCuanto, paginaAnalisis } from '../src/analizador/pagina.js';
 import { giroPorClave } from '../src/mes/estudio/giros.js';
 
 const AHORA = new Date('2026-12-27T18:00:00Z'), hace = (d) => new Date(+AHORA - d * 86400e3), giro = giroPorClave('eventos');
@@ -30,4 +31,10 @@ test('de lo que se busca solo queda lo que quiere la gente, no nombres de salone
 test('el doble de casi nada no es destacar', () => {
   const l = (n) => [...[10, 20, 30, 40, 50, 60].map((d) => ({ ...pub(d, 4), texto: 'Cotiza tu evento con nosotros' })), { ...pub(70, n), url: 'https://www.instagram.com/p/a/', texto: 'Cotiza tu evento con nosotros' }];
   assert.equal(competenciaDe([l(10)], { ahora: AHORA }).mejores.length, 0); assert.equal(competenciaDe([l(40)], { ahora: AHORA }).mejores.length, 1);
+});
+test('en la pantalla: quien dejó de publicar no publica "1.6 por semana", y los huecos de las ideas se leen bien', () => {
+  assert.equal(cadaCuanto({ por_semana: 1.6, ultima: '2026-06-15' }, '2026-12-27T18:00:00Z').startsWith('sin publicar desde el 15 de junio'), true);
+  assert.equal(cadaCuanto({ por_semana: 1.6, ultima: '2026-12-15' }, '2026-12-27T18:00:00Z'), '1.6 por semana'); assert.equal(cadaCuanto({ por_semana: 0.4 }, null), 'menos de una por semana');
+  const t = paginaAnalisis({ id: 1, nombre: 'Jardín Real', ciudad: 'Uruapan', frases: {} }, { giro, competencia: [], anuncios: [], virales: [], visto: {}, falta: [], sin_datos: [], ideas: [{ id: 'a', nombre: 'Lugar', gancho: 'Gracias a [nombre del salón]', pasos: ['Decorado para [ocasion]'], de: 'mes', vistas: [] }] });
+  assert.ok(t.includes('Gracias a Jardín Real')); assert.ok(t.includes('Decorado para [la ocasión]')); assert.ok(!t.includes('[ocasion]'));
 });

@@ -73,6 +73,14 @@ test('Giro y ciudad configurables', { skip: !PG && 'sin PRUEBAS_PG_URL' }, async
     await q(`UPDATE prospeccion.estudios SET analisis = analisis || '{"calidad":{"secciones":9}}' WHERE ciudad='Uruapan' AND tipo='mes'`); assert.equal(await E.reanalizar({ log }), 3); assert.deepEqual((await uno(`SELECT analisis FROM prospeccion.estudios WHERE ciudad='Uruapan' AND tipo='mes'`)).analisis, antes);
     await E.decirCalidad({ log }); assert.ok(dicho.some((x) => /^calidad eventos-uruapan mes \S+ v\d+: \{.*"secciones":\d/.test(x))); assert.ok(dicho.some((x) => /^calidad en total/.test(x)));
   });
+  await t.test('si cambian las reglas, los hallazgos ya leídos se vuelven a escoger sin gastar y sin cambiarles el número', async () => {
+    const f = await uno(`SELECT * FROM prospeccion.estudios WHERE ciudad='Uruapan' AND tipo='mes'`), de = (l) => l.map((h) => `${h.id} ${h.url}`), n = pedidas.length;
+    assert.deepEqual(de(E.depurar(f, { giro: (await import('../src/mes/estudio/giros.js')).giroPorClave('eventos'), objetivo: null }).filter((h) => h.tipo === 'competencia')), de(f.hallazgos.filter((h) => h.tipo === 'competencia')));
+    const ajeno = { ...f.hallazgos.find((h) => h.tipo === 'anuncio'), id: 'h99', url: 'https://www.facebook.com/ads/library/?id=99999' };
+    await q('UPDATE prospeccion.estudios SET hallazgos=$2, version=1 WHERE id=$1', [f.id, JSON.stringify([...f.hallazgos.slice(1), ajeno])]); await E.reanalizar({ log });
+    const g = await uno(`SELECT hallazgos FROM prospeccion.estudios WHERE ciudad='Uruapan' AND tipo='mes'`); assert.ok(!g.hallazgos.some((h) => h.id === 'h99'), 'el que ya no cumple se va'); assert.deepEqual(de(g.hallazgos.slice(0, -1)), de(f.hallazgos.slice(1))); assert.equal(g.hallazgos.at(-1).url, f.hallazgos[0].url, 'y el que faltaba entra'); assert.equal(pedidas.length, n);
+    await q('UPDATE prospeccion.estudios SET hallazgos=$2 WHERE id=$1', [f.id, JSON.stringify(f.hallazgos)]);
+  });
   await t.test('un estudio que quedó corto se retoma: no paga otra vez lo que ya leyó', async () => {
     const f = await uno(`SELECT * FROM prospeccion.estudios WHERE ciudad='Uruapan' AND tipo='mes'`), viejo = { ...f.crudo, comentadas: 0, dudas: null }; delete viejo.anuncios; const n = pedidas.length;
     await q(`UPDATE prospeccion.estudios SET estado='vacio', version=1, hallazgos='[]', crudo=$2 WHERE id=$1`, [f.id, JSON.stringify(viejo)]);

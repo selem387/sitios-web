@@ -340,6 +340,13 @@ export function decirAnalisis(f, log) {
  * Cuando cambia lo que se calcula (VERSION_ANALISIS), los estudios vigentes se vuelven a analizar desde lo guardado: no busca nada ni gasta. Si el
  * cálculo nuevo truena, se queda el que había. → cuántos
  */
+/** Los hallazgos con las reglas de hoy, sacados de lo ya leído: los que siguen conservan su número, porque las ideas los citan; los nuevos van al final. */
+export function depurar(f, { giro, objetivo, ahora = new Date(f.listo_en || Date.now()) }) {
+  if (f.tipo !== 'mes' || !f.crudo?.pubs || !f.crudo.anuncios) return f.hallazgos;
+  const hoy = [...competenciaDe(f.crudo.pubs.map((l) => l.map(deGuardada)), { ahora }).mejores, ...anunciosDe(f.crudo.anuncios, { giro, ciudad: f.ciudad, estado: objetivo?.estado, ahora, propia: objetivo?.propia })], van = new Set(hoy.map((h) => h.url)), habia = new Set(f.hallazgos.map((h) => h.url));
+  let n = Math.max(0, ...f.hallazgos.map((h) => Number(String(h.id).slice(1)) || 0));
+  return [...f.hallazgos.filter((h) => van.has(h.url)), ...hoy.filter((h) => !habia.has(h.url)).map((h) => ({ id: `h${++n}`, ...h, visto: new Date(ahora).toISOString().slice(0, 10) }))];
+}
 export async function reanalizar({ log = (t) => console.log(`[estudio] ${t}`), version = VERSION_ANALISIS, calcular = analizar, calificar = calidadDe } = {}) {
   await migrar();
   const filas = (await pdb.q(`SELECT * FROM prospeccion.estudios WHERE crudo IS NOT NULL AND version <> $1 AND listo_en > now() - interval '45 days' ORDER BY listo_en`, [version])).rows;
@@ -347,12 +354,12 @@ export async function reanalizar({ log = (t) => console.log(`[estudio] ${t}`), v
   for (const f of filas) {
     const llave = `${f.giro}${sello(f.ciudad)} ${f.tipo} ${f.periodo}`;
     try {
-      const o = await objetivoDe(f.giro, f.ciudad), giro = giroPorClave(f.giro), a = calcular(f, { giro, estado: o?.estado, antes: await anteriores(f) }), antes = f.analisis?.calidad;
-      if (a) a.calidad = calificar({ ...f, analisis: a }, { giro, estado: o?.estado });
+      const o = await objetivoDe(f.giro, f.ciudad), giro = giroPorClave(f.giro), limpio = depurar(f, { giro, objetivo: o }), a = calcular({ ...f, hallazgos: limpio }, { giro, estado: o?.estado, antes: await anteriores(f) }), antes = f.analisis?.calidad;
+      if (a) a.calidad = calificar({ ...f, hallazgos: limpio, analisis: a }, { giro, estado: o?.estado });
       // Si con lo mismo que se leyó la versión nueva saca menos o predice peor, ese estudio se queda como estaba.
       // Al dar marcha atrás (la guardada es más nueva que el programa) no se compara: manda la versión que quedó.
       if (f.version < version && empeora(antes, a?.calidad)) { await pdb.q('UPDATE prospeccion.estudios SET version=$2 WHERE id=$1', [f.id, version]); log(`EMPEORA ${llave} con el análisis ${version}: antes ${JSON.stringify(antes)}, ahora ${JSON.stringify(a?.calidad)}. Se queda el anterior`); continue; }
-      await pdb.q('UPDATE prospeccion.estudios SET analisis=$2, version=$3 WHERE id=$1', [f.id, aJson(a), version]); n++;
+      await pdb.q('UPDATE prospeccion.estudios SET analisis=$2, version=$3, hallazgos=$4 WHERE id=$1', [f.id, aJson(a), version, aJson(limpio)]); n++;
     } catch (e) { log(`${llave}: no se pudo volver a analizar, se queda el anterior (${e.message})`); }
   }
   if (filas.length) log(`análisis ${version}: ${n} de ${filas.length} estudios vueltos a calcular sin gastar búsquedas`);

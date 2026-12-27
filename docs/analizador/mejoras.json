@@ -2,6 +2,19 @@
  "nota": "La libreta de la mejora semanal del analizador. estado: idea | en_prueba | en_vivo | descartada | revertida | espera_a_sebastian (cuesta dinero o les llega a clientes). busquedas: cuántas agrega a cada estudio.",
  "mejoras": [
   {
+   "id": "anuncio-del-lugar",
+   "que": "En los anuncios de salones, el lugar tiene que nombrarse al principio",
+   "por_que": "Una empresa de mobiliario e inflables salía como el anuncio de salón con más días en Uruapan",
+   "fuentes": [],
+   "busquedas": 0,
+   "estado": "en_vivo",
+   "fecha": "2026-12-27",
+   "medida": {
+    "antes": "3 anuncios, 1 de mobiliario",
+    "se_espera": "2 anuncios, los 2 de salones"
+   }
+  },
+  {
    "id": "frases-fuera-de-comida",
    "que": "Que las frases sugeridas suenen a un salón o a una clínica, no a un restaurante; y \"[ocasión]\" con acento",
    "por_que": "En la muestra de Uruapan salieron \"Mamá emocionada tranquila y lista para tu evento\" y pasos repetidos",
@@ -53,13 +66,12 @@
     }
    ],
    "busquedas": 0,
-   "estado": "revertida",
+   "estado": "en_vivo",
    "fecha": "2026-12-27",
    "medida": {
     "antes": "solo rasgos sueltos",
     "se_espera": "una mezcla con al menos 5 publicaciones de 2 cuentas donde alcance; el acierto no cambia"
-   },
-   "motivo": "Prueba de la marcha atrás del 27 de diciembre de 2026; se vuelve a subir después"
+   }
   },
   {
    "id": "anuncios-que-duran",

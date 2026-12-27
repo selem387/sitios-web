@@ -2,6 +2,14 @@
 
 Lo más nuevo va arriba. Cada cambio dice qué ve distinto quien lo usa y cómo se supo que era mejor.
 
+## 27 de diciembre de 2026 · análisis 5
+
+- Vuelve la mezcla de formato y tema, después de comprobar que se puede quitar sin dejar rastro.
+- Ya no sale como anuncio de salón el de una empresa que renta mobiliario.
+- De quien dejó de publicar se dice desde cuándo, en vez de "1.6 por semana".
+- Cuando cambian las reglas, lo ya leído se vuelve a escoger solo, sin gastar búsquedas.
+- En el celular, el menú de arriba ya no se encima.
+
 ## 27 de diciembre de 2026 · marcha atrás de prueba
 
 - Se quitó la mezcla de formato y tema para comprobar que todo vuelve a quedar como estaba.

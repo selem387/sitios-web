@@ -39,7 +39,7 @@ input::placeholder{color:#6B7280;opacity:1}
 .cab{display:grid;gap:6px;padding-bottom:18px}.cab .fila a{font-size:15px;padding-block:8px}
 .aviso{background:var(--tenue);border-radius:10px;padding:12px 14px;margin-bottom:20px;font-size:15px}
 .ir{position:sticky;top:56px;z-index:3;background:var(--fondo);border-bottom:1px solid var(--linea)}
-.ir ul{display:flex;gap:4px;overflow-x:auto;scrollbar-width:none}.ir a{display:block;padding:12px 10px;font-size:15px;white-space:nowrap;color:var(--suave);text-decoration:none}.ir li:first-child a{padding-left:0}.ir a:hover{color:var(--acento)}
+.ir ul{display:flex;gap:4px;overflow-x:auto;scrollbar-width:none}.ir li{flex:none}.ir a{display:block;padding:12px 10px;font-size:15px;white-space:nowrap;color:var(--suave);text-decoration:none}.ir li:first-child a{padding-left:0}.ir a:hover{color:var(--acento)}
 section{padding-top:32px;display:grid;gap:14px}section>.sub{margin-top:-8px}
 .t{background:var(--panel);border:1px solid var(--linea);border-radius:12px;padding:16px;display:grid;gap:10px}
 .frase{font-size:19px;font-weight:700;line-height:1.35;overflow-wrap:anywhere}
