@@ -38,7 +38,7 @@ test('del botón a la regla activa', { skip: !PG && 'sin PRUEBAS_PG_URL' }, asyn
   const pedido = async (texto) => (await q(`INSERT INTO prospeccion.pedidos_operadora (canal, folio, negocio, giro, numero, letra, pedido, resultado) VALUES ('editor','uno111','Burger Uno','hamburguesas',1,'AG',$1,'aplicado') RETURNING id`, [texto])).rows[0].id;
 
   // Lo que el servicio de capturas y las plantillas darían; `mundo` cambia lo que pasa en cada caso.
-  const mundo = { guion: [], css: '.slide img{object-fit:cover}', ver: { arregla: 'si', dana: false, detalle: 'bien' }, rompe: null, pares: () => ({ cumple: true, dana: false }) };
+  const mundo = { guion: [], css: '.slide img{object-fit:cover}', ver: { arregla: 'si', dana: false, detalle: 'bien' }, rompe: null, pares: () => ({ cumple: true, dana: false }), falso: () => false };
   const leer = (u) => fs.readFile(path.join(DIR, ...u.split('/p/')[1].split('/')) + '.html', 'utf8');
   const usadas = [];
   const h = { DIR, base: 'https://ejemplo.test', porLetra: (l) => (['AG', 'AI', 'AJ', 'CD', 'O'].includes(l) ? { letra: l } : null), edb: {}, promptFoto: (n, x) => `foto de ${n}${x}`,
@@ -53,6 +53,7 @@ test('del botón a la regla activa', { skip: !PG && 'sin PRUEBAS_PG_URL' }, asyn
     if (p.css) return r({ css: mundo.css });
     if (p.arregla) return r(mundo.ver);
     if (p.filas) return r({ filas: Array.from({ length: 30 }, (_, k) => ({ n: k + 1, ...mundo.pares(k) })) });
+    if (p.despues_falso) return r({ antes_falso: false, despues_falso: mundo.falso(), por_que: 'no se ve' });
     return r({ nombre: 'Limonada', descripcion: '' });
   };
   const correr = () => G.trabajar({ q, h, pedir, espera: 1 });
@@ -113,11 +114,11 @@ test('del botón a la regla activa', { skip: !PG && 'sin PRUEBAS_PG_URL' }, asyn
     assert.deepEqual(A.reglasActivas().map((x) => x.id), [vieja]);
   });
 
-  await t.test('estilos que se ven peor no entran, ni a la segunda; con unos buenos, sí', async () => {
+  await t.test('estilos que se ven peor no entran, ni a la tercera; con unos buenos, sí', async () => {
     const p = await pedido('que las fotos del slider llenen el ancho');
     await G.encolarPedido(p, { q, empezar: false });
     const s = { regla: 'Las fotos del slider llenan el ancho', estilos: 'object-fit cover' };
-    mundo.guion = [s, (c) => { assert.match(c, /NO PASÓ LA PRUEBA/); return s; }];
+    mundo.guion = [s, (c) => { assert.match(c, /NO PASÓ LA PRUEBA/); return s; }, s];
     mundo.rompe = /data-reglas/;
     await correr();
     let r = await regla(p);
@@ -136,7 +137,7 @@ test('del botón a la regla activa', { skip: !PG && 'sin PRUEBAS_PG_URL' }, asyn
   await t.test('lo que solo le sirve a ese negocio, lo que ya existe y lo que daña los nombres no entran', async () => {
     const { id: vieja } = await regla(bacon);
     for (const [guion, nota] of [[[{ clase: 'solo_de_ese_negocio', regla: 'x' }], /solo le sirve a ese negocio/], [[{ igual_a: vieja, regla: 'x' }], /ya lo cumple/], [[{ contradice_fija: 'Máximo dos familias de letra.', regla: 'x' }], /regla fija/],
-      [[{ regla: 'x', textos: [{ de: 'Burger', a: 'Hamburguesa' }] }, { regla: 'x', textos: [{ de: 'ensalada', a: 'verduras' }] }], /no sale en la página/]]) {
+      [[{ regla: 'x', textos: [{ de: 'Burger', a: 'Hamburguesa' }] }, { regla: 'x', textos: [{ de: 'ensalada', a: 'verduras' }] }, { regla: 'x', textos: [{ de: 'ensalada', a: 'verduras' }] }], /no sale en la página/]]) {
       const p = await pedido(`caso ${nota}`);
       await G.encolarPedido(p, { q, empezar: false }); mundo.guion = guion; await correr();
       const r = await regla(p);
@@ -145,10 +146,18 @@ test('del botón a la regla activa', { skip: !PG && 'sin PRUEBAS_PG_URL' }, asyn
     const p = await pedido('pon nombres raros');
     await G.encolarPedido(p, { q, empezar: false });
     mundo.pares = (k) => ({ cumple: true, dana: k < 3 });
-    mundo.guion = [1, 2].map(() => ({ regla: 'x', instruccion: 'Pon nombres raros.', donde: ['nombres'] }));
+    mundo.guion = [1, 2, 3].map(() => ({ regla: 'x', instruccion: 'Pon nombres raros.', donde: ['nombres'] }));
     await correr();
     assert.equal((await regla(p)).estado, 'no_paso');
+    assert.match(ultimo().text, /probé 5 nombres de platillos y 3 salieron mal, por ejemplo "Bebida a en vaso alto sobre mesa" quedó "Limonada"/);
     mundo.pares = () => ({ cumple: true, dana: false });
+    // Que cumpla la regla no basta: si quien ve la foto dice que el nombre es falso, tampoco entra.
+    mundo.falso = () => true;
+    mundo.guion = [1, 2, 3].map(() => ({ regla: 'x', instruccion: 'Pon nombres falsos.', donde: ['nombres'] }));
+    await q(`UPDATE prospeccion.reglas_candidatas SET estado='en_fila', intentos=0 WHERE clave=$1`, [`pedido-${p}`]);
+    await correr();
+    assert.equal((await regla(p)).estado, 'no_paso'); assert.match(ultimo().text, /5 salieron mal/);
+    mundo.falso = () => false;
     assert.deepEqual(A.reglasActivas().map((x) => x.id), [vieja]);
   });
 

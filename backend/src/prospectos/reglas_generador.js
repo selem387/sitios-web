@@ -5,7 +5,7 @@
 //   2. Probar     en sitios de muestra: una copia de la página donde salió el problema (como estaba antes del arreglo) y
 //                 páginas de prueba de otras plantillas (prueba_plantillas.js), en celular y computadora. Nunca se toca
 //                 la página de un negocio. Cada parte de la regla tiene que arreglar el problema y no dañar lo demás;
-//                 la que no, se cae. Si no queda ninguna, se intenta otra vez con lo que falló, y si no, no entra.
+//                 la que no, se cae. Si no queda ninguna, se intenta hasta tres veces con lo que falló, y si no, no entra.
 //   3. Activar    vale para las páginas que se generen desde ese momento. Las ya hechas no cambian.
 //   4. Avisar     un mensaje corto en su Telegram interno, con botón para quitarla o volver a probar.
 // Si contradice una regla activa no entra sola: se le pregunta cuál se queda. Una regla fija del generador (código) no se
@@ -22,6 +22,7 @@ import { veces } from './texto_literal.js';
 import { conReglas, cssDeRegla, fijarReglas, reglasActivas, protegidosDe, instrucciones } from '../generador/reglas_activas.js';
 import { medir, nuevoGasto, usd } from '../mes/gasto.js';
 
+const plano = (x) => String(x || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().trim();
 const L = (t) => console.log(`[reglas generador] ${t}`);
 const corto = (s, n) => (s == null ? '' : String(s).replace(/\s+/g, ' ').trim().slice(0, n));
 const TOPE = () => Number(process.env.REGLAS_TOPE_USD || 0.6);
@@ -102,6 +103,7 @@ const SISTEMA = `Mejoras un generador automático de páginas web para negocios 
 - Piensa por qué salió así. Ejemplo: si pidió cambiar "Waffles cuadrados con crema y azúcar glass" por "Waffles", el problema general no es la palabra waffles: es que el nombre del platillo es la descripción de la foto. La regla: los nombres de platillos son cortos, como en un menú.
 - La regla debe servir a cualquier negocio y no llevar datos del negocio donde salió.
 - Hay cuatro formas de aplicarla. Usa solo las que de verdad arreglan el problema; no llenes las demás.
+- Si pidió cambiar una palabra por otra y esa palabra estaría mal en cualquier página, usa siempre la forma 1 para esa palabra: es exacta y la más segura. Agrega la forma 2 solo si el problema también sale con otras palabras.
 - Nunca propongas inventar datos, quitar fotos o esconder contenido.
 - Si la regla ya existe entre las activas, dilo en igual_a. Que un tema se parezca no es contradicción: solo si cumplir una obliga a romper la otra.`;
 
@@ -143,7 +145,8 @@ export const nuevosProblemas = (antes, despues) => { const ya = new Set((antes |
 export const textoGeneral = ({ de }, nombres = []) => de.length >= 4 && de.split(/\s+/).length <= 3 && palabrasDe(de).size > 0 && !nombres.some((n) => veces(`<p>${n}</p>`, de));
 
 const ESQUEMA_VER = { type: 'object', properties: { arregla: { type: 'string', enum: ['si', 'no', 'no_se_ve'], description: '¿En DESPUÉS ya se cumple la regla?' }, dana: { type: 'boolean', description: 'true si algo que en ANTES se veía bien, en DESPUÉS se ve peor (cortado, encimado, vacío, desacomodado, ilegible).' }, detalle: { type: 'string', description: 'Qué viste, en una frase.' } }, required: ['arregla', 'dana', 'detalle'] };
-const ESQUEMA_PARES = { type: 'object', properties: { filas: { type: 'array', items: { type: 'object', properties: { n: { type: 'integer' }, cumple: { type: 'boolean', description: '¿DESPUÉS cumple la regla?' }, dana: { type: 'boolean', description: 'true si DESPUÉS dice algo falso, inventa un dato o ya no se entiende qué es. Que sea más corto no es daño.' }, motivo: { type: 'string' } }, required: ['n', 'cumple', 'dana'] } } }, required: ['filas'] };
+const ESQUEMA_FOTO = { type: 'object', properties: { antes_falso: { type: 'boolean', description: '¿El nombre A dice algo que NO se ve en la foto o la contradice?' }, despues_falso: { type: 'boolean', description: '¿El nombre B dice algo que NO se ve en la foto o la contradice?' }, por_que: { type: 'string' } }, required: ['antes_falso', 'despues_falso'] };
+const ESQUEMA_PARES = { type: 'object', properties: { filas: { type: 'array', items: { type: 'object', properties: { n: { type: 'integer' }, cumple: { type: 'boolean', description: '¿DESPUÉS cumple la regla?' }, dana: { type: 'boolean', description: 'true solo si DESPUÉS es PEOR que ANTES: dice algo falso, inventa un dato o ya no se entiende qué es. Que sea más corto no es daño, y un error que ANTES ya tenía tampoco.' }, motivo: { type: 'string' } }, required: ['n', 'cumple', 'dana'] } } }, required: ['filas'] };
 
 async function herramientas() {
   const [V, PP, H, M, edb, claude, reg] = await Promise.all([import('../generador/revision_visual.js'), import('../generador/prueba_plantillas.js'), import('../generador/propuestas_html.js'), import('../generador/materiales.js'), import('../entrevista/db.js'), import('../entrevista/claude.js'), import('../generador/opciones/registro.js')]);
@@ -202,7 +205,7 @@ async function juzgarPares(regla, filas, { pedir, que }) {
   const r = await pensar(pedir, { system: 'Revisas si una regla nueva para una IA que escribe páginas web hace lo que debe. Eres estricta y concreta.', schema: ESQUEMA_PARES,
     contenido: `REGLA: ${regla}\n\n${que}\n\n${filas.map((f, i) => `${i + 1}. ${f.contexto ? `Lo que es: ${f.contexto}\n   ` : ''}ANTES: ${f.antes}\n   DESPUÉS: ${f.despues}`).join('\n')}` });
   const por = new Map((r?.data?.filas || []).map((x) => [Number(x.n), x]));
-  return filas.map((f, i) => ({ ...f, cumple: por.get(i + 1)?.cumple === true, dana: por.get(i + 1)?.dana === true, motivo: corto(por.get(i + 1)?.motivo, 160) }));
+  return filas.map((f, i) => ({ ...f, cumple: por.get(i + 1)?.cumple === true, dana: por.get(i + 1)?.dana === true, motivo: corto(por.get(i + 1)?.motivo, 260) }));
 }
 /** Pasa si casi todo cumple y nada (o uno de muchos) sale dañado. */
 export const paresPasan = (fs2) => fs2.length > 0 && fs2.filter((f) => f.cumple).length / fs2.length >= 0.8 && fs2.filter((f) => f.dana).length <= Math.floor(fs2.length / 8);
@@ -217,10 +220,16 @@ async function probarNombres(ps, instruccion, { q, h, pedir, regla }) {
     const fotos = (await h.assetsDe(n.entrevista_id)).filter((a) => a.usar !== false && /^foto_(producto|trabajo)$/.test(a.analisis?.tipo || '') && a.analisis?.nombre && /^https?:/.test(a.url)).slice(0, n.n);
     for (const a of fotos) {
       const r = await pedir({ system: 'Lees fotos para la página web de un negocio.', contenido: [{ type: 'image', source: { type: 'url', url: a.url } }, { type: 'text', text: h.promptFoto(n.nombre, extra) }], schema: { type: 'object', properties: { nombre: { type: 'string' }, descripcion: { type: 'string' } }, required: ['nombre'] }, model: config.anthropicModel, max_tokens: 700, timeoutMs: 120000 }).catch(() => null);
-      if (r?.data?.nombre) filas.push({ contexto: corto(a.analisis.descripcion, 160), antes: a.analisis.nombre, despues: corto(r.data.nombre, 80) });
+      if (!r?.data?.nombre) continue;
+      const f = { contexto: corto(a.analisis.descripcion, 200), antes: a.analisis.nombre, despues: corto(r.data.nombre, 80) };
+      // Si el nombre es falso lo dice quien ve la foto; una descripción guardada no trae todo lo que se ve.
+      const ver = plano(f.antes) === plano(f.despues) ? { data: { despues_falso: false } } : await pedir({ system: 'Ves la foto de un platillo o producto y dices si cada nombre es fiel a lo que se ve. Un nombre más corto o más general no es falso. Un nombre de menú que corresponde a lo que se ve tampoco. Es falso si dice un ingrediente, sabor o platillo que la foto no muestra.', contenido: [{ type: 'image', source: { type: 'url', url: a.url } }, { type: 'text', text: `Nombre A: ${f.antes}\nNombre B: ${f.despues}` }], schema: ESQUEMA_FOTO, model: config.anthropicModel, max_tokens: 400, timeoutMs: 120000 }).catch(() => null);
+      if (ver) filas.push({ ...f, falso: ver.data?.despues_falso === true && ver.data?.antes_falso !== true, visto: corto(ver.data?.por_que, 200) });
     }
   }
-  return filas.length >= 4 ? juzgarPares(regla, filas, { pedir, que: 'Son los nombres que la IA le puso a fotos de platillos o productos.' }) : [];
+  if (filas.length < 4) return [];
+  return (await juzgarPares(regla, filas, { pedir, que: 'Son los nombres que la IA le puso a fotos de platillos o productos. Otra persona ya comprobó con la foto si el nombre es fiel: tú juzga si DESPUÉS cumple la regla, y marca daño solo si ya no se entiende qué producto es o no nombra un producto.' }))
+    .map(({ falso, visto, ...f }) => ({ ...f, dana: f.dana || falso, motivo: falso ? visto || f.motivo : f.motivo }));
 }
 
 /** Titulares, subtítulos y botones de dos negocios de muestra, sin y con la regla. */
@@ -232,9 +241,9 @@ async function probarTextos(instruccion, { h, pedir, regla, g }) {
     const { brief } = h.PP.briefDePrueba(perfil, d), mat = h.PP.matDePrueba(perfil, d, {});
     const [a, b] = await Promise.all([h.textosPropuestas(brief, mat, { reglas: instrucciones('textos'), gasto }), h.textosPropuestas(brief, mat, { reglas: instrucciones('textos') + instrucciones('textos', [{ id: 0, efecto: { instruccion, donde: ['textos'] } }]), gasto })]);
     const linea = (v) => v && [v.titular, v.subtitulo, v.cta].filter(Boolean).join(' / ');
-    for (let i = 0; i < 4; i++) if (linea(a.variantes?.[i]) && linea(b.variantes?.[i])) filas.push({ contexto: `portada de ${d.nombre}, ${perfil.giro_texto || perfil.arquetipo}`, antes: linea(a.variantes[i]), despues: linea(b.variantes[i]) });
+    for (let i = 0; i < 4; i++) if (linea(a.variantes?.[i]) && linea(b.variantes?.[i])) filas.push({ contexto: corto(`portada de ${d.nombre}, ${perfil.giro_texto || perfil.arquetipo}. Lo que se sabe del negocio: ${[d.lema, d.diferenciador, d.historia_corta, (d.cifras || []).join(', '), `horario ${d.horario}`, `en ${d.colonia || ''}, Mérida`, (d.servicios || []).map((x) => x.nombre).join(', '), (d.menu || []).flatMap((x) => (x.items || []).map((y) => y.nombre)).join(', ')].filter(Boolean).join('. ')}`, 1200), antes: linea(a.variantes[i]), despues: linea(b.variantes[i]) });
   }
-  return filas.length >= 4 ? juzgarPares(regla, filas, { pedir, que: 'Son textos de portada (titular / subtítulo / botón). Cada vez salen con otras palabras: juzga solo la regla y si DESPUÉS inventa datos.' }) : [];
+  return filas.length >= 4 ? juzgarPares(regla, filas, { pedir, que: 'Son textos de portada (titular / subtítulo / botón). Cada vez salen con otras palabras: juzga la regla, y marca daño solo si DESPUÉS dice un dato que no está en lo que se sabe del negocio y ANTES no tenía ese problema.' }) : [];
 }
 
 /**
@@ -312,7 +321,15 @@ export async function probar(id, w, ps, { q, h, pedir, g }) {
   }
   return { pasa: Boolean(efecto.textos || efecto.css || efecto.instruccion || efecto.revision), efecto, prueba, motivos };
 }
-const resumenPares = (fs2) => { const no = fs2.filter((f) => !f.cumple), mal = fs2.filter((f) => f.dana); return [`cumplen ${fs2.length - no.length} de ${fs2.length}`, mal.length ? `${mal.length} salieron mal` : null, ...[...mal, ...no].slice(0, 3).map((f) => `"${f.antes}" quedó "${f.despues}"${f.motivo ? ` (${f.motivo})` : ''}`)].filter(Boolean).join('; '); };
+const resumenPares = (fs2) => { const no = fs2.filter((f) => !f.cumple), mal = fs2.filter((f) => f.dana); return [`cumplen ${fs2.length - no.length} de ${fs2.length}`, mal.length ? `${mal.length} salieron mal` : null, ...[...new Set([...mal, ...no])].slice(0, 5).map((f) => `"${f.antes}" quedó "${f.despues}"${f.motivo ? ` (${f.motivo})` : ''}`)].filter(Boolean).join('; '); };
+
+/** Lo mismo en corto, para el aviso. */
+const cortoPares = (fs2, que) => { const m = fs2.find((f) => f.dana) || fs2.find((f) => !f.cumple), n = fs2.filter((f) => f.dana || !f.cumple).length; return `probé ${fs2.length} ${que} y ${n === 1 ? 'uno salió' : `${n} salieron`} mal${m && m.despues.length < 80 ? `, por ejemplo "${m.antes}" quedó "${m.despues}"` : ''}`; };
+/** Por qué no entró, en palabras de todos los días (los motivos completos quedan guardados y le sirven a la IA para corregirse). */
+export function porQueNo(t) {
+  const p = t.prueba || {};
+  return [p.nombres?.length && !paresPasan(p.nombres) ? cortoPares(p.nombres, 'nombres de platillos') : null, p.escritos?.length && !paresPasan(p.escritos) ? cortoPares(p.escritos, 'textos de portada') : null].filter(Boolean).join('; ') || corto((t.motivos || []).slice(0, 2).join('; '), 300) || 'ninguna parte arregló el problema';
+}
 
 /* ------------------------------ 3. Decidir ------------------------------ */
 
@@ -339,7 +356,7 @@ export async function procesar(f, deps = {}) {
   if (!ps.length) return cerrar('no_paso', { nota: 'ya no existe el pedido' });
   const parecidos = await parecidosA(ps, q);
   let w, t, fallo = '';
-  for (let vuelta = 0; vuelta < 2; vuelta++) {
+  for (let vuelta = 0; vuelta < 3; vuelta++) {
     w = await escribir(ps, { pedir, parecidos, fallo });
     const base = { regla: w.regla || f.regla, explicacion: w.explicacion };
     if (w.igual_a && reglasActivas().some((a) => a.id === w.igual_a)) return cerrar('no_paso', { ...base, nota: `ya lo cumple la regla ${w.igual_a}, así que no hizo falta otra` });
@@ -351,7 +368,7 @@ export async function procesar(f, deps = {}) {
     L(`#${f.id} vuelta ${vuelta + 1} no pasó: ${corto(fallo, 900)}`);
   }
   const campos = { regla: w.regla, explicacion: w.explicacion, efecto: t.efecto, prueba: { ...t.prueba, motivos: t.motivos } };
-  if (!t.pasa) return cerrar('no_paso', { ...campos, nota: corto(t.motivos.slice(0, 2).join('; '), 400) || 'ninguna parte arregló el problema' });
+  if (!t.pasa) return cerrar('no_paso', { ...campos, nota: porQueNo(t) });
   if (w.contradice && reglasActivas().some((a) => a.id === w.contradice)) return cerrar('pregunta', { ...campos, contra: w.contradice, nota: null });
   return cerrar('aplicada', { ...campos, contra: null, nota: null });
 }
