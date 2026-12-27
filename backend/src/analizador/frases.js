@@ -4,6 +4,7 @@
 import * as pdb from '../prospectos/db.js';
 import { medir, nuevoGasto, usd } from '../mes/gasto.js';
 import { norm } from '../mes/estudio/giros.js';
+import { cerrarSigno } from './pagina.js';
 
 const ESQ = { type: 'object', required: ['frases'], properties: { frases: { type: 'array', items: { type: 'object', required: ['id', 'frase'], properties: { id: { type: 'string' }, frase: { type: 'string', description: 'Una sola frase, de 5 a 14 palabras' } } } } } };
 const SISTEMA = `Escribes la primera frase de publicaciones para el Instagram y el Facebook de un negocio en México. Recibes formas de abrir que ya le funcionaron a otros negocios del mismo giro; para cada una escribes UNA frase lista para este negocio.
@@ -53,7 +54,7 @@ export async function escribirFrases(n, ideas, { pedir = null, log = (t) => cons
         contenido: `NEGOCIO: ${n.nombre}\nQUÉ ES: ${n.tipo || n.giro}\nCIUDAD: ${n.ciudad || 'México'}\n\nFORMAS DE ABRIR\n${pide.map((x) => `${x.id} | ${x.nombre} | ${x.gancho} | ${x.pasos.join(' / ')}${motivo[x.id] ? ` | YA ESCRIBISTE ${motivo[x.id]}. Escribe otra distinta.` : ''}`).join('\n')}` });
       const buenas = {};
       for (const x of Array.isArray(r.data?.frases) ? r.data.frases : []) {
-        const idea = pide.find((y) => y.id === x?.id), frase = String(x?.frase || '').trim().replace(/^["“]|["”]$/g, '');
+        const idea = pide.find((y) => y.id === x?.id), frase = cerrarSigno(String(x?.frase || '').trim().replace(/^["“]|["”]$/g, ''));
         if (!idea || buenas[idea.id]) continue;
         const mal = revisarFrase(frase, { nombre: n.nombre, ejemplos: idea.vistas.map((h) => `${h.texto} ${h.dice || ''}`) });
         if (mal.length) { motivo[idea.id] = `"${frase.slice(0, 160)}" y no sirve: ${mal.map((m) => POR_QUE[m]).join(', ')}`; log(`frase de ${idea.id} no pasa (${mal.join(', ')}): ${frase.slice(0, 160)}`); } else buenas[idea.id] = frase;

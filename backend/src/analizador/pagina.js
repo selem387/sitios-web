@@ -48,12 +48,14 @@ const liga = (h, texto) => `<a href="${esc(h.url)}" target="_blank" rel="noopene
 /** Los textos ajenos llegan sin saltos y con renglones de puntos: se quitan los que no dicen nada. */
 const suTexto = (h, largo = 260) => { const t = String(h.texto || '').replace(/(\s[.·•_-]){2,}\s/g, ' ').replace(/(\s*#[\p{L}\p{N}_]+)+\s*$/u, '').trim(); return t.length > largo ? `${t.slice(0, largo).replace(/\s+\S*$/, '')}…` : t; };
 const quien = (h) => (h.red === 'meta_ads' ? h.autor : `@${h.autor}`);
+/** "¿Ya sabes…" sin cerrar: se le pone su signo. */
+export const cerrarSigno = (f) => (f && f.lastIndexOf('¿') > f.lastIndexOf('?') ? `${f.replace(/[\s.]+$/, '')}?` : f);
 /** La forma dice "[nombre de la cafetería]": ahí va el suyo. */
 const conNombre = (t, n) => String(t || '').replace(/\[(?:el |tu |su )?nombre (?:de(?:l| la| tu| su)?)\s*(?:negocio|local|lugar|restaurante|cafeter[ií]a|taquer[ií]a|pizzer[ií]a|marca)\]/gi, n.nombre);
 
 const prueba = (h) => { const m = h.metricas || {}; return h.tipo === 'anuncio' ? `${miles(m.dias_activo)} días activo` : plural(m.me_gusta, 'me gusta', 'me gusta'); };
 function idea(x, n) {
-  const f = n.frases?.[x.id];
+  const f = cerrarSigno(n.frases?.[x.id]);
   return `<article class="t"><h3>${esc(conNombre(x.nombre, n))}</h3><div data-idea="${esc(x.id)}"${f ? '' : ' hidden'}><p class="frase">${esc(f || '')}</p><button class="b2 copiar" type="button" data-copia style="margin-top:10px">Copiar frase</button></div>
 <div><p class="sm">Cómo hacerla</p><ol><li><span>${esc(conNombre(x.gancho, n))}</span></li>${x.pasos.map((p) => `<li><span>${esc(conNombre(p, n))}</span></li>`).join('')}</ol></div>
 <div class="pie"><p class="sm">Ya funcionó aquí</p>${x.vistas.slice(0, 3).map((h) => `<p>${liga(h, quien(h))} <span class="sm">${esc(prueba(h) || '')}</span></p>`).join('')}</div></article>`;

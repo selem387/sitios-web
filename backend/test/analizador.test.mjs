@@ -76,6 +76,7 @@ test('la pantalla: tres capas, ideas con su frase, ligas y nada sin escapar', ()
   for (const t of ['¿Ya conoces este rincón?', 'si ya conocen Café &lt;i&gt;Luna', '22.6', '3,040 me gusta', '1 comentario<', '211', '2 versiones', '1,110', 'La elegiste tú', 'Visto el 26 de diciembre', '3 de diciembre', 'Todavía no tenemos publicaciones de @otra', 'https://www.tiktok.com/@x/video/1', 'id="competencia"', 'id="anuncios"', 'id="virales"']) assert.ok(x.includes(t), t);
   for (const t of ['<i>Luna', 'impala<script>', '<b>celebrar', 'h3 lo hace', '#merida', '. . .', 'undefined', 'null', 'NaN', '[object']) assert.ok(!x.includes(t), `sobra ${t}`);
   assert.ok(!/noopener/.test(x.replace(/target="_blank" rel="noopener noreferrer nofollow"/g, '')));
+  assert.match(paginaAnalisis({ ...N, frases: { 'c-1': '¿Ya conoces este rincón' } }, A), /¿Ya conoces este rincón\?</, 'cierra la pregunta'); assert.ok(!paginaAnalisis(N, A).includes('rincón??'));
   const m = paginaAnalisis({ ...N, frases: {} }, A, { muestra: true, ruta: '/analizador/ejemplo/k/frases' }); assert.match(m, /negocio de muestra/); assert.ok(!m.includes('Cambiar competencia') && !m.includes('Cerrar sesión')); assert.match(m, /data-idea="c-1" hidden/);
   const v = paginaAnalisis(N, { ...A, competencia: [], anuncios: [], virales: [], ideas: [], sin_datos: [] }); assert.match(v, /Todavía no estudiamos tu giro en Mérida/); assert.ok(!v.includes('id="ideas"'));
 });
