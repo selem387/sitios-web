@@ -5,7 +5,7 @@ import { norm } from './giros.js';
 import { mediana, diaDe, franjaDe } from './reglas.js';
 
 /** Sube cuando cambia lo que se calcula: lo guardado se vuelve a calcular desde lo crudo, sin gastar (index.js, reanalizar). */
-export const VERSION_ANALISIS = 3;
+export const VERSION_ANALISIS = 4;
 
 /* ---------------- Cómo abre ---------------- */
 const primera = (t) => String(t || '').split(/(?<=[.!?…\n])\s|\n/)[0].slice(0, 160);
@@ -37,10 +37,12 @@ export function porRasgo(medidas, leer, giro, { minimo = MINIMO } = {}) {
   return [...g].map(([que, l]) => ({ que, veces: Math.round(mediana(l.map((p) => p.veces)) * 100) / 100, ajustado: Math.round(prudente(l.map((p) => p.veces)) * 100) / 100, de: l.length, cuentas: new Set(l.map((p) => p.autor)).size }))
     .filter((x) => x.de >= minimo.publicaciones && x.cuentas >= minimo.cuentas).sort((a, b) => b.ajustado - a.ajustado);
 }
+/** El formato junto con el tema: "carrusel de XV años" dice más para el calendario del mes que "carrusel" y "XV años" por separado. */
+const mezclaDe = (p, g) => temasDe(p.texto, g).map((t) => `${p.formato}: ${t}`);
 /** Lo que le funciona a la competencia, por rasgo, y en qué día y a qué hora. */
 export function queFunciona(medidas, { giro, estado = '', minimo } = {}) {
   const r = Object.fromEntries(Object.entries(RASGOS).map(([k, leer]) => [k, porRasgo(medidas, leer, giro, { minimo })]));
-  return { ...r, dia: porRasgo(medidas, (p) => [diaDe(p.fecha, estado)], giro, { minimo }), hora: porRasgo(medidas, (p) => [franjaDe(p.fecha, estado)], giro, { minimo }) };
+  return { ...r, mezcla: porRasgo(medidas, mezclaDe, giro, { minimo }), dia: porRasgo(medidas, (p) => [diaDe(p.fecha, estado)], giro, { minimo }), hora: porRasgo(medidas, (p) => [franjaDe(p.fecha, estado)], giro, { minimo }) };
 }
 
 /* ---------------- Cuánto publica cada quien ---------------- */

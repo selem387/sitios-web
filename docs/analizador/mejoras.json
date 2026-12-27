@@ -2,6 +2,33 @@
  "nota": "La libreta de la mejora semanal del analizador. estado: idea | en_prueba | en_vivo | descartada | revertida | espera_a_sebastian (cuesta dinero o les llega a clientes). busquedas: cuántas agrega a cada estudio.",
  "mejoras": [
   {
+   "id": "frases-fuera-de-comida",
+   "que": "Que las frases sugeridas suenen a un salón o a una clínica, no a un restaurante; y \"[ocasión]\" con acento",
+   "por_que": "En la muestra de Uruapan salieron \"Mamá emocionada tranquila y lista para tu evento\" y pasos repetidos",
+   "fuentes": [],
+   "busquedas": 0,
+   "estado": "idea",
+   "fecha": "2026-12-27"
+  },
+  {
+   "id": "referentes-de-otras-ciudades",
+   "que": "En ciudades chicas, sumar cuentas grandes del mismo giro en otras ciudades y decir que son referentes, no competencia",
+   "por_que": "De ocho cuentas de Uruapan y Michoacán, solo dos publican lo suficiente para comparar",
+   "fuentes": [],
+   "busquedas": 2,
+   "estado": "idea",
+   "fecha": "2026-12-27"
+  },
+  {
+   "id": "promociones-nuevas",
+   "que": "Enseñar aparte los anuncios que empezaron hace menos de tres semanas y traen una promoción",
+   "por_que": "Un salón de Uruapan anunció 30% para enero y febrero el 19 de diciembre y no se ve, porque solo se enseñan los que llevan 21 días",
+   "fuentes": [],
+   "busquedas": 0,
+   "estado": "idea",
+   "fecha": "2026-12-27"
+  },
+  {
    "id": "peso-por-reciente",
    "que": "Que lo publicado en las últimas semanas pese más que lo de hace meses al decir qué funciona",
    "por_que": "En cuentas que publican poco se mira hasta un año; lo viejo no debería contar igual",
@@ -26,8 +53,12 @@
     }
    ],
    "busquedas": 0,
-   "estado": "idea",
-   "fecha": "2026-12-27"
+   "estado": "en_vivo",
+   "fecha": "2026-12-27",
+   "medida": {
+    "antes": "solo rasgos sueltos",
+    "se_espera": "una mezcla con al menos 5 publicaciones de 2 cuentas donde alcance; el acierto no cambia"
+   }
   },
   {
    "id": "anuncios-que-duran",
