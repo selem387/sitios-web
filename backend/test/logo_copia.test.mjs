@@ -30,3 +30,14 @@ test('otra versión del logo que la plantilla no pintó: va como marca en el pie
   assert.match(r.html, /<footer><div class="pie-marcas"[^>]*><img class="pie-marca" src="https:\/\/x\/logo-a1\.png"/);
   assert.doesNotMatch(r.html, /id="mas"/);
 });
+
+test('el recorte de una foto solo entra como logo si es la marca sola; si no, la página escribe el nombre (Tinoc Café, 27-dic-2026)', async () => {
+  const { elegirLogo, recorteSirve } = await import('../src/generador/materiales.js');
+  const vistos = [], leer = async (l) => { vistos.push(l.url); return { que_se_ve: 'x', sirve: l.url === 'bueno' }; };
+  assert.equal(await elegirLogo([{ url: 'tira' }], { leer }), null);
+  assert.equal((await elegirLogo([{ url: 'tira' }, { url: 'bueno' }], { leer })).url, 'bueno');
+  vistos.length = 0;
+  assert.equal((await elegirLogo([{ url: 'archivo', propio: true }], { leer })).url, 'archivo'); assert.deepEqual(vistos, [], 'su archivo de logo no se cuestiona');
+  assert.equal((await elegirLogo([{ url: 'x' }], { leer: async () => { throw new Error('sin IA'); } })).url, 'x', 'si no se pudo mirar, queda como antes');
+  assert.equal(await recorteSirve({ url: 'u', a: { analisis: { logo_sirve: { u: false } } } }, { leer: async () => assert.fail('ya se había mirado') }), false);
+});
