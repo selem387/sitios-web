@@ -65,6 +65,8 @@ const DIA_LETRA = ['', 'uno|primero', 'dos', 'tres', 'cuatro', 'cinco', 'seis', 
 const PARTICIPA = /\b(participa(mos|remos)|somos (la )?sede|sede oficial|patrocin\w+|nuestro (stand|puesto)|(estaremos|vamos a estar|nos vemos|encu[eé]ntranos|b[uú]scanos) en (el|la|los) (m[eé]rida|carnaval|filey|feria|festival|evento)|aliad[oa]s? del?)\b/i;
 // Lo que se antoja inventar para una fiesta: solo se dice si está en los datos del negocio.
 const INVENTA = /\b(edici[oó]n (especial|limitada)|men[uú] (especial|navide[ñn]o|de temporada)|(platillo|sabor|bebida|postre|paquete)s? (especial(es)?|de temporada|navide[ñn][oa]s?)|nuevos? sabor(es)?|(taco|hamburguesa|pizza|latte|caf[eé]|roll|postre|c[oó]ctel)s? (especial(es)? )?de (reyes|la candelaria|san valent[ií]n|navidad|(d[ií]a de )?muertos|(la )?posadas?|esa fiesta)|inspirad[ao]s? en|(cena|evento|noche) especial)\b/gi;
+// En una fiesta, "el café lo ponemos nosotros" se entiende como que invita el negocio (ensayo del 27-dic-2026); "nosotros ponemos la mesa", no.
+const REGALA = /\b(?:el|la|los|las) (?!mesa|lugar|terraza|ambiente|m[uú]sica|espacio|calma|parte|sombra|buen)[a-zñáéíóú]+ (?:lo|la|los|las) ponemos nosotros\b|\bnosotros (?:te |les |le )?ponemos (?:el|la|los|las) (?!mesas?\b|lugar|terraza|ambiente|m[uú]sica|espacio|calma|(?:otra |primera )?parte|sombra|buen)[a-zñáéíóú]+/i;
 // En una fiesta en que muchos cierran no se dice horario (ensayo del 27-dic-2026: un café "de 8 a 10, todos los días" para el 25 de diciembre).
 const ABRE = /\b(todos los d[ií]as|abrimos|abiertos?|horarios?|de (\d{1,2}(:\d\d)?|ocho|nueve|diez|once) (de la ma[ñn]ana )?a (\d{1,2}|la|las|ocho|nueve|diez|once)|\d{1,2}(:\d\d)? ?[ap]\.? ?m\b|(mesa|comida|cena|reserv\w+|apart\w+)( \S+){0,3} (?<!\bantes )(del|para el|el) (25|veinticinco)|ese d[ií]a (los|te|las) esperamos|(los|te|las) esperamos (ese d[ií]a|el 25|cuando se acabe|despu[eé]s del recalentado))/i;
 /** Reglas de más para la que habla de una fecha. x: la fecha; p: la publicación; texto: todo lo que se ve y se oye; datos: el material del negocio. → [motivos] */
@@ -76,6 +78,7 @@ export function revisarLocal(x, p, texto, datos = '') {
   if (!t.includes(norm(corto(x)))) mal.push(`no nombra ${x.nombre}`);
   const inventa = (texto.match(INVENTA) || []).find((s) => !norm(datos).includes(norm(s)));
   if (inventa) mal.push(`ofrece algo para la fecha que no está en los datos ("${inventa}")`);
+  if (REGALA.test(texto)) mal.push(`suena a que va gratis ("${REGALA.exec(texto)[0]}")`);
   if (x.aviso && ABRE.test(texto)) mal.push(`no sabemos si ese día abre: no digas horario ("${ABRE.exec(texto)[0]}")`);
   if (PARTICIPA.test(texto)) mal.push('dice que el negocio participa en el evento, y no lo sabemos');
   return mal;
