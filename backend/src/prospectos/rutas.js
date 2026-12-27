@@ -566,7 +566,7 @@ export function registerProspectosRoutes(app) {
   app.post('/prospectos/v1/estudios', async (c) => {
     if (!claveInterna(c)) return c.json({ error: 'no' }, 401);
     const b = await c.req.json().catch(() => ({}));
-    try { return c.json(await (await import('../mes/estudio/index.js')).estudiar(String(b.giro || ''), String(b.tipo || 'mes'))); }
+    try { return c.json(await (await import('../mes/estudio/index.js')).estudiar(String(b.giro || ''), String(b.tipo || 'mes'), { ciudad: String(b.ciudad || 'Mérida') })); }
     catch (err) { return c.json({ error: err.message }, 400); }
   });
   // Vista sin mandar nada: a quién le llegaría el seguimiento ahora mismo.

@@ -17,11 +17,14 @@ import * as V from './pagina.js';
 const SIN = { 'cache-control': 'no-store', 'x-robots-tag': 'noindex' }, HOY = 'analizador_ejemplo';
 
 /* ---------------- Negocio de muestra ---------------- */
-const MUESTRA = { place_id: 'ejemplo', nombre: 'Café de muestra', direccion: 'Centro, 97000 Mérida, Yuc., México', ciudad: 'Mérida', tipo: 'Cafetería', giro: 'cafeteria' };
-export async function ejemplo() {
+// La segunda es de otro giro y otra ciudad (27-dic-2026): /analizador/ejemplo/<llave>?de=eventos
+const MUESTRAS = { cafeteria: { place_id: 'ejemplo', nombre: 'Café de muestra', direccion: 'Centro, 97000 Mérida, Yuc., México', ciudad: 'Mérida', tipo: 'Cafetería', giro: 'cafeteria' },
+  eventos: { place_id: 'ejemplo-eventos', nombre: 'Salón de muestra', direccion: 'Centro, 60000 Uruapan, Mich., México', ciudad: 'Uruapan', tipo: 'Salón de eventos', giro: 'eventos' } };
+export async function ejemplo(cual = 'cafeteria') {
+  const MUESTRA = MUESTRAS[cual] || MUESTRAS.cafeteria;
   await D.migrar();
   const llave = (await pdb.q(`INSERT INTO prospeccion.config (clave, valor) VALUES ($1,$2) ON CONFLICT (clave) DO UPDATE SET valor = prospeccion.config.valor RETURNING valor`, [HOY, crypto.randomBytes(15).toString('base64url')])).rows[0].valor;
-  const leer = async () => (await pdb.q(`SELECT * FROM prospeccion.analizador WHERE place_id='ejemplo' AND cuenta_id IS NULL ORDER BY id LIMIT 1`)).rows[0];
+  const leer = async () => (await pdb.q(`SELECT * FROM prospeccion.analizador WHERE place_id=$1 AND cuenta_id IS NULL ORDER BY id LIMIT 1`, [MUESTRA.place_id])).rows[0];
   const n = await leer() || (await pdb.q(`INSERT INTO prospeccion.analizador (place_id, nombre, direccion, ciudad, tipo, giro) VALUES ($1,$2,$3,$4,$5,$6) RETURNING *`, Object.values(MUESTRA))).rows[0];
   return { llave, n };
 }
@@ -89,14 +92,14 @@ export function registrarAnalizador(app, deps = {}) {
 
   app.get('/analizador/ejemplo/:llave', async (c) => {
     if (!pdb.activo()) return c.text('No encontrado', 404);
-    const { llave, n } = await ejemplo();
+    const de = MUESTRAS[c.req.query('de')] ? c.req.query('de') : 'cafeteria', { llave, n } = await ejemplo(de);
     if (!igual(c.req.param('llave'), llave)) return html(c, V.paginaNoEsta(), 404);
     const a = await D.analisis(n);
-    return html(c, V.paginaAnalisis(n, a, { muestra: true, ruta: `/analizador/ejemplo/${llave}/frases` }));
+    return html(c, V.paginaAnalisis(n, a, { muestra: true, ruta: `/analizador/ejemplo/${llave}/frases${de === 'cafeteria' ? '' : `?de=${de}`}` }));
   });
   app.get('/analizador/ejemplo/:llave/frases', async (c) => {
     if (!pdb.activo()) return c.json({}, 404);
-    const { llave, n } = await ejemplo();
+    const { llave, n } = await ejemplo(c.req.query('de'));
     return igual(c.req.param('llave'), llave) ? c.json({ frases: n.frases, escribiendo: false }, 200, SIN) : c.json({}, 404);
   });
 
@@ -127,10 +130,12 @@ export async function iniciarAnalizador({ pedir = null, base = 'https://websites
   await ejemplo();
   // Con instrucciones nuevas, la muestra estrena frases (unas milésimas de dólar, una vez por versión).
   const cambio = await pdb.q(`INSERT INTO prospeccion.config (clave, valor) VALUES ('analizador_muestra_frases',$1) ON CONFLICT (clave) DO UPDATE SET valor=EXCLUDED.valor WHERE prospeccion.config.valor <> EXCLUDED.valor RETURNING valor`, [VERSION]);
-  if (cambio.rows.length) await pdb.q(`UPDATE prospeccion.analizador SET frases='{}', intentos='{}' WHERE place_id='ejemplo' AND cuenta_id IS NULL`);
+  if (cambio.rows.length) await pdb.q(`UPDATE prospeccion.analizador SET frases='{}', intentos='{}' WHERE place_id LIKE 'ejemplo%' AND cuenta_id IS NULL`);
   const { llave, n } = await ejemplo(), a = await D.analisis(n);
   await escribirFrases(n, a.ideas, { pedir });
+  const otra = await ejemplo('eventos'), b = await D.analisis(otra.n);
+  if (b.ideas.length) await escribirFrases(otra.n, b.ideas, { pedir });
   const u = `${base}/analizador/ejemplo/${llave}`;
-  console.log(`[analizador] clientes: ${await encendido('analizador_clientes') ? 'ABIERTO' : 'cerrado'}; muestra ${u} (${a.ideas.length} ideas, ${a.competencia.length} cuentas, ${a.anuncios.length} anuncios, ${a.virales.length} virales)`);
+  console.log(`[analizador] clientes: ${await encendido('analizador_clientes') ? 'ABIERTO' : 'cerrado'}; muestra ${u} (${a.ideas.length} ideas, ${a.competencia.length} cuentas, ${a.anuncios.length} anuncios, ${a.virales.length} virales); la de eventos ${u}?de=eventos (${b.ideas.length} ideas, ${b.competencia.length} cuentas)`);
   return u;
 }
