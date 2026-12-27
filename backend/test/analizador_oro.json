@@ -195,6 +195,30 @@
    "estado": "Michoacán",
    "va": false,
    "pagina": "Inmobiliaria"
+  },
+  {
+   "texto": "Aún no sabes qué ofrecer en tus reuniones, eventos y fiestas? Te ofrece: buffet taquiza y almuerzo",
+   "giro": "eventos",
+   "ciudad": "Uruapan",
+   "estado": "Michoacán",
+   "va": false,
+   "pagina": "Sabor Uruapan"
+  },
+  {
+   "texto": "El karaoke que convierte cualquier fiesta en una fiesta inolvidable, Uruapan",
+   "giro": "eventos",
+   "ciudad": "Uruapan",
+   "estado": "Michoacán",
+   "va": false,
+   "pagina": "Sonido"
+  },
+  {
+   "texto": "Uruapan: es Primavera! ¿Vas a dejar que tus peques se derritan de aburrimiento este fin de semana? Fiestas de agua",
+   "giro": "eventos",
+   "ciudad": "Uruapan",
+   "estado": "Michoacán",
+   "va": false,
+   "pagina": "Eventos infantiles"
   }
  ],
  "videos": [

@@ -135,6 +135,8 @@ async function buscarSemana(giro, { sc, ahora, avisos }) {
   return { hallazgos: h, cuando: null, crudo: { videos: videos.map(({ red, autor, url, fecha, texto, me_gusta, comentarios, compartidos, guardados, vistas, audio, seguidores, duracion }) => ({ red, autor, url, fecha, texto: texto.slice(0, 400), me_gusta, comentarios, compartidos, guardados, vistas, audio, seguidores, duracion })), dudas } };
 }
 
+// Un texto cortado a la mitad de un emoji deja medio carácter, y Postgres no acepta ese JSON: se perdía un estudio ya pagado (Uruapan, 27-dic-2026).
+const aJson = (x) => JSON.stringify(x, (_, v) => (typeof v === 'string' ? v.toWellFormed().replace(/\0/g, '') : v));
 const enMarcha = new Set();
 /**
  * Hace el estudio de un giro para el periodo de hoy. Si ya está, no gasta nada. Las consultas se pagan una vez: si falla la IA, la próxima
@@ -155,7 +157,7 @@ export async function estudiar(clave, tipo, { ciudad = CIUDAD, ahora = new Date(
     const f = (await pdb.q(`INSERT INTO prospeccion.estudios (giro, ciudad, tipo, periodo) VALUES ($1,$2,$3,$4) ON CONFLICT (giro, ciudad, tipo, periodo) DO UPDATE SET latido=now() RETURNING *`, [clave, ciudad, tipo, periodo])).rows[0];
     if (['listo', 'vacio'].includes(f.estado)) return f;
     const guardar = async () => { await pdb.q(`UPDATE prospeccion.estudios SET estado=$2, hallazgos=$3, formulas=$4, cuando=$5, avisos=$6, consultas=$7, gasto=$8, intentos=$9, latido=now(), crudo=$10, analisis=$11, version=$12, listo_en=CASE WHEN $2 IN ('listo','vacio') THEN coalesce(listo_en, now()) END WHERE id=$1`,
-      [f.id, f.estado, JSON.stringify(f.hallazgos), JSON.stringify(f.formulas), f.cuando ? JSON.stringify(f.cuando) : null, JSON.stringify(f.avisos), f.consultas, JSON.stringify(f.gasto), f.intentos, f.crudo ? JSON.stringify(f.crudo) : null, f.analisis ? JSON.stringify(f.analisis) : null, f.version || 0]); return f; };
+      [f.id, f.estado, aJson(f.hallazgos), aJson(f.formulas), f.cuando ? aJson(f.cuando) : null, aJson(f.avisos), f.consultas, aJson(f.gasto), f.intentos, f.crudo ? aJson(f.crudo) : null, f.analisis ? aJson(f.analisis) : null, f.version || 0]); return f; };
     try {
       if (!f.hallazgos.length) {
         const no = noCabe(tipo, cuesta, await gastadas(ahora));
@@ -189,7 +191,8 @@ export async function estudiar(clave, tipo, { ciudad = CIUDAD, ahora = new Date(
       f.intentos += 1; f.avisos.push(String(e.message).slice(0, 300));
       if (!f.hallazgos.length || f.intentos >= INTENTOS) f.estado = 'error';
       L(`falló: ${e.message}`);
-      return await guardar();
+      // Si lo que falla es guardar, al menos se cuenta el intento: si no, se volvería a pagar lo mismo cada media hora.
+      try { return await guardar(); } catch (g) { L(`no se pudo guardar: ${g.message}`); await pdb.q(`UPDATE prospeccion.estudios SET intentos=$2::int, consultas=$3, latido=now(), estado=CASE WHEN $2::int >= $4::int THEN 'error' ELSE estado END WHERE id=$1`, [f.id, f.intentos, f.consultas, INTENTOS]); return f; }
     }
   } finally { enMarcha.delete(llave); }
 }
@@ -349,7 +352,7 @@ export async function reanalizar({ log = (t) => console.log(`[estudio] ${t}`), v
       // Si con lo mismo que se leyó la versión nueva saca menos o predice peor, ese estudio se queda como estaba.
       // Al dar marcha atrás (la guardada es más nueva que el programa) no se compara: manda la versión que quedó.
       if (f.version < version && empeora(antes, a?.calidad)) { await pdb.q('UPDATE prospeccion.estudios SET version=$2 WHERE id=$1', [f.id, version]); log(`EMPEORA ${llave} con el análisis ${version}: antes ${JSON.stringify(antes)}, ahora ${JSON.stringify(a?.calidad)}. Se queda el anterior`); continue; }
-      await pdb.q('UPDATE prospeccion.estudios SET analisis=$2, version=$3 WHERE id=$1', [f.id, JSON.stringify(a), version]); n++;
+      await pdb.q('UPDATE prospeccion.estudios SET analisis=$2, version=$3 WHERE id=$1', [f.id, aJson(a), version]); n++;
     } catch (e) { log(`${llave}: no se pudo volver a analizar, se queda el anterior (${e.message})`); }
   }
   if (filas.length) log(`análisis ${version}: ${n} de ${filas.length} estudios vueltos a calcular sin gastar búsquedas`);

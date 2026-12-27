@@ -23,7 +23,7 @@ test('Giro y ciudad configurables', { skip: !PG && 'sin PRUEBAS_PG_URL' }, async
     if (quedan-- <= 0) throw new S.SinPresupuesto('tope');
     pedidas.push([ruta, p]); await anotar(1);
     if (/adLibrary/.test(ruta)) return { searchResults: [1, 2].map((i) => ({ ad_archive_id: `${pedidas.length}${i}`, page_name: `Salón ${i}`, start_date: hace(40 + i), is_active: true, collation_count: 1, snapshot: { body: { text: `Renta de salón ${i} para bodas en Uruapan, cotiza hoy` }, link_url: 'https://wa.me/52' } })) };
-    if (/user\/posts/.test(ruta)) return { items: [90, 10, 11, 9, 10, 10, 10].map((n, i) => ({ code: `${p.handle}${i}`, taken_at: hace(i + 3), like_count: n, comment_count: i ? 0 : 5, play_count: n * 50, caption: { text: `Tu boda ${i} en nuestro jardín de eventos` } })) };
+    if (/user\/posts/.test(ruta)) return { items: [90, 10, 11, 9, 10, 10, 10].map((n, i) => ({ code: `${p.handle}${i}`, taken_at: hace(i + 3), like_count: n, comment_count: i ? 0 : 5, play_count: n * 50, caption: { text: i === 3 ? `${'a'.repeat(399)}🎉 y más` : `Tu boda ${i} en nuestro jardín de eventos` } })) };
     if (/post\/comments/.test(ruta)) return { comments: [{ text: DIJO, user: { username: GENTE, id: '1' } }, { text: 'Info', user: { username: 'otro.nombre' } }] };
     if (/suggestions/.test(ruta)) return { suggestions: [{ text: 'salon de eventos para xv' }] };
     if (/search\/profiles/.test(ruta)) return { profiles: [{ username: 'salon.lejos', full_name: 'Salón de eventos', biography: 'Monterrey' }, { username: 'jardin.aqui', full_name: 'Jardín de eventos', biography: 'Morelia, Mich. Michoacán' }, { username: 'zapatos', full_name: 'Zapatería' }, { username: 'privado', full_name: 'Salón de eventos', is_private: true }] };

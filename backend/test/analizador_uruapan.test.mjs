@@ -1,7 +1,7 @@
 // Lo que enseñó la primera lectura de verdad de Uruapan (27-dic-2026): los salones publican poco, tienen fijadas viejas y sus anuncios no siempre dicen la ciudad.
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { medidasDe, anunciosDe } from '../src/mes/estudio/reglas.js';
+import { medidasDe, anunciosDe, competenciaDe } from '../src/mes/estudio/reglas.js';
 import { ritmoDe, loQueBuscan } from '../src/mes/estudio/medidas.js';
 import { giroPorClave } from '../src/mes/estudio/giros.js';
 
@@ -11,6 +11,8 @@ test('una cuenta que publica poco se mide con un año; una que publica seguido, 
   assert.equal(medidasDe([10, 50, 90, 130, 170, 210, 250, 900].map((d) => pub(d)), { ahora: AHORA }).length, 7);
   assert.equal(medidasDe([10, 20, 30, 40, 50, 60, 200, 300].map((d) => pub(d)), { ahora: AHORA }).length, 6);
   assert.deepEqual(medidasDe([10, 50, 90].map((d) => pub(d)), { ahora: AHORA }), []);
+  // Con pocas en el año se compara contra todo lo leído, y lo viejo no se enseña.
+  assert.deepEqual(medidasDe([pub(108, 142), pub(139, 88), pub(290, 17), ...[1150, 1151, 1280, 1330].map((d) => pub(d, 20))], { ahora: AHORA }).map((p) => Math.round(p.veces * 10) / 10), [7.1, 4.4, 0.9]);
 });
 test('las fijadas de hace años no cambian cada cuánto publica', () => {
   assert.equal(ritmoDe([[900, 800, 3, 10, 17, 24].map((d) => pub(d))])[0].por_semana, 1);
@@ -24,4 +26,8 @@ test('un salón de fiestas entra aunque su anuncio no diga la ciudad; el cliente
 test('de lo que se busca solo queda lo que quiere la gente, no nombres de salones ni otras ciudades', () => {
   const s = ['salón de eventos cerca de mí', 'salón de eventos con piscina', 'Salón de eventos Majo ✨', 'salón de eventos los portales', 'salon de eventos en houston tx', 'Salón de eventos', 'salón de eventos cochabamba', 'salón para eventos diseños', 'salón de eventos culiacán', 'salon de eventos para xv', 'salon de eventos uruapan precios'];
   assert.deepEqual(loQueBuscan(s, { giro, ciudad: 'Uruapan' }), ['salón de eventos cerca de mí', 'salón de eventos con piscina', 'salón para eventos diseños', 'salon de eventos para xv', 'salon de eventos uruapan precios']);
+});
+test('el doble de casi nada no es destacar', () => {
+  const l = (n) => [...[10, 20, 30, 40, 50, 60].map((d) => ({ ...pub(d, 4), texto: 'Cotiza tu evento con nosotros' })), { ...pub(70, n), url: 'https://www.instagram.com/p/a/', texto: 'Cotiza tu evento con nosotros' }];
+  assert.equal(competenciaDe([l(10)], { ahora: AHORA }).mejores.length, 0); assert.equal(competenciaDe([l(40)], { ahora: AHORA }).mejores.length, 1);
 });
