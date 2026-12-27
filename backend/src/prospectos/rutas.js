@@ -785,6 +785,7 @@ if (process.env.NODE_ENV !== 'test') setTimeout(() => import('./fotos_perdidas.j
   import('./reglas_candidatas.js').then((R) => R.iniciarEvaluacion()).catch((e) => console.error('[reglas] inicio', e.message));
   if (process.env.NODE_ENV !== 'test') {
     import('./reglas_candidatas.js').then((R) => R.sembrarReglaSlider()).then((id) => id && console.log(`[reglas] candidata nueva #${id}: fotos del slider llenan el ancho`)).catch((e) => console.error('[reglas] slider', e.message));
+    setTimeout(() => import('./pedidos.js').then((P) => P.logDecididos()).catch((e) => console.error('[decididos]', e.message)), 25000).unref?.();
     setTimeout(() => import('./editor.js').then((E) => E.logPedidosRecientes()).catch((e) => console.error('[editor] pedidos recientes', e.message)), 20000).unref?.();
   }
   // Redes de cada prospecto con propuesta (logo, fotos, promociones y blog), de uno en uno y de fondo (13-dic-2026).

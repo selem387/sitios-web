@@ -213,3 +213,10 @@ test('aviso junto: si en otro mensaje lo pidió con algo más, se lee en su reng
   assert.match(t, /Propuesta 3, Estrellas \(AG\): no se pudo \(no pude\)/);
   assert.match(t, /Liga: https:\/\/timewins\.site\/p\/ab12cd\n/);
 });
+
+test('logDecididos solo lee: una línea por instrucción', async () => {
+  const { logDecididos } = await import('../src/prospectos/pedidos.js');
+  const { q, llamadas } = falsa((sql) => (/string_agg/.test(sql) ? [{ grupo: 3, decision: 'generador', canal: 'editor', folio: 'ab12cd', pedido: 'quita bowl', resultados: 'aplicado' }] : []));
+  assert.equal((await logDecididos({ q })).length, 1);
+  assert.match(llamadas.at(-1).sql, /^SELECT/);
+});
