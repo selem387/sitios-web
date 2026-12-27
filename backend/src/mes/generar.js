@@ -1,6 +1,7 @@
 // Publicaciones del mes de un negocio, de punta a punta (22-dic-2026): material real → guiones → videos (publicador →
 // video.timewins.ai) → revisión de cada video → calendario. Nada de aquí le escribe al negocio ni publica en sus redes.
 // Cada paso queda guardado en prospeccion.meses: un despliegue a medias sigue donde iba, sin repetir lo que ya está.
+import { trabada } from './voz.js';
 import crypto from 'node:crypto';
 import fs from 'node:fs/promises';
 import os from 'node:os';
@@ -185,7 +186,7 @@ export function compararVoz(p, oido) {
   const estan = guion.filter((x) => { const n = quedan.get(x) || 0; if (n) quedan.set(x, n - 1); return n; }).length;
   const de = estan / Math.max(1, guion.length), sobran = dicho.length - estan;
   // En los montajes la voz la acorta video.timewins.ai para que quepa en las fotos: basta con que diga la mitad y no agregue nada.
-  return [...(de < (porClave.get(p.formato)?.tipo === 'plantilla' ? 0.5 : 0.7) ? [`la voz dice ${Math.round(de * 100)}% de lo escrito`] : []), ...(sobran > Math.max(8, guion.length * 0.4) ? ['la voz dice cosas que no están en el guion'] : []), ...(HORA_MAL.test(oido || '') ? ['la voz dice mal la hora'] : [])];
+  return [...(de < (porClave.get(p.formato)?.tipo === 'plantilla' ? 0.5 : 0.7) ? [`la voz dice ${Math.round(de * 100)}% de lo escrito`] : []), ...(sobran > Math.max(8, guion.length * 0.4) ? ['la voz dice cosas que no están en el guion'] : []), ...(HORA_MAL.test(oido || '') ? ['la voz dice mal la hora'] : []), ...(trabada(p, oido) ? [`la voz se traba en "${trabada(p, oido)}"`] : [])];
 }
 /** Escucha el video y devuelve lo que dice, o null si no hay con qué transcribir. */
 const oir = async (url) => (await (await import('../entrevista/claude.js')).transcribirAudio(url))?.texto || null;

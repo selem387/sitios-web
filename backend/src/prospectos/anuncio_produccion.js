@@ -11,6 +11,7 @@
 // - Todo queda en prospeccion.anuncios: un despliegue a media hechura sigue donde iba.
 import * as pdb from './db.js';
 import { medirTodo } from '../medidor.js';
+import { trabada } from '../mes/voz.js';
 import { encendido, interruptores } from './automaticos.js';
 import { DOMINIOS } from './correos.js';
 import { ajustes, aPersona, decirle, migrarAnuncio, poner, uno } from './anuncio.js';
@@ -127,7 +128,9 @@ const PASOS = {
 
 /** Lo que dijo el revisor de cada video (mes/generar.js). La forma ("letras cortadas") no cuenta: casi siempre son los subtítulos. → { buenas, malas, dudas } */
 export function revisarPublicaciones(pubs = []) {
-  const malas = pubs.filter((p) => p.estado !== 'lista' || !p.video || /^fíjate: /.test(p.aviso || '')).map((p) => ({ n: p.n, porque: String(p.estado === 'lista' && p.aviso ? p.aviso.slice(8) : p.motivo || 'no salió su video').slice(0, 200) }));
+  // "la voz …": agotó sus intentos y se quedó con un video cuya voz no dice su texto, dice mal la hora o se traba.
+  const falla = (p) => (p.estado !== 'lista' || !p.video ? p.motivo || 'no salió su video' : /^fíjate: /.test(p.aviso || '') ? p.aviso.slice(8) : /\bla voz (?:dice|se traba)/.test(p.aviso || '') ? p.aviso : trabada(p, p.oido) ? `la voz se traba en "${trabada(p, p.oido)}"` : null);
+  const malas = pubs.map((p) => ({ n: p.n, porque: falla(p) })).filter((x) => x.porque).map((x) => ({ ...x, porque: String(x.porque).slice(0, 200) }));
   const dudas = pubs.filter((p) => p.estado === 'lista' && (/^no se pudo mirar/.test(p.aviso || '') || !p.oido)).length;
   return { buenas: Math.min(PUBLICACIONES, pubs.length - malas.length), malas, dudas };
 }
