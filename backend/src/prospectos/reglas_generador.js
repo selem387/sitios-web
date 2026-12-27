@@ -94,7 +94,7 @@ const ESQUEMA = {
     instruccion: { type: 'string', description: 'Forma 2. Orden clara para la IA que pone nombres o escribe, con un ejemplo correcto y uno incorrecto. Vacío si el problema no viene de lo que escribe la IA.' },
     donde: { type: 'array', items: { type: 'string', enum: ['nombres', 'textos'] }, description: 'A qué IA va la instrucción. nombres: la que ve cada foto y le pone nombre al platillo o producto (esos nombres salen en las tarjetas y en el menú). textos: la que escribe titulares, subtítulos, botones, preguntas y descripciones.' },
     estilos: { type: 'string', description: 'Forma 3. Si es un problema de cómo se ve o se acomoda, describe qué debe cambiar el CSS de la plantilla donde pasó. Vacío si no aplica.' },
-    revision: { type: 'string', description: 'Forma 4. Qué debe comprobar quien mira la página terminada en capturas, en una frase que se conteste con sí o no a simple vista. Vacío si no se puede ver en una captura.' },
+    revision: { type: 'string', description: 'Forma 4. Qué debe comprobar quien mira la página terminada en capturas, en una frase que se conteste con sí o no a simple vista. Esa persona solo ve la página terminada: no puede compararla con otra, con lo que decía antes ni con los datos del negocio. Vacío si así no se puede saber, o si la forma 1 ya lo arregla sola.' },
   },
   required: ['clase', 'regla', 'explicacion', 'igual_a', 'contradice', 'contradice_fija', 'textos', 'instruccion', 'donde', 'estilos', 'revision'],
 };
@@ -232,7 +232,7 @@ async function probarNombres(ps, instruccion, { q, h, pedir, regla }) {
     }))).filter(Boolean));
   }
   if (filas.length < 4) return [];
-  return (await juzgarPares(regla, filas, { pedir, que: 'Son los nombres que la IA le puso a fotos de platillos o productos. Otra persona ya comprobó con la foto si el nombre es fiel: tú juzga si DESPUÉS cumple la regla, y marca daño solo si ya no se entiende qué producto es o no nombra un producto.' }))
+  return (await juzgarPares(regla, filas, { pedir, que: 'Son los nombres que la IA le puso a fotos de platillos o productos. En cada lectura la IA lo escribe desde cero: que salga con otras palabras no es incumplir la regla. Otra persona ya comprobó con la foto si el nombre es fiel: tú juzga si DESPUÉS cumple la regla, y marca daño solo si ya no se entiende qué producto es o no nombra un producto.' }))
     .map(({ falso, visto, ...f }) => ({ ...f, dana: f.dana || falso, motivo: falso ? visto || f.motivo : f.motivo }));
 }
 
@@ -247,7 +247,7 @@ async function probarTextos(instruccion, { h, pedir, regla, g }) {
     const linea = (v) => v && [v.titular, v.subtitulo, v.cta].filter(Boolean).join(' / ');
     for (let i = 0; i < 4; i++) if (linea(a.variantes?.[i]) && linea(b.variantes?.[i])) filas.push({ contexto: corto(`portada de ${d.nombre}, ${perfil.giro_texto || perfil.arquetipo}. Lo que se sabe del negocio: ${[d.lema, d.diferenciador, d.historia_corta, (d.cifras || []).join(', '), `horario ${d.horario}`, `en ${d.colonia || ''}, Mérida`, (d.servicios || []).map((x) => x.nombre).join(', '), (d.menu || []).flatMap((x) => (x.items || []).map((y) => y.nombre)).join(', ')].filter(Boolean).join('. ')}`, 1200), antes: linea(a.variantes[i]), despues: linea(b.variantes[i]) });
   }
-  return filas.length >= 4 ? juzgarPares(regla, filas, { pedir, que: 'Son textos de portada (titular / subtítulo / botón). Cada vez salen con otras palabras: juzga la regla, y marca daño solo si DESPUÉS dice un dato que no está en lo que se sabe del negocio y ANTES no tenía ese problema.' }) : [];
+  return filas.length >= 4 ? juzgarPares(regla, filas, { pedir, que: 'Son textos de portada (titular / subtítulo / botón). La IA los escribe desde cero cada vez, así que hablan de otras cosas: eso no es incumplir la regla ni daño. Juzga la regla, y marca daño solo si DESPUÉS dice un dato que no está en lo que se sabe del negocio y ANTES no tenía ese problema.' }) : [];
 }
 
 /**
@@ -300,7 +300,7 @@ export async function probar(id, w, ps, { q, h, pedir, g }) {
       if (donde.length) Object.assign(efecto, { instruccion: w.instruccion, donde });
     }
     // Forma 4: la revisión tiene que notar el problema donde pasó y no reprobar las páginas que están bien.
-    if (w.revision && originales.length && !caro()) {
+    if (w.revision && !/\bantes\b|original/i.test(w.revision) && originales.length && !caro()) {
       const revs = [{ id, texto: w.revision }], quien = async (k, m, html) => (await h.revisarOpciones([await publicar(h, `regla${id}r${k}`, m.letra, html)], { revs }))[0];
       const mala = await quien('mala', originales[0], originales[0].html), otras = [];
       if (mala?.reglas_incumplidas?.length) for (const [k, m] of ms.filter((x) => x.tipo === 'muestra').slice(0, 3).entries()) otras.push(await quien(k, m, conReglas(m.html, m.letra, [{ id, ...efecto }], { proteger: m.proteger })));
@@ -337,6 +337,21 @@ export function porQueNo(t) {
 
 /* ------------------------------ 3. Decidir ------------------------------ */
 
+const ESQUEMA_DECIR = { type: 'object', properties: { regla: { type: 'string', description: 'La regla en una frase, máximo 200 caracteres.' }, explicacion: { type: 'string', description: 'Para el dueño, que no programa: qué cambia en las páginas nuevas, en una o dos frases cortas.' } }, required: ['regla', 'explicacion'] };
+/** Si parte de la regla no pasó la prueba, lo que se le dice a Sebastián es solo lo que de verdad quedó. */
+export async function describir(w, efecto, ps, pedir) {
+  const que = Object.keys(efecto).filter((k) => k !== 'donde' && k !== 'revision');
+  if (que.length === 1 && que[0] === 'textos') {
+    const c = efecto.textos.map((x) => `"${x.a}" en lugar de "${x.de}"`).join(', ');
+    return { regla: `Se escribe ${c}.`, explicacion: `En las páginas nuevas se escribe ${c}. El nombre del negocio y las reseñas no se tocan.` };
+  }
+  const pedidas = [w.textos.length && 'textos', w.estilos && 'css', w.instruccion && 'instruccion'].filter(Boolean);
+  if (pedidas.every((k) => que.includes(k)) && (!w.instruccion || efecto.donde.length === w.donde.length)) return {};
+  const r = await pedir({ system: 'Resumes una regla de un generador de páginas web sin exagerar: di solo lo que hacen las partes que quedaron. Nada de nombres de negocios ni palabras técnicas.', schema: ESQUEMA_DECIR, model: config.anthropicModel, max_tokens: 500,
+    contenido: `La regla se planeó así: ${w.regla}\n${w.explicacion}\n\nPartes que quedaron:\n${JSON.stringify(efecto)}\n(textos: cambia esas palabras; css: estilos de esa plantilla; instruccion: indicación a la IA que pone nombres a las fotos o escribe textos; revision: la revisión automática lo comprueba en cada página nueva y lo manda corregir)` }).catch(() => null);
+  return r?.data?.regla && r.data.explicacion ? { regla: corto(sinNombres(r.data.regla, ps), 300), explicacion: corto(sinNombres(r.data.explicacion, ps), 500) } : {};
+}
+
 async function pedidosDe(f, q) { return (await q(`SELECT * FROM prospeccion.pedidos_operadora WHERE id = ANY($1) ORDER BY id`, [f.pedidos])).rows || []; }
 async function parecidosA(ps, q) {
   const base = palabrasDe(ps[0].pedido), otros = (await q(`SELECT DISTINCT ON (coalesce(grupo, id)) id, folio, negocio, giro, letra, resultado, pedido, resumen FROM prospeccion.pedidos_operadora WHERE canal <> 'prueba' AND NOT (id = ANY($1)) AND folio IS DISTINCT FROM $2 ORDER BY coalesce(grupo, id), id LIMIT 200`, [ps.map((p) => p.id), ps[0].folio])).rows || [];
@@ -371,6 +386,7 @@ export async function procesar(f, deps = {}) {
     fallo = `Regla: ${w.regla}\nQué falló: ${t.motivos.join(' | ') || 'ninguna parte arregló el problema'}`;
     L(`#${f.id} vuelta ${vuelta + 1} no pasó: ${corto(fallo, 900)}`);
   }
+  if (t.pasa) Object.assign(w, await describir(w, t.efecto, ps, pedir));
   const campos = { regla: w.regla, explicacion: w.explicacion, efecto: t.efecto, prueba: { ...t.prueba, motivos: t.motivos } };
   if (!t.pasa) return cerrar('no_paso', { ...campos, nota: porQueNo(t) });
   if (w.contradice && reglasActivas().some((a) => a.id === w.contradice)) return cerrar('pregunta', { ...campos, contra: w.contradice, nota: null });
