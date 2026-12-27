@@ -122,3 +122,15 @@ test('el medidor junta lo que se gasta adentro, aunque falle, y nada de afuera',
   await assert.rejects(medirTodo(g, async () => { await Promise.all([1, 2].map(async () => { await null; anotarIA(r(10, 5)); })); anotarPago(0.035); throw new Error('x'); }));
   assert.deepEqual(g, { ia: { 'qwen-plus': { veces: 2, entra: 20, sale: 10 } }, otros: 0.035 });
 });
+
+test('el mensaje con su liga: con pocas fotos le dice con cuántas se hizo y le pide más; con suficientes, no', async () => {
+  const { cuenta, MIN_FOTOS } = await import('../src/mes/fotos_dueno.js'), n = { nombre: 'Tinoc Café' }, liga = 'https://timewins.site/p/abc123';
+  const mes = (hay, usa) => cuenta({ fotos: Array.from({ length: hay }, (_, i) => ({ id: i })), publicaciones: Array.from({ length: 30 }, (_, i) => ({ dia: i + 1, estado: 'lista', escenas: [{ foto: i % usa }] })) });
+  const abre = `¡Hola! Ya puedes ver lo que preparamos para Tinoc Café: 6 propuestas de página web y 30 publicaciones con video.\n${liga}\n\n`;
+  assert.equal(P.textoListo(n, 6, liga, mes(5, 5)), `${abre}Las hicimos con solo 5 fotos tuyas. Si nos mandas más y de mejor calidad, podemos armarte algo mucho mejor. ¿Qué te parece?`);
+  assert.match(P.textoListo(n, 6, liga, mes(7, 4)), /con solo 4 fotos tuyas\./, 'cuentan las que se usaron');
+  assert.match(P.textoListo(n, 6, liga, mes(1, 1)), /con solo 1 foto tuya\./);
+  assert.match(P.textoListo(n, 6, liga, mes(MIN_FOTOS - 1, MIN_FOTOS - 1)), /con solo 11 fotos tuyas/);
+  for (const f of [mes(MIN_FOTOS, 9), mes(30, 20), null, cuenta({})]) assert.equal(P.textoListo(n, 6, liga, f), `${abre}¿Qué te parece?`);
+  assert.match(P.textoListo(n, 1, liga), /: 1 propuesta de página web/);
+});

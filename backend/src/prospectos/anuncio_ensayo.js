@@ -49,3 +49,14 @@ export async function otraVezPaginas({ clave, cel } = OTRA_VEZ, { regenerar = nu
   log(`[ensayo anuncio] ${n.folio} páginas otra vez: pasan ${r.buenas} de ${r.total} (${r.metodo}); hacerlas ${(r.paginas / 60000).toFixed(1)} min, revisarlas ${((Date.now() - t0 - r.paginas) / 60000).toFixed(1)} min; ${dolares(g).toFixed(3)} USD${(r.motivos || []).length ? ` · ${r.motivos.slice(0, 5).join(' | ').slice(0, 500)}` : ''}`);
   return r;
 }
+
+/** Cómo le quedaría hoy el mensaje de su liga al café del ensayo, con sus datos de verdad. Solo se escribe en el registro. Una vez por clave.
+ * 1: el texto que dice con cuántas fotos se hizo (anuncio_produccion.js, textoListo). */
+export const MENSAJE = { clave: 'anuncio_ensayo_mensaje_1', cel: '0000000003' };
+export async function otraVezMensaje({ clave, cel } = MENSAJE, { log = console.log } = {}) {
+  const a = (await pdb.q(`SELECT negocio_id FROM prospeccion.anuncios WHERE cel=$1 AND ensayo AND estado='ensayado' ORDER BY id DESC LIMIT 1`, [cel])).rows[0];
+  if (!a || !(await pdb.q(`INSERT INTO prospeccion.config (clave, valor) VALUES ($1, now()::text) ON CONFLICT DO NOTHING RETURNING clave`, [clave])).rows.length) return null;
+  const { texto } = await (await import('./anuncio_produccion.js')).mensajeListo(await pdb.porId(a.negocio_id), 'prueba');
+  log(`[ensayo anuncio] al café le llegaría: ${texto.replace(/\n+/g, ' / ')}`);
+  return texto;
+}
