@@ -243,15 +243,17 @@ test('Fotos del dueño', { skip: !PG && 'sin PRUEBAS_PG_URL' }, async (t) => {
   });
 
   await t.test('las manda por WhatsApp: se guardan sin que Ari conteste cada una y el sistema no le contesta nada', async () => {
+    // Las fotos de antes llegaron con la hora de verdad: estas llegan al día siguiente.
+    const MANANA = new Date(new Date(Date.now() + 864e5).setUTCHours(18, 0, 0, 0));
     const yc = (wamid, extra = {}) => ({ type: 'whatsapp.inbound_message.received', whatsappInboundMessage: { id: wamid, wamid, from: '+5219991112233', type: 'image', image: { link: `https://api.ycloud.com/v2/whatsapp/media/download/${wamid}?sig=x`, mime_type: 'image/jpeg', ...extra } } });
     const op = [], ari = [], trabajos = [], colores = { w1: [90, 10, 90], w2: [10, 90, 90] };
     const d = { avisar: async (n, l) => { op.push(l.join('\n')); }, atender: async (n, x) => { ari.push(x); return { respuestas: [] }; }, clasificar: async () => ({ tema: 'pagina' }), operadora: async () => '', segundoPlano: (f) => trabajos.push(f()),
-      foto: (n, im) => F.porWhatsapp(n, im, { deps: { bajar: async (i) => png(800, colores[/download\/(\w+)/.exec(i.link)[1]] || [1, 1, 1]) }, ahora: new Date('2026-12-24T18:00:00Z') }) };
+      foto: (n, im) => F.porWhatsapp(n, im, { deps: { bajar: async (i) => png(800, colores[/download\/(\w+)/.exec(i.link)[1]] || [1, 1, 1]) }, ahora: MANANA }) };
     for (const w of ['w1', 'w2']) { assert.deepEqual(await W.entrante(yc(w), d), { atiende: true }); await Promise.all(trabajos); }
     assert.deepEqual(ari, []); assert.equal(op.length, 1, 'a la operadora se le avisa una vez');
     await W.entrante(yc('w3', { caption: '¿cuánto cuesta el plan?' }), d); await Promise.all(trabajos);
     assert.deepEqual(ari, ['(mandó una imagen) ¿cuánto cuesta el plan?'], 'si pregunta algo, Ari le contesta');
-    const e = envio(), r = await F.pasadaFotos({ ahora: new Date('2026-12-24T18:30:00Z'), prendido: async (k) => k === 'pedir_fotos', deps: { ...deps, catalogar: async (m) => m.fotos }, ...e });
+    const e = envio(), r = await F.pasadaFotos({ ahora: new Date(+MANANA + 30 * 60e3), prendido: async (k) => k === 'pedir_fotos', deps: { ...deps, catalogar: async (m) => m.fotos }, ...e });
     assert.equal(r.usadas.length, 1);
         assert.deepEqual(e.x.wa, [], 'las gracias tampoco salen solas');
     // De otro negocio al que no se le pidieron, sigue como siempre.
