@@ -5,7 +5,7 @@
 //   2. Probar     en sitios de muestra: una copia de la página donde salió el problema (como estaba antes del arreglo) y
 //                 páginas de prueba de otras plantillas (prueba_plantillas.js), en celular y computadora. Nunca se toca
 //                 la página de un negocio. Cada parte de la regla tiene que arreglar el problema y no dañar lo demás;
-//                 la que no, se cae. Si no queda ninguna, se intenta otra vez con lo que falló, y si no, no entra.
+//                 la que no, se cae. Si no queda ninguna, se intenta hasta tres veces con lo que falló, y si no, no entra.
 //   3. Activar    vale para las páginas que se generen desde ese momento. Las ya hechas no cambian.
 //   4. Avisar     un mensaje corto en su Telegram interno, con botón para quitarla o volver a probar.
 // Si contradice una regla activa no entra sola: se le pregunta cuál se queda. Una regla fija del generador (código) no se
@@ -22,6 +22,7 @@ import { veces } from './texto_literal.js';
 import { conReglas, cssDeRegla, fijarReglas, reglasActivas, protegidosDe, instrucciones } from '../generador/reglas_activas.js';
 import { medir, nuevoGasto, usd } from '../mes/gasto.js';
 
+const plano = (x) => String(x || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().trim();
 const L = (t) => console.log(`[reglas generador] ${t}`);
 const corto = (s, n) => (s == null ? '' : String(s).replace(/\s+/g, ' ').trim().slice(0, n));
 const TOPE = () => Number(process.env.REGLAS_TOPE_USD || 0.6);
@@ -52,7 +53,7 @@ export async function encolarPedido(grupo, { q = pdb.q, empezar = true, ensayo =
   await migrar({ q });
   const ps = (await q(`SELECT id, pedido, folio, giro, letra FROM prospeccion.pedidos_operadora WHERE coalesce(grupo, id) = (SELECT coalesce(grupo, id) FROM prospeccion.pedidos_operadora WHERE id=$1) ORDER BY id`, [Number(grupo)])).rows || [];
   if (!ps.length) return null;
-  const uno = (k) => [...new Set(ps.map((p) => p[k]).filter(Boolean))], clave = `${ensayo ? 'ensayo' : 'pedido'}-${ps[0].id}`;
+  const uno = (k) => [...new Set(ps.map((p) => p[k]).filter(Boolean))], clave = `${ensayo ? `ensayo${ensayo === true ? '' : ensayo}` : 'pedido'}-${ps[0].id}`;
   const r = await q(`INSERT INTO prospeccion.reglas_candidatas (clave, regla, alcance, por_que, pedidos, negocios, giros, letras, estado)
     VALUES ($1,$2,'ambos',$3,$4,$5,$6,$7,'en_fila')
     ON CONFLICT (clave) DO ${ensayo ? 'NOTHING' : "UPDATE SET estado='en_fila', intentos=0, pedidos=$4, actualizado=now() WHERE reglas_candidatas.estado NOT IN ('en_fila','probando','aplicada','pregunta')"} RETURNING id, estado`,
@@ -92,8 +93,8 @@ const ESQUEMA = {
     textos: { type: 'array', items: { type: 'object', properties: { de: { type: 'string' }, a: { type: 'string' } }, required: ['de', 'a'] }, description: 'Forma 1. Solo vocabulario o faltas de ortografía que estarían mal en CUALQUIER página ("bacon" por "tocino"). Nunca el nombre de un platillo, una frase o un dato de ese negocio. Vacío si no aplica.' },
     instruccion: { type: 'string', description: 'Forma 2. Orden clara para la IA que pone nombres o escribe, con un ejemplo correcto y uno incorrecto. Vacío si el problema no viene de lo que escribe la IA.' },
     donde: { type: 'array', items: { type: 'string', enum: ['nombres', 'textos'] }, description: 'A qué IA va la instrucción. nombres: la que ve cada foto y le pone nombre al platillo o producto (esos nombres salen en las tarjetas y en el menú). textos: la que escribe titulares, subtítulos, botones, preguntas y descripciones.' },
-    estilos: { type: 'string', description: 'Forma 3. Si es un problema de cómo se ve o se acomoda, describe qué debe cambiar el CSS de la plantilla donde pasó. Vacío si no aplica.' },
-    revision: { type: 'string', description: 'Forma 4. Qué debe comprobar quien mira la página terminada en capturas, en una frase que se conteste con sí o no a simple vista. Vacío si no se puede ver en una captura.' },
+    estilos: { type: 'string', description: 'Forma 3. Si es un problema de cómo se ve o se acomoda, describe qué debe cambiar el CSS de la plantilla donde pasó. Si la usas, llena también la forma 4: así se nota en las demás plantillas. Vacío si no aplica.' },
+    revision: { type: 'string', description: 'Forma 4. Qué debe comprobar quien mira la página terminada en capturas, en una frase que se conteste con sí o no a simple vista. Esa persona solo ve la página terminada: no puede compararla con otra, con lo que decía antes ni con los datos del negocio. Vacío si así no se puede saber, o si la forma 1 ya lo arregla sola.' },
   },
   required: ['clase', 'regla', 'explicacion', 'igual_a', 'contradice', 'contradice_fija', 'textos', 'instruccion', 'donde', 'estilos', 'revision'],
 };
@@ -102,6 +103,7 @@ const SISTEMA = `Mejoras un generador automático de páginas web para negocios 
 - Piensa por qué salió así. Ejemplo: si pidió cambiar "Waffles cuadrados con crema y azúcar glass" por "Waffles", el problema general no es la palabra waffles: es que el nombre del platillo es la descripción de la foto. La regla: los nombres de platillos son cortos, como en un menú.
 - La regla debe servir a cualquier negocio y no llevar datos del negocio donde salió.
 - Hay cuatro formas de aplicarla. Usa solo las que de verdad arreglan el problema; no llenes las demás.
+- Si pidió cambiar una palabra por otra y esa palabra estaría mal en cualquier página, usa siempre la forma 1 para esa palabra: es exacta y la más segura. Agrega la forma 2 solo si el problema también sale con otras palabras.
 - Nunca propongas inventar datos, quitar fotos o esconder contenido.
 - Si la regla ya existe entre las activas, dilo en igual_a. Que un tema se parezca no es contradicción: solo si cumplir una obliga a romper la otra.`;
 
@@ -142,8 +144,9 @@ export const nuevosProblemas = (antes, despues) => { const ya = new Set((antes |
 /** ¿Es vocabulario general? Ni palabras vacías, ni frases largas, ni parte del nombre de un negocio donde salió. */
 export const textoGeneral = ({ de }, nombres = []) => de.length >= 4 && de.split(/\s+/).length <= 3 && palabrasDe(de).size > 0 && !nombres.some((n) => veces(`<p>${n}</p>`, de));
 
-const ESQUEMA_VER = { type: 'object', properties: { arregla: { type: 'string', enum: ['si', 'no', 'no_se_ve'], description: '¿En DESPUÉS ya se cumple la regla?' }, dana: { type: 'boolean', description: 'true si algo que en ANTES se veía bien, en DESPUÉS se ve peor (cortado, encimado, vacío, desacomodado, ilegible).' }, detalle: { type: 'string', description: 'Qué viste, en una frase.' } }, required: ['arregla', 'dana', 'detalle'] };
-const ESQUEMA_PARES = { type: 'object', properties: { filas: { type: 'array', items: { type: 'object', properties: { n: { type: 'integer' }, cumple: { type: 'boolean', description: '¿DESPUÉS cumple la regla?' }, dana: { type: 'boolean', description: 'true si DESPUÉS dice algo falso, inventa un dato o ya no se entiende qué es. Que sea más corto no es daño.' }, motivo: { type: 'string' } }, required: ['n', 'cumple', 'dana'] } } }, required: ['filas'] };
+const ESQUEMA_VER = { type: 'object', properties: { arregla: { type: 'string', enum: ['si', 'no', 'ya_cumplia', 'no_se_ve'], description: 'si: en ANTES se ve el problema y en DESPUÉS ya no. ya_cumplia: en ANTES tampoco se veía el problema. no: en DESPUÉS se sigue viendo. no_se_ve: las capturas no enseñan la parte de la que habla la regla.' }, dana: { type: 'boolean', description: 'true si algo que en ANTES se veía bien, en DESPUÉS se ve peor (cortado, encimado, vacío, desacomodado, ilegible).' }, detalle: { type: 'string', description: 'Qué viste, en una frase.' } }, required: ['arregla', 'dana', 'detalle'] };
+const ESQUEMA_FOTO = { type: 'object', properties: { antes_falso: { type: 'boolean', description: '¿El nombre A dice algo que NO se ve en la foto o la contradice?' }, despues_falso: { type: 'boolean', description: '¿El nombre B dice algo que NO se ve en la foto o la contradice?' }, por_que: { type: 'string' } }, required: ['antes_falso', 'despues_falso'] };
+const ESQUEMA_PARES = { type: 'object', properties: { filas: { type: 'array', items: { type: 'object', properties: { n: { type: 'integer' }, cumple: { type: 'boolean', description: '¿DESPUÉS cumple la regla?' }, dana: { type: 'boolean', description: 'true solo si DESPUÉS es PEOR que ANTES: dice algo falso, inventa un dato o ya no se entiende qué es. Que sea más corto no es daño, y un error que ANTES ya tenía tampoco.' }, motivo: { type: 'string' } }, required: ['n', 'cumple', 'dana'] } } }, required: ['filas'] };
 
 async function herramientas() {
   const [V, PP, H, M, edb, claude, reg] = await Promise.all([import('../generador/revision_visual.js'), import('../generador/prueba_plantillas.js'), import('../generador/propuestas_html.js'), import('../generador/materiales.js'), import('../entrevista/db.js'), import('../entrevista/claude.js'), import('../generador/opciones/registro.js')]);
@@ -202,7 +205,7 @@ async function juzgarPares(regla, filas, { pedir, que }) {
   const r = await pensar(pedir, { system: 'Revisas si una regla nueva para una IA que escribe páginas web hace lo que debe. Eres estricta y concreta.', schema: ESQUEMA_PARES,
     contenido: `REGLA: ${regla}\n\n${que}\n\n${filas.map((f, i) => `${i + 1}. ${f.contexto ? `Lo que es: ${f.contexto}\n   ` : ''}ANTES: ${f.antes}\n   DESPUÉS: ${f.despues}`).join('\n')}` });
   const por = new Map((r?.data?.filas || []).map((x) => [Number(x.n), x]));
-  return filas.map((f, i) => ({ ...f, cumple: por.get(i + 1)?.cumple === true, dana: por.get(i + 1)?.dana === true, motivo: corto(por.get(i + 1)?.motivo, 160) }));
+  return filas.map((f, i) => ({ ...f, cumple: por.get(i + 1)?.cumple === true, dana: por.get(i + 1)?.dana === true, motivo: corto(por.get(i + 1)?.motivo, 260) }));
 }
 /** Pasa si casi todo cumple y nada (o uno de muchos) sale dañado. */
 export const paresPasan = (fs2) => fs2.length > 0 && fs2.filter((f) => f.cumple).length / fs2.length >= 0.8 && fs2.filter((f) => f.dana).length <= Math.floor(fs2.length / 8);
@@ -212,15 +215,25 @@ async function probarNombres(ps, instruccion, { q, h, pedir, regla }) {
   const folios = [...new Set(ps.map((p) => p.folio).filter(Boolean))];
   const ns = (await q(`(SELECT nombre, entrevista_id, 6 AS n FROM prospeccion.negocios WHERE folio = ANY($1) AND entrevista_id IS NOT NULL LIMIT 1) UNION ALL (SELECT nombre, entrevista_id, 3 AS n FROM prospeccion.negocios WHERE NOT (folio = ANY($1)) AND entrevista_id IS NOT NULL AND token IS NOT NULL AND NOT coalesce(baja,false) ORDER BY id DESC LIMIT 3)`, [folios])).rows || [];
   const extra = instrucciones('nombres') + instrucciones('nombres', [{ id: 0, efecto: { instruccion, donde: ['nombres'] } }]);
-  const filas = [];
+  const filas = [], porLeer = [];
   for (const n of ns) {
     const fotos = (await h.assetsDe(n.entrevista_id)).filter((a) => a.usar !== false && /^foto_(producto|trabajo)$/.test(a.analisis?.tipo || '') && a.analisis?.nombre && /^https?:/.test(a.url)).slice(0, n.n);
-    for (const a of fotos) {
-      const r = await pedir({ system: 'Lees fotos para la página web de un negocio.', contenido: [{ type: 'image', source: { type: 'url', url: a.url } }, { type: 'text', text: h.promptFoto(n.nombre, extra) }], schema: { type: 'object', properties: { nombre: { type: 'string' }, descripcion: { type: 'string' } }, required: ['nombre'] }, model: config.anthropicModel, max_tokens: 700, timeoutMs: 120000 }).catch(() => null);
-      if (r?.data?.nombre) filas.push({ contexto: corto(a.analisis.descripcion, 160), antes: a.analisis.nombre, despues: corto(r.data.nombre, 80) });
-    }
+    porLeer.push(...fotos.map((a) => ({ n, a })));
   }
-  return filas.length >= 4 ? juzgarPares(regla, filas, { pedir, que: 'Son los nombres que la IA le puso a fotos de platillos o productos.' }) : [];
+  // De 3 en 3, para que una prueba tarde un par de minutos y no diez.
+  for (let i = 0; i < porLeer.length; i += 3) {
+    filas.push(...(await Promise.all(porLeer.slice(i, i + 3).map(async ({ n, a }) => {
+      const r = await pedir({ system: 'Lees fotos para la página web de un negocio.', contenido: [{ type: 'image', source: { type: 'url', url: a.url } }, { type: 'text', text: h.promptFoto(n.nombre, extra) }], schema: { type: 'object', properties: { nombre: { type: 'string' }, descripcion: { type: 'string' } }, required: ['nombre'] }, model: config.anthropicModel, max_tokens: 700, timeoutMs: 120000 }).catch(() => null);
+      if (!r?.data?.nombre) return null;
+      const f = { contexto: corto(a.analisis.descripcion, 200), antes: a.analisis.nombre, despues: corto(r.data.nombre, 80) };
+      // Si el nombre es falso lo dice quien ve la foto; una descripción guardada no trae todo lo que se ve.
+      const ver = plano(f.antes) === plano(f.despues) ? { data: { despues_falso: false } } : await pedir({ system: 'Ves la foto de un platillo o producto y dices si cada nombre es fiel a lo que se ve. Un nombre más corto o más general no es falso. Un nombre de menú que corresponde a lo que se ve tampoco. Es falso si dice un ingrediente, sabor o platillo que la foto no muestra.', contenido: [{ type: 'image', source: { type: 'url', url: a.url } }, { type: 'text', text: `Nombre A: ${f.antes}\nNombre B: ${f.despues}` }], schema: ESQUEMA_FOTO, model: config.anthropicModel, max_tokens: 400, timeoutMs: 120000 }).catch(() => null);
+      return ver && { ...f, falso: ver.data?.despues_falso === true && ver.data?.antes_falso !== true, visto: corto(ver.data?.por_que, 200) };
+    }))).filter(Boolean));
+  }
+  if (filas.length < 4) return [];
+  return (await juzgarPares(regla, filas, { pedir, que: 'Son los nombres que la IA le puso a fotos de platillos o productos. En cada lectura la IA lo escribe desde cero: que salga con otras palabras no es incumplir la regla. Otra persona ya comprobó con la foto si el nombre es fiel: tú juzga si DESPUÉS cumple la regla, y marca daño solo si ya no se entiende qué producto es o no nombra un producto.' }))
+    .map(({ falso, visto, ...f }) => ({ ...f, dana: f.dana || falso, motivo: falso ? visto || f.motivo : f.motivo }));
 }
 
 /** Titulares, subtítulos y botones de dos negocios de muestra, sin y con la regla. */
@@ -232,9 +245,9 @@ async function probarTextos(instruccion, { h, pedir, regla, g }) {
     const { brief } = h.PP.briefDePrueba(perfil, d), mat = h.PP.matDePrueba(perfil, d, {});
     const [a, b] = await Promise.all([h.textosPropuestas(brief, mat, { reglas: instrucciones('textos'), gasto }), h.textosPropuestas(brief, mat, { reglas: instrucciones('textos') + instrucciones('textos', [{ id: 0, efecto: { instruccion, donde: ['textos'] } }]), gasto })]);
     const linea = (v) => v && [v.titular, v.subtitulo, v.cta].filter(Boolean).join(' / ');
-    for (let i = 0; i < 4; i++) if (linea(a.variantes?.[i]) && linea(b.variantes?.[i])) filas.push({ contexto: `portada de ${d.nombre}, ${perfil.giro_texto || perfil.arquetipo}`, antes: linea(a.variantes[i]), despues: linea(b.variantes[i]) });
+    for (let i = 0; i < 4; i++) if (linea(a.variantes?.[i]) && linea(b.variantes?.[i])) filas.push({ contexto: corto(`portada de ${d.nombre}, ${perfil.giro_texto || perfil.arquetipo}. Lo que se sabe del negocio: ${[d.lema, d.diferenciador, d.historia_corta, (d.cifras || []).join(', '), `horario ${d.horario}`, `en ${d.colonia || ''}, Mérida`, (d.servicios || []).map((x) => x.nombre).join(', '), (d.menu || []).flatMap((x) => (x.items || []).map((y) => y.nombre)).join(', ')].filter(Boolean).join('. ')}`, 1200), antes: linea(a.variantes[i]), despues: linea(b.variantes[i]) });
   }
-  return filas.length >= 4 ? juzgarPares(regla, filas, { pedir, que: 'Son textos de portada (titular / subtítulo / botón). Cada vez salen con otras palabras: juzga solo la regla y si DESPUÉS inventa datos.' }) : [];
+  return filas.length >= 4 ? juzgarPares(regla, filas, { pedir, que: 'Son textos de portada (titular / subtítulo / botón). La IA los escribe desde cero cada vez, así que hablan de otras cosas: eso no es incumplir la regla ni daño. Juzga la regla, y marca daño solo si DESPUÉS dice un dato que no está en lo que se sabe del negocio y ANTES no tenía ese problema.' }) : [];
 }
 
 /**
@@ -270,10 +283,10 @@ export async function probar(id, w, ps, { q, h, pedir, g }) {
           if (!c) { fallo = 'no trajo CSS válido'; continue; }
           const rs = [];
           for (const m of mias) rs.push(await comparar(id, ms.indexOf(m), m, [{ id, css: [{ letra, css: c }] }], { h, pedir, regla: w.regla, mirar: true }));
-          const mal = rs.flatMap((r) => [r.error, ...(r.nuevos || []), r.dana ? `se ve peor: ${r.detalle}` : null]).filter(Boolean), bien = rs.some((r) => r.arregla === 'si');
+          const mal = rs.flatMap((r) => [r.error, ...(r.nuevos || []), r.dana ? `se ve peor: ${r.detalle}` : null, r.arregla === 'no' ? `sigue sin cumplirse (${r.detalle})` : null]).filter(Boolean), bien = rs.some((r) => r.arregla === 'si');
           prueba.css.push({ letra, vuelta: v + 1, pasa: !mal.length && bien, resultados: rs });
           if (!mal.length && bien) { css.push({ letra, css: c }); fallo = ''; break; }
-          fallo = mal.slice(0, 3).join('; ') || `no se nota que cumpla la regla (${corto(rs[0]?.detalle, 200)})`;
+          fallo = corto(mal.slice(0, 3).join('; '), 500) || `en las capturas no se ve el problema, así que no se puede comprobar el arreglo (${corto(rs[0]?.detalle, 200)})`;
         }
         if (fallo) motivos.push(`plantilla ${letra}: ${fallo}`);
       }
@@ -287,7 +300,7 @@ export async function probar(id, w, ps, { q, h, pedir, g }) {
       if (donde.length) Object.assign(efecto, { instruccion: w.instruccion, donde });
     }
     // Forma 4: la revisión tiene que notar el problema donde pasó y no reprobar las páginas que están bien.
-    if (w.revision && originales.length && !caro()) {
+    if (w.revision && !/\bantes\b|original/i.test(w.revision) && originales.length && !caro()) {
       const revs = [{ id, texto: w.revision }], quien = async (k, m, html) => (await h.revisarOpciones([await publicar(h, `regla${id}r${k}`, m.letra, html)], { revs }))[0];
       const mala = await quien('mala', originales[0], originales[0].html), otras = [];
       if (mala?.reglas_incumplidas?.length) for (const [k, m] of ms.filter((x) => x.tipo === 'muestra').slice(0, 3).entries()) otras.push(await quien(k, m, conReglas(m.html, m.letra, [{ id, ...efecto }], { proteger: m.proteger })));
@@ -312,9 +325,32 @@ export async function probar(id, w, ps, { q, h, pedir, g }) {
   }
   return { pasa: Boolean(efecto.textos || efecto.css || efecto.instruccion || efecto.revision), efecto, prueba, motivos };
 }
-const resumenPares = (fs2) => { const no = fs2.filter((f) => !f.cumple), mal = fs2.filter((f) => f.dana); return [`cumplen ${fs2.length - no.length} de ${fs2.length}`, mal.length ? `${mal.length} salieron mal` : null, ...[...mal, ...no].slice(0, 3).map((f) => `"${f.antes}" quedó "${f.despues}"${f.motivo ? ` (${f.motivo})` : ''}`)].filter(Boolean).join('; '); };
+const resumenPares = (fs2) => { const no = fs2.filter((f) => !f.cumple), mal = fs2.filter((f) => f.dana); return [`cumplen ${fs2.length - no.length} de ${fs2.length}`, mal.length ? `${mal.length} salieron mal` : null, ...[...new Set([...mal, ...no])].slice(0, 5).map((f) => `"${f.antes}" quedó "${f.despues}"${f.motivo ? ` (${f.motivo})` : ''}`)].filter(Boolean).join('; '); };
+
+/** Lo mismo en corto, para el aviso. */
+const cortoPares = (fs2, que) => { const m = fs2.find((f) => f.dana) || fs2.find((f) => !f.cumple), n = fs2.filter((f) => f.dana || !f.cumple).length; return `probé ${fs2.length} ${que} y ${n === 1 ? 'uno salió' : `${n} salieron`} mal${m && m.despues.length < 80 ? `, por ejemplo "${m.antes}" quedó "${m.despues}"` : ''}`; };
+/** Por qué no entró, en palabras de todos los días (los motivos completos quedan guardados y le sirven a la IA para corregirse). */
+export function porQueNo(t) {
+  const p = t.prueba || {};
+  return [p.nombres?.length && !paresPasan(p.nombres) ? cortoPares(p.nombres, 'nombres de platillos') : null, p.escritos?.length && !paresPasan(p.escritos) ? cortoPares(p.escritos, 'textos de portada') : null].filter(Boolean).join('; ') || corto((t.motivos || []).slice(0, 2).join('; '), 300) || 'ninguna parte arregló el problema';
+}
 
 /* ------------------------------ 3. Decidir ------------------------------ */
+
+const ESQUEMA_DECIR = { type: 'object', properties: { regla: { type: 'string', description: 'La regla en una frase, máximo 200 caracteres.' }, explicacion: { type: 'string', description: 'Para el dueño, que no programa: qué cambia en las páginas nuevas, en una o dos frases cortas.' } }, required: ['regla', 'explicacion'] };
+/** Si parte de la regla no pasó la prueba, lo que se le dice a Sebastián es solo lo que de verdad quedó. */
+export async function describir(w, efecto, ps, pedir) {
+  const que = Object.keys(efecto).filter((k) => k !== 'donde' && k !== 'revision');
+  if (que.length === 1 && que[0] === 'textos') {
+    const c = efecto.textos.map((x) => `"${x.a}" en lugar de "${x.de}"`).join(', ');
+    return { regla: `Se escribe ${c}.`, explicacion: `En las páginas nuevas se escribe ${c}. El nombre del negocio y las reseñas no se tocan.` };
+  }
+  const pedidas = [w.textos.length && 'textos', w.estilos && 'css', w.instruccion && 'instruccion'].filter(Boolean);
+  if (pedidas.every((k) => que.includes(k)) && (!w.instruccion || efecto.donde.length === w.donde.length)) return {};
+  const r = await pedir({ system: 'Resumes una regla de un generador de páginas web sin exagerar: di solo lo que hacen las partes que quedaron. Nada de nombres de negocios ni palabras técnicas.', schema: ESQUEMA_DECIR, model: config.anthropicModel, max_tokens: 500,
+    contenido: `La regla se planeó así: ${w.regla}\n${w.explicacion}\n\nPartes que quedaron:\n${JSON.stringify(efecto)}\n(textos: cambia esas palabras; css: estilos de esa plantilla; instruccion: indicación a la IA que pone nombres a las fotos o escribe textos; revision: la revisión automática lo comprueba en cada página nueva y lo manda corregir)` }).catch(() => null);
+  return r?.data?.regla && r.data.explicacion ? { regla: corto(sinNombres(r.data.regla, ps), 300), explicacion: corto(sinNombres(r.data.explicacion, ps), 500) } : {};
+}
 
 async function pedidosDe(f, q) { return (await q(`SELECT * FROM prospeccion.pedidos_operadora WHERE id = ANY($1) ORDER BY id`, [f.pedidos])).rows || []; }
 async function parecidosA(ps, q) {
@@ -325,7 +361,7 @@ async function parecidosA(ps, q) {
 
 /** Procesa una regla de la fila de principio a fin. */
 export async function procesar(f, deps = {}) {
-  const q = deps.q || pdb.q, h = deps.h || await herramientas(), g = nuevoGasto(), pedir = medir(g, deps.pedir || h.pedirJSON), ensayo = f.clave.startsWith('ensayo-'), avisar = ensayo ? async () => {} : deps.avisar || avisarRegla;
+  const q = deps.q || pdb.q, h = deps.h || await herramientas(), g = nuevoGasto(), pedir = medir(g, deps.pedir || h.pedirJSON), ensayo = f.clave.startsWith('ensayo'), avisar = ensayo ? async () => {} : deps.avisar || avisarRegla;
   const cerrar = async (estado, campos = {}) => {
     const ahora = await leer(f.id, q);
     if (ahora?.estado !== 'probando') { L(`#${f.id} ya no está en prueba (${ahora?.estado}): no se toca`); return ahora; }
@@ -339,7 +375,7 @@ export async function procesar(f, deps = {}) {
   if (!ps.length) return cerrar('no_paso', { nota: 'ya no existe el pedido' });
   const parecidos = await parecidosA(ps, q);
   let w, t, fallo = '';
-  for (let vuelta = 0; vuelta < 2; vuelta++) {
+  for (let vuelta = 0; vuelta < 3; vuelta++) {
     w = await escribir(ps, { pedir, parecidos, fallo });
     const base = { regla: w.regla || f.regla, explicacion: w.explicacion };
     if (w.igual_a && reglasActivas().some((a) => a.id === w.igual_a)) return cerrar('no_paso', { ...base, nota: `ya lo cumple la regla ${w.igual_a}, así que no hizo falta otra` });
@@ -350,8 +386,9 @@ export async function procesar(f, deps = {}) {
     fallo = `Regla: ${w.regla}\nQué falló: ${t.motivos.join(' | ') || 'ninguna parte arregló el problema'}`;
     L(`#${f.id} vuelta ${vuelta + 1} no pasó: ${corto(fallo, 900)}`);
   }
+  if (t.pasa) Object.assign(w, await describir(w, t.efecto, ps, pedir));
   const campos = { regla: w.regla, explicacion: w.explicacion, efecto: t.efecto, prueba: { ...t.prueba, motivos: t.motivos } };
-  if (!t.pasa) return cerrar('no_paso', { ...campos, nota: corto(t.motivos.slice(0, 2).join('; '), 400) || 'ninguna parte arregló el problema' });
+  if (!t.pasa) return cerrar('no_paso', { ...campos, nota: porQueNo(t) });
   if (w.contradice && reglasActivas().some((a) => a.id === w.contradice)) return cerrar('pregunta', { ...campos, contra: w.contradice, nota: null });
   return cerrar('aplicada', { ...campos, contra: null, nota: null });
 }
@@ -370,7 +407,7 @@ export function trabajar(deps = {}) {
         console.error('[reglas generador]', f.id, e.message);
         if (f.intentos < 3) { await poner(f.id, 'en_fila', { q }); await new Promise((r) => setTimeout(r, deps.espera ?? 60000)); } else {
           await poner(f.id, 'no_paso', { q, nota: `no se pudo probar: ${corto(e.message, 200)}` });
-          if (!f.clave.startsWith('ensayo-')) await (deps.avisar || avisarRegla)(await leer(f.id, q), { q });
+          if (!f.clave.startsWith('ensayo')) await (deps.avisar || avisarRegla)(await leer(f.id, q), { q });
         }
       }
     }
@@ -386,7 +423,7 @@ export function textoRegla(r, ped, { activas = reglasActivas() } = {}) {
   const n = (r.prueba?.muestras || []).length, costo = `Costó ${Number(r.usd || 0).toFixed(2)} dólares de IA.`, de = ped ? `Salió del pedido #${ped.grupo || ped.id}: "${corto(ped.pedido, 160)}"` : null;
   const partes = r.efecto || {}, solo = partes.revision && !partes.textos && !partes.css && !partes.instruccion;
   const porque = String(r.nota || '').replace(/\.+$/, '');
-  if (r.estado === 'aplicada') return [`Regla ${r.id} activa para las páginas nuevas.`, r.explicacion, de, `La probé en ${n} sitios de muestra, en celular y computadora: ${solo ? 'la revisión automática ya nota el problema y lo manda corregir' : 'arregla el problema y no daña lo demás'}. Las páginas ya hechas no cambian.`, costo, `Todas las reglas: ${PAGINA()}`].filter(Boolean).join('\n\n');
+  if (r.estado === 'aplicada') return [`Regla ${r.id} activa para las páginas nuevas.`, r.explicacion, partes.css ? `El cambio de estilo vale para ${partes.css.length > 1 ? 'las plantillas' : 'la plantilla'} ${partes.css.map((c) => c.letra).join(', ')}${partes.revision ? '; en las demás, la revisión automática lo nota y lo manda corregir' : ''}.` : null, de, `La probé en ${n} sitios de muestra, en celular y computadora: ${solo ? 'la revisión automática ya nota el problema y lo manda corregir' : 'arregla el problema y no daña lo demás'}. Las páginas ya hechas no cambian.`, costo, `Todas las reglas: ${PAGINA()}`].filter(Boolean).join('\n\n');
   if (r.estado === 'pregunta') return [`La regla ${r.id} pasó la prueba, pero choca con la regla ${r.contra}, que ya está activa. ¿Con cuál me quedo?`, `La nueva: ${r.regla}`, `La de antes: ${activas.find((a) => a.id === r.contra)?.regla || `regla ${r.contra}`}`, de, 'Mientras no contestes, sigue la de antes.', costo].filter(Boolean).join('\n\n');
   return [`El pedido #${ped?.grupo || ped?.id || '?'} no entró al generador; las páginas nuevas siguen igual.`, `Por qué: ${porque}.`, ped ? `Pedido: "${corto(ped.pedido, 160)}"` : null, costo].filter(Boolean).join('\n\n');
 }
@@ -424,20 +461,20 @@ export async function atenderBotonRegla(data, { q = pdb.q, empezar = true } = {}
 
 const esc = (t) => String(t ?? '').replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
 const ESTADO = { aplicada: ['Activa', '#1B7F4B'], pregunta: ['Espera tu respuesta', '#8A6D00'], en_fila: ['En fila', '#666'], probando: ['Probándose', '#3558A8'], no_paso: ['No entró', '#B3261E'], quitada: ['Quitada', '#666'], ensayo_paso: ['Pasa la prueba, sin activar', '#3558A8'] };
-export async function listar({ q = pdb.q } = {}) { await migrar({ q }); return (await q(`SELECT id, clave, regla, explicacion, estado, efecto, prueba, usd, activada, actualizado FROM prospeccion.reglas_candidatas WHERE estado = ANY($1) ORDER BY (estado='aplicada') DESC, (estado='pregunta') DESC, id DESC LIMIT 200`, [Object.keys(ESTADO)])).rows || []; }
+export async function listar({ q = pdb.q, ensayos = false } = {}) { await migrar({ q }); return (await q(`SELECT id, clave, regla, explicacion, estado, efecto, prueba, usd, activada, actualizado FROM prospeccion.reglas_candidatas WHERE estado = ANY($1) AND ($2 OR clave NOT LIKE 'ensayo%') ORDER BY (estado='aplicada') DESC, (estado='pregunta') DESC, id DESC LIMIT 200`, [Object.keys(ESTADO), ensayos])).rows || []; }
 /** Página pública sin datos de negocios: solo la regla y las capturas de las páginas de prueba. */
 export function pagina(rs) {
   const filas = rs.map((r) => {
-    const [t, color] = ESTADO[r.estado], caps = [...(r.prueba?.completa || []), ...(r.prueba?.css || []).flatMap((c) => c.resultados || [])].filter((x) => x.tipo === 'muestra' && x.capturas), nombres = r.prueba?.muestras || [];
-    return `<article><p class="e" style="color:${color}">Regla ${r.id} · ${String(r.clave).startsWith('ensayo-') ? 'Ensayo · ' : ''}${esc(t)}</p><h2>${esc(r.explicacion ? r.regla : 'Todavía se está escribiendo')}</h2>${r.explicacion ? `<p>${esc(r.explicacion)}</p>` : ''}<p class="d">${nombres.length ? `Probada en ${nombres.length} sitios de muestra · ` : ''}${Number(r.usd || 0).toFixed(2)} dólares de IA${r.activada ? ` · activa desde el ${new Date(r.activada).toLocaleDateString('es-MX', { timeZone: 'America/Merida', day: 'numeric', month: 'long' })}` : ''}</p>${caps.slice(0, 2).map((c) => `<p class="d">Plantilla ${esc(c.letra)}: <a href="${esc(c.capturas.antes[0])}">antes</a> · <a href="${esc(c.capturas.despues[0])}">después</a></p>`).join('')}</article>`;
+    const [t, color] = ESTADO[r.estado], todas = [...(r.prueba?.completa || []), ...(r.prueba?.css || []).flatMap((c) => c.resultados || [])].filter((x) => x.tipo === 'muestra' && x.capturas?.antes?.[0] && x.capturas?.despues?.[0]), caps = todas.filter((x, i) => todas.findIndex((y) => y.letra === x.letra) === i), nombres = r.prueba?.muestras || [];
+    return `<article><p class="e" style="color:${color}">Regla ${r.id} · ${String(r.clave).startsWith('ensayo') ? 'Ensayo · ' : ''}${esc(t)}</p><h2>${esc(r.explicacion ? r.regla : 'Todavía se está escribiendo')}</h2>${r.estado === 'no_paso' ? '<p>No pasó la prueba. Las páginas nuevas siguen igual.</p>' : r.explicacion ? `<p>${esc(r.explicacion)}</p>` : ''}<p class="d">${nombres.length ? `Probada en ${nombres.length} sitios de muestra · ` : ''}${Number(r.usd || 0).toFixed(2)} dólares de IA${r.activada ? ` · activa desde el ${new Date(r.activada).toLocaleDateString('es-MX', { timeZone: 'America/Merida', day: 'numeric', month: 'long' })}` : ''}</p>${caps.slice(0, 2).map((c) => `<p class="d">Plantilla ${esc(c.letra)}: <a href="${esc(c.capturas.antes[0])}">antes</a> · <a href="${esc(c.capturas.despues[0])}">después</a></p>`).join('')}</article>`;
   }).join('');
   return `<!doctype html><html lang="es"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="robots" content="noindex"><title>Reglas del generador</title><style>body{font:16px/1.5 system-ui,sans-serif;margin:0;padding:20px;color:#1d1d1f;background:#f6f6f4}main{max-width:720px;margin:0 auto}h1{font-size:24px;margin:0 0 4px}article{background:#fff;border-radius:12px;padding:16px 18px;margin-top:14px}h2{font-size:18px;line-height:1.35;margin:4px 0 6px}p{margin:6px 0}.e{font-weight:600;font-size:14px}.d{color:#5c5c5c;font-size:14px}a{color:#3558A8}</style></head><body><main><h1>Reglas del generador</h1><p>Salen de los pedidos que marcas "Al generador". Valen solo para las páginas nuevas.</p>${filas || '<article><p>Todavía no hay ninguna. En cuanto marques un pedido "Al generador", aparece aquí.</p></article>'}</main></body></html>`;
 }
 
 export function rutas(app) {
   const no = { 'cache-control': 'no-store', 'x-robots-tag': 'noindex' };
-  app.get('/plantillas/reglas', async (c) => (pdb.activo() ? c.html(pagina(await listar()), 200, no) : c.text('sin base', 503)));
-  app.get('/plantillas/reglas.json', async (c) => (pdb.activo() ? c.json({ encendido: activo(), en_memoria: reglasActivas().map((r) => r.id), reglas: (await listar()).map(({ id, regla, explicacion, estado, usd: u, efecto }) => ({ id, regla: explicacion ? regla : null, estado, usd: Number(u), partes: Object.keys(efecto || {}) })) }, 200, no) : c.json({ encendido: false }, 503)));
+  app.get('/plantillas/reglas', async (c) => (pdb.activo() ? c.html(pagina(await listar({ ensayos: c.req.query('ensayos') === '1' })), 200, no) : c.text('sin base', 503)));
+  app.get('/plantillas/reglas.json', async (c) => (pdb.activo() ? c.json({ encendido: activo(), en_memoria: reglasActivas().map((r) => r.id), reglas: (await listar({ ensayos: c.req.query('ensayos') === '1' })).map(({ id, regla, explicacion, estado, usd: u, efecto }) => ({ id, regla: explicacion ? regla : null, estado, usd: Number(u), partes: Object.keys(efecto || {}) })) }, 200, no) : c.json({ encendido: false }, 503)));
 }
 
 /** Pedidos ya marcados "Al generador" antes de que el botón hiciera algo: entran a la fila. */
@@ -460,11 +497,13 @@ export async function iniciar() {
       await pdb.q(`UPDATE prospeccion.reglas_candidatas SET estado='en_fila' WHERE estado='probando' AND actualizado < $1`, [desde]);
       const m = await encolarMarcados();
       L(`marcados antes: ${m.length ? m.map((x) => `#${x}`).join(', ') : 'ninguno'}`);
-      for (const g of ENSAYOS) await encolarPedido(g, { empezar: false, ensayo: true });
+      for (const g of ENSAYOS) await encolarPedido(g, { empezar: false, ensayo: ENSAYO });
       await trabajar();
     } catch (e) { console.error('[reglas generador] arranque', e.message); }
   }, 100000).unref?.();
 }
 // Ensayo con pedidos reales sin decidir (27-dic-2026): se escriben y se prueban de verdad, sin activarse y sin avisar.
 // Dos de nombres de platillos, uno de una palabra, uno de estilos y uno que solo le sirve a ese negocio. Cada uno corre una vez.
-export const ENSAYOS = [47, 60, 27, 116];
+export const ENSAYOS = [47, 60, 27];
+/** Súbelo para volver a ensayar los mismos después de cambiar cómo se escribe o se prueba. 2: nombres comprobados con la foto. */
+const ENSAYO = 2;

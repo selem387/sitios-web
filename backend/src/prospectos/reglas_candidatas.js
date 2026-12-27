@@ -18,7 +18,7 @@ import { migrarPedidos } from './pedidos.js';
 // pedirJSON contesta {data, usage}. Se leía directo y nunca se clasificó nada hasta el 27-dic-2026.
 const datos = (r) => r?.data ?? r ?? {};
 /** Filas que salieron del botón "Al generador" (reglas_generador.js). */
-const DEL_BOTON = /^(pedido|ensayo)-\d+$/;
+const DEL_BOTON = /^(pedido|ensayo\d*)-\d+$/;
 const corto = (s, n) => (s == null ? '' : String(s).replace(/\s+/g, ' ').trim().slice(0, n));
 
 // Lo que el generador y la revisión ya cumplen: una candidata que diga lo mismo no se propone.
