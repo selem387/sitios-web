@@ -91,6 +91,8 @@ test('fechas especiales: lo que salió de un evento o un descuento grande no es 
   assert.equal(marca({ evidencias: ['h2'], nombre: 'Invitación a celebrar', gancho: 'Abre anunciando un aniversario' }), 'evento', 'la forma lo pide'); assert.equal(marca({ evidencias: ['h2'], pasos: ['Di la promoción del día', 'Cierra'] }), 'descuento'); assert.equal(marca({ evidencias: ['h2'], ocasion: 'evento' }), 'evento');
   for (const t of ['Café 100% de Chiapas con envío gratis', '10% de descuento los martes', 'café #navidad #cdmx', 'A mitad de camino entre tu casa y la oficina', 'Cosas bonitas para regalar', 'Abrimos todos los días']) assert.equal(picoDe({ texto: t }), null, t);
   for (const t of ['2x1 en tacos', 'Hoy regalamos un postre', 'cincuenta y 50 por ciento menos', 'Gran apertura', 'feliz nochebuena', 'Día de las Madres con nosotros']) assert.ok(picoDe({ texto: t }), t);
+  assert.equal(marca({ evidencias: ['h2'], nombre: 'Viernes social', pasos: ['Muestra una reunión y celebración', 'Cierra'] }), null, 'la palabra suelta en un paso no lo vuelve de evento');
+  assert.equal(picoDe({ texto: 'Abrimos domingos y días festivos' }), null); assert.ok(picoDe({ texto: 'Receta festiva' })); assert.equal(picoDe({ tipo: 'anuncio', texto: 'Rollos a tu gusto 🎅 y agua gratis' }), null); assert.ok(picoDe({ tipo: 'anuncio', texto: '2x1 en rollos 🎅' })); assert.ok(picoDe({ tipo: 'anuncio', texto: 'Aparta tu posada' }));
   assert.deepEqual(conMarca([F({ evidencias: ['h1'] }), F({ evidencias: ['h2'] })], H3).map((f) => Boolean(f.especial)), [true, false]);
 });
 test('fórmulas: si la IA contesta vacío se le pide una vez más, y las de diario van primero', async () => {
