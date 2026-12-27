@@ -176,6 +176,8 @@ if (process.env.NODE_ENV !== 'test') (await import('./semillas/index.js')).inici
 registerProspectosRoutes(app);
 registerSenalesRoutes(app);
 registerCalendarioRoutes(app, wrap);
+// Analizador de TimeWins para clientes (27-dic-2026). Cerrado a clientes hasta que Sebastián diga.
+{ const Z = await import('./analizador/index.js'); Z.registrarAnalizador(app); if (process.env.NODE_ENV !== 'test') setTimeout(() => Z.iniciarAnalizador().catch((e) => console.error('[analizador]', e.message)), 110000).unref?.(); }
 // Prueba de plantillas (13-dic-2026): toda plantilla nueva o cambiada pasa la revisión visual antes de quedar lista para
 // que Sebastián la apruebe; las correcciones que la dejan pasar se cargan aquí y salen en todas sus páginas.
 {
