@@ -333,17 +333,21 @@ export async function resultados() {
 
 const urlPrueba = (letra) => `${config.publicUrl}/p/${TOKEN}/${letra}`;
 
-/** Arma la página de prueba de una plantilla con el generador general. → {html, perfil, datos} */
-export async function armarPrueba(op, { pedirJSON = null, fotos = null, logo = undefined, dbx = null } = {}) {
+/**
+ * Arma la página de prueba de una plantilla con el generador general. → {html, perfil, datos, fotos}
+ * `nueva`: como una página recién generada, con las reglas activas. `leer(url, negocio)`: la IA vuelve a nombrar las fotos.
+ */
+export async function armarPrueba(op, { pedirJSON = null, fotos = null, logo = undefined, dbx = null, nueva = false, leer = null } = {}) {
   const perfil = await perfilDe(op);
   const datos = await datosDe(perfil, { db: dbx, pedirJSON });
   const { brief, textos } = briefDePrueba(perfil, datos);
   const mat = matDePrueba(perfil, datos, { fotos: fotos ?? await fotosDe(perfil, datos, { pedirJSON }), logo: logo === undefined ? await logoDe(datos) : logo });
   const { renderPropuestas } = await import('./propuestas_html.js');
-  const r = await renderPropuestas(brief, mat, textos, { solo: op.letra });
+  if (leer) await Promise.all(mat.fotos.map(async (f) => { f.nombre = (await leer(f.url, datos.nombre).catch(() => null))?.nombre || f.nombre; }));
+  const r = await renderPropuestas(brief, mat, textos, { solo: op.letra, ...(nueva ? { desdeCero: true } : {}) });
   const pg = r.paginas.find((p) => p.letra === op.letra);
   if (!pg) throw new Error(`el generador no armó la ${op.letra} con un negocio de ${perfil.arquetipo}`);
-  return { html: pg.html, perfil, datos };
+  return { html: pg.html, perfil, datos, fotos: mat.fotos };
 }
 
 // La página de prueba lleva fotos de un banco de imágenes, un logo y textos inventados: la revisión con IA juzga el diseño

@@ -634,6 +634,10 @@ export async function textoPromocion(a, r, { negocio = '', leer = null } = {}) {
 export const PROMO_V = 1;
 export const sinRevisarPromo = (an = {}) => ['flyer', 'otro'].includes(an.tipo) && !an.menu?.length && an.promo_v !== PROMO_V;
 
+const vistaDe = (buf) => sharp(buf).rotate().resize(1568, 1568, { fit: 'inside', withoutEnlargement: true }).jpeg({ quality: 85 }).toBuffer();
+/** Lee una foto igual que las de un negocio nuevo (mismo modelo e instrucciones, con las reglas activas), sin guardar nada. */
+export const leerFoto = async (url, negocio = '') => visionJSON(await vistaDe(await descargar(url)), 'image/jpeg', negocio);
+
 export async function analizarAsset(a, { negocio = '' } = {}) {
   // Logos recortados con la caja justa del modelo (antes de 10-nov-2026) salían con las letras cortadas: esos análisis
   // se rehacen una vez (solo los que tienen logo) para recortarlo con margen.
@@ -655,8 +659,7 @@ export async function analizarAsset(a, { negocio = '' } = {}) {
   const giro = (meta.orientation || 1) >= 5;
   const W = giro ? meta.height : meta.width, H = giro ? meta.width : meta.height;
   // Para el modelo: lado largo ≤ 1568 px; las cajas vienen en fracciones, así que sirven para el original.
-  const vista = await sharp(original).rotate().resize(1568, 1568, { fit: 'inside', withoutEnlargement: true }).jpeg({ quality: 85 }).toBuffer();
-  const v = await visionJSON(vista, 'image/jpeg', negocio);
+  const v = await visionJSON(await vistaDe(original), 'image/jpeg', negocio);
   const out = { version: VERSION, promo_v: PROMO_V, tipo: v.tipo, es_captura: !!v.es_captura_pantalla, personas: !!v.personas, aislable: !!v.aislable && !v.personas, calidad: v.calidad, descripcion: v.descripcion,
     colores: (v.colores || []).filter((c) => /^#[0-9a-f]{6}$/i.test(c)), menu: v.menu || null, resena: v.resena?.texto ? v.resena : null, ancho: W, alto: H };
 
