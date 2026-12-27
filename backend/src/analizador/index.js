@@ -11,7 +11,7 @@ import * as pdb from '../prospectos/db.js';
 import { encendido } from '../prospectos/automaticos.js';
 import * as D from './datos.js';
 import { buscar, redesDe } from './lugares.js';
-import { escribirFrases } from './frases.js';
+import { escribirFrases, VERSION } from './frases.js';
 import * as V from './pagina.js';
 
 const SIN = { 'cache-control': 'no-store', 'x-robots-tag': 'noindex' }, HOY = 'analizador_ejemplo';
@@ -124,6 +124,10 @@ export function registrarAnalizador(app, deps = {}) {
 /** Al arrancar: deja lista la muestra, con sus frases escritas, y dice en el registro su enlace y si está abierto. */
 export async function iniciarAnalizador({ pedir = null, base = 'https://websites.timewins.ai' } = {}) {
   if (!pdb.activo()) return null;
+  await ejemplo();
+  // Con instrucciones nuevas, la muestra estrena frases (unas milésimas de dólar, una vez por versión).
+  const cambio = await pdb.q(`INSERT INTO prospeccion.config (clave, valor) VALUES ('analizador_muestra_frases',$1) ON CONFLICT (clave) DO UPDATE SET valor=EXCLUDED.valor WHERE prospeccion.config.valor <> EXCLUDED.valor RETURNING valor`, [VERSION]);
+  if (cambio.rows.length) await pdb.q(`UPDATE prospeccion.analizador SET frases='{}', intentos='{}' WHERE place_id='ejemplo' AND cuenta_id IS NULL`);
   const { llave, n } = await ejemplo(), a = await D.analisis(n);
   await escribirFrases(n, a.ideas, { pedir });
   const u = `${base}/analizador/ejemplo/${llave}`;

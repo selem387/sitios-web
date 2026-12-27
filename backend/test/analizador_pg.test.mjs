@@ -90,6 +90,8 @@ test('Analizador para clientes', { skip: !PG && 'sin PRUEBAS_PG_URL' }, async (t
   await t.test('la muestra: solo con su enlace, sin sesión, y no cambia al reiniciar', async () => {
     quien = null; const u = await Z.iniciarAnalizador({ pedir: async () => ({ data: { frases: [{ id: 'm1', frase }] } }) }), r = await ver(u.replace(SITIO, '')); assert.equal(r.s, 200); assert.match(r.t, /negocio de muestra/); assert.match(r.t, /@impala/); assert.match(r.t, /este rincón/); assert.match(r.t, /noindex/);
     assert.equal((await ver('/analizador/ejemplo/otra')).s, 404); assert.equal((await ver('/analizador/ejemplo/otra/frases')).s, 404); assert.equal(await Z.iniciarAnalizador({ pedir: async () => ({ data: {} }) }), u);
+    const muestra = async () => JSON.parse((await ver(`${u.replace(SITIO, '')}/frases`)).t).frases.m1; assert.equal(await muestra(), frase, 'misma versión: no se borra');
+    await q(`UPDATE prospeccion.config SET valor='vieja' WHERE clave='analizador_muestra_frases'`); await Z.iniciarAnalizador({ pedir: async () => ({ data: { frases: [{ id: 'm1', frase: 'Una frase nueva para abrir' }] } }) }); assert.equal(await muestra(), 'Una frase nueva para abrir', 'versión nueva: se reescribe');
     assert.equal((await q(`SELECT count(*)::int n FROM prospeccion.analizador WHERE place_id='ejemplo'`)).rows[0].n, 1); assert.ok(registros.some((x) => x.includes('[analizador] clientes: ABIERTO')));
     assert.equal((await q('SELECT coalesce(sum(consultas),0)::int n FROM prospeccion.estudio_consultas')).rows[0].n, 0, 'ninguna búsqueda en redes');
   });
