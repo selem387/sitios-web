@@ -6,6 +6,9 @@ import { VIGENCIA, migrar as migrarEstudios, cuentasDe } from '../mes/estudio/in
 import { conMarca } from '../mes/estudio/especial.js';
 import { ligaBuena } from '../mes/estudio/reglas.js';
 import { mismaCiudad } from '../mes/estudio/lugar.js';
+import { juntarDudas } from '../mes/estudio/dudas.js';
+import { temporadasDe } from '../mes/estudio/temporadas.js';
+import { puntuar } from '../mes/aprender.js';
 import { ciudadDe } from './lugares.js';
 
 const DIA = 86400e3;
@@ -107,6 +110,14 @@ export async function guardarCompetidores(id, lista) {
   return l;
 }
 
+/* ---------------- Su giro ---------------- */
+/** Google a veces lo pone en otra categoría: aquí lo cambia él. Sus frases eran del giro anterior. → fila | null */
+export async function cambiarGiro(id, clave) {
+  const g = giroPorClave(clave);
+  if (!g) return null;
+  return uno(`UPDATE prospeccion.analizador SET giro=$2, frases=CASE WHEN giro=$2 THEN frases ELSE '{}' END, intentos=CASE WHEN giro=$2 THEN intentos ELSE '{}' END WHERE id=$1 RETURNING *`, [id, g.clave]);
+}
+
 /* ---------------- El análisis ---------------- */
 /** ¿Esa cuenta o esa página es la del propio negocio? Lo suyo no es su competencia. */
 export function esSuya(n, autor, nombre = '') {
@@ -114,6 +125,22 @@ export function esSuya(n, autor, nombre = '') {
   return Boolean((ig && a === ig) || (suyo.length > 3 && (a === suyo || norm(nombre).replace(/ /g, '') === suyo)));
 }
 const buena = (h) => h && ligaBuena(h.red, h.url);
+
+/** Lo que ya salió en sus redes por medio de nosotros y ya se midió (mes/resultados.js). → { medidas, mejores: [{ url, red, metricas }] } | null */
+async function misResultados(n) {
+  if (!(await uno(`SELECT to_regclass('prospeccion.resultados') AS t`)).t) return null;
+  const filas = (await pdb.q(`SELECT r.pieza, r.red, r.permalink, r.metricas, r.rasgos FROM prospeccion.resultados r JOIN prospeccion.negocios x ON x.id = r.negocio_id WHERE x.place_id=$1 AND r.fuente='meta' AND r.metricas IS NOT NULL ORDER BY r.publicada_en DESC LIMIT 200`, [n.place_id])).rows;
+  if (!filas.length) return null;
+  const puntos = new Map(puntuar(filas).map((x) => [x.pieza, x.puntos])), v = new Set();
+  return { medidas: new Set(filas.map((f) => f.pieza)).size, mejores: filas.filter((f) => /^https:\/\/www\.(instagram|facebook)\.com\//.test(f.permalink || '') && puntos.get(f.pieza) > 0 && !v.has(f.pieza) && v.add(f.pieza)).sort((a, b) => puntos.get(b.pieza) - puntos.get(a.pieza)).slice(0, 3).map((f) => ({ url: f.permalink, red: f.red, metricas: f.metricas })) };
+}
+/** Lo que se calculó además de los hallazgos (mes/estudio/medidas.js, dudas.js, temporadas.js). Un estudio de antes no lo trae, y entonces no se enseña. */
+async function loDemas(n, mes, semana, ahora) {
+  const p = mes?.propia, suya = p && (n.place_id === 'ejemplo-eventos' || esSuya(n, p.autor)) ? p : null;
+  return { base: mes ? { publicaciones: mes.publicaciones, cuentas: mes.cuentas } : null, funciona: mes?.funciona || null, oportunidades: mes?.oportunidades || [], ritmo: (mes?.ritmo || []).filter((x) => !esSuya(n, x.autor)), anuncios: mes?.anuncios || null,
+    dudas: juntarDudas(mes?.dudas, semana?.dudas), buscan: mes?.sugerencias || [], resenas: mes?.resenas?.negocios ? mes.resenas : null, suben: semana?.suben || [], bajan: semana?.bajan || [], comparado_con: semana ? semana.comparado_con || 0 : null,
+    temporadas: n.giro ? temporadasDe(n.giro, { ahora }) : [], propia: suya, resultados: await misResultados(n).catch((e) => { console.error('[analizador] resultados', e.message); return null; }) };
+}
 
 /**
  * Lo que se le enseña, solo con lo ya guardado. Competencia y anuncios son de su giro en su ciudad; lo viral es de su giro en todo México, así
@@ -124,7 +151,7 @@ export async function analisis(n, { ahora = new Date() } = {}) {
   await migrar();
   const giro = n.giro ? giroPorClave(n.giro) : null, vacio = { giro, competencia: [], anuncios: [], virales: [], ideas: [], visto: {}, falta: ['mes', 'semana'], sin_datos: (n.competidores || []).map((c) => c.usuario) };
   if (!giro) return vacio;
-  const filas = (await pdb.q(`SELECT DISTINCT ON (tipo, ciudad) tipo, ciudad, periodo, hallazgos, formulas, listo_en FROM prospeccion.estudios
+  const filas = (await pdb.q(`SELECT DISTINCT ON (tipo, ciudad) tipo, ciudad, periodo, hallazgos, formulas, listo_en, analisis FROM prospeccion.estudios
     WHERE giro=$1 AND estado='listo' AND listo_en IS NOT NULL ORDER BY tipo, ciudad, listo_en DESC`, [n.giro])).rows.filter((f) => ahora - new Date(f.listo_en) < VIGENCIA[f.tipo] * DIA);
   const suya = (f) => mismaCiudad(f.ciudad, n.ciudad), mes = filas.find((f) => f.tipo === 'mes' && suya(f)), semana = filas.find((f) => f.tipo === 'semana' && suya(f)) || filas.filter((f) => f.tipo === 'semana').sort((a, b) => new Date(b.listo_en) - new Date(a.listo_en))[0];
   const elegidas = new Set((n.competidores || []).map((c) => c.usuario)), grupos = new Map();
@@ -132,7 +159,8 @@ export async function analisis(n, { ahora = new Date() } = {}) {
   const competencia = [...grupos].map(([autor, posts]) => ({ autor, elegida: elegidas.has(String(autor).toLowerCase()), posts })).sort((a, b) => b.elegida - a.elegida);
   const ideas = [semana, mes].filter(Boolean).flatMap((f) => conMarca(f.formulas, f.hallazgos).filter((x) => !x.especial).map((x) => ({ id: x.id, nombre: x.nombre, gancho: x.gancho, pasos: x.pasos || [], por_que: x.por_que, de: f.tipo, vistas: (x.evidencias || []).map((e) => f.hallazgos.find((h) => h.id === e)).filter(buena) })))
     .filter((x) => x.vistas.length);
-  return { giro, competencia, anuncios: (mes?.hallazgos || []).filter((x) => x.tipo === 'anuncio' && buena(x) && !esSuya(n, x.autor)).sort((a, b) => (b.metricas?.dias_activo || 0) - (a.metricas?.dias_activo || 0)), virales: (semana?.hallazgos || []).filter((x) => x.tipo === 'viral' && buena(x)), ideas,
+  const mas = { ...(await loDemas(n, mes?.analisis, semana?.analisis, ahora)) };
+  return { giro, mas, competencia, anuncios: (mes?.hallazgos || []).filter((x) => x.tipo === 'anuncio' && buena(x) && !esSuya(n, x.autor)).sort((a, b) => (b.metricas?.dias_activo || 0) - (a.metricas?.dias_activo || 0)), virales: (semana?.hallazgos || []).filter((x) => x.tipo === 'viral' && buena(x)), ideas,
     visto: { mes: mes?.listo_en || null, semana: semana?.listo_en || null }, falta: [!mes && 'mes', !semana && 'semana'].filter(Boolean), sin_datos: [...elegidas].filter((u) => !competencia.some((c) => String(c.autor).toLowerCase() === u)) };
 }
 

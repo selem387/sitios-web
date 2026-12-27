@@ -86,6 +86,14 @@ test('Analizador para clientes', { skip: !PG && 'sin PRUEBAS_PG_URL' }, async (t
     const n = pedidosGoogle; r = await manda('/analizador/buscar', { q: 'Otra más zz' }); assert.match(r.t, /muchas búsquedas hoy/); assert.equal(pedidosGoogle, n, 'pasado el tope ya no pregunta');
     quien = ANA; places = []; await manda('/analizador/buscar', { q: 'Nada de Ana zz' }); assert.equal(pedidosGoogle, n + 1, 'el tope de uno no frena a otro');
   });
+  await t.test('cambia su giro; pedir un estudio solo puede el operador general, y nunca con un cliente', async () => {
+    const O = await import('../src/mes/estudio/objetivos.js'), mio = (await q('SELECT id FROM prospeccion.analizador WHERE cuenta_id=$1 AND activo', [BETO.id])).rows[0].id;
+    quien = BETO; let r = await ver(`/analizador/${mio}/giro`); assert.match(r.t, /<option value="cafeteria" selected>/); assert.match(r.t, /Salones y jardines de eventos/);
+    assert.equal((await manda(`/analizador/${mio}/giro`, { giro: 'inventado' })).s, 303); assert.equal((await q('SELECT giro FROM prospeccion.analizador WHERE id=$1', [mio])).rows[0].giro, 'cafeteria');
+    await manda(`/analizador/${mio}/giro`, { giro: 'eventos' }); assert.equal((await q('SELECT giro FROM prospeccion.analizador WHERE id=$1', [mio])).rows[0].giro, 'eventos'); r = await ver(`/analizador/${mio}`); assert.match(r.t, /Salones y jardines de eventos en Cancún/); assert.ok(!r.t.includes('Estudiarlo ahora'));
+    assert.equal((await manda(`/analizador/${mio}/estudiar`, {})).s, 404); assert.equal(await O.objetivoDe('eventos', 'Cancún'), null); quien = ANA; assert.equal((await manda(`/analizador/${mio}/giro`, { giro: 'bar' })).s, 404, 'el de otro no');
+    quien = JEFE; r = await ver(`/analizador/${mio}`); assert.match(r.t, /Estudiarlo ahora/); assert.equal((await manda(`/analizador/${mio}/estudiar`, {})).s, 303); const o = await O.objetivoDe('eventos', 'Cancún'); assert.equal(o.estado, 'Quintana Roo'); assert.ok(o.pedido); assert.match((await ver(`/analizador/${mio}`)).t, /Ya está pedido/);
+  });
   await t.test('un estudio vencido ya no se enseña', async () => { const a = await D.analisis({ nombre: 'X', giro: 'pizzeria', ciudad: 'Mérida', redes: {}, competidores: [] }); assert.deepEqual([a.competencia.length, a.falta.includes('mes')], [0, true]); });
   await t.test('la muestra: solo con su enlace, sin sesión, y no cambia al reiniciar', async () => {
     quien = null; const u = await Z.iniciarAnalizador({ pedir: async () => ({ data: { frases: [{ id: 'm1', frase }] } }) }), r = await ver(u.replace(SITIO, '')); assert.equal(r.s, 200); assert.match(r.t, /negocio de muestra/); assert.match(r.t, /@impala/); assert.match(r.t, /este rincón/); assert.match(r.t, /noindex/);
