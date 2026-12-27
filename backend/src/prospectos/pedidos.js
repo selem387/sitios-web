@@ -413,3 +413,17 @@ export async function listarPedidos({ dias = 14, limite = 200 } = {}, { q = pdb.
   const l = Math.min(Math.max(Number(limite) || 200, 1), 1000);
   return (await q(`SELECT * FROM prospeccion.pedidos_operadora WHERE creado > now() - ($1 || ' days')::interval ORDER BY creado DESC LIMIT $2`, [String(d), l])).rows;
 }
+
+/** Solo lectura, al log: qué ha marcado Sebastián y los demás pedidos del equipo, una línea por instrucción. */
+export async function logDecididos({ q = pdb.q } = {}) {
+  await migrarPedidos({ q });
+  const r = await q(`SELECT coalesce(grupo, id) AS grupo, max(decision) AS decision, min(canal) AS canal, min(folio) AS folio, min(negocio) AS negocio, min(giro) AS giro,
+      string_agg(DISTINCT letra, ',') AS letras, string_agg(DISTINCT resultado, ',') AS resultados, (array_agg(pedido ORDER BY id))[1] AS pedido, (array_agg(resumen ORDER BY id DESC))[1] AS resumen,
+      left((array_agg(ediciones::text ORDER BY id DESC) FILTER (WHERE ediciones IS NOT NULL))[1], 1500) AS ediciones
+    FROM prospeccion.pedidos_operadora WHERE canal <> 'prueba' GROUP BY 1 ORDER BY (max(decision) IS NULL), 1`);
+  for (const p of r.rows || []) {
+    const linea = `[decididos] #${p.grupo} ${p.decision || 'sin decidir'} ${p.canal} ${p.folio || '-'} ${p.negocio || ''} (${p.giro || '-'}; ${p.letras || '-'}) ${p.resultados}: ${String(p.pedido).slice(0, p.decision ? 900 : 220)}`;
+    console.log(p.decision ? `${linea} | ${p.resumen || ''} | ${p.ediciones || ''}` : linea);
+  }
+  return r.rows || [];
+}
