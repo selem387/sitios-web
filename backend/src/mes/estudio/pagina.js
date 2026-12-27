@@ -4,6 +4,7 @@
 import { cliente, hayClave, cargarClave, guardarClave } from './consultas.js';
 import { CUESTA, estudiar, girosActivos, migrar, resumen } from './index.js';
 import { giroPorClave } from './giros.js';
+import { conMarca } from './especial.js';
 
 export const DE_PRUEBA = 'cafeteria';
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -59,7 +60,7 @@ export function cuerpoEstudio({ clave, r, giros, corriendo = false, error = '', 
   const formaClave = `<form method="post" action="/negocios/estudio/clave" class="num"><label for="clave">${clave ? 'Cambiar la clave' : 'Clave de ScrapeCreators'}</label><input id="clave" name="clave" type="password" autocomplete="off" autocapitalize="off" spellcheck="false" required><button class="${clave ? 'b2' : 'b1'}">${clave ? 'Cambiarla' : 'Guardar y probar cafeterías'}</button></form>`;
   const estudios = (r?.estudios || []).map((f) => `<section><h2>${esc(giroPorClave(f.giro)?.nombre || f.giro)}: ${f.tipo === 'mes' ? 'competencia y anuncios' : 'lo viral de la semana'}</h2>
 <p>${f.estado === 'listo' ? 'Listo' : f.estado === 'vacio' ? 'Sin suficientes resultados' : f.estado === 'error' ? 'Falló' : 'En proceso'}. Usó ${f.consultas} búsquedas.</p>
-${f.formulas.length ? `<h3>Lo que funciona</h3><ul>${f.formulas.map((x) => `<li><b>${esc(x.nombre)}.</b> ${esc(x.por_que)}</li>`).join('')}</ul>` : ''}
+${f.formulas.length ? `<h3>Lo que funciona</h3><ul>${conMarca(f.formulas, f.hallazgos).map((x) => `<li><b>${esc(x.nombre)}.</b> ${x.especial ? '<b>Solo para fechas especiales.</b> ' : ''}${esc(x.por_que)}</li>`).join('')}</ul>` : ''}
 ${f.hallazgos.length ? `<details><summary>De dónde salió (${f.hallazgos.length})</summary><ul>${f.hallazgos.map((h) => `<li><a href="${esc(/^https:/.test(h.url) ? h.url : '#')}" target="_blank" rel="noopener noreferrer">${esc(h.autor || 'Ver')}</a> ${esc(String(h.texto || '').slice(0, 140))}</li>`).join('')}</ul></details>` : ''}</section>`).join('');
   return `<h1>Estudio de cada giro</h1>
 <p>Mira qué publica y anuncia la competencia y qué se hizo viral. Es una prueba: no cambia ninguna publicación ni se repite solo.</p>

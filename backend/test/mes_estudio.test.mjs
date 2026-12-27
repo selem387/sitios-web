@@ -5,6 +5,8 @@ import { giroDe, giroPorClave } from '../src/mes/estudio/giros.js';
 import { competenciaDe, publicacionesDe, anunciosDe, viralesDe, semanaDe, mesDe, ligaBuena, cuando } from '../src/mes/estudio/reglas.js';
 import { cliente, SinCredito, SinPresupuesto } from '../src/mes/estudio/consultas.js';
 import { sacarFormulas } from '../src/mes/estudio/formulas.js';
+import { picoDe, especialDe, conMarca } from '../src/mes/estudio/especial.js';
+import { revisarOferta } from '../src/mes/ofertas.js';
 import { textoFormulas } from '../src/mes/estudio/texto.js';
 import { escribir } from '../src/mes/guion.js';
 
@@ -79,6 +81,29 @@ test('fórmulas: las que copian se escriben otra vez; ni con una palabra cambiad
   for (const x of ['Brunch', 'Película', 'Vamos']) assert.ok(extra.includes(x)); assert.ok(!extra.includes('Baile'), 'la que no sale con fotos no se repite');
   let n = 0; const cae = await sacarFormulas(HH, { giro: cafe, tipo: 'semana', prefijo: 'x', pedir: async () => { if (n++) throw new Error('caída'); return { data: { formulas: malas } }; } });
   assert.deepEqual(cae.formulas.map((f) => f.nombre), ['La duda resuelta'], 'si la segunda vuelta falla quedan las buenas');
+});
+
+test('fechas especiales: lo que salió de un evento o un descuento grande no es de todos los días', () => {
+  const h = (id, texto) => ({ id, texto }), impala = h('h1', 'Tu cuenta a la mitad ✨ Ven a celebrar el 68 aniversario de Impala con un 50% de descuento'), normal = h('h2', 'Los domingos se hicieron para vivirlos sin prisa'), navidad = h('h3', 'Mándaselo a quien le debes un café 🎄');
+  const H3 = [impala, normal, navidad], marca = (x) => especialDe(F(x), H3)?.es || null;
+  assert.equal(marca({ evidencias: ['h1'] }), 'evento y descuento'); assert.equal(marca({ evidencias: ['h3'] }), 'evento'); assert.equal(marca({ evidencias: ['h2'] }), null);
+  assert.equal(marca({ evidencias: ['h1', 'h2'] }), null, 'también se vio en una cualquiera'); assert.equal(marca({ evidencias: ['h1', 'h3'] }), 'evento y descuento');
+  assert.equal(marca({ evidencias: ['h2'], nombre: 'Invitación a celebrar', gancho: 'Abre anunciando un aniversario' }), 'evento', 'la forma lo pide'); assert.equal(marca({ evidencias: ['h2'], pasos: ['Di la promoción del día', 'Cierra'] }), 'descuento'); assert.equal(marca({ evidencias: ['h2'], ocasion: 'evento' }), 'evento');
+  for (const t of ['Café 100% de Chiapas con envío gratis', '10% de descuento los martes', 'café #navidad #cdmx', 'A mitad de camino entre tu casa y la oficina', 'Cosas bonitas para regalar', 'Abrimos todos los días']) assert.equal(picoDe({ texto: t }), null, t);
+  for (const t of ['2x1 en tacos', 'Hoy regalamos un postre', 'cincuenta y 50 por ciento menos', 'Gran apertura', 'feliz nochebuena', 'Día de las Madres con nosotros']) assert.ok(picoDe({ texto: t }), t);
+  assert.deepEqual(conMarca([F({ evidencias: ['h1'] }), F({ evidencias: ['h2'] })], H3).map((f) => Boolean(f.especial)), [true, false]);
+});
+test('fórmulas: si la IA contesta vacío se le pide una vez más, y las de diario van primero', async () => {
+  let n = 0; const HH = [{ ...H[0], texto: 'Ven a nuestro aniversario con 50% de descuento' }, H[1]];
+  const r = await sacarFormulas(HH, { giro: cafe, tipo: 'semana', prefijo: 'x', pedir: async (o) => { if (!n++) return { data: { formulas: [] } }; assert.match(o.contenido, /lista vacía/); return { data: { formulas: [F({ nombre: 'Del pico', evidencias: ['h1'] }), F({ nombre: 'De diario', evidencias: ['h2'] })] } }; } });
+  assert.equal(n, 2); assert.deepEqual(r.formulas.map((f) => f.nombre), ['De diario', 'Del pico']);
+});
+test('nunca un descuento que el negocio no confirmó, tampoco dicho con palabras', () => {
+  const p = (voz, x = {}) => ({ angulo: 'producto', texto: 'El pan de la casa.', escenas: [{ voz, pantalla: 'x' }], cta: { voz: 'Ven' }, fuente: { cita: 'x' }, ...x }), mal = (v, ofertas = []) => revisarOferta(p(v), { ofertas }, v);
+  for (const t of ['Hoy tu cuenta a la mitad', 'Cincuenta por ciento menos', 'Llévatelo a mitad de precio', 'Con precio especial', 'Te ahorras la mitad', 'El segundo va por nuestra cuenta', 'Dos por uno en lattes', '50% en toda la cuenta', 'Te regalamos el postre', 'Celebra con descuento']) assert.ok(mal(t).length, t);
+  for (const t of ['A mitad de la tarde se antoja', 'Cien por ciento artesanal', 'Una mesa para dos por la tarde', 'El café de siempre', 'La mitad de la mesa pide pan']) assert.deepEqual(mal(t), [], t);
+  const o = [{ tipo: 'promocion', texto: '30% de descuento en pan los martes' }], de = (v) => revisarOferta(p(v, { angulo: 'promocion', fuente: { cita: '30% de descuento en pan' }, texto: v }), { ofertas: o }, v);
+  assert.deepEqual(de('30% de descuento en pan los martes'), []); assert.deepEqual(de('treinta por ciento de descuento en pan los martes'), []); assert.ok(de('cincuenta por ciento de descuento en pan los martes').some((x) => /50%/.test(x)));
 });
 
 const m = { nombre: 'Café Sol', giro: 'cafetería', ciudad: 'Mérida', bio: '', diferenciador: 'El pan hecho en casa', historia: '', calificacion: 4.6, total_resenas: 100, productos: [{ nombre: 'Latte' }], resenas: [], preguntas: [], horarios: '', direccion: { calle: 'Calle 60', colonia: 'Centro', ciudad: 'Mérida' }, contacto: '@cafesol', publicaciones: [],

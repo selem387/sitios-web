@@ -80,6 +80,15 @@ test('Estudio por giro', { skip: !PG && 'sin PRUEBAS_PG_URL' }, async (t) => {
     const luego = await pide(1, '2027-02', new Date(+ahora + 7 * 86400e3)); assert.ok(luego.length && luego.every((f) => !l[0].some((x) => x.id === f.id)), 'a él no se le repite ninguna');
     assert.deepEqual(await pide(6, '2027-04', new Date(+ahora + 90 * 86400e3)), [], 'un estudio viejo ya no cuenta');
   });
+  await t.test('las de fecha especial no llegan a ningún negocio, ni las que ya estaban guardadas', async () => {
+    const H = [{ id: 'h1', texto: 'Aniversario con 50% de descuento en toda la cuenta' }, { id: 'h2', texto: 'El latte de siempre en la mesa de la ventana' }], fo = (i, ev) => ({ id: `tacos-${i}`, nombre: `T${i}`, gancho: 'Abre con una duda', pasos: ['Responde', 'Invita'], angulos: ['pregunta'], evidencias: [ev], con_fotos: true });
+    await q(`INSERT INTO prospeccion.estudios (giro, ciudad, tipo, periodo, estado, hallazgos, formulas, listo_en) VALUES ('taqueria','Mérida','mes','x','listo',$1,$2,now())`, [JSON.stringify(H), JSON.stringify([fo(1, 'h1'), fo(2, 'h2'), fo(3, 'h1')])]);
+    assert.deepEqual((await E.vigentes('taqueria')).map((f) => f.id), ['tacos-2']); assert.equal((await E.vigentes('taqueria', { especiales: true })).filter((f) => f.especial).length, 2);
+    const neg = { ...(await n(1)), id: 900, tipo: 'Taquería', nombre: 'Tacos X' }; assert.deepEqual((await E.formulasPara(neg, '2027-01', { prendido: async () => true })).map((f) => f.id), ['tacos-2']);
+    const dicho = [], r = await E.decirEspeciales((x) => dicho.push(x)); assert.equal(r.especiales, 2); assert.match(dicho[0], /^2 de \d+ ideas son solo para fechas especiales/); assert.match(dicho.at(-1), /apartadas para negocios: 0; ya en publicaciones: 0/);
+    await q(`UPDATE prospeccion.estudios SET estado='error', intentos=3 WHERE giro='taqueria'`); await q(`UPDATE prospeccion.estudios SET hallazgos = hallazgos || hallazgos WHERE giro='taqueria'`); assert.equal(await E.reabrirVacios(), 1); await q(`UPDATE prospeccion.estudios SET estado='error', intentos=3 WHERE giro='taqueria'`); assert.equal(await E.reabrirVacios(), 0, 'una sola vez');
+    await q(`DELETE FROM prospeccion.estudios WHERE giro='taqueria'`); await q(`DELETE FROM prospeccion.estudio_usos WHERE negocio_id=900`);
+  });
   await t.test('el tope del mes detiene la búsqueda antes de gastar', async () => {
     process.env.ESTUDIO_TOPE_MES = '15'; const antes = pedidas.length;
     await assert.rejects(E.estudiar('pizzeria', 'mes', { ahora, deps, log: () => {} }), S.SinPresupuesto); assert.equal(pedidas.length, antes); delete process.env.ESTUDIO_TOPE_MES;

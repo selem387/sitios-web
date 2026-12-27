@@ -74,8 +74,6 @@ test('Revisión de Sebastián, uno por uno', { skip: !PG && 'sin PRUEBAS_PG_URL'
   });
   await t.test('apagado o de noche no manda nada', async () => {
     await D.pasadaDueno({ ahora: dia }); assert.equal(enviados().length, 0);
-    await A.encenderDuenoUnaVez(); await A.cambiar('revision_dueno', false); await A.encenderDuenoUnaVez();
-    assert.equal(await A.encendido('revision_dueno', { fresco: true }), false, 'si se apaga a mano, un reinicio no lo prende');
     await A.cambiar('revision_dueno', true);
     await D.pasadaDueno({ ahora: noche }); assert.equal(enviados().length, 0);
   });
@@ -143,5 +141,15 @@ test('Revisión de Sebastián, uno por uno', { skip: !PG && 'sin PRUEBAS_PG_URL'
     await q(`UPDATE prospeccion.config SET valor=$1 WHERE clave='regenera'`, [JSON.stringify({ pasos: ['x'], folios: ['cola11'], cola: [] })]);
     limpiar(); await D.pasadaDueno({ ahora: dia }); assert.equal(enviados().length, 1); assert.match(ultimo().text, /En la tanda/);
     const l = []; await D.bitacoraDueno((x) => l.push(x)); assert.match(l[0], /aprobados 4/);
+  });
+  await t.test('se apaga una sola vez: no manda nada, no borra nada, y lo que toque o escriba después no aprueba', async () => {
+    const id = (await q(`SELECT id FROM prospeccion.negocios WHERE folio='cola11'`))[0].id, antes = await q('SELECT * FROM prospeccion.revision_dueno ORDER BY negocio_id'), m = Number((await fila(id)).mensaje_id);
+    limpiar(); assert.equal(await D.apagarDuenoUnaVez(), true); assert.equal(enviados().length, 0); assert.ok(tel.some((x) => x.metodo === 'editMessageReplyMarkup' && x.cuerpo.message_id === m), 'el abierto se queda sin botón');
+    assert.deepEqual(await q('SELECT * FROM prospeccion.revision_dueno ORDER BY negocio_id'), antes); assert.equal(await A.encendido('revision_dueno', { fresco: true }), false);
+    await alta('nuevo1', 'Terminado después'); await D.pasadaDueno({ ahora: dia }); assert.equal(enviados().length, 0);
+    await tocar(`rev:ok:${id}`); assert.match(ultimo().text, /Ya no hace falta que los apruebes.*@revision_websites_bot.*Lo tomo yo/); assert.equal((await fila(id)).estado, 'enviado'); assert.equal(enviados().length, 1);
+    limpiar(); await escribir('hola'); await escribir('aprobado', { reply_to_message: { message_id: m } }); assert.equal(enviados().length, 2); for (const x of enviados()) assert.match(x.text, /Ya no hace falta/);
+    limpiar(); await escribir('cambia la portada', { reply_to_message: { message_id: m } }); assert.match(ultimo().text, /^Anotado para En la tanda: "cambia la portada"\n\nNo se cambia solo: queda guardado\.$/); assert.equal((await fila(id)).cambios.at(-1).texto, 'cambia la portada'); assert.equal((await fila(id)).estado, 'enviado');
+    await A.cambiar('revision_dueno', true); assert.equal(await D.apagarDuenoUnaVez(), false); assert.equal(await A.encendido('revision_dueno', { fresco: true }), true, 'si se prende a mano, un reinicio no la apaga');
   });
 });

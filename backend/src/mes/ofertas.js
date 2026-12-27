@@ -163,7 +163,11 @@ export function diasDe(t) {
 /** Las horas que nombra, de 0 a 11 para no distinguir "3 pm" de "15:00". */
 export const horasDe = (t) => [...new Set([...String(t || '').matchAll(/\b(\d{1,2})(?:[:.]\d\d)?\s*(?:a\.? ?m\b|p\.? ?m\b|hrs?\b|de la (?:ma[ñn]ana|tarde|noche))|\b(\d{1,2}):\d\d\b/gi)].map((x) => Number(x[1] || x[2]) % 12))];
 // Una clase de oferta que la publicación dice y la promoción no: eso es inventar.
-const CLASES = [[/\bgratis\b|cortes[ií]a|regalamos|de regalo|sin costo/i, 'algo gratis'], [/\bdescuentos?\b|\brebaja|\b\d{1,2}\s?%/i, 'un descuento'], [/\b\d\s?[x×]\s?\$*\s?\d|\b(dos|tres) por (uno|dos)\b/i, 'un 2x1'], [/tiempo limitado|[uú]ltim[oa]s (d[ií]as|piezas|lugares)|antes de que se (acabe|termine)|por hoy|hasta agotar/i, 'que se acaba pronto'], [/\bahorr(a|as|en|o)\b|precio (normal|regular|de antes)|m[aá]s barat/i, 'un ahorro']];
+/** Un descuento dicho con palabras: "la cuenta a la mitad", "cincuenta por ciento menos", "precio especial". */
+export const DISFRAZADA = /\bmitad de precio\b|\b(cuenta|precio|total|costo)s? (a|por) la mitad\b|\b(?!cien por ciento)[a-zñáéíóú]+ por ciento (de )?(descuento|menos|en (toda|tu|todo)|off)\b|\b(\d{1,2}|veinte|treinta|cuarenta|cincuenta|sesenta|setenta) por ciento\b|\bprecios? (especial(es)?|de (locura|regalo|promo\w*))\b|\b(ahorr(a|as|en|ar) (dinero|pesos|en tu)|te ahorras)\b|\b(segund[oa]|tercer[oa]) (va|corre|sale) (por nuestra cuenta|a mitad)\b|\bpor nuestra cuenta\b|\binvita la casa\b|\b(dos|tres|cuatro) por (uno|dos|tres)\b/i;
+const EN_LETRA = { diez: 10, quince: 15, veinte: 20, veinticinco: 25, treinta: 30, 'treinta y cinco': 35, cuarenta: 40, 'cuarenta y cinco': 45, cincuenta: 50, sesenta: 60, setenta: 70, ochenta: 80, noventa: 90 };
+const porcientos = (t) => [...plano(t).matchAll(/(\d{1,2}|treinta y cinco|cuarenta y cinco|[a-z]+) ?(?:%|por ciento)/g)].map((x) => EN_LETRA[x[1]] ?? Number(x[1])).filter((x) => x > 0 && x < 100);
+const CLASES = [[/\bgratis\b|cortes[ií]a|regalamos|de regalo|sin costo/i, 'algo gratis'], [/\bdescuentos?\b|\brebaja|\b\d{1,2}\s?%|\bpor ciento\b|\bmitad de precio\b|\ba (la )?mitad\b(?! de(l)? (camino|la|d[ií]a|semana|mes))/i, 'un descuento'], [/\b\d\s?[x×]\s?\$*\s?\d|\b(dos|tres) por (uno|dos)\b/i, 'un 2x1'], [/tiempo limitado|[uú]ltim[oa]s (d[ií]as|piezas|lugares)|antes de que se (acabe|termine)|por hoy|hasta agotar/i, 'que se acaba pronto'], [/\bahorr(a|as|en|o)\b|precio (normal|regular|de antes)|m[aá]s barat/i, 'un ahorro']];
 // Condiciones que no se pueden callar.
 const CONDICIONES = [[/particip/i, 'que solo aplica en participantes'], [/\bsuc(ursal)?\b/i, 'la sucursal'], [/restricci|aplican/i, 'que aplican restricciones'], [/comedor|consumo en|comer aqu[ií]/i, 'que es para comer ahí'], [/para llevar|domicilio/i, 'cómo se pide']];
 
@@ -179,7 +183,7 @@ export function soloSuHorario(todo, o) {
 export function revisarOferta(p, m, todo) {
   const mal = [], cita = norm(p.fuente?.cita);
   if (!ANGULOS_OFERTA.includes(p.angulo)) {
-    const x = PRECIO.exec(todo) || OFERTA.exec(todo);
+    const x = PRECIO.exec(todo) || OFERTA.exec(todo) || DISFRAZADA.exec(todo);
     return x ? [`habla de un precio o una promoción ("${x[0]}") y aquí no va ninguna`] : [];
   }
   const o = cita.length >= 4 ? (m.ofertas || []).find((x) => norm(x.texto).includes(cita)) : null;
@@ -189,6 +193,9 @@ export function revisarOferta(p, m, todo) {
   if (/\$/.test(voces)) mal.push('en la voz el precio va así: "80 pesos", sin $');
   if (/\b[a-zñáéíóú]+ pesos\b/i.test(voces.replace(/\b(los|unos|tus|en|de|sin|con) pesos\b/gi, ''))) mal.push('en la voz el precio va con número: "80 pesos"');
   if (suyos.length && !preciosDe(texto).length) mal.push('el texto de la publicación tiene que decir el precio');
+  // El porcentaje, también el dicho con palabras, es el de la promoción.
+  const suyosPct = porcientos(o.texto);
+  for (const x of porcientos(todo)) if (!suyosPct.includes(x)) mal.push(`el ${x}% no es el de la promoción`);
   const d = diasDe(o.texto), dt = diasDe(texto);
   if (d.length && d.length < 7 && !d.every((x) => dt.includes(x))) mal.push(`el texto de la publicación tiene que decir todos sus días: ${d.map((x) => DIAS[x]).join(', ')}`);
   if (d.length && diasDe(todo).some((x) => !d.includes(x))) mal.push('dice un día que no es de la promoción');
