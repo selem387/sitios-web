@@ -36,9 +36,10 @@ test('Negocios libres para todo el equipo', { skip: !PG && 'sin PRUEBAS_PG_URL' 
   const BLANCA = 'blanca.banderasrogel95@gmail.com', INTIVISO = 'intiviso.lab@gmail.com', GENERAL = 'selem387@gmail.com';
   const ops = JSON.stringify(Array.from({ length: 6 }, (_, i) => ({ letra: 'ABCDEF'[i], nombre: `Diseño ${i + 1}` })));
   let orden = 0;
-  const alta = async (folio, nombre, { dueno = 'aprobado', asignado = null, prueba = false } = {}) => {
-    const { id } = (await q(`INSERT INTO prospeccion.negocios (place_id, folio, giro, zona, nombre, celular, estado, token, opciones, asignado_a, prueba) VALUES ($1,$2,'restaurante','Mérida',$3,'9991234567','construido',$4,$5,$6,$7) RETURNING id`, [`g-${folio}`, folio, nombre, `tok-${folio}`, ops, asignado, prueba]))[0];
-    if (dueno) await q(`INSERT INTO prospeccion.revision_dueno (negocio_id, estado, decidido_en) VALUES ($1,$2, '2026-12-20T00:00:00Z'::timestamptz + $3::int * interval '1 minute')`, [id, dueno, ++orden]);
+  const CON = ['resenas_100', 'estudio_textos'], pubs = JSON.stringify(Array.from({ length: 30 }, (_, i) => ({ dia: i + 1, estado: 'lista' })));
+  const alta = async (folio, nombre, { mes = 'listo', con = CON, opciones = ops, asignado = null, prueba = false } = {}) => {
+    const { id } = (await q(`INSERT INTO prospeccion.negocios (place_id, folio, giro, zona, nombre, celular, estado, token, opciones, asignado_a, prueba) VALUES ($1,$2,'restaurante','Mérida',$3,'9991234567','construido',$4,$5,$6,$7) RETURNING id`, [`g-${folio}`, folio, nombre, `tok-${folio}`, opciones, asignado, prueba]))[0];
+    if (mes) await q(`INSERT INTO prospeccion.meses (negocio_id, mes, estado, publicaciones, calendario, listo_en, mejoras) VALUES ($1,'2027-01',$2,$3,$4, '2026-12-20T00:00:00Z'::timestamptz + $5::int * interval '1 minute', $6)`, [id, mes, pubs, `cal-${folio}`, ++orden, con && JSON.stringify({ con })]);
     return id;
   };
   const on = { turnos: true }, pasa = (x, prendidos = on) => T.pasada({ ahora: d(x), prendidos });
@@ -54,12 +55,15 @@ test('Negocios libres para todo el equipo', { skip: !PG && 'sin PRUEBAS_PG_URL' 
   const TODOS = ['Yesica', 'Giancarlo', 'Blanca', 'Sebastián'], quitados = () => tel.filter((x) => x.metodo === 'editMessageReplyMarkup' && !x.cuerpo.reply_markup.inline_keyboard.length).map((x) => [x.cuerpo.chat_id, x.cuerpo.message_id]);
 
   await alta('uno111', 'Café Uno');
-  await alta('nodue1', 'Sin aprobar', { dueno: null }); await alta('envdue', 'Lo está viendo', { dueno: 'enviado' }); await alta('cambio', 'Con cambios', { dueno: 'aparte' });
+  // Los que todavía no están terminados: sin publicaciones, haciéndose, hechos sin todas las mejoras, en la fila de los que se rehacen, con pocas páginas.
+  await alta('sinpub', 'Sin publicaciones', { mes: null }); await alta('hacen1', 'Haciéndose', { mes: 'videos' }); await alta('viejo1', 'Hecho antes de las mejoras', { con: null }); await alta('sinmas', 'Sin reseñas', { con: ['giro', 'estudio_textos'] });
+  await alta('cola11', 'Se va a rehacer'); await q(`INSERT INTO prospeccion.config (clave, valor) VALUES ('regenera', $1)`, [JSON.stringify({ pasos: ['x'], folios: ['cola11'], cola: ['cola11'], pausa: 'espera las mejoras 3 y 5' })]);
+  await alta('pocas1', 'Tres páginas', { opciones: JSON.stringify(JSON.parse(ops).slice(0, 3)) });
   await alta('deotra', 'Ya de alguien', { asignado: 'ana@x.mx' });
   const ya = await alta('yamand', 'Ya enviado'); await q(`INSERT INTO prospeccion.envios (negocio_id, canal, paso, estado) VALUES ($1,'whatsapp',0,'manual')`, [ya]);
   await q(`INSERT INTO prospeccion.operadoras_tg (chat_id, celular) VALUES (${YES}, '5500000002')`);
   await q(`INSERT INTO prospeccion.reporte_tg (chat_id, celular, nombre) VALUES (${SEB}, '5527069296', 'Sebastián')`);
-  const foto = async () => JSON.stringify([await q('SELECT id, propuestas_aprobadas_en, recorrido, revision_estado, estado FROM prospeccion.negocios ORDER BY id'), await q('SELECT * FROM prospeccion.envios'), await q('SELECT * FROM prospeccion.revision_dueno')]);
+  const foto = async () => JSON.stringify([await q('SELECT id, propuestas_aprobadas_en, recorrido, revision_estado, estado FROM prospeccion.negocios ORDER BY id'), await q('SELECT * FROM prospeccion.envios'), await q('SELECT * FROM prospeccion.meses ORDER BY id')]);
 
   await t.test('nace apagado, y de noche, en fin de semana o en día de descanso no sale nada', async () => {
     assert.equal(await A.encendido('turnos', { fresco: true }), false); assert.equal(await A.encendido('turnos_prueba'), false);
@@ -84,7 +88,7 @@ test('Negocios libres para todo el equipo', { skip: !PG && 'sin PRUEBAS_PG_URL' 
     await A.cambiar('turnos', false); await T.encenderTurnosUnaVez(); assert.equal(await A.encendido('turnos', { fresco: true }), false, 'si se apaga a mano, un reinicio no lo prende');
   });
   const antes = await foto();
-  await t.test('solo el que Sebastián aprobó y nadie tiene; les llega a todos con un solo botón y no se repite', async () => {
+  await t.test('solo el terminado que nadie tiene, sin que Sebastián lo apruebe; les llega a todos con un solo botón y no se repite', async () => {
     limpiar(); await pasa('2026-12-28T15:00:00Z');
     assert.deepEqual(ofertas(), [['Yesica', 'Café Uno'], ['Blanca', 'Café Uno'], ['Sebastián', 'Café Uno']]);
     for (const m of salen()) { assert.deepEqual(m.botones.map((b) => b.text), ['Lo tomo yo']); assert.match(m.texto, /timewins\.site\/p\/uno111\?eq=1/); assert.match(m.texto, /Es de quien lo tome primero\. Tomarlo no le manda nada al negocio\./); }
@@ -110,13 +114,20 @@ test('Negocios libres para todo el equipo', { skip: !PG && 'sin PRUEBAS_PG_URL' 
     assert.equal(await de('uno111'), { Giancarlo: 'gian@x.mx', Sebastián: GENERAL, Blanca: BLANCA }[gano[0].a]);
     assert.match(gano[0].texto, /Lo que sigue:\n\n1\. Revisa sus páginas y apruébalas:\nhttps:\/\/websites\.timewins\.ai\/editor\/uno111\/1/); assert.match(gano[0].texto, /Mándaselo desde Negocios/);
     assert.deepEqual(quitados().sort(), [[BLA, 73], [GIA, 71], [SEB, 72]].sort(), 'el mensaje tocado se queda sin botón');
-    assert.equal(await foto(), antes, 'ni aprobaciones, ni envíos, ni la revisión de Sebastián cambiaron');
+    assert.equal(await foto(), antes, 'ni aprobaciones, ni envíos, ni sus publicaciones cambiaron');
     // El que ganó lo vuelve a tocar: sigue siendo suyo.
     const chat = Number(Object.keys(NOM).find((k) => NOM[k] === gano[0].a)); limpiar(); await tocar(chat, b); assert.equal(salen()[0].texto, 'Café Uno ya es tuyo.');
   });
   await t.test('si Yesica lo toma, queda en la cuenta de Intiviso', async () => {
     await alta('compa1', 'Compartido'); await pasa('2026-12-29T15:06:00Z'); const b = await dato('compa1');
     limpiar(); await tocar(YES, b); await tocar(BLA, b); assert.match(salen()[0].texto, /es tuyo/); assert.equal(salen()[1].texto, 'Compartido ya lo tomó otra persona.'); assert.equal(await de('compa1'), INTIVISO);
+  });
+  await t.test('Sebastián es uno más: si lo toma él queda a su nombre y a los demás se les dice', async () => {
+    await alta('sebas1', 'De Sebastián'); await pasa('2026-12-29T15:07:00Z'); const b = await dato('sebas1');
+    limpiar(); await tocar(SEB, b); await tocar(YES, b); assert.match(salen()[0].texto, /^De Sebastián es tuyo\.\n\nEntra con selem387@gmail\.com\./); assert.equal(salen()[1].texto, 'De Sebastián ya lo tomó otra persona.'); assert.equal(await de('sebas1'), GENERAL);
+    const N = await import('../src/prospectos/negocios.js'), ve = async (email, operador) => (await N.leerNegocios({ cuenta: { email, operador }, chat: async () => [] })).find((x) => x.f === 'sebas1');
+    assert.equal(await ve(INTIVISO, 'asignado'), undefined); assert.equal((await ve(GENERAL, 'general')).o, 'Sebastián');
+    const Q = await import('../src/prospectos/avisos_quien.js'), x = await Q.destinosDe({ id: (await libre('sebas1')).negocio_id }); assert.deepEqual(x.destinos.map((y) => y.persona.nombre), ['Sebastián'], 'lo que conteste ese negocio, solo a él'); assert.equal(Q.deQuien(x), 'Es tuyo.');
   });
   await t.test('"Ver otro negocio" manda el siguiente libre, y así hasta que no queda ninguno', async () => {
     for (let i = 1; i <= 4; i++) await alta(`var00${i}`, `Local ${i}`);
@@ -143,12 +154,12 @@ test('Negocios libres para todo el equipo', { skip: !PG && 'sin PRUEBAS_PG_URL' 
     await alta('negoc1', 'Desde Negocios'); await pasa('2026-12-30T15:20:00Z'); await una('negoc1', INTIVISO); await pasa('2026-12-30T15:21:00Z'); assert.equal((await libre('negoc1')).cuenta, INTIVISO);
     limpiar(); await tocar(YES, await dato('negoc1')); await tocar(SEB, await dato('negoc1')); assert.deepEqual(salen().map((m) => m.texto), ['Desde Negocios ya es tuyo.', 'Desde Negocios ya lo tomó otra persona.']);
   });
-  await t.test('si Sebastián le quita su aprobación deja de estar libre, y al aprobarlo les llega otra vez', async () => {
+  await t.test('si se manda rehacer deja de estar libre, y al terminarse les llega otra vez', async () => {
     const id = await alta('quita1', 'Quitado'); await pasa('2026-12-30T15:30:00Z'); const viejo = await dato('quita1');
-    await q(`UPDATE prospeccion.revision_dueno SET estado='aparte' WHERE negocio_id=$1`, [id]);
+    await q(`UPDATE prospeccion.meses SET estado='videos' WHERE negocio_id=$1`, [id]);
     limpiar(); await tocar(YES, viejo); assert.equal(salen()[0].texto, 'Quitado ya no está disponible.'); assert.deepEqual(salen()[0].botones.map((b) => b.text), ['Ver otro negocio']); assert.equal(await de('quita1'), null);
     await pasa('2026-12-30T15:40:00Z'); assert.equal((await libre('quita1')).estado, 'fuera');
-    await q(`UPDATE prospeccion.revision_dueno SET estado='aprobado' WHERE negocio_id=$1`, [id]);
+    await q(`UPDATE prospeccion.meses SET estado='listo' WHERE negocio_id=$1`, [id]);
     limpiar(); await pasa('2026-12-30T15:41:00Z'); assert.equal((await libre('quita1')).vez, 2); assert.deepEqual(ofertas(), TODOS.map((n) => [n, 'Quitado'])); await tocar(YES, await dato('quita1'));
   });
   await t.test('lo que la cuenta general libera les llega otra vez a todos', async () => {
@@ -177,7 +188,7 @@ test('Negocios libres para todo el equipo', { skip: !PG && 'sin PRUEBAS_PG_URL' 
   });
   await t.test('la prueba es solo con Sebastián: ve los dos caminos y no se asigna nada', async () => {
     const { folioDe } = await import('../src/mes/prueba.js'), folio = folioDe({ email: GENERAL });
-    await alta(folio, 'Prueba Mare Que Burger', { dueno: null, asignado: GENERAL, prueba: true }); await alta('pr99999', 'Prueba de otra', { dueno: null, asignado: INTIVISO, prueba: true });
+    await alta(folio, 'Prueba Mare Que Burger', { asignado: GENERAL, prueba: true }); await alta('pr99999', 'Prueba de otra', { asignado: INTIVISO, prueba: true });
     await A.cambiar('turnos', false); await A.cambiar('turnos_prueba', true);
     await alta('real99', 'De Verdad');
     // Sábado a las 8:30 de Buenos Aires: para el equipo estaría cerrado.

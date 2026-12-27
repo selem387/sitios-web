@@ -223,7 +223,7 @@ async function quienMira(c) {
   return { operador: Boolean(cuenta?.operador), equipo: Boolean(cuenta?.operador) || c.req.query('eq') === '1' };
 }
 
-export function registerCalendarioRoutes(app, wrap, { q = db.q, mira = quienMira, mismoSitio = null } = {}) {
+export function registerCalendarioRoutes(app, wrap, { q = db.q, mira = quienMira, cuentaDe = quienEs, mismoSitio = null } = {}) {
   const V = () => import('../mes/venta.js');
   const cabeceras = (c) => { c.header('x-robots-tag', 'noindex, nofollow'); c.header('cache-control', 'no-store'); };
   const cuerpo = (c) => c.req.json().catch(() => mal('JSON inválido'));
@@ -275,10 +275,15 @@ export function registerCalendarioRoutes(app, wrap, { q = db.q, mira = quienMira
     if (operador) {
       if (!(await propio(c))) throw new HttpError(403, 'Solicitud no válida.');
       if (d.que === 'rehacer') return (await import('../mes/generar.js')).rehacer(cal, Number(d.dia), String(d.nota || '')).then((r) => ({ ok: true, ...r }));
-      const R = await import('../mes/revision.js'), por = (await quienEs(c))?.email || null;
+      const R = await import('../mes/revision.js'), yo = await cuentaDe(c), por = yo?.email || null;
       if (['bien', 'texto'].includes(d.que) && (await R.haciendo(cal)).includes(Number(d.dia))) throw new HttpError(409, 'Su video se está regenerando. Espera a que esté.');
       if (d.que === 'bien') return { ok: true, ...(await R.marcar(cal, d.dia, { por })) };
-      if (d.que === 'revisadas') return R.aprobar(cal, { por });
+      if (d.que === 'revisadas') {
+        const r = await R.aprobar(cal, { por });
+        // Quien las aprueba se queda con el negocio si nadie lo tenía (prospectos/asignacion.js).
+        if (yo && !x.n.prueba) await (await import('../prospectos/asignacion.js')).tomar(x.n, yo, { aprueba: true }).catch((e) => console.error('[calendario] asignar', x.n.folio, e.message));
+        return r;
+      }
       if (d.que !== 'texto') throw new HttpError(403, 'Aprobar sus publicaciones le toca al negocio.');
     } else if (!x?.pagado) throw new HttpError(403, 'Todavía no se puede.');
     const decisiones = await decidir(t, d, { q, por: operador ? 'equipo' : 'cliente' });

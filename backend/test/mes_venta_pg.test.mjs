@@ -42,8 +42,9 @@ test('Venta de planes', { skip: !PG && 'sin PRUEBAS_PG_URL' }, async (t) => {
   const app = new Hono();
   let cuenta = { email: 'yesica@x.mx', operador: 'si', ids: [], id: 'y' }, mira = { operador: false, equipo: false };
   N.registrarNegocios(app, async () => ({ cuenta }), { mismoSitio: () => true });
+  let yo = null; // la cuenta con la que se aprueba
   C.registerCalendarioRoutes(app, (h) => async (c) => { try { const r = await h(c); return r instanceof Response ? r : c.json(r); } catch (e) { return c.json({ error: e.message }, e.status || 500); } },
-    { mira: async (c) => (c.req.query('eq') === '1' ? { operador: mira.operador, equipo: true } : mira), mismoSitio: () => true });
+    { cuentaDe: async () => yo, mira: async (c) => (c.req.query('eq') === '1' ? { operador: mira.operador, equipo: true } : mira), mismoSitio: () => true });
   const post = (r, b) => app.request(r, { method: 'POST', ...(b ? { headers: { 'content-type': 'application/json' }, body: JSON.stringify(b) } : {}) });
   const forma = (r, b) => app.request(r, { method: 'POST', body: new URLSearchParams(b) });
   const items = async () => (await (await app.request('/negocios/datos')).json()).items;
@@ -276,7 +277,10 @@ test('Venta de planes', { skip: !PG && 'sin PRUEBAS_PG_URL' }, async (t) => {
     mira = { operador: false, equipo: true }; assert.equal((await app.request(`/calendario/${cal.token}/avance?eq=1`)).status, 404); mira = { operador: true, equipo: true };
     await q(`UPDATE prospeccion.meses SET publicaciones=$1, estado='listo' WHERE calendario=$2`, [guardadas, cal.token]); assert.equal((await avance()).find((p) => p.dia === 6).bien, false); await op({ dia: 6, que: 'bien' });
     const falta = await op({ que: 'revisadas' }); assert.equal(falta.status, 409, 'la que cambió se vuelve a ver'); assert.match((await falta.json()).error, /día 4/);
-    await op({ dia: 4, que: 'bien' }); assert.equal((await op({ que: 'revisadas' })).status, 200);
+    await op({ dia: 4, que: 'bien' }); const tenia = (await fila('real11')).asignado_a; await q(`UPDATE prospeccion.negocios SET asignado_a=NULL WHERE folio='real11'`);
+    // Quien las aprueba se queda con el negocio, también Sebastián (27-dic-2026).
+    yo = { email: 'selem387@gmail.com', operador: 'general' }; assert.equal((await op({ que: 'revisadas' })).status, 200); yo = null; assert.equal((await fila('real11')).asignado_a, 'selem387@gmail.com');
+    await q(`UPDATE prospeccion.negocios SET asignado_a=$1 WHERE folio='real11'`, [tenia]);
     mira = { operador: false, equipo: false };
     assert.ok((await mes('real11')).revisado_en); assert.match(await (await app.request(`/calendario/${cal.token}`)).text(), /Tu enero ya está listo/);
     assert.deepEqual(await V.alEvento(c, { tipo: 'plan', plan: 'anio' }, { avisar }), {});

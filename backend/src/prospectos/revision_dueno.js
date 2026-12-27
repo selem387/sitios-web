@@ -6,6 +6,9 @@
 // - Nunca hay dos abiertos: lo cuida un índice único, también con dos servidores encendidos durante un despliegue.
 // - Pedir un cambio no lo aplica solo ni le escribe a nadie: queda guardado y en el registro. El que se deja pendiente vuelve cuando su
 //   contenido ya cambió.
+// - APAGADA desde el 27-dic-2026 (Sebastián: "que lo reciban sin esperarme (...) yo soy uno más"): los negocios terminados le llegan a todo
+//   el equipo, él incluido, con "Lo tomo yo" (turnos.js). Lo que ya había guardado aquí se queda. Con el interruptor apagado, los botones de
+//   los mensajes viejos no aprueban nada y lo que escriba en respuesta a uno se guarda.
 // - Solo cuenta lo que llega de su propio chat (TELEGRAM_CHAT_ID). Lo que sale solo respeta su horario de silencio.
 import crypto from 'node:crypto';
 import fs from 'node:fs/promises';
@@ -13,6 +16,7 @@ import path from 'node:path';
 import { config } from '../config.js';
 import * as pdb from './db.js';
 import { DOMINIOS } from './correos.js';
+import { DUDAS, MEJORAS_PEDIDAS, terminados } from './terminados.js';
 
 const TOKEN = () => process.env.TELEGRAM_BOT_TOKEN || '';
 const CHAT = () => process.env.TELEGRAM_CHAT_ID || '';
@@ -25,14 +29,6 @@ async function tg(metodo, cuerpo) {
   if (!j.ok) throw new Error(`Telegram ${metodo}: ${j.description || r.status}`);
   return j.result;
 }
-
-/** Lo que quedó sin comprobar de un negocio: se le dice en su mismo mensaje. Se quita de aquí cuando se resuelva. */
-export const DUDAS = {
-  zewrfc: 'una de sus páginas mostraba el logo de "Má K Sushi", y no se pudo comprobar que el Facebook y el correo guardados sean de este negocio.',
-  '62zsfr': 'no se pudo comprobar que el correo y el Facebook guardados sean de este negocio.',
-  bggac4: 'su calendario anterior prometía un postre de regalo que salió de una reseña. Se escribió otra vez: fíjate que ya no aparezca.',
-  '2ww53h': 'una de sus páginas mostraba su propio subtítulo como si fuera la opinión de un cliente.',
-};
 
 let listo = null;
 export function migrarRevisionDueno() {
@@ -57,28 +53,11 @@ const abierto = () => uno(`SELECT * FROM prospeccion.revision_dueno WHERE estado
 
 /* ---------------- Cuál sigue ---------------- */
 
-/** Con qué mejoras debe estar hecho un calendario para enseñárselo (23-dic-2026: los que se hicieron sin las reseñas y sin el estudio del giro se rehacen). */
-export const MEJORAS_PEDIDAS = ['resenas_100', 'estudio_textos'];
-
-/** Los que ya tienen sus páginas y sus publicaciones terminadas y todavía no le llegan, en el orden en que le tocan. */
-export async function candidatos({ escritos = null, tanda = null } = {}) {
+/** Los terminados que todavía no le llegan, en el orden en que le tocan. */
+export async function candidatos(deps = {}) {
   await migrarRevisionDueno();
-  const N = await import('./negocios.js'), { visibles } = await import('./rutas.js');
-  await N.migrarNegocios();
-  escritos ||= (await import('../mes/generar.js')).escritosDe;
-  // Los que se están rehaciendo con las mejoras esperan a que les toque: su calendario de ahora es el de antes.
-  const t = await (tanda || (await import('../mes/regenerar.js')).estadoTanda)(), esperan = new Set([...(t?.cola || []), ...(t?.faltan || [])]);
-  const filas = (await pdb.q(`SELECT t.*, m.mejoras AS mes_mejoras FROM (${N.SQL_NEGOCIOS}) t JOIN prospeccion.meses m ON m.id = (t.mes_pub->>'id')::int
-    WHERE NOT t.baja AND NOT t.prueba AND t.place_id NOT LIKE 'chat:%' AND t.token IS NOT NULL AND m.estado='listo' AND m.listo_en IS NOT NULL AND m.calendario IS NOT NULL
-      AND NOT EXISTS (SELECT 1 FROM prospeccion.revision_dueno r WHERE r.negocio_id = t.id) ORDER BY (m.mejoras IS NULL), m.listo_en, t.id`)).rows, out = [];
-  for (const f of filas) {
-    if (esperan.has(f.folio)) continue;
-    if (f.mes_mejoras && !MEJORAS_PEDIDAS.every((k) => (f.mes_mejoras.con || []).includes(k))) continue;
-    if (!f.mes_mejoras && !(await escritos(f.folio, f.mes_pub.mes)).length) continue;
-    const nv = visibles(f).length;
-    if (nv >= N.MINIMO && ['revisar', 'listos'].includes(N.etapaDe(f, nv).e)) out.push(f);
-  }
-  return out;
+  const vistos = new Set((await pdb.q('SELECT negocio_id FROM prospeccion.revision_dueno')).rows.map((r) => r.negocio_id));
+  return (await terminados(deps)).filter((f) => !vistos.has(f.id));
 }
 
 const calendarioDe = async (n) => { const m = await (await import('../mes/venta.js')).mesDe(n); return { m, cal: m?.calendario ? await (await import('../calendario/index.js')).leer(m.calendario) : null }; };
@@ -176,11 +155,13 @@ const decir = (text, filas = null) => tg('sendMessage', { chat_id: CHAT(), text,
 const NO_HAY = 'Por ahora no hay otro terminado. El siguiente te llega solo en cuanto esté, entre 8 de la mañana y 11 de la noche.';
 /** Después de contestar llega el siguiente a cualquier hora: él está ahí. */
 async function seguir(deps) {
-  if (await abierto() || !(await (deps.prendido || (await import('./automaticos.js')).encendido)('revision_dueno'))) return;
+  if (await abierto() || !(await prendida(deps))) return;
   const n = await mandarSiguiente(deps).catch((e) => { console.error('[dueño] siguiente', e.message); return undefined; });
   if (n === null && !(await abierto())) await decir(NO_HAY);
 }
 
+const prendida = async (deps) => (deps.prendido || (await import('./automaticos.js')).encendido)('revision_dueno');
+const YA_NO = 'Ya no hace falta que los apruebes uno por uno. Los negocios terminados te llegan en @revision_websites_bot, igual que a los demás: para quedarte con uno, toca "Lo tomo yo".';
 async function aprobar(id, deps) {
   const f = await uno(`UPDATE prospeccion.revision_dueno SET estado='aprobado', decidido_en=now(), huella=NULL, visto=NULL, visto_en=NULL WHERE negocio_id=$1 AND estado <> 'aprobado' RETURNING *`, [id]);
   if (!f) return null;
@@ -196,6 +177,12 @@ export async function atenderBotonDueno(data, deps = {}) {
   const m = /^rev:(ok|sig):(\d+)$/.exec(String(data || ''));
   if (!m) return null;
   await migrarRevisionDueno();
+  if (!(await prendida(deps))) {
+    const x = await uno('SELECT mensaje_id FROM prospeccion.revision_dueno WHERE negocio_id=$1', [Number(m[2])]);
+    if (x?.mensaje_id) await sinBotones(x.mensaje_id);
+    await decir(YA_NO);
+    return 'La revisión uno por uno está apagada.';
+  }
   if (m[1] === 'ok') return (await aprobar(Number(m[2]), deps)) ? 'Aprobado' : 'Ese ya estaba aprobado.';
   const f = await uno(`UPDATE prospeccion.revision_dueno SET estado='aparte' WHERE negocio_id=$1 AND estado='cambios' RETURNING *`, [Number(m[2])]);
   if (!f) return 'Ese ya no estaba abierto.';
@@ -221,6 +208,8 @@ const CORTO = /^(?:ok|okay|s[ií]|va|dale|listo|bien|est[aá] bien|perfecto|exce
 export async function atenderMensajeDueno(m, { transcribir = null, ...deps } = {}) {
   await migrarRevisionDueno();
   const ref = m.reply_to_message?.message_id;
+  const encendida = await prendida(deps);
+  if (!encendida && !ref) return decir(YA_NO);
   if (/^\/start\b/i.test(m.text || '')) return decir('Aquí te llegan los negocios por revisar, uno por uno.');
   const f = (ref && await uno('SELECT * FROM prospeccion.revision_dueno WHERE $1::bigint = ANY(mensajes)', [ref])) || (ref ? null : await abierto());
   if (!f) return decir(ref ? 'Ese mensaje no es de un negocio por revisar. Para pedir un cambio, responde al mensaje de ese negocio.' : 'Ahora no tienes ningún negocio por revisar. Para pedir un cambio en uno anterior, responde a su mensaje.');
@@ -229,6 +218,12 @@ export async function atenderMensajeDueno(m, { transcribir = null, ...deps } = {
   if (m.voice) texto = await oirNota(m.voice, transcribir).catch((e) => { console.error('[dueño] nota de voz', e.message); return ''; });
   if (!texto) return decir(m.voice ? 'No pude entender tu nota de voz. Escríbelo, por favor, o mándala otra vez.' : 'Aquí solo puedo leer texto y notas de voz.');
   const n = await pdb.porId(f.negocio_id);
+  if (!encendida) {
+    if (APRUEBA.test(texto) || CORTO.test(texto)) return decir(YA_NO);
+    await pdb.q(`UPDATE prospeccion.revision_dueno SET cambios = cambios || $2::jsonb WHERE negocio_id=$1 AND NOT cambios @> $3::jsonb`, [n.id, JSON.stringify([{ texto: texto.slice(0, 2000), en: new Date().toISOString(), mensaje: m.message_id, orden: (await comoLasVe(n)).map((o) => o.i) }]), JSON.stringify([{ mensaje: m.message_id }])]);
+    console.log(`[dueño] cambio en ${n.folio} ${n.nombre}: ${texto.slice(0, 600)}`);
+    return decir(`Anotado para ${n.nombre}: "${texto.slice(0, 900)}"\n\nNo se cambia solo: queda guardado.`);
+  }
   if (APRUEBA.test(texto)) return (await aprobar(n.id, deps)) || decir(`${n.nombre} ya estaba aprobado.`);
   if (CORTO.test(texto)) return f.estado === 'aprobado' ? null : decir(`¿Apruebo ${n.nombre}? Si es así, toca Aprobar en su mensaje o escribe "aprobado".`);
   const cambio = { texto: texto.slice(0, 2000), en: new Date().toISOString(), mensaje: m.message_id, orden: (await comoLasVe(n)).map((o) => o.i) };
@@ -262,11 +257,18 @@ export async function bitacoraDueno(decirlo = console.log) {
   decirlo(`[dueño] aprobados ${de('aprobado').length}: ${de('aprobado').join(', ') || '-'}; abierto: ${[...de('enviado'), ...de('cambios')].join(', ') || '-'}; pendientes con cambios: ${de('aparte').join(', ') || '-'}; esperan turno: ${(await candidatos()).map((x) => x.folio).join(', ') || '-'}`);
   for (const x of l.filter((y) => y.cambios.length && y.estado !== 'aprobado')) for (const c of x.cambios) decirlo(`[dueño] pidió en ${x.folio} ${x.nombre} (las veía en este orden: ${(c.orden || []).join(', ')}): ${c.texto}`);
 }
+/** Se apaga una sola vez (27-dic-2026) y se le quita el botón al que tenía abierto. No manda ningún mensaje ni borra nada. */
+export async function apagarDuenoUnaVez() {
+  await migrarRevisionDueno();
+  if (!(await (await import('./automaticos.js')).apagarDuenoUnaVez())) return false;
+  for (const x of (await pdb.q('SELECT mensaje_id FROM prospeccion.revision_dueno WHERE mensaje_id IS NOT NULL')).rows) await sinBotones(x.mensaje_id);
+  console.log('[dueño] apagada: los terminados le llegan a todo el equipo (turnos.js)');
+  return true;
+}
 export function iniciarDueno() {
   if (!activo()) return;
   const avisa = (e) => console.error('[dueño]', e.message);
   console.log(`[dueño] su chat ${/^\d+$/.test(CHAT()) ? 'es privado: puede escribir cambios' : 'es un GRUPO: ahí no se aceptan mensajes'}`);
-  // Encendida el 24-dic-2026: empieza con los que tienen sus guiones a mano, que no se van a rehacer; los demás llegan cuando se rehagan.
-  setTimeout(() => import('./automaticos.js').then((A) => A.encenderDuenoUnaVez()).then(() => bitacoraDueno()).catch(avisa), 40000).unref?.();
+  setTimeout(() => apagarDuenoUnaVez().then(() => bitacoraDueno()).catch(avisa), 40000).unref?.();
   setInterval(() => pasadaDueno().catch(avisa), 60000).unref?.();
 }
