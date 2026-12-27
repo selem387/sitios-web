@@ -69,6 +69,6 @@ export function elegir(dicho, lugares, { cel = '' } = {}) {
 
 /** "C. 60 491, Centro": lo que hace falta para reconocer cuál es, sin código postal, ciudad ni país. */
 export function donde(direccion) {
-  const p = String(direccion || '').split(',').map((x) => x.trim()).filter(Boolean).filter((x) => !/^\d{5}\b|^M[eé]xico$|^Yuc/i.test(x));
+  const p = String(direccion || '').split(',').map((x) => x.trim()).filter(Boolean).filter((x, i, l) => !/^\d{5}\b|^Yuc/i.test(x) && !(i === l.length - 1 && /^M[eé]xico$/i.test(x))); // la colonia México sí cuenta
   return p.slice(0, 2).join(', ') || String(direccion || '').slice(0, 80);
 }

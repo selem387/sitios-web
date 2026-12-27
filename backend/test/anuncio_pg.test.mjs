@@ -42,6 +42,7 @@ test('Del anuncio a su liga', { skip: !PG && 'sin PRUEBAS_PG_URL' }, async (t) =
   const { Hono } = await import('hono'), app = new Hono(), wrap = (h) => async (c) => { const r = await h(c); return r instanceof Response ? r : c.json(r); };
   (await import('../src/prospectos/rutas.js')).registerProspectosRoutes(app);
   C.registerCalendarioRoutes(app, wrap);
+  const { atender } = await import('../src/prospectos/rutas.js'), tw = new Hono(); tw.all('*', (c) => atender(c, new URL(c.req.url).pathname, '', 'timewins.site')); // así la abre timewins.site
   let k = 0;
   const AD = '120210000000000001';
   const llega = async (ev) => { const r = await app.request('/prospectos/v1/whatsapp/entrante', { method: 'POST', headers: { 'content-type': 'application/json', 'x-clave': 'clave' }, body: JSON.stringify(ev) }); assert.equal(r.status, 200); return r.json(); };
@@ -123,7 +124,7 @@ test('Del anuncio a su liga', { skip: !PG && 'sin PRUEBAS_PG_URL' }, async (t) =
     assert.equal(wa.filter((x) => /Ya está lo de/.test(x.text.body)).length, 1);
     assert.match(t1, /Son 5 propuestas de página web y 30 publicaciones con video/);
     const liga = new URL(t1.match(/https?:\/\/\S+/)[0]); assert.match(liga.pathname, new RegExp(`^/p/${n.folio}/[a-z0-9]{7}$`));
-    const r = await app.request(liga.pathname, { headers: { host: liga.host } }); assert.equal(r.status, 200); const html = await r.text(); assert.match(html, /Tinoc Café/); assert.match(html, /\/elegir\/1/); assert.doesNotMatch(html, /\/elegir\/2"/);
+    const r = await tw.request(liga.pathname); assert.equal(r.status, 200); const html = await r.text(); assert.match(html, /Tinoc Café/); assert.match(html, /\/elegir\/1/); assert.doesNotMatch(html, /\/elegir\/2"/);
     const f = await N.unNegocio(n.folio); assert.equal(f.wa0.estado, 'enviado'); assert.ok(f.mes_pub.revisado_en); assert.ok(f.mes_pub.enviado_en); assert.equal(f.wa_humano, false); assert.ok(f.recorrido.pedido_en);
     assert.equal((await fila('9991110001')).estado, 'enviado');
     assert.equal((await (await import('../src/prospectos/whatsapp.js')).prospectoPorCelular('9991110001')).id, n.id);

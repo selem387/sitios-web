@@ -100,7 +100,7 @@ export const TEXTOS = {
   esEste: (x) => `¿Es este?\n\n*${x.nombre}*\n${donde(x.direccion)}\n\nContéstame sí o no.`,
   cual: (l) => `Encontré varios con ese nombre. ¿Cuál es el tuyo? Contéstame con el número.\n\n${l.map((x, i) => `${i + 1}. *${x.nombre}*, ${donde(x.direccion)}`).join('\n')}\n0. Ninguno de estos`,
   numero: 'Contéstame solo con el número, por favor. Si no es ninguno, 0.',
-  preparando: (x) => `¡Listo! Ya estamos preparando lo de *${x.nombre}* (${donde(x.direccion)}): tus propuestas de página web y 30 publicaciones con tus propias fotos. Te llega por aquí en cuanto esté.\n\nSi no es ese café, dímelo y lo corregimos.`,
+  preparando: (x) => `¡Listo! Ya estamos preparando lo de *${x.nombre}* (${donde(x.direccion)}): tus propuestas de página web y 30 publicaciones con video, con tu propio contenido. Te llega por aquí en cuanto esté.\n\nSi no es ese café, dímelo y lo corregimos.`,
   seguimos: 'Seguimos con lo de tu café. En cuanto esté te llega por aquí.',
   persona: 'Gracias. Lo va a ver una persona del equipo y te escribe por aquí.',
   adios: 'Entendido, no te escribimos más. ¡Gracias!',
@@ -197,7 +197,7 @@ export async function alLlegar(m, deps) {
 
 /** Lo deja en manos de una persona y le avisa a Sebastián. decir: además se lo dice al café. */
 export async function aPersona(a, motivo, { mandar = null, avisar = null, decir = false } = {}) {
-  await poner(a.id, { estado: 'persona', motivo });
+  a = (await poner(a.id, { estado: 'persona', motivo })) || a;
   console.log(`[anuncio] ${a.id} lo ve una persona: ${motivo}`);
   if (decir) await decirle(a, TEXTOS.persona, mandar).catch((e) => console.error('[anuncio] avisarle que lo ve una persona', a.id, e.message));
   const P = await import('./anuncio_produccion.js');

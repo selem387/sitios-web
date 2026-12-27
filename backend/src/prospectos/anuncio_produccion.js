@@ -179,7 +179,7 @@ export async function aprobar(id, por) {
 }
 
 /** Su mensaje. La liga lo lleva paso a paso: páginas, publicaciones, dominio y plan (recorrido.js). */
-export const textoListo = (n, paginas, liga) => `¡Ya está lo de *${n.nombre}*! Son ${paginas} propuestas de página web y ${PUBLICACIONES} publicaciones con video, hechas con tus propias fotos:\n${liga}\n\nVelo y dime qué te parece.\n\nEquipo de Intiviso`;
+export const textoListo = (n, paginas, liga) => `¡Ya está lo de *${n.nombre}*! Son ${paginas} propuestas de página web y ${PUBLICACIONES} publicaciones con video, hechas con tu propio contenido:\n${liga}\n\nVelo y dime qué te parece.\n\nEquipo de Intiviso`;
 /** ¿Se manda ahora? De 8 a 21 h de Mérida, salvo que esperar a la mañana pase de las 24 horas en que WhatsApp deja escribirle. → 'ya' | 'espera' | 'tarde' */
 export function momento(a, ahora = new Date()) {
   const fin = +new Date(a.ultimo_entrante || a.creado) + 24 * HORA - 20 * 60000, h = new Date(+ahora - MERIDA_MS).getUTCHours();
