@@ -38,13 +38,13 @@ test('del botón a la regla activa', { skip: !PG && 'sin PRUEBAS_PG_URL' }, asyn
   const pedido = async (texto) => (await q(`INSERT INTO prospeccion.pedidos_operadora (canal, folio, negocio, giro, numero, letra, pedido, resultado) VALUES ('editor','uno111','Burger Uno','hamburguesas',1,'AG',$1,'aplicado') RETURNING id`, [texto])).rows[0].id;
 
   // Lo que el servicio de capturas y las plantillas darían; `mundo` cambia lo que pasa en cada caso.
-  const mundo = { guion: [], css: '.slide img{object-fit:cover}', ver: { arregla: 'si', dana: false, detalle: 'bien' }, rompe: null, pares: () => ({ cumple: true, dana: false }), falso: () => false };
+  const mundo = { guion: [], css: '.slide img{object-fit:cover}', ver: ['no_cumple', 'cumple'], peor: false, rompe: null, pares: () => ({ cumple: true, dana: false }), falso: () => false };
   const leer = (u) => fs.readFile(path.join(DIR, ...u.split('/p/')[1].split('/')) + '.html', 'utf8');
   const usadas = [];
   const h = { DIR, base: 'https://ejemplo.test', porLetra: (l) => (['AG', 'AI', 'AJ', 'CD', 'O'].includes(l) ? { letra: l } : null), edb: {}, promptFoto: (n, x) => `foto de ${n}${x}`,
     armarPrueba: async (letra) => ({ html: pag(`<p>Muestra ${letra}</p>`), datos: { nombre: 'Casa de prueba', testimonios: [] } }),
     objetivas: async (u) => ({ problemas: mundo.rompe && mundo.rompe.test(await leer(u)) ? ['celular: desborde horizontal'] : [] }),
-    captura: async (u, { ancho }) => { usadas.push(u); return [`https://capturas.test/${ancho}.png`]; },
+    captura: async (u, { ancho }) => { usadas.push(u); return [`https://capturas.test/${u.includes('despues') ? 'd' : 'a'}-${ancho}.png`]; },
     revisarOpciones: async (ops, { revs }) => Promise.all(ops.map(async (o) => ({ letra: o.letra, reglas_incumplidas: /bacon/.test(await fs.readFile(o.archivo, 'utf8')) ? revs.map((r) => r.texto) : [] }))),
     assetsDe: async () => ['a', 'b', 'c', 'd', 'e'].map((x) => ({ url: `https://fotos.test/${x}.jpg`, analisis: { tipo: 'foto_producto', nombre: `Bebida ${x} en vaso alto sobre mesa`, descripcion: 'una bebida' } })) };
   const pedir = async (o) => {
@@ -52,7 +52,9 @@ test('del botón a la regla activa', { skip: !PG && 'sin PRUEBAS_PG_URL' }, asyn
     if (p.clase) { const s = mundo.guion.shift(); assert.ok(s, 'se pidió una regla de más'); return r({ ...VACIO, ...(typeof s === 'function' ? s(o.contenido) : s) }); }
     if (p.regla) return r({ regla: 'Solo lo que quedó en Burger Uno', explicacion: 'Lo que quedó.' });
     if (p.css) return r({ css: mundo.css });
-    if (p.arregla) return r(mundo.ver);
+    const vistas = JSON.stringify(o.contenido);
+    if (p.estado) { assert.ok(!/ANTES|DESPU/i.test(vistas), 'quien mira no sabe cuál es cuál'); return r({ estado: mundo.ver[/\/d-/.test(vistas) ? 1 : 0], donde: 'siguen las franjas' }); }
+    if (p.peor) return r({ detalle: 'se corta el título', peor: mundo.peor ? (vistas.indexOf('/d-') < vistas.indexOf('/a-') ? 'A' : 'B') : 'ninguna' });
     if (p.filas) return r({ filas: Array.from({ length: 30 }, (_, k) => ({ n: k + 1, ...mundo.pares(k) })) });
     if (p.despues_falso) return r({ antes_falso: false, despues_falso: mundo.falso(), por_que: 'no se ve' });
     return r({ nombre: 'Limonada', descripcion: '' });
@@ -68,12 +70,12 @@ test('del botón a la regla activa', { skip: !PG && 'sin PRUEBAS_PG_URL' }, asyn
     bacon = await pedido("cambia 'bacon' por 'tocino'");
     assert.equal(await P.atenderBotonPedido(`ped:gen:${bacon}`, { q, reglas }), `Guardado: el pedido #${bacon} va al generador (hamburguesas). Escribo la regla, la pruebo en sitios de muestra y te aviso aquí.`);
     assert.match(await P.atenderBotonPedido(`ped:gen:${bacon}`, { q, reglas }), /ya está en camino/, 'dos toques no la prueban dos veces');
-    mundo.guion = [{ regla: 'Decir tocino en Burger Uno', textos: [{ de: 'bacon', a: 'tocino' }], revision: 'No se lee la palabra bacon' }];
+    mundo.guion = [{ regla: 'Decir tocino en Burger Uno', textos: [{ de: 'bacon', a: 'tocino' }, { de: 'BACON', a: 'TOCINO' }], revision: 'No se lee la palabra bacon' }];
     await correr();
     const r = await regla(bacon);
     assert.equal(r.estado, 'aplicada');
     assert.equal(r.regla, 'Se escribe "tocino" en lugar de "bacon".');
-    assert.deepEqual(r.efecto, { textos: [{ de: 'bacon', a: 'tocino' }], revision: 'No se lee la palabra bacon' });
+    assert.deepEqual(r.efecto, { textos: [{ de: 'bacon', a: 'tocino' }] }, 'lo de palabras no se le pide a la revisión, que solo corrige estilos');
     assert.equal(r.prueba.muestras.length, 5);
     assert.ok(Number(r.usd) > 0);
     assert.deepEqual(A.reglasActivas().map((x) => x.id), [r.id]);
@@ -126,24 +128,38 @@ test('del botón a la regla activa', { skip: !PG && 'sin PRUEBAS_PG_URL' }, asyn
     assert.equal(r.estado, 'no_paso'); assert.match(r.nota, /desborde/);
     assert.equal(A.reglasActivas().length, 1);
     assert.match(ultimo().text, /no entró al generador; las páginas nuevas siguen igual/);
+    assert.ok(!r.efecto.css);
     // Que se arregle en una página pero no en otra de la misma plantilla tampoco basta.
-    mundo.rompe = null; mundo.ver = { arregla: 'no', dana: false, detalle: 'siguen las franjas' }; mundo.guion = [s, s, s];
+    mundo.rompe = null; mundo.ver = ['no_cumple', 'no_cumple']; mundo.guion = [s, s, s];
     await q(`UPDATE prospeccion.reglas_candidatas SET estado='en_fila', intentos=0 WHERE id=$1`, [r.id]);
     await correr();
     r = await regla(p);
     assert.equal(r.estado, 'no_paso'); assert.match(r.nota, /sigue sin cumplirse/);
     // Ni que se vea bien después, si antes ya se veía bien: ahí no se comprobó nada (pasó en el ensayo en vivo).
-    mundo.ver = { arregla: 'ya_cumplia', dana: false, detalle: 'ya llenaban' }; mundo.guion = [s, s, s];
+    mundo.ver = ['cumple', 'cumple']; mundo.guion = [s, s, s];
     await q(`UPDATE prospeccion.reglas_candidatas SET estado='en_fila', intentos=0 WHERE id=$1`, [r.id]);
     await correr();
     assert.match((await regla(p)).nota, /no se puede comprobar/);
-    mundo.ver = { arregla: 'si', dana: false, detalle: 'bien' }; mundo.guion = [{ ...s, textos: [{ de: 'ensalada', a: 'verduras' }] }];
+    // Ni que arregle lo suyo si rompe otra cosa.
+    mundo.ver = ['no_cumple', 'cumple']; mundo.peor = true; mundo.guion = [s, s, s];
+    await q(`UPDATE prospeccion.reglas_candidatas SET estado='en_fila', intentos=0 WHERE id=$1`, [r.id]);
+    await correr();
+    assert.match((await regla(p)).nota, /se ve peor: se corta el título/);
+    mundo.peor = false; mundo.guion = [{ ...s, instruccion: 'Otra cosa.', donde: ['nombres'] }]; mundo.falso = () => true;
     await q(`UPDATE prospeccion.reglas_candidatas SET estado='en_fila', intentos=0 WHERE id=$1`, [r.id]);
     await correr();
     r = await regla(p);
     assert.equal(r.estado, 'aplicada');
     assert.equal(r.regla, 'Solo lo que quedó en el negocio', 'dice lo que quedó, sin nombres de negocios');
-    assert.deepEqual(r.efecto.css, [{ letra: 'AG', css: '.slide img{object-fit:cover}' }]);
+    assert.deepEqual(r.efecto, { css: [{ letra: 'AG', css: '.slide img{object-fit:cover}' }] });
+    await toca(`reg:quitar:${r.id}`);
+    // Lo que se ve también lo comprueba la revisión en cada página nueva.
+    mundo.falso = () => false; mundo.guion = [{ ...s, revision: 'Las fotos del slider llenan el ancho' }];
+    await q(`UPDATE prospeccion.reglas_candidatas SET estado='en_fila', intentos=0 WHERE id=$1`, [r.id]);
+    await correr();
+    r = await regla(p);
+    assert.equal(r.efecto.revision, 'Las fotos del slider llenan el ancho'); assert.equal(r.regla, s.regla);
+    assert.match(ultimo().text, /vale para la plantilla AG; en las demás, la revisión automática/);
     await toca(`reg:quitar:${r.id}`);
   });
 
