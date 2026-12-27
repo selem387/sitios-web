@@ -32,11 +32,11 @@ import * as pdb from './db.js';
 // - fechas_locales: hasta dos publicaciones de cada cliente hablan de una fecha de Mérida (mes/fechas_mes.js, 23-dic-2026). Hacer cada una
 //   cuesta lo mismo que rehacer un video. No le escribe a nadie.
 // - revision_dueno: a Sebastián le llega a su Telegram cada negocio terminado, uno por uno, y al aprobarlo el siguiente (revision_dueno.js,
-//   23-dic-2026). No le escribe a nadie más.
+//   23-dic-2026). Apagada desde el 27-dic-2026: el reparto ya no espera su aprobación.
 // - hola_publicaciones: la operadora saluda al negocio a mano durante la llamada y, cuando contesta, le llega la liga de sus publicaciones
 //   aprobadas (hola.js, 24-dic-2026). El hola no lo manda el sistema.
 // - hola_prueba: lo mismo, solo con el celular de Sebastián y su negocio de prueba (mes/prueba_hola.js).
-// - turnos: los negocios que Sebastián ya aprobó y nadie tiene les llegan a todo el equipo por Telegram con el botón "Lo tomo yo"; se lo
+// - turnos: los negocios terminados que nadie tiene les llegan a todo el equipo por Telegram con el botón "Lo tomo yo"; se lo
 //   queda el primero (turnos.js, 26-dic-2026). No le escribe a ningún negocio.
 // - turnos_prueba: lo mismo, solo con Sebastián y su negocio de prueba.
 export const NOMBRES = ['seguimiento', 'bienvenida', 'revision_telegram', 'carrusel', 'calentamiento', 'entrega', 'mes', 'planes', 'cobro_planes', 'publicar_mes', 'aviso9', 'fila_mes', 'estudio_giro', 'estudio_textos', 'ofertas', 'ofertas_dueno', 'resenas_100', 'tono_propio', 'ideas', 'tendencias_mes', 'resultados', 'resultados_pesan', 'fechas_locales', 'revision_dueno', 'hola_publicaciones', 'hola_prueba', 'turnos', 'turnos_prueba'];
@@ -121,10 +121,12 @@ export async function encenderOfertasUnaVez({ q = pdb.q } = {}) {
   return puesta.rows.length ? cambiar('ofertas', true, { q }) : interruptores({ q, fresco: true });
 }
 
-/** Encendido de la revisión uno por uno (23-dic-2026, la pidió Sebastián). Una sola vez, con la marca 'revision_dueno_inicio': si luego se apaga a mano, no se vuelve a prender. */
-export async function encenderDuenoUnaVez({ q = pdb.q } = {}) {
-  if (q === pdb.q && !pdb.activo()) return null;
+/** La revisión uno por uno se apaga una sola vez (27-dic-2026, Sebastián: "que lo reciban sin esperarme"), con la marca 'revision_dueno_fin'. Si luego se prende a mano, un reinicio no la apaga. → true si la apagó ahora */
+export async function apagarDuenoUnaVez({ q = pdb.q } = {}) {
+  if (q === pdb.q && !pdb.activo()) return false;
   await migrar(q);
-  const puesta = await q(`INSERT INTO prospeccion.config (clave, valor) VALUES ('revision_dueno_inicio', $1) ON CONFLICT DO NOTHING RETURNING clave`, [new Date().toISOString()]);
-  return puesta.rows.length ? cambiar('revision_dueno', true, { q }) : interruptores({ q, fresco: true });
+  const puesta = await q(`INSERT INTO prospeccion.config (clave, valor) VALUES ('revision_dueno_fin', $1) ON CONFLICT DO NOTHING RETURNING clave`, [new Date().toISOString()]);
+  if (!puesta.rows.length) return false;
+  await cambiar('revision_dueno', false, { q });
+  return true;
 }

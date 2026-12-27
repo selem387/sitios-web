@@ -207,7 +207,7 @@ export async function paraPagina(f, { ahora = new Date(), operadora = null, libe
 export async function leerNegocios({ q = pdb.q, ahora = new Date(), cuenta = null, chat = null } = {}) {
   await migrarNegocios({ q });
   const filas = (await q(SQL_NEGOCIOS)).rows.filter((f) => !ajeno(f, cuenta));
-  const nombres = new Map();
+  const nombres = new Map([['selem387@gmail.com', 'Sebastián']]); // también toma negocios (27-dic-2026)
   const operadora = async (correo) => {
     if (!correo) return '';
     if (!nombres.has(correo)) nombres.set(correo, await (await import('./remitente.js')).nombreDe(correo).catch(() => null) || (await import('./operadora.js')).nombreOperadora(correo));
@@ -462,7 +462,7 @@ export function registrarNegocios(app, operador, deps = {}) {
     publicaciones: async (n, c, cuenta) => (await import('../mes/venta.js')).abrirPublicaciones(n, { correo: cuenta.email || null }),
     planes: async (n, c, cuenta) => (await import('../mes/venta.js')).abrirPlanes(n, { correo: cuenta.email || null }),
   };
-  const ESCRIBE = new Set([...Object.keys(ABRE), 'ya-lo-mande', 'pedir', 'carrusel', 'mande-publicaciones', 'mande-planes', ...Object.keys(MEDIOS).map((m) => `por-${m}`)]);
+  const SE_LO_QUEDA = new Set([...Object.keys(ABRE), 'aprobar', 'ya-lo-mande', 'pedir', 'carrusel', 'mande-publicaciones', 'mande-planes', ...Object.keys(MEDIOS).map((m) => `por-${m}`)]);
   app.post('/negocios/:folio/:accion', async (c) => {
     const { res, cuenta } = await operador(c);
     if (res) return res;
@@ -480,8 +480,8 @@ export function registrarNegocios(app, operador, deps = {}) {
     if (!n) return abre ? c.text('No encontrado', 404) : c.json({ ok: false, motivo: 'No encontré ese negocio.' }, 404, sinCache);
     if (ajeno(n, cuenta)) return abre ? cartel(c, n) : c.json({ ok: false, motivo: AJENO }, 409, sinCache);
     const r = await (deps.acciones?.[a] || (abre ? ABRE : ACCION)[a])(n, c, cuenta).catch((e) => { console.error('[negocios]', a, n.folio, e.message); return { ok: false, motivo: 'No se pudo. Intenta otra vez.' }; });
-    // Quien le escribe se queda con él si nadie lo tenía (26-dic-2026): lo que conteste le llega a su Telegram (avisos_quien.js).
-    if (r.ok && ESCRIBE.has(a) && !n.prueba) await tomar(n, cuenta).catch((e) => console.error('[negocios] asignar', n.folio, e.message));
+    // Quien lo aprueba o le escribe se queda con él si nadie lo tenía (26 y 27-dic-2026), también Sebastián: lo que conteste le llega a su Telegram (avisos_quien.js).
+    if (r.ok && SE_LO_QUEDA.has(a) && !n.prueba) await tomar(n, cuenta, { aprueba: true }).catch((e) => console.error('[negocios] asignar', n.folio, e.message));
     if (r.ok) console.log(`[negocios] ${a} ${n.folio} por ${cuenta.email || cuenta.id || '-'}`);
     if (!abre) return c.json(r, 200, sinCache);
     if (r.ok) return c.redirect(r.liga, 303);

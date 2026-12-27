@@ -2,7 +2,8 @@
 // queda asignado a esa operadora y los otros operadores no pueden verlo más en sus listados").
 // - Se asigna al abrir su editor, venga de la lista o de una liga. El primero que llega se lo queda, aunque entren al mismo tiempo.
 // - También al escribirle desde Negocios, si nadie lo tenía (26-dic-2026): lo que conteste le llega a quien le escribió (avisos_quien.js).
-// - La cuenta general ve todo ("ve todo"), nunca se topa con el cartel y no se queda con ninguno.
+// - La cuenta general ve todo ("ve todo"), nunca se topa con el cartel y no se queda con ninguno por mirarlo o editarlo. Al aprobarlo o
+//   escribirle sí, si nadie lo tenía (27-dic-2026, Sebastián: "yo puedo también aprobar negocios y esos negocios se atribuyen a mí").
 // - Solo la cuenta general lo libera (23-dic-2026, por si alguien lo tocó por error): vuelve al listado de todas las operadoras.
 // - `operadora` es otra cosa: a quién se le mandó la revisión y desde qué número sale el WhatsApp. Aquí no se toca.
 import * as pdb from './db.js';
@@ -17,9 +18,9 @@ const general = (cuenta) => !cuenta || cuenta.operador === 'general';
 /** ¿Es de otro operador? */
 export const ajeno = (n, cuenta) => Boolean(n?.asignado_a) && !general(cuenta) && !claves(cuenta).includes(n.asignado_a);
 
-/** Se lo queda si nadie lo tiene. → true si puede seguir; false si ya es de otro. */
-export async function tomar(n, cuenta, { q = pdb.q } = {}) {
-  if (general(cuenta)) return true;
+/** Se lo queda si nadie lo tiene. aprueba: lo aprobó o le escribió; entonces la cuenta general también se lo queda. → true si puede seguir; false si ya es de otro. */
+export async function tomar(n, cuenta, { q = pdb.q, aprueba = false } = {}) {
+  if (general(cuenta) && !(aprueba && cuenta?.email)) return true;
   const [yo] = claves(cuenta);
   if (!yo) return !n.asignado_a;
   await (await import('./negocios.js')).migrarNegocios({ q });
