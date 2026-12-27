@@ -68,7 +68,7 @@ test('del botón a la regla activa', { skip: !PG && 'sin PRUEBAS_PG_URL' }, asyn
     bacon = await pedido("cambia 'bacon' por 'tocino'");
     assert.equal(await P.atenderBotonPedido(`ped:gen:${bacon}`, { q, reglas }), `Guardado: el pedido #${bacon} va al generador (hamburguesas). Escribo la regla, la pruebo en sitios de muestra y te aviso aquí.`);
     assert.match(await P.atenderBotonPedido(`ped:gen:${bacon}`, { q, reglas }), /ya está en camino/, 'dos toques no la prueban dos veces');
-    mundo.guion = [{ regla: 'Decir tocino en Burger Uno', textos: [{ de: 'bacon', a: 'tocino' }], revision: 'No se lee la palabra bacon' }];
+    mundo.guion = [{ regla: 'Decir tocino en Burger Uno', textos: [{ de: 'bacon', a: 'tocino' }, { de: 'BACON', a: 'TOCINO' }], revision: 'No se lee la palabra bacon' }];
     await correr();
     const r = await regla(bacon);
     assert.equal(r.estado, 'aplicada');
