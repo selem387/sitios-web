@@ -5,7 +5,7 @@
 import { conFormulas, anotarFormulas } from './estudio/texto.js';
 import { hablaDeCarne } from '../generador/kit/promesas.js';
 import { pedirJSON } from '../entrevista/claude.js';
-import { ANGULOS_OFERTA, lineaDe, reglaPara, revisarOferta, soloSuHorario, horasDe } from './ofertas.js';
+import { ANGULOS_OFERTA, DISFRAZADA, lineaDe, reglaPara, revisarOferta, soloSuHorario, horasDe } from './ofertas.js';
 import { tonoEnTexto, tocaFavorita, revisarTono } from './tono.js';
 import { angulosConPeso } from './aprender.js';
 import { lineaLocal, revisarLocal, taparFecha } from './fechas_locales.js';
@@ -144,7 +144,7 @@ export function revisar(p, m, { previas = [], ahora = new Date() } = {}) {
     const pub = m.publicaciones.find((x) => norm(x.texto).includes(cita));
     if (!pub?.fecha || ahora - new Date(pub.fecha) > 90 * 86400e3) mal.push('esa promoción o evento no es reciente: no se sabe si sigue');
     else if (!/\b(todos los|cada|siempre|de (lunes|martes|miercoles|jueves|viernes|sabado|domingo) a|(lunes|martes|miercoles|jueves|viernes|sabados?|domingos?) de)\b/.test(norm(pub.texto))) mal.push('esa promoción o evento no dice que se repita: pudo haber terminado');
-  } else if (!conf && PROMO.test(todo) && !PROMO.test(p.fuente?.cita || '')) mal.push('habla de una promoción y su fuente no es una promoción vigente');
+  } else if (!conf && (PROMO.test(todo) || DISFRAZADA.test(todo)) && !PROMO.test(p.fuente?.cita || '')) mal.push('habla de una promoción y su fuente no es una promoción vigente');
   const fecha = CADUCA.exec(sinNombres(todo, m));
   if (fecha) mal.push(`menciona una fecha o temporada ("${fecha[0]}"); debe servir cualquier día`);
   if (EXAGERA.test(todo.replace(p.fuente?.cita || '\u0000', '')) && p.angulo !== 'resena') mal.push('presume algo que no se puede comprobar');

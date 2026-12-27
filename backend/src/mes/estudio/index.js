@@ -11,6 +11,7 @@ import { giroDe, giroPorClave } from './giros.js';
 import { competenciaDe, publicacionesDe, anunciosDe, viralesDe, cuando, mesDe, semanaDe, periodoDe } from './reglas.js';
 import { cliente, hayClave, cargarClave, SinCredito, SinPresupuesto } from './consultas.js';
 import { sacarFormulas, VERSION } from './formulas.js';
+import { conMarca } from './especial.js';
 
 export const CIUDAD = 'Mérida', CUENTAS = 8, TRANSCRITOS = 3, INTENTOS = 3;
 /** Fórmulas que recibe un negocio para su mes, y cuánto vale un estudio si el siguiente no sale. */
@@ -236,6 +237,23 @@ export async function encenderUnaVez() {
   await cambiar('estudio_giro', true); await cambiar('estudio_textos', true);
   return true;
 }
+/** Los que se rindieron sin que la IA contestara una sola fórmula tienen sus hallazgos pagados: se intentan otra vez, una sola vez. */
+export async function reabrirVacios() {
+  return (await pdb.q(`UPDATE prospeccion.estudios SET estado='hallazgos', intentos=0, gasto = gasto || '{"reabierto": true}'::jsonb
+    WHERE estado IN ('error','hallazgos') AND intentos > 0 AND jsonb_array_length(hallazgos) >= 3 AND gasto->>'reabierto' IS NULL RETURNING giro`)).rows.length;
+}
+/** Deja dicho cuáles de las vigentes son solo para fechas especiales y por qué, y si alguna publicación guardada salió de una de ellas. */
+export async function decirEspeciales(log, { ahora = new Date() } = {}) {
+  const claves = (await pdb.q(`SELECT DISTINCT giro FROM prospeccion.estudios WHERE estado='listo' ORDER BY giro`)).rows.map((x) => x.giro), todas = [];
+  for (const c of claves) todas.push(...(await vigentes(c, { ahora, especiales: true })));
+  const e = todas.filter((f) => f.especial);
+  log(`${e.length} de ${todas.length} ideas son solo para fechas especiales`);
+  for (const f of todas) log(`idea ${f.id} ${f.especial ? `ESPECIAL (${f.especial}: ${f.especial_por})` : 'de diario'}: ${f.nombre} · ${f.gancho} · ${f.pasos.join(' / ').slice(0, 220)}`);
+  const usadas = (await pdb.q(`SELECT count(*)::int AS n FROM prospeccion.estudio_usos WHERE formula = ANY($1)`, [e.map((f) => f.id)])).rows[0].n;
+  const pubs = (await pdb.q(`SELECT count(*)::int AS n FROM prospeccion.meses m, jsonb_array_elements(m.publicaciones) p WHERE p->>'formula' = ANY($1) OR p->'tendencia'->>'id' = ANY($1)`, [e.map((f) => f.id)])).rows[0].n;
+  log(`de las especiales, apartadas para negocios: ${usadas}; ya en publicaciones: ${pubs}`);
+  return { todas: todas.length, especiales: e.length };
+}
 /** Al arrancar: enciende la primera vez, se pone al día y deja dicho en qué quedó. */
 export async function arrancar(o = {}) {
   const log = o.log || ((t) => console.log(`[estudio] ${t}`)), nuevo = await encenderUnaVez(), di = async (que) => {
@@ -243,15 +261,20 @@ export async function arrancar(o = {}) {
     log(`${que}: estudio_giro ${await encendido('estudio_giro')}, estudio_textos ${await encendido('estudio_textos')}; ${r.giros.length} giros (${r.giros.map((g) => `${g.clave} ${g.negocios}`).join(', ')}), máximo calculado ${r.consultas_al_mes_como_maximo} al mes; van ${r.gastadas_este_mes} de ${r.tope_del_mes} este mes; quedan ${r.saldo}; ${l.map((f) => `${f.giro} ${f.tipo} ${f.estado} ${f.formulas.length}f/${f.consultas}c`).join(', ')}`);
   };
   await di(nuevo ? 'encendido' : 'al arrancar');
+  await reabrirVacios();
   const n = await ponerseAlDia(o);
+  await decirEspeciales(log, o);
   if (n) await di(`${n} estudios hechos`);
   return n;
 }
 
-/** Las fórmulas vigentes de un giro: las del último estudio de cada tipo que sí salió. Las de la semana van primero. */
-export async function vigentes(clave, { ciudad = CIUDAD, ahora = new Date() } = {}) {
-  const filas = (await pdb.q(`SELECT DISTINCT ON (tipo) tipo, formulas, listo_en FROM prospeccion.estudios WHERE giro=$1 AND ciudad=$2 AND estado='listo' ORDER BY tipo, listo_en DESC`, [clave, ciudad])).rows;
-  return ['semana', 'mes'].flatMap((t) => filas.filter((f) => f.tipo === t && ahora - new Date(f.listo_en) < VIGENCIA[t] * 24 * HORA).flatMap((f) => f.formulas.map((x) => ({ ...x, tipo: t }))));
+/**
+ * Las fórmulas vigentes de un giro: las del último estudio de cada tipo que sí salió. Las de la semana van primero. Las que son solo para
+ * fechas especiales (especial.js) no salen, porque quien las pide escribe publicaciones de cualquier día; con especiales: true vienen todas.
+ */
+export async function vigentes(clave, { ciudad = CIUDAD, ahora = new Date(), especiales = false } = {}) {
+  const filas = (await pdb.q(`SELECT DISTINCT ON (tipo) tipo, formulas, hallazgos, listo_en FROM prospeccion.estudios WHERE giro=$1 AND ciudad=$2 AND estado='listo' ORDER BY tipo, listo_en DESC`, [clave, ciudad])).rows;
+  return ['semana', 'mes'].flatMap((t) => filas.filter((f) => f.tipo === t && ahora - new Date(f.listo_en) < VIGENCIA[t] * 24 * HORA).flatMap((f) => conMarca(f.formulas, f.hallazgos).filter((x) => especiales || !x.especial).map((x) => ({ ...x, tipo: t }))));
 }
 /**
  * Las fórmulas de un negocio para su mes. Quedan apartadas a su nombre: nadie más las recibe esa semana, y si se piden otra vez para el mismo
