@@ -7,7 +7,8 @@
 //                 la página de un negocio. Cada parte de la regla tiene que arreglar el problema y no dañar lo demás;
 //                 la que no, se cae. Si no queda ninguna, se intenta hasta tres veces con lo que falló, y si no, no entra.
 //   3. Activar    vale para las páginas que se generen desde ese momento. Las ya hechas no cambian.
-//   4. Avisar     un mensaje corto en su Telegram interno, con botón para quitarla o volver a probar.
+//   4. Comprobar  se arma una página nueva de muestra con la regla puesta, que queda a la vista.
+//   5. Avisar     un mensaje corto en su Telegram interno, con botón para quitarla o volver a probar.
 // Si contradice una regla activa no entra sola: se le pregunta cuál se queda. Una regla fija del generador (código) no se
 // cambia por aquí. "Solo este sitio" no hace nada de esto; si cambia de opinión, la regla que salió de ese pedido se quita.
 // Se guarda todo en prospeccion.reglas_candidatas (la misma tabla de la evaluación diaria). Un reinicio no pierde nada.
@@ -19,7 +20,7 @@ import { config } from '../config.js';
 import { migrarReglas, REGLAS_VIGENTES } from './reglas_candidatas.js';
 import { palabrasDe } from './pedidos.js';
 import { veces } from './texto_literal.js';
-import { conReglas, cssDeRegla, fijarReglas, reglasActivas, protegidosDe, instrucciones } from '../generador/reglas_activas.js';
+import { conReglas, cssDeRegla, fijarReglas, reglasActivas, reglasDe, protegidosDe, instrucciones } from '../generador/reglas_activas.js';
 import { medir, nuevoGasto, usd } from '../mes/gasto.js';
 
 const plano = (x) => String(x || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().trim();
@@ -153,7 +154,7 @@ const ESQUEMA_PARES = { type: 'object', properties: { filas: { type: 'array', it
 
 async function herramientas() {
   const [V, PP, H, M, edb, claude, reg] = await Promise.all([import('../generador/revision_visual.js'), import('../generador/prueba_plantillas.js'), import('../generador/propuestas_html.js'), import('../generador/materiales.js'), import('../entrevista/db.js'), import('../entrevista/claude.js'), import('../generador/opciones/registro.js')]);
-  return { captura: V.captura, objetivas: V.objetivas, revisarOpciones: V.revisarOpciones, armarPrueba: (letra, pedir) => PP.armarPrueba(reg.porLetra(letra), { pedirJSON: pedir, dbx: edb }), textosPropuestas: H.textosPropuestas, PP, promptFoto: M.promptFoto,
+  return { captura: V.captura, objetivas: V.objetivas, revisarOpciones: V.revisarOpciones, armarPrueba: (letra, pedir, x = {}) => PP.armarPrueba(reg.porLetra(letra), { pedirJSON: pedir, dbx: edb, ...x }), leerFoto: M.leerFoto, textosPropuestas: H.textosPropuestas, PP, promptFoto: M.promptFoto,
     edb, assetsDe: edb.assetsDe, pedirJSON: claude.pedirJSON, porLetra: reg.porLetra, DIR: H.DIR_PROPUESTAS, base: config.publicUrl };
 }
 
@@ -379,6 +380,25 @@ async function parecidosA(ps, q) {
 }
 
 /** Procesa una regla de la fila de principio a fin. */
+/**
+ * Con la regla ya activa: arma una página como las que se generan desde cero, con el negocio y las fotos de muestra, y
+ * comprueba que la regla venga puesta. Si es de nombres, la IA vuelve a leer esas fotos con sus instrucciones de hoy. La
+ * página queda en /p/reglanueva<ID>/<letra> para verla.
+ */
+export async function comprobarNueva(r, { q = pdb.q, h, pedir }) {
+  const nombres = (r.efecto?.donde || []).includes('nombres'), leidas = [];
+  const leer = nombres ? async (url, negocio) => { const v = await h.leerFoto(url, negocio); if (v?.nombre) leidas.push({ url, nombre: corto(v.nombre, 80) }); return v; } : null;
+  for (const letra of [...new Set([...(r.efecto?.css || []).map((c) => c.letra), ...(r.letras || []), 'AG'])].filter((l) => h.porLetra(l)).slice(0, 3)) {
+    const a = await h.armarPrueba(letra, pedir, { nueva: true, leer });
+    if (nombres && !leidas.length) continue; // esa plantilla no lleva fotos de productos
+    if (!reglasDe(a.html).includes(r.id)) throw new Error(`la página nueva ${letra} salió sin la regla`);
+    const { url } = await publicar(h, `reglanueva${r.id}`, letra, a.html), nueva = { letra, url, fotos: leidas.map((f) => ({ ...f, sale: veces(a.html, f.nombre) > 0 })) }, prueba = { ...r.prueba, nueva };
+    await q(`UPDATE prospeccion.reglas_candidatas SET prueba=$2 WHERE id=$1`, [r.id, JSON.stringify(prueba)]);
+    L(`#${r.id} página nueva con la regla: ${JSON.stringify(nueva)}`);
+    return prueba;
+  }
+  throw new Error('ninguna plantilla sirvió para comprobarla');
+}
 export async function procesar(f, deps = {}) {
   const q = deps.q || pdb.q, h = deps.h || await herramientas(), g = nuevoGasto(), pedir = medir(g, deps.pedir || h.pedirJSON), ensayo = f.clave.startsWith('ensayo'), avisar = ensayo ? async () => {} : deps.avisar || avisarRegla;
   const cerrar = async (estado, campos = {}) => {
@@ -387,7 +407,9 @@ export async function procesar(f, deps = {}) {
     await poner(f.id, ensayo && estado !== 'no_paso' ? 'ensayo_paso' : estado, { q, ...campos, usd: Number(f.usd || 0) + usd(g).ia });
     const r = await leer(f.id, q);
     L(`#${f.id} ${r.estado}: ${r.regla} · ${corto(r.nota || r.explicacion, 400)} · ${Number(r.usd).toFixed(4)} USD (${Object.entries(g.ia).map(([m, x]) => `${m} ${x.veces} veces, ${x.entra} entran, ${x.sale} salen`).join('; ')}) · efecto ${JSON.stringify(r.efecto || null).slice(0, 1500)} · prueba ${JSON.stringify(r.prueba || null).slice(0, 6000)}`);
-    await avisar(r, { q });
+    if (estado === 'aplicada' && !ensayo) r.prueba = await comprobarNueva(r, { q, h, pedir }).catch((e) => { console.error('[reglas generador] página nueva', r.id, e.message); return r.prueba; });
+    // La regla ya quedó como quedó: que Telegram falle no la regresa a la fila.
+    for (let k = 0; k < 3; k++) try { await avisar(r, { q }); break; } catch (e) { console.error(`[reglas generador] aviso de la #${r.id}`, e.message); await new Promise((x) => setTimeout(x, deps.espera ?? 20000)); }
     return r;
   };
   const ps = await pedidosDe(f, q);
@@ -442,7 +464,7 @@ export function textoRegla(r, ped, { activas = reglasActivas() } = {}) {
   const n = (r.prueba?.muestras || []).length, costo = `Costó ${Number(r.usd || 0).toFixed(2)} dólares de IA.`, de = ped ? `Salió del pedido #${ped.grupo || ped.id}: "${corto(ped.pedido, 160)}"` : null;
   const partes = r.efecto || {}, pares = [...(r.prueba?.nombres || []), ...(r.prueba?.escritos || [])], solo = partes.revision && !partes.textos && !partes.css && !partes.instruccion;
   const porque = String(r.nota || '').replace(/\.+$/, '');
-  if (r.estado === 'aplicada') return [`Regla ${r.id} activa para las páginas nuevas.`, r.explicacion, partes.css ? `El cambio de estilo vale para ${partes.css.length > 1 ? 'las plantillas' : 'la plantilla'} ${partes.css.map((c) => c.letra).join(', ')}${partes.revision ? '; en las demás, la revisión automática lo nota y lo manda corregir' : ''}.` : null, de, `La probé en ${n} sitios de muestra, en celular y computadora: ${solo ? 'la revisión automática ya nota el problema y lo manda corregir' : 'arregla el problema y no daña lo demás'}.${partes.instruccion && pares.length ? ` De ${pares.length} textos de prueba, ${pares.filter((f) => f.cumple && !f.dana).length} quedaron bien.` : ''} Las páginas ya hechas no cambian.`, costo, `Todas las reglas: ${PAGINA()}`].filter(Boolean).join('\n\n');
+  if (r.estado === 'aplicada') return [`Regla ${r.id} activa para las páginas nuevas.`, r.explicacion, partes.css ? `El cambio de estilo vale para ${partes.css.length > 1 ? 'las plantillas' : 'la plantilla'} ${partes.css.map((c) => c.letra).join(', ')}${partes.revision ? '; en las demás, la revisión automática lo nota y lo manda corregir' : ''}.` : null, de, `La probé en ${n} sitios de muestra, en celular y computadora: ${solo ? 'la revisión automática ya nota el problema y lo manda corregir' : 'arregla el problema y no daña lo demás'}.${partes.instruccion && pares.length ? ` De ${pares.length} textos de prueba, ${pares.filter((f) => f.cumple && !f.dana).length} quedaron bien.` : ''} Las páginas ya hechas no cambian.`, r.prueba?.nueva?.url ? `Así sale una página nueva de muestra: ${r.prueba.nueva.url}` : null, costo, `Todas las reglas: ${PAGINA()}`].filter(Boolean).join('\n\n');
   if (r.estado === 'pregunta') return [`La regla ${r.id} pasó la prueba, pero choca con la regla ${r.contra}, que ya está activa. ¿Con cuál me quedo?`, `La nueva: ${r.regla}`, `La de antes: ${activas.find((a) => a.id === r.contra)?.regla || `regla ${r.contra}`}`, de, 'Mientras no contestes, sigue la de antes.', costo].filter(Boolean).join('\n\n');
   return [`El pedido #${ped?.grupo || ped?.id || '?'} no entró al generador; las páginas nuevas siguen igual.`, `Por qué: ${porque}.`, ped ? `Pedido: "${corto(ped.pedido, 160)}"` : null, costo].filter(Boolean).join('\n\n');
 }
@@ -454,7 +476,8 @@ export async function avisarRegla(r, { q = pdb.q } = {}) {
   const { tgLlamar, avisoActivo } = await import('./pedidos.js');
   if (!avisoActivo()) return false;
   const ped = (await q(`SELECT id, grupo, pedido, aviso_msg FROM prospeccion.pedidos_operadora WHERE id = ANY($1) ORDER BY id LIMIT 1`, [r.pedidos])).rows?.[0] || null;
-  await tgLlamar('sendMessage', { text: textoRegla(r, ped).slice(0, 4000), link_preview_options: { is_disabled: true }, reply_markup: { inline_keyboard: botones(r) }, ...(ped?.aviso_msg ? { reply_parameters: { message_id: Number(ped.aviso_msg), allow_sending_without_reply: true } } : {}) });
+  const m = await tgLlamar('sendMessage', { text: textoRegla(r, ped).slice(0, 4000), link_preview_options: { is_disabled: true }, reply_markup: { inline_keyboard: botones(r) }, ...(ped?.aviso_msg ? { reply_parameters: { message_id: Number(ped.aviso_msg), allow_sending_without_reply: true } } : {}) });
+  L(`#${r.id} aviso entregado en Telegram, mensaje ${m?.message_id} (${r.estado}, botón "${botones(r)[0][0].text}")`);
   return true;
 }
 
@@ -485,7 +508,7 @@ export async function listar({ q = pdb.q, ensayos = false } = {}) { await migrar
 export function pagina(rs) {
   const filas = rs.map((r) => {
     const [t, color] = ESTADO[r.estado], todas = [...(r.prueba?.completa || []), ...(r.prueba?.css || []).flatMap((c) => c.resultados || [])].filter((x) => x.tipo === 'muestra' && x.capturas?.antes?.[0] && x.capturas?.despues?.[0]), caps = todas.filter((x, i) => todas.findIndex((y) => y.letra === x.letra) === i), nombres = r.prueba?.muestras || [];
-    return `<article><p class="e" style="color:${color}">Regla ${r.id} · ${String(r.clave).startsWith('ensayo') ? 'Ensayo · ' : ''}${esc(t)}</p><h2>${esc(r.explicacion ? r.regla : 'Todavía se está escribiendo')}</h2>${r.estado === 'no_paso' ? '<p>No pasó la prueba. Las páginas nuevas siguen igual.</p>' : r.explicacion ? `<p>${esc(r.explicacion)}</p>` : ''}<p class="d">${nombres.length ? `Probada en ${nombres.length} sitios de muestra · ` : ''}${Number(r.usd || 0).toFixed(2)} dólares de IA${r.activada ? ` · activa desde el ${new Date(r.activada).toLocaleDateString('es-MX', { timeZone: 'America/Merida', day: 'numeric', month: 'long' })}` : ''}</p>${caps.slice(0, 2).map((c) => `<p class="d">Plantilla ${esc(c.letra)}: <a href="${esc(c.capturas.antes[0])}">antes</a> · <a href="${esc(c.capturas.despues[0])}">después</a></p>`).join('')}</article>`;
+    return `<article><p class="e" style="color:${color}">Regla ${r.id} · ${String(r.clave).startsWith('ensayo') ? 'Ensayo · ' : ''}${esc(t)}</p><h2>${esc(r.explicacion ? r.regla : 'Todavía se está escribiendo')}</h2>${r.estado === 'no_paso' ? '<p>No pasó la prueba. Las páginas nuevas siguen igual.</p>' : r.explicacion ? `<p>${esc(r.explicacion)}</p>` : ''}<p class="d">${nombres.length ? `Probada en ${nombres.length} sitios de muestra · ` : ''}${Number(r.usd || 0).toFixed(2)} dólares de IA${r.activada ? ` · activa desde el ${new Date(r.activada).toLocaleDateString('es-MX', { timeZone: 'America/Merida', day: 'numeric', month: 'long' })}` : ''}</p>${caps.slice(0, 2).map((c) => `<p class="d">Plantilla ${esc(c.letra)}: <a href="${esc(c.capturas.antes[0])}">antes</a> · <a href="${esc(c.capturas.despues[0])}">después</a></p>`).join('')}${r.prueba?.nueva?.url ? `<p class="d"><a href="${esc(r.prueba.nueva.url)}">Así sale una página nueva de muestra</a>${r.prueba.nueva.fotos?.length ? `. Las fotos quedaron: ${r.prueba.nueva.fotos.map((f) => esc(f.nombre)).join(', ')}` : ''}</p>` : ''}</article>`;
   }).join('');
   return `<!doctype html><html lang="es"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="robots" content="noindex"><title>Reglas del generador</title><style>body{font:16px/1.5 system-ui,sans-serif;margin:0;padding:20px;color:#1d1d1f;background:#f6f6f4}main{max-width:720px;margin:0 auto}h1{font-size:24px;margin:0 0 4px}article{background:#fff;border-radius:12px;padding:16px 18px;margin-top:14px}h2{font-size:18px;line-height:1.35;margin:4px 0 6px}p{margin:6px 0}.e{font-weight:600;font-size:14px}.d{color:#5c5c5c;font-size:14px}a{color:#3558A8}</style></head><body><main><h1>Reglas del generador</h1><p>Salen de los pedidos que marcas "Al generador". Valen solo para las páginas nuevas.</p>${filas || '<article><p>Todavía no hay ninguna. En cuanto marques un pedido "Al generador", aparece aquí.</p></article>'}</main></body></html>`;
 }
@@ -497,6 +520,18 @@ export function rutas(app) {
 }
 
 /** Pedidos ya marcados "Al generador" antes de que el botón hiciera algo: entran a la fila. */
+/** Los que aprobó por voz: quedan marcados igual que con el botón. Uno que ya decidió, o que ya tuvo su regla, no se toca. */
+export async function marcarPorVoz(ids, { q = pdb.q } = {}) {
+  await migrar({ q });
+  const hechos = [];
+  for (const id of ids) {
+    const r = (await q(`SELECT count(*)::int AS n, count(decision)::int AS decididos, min(id) AS primero FROM prospeccion.pedidos_operadora WHERE coalesce(grupo, id) = (SELECT coalesce(grupo, id) FROM prospeccion.pedidos_operadora WHERE id=$1)`, [Number(id)])).rows[0];
+    if (!r.n || r.decididos || (await q(`SELECT 1 FROM prospeccion.reglas_candidatas WHERE clave=$1`, [`pedido-${r.primero}`])).rows.length) continue;
+    const { decidirPedido } = await import('./pedidos.js');
+    if (await decidirPedido(id, 'generador', { q })) hechos.push(Number(id));
+  }
+  return hechos;
+}
 export async function encolarMarcados({ q = pdb.q, empezar = false } = {}) {
   await migrar({ q });
   const gs = (await q(`SELECT DISTINCT coalesce(p.grupo, p.id) AS g FROM prospeccion.pedidos_operadora p WHERE p.decision='generador' AND p.canal <> 'prueba' AND NOT EXISTS (SELECT 1 FROM prospeccion.reglas_candidatas r WHERE r.clave = 'pedido-' || coalesce(p.grupo, p.id)) ORDER BY 1`)).rows || [];
@@ -514,15 +549,13 @@ export async function iniciar() {
   setTimeout(async () => {
     try {
       await pdb.q(`UPDATE prospeccion.reglas_candidatas SET estado='en_fila' WHERE estado='probando' AND actualizado < $1`, [desde]);
+      const v = await marcarPorVoz(POR_VOZ);
+      if (v.length) L(`marcados por voz: ${v.map((x) => `#${x}`).join(', ')}`);
       const m = await encolarMarcados();
       L(`marcados antes: ${m.length ? m.map((x) => `#${x}`).join(', ') : 'ninguno'}`);
-      for (const g of ENSAYOS) await encolarPedido(g, { empezar: false, ensayo: ENSAYO });
       await trabajar();
     } catch (e) { console.error('[reglas generador] arranque', e.message); }
   }, 100000).unref?.();
 }
-// Ensayo con pedidos reales sin decidir (27-dic-2026): se escriben y se prueban de verdad, sin activarse y sin avisar.
-// Dos de nombres de platillos, uno de una palabra, uno de estilos y uno que solo le sirve a ese negocio. Cada uno corre una vez.
-export const ENSAYOS = [47, 27];
-/** Súbelo para volver a ensayar los mismos después de cambiar cómo se escribe o se prueba. 2: nombres comprobados con la foto. 3: tres de cada cuatro. */
-const ENSAYO = 3;
+// 27-dic-2026, 13:30 en Buenos Aires: "Sí" a "¿Activo la regla de los nombres de platillos?". Es el pedido 47.
+export const POR_VOZ = [47];

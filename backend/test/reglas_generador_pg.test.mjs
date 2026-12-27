@@ -42,7 +42,11 @@ test('del botón a la regla activa', { skip: !PG && 'sin PRUEBAS_PG_URL' }, asyn
   const leer = (u) => fs.readFile(path.join(DIR, ...u.split('/p/')[1].split('/')) + '.html', 'utf8');
   const usadas = [];
   const h = { DIR, base: 'https://ejemplo.test', porLetra: (l) => (['AG', 'AI', 'AJ', 'CD', 'O'].includes(l) ? { letra: l } : null), edb: {}, promptFoto: (n, x) => `foto de ${n}${x}`,
-    armarPrueba: async (letra) => ({ html: pag(`<p>Muestra ${letra}</p>`), datos: { nombre: 'Casa de prueba', testimonios: [] } }),
+    armarPrueba: async (letra, _, { nueva, leer } = {}) => {
+      const f = nueva && leer ? await leer('https://fotos.test/m.jpg', 'Casa de prueba') : null, html = pag(`<p>Muestra ${letra}</p>${f ? `<h3>${f.nombre}</h3>` : ''}`);
+      return { html: nueva ? A.conReglas(html, letra, A.paraPropuesta()) : html, datos: { nombre: 'Casa de prueba', testimonios: [] } };
+    },
+    leerFoto: async () => ({ nombre: /nombres raros|en inglés|cortos/.test(A.instrucciones('nombres')) ? 'Iced coffee' : 'Café frío en vaso alto' }),
     objetivas: async (u) => ({ problemas: mundo.rompe && mundo.rompe.test(await leer(u)) ? ['celular: desborde horizontal'] : [] }),
     captura: async (u, { ancho }) => { usadas.push(u); return [`https://capturas.test/${u.includes('despues') ? 'd' : 'a'}-${ancho}.png`]; },
     revisarOpciones: async (ops, { revs }) => Promise.all(ops.map(async (o) => ({ letra: o.letra, reglas_incumplidas: /bacon/.test(await fs.readFile(o.archivo, 'utf8')) ? revs.map((r) => r.texto) : [] }))),
@@ -80,11 +84,13 @@ test('del botón a la regla activa', { skip: !PG && 'sin PRUEBAS_PG_URL' }, asyn
     assert.ok(Number(r.usd) > 0);
     assert.deepEqual(A.reglasActivas().map((x) => x.id), [r.id]);
     assert.equal(await fs.readFile(path.join(DIR, 'tokenreal1', 'AG.html'), 'utf8'), ACTUAL, 'la página del negocio no se tocó');
-    assert.deepEqual(await fs.readdir(DIR), ['tokenreal1'], 'no quedan copias');
+    assert.deepEqual((await fs.readdir(DIR)).sort(), [`reglanueva${r.id}`, 'tokenreal1'], 'solo queda la página nueva de muestra');
+    assert.deepEqual(A.reglasDe(await fs.readFile(path.join(DIR, `reglanueva${r.id}`, 'AG.html'), 'utf8')), [r.id], 'una página nueva sale con la regla');
     assert.ok(usadas.every((u) => !u.includes('tokenreal1')));
     const m = ultimo();
     assert.equal(String(m.chat_id), '123');
     assert.match(m.text, new RegExp(`^Regla ${r.id} activa para las páginas nuevas`));
+    assert.ok(m.text.includes(`https://ejemplo.test/p/reglanueva${r.id}/AG`));
     assert.deepEqual(m.reply_markup.inline_keyboard, [[{ text: 'Quitar esta regla', callback_data: `reg:quitar:${r.id}` }]]);
   });
 
@@ -213,5 +219,25 @@ test('del botón a la regla activa', { skip: !PG && 'sin PRUEBAS_PG_URL' }, asyn
     assert.deepEqual(await G.encolarMarcados({ q }), []);
     assert.ok(!(await G.listar({ q })).some((x) => x.clave.startsWith('ensayo')) && (await G.listar({ q, ensayos: true })).some((x) => x.clave === `ensayo-${p}`), 'los ensayos no salen en la página');
     assert.ok(G.pagina(await G.listar({ q })).includes('Reglas del generador'));
+    mundo.guion = [{ regla: 'Decir tocino', textos: [{ de: 'bacon', a: 'tocino' }] }]; await correr();
+    await toca(`reg:quitar:${(await regla(p)).id}`);
+  });
+
+  await t.test('lo que aprobó por voz entra una sola vez y nunca pisa lo que ya decidió', async () => {
+    const p = await pedido('nombres cortos'), otro = await pedido('otro nombre corto'), nunca = 999999;
+    await q(`UPDATE prospeccion.pedidos_operadora SET decision='sitio' WHERE id=$1`, [otro]);
+    assert.deepEqual(await G.marcarPorVoz([p, otro, nunca], { q }), [p]);
+    assert.deepEqual(await G.encolarMarcados({ q }), [p]);
+    mundo.guion = [{ regla: 'Nombres cortos', instruccion: 'Pon nombres cortos, como en un menú.', donde: ['nombres'] }];
+    // Si Telegram falla, la regla sigue activa y no se vuelve a probar.
+    let fallas = 0;
+    await G.trabajar({ q, h, pedir, espera: 1, avisar: async (r, o) => { if (!fallas++) throw new Error('Telegram no contestó'); return G.avisarRegla(r, o); } });
+    const r = await regla(p);
+    assert.equal(r.estado, 'aplicada'); assert.equal(fallas, 2); assert.equal(r.intentos, 1);
+    assert.deepEqual(r.prueba.nueva.fotos, [{ url: 'https://fotos.test/m.jpg', nombre: 'Iced coffee', sale: true }], 'la foto se lee con la regla y el nombre sale en la página');
+    assert.match(G.pagina(await G.listar({ q })), /Las fotos quedaron: Iced coffee/);
+    await toca(`reg:quitar:${r.id}`);
+    assert.deepEqual(await G.marcarPorVoz([p], { q }), []); assert.deepEqual(await G.encolarMarcados({ q }), [], 'si la quita, un reinicio no la regresa');
+    assert.equal((await q(`SELECT decision FROM prospeccion.pedidos_operadora WHERE id=$1`, [otro])).rows[0].decision, 'sitio');
   });
 });
