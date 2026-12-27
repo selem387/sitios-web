@@ -92,6 +92,15 @@ test('las publicaciones que no pasan: la que nombra lo que no se ve, la que dice
   const r = P.revisarPublicaciones(pubs);
   assert.equal(r.buenas, 28); assert.deepEqual(r.malas, [{ n: 1, porque: 'dice tacos y se ve una pizza' }, { n: 3, porque: 'tiene un tramo en negro' }]); assert.equal(r.dudas, 2);
   assert.equal(P.revisarPublicaciones(pubs.slice(0, 20)).buenas, 18);
+  const voz = { n: 1, ...bien, escenas: [{ voz: 'Esa frase dura poco.', pantalla: 'Uno' }] };
+  assert.deepEqual(P.revisarPublicaciones([{ ...voz, aviso: 'la voz dice 40% de lo escrito' }]).malas.length, 1, 'se quedó con un video que no dice su texto');
+  assert.match(P.revisarPublicaciones([{ ...voz, oido: 'Esa frafradura poco' }]).malas[0].porque, /se traba en "frafradura"/); assert.equal(P.revisarPublicaciones([{ ...voz, oido: 'Esa frase dura poco' }]).malas.length, 0);
+});
+
+test('la voz trabada se nota; una palabra normal que repite sílabas, no', async () => {
+  const { trabada } = await import('../src/mes/voz.js'), p = { escenas: [{ voz: 'Esa frase dura poco con papaya y cocoa', pantalla: 'x' }], cta: { voz: 'Ven' }, texto: '' };
+  assert.equal(trabada(p, 'Esa frafradura poco'), 'frafradura'); assert.equal(trabada(p, 'Esa fra-fra frase dura poco'), 'fra-fra');
+  for (const t of ['Esa frase dura poco con papaya y cocoa', 'expreso a las 7:30, súper-especial', '', null]) assert.equal(trabada(p, t), null, String(t));
 });
 
 test('cuándo se manda: de día, y de noche solo si esperar pasa de las 24 horas de WhatsApp', () => {
