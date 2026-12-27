@@ -53,12 +53,13 @@
     }
    ],
    "busquedas": 0,
-   "estado": "en_vivo",
+   "estado": "revertida",
    "fecha": "2026-12-27",
    "medida": {
     "antes": "solo rasgos sueltos",
     "se_espera": "una mezcla con al menos 5 publicaciones de 2 cuentas donde alcance; el acierto no cambia"
-   }
+   },
+   "motivo": "Prueba de la marcha atrás del 27 de diciembre de 2026; se vuelve a subir después"
   },
   {
    "id": "anuncios-que-duran",

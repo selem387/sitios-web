@@ -2,6 +2,10 @@
 
 Lo más nuevo va arriba. Cada cambio dice qué ve distinto quien lo usa y cómo se supo que era mejor.
 
+## 27 de diciembre de 2026 · marcha atrás de prueba
+
+- Se quitó la mezcla de formato y tema para comprobar que todo vuelve a quedar como estaba.
+
 ## 27 de diciembre de 2026 · análisis 4
 
 - Dice qué mezcla funciona mejor, por ejemplo carrusel con XV años, y no solo el formato y el tema por separado. Es la primera mejora que pasó por el camino automático.

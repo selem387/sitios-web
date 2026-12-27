@@ -78,7 +78,7 @@ var k=0;function pide(){if(!document.querySelector('[data-idea][hidden]')||k++>1
 
 /* ---------------- Lo que se calcula de todo lo leído ---------------- */
 const mayus = (t) => String(t || '').replace(/^./, (c) => c.toUpperCase());
-const RASGO = { mezcla: 'Mejor mezcla', formato: 'Formato', arranque: 'Cómo abrir', tema: 'Tema', largo: 'Duración', dia: 'Día', hora: 'Hora', llamado: 'Cierre' };
+const RASGO = { formato: 'Formato', arranque: 'Cómo abrir', tema: 'Tema', largo: 'Duración', dia: 'Día', hora: 'Hora', llamado: 'Cierre' };
 /** Menos de 10% arriba de lo normal no es una diferencia: se dice que no la hay en vez de recomendar algo. */
 export const CLARA = 1.1;
 function funciona(m) {
