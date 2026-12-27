@@ -17,7 +17,7 @@ export const ligaBuena = (red, url) => Boolean(LIGAS[red]?.test(String(url || ''
 /* ---------------- Competencia: contra la mediana de su propia cuenta ---------------- */
 // Vistas (27-dic-2026): dos veces la mediana de la cuenta es el corte que usan los buscadores de virales (Virlo y CreatorHouse, leídos ese día).
 // Instagram no siempre da las vistas: si faltan en casi todas, esa cuenta se mide solo por interacción.
-export const COMPETENCIA = { minimo: 6, veces: 1.5, vistas: 2, minimo_vistas: 5, madura: 2 * DIA, ventana: 120 * DIA, porCuenta: 2, tope: 12 };
+export const COMPETENCIA = { minimo: 6, veces: 1.5, vistas: 2, minimo_vistas: 5, madura: 2 * DIA, ventana: 120 * DIA, ventana_larga: 400 * DIA, porCuenta: 2, tope: 12 };
 /** Los comentarios cuestan más que un me gusta. */
 const interaccion = (p) => p.me_gusta + 3 * p.comentarios;
 /** Publicaciones de una cuenta (respuesta de /v2/instagram/user/posts) → [{ url, fecha, texto, me_gusta, comentarios, … }] */
@@ -30,7 +30,8 @@ export function publicacionesDe(items, autor) {
 }
 /** Las publicaciones de una cuenta que ya cuentan, cada una con cuántas veces superó lo normal de su cuenta en interacción y en vistas. → [] si no hay con qué comparar */
 export function medidasDe(pubs, { ahora = new Date(), r = COMPETENCIA } = {}) {
-  const x = pubs.filter((p) => !p.pagada && ahora - p.fecha >= r.madura && ahora - p.fecha <= r.ventana), m = mediana(x.map(interaccion));
+  // Un salón de eventos publica poco: si en cuatro meses no junta con qué comparar, se mira un año (Uruapan, 27-dic-2026: ninguna de seis cuentas alcanzaba).
+  const en = (v) => pubs.filter((p) => !p.pagada && ahora - p.fecha >= r.madura && ahora - p.fecha <= v), corta = en(r.ventana), x = corta.length < r.minimo && r.ventana_larga ? en(r.ventana_larga) : corta, m = mediana(x.map(interaccion));
   if (x.length < r.minimo || m <= 0) return [];
   const con = x.filter((p) => p.vistas > 0), mv = con.length >= r.minimo_vistas ? mediana(con.map((p) => p.vistas)) : 0;
   return x.map((p) => ({ ...p, veces: interaccion(p) / m, veces_vistas: mv > 0 && p.vistas > 0 ? p.vistas / mv : null, mediana: m, de: x.length }));
@@ -70,12 +71,14 @@ const NO_ES = /\b(spa|masajes?|mayoreo|mayorista|proveedor\w*|terrenos?|locales 
 const NO_ES_GENERAL = /\b(vacantes?|contratando|solicitamos|franquicias?)\b/;
 export const noEs = (giro) => giro.no_es || (giro.comida ? NO_ES : NO_ES_GENERAL);
 export { zonaDe };
+const pegado = (t) => norm(String(t || '').replace(/[._]/g, ' ')).replace(/ /g, '');
 /**
  * Anuncios activos del mismo giro y de la ciudad (respuesta de /v1/facebook/adLibrary/search/ads). Días activos por versiones: dice que
  * alguien sigue pagando por él, no que venda. "Hamburguesas" en todo México da miles de anuncios ajenos: sin la ciudad y el giro escritos en
  * el anuncio o en el nombre de la página, no entra.
  */
-export function anunciosDe(resultados, { giro, ciudad = 'Mérida', estado = '', ahora = new Date(), r = ANUNCIOS } = {}) {
+export function anunciosDe(resultados, { giro, ciudad = 'Mérida', estado = '', ahora = new Date(), r = ANUNCIOS, propia = '' } = {}) {
+  const suya = pegado(propia);
   const vistos = new Set(), textos = new Set(), porPagina = new Map(), zona = zonaDe(ciudad, estado), fuera = fueraDe(ciudad), ajeno = noEs(giro), out = [];
   for (const a of Array.isArray(resultados) ? resultados : []) {
     const id = String(a?.ad_archive_id || ''), s = a?.snapshot || {}, ini = fecha(a?.start_date);
@@ -83,7 +86,9 @@ export function anunciosDe(resultados, { giro, ciudad = 'Mérida', estado = '', 
     vistos.add(id);
     const t = texto([s.title, s.body?.text || s.cards?.[0]?.body, s.cards?.[0]?.title, s.caption].filter((x) => x && !/\{\{/.test(x)).join('. ')), todo = norm(`${a.page_name} ${t}`);
     const dias = Math.floor((ahora - ini) / DIA), versiones = Math.max(1, num(a.collation_count));
-    if (dias < r.dias || t.length < 15 || !zona.test(todo) || fuera?.test(todo) || ajeno.test(todo) || !giro.es.test(todo)) continue;
+    // La búsqueda ya lleva la ciudad: si la página se llama "salón de fiestas", es uno aunque el anuncio no diga dónde está (Circus, Uruapan).
+    const deAqui = zona.test(todo) || Boolean(giro.tipo?.test(norm(a.page_name)));
+    if (dias < r.dias || t.length < 15 || !deAqui || (suya && pegado(a.page_name) === suya) || fuera?.test(todo) || ajeno.test(todo) || !giro.es.test(todo)) continue;
     out.push({ tipo: 'anuncio', red: 'meta_ads', autor: String(a.page_name || '').trim(), url: `https://www.facebook.com/ads/library/?id=${id}`, fecha: ini.toISOString().slice(0, 10), texto: t, puntaje: dias * versiones,
       metricas: { dias_activo: dias, versiones, formato: s.videos?.length ? 'video' : s.cards?.length > 1 ? 'carrusel' : 'foto', boton: s.cta_text || null, lleva_a: llevaA(s) } });
   }

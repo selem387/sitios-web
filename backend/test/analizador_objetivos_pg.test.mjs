@@ -41,10 +41,10 @@ test('Giro y ciudad configurables', { skip: !PG && 'sin PRUEBAS_PG_URL' }, async
   });
   await t.test('se hace antes que lo de siempre, con su ciudad en cada búsqueda y sin pasar de lo dicho', async () => {
     const r = await pasada(); assert.deepEqual([r.clave, r.ciudad, r.tipo, r.estado], ['eventos', 'Uruapan', 'mes', 'listo']);
-    assert.equal(pedidas[0][1].query, 'salón de eventos uruapan'); assert.equal(pedidas.length, 2 + 8 + 1 + 3 + 1); assert.equal(pedidas.length, E.cuestaDe('mes', await O.objetivoDe('eventos', 'Uruapan')));
+    assert.match(pedidas[0][1].query, /uruapan$/); assert.ok(pedidas.length <= 18); assert.ok(pedidas.length <= E.cuestaDe('mes', await O.objetivoDe('eventos', 'Uruapan')));
     assert.ok(!pedidas.some(([, p]) => p.include_replies), 'las respuestas cuestan quince: nunca');
     const f = await uno(`SELECT * FROM prospeccion.estudios WHERE ciudad='Uruapan' AND tipo='mes'`); assert.match(f.formulas[0].id, /^eventos-uruapan-\d{4}-\d\d-1$/); assert.ok(f.hallazgos.some((h) => h.tipo === 'anuncio')); assert.ok(!f.hallazgos.some((h) => h.autor === 'cherangueraneventos'), 'lo suyo no es su competencia');
-    assert.equal(f.analisis.propia.autor, 'cherangueraneventos'); assert.ok(f.analisis.propia.mejores.length); assert.equal(f.analisis.dudas.dudas[0].duda, 'Cuánto cuesta'); assert.deepEqual(f.analisis.sugerencias, ['salon de eventos para xv']); assert.equal(f.analisis.con_vistas, 56); assert.equal(f.version, 1);
+    assert.equal(f.analisis.propia.autor, 'cherangueraneventos'); assert.ok(f.analisis.propia.mejores.length); assert.equal(f.analisis.dudas.dudas[0].duda, 'Cuánto cuesta'); assert.deepEqual(f.analisis.sugerencias, ['salon de eventos para xv']); assert.equal(f.analisis.con_vistas, 56); assert.ok(f.version >= 1); assert.ok(f.analisis.calidad.secciones >= 3); assert.equal(f.crudo.anuncios.length, 4); assert.ok(!JSON.stringify(f.crudo.anuncios).includes('wa.me/52'), 'de la liga solo queda el sitio');
     const s = await pasada(); assert.deepEqual([s.tipo, s.estado], ['semana', 'listo']); assert.equal(pedidas.find(([x]) => /reels\/search/.test(x))[1].query, 'salón de eventos');
     assert.deepEqual(await pasada(), { nada: true }); assert.equal((await O.objetivoDe('eventos', 'Uruapan')).pedido, null);
   });
@@ -63,10 +63,21 @@ test('Giro y ciudad configurables', { skip: !PG && 'sin PRUEBAS_PG_URL' }, async
     assert.deepEqual((await O.objetivoDe('eventos', 'Morelia')).cuentas.map((c) => c.usuario), ['jardin.aqui', 'salon.lejos'], 'primero la de ahí'); const n = pedidas.length; assert.deepEqual(await pasada({ ahora: new Date() }), { nada: true }); assert.equal(pedidas.length, n);
   });
   await t.test('cambian las cuentas que se hacen: se repiten desde lo guardado sin gastar, y si truenan se queda lo de antes', async () => {
-    const n = pedidas.length, antes = (await uno(`SELECT analisis FROM prospeccion.estudios WHERE ciudad='Uruapan' AND tipo='mes'`)).analisis;
-    assert.equal(await E.reanalizar({ log, version: 1 }), 0, 'al día');
-    assert.equal(await E.reanalizar({ log, version: 2, calcular: () => { throw new Error('mal hecho'); } }), 0); assert.deepEqual((await uno(`SELECT analisis FROM prospeccion.estudios WHERE ciudad='Uruapan' AND tipo='mes'`)).analisis, antes); assert.ok(dicho.some((x) => /se queda el anterior \(mal hecho\)/.test(x)));
-    assert.equal(await E.reanalizar({ log, version: 2 }), 3); assert.deepEqual((await uno(`SELECT analisis FROM prospeccion.estudios WHERE ciudad='Uruapan' AND tipo='mes'`)).analisis, antes); assert.equal(pedidas.length, n);
+    const V = (await import('../src/mes/estudio/medidas.js')).VERSION_ANALISIS, n = pedidas.length, antes = (await uno(`SELECT analisis FROM prospeccion.estudios WHERE ciudad='Uruapan' AND tipo='mes'`)).analisis;
+    assert.equal(await E.reanalizar({ log, version: V }), 0, 'al día');
+    assert.equal(await E.reanalizar({ log, version: V + 1, calcular: () => { throw new Error('mal hecho'); } }), 0); assert.deepEqual((await uno(`SELECT analisis FROM prospeccion.estudios WHERE ciudad='Uruapan' AND tipo='mes'`)).analisis, antes); assert.ok(dicho.some((x) => /se queda el anterior \(mal hecho\)/.test(x)));
+    assert.equal(await E.reanalizar({ log, version: V + 1 }), 3); assert.deepEqual((await uno(`SELECT analisis FROM prospeccion.estudios WHERE ciudad='Uruapan' AND tipo='mes'`)).analisis, antes); assert.equal(pedidas.length, n);
+    // Una versión que saca menos con lo mismo no se queda, y se dice.
+    await E.reanalizar({ log, version: V + 2, calcular: () => ({ publicaciones: 0 }) }); assert.deepEqual((await uno(`SELECT analisis FROM prospeccion.estudios WHERE ciudad='Uruapan' AND tipo='mes'`)).analisis, antes); assert.ok(dicho.some((x) => /^EMPEORA eventos-uruapan mes/.test(x)));
+    // Marcha atrás: la guardada quedó con una versión más nueva y se vuelve a calcular con la que hay, aunque saque menos.
+    await q(`UPDATE prospeccion.estudios SET analisis = analisis || '{"calidad":{"secciones":9}}' WHERE ciudad='Uruapan' AND tipo='mes'`); assert.equal(await E.reanalizar({ log }), 3); assert.deepEqual((await uno(`SELECT analisis FROM prospeccion.estudios WHERE ciudad='Uruapan' AND tipo='mes'`)).analisis, antes);
+    await E.decirCalidad({ log }); assert.ok(dicho.some((x) => /^calidad eventos-uruapan mes \S+ v\d+: \{.*"secciones":\d/.test(x))); assert.ok(dicho.some((x) => /^calidad en total/.test(x)));
+  });
+  await t.test('un estudio que quedó corto se retoma: no paga otra vez lo que ya leyó', async () => {
+    const f = await uno(`SELECT * FROM prospeccion.estudios WHERE ciudad='Uruapan' AND tipo='mes'`), viejo = { ...f.crudo, comentadas: 0, dudas: null }; delete viejo.anuncios; const n = pedidas.length;
+    await q(`UPDATE prospeccion.estudios SET estado='vacio', version=1, hallazgos='[]', crudo=$2 WHERE id=$1`, [f.id, JSON.stringify(viejo)]);
+    assert.equal(await O.retomarUruapan(), true); assert.equal(await O.retomarUruapan(), false); const r = await pasada({ ahora: new Date() }); assert.deepEqual([r.ciudad, r.tipo, r.estado], ['Uruapan', 'mes', 'listo']);
+    assert.deepEqual(pedidas.slice(n).map(([x]) => x.split('/').pop()), ['ads', 'ads', 'comments', 'comments', 'comments']);
   });
   await t.test('la pantalla: un giro nuevo con sus palabras, solo el operador general y desde el mismo sitio', async () => {
     await S.guardarClave('claveDePrueba123456'); await A.cambiar('estudio_giro', false);

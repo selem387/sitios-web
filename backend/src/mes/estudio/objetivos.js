@@ -88,4 +88,13 @@ export async function sembrar() {
   await ponerObjetivo({ ...URUAPAN, pedir: true });
   return true;
 }
+/** Con la primera lectura no salió nada de Uruapan (cuentas que publican poco y una búsqueda de anuncios demasiado larga). Una sola vez: se retoma con lo ya leído y solo se pide lo que faltó. */
+export async function retomarUruapan() {
+  await migrarObjetivos();
+  if (!(await pdb.q(`UPDATE prospeccion.estudios SET estado='buscando', intentos=0, listo_en=NULL, avisos='[]' WHERE giro='eventos' AND ciudad='Uruapan' AND tipo='mes' AND estado='vacio' AND version=1 AND crudo IS NOT NULL
+    AND NOT EXISTS (SELECT 1 FROM prospeccion.config WHERE clave='estudio_eventos_uruapan_retomado') RETURNING id`)).rows.length) return false;
+  await pdb.q(`INSERT INTO prospeccion.config (clave, valor) VALUES ('estudio_eventos_uruapan_retomado', $1) ON CONFLICT DO NOTHING`, [new Date().toISOString()]);
+  await pdb.q(`UPDATE prospeccion.estudio_objetivos SET pedido=now() WHERE giro='eventos' AND ciudad='Uruapan'`);
+  return true;
+}
 export { CIUDAD };
