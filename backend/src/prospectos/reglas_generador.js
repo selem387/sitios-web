@@ -94,7 +94,7 @@ const ESQUEMA = {
     instruccion: { type: 'string', description: 'Forma 2. Orden clara para la IA que pone nombres o escribe, con un ejemplo correcto y uno incorrecto. Vacío si el problema no viene de lo que escribe la IA.' },
     donde: { type: 'array', items: { type: 'string', enum: ['nombres', 'textos'] }, description: 'A qué IA va la instrucción. nombres: la que ve cada foto y le pone nombre al platillo o producto (esos nombres salen en las tarjetas y en el menú). textos: la que escribe titulares, subtítulos, botones, preguntas y descripciones.' },
     estilos: { type: 'string', description: 'Forma 3. Si es un problema de cómo se ve o se acomoda, describe qué debe cambiar el CSS de la plantilla donde pasó. Si la usas, llena también la forma 4: así se nota en las demás plantillas. Vacío si no aplica.' },
-    revision: { type: 'string', description: 'Forma 4. Qué debe comprobar quien mira la página terminada en capturas, en una frase que se conteste con sí o no a simple vista. Esa persona solo ve la página terminada: no puede compararla con otra, con lo que decía antes ni con los datos del negocio. Vacío si así no se puede saber, o si la forma 1 ya lo arregla sola.' },
+    revision: { type: 'string', description: 'Forma 4. Qué debe comprobar quien mira la página terminada en capturas, en una frase que se conteste con sí o no a simple vista. Esa persona solo ve la página terminada: no puede compararla con otra, con lo que decía antes ni con los datos del negocio. Vacío si así no se puede saber, o si el problema es de palabras y no de cómo se ve.' },
   },
   required: ['clase', 'regla', 'explicacion', 'igual_a', 'contradice', 'contradice_fija', 'textos', 'instruccion', 'donde', 'estilos', 'revision'],
 };
@@ -207,8 +207,8 @@ async function juzgarPares(regla, filas, { pedir, que }) {
   const por = new Map((r?.data?.filas || []).map((x) => [Number(x.n), x]));
   return filas.map((f, i) => ({ ...f, cumple: por.get(i + 1)?.cumple === true, dana: por.get(i + 1)?.dana === true, motivo: corto(por.get(i + 1)?.motivo, 260) }));
 }
-/** Pasa si casi todo cumple y nada (o uno de muchos) sale dañado. */
-export const paresPasan = (fs2) => fs2.length > 0 && fs2.filter((f) => f.cumple).length / fs2.length >= 0.8 && fs2.filter((f) => f.dana).length <= Math.floor(fs2.length / 8);
+/** Pasa si tres de cada cuatro cumplen (siempre hay una foto que no es de un platillo) y nada, o uno de ocho, sale dañado. */
+export const paresPasan = (fs2) => fs2.length > 0 && fs2.filter((f) => f.cumple).length / fs2.length >= 0.75 && fs2.filter((f) => f.dana).length <= Math.floor(fs2.length / 8);
 
 /** Nombres de platillos: las mismas fotos, leídas por la misma IA, sin y con la regla. Solo lee; no guarda nada. */
 async function probarNombres(ps, instruccion, { q, h, pedir, regla }) {
@@ -299,8 +299,9 @@ export async function probar(id, w, ps, { q, h, pedir, g }) {
       if (w.donde.includes('textos') && !caro()) { prueba.escritos = await probarTextos(w.instruccion, { h, pedir, regla: w.regla, g }); if (paresPasan(prueba.escritos)) donde.push('textos'); else motivos.push(prueba.escritos.length ? `en los textos: ${resumenPares(prueba.escritos)}` : 'no se pudieron escribir los textos de muestra'); }
       if (donde.length) Object.assign(efecto, { instruccion: w.instruccion, donde });
     }
-    // Forma 4: la revisión tiene que notar el problema donde pasó y no reprobar las páginas que están bien.
-    if (w.revision && !/\bantes\b|original/i.test(w.revision) && originales.length && !caro()) {
+    // Forma 4, solo para lo que se ve: la corrección automática cambia estilos, no palabras, así que pedirle que revise textos
+    // solo gastaría vueltas. La revisión tiene que notar el problema donde pasó y no reprobar las páginas que están bien.
+    if (w.revision && !w.textos.length && !w.instruccion && !/\bantes\b|original/i.test(w.revision) && originales.length && !caro()) {
       const revs = [{ id, texto: w.revision }], quien = async (k, m, html) => (await h.revisarOpciones([await publicar(h, `regla${id}r${k}`, m.letra, html)], { revs }))[0];
       const mala = await quien('mala', originales[0], originales[0].html), otras = [];
       if (mala?.reglas_incumplidas?.length) for (const [k, m] of ms.filter((x) => x.tipo === 'muestra').slice(0, 3).entries()) otras.push(await quien(k, m, conReglas(m.html, m.letra, [{ id, ...efecto }], { proteger: m.proteger })));
@@ -421,9 +422,9 @@ const PAGINA = () => `${config.urlClientes}/plantillas/reglas`;
 /** Mensaje corto para Sebastián. `activas`: para citar la regla con la que choca. */
 export function textoRegla(r, ped, { activas = reglasActivas() } = {}) {
   const n = (r.prueba?.muestras || []).length, costo = `Costó ${Number(r.usd || 0).toFixed(2)} dólares de IA.`, de = ped ? `Salió del pedido #${ped.grupo || ped.id}: "${corto(ped.pedido, 160)}"` : null;
-  const partes = r.efecto || {}, solo = partes.revision && !partes.textos && !partes.css && !partes.instruccion;
+  const partes = r.efecto || {}, pares = [...(r.prueba?.nombres || []), ...(r.prueba?.escritos || [])], solo = partes.revision && !partes.textos && !partes.css && !partes.instruccion;
   const porque = String(r.nota || '').replace(/\.+$/, '');
-  if (r.estado === 'aplicada') return [`Regla ${r.id} activa para las páginas nuevas.`, r.explicacion, partes.css ? `El cambio de estilo vale para ${partes.css.length > 1 ? 'las plantillas' : 'la plantilla'} ${partes.css.map((c) => c.letra).join(', ')}${partes.revision ? '; en las demás, la revisión automática lo nota y lo manda corregir' : ''}.` : null, de, `La probé en ${n} sitios de muestra, en celular y computadora: ${solo ? 'la revisión automática ya nota el problema y lo manda corregir' : 'arregla el problema y no daña lo demás'}. Las páginas ya hechas no cambian.`, costo, `Todas las reglas: ${PAGINA()}`].filter(Boolean).join('\n\n');
+  if (r.estado === 'aplicada') return [`Regla ${r.id} activa para las páginas nuevas.`, r.explicacion, partes.css ? `El cambio de estilo vale para ${partes.css.length > 1 ? 'las plantillas' : 'la plantilla'} ${partes.css.map((c) => c.letra).join(', ')}${partes.revision ? '; en las demás, la revisión automática lo nota y lo manda corregir' : ''}.` : null, de, `La probé en ${n} sitios de muestra, en celular y computadora: ${solo ? 'la revisión automática ya nota el problema y lo manda corregir' : 'arregla el problema y no daña lo demás'}.${partes.instruccion && pares.length ? ` De ${pares.length} textos de prueba, ${pares.filter((f) => f.cumple && !f.dana).length} quedaron bien.` : ''} Las páginas ya hechas no cambian.`, costo, `Todas las reglas: ${PAGINA()}`].filter(Boolean).join('\n\n');
   if (r.estado === 'pregunta') return [`La regla ${r.id} pasó la prueba, pero choca con la regla ${r.contra}, que ya está activa. ¿Con cuál me quedo?`, `La nueva: ${r.regla}`, `La de antes: ${activas.find((a) => a.id === r.contra)?.regla || `regla ${r.contra}`}`, de, 'Mientras no contestes, sigue la de antes.', costo].filter(Boolean).join('\n\n');
   return [`El pedido #${ped?.grupo || ped?.id || '?'} no entró al generador; las páginas nuevas siguen igual.`, `Por qué: ${porque}.`, ped ? `Pedido: "${corto(ped.pedido, 160)}"` : null, costo].filter(Boolean).join('\n\n');
 }
@@ -504,6 +505,6 @@ export async function iniciar() {
 }
 // Ensayo con pedidos reales sin decidir (27-dic-2026): se escriben y se prueban de verdad, sin activarse y sin avisar.
 // Dos de nombres de platillos, uno de una palabra, uno de estilos y uno que solo le sirve a ese negocio. Cada uno corre una vez.
-export const ENSAYOS = [47, 60, 27];
-/** Súbelo para volver a ensayar los mismos después de cambiar cómo se escribe o se prueba. 2: nombres comprobados con la foto. */
-const ENSAYO = 2;
+export const ENSAYOS = [47, 27];
+/** Súbelo para volver a ensayar los mismos después de cambiar cómo se escribe o se prueba. 2: nombres comprobados con la foto. 3: tres de cada cuatro. */
+const ENSAYO = 3;

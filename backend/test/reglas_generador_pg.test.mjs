@@ -73,7 +73,7 @@ test('del botón a la regla activa', { skip: !PG && 'sin PRUEBAS_PG_URL' }, asyn
     const r = await regla(bacon);
     assert.equal(r.estado, 'aplicada');
     assert.equal(r.regla, 'Se escribe "tocino" en lugar de "bacon".');
-    assert.deepEqual(r.efecto, { textos: [{ de: 'bacon', a: 'tocino' }], revision: 'No se lee la palabra bacon' });
+    assert.deepEqual(r.efecto, { textos: [{ de: 'bacon', a: 'tocino' }] }, 'lo de palabras no se le pide a la revisión, que solo corrige estilos');
     assert.equal(r.prueba.muestras.length, 5);
     assert.ok(Number(r.usd) > 0);
     assert.deepEqual(A.reglasActivas().map((x) => x.id), [r.id]);
@@ -126,6 +126,7 @@ test('del botón a la regla activa', { skip: !PG && 'sin PRUEBAS_PG_URL' }, asyn
     assert.equal(r.estado, 'no_paso'); assert.match(r.nota, /desborde/);
     assert.equal(A.reglasActivas().length, 1);
     assert.match(ultimo().text, /no entró al generador; las páginas nuevas siguen igual/);
+    assert.ok(!r.efecto.css);
     // Que se arregle en una página pero no en otra de la misma plantilla tampoco basta.
     mundo.rompe = null; mundo.ver = { arregla: 'no', dana: false, detalle: 'siguen las franjas' }; mundo.guion = [s, s, s];
     await q(`UPDATE prospeccion.reglas_candidatas SET estado='en_fila', intentos=0 WHERE id=$1`, [r.id]);
@@ -137,13 +138,21 @@ test('del botón a la regla activa', { skip: !PG && 'sin PRUEBAS_PG_URL' }, asyn
     await q(`UPDATE prospeccion.reglas_candidatas SET estado='en_fila', intentos=0 WHERE id=$1`, [r.id]);
     await correr();
     assert.match((await regla(p)).nota, /no se puede comprobar/);
-    mundo.ver = { arregla: 'si', dana: false, detalle: 'bien' }; mundo.guion = [{ ...s, textos: [{ de: 'ensalada', a: 'verduras' }] }];
+    mundo.ver = { arregla: 'si', dana: false, detalle: 'bien' }; mundo.guion = [{ ...s, instruccion: 'Otra cosa.', donde: ['nombres'] }]; mundo.falso = () => true;
     await q(`UPDATE prospeccion.reglas_candidatas SET estado='en_fila', intentos=0 WHERE id=$1`, [r.id]);
     await correr();
     r = await regla(p);
     assert.equal(r.estado, 'aplicada');
     assert.equal(r.regla, 'Solo lo que quedó en el negocio', 'dice lo que quedó, sin nombres de negocios');
-    assert.deepEqual(r.efecto.css, [{ letra: 'AG', css: '.slide img{object-fit:cover}' }]);
+    assert.deepEqual(r.efecto, { css: [{ letra: 'AG', css: '.slide img{object-fit:cover}' }] });
+    await toca(`reg:quitar:${r.id}`);
+    // Lo que se ve también lo comprueba la revisión en cada página nueva.
+    mundo.falso = () => false; mundo.guion = [{ ...s, revision: 'Las fotos del slider llenan el ancho' }];
+    await q(`UPDATE prospeccion.reglas_candidatas SET estado='en_fila', intentos=0 WHERE id=$1`, [r.id]);
+    await correr();
+    r = await regla(p);
+    assert.equal(r.efecto.revision, 'Las fotos del slider llenan el ancho'); assert.equal(r.regla, s.regla);
+    assert.match(ultimo().text, /vale para la plantilla AG; en las demás, la revisión automática/);
     await toca(`reg:quitar:${r.id}`);
   });
 
