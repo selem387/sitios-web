@@ -149,6 +149,11 @@ const correr = async (formulas) => {
   const x = await escribir({ ...m, ...(formulas ? { formulas } : {}) }, { cuantas: 5, ahora: AHORA, comprueba: async (ps) => ({ buenas: ps, rechazos: [] }), pedir: async (o) => { pedidos.push(o); return { data: { publicaciones: [pz(k++, { formula: k === 1 ? 'inventada' : 'f1' })] } }; } });
   return { x, pedidos };
 };
+test('"el café lo ponemos nosotros" suena a regalo y no pasa; "ponemos la mesa", sí', async () => {
+  const { DISFRAZADA } = await import('../src/mes/ofertas.js');
+  for (const t of ['El café lo ponemos nosotros', 'Nosotros ponemos el café y la mesa', 'nosotros te ponemos los tacos', 'Las papas las ponemos nosotros']) assert.ok(DISFRAZADA.test(t), t);
+  for (const t of ['Nosotros ponemos la mesa', 'Nosotros ponemos la otra parte del plan', 'La mesa la ponemos nosotros', 'Nosotros ponemos el lugar', 'Le ponemos queso a todo', 'Escríbenos y ponemos la mesa']) assert.ok(!DISFRAZADA.test(t), t);
+});
 test('sin estudio, las publicaciones se piden exactamente como siempre', async () => {
   const { pedidos } = await correr(null), vacias = (await correr([])).pedidos;
   assert.deepEqual(vacias.map((o) => o.contenido), pedidos.map((o) => o.contenido));
