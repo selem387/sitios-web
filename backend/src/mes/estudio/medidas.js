@@ -5,7 +5,7 @@ import { norm } from './giros.js';
 import { mediana, diaDe, franjaDe } from './reglas.js';
 
 /** Sube cuando cambia lo que se calcula: lo guardado se vuelve a calcular desde lo crudo, sin gastar (index.js, reanalizar). */
-export const VERSION_ANALISIS = 2;
+export const VERSION_ANALISIS = 3;
 
 /* ---------------- Cómo abre ---------------- */
 const primera = (t) => String(t || '').split(/(?<=[.!?…\n])\s|\n/)[0].slice(0, 160);

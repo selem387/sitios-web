@@ -2,6 +2,15 @@
 
 Lo más nuevo va arriba. Cada cambio dice qué ve distinto quien lo usa y cómo se supo que era mejor.
 
+## 27 de diciembre de 2026 · análisis 3
+
+- Ya no dice que algo destacó cuando son unos cuantos me gusta: "el doble" de cuatro no enseña nada.
+- Los jardines que publican cuatro veces al año también se comparan, contra todo lo que han publicado.
+- En los anuncios de salones ya no se cuelan taquizas, karaoke ni renta de mobiliario.
+- Un emoji cortado a la mitad ya no echa a perder un estudio.
+
+Se supo con la segunda lectura de Uruapan: de seis anuncios encontrados, cuatro no eran de salones.
+
 ## 27 de diciembre de 2026 · análisis 2
 
 - Los negocios que publican poco (los salones de eventos, por ejemplo) ya se pueden medir: si en cuatro meses no hay con qué comparar, se mira un año.
