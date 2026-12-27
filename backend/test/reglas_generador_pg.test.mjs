@@ -1,0 +1,178 @@
+// "Al generador" de punta a punta (27-dic-2026) con Postgres real y una IA, un navegador y un Telegram de mentira:
+// el toque escribe la regla, la prueba en copias, la activa o no, avisa, y se puede quitar. Las páginas hechas no cambian.
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import fs from 'node:fs/promises';
+import os from 'node:os';
+import path from 'node:path';
+
+const PG = process.env.PRUEBAS_PG_URL;
+const VACIO = { clase: 'regla', regla: '', explicacion: 'Las páginas nuevas cambian.', igual_a: 0, contradice: 0, contradice_fija: '', textos: [], instruccion: '', donde: [], estilos: '', revision: '' };
+
+test('del botón a la regla activa', { skip: !PG && 'sin PRUEBAS_PG_URL' }, async (t) => {
+  const base = await (await import('./ayuda/pg.mjs')).basePropia('reglasgen');
+  const datos = await fs.mkdtemp(path.join(os.tmpdir(), 'regla-'));
+  Object.assign(process.env, { NODE_ENV: 'test', DATABASE_URL: base.url, PROSPECCION_DATABASE_URL: base.url, ENTREVISTA_DB: `${base.db}_entrevista`, DATA_DIR: datos, PUBLIC_URL: 'https://ejemplo.test',
+    TELEGRAM_BOT_TOKEN: 'bot', TELEGRAM_CHAT_ID: '123', TELEGRAM_WEBHOOK_SECRET: 'sec' });
+  const pg = (await import('pg')).default, pool = new pg.Pool({ connectionString: base.url, max: 3 }), q = (s, p = []) => pool.query(s, p);
+  const chat = [], fetchAntes = globalThis.fetch;
+  globalThis.fetch = async (url, o) => {
+    const m = String(url).match(/^https:\/\/api\.telegram\.org\/.*\/(\w+)$/);
+    if (!m) return fetchAntes(url, o);
+    chat.push({ metodo: m[1], ...JSON.parse(o.body) });
+    return { ok: true, status: 200, json: async () => ({ ok: true, result: { message_id: 900 + chat.length } }) };
+  };
+  t.after(async () => { globalThis.fetch = fetchAntes; await pool.end(); await fs.rm(datos, { recursive: true, force: true }); });
+
+  await q(`CREATE SCHEMA prospeccion`);
+  await q(`CREATE TABLE prospeccion.negocios (id serial PRIMARY KEY, folio text UNIQUE, nombre text, giro text, token text, entrevista_id uuid, baja boolean DEFAULT false)`);
+  const P = await import('../src/prospectos/pedidos.js'), G = await import('../src/prospectos/reglas_generador.js'), A = await import('../src/generador/reglas_activas.js');
+  const { atenderTelegram } = await import('../src/generador/plantillas_ref.js');
+  await P.migrarPedidos({ q });
+  const DIR = path.join(datos, 'propuestas');
+  const pag = (cuerpo) => `<html><head><style>.slide img{object-fit:contain}</style></head><body><h1>Burger Uno</h1>${cuerpo}</body></html>`;
+  const ORIGINAL = pag('<p>Hamburguesa con bacon</p><div class="slide"><img src="/a.jpg"></div>'), ACTUAL = pag('<p>Hamburguesa con tocino</p><div class="slide"><img src="/a.jpg"></div>');
+  await fs.mkdir(path.join(DIR, 'tokenreal1'), { recursive: true });
+  await fs.writeFile(path.join(DIR, 'tokenreal1', 'AG.html'), ACTUAL); await fs.writeFile(path.join(DIR, 'tokenreal1', 'AG.html.orig'), ORIGINAL);
+  await q(`INSERT INTO prospeccion.negocios (folio, nombre, giro, token) VALUES ('uno111','Burger Uno','hamburguesas','tokenreal1')`);
+  const pedido = async (texto) => (await q(`INSERT INTO prospeccion.pedidos_operadora (canal, folio, negocio, giro, numero, letra, pedido, resultado) VALUES ('editor','uno111','Burger Uno','hamburguesas',1,'AG',$1,'aplicado') RETURNING id`, [texto])).rows[0].id;
+
+  // Lo que el servicio de capturas y las plantillas darían; `mundo` cambia lo que pasa en cada caso.
+  const mundo = { guion: [], css: '.slide img{object-fit:cover}', ver: { arregla: 'si', dana: false, detalle: 'bien' }, rompe: null, pares: () => ({ cumple: true, dana: false }) };
+  const leer = (u) => fs.readFile(path.join(DIR, ...u.split('/p/')[1].split('/')) + '.html', 'utf8');
+  const usadas = [];
+  const h = { DIR, base: 'https://ejemplo.test', porLetra: (l) => (['AG', 'AI', 'AJ', 'CD', 'O'].includes(l) ? { letra: l } : null), edb: {}, promptFoto: (n, x) => `foto de ${n}${x}`,
+    armarPrueba: async (letra) => ({ html: pag(`<p>Muestra ${letra}</p>`), datos: { nombre: 'Casa de prueba', testimonios: [] } }),
+    objetivas: async (u) => ({ problemas: mundo.rompe && mundo.rompe.test(await leer(u)) ? ['celular: desborde horizontal'] : [] }),
+    captura: async (u, { ancho }) => { usadas.push(u); return [`https://capturas.test/${ancho}.png`]; },
+    revisarOpciones: async (ops, { revs }) => Promise.all(ops.map(async (o) => ({ letra: o.letra, reglas_incumplidas: /bacon/.test(await fs.readFile(o.archivo, 'utf8')) ? revs.map((r) => r.texto) : [] }))),
+    assetsDe: async () => ['a', 'b', 'c', 'd', 'e'].map((x) => ({ url: `https://fotos.test/${x}.jpg`, analisis: { tipo: 'foto_producto', nombre: `Bebida ${x} en vaso alto sobre mesa`, descripcion: 'una bebida' } })) };
+  const pedir = async (o) => {
+    const p = o.schema.properties, r = (data) => ({ data, model: 'qwen4-max', usage: { input_tokens: 1000, output_tokens: 1000 } });
+    if (p.clase) { const s = mundo.guion.shift(); assert.ok(s, 'se pidió una regla de más'); return r({ ...VACIO, ...(typeof s === 'function' ? s(o.contenido) : s) }); }
+    if (p.css) return r({ css: mundo.css });
+    if (p.arregla) return r(mundo.ver);
+    if (p.filas) return r({ filas: Array.from({ length: 30 }, (_, k) => ({ n: k + 1, ...mundo.pares(k) })) });
+    return r({ nombre: 'Limonada', descripcion: '' });
+  };
+  const correr = () => G.trabajar({ q, h, pedir, espera: 1 });
+  const regla = async (id) => (await q(`SELECT * FROM prospeccion.reglas_candidatas WHERE clave=$1`, [`pedido-${id}`])).rows[0];
+  const reglas = async () => ({ ...G, encolarPedido: (g, o) => G.encolarPedido(g, { ...o, empezar: false }) });
+  const toca = (data, de = 123) => atenderTelegram({ callback_query: { id: 'c', data, from: { id: de }, message: { chat: { id: 123 }, message_id: 700 } } }, 'sec');
+  const ultimo = () => chat.filter((m) => m.metodo === 'sendMessage').pop();
+
+  let bacon;
+  await t.test('una palabra: se prueba en copias, entra y avisa', async () => {
+    bacon = await pedido("cambia 'bacon' por 'tocino'");
+    assert.equal(await P.atenderBotonPedido(`ped:gen:${bacon}`, { q, reglas }), `Guardado: el pedido #${bacon} va al generador (hamburguesas). Escribo la regla, la pruebo en sitios de muestra y te aviso aquí.`);
+    assert.match(await P.atenderBotonPedido(`ped:gen:${bacon}`, { q, reglas }), /ya está en camino/, 'dos toques no la prueban dos veces');
+    mundo.guion = [{ regla: 'Decir tocino en Burger Uno', textos: [{ de: 'bacon', a: 'tocino' }], revision: 'No se lee la palabra bacon' }];
+    await correr();
+    const r = await regla(bacon);
+    assert.equal(r.estado, 'aplicada');
+    assert.equal(r.regla, 'Decir tocino en el negocio', 'sin nombres de negocios');
+    assert.deepEqual(r.efecto, { textos: [{ de: 'bacon', a: 'tocino' }], revision: 'No se lee la palabra bacon' });
+    assert.equal(r.prueba.muestras.length, 5);
+    assert.ok(Number(r.usd) > 0);
+    assert.deepEqual(A.reglasActivas().map((x) => x.id), [r.id]);
+    assert.equal(await fs.readFile(path.join(DIR, 'tokenreal1', 'AG.html'), 'utf8'), ACTUAL, 'la página del negocio no se tocó');
+    assert.deepEqual(await fs.readdir(DIR), ['tokenreal1'], 'no quedan copias');
+    assert.ok(usadas.every((u) => !u.includes('tokenreal1')));
+    const m = ultimo();
+    assert.equal(String(m.chat_id), '123');
+    assert.match(m.text, new RegExp(`^Regla ${r.id} activa para las páginas nuevas`));
+    assert.deepEqual(m.reply_markup.inline_keyboard, [[{ text: 'Quitar esta regla', callback_data: `reg:quitar:${r.id}` }]]);
+  });
+
+  await t.test('se quita y se vuelve a poner con el botón, y solo él puede', async () => {
+    const { id } = await regla(bacon);
+    assert.equal((await toca(`reg:quitar:${id}`, 555)).ok, false);
+    assert.equal(A.reglasActivas().length, 1);
+    assert.match((await toca(`reg:quitar:${id}`)).regla, /^Quité la regla/);
+    assert.equal(A.reglasActivas().length, 0);
+    assert.match((await toca(`reg:poner:${id}`)).regla, /activa otra vez/);
+    assert.equal(A.reglasActivas().length, 1);
+    await G.cargar({ q });
+    assert.equal(A.reglasActivas().length, 1, 'sigue activa después de reiniciar');
+  });
+
+  await t.test('una regla que contradice a otra activa no entra sola: le pregunta', async () => {
+    const { id: vieja } = await regla(bacon), p = await pedido("cambia 'tocino' por 'bacon'");
+    await q(`UPDATE prospeccion.pedidos_operadora SET letra='AG' WHERE id=$1`, [p]);
+    await G.encolarPedido(p, { q, empezar: false });
+    mundo.guion = [{ regla: 'Nombres en inglés', contradice: vieja, instruccion: 'Usa el nombre en inglés.', donde: ['nombres'] }];
+    await q(`UPDATE prospeccion.negocios SET entrevista_id='11111111-1111-1111-1111-111111111111'`);
+    await correr();
+    const r = await regla(p);
+    assert.equal(r.estado, 'pregunta');
+    assert.deepEqual(A.reglasActivas().map((x) => x.id), [vieja], 'mientras no conteste sigue la de antes');
+    assert.match(ultimo().text, /¿Con cuál me quedo\?/);
+    assert.match((await toca(`reg:nueva:${r.id}`)).regla, /en lugar de la/);
+    assert.deepEqual(A.reglasActivas().map((x) => x.id), [r.id]);
+    await toca(`reg:quitar:${r.id}`); await toca(`reg:poner:${vieja}`);
+    assert.deepEqual(A.reglasActivas().map((x) => x.id), [vieja]);
+  });
+
+  await t.test('estilos que se ven peor no entran, ni a la segunda; con unos buenos, sí', async () => {
+    const p = await pedido('que las fotos del slider llenen el ancho');
+    await G.encolarPedido(p, { q, empezar: false });
+    const s = { regla: 'Las fotos del slider llenan el ancho', estilos: 'object-fit cover' };
+    mundo.guion = [s, (c) => { assert.match(c, /NO PASÓ LA PRUEBA/); return s; }];
+    mundo.rompe = /data-reglas/;
+    await correr();
+    let r = await regla(p);
+    assert.equal(r.estado, 'no_paso'); assert.match(r.nota, /desborde/);
+    assert.equal(A.reglasActivas().length, 1);
+    assert.match(ultimo().text, /no entró al generador; las páginas nuevas siguen igual/);
+    mundo.rompe = null; mundo.guion = [s];
+    await q(`UPDATE prospeccion.reglas_candidatas SET estado='en_fila', intentos=0 WHERE id=$1`, [r.id]);
+    await correr();
+    r = await regla(p);
+    assert.equal(r.estado, 'aplicada');
+    assert.deepEqual(r.efecto.css, [{ letra: 'AG', css: '.slide img{object-fit:cover}' }]);
+    await toca(`reg:quitar:${r.id}`);
+  });
+
+  await t.test('lo que solo le sirve a ese negocio, lo que ya existe y lo que daña los nombres no entran', async () => {
+    const { id: vieja } = await regla(bacon);
+    for (const [guion, nota] of [[[{ clase: 'solo_de_ese_negocio', regla: 'x' }], /solo le sirve a ese negocio/], [[{ igual_a: vieja, regla: 'x' }], /ya lo cumple/], [[{ contradice_fija: 'Máximo dos familias de letra.', regla: 'x' }], /regla fija/],
+      [[{ regla: 'x', textos: [{ de: 'Burger', a: 'Hamburguesa' }] }, { regla: 'x', textos: [{ de: 'ensalada', a: 'verduras' }] }], /no sale en la página/]]) {
+      const p = await pedido(`caso ${nota}`);
+      await G.encolarPedido(p, { q, empezar: false }); mundo.guion = guion; await correr();
+      const r = await regla(p);
+      assert.equal(r.estado, 'no_paso'); assert.match(r.nota, nota);
+    }
+    const p = await pedido('pon nombres raros');
+    await G.encolarPedido(p, { q, empezar: false });
+    mundo.pares = (k) => ({ cumple: true, dana: k < 3 });
+    mundo.guion = [1, 2].map(() => ({ regla: 'x', instruccion: 'Pon nombres raros.', donde: ['nombres'] }));
+    await correr();
+    assert.equal((await regla(p)).estado, 'no_paso');
+    mundo.pares = () => ({ cumple: true, dana: false });
+    assert.deepEqual(A.reglasActivas().map((x) => x.id), [vieja]);
+  });
+
+  await t.test('si algo se cae se intenta tres veces y se avisa; cambiar a "Solo este sitio" quita la regla', async () => {
+    const p = await pedido('otra cosa');
+    await G.encolarPedido(p, { q, empezar: false });
+    mundo.guion = [1, 2, 3].map(() => () => { throw new Error('la IA no contestó'); }).flatMap((x) => [x, x]);
+    await correr();
+    const r = await regla(p);
+    assert.equal(r.estado, 'no_paso'); assert.equal(r.intentos, 3); assert.match(r.nota, /no se pudo probar/);
+    assert.match(await P.atenderBotonPedido(`ped:sitio:${bacon}`, { q, reglas }), /Quité del generador la regla/);
+    assert.equal(A.reglasActivas().length, 0);
+  });
+
+  await t.test('un ensayo corre una vez, no se activa ni avisa; los marcados antes entran solos', async () => {
+    const p = await pedido("cambia 'bacon' por 'tocino'"), n = chat.length;
+    mundo.guion = [{ regla: 'Decir tocino', textos: [{ de: 'bacon', a: 'tocino' }] }];
+    await G.encolarPedido(p, { q, empezar: false, ensayo: true }); await correr();
+    assert.equal((await q(`SELECT estado FROM prospeccion.reglas_candidatas WHERE clave=$1`, [`ensayo-${p}`])).rows[0].estado, 'ensayo_paso');
+    assert.equal((await G.encolarPedido(p, { q, empezar: false, ensayo: true })).nueva, false);
+    assert.equal(chat.length, n); assert.equal(A.reglasActivas().length, 0);
+    await q(`UPDATE prospeccion.pedidos_operadora SET decision='generador' WHERE id=$1`, [p]);
+    assert.deepEqual(await G.encolarMarcados({ q }), [p]);
+    assert.deepEqual(await G.encolarMarcados({ q }), []);
+    assert.ok(G.pagina(await G.listar({ q })).includes('Reglas del generador'));
+  });
+});

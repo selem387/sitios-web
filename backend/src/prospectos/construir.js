@@ -14,6 +14,7 @@ import { procesarMateriales, analizarAsset } from '../generador/materiales.js';
 import { mostrar } from '../entrevista/propuestas.js';
 import * as pdb from './db.js';
 import { enNuestraVoz, sinEmojis } from '../generador/kit/voz.js';
+import { instrucciones } from '../generador/reglas_activas.js';
 
 const KEY = () => process.env.GOOGLE_PLACES_KEY || '';
 const DIR = path.join(config.dataDir, 'chat');
@@ -92,7 +93,7 @@ REGLA DURA: solo datos que aparecen abajo. Nada inventado (ni años, ni premios,
 - "testimonios": hasta 3 reseñas reales de 4 o 5 estrellas, recortadas a lo esencial SIN cambiar sus palabras, con el nombre de pila del autor.
 - "faq": 2 a 4 preguntas cuya respuesta esté en los datos (horarios no, eso va aparte).
 - "estilo" y "personalidad" (3 palabras) según lo que transmite el lugar en reseñas y redes.
-Español de México, sin emojis.`,
+Español de México, sin emojis.${instrucciones('textos')}`,
     contenido: JSON.stringify(datos),
     schema: ESQUEMA, max_tokens: 1800,
   });

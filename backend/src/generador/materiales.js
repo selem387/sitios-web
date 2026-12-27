@@ -10,6 +10,7 @@ import { config } from '../config.js';
 import * as db from '../entrevista/db.js';
 import { oklch } from './tipo_color.js';
 import { tipoColocado } from './fotos_por_seccion.js';
+import { instrucciones } from './reglas_activas.js';
 
 const DIR = path.join(config.dataDir, 'chat'); // se sirve en /chat/archivos/
 const urlPublica = (nombre) => `${config.publicUrl}/chat/archivos/${nombre}`;
@@ -18,7 +19,7 @@ const MIN_FOTO = 420;   // ancho mínimo para galería
 const MIN_LOGO = 160;
 
 export const VERSION = 5;
-const PROMPT = (negocio) => `Analiza esta imagen que el dueño de "${negocio || 'un negocio'}" mandó para su página web. Responde SOLO con JSON:
+const PROMPT = (negocio, reglas = instrucciones('nombres')) => `Analiza esta imagen que el dueño de "${negocio || 'un negocio'}" mandó para su página web. Responde SOLO con JSON:
 {
  "tipo": "logo" | "foto_trabajo" | "foto_producto" | "foto_local" | "foto_equipo" | "foto_fundador" | "captura_resena" | "menu" | "catalogo" | "promocion" | "flyer" | "documento" | "otro",
    // foto_trabajo = muestra de su trabajo/servicio ya hecho (sesión de fotos, corte de pelo, obra, tratamiento, evento, platillo servido con gente, antes/después, propiedad)
@@ -38,7 +39,9 @@ const PROMPT = (negocio) => `Analiza esta imagen que el dueño de "${negocio || 
  "calidad": "buena" | "regular" | "mala",
  "nombre": "",                              // si es foto de producto o trabajo: cómo lo llamaría un cliente, 2 a 5 palabras (p. ej. "Blusa bordada de flores")
  "descripcion": ""                          // una frase en español
-}`;
+}${reglas ? `${reglas}\nEstas reglas son para "nombre".` : ''}`;
+/** Lo que se le pide a la IA al leer una foto nueva (lo usa la prueba de reglas, con y sin la regla). */
+export const promptFoto = PROMPT;
 
 async function visionJSON(buf, mime, negocio, prompt = PROMPT(negocio)) {
   const res = await fetch(`${config.anthropicBaseUrl}/v1/messages`, {
@@ -84,7 +87,7 @@ async function nombrarFotos(analisis, brief = {}) {
     headers: { 'x-api-key': config.anthropicApiKey, 'anthropic-version': '2023-06-01', 'content-type': 'application/json' },
     body: JSON.stringify({
       model: config.anthropicModel, max_tokens: 1500,
-      messages: [{ role: 'user', content: `Da a cada foto un nombre corto de producto (2 a 5 palabras, en español, como lo pediría un cliente; sin "modelo", "mujer" ni "foto"). El nombre SIEMPRE empieza con el tipo de producto o servicio (p. ej. "Blusa blanca con flores", "Vestido bordado de venado", "Hamaca de algodón"), nunca con un color o adjetivo suelto. Cada nombre debe distinguir esa foto de las demás de la lista (color, detalle del bordado, tela, figura): no repitas el mismo nombre en dos fotos. Si coincide con uno de estos productos del negocio, usa ese término: ${productos.join(', ') || '(sin lista)'}.\n\nFotos:\n${lista}\n\nPara cada nombre da también su artículo definido en español ("el", "la", "los" o "las") según el género y número del producto. Responde solo JSON: {"nombres":["...", ...], "articulos":["la", ...]} en el mismo orden.` }],
+      messages: [{ role: 'user', content: `Da a cada foto un nombre corto de producto (2 a 5 palabras, en español, como lo pediría un cliente; sin "modelo", "mujer" ni "foto"). El nombre SIEMPRE empieza con el tipo de producto o servicio (p. ej. "Blusa blanca con flores", "Vestido bordado de venado", "Hamaca de algodón"), nunca con un color o adjetivo suelto. Cada nombre debe distinguir esa foto de las demás de la lista (color, detalle del bordado, tela, figura): no repitas el mismo nombre en dos fotos. Si coincide con uno de estos productos del negocio, usa ese término: ${productos.join(', ') || '(sin lista)'}.\n\nFotos:\n${lista}\n\nPara cada nombre da también su artículo definido en español ("el", "la", "los" o "las") según el género y número del producto. Responde solo JSON: {"nombres":["...", ...], "articulos":["la", ...]} en el mismo orden.${instrucciones('nombres')}` }],
     }),
     signal: AbortSignal.timeout(60000),
   });

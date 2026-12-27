@@ -27,6 +27,7 @@ import * as pdb from './db.js';
 import { letraDe, ocultas } from './rutas.js';
 import { fotosDelNegocio } from './logo_propuestas.js';
 import { revisarRepetidas } from '../generador/imagenes_repetidas.js';
+import { revisionesDe, textoRevisiones, ESQUEMA_REVISIONES, motivosDe } from '../generador/reglas_activas.js';
 
 export const autoActiva = () => process.env.PROSPECCION_AUTO_APROBAR === '1';
 export const minimoOpciones = () => Math.max(1, Number(process.env.PROSPECCION_AUTO_MIN_OPCIONES || 4));
@@ -145,13 +146,13 @@ async function capturas(url, ancho, tramos) {
   return j.urls || (j.url ? [j.url] : []);
 }
 
-async function juzgar(o, n, caps, { pedir = pedirJSON } = {}) {
-  const contenido = [{ type: 'text', text: `Negocio: ${n.nombre} (${n.giro || n.tipo || 'negocio local'}, Mérida). Propuesta ${o.numero} de su página web.\n\nREGLAS:\n${REGLAS.map(([k, t]) => `- ${k}: ${t}`).join('\n')}` }];
+async function juzgar(o, n, caps, { pedir = pedirJSON, revs = [] } = {}) {
+  const contenido = [{ type: 'text', text: `Negocio: ${n.nombre} (${n.giro || n.tipo || 'negocio local'}, Mérida). Propuesta ${o.numero} de su página web.\n\nREGLAS:\n${REGLAS.map(([k, t]) => `- ${k}: ${t}`).join('\n')}${textoRevisiones(revs)}` }];
   for (const c of caps) {
     contenido.push({ type: 'text', text: c.vista });
     contenido.push({ type: 'image', source: { type: 'url', url: c.url } });
   }
-  const r = await pedir({ system: SISTEMA, contenido, schema: ESQUEMA, model: config.anthropicModel, max_tokens: 1500, timeoutMs: 180000 });
+  const r = await pedir({ system: SISTEMA, contenido, schema: revs.length ? { ...ESQUEMA, properties: { ...ESQUEMA.properties, reglas_incumplidas: ESQUEMA_REVISIONES } } : ESQUEMA, model: config.anthropicModel, max_tokens: 1500, timeoutMs: 180000 });
   return r.data;
 }
 
@@ -170,10 +171,13 @@ export async function revisarOpcion(n, o, deps = {}) {
   const tecnicas = (obj?.problemas || []).filter((p) => FALLAS_TECNICAS.test(p));
   const caps = [...cel.map((url, k) => ({ vista: `CELULAR, tramo ${k + 1} de ${cel.length} (de arriba hacia abajo)`, url })), ...pc.map((url, k) => ({ vista: `COMPUTADORA, tramo ${k + 1} de ${pc.length}`, url }))];
   let ia = null, error = null;
+  const revs = deps.revs || revisionesDe(html); // reglas con las que nació esta página (las hechas antes no traen)
   if (caps.length) {
-    try { ia = await juzgar(o, n, caps, deps); } catch (err) { error = err.message; }
+    try { ia = await juzgar(o, n, caps, { ...deps, revs }); } catch (err) { error = err.message; }
   } else error = 'no se pudieron tomar capturas';
   const v = veredictoOpcion({ tecnicas, relleno, ia });
+  const suyas = motivosDe(revs, ia?.reglas_incumplidas);
+  if (suyas.length) { v.ok = false; v.motivos = [...suyas, ...v.motivos]; }
   return { numero: o.numero, letra: o.letra, ok: v.ok, motivos: v.motivos, reglas: ia?.reglas || null, resumen: ia?.resumen || null, error, capturas: caps.map((c) => c.url) };
 }
 

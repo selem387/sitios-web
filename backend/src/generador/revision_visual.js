@@ -6,6 +6,7 @@ import { config } from '../config.js';
 import { pedirJSON } from '../entrevista/claude.js';
 import { OPCIONES, porLetra } from './opciones/registro.js';
 import { reLigaPropuesta } from './opciones/letras.js';
+import { revisionesDe, textoRevisiones, ESQUEMA_REVISIONES, motivosDe } from './reglas_activas.js';
 
 // Para medir y capturar: sin la etiqueta ni el botón flotante, y con las animaciones de entrada ya terminadas
 // (12-nov-2026: se medía a media animación y salían falsos "título desalineado" y "desborde horizontal", y capturas en blanco).
@@ -116,9 +117,9 @@ const ESQUEMA = {
   required: ['profesional', 'problemas'],
 };
 
-async function revisarUna(o, caps, { refCaptura, pedido, fuentes, nota }) {
+async function revisarUna(o, caps, { refCaptura, pedido, fuentes, nota, revs = [] }) {
   if (!caps.some((c) => c.url)) return { ok: true, problemas: [], sin_capturas: true };
-  const contenido = [{ type: 'text', text: `Opción ${o.letra} (“${o.nombre}”) de la página web de un cliente.${fuentes?.titulos ? `\nLetras usadas (dato real, no lo adivines): títulos ${fuentes.titulos}, texto ${fuentes.cuerpo}.` : ''}${pedido ? `\nLO QUE PIDIÓ EL CLIENTE: ${pedido.slice(0, 800)}` : ''}\n${REGLAS}${nota ? `\n${nota}` : ''}` }];
+  const contenido = [{ type: 'text', text: `Opción ${o.letra} (“${o.nombre}”) de la página web de un cliente.${fuentes?.titulos ? `\nLetras usadas (dato real, no lo adivines): títulos ${fuentes.titulos}, texto ${fuentes.cuerpo}.` : ''}${pedido ? `\nLO QUE PIDIÓ EL CLIENTE: ${pedido.slice(0, 800)}` : ''}\n${REGLAS}${textoRevisiones(revs)}${nota ? `\n${nota}` : ''}` }];
   if (refCaptura) contenido.push({ type: 'text', text: 'PÁGINA DE REFERENCIA que le gusta al cliente (compara el ESTILO: letra, colores, aire, protagonismo de fotos; no el contenido):' }, { type: 'image', source: { type: 'url', url: refCaptura } });
   for (const c of caps) {
     contenido.push({ type: 'text', text: `OPCIÓN ${o.letra} · ${c.vista}${c.url ? '' : ': no se pudo capturar'}` });
@@ -127,9 +128,9 @@ async function revisarUna(o, caps, { refCaptura, pedido, fuentes, nota }) {
   try {
     const r = await pedirJSON({
       system: 'Eres directora de arte y revisas propuestas de páginas web antes de enseñárselas a un cliente. Eres estricta: si algo se ve mal, no pasa. No inventes problemas que no se ven en las capturas.',
-      contenido, schema: ESQUEMA, model: config.anthropicModel, max_tokens: 900, timeoutMs: 180000,
+      contenido, schema: revs.length ? { ...ESQUEMA, properties: { ...ESQUEMA.properties, reglas_incumplidas: ESQUEMA_REVISIONES } } : ESQUEMA, model: config.anthropicModel, max_tokens: 900, timeoutMs: 180000,
     });
-    return { ok: r.data.profesional !== false, parecido: r.data.parecido ?? null, problemas: r.data.problemas || [], barra_con_foto: r.data.barra_con_foto === true };
+    return { ok: r.data.profesional !== false, parecido: r.data.parecido ?? null, problemas: r.data.problemas || [], barra_con_foto: r.data.barra_con_foto === true, ...(revs.length ? { reglas_incumplidas: motivosDe(revs, r.data.reglas_incumplidas) } : {}) };
   } catch (err) {
     return { ok: false, problemas: [`no se pudo revisar: ${err.message}`], error: true };
   }
@@ -150,25 +151,28 @@ export const fallasQueAplican = (letra, problemas) => (esPlantilla(letra) ? (pro
  * Revisa todas las opciones. Devuelve [{letra, ok, parecido, problemas, capturas}].
  * Con referencia, una opción con parecido < 3 no pasa.
  */
-export async function revisarOpciones(opciones, { referencia = null, pedido = '', nota = '' } = {}) {
+export async function revisarOpciones(opciones, { referencia = null, pedido = '', nota = '', revs = null } = {}) {
   const refCaptura = referencia ? await captura(referencia, { ancho: 1366 }) : null;
   const out = [];
   // De 2 en 2 para no saturar el servicio de capturas.
   for (let i = 0; i < opciones.length; i += 2) {
     const lote = await Promise.all(opciones.slice(i, i + 2).map(async (o) => {
-      const [caps, obj0] = await Promise.all([capturasOpcion(o), objetivas(o.url)]);
+      const [caps, obj0, html] = await Promise.all([capturasOpcion(o), objetivas(o.url), leerHTML(o)]);
       const plantilla = esPlantilla(o.letra);
       const obj = obj0 && { ...obj0, problemas: fallasQueAplican(o.letra, obj0.problemas), omitidas: plantilla ? (obj0.problemas || []).filter((p) => !FALLAS_TECNICAS.test(p)) : [] };
-      const v = await revisarUna(o, caps, { refCaptura, pedido, nota, fuentes: obj?.fuentes });
+      const v = await revisarUna(o, caps, { refCaptura, pedido, nota, fuentes: obj?.fuentes, revs: revs || revisionesDe(html) });
       // Plantilla: la opinión de la IA (que revisa con las reglas del proyecto) no la detiene ni la manda a corregir.
       if (plantilla && v.ok === false && !v.error) { v.ok = true; v.opinion = v.problemas; v.problemas = []; }
+      // Una regla que Sebastián mandó al generador cuenta para todas: se manda corregir (no es un defecto medible, así que por
+      // sí sola no deja al negocio sin esa propuesta).
+      if (v.reglas_incumplidas?.length) { v.ok = false; v.problemas = [...v.reglas_incumplidas, ...v.problemas]; }
       // La foto en la barra la ve la IA (no se puede medir) y cuenta para todas las opciones, plantillas incluidas.
       if (v.barra_con_foto) { v.ok = false; v.problemas = [BARRA_CON_FOTO, ...v.problemas]; }
       if (v.ok && refCaptura && v.parecido != null && v.parecido < 3) { v.ok = false; v.problemas = [...v.problemas, `poco parecida a la referencia (${v.parecido}/5)`]; }
       // Lo objetivo manda: cualquier falla medida con código hace que no pase (en plantillas, solo las técnicas).
       if (obj?.problemas?.length) { v.ok = false; v.problemas = [...obj.problemas, ...v.problemas]; }
       // Texto de relleno o datos vacíos visibles (12-dic-2026): algo roto, cuenta para todas las opciones.
-      const relleno = buscarRelleno(await leerHTML(o));
+      const relleno = buscarRelleno(html);
       if (relleno.length) { v.ok = false; v.problemas = [...relleno, ...v.problemas]; }
       return { letra: o.letra, ...v, objetivas: obj ? obj.problemas : null, omitidas: obj?.omitidas || [], plantilla, capturas: caps.map((c) => c.url).filter(Boolean) };
     }));
