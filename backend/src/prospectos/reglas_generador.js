@@ -145,7 +145,9 @@ export const nuevosProblemas = (antes, despues) => { const ya = new Set((antes |
 /** ¿Es vocabulario general? Ni palabras vacías, ni frases largas, ni parte del nombre de un negocio donde salió. */
 export const textoGeneral = ({ de }, nombres = []) => de.length >= 4 && de.split(/\s+/).length <= 3 && palabrasDe(de).size > 0 && !nombres.some((n) => veces(`<p>${n}</p>`, de));
 
-const ESQUEMA_VER = { type: 'object', properties: { arregla: { type: 'string', enum: ['si', 'no', 'ya_cumplia', 'no_se_ve'], description: 'si: en ANTES se ve el problema y en DESPUÉS ya no. ya_cumplia: en ANTES tampoco se veía el problema. no: en DESPUÉS se sigue viendo. no_se_ve: las capturas no enseñan la parte de la que habla la regla.' }, dana: { type: 'boolean', description: 'true si algo que en ANTES se veía bien, en DESPUÉS se ve peor (cortado, encimado, vacío, desacomodado, ilegible).' }, detalle: { type: 'string', description: 'Qué viste, en una frase.' } }, required: ['arregla', 'dana', 'detalle'] };
+// Quien mira no sabe cuál es el antes: en el ensayo en vivo, enseñándole las dos juntas, decía que se arregló algo que nunca se vio mal.
+const ESQUEMA_VER = { type: 'object', properties: { donde: { type: 'string', description: 'Lo que se ve de lo que habla la regla: en qué captura, qué parte y cómo está. Si algo no cumple, señálalo exactamente.' }, estado: { type: 'string', enum: ['cumple', 'no_cumple', 'no_se_ve'], description: 'no_cumple: puedes señalar en qué captura y qué parte rompe la regla. cumple: se ve la parte de la que habla la regla y está bien. no_se_ve: ninguna captura enseña esa parte.' } }, required: ['donde', 'estado'] };
+const ESQUEMA_PEOR = { type: 'object', properties: { detalle: { type: 'string', description: 'La diferencia que más se nota, en una frase.' }, peor: { type: 'string', enum: ['A', 'B', 'ninguna'], description: 'La que tiene algo claramente roto que la otra no: cortado, encimado, vacío, desacomodado o ilegible. Si solo son distintas, ninguna.' } }, required: ['detalle', 'peor'] };
 const ESQUEMA_FOTO = { type: 'object', properties: { antes_falso: { type: 'boolean', description: '¿El nombre A dice algo que NO se ve en la foto o la contradice?' }, despues_falso: { type: 'boolean', description: '¿El nombre B dice algo que NO se ve en la foto o la contradice?' }, por_que: { type: 'string' } }, required: ['antes_falso', 'despues_falso'] };
 const ESQUEMA_PARES = { type: 'object', properties: { filas: { type: 'array', items: { type: 'object', properties: { n: { type: 'integer' }, cumple: { type: 'boolean', description: '¿DESPUÉS cumple la regla?' }, dana: { type: 'boolean', description: 'true solo si DESPUÉS es PEOR que ANTES: dice algo falso, inventa un dato o ya no se entiende qué es. Que sea más corto no es daño, y un error que ANTES ya tenía tampoco.' }, motivo: { type: 'string' } }, required: ['n', 'cumple', 'dana'] } } }, required: ['filas'] };
 
@@ -192,14 +194,29 @@ async function comparar(id, k, m, reglas, { h, pedir, regla, mirar }) {
   if (!oa || !ob) return { k, letra: m.letra, tipo: m.tipo, error: 'no se pudo medir la página' };
   const res = { k, letra: m.letra, tipo: m.tipo, nuevos: nuevosProblemas(oa.problemas, ob.problemas) };
   if (!mirar) return res;
-  const tomar = async (u) => [...[].concat(await h.captura(u, { ancho: 390, tramos: 4 }) || []).map((x) => ['celular', x]), ...[].concat(await h.captura(u, { ancho: 1366, tramos: 3 }) || []).map((x) => ['computadora', x])];
+  // En un carrusel solo se ve la primera foto: la segunda y la tercera se retratan aparte.
+  const fotos = /class="[^"]*\bsl"[^>]*data-sl/.test(m.html) ? [2, 3] : [], suelta = (n) => `.sl[data-sl] .sl-d{opacity:0!important;visibility:hidden!important}.sl[data-sl] .sl-d:nth-child(${n}){opacity:1!important;visibility:visible!important;z-index:5!important;clip-path:none!important;transform:none!important}`;
+  const tomar = async (u) => {
+    const out = [];
+    for (const [v, ancho, tramos] of [['celular', 390, 4], ['computadora', 1366, 3]]) {
+      out.push(...[].concat(await h.captura(u, { ancho, tramos }) || []).map((x) => [v, x]));
+      for (const n of fotos) { const x = await h.captura(u, { ancho, selector: '.sl[data-sl]', css: suelta(n) }); if (x) out.push([`${v}, el carrusel en su foto ${n}`, x]); }
+    }
+    return out;
+  };
   const [ca, cb] = [await tomar(a.url), await tomar(b.url)];
   res.capturas = { antes: ca.map((x) => x[1]), despues: cb.map((x) => x[1]) };
   if (!ca.length || !cb.length) return { ...res, error: 'no se pudieron tomar las capturas' };
-  const contenido = [{ type: 'text', text: `REGLA QUE SE ESTÁ PROBANDO: ${regla}\nLa página lleva fotos y textos de prueba: no juzgues su contenido. Las capturas van de arriba hacia abajo; lo cortado por el borde de arriba o de abajo es solo el límite de la captura.` }];
-  for (const [t, cs] of [['ANTES', ca], ['DESPUÉS', cb]]) for (const [v, u] of cs) contenido.push({ type: 'text', text: `${t} · ${v}` }, { type: 'image', source: { type: 'url', url: u } });
-  const r = await pedir({ system: 'Eres directora de arte. Comparas la misma página antes y después de aplicarle una regla de diseño. Di solo lo que se ve en las capturas.', contenido, schema: ESQUEMA_VER, model: config.anthropicModel, max_tokens: 700, timeoutMs: 180000 });
-  return { ...res, arregla: r.data?.arregla || 'no_se_ve', dana: r.data?.dana === true, detalle: corto(r.data?.detalle, 300) };
+  const NOTA = 'La página lleva fotos y textos de prueba: no juzgues su contenido. Las capturas van de arriba hacia abajo; lo cortado por el borde de arriba o de abajo es solo el límite de la captura.';
+  const imagenes = (cs, t = '') => cs.flatMap(([v, u]) => [{ type: 'text', text: `${t}${v}` }, { type: 'image', source: { type: 'url', url: u } }]);
+  const estilos = reglas.some((r) => r.css?.length);
+  const ver = async (cs) => { const r = await pedir({ system: 'Revisas si una página web cumple una regla de diseño. Describe primero lo que se ve y luego decide. No supongas que está mal ni que está bien.', contenido: [{ type: 'text', text: `REGLA: ${regla}\n${NOTA}` }, ...imagenes(cs)], schema: ESQUEMA_VER, model: config.anthropicModel, max_tokens: 700, timeoutMs: 180000 }); return { estado: r.data?.estado, donde: corto(r.data?.donde, 260) }; };
+  // Al azar cuál va primero, para que no gane siempre la misma.
+  const volteada = Math.random() < 0.5, [pa, pb] = volteada ? [cb, ca] : [ca, cb];
+  const [va, vb, p] = await Promise.all([estilos ? ver(ca) : null, estilos ? ver(cb) : null, pedir({ system: 'Eres directora de arte. Comparas dos versiones de la misma página. Di solo lo que se ve en las capturas.', contenido: [{ type: 'text', text: NOTA }, ...imagenes(pa, 'Versión A · '), ...imagenes(pb, 'Versión B · ')], schema: ESQUEMA_PEOR, model: config.anthropicModel, max_tokens: 700, timeoutMs: 180000 })]);
+  const dana = p.data?.peor === (volteada ? 'A' : 'B');
+  const arregla = !estilos ? null : vb.estado === 'no_cumple' ? 'no' : va.estado === 'no_cumple' && vb.estado === 'cumple' ? 'si' : va.estado === 'cumple' ? 'ya_cumplia' : 'no_se_ve';
+  return { ...res, ...(estilos ? { arregla, visto: { antes: va, despues: vb } } : {}), dana, detalle: dana ? corto(p.data?.detalle, 300) : estilos ? (arregla === 'no' ? vb.donde : va.donde) : corto(p.data?.detalle, 300) };
 }
 
 async function juzgarPares(regla, filas, { pedir, que }) {
