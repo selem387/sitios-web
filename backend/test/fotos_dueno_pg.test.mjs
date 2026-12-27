@@ -86,6 +86,7 @@ test('Fotos del dueño', { skip: !PG && 'sin PRUEBAS_PG_URL' }, async (t) => {
     assert.ok(!/id="pidef"|class="mas"/.test((await ver(`/calendario/${sol.token}`)).h), '14 fotos: no hay nada que avisar');
     assert.ok(!/id="pidef"/.test((await ver(`/calendario/${luna.token}?eq=1`)).h), 'al equipo no le sale');
     assert.match((await ver('/calendario/ejemplo?ver=fotos')).h, /id="pidef"/);
+    assert.ok(h.includes("$$('.elegir[data-plan]')"), 'tocar "Agregar fotos" no elige un plan');
   });
 
   await t.test('la operadora se las pide a mano: Negocios abre su WhatsApp con el texto y el sistema no manda nada', async () => {

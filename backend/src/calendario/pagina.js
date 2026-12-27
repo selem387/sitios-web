@@ -277,7 +277,7 @@ medio.addEventListener('touchend',e=>{if(x0===null)return;const t=e.changedTouch
 document.documentElement.addEventListener('mouseleave',e=>{if(e.clientY<=0&&vistos.size&&matchMedia('(hover:hover)').matches)ofrece()});
 if(VENDE){$('#quiero').onclick=planes;
 new IntersectionObserver((v,o)=>{if(v[0].isIntersecting){ofrecido=true;o.disconnect();anota({tipo:'planes'})}},{threshold:.35}).observe($('#planes .planes'))}
-$$('.elegir').forEach(b=>b.onclick=async()=>{const caja=b.closest('#oferta,#planes'),av=$('.aviso',caja);let t;
+$$('.elegir[data-plan]').forEach(b=>b.onclick=async()=>{const caja=b.closest('#oferta,#planes'),av=$('.aviso',caja);let t;
   $$('.elegir').forEach(x=>x.disabled=true);
   try{const r=await avisa({tipo:'plan',plan:b.dataset.plan});if(r.pago){location.href=r.pago;return}
     t=D.equipo?'Vista del equipo. Al negocio, aquí le sigue el pago.':D.ejemplo?'Esta es una muestra. En la página de tu negocio, aquí sigue el pago.':'Anotamos tu plan. Contéstanos por WhatsApp y lo dejamos activo.'}
