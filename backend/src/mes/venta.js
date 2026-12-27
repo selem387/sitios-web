@@ -15,6 +15,7 @@ import { config } from '../config.js';
 import { encendido } from '../prospectos/automaticos.js';
 import { migrar as migrarMeses } from './generar.js';
 import { visible } from './revision.js';
+import { paraOperadora } from './fotos_dueno.js';
 import { PLANES } from '../calendario/index.js';
 import { alContratar, avisoConectar, cualDia, mesFijo } from './fechas.js';
 import { enRecorrido, pasoDe } from '../prospectos/recorrido.js';
@@ -55,7 +56,8 @@ export function migrarVenta() {
 /** Lo que Negocios necesita del mes más nuevo de cada negocio (columna mes_pub de SQL_NEGOCIOS). */
 export const SQL_MES = `(SELECT json_build_object('id', m.id, 'mes', m.mes, 'estado', m.estado, 'error', m.error, 'calendario', m.calendario, 'total', jsonb_array_length(m.publicaciones),
       'listas', (SELECT count(*) FROM jsonb_array_elements(m.publicaciones) p WHERE p->>'estado' = 'lista'), 'listo_en', m.listo_en, 'enviado_en', m.enviado_en, 'flotante', m.flotante, 'inicio', m.inicio, 'revisado_en', m.revisado_en, 'abierto_en', m.abierto_en, 'visto_en', m.visto_en,
-      'planes_vistos_en', m.planes_vistos_en, 'dias_vistos', m.dias_vistos, 'planes_en', m.planes_en, 'plan', m.plan, 'plan_en', m.plan_en, 'pagado_en', m.pagado_en)
+      'planes_vistos_en', m.planes_vistos_en, 'dias_vistos', m.dias_vistos, 'planes_en', m.planes_en, 'plan', m.plan, 'plan_en', m.plan_en, 'pagado_en', m.pagado_en, 'fotos_dueno', m.fotos_dueno,
+      'n_fotos', CASE WHEN jsonb_typeof(m.fotos)='array' THEN jsonb_array_length(m.fotos) END, 'usa_fotos', (SELECT count(DISTINCT e->>'foto') FROM jsonb_array_elements(m.publicaciones) p CROSS JOIN LATERAL jsonb_array_elements(CASE WHEN jsonb_typeof(p->'escenas')='array' THEN p->'escenas' ELSE '[]' END) e WHERE p->>'estado'='lista'))
       FROM prospeccion.meses m WHERE m.negocio_id = n.id ORDER BY m.mes DESC LIMIT 1) AS mes_pub`;
 export async function mesDe(n) {
   await migrarVenta();
@@ -80,8 +82,16 @@ const diaLocal = (x) => new Date(new Date(x).getTime() - MERIDA_MS).toISOString(
 // medios: se le escribió a mano por Instagram, Messenger, correo u otro, porque su número no tiene WhatsApp (negocios.js).
 const porWa = (f) => Boolean(f.wa0 && ['manual', 'enviado'].includes(f.wa0.estado)), enviadas = (f) => porWa(f) || Boolean(f.medios?.length);
 
-/** f = fila de Negocios (con mes_pub y wa0). → { titulo, estado, puede: 'publicaciones'|'planes'|null, texto, liga } o null. */
-export function paraFicha(f, { ahora = new Date() } = {}) {
+/** f = fila de Negocios (con mes_pub y wa0). fotos: el interruptor 'pedir_fotos'. → { titulo, estado, puede: 'publicaciones'|'planes'|'fotos'|null, texto, liga } o null. */
+export function paraFicha(f, { ahora = new Date(), fotos = false } = {}) {
+  const x = fichaMes(f, { ahora }), m = f.mes_pub;
+  // Lo de sus fotos va cuando no hay otro mensaje que mandarle: así no recibe dos seguidos.
+  if (!x || x.puede || x.revisar || !['listo', 'videos'].includes(m.estado) || !visible(f, m)) return x;
+  const y = paraOperadora(f, m);
+  if (!y || (y.puede && !fotos)) return x;
+  return { ...x, ...y, estado: `${x.estado}. ${y.estado}` };
+}
+function fichaMes(f, { ahora }) {
   const m = f.mes_pub;
   if (!m) return null;
   const x = { titulo: `Sus publicaciones de ${cualMes(m)}`, estado: '', puede: null, texto: '', liga: m.calendario ? `${urlDe(m.calendario)}?eq=1` : '' };
@@ -111,17 +121,19 @@ export function paraFicha(f, { ahora = new Date() } = {}) {
 
 /* ---------------- Botones de Negocios: abren WhatsApp con el texto; el servidor no manda nada ---------------- */
 // copiado: no tiene WhatsApp, lo copia y lo manda por donde se le escribió; aquí solo se anota.
-async function abrir(n, que, { correo = null, copiado = false } = {}) {
+async function abrir(n, que, { correo = null, copiado = false, prendido = encendido } = {}) {
   await migrarVenta();
-  const f = n.mes_pub ? n : { ...n, mes_pub: await mesDe(n) }, x = paraFicha(f);
-  if (!x || x.puede !== que) return { ok: false, motivo: que === 'planes' ? 'Los planes se envían cuando ya abrió su calendario.' : 'Sus publicaciones todavía no se pueden enviar.' };
+  const f = n.mes_pub ? n : { ...n, mes_pub: await mesDe(n) }, x = paraFicha(f, { fotos: que === 'fotos' && await prendido('pedir_fotos') });
+  if (!x || x.puede !== que) return { ok: false, motivo: que === 'fotos' ? 'A este negocio no le toca que le pidas fotos.' : que === 'planes' ? 'Los planes se envían cuando ya abrió su calendario.' : 'Sus publicaciones todavía no se pueden enviar.' };
   const A = await import('../prospectos/arranque.js'), cel = String(n.wa0?.destino || A.celular(n) || '').replace(/\D/g, '');
   if (!cel && !copiado) return { ok: false, motivo: 'Este negocio no tiene celular.' };
-  await pdb.q(que === 'planes' ? `UPDATE prospeccion.meses SET planes_en=now(), planes_por=$2 WHERE id=$1` : `UPDATE prospeccion.meses SET enviado_en=now(), enviado_por=$2 WHERE id=$1`, [f.mes_pub.id, correo || 'a mano']);
-  return copiado ? { ok: true, mensaje: que === 'planes' ? 'Anotado: ya tiene los planes.' : 'Anotado: ya tiene sus publicaciones.' } : { ok: true, liga: A.waMe(cel, x.texto) };
+  if (que === 'fotos') await pdb.q('UPDATE prospeccion.meses SET fotos_dueno = fotos_dueno || $2::jsonb WHERE id=$1', [f.mes_pub.id, JSON.stringify({ pedidas_en: new Date().toISOString(), pedidas_por: correo || 'a mano' })]);
+  else await pdb.q(que === 'planes' ? `UPDATE prospeccion.meses SET planes_en=now(), planes_por=$2 WHERE id=$1` : `UPDATE prospeccion.meses SET enviado_en=now(), enviado_por=$2 WHERE id=$1`, [f.mes_pub.id, correo || 'a mano']);
+  return copiado ? { ok: true, mensaje: que === 'fotos' ? 'Anotado: ya le pediste más fotos.' : que === 'planes' ? 'Anotado: ya tiene los planes.' : 'Anotado: ya tiene sus publicaciones.' } : { ok: true, liga: A.waMe(cel, x.texto) };
 }
 export const abrirPublicaciones = (n, o) => abrir(n, 'publicaciones', o);
 export const abrirPlanes = (n, o) => abrir(n, 'planes', o);
+export const abrirFotos = (n, o) => abrir(n, 'fotos', o);
 
 /* ---------------- Lo que pasa en el calendario ---------------- */
 export const deReferencia = (r) => { const m = /^prospecto:([a-z0-9]{4,12}):(20\d\d-\d\d)$/.exec(String(r || '')); return m ? { folio: m[1], mes: m[2] } : null; };

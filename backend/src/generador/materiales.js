@@ -354,6 +354,7 @@ export const distanciaHuella = (a, b) => {
   return d / ba.length;
 };
 const MISMA_FOTO = 0.32;
+export const mismaFoto = (a, b) => distanciaHuella(a, b) < MISMA_FOTO;
 /** Foto de comida servida: se usa entera, sin quitarle el fondo (12-nov-2026). En restaurantes y cafeterías toda foto de
  * producto es un platillo servido salvo que su nombre diga que es una bebida o algo envasado (vaso, botella, frasco…);
  * en los demás giros, solo si la descripción habla de plato, molcajete, tazón, etc. */
@@ -732,7 +733,7 @@ async function conVariacionesIA(res, brief) {
 
 async function procesarMaterialesBase(entrevistaId, brief = {}, { aceptarLoQueHay = false, solo = null } = {}) {
   // solo = ids de las fotos en uso al publicar (propuesta_fija.js): arma la página como estaba ese día.
-  const todos = (await db.assetsDe(entrevistaId)).filter((a) => (solo ? solo.includes(a.id) : a.usar));
+  const todos = (await db.assetsDe(entrevistaId)).filter((a) => (solo ? solo.includes(a.id) : a.usar && a.origen !== 'dueno')); // las que mandó para sus publicaciones no cambian su página (mes/fotos_dueno.js)
   const esImagen = (a) => /\.(jpe?g|png|webp|heic)(\?|$)/i.test(a.url) || /^image\//.test(a.mime || '');
   const assets = todos.filter(esImagen);
   const res = { logo: null, logos_extra: [], hero: null, fundador: null, fotos: [], trabajos: [], equipo: [], local: [], resenas: [], catalogos: [], menus: [], promociones: [], otras: [], documentos: [], videos: [],

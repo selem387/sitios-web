@@ -39,7 +39,10 @@ import * as pdb from './db.js';
 // - turnos: los negocios terminados que nadie tiene les llegan a todo el equipo por Telegram con el botón "Lo tomo yo"; se lo
 //   queda el primero (turnos.js, 26-dic-2026). No le escribe a ningún negocio.
 // - turnos_prueba: lo mismo, solo con Sebastián y su negocio de prueba.
-export const NOMBRES = ['seguimiento', 'bienvenida', 'revision_telegram', 'carrusel', 'calentamiento', 'entrega', 'mes', 'planes', 'cobro_planes', 'publicar_mes', 'aviso9', 'fila_mes', 'estudio_giro', 'estudio_textos', 'ofertas', 'ofertas_dueno', 'resenas_100', 'tono_propio', 'ideas', 'tendencias_mes', 'resultados', 'resultados_pesan', 'fechas_locales', 'revision_dueno', 'hola_publicaciones', 'hola_prueba', 'turnos', 'turnos_prueba'];
+// - pedir_fotos: con menos de 12 fotos, en la ventana de cada publicación se le dice con cuántas se hizo y puede agregar más, y la
+//   operadora tiene en Negocios el botón para pedírselas (mes/fotos_dueno.js, 23-dic-2026). No le escribe a nadie.
+// - pedir_fotos_wa: además, el sistema le manda solo el WhatsApp para pedirlas y las gracias. Apagado hasta que Sebastián revise cómo está todo.
+export const NOMBRES = ['seguimiento', 'bienvenida', 'revision_telegram', 'carrusel', 'calentamiento', 'entrega', 'mes', 'planes', 'cobro_planes', 'publicar_mes', 'aviso9', 'fila_mes', 'estudio_giro', 'estudio_textos', 'ofertas', 'ofertas_dueno', 'resenas_100', 'tono_propio', 'ideas', 'tendencias_mes', 'resultados', 'resultados_pesan', 'fechas_locales', 'revision_dueno', 'hola_publicaciones', 'hola_prueba', 'turnos', 'turnos_prueba', 'pedir_fotos', 'pedir_fotos_wa'];
 let cache = { en: 0, v: null };
 
 async function migrar(q) {
@@ -67,6 +70,17 @@ export async function cambiar(nombre, valor, { q = pdb.q } = {}) {
   await q(`INSERT INTO prospeccion.config (clave, valor) VALUES ($1,$2) ON CONFLICT (clave) DO UPDATE SET valor=EXCLUDED.valor, actualizado=now()`, [`auto_${nombre}`, valor ? 'si' : 'no']);
   cache = { en: 0, v: null };
   return interruptores({ q, fresco: true });
+}
+
+/**
+ * Encendido de "pedir fotos" (Sebastián aprobó el texto y subirlo el 27-dic-2026; el 23: "todavía que no envíe ningún mensaje. Eso lo tiene
+ * que hacer a mano la operadora por ahora"). Una sola vez, con su marca, para no volver a encenderlo si luego se apaga. 'pedir_fotos_wa' no se toca: sigue apagado.
+ */
+export async function encenderFotosUnaVez({ q = pdb.q } = {}) {
+  if (q === pdb.q && !pdb.activo()) return null;
+  await migrar(q);
+  const mio = (await q(`INSERT INTO prospeccion.config (clave, valor) VALUES ('pedir_fotos_inicio','si') ON CONFLICT (clave) DO NOTHING RETURNING clave`)).rows.length > 0;
+  return mio ? cambiar('pedir_fotos', true, { q }) : interruptores({ q, fresco: true });
 }
 
 /**

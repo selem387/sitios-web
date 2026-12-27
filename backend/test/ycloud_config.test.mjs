@@ -45,7 +45,7 @@ test('no duplica: si el webhook y la plantilla ya existen, solo reporta', async 
     if (ruta === '/whatsapp/templates/waba1/propuesta_pagina_web/es_MX') return { status: 200, j: { status: 'APPROVED' } };
     if (ruta === '/whatsapp/templates/waba1/seguimiento_propuesta/es_MX') return { status: 200, j: { status: 'PENDING' } };
     if (ruta === '/whatsapp/templates/waba1/propuesta_pagina_web_v2/es_MX') return { status: 200, j: { status: 'PENDING' } };
-    if (/\/waba1\/(publicaciones_del_mes|planes_publicaciones|propuesta_paginas_y_publicaciones)\/es_MX$/.test(ruta)) return { status: 200, j: { status: 'PENDING' } };
+    if (/\/waba1\/(publicaciones_del_mes|planes_publicaciones|pedir_fotos_publicaciones|propuesta_paginas_y_publicaciones)\/es_MX$/.test(ruta)) return { status: 200, j: { status: 'PENDING' } };
     return null;
   });
   const r = await m.configurarYcloud({ fetchFn });
