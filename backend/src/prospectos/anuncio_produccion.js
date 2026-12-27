@@ -12,6 +12,7 @@
 import * as pdb from './db.js';
 import { medirTodo } from '../medidor.js';
 import { trabada } from '../mes/voz.js';
+import { cuenta, MIN_FOTOS } from '../mes/fotos_dueno.js';
 import { encendido, interruptores } from './automaticos.js';
 import { DOMINIOS } from './correos.js';
 import { ajustes, aPersona, decirle, migrarAnuncio, poner, uno } from './anuncio.js';
@@ -181,8 +182,14 @@ export async function aprobar(id, por) {
   return a;
 }
 
-/** Su mensaje. La liga lo lleva paso a paso: páginas, publicaciones, dominio y plan (recorrido.js). */
-export const textoListo = (n, paginas, liga) => `¡Ya está lo de *${n.nombre}*! Son ${paginas} propuestas de página web y ${PUBLICACIONES} publicaciones con video, hechas con tu propio contenido:\n${liga}\n\nVelo y dime qué te parece.\n\nEquipo de Intiviso`;
+/**
+ * Su mensaje. La liga lo lleva paso a paso: páginas, publicaciones, dominio y plan (recorrido.js). Con pocas fotos (menos de MIN_FOTOS, el
+ * mismo corte que "Agregar fotos" en su calendario) le dice con cuántas se hizo. Sebastián, 27-dic-2026, por voz: "cuando le dices como que
+ * te armamos estas páginas, y las fotos son insuficientes, decirle que armamos estas páginas con solamente las X cantidad de fotos que
+ * tienes (…) si nos das más fotos y de mejor calidad, podemos armarte algo mucho mejor". Aprobó este texto ese día.
+ * fotos: lo que da cuenta() de mes/fotos_dueno.js, o null si no se sabe; entonces no se le dice ningún número.
+ */
+export const textoListo = (n, paginas, liga, fotos = null) => `¡Hola! Ya puedes ver lo que preparamos para ${n.nombre}: ${paginas} ${paginas === 1 ? 'propuesta' : 'propuestas'} de página web y ${PUBLICACIONES} publicaciones con video.\n${liga}\n\n${fotos?.usadas && fotos.hay < MIN_FOTOS ? `Las hicimos con solo ${fotos.usadas} ${fotos.usadas === 1 ? 'foto tuya' : 'fotos tuyas'}. Si nos mandas más y de mejor calidad, podemos armarte algo mucho mejor. ` : ''}¿Qué te parece?`;
 /** ¿Se manda ahora? De 8 a 21 h de Mérida, salvo que esperar a la mañana pase de las 24 horas en que WhatsApp deja escribirle. → 'ya' | 'espera' | 'tarde' */
 export function momento(a, ahora = new Date()) {
   const fin = +new Date(a.ultimo_entrante || a.creado) + 24 * HORA - 20 * 60000, h = new Date(+ahora - MERIDA_MS).getUTCHours();
@@ -191,11 +198,16 @@ export function momento(a, ahora = new Date()) {
   const l = new Date(+ahora - MERIDA_MS); if (h >= 21) l.setUTCDate(l.getUTCDate() + 1); l.setUTCHours(8, 0, 0, 0);
   return +l + MERIDA_MS < fin ? 'espera' : 'ya';
 }
+/** El mensaje de este café, con lo que tiene ahora y su liga propia. → { texto, codigo } */
+export async function mensajeListo(n, canal) {
+  const { paraNegocio, conRevision } = await import('./rutas.js'), L = await import('./ligas.js'), paginas = paraNegocio(await conRevision(n)).length;
+  const fotos = cuenta(await uno(`SELECT fotos, publicaciones FROM prospeccion.meses WHERE negocio_id=$1 AND estado='listo' ORDER BY mes DESC LIMIT 1`, [n.id]));
+  return L.conLigaUnica(n, { texto: textoListo(n, paginas, `https://${DOMINIOS()[0]}/p/${n.folio}`, fotos) }, { canal });
+}
 export async function mandarla(a, D, ahora = new Date()) {
   const cuando = a.ensayo ? 'ya' : momento(a, ahora);
   if (cuando === 'espera') return a;
-  const n = await pdb.porId(a.negocio_id), { paraNegocio, conRevision } = await import('./rutas.js'), L = await import('./ligas.js'), paginas = paraNegocio(await conRevision(n)).length;
-  const { texto, codigo } = await L.conLigaUnica(n, { texto: textoListo(n, paginas, `https://${DOMINIOS()[0]}/p/${n.folio}`) }, { canal: a.ensayo ? 'prueba' : 'whatsapp' });
+  const n = await pdb.porId(a.negocio_id), { texto, codigo } = await mensajeListo(n, a.ensayo ? 'prueba' : 'whatsapp');
   if (cuando === 'tarde') return aPersona(a, `ya está listo, pero pasaron 24 horas desde que escribió y WhatsApp no deja que el sistema le escriba. Mándale esto tú:\n\n${texto}\n\n`);
   if (!(await poner(a.id, { estado: 'enviando' }, { desde: 'aprobado' }))) return null; // se aparta antes: dos vueltas no mandan dos
   if (a.ensayo) { console.log(`[ensayo anuncio] al café le llegaría: ${texto.replace(/\n+/g, ' / ')}`); return poner(a.id, { estado: 'ensayado', enviado_en: new Date() }); }
@@ -297,6 +309,6 @@ export async function bitacora(decir = console.log) {
 }
 export function iniciarAnuncio() {
   if (!pdb.activo()) return;
-  setTimeout(() => bitacora().then(async () => { const E = await import('./anuncio_ensayo.js'); await E.ensayar(); await E.otraVezPaginas(); }).catch((e) => console.error('[anuncio] inicio', e.message)), 110000).unref?.();
+  setTimeout(() => bitacora().then(async () => { const E = await import('./anuncio_ensayo.js'); await E.ensayar(); await E.otraVezPaginas(); await E.otraVezMensaje(); }).catch((e) => console.error('[anuncio] inicio', e.message)), 110000).unref?.();
   setInterval(() => pasada().catch((e) => console.error('[anuncio]', e.message)), 60000).unref?.();
 }
