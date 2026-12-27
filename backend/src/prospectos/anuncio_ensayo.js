@@ -33,3 +33,19 @@ export async function ensayar({ plan = PLAN, deps = {}, log = console.log } = {}
   }
   return out;
 }
+
+/** Las páginas del café del ensayo, hechas y revisadas otra vez después de corregir el generador: cuánto tardan, cuánto cuestan y cuántas pasan. Una vez por clave.
+ * 1: su logo era una tira de la foto de su barra (materiales.js, elegirLogo). */
+export const OTRA_VEZ = { clave: 'anuncio_ensayo_paginas_1', cel: '0000000003' };
+export async function otraVezPaginas({ clave, cel } = OTRA_VEZ, { regenerar = null, revisar = null, log = console.log } = {}) {
+  const a = (await pdb.q(`SELECT negocio_id, estado FROM prospeccion.anuncios WHERE cel=$1 AND ensayo AND negocio_id IS NOT NULL ORDER BY id DESC LIMIT 1`, [cel])).rows[0];
+  if (!a || a.estado !== 'ensayado') return null; // primero termina el ensayo
+  if (!(await pdb.q(`INSERT INTO prospeccion.config (clave, valor) VALUES ($1, now()::text) ON CONFLICT DO NOTHING RETURNING clave`, [clave])).rows.length) return null;
+  const { medirTodo } = await import('../medidor.js'), { dolares } = await import('./anuncio_gasto.js'), g = {}, t0 = Date.now();
+  regenerar ||= (await import('./operadora.js')).regenerar; revisar ||= (await import('./revision_auto.js')).revisarYArreglar;
+  const r = await medirTodo(g, async () => { await regenerar(a.negocio_id); const t1 = Date.now(), x = await revisar(await pdb.porId(a.negocio_id)); return { ...x.final, metodo: x.metodo, paginas: t1 - t0 }; });
+  const { ocultas } = await import('./rutas.js'), n = await pdb.porId(a.negocio_id);
+  await pdb.actualizar(n.id, { ocultas: [...new Set([...ocultas(n), ...(r.ocultar || [])])].sort((x, y) => x - y) });
+  log(`[ensayo anuncio] ${n.folio} páginas otra vez: pasan ${r.buenas} de ${r.total} (${r.metodo}); hacerlas ${(r.paginas / 60000).toFixed(1)} min, revisarlas ${((Date.now() - t0 - r.paginas) / 60000).toFixed(1)} min; ${dolares(g).toFixed(3)} USD${(r.motivos || []).length ? ` · ${r.motivos.slice(0, 5).join(' | ').slice(0, 500)}` : ''}`);
+  return r;
+}

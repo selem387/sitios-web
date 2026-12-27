@@ -187,5 +187,7 @@ test('Del anuncio a su liga', { skip: !PG && 'sin PRUEBAS_PG_URL' }, async (t) =
     assert.equal(r[0].estado, 'preparando'); assert.equal(r[0].dijo.length, 3); assert.equal(await E.ensayar({ plan: { paso: 'x', platicas: [] } }), null, 'una sola vez');
     for (let i = 0; i < 4; i++) await vuelta(); const n = await neg('g-ens'); assert.equal(n.celular, null); await terminaMes(n); await vuelta(); await vuelta();
     assert.equal((await fila('0000000009')).estado, 'ensayado'); assert.equal(wa.length, wa0); assert.equal(tg.length, tg0); assert.equal((await q('SELECT 1 FROM prospeccion.envios WHERE negocio_id=$1', [n.id])).length, 0);
+    const otra = { clave: 'otra', cel: '0000000009' }, dicho = [], hacer = { regenerar: deps.regenerar, revisar: deps.revisar, log: (x) => dicho.push(x) };
+    assert.equal((await E.otraVezPaginas(otra, hacer)).buenas, 5); assert.match(dicho[0], /pasan 5 de 6/); assert.equal(await E.otraVezPaginas(otra, hacer), null, 'una sola vez');
   });
 });

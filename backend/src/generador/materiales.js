@@ -535,6 +535,27 @@ export const LOGO_V = 9;
 // borroso de la foto de su letrero; pidió el nombre escrito en letras). Sin logo, las plantillas escriben el nombre.
 export const NO_LOGO = 'no usar como logo';
 export const sirveDeLogo = (a) => !String(a?.nota || '').toLowerCase().includes(NO_LOGO);
+const PROMPT_LOGO = (negocio) => `Esta imagen es un recorte que se quiere poner como logo de "${negocio || 'un negocio'}" en el encabezado de su página web, chiquito y junto al menú. Responde SOLO con JSON: {"que_se_ve": "", "sirve": true}
+sirve es true solo si el recorte es la marca del negocio (sus letras, su símbolo o su emblema), completa, legible y sola, como si fuera el archivo del logo.
+sirve es false si se ve un pedazo de la foto del local, de la barra, de un vaso, de una pared, de personas o de comida; si el letrero sale cortado, chueco, borroso o tan chico que no se lee; o si es otra marca. Con duda, false: sin logo la página escribe su nombre en letras y se ve bien.`;
+/** ¿El recorte de una foto sirve de logo? (27-dic-2026, Tinoc Café: su logo era una tira de la foto de su barra y la revisión con capturas la
+ * dejó pasar en las seis páginas.) Se pregunta una vez por recorte y queda en su análisis. null = no se pudo saber. */
+export async function recorteSirve(l, { negocio = '', leer = null } = {}) {
+  if (typeof l.a?.analisis?.logo_sirve?.[l.url] === 'boolean') return l.a.analisis.logo_sirve[l.url];
+  try {
+    // Sobre gris: un logo blanco o negro sin fondo también se ve.
+    const v = leer ? await leer(l) : await visionJSON(await sharp(await descargar(l.url)).flatten({ background: '#9a9a9a' }).resize(700, 700, { fit: 'inside' }).jpeg({ quality: 88 }).toBuffer(), 'image/jpeg', negocio, PROMPT_LOGO(negocio));
+    if (typeof v?.sirve !== 'boolean') return null;
+    console.log(`[materiales] logo de una foto de ${negocio || '?'}: ${v.sirve ? 'sirve' : 'no sirve, va su nombre en letras'} (${String(v.que_se_ve || '').slice(0, 160)})`);
+    if (l.a?.id) await db.q(`UPDATE assets SET analisis = analisis || jsonb_build_object('logo_sirve', $2::jsonb) WHERE id=$1`, [l.a.id, JSON.stringify({ [l.url]: v.sirve })]).catch(() => {});
+    return v.sirve;
+  } catch (e) { console.warn('[materiales] revisar logo:', e.message); return null; }
+}
+/** El primero que sirva. El archivo de un logo entra sin preguntar; el recorte de una foto, solo si no se ve mal. */
+export async function elegirLogo(logos, opciones = {}) {
+  for (const l of logos) if (l.propio || (await recorteSirve(l, opciones)) !== false) return l;
+  return null;
+}
 /** Caja ampliada del logo, o null si se desbordó: más de 3 veces el área que marcó el modelo, más de 45% de la imagen, o
  * creció de más hacia un lado (7-dic-2026, caso La Tranquera: el logo venía en una foto de su menú y la ampliación cruzó
  * por los renglones de texto hasta tragarse la foto de un postre; ese recorte salió como logo en la barra). El nombre o
@@ -768,10 +789,11 @@ async function procesarMaterialesBase(entrevistaId, brief = {}, { aceptarLoQueHa
   }
   res.duplicadas = [...copias].map(([id, k]) => ({ copia: analisis.find((x) => x.a.id === id)?.a.clave, se_queda: k.a.clave }));
   // Logo: primero los de un asset que ES el logo; los detectados dentro de otras imágenes solo si no hay, y nunca miniaturas.
-  const logos = analisis.filter((x) => x.r.logo && sirveDeLogo(x.a)).map((x) => ({ ...x.r.logo, propio: x.r.tipo === 'logo' || x.r.logo.propio }))
+  const logos = analisis.filter((x) => x.r.logo && sirveDeLogo(x.a)).map((x) => ({ ...x.r.logo, propio: x.r.tipo === 'logo' || x.r.logo.propio, a: x.a }))
     .filter((l, _, arr) => l.propio || (!arr.some((o) => o.propio) && l.ancho >= MIN_LOGO))
     .sort((p, q) => (q.propio - p.propio) || (q.ancho * q.alto - p.ancho * p.alto));
-  if (logos[0]) res.logo = logos[0];
+  const elegido = await elegirLogo(logos, { negocio });
+  if (elegido) { const { a: _, ...l } = elegido; res.logo = l; }
   // Mismo logo mandado dos veces (12-nov-2026, caso La Fondita de Celestún: el de su Facebook y el que subió en el chat):
   // es una copia del logo elegido, no "otra versión". Cuenta como usado a través del logo y no se repite en el pie.
   // Sin esto, el validador lo daba por material sin usar y las 6 opciones tronaban.

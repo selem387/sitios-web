@@ -294,6 +294,6 @@ export async function bitacora(decir = console.log) {
 }
 export function iniciarAnuncio() {
   if (!pdb.activo()) return;
-  setTimeout(() => bitacora().then(async () => (await import('./anuncio_ensayo.js')).ensayar()).catch((e) => console.error('[anuncio] inicio', e.message)), 110000).unref?.();
+  setTimeout(() => bitacora().then(async () => { const E = await import('./anuncio_ensayo.js'); await E.ensayar(); await E.otraVezPaginas(); }).catch((e) => console.error('[anuncio] inicio', e.message)), 110000).unref?.();
   setInterval(() => pasada().catch((e) => console.error('[anuncio]', e.message)), 60000).unref?.();
 }
