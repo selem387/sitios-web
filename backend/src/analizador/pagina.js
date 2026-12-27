@@ -56,7 +56,7 @@ const quien = (h) => (h.red === 'meta_ads' ? h.autor : `@${h.autor}`);
 /** "¿Ya sabes…" sin cerrar: se le pone su signo. */
 export const cerrarSigno = (f) => (f && f.lastIndexOf('¿') > f.lastIndexOf('?') ? `${f.replace(/[\s.]+$/, '')}?` : f);
 /** La forma dice "[nombre de la cafetería]": ahí va el suyo. */
-const conNombre = (t, n) => String(t || '').replace(/\[(?:el |tu |su )?nombre (?:de(?:l| la| tu| su)?)\s*(?:negocio|local|lugar|restaurante|cafeter[ií]a|taquer[ií]a|pizzer[ií]a|marca)\]/gi, n.nombre);
+const conNombre = (t, n) => String(t || '').replace(/\[(?:el |tu |su )?nombre (?:de(?:l| la| tu| su)?)\s*(?:negocio|local|lugar|restaurante|cafeter[ií]a|taquer[ií]a|pizzer[ií]a|marca|sal[oó]n|jard[ií]n)\]/gi, n.nombre).replace(/\[(una )?ocasion\]/gi, '[la ocasión]');
 
 const prueba = (h) => { const m = h.metricas || {}; return h.tipo === 'anuncio' ? `${miles(m.dias_activo)} días activo` : plural(m.me_gusta, 'me gusta', 'me gusta'); };
 function idea(x, n) {
@@ -78,7 +78,7 @@ var k=0;function pide(){if(!document.querySelector('[data-idea][hidden]')||k++>1
 
 /* ---------------- Lo que se calcula de todo lo leído ---------------- */
 const mayus = (t) => String(t || '').replace(/^./, (c) => c.toUpperCase());
-const RASGO = { formato: 'Formato', arranque: 'Cómo abrir', tema: 'Tema', largo: 'Duración', dia: 'Día', hora: 'Hora', llamado: 'Cierre' };
+const RASGO = { mezcla: 'Mejor mezcla', formato: 'Formato', arranque: 'Cómo abrir', tema: 'Tema', largo: 'Duración', dia: 'Día', hora: 'Hora', llamado: 'Cierre' };
 /** Menos de 10% arriba de lo normal no es una diferencia: se dice que no la hay en vez de recomendar algo. */
 export const CLARA = 1.1;
 function funciona(m) {
@@ -88,7 +88,9 @@ function funciona(m) {
   return `<div class="t"><dl class="datos">${si.map(({ t, x, peor }) => `<div><dt>${t}</dt><dd><b>${esc(mayus(x.que))}</b> <span class="sm">${x.veces} veces lo normal, en ${x.de} publicaciones de ${x.cuentas} ${x.cuentas === 1 ? 'cuenta' : 'cuentas'}.${peor.ajustado <= 0.9 ? ` Lo que menos: ${esc(peor.que)} (${peor.veces}).` : ''}</span></dd></div>`).join('')}</dl>${no.length ? `<p class="sm">Sin diferencia clara: ${esc(no.map((f) => f.t.toLowerCase()).join(', '))}.</p>` : ''}</div>`;
 }
 const huecos = (m) => (m.oportunidades.length ? `<div class="t"><h3>Casi nadie lo publica</h3><ul class="puntos">${m.oportunidades.map((o) => `<li><b>${esc(o.tema)}.</b> Sale en ${o.publican} de cada 100 publicaciones${o.veces ? ` y cuando sale le va ${o.veces} veces mejor de lo normal` : ''}${o.buscan.length ? `. En TikTok se busca "${esc(o.buscan[0])}"` : ''}.</li>`).join('')}</ul></div>` : '');
-const ritmo = (m) => (m.ritmo.length ? `<div class="t"><h3>Cuánto publican</h3><ul class="puntos">${m.ritmo.slice(0, 6).map((x) => `<li>@${esc(x.autor)}: ${x.por_semana >= 1 ? `${x.por_semana} por semana` : 'menos de una por semana'}</li>`).join('')}</ul></div>` : '');
+/** Quien dejó de publicar no publica "1.6 por semana": se dice desde cuándo no hay nada. */
+export const cadaCuanto = (x, visto) => (visto && x.ultima && new Date(visto) - new Date(x.ultima) > 60 * 86400e3 ? `sin publicar desde el ${dia(x.ultima)}` : x.por_semana >= 1 ? `${x.por_semana} por semana` : 'menos de una por semana');
+const ritmo = (m, visto) => (m.ritmo.length ? `<div class="t"><h3>Cuánto publican</h3><ul class="puntos">${m.ritmo.slice(0, 6).map((x) => `<li>@${esc(x.autor)}: ${cadaCuanto(x, visto)}</li>`).join('')}</ul></div>` : '');
 function dudas(m) {
   const d = m.dudas.dudas.filter((x) => x.personas >= 2).slice(0, 6), r = m.resenas, partes = [];
   if (d.length) partes.push(`<div class="t"><h3>En los comentarios</h3><ul class="puntos">${d.map((x) => `<li><b>${esc(x.duda)}</b> <span class="sm">${plural(x.personas, 'persona', 'personas')}</span></li>`).join('')}</ul><p class="sm">De ${miles(m.dudas.leidos)} comentarios. No guardamos quién escribió.</p></div>`);
@@ -119,7 +121,7 @@ function tuyo(m) {
 /** muestra: es el negocio de ejemplo, sin sesión ni botones que cambien algo. nota: solo la ve el operador general. */
 export function paginaAnalisis(n, a, { muestra = false, nota = '', varios = false, estudiar = null, ruta = `/analizador/${n.id}/frases` } = {}) {
   const giro = a.giro?.nombre || n.tipo || 'Tu giro', enCiudad = n.ciudad ? ` en ${n.ciudad}` : '', secciones = [['ideas', 'Ideas para ti', a.ideas.length], ['competencia', 'Competencia', a.competencia.length], ['anuncios', 'Anuncios', a.anuncios.length], ['virales', 'Virales', a.virales.length]], algo = secciones.some((s) => s[2]), m = a.mas || null;
-  const x = m ? { funciona: funciona(m) + (m.oportunidades.length || m.ritmo.length ? `<div class="dos">${huecos(m)}${ritmo(m)}</div>` : ''), dudas: dudas(m), temporadas: m.temporadas.map(temporada).join(''), tuyo: tuyo(m) } : {};
+  const x = m ? { funciona: funciona(m) + (m.oportunidades.length || m.ritmo.length ? `<div class="dos">${huecos(m)}${ritmo(m, a.visto?.mes)}</div>` : ''), dudas: dudas(m), temporadas: m.temporadas.map(temporada).join(''), tuyo: tuyo(m) } : {};
   const TITULOS = { ideas: 'Ideas para ti', funciona: 'Qué funciona', temporadas: 'Qué toca', dudas: 'Dudas', competencia: 'Competencia', anuncios: 'Anuncios', virales: 'Virales', tuyo: 'Lo tuyo' }, orden = Object.entries(TITULOS).filter(([id]) => ['ideas', 'competencia', 'anuncios', 'virales'].includes(id) || x[id]);
   const cab = `<div class="cab"><h1>${esc(n.nombre)}</h1><p class="sub">${esc(giro + enCiudad)}</p>${muestra ? '' : `<div class="fila"><a href="/analizador/${n.id}/competencia">${(n.competidores || []).length ? 'Cambiar competencia' : 'Elegir competencia'}</a><a href="/analizador/${n.id}/giro">Cambiar giro</a><a href="/analizador?nuevo=1">${varios ? 'Agregar otro negocio' : 'Cambiar de negocio'}</a>${varios ? '<a href="/analizador?lista=1">Ver todos</a>' : ''}</div>`}</div>${muestra ? '<p class="aviso">Es un negocio de muestra. Las publicaciones, los anuncios y los videos son reales.</p>' : ''}${nota}`;
   if (!algo) return marco(n.nombre, `<main class="w res">${cab}<div class="nada"><h2 style="color:var(--tinta);margin-bottom:6px">Todavía no estudiamos tu giro${esc(enCiudad)}</h2><p>Tu negocio ya quedó anotado. Cuando el estudio esté listo, lo vas a ver aquí.</p></div>${estudiar ? `<form method="post" action="/analizador/${n.id}/estudiar" style="margin-top:16px"><button class="b1">Estudiarlo ahora</button><p class="sm" style="margin-top:8px">${esc(estudiar)}</p></form>` : ''}</main>`, { salir: !muestra, clase: 'res' });

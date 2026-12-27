@@ -90,7 +90,7 @@ export function anunciosDe(resultados, { giro, ciudad = 'Mérida', estado = '', 
     const dias = Math.floor((ahora - ini) / DIA), versiones = Math.max(1, num(a.collation_count));
     // La búsqueda ya lleva la ciudad: si la página se llama "salón de fiestas", es uno aunque el anuncio no diga dónde está (Circus, Uruapan).
     const deAqui = zona.test(todo) || Boolean(giro.tipo?.test(norm(a.page_name)));
-    if (dias < r.dias || t.length < 15 || !deAqui || (suya && pegado(a.page_name) === suya) || fuera?.test(todo) || ajeno.test(todo) || !giro.es.test(todo) || (giro.anuncio && !giro.anuncio.test(todo))) continue;
+    if (dias < r.dias || t.length < 15 || !deAqui || (suya && pegado(a.page_name) === suya) || fuera?.test(todo) || ajeno.test(todo) || !giro.es.test(todo) || (giro.anuncio && !giro.anuncio.test(todo.slice(0, 260)))) continue; // lo que vende se dice al principio
     out.push({ tipo: 'anuncio', red: 'meta_ads', autor: String(a.page_name || '').trim(), url: `https://www.facebook.com/ads/library/?id=${id}`, fecha: ini.toISOString().slice(0, 10), texto: t, puntaje: dias * versiones,
       metricas: { dias_activo: dias, versiones, formato: s.videos?.length ? 'video' : s.cards?.length > 1 ? 'carrusel' : 'foto', boton: s.cta_text || null, lleva_a: llevaA(s) } });
   }
