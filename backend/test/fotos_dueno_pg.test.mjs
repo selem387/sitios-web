@@ -260,6 +260,16 @@ test('Fotos del dueño', { skip: !PG && 'sin PRUEBAS_PG_URL' }, async (t) => {
     for (const link of ['http://api.ycloud.com/x', 'https://api.ycloud.com.malo.mx/x', 'https://127.0.0.1/x']) await assert.rejects(F.bajarDeWhatsapp({ link }, { fetchFn: async () => assert.fail('no debe salir') }), /no viene de YCloud/);
   });
 
+  await t.test('el negocio de prueba para verlo en el sitio: se prepara una vez, enseña el botón y recibe fotos', async () => {
+    const P = await import('../src/mes/prueba.js'), { prepararPruebaFotos } = await import('../src/mes/prueba_fotos.js');
+    await poner(P.ORIGEN, 'Mare Que Burger', 6, 3);
+    await fs.mkdir(path.join(datos, 'propuestas', `tok${P.ORIGEN}`), { recursive: true });
+    const r = await prepararPruebaFotos({ log: () => {} }); assert.equal(await prepararPruebaFotos(), null, 'una sola vez');
+    const n = (await q('SELECT token, prueba, asignado_a, celular FROM prospeccion.negocios WHERE id=$1', [r.id])).rows[0]; assert.deepEqual([n.token, n.prueba, n.celular], [null, true, '9990000000'], 'no sale en listados y su celular es inventado');
+    const { s, h } = await ver(`/calendario/${r.calendario}`); assert.equal(s, 200); assert.match(h, /id="pidef"/); assert.match(h, /La hicimos con las 6 fotos/);
+    assert.equal((await subir(png(640, [9, 90, 9]), r.calendario)).s, 200);
+  });
+
   await t.test('las fotos del dueño no cambian su página web', async () => {
     const src = await fs.readFile(new URL('../src/generador/materiales.js', import.meta.url), 'utf8');
     assert.match(src, /a\.usar && a\.origen !== 'dueno'/);
