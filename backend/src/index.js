@@ -154,6 +154,8 @@ registerAuthRoutes(app, ctx);
 registerIntegrationRoutes(app, ctx);
 // Plan de referidos (15-dic-2026): GET /r/<código> y barrido de meses de publicación. Antes de las rutas de sitios.
 { const R = await import('./referidos/index.js'); R.rutasReferidos(app); if (process.env.NODE_ENV !== 'test') R.iniciarBarrido(); }
+// Conexión de redes de clientes fijos desde los enlaces cortos de timewins.ai (27-dic-2026).
+{ const K = await import('./referidos/conectar_corto.js'); K.rutasConectarCorto(app); if (process.env.NODE_ENV !== 'test') setTimeout(() => K.diagnostico().catch((err) => console.error('[redes conectar]', err.message)), 30000).unref?.(); }
 // Fotos de cada platillo de La Trankera (21-dic-2026): primero el diagnóstico en el registro (panel/fotos_platillos.js).
 // Liga para que La Trankera conecte su Facebook (21-dic-2026): queda en el registro una vez que el publicador da la que dura días.
 if (process.env.NODE_ENV !== 'test') Promise.all([import('./referidos/liga_operador.js'), import('./panel/fotos_platillos.js')]).then(([L, F]) => L.iniciarLigaTrankera({ unaVez: F.unaVez })).catch((err) => console.error('[redes trankera]', err.message));
