@@ -215,17 +215,21 @@ async function probarNombres(ps, instruccion, { q, h, pedir, regla }) {
   const folios = [...new Set(ps.map((p) => p.folio).filter(Boolean))];
   const ns = (await q(`(SELECT nombre, entrevista_id, 6 AS n FROM prospeccion.negocios WHERE folio = ANY($1) AND entrevista_id IS NOT NULL LIMIT 1) UNION ALL (SELECT nombre, entrevista_id, 3 AS n FROM prospeccion.negocios WHERE NOT (folio = ANY($1)) AND entrevista_id IS NOT NULL AND token IS NOT NULL AND NOT coalesce(baja,false) ORDER BY id DESC LIMIT 3)`, [folios])).rows || [];
   const extra = instrucciones('nombres') + instrucciones('nombres', [{ id: 0, efecto: { instruccion, donde: ['nombres'] } }]);
-  const filas = [];
+  const filas = [], porLeer = [];
   for (const n of ns) {
     const fotos = (await h.assetsDe(n.entrevista_id)).filter((a) => a.usar !== false && /^foto_(producto|trabajo)$/.test(a.analisis?.tipo || '') && a.analisis?.nombre && /^https?:/.test(a.url)).slice(0, n.n);
-    for (const a of fotos) {
+    porLeer.push(...fotos.map((a) => ({ n, a })));
+  }
+  // De 3 en 3, para que una prueba tarde un par de minutos y no diez.
+  for (let i = 0; i < porLeer.length; i += 3) {
+    filas.push(...(await Promise.all(porLeer.slice(i, i + 3).map(async ({ n, a }) => {
       const r = await pedir({ system: 'Lees fotos para la página web de un negocio.', contenido: [{ type: 'image', source: { type: 'url', url: a.url } }, { type: 'text', text: h.promptFoto(n.nombre, extra) }], schema: { type: 'object', properties: { nombre: { type: 'string' }, descripcion: { type: 'string' } }, required: ['nombre'] }, model: config.anthropicModel, max_tokens: 700, timeoutMs: 120000 }).catch(() => null);
-      if (!r?.data?.nombre) continue;
+      if (!r?.data?.nombre) return null;
       const f = { contexto: corto(a.analisis.descripcion, 200), antes: a.analisis.nombre, despues: corto(r.data.nombre, 80) };
       // Si el nombre es falso lo dice quien ve la foto; una descripción guardada no trae todo lo que se ve.
       const ver = plano(f.antes) === plano(f.despues) ? { data: { despues_falso: false } } : await pedir({ system: 'Ves la foto de un platillo o producto y dices si cada nombre es fiel a lo que se ve. Un nombre más corto o más general no es falso. Un nombre de menú que corresponde a lo que se ve tampoco. Es falso si dice un ingrediente, sabor o platillo que la foto no muestra.', contenido: [{ type: 'image', source: { type: 'url', url: a.url } }, { type: 'text', text: `Nombre A: ${f.antes}\nNombre B: ${f.despues}` }], schema: ESQUEMA_FOTO, model: config.anthropicModel, max_tokens: 400, timeoutMs: 120000 }).catch(() => null);
-      if (ver) filas.push({ ...f, falso: ver.data?.despues_falso === true && ver.data?.antes_falso !== true, visto: corto(ver.data?.por_que, 200) });
-    }
+      return ver && { ...f, falso: ver.data?.despues_falso === true && ver.data?.antes_falso !== true, visto: corto(ver.data?.por_que, 200) };
+    }))).filter(Boolean));
   }
   if (filas.length < 4) return [];
   return (await juzgarPares(regla, filas, { pedir, que: 'Son los nombres que la IA le puso a fotos de platillos o productos. Otra persona ya comprobó con la foto si el nombre es fiel: tú juzga si DESPUÉS cumple la regla, y marca daño solo si ya no se entiende qué producto es o no nombra un producto.' }))
