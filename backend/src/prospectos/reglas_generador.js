@@ -53,7 +53,7 @@ export async function encolarPedido(grupo, { q = pdb.q, empezar = true, ensayo =
   await migrar({ q });
   const ps = (await q(`SELECT id, pedido, folio, giro, letra FROM prospeccion.pedidos_operadora WHERE coalesce(grupo, id) = (SELECT coalesce(grupo, id) FROM prospeccion.pedidos_operadora WHERE id=$1) ORDER BY id`, [Number(grupo)])).rows || [];
   if (!ps.length) return null;
-  const uno = (k) => [...new Set(ps.map((p) => p[k]).filter(Boolean))], clave = `${ensayo ? 'ensayo' : 'pedido'}-${ps[0].id}`;
+  const uno = (k) => [...new Set(ps.map((p) => p[k]).filter(Boolean))], clave = `${ensayo ? `ensayo${ensayo === true ? '' : ensayo}` : 'pedido'}-${ps[0].id}`;
   const r = await q(`INSERT INTO prospeccion.reglas_candidatas (clave, regla, alcance, por_que, pedidos, negocios, giros, letras, estado)
     VALUES ($1,$2,'ambos',$3,$4,$5,$6,$7,'en_fila')
     ON CONFLICT (clave) DO ${ensayo ? 'NOTHING' : "UPDATE SET estado='en_fila', intentos=0, pedidos=$4, actualizado=now() WHERE reglas_candidatas.estado NOT IN ('en_fila','probando','aplicada','pregunta')"} RETURNING id, estado`,
@@ -361,7 +361,7 @@ async function parecidosA(ps, q) {
 
 /** Procesa una regla de la fila de principio a fin. */
 export async function procesar(f, deps = {}) {
-  const q = deps.q || pdb.q, h = deps.h || await herramientas(), g = nuevoGasto(), pedir = medir(g, deps.pedir || h.pedirJSON), ensayo = f.clave.startsWith('ensayo-'), avisar = ensayo ? async () => {} : deps.avisar || avisarRegla;
+  const q = deps.q || pdb.q, h = deps.h || await herramientas(), g = nuevoGasto(), pedir = medir(g, deps.pedir || h.pedirJSON), ensayo = f.clave.startsWith('ensayo'), avisar = ensayo ? async () => {} : deps.avisar || avisarRegla;
   const cerrar = async (estado, campos = {}) => {
     const ahora = await leer(f.id, q);
     if (ahora?.estado !== 'probando') { L(`#${f.id} ya no está en prueba (${ahora?.estado}): no se toca`); return ahora; }
@@ -407,7 +407,7 @@ export function trabajar(deps = {}) {
         console.error('[reglas generador]', f.id, e.message);
         if (f.intentos < 3) { await poner(f.id, 'en_fila', { q }); await new Promise((r) => setTimeout(r, deps.espera ?? 60000)); } else {
           await poner(f.id, 'no_paso', { q, nota: `no se pudo probar: ${corto(e.message, 200)}` });
-          if (!f.clave.startsWith('ensayo-')) await (deps.avisar || avisarRegla)(await leer(f.id, q), { q });
+          if (!f.clave.startsWith('ensayo')) await (deps.avisar || avisarRegla)(await leer(f.id, q), { q });
         }
       }
     }
@@ -461,20 +461,20 @@ export async function atenderBotonRegla(data, { q = pdb.q, empezar = true } = {}
 
 const esc = (t) => String(t ?? '').replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
 const ESTADO = { aplicada: ['Activa', '#1B7F4B'], pregunta: ['Espera tu respuesta', '#8A6D00'], en_fila: ['En fila', '#666'], probando: ['Probándose', '#3558A8'], no_paso: ['No entró', '#B3261E'], quitada: ['Quitada', '#666'], ensayo_paso: ['Pasa la prueba, sin activar', '#3558A8'] };
-export async function listar({ q = pdb.q } = {}) { await migrar({ q }); return (await q(`SELECT id, clave, regla, explicacion, estado, efecto, prueba, usd, activada, actualizado FROM prospeccion.reglas_candidatas WHERE estado = ANY($1) ORDER BY (estado='aplicada') DESC, (estado='pregunta') DESC, id DESC LIMIT 200`, [Object.keys(ESTADO)])).rows || []; }
+export async function listar({ q = pdb.q, ensayos = false } = {}) { await migrar({ q }); return (await q(`SELECT id, clave, regla, explicacion, estado, efecto, prueba, usd, activada, actualizado FROM prospeccion.reglas_candidatas WHERE estado = ANY($1) AND ($2 OR clave NOT LIKE 'ensayo%') ORDER BY (estado='aplicada') DESC, (estado='pregunta') DESC, id DESC LIMIT 200`, [Object.keys(ESTADO), ensayos])).rows || []; }
 /** Página pública sin datos de negocios: solo la regla y las capturas de las páginas de prueba. */
 export function pagina(rs) {
   const filas = rs.map((r) => {
     const [t, color] = ESTADO[r.estado], todas = [...(r.prueba?.completa || []), ...(r.prueba?.css || []).flatMap((c) => c.resultados || [])].filter((x) => x.tipo === 'muestra' && x.capturas?.antes?.[0] && x.capturas?.despues?.[0]), caps = todas.filter((x, i) => todas.findIndex((y) => y.letra === x.letra) === i), nombres = r.prueba?.muestras || [];
-    return `<article><p class="e" style="color:${color}">Regla ${r.id} · ${String(r.clave).startsWith('ensayo-') ? 'Ensayo · ' : ''}${esc(t)}</p><h2>${esc(r.explicacion ? r.regla : 'Todavía se está escribiendo')}</h2>${r.estado === 'no_paso' ? '<p>No pasó la prueba. Las páginas nuevas siguen igual.</p>' : r.explicacion ? `<p>${esc(r.explicacion)}</p>` : ''}<p class="d">${nombres.length ? `Probada en ${nombres.length} sitios de muestra · ` : ''}${Number(r.usd || 0).toFixed(2)} dólares de IA${r.activada ? ` · activa desde el ${new Date(r.activada).toLocaleDateString('es-MX', { timeZone: 'America/Merida', day: 'numeric', month: 'long' })}` : ''}</p>${caps.slice(0, 2).map((c) => `<p class="d">Plantilla ${esc(c.letra)}: <a href="${esc(c.capturas.antes[0])}">antes</a> · <a href="${esc(c.capturas.despues[0])}">después</a></p>`).join('')}</article>`;
+    return `<article><p class="e" style="color:${color}">Regla ${r.id} · ${String(r.clave).startsWith('ensayo') ? 'Ensayo · ' : ''}${esc(t)}</p><h2>${esc(r.explicacion ? r.regla : 'Todavía se está escribiendo')}</h2>${r.estado === 'no_paso' ? '<p>No pasó la prueba. Las páginas nuevas siguen igual.</p>' : r.explicacion ? `<p>${esc(r.explicacion)}</p>` : ''}<p class="d">${nombres.length ? `Probada en ${nombres.length} sitios de muestra · ` : ''}${Number(r.usd || 0).toFixed(2)} dólares de IA${r.activada ? ` · activa desde el ${new Date(r.activada).toLocaleDateString('es-MX', { timeZone: 'America/Merida', day: 'numeric', month: 'long' })}` : ''}</p>${caps.slice(0, 2).map((c) => `<p class="d">Plantilla ${esc(c.letra)}: <a href="${esc(c.capturas.antes[0])}">antes</a> · <a href="${esc(c.capturas.despues[0])}">después</a></p>`).join('')}</article>`;
   }).join('');
   return `<!doctype html><html lang="es"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="robots" content="noindex"><title>Reglas del generador</title><style>body{font:16px/1.5 system-ui,sans-serif;margin:0;padding:20px;color:#1d1d1f;background:#f6f6f4}main{max-width:720px;margin:0 auto}h1{font-size:24px;margin:0 0 4px}article{background:#fff;border-radius:12px;padding:16px 18px;margin-top:14px}h2{font-size:18px;line-height:1.35;margin:4px 0 6px}p{margin:6px 0}.e{font-weight:600;font-size:14px}.d{color:#5c5c5c;font-size:14px}a{color:#3558A8}</style></head><body><main><h1>Reglas del generador</h1><p>Salen de los pedidos que marcas "Al generador". Valen solo para las páginas nuevas.</p>${filas || '<article><p>Todavía no hay ninguna. En cuanto marques un pedido "Al generador", aparece aquí.</p></article>'}</main></body></html>`;
 }
 
 export function rutas(app) {
   const no = { 'cache-control': 'no-store', 'x-robots-tag': 'noindex' };
-  app.get('/plantillas/reglas', async (c) => (pdb.activo() ? c.html(pagina(await listar()), 200, no) : c.text('sin base', 503)));
-  app.get('/plantillas/reglas.json', async (c) => (pdb.activo() ? c.json({ encendido: activo(), en_memoria: reglasActivas().map((r) => r.id), reglas: (await listar()).map(({ id, regla, explicacion, estado, usd: u, efecto }) => ({ id, regla: explicacion ? regla : null, estado, usd: Number(u), partes: Object.keys(efecto || {}) })) }, 200, no) : c.json({ encendido: false }, 503)));
+  app.get('/plantillas/reglas', async (c) => (pdb.activo() ? c.html(pagina(await listar({ ensayos: c.req.query('ensayos') === '1' })), 200, no) : c.text('sin base', 503)));
+  app.get('/plantillas/reglas.json', async (c) => (pdb.activo() ? c.json({ encendido: activo(), en_memoria: reglasActivas().map((r) => r.id), reglas: (await listar({ ensayos: c.req.query('ensayos') === '1' })).map(({ id, regla, explicacion, estado, usd: u, efecto }) => ({ id, regla: explicacion ? regla : null, estado, usd: Number(u), partes: Object.keys(efecto || {}) })) }, 200, no) : c.json({ encendido: false }, 503)));
 }
 
 /** Pedidos ya marcados "Al generador" antes de que el botón hiciera algo: entran a la fila. */
@@ -497,11 +497,13 @@ export async function iniciar() {
       await pdb.q(`UPDATE prospeccion.reglas_candidatas SET estado='en_fila' WHERE estado='probando' AND actualizado < $1`, [desde]);
       const m = await encolarMarcados();
       L(`marcados antes: ${m.length ? m.map((x) => `#${x}`).join(', ') : 'ninguno'}`);
-      for (const g of ENSAYOS) await encolarPedido(g, { empezar: false, ensayo: true });
+      for (const g of ENSAYOS) await encolarPedido(g, { empezar: false, ensayo: ENSAYO });
       await trabajar();
     } catch (e) { console.error('[reglas generador] arranque', e.message); }
   }, 100000).unref?.();
 }
 // Ensayo con pedidos reales sin decidir (27-dic-2026): se escriben y se prueban de verdad, sin activarse y sin avisar.
 // Dos de nombres de platillos, uno de una palabra, uno de estilos y uno que solo le sirve a ese negocio. Cada uno corre una vez.
-export const ENSAYOS = [47, 60, 27, 116];
+export const ENSAYOS = [47, 60, 27];
+/** Súbelo para volver a ensayar los mismos después de cambiar cómo se escribe o se prueba. 2: nombres comprobados con la foto. */
+const ENSAYO = 2;

@@ -195,6 +195,7 @@ test('del botón a la regla activa', { skip: !PG && 'sin PRUEBAS_PG_URL' }, asyn
     await q(`UPDATE prospeccion.pedidos_operadora SET decision='generador' WHERE id=$1`, [p]);
     assert.deepEqual(await G.encolarMarcados({ q }), [p]);
     assert.deepEqual(await G.encolarMarcados({ q }), []);
+    assert.ok(!(await G.listar({ q })).some((x) => x.clave.startsWith('ensayo')) && (await G.listar({ q, ensayos: true })).some((x) => x.clave === `ensayo-${p}`), 'los ensayos no salen en la página');
     assert.ok(G.pagina(await G.listar({ q })).includes('Reglas del generador'));
   });
 });
