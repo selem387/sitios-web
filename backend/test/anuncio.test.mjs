@@ -202,6 +202,17 @@ test('el Instagram que dio el negocio va antes que el de su ficha de Google', as
   assert.equal(candidatosDe({ web: 'https://instagram.com/otra', redes: { instagram: { usuario: 'encontrada' } } }).instagram, 'https://www.instagram.com/otra/');
 });
 
+test('la pregunta de sus fotos: qué es un sí, qué es un no y qué se deja para Ari', async () => {
+  const { respuestaDe, PREGUNTA, DIJO_SI, DIJO_NO } = await import('../src/mes/fotos_anuncio.js'), todas = (l, x, o) => { for (const t of l) assert.equal(respuestaDe(t, o), x, t); };
+  todas(['Sí', 'si', 'Sí, por favor', 'Claro que sí', 'ok', 'Va', 'Sí, rehagan las publicaciones con mis fotos', 'Sí, muchas gracias', '¡Perfecto, adelante!', 'Me gustaría', '👍', '👍🏽'], 'si');
+  todas(['No', 'No, gracias', 'Por ahora no', 'Así están bien', 'Están bien así', 'Me gustan como están', 'No hace falta', 'Déjenlas así'], 'no');
+  todas(['Sí, ¿cuánto cuesta?', '¿Y si mando más?', 'Me gustó la página 2', 'Sí pero solo la del lunes', 'Sí, no me gustó la primera', 'gracias', 'Mañana les digo', ''], null);
+  // Si después de la pregunta se le dijo otra cosa, un "sí" suelto puede contestar eso otro.
+  todas(['Sí', 'No', 'ok'], null, { recien: false }); todas(['Sí, rehaganlas con mis fotos'], 'si', { recien: false });
+  for (const t of [PREGUNTA, DIJO_SI, DIJO_NO]) assert.doesNotMatch(t, /—|–|café|restaurante|comida|platillo/i);
+  assert.match(PREGUNTA, /hasta 15/);
+});
+
 test('el ensayo escoge un salón que está una sola vez en Google y tiene fotos de sobra', async () => {
   const { escogerParaEnsayo } = await import('../src/prospectos/anuncio_ensayo.js'), l = (nombre, resenas, place_id = nombre) => ({ place_id, nombre, direccion: 'C. 1, Centro', resenas }), vistas = [];
   const google = { 'Salón Uno': [l('Salón Uno', 80, 'a'), l('Salón Uno', 80, 'b')], 'Salón Dos': [l('Salón Dos', 5)], 'Salón Tres': [l('Salón Tres', 90)], 'Salón Cuatro': [l('Salón Cuatro', 40)] };

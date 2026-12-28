@@ -187,7 +187,7 @@ test('Del anuncio a su liga', { skip: !PG && 'sin PRUEBAS_PG_URL' }, async (t) =
     await aj({}); // la espera de siempre
     GOOGLE.push(lugar('g-apo', 'Apoala Cocina', 'C. 60 471, Centro', { types: ['restaurant'], primaryTypeDisplayName: { text: 'Restaurante' } }));
     // Las fotos se bajan de YCloud, con su llave.
-    const color = {}, foto = async (k) => { color[k] ||= await sharp({ create: { width: 900, height: 700, channels: 3, background: { r: 20 * k, g: 90, b: 200 - 20 * k } } }).jpeg().toBuffer(); return color[k]; };
+    const color = {}, foto = async (k) => { color[k] ||= await sharp({ create: { width: 900, height: 700, channels: 3, background: { r: (20 * k) % 256, g: 90 + (k > 9 ? 6 * k : 0), b: Math.max(0, 200 - 20 * k) } } }).jpeg().toBuffer(); return color[k]; };
     const antes = globalThis.fetch; globalThis.fetch = async (u, o = {}) => { const m = /^https:\/\/api\.ycloud\.com\/foto\/(\d+)$/.exec(String(u)); if (!m) return antes(u, o); assert.equal(o.headers['X-API-Key'], 'k'); return m[1] === '99' ? new Response('no', { status: 500 }) : new Response(await foto(Number(m[1]))); };
     const manda = (k, extra = {}) => { const wamid = `f${k}-${Math.random()}`; return llega({ type: 'whatsapp.inbound_message.received', whatsappInboundMessage: { id: `yc_${wamid}`, wamid, from: `+521${cel}`, to: '+525535753914', type: 'image', image: { link: `https://api.ycloud.com/foto/${k}`, ...extra } } }); };
     const tantas = (n) => hasta(async () => (await fila(cel)).fotos.length === n, `${n} fotos`), dichos = (re) => wa.filter((m) => m.to === `+52${cel}` && re.test(m.text.body)).length;
@@ -227,7 +227,34 @@ test('Del anuncio a su liga', { skip: !PG && 'sin PRUEBAS_PG_URL' }, async (t) =
     await manda(7); await leDijo(cel, /Ya nos llegaron tus fotos/); await manda(8); await hasta(async () => (await suyas()).filter((x) => x === 'dueno').length === 3, 'las dos guardadas'); await quieto();
     assert.equal(dichos(/Ya nos llegaron tus fotos/), 1); assert.equal(W.TEXTO_FOTOS_DESPUES.includes('rehacer'), false);
     const mes = async () => (await q('SELECT fotos_dueno, estado FROM prospeccion.meses WHERE negocio_id=$1', [n.id]))[0]; assert.equal((await mes()).fotos_dueno?.ultima_en, undefined); assert.equal((await mes()).estado, 'listo');
-    const r = await F.guardarDelAnuncio(await neg('g-apo'), await foto(9), { prendido: async (k) => k === 'anuncio_rehacer' }); assert.equal(r.rehace, true); assert.ok((await mes()).fotos_dueno.ultima_en, 'encendido, entra a la fila de rehacer');
+    assert.deepEqual((await F.pasadaFotos({ ahora: new Date(Date.now() + 6 * 60e3) })).preguntadas, [], 'apagado no se pregunta nada');
+
+    // Encendido: una pregunta por tanda, cuando deja de mandar, y solo con su sí se rehacen; nunca la que ya aprobó.
+    await I.cambiar('anuncio_rehacer', true); const FA = await import('../src/mes/fotos_anuncio.js'), preguntas = () => wa.filter((x) => x.to === `+52${cel}` && x.text.body === FA.PREGUNTA).length, min = (k) => new Date(Date.now() + k * 60e3);
+    const cuantasDueno = async () => (await suyas()).filter((x) => x === 'dueno').length, liga = (await q('SELECT calendario FROM prospeccion.meses WHERE negocio_id=$1', [n.id]))[0].calendario;
+    await C.decidir(liga, { dia: 3, que: 'aprobar' });
+    await manda(9); await manda(10); await hasta(async () => await cuantasDueno() === 5, 'guardadas'); await manda(9); await quieto(); assert.equal(await cuantasDueno(), 5, 'la repetida no se guarda otra vez');
+    assert.equal(preguntas(), 0, 'no se pregunta con cada foto'); assert.equal((await mes()).fotos_dueno.ultima_en, undefined, 'nada entra a rehacerse sin su sí');
+    assert.deepEqual((await F.pasadaFotos({ ahora: min(2) })).preguntadas, [], 'todavía puede seguir mandando');
+    assert.deepEqual((await F.pasadaFotos({ ahora: min(6) })).preguntadas, [n.folio]); assert.equal(preguntas(), 1);
+    await manda(11); await hasta(async () => await cuantasDueno() === 6, 'otra más'); assert.deepEqual((await F.pasadaFotos({ ahora: min(12) })).preguntadas, []); assert.equal(preguntas(), 1, 'una sola vez por tanda');
+    // No contestó: nada se rehace.
+    assert.equal((await F.pasadaFotos({ ahora: min(60) })).usadas.length, 0); assert.equal((await mes()).estado, 'listo');
+    await escribe(cel, 'No, gracias'); await leDijo(cel, /tus publicaciones se quedan como están/); await quieto(); assert.equal((await mes()).fotos_dueno.respuesta, 'no');
+    assert.equal((await F.pasadaFotos({ ahora: min(60) })).usadas.length, 0); assert.equal((await mes()).estado, 'listo'); await manda(12); await hasta(async () => await cuantasDueno() === 7, 'la de después'); assert.deepEqual((await F.pasadaFotos({ ahora: min(12) })).preguntadas, [], 'ya dijo que no');
+
+    // Un día después manda más: es otra tanda. Dice que sí.
+    const ayer = new Date(Date.now() - 25 * 3600e3).toISOString(); await q(`UPDATE prospeccion.meses SET fotos_dueno = fotos_dueno || $2::jsonb WHERE negocio_id=$1`, [n.id, JSON.stringify({ tanda_en: ayer, preguntada_en: ayer, respondida_en: ayer })]);
+    await manda(13); await hasta(async () => await cuantasDueno() === 8, 'la de hoy'); assert.deepEqual((await F.pasadaFotos({ ahora: min(6) })).preguntadas, [n.folio]); assert.equal(preguntas(), 2);
+    await escribe(cel, 'Sí, por favor'); await leDijo(cel, /Vamos a rehacer hasta 15 de tus publicaciones/); await aSebastian(/Apoala[\s\S]*Sí, por favor/); assert.equal((await mes()).fotos_dueno.respuesta, 'si');
+    // Una más antes de empezar entra sola, sin otra pregunta.
+    await manda(14); await hasta(async () => await cuantasDueno() === 9, 'la última'); await quieto(); assert.equal((await mes()).fotos_dueno.respuesta, 'si');
+    const ver = { analizar: async (x) => { const an = { version: 1, tipo: 'foto_producto', calidad: 'buena', huella: `h${x.id}` }; await edb.q('UPDATE assets SET analisis=$2 WHERE id=$1', [x.id, JSON.stringify(an)]); return an; }, misma: (x, y) => x === y, catalogar: async (x) => x.fotos,
+      materialDe: async (x) => ({ folio: x.folio, nombre: x.nombre, giro: 'restaurante', direccion: {}, redes: {}, productos: [], resenas: [], preguntas: [], publicaciones: [], fotos: (await import('../src/mes/material.js')).fotosUtiles((await edb.assetsDe(ent)).map((y) => ({ ...y, url: y.url.replace(/^http:/, 'https:') }))) }) };
+    const r = (await F.pasadaFotos({ ahora: min(8), deps: ver })).usadas; assert.equal(r.length, 1); assert.ok(r[0].dias.length >= 1 && r[0].dias.length <= 15, `${r[0].dias.length}`); assert.ok(!r[0].dias.includes(3), 'la aprobada no se toca');
+    const fin = (await q('SELECT estado, publicaciones FROM prospeccion.meses WHERE negocio_id=$1', [n.id]))[0]; assert.equal(fin.estado, 'videos'); assert.equal(fin.publicaciones.find((p) => p.dia === 3).estado, 'lista'); assert.equal(preguntas(), 2);
+    // Un "sí" que contesta otra cosa no vuelve a rehacer nada.
+    assert.equal(await FA.alResponder(await neg('g-apo'), 'Sí'), null); await I.cambiar('anuncio_rehacer', false);
     globalThis.fetch = antes; await aj({ espera_min: 0 });
   });
   await t.test('no manda nada: a los 15 minutos se empieza igual', async () => {
