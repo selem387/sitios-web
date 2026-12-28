@@ -46,6 +46,7 @@ test('la pieza: ve los cuadros, lo que se oye y lo que notaron las otras revisio
     assert.deepEqual([(await V.revisarPieza(pub(), [c], m, { pedir: juez({ foto: 'dice hamburguesa y se ve una pizza' }) })).guion, (await V.revisarPieza(pub(), [c], m, { pedir: juez({ imagen: 'rota' }) })).guion], [true, false]);
     assert.equal((await V.revisarPieza(pub(), [c], m, { pedir: juez({ legible: 'cortada' }, { lee: 'La doble no se comparte' }) })).aprobada, true, 'si al leerla está entera, no estaba cortada');
     assert.equal((await V.revisarPieza(pub(), [c], m, { pedir: juez({ legible: 'cortada' }, { lee: 'a doble no se compar' }) })).aprobada, false);
+    assert.equal((await V.revisarPieza(pub(), [c], m, { pedir: juez({ legible: 'letras blancas sobre fondo blanco' }, { lee: 'La doble no se comparte' }) })).aprobada, false, 'que se puedan descifrar no quita que se pierdan con el fondo');
   } finally { await fs.rm(dir, { recursive: true, force: true }); }
 });
 test('rechazar: se escribe otra con el motivo y lo que pidió el equipo, el texto fijo se queda, y hay un límite', () => {

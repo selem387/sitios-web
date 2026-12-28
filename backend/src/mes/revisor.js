@@ -48,6 +48,7 @@ export const CRITERIOS_PIEZA = {
 };
 /** Lo que se arregla escribiendo otra. Lo demás (que no se lea, una foto rota, la voz) se arregla haciendo el video con otro estilo. */
 const DE_GUION = new Set(['objetivo', 'gancho', 'foto', 'cierre', 'publicable']);
+export const deGuion = (f) => DE_GUION.has(f.criterio);
 
 const enLista = (c) => Object.entries(c).map(([k, t]) => `- ${k}: ${t}`).join('\n');
 const PAPEL = 'Eres el revisor de las publicaciones de un negocio. Tú no las escribiste. Decides si cada una sale o se hace otra vez, y nadie más la corrige después de ti.';
@@ -57,6 +58,7 @@ const COMO = `Contesta un renglón por CADA criterio, con su clave:
 - falla: si no cumple, qué está mal y qué haría falta, en una frase corta.`;
 const esquema = (c) => ({ type: 'object', required: ['revision'], properties: { revision: { type: 'array', items: { type: 'object', required: ['criterio', 'cumple'], properties: { criterio: { type: 'string', enum: Object.keys(c) }, cumple: { type: 'boolean' }, cita: { type: 'string' }, falla: { type: 'string' } } } } } });
 const SEGUNDA = 'Otro revisor encontró estas fallas en una publicación y a veces exagera. Revisa cada una con calma contra lo que de verdad dice y muestra.\n- cierta: true si la falla está ahí y el dueño pediría corregirla antes de publicar. false si no está, si es cuestión de gustos o si solo podría ser mejor.\n- lee: lo que de verdad dice o se ve en ese lugar, copiado letra por letra.';
+const NO_SON = 'Los subtítulos salen de dos o tres palabras a la vez, así que una frase incompleta abajo es normal. Un cuadro a media transición, una palabra a medio aparecer y los bordes propios de un estilo (marco, polaroid, franjas de cine) tampoco son fallas.';
 const ESQ_SEGUNDA = { type: 'object', required: ['revision'], properties: { revision: { type: 'array', items: { type: 'object', required: ['numero', 'lee', 'cierta'], properties: { numero: { type: 'number' }, lee: { type: 'string' }, cierta: { type: 'boolean' } } } } } };
 
 const plano = (t) => String(t || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/[^a-z0-9ñ]+/g, ' ').trim();
@@ -76,7 +78,7 @@ async function juzgar(criterios, o, { pedir, log }) {
 async function confirmar(fallas, contenido, { pedir, log, sirve = () => true }) {
   if (!fallas.length) return fallas;
   const lista = `FALLAS ENCONTRADAS\n${fallas.map((f, i) => `${i + 1}. ${f.criterio}: ${f.falla}${f.cita ? ` ("${f.cita}")` : ''}`).join('\n')}`;
-  const r = await pedir({ system: SEGUNDA, schema: ESQ_SEGUNDA, max_tokens: 1200, timeoutMs: 120000, contenido: typeof contenido === 'string' ? `${contenido}\n\n${lista}` : [...contenido, { type: 'text', text: lista }] }).catch((e) => { log(`revisor, segunda lectura: ${e.message}`); return null; });
+  const r = await pedir({ system: typeof contenido === 'string' ? SEGUNDA : `${SEGUNDA}\n${NO_SON}`, schema: ESQ_SEGUNDA, max_tokens: 1200, timeoutMs: 120000, contenido: typeof contenido === 'string' ? `${contenido}\n\n${lista}` : [...contenido, { type: 'text', text: lista }] }).catch((e) => { log(`revisor, segunda lectura: ${e.message}`); return null; });
   const l = listaDe(r?.data, 'revision');
   return fallas.filter((f, i) => { const x = l.find((y) => Number(y?.numero) === i + 1); return !x || (!no(x.cierta) && sirve(f, x)); });
 }
@@ -107,13 +109,13 @@ export async function revisarPieza(p, cuadros, m, { pedir = pedirJSON, log = () 
   const imgs = await Promise.all(cuadros.map(async (c) => ({ type: 'image', source: { type: 'base64', media_type: 'image/jpeg', data: (await fs.readFile(c)).toString('base64') } })));
   const contenido = [...imgs, { type: 'text', text: `${ficha(p, m)}\n\nPALABRAS GRANDES EN PANTALLA, en orden: ${enPantalla.join(' | ')}\nGUION DE LA VOZ: ${p.escenas.map((e) => e.voz).join(' ')} ${p.cta.voz}${oido ? `\nLO QUE SE OYE: ${oido}` : ''}\n\n${elTexto(p)}${vistas.length ? `\n\nOTRA REVISIÓN NOTÓ ESTO; di si de verdad es una falla\n${vistas.join('\n')}` : ''}` }];
   const system = `${PAPEL} Aquí revisas el video terminado. Ves ${cuadros.length} cuadros en orden (el último es el cierre), lo que dice la voz y el texto que lo acompaña.
-Los subtítulos salen de dos o tres palabras a la vez, así que una frase incompleta abajo es normal. Un cuadro a media transición, una palabra a medio aparecer y los bordes propios de un estilo (marco, polaroid, franjas de cine) tampoco son fallas.\n\nCRITERIOS\n${enLista(criterios)}\n\n${COMO}`;
+${NO_SON}\n\nCRITERIOS\n${enLista(criterios)}\n\n${COMO}`;
   const fallas = await juzgar(criterios, { system, contenido, max_tokens: 1800, timeoutMs: 150000 }, { pedir, log });
   if (!fallas) return null;
   // El que mira a veces ve cortadas letras que están completas: si al leerlas otra vez salen las palabras enteras, no hay falla.
   const enteras = (x) => { const t = plano(x.lee); return t.length > 3 && enPantalla.some((y) => plano(y) && t.includes(plano(y))); };
-  const ciertas = await confirmar(fallas, contenido, { pedir, log, sirve: (f, x) => f.criterio !== 'legible' || !enteras(x) });
-  return { ...veredicto(ciertas), guion: ciertas.some((f) => DE_GUION.has(f.criterio)) };
+  const ciertas = await confirmar(fallas, contenido, { pedir, log, sirve: (f, x) => f.criterio !== 'legible' || !/cort|complet|falta/i.test(f.falla) || !enteras(x) });
+  return { ...veredicto(ciertas), guion: ciertas.some(deGuion) };
 }
 
 /* ---------------- Lo que queda anotado en cada publicación ---------------- */
@@ -129,7 +131,7 @@ export function rechazar(p, motivos, cual, { escribir = true } = {}) {
   p.motivo = `el revisor no la aprobó (${cual}, ${a[campo]} de ${tope}): ${motivos.join('; ')}`.slice(0, 400);
   if (a[campo] >= tope) { a.agotada = true; return false; }
   if (!escribir) return false;
-  a.sigue = true; delete a.guion;
+  a.sigue = true; delete a.guion; delete a.de_antes;
   Object.assign(p, { estado: 'reescribir', nota: nota(p, motivos), intentos: 0, version: (p.version || 0) + 1, ...(p.fijo ? { queda: p.texto } : {}) });
   return true;
 }

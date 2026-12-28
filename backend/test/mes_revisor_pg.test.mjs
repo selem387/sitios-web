@@ -98,4 +98,52 @@ test('Mes con revisor', { skip: !PG && 'sin PRUEBAS_PG_URL' }, async (t) => {
     assert.equal((await I.pasada({ deps })).estado, 'listo'); const f = await fila(nuevo), c = await C.leer(f.calendario);
     assert.equal(c.publicaciones.length, 30); assert.ok(!c.publicaciones.some((p) => p.texto === mala)); assert.ok(f.publicaciones.every((p) => p.revisor?.pieza)); assert.equal(piezas.length, 31);
   });
+  /** Un mes terminado y aprobado por el revisor, listo para reabrirse. */
+  const terminado = async (negocio, mes, mas = {}) => { juicio = () => ({}); muda = false; const x = (await G.encargar(negocio, { mes, flotante: true })).id; assert.equal((await I.pasada({ deps: { ...deps, ...mas } })).estado, 'listo'); piezas = []; notas = []; return x; };
+  await t.test('"Modificar video" sin poder oírlo: si al final la voz no dice su texto y ya no sale, se queda el de antes', async () => {
+    const x = await terminado(1, '2027-04'), token = (await fila(x)).calendario, antes = (await C.leer(token)).publicaciones; let veces = 0;
+    await G.rehacer(await C.leer(token), 8);
+    assert.equal((await I.pasada({ deps: { ...deps, oir: async () => (veces++ % 2 ? 'otra cosa que nadie escribió para nada' : null) } })).estado, 'listo');
+    assert.deepEqual((await C.leer(token)).publicaciones, antes); assert.ok((await fila(x)).publicaciones.every((p) => p.estado === 'lista' && !p.anterior));
+    // Si nunca se puede oír, se queda la nueva y se le dice a la operadora.
+    await G.rehacer(await C.leer(token), 8); assert.equal((await I.pasada({ deps: { ...deps, oir: async () => null } })).estado, 'listo');
+    const c = await C.leer(token), p8 = (l) => l.find((p) => p.dia === 8); assert.notEqual(p8(c.publicaciones).video, p8(antes).video); assert.equal(p8(c.publicaciones).texto, p8(antes).texto);
+    assert.match((await R.notas(c))[8], /no se pudo oír/); assert.ok(!(await fila(x)).publicaciones.some((p) => p.anterior || p.fijo));
+  });
+  await t.test('un mes terminado que cambia de logo hace otra vez sus videos con los mismos textos, aunque hoy el revisor los rechazaría', async () => {
+    const x = await terminado(1, '2027-05'), f = await fila(x), token = f.calendario, textos = (await C.leer(token)).publicaciones.map((p) => p.texto);
+    await q('DELETE FROM prospeccion.meses WHERE negocio_id=1 AND id<>$1', [x]);
+    const nueva = { ...deps, materialDe: async (n) => ({ ...await deps.materialDe(n), logo: 'https://x.mx/logo.png' }) }; juicio = (y, cual) => (cual === 'guion' ? { gancho: 'genérico' } : {});
+    assert.equal(await G.reabrirSiCambio({ id: 1, folio: 'aaaa11' }, { deps: nueva }), 30); assert.equal((await I.pasada({ deps: nueva })).estado, 'listo');
+    assert.deepEqual((await C.leer(token)).publicaciones.map((p) => p.texto), textos); assert.equal(notas.length, 0); assert.equal(piezas.length, 30);
+    // Si lo que falla es la pieza, cambia el video y no el texto.
+    assert.equal(await G.reabrirSiCambio({ id: 1, folio: 'aaaa11' }, { deps }), 30); let una = true; juicio = (y, cual) => (cual === 'pieza' && una ? (una = false, { foto: 'no va' }) : {});
+    assert.equal((await I.pasada({ deps })).estado, 'listo'); assert.equal(notas.length, 1); assert.deepEqual((await C.leer(token)).publicaciones.map((p) => p.texto), textos);
+  });
+  await t.test('los guiones escritos a mano no los reescribe la IA, diga lo que diga el revisor', async () => {
+    const abc = 'abcdefghijklmnopqrstuvwxyz', mano = Array.from({ length: 4 }, (_, i) => ({ angulo: 'producto', tema: `mano ${i}`, fuente: { cita: 'foto 1' }, texto: `${['Pan', 'Sol', 'Mar', 'Luz'][i]} y sal. Número distinto ${abc[i]} de las que hay. Una frase más para llegar al largo que pide la revisión, sin decir nada que no sepamos.`,
+      escenas: [{ foto: '1', pantalla: `Gancho ${abc[i]}`, voz: 'uno dos tres' }, { foto: '2', pantalla: 'Otra', voz: 'uno dos tres' }], cta: { titulo: 'Ven', accion: 'Escríbenos', voz: 'Escríbenos ya.' } }));
+    await q('DELETE FROM prospeccion.meses'); const x = (await G.encargar(2, { mes: '2027-06' })).id, k0 = k, suyos = { ...deps, escritos: async () => mano, oir: async () => null }; piezas = [];
+    juicio = (y, cual) => (cual === 'guion' ? { gancho: 'no' } : { imagen: 'rota' });
+    for (let i = 0; i < 2; i++) { await G.preparar(x, { deps: suyos, log: () => {} }); await q(`UPDATE prospeccion.meses SET estado='videos', publicaciones=(SELECT jsonb_agg(p || '{"estado":"pendiente","intentos":0,"sin":[]}'::jsonb) FROM jsonb_array_elements(publicaciones) p) WHERE id=$1`, [x]); }
+    juicio = (y, cual) => (cual === 'pieza' ? { gancho: 'podría ser mejor' } : {}); await G.preparar(x, { deps: suyos, log: () => {} });
+    const l = (await fila(x)).publicaciones; assert.equal(k, k0, 'la IA no escribió'); assert.deepEqual(l.map((p) => p.texto).sort(), mano.map((p) => p.texto).sort()); assert.ok(l.every((p) => p.estado === 'lista'), 'lo que solo se arregla escribiendo se anota');
+    await q('DELETE FROM prospeccion.meses');
+  });
+  await t.test('una sola que el revisor nunca contesta no detiene el mes, ni se paga dos veces lo que ya se oyó', async () => {
+    juicio = () => ({}); const x = (await G.encargar(3, { mes: '2027-07', flotante: true })).id; let mala = null, oidas = 0;
+    const calla = { ...deps, oir: async (u) => { oidas++; return deps.oir(u); }, revisarPieza: async (p, ...a) => { mala ||= p.tema; return p.tema === mala ? null : deps.revisarPieza(p, ...a); } };
+    let r; for (let i = 0; i < 8 && r?.estado !== 'listo'; i++) { r = await I.pasada({ deps: calla }); await vencer(x); }
+    assert.equal(r.estado, 'listo'); const f = await fila(x), c = await C.leer(f.calendario); assert.equal(c.publicaciones.length, 29); assert.equal(f.publicaciones.find((p) => p.tema === mala).motivo, 'el revisor no pudo revisarla'); assert.ok(oidas <= 31, `se oyó ${oidas} veces`);
+    // Si no contesta nada, no se rinde: sigue esperando.
+    await q('DELETE FROM prospeccion.meses'); const y = (await G.encargar(3, { mes: '2027-08', flotante: true })).id; muda = true;
+    for (let i = 0; i < 6; i++) { assert.match((await I.pasada({ deps })).pausa, /revisor/); await vencer(y); }
+    assert.ok((await fila(y)).publicaciones.every((p) => p.estado === 'pendiente')); assert.equal((await fila(y)).intentos, 0); muda = false; assert.equal((await I.pasada({ deps })).estado, 'listo');
+  });
+  await t.test('si el sitio se reinicia a medias, los rechazos ya contados no empiezan de cero', async () => {
+    await q('DELETE FROM prospeccion.meses'); const x = (await G.encargar(3, { mes: '2027-09', flotante: true })).id; juicio = (y, cual) => (cual === 'guion' ? { gancho: 'no' } : {}); let n = 0;
+    await assert.rejects(G.preparar(x, { deps: { ...deps, escribir: async (m, o) => { if (o.cuantas === 1 && ++n === 3) throw new Error('se reinició'); return deps.escribir(m, o); } }, log: () => {} }), /se reinició/);
+    const l = (await fila(x)).publicaciones; assert.ok(l.every((p) => p.revisor.guion_no === 1)); assert.equal(l.filter((p) => p.estado === 'reescribir').length, 28); assert.ok(l.filter((p) => p.estado === 'reescribir').every((p) => p.revisor.sigue && /gancho/.test(p.nota)));
+    await G.preparar(x, { deps, log: () => {} }); assert.ok((await fila(x)).publicaciones.every((p) => p.estado === 'fallo' && p.revisor.guion_no === 3));
+  });
 });
