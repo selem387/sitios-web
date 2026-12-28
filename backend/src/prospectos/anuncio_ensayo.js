@@ -76,7 +76,12 @@ export async function seguirEnsayo({ clave, cel } = SEGUIR, { rearmar = null, lo
   await migrarAnuncio();
   const a = (await pdb.q(`SELECT id, negocio_id, gasto FROM prospeccion.anuncios WHERE cel=$1 AND ensayo AND estado='persona' AND negocio_id IS NOT NULL ORDER BY id DESC LIMIT 1`, [cel])).rows[0];
   if (!a || !(await pdb.q(`INSERT INTO prospeccion.config (clave, valor) VALUES ($1, now()::text) ON CONFLICT DO NOTHING RETURNING clave`, [clave])).rows.length) return null;
-  await (rearmar || (await import('./construir.js')).rearmar)(a.negocio_id);
+  const { medirTodo } = await import('../medidor.js'), g = {};
+  try { await medirTodo(g, async () => (rearmar || (await import('./construir.js')).rearmar)(a.negocio_id)); } catch (e) {
+    await pdb.q('DELETE FROM prospeccion.config WHERE clave=$1', [clave]); // no llegó a gastar en sus páginas: se intenta otra vez al arrancar
+    log(`[ensayo anuncio] ${a.id} no se pudo armar otra vez: ${e.message}`); return null;
+  } finally { await (await import('./anuncio_produccion.js')).sumar(a.id, g); }
+  a.gasto = (await pdb.q('SELECT gasto FROM prospeccion.anuncios WHERE id=$1', [a.id])).rows[0].gasto;
   await pdb.q(`UPDATE prospeccion.anuncios SET estado='preparando', paso='revision', fallos=0, motivo=NULL, tiempos=coalesce(tiempos,'{}'::jsonb) || jsonb_build_object('desde', $2::bigint) WHERE id=$1`, [a.id, Date.now()]);
   log(`[ensayo anuncio] ${a.id} sigue desde sus páginas; lleva ${(await import('./anuncio_gasto.js')).dolares(a.gasto || {}).toFixed(3)} USD`);
   return a.id;

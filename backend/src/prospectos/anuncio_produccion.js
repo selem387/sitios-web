@@ -80,7 +80,7 @@ export async function darDeAlta(a, lugar) {
 
 /* ---------------- Los pasos ---------------- */
 
-const sumar = async (id, g) => { const f = await uno('SELECT gasto FROM prospeccion.anuncios WHERE id=$1', [id]), t = structuredClone(f?.gasto || {}); t.ia ||= {}; t.otros = (t.otros || 0) + (g.otros || 0);
+export const sumar = async (id, g) => { const f = await uno('SELECT gasto FROM prospeccion.anuncios WHERE id=$1', [id]), t = structuredClone(f?.gasto || {}); t.ia ||= {}; t.otros = (t.otros || 0) + (g.otros || 0);
   for (const [m, x] of Object.entries(g.ia || {})) { const y = t.ia[m] ||= { veces: 0, entra: 0, sale: 0 }; y.veces += x.veces; y.entra += x.entra; y.sale += x.sale; }
   await poner(id, { gasto: t }); };
 /** Pasa al siguiente y anota cuánto tardó este. */
@@ -109,13 +109,12 @@ const PASOS = {
     }
     const f = await pdb.porId(n.id), { ocultas } = await import('./rutas.js');
     await pdb.actualizar(n.id, { ocultas: [...new Set([...ocultas(f), ...(final.ocultar || [])])].sort((x, y) => x - y) });
-    // Un ensayo no empieza las publicaciones si no le van a alcanzar: quedarían a medias y ya pagadas.
-    const queda = a.ensayo ? topeDe(a) : Infinity;
-    if (queda < FALTA_PARA_LAS_30) { await poner(a.id, { revision: { ...a.revision, paginas } }); return aPersona(a, `sus páginas pasaron (${final.buenas} de ${final.total}), pero quedan ${queda.toFixed(2)} USD del ensayo y las 30 publicaciones cuestan cerca de ${FALTA_PARA_LAS_30}`); }
     return sigue(a, 'calendario', { revision: { ...a.revision, paginas } });
   },
   async calendario(a, n, D) {
     const m = await uno('SELECT * FROM prospeccion.meses WHERE negocio_id=$1 ORDER BY mes DESC LIMIT 1', [n.id]);
+    // Un ensayo no empieza las publicaciones si no le van a alcanzar: quedarían a medias y ya pagadas. Aquí ya está sumado lo que costó su revisión.
+    if (!m && a.ensayo && topeDe(a) < FALTA_PARA_LAS_30) return aPersona(a, `sus páginas pasaron (${a.revision?.paginas?.buenas} de ${a.revision?.paginas?.total}), pero al ensayo le quedan ${topeDe(a).toFixed(2)} USD y las 30 publicaciones cuestan cerca de ${FALTA_PARA_LAS_30}`);
     if (!m) { await pasarFotos(n); await D.encargar(n); return a; } // las que llegaron durante la revisión entran en sus publicaciones
     if (m.por_revisar && !m.listo_en) { await D.encargar(n); return a; }
     if (m.estado !== 'listo') {

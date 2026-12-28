@@ -231,7 +231,7 @@ export async function mostrar(e, brief, mat, { ronda = 0, excluir = [], minimoLi
   const ref = brief.negocio?.arquetipo === 'restaurante' ? { brief, plano_ref: null, fallo: null } : await prepararReferencia(e, brief, mat, mapa);
   brief = ref.brief;
   let textos = await textosPropuestas(brief, mat, { mapa, reglas: instrucciones('textos') });
-  if (brief.negocio?.subtipo === 'belleza') textos = cuidarSalon(brief, textos).textos;
+  if (brief.negocio?.subtipo === 'belleza') textos = cuidarSalon(brief, textos, { dueno: true }).textos;
   const prev = brief.marca?.propuestas || {};
   // Agente de revisión visual y corrección (10-nov-2026): antes de mandarlas, cada opción se revisa (código + IA) y las
   // que fallan se corrigen y se vuelven a revisar. Solo se mandan las que pasan; con menos de 4, se intenta otra ronda.

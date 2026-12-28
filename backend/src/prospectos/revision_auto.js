@@ -89,11 +89,13 @@ export function soloEjemploAProposito(texto) {
   return EJEMPLO_A_PROPOSITO.test(t) && !ADEMAS_ROTO.test(t);
 }
 
-/* El mapa es un recuadro de Google: enseña a los vecinos, corta los nombres con su propia tarjeta y en una captura puede no haber cargado. La IA lo sigue
-   marcando aunque el prompt diga que no es falla (28-dic-2026, George Márquez Salón). Cuenta solo si algo de la página lo tapa o lo saca de la pantalla. */
+/* El mapa es un recuadro de Google y enseña los nombres de los vecinos y los corta con su propia tarjeta. La IA lo sigue marcando aunque el prompt diga que no
+   es falla (28-dic-2026, George Márquez Salón). Solo eso se perdona, y solo si el motivo no dice nada más: un mapa vacío, tapado o que se sale sigue contando. */
+const DE_GOOGLE = /\bvecin\w*|\botros (?:negocios|lugares|locales|comercios)\b|\bnegocios (?:cercanos|ajenos)\b|\btarjeta (?:de google|del mapa|de google maps)\b/i;
+const OTRA_FALLA = /tapa\w*|cubre\w*|encima|se sale|desbord\w*|vac[ií]\w*|no carg\w*|en blanco|gris|borde|bot[oó]n|t[ií]tulo|tel[eé]fono|horario|foto|men[uú]|servicio|whatsapp|rese[ñn]a|encabezado|pie de p[aá]gina|logo/i;
 export function soloMapaDeGoogle(texto) {
   const t = String(texto || '');
-  return /\bmapa\b|google maps/i.test(t) && !/tapa(?:do|da|n)?\b|encimad|encima de|se sale|desborda|bot[oó]n|t[ií]tulo|tel[eé]fono|horario|foto/i.test(t);
+  return /\bmapa\b|google maps/i.test(t) && DE_GOOGLE.test(t) && !OTRA_FALLA.test(t);
 }
 const noCuenta = (t) => soloEjemploAProposito(t) || soloMapaDeGoogle(t);
 
