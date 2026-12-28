@@ -89,11 +89,19 @@ export function soloEjemploAProposito(texto) {
   return EJEMPLO_A_PROPOSITO.test(t) && !ADEMAS_ROTO.test(t);
 }
 
+/* El mapa es un recuadro de Google: enseña a los vecinos, corta los nombres con su propia tarjeta y en una captura puede no haber cargado. La IA lo sigue
+   marcando aunque el prompt diga que no es falla (28-dic-2026, George Márquez Salón). Cuenta solo si algo de la página lo tapa o lo saca de la pantalla. */
+export function soloMapaDeGoogle(texto) {
+  const t = String(texto || '');
+  return /\bmapa\b|google maps/i.test(t) && !/tapa(?:do|da|n)?\b|encimad|encima de|se sale|desborda|bot[oó]n|t[ií]tulo|tel[eé]fono|horario|foto/i.test(t);
+}
+const noCuenta = (t) => soloEjemploAProposito(t) || soloMapaDeGoogle(t);
+
 /** Veredicto de una propuesta a partir de lo medido y de la IA. */
 export function veredictoOpcion({ tecnicas = [], relleno = [], ia = null }) {
   const reglas = ia?.reglas || {};
-  const fallas = REGLAS.filter(([k]) => reglas[k]?.estado === 'falla' && !soloEjemploAProposito(reglas[k].motivo)).map(([k]) => `${k.replace('_', ' ')}: ${reglas[k].motivo || 'no cumple'}`);
-  const motivos = [...tecnicas, ...relleno, ...[].concat(ia?.roto || []).filter(Boolean).filter((x) => !soloEjemploAProposito(x)).map((x) => `roto: ${x}`), ...fallas];
+  const fallas = REGLAS.filter(([k]) => reglas[k]?.estado === 'falla' && !noCuenta(reglas[k].motivo)).map(([k]) => `${k.replace('_', ' ')}: ${reglas[k].motivo || 'no cumple'}`);
+  const motivos = [...tecnicas, ...relleno, ...[].concat(ia?.roto || []).filter(Boolean).filter((x) => !noCuenta(x)).map((x) => `roto: ${x}`), ...fallas];
   return { ok: Boolean(ia) && !motivos.length, motivos: ia ? motivos : [...motivos, 'no se pudo revisar con IA'] };
 }
 

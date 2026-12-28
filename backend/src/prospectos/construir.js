@@ -16,6 +16,9 @@ import * as pdb from './db.js';
 import { enNuestraVoz, sinEmojis } from '../generador/kit/voz.js';
 import { instrucciones } from '../generador/reglas_activas.js';
 import { esBelleza } from '../generador/giros/belleza.js';
+import { cuidarSalon, describirSalon } from '../generador/giros/belleza_textos.js';
+import { parsearJSONTextos, crearPropuestasHTML } from '../generador/propuestas_html.js';
+import { resolverMapa } from '../generador/giros/index.js';
 
 const KEY = () => process.env.GOOGLE_PLACES_KEY || '';
 const DIR = path.join(config.dataDir, 'chat');
@@ -78,7 +81,7 @@ const ESQUEMA_SALON = { type: 'object', properties: SUYO, required: ['giro_texto
 const PIDE_SALON = `Armas el brief de la página web de un salón de belleza de Mérida (o una estética, barbería o estudio de uñas) a partir de su ficha pública de Google Maps y sus redes.
 REGLA DURA: solo datos que aparecen abajo. Nada inventado (ni años, ni premios, ni certificaciones, ni técnicas, ni marcas, ni precios, ni promociones). No prometas resultados ni hables de problemas de piel, uñas, cabello o salud.
 - "giro_texto": qué es, en 2 a 5 palabras ("Salón de belleza", "Estudio de uñas", "Barbería").
-- "items": 4 a 9 servicios que se mencionan en reseñas, resumen o bio (marca 3 o 4 como destacado). Si casi no hay datos, usa los servicios evidentes por el tipo de negocio, sin técnicas inventadas (p. ej. "Corte de cabello", "Peinado", "Manicure").
+- "items": 4 a 9 servicios que se mencionan en reseñas, resumen o bio (marca 3 o 4 como destacado). En "descripcion_corta" di qué es, no qué logra: nada de "repara", "fortalece", "sin formol", "duradero" ni "salud". Si casi no hay datos, usa los servicios evidentes por el tipo de negocio, sin técnicas inventadas (p. ej. "Corte de cabello", "Peinado", "Manicure").
 - "diferenciador": lo que más elogian en las reseñas, en una frase (vacío si no hay).
 - "historia_corta": solo si la bio o la intro la cuenta; si no, vacío.
 - "testimonios": hasta 3 reseñas reales de 4 o 5 estrellas, recortadas a lo esencial SIN cambiar sus palabras, con el nombre de pila del autor. Ninguna que hable de la salud, la edad o el cuerpo de alguien.
@@ -91,6 +94,8 @@ Español de México, sin emojis.`;
 export function briefEntendido(data) {
   const obj = (x) => x && typeof x === 'object' && !Array.isArray(x), lista = (x, k) => (Array.isArray(x) ? x : []).map((i) => (typeof i === 'string' ? { [k]: i } : i)).filter((i) => obj(i) && String(i[k] || '').trim());
   if (!obj(data)) return null;
+  // La pasarela a veces manda el JSON entero como texto y no se pudo leer: casi siempre son comillas sin escapar en una reseña.
+  if (typeof data._texto === 'string' && !data.items) { try { return briefEntendido(parsearJSONTextos(data._texto)); } catch { return null; } }
   const d = data.items ? data : Object.values(data).find((v) => obj(v) && v.items) || data, items = lista(d.items, 'nombre');
   if (!items.length) return null;
   return { ...d, items, testimonios: lista(d.testimonios, 'texto'), faq: lista(d.faq, 'pregunta').filter((x) => x.respuesta), personalidad: [].concat(d.personalidad || []).filter((x) => typeof x === 'string') };
@@ -114,10 +119,10 @@ export async function briefConIA(n, g, { pedir = pedirJSON } = {}) {
     const { atributos, ...suyos } = datos; // desayunos, para llevar, terraza: no son de un salón
     let data;
     for (let i = 0; i < 3; i++) {
-      data = (await pedir({ system: `${PIDE_SALON}${instrucciones('textos')}${i ? '\nIMPORTANTE: "items" no puede venir vacío ni dentro de otro objeto.' : ''}`, contenido: JSON.stringify(suyos), schema: ESQUEMA_SALON, max_tokens: 1800 })).data;
+      data = (await pedir({ system: `${PIDE_SALON}${instrucciones('textos')}${i ? '\nIMPORTANTE: "items" no puede venir vacío ni dentro de otro objeto.' : ''}`, contenido: JSON.stringify(suyos), schema: ESQUEMA_SALON, max_tokens: 3000 })).data;
       const bien = briefEntendido(data);
       if (bien) return bien;
-      console.error(`[prospectos] brief del salón ${n.nombre} sin servicios, intento ${i + 1}: ${JSON.stringify(data ?? null).slice(0, 300)}`);
+      console.error(`[prospectos] brief del salón ${n.nombre} sin servicios, intento ${i + 1}: ${JSON.stringify(data ?? null).slice(0, 200)} … ${JSON.stringify(data ?? null).slice(-200)}`);
     }
     throw new Error('la IA no dijo sus servicios');
   }
@@ -187,7 +192,8 @@ export async function construir(id, { mensaje = null } = {}) {
     // 23-dic-2026 (Sebastián, La Espiga): ninguna propuesta nueva muestra quejas, aunque la reseña traiga 4 o 5 estrellas.
     const { soloBuenas } = await import('./resenas_malas.js');
     const testimonios = await soloBuenas((ia.testimonios || []).slice(0, 3).map((t) => ({ ...t, texto: sinEmojis(t.texto), fuente: 'Google' })));
-    const brief = armarBrief(n, g, ia, { redes, testimonios, logo: Boolean(ig?.foto || fb?.foto) });
+    let brief = armarBrief(n, g, ia, { redes, testimonios, logo: Boolean(ig?.foto || fb?.foto) });
+    if (esSalon(n)) brief = cuidarSalon(brief, {}, { vacias: true }).brief; // la que promete de más se escribe otra vez con los textos
     // Entrevista nueva (o la que ya tenía si se reconstruye).
     let e = n.entrevista_id ? await edb.obtener(n.entrevista_id) : null;
     if (!e) e = (await edb.q(`SELECT * FROM entrevistas WHERE usuario_id=$1 ORDER BY creado DESC LIMIT 1`, [usuarioDe(n.folio)])).rows[0] || null;
@@ -232,6 +238,19 @@ export async function construir(id, { mensaje = null } = {}) {
     await pdb.actualizar(id, { estado: 'error', error: String(err.message || err).slice(0, 500) });
     throw err;
   }
+}
+
+/** Las mismas propuestas de un salón armadas otra vez con el generador de hoy, con el brief y los textos que ya tiene: sin leer nada de nuevo y con una sola
+ * llamada corta de IA, para los servicios cuya descripción prometía de más. */
+export async function rearmar(id, { crear = crearPropuestasHTML, materiales = procesarMateriales, pedir = pedirJSON } = {}) {
+  const n = await pdb.porId(id), e = n?.entrevista_id && await edb.obtener(n.entrevista_id), prev = e?.brief?.marca?.propuestas;
+  if (!prev?.textos || !esSalon(n)) throw new Error('no tiene propuestas que armar otra vez');
+  const { brief, textos } = await describirSalon(e.brief, prev.textos, { pedir }), mat = await materiales(e.id, brief, { aceptarLoQueHay: true });
+  const r = await crear(brief, mat, textos, { mapa: resolverMapa(brief, 'nuevo'), desdeCero: true });
+  const opciones = r.opciones.map((o) => ({ etiqueta: o.letra, letra: o.letra, layout: o.layout, nombre: o.nombre, url: o.url, estilo: o.fuentes?.estilo, tipografia: { titulos: o.fuentes?.titulos, cuerpo: o.fuentes?.cuerpo }, paleta: o.paleta }));
+  await edb.guardar(e.id, { brief: { ...brief, marca: { ...brief.marca, propuestas: { ...prev, token: r.token, opciones, textos, mapa: r.mapa, relleno: r.relleno || null, reglas: r.reglas || [], usados: [...(prev.usados || []), r.token] } } } });
+  await pdb.actualizar(id, { token: r.token, opciones: opciones.map(({ letra, nombre, url }) => ({ letra, nombre, url })), ocultas: null, revision_auto: null, regenerado_en: new Date() });
+  return pdb.porId(id);
 }
 
 // Cola en serie: los autorizados se construyen de uno en uno, sin bloquear al servidor.

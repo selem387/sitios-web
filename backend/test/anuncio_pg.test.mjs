@@ -297,10 +297,13 @@ test('Del anuncio a su liga', { skip: !PG && 'sin PRUEBAS_PG_URL' }, async (t) =
     const msj = { clave: 'msj', cel: '0000000009' }; assert.match(await E.otraVezMensaje(msj, hacer), /^¡Hola! Ya puedes ver lo que preparamos para Café Ensayado: \d propuestas[\s\S]*con solo 3 fotos tuyas/);
     assert.equal(await E.otraVezMensaje(msj, hacer), null, 'una sola vez'); assert.equal(wa.length, wa0); assert.equal(tg.length, tg0);
     // Uno que se detuvo sigue desde sus páginas, hechas otra vez, sin volver a platicar ni mandar nada.
-    const seguir = { clave: 'seguir', cel: '0000000009' }; assert.equal(await E.seguirEnsayo(seguir, hacer), null, 'solo si se detuvo');
+    const seguir = { clave: 'seguir', cel: '0000000009' }, armadas = []; hacer.rearmar = async (id) => { armadas.push(id); }; assert.equal(await E.seguirEnsayo(seguir, hacer), null, 'solo si se detuvo');
     await q(`UPDATE prospeccion.anuncios SET estado='persona', motivo='solo 1 de sus 6 páginas' WHERE cel='0000000009'`); assert.ok(await E.seguirEnsayo(seguir, hacer)); assert.match(dicho.at(-1), /sigue desde sus páginas; lleva 0\.\d+ USD/);
-    let f = await fila('0000000009'); assert.deepEqual([f.estado, f.paso, f.motivo], ['preparando', 'redes', null]); assert.equal((await neg('g-ens')).regenerado_en, null);
+    let f = await fila('0000000009'); assert.deepEqual([f.estado, f.paso, f.motivo], ['preparando', 'revision', null]); assert.deepEqual(armadas, [n.id]);
     for (let i = 0; i < 5; i++) await vuelta(); f = await fila('0000000009'); assert.equal(f.estado, 'ensayado'); assert.equal(await E.seguirEnsayo(seguir, hacer), null, 'una sola vez'); assert.equal(wa.length, wa0); assert.equal(tg.length, tg0);
     assert.match((await (await import('../src/prospectos/anuncio_gasto.js')).frenoAnuncio({ negocio_id: n.id }))({ letras: 60000 }), /1\.\d+ USD/);
+    // Con poco presupuesto no empieza las publicaciones: se detiene antes de pagarlas a medias.
+    await q(`UPDATE prospeccion.anuncios SET estado='persona', gasto='{"otros":0.7}' WHERE cel='0000000009'`); await E.seguirEnsayo({ clave: 'seguir2', cel: '0000000009' }, hacer); await vuelta();
+    f = await fila('0000000009'); assert.equal(f.estado, 'persona'); assert.match(f.motivo, /pasaron.*quedan 0\.\d+ USD/); assert.equal(wa.length, wa0); assert.equal(tg.length, tg0);
   });
 });

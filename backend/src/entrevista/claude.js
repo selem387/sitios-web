@@ -10,13 +10,17 @@ import { anotarIA } from '../medidor.js';
 export const MODELO_ARI = config.entrevistaModel;
 export const MODELO_MEMORIA = config.entrevistaMemoriaModel;
 
+/** Dentro de las comillas, los saltos de línea y tabuladores quedan escapados; fuera de ellas no se toca nada. */
+const escaparControles = (t) => { let dentro = false, sale = ''; for (let i = 0; i < t.length; i++) { const c = t[i]; if (c === '\\' && dentro) { sale += c + (t[++i] ?? ''); continue; } if (c === '"') dentro = !dentro; sale += dentro && c < ' ' ? ({ '\n': '\\n', '\r': '\\r', '\t': '\\t' }[c] || ' ') : c; } return sale; };
 /** JSON.parse que corrige el error típico del modelo: una llave o corchete de cierre de más (cierra el objeto antes de tiempo). */
 export function parsearReparando(t) {
-  let txt = String(t || '');
+  let txt = String(t || ''), controles = 0;
   for (let i = 0; i < 6; i++) {
     try { return JSON.parse(txt); } catch (err) {
       const pos = Number((String(err.message).match(/position (\d+)/) || [])[1]);
       if (!Number.isFinite(pos)) return null;
+      // Un salto de línea o un tabulador sin escapar dentro de un texto (28-dic-2026: una reseña copiada tal cual dejó a un salón sin sus servicios).
+      if (/control character/i.test(err.message)) { txt = escaparControles(txt); if (++controles > 1) return null; continue; }
       // Quita el último } o ] antes de la posición del error (el cierre sobrante) y reintenta.
       const j = Math.max(txt.lastIndexOf('}', pos - 1), txt.lastIndexOf(']', pos - 1));
       if (j < 0) return null;

@@ -166,6 +166,7 @@ body.l-navaja .nq-barra{position:relative;z-index:50;background:#FFFFFF;backdrop
 .nq-marca{display:flex;align-items:flex-start;gap:6px;min-width:0}
 .nq-marca small{font:600 10px/1 'Plus Jakarta Sans',sans-serif;text-transform:uppercase;letter-spacing:.06em;border-bottom:1.5px solid currentColor;padding-bottom:2px;margin-top:2px}
 .nq-marca b{font:600 clamp(17px,1.6vw,23px)/1 'Plus Jakarta Sans',sans-serif;text-transform:uppercase;letter-spacing:.08em;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;padding-top:6px}
+.nq-pie-logo .nq-marca b{white-space:normal;overflow:visible;text-overflow:clip;line-height:1.25}
 .nq-marca .logo{height:44px;width:auto;max-width:200px}
 .nq-acc{display:flex;align-items:center;gap:14px;flex:0 0 auto}
 body.l-navaja .nq-menu{position:static;border:0;padding:0;margin:0;background:none;box-shadow:none;border-radius:0}

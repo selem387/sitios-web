@@ -21,6 +21,8 @@ import { pasarFotos, suyasEn } from './anuncio_material.js';
 import { dolares, topeDe } from './anuncio_gasto.js';
 
 export const PUBLICACIONES = 30, MINIMO_PAGINAS = 4, REPASOS = 2, FALLOS = 3;
+/** Dólares que cuestan las 30 publicaciones de un negocio, con sus videos: Tinoc Café, 0.96 (27-dic-2026). */
+const FALTA_PARA_LAS_30 = 0.9;
 const HORA = 3600e3, MERIDA_MS = 6 * HORA; // Mérida: UTC-6 todo el año
 
 /* ---------------- Avisos a Sebastián ---------------- */
@@ -98,7 +100,7 @@ const PASOS = {
     return sigue(a, 'revision');
   },
   async revision(a, n, D) {
-    const { inicial, final, metodo } = await D.revisar(n);
+    const { inicial, final, metodo } = await D.revisar(n, { regenerar: !(a.ensayo && dolares(a.gasto || {}) > 0.5) }); // un ensayo no gasta en hacerlas otra vez
     const paginas = { al_inicio: inicial.buenas, buenas: final.buenas, total: final.total, metodo, motivos: (final.motivos || []).slice(0, 6) };
     console.log(`[anuncio] ${n.folio} revisión de sus páginas: pasan ${final.buenas} de ${final.total} (${metodo})${paginas.motivos.length ? ` · ${paginas.motivos.join(' | ').slice(0, 500)}` : ''}`);
     if (final.veredicto !== 'aprobada' || final.buenas < MINIMO_PAGINAS) {
@@ -107,6 +109,9 @@ const PASOS = {
     }
     const f = await pdb.porId(n.id), { ocultas } = await import('./rutas.js');
     await pdb.actualizar(n.id, { ocultas: [...new Set([...ocultas(f), ...(final.ocultar || [])])].sort((x, y) => x - y) });
+    // Un ensayo no empieza las publicaciones si no le van a alcanzar: quedarían a medias y ya pagadas.
+    const queda = a.ensayo ? topeDe(a) : Infinity;
+    if (queda < FALTA_PARA_LAS_30) { await poner(a.id, { revision: { ...a.revision, paginas } }); return aPersona(a, `sus páginas pasaron (${final.buenas} de ${final.total}), pero quedan ${queda.toFixed(2)} USD del ensayo y las 30 publicaciones cuestan cerca de ${FALTA_PARA_LAS_30}`); }
     return sigue(a, 'calendario', { revision: { ...a.revision, paginas } });
   },
   async calendario(a, n, D) {
@@ -260,7 +265,7 @@ export async function atenderBotonAnuncio(cq, { mandar = null } = {}) {
 export async function piezas(mas = {}) {
   const O = () => import('./operadora.js');
   return { encendido, regenerar: async (id) => (await O()).regenerar(id), pideRegenerar: (await O()).pideRegenerar, redes: async (n) => (await import('./redes_enriquecer.js')).enriquecerYa(n),
-    revisar: async (n) => (await import('./revision_auto.js')).revisarYArreglar(n), encargar: async (n) => (await import('../mes/generar.js')).encargarPrimero(n), mandar: async (...x) => (await import('./whatsapp.js')).mandarTexto(...x), ...mas };
+    revisar: async (n, o) => (await import('./revision_auto.js')).revisarYArreglar(n, o), encargar: async (n) => (await import('../mes/generar.js')).encargarPrimero(n), mandar: async (...x) => (await import('./whatsapp.js')).mandarTexto(...x), ...mas };
 }
 
 async function unPaso(a, D) {
