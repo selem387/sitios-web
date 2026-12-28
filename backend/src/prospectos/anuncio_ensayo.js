@@ -74,9 +74,10 @@ export async function otraVezMensaje({ clave, cel } = MENSAJE, { log = console.l
 }
 
 /** Las seis páginas de un salón que no existe, con textos fijos y fotos de Pixabay: se ven de verdad sin gastar en IA ni usar a ningún negocio. Una vez por clave.
- * 1 (28-dic-2026, Sebastián: "Sí, salones"): hasta hoy solo se había probado completo con comida. */
-export const MUESTRA = { clave: 'anuncio_muestra_belleza_1' };
-export async function muestraSalon({ clave } = MUESTRA, { crear = null, log = console.log } = {}) {
+ * 1 (28-dic-2026, Sebastián: "Sí, salones"): hasta hoy solo se había probado completo con comida. 2: las seis primeras sin la de la ciudad y con un menú
+ * que no repite el botón. 3: las que siguen en la lista, que entran cuando una de las primeras no pasa la revisión. */
+export const MUESTRAS = [{ clave: 'anuncio_muestra_belleza_2' }, { clave: 'anuncio_muestra_belleza_3', desde: 6 }];
+export async function muestraSalon({ clave, desde = 0 } = MUESTRAS[0], { crear = null, log = console.log } = {}) {
   await migrarAnuncio();
   if (!(await pdb.q(`INSERT INTO prospeccion.config (clave, valor) VALUES ($1, now()::text) ON CONFLICT DO NOTHING RETURNING clave`, [clave])).rows.length) return null;
   const { armarBrief } = await import('./construir.js');
@@ -88,10 +89,10 @@ export async function muestraSalon({ clave } = MUESTRA, { crear = null, log = co
   // En una muestra no va ningún teléfono ni dirección de nadie.
   brief.contacto.direccion = { ciudad: 'Mérida', estado: 'Yucatán' };
   const titulares = [['Tu cabello, con calma', 'Ven con tus dudas y salimos con un plan.'], ['Color que eliges tú', 'Vemos los tonos contigo antes de empezar.'], ['Uñas para cada semana', 'Manicure y pedicure con cita.'], ['Un rato para ti', 'Corte, color y peinado en el mismo lugar.'], ['Trae tus fotos y lo vemos', 'Aquí decides sin prisa.'], ['Lista para tu evento', 'Peinado y uñas en una sola cita.']];
-  const { porLetraDeLaLista, crearPropuestasHTML } = await import('../generador/propuestas_html.js'), { mapaNuevo } = await import('../generador/giros/index.js');
-  const textos = { variantes: porLetraDeLaLista(titulares.map(([titular, subtitulo]) => ({ titular, subtitulo, cta: 'Agenda tu cita' })), mapaNuevo(brief).lista), info: ['Con cita', 'Mérida'], sobre: 'Este es un salón de muestra. Aquí va la historia de tu salón.' };
+  const { porLetraDeLaLista, crearPropuestasHTML } = await import('../generador/propuestas_html.js'), { mapaNuevo } = await import('../generador/giros/index.js'), todo = mapaNuevo(brief), mapa = { ...todo, lista: todo.lista.slice(desde) };
+  const textos = { variantes: porLetraDeLaLista(titulares.map(([titular, subtitulo]) => ({ titular, subtitulo, cta: 'Agenda tu cita' })), mapa.lista), info: ['Con cita', 'Mérida'], sobre: 'Este es un salón de muestra. Aquí va la historia de tu salón.' };
   const mat = { logo: null, logos_extra: [], colores: [], hero: null, fundador: null, fotos: [], trabajos: [], equipo: [], local: [], resenas: [], catalogos: [], menus: [], otras: [], documentos: [], videos: [], menu_texto: [] };
-  const r = await (crear || crearPropuestasHTML)(brief, mat, textos, { mapa: 'nuevo', desdeCero: true });
+  const r = await (crear || crearPropuestasHTML)(brief, mat, textos, { mapa, desdeCero: true });
   log(`[ensayo anuncio] muestra de un salón: ${r.opciones.length} páginas · ${r.opciones.map((o) => `${o.letra} ${o.nombre} ${o.url}`).join(' · ')}`);
   return r;
 }
