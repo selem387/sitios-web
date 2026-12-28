@@ -42,12 +42,14 @@ import * as pdb from './db.js';
 // - anuncio: el café que escribe desde el anuncio recibe la pregunta por su nombre y se le prepara todo (anuncio.js, 27-dic-2026). Le escribe
 //   a negocios: apagado hasta que Sebastián diga.
 // - anuncio_solo: lo que pasó la revisión con capturas sale sin que Sebastián lo vea. Apagado, cada uno espera su "Mandárselo" en Telegram.
+// - anuncio_rehacer: con las fotos que un negocio del anuncio mande por WhatsApp después de recibir su liga se rehacen hasta 15 publicaciones, unos
+//   0.45 dólares por negocio. Apagado, esas fotos se guardan y nada más (mes/fotos_dueno.js, 28-dic-2026).
 // - pedir_fotos: con menos de 12 fotos, en la ventana de cada publicación se le dice con cuántas se hizo y puede agregar más, y la
 //   operadora tiene en Negocios el botón para pedírselas (mes/fotos_dueno.js, 23-dic-2026). No le escribe a nadie.
 // - pedir_fotos_wa: además, el sistema le manda solo el WhatsApp para pedirlas y las gracias. Apagado hasta que Sebastián revise cómo está todo.
 // - analizador_clientes: cualquier cuenta de timewins.ai puede entrar a /analizador (analizador/index.js, 27-dic-2026). Apagado, solo entra el
 //   operador general. No le escribe a nadie; lo que puede gastar es buscar en Google el negocio de quien entra.
-export const NOMBRES = ['seguimiento', 'bienvenida', 'revision_telegram', 'carrusel', 'calentamiento', 'entrega', 'mes', 'planes', 'cobro_planes', 'publicar_mes', 'aviso9', 'fila_mes', 'estudio_giro', 'estudio_textos', 'ofertas', 'ofertas_dueno', 'resenas_100', 'tono_propio', 'ideas', 'tendencias_mes', 'resultados', 'resultados_pesan', 'fechas_locales', 'revision_dueno', 'hola_publicaciones', 'hola_prueba', 'turnos', 'turnos_prueba', 'anuncio', 'anuncio_solo', 'pedir_fotos', 'pedir_fotos_wa', 'analizador_clientes'];
+export const NOMBRES = ['seguimiento', 'bienvenida', 'revision_telegram', 'carrusel', 'calentamiento', 'entrega', 'mes', 'planes', 'cobro_planes', 'publicar_mes', 'aviso9', 'fila_mes', 'estudio_giro', 'estudio_textos', 'ofertas', 'ofertas_dueno', 'resenas_100', 'tono_propio', 'ideas', 'tendencias_mes', 'resultados', 'resultados_pesan', 'fechas_locales', 'revision_dueno', 'hola_publicaciones', 'hola_prueba', 'turnos', 'turnos_prueba', 'anuncio', 'anuncio_solo', 'anuncio_rehacer', 'pedir_fotos', 'pedir_fotos_wa', 'analizador_clientes'];
 let cache = { en: 0, v: null };
 
 async function migrar(q) {

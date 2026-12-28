@@ -134,3 +134,46 @@ test('el mensaje con su liga: con pocas fotos le dice con cuántas se hizo y le 
   for (const f of [mes(MIN_FOTOS, 9), mes(30, 20), null, cuenta({})]) assert.equal(P.textoListo(n, 6, liga, f), `${abre}¿Qué te parece?`);
   assert.match(P.textoListo(n, 1, liga), /: 1 propuesta de página web/);
 });
+
+const M = await import('../src/prospectos/anuncio_material.js');
+test('los textos salen para el giro del anuncio, y ninguno le dice "café" a un restaurante', () => {
+  const todos = (g) => Object.values(A.textosDe(g)).map((t) => (typeof t === 'string' ? t : t === A.textosDe(g).cual ? '' : null)).filter(Boolean), l = lugar('Apoala', 'C. 60 471, Centro, 97000 Mérida, Yuc., México');
+  const R = A.textosDe('restaurante'), C = A.textosDe('cafeteria');
+  assert.match(C.nombre, /¿cómo se llama tu café\?$/); assert.match(R.nombre, /¿cómo se llama tu restaurante\?$/); assert.match(A.textosDe('spa').nombre, /tu negocio\?$/);
+  for (const t of [...todos('restaurante'), R.preparando(l), R.esEste(l), R.cual([l, l]), R.noAparece('x')]) assert.doesNotMatch(t, /caf[eé]|undefined|\blo de\b/i, t);
+  for (const t of [...todos('cafeteria'), C.preparando(l)]) assert.doesNotMatch(t, /restaurante|undefined|\blo de (?:tu|\*)/i, t);
+  assert.match(R.preparando(l), /\*Apoala\* \(C\. 60 471, Centro\)[\s\S]*¿Me mandas tu Instagram y las fotos[\s\S]*no hay problema[\s\S]*Si no es tu restaurante/);
+});
+test('de qué giro es el anuncio: por su número o por el mensaje que trae escrito', () => {
+  const a = { anuncios: { '120210000000000001': 'cafeteria', '120210000000000002': 'restaurante' }, textos: ['¡Hola! Lo quiero para mi café', { texto: '¡Hola! Lo quiero para mi restaurante', giro: 'restaurante' }] };
+  assert.deepEqual(A.esDelAnuncio({ texto: 'x', anuncio: { tipo: 'ad', id: '120210000000000002' } }, a), { giro: 'restaurante' });
+  assert.deepEqual(A.esDelAnuncio({ texto: 'hola lo quiero para mi restaurante' }, a), { giro: 'restaurante' }); assert.deepEqual(A.esDelAnuncio({ texto: 'hola lo quiero para mi cafe' }, a), { giro: 'cafeteria' });
+  assert.equal(A.soloLoQuiere('¡Hola! Lo quiero para mi restaurante', a.textos), true); assert.equal(A.soloLoQuiere('Lo quiero para mi restaurante'), true); assert.equal(A.soloLoQuiere('Lo quiero para Apoala'), false);
+});
+test('a Google se le pregunta por el giro del anuncio', async () => {
+  process.env.GOOGLE_PLACES_KEY = 'k'; const pidio = [], pedir = async (u, o) => { pidio.push(JSON.parse(o.body).textQuery); return new Response('{"error":{"message":"x"}}', { status: 500 }); };
+  for (const [n, giro] of [['Apoala', 'restaurante'], ['Restaurante Kinich', 'restaurante'], ['Luna', 'cafeteria'], ['Café Luna', undefined]]) await L.buscarEnGoogle(n, { giro, pedir }).catch(() => {});
+  assert.deepEqual(pidio, ['Apoala restaurante Mérida, Yucatán', 'Restaurante Kinich Mérida, Yucatán', 'Luna cafetería Mérida, Yucatán', 'Café Luna Mérida, Yucatán']);
+});
+test('reconoce su Instagram como lo escriba, y no confunde un "gracias" ni un correo con una cuenta', () => {
+  const ig = (t, n) => M.redesEn(t, n)?.instagram || null, de = (u) => `https://www.instagram.com/${u}/`;
+  for (const [t, u, n] of [['@tinoccafe', 'tinoccafe'], ['Es @Tinoc.Cafe.', 'tinoc.cafe'], ['https://www.instagram.com/tinoc.cafe?igsh=MzRl', 'tinoc.cafe'], ['mi insta es tinoccafe', 'tinoccafe', 'Tinoc Café'], ['Instagram: tinoc_merida', 'tinoc_merida'], ['tinoccafe', 'tinoccafe', 'Tinoc Café']]) assert.equal(ig(t, n), de(u), t);
+  for (const t of ['gracias', 'ok', 'perfecto', 'mi insta no tiene fotos', 'No tengo Instagram', 'escríbeme a hola@gmail.com', 'https://www.instagram.com/p/ABC123/', '¿para qué quieres mi Instagram?']) assert.equal(M.redesEn(t, 'Tinoc Café'), null, t);
+  assert.equal(M.redesEn('https://facebook.com/tinoccafe').facebook, 'https://www.facebook.com/tinoccafe');
+  assert.equal(M.quitarRedes('Tinoc Café, @tinoccafe'), 'Tinoc Café'); assert.equal(M.quitarRedes('Tinoc Café, mi instagram es @tinoccafe'), 'Tinoc Café'); assert.equal(M.soloRedes('@tinoccafe'), true); assert.equal(M.soloRedes('Tinoc @tinoccafe'), false);
+});
+test('"no gracias" a mandar fotos no es "ya no lo quiero"', () => {
+  for (const t of ['No', 'No, gracias', 'No tengo Instagram', 'ahorita no tengo', 'Ya son todas', 'listo', 'Es todo.', 'luego te las mando']) assert.equal(M.yaEsTodo(t), true, t);
+  for (const t of ['Ya no me interesa', 'No es ese', 'Baja', 'gracias', '¿cuánto falta?', 'no gracias, ya no lo quiero']) assert.equal(M.yaEsTodo(t), false, t);
+});
+test('la foto que manda como archivo también es foto; un PDF no', () => {
+  const ev = (x) => leerEntrante({ type: 'whatsapp.inbound_message.received', whatsappInboundMessage: { id: 'y', from: '+5219991234567', ...x } }), link = 'https://api.ycloud.com/v2/x';
+  assert.deepEqual(ev({ type: 'image', image: { link, caption: ' el pan ' } }).imagen, { link, pie: 'el pan' });
+  assert.deepEqual(ev({ type: 'document', document: { link, mime_type: 'image/jpeg' } }).imagen, { link, pie: '' }); assert.equal(ev({ type: 'document', document: { link, mime_type: 'image/jpeg' } }).texto, '(mandó una imagen)');
+  assert.equal('imagen' in ev({ type: 'document', document: { link, mime_type: 'application/pdf' } }), false);
+});
+test('el Instagram que dio el negocio va antes que el de su ficha de Google', async () => {
+  const { candidatosDe } = await import('../src/prospectos/redes_enriquecer.js');
+  const c = candidatosDe({ web: 'https://instagram.com/otra', redes: { instagram: { usuario: 'lasuya', del_dueno: true } } }); assert.equal(c.instagram, 'https://www.instagram.com/lasuya/'); assert.equal(c.fuente.instagram, 'el negocio');
+  assert.equal(candidatosDe({ web: 'https://instagram.com/otra', redes: { instagram: { usuario: 'encontrada' } } }).instagram, 'https://www.instagram.com/otra/');
+});

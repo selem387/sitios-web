@@ -131,25 +131,43 @@ export async function normalizar(buf) {
   const { data, info } = await sharp(buf, { failOn: 'error' }).rotate().resize(2400, 2400, { fit: 'inside', withoutEnlargement: true }).flatten({ background: '#ffffff' }).jpeg({ quality: 88, mozjpeg: true }).toBuffer({ resolveWithObject: true });
   return { data, ancho: info.width, alto: info.height };
 }
-/** Guarda una foto del dueño. La misma dos veces cuenta una. → { ok, url, recibidas, ya } ; lanza con un mensaje que se le puede enseñar. */
+/** La foto lista para guardarse. → { data, clave } ; lanza con un mensaje que se le puede enseñar */
+export async function revisarFoto(buf, { deps = {} } = {}) {
+  if (!buf?.length) throw amable('Esa foto llegó vacía. Vuelve a intentarlo.');
+  if (buf.length > MAX_MB * 1024 * 1024) throw amable(`Esa foto pesa más de ${MAX_MB} MB. Prueba con otra.`, 413);
+  const foto = await (deps.normalizar || normalizar)(buf).catch(() => { throw amable('No pudimos abrir ese archivo. Manda la foto en JPG o PNG.', 415); });
+  if (Math.min(foto.ancho, foto.alto) < LADO_MIN) throw amable('Esa foto es muy chica y se vería borrosa. Manda la original de tu celular.', 422);
+  return { data: foto.data, clave: `dueno_${crypto.createHash('sha1').update(foto.data).digest('hex').slice(0, 16)}` };
+}
+export async function escribirFoto({ data }) {
+  const dir = path.join(config.dataDir, 'chat'), nombre = `dueno-${crypto.randomBytes(12).toString('base64url').replace(/_/g, '-')}.jpg`;
+  await fs.mkdir(dir, { recursive: true });
+  await fs.writeFile(path.join(dir, nombre), data);
+  return `${config.publicUrl}/chat/archivos/${nombre}`;
+}
+/** Guarda una foto del dueño. La misma dos veces cuenta una. mesId: null la guarda sin que se rehaga nada. → { ok, url, recibidas, ya } ; lanza con un mensaje que se le puede enseñar. */
 export async function recibir(n, mesId, buf, { via = 'pagina', deps = {} } = {}) {
   const edb = deps.edb || await import('../entrevista/db.js');
   if (!buf?.length) throw amable('Esa foto llegó vacía. Vuelve a intentarlo.');
   if (buf.length > MAX_MB * 1024 * 1024) throw amable(`Esa foto pesa más de ${MAX_MB} MB. Prueba con otra.`, 413);
-  const tiene = (await edb.assetsDe(n.entrevista_id)).filter((a) => a.origen === 'dueno');
+  const todas = await edb.assetsDe(n.entrevista_id), tiene = todas.filter((a) => a.origen === 'dueno');
   if (tiene.length >= MAX_FOTOS) throw amable(`Ya tenemos ${MAX_FOTOS} fotos tuyas. Con esas alcanza, gracias.`, 409);
-  const foto = await (deps.normalizar || normalizar)(buf).catch(() => { throw amable('No pudimos abrir ese archivo. Manda la foto en JPG o PNG.', 415); });
-  if (Math.min(foto.ancho, foto.alto) < LADO_MIN) throw amable('Esa foto es muy chica y se vería borrosa. Manda la original de tu celular.', 422);
-  const clave = `dueno_${crypto.createHash('sha1').update(foto.data).digest('hex').slice(0, 16)}`;
-  const ya = tiene.find((a) => a.clave === clave);
+  const foto = await revisarFoto(buf, { deps }), ya = todas.find((a) => a.clave === foto.clave);
   if (ya) return { ok: true, ya: true, url: ya.url, recibidas: tiene.length };
-  const dir = path.join(config.dataDir, 'chat'), nombre = `dueno-${crypto.randomBytes(12).toString('base64url').replace(/_/g, '-')}.jpg`;
-  await fs.mkdir(dir, { recursive: true });
-  await fs.writeFile(path.join(dir, nombre), foto.data);
-  const url = `${config.publicUrl}/chat/archivos/${nombre}`;
-  await edb.insertarAsset(n.entrevista_id, { clave, tipo: 'foto_otro', url, mime: 'image/jpeg', nota: 'La mandó el dueño para sus publicaciones', origen: 'dueno' });
-  await anotar(mesId, { ultima_en: (deps.ahora || new Date()).toISOString(), recibidas: tiene.length + 1, via });
-  return { ok: true, url, recibidas: tiene.length + 1 };
+  const url = await escribirFoto(foto);
+  await edb.insertarAsset(n.entrevista_id, { clave: foto.clave, tipo: 'foto_otro', url, mime: 'image/jpeg', nota: 'La mandó el dueño para sus publicaciones', origen: 'dueno' });
+  if (mesId) await anotar(mesId, { ultima_en: (deps.ahora || new Date()).toISOString(), recibidas: tiene.length + 1, via });
+  return { ok: true, url, recibidas: tiene.length + 1, antes: tiene.at(-1)?.creado || null };
+}
+/**
+ * Una foto por WhatsApp de un negocio que llegó por el anuncio, cuando sus publicaciones ya se hicieron o se están haciendo: se guarda siempre.
+ * Rehacer publicaciones con ella cuesta unos centavos por video, y solo pasa con el interruptor 'anuncio_rehacer' (28-dic-2026, apagado).
+ * → { ok, primera, rehace, k }
+ */
+export async function guardarDelAnuncio(n, buf, { deps = {}, ahora = new Date(), prendido = encendido } = {}) {
+  const rehace = await prendido('anuncio_rehacer').catch(() => false), m = rehace ? await mesActual(n) : null;
+  const r = await recibir(n, m?.id || null, buf, { via: 'whatsapp', deps: { ...deps, ahora } });
+  return { ...r, k: r.recibidas, rehace: Boolean(m), delAnuncio: true, primera: !r.ya && !(r.antes && ahora - new Date(r.antes) < 3600e3) };
 }
 
 const mesActual = async (n) => { await migrarVenta(); return (await pdb.q('SELECT * FROM prospeccion.meses WHERE negocio_id=$1 AND calendario IS NOT NULL ORDER BY mes DESC LIMIT 1', [n.id])).rows[0] || null; };
@@ -165,7 +183,9 @@ export async function bajarDeWhatsapp(imagen, { fetchFn = fetch } = {}) {
 /** Mandó una foto por WhatsApp y se le habían pedido: se guarda. → { primera } o null si no le toca a esto (sigue como siempre). */
 export async function porWhatsapp(n, imagen, { deps = {}, ahora = new Date() } = {}) {
   const m = await mesActual(n);
-  if (!m || !uuidOk(n) || !(m.fotos_dueno?.pedidas_en || m.fotos_dueno?.ultima_en)) return null;
+  if (!m || !uuidOk(n)) return null;
+  // Al que llegó por el anuncio se le dijo "si nos mandas más": las suyas se guardan aunque nadie se las haya pedido con el botón.
+  if (!(m.fotos_dueno?.pedidas_en || m.fotos_dueno?.ultima_en)) return n.anuncio_en ? guardarDelAnuncio(n, await (deps.bajar || bajarDeWhatsapp)(imagen), { deps, ahora }) : null;
   const r = await recibir(n, m.id, await (deps.bajar || bajarDeWhatsapp)(imagen), { via: 'whatsapp', deps: { ...deps, ahora } });
   return { ...r, primera: !(m.fotos_dueno.ultima_en && ahora - new Date(m.fotos_dueno.ultima_en) < 3600e3) };
 }

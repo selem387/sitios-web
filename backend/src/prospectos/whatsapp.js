@@ -132,8 +132,10 @@ export function leerEntrante(b) {
     payload: x.button?.payload || x.interactive?.button_reply?.id || null,
     // Llegó tocando un anuncio: WhatsApp dice cuál, solo en ese primer mensaje.
     ...(x.referral ? { anuncio: anuncioDe(x.referral) } : {}),
-    ...(x.type === 'image' && x.image?.link ? { imagen: { link: x.image.link, pie: String(x.image.caption || '').trim() } } : {}) };
+    ...(fotoDe(x)?.link ? { imagen: { link: fotoDe(x).link, pie: String(fotoDe(x).caption || '').trim() } } : {}) };
 }
+/** La foto que mandó, también si la mandó como archivo para que no perdiera calidad. */
+const fotoDe = (x) => (x.type === 'image' ? x.image : x.type === 'document' && /^image\/(?:jpe?g|png|webp)$/i.test(x.document?.mime_type || x.document?.mimeType || '') ? x.document : null);
 
 const anuncioDe = (r) => ({ tipo: r.source_type || r.sourceType || null, id: String(r.source_id || r.sourceId || '') || null, liga: r.source_url || r.sourceUrl || null, titulo: String(r.headline || '').slice(0, 200) || null, clic: r.ctwa_clid || r.ctwaClid || null });
 
@@ -143,7 +145,7 @@ function textoDe(x) {
     : tipo === 'button' ? x.button?.text
     : tipo === 'interactive' ? (x.interactive?.button_reply?.title || x.interactive?.list_reply?.title)
     : tipo === 'audio' || tipo === 'voice' ? '(mandó una nota de voz)'
-    : tipo === 'image' ? `(mandó una imagen)${x.image?.caption ? ` ${x.image.caption}` : ''}`
+    : tipo === 'image' || fotoDe(x) ? `(mandó una imagen)${fotoDe(x)?.caption ? ` ${fotoDe(x).caption}` : ''}`
     : `(mandó un mensaje de tipo ${tipo})`;
   return String(t || '').trim();
 }
@@ -192,6 +194,9 @@ export async function clasificarTema({ plat, texto, llamar }) {
 }
 
 export const textoPasoAEquipo = (operadora, marca = 'Intiviso') => `¡Gracias por escribirnos! 🙌 Eso lo ve directamente ${operadora ? `${operadora}, del equipo de ${marca}` : `el equipo de ${marca}`}. Ya le avisé y en un momento te escribe por aquí.`;
+
+/** Al que llegó por el anuncio y manda más fotos después de recibir su liga. */
+export const TEXTO_FOTOS_DESPUES = '¡Gracias! Ya nos llegaron tus fotos. Las vemos y te escribimos por aquí.';
 
 const platica = async (id) => (await pdb.q(`SELECT de, texto FROM prospeccion.wa_mensajes WHERE negocio_id=$1 ORDER BY id DESC LIMIT 20`, [id])).rows.reverse()
   .map((m) => `${m.de === 'prospecto' ? 'NEGOCIO' : m.de === 'operadora' ? 'EQUIPO (persona)' : 'NOSOTROS'}: ${m.texto}`).join('\n');
@@ -277,6 +282,12 @@ export async function entrante(cuerpo, deps) {
     // Fotos que le pedimos para sus publicaciones (mes/fotos_dueno.js). Ari no contesta cada una; si trae un mensaje, sigue como siempre.
     if (m.imagen) {
       const r = await (deps.foto || (async (...a) => (await import('../mes/fotos_dueno.js')).porWhatsapp(...a)))(n, m.imagen).catch((err) => { console.error('[whatsapp] foto', n.folio, err.message); return null; });
+      // El que llegó por el anuncio (28-dic-2026): se le agradece una vez y se guardan; con ellas no se rehace nada solo.
+      if (r?.delAnuncio && !r.rehace && !m.imagen.pie && !n.wa_humano) {
+        if (!r.primera) return null;
+        await enviar(n, TEXTO_FOTOS_DESPUES, { de: 'ari' }).catch((err) => console.error('[whatsapp] gracias por las fotos', n.folio, err.message));
+        return avisar(n, [`📷 *${n.nombre}* está mandando más fotos. Se guardan solas, pero sus páginas y publicaciones no se rehacen solas. Le contesté: ${TEXTO_FOTOS_DESPUES}`]);
+      }
       if (r && !m.imagen.pie && !n.wa_humano) return r.primera ? avisar(n, [`📷 *${n.nombre}* está mandando fotos para sus publicaciones. Te aviso cuando termine.`]) : null;
     }
     if (n.wa_humano) return avisar(n, [`💬 *${n.nombre}*: ${m.texto}`, '(La conversación la llevas tú: contesta a este mensaje o escríbele desde WhatsApp Business.)']);
