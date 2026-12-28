@@ -250,7 +250,7 @@ test('Del anuncio a su liga', { skip: !PG && 'sin PRUEBAS_PG_URL' }, async (t) =
     // Una más antes de empezar entra sola, sin otra pregunta.
     await manda(14); await hasta(async () => await cuantasDueno() === 9, 'la última'); await quieto(); assert.equal((await mes()).fotos_dueno.respuesta, 'si');
     const ver = { analizar: async (x) => { const an = { version: 1, tipo: 'foto_producto', calidad: 'buena', huella: `h${x.id}` }; await edb.q('UPDATE assets SET analisis=$2 WHERE id=$1', [x.id, JSON.stringify(an)]); return an; }, misma: (x, y) => x === y, catalogar: async (x) => x.fotos,
-      materialDe: async (x) => ({ folio: x.folio, nombre: x.nombre, giro: 'restaurante', direccion: {}, redes: {}, productos: [], resenas: [], preguntas: [], publicaciones: [], fotos: (await import('../src/mes/material.js')).fotosUtiles(await edb.assetsDe(ent)) }) };
+      materialDe: async (x) => ({ folio: x.folio, nombre: x.nombre, giro: 'restaurante', direccion: {}, redes: {}, productos: [], resenas: [], preguntas: [], publicaciones: [], fotos: (await import('../src/mes/material.js')).fotosUtiles((await edb.assetsDe(ent)).map((y) => ({ ...y, url: y.url.replace(/^http:/, 'https:') }))) }) };
     const r = (await F.pasadaFotos({ ahora: min(8), deps: ver })).usadas; assert.equal(r.length, 1); assert.ok(r[0].dias.length >= 1 && r[0].dias.length <= 15, `${r[0].dias.length}`); assert.ok(!r[0].dias.includes(3), 'la aprobada no se toca');
     const fin = (await q('SELECT estado, publicaciones FROM prospeccion.meses WHERE negocio_id=$1', [n.id]))[0]; assert.equal(fin.estado, 'videos'); assert.equal(fin.publicaciones.find((p) => p.dia === 3).estado, 'lista'); assert.equal(preguntas(), 2);
     // Un "sí" que contesta otra cosa no vuelve a rehacer nada.
