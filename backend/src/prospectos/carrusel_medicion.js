@@ -11,7 +11,7 @@ import { estadoMensaje, codigoDe } from './sin_whatsapp.js';
 import { TAMANOS, nombrePlantilla, pideBaja } from './carrusel.js';
 
 const API = () => (process.env.YCLOUD_API_URL || 'https://api.ycloud.com/v2').replace(/\/$/, '');
-const DE_CARRUSEL = `v.canal='whatsapp' AND v.paso=0 AND v.detalle->>'carrusel' = 'portadas'`;
+const DE_CARRUSEL = `v.canal='whatsapp' AND v.paso=0 AND v.detalle->>'carrusel' IN ('portadas','ver')`; // 'ver': el que sale cuando lo piden (escribe_ver.js)
 
 async function leerYcloud(ruta) {
   const r = await fetch(`${API()}${ruta}`, { headers: { 'X-API-Key': process.env.YCLOUD_API_KEY || '' }, signal: AbortSignal.timeout(20000) });

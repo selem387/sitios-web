@@ -163,7 +163,7 @@ export async function iniciar() {
   setTimeout(() => { import('./fechas_ensayo.js').then(async (x) => { await x.ensayar(); await x.ensayarIdeas(); }).catch((e) => console.error('[ensayo fechas]', e.message)); }, 90000).unref?.();
   setTimeout(() => { import('./prueba_video.js').then((x) => x.prepararPruebaVideo()).catch((e) => console.error('[prueba video]', e.message)); }, 50000).unref?.();
   setTimeout(() => { import('./prueba_fotos.js').then((x) => x.prepararPruebaFotos()).catch((e) => console.error('[prueba fotos]', e.message)); }, 50000).unref?.();
-  setTimeout(() => { import('./prueba_hola.js').then((x) => x.prepararPruebaHola()).catch((e) => console.error('[prueba hola]', e.message)); }, 55000).unref?.();
+  setTimeout(() => { import('./prueba_ver.js').then((x) => x.prepararPruebaVer()).catch((e) => console.error('[prueba ver]', e.message)); }, 55000).unref?.();
   // Con espera, para que los avisos de Stripe ya lleguen a este arranque y no al anterior.
   setTimeout(async () => { try { const E = await import('./encender_cobro.js'); await E.encenderCobroUnaVez({ mes: mesSiguiente() }); await E.comprobarCalendarioUnaVez(PRIMEROS[0], '2027-01'); await E.comprobarUnaRedUnaVez(); } catch (e) { console.error('[mes] cobro real', e.message); } }, 75000).unref?.();
   console.log(`[mes] de fondo; mes que se prepara: ${mesSiguiente()}`);

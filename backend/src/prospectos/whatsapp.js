@@ -8,7 +8,7 @@
 //   con la persona del equipo de Intiviso, se apaga en esa conversación y avisa a la operadora por Telegram.
 // - Toma de control: si alguien del equipo le escribe desde la app WhatsApp Business (coexistencia; YCloud manda
 //   whatsapp.smb.message.echoes / .created), Ari se apaga en esa conversación. Para que retome: /ari en Telegram.
-// - "Contésteme el hola" (24-dic-2026, hola.js): la operadora saluda a mano y, al contestar, al negocio le llegan sus publicaciones.
+// - "Escribe ver" (28-dic-2026, escribe_ver.js): el negocio escribe "ver" en la llamada y le llegan las portadas de sus páginas.
 // Variables: YCLOUD_API_KEY, YCLOUD_FROM (+525535753914), YCLOUD_PLANTILLA_PRIMER_MENSAJE, YCLOUD_IDIOMA (es_MX).
 import crypto from 'node:crypto';
 import cron from 'node-cron';
@@ -70,7 +70,7 @@ export async function enviarTexto(negocio, texto, { de = 'ari' } = {}) {
   return r;
 }
 
-/** Texto libre a un número, sin buscar su envío (hola.js: a esos negocios no se les ha escrito antes). El que llama guarda el mensaje. */
+/** Texto libre a un número, sin buscar su envío (anuncio.js: a esos negocios no se les ha escrito antes). El que llama guarda el mensaje. */
 export const mandarTexto = (destino, texto) => ycloud('/whatsapp/messages/sendDirectly', { from: FROM(), to: `+${String(destino).replace(/\D/g, '')}`, type: 'text', text: { body: String(texto).slice(0, 4000) } });
 
 /** Plantilla con nombre propio (seguimiento.js). Fuera de las 24 horas solo se puede escribir con plantilla aprobada. */
@@ -241,17 +241,15 @@ export async function entrante(cuerpo, deps) {
   const clasificar = deps.clasificar || (async (x) => clasificarTema({ ...x, llamar: (await import('../ari2/modelo.js')).llamarAnthropic }));
   const operadora = deps.operadora || (async (n) => (await import('./operadora.js')).nombreOperadora(n.operadora));
 
-  // "Contésteme el hola" (hola.js): con su interruptor apagado no hace nada. Si algo le falla, sigue lo de siempre.
-  const hola = deps.db ? deps.hola : await import('./hola.js');
-  const primero = async (f) => { try { return hola ? await f() : null; } catch (err) { console.error('[hola]', err.message); return null; } };
+  // "Escribe ver" (escribe_ver.js): con su interruptor apagado no hace nada. Si algo le falla, sigue lo de siempre.
+  const ver = deps.db ? deps.ver : await import('./escribe_ver.js');
+  const primero = async (f) => { try { return ver ? await f() : null; } catch (err) { console.error('[ver]', err.message); return null; } };
 
   const anuncio = deps.db ? deps.anuncio : await import('./anuncio.js');
   const delAnuncio = async (f) => { try { return anuncio ? await f(anuncio) : null; } catch (err) { console.error('[anuncio]', err.message); return null; } };
 
   const s = leerSaliente(cuerpo);
   if (s) {
-    const h = await primero(() => hola.alSaludar(s, { avisar, segundoPlano }));
-    if (h) return h;
     const n = await db.buscar(s.a);
     // Alguien del equipo le escribió a un café que llegó por el anuncio: el sistema se calla ahí (anuncio.js).
     if (!n) return (await delAnuncio((x) => x.alIntervenir(s))) || { atiende: false, operador: true };
@@ -274,11 +272,11 @@ export async function entrante(cuerpo, deps) {
 
   const m = leerEntrante(cuerpo);
   if (!m) return { atiende: false, motivo: 'sin mensaje' };
-  const h = await primero(() => hola.alContestar(m, { avisar, mandar: deps.mandar || mandarTexto, segundoPlano }));
-  if (h) return h;
+  const pidio = await primero(() => ver.alEscribir(m, { avisar, segundoPlano }));
+  if (pidio) return pidio;
   const n = await db.buscar(m.de);
   // El que llega por el anuncio (anuncio.js): con su interruptor apagado no hace nada.
-  if (!n) return (await delAnuncio((x) => x.alLlegar(m, { mandar: deps.mandar || mandarTexto, segundoPlano }))) || { atiende: false };
+  if (!n) return (await delAnuncio((x) => x.alLlegar(m, { mandar: deps.mandar || mandarTexto, segundoPlano }))) || (await primero(() => ver.desconocido(m))) || { atiende: false };
   if (!(await db.guardar(n.id, 'prospecto', m.texto, m.id))) return { atiende: true, repetido: true };
   await db.actualizar(n.id, { ultimo_entrante: new Date() });
   if (!deps.db) import('./ghl_embudo.js').then((g) => g.sincronizarUno(n.id)).catch(() => {});
