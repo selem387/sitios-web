@@ -7,9 +7,28 @@ import { alLlegar, migrarAnuncio } from './anuncio.js';
 
 // 1 (27-dic-2026): Tinoc Café, completo. 2 (28-dic-2026): dos restaurantes; el segundo no apareció en Google y ahí se quedó. 3: un restaurante
 // completo, con su Instagram y tres fotos. si: solo lo dice si el sistema acaba de preguntar eso.
-export const PLAN = { paso: 'ensayo-3', platicas: [
-  { cel: '0000000013', giro: 'restaurante', que: 'de punta a punta, con su Instagram y sus fotos', dice: ['¡Hola! Lo quiero para mi restaurante', 'Se llama Micaela Mar y Leña', { texto: 'Sí', si: /¿Es este\?/ }, { texto: '1', si: /Encontré varios/ }, 'Mi insta es @micaelamarylena', { foto: 7 }, { foto: 8 }, { foto: 9 }, 'Ya son todas'] },
+// 4 (28-dic-2026, Sebastián: "Ok." a una prueba completa con un salón de verdad, de alrededor de 1.10 dólares): el primero de la lista con fotos de sobra.
+export const PLAN = { paso: 'ensayo-4', platicas: [
+  { cel: '0000000014', giro: 'belleza', que: 'un salón de punta a punta, con sus fotos', candidatos: ['George Márquez Salón', 'Marbella Beauty Center', 'Robert Abuda Salón de Belleza', 'Vía Blonde', 'Ángel Aguilar Hair Studio', 'Romina Salón'],
+    dice: ['¡Hola! Lo quiero para mi salón', { nombre: true }, { texto: 'Sí', si: /¿Es este\?/ }, { texto: '1', si: /Encontré varios/ }, { foto: 7 }, { foto: 8 }, { foto: 9 }, 'Ya son todas'] },
 ] };
+/** Google da hasta 10 fotos por negocio. */
+export const FOTOS_ENSAYO = 10, RESENAS_ENSAYO = 20;
+/** El primer candidato que está en Google una sola vez, con fotos y reseñas de sobra. → su nombre, o null */
+export async function escogerParaEnsayo(candidatos, giro, { buscar = null, ficha = null, log = console.log } = {}) {
+  const L = await import('./anuncio_lugares.js');
+  buscar ||= L.buscarEnGoogle; ficha ||= (await import('./construir.js')).fichaGoogle;
+  for (const nombre of candidatos) {
+    try {
+      const r = L.elegir(nombre, await buscar(nombre, { giro }), { giro });
+      if (r.es !== 'uno') { log(`[ensayo anuncio] candidato ${nombre}: ${r.es}`); continue; }
+      const k = r.lugar.resenas >= RESENAS_ENSAYO ? (await ficha(r.lugar.place_id)).photos?.length || 0 : null;
+      log(`[ensayo anuncio] candidato ${nombre}: ${r.lugar.nombre}, ${r.lugar.resenas} reseñas${k === null ? '' : `, ${k} fotos`}`);
+      if (k >= FOTOS_ENSAYO) return nombre;
+    } catch (e) { log(`[ensayo anuncio] candidato ${nombre}: ${e.message}`); }
+  }
+  return null;
+}
 
 /** "Sus fotos" en el ensayo: las de su ficha de Google que el generador no usa (toma las 7 más grandes). */
 async function fotoDeGoogle(cel, i) {
@@ -30,9 +49,11 @@ export async function ensayar({ plan = PLAN, deps = {}, log = console.log } = {}
   for (const [i, p] of plan.platicas.entries()) {
     log(`[ensayo anuncio] ${plan.paso}, plática ${i + 1}: ${p.que}`);
     const dijo = [];
+    const suNombre = p.candidatos ? await escogerParaEnsayo(p.candidatos, p.giro, { ...deps, log }) : null;
+    if (p.candidatos && !suNombre) { log(`[ensayo anuncio] ${i + 1} ningún candidato sirve: no se prepara nada`); out.push({ ...p, dijo, estado: null }); continue; }
     for (const [k, x] of p.dice.entries()) {
       if (x.si && !x.si.test(dijo.at(-1) || '')) continue;
-      const texto = typeof x === 'string' ? x : x.texto || '(mandó una imagen)', imagen = x.foto === undefined ? {} : { imagen: { link: String(x.foto), pie: '' } };
+      const texto = typeof x === 'string' ? x : x.nombre ? `Se llama ${suNombre}` : x.texto || '(mandó una imagen)', imagen = x.foto === undefined ? {} : { imagen: { link: String(x.foto), pie: '' } };
       log(`[ensayo anuncio] ${i + 1} el negocio: ${texto}`);
       const t0 = Date.now(), trabajos = [];
       await alLlegar({ de: p.cel, texto, id: `${plan.paso}-${i}-${k}`, nombre: null, ...imagen }, { bajar: (im) => fotoDeGoogle(p.cel, Number(im.link)), ...deps, ensayo: true, giro: p.giro, segundoPlano: (f) => trabajos.push(f().catch((e) => log(`[ensayo anuncio] ${i + 1} FALLA: ${e.message}`))),

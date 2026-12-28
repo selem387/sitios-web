@@ -201,3 +201,11 @@ test('el Instagram que dio el negocio va antes que el de su ficha de Google', as
   const c = candidatosDe({ web: 'https://instagram.com/otra', redes: { instagram: { usuario: 'lasuya', del_dueno: true } } }); assert.equal(c.instagram, 'https://www.instagram.com/lasuya/'); assert.equal(c.fuente.instagram, 'el negocio');
   assert.equal(candidatosDe({ web: 'https://instagram.com/otra', redes: { instagram: { usuario: 'encontrada' } } }).instagram, 'https://www.instagram.com/otra/');
 });
+
+test('el ensayo escoge un salón que está una sola vez en Google y tiene fotos de sobra', async () => {
+  const { escogerParaEnsayo } = await import('../src/prospectos/anuncio_ensayo.js'), l = (nombre, resenas, place_id = nombre) => ({ place_id, nombre, direccion: 'C. 1, Centro', resenas }), vistas = [];
+  const google = { 'Salón Uno': [l('Salón Uno', 80, 'a'), l('Salón Uno', 80, 'b')], 'Salón Dos': [l('Salón Dos', 5)], 'Salón Tres': [l('Salón Tres', 90)], 'Salón Cuatro': [l('Salón Cuatro', 40)] };
+  const deps = { buscar: async (n) => google[n], ficha: async (id) => { vistas.push(id); return { photos: Array(id === 'Salón Tres' ? 4 : 10).fill({}) }; }, log: () => {} };
+  assert.equal(await escogerParaEnsayo(Object.keys(google), 'belleza', deps), 'Salón Cuatro'); assert.deepEqual(vistas, ['Salón Tres', 'Salón Cuatro'], 'no se paga la ficha del que ya no sirve');
+  assert.equal(await escogerParaEnsayo(['Salón Tres'], 'belleza', deps), null);
+});
