@@ -86,6 +86,16 @@ REGLA DURA: solo datos que aparecen abajo. Nada inventado (ni años, ni premios,
 - "estilo" y "personalidad" (3 palabras) según lo que transmite el lugar en reseñas y redes.
 Español de México, sin emojis.`;
 
+/** Lo que entendió la IA, con su forma (28-dic-2026, George Márquez Salón: contestó sin servicios, sin decir por qué, y sus seis páginas salieron sin
+ * servicios, sin reseñas y sin preguntas). A veces viene envuelto en otro objeto o con listas de puro texto. → el brief, o null si no trae servicios */
+export function briefEntendido(data) {
+  const obj = (x) => x && typeof x === 'object' && !Array.isArray(x), lista = (x, k) => (Array.isArray(x) ? x : []).map((i) => (typeof i === 'string' ? { [k]: i } : i)).filter((i) => obj(i) && String(i[k] || '').trim());
+  if (!obj(data)) return null;
+  const d = data.items ? data : Object.values(data).find((v) => obj(v) && v.items) || data, items = lista(d.items, 'nombre');
+  if (!items.length) return null;
+  return { ...d, items, testimonios: lista(d.testimonios, 'texto'), faq: lista(d.faq, 'pregunta').filter((x) => x.respuesta), personalidad: [].concat(d.personalidad || []).filter((x) => typeof x === 'string') };
+}
+
 /** Reseñas de 4 o 5 estrellas (22-dic-2026: la IA puso quejas de clientes como testimonios en la página del negocio). */
 export const soloDe4 = (reviews) => (reviews || []).filter((x) => x?.rating == null || x.rating >= 4);
 
@@ -102,7 +112,14 @@ export async function briefConIA(n, g, { pedir = pedirJSON } = {}) {
   };
   if (esSalon(n)) {
     const { atributos, ...suyos } = datos; // desayunos, para llevar, terraza: no son de un salón
-    return (await pedir({ system: `${PIDE_SALON}${instrucciones('textos')}`, contenido: JSON.stringify(suyos), schema: ESQUEMA_SALON, max_tokens: 1800 })).data || {};
+    let data;
+    for (let i = 0; i < 3; i++) {
+      data = (await pedir({ system: `${PIDE_SALON}${instrucciones('textos')}${i ? '\nIMPORTANTE: "items" no puede venir vacío ni dentro de otro objeto.' : ''}`, contenido: JSON.stringify(suyos), schema: ESQUEMA_SALON, max_tokens: 1800 })).data;
+      const bien = briefEntendido(data);
+      if (bien) return bien;
+      console.error(`[prospectos] brief del salón ${n.nombre} sin servicios, intento ${i + 1}: ${JSON.stringify(data ?? null).slice(0, 300)}`);
+    }
+    throw new Error('la IA no dijo sus servicios');
   }
   const r = await pedir({
     system: `Armas el brief de la página web de un restaurante o cafetería de Mérida a partir de su ficha pública de Google Maps y sus redes.
@@ -161,7 +178,7 @@ export async function construir(id, { mensaje = null } = {}) {
   await pdb.actualizar(id, { estado: 'construyendo', error: null });
   try {
     const g = await fichaGoogle(n.place_id);
-    const ia = await briefConIA(n, g).catch((err) => { console.error('[prospectos] brief IA', err.message); return {}; });
+    const ia = await briefConIA(n, g).catch((err) => { console.error('[prospectos] brief IA', err.message); if (esSalon(n)) throw err; return {}; }); // un salón no sale sin sus servicios
     const ig = n.redes?.instagram && typeof n.redes.instagram === 'object' ? n.redes.instagram : null;
     const fb = n.redes?.facebook && typeof n.redes.facebook === 'object' ? n.redes.facebook : null;
     const redes = {};

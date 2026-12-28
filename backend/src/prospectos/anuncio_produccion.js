@@ -18,7 +18,7 @@ import { encendido, interruptores } from './automaticos.js';
 import { DOMINIOS } from './correos.js';
 import { ajustes, aPersona, decirle, migrarAnuncio, poner, uno } from './anuncio.js';
 import { pasarFotos, suyasEn } from './anuncio_material.js';
-import { dolares, TOPE_CALENDARIO } from './anuncio_gasto.js';
+import { dolares, topeDe } from './anuncio_gasto.js';
 
 export const PUBLICACIONES = 30, MINIMO_PAGINAS = 4, REPASOS = 2, FALLOS = 3;
 const HORA = 3600e3, MERIDA_MS = 6 * HORA; // Mérida: UTC-6 todo el año
@@ -114,8 +114,8 @@ const PASOS = {
     if (!m) { await pasarFotos(n); await D.encargar(n); return a; } // las que llegaron durante la revisión entran en sus publicaciones
     if (m.por_revisar && !m.listo_en) { await D.encargar(n); return a; }
     if (m.estado !== 'listo') {
-      const g = dolares(m.gasto);
-      if (g > TOPE_CALENDARIO) return aPersona(a, `sus publicaciones pasaron del tope: llevan ${g.toFixed(2)} dólares de ${TOPE_CALENDARIO}`);
+      const g = dolares(m.gasto), tope = topeDe(a);
+      if (g > tope) return aPersona(a, `sus publicaciones pasaron del tope: llevan ${g.toFixed(2)} dólares de ${+tope.toFixed(2)}`);
       if (m.estado === 'error' && (Number(m.intentos) >= 6 || /^solo (?:tiene|salieron)/.test(m.error || ''))) return aPersona(a, `sus publicaciones no se pudieron terminar: ${m.error || 'hay que revisarlas'}`);
       return a; // las hace mes/index.js, un negocio a la vez
     }
@@ -315,6 +315,6 @@ export async function bitacora(decir = console.log) {
 }
 export function iniciarAnuncio() {
   if (!pdb.activo()) return;
-  setTimeout(() => bitacora().then(async () => { const E = await import('./anuncio_ensayo.js'); await E.ensayar(); await E.otraVezPaginas(); await E.otraVezMensaje(); for (const m of E.MUESTRAS) await E.muestraSalon(m); }).catch((e) => console.error('[anuncio] inicio', e.message)), 110000).unref?.();
+  setTimeout(() => bitacora().then(async () => { const E = await import('./anuncio_ensayo.js'); await E.ensayar(); await E.seguirEnsayo(); await E.otraVezPaginas(); await E.otraVezMensaje(); for (const m of E.MUESTRAS) await E.muestraSalon(m); }).catch((e) => console.error('[anuncio] inicio', e.message)), 110000).unref?.();
   setInterval(() => pasada().catch((e) => console.error('[anuncio]', e.message)), 60000).unref?.();
 }

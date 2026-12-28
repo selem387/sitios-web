@@ -4,14 +4,20 @@ import * as pdb from './db.js';
 import { usd } from '../mes/gasto.js';
 
 export const TOPE_CALENDARIO = 1.75;
+/** Un ensayo cuesta alrededor de 1.10 dólares, que fue lo que Sebastián aprobó (28-dic-2026): si va a pasar claramente de eso, se detiene. */
+export const TOPE_ENSAYO = 1.3;
+/** Cuánto pueden costar sus publicaciones. a: su fila de prospeccion.anuncios */
+export const topeDe = (a) => (a?.ensayo ? Math.max(0, TOPE_ENSAYO - dolares(a.gasto || {})) : TOPE_CALENDARIO);
 /** Dólares de un contador (mes/gasto.js o medidor.js). */
 export const dolares = (g) => { const u = usd(g); return u.ia + u.voz + u.oir + (Number(g?.otros) || 0); };
 const filas = async (sql, p) => (await pdb.q(sql, p).catch((e) => { if (['42P01', '42703'].includes(e.code)) return { rows: [] }; throw e; })).rows;
 
 /** f: su fila de prospeccion.meses. → función que dice por qué parar, o null si no es de los del anuncio */
-export async function frenoAnuncio(f, { tope = TOPE_CALENDARIO } = {}) {
-  if (!(await filas('SELECT 1 FROM prospeccion.anuncios WHERE negocio_id=$1 LIMIT 1', [f.negocio_id])).length) return null;
-  return (g) => (dolares(g) > tope ? `pasó de su tope de ${tope} USD` : null);
+export async function frenoAnuncio(f) {
+  const [a] = await filas('SELECT ensayo, gasto FROM prospeccion.anuncios WHERE negocio_id=$1 ORDER BY id DESC LIMIT 1', [f.negocio_id]);
+  if (!a) return null;
+  const tope = topeDe(a);
+  return (g) => (dolares(g) > tope ? `pasó de su tope de ${+tope.toFixed(2)} USD` : null);
 }
 /** Los que se quedaron en el camino (pasaron del tope, los ve una persona): su calendario a medias no sigue gastando. → [folios] */
 export const frenadosAnuncio = async () => (await filas(`SELECT DISTINCT n.folio FROM prospeccion.anuncios a JOIN prospeccion.negocios n ON n.id=a.negocio_id JOIN prospeccion.meses m ON m.negocio_id=n.id
