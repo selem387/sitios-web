@@ -68,10 +68,10 @@ export function registrarAnalizador(app, deps = {}) {
       const { loginUrl } = await import('../cuentas/index.js'), host = String(c.req.header('x-forwarded-host') || c.req.header('host') || '').split(':')[0];
       return { res: c.redirect(loginUrl(`https://${host}${c.req.method === 'GET' ? c.req.path : '/analizador'}`), 302) };
     }
-    if (cuenta.operador === 'general') return { cuenta };
-    if (await abierto()) return { cuenta };
-    // Con el pase se ve como lo vería un cliente, aunque la cuenta sea de una operadora.
-    return await traePase(c) ? { cuenta: { ...cuenta, operador: null } } : { res: html(c, V.paginaCerrada()) };
+    // Con el pase se ve como lo vería un cliente, aunque la cuenta sea de operador, también la general.
+    if (await traePase(c)) return { cuenta: { ...cuenta, operador: null } };
+    if (cuenta.operador === 'general' || await abierto()) return { cuenta };
+    return { res: html(c, V.paginaCerrada()) };
   };
   const con = (hacer, { post = false } = {}) => async (c) => {
     try {
@@ -128,6 +128,8 @@ export function registrarAnalizador(app, deps = {}) {
 
   app.get('/analizador/prueba/:llave', async (c) => {
     if (!pdb.activo() || !await pideCuenta(c)) return c.text('No encontrado', 404);
+    // /analizador/prueba/salir: se quita el pase de este navegador.
+    if (c.req.param('llave') === 'salir') { c.header('set-cookie', `${PASE}=; Path=/analizador; Max-Age=0; HttpOnly; Secure; SameSite=Lax`); return ir(c, '/analizador'); }
     if (!igual(c.req.param('llave'), await pase())) return html(c, V.paginaNoEsta(), 404);
     c.header('set-cookie', `${PASE}=${c.req.param('llave')}; Path=/analizador; Max-Age=${DIAS_PASE * 86400}; HttpOnly; Secure; SameSite=Lax`);
     return ir(c, '/analizador');
