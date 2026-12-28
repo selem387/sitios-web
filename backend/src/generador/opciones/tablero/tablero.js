@@ -28,7 +28,7 @@ export function portadaTablero({ titular, subtitulo, etiqueta, cta, wa, fotos, i
 /** Etiqueta "● texto" en los títulos de sección y nombre gigante desvanecido al final. */
 export function retocarTablero(html, { nombre }) {
   let h = html.replace(/(<section class="sec[^"]*" id="(servicios|faq|proceso)"><div class="wrap[^"]*">(?:<div class="faq-l">)?)<h2>([^<]+)<\/h2>/g, '$1<h2 class="tb-etq">$3</h2>');
-  h = h.replace(/<footer>/, `<p class="tb-gigante" aria-hidden="true">${esc(nombre)}</p><footer>`);
+  h = h.replace(/<footer>/, `<p class="tb-gigante" aria-hidden="true"${String(nombre || '').length > 14 ? ` style="font-size:min(170px,${Math.min(11, 180 / String(nombre).length).toFixed(1)}vw)"` : ''}>${esc(nombre)}</p><footer>`);
   return h;
 }
 

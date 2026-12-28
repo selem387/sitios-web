@@ -155,3 +155,9 @@ test('una propuesta sin las fotos del negocio no pasa la revisión', async () =>
   assert.equal(r.ok, false);
   assert.ok(r.motivos.some((x) => /sin fotos del negocio/.test(x)));
 });
+
+test('lo que Google enseña en su propio mapa no hace fallar a una página; algo encima del mapa, sí', async () => {
+  const { soloMapaDeGoogle } = await import('../src/prospectos/revision_auto.js');
+  for (const t of ['Google Maps muestra nombres de otros negocios', 'En el mapa se cortan los nombres de los vecinos', 'La tarjeta de Google corta un nombre en el mapa']) assert.ok(soloMapaDeGoogle(t), t);
+  for (const t of ['El botón tapa el mapa', 'El mapa se sale de la pantalla', 'El nombre se corta en el celular', 'El mapa se ve vacío', 'Las tarjetas de servicios están vacías; el mapa carga bien', 'El menú está cortado en celular y el mapa también', 'El WhatsApp flotante cubre el mapa', 'El mapa se corta por el borde derecho', 'El mapa muestra otros negocios y el título está cortado', 'El mapa está mal']) assert.ok(!soloMapaDeGoogle(t), t);
+});

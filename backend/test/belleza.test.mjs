@@ -151,3 +151,36 @@ test('el texto de "El salón" no cuenta un origen que nadie dio ni dice lo que n
   assert.equal(sinAusencias(t), 'Luna es un salón en Caucel. Aquí te cortan y te pintan el cabello.');
   assert.match(sinAusencias('Luna nació en 2015 con dos sillas. Hoy somos cinco.', 'Abrió en 2015'), /nació en 2015/);
 });
+
+test('la página de un salón no afirma lo que nadie dijo; lo que cuentan sus clientas sí vale (George Márquez Salón)', async () => {
+  const { prometeDeMas, cuidarSalon, describirSalon, SIN_PROMESA } = await import('../src/generador/giros/belleza_textos.js');
+  for (const t of ['Alisa y da forma, sin formol.', 'Para recuperar la salud y vitalidad del cabello', 'Tratamiento reparador', 'Color duradero', 'Te lo garantizamos', 'Uñas sin maltratar', 'Trabajamos con un equipo pequeño', '0% formol', 'No contiene formol', 'Reconstrucción capilar', 'Previene la caída', 'Con certificación internacional', 'Más de 20 años de experiencia', 'Hidrata a profundidad']) assert.ok(prometeDeMas(t), t);
+  for (const t of ['Corte a tu medida con lavado', 'Rizado permanente', 'Peinado para fiestas y bodas', 'Color completo o retoque de raíz', 'Certificados de regalo', 'Reparación de uñas rotas', 'No atendemos sin cita', 'Salud y Belleza Mérida', 'Nuestro equipo de estilistas te recibe', 'Brillo intenso para labios', 'Limpieza facial profunda']) assert.ok(!prometeDeMas(t), t);
+  assert.ok(!prometeDeMas('Alisado sin formol', 'Me encanta que es sin formol'));
+  const brief = { negocio: { subtipo: 'belleza' }, oferta: { diferenciador: 'Trato amable. Reparan tu cabello.', items: [{ nombre: 'Alisado', descripcion_corta: 'Alisa sin formol' }, { nombre: 'Corte', descripcion_corta: 'Corte con lavado' }] }, faq: [{ pregunta: '¿Daña?', respuesta: 'No, es sin químicos' }], confianza: {} };
+  const textos = { sobre: 'Un salón en Caucel. Cuidamos la salud de tu cabello.', variantes: [{ titular: 'Cabello sano siempre', subtitulo: 'Agenda tu cita.' }, { titular: 'Tu próximo corte', subtitulo: 'Color duradero. Estamos en Caucel.' }] };
+  const c = cuidarSalon(brief, textos);
+  assert.equal(c.brief.oferta.items[0].descripcion_corta, SIN_PROMESA[0]); assert.equal(c.brief.oferta.items[1].descripcion_corta, 'Corte con lavado');
+  assert.equal(c.brief.oferta.diferenciador, 'Trato amable.'); assert.equal(c.brief.faq.length, 0); assert.equal(c.textos.sobre, 'Un salón en Caucel.');
+  assert.deepEqual(c.textos.variantes.map((v) => v.titular), ['Tu próximo corte', 'Tu próximo corte']); assert.equal(c.textos.variantes[1].subtitulo, 'Estamos en Caucel.');
+  assert.equal(brief.oferta.items[0].descripcion_corta, 'Alisa sin formol', 'no cambia el original');
+  // Lo que el dueño le contó a Ari de sus servicios no se borra; y nunca queda un titular vacío.
+  const suyo = { ...brief, oferta: { items: [{ nombre: 'Color', descripcion_corta: 'Tintes sin amoniaco' }] }, negocio: { nombre: 'Luna' } }, uno = { variantes: [{ titular: 'Cabello sano' }], sobre: 'Usamos tintes sin amoniaco.', info: ['Sin amoniaco', 'Sin formol'] };
+  assert.equal(cuidarSalon(suyo, uno, { dueno: true }).textos.sobre, 'Usamos tintes sin amoniaco.'); assert.deepEqual(cuidarSalon(suyo, uno, { dueno: true }).textos.info, ['Sin amoniaco']);
+  assert.equal(cuidarSalon(suyo, uno).textos.sobre, ''); assert.equal(cuidarSalon(suyo, uno).textos.variantes[0].titular, 'Tu cita en Luna');
+  let pidio = 0; const con = (t) => async (o) => { pidio++; assert.deepEqual(JSON.parse(o.contenido), { s1: 'Alisado' }); return { data: { s1: t } }; };
+  assert.equal((await describirSalon(brief, textos, { pedir: con('Cabello lacio, con cita previa') })).textos.descripciones.Alisado, 'Cabello lacio, con cita previa');
+  assert.equal((await describirSalon(brief, textos, { pedir: con('Repara y alisa') })).textos.descripciones.Alisado, SIN_PROMESA[0]);
+  assert.equal((await describirSalon(brief, textos, { pedir: async () => { throw new Error('sin red'); } })).textos.descripciones.Alisado, SIN_PROMESA[0]); assert.equal(pidio, 2);
+});
+
+test('el brief que llega entero como texto, con saltos de línea o comillas de una reseña, se entiende', async () => {
+  const { briefEntendido } = await import('../src/prospectos/construir.js');
+  assert.equal(briefEntendido({ _texto: '{"diferenciador":"dicen "buenísimo" todas","items":["Corte","Color"]}' })?.items.length, 2);
+  assert.equal(briefEntendido({ _texto: '{"diferenciador":"cortado a la mit' }), null);
+});
+
+test('un nombre largo cabe entero al pie de Tablero y de Navaja', async () => {
+  const { CSS_NAVAJA } = await import('../src/generador/opciones/navaja/navaja.js');
+  assert.match(CSS_NAVAJA, /\.nq-pie-logo \.nq-marca b\{white-space:normal;overflow:visible/);
+});

@@ -19,6 +19,7 @@ import { atenderMostradas, clasificarImagenesPedido } from './propuestas_cambios
 import { construirDireccion, PRESETS, LISTA_PRESETS } from '../generador/estilo_ref.js';
 import { reLigaPropuesta } from '../generador/opciones/letras.js';
 import { instrucciones } from '../generador/reglas_activas.js';
+import { cuidarSalon } from '../generador/giros/belleza_textos.js';
 
 const RE_LIGA_PROPUESTA = reLigaPropuesta();
 
@@ -229,7 +230,8 @@ export async function mostrar(e, brief, mat, { ronda = 0, excluir = [], minimoLi
   if (excluir.length && !esLegado(mapa) && mapa.lista.filter((l) => !excluir.includes(l)).length >= 4) mapa = { ...mapa, excluir: [...new Set(excluir)] };
   const ref = brief.negocio?.arquetipo === 'restaurante' ? { brief, plano_ref: null, fallo: null } : await prepararReferencia(e, brief, mat, mapa);
   brief = ref.brief;
-  const textos = await textosPropuestas(brief, mat, { mapa, reglas: instrucciones('textos') });
+  let textos = await textosPropuestas(brief, mat, { mapa, reglas: instrucciones('textos') });
+  if (brief.negocio?.subtipo === 'belleza') textos = cuidarSalon(brief, textos, { dueno: true }).textos;
   const prev = brief.marca?.propuestas || {};
   // Agente de revisión visual y corrección (10-nov-2026): antes de mandarlas, cada opción se revisa (código + IA) y las
   // que fallan se corrigen y se vuelven a revisar. Solo se mandan las que pasan; con menos de 4, se intenta otra ronda.

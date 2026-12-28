@@ -6,8 +6,10 @@ import { usd } from '../mes/gasto.js';
 export const TOPE_CALENDARIO = 1.75;
 /** Un ensayo cuesta alrededor de 1.10 dólares, que fue lo que Sebastián aprobó (28-dic-2026): si va a pasar claramente de eso, se detiene. */
 export const TOPE_ENSAYO = 1.3;
+/** El freno mira lo ya gastado: con este margen, la última publicación en curso no lo deja arriba del tope. */
+const MARGEN = 0.05;
 /** Cuánto pueden costar sus publicaciones. a: su fila de prospeccion.anuncios */
-export const topeDe = (a) => (a?.ensayo ? Math.max(0, TOPE_ENSAYO - dolares(a.gasto || {})) : TOPE_CALENDARIO);
+export const topeDe = (a) => (a?.ensayo ? Math.max(0, TOPE_ENSAYO - MARGEN - dolares(a.gasto || {})) : TOPE_CALENDARIO);
 /** Dólares de un contador (mes/gasto.js o medidor.js). */
 export const dolares = (g) => { const u = usd(g); return u.ia + u.voz + u.oir + (Number(g?.otros) || 0); };
 const filas = async (sql, p) => (await pdb.q(sql, p).catch((e) => { if (['42P01', '42703'].includes(e.code)) return { rows: [] }; throw e; })).rows;

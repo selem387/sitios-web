@@ -21,6 +21,8 @@ import { pasarFotos, suyasEn } from './anuncio_material.js';
 import { dolares, topeDe } from './anuncio_gasto.js';
 
 export const PUBLICACIONES = 30, MINIMO_PAGINAS = 4, REPASOS = 2, FALLOS = 3;
+/** Dólares que cuestan las 30 publicaciones de un negocio, con sus videos: Tinoc Café, 0.96 (27-dic-2026). */
+const FALTA_PARA_LAS_30 = 0.9;
 const HORA = 3600e3, MERIDA_MS = 6 * HORA; // Mérida: UTC-6 todo el año
 
 /* ---------------- Avisos a Sebastián ---------------- */
@@ -78,7 +80,7 @@ export async function darDeAlta(a, lugar) {
 
 /* ---------------- Los pasos ---------------- */
 
-const sumar = async (id, g) => { const f = await uno('SELECT gasto FROM prospeccion.anuncios WHERE id=$1', [id]), t = structuredClone(f?.gasto || {}); t.ia ||= {}; t.otros = (t.otros || 0) + (g.otros || 0);
+export const sumar = async (id, g) => { const f = await uno('SELECT gasto FROM prospeccion.anuncios WHERE id=$1', [id]), t = structuredClone(f?.gasto || {}); t.ia ||= {}; t.otros = (t.otros || 0) + (g.otros || 0);
   for (const [m, x] of Object.entries(g.ia || {})) { const y = t.ia[m] ||= { veces: 0, entra: 0, sale: 0 }; y.veces += x.veces; y.entra += x.entra; y.sale += x.sale; }
   await poner(id, { gasto: t }); };
 /** Pasa al siguiente y anota cuánto tardó este. */
@@ -98,7 +100,7 @@ const PASOS = {
     return sigue(a, 'revision');
   },
   async revision(a, n, D) {
-    const { inicial, final, metodo } = await D.revisar(n);
+    const { inicial, final, metodo } = await D.revisar(n, { regenerar: !(a.ensayo && dolares(a.gasto || {}) > 0.5) }); // un ensayo no gasta en hacerlas otra vez
     const paginas = { al_inicio: inicial.buenas, buenas: final.buenas, total: final.total, metodo, motivos: (final.motivos || []).slice(0, 6) };
     console.log(`[anuncio] ${n.folio} revisión de sus páginas: pasan ${final.buenas} de ${final.total} (${metodo})${paginas.motivos.length ? ` · ${paginas.motivos.join(' | ').slice(0, 500)}` : ''}`);
     if (final.veredicto !== 'aprobada' || final.buenas < MINIMO_PAGINAS) {
@@ -111,6 +113,8 @@ const PASOS = {
   },
   async calendario(a, n, D) {
     const m = await uno('SELECT * FROM prospeccion.meses WHERE negocio_id=$1 ORDER BY mes DESC LIMIT 1', [n.id]);
+    // Un ensayo no empieza las publicaciones si no le van a alcanzar: quedarían a medias y ya pagadas. Aquí ya está sumado lo que costó su revisión.
+    if (!m && a.ensayo && topeDe(a) < FALTA_PARA_LAS_30) return aPersona(a, `sus páginas pasaron (${a.revision?.paginas?.buenas} de ${a.revision?.paginas?.total}), pero al ensayo le quedan ${topeDe(a).toFixed(2)} USD y las 30 publicaciones cuestan cerca de ${FALTA_PARA_LAS_30}`);
     if (!m) { await pasarFotos(n); await D.encargar(n); return a; } // las que llegaron durante la revisión entran en sus publicaciones
     if (m.por_revisar && !m.listo_en) { await D.encargar(n); return a; }
     if (m.estado !== 'listo') {
@@ -260,7 +264,7 @@ export async function atenderBotonAnuncio(cq, { mandar = null } = {}) {
 export async function piezas(mas = {}) {
   const O = () => import('./operadora.js');
   return { encendido, regenerar: async (id) => (await O()).regenerar(id), pideRegenerar: (await O()).pideRegenerar, redes: async (n) => (await import('./redes_enriquecer.js')).enriquecerYa(n),
-    revisar: async (n) => (await import('./revision_auto.js')).revisarYArreglar(n), encargar: async (n) => (await import('../mes/generar.js')).encargarPrimero(n), mandar: async (...x) => (await import('./whatsapp.js')).mandarTexto(...x), ...mas };
+    revisar: async (n, o) => (await import('./revision_auto.js')).revisarYArreglar(n, o), encargar: async (n) => (await import('../mes/generar.js')).encargarPrimero(n), mandar: async (...x) => (await import('./whatsapp.js')).mandarTexto(...x), ...mas };
 }
 
 async function unPaso(a, D) {

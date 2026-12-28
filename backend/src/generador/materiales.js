@@ -548,6 +548,7 @@ export async function recorteSirve(l, { negocio = '', leer = null } = {}) {
     const v = leer ? await leer(l) : await visionJSON(await sharp(await descargar(l.url)).flatten({ background: '#9a9a9a' }).resize(700, 700, { fit: 'inside' }).jpeg({ quality: 88 }).toBuffer(), 'image/jpeg', negocio, PROMPT_LOGO(negocio));
     if (typeof v?.sirve !== 'boolean') return null;
     console.log(`[materiales] logo de una foto de ${negocio || '?'}: ${v.sirve ? 'sirve' : 'no sirve, va su nombre en letras'} (${String(v.que_se_ve || '').slice(0, 160)})`);
+    if (l.a?.analisis) l.a.analisis.logo_sirve = { ...l.a.analisis.logo_sirve, [l.url]: v.sirve };
     if (l.a?.id) await db.q(`UPDATE assets SET analisis = analisis || jsonb_build_object('logo_sirve', $2::jsonb) WHERE id=$1`, [l.a.id, JSON.stringify({ [l.url]: v.sirve })]).catch(() => {});
     return v.sirve;
   } catch (e) { console.warn('[materiales] revisar logo:', e.message); return null; }
@@ -567,6 +568,7 @@ export async function notaDePortada(f, a, { negocio = '', leer = null } = {}) {
     if (!(n >= 1 && n <= 5)) return null;
     const nota = v.chueca || n < 2 ? 0 : Math.max(0, Math.round(n) - Boolean(v.oscura) - Boolean(v.desordenada));
     console.log(`[materiales] portada de ${negocio || '?'}: ${nota}${v.chueca ? ', chueca' : ''} (${String(v.que_se_ve || '').slice(0, 120)})`);
+    if (a?.analisis) a.analisis.portada_nota = nota;
     if (a?.id) await db.q(`UPDATE assets SET analisis = analisis || jsonb_build_object('portada_nota', $2::int) WHERE id=$1`, [a.id, nota]).catch(() => {});
     return nota;
   } catch (e) { console.warn('[materiales] nota de portada:', e.message); return null; }
@@ -847,7 +849,11 @@ async function procesarMaterialesBase(entrevistaId, brief = {}, { aceptarLoQueHa
     // Otra versión del logo (10-nov-2026, caso El Rincón del Mayab: su logo sobre fondo negro salió como única foto de
     // una "Galería"). Un archivo que ES un logo distinto al elegido, o una imagen sin personas donde el logo ocupa casi
     // todo, no es una foto de trabajo: va como marca en el pie de página, nunca en galerías ni en el slider.
-    if (r.tipo === 'logo' || esVersionLogo(r)) {
+    // La foto de una taza o de una tarjeta con su nombre no es otra versión de su logo: ya se miró y no sirve de logo (28-dic-2026, George Márquez Salón:
+    // salía recortada al pie de todas sus páginas).
+    const noEsLogo = esSalon(brief) && Object.values(a.analisis?.logo_sirve || {}).includes(false);
+    if (noEsLogo && r.tipo === 'logo') { res.local.push({ ...f, tipo: 'foto_local', calidad: 'regular' }); continue; }
+    if (!noEsLogo && (r.tipo === 'logo' || esVersionLogo(r))) {
       if (copiaDelLogo(a, r)) { res.usables[res.usables.length - 1].urls.push(res.logo.url); res.duplicadas.push({ copia: a.clave, se_queda: origenLogo.a.clave }); continue; }
       if (f.url !== res.logo?.url && !res.logos_extra.some((x) => x.url === f.url)) res.logos_extra.push({ ...f, tipo: 'logo_extra' });
       continue;
@@ -881,6 +887,11 @@ async function procesarMaterialesBase(entrevistaId, brief = {}, { aceptarLoQueHa
   const prioridad = (t) => ({ foto_local: 3, foto_trabajo: 2, foto_fundador: 1 }[t] || 0);
   let candidatas = res.fotos.filter((f) => f.ancho >= MIN_HERO && !f.recorte).sort((p, q) => prioridad(q.tipo) - prioridad(p.tipo) || q.ancho - p.ancho);
   if (esSalon(brief)) candidatas = await ordenarPortadas(candidatas, { negocio, assetDe: (f) => analisis.find((x) => x.a.clave === f.clave)?.a });
+  // Una foto chueca que venía de Google no se pone si hay de sobra; las que mandó el negocio se usan todas.
+  if (esSalon(brief)) {
+    const chuecas = new Set(analisis.filter((x) => x.a.analisis?.portada_nota === 0 && /Google Maps/i.test(x.a.nota || '')).map((x) => x.a.clave));
+    if (chuecas.size && res.fotos.filter((f) => !chuecas.has(f.clave)).length >= 6) for (const k of ['fotos', 'trabajos', 'local', 'usables']) res[k] = res[k].filter((f) => !chuecas.has(f.clave));
+  }
   if (esSalon(brief)) for (const k of ['trabajos', 'local']) res[k].sort((p, q) => (p.calidad === 'regular') - (q.calidad === 'regular'));
   res.hero = elegida && /^foto_/.test(elegida.r.tipo) && elegida.r.contenido.ancho >= MIN_HERO ? { url: elegida.r.contenido.url, alt: elegida.r.descripcion, tipo: elegida.r.tipo } : candidatas[0] || null;
   // Lo que dijo el cliente manda sobre los colores detectados en el logo.
