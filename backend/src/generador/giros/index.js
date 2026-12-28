@@ -33,7 +33,8 @@ export function varianteDe(negocio = {}) {
   if (!g) return null;
   const sub = negocio.subtipo_resuelto || negocio.subtipo;
   const texto = `${negocio.giro_texto || ''} ${negocio.descripcion_redes || ''}`;
-  const [id, v] = Object.entries(g.variantes).find(([, x]) => x.subtipos.includes(sub))
+  const [id, v] = Object.entries(g.variantes).find(([, x]) => x.manda && (x.subtipos.includes(sub) || x.detectar.test(texto)))
+    || Object.entries(g.variantes).find(([, x]) => x.subtipos.includes(sub))
     || (!sub && Object.entries(g.variantes).find(([, x]) => x.detectar?.test(texto)))
     || [g.porOmision, g.variantes[g.porOmision]];
   return { giro: g.id, variante: id, ...v };

@@ -6,9 +6,11 @@
 //   cuotas:  cuántas de cada 30, por tipo de publicación.
 //   angulos: de 0 a 1, qué tan bien va cada ángulo en ese giro.
 
+import { ES_BELLEZA } from '../generador/giros/belleza.js';
+
 /** Los tipos de publicación y qué ángulos (guion.js) caen en cada uno. */
 export const TIPOS = {
-  producto: { que: 'un producto, platillo o servicio concreto', angulos: ['producto', 'antojo', 'comparacion', 'detalle', 'lista'] },
+  producto: { que: 'un producto, platillo o servicio concreto', salon: 'un servicio o trabajo concreto', angulos: ['producto', 'antojo', 'comparacion', 'detalle', 'lista'] },
   oferta: { que: 'una oferta vigente o un plan (a qué venir, con quién, en qué ocasión)', angulos: ['promocion', 'precio', 'evento', 'ocasion', 'para_quien'] },
   resena: { que: 'lo que dijo un cliente', angulos: ['resena', 'confianza'] },
   duda: { que: 'una duda que frena a quien quiere ir', angulos: ['pregunta_frecuente', 'guia', 'servicio', 'horario', 'ubicacion'] },
@@ -33,7 +35,9 @@ export const AJUSTES = {
     cuotas: { producto: 6, oferta: 3, resena: 6, duda: 10, compartir: 3, lugar: 2 },
     angulos: { antojo: 0, comparacion: 0.5, pregunta_frecuente: 1, guia: 1, confianza: 0.9, reto: 0.2, etiqueta: 0.4, ambiente: 0.6 },
   },
+  // Salones de belleza, uñas y barberías: el trabajo que se ve en la foto y lo que dicen sus clientas; un salón no se "antoja".
+  belleza: { cuotas: { producto: 9, oferta: 4, resena: 6, duda: 5, compartir: 4, lugar: 2 }, angulos: { producto: 1, antojo: 0, detalle: 0.8, ocasion: 0.9, etiqueta: 0.8, reto: 0.3 } },
   tienda: { cuotas: { producto: 11, oferta: 5, resena: 4, duda: 4, compartir: 4, lugar: 2 }, angulos: { producto: 1, antojo: 0.6, comparacion: 0.9, detalle: 0.8, ocasion: 0.8 } },
 };
 /** Giros más finos que los de la página web: el primero que coincida manda. */
-export const FINOS = [['cafeteria', /\bcaf(e|es|eteria\w*)\b|\bcoffee\b/]];
+export const FINOS = [['cafeteria', /\bcaf(e|es|eteria\w*)\b|\bcoffee\b/], ['belleza', ES_BELLEZA]];

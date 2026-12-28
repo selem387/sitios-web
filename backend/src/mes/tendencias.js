@@ -9,6 +9,7 @@
 // Interruptor 'tendencias_mes' (automaticos.js), APAGADO hasta que Sebastián diga.
 import * as pdb from '../prospectos/db.js';
 import { comprobar } from './guion.js';
+import { FORMATOS } from './belleza.js';
 
 export const CUANTAS = 4;
 const VUELTAS = 3;
@@ -37,7 +38,7 @@ export const CONOCIDOS = [
     cumple: (p) => p.escenas.length >= 3 && dice(p, 0, /\bcosas\b.*\bsentido\b/) },
   { id: 'dime_que_pides', nombre: 'Dime qué pides y te digo quién eres', gancho: '"Dime qué pides y te digo quién eres"',
     estructura: ['El gancho', 'Un producto suyo y la clase de persona que lo pide, con cariño', 'Otro producto y su persona', 'Se pregunta cuál eres'],
-    sirve: (m) => m.fotos.filter((f) => f.nombre).length >= 2, cumple: (p) => dice(p, 0, /\bdime que pides\b/) },
+    sirve: (m) => m.fotos.filter((f) => f.nombre).length >= 2, cumple: (p) => dice(p, 0, /\bdime que (pides|te haces)\b/) },
   { id: 'primera_vez', nombre: 'Si vienes por primera vez', gancho: '"Si es tu primera vez aquí, haz esto"',
     estructura: ['El gancho', 'El primer paso, concreto', 'El segundo', 'El tercero y la invitación'],
     cumple: (p) => p.escenas.length >= 3 && dice(p, 0, /\bprimera vez\b/) },
@@ -61,7 +62,7 @@ export function utiles(lista) {
  */
 export function enOrden(estudio, m, { uso = {}, semilla = 0 } = {}) {
   const menos = (a, b) => (uso[a.id] || 0) - (uso[b.id] || 0);
-  const giro = CONOCIDOS.map((_, i) => CONOCIDOS[(i + (semilla * CUANTAS) + Math.floor(semilla / 2)) % CONOCIDOS.length]).filter((t) => !t.sirve || t.sirve(m)).map(({ id, nombre, gancho, estructura }) => ({ id, nombre, gancho, estructura, origen: 'conocido' }));
+  const giro = CONOCIDOS.map((_, i) => CONOCIDOS[(i + (semilla * CUANTAS) + Math.floor(semilla / 2)) % CONOCIDOS.length]).filter((t) => !t.sirve || t.sirve(m)).map(({ id, nombre, gancho, estructura }) => ({ id, nombre, gancho, estructura, origen: 'conocido', ...(m.belleza ? FORMATOS[id] : {}) }));
   return [...estudio.filter((t) => !uso[t.id]), ...giro.sort(menos)];
 }
 

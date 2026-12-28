@@ -15,6 +15,7 @@ import { mostrar } from '../entrevista/propuestas.js';
 import * as pdb from './db.js';
 import { enNuestraVoz, sinEmojis } from '../generador/kit/voz.js';
 import { instrucciones } from '../generador/reglas_activas.js';
+import { esBelleza } from '../generador/giros/belleza.js';
 
 const KEY = () => process.env.GOOGLE_PLACES_KEY || '';
 const DIR = path.join(config.dataDir, 'chat');
@@ -70,10 +71,25 @@ const ESQUEMA = {
   required: ['giro_texto', 'subtipo', 'estilo', 'items'],
 };
 
+/** Salones de belleza, uñas y barberías (28-dic-2026, Sebastián: "Sí, salones"). Lo demás se sigue haciendo como restaurante o cafetería. */
+export const esSalon = (n) => n.giro === 'belleza' || esBelleza(n.tipo);
+const { subtipo: _s, servicio: _v, ...SUYO } = ESQUEMA.properties;
+const ESQUEMA_SALON = { type: 'object', properties: SUYO, required: ['giro_texto', 'estilo', 'items'] };
+const PIDE_SALON = `Armas el brief de la página web de un salón de belleza de Mérida (o una estética, barbería o estudio de uñas) a partir de su ficha pública de Google Maps y sus redes.
+REGLA DURA: solo datos que aparecen abajo. Nada inventado (ni años, ni premios, ni certificaciones, ni técnicas, ni marcas, ni precios, ni promociones). No prometas resultados ni hables de problemas de piel, uñas, cabello o salud.
+- "giro_texto": qué es, en 2 a 5 palabras ("Salón de belleza", "Estudio de uñas", "Barbería").
+- "items": 4 a 9 servicios que se mencionan en reseñas, resumen o bio (marca 3 o 4 como destacado). Si casi no hay datos, usa los servicios evidentes por el tipo de negocio, sin técnicas inventadas (p. ej. "Corte de cabello", "Peinado", "Manicure").
+- "diferenciador": lo que más elogian en las reseñas, en una frase (vacío si no hay).
+- "historia_corta": solo si la bio o la intro la cuenta; si no, vacío.
+- "testimonios": hasta 3 reseñas reales de 4 o 5 estrellas, recortadas a lo esencial SIN cambiar sus palabras, con el nombre de pila del autor. Ninguna que hable de la salud, la edad o el cuerpo de alguien.
+- "faq": 2 a 4 preguntas cuya respuesta esté en los datos (horarios no, eso va aparte).
+- "estilo" y "personalidad" (3 palabras) según lo que transmite el lugar en reseñas y redes.
+Español de México, sin emojis.`;
+
 /** Reseñas de 4 o 5 estrellas (22-dic-2026: la IA puso quejas de clientes como testimonios en la página del negocio). */
 export const soloDe4 = (reviews) => (reviews || []).filter((x) => x?.rating == null || x.rating >= 4);
 
-async function briefConIA(n, g) {
+export async function briefConIA(n, g, { pedir = pedirJSON } = {}) {
   const ig = n.redes?.instagram && typeof n.redes.instagram === 'object' ? n.redes.instagram : null;
   const fb = n.redes?.facebook && typeof n.redes.facebook === 'object' ? n.redes.facebook : null;
   const datos = {
@@ -84,7 +100,11 @@ async function briefConIA(n, g) {
     instagram: ig && { bio: ig.bio, categoria: ig.categoria, ultimas_publicaciones: (ig.ultimas || []).length },
     facebook: fb && { intro: fb.intro, categorias: fb.categorias },
   };
-  const r = await pedirJSON({
+  if (esSalon(n)) {
+    const { atributos, ...suyos } = datos; // desayunos, para llevar, terraza: no son de un salón
+    return (await pedir({ system: `${PIDE_SALON}${instrucciones('textos')}`, contenido: JSON.stringify(suyos), schema: ESQUEMA_SALON, max_tokens: 1800 })).data || {};
+  }
+  const r = await pedir({
     system: `Armas el brief de la página web de un restaurante o cafetería de Mérida a partir de su ficha pública de Google Maps y sus redes.
 REGLA DURA: solo datos que aparecen abajo. Nada inventado (ni años, ni premios, ni platillos, ni precios, ni promociones).
 - "items": 4 a 9 productos o categorías que se mencionan en reseñas, resumen o bio (marca 3 o 4 como destacado). Si casi no hay datos, usa las categorías evidentes por el tipo de negocio sin nombres de platillos inventados (p. ej. "Desayunos", "Café").
@@ -112,6 +132,22 @@ function direccion(g, n) {
 
 const soloDigitos = (t) => String(t || '').replace(/\D/g, '').replace(/^52/, '').slice(-10);
 
+/** El brief con el que se hacen sus páginas: lo de Google y sus redes, y lo que entendió la IA. */
+export function armarBrief(n, g, ia, { redes = {}, testimonios = [], logo = false } = {}) {
+  const salon = esSalon(n), tel = soloDigitos(n.celular || n.telefono);
+  return {
+    negocio: { nombre: n.nombre, giro_texto: ia.giro_texto || n.tipo, ...(salon ? { arquetipo: 'servicios', subtipo: 'belleza' } : { arquetipo: 'restaurante', subtipo: ia.subtipo || (/caf/i.test(n.tipo || '') ? 'cafeteria_panaderia' : 'restaurante') }), subtipo_fuente: 'prospeccion', ciudad: 'Mérida', estado: 'Yucatán', modalidad: 'local', tamano: 'equipo_pequeno' },
+    oferta: { items: (ia.items || []).slice(0, 9), diferenciador: ia.diferenciador || '', mostrar_precios: false },
+    marca: { estilo: ia.estilo || 'calido', personalidad: (ia.personalidad || []).slice(0, 3), tono_textos: 'tu', tiene_logo: logo },
+    confianza: { historia_corta: ia.historia_corta || '', testimonios, cifras: n.resenas ? [`${n.resenas.toLocaleString('es-MX')} reseñas en Google${n.rating ? ` con ${n.rating} estrellas` : ''}`] : [] },
+    faq: (ia.faq || []).slice(0, 4).map((x) => ({ ...x, respuesta: enNuestraVoz(x.respuesta) })),
+    contacto: { whatsapp: tel || null, horarios: horarios(g), direccion: direccion(g, n), redes, email: n.correo || null, mensaje_whatsapp_inicial: `Hola, vi su página y quiero ${salon ? 'agendar una cita' : 'hacer un pedido'} en ${n.nombre}` },
+    modulos: salon ? {} : { servicio: ia.servicio || (g.delivery ? 'mixto' : 'comer_aqui'), restaurante: { reservaciones: Boolean(g.reservable), entregas_domicilio: Boolean(g.delivery) } },
+    fotos: { acepta_lo_que_hay: true, origen: 'google_maps_y_redes' },
+    prospeccion: { folio: n.folio, place_id: n.place_id, maps_url: n.maps_url, nota_para_ari: 'Al cliente sus opciones se le mostraron NUMERADAS (1, 2, 3…) en el orden de su lista, que no sigue las letras. Refiérete a ellas siempre por número, nunca por letra. Llegó por un correo con su página ya hecha; no le vuelvas a preguntar datos que ya están en el brief.' },
+  };
+}
+
 /**
  * Construye (o reconstruye) las opciones de un prospecto. `mensaje(n, opciones, dom)` cambia el primer mensaje de la
  * sesión (la revisión de la operadora usa el suyo).
@@ -131,21 +167,10 @@ export async function construir(id, { mensaje = null } = {}) {
     const redes = {};
     if (ig?.usuario) redes.instagram = `https://www.instagram.com/${ig.usuario}/`;
     if (fb?.url) redes.facebook = fb.url;
-    const tel = soloDigitos(n.celular || n.telefono);
     // 23-dic-2026 (Sebastián, La Espiga): ninguna propuesta nueva muestra quejas, aunque la reseña traiga 4 o 5 estrellas.
     const { soloBuenas } = await import('./resenas_malas.js');
     const testimonios = await soloBuenas((ia.testimonios || []).slice(0, 3).map((t) => ({ ...t, texto: sinEmojis(t.texto), fuente: 'Google' })));
-    const brief = {
-      negocio: { nombre: n.nombre, giro_texto: ia.giro_texto || n.tipo, arquetipo: 'restaurante', subtipo: ia.subtipo || (/caf/i.test(n.tipo || '') ? 'cafeteria_panaderia' : 'restaurante'), subtipo_fuente: 'prospeccion', ciudad: 'Mérida', estado: 'Yucatán', modalidad: 'local', tamano: 'equipo_pequeno' },
-      oferta: { items: (ia.items || []).slice(0, 9), diferenciador: ia.diferenciador || '', mostrar_precios: false },
-      marca: { estilo: ia.estilo || 'calido', personalidad: (ia.personalidad || []).slice(0, 3), tono_textos: 'tu', tiene_logo: Boolean(ig?.foto || fb?.foto) },
-      confianza: { historia_corta: ia.historia_corta || '', testimonios, cifras: n.resenas ? [`${n.resenas.toLocaleString('es-MX')} reseñas en Google${n.rating ? ` con ${n.rating} estrellas` : ''}`] : [] },
-      faq: (ia.faq || []).slice(0, 4).map((x) => ({ ...x, respuesta: enNuestraVoz(x.respuesta) })),
-      contacto: { whatsapp: tel || null, horarios: horarios(g), direccion: direccion(g, n), redes, email: n.correo || null, mensaje_whatsapp_inicial: `Hola, vi su página y quiero hacer un pedido en ${n.nombre}` },
-      modulos: { servicio: ia.servicio || (g.delivery ? 'mixto' : 'comer_aqui'), restaurante: { reservaciones: Boolean(g.reservable), entregas_domicilio: Boolean(g.delivery) } },
-      fotos: { acepta_lo_que_hay: true, origen: 'google_maps_y_redes' },
-      prospeccion: { folio: n.folio, place_id: n.place_id, maps_url: n.maps_url, nota_para_ari: 'Al cliente sus opciones se le mostraron NUMERADAS (1, 2, 3…) en el orden de su lista, que no sigue las letras. Refiérete a ellas siempre por número, nunca por letra. Llegó por un correo con su página ya hecha; no le vuelvas a preguntar datos que ya están en el brief.' },
-    };
+    const brief = armarBrief(n, g, ia, { redes, testimonios, logo: Boolean(ig?.foto || fb?.foto) });
     // Entrevista nueva (o la que ya tenía si se reconstruye).
     let e = n.entrevista_id ? await edb.obtener(n.entrevista_id) : null;
     if (!e) e = (await edb.q(`SELECT * FROM entrevistas WHERE usuario_id=$1 ORDER BY creado DESC LIMIT 1`, [usuarioDe(n.folio)])).rows[0] || null;

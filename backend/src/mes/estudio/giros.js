@@ -1,5 +1,6 @@
 // A qué giro pertenece un negocio para el estudio por giro (23-dic-2026, Sebastián: cada giro se estudia una vez y sirve para todos los
 // negocios de ese giro). La clave junta los nombres de Google que son lo mismo: "Cafetería", "Coffee shop" y "Casa de té" se estudian juntos.
+import { esBelleza } from '../../generador/giros/belleza.js';
 export const norm = (s) => String(s ?? '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/[^a-z0-9ñ]+/g, ' ').trim();
 
 // Van de lo más concreto a lo más general: "Restaurante de mariscos" es mariscos, no restaurante. `busca` son las palabras con que se busca
@@ -47,6 +48,9 @@ export const TODOS = () => [...PORCLAVE.values(), ...[...PROPIOS.values()].filte
 export function giroDe({ tipo = '', giro = '', nombre = '' } = {}) {
   const limpio = (t) => norm(String(t || '').replace(/_/g, ' ')), t = String(tipo || '').replace(/_/g, ' ').trim();
   if (EVENTOS.tipo.test(limpio(tipo)) || (!t && (EVENTOS.tipo.test(limpio(giro)) || EVENTOS.tipo.test(limpio(nombre))))) return EVENTOS;
+  // "Barba y Bar" o "Nail Bar" no son bares: si Google dice que es un salón, no se busca comida en su nombre.
+  const salon = esBelleza(t) && deTexto(t);
+  if (salon) return PROPIOS.get(salon.clave) || salon;
   const ver = (x) => { const y = limpio(x); return y ? GIROS.find((g) => g.es.test(y)) : null; };
   const pistas = [ver(tipo), ver(giro), ver(nombre)].filter(Boolean), claro = pistas.find((g) => g.clave !== 'restaurante');
   if (claro || pistas[0]) return claro || pistas[0];

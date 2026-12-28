@@ -2,6 +2,7 @@
 // coreanas?" sobre un postre). Se revisa con el texto, antes de hacer el video: cambiar una frase aquí no cuesta casi nada y
 // hacer el video otra vez tarda minutos. La voz sí puede nombrar lo que no sale en la foto.
 import { pedirJSON } from '../entrevista/claude.js';
+import { FRASE, PANTALLA, paraSalon } from './belleza.js';
 import { inventos, listaDe, redactando, revisar, sinGuion } from './guion.js';
 
 const SISTEMA = `Revisas los videos de un negocio antes de hacerlos. Cada escena tiene una foto (te la describo) y unas palabras en pantalla encima de ella.
@@ -33,7 +34,7 @@ export async function acomodarPantallas(ps, m, { pedir = pedirJSON, log = () => 
   // 1) Qué nombra cada escena. Si otra foto lo muestra, se cambia la foto; lo comprueba el código.
   for (let i = 0; i < ps.length; i += 5) {
     const lote = ps.slice(i, i + 5);
-    const r = await pedir({ system: SISTEMA, schema: ESQ, max_tokens: 4000, timeoutMs: 120000,
+    const r = await pedir({ system: m.belleza ? paraSalon(SISTEMA, PANTALLA) : SISTEMA, schema: ESQ, max_tokens: 4000, timeoutMs: 120000,
       contenido: `FOTOS DEL NEGOCIO\n${m.fotos.map((f) => `Foto ${f.id}: ${ve(f.id)}`).join('\n')}\n\n${lote.map((p, k) => `PUBLICACIÓN ${k + 1} (${p.tema})\n${p.escenas.map((e, j) => `Escena ${j + 1}. Foto ${e.foto}: ${ve(e.foto)} | pantalla: ${e.pantalla} | voz: ${e.voz}`).join('\n')}`).join('\n\n')}` }).catch((e) => { log(`pantallas sin revisar: ${e.message}`); return null; });
     for (const c of listaDe(r?.data, 'escenas')) {
       const p = lote[Number(c.publicacion) - 1], x = nuevas.get(p), e = x?.escenas[Number(c.escena) - 1], otra = String(c.foto || '').replace(/\D/g, '');
@@ -44,7 +45,7 @@ export async function acomodarPantallas(ps, m, { pedir = pedirJSON, log = () => 
   }
   // 2) Las que se quedan sin foto llevan otra frase, todas en una sola petición.
   if (casos.length) {
-    const r = await redactando(pedir, log)({ system: FRASES, schema: ESQ_FRASES,
+    const r = await redactando(pedir, log)({ system: m.belleza ? paraSalon(FRASES, FRASE) : FRASES, schema: ESQ_FRASES,
       contenido: casos.map((c, i) => `CASO ${i + 1}\nTexto de la publicación: ${c.p.texto.slice(0, 500)}\nEscenas: ${c.x.escenas.map((e) => `${e === c.e ? '>> ' : ''}"${e.pantalla}" (voz: ${e.voz})`).join(' | ')}\nFrase por corregir: "${c.e.pantalla}". Nombra: ${c.nombra}. Su foto: ${ve(c.e.foto)}`).join('\n\n') }).catch((e) => { log(`frases sin escribir: ${e.message}`); return null; });
     for (const y of listaDe(r?.data, 'casos')) {
       const c = casos[Number(y.caso) - 1], frase = sinGuion(y.frase).trim();

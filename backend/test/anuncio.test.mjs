@@ -142,6 +142,10 @@ test('los textos salen para el giro del anuncio, y ninguno le dice "café" a un 
   assert.match(C.nombre, /¿cómo se llama tu café\?$/); assert.match(R.nombre, /¿cómo se llama tu restaurante\?$/); assert.match(A.textosDe('spa').nombre, /tu negocio\?$/);
   for (const t of [...todos('restaurante'), R.preparando(l), R.esEste(l), R.cual([l, l]), R.noAparece('x')]) assert.doesNotMatch(t, /caf[eé]|undefined|\blo de\b/i, t);
   for (const t of [...todos('cafeteria'), C.preparando(l)]) assert.doesNotMatch(t, /restaurante|undefined|\blo de (?:tu|\*)/i, t);
+  // 28-dic-2026, Sebastián: "Sí, salones". A un salón no se le habla de comida.
+  const S = A.textosDe('belleza'), s = lugar('Luna Studio', 'C. 60 471, Centro, 97000 Mérida, Yuc., México');
+  assert.match(S.nombre, /¿cómo se llama tu salón\?$/); for (const t of [...todos('belleza'), S.preparando(s), S.esEste(s), S.cual([s, s]), S.noAparece('x')]) assert.doesNotMatch(t, /caf[eé]|restaurante|comida|platillo|men[uú]|undefined|\blo de\b/i, t);
+  assert.match(S.preparando(s), /\*Luna Studio\*[\s\S]*las fotos que más te gusten de tu salón\?[\s\S]*Si no es tu salón/);
   assert.match(R.preparando(l), /\*Apoala\* \(C\. 60 471, Centro\)[\s\S]*¿Me mandas tu Instagram y las fotos[\s\S]*no hay problema[\s\S]*Si no es tu restaurante/);
 });
 test('de qué giro es el anuncio: por su número o por el mensaje que trae escrito', () => {
@@ -154,6 +158,25 @@ test('a Google se le pregunta por el giro del anuncio', async () => {
   process.env.GOOGLE_PLACES_KEY = 'k'; const pidio = [], pedir = async (u, o) => { pidio.push(JSON.parse(o.body).textQuery); return new Response('{"error":{"message":"x"}}', { status: 500 }); };
   for (const [n, giro] of [['Apoala', 'restaurante'], ['Restaurante Kinich', 'restaurante'], ['Luna', 'cafeteria'], ['Café Luna', undefined]]) await L.buscarEnGoogle(n, { giro, pedir }).catch(() => {});
   assert.deepEqual(pidio, ['Apoala restaurante Mérida, Yucatán', 'Restaurante Kinich Mérida, Yucatán', 'Luna cafetería Mérida, Yucatán', 'Café Luna Mérida, Yucatán']);
+});
+test('un salón de belleza: su anuncio, lo que contesta y cómo se busca en Google', async () => {
+  const a = { anuncios: { '120210000000000003': 'belleza' }, textos: ['¡Hola! Lo quiero para mi café', { texto: '¡Hola! Lo quiero para mi salón', giro: 'belleza' }] };
+  assert.deepEqual(A.esDelAnuncio({ texto: 'x', anuncio: { tipo: 'ad', id: '120210000000000003' } }, a), { giro: 'belleza' }); assert.deepEqual(A.esDelAnuncio({ texto: 'Hola! lo quiero para mi salon' }, a), { giro: 'belleza' });
+  for (const t of ['¡Hola! Lo quiero para mi salón', 'Lo quiero para mi salón de belleza', 'hola, para mi estética', 'Lo quiero para mi barbería']) assert.equal(A.soloLoQuiere(t, a.textos), true, t);
+  for (const t of ['Lo quiero para Luna Studio', 'Estética Karla', 'Salón Karla']) assert.equal(A.soloLoQuiere(t, a.textos), false, t);
+  for (const [t, n] of [['Mi salón se llama Luna Studio', 'Luna Studio'], ['Mi salón de belleza es Karla', 'Karla'], ['mi estética se llama Karla', 'Karla'], ['Estética Karla', 'Estética Karla']]) assert.deepEqual(A.nombreAMano(t), { tipo: 'nombre', nombre: n }, t);
+  let dicho; await A.entender('Luna', { giro: 'belleza', pedir: async (o) => { dicho = o.system; return { data: { tipo: 'nombre', nombre: 'Luna' } }; } }); assert.match(dicho, /a quien lleva un salón de belleza cómo se llama su salón/); assert.doesNotMatch(dicho, /caf|restauran/i);
+  await A.entender('Luna', { giro: 'cafeteria', pedir: async (o) => { dicho = o.system; return { data: { tipo: 'nombre', nombre: 'Luna' } }; } }); assert.match(dicho, /al dueño de un café cómo se llama su café/);
+
+  // De lo que da Google solo cuentan los salones: ni un café con el mismo nombre ni un salón de eventos.
+  process.env.GOOGLE_PLACES_KEY = 'k'; const pidio = [], p = (id, nombre, types, x = {}) => ({ id, displayName: { text: nombre }, formattedAddress: 'C. 1, Centro, Mérida, Yuc., México', types, ...x });
+  const pedir = async (u, o) => { pidio.push(JSON.parse(o.body).textQuery); return new Response(JSON.stringify({ places: [p('1', 'Luna Studio', ['hair_salon']), p('2', 'Luna Uñas', ['nail_salon']), p('3', 'Café Luna', ['cafe']), p('4', 'Salón Luna', ['event_venue']), p('5', 'Luna Barber', ['barber_shop'], { businessStatus: 'CLOSED_PERMANENTLY' }), p('6', 'Luna Spa', ['spa']), p('7', 'Clínica Luna', ['dental_clinic'])] })); };
+  const van = async (n, giro) => (await L.buscarEnGoogle(n, { giro, pedir }).catch(() => [])).map((x) => x.place_id);
+  assert.deepEqual(await van('Luna', 'belleza'), ['1', '2', '6']); assert.deepEqual(await van('Estética Luna', 'belleza'), ['1', '2', '6']); assert.deepEqual(await van('Luna', 'cafeteria'), ['3']);
+  assert.deepEqual(pidio, ['Luna salón de belleza Mérida, Yucatán', 'Estética Luna Mérida, Yucatán', 'Luna cafetería Mérida, Yucatán']);
+  // "Salón de belleza Karla" y "Estética Karla" son la misma Karla; "Karla" y "Karina", no. En un café esas palabras siguen distinguiendo.
+  assert.equal(L.parecido('Salón de belleza Karla', 'Estética Unisex Karla', 'belleza'), 'igual'); assert.equal(L.parecido('Karla', 'Karina Hair Studio', 'belleza'), null); assert.equal(L.parecido('Café Estudio', 'Café Luna'), null); assert.equal(L.parecido('Salón Gallos', 'Gallos'), 'parte');
+  assert.equal(L.elegir('karla', [{ nombre: 'Estética Karla', direccion: 'x' }], { giro: 'belleza' }).seguro, true);
 });
 test('reconoce su Instagram como lo escriba, y no confunde un "gracias" ni un correo con una cuenta', () => {
   const ig = (t, n) => M.redesEn(t, n)?.instagram || null, de = (u) => `https://www.instagram.com/${u}/`;

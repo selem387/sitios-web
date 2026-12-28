@@ -237,6 +237,27 @@ test('Del anuncio a su liga', { skip: !PG && 'sin PRUEBAS_PG_URL' }, async (t) =
     await P.pasada({ deps, ahora: new Date(Date.now() + 16 * 60e3) }); assert.equal(hechas.includes(n.id), true);
     await q(`UPDATE prospeccion.anuncios SET estado='no_quiere' WHERE cel='9991110011'`); await q(`UPDATE prospeccion.config SET valor=$1 WHERE clave='anuncio_ajustes'`, [JSON.stringify({ anuncios: { [AD]: 'cafeteria' }, maximo_dia: 50, espera_min: 0 })]);
   });
+  await t.test('un salón de belleza: lo reconoce por su anuncio, no lo confunde con el café del mismo nombre y todo le habla a un salón', async () => {
+    const AB = '120210000000000003', cel = '9991110012', bel = (x = {}) => q(`UPDATE prospeccion.config SET valor=$1 WHERE clave='anuncio_ajustes'`, [JSON.stringify({ anuncios: { [AD]: 'cafeteria', [AB]: 'belleza' }, textos: [{ texto: '¡Hola! Lo quiero para mi salón', giro: 'belleza' }], maximo_dia: 50, espera_min: 0, ...x })]);
+    await bel(); await I.cambiar('anuncio_solo', false);
+    GOOGLE.push(lugar('g-cafeluna', 'Café Lunares', 'C. 11, Centro'), lugar('g-luna', 'Lunares Hair Studio', 'C. 60 480, Centro', { types: ['hair_salon', 'beauty_salon'], primaryTypeDisplayName: { text: 'Salón de belleza' } }), lugar('g-eventos', 'Salón Lunares', 'C. 12, Centro', { types: ['event_venue'], primaryTypeDisplayName: { text: 'Salón de eventos' } }));
+    const suyos = () => wa.filter((m) => m.to === `+52${cel}`).map((m) => m.text.body);
+    await escribe(cel, '¡Hola! Lo quiero para mi salón', { ad: AB }); await leDijo(cel, /cómo se llama tu salón\?/); assert.equal((await fila(cel)).giro, 'belleza');
+    await escribe(cel, 'Mi salón se llama Lunares'); assert.match(await leDijo(cel, /Vamos a preparar/), /\*Lunares Hair Studio\* \(C\. 60 480, Centro\)[\s\S]*las fotos que más te gusten de tu salón\?[\s\S]*Si no es tu salón/);
+    const n = await hasta(() => neg('g-luna'), 'alta'); assert.equal(n.giro, 'belleza'); assert.equal(await neg('g-cafeluna'), undefined);
+    for (let i = 0; i < 4; i++) await vuelta(); assert.equal((await fila(cel)).paso, 'calendario'); assert.equal(hechas.at(-1), n.id);
+    assert.equal((await (await import('../src/mes/material.js')).materialDe(await neg('g-luna'))).belleza, true, 'sus publicaciones se escriben para un salón');
+    await terminaMes(n); await vuelta(); await aSebastian(/Listo para mandar, del anuncio: Lunares Hair Studio/);
+    await escribe(cel, '¿ya está?'); await leDijo(cel, /Seguimos preparando la página y las publicaciones de tu salón/); await quieto();
+    for (const x of suyos()) assert.doesNotMatch(x, /caf[eé]|restaurante|comida|platillo|men[uú]/i, x);
+    await q(`UPDATE prospeccion.anuncios SET estado='no_quiere' WHERE cel=$1`, [cel]); await q(`UPDATE prospeccion.config SET valor=$1 WHERE clave='anuncio_ajustes'`, [JSON.stringify({ anuncios: { [AD]: 'cafeteria' }, maximo_dia: 50, espera_min: 0 })]);
+  });
+  await t.test('la muestra de un salón se arma una sola vez, sin IA y sin decirle nada a nadie', async () => {
+    const E = await import('../src/prospectos/anuncio_ensayo.js'), wa0 = wa.length, tg0 = tg.length, dicho = [], m = { clave: 'muestra' };
+    const r = await E.muestraSalon(m, { log: (x) => dicho.push(x) }); assert.equal(r.opciones.length, 6); assert.match(dicho[0], /muestra de un salón: 6 páginas · BU Rizo http/);
+    for (const o of r.opciones) { const h = await fs.readFile(`${datos}/propuestas/${r.token}/${o.letra}.html`, 'utf8').catch(() => null); if (h) { assert.match(h, /Corte de cabello/); assert.doesNotMatch(h.replace(/<(style|script)[\s\S]*?<\/\1>/g, ''), /platillo|tu comida|consultorio/i, o.letra); } }
+    assert.equal(await E.muestraSalon(m, { log: () => {} }), null); assert.equal(wa.length, wa0); assert.equal(tg.length, tg0);
+  });
   await t.test('el ensayo recorre todo sin mandar nada', async () => {
     const E = await import('../src/prospectos/anuncio_ensayo.js'), wa0 = wa.length, tg0 = tg.length, registro = []; await I.cambiar('anuncio', false);
     GOOGLE.push(lugar('g-ens', 'Café Ensayado', 'C. 9, Centro'));

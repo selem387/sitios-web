@@ -27,7 +27,7 @@ export const FAMILIAS = [
   ['bar', /\bbar\b|cantina|cervec|mezcal|\bpub\b|antro|cocktail|coctel/, ['17:00']],
   ['tacos', /\btac(o|os|ueria)\b|taquer/, ['12:00', '18:30']],
   ['comida', /restaur|comida|cocina|food|grill|bistro|parrill|asador|loncher|fonda|antojit|osteria|trattoria|vegan|pasta/, ['11:30']],
-  ['belleza', /estetic|salon de belleza|barber|\bspa\b|unas|nails|peluquer|maquill|beauty/, ['10:00', '19:00']],
+  ['belleza', /estetic|belleza|barber|\bspa\b|unas|\bnails?\b|peluquer|maquill|beauty|manicur|pedicur|cejas|pestana|depilac|estilista|\bhair/, ['10:00', '19:00']],
   ['ejercicio', /gimnasio|\bgym\b|crossfit|yoga|pilates|fitness/, ['07:00', '18:30']],
   ['salud', /dent|clinic|medic|doctor|psicolog|nutri|fisioter|veterin|optic|farmac/, ['12:00', '19:00']],
   ['inmobiliaria', /inmobil|bienes raices|real estate|realt/, ['12:00', '19:00']],
