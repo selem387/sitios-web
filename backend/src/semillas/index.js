@@ -22,9 +22,15 @@ export async function sembrar(carpeta) {
   const s = JSON.parse(await fs.readFile(path.join(DIR, carpeta, 'semilla.json'), 'utf8'));
   if (!s.usuario_id || !s.brief?.negocio?.nombre) throw new Error('semilla.json sin usuario_id o sin nombre');
   const { porEntrevista } = await import('../panel/sitios.js');
-  const { traerOriginales } = await import('../panel/plantilla_propia.js');
+  const { traerOriginales, traerVideos } = await import('../panel/plantilla_propia.js');
   const fotos = s.plantilla_propia ? await traerOriginales(s.plantilla_propia) : 0;
   if (fotos) console.log('[semillas] imágenes originales', JSON.stringify({ carpeta, fotos }));
+  const medios = async (sv) => { // videos y blog: después de que el sitio existe, porque tardan más
+    const blog = await ponerBlog(sv, carpeta);
+    const videos = s.plantilla_propia ? await traerVideos(s.plantilla_propia) : 0;
+    if (videos || blog) (await import('../panel/sitios.js')).invalidar(sv.id);
+    return { ...(videos ? { videos } : {}), ...(blog ? { blog } : {}) };
+  };
   let e = await db.ultima(s.usuario_id);
   if (e) { // ya sembrada: solo se aplican la página propia y el dominio si cambiaron
     const ya = await porEntrevista(e.id);
@@ -33,7 +39,8 @@ export async function sembrar(carpeta) {
       const dom = s.dominio ? await conectarDominio(ya, e, s.dominio) : null;
       const wa = await ponerWhatsapp(ya, e, s.whatsapp);
       const cb = await ponerClavesBot(ya, s.claves_bot);
-      return pp || dom || wa || cb ? { ...(pp ? { plantilla: pp } : {}), ...(dom ? { dominio: dom } : {}), ...(wa ? { whatsapp: wa } : {}), ...(cb ? { claves_bot: cb } : {}) } : null;
+      const md = await medios(ya);
+      return pp || dom || wa || cb || Object.keys(md).length ? { ...md, ...(pp ? { plantilla: pp } : {}), ...(dom ? { dominio: dom } : {}), ...(wa ? { whatsapp: wa } : {}), ...(cb ? { claves_bot: cb } : {}) } : null;
     }
   }
   if (!e) {
@@ -56,7 +63,10 @@ export async function sembrar(carpeta) {
     await fs.copyFile(path.join(DIR, carpeta, f.archivo), path.join(dirPub, nombre));
     await db.insertarAsset(e.id, { clave, tipo: f.tipo || 'foto_otro', url: `${config.publicUrl}/chat/archivos/${nombre}`, mime: MIME[ext], nota: 'sembrada desde el repo', descripcion_ia: f.descripcion || null, calidad: 'buena', usar: true, origen: 'semilla' });
   }
-  if (s.directa) return sembrarDirecta(carpeta, s, e);
+  if (s.directa) {
+    const r = await sembrarDirecta(carpeta, s, e);
+    return { ...r, ...await medios({ id: r.sitio_vivo_id, contenido: {} }) };
+  }
   // Propuestas (sin mandarlas a nadie), elección por estilo y sitio en vivo.
   const { rehacerComoApp, elegirYCrear } = await import('../panel/rehacer.js');
   e = await db.obtener(e.id);
@@ -111,6 +121,22 @@ export async function aplicarPlantilla(sv, e, nombre) {
   invalidar(sv.id);
   await db.evento(e.id, 'semilla_plantilla', { sitio_vivo_id: sv.id, plantilla: nuevo });
   return nuevo || 'ninguna';
+}
+
+/**
+ * Entradas del blog escritas en el repo (blog.json de la carpeta: { id, slug, titulo, texto, imagenes, videos, publicada }).
+ * Se guardan cuando el archivo cambia; lo que se oculte en el panel sigue oculto. {{ORIGEN}} es la dirección pública.
+ */
+export async function ponerBlog(sv, carpeta) {
+  let crudo;
+  try { crudo = await fs.readFile(path.join(DIR, carpeta, 'blog.json'), 'utf8'); } catch { return null; }
+  const huella = crypto.createHash('sha256').update(crudo).digest('hex').slice(0, 16);
+  if (sv.contenido?.blog_semilla === huella) return null;
+  const B = await import('../panel/blog.js');
+  const entradas = JSON.parse(crudo.replace(/\{\{ORIGEN\}\}/g, config.urlClientes || '')).map((x) => ({ ...B.entradaManual({ ...x, origen: 'semilla' }), slug: x.slug }));
+  const nuevas = await B.guardarEntradas(sv.id, entradas);
+  await db.q(`UPDATE sitios_vivos SET contenido = contenido || $2::jsonb, version=version+1, actualizado=now() WHERE id=$1`, [sv.id, JSON.stringify({ blog_semilla: huella })]);
+  return { entradas: entradas.length, nuevas };
 }
 
 /**
