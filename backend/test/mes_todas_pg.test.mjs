@@ -2,6 +2,7 @@
 // (promociones, tendencias, tono, estudio, ideas, revisar); solo están simulados la IA, los videos y el publicador.
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { APRUEBA } from './ayuda/revisor.mjs';
 
 const PG = process.env.PRUEBAS_PG_URL;
 test('Todas las mejoras juntas en un mes', { skip: !PG && 'sin PRUEBAS_PG_URL' }, async (t) => {
@@ -39,7 +40,7 @@ test('Todas las mejoras juntas en un mes', { skip: !PG && 'sin PRUEBAS_PG_URL' }
     return { data: { publicaciones: [...o.contenido.matchAll(/^Idea (\d+)\. ángulo (\w+) \| tema: ([^|]+) \| .*?fuente\.cita: ([^|]+) \|/gm)].map(([, n, angulo, tema, cita]) => pub({ idea: Number(n), angulo, tema: tema.trim(), fuente: { cita: cita.trim() }, formula: 'S1' })) } };
   };
   const acepta = async (ps) => ({ buenas: ps, rechazos: [] }), log = [];
-  const deps = { materialDe: async () => material(), catalogar: async (m) => m.fotos, colores: async () => [], acomodar: async () => {}, estudio: async () => [], formulas: async () => [{ id: 'S1', nombre: 'El veredicto', gancho: '¿[A] o [B]?', pasos: ['uno', 'dos'], ritmo: 'rápido', angulos: ['comparacion'] }],
+  const deps = { materialDe: async () => material(), catalogar: async (m) => m.fotos, ...APRUEBA, colores: async () => [], acomodar: async () => {}, estudio: async () => [], formulas: async () => [{ id: 'S1', nombre: 'El veredicto', gancho: '¿[A] o [B]?', pasos: ['uno', 'dos'], ritmo: 'rápido', angulos: ['comparacion'] }],
     tonoDe: async (n) => tonoDe({ ...n, redes_estado: 'listo', redes: { instagram: { ultimas: suyas.map((texto) => ({ texto })) } }, redes_datos: { destacadas } }, { destacadas }),
     ofertas: async (m) => { m.ofertas = []; return [{ id: 9, tipo: 'precio', texto: 'batona a $80', estado: 'vigente', respondida_en: new Date().toISOString() }]; },
     escribir: (m, o) => escribir(m, { ...o, pedir, ...(o.comprueba ? {} : { comprueba: acepta }) }), escribirIdeas: (m, o) => escribirConIdeas(m, { ...o, pedir, comprueba: acepta }), seguir: (p, x) => T.siguio(p, x, { pedir }) };

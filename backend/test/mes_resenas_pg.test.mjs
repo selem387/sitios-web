@@ -2,6 +2,7 @@
 // ellas; si Apify no quiere, el mes sale con lo de siempre; y un mes que ya tiene guiones no se toca ni se paga.
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { APRUEBA } from './ayuda/revisor.mjs';
 import { cien, ia, material } from './ayuda/resenas.mjs';
 
 const PG = process.env.PRUEBAS_PG_URL;
@@ -23,7 +24,7 @@ test('Reseñas de Google en el mes', { skip: !PG && 'sin PRUEBAS_PG_URL' }, asyn
   let error = null;
   const lectura = async (n) => { leidas.push(n.folio); if (error) throw new Error(error); return cien(); }, modelo = ia();
   const deps = {
-    materialDe: async (n) => ({ ...material(), folio: n.folio }), catalogar: async (m) => m.fotos, colores: async () => ['#1b2452', '#ffcc33'], escritos: async () => [],
+    materialDe: async (n) => ({ ...material(), folio: n.folio }), catalogar: async (m) => m.fotos, ...APRUEBA, colores: async () => ['#1b2452', '#ffcc33'], escritos: async () => [],
     resenas: (m, n, o) => R.poner(m, n, { ...o, lectura, pedir: modelo.pedir }),
     escribir: async (m, { cuantas, previas }) => { materiales.push(m); return { publicaciones: Array.from({ length: cuantas }, (_, i) => { const k = previas.length + i; return { angulo: 'producto', tema: `t${k}`, fuente: { cita: 'x' }, texto: `Texto ${k}`, escenas: [0, 1, 2].map((j) => ({ foto: String(((k + j) % 6) + 1), pantalla: `P${k}${j}`, voz: 'uno dos tres' })), cta: { titulo: 'Ven', accion: 'Escríbenos', voz: 'Ya.' } }; }) }; },
   };

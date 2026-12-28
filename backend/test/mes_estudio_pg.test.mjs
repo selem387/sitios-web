@@ -2,6 +2,7 @@
 // negocios en la misma semana. ScrapeCreators y la IA están simulados.
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { APRUEBA } from './ayuda/revisor.mjs';
 
 const PG = process.env.PRUEBAS_PG_URL;
 test('Estudio por giro', { skip: !PG && 'sin PRUEBAS_PG_URL' }, async (t) => {
@@ -131,7 +132,7 @@ test('Estudio por giro', { skip: !PG && 'sin PRUEBAS_PG_URL' }, async (t) => {
   await t.test('los guiones del mes reciben las fórmulas, y si el estudio falla se escriben igual', async () => {
     await q('DELETE FROM prospeccion.meses'); let vio = null;
     const fotos = Array.from({ length: 8 }, (_, i) => ({ id: String(i + 1), url: `https://x.mx/${i + 1}.jpg`, que: `foto ${i + 1}`, nombre: '' }));
-    const d = { materialDe: async (x) => ({ folio: x.folio, nombre: x.nombre, giro: 'cafetería', direccion: { ciudad: 'Mérida' }, whatsapp: '9991234567', redes: {}, logo: null, fotos, productos: [], resenas: [], preguntas: [], publicaciones: [] }), catalogar: async (m) => m.fotos, colores: async () => ['#1b2452', '#ffcc33'], pieza: async () => { throw Object.assign(new Error('publicador 404'), { status: 404 }); },
+    const d = { materialDe: async (x) => ({ folio: x.folio, nombre: x.nombre, giro: 'cafetería', direccion: { ciudad: 'Mérida' }, whatsapp: '9991234567', redes: {}, logo: null, fotos, productos: [], resenas: [], preguntas: [], publicaciones: [] }), catalogar: async (m) => m.fotos, ...APRUEBA, colores: async () => ['#1b2452', '#ffcc33'], pieza: async () => { throw Object.assign(new Error('publicador 404'), { status: 404 }); },
       escribir: async (m, { cuantas, previas }) => { vio = m.formulas; return { publicaciones: Array.from({ length: cuantas }, (_, i) => { const k = previas.length + i; return { angulo: 'producto', tema: `t${k}`, fuente: { cita: 'x' }, texto: `Texto ${k}`, escenas: [0, 1, 2].map((j) => ({ foto: String(((k + j) % 8) + 1), pantalla: `P${k}${j}`, voz: 'uno dos tres' })), cta: { titulo: 'Ven', accion: 'Escríbenos', voz: 'Escríbenos ya.' }, ...(k === 0 ? { formula: 'f' } : {}) }; }) }; } };
     const prep = async (id, x) => { vio = null; const e = await G.encargar(id, { mes: '2027-03' }); await G.preparar(e.id, { deps: { ...d, ...x }, log: () => {} }).catch(() => {}); return (await q('SELECT publicaciones FROM prospeccion.meses WHERE id=$1', [e.id])).rows[0].publicaciones; };
     assert.equal((await prep(1, {})).length, 30); assert.deepEqual(vio, [], 'apagado: vacío');

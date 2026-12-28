@@ -1,6 +1,7 @@
 // Revisión del archivo de video con ffmpeg de verdad: uno bueno pasa; sin sonido, en negro o muy corto no.
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { APRUEBA } from './ayuda/revisor.mjs';
 import fs from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
@@ -30,7 +31,7 @@ test('un video que dice algo que la foto no muestra no se queda, ni al último i
   const { hacerUna, mirar } = await import('../src/mes/generar.js');
   const m = { nombre: 'A', giro: 'pizzas', fotos: ['1', '2', '3'].map((id) => ({ id, url: `https://x.mx/${id}.jpg` })), redes: {}, direccion: {} };
   const nueva = () => ({ n: 1, dia: 1, estado: 'pendiente', intentos: 2, formato: 'cine', texto: 't', escenas: m.fotos.map((f) => ({ foto: f.id, pantalla: 'P', voz: 'uno dos tres' })), cta: { titulo: 'a', accion: 'b', voz: 'c' } });
-  const deps = (falso) => ({ pieza: async () => ({ url: 'u' }), bajar: async () => {}, revisarVideo: async () => ({ ok: true, motivos: [], cuadros: ['/x'], duracion: 12 }), oir: async () => null, guardarImagen: async () => 'i', mirar: async () => ({ ok: false, motivos: ['algo'], falso }) });
+  const deps = (falso) => ({ ...APRUEBA, pieza: async () => ({ url: 'u' }), bajar: async () => {}, revisarVideo: async () => ({ ok: true, motivos: [], cuadros: ['/x'], duracion: 12 }), oir: async () => null, guardarImagen: async () => 'i', mirar: async () => ({ ok: false, motivos: ['algo'], falso }) });
   const a = await hacerUna({ id: 1, folio: 'aaaa11', nombre: 'A' }, '2027-01', nueva(), m, { deps: deps(true) }), b = await hacerUna({ id: 1, folio: 'aaaa11', nombre: 'A' }, '2027-01', nueva(), m, { deps: deps(false) });
   assert.deepEqual([a.estado, b.estado, b.aviso], ['fallo', 'lista', 'algo']);
   const c = await hacerUna({ id: 1, folio: 'aaaa11', nombre: 'A' }, '2027-01', { ...nueva(), intentos: 0 }, m, { deps: deps(true), aMano: true });

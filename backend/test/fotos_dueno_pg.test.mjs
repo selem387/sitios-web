@@ -2,6 +2,7 @@
 // rehacer las que más repiten. La IA, los videos, WhatsApp y Telegram están simulados; si algo intenta salir a internet, la prueba lo ve.
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { APRUEBA } from './ayuda/revisor.mjs';
 import fs from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
@@ -170,7 +171,7 @@ test('Fotos del dueño', { skip: !PG && 'sin PRUEBAS_PG_URL' }, async (t) => {
   const deps = {
     analizar: async (a) => { const an = { version: 1, tipo: 'foto_producto', calidad: 'buena', huella: `nueva${a.clave}` }; await edb.q('UPDATE assets SET analisis=$2 WHERE id=$1', [a.id, JSON.stringify(an)]); return an; }, misma: (a, b) => a === b,
     materialDe: async (n) => { const M = await import('../src/mes/material.js'); return { folio: n.folio, nombre: n.nombre, giro: 'cafetería', direccion: {}, whatsapp: '9991112233', redes: {}, logo: null, productos: [], resenas: [], preguntas: [], publicaciones: [], fotos: M.fotosUtiles(await edb.assetsDe(n.entrevista_id)) }; },
-    catalogar: async (m) => m.fotos.slice(0, 3), colores: async () => ['#1b2452', '#ffcc33'], acomodar: async () => [],
+    catalogar: async (m) => m.fotos.slice(0, 3), ...APRUEBA, colores: async () => ['#1b2452', '#ffcc33'], acomodar: async () => [],
     escribir: async (m, { cuantas, previas }) => { deps.pidio.push({ cuantas, fotos: m.fotos.map((f) => f.id), previas: previas.length }); return { publicaciones: Array.from({ length: cuantas }, (_, i) => ({ angulo: 'antojo', tema: `nuevo${i}`, fuente: { cita: 'x' }, texto: `Texto nuevo ${i}`, escenas: [0, 1, 2].map((j) => ({ foto: m.fotos[(i + j) % 3].id, pantalla: `N${i}${j}`, voz: 'uno dos tres' })), cta: { titulo: 'Ven', accion: 'Escríbenos', voz: 'Escríbenos ya.' } })) }; },
     pieza: async (n, ref) => { await deps.durante?.(); return { url: `https://nuevo.mx/${ref}.mp4`, duracion: 14 }; }, bajar: async () => {}, revisarVideo: async () => ({ ok: true, motivos: [], cuadros: ['/tmp/a.jpg'], duracion: 14 }), mirar: async () => ({ ok: true, motivos: [] }), avisar: async (n, l) => { deps.op.push(l.join(' ')); }, op: [], oir: async () => 'uno dos tres uno dos tres uno dos tres escríbenos ya', guardarImagen: async () => 'https://nuevo.mx/p.jpg', pidio: [],
   };

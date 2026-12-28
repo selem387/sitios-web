@@ -3,6 +3,7 @@
 // código de verdad (escribir, revisar, comprobar); solo la IA, el publicador y los videos están simulados.
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { APRUEBA } from './ayuda/revisor.mjs';
 import http from 'node:http';
 
 const PG = process.env.PRUEBAS_PG_URL;
@@ -35,7 +36,7 @@ test('Tono propio en el mes', { skip: !PG && 'sin PRUEBAS_PG_URL' }, async (t) =
       texto: `${num(j)} arranca. Una hamburguesa a tiempo arregla casi cualquier martes de oficina, y hasta el tráfico de regreso. #hamburguesas #merida` }; }) } };
   };
   const registro = [], deps = {
-    materialDe: async (n) => ({ ...await materialDe(n), fotos: [...fotos], productos: [{ nombre: 'Burger clásica de la casa' }] }), catalogar: async (m) => m.fotos, colores: async () => ['#1b2452', '#ffcc33'], acomodar: async () => [],
+    materialDe: async (n) => ({ ...await materialDe(n), fotos: [...fotos], productos: [{ nombre: 'Burger clásica de la casa' }] }), catalogar: async (m) => m.fotos, ...APRUEBA, colores: async () => ['#1b2452', '#ffcc33'], acomodar: async () => [],
     escribir: (m, o) => escribir(m, { ...o, pedir }), pieza: async (n, ref) => ({ url: `https://pub.mx/${ref}.mp4`, duracion: 14 }), bajar: async () => {}, oir: async () => null, mirar: async () => ({ ok: true, motivos: [] }),
     revisarVideo: async () => ({ ok: true, motivos: [], cuadros: ['/tmp/a.jpg', '/tmp/b.jpg'], duracion: 14.2 }), guardarImagen: async () => 'https://x.mx/portada.jpg',
   };
