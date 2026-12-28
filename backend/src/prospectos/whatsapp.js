@@ -198,6 +198,15 @@ export const textoPasoAEquipo = (operadora, marca = 'Intiviso') => `¡Gracias po
 /** Al que llegó por el anuncio y manda más fotos después de recibir su liga. */
 export const TEXTO_FOTOS_DESPUES = '¡Gracias! Ya nos llegaron tus fotos. Las vemos y te escribimos por aquí.';
 
+/** Un "gracias" por tanda: ¿ya se le dio en la última hora? Las fotos llegan juntas, así que se aparta antes de mandarlo. */
+const gracias = new Map();
+async function yaAgradecido(id, ahora = Date.now()) {
+  if (ahora - (gracias.get(id) || 0) < 3600e3) return true;
+  gracias.set(id, ahora);
+  if (!pdb.activo()) return false;
+  return (await pdb.q(`SELECT 1 FROM prospeccion.wa_mensajes WHERE negocio_id=$1 AND texto=$2 AND creado > now() - interval '1 hour' LIMIT 1`, [id, TEXTO_FOTOS_DESPUES])).rows.length > 0;
+}
+
 const platica = async (id) => (await pdb.q(`SELECT de, texto FROM prospeccion.wa_mensajes WHERE negocio_id=$1 ORDER BY id DESC LIMIT 20`, [id])).rows.reverse()
   .map((m) => `${m.de === 'prospecto' ? 'NEGOCIO' : m.de === 'operadora' ? 'EQUIPO (persona)' : 'NOSOTROS'}: ${m.texto}`).join('\n');
 
@@ -284,7 +293,7 @@ export async function entrante(cuerpo, deps) {
       const r = await (deps.foto || (async (...a) => (await import('../mes/fotos_dueno.js')).porWhatsapp(...a)))(n, m.imagen).catch((err) => { console.error('[whatsapp] foto', n.folio, err.message); return null; });
       // El que llegó por el anuncio (28-dic-2026): se le agradece una vez y se guardan; con ellas no se rehace nada solo.
       if (r?.delAnuncio && !r.rehace && !m.imagen.pie && !n.wa_humano) {
-        if (!r.primera) return null;
+        if (r.ya || await yaAgradecido(n.id)) return null;
         await enviar(n, TEXTO_FOTOS_DESPUES, { de: 'ari' }).catch((err) => console.error('[whatsapp] gracias por las fotos', n.folio, err.message));
         return avisar(n, [`📷 *${n.nombre}* está mandando más fotos. Se guardan solas, pero sus páginas y publicaciones no se rehacen solas. Le contesté: ${TEXTO_FOTOS_DESPUES}`]);
       }

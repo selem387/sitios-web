@@ -63,7 +63,7 @@ export async function ponerRedes(negocioId, redes) {
 /* ---------------- Sus fotos ---------------- */
 
 /** "Ya son todas", "no tengo Instagram", "no gracias": no va a mandar más, se empieza ya. Distinto de "ya no me interesa". */
-export const yaEsTodo = (texto) => /^(?:no|nop|no gracias|no por ahora|por ahora no|ahorita no|(?:asi|asi como) esta bien|asi|con eso|con esas?|es todo|eso es todo|seria todo|son todas|ya son todas|ya(?: esta)?|(?:ya |ahorita |por ahora )?no tengo(?: mas| fotos?| instagram| insta| redes| nada)*(?: (?:ni|y|o) (?:fotos?|instagram|insta|redes))*|no uso (?:instagram|redes)|listo|nada mas|luego(?: te)?(?: las?)?(?: mando| paso)?|despues(?: te)?(?: las?)?(?: mando| paso)?)$/.test(plano(texto).replace(/[^a-z0-9ñ ]+/g, ' ').replace(/\s+/g, ' ').trim());
+export const yaEsTodo = (texto) => !/[?¿]/.test(String(texto || '')) && /^(?:no|nop|no gracias|no por ahora|por ahora no|ahorita no|(?:asi|asi como) esta bien|asi|con eso|con esas?|es todo|eso es todo|seria todo|son todas|ya son todas|(?:ya |ahorita |por ahora )?no tengo(?: mas| fotos?| instagram| insta| redes| nada)*(?: (?:ni|y|o) (?:fotos?|instagram|insta|redes))*|no uso (?:instagram|redes)|listo|nada mas|luego(?: te)?(?: las?)?(?: mando| paso)?|despues(?: te)?(?: las?)?(?: mando| paso)?)$/.test(plano(texto).replace(/[^a-z0-9ñ ]+/g, ' ').replace(/\s+/g, ' ').trim());
 
 /** ¿Todavía se le pueden meter a sus páginas? Después, solo se guardan. */
 export const aTiempo = (a) => ['nombre', 'elegir'].includes(a.estado) || (a.estado === 'preparando' && !['calendario', 'listo'].includes(a.paso));

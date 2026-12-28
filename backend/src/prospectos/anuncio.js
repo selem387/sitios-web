@@ -262,7 +262,8 @@ async function contestar(a, m, aj, { mandar, pedir = null, buscar = buscarEnGoog
   // Se le acaba de pedir algo que no es obligatorio: "no gracias" quiere decir que no tiene, no que ya no quiere su página.
   if (haciendo && yaEsTodo(sinRedes)) {
     if (a.estado === 'preparando' && !a.empezo_en) await poner(a.id, { espera_hasta: new Date() }); else await escribio(texto);
-    return unaVez(T.seguimos, 360);
+    if (await unaVez(T.seguimos, 360)) await poner(a.id, { avisado_en: new Date() });
+    return null;
   }
   if (noQuiere(texto) && a.estado !== 'persona') { await poner(a.id, { estado: 'no_quiere', motivo: 'dijo que no' }); return di(T.adios); }
   if (a.estado === 'persona') return escribio(texto);

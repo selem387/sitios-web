@@ -164,7 +164,7 @@ test('reconoce su Instagram como lo escriba, y no confunde un "gracias" ni un co
 });
 test('"no gracias" a mandar fotos no es "ya no lo quiero"', () => {
   for (const t of ['No', 'No, gracias', 'No tengo Instagram', 'ahorita no tengo', 'Ya son todas', 'listo', 'Es todo.', 'luego te las mando']) assert.equal(M.yaEsTodo(t), true, t);
-  for (const t of ['Ya no me interesa', 'No es ese', 'Baja', 'gracias', '¿cuánto falta?', 'no gracias, ya no lo quiero']) assert.equal(M.yaEsTodo(t), false, t);
+  for (const t of ['Ya no me interesa', 'No es ese', 'Baja', 'gracias', '¿cuánto falta?', '¿Ya está?', 'ya está?', 'no gracias, ya no lo quiero']) assert.equal(M.yaEsTodo(t), false, t);
 });
 test('la foto que manda como archivo también es foto; un PDF no', () => {
   const ev = (x) => leerEntrante({ type: 'whatsapp.inbound_message.received', whatsappInboundMessage: { id: 'y', from: '+5219991234567', ...x } }), link = 'https://api.ycloud.com/v2/x';
