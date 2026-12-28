@@ -53,6 +53,8 @@ test('Analizador para clientes', { skip: !PG && 'sin PRUEBAS_PG_URL' }, async (t
     quien = { ...BETO, operador: 'asignado' }; let x = await (await con('/analizador', galleta)).text(); assert.match(x, /name="q"/); assert.ok(!x.includes('Solo tú ves esto'));
     r = await con('/analizador/buscar', galleta, { method: 'POST', body: 'q=cafe+luna+merida', headers: { 'content-type': 'application/x-www-form-urlencoded' } }); assert.match(await r.text(), /Café Luna/); assert.equal(pedidosGoogle, 0);
     for (const mala of ['', 'analizador_prueba=x', `analizador_prueba=${'a'.repeat(20)}`]) assert.match(await (await con('/analizador', mala)).text(), /todavía no está abierto/);
+    quien = JEFE; x = await (await con('/analizador', galleta)).text(); assert.match(x, /name="q"/); assert.ok(!x.includes('Solo tú ves esto'), 'con el pase, el general ve lo de un cliente'); assert.match(await (await con('/analizador', '')).text(), /Solo tú ves esto/);
+    r = await con('/analizador/prueba/salir', galleta); assert.equal(r.status, 303); assert.match(r.headers.get('set-cookie'), /analizador_prueba=; .*Max-Age=0/); quien = { ...BETO, operador: 'asignado' };
     await q(`UPDATE prospeccion.config SET valor='${llave}|1' WHERE clave='analizador_prueba'`); assert.match(await (await con('/analizador', galleta)).text(), /todavía no está abierto/, 'vencido ya no sirve'); assert.notEqual(await Z.pase(), llave);
     await q('DELETE FROM prospeccion.analizador_busquedas');
   });
