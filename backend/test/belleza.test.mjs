@@ -45,7 +45,7 @@ test('todas las letras de su lista se arman sin una palabra de comida ni de cons
     assert.doesNotMatch(t, /paciente|consultorio|m[eé]dic|en cada consulta|undefined|cotiza|proyecto terminado/i, l); assert.match(t, /Corte de cabello/, l); assert.match(t, /cita/i, l); armadas.push(l);
   }
   assert.ok(armadas.length >= 12); assert.equal(armadas.includes('BL'), false, 'abre con una ciudad');
-  const seis = (await renderPropuestas(brief, mat(), textos, { mapa: 'nuevo' })).paginas; assert.equal(seis.length, 6); assert.equal(seis[0].letra, 'BU');
+  const seis = (await renderPropuestas(brief, mat(), textos, { mapa: 'nuevo' })).paginas; assert.equal(seis.length, 6); assert.equal(seis[0].letra, 'BU'); assert.ok(!/Proyecto destacado/.test(seis.map((p) => p.html).join('')), 'un salón no tiene proyectos');
 });
 
 test('los titulares de un salón: se piden 12, sin prometer resultados, y cada página lleva el suyo', async () => {
