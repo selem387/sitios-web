@@ -7,12 +7,15 @@ import { norm } from '../mes/estudio/giros.js';
 import { cerrarSigno } from './pagina.js';
 
 const ESQ = { type: 'object', required: ['frases'], properties: { frases: { type: 'array', items: { type: 'object', required: ['id', 'frase'], properties: { id: { type: 'string' }, frase: { type: 'string', description: 'Una sola frase, de 5 a 14 palabras' } } } } } };
+// De giros que casi no se piden aquí, y copiarlos no pasa: con ejemplos de cafés, dos cafés distintos recibían la misma frase (28-dic-2026).
+export const BIEN = ['¿Ya sabes quién te va a arreglar la bici antes del domingo?', 'POV: venías por una maceta y saliste con seis', 'Nadie se lleva solamente [tu producto]', 'Flores y [lo que te hace distinto], en el mismo ramo', 'Hay lunes que se arreglan con un corte nuevo'];
 const SISTEMA = `Escribes la primera frase de publicaciones para el Instagram y el Facebook de un negocio en México. Recibes formas de abrir que ya le funcionaron a otros negocios del mismo giro; para cada una escribes UNA frase lista para este negocio.
-- Español de México, natural, como habla la gente. Sin signos de más, sin emojis, sin hashtags.
+- Español de México, natural, como habla la gente. Bien puntuada, con sus comas en las listas: "buen café, buena comida y calma". Sin emojis ni hashtags.
 - Corta y concreta: de 5 a 14 palabras, que se lea de un vistazo y den ganas de seguir. Que se entienda sola, sin ver la forma de abrir.
 - La forma de abrir es una plantilla: no la copies. Lo general que trae entre corchetes, como [un momento del día] o [una ocasión], lo eliges tú: el domingo en la mañana, la hora de la comida, una primera cita.
 - Solo sabes el nombre, el giro y la ciudad. No sabes cómo es el lugar, qué se come, de qué cultura es, cómo huele, si se reserva ni qué hace la gente ahí. No lo afirmes. Si la frase necesita algo que solo el dueño sabe, deja UN hueco que empiece con "tu" o con "lo que": [tu platillo], [tu colonia], [lo que te hace distinto]. Sin artículo antes: "un [tu platillo]" está mal. La mitad de las frases no debe llevar hueco.
-- Bien: "¿Ya sabes dónde vas a desayunar el domingo?", "POV: ibas por un café y te quedaste toda la tarde", "Nadie se va sin probar [tu platillo]", "Café y [lo que te hace distinto], en la misma mesa", "Hay domingos que se arreglan desayunando fuera".
+- Bien, de otros giros y solo para que veas el tono: ${BIEN.map((x) => `"${x}"`).join(', ')}.
+- Si una forma de abrir no le queda a este negocio, no la fuerces: escribe otra frase que su dueño sí diría.
 - Mal, porque inventa: "Donde lo maya se encuentra con lo cotidiano". Mal, porque es la plantilla sin escribir: "[Un momento del día] es para vivirlo sin prisa", "Rara vez coinciden X, Y y Z".
 - Nunca pongas precios, porcentajes, cifras, descuentos, regalos, premios, "el mejor", "el primero" ni "el único".
 - Usa el nombre del negocio en una o dos frases, no en todas.
@@ -29,14 +32,16 @@ export function revisarFrase(frase, { nombre = '', ejemplos = [] } = {}) {
   if ((f.match(/\[[^\]]*\]/g) || []).some((h) => !/^\[(tus?|lo que|nombre de|el nombre de) /i.test(h)) || /\b[XZ]\b/.test(f)) mal.push('plantilla');
   if (/[$%#]|\d/.test(resto)) mal.push('cifra');
   if (/\b(gratis|descuentos?|promocion\w*|2x1|rebaja\w*|oferta\w*|regalamos|mejor(es)? de|el primero|la primera vez en|el unico|la unica|numero uno)\b/.test(sin)) mal.push('promete');
+  // Lo que no sabemos del lugar, aunque suene bien.
+  if (/\b(ancestral\w*|milenari\w*|mayas?|herencia|artesanal\w*|organic\w*|autentic\w*)\b/.test(sin)) mal.push('inventa');
   const w = norm(f).split(' ');
-  for (const e of ejemplos) { const t = ` ${norm(e)} `; for (let i = 0; i + 5 <= w.length; i++) if (t.includes(` ${w.slice(i, i + 5).join(' ')} `)) { mal.push('copia'); return mal; } }
+  for (const e of [...ejemplos, ...BIEN]) { const t = ` ${norm(e)} `; for (let i = 0; i + 5 <= w.length; i++) if (t.includes(` ${w.slice(i, i + 5).join(' ')} `)) { mal.push('copia'); return mal; } }
   return mal;
 }
 
 /** Sube cuando cambian las instrucciones: el negocio de muestra se vuelve a escribir. */
-export const VERSION = '3';
-const POR_QUE = { largo: 'el largo', huecos: 'los huecos están mal puestos', plantilla: 'es la plantilla sin escribir', cifra: 'trae cifras', promete: 'promete algo', copia: 'copia la frase de otro' };
+export const VERSION = '4';
+const POR_QUE = { largo: 'el largo', huecos: 'los huecos están mal puestos', plantilla: 'es la plantilla sin escribir', cifra: 'trae cifras', promete: 'promete algo', inventa: 'afirma algo del lugar que no sabemos', copia: 'copia la frase de otro' };
 const enMarcha = new Set();
 export const INTENTOS = 2;
 /** Escribe las que falten y las guarda; las que no pasan se piden otra vez diciendo por qué. No detiene la pantalla: mientras tanto se ve la forma de abrir. → cuántas escribió */

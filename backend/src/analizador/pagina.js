@@ -4,6 +4,7 @@ import fs from 'node:fs';
 import { botonSalir } from '../cuentas/salir.js';
 import { donde } from './lugares.js';
 import { MAX_COMPETIDORES } from './datos.js';
+import { norm } from '../mes/estudio/giros.js';
 
 const CSS = fs.readFileSync(new URL('./estilo.css', import.meta.url), 'utf8');
 export const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -31,12 +32,15 @@ ${sugeridos.length ? `<div class="lista" role="group" aria-label="Negocios de tu
 <div class="campo"><label for="o">${sugeridos.length ? 'Otro negocio, por su Instagram' : 'Su cuenta de Instagram'}</label><input id="o" name="otras" type="text" autocomplete="off" autocapitalize="off" spellcheck="false" maxlength="200" placeholder="@sucuenta" value="${esc(otras.map((c) => `@${c.usuario}`).join(', '))}"><p class="sm">Si son varias, sepáralas con comas.</p></div>
 <p class="error" id="mas" role="alert" hidden>Elige ${['', 'una', 'dos', 'tres'][MAX_COMPETIDORES]} a lo más.</p>
 <div class="fila"><button class="b1">Ver mi análisis</button>${n.preguntado ? `<a href="/analizador/${n.id}">Volver sin cambiar</a>` : '<button class="enlace" name="saltar" value="1">Saltar</button>'}</div></form></main>
-<script>(function(){var f=document.getElementById('fc'),m=document.getElementById('mas');f.addEventListener('change',function(e){if(e.target.type!=='checkbox')return;var x=f.querySelectorAll('[name=c]:checked').length>${MAX_COMPETIDORES};if(x)e.target.checked=false;m.hidden=!x})})()</script>`);
+<script>(function(){var f=document.getElementById('fc'),m=document.getElementById('mas');f.addEventListener('change',function(e){if(e.target.type!=='checkbox')return;var x=f.querySelectorAll('[name=c]:checked').length>${MAX_COMPETIDORES};if(x)e.target.checked=false;m.hidden=!x});
+f.addEventListener('submit',function(e){if(e.submitter&&e.submitter.name==='saltar')return;var x=f.querySelectorAll('[name=c]:checked').length+f.otras.value.split(/[\\s,;]+/).filter(Boolean).length>${MAX_COMPETIDORES};m.hidden=!x;if(x)e.preventDefault()})})()</script>`);
 }
+/** Un giro que no está en la lista se guarda sin acentos ni mayúsculas ("centro de estetica"): se enseña como lo dice Google. */
+export const nombreGiro = (g, n) => (n.tipo && (!g || norm(g.nombre) === norm(n.tipo)) ? n.tipo : g?.nombre || '');
 /** El giro sale de Google; si no es el suyo, lo cambia. giros: [{ clave, nombre }] */
 export function paginaGiro({ n, giros }) {
   return marco('Tu giro', `<main class="w"><form method="post" action="/analizador/${n.id}/giro" class="paso"><div class="campo"><h1>¿Cuál es tu giro?</h1><p class="sub">Con esto elegimos con quién compararte.</p></div>
-<div class="campo"><label for="g">Giro</label><select id="g" name="giro">${giros.map((g) => `<option value="${esc(g.clave)}"${g.clave === n.giro ? ' selected' : ''}>${esc(g.nombre)}</option>`).join('')}</select></div><div class="fila"><button class="b1">Usar este giro</button><a href="/analizador/${n.id}">Volver sin cambiar</a></div></form></main>`);
+<div class="campo"><label for="g">Giro</label><select id="g" name="giro">${giros.map((g) => `<option value="${esc(g.clave)}"${g.clave === n.giro ? ' selected' : ''}>${esc(nombreGiro(g, n))}</option>`).join('')}</select></div><div class="fila"><button class="b1">Usar este giro</button><a href="/analizador/${n.id}">Volver sin cambiar</a></div></form></main>`);
 }
 export const paginaCerrada = () => marco('Muy pronto', '<main class="w"><div class="paso"><h1>El analizador todavía no está abierto</h1><p class="sub">Lo estamos terminando. Muy pronto vas a poder ver aquí qué funciona en tu giro.</p></div></main>');
 export const paginaNoEsta = () => marco('No está', '<main class="w"><div class="paso"><h1>No encontramos ese análisis</h1><p class="sub">Puede que el enlace esté incompleto o que sea de otra cuenta.</p><a class="b1 ancho" href="/analizador">Ir al inicio</a></div></main>');
@@ -120,7 +124,7 @@ function tuyo(m) {
 
 /** muestra: es el negocio de ejemplo, sin sesión ni botones que cambien algo. nota: solo la ve el operador general. */
 export function paginaAnalisis(n, a, { muestra = false, nota = '', varios = false, estudiar = null, ruta = `/analizador/${n.id}/frases` } = {}) {
-  const giro = a.giro?.nombre || n.tipo || 'Tu giro', enCiudad = n.ciudad ? ` en ${n.ciudad}` : '', secciones = [['ideas', 'Ideas para ti', a.ideas.length], ['competencia', 'Competencia', a.competencia.length], ['anuncios', 'Anuncios', a.anuncios.length], ['virales', 'Virales', a.virales.length]], algo = secciones.some((s) => s[2]), m = a.mas || null;
+  const giro = nombreGiro(a.giro, n) || 'Tu giro', enCiudad = n.ciudad ? ` en ${n.ciudad}` : '', secciones = [['ideas', 'Ideas para ti', a.ideas.length], ['competencia', 'Competencia', a.competencia.length], ['anuncios', 'Anuncios', a.anuncios.length], ['virales', 'Virales', a.virales.length]], algo = secciones.some((s) => s[2]), m = a.mas || null;
   const x = m ? { funciona: funciona(m) + (m.oportunidades.length || m.ritmo.length ? `<div class="dos">${huecos(m)}${ritmo(m, a.visto?.mes)}</div>` : ''), dudas: dudas(m), temporadas: m.temporadas.map(temporada).join(''), tuyo: tuyo(m) } : {};
   const TITULOS = { ideas: 'Ideas para ti', funciona: 'Qué funciona', temporadas: 'Qué toca', dudas: 'Dudas', competencia: 'Competencia', anuncios: 'Anuncios', virales: 'Virales', tuyo: 'Lo tuyo' }, orden = Object.entries(TITULOS).filter(([id]) => ['ideas', 'competencia', 'anuncios', 'virales'].includes(id) || x[id]);
   const cab = `<div class="cab"><h1>${esc(n.nombre)}</h1><p class="sub">${esc(giro + enCiudad)}</p>${muestra ? '' : `<div class="fila"><a href="/analizador/${n.id}/competencia">${(n.competidores || []).length ? 'Cambiar competencia' : 'Elegir competencia'}</a><a href="/analizador/${n.id}/giro">Cambiar giro</a><a href="/analizador?nuevo=1">${varios ? 'Agregar otro negocio' : 'Cambiar de negocio'}</a>${varios ? '<a href="/analizador?lista=1">Ver todos</a>' : ''}</div>`}</div>${muestra ? '<p class="aviso">Es un negocio de muestra. Las publicaciones, los anuncios y los videos son reales.</p>' : ''}${nota}`;

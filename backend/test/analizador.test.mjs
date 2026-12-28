@@ -2,7 +2,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { leerEntrada, deMaps, abrirCorta, ciudadDe, donde, buscar, redesDe } from '../src/analizador/lugares.js';
-import { revisarFrase } from '../src/analizador/frases.js';
+import { revisarFrase, BIEN } from '../src/analizador/frases.js';
 import { usuarioIg, esSuya } from '../src/analizador/datos.js';
 import { dia, paginaAnalisis, paginaCual, paginaEntrada } from '../src/analizador/pagina.js';
 import { NOMBRES } from '../src/prospectos/automaticos.js';
@@ -60,6 +60,9 @@ test('la frase no inventa promociones ni cifras, ni copia', () => {
   const malas = { 'Hoy tenemos 2x1 en todo el menú': /cifra/, 'Ven por tu café gratis esta tarde': /promete/, 'El mejor de Mérida está aquí contigo': /promete/, 'Una historia que comenzó hace mucho tiempo': /copia/, 'Ven': /largo/, '¿Por qué venir aquí? Por el ambiente que abraza, por el café que reconforta y por la intención de hacerte sentir en casa': /largo/, '[Un momento del día] es para vivirlo sin prisa': /plantilla/, 'Rara vez coinciden X Y y Z en un solo lugar': /plantilla/, 'La mañana pide un [tu platillo] sin prisa': /huecos/, '[a] y [b] y [c] en un mismo lugar': /huecos/, 'Tu café por $40 en la mañana': /cifra/ };
   for (const [f, m] of Object.entries(malas)) assert.match(revisarFrase(f, e).join(), m, f);
   assert.deepEqual(revisarFrase('¿Ya conoces este rincón de [tu colonia]?'), []);
+  // Los ejemplos de las instrucciones tampoco se copian, y no se afirma cómo es el lugar.
+  for (const f of BIEN) assert.match(revisarFrase(f).join(), /copia/, f);
+  assert.match(revisarFrase('Donde lo ancestral se mezcla con lo cotidiano sin perder el sabor').join(), /inventa/); assert.deepEqual(revisarFrase('Hoy se come en Sabor Maya con toda la familia', { nombre: 'Sabor Maya' }), [], 'su nombre no cuenta');
 });
 test('su competencia: cuentas bien escritas, y lo suyo no cuenta', () => {
   assert.deepEqual(['@Cafe.Luna', 'https://www.instagram.com/cafe.luna/?hl=es', 'cafe luna', 'https://www.instagram.com/p/abc', '<b>'].map(usuarioIg), ['cafe.luna', 'cafe.luna', '', '', '']);

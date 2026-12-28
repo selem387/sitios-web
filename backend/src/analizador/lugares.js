@@ -76,6 +76,7 @@ export const donde = (direccion) => { const { ciudad } = ciudadDe(direccion), p 
 /* ---------------- Buscar ---------------- */
 const CAMPO = 'id, place_id, nombre, tipo, giro, direccion, resenas, to_jsonb(n)->>\'web\' AS web, to_jsonb(n)->>\'maps_url\' AS maps_url, redes, to_jsonb(n)->\'redes_datos\'->\'ligas\' AS ligas';
 const LLANO = `translate(lower(nombre || ' ' || coalesce(direccion,'')), 'áéíóúüñ''’', 'aeiouun')`;
+const SU_NOMBRE = `translate(lower(nombre), 'áéíóúüñ''’', 'aeiouun')`;
 const PRUEBA = `NOT coalesce((to_jsonb(n)->>'prueba')::boolean, false)`;
 export const instagramDe = (n) => cuenta(n?.ligas?.instagram) || String((typeof n?.redes?.instagram === 'object' ? n.redes.instagram?.usuario : n?.redes?.instagram) || '').replace(/^.*instagram\.com\//i, '').replace(/^@|\/.*$/g, '').toLowerCase();
 const deBase = (n) => ({ place_id: n.place_id, nombre: n.nombre, direccion: n.direccion || '', tipo: n.tipo || n.giro || '', resenas: Number(n.resenas) || 0, maps_url: n.maps_url || null, web: n.web || null, instagram: instagramDe(n) || null, facebook: n.ligas?.facebook || null });
@@ -83,14 +84,15 @@ const SOBRAN = new Set('de del la el los las y en the mexico mx'.split(' '));
 
 /** Los que ya tenemos y podrían ser. No cuesta nada. → [lugar] */
 export async function entreLosNuestros(e, texto, { q = pdb.q } = {}) {
-  const filas = async (donde_, p) => (await q(`SELECT ${CAMPO} FROM prospeccion.negocios n WHERE ${PRUEBA} AND ${donde_} ORDER BY resenas DESC NULLS LAST LIMIT ${MAX_OPCIONES}`, p)).rows.map(deBase);
+  const filas = async (donde_, p, antes = '') => (await q(`SELECT ${CAMPO} FROM prospeccion.negocios n WHERE ${PRUEBA} AND ${donde_} ORDER BY ${antes}resenas DESC NULLS LAST LIMIT ${MAX_OPCIONES}`, p)).rows.map(deBase);
   if (e.tipo === 'instagram' || e.tipo === 'facebook') {
     const c = cuenta(e.url), red = e.tipo;
     return c ? (await filas(`(lower(to_jsonb(n)->'redes_datos'->'ligas'->>'${red}') LIKE $1 OR lower(coalesce(redes->>'${red}','')) LIKE $1)`, [`%${c.replace(/[%_\\]/g, '\\$&')}%`])).filter((n) => cuenta(n[red]) === c || n[red] === c) : [];
   }
   if (e.tipo === 'web') { const h = new URL(e.url).hostname.replace(/^www\./, ''); return filas(`lower(coalesce(to_jsonb(n)->>'web','')) ~ $1`, [`^(https?://)?(www\\.)?${h.replace(/\./g, '\\.')}(/|$)`]); }
   const w = norm(texto).replace(/ñ/g, 'n').split(' ').filter((x) => x.length > 1 && !SOBRAN.has(x)).slice(0, 8);
-  return w.length ? filas(w.map((_, i) => `${LLANO} LIKE $${i + 1}`).join(' AND '), w.map((x) => `%${x}%`)) : [];
+  // Primero el que lleva en el nombre lo que escribió: con "Café Montejo" salía antes un café más famoso de la colonia Francisco de Montejo.
+  return w.length ? filas(w.map((_, i) => `${LLANO} LIKE $${i + 1}`).join(' AND '), w.map((x) => `%${x}%`), `(${w.map((_, i) => `(${SU_NOMBRE} LIKE $${i + 1})::int`).join(' + ')}) DESC, `) : [];
 }
 
 /** Le pregunta a Google. Se paga por búsqueda. → [lugar] */
