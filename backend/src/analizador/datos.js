@@ -104,6 +104,11 @@ export async function sugeridos(n, { cuentas = cuentasDe } = {}) {
   if (!g || !enMerida(n)) return [];
   return (await cuentas(g, { cuantas: 9 })).filter((c) => !esSuya(n, c.usuario, c.nombre)).slice(0, 8).map((c) => ({ usuario: c.usuario, nombre: c.nombre }));
 }
+/** Lo que escribió a mano → { cuentas: ['usuario'], malas: ['lo que no es una cuenta'] }. "Café Impala" no es @impala: se dice y no se adivina. */
+export function leerCuentas(texto) {
+  const partes = String(texto || '').split(/[,;\n]+/).map((x) => x.trim()).filter(Boolean).flatMap((x) => { const p = x.split(/\s+/); return p.every((y) => /^@|instagram\.com\//i.test(y)) ? p : [x]; });
+  return { cuentas: [...new Set(partes.map(usuarioIg).filter(Boolean))], malas: partes.filter((x) => !usuarioIg(x)) };
+}
 export async function guardarCompetidores(id, lista) {
   const vistos = new Set(), l = lista.map((x) => ({ usuario: usuarioIg(x.usuario), nombre: String(x.nombre || '').slice(0, 120) })).filter((x) => x.usuario && !vistos.has(x.usuario) && vistos.add(x.usuario)).slice(0, MAX_COMPETIDORES);
   await pdb.q('UPDATE prospeccion.analizador SET competidores=$2, preguntado=now() WHERE id=$1', [id, JSON.stringify(l)]);
@@ -135,19 +140,21 @@ async function misResultados(n) {
   return { medidas: new Set(filas.map((f) => f.pieza)).size, mejores: filas.filter((f) => /^https:\/\/www\.(instagram|facebook)\.com\//.test(f.permalink || '') && puntos.get(f.pieza) > 0 && !v.has(f.pieza) && v.add(f.pieza)).sort((a, b) => puntos.get(b.pieza) - puntos.get(a.pieza)).slice(0, 3).map((f) => ({ url: f.permalink, red: f.red, metricas: f.metricas })) };
 }
 /** Lo que se calculó además de los hallazgos (mes/estudio/medidas.js, dudas.js, temporadas.js). Un estudio de antes no lo trae, y entonces no se enseña. */
-async function loDemas(n, mes, semana, ahora) {
+async function loDemas(n, mes, semana, ahora, resultados) {
   const p = mes?.propia, suya = p && (n.place_id === 'ejemplo-eventos' || esSuya(n, p.autor)) ? p : null;
   return { base: mes ? { publicaciones: mes.publicaciones, cuentas: mes.cuentas } : null, funciona: mes?.funciona || null, oportunidades: mes?.oportunidades || [], ritmo: (mes?.ritmo || []).filter((x) => !esSuya(n, x.autor)), anuncios: mes?.anuncios || null,
     dudas: juntarDudas(mes?.dudas, semana?.dudas), buscan: mes?.sugerencias || [], resenas: mes?.resenas?.negocios ? mes.resenas : null, suben: semana?.suben || [], bajan: semana?.bajan || [], comparado_con: semana ? semana.comparado_con || 0 : null,
-    temporadas: n.giro ? temporadasDe(n.giro, { ahora }) : [], propia: suya, resultados: await misResultados(n).catch((e) => { console.error('[analizador] resultados', e.message); return null; }) };
+    temporadas: n.giro ? temporadasDe(n.giro, { ahora }) : [], propia: suya, resultados: !resultados ? null : await misResultados(n).catch((e) => { console.error('[analizador] resultados', e.message); return null; }) };
 }
 
 /**
  * Lo que se le enseña, solo con lo ya guardado. Competencia y anuncios son de su giro en su ciudad; lo viral es de su giro en todo México, así
  * que sirve en cualquier ciudad.
+ * `resultados`: lo que Meta midió de lo que publicamos por ese negocio. Nadie comprueba que quien elige un negocio sea su dueño, así que solo se
+ * pide para el operador general.
  * → { giro, competencia: [{ autor, elegida, posts }], anuncios, virales, ideas, visto: { mes, semana }, falta: [] }
  */
-export async function analisis(n, { ahora = new Date() } = {}) {
+export async function analisis(n, { ahora = new Date(), resultados = false } = {}) {
   await migrar();
   const giro = n.giro ? giroPorClave(n.giro) : null, vacio = { giro, competencia: [], anuncios: [], virales: [], ideas: [], visto: {}, falta: ['mes', 'semana'], sin_datos: (n.competidores || []).map((c) => c.usuario) };
   if (!giro) return vacio;
@@ -159,7 +166,7 @@ export async function analisis(n, { ahora = new Date() } = {}) {
   const competencia = [...grupos].map(([autor, posts]) => ({ autor, elegida: elegidas.has(String(autor).toLowerCase()), posts })).sort((a, b) => b.elegida - a.elegida);
   const ideas = [semana, mes].filter(Boolean).flatMap((f) => conMarca(f.formulas, f.hallazgos).filter((x) => !x.especial).map((x) => ({ id: x.id, nombre: x.nombre, gancho: x.gancho, pasos: x.pasos || [], por_que: x.por_que, de: f.tipo, vistas: (x.evidencias || []).map((e) => f.hallazgos.find((h) => h.id === e)).filter(buena) })))
     .filter((x) => x.vistas.length);
-  const mas = { ...(await loDemas(n, mes?.analisis, semana?.analisis, ahora)) };
+  const mas = { ...(await loDemas(n, mes?.analisis, semana?.analisis, ahora, resultados)) };
   return { giro, mas, competencia, anuncios: (mes?.hallazgos || []).filter((x) => x.tipo === 'anuncio' && buena(x) && !esSuya(n, x.autor)).sort((a, b) => (b.metricas?.dias_activo || 0) - (a.metricas?.dias_activo || 0)), virales: (semana?.hallazgos || []).filter((x) => x.tipo === 'viral' && buena(x)), ideas,
     visto: { mes: mes?.listo_en || null, semana: semana?.listo_en || null }, falta: [!mes && 'mes', !semana && 'semana'].filter(Boolean), sin_datos: [...elegidas].filter((u) => !competencia.some((c) => String(c.autor).toLowerCase() === u)) };
 }

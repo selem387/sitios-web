@@ -4,7 +4,7 @@ import fs from 'node:fs';
 import { botonSalir } from '../cuentas/salir.js';
 import { donde } from './lugares.js';
 import { MAX_COMPETIDORES } from './datos.js';
-import { norm } from '../mes/estudio/giros.js';
+import { claveDe } from '../mes/estudio/giros.js';
 
 const CSS = fs.readFileSync(new URL('./estilo.css', import.meta.url), 'utf8');
 export const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -25,18 +25,18 @@ export function paginaCual({ id, opciones, entrada, de }) {
   return marco('¿Cuál es el tuyo?', `<main class="w"><div class="paso"><h1>¿Cuál es el tuyo?</h1><ul class="lista">${opciones.map((o, i) => `<li class="lugar"><h3>${esc(o.nombre)}</h3><p class="sm">${esc([o.tipo, donde(o.direccion)].filter(Boolean).join('. '))}</p><form method="post" action="/analizador/elegir"><input type="hidden" name="b" value="${esc(id)}"><input type="hidden" name="i" value="${i}"><button class="b2" aria-label="Es este: ${esc(o.nombre)}">Es este</button></form></li>`).join('')}</ul>
 <div class="fila">${de === 'base' ? `<form method="post" action="/analizador/buscar" style="margin:0"><input type="hidden" name="q" value="${esc(entrada)}"><input type="hidden" name="google" value="1"><button class="enlace">Ninguno es el mío</button></form>` : ''}<a href="/analizador?nuevo=1">Buscar de otra forma</a></div></div></main>`);
 }
-export function paginaCompetencia({ n, sugeridos = [] }) {
-  const ya = n.competidores || [], marcada = (u) => ya.some((c) => c.usuario === u), otras = ya.filter((c) => !sugeridos.some((s) => s.usuario === c.usuario));
+/** intento: lo que mandó y no se pudo guardar completo, para que lo corrija sin escribirlo otra vez. */
+export function paginaCompetencia({ n, sugeridos = [], intento = null }) {
+  const ya = n.competidores || [], marcada = (u) => (intento ? intento.marcadas.includes(u) : ya.some((c) => c.usuario === u)), otras = ya.filter((c) => !sugeridos.some((s) => s.usuario === c.usuario));
   return marco('Tu competencia', `<main class="w"><form method="post" action="/analizador/${n.id}/competencia" class="paso" id="fc"><div class="campo"><h1>¿Quién es tu competencia?</h1><p class="sub">Elige hasta ${['', 'una', 'dos', 'tres'][MAX_COMPETIDORES]}. Si no sabes, sáltalo.</p></div>
 ${sugeridos.length ? `<div class="lista" role="group" aria-label="Negocios de tu giro">${sugeridos.map((s) => `<label class="op"><input type="checkbox" name="c" value="${esc(s.usuario)}"${marcada(s.usuario) ? ' checked' : ''}><span><b>${esc(s.nombre || `@${s.usuario}`)}</b><span class="sm">@${esc(s.usuario)}</span></span></label>`).join('')}</div>` : ''}
-<div class="campo"><label for="o">${sugeridos.length ? 'Otro negocio, por su Instagram' : 'Su cuenta de Instagram'}</label><input id="o" name="otras" type="text" autocomplete="off" autocapitalize="off" spellcheck="false" maxlength="200" placeholder="@sucuenta" value="${esc(otras.map((c) => `@${c.usuario}`).join(', '))}"><p class="sm">Si son varias, sepáralas con comas.</p></div>
-<p class="error" id="mas" role="alert" hidden>Elige ${['', 'una', 'dos', 'tres'][MAX_COMPETIDORES]} a lo más.</p>
+<div class="campo"><label for="o">${sugeridos.length ? 'Otro negocio, por su Instagram' : 'Su cuenta de Instagram'}</label><input id="o" name="otras" type="text" autocomplete="off" autocapitalize="off" spellcheck="false" maxlength="200" placeholder="@sucuenta" value="${esc(intento ? intento.otras : otras.map((c) => `@${c.usuario}`).join(', '))}"><p class="sm">Si son varias, sepáralas con comas.</p></div>
+${intento?.mala ? `<p class="error" role="alert">"${esc(intento.mala.slice(0, 60))}" no es una cuenta de Instagram. Escríbela con arroba, como @sucuenta.</p>` : ''}<p class="error" id="mas" role="alert"${intento && !intento.mala ? '' : ' hidden'}>Elige ${['', 'una', 'dos', 'tres'][MAX_COMPETIDORES]} a lo más.</p>
 <div class="fila"><button class="b1">Ver mi análisis</button>${n.preguntado ? `<a href="/analizador/${n.id}">Volver sin cambiar</a>` : '<button class="enlace" name="saltar" value="1">Saltar</button>'}</div></form></main>
-<script>(function(){var f=document.getElementById('fc'),m=document.getElementById('mas');f.addEventListener('change',function(e){if(e.target.type!=='checkbox')return;var x=f.querySelectorAll('[name=c]:checked').length>${MAX_COMPETIDORES};if(x)e.target.checked=false;m.hidden=!x});
-f.addEventListener('submit',function(e){if(e.submitter&&e.submitter.name==='saltar')return;var x=f.querySelectorAll('[name=c]:checked').length+f.otras.value.split(/[\\s,;]+/).filter(Boolean).length>${MAX_COMPETIDORES};m.hidden=!x;if(x)e.preventDefault()})})()</script>`);
+<script>(function(){var f=document.getElementById('fc'),m=document.getElementById('mas');f.addEventListener('change',function(e){if(e.target.type!=='checkbox')return;var x=f.querySelectorAll('[name=c]:checked').length>${MAX_COMPETIDORES};if(x)e.target.checked=false;m.hidden=!x});})()</script>`);
 }
 /** Un giro que no está en la lista se guarda sin acentos ni mayúsculas ("centro de estetica"): se enseña como lo dice Google. */
-export const nombreGiro = (g, n) => (n.tipo && (!g || norm(g.nombre) === norm(n.tipo)) ? n.tipo : g?.nombre || '');
+export const nombreGiro = (g, n) => (n.tipo && (!g || claveDe(n.tipo) === g.clave) ? n.tipo : g?.nombre || '');
 /** El giro sale de Google; si no es el suyo, lo cambia. giros: [{ clave, nombre }] */
 export function paginaGiro({ n, giros }) {
   return marco('Tu giro', `<main class="w"><form method="post" action="/analizador/${n.id}/giro" class="paso"><div class="campo"><h1>¿Cuál es tu giro?</h1><p class="sub">Con esto elegimos con quién compararte.</p></div>
@@ -128,7 +128,7 @@ export function paginaAnalisis(n, a, { muestra = false, nota = '', varios = fals
   const x = m ? { funciona: funciona(m) + (m.oportunidades.length || m.ritmo.length ? `<div class="dos">${huecos(m)}${ritmo(m, a.visto?.mes)}</div>` : ''), dudas: dudas(m), temporadas: m.temporadas.map(temporada).join(''), tuyo: tuyo(m) } : {};
   const TITULOS = { ideas: 'Ideas para ti', funciona: 'Qué funciona', temporadas: 'Qué toca', dudas: 'Dudas', competencia: 'Competencia', anuncios: 'Anuncios', virales: 'Virales', tuyo: 'Lo tuyo' }, orden = Object.entries(TITULOS).filter(([id]) => ['ideas', 'competencia', 'anuncios', 'virales'].includes(id) || x[id]);
   const cab = `<div class="cab"><h1>${esc(n.nombre)}</h1><p class="sub">${esc(giro + enCiudad)}</p>${muestra ? '' : `<div class="fila"><a href="/analizador/${n.id}/competencia">${(n.competidores || []).length ? 'Cambiar competencia' : 'Elegir competencia'}</a><a href="/analizador/${n.id}/giro">Cambiar giro</a><a href="/analizador?nuevo=1">${varios ? 'Agregar otro negocio' : 'Cambiar de negocio'}</a>${varios ? '<a href="/analizador?lista=1">Ver todos</a>' : ''}</div>`}</div>${muestra ? '<p class="aviso">Es un negocio de muestra. Las publicaciones, los anuncios y los videos son reales.</p>' : ''}${nota}`;
-  if (!algo) return marco(n.nombre, `<main class="w res">${cab}<div class="nada"><h2 style="color:var(--tinta);margin-bottom:6px">Todavía no estudiamos tu giro${esc(enCiudad)}</h2><p>Tu negocio ya quedó anotado. Cuando el estudio esté listo, lo vas a ver aquí.</p></div>${estudiar ? `<form method="post" action="/analizador/${n.id}/estudiar" style="margin-top:16px"><button class="b1">Estudiarlo ahora</button><p class="sm" style="margin-top:8px">${esc(estudiar)}</p></form>` : ''}</main>`, { salir: !muestra, clase: 'res' });
+  if (!algo) return marco(n.nombre, `<main class="w res">${cab}<div class="nada"><h2 style="color:var(--tinta);margin-bottom:6px">Todavía no estudiamos tu giro${esc(enCiudad)}</h2><p>Guardamos tu negocio. Si lo estudiamos, lo vas a ver aquí.</p></div>${estudiar ? `<form method="post" action="/analizador/${n.id}/estudiar" style="margin-top:16px"><button class="b1">Estudiarlo ahora</button><p class="sm" style="margin-top:8px">${esc(estudiar)}</p></form>` : ''}</main>`, { salir: !muestra, clase: 'res' });
   const vio = (d) => (d ? ` Visto el ${dia(d)}.` : ''), pocas = a.sin_datos.length ? `<p class="sm">Todavía no tenemos publicaciones de ${esc(a.sin_datos.map((u) => `@${u}`).join(', '))}.</p>` : '';
   return marco(n.nombre, `<main class="res"><div class="w">${cab}</div>
 <nav class="ir" aria-label="Partes del análisis"><div class="w"><ul>${orden.map(([id, t]) => `<li><a href="#${id}">${t}</a></li>`).join('')}</ul></div></nav><div class="w">

@@ -3,8 +3,8 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { leerEntrada, deMaps, abrirCorta, ciudadDe, donde, buscar, redesDe } from '../src/analizador/lugares.js';
 import { revisarFrase, BIEN } from '../src/analizador/frases.js';
-import { usuarioIg, esSuya } from '../src/analizador/datos.js';
-import { dia, paginaAnalisis, paginaCual, paginaEntrada } from '../src/analizador/pagina.js';
+import { usuarioIg, esSuya, leerCuentas } from '../src/analizador/datos.js';
+import { dia, paginaAnalisis, paginaCompetencia, paginaCual, paginaEntrada } from '../src/analizador/pagina.js';
 import { NOMBRES } from '../src/prospectos/automaticos.js';
 
 test('una sola casilla: enlace de Google Maps, redes, página o nombre', () => {
@@ -63,8 +63,13 @@ test('la frase no inventa promociones ni cifras, ni copia', () => {
   // Los ejemplos de las instrucciones tampoco se copian, y no se afirma cómo es el lugar.
   for (const f of BIEN) assert.match(revisarFrase(f).join(), /copia/, f);
   assert.match(revisarFrase('Donde lo ancestral se mezcla con lo cotidiano sin perder el sabor').join(), /inventa/); assert.deepEqual(revisarFrase('Hoy se come en Sabor Maya con toda la familia', { nombre: 'Sabor Maya' }), [], 'su nombre no cuenta');
+  assert.match(revisarFrase('Rara vez coinciden buen café buena comida y calma total').join(), /comas/); assert.deepEqual(revisarFrase('Aquí hay buen café, buena comida y calma'), []);
+  for (const f of ['Un café y [lo que te hace distinto], sin prisa', '¿Ya sabes quién te va a cortar el pelo para la boda?', 'Helado artesanal para la tarde del domingo']) assert.deepEqual(revisarFrase(f), [], f);
+  assert.deepEqual(revisarFrase('Un domingo tranquilo en la Riviera Maya', { sabido: 'Spa Riviera Maya' }), []);
 });
 test('su competencia: cuentas bien escritas, y lo suyo no cuenta', () => {
+  assert.deepEqual(leerCuentas('@uno @dos, instagram.com/tres; cuatro'), { cuentas: ['uno', 'dos', 'tres', 'cuatro'], malas: [] }); assert.deepEqual(leerCuentas('Café Impala, @uno'), { cuentas: ['uno'], malas: ['Café Impala'] }); assert.deepEqual(leerCuentas(' '), { cuentas: [], malas: [] });
+  const c = paginaCompetencia({ n: { id: 1 }, intento: { marcadas: [], otras: 'Café <b>', mala: 'Café <b>' } }); assert.match(c, /"Café &lt;b&gt;" no es una cuenta/); assert.match(c, /id="mas" role="alert" hidden/); assert.ok(!c.includes('Café <b>')); assert.doesNotMatch(paginaCompetencia({ n: { id: 1 }, intento: { marcadas: [], otras: '', mala: '' } }), /id="mas" role="alert" hidden/);
   assert.deepEqual(['@Cafe.Luna', 'https://www.instagram.com/cafe.luna/?hl=es', 'cafe luna', 'https://www.instagram.com/p/abc', '<b>'].map(usuarioIg), ['cafe.luna', 'cafe.luna', '', '', '']);
   const n = { nombre: 'Kadus Café', redes: { instagram: 'kadus_mid' } };
   assert.ok(esSuya(n, 'kadus_mid')); assert.ok(esSuya(n, 'Kadus Café')); assert.ok(!esSuya(n, 'cafeteriaimpala')); assert.ok(!esSuya({ nombre: 'Café Luna', redes: {} }, 'lunares'));

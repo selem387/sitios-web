@@ -136,7 +136,7 @@ export function registrarAnalizador(app, deps = {}) {
   });
 
   app.get('/analizador/:id{[0-9]+}', suyo(async (c, n, cuenta) => {
-    const a = await D.analisis(n), mios = await D.misNegocios(cuenta);
+    const a = await D.analisis(n, { resultados: cuenta.operador === 'general' }), mios = await D.misNegocios(cuenta);
     await pdb.q('UPDATE prospeccion.analizador SET visto=now() WHERE id=$1', [n.id]);
     hacerFrases(n, a.ideas);
     return html(c, V.paginaAnalisis(n, a, { nota: await nota(cuenta), varios: Boolean(cuenta.operador) || mios.length > 1, estudiar: cuenta.operador === 'general' && n.ciudad ? await costoDe(n) : null }));
@@ -161,8 +161,11 @@ export function registrarAnalizador(app, deps = {}) {
   app.post('/analizador/:id{[0-9]+}/competencia', suyo(async (c, n, cuenta, b) => {
     if (textoDe(b.saltar)) await pdb.q('UPDATE prospeccion.analizador SET preguntado=now() WHERE id=$1', [n.id]);
     else {
-      const nombres = new Map((await D.sugeridos(n, deps.cuentas ? { cuentas: deps.cuentas } : {})).map((s) => [s.usuario, s.nombre])), marcadas = [b.c].flat().filter((x) => typeof x === 'string'), otras = textoDe(b.otras).split(/[\s,;]+/);
-      await D.guardarCompetidores(n.id, [...marcadas, ...otras].map((u) => ({ usuario: u, nombre: nombres.get(D.usuarioIg(u)) || '' })));
+      const sugeridos = await D.sugeridos(n, deps.cuentas ? { cuentas: deps.cuentas } : {}), nombres = new Map(sugeridos.map((s) => [s.usuario, s.nombre])), marcadas = [b.c].flat().filter((x) => typeof x === 'string').map(D.usuarioIg).filter(Boolean);
+      const otras = textoDe(b.otras).slice(0, 400), { cuentas, malas } = D.leerCuentas(otras), todas = [...new Set([...marcadas, ...cuentas])];
+      // Si algo no se va a guardar, se le dice: no se pierde sin aviso.
+      if (malas.length || todas.length > D.MAX_COMPETIDORES) return html(c, V.paginaCompetencia({ n, sugeridos, intento: { marcadas, otras, mala: malas[0] || '' } }), 422);
+      await D.guardarCompetidores(n.id, todas.map((u) => ({ usuario: u, nombre: nombres.get(u) || '' })));
     }
     return ir(c, `/analizador/${n.id}`);
   }, { post: true }));
@@ -174,7 +177,8 @@ export async function iniciarAnalizador({ pedir = null, base = 'https://websites
   await ejemplo();
   // Con instrucciones nuevas, la muestra estrena frases (unas milésimas de dólar, una vez por versión).
   const cambio = await pdb.q(`INSERT INTO prospeccion.config (clave, valor) VALUES ('analizador_muestra_frases',$1) ON CONFLICT (clave) DO UPDATE SET valor=EXCLUDED.valor WHERE prospeccion.config.valor <> EXCLUDED.valor RETURNING valor`, [VERSION]);
-  if (cambio.rows.length) await pdb.q(`UPDATE prospeccion.analizador SET frases='{}', intentos='{}' WHERE place_id LIKE 'ejemplo%' AND cuenta_id IS NULL`);
+  // Las de los clientes se escriben otra vez cuando abran su análisis.
+  if (cambio.rows.length) await pdb.q(`UPDATE prospeccion.analizador SET frases='{}', intentos='{}'`);
   const { llave, n } = await ejemplo(), a = await D.analisis(n);
   await escribirFrases(n, a.ideas, { pedir });
   const otra = await ejemplo('eventos'), b = await D.analisis(otra.n);
