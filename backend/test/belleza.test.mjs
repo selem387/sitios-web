@@ -154,7 +154,7 @@ test('el texto de "El salón" no cuenta un origen que nadie dio ni dice lo que n
 
 test('la página de un salón no afirma lo que nadie dijo; lo que cuentan sus clientas sí vale (George Márquez Salón)', async () => {
   const { prometeDeMas, cuidarSalon, describirSalon, SIN_PROMESA } = await import('../src/generador/giros/belleza_textos.js');
-  for (const t of ['Alisa y da forma, sin formol.', 'Para recuperar la salud y vitalidad del cabello', 'Tratamiento reparador', 'Color duradero', 'Te lo garantizamos', 'Uñas sin maltratar']) assert.ok(prometeDeMas(t), t);
+  for (const t of ['Alisa y da forma, sin formol.', 'Para recuperar la salud y vitalidad del cabello', 'Tratamiento reparador', 'Color duradero', 'Te lo garantizamos', 'Uñas sin maltratar', 'Trabajamos con un equipo pequeño']) assert.ok(prometeDeMas(t), t);
   for (const t of ['Corte a tu medida con lavado', 'Rizado permanente', 'Peinado para fiestas y bodas', 'Color completo o retoque de raíz']) assert.ok(!prometeDeMas(t), t);
   assert.ok(!prometeDeMas('Alisado sin formol', 'Me encanta que es sin formol'));
   const brief = { negocio: { subtipo: 'belleza' }, oferta: { diferenciador: 'Trato amable. Reparan tu cabello.', items: [{ nombre: 'Alisado', descripcion_corta: 'Alisa sin formol' }, { nombre: 'Corte', descripcion_corta: 'Corte con lavado' }] }, faq: [{ pregunta: '¿Daña?', respuesta: 'No, es sin químicos' }], confianza: {} };

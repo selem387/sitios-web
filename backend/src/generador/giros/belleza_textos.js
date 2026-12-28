@@ -2,7 +2,7 @@
 // vitalidad del cabello", y nadie lo había dicho). Es la misma regla de sus publicaciones (mes/belleza.js), más lo que se dice de un tratamiento.
 import { PROMESAS_SALON } from '../../mes/belleza.js';
 
-const TRATAMIENTO = [/\bsin (?:formol|formald\w*|qu[ií]micos?|parabenos|sulfatos)\b/i, /\b(?:salud|vitalidad|sanar|sana|cura\w*)\b/i, /\b(?:repara\w*|fortalec\w*|regenera\w*|restaura(?:r|ci[oó]n|dor\w*)?|rejuvenec\w*)\b/i, /\bdurader\w*|\bgarantiz\w*|\bcertificad\w*/i, /\breduc\w* el frizz\b|\bbrillo intenso\b/i];
+const TRATAMIENTO = [/\bsin (?:formol|formald\w*|qu[ií]micos?|parabenos|sulfatos)\b/i, /\b(?:salud|vitalidad|sanar|sana|cura\w*)\b/i, /\b(?:repara\w*|fortalec\w*|regenera\w*|restaura(?:r|ci[oó]n|dor\w*)?|rejuvenec\w*)\b/i, /\bdurader\w*|\bgarantiz\w*|\bcertificad\w*/i, /\bequipo (?:peque[ñn]o|chico|grande|familiar|de \w+)/i, /\breduc\w* el frizz\b|\bbrillo intenso\b/i];
 const REGLAS = [...PROMESAS_SALON, ...TRATAMIENTO];
 /** Lo que se dice en lugar de una descripción que promete de más. */
 export const SIN_PROMESA = ['Escríbenos y te contamos cómo es.', 'Pregúntanos qué incluye.', 'Platícanos qué buscas y te decimos.'];
