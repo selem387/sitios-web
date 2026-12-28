@@ -70,7 +70,7 @@ test('Fotos del dueño', { skip: !PG && 'sin PRUEBAS_PG_URL' }, async (t) => {
     assert.equal((await subir(png(600, [1, 2, 3]))).s, 404);
     await q(`UPDATE prospeccion.meses SET abierto_en=$1, visto_en=$1`, [new Date(MEDIODIA - 20 * 60e3)]);
     const e = envio(), r = await F.pasadaFotos({ ahora: MEDIODIA, ...e });
-    assert.deepEqual(r, { usadas: [], pedidas: [] }); assert.deepEqual(e.x, { wa: [], tpl: [], op: [] });
+    assert.deepEqual(r, { usadas: [], pedidas: [], preguntadas: [] }); assert.deepEqual(e.x, { wa: [], tpl: [], op: [] });
   });
 
   await t.test('encendido: en la ventana de cada publicación lee con cuántas fotos se hizo y agrega más ahí; el que tiene bastantes, no', async () => {
