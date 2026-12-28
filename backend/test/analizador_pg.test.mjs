@@ -79,6 +79,10 @@ test('Analizador para clientes', { skip: !PG && 'sin PRUEBAS_PG_URL' }, async (t
   });
   await t.test('sus frases se escriben una vez y se guardan', async () => {
     await espera(async () => JSON.parse((await ver(`${ruta}/frases`)).t).frases.m1); assert.equal(pidioIA, 1);
+    // La que él mismo dice que supone algo no pasa, y si el modelo que razona no contesta sigue el de siempre.
+    const F = await import('../src/analizador/frases.js'), pedidos = [], prueba = { id: 0, nombre: 'X', tipo: '', ciudad: '', direccion: '', frases: {}, intentos: {} }, idea = [{ id: 'z', nombre: 'z', gancho: 'z', pasos: [], vistas: [] }];
+    assert.equal(await F.escribirFrases(prueba, idea, { pedir: async (o) => { pedidos.push(o.chat || 'el de siempre'); if (o.chat) throw new Error('no contesta'); return { data: { frases: [{ id: 'z', frase: 'Hoy se antoja salir un rato', supone: pedidos.length < 3 ? 'que abren hoy' : '' }] } }; } }), 1);
+    assert.deepEqual(pedidos, ['qwen4-max', 'el de siempre', 'qwen4-max', 'el de siempre']);
     assert.match((await ver(ruta)).t, /este rincón de \[tu colonia\]/); await ver(ruta); assert.equal(pidioIA, 1);
     assert.equal(JSON.parse((await ver(`${ruta}/frases`)).t).escribiendo, false);
     await espera(async () => (await q(`SELECT 1 FROM prospeccion.gastos WHERE concepto='frases del analizador'`)).rows.length); // lo que cuestan queda anotado
