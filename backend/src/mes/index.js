@@ -58,7 +58,7 @@ async function frenados() {
 export async function siguiente({ enEspera = EN_ESPERA, sinGuiones = false } = {}) {
   await migrar();
   return (await pdb.q(`SELECT m.* FROM prospeccion.meses m JOIN prospeccion.negocios n ON n.id = m.negocio_id
-    WHERE NOT n.baja AND n.folio <> ALL($2) AND m.id <> ALL($4) ${sinGuiones ? `AND ((m.estado='pendiente' AND (m.publicaciones='[]' OR (m.por_revisar AND m.revisado_en IS NULL AND m.guion_v < ${versionDe([])}))) OR m.estado='guiones') AND (m.error IS NULL OR m.error LIKE 'el material dio%')` : ''} AND m.intentos < $1 AND (NOT coalesce((to_jsonb(n)->>'prueba')::boolean, false) OR m.estado='videos' OR (m.estado='error' AND m.listo_en IS NOT NULL)) AND (m.estado IN ('pendiente','guiones') OR (m.estado='videos' AND (coalesce(m.error,'') !~ '^(publicador|fetch failed|falta PUBLICADOR)' OR m.latido < now() - interval '10 minutes')) OR (m.estado='error' AND m.latido < now() - interval '10 minutes'))
+    WHERE NOT n.baja AND n.folio <> ALL($2) AND m.id <> ALL($4) ${sinGuiones ? `AND ((m.estado='pendiente' AND (m.publicaciones='[]' OR (m.por_revisar AND m.revisado_en IS NULL AND m.guion_v < ${versionDe([])}))) OR m.estado='guiones') AND (m.error IS NULL OR m.error LIKE 'el material dio%')` : ''} AND m.intentos < $1 AND (NOT coalesce((to_jsonb(n)->>'prueba')::boolean, false) OR m.estado='videos' OR (m.estado='error' AND m.listo_en IS NOT NULL)) AND (m.estado IN ('pendiente','guiones') OR (m.estado='videos' AND (coalesce(m.error,'') !~ '^(publicador|fetch failed|falta PUBLICADOR|revisor sin)' OR m.latido < now() - interval '10 minutes')) OR (m.estado='error' AND m.latido < now() - interval '10 minutes'))
     ORDER BY (m.estado='error'), (m.listo_en IS NOT NULL AND m.estado='videos') DESC, (n.folio = $3 AND m.estado='videos') DESC, m.por_revisar, (m.estado IN ('guiones','videos') AND m.error IS NULL) DESC, m.id LIMIT 1`, [TOPE_INTENTOS, [...enEspera, ...await sinEscribir(), ...await frenados()], PRIMEROS[0], haciendose()])).rows[0] || null;
 }
 
@@ -160,6 +160,7 @@ export async function iniciar() {
   setInterval(() => { import('./fotos_dueno.js').then((x) => x.pasadaFotos()).catch((e) => console.error('[fotos dueño]', e.message)); }, 4 * 60000).unref?.();
   setTimeout(() => { import('./ofertas_ensayo.js').then((x) => x.ensayar()).catch((e) => console.error('[ensayo ofertas]', e.message)); }, 60000).unref?.();
   setTimeout(() => { import('./ensayo.js').then((x) => x.ensayar()).catch((e) => console.error('[ensayo]', e.message)); }, 40000).unref?.();
+  setTimeout(() => { import('./ensayo_revisor.js').then((x) => x.ensayar()).catch((e) => console.error('[ensayo revisor]', e.message)); }, 50000).unref?.();
   setTimeout(() => { import('./fechas_ensayo.js').then(async (x) => { await x.ensayar(); await x.ensayarIdeas(); }).catch((e) => console.error('[ensayo fechas]', e.message)); }, 90000).unref?.();
   setTimeout(() => { import('./prueba_video.js').then((x) => x.prepararPruebaVideo()).catch((e) => console.error('[prueba video]', e.message)); }, 50000).unref?.();
   setTimeout(() => { import('./prueba_fotos.js').then((x) => x.prepararPruebaFotos()).catch((e) => console.error('[prueba fotos]', e.message)); }, 50000).unref?.();

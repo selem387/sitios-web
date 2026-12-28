@@ -3,6 +3,7 @@
 // un corte a medias siga donde iba.
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { APRUEBA } from './ayuda/revisor.mjs';
 
 const PG = process.env.PRUEBAS_PG_URL;
 test('Mes de publicaciones', { skip: !PG && 'sin PRUEBAS_PG_URL' }, async (t) => {
@@ -23,7 +24,7 @@ test('Mes de publicaciones', { skip: !PG && 'sin PRUEBAS_PG_URL' }, async (t) =>
   const fotos = Array.from({ length: 8 }, (_, i) => ({ id: String(i + 1), url: `https://x.mx/${i + 1}.jpg`, que: `foto ${i + 1}`, nombre: '' }));
   const deps = {
     materialDe: async (n) => ({ folio: n.folio, nombre: n.nombre, giro: 'hamburguesas', direccion: { ciudad: 'Mérida' }, whatsapp: '9991234567', redes: {}, logo: null, fotos: [...fotos], productos: [], resenas: [], preguntas: [], publicaciones: [] }),
-    catalogar: async (m) => { llamadas.catalogar++; return m.fotos; }, colores: async () => ['#1b2452', '#ffcc33'],
+    catalogar: async (m) => { llamadas.catalogar++; return m.fotos; }, ...APRUEBA, colores: async () => ['#1b2452', '#ffcc33'],
     escribir: async (m, { cuantas, previas }) => { llamadas.escribir++; return { publicaciones: Array.from({ length: cuantas }, (_, i) => { const k = previas.length + i; return { angulo: ['producto', 'antojo', 'pregunta'][k % 3], tema: `t${k}`, fuente: { cita: 'x' }, texto: `Texto de la publicación ${k + 1}`,
       escenas: [0, 1, 2, 3].map((j) => ({ foto: String(((k + j) % 8) + 1), pantalla: `P${k}${j}`, voz: 'uno dos tres' })), cta: { titulo: 'Ven', accion: 'Escríbenos', voz: 'Escríbenos ya.' } }; }) }; },
     pieza: async (n, ref, p) => { if (caido) throw Object.assign(new Error('publicador 404: no existe'), { status: 404 }); llamadas.piezas.push(ref); return { url: `https://pub.mx/media/${ref}.mp4`, duracion: 14 }; },

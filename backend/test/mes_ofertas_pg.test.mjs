@@ -2,6 +2,7 @@
 // el calendario → publicar. La IA, los videos y el publicador están simulados, y cualquier salida a internet hace fallar la prueba.
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { APRUEBA } from './ayuda/revisor.mjs';
 import { anunciosDe, candidatas } from '../src/mes/ofertas.js';
 import { Hono } from 'hono';
 
@@ -43,7 +44,7 @@ test('Promociones confirmadas', { skip: !PG && 'sin PRUEBAS_PG_URL' }, async (t)
   const pedir = async (o) => { if (/Revisas publicaciones/.test(o.system)) return { data: { revision: [{ publicacion: 1, afirmaciones: [] }] } }; const of = /confirmó el negocio: (.*)/.exec(o.contenido)[1]; pedidas.push(o.contenido); return { data: { publicaciones: [una(of)] } }; };
   const fotos = Array.from({ length: 8 }, (_, i) => ({ id: String(i + 1), url: `https://x.mx/${i + 1}.jpg`, que: `mesa de madera ${'abcdefgh'[i]}`, nombre: '' })), piezas = [];
   const deps = {
-    materialDe: async (n) => ({ ...(await materialDe(n)), fotos: [...fotos] }), catalogar: async (m) => m.fotos, colores: async () => ['#1b2452', '#ffcc33'], acomodar: async () => {},
+    materialDe: async (n) => ({ ...(await materialDe(n)), fotos: [...fotos] }), catalogar: async (m) => m.fotos, ...APRUEBA, colores: async () => ['#1b2452', '#ffcc33'], acomodar: async () => {},
     escribir: async (m, o) => { if (o.angulos) return escribir(m, { ...o, pedir }); vistos.push({ ofertas: m.ofertas, texto: textoMaterial(m) });
       return { publicaciones: Array.from({ length: o.cuantas }, (_, i) => { const j = o.previas.length + i; return { angulo: ['producto', 'antojo', 'producto', 'pregunta'][j % 4], tema: `t${j}`, fuente: { cita: 'x' }, texto: `Texto normal ${++k}`, escenas: [0, 1, 2].map((x) => ({ foto: String(((j + x) % 8) + 1), pantalla: `P${j}${x}`, voz: 'uno dos tres' })), cta: { titulo: 'Ven', accion: 'Escríbenos', voz: 'Escríbenos ya.' } }; }) }; },
     pieza: async (n, ref) => { piezas.push(ref); return { url: `https://pub.mx/media/${ref}.mp4`, duracion: 14 }; }, bajar: async () => {}, revisarVideo: async () => ({ ok: true, motivos: [], cuadros: ['/tmp/a.jpg', '/tmp/b.jpg'], duracion: 14.2 }), mirar: async () => ({ ok: true, motivos: [] }), guardarImagen: async () => 'https://x.mx/portada.jpg',

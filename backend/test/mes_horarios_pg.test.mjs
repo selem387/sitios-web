@@ -2,6 +2,7 @@
 // publicaciones de fecha local → aprueba → salen a su hora, una por día, todo el mes. La IA, los videos y las redes están simulados.
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { APRUEBA } from './ayuda/revisor.mjs';
 
 const PG = process.env.PRUEBAS_PG_URL;
 test('Día y hora por giro', { skip: !PG && 'sin PRUEBAS_PG_URL' }, async (t) => {
@@ -24,7 +25,7 @@ test('Día y hora por giro', { skip: !PG && 'sin PRUEBAS_PG_URL' }, async (t) =>
   const neg = (f) => pdb.porFolio(f), mes = async (f) => (await q('SELECT m.* FROM prospeccion.meses m JOIN prospeccion.negocios n ON n.id=m.negocio_id WHERE folio=$1 ORDER BY mes DESC', [f])).rows;
   const fotos = Array.from({ length: 8 }, (_, i) => ({ id: String(i + 1), url: `https://x.mx/${i + 1}.jpg`, que: `foto ${i + 1}`, nombre: '' })), pedidas = [], ANG = ['producto', 'ocasion', 'pregunta', 'resena', 'horario'];
   const deps = {
-    materialDe: async (n) => ({ folio: n.folio, nombre: n.nombre, giro: 'hamburguesas', direccion: {}, whatsapp: '9991234567', redes: {}, logo: null, fotos: [...fotos], productos: [], resenas: [], preguntas: [], publicaciones: [] }), catalogar: async (m) => m.fotos, colores: async () => ['#1b2452', '#ffcc33'],
+    materialDe: async (n) => ({ folio: n.folio, nombre: n.nombre, giro: 'hamburguesas', direccion: {}, whatsapp: '9991234567', redes: {}, logo: null, fotos: [...fotos], productos: [], resenas: [], preguntas: [], publicaciones: [] }), catalogar: async (m) => m.fotos, ...APRUEBA, colores: async () => ['#1b2452', '#ffcc33'],
     escribir: async (m, { cuantas, previas }) => { if (m.fecha_local) pedidas.push(m.fecha_local.clave); return { publicaciones: Array.from({ length: cuantas }, (_, i) => { const k = previas.length + i; return { angulo: m.fecha_local ? 'fecha_local' : ANG[k % 5], tema: `t${k}`, fuente: { cita: 'x' }, texto: m.fecha_local ? `Habla de ${m.fecha_local.nombre}` : `Texto ${k + 1}`,
       escenas: [0, 1, 2].map((j) => ({ foto: String(((k + j) % 8) + 1), pantalla: `P${k}${j}`, voz: 'uno dos tres' })), cta: { titulo: 'Ven', accion: 'Escríbenos', voz: 'Escríbenos ya.' } }; }) }; },
     pieza: async (n, ref) => ({ url: `https://pub.mx/media/${ref}.mp4`, duracion: 14 }), bajar: async () => {}, revisarVideo: async () => ({ ok: true, motivos: [], cuadros: ['/tmp/a.jpg'], duracion: 14 }), mirar: async () => ({ ok: true, motivos: [] }), guardarImagen: async () => 'https://x.mx/p.jpg', acomodar: async () => [], oir: async () => null,
