@@ -32,7 +32,7 @@ export const CRITERIOS_GUION = {
   gancho: 'La primera pantalla da un motivo para seguir viendo. Una pregunta, una situación conocida, una broma, un dato, un número, una opinión o algo a medio decir ya son un motivo. No pasa si es un saludo ("Bienvenidos a…"), solo el nombre del negocio o un lema que serviría para cualquiera ("Calidad y servicio").',
   una_idea: 'Las escenas van juntas. Una lista, una comparación, un recorrido por varios platillos o una historia con varios momentos SÍ son una sola idea. No pasa si una escena es de otro asunto (una vacante de trabajo a media publicación de comida) o contradice a otra.',
   se_entiende: 'Se entiende, en español de México como habla la gente ("pal postre", "cáele", "tantito" están bien). No pasa si una frase está cortada, no tiene sentido, tiene faltas de ortografía o es de folleto ("experiencia única donde la calidad y el servicio se fusionan").',
-  concreta: 'Vista completa (pantallas, voz y texto), dice al menos una cosa de este negocio o de su giro. No pasa si no hay ninguna.',
+  concreta: 'Vista completa (pantallas, voz y texto), dice al menos una cosa de este negocio o de su giro. No pasa si no hay ninguna, ni si presume algo sin saber qué es y solo describe la foto ("una bola blanca con polvo claro", "tiras doradas"): el dueño sabe cómo se llama lo que vende.',
   cierre: 'El cierre invita a algo que se puede hacer: ir, escribir, pedir, preguntar, comentar, contestar, etiquetar o compartir. No pasa si no invita a nada o si invita a algo que no tiene nada que ver.',
   cuida: 'No hace quedar mal al negocio: no insulta ni humilla a sus clientes, no asusta, no habla mal de nadie y no promete resultados. Las bromas de amigos (el que quita la cebolla, el que toma fotos) están bien.',
 };
