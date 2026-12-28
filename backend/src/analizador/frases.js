@@ -6,7 +6,7 @@ import { medir, nuevoGasto, usd } from '../mes/gasto.js';
 import { norm } from '../mes/estudio/giros.js';
 import { cerrarSigno } from './pagina.js';
 
-const ESQ = { type: 'object', required: ['frases'], properties: { frases: { type: 'array', items: { type: 'object', required: ['id', 'frase'], properties: { id: { type: 'string' }, frase: { type: 'string', description: 'Una sola frase, de 5 a 14 palabras' } } } } } };
+const ESQ = { type: 'object', required: ['frases'], properties: { frases: { type: 'array', items: { type: 'object', required: ['id', 'frase', 'supone'], properties: { id: { type: 'string' }, frase: { type: 'string', description: 'Una sola frase, de 5 a 14 palabras' }, supone: { type: 'string', description: 'Lo que la frase da por hecho de este negocio y no viene en su nombre, su giro ni su ciudad: qué vende, cómo es el lugar, si se reserva. Vacío si no supone nada' } } } } } };
 // De giros que casi no se piden aquí, y copiarlos no pasa: con ejemplos de cafés, dos cafés distintos recibían la misma frase (28-dic-2026).
 export const BIEN = ['¿Tu bici aguanta otro domingo así?', 'POV: venías por una maceta y saliste con seis', 'Nadie se lleva uno solo cuando ve [tu producto]', 'Flores y [lo que te hace distinto], en el mismo ramo', 'Hay sábados que se arreglan sobre dos ruedas'];
 const SISTEMA = `Escribes la primera frase de publicaciones para el Instagram y el Facebook de un negocio en México. Recibes formas de abrir que ya le funcionaron a otros negocios del mismo giro; para cada una escribes UNA frase lista para este negocio.
@@ -17,6 +17,8 @@ const SISTEMA = `Escribes la primera frase de publicaciones para el Instagram y 
 - Bien, de otros giros y solo para que veas el tono: ${BIEN.map((x) => `"${x}"`).join(', ')}.
 - Si una forma de abrir no le queda a este negocio, no la fuerces: escribe otra frase que su dueño sí diría.
 - Mal, porque inventa: "Donde lo maya se encuentra con lo cotidiano". Mal, porque es la plantilla sin escribir: "[Un momento del día] es para vivirlo sin prisa", "Rara vez coinciden X, Y y Z".
+- Mal, porque supone lo que no sabes: "café, pan recién horneado y buena conversación" (¿hornean?), "un refugio tranquilo" (¿es tranquilo?), "empieza con una reserva" (¿reservan?). Habla de quien la lee, de su día y de sus ganas, y de lo que el giro ya dice: en una cafetería hay café.
+- En "supone" di con honestidad qué da por hecho tu frase; si no queda vacío, cambia la frase antes de contestar.
 - Nunca pongas precios, porcentajes, cifras, descuentos, regalos, premios, "el mejor", "el primero" ni "el único".
 - Usa el nombre del negocio en una o dos frases, no en todas.
 - No repitas tal cual las frases que ves aquí ni las de los ejemplos, ni nombres otros negocios.
@@ -34,7 +36,7 @@ export function revisarFrase(frase, { nombre = '', ejemplos = [], sabido = '' } 
   if (/\b(gratis|descuentos?|promocion\w*|2x1|rebaja\w*|oferta\w*|regalamos|(el|la|los|las) mejor(es)?|el primero|la primera vez en|el unico|la unica|numero uno)\b/.test(sin)) mal.push('promete');
   // Lo que no sabemos del lugar, aunque suene bien; si lo dice su giro o su ciudad ("Riviera Maya"), sí se sabe.
   const dicho = ` ${norm(sabido)} `;
-  if ((sin.match(/\b(ancestral\w*|milenari\w*|mayas?|autentic\w*|ambiente|acogedor\w*|huele|aroma|abuela|sacad[oa] de una pelicula)\b/g) || []).some((x) => !dicho.includes(` ${x} `))) mal.push('inventa');
+  if ((sin.match(/\b(ancestral\w*|milenari\w*|mayas?|autentic\w*|ambiente|acogedor\w*|huele|aroma|abuela|recien hech[oa]s?|recien hornead[oa]s?|refugio|sacad[oa] de una pelicula)\b/g) || []).some((x) => !dicho.includes(` ${x} `))) mal.push('inventa');
   // "buen café buena comida": una lista sin comas.
   if (/\b(buen[oa]?s?)\s+[\p{L}]+\s+buen[oa]?s?\b/iu.test(resto)) mal.push('comas');
   // El hueco no cuenta como copia: [lo que te hace distinto] son cinco palabras y las instrucciones lo piden.
@@ -44,11 +46,13 @@ export function revisarFrase(frase, { nombre = '', ejemplos = [], sabido = '' } 
 }
 
 /** Sube cuando cambian las instrucciones: el negocio de muestra se vuelve a escribir. */
-export const VERSION = '4';
+export const VERSION = '5';
+/** El que razona más: el de siempre seguía inventando pan recién horneado y refugios tranquilos (28-dic-2026). Si no contesta, el de siempre. */
+const ESCRIBE = () => process.env.ANALIZADOR_MODELO_FRASES || 'qwen4-max';
 const POR_QUE = { largo: 'el largo', huecos: 'los huecos están mal puestos', plantilla: 'es la plantilla sin escribir', cifra: 'trae cifras', promete: 'promete algo', inventa: 'afirma algo del lugar que no sabemos', comas: 'le faltan las comas de la lista', copia: 'copia la frase de otro' };
 const enMarcha = new Set(), CONCEPTO = 'frases del analizador';
-/** Lo más que se gasta en frases al día, entre todos: unas 400 veces. Pasado eso se ve la forma de abrir, sin frase. */
-export const TOPE_DIA = 0.5;
+/** Lo más que se gasta en frases al día, entre todos: unos 40 negocios nuevos. Pasado eso se ve la forma de abrir, sin frase. */
+export const TOPE_DIA = 1;
 const gastadoHoy = async () => Number((await pdb.q(`SELECT coalesce(sum(usd),0) s FROM prospeccion.gastos WHERE concepto=$1 AND creado >= now() - interval '1 day'`, [CONCEPTO])).rows[0].s);
 export const INTENTOS = 2;
 /** Escribe las que falten y las guarda; las que no pasan se piden otra vez diciendo por qué. No detiene la pantalla: mientras tanto se ve la forma de abrir. → cuántas escribió */
@@ -63,13 +67,17 @@ export async function escribirFrases(n, ideas, { pedir = null, log = (t) => cons
     for (let pide = faltan(), v = 0; pide.length && v < INTENTOS; pide = faltan(), v++) {
       for (const x of pide) intentos[x.id] = Number(intentos[x.id] || 0) + 1;
       await pdb.q('UPDATE prospeccion.analizador SET intentos = intentos || $2::jsonb WHERE id=$1', [n.id, JSON.stringify(Object.fromEntries(pide.map((x) => [x.id, intentos[x.id]])))]);
-      const r = await medir(g, pedir)({ system: SISTEMA, schema: ESQ, max_tokens: 2500, timeoutMs: 120000,
-        contenido: `NEGOCIO: ${n.nombre}\nQUÉ ES: ${n.tipo || n.giro}\nCIUDAD: ${n.ciudad || 'México'}\n\nFORMAS DE ABRIR\n${pide.map((x) => `${x.id} | ${x.nombre} | ${x.gancho} | ${x.pasos.join(' / ')}${motivo[x.id] ? ` | YA ESCRIBISTE ${motivo[x.id]}. Escribe otra distinta.` : ''}`).join('\n')}` });
+      const pregunta = { system: SISTEMA, schema: ESQ, max_tokens: 2500, timeoutMs: 120000,
+        contenido: `NEGOCIO: ${n.nombre}\nQUÉ ES: ${n.tipo || n.giro}\nCIUDAD: ${n.ciudad || 'México'}\n\nFORMAS DE ABRIR\n${pide.map((x) => `${x.id} | ${x.nombre} | ${x.gancho} | ${x.pasos.join(' / ')}${motivo[x.id] ? ` | YA ESCRIBISTE ${motivo[x.id]}. Escribe otra distinta.` : ''}`).join('\n')}` };
+      const r = await medir(g, pedir)({ ...pregunta, chat: ESCRIBE(), max_tokens: 7000, timeoutMs: 145000 }).catch((e) => { log(`${ESCRIBE()}: ${e.message}; sigue el de siempre`); return medir(g, pedir)(pregunta); });
       const buenas = {};
       for (const x of Array.isArray(r.data?.frases) ? r.data.frases : []) {
         const idea = pide.find((y) => y.id === x?.id), frase = cerrarSigno(String(x?.frase || '').trim().replace(/^["“]|["”]$/g, ''));
         if (!idea || buenas[idea.id]) continue;
         const mal = revisarFrase(frase, { nombre: n.nombre, sabido: `${n.tipo} ${n.ciudad} ${n.direccion}`, ejemplos: idea.vistas.map((h) => `${h.texto} ${h.dice || ''}`) });
+        // Lo que él mismo dice que supuso: se escribe otra vez. "Nada" o "ninguna" es no suponer.
+        const supone = String(x?.supone || '').trim();
+        if (supone.length > 3 && !/^(nada|ningun[oa]?|no supone|vacio|n a)\b/.test(norm(supone))) mal.push('inventa');
         if (mal.length) { motivo[idea.id] = `"${frase.slice(0, 160)}" y no sirve: ${mal.map((m) => POR_QUE[m]).join(', ')}`; log(`frase de ${idea.id} no pasa (${mal.join(', ')}): ${frase.slice(0, 160)}`); } else buenas[idea.id] = frase;
       }
       await pdb.q('UPDATE prospeccion.analizador SET frases = frases || $2::jsonb WHERE id=$1', [n.id, JSON.stringify(buenas)]); Object.assign(nuevas, buenas);
