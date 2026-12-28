@@ -12,13 +12,13 @@ const m = { nombre: 'Burger Sol', giro: 'hamburguesas', fotos: [{ id: '1', nombr
 const pub = (x = {}) => ({ n: 1, dia: 1, estado: 'pendiente', intentos: 0, formato: 'cine', angulo: 'producto', tema: 'la doble', fuente: { cita: 'doble con queso' }, texto: 'La doble no se comparte.',
   escenas: [{ foto: '1', pantalla: 'La *doble* no se comparte', voz: 'Hay cosas que no se comparten.' }, { foto: '2', pantalla: 'Ni las papas', voz: 'Tampoco las papas.' }, { foto: '3', pantalla: 'Bueno, una', voz: 'Bueno, una sí.' }], cta: { titulo: 'Pide la tuya', accion: 'Escríbenos', voz: 'Escríbenos y pide la tuya.' }, ...x });
 /** Contesta criterio por criterio; `mal`: { criterio: falla }. Guarda lo que se le preguntó. */
-const juez = (mal = {}, { cierta = true, lee = 'x' } = {}) => { const vio = []; return Object.assign(async (o) => { vio.push(o); const claves = o.schema.properties.revision.items.properties.criterio?.enum;
+const juez = (mal = {}, { cierta = true, lee = 'x' } = {}) => { const vio = []; return Object.assign(async (o) => { vio.push(o);  const claves = o.schema.properties.revision.items.properties.criterio?.enum;
   return { data: { revision: claves ? claves.map((k) => (mal[k] ? { criterio: k, cumple: false, cita: 'La doble', falla: mal[k] } : { criterio: k, cumple: true })) : Object.keys(mal).map((_, i) => ({ numero: i + 1, lee, cierta })) } }; }, { vio }); };
 
 test('cada publicación tiene su objetivo escrito, según de qué es', () => {
-  assert.match(V.objetivoDe(pub()), /quiera probar, pedir o comprar esto: la doble/);
-  assert.match(V.objetivoDe(pub({ angulo: 'resena' })), /confíe/); assert.match(V.objetivoDe(pub({ angulo: 'horario' })), /duda/); assert.match(V.objetivoDe(pub({ angulo: 'fecha_local' })), /esa fecha/);
-  assert.match(V.objetivoDe(pub(), { belleza: true }), /hacerse esto/);
+  assert.match(V.objetivoDe(pub()), /se le antoje[\s\S]*Tema: la doble/);
+  assert.match(V.objetivoDe(pub({ angulo: 'resena' })), /confíe/); assert.match(V.objetivoDe(pub({ angulo: 'horario' })), /duda/); assert.match(V.objetivoDe(pub({ angulo: 'fecha_local' })), /esa fecha/); assert.match(V.objetivoDe(pub({ angulo: 'comparacion' })), /escoja/);
+  assert.match(V.objetivoDe(pub(), { belleza: true }), /hacerse algo así/);
 });
 test('el guion: se le pregunta contra su objetivo y por cada criterio; pasa solo si cumple todos', async () => {
   const si = juez(); assert.deepEqual(await V.revisarGuion(pub(), m, { pedir: si }), { aprobada: true, fallas: [], motivos: [] });
@@ -29,6 +29,17 @@ test('el guion: se le pregunta contra su objetivo y por cada criterio; pasa solo
   assert.equal(r.aprobada, false); assert.deepEqual(r.motivos, ['gancho: serviría para cualquier negocio ("La doble")']);
   assert.equal((await V.revisarGuion(pub(), m, { pedir: juez({ gancho: 'no me gusta' }, { cierta: false }) })).aprobada, true, 'lo que no se confirma no rechaza');
   assert.match((await (async () => { const j = juez(); await V.revisarGuion(pub({ fijo: true }), m, { pedir: j }); return j.vio[0].contenido; })()), /no lo juzgues/);
+});
+test('la segunda lectura del guion la hace el modelo que razona más; si no está, el de siempre', async () => {
+  const j = juez({ gancho: 'x' }); await V.revisarGuion(pub(), m, { pedir: j }); assert.deepEqual(j.vio.map((o) => o.chat), [undefined, 'qwen4-max']); assert.match(j.vio[1].system, /una sola idea/);
+  const k = juez({ gancho: 'x' }, { cierta: false }), pide = async (o) => { if (o.chat) throw new Error('no está'); return k(o); }; assert.equal((await V.revisarGuion(pub(), m, { pedir: pide })).aprobada, true);
+});
+test('si se oye casi todo el guion, un número escrito de otra forma no rechaza la voz', async () => {
+  const dir = await fs.mkdtemp(path.join(os.tmpdir(), 'rev-')), c = path.join(dir, 'a.jpg'); await fs.writeFile(c, 'x'); const mal = { pedir: juez({ voz: 'dice 10 y no diez' }) };
+  try {
+    assert.equal((await V.revisarPieza(pub(), [c], m, { ...mal, oido: 'Hay cosas que no se comparten. Tampoco las papas. Bueno, una sí. Escríbenos y pide la tuya.' })).aprobada, true);
+    assert.equal((await V.revisarPieza(pub(), [c], m, { ...mal, oido: 'Hay cosas. Escríbenos.' })).aprobada, false);
+  } finally { await fs.rm(dir, { recursive: true, force: true }); }
 });
 test('sin respuesta, o con una a medias, no hay veredicto; si calla la segunda lectura, la falla se queda', async () => {
   let n = 0;

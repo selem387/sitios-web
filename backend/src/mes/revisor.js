@@ -7,34 +7,34 @@
 import fs from 'node:fs/promises';
 import { pedirJSON } from '../entrevista/claude.js';
 import { listaDe } from './guion.js';
-import { TIPOS } from './ideas_ajustes.js';
 
 /** Con cuántos rechazos se deja de intentar: del guion (el primero y los que se escriben después) y de la pieza terminada. */
 export const TOPE_GUION = 3, TOPE_PIEZA = 3;
 /** Así empieza el error de un mes que espera al revisor (index.js lo retoma a los 10 minutos, sin gastarle intentos). */
 export const SIN_REVISOR = 'revisor sin respuesta';
 
+const DUDA = 'Que quien tiene esta duda la vea contestada y se anime a ir o a escribir', IR = 'Que quien la vea sepa por qué le conviene ir o escribir, y cuándo o para quién es', LUGAR = 'Que quien la vea se imagine ahí y quiera conocer el lugar', ELIGE = 'Que quien la vea escoja un lado y lo diga, o se le antoje probar los dos';
+const ANTOJO = (s) => (s ? 'Que quien la vea quiera hacerse algo así con ellos' : 'Que a quien la vea se le antoje lo que ofrece este negocio y quiera ir, pedirlo o preguntar');
+const CONTESTA = 'Que quien la vea se reconozca o le dé risa, y conteste, etiquete a alguien o se la mande';
+/** Qué debe lograr cada ángulo de guion.js en quien la ve. */
 const OBJETIVOS = {
-  producto: (s) => (s ? 'Que quien la vea quiera hacerse esto' : 'Que quien la vea quiera probar, pedir o comprar esto'),
-  oferta: () => 'Que quien la vea sepa por qué le conviene ir o escribir, y cuándo o para quién es',
-  resena: () => 'Que quien no conoce el negocio confíe en él por lo que dijo un cliente',
-  duda: () => 'Que quien tiene esta duda la vea contestada y se anime a ir o a escribir',
-  compartir: () => 'Que quien la vea se reconozca o le dé risa, y se la mande a alguien o conteste',
-  lugar: () => 'Que quien la vea sienta cómo es el lugar o quién lo atiende, y quiera conocerlo',
-  fecha: () => 'Que quien va a vivir esa fecha piense en este negocio',
+  producto: ANTOJO, antojo: ANTOJO, detalle: ANTOJO, lista: ANTOJO, comparacion: ELIGE,
+  promocion: IR, precio: IR, evento: IR, ocasion: IR, para_quien: IR, diferenciador: IR,
+  resena: 'Que quien no conoce el negocio confíe en él por lo que dijo un cliente', confianza: 'Que quien no conoce el negocio confíe en él por todos los que ya fueron',
+  pregunta_frecuente: DUDA, guia: DUDA, servicio: DUDA, horario: DUDA, ubicacion: DUDA, etiqueta: CONTESTA, pregunta: CONTESTA, reto: CONTESTA, ambiente: LUGAR, historia: 'Que quien la vea conozca a quienes están detrás y les tome cariño',
+  fecha_local: 'Que quien va a vivir esa fecha piense en este negocio',
 };
-const tipoDe = (p) => (p.angulo === 'fecha_local' ? 'fecha' : Object.keys(TIPOS).find((t) => TIPOS[t].angulos.includes(p.angulo)) || 'producto');
 /** El objetivo de una publicación, escrito: qué debe lograr en quien la ve. Contra él se revisa. */
-export const objetivoDe = (p, m = {}) => `${OBJETIVOS[tipoDe(p)](m.belleza)}: ${p.tema}`;
+export const objetivoDe = (p, m = {}) => { const o = OBJETIVOS[p.angulo] || ANTOJO; return `${typeof o === 'function' ? o(m.belleza) : o}. Tema: ${p.tema}`; };
 
 export const CRITERIOS_GUION = {
-  objetivo: 'Cumple su OBJETIVO: al terminar, a la persona le queda eso, y nada la lleva a otro tema.',
-  gancho: 'La primera pantalla, leída sola y sin sonido, da una razón para seguir viendo: una pregunta, una situación, un antojo, un dato. No pasa si es un saludo, solo el nombre del negocio, una frase que serviría para cualquier negocio ("Calidad y servicio") o algo que no se entiende.',
-  una_idea: 'Cuenta una sola idea: cada escena sigue a la anterior y todas llevan a lo mismo. No pasa si junta temas sueltos o si una escena sobra o contradice a otra.',
-  se_entiende: 'Quien no conoce el negocio entiende cada frase a la primera, en español de México, como habla la gente. No pasa si hay una frase cortada, sin sentido, mal escrita, traducida o de folleto ("experiencia única", "sinfonía de sabores").',
-  concreta: 'Habla de algo de este negocio: un producto, un servicio, su lugar, lo que dijo un cliente, una duda o una situación de quien va ahí. No pasa si, cambiando el nombre, la podría publicar igual un negocio de otro giro.',
-  cierre: 'El cierre pide una sola cosa, fácil de hacer y que va con el objetivo (escribir, ir, mandársela a alguien, contestar).',
-  cuida: 'El dueño la publicaría sin pena: no se burla de sus clientes, no ofende, no asusta, no habla mal de su propio negocio ni de otro, y no promete resultados.',
+  objetivo: 'Cumple su OBJETIVO. No pasa si al terminar la persona se queda con otra cosa: promete contestar una duda y no la contesta, o habla de algo que no tiene que ver con su tema.',
+  gancho: 'La primera pantalla da un motivo para seguir viendo. Una pregunta, una situación conocida, una broma, un dato, un número, una opinión o algo a medio decir ya son un motivo. No pasa si es un saludo ("Bienvenidos a…"), solo el nombre del negocio o un lema que serviría para cualquiera ("Calidad y servicio").',
+  una_idea: 'Las escenas van juntas. Una lista, una comparación, un recorrido por varios platillos o una historia con varios momentos SÍ son una sola idea. No pasa si una escena es de otro asunto (una vacante de trabajo a media publicación de comida) o contradice a otra.',
+  se_entiende: 'Se entiende, en español de México como habla la gente ("pal postre", "cáele", "tantito" están bien). No pasa si una frase está cortada, no tiene sentido, tiene faltas de ortografía o es de folleto ("experiencia única donde la calidad y el servicio se fusionan").',
+  concreta: 'Vista completa (pantallas, voz y texto), dice al menos una cosa de este negocio o de su giro. No pasa si no hay ninguna.',
+  cierre: 'El cierre invita a algo que se puede hacer: ir, escribir, pedir, preguntar, comentar, contestar, etiquetar o compartir. No pasa si no invita a nada o si invita a algo que no tiene nada que ver.',
+  cuida: 'No hace quedar mal al negocio: no insulta ni humilla a sus clientes, no asusta, no habla mal de nadie y no promete resultados. Las bromas de amigos (el que quita la cebolla, el que toma fotos) están bien.',
 };
 export const CRITERIOS_PIEZA = {
   objetivo: 'Vista completa, cumple su OBJETIVO.',
@@ -53,12 +53,14 @@ export const deGuion = (f) => DE_GUION.has(f.criterio);
 const enLista = (c) => Object.entries(c).map(([k, t]) => `- ${k}: ${t}`).join('\n');
 const PAPEL = 'Eres el revisor de las publicaciones de un negocio. Tú no las escribiste. Decides si cada una sale o se hace otra vez, y nadie más la corrige después de ti.';
 const COMO = `Contesta un renglón por CADA criterio, con su clave:
-- cumple: true o false. Es false solo si puedes señalar qué está mal; que tú la harías distinta, o que podría ser mejor, no es una falla.
+- cumple: true o false. Casi todas las publicaciones que te llegan están bien. Es false solo si el dueño, al verla, diría "así no la publiques". Que podría ser mejor, que tú la harías distinta o que le falta algo no es una falla: ahí es true.
 - cita: si no cumple, las palabras exactas que fallan, copiadas de la publicación.
 - falla: si no cumple, qué está mal y qué haría falta, en una frase corta.`;
 const esquema = (c) => ({ type: 'object', required: ['revision'], properties: { revision: { type: 'array', items: { type: 'object', required: ['criterio', 'cumple'], properties: { criterio: { type: 'string', enum: Object.keys(c) }, cumple: { type: 'boolean' }, cita: { type: 'string' }, falla: { type: 'string' } } } } } });
-const SEGUNDA = 'Otro revisor encontró estas fallas en una publicación y a veces exagera. Revisa cada una con calma contra lo que de verdad dice y muestra.\n- cierta: true si la falla está ahí y el dueño pediría corregirla antes de publicar. false si no está, si es cuestión de gustos o si solo podría ser mejor.\n- lee: lo que de verdad dice o se ve en ese lugar, copiado letra por letra.';
+const SEGUNDA = 'Otro revisor encontró estas fallas en una publicación y suele exagerar: marca bromas, listas y frases coloquiales que están bien. Tú decides. Lee la publicación completa, como la vería un cliente, y revisa cada falla contra lo que de verdad dice y muestra.\n- cierta: true solo si la falla está ahí y es tan clara que el dueño diría "así no la publiques". false si no está, si es cuestión de gustos, si solo podría ser mejor o si dudas.\n- lee: lo que de verdad dice o se ve en ese lugar, copiado letra por letra.';
 const NO_SON = 'Los subtítulos salen de dos o tres palabras a la vez, así que una frase incompleta abajo es normal. Un cuadro a media transición, una palabra a medio aparecer y los bordes propios de un estilo (marco, polaroid, franjas de cine) tampoco son fallas.';
+/** La segunda lectura del guion la hace un modelo que razona más; es la que decide. Si no está, sigue el de siempre. */
+const DECIDE = () => process.env.MES_MODELO_REVISA || 'qwen4-max';
 const ESQ_SEGUNDA = { type: 'object', required: ['revision'], properties: { revision: { type: 'array', items: { type: 'object', required: ['numero', 'lee', 'cierta'], properties: { numero: { type: 'number' }, lee: { type: 'string' }, cierta: { type: 'boolean' } } } } } };
 
 const plano = (t) => String(t || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/[^a-z0-9ñ]+/g, ' ').trim();
@@ -78,7 +80,9 @@ async function juzgar(criterios, o, { pedir, log }) {
 async function confirmar(fallas, contenido, { pedir, log, sirve = () => true }) {
   if (!fallas.length) return fallas;
   const lista = `FALLAS ENCONTRADAS\n${fallas.map((f, i) => `${i + 1}. ${f.criterio}: ${f.falla}${f.cita ? ` ("${f.cita}")` : ''}`).join('\n')}`;
-  const r = await pedir({ system: typeof contenido === 'string' ? SEGUNDA : `${SEGUNDA}\n${NO_SON}`, schema: ESQ_SEGUNDA, max_tokens: 1200, timeoutMs: 120000, contenido: typeof contenido === 'string' ? `${contenido}\n\n${lista}` : [...contenido, { type: 'text', text: lista }] }).catch((e) => { log(`revisor, segunda lectura: ${e.message}`); return null; });
+  const texto = typeof contenido === 'string', o = { system: texto ? `${SEGUNDA}\n\nLos criterios completos:\n${enLista(CRITERIOS_GUION)}` : `${SEGUNDA}\n${NO_SON}`, schema: ESQ_SEGUNDA, max_tokens: 1200, timeoutMs: 120000, contenido: texto ? `${contenido}\n\n${lista}` : [...contenido, { type: 'text', text: lista }] };
+  const otra = () => pedir(o).catch((e) => { log(`revisor, segunda lectura: ${e.message}`); return null; });
+  const r = texto ? await pedir({ ...o, chat: DECIDE(), max_tokens: 9000, timeoutMs: 200000 }).catch((e) => { log(`revisor, ${DECIDE()}: ${e.message}`); return otra(); }) : await otra();
   const l = listaDe(r?.data, 'revision');
   return fallas.filter((f, i) => { const x = l.find((y) => Number(y?.numero) === i + 1); return !x || (!no(x.cierta) && sirve(f, x)); });
 }
@@ -93,8 +97,8 @@ const elTexto = (p) => `TEXTO QUE ACOMPAÑA AL VIDEO${p.fijo ? ' (ya lo aprobó 
  */
 export async function revisarGuion(p, m, { pedir = pedirJSON, log = () => {} } = {}) {
   const foto = new Map((m.fotos || []).map((f) => [String(f.id), f]));
-  const contenido = `${ficha(p, m)}\n\nVIDEO\n${p.escenas.map((e, i) => { const f = foto.get(String(e.foto)); return `Escena ${i + 1}${f?.nombre || f?.que ? `, con la foto de: ${f.nombre || f.que}` : ''}\n  en pantalla: ${String(e.pantalla).replace(/\*/g, '')}\n  la voz dice: ${e.voz}`; }).join('\n')}\nCierre\n  en pantalla: ${p.cta.titulo}. ${p.cta.accion}\n  la voz dice: ${p.cta.voz}\n\n${elTexto(p)}`;
-  const system = `${PAPEL} Aquí revisas el guion, antes de hacer el video. Los datos ya se comprobaron aparte: no los pongas en duda. Las frases en pantalla son cortas a propósito y las completa la voz.\n\nCRITERIOS\n${enLista(CRITERIOS_GUION)}\n\n${COMO}`;
+  const contenido = `${ficha(p, m)}\n\nVIDEO\n${p.escenas.map((e, i) => { const f = foto.get(String(e.foto)); return `Escena ${i + 1}${f?.nombre || f?.que ? `, con la foto de: ${f.nombre || f.que}` : ''}\n  en pantalla: ${String(e.pantalla).replace(/\*/g, '')}\n  la voz dice: ${e.voz}`; }).join('\n')}\nCierre\n  en pantalla: ${p.cta.titulo}\n  botón: ${p.cta.accion}\n  la voz dice: ${p.cta.voz}\n\n${elTexto(p)}`;
+  const system = `${PAPEL} Aquí revisas el guion, antes de hacer el video. Los datos ya se comprobaron aparte: no los pongas en duda. Las frases en pantalla son cortas a propósito y las completa la voz. El tema es un título interno: no tiene que aparecer.\n\nCRITERIOS\n${enLista(CRITERIOS_GUION)}\n\n${COMO}`;
   const fallas = await juzgar(CRITERIOS_GUION, { system, contenido, max_tokens: 1800, timeoutMs: 120000 }, { pedir, log });
   return fallas && veredicto(await confirmar(fallas, contenido, { pedir, log }));
 }
@@ -114,7 +118,9 @@ ${NO_SON}\n\nCRITERIOS\n${enLista(criterios)}\n\n${COMO}`;
   if (!fallas) return null;
   // El que mira a veces ve cortadas letras que están completas: si al leerlas otra vez salen las palabras enteras, no hay falla.
   const enteras = (x) => { const t = plano(x.lee); return t.length > 3 && enPantalla.some((y) => plano(y) && t.includes(plano(y))); };
-  const ciertas = await confirmar(fallas, contenido, { pedir, log, sirve: (f, x) => f.criterio !== 'legible' || !/cort|complet|falta/i.test(f.falla) || !enteras(x) });
+  // Y a veces marca la voz por un número o un signo: si se oyen casi todas las palabras del guion, la voz está bien.
+  const oidas = new Set(plano(oido).split(' ')), guion = plano(`${p.escenas.map((e) => e.voz).join(' ')} ${p.cta.voz}`).split(' ').filter((w) => w.length > 3), dicha = guion.filter((w) => oidas.has(w)).length >= guion.length * 0.85;
+  const ciertas = await confirmar(fallas.filter((f) => f.criterio !== 'voz' || !dicha || vistas.some((t) => /la voz/.test(t))), contenido, { pedir, log, sirve: (f, x) => f.criterio !== 'legible' || !/cort|complet|falta/i.test(f.falla) || !enteras(x) });
   return { ...veredicto(ciertas), guion: ciertas.some(deGuion) };
 }
 
