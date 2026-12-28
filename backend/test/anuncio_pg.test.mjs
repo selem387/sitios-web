@@ -233,7 +233,7 @@ test('Del anuncio a su liga', { skip: !PG && 'sin PRUEBAS_PG_URL' }, async (t) =
     await I.cambiar('anuncio_rehacer', true); const FA = await import('../src/mes/fotos_anuncio.js'), preguntas = () => wa.filter((x) => x.to === `+52${cel}` && x.text.body === FA.PREGUNTA).length, min = (k) => new Date(Date.now() + k * 60e3);
     const cuantasDueno = async () => (await suyas()).filter((x) => x === 'dueno').length, liga = (await q('SELECT calendario FROM prospeccion.meses WHERE negocio_id=$1', [n.id]))[0].calendario;
     await C.decidir(liga, { dia: 3, que: 'aprobar' });
-    await manda(9); await manda(10); await manda(9); await hasta(async () => await cuantasDueno() === 5, 'guardadas'); await quieto();
+    await manda(9); await manda(10); await hasta(async () => await cuantasDueno() === 5, 'guardadas'); await manda(9); await quieto(); assert.equal(await cuantasDueno(), 5, 'la repetida no se guarda otra vez');
     assert.equal(preguntas(), 0, 'no se pregunta con cada foto'); assert.equal((await mes()).fotos_dueno.ultima_en, undefined, 'nada entra a rehacerse sin su sí');
     assert.deepEqual((await F.pasadaFotos({ ahora: min(2) })).preguntadas, [], 'todavía puede seguir mandando');
     assert.deepEqual((await F.pasadaFotos({ ahora: min(6) })).preguntadas, [n.folio]); assert.equal(preguntas(), 1);
