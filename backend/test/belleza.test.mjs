@@ -126,3 +126,28 @@ test('su giro, su hora de publicar, sus ideas y lo que se le pide fotografiar so
   const mat = (n) => materialDe({ folio: 'x', nombre: 'Luna', redes: {}, ...n }, { obtener: async () => null, assetsDe: async () => [] });
   assert.equal((await mat({ giro: 'belleza', tipo: null })).belleza, true); assert.equal((await mat({ giro: 'otro', tipo: 'Peluquería' })).belleza, true); assert.equal('belleza' in (await mat({ giro: 'cafeteria', tipo: 'Cafetería' })), false);
 });
+
+test('el brief de un salón no sale sin servicios: se vuelve a pedir, y acepta lo que viene envuelto o en listas de texto (George Márquez Salón, 28-dic-2026)', async () => {
+  const C = await import('../src/prospectos/construir.js'), salon = { nombre: 'Luna', giro: 'belleza', tipo: 'Centro de estética' }, dice = (...r) => { let i = 0; return async () => { salon.veces = ++i; return { data: r[Math.min(i, r.length) - 1] }; }; };
+  const b = await C.briefConIA(salon, {}, { pedir: dice({}, { giro_texto: 'Salón', items: [] }, { brief: { giro_texto: 'Salón de belleza', items: ['Corte de cabello', { nombre: 'Color' }, {}], testimonios: ['Me encantó', { texto: 'Muy amables', nombre: 'Ana' }], faq: ['¿Abren?', { pregunta: '¿Hacen color?', respuesta: 'Sí.' }] } }) });
+  assert.equal(salon.veces, 3); assert.deepEqual(b.items.map((x) => x.nombre), ['Corte de cabello', 'Color']); assert.equal(b.giro_texto, 'Salón de belleza');
+  assert.deepEqual(b.testimonios.map((x) => x.texto), ['Me encantó', 'Muy amables']); assert.equal(b.faq.length, 1);
+  await assert.rejects(C.briefConIA(salon, {}, { pedir: dice({}) }), /servicios/);
+  assert.deepEqual(await C.briefConIA({ nombre: 'Sol', giro: 'cafeteria', tipo: 'Cafetería' }, {}, { pedir: dice({}) }), {}, 'una cafetería sigue igual');
+});
+
+test('la portada de un salón: nunca una foto chueca si hay otra; a igual nota, el orden que traían', async () => {
+  const { ordenarPortadas } = await import('../src/generador/materiales.js'), f = (u) => ({ url: u, calidad: 'buena' }), notas = { local: { nota: 4, chueca: true }, a: { nota: 3 }, b: { nota: 5, oscura: true }, c: { nota: 5 } };
+  const leer = async (x) => { if (!notas[x.url]) throw new Error('sin IA'); return notas[x.url]; }, r = await ordenarPortadas(['local', 'a', 'b', 'c'].map(f), { leer });
+  assert.deepEqual(r.map((x) => x.url), ['c', 'b', 'a', 'local']); assert.deepEqual(r.map((x) => x.calidad), ['buena', 'buena', 'buena', 'regular']);
+  assert.equal((await ordenarPortadas([f('local')], { leer }))[0].calidad, 'buena', 'si es la única, se queda');
+  assert.deepEqual((await ordenarPortadas(['x', 'y'].map(f), { leer })).map((x) => x.url), ['x', 'y'], 'si no se pudo mirar, queda como antes');
+  const ya = f('z'); await ordenarPortadas([ya, f('c')], { leer: async (x) => (x === ya ? assert.fail('ya se había mirado') : notas.c), assetDe: (x) => (x === ya ? { analisis: { portada_nota: 0 } } : null) }); assert.equal(ya.calidad, 'regular');
+});
+
+test('el texto de "El salón" no cuenta un origen que nadie dio ni dice lo que no tiene', async () => {
+  const { sinAusencias } = await import('../src/generador/propuestas_html.js');
+  const t = 'Luna es un salón en Caucel. Nace con el propósito de atender sin prisa. No hay historia larga ni fundaciones remotas: es un espacio actual. Aquí te cortan y te pintan el cabello.';
+  assert.equal(sinAusencias(t), 'Luna es un salón en Caucel. Aquí te cortan y te pintan el cabello.');
+  assert.match(sinAusencias('Luna nació en 2015 con dos sillas. Hoy somos cinco.', 'Abrió en 2015'), /nació en 2015/);
+});

@@ -67,6 +67,19 @@ export async function ensayar({ plan = PLAN, deps = {}, log = console.log } = {}
   return out;
 }
 
+/** Un ensayo que se detuvo sigue desde sus páginas, hechas otra vez con el generador corregido: el mismo negocio, sin volver a platicar. Una vez por clave.
+ * 1 (28-dic-2026): George Márquez Salón se detuvo solo porque pasó 1 de sus 6 páginas; salían sin sus servicios y con una foto chueca de portada. */
+export const SEGUIR = { clave: 'anuncio_ensayo_seguir_1', cel: '0000000014' };
+export async function seguirEnsayo({ clave, cel } = SEGUIR, { log = console.log } = {}) {
+  await migrarAnuncio();
+  const a = (await pdb.q(`SELECT id, negocio_id, gasto FROM prospeccion.anuncios WHERE cel=$1 AND ensayo AND estado='persona' AND negocio_id IS NOT NULL ORDER BY id DESC LIMIT 1`, [cel])).rows[0];
+  if (!a || !(await pdb.q(`INSERT INTO prospeccion.config (clave, valor) VALUES ($1, now()::text) ON CONFLICT DO NOTHING RETURNING clave`, [clave])).rows.length) return null;
+  await pdb.actualizar(a.negocio_id, { regenerado_en: null }); // así el paso "redes" las hace otra vez
+  await pdb.q(`UPDATE prospeccion.anuncios SET estado='preparando', paso='redes', fallos=0, motivo=NULL, tiempos=coalesce(tiempos,'{}'::jsonb) || jsonb_build_object('desde', $2::bigint) WHERE id=$1`, [a.id, Date.now()]);
+  log(`[ensayo anuncio] ${a.id} sigue desde sus páginas; lleva ${(await import('./anuncio_gasto.js')).dolares(a.gasto || {}).toFixed(3)} USD`);
+  return a.id;
+}
+
 /** Las páginas del café del ensayo, hechas y revisadas otra vez después de corregir el generador: cuánto tardan, cuánto cuestan y cuántas pasan. Una vez por clave.
  * 1: su logo era una tira de la foto de su barra (materiales.js, elegirLogo). */
 export const OTRA_VEZ = { clave: 'anuncio_ensayo_paginas_1', cel: '0000000003' };

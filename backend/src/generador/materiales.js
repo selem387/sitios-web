@@ -12,6 +12,7 @@ import { oklch } from './tipo_color.js';
 import { tipoColocado } from './fotos_por_seccion.js';
 import { instrucciones } from './reglas_activas.js';
 import { anotarIA } from '../medidor.js';
+import { esBelleza } from './giros/belleza.js';
 
 const DIR = path.join(config.dataDir, 'chat'); // se sirve en /chat/archivos/
 const urlPublica = (nombre) => `${config.publicUrl}/chat/archivos/${nombre}`;
@@ -551,6 +552,31 @@ export async function recorteSirve(l, { negocio = '', leer = null } = {}) {
     return v.sirve;
   } catch (e) { console.warn('[materiales] revisar logo:', e.message); return null; }
 }
+const esSalon = (brief) => brief.negocio?.subtipo === 'belleza' || (brief.negocio?.arquetipo !== 'restaurante' && esBelleza(brief.negocio?.giro_texto));
+const PROMPT_PORTADA = (negocio) => `Esta foto se quiere poner como portada, a pantalla completa, de la página web de "${negocio || 'un salón de belleza'}". Responde SOLO con JSON: {"que_se_ve": "", "chueca": false, "oscura": false, "desordenada": false, "nota": 3}
+- "chueca": true si la foto está girada o tan inclinada que las paredes, puertas o espejos salen de lado.
+- "oscura": true si se ve apagada o con poca luz.
+- "desordenada": true si llaman la atención cables, plásticos, cajas, basura o cosas a medio poner.
+- "nota": de 1 a 5, qué tan bien abre la página de un salón: 5 = un trabajo terminado o el lugar, con buena luz, derecho y con aire alrededor; 1 = nadie la pondría de portada.`;
+/** ¿La foto abre bien la página de un salón? (28-dic-2026, George Márquez Salón: abría con una foto chueca de su local habiendo buenas fotos de sus
+ * trabajos.) Se pregunta una vez por foto y queda en su análisis. → de 0 a 5; 0 = no va en la portada; null = no se pudo saber */
+export async function notaDePortada(f, a, { negocio = '', leer = null } = {}) {
+  if (typeof a?.analisis?.portada_nota === 'number') return a.analisis.portada_nota;
+  try {
+    const v = leer ? await leer(f) : await visionJSON(await sharp(await descargar(f.url)).resize(900, 900, { fit: 'inside' }).jpeg({ quality: 85 }).toBuffer(), 'image/jpeg', negocio, PROMPT_PORTADA(negocio)), n = Number(v?.nota);
+    if (!(n >= 1 && n <= 5)) return null;
+    const nota = v.chueca || n < 2 ? 0 : Math.max(0, Math.round(n) - Boolean(v.oscura) - Boolean(v.desordenada));
+    console.log(`[materiales] portada de ${negocio || '?'}: ${nota}${v.chueca ? ', chueca' : ''} (${String(v.que_se_ve || '').slice(0, 120)})`);
+    if (a?.id) await db.q(`UPDATE assets SET analisis = analisis || jsonb_build_object('portada_nota', $2::int) WHERE id=$1`, [a.id, nota]).catch(() => {});
+    return nota;
+  } catch (e) { console.warn('[materiales] nota de portada:', e.message); return null; }
+}
+/** Las fotos de un salón, de la que mejor abre su página a la que peor. Las que no van de portada quedan como "regular": ninguna plantilla abre con ellas. */
+export async function ordenarPortadas(fotos, { negocio = '', leer = null, assetDe = () => null } = {}) {
+  const notas = new Map(await Promise.all(fotos.slice(0, 12).map(async (f) => [f, await notaDePortada(f, assetDe(f), { negocio, leer })])));
+  if (fotos.some((f) => notas.get(f) !== 0)) for (const [f, n] of notas) if (n === 0) f.calidad = 'regular';
+  return [...fotos].sort((p, q) => (notas.get(q) ?? 2) - (notas.get(p) ?? 2)); // a igual nota, el orden que traían
+}
 /** El primero que sirva. El archivo de un logo entra sin preguntar; el recorte de una foto, solo si no se ve mal. */
 export async function elegirLogo(logos, opciones = {}) {
   for (const l of logos) if (l.propio || (await recorteSirve(l, opciones)) !== false) return l;
@@ -816,6 +842,7 @@ async function procesarMaterialesBase(entrevistaId, brief = {}, { aceptarLoQueHa
     // Copia de otra foto: no se muestra; cuenta como usada a través de la foto que se queda.
     res.usables.push({ id: a.id, clave: a.clave, tipo: r.tipo, urls: original ? [...urlsDe(a, r), ...urlsDe(original.a, original.r)] : urlsDe(a, r) });
     if (original) continue;
+    if (esSalon(brief) && /^(?:sal[oó]n|sala|est[eé]tica|barber[ií]a|interior|local|espacio|fachada)/i.test(r.nombre || '')) { r.nombre = 'Trabajo del salón'; r.articulo = 'el'; } // decía "me interesa los salones de belleza"
     const f = ficha(a, r, { sin_fondo: r.sin_fondo?.url || null, personas: r.personas, captura: r.es_captura, calidad: r.calidad });
     // Otra versión del logo (10-nov-2026, caso El Rincón del Mayab: su logo sobre fondo negro salió como única foto de
     // una "Galería"). Un archivo que ES un logo distinto al elegido, o una imagen sin personas donde el logo ocupa casi
@@ -852,7 +879,9 @@ async function procesarMaterialesBase(entrevistaId, brief = {}, { aceptarLoQueHa
   const elegida0 = vertical && analisis.find((x) => String(x.a.id) === String(vertical) || x.a.clave === vertical);
   const elegida = elegida0 && (copias.get(elegida0.a.id) || elegida0);
   const prioridad = (t) => ({ foto_local: 3, foto_trabajo: 2, foto_fundador: 1 }[t] || 0);
-  const candidatas = res.fotos.filter((f) => f.ancho >= MIN_HERO && !f.recorte).sort((p, q) => prioridad(q.tipo) - prioridad(p.tipo) || q.ancho - p.ancho);
+  let candidatas = res.fotos.filter((f) => f.ancho >= MIN_HERO && !f.recorte).sort((p, q) => prioridad(q.tipo) - prioridad(p.tipo) || q.ancho - p.ancho);
+  if (esSalon(brief)) candidatas = await ordenarPortadas(candidatas, { negocio, assetDe: (f) => analisis.find((x) => x.a.clave === f.clave)?.a });
+  if (esSalon(brief)) for (const k of ['trabajos', 'local']) res[k].sort((p, q) => (p.calidad === 'regular') - (q.calidad === 'regular'));
   res.hero = elegida && /^foto_/.test(elegida.r.tipo) && elegida.r.contenido.ancho >= MIN_HERO ? { url: elegida.r.contenido.url, alt: elegida.r.descripcion, tipo: elegida.r.tipo } : candidatas[0] || null;
   // Lo que dijo el cliente manda sobre los colores detectados en el logo.
   res.colores = [...new Set([...coloresDePalabras(brief.marca?.colores || []), ...(res.logo?.colores || [])])].slice(0, 6);

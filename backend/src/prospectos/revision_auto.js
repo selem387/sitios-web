@@ -56,6 +56,8 @@ Lo marcado "Ejemplo ilustrativo" (por ejemplo "Ejemplo ilustrativo: aquí va la 
 
 Cada captura es UNA pantalla de la página (no la página completa): lo que queda cortado por el borde de ARRIBA o de ABAJO de la captura es solo el límite de la captura y sigue en la siguiente pantalla; NO es falla. Sí es falla algo cortado por el borde IZQUIERDO o DERECHO, o cortado dentro de la página (texto encimado, botón tapado por otro bloque).
 
+El mapa es el de Google Maps: su recuadro muestra nombres de negocios vecinos y su propia tarjeta corta los nombres largos. Nada de eso es falla; sí lo es un mapa vacío o que se sale de la pantalla.
+
 Para cada regla di "cumple", "falla" o "no_aplica" y, si falla, el motivo concreto y dónde se ve (celular o computadora, qué sección). Marca "falla" solo por algo claro que un cliente notaría; un detalle de gusto no es falla.`;
 
 const ESQUEMA = {

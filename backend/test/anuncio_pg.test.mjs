@@ -269,5 +269,11 @@ test('Del anuncio a su liga', { skip: !PG && 'sin PRUEBAS_PG_URL' }, async (t) =
     assert.equal((await E.otraVezPaginas(otra, hacer)).buenas, 5); assert.match(dicho[0], /pasan 5 de 6/); assert.equal(await E.otraVezPaginas(otra, hacer), null, 'una sola vez');
     const msj = { clave: 'msj', cel: '0000000009' }; assert.match(await E.otraVezMensaje(msj, hacer), /^¡Hola! Ya puedes ver lo que preparamos para Café Ensayado: \d propuestas[\s\S]*con solo 3 fotos tuyas/);
     assert.equal(await E.otraVezMensaje(msj, hacer), null, 'una sola vez'); assert.equal(wa.length, wa0); assert.equal(tg.length, tg0);
+    // Uno que se detuvo sigue desde sus páginas, hechas otra vez, sin volver a platicar ni mandar nada.
+    const seguir = { clave: 'seguir', cel: '0000000009' }; assert.equal(await E.seguirEnsayo(seguir, hacer), null, 'solo si se detuvo');
+    await q(`UPDATE prospeccion.anuncios SET estado='persona', motivo='solo 1 de sus 6 páginas' WHERE cel='0000000009'`); assert.ok(await E.seguirEnsayo(seguir, hacer)); assert.match(dicho.at(-1), /sigue desde sus páginas; lleva 0\.\d+ USD/);
+    let f = await fila('0000000009'); assert.deepEqual([f.estado, f.paso, f.motivo], ['preparando', 'redes', null]); assert.equal((await neg('g-ens')).regenerado_en, null);
+    for (let i = 0; i < 5; i++) await vuelta(); f = await fila('0000000009'); assert.equal(f.estado, 'ensayado'); assert.equal(await E.seguirEnsayo(seguir, hacer), null, 'una sola vez'); assert.equal(wa.length, wa0); assert.equal(tg.length, tg0);
+    assert.match((await (await import('../src/prospectos/anuncio_gasto.js')).frenoAnuncio({ negocio_id: n.id }))({ letras: 60000 }), /1\.\d+ USD/);
   });
 });
