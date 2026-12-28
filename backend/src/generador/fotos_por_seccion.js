@@ -38,6 +38,7 @@ const POR_GIRO = {
     profesionales: [{ id: 'trabajos', pide: 'tu oficina o despacho' }, { id: 'equipo', pide: 'ti y tu equipo' }, { id: 'promociones', pide: 'tus promociones' }],
     creativos: [{ id: 'trabajos', pide: 'tus proyectos' }, { id: 'equipo', pide: 'ti y tu equipo' }, { id: 'promociones', pide: 'tus promociones' }],
     visual: [{ id: 'trabajos', pide: 'tu portafolio' }, { id: 'equipo', pide: 'ti' }, { id: 'promociones', pide: 'tus paquetes o promociones' }],
+    belleza: [{ id: 'trabajos', pide: 'tus trabajos (con permiso de la clienta)' }, { id: 'local', pide: 'tu salón' }, { id: 'equipo', pide: 'ti y tu equipo' }, { id: 'promociones', pide: 'tus promociones' }],
     proyectos: [{ id: 'trabajos', pide: 'tus proyectos terminados' }, { id: 'equipo', pide: 'ti y tu equipo' }, { id: 'promociones', pide: 'tus promociones' }],
   },
   clinica: {
@@ -81,7 +82,8 @@ function varianteDe(giro, negocio = {}) {
   if (!g) return Object.keys(vs)[0] || 'base';
   const sub = negocio.subtipo_resuelto || negocio.subtipo;
   const texto = `${negocio.giro_texto || ''} ${negocio.descripcion_redes || ''}`;
-  const id = Object.entries(g.variantes).find(([, x]) => x.subtipos.includes(sub))?.[0]
+  const id = Object.entries(g.variantes).find(([, x]) => x.manda && (x.subtipos.includes(sub) || x.detectar.test(texto)))?.[0]
+    || Object.entries(g.variantes).find(([, x]) => x.subtipos.includes(sub))?.[0]
     || (!sub && Object.entries(g.variantes).find(([, x]) => x.detectar?.test(texto))?.[0])
     || g.porOmision;
   return vs[id] ? id : Object.keys(vs)[0];

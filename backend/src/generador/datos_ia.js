@@ -113,6 +113,7 @@ export function preguntasDeDatos(brief = {}, existentes = []) {
 /** Tipo de schema.org más preciso que el del arquetipo cuando el subtipo lo dice (cafetería, panadería). */
 export function tipoPorSubtipo(brief = {}) {
   const n = brief.negocio || {};
+  if (n.arquetipo === 'servicios' && n.subtipo === 'belleza') return /\bbarber/.test(sinAcentos(n.giro_texto || '')) ? 'BarberShop' : 'BeautySalon';
   if (n.arquetipo !== 'restaurante') return null;
   const g = sinAcentos(`${n.subtipo || ''} ${n.giro_texto || ''}`);
   if (/panader|pasteler/.test(g) && !/cafe/.test(g)) return 'Bakery';

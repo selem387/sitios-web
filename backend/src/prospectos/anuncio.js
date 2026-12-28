@@ -1,12 +1,12 @@
 // El embudo del anuncio (27-dic-2026, Sebastián: "él me dice lo quiero, y nosotros le decimos perfecto, te lo estamos preparando"). Es otra
-// línea, aparte de las llamadas: aquí el negocio (café o restaurante, según el anuncio) escribe primero, desde un anuncio de Instagram o Facebook, y no tiene nada hecho.
+// línea, aparte de las llamadas: aquí el negocio (café, restaurante o salón de belleza, según el anuncio) escribe primero, desde un anuncio de Instagram o Facebook, y no tiene nada hecho.
 //   1. Escribe → se le pide UNA cosa: cómo se llama su negocio.
 //   2. Se busca en Google Maps (anuncio_lugares.js). Si hay varios se le pregunta cuál; si no aparece se le pide otra vez y luego lo ve una persona.
 //      Ya que se sabe cuál es, se le piden su Instagram y sus fotos, sin obligarlo (anuncio_material.js, 28-dic-2026).
 //   3. Se le hacen sus páginas y sus 30 publicaciones, se revisan con capturas y le llega una sola liga (anuncio_produccion.js).
 // - Quién llegó por el anuncio lo dice WhatsApp en ese primer mensaje, con el número del anuncio. Solo cuentan los anuncios dados de alta en
 //   prospeccion.config 'anuncio_ajustes': el número es de Intiviso y por ahí también le escriben sus clientes.
-//     { "anuncios": { "<número del anuncio>": "cafeteria", "<otro>": "restaurante" }, "textos": ["¡Hola! Lo quiero para mi café", { "texto": "¡Hola! Lo quiero para mi restaurante", "giro": "restaurante" }], "maximo_dia": 10 }
+//     { "anuncios": { "<número del anuncio>": "cafeteria", "<otro>": "restaurante", "<otro>": "belleza" }, "textos": ["¡Hola! Lo quiero para mi café", { "texto": "¡Hola! Lo quiero para mi restaurante", "giro": "restaurante" }, { "texto": "¡Hola! Lo quiero para mi salón", "giro": "belleza" }], "maximo_dia": 10 }
 //   textos: el mensaje que el anuncio deja escrito; sirve si WhatsApp no manda de qué anuncio viene. Sin giro, es de cafés.
 //   espera_min: cuántos minutos se esperan su Instagram y sus fotos antes de empezar (anuncio_material.js; si no se dice, 15).
 // - Su negocio queda marcado (negocios.anuncio_en): no entra a la lista de los operadores ni a los negocios libres. Nadie lo llama en frío.
@@ -101,7 +101,7 @@ export function esDelAnuncio(m, a) {
 /* ---------------- Lo que se le dice ---------------- */
 
 /** Cómo se le dice a su negocio, según el giro del anuncio. Uno que no está aquí: "tu negocio". */
-export const PALABRA = { cafeteria: 'café', restaurante: 'restaurante' };
+export const PALABRA = { cafeteria: 'café', restaurante: 'restaurante', belleza: 'salón' };
 export const palabraDe = (giro) => PALABRA[giro] || 'negocio';
 /**
  * Los textos para un giro. 28-dic-2026, Sebastián: después de confirmar su negocio, pedirle su Instagram y sus fotos ("si no lo manda, seguimos
@@ -131,7 +131,7 @@ export function textosDe(giro) {
 
 /* ---------------- Entender lo que contesta ---------------- */
 
-const SOLO_LO_QUIERE = /^(?:(?:hola+|buen(?:os|as)?(?: (?:dias?|tardes?|noches?))?|que tal|ok|okay|si|claro|va|por favor|gracias|me interesa|me gustaria|(?:yo )?(?:si )?(?:lo|la|las|los) quiero|quiero (?:uno|una|esto|el mio|la mia|mas informacion|informacion|info|saber mas)|(?:mas )?info(?:rmacion|rmes)?|para mi (?:cafe|negocio|cafeteria|restaurante?|restaurant|taqueria|cocina)|como (?:le hago|funciona|es)|precio|cuanto cuesta|vi (?:el|su|tu) anuncio)\s*)+$/;
+const SOLO_LO_QUIERE = /^(?:(?:hola+|buen(?:os|as)?(?: (?:dias?|tardes?|noches?))?|que tal|ok|okay|si|claro|va|por favor|gracias|me interesa|me gustaria|(?:yo )?(?:si )?(?:lo|la|las|los) quiero|quiero (?:uno|una|esto|el mio|la mia|mas informacion|informacion|info|saber mas)|(?:mas )?info(?:rmacion|rmes)?|para mi (?:cafe|negocio|cafeteria|restaurante?|restaurant|taqueria|cocina|salon(?: de (?:belleza|unas))?|estetica|peluqueria|barberia|spa)|como (?:le hago|funciona|es)|precio|cuanto cuesta|vi (?:el|su|tu) anuncio)\s*)+$/;
 /** El primer mensaje, sin ningún nombre: "Hola, lo quiero para mi café". */
 export const soloLoQuiere = (texto, textos = []) => { const t = plano(texto); return !t || textos.some((x) => plano(textoDe(x)) === t) || SOLO_LO_QUIERE.test(t); };
 export const noQuiere = (texto) => /^(?:no gracias|no me interesa.*|ya no(?: lo)? (?:quiero|me interesa).*|(?:por favor )?baja(?: por favor)?|(?:me |fue )?(?:me )?equivoque.*|numero equivocado|dejen? de escribir.*|cancelar?(?:lo)?)$/.test(plano(texto));
@@ -144,14 +144,14 @@ const ESQUEMA = { type: 'object', required: ['tipo'], properties: {
   zona: { type: 'string', description: 'Colonia, calle o plaza, solo si la dijo' } } };
 /** Sin IA: quita las frases de siempre y se queda con lo demás. */
 export function nombreAMano(texto) {
-  const t = String(texto || '').replace(/\s+/g, ' ').trim().replace(/^[¡!¿?.,\s]+|[!?.,\s]+$/g, ''), x = t.replace(/^(?:hola|buenas?(?: tardes| noches)?|buenos d[ií]as)[,.! ]+/i, '').replace(/^(?:mi (?:caf[eé]|cafeter[ií]a|negocio|restaurante?|taquer[ií]a) )?(?:se llama|es|somos|soy de|soy)[: ]+/i, '').trim();
+  const t = String(texto || '').replace(/\s+/g, ' ').trim().replace(/^[¡!¿?.,\s]+|[!?.,\s]+$/g, ''), x = t.replace(/^(?:hola|buenas?(?: tardes| noches)?|buenos d[ií]as)[,.! ]+/i, '').replace(/^(?:mi (?:caf[eé]|cafeter[ií]a|negocio|restaurante?|taquer[ií]a|sal[oó]n(?: de (?:belleza|u[ñn]as))?|est[eé]tica|peluquer[ií]a|barber[ií]a|spa) )?(?:se llama|es|somos|soy de|soy)[: ]+/i, '').trim();
   return /\?/.test(String(texto || '')) || !x || x.length > 80 ? { tipo: 'otro' } : { tipo: 'nombre', nombre: x };
 }
 /** → { tipo, nombre, zona }. Si la IA falla o devuelve algo que él no escribió, se entiende a mano. */
 export async function entender(texto, { pedir = null, giro = 'cafeteria' } = {}) {
   try {
     pedir ||= (await import('../entrevista/claude.js')).pedirJSON;
-    const r = await pedir({ system: `Le preguntamos por WhatsApp al dueño de un ${palabraDe(giro)} cómo se llama su ${palabraDe(giro)}, para prepararle su página web. Lee lo que contestó. Un nombre puede ser una palabra común ("Luna", "Gracias a Dios", "El No Sé"): si contesta solo eso, es el nombre. No corrijas ni completes el nombre. Si además da su cuenta de Instagram, esa no es el nombre.`, contenido: `Contestó: ${String(texto).slice(0, 500)}`, schema: ESQUEMA, max_tokens: 200, timeoutMs: 30000 });
+    const r = await pedir({ system: `Le preguntamos por WhatsApp ${giro === 'belleza' ? 'a quien lleva un salón de belleza' : `al dueño de un ${palabraDe(giro)}`} cómo se llama su ${palabraDe(giro)}, para prepararle su página web. Lee lo que contestó. Un nombre puede ser una palabra común ("Luna", "Gracias a Dios", "El No Sé"): si contesta solo eso, es el nombre. No corrijas ni completes el nombre. Si además da su cuenta de Instagram, esa no es el nombre.`, contenido: `Contestó: ${String(texto).slice(0, 500)}`, schema: ESQUEMA, max_tokens: 200, timeoutMs: 30000 });
     const d = r.data || {}, nombre = String(d.nombre || '').trim().slice(0, 80);
     if (d.tipo === 'nombre') return nombre && plano(texto).includes(plano(nombre)) ? { tipo: 'nombre', nombre, zona: plano(texto).includes(plano(d.zona)) ? String(d.zona || '').trim().slice(0, 60) : '' } : nombreAMano(texto);
     if (['pregunta', 'no_quiere', 'otro'].includes(d.tipo)) return { tipo: d.tipo };
@@ -301,7 +301,7 @@ async function contestar(a, m, aj, { mandar, pedir = null, buscar = buscarEnGoog
 async function buscarlo(a, { nombre, zona = '' }, aj, { di, T, persona, buscar }) {
   let lugares;
   try { lugares = await buscar(nombre, { zona, giro: a.giro || 'cafeteria' }); } catch (e) { console.error('[anuncio] búsqueda', a.id, e.message); await poner(a.id, { dicho: nombre }); return persona(`se llama "${nombre}", pero no se pudo buscar en Google Maps (${e.message.slice(0, 120)})`); }
-  const r = elegir(nombre, lugares, { cel: a.cel });
+  const r = elegir(nombre, lugares, { cel: a.cel, giro: a.giro });
   console.log(`[anuncio] ${a.id} "${nombre}": ${lugares.length} en Google, ${r.es}${r.es === 'uno' ? ` ${r.lugar.nombre}${r.seguro ? '' : ' (hay que preguntarle)'}` : r.es === 'varios' ? ` ${r.lugares.map((x) => x.nombre).join(' | ')}` : ''}`);
   if (r.es === 'uno' && r.seguro) return preparar({ ...a, dicho: nombre }, r.lugar, aj, { di, T });
   if (r.es === 'ninguno') {

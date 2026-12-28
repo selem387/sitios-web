@@ -12,6 +12,7 @@ import { config } from '../config.js';
 import * as pdb from '../prospectos/db.js';
 import { materialDe, fotosUtiles } from './material.js';
 import { escribir, ordenar, catalogar, revisar, textoMaterial, fotoClara } from './guion.js';
+import { paraSalon, VIDEO, VIDEO_2 } from './belleza.js';
 import { acomodarPantallas, esSubtitulo, PANTALLAS_V } from './pantallas.js';
 import { armarPieza, repartir, vozDe, porClave, pegarSignos, FORMATOS } from './plantillas.js';
 import { ponerOfertas, escribirOferta, escribirOfertas, una as laOferta } from './ofertas_confirmar.js';
@@ -143,12 +144,12 @@ export async function mirar(p, cuadros, m, { pedir } = {}) {
   pedir ||= (await import('../entrevista/claude.js')).pedirJSON;
   const imgs = await Promise.all(cuadros.map(async (c) => ({ type: 'image', source: { type: 'base64', media_type: 'image/jpeg', data: (await fs.readFile(c)).toString('base64') } })));
   const r = await pedir({
-    system: `Revisas un video corto antes de enseñárselo al dueño del negocio. Ves cuatro cuadros en orden (el último es el cierre). Marca SOLO fallas que el dueño notaría:
+    system: (m.belleza ? (t) => paraSalon(t, VIDEO) : String)(`Revisas un video corto antes de enseñárselo al dueño del negocio. Ves cuatro cuadros en orden (el último es el cierre). Marca SOLO fallas que el dueño notaría:
 - letras cortadas por la orilla, encimadas o que no se leen por el color;
 - una foto rota, en blanco, muy borrosa o deformada; logo de otro negocio;
 - el texto en pantalla nombra un platillo o producto concreto y la foto que lo acompaña muestra claramente otro (dice "tacos" y se ve una pizza). Las preguntas, invitaciones, bromas, bandos ("equipo croqueta"), horarios, direcciones y "escríbenos" no se comparan con la foto;${m.vegano ? '\n  el negocio es vegano: lo que parece carne, queso o huevo es vegetal, no lo marques;' : ''}
 - faltas de ortografía en pantalla.
-Un cuadro a media transición, una palabra a medio aparecer, los bordes propios de un estilo (marco, polaroid, franjas de cine) o los subtítulos NO son fallas: abajo salen de dos o tres palabras a la vez, así que una frase incompleta ("hojas grandes de") es normal, y las letras blancas con borde negro sobre la foto, o sobre el borde de un marco o polaroid, sí se leen y no están cortadas. "Cortada" es solo la letra a la que le falta un pedazo. Si todo está bien, ok es true.`,
+Un cuadro a media transición, una palabra a medio aparecer, los bordes propios de un estilo (marco, polaroid, franjas de cine) o los subtítulos NO son fallas: abajo salen de dos o tres palabras a la vez, así que una frase incompleta ("hojas grandes de") es normal, y las letras blancas con borde negro sobre la foto, o sobre el borde de un marco o polaroid, sí se leen y no están cortadas. "Cortada" es solo la letra a la que le falta un pedazo. Si todo está bien, ok es true.`),
     contenido: [...imgs, { type: 'text', text: `Negocio: ${m.nombre} (${m.giro}). Formato: ${porClave.get(p.formato)?.nombre}. Textos en pantalla: ${p.escenas.map((e) => e.pantalla).join(' | ')}. Voz: ${p.escenas.map((e) => e.voz).join(' ')} Cierre: ${p.cta.titulo}. ${p.cta.accion}` }],
     schema: { type: 'object', required: ['ok'], properties: { ok: { type: 'boolean' }, fallas: { type: 'array', items: { type: 'object', required: ['falla', 'tipo'], properties: { falla: { type: 'string' }, tipo: { type: 'string', enum: ['foto_no_corresponde', 'forma'], description: 'foto_no_corresponde: nombra algo que la foto claramente no es o no tiene; forma: letras, colores, recortes' } } } } } }, max_tokens: 700, timeoutMs: 90000,
   });
@@ -159,10 +160,10 @@ Un cuadro a media transición, una palabra a medio aparecer, los bordes propios 
   // El revisor a veces ve letras cortadas que están completas (23-dic-2026, "Directo sobre la cebolla"): cada falla se mira otra vez
   // y solo cuenta si se confirma. Hacer el video de nuevo tarda minutos; volver a mirar, segundos.
   if (l.length) {
-    const c = await pedir({ system: `Otro revisor marcó fallas en un video y suele equivocarse. Mira los cuadros con calma, una falla a la vez.
+    const c = await pedir({ system: (m.belleza ? (t) => paraSalon(t, VIDEO_2) : String)(`Otro revisor marcó fallas en un video y suele equivocarse. Mira los cuadros con calma, una falla a la vez.
 - lee: lo que de verdad se lee en ese lugar del cuadro, letra por letra.
 - cierta: true solo si la falla se ve sin ninguna duda. Si las letras están completas, aunque queden cerca de una orilla, sobre una franja o sobre la foto, es false. Los subtítulos que salen de dos o tres palabras no son falla.
-- Que el texto nombre algo que la foto no muestra es cierta solo si nombra un platillo o producto concreto y ese cuadro muestra claramente otro. Una pregunta, una invitación, una broma o un horario no tienen que verse en la foto.${m.vegano ? ' El negocio es vegano: lo que parece carne es vegetal.' : ''}`,
+- Que el texto nombre algo que la foto no muestra es cierta solo si nombra un platillo o producto concreto y ese cuadro muestra claramente otro. Una pregunta, una invitación, una broma o un horario no tienen que verse en la foto.${m.vegano ? ' El negocio es vegano: lo que parece carne es vegetal.' : ''}`),
       contenido: [...imgs, { type: 'text', text: `Fallas marcadas:\n${l.map((x, i) => `${i + 1}. ${x?.falla || x}`).join('\n')}` }],
       schema: { type: 'object', required: ['revision'], properties: { revision: { type: 'array', items: { type: 'object', required: ['numero', 'lee', 'cierta'], properties: { numero: { type: 'number' }, lee: { type: 'string' }, cierta: { type: 'boolean' } } } } } }, max_tokens: 900, timeoutMs: 90000 }).catch(() => null);
     const v = Array.isArray(c?.data?.revision) ? c.data.revision : null;

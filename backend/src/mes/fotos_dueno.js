@@ -23,6 +23,7 @@ import path from 'node:path';
 import * as pdb from '../prospectos/db.js';
 import { config } from '../config.js';
 import { encendido } from '../prospectos/automaticos.js';
+import { esSalon } from './belleza.js';
 import { PAUSA_MIN, HORA_MANANA, HORA_FIN, TOPE_DIA, urlDe, contexto, migrarVenta } from './venta.js';
 
 /** Con menos de MIN_FOTOS se avisa y se piden más. */
@@ -51,6 +52,7 @@ export function repiten(pubs) {
 /** Lo que conviene fotografiar, dicho para su giro. tu: de tú (la página) o de ustedes (WhatsApp). */
 export function queFotos(n, { tu = false } = {}) {
   const comida = /restaur|caf[eé]|comida|cocina|taq|tac[oa]|pizz|burg|hambur|panad|pastel|repost|bar\b|cantina|marisc|sushi|helad|postre|asad|parrill|pollo|desayun|antoj|food/i.test(`${n?.giro || ''} ${n?.tipo || ''}`), su = tu ? 'tu' : 'su';
+  if (esSalon({ giro: n?.giro, tipo: n?.tipo })) return `${su}s trabajos, ${su} salón y ${su} equipo`;
   return `${su}s ${comida ? 'platillos' : 'productos o trabajos'}, ${su} local y ${su} equipo`;
 }
 

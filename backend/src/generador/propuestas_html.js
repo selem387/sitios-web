@@ -327,6 +327,14 @@ export function ubicacionDelBrief(brief = {}) {
     .map((x) => String(x || '').trim()).filter(Boolean).filter((x, i, a) => a.findIndex((y) => y.toLowerCase().includes(x.toLowerCase())) === i).join(' · ');
 }
 
+/** Un texto por letra de la lista (repetidos si hay menos), cada uno en el índice de su letra; los demás índices también llevan uno. */
+export function porLetraDeLaLista(vs, lista) {
+  if (!vs?.length) return vs || [];
+  const out = Array.from({ length: Math.max(...lista.map((l) => porLetra(l)?.indice ?? 0)) + 1 }, (_, i) => vs[i % vs.length]);
+  lista.forEach((l, k) => { const i = porLetra(l)?.indice; if (i >= 0) out[i] = vs[k % vs.length]; });
+  return out;
+}
+
 /** reglas: lo que las reglas del generador le piden a esta IA; solo se manda en propuestas nuevas. gasto(json): para medir. */
 export async function textosPropuestas(brief, mat, { mapa: mapaPedido = null, reglas = '', gasto = null } = {}) {
   const menu = brief.negocio?.arquetipo === 'restaurante';
@@ -335,12 +343,15 @@ export async function textosPropuestas(brief, mat, { mapa: mapaPedido = null, re
   const conLista = mapa && !esLegado(mapa) && (!esDireccionRef(brief.marca?.direccion_ref) || suspendidas().some((l) => 'ABCDEF'.includes(l)));
   const cat = catalogoFotos(mat);
   const ubic = ubicacionDelBrief(brief);
-  const enfoques = menu ? `producto, antojo, pedir para llevar (sin prometer tiempos de espera), ${ubic ? 'ubicación, ' : ''}variedad del menú, experiencia`
+  // Un salón (28-dic-2026): sus letras llegan al índice 68, y 69 textos no caben en la respuesta. Se piden 12 y se reparten por letra.
+  const salon = !menu && conLista && mapa.variante === 'belleza';
+  const enfoques = salon ? `el servicio más fuerte, el trato, cómo es venir, ${ubic ? 'la zona, ' : ''}la variedad de servicios, agendar una cita, llegar con dudas o con fotos de lo que le gusta; nunca un resultado en el cabello, la piel o las uñas, ni la edad o el aspecto de nadie`
+    : menu ? `producto, antojo, pedir para llevar (sin prometer tiempos de espera), ${ubic ? 'ubicación, ' : ''}variedad del menú, experiencia`
     : `el resultado que se lleva el cliente, la especialidad más fuerte, la experiencia/años, ${ubic ? 'la zona, ' : ''}la variedad de servicios o paquetes, el trato personal`;
   const reglaUbic = ubic
     ? `Ubicación: la ÚNICA es "${ubic}". No agregues colonias, barrios, calles, plazas, parques, estaciones de metro ni lugares cercanos que no estén ahí.`
     : 'Ubicación: el brief no la trae. No menciones ciudad, colonia, barrio, zona, calle ni lugares cercanos en ningún texto (ni en "info").';
-  const nVar = menu ? 6 : conLista ? Math.max(6, ...[...mapa.lista, 'E', 'F', 'A', 'B', 'C', 'D'].map((l) => (porLetra(l)?.indice ?? -1) + 1)) : conOpcionM() ? 13 : conOpcionL() ? 12 : conOpcionK() ? 11 : conOpcionJ() ? 10 : conOpcionI() ? 9 : conOpcionH() ? 8 : conOpcionG() ? 7 : 6; // G (collage), H (recorrido con índice) I (historia con scroll), J (narrativa) K (movimiento) y M (guía) solo en la plantilla general
+  const nVar = menu ? 6 : salon ? 12 : conLista ? Math.max(6, ...[...mapa.lista, 'E', 'F', 'A', 'B', 'C', 'D'].map((l) => (porLetra(l)?.indice ?? -1) + 1)) : conOpcionM() ? 13 : conOpcionL() ? 12 : conOpcionK() ? 11 : conOpcionJ() ? 10 : conOpcionI() ? 9 : conOpcionH() ? 8 : conOpcionG() ? 7 : 6; // G (collage), H (recorrido con índice) I (historia con scroll), J (narrativa) K (movimiento) y M (guía) solo en la plantilla general
   const sinDescripcion = menu ? [] : (brief.oferta?.items || []).filter((x) => x && typeof x === 'object' && x.nombre && !x.ejemplo && !String(x.descripcion_corta || '').trim()).map((x) => x.nombre).slice(0, 12);
   const prompt = `Escribe los textos de ${nVar} propuestas de página de inicio para este negocio mexicano (giro: ${brief.negocio?.giro_texto || brief.negocio?.arquetipo || ''}). Español de México, trato "${brief?.marca?.tono_textos === 'usted' ? 'usted' : 'tú'}", ${brief.negocio?.tamano === 'solo_tu' ? 'en primera persona del singular (es una sola persona), ' : ''}sin emojis, sin frases genéricas de IA, sin inventar datos (nada de años, clientes, premios ni promociones que no estén abajo). ${esVegano(brief) ? 'Es un negocio vegano o vegetariano: nunca menciones carne, pollo, res, cerdo, pescado ni mariscos. ' : ''}${reglaUbic} Cada titular con un enfoque distinto (${enfoques}).
 Además, "diapositivas": los textos que van encima de las fotos 2 a 5 del slider de la portada (la foto 1 usa el titular de cada propuesta). En este orden y solo si el brief trae el dato real: diferenciador (oferta.diferenciador: lo que lo distingue de la competencia o su ventaja injusta), oferta (servicio o producto estrella, o la promoción vigente), prueba (cifra, años, certificación o reseña real del brief), vision (su historia o visión). Si un dato no está en el brief, omite esa diapositiva; nunca inventes. Cada una: una sola idea, beneficio antes que característica, titular de 3 a 8 palabras.
@@ -377,6 +388,7 @@ Responde SOLO JSON: {${sinDescripcion.length ? '"descripciones":{"nombre exacto 
   const veg = esVegano(brief);
   const sinProm = (x, modo) => { const t = sinPromesasInventadas(limpio(x), fuenteDatos, { modo }); return veg ? (modo === 'frase' ? (hablaDeCarne(t) ? '' : t) : sinCarne(t)) : t; };
   d.variantes = (d.variantes || []).map((v) => ({ titular: sinProm(v.titular, 'frase'), subtitulo: sinProm(v.subtitulo), cta: sinProm(v.cta, 'frase'), foto_url: urlDe(v.foto) })).filter((v, i, a) => v.titular || a.every((x) => !x.titular));
+  if (salon) d.variantes = porLetraDeLaLista(d.variantes, mapa.lista);
   d.diapositivas = (Array.isArray(d.diapositivas) ? d.diapositivas : []).map((x) => ({ tipo: limpio(x?.tipo), titular: sinProm(x?.titular, 'frase'), apoyo: sinProm(x?.apoyo), cta: sinProm(x?.cta, 'frase'), foto_url: urlDe(x?.foto) })).filter((x) => x.titular && x.titular.length <= 60).slice(0, 4);
   if (d.sobre) d.sobre = sinProm(d.sobre);
   // Títulos de sección cortos (23-dic-2026, Osteria Piccoli, Cantina: "Pasta hecha a mano" salía como título de la

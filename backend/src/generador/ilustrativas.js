@@ -27,7 +27,7 @@ export const rellenablesPara = ({ brief = {}, mat = {}, textos = {} } = {}) => (
 const TERMINOS = {
   inmobiliaria: { _: ['casa moderna', 'interior de casa', 'fachada casa', 'sala de estar', 'cocina moderna'] },
   clinica: { dental: ['consultorio dental', 'dentista'], medica: ['consultorio médico', 'médico'], veterinaria: ['veterinario perro', 'veterinaria'], estetica_spa: ['spa masaje', 'tratamiento facial'], _: ['clínica', 'consultorio'] },
-  servicios: { legal: ['oficina de abogados', 'reunión de negocios'], contador_consultor: ['oficina contabilidad', 'reunión de negocios'], agencia_marketing: ['equipo de trabajo oficina', 'marketing digital'], fotografia: ['fotógrafo', 'sesión de fotos'], arquitectura_construccion: ['arquitectura casa', 'construcción'], _: ['oficina', 'reunión de trabajo'] },
+  servicios: { legal: ['oficina de abogados', 'reunión de negocios'], contador_consultor: ['oficina contabilidad', 'reunión de negocios'], agencia_marketing: ['equipo de trabajo oficina', 'marketing digital'], fotografia: ['fotógrafo', 'sesión de fotos'], belleza: ['salón de belleza', 'corte de cabello', 'manicure', 'peluquería', 'maquillaje'], arquitectura_construccion: ['arquitectura casa', 'construcción'], _: ['oficina', 'reunión de trabajo'] },
   tienda: { _: ['tienda', 'productos artesanales', 'compras'] },
   oficios: { _: ['herramientas', 'plomero', 'electricista', 'reparación'] },
   educacion: { _: ['salón de clases', 'estudiantes', 'aprendizaje'] },
@@ -49,13 +49,17 @@ const EJEMPLOS = {
   restaurante: ['Platillo de la casa', 'Entrada', 'Plato fuerte', 'Postre', 'Bebida de temporada'],
 };
 
+const EJEMPLOS_SUBTIPO = { belleza: ['Corte de cabello', 'Color', 'Peinado', 'Manicure'] };
+
 const giroDe = (brief) => (TERMINOS[brief.negocio?.arquetipo] ? brief.negocio.arquetipo : 'generico');
 const subtipoDe = (brief) => brief.negocio?.subtipo_resuelto || brief.negocio?.subtipo || '';
 
 export function terminosBusqueda(brief = {}) {
   const t = TERMINOS[giroDe(brief)];
   const propios = (brief.oferta?.items || []).filter((x) => !x?.ejemplo).map((x) => String(x?.nombre || '').trim()).filter((x) => x.length > 2).slice(0, 3);
-  return [...new Set([...(t[subtipoDe(brief)] || []), ...t._, ...propios])];
+  const suyos = t[subtipoDe(brief)] || [];
+  // En la página de un salón una foto de oficina no va: si tiene términos propios de sobra, no se usan los generales.
+  return [...new Set([...suyos, ...(subtipoDe(brief) === 'belleza' ? [] : t._), ...propios])];
 }
 
 /** Cuánto le falta a la opción para verse completa: {clave: faltante} (solo requisitos rellenables). */
@@ -126,7 +130,7 @@ export function platillosDeFotos(mat = {}) {
 
 /** Servicios o productos de ejemplo (sin precio, marcados en el nombre y la descripción). */
 export function ejemplosDe(brief = {}, { servicios = 0, grupos = 0, productos = 0 } = {}) {
-  const base = EJEMPLOS[giroDe(brief)];
+  const base = EJEMPLOS_SUBTIPO[subtipoDe(brief)] || EJEMPLOS[giroDe(brief)];
   const items = brief.oferta?.items || [];
   const gruposCliente = [...new Set(items.map((x) => String(x?.grupo || '').trim()).filter(Boolean))];
   const total = Math.max(servicios, productos, grupos ? 2 : 0);
