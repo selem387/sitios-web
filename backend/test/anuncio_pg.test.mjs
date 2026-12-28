@@ -193,6 +193,7 @@ test('Del anuncio a su liga', { skip: !PG && 'sin PRUEBAS_PG_URL' }, async (t) =
     const tantas = (n) => hasta(async () => (await fila(cel)).fotos.length === n, `${n} fotos`), dichos = (re) => wa.filter((m) => m.to === `+52${cel}` && re.test(m.text.body)).length;
 
     await escribe(cel, '¡Hola! Lo quiero', { ad: AR }); await leDijo(cel, /cómo se llama tu restaurante\?/); assert.equal((await fila(cel)).giro, 'restaurante');
+    await escribe(cel, 'Mi insta es @apoala.mx'); await leDijo(cel, /Ya lo guardé\. ¿Y cómo se llama tu restaurante\?/); assert.equal((await fila(cel)).fallos, 0, 'no cuenta como mensaje sin nombre');
     await escribe(cel, 'Apoala'); await leDijo(cel, /¿Es este\?[\s\S]*Apoala Cocina/);
     // Una foto antes de confirmar tampoco se pierde, y no gasta intentos.
     await manda(1); await tantas(1); assert.equal((await fila(cel)).estado, 'elegir');

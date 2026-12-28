@@ -46,7 +46,9 @@ export async function buscarEnGoogle(nombre, { zona = '', giro = 'cafeteria', pe
   const j = await r.json().catch(() => ({}));
   if (!r.ok) throw new Error(`Places: ${j?.error?.message || r.status}`);
   await pdb.gasto('google_places', 'búsqueda por nombre (anuncio)', COSTO_BUSQUEDA);
-  return (j.places || []).filter((p) => p.id && (p.businessStatus || 'OPERATIONAL') === 'OPERATIONAL' && enZona(p.formattedAddress) && esDeComer(p)).map(deGoogle);
+  const porque = (p) => (!p.id ? 'sin ficha' : (p.businessStatus || 'OPERATIONAL') !== 'OPERATIONAL' ? 'cerrado' : !enZona(p.formattedAddress) ? 'fuera de Yucatán' : !esDeComer(p) ? 'no es de comida' : null), van = (j.places || []).filter((p) => !porque(p));
+  if (!van.length && j.places?.length) console.log(`[anuncio] Google dio ${j.places.length} para "${texto}", ninguno sirve: ${j.places.slice(0, 4).map((p) => `${p.displayName?.text} (${porque(p)})`).join(', ')}`);
+  return van.map(deGoogle);
 }
 
 export const MAX_OPCIONES = 5;

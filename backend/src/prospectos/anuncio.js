@@ -17,7 +17,7 @@ import * as pdb from './db.js';
 import { encendido } from './automaticos.js';
 import { buscarEnGoogle, donde, elegir } from './anuncio_lugares.js';
 import { medirTodo } from '../medidor.js';
-import { aTiempo, ESPERA_MIN, guardarFoto, ponerRedes, quitarRedes, redesEn, soloRedes, yaEsTodo } from './anuncio_material.js';
+import { aTiempo, ESPERA_MIN, guardarFoto, ponerRedes, quitarRedes, redesEn, yaEsTodo } from './anuncio_material.js';
 
 /** Dos nombres que no aparecen y lo ve una persona. Tres mensajes que no dicen ninguno (preguntas, por ejemplo), también. */
 export const INTENTOS = 2, SIN_NOMBRE = 3;
@@ -277,7 +277,7 @@ async function contestar(a, m, aj, { mandar, pedir = null, buscar = buscarEnGoog
   }
   if (/^\(mandó una nota de voz\)$/.test(texto)) return di(T.escribelo);
   if (a.estado === 'elegir') {
-    if (van && soloRedes(texto)) return unaVez(T.graciasRed(van.instagram ? 'Instagram' : 'Facebook'));
+    if (van && !quitarRedes(texto)) return unaVez(T.graciasRed(van.instagram ? 'Instagram' : 'Facebook'));
     const i = cualEligio(sinRedes, a.opciones || []);
     if (i >= 0 && i !== null) return preparar(a, a.opciones[i], aj, { di, T });
     // Dijo que ninguno, o contestó con otro nombre: se busca otra vez, y a la segunda lo ve una persona.
@@ -288,7 +288,7 @@ async function contestar(a, m, aj, { mandar, pedir = null, buscar = buscarEnGoog
     return di(i === -1 ? T.ninguno : a.opciones.length === 1 ? T.esEste(a.opciones[0]) : T.numero);
   }
   if (a.nuevo && soloLoQuiere(texto, aj.textos)) return di(T.nombre);
-  if (van && soloRedes(texto)) return a.nuevo ? di(T.nombre) : di(T.yElNombre);
+  if (van && !quitarRedes(texto)) return a.nuevo ? di(T.nombre) : di(T.yElNombre);
   const x = soloLoQuiere(texto, aj.textos) ? { tipo: 'pregunta' } : await entender(sinRedes, { pedir, giro: a.giro });
   if (x.tipo === 'nombre') return buscarlo(a, x, aj, { di, T, persona, buscar });
   if (x.tipo === 'no_quiere') { await poner(a.id, { estado: 'no_quiere', motivo: 'dijo que no' }); return di(T.adios); }

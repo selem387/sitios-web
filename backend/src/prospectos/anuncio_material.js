@@ -41,10 +41,9 @@ function seParece(cuenta, nombre) {
   if (c.length < 4 || !n) return false;
   return c.includes(n) || (n.includes(c) && c.length >= 5) || parecido(cuenta, nombre) === 'igual';
 }
-/** ¿Solo mandó su cuenta, sin decir nada más? Entonces no es el nombre del negocio. */
-export const soloRedes = (texto) => /^\s*(?:@[a-z0-9._]{2,30}|(?:https?:\/\/)?(?:www\.|m\.)?(?:instagram|facebook|fb)\.com\/\S+)\s*$/i.test(String(texto || ''));
 /** El mensaje sin su cuenta: de "Tinoc Café, @tinoccafe" queda "Tinoc Café". */
-export const quitarRedes = (texto) => String(texto || '').replace(/(?:https?:\/\/)?(?:www\.|m\.|web\.)?(?:instagram|facebook|fb)\.com\/\S+/gi, ' ').replace(/(^|[^\w.@])@[a-z0-9._]{2,30}(?![\w@])/gi, '$1 ').replace(/\b(?:(?:y )?mi |en )?(?:instagram|insta|ig)\b(?: es)?\s*:?\s*$/i, ' ').replace(/\s+/g, ' ').replace(/^[\s,;:.y-]+(?=\s|$)|[\s,;:-]+$/g, '').trim();
+export const quitarRedes = (texto) => { const t = String(texto || '').replace(/(?:https?:\/\/)?(?:www\.|m\.|web\.)?(?:instagram|facebook|fb)\.com\/\S+/gi, ' ').replace(/(^|[^\w.@])@[a-z0-9._]{2,30}(?![\w@])/gi, '$1 ').replace(/\b(?:(?:y )?mi |en |el )?(?:instagram|insta|ig|facebook|face)\b(?: es)?\s*:?\s*$/i, ' ').replace(/\s+/g, ' ').replace(/^[\s,;:.-]+|[\s,;:.-]+$/g, '').trim();
+  return /^(?:(?:hola)?,? ?(?:es|este es|esta es|ese es|estamos como|aqu[ií] est[aá]|y|en)?)$/i.test(t) ? '' : t; };
 export const usuarioDe = (liga) => String(liga || '').match(/instagram\.com\/([^/?#]+)/i)?.[1] || null;
 
 /** Lo que dijo pasa a su negocio: manda sobre lo que se haya encontrado buscando. → true si cambió algo */
