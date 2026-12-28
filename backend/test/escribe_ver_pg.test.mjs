@@ -108,13 +108,13 @@ test('El negocio escribe "ver" y le llegan las portadas de sus páginas', { skip
 
   await t.test('las portadas se dejan tomadas al abrir el guion, y se toman otra vez si la página cambia o la imagen ya no abre', async () => {
     const id = await alta('bbbb13', 'Tacos Pepe', '9992220004', { paginas: 4 }); let c = capturas.length;
-    assert.deepEqual(await E.paraLlamar(id), { falta: null, numero: '55 3575 3914' }); await hasta(async () => (await q('SELECT count(*)::int c FROM prospeccion.portadas_wa WHERE negocio_id=$1', [id]))[0].c === 4, 'portadas guardadas');
+    assert.deepEqual(await E.paraLlamar(id), { falta: null, ya: false, numero: '55 3575 3914' }); await hasta(async () => (await q('SELECT count(*)::int c FROM prospeccion.portadas_wa WHERE negocio_id=$1', [id]))[0].c === 4, 'portadas guardadas');
     assert.equal(capturas.length, c + 4); await E.paraLlamar(id); await quieto(); assert.equal(capturas.length, c + 4, 'no se repiten');
     await new Promise((ok) => setTimeout(ok, 20)); await fs.writeFile(path.join(datos, 'propuestas', 'tok-bbbb13', 'B.html'), '<h1>cambiada</h1>');
     await E.paraLlamar(id); await quieto(); assert.equal(capturas.length, c + 5, 'solo la que cambió'); c = capturas.length;
     vivas = false; await E.paraLlamar(id); await quieto(); vivas = true; assert.equal(capturas.length, c + 4); c = capturas.length;
     await escribe('9992220004'); await aviso(id, /ya le salieron sus 4 páginas/); assert.equal(capturas.length, c); assert.equal(tarjetas(enviados.at(-1)).length, 4);
-    assert.match((await E.paraLlamar(id)).falta, /ya le llegaron/);
+    assert.equal((await E.paraLlamar(id)).ya, true);
   });
 
   await t.test('sin aprobar o con menos de 4 páginas no recibe nada, y quien lo lleva sabe por qué; aprobado, lo pide otra vez', async () => {

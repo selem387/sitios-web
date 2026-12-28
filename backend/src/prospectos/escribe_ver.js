@@ -208,7 +208,7 @@ export async function paraLlamar(id, { segundoPlano = (f) => f().catch((e) => co
   await migrar();
   const f = (await pdb.q(`${FILA} WHERE n.id=$1`, [id])).rows[0];
   if (!f) return null;
-  const x = yaLoTiene(f) ? 'ya le llegaron sus páginas por WhatsApp' : falta(f);
-  if (!x) segundoPlano(() => portadasGuardadas(f, portadasDe(f), deps));
-  return { falta: x, numero: numeroParaDecir() };
+  const ya = yaLoTiene(f), x = ya ? null : falta(f);
+  if (!ya && !x) segundoPlano(() => portadasGuardadas(f, portadasDe(f), deps));
+  return { falta: x, ya, numero: numeroParaDecir() };
 }

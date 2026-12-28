@@ -38,7 +38,7 @@ test('el guion pregunta directo por las suyas, con el nombre de quien llama', ()
   assert.match(g.pasos[1].dice[0], /Soy Yesica, de Intiviso\./); assert.match(g.pasos[2].dice[0], /5 pesos por publicación en cada red en el plan anual, y hasta 10 pesos en el plan mensual/);
   assert.match(g.pasos[3].dice[0], /Escríbanos la palabra "ver" por WhatsApp al 55 3575 3914/); assert.doesNotMatch(JSON.stringify(g), /[Oo]iga|hola"/);
   assert.match(guion({ ver: VER, suNumero: '999 111 2222', hoy: HOY }).pasos[3].nota, /el WhatsApp de su ficha \(999 111 2222\)/);
-  assert.equal(guion({ ver: { ...VER, falta: 'falta aprobar sus páginas' }, hoy: HOY }).alto, 'Todavía no llames: falta aprobar sus páginas.');
+  assert.equal(guion({ ver: { ...VER, falta: 'falta aprobar sus páginas' }, hoy: HOY }).alto, 'Todavía no llames: falta aprobar sus páginas.'); assert.match(guion({ ver: { ...VER, ya: true }, hoy: HOY }).alto, /ya le llegaron sus páginas/);
   // Apagado, el guion se queda como estaba.
   assert.match(guion({ hoy: HOY }).pasos[3].dice[0], /Contéstemelo y le enviamos las publicaciones gratuitas/); assert.doesNotMatch(JSON.stringify(guion({ hoy: HOY })), /la palabra/);
 });
