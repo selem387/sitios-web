@@ -1,7 +1,7 @@
 // Los negocios libres, de punta a punta con Postgres (PRUEBAS_PG_URL): los mensajes salen a un Telegram de mentira y las cuatro personas
 // contestan por el webhook de verdad. Comprueba que a todos les llega, que se lo queda uno solo, que quien llega tarde puede ver otro,
 // que un reinicio no repite nada y que ningún negocio recibe ni se aprueba nada.
-import test from 'node:test';
+import test, { mock } from 'node:test';
 import assert from 'node:assert/strict';
 import http from 'node:http';
 
@@ -42,13 +42,15 @@ test('Negocios libres para todo el equipo', { skip: !PG && 'sin PRUEBAS_PG_URL' 
     if (mes) await q(`INSERT INTO prospeccion.meses (negocio_id, mes, estado, publicaciones, calendario, listo_en, mejoras) VALUES ($1,'2027-01',$2,$3,$4, '2026-12-20T00:00:00Z'::timestamptz + $5::int * interval '1 minute', $6)`, [id, mes, pubs, `cal-${folio}`, ++orden, con && JSON.stringify({ con })]);
     return id;
   };
-  const on = { turnos: true }, pasa = (x, prendidos = on) => T.pasada({ ahora: d(x), prendidos });
+  const on = { turnos: true }, pasa = (x, prendidos = on) => { mock.timers.setTime(+d(x)); return T.pasada({ ahora: d(x), prendidos }); };
+  // Los botones usan la hora de verdad: aquí es la de la última pasada, para que quién tomó antes no dependa del día en que corre la prueba.
+  mock.timers.enable({ apis: ['Date'], now: +d('2026-12-28T06:00:00Z') });
   const salen = () => tel.filter((x) => x.metodo === 'sendMessage').map((x) => ({ a: NOM[x.cuerpo.chat_id], texto: x.cuerpo.text, id: x.id, botones: (x.cuerpo.reply_markup?.inline_keyboard || []).flat() }));
   const limpiar = () => { tel.length = 0; }, ofertas = () => salen().filter((m) => /^Negocio libre: /.test(m.texto)).map((m) => [m.a, m.texto.match(/libre: (.*)/)[1]]);
   // Contesta por el webhook del bot, como Telegram.
   const { Hono } = await import('hono'), app = new Hono();
   app.post('/telegram/revision/webhook', async (c) => { if (c.req.header('x-telegram-bot-api-secret-token') !== R.SECRETO()) return c.json({}, 401); await R.atenderUpdate(await c.req.json(), { enviar: () => { throw new Error('a un negocio no se le manda nada'); } }); return c.json({ ok: true }); });
-  const tocar = (chat, dato, { de = chat, id = 1, sec = R.SECRETO() } = {}) => app.request('/telegram/revision/webhook', { method: 'POST', headers: { 'content-type': 'application/json', 'x-telegram-bot-api-secret-token': sec }, body: JSON.stringify({ callback_query: { id: 'c', data: dato, from: { id: de }, message: { chat: { id: chat }, message_id: id } } }) });
+  const tocar = (chat, dato, { de = chat, id = 1, sec = R.SECRETO() } = {}) => mock.timers.setTime(Date.now() + 1000) || app.request('/telegram/revision/webhook', { method: 'POST', headers: { 'content-type': 'application/json', 'x-telegram-bot-api-secret-token': sec }, body: JSON.stringify({ callback_query: { id: 'c', data: dato, from: { id: de }, message: { chat: { id: chat }, message_id: id } } }) });
   const de = async (folio) => (await q('SELECT asignado_a FROM prospeccion.negocios WHERE folio=$1', [folio]))[0].asignado_a;
   const libre = async (folio) => (await q('SELECT r.* FROM prospeccion.libres r JOIN prospeccion.negocios n ON n.id=r.negocio_id WHERE n.folio=$1', [folio]))[0];
   const dato = async (folio) => { const r = await libre(folio); return `tur:t:${r.negocio_id}:${r.vez}`; };
@@ -129,42 +131,63 @@ test('Negocios libres para todo el equipo', { skip: !PG && 'sin PRUEBAS_PG_URL' 
     assert.equal(await ve(INTIVISO, 'asignado'), undefined); assert.equal((await ve(GENERAL, 'general')).o, 'Sebastián');
     const Q = await import('../src/prospectos/avisos_quien.js'), x = await Q.destinosDe({ id: (await libre('sebas1')).negocio_id }); assert.deepEqual(x.destinos.map((y) => y.persona.nombre), ['Sebastián'], 'lo que conteste ese negocio, solo a él'); assert.equal(Q.deQuien(x), 'Es tuyo.');
   });
-  await t.test('"Ver otro negocio" manda el siguiente libre, y así hasta que no queda ninguno', async () => {
-    for (let i = 1; i <= 4; i++) await alta(`var00${i}`, `Local ${i}`);
-    limpiar(); await pasa('2026-12-29T15:10:00Z'); assert.equal(ofertas().length, 16); for (const n of TODOS) assert.deepEqual(ofertas().filter((o) => o[0] === n).map((o) => o[1]), ['Local 1', 'Local 2', 'Local 3', 'Local 4']);
-    await tocar(YES, await dato('var002'));
-    limpiar(); await tocar(GIA, await dato('var002')); let [m] = salen(); assert.equal(m.texto, 'Local 2 ya lo tomó otra persona.');
-    // Sigue el 3; lo tomaron mientras lo veía; sigue el 4; y después da la vuelta y sigue el 1.
-    const otro = async () => { const b = m.botones[0].callback_data; limpiar(); await tocar(GIA, b, { id: 80 }); [m] = salen(); assert.equal(salen().length, 1); return m; };
-    await otro(); assert.match(m.texto, /^Negocio libre: Local 3/); assert.deepEqual(m.botones.map((b) => b.text), ['Lo tomo yo']); assert.deepEqual(quitados(), [[GIA, 80]]);
-    await tocar(SEB, await dato('var003')); await otro(); assert.equal(m.texto, 'Local 3 ya lo tomó otra persona.');
-    await otro(); assert.match(m.texto, /^Negocio libre: Local 4/); await tocar(SEB, await dato('var004')); await otro();
-    await otro(); assert.match(m.texto, /^Negocio libre: Local 1/); await otro(); assert.match(m.texto, /^Local 1 es tuyo/); assert.equal(await de('var001'), 'gian@x.mx');
-    limpiar(); await tocar(BLA, await dato('var001')); [m] = salen(); const b = m.botones[0].callback_data; limpiar(); await tocar(BLA, b, { id: 81 });
-    assert.equal(salen()[0].texto, 'No hay otro negocio libre por ahora. El próximo te llega aquí.'); assert.deepEqual(quitados(), [], 'el botón se queda para volver a ver');
+  await t.test('de a uno: el segundo sale solo al tomarse el primero, y a quien lo tomó no le llega', async () => {
+    for (let i = 1; i <= 3; i++) await alta(`var00${i}`, `Local ${i}`);
+    limpiar(); await pasa('2026-12-29T15:10:00Z'); assert.deepEqual(ofertas(), TODOS.map((n) => [n, 'Local 1']), 'el primero, a todos a la vez');
+    limpiar(); await pasa('2026-12-29T15:11:00Z'); await pasa('2026-12-29T23:00:00Z'); assert.equal(salen().length, 0, 'si nadie lo toma, el segundo espera');
+    // Lo toma Giancarlo. El segundo, a los demás y una sola vez.
+    await tocar(GIA, await dato('var001')); assert.match(salen()[0].texto, /^Local 1 es tuyo/); assert.equal(salen().length, 1);
+    limpiar(); await pasa('2026-12-29T23:01:00Z'); await pasa('2026-12-29T23:02:00Z'); await pasa('2026-12-30T15:00:00Z'); assert.deepEqual(ofertas(), ['Yesica', 'Blanca', 'Sebastián'].map((n) => [n, 'Local 2']));
+    // Blanca llegó tarde al primero: el segundo ya lo tiene, así que no se le repite ni se le ofrece el botón.
+    limpiar(); await tocar(BLA, await dato('var001'), { id: 80 }); assert.deepEqual(salen().map((m) => [m.texto, m.botones.length]), [['Local 1 ya lo tomó otra persona.\n\nSigue libre Local 2: ya te llegó en otro mensaje, con su botón "Lo tomo yo".', 0]]); assert.deepEqual(quitados(), [[BLA, 80]]);
+    // Un "Ver otro negocio" de antes tampoco lo repite, y a Giancarlo no le llega por ahí.
+    const otro = `tur:o:${(await libre('var001')).negocio_id}`;
+    limpiar(); await tocar(BLA, otro); assert.deepEqual(salen().map((m) => m.texto), ['Sigue libre Local 2: ya te llegó en otro mensaje, con su botón "Lo tomo yo".']);
+    limpiar(); await tocar(GIA, otro); assert.deepEqual(salen().map((m) => m.texto), ['No hay otro negocio libre por ahora. El próximo te llega aquí.']); assert.deepEqual(quitados(), [], 'el botón se queda para volver a ver');
+    // Lo toma Yesica: el tercero le llega a Giancarlo, que ya puede otra vez, y no a Yesica.
+    await tocar(YES, await dato('var002')); limpiar(); await pasa('2026-12-30T15:01:00Z'); assert.deepEqual(ofertas(), ['Giancarlo', 'Blanca', 'Sebastián'].map((n) => [n, 'Local 3']));
+    await tocar(SEB, await dato('var003'));
+    // Uno que se termina después les llega a todos, también a quien tomó el último.
+    await alta('var004', 'Local 4'); limpiar(); await pasa('2026-12-30T15:03:00Z'); assert.deepEqual(ofertas(), TODOS.map((n) => [n, 'Local 4'])); await tocar(SEB, await dato('var004'));
+  });
+  await t.test('"Ver otro negocio" manda el que se ofrece antes de su aviso, y el aviso ya no lo repite', async () => {
+    await alta('ver001', 'Ver Uno'); await alta('ver002', 'Ver Dos'); await pasa('2026-12-30T15:05:00Z'); const b = await dato('ver001');
+    limpiar(); await tocar(YES, b); await tocar(BLA, b); let m = salen()[1]; assert.equal(m.texto, 'Ver Uno ya lo tomó otra persona.'); assert.deepEqual(m.botones.map((x) => x.text), ['Ver otro negocio']);
+    // Lo toca dos veces seguidas: le llega una.
+    limpiar(); await Promise.all([1, 2].map(() => tocar(BLA, m.botones[0].callback_data, { id: 81 }))); assert.deepEqual(ofertas(), [['Blanca', 'Ver Dos']]);
+    limpiar(); await pasa('2026-12-30T15:06:00Z'); assert.deepEqual(ofertas(), [['Giancarlo', 'Ver Dos'], ['Sebastián', 'Ver Dos']]);
+    await tocar(GIA, await dato('ver002')); limpiar(); await tocar(BLA, await dato('ver002')); [m] = salen(); limpiar(); await tocar(BLA, m.botones[0].callback_data); assert.equal(salen()[0].texto, 'No hay otro negocio libre por ahora. El próximo te llega aquí.');
     // Llega uno nuevo de noche: con el botón ya se puede ver, y en la mañana no se le repite.
-    await alta('noche1', 'De Noche'); await pasa('2026-12-30T04:00:00Z'); limpiar(); await tocar(BLA, b); assert.deepEqual(ofertas(), [['Blanca', 'De Noche']]);
-    limpiar(); await pasa('2026-12-30T15:00:00Z'); assert.deepEqual(ofertas().map((o) => o[0]), ['Yesica', 'Giancarlo', 'Sebastián']);
+    await alta('noche1', 'De Noche'); await pasa('2026-12-31T04:00:00Z'); limpiar(); await tocar(BLA, m.botones[0].callback_data); assert.deepEqual(ofertas(), [['Blanca', 'De Noche']]);
+    limpiar(); await pasa('2026-12-31T15:00:00Z'); assert.deepEqual(ofertas().map((o) => o[0]), ['Yesica', 'Giancarlo', 'Sebastián']);
+  });
+  await t.test('el primero lo toman desde Negocios: el segundo sale igual, y no a quien lo tomó', async () => {
+    const una = async (f, email) => mock.timers.setTime(Date.now() + 1000) || S.tomar((await q('SELECT * FROM prospeccion.negocios WHERE folio=$1', [f]))[0], { email, operador: 'asignado' });
+    await una('noche1', INTIVISO); await alta('web001', 'Web Uno'); await alta('web002', 'Web Dos'); await pasa('2026-12-31T15:05:00Z'); await una('web001', BLANCA);
+    // Antes de la siguiente pasada: Giancarlo llega tarde y ve el segundo; Blanca no.
+    limpiar(); await tocar(GIA, await dato('web001')); let [m] = salen(); assert.equal(m.texto, 'Web Uno ya lo tomó otra persona.'); limpiar(); await tocar(GIA, m.botones[0].callback_data); assert.deepEqual(ofertas(), [['Giancarlo', 'Web Dos']]);
+    limpiar(); await pasa('2026-12-31T15:06:00Z'); assert.deepEqual(ofertas(), [['Yesica', 'Web Dos'], ['Sebastián', 'Web Dos']]); await tocar(YES, await dato('web002'));
+    assert.deepEqual((await q(`SELECT persona, count(*)::int n FROM prospeccion.libres_avisos WHERE negocio_id IN ($1,$2) GROUP BY 1 ORDER BY 1`, [(await libre('web001')).negocio_id, (await libre('web002')).negocio_id])), [{ persona: 'blanca', n: 1 }, { persona: 'giancarlo', n: 2 }, { persona: 'intiviso', n: 2 }, { persona: 'sebastian', n: 2 }]);
   });
   await t.test('si lo abren desde Negocios ya no está libre', async () => {
-    limpiar(); const una = async (f, email) => S.tomar((await q('SELECT * FROM prospeccion.negocios WHERE folio=$1', [f]))[0], { email, operador: 'asignado' });
-    await una('noche1', 'blanca@x.mx');
+    limpiar(); const una = async (f, email) => mock.timers.setTime(Date.now() + 1000) || S.tomar((await q('SELECT * FROM prospeccion.negocios WHERE folio=$1', [f]))[0], { email, operador: 'asignado' });
+    await alta('tarde1', 'De Tarde'); await pasa('2026-12-31T15:10:00Z'); limpiar(); await una('tarde1', 'blanca@x.mx');
     // Lo tocan antes de la siguiente pasada: ya no es posible.
-    await tocar(GIA, await dato('noche1')); assert.equal(salen()[0].texto, 'De Noche ya lo tomó otra persona.'); assert.equal(await de('noche1'), 'blanca@x.mx');
-    await alta('negoc1', 'Desde Negocios'); await pasa('2026-12-30T15:20:00Z'); await una('negoc1', INTIVISO); await pasa('2026-12-30T15:21:00Z'); assert.equal((await libre('negoc1')).cuenta, INTIVISO);
+    await tocar(GIA, await dato('tarde1')); assert.equal(salen()[0].texto, 'De Tarde ya lo tomó otra persona.'); assert.equal(await de('tarde1'), 'blanca@x.mx');
+    await alta('negoc1', 'Desde Negocios'); await pasa('2026-12-31T15:20:00Z'); await una('negoc1', INTIVISO); await pasa('2026-12-31T15:21:00Z'); assert.equal((await libre('negoc1')).cuenta, INTIVISO);
     limpiar(); await tocar(YES, await dato('negoc1')); await tocar(SEB, await dato('negoc1')); assert.deepEqual(salen().map((m) => m.texto), ['Desde Negocios ya es tuyo.', 'Desde Negocios ya lo tomó otra persona.']);
   });
   await t.test('si se manda rehacer deja de estar libre, y al terminarse les llega otra vez', async () => {
-    const id = await alta('quita1', 'Quitado'); await pasa('2026-12-30T15:30:00Z'); const viejo = await dato('quita1');
+    const id = await alta('quita1', 'Quitado'); await pasa('2026-12-31T15:30:00Z'); const viejo = await dato('quita1');
     await q(`UPDATE prospeccion.meses SET estado='videos' WHERE negocio_id=$1`, [id]);
     limpiar(); await tocar(YES, viejo); assert.equal(salen()[0].texto, 'Quitado ya no está disponible.'); assert.deepEqual(salen()[0].botones.map((b) => b.text), ['Ver otro negocio']); assert.equal(await de('quita1'), null);
-    await pasa('2026-12-30T15:40:00Z'); assert.equal((await libre('quita1')).estado, 'fuera');
+    await pasa('2026-12-31T15:40:00Z'); assert.equal((await libre('quita1')).estado, 'fuera');
     await q(`UPDATE prospeccion.meses SET estado='listo' WHERE negocio_id=$1`, [id]);
-    limpiar(); await pasa('2026-12-30T15:41:00Z'); assert.equal((await libre('quita1')).vez, 2); assert.deepEqual(ofertas(), TODOS.map((n) => [n, 'Quitado'])); await tocar(YES, await dato('quita1'));
+    limpiar(); await pasa('2026-12-31T15:41:00Z'); assert.equal((await libre('quita1')).vez, 2); assert.deepEqual(ofertas(), TODOS.map((n) => [n, 'Quitado'])); await tocar(YES, await dato('quita1'));
   });
   await t.test('lo que la cuenta general libera les llega otra vez a todos', async () => {
     const l = (await q(`SELECT * FROM prospeccion.negocios WHERE folio='var004'`))[0]; await S.liberar(l, { operador: 'general', email: GENERAL });
-    limpiar(); await pasa('2026-12-30T15:50:00Z'); assert.deepEqual(ofertas(), TODOS.map((n) => [n, 'Local 4'])); await tocar(YES, await dato('var004'));
+    limpiar(); await pasa('2026-12-31T15:50:00Z'); assert.deepEqual(ofertas(), TODOS.map((n) => [n, 'Local 4'])); await tocar(YES, await dato('var004'));
   });
   await t.test('Telegram rechaza o no contesta: se manda otra vez a esa persona; bloqueó el bot: no se insiste', async () => {
     await alta('rech01', 'Rechazado'); falla = (m, c) => (m !== 'sendMessage' ? null : c.chat_id === YES ? 500 : c.chat_id === BLA ? 'corta' : c.chat_id === GIA ? 403 : null);
