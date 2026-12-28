@@ -67,7 +67,7 @@ img{display:block}
 .obras .lado{padding:4px 20px 0 149px;max-width:800px}
 .obras h2{font-size:56px;line-height:77.7px;font-weight:700;color:#c9c9c9;max-width:560px}
 .obras .sub{font-size:32px;line-height:45px;color:#d4d4d4;text-decoration:underline;text-underline-offset:4px;text-decoration-thickness:2px;margin-top:49px}
-.rejilla{display:grid;grid-template-columns:272px 272px;column-gap:65px;margin-top:51px}
+.rejilla{display:grid;grid-template-columns:290px 290px;column-gap:47px;margin-top:51px}
 .obra{min-height:402px}
 .anio{font-size:29px;line-height:40px;font-weight:700}
 .obra h3{font-size:30px;line-height:42px;font-weight:700;margin-top:10px;white-space:nowrap}
