@@ -23,7 +23,7 @@ test('sus páginas: el mapa, los colores, los ejemplos y los datos de un salón;
   assert.equal(varianteDe(negocio).variante, 'belleza');
   assert.equal(varianteDe({ arquetipo: 'servicios', subtipo: 'contador_consultor', giro_texto: 'Barbería' }).variante, 'belleza', 'aunque traiga el subtipo de omisión');
   assert.equal(varianteDe({ arquetipo: 'servicios', subtipo: 'contador_consultor', giro_texto: 'Despacho contable' }).variante, 'profesionales');
-  assert.equal(mapaNuevo(brief).nombres.contacto, 'Agenda tu cita');
+  assert.equal(mapaNuevo(brief).nombres.contacto, 'Visítanos');
   assert.equal(paletasPara({ arquetipo: 'servicios', subtipo: 'belleza' }).subtipo, 'estetica_spa');
   assert.ok(I.terminosBusqueda(brief).includes('corte de cabello')); assert.equal(I.terminosBusqueda(brief).includes('oficina'), false);
   assert.match(I.ejemplosDe(brief, { servicios: 1 })[0].nombre, /^Corte de cabello/);
@@ -44,7 +44,7 @@ test('todas las letras de su lista se arman sin una palabra de comida ni de cons
     sinComida(t.replace(/Men[uú]/g, ''), l); // "Menú" es el botón de navegación en el celular
     assert.doesNotMatch(t, /paciente|consultorio|m[eé]dic|en cada consulta|undefined|cotiza|proyecto terminado/i, l); assert.match(t, /Corte de cabello/, l); assert.match(t, /cita/i, l); armadas.push(l);
   }
-  assert.ok(armadas.length >= 12);
+  assert.ok(armadas.length >= 12); assert.equal(armadas.includes('BL'), false, 'abre con una ciudad');
   const seis = (await renderPropuestas(brief, mat(), textos, { mapa: 'nuevo' })).paginas; assert.equal(seis.length, 6); assert.equal(seis[0].letra, 'BU');
 });
 

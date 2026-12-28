@@ -30,13 +30,13 @@ export const giro = {
     },
     // Salones de belleza, uñas y barberías (28-dic-2026, Sebastián: "Sí, salones"). Rizo salió del sitio de un salón y Navaja del de una barbería.
     // manda: se reconoce por su giro aunque traiga otro subtipo (el de omisión de servicios es contador).
-    // Fuera las de consultorio (BH, BI, BJ): traen escritas "tu primera cita" con el médico y "en cada consulta". Tampoco L ("Paquetes y precios") ni BP ("Lo hacemos mejor", "Cotizar").
+    // Fuera las de consultorio (BH, BI, BJ): traen escritas "tu primera cita" con el médico y "en cada consulta". Tampoco BL (abre con una ciudad y un puente en lugar del salón), L ("Paquetes y precios") ni BP ("Lo hacemos mejor", "Cotizar").
     belleza: {
       subtipos: ['belleza'], manda: true,
       detectar: ES_BELLEZA,
       orden: ['servicios', 'trabajo', 'sobre', 'equipo', 'resenas', 'proceso', 'video', 'faq', 'contacto'],
-      nombres: { servicios: 'Servicios', trabajo: 'Nuestro trabajo', sobre: 'El salón', equipo: 'Quién te atiende', resenas: 'Lo que dicen de nosotros', proceso: 'Cómo agendar', faq: 'Preguntas frecuentes', contacto: 'Agenda tu cita' },
-      lista: ['BU', 'BN', 'BL', 'AC', 'Y', 'BQ', 'AD', 'BS', 'BW', 'BY', 'U', 'K', 'N', 'J', 'M', 'H', 'BR'],
+      nombres: { servicios: 'Servicios', trabajo: 'Nuestro trabajo', sobre: 'El salón', equipo: 'Quién te atiende', resenas: 'Lo que dicen de nosotros', proceso: 'Cómo agendar', faq: 'Preguntas frecuentes', contacto: 'Visítanos' }, // "Agenda tu cita" ya lo dice el botón: salía dos veces en el menú
+      lista: ['BU', 'BN', 'Y', 'BQ', 'AD', 'BS', 'BW', 'BY', 'U', 'K', 'N', 'J', 'M', 'H', 'BR', 'AC'],
     },
     visual: {
       subtipos: ['fotografia'],
