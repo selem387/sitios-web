@@ -168,8 +168,10 @@ export async function construir(id, { mensaje = null } = {}) {
         const a = await guardarImagen(p.img).catch(() => null);
         if (a) await edb.insertarAsset(e.id, { clave: `a${++k}`, tipo: 'foto_trabajo', url: a.url, mime: a.mime, nota: 'Publicación de su Instagram' });
       }
+      // Las que mandó por WhatsApp el negocio que llegó por el anuncio (anuncio_material.js).
+      if (n.anuncio_en) k += await (await import('./anuncio_material.js')).pasarFotos(n, e.id);
       if (!k) throw new Error('sin fotos utilizables');
-    }
+    } else if (n.anuncio_en) await (await import('./anuncio_material.js')).pasarFotos(n, e.id);
     // Análisis de fotos de 4 en 4 (el de Ari va una por una al subirlas; aquí llegan todas juntas). Queda en caché por asset.
     const pend = (await edb.assetsDe(e.id)).filter((a) => !a.analisis);
     for (let i = 0; i < pend.length; i += 4) await Promise.all(pend.slice(i, i + 4).map((a) => analizarAsset(a, { negocio: n.nombre }).catch((err) => console.error('[prospectos] analisis', a.clave, err.message))));

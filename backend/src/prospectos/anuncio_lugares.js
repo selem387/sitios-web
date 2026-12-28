@@ -1,4 +1,4 @@
-// Encontrar en Google Maps el café que dijo llamarse así (27-dic-2026). Lo peligroso no es no encontrarlo, es hacerle su página a otro: solo se
+// Encontrar en Google Maps el negocio que dijo llamarse así (27-dic-2026). Lo peligroso no es no encontrarlo, es hacerle su página a otro: solo se
 // sigue sin preguntar cuando el nombre es el mismo y es el único, o cuando el número desde el que escribe es el de su ficha.
 import * as pdb from './db.js';
 
@@ -38,9 +38,9 @@ const deGoogle = (p) => ({ place_id: p.id, nombre: p.displayName?.text || '', di
   telefono: p.nationalPhoneNumber || p.internationalPhoneNumber || null, maps_url: p.googleMapsUri || null, web: p.websiteUri || null });
 
 /** Le pregunta a Google. → lugares abiertos, de comida y de la zona, en su orden */
-export async function buscarEnGoogle(nombre, { zona = '', pedir = fetch } = {}) {
+export async function buscarEnGoogle(nombre, { zona = '', giro = 'cafeteria', pedir = fetch } = {}) {
   if (!KEY()) throw new Error('falta GOOGLE_PLACES_KEY');
-  const texto = [nombre, /caf|coffee/i.test(nombre) ? '' : 'cafetería', zona, 'Mérida, Yucatán'].filter(Boolean).join(' ');
+  const texto = [nombre, giro === 'cafeteria' ? (/caf|coffee/i.test(nombre) ? '' : 'cafetería') : /restaurant/i.test(nombre) ? '' : 'restaurante', zona, 'Mérida, Yucatán'].filter(Boolean).join(' ');
   const r = await pedir('https://places.googleapis.com/v1/places:searchText', { method: 'POST', headers: { 'content-type': 'application/json', 'X-Goog-Api-Key': KEY(), 'X-Goog-FieldMask': CAMPOS },
     body: JSON.stringify({ textQuery: texto.slice(0, 200), languageCode: 'es', regionCode: 'MX', pageSize: 10, locationBias: { circle: { center: MERIDA, radius: RADIO } } }), signal: AbortSignal.timeout(20000) });
   const j = await r.json().catch(() => ({}));
