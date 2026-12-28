@@ -5,10 +5,10 @@
 import * as pdb from './db.js';
 import { alLlegar, migrarAnuncio } from './anuncio.js';
 
-// 1 (27-dic-2026): Tinoc Café, completo. 2 (28-dic-2026): un restaurante, con su Instagram y tres fotos.
-export const PLAN = { paso: 'ensayo-2', platicas: [
-  { cel: '0000000011', giro: 'restaurante', que: 'hay varios con ese nombre', dice: ['¡Hola! Lo quiero para mi restaurante', 'La Chaya Maya'] },
-  { cel: '0000000012', giro: 'restaurante', que: 'de punta a punta, con su Instagram y sus fotos', dice: ['¡Hola! Lo quiero para mi restaurante', '¿Cuánto cuesta?', 'Se llama Apoala', 'Sí', 'Mi insta es @apoalamxcuisine', { foto: 7 }, { foto: 8 }, { foto: 9 }, 'Ya son todas'] },
+// 1 (27-dic-2026): Tinoc Café, completo. 2 (28-dic-2026): dos restaurantes; el segundo no apareció en Google y ahí se quedó. 3: un restaurante
+// completo, con su Instagram y tres fotos. si: solo lo dice si el sistema acaba de preguntar eso.
+export const PLAN = { paso: 'ensayo-3', platicas: [
+  { cel: '0000000013', giro: 'restaurante', que: 'de punta a punta, con su Instagram y sus fotos', dice: ['¡Hola! Lo quiero para mi restaurante', 'Se llama Micaela Mar y Leña', { texto: 'Sí', si: /¿Es este\?/ }, { texto: '1', si: /Encontré varios/ }, 'Mi insta es @micaelamarylena', { foto: 7 }, { foto: 8 }, { foto: 9 }, 'Ya son todas'] },
 ] };
 
 /** "Sus fotos" en el ensayo: las de su ficha de Google que el generador no usa (toma las 7 más grandes). */
@@ -31,7 +31,8 @@ export async function ensayar({ plan = PLAN, deps = {}, log = console.log } = {}
     log(`[ensayo anuncio] ${plan.paso}, plática ${i + 1}: ${p.que}`);
     const dijo = [];
     for (const [k, x] of p.dice.entries()) {
-      const texto = typeof x === 'string' ? x : '(mandó una imagen)', imagen = typeof x === 'string' ? {} : { imagen: { link: String(x.foto), pie: '' } };
+      if (x.si && !x.si.test(dijo.at(-1) || '')) continue;
+      const texto = typeof x === 'string' ? x : x.texto || '(mandó una imagen)', imagen = x.foto === undefined ? {} : { imagen: { link: String(x.foto), pie: '' } };
       log(`[ensayo anuncio] ${i + 1} el negocio: ${texto}`);
       const t0 = Date.now(), trabajos = [];
       await alLlegar({ de: p.cel, texto, id: `${plan.paso}-${i}-${k}`, nombre: null, ...imagen }, { bajar: (im) => fotoDeGoogle(p.cel, Number(im.link)), ...deps, ensayo: true, giro: p.giro, segundoPlano: (f) => trabajos.push(f().catch((e) => log(`[ensayo anuncio] ${i + 1} FALLA: ${e.message}`))),

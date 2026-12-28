@@ -160,7 +160,8 @@ test('reconoce su Instagram como lo escriba, y no confunde un "gracias" ni un co
   for (const [t, u, n] of [['@tinoccafe', 'tinoccafe'], ['Es @Tinoc.Cafe.', 'tinoc.cafe'], ['https://www.instagram.com/tinoc.cafe?igsh=MzRl', 'tinoc.cafe'], ['mi insta es tinoccafe', 'tinoccafe', 'Tinoc Café'], ['Instagram: tinoc_merida', 'tinoc_merida'], ['tinoccafe', 'tinoccafe', 'Tinoc Café']]) assert.equal(ig(t, n), de(u), t);
   for (const t of ['gracias', 'ok', 'perfecto', 'mi insta no tiene fotos', 'No tengo Instagram', 'escríbeme a hola@gmail.com', 'https://www.instagram.com/p/ABC123/', '¿para qué quieres mi Instagram?']) assert.equal(M.redesEn(t, 'Tinoc Café'), null, t);
   assert.equal(M.redesEn('https://facebook.com/tinoccafe').facebook, 'https://www.facebook.com/tinoccafe');
-  assert.equal(M.quitarRedes('Tinoc Café, @tinoccafe'), 'Tinoc Café'); assert.equal(M.quitarRedes('Tinoc Café, mi instagram es @tinoccafe'), 'Tinoc Café'); assert.equal(M.soloRedes('@tinoccafe'), true); assert.equal(M.soloRedes('Tinoc @tinoccafe'), false);
+  assert.equal(M.quitarRedes('Tinoc Café, @tinoccafe'), 'Tinoc Café'); assert.equal(M.quitarRedes('Tinoc Café, mi instagram es @tinoccafe'), 'Tinoc Café'); for (const t of ['@tinoccafe', 'Mi insta es @tinoccafe', 'es @tinoccafe', 'Instagram: https://instagram.com/tinoccafe']) assert.equal(M.quitarRedes(t), '', t);
+  assert.equal(M.quitarRedes('Sí, @tinoccafe'), 'Sí', 'está confirmando su negocio');
 });
 test('"no gracias" a mandar fotos no es "ya no lo quiero"', () => {
   for (const t of ['No', 'No, gracias', 'No tengo Instagram', 'ahorita no tengo', 'Ya son todas', 'listo', 'Es todo.', 'luego te las mando']) assert.equal(M.yaEsTodo(t), true, t);
