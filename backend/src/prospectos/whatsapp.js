@@ -289,15 +289,23 @@ export async function entrante(cuerpo, deps) {
     // Fotos que le pedimos para sus publicaciones (mes/fotos_dueno.js). Ari no contesta cada una; si trae un mensaje, sigue como siempre.
     if (m.imagen) {
       const r = await (deps.foto || (async (...a) => (await import('../mes/fotos_dueno.js')).porWhatsapp(...a)))(n, m.imagen).catch((err) => { console.error('[whatsapp] foto', n.folio, err.message); return null; });
-      // El que llegó por el anuncio (28-dic-2026): se le agradece una vez y se guardan; con ellas no se rehace nada solo.
-      if (r?.delAnuncio && !r.rehace && !m.imagen.pie && !n.wa_humano) {
-        if (r.ya || await yaAgradecido(n.id)) return null;
+      // El que llegó por el anuncio (28-dic-2026): se le agradece una vez y se guardan. Al terminar se le pregunta si se rehacen algunas con ellas
+      // (mes/fotos_anuncio.js); si ya dijo que sí, las que siguen entran solas.
+      if (r?.delAnuncio && !m.imagen.pie && !n.wa_humano) {
+        if (r.rehace || r.ya || await yaAgradecido(n.id)) return null;
         await enviar(n, TEXTO_FOTOS_DESPUES, { de: 'ari' }).catch((err) => console.error('[whatsapp] gracias por las fotos', n.folio, err.message));
-        return avisar(n, [`📷 *${n.nombre}* está mandando más fotos. Se guardan solas, pero sus páginas y publicaciones no se rehacen solas. Le contesté: ${TEXTO_FOTOS_DESPUES}`]);
+        return avisar(n, [`📷 *${n.nombre}* está mandando más fotos. ${r.pregunta ? 'Cuando termine le pregunto si quiere que rehagamos algunas publicaciones con ellas.' : 'Se guardan solas, pero sus páginas y publicaciones no se rehacen solas.'} Le contesté: ${TEXTO_FOTOS_DESPUES}`]);
       }
       if (r && !m.imagen.pie && !n.wa_humano) return r.primera ? avisar(n, [`📷 *${n.nombre}* está mandando fotos para sus publicaciones. Te aviso cuando termine.`]) : null;
     }
     if (n.wa_humano) return avisar(n, [`💬 *${n.nombre}*: ${m.texto}`, '(La conversación la llevas tú: contesta a este mensaje o escríbele desde WhatsApp Business.)']);
+    // ¿Contesta si se rehacen publicaciones con las fotos que mandó? Si no se entiende, sigue como siempre y la pregunta queda abierta.
+    const f = await (deps.fotos || (deps.db ? async () => null : async (...a) => (await import('../mes/fotos_anuncio.js')).alResponder(...a)))(n, m.texto).catch((err) => { console.error('[fotos anuncio] respuesta', n.folio, err.message); return null; });
+    if (f?.respuesta) {
+      await enviar(n, f.decirle, { de: 'ari' }).catch((err) => console.error('[fotos anuncio] contestarle', n.folio, err.message));
+      return avisar(n, [`💬 *${n.nombre}*: ${m.texto}`, `🤖 ${f.decirle}`]);
+    }
+    const abierta = f?.pendiente ? ['Sigue sin contestar si rehacemos algunas publicaciones con sus fotos.'] : [];
     const c = await clasificar({ plat: await db.platica(n.id), texto: m.texto });
     if (c.tema === 'otro') {
       await db.actualizar(n.id, { wa_humano: true, wa_humano_motivo: 'no_es_pagina' });
@@ -310,7 +318,7 @@ export async function entrante(cuerpo, deps) {
         `Ari ya no le contesta (${c.motivo || 'no es de la página'}). Escríbele tú desde WhatsApp Business o contesta a este aviso. Para que Ari retome: /ari.`]);
     }
     const r = await atender(n, m.texto);
-    return avisar(n, [`💬 *${n.nombre}*: ${m.texto}`, ...(r?.respuestas || []).map((x) => `🤖 Ari: ${x}`), ...(r?.avisoExtra ? [r.avisoExtra] : [])]);
+    return avisar(n, [`💬 *${n.nombre}*: ${m.texto}`, ...(r?.respuestas || []).map((x) => `🤖 Ari: ${x}`), ...(r?.avisoExtra ? [r.avisoExtra] : []), ...abierta]);
   });
   return { atiende: true };
 }

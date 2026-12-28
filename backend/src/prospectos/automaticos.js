@@ -42,8 +42,8 @@ import * as pdb from './db.js';
 // - anuncio: el café que escribe desde el anuncio recibe la pregunta por su nombre y se le prepara todo (anuncio.js, 27-dic-2026). Le escribe
 //   a negocios: apagado hasta que Sebastián diga.
 // - anuncio_solo: lo que pasó la revisión con capturas sale sin que Sebastián lo vea. Apagado, cada uno espera su "Mandárselo" en Telegram.
-// - anuncio_rehacer: con las fotos que un negocio del anuncio mande por WhatsApp después de recibir su liga se rehacen hasta 15 publicaciones, unos
-//   0.45 dólares por negocio. Apagado, esas fotos se guardan y nada más (mes/fotos_dueno.js, 28-dic-2026).
+// - anuncio_rehacer: al negocio del anuncio que mande fotos por WhatsApp después de recibir su liga se le pregunta, una vez por tanda, si se rehacen
+//   publicaciones con ellas. Si dice que sí se rehacen hasta 15, unos 0.45 dólares. Apagado, esas fotos se guardan y nada más (mes/fotos_anuncio.js, 28-dic-2026).
 // - pedir_fotos: con menos de 12 fotos, en la ventana de cada publicación se le dice con cuántas se hizo y puede agregar más, y la
 //   operadora tiene en Negocios el botón para pedírselas (mes/fotos_dueno.js, 23-dic-2026). No le escribe a nadie.
 // - pedir_fotos_wa: además, el sistema le manda solo el WhatsApp para pedirlas y las gracias. Apagado hasta que Sebastián revise cómo está todo.

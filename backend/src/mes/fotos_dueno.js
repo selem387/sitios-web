@@ -162,14 +162,12 @@ export async function recibir(n, mesId, buf, { via = 'pagina', deps = {} } = {})
   return { ok: true, url, recibidas: tiene.length + 1, antes: tiene.at(-1)?.creado || null };
 }
 /**
- * Una foto por WhatsApp de un negocio que llegó por el anuncio, cuando sus publicaciones ya se hicieron o se están haciendo: se guarda siempre.
- * Rehacer publicaciones con ella cuesta unos centavos por video, y solo pasa con el interruptor 'anuncio_rehacer' (28-dic-2026, apagado).
- * → { ok, primera, rehace, k }
+ * Una foto por WhatsApp de un negocio que llegó por el anuncio, cuando sus publicaciones se están haciendo y todavía no recibe su liga: se guarda
+ * y nada más. Después de su liga se le pregunta si se rehacen algunas con ellas (fotos_anuncio.js). → { ok, primera, k }
  */
-export async function guardarDelAnuncio(n, buf, { deps = {}, ahora = new Date(), prendido = encendido } = {}) {
-  const rehace = await prendido('anuncio_rehacer').catch(() => false), m = rehace ? await mesActual(n) : null;
-  const r = await recibir(n, m?.id || null, buf, { via: 'whatsapp', deps: { ...deps, ahora } });
-  return { ...r, k: r.recibidas, rehace: Boolean(m), delAnuncio: true, primera: !r.ya && !(r.antes && ahora - new Date(r.antes) < 3600e3) };
+export async function guardarDelAnuncio(n, buf, { deps = {}, ahora = new Date() } = {}) {
+  const r = await recibir(n, null, buf, { via: 'whatsapp', deps: { ...deps, ahora } });
+  return { ...r, k: r.recibidas, primera: !r.ya && !(r.antes && ahora - new Date(r.antes) < 3600e3) };
 }
 
 const mesActual = async (n) => { await migrarVenta(); return (await pdb.q('SELECT * FROM prospeccion.meses WHERE negocio_id=$1 AND calendario IS NOT NULL ORDER BY mes DESC LIMIT 1', [n.id])).rows[0] || null; };
@@ -183,11 +181,13 @@ export async function bajarDeWhatsapp(imagen, { fetchFn = fetch } = {}) {
   return Buffer.from(await r.arrayBuffer());
 }
 /** Mandó una foto por WhatsApp y se le habían pedido: se guarda. → { primera } o null si no le toca a esto (sigue como siempre). */
-export async function porWhatsapp(n, imagen, { deps = {}, ahora = new Date() } = {}) {
+export async function porWhatsapp(n, imagen, { deps = {}, ahora = new Date(), prendido = encendido } = {}) {
   const m = await mesActual(n);
   if (!m || !uuidOk(n)) return null;
-  // Al que llegó por el anuncio se le dijo "si nos mandas más": las suyas se guardan aunque nadie se las haya pedido con el botón.
-  if (!(m.fotos_dueno?.pedidas_en || m.fotos_dueno?.ultima_en)) return n.anuncio_en ? guardarDelAnuncio(n, await (deps.bajar || bajarDeWhatsapp)(imagen), { deps, ahora }) : null;
+  // Al que llegó por el anuncio se le dijo "si nos mandas más": las suyas se guardan aunque nadie se las haya pedido con el botón, y se le pregunta
+  // si se rehacen algunas con ellas.
+  if (n.anuncio_en && !m.fotos_dueno?.pedidas_en) return (await import('./fotos_anuncio.js')).fotoDespues(n, m, await (deps.bajar || bajarDeWhatsapp)(imagen), { deps, ahora, prendido });
+  if (!(m.fotos_dueno?.pedidas_en || m.fotos_dueno?.ultima_en)) return null;
   const r = await recibir(n, m.id, await (deps.bajar || bajarDeWhatsapp)(imagen), { via: 'whatsapp', deps: { ...deps, ahora } });
   return { ...r, primera: !(m.fotos_dueno.ultima_en && ahora - new Date(m.fotos_dueno.ultima_en) < 3600e3) };
 }
@@ -325,7 +325,7 @@ export async function pedir(f, { ahora = new Date(), texto, plantilla, aprobada,
 let corriendo = false;
 /** Cada pocos minutos: usa las fotos que ya llegaron y, con los dos interruptores encendidos y en horario, pide las que tocan. */
 export async function pasadaFotos({ ahora = new Date(), prendido = encendido, deps = {}, ...envio } = {}) {
-  const r = { usadas: [], pedidas: [] };
+  const r = { usadas: [], pedidas: [], preguntadas: [] };
   if (corriendo || !pdb.activo()) return r;
   corriendo = true;
   try {
@@ -340,6 +340,7 @@ export async function pasadaFotos({ ahora = new Date(), prendido = encendido, de
         await contar(n, m, x, { ahora, prendido, ...envio });
       } catch (e) { console.error('[fotos dueño] usar', n?.folio, e.message); }
     }
+    r.preguntadas = await (await import('./fotos_anuncio.js')).preguntar({ ahora, prendido, ...envio }).catch((e) => { console.error('[fotos anuncio]', e.message); return []; });
     const h = new Date(ahora - MERIDA_MS).getUTCHours();
     if (h >= HORA_MANANA && h < HORA_FIN && await prendido('pedir_fotos') && await prendido('pedir_fotos_wa')) for (const f of await tocaPedir({ ahora })) { const por = await pedir(f, { ahora, ...envio }); if (por) r.pedidas.push({ folio: f.folio, por }); }
   } finally { corriendo = false; }
@@ -353,7 +354,8 @@ async function contar(n, m, x, { ahora, prendido, texto, avisar } = {}) {
   await avisar(n, [`📷 *${n.nombre}* mandó ${plural(k, 'una foto', `${k} fotos`)} y ${x.sirven ? plural(x.sirven, 'sirve 1', `sirven ${x.sirven}`) : 'ninguna sirve (borrosas, capturas, con letras o repetidas)'}.`,
     x.dias.length ? `Se están rehaciendo sus publicaciones ${x.dias.join(', ')}. Cuando estén te aviso para que las revises; mientras, el negocio ve las de antes.` : x.sirven ? 'No se rehace ninguna: ya decidió todas. Se usan en las que siguen.' : 'Escríbele tú si hace falta pedirle otras.']).catch((e) => console.error('[fotos dueño] aviso', n.folio, e.message));
   const abierta = n.ultimo_entrante && ahora - new Date(n.ultimo_entrante) < 23 * 3600e3;
-  if (f.via === 'whatsapp' && x.sirven && abierta && !n.wa_humano && await prendido('pedir_fotos_wa')) await texto(n, textoRecibidas({ k, rehechas: x.dias.length, liga: urlDe(m.calendario) })).catch((e) => console.error('[fotos dueño] gracias', n.folio, e.message));
+  // Al del anuncio ya se le contestó cuando dijo que sí (fotos_anuncio.js).
+  if (f.via === 'whatsapp' && x.sirven && abierta && !n.wa_humano && !f.respuesta && await prendido('pedir_fotos_wa')) await texto(n, textoRecibidas({ k, rehechas: x.dias.length, liga: urlDe(m.calendario) })).catch((e) => console.error('[fotos dueño] gracias', n.folio, e.message));
 }
 
 /** Para las rutas del calendario: quién es y si aquí se reciben fotos. → { x, info } | null */
