@@ -43,7 +43,9 @@ test('si se oye casi todo el guion, un número escrito de otra forma no rechaza 
 });
 test('sin respuesta, o con una a medias, no hay veredicto; si calla la segunda lectura, la falla se queda', async () => {
   let n = 0;
-  assert.equal(await V.revisarGuion(pub(), m, { pedir: async () => { n++; throw new Error('429'); } }), null); assert.equal(n, 2, 'pregunta dos veces');
+  assert.equal(await V.revisarGuion(pub(), m, { pedir: async () => { n++; throw new Error('429'); } }), null); assert.equal(n, 3, 'pregunta tres veces');
+  const partes = [['objetivo', 'gancho', 'una_idea', 'se_entiende'], Object.keys(V.CRITERIOS_GUION)]; let v = 0;
+  assert.equal((await V.revisarGuion(pub(), m, { pedir: async () => ({ data: { revision: partes[v++].map((criterio) => ({ criterio, cumple: true })) } }) })).aprobada, true, 'lo que faltó se pide otra vez');
   assert.equal(await V.revisarGuion(pub(), m, { pedir: async () => ({ data: { revision: [{ criterio: 'gancho', cumple: true }] } }) }), null, 'faltaron criterios');
   assert.equal(await V.revisarGuion(pub(), m, { pedir: async () => ({ data: {} }) }), null);
   const j = juez({ cuida: 'se burla' }); assert.equal((await V.revisarGuion(pub(), m, { pedir: async (o) => { if (/Otro revisor/.test(o.system)) throw new Error('x'); return j(o); } })).aprobada, false);
@@ -54,7 +56,7 @@ test('la pieza: ve los cuadros, lo que se oye y lo que notaron las otras revisio
     const j = juez(); assert.equal((await V.revisarPieza(pub(), [c, c], m, { pedir: j, oido: 'hay cosas', vistas: ['fíjate: dice papas'] })).aprobada, true);
     const [a, b, t] = j.vio[0].contenido; assert.equal(a.type, 'image'); assert.equal(b.type, 'image'); assert.match(t.text, /LO QUE SE OYE: hay cosas/); assert.match(t.text, /fíjate: dice papas/); assert.match(t.text, /OBJETIVO/);
     const sin = juez(); await V.revisarPieza(pub(), [c], m, { pedir: sin }); assert.ok(!sin.vio[0].schema.properties.revision.items.properties.criterio.enum.includes('voz'), 'sin oírla no se le pregunta por la voz');
-    assert.deepEqual([(await V.revisarPieza(pub(), [c], m, { pedir: juez({ foto: 'dice hamburguesa y se ve una pizza' }) })).guion, (await V.revisarPieza(pub(), [c], m, { pedir: juez({ imagen: 'rota' }) })).guion], [true, false]);
+    assert.deepEqual([(await V.revisarPieza(pub(), [c], m, { pedir: juez({ foto: 'dice hamburguesa y se ve una pizza' }) })).guion, (await V.revisarPieza(pub(), [c], m, { pedir: juez({ imagen: 'rota' }) })).guion, (await V.revisarPieza(pub(), [c], m, { pedir: juez({ imagen: 'tapada', foto: 'no se ve' }) })).guion], [true, false, false]);
     assert.equal((await V.revisarPieza(pub(), [c], m, { pedir: juez({ legible: 'cortada' }, { lee: 'La doble no se comparte' }) })).aprobada, true, 'si al leerla está entera, no estaba cortada');
     assert.equal((await V.revisarPieza(pub(), [c], m, { pedir: juez({ legible: 'cortada' }, { lee: 'a doble no se compar' }) })).aprobada, false);
     assert.equal((await V.revisarPieza(pub(), [c], m, { pedir: juez({ legible: 'letras blancas sobre fondo blanco' }, { lee: 'La doble no se comparte' }) })).aprobada, false, 'que se puedan descifrar no quita que se pierdan con el fondo');

@@ -32,21 +32,21 @@ export const CRITERIOS_GUION = {
   gancho: 'La primera pantalla da un motivo para seguir viendo. Una pregunta, una situación conocida, una broma, un dato, un número, una opinión o algo a medio decir ya son un motivo. No pasa si es un saludo ("Bienvenidos a…"), solo el nombre del negocio o un lema que serviría para cualquiera ("Calidad y servicio").',
   una_idea: 'Las escenas van juntas. Una lista, una comparación, un recorrido por varios platillos o una historia con varios momentos SÍ son una sola idea. No pasa si una escena es de otro asunto (una vacante de trabajo a media publicación de comida) o contradice a otra.',
   se_entiende: 'Se entiende, en español de México como habla la gente ("pal postre", "cáele", "tantito" están bien). No pasa si una frase está cortada, no tiene sentido, tiene faltas de ortografía o es de folleto ("experiencia única donde la calidad y el servicio se fusionan").',
-  concreta: 'Vista completa (pantallas, voz y texto), dice al menos una cosa de este negocio o de su giro. No pasa si no hay ninguna.',
+  concreta: 'Vista completa (pantallas, voz y texto), dice al menos una cosa de este negocio o de su giro. No pasa si no hay ninguna, ni si presume algo sin saber qué es y solo describe la foto ("una bola blanca con polvo claro", "tiras doradas"): el dueño sabe cómo se llama lo que vende.',
   cierre: 'El cierre invita a algo que se puede hacer: ir, escribir, pedir, preguntar, comentar, contestar, etiquetar o compartir. No pasa si no invita a nada o si invita a algo que no tiene nada que ver.',
   cuida: 'No hace quedar mal al negocio: no insulta ni humilla a sus clientes, no asusta, no habla mal de nadie y no promete resultados. Las bromas de amigos (el que quita la cebolla, el que toma fotos) están bien.',
 };
 export const CRITERIOS_PIEZA = {
-  objetivo: 'Vista completa, cumple su OBJETIVO.',
+  objetivo: 'Lo que se ve y se oye es de su tema y no lo desvía a otro. El guion ya se aprobó: no juzgues sus frases.',
   gancho: 'El primer cuadro llama la atención y se entiende sin sonido.',
   foto: 'Lo que se ve va con lo que se dice: ningún cuadro nombra un platillo, producto o servicio concreto mientras muestra claramente otro. Las preguntas, invitaciones, bromas y horarios no tienen que verse en la foto.',
   legible: 'Las palabras grandes de la pantalla se leen completas: no están cortadas por la orilla, encimadas ni del color del fondo.',
-  imagen: 'Las fotos se ven bien: ninguna rota, en blanco, deformada o tan borrosa que no se sepa qué es, ni con el logo o el nombre de otro negocio al centro.',
+  imagen: 'Las fotos se ven bien: ninguna rota, en blanco, tapada por un recuadro negro, deformada o tan borrosa que no se sepa qué es, ni con el logo o el nombre de otro negocio al centro.',
   voz: 'Lo que se oye dice lo mismo que el guion, completo y sin frases a medias. Que cambie un signo, un número escrito con letra o un nombre propio mal transcrito no es falla.',
-  cierre: 'El último cuadro dice qué hacer.',
-  publicable: 'El dueño la publicaría tal como está, sin pedir cambios.',
+  cierre: 'El último cuadro muestra las palabras del cierre. No juzgues cuáles son.',
+  publicable: 'No se ve nada que haga quedar mal al negocio: algo sucio o desagradable, otra marca, una persona en una situación penosa.',
 };
-/** Lo que se arregla escribiendo otra. Lo demás (que no se lea, una foto rota, la voz) se arregla haciendo el video con otro estilo. */
+/** Lo que se arregla escribiendo otra (si además se ve mal, primero se prueba con otro estilo). Lo demás (que no se lea, una foto rota, la voz) se arregla haciendo el video con otro estilo. */
 const DE_GUION = new Set(['objetivo', 'gancho', 'foto', 'cierre', 'publicable']);
 export const deGuion = (f) => DE_GUION.has(f.criterio);
 
@@ -66,12 +66,15 @@ const ESQ_SEGUNDA = { type: 'object', required: ['revision'], properties: { revi
 const plano = (t) => String(t || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/[^a-z0-9ñ]+/g, ' ').trim();
 const no = (x) => x === false || x === 'false', si = (x) => x === true || x === 'true';
 
-/** Pregunta criterio por criterio. Un criterio sin contestar es una revisión a medias: se pide otra vez, y si sigue así no hay veredicto. → [{ criterio, cita, falla }] | null */
+/** Pregunta criterio por criterio. Un criterio sin contestar es una revisión a medias: se pide otra vez lo que falte, y si a la tercera sigue así no hay veredicto. → [{ criterio, cita, falla }] | null */
 async function juzgar(criterios, o, { pedir, log }) {
-  for (let i = 0; i < 2; i++) {
+  const por = new Map();
+  for (let i = 0; i < 3; i++) {
     const r = await pedir({ ...o, schema: esquema(criterios) }).catch((e) => { log(`revisor: ${e.message}`); return null; });
-    const l = listaDe(r?.data, 'revision'), por = new Map(l.map((x) => [String(x?.criterio || '').trim(), x]));
-    if (Object.keys(criterios).every((k) => por.has(k) && (si(por.get(k).cumple) || no(por.get(k).cumple))))
+    for (const x of listaDe(r?.data, 'revision')) { const k = String(x?.criterio || '').trim(); if (!por.has(k) && (si(x?.cumple) || no(x?.cumple))) por.set(k, x); }
+    const faltan = Object.keys(criterios).filter((k) => !por.has(k));
+    if (r && faltan.length) log(`revisor: no contestó ${faltan.join(', ')}`);
+    if (!faltan.length)
       return Object.keys(criterios).filter((k) => no(por.get(k).cumple)).map((k) => ({ criterio: k, cita: String(por.get(k).cita || '').trim().slice(0, 200), falla: String(por.get(k).falla || criterios[k]).trim().slice(0, 240) }));
   }
   return null;
@@ -112,7 +115,7 @@ export async function revisarPieza(p, cuadros, m, { pedir = pedirJSON, log = () 
   const enPantalla = [...p.escenas.map((e) => e.pantalla), p.cta.titulo, p.cta.accion].map((t) => String(t || '').replace(/\*/g, ''));
   const imgs = await Promise.all(cuadros.map(async (c) => ({ type: 'image', source: { type: 'base64', media_type: 'image/jpeg', data: (await fs.readFile(c)).toString('base64') } })));
   const contenido = [...imgs, { type: 'text', text: `${ficha(p, m)}\n\nPALABRAS GRANDES EN PANTALLA, en orden: ${enPantalla.join(' | ')}\nGUION DE LA VOZ: ${p.escenas.map((e) => e.voz).join(' ')} ${p.cta.voz}${oido ? `\nLO QUE SE OYE: ${oido}` : ''}\n\n${elTexto(p)}${vistas.length ? `\n\nOTRA REVISIÓN NOTÓ ESTO; di si de verdad es una falla\n${vistas.join('\n')}` : ''}` }];
-  const system = `${PAPEL} Aquí revisas el video terminado. Ves ${cuadros.length} cuadros en orden (el último es el cierre), lo que dice la voz y el texto que lo acompaña.
+  const system = `${PAPEL} Aquí revisas cómo quedó el video terminado; el guion y el texto ya se aprobaron. Ves ${cuadros.length} cuadros en orden (el último es el cierre), lo que dice la voz y el texto que lo acompaña.
 ${NO_SON}\n\nCRITERIOS\n${enLista(criterios)}\n\n${COMO}`;
   const fallas = await juzgar(criterios, { system, contenido, max_tokens: 1800, timeoutMs: 150000 }, { pedir, log });
   if (!fallas) return null;
@@ -121,7 +124,7 @@ ${NO_SON}\n\nCRITERIOS\n${enLista(criterios)}\n\n${COMO}`;
   // Y a veces marca la voz por un número o un signo: si se oyen casi todas las palabras del guion, la voz está bien.
   const oidas = new Set(plano(oido).split(' ')), guion = plano(`${p.escenas.map((e) => e.voz).join(' ')} ${p.cta.voz}`).split(' ').filter((w) => w.length > 3), dicha = guion.filter((w) => oidas.has(w)).length >= guion.length * 0.85;
   const ciertas = await confirmar(fallas.filter((f) => f.criterio !== 'voz' || !dicha || vistas.some((t) => /la voz/.test(t))), contenido, { pedir, log, sirve: (f, x) => f.criterio !== 'legible' || !/cort|complet|falta/i.test(f.falla) || !enteras(x) });
-  return { ...veredicto(ciertas), guion: ciertas.some(deGuion) };
+  return { ...veredicto(ciertas), guion: ciertas.some(deGuion) && !ciertas.some((f) => ['imagen', 'legible'].includes(f.criterio)) };
 }
 
 /* ---------------- Lo que queda anotado en cada publicación ---------------- */
