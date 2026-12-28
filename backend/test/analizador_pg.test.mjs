@@ -45,6 +45,17 @@ test('Analizador para clientes', { skip: !PG && 'sin PRUEBAS_PG_URL' }, async (t
     quien = JEFE; r = await ver('/analizador'); assert.match(r.t, /name="q"/); assert.match(r.t, /cerrado para clientes/); assert.equal(r.h.get('cache-control'), 'no-store');
     assert.equal((await q('SELECT count(*)::int n FROM prospeccion.analizador_busquedas')).rows[0].n, 0);
   });
+  await t.test('cerrado, con el pase de prueba entra una cuenta y ve lo de un cliente', async () => {
+    const llave = await Z.pase(), con = (ruta, cookie, x = {}) => app.request(ruta, { ...x, headers: { host: 'websites.timewins.ai', origin: SITIO, cookie, ...x.headers } });
+    assert.equal(await Z.pase(), llave, 'la misma mientras no venza'); quien = null; assert.equal((await con('/analizador/prueba/otra', '')).status, 404);
+    let r = await con(`/analizador/prueba/${llave}`, ''); assert.equal(r.status, 303); assert.equal(r.headers.get('location'), '/analizador'); const galleta = r.headers.get('set-cookie').split(';')[0]; assert.match(r.headers.get('set-cookie'), /HttpOnly; Secure/);
+    assert.equal((await con('/analizador', galleta)).status, 302, 'el pase no quita la cuenta');
+    quien = { ...BETO, operador: 'asignado' }; let x = await (await con('/analizador', galleta)).text(); assert.match(x, /name="q"/); assert.ok(!x.includes('Solo tú ves esto'));
+    r = await con('/analizador/buscar', galleta, { method: 'POST', body: 'q=cafe+luna+merida', headers: { 'content-type': 'application/x-www-form-urlencoded' } }); assert.match(await r.text(), /Café Luna/); assert.equal(pedidosGoogle, 0);
+    for (const mala of ['', 'analizador_prueba=x', `analizador_prueba=${'a'.repeat(20)}`]) assert.match(await (await con('/analizador', mala)).text(), /todavía no está abierto/);
+    await q(`UPDATE prospeccion.config SET valor='${llave}|1' WHERE clave='analizador_prueba'`); assert.match(await (await con('/analizador', galleta)).text(), /todavía no está abierto/, 'vencido ya no sirve'); assert.notEqual(await Z.pase(), llave);
+    await q('DELETE FROM prospeccion.analizador_busquedas');
+  });
   await A.cambiar('analizador_clientes', true);
   let ruta;
   await t.test('un cliente: escribe su nombre, confirma, elige competencia y ve su análisis', async () => {
