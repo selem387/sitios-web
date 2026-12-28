@@ -4,7 +4,8 @@
 // - Las fotos se bajan al llegar (la liga de WhatsApp caduca) y quedan en su fila. Al hacerle sus páginas pasan a su material, con origen
 //   'anuncio': entran en sus páginas y en sus publicaciones.
 // - Las que llegan cuando ya se están haciendo sus publicaciones, o después de mandarle su liga, también se guardan (origen 'dueno', como las que
-//   sube en su calendario). Rehacer publicaciones con ellas cuesta: solo con el interruptor 'anuncio_rehacer', que nace apagado.
+//   sube en su calendario). Después de su liga se le pregunta si se rehacen publicaciones con ellas: solo con el
+//   interruptor 'anuncio_rehacer', que nace apagado (mes/fotos_anuncio.js).
 // - Se espera un poco antes de empezar: ESPERA_MIN sin noticias, CALMA_MIN después de su última foto, y nunca más de ESPERA_MAX.
 // - Su Instagram se usa como si estuviera en su ficha de Google. Leerlo necesita saldo en Apify; mientras no haya, queda guardado.
 import * as pdb from './db.js';

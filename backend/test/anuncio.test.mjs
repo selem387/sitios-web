@@ -201,3 +201,14 @@ test('el Instagram que dio el negocio va antes que el de su ficha de Google', as
   const c = candidatosDe({ web: 'https://instagram.com/otra', redes: { instagram: { usuario: 'lasuya', del_dueno: true } } }); assert.equal(c.instagram, 'https://www.instagram.com/lasuya/'); assert.equal(c.fuente.instagram, 'el negocio');
   assert.equal(candidatosDe({ web: 'https://instagram.com/otra', redes: { instagram: { usuario: 'encontrada' } } }).instagram, 'https://www.instagram.com/otra/');
 });
+
+test('la pregunta de sus fotos: qué es un sí, qué es un no y qué se deja para Ari', async () => {
+  const { respuestaDe, PREGUNTA, DIJO_SI, DIJO_NO } = await import('../src/mes/fotos_anuncio.js'), todas = (l, x, o) => { for (const t of l) assert.equal(respuestaDe(t, o), x, t); };
+  todas(['Sí', 'si', 'Sí, por favor', 'Claro que sí', 'ok', 'Va', 'Sí, rehagan las publicaciones con mis fotos', 'Sí, muchas gracias', '¡Perfecto, adelante!', 'Me gustaría', '👍', '👍🏽'], 'si');
+  todas(['No', 'No, gracias', 'Por ahora no', 'Así están bien', 'Están bien así', 'Me gustan como están', 'No hace falta', 'Déjenlas así'], 'no');
+  todas(['Sí, ¿cuánto cuesta?', '¿Y si mando más?', 'Me gustó la página 2', 'Sí pero solo la del lunes', 'Sí, no me gustó la primera', 'gracias', 'Mañana les digo', ''], null);
+  // Si después de la pregunta se le dijo otra cosa, un "sí" suelto puede contestar eso otro.
+  todas(['Sí', 'No', 'ok'], null, { recien: false }); todas(['Sí, rehaganlas con mis fotos'], 'si', { recien: false });
+  for (const t of [PREGUNTA, DIJO_SI, DIJO_NO]) assert.doesNotMatch(t, /—|–|café|restaurante|comida|platillo/i);
+  assert.match(PREGUNTA, /hasta 15/);
+});
