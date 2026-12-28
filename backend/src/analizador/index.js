@@ -2,7 +2,8 @@
 // cuál es su negocio y ve qué le funciona a su competencia, qué anuncios de su giro llevan más tiempo activos, qué se hizo viral y con qué frase
 // puede abrir su próxima publicación.
 // - https://websites.timewins.ai/analizador. Cerrado a clientes hasta que Sebastián diga: interruptor 'analizador_clientes' (automaticos.js).
-//   Mientras tanto solo entra el operador general.
+//   Mientras tanto solo entra el operador general, y quien abra /analizador/prueba/<llave> con su cuenta (28-dic-2026, para probarlo como cliente
+//   sin abrirlo). Esa llave vale siete días y sale en el registro al arrancar.
 // - Lee los estudios por giro ya guardados. No hace búsquedas en redes. Lo único que se paga aquí: buscar el negocio en Google cuando no está en
 //   nuestra base (3.5 centavos de dólar, con tope al día) y escribirle sus frases (menos de un centavo).
 // - /analizador/ejemplo/<llave>: el negocio de muestra. La llave se inventa una vez, vive en la base y sale en el registro.
@@ -33,6 +34,17 @@ export async function ejemplo(cual = 'cafeteria') {
 }
 const igual = (a, b) => { const x = Buffer.from(String(a)), y = Buffer.from(String(b)); return x.length === y.length && crypto.timingSafeEqual(x, y); };
 
+/* ---------------- Pase de prueba ---------------- */
+const PASE = 'analizador_prueba', DIAS_PASE = 7;
+/** La llave de hoy; si ya venció, otra nueva. */
+export async function pase() {
+  const nueva = `${crypto.randomBytes(15).toString('base64url')}|${Date.now() + DIAS_PASE * 864e5}`;
+  const r = await pdb.q(`INSERT INTO prospeccion.config (clave, valor) VALUES ($1,$2) ON CONFLICT (clave) DO UPDATE
+    SET valor = CASE WHEN split_part(prospeccion.config.valor,'|',2)::bigint > $3::bigint THEN prospeccion.config.valor ELSE EXCLUDED.valor END RETURNING valor`, [PASE, nueva, Date.now()]);
+  return r.rows[0].valor.split('|')[0];
+}
+const traePase = async (c) => { const m = new RegExp(`(?:^|;\\s*)${PASE}=([\\w-]{20})(?:;|$)`).exec(String(c.req.header('cookie') || '')); return Boolean(m) && igual(m[1], await pase()); };
+
 /** Lo que le dice al operador antes de pedirlo: si ya está pedido, o cuánto puede gastar. */
 async function costoDe(n) {
   const E = await import('../mes/estudio/index.js'), O = await import('../mes/estudio/objetivos.js'), o = n.giro ? await O.objetivoDe(n.giro, n.ciudad) : null;
@@ -56,8 +68,10 @@ export function registrarAnalizador(app, deps = {}) {
       const { loginUrl } = await import('../cuentas/index.js'), host = String(c.req.header('x-forwarded-host') || c.req.header('host') || '').split(':')[0];
       return { res: c.redirect(loginUrl(`https://${host}${c.req.method === 'GET' ? c.req.path : '/analizador'}`), 302) };
     }
-    if (cuenta.operador !== 'general' && !await abierto()) return { res: html(c, V.paginaCerrada()) };
-    return { cuenta };
+    if (cuenta.operador === 'general') return { cuenta };
+    if (await abierto()) return { cuenta };
+    // Con el pase se ve como lo vería un cliente, aunque la cuenta sea de una operadora.
+    return await traePase(c) ? { cuenta: { ...cuenta, operador: null } } : { res: html(c, V.paginaCerrada()) };
   };
   const con = (hacer, { post = false } = {}) => async (c) => {
     try {
@@ -112,6 +126,13 @@ export function registrarAnalizador(app, deps = {}) {
     return igual(c.req.param('llave'), llave) ? c.json({ frases: n.frases, escribiendo: false }, 200, SIN) : c.json({}, 404);
   });
 
+  app.get('/analizador/prueba/:llave', async (c) => {
+    if (!pdb.activo() || !await pideCuenta(c)) return c.text('No encontrado', 404);
+    if (!igual(c.req.param('llave'), await pase())) return html(c, V.paginaNoEsta(), 404);
+    c.header('set-cookie', `${PASE}=${c.req.param('llave')}; Path=/analizador; Max-Age=${DIAS_PASE * 86400}; HttpOnly; Secure; SameSite=Lax`);
+    return ir(c, '/analizador');
+  });
+
   app.get('/analizador/:id{[0-9]+}', suyo(async (c, n, cuenta) => {
     const a = await D.analisis(n), mios = await D.misNegocios(cuenta);
     await pdb.q('UPDATE prospeccion.analizador SET visto=now() WHERE id=$1', [n.id]);
@@ -157,6 +178,6 @@ export async function iniciarAnalizador({ pedir = null, base = 'https://websites
   const otra = await ejemplo('eventos'), b = await D.analisis(otra.n);
   if (b.ideas.length) await escribirFrases(otra.n, b.ideas, { pedir });
   const u = `${base}/analizador/ejemplo/${llave}`;
-  console.log(`[analizador] clientes: ${await encendido('analizador_clientes') ? 'ABIERTO' : 'cerrado'}; muestra ${u} (${a.ideas.length} ideas, ${a.competencia.length} cuentas, ${a.anuncios.length} anuncios, ${a.virales.length} virales); la de eventos ${u}?de=eventos (${b.ideas.length} ideas, ${b.competencia.length} cuentas)`);
+  console.log(`[analizador] clientes: ${await encendido('analizador_clientes') ? 'ABIERTO' : 'cerrado'}; muestra ${u} (${a.ideas.length} ideas, ${a.competencia.length} cuentas, ${a.anuncios.length} anuncios, ${a.virales.length} virales); la de eventos ${u}?de=eventos (${b.ideas.length} ideas, ${b.competencia.length} cuentas); para probarlo como cliente ${base}/analizador/prueba/${await pase()}`);
   return u;
 }
