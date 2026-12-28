@@ -19,7 +19,7 @@ import { fileURLToPath } from 'node:url';
 import * as db from '../entrevista/db.js';
 import { config } from '../config.js';
 import { HttpError } from '../util.js';
-import { FRECUENCIAS, PRECIO_PUBLICACION } from '../prospectos/oferta.js';
+import { NOMBRE_RED, PRECIO_PUBLICACION, REDES_BASE, mensualDe, redUnica } from '../prospectos/oferta.js';
 import { esFecha, fechaLocal } from '../mes/fechas.js';
 import { registrarOfertasDueno } from '../mes/ofertas_confirmar.js';
 import { paginaCalendario, paginaNoEsta, paginaAviso, paginaPagoPrueba, paginaPlan, paginaListo, paginaFotos } from './pagina.js';
@@ -28,8 +28,8 @@ const DIR_MUESTRA = path.join(path.dirname(fileURLToPath(import.meta.url)), 'mue
 const REDES = new Set(['facebook', 'instagram', 'tiktok', 'youtube', 'x']);
 export const EVENTOS = ['abierto', 'dia', 'planes', 'plan'];
 
-function plan(clave, nombre, meses, descuento) {
-  const mes = FRECUENCIAS.diario.mensual;
+function plan(clave, nombre, meses, descuento, redes = REDES_BASE) {
+  const mes = mensualDe('diario', redes);
   const normal = mes * meses;
   const total = Math.round(normal * (1 - descuento));
   // con_regalo: lo que recibe de verdad contando el mes de regalo, y lo que ahorra contra pagar esos mismos meses uno por uno.
@@ -38,6 +38,9 @@ function plan(clave, nombre, meses, descuento) {
     con_regalo: { meses: n, al_mes: Math.round(total / n), ahorro: mes * n - total } };
 }
 export const PLANES = [plan('mes', 'Mes a mes', 1, 0), plan('trimestre', '3 meses', 3, 0.2), plan('anio', '1 año', 12, 0.5)];
+/** La segunda opción (28-dic-2026): mes a mes en una sola red, $300. Va aparte para que nadie la enseñe junto a los tres planes. */
+export const UNA_RED = Object.keys(NOMBRE_RED).map((red) => ({ ...plan(`una_${red}`, `Una sola red, ${NOMBRE_RED[red]}`, 1, 0, 1), red }));
+export const planDe = (clave) => [...PLANES, ...UNA_RED].find((p) => p.clave === clave) || null;
 
 let listo = null;
 export function migrar({ q = db.q } = {}) {
@@ -177,7 +180,7 @@ export async function anotar(token, ev, { q = db.q } = {}) {
     await q('UPDATE calendarios SET dias_vistos=array_append(dias_vistos, $2::int) WHERE token=$1 AND NOT ($2::int = ANY(dias_vistos))', [token, dia]);
   }
   if (ev.tipo === 'plan') {
-    if (!PLANES.some((p) => p.clave === ev.plan)) mal('plan no válido');
+    if (!planDe(ev.plan)) mal('plan no válido');
     await q('UPDATE calendarios SET plan=$2, plan_elegido=now() WHERE token=$1', [token, ev.plan]);
   }
   const r = esProspecto(c) ? await (await import('../mes/venta.js')).alEvento(c, ev).catch((e) => { console.error('[calendario] prospecto', e.message); return {}; }) : {};
@@ -256,7 +259,8 @@ export function registerCalendarioRoutes(app, wrap, { q = db.q, mira = quienMira
     const F = await import('../mes/fotos_dueno.js'), nuevas = espera || adelanto || !x?.m ? [] : F.enEspera(x.m);
     const revisa = operador && !adelanto && (espera || nuevas.length) ? { faltan: (await R.porRevisar(cal)).filter((d) => espera || nuevas.includes(d)), notas: await R.notas(cal), rehechas: nuevas.length } : null;
     const fotos = x && !equipo && !adelanto && !espera ? await F.paraCalendario(cal, x).catch((e) => { console.error('[calendario] fotos', e.message); return null; }) : null;
-    return c.html(paginaCalendario({ ...cal, publicaciones: conCambios(equipo || !x?.m ? cal : F.comoLoVe(cal, x.m)) }, PLANES, { fotos, equipo, adelanto, operador: operador && Boolean(x) && !adelanto, cliente: Boolean(x?.pagado), prueba: Boolean(x?.prueba) && !equipo, rec: await (await V()).enLiga(cal, x), revisa, espera, haciendo: operador && x ? await R.haciendo(cal) : [], tendencias: equipo && x ? await R.tendencias(cal) : {}, ofertas: operador && x ? await (await import('../mes/ofertas_confirmar.js')).porConfirmar(x.n).catch((e) => { console.error('[calendario] ofertas', e.message); return null; }) : null }));
+    const red = x?.pagado ? redUnica(x.n) : null; // paga una sola red: cada publicación dice solo esa
+    return c.html(paginaCalendario({ ...cal, publicaciones: conCambios(equipo || !x?.m ? cal : F.comoLoVe(cal, x.m)).map((p) => (red ? { ...p, redes: [red] } : p)) }, PLANES, { fotos, equipo, adelanto, operador: operador && Boolean(x) && !adelanto, cliente: Boolean(x?.pagado), prueba: Boolean(x?.prueba) && !equipo, rec: await (await V()).enLiga(cal, x), revisa, espera, haciendo: operador && x ? await R.haciendo(cal) : [], tendencias: equipo && x ? await R.tendencias(cal) : {}, ofertas: operador && x ? await (await import('../mes/ofertas_confirmar.js')).porConfirmar(x.n).catch((e) => { console.error('[calendario] ofertas', e.message); return null; }) : null }));
   }));
   // Lo que pregunta la página del equipo mientras se regenera un video.
   app.get('/calendario/:token/avance', wrap(async (c) => {

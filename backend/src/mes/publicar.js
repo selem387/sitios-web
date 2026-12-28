@@ -10,6 +10,7 @@ import { migrar as migrarCalendario, conCambios } from '../calendario/index.js';
 import { migrarVenta } from './venta.js';
 import { cualDia, fechaDe, fechaLocal, horaDe, sumarDias } from './fechas.js';
 import { anotarPublicada } from './resultados.js';
+import { redUnica } from '../prospectos/oferta.js';
 
 export { fechaLocal };
 /** Si el servidor estuvo apagado a su hora, todavía sale en las 8 horas que siguen, y nunca después de las 10 de la noche. */
@@ -53,6 +54,9 @@ export async function publicarUna(n, { ahora = new Date(), pedir = servicio, pru
   const cals = (await edb.q(`SELECT token, mes, flotante, inicio, agenda, publicaciones, decisiones FROM calendarios WHERE referencia LIKE $1 ORDER BY mes`, [`prospecto:${n.folio}:%`])).rows;
   const x = (!aSuHora || esSuHora(cals, ahora)) && laDeHoy(cals, ahora, { cualquiera: prueba });
   if (!x) return { nada: true };
+  // Quien paga una sola red publica solo en esa. Si todavía no la conecta (o conectó la otra), espera: no se gasta la de hoy.
+  const red = redUnica(n), suyas = async () => ((await pedir('/v1/servicio/conexiones/listar', { cliente_id: n.publicador_cliente_id })).conexiones || []).filter((c) => c.estado === 'activa' && (red ? c.red === red : ['facebook', 'instagram'].includes(c.red))).map((c) => c.id);
+  if (red && !prueba && !(await suyas().catch((e) => { console.error('[mes] su red', n.folio, e.message); return []; })).length) return { nada: true };
   // Una promoción se comprueba otra vez al salir: si terminó, cambió o su confirmación ya es vieja, no se publica y sigue la que toque.
   if (!prueba && !(await ofertaSigue(n, x, ahora))) {
     await edb.q(`UPDATE calendarios SET decisiones = jsonb_set(decisiones, ARRAY[$2], (decisiones->$2) || $3::jsonb) WHERE token=$1`, [x.cal.token, String(x.p.dia), JSON.stringify({ estado: 'no', nota: 'La promoción ya no está confirmada.' })]);
@@ -66,8 +70,7 @@ export async function publicarUna(n, { ahora = new Date(), pedir = servicio, pru
   if (!mia) return { nada: true };
   if (prueba) return { folio: n.folio, dia: x.p.dia, mes: x.cal.mes, prueba: true };
   try {
-    const { conexiones = [] } = await pedir('/v1/servicio/conexiones/listar', { cliente_id: n.publicador_cliente_id });
-    const ids = conexiones.filter((c) => c.estado === 'activa' && ['facebook', 'instagram'].includes(c.red)).map((c) => c.id);
+    const ids = await suyas();
     if (!ids.length) throw new Error('no tiene cuentas activas');
     const r = await pedir('/v1/servicio/publicaciones', { cliente_id: n.publicador_cliente_id, conexion_ids: ids, texto: x.p.texto, medios: [{ url: x.p.video || x.p.imagen, tipo: x.p.video ? 'video' : 'imagen' }], directa: true, guardar_medios: true, origen: 'calendario', metadata: { calendario: x.cal.token, dia: x.p.dia } });
     await poner({ publicaciones: (r.publicaciones || []).map((p) => p.id).filter(Boolean) });

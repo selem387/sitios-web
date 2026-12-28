@@ -128,7 +128,7 @@ test('Venta de planes', { skip: !PG && 'sin PRUEBAS_PG_URL' }, async (t) => {
       if (i === 8) {
         const p8 = await (await app.request(`/calendario/${tk}/plan`)).text(); assert.match(p8, /aria-current="step">Tu plan/); assert.match(p8, /<h1>Tu primer mes ya está hecho\. Solo falta publicarlo\.<\/h1><p>Hicimos tus 30 publicaciones sin costo\./); assert.match(p8, /marequeburger\.com/);
         for (const s of ['<b>$600</b> hoy', '<b>$1,440</b> en un solo pago', '<b>$3,600</b> en un solo pago', 'Son 13 meses a $277 cada uno. Ahorras $4,200 contra pagar mes a mes.', 'Son 4 meses a $360 cada uno.', 'Por publicar tu primer mes', 'Después, $600 cada mes.']) assert.ok(p8.includes(s), s);
-        assert.deepEqual([...p8.matchAll(/data-plan="(\w+)"/g)].map((x) => x[1]), ['anio', 'trimestre', 'mes'], 'el que más conviene va primero');
+        assert.deepEqual([...p8.matchAll(/data-plan="(\w+)"/g)].map((x) => x[1]), ['anio', 'trimestre', 'mes', 'una_facebook', 'una_instagram'], 'el que más conviene va primero y una sola red al final');
         assert.doesNotMatch(p8, /enero|Hoy no pagas nada|ustedes|sus? publicaci/i, 'sus fechas cuentan desde hoy, no son un mes del año; y siempre de tú');
         assert.match(await (await app.request(`/calendario/${tk}/pago-prueba/mes`)).text(), /Mes a mes: hoy \$600.*Hoy paga \$600 y después \$600 cada mes/s);
         assert.match(await (await app.request(`/calendario/${tk}`)).text(), new RegExp(`href="/calendario/${tk}/plan">Elegir mi plan`));
@@ -233,6 +233,24 @@ test('Venta de planes', { skip: !PG && 'sin PRUEBAS_PG_URL' }, async (t) => {
     const x = await fila(f); assert.equal(x.pago_estado, 'pagado'); assert.equal(x.plan_clave, 'mes'); assert.equal(x.mes_gratis_hasta, null); assert.equal(x.plan_hasta, null);
     assert.equal(V.eventoPrueba(x, { token: tk }, V.planDe('mes')).data.object.amount_total, 60000); assert.ok(antes);
     const l = await (await app.request(`/calendario/${tk}/listo`)).text(); assert.match(l, /tu primer mes está pagado\. Después son \$600 cada mes, en la misma fecha/); assert.doesNotMatch(l, /no se te cobró nada/);
+    cuenta = otra;
+  });
+  await t.test('una sola red en la prueba: $300, solo la que escogió, de elegirla a que sale', async () => {
+    const otra = cuenta; cuenta = { email: 'unared@x.mx', operador: 'si', ids: [], id: 'u' };
+    await forma('/negocios/prueba', { celular: '9997778822' }); await post('/negocios/prueba/aprobar'); await post('/negocios/prueba/pedir');
+    const f = P.folioDe(cuenta), tk = (await mes(f)).calendario;
+    assert.equal((await post(`/calendario/${tk}/evento`, { tipo: 'plan', plan: 'una_tiktok' })).status, 400);
+    const e = await (await post(`/calendario/${tk}/evento`, { tipo: 'plan', plan: 'una_instagram' })).json(); assert.equal(e.pago, `/calendario/${tk}/pagar/una_instagram`);
+    const ir = await app.request(e.pago); assert.equal(ir.headers.get('location'), `/calendario/${tk}/pago-prueba/una_instagram`);
+    assert.match(await (await app.request(ir.headers.get('location'))).text(), /Una sola red, Instagram: hoy \$300.*Hoy paga \$300 y después \$300 cada mes/s);
+    assert.equal((await post(ir.headers.get('location'))).headers.get('location'), `/calendario/${tk}/listo`);
+    let x = await fila(f); assert.deepEqual([x.pago_estado, x.plan_clave, x.redes_pago, x.red_pago, x.plan_hasta], ['pagado', 'mes', 1, 'instagram', null]); assert.equal((await mes(f)).plan, 'una_instagram');
+    let l = await (await app.request(`/calendario/${tk}/listo`)).text(); assert.match(l, /Después son \$300 cada mes, en la misma fecha\. Publicamos en tu Instagram\./); assert.match(l, /<h2>Conecta tu Instagram<\/h2>/); assert.match(l, /solo publicamos en tu Instagram/); assert.doesNotMatch(l, /tu Instagram y tu Facebook|Conecta tu Facebook/);
+    assert.match(await (await app.request(`/calendario/${tk}`)).text(), /"redes":\["instagram"\]/); assert.doesNotMatch(await (await app.request(`/calendario/${tk}`)).text(), /"redes":\["facebook"/, 'cada publicación dice solo su red');
+    await app.request(`/calendario/${tk}/redes`); l = await (await app.request(`/calendario/${tk}/listo`)).text(); assert.match(l, /Tu Instagram está conectado/); assert.match(l, /@cuenta_de_prueba/); assert.doesNotMatch(l, /página de prueba/);
+    await q(`UPDATE prospeccion.negocios SET redes_conectadas='[{"red":"facebook","estado":"activa","nombre":"X"}]' WHERE folio=$1`, [f]); assert.match(await (await app.request(`/calendario/${tk}/listo`)).text(), /Ya conectaste tu Facebook, pero tu plan es de Instagram/);
+    assert.match(String((await items()).find((i) => i.f === f).plan), /solo en Instagram/);
+    await forma('/negocios/prueba', { celular: '9997778822' }); x = await fila(f); assert.deepEqual([x.redes_pago, x.red_pago], [null, null], 'empezar de cero también la borra');
     cuenta = otra;
   });
   await t.test('empezar de cero lo deja como nuevo y no toca al original', async () => {
@@ -447,6 +465,41 @@ test('Venta de planes', { skip: !PG && 'sin PRUEBAS_PG_URL' }, async (t) => {
     assert.deepEqual(await Pub.encargarSiguientes({ ahora: new Date('2027-01-10T18:00:00Z') }), []);
     assert.deepEqual(await Pub.encargarSiguientes({ ahora: new Date('2027-01-21T18:00:00Z') }), ['real11']);
     assert.deepEqual(await Pub.encargarSiguientes({ ahora: new Date('2027-01-22T18:00:00Z') }), []);
+  });
+  await t.test('una sola red en un negocio real: manda lo que pagó, y solo sale en esa', async () => {
+    const B = await import('../src/prospectos/bienvenida.js'), f = 'una111', pub = Array.from({ length: 30 }, (_, i) => ({ dia: i + 1, imagen: `https://x.mx/${i}.jpg`, video: `https://x.mx/${i}.mp4`, texto: `U${i + 1}` }));
+    await q(`INSERT INTO prospeccion.negocios (place_id, folio, giro, zona, nombre, celular, estado, token, opciones) VALUES ('g10',$1,'restaurante','Mérida','Café Uno','9994440910','construido','tokuno',$2)`, [f, ops]);
+    const u = await fila(f), k = await C.guardar({ referencia: `prospecto:${f}:2027-01`, negocio: 'Café Uno', mes: '2027-01', publicaciones: pub });
+    await q(`INSERT INTO prospeccion.meses (negocio_id, mes, estado, publicaciones, calendario, listo_en, revisado_en) VALUES ($1,'2027-01','listo',$2,$3,now(),now())`, [u.id, JSON.stringify(pub.map((p) => ({ ...p, estado: 'lista' }))), k.token]);
+    const c = await C.leer(k.token), dichos = [], textos = [], avisar = async (_, l) => dichos.push(l.join(' ')), enviar = async (_, x) => textos.push(x);
+    // Con el cobro apagado se le dice al equipo cuál red.
+    await V.alEvento(c, { tipo: 'plan', plan: 'una_facebook' }, { avisar }); assert.match(dichos[0], /una sola red, Facebook \(\$300\)/);
+    await A.cambiar('cobro_planes', true);
+    const abiertos = [], crear = async (x, llave) => { abiertos.push([x, llave]); return { id: `cs_u${abiertos.length}`, url: 'https://checkout.stripe.com/u' }; };
+    for (const p of ['una_facebook', 'una_instagram', 'mes']) assert.ok((await V.pagar(c, p, { crear })).url);
+    const [fb, ig, dos] = abiertos.map((x) => x[0]);
+    assert.deepEqual([fb, ig, dos].map((x) => [x.mode, x.line_items[0].price_data.unit_amount, x.metadata.redes, x.metadata.red]), [['subscription', 30000, '1', 'facebook'], ['subscription', 30000, '1', 'instagram'], ['subscription', 60000, '2', undefined]]);
+    assert.deepEqual(ig.line_items[0].price_data.recurring, { interval: 'month' }); assert.equal(ig.subscription_data.trial_period_days, undefined, 'se cobra hoy, igual que el de $600'); assert.equal(new Set(abiertos.map((x) => x[1])).size, 3);
+    let x = await fila(f); assert.deepEqual([x.redes_pago, x.red_pago, x.plan_clave], [2, null, 'mes'], 'lo último que tocó fue el de $600');
+    await A.cambiar('cobro_planes', false);
+    // Pero pagó el de $300 en Instagram, que había dejado abierto.
+    const ev = { type: 'checkout.session.completed', livemode: false, created: Date.parse('2026-12-28T18:00:00Z') / 1000, data: { object: { client_reference_id: `pro_${u.id}`, currency: 'mxn', amount_total: 30000, payment_status: 'paid', subscription: 'sub_u', metadata: ig.metadata } } };
+    assert.equal((await S.procesarPagoProspecto(ev, { avisar, enviar })).ok, true);
+    x = await fila(f); assert.deepEqual([x.pago_estado, x.redes_pago, x.red_pago, x.plan_clave, x.suscripcion_id], ['pagado', 1, 'instagram', 'mes', 'sub_u']); assert.match(dichos.at(-1), /PAGÓ: \$300.*solo en Instagram/);
+    // Conectó solo su Facebook: no sale nada ni se gasta la del día; al equipo se le dice qué falta.
+    await q(`UPDATE prospeccion.negocios SET publicador_cliente_id='cu', publicar_estado='prueba' WHERE id=$1`, [u.id]); process.env.PROSPECCION_WEBHOOK_CLAVE = 'w';
+    const crypto = await import('node:crypto'), llega = async (conexiones) => { const b = JSON.stringify({ evento: 'conexion.conectada', datos: { cliente_id: 'cu', nuevas: 'activa', conexiones } }); return B.webhookPublicador(b, crypto.createHmac('sha256', B.secretoWebhook(u.id)).update(b).digest('hex'), { avisar, enviar, encendida: false }); };
+    let conexiones = [{ id: 'fb', red: 'facebook', nombre: 'Uno', estado: 'activa' }];
+    assert.equal((await llega(conexiones)).status, 200); assert.match(dichos.at(-1), /Su plan es solo de Instagram y todavía no está conectado/);
+    const pedidos = [], pedir = async (ruta, b) => { pedidos.push([ruta, b]); return ruta.endsWith('listar') ? { conexiones } : { publicaciones: [{ id: 'p1' }] }; }, en = (d) => Pub.publicarUna({ ...x, publicador_cliente_id: 'cu' }, { ahora: new Date(d), pedir, avisar });
+    for (const d of [5, 6]) await C.decidir(k.token, { dia: d, que: 'aprobar' });
+    assert.deepEqual(await en('2027-01-05T18:00:00Z'), { nada: true }); assert.ok(!pedidos.some(([r]) => r.endsWith('publicaciones'))); assert.equal((await C.leer(k.token)).decisiones[5].publicada_en, undefined);
+    // Con las dos conectadas, sale solo en Instagram.
+    conexiones = [...conexiones, { id: 'ig', red: 'instagram', usuario: '@uno', estado: 'activa' }]; await llega(conexiones); assert.match(dichos.at(-1), /solo se publica en su Instagram/);
+    assert.equal((await en('2027-01-05T18:00:00Z')).dia, 5); assert.deepEqual(pedidos.find(([r]) => r.endsWith('publicaciones'))[1].conexion_ids, ['ig']);
+    // Si luego pasa al de dos redes, sale en las dos.
+    Object.assign(x, { redes_pago: 2, red_pago: null }); assert.equal((await en('2027-01-06T18:00:00Z')).dia, 6); assert.deepEqual(pedidos.filter(([r]) => r.endsWith('publicaciones'))[1][1].conexion_ids, ['fb', 'ig']);
+    delete process.env.PROSPECCION_WEBHOOK_CLAVE; await q('DELETE FROM prospeccion.negocios WHERE folio=$1', [f]).catch(() => {});
   });
   await t.test('nada salió a internet hacia WhatsApp, Stripe ni redes', () => { assert.deepEqual(salio.filter((u) => /ycloud|stripe|publicador|telegram|leadconnector|graph\.facebook/.test(u)), []); });
 });

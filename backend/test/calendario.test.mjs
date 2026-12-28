@@ -29,6 +29,21 @@ test('planes: $600 al mes, 3 meses $1,440 y 1 año $3,600 (5 pesos por publicaci
     [['mes', 600, 600, 0, 10], ['trimestre', 1440, 480, 360, 8], ['anio', 3600, 300, 3600, 5]]);
 });
 
+test('una sola red: $300 al mes, aparte de los tres planes y debajo de ellos', async () => {
+  assert.deepEqual(cal.UNA_RED.map((p) => [p.clave, p.red, p.total, p.meses, p.por_publicacion]), [['una_facebook', 'facebook', 300, 1, 10], ['una_instagram', 'instagram', 300, 1, 10]]);
+  assert.equal(cal.planDe('una_instagram').nombre, 'Una sola red, Instagram'); assert.equal(cal.planDe('una_tiktok'), null); assert.equal(cal.planDe('anio').total, 3600);
+  for (const h of [await (await app.request('/calendario/ejemplo/plan')).text(), await (await app.request('/calendario/ejemplo')).text()]) {
+    const tarjetas = h.match(/<div class="planes">.*?<\/article><\/div>/s)[0];
+    assert.deepEqual([...tarjetas.matchAll(/data-plan="(\w+)"/g)].map((x) => x[1]), ['anio', 'trimestre', 'mes']); assert.doesNotMatch(tarjetas, /\$300\b|sola red/);
+    const una = h.match(/<details class="unared"[^>]*>.*?<\/details>/s)[0];
+    assert.ok(h.indexOf('class="unared"') > h.indexOf('class="planes"')); assert.doesNotMatch(una, /<details[^>]* open/, 'cerrada: la abre quien piense que es mucho');
+    assert.match(una, /<summary>¿\$600 al mes es mucho por ahora\?<\/summary>/); assert.doesNotMatch(una.match(/<summary>.*?<\/summary>/)[0], /300/);
+    assert.match(una, /una sola red por \$300 al mes.*Pagas \$300 hoy y \$300 cada mes\. Cancelas cuando quieras\./s); assert.doesNotMatch(una, /desde|ustedes/i);
+    assert.deepEqual([...una.matchAll(/data-plan="(\w+)"[^>]*>([^<]+)</g)].map((x) => [x[1], x[2]]), [['una_facebook', 'Solo en Facebook'], ['una_instagram', 'Solo en Instagram']]);
+  }
+  assert.equal(((await (await app.request('/calendario/ejemplo')).text()).match(/id="una-red"/g) || []).length, 0, 'ahí los planes salen dos veces: sin id repetido');
+});
+
 test('validar rechaza calendarios incompletos y ordena los días', () => {
   assert.deepEqual(cal.validar(datos()).publicaciones.map((p) => p.dia), [1, 2]);
   const falla = (x, re) => assert.throws(() => cal.validar(datos(x)), re);

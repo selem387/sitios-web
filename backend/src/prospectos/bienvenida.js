@@ -15,6 +15,7 @@ import crypto from 'node:crypto';
 import * as pdb from './db.js';
 import { config } from '../config.js';
 import { marcaDe } from './marca.js';
+import { NOMBRE_RED, redUnica } from './oferta.js';
 
 export const SISTEMA_EXTERNO = 'intiviso-prospectos';
 const API_PUBLICA = () => (process.env.SITIOS_API_URL || 'https://sitios-web-api.x6jqxs.easypanel.host').replace(/\/$/, '');
@@ -86,15 +87,15 @@ export async function ligaRedes(n, { q = pdb.q, fetchFn = fetch, whatsapp = null
 
 /** Mensaje de bienvenida (de tú, como Ari). */
 export function textoBienvenida(n, { liga = null, frecuencia = null, propuestaLiga = null, modo = 'oauth', numero = null, mesGratis = null, calendario = null } = {}) {
-  const pasos = [];
+  const pasos = [], sola = NOMBRE_RED[redUnica(n)], cuentas = sola ? `tu ${sola}` : 'tu Facebook y tu Instagram';
   pasos.push(n.opcion_elegida
     ? `1. Dejamos publicada tu página (la propuesta ${numero || n.opcion_elegida})${n.dominio_elegido ? ` en ${n.dominio_elegido}. En cuanto esté arriba te mando la liga.` : '. ¿Qué nombre quieres para tu dirección en internet? Dime una idea y busco las que están libres.'}`
     : `1. Dejamos publicada tu página${n.dominio_elegido ? ` en ${n.dominio_elegido}` : ''}. ¿Cuál de tus propuestas quieres que publiquemos? Dime el número${propuestaLiga ? ` (aquí las ves: ${propuestaLiga})` : ''}.`);
   pasos.push(liga
     ? (modo === 'socio'
-      ? `2. Tus publicaciones${frecuencia ? ` (${frecuencia.toLowerCase()})` : ''} arrancan en cuanto conectes tu Facebook y tu Instagram con los pasos de esta página: ${liga}\nDesde tu Meta Business nos agregas como socio de tu página y tu Instagram; no compartes contraseñas y lo puedes quitar cuando quieras. Son unos 3 minutos.`
-      : `2. Tus publicaciones${frecuencia ? ` (${frecuencia.toLowerCase()})` : ''} arrancan en cuanto conectes tu Facebook y tu Instagram aquí: ${liga}\nEntras con tu Facebook, aceptas los permisos y eliges la página de tu negocio. Es un solo paso.`)
-    : `2. Tus publicaciones${frecuencia ? ` (${frecuencia.toLowerCase()})` : ''} arrancan en cuanto conectes tu Facebook y tu Instagram. En un momento te mando la liga para hacerlo.`);
+      ? `2. Tus publicaciones${frecuencia ? ` (${frecuencia.toLowerCase()})` : ''} arrancan en cuanto conectes ${cuentas} con los pasos de esta página: ${liga}\nDesde tu Meta Business nos agregas como socio de tu página y tu Instagram; no compartes contraseñas y lo puedes quitar cuando quieras. Son unos 3 minutos.${sola ? ` Solo publicamos en tu ${sola}.` : ''}`
+      : `2. Tus publicaciones${frecuencia ? ` (${frecuencia.toLowerCase()})` : ''} arrancan en cuanto conectes ${cuentas} aquí: ${liga}\nEntras con tu Facebook, aceptas los permisos y eliges la página de tu negocio. Es un solo paso.${sola ? ` Solo publicamos en tu ${sola}.` : ''}`)
+    : `2. Tus publicaciones${frecuencia ? ` (${frecuencia.toLowerCase()})` : ''} arrancan en cuanto conectes ${cuentas}. En un momento te mando la liga para hacerlo.`);
   if (calendario) pasos.push(`3. Aprueba tus publicaciones en tu calendario; solo sale lo que tú apruebes. Aquí ves todos tus pasos: ${calendario}`);
   pasos.push(`${pasos.length + 1}. ¿No tienes página de Facebook o cuenta de Instagram de negocio? Contéstame "no tengo" y te ayudo a crearlas paso a paso.`);
   // Mes gratis (21-dic-2026): no hubo cobro; se le dice cuándo llega el primero.
@@ -105,13 +106,13 @@ export function textoBienvenida(n, { liga = null, frecuencia = null, propuestaLi
 }
 
 /** Texto cuando ya conectó sus redes. */
-export function textoConectadas(cuentas, nuevas) {
+export function textoConectadas(cuentas, nuevas, red = null) {
   const activas = cuentas.filter((c) => c.estado === 'activa');
   if (!cuentas.length) return 'No encontré páginas de Facebook a tu nombre. ¿Quieres que te ayude a crear la página de tu negocio? Contéstame "no tengo" y te digo cómo.';
   if (nuevas !== 'activa' && !activas.length) return `Encontré ${cuentas.length} cuentas en tu Facebook. Para no publicar en una equivocada, dime cuál es la de tu negocio: ${cuentas.map((c) => c.usuario || c.nombre).join(', ')}.`;
   const lista = activas.map((c) => `${c.red === 'instagram' ? 'Instagram' : 'Facebook'} ${c.usuario || c.nombre}`).join(' y ');
-  const sinIg = !activas.some((c) => c.red === 'instagram');
-  return `¡Listo! Quedaron conectadas tus redes: ${lista} ✅${sinIg ? '\nNo vi un Instagram de negocio ligado a tu página. Si tienes Instagram, contéstame "instagram" y te digo cómo ligarlo.' : ''}`;
+  const sinIg = red !== 'facebook' && !activas.some((c) => c.red === 'instagram'), publica = red && activas.some((c) => c.red === red) ? ` Publicamos solo en tu ${NOMBRE_RED[red]}, como en tu plan.` : '';
+  return `¡Listo! Quedaron conectadas tus redes: ${lista} ✅${publica}${sinIg ? '\nNo vi un Instagram de negocio ligado a tu página. Si tienes Instagram, contéstame "instagram" y te digo cómo ligarlo.' : ''}`;
 }
 
 /** Al pagar. Nunca lanza: el pago ya quedó registrado. → { liga, bienvenida } */
@@ -134,8 +135,8 @@ export async function despuesDelPago(n, { avisar, enviar, encendida, q = pdb.q, 
   if (avisar) {
     await avisar(n, [
       liga ? (modo === 'socio'
-        ? `🔗 Liga con los pasos para que conecte su Facebook e Instagram: ${liga}\nAhí agrega a IAProp como socio de su página y su Instagram desde su Meta Business y pega la liga de su página; el sistema lo detecta solo en unos minutos.`
-        : `🔗 Liga para que conecte su Facebook e Instagram al publicador: ${liga}\nLa conecta el dueño con su propio Facebook, desde su celular: entra, da el permiso y elige la página de su negocio (no su perfil personal). No le pidas su contraseña.`) : '⚠️ No se pudo sacar la liga para conectar sus redes (falta configurar el publicador en sitios-web).',
+        ? `🔗 Liga con los pasos para que conecte su ${NOMBRE_RED[redUnica(n)] || 'Facebook e Instagram'}: ${liga}\nAhí agrega a IAProp como socio de su página y su Instagram desde su Meta Business y pega la liga de su página; el sistema lo detecta solo en unos minutos.`
+        : `🔗 Liga para que conecte su ${NOMBRE_RED[redUnica(n)] || 'Facebook e Instagram'} al publicador: ${liga}\nLa conecta el dueño con su propio Facebook, desde su celular: entra, da el permiso y elige la página de su negocio (no su perfil personal). No le pidas su contraseña.`) : '⚠️ No se pudo sacar la liga para conectar sus redes (falta configurar el publicador en sitios-web).',
       bienvenida ? '🤖 Ari ya le mandó la bienvenida con qué sigue y esa liga.' : 'La bienvenida automática está apagada: mándale tú esa liga por WhatsApp, de forma personal, para que conecte sus redes.',
     ]).catch(() => {});
   }
@@ -167,10 +168,11 @@ export async function webhookPublicador(crudo, firma, { avisar, enviar, encendid
   await q(`UPDATE prospeccion.negocios SET redes_conectadas=$2, redes_conectadas_en=now() WHERE id=$1`, [n.id, JSON.stringify(cuentas.map((c) => ({ red: c.red, nombre: c.nombre, usuario: c.usuario, estado: c.estado })))]);
   // Si ya aprobó alguna, la primera sale en cuanto se conecta (mes/publicar.js, interruptor 'publicar_mes').
   if (q === pdb.q && cuentas.some((c) => c.estado === 'activa')) import('../mes/publicar.js').then((P) => P.publicarPrimera(n)).catch((e) => console.error('[bienvenida] primera', n.folio, e.message));
-  const texto = textoConectadas(cuentas, b.datos.nuevas);
+  const red = redUnica(n), texto = textoConectadas(cuentas, b.datos.nuevas, red);
   let mandado = false;
   if (encendida && enviar) { try { await enviar(n, texto); mandado = true; } catch (err) { console.error('[bienvenida] conectadas', n.folio, err.message); } }
   if (avisar) await avisar(n, [`🔗 *${n.nombre}* conectó sus redes: ${cuentas.map((c) => `${c.red} ${c.usuario || c.nombre} (${c.estado})`).join(', ') || 'ninguna página encontrada'}`,
+    ...(red ? [cuentas.some((c) => c.red === red && c.estado === 'activa') ? `Su plan es de una sola red: solo se publica en su ${NOMBRE_RED[red]}.` : `⚠️ Su plan es solo de ${NOMBRE_RED[red]} y todavía no está conectado: no sale nada hasta que lo conecte.`] : []),
     ...(b.datos.faltantes?.length ? [`Faltaron permisos: ${b.datos.faltantes.join(', ')}`] : []), mandado ? `🤖 Ari le dijo: ${texto}` : 'Ari no le escribió (bienvenida automática apagada).']).catch(() => {});
   return { status: 200, cuerpo: { ok: true } };
 }
