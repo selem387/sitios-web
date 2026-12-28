@@ -242,7 +242,7 @@ export async function entrante(cuerpo, deps) {
   const operadora = deps.operadora || (async (n) => (await import('./operadora.js')).nombreOperadora(n.operadora));
 
   // "Escribe ver" (escribe_ver.js): con su interruptor apagado no hace nada. Si algo le falla, sigue lo de siempre.
-  const ver = deps.db ? deps.ver : await import('./escribe_ver.js');
+  const ver = deps.db ? deps.ver : await import('./escribe_ver.js').catch((err) => { console.error('[ver] cargar', err.message); return null; });
   const primero = async (f) => { try { return ver ? await f() : null; } catch (err) { console.error('[ver]', err.message); return null; } };
 
   const anuncio = deps.db ? deps.anuncio : await import('./anuncio.js');

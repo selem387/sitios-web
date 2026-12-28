@@ -100,8 +100,9 @@ export async function miniatura(n, i) {
  *  (el servicio render borra las viejas). Así, a quien escribe "ver" en la llamada le llegan en segundos. → ligas en el orden de `tanda`, null donde no se pudo. */
 const tomando = new Map();
 export function portadasGuardadas(n, tanda = portadasDe(n), deps = {}) {
-  if (!tomando.has(n.id)) tomando.set(n.id, tomarPortadas(n, tanda, deps).finally(() => tomando.delete(n.id)));
-  return tomando.get(n.id);
+  const k = `${n.id}:${tanda.map((o) => o.i)}`;
+  if (!tomando.has(k)) tomando.set(k, tomarPortadas(n, tanda, deps).finally(() => tomando.delete(k)));
+  return tomando.get(k);
 }
 async function tomarPortadas(n, tanda, { portada: tomar = portada, version = null } = {}) {
   await pdb.q(`CREATE TABLE IF NOT EXISTS prospeccion.portadas_wa (negocio_id int NOT NULL, opcion int NOT NULL, clave text NOT NULL, url text NOT NULL, creado timestamptz NOT NULL DEFAULT now(), PRIMARY KEY (negocio_id, opcion))`);

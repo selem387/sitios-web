@@ -245,6 +245,7 @@ export async function pasadaEntregas({ q = pdb.q, estado = estadoMensaje, desde 
   if (!process.env.YCLOUD_API_KEY && !deps.q) return { apagado: true };
   const filas = (await q(`SELECT v.* FROM prospeccion.envios v WHERE v.canal='whatsapp' AND v.paso=0 AND v.estado='enviado'
     AND v.detalle->>'ycloud_id' IS NOT NULL AND v.detalle->>'entrega' IS NULL
+    AND v.detalle->>'carrusel' IS DISTINCT FROM 'ver' -- acaba de escribir por WhatsApp: sí tiene (escribe_ver.js lo comprueba aparte)
     AND coalesce((v.detalle->>'enviado')::timestamptz, v.creado) > now() - interval '3 days' ORDER BY v.id LIMIT 50`)).rows;
   const out = { revisados: 0, entregados: 0, fallidos: [], pendientes: 0, otros: [] };
   for (const v of filas) {

@@ -1,8 +1,8 @@
 // El negocio con el que Sebastián prueba en su celular "Escribe ver" (prospectos/escribe_ver.js, 28-dic-2026). Se prepara una sola vez, cuando se
 // enciende 'ver_prueba': hasta entonces no aparece en ningún lado. Es aparte del negocio de prueba que él usa en Telegram. No manda nada.
 import * as pdb from '../prospectos/db.js';
-import { encendido } from '../prospectos/automaticos.js';
-import { candidatos, CUENTA_PRUEBA, falta } from '../prospectos/escribe_ver.js';
+import { encendido, interruptores } from '../prospectos/automaticos.js';
+import { candidatos, CUENTA_PRUEBA, falta, revisarAtorados } from '../prospectos/escribe_ver.js';
 import { SEBASTIAN } from '../prospectos/reporte_diario.js';
 
 const CLAVE = 'prueba_ver_28dic';
@@ -18,4 +18,13 @@ export async function prepararPruebaVer() {
   await pdb.q('INSERT INTO prospeccion.config (clave, valor) VALUES ($1,$2) ON CONFLICT DO NOTHING', [CLAVE, calendario]);
   console.log(`[prueba ver] ${n.folio} ${que ? `falta: ${que}` : 'listo'} /calendario/${calendario}`);
   return { id: n.id, calendario, falta: que };
+}
+
+/** Cada minuto (mes/index.js). Con los dos interruptores apagados no toca nada. */
+export async function pasadaVer({ avisar = null } = {}) {
+  if (!pdb.activo()) return null;
+  const v = await interruptores();
+  if (!v.ver_carrusel && !v.ver_prueba) return null;
+  await prepararPruebaVer().catch((e) => console.error('[prueba ver]', e.message));
+  return revisarAtorados({ avisar: avisar || (await import('../prospectos/telegram_revision.js')).avisarOperadora });
 }
