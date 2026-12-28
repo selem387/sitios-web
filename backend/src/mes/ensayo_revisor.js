@@ -11,7 +11,7 @@ import { materialDe } from './material.js';
 import { objetivoDe, revisarGuion, revisarPieza } from './revisor.js';
 
 /** Qué se ensaya; cambiar la clave lo corre otra vez. guiones y piezas: cuántas de cada negocio. tope: en dólares. */
-export const ENSAYO = { clave: 'revisor_2', tope: 0.5, negocios: [{ folio: 'ntwvg4', guiones: 30, piezas: 6 }, { folio: 'dz35xs', guiones: 15, piezas: 3 }, { folio: '2uub36', guiones: 15, piezas: 3 }] };
+export const ENSAYO = { clave: 'revisor_3', tope: 0.3, negocios: [{ folio: 'ntwvg4', guiones: 0, piezas: 12 }, { folio: 'dz35xs', guiones: 0, piezas: 10 }, { folio: 'vhfcgm', guiones: 0, piezas: 10 }] };
 
 /** Guiones dañados a propósito: el revisor tiene que rechazarlos todos. */
 export function danados(p, m) {
@@ -40,7 +40,7 @@ export async function ensayar({ ensayo = ENSAYO, log = (t) => console.log(`[ensa
     for (const p of pubs) p.objetivo = objetivoDe(p, m);
     const variosAlaVez = async (l, f) => { for (let i = 0; i < l.length && !caro(); i += 5) await Promise.all(l.slice(i, i + 5).map(f)); };
     await variosAlaVez(pubs.slice(0, x.guiones), async (p) => { anota('guiones', await D.guion(p, m, { pedir, log }), `guion ${cita(p)} | ${p.escenas.map((e) => `${e.pantalla} / ${e.voz}`).join(' · ')} | ${p.cta.titulo} / ${p.cta.voz} | ${p.texto.replace(/\n+/g, ' ⏎ ')}`); });
-    await variosAlaVez(danados(pubs.find((p) => p.angulo === 'producto') || pubs[0], m), async (y) => { y.p.objetivo = objetivoDe(y.p, m); anota('danados', await D.guion(y.p, m, { pedir, log }), `DAÑADA ${x.folio} ${y.que}`); });
+    if (x.guiones) await variosAlaVez(danados(pubs.find((p) => p.angulo === 'producto') || pubs[0], m), async (y) => { y.p.objetivo = objetivoDe(y.p, m); anota('danados', await D.guion(y.p, m, { pedir, log }), `DAÑADA ${x.folio} ${y.que}`); });
     const dir = await fs.mkdtemp(path.join(os.tmpdir(), 'ensayo-rev-'));
     try {
       const verlos = async (p) => { const d = await fs.mkdtemp(path.join(dir, 'v-')); await D.bajar(p.video, path.join(d, 'v.mp4')); return (await D.revisarVideo(path.join(d, 'v.mp4'), d)).cuadros; };

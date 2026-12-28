@@ -37,16 +37,16 @@ export const CRITERIOS_GUION = {
   cuida: 'No hace quedar mal al negocio: no insulta ni humilla a sus clientes, no asusta, no habla mal de nadie y no promete resultados. Las bromas de amigos (el que quita la cebolla, el que toma fotos) están bien.',
 };
 export const CRITERIOS_PIEZA = {
-  objetivo: 'Vista completa, cumple su OBJETIVO.',
+  objetivo: 'Lo que se ve y se oye es de su tema y no lo desvía a otro. El guion ya se aprobó: no juzgues sus frases.',
   gancho: 'El primer cuadro llama la atención y se entiende sin sonido.',
   foto: 'Lo que se ve va con lo que se dice: ningún cuadro nombra un platillo, producto o servicio concreto mientras muestra claramente otro. Las preguntas, invitaciones, bromas y horarios no tienen que verse en la foto.',
   legible: 'Las palabras grandes de la pantalla se leen completas: no están cortadas por la orilla, encimadas ni del color del fondo.',
-  imagen: 'Las fotos se ven bien: ninguna rota, en blanco, deformada o tan borrosa que no se sepa qué es, ni con el logo o el nombre de otro negocio al centro.',
+  imagen: 'Las fotos se ven bien: ninguna rota, en blanco, tapada por un recuadro negro, deformada o tan borrosa que no se sepa qué es, ni con el logo o el nombre de otro negocio al centro.',
   voz: 'Lo que se oye dice lo mismo que el guion, completo y sin frases a medias. Que cambie un signo, un número escrito con letra o un nombre propio mal transcrito no es falla.',
-  cierre: 'El último cuadro dice qué hacer.',
-  publicable: 'El dueño la publicaría tal como está, sin pedir cambios.',
+  cierre: 'El último cuadro muestra las palabras del cierre. No juzgues cuáles son.',
+  publicable: 'No se ve nada que haga quedar mal al negocio: algo sucio o desagradable, otra marca, una persona en una situación penosa.',
 };
-/** Lo que se arregla escribiendo otra. Lo demás (que no se lea, una foto rota, la voz) se arregla haciendo el video con otro estilo. */
+/** Lo que se arregla escribiendo otra (si además se ve mal, primero se prueba con otro estilo). Lo demás (que no se lea, una foto rota, la voz) se arregla haciendo el video con otro estilo. */
 const DE_GUION = new Set(['objetivo', 'gancho', 'foto', 'cierre', 'publicable']);
 export const deGuion = (f) => DE_GUION.has(f.criterio);
 
@@ -112,7 +112,7 @@ export async function revisarPieza(p, cuadros, m, { pedir = pedirJSON, log = () 
   const enPantalla = [...p.escenas.map((e) => e.pantalla), p.cta.titulo, p.cta.accion].map((t) => String(t || '').replace(/\*/g, ''));
   const imgs = await Promise.all(cuadros.map(async (c) => ({ type: 'image', source: { type: 'base64', media_type: 'image/jpeg', data: (await fs.readFile(c)).toString('base64') } })));
   const contenido = [...imgs, { type: 'text', text: `${ficha(p, m)}\n\nPALABRAS GRANDES EN PANTALLA, en orden: ${enPantalla.join(' | ')}\nGUION DE LA VOZ: ${p.escenas.map((e) => e.voz).join(' ')} ${p.cta.voz}${oido ? `\nLO QUE SE OYE: ${oido}` : ''}\n\n${elTexto(p)}${vistas.length ? `\n\nOTRA REVISIÓN NOTÓ ESTO; di si de verdad es una falla\n${vistas.join('\n')}` : ''}` }];
-  const system = `${PAPEL} Aquí revisas el video terminado. Ves ${cuadros.length} cuadros en orden (el último es el cierre), lo que dice la voz y el texto que lo acompaña.
+  const system = `${PAPEL} Aquí revisas cómo quedó el video terminado; el guion y el texto ya se aprobaron. Ves ${cuadros.length} cuadros en orden (el último es el cierre), lo que dice la voz y el texto que lo acompaña.
 ${NO_SON}\n\nCRITERIOS\n${enLista(criterios)}\n\n${COMO}`;
   const fallas = await juzgar(criterios, { system, contenido, max_tokens: 1800, timeoutMs: 150000 }, { pedir, log });
   if (!fallas) return null;
@@ -121,7 +121,7 @@ ${NO_SON}\n\nCRITERIOS\n${enLista(criterios)}\n\n${COMO}`;
   // Y a veces marca la voz por un número o un signo: si se oyen casi todas las palabras del guion, la voz está bien.
   const oidas = new Set(plano(oido).split(' ')), guion = plano(`${p.escenas.map((e) => e.voz).join(' ')} ${p.cta.voz}`).split(' ').filter((w) => w.length > 3), dicha = guion.filter((w) => oidas.has(w)).length >= guion.length * 0.85;
   const ciertas = await confirmar(fallas.filter((f) => f.criterio !== 'voz' || !dicha || vistas.some((t) => /la voz/.test(t))), contenido, { pedir, log, sirve: (f, x) => f.criterio !== 'legible' || !/cort|complet|falta/i.test(f.falla) || !enteras(x) });
-  return { ...veredicto(ciertas), guion: ciertas.some(deGuion) };
+  return { ...veredicto(ciertas), guion: ciertas.some(deGuion) && !ciertas.some((f) => ['imagen', 'legible'].includes(f.criterio)) };
 }
 
 /* ---------------- Lo que queda anotado en cada publicación ---------------- */
