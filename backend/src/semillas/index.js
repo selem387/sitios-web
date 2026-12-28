@@ -18,10 +18,13 @@ export function letraPorEstilo(opciones = [], estilos = []) {
   return opciones[0]?.etiqueta || opciones[0]?.letra || null;
 }
 
-async function sembrar(carpeta) {
+export async function sembrar(carpeta) {
   const s = JSON.parse(await fs.readFile(path.join(DIR, carpeta, 'semilla.json'), 'utf8'));
   if (!s.usuario_id || !s.brief?.negocio?.nombre) throw new Error('semilla.json sin usuario_id o sin nombre');
   const { porEntrevista } = await import('../panel/sitios.js');
+  const { traerOriginales } = await import('../panel/plantilla_propia.js');
+  const fotos = s.plantilla_propia ? await traerOriginales(s.plantilla_propia) : 0;
+  if (fotos) console.log('[semillas] imágenes originales', JSON.stringify({ carpeta, fotos }));
   let e = await db.ultima(s.usuario_id);
   if (e) { // ya sembrada: solo se aplican la página propia y el dominio si cambiaron
     const ya = await porEntrevista(e.id);
@@ -53,6 +56,7 @@ async function sembrar(carpeta) {
     await fs.copyFile(path.join(DIR, carpeta, f.archivo), path.join(dirPub, nombre));
     await db.insertarAsset(e.id, { clave, tipo: f.tipo || 'foto_otro', url: `${config.publicUrl}/chat/archivos/${nombre}`, mime: MIME[ext], nota: 'sembrada desde el repo', descripcion_ia: f.descripcion || null, calidad: 'buena', usar: true, origen: 'semilla' });
   }
+  if (s.directa) return sembrarDirecta(carpeta, s, e);
   // Propuestas (sin mandarlas a nadie), elección por estilo y sitio en vivo.
   const { rehacerComoApp, elegirYCrear } = await import('../panel/rehacer.js');
   e = await db.obtener(e.id);
@@ -72,6 +76,25 @@ async function sembrar(carpeta) {
   await ponerWhatsapp(sv, e, s.whatsapp);
   const dom = s.dominio ? await conectarDominio(sv, e, s.dominio) : null;
   return { carpeta, letra, sitio_vivo_id: sv.id, slug: sv.slug, ...(dom ? { dominio: dom } : {}) };
+}
+
+/**
+ * Semilla directa (28-dic-2026, "directa": true): el sitio ES la página propia, así que no se generan propuestas con IA
+ * ni se enciende la publicación automática. Se anota una propuesta mínima porque el sitio en vivo la necesita para existir.
+ */
+async function sembrarDirecta(carpeta, s, e) {
+  if (!s.plantilla_propia) throw new Error('una semilla directa necesita plantilla_propia');
+  const m = e.brief?.marca || {};
+  const op = { letra: 'A', etiqueta: 'A', nombre: 'Su página de antes', estilo: m.estilo || 'elegante', paleta: m.paleta_elegida?.colores || {}, tipografia: m.tipografia_elegida || {} };
+  const brief = { ...e.brief, marca: { ...m, propuestas: { estado: 'elegida', elegido: 'A', ronda: 0, opciones: [op], comentario: '(página propia, sin propuestas)' } } };
+  await db.guardar(e.id, { brief });
+  e = await db.obtener(e.id);
+  const { crearSitioVivo } = await import('../panel/sitios.js');
+  const sv = await crearSitioVivo(e, { slug: s.slug || null });
+  await db.evento(e.id, 'semilla_sitio_vivo', { carpeta, letra: 'A', sitio_vivo_id: sv.id, slug: sv.slug, directa: true });
+  await aplicarPlantilla(sv, e, s.plantilla_propia);
+  const dom = s.dominio ? await conectarDominio(sv, e, s.dominio) : null;
+  return { carpeta, letra: 'A', sitio_vivo_id: sv.id, slug: sv.slug, ...(dom ? { dominio: dom } : {}) };
 }
 
 /**

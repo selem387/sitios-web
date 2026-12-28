@@ -1,0 +1,26 @@
+{
+  "usuario_id": "semilla-alesisfleitas",
+  "slug": "alesis-fleitas",
+  "directa": true,
+  "plantilla_propia": "alesisfleitas",
+  "fotos": [],
+  "brief": {
+    "negocio": {
+      "nombre": "Alesis Fleitas",
+      "arquetipo": "servicios",
+      "giro_texto": "Actor profesional",
+      "lema": "Portafolio Profesional"
+    },
+    "contacto": { "telefono": "+52 9996359630" },
+    "marca": {
+      "estilo": "elegante",
+      "paleta_elegida": { "nombre": "Negro y gris (su página de Wix)", "colores": { "marca": "#C9C9C9", "fondo": "#000000", "acento": "#B8D9D3" } },
+      "tipografia_elegida": { "titulos": "Raleway", "cuerpo": "Raleway" }
+    },
+    "confianza": {
+      "historia_corta": "Soy un actor profesional con más de 25 años de carrera en Teatro y 4 años en formato audiovisual."
+    },
+    "plataforma": { "plataforma": "app", "razon": "Copia de su página de Wix.", "senales": [], "modulos_dinamicos": [] },
+    "administracion": { "panel": "panel_propio" }
+  }
+}
