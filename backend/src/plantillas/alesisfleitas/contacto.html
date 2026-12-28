@@ -1,0 +1,56 @@
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<!-- Réplica del sitio original de Alesis Fleitas en Wix (afentertainment.wixsite.com/actor), 28-dic-2026.
+     Los textos son los suyos, tal cual (incluidas sus erratas). No editar sin comparar con el original. -->
+<title>Contacto | Alesis Fleitas</title>
+<meta name="description" content="Contacto de Alesis Fleitas, actor profesional: teléfono y formulario para consultas y trabajo.">
+<meta property="og:title" content="Contacto | Alesis Fleitas">
+<meta property="og:description" content="Contacto de Alesis Fleitas, actor profesional: teléfono y formulario para consultas y trabajo.">
+<meta property="og:type" content="website">
+<meta property="og:image" content="{{ORIGEN}}/pp/alesisfleitas/retrato-3.jpg">
+<meta name="theme-color" content="#000000">
+<link rel="icon" href="/pp/alesisfleitas/logo.gif">
+<link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Raleway:wght@300;400;700&display=swap">
+<link rel="stylesheet" href="/pp/alesisfleitas/estilo.css?v=1">
+</head>
+<body id="arriba">
+<header class="cab"><a class="casa" href="{{BASE}}/">AF Entertainment!</a>
+<button class="hamb" type="button" aria-label="Abrir menú de navegación" aria-expanded="false"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path d="M2 5h20M2 12h20M2 19h20"/></svg></button>
+<nav aria-label="Sitio"><a href="{{BASE}}/">Inicio</a><a href="{{BASE}}/#sobre-mi">Sobre mí</a><a href="{{BASE}}/#story">AF Entertaiment!</a><a href="{{BASE}}/contacto" class="activo" aria-current="page">Contacto</a></nav>
+</header>
+<main class="contacto">
+<h1>CONTACTO</h1>
+<p class="intro">Si tiene alguna consulta o le gustaría trabajar conmigo, no dude en comunicarse mediante el formulario de contacto a continuación.</p>
+<p class="tel">Teléfono: <a href="tel:+529996359630">+52 9996359630</a></p>
+<form data-whatsapp="529996359630">
+<div><label for="nombre">Nombre</label><input id="nombre" name="nombre" autocomplete="given-name" maxlength="80"></div>
+<div><label for="apellido">Apellido</label><input id="apellido" name="apellido" autocomplete="family-name" maxlength="80"></div>
+<div><label for="email">Email *</label><input id="email" name="email" type="email" required autocomplete="email" maxlength="120"></div>
+<div><label for="telefono">Teléfono</label><input id="telefono" name="telefono" type="tel" autocomplete="tel" maxlength="30"></div>
+<label class="ancho" for="mensaje">Deje su mensaje aquí</label><textarea class="ancho" id="mensaje" name="mensaje" maxlength="1500"></textarea>
+<button type="submit">Enviar Mensaje</button>
+<p class="aviso" role="status"></p>
+</form>
+</main>
+<footer class="pie"><span>© 2024 Alesis Fleitas Actor.</span><a href="#arriba">Go Up <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path d="M4 16l8-8 8 8"/></svg></a></footer>
+<script>
+const b=document.body,h=document.querySelector('.hamb');
+const menu=(v)=>{b.classList.toggle('abierto',v);h.setAttribute('aria-expanded',v);h.setAttribute('aria-label',v?'Cerrar menú de navegación':'Abrir menú de navegación')};
+h.onclick=()=>menu(!b.classList.contains('abierto'));
+document.querySelectorAll('nav a').forEach(a=>a.addEventListener('click',()=>menu(false)));
+addEventListener('keydown',e=>{if(e.key==='Escape')menu(false)});
+// Todavía no se sabe a qué correo le llegan los mensajes: el formulario los abre ya escritos en el WhatsApp de su teléfono publicado.
+const f=document.querySelector('form'),av=f.querySelector('.aviso');
+f.addEventListener('submit',e=>{e.preventDefault();
+const d=Object.fromEntries([...new FormData(f)].map(([k,v])=>[k,v.trim()])),quien=[d.nombre,d.apellido].filter(Boolean).join(' ');
+const texto=['Hola Alesis, le escribo desde su página web.',quien&&'Nombre: '+quien,'Email: '+d.email,d.telefono&&'Teléfono: '+d.telefono,d.mensaje&&'\n'+d.mensaje].filter(Boolean).join('\n');
+const u='https://wa.me/'+f.dataset.whatsapp+'?text='+encodeURIComponent(texto);
+open(u,'_blank','noopener');
+av.innerHTML='Presione enviar en WhatsApp para que su mensaje le llegue a Alesis. ¡Gracias por comunicarse! <a target="_blank" rel="noopener">Abrir WhatsApp</a>';av.querySelector('a').href=u});
+</script>
+</body>
+</html>
