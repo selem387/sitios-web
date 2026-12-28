@@ -410,6 +410,13 @@ async function servirSitio(c, sv, { previa, letra = null }) {
   }
 }
 
+/** Página interna de una plantilla propia (/contacto → contacto.html). null si el sitio no la tiene. */
+async function servirPaginaPropia(c, sv, ruta, { previa }) {
+  const pagina = ruta.slice(1);
+  if (!PP.tienePagina(PP.plantillaDe(sv), pagina)) return null;
+  return c.html(await S.renderSitio(sv, { previa, pagina }), 200, { 'cache-control': 'no-cache', ...(previa ? { 'x-robots-tag': 'noindex' } : {}) });
+}
+
 /** Aviso de privacidad con el encabezado y pie del sitio. */
 async function servirAviso(c, sv, { previa }) {
   try {
@@ -516,6 +523,7 @@ export async function modoVivo(c, reg, next, host) {
     return c.body(`<?xml version="1.0" encoding="UTF-8"?><urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">${urls.join('')}</urlset>`, 200, { 'content-type': 'application/xml' });
   }
   if (ruta.startsWith('/chat/archivos/') || ruta.startsWith('/files/') || ruta.startsWith('/pp/')) return next();
+  { const pag = await servirPaginaPropia(c, sv, ruta, { previa: false }); if (pag) return pag; }
   return c.redirect('/', 302);
 }
 
@@ -523,9 +531,14 @@ export function registerPanelRoutes(app, wrap) {
   registrarModo('vivo', modoVivo);
   // Fotos de las plantillas propias (src/plantillas/<nombre>/), en la API y en el dominio del cliente.
   app.get('/pp/:nombre/:archivo', async (c) => {
-    const a = PP.archivoPlantilla(c.req.param('nombre'), c.req.param('archivo'));
+    const a = await PP.archivoAncho(c.req.param('nombre'), c.req.param('archivo'), c.req.query('w'));
     if (!a) return c.text('No encontrado', 404);
-    return c.body(a.cuerpo, 200, { 'content-type': a.tipo, 'cache-control': 'public, max-age=86400' });
+    const cab = { 'content-type': a.tipo, 'cache-control': 'public, max-age=86400' };
+    if (a.tipo !== 'video/mp4') return c.body(a.cuerpo, 200, cab);
+    const total = a.cuerpo.length, r = PP.pedazo(c.req.header('range'), total);
+    if (r === false) return c.body(null, 416, { 'content-range': `bytes */${total}` });
+    if (!r) return c.body(a.cuerpo, 200, { ...cab, 'accept-ranges': 'bytes' });
+    return c.body(a.cuerpo.subarray(r.desde, r.hasta + 1), 206, { ...cab, 'accept-ranges': 'bytes', 'content-range': `bytes ${r.desde}-${r.hasta}/${total}` });
   });
   const auth = (c) => { if (!igual(c.req.header('x-api-key'), config.entrevistaApiKey)) throw new HttpError(401, 'X-API-Key inválida'); };
 
@@ -551,7 +564,7 @@ export function registerPanelRoutes(app, wrap) {
     if (ruta === '/blog') return servirBlog(c, sv, null, { previa: !sv.url_publica });
     const mblog = ruta.match(/^\/blog\/([a-z0-9-]{1,90})$/);
     if (mblog) return servirBlog(c, sv, mblog[1], { previa: !sv.url_publica });
-    return (await atenderPanel(c, sv, base, ruta)) || c.text('No encontrado', 404);
+    return (await atenderPanel(c, sv, base, ruta)) || (await servirPaginaPropia(c, sv, ruta, { previa: !sv.url_publica })) || c.text('No encontrado', 404);
   });
   app.get('/s/:slug', async (c) => {
     await S.migrarPanel();
