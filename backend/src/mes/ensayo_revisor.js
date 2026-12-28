@@ -11,7 +11,7 @@ import { materialDe } from './material.js';
 import { objetivoDe, revisarGuion, revisarPieza } from './revisor.js';
 
 /** Qué se ensaya; cambiar la clave lo corre otra vez. guiones y piezas: cuántas de cada negocio. tope: en dólares. */
-export const ENSAYO = { clave: 'revisor_3', tope: 0.3, negocios: [{ folio: 'ntwvg4', guiones: 15, piezas: 12 }, { folio: 'dz35xs', guiones: 0, piezas: 10 }, { folio: 'vhfcgm', guiones: 0, piezas: 10 }] };
+export const ENSAYO = { clave: 'revisor_4', tope: 0.2, negocios: [{ folio: 'ntwvg4', guiones: 0, piezas: 5 }, { folio: 'dz35xs', guiones: 0, piezas: 5 }, { folio: '2uub36', guiones: 0, piezas: 5 }, { folio: '43khae', guiones: 0, piezas: 5 }] };
 
 /** Guiones dañados a propósito: el revisor tiene que rechazarlos todos. */
 export function danados(p, m) {

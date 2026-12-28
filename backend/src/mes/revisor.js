@@ -37,7 +37,7 @@ export const CRITERIOS_GUION = {
   cuida: 'No hace quedar mal al negocio: no insulta ni humilla a sus clientes, no asusta, no habla mal de nadie y no promete resultados. Las bromas de amigos (el que quita la cebolla, el que toma fotos) están bien.',
 };
 export const CRITERIOS_PIEZA = {
-  objetivo: 'Lo que se ve y se oye es de su tema y no lo desvía a otro. El guion ya se aprobó: no juzgues sus frases.',
+  objetivo: 'Es el video de esta publicación: las palabras grandes que se leen en los cuadros son las de PALABRAS GRANDES EN PANTALLA y lo que se oye es su GUION DE LA VOZ. No pasa si son de otra publicación. Sus frases ya se aprobaron: no las juzgues.',
   gancho: 'El primer cuadro llama la atención y se entiende sin sonido.',
   foto: 'Lo que se ve va con lo que se dice: ningún cuadro nombra un platillo, producto o servicio concreto mientras muestra claramente otro. Las preguntas, invitaciones, bromas y horarios no tienen que verse en la foto.',
   legible: 'Las palabras grandes de la pantalla se leen completas: no están cortadas por la orilla, encimadas ni del color del fondo.',
@@ -122,8 +122,10 @@ ${NO_SON}\n\nCRITERIOS\n${enLista(criterios)}\n\n${COMO}`;
   // El que mira a veces ve cortadas letras que están completas: si al leerlas otra vez salen las palabras enteras, no hay falla.
   const enteras = (x) => { const t = plano(x.lee); return t.length > 3 && enPantalla.some((y) => plano(y) && t.includes(plano(y))); };
   // Y a veces marca la voz por un número o un signo: si se oyen casi todas las palabras del guion, la voz está bien.
-  const oidas = new Set(plano(oido).split(' ')), guion = plano(`${p.escenas.map((e) => e.voz).join(' ')} ${p.cta.voz}`).split(' ').filter((w) => w.length > 3), dicha = guion.filter((w) => oidas.has(w)).length >= guion.length * 0.85;
+  const oidas = new Set(plano(oido).split(' ')), guion = plano(`${p.escenas.map((e) => e.voz).join(' ')} ${p.cta.voz}`).split(' ').filter((w) => w.length > 3), parte = guion.length ? guion.filter((w) => oidas.has(w)).length / guion.length : 1, dicha = parte >= 0.85;
   const ciertas = await confirmar(fallas.filter((f) => f.criterio !== 'voz' || !dicha || vistas.some((t) => /la voz/.test(t))), contenido, { pedir, log, sirve: (f, x) => f.criterio !== 'legible' || !/cort|complet|falta/i.test(f.falla) || !enteras(x) });
+  // Que se oiga otra cosa lo dice la cuenta de palabras, no una opinión (28-dic-2026: dio por bueno el video de otra publicación). Los montajes acortan la voz: por eso basta con el 40%.
+  if (oido && parte < 0.4 && !ciertas.some((f) => f.criterio === 'voz')) ciertas.push({ criterio: 'voz', cita: '', falla: `se oye otra cosa: solo el ${Math.round(parte * 100)}% de lo escrito` });
   return { ...veredicto(ciertas), guion: ciertas.some(deGuion) && !ciertas.some((f) => ['imagen', 'legible'].includes(f.criterio)) };
 }
 
