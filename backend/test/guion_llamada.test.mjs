@@ -73,8 +73,10 @@ test('la de otro negocio que nadie ha leído manda a ver la imagen y deja el tex
   assert.deepEqual(guion({ faltan: deImagen('zzzzzz', FOTOS.qvz8uv), hoy: HOY }).pasos[0].dice, ['Hola, ¿qué tal? Una consulta: ¿qué promociones tienen esta semana?']);
   assert.ok(!deImagen('zzzzzz', ['Martes de 2x1 en alitas'])[0].descrita, 'la que sí dice la promoción se queda como está');
 });
-test('avisa si todavía no se debe llamar', () => {
-  assert.match(guion({ hoy: HOY }).alto, /Todavía no llames/); assert.match(guion({ marca: 'TimeWins', hola: true, hoy: HOY }).alto, /solo sale del WhatsApp de Intiviso/); assert.match(guion({ marca: 'TimeWins', hoy: HOY }).pasos[1].dice[0], /de TimeWins\./);
+test('con el envío apagado se llama igual y dice cómo mandar la liga a mano, también a los de TimeWins', () => {
+  for (const marca of ['Intiviso', 'TimeWins']) { const g = guion({ marca, hoy: HOY }); assert.equal(g.alto, ''); assert.match(g.pasos[3].nota, /"Enviar Propuestas".*"Enviar publicaciones"/); }
+  const g = guion({ hola: true, hoy: HOY }); assert.equal(g.alto, ''); assert.equal(g.pasos[3].nota, undefined);
+  assert.match(guion({ marca: 'TimeWins', hola: true, hoy: HOY }).alto, /solo sale del WhatsApp de Intiviso/); assert.match(guion({ marca: 'TimeWins', hoy: HOY }).pasos[1].dice[0], /de TimeWins\./);
 });
 test('la que no se entiende sola se pregunta sin leerla', () => { assert.match(pregunta({ texto: 'y'.repeat(200) + ' $80' }), /todavía la tienen/); });
 
