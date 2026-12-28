@@ -36,7 +36,7 @@ ${intento?.mala ? `<p class="error" role="alert">"${esc(intento.mala.slice(0, 60
 <script>(function(){var f=document.getElementById('fc'),m=document.getElementById('mas');f.addEventListener('change',function(e){if(e.target.type!=='checkbox')return;var x=f.querySelectorAll('[name=c]:checked').length>${MAX_COMPETIDORES};if(x)e.target.checked=false;m.hidden=!x});})()</script>`);
 }
 /** Un giro que no está en la lista se guarda sin acentos ni mayúsculas ("centro de estetica"): se enseña como lo dice Google. */
-export const nombreGiro = (g, n) => (n.tipo && (!g || claveDe(n.tipo) === g.clave) ? n.tipo : g?.nombre || '');
+export const nombreGiro = (g, n) => (n.tipo && (!g || (claveDe(n.tipo) === g.clave && g.nombre === g.clave.replace(/_/g, ' '))) ? n.tipo : g?.nombre || '');
 /** El giro sale de Google; si no es el suyo, lo cambia. giros: [{ clave, nombre }] */
 export function paginaGiro({ n, giros }) {
   return marco('Tu giro', `<main class="w"><form method="post" action="/analizador/${n.id}/giro" class="paso"><div class="campo"><h1>¿Cuál es tu giro?</h1><p class="sub">Con esto elegimos con quién compararte.</p></div>

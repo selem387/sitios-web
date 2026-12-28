@@ -63,7 +63,7 @@ test('Analizador para clientes', { skip: !PG && 'sin PRUEBAS_PG_URL' }, async (t
   await A.cambiar('analizador_clientes', true);
   let ruta;
   await t.test('un cliente: escribe su nombre, confirma, elige competencia y ve su análisis', async () => {
-    quien = ANA; assert.ok(!(await ver('/analizador')).t.includes('Solo tú ves esto'));
+    quien = ANA; assert.ok(!(await ver('/analizador')).t.includes('Solo tú ves esto')); assert.equal((await manda('/analizador/buscar', { q: 'La, Mérida' })).s, 200, 'solo la ciudad no truena');
     let r = await manda('/analizador/buscar', { q: 'cafe luna merida' }); assert.equal(r.s, 200); assert.match(r.t, /Café Luna[\s\S]*El Sereno Café/, 'primero el que se llama así'); assert.ok(!r.t.includes('Kadus')); assert.equal(pedidosGoogle, 0, 'ya lo teníamos: no se paga');
     r = await manda('/analizador/elegir', { b: idBusqueda(r.t), i: '0' }); assert.equal(r.s, 303); assert.match(r.a, /^\/analizador\/\d+\/competencia$/); ruta = r.a.replace('/competencia', '');
     r = await ver(r.a); assert.match(r.t, /value="impala"/); assert.match(r.t, /value="burgers"/); assert.ok(!r.t.includes('value="cafe.luna"'), 'él no es su competencia');

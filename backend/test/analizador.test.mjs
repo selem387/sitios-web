@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 import { leerEntrada, deMaps, abrirCorta, ciudadDe, donde, buscar, redesDe } from '../src/analizador/lugares.js';
 import { revisarFrase, BIEN } from '../src/analizador/frases.js';
 import { usuarioIg, esSuya, leerCuentas } from '../src/analizador/datos.js';
-import { dia, paginaAnalisis, paginaCompetencia, paginaCual, paginaEntrada } from '../src/analizador/pagina.js';
+import { dia, paginaAnalisis, nombreGiro, paginaCompetencia, paginaCual, paginaEntrada } from '../src/analizador/pagina.js';
 import { NOMBRES } from '../src/prospectos/automaticos.js';
 
 test('una sola casilla: enlace de Google Maps, redes, página o nombre', () => {
@@ -65,6 +65,9 @@ test('la frase no inventa promociones ni cifras, ni copia', () => {
   assert.match(revisarFrase('Donde lo ancestral se mezcla con lo cotidiano sin perder el sabor').join(), /inventa/); assert.deepEqual(revisarFrase('Hoy se come en Sabor Maya con toda la familia', { nombre: 'Sabor Maya' }), [], 'su nombre no cuenta');
   assert.match(revisarFrase('Rara vez coinciden buen café buena comida y calma total').join(), /comas/); assert.deepEqual(revisarFrase('Aquí hay buen café, buena comida y calma'), []);
   for (const f of ['Un café y [lo que te hace distinto], sin prisa', '¿Ya sabes quién te va a cortar el pelo para la boda?', 'Helado artesanal para la tarde del domingo']) assert.deepEqual(revisarFrase(f), [], f);
+  for (const f of ['Un ambiente acogedor te espera el domingo', 'Parece sacado de una película y lo es cada vez que entras']) assert.match(revisarFrase(f).join(), /inventa/, f); assert.match(revisarFrase('La mejor cafetería de Mérida te espera hoy').join(), /promete/);
+  assert.deepEqual(revisarFrase('Mejor de día o mejor de noche, tú dime'), []); assert.deepEqual(revisarFrase('Hoy se cena en Buen Pan Buena Mesa', { nombre: 'Buen Pan Buena Mesa' }), []);
+  assert.deepEqual([nombreGiro({ clave: 'cafeteria', nombre: 'Cafeterías' }, { tipo: 'Cafetería' }), nombreGiro({ clave: 'centro_de_estetica', nombre: 'centro de estetica' }, { tipo: 'Centro de estética' })], ['Cafeterías', 'Centro de estética']);
   assert.deepEqual(revisarFrase('Un domingo tranquilo en la Riviera Maya', { sabido: 'Spa Riviera Maya' }), []);
 });
 test('su competencia: cuentas bien escritas, y lo suyo no cuenta', () => {

@@ -31,12 +31,12 @@ export function revisarFrase(frase, { nombre = '', ejemplos = [], sabido = '' } 
   // La plantilla sin escribir: "[un momento del día]…", "X, Y y Z".
   if ((f.match(/\[[^\]]*\]/g) || []).some((h) => !/^\[(tus?|lo que|nombre de|el nombre de) /i.test(h)) || /\b[XZ]\b/.test(f)) mal.push('plantilla');
   if (/[$%#]|\d/.test(resto)) mal.push('cifra');
-  if (/\b(gratis|descuentos?|promocion\w*|2x1|rebaja\w*|oferta\w*|regalamos|mejor(es)? de|el primero|la primera vez en|el unico|la unica|numero uno)\b/.test(sin)) mal.push('promete');
+  if (/\b(gratis|descuentos?|promocion\w*|2x1|rebaja\w*|oferta\w*|regalamos|(el|la|los|las) mejor(es)?|el primero|la primera vez en|el unico|la unica|numero uno)\b/.test(sin)) mal.push('promete');
   // Lo que no sabemos del lugar, aunque suene bien; si lo dice su giro o su ciudad ("Riviera Maya"), sí se sabe.
   const dicho = ` ${norm(sabido)} `;
-  if ((sin.match(/\b(ancestral\w*|milenari\w*|mayas?|autentic\w*)\b/g) || []).some((x) => !dicho.includes(` ${x} `))) mal.push('inventa');
+  if ((sin.match(/\b(ancestral\w*|milenari\w*|mayas?|autentic\w*|ambiente|acogedor\w*|huele|aroma|abuela|sacad[oa] de una pelicula)\b/g) || []).some((x) => !dicho.includes(` ${x} `))) mal.push('inventa');
   // "buen café buena comida": una lista sin comas.
-  if (/\b(buen[oa]?s?)\s+[\p{L}]+\s+buen[oa]?s?\b/iu.test(f)) mal.push('comas');
+  if (/\b(buen[oa]?s?)\s+[\p{L}]+\s+buen[oa]?s?\b/iu.test(resto)) mal.push('comas');
   // El hueco no cuenta como copia: [lo que te hace distinto] son cinco palabras y las instrucciones lo piden.
   const llano = (t) => norm(String(t).replace(/\[[^\]]*\]/g, ' ')), w = llano(f).split(' ');
   for (const e of [...ejemplos, ...BIEN]) { const t = ` ${llano(e)} `; for (let i = 0; i + 5 <= w.length; i++) if (t.includes(` ${w.slice(i, i + 5).join(' ')} `)) { mal.push('copia'); return mal; } }

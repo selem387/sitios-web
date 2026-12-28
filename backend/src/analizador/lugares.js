@@ -92,7 +92,7 @@ export async function entreLosNuestros(e, texto, { q = pdb.q } = {}) {
   if (e.tipo === 'web') { const h = new URL(e.url).hostname.replace(/^www\./, ''); return filas(`lower(coalesce(to_jsonb(n)->>'web','')) ~ $1`, [`^(https?://)?(www\\.)?${h.replace(/\./g, '\\.')}(/|$)`]); }
   const suyo = new Set(norm(texto.split(',')[0]).replace(/ñ/g, 'n').split(' ')), w = norm(texto).replace(/ñ/g, 'n').split(' ').filter((x) => x.length > 1 && !SOBRAN.has(x)).slice(0, 8);
   // Primero el que lleva en el nombre lo que escribió antes de la coma, porque después va la ciudad: con "Café Montejo" salía antes un café más famoso de la colonia Francisco de Montejo.
-  return w.length ? filas(w.map((_, i) => `${LLANO} LIKE $${i + 1}`).join(' AND '), w.map((x) => `%${x}%`), `(${w.map((x, i) => (suyo.has(x) ? `(${SU_NOMBRE} LIKE $${i + 1})::int` : '0')).join(' + ')}) DESC, `) : [];
+  return w.length ? filas(w.map((_, i) => `${LLANO} LIKE $${i + 1}`).join(' AND '), w.map((x) => `%${x}%`), `(0 + ${w.map((x, i) => (suyo.has(x) ? `(${SU_NOMBRE} LIKE $${i + 1})::int` : '0')).join(' + ')}) DESC, `) : [];
 }
 
 /** Le pregunta a Google. Se paga por búsqueda. → [lugar] */
