@@ -531,9 +531,14 @@ export function registerPanelRoutes(app, wrap) {
   registrarModo('vivo', modoVivo);
   // Fotos de las plantillas propias (src/plantillas/<nombre>/), en la API y en el dominio del cliente.
   app.get('/pp/:nombre/:archivo', async (c) => {
-    const a = PP.archivoPlantilla(c.req.param('nombre'), c.req.param('archivo'));
+    const a = await PP.archivoAncho(c.req.param('nombre'), c.req.param('archivo'), c.req.query('w'));
     if (!a) return c.text('No encontrado', 404);
-    return c.body(a.cuerpo, 200, { 'content-type': a.tipo, 'cache-control': 'public, max-age=86400' });
+    const cab = { 'content-type': a.tipo, 'cache-control': 'public, max-age=86400' };
+    if (a.tipo !== 'video/mp4') return c.body(a.cuerpo, 200, cab);
+    const total = a.cuerpo.length, r = PP.pedazo(c.req.header('range'), total);
+    if (r === false) return c.body(null, 416, { 'content-range': `bytes */${total}` });
+    if (!r) return c.body(a.cuerpo, 200, { ...cab, 'accept-ranges': 'bytes' });
+    return c.body(a.cuerpo.subarray(r.desde, r.hasta + 1), 206, { ...cab, 'accept-ranges': 'bytes', 'content-range': `bytes ${r.desde}-${r.hasta}/${total}` });
   });
   const auth = (c) => { if (!igual(c.req.header('x-api-key'), config.entrevistaApiKey)) throw new HttpError(401, 'X-API-Key inválida'); };
 

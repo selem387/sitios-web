@@ -364,7 +364,8 @@ export async function renderSitio(sv, { previa = false, letra = null, sinTextos 
       const P = await import('./propiedades.js');
       const props = e0.brief?.negocio?.arquetipo === 'inmobiliaria' ? await P.listar(sv.id, { publicas: true }).catch(() => []) : [];
       const ciudad = [e0.brief?.negocio?.ciudad || e0.brief?.contacto?.direccion?.ciudad, e0.brief?.contacto?.direccion?.estado].filter(Boolean).join(', ');
-      const html = await PP.renderPropia(pp, { props, rejilla: P.rejillaPropiedades(props, { base: rutaBase(sv, { previa }) }), medicion: sv.medicion, previa, ciudad, base: rutaBase(sv, { previa }), pagina: pagina || 'index' });
+      const blog = await import('./blog.js').then((B) => B.listarEntradas(sv.id, { limite: 3 })).catch(() => []);
+      const html = await PP.renderPropia(pp, { blog, url: urlPublica(sv, { previa }), props, rejilla: P.rejillaPropiedades(props, { base: rutaBase(sv, { previa }) }), medicion: sv.medicion, previa, ciudad, base: rutaBase(sv, { previa }), pagina: pagina || 'index' });
       for (const k of cache.keys()) if (k.startsWith(`${sv.id}:`) && !k.startsWith(`${sv.id}:${sv.version}:`)) cache.delete(k);
       cache.set(clave, html);
       return html;
