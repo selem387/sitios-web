@@ -3,7 +3,7 @@
 // Antes de encenderlo se comprueba con la llave que usa el sitio, sin cobrar nada: se abre un pago de cada plan, se revisa que
 // Stripe lo guardó con su monto, se cierra sin pagar y se espera a que llegue su aviso con la firma buena. Si algo no cuadra,
 // el interruptor se queda apagado.
-import { PLANES } from '../calendario/index.js';
+import { PLANES, UNA_RED } from '../calendario/index.js';
 import * as pdb from '../prospectos/db.js';
 import { cambiar, interruptores } from '../prospectos/automaticos.js';
 import { cuerpoPago } from './venta.js';
@@ -13,11 +13,11 @@ const FALSO = { token: 'comprobacion' };
 const espera = (ms) => new Promise((r) => setTimeout(r, ms));
 
 /** Lo mismo que abre un cliente, con una referencia que ningún aviso reconoce como suya. */
-export async function cuerpos({ ahora = new Date() } = {}) {
+export async function cuerpos({ ahora = new Date(), planes = PLANES } = {}) {
   const { crearPago } = await import('../prospectos/vendedora.js'), out = [];
-  for (const p of PLANES) {
+  for (const p of planes) {
     let c;
-    if (p.clave === 'mes') await crearPago(NEGOCIO, 'diario', { crear: async (x) => { c = x; return { id: '', url: '' }; }, ahora, mesGratis: false });
+    if (p.meses === 1) await crearPago(NEGOCIO, 'diario', { ...(p.red ? { redes: 1, red: p.red } : {}), crear: async (x) => { c = x; return { id: '', url: '' }; }, ahora, mesGratis: false });
     else c = cuerpoPago(NEGOCIO, FALSO, p, { ahora });
     const metadata = { comprobacion: '1', plan: p.clave };
     c = { ...c, client_reference_id: `comprobacion_${p.clave}`, metadata };
@@ -29,18 +29,18 @@ export async function cuerpos({ ahora = new Date() } = {}) {
 }
 
 /** → { ok, planes: [{ plan, ok, motivo }], firmas, motivo? } */
-export async function comprobarCobro({ stripe = null, firmas = null, ahora = new Date(), esperaMs = 60000, paso = 2000 } = {}) {
+export async function comprobarCobro({ stripe = null, firmas = null, ahora = new Date(), esperaMs = 60000, paso = 2000, de = PLANES } = {}) {
   stripe ||= await import('../dominio/stripe.js');
   firmas ||= (await import('../prospectos/stripe_config.js')).firmas;
   const antes = { validas: firmas.validas, invalidas: firmas.invalidas }, planes = [];
-  for (const { plan, cuerpo } of await cuerpos({ ahora })) {
+  for (const { plan, cuerpo } of await cuerpos({ ahora, planes: de })) {
     let id = null, motivo = '';
     try {
       const s = await stripe.crearSesion(cuerpo, `comprobacion-${plan.clave}-${ahora.getTime()}`);
       id = s.id;
       const g = await stripe.obtenerCheckout(id), debe = plan.total * 100;
       motivo = g.livemode !== true ? 'la llave no es la real' : g.currency !== 'mxn' ? `moneda ${g.currency}` : g.amount_total !== debe ? `cobraría hoy ${g.amount_total / 100} y debe ser ${debe / 100}`
-        : plan.clave === 'mes' && g.mode !== 'subscription' ? 'no es suscripción' : !g.url ? 'no tiene liga de pago' : '';
+        : plan.meses === 1 && g.mode !== 'subscription' ? 'no es suscripción' : !g.url ? 'no tiene liga de pago' : '';
     } catch (e) { motivo = String(e.message).slice(0, 200); }
     if (id) await stripe.vencerSesion(id).catch((e) => { motivo ||= `no se pudo cerrar: ${String(e.message).slice(0, 120)}`; });
     planes.push({ plan: plan.clave, ok: !motivo, motivo });
@@ -71,6 +71,18 @@ export async function encenderCobroUnaVez({ q = pdb.q, encender = encenderCobro,
   if ((await q('SELECT 1 FROM prospeccion.config WHERE clave=$1', [MARCA])).rows.length) return null;
   const r = await encender(o);
   if (r.ok) await q('INSERT INTO prospeccion.config (clave, valor) VALUES ($1,$2) ON CONFLICT DO NOTHING', [MARCA, new Date().toISOString()]);
+  return r;
+}
+
+/** El plan de una sola red (28-dic-2026), ya con el cobro encendido: la misma comprobación, una sola vez. No enciende ni apaga nada. */
+export async function comprobarUnaRedUnaVez({ q = pdb.q, comprobar = comprobarCobro, log = console.log, ...o } = {}) {
+  if (q === pdb.q && !pdb.activo()) return null;
+  if (!(await interruptores({ q, fresco: true })).cobro_planes) return null;
+  const clave = 'una_red_comprobada';
+  if ((await q('SELECT 1 FROM prospeccion.config WHERE clave=$1', [clave])).rows.length) return null;
+  const r = await comprobar({ ...o, de: UNA_RED });
+  if (r.ok) await q('INSERT INTO prospeccion.config (clave, valor) VALUES ($1,$2) ON CONFLICT DO NOTHING', [clave, new Date().toISOString()]);
+  log(`[mes] cobro de una sola red: ${r.ok ? 'abre bien en Stripe' : 'NO pasó'}`, JSON.stringify(r));
   return r;
 }
 

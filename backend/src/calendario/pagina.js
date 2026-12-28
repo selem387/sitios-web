@@ -3,6 +3,7 @@
 // el mouse sale por arriba. Además siempre están al final de la página y en el botón fijo de abajo.
 import { avisoConectar, sumarDias } from '../mes/fechas.js';
 import { horaDicha } from '../mes/horarios.js';
+import { NOMBRE_RED, mensualDe } from '../prospectos/oferta.js';
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (x) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[x]));
 const json = (o) => JSON.stringify(o).replace(/</g, '\\u003c').replace(/\u2028/g, '\\u2028').replace(/\u2029/g, '\\u2029');
 const peso = (n) => `$${Number(n).toLocaleString('es-MX')}`;
@@ -24,7 +25,7 @@ const gancho = (cal) => ({ titulo: `Tu ${primerMes(cal)} ya está hecho. Solo fa
   bajada: `Hicimos tus ${cal.publicaciones.length} publicaciones sin costo. Elige tu plan y nosotros las publicamos en tu Facebook e Instagram. Tú apruebas cada una antes de que salga.` });
 
 /** Los planes, el que más conviene primero. gratisHasta: solo quien eligió mes a mes cuando empezaba gratis (oferta.js), la fecha de su primer cobro. */
-function tarjetas(cal, planes, { gratisHasta = '' } = {}) {
+function tarjetas(cal, planes, { gratisHasta = '', ancla = '' } = {}) {
   const mes = primerMes(cal);
   const dice = (p) => (p.meses > 1 ? ['en un solo pago', `Con tu ${mes} de regalo`, `Son ${p.con_regalo.meses} meses a ${peso(p.con_regalo.al_mes)} cada uno. ${p.clave === 'anio' ? `Ahorras ${peso(p.con_regalo.ahorro)} contra pagar mes a mes.` : ''}`]
     : gratisHasta ? ['al mes', 'Hoy no pagas nada', `Tu primer cobro es el ${gratisHasta}.`] : ['hoy', `Por publicar tu ${mes}`, `Después, ${peso(p.total)} cada mes.`]);
@@ -35,8 +36,14 @@ function tarjetas(cal, planes, { gratisHasta = '' } = {}) {
 <p class="cobro">${esc(cuenta.trim())}</p>
 <button type="button" class="elegir" data-plan="${p.clave}" aria-label="Publicar mi ${mes}, plan ${esc(p.nombre.toLowerCase())}">Publicar mi ${mes}</button></article>`; }).join('')}</div>
 <ul class="incluye"><li>Una publicación diaria en Facebook e Instagram</li><li>Videos, imágenes y textos hechos para tu negocio</li><li>1 año y 3 meses no se renuevan solos</li><li>Mes a mes, cancelas cuando quieras</li></ul>
+${unaRed({ gratisHasta, ancla })}
 <p class="aviso" role="status" hidden></p>`;
 }
+
+/** La segunda opción: una sola red. Cerrada y debajo de los tres planes, para que la abra solo quien piense que es mucho (28-dic-2026). */
+const unaRed = ({ gratisHasta, ancla }) => { const t = peso(mensualDe('diario', 1)); return `<details class="unared"${ancla ? ` id="${ancla}"` : ''}><summary>¿${peso(mensualDe('diario'))} al mes es mucho por ahora?</summary>
+<p><b>Publica en una sola red por ${t} al mes.</b> Son las mismas publicaciones, una diaria, en la red que tú elijas. ${gratisHasta ? `Hoy no pagas nada; tu primer cobro es el ${esc(gratisHasta)}.` : `Pagas ${t} hoy y ${t} cada mes.`} Cancelas cuando quieras.</p>
+<p class="cual">¿En cuál quieres publicar?</p><div class="dos">${Object.entries(NOMBRE_RED).map(([red, nombre]) => `<button type="button" class="elegir" data-plan="una_${red}" aria-label="Publicar solo en ${nombre}, ${t} al mes">Solo en ${nombre}</button>`).join('')}</div></details>`; };
 
 // Los pasos de la liga única (prospectos/recorrido.js), arriba de sus publicaciones y de los planes.
 const PASOS = [['pagina', 'Tu página'], ['publicaciones', 'Tus publicaciones'], ['dominio', 'Tu dominio'], ['plan', 'Tu plan']];
@@ -50,6 +57,8 @@ const CSS_PLANES = `.planes{display:grid;gap:14px}.plan{background:#fff;border:1
 .mejor{background:var(--c);color:#fff;border-color:var(--c)}.mejor .elegir{border-color:#fff}
 .incluye{margin:20px 0 0;padding:0;list-style:none;display:grid;gap:8px}.incluye li{padding-left:28px;position:relative}
 .incluye li::before{content:"";position:absolute;left:4px;top:6px;width:7px;height:12px;border:solid var(--c);border-width:0 3px 3px 0;transform:rotate(45deg)}
+.unared{margin-top:26px;border-top:1px solid var(--linea);padding-top:8px;max-width:640px}.unared summary{cursor:pointer;padding:12px 0;font-weight:600;text-decoration:underline;text-underline-offset:4px}
+.unared p{margin:4px 0 14px}.unared .cual{margin:0 0 10px;font-weight:600}.unared .dos{display:grid;grid-template-columns:1fr 1fr;gap:10px;padding-bottom:8px}.unared .elegir{margin:0!important}
 .aviso{margin:18px 0 0;padding:14px 16px;border-radius:10px;background:#fff3c9;color:#2b2100;font-weight:600}
 @media(min-width:760px){.planes{grid-template-columns:repeat(3,1fr)}.elegir{margin-top:auto!important}.cobro{margin-bottom:18px}.incluye{grid-template-columns:1fr 1fr}}`;
 const FUENTES = '<link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin><link href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,600;12..96,800&family=Figtree:wght@400;600;700&display=swap" rel="stylesheet">';
@@ -296,16 +305,17 @@ ${css}</style></head><body><main>${cuerpo}</main></body></html>`;
 export const paginaAviso = (titulo, texto, extra = '') => SUELTA(titulo, `<h1>${esc(titulo)}</h1><p>${esc(texto)}</p>`, { extra });
 
 /** Pago del negocio de prueba: hace las veces de Stripe. No pide tarjeta ni cobra. */
-export const paginaPagoPrueba = (cal, plan, volver = `/calendario/${cal.token}#planes`) => SUELTA('Pago de prueba', `<p class="prueba">Prueba: aquí no se cobra nada ni se pide tarjeta. Un negocio real vería la página de pago de Stripe. <a href="/negocios/prueba">Volver a los pasos de la prueba</a></p><h1>${esc(plan.nombre)}: ${plan.clave === 'mes' ? 'hoy ' : ''}${peso(plan.total)}</h1>
-<p>${plan.clave === 'mes' ? `Hoy paga ${peso(plan.total)} y después ${peso(plan.total)} cada mes, en la misma fecha. Cancela cuando quiera.` : `Un solo pago de ${peso(plan.total)}. No se renueva solo.`}</p>
+export const paginaPagoPrueba = (cal, plan, volver = `/calendario/${cal.token}#planes`) => SUELTA('Pago de prueba', `<p class="prueba">Prueba: aquí no se cobra nada ni se pide tarjeta. Un negocio real vería la página de pago de Stripe. <a href="/negocios/prueba">Volver a los pasos de la prueba</a></p><h1>${esc(plan.nombre)}: ${plan.meses === 1 ? 'hoy ' : ''}${peso(plan.total)}</h1>
+<p>${plan.meses === 1 ? `Hoy paga ${peso(plan.total)} y después ${peso(plan.total)} cada mes, en la misma fecha. Cancela cuando quiera.` : `Un solo pago de ${peso(plan.total)}. No se renueva solo.`}</p>
 <form method="post"><button class="b">Simular pago aprobado</button></form><p style="margin-top:12px"><a class="b s" href="${esc(volver)}">Regresar sin pagar</a></p>`, { color: cal.color });
 
 /** El paso de los planes en la liga única. x: { dominio, gratisHasta, enlaces: [[url, texto]], equipo, prueba } */
 export const paginaPlan = (cal, planes, { dominio = '', gratisHasta = '', enlaces = [], equipo = false, prueba = false } = {}) => SUELTA('Elige tu plan', `${prueba ? '<p class="prueba">Prueba: aquí no se cobra nada. <a href="/negocios/prueba">Volver a los pasos de la prueba</a></p>' : ''}${pasosHtml('plan')}<p><b>${dominio ? `¡Felicidades! Ya tienes tu página y tu dominio: ${esc(dominio)}` : '¡Felicidades! Ya tienes tu página'}</b></p><h1>${esc(gancho(cal).titulo)}</h1><p>${esc(gancho(cal).bajada)}</p>
-<div id="planes">${tarjetas(cal, planes, { gratisHasta })}</div><p class="enl">${enlaces.map(([u, t]) => `<a href="${esc(u)}">${esc(t)}</a>`).join('')}</p>
+<div id="planes">${tarjetas(cal, planes, { gratisHasta, ancla: 'una-red' })}</div><p class="enl">${enlaces.map(([u, t]) => `<a href="${esc(u)}">${esc(t)}</a>`).join('')}</p>
 <script>(()=>{const E=${equipo ? 'true' : 'false'},u='/calendario/${esc(cal.token)}/evento',av=document.querySelector('.aviso'),bs=[...document.querySelectorAll('.elegir')];
 const manda=(o)=>fetch(u,{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify(o),keepalive:true}).then(r=>r.ok?r.json():Promise.reject(r.status));
 if(!E)manda({tipo:'planes'}).catch(()=>{});
+const una=document.getElementById('una-red');if(una&&location.hash==='#una-red'){una.open=true;una.scrollIntoView({block:'center'})}
 addEventListener('pageshow',e=>{if(e.persisted)location.reload()});
 bs.forEach(b=>b.onclick=async()=>{let t='Vista del equipo. Al negocio, aquí le sigue el pago.';bs.forEach(x=>x.disabled=true);
 if(!E)try{const r=await manda({tipo:'plan',plan:b.dataset.plan});if(r.pago){location.href=r.pago;return}t='Anotamos tu plan. Contéstanos por WhatsApp y lo dejamos activo.'}catch{t='No se pudo guardar tu plan. Revisa tu conexión y vuelve a tocar el botón.'}

@@ -150,6 +150,12 @@ test('la liga de pago cobra solo las publicaciones, en pesos, desde hoy; la pág
   assert.equal(fi.mensual, 300);
   assert.equal(c2.subscription_data.metadata.redes, '1');
   assert.match(c2.line_items[0].price_data.product_data.description, /una red/);
+  assert.equal(c2.subscription_data.metadata.red, undefined);
+  // Y con la que escogió: el pago dice cuál, para publicar solo en esa.
+  let c4; await crearPago({ id: 7, folio: 'ab12cd', nombre: 'X' }, 'diario', { crear: async (c) => { c4 = c; return {}; }, redes: 1, red: 'instagram' });
+  assert.equal(c4.line_items[0].price_data.unit_amount, 30000); assert.equal(c4.metadata.red, 'instagram'); assert.equal(c4.subscription_data.metadata.red, 'instagram'); assert.equal(c4.metadata.plan, 'mes');
+  assert.match(c4.line_items[0].price_data.product_data.name, /^Publicaciones en tu Instagram: /); assert.match(c4.line_items[0].price_data.product_data.description, /30 publicaciones al mes en tu Instagram, a \$10 cada una/); assert.doesNotMatch(JSON.stringify(c4.line_items), /Facebook/);
+  assert.equal(OF.redUnica({ redes_pago: 1, red_pago: 'instagram' }), 'instagram'); for (const x of [{}, null, { redes_pago: 2, red_pago: 'instagram' }, { redes_pago: 1 }, { redes_pago: 1, red_pago: 'toString' }]) assert.equal(OF.redUnica(x), null);
   assert.equal(OF.mensualDe('tres', 2), 260);
   assert.equal(OF.mensualDe('tres', 99), 260, 'más de 2 redes: se queda en 2');
   // Vuelve después de una baja (ya tuvo su mes gratis): se cobra desde hoy, sin prueba.

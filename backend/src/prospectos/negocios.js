@@ -13,6 +13,7 @@ import { DOMINIOS } from './correos.js';
 import { aprobadasPorEquipo } from './rutas.js';
 import { conLigaUnica, codigoFijo, ponerCodigo } from './ligas.js';
 import { SQL_MES, paraFicha } from '../mes/venta.js';
+import { NOMBRE_RED, redUnica } from './oferta.js';
 import { migrarRecorrido, pedir, cancelar, enRecorrido } from './recorrido.js';
 import { registrarPrueba } from '../mes/prueba.js';
 import { registrarEstudio } from '../mes/estudio/pagina.js';
@@ -199,7 +200,7 @@ export async function paraPagina(f, { ahora = new Date(), operadora = null, libe
   if (et.sinWa) { x.texto = ponerCodigo(x.texto, f.folio, await codigoFijo(f, { canal: 'redes', paso: 1, q })); const r = await (await import('./sin_whatsapp.js')).redesDe(f).catch(() => ({})); Object.assign(x, { sinWa: 1, cel: '', otroMano: f.otro_medio ? 1 : 0, redes: [['Instagram', r.instagram && !/^https?:/.test(r.instagram) ? `https://www.instagram.com/${String(r.instagram).replace(/^@/, '')}/` : r.instagram], ['Messenger', r.messenger]].filter(([, l]) => /^https:\/\//.test(l || '')) }); }
   if (et.e === 'interesados') Object.assign(x, { cel: conMas(cel), m: f.ultimo_de_ellos?.texto ? String(f.ultimo_de_ellos.texto).slice(0, 1500) : '' });
   if (et.e === 'clientes') {
-    Object.assign(x, { dom: f.dominio_elegido || '', plan: FRECUENCIA[f.frecuencia] || '', mal: et.mal ? et.mal[0].toUpperCase() + et.mal.slice(1) : '', cel: conMas(cel) });
+    Object.assign(x, { dom: f.dominio_elegido || '', plan: `${FRECUENCIA[f.frecuencia] || ''}${redUnica(f) ? `, solo en ${NOMBRE_RED[redUnica(f)]}` : ''}`, mal: et.mal ? et.mal[0].toUpperCase() + et.mal.slice(1) : '', cel: conMas(cel) });
     if (et.mal) x.texto = (await import('./suscripcion_prospecto.js')).textos.pagoFallido(f);
   }
   return x;

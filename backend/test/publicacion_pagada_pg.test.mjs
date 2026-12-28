@@ -244,6 +244,15 @@ test('al confirmarse el pago se compra el dominio y se publica la propuesta eleg
       assert.equal(r.hoy, '$600'); assert.equal(r.al_mes, '$600'); assert.doesNotMatch(r.nota, /gratis/); assert.equal(sesion.subscription_data.trial_period_days, undefined); assert.equal(sesion.metadata.mes_gratis, '0');
     });
 
+    await t.test('una sola red (28-dic-2026): Ari pregunta cuál, cobra $300 y queda guardada; con las dos, se borra', async () => {
+      const n = await alta({ dominio: 'unared.online', elegida: 1 }); let sesion;
+      const crearSesion = async (c) => { sesion = c; return { id: 'cs_una', url: 'https://checkout.stripe.test/una' }; };
+      const sin = await tool(n, { crearSesion })('mandar_pago', { frecuencia: 'diario', redes: 1 }); assert.equal(sin.ok, false); assert.match(sin.motivo, /Facebook o Instagram/); assert.equal(sesion, undefined);
+      const r = await tool(n, { crearSesion })('mandar_pago', { frecuencia: 'diario', redes: 1, red: 'facebook' });
+      assert.equal(r.hoy, '$300'); assert.equal(r.al_mes, '$300'); assert.equal(sesion.metadata.red, 'facebook'); assert.equal((await pdb.porId(n.id)).red_pago, 'facebook');
+      await tool(n, { crearSesion })('mandar_pago', { frecuencia: 'diario' }); const x = await pdb.porId(n.id); assert.equal(x.red_pago, null); assert.equal(x.redes_pago, 2);
+    });
+
     await t.test('mes gratis prometido antes del cambio, como lo vive el prospecto: Ari manda la liga con hoy $0 y la fecha del primer cobro, deja su tarjeta, se compra su dominio, se publica y la bienvenida dice cuándo se le cobra', async () => {
       let n = await alta({ dominio: 'mesgratis.online', elegida: 2 });
       // La marca se pone una sola vez, al crear la columna, y solo a quien ya tenía su liga o su plan mensual sin pagar.

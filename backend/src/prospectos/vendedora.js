@@ -14,7 +14,7 @@ import { editarHtml } from './agente_operadora.js';
 import { DIR_PROPUESTAS } from '../generador/propuestas_html.js';
 import { enviarTexto, migrarWhatsapp } from './whatsapp.js';
 import { guardarEleccion, textoAvance, numeroVisible, EN_CURSO } from './publicacion_pagada.js';
-import { FRECUENCIAS, PRECIO_PUBLICACION, REDES_BASE, OFERTA, DIAS_GRATIS, nombreFrecuencia, frecuencias, redesValidas, primerCobro, textoFecha, tocaMesGratis } from './oferta.js';
+import { FRECUENCIAS, PRECIO_PUBLICACION, REDES_BASE, OFERTA, DIAS_GRATIS, nombreFrecuencia, frecuencias, redesValidas, primerCobro, textoFecha, tocaMesGratis, NOMBRE_RED, mensualDe, redUnica } from './oferta.js';
 import { PLANES } from '../calendario/index.js';
 import path from 'node:path';
 
@@ -24,7 +24,7 @@ export const textoHasta = (d) => new Date(d).toLocaleString('es-MX', { timeZone:
 
 export const SISTEMA_VENDEDORA = `Eres Ari, la asistente de Intiviso. Le escribes por WhatsApp al dueño de un negocio al que le armamos propuestas de página web sin que las pidiera. El primer mensaje se lo mandó una persona del equipo (su nombre está en ESTADO.operadora); tú no eres ella: si preguntan, eres Ari, la asistente de Intiviso, y ella está al pendiente de la conversación.
 
-LA OFERTA (no hay otra): su página, publicada con su propio dominio (su dirección .com, .mx u otra), va DE REGALO. Hacer sus primeras publicaciones no le costó nada; lo que paga es que se las publiquemos: $${PRECIO_PUBLICACION} cada publicación en cada red, cobradas por mes. El pago mensual se cobra desde hoy, y luego cada mes en la misma fecha. No hay mes gratis en el pago mensual (única excepción: si ESTADO.mes_gratis_prometido es true, a él ya se le había ofrecido: hoy no se le cobra nada y su primer cobro es el día que dice ESTADO.primer_cobro_si_activa_hoy). Cuándo decirla: en el paso 4, cuando ya eligió y ajustó su página, como el paso que sigue; antes no hables de montos (si él pregunta cuánto cuesta, contéstale con esto). Hoy publicamos en Facebook e Instagram (${REDES_BASE} redes) y con eso se calcula. Si solo tiene o quiere una de las dos, usa 1 en planes_publicaciones y en mandar_pago y dale los montos con 1. No ofrezcas ni prometas TikTok, YouTube ni otras redes; si las pide, dile que por ahora publicamos en Facebook e Instagram. Tres frecuencias: ${Object.values(FRECUENCIAS).map((f) => `${f.nombre.toLowerCase()} ${peso(f.mensual)} al mes`).join(', ')}. Puede cancelar cuando quiera; su página sigue en línea mientras sus publicaciones estén pagadas (si las cancela o no se pagan, su página se pone en pausa y se le avisa antes).
+LA OFERTA (no hay otra): su página, publicada con su propio dominio (su dirección .com, .mx u otra), va DE REGALO. Hacer sus primeras publicaciones no le costó nada; lo que paga es que se las publiquemos: $${PRECIO_PUBLICACION} cada publicación en cada red, cobradas por mes. El pago mensual se cobra desde hoy, y luego cada mes en la misma fecha. No hay mes gratis en el pago mensual (única excepción: si ESTADO.mes_gratis_prometido es true, a él ya se le había ofrecido: hoy no se le cobra nada y su primer cobro es el día que dice ESTADO.primer_cobro_si_activa_hoy). Cuándo decirla: en el paso 4, cuando ya eligió y ajustó su página, como el paso que sigue; antes no hables de montos (si él pregunta cuánto cuesta, contéstale con esto). Hoy publicamos en Facebook e Instagram (${REDES_BASE} redes) y con eso se calcula. Si solo tiene o quiere una de las dos, usa 1 en planes_publicaciones y en mandar_pago y dale los montos con 1; en mandar_pago di también cuál en red, porque solo se publica en esa. No ofrezcas ni prometas TikTok, YouTube ni otras redes; si las pide, dile que por ahora publicamos en Facebook e Instagram. Tres frecuencias: ${Object.values(FRECUENCIAS).map((f) => `${f.nombre.toLowerCase()} ${peso(f.mensual)} al mes`).join(', ')}. Puede cancelar cuando quiera; su página sigue en línea mientras sus publicaciones estén pagadas (si las cancela o no se pagan, su página se pone en pausa y se le avisa antes).
 
 LA META: que el dueño diga con sus palabras que le encantó su página, y luego que active hoy sus publicaciones.
 1. Primero pregunta qué le parecieron y cuál le gustó más. Escucha. No vendas todavía.
@@ -38,6 +38,7 @@ SI ESTADO.calendario EXISTE (YA TIENE HECHAS SUS PUBLICACIONES DEL MES)
 - ESTADO.calendario.liga es la página donde ve sus publicaciones, una por día, con su video y su texto, y donde elige su plan y paga. Si pregunta por ellas, qué se publica o cómo contratar, mándale esa liga.
 - Los planes son tres, para una publicación diaria en Facebook e Instagram: ${[...PLANES].reverse().map((p) => (p.meses === 1 ? `${p.nombre}, ${peso(p.total)} hoy por publicar su primer mes y ${peso(p.total)} cada mes, sin mes de regalo` : `${p.nombre}, ${peso(p.total)} en un solo pago hoy, con el primer mes de regalo (son ${p.con_regalo.meses} meses a ${peso(p.con_regalo.al_mes)} cada uno y ahorra ${peso(p.con_regalo.ahorro)} contra pagar mes a mes)`)).join('; ')}. El que más conviene es 1 año. Los de un solo pago no se renuevan solos.
 - Para cualquiera de los tres, mándale la liga de su calendario: ahí toca su plan y paga. No uses mandar_pago para 3 meses ni 1 año. Si quiere menos publicaciones por semana, usa planes_publicaciones y mandar_pago.
+- Si dice que ${peso(mensualDe('diario'))} al mes es mucho o que no le alcanza, y solo entonces, ofrécele publicar todos los días en una sola red, la que él escoja: ${peso(mensualDe('diario', 1))} hoy y ${peso(mensualDe('diario', 1))} cada mes. No la menciones antes ni la pongas junto a los tres planes. Está en la página de los planes, abajo, donde dice "¿${peso(mensualDe('diario'))} al mes es mucho por ahora?"; también se la puedes cobrar con mandar_pago (frecuencia diario, redes 1 y su red).
 - Si ya es cliente, en ESTADO.calendario.pasos conecta sus redes y aprueba sus publicaciones. Solo sale lo que él aprueba.
 
 SI ESTADO.pago ES "pagado" (YA ES CLIENTE)
@@ -67,7 +68,7 @@ const HERRAMIENTAS = [
   { name: 'planes_publicaciones', description: 'Montos al mes de las tres frecuencias de publicaciones (la página va de regalo). redes: 2 (Facebook e Instagram, lo normal) o 1 si solo quiere una de las dos; si no lo sabes, no lo pongas.', input_schema: { type: 'object', properties: { redes: { type: 'integer', minimum: 1, maximum: 2 } } } },
   { name: 'buscar_dominio', description: 'Busca dominios libres incluidos de regalo con su página.', input_schema: { type: 'object', properties: { idea: { type: 'string' } }, required: ['idea'] } },
   { name: 'elegir_dominio', description: 'Guarda el dominio que eligió (de los que devolvió buscar_dominio).', input_schema: { type: 'object', properties: { dominio: { type: 'string' } }, required: ['dominio'] } },
-  { name: 'mandar_pago', description: 'Crea su liga de pago de Stripe con la frecuencia de publicaciones que eligió. redes: 2 (Facebook e Instagram) o 1.', input_schema: { type: 'object', properties: { frecuencia: { type: 'string', enum: Object.keys(FRECUENCIAS) }, redes: { type: 'integer', minimum: 1, maximum: 2 } }, required: ['frecuencia'] } },
+  { name: 'mandar_pago', description: 'Crea su liga de pago de Stripe con la frecuencia de publicaciones que eligió. redes: 2 (Facebook e Instagram) o 1.', input_schema: { type: 'object', properties: { frecuencia: { type: 'string', enum: Object.keys(FRECUENCIAS) }, redes: { type: 'integer', minimum: 1, maximum: 2 }, red: { type: 'string', enum: Object.keys(NOMBRE_RED), description: 'Obligatoria con redes 1: en cuál quiere publicar. Solo se publica en esa.' } }, required: ['frecuencia'] } },
   { name: 'liga_redes', description: 'Solo si ya pagó: liga para conectar su Facebook e Instagram al servicio de publicaciones.', input_schema: { type: 'object', properties: {} } },
   { name: 'pasar_a_persona', description: 'Avisa a la persona del equipo para que conteste ella.', input_schema: { type: 'object', properties: { motivo: { type: 'string' } }, required: ['motivo'] } },
 ];
@@ -78,23 +79,23 @@ const HERRAMIENTAS = [
  * tarjeta, hoy no se cobra nada y el primer cobro llega al terminar.
  * La página y el dominio van de regalo (oferta 'pagina_gratis'); el candado lee esa marca en la suscripción.
  */
-export async function crearPago(n, frecuencia, { crear, ahora = new Date(), redes = REDES_BASE, mesGratis = tocaMesGratis(n), exito = null, cancelar = null, primer = null } = {}) {
+export async function crearPago(n, frecuencia, { crear, ahora = new Date(), redes = REDES_BASE, red = null, mesGratis = tocaMesGratis(n), exito = null, cancelar = null, primer = null } = {}) {
   // La misma hora da el mismo cuerpo: tocar dos veces abre el mismo pago. Stripe rechaza una llave repetida con otro contenido.
   const hora = Math.floor(ahora / 36e5) * 36e5;
   const cobro = primer && mesGratis ? new Date(primer) : null, dias = cobro ? Math.max(DIAS_GRATIS, Math.round((cobro - hora) / 86400e3)) : DIAS_GRATIS;
   const f = frecuencias(redesValidas(redes))[frecuencia];
   if (!f) throw new Error('frecuencia inválida');
-  const base = `https://${DOMINIOS()[0]}`;
-  const metadata = { negocio_id: String(n.id), folio: n.folio, frecuencia, dominio: n.dominio_elegido || '', oferta: OFERTA, mensual: String(f.mensual), redes: String(f.redes), mes_gratis: mesGratis ? '1' : '0', plan: 'mes', ...(cobro ? { primer_cobro: cobro.toISOString() } : {}) };
+  const base = `https://${DOMINIOS()[0]}`, sola = f.redes === 1 ? NOMBRE_RED[red] : null;
+  const metadata = { negocio_id: String(n.id), folio: n.folio, frecuencia, dominio: n.dominio_elegido || '', oferta: OFERTA, mensual: String(f.mensual), redes: String(f.redes), ...(sola ? { red } : {}), mes_gratis: mesGratis ? '1' : '0', plan: 'mes', ...(cobro ? { primer_cobro: cobro.toISOString() } : {}) };
   const gratis = mesGratis ? `Primer mes gratis: hoy no se cobra nada y el primer cobro es ${cobro ? `el ${textoFecha(cobro)}` : `${DIAS_GRATIS} días después`}; si cancelas antes, no pagas. ` : 'Se cobra hoy y luego cada mes en la misma fecha; cancelas cuando quieras. ';
   const cuerpo = {
     mode: 'subscription', locale: 'es-419', client_reference_id: `pro_${n.id}`,
     expires_at: hora / 1000 + 23 * 3600,
     line_items: [
       { quantity: 1, price_data: { currency: 'mxn', unit_amount: f.mensual * 100, recurring: { interval: 'month' },
-        product_data: { name: `Publicaciones en tus redes: ${f.nombre.toLowerCase()}`, description: `${gratis}${f.publicaciones_por_red} publicaciones al mes en ${f.redes === 1 ? 'una red' : `cada una de ${f.redes} redes (Facebook e Instagram)`}, a $${PRECIO_PUBLICACION} cada una. Incluye de regalo tu página web${n.dominio_elegido ? ` en ${n.dominio_elegido}` : ' con tu dominio'}, en línea mientras tu suscripción esté activa.`.slice(0, 500) } } },
+        product_data: { name: `Publicaciones en ${sola ? `tu ${sola}` : 'tus redes'}: ${f.nombre.toLowerCase()}`, description: `${gratis}${f.publicaciones_por_red} publicaciones al mes en ${sola ? `tu ${sola}` : f.redes === 1 ? 'una red' : `cada una de ${f.redes} redes (Facebook e Instagram)`}, a $${PRECIO_PUBLICACION} cada una. Incluye de regalo tu página web${n.dominio_elegido ? ` en ${n.dominio_elegido}` : ' con tu dominio'}, en línea mientras tu suscripción esté activa.`.slice(0, 500) } } },
     ],
-    subscription_data: { metadata, description: `Publicaciones en redes (${f.nombre}) · página de regalo mientras esté activa${mesGratis ? ' · primer mes gratis' : ''}`, ...(mesGratis ? { trial_period_days: dias } : {}) },
+    subscription_data: { metadata, description: `Publicaciones en ${sola || 'redes'} (${f.nombre}) · página de regalo mientras esté activa${mesGratis ? ' · primer mes gratis' : ''}`, ...(mesGratis ? { trial_period_days: dias } : {}) },
     ...(mesGratis ? { payment_method_collection: 'always' } : {}),
     metadata,
     success_url: exito || `${base}/p/${n.folio}?pago=listo`,
@@ -160,19 +161,20 @@ export function crearEjecutorVendedora(ctx) {
       ctx.seguir = true;
       return { ok: true, dominio: d };
     },
-    async mandar_pago({ frecuencia, redes }) {
+    async mandar_pago({ frecuencia, redes, red }) {
       const n = await fresco();
       if (n.pago_estado === 'pagado') return { ok: false, motivo: 'Ya pagó; no le mandes otra liga.' };
       if (!n.opcion_elegida && visibles(n).length > 1) return { ok: false, motivo: 'Falta saber cuál propuesta quiere publicar. Pregúntale y guárdala con elegir_propuesta.' };
       const crear = ctx.crearSesion || (await import('../dominio/stripe.js')).crearSesion;
-      const r = redesValidas(redes);
-      const p = await crearPago(await fresco(), frecuencia, { crear, ahora: ctx.ahora || new Date(), redes: r });
+      const r = redesValidas(redes), sola = r === 1 ? NOMBRE_RED[red] : null;
+      if (r === 1 && !sola) return { ok: false, motivo: 'Falta saber en cuál red quiere publicar. Pregúntale si Facebook o Instagram y vuelve a llamar con red.' };
+      const p = await crearPago(await fresco(), frecuencia, { crear, ahora: ctx.ahora || new Date(), redes: r, red: sola ? red : null });
       await (await import('./suscripcion_prospecto.js')).migrarSuscripcion();
-      await pdb.actualizar(n.id, { frecuencia, redes_pago: r, pago_estado: 'liga_enviada', pago_sesion: p.id });
+      await pdb.actualizar(n.id, { frecuencia, redes_pago: r, red_pago: sola ? red : null, pago_estado: 'liga_enviada', pago_sesion: p.id });
       const cuando = textoFecha(p.primer_cobro);
       ctx.avisoExtra = p.mes_gratis
-        ? `💳 Se le mandó la liga para activar su mes gratis: publicaciones ${FRECUENCIAS[frecuencia].nombre.toLowerCase()} en ${r} redes; hoy $0 y ${peso(p.mensual)} al mes desde el ${cuando} si activa hoy (página de regalo).`
-        : `💳 Se le mandó la liga de pago: publicaciones ${FRECUENCIAS[frecuencia].nombre.toLowerCase()} en ${r} redes, ${peso(p.mensual)} al mes desde hoy (página de regalo).`;
+        ? `💳 Se le mandó la liga para activar su mes gratis: publicaciones ${FRECUENCIAS[frecuencia].nombre.toLowerCase()} ${sola ? `solo en ${sola}` : `en ${r} redes`}; hoy $0 y ${peso(p.mensual)} al mes desde el ${cuando} si activa hoy (página de regalo).`
+        : `💳 Se le mandó la liga de pago: publicaciones ${FRECUENCIAS[frecuencia].nombre.toLowerCase()} ${sola ? `solo en ${sola}` : `en ${r} redes`}, ${peso(p.mensual)} al mes desde hoy (página de regalo).`;
       return p.mes_gratis
         ? { ok: true, liga: p.url, al_mes: peso(p.mensual), hoy: '$0', primer_cobro: cuando, nota: `Primer mes gratis: deja su tarjeta y hoy no se le cobra nada. El primer cobro (${peso(p.mensual)}) es el ${cuando} si activa hoy, y luego cada mes. Si cancela antes, no paga. Su página y su dominio van de regalo mientras siga activa.` }
         : { ok: true, liga: p.url, al_mes: peso(p.mensual), hoy: peso(p.mensual), nota: 'Hoy se le cobra su primer mes y luego lo mismo cada mes, en la misma fecha. Cancela cuando quiera. Su página y su dominio van de regalo mientras siga activa.' };
@@ -214,7 +216,7 @@ export async function atenderProspecto(negocio, texto, { llamar = llamarAnthropi
   const plat = (await pdb.q(`SELECT de, texto FROM prospeccion.wa_mensajes WHERE negocio_id=$1 ORDER BY id DESC LIMIT 30`, [negocio.id])).rows.reverse()
     .map((m) => `${m.de === 'prospecto' ? 'NEGOCIO' : m.de === 'operadora' ? 'EQUIPO (persona)' : 'TÚ'}: ${m.texto}`).join('\n');
   const { nombreOperadora } = await import('./operadora.js');
-  const estado = { negocio: negocio.nombre, operadora: nombreOperadora(negocio.operadora), propuestas_visibles: (negocio.opciones || []).length - ocultas(negocio).size, liga_todas: `https://${DOMINIOS()[0]}/p/${negocio.folio}`, ...(await calendarioDe(negocio)), dominio_elegido: negocio.dominio_elegido, pago: negocio.pago_estado || null,
+  const estado = { negocio: negocio.nombre, operadora: nombreOperadora(negocio.operadora), propuestas_visibles: (negocio.opciones || []).length - ocultas(negocio).size, liga_todas: `https://${DOMINIOS()[0]}/p/${negocio.folio}`, ...(await calendarioDe(negocio)), dominio_elegido: negocio.dominio_elegido, pago: negocio.pago_estado || null, ...(negocio.pago_estado === 'pagado' && redUnica(negocio) ? { su_plan_es_solo_de: NOMBRE_RED[redUnica(negocio)] } : {}),
     ...(negocio.pago_estado === 'pagado' ? (negocio.mes_gratis_hasta ? { primer_cobro: textoFecha(negocio.mes_gratis_hasta) } : {}) : tocaMesGratis(negocio) ? { mes_gratis_prometido: true, primer_cobro_si_activa_hoy: textoFecha(primerCobro(ahora || new Date())) } : { primer_cobro_si_activa_hoy: 'hoy' }), propuesta_elegida: negocio.opcion_elegida ? `numero ${negocio.opcion_elegida} (él la ve como Opción ${await numeroVisible(negocio, negocio.opcion_elegida)})` : null, ...(negocio.pago_estado === 'pagado' ? { publicacion: textoAvance(negocio.publicar_estado) } : {}) };
   let r;
   try {
@@ -279,8 +281,8 @@ export async function procesarPagoProspecto(ev, { avisar, enviar = enviarTexto }
     : `¡Recibimos tu pago! ✅ Muchas gracias.${pl.unico ? ` Tienes publicaciones todos los días hasta el ${textoFecha(new Date(new Date(pl.hasta) - 864e5))} de ${new Date(new Date(pl.hasta) - 864e5).getUTCFullYear()}, con tu mes de regalo incluido.` : ''} En un momento te escribimos para dejar tu página publicada con tu dominio y arrancar tus publicaciones.`;
   if (!encendida) await enviar(n, gracias).catch((err) => console.error('[vendedora] gracias', err.message));
   const titulo = mesGratis
-    ? `🎉 *${n.nombre}* ACTIVÓ SU MES GRATIS (dejó su tarjeta; hoy $0, primer cobro${mensual ? ` de ${peso(mensual)}` : ''} el ${textoFecha(hasta)}) · dominio ${n.dominio_elegido || '(por elegir)'} · publicaciones ${nombreFrecuencia(n.frecuencia) || '?'}.`
-    : `🎉 *${n.nombre}* PAGÓ: $${Math.round((s.amount_total || 0) / 100).toLocaleString('es-MX')}${pl.unico ? ` (plan de ${pl.plan.nombre.toLowerCase()}, un solo pago)` : ''} · dominio ${n.dominio_elegido || '(por elegir)'} · publicaciones ${nombreFrecuencia(n.frecuencia) || '?'}.`;
+    ? `🎉 *${n.nombre}* ACTIVÓ SU MES GRATIS (dejó su tarjeta; hoy $0, primer cobro${mensual ? ` de ${peso(mensual)}` : ''} el ${textoFecha(hasta)}) · dominio ${n.dominio_elegido || '(por elegir)'} · publicaciones ${nombreFrecuencia(n.frecuencia) || '?'}${pl.plan?.red ? `, solo en ${NOMBRE_RED[pl.plan.red]}` : ''}.`
+    : `🎉 *${n.nombre}* PAGÓ: $${Math.round((s.amount_total || 0) / 100).toLocaleString('es-MX')}${pl.unico ? ` (plan de ${pl.plan.nombre.toLowerCase()}, un solo pago)` : ''} · dominio ${n.dominio_elegido || '(por elegir)'} · publicaciones ${nombreFrecuencia(n.frecuencia) || '?'}${pl.plan?.red ? `, solo en ${NOMBRE_RED[pl.plan.red]}` : ''}.`;
   const avisoPago = avisar ? (neg, lineas) => avisar(neg, [titulo, linea, 'Falta que conecte sus redes al publicador.', ...lineas]) : null;
   await despuesDelPago({ ...n, ...n2, pago_estado: 'pagado' }, { avisar: avisoPago, enviar, encendida, frecuencia: nombreFrecuencia(n.frecuencia), propuestaLiga: ligaPropuestas(n), numero: n2?.opcion_elegida ? await numeroVisible(n2, n2.opcion_elegida) : null, mesGratis: mesGratis ? { hasta, mensual } : null, calendario: await (await import('../mes/venta.js')).ligaListo(n), ...(n.prueba ? { fetchFn: async () => { throw new Error('negocio de prueba'); } } : {}) }).catch((err) => console.error('[vendedora] bienvenida', err.message));
   P.avanzar(n.id).catch((err) => console.error('[publicacion]', n.folio, err.message));
