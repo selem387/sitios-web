@@ -102,9 +102,14 @@ export async function alEscribir(m, { avisar, segundoPlano, ...deps }) {
   const v = await interruptores();
   if ((!v.ver_carrusel && !v.ver_prueba) || m.anuncio) return null;
   await migrar();
-  const filas = (await candidatos(m.de)).filter((f) => prendido(v, f, m.de) && leToca(f));
+  const todos = (await candidatos(m.de)).filter((f) => prendido(v, f, m.de)), filas = todos.filter(leToca), dijo = (f) => `💬 *${f.nombre}*: ${m.texto}`;
+  // Le está saliendo en este momento (tomar las portadas puede tardar): lo que escriba mientras le llega a quien lo lleva, no se pierde.
+  const saliendo = todos.find((f) => yaLoTiene(f) && !f.wa_estado && !f.prueba);
+  if (saliendo) {
+    if (await guardar(saliendo.id, 'prospecto', m.texto, m.id)) segundoPlano(() => avisar(saliendo, [dijo(saliendo)]));
+    return { atiende: true, saliendo: true };
+  }
   if (!filas.length) return null;
-  const dijo = (f) => `💬 *${f.nombre}*: ${m.texto}`;
   if (!filas.some((f) => pideVer(m.texto, f.nombre))) {
     // A quien ya se le escribió antes, Ari le contesta como siempre.
     const f = filas.find((x) => !x.wa_estado && casi(m.texto, x.nombre));

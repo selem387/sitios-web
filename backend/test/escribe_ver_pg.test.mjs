@@ -24,11 +24,11 @@ test('El negocio escribe "ver" y le llegan las portadas de sus páginas', { skip
   await N.migrarNegocios(); await (await import('../src/prospectos/whatsapp.js')).migrarWhatsapp(); E.ESPERAS.splice(0, 2, 60, 120);
 
   // YCloud y el servicio de capturas, de mentira.
-  const original = globalThis.fetch, enviados = [], capturas = []; let falla = null, estado = 'delivered', sinCaptura = false, vivas = true;
+  const original = globalThis.fetch, enviados = [], capturas = []; let falla = null, estado = 'delivered', sinCaptura = false, vivas = true, demora = 0;
   const json = (o, status = 200) => new Response(JSON.stringify(o), { status, headers: { 'content-type': 'application/json' } });
   globalThis.fetch = async (u, o = {}) => {
     u = String(u?.url || u);
-    if (u === 'https://render.test/v1/captura') { const x = JSON.parse(o.body); capturas.push(x.url); return sinCaptura ? json({}, 500) : json({ url: `https://render.test/files/${capturas.length}.png` }); }
+    if (u === 'https://render.test/v1/captura') { const x = JSON.parse(o.body); capturas.push(x.url); if (demora) await new Promise((ok) => setTimeout(ok, demora)); return sinCaptura ? json({}, 500) : json({ url: `https://render.test/files/${capturas.length}.png` }); }
     if (u.startsWith('https://render.test/files/') && o.method === 'HEAD') return new Response(null, { status: vivas ? 200 : 404 });
     if (u.startsWith('https://yc.test/whatsapp/messages/yc-')) return json({ status: estado });
     if (!u.endsWith('/whatsapp/messages/sendDirectly')) throw new Error('sin internet en la prueba');
@@ -72,7 +72,7 @@ test('El negocio escribe "ver" y le llegan las portadas de sus páginas', { skip
   await t.test('apagado: todo como antes, no se reconoce ni se manda nada, y el guion no cambia', async () => {
     const id = await alta('aaaa11', 'Café Apagado', '9991110001');
     assert.deepEqual(await escribe('9991110001'), { atiende: false }); assert.equal(await E.paraLlamar(id), null);
-    await quieto(); assert.equal(enviados.length, 0); assert.equal(capturas.length, 0); assert.equal((await neg(id)).wa_carrusel, null);
+    await quieto(); assert.equal(enviados.length, 0); assert.equal(capturas.length, 0); assert.ok(!(await neg(id)).wa_carrusel);
   });
   await A.cambiar('ver_carrusel', true);
 
@@ -104,6 +104,13 @@ test('El negocio escribe "ver" y le llegan las portadas de sus páginas', { skip
     await saluda('9992220003'); assert.equal((await escribe('9992220003', 'Hola, buenas tardes')).casi, true); await aviso(id, /Pídele en la llamada que escriba "ver"/);
     await escribe('9992220003', 'a ver'); await escribe('9992220003', '¿A qué hora abren?'); await quieto(); assert.equal(enviados.length, antes);
     await escribe('9992220003', 'Ver'); await aviso(id, /ya le salieron/); assert.equal(enviados.length, antes + 1);
+  });
+
+  await t.test('lo que escriba mientras se toman sus portadas no se pierde ni le contesta nadie más', async () => {
+    const id = await alta('bbbb14', 'Mientras Tanto', '9992220005'), antes = enviados.length; demora = 250;
+    assert.equal((await escribe('9992220005')).ver, true); await hasta(async () => (await neg(id)).wa_carrusel, 'apartado');
+    assert.equal((await escribe('9992220005', 'Gracias, espero')).saliendo, true); assert.equal((await escribe('9992220005', 'Ver')).saliendo, true); demora = 0;
+    await aviso(id, /Gracias, espero/); await aviso(id, /ya le salieron/); await quieto(); assert.equal(enviados.length, antes + 1);
   });
 
   await t.test('las portadas se dejan tomadas al abrir el guion, y se toman otra vez si la página cambia o la imagen ya no abre', async () => {
