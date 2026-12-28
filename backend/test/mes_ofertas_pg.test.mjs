@@ -138,9 +138,9 @@ test('Promociones confirmadas', { skip: !PG && 'sin PRUEBAS_PG_URL' }, async (t)
     assert.match((await ver('/negocios')).h, /"promos":true/);
   });
 
-  await t.test('el guion lleva las promociones de ese negocio y el nombre de quien entró; el paso a mano se quita al encender el envío', async () => {
+  await t.test('el guion lleva las promociones de ese negocio y el nombre de quien entró; al encender el envío pide que escriban "ver"', async () => {
     let h = (await ver('/negocios/aaaa11/promociones')).h; assert.match(h, /Una consulta: ¿todavía tienen esto\?: Croissandwich \+ Americano[^<]*\$115/); assert.match(h, /Soy \(tu nombre\), de Intiviso/); assert.doesNotMatch(h, /Todavía no llames/); assert.match(h, /La liga no les llega sola/); assert.match(h, /Abre la publicación para ver de cuándo es|No tenemos de cuándo es/);
-    cuenta = { ...cuenta, nombre: 'Yesica Moreno' }; await A.cambiar('hola_publicaciones', true); h = (await ver('/negocios/aaaa11/promociones')).h; assert.match(h, /Soy Yesica, de Intiviso/); assert.doesNotMatch(h, /La liga no les llega sola/); await A.cambiar('hola_publicaciones', false); delete cuenta.nombre;
+    cuenta = { ...cuenta, nombre: 'Yesica Moreno' }; assert.match(h, /mándales un &quot;hola&quot;|mándales un "hola"/); await A.cambiar('ver_carrusel', true); h = (await ver('/negocios/aaaa11/promociones')).h; assert.match(h, /Soy Yesica, de Intiviso/); assert.doesNotMatch(h, /La liga no les llega sola/); assert.match(h, /Todavía no llames: falta aprobar sus páginas\./); assert.match(h, /la palabra &quot;ver&quot; por WhatsApp al 55 3575 3914/); await A.cambiar('ver_carrusel', false); delete cuenta.nombre;
   });
 
   await t.test('el ensayo con la IA lee anuncios reales sin confirmarlos ni guardar nada, y corre una sola vez', async () => {

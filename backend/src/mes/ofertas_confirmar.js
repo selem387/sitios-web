@@ -143,8 +143,9 @@ export async function telefonoDe(n, { q = pdb.q } = {}) {
 async function guionDe(n, s, cuenta) {
   if (n.prueba) return null;
   const { MARCAS, marcaDe } = await import('../prospectos/marca.js'), suya = marcaDe(n);
+  const ver = suya === MARCAS.intiviso ? await (await import('../prospectos/escribe_ver.js')).paraLlamar(n.id).catch((e) => { console.error('[ver] guion', n.folio, e.message); return null; }) : null;
   const nombre = cuenta?.email ? await (await import('../prospectos/remitente.js')).nombreDe(cuenta.email).catch(() => null) : null;
-  return guion({ faltan: s.faltan, quien: String(nombre || cuenta?.nombre || '').trim().split(/\s+/)[0], marca: (suya !== MARCAS.intiviso ? suya : marcaDe(cuenta?.email || n)).nombre, hola: await prendido('hola_publicaciones'), hoy: fechaLocal(new Date()) });
+  return guion({ faltan: s.faltan, quien: String(nombre || cuenta?.nombre || '').trim().split(/\s+/)[0], marca: (suya !== MARCAS.intiviso ? suya : marcaDe(cuenta?.email || n)).nombre, ver, suNumero: bonito(diez(n.celular || n.telefono)), hoy: fechaLocal(new Date()) });
 }
 
 /* ---------------- La liga del dueño ---------------- */

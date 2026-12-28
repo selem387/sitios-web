@@ -1,0 +1,189 @@
+// "Escribe ver" de punta a punta con Postgres (PRUEBAS_PG_URL). Los eventos entran por la misma ruta y con la misma forma que los manda n8n;
+// YCloud y las capturas son falsos, así que no sale nada. Al final se abren las ligas del mensaje como las abriría el negocio.
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import fs from 'node:fs/promises';
+import os from 'node:os';
+import path from 'node:path';
+
+const PG = process.env.PRUEBAS_PG_URL;
+test('El negocio escribe "ver" y le llegan las portadas de sus páginas', { skip: !PG && 'sin PRUEBAS_PG_URL' }, async (t) => {
+  const base = await (await import('./ayuda/pg.mjs')).basePropia('escribe_ver');
+  const datos = await fs.mkdtemp(path.join(os.tmpdir(), 'ver-'));
+  Object.assign(process.env, { NODE_ENV: 'test', DATA_DIR: datos, DATABASE_URL: base.url, PROSPECCION_DATABASE_URL: base.url, ENTREVISTA_DB: `${base.db}_entrevista`, YCLOUD_API_KEY: 'k', YCLOUD_API_URL: 'https://yc.test', PROSPECCION_WEBHOOK_CLAVE: 'clave', RENDER_URL: 'https://render.test' });
+  delete process.env.TELEGRAM_REVISION_TOKEN;
+  const pg = (await import('pg')).default, pool = new pg.Pool({ connectionString: base.url, max: 2 }), q = async (s, p = []) => (await pool.query(s, p)).rows;
+  await q('CREATE SCHEMA prospeccion');
+  await q(`CREATE TABLE prospeccion.negocios (id serial PRIMARY KEY, place_id text NOT NULL UNIQUE, folio text NOT NULL UNIQUE, giro text NOT NULL, zona text NOT NULL, nombre text NOT NULL,
+    tipo text, direccion text, telefono text, celular text, correo text, maps_url text, rating numeric, resenas int NOT NULL DEFAULT 0, redes jsonb, opcion_elegida int, estado text NOT NULL DEFAULT 'nuevo', creado timestamptz NOT NULL DEFAULT now(), actualizado timestamptz NOT NULL DEFAULT now())`);
+  await (await import('../src/entrevista/db.js')).migrar();
+  await (await import('../src/panel/sitios.js')).migrarPanel();
+  await (await import('../src/prospectos/operadora.js')).migrarOperadora();
+  await (await import('../src/prospectos/redes_enriquecer.js')).migrar();
+  const E = await import('../src/prospectos/escribe_ver.js'), N = await import('../src/prospectos/negocios.js'), A = await import('../src/prospectos/automaticos.js'), C = await import('../src/calendario/index.js'), V = await import('../src/mes/venta.js');
+  await N.migrarNegocios(); await (await import('../src/prospectos/whatsapp.js')).migrarWhatsapp(); E.ESPERAS.splice(0, 2, 60, 120);
+
+  // YCloud y el servicio de capturas, de mentira.
+  const original = globalThis.fetch, enviados = [], capturas = []; let falla = null, estado = 'delivered', sinCaptura = false, vivas = true, demora = 0;
+  const json = (o, status = 200) => new Response(JSON.stringify(o), { status, headers: { 'content-type': 'application/json' } });
+  globalThis.fetch = async (u, o = {}) => {
+    u = String(u?.url || u);
+    if (u === 'https://render.test/v1/captura') { const x = JSON.parse(o.body); capturas.push(x.url); if (demora) await new Promise((ok) => setTimeout(ok, demora)); return sinCaptura ? json({}, 500) : json({ url: `https://render.test/files/${capturas.length}.png` }); }
+    if (u.startsWith('https://render.test/files/') && o.method === 'HEAD') return new Response(null, { status: vivas ? 200 : 404 });
+    if (u.startsWith('https://yc.test/whatsapp/messages/yc-')) return json({ status: estado });
+    if (!u.endsWith('/whatsapp/messages/sendDirectly')) throw new Error('sin internet en la prueba');
+    if (falla) { const f = falla; falla = null; return f(); }
+    enviados.push(JSON.parse(o.body));
+    return json({ id: `yc-${enviados.length}` });
+  };
+  t.after(async () => { globalThis.fetch = original; await pool.end(); await fs.rm(datos, { recursive: true, force: true }); setTimeout(() => process.exit(), 300).unref(); });
+
+  const { Hono } = await import('hono'), app = new Hono(), wrap = (h) => async (c) => { const r = await h(c); return r instanceof Response ? r : c.json(r); };
+  const R = await import('../src/prospectos/rutas.js'); for (const x of ['/p/*', '/r/*']) app.all(x, (c) => R.atender(c, c.req.path, '', null));
+  R.registerProspectosRoutes(app);
+  C.registerCalendarioRoutes(app, wrap);
+  let k = 0;
+  const llega = async (ev) => { const r = await app.request('/prospectos/v1/whatsapp/entrante', { method: 'POST', headers: { 'content-type': 'application/json', 'x-clave': 'clave' }, body: JSON.stringify(ev) }); assert.equal(r.status, 200); return r.json(); };
+  const saluda = (cel, texto = 'Hola', wamid = `s${++k}`) => llega({ id: `evt_${wamid}`, type: 'whatsapp.smb.message.echoes', apiVersion: 'v2', whatsappMessage: { id: `yc_${wamid}`, wamid, from: '+525535753914', to: `+52${cel}`, type: 'text', text: { body: texto }, status: 'sent' } });
+  const escribe = (cel, texto = 'Ver', wamid = `e${++k}`, mas = {}) => llega({ id: `evt_${wamid}`, type: 'whatsapp.inbound_message.received', whatsappInboundMessage: { id: `yc_${wamid}`, wamid, from: `+521${cel}`, to: '+525535753914', type: 'text', text: { body: texto }, ...mas } });
+  const avisos = async (id) => (await q('SELECT texto FROM prospeccion.avisos_operadora WHERE negocio_id=$1 ORDER BY id', [id]).catch(() => [])).map((x) => x.texto);
+  const hasta = async (f, que) => { for (let i = 0; i < 100; i++) { const x = await f(); if (x) return x; await new Promise((ok) => setTimeout(ok, 50)); } assert.fail(`no pasó: ${que}`); };
+  const aviso = (id, re) => hasta(async () => (await avisos(id)).find((x) => re.test(x)), `aviso ${re}`);
+  const quieto = () => new Promise((ok) => setTimeout(ok, 300));
+  const neg = async (id) => (await q('SELECT * FROM prospeccion.negocios WHERE id=$1', [id]))[0];
+
+  const pubs = Array.from({ length: 30 }, (_, i) => ({ dia: i + 1, imagen: `https://x.mx/${i}.jpg`, video: `https://x.mx/${i}.mp4`, texto: `Texto ${i + 1}`, estado: 'lista' }));
+  /** Sin nada en `sin`, tiene sus páginas y sus publicaciones aprobadas. */
+  const alta = async (folio, nombre, cel, { sin = [], columna = 'celular', paginas = 6, x = {} } = {}) => {
+    const ops = JSON.stringify(Array.from({ length: paginas }, (_, i) => ({ letra: 'ABCDEF'[i], nombre: `Diseño ${i + 1}` }))), dir = path.join(datos, 'propuestas', `tok-${folio}`);
+    await fs.mkdir(dir, { recursive: true });
+    for (const l of 'ABCDEF'.slice(0, paginas)) await fs.writeFile(path.join(dir, `${l}.html`), `<!doctype html><html><head></head><body><h1>${nombre} ${l}</h1></body></html>`);
+    const { id } = (await q(`INSERT INTO prospeccion.negocios (place_id, folio, giro, zona, nombre, ${columna}, estado, token, opciones, propuestas_aprobadas_en) VALUES ($1,$2,'restaurante','Mérida',$3,$4,'construido',$5,$6,$7) RETURNING id`,
+      [`g-${folio}`, folio, nombre, cel, `tok-${folio}`, ops, sin.includes('paginas') ? null : new Date()]))[0];
+    if (!sin.includes('mes')) {
+      const { token } = await C.guardar({ referencia: `prospecto:${folio}:2027-01`, negocio: nombre, mes: '2027-01', publicaciones: pubs, flotante: true });
+      await q(`INSERT INTO prospeccion.meses (negocio_id, mes, estado, publicaciones, calendario, listo_en, flotante, revisado_en) VALUES ($1,'2027-01','listo',$2,$3,now(),true,$4)`, [id, JSON.stringify(pubs), token, sin.includes('publicaciones') ? null : new Date()]);
+    }
+    for (const [c, v] of Object.entries(x)) await q(`UPDATE prospeccion.negocios SET ${c}=$2 WHERE id=$1`, [id, v]);
+    return id;
+  };
+  const tarjetas = (m) => m.interactive.action.cards, ligas = (m) => tarjetas(m).map((x) => x.action.parameters.url);
+
+  await t.test('apagado: todo como antes, no se reconoce ni se manda nada, y el guion no cambia', async () => {
+    const id = await alta('aaaa11', 'Café Apagado', '9991110001');
+    assert.deepEqual(await escribe('9991110001'), { atiende: false }); assert.equal(await E.paraLlamar(id), null);
+    await quieto(); assert.equal(enviados.length, 0); assert.equal(capturas.length, 0); assert.ok(!(await neg(id)).wa_carrusel);
+  });
+  await A.cambiar('ver_carrusel', true);
+
+  await t.test('escribe primero, sin que nadie le haya mandado nada: le llegan sus portadas una sola vez, y al elegir una ve sus 30 publicaciones', async () => {
+    const id = await alta('bbbb11', 'Café Luna', '999 222 0002', { columna: 'telefono' }); // el número viene con espacios y en el teléfono de Google
+    // Tres mensajes juntos: dos con la palabra y uno repetido por YCloud.
+    const r = await Promise.all([escribe('9992220002', 'Ver', 'r1'), escribe('9992220002', 'Ver', 'r1'), escribe('9992220002', 'ver por favor', 'r2')]);
+    assert.ok(r.every((x) => x.atiende)); await aviso(id, /ya le salieron sus 6 páginas/); await quieto();
+    assert.equal(enviados.length, 1);
+    const m = enviados[0]; assert.equal(m.to, '+529992220002'); assert.equal(m.from, '+525535753914'); assert.equal(m.type, 'interactive'); assert.equal(m.template, undefined, 'no usa plantilla');
+    assert.match(m.interactive.body.text, /^¡Gracias, equipo de \*Café Luna\*! Estas son las 6 páginas web/);
+    assert.equal(tarjetas(m).length, 6); assert.ok(tarjetas(m).every((x) => /^https:\/\/render\.test\/files\//.test(x.header.image.link)));
+    assert.equal(new Set(ligas(m)).size, 6);
+    // Cada botón abre su página, y la portada que se fotografió existe.
+    for (const [i, u] of ligas(m).entries()) { const p = await app.request(new URL(u).pathname, { headers: { 'user-agent': 'Mozilla/5.0 (iPhone) Safari' } }); assert.equal(p.status, 200, u); assert.match(await p.text(), new RegExp(`Café Luna ${'ABCDEF'[i]}`)); }
+    assert.equal((await app.request(new URL(capturas[0]).pathname)).status, 200);
+    // La elige y ve su calendario.
+    const e = await app.request('/r/bbbb11/elegir/2', { method: 'POST', headers: { 'user-agent': 'Mozilla/5.0 (iPhone) Safari', origin: 'https://websites.timewins.ai', host: 'websites.timewins.ai' } }), cal = e.headers.get('location');
+    assert.equal(e.status, 303); assert.match(cal, /\/calendario\/[\w-]{22}/); assert.match(await (await app.request(new URL(cal, 'https://x.mx').pathname)).text(), /Texto 30/);
+    const f = await N.unNegocio('bbbb11'); assert.equal(N.etapaDe(f, 6).e, 'interesados'); assert.ok(f.mes_pub.enviado_en); assert.equal(f.wa_humano, true); assert.equal(f.wa0.estado, 'enviado');
+    // Lo vuelve a escribir: ni otro carrusel ni Ari; le llega a quien lo lleva.
+    await escribe('9992220002', 'ver'); await escribe('9992220002', '¿Y cuánto cuesta?'); await aviso(id, /cuánto cuesta/); await quieto(); assert.equal(enviados.length, 1);
+    assert.equal((await avisos(id)).filter((x) => /no le llegaron/.test(x)).length, 0);
+    const M = await import('../src/prospectos/carrusel_medicion.js'); assert.ok((await M.filasMedicion()).some((x) => x.folio === 'bbbb11' && x.tarjetas === 6), 'se mide junto con el otro carrusel');
+  });
+
+  await t.test('la operadora le manda un hola y él contesta "ver"; con "hola" no sale nada y ella lo sabe', async () => {
+    const id = await alta('bbbb12', 'Fonda Pérez', '9992220003'), antes = enviados.length;
+    await saluda('9992220003'); assert.equal((await escribe('9992220003', 'Hola, buenas tardes')).casi, true); await aviso(id, /Pídele en la llamada que escriba "ver"/);
+    await escribe('9992220003', 'a ver'); await escribe('9992220003', '¿A qué hora abren?'); await quieto(); assert.equal(enviados.length, antes);
+    await escribe('9992220003', 'Ver'); await aviso(id, /ya le salieron/); assert.equal(enviados.length, antes + 1);
+  });
+
+  await t.test('lo que escriba mientras se toman sus portadas no se pierde ni le contesta nadie más', async () => {
+    const id = await alta('bbbb14', 'Mientras Tanto', '9992220005'), antes = enviados.length; demora = 250;
+    assert.equal((await escribe('9992220005')).ver, true); await hasta(async () => (await neg(id)).wa_carrusel, 'apartado');
+    assert.equal((await escribe('9992220005', 'Gracias, espero')).saliendo, true); assert.equal((await escribe('9992220005', 'Ver')).saliendo, true); demora = 0;
+    await aviso(id, /Gracias, espero/); await aviso(id, /ya le salieron/); await quieto(); assert.equal(enviados.length, antes + 1);
+  });
+
+  await t.test('las portadas se dejan tomadas al abrir el guion, y se toman otra vez si la página cambia o la imagen ya no abre', async () => {
+    const id = await alta('bbbb13', 'Tacos Pepe', '9992220004', { paginas: 4 }); let c = capturas.length;
+    assert.deepEqual(await E.paraLlamar(id), { falta: null, ya: false, numero: '55 3575 3914' }); await hasta(async () => (await q('SELECT count(*)::int c FROM prospeccion.portadas_wa WHERE negocio_id=$1', [id]))[0].c === 4, 'portadas guardadas');
+    assert.equal(capturas.length, c + 4); await E.paraLlamar(id); await quieto(); assert.equal(capturas.length, c + 4, 'no se repiten');
+    await new Promise((ok) => setTimeout(ok, 20)); await fs.writeFile(path.join(datos, 'propuestas', 'tok-bbbb13', 'B.html'), '<h1>cambiada</h1>');
+    await E.paraLlamar(id); await quieto(); assert.equal(capturas.length, c + 5, 'solo la que cambió'); c = capturas.length;
+    vivas = false; await E.paraLlamar(id); await quieto(); vivas = true; assert.equal(capturas.length, c + 4); c = capturas.length;
+    await escribe('9992220004'); await aviso(id, /ya le salieron sus 4 páginas/); assert.equal(capturas.length, c); assert.equal(tarjetas(enviados.at(-1)).length, 4);
+    assert.equal((await E.paraLlamar(id)).ya, true);
+  });
+
+  await t.test('sin aprobar o con menos de 4 páginas no recibe nada, y quien lo lleva sabe por qué; aprobado, lo pide otra vez', async () => {
+    let n = 0; const antes = enviados.length;
+    for (const [o, re] of [[{ sin: ['paginas'] }, /falta aprobar sus páginas/], [{ sin: ['publicaciones'] }, /falta aprobar sus 30 publicaciones/], [{ sin: ['mes'] }, /van en 0 de 30/], [{ paginas: 3 }, /tiene 3 páginas a la vista/], [{ x: { operadora: 'blanca.banderasrogel95@gmail.com' } }, /TimeWins/]]) {
+      const cel = `999333000${++n}`, id = await alta(`cccc1${n}`, `Falta ${n}`, cel, o); assert.match((await E.paraLlamar(id)).falta, re);
+      assert.equal((await escribe(cel)).ver, true); assert.match(await aviso(id, /No se le mandaron sus páginas/), re); assert.equal((await neg(id)).wa_carrusel, null);
+    }
+    await quieto(); assert.equal(enviados.length, antes);
+    const id = (await q(`UPDATE prospeccion.negocios SET propuestas_aprobadas_en=now() WHERE folio='cccc11' RETURNING id`))[0].id;
+    await escribe('9993330001'); await aviso(id, /ya le salieron/); assert.equal(enviados.length, antes + 1);
+  });
+
+  await t.test('lo que falla se avisa: rechazo, sin respuesta, sin portadas y no entregado', async () => {
+    const antes = enviados.length, a = await alta('eeee11', 'Rechazado', '9995550001'), b = await alta('eeee12', 'Sin Respuesta', '9995550002'), c = await alta('eeee13', 'Sin Portada', '9995550003'), d = await alta('eeee14', 'No Entregado', '9995550004');
+    falla = () => json({ error: { message: 'mal' } }, 400);
+    await escribe('9995550001'); await aviso(a, /no aceptó el mensaje/); await escribe('9995550001'); await aviso(a, /ya le salieron/); assert.equal(enviados.length, antes + 1);
+    falla = () => { throw new Error('se acabó el tiempo'); };
+    await escribe('9995550002'); await aviso(b, /no se sabe si le llegaron/); await escribe('9995550002'); await quieto(); assert.equal(enviados.length, antes + 1, 'no se repite solo');
+    sinCaptura = true; await escribe('9995550003'); await aviso(c, /no se pudieron tomar las portadas/); sinCaptura = false; assert.equal(enviados.length, antes + 1); assert.equal((await neg(c)).wa_carrusel, null);
+    estado = 'failed'; await escribe('9995550004'); await aviso(d, /WhatsApp no las entregó/); estado = 'delivered'; assert.equal(enviados.length, antes + 2);
+  });
+
+  await t.test('a quien no le toca: un cliente, uno que ya platica con nosotros, uno del anuncio, dos con el mismo número, un desconocido y quien pidió la baja', async () => {
+    const antes = enviados.length;
+    await alta('ffff11', 'Cliente', '9996660001', { x: { pago_estado: 'pagado' } }); assert.equal((await escribe('9996660001')).ver, undefined);
+    const p = await alta('ffff12', 'Ya Platica', '9996660002', { x: { wa_humano: true } });
+    await q(`INSERT INTO prospeccion.envios (negocio_id, canal, paso, destino, estado) VALUES ($1,'whatsapp',0,'529996660002','manual')`, [p]); await q(`INSERT INTO prospeccion.wa_mensajes (negocio_id, de, texto) VALUES ($1,'prospecto','Me interesa')`, [p]);
+    assert.equal((await escribe('9996660002')).ver, undefined); await aviso(p, /Ver/);
+    await alta('ffff13', 'Del Anuncio', '9996660003', { x: { anuncio_en: new Date() } }); assert.equal((await escribe('9996660003')).ver, undefined);
+    await alta('ffff14', 'Vio El Anuncio', '9996660004'); assert.equal((await escribe('9996660004', 'Ver', 'an1', { referral: { source_id: '123', source_type: 'ad' } })).ver, undefined);
+    const s1 = await alta('ffff15', 'Sucursal Uno', '9996660005'); await alta('ffff16', 'Sucursal Dos', '9996660005'); await escribe('9996660005'); await aviso(s1, /es de 2 negocios/);
+    assert.deepEqual(await escribe('5550001111'), { atiende: false }); const dicho = []; await E.desconocido({ de: '5550002222', texto: 'Ver' }, { decir: async (x) => dicho.push(x) }); await E.desconocido({ de: '5550002222', texto: 'Ver' }, { decir: async (x) => dicho.push(x) }); await E.desconocido({ de: '5550003333', texto: 'Quiero un anuncio' }, { decir: async (x) => dicho.push(x) });
+    assert.equal(dicho.length, 1); assert.match(dicho[0], /5550002222, que no está en la ficha/);
+    const j = await alta('ffff17', 'Baja', '9996660007', { x: { baja: true } }); await escribe('9996660007'); await aviso(j, /pidió no recibir mensajes/);
+    await quieto(); assert.equal(enviados.length, antes);
+    // Con dos sucursales, si solo una está aprobada, es esa.
+    await alta('ffff18', 'Norte', '9996660008', { sin: ['paginas'] }); const d = await alta('ffff19', 'Sur', '9996660008'); await escribe('9996660008'); await aviso(d, /ya le salieron/); assert.match(enviados.at(-1).interactive.body.text, /\*Sur\*/);
+  });
+
+  await t.test('a quien ya se le mandó su liga a mano y no ha contestado también le llega, sin borrar aquel envío', async () => {
+    const id = await alta('gggg11', 'Ya Enviado', '9997770001');
+    await q(`INSERT INTO prospeccion.envios (negocio_id, canal, paso, destino, estado, detalle) VALUES ($1,'whatsapp',0,'529997770001','manual','{"texto":"propuestas"}')`, [id]);
+    await escribe('9997770001'); await aviso(id, /ya le salieron/); await quieto();
+    const e = await q(`SELECT estado, detalle FROM prospeccion.envios WHERE negocio_id=$1`, [id]); assert.equal(e.length, 1); assert.equal(e[0].estado, 'manual'); assert.equal(e[0].detalle.texto, 'propuestas'); assert.equal(e[0].detalle.carrusel, 'ver');
+  });
+
+  await t.test('la prueba solo contesta al celular de Sebastián, con su negocio de prueba, y se puede repetir', async () => {
+    const { SEBASTIAN } = await import('../src/prospectos/reporte_diario.js'), P = await import('../src/mes/prueba.js'), { prepararPruebaVer } = await import('../src/mes/prueba_ver.js');
+    await alta(P.ORIGEN, 'Mare Que Burger', '9998880000');
+    await A.cambiar('ver_carrusel', false); assert.equal(await prepararPruebaVer(), null, 'apagada no prepara nada');
+    await A.cambiar('ver_prueba', true); const r = await prepararPruebaVer(); assert.equal(r.falta, null); assert.equal(await prepararPruebaVer(), null, 'una sola vez');
+    const mio = (await q('SELECT * FROM prospeccion.negocios WHERE asignado_a=$1', [E.CUENTA_PRUEBA]))[0]; assert.equal(mio.celular, SEBASTIAN); assert.equal(mio.prueba, true);
+    // Con su mismo número: su otro negocio de prueba y uno de verdad. Y el de prueba de otra operadora.
+    const ronda = await alta('prhh11', 'Prueba Ronda', SEBASTIAN, { x: { prueba: true, asignado_a: 'selem387@gmail.com' } }), real = await alta('hhhh13', 'Real Con Su Numero', SEBASTIAN), antes = enviados.length;
+    await alta('prhh12', 'Prueba Yesica', '9998880001', { x: { prueba: true, asignado_a: 'intiviso.lab@gmail.com' } }); await alta('hhhh12', 'Real', '9998880002');
+    for (const cel of ['9998880001', '9998880002']) assert.deepEqual(await escribe(cel), { atiende: false });
+    await quieto(); assert.equal(enviados.length, antes, 'a nadie más');
+    for (let i = 1; i <= 2; i++) { assert.equal((await escribe(SEBASTIAN)).ver, true); await hasta(() => enviados.length === antes + i, 'mensaje de prueba'); await quieto(); }
+    assert.deepEqual(enviados.slice(antes).map((m) => m.to), [`+52${SEBASTIAN}`, `+52${SEBASTIAN}`]); assert.match(enviados.at(-1).interactive.body.text, /\*Prueba Mare Que Burger\*/);
+    assert.equal((await app.request(new URL(ligas(enviados.at(-1))[0]).pathname)).status, 200);
+    for (const id of [ronda, real]) assert.equal((await neg(id)).wa_carrusel, null); assert.deepEqual(await avisos(mio.id), [], 'a la operadora no le llega nada de la prueba');
+    await A.cambiar('ver_prueba', false); await escribe(SEBASTIAN); await quieto(); assert.equal(enviados.length, antes + 2, 'apagada no manda nada');
+  });
+});

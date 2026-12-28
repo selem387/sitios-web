@@ -33,9 +33,9 @@ import * as pdb from './db.js';
 //   cuesta lo mismo que rehacer un video. No le escribe a nadie.
 // - revision_dueno: a Sebastián le llega a su Telegram cada negocio terminado, uno por uno, y al aprobarlo el siguiente (revision_dueno.js,
 //   23-dic-2026). Apagada desde el 27-dic-2026: el reparto ya no espera su aprobación.
-// - hola_publicaciones: la operadora saluda al negocio a mano durante la llamada y, cuando contesta, le llega la liga de sus publicaciones
-//   aprobadas (hola.js, 24-dic-2026). El hola no lo manda el sistema.
-// - hola_prueba: lo mismo, solo con el celular de Sebastián y su negocio de prueba (mes/prueba_hola.js).
+// - ver_carrusel: en la llamada se le pide al negocio que escriba "ver" y le llegan las portadas de sus páginas (escribe_ver.js, 28-dic-2026). Al
+//   encenderlo cambia también el guion de la llamada.
+// - ver_prueba: lo mismo, solo con el celular de Sebastián y su negocio de prueba (mes/prueba_ver.js).
 // - turnos: los negocios terminados que nadie tiene les llegan a todo el equipo por Telegram con el botón "Lo tomo yo"; se lo
 //   queda el primero (turnos.js, 26-dic-2026). No le escribe a ningún negocio.
 // - turnos_prueba: lo mismo, solo con Sebastián y su negocio de prueba.
@@ -49,7 +49,7 @@ import * as pdb from './db.js';
 // - pedir_fotos_wa: además, el sistema le manda solo el WhatsApp para pedirlas y las gracias. Apagado hasta que Sebastián revise cómo está todo.
 // - analizador_clientes: cualquier cuenta de timewins.ai puede entrar a /analizador (analizador/index.js, 27-dic-2026). Apagado, solo entra el
 //   operador general. No le escribe a nadie; lo que puede gastar es buscar en Google el negocio de quien entra.
-export const NOMBRES = ['seguimiento', 'bienvenida', 'revision_telegram', 'carrusel', 'calentamiento', 'entrega', 'mes', 'planes', 'cobro_planes', 'publicar_mes', 'aviso9', 'fila_mes', 'estudio_giro', 'estudio_textos', 'ofertas', 'ofertas_dueno', 'resenas_100', 'tono_propio', 'ideas', 'tendencias_mes', 'resultados', 'resultados_pesan', 'fechas_locales', 'revision_dueno', 'hola_publicaciones', 'hola_prueba', 'turnos', 'turnos_prueba', 'anuncio', 'anuncio_solo', 'anuncio_rehacer', 'pedir_fotos', 'pedir_fotos_wa', 'analizador_clientes'];
+export const NOMBRES = ['seguimiento', 'bienvenida', 'revision_telegram', 'carrusel', 'calentamiento', 'entrega', 'mes', 'planes', 'cobro_planes', 'publicar_mes', 'aviso9', 'fila_mes', 'estudio_giro', 'estudio_textos', 'ofertas', 'ofertas_dueno', 'resenas_100', 'tono_propio', 'ideas', 'tendencias_mes', 'resultados', 'resultados_pesan', 'fechas_locales', 'revision_dueno', 'ver_carrusel', 'ver_prueba', 'turnos', 'turnos_prueba', 'anuncio', 'anuncio_solo', 'anuncio_rehacer', 'pedir_fotos', 'pedir_fotos_wa', 'analizador_clientes'];
 let cache = { en: 0, v: null };
 
 async function migrar(q) {
