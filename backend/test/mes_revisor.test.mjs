@@ -43,7 +43,9 @@ test('si se oye casi todo el guion, un número escrito de otra forma no rechaza 
 });
 test('sin respuesta, o con una a medias, no hay veredicto; si calla la segunda lectura, la falla se queda', async () => {
   let n = 0;
-  assert.equal(await V.revisarGuion(pub(), m, { pedir: async () => { n++; throw new Error('429'); } }), null); assert.equal(n, 2, 'pregunta dos veces');
+  assert.equal(await V.revisarGuion(pub(), m, { pedir: async () => { n++; throw new Error('429'); } }), null); assert.equal(n, 3, 'pregunta tres veces');
+  const partes = [['objetivo', 'gancho', 'una_idea', 'se_entiende'], Object.keys(V.CRITERIOS_GUION)]; let v = 0;
+  assert.equal((await V.revisarGuion(pub(), m, { pedir: async () => ({ data: { revision: partes[v++].map((criterio) => ({ criterio, cumple: true })) } }) })).aprobada, true, 'lo que faltó se pide otra vez');
   assert.equal(await V.revisarGuion(pub(), m, { pedir: async () => ({ data: { revision: [{ criterio: 'gancho', cumple: true }] } }) }), null, 'faltaron criterios');
   assert.equal(await V.revisarGuion(pub(), m, { pedir: async () => ({ data: {} }) }), null);
   const j = juez({ cuida: 'se burla' }); assert.equal((await V.revisarGuion(pub(), m, { pedir: async (o) => { if (/Otro revisor/.test(o.system)) throw new Error('x'); return j(o); } })).aprobada, false);

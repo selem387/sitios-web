@@ -66,12 +66,15 @@ const ESQ_SEGUNDA = { type: 'object', required: ['revision'], properties: { revi
 const plano = (t) => String(t || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/[^a-z0-9ñ]+/g, ' ').trim();
 const no = (x) => x === false || x === 'false', si = (x) => x === true || x === 'true';
 
-/** Pregunta criterio por criterio. Un criterio sin contestar es una revisión a medias: se pide otra vez, y si sigue así no hay veredicto. → [{ criterio, cita, falla }] | null */
+/** Pregunta criterio por criterio. Un criterio sin contestar es una revisión a medias: se pide otra vez lo que falte, y si a la tercera sigue así no hay veredicto. → [{ criterio, cita, falla }] | null */
 async function juzgar(criterios, o, { pedir, log }) {
-  for (let i = 0; i < 2; i++) {
+  const por = new Map();
+  for (let i = 0; i < 3; i++) {
     const r = await pedir({ ...o, schema: esquema(criterios) }).catch((e) => { log(`revisor: ${e.message}`); return null; });
-    const l = listaDe(r?.data, 'revision'), por = new Map(l.map((x) => [String(x?.criterio || '').trim(), x]));
-    if (Object.keys(criterios).every((k) => por.has(k) && (si(por.get(k).cumple) || no(por.get(k).cumple))))
+    for (const x of listaDe(r?.data, 'revision')) { const k = String(x?.criterio || '').trim(); if (!por.has(k) && (si(x?.cumple) || no(x?.cumple))) por.set(k, x); }
+    const faltan = Object.keys(criterios).filter((k) => !por.has(k));
+    if (r && faltan.length) log(`revisor: no contestó ${faltan.join(', ')}`);
+    if (!faltan.length)
       return Object.keys(criterios).filter((k) => no(por.get(k).cumple)).map((k) => ({ criterio: k, cita: String(por.get(k).cita || '').trim().slice(0, 200), falla: String(por.get(k).falla || criterios[k]).trim().slice(0, 240) }));
   }
   return null;
