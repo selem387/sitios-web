@@ -2,7 +2,7 @@
 // enciende 'ver_prueba': hasta entonces no aparece en ningún lado. Es aparte del negocio de prueba que él usa en Telegram. No manda nada.
 import * as pdb from '../prospectos/db.js';
 import { encendido, interruptores } from '../prospectos/automaticos.js';
-import { candidatos, CUENTA_PRUEBA, falta, revisarAtorados } from '../prospectos/escribe_ver.js';
+import { candidatos, CUENTA_PRUEBA, falta, revisarAtorados, revisarEntregas } from '../prospectos/escribe_ver.js';
 import { SEBASTIAN } from '../prospectos/reporte_diario.js';
 
 const CLAVE = 'prueba_ver_28dic';
@@ -26,5 +26,7 @@ export async function pasadaVer({ avisar = null } = {}) {
   const v = await interruptores();
   if (!v.ver_carrusel && !v.ver_prueba) return null;
   await prepararPruebaVer().catch((e) => console.error('[prueba ver]', e.message));
-  return revisarAtorados({ avisar: avisar || (await import('../prospectos/telegram_revision.js')).avisarOperadora });
+  avisar ||= (await import('../prospectos/telegram_revision.js')).avisarOperadora;
+  await revisarEntregas({ avisar });
+  return revisarAtorados({ avisar });
 }
