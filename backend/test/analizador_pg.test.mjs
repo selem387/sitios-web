@@ -12,6 +12,8 @@ test('Analizador para clientes', { skip: !PG && 'sin PRUEBAS_PG_URL' }, async (t
   await q(`CREATE TABLE prospeccion.gastos (id serial PRIMARY KEY, proveedor text, concepto text, usd numeric, creado timestamptz NOT NULL DEFAULT now())`);
   const DIR = 'C. 60 491, Centro, 97000 Mérida, Yuc., México', neg = (i, nombre, ig, x = {}) => q(`INSERT INTO prospeccion.negocios (place_id, folio, giro, nombre, tipo, direccion, web, resenas, redes_estado, redes_datos) VALUES ($1,$2,'cafe',$3,'Cafetería',$4,$5,$6,'listo',$7)`, [`p${i}`, `folio${i}`, nombre, DIR, x.web || null, 100 - i, JSON.stringify({ ligas: { instagram: `https://www.instagram.com/${ig}/` } })]);
   await neg(1, 'Café Luna', 'cafe.luna', { web: 'https://www.cafeluna.mx/' }); await neg(2, "Burger's Café", 'burgers'); await neg(3, 'Cafetería Impala', 'impala'); await neg(4, 'Kadus', 'kadus_mid');
+  // Más famoso y con "Luna" solo en la calle: no sale antes que el que se llama así.
+  await q(`INSERT INTO prospeccion.negocios (place_id, folio, giro, nombre, tipo, direccion, resenas) VALUES ('p9','folio9','cafe','El Sereno Café','Cafetería','Calle Luna 5, Centro, 97000 Mérida, Yuc., México',9000)`);
   const Z = await import('../src/analizador/index.js'), D = await import('../src/analizador/datos.js'), A = await import('../src/prospectos/automaticos.js'), { Hono } = await import('hono');
   const log = console.log, registros = []; console.log = (...x) => registros.push(x.join(' '));
   t.after(async () => { console.log = log; await pool.end(); setTimeout(() => process.exit(), 300).unref(); });
@@ -61,11 +63,14 @@ test('Analizador para clientes', { skip: !PG && 'sin PRUEBAS_PG_URL' }, async (t
   await A.cambiar('analizador_clientes', true);
   let ruta;
   await t.test('un cliente: escribe su nombre, confirma, elige competencia y ve su análisis', async () => {
-    quien = ANA; assert.ok(!(await ver('/analizador')).t.includes('Solo tú ves esto'));
-    let r = await manda('/analizador/buscar', { q: 'cafe luna merida' }); assert.equal(r.s, 200); assert.match(r.t, /Café Luna/); assert.ok(!r.t.includes('Kadus')); assert.equal(pedidosGoogle, 0, 'ya lo teníamos: no se paga');
+    quien = ANA; assert.ok(!(await ver('/analizador')).t.includes('Solo tú ves esto')); assert.equal((await manda('/analizador/buscar', { q: 'La, Mérida' })).s, 200, 'solo la ciudad no truena');
+    let r = await manda('/analizador/buscar', { q: 'cafe luna merida' }); assert.equal(r.s, 200); assert.match(r.t, /Café Luna[\s\S]*El Sereno Café/, 'primero el que se llama así'); assert.ok(!r.t.includes('Kadus')); assert.equal(pedidosGoogle, 0, 'ya lo teníamos: no se paga');
     r = await manda('/analizador/elegir', { b: idBusqueda(r.t), i: '0' }); assert.equal(r.s, 303); assert.match(r.a, /^\/analizador\/\d+\/competencia$/); ruta = r.a.replace('/competencia', '');
     r = await ver(r.a); assert.match(r.t, /value="impala"/); assert.match(r.t, /value="burgers"/); assert.ok(!r.t.includes('value="cafe.luna"'), 'él no es su competencia');
-    const cuerpo = new URLSearchParams([['c', 'kadus_mid'], ['c', 'impala'], ['otras', '@nueva.cuenta, https://www.instagram.com/sobra/ <x>']]); r = await app.request(`${ruta}/competencia`, { method: 'POST', headers: { 'content-type': 'application/x-www-form-urlencoded', origin: SITIO }, body: cuerpo.toString() }); assert.equal(r.headers.get('location'), ruta);
+    const cuerpo = new URLSearchParams([['c', 'kadus_mid'], ['c', 'impala'], ['otras', '@nueva.cuenta, @kadus_mid']]);
+    r = await app.request(`${ruta}/competencia`, { method: 'POST', headers: { 'content-type': 'application/x-www-form-urlencoded', origin: SITIO }, body: `${cuerpo}%2C+%40sobra` }); assert.equal(r.status, 422); const dice = await r.text(); assert.match(dice, /role="alert">Elige tres a lo más/); assert.match(dice, /@sobra/, 'lo que escribió sigue ahí'); assert.match(dice, /value="impala" checked/);
+    r = await manda(`${ruta}/competencia`, { otras: 'Café Impala' }); assert.equal(r.s, 422); assert.match(r.t, /no es una cuenta de Instagram/); assert.equal((await q('SELECT preguntado FROM prospeccion.analizador WHERE place_id=$1', ['p1'])).rows[0].preguntado, null, 'no se guardó a medias');
+    r = await app.request(`${ruta}/competencia`, { method: 'POST', headers: { 'content-type': 'application/x-www-form-urlencoded', origin: SITIO }, body: cuerpo.toString() }); assert.equal(r.headers.get('location'), ruta);
     assert.deepEqual((await q('SELECT competidores FROM prospeccion.analizador WHERE place_id=$1', ['p1'])).rows[0].competidores, [{ usuario: 'kadus_mid', nombre: 'Kadus' }, { usuario: 'impala', nombre: 'Cafetería Impala' }, { usuario: 'nueva.cuenta', nombre: '' }], 'tres a lo más');
     r = await ver(ruta); assert.equal(r.s, 200);
     for (const x of ['Cafeterías en Mérida', '@impala', '@kadus_mid', '9.5', '211', '@viralmx', 'Forma m1', 'Forma s1', '@nueva.cuenta']) assert.ok(r.t.includes(x), x);
@@ -76,6 +81,15 @@ test('Analizador para clientes', { skip: !PG && 'sin PRUEBAS_PG_URL' }, async (t
     await espera(async () => JSON.parse((await ver(`${ruta}/frases`)).t).frases.m1); assert.equal(pidioIA, 1);
     assert.match((await ver(ruta)).t, /este rincón de \[tu colonia\]/); await ver(ruta); assert.equal(pidioIA, 1);
     assert.equal(JSON.parse((await ver(`${ruta}/frases`)).t).escribiendo, false);
+    await espera(async () => (await q(`SELECT 1 FROM prospeccion.gastos WHERE concepto='frases del analizador'`)).rows.length); // lo que cuestan queda anotado
+    const { escribirFrases, TOPE_DIA } = await import('../src/analizador/frases.js'), otro = { id: 0, nombre: 'X', frases: {}, intentos: {} }, pide = () => assert.fail('pasó del tope'); await q(`INSERT INTO prospeccion.gastos (proveedor, concepto, usd) VALUES ('ia','frases del analizador',$1)`, [TOPE_DIA]);
+    assert.equal(await escribirFrases(otro, [{ id: 'z', nombre: 'z', gancho: 'z', pasos: [], vistas: [] }], { pedir: pide }), 0); await q(`DELETE FROM prospeccion.gastos WHERE usd=$1`, [TOPE_DIA]);
+  });
+  await t.test('lo que Meta midió de un negocio no lo ve quien lo elige: nadie comprueba que sea suyo', async () => {
+    await q(`CREATE TABLE prospeccion.resultados (pieza text, red text, permalink text, metricas jsonb, rasgos jsonb, negocio_id int, fuente text, publicada_en timestamptz)`);
+    await q(`INSERT INTO prospeccion.resultados SELECT 'pz'||i, 'instagram', 'https://www.instagram.com/p/PRIVADO'||i||'/', jsonb_build_object('alcance', 100*i, 'me_gusta', 10*i), '{}', (SELECT id FROM prospeccion.negocios WHERE place_id='p1'), 'meta', now() - i * interval '1 day' FROM generate_series(1,4) i`);
+    quien = ANA; let r = await ver(ruta); assert.equal(r.s, 200); assert.ok(!r.t.includes('Lo que publicamos por ti') && !r.t.includes('PRIVADO'));
+    quien = JEFE; r = await ver(ruta); assert.match(r.t, /Lo que publicamos por ti/); quien = ANA;
   });
   await t.test('nadie ve ni toca lo de otro; el operador general sí lo ve', async () => {
     quien = BETO; for (const x of [ruta, `${ruta}/competencia`, `${ruta}/frases`, '/analizador/99999', '/analizador/99999999999']) { const r = await ver(x); assert.equal(r.s, 404, x); assert.ok(!r.t.includes('Café Luna')); }
@@ -89,9 +103,9 @@ test('Analizador para clientes', { skip: !PG && 'sin PRUEBAS_PG_URL' }, async (t
   });
   await t.test('Google: se cuenta cada búsqueda, hay tope por cuenta y un cliente tiene un negocio a la vez', async () => {
     quien = BETO; places = [{ id: 'g1', displayName: { text: 'Dental Sonríe' }, formattedAddress: 'Av. 1, 77500 Cancún, Q.R., México', primaryTypeDisplayName: { text: 'Clínica dental' } }];
-    let r = await manda('/analizador/buscar', { q: 'Dental Sonríe, Cancún' }); assert.equal(pedidosGoogle, 1); assert.equal(Number((await q('SELECT sum(usd) s FROM prospeccion.gastos')).rows[0].s), 0.035);
+    let r = await manda('/analizador/buscar', { q: 'Dental Sonríe, Cancún' }); assert.equal(pedidosGoogle, 1); assert.equal(Number((await q(`SELECT sum(usd) s FROM prospeccion.gastos WHERE proveedor='google_places'`)).rows[0].s), 0.035);
     r = await manda('/analizador/elegir', { b: idBusqueda(r.t), i: '0' }); const primero = r.a.replace('/competencia', ''); r = await manda(`${primero}/competencia`, { saltar: '1' }); assert.equal(r.a, primero);
-    r = await ver(primero); assert.match(r.t, /Todavía no estudiamos tu giro en Cancún/); assert.ok((await D.porEstudiar()).some((x) => x.ciudad === 'Cancún' && x.giro === 'clinica_dental'));
+    r = await ver(primero); assert.match(r.t, /Todavía no estudiamos tu giro en Cancún/); assert.match(r.t, />Clínica dental en Cancún</, 'su giro, con acentos'); assert.match((await ver(`${primero}/giro`)).t, /selected>Clínica dental</); assert.ok((await D.porEstudiar()).some((x) => x.ciudad === 'Cancún' && x.giro === 'clinica_dental'));
     places = [{ id: 'g2', displayName: { text: 'Café Cancún' }, formattedAddress: 'Av. 2, 77500 Cancún, Q.R., México', primaryTypeDisplayName: { text: 'Cafetería' } }];
     r = await manda('/analizador/buscar', { q: 'Café Cancún' }); r = await manda('/analizador/elegir', { b: idBusqueda(r.t), i: '0' }); const segundo = r.a.replace('/competencia', ''); assert.equal((await ver(primero)).s, 404); assert.equal((await ver('/analizador')).a, segundo);
     r = await ver(segundo); assert.match(r.t, /@viralmx/, 'lo viral sirve en cualquier ciudad'); assert.ok(!r.t.includes('@impala')); assert.match(r.t, /Todavía no tenemos publicaciones de tu competencia en Cancún/);
