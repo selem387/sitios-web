@@ -86,9 +86,9 @@ img{display:block}
 .area .sobre{font-size:20px;line-height:28px;letter-spacing:.264em;color:#c9c9c9}
 .area h2{font-size:25px;line-height:35px;letter-spacing:.458em;color:#c9c9c9;margin-top:9px}
 .area>.sobre{text-indent:.264em}.area>h2{text-indent:.458em}
-.area button:not(.flecha){padding:0;border:0;background:#111;cursor:pointer;overflow:hidden;display:block;border-radius:8px}
+.area button:not(.flecha):not(.ver){padding:0;border:0;background:#111;cursor:pointer;overflow:hidden;display:block;border-radius:8px}
 .area button img{width:100%;height:100%;object-fit:cover;transition:transform .5s}
-@media (hover:hover){.area button:not(.flecha):hover img{transform:scale(1.02)}}
+@media (hover:hover){.area button:not(.ver):hover img{transform:scale(1.02)}}
 .area h3{font-size:30px;line-height:42px;font-weight:700}
 .dato{color:#b8d9d3;font-size:16px;line-height:26px}
 .duo{display:grid;grid-template-columns:minmax(0,1.7fr) minmax(0,1fr);gap:56px;align-items:center;max-width:1300px;margin:48px auto 0;padding:0 40px}
@@ -108,6 +108,13 @@ img{display:block}
 .area figcaption strong{display:block;font-size:20px;line-height:30px;color:#fff}
 .tarjeta button{width:100%;aspect-ratio:4/5}
 .video video{display:block;width:100%;aspect-ratio:4/5;object-fit:cover;background:#111;border-radius:8px}
+.video[data-video=obra22] video,.video[data-video=cantando] video{object-position:50% 0}
+.area .video{position:relative}
+.area .video .ver{position:absolute;z-index:1;left:0;right:0;top:0;width:auto;height:auto;aspect-ratio:4/5;padding:0;border:0;background:linear-gradient(rgba(0,0,0,.05),rgba(0,0,0,.35));border-radius:8px;color:#fff;cursor:pointer;display:grid;place-items:center}
+.area .video .ver svg{width:72px;height:72px;padding:16px;border-radius:50%;background:rgba(0,0,0,.6);transition:background .2s}
+.area .video .ver:hover svg{background:#000}
+.area .video.ancho .ver{left:40px;right:40px;aspect-ratio:1280/700}
+.area .mosaico .video .ver{aspect-ratio:3/4.6}
 .video.ancho{max-width:1100px;margin:48px auto 0;padding:0 40px}
 .video.ancho video{aspect-ratio:1280/700}
 .video.ancho figcaption{text-align:center}
@@ -246,6 +253,9 @@ form .aviso{grid-column:1/-1;min-height:24px;margin-top:16px;font-size:16px;line
   .area figcaption strong{font-size:calc(18*var(--u));line-height:calc(27*var(--u))}
   .video.ancho{padding:0;margin-top:calc(20*var(--u))}
   .video.ancho video{border-radius:0}
+  .area .video.ancho .ver{left:0;right:0;border-radius:0}
+  .area .mosaico .video .ver{aspect-ratio:4/5}
+  .area .pareja .video .ver{left:calc(24*var(--u));right:calc(24*var(--u))}
   .mosaico,.mosaico.tres{grid-auto-flow:row;grid-template-columns:1fr 1fr;gap:8px;padding:0 calc(16*var(--u));margin-top:calc(20*var(--u))}
   .mosaico.tres button:first-child{grid-column:1/-1;aspect-ratio:4/4.2}
   .mosaico .video{grid-column:1/-1}

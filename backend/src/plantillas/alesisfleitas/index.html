@@ -21,7 +21,7 @@
 <link rel="icon" href="/pp/alesisfleitas/logo.gif">
 <link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Raleway:wght@300;400;700&display=swap">
-<link rel="stylesheet" href="/pp/alesisfleitas/estilo.css?v=2">
+<link rel="stylesheet" href="/pp/alesisfleitas/estilo.css?v=3">
 </head>
 <body>
 <header>
@@ -190,12 +190,13 @@ t.addEventListener('scroll',topes,{passive:true});addEventListener('resize',tope
 // Foto en grande: cada grupo de fotos se recorre por separado.
 const v=document.querySelector('.visor'),vi=v.querySelector('img');let n=0,fotos=[];
 const ver=(i)=>{n=(i+fotos.length)%fotos.length;const f=fotos[n].querySelector('img');vi.src=f.getAttribute('src');vi.alt=f.alt;v.classList.toggle('una',fotos.length<2)};
-document.querySelectorAll('[data-grupo]').forEach(g=>{const fs=[...g.querySelectorAll('button')];fs.forEach((f,i)=>f.onclick=()=>{fotos=fs;ver(i);v.showModal()})});
+document.querySelectorAll('[data-grupo]').forEach(g=>{const fs=[...g.querySelectorAll('button[aria-label^="Ver en grande"]')];fs.forEach((f,i)=>f.onclick=()=>{fotos=fs;ver(i);v.showModal()})});
 v.querySelector('.cerrar').onclick=()=>v.close();v.querySelector('.va').onclick=()=>ver(n-1);v.querySelector('.vs').onclick=()=>ver(n+1);
 v.onclick=e=>{if(e.target===v)v.close()};
 v.onkeydown=e=>{if(e.key==='ArrowLeft')ver(n-1);if(e.key==='ArrowRight')ver(n+1)};
 let x0=null;v.ontouchstart=e=>{x0=e.touches[0].clientX};v.ontouchend=e=>{const d=e.changedTouches[0].clientX-x0;if(Math.abs(d)>50)ver(n+(d<0?1:-1))};
-// Un video a la vez.
+// Videos: botón grande de reproducir sobre la portada, y uno a la vez.
+document.querySelectorAll('.video video').forEach(x=>{const p=document.createElement('button');p.type='button';p.className='ver';p.setAttribute('aria-label','Reproducir: '+x.getAttribute('aria-label'));p.innerHTML='<svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M8 5.2v13.6L19 12z"/></svg>';x.controls=false;x.parentNode.insertBefore(p,x);const va=()=>{x.controls=true;p.remove();x.play().catch(()=>{});x.focus()};p.onclick=va});
 document.querySelectorAll('video').forEach(x=>x.addEventListener('play',()=>document.querySelectorAll('video').forEach(y=>{if(y!==x)y.pause()})));
 </script>
 </body>
