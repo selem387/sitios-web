@@ -19,7 +19,16 @@ export const TOPE_PAGINAS = 1.5;
 export const TOPE_CAMBIOS = 1;
 /** Lo que pueden gastar entre todas las agencias en un mes, en dólares, y lo que se aparta para empezar uno. */
 export const TOPE_MES = () => Number(process.env.AGENCIAS_TOPE_USD || 50), POR_CLIENTE = 2;
-export const cabeOtro = async (cuanto = 0) => (await pdb.gastoMes({ agencias: true })) + cuanto <= TOPE_MES();
+/** Lo que llevan gastado este mes: búsquedas, fotos y páginas (gastos), más sus publicaciones, que llevan su cuenta en meses. */
+export async function gastado() {
+  const l = await pdb.q(`SELECT m.gasto FROM prospeccion.meses m JOIN prospeccion.agencia_clientes c ON c.negocio_id=m.negocio_id WHERE m.pedido_en >= date_trunc('month', now())`).catch((e) => { if (e.code === '42P01') return { rows: [] }; throw e; });
+  return (await pdb.gastoMes({ agencias: true })) + l.rows.reduce((t, x) => t + dolares(x.gasto), 0);
+}
+export const cabeOtro = async (cuanto = 0) => (await gastado()) + cuanto <= TOPE_MES();
+/** Lo que se le autorizó de más a ese cliente (solo la cuenta general, desde su pantalla). */
+const extra = (c) => Number(c.revision?.extra) || 0;
+const topeMes = (c, m) => TOPE_CALENDARIO + (m.listo_en ? TOPE_CAMBIOS : 0) + extra(c);
+const VIDEO = 0.06; // lo que cuesta, más o menos, rehacer una publicación
 const uno = async (s, p = []) => (await pdb.q(s, p)).rows[0] || null;
 const poner = (c, x, o = {}) => D.cambiar(c.agencia_id, c.id, x, o);
 const sigue = (c, paso, x = {}) => poner(c, { paso, fallos: 0, ...x }, { desde: 'preparando' });
@@ -90,26 +99,26 @@ const HAZ = {
     }
     return sigue(c, 'paginas');
   },
-  async paginas(c, n, P) {
+  async paginas(c, n, P, lleva) {
     if (n.token && (n.opciones || []).length && !c.revision?.rehacer) return sigue(c, 'revision');
-    await hacerPaginas(c, n, P);
+    await hacerPaginas(c, n, P, lleva);
     return (await uno('SELECT estado FROM prospeccion.agencia_clientes WHERE id=$1', [c.id])).estado === 'preparando' ? sigue(c, 'revision', { revision: { ...c.revision, rehacer: false } }) : null;
   },
-  async revision(c, n, P) {
-    const { final, metodo } = await P.revisar(n, { regenerarFn: async () => { await hacerPaginas(c, n, P); return pdb.porId(n.id); } });
+  async revision(c, n, P, lleva) {
+    const { final, metodo } = await P.revisar(n, { regenerarFn: async () => { await hacerPaginas(c, n, P, lleva); return pdb.porId(n.id); } });
     const paginas = { buenas: final.buenas, total: final.total, metodo, motivos: (final.motivos || []).slice(0, 6) };
     console.log(`[agencias] ${c.clave} revisión de sus páginas: pasan ${final.buenas} de ${final.total} (${metodo})`);
-    if (final.buenas < MIN_PAGINAS) { await poner(c, { revision: { ...c.revision, paginas } }); return detener(c, 'paginas', `Solo ${final.buenas} de ${final.total} páginas pasaron nuestra revisión.`); }
     // Las que no pasaron no las ve nadie: ni la agencia ni su cliente.
     const f = await pdb.porId(n.id), { ocultas } = await import('../prospectos/rutas.js'), malas = (final.opciones || []).filter((o) => !o.ok).map((o) => Number(o.numero));
     await pdb.actualizar(n.id, { ocultas: [...new Set([...ocultas(f), ...(final.ocultar || []), ...malas])].sort((x, y) => x - y) });
+    if (final.buenas < MIN_PAGINAS) { await poner(c, { revision: { ...c.revision, paginas } }); return detener(c, 'paginas', `Solo ${final.buenas} de ${final.total} páginas pasaron nuestra revisión.`); }
     return sigue(c, 'calendario', { revision: { ...c.revision, paginas } });
   },
   async calendario(c, n, P) {
     const m = await uno('SELECT * FROM prospeccion.meses WHERE negocio_id=$1 ORDER BY mes DESC LIMIT 1', [n.id]);
     if (!m) { await P.encargar(n); return c; }
     if (m.estado !== 'listo') {
-      if (dolares(m.gasto) > TOPE_CALENDARIO) return detener(c, 'tope', 'Hacer sus publicaciones costó más de lo que tenemos previsto para un cliente.');
+      if (dolares(m.gasto) > topeMes(c, m)) return detener(c, 'tope', 'Hacer sus publicaciones costó más de lo que tenemos previsto para un cliente.');
       if (m.estado === 'error' && /^solo (?:tiene|salieron)/.test(m.error || '')) return detener(c, 'fotos', 'Faltan fotos para sus publicaciones.');
       if (m.estado === 'error' && Number(m.intentos) >= 6) return detener(c, 'publicaciones', `No se pudieron terminar: ${m.error || 'hay que revisarlas'}`);
       return c; // las hace mes/index.js
@@ -126,9 +135,9 @@ const HAZ = {
 };
 
 /** Sus propuestas de página, con el brief y las fotos de hoy. */
-async function hacerPaginas(c, n, P) {
+async function hacerPaginas(c, n, P, lleva) {
   const { edb } = P, d = c.datos, f = await pdb.porId(n.id), e = await edb.obtener(f.entrevista_id);
-  if (dolares(c.gasto) > TOPE_PAGINAS) return detener(c, 'tope', 'Hacer sus páginas costó más de lo que tenemos previsto para un cliente.');
+  if (lleva() > TOPE_PAGINAS + extra(c)) return detener(c, 'tope', 'Hacer sus páginas costó más de lo que tenemos previsto para un cliente.');
   const pend = (await edb.assetsDe(e.id)).filter((a) => !a.analisis);
   for (let i = 0; i < pend.length; i += 4) await Promise.all(pend.slice(i, i + 4).map((a) => P.analizar(a, { negocio: d.nombre }).catch((x) => console.error('[agencias] análisis', a.clave, x.message))));
   // Sin fotos suyas no hay publicaciones: se dice antes de gastar en sus páginas.
@@ -167,7 +176,7 @@ async function contando(c, fn, latido = null) {
   let cola = Promise.resolve();
   const reloj = setInterval(() => { cola = cola.then(guarda); latido?.().catch((e) => console.error('[agencias] latido', c.clave, e.message)); }, 60000);
   reloj.unref?.();
-  try { return await medirTodo(g, fn); } finally { clearInterval(reloj); await cola; await guarda(); }
+  try { return await medirTodo(g, () => fn(() => dolares(c.gasto || {}) + dolares(g))); } finally { clearInterval(reloj); await cola; await guarda(); }
 }
 const QUE = { material: 'reunir sus fotos', redes: 'leer sus redes', paginas: 'hacer sus páginas', revision: 'revisar sus páginas', calendario: 'hacer sus publicaciones' };
 export async function unPaso(c, P) {
@@ -175,7 +184,7 @@ export async function unPaso(c, P) {
   if (!f) return null; // lo está haciendo otro servidor, o ya se archivó
   if (f.estado !== 'preparando') { await D.soltar(c.id, quien); return f; }
   c = { ...c, ...f };
-  try { return await contando(c, async () => HAZ[c.paso](c, await alta(c), P), () => D.latir(c.id, quien)); } catch (e) {
+  try { return await contando(c, async (lleva) => HAZ[c.paso](c, await alta(c), P, lleva), () => D.latir(c.id, quien)); } catch (e) {
     console.error(`[agencias] ${c.clave} ${c.paso}`, e.message);
     const f = await poner(c, { fallos: c.fallos + 1 }, { desde: 'preparando' });
     return f && f.fallos >= FALLOS ? detener(f, 'error', `No pudimos ${QUE[c.paso]}.`) : f;
@@ -201,11 +210,11 @@ export async function completar(c, d = {}) {
 }
 
 /** La agencia tocó Continuar: con las fotos nuevas, si las subió, se retoma desde lo que falló. Lo que ya estaba hecho no se repite. */
-export async function continuar(c) {
+export async function continuar(c, { mas = 0 } = {}) {
   const n = c.negocio_id ? await pdb.porId(c.negocio_id) : null;
-  if (n) await pdb.q(`UPDATE prospeccion.meses SET estado='pendiente', intentos=0, error=NULL WHERE negocio_id=$1 AND estado='error' AND listo_en IS NULL`, [n.id]);
+  if (n) await pdb.q(`UPDATE prospeccion.meses SET estado='pendiente', intentos=0, error=NULL WHERE negocio_id=$1 AND estado='error' AND listo_en IS NULL`, [n.id]), await pdb.q(`UPDATE prospeccion.meses SET error=NULL WHERE negocio_id=$1 AND ${FRENADO}`, [n.id]);
   // Empieza por el material: las fotos nuevas entran y las que ya estaban no se vuelven a traer.
-  return poner(c, { estado: 'preparando', paso: 'material', falta: null, motivo: null, fallos: 0, repasos: 0, revision: { ...c.revision, rehacer: c.falta === 'paginas' } }, { desde: 'detenido' });
+  return poner(c, { estado: 'preparando', paso: 'material', falta: null, motivo: null, fallos: 0, repasos: 0, revision: { ...c.revision, rehacer: c.falta === 'paginas' || Boolean(c.revision?.rehacer), extra: extra(c) + mas } }, { desde: 'detenido' });
 }
 
 /** Un cambio en una publicación ya hecha. que: 'texto' (se cambia tal cual) o 'video' (se hace otro; mientras, se ve el de antes). → aviso para la agencia */
@@ -217,13 +226,19 @@ export async function cambiar(c, { dia, texto = '', video = '' }) {
   const hizo = [];
   if (texto && texto !== p.texto) { await C.decidir(cal.token, { dia, que: 'texto', texto }, { por: 'equipo' }); hizo.push(`Cambiamos el texto de la ${dia}.`); }
   if (video) {
-    if (dolares(m.gasto) > TOPE_CALENDARIO + TOPE_CAMBIOS - 0.1 || !await cabeOtro()) return [...hizo, 'Ya no caben más videos nuevos para este cliente. Si hace falta otro, avísale a TimeWins.'].join(' ');
+    const enCola = m.publicaciones.filter((x) => ['pendiente', 'reescribir'].includes(x.estado)).length;
+    if (dolares(m.gasto) + (enCola + 1) * VIDEO > topeMes(c, m) || !await cabeOtro()) return [...hizo, 'Ya no caben más videos nuevos para este cliente. Si hace falta otro, avísale a TimeWins.'].join(' ');
     const r = await (await import('../mes/generar.js')).rehacer(await C.leer(cal.token), dia, video);
     hizo.push(/ya se está/.test(r.mensaje) ? `El video de la ${dia} ya se está haciendo otra vez.` : `Estamos haciendo otro video para la ${dia}. Mientras, se ve el de antes.`);
   }
   return hizo.join(' ') || 'No escribiste ningún cambio.';
 }
 
+/** Los cambios que ya no cupieron en su tope se quedan con el video de antes: nadie se queda esperando uno que no va a salir. */
+async function destrabar() {
+  const l = (await pdb.q(`SELECT m.* FROM prospeccion.meses m JOIN prospeccion.agencia_clientes c ON c.negocio_id=m.negocio_id WHERE m.listo_en IS NOT NULL AND m.estado='videos' AND m.${FRENADO}`)).rows;
+  for (const m of l) await (await import('../mes/generar.js')).conservar(m);
+}
 let corriendo = false;
 /** Cada minuto. Los que esperan sus publicaciones se miran todos; lo pesado, de a uno. */
 export async function pasada({ deps = {} } = {}) {
@@ -239,6 +254,8 @@ export async function pasada({ deps = {} } = {}) {
     for (const c of van.filter((x) => x.paso === 'calendario')) { await unPaso(c, P); hechos.push(c.clave); }
     const sig = van.filter((x) => x.paso !== 'calendario').sort((a, b) => a.fallos - b.fallos)[0];
     if (sig) { await unPaso(sig, P); hechos.push(sig.clave); }
+    await destrabar();
+    await D.retomar();
     await D.otraVez();
     return { hechos };
   } finally { corriendo = false; }
@@ -249,14 +266,16 @@ export function iniciar() {
   setInterval(() => pasada().catch((e) => console.error('[agencias]', e.message)), 60000).unref?.();
 }
 
+/** Los que paró el freno: hasta que se resuelva, no se vuelven a tomar ni le quitan el turno a otro negocio. */
+const FRENADO = `error ~ '^(pasó de su tope|su agencia lo archivó)'`;
 /** El freno de sus publicaciones: su tope, y que su agencia no lo haya archivado. f: su fila de prospeccion.meses → función o null */
 export async function frenoAgencia(f) {
-  const mira = () => uno('SELECT archivado_en FROM prospeccion.agencia_clientes WHERE negocio_id=$1', [f.negocio_id]);
+  const mira = () => uno('SELECT archivado_en, revision FROM prospeccion.agencia_clientes WHERE negocio_id=$1', [f.negocio_id]);
   let c = await mira().catch((e) => { if (e.code === '42P01') return null; throw e; });
   if (!c) return null;
-  const tope = TOPE_CALENDARIO + (f.listo_en ? TOPE_CAMBIOS : 0);
+  const tope = topeMes(c, f);
   // Se pregunta sin esperar la respuesta: si la archivaron, se detiene en el siguiente video.
-  return (g) => { mira().then((x) => { c = x || c; }).catch(() => {}); return c.archivado_en ? 'su agencia lo archivó' : dolares(g) > tope ? `pasó de su tope de ${tope} USD` : null; };
+  return (g) => { mira().then((x) => { c = x || c; }).catch(() => {}); return c.archivado_en ? 'su agencia lo archivó' : dolares(g) > tope ? `pasó de su tope de ${+tope.toFixed(2)} USD` : null; };
 }
 /** Los que su agencia archivó, o se detuvieron antes de terminar: no siguen gastando. → [folios] */
-export const frenadosAgencia = async () => (await pdb.q(`SELECT n.folio FROM prospeccion.agencia_clientes c JOIN prospeccion.negocios n ON n.id=c.negocio_id WHERE c.archivado_en IS NOT NULL OR (c.estado='detenido' AND NOT EXISTS (SELECT 1 FROM prospeccion.meses m WHERE m.negocio_id=n.id AND m.listo_en IS NOT NULL))`).catch((e) => { if (['42P01', '42703'].includes(e.code)) return { rows: [] }; throw e; })).rows.map((x) => x.folio);
+export const frenadosAgencia = async () => (await pdb.q(`SELECT n.folio FROM prospeccion.agencia_clientes c JOIN prospeccion.negocios n ON n.id=c.negocio_id WHERE c.archivado_en IS NOT NULL OR (c.estado='detenido' AND NOT EXISTS (SELECT 1 FROM prospeccion.meses m WHERE m.negocio_id=n.id AND m.listo_en IS NOT NULL)) OR EXISTS (SELECT 1 FROM prospeccion.meses m WHERE m.negocio_id=n.id AND m.${FRENADO})`).catch((e) => { if (['42P01', '42703'].includes(e.code)) return { rows: [] }; throw e; })).rows.map((x) => x.folio);

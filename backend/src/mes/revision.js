@@ -63,7 +63,7 @@ export async function quitarSiCambio(id) {
   const m = (await pdb.q('SELECT calendario, revisado_en, enviado_en, pagado_en, abierto_en, fotos_dueno FROM prospeccion.meses WHERE id=$1', [id])).rows[0];
   if (!m?.revisado_en || m.enviado_en || m.pagado_en) return false;
   // Su agencia ya se lo mandó y lo está viendo: no se le quita.
-  if ((await pdb.q('SELECT 1 FROM prospeccion.agencia_clientes c JOIN prospeccion.meses m ON m.negocio_id=c.negocio_id WHERE m.id=$1 AND c.enviado_en IS NOT NULL', [id]).catch((e) => { if (e.code === '42P01') return { rows: [] }; throw e; })).rows.length) return false;
+  if ((await pdb.q('SELECT 1 FROM prospeccion.agencia_clientes c JOIN prospeccion.meses m ON m.negocio_id=c.negocio_id WHERE m.id=$1 AND (c.enviado_en IS NOT NULL OR EXISTS (SELECT 1 FROM prospeccion.clics k WHERE k.negocio_id=c.negocio_id AND k.codigo=c.codigo))', [id]).catch((e) => { if (e.code === '42P01') return { rows: [] }; throw e; })).rows.length) return false;
   // El dueño ya lo estaba viendo y mandó fotos: no se le quita el calendario. Ve las de antes hasta que la operadora aprueba las nuevas (fotos_dueno.comoLoVe).
   if (m.abierto_en && m.fotos_dueno?.usadas_a) return false;
   const cal = m.calendario && await (await import('../calendario/index.js')).leer(m.calendario);

@@ -157,11 +157,20 @@ test('Agencias', { skip: !PG && 'sin PRUEBAS_PG_URL' }, async (t) => {
     // Ya terminó. Como su cliente ya lo tiene, no se le quita.
     const listas = m.publicaciones.map(({ anterior, ...x }) => ({ ...x, estado: 'lista' })); await q(`UPDATE prospeccion.meses SET estado='listo', publicaciones=$2 WHERE id=$1`, [m.id, JSON.stringify(listas)]);
     const RV = await import('../src/mes/revision.js'); assert.equal(await RV.quitarSiCambio(m.id), false); assert.ok((await mes()).revisado_en);
-    // Todavía no se le mandaba: la agencia la vuelve a ver.
+    // Todavía no se le mandaba y nadie abrió la liga: la agencia la vuelve a ver.
+    await q(`UPDATE prospeccion.agencia_clientes SET enviado_en=NULL WHERE clave=$1`, [sol]); assert.equal(await RV.quitarSiCambio(m.id), false, 'su cliente ya abrió la liga'); await q('DELETE FROM prospeccion.clics WHERE negocio_id=$1', [n.id]);
     await q(`UPDATE prospeccion.agencia_clientes SET estado='aprobado', enviado_en=NULL WHERE clave=$1`, [sol]); assert.equal(await RV.quitarSiCambio(m.id), true); await vuelta(); assert.equal((await fila(sol)).estado, 'listo'); assert.match((await pide(ana, ruta)).t, /aprueba otra vez/);
     await pon(`estado='videos'`); assert.match((await pide(ana, ruta)).t, /Se está haciendo otro video/); await pide(ana, `${ruta}/aprobar`, { x: '1' }); assert.equal((await fila(sol)).estado, 'listo', 'no se aprueba a medias'); await pon(`estado='listo'`);
     const antes = (await fila(sol)).codigo; await pide(ana, `${ruta}/aprobar`, { x: '1' }); await pide(ana, `${ruta}/enviado`, { x: '1' }); assert.equal((await fila(sol)).estado, 'enviado'); assert.equal((await fila(sol)).codigo, antes, 'su liga no cambia');
     await pon(`gasto='{"otros": 9}'`); assert.match((await pide(ana, `${ruta}/cambiar`, { dia: '5', video: 'otro' })).t, /Ya no caben más videos/); await pon(`gasto='{}'`);
+  });
+  await t.test('Un cambio que no cabe en su tope se queda con el video de antes y no le quita el turno a nadie', async () => {
+    const ruta = `/a/agencia-ana/c/${sol}`, I = await import('../src/mes/index.js'), { mesDelNegocio } = await import('../src/prospectos/recorrido.js'), leer = async () => (await q('SELECT * FROM prospeccion.negocios WHERE id=$1', [n.id]))[0];
+    await pide(ana, `${ruta}/cambiar`, { dia: '6', video: 'Más luz' }); let m = await mes(); assert.equal(m.estado, 'videos'); assert.ok(await mesDelNegocio(await leer()), 'su cliente sigue viendo las de antes'); assert.equal((await I.siguiente())?.id, m.id);
+    await q(`UPDATE prospeccion.meses SET gasto='{"otros": 3}', error='pasó de su tope de 2.75 USD' WHERE id=$1`, [m.id]); assert.ok((await P.frenadosAgencia()).includes(n.folio)); assert.notEqual((await I.siguiente())?.id, m.id);
+    await vuelta(); m = await mes(); assert.equal(m.estado, 'listo'); assert.equal(m.error, null); assert.ok(!(await P.frenadosAgencia()).includes(n.folio)); assert.match((await pide(ana, ruta)).t, /No salió el video nuevo y se quedó el de antes/);
+    await q(`UPDATE prospeccion.meses SET gasto='{"otros": 2.65}' WHERE id=$1`, [m.id]); await pide(ana, `${ruta}/cambiar`, { dia: '8', video: 'a' }); assert.match((await pide(ana, `${ruta}/cambiar`, { dia: '9', video: 'b' })).t, /Ya no caben más videos/, 'cuenta los que ya están en la fila');
+    await q(`UPDATE prospeccion.meses SET estado='listo', gasto='{}', publicaciones=$2 WHERE id=$1`, [m.id, JSON.stringify((await mes()).publicaciones.map(({ anterior, ...x }) => ({ ...x, estado: 'lista', aviso: null })))]);
   });
   await t.test('Lo que pide su cliente y las fotos que manda le llegan a la agencia', async () => {
     const Pe = await import('../src/prospectos/pedidos.js'), ruta = `/a/agencia-ana/c/${sol}`; await Pe.migrarPedidos();
@@ -209,8 +218,18 @@ test('Agencias', { skip: !PG && 'sin PRUEBAS_PG_URL' }, async (t) => {
     // Archivado mientras se hacían sus publicaciones: el freno lo detiene.
     const g = await P.frenoAgencia({ negocio_id: (await fila(f.clave)).negocio_id }); assert.equal(g({}), null); assert.match(g({ otros: 5 }), /pasó de su tope/); await pide(beto, `${r.a}/archivar`, { x: '1' }); g({}); await new Promise((ok) => setTimeout(ok, 100)); assert.match(g({}), /archivó/);
   });
+  await t.test('Detenido por su tope: sigue solo si terminó, y si no, la cuenta general lo autoriza', async () => {
+    const ruta = `/a/agencia-ana/c/${sol}`, det = () => q(`UPDATE prospeccion.agencia_clientes SET estado='detenido', falta='tope', motivo='x', paso='calendario' WHERE clave=$1`, [sol]);
+    await det(); await q(`UPDATE prospeccion.meses SET estado='videos' WHERE negocio_id=$1`, [n.id]);
+    assert.doesNotMatch((await pide(ana, ruta)).t, /Continuar|Autorizar/); await pide(ana, `${ruta}/continuar`, { x: '1' }); assert.equal((await fila(sol)).estado, 'detenido'); assert.match((await pide(general, ruta)).t, /Autorizar un dólar más/);
+    await pide(general, `${ruta}/continuar`, { x: '1' }); let f = await fila(sol); assert.equal(f.estado, 'preparando'); assert.equal(f.revision.extra, 1); assert.equal((await P.frenoAgencia(await mes()))({ otros: 3.7 }), null); assert.match((await P.frenoAgencia(await mes()))({ otros: 3.8 }), /tope de 3.75/);
+    await det(); await q(`UPDATE prospeccion.meses SET estado='listo' WHERE negocio_id=$1`, [n.id]); await vuelta(); await vuelta(); assert.equal((await fila(sol)).estado, 'listo');
+  });
+  await t.test('El editor de páginas que usa la agencia no elige por su cliente', async () => {
+    const E = await import('../src/prospectos/editor.js'), x = (await q('SELECT * FROM prospeccion.negocios WHERE id=$1', [n.id]))[0], h = E.paginaEditor(x, 3, { negocio: true, prueba: true }); assert.doesNotMatch(h, /la quiero/); assert.match(h, /Página 2/); assert.doesNotMatch(h, /oculta\)/); assert.match(E.paginaEditor(x, 3, { negocio: true }), /la quiero/);
+  });
   await t.test('El gasto de las agencias va aparte y tiene su propio máximo', async () => {
-    const pdb = await import('../src/prospectos/db.js'), normal = await pdb.gastoMes(); assert.ok(await pdb.gastoMes({ agencias: true }) > 0); await pdb.gasto('agencias', 'x', 60); assert.equal(await pdb.gastoMes(), normal, 'no le quita a la búsqueda de negocios');
+    const pdb = await import('../src/prospectos/db.js'), normal = await pdb.gastoMes(); assert.ok(await pdb.gastoMes({ agencias: true }) > 0); await pdb.gasto('agencias', 'x', 60); assert.equal(await pdb.gastoMes(), normal, 'no le quita a la búsqueda de negocios'); await q(`UPDATE prospeccion.meses SET gasto='{}' WHERE negocio_id=$1`, [n.id]); const van = await P.gastado(); await q(`UPDATE prospeccion.meses SET gasto='{"otros": 7}' WHERE negocio_id=$1`, [n.id]); assert.equal(Math.round((await P.gastado() - van) * 100), 700, 'sus publicaciones también cuentan');
     const r = await pide(beto, '/a/otra/nuevo', { entrada: 'Sin presupuesto', ciudad: 'Uno' }); assert.match((await pide(beto, r.a)).t, /máximo de búsquedas/); assert.match((await pide(beto, `${r.a}/datos`, { ...LLENO, que: 'generar' })).t, /máximo que se puede generar/); assert.equal((await fila(claveDe(r))).estado, 'revisar');
     await q(`DELETE FROM prospeccion.gastos WHERE concepto='x'`); await pide(beto, `${r.a}/archivar`, { x: '1' });
   });

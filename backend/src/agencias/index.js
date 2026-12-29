@@ -155,8 +155,8 @@ export function crear(deps = {}) {
   }, POST));
   app.post('/a/:ag/c/:cl/quitar-foto', conCliente(async (c, a, k) => { await D.quitarFoto(a, k.id, t(await c.req.parseBody(), 'foto', 80)); return ir(c, casa(a, k)); }, POST));
 
-  app.post('/a/:ag/c/:cl/continuar', conCliente(async (c, a, k) => {
-    if (k.estado === 'detenido' && k.falta !== 'tope') { const p = await P(); if (await p.continuar(k)) solo(k.clave, () => p.pasada({ deps: deps.produccion || {} })); }
+  app.post('/a/:ag/c/:cl/continuar', conCliente(async (c, a, k, { x }) => {
+    if (k.estado === 'detenido' && (k.falta !== 'tope' || x.general)) { const p = await P(); if (!await p.cabeOtro()) return ver(c, a, k, x, { aviso: 'Este mes ya se llegó al máximo que se puede generar entre todas las agencias. Avísale a TimeWins para seguir.' }); if (await p.continuar(k, { mas: k.falta === 'tope' ? 1 : 0 })) solo(k.clave, () => p.pasada({ deps: deps.produccion || {} })); }
     return ir(c, casa(a, k));
   }, POST));
   app.post('/a/:ag/c/:cl/aprobar', conCliente(async (c, a, k, { quien }) => { if (k.estado === 'listo') await (await M()).aprobar(a, k, quien); return ir(c, casa(a, k)); }, POST));

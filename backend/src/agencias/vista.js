@@ -13,8 +13,8 @@ export async function publicaciones(n) {
   if (!m?.calendario) return [];
   const C = await import('../calendario/index.js'), cal = await C.leer(m.calendario);
   if (!cal) return [];
-  const van = new Set(await (await import('../mes/revision.js')).haciendo(cal));
-  return C.conCambios(cal).filter((p) => !p.adelanto).map((p) => ({ dia: p.dia, imagen: p.imagen, video: p.video, texto: p.texto, haciendo: van.has(p.dia) }));
+  const RV = await import('../mes/revision.js'), van = new Set(await RV.haciendo(cal)), notas = await RV.notas(cal);
+  return C.conCambios(cal).filter((p) => !p.adelanto).map((p) => ({ dia: p.dia, imagen: p.imagen, video: p.video, texto: p.texto, haciendo: van.has(p.dia), fallo: /no salió el video nuevo/.test(notas[p.dia] || '') }));
 }
 /** Las que se rehicieron con fotos que mandó el cliente y todavía no se le enseñan. → { id, dias } o null */
 export async function conSusFotos(n) {

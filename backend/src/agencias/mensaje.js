@@ -30,7 +30,7 @@ export async function aprobar(a, c, por) {
 export const haciendo = async (n) => (await pdb.q(`SELECT 1 FROM prospeccion.meses WHERE negocio_id=$1 AND listo_en IS NOT NULL AND estado <> 'listo'`, [n.id])).rows.length > 0;
 async function olvidarOriginales(n) {
   const fs = (await import('node:fs/promises')).default, path = (await import('node:path')).default, { DIR_PROPUESTAS } = await import('../generador/propuestas_html.js'), dir = path.join(DIR_PROPUESTAS, path.basename(n.token));
-  for (const f of await fs.readdir(dir).catch(() => [])) if (f.endsWith('.negocio')) await fs.unlink(path.join(dir, f));
+  for (const f of await fs.readdir(dir).catch(() => [])) if (/\.(negocio|prev)$/.test(f)) await fs.unlink(path.join(dir, f));
 }
 export const ligaDe = (n, codigo) => `https://${DOMINIOS()[0]}/p/${n.folio}/${codigo}`;
 /** → { texto, liga, wa: https://wa.me/… o null si no tiene celular } */

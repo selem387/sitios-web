@@ -103,3 +103,11 @@ test('Un enlace que no dice el nombre lo pide, y no busca otra cosa', async () =
   assert.deepEqual(buscados, []);
   assert.equal((await investigar('https://www.facebook.com/pages/Cafe-Luna/123', { ciudad: 'Chihuahua', ...d })).datos.nombre, 'Cafe Luna'); assert.deepEqual(buscados, ['Cafe Luna, Chihuahua']);
 });
+
+test('Una página con ruta se conserva, y una prestada no le pone su nombre al negocio', async () => {
+  const { investigar } = await import('../src/agencias/ficha.js'), d = { abrir: async (u) => ({ status: 200, tipo: 'text/html', url: u, cuerpo: Buffer.from('<title>Café Luna | Linktree</title><meta property="og:site_name" content="Linktree"><a href="https://instagram.com/cafeluna">ig</a>') }), buscar: async (x) => ({ opciones: [], texto: x }), log: () => {} };
+  assert.equal(leerEntrada('https://sites.google.com/view/cafe-luna').url, 'https://sites.google.com/view/cafe-luna');
+  const r = await investigar('https://linktr.ee/cafeluna', { ciudad: 'Chihuahua', ...d }); assert.equal(r.datos.nombre, 'Café Luna'); assert.equal(r.datos.web, null); assert.match(r.datos.redes.instagram, /cafeluna/);
+  assert.equal((await investigar('https://linktr.ee/cafeluna', { ...d, abrir: async () => { throw new Error('no'); } })).datos.nombre, 'cafeluna');
+  assert.equal(leerEntrada('https://wa.me/526145550001').falta, 'whatsapp');
+});

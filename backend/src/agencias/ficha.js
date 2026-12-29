@@ -4,7 +4,7 @@
 import * as pdb from '../prospectos/db.js';
 import { buscar as buscarNegocio, ciudadDe } from '../analizador/lugares.js';
 import { abrir } from './red_segura.js';
-import { leerEntrada, ligaDeRed, REDES, urlTiktok, urlX, urlYoutube, usuarioDicho } from './entrada.js';
+import { leerEntrada, ligaDeRed, PRESTADA, REDES, urlTiktok, urlX, urlYoutube, usuarioDicho } from './entrada.js';
 import { urlFacebook, urlInstagram } from '../prospectos/redes_enriquecer.js';
 import { invokeClaude } from '../llm.js';
 
@@ -80,10 +80,10 @@ export async function investigar(crudo, { ciudad = '', ...d } = {}) {
   if (e.tipo === 'vacio') return { tipo: 'vacio', texto: '', opciones: [], datos, falta: e.falta || 'entrada', red: e.red };
   let texto = e.texto;
   if (e.tipo === 'web' || ['tiktok', 'x', 'youtube'].includes(e.tipo)) {
-    const p = await pagina(e.url, D);
-    if (e.tipo === 'web') Object.assign(datos, { web: e.url, telefono: p?.telefono || null, whatsapp: p?.whatsapp || null, direccion: p?.direccion || null, redes: p?.redes || {}, fotos: p?.fotos || [], descripcion: p?.descripcion || null, texto: p?.texto?.slice(0, 4000) || null });
+    const p = await pagina(e.url, D), prestada = e.tipo === 'web' && PRESTADA.test(new URL(e.url).hostname);
+    if (e.tipo === 'web') Object.assign(datos, { web: prestada ? null : e.url, telefono: p?.telefono || null, whatsapp: p?.whatsapp || null, direccion: p?.direccion || null, redes: p?.redes || {}, fotos: p?.fotos || [], descripcion: p?.descripcion || null, texto: p?.texto?.slice(0, 4000) || null });
     else Object.assign(datos, { redes: { [e.tipo]: e.url }, descripcion: p?.descripcion || null });
-    datos.nombre = texto || p?.nombre && e.tipo === 'web' && p.nombre || nombreDeTitulo(p?.titulo) || (e.tipo === 'web' ? '' : usuarioDicho(e.url));
+    datos.nombre = texto || p?.nombre && e.tipo === 'web' && !prestada && p.nombre || nombreDeTitulo(p?.titulo) || (e.tipo === 'web' && !prestada ? '' : usuarioDicho(e.url));
     texto ||= datos.nombre || (e.tipo === 'web' && new URL(e.url).hostname.replace(/^www\./, '').replace(/\.[a-z.]+$/, '').replace(/-/g, ' ')) || '';
   } else if (REDES.includes(e.tipo)) { datos.redes = { [e.tipo]: e.url }; datos.nombre = texto || usuarioDicho(e.url); texto = datos.nombre; } else if (e.tipo === 'nombre') datos.nombre = limpio(texto.split(',')[0], 120);
   // En Google, con su ciudad: "Café Luna" hay en todas partes. Los nuestros no se miran: son de otros y la agencia no tiene por qué verlos.
@@ -94,7 +94,7 @@ export async function investigar(crudo, { ciudad = '', ...d } = {}) {
   try { r = await D.buscar(e.tipo === 'google' ? crudoGoogle(e) : conCiudad(texto), { google: true, pedir: D.pedir, gasto: D.gasto }); }
   catch (x) { D.log(`Google: ${x.message}`); r = { opciones: [], falta: 'google' }; }
   let opciones = r.opciones || [];
-  if (e.tipo === 'web') { const h = (x) => { try { return new URL(x).hostname.replace(/^www\./, '').toLowerCase(); } catch { return ''; } }, suyos = opciones.filter((x) => h(x.web) === h(e.url)); if (suyos.length) opciones = suyos; }
+  if (e.tipo === 'web' && datos.web) { const h = (x) => { try { return new URL(x).hostname.replace(/^www\./, '').toLowerCase(); } catch { return ''; } }, suyos = opciones.filter((x) => h(x.web) === h(e.url)); if (suyos.length) opciones = suyos; }
   if (e.tipo === 'google') datos.nombre = r.texto || '';
   return { tipo: e.tipo, texto: r.texto || texto, opciones, datos, ...(opciones.length || datos.nombre ? {} : { falta: 'nombre' }) };
 }

@@ -27,6 +27,8 @@ export function ligaDeRed(red, texto) {
   if (solo && !/\.(com|mx|net|org)$/i.test(t)) return { instagram: () => urlInstagram(t), facebook: () => urlFacebook(`facebook.com/${solo[1]}`), tiktok: () => urlTiktok(`tiktok.com/@${solo[1]}`), x: () => urlX(`x.com/${solo[1]}`), youtube: () => urlYoutube(`youtube.com/@${solo[1]}`) }[red]();
   return DE[red](t);
 }
+/** Páginas de otros donde cada negocio tiene su rincón: su nombre no es el del sitio, ni esa es "su página". */
+export const PRESTADA = /(^|\.)(linktr\.ee|beacons\.ai|bio\.link|linkin\.bio|taplink\.cc|lnk\.bio|sites\.google\.com|canva\.site|canva\.com|wixsite\.com)$/i;
 /** El usuario de un perfil, para buscarlo por nombre: "@cafe.luna_mx" → "cafe luna mx" */
 export const usuarioDicho = (liga) => {
   const [a = '', b = '', id = ''] = partes(liga)?.ruta || [];
@@ -46,5 +48,10 @@ export function leerEntrada(crudo) {
   if (e.tipo === 'maps') return { ...e, tipo: 'google' };
   // Una liga de Instagram o Facebook que no es de una cuenta (una publicación, un grupo).
   if (e.tipo === 'vacio' && p && /(^|\.)(instagram|facebook|fb)\.com$/.test(p.host)) return { tipo: 'vacio', texto: '', falta: 'perfil', red: /instagram/.test(p.host) ? 'instagram' : 'facebook' };
+  if (e.tipo === 'web' && p) {
+    if (/^(wa\.me|(api|web)\.whatsapp\.com)$/.test(p.host)) return { tipo: 'vacio', texto: '', falta: 'whatsapp' };
+    // linktr.ee/cafeluna no es linktr.ee: en las prestadas cuenta la dirección completa. En las propias, la portada.
+    if (PRESTADA.test(p.host)) return { texto: '', ...e, url: `https://${p.host}${p.u.pathname}${p.u.search}` };
+  }
   return { texto: '', ...e };
 }
