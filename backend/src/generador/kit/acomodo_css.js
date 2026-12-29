@@ -20,10 +20,11 @@ ${circulo('.rc-gal figure')}
   // CF: el nombre se lee aunque la foto traiga letras detrás.
   'l-taberna': '.tb-barra{padding-bottom:56px;background:linear-gradient(rgba(0,0,0,.82),rgba(0,0,0,.6) 55%,transparent)}',
   // AI: el horario va sobre una franja oscura; el correo, en un renglón.
-  'l-bistro': `.bi-abierto{top:0;padding:18px 12px 34px;background:linear-gradient(rgba(0,0,0,.72),rgba(0,0,0,.45) 55%,transparent)}
+  'l-bistro': `.bi-abierto{top:0;width:100%;max-width:none!important;padding:18px 12px 34px;background:linear-gradient(rgba(0,0,0,.72),rgba(0,0,0,.45) 55%,transparent)}
 .bi-cont{container-type:inline-size}.bi-cont>a[href^="mailto:"]{font-size:min(clamp(18px,2.2vw,26px),calc(100cqw/var(--letras,24)))!important}`,
   // AJ: la tarjeta de contacto va junto al mapa, no encima, y el correo cabe.
-  'l-cantina': `.ca-contacto{align-items:stretch}.ca-tarjeta{margin:0!important;padding:clamp(28px,3vw,42px) clamp(20px,2.6vw,36px)}.ca-tarjeta a{overflow-wrap:anywhere}.ca-tarjeta .ca-dato>span{min-width:0}.ca-mapa{height:auto!important;min-height:320px}`,
+  'l-cantina': `.ca-contacto{align-items:stretch}.ca-tarjeta{container-type:inline-size;margin:0!important;padding:clamp(28px,3vw,42px) clamp(20px,2.6vw,36px)}.ca-tarjeta a{overflow-wrap:anywhere}.ca-tarjeta a[href^="mailto:"]{font-size:min(1em,calc((100cqw - 36px)/var(--letras,24)))!important}.ca-tarjeta .ca-dato>span{min-width:0}.ca-mapa{height:auto!important;min-height:320px}
+@media (min-width:861px){.ca-contacto{grid-template-columns:minmax(0,1fr) minmax(0,1.35fr);padding-right:clamp(16px,4vw,60px)}}`,
 };
 
 /** Las plantillas de restaurante con acomodo de fotos. */
@@ -33,8 +34,9 @@ export const DE_RESTAURANTE = /<body class="l-(rincon|once|pizarra|taberna|bistr
 export function conDetallesAcomodo(html) {
   const m = String(html).match(/<body class="(l-[a-z]+)/);
   if (!m || !CSS[m[1]] || !html.includes('</head>')) return html;
-  // Letras del correo para que quepa en un renglón (mayúsculas de DM Sans: unos 0.72 em cada una).
+  // Ancho del correo en su letra (em por letra, con aire), para que quepa en un renglón.
   const correo = (html.match(/href="mailto:([^"?]+)"/) || [])[1] || '';
-  const letras = m[1] === 'l-bistro' && correo ? `.bi-cont{--letras:${(correo.length * 0.72).toFixed(1)}}` : '';
+  const em = { 'l-bistro': 0.8, 'l-cantina': 0.66 }[m[1]];
+  const letras = em && correo ? `:root{--letras:${(correo.length * em).toFixed(1)}}` : '';
   return html.replace('</head>', () => `<style id="acomodo-detalles">${CSS[m[1]]}${letras}</style></head>`);
 }

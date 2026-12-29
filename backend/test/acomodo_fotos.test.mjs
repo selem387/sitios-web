@@ -193,3 +193,11 @@ test('los detalles de diseño solo entran en las propuestas nuevas', async () =>
     assert.equal(h.includes('id="acomodo-detalles"'), nuevo && !['AG', 'AK'].includes(letra), `${letra} ${nuevo}`);
   }
 });
+
+test('el correo lleva el tamaño que lo deja en un renglón (Bistró y Cantina)', async () => {
+  const b = { ...brief, contacto: { ...brief.contacto, email: 'coyotemayarestaurante@hotmail.com' } };
+  for (const [letra, em] of [['AI', 0.8], ['AJ', 0.66]]) {
+    const h = (await renderPropuestas(b, material('coyote'), textos(true), { mapa: 'nuevo', solo: letra })).paginas[0].html;
+    assert.ok(h.includes(`--letras:${(33 * em).toFixed(1)}`), letra);
+  }
+});
