@@ -118,9 +118,12 @@ export async function mesDelNegocio(n) {
   if (!(await import('../mes/revision.js')).visible(n, m)) return null;
   // completo: sus 30, ni una menos. Un mes puede quedar listo con menos (mes/generar.js); ese se le enseña después de elegir página, como antes.
   const total = Math.min(30, cal.publicaciones.length);
-  return { inicio: m.inicio || null, abierto: Boolean(m.abierto_en), total, completo: total >= 30 && (n.prueba || Number(m.listas) >= 30), nombre: m.flotante ? '' : V.nombreMes(m.mes), liga: V.urlDe(m.calendario), plan: `${V.urlDe(m.calendario)}/plan`, fotos: (await import('../mes/fotos_dueno.js')).comoLoVe(cal, m).publicaciones.map((p) => p.imagen).filter(Boolean).slice(0, 4) };
+  return { inicio: m.inicio || null, abierto: Boolean(m.abierto_en), total, completo: total >= 30 && (n.prueba || m.estado !== 'listo' || Number(m.listas) >= 30), // si se rehacen algunas con sus fotos, ve las 30 de antes
+    nombre: m.flotante ? '' : V.nombreMes(m.mes), liga: V.urlDe(m.calendario), plan: `${V.urlDe(m.calendario)}/plan`, fotos: (await import('../mes/fotos_dueno.js')).comoLoVe(cal, m).publicaciones.map((p) => p.imagen).filter(Boolean).slice(0, 4) };
 }
 
+/** Escogió ver primero sus publicaciones y las abrió, haya pasado a las páginas con el botón o con Atrás. */
+export const yaLasVio = (n, mes) => primeroDe(n) === 'publicaciones' && Boolean(n.recorrido.pubs_en || mes?.abierto);
 /** A dónde sigue: directo a sus publicaciones o a los planes si ya se pueden ver; si no, a la página que se lo dice. */
 async function siguiente(n, base) {
   const p = pasoDe(n);
@@ -147,7 +150,7 @@ export async function atenderRecorrido(c, m, base, { pagina, visiblesDe, registr
     const que = POST ? (await c.req.parseBody()).que : null, mes = OPCIONES.includes(que) && !n.recorrido?.eligio_en ? await mesDelNegocio(n) : null;
     if (!mes?.completo) return va(`/p/${n.folio}`);
     const sigue = () => (que === 'pagina' ? va(`/p/${n.folio}?elegir=1`) : c.redirect(mes.liga, 303));
-    if (await delEquipo(c, n)) return sigue();
+    if (await delEquipo(c, n)) return que === 'pagina' ? sigue() : c.redirect(`${mes.liga}?eq=1`, 303);
     const en = new Date().toISOString();
     // Los de la liga de antes entran aquí a la liga única: sigue paso a paso y no se le pide nada a la operadora.
     // Si ya las había visto, el orden no cambia aunque toque el otro botón en una pestaña vieja.
@@ -171,7 +174,8 @@ export async function atenderRecorrido(c, m, base, { pagina, visiblesDe, registr
     if (!(await visiblesDe(n)).some((o) => o.i === i)) return va(`/p/${n.folio}?elegir=1`);
     if (await delEquipo(c, n)) return c.html(paginaEquipo(pagina, n, base), 200, SIN);
     await registrarEleccion(n, i, c);
-    await anotar(n, { eligio_en: new Date().toISOString(), ...(n.recorrido.pubs_en && primeroDe(n) ? {} : { primero: 'pagina' }) });
+    const en = new Date().toISOString(), vio = yaLasVio(n, await mesDelNegocio(n).catch(() => null));
+    await anotar(n, { eligio_en: en, ...(vio ? { pubs_en: n.recorrido.pubs_en || en } : { primero: 'pagina' }) });
     // Sus 30 publicaciones cuentan desde hoy.
     await (await import('../mes/fechas.js')).alAceptar(n).catch((e) => console.error('[recorrido] fechas', n.folio, e.message));
     console.log(`[recorrido] ${n.folio} eligió la ${i}`);
@@ -232,8 +236,10 @@ export const AVISO_9 = 'Mañana a las 9 de la mañana te llega un Telegram con e
 /** Toca "Generar propuestas": se encarga su mes y queda para el aviso de mañana. No le manda nada a nadie. */
 export async function pedir(n, { por = null, ahora = new Date() } = {}) {
   await migrarRecorrido();
-  if (enRecorrido(n)) return { ok: true, ya: true, mensaje: AVISO_9 };
-  await anotar(n, { pedido_en: ahora.toISOString(), pedido_por: por, primero: null, eligio_en: null, pubs_en: null, dominio_en: null, dominio_despues: null, avisado_en: null });
+  // Si entró por contestar en su liga, todavía no hay aviso que mandar: se pide aquí, sin borrar lo que ya eligió.
+  const porSuLiga = n.recorrido?.pedido_por === 'su liga';
+  if (enRecorrido(n) && !porSuLiga) return { ok: true, ya: true, mensaje: AVISO_9 };
+  await anotar(n, { pedido_en: ahora.toISOString(), pedido_por: por, avisado_en: null, ...(porSuLiga ? {} : { primero: null, eligio_en: null, pubs_en: null, dominio_en: null, dominio_despues: null }) });
   await (await import('../mes/index.js')).alAprobar(n);
   // Los dominios se buscan desde ahora: cuando el negocio elija su página, ya están.
   opcionesDominio(n).catch((e) => console.error('[recorrido] dominios', n.folio, e.message));

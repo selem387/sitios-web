@@ -26,8 +26,7 @@ import { registrarMiEnvio } from './mi_envio.js';
 import { registrarNegocios } from './negocios.js';
 import { ajeno, cartel } from './asignacion.js';
 import { LETRAS } from '../generador/opciones/registro.js';
-import { enRecorrido, pasoDe, atenderRecorrido, dondeIba, mesDelNegocio, migrarRecorrido, pasosHtml, CSS_PASOS, RUTA as RUTA_RECORRIDO } from './recorrido.js';
-import { primeroDe } from './que_primero.js';
+import { enRecorrido, pasoDe, atenderRecorrido, dondeIba, mesDelNegocio, yaLasVio, migrarRecorrido, pasosHtml, CSS_PASOS, RUTA as RUTA_RECORRIDO } from './recorrido.js';
 import { RUTA_LIGA, deCodigo, abierta, jsAbierta, esEquipo, marcarEquipo, ligaDePrueba } from './ligas.js';
 
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -89,9 +88,9 @@ export function selectorProspecto(n, base, { equipo = false, desdeLista = false,
   // Con una sola liga (recorrido.js): elegir aquí lleva al paso que sigue, no a WhatsApp.
   const guiado = enRecorrido(n), elige = (i) => (guiado && !equipo ? `<form method="post" action="${base}/r/${n.folio}/elegir/${i}"><button class="btn wa" type="submit">Me gusta esta</button></form>` : `<a class="btn wa" ${suyo(`${base}/w/${n.folio}/${i}`)}>Me gusta esta</a>`);
   // Lo que sigue depende de qué quiso ver primero (que_primero.js) y de si sus publicaciones ya se pueden ver. mes: recorrido.mesDelNegocio().
-  const antes = guiado && mes && n.recorrido.pubs_en && primeroDe(n) === 'publicaciones' ? 'publicaciones' : null, eligio = Boolean(n.recorrido?.eligio_en);
+  const antes = guiado && mes && yaLasVio(n, mes) ? 'publicaciones' : null, eligio = Boolean(n.recorrido?.eligio_en);
   const luego = antes || eligio ? 'Después escoges tu dominio y tu plan.' : mes ? `Enseguida ves las ${mes.total} publicaciones que preparamos para ti.` : 'Estamos terminando tus publicaciones y las vas a ver en esta misma liga.';
-  const otra = !guiado || !mes ? '' : antes || eligio ? `<p class="otra"><a ${suyo(esc(mes.liga))}>Volver a ver mis publicaciones</a></p>` : `<form class="otra" method="post" action="${base}/r/${n.folio}/primero"><input type="hidden" name="que" value="publicaciones"><button type="${equipo ? 'button" data-solo="1' : 'submit'}">Ver primero mis publicaciones</button></form>`;
+  const otra = !guiado || !mes ? '' : antes || eligio ? `<p class="otra"><a ${suyo(esc(mes.liga))}>Volver a ver mis publicaciones</a></p>` : !mes.completo ? '' : `<form class="otra" method="post" action="${base}/r/${n.folio}/primero"><input type="hidden" name="que" value="publicaciones"><button type="${equipo ? 'button" data-solo="1' : 'submit'}">Ver primero mis publicaciones</button></form>`;
   const css = `${guiado ? '.otra{text-align:center;margin-top:26px}.otra a,.otra button{background:none;border:0;padding:12px;font:inherit;color:#6B5E52;text-decoration:underline;cursor:pointer}' : ''}${guiado ? `${CSS_PASOS}.acc form{flex:1 1 120px;display:flex}` : ''}header{text-align:center;max-width:640px;margin:0 auto}h1{font-size:clamp(28px,6vw,42px);margin-top:6px}header p{margin-top:10px;color:#6B5E52}
 .g{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(300px,100%),1fr));gap:18px;max-width:720px;margin:28px auto 0}
 .op{background:#fff;border:1px solid #E5DACB;border-radius:20px;overflow:hidden;display:flex;flex-direction:column}
@@ -200,7 +199,7 @@ async function opcionHtml(n, i, base, { vista = false, equipo = false, desdeList
   // Una oculta solo la ve el equipo, y el equipo edita en su prueba (?eq=1): sin eso el editor decía "No encontrada".
   const acciones = { cambios: `${base}/p/${n.folio}/${i}/editar${equipo || ocultas(n).has(i) ? '?eq=1' : ''}` };
   const elegir = !equipo && enRecorrido(n) && n.pago_estado !== 'pagado' ? { url: `${base}/r/${n.folio}/elegir/${i}`, texto: 'Elegir esta página' } : null;
-  return conBarraBorrador(html, { acciones, modo: 'ir', elegir, volver: { url: `${base}/p/${n.folio}${equipo ? `?eq=1${desdeLista ? '&de=negocios' : ''}` : '?elegir=1'}`, texto: `‹ ${textoVerLas(n)}` } });
+  return conBarraBorrador(html, { acciones, modo: 'ir', elegir, volver: { url: `${base}/p/${n.folio}${equipo ? `?eq=1${desdeLista ? '&de=negocios' : ''}` : n.pago_estado === 'pagado' ? '' : '?elegir=1'}`, texto: `‹ ${textoVerLas(n)}` } });
 }
 
 /** Lo que ha hecho el negocio y lo que se le ha mandado, para su ficha. */
@@ -389,7 +388,9 @@ export async function atender(c, ruta, base, host) {
     const o = i && n.opciones?.[i - 1];
     // ?r=cambios|tal|no (barra borrador). Sin r: el "Sí, quiero esta" de siempre (= como está).
     const r = ['cambios', 'tal', 'no'].includes(c.req.query('r')) ? c.req.query('r') : null;
-    if (i && r === 'no') await pdb.q(`INSERT INTO prospeccion.clics (negocio_id, tipo, opcion) VALUES ($1,'no_gusta',$2)`, [n.id, i]).catch(() => {});
+    // Alguien del equipo mirando la liga de un negocio de verdad: abre el WhatsApp, pero no se anota que el negocio escogió.
+    if (esEquipo(c) && !n.prueba) console.log(`[prospectos] ${n.folio}: tocó alguien del equipo, no cuenta`);
+    else if (i && r === 'no') await pdb.q(`INSERT INTO prospeccion.clics (negocio_id, tipo, opcion) VALUES ($1,'no_gusta',$2)`, [n.id, i]).catch(() => {});
     else if (i) await registrarEleccion(n, i, c, r).catch((err) => console.error('[prospectos] eleccion', err.message));
     else await pdb.q(`INSERT INTO prospeccion.clics (negocio_id, tipo) VALUES ($1,'whatsapp')`, [n.id]).catch(() => {});
     const corto = `${DOMINIOS()[0]}/p/${n.folio}${i ? `/${i}` : ''}`;

@@ -425,7 +425,8 @@ test('Venta de planes', { skip: !PG && 'sin PRUEBAS_PG_URL' }, async (t) => {
     for (const [que, valor] of [['opcion_elegida', 2], ['pago_estado', "'pagado'"], ['wa_humano', true], ['baja', true]]) { await q(`UPDATE prospeccion.negocios SET ${que}=${valor} WHERE folio=$1`, [f]); assert.doesNotMatch(await ve(), PREGUNTA, que); await q(`UPDATE prospeccion.negocios SET ${que}=${typeof valor === 'boolean' ? false : 'NULL'} WHERE folio=$1`, [f]); }
     // Alguien del equipo puede pasear por la liga sin contestar por el negocio.
     const eq = { headers: { cookie: 'tw_eq=1' } };
-    assert.equal((await tw.request(`https://timewins.site/r/${f}/primero`, { ...eq, method: 'POST', body: new URLSearchParams({ que: 'publicaciones' }) })).headers.get('location'), V.urlDe(tk)); assert.equal((await fila(f)).recorrido, null);
+    assert.equal((await tw.request(`https://timewins.site/r/${f}/primero`, { ...eq, method: 'POST', body: new URLSearchParams({ que: 'publicaciones' }) })).headers.get('location'), `${V.urlDe(tk)}?eq=1`, 'y no cuenta como que el negocio las abrió'); assert.equal((await fila(f)).recorrido, null);
+    const wa = await tw.request(`https://timewins.site/w/${f}/1`, eq); assert.match(wa.headers.get('location'), /wa\.me/); assert.equal((await fila(f)).opcion_elegida, null, 'el equipo tampoco elige con el botón de WhatsApp');
     assert.equal((await sitio(`/r/${f}/primero`, { que: 'publicaciones' })).headers.get('location'), V.urlDe(tk));
     const r = (await fila(f)).recorrido; assert.equal(r.primero, 'publicaciones'); assert.ok(r.pedido_en && r.avisado_en, 'a la operadora no se le vuelve a avisar'); assert.equal(r.eligio_en, undefined);
     const x = (await items()).find((i) => i.f === f); assert.equal(x.e, 'listos'); assert.ok(!x.pedido, 'Negocios no dice que ya le llegó un mensaje');
@@ -439,6 +440,15 @@ test('Venta de planes', { skip: !PG && 'sin PRUEBAS_PG_URL' }, async (t) => {
     const eligio = (await fila(f)).recorrido.eligio_en; await sitio(`/r/${f}/primero`, { que: 'publicaciones' }); assert.equal((await fila(f)).recorrido.primero, 'pagina', 'con su página elegida ya no cambia'); assert.ok(eligio);
     await tw.request(`https://timewins.site/r/${f}/dominio`, { ...eq, method: 'POST', body: new URLSearchParams({ despues: 1 }) }); assert.ok(!(await fila(f)).recorrido.dominio_en && !(await fila(f)).recorrido.pubs_en, 'ni el dominio');
     await q(`UPDATE prospeccion.negocios SET recorrido = recorrido - 'eligio_en', opcion_elegida=NULL WHERE folio=$1`, [f]);
+    // Con 29 ya no se le ofrece verlas antes; si se rehacen algunas con sus fotos, sí: ve las 30 de antes.
+    const OFRECE = /Ver primero mis publicaciones<\/button>/; assert.match(await ve('?elegir=1'), OFRECE);
+    await q(`UPDATE prospeccion.meses SET publicaciones=(SELECT jsonb_agg(p) FROM jsonb_array_elements(publicaciones) p WHERE (p->>'dia')::int <= 29) WHERE negocio_id=$1`, [n.id]); assert.doesNotMatch(await ve('?elegir=1'), OFRECE, 'un botón que no haría nada');
+    await q(`UPDATE prospeccion.meses SET estado='videos', fotos_dueno='{"usadas_a":["1"]}' WHERE negocio_id=$1`, [n.id]); assert.match(await ve('?elegir=1'), OFRECE); assert.equal((await sitio(`/r/${f}/primero`, { que: 'publicaciones' })).headers.get('location'), V.urlDe(tk));
+    // Las abrió y volvió a sus páginas con Atrás: ya las vio, sigue el dominio.
+    await q('UPDATE prospeccion.meses SET abierto_en=now() WHERE negocio_id=$1', [n.id]); assert.match(await ve('?elegir=1'), /Después escoges tu dominio y tu plan/); assert.equal((await sitio(`/r/${f}/elegir/1`, {})).headers.get('location'), `/r/${f}/dominio`);
+    // Con el aviso de las 9, la operadora lo puede pedir aunque el negocio ya haya contestado, y no se borra lo que eligió.
+    const Rec = await import('../src/prospectos/recorrido.js'), antes = (await fila(f)).recorrido; await Rec.pedir(await fila(f), { por: 'y' }); const luego = (await fila(f)).recorrido; assert.equal(luego.avisado_en, null); assert.equal(luego.pedido_por, 'y'); assert.equal(luego.eligio_en, antes.eligio_en); assert.equal(luego.primero, 'publicaciones');
+    await q(`UPDATE prospeccion.meses SET estado='listo', fotos_dueno='{}', abierto_en=NULL, publicaciones=$2 WHERE negocio_id=$1`, [n.id, JSON.stringify(pubs)]); await q(`UPDATE prospeccion.negocios SET recorrido = recorrido - 'eligio_en', opcion_elegida=NULL WHERE folio=$1`, [f]);
     // Si se le quitan las publicaciones mientras se corrigen, sigue con sus páginas.
     await q(`UPDATE prospeccion.meses SET revisado_en=NULL WHERE negocio_id=$1`, [n.id]); const sin = await ve(); assert.match(sin, /Me gusta esta<\/button>/); assert.match(sin, /Estamos terminando tus publicaciones y las vas a ver en esta misma liga\./);
     await q(`DELETE FROM prospeccion.negocios WHERE folio=$1`, [f]);
