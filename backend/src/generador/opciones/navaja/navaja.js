@@ -29,7 +29,7 @@ export function telefono(t) {
   const d = String(t || '').replace(/\D/g, '');
   if (d.length < 10) return String(t || '');
   const x = d.slice(-10);
-  return `${x.slice(0, 2)} ${x.slice(2, 6)} ${x.slice(6)}`;
+  return /^(33|55|81)/.test(x) ? `${x.slice(0, 2)} ${x.slice(2, 6)} ${x.slice(6)}` : `${x.slice(0, 3)} ${x.slice(3, 6)} ${x.slice(6)}`;
 }
 
 /** Renglones del horario: "Lunes a viernes 10:00–20:00; Domingo cerrado" → [[día, abre, cierra] | [día, 'Cerrado']]. */
@@ -192,7 +192,7 @@ body.l-navaja .nq-hero-foto figure{margin:0;border-radius:clamp(60px,7vw,100px) 
 .nq-hero-foto img{display:block;width:100%;aspect-ratio:1.02;object-fit:cover}
 .nq-sello{position:absolute;left:14%;top:50%;transform:translateY(-50%);width:clamp(130px,12.6vw,180px);aspect-ratio:1;display:grid;place-items:center;color:#FFFFFF!important;text-decoration:none!important}
 .nq-sello-c{position:absolute;inset:0;width:100%;height:100%;fill:currentColor;font:600 11.5px/1 'Plus Jakarta Sans',sans-serif;letter-spacing:.2em;text-transform:uppercase;animation:nq-gira 22s linear infinite;filter:drop-shadow(0 1px 3px rgba(0,0,0,.45))}
-.nq-sello::before{content:"";position:absolute;inset:6%;border-radius:50%;background:radial-gradient(circle,rgba(0,0,0,.34) 0,rgba(0,0,0,.18) 62%,transparent 72%)}
+.nq-sello::before{content:"";position:absolute;inset:6%;border-radius:50%;background:radial-gradient(circle,rgba(0,0,0,.62) 0,rgba(0,0,0,.45) 62%,transparent 72%)}
 .nq-sello span{position:relative;font:500 14px/1 'Plus Jakarta Sans',sans-serif;text-shadow:0 1px 4px rgba(0,0,0,.5)}
 .nq-sello:hover span{text-decoration:underline}
 @keyframes nq-gira{to{transform:rotate(360deg)}}

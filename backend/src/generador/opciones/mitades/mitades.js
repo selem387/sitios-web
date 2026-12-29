@@ -69,7 +69,7 @@ body.l-mitades .barra{display:none}
 /* portada partida */
 .md-hero{display:grid;grid-template-columns:1fr 1fr;min-height:100svh}
 .md-hero-txt{display:flex;flex-direction:column;justify-content:space-between;padding:clamp(28px,3.5vw,52px) clamp(20px,4.4vw,64px) clamp(40px,8vh,110px)}
-.md-marca{font:700 clamp(20px,1.6vw,24px)/1 var(--ft);text-transform:uppercase;letter-spacing:.04em;margin:0}
+.md-marca{font:700 clamp(20px,1.6vw,24px)/1.3 var(--ft);text-transform:uppercase;letter-spacing:.04em;margin:0}
 .md-marca img{height:clamp(30px,3vw,44px);width:auto}
 .md-hero h1{font-size:clamp(44px,5vw,74px);line-height:1.22;margin:0;max-width:12ch}
 .md-hero-foto{margin:0;position:relative;min-height:60svh}
@@ -136,7 +136,7 @@ body.l-mitades .wa{background:var(--md-naranja)}
 @media (max-width:820px){
   .md-hero,.md-par,body.l-mitades .contacto .wrap{grid-template-columns:1fr}
   .md-hero-foto{order:-1;min-height:56svh}
-  .md-hero-txt{min-height:44svh;gap:40px}
+  .md-hero-txt{min-height:44svh;gap:40px;position:relative;z-index:1;background:#FFFFFF;padding-top:34px}
   .md-par{min-height:0}.md-der .md-par-foto{order:0}
   .md-par-foto{min-height:62vw}
   body.l-mitades .contacto .datos,body.l-mitades .contacto h2,body.l-mitades .contacto .btn{grid-column:1;grid-row:auto}

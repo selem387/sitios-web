@@ -153,25 +153,28 @@ test('el texto de "El salón" no cuenta un origen que nadie dio ni dice lo que n
 });
 
 test('la página de un salón no afirma lo que nadie dijo; lo que cuentan sus clientas sí vale (George Márquez Salón)', async () => {
-  const { prometeDeMas, cuidarSalon, describirSalon, SIN_PROMESA } = await import('../src/generador/giros/belleza_textos.js');
-  for (const t of ['Alisa y da forma, sin formol.', 'Para recuperar la salud y vitalidad del cabello', 'Tratamiento reparador', 'Color duradero', 'Te lo garantizamos', 'Uñas sin maltratar', 'Trabajamos con un equipo pequeño', '0% formol', 'No contiene formol', 'Reconstrucción capilar', 'Previene la caída', 'Con certificación internacional', 'Más de 20 años de experiencia', 'Hidrata a profundidad']) assert.ok(prometeDeMas(t), t);
+  const { prometeDeMas, cuidarSalon, neutra } = await import('../src/generador/giros/belleza_textos.js');
+  for (const t of ['Alisa y da forma, sin formol.', 'Para recuperar la salud y vitalidad del cabello', 'Tratamiento reparador', 'Color duradero', 'Te lo garantizamos', 'Uñas sin maltratar', 'Trabajamos con un equipo pequeño', '0% formol', 'No contiene formol', 'Reconstrucción capilar', 'Previene la caída', 'Con certificación internacional', 'Más de 20 años de experiencia', 'Hidrata a profundidad', 'Planchado suave con nanopartículas', 'Con keratina pura', 'Con técnicas precisas']) assert.ok(prometeDeMas(t), t);
   for (const t of ['Corte a tu medida con lavado', 'Rizado permanente', 'Peinado para fiestas y bodas', 'Color completo o retoque de raíz', 'Certificados de regalo', 'Reparación de uñas rotas', 'No atendemos sin cita', 'Salud y Belleza Mérida', 'Nuestro equipo de estilistas te recibe', 'Brillo intenso para labios', 'Limpieza facial profunda']) assert.ok(!prometeDeMas(t), t);
   assert.ok(!prometeDeMas('Alisado sin formol', 'Me encanta que es sin formol'));
-  const brief = { negocio: { subtipo: 'belleza' }, oferta: { diferenciador: 'Trato amable. Reparan tu cabello.', items: [{ nombre: 'Alisado', descripcion_corta: 'Alisa sin formol' }, { nombre: 'Corte', descripcion_corta: 'Corte con lavado' }] }, faq: [{ pregunta: '¿Daña?', respuesta: 'No, es sin químicos' }], confianza: {} };
-  const textos = { sobre: 'Un salón en Caucel. Cuidamos la salud de tu cabello.', variantes: [{ titular: 'Cabello sano siempre', subtitulo: 'Agenda tu cita.' }, { titular: 'Tu próximo corte', subtitulo: 'Color duradero. Estamos en Caucel.' }] };
-  const c = cuidarSalon(brief, textos);
-  assert.equal(c.brief.oferta.items[0].descripcion_corta, SIN_PROMESA[0]); assert.equal(c.brief.oferta.items[1].descripcion_corta, 'Corte con lavado');
-  assert.equal(c.brief.oferta.diferenciador, 'Trato amable.'); assert.equal(c.brief.faq.length, 0); assert.equal(c.textos.sobre, 'Un salón en Caucel.');
-  assert.deepEqual(c.textos.variantes.map((v) => v.titular), ['Tu próximo corte', 'Tu próximo corte']); assert.equal(c.textos.variantes[1].subtitulo, 'Estamos en Caucel.');
-  assert.equal(brief.oferta.items[0].descripcion_corta, 'Alisa sin formol', 'no cambia el original');
+  const brief = { negocio: { nombre: 'Luna Salón', giro_texto: 'Centro de estética', subtipo: 'belleza' }, contacto: { direccion: { calle: 'Plaza Luna 31' } }, oferta: { diferenciador: 'Trato amable. Reparan tu cabello.', items: [{ nombre: 'Keratina espejo', descripcion_corta: 'Alisa sin formol' }, { nombre: 'Corte', descripcion_corta: 'Corte con lavado' }, { nombre: 'Masaje' }] }, faq: [{ pregunta: '¿Daña?', respuesta: 'No, es sin químicos' }], confianza: {} };
+  const textos = { sobre: 'Luna Salón es un centro de estética en Caucel. Cuidamos la salud de tu cabello.', info: ['Plaza Luna 31', 'Atención rápida'], variantes: [{ titular: 'Cabello sano siempre', subtitulo: 'Agenda tu cita.', cta: 'Llega sin perder tiempo' }, { titular: 'Tu próximo corte', subtitulo: 'Sin esperas innecesarias. Estamos en Caucel.', cta: 'Envíanos una foto' }, { titular: 'Plaza Luna 31, Caucel', cta: 'Revisa los servicios' }, { titular: 'La atención es increíble', cta: 'Reserva tu cita' }] };
+  const antes = JSON.stringify([brief, textos]), c = cuidarSalon(brief, textos), t = c.textos.variantes.map((v) => v.titular);
+  assert.deepEqual(c.brief.oferta.items.map((x) => x.descripcion_corta), [neutra('Keratina'), 'Corte con lavado', neutra('Masaje', 2)]); assert.ok(c.brief.oferta.items.every((x) => !prometeDeMas(x.descripcion_corta)));
+  assert.equal(c.brief.oferta.diferenciador, 'Trato amable.'); assert.equal(c.brief.faq.length, 0); assert.equal(c.brief.negocio.giro_texto, 'Salón de belleza'); assert.equal(c.textos.sobre, 'Luna Salón es un salón de belleza en Caucel.');
+  assert.equal(t[1], 'Tu próximo corte'); assert.equal(new Set(t).size, 4, 'cada página con el suyo'); assert.ok(t.every((x) => x && !/sano|Plaza|increíble/.test(x)));
+  assert.deepEqual(c.textos.variantes.map((v) => v.cta), ['Agenda tu cita', 'Envíanos una foto', 'Agenda tu cita', 'Reserva tu cita']); assert.equal(c.textos.variantes[1].subtitulo, 'Estamos en Caucel.'); assert.deepEqual(c.textos.info, ['Plaza Luna 31']);
+  assert.equal(JSON.stringify([brief, textos]), antes, 'no cambia los originales');
   // Lo que el dueño le contó a Ari de sus servicios no se borra; y nunca queda un titular vacío.
-  const suyo = { ...brief, oferta: { items: [{ nombre: 'Color', descripcion_corta: 'Tintes sin amoniaco' }] }, negocio: { nombre: 'Luna' } }, uno = { variantes: [{ titular: 'Cabello sano' }], sobre: 'Usamos tintes sin amoniaco.', info: ['Sin amoniaco', 'Sin formol'] };
-  assert.equal(cuidarSalon(suyo, uno, { dueno: true }).textos.sobre, 'Usamos tintes sin amoniaco.'); assert.deepEqual(cuidarSalon(suyo, uno, { dueno: true }).textos.info, ['Sin amoniaco']);
-  assert.equal(cuidarSalon(suyo, uno).textos.sobre, ''); assert.equal(cuidarSalon(suyo, uno).textos.variantes[0].titular, 'Tu cita en Luna');
-  let pidio = 0; const con = (t) => async (o) => { pidio++; assert.deepEqual(JSON.parse(o.contenido), { s1: 'Alisado' }); return { data: { s1: t } }; };
-  assert.equal((await describirSalon(brief, textos, { pedir: con('Cabello lacio, con cita previa') })).textos.descripciones.Alisado, 'Cabello lacio, con cita previa');
-  assert.equal((await describirSalon(brief, textos, { pedir: con('Repara y alisa') })).textos.descripciones.Alisado, SIN_PROMESA[0]);
-  assert.equal((await describirSalon(brief, textos, { pedir: async () => { throw new Error('sin red'); } })).textos.descripciones.Alisado, SIN_PROMESA[0]); assert.equal(pidio, 2);
+  const suyo = { negocio: { nombre: 'Luna' }, oferta: { items: [{ nombre: 'Color', descripcion_corta: 'Tintes sin amoniaco' }] }, confianza: {} }, uno = { variantes: [{ titular: 'Cabello sano' }], sobre: 'Usamos tintes sin amoniaco.', info: ['Sin amoniaco', 'Sin formol'] };
+  assert.equal(cuidarSalon(suyo, uno, { dueno: true }).textos.sobre, 'Usamos tintes sin amoniaco.'); assert.deepEqual(cuidarSalon(suyo, uno, { dueno: true }).textos.info, ['Sin amoniaco']); assert.deepEqual(cuidarSalon(suyo, uno, { dueno: true }).brief, suyo);
+  assert.equal(cuidarSalon(suyo, uno).textos.sobre, ''); assert.ok(cuidarSalon(suyo, uno).textos.variantes[0].titular);
+});
+
+test('la dirección de un salón en una plaza lleva su número de local', async () => {
+  const { conLocal } = await import('../src/prospectos/construir.js');
+  assert.equal(conLocal('Plaza Luna 31', 'Calle 31, Plaza Luna 31-Local 15 por 20, Caucel'), 'Plaza Luna 31, local 15'); assert.equal(conLocal('Calle 60 455', 'Calle 60 455, Centro'), 'Calle 60 455');
+  assert.equal(conLocal('Calle 5 local 3', 'Calle 5 Local 3'), 'Calle 5 local 3'); assert.equal(conLocal('', 'Local 3'), '');
 });
 
 test('el brief que llega entero como texto, con saltos de línea o comillas de una reseña, se entiende', async () => {
@@ -183,4 +186,5 @@ test('el brief que llega entero como texto, con saltos de línea o comillas de u
 test('un nombre largo cabe entero al pie de Tablero y de Navaja', async () => {
   const { CSS_NAVAJA } = await import('../src/generador/opciones/navaja/navaja.js');
   assert.match(CSS_NAVAJA, /\.nq-pie-logo \.nq-marca b\{white-space:normal;overflow:visible/);
+  const { telefono } = await import('../src/generador/opciones/navaja/navaja.js'); assert.equal(telefono('9991112233'), '999 111 2233'); assert.equal(telefono('5511112233'), '55 1111 2233');
 });

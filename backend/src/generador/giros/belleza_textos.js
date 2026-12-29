@@ -4,40 +4,43 @@ import { PROMESAS_SALON } from '../../mes/belleza.js';
 
 const TRATAMIENTO = [/\bformol\b|\bformald\w*|\b(?:sin|cero|0 ?%) (?:qu[ií]micos?|parabenos|sulfatos)\b/i, /\bsalud (?:de|del|y vitalidad|capilar)\b|\bvitalidad\b|\bsan(?:ar|a)\b|\bcura(?:r|n|tiv\w*)?\b/i,
   /\brepar(?:a|an|ar|ador|adora|adores)\b(?! (?:de )?(?:tus |las |una )?u[ñn]a)|\breconstru\w*|\bfortalec\w*|\bregenera\w*|\brestaura(?:r|ci[oó]n|dor\w*)?\b|\bprev(?:iene|ienen|enir)\b/i, /\bdurader\w*|\bgarantiz\w*|\bcertificaci[oó]n\w*|\bcertificad[oa]s? (?:en|por|internacional\w*)\b/i,
-  /\bequipo (?:peque[ñn]o|chico|grande|familiar|de (?:\d+|dos|tres|cuatro|cinco|seis))\b/i, /\ba\u00f1os de experiencia\b|\bm[aá]s de \d+ a\u00f1os\b/i, /\breduc\w* el frizz\b|\bbrillo intenso\b(?! para)|\ba profundidad\b/i];
+  /\bequipo (?:peque[ñn]o|chico|grande|familiar|de (?:\d+|dos|tres|cuatro|cinco|seis))\b/i, /\ba\u00f1os de experiencia\b|\bm[aá]s de \d+ a\u00f1os\b/i, /\bnanopart\w*|\b(?:k|qu)eratina pura\b|\bt[eé]cnicas?\b/i, /\breduc\w* el frizz\b|\bbrillo intenso\b(?! para)|\ba profundidad\b/i];
 const REGLAS = [...PROMESAS_SALON, ...TRATAMIENTO];
-/** Lo que se dice en lugar de una descripción que promete de más. */
+/** Lo que se dice de un servicio cuando nadie contó en qué consiste: qué hacer para pedirlo, nunca cómo se hace ni qué logra (28-dic-2026: la IA, a la que se le
+ * pidió no inventar, contestó "planchado suave con nanopartículas" y "keratina pura"). */
+const DE_SERVICIO = [[/balayage|mechas|luces|babylights|rayitos/i, 'Manda una foto de referencia y lo platicamos.'], [/color|tinte/i, 'Manda una foto del tono que buscas.'], [/keratina|queratina/i, 'Pregúntanos cómo se hace y cuánto tarda.'],
+  [/nanoplast|alisad|laciad|b[oó]tox/i, 'Escríbenos y te explicamos en qué consiste.'], [/tratamiento|hidrata/i, 'Cuéntanos cómo está tu cabello y te decimos cuál.'], [/corte/i, 'Dinos cómo lo quieres o manda una foto.'], [/peinad/i, 'Para una fiesta o para un día cualquiera.'],
+  [/maquilla/i, 'Cuéntanos para qué ocasión lo quieres.'], [/manicur|pedicur|u[ñn]as|gel/i, 'Elige tu color o manda el diseño que te gusta.'], [/ceja|pesta/i, 'Dinos qué forma te gusta.'], [/barba/i, 'Dinos cómo la quieres.'], [/facial/i, 'Pregúntanos en qué consiste.'], [/depila/i, 'Pregúntanos por la zona que necesitas.']];
 export const SIN_PROMESA = ['Escríbenos y te contamos cómo es.', 'Pregúntanos qué incluye.', 'Platícanos qué buscas y te decimos.'];
+export const neutra = (nombre, k = 0) => DE_SERVICIO.find(([x]) => x.test(String(nombre || '')))?.[1] || SIN_PROMESA[k % SIN_PROMESA.length];
+/** En voz del salón y sin comillas: elogios que se da solo, rapidez y ubicación "fácil". No valen aunque una clienta lo haya dicho: va en su reseña. */
+const PRESUME = /\bincre[ií]ble|\bprecios[oa]s?\b|\b(?:el|la|los|las) mejor(?:es)?\b|\baccesibles?\b|\bf[aá]cil de encontrar\b|\br[aá]pid[oa]\w*|\bsin (?:perder|p[eé]rdida de) tiempo\b|\besperas?\b/i;
+/** Un botón que abre WhatsApp dice eso, o para qué. */
+const BOTON = /\bcita\b|agend|reserv|escr[ií]b|pregunt|foto|cotiza|whats|mensaje|plat[ií]ca|cu[eé]nta/i;
+const TITULARES = ['Cuéntanos qué te quieres hacer', 'Manda una foto de lo que buscas y lo platicamos', 'Agenda tu cita por WhatsApp'];
 
 /** ¿Promete algo que no está en `dicho` (sus reseñas y su historia)? */
 export const prometeDeMas = (texto, dicho = '') => REGLAS.some((x) => { const h = x.exec(String(texto || '').replace(/\bno (?:\S+ ){0,3}sin (?:previa )?cita\b/gi, '')); return h && !new RegExp(h[0].replace(/[.*+?^${}()|[\]\\]/g, '\\$&'), 'i').test(dicho); });
-/** Quita las frases que prometen de más. */
-export const sinPromesaDeSalon = (texto, dicho = '') => (String(texto || '').match(/[^.!?]+[.!?]*/g) || []).filter((f) => !prometeDeMas(f, dicho)).join('').trim();
 
 /** Lo que sí está dicho: sus reseñas y su historia. dueno: además lo que el dueño contó de sus servicios (el brief de Ari); el de un prospecto lo escribió la IA. */
 const dichoDe = (brief = {}, dueno = false) => [dueno && JSON.stringify([brief.oferta, brief.faq, brief.negocio]), brief.confianza?.historia_corta, ...(brief.confianza?.testimonios || []).map((t) => t?.texto)].filter(Boolean).join(' · ');
-/** El brief y los textos de un salón, sin promesas. Ninguno de los dos se cambia: devuelve copias. vacias: la descripción que promete queda en blanco. */
-export function cuidarSalon(brief = {}, textos = {}, { vacias = false, dueno = false } = {}) {
-  const dicho = dichoDe(brief, dueno), frases = (l) => l.filter((x) => typeof x !== 'string' || !prometeDeMas(x, dicho)), otra = (t, k) => (t && prometeDeMas(t, dicho) ? (vacias ? '' : SIN_PROMESA[k % SIN_PROMESA.length]) : t);
-  const items = (brief.oferta?.items || []).map((x, k) => (x && typeof x === 'object' ? { ...x, descripcion_corta: otra(x.descripcion_corta, k) } : x));
-  const variantes = (textos.variantes || []).map((v) => v && { ...v, titular: prometeDeMas(v.titular, dicho) ? '' : v.titular, subtitulo: sinPromesaDeSalon(v.subtitulo, dicho) }), bien = variantes.filter((v) => v?.titular);
+/** El brief y los textos de un salón, sin promesas. Ninguno de los dos se cambia: devuelve copias. dueno: el brief es de su dueño (Ari) y se respeta. */
+export function cuidarSalon(brief = {}, textos = {}, { dueno = false } = {}) {
+  // Google llama "centro de estética" a un salón que en su nombre dice "Salón" (George Márquez Salón).
+  const deBelleza = /centro de est[eé]tica/i.test(brief.negocio?.giro_texto || '') && /\bsal[oó]n\b|peluquer/i.test(brief.negocio?.nombre || '');
+  if (deBelleza) { const x = (o) => JSON.parse(JSON.stringify(o).replace(/centro de est[eé]tica/g, 'salón de belleza').replace(/Centro de est[eé]tica/g, 'Salón de belleza')); brief = { ...brief, negocio: x(brief.negocio) }; textos = x(textos); }
+  const dicho = dichoDe(brief, dueno), mal = (t) => prometeDeMas(t, dicho), presume = (t) => mal(t) || PRESUME.test(t || ''), frases = (l) => l.filter((x) => typeof x !== 'string' || !presume(x));
+  const suelto = (t) => (String(t || '').match(/[^.!?]+[.!?]*/g) || []).filter((f) => !presume(f)).join('').trim();
+  const items = (brief.oferta?.items || []).map((x, k) => (x && typeof x === 'object' ? { ...x, descripcion_corta: x.descripcion_corta && !mal(x.descripcion_corta) ? x.descripcion_corta : neutra(x.nombre, k) } : x));
+  // Su dirección no es un titular.
+  const calle = String(brief.contacto?.direccion?.calle || brief.ubicacion?.calle || '').split(',')[0].trim().toLowerCase(), sirve = (t) => t && !presume(t) && !(calle.length > 5 && t.toLowerCase().includes(calle));
+  const nuevos = [...TITULARES, `Tu cita en ${brief.negocio?.nombre || 'el salón'}`]; let j = 0;
+  const variantes = (textos.variantes || []).map((v) => v && { ...v, titular: sirve(v.titular) ? v.titular : nuevos[j++ % nuevos.length], subtitulo: suelto(v.subtitulo), cta: BOTON.test(v.cta || '') && !presume(v.cta) ? v.cta : 'Agenda tu cita' });
   return {
-    brief: { ...brief, oferta: { ...brief.oferta, items, diferenciador: sinPromesaDeSalon(brief.oferta?.diferenciador, dicho) }, faq: (brief.faq || []).filter((x) => !prometeDeMas(x?.respuesta, dicho)) },
-    textos: { ...textos, sobre: sinPromesaDeSalon(textos.sobre, dicho), variantes: variantes.map((v, k) => (v && !v.titular ? { ...v, titular: bien.length ? bien[k % bien.length].titular : `Tu cita en ${brief.negocio?.nombre || 'el salón'}` } : v)),
+    brief: dueno ? brief : { ...brief, oferta: { ...brief.oferta, items, diferenciador: suelto(brief.oferta?.diferenciador) }, faq: (brief.faq || []).filter((x) => !mal(x?.respuesta)) },
+    textos: { ...textos, sobre: suelto(textos.sobre), variantes,
       ...(Array.isArray(textos.info) ? { info: frases(textos.info) } : {}), ...Object.fromEntries(['destacados', 'categorias', 'visita'].filter((k) => typeof textos[k] === 'string').map((k) => [k, frases([textos[k]])[0] || ''])),
-      ...(textos.descripciones ? { descripciones: Object.fromEntries(Object.entries(textos.descripciones).map(([n, t], k) => [n, otra(t, k)])) } : {}),
-      ...(textos.diapositivas ? { diapositivas: textos.diapositivas.filter((x) => !prometeDeMas(`${x?.titular} ${x?.apoyo}`, dicho)) } : {}) },
+      ...(textos.descripciones ? { descripciones: Object.fromEntries(Object.entries(textos.descripciones).map(([n, t], k) => [n, t && !mal(t) ? t : neutra(n, k)])) } : {}),
+      ...(textos.diapositivas ? { diapositivas: textos.diapositivas.filter((x) => !presume(`${x?.titular} ${x?.apoyo}`)).map((x) => ({ ...x, ...(x.cta && !BOTON.test(x.cta) ? { cta: 'Agenda tu cita' } : {}) })) } : {}) },
   };
-}
-
-/** Las descripciones que quedaron en blanco, escritas otra vez con una sola llamada corta; la que vuelva a prometer se cambia por una invitación a escribir. */
-export async function describirSalon(brief = {}, textos = {}, { pedir }) {
-  const limpio = cuidarSalon(brief, textos, { vacias: true }), dicho = dichoDe(brief), de = limpio.textos.descripciones || {};
-  const faltan = (limpio.brief.oferta?.items || []).filter((x) => x?.nombre && !x.descripcion_corta && !de[x.nombre]).map((x) => x.nombre);
-  if (!faltan.length) return limpio;
-  const llaves = faltan.map((n, k) => `s${k + 1}`), props = Object.fromEntries(llaves.map((l) => [l, { type: 'string' }]));
-  const d = await pedir({ system: 'Describes servicios de un salón de belleza para su página. Una línea de máximo 80 caracteres por servicio, en español de México, que diga qué se le hace a la clienta o cuándo pedirlo. No digas qué logra ni cuánto dura: nada de reparar, fortalecer, salud, sin formol, garantías, técnicas, marcas ni precios. Sin emojis. Usa las mismas llaves.', contenido: JSON.stringify(Object.fromEntries(faltan.map((n, k) => [llaves[k], n]))), schema: { type: 'object', properties: props, required: llaves }, max_tokens: 700 })
-    .then((r) => r?.data || {}).catch((err) => { console.error('[salon] descripciones', err.message); return {}; });
-  const nuevas = Object.fromEntries(faltan.map((n, k) => { const t = typeof d[llaves[k]] === 'string' ? d[llaves[k]].trim() : ''; return [n, t && t.length <= 110 && !prometeDeMas(t, dicho) ? t : SIN_PROMESA[k % SIN_PROMESA.length]]; }));
-  return { brief: limpio.brief, textos: { ...limpio.textos, descripciones: { ...de, ...nuevas } } };
 }
