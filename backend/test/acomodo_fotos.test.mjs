@@ -196,8 +196,17 @@ test('los detalles de diseño solo entran en las propuestas nuevas', async () =>
 
 test('el correo lleva el tamaño que lo deja en un renglón (Bistró y Cantina)', async () => {
   const b = { ...brief, contacto: { ...brief.contacto, email: 'coyotemayarestaurante@hotmail.com' } };
-  for (const [letra, em] of [['AI', 0.8], ['AJ', 0.66]]) {
+  for (const [letra, em] of [['AI', 0.6], ['AJ', 0.66]]) {
     const h = (await renderPropuestas(b, material('coyote'), textos(true), { mapa: 'nuevo', solo: letra })).paginas[0].html;
     assert.ok(h.includes(`--letras:${(33 * em).toFixed(1)}`), letra);
+  }
+});
+
+test('un correo largo se parte antes de la arroba, no a media palabra; lo ya hecho no cambia', async () => {
+  const b = { ...brief, contacto: { ...brief.contacto, email: 'coyotemayarestaurante@hotmail.com' } };
+  for (const letra of TODAS) for (const nuevo of [true, false]) {
+    const h = (await renderPropuestas(b, material('coyote'), textos(nuevo), { mapa: 'nuevo', solo: letra })).paginas[0].html;
+    assert.ok(h.includes('href="mailto:coyotemayarestaurante@hotmail.com"'), letra);
+    assert.equal(h.includes('coyotemayarestaurante<wbr>@hotmail.com'), nuevo, `${letra} ${nuevo}`);
   }
 });
