@@ -23,7 +23,7 @@
 //
 // Técnica: CSS nativo (position: sticky, bordes de pincel en SVG, contornos punteados con border dashed). Un script
 // corto cambia las reseñas; con "reducir movimiento" no cambian solas.
-import { sinPlatillos, repartidor } from '../../kit/acomodo_fotos.js';
+import { portadaSinLetrero, sinPlatillos, repartidor } from '../../kit/acomodo_fotos.js';
 import { esc } from '../../kit/utiles.js';
 import { lineasHorario } from '../../kit/horas.js';
 import { enlacesRedes } from '../../iconos_redes.js';
@@ -97,7 +97,7 @@ export function datosAntojo(d) {
     titular: t.titular || '', subtitulo: t.subtitulo || '', cta: t.cta || 'Pide por WhatsApp', visita: t.visita || 'Visítanos',
     destacados: t.destacados || 'Lo más pedido', categorias: t.categorias || 'Nuestra carta', info: (t.info || d.info || []).filter(Boolean).slice(0, 3),
     historia: String(t.sobre || brief.confianza?.historia_corta || '').trim(), promo: d.promo || brief.oferta?.promocion_actual || '',
-    grupos, productosF, reales, acomodo: !!d.acomodo, portada: d.acomodo ? d.portada || null : null, docs: [...(d.menuDocs || d.menu?.docs || []), ...(d.menus || [])], testimonios: d.testimonios || [],
+    grupos, productosF, reales, acomodo: !!d.acomodo, portada: d.acomodo ? portadaSinLetrero(d.portada || null, reales) : null, docs: [...(d.menuDocs || d.menu?.docs || []), ...(d.menus || [])], testimonios: d.testimonios || [],
     horario: d.horarios || (typeof c.horarios === 'string' ? c.horarios : ''), direccion: dir, ciudad: c.direccion?.ciudad || brief.negocio?.ciudad || '',
     tel: d.tel || '', email: d.email || c.email || '', redes: d.redes || [],
   };

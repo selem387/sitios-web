@@ -98,6 +98,15 @@ export function portadasPorTitular({ reales = [], variantes = [], n = 0, colonia
   return out;
 }
 
+const CON_LETRERO = /\b(fachadas?|exterior(es)?|letreros?|rotulos?|anuncios?|menus?|pizarron|neon)\b/;
+/** Portada con el titular encima de la foto (AK): si la foto trae el letrero del negocio, los dos textos se enciman
+ *  (29-dic-2026, Coyote Maya). Se cambia por otra del lugar sin letrero; si no hay, se queda la misma. */
+export function portadaSinLetrero(portada, reales = []) {
+  if (!portada || !CON_LETRERO.test(k0(`${portada.nombre || ''} ${portada.alt || ''}`))) return portada;
+  const otras = reales.filter((x) => x.url && x.url !== portada.url && temaFoto(x) === 'local' && !deTemporada(x) && !CON_LETRERO.test(k0(`${x.nombre || ''} ${x.alt || ''}`)));
+  return otras.find((x) => x.ancho > x.alto * 1.05) || otras[0] || portada;
+}
+
 /**
  * Reparte las fotos entre los lugares de una plantilla; cada una sale una sola vez.
  * local(): el lugar o su gente; si ya no hay, una de comida (mejor que un hueco). gente(): igual, primero las de personas.
