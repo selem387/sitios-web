@@ -76,7 +76,7 @@ export const TEXTO_VER_MAS = 'Ver más';
 function barraVista(n) {
   const lista = `${String(process.env.PROSPECCION_EQUIPO_URL || 'https://websites.timewins.ai').replace(/\/$/, '')}/negocios#por-enviar`;
   return `<style>.vb{position:sticky;top:0;z-index:5;background:#fff;border-bottom:1px solid #DEE0E3;display:flex;flex-wrap:wrap;align-items:center;gap:8px 20px;padding:10px 16px;color:#1A1D23;font-family:'Plus Jakarta Sans',system-ui,sans-serif}.vb div{flex:1 1 220px}.vb b{display:block;font-size:14px}.vb p{font-size:13px;color:#4F5664}.vb a{display:inline-flex;align-items:center;justify-content:center;min-height:40px;padding:0 14px;border:1px solid #DEE0E3;border-radius:8px;color:#385E94;font-weight:600;font-size:14px;text-decoration:none}@media(max-width:520px){.vb a{width:100%}}</style>
-<div class="vb"><div><b>Vista del negocio</b><p>Así ve ${esc(n.nombre)} su liga. Aquí no se manda nada.</p></div><a href="${esc(lista)}">Volver a Por enviar</a></div>`;
+<div class="vb"><div><b>Vista del negocio</b><p>Así ve ${esc(n.nombre)} sus páginas. Aquí no se manda nada.</p></div><a href="${esc(lista)}">Volver a Por enviar</a></div>`;
 }
 /** Botones que en la vista del equipo no hacen nada: lo dicen al tocarlos. */
 const JS_SOLO = `document.addEventListener('click',function(e){var a=e.target.closest('[data-solo]');if(!a)return;e.preventDefault();var t=document.getElementById('solo');if(!t){t=document.createElement('p');t.id='solo';t.setAttribute('role','status');t.style.cssText='position:fixed;left:50%;bottom:24px;transform:translateX(-50%);z-index:9;background:#fff;color:#1A1D23;border:1px solid #DEE0E3;border-radius:12px;padding:14px;width:max-content;max-width:calc(100vw - 32px);box-shadow:0 4px 10px rgba(56,94,148,.25);font-size:14px';document.body.appendChild(t)}t.textContent='Ese botón es del negocio. En esta vista no hace nada.';t.hidden=false;clearTimeout(window.solo_t);window.solo_t=setTimeout(function(){t.hidden=true},5000)});`;
@@ -89,7 +89,7 @@ export function selectorProspecto(n, base, { equipo = false, desdeLista = false,
   // Con una sola liga (recorrido.js): elegir aquí lleva al paso que sigue, no a WhatsApp.
   const guiado = enRecorrido(n), elige = (i) => (guiado && !equipo ? `<form method="post" action="${base}/r/${n.folio}/elegir/${i}"><button class="btn wa" type="submit">Me gusta esta</button></form>` : `<a class="btn wa" ${suyo(`${base}/w/${n.folio}/${i}`)}>Me gusta esta</a>`);
   // Lo que sigue depende de qué quiso ver primero (que_primero.js) y de si sus publicaciones ya se pueden ver. mes: recorrido.mesDelNegocio().
-  const antes = guiado && mes && primeroDe(n) === 'publicaciones' ? 'publicaciones' : null, eligio = Boolean(n.recorrido?.eligio_en);
+  const antes = guiado && mes && n.recorrido.pubs_en && primeroDe(n) === 'publicaciones' ? 'publicaciones' : null, eligio = Boolean(n.recorrido?.eligio_en);
   const luego = antes || eligio ? 'Después escoges tu dominio y tu plan.' : mes ? `Enseguida ves las ${mes.total} publicaciones que preparamos para ti.` : 'Estamos terminando tus publicaciones y las vas a ver en esta misma liga.';
   const otra = !guiado || !mes ? '' : antes || eligio ? `<p class="otra"><a ${suyo(esc(mes.liga))}>Volver a ver mis publicaciones</a></p>` : `<form class="otra" method="post" action="${base}/r/${n.folio}/primero"><input type="hidden" name="que" value="publicaciones"><button type="${equipo ? 'button" data-solo="1' : 'submit'}">Ver primero mis publicaciones</button></form>`;
   const css = `${guiado ? '.otra{text-align:center;margin-top:26px}.otra a,.otra button{background:none;border:0;padding:12px;font:inherit;color:#6B5E52;text-decoration:underline;cursor:pointer}' : ''}${guiado ? `${CSS_PASOS}.acc form{flex:1 1 120px;display:flex}` : ''}header{text-align:center;max-width:640px;margin:0 auto}h1{font-size:clamp(28px,6vw,42px);margin-top:6px}header p{margin-top:10px;color:#6B5E52}
@@ -200,7 +200,7 @@ async function opcionHtml(n, i, base, { vista = false, equipo = false, desdeList
   // Una oculta solo la ve el equipo, y el equipo edita en su prueba (?eq=1): sin eso el editor decía "No encontrada".
   const acciones = { cambios: `${base}/p/${n.folio}/${i}/editar${equipo || ocultas(n).has(i) ? '?eq=1' : ''}` };
   const elegir = !equipo && enRecorrido(n) && n.pago_estado !== 'pagado' ? { url: `${base}/r/${n.folio}/elegir/${i}`, texto: 'Elegir esta página' } : null;
-  return conBarraBorrador(html, { acciones, modo: 'ir', elegir, volver: { url: `${base}/p/${n.folio}${equipo ? `?eq=1${desdeLista ? '&de=negocios' : ''}` : elegir ? '?elegir=1' : ''}`, texto: `‹ ${textoVerLas(n)}` } });
+  return conBarraBorrador(html, { acciones, modo: 'ir', elegir, volver: { url: `${base}/p/${n.folio}${equipo ? `?eq=1${desdeLista ? '&de=negocios' : ''}` : '?elegir=1'}`, texto: `‹ ${textoVerLas(n)}` } });
 }
 
 /** Lo que ha hecho el negocio y lo que se le ha mandado, para su ficha. */

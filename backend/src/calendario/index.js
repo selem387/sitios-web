@@ -324,8 +324,11 @@ export function registerCalendarioRoutes(app, wrap, { q = db.q, mira = quienMira
     const x = await v.contexto(cal);
     if (!x) return null;
     if (x.pagado) return c.redirect(`/calendario/${cal.token}/listo`, 303);
+    // Sin haber elegido página todavía no hay plan que enseñarle.
+    const { equipo } = await quien(c, x), rec = await v.enLiga(cal, x);
+    if (!equipo && rec?.paso === 'pagina') return c.redirect(rec.sigue.url, 303);
     const p = await v.pasoPlan(cal, x);
-    return p ? c.html(paginaPlan(cal, PLANES, { ...p, equipo: (await quien(c, x)).equipo, prueba: x.prueba })) : c.redirect(`/calendario/${cal.token}#planes`, 303);
+    return p ? c.html(paginaPlan(cal, PLANES, { ...p, equipo, prueba: x.prueba })) : c.redirect(`/calendario/${cal.token}#planes`, 303);
   }));
   app.get('/calendario/:token/pagar/:plan', prospecto(async (c, cal, v) => {
     if ((await quien(c, await v.contexto(cal))).equipo) return c.html(paginaAviso('Vista del equipo', 'Aquí el negocio pasa a pagar su plan. Desde una cuenta del equipo no se abre el pago.'));
