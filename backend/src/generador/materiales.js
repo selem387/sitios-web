@@ -657,7 +657,9 @@ export async function textoPromocion(a, r, { negocio = '', leer = null } = {}) {
 }
 
 /** ¿El texto de una promoción trae de verdad un precio o un descuento? Una tarjeta de lealtad no lo es. */
-export const esOferta = (t) => { const x = [t?.titulo, t?.precio, t?.descripcion].filter(Boolean).join(' '); return /[$%]|\b\d ?x ?\d\b|descuento/i.test(x) && !/lealtad|cliente frecuente/i.test(x); };
+export const esOferta = (t, alt = '') => { const x = [t?.titulo, t?.precio, t?.descripcion].filter(Boolean).join(' '); return /[$%]|\b\d ?x ?\d\b|descuento/i.test(x) && !/lealtad|cliente frecuente|\btaza|\bsellos?\b/i.test(`${x} ${alt}`); };
+/** ¿La foto la tomó el sistema de su ficha de Google o de sus redes (no la mandó el negocio)? */
+export const laTomamos = (a) => /Google Maps|^De su |^Promoción en su |^Publicación de su |^Foto de perfil de sus redes/i.test(a?.nota || '') || a?.origen === 'redes';
 
 /** Analiza (o reutiliza el análisis guardado de) un asset de imagen y genera sus recortes. */
 // 12-dic-2026: el análisis distingue promociones ("promocion"). Las imágenes que antes salieron como flyer u "otro"
@@ -895,10 +897,11 @@ async function procesarMaterialesBase(entrevistaId, brief = {}, { aceptarLoQueHa
     const chuecas = new Set(analisis.filter((x) => (x.a.analisis?.portada_nota === 0 || (Object.values(x.a.analisis?.logo_sirve || {}).includes(false) && ['logo', 'promocion'].includes(x.r?.tipo))) && /Google Maps/i.test(x.a.nota || '')).map((x) => x.a.clave));
     if (chuecas.size && res.fotos.filter((f) => !chuecas.has(f.clave)).length >= 6) for (const k of ['fotos', 'trabajos', 'local', 'promociones', 'logos_extra', 'usables']) res[k] = res[k].filter((f) => !chuecas.has(f.clave));
   }
-  // Lo que Google tiene de un salón y parece promoción casi nunca lo es (la foto de su tarjeta de lealtad junto a una taza): solo si trae un precio o un descuento.
+  // Lo que tomamos de su Google o sus redes y parece promoción casi nunca lo es (la foto de su tarjeta de lealtad junto a una taza): solo si trae un precio o un descuento. Lo que mandó el negocio se queda.
   if (esSalon(brief)) {
-    const deGoogle = new Set(analisis.filter((x) => x.r.tipo === 'promocion' && /Google Maps/i.test(x.a.nota || '')).map((x) => x.a.clave));
-    const fuera = new Set(res.promociones.filter((f) => deGoogle.has(f.clave) && !esOferta(f.texto)).map((f) => f.clave));
+    const tomadas = new Set(analisis.filter((x) => x.r.tipo === 'promocion' && laTomamos(x.a)).map((x) => x.a.clave));
+    const fuera = new Set(res.promociones.filter((f) => tomadas.has(f.clave) && !esOferta(f.texto, f.alt)).map((f) => f.clave));
+    for (const f of res.promociones) console.log(`[materiales] promoción de salón ${f.clave}: ${fuera.has(f.clave) ? 'no se pone' : 'se pone'} · ${String(analisis.find((x) => x.a.clave === f.clave)?.a.nota || 'sin nota').slice(0, 40)} · ${String(f.alt || '').slice(0, 90)}`);
     if (fuera.size) for (const k of ['promociones', 'usables']) res[k] = res[k].filter((f) => !fuera.has(f.clave));
   }
   if (esSalon(brief)) for (const k of ['trabajos', 'local']) res[k].sort((p, q) => (p.calidad === 'regular') - (q.calidad === 'regular'));

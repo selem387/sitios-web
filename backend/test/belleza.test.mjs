@@ -163,7 +163,7 @@ test('la página de un salón no afirma lo que nadie dijo; lo que cuentan sus cl
   assert.deepEqual(c.brief.oferta.items.map((x) => x.descripcion_corta), [neutra('Keratina'), 'Corte con lavado', neutra('Masaje', 2)]); assert.ok(c.brief.oferta.items.every((x) => !prometeDeMas(x.descripcion_corta)));
   assert.equal(c.brief.oferta.diferenciador, 'Trato amable.'); assert.equal(c.brief.faq.length, 0); assert.equal(c.brief.negocio.giro_texto, 'Salón de belleza'); assert.equal(c.textos.sobre, 'Luna Salón es un salón de belleza en Caucel.');
   assert.equal(t[1], 'Tu próximo corte'); assert.equal(new Set(t).size, 4, 'cada página con el suyo'); assert.ok(t.every((x) => x && !/sano|Plaza|increíble/.test(x)));
-  assert.deepEqual(c.textos.variantes.map((v) => v.cta), ['Agenda tu cita', 'Envíanos una foto', 'Agenda tu cita', 'Reserva tu cita']); assert.equal(c.textos.variantes[1].subtitulo, 'Estamos en Caucel.'); assert.deepEqual(c.textos.info, ['Plaza Luna 31']);
+  assert.deepEqual(c.textos.variantes.map((v) => v.cta), ['Agenda tu cita', 'Agenda tu cita', 'Agenda tu cita', 'Reserva tu cita'] /* el mensaje que abre es para agendar, no para mandar una foto */); assert.equal(c.textos.variantes[1].subtitulo, 'Estamos en Caucel.'); assert.deepEqual(c.textos.info, ['Plaza Luna 31']);
   assert.equal(JSON.stringify([brief, textos]), antes, 'no cambia los originales');
   // Lo que el dueño le contó a Ari de sus servicios no se borra; y nunca queda un titular vacío.
   const suyo = { negocio: { nombre: 'Luna' }, oferta: { items: [{ nombre: 'Color', descripcion_corta: 'Tintes sin amoniaco' }] }, confianza: {} }, uno = { variantes: [{ titular: 'Cabello sano' }], sobre: 'Usamos tintes sin amoniaco.', info: ['Sin amoniaco', 'Sin formol'] };
@@ -196,4 +196,13 @@ test('los diseños de un salón: la firma no cruza el nombre, la foto no queda t
   assert.doesNotMatch(resenasDivan({ titulo: 'x', testimonios: [{ nombre: 'Ana', texto: 'Bien' }], capturas: [], img: () => '', ciudad: '' }), /<span><\/span>|Mérida/);
   const { esOferta } = await import('../src/generador/materiales.js');
   assert.ok(esOferta({ titulo: 'Corte y color', precio: '$350' })); assert.ok(esOferta({ titulo: '2x1 en manicure' })); assert.ok(!esOferta({ titulo: 'Tarjeta de lealtad', descripcion: 'Junta 10 y llévate 50% en un servicio' })); assert.ok(!esOferta({ titulo: 'George' }));
+});
+
+test('una taza con su tarjeta de lealtad no es promoción, y las frases de relleno no salen', async () => {
+  const { esOferta, laTomamos } = await import('../src/generador/materiales.js'), { cuidarSalon } = await import('../src/generador/giros/belleza_textos.js');
+  assert.ok(!esOferta({ titulo: 'Consigue un servicio', descripcion: '50% en tu visita 10' }, 'Tarjeta de lealtad junto a una taza con el logo'));
+  for (const nota of ['Foto de su ficha de Google Maps', 'Publicación de su Instagram', 'Promoción en su facebook: x', 'De su instagram: x']) assert.ok(laTomamos({ nota }), nota);
+  assert.ok(!laTomamos({ nota: 'La mandó el negocio por WhatsApp', origen: 'anuncio' })); assert.ok(!laTomamos({}));
+  const t = cuidarSalon({ negocio: { nombre: 'Luna' }, oferta: { items: [] } }, { variantes: [{ titular: 'Tu corte de cabello, hecho con atención real', subtitulo: 'Cada corte empieza con escucha, no con tijeras. Escríbenos.', cta: 'Envíanos una foto' }] }).textos.variantes[0];
+  assert.doesNotMatch(`${t.titular} ${t.subtitulo}`, /atención real|escucha/); assert.equal(t.cta, 'Agenda tu cita');
 });

@@ -101,6 +101,7 @@ body.l-tablero .g-eq img{border-radius:10px!important;aspect-ratio:3/4;object-fi
 body.l-tablero .contacto{background:transparent;margin-top:48px!important}
 body.l-tablero .contacto h2{font-size:clamp(36px,4vw,58px)}
 body.l-tablero .contacto .datos{grid-template-columns:repeat(auto-fit,minmax(200px,1fr));gap:18px 28px}
+body.l-tablero .contacto .mapa{max-width:100%!important;margin:22px 0 0!important;overflow:hidden}
 body.l-tablero .datos b{font:400 14px/1.3 var(--fc);text-decoration:underline;text-underline-offset:3px;margin-bottom:6px}
 body.l-tablero .datos p{font-size:15px}
 body.l-tablero .btn{border-radius:10px;background:#000;color:#FFF;font-weight:400}
