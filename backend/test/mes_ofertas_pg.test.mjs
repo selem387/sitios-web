@@ -2,6 +2,7 @@
 // el calendario → publicar. La IA, los videos y el publicador están simulados, y cualquier salida a internet hace fallar la prueba.
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { APRUEBA } from './ayuda/revisor.mjs';
 import { anunciosDe, candidatas } from '../src/mes/ofertas.js';
 import { Hono } from 'hono';
 
@@ -43,7 +44,7 @@ test('Promociones confirmadas', { skip: !PG && 'sin PRUEBAS_PG_URL' }, async (t)
   const pedir = async (o) => { if (/Revisas publicaciones/.test(o.system)) return { data: { revision: [{ publicacion: 1, afirmaciones: [] }] } }; const of = /confirmó el negocio: (.*)/.exec(o.contenido)[1]; pedidas.push(o.contenido); return { data: { publicaciones: [una(of)] } }; };
   const fotos = Array.from({ length: 8 }, (_, i) => ({ id: String(i + 1), url: `https://x.mx/${i + 1}.jpg`, que: `mesa de madera ${'abcdefgh'[i]}`, nombre: '' })), piezas = [];
   const deps = {
-    materialDe: async (n) => ({ ...(await materialDe(n)), fotos: [...fotos] }), catalogar: async (m) => m.fotos, colores: async () => ['#1b2452', '#ffcc33'], acomodar: async () => {},
+    materialDe: async (n) => ({ ...(await materialDe(n)), fotos: [...fotos] }), catalogar: async (m) => m.fotos, ...APRUEBA, colores: async () => ['#1b2452', '#ffcc33'], acomodar: async () => {},
     escribir: async (m, o) => { if (o.angulos) return escribir(m, { ...o, pedir }); vistos.push({ ofertas: m.ofertas, texto: textoMaterial(m) });
       return { publicaciones: Array.from({ length: o.cuantas }, (_, i) => { const j = o.previas.length + i; return { angulo: ['producto', 'antojo', 'producto', 'pregunta'][j % 4], tema: `t${j}`, fuente: { cita: 'x' }, texto: `Texto normal ${++k}`, escenas: [0, 1, 2].map((x) => ({ foto: String(((j + x) % 8) + 1), pantalla: `P${j}${x}`, voz: 'uno dos tres' })), cta: { titulo: 'Ven', accion: 'Escríbenos', voz: 'Escríbenos ya.' } }; }) }; },
     pieza: async (n, ref) => { piezas.push(ref); return { url: `https://pub.mx/media/${ref}.mp4`, duracion: 14 }; }, bajar: async () => {}, revisarVideo: async () => ({ ok: true, motivos: [], cuadros: ['/tmp/a.jpg', '/tmp/b.jpg'], duracion: 14.2 }), mirar: async () => ({ ok: true, motivos: [] }), guardarImagen: async () => 'https://x.mx/portada.jpg',
@@ -120,7 +121,7 @@ test('Promociones confirmadas', { skip: !PG && 'sin PRUEBAS_PG_URL' }, async (t)
   await t.test('por teléfono: enseña el número del local, qué preguntar, y guarda qué dijeron, quién lo anotó y cuándo', async () => {
     await q(`UPDATE prospeccion.negocios SET telefono='+52 999 123 4567', maps_url='https://maps.google.com/?cid=1' WHERE id=2`);
     const E2 = '/negocios/bbbb11/promociones'; let h = (await ver(E2)).h;
-    assert.match(h, /href="tel:\+529991234567">999 123 4567</); assert.match(h, /También|también aparece en Café Luna/, 'el otro negocio tiene el mismo'); assert.match(h, /maps\.google\.com/); assert.match(h, /Qué decir/); assert.match(h, /Todavía no llames/); assert.match(h, /Una consulta: ¿/);
+    assert.match(h, /href="tel:\+529991234567">999 123 4567</); assert.match(h, /También|también aparece en Café Luna/, 'el otro negocio tiene el mismo'); assert.match(h, /maps\.google\.com/); assert.match(h, /Qué decir/); assert.doesNotMatch(h, /Todavía no llames/); assert.match(h, /La liga no les llega sola/); assert.match(h, /Una consulta: ¿/);
     await q(`UPDATE prospeccion.negocios SET telefono='9997654321' WHERE id=2`); h = (await ver(E2)).h; assert.match(h, /999 765 4321/); assert.doesNotMatch(h, /comprueba que hablas/);
     await q(`UPDATE prospeccion.negocios SET telefono=NULL, celular='9990000001' WHERE id=2`); assert.match((await ver(E2)).h, /no viene de su ficha de Google/);
     await q(`UPDATE prospeccion.negocios SET celular=NULL WHERE id=2`); h = (await ver(E2)).h; assert.match(h, /No tenemos su teléfono/); assert.doesNotMatch(h, /href="tel:/);
@@ -138,9 +139,9 @@ test('Promociones confirmadas', { skip: !PG && 'sin PRUEBAS_PG_URL' }, async (t)
     assert.match((await ver('/negocios')).h, /"promos":true/);
   });
 
-  await t.test('el guion lleva las promociones de ese negocio y el nombre de quien entró; el aviso se quita al encender el envío', async () => {
-    let h = (await ver('/negocios/aaaa11/promociones')).h; assert.match(h, /Una consulta: ¿todavía tienen esto\?: Croissandwich \+ Americano[^<]*\$115/); assert.match(h, /Soy \(tu nombre\), de Intiviso/); assert.match(h, /Todavía no llames/); assert.match(h, /Abre la publicación para ver de cuándo es|No tenemos de cuándo es/);
-    cuenta = { ...cuenta, nombre: 'Yesica Moreno' }; await A.cambiar('hola_publicaciones', true); h = (await ver('/negocios/aaaa11/promociones')).h; assert.match(h, /Soy Yesica, de Intiviso/); assert.doesNotMatch(h, /Todavía no llames/); await A.cambiar('hola_publicaciones', false); delete cuenta.nombre;
+  await t.test('el guion lleva las promociones de ese negocio y el nombre de quien entró; al encender el envío pide que escriban "ver"', async () => {
+    let h = (await ver('/negocios/aaaa11/promociones')).h; assert.match(h, /Una consulta: ¿todavía tienen esto\?: Croissandwich \+ Americano[^<]*\$115/); assert.match(h, /Soy \(tu nombre\), de Intiviso/); assert.doesNotMatch(h, /Todavía no llames/); assert.match(h, /La liga no les llega sola/); assert.match(h, /Abre la publicación para ver de cuándo es|No tenemos de cuándo es/);
+    cuenta = { ...cuenta, nombre: 'Yesica Moreno' }; assert.match(h, /mándales un &quot;hola&quot;|mándales un "hola"/); await A.cambiar('ver_carrusel', true); h = (await ver('/negocios/aaaa11/promociones')).h; assert.match(h, /Soy Yesica, de Intiviso/); assert.doesNotMatch(h, /La liga no les llega sola/); assert.match(h, /Todavía no llames: falta aprobar sus páginas\./); assert.match(h, /la palabra &quot;ver&quot; por WhatsApp al 55 3575 3914/); await A.cambiar('ver_carrusel', false); delete cuenta.nombre;
   });
 
   await t.test('el ensayo con la IA lee anuncios reales sin confirmarlos ni guardar nada, y corre una sola vez', async () => {

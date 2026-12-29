@@ -71,7 +71,7 @@ export const opcion = {
         const propio = serviciosDivan({ titulo: c.T.servicios, texto: c.t.servicios_intro || '', grupos: c.grupos, waFoto: c.waFoto, precios: c.mostrarPrecios });
         return c.mat.catalogos.length || c.mat.documentos.length ? propio + secServicios().replace('id="servicios"', 'id="catalogo"') : propio;
       });
-      const resenas = comoSeccion('resenas', () => resenasDivan({ titulo: c.T.resenas, testimonios: tes, capturas: c.mat.resenas, img: c.img, ciudad: c.neg.ciudad || '' }));
+      const resenas = comoSeccion('resenas', () => resenasDivan({ titulo: c.T.resenas, testimonios: tes, capturas: c.mat.resenas, img: c.img, ciudad: c.neg.subtipo === 'belleza' ? '' : c.neg.ciudad || '' })); // de dónde es una clienta de un salón no lo dice nadie
       const trabajo = comoSeccion('trabajo', () => trabajoDivan({ titulo: c.T.trabajo, fotos: rp().galeria, img: c.img, waFoto: c.waFoto }));
       const llamado = () => llamadoDivan({ texto: c.T.contacto, wa: c.wa, cta: c.t.cta, otro: ct.email ? { href: `mailto:${ct.email}`, texto: 'Envía un correo' } : null });
       const pasos = (c.brief.oferta?.proceso_pasos || []).filter(Boolean);

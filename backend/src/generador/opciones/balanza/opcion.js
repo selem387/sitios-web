@@ -69,7 +69,7 @@ export const opcion = {
       const tarjetas = c.grupos.length >= 2 ? c.grupos.slice(0, 2).map((g, k) => {
         const una = g.opciones.length === 1 ? g.opciones[0] : null;
         const texto = una ? una.detalle || '' : g.opciones.map((o) => o.nombre).filter(Boolean).join(' · ');
-        return { nombre: g.nombre, lema: info[k] || '', texto, boton: 'Más información', href: c.waFoto({ nombre: g.nombre }) };
+        return { nombre: g.nombre, lema: c.neg.subtipo === 'belleza' ? '' : info[k] || '', texto, boton: 'Más información', href: c.waFoto({ nombre: g.nombre }) };
       }) : [];
       return portadaBalanza({ titular: c.t.titular, subtitulo: c.t.subtitulo, foto: rp.portada, img: c.img, enPortada: c.enPortada, tarjetas, wa: c.wa, cta: c.t.cta });
     },
@@ -103,7 +103,7 @@ export const opcion = {
       const enCifras = () => cifrasBalanza({ cifras, lema: lugar, foto: rp().cifras, img: c.img, wa: c.wa, cta: c.t.cta });
       const trabajo = comoSeccion('trabajo', () => trabajoBalanza({ titulo: c.T.trabajo, lema: lugar, fotos: rp().galeria, img: c.img, waFoto: c.waFoto, wa: c.wa, cta: c.t.cta }));
       const banda = () => bandaBalanza({ titulo: c.T.contacto, texto: c.t.subtitulo || '', foto: rp().banda, img: c.img, wa: c.wa, cta: c.t.cta, otro: ct.email ? { href: `mailto:${ct.email}`, texto: 'Correo' } : null });
-      const resenas = comoSeccion('resenas', () => resenasBalanza({ titulo: c.T.resenas, testimonios: tes, capturas: c.mat.resenas, img: c.img, ciudad: c.neg.ciudad || '' }));
+      const resenas = comoSeccion('resenas', () => resenasBalanza({ titulo: c.T.resenas, testimonios: tes, capturas: c.mat.resenas, img: c.img, ciudad: c.neg.subtipo === 'belleza' ? '' : c.neg.ciudad || '' })); // de dónde es una clienta de un salón no lo dice nadie
       const zonas = () => zonasBalanza({ zonas: (c.brief.zona?.cobertura || []).map((x) => String(x).trim()).filter(Boolean) });
       const contacto = comoSeccion('contacto', () => {
         const navs = [['inicio', 'Inicio'], ['sobre', c.T.sobre], ['servicios', c.T.servicios], ['trabajo', c.T.trabajo], ['resenas', c.T.resenas]].filter(([id]) => id === 'inicio' || (id === 'servicios' ? c.grupos.length : id === 'trabajo' ? rp().galeria.length : id === 'resenas' ? tes.length || c.mat.resenas.length : texto));

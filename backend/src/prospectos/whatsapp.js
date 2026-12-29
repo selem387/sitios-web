@@ -8,7 +8,7 @@
 //   con la persona del equipo de Intiviso, se apaga en esa conversación y avisa a la operadora por Telegram.
 // - Toma de control: si alguien del equipo le escribe desde la app WhatsApp Business (coexistencia; YCloud manda
 //   whatsapp.smb.message.echoes / .created), Ari se apaga en esa conversación. Para que retome: /ari en Telegram.
-// - "Contésteme el hola" (24-dic-2026, hola.js): la operadora saluda a mano y, al contestar, al negocio le llegan sus publicaciones.
+// - "Escribe ver" (28-dic-2026, escribe_ver.js): el negocio escribe "ver" en la llamada y le llegan las portadas de sus páginas.
 // Variables: YCLOUD_API_KEY, YCLOUD_FROM (+525535753914), YCLOUD_PLANTILLA_PRIMER_MENSAJE, YCLOUD_IDIOMA (es_MX).
 import crypto from 'node:crypto';
 import cron from 'node-cron';
@@ -70,7 +70,7 @@ export async function enviarTexto(negocio, texto, { de = 'ari' } = {}) {
   return r;
 }
 
-/** Texto libre a un número, sin buscar su envío (hola.js: a esos negocios no se les ha escrito antes). El que llama guarda el mensaje. */
+/** Texto libre a un número, sin buscar su envío (anuncio.js: a esos negocios no se les ha escrito antes). El que llama guarda el mensaje. */
 export const mandarTexto = (destino, texto) => ycloud('/whatsapp/messages/sendDirectly', { from: FROM(), to: `+${String(destino).replace(/\D/g, '')}`, type: 'text', text: { body: String(texto).slice(0, 4000) } });
 
 /** Plantilla con nombre propio (seguimiento.js). Fuera de las 24 horas solo se puede escribir con plantilla aprobada. */
@@ -129,8 +129,15 @@ export function leerEntrante(b) {
   const x = evento(b)?.whatsappInboundMessage;
   if (!x?.from) return null;
   return { de: diez(x.from), texto: textoDe(x), id: x.wamid || x.id || null, nombre: x.customerProfile?.name || null,
-    payload: x.button?.payload || x.interactive?.button_reply?.id || null };
+    payload: x.button?.payload || x.interactive?.button_reply?.id || null,
+    // Llegó tocando un anuncio: WhatsApp dice cuál, solo en ese primer mensaje.
+    ...(x.referral ? { anuncio: anuncioDe(x.referral) } : {}),
+    ...(fotoDe(x)?.link ? { imagen: { link: fotoDe(x).link, pie: String(fotoDe(x).caption || '').trim() } } : {}) };
 }
+/** La foto que mandó, también si la mandó como archivo para que no perdiera calidad. */
+const fotoDe = (x) => (x.type === 'image' ? x.image : x.type === 'document' && /^image\/(?:jpe?g|png|webp)$/i.test(x.document?.mime_type || x.document?.mimeType || '') ? x.document : null);
+
+const anuncioDe = (r) => ({ tipo: r.source_type || r.sourceType || null, id: String(r.source_id || r.sourceId || '') || null, liga: r.source_url || r.sourceUrl || null, titulo: String(r.headline || '').slice(0, 200) || null, clic: r.ctwa_clid || r.ctwaClid || null });
 
 function textoDe(x) {
   const tipo = x.type;
@@ -138,7 +145,7 @@ function textoDe(x) {
     : tipo === 'button' ? x.button?.text
     : tipo === 'interactive' ? (x.interactive?.button_reply?.title || x.interactive?.list_reply?.title)
     : tipo === 'audio' || tipo === 'voice' ? '(mandó una nota de voz)'
-    : tipo === 'image' ? `(mandó una imagen)${x.image?.caption ? ` ${x.image.caption}` : ''}`
+    : tipo === 'image' || fotoDe(x) ? `(mandó una imagen)${fotoDe(x)?.caption ? ` ${fotoDe(x).caption}` : ''}`
     : `(mandó un mensaje de tipo ${tipo})`;
   return String(t || '').trim();
 }
@@ -188,6 +195,18 @@ export async function clasificarTema({ plat, texto, llamar }) {
 
 export const textoPasoAEquipo = (operadora, marca = 'Intiviso') => `¡Gracias por escribirnos! 🙌 Eso lo ve directamente ${operadora ? `${operadora}, del equipo de ${marca}` : `el equipo de ${marca}`}. Ya le avisé y en un momento te escribe por aquí.`;
 
+/** Al que llegó por el anuncio y manda más fotos después de recibir su liga. */
+export const TEXTO_FOTOS_DESPUES = '¡Gracias! Ya nos llegaron tus fotos. Las vemos y te escribimos por aquí.';
+
+/** Un "gracias" por tanda: ¿ya se le dio en la última hora? Las fotos llegan juntas, así que se aparta antes de mandarlo. */
+const gracias = new Map();
+async function yaAgradecido(id, ahora = Date.now()) {
+  if (ahora - (gracias.get(id) || 0) < 3600e3) return true;
+  gracias.set(id, ahora);
+  if (!pdb.activo()) return false;
+  return (await pdb.q(`SELECT 1 FROM prospeccion.wa_mensajes WHERE negocio_id=$1 AND texto=$2 AND creado > now() - interval '1 hour' LIMIT 1`, [id, TEXTO_FOTOS_DESPUES])).rows.length > 0;
+}
+
 const platica = async (id) => (await pdb.q(`SELECT de, texto FROM prospeccion.wa_mensajes WHERE negocio_id=$1 ORDER BY id DESC LIMIT 20`, [id])).rows.reverse()
   .map((m) => `${m.de === 'prospecto' ? 'NEGOCIO' : m.de === 'operadora' ? 'EQUIPO (persona)' : 'NOSOTROS'}: ${m.texto}`).join('\n');
 
@@ -222,16 +241,18 @@ export async function entrante(cuerpo, deps) {
   const clasificar = deps.clasificar || (async (x) => clasificarTema({ ...x, llamar: (await import('../ari2/modelo.js')).llamarAnthropic }));
   const operadora = deps.operadora || (async (n) => (await import('./operadora.js')).nombreOperadora(n.operadora));
 
-  // "Contésteme el hola" (hola.js): con su interruptor apagado no hace nada. Si algo le falla, sigue lo de siempre.
-  const hola = deps.db ? deps.hola : await import('./hola.js');
-  const primero = async (f) => { try { return hola ? await f() : null; } catch (err) { console.error('[hola]', err.message); return null; } };
+  // "Escribe ver" (escribe_ver.js): con su interruptor apagado no hace nada. Si algo le falla, sigue lo de siempre.
+  const ver = deps.db ? deps.ver : await import('./escribe_ver.js').catch((err) => { console.error('[ver] cargar', err.message); return null; });
+  const primero = async (f) => { try { return ver ? await f() : null; } catch (err) { console.error('[ver]', err.message); return null; } };
+
+  const anuncio = deps.db ? deps.anuncio : await import('./anuncio.js');
+  const delAnuncio = async (f) => { try { return anuncio ? await f(anuncio) : null; } catch (err) { console.error('[anuncio]', err.message); return null; } };
 
   const s = leerSaliente(cuerpo);
   if (s) {
-    const h = await primero(() => hola.alSaludar(s, { avisar, segundoPlano }));
-    if (h) return h;
     const n = await db.buscar(s.a);
-    if (!n) return { atiende: false, operador: true };
+    // Alguien del equipo le escribió a un café que llegó por el anuncio: el sistema se calla ahí (anuncio.js).
+    if (!n) return (await delAnuncio((x) => x.alIntervenir(s))) || { atiende: false, operador: true };
     if (await db.esPropio(s.ids)) return { atiende: true, propio: true };
     // Primer mensaje mandado a mano desde WhatsApp Business (página /arranque): lleva la liga de sus propuestas y es el
     // primero de la plática. No es una toma de control: Ari sigue atendiendo lo que conteste.
@@ -251,10 +272,11 @@ export async function entrante(cuerpo, deps) {
 
   const m = leerEntrante(cuerpo);
   if (!m) return { atiende: false, motivo: 'sin mensaje' };
-  const h = await primero(() => hola.alContestar(m, { avisar, mandar: deps.mandar || mandarTexto, segundoPlano }));
-  if (h) return h;
+  const pidio = await primero(() => ver.alEscribir(m, { avisar, segundoPlano }));
+  if (pidio) return pidio;
   const n = await db.buscar(m.de);
-  if (!n) return { atiende: false };
+  // El que llega por el anuncio (anuncio.js): con su interruptor apagado no hace nada.
+  if (!n) return (await delAnuncio((x) => x.alLlegar(m, { mandar: deps.mandar || mandarTexto, segundoPlano }))) || (await primero(() => ver.desconocido(m))) || { atiende: false };
   if (!(await db.guardar(n.id, 'prospecto', m.texto, m.id))) return { atiende: true, repetido: true };
   await db.actualizar(n.id, { ultimo_entrante: new Date() });
   if (!deps.db) import('./ghl_embudo.js').then((g) => g.sincronizarUno(n.id)).catch(() => {});
@@ -264,7 +286,26 @@ export async function entrante(cuerpo, deps) {
       await db.actualizar(n.id, { baja: true });
       return avisar(n, [`🚫 *${n.nombre}* pidió la baja. Ya no le sale ningún mensaje; no le escribas otra vez.`]);
     }
+    // Fotos que le pedimos para sus publicaciones (mes/fotos_dueno.js). Ari no contesta cada una; si trae un mensaje, sigue como siempre.
+    if (m.imagen) {
+      const r = await (deps.foto || (async (...a) => (await import('../mes/fotos_dueno.js')).porWhatsapp(...a)))(n, m.imagen).catch((err) => { console.error('[whatsapp] foto', n.folio, err.message); return null; });
+      // El que llegó por el anuncio (28-dic-2026): se le agradece una vez y se guardan. Al terminar se le pregunta si se rehacen algunas con ellas
+      // (mes/fotos_anuncio.js); si ya dijo que sí, las que siguen entran solas.
+      if (r?.delAnuncio && !m.imagen.pie && !n.wa_humano) {
+        if (r.rehace || r.ya || await yaAgradecido(n.id)) return null;
+        await enviar(n, TEXTO_FOTOS_DESPUES, { de: 'ari' }).catch((err) => console.error('[whatsapp] gracias por las fotos', n.folio, err.message));
+        return avisar(n, [`📷 *${n.nombre}* está mandando más fotos. ${r.pregunta ? 'Cuando termine le pregunto si quiere que rehagamos algunas publicaciones con ellas.' : 'Se guardan solas, pero sus páginas y publicaciones no se rehacen solas.'} Le contesté: ${TEXTO_FOTOS_DESPUES}`]);
+      }
+      if (r && !m.imagen.pie && !n.wa_humano) return r.primera ? avisar(n, [`📷 *${n.nombre}* está mandando fotos para sus publicaciones. Te aviso cuando termine.`]) : null;
+    }
     if (n.wa_humano) return avisar(n, [`💬 *${n.nombre}*: ${m.texto}`, '(La conversación la llevas tú: contesta a este mensaje o escríbele desde WhatsApp Business.)']);
+    // ¿Contesta si se rehacen publicaciones con las fotos que mandó? Si no se entiende, sigue como siempre y la pregunta queda abierta.
+    const f = await (deps.fotos || (deps.db ? async () => null : async (...a) => (await import('../mes/fotos_anuncio.js')).alResponder(...a)))(n, m.texto).catch((err) => { console.error('[fotos anuncio] respuesta', n.folio, err.message); return null; });
+    if (f?.respuesta) {
+      await enviar(n, f.decirle, { de: 'ari' }).catch((err) => console.error('[fotos anuncio] contestarle', n.folio, err.message));
+      return avisar(n, [`💬 *${n.nombre}*: ${m.texto}`, `🤖 ${f.decirle}`]);
+    }
+    const abierta = f?.pendiente ? ['Sigue sin contestar si rehacemos algunas publicaciones con sus fotos.'] : [];
     const c = await clasificar({ plat: await db.platica(n.id), texto: m.texto });
     if (c.tema === 'otro') {
       await db.actualizar(n.id, { wa_humano: true, wa_humano_motivo: 'no_es_pagina' });
@@ -277,7 +318,7 @@ export async function entrante(cuerpo, deps) {
         `Ari ya no le contesta (${c.motivo || 'no es de la página'}). Escríbele tú desde WhatsApp Business o contesta a este aviso. Para que Ari retome: /ari.`]);
     }
     const r = await atender(n, m.texto);
-    return avisar(n, [`💬 *${n.nombre}*: ${m.texto}`, ...(r?.respuestas || []).map((x) => `🤖 Ari: ${x}`), ...(r?.avisoExtra ? [r.avisoExtra] : [])]);
+    return avisar(n, [`💬 *${n.nombre}*: ${m.texto}`, ...(r?.respuestas || []).map((x) => `🤖 Ari: ${x}`), ...(r?.avisoExtra ? [r.avisoExtra] : []), ...abierta]);
   });
   return { atiende: true };
 }

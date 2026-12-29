@@ -2,6 +2,7 @@
 // dicho con qué se hizo cada uno y hay freno de gasto. La IA y los videos están simulados; nada sale del servidor.
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { APRUEBA } from './ayuda/revisor.mjs';
 
 const PG = process.env.PRUEBAS_PG_URL;
 test('Rehacer los calendarios con las mejoras', { skip: !PG && 'sin PRUEBAS_PG_URL' }, async (t) => {
@@ -21,7 +22,7 @@ test('Rehacer los calendarios con las mejoras', { skip: !PG && 'sin PRUEBAS_PG_U
   let vuelta = 'viejo';
   const deps = {
     materialDe: async (n) => ({ nombre: n.nombre, giro: 'Restaurante', redes: {}, logo: null, direccion: {}, productos: [], resenas: [], preguntas: [], publicaciones: [], fotos: Array.from({ length: 6 }, (_, i) => ({ id: String(i + 1), url: `https://x.mx/${i + 1}.jpg`, nombre: '', que: 'foto' })) }),
-    catalogar: async (m) => m.fotos, colores: async () => ['#1b2452', '#ffcc33'], acomodar: async (ps) => { for (const p of ps) p.pantallas = (await import('../src/mes/pantallas.js')).PANTALLAS_V; },
+    catalogar: async (m) => m.fotos, ...APRUEBA, colores: async () => ['#1b2452', '#ffcc33'], acomodar: async (ps) => { for (const p of ps) p.pantallas = (await import('../src/mes/pantallas.js')).PANTALLAS_V; },
     escribir: async (m, { cuantas, previas }) => ({ publicaciones: Array.from({ length: cuantas }, (_, i) => { const k = previas.length + i; return { angulo: 'producto', tema: `t${k}`, fuente: { cita: 'x' }, texto: `Texto ${vuelta} ${k}`, escenas: [0, 1, 2].map((j) => ({ foto: String(((k + j) % 6) + 1), pantalla: `P${k}${j}`, voz: 'uno dos tres' })), cta: { titulo: 'Ven', accion: 'Escríbenos', voz: 'Aquí estamos' } }; }) }),
     pieza: async (n, ref) => ({ url: `https://pub.mx/${ref}.mp4`, duracion: 14 }), bajar: async () => {}, oir: async () => null, mirar: async () => ({ ok: true, motivos: [] }), revisarVideo: async () => ({ ok: true, motivos: [], cuadros: ['/tmp/a.jpg', '/tmp/b.jpg'], duracion: 14.2 }), guardarImagen: async () => 'https://x.mx/portada.jpg', escritos: async (f) => (f === 'rest07' ? [{}] : []),
   };

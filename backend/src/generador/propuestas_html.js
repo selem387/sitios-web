@@ -31,6 +31,8 @@ import { giro as GIRO_RESTAURANTE } from './giros/restaurante.js';
 import { LEGADO } from './giros/index.js';
 import { refrescarAprobadas, aprobadasDe, listaConPlantillas } from './plantillas_ref.js';
 import { conCorreccionPlantilla } from './correccion_plantilla.js';
+import { conReglas, paraPropuesta, protegidosDe } from './reglas_activas.js';
+import { anotarIA } from '../medidor.js';
 // Solo si la página es de verdad esa opción del registro (las A–F de restaurantes son otras, con la misma letra).
 const nombrePlantilla = (pg) => { const op = porLetra(pg.letra); return op && op.nombre === pg.layout ? op.nombre : null; };
 import { ilustrativasActivas, RELLENABLES, rellenablesPara, construirRelleno, dependenciasReales, aplicarRelleno, conCredito } from './ilustrativas.js';
@@ -60,7 +62,7 @@ export async function crearPropuestasHTML(brief, mat, textos, { token = crypto.r
     await fs.writeFile(path.join(DIR_PROPUESTAS, token, `${pg.letra}.html`), pg.html);
     opciones.push({ letra: pg.letra, layout: pg.layout, nombre: pg.nombre, url: `${config.urlClientes}/p/${token}/${pg.letra}`, fuentes: pg.fuentes, paleta: pg.paleta });
   }
-  return { token, opciones, avisos_color: r.avisos_color, asesor: r.asesor, mapa: r.mapa, relleno: r.relleno || null, plano_ref: r.plano_ref || null };
+  return { token, opciones, avisos_color: r.avisos_color, asesor: r.asesor, mapa: r.mapa, relleno: r.relleno || null, plano_ref: r.plano_ref || null, reglas: r.reglas || [] };
 }
 
 /** Mínimo de propuestas que se generan por negocio (Sebastián, 17-dic-2026: "son mínimo 6"). */
@@ -98,7 +100,7 @@ async function generalesParaRestaurante({ brief, mat, textos, letras, opts, falt
     const variantes = [];
     if (vs.length) variantes[indiceDeLetra(l)] = vs[(k + 4) % vs.length];
     try {
-      const r = await renderPropuestas(bg, mat, { ...textos, variantes: vs.length ? variantes : textos.variantes }, { ...opts, solo: [l] });
+      const r = await armarPropuestas(bg, mat, { ...textos, variantes: vs.length ? variantes : textos.variantes }, { ...opts, solo: [l] });
       const pg = r.paginas.find((p) => p.letra === l);
       if (!pg) throw new Error('no se armó');
       out.push(pg); faltanTodas.push(...(r.faltan || []));
@@ -118,7 +120,17 @@ async function generalesParaRestaurante({ brief, mat, textos, letras, opts, falt
  * y, si una falla al armarse, entra la siguiente de la lista.
  * → {paginas:[{letra, layout, nombre, html, fuentes, paleta}], avisos_color, asesor, faltan, mapa}
  */
-export async function renderPropuestas(brief, mat, textos, { ronda = 0, fijo = null, solo = null, mapa: mapaPedido = null, depsIlustrativas = null, desdeCero: desdeCeroPedido = false, comoGeneral = false } = {}) {
+export async function renderPropuestas(brief, mat, textos, opts = {}) {
+  const r = await armarPropuestas(brief, mat, textos, opts);
+  // Reglas que salieron de los pedidos (27-dic-2026, reglas_activas.js): las propuestas desde cero nacen con las activas de
+  // hoy; volver a armar una que ya existe usa las que tenía, así que activar o quitar una regla no cambia páginas hechas.
+  const reglas = opts.reglas ?? (opts.mapa === 'nuevo' || opts.desdeCero === true ? paraPropuesta() : brief.marca?.propuestas?.reglas || []);
+  if (!reglas.length) return r;
+  const proteger = protegidosDe(brief);
+  return { ...r, reglas, paginas: r.paginas.map((pg) => ({ ...pg, html: conReglas(pg.html, pg.letra, reglas, { proteger }) })) };
+}
+
+async function armarPropuestas(brief, mat, textos, { ronda = 0, fijo = null, solo = null, mapa: mapaPedido = null, depsIlustrativas = null, desdeCero: desdeCeroPedido = false, comoGeneral = false } = {}) {
   let mapa = resolverMapa(brief, mapaPedido);
   // Propuestas desde cero: con mapa 'nuevo' o con el mapa ya resuelto que pasa la entrevista (24-nov-2026: la entrevista
   // pasaba el mapa como objeto y por eso nunca entraban los elementos ilustrativos ni las plantillas aprobadas del giro).
@@ -315,28 +327,48 @@ export function ubicacionDelBrief(brief = {}) {
     .map((x) => String(x || '').trim()).filter(Boolean).filter((x, i, a) => a.findIndex((y) => y.toLowerCase().includes(x.toLowerCase())) === i).join(' · ');
 }
 
-export async function textosPropuestas(brief, mat, { mapa: mapaPedido = null } = {}) {
+/** Un texto por letra de la lista (repetidos si hay menos), cada uno en el índice de su letra; los demás índices también llevan uno. */
+export function porLetraDeLaLista(vs, lista) {
+  if (!vs?.length) return vs || [];
+  const out = Array.from({ length: Math.max(...lista.map((l) => porLetra(l)?.indice ?? 0)) + 1 }, (_, i) => vs[i % vs.length]);
+  lista.forEach((l, k) => { const i = porLetra(l)?.indice; if (i >= 0) out[i] = vs[k % vs.length]; });
+  return out;
+}
+
+/** Las frases que cuentan un origen que nadie dio o dicen lo que el negocio no tiene se quitan (28-dic-2026, George Márquez Salón: "No hay historia
+ * larga ni fundaciones remotas"). */
+export function sinAusencias(texto, historia = '') {
+  const fuera = /\bno (?:hay|cuenta|tiene|tenemos|contamos|existe)\b|\bsin (?:historia|una historia|datos|informaci[oó]n)\b|\bni fundaci/i, origen = /\b(?:nace|naci[oó]|surge|surgi[oó]|se fund[oó]|fundad[oa]|fundaci[oó]n)\b/i;
+  return (String(texto || '').match(/[^.!?]+[.!?]*/g) || []).filter((f) => !fuera.test(f) && (String(historia || '').trim() || !origen.test(f))).join('').trim();
+}
+
+/** reglas: lo que las reglas del generador le piden a esta IA; solo se manda en propuestas nuevas. gasto(json): para medir. */
+export async function textosPropuestas(brief, mat, { mapa: mapaPedido = null, reglas = '', gasto = null } = {}) {
   const menu = brief.negocio?.arquetipo === 'restaurante';
   // Etapa 2: con mapa nuevo, un texto por cada letra que puede salir de la lista del giro (cada opción usa el de su índice).
   const mapa = mapaPedido ? resolverMapa(brief, mapaPedido) : null;
   const conLista = mapa && !esLegado(mapa) && (!esDireccionRef(brief.marca?.direccion_ref) || suspendidas().some((l) => 'ABCDEF'.includes(l)));
   const cat = catalogoFotos(mat);
   const ubic = ubicacionDelBrief(brief);
-  const enfoques = menu ? `producto, antojo, pedir para llevar (sin prometer tiempos de espera), ${ubic ? 'ubicación, ' : ''}variedad del menú, experiencia`
+  // Un salón (28-dic-2026): sus letras llegan al índice 68, y 69 textos no caben en la respuesta. Se piden 12 y se reparten por letra.
+  const salon = !menu && conLista && mapa.variante === 'belleza';
+  const enfoques = salon ? `el servicio más fuerte, el trato, cómo es venir, ${ubic ? 'la zona, ' : ''}la variedad de servicios, agendar una cita, llegar con dudas o con fotos de lo que le gusta; nunca un resultado en el cabello, la piel o las uñas, ni la edad o el aspecto de nadie`
+    : menu ? `producto, antojo, pedir para llevar (sin prometer tiempos de espera), ${ubic ? 'ubicación, ' : ''}variedad del menú, experiencia`
     : `el resultado que se lleva el cliente, la especialidad más fuerte, la experiencia/años, ${ubic ? 'la zona, ' : ''}la variedad de servicios o paquetes, el trato personal`;
   const reglaUbic = ubic
     ? `Ubicación: la ÚNICA es "${ubic}". No agregues colonias, barrios, calles, plazas, parques, estaciones de metro ni lugares cercanos que no estén ahí.`
     : 'Ubicación: el brief no la trae. No menciones ciudad, colonia, barrio, zona, calle ni lugares cercanos en ningún texto (ni en "info").';
-  const nVar = menu ? 6 : conLista ? Math.max(6, ...[...mapa.lista, 'E', 'F', 'A', 'B', 'C', 'D'].map((l) => (porLetra(l)?.indice ?? -1) + 1)) : conOpcionM() ? 13 : conOpcionL() ? 12 : conOpcionK() ? 11 : conOpcionJ() ? 10 : conOpcionI() ? 9 : conOpcionH() ? 8 : conOpcionG() ? 7 : 6; // G (collage), H (recorrido con índice) I (historia con scroll), J (narrativa) K (movimiento) y M (guía) solo en la plantilla general
+  const nVar = menu ? 6 : salon ? 12 : conLista ? Math.max(6, ...[...mapa.lista, 'E', 'F', 'A', 'B', 'C', 'D'].map((l) => (porLetra(l)?.indice ?? -1) + 1)) : conOpcionM() ? 13 : conOpcionL() ? 12 : conOpcionK() ? 11 : conOpcionJ() ? 10 : conOpcionI() ? 9 : conOpcionH() ? 8 : conOpcionG() ? 7 : 6; // G (collage), H (recorrido con índice) I (historia con scroll), J (narrativa) K (movimiento) y M (guía) solo en la plantilla general
   const sinDescripcion = menu ? [] : (brief.oferta?.items || []).filter((x) => x && typeof x === 'object' && x.nombre && !x.ejemplo && !String(x.descripcion_corta || '').trim()).map((x) => x.nombre).slice(0, 12);
+  const pideSobre = salon ? 'qué hacen, dónde y cómo es venir, solo con lo que dice el brief, 2 o 3 frases, ≤ 280 caracteres; nunca digas cómo o para qué nació, ni lo que no tiene, no se sabe o falta' : 'la historia real del brief, pulida, ≤ 380 caracteres, sin agregar datos';
   const prompt = `Escribe los textos de ${nVar} propuestas de página de inicio para este negocio mexicano (giro: ${brief.negocio?.giro_texto || brief.negocio?.arquetipo || ''}). Español de México, trato "${brief?.marca?.tono_textos === 'usted' ? 'usted' : 'tú'}", ${brief.negocio?.tamano === 'solo_tu' ? 'en primera persona del singular (es una sola persona), ' : ''}sin emojis, sin frases genéricas de IA, sin inventar datos (nada de años, clientes, premios ni promociones que no estén abajo). ${esVegano(brief) ? 'Es un negocio vegano o vegetariano: nunca menciones carne, pollo, res, cerdo, pescado ni mariscos. ' : ''}${reglaUbic} Cada titular con un enfoque distinto (${enfoques}).
 Además, "diapositivas": los textos que van encima de las fotos 2 a 5 del slider de la portada (la foto 1 usa el titular de cada propuesta). En este orden y solo si el brief trae el dato real: diferenciador (oferta.diferenciador: lo que lo distingue de la competencia o su ventaja injusta), oferta (servicio o producto estrella, o la promoción vigente), prueba (cifra, años, certificación o reseña real del brief), vision (su historia o visión). Si un dato no está en el brief, omite esa diapositiva; nunca inventes. Cada una: una sola idea, beneficio antes que característica, titular de 3 a 8 palabras.
 Fotos del cliente (cada una con su descripción hecha por IA): ${JSON.stringify(cat.map(({ id, descripcion, tipo }) => ({ id, descripcion, tipo })))}
 Regla de fotos: en cada variante y en cada diapositiva pon "foto" con el id de la foto que muestra EXACTAMENTE lo que dice ese texto. Si el texto habla de un producto o servicio (p. ej. smash cake, newborn, maternidad, un platillo), la foto debe ser de ese mismo producto o servicio; nunca la de otro. Si el texto es general (años, visión, trato, zona), elige una foto general que no muestre un producto distinto al que mencionan otros textos. Si ninguna foto corresponde, deja "foto":"". Procura que las ${nVar} variantes abran con fotos distintas cuando el texto lo permita.
 Brief: ${JSON.stringify({ negocio: brief.negocio, oferta: brief.oferta, cliente_ideal: brief.cliente_ideal, confianza: { historia_corta: brief.confianza?.historia_corta, cifras: brief.confianza?.cifras }, marca: { personalidad: brief.marca?.personalidad, evitar: brief.marca?.evitar, comentarios_del_cliente: brief.marca?.referencias_que_gusta }, zona: brief.zona, contacto: { ubicacion: ubic || null, horarios: brief.contacto?.horarios } })}
 ${menu ? `Menú real (resumen): ${JSON.stringify((mat.menu_texto || []).map((s) => ({ seccion: s.seccion, items: (s.items || []).slice(0, 6).map((i) => `${i.nombre} ${i.precio || ''}`) })))}` : ''}
-${sinDescripcion.length ? `Además, "descripciones": una línea (≤ 90 caracteres) para cada uno de estos servicios que el cliente nombró sin describir: ${JSON.stringify(sinDescripcion)}. Di qué recibe el cliente con ese servicio, con lo que se sabe del negocio; sin cifras, promesas ni datos inventados. Usa el nombre EXACTO como llave.` : ''}
-Responde SOLO JSON: {${sinDescripcion.length ? '"descripciones":{"nombre exacto del servicio":"≤ 90 caracteres"},' : ''}"variantes":[{"titular":"≤ 55 caracteres","subtitulo":"≤ 120 caracteres","cta":"≤ 22 caracteres, abre WhatsApp","foto":"F#"} ×${nVar}],"info":["3 datos cortos y reales del brief (≤ 30 caracteres) p. ej. modalidad, entrega${ubic ? ', zona' : ''}"],"diapositivas":[{"tipo":"diferenciador|oferta|prueba|vision","titular":"3 a 8 palabras, ≤ 50 caracteres","apoyo":"≤ 90 caracteres o vacío","cta":"≤ 22 caracteres o vacío","foto":"F#"}],"destacados":"título ≤ 22","categorias":"título ≤ 22","visita":"título ≤ 22"${menu ? '' : ',"secciones":{"trabajo":"≤ 22","servicios":"≤ 22","sobre":"≤ 22","resenas":"≤ 30","faq":"≤ 24","contacto":"≤ 22","galeria":"≤ 22"},"sobre":"la historia real del brief, pulida, ≤ 380 caracteres, sin agregar datos"'}}`;
+${sinDescripcion.length ? `Además, "descripciones": una línea (≤ 90 caracteres) para cada uno de estos servicios que el cliente nombró sin describir: ${JSON.stringify(sinDescripcion)}. Di qué recibe el cliente con ese servicio, con lo que se sabe del negocio; sin cifras, promesas ni datos inventados. Usa el nombre EXACTO como llave.` : ''}${reglas}
+Responde SOLO JSON: {${sinDescripcion.length ? '"descripciones":{"nombre exacto del servicio":"≤ 90 caracteres"},' : ''}"variantes":[{"titular":"≤ 55 caracteres","subtitulo":"≤ 120 caracteres","cta":"≤ 22 caracteres, abre WhatsApp","foto":"F#"} ×${nVar}],"info":["3 datos cortos y reales del brief (≤ 30 caracteres) p. ej. modalidad, entrega${ubic ? ', zona' : ''}"],"diapositivas":[{"tipo":"diferenciador|oferta|prueba|vision","titular":"3 a 8 palabras, ≤ 50 caracteres","apoyo":"≤ 90 caracteres o vacío","cta":"≤ 22 caracteres o vacío","foto":"F#"}],"destacados":"título ≤ 22","categorias":"título ≤ 22","visita":"título ≤ 22"${menu ? '' : ',"secciones":{"trabajo":"≤ 22","servicios":"≤ 22","sobre":"≤ 22","resenas":"≤ 30","faq":"≤ 24","contacto":"≤ 22","galeria":"≤ 22"},"sobre":"' + pideSobre + '"'}}`;
   // JSON mal formado (23-nov-2026, Intiviso Lab: una comilla sin escapar tumbó las opciones y Ari siguió sin mandarlas):
   // se reintenta hasta 2 veces más, con más espacio y pidiendo JSON válido.
   let d = null; let ultimoError = null;
@@ -348,6 +380,8 @@ Responde SOLO JSON: {${sinDescripcion.length ? '"descripciones":{"nombre exacto 
       signal: AbortSignal.timeout(120000),
     });
     const j = await res.json();
+    anotarIA(j, config.anthropicModel);
+    if (res.ok) gasto?.(j);
     if (!res.ok) throw new Error(`Claude: ${j?.error?.message || res.status}`);
     const t = (j.content || []).filter((x) => x.type === 'text').map((x) => x.text).join('');
     try { d = parsearJSONTextos(t); } catch (err) { ultimoError = err; console.error('[textosPropuestas] JSON inválido, intento', intento + 1, err.message); }
@@ -362,8 +396,10 @@ Responde SOLO JSON: {${sinDescripcion.length ? '"descripciones":{"nombre exacto 
   const veg = esVegano(brief);
   const sinProm = (x, modo) => { const t = sinPromesasInventadas(limpio(x), fuenteDatos, { modo }); return veg ? (modo === 'frase' ? (hablaDeCarne(t) ? '' : t) : sinCarne(t)) : t; };
   d.variantes = (d.variantes || []).map((v) => ({ titular: sinProm(v.titular, 'frase'), subtitulo: sinProm(v.subtitulo), cta: sinProm(v.cta, 'frase'), foto_url: urlDe(v.foto) })).filter((v, i, a) => v.titular || a.every((x) => !x.titular));
+  if (salon) d.variantes = porLetraDeLaLista(d.variantes, mapa.lista);
   d.diapositivas = (Array.isArray(d.diapositivas) ? d.diapositivas : []).map((x) => ({ tipo: limpio(x?.tipo), titular: sinProm(x?.titular, 'frase'), apoyo: sinProm(x?.apoyo), cta: sinProm(x?.cta, 'frase'), foto_url: urlDe(x?.foto) })).filter((x) => x.titular && x.titular.length <= 60).slice(0, 4);
   if (d.sobre) d.sobre = sinProm(d.sobre);
+  if (d.sobre && salon) d.sobre = sinAusencias(d.sobre, brief.confianza?.historia_corta);
   // Marca de las propuestas nuevas: cada foto va al lugar de lo que muestra (kit/acomodo_fotos.js). Se guarda con los
   // textos, así el sitio que salga de esta propuesta se vuelve a armar igual; los ya hechos no la traen y no cambian.
   d.acomodo = 1;

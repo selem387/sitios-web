@@ -1,0 +1,201 @@
+{
+ "nota": "La libreta de la mejora semanal del analizador. estado: idea | en_prueba | en_vivo | descartada | revertida | espera_a_sebastian (cuesta dinero o les llega a clientes). busquedas: cuántas agrega a cada estudio.",
+ "mejoras": [
+  {
+   "id": "anuncio-del-lugar",
+   "que": "En los anuncios de salones, el lugar tiene que nombrarse al principio",
+   "por_que": "Una empresa de mobiliario e inflables salía como el anuncio de salón con más días en Uruapan",
+   "fuentes": [],
+   "busquedas": 0,
+   "estado": "en_vivo",
+   "fecha": "2026-12-27",
+   "medida": {
+    "antes": "3 anuncios, 1 de mobiliario",
+    "se_espera": "2 anuncios, los 2 de salones"
+   }
+  },
+  {
+   "id": "frases-fuera-de-comida",
+   "que": "Que las frases sugeridas suenen a un salón o a una clínica, no a un restaurante; y \"[ocasión]\" con acento",
+   "por_que": "En la muestra de Uruapan salieron \"Mamá emocionada tranquila y lista para tu evento\" y pasos repetidos",
+   "fuentes": [],
+   "busquedas": 0,
+   "estado": "idea",
+   "fecha": "2026-12-27"
+  },
+  {
+   "id": "referentes-de-otras-ciudades",
+   "que": "En ciudades chicas, sumar cuentas grandes del mismo giro en otras ciudades y decir que son referentes, no competencia",
+   "por_que": "De ocho cuentas de Uruapan y Michoacán, solo dos publican lo suficiente para comparar",
+   "fuentes": [],
+   "busquedas": 2,
+   "estado": "idea",
+   "fecha": "2026-12-27"
+  },
+  {
+   "id": "promociones-nuevas",
+   "que": "Enseñar aparte los anuncios que empezaron hace menos de tres semanas y traen una promoción",
+   "por_que": "Un salón de Uruapan anunció 30% para enero y febrero el 19 de diciembre y no se ve, porque solo se enseñan los que llevan 21 días",
+   "fuentes": [],
+   "busquedas": 0,
+   "estado": "idea",
+   "fecha": "2026-12-27"
+  },
+  {
+   "id": "peso-por-reciente",
+   "que": "Que lo publicado en las últimas semanas pese más que lo de hace meses al decir qué funciona",
+   "por_que": "En cuentas que publican poco se mira hasta un año; lo viejo no debería contar igual",
+   "fuentes": [
+    {
+     "url": "https://about.instagram.com/blog/announcements/instagram-ranking-explained/",
+     "leida": "2026-12-27"
+    }
+   ],
+   "busquedas": 0,
+   "estado": "idea",
+   "fecha": "2026-12-27"
+  },
+  {
+   "id": "combinaciones",
+   "que": "Decir qué combinación funciona (formato con tema, o arranque con tema), no solo cada rasgo por separado",
+   "por_que": "Las herramientas de anuncios etiquetan por gancho y formato a la vez para saber qué repetir",
+   "fuentes": [
+    {
+     "url": "https://www.tryatria.com/blog/magicbrief-alternatives",
+     "leida": "2026-12-27"
+    }
+   ],
+   "busquedas": 0,
+   "estado": "en_vivo",
+   "fecha": "2026-12-27",
+   "medida": {
+    "antes": "solo rasgos sueltos",
+    "se_espera": "una mezcla con al menos 5 publicaciones de 2 cuentas donde alcance; el acierto no cambia"
+   }
+  },
+  {
+   "id": "anuncios-que-duran",
+   "que": "Separar los anuncios con más de 30 días activos y decir qué tienen en común",
+   "por_que": "Cuánto dura un anuncio es la única señal pública confiable de que funciona",
+   "fuentes": [
+    {
+     "url": "https://adlibrary.com/posts/ad-spy-tools",
+     "leida": "2026-12-27"
+    }
+   ],
+   "busquedas": 0,
+   "estado": "idea",
+   "fecha": "2026-12-27"
+  },
+  {
+   "id": "escala-de-virales",
+   "que": "Marcar cada viral como sobresaliente (2 veces lo normal), viral (3) o enorme (10)",
+   "por_que": "Es la escala que publica Virlo y ayuda a no copiar algo que fue suerte",
+   "fuentes": [
+    {
+     "url": "https://dev.virlo.ai/docs/glossary",
+     "leida": "2026-12-27"
+    }
+   ],
+   "busquedas": 0,
+   "estado": "idea",
+   "fecha": "2026-12-27"
+  },
+  {
+   "id": "publicacion-con-pauta",
+   "que": "Avisar cuando una publicación de la competencia parece impulsada con dinero (muchas vistas y poca interacción)",
+   "por_que": "Rival IQ lo separa para no aprender de algo que se pagó",
+   "fuentes": [
+    {
+     "url": "https://www.socialpilot.co/insights/social-media-competitor-analysis-tools",
+     "leida": "2026-12-27"
+    }
+   ],
+   "busquedas": 0,
+   "estado": "idea",
+   "fecha": "2026-12-27"
+  },
+  {
+   "id": "pilares-de-contenido",
+   "que": "Repartir lo de la competencia en pilares (vender, enseñar, mostrar, testimonio) y ver cuál rinde",
+   "por_que": "Socialinsider lo da y sirve directo para armar el calendario del mes",
+   "fuentes": [
+    {
+     "url": "https://www.socialpilot.co/insights/social-media-competitor-analysis-tools",
+     "leida": "2026-12-27"
+    }
+   ],
+   "busquedas": 0,
+   "estado": "idea",
+   "fecha": "2026-12-27"
+  },
+  {
+   "id": "mas-temporadas",
+   "que": "Temporadas con fuente para otros giros además de los salones de eventos",
+   "por_que": "Hoy solo los eventos tienen sus temporadas propias; los demás usan las fechas de todo México",
+   "fuentes": [],
+   "busquedas": 0,
+   "estado": "idea",
+   "fecha": "2026-12-27"
+  },
+  {
+   "id": "voz-de-reels",
+   "que": "Leer lo que dice la voz en los reels que mejor funcionan, no solo en los de TikTok",
+   "por_que": "El gancho hablado muchas veces no está en el texto",
+   "fuentes": [
+    {
+     "url": "https://docs.scrapecreators.com/",
+     "leida": "2026-12-27"
+    }
+   ],
+   "busquedas": 2,
+   "estado": "idea",
+   "fecha": "2026-12-27"
+  },
+  {
+   "id": "respuestas-a-comentarios",
+   "que": "Leer también las respuestas a los comentarios",
+   "por_que": "Ahí se ve qué contesta la competencia",
+   "fuentes": [
+    {
+     "url": "https://docs.scrapecreators.com/",
+     "leida": "2026-12-27"
+    }
+   ],
+   "busquedas": 15,
+   "estado": "espera_a_sebastian",
+   "fecha": "2026-12-27",
+   "motivo": "Cuesta 15 búsquedas por publicación: no cabe en el paquete actual"
+  },
+  {
+   "id": "voz-de-la-marca-en-la-red",
+   "que": "Cuánto se habla de cada negocio y con qué tono",
+   "por_que": "Lo dan Sprout y Brand24",
+   "fuentes": [
+    {
+     "url": "https://www.socialpilot.co/insights/social-media-competitor-analysis-tools",
+     "leida": "2026-12-27"
+    }
+   ],
+   "busquedas": 0,
+   "estado": "descartada",
+   "fecha": "2026-12-27",
+   "motivo": "De un negocio local casi nadie habla en público: no hay con qué medirlo y necesita otro servicio de pago"
+  },
+  {
+   "id": "gasto-estimado-de-anuncios",
+   "que": "Cuánto gasta la competencia en anuncios",
+   "por_que": "Lo muestran los espías de anuncios",
+   "fuentes": [
+    {
+     "url": "https://adlibrary.com/posts/ad-spy-tools",
+     "leida": "2026-12-27"
+    }
+   ],
+   "busquedas": 0,
+   "estado": "descartada",
+   "fecha": "2026-12-27",
+   "motivo": "Son estimaciones de un modelo, no datos: Meta no publica el gasto de anuncios comerciales en México"
+  }
+ ]
+}

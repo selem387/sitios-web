@@ -41,6 +41,12 @@ export const redesValidas = (r) => { const n = Number(r); if (r == null || r ===
 /** Lo que paga al mes con esa frecuencia (o el diario si no ha elegido) y sus redes: para GHL y avisos. */
 export const mensualDe = (f, redes = REDES_BASE) => { const F = frecuencias(redesValidas(redes)); return (F[f] || F.diario).mensual; };
 
+// Una sola red (28-dic-2026, Sebastián: "Podemos hacer que publiquen en una sola por 300 al mes"): segunda opción, para quien diga que
+// $600 al mes es mucho. negocios.redes_pago = 1 y red_pago = la que escogió; solo se publica en esa.
+export const NOMBRE_RED = { facebook: 'Facebook', instagram: 'Instagram' };
+/** La única red que paga ('facebook' | 'instagram'), o null si su plan es de las dos. */
+export const redUnica = (n) => (Number(n?.redes_pago) === 1 && Object.hasOwn(NOMBRE_RED, n.red_pago || '') ? n.red_pago : null);
+
 const peso = (n) => `$${Number(n).toLocaleString('es-MX')}`;
 /** Una línea con las tres opciones, como la dice Ari. */
 export const textoPlanes = () => Object.values(FRECUENCIAS).map((p) => `${p.nombre.toLowerCase()} ${peso(p.mensual)}`).join(', ');

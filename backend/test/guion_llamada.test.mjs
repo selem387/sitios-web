@@ -7,7 +7,7 @@ import { cuerpo } from '../src/mes/ofertas_confirmar.js';
 import { publicacionesDe } from '../src/mes/material.js';
 import { entradasDeRedes } from '../src/prospectos/redes_enriquecer.js';
 
-const HOY = '2026-12-25', fb = (texto, x = {}) => ({ texto, red: 'facebook', fecha: null, liga: 'https://www.facebook.com/x/posts/1', ...x });
+const HOY = '2026-12-25', VER = { falta: null, numero: '55 3575 3914' }, fb = (texto, x = {}) => ({ texto, red: 'facebook', fecha: null, liga: 'https://www.facebook.com/x/posts/1', ...x });
 const de = (folio, ...t) => conFecha(folio, candidatas({ publicaciones: t.map((x) => fb(x)) }));
 const CAFE = '¿Vamos por un cafecito? 👀☕ 🥐El plan incluye café + pan 👉🏻Café + pan por $80 *Promoción válida martes, miércoles y jueves de 7:30 AM a 3:00 PM. 📍 Te esperamos en Márago Montejo *Consulta bebidas y panes participantes.';
 const CROI = 'Tu break perfecto está aquí 😎 Croissandwich + Americano o Latte Frío De lunes a viernes | 12 PM – 5 PM ✨Todo por solo $115 ✨ *Promoción válida en Suc. Montejo. ¡No lo dejes pasar!';
@@ -32,23 +32,27 @@ test('cada promoción dice de cuándo es: exacta, anterior a otra, o que se abra
 });
 
 test('el guion pregunta directo por las suyas, con el nombre de quien llama', () => {
-  const g = guion({ faltan: de('43khae', CAFE, CROI), quien: 'Yesica', hola: true, hoy: HOY });
+  const g = guion({ faltan: de('43khae', CAFE, CROI), quien: 'Yesica', ver: VER, hoy: HOY });
   assert.equal(g.alto, ''); assert.equal(g.pasos.length, 4);
   assert.deepEqual(g.pasos[0].dice, ['Hola, ¿qué tal? Una consulta: ¿todavía tienen el café con pan por $80, los martes, miércoles y jueves?', '¿Y el croissandwich con americano o latte frío por $115, de lunes a viernes de 12 a 5?', '¿Qué otras promociones tienen esta semana?']);
   assert.match(g.pasos[1].dice[0], /Soy Yesica, de Intiviso\./); assert.match(g.pasos[2].dice[0], /5 pesos por publicación en cada red en el plan anual, y hasta 10 pesos en el plan mensual/);
-  assert.match(g.pasos[3].dice[0], /Contéstemelo y le enviamos las publicaciones gratuitas/); assert.doesNotMatch(JSON.stringify(g), /[Oo]iga/);
+  assert.match(g.pasos[3].dice[0], /Escríbanos la palabra "ver" por WhatsApp al 55 3575 3914/); assert.doesNotMatch(JSON.stringify(g), /[Oo]iga|hola"/);
+  assert.match(guion({ ver: VER, suNumero: '999 111 2222', hoy: HOY }).pasos[3].nota, /el WhatsApp de su ficha \(999 111 2222\)/);
+  assert.equal(guion({ ver: { ...VER, falta: 'falta aprobar sus páginas' }, hoy: HOY }).alto, 'Todavía no llames: falta aprobar sus páginas.'); assert.match(guion({ ver: { ...VER, ya: true }, hoy: HOY }).alto, /ya le llegaron sus páginas/);
+  // Apagado, el guion se queda como estaba.
+  assert.match(guion({ hoy: HOY }).pasos[3].dice[0], /Contéstemelo y le enviamos las publicaciones gratuitas/); assert.doesNotMatch(JSON.stringify(guion({ hoy: HOY })), /la palabra/);
 });
 test('las que su texto no dice claro se preguntan con todo y su nombre', () => {
-  const abre = (f, t) => guion({ faltan: de(f, t), hola: true, hoy: HOY }).pasos[0].dice[0];
+  const abre = (f, t) => guion({ faltan: de(f, t), ver: VER, hoy: HOY }).pasos[0].dice[0];
   assert.match(abre('9x8juq', '¿Un 2x1 y cervezas a $25? 👀🍔 El plan se arma en La Burg: entradas al 2x1, boneless y pastas al 2x1, y cervezas a solo $25. ¿Con quién vienes? Etiqueta a tu partner de antojos y caiganle a La Burg. 🔥 Aplican restricciones.'), /¿todavía tienen las entradas, los boneless y las pastas al 2x1, y las cervezas a \$25\?$/);
   assert.match(abre('dz35xs', '😋 ¡Prepárate para una explosión de sabor! 💥 Te presentamos la NUEVA Hamburguesa YUMMY de Biggy Burger. Y por si fuera poco, te incluimos Papas y un Aderezo Especial para completar la experiencia por solo $149.'), /¿todavía tienen la hamburguesa Yummy con papas y aderezo por \$149\?$/);
 });
 test('sin promociones, o con unas de hace años, abre como cualquier cliente', () => {
-  const s = guion({ quien: 'Giancarlo', hola: true, hoy: HOY }); assert.deepEqual(s.pasos[0].dice, ['Hola, ¿qué tal? Una consulta: ¿qué promociones tienen esta semana?']); assert.match(s.pasos[1].dice[0], /Soy Giancarlo/);
-  const f = de('qvz8uv', SURF); assert.ok(vieja(f[0], HOY)); const g = guion({ faltan: f, hola: true, hoy: HOY }); assert.equal(g.pasos[0].dice.length, 1); assert.match(g.pasos[0].nota, /Abajo hay otra por preguntar/); assert.match(g.pasos[1].dice[0], /\(tu nombre\)/);
+  const s = guion({ quien: 'Giancarlo', ver: VER, hoy: HOY }); assert.deepEqual(s.pasos[0].dice, ['Hola, ¿qué tal? Una consulta: ¿qué promociones tienen esta semana?']); assert.match(s.pasos[1].dice[0], /Soy Giancarlo/);
+  const f = de('qvz8uv', SURF); assert.ok(vieja(f[0], HOY)); const g = guion({ faltan: f, ver: VER, hoy: HOY }); assert.equal(g.pasos[0].dice.length, 1); assert.match(g.pasos[0].nota, /Abajo hay otra por preguntar/); assert.match(g.pasos[1].dice[0], /\(tu nombre\)/);
 });
 test('de otro negocio, sin nada escrito a mano, se dice su propio texto con el precio', () => {
-  assert.deepEqual(guion({ faltan: de('zzzzzz', CROI), hola: true, hoy: HOY }).pasos[0].dice[0], 'Hola, ¿qué tal? Una consulta: ¿todavía tienen esto?: Croissandwich + Americano o Latte Frío De lunes a viernes. 12 PM – 5 PM. Todo por solo $115.');
+  assert.deepEqual(guion({ faltan: de('zzzzzz', CROI), ver: VER, hoy: HOY }).pasos[0].dice[0], 'Hola, ¿qué tal? Una consulta: ¿todavía tienen esto?: Croissandwich + Americano o Latte Frío De lunes a viernes. 12 PM – 5 PM. Todo por solo $115.');
   assert.match(pregunta(de('43khae', CAFE)[0]), /^¿Todavía tienen el café con pan por \$80, los martes, miércoles y jueves\? ¿Qué días/);
 });
 // Lo que se guardó de esas imágenes, tal cual se vio en el sitio el 25-dic: habla de la foto, no de la promoción.
@@ -57,12 +61,12 @@ const deImagen = (folio, notas, base = 'https://x.mx/files/') => conFecha(folio,
 const DESCRIBE = /p[aá]gina web|texto grande|diseño|flyer|gráfico/i;
 test('de un anuncio en imagen se pregunta lo que anuncia, nunca cómo se ve la foto', () => {
   for (const f of Object.keys(FOTOS)) {
-    const l = deImagen(f, FOTOS[f]), g = guion({ faltan: l, hola: true, hoy: HOY }); assert.equal(l.length, 2, f);
+    const l = deImagen(f, FOTOS[f]), g = guion({ faltan: l, ver: VER, hoy: HOY }); assert.equal(l.length, 2, f);
     assert.equal(g.pasos[0].dice.length, 3); assert.doesNotMatch(JSON.stringify(g) + l.map(pregunta).join(), DESCRIBE);
     for (const x of l) { assert.equal(cuando(x, HOY), 'No tenemos de cuándo es.'); if (!x.descrita) assert.ok(!revisarTexto(x.texto).mal, `${x.texto}: ${revisarTexto(x.texto).mal}`); }
     assert.doesNotMatch(cuerpo({ nombre: 'N' }, { faltan: l, otraFecha: [], vigentes: [], vencidas: [], no: [] }, { accion: '/x', tel: { llamar: '+5299', numero: '99' }, llamada: g, hoy: HOY }), DESCRIBE);
   }
-  assert.deepEqual(guion({ faltan: deImagen('dz35xs', FOTOS.dz35xs), hola: true, hoy: HOY }).pasos[0].dice.slice(0, 2), ['Hola, ¿qué tal? Una consulta: ¿todavía tienen los smoothies de mango y de tamarindo?', '¿Y los jueves de papas gratis en la compra de 24 alitas?']);
+  assert.deepEqual(guion({ faltan: deImagen('dz35xs', FOTOS.dz35xs), ver: VER, hoy: HOY }).pasos[0].dice.slice(0, 2), ['Hola, ¿qué tal? Una consulta: ¿todavía tienen los smoothies de mango y de tamarindo?', '¿Y los jueves de papas gratis en la compra de 24 alitas?']);
 });
 test('la de otro negocio que nadie ha leído manda a ver la imagen y deja el texto en blanco', () => {
   for (const dueno of [false, true]) {
@@ -73,8 +77,10 @@ test('la de otro negocio que nadie ha leído manda a ver la imagen y deja el tex
   assert.deepEqual(guion({ faltan: deImagen('zzzzzz', FOTOS.qvz8uv), hoy: HOY }).pasos[0].dice, ['Hola, ¿qué tal? Una consulta: ¿qué promociones tienen esta semana?']);
   assert.ok(!deImagen('zzzzzz', ['Martes de 2x1 en alitas'])[0].descrita, 'la que sí dice la promoción se queda como está');
 });
-test('avisa si todavía no se debe llamar', () => {
-  assert.match(guion({ hoy: HOY }).alto, /Todavía no llames/); assert.match(guion({ marca: 'TimeWins', hola: true, hoy: HOY }).alto, /solo sale del WhatsApp de Intiviso/); assert.match(guion({ marca: 'TimeWins', hoy: HOY }).pasos[1].dice[0], /de TimeWins\./);
+test('con el envío apagado se llama igual y dice cómo mandar la liga a mano, también a los de TimeWins', () => {
+  for (const marca of ['Intiviso', 'TimeWins']) { const g = guion({ marca, hoy: HOY }); assert.equal(g.alto, ''); assert.match(g.pasos[3].nota, /"Enviar Propuestas".*"Enviar publicaciones"/); }
+  const g = guion({ ver: VER, hoy: HOY }); assert.equal(g.alto, ''); assert.doesNotMatch(g.pasos[3].nota, /Enviar Propuestas/);
+  assert.deepEqual(guion({ marca: 'TimeWins', ver: VER, hoy: HOY }), guion({ marca: 'TimeWins', hoy: HOY }), 'los de TimeWins siguen a mano: ese WhatsApp es el de Intiviso'); assert.match(guion({ marca: 'TimeWins', hoy: HOY }).pasos[1].dice[0], /de TimeWins\./);
 });
 test('la que no se entiende sola se pregunta sin leerla', () => { assert.match(pregunta({ texto: 'y'.repeat(200) + ' $80' }), /todavía la tienen/); });
 

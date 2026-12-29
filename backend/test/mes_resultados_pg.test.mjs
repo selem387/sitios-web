@@ -3,6 +3,7 @@
 // (resultados_ejemplo.js): ningún negocio es real y nada sale a internet.
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { APRUEBA } from './ayuda/revisor.mjs';
 
 const PG = process.env.PRUEBAS_PG_URL;
 test('Aprender de los resultados', { skip: !PG && 'sin PRUEBAS_PG_URL' }, async (t) => {
@@ -104,7 +105,7 @@ test('Aprender de los resultados', { skip: !PG && 'sin PRUEBAS_PG_URL' }, async 
   const nuevo = async (folio, mes, giro = null) => {
     const n = await negocio(folio), vistos = [], fotos = Array.from({ length: 8 }, (_, i) => ({ id: String(i + 1), url: `https://x.mx/${i + 1}.jpg`, que: `foto ${i + 1}`, nombre: '' })); if (giro) n.giro = giro;
     const f = await G.encargar(n.id, { mes });
-    const deps = { materialDe: async () => ({ folio, nombre: n.nombre, giro: 'cafetería', direccion: {}, redes: {}, logo: null, fotos: [...fotos], productos: [], resenas: [{ texto: 'rico', nombre: 'L' }], preguntas: [], publicaciones: [], horarios: 'lunes' }), catalogar: async (m) => m.fotos, colores: async () => [],
+    const deps = { materialDe: async () => ({ folio, nombre: n.nombre, giro: 'cafetería', direccion: {}, redes: {}, logo: null, fotos: [...fotos], productos: [], resenas: [{ texto: 'rico', nombre: 'L' }], preguntas: [], publicaciones: [], horarios: 'lunes' }), catalogar: async (m) => m.fotos, ...APRUEBA, colores: async () => [],
       escribir: async (m, o) => { await escribir(m, { ...o, pedir: async (x) => { vistos.push(x.contenido); return { data: { publicaciones: [] } }; } }).catch(() => {}); return { publicaciones: Array.from({ length: o.cuantas }, (_, i) => guion(i + 1, 0)).map(({ n: _n, dia: _d, formato: _f, estado: _e, video: _v, imagen: _i, ...p }) => p) }; } };
     await G.preparar(f.id, { deps, solo: 'guiones', log: (x) => vistos.push(`registro ${x}`) });
     return vistos;

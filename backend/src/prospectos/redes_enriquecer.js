@@ -67,6 +67,9 @@ export function ligasEnHtml(html) {
 export function candidatosDe(n) {
   const out = { facebook: null, instagram: null, fuente: {} };
   const poner = (red, url, fuente) => { if (url && !out[red]) { out[red] = url; out.fuente[red] = fuente; } };
+  // Las que dio el propio negocio por WhatsApp van antes que cualquier otra (anuncio_material.js).
+  if (n?.redes?.facebook?.del_dueno) poner('facebook', urlFacebook(n.redes.facebook.url), 'el negocio');
+  if (n?.redes?.instagram?.del_dueno) poner('instagram', urlInstagram(n.redes.instagram.usuario), 'el negocio');
   const web = String(n?.web || '');
   poner('facebook', urlFacebook(web), 'google');
   poner('instagram', /instagram\.com/i.test(web) ? urlInstagram(web) : null, 'google');
@@ -287,8 +290,8 @@ export async function enriquecer(n, deps = {}) {
   // Sin acceso a Apify el extractor solo lee la portada pública (sin fotos ni publicaciones): se espera a que vuelva.
   if (apifySinAcceso(res, error)) return { estado: 'espera_apify', ligas, fuente: c.fuente, extraccion, motivo: motivoApify(res, error) };
   if (!res) return { estado: 'sin_datos', ligas, fuente: c.fuente, extraccion, error };
-  // Confiable si todas las ligas que se leyeron vienen de Google o de su página web.
-  const confiable = Object.entries(c.fuente).filter(([red]) => ligas[red]).every(([, f]) => f === 'google' || f === 'su página web');
+  // Confiable si todas las ligas que se leyeron vienen de Google, de su página web o de él mismo.
+  const confiable = Object.entries(c.fuente).filter(([red]) => ligas[red]).every(([, f]) => ['google', 'su página web', 'el negocio'].includes(f));
   const v = validar(n, res, { confiable });
   if (!v.ok) return { estado: 'no_coincide', ligas, fuente: c.fuente, extraccion, motivo: v.motivo, nombre_redes: res.negocio?.nombre || null };
 
@@ -337,6 +340,18 @@ export async function enriquecer(n, deps = {}) {
   datos.estrella = estrellaDeRedes(res);
   datos.destacadas = destacadasDeLectura(res);
   return { estado: 'listo', ...datos };
+}
+
+/** Uno en particular, sin esperar su turno de la fila de fondo (anuncio_produccion.js). Con el mismo tope de gasto. → estado */
+export async function enriquecerYa(n) {
+  if (!activo()) return { estado: 'apagado' };
+  await migrar();
+  const p = await hayPresupuesto();
+  if (!p.ok) return { estado: 'sin_presupuesto' };
+  let r;
+  try { r = await enriquecer(n); } catch (err) { r = { estado: 'error', error: String(err.message || err).slice(0, 300) }; }
+  await marcar(n.id, r.estado, { ...r, estado: undefined, en: new Date().toISOString() });
+  return r;
 }
 
 /** Las entradas de blog de redes pasan al blog del sitio cuando el negocio ya tiene sitio en vivo. → cuántas nuevas. */

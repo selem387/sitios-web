@@ -4,7 +4,8 @@
 // Cuánto pesa cada criterio y cuántas van de cada tipo está en ideas_ajustes.js, por giro.
 import { giroProbable } from '../generador/fotos_por_seccion.js';
 import { pedirJSON } from '../entrevista/claude.js';
-import { ANGULOS, escribir, listaDe, redactando, revisar, sinGuion, textoMaterial, textosDe } from './guion.js';
+import { IDEAS, paraSalon } from './belleza.js';
+import { angulosDe, escribir, listaDe, redactando, revisar, sinGuion, textoMaterial, textosDe } from './guion.js';
 import { pesoAngulo } from './aprender.js';
 import { AJUSTES, FINOS, TIPOS } from './ideas_ajustes.js';
 
@@ -181,6 +182,7 @@ Una idea buena:
 REGLA DURA: solo puedes usar lo que está en los datos. No inventes ingredientes, precios, promociones, servicios ni horarios. En cita copia tal cual un pedazo seguido de los datos, de 3 a 12 palabras; si no existe, la idea no sirve.
 Promociones y eventos: solo si el negocio los publicó hace poco Y su publicación dice que se repiten. Si no hay fecha, no los uses. No pongas precios que no estén confirmados.
 Las que son para compartir hacen pensar en una persona ("el que siempre dice que no tiene hambre") y la llevan a algo del negocio.`;
+const SISTEMA_SALON = paraSalon(SISTEMA, IDEAS);
 
 /** Lo que dejaron las otras mejoras en el material, si está: las fórmulas de su giro, lo que más elogian y las dudas de sus reseñas, y lo que más gustó en sus redes. */
 const pistas = (m) => [m.formulas?.length && `LO QUE FUNCIONA EN SU GIRO (copia la forma, nunca el contenido: lo que diga sale de los datos)\n${m.formulas.map((f) => `- ${f.nombre}: ${f.gancho}${f.angulos?.length ? ` (ángulos: ${f.angulos.join(', ')})` : ''}`).join('\n')}`,
@@ -189,7 +191,7 @@ const pistas = (m) => [m.formulas?.length && `LO QUE FUNCIONA EN SU GIRO (copia 
   m.tono?.gustan?.length && `LO QUE MÁS LE GUSTA A SU GENTE (sus publicaciones con más reacciones): una de cada tres ideas parte de una de estas, con otro producto o momento, y lleva su clave en inspirada\n${m.tono.gustan.map((g) => `${g.id}. ${g.texto}`).join('\n')}`].filter(Boolean).map((x) => `${x}\n\n`).join('');
 
 // Los precios y las promociones confirmadas (m.ofertas, mejora 2) ya se escriben aparte y primero: cuentan en su cuota y aquí no se proponen.
-const angulosPosibles = (m) => Object.keys(ANGULOS).filter((a) => a !== 'precio' && !(a === 'promocion' && m.ofertas) && (m.horarios || a !== 'horario') && (m.resenas.length || a !== 'resena') && (m.publicaciones.some((p) => p.fecha) || !['promocion', 'evento'].includes(a)));
+const angulosPosibles = (m) => Object.keys(angulosDe(m)).filter((a) => a !== 'precio' && !(a === 'promocion' && m.ofertas) && (m.horarios || a !== 'horario') && (m.resenas.length || a !== 'resena') && (m.publicaciones.some((p) => p.fecha) || !['promocion', 'evento'].includes(a)));
 const limpiar = (x) => ({ angulo: x.angulo, tema: sinGuion(x.tema).trim().slice(0, 80), idea: sinGuion(x.idea).trim().slice(0, 260), concreto: sinGuion(x.concreto).trim().slice(0, 80), cita: String(x.cita || '').trim(), fotos: (Array.isArray(x.fotos) ? x.fotos : [x.fotos]).map((f) => String(f ?? '').replace(/\D/g, '')).filter(Boolean), ...(/^G\d$/.test(x.inspirada) ? { inspirada: x.inspirada } : {}) });
 /** Pide las ideas por tipos, dos pedidos a la vez, y deja fuera las que no pasarían las revisiones. Si quedan pocas, pide una vez más. → [{ n, ...idea }] */
 export async function proponer(m, { cuantas = PROPONER, previas = [], pedir = pedirJSON, aj = ajustesDe(m), ahora = new Date(), log = () => {}, extra = '' } = {}) {
@@ -199,9 +201,9 @@ export async function proponer(m, { cuantas = PROPONER, previas = [], pedir = pe
     if (!tipos.length) return;
     const angulos = tipos.flatMap(([t]) => TIPOS[t].angulos.filter((a) => posibles.includes(a) && (aj.angulos[a] ?? 0.6) > 0));
     const ya = [...previas.map((p) => `- ${p.angulo} | ${p.tema}`), ...buenas.map((x) => `- ${x.angulo} | ${x.tema}`)];
-    const contenido = `DATOS DEL NEGOCIO\n${textoMaterial(m)}${m.horarios ? '' : '\nHorario: sus datos no coinciden, NO menciones días ni horas de apertura.'}\n\n${extra ? `${extra}\n\n` : ''}${pistas(m)}CUÁNTAS IDEAS DE CADA TIPO\n${tipos.map(([t, n]) => `- ${n} de ${TIPOS[t].que}. Ángulos: ${TIPOS[t].angulos.filter((a) => angulos.includes(a)).map((a) => `${a} (${ANGULOS[a]})`).join('; ')}`).join('\n')}\n\n`
+    const contenido = `DATOS DEL NEGOCIO\n${textoMaterial(m)}${m.horarios ? '' : '\nHorario: sus datos no coinciden, NO menciones días ni horas de apertura.'}\n\n${extra ? `${extra}\n\n` : ''}${pistas(m)}CUÁNTAS IDEAS DE CADA TIPO\n${tipos.map(([t, n]) => `- ${n} de ${(m.belleza && TIPOS[t].salon) || TIPOS[t].que}. Ángulos: ${TIPOS[t].angulos.filter((a) => angulos.includes(a)).map((a) => `${a} (${angulosDe(m)[a]})`).join('; ')}`).join('\n')}\n\n`
       + `${m.resenas.length ? `Reparte las reseñas: ninguna en más de ${aj.por_resena} ideas.\n` : ''}${ya.length ? `YA ESTÁN (no las repitas)\n${ya.join('\n')}\n\n` : ''}${fallas.length ? `ESTAS NO SIRVIERON, no repitas el error\n${fallas.slice(-10).join('\n')}\n\n` : ''}Propón ${tipos.reduce((t, [, n]) => t + n, 0)} ideas.`;
-    const o = { system: SISTEMA, contenido, schema: ESQ(angulos, gustan), max_tokens: 9000, timeoutMs: 240000 };
+    const o = { system: m.belleza ? SISTEMA_SALON : SISTEMA, contenido, schema: ESQ(angulos, gustan), max_tokens: 9000, timeoutMs: 240000 };
     let l = listaDe((await pide(o)).data, 'ideas');
     if (!l.length) l = listaDe((await pide(o)).data, 'ideas');
     for (const x of l.map(limpiar)) {

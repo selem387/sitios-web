@@ -27,7 +27,7 @@ function baseFalsa({ abrio = [], precio = [], negocio = null } = {}) {
 
 test('los interruptores nacen apagados y solo cambian con cambiar()', async () => {
   const b = baseFalsa();
-  assert.deepEqual(await auto.interruptores({ q: b.q, fresco: true }), { seguimiento: false, bienvenida: false, revision_telegram: false, carrusel: false, calentamiento: false, entrega: false, mes: false, planes: false, cobro_planes: false, publicar_mes: false, aviso9: false, fila_mes: false, estudio_giro: false, estudio_textos: false, ofertas: false, ofertas_dueno: false, resenas_100: false, tono_propio: false, ideas: false, tendencias_mes: false, resultados: false, resultados_pesan: false, fechas_locales: false, revision_dueno: false, hola_publicaciones: false, hola_prueba: false, turnos: false, turnos_prueba: false });
+  assert.deepEqual(await auto.interruptores({ q: b.q, fresco: true }), { seguimiento: false, bienvenida: false, revision_telegram: false, carrusel: false, calentamiento: false, entrega: false, mes: false, planes: false, cobro_planes: false, publicar_mes: false, aviso9: false, fila_mes: false, estudio_giro: false, estudio_textos: false, ofertas: false, ofertas_dueno: false, resenas_100: false, tono_propio: false, ideas: false, tendencias_mes: false, resultados: false, resultados_pesan: false, fechas_locales: false, revision_dueno: false, ver_carrusel: false, ver_prueba: false, turnos: false, turnos_prueba: false, anuncio: false, anuncio_solo: false, anuncio_rehacer: false, pedir_fotos: false, pedir_fotos_wa: false, analizador_clientes: false });
   await auto.cambiar('bienvenida', true, { q: b.q });
   assert.equal((await auto.interruptores({ q: b.q, fresco: true })).bienvenida, true);
   await assert.rejects(() => auto.cambiar('otro', true, { q: b.q }), /desconocido/);
@@ -100,6 +100,17 @@ test('bienvenida: con liga explica los pasos y que sus publicaciones arrancan al
   assert.match(g, /quedó activado tu mes gratis/);
   assert.match(g, /Hoy no se te cobró nada; tu primer cobro \(\$600\) es el miércoles, 20 de enero/);
   assert.match(g, /tacosdonpepe\.com/);
+});
+
+test('plan de una sola red: solo se le pide esa y se le dice que solo se publica ahí', () => {
+  const ig = { nombre: 'Tacos', opcion_elegida: 2, dominio_elegido: 'tacosdonpepe.com', redes_pago: 1, red_pago: 'instagram' }, liga = 'https://publicador.test/x';
+  for (const modo of ['oauth', 'socio']) { const t = bien.textoBienvenida(ig, { liga, modo }); assert.match(t, /en cuanto conectes tu Instagram /); assert.match(t, /Solo publicamos en tu Instagram\./); assert.doesNotMatch(t, /conectes tu Facebook/); }
+  assert.match(bien.textoBienvenida(ig, {}), /en cuanto conectes tu Instagram\. En un momento/);
+  const fb = { red: 'facebook', nombre: 'Tacos', estado: 'activa' }, insta = { red: 'instagram', usuario: '@t', estado: 'activa' };
+  assert.match(bien.textoConectadas([fb, insta], 'activa', 'instagram'), /Publicamos solo en tu Instagram, como en tu plan\./);
+  assert.match(bien.textoConectadas([fb], 'activa', 'instagram'), /No vi un Instagram/); assert.doesNotMatch(bien.textoConectadas([fb], 'activa', 'instagram'), /Publicamos solo/);
+  assert.doesNotMatch(bien.textoConectadas([fb], 'activa', 'facebook'), /No vi un Instagram/);
+  assert.doesNotMatch(bien.textoConectadas([fb, insta], 'activa'), /Publicamos solo/);
 });
 
 test('después del pago con bienvenida apagada no le escribe al cliente pero sí avisa con la liga', async () => {

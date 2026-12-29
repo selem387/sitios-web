@@ -1,6 +1,6 @@
 // Bot de Telegram de la operadora: "Revision de Sitios Propuestos" (@revision_websites_bot), 11-dic-2026.
 // - La operadora abre el bot y comparte su número; si es uno de PROSPECCION_OPERADORAS_CEL (hoy el de Intiviso,
-//   525535753914) queda ligada y recibe aquí cada mensaje de sus prospectos por WhatsApp con lo que contestó Ari.
+//   525535753914) queda ligada y recibe aquí cada mensaje de sus prospectos (los que tiene asignados: avisos_quien.js) por WhatsApp con lo que contestó Ari.
 // - Si contesta (responder) a uno de esos avisos, su texto le llega al prospecto por WhatsApp y Ari deja de contestar
 //   esa conversación. Respondiendo /ari a un aviso, Ari la retoma.
 // Variable: TELEGRAM_REVISION_TOKEN. Sin ella el bot queda apagado (los avisos solo se registran).
@@ -58,7 +58,7 @@ export async function migrar() {
   listo = true;
 }
 
-/** Aviso a todas las operadoras ligadas. Cada aviso queda ligado al negocio para poder contestarle. */
+/** Aviso a quien lleva el negocio y a Sebastián (avisos_quien.js). Cada aviso queda ligado al negocio para poder contestarle. */
 // 12-dic-2026: cada aviso queda guardado en prospeccion.avisos_operadora (con cuántos chats lo recibieron), para que no se
 // pierda si el bot está apagado o la operadora todavía no liga su chat.
 export async function avisarOperadora(n, lineas) {
@@ -70,12 +70,12 @@ export async function avisarOperadora(n, lineas) {
     aviso = (await pdb.q(`INSERT INTO prospeccion.avisos_operadora (negocio_id, texto) VALUES ($1,$2) RETURNING id`, [n.id, texto])).rows[0]?.id;
   } catch (err) { console.error('[revision] guardar aviso', err.message); }
   if (!revisionActivo()) { console.log('[revision] (bot apagado)', n.folio, lineas.join(' | ').slice(0, 300)); return; }
-  const chats = (await pdb.q(`SELECT chat_id FROM prospeccion.operadoras_tg`)).rows;
-  if (!chats.length) console.log('[revision] (sin operadora ligada)', n.folio, texto.slice(0, 200));
+  const Q = await import('./avisos_quien.js'), de = await Q.destinosDe(n);
+  if (!de.destinos.length) console.log('[revision] (sin operadora ligada)', n.folio, texto.slice(0, 200));
   let enviados = 0;
-  for (const { chat_id } of chats) {
+  for (const { chat: chat_id, persona } of de.destinos) {
     try {
-      const m = await tg('sendMessage', { chat_id, text: texto, disable_web_page_preview: true });
+      const m = await tg('sendMessage', { chat_id, text: persona.general ? `${texto}\n\n${Q.deQuien(de)}` : texto, disable_web_page_preview: true });
       await pdb.q(`INSERT INTO prospeccion.tg_avisos (chat_id, message_id, negocio_id) VALUES ($1,$2,$3) ON CONFLICT DO NOTHING`, [chat_id, m.message_id, n.id]);
       enviados++;
     } catch (err) { console.error('[revision] aviso', err.message); }
@@ -90,16 +90,16 @@ export async function atenderUpdate(u, { enviar, turno = turnoOperadora }) {
   const m = u?.message;
   if (!m || m.chat?.type !== 'private') return;
   const chat = m.chat.id;
-  const ligada = (await pdb.q(`SELECT 1 FROM prospeccion.operadoras_tg WHERE chat_id=$1`, [chat])).rows.length > 0;
   if (m.contact) {
     const cel = String(m.contact.phone_number || '').replace(/\D/g, '').slice(-10);
     const R = await import('./reporte_diario.js');
     const esOp = esCelularOperadora(cel);
     const rep = R.destinoDe(cel);
     if (m.contact.user_id !== m.from?.id || (!esOp && !rep)) return tg('sendMessage', { chat_id: chat, text: 'Este número no está dado de alta.', reply_markup: { remove_keyboard: true } });
-    const textos = [];
-    if (esOp) {
-      await pdb.q(`INSERT INTO prospeccion.operadoras_tg (chat_id, celular, nombre) VALUES ($1,$2,$3) ON CONFLICT (chat_id) DO UPDATE SET celular=EXCLUDED.celular`, [chat, cel, m.from?.first_name || null]);
+    const textos = [], yo = (await (await import('./turnos.js')).equipo()).find((p) => p.cel === cel);
+    if (esOp) await pdb.q(`INSERT INTO prospeccion.operadoras_tg (chat_id, celular, nombre) VALUES ($1,$2,$3) ON CONFLICT (chat_id) DO UPDATE SET celular=EXCLUDED.celular`, [chat, cel, m.from?.first_name || null]);
+    // Giancarlo se liga por el reporte, pero también lleva negocios: le llegan los mensajes de los suyos (26-dic-2026).
+    if (esOp || (yo?.cuenta && yo.clave !== 'sebastian')) {
       textos.push('Listo ✅ Aquí te van a llegar los mensajes de tus prospectos por WhatsApp y lo que les contesta Ari.\n\nPara escribirle tú a un prospecto, contesta (deslizando o "Responder") el aviso de ese negocio: tu texto le llega por WhatsApp y Ari deja de contestarle. Para que Ari retome, contesta /ari a un aviso de ese negocio.');
     }
     // Reporte diario de propuestas enviadas (15-dic-2026): Sebastián, Jessica y Giancarlo.
@@ -117,7 +117,9 @@ export async function atenderUpdate(u, { enviar, turno = turnoOperadora }) {
     if (rep && cel === R.SEBASTIAN) await R.pruebaUnaVez().catch((e) => console.error('[reporte] prueba', e.message));
     return;
   }
-  if (!ligada) {
+  // Solo quien es del equipo, y solo sobre sus negocios (avisos_quien.js).
+  const Q = await import('./avisos_quien.js'), yo = await Q.personaDe(chat), ligada = Boolean(yo?.operadora.has(Number(chat))), ref = m.reply_to_message?.message_id;
+  if (!ligada && !(yo && ref)) {
     const R = await import('./reporte_diario.js');
     if (await R.chatEnReporte(chat)) return tg('sendMessage', { chat_id: chat, text: 'Aquí te llegan los avisos en cuanto haya. No hace falta que escribas nada.' });
     return tg('sendMessage', { chat_id: chat, text: 'Hola 👋 Para recibir aquí los avisos de Intiviso, comparte tu número con el botón de abajo.',
@@ -129,7 +131,6 @@ export async function atenderUpdate(u, { enviar, turno = turnoOperadora }) {
       reply_markup: { keyboard: [[{ text: 'Compartir mi número', request_contact: true }]], resize_keyboard: true, one_time_keyboard: true } });
   }
   const texto = String(m.text || m.caption || '').trim();
-  const ref = m.reply_to_message?.message_id;
   // Fotos (13-dic-2026: el logo que manda la operadora): se guardan como archivo del chat y le llegan a la asistente.
   const foto = Array.isArray(m.photo) && m.photo.length ? m.photo[m.photo.length - 1].file_id : (/^image\//.test(m.document?.mime_type || '') ? m.document.file_id : null);
   const media = foto ? await guardarFotoTg(foto).then((url) => (url ? [{ url }] : [])).catch((err) => { console.error('[revision] foto telegram', err.message); return []; }) : [];
@@ -137,10 +138,12 @@ export async function atenderUpdate(u, { enviar, turno = turnoOperadora }) {
   // prospecto abierto y el interruptor está encendido, le habla a la asistente de revisión de ese prospecto.
   const rev = ref ? (await pdb.q(`SELECT negocio_id, numero FROM prospeccion.tg_revision WHERE chat_id=$1 AND message_id=$2`, [chat, ref])).rows[0] : null;
   // Contestar el "¿Qué le cambio a la 6?" lleva el número de la propuesta, para que la asistente no tenga que adivinarla.
-  if (rev) return texto || media.length ? turno(chat, await pdb.porId(rev.negocio_id), rev.numero && texto ? `En la propuesta ${rev.numero}: ${texto}` : texto, media) : tg('sendMessage', { chat_id: chat, text: 'Por ahora solo leo texto e imágenes.' });
+  const suyo = rev && await pdb.porId(rev.negocio_id);
+  if (rev && !Q.puede(yo, suyo)) return tg('sendMessage', { chat_id: chat, text: Q.AJENO_TG });
+  if (rev) return texto || media.length ? turno(chat, suyo, rev.numero && texto ? `En la propuesta ${rev.numero}: ${texto}` : texto, media) : tg('sendMessage', { chat_id: chat, text: 'Por ahora solo leo texto e imágenes.' });
   if (!ref && (media.length || (texto && !texto.startsWith('/'))) && (await revisionTgEncendida())) {
-    const abierto = await (await import('./operadora.js')).enRevision().catch(() => null);
-    if (abierto) return turno(chat, abierto, texto, media);
+    const abierto = await (await import('./operadora.js')).enRevision(yo.general ? undefined : yo.cuenta || undefined).catch(() => null);
+    if (abierto && Q.puede(yo, abierto)) return turno(chat, abierto, texto, media);
   }
   if (!ref) {
     // Un texto suelto (que no contesta un aviso) suele ser un pedido de cambio: queda en el registro de pedidos
@@ -151,6 +154,7 @@ export async function atenderUpdate(u, { enviar, turno = turnoOperadora }) {
   const a = (await pdb.q(`SELECT negocio_id FROM prospeccion.tg_avisos WHERE chat_id=$1 AND message_id=$2`, [chat, ref])).rows[0];
   if (!a) return tg('sendMessage', { chat_id: chat, text: 'No encontré de qué negocio es ese aviso.' });
   const n = await pdb.porId(a.negocio_id);
+  if (!Q.puede(yo, n)) return tg('sendMessage', { chat_id: chat, text: Q.AJENO_TG });
   if (/^\/ari\b/i.test(texto)) {
     await pdb.actualizar(n.id, { wa_humano: false, wa_humano_motivo: null });
     return tg('sendMessage', { chat_id: chat, text: `Ari vuelve a contestarle a ${n.nombre}.` });
@@ -184,6 +188,8 @@ export async function iniciarRevision() {
     await tg('setWebhook', { url: `${config.publicUrl}/telegram/revision/webhook`, secret_token: SECRETO(), allowed_updates: ['message', 'callback_query'] });
     await tg('setMyDescription', { description: 'Avisos de los prospectos de Intiviso por WhatsApp. Comparte tu número para recibirlos.' }).catch(() => {});
     console.log('[revision] bot listo');
+    if (pdb.activo()) await (await import('./avisos_quien.js')).bitacoraAvisos().catch((e) => console.error('[avisos]', e.message));
+    await (await import('./recados.js')).mandarRecados().catch((e) => console.error('[recados]', e.message));
     await encenderUnaVez().catch((e) => console.error('[revision] encender telegram', e.message));
     await reenviarFlujoUnaVez().catch((e) => console.error('[revision] reenvío flujo', e.message));
   } catch (err) { console.error('[revision] inicio', err.message); }
@@ -257,28 +263,28 @@ async function enviarRev(chat, n, texto, botones, { numero = null, contestar = n
   return m;
 }
 
-/** Manda un mensaje de la asistente de revisión (con botones) a todas las operadoras ligadas, en el chat de revisión:
+/** Manda un mensaje de la asistente de revisión (con botones) a quien lleva el negocio, en el chat de revisión:
  *  si lo contestan, va a la asistente, no al prospecto. */
 export async function enviarRevisionTexto(n, texto, botones = []) {
   if (!revisionActivo()) return { enviados: 0, motivo: 'bot apagado' };
   await migrar();
-  const chats = (await pdb.q(`SELECT chat_id FROM prospeccion.operadoras_tg`)).rows;
+  const chats = (await (await import('./avisos_quien.js')).destinosDe(n, { revision: true })).destinos;
   let enviados = 0;
-  for (const { chat_id } of chats) {
+  for (const { chat: chat_id } of chats) {
     try { await enviarRev(chat_id, n, texto, botones); enviados++; } catch (err) { console.error('[revision] telegram texto', err.message); }
   }
   return { enviados, chats: chats.length };
 }
 
-/** Manda el prospecto a todas las operadoras ligadas. Apagado → no manda nada. `forzar` solo para la prueba del bot. */
+/** Manda el prospecto a quien le toca revisarlo (avisos_quien.js). Apagado → no manda nada. `forzar` solo para la prueba del bot. */
 export async function enviarRevisionTg(n, { liga = null, rev = null, forzar = false, nota = '' } = {}) {
   if (!forzar && !(await revisionTgEncendida())) return { enviados: 0, motivo: 'apagado' };
   if (!revisionActivo()) return { enviados: 0, motivo: 'bot apagado' };
   await migrar();
-  const chats = (await pdb.q(`SELECT chat_id FROM prospeccion.operadoras_tg`)).rows;
+  const chats = (await (await import('./avisos_quien.js')).destinosDe(n, { revision: true })).destinos;
   let enviados = 0;
   const botones = await panel(n);
-  for (const { chat_id } of chats) {
+  for (const { chat: chat_id } of chats) {
     try { await enviarRev(chat_id, n, textoRevisionTg(n, { liga, rev, nota }), botones); enviados++; } catch (err) { console.error('[revision] telegram propuesta', err.message); }
   }
   return { enviados };
@@ -320,18 +326,21 @@ async function atenderBoton(cq, { turno }) {
   await tg('answerCallbackQuery', { callback_query_id: cq.id }).catch(() => {});
   const dato = String(cq.data || '');
   if (/^tur:/.test(dato)) return (await import('./turnos.js')).atenderBotonTurno(cq); // los negocios libres
+  if (/^anu:/.test(dato)) return (await import('./anuncio_produccion.js')).atenderBotonAnuncio(cq); // los que llegaron por el anuncio
   const x = dato.match(/^rx:(\d+):(ig|ms)$/);
   if (x && chat) return botonRed(cq, Number(x[1]), x[2] === 'ig' ? 'instagram' : 'messenger');
   const m = dato.match(/^rt:(\d+):(.+)$/s);
   const p = dato.match(/^rp:(\d+):([ckdmop]):(\d+)$/);
   const c = dato.match(/^rc:(\d+):(\d+):(\d+)$/);
   if (!chat || !(m || p || c)) return;
-  if (!(await pdb.q(`SELECT 1 FROM prospeccion.operadoras_tg WHERE chat_id=$1`, [chat])).rows.length) return;
+  const Q = await import('./avisos_quien.js'), yo = await Q.personaDe(chat);
+  if (!yo) return;
   // Quita los botones del mensaje tocado para que no se toque dos veces.
   await tg('editMessageReplyMarkup', { chat_id: chat, message_id: cq.message.message_id, reply_markup: { inline_keyboard: [] } }).catch(() => {});
   await pdb.q(`UPDATE prospeccion.tg_revision SET con_botones=false WHERE chat_id=$1 AND message_id=$2`, [chat, cq.message.message_id]).catch(() => {});
   const n = await pdb.porId(Number((m || p || c)[1]));
   if (!n) return tg('sendMessage', { chat_id: chat, text: 'No encontré ese prospecto.' });
+  if (!Q.puede(yo, n)) return tg('sendMessage', { chat_id: chat, text: Q.AJENO_TG });
   if (c) return botonPuntaje(chat, n, Number(c[2]), Number(c[3]));
   if (p) return botonPropuesta(chat, n, p[2], Number(p[3]), { turno });
   if (m[2] === BOTON_ENVIAR) return enviarBoton(chat, n);
@@ -474,9 +483,11 @@ export function botonesRed(negocioId, redes = {}) {
 
 async function botonRed(cq, negocioId, red) {
   const chat = cq.message.chat.id;
-  if (!(await pdb.q(`SELECT 1 FROM prospeccion.operadoras_tg WHERE chat_id=$1`, [chat])).rows.length) return;
+  const Q = await import('./avisos_quien.js'), yo = await Q.personaDe(chat);
+  if (!yo) return;
   const n = await pdb.porId(negocioId);
   if (!n) return tg('sendMessage', { chat_id: chat, text: 'No encontré ese negocio.' });
+  if (!Q.puede(yo, n)) return tg('sendMessage', { chat_id: chat, text: Q.AJENO_TG });
   const { marcarRed, hora } = await import('./reporte_diario.js');
   const r = await marcarRed(n.id, red, { por: cq.from?.first_name ? `telegram:${cq.from.first_name}` : `telegram:${chat}` });
   const quedan = (cq.message.reply_markup?.inline_keyboard || []).map((fila) => fila.filter((b) => b.callback_data !== cq.data)).filter((fila) => fila.length);

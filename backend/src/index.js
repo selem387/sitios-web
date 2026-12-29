@@ -154,6 +154,8 @@ registerAuthRoutes(app, ctx);
 registerIntegrationRoutes(app, ctx);
 // Plan de referidos (15-dic-2026): GET /r/<código> y barrido de meses de publicación. Antes de las rutas de sitios.
 { const R = await import('./referidos/index.js'); R.rutasReferidos(app); if (process.env.NODE_ENV !== 'test') R.iniciarBarrido(); }
+// Conexión de redes de clientes fijos desde los enlaces cortos de timewins.ai (27-dic-2026).
+{ const K = await import('./referidos/conectar_corto.js'); K.rutasConectarCorto(app); if (process.env.NODE_ENV !== 'test') setTimeout(() => K.diagnostico().catch((err) => console.error('[redes conectar]', err.message)), 30000).unref?.(); }
 // Fotos de cada platillo de La Trankera (21-dic-2026): primero el diagnóstico en el registro (panel/fotos_platillos.js).
 // Liga para que La Trankera conecte su Facebook (21-dic-2026): queda en el registro una vez que el publicador da la que dura días.
 if (process.env.NODE_ENV !== 'test') Promise.all([import('./referidos/liga_operador.js'), import('./panel/fotos_platillos.js')]).then(([L, F]) => L.iniciarLigaTrankera({ unaVez: F.unaVez })).catch((err) => console.error('[redes trankera]', err.message));
@@ -176,11 +178,17 @@ if (process.env.NODE_ENV !== 'test') (await import('./semillas/index.js')).inici
 registerProspectosRoutes(app);
 registerSenalesRoutes(app);
 registerCalendarioRoutes(app, wrap);
+// Analizador de TimeWins para clientes (27-dic-2026). Cerrado a clientes hasta que Sebastián diga.
+{ const Z = await import('./analizador/index.js'); Z.registrarAnalizador(app); if (process.env.NODE_ENV !== 'test') setTimeout(() => Z.iniciarAnalizador().catch((e) => console.error('[analizador]', e.message)), 110000).unref?.(); }
 // Prueba de plantillas (13-dic-2026): toda plantilla nueva o cambiada pasa la revisión visual antes de quedar lista para
 // que Sebastián la apruebe; las correcciones que la dejan pasar se cargan aquí y salen en todas sus páginas.
 {
   const pp = await import('./generador/prueba_plantillas.js');
   pp.rutas(app);
+  // Reglas que Sebastián manda "Al generador" (27-dic-2026): se cargan antes de armar cualquier página nueva.
+  const rg = await import('./prospectos/reglas_generador.js');
+  rg.rutas(app);
+  rg.iniciar().catch((e) => console.error('[reglas generador] inicio', e.message));
   if (process.env.NODE_ENV !== 'test') setTimeout(() => pp.iniciar().catch((e) => console.error('[prueba plantillas]', e.message)), 45000).unref?.();
 }
 

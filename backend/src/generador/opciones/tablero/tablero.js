@@ -28,7 +28,7 @@ export function portadaTablero({ titular, subtitulo, etiqueta, cta, wa, fotos, i
 /** Etiqueta "● texto" en los títulos de sección y nombre gigante desvanecido al final. */
 export function retocarTablero(html, { nombre }) {
   let h = html.replace(/(<section class="sec[^"]*" id="(servicios|faq|proceso)"><div class="wrap[^"]*">(?:<div class="faq-l">)?)<h2>([^<]+)<\/h2>/g, '$1<h2 class="tb-etq">$3</h2>');
-  h = h.replace(/<footer>/, `<p class="tb-gigante" aria-hidden="true">${esc(nombre)}</p><footer>`);
+  h = h.replace(/<footer>/, `<p class="tb-gigante" aria-hidden="true"${String(nombre || '').length > 14 ? ` style="font-size:min(170px,${Math.min(11, 180 / String(nombre).length).toFixed(1)}vw)"` : ''}>${esc(nombre)}</p><footer>`);
   return h;
 }
 
@@ -101,9 +101,10 @@ body.l-tablero .g-eq img{border-radius:10px!important;aspect-ratio:3/4;object-fi
 body.l-tablero .contacto{background:transparent;margin-top:48px!important}
 body.l-tablero .contacto h2{font-size:clamp(36px,4vw,58px)}
 body.l-tablero .contacto .datos{grid-template-columns:repeat(auto-fit,minmax(200px,1fr));gap:18px 28px}
+body.l-tablero .contacto .mapa{max-width:100%!important;margin:22px 0 0!important;overflow:hidden}
 body.l-tablero .datos b{font:400 14px/1.3 var(--fc);text-decoration:underline;text-underline-offset:3px;margin-bottom:6px}
 body.l-tablero .datos p{font-size:15px}
 body.l-tablero .btn{border-radius:10px;background:#000;color:#FFF;font-weight:400}
-.tb-gigante{font:300 clamp(48px,11vw,170px)/1 var(--fc);letter-spacing:-.03em;color:rgba(0,0,0,.14);white-space:nowrap;overflow:hidden;padding:30px clamp(10px,1.4vw,24px) 0;margin:0}
+.tb-gigante{font:300 clamp(48px,11vw,170px)/1 var(--fc);letter-spacing:-.03em;color:rgba(0,0,0,.14);white-space:nowrap;overflow:hidden;padding:30px clamp(10px,1.4vw,24px) .22em;margin:0}
 body.l-tablero footer{margin-top:0;border-top:0;text-align:left;padding-left:clamp(10px,1.4vw,24px)}
 `;

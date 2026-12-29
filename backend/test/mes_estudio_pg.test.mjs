@@ -2,6 +2,7 @@
 // negocios en la misma semana. ScrapeCreators y la IA están simulados.
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { APRUEBA } from './ayuda/revisor.mjs';
 
 const PG = process.env.PRUEBAS_PG_URL;
 test('Estudio por giro', { skip: !PG && 'sin PRUEBAS_PG_URL' }, async (t) => {
@@ -46,17 +47,17 @@ test('Estudio por giro', { skip: !PG && 'sin PRUEBAS_PG_URL' }, async (t) => {
     await q(`DELETE FROM prospeccion.config WHERE clave='estudio_pausa'`);
   });
   await t.test('si falla la IA no se vuelven a pagar las consultas', async () => {
-    iaCae = true; assert.deepEqual([(await pasada()).tipo, pedidas.length], ['mes', 8], 'dos de anuncios y seis cuentas'); iaCae = false;
-    assert.deepEqual(pedidas.slice(2).map((x) => x[1].handle), ['cafe_6', 'cafe_5', 'cafe_4', 'cafe_3', 'cafe_2', 'cafe_1'], 'las de más seguidores primero');
+    iaCae = true; assert.deepEqual([(await pasada()).tipo, pedidas.length], ['mes', 9], 'dos de anuncios, seis cuentas y lo que se busca'); iaCae = false;
+    assert.deepEqual(pedidas.slice(2, 8).map((x) => x[1].handle), ['cafe_6', 'cafe_5', 'cafe_4', 'cafe_3', 'cafe_2', 'cafe_1'], 'las de más seguidores primero');
     await q(`UPDATE prospeccion.estudios SET latido = now() - interval '7 hours'`);
-    assert.equal((await pasada()).estado, 'listo'); assert.equal(pedidas.length, 8);
+    assert.equal((await pasada()).estado, 'listo'); assert.equal(pedidas.length, 9);
     const f = (await q(`SELECT * FROM prospeccion.estudios WHERE tipo='mes'`)).rows[0];
-    assert.equal(f.consultas, 8); assert.equal(f.formulas.length, 8); assert.ok(f.hallazgos.every((h) => /^https:/.test(h.url) && h.fecha && h.id)); assert.equal(f.gasto.ia['claude-opus-5-6'].veces, 1);
+    assert.equal(f.consultas, 9); assert.equal(f.formulas.length, 8); assert.ok(f.hallazgos.every((h) => /^https:/.test(h.url) && h.fecha && h.id)); assert.equal(f.gasto.ia['claude-opus-5-6'].veces, 1);
   });
   await t.test('lo viral va aparte, y una vez hechos los dos no gasta más', async () => {
-    const r = await pasada(); assert.deepEqual([r.tipo, r.estado], ['semana', 'listo']); assert.equal(pedidas.length, 14, 'tres búsquedas y tres transcripciones');
+    const r = await pasada(); assert.deepEqual([r.tipo, r.estado], ['semana', 'listo']); assert.equal(pedidas.length, 15, 'tres búsquedas y tres transcripciones');
     assert.equal((await q(`SELECT hallazgos FROM prospeccion.estudios WHERE tipo='semana'`)).rows[0].hallazgos[0].dice, 'Hola que tal');
-    assert.deepEqual(await pasada(), { nada: true }); assert.equal((await E.estudiar('cafeteria', 'mes', { ahora, deps, log: () => {} })).estado, 'listo'); assert.equal(pedidas.length, 14);
+    assert.deepEqual(await pasada(), { nada: true }); assert.equal((await E.estudiar('cafeteria', 'mes', { ahora, deps, log: () => {} })).estado, 'listo'); assert.equal(pedidas.length, 15);
   });
   await t.test('a la semana siguiente solo se renueva lo viral, y al otro mes las dos cosas', async () => {
     const hoy = new Date('2027-01-06T18:00:00Z'), sem = new Date('2027-01-13T18:00:00Z'), giros = async () => [{ clave: 'pizzeria', negocios: 1 }], marca = (tipo, periodo) => q(`INSERT INTO prospeccion.estudios (giro, ciudad, tipo, periodo, estado) VALUES ('pizzeria','Mérida',$1,$2,'listo')`, [tipo, periodo]);
@@ -80,6 +81,39 @@ test('Estudio por giro', { skip: !PG && 'sin PRUEBAS_PG_URL' }, async (t) => {
     const luego = await pide(1, '2027-02', new Date(+ahora + 7 * 86400e3)); assert.ok(luego.length && luego.every((f) => !l[0].some((x) => x.id === f.id)), 'a él no se le repite ninguna');
     assert.deepEqual(await pide(6, '2027-04', new Date(+ahora + 90 * 86400e3)), [], 'un estudio viejo ya no cuenta');
   });
+  await t.test('las de fecha especial no llegan a ningún negocio, ni las que ya estaban guardadas', async () => {
+    const H = [{ id: 'h1', texto: 'Aniversario con 50% de descuento en toda la cuenta' }, { id: 'h2', texto: 'El latte de siempre en la mesa de la ventana' }], fo = (i, ev) => ({ id: `tacos-${i}`, nombre: `T${i}`, gancho: 'Abre con una duda', pasos: ['Responde', 'Invita'], angulos: ['pregunta'], evidencias: [ev], con_fotos: true });
+    await q(`INSERT INTO prospeccion.estudios (giro, ciudad, tipo, periodo, estado, hallazgos, formulas, listo_en) VALUES ('taqueria','Mérida','mes','x','listo',$1,$2,now())`, [JSON.stringify(H), JSON.stringify([fo(1, 'h1'), fo(2, 'h2'), fo(3, 'h1')])]);
+    assert.deepEqual((await E.vigentes('taqueria')).map((f) => f.id), ['tacos-2']); assert.equal((await E.vigentes('taqueria', { especiales: true })).filter((f) => f.especial).length, 2);
+    const neg = { ...(await n(1)), id: 900, tipo: 'Taquería', nombre: 'Tacos X' }; assert.deepEqual((await E.formulasPara(neg, '2027-01', { prendido: async () => true })).map((f) => f.id), ['tacos-2']);
+    const dicho = [], r = await E.decirEspeciales((x) => dicho.push(x)); assert.equal(r.especiales, 2); assert.match(dicho[0], /^2 de \d+ ideas son solo para fechas especiales/); assert.match(dicho.at(-1), /apartadas para negocios: 0; ya en publicaciones: 0/);
+    await q(`UPDATE prospeccion.estudios SET estado='error', intentos=3 WHERE giro='taqueria'`); await q(`UPDATE prospeccion.estudios SET hallazgos = hallazgos || hallazgos WHERE giro='taqueria'`); assert.equal(await E.reabrirVacios(), 1); await q(`UPDATE prospeccion.estudios SET estado='error', intentos=3 WHERE giro='taqueria'`); assert.equal(await E.reabrirVacios(), 0, 'una sola vez');
+    await q(`DELETE FROM prospeccion.estudios WHERE giro='taqueria'`); await q(`DELETE FROM prospeccion.estudio_usos WHERE negocio_id=900`);
+  });
+  await t.test('las especiales entran en su fecha, una por negocio y semana; las de descuento solo con una promoción confirmada', async () => {
+    const M = await import('../src/mes/fechas_mes.js'), si = { prendido: async () => true }, antes = pedidas.length;
+    const fo = (id, x) => ({ id, nombre: `T ${id}`, gancho: 'Abre con una duda', pasos: ['Responde', 'Invita'], angulos: ['pregunta'], evidencias: ['h1'], con_fotos: true, ...x });
+    const H = [{ id: 'h1', texto: 'Aniversario con 50% de descuento', fecha: '2026-12-03' }, { id: 'h2', texto: 'Feliz navidad 🎄', fecha: '2026-12-20' }, { id: 'h3', texto: 'Tacos de siempre' }], ideas = [fo('nav', { evidencias: ['h2'] }), fo('hueco', { evidencias: ['h2'], gancho: 'Abre diciendo que [una festividad] se vive aquí' }), fo('aniv', {}), fo('promo', { evidencias: ['h3'], gancho: 'Abre anunciando una promoción' }), fo('diario', { evidencias: ['h3'] })];
+    // Un estudio de hace más de 45 días ya no es vigente, pero sus ideas de fecha siguen guardadas.
+    await q(`INSERT INTO prospeccion.estudios (giro, ciudad, tipo, periodo, estado, hallazgos, formulas, listo_en) VALUES ('taqueria','Mérida','mes','x','listo',$1,$2, now() - interval '300 days')`, [JSON.stringify(H), JSON.stringify(ideas)]);
+    const neg = async (id) => ({ ...(await n(1)), id, tipo: 'Taquería', nombre: 'Tacos X' }), NAV = { clave: 'navidad-2027', nombre: 'Navidad', ocasion: 'navidad', desde: '2027-12-25', sale: '2027-12-21' }, AMOR = { clave: 'amor-2027', nombre: 'Amor', ocasion: 'amor', desde: '2027-02-14', sale: '2027-02-11' };
+    const de = async (id, x) => (await E.ideaParaFecha(await neg(id), x, si))?.id || null;
+    assert.deepEqual(await E.vigentes('taqueria'), []); assert.equal(await E.ideaParaFecha(await neg(901), NAV, { prendido: async () => false }), null);
+    assert.equal(await de(901, NAV), 'nav'); assert.equal(await de(901, NAV), 'nav', 'pedirla otra vez da la misma'); assert.equal(await de(902, NAV), 'hueco', 'la de Navidad ya la tiene otro esa semana'); assert.equal(await de(903, NAV), null);
+    assert.equal(await de(901, AMOR), 'hueco'); assert.equal(await de(901, { ...AMOR, clave: 'reyes-2028', ocasion: 'reyes', sale: '2028-01-04' }), null, 'a él no se le repite'); assert.equal(await de(904, { ...AMOR, clave: 'fest', ocasion: undefined }), null, 'en un evento de la ciudad, ninguna');
+    const of = async (id, texto, tipo = 'promocion') => (await E.ideaParaOferta(await neg(id), { id: 7, tipo, texto }, si))?.id || null;
+    assert.equal(await of(905, '10% de descuento en tacos'), null); assert.equal(await of(905, 'Taco a $20', 'precio'), null); assert.equal(await of(905, '2x1 en tacos los martes'), 'promo');
+    // Un mes con fechas: la publicación sale con su idea; si con ella no pasa la revisión, sale sin ella.
+    const f = { flotante: true, inicio: '2027-12-10', publicaciones: [] }, pide = [], buena = (m) => ({ publicaciones: [{ texto: 'x', escenas: [], cta: {}, ...(m.fecha_local.idea ? { formula: m.fecha_local.idea.id } : {}) }] });
+    const l = await M.escribirLocales(f, await neg(910), { giro: '' }, { ...si, idea: async (a, x) => ({ ...x, idea: (await E.ideaParaFecha(a, x, si)) || undefined }), escribir: async (m) => { pide.push([m.fecha_local.clave, m.fecha_local.idea?.id || null]); return m.fecha_local.idea?.id === 'nav' ? { publicaciones: [] } : buena(m); } });
+    assert.deepEqual(l.map((p) => p.fecha_local.clave), ['posadas-2027', 'navidad-2027']); assert.ok(l.every((p) => p.fecha && p.vence));
+    assert.deepEqual(pide.map((x) => x[0]).slice(0, 1), ['posadas-2027']); assert.ok(!l.some((p) => ['aniv', 'promo', 'diario', 'nav'].includes(p.formula)));
+    await q(`INSERT INTO prospeccion.estudios (giro, ciudad, tipo, periodo, estado, hallazgos, formulas, listo_en) VALUES ('taqueria','Mérida','semana','y','listo',$1,$2, now())`, [JSON.stringify(H), JSON.stringify([fo('nueva', { evidencias: ['h3'] })])]);
+    assert.deepEqual((await E.formulasPara(await neg(910), '2027-12', si)).map((x) => x.id), ['nueva'], 'tener una de fecha no le quita las de diario');
+    const dicho = []; assert.equal((await E.decirEspeciales((x) => dicho.push(x), { ahora: new Date('2026-12-27T18:00:00Z') })).todas >= 0, true);
+    assert.equal(pedidas.length, antes, 'sin búsquedas');
+    await q(`DELETE FROM prospeccion.estudios WHERE giro='taqueria'`); await q(`DELETE FROM prospeccion.estudio_usos WHERE negocio_id >= 900`);
+  });
   await t.test('el tope del mes detiene la búsqueda antes de gastar', async () => {
     process.env.ESTUDIO_TOPE_MES = '15'; const antes = pedidas.length;
     await assert.rejects(E.estudiar('pizzeria', 'mes', { ahora, deps, log: () => {} }), S.SinPresupuesto); assert.equal(pedidas.length, antes); delete process.env.ESTUDIO_TOPE_MES;
@@ -98,7 +132,7 @@ test('Estudio por giro', { skip: !PG && 'sin PRUEBAS_PG_URL' }, async (t) => {
   await t.test('los guiones del mes reciben las fórmulas, y si el estudio falla se escriben igual', async () => {
     await q('DELETE FROM prospeccion.meses'); let vio = null;
     const fotos = Array.from({ length: 8 }, (_, i) => ({ id: String(i + 1), url: `https://x.mx/${i + 1}.jpg`, que: `foto ${i + 1}`, nombre: '' }));
-    const d = { materialDe: async (x) => ({ folio: x.folio, nombre: x.nombre, giro: 'cafetería', direccion: { ciudad: 'Mérida' }, whatsapp: '9991234567', redes: {}, logo: null, fotos, productos: [], resenas: [], preguntas: [], publicaciones: [] }), catalogar: async (m) => m.fotos, colores: async () => ['#1b2452', '#ffcc33'], pieza: async () => { throw Object.assign(new Error('publicador 404'), { status: 404 }); },
+    const d = { materialDe: async (x) => ({ folio: x.folio, nombre: x.nombre, giro: 'cafetería', direccion: { ciudad: 'Mérida' }, whatsapp: '9991234567', redes: {}, logo: null, fotos, productos: [], resenas: [], preguntas: [], publicaciones: [] }), catalogar: async (m) => m.fotos, ...APRUEBA, colores: async () => ['#1b2452', '#ffcc33'], pieza: async () => { throw Object.assign(new Error('publicador 404'), { status: 404 }); },
       escribir: async (m, { cuantas, previas }) => { vio = m.formulas; return { publicaciones: Array.from({ length: cuantas }, (_, i) => { const k = previas.length + i; return { angulo: 'producto', tema: `t${k}`, fuente: { cita: 'x' }, texto: `Texto ${k}`, escenas: [0, 1, 2].map((j) => ({ foto: String(((k + j) % 8) + 1), pantalla: `P${k}${j}`, voz: 'uno dos tres' })), cta: { titulo: 'Ven', accion: 'Escríbenos', voz: 'Escríbenos ya.' }, ...(k === 0 ? { formula: 'f' } : {}) }; }) }; } };
     const prep = async (id, x) => { vio = null; const e = await G.encargar(id, { mes: '2027-03' }); await G.preparar(e.id, { deps: { ...d, ...x }, log: () => {} }).catch(() => {}); return (await q('SELECT publicaciones FROM prospeccion.meses WHERE id=$1', [e.id])).rows[0].publicaciones; };
     assert.equal((await prep(1, {})).length, 30); assert.deepEqual(vio, [], 'apagado: vacío');
@@ -106,6 +140,6 @@ test('Estudio por giro', { skip: !PG && 'sin PRUEBAS_PG_URL' }, async (t) => {
     assert.equal((await prep(3, { formulas: async () => { throw new Error('caído'); } })).length, 30);
   });
   await t.test('el resumen dice cuánto gastaría al mes', async () => {
-    await G.encargar(1, { mes: '2027-01' }); const r = await E.resumen({ deps }); assert.deepEqual(r.giros.map((g) => g.clave), ['cafeteria']); assert.equal(r.consultas_al_mes_como_maximo, 37); assert.equal(r.gastadas_este_mes, 14); assert.equal(r.estudios.length >= 2, true);
+    await G.encargar(1, { mes: '2027-01' }); const r = await E.resumen({ deps }); assert.deepEqual(r.giros.map((g) => g.clave), ['cafeteria']); assert.equal(r.consultas_al_mes_como_maximo, 41); assert.equal(r.gastadas_este_mes, 14); assert.equal(r.estudios.length >= 2, true);
   });
 });

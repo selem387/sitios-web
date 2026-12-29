@@ -36,3 +36,9 @@ test('la Y lleva todo el material sin repetir fotos', () => {
   assert.deepEqual(validarMaterial(p.html, mat), []);
   assert.deepEqual(fotosRepetidas(p.html, mat), []);
 });
+
+test('la Y achica el nombre gigante cuando es largo, para que no salga cortado', () => {
+  assert.match(gen()[0].html, /class="tb-gigante" aria-hidden="true">Taller Paleta</);
+  const [p] = paginasGenerales({ brief: { ...brief, negocio: { ...brief.negocio, nombre: 'George Márquez Salón Uno' } }, mat, textos, pares: [{ titulos: 'Gloock', cuerpo: 'Hanken Grotesk', estilo: 'elegante' }], urlFuentes: () => '', solo: 'Y' });
+  assert.match(p.html, /class="tb-gigante" aria-hidden="true" style="font-size:min\(170px,7\.5vw\)">/);
+});

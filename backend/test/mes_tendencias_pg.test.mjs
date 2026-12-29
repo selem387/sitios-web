@@ -2,6 +2,7 @@
 // La IA, el publicador y ffmpeg son simulados: no se gasta ni se publica nada. Los datos son los de Márago Coffee.
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { APRUEBA } from './ayuda/revisor.mjs';
 import { marago, GUIONES } from './ayuda/marago.mjs';
 
 const PG = process.env.PRUEBAS_PG_URL;
@@ -20,7 +21,7 @@ test('Cuatro de tendencia dentro de las 30', { skip: !PG && 'sin PRUEBAS_PG_URL'
 
   const pedidos = [];
   const deps = {
-    materialDe: async (n) => ({ ...marago(), folio: n.folio, nombre: n.nombre }), catalogar: async (m) => m.fotos, colores: async () => ['#1b2452', '#ffcc33'], acomodar: async (ps) => { for (const p of ps) p.pantallas = (await import('../src/mes/pantallas.js')).PANTALLAS_V; return []; },
+    materialDe: async (n) => ({ ...marago(), folio: n.folio, nombre: n.nombre }), catalogar: async (m) => m.fotos, ...APRUEBA, colores: async () => ['#1b2452', '#ffcc33'], acomodar: async (ps) => { for (const p of ps) p.pantallas = (await import('../src/mes/pantallas.js')).PANTALLAS_V; return []; },
     escribir: async (m, o) => { pedidos.push(o); const de = T.CONOCIDOS.find((c) => o.formato?.includes(c.nombre)); return { publicaciones: Array.from({ length: o.cuantas }, (_, i) => { const k = o.previas.length + i; return { ...structuredClone(GUIONES[de?.id] || GUIONES.punto_de_vista), angulo: ['producto', 'antojo', 'pregunta'][k % 3], tema: `${de ? de.id : 'normal'} ${k}`, texto: `Texto ${k + 1}`, escenas: [0, 1, 2].map((j) => ({ foto: m.fotos[(k + j) % 8].id, pantalla: `P${k}${j}`, voz: 'uno dos tres' })) }; }) }; },
     pieza: async (n, ref) => ({ url: `https://pub.mx/media/${ref}.mp4`, duracion: 14 }), bajar: async () => {}, revisarVideo: async () => ({ ok: true, motivos: [], cuadros: ['/tmp/a.jpg'], duracion: 14 }), mirar: async () => ({ ok: true, motivos: [] }), oir: async () => null, guardarImagen: async () => 'https://x.mx/portada.jpg',
   };

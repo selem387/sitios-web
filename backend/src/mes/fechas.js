@@ -70,10 +70,10 @@ export async function alContratar(n, { ahora = new Date() } = {}) {
  * El aviso para que se conecte hoy, junto a sus publicaciones. Solo dice "tu primera publicación" si de verdad es la de hoy.
  * → texto, o null si no le toca (mes de los de antes, sin fechas todavía, o ya se acabaron).
  */
-export function avisoConectar(cal, { ahora = new Date() } = {}) {
+export function avisoConectar(cal, { ahora = new Date(), cuentas = 'tu Instagram y tu Facebook' } = {}) {
   if (!cal?.flotante || !cal.inicio) return null;
   const hoy = fechaLocal(ahora);
   if (hoy > sumarDias(cal.inicio, 29)) return null;
-  return hoy <= cal.inicio ? 'No te pierdas ninguna de las publicaciones que preparamos para ti. Aprovecha desde hoy tu primera publicación: conecta tu Instagram y tu Facebook hoy mismo.'
-    : 'No te pierdas más publicaciones de las que preparamos para ti. Conecta tu Instagram y tu Facebook hoy mismo.';
+  return hoy <= cal.inicio ? `No te pierdas ninguna de las publicaciones que preparamos para ti. Aprovecha desde hoy tu primera publicación: conecta ${cuentas} hoy mismo.`
+    : `No te pierdas más publicaciones de las que preparamos para ti. Conecta ${cuentas} hoy mismo.`;
 }

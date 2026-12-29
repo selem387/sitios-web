@@ -32,14 +32,24 @@ import * as pdb from './db.js';
 // - fechas_locales: hasta dos publicaciones de cada cliente hablan de una fecha de Mérida (mes/fechas_mes.js, 23-dic-2026). Hacer cada una
 //   cuesta lo mismo que rehacer un video. No le escribe a nadie.
 // - revision_dueno: a Sebastián le llega a su Telegram cada negocio terminado, uno por uno, y al aprobarlo el siguiente (revision_dueno.js,
-//   23-dic-2026). No le escribe a nadie más.
-// - hola_publicaciones: la operadora saluda al negocio a mano durante la llamada y, cuando contesta, le llega la liga de sus publicaciones
-//   aprobadas (hola.js, 24-dic-2026). El hola no lo manda el sistema.
-// - hola_prueba: lo mismo, solo con el celular de Sebastián y su negocio de prueba (mes/prueba_hola.js).
-// - turnos: los negocios que Sebastián ya aprobó y nadie tiene les llegan a todo el equipo por Telegram con el botón "Lo tomo yo"; se lo
+//   23-dic-2026). Apagada desde el 27-dic-2026: el reparto ya no espera su aprobación.
+// - ver_carrusel: en la llamada se le pide al negocio que escriba "ver" y le llegan las portadas de sus páginas (escribe_ver.js, 28-dic-2026). Al
+//   encenderlo cambia también el guion de la llamada.
+// - ver_prueba: lo mismo, solo con el celular de Sebastián y su negocio de prueba (mes/prueba_ver.js).
+// - turnos: los negocios terminados que nadie tiene les llegan a todo el equipo por Telegram con el botón "Lo tomo yo"; se lo
 //   queda el primero (turnos.js, 26-dic-2026). No le escribe a ningún negocio.
 // - turnos_prueba: lo mismo, solo con Sebastián y su negocio de prueba.
-export const NOMBRES = ['seguimiento', 'bienvenida', 'revision_telegram', 'carrusel', 'calentamiento', 'entrega', 'mes', 'planes', 'cobro_planes', 'publicar_mes', 'aviso9', 'fila_mes', 'estudio_giro', 'estudio_textos', 'ofertas', 'ofertas_dueno', 'resenas_100', 'tono_propio', 'ideas', 'tendencias_mes', 'resultados', 'resultados_pesan', 'fechas_locales', 'revision_dueno', 'hola_publicaciones', 'hola_prueba', 'turnos', 'turnos_prueba'];
+// - anuncio: el café que escribe desde el anuncio recibe la pregunta por su nombre y se le prepara todo (anuncio.js, 27-dic-2026). Le escribe
+//   a negocios: apagado hasta que Sebastián diga.
+// - anuncio_solo: lo que pasó la revisión con capturas sale sin que Sebastián lo vea. Apagado, cada uno espera su "Mandárselo" en Telegram.
+// - anuncio_rehacer: al negocio del anuncio que mande fotos por WhatsApp después de recibir su liga se le pregunta, una vez por tanda, si se rehacen
+//   publicaciones con ellas. Si dice que sí se rehacen hasta 15, unos 0.45 dólares. Apagado, esas fotos se guardan y nada más (mes/fotos_anuncio.js, 28-dic-2026).
+// - pedir_fotos: con menos de 12 fotos, en la ventana de cada publicación se le dice con cuántas se hizo y puede agregar más, y la
+//   operadora tiene en Negocios el botón para pedírselas (mes/fotos_dueno.js, 23-dic-2026). No le escribe a nadie.
+// - pedir_fotos_wa: además, el sistema le manda solo el WhatsApp para pedirlas y las gracias. Apagado hasta que Sebastián revise cómo está todo.
+// - analizador_clientes: cualquier cuenta de timewins.ai puede entrar a /analizador (analizador/index.js, 27-dic-2026). Apagado, solo entra el
+//   operador general. No le escribe a nadie; lo que puede gastar es buscar en Google el negocio de quien entra.
+export const NOMBRES = ['seguimiento', 'bienvenida', 'revision_telegram', 'carrusel', 'calentamiento', 'entrega', 'mes', 'planes', 'cobro_planes', 'publicar_mes', 'aviso9', 'fila_mes', 'estudio_giro', 'estudio_textos', 'ofertas', 'ofertas_dueno', 'resenas_100', 'tono_propio', 'ideas', 'tendencias_mes', 'resultados', 'resultados_pesan', 'fechas_locales', 'revision_dueno', 'ver_carrusel', 'ver_prueba', 'turnos', 'turnos_prueba', 'anuncio', 'anuncio_solo', 'anuncio_rehacer', 'pedir_fotos', 'pedir_fotos_wa', 'analizador_clientes'];
 let cache = { en: 0, v: null };
 
 async function migrar(q) {
@@ -67,6 +77,17 @@ export async function cambiar(nombre, valor, { q = pdb.q } = {}) {
   await q(`INSERT INTO prospeccion.config (clave, valor) VALUES ($1,$2) ON CONFLICT (clave) DO UPDATE SET valor=EXCLUDED.valor, actualizado=now()`, [`auto_${nombre}`, valor ? 'si' : 'no']);
   cache = { en: 0, v: null };
   return interruptores({ q, fresco: true });
+}
+
+/**
+ * Encendido de "pedir fotos" (Sebastián aprobó el texto y subirlo el 27-dic-2026; el 23: "todavía que no envíe ningún mensaje. Eso lo tiene
+ * que hacer a mano la operadora por ahora"). Una sola vez, con su marca, para no volver a encenderlo si luego se apaga. 'pedir_fotos_wa' no se toca: sigue apagado.
+ */
+export async function encenderFotosUnaVez({ q = pdb.q } = {}) {
+  if (q === pdb.q && !pdb.activo()) return null;
+  await migrar(q);
+  const mio = (await q(`INSERT INTO prospeccion.config (clave, valor) VALUES ('pedir_fotos_inicio','si') ON CONFLICT (clave) DO NOTHING RETURNING clave`)).rows.length > 0;
+  return mio ? cambiar('pedir_fotos', true, { q }) : interruptores({ q, fresco: true });
 }
 
 /**
@@ -121,10 +142,12 @@ export async function encenderOfertasUnaVez({ q = pdb.q } = {}) {
   return puesta.rows.length ? cambiar('ofertas', true, { q }) : interruptores({ q, fresco: true });
 }
 
-/** Encendido de la revisión uno por uno (23-dic-2026, la pidió Sebastián). Una sola vez, con la marca 'revision_dueno_inicio': si luego se apaga a mano, no se vuelve a prender. */
-export async function encenderDuenoUnaVez({ q = pdb.q } = {}) {
-  if (q === pdb.q && !pdb.activo()) return null;
+/** La revisión uno por uno se apaga una sola vez (27-dic-2026, Sebastián: "que lo reciban sin esperarme"), con la marca 'revision_dueno_fin'. Si luego se prende a mano, un reinicio no la apaga. → true si la apagó ahora */
+export async function apagarDuenoUnaVez({ q = pdb.q } = {}) {
+  if (q === pdb.q && !pdb.activo()) return false;
   await migrar(q);
-  const puesta = await q(`INSERT INTO prospeccion.config (clave, valor) VALUES ('revision_dueno_inicio', $1) ON CONFLICT DO NOTHING RETURNING clave`, [new Date().toISOString()]);
-  return puesta.rows.length ? cambiar('revision_dueno', true, { q }) : interruptores({ q, fresco: true });
+  const puesta = await q(`INSERT INTO prospeccion.config (clave, valor) VALUES ('revision_dueno_fin', $1) ON CONFLICT DO NOTHING RETURNING clave`, [new Date().toISOString()]);
+  if (!puesta.rows.length) return false;
+  await cambiar('revision_dueno', false, { q });
+  return true;
 }

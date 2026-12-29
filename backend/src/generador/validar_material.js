@@ -16,7 +16,7 @@ export function validarMaterial(html, mat) {
   for (const u of mat.usables || []) {
     if (u.urls.some((x) => leidos.has(x))) continue;
     if (mat.logo?.url && u.urls.includes(mat.logo.url) && logoUrls.some((x) => contiene(html, x))) continue;
-    if (!u.urls.some((x) => contiene(html, x))) faltan.push({ clave: u.clave, tipo: u.tipo, url: u.urls[1] || u.urls[0], marca: u.tipo === 'logo' ? u.urls.find((x) => /\/logo-[^/]+$/.test(x)) || null : null });
+    if (!u.urls.some((x) => contiene(html, x))) faltan.push({ clave: u.clave, tipo: u.tipo, url: u.urls[1] || u.urls[0], marca: u.tipo === 'logo' ? u.urls.find((x) => /\/logo-[^/]+$/.test(x)) || null : null, ...(u.titulo ? { titulo: u.titulo } : {}) });
   }
   return faltan;
 }
@@ -97,9 +97,10 @@ export function completarMaterial(html, mat, { titulo = 'Más de nuestro trabajo
 
 /** Sección "Promociones" con las imágenes completas (sin recortar: suelen traer texto y precios). */
 export function seccionPromociones(promos) {
-  const items = promos.map((f) => `<figure style="margin:0"><img src="${esc(f.url)}" alt="Promoción" loading="lazy" style="width:100%;height:auto;border-radius:14px"></figure>`).join('');
+  const titulo = promos.length && promos.every((f) => f.titulo) ? promos[0].titulo : 'Promociones';
+  const items = promos.map((f) => `<figure style="margin:0"><img src="${esc(f.url)}" alt="${esc(f.titulo || 'Promoción')}" loading="lazy" style="width:100%;height:auto;border-radius:14px"></figure>`).join('');
   const cols = promos.length === 1 ? 'max-width:560px;margin:0 auto' : 'display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,260px),1fr));gap:14px';
-  return `<section class="sec promos-fotos" id="promociones"><div class="wrap"><h2>Promociones</h2><div style="${cols}">${items}</div></div></section>`;
+  return `<section class="sec promos-fotos" id="promociones"><div class="wrap"><h2>${esc(titulo)}</h2><div style="${cols}">${items}</div></div></section>`;
 }
 
 /**

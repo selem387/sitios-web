@@ -5,6 +5,8 @@ import { giroDe, giroPorClave } from '../src/mes/estudio/giros.js';
 import { competenciaDe, publicacionesDe, anunciosDe, viralesDe, semanaDe, mesDe, ligaBuena, cuando } from '../src/mes/estudio/reglas.js';
 import { cliente, SinCredito, SinPresupuesto } from '../src/mes/estudio/consultas.js';
 import { sacarFormulas } from '../src/mes/estudio/formulas.js';
+import { picoDe, especialDe, conMarca } from '../src/mes/estudio/especial.js';
+import { revisarOferta } from '../src/mes/ofertas.js';
 import { textoFormulas } from '../src/mes/estudio/texto.js';
 import { escribir } from '../src/mes/guion.js';
 
@@ -55,9 +57,9 @@ test('consultas: cuenta lo cobrado, respeta el tope y sin crédito se detiene', 
   let sig = res(200, { credits_remaining: 41, credits_charged: 1, items: [] });
   const sc = cliente({ clave: 'x', quedan: 2, anotar: async (n) => notas.push(n), fetchFn: async (u) => { urls.push(String(u)); return sig; } });
   await sc.pedir('/v2/instagram/user/posts', { handle: 'a' }); assert.equal(sc.saldo(), 41);
-  sig = res(500, { message: 'x' }); await assert.rejects(sc.pedir('/v2/x'), /500/); assert.deepEqual(notas, [1], 'lo que falla no se cobra');
-  sig = res(402, { message: 'Out of credits' }); await assert.rejects(sc.pedir('/v2/x'), SinCredito);
-  sig = res(200, {}); await sc.pedir('/v2/x'); await assert.rejects(sc.pedir('/v2/x'), SinPresupuesto);
+  sig = res(500, { message: 'x' }); await assert.rejects(sc.pedir('/v2/instagram/user/posts'), /500/); assert.deepEqual(notas, [1], 'lo que falla no se cobra');
+  sig = res(402, { message: 'Out of credits' }); await assert.rejects(sc.pedir('/v2/instagram/user/posts'), SinCredito);
+  sig = res(200, {}); await sc.pedir('/v2/instagram/user/posts'); await assert.rejects(sc.pedir('/v2/instagram/user/posts'), SinPresupuesto);
   assert.equal(urls.length, 4, 'al llegar al tope ya no pregunta'); assert.ok(!urls.some((u) => /x-api-key|clave/.test(u)));
 });
 const H = [{ id: 'h1', tipo: 'viral', red: 'tiktok', autor: 'cafe.luna', url: 'u', texto: 'tres errores que cometes cuando preparas tu café en casa', metricas: {} }, { id: 'h2', tipo: 'anuncio', red: 'meta_ads', autor: 'Tostador Maya', url: 'u', texto: 'Ven por tu latte', metricas: {} }];
@@ -81,6 +83,63 @@ test('fórmulas: las que copian se escriben otra vez; ni con una palabra cambiad
   assert.deepEqual(cae.formulas.map((f) => f.nombre), ['La duda resuelta'], 'si la segunda vuelta falla quedan las buenas');
 });
 
+test('fechas especiales: lo que salió de un evento o un descuento grande no es de todos los días', () => {
+  const h = (id, texto) => ({ id, texto }), impala = h('h1', 'Tu cuenta a la mitad ✨ Ven a celebrar el 68 aniversario de Impala con un 50% de descuento'), normal = h('h2', 'Los domingos se hicieron para vivirlos sin prisa'), navidad = h('h3', 'Mándaselo a quien le debes un café 🎄');
+  const H3 = [impala, normal, navidad], marca = (x) => especialDe(F(x), H3)?.es || null;
+  assert.equal(marca({ evidencias: ['h1'] }), 'evento y descuento'); assert.equal(marca({ evidencias: ['h3'] }), 'evento'); assert.equal(marca({ evidencias: ['h2'] }), null);
+  assert.equal(marca({ evidencias: ['h1', 'h2'] }), null, 'también se vio en una cualquiera'); assert.equal(marca({ evidencias: ['h1', 'h3'] }), 'evento y descuento');
+  assert.equal(marca({ evidencias: ['h2'], nombre: 'Invitación a celebrar', gancho: 'Abre anunciando un aniversario' }), 'evento', 'la forma lo pide'); assert.equal(marca({ evidencias: ['h2'], pasos: ['Di la promoción del día', 'Cierra'] }), 'descuento'); assert.equal(marca({ evidencias: ['h2'], ocasion: 'evento' }), 'evento');
+  for (const t of ['Café 100% de Chiapas con envío gratis', '10% de descuento los martes', 'café #navidad #cdmx', 'A mitad de camino entre tu casa y la oficina', 'Cosas bonitas para regalar', 'Abrimos todos los días']) assert.equal(picoDe({ texto: t }), null, t);
+  for (const t of ['2x1 en tacos', 'Hoy regalamos un postre', 'cincuenta y 50 por ciento menos', 'Gran apertura', 'feliz nochebuena', 'Día de las Madres con nosotros']) assert.ok(picoDe({ texto: t }), t);
+  assert.equal(marca({ evidencias: ['h2'], nombre: 'Viernes social', pasos: ['Muestra una reunión y celebración', 'Cierra'] }), null, 'la palabra suelta en un paso no lo vuelve de evento');
+  assert.equal(picoDe({ texto: 'Abrimos domingos y días festivos' }), null); assert.ok(picoDe({ texto: 'Receta festiva' })); assert.equal(picoDe({ tipo: 'anuncio', texto: 'Rollos a tu gusto 🎅 y agua gratis' }), null); assert.ok(picoDe({ tipo: 'anuncio', texto: '2x1 en rollos 🎅' })); assert.ok(picoDe({ tipo: 'anuncio', texto: 'Aparta tu posada' }));
+  assert.deepEqual(conMarca([F({ evidencias: ['h1'] }), F({ evidencias: ['h2'] })], H3).map((f) => Boolean(f.especial)), [true, false]);
+});
+test('cada idea especial entra en su fecha; la que vive de un descuento o de un aniversario se queda guardada', async () => {
+  const { fechaDeIdea, leQueda, ofertaGrande } = await import('../src/mes/estudio/especial.js');
+  const h = (id, texto, fecha = '2026-12-10') => ({ id, texto, fecha }), HH = [h('h1', 'Tu cuenta a la mitad ✨ 68 aniversario de Impala'), h('h2', 'Mándaselo a quien le debes un café 🎄'), h('h3', 'Receta festiva para compartir'), h('h4', 'Receta festiva para compartir', '2026-06-10'), h('h5', 'Aparta tu posada')];
+  const de = (x) => fechaDeIdea(F(x), HH);
+  // Las formas reales que quedaron guardadas el 26-dic-2026.
+  assert.equal(de({ nombre: 'Invitación a celebrar', gancho: 'Abre anunciando una celebración especial en [un momento del día]', pasos: ['Muestra el nombre del evento o aniversario', 'Explica el beneficio para quien asista'], evidencias: ['h1'] }), null);
+  assert.equal(de({ nombre: 'Coffee date navideño', evidencias: ['h2'] }), 'navidad'); assert.equal(de({ evidencias: ['h2'] }), 'navidad'); assert.equal(de({ evidencias: ['h3'] }), 'navidad', 'festiva y de diciembre'); assert.equal(de({ evidencias: ['h4'] }), null); assert.equal(de({ evidencias: ['h2', 'h5'] }), null, 'dos fiestas distintas: no se adivina');
+  assert.equal(de({ nombre: 'Posada sabrosa', gancho: 'Abre vinculando el servicio con una celebración tradicional', evidencias: ['h2'] }), 'posadas'); assert.equal(de({ nombre: 'Preparación para ocasión especial', pasos: ['Identifica la ocasión (posada, reunión decembrina)', 'Invita'], evidencias: ['h5'] }), 'posadas');
+  for (const gancho of ['Abre nombrando una escapadita para [un momento del día] o [una ocasión]', 'Abre presentando una hamburguesa inspirada en [una ocasión especial]', 'Abre declarando que [una festividad] también se vive en el lugar', 'Abre anunciando que se acerca [una temporada tradicional]']) assert.equal(de({ gancho, evidencias: ['h2'] }), 'cualquiera', gancho);
+  assert.equal(de({ gancho: 'Abre presentando un cóctel inspirado en [una celebración ancestral]', evidencias: ['h2'] }), 'muertos'); assert.equal(de({ nombre: 'Cumpleaños infantil interactivo', evidencias: ['h2'] }), null);
+  const o = (texto, tipo = 'promocion') => ({ tipo, texto }), dosPorUno = F({ nombre: '2x1 por día', gancho: 'Abre anunciando una promoción 2x1 activa en un día específico de la semana' }), conBebida = F({ nombre: 'Promoción con acompañamiento', gancho: 'Abre asociando [su platillo] con una bebida' });
+  assert.ok(ofertaGrande(o('2x1 en tacos los martes'))); assert.ok(ofertaGrande(o('30% de descuento en pizzas'))); for (const x of [o('10% de descuento en café'), o('Café a $40', 'precio'), null]) assert.ok(!ofertaGrande(x));
+  assert.ok(leQueda(dosPorUno, o('2x1 en tacos los martes'))); assert.ok(!leQueda(dosPorUno, o('2x1 en tacos'))); assert.ok(!leQueda(dosPorUno, o('30% de descuento los martes'))); assert.ok(leQueda(conBebida, o('30% de descuento en pizzas'))); { const impala = { ...conBebida, especial: 'evento y descuento' }; assert.ok(!leQueda(impala, o('2x1 en tacos los martes'))); assert.ok(leQueda(impala, o('50% por nuestro aniversario'))); } assert.ok(!leQueda(F({ nombre: 'Oferta digital', gancho: 'Abre anunciando una oferta en una plataforma de delivery' }), o('2x1 en tacos')));
+});
+test('la publicación de la fecha recibe su idea, sola y sin poder inventar un especial ni un descuento', async () => {
+  const { escribir, revisar } = await import('../src/mes/guion.js'), { lista, marca, proximas } = await import('../src/mes/fechas_locales.js'), x = lista().find((y) => y.clave === 'amor-2027');
+  assert.deepEqual(proximas('2026-12-27').map((y) => y.clave), ['reyes-2027', 'candelaria-2027', 'amor-2027', 'muertos-2027', 'posadas-2027', 'navidad-2027'], 'sin eventos de la ciudad'); assert.equal(proximas('2027-02-03')[0].clave, 'amor-2027');
+  const idea = { id: 'cafeteria-2026-W52-3', nombre: 'Escapada', gancho: 'Abre nombrando una escapadita para [una ocasión]', pasos: ['Muestra el lugar', 'Invita'] }, fl = marca({ ...x, sale: '2027-02-11', vence: x.hasta, idea });
+  assert.deepEqual(fl.fecha_local.idea, idea);
+  const m = { nombre: 'Sol', giro: 'Cafetería', resenas: [], productos: [{ nombre: 'Café de especialidad' }], preguntas: [], publicaciones: [], direccion: {}, horarios: 'lunes: 8:00–22:00', fotos: ['1', '2'].map((id) => ({ id, que: 'x' })), formulas: [F({ id: 'f1' })], fecha_local: fl.fecha_local }; let c = '';
+  const P = (texto, y = {}) => ({ angulo: 'fecha_local', tema: 'Amor y amistad', fuente: { cita: 'Se celebra con la pareja y también con los amigos' }, escenas: [{ foto: '1', pantalla: 'Una *escapadita*', voz: 'Una escapadita con tus amigos.' }, { foto: '2', pantalla: 'Con *café*', voz: 'Con un café de especialidad.' }], cta: { titulo: 'Ven por tu café', accion: 'Ven', voz: 'Aquí te esperamos.' }, texto: `${texto} Café de especialidad para compartir con calma y buena plática. #Café`, ...y });
+  const buena = P('El Día del Amor y la Amistad es el 14 de febrero.');
+  assert.deepEqual(revisar(buena, m), []);
+  for (const [t, re] of [['Día del Amor y la Amistad con 2x1.', /promoción/], ['Día del Amor y la Amistad: tu cuenta a la mitad.', /promoción/], ['Día del Amor y la Amistad con nuestro menú especial.', /no está en los datos/], ['Día del Amor y la Amistad, edición limitada.', /no está en los datos/]]) assert.match(revisar(P(t), m).join(' | '), re, t);
+  // Navidad: muchos cierran, así que nada de horario; y la rosca de Reyes no es otra fecha.
+  const nav = { ...m, fecha_local: marca({ ...lista().find((y) => y.clave === 'navidad-2027'), sale: '2027-12-21', vence: '2027-12-25' }).fecha_local }, N = (t) => revisar(P(t, { fuente: { cita: 'Es el día del recalentado en familia' } }), nav).join(' | ');
+  assert.equal(N('Navidad es el 25 de diciembre. Date una pausa antes de la fiesta.'), ''); assert.equal(N('Navidad es el 25 de diciembre. Aparta tu mesa antes del 25 de diciembre.'), ''); for (const t of ['Navidad: abrimos todos los días.', 'Navidad: de 8:00 a 10:00.', 'Navidad: te esperamos cuando se acabe el recalentado.', 'Navidad: aparta la mesa del 25.', 'Navidad: la comida del 25 se alarga aquí.']) assert.match(N(t), /no sabemos si ese día abre/, t);
+  const rey = { ...m, fecha_local: marca({ ...lista().find((y) => y.clave === 'reyes-2027'), sale: '2027-01-04', vence: '2027-01-06' }).fecha_local }; assert.deepEqual(revisar(P('El 6 de enero es Día de Reyes y hay rosca de Reyes en familia.', { fuente: { cita: 'En México se parte la rosca en familia' } }), rey), []);
+  let cn = ''; await escribir(nav, { cuantas: 1, vueltas: 1, pedir: async (o) => { cn ||= o.contenido; return { data: { publicaciones: [] } }; } }); assert.match(cn, /OJO CON ESTA FECHA\nNo sabemos si el 25 de diciembre abre/);
+  const r = await escribir(m, { cuantas: 1, comprueba: async (l) => ({ buenas: l, rechazos: [] }), pedir: async (o) => { c ||= o.contenido; return { data: { publicaciones: [structuredClone(buena)] } }; } });
+  assert.match(c, /IDEA PARA ESTA PUBLICACIÓN[^]*escapadita[^]*No lleva precios, descuentos, regalos ni promociones/); assert.doesNotMatch(c, /FÓRMULAS QUE FUNCIONAN/); assert.equal(r.publicaciones[0].formula, idea.id);
+});
+test('fórmulas: si la IA contesta vacío se le pide una vez más, y las de diario van primero', async () => {
+  let n = 0; const HH = [{ ...H[0], texto: 'Ven a nuestro aniversario con 50% de descuento' }, H[1]];
+  const r = await sacarFormulas(HH, { giro: cafe, tipo: 'semana', prefijo: 'x', pedir: async (o) => { if (!n++) return { data: { formulas: [] } }; assert.match(o.contenido, /lista vacía/); return { data: { formulas: [F({ nombre: 'Del pico', evidencias: ['h1'] }), F({ nombre: 'De diario', evidencias: ['h2'] })] } }; } });
+  assert.equal(n, 2); assert.deepEqual(r.formulas.map((f) => f.nombre), ['De diario', 'Del pico']);
+});
+test('nunca un descuento que el negocio no confirmó, tampoco dicho con palabras', () => {
+  const p = (voz, x = {}) => ({ angulo: 'producto', texto: 'El pan de la casa.', escenas: [{ voz, pantalla: 'x' }], cta: { voz: 'Ven' }, fuente: { cita: 'x' }, ...x }), mal = (v, ofertas = []) => revisarOferta(p(v), { ofertas }, v);
+  for (const t of ['Hoy tu cuenta a la mitad', 'Cincuenta por ciento menos', 'Llévatelo a mitad de precio', 'Con precio especial', 'Te ahorras la mitad', 'El segundo va por nuestra cuenta', 'Dos por uno en lattes', '50% en toda la cuenta', 'Te regalamos el postre', 'Celebra con descuento']) assert.ok(mal(t).length, t);
+  for (const t of ['A mitad de la tarde se antoja', 'Cien por ciento artesanal', 'Una mesa para dos por la tarde', 'El café de siempre', 'La mitad de la mesa pide pan']) assert.deepEqual(mal(t), [], t);
+  const o = [{ tipo: 'promocion', texto: '30% de descuento en pan los martes' }], de = (v) => revisarOferta(p(v, { angulo: 'promocion', fuente: { cita: '30% de descuento en pan' }, texto: v }), { ofertas: o }, v);
+  assert.deepEqual(de('30% de descuento en pan los martes'), []); assert.deepEqual(de('treinta por ciento de descuento en pan los martes'), []); assert.ok(de('cincuenta por ciento de descuento en pan los martes').some((x) => /50%/.test(x)));
+});
+
 const m = { nombre: 'Café Sol', giro: 'cafetería', ciudad: 'Mérida', bio: '', diferenciador: 'El pan hecho en casa', historia: '', calificacion: 4.6, total_resenas: 100, productos: [{ nombre: 'Latte' }], resenas: [], preguntas: [], horarios: '', direccion: { calle: 'Calle 60', colonia: 'Centro', ciudad: 'Mérida' }, contacto: '@cafesol', publicaciones: [],
   fotos: [1, 2, 3, 4, 5, 6].map((i) => ({ id: String(i), url: `https://x.mx/${i}.jpg`, que: `foto ${i}` })) };
 const L = 'abcdefghij', pz = (k, x = {}) => ({ angulo: 'producto', tema: `pan ${L[k]}`, fuente: { cita: 'El pan hecho en casa' }, escenas: [{ foto: '1', pantalla: `El pan ${L[k]}`, voz: `El pan de la casa se nota ${L[k]}.` }, { foto: '2', pantalla: 'Hecho aquí', voz: `Lo hacemos cada mañana ${L[k]}.` }], cta: { titulo: 'Ven a probarlo', accion: 'Escríbenos', voz: 'Escríbenos y te esperamos.' },
@@ -90,6 +149,11 @@ const correr = async (formulas) => {
   const x = await escribir({ ...m, ...(formulas ? { formulas } : {}) }, { cuantas: 5, ahora: AHORA, comprueba: async (ps) => ({ buenas: ps, rechazos: [] }), pedir: async (o) => { pedidos.push(o); return { data: { publicaciones: [pz(k++, { formula: k === 1 ? 'inventada' : 'f1' })] } }; } });
   return { x, pedidos };
 };
+test('en una fiesta, "el café lo ponemos nosotros" suena a regalo y no pasa; "ponemos la mesa", sí', async () => {
+  const { lista, revisarLocal } = await import('../src/mes/fechas_locales.js'), x = lista().find((y) => y.clave === 'reyes-2027'), P = { angulo: 'fecha_local', escenas: [], cta: {} }, de = (t) => revisarLocal(x, P, `Día de Reyes. ${t}`).join(' | ');
+  for (const t of ['El café lo ponemos nosotros', 'Nosotros ponemos el café y la mesa', 'nosotros te ponemos los tacos', 'Las papas las ponemos nosotros']) assert.match(de(t), /va gratis/, t);
+  for (const t of ['Nosotros ponemos la mesa', 'Nosotros ponemos la otra parte del plan', 'La mesa la ponemos nosotros', 'Nosotros ponemos el lugar', 'Le ponemos queso a todo']) assert.equal(de(t), '', t);
+});
 test('sin estudio, las publicaciones se piden exactamente como siempre', async () => {
   const { pedidos } = await correr(null), vacias = (await correr([])).pedidos;
   assert.deepEqual(vacias.map((o) => o.contenido), pedidos.map((o) => o.contenido));

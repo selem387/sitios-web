@@ -1,0 +1,505 @@
+{
+ "nota": "Casos revisados a mano. La mejora automática puede AGREGAR casos, nunca quitar ni cambiar los que hay. Son textos escritos para la prueba, con los errores que ya se vieron en búsquedas de verdad.",
+ "anuncios": [
+  {
+   "texto": "Renta de salón para bodas y XV años en Uruapan, cotiza tu fecha",
+   "giro": "eventos",
+   "ciudad": "Uruapan",
+   "estado": "Michoacán",
+   "va": true
+  },
+  {
+   "texto": "Jardín de eventos con capacidad para 500 invitados en Uruapan, Michoacán",
+   "giro": "eventos",
+   "ciudad": "Uruapan",
+   "estado": "Michoacán",
+   "va": true
+  },
+  {
+   "texto": "Celebra tu boda rodeado de naturaleza. Agenda tu visita",
+   "giro": "eventos",
+   "ciudad": "Uruapan",
+   "estado": "Michoacán",
+   "va": true,
+   "pagina": "Jardín Uruapan"
+  },
+  {
+   "texto": "Paquete de banquete para bautizos, te esperamos en Uruapan",
+   "giro": "eventos",
+   "ciudad": "Uruapan",
+   "estado": "Michoacán",
+   "va": true
+  },
+  {
+   "texto": "Últimas fechas para tu graduación 2027 en Uruapan",
+   "giro": "eventos",
+   "ciudad": "Uruapan",
+   "estado": "Michoacán",
+   "va": true
+  },
+  {
+   "texto": "Vestidos de novia y de quince años en Uruapan, hasta agotar existencias",
+   "giro": "eventos",
+   "ciudad": "Uruapan",
+   "estado": "Michoacán",
+   "va": false
+  },
+  {
+   "texto": "Renta de sillas y mesas para tu fiesta en Uruapan",
+   "giro": "eventos",
+   "ciudad": "Uruapan",
+   "estado": "Michoacán",
+   "va": false
+  },
+  {
+   "texto": "Vacante: mesero para salón de eventos en Uruapan",
+   "giro": "eventos",
+   "ciudad": "Uruapan",
+   "estado": "Michoacán",
+   "va": false
+  },
+  {
+   "texto": "Salón de eventos en Guadalajara, cotiza tu boda",
+   "giro": "eventos",
+   "ciudad": "Uruapan",
+   "estado": "Michoacán",
+   "va": false
+  },
+  {
+   "texto": "Taller mecánico en Uruapan, afinación completa",
+   "giro": "eventos",
+   "ciudad": "Uruapan",
+   "estado": "Michoacán",
+   "va": false
+  },
+  {
+   "texto": "Grupo musical versátil para bodas en Uruapan",
+   "giro": "eventos",
+   "ciudad": "Uruapan",
+   "estado": "Michoacán",
+   "va": false
+  },
+  {
+   "texto": "Salón de belleza en Uruapan: uñas y peinado para tu boda",
+   "giro": "eventos",
+   "ciudad": "Uruapan",
+   "estado": "Michoacán",
+   "va": false
+  },
+  {
+   "texto": "Terrenos junto a jardín de eventos en Uruapan, a crédito",
+   "giro": "eventos",
+   "ciudad": "Uruapan",
+   "estado": "Michoacán",
+   "va": false
+  },
+  {
+   "texto": "Curso de organización de bodas en Uruapan",
+   "giro": "eventos",
+   "ciudad": "Uruapan",
+   "estado": "Michoacán",
+   "va": false
+  },
+  {
+   "texto": "Inflables y brincolines para fiestas en Uruapan",
+   "giro": "eventos",
+   "ciudad": "Uruapan",
+   "estado": "Michoacán",
+   "va": false
+  },
+  {
+   "texto": "El mejor café de Mérida te espera desde temprano",
+   "giro": "cafeteria",
+   "ciudad": "Mérida",
+   "estado": "Yucatán",
+   "va": true
+  },
+  {
+   "texto": "Cafetería al norte de Mérida con pan recién hecho",
+   "giro": "cafeteria",
+   "ciudad": "Mérida",
+   "estado": "Yucatán",
+   "va": true
+  },
+  {
+   "texto": "Masaje y café para dos personas en Mérida",
+   "giro": "cafeteria",
+   "ciudad": "Mérida",
+   "estado": "Yucatán",
+   "va": false
+  },
+  {
+   "texto": "Locales comerciales en renta para tu cafetería en Mérida",
+   "giro": "cafeteria",
+   "ciudad": "Mérida",
+   "estado": "Yucatán",
+   "va": false
+  },
+  {
+   "texto": "Café de especialidad en Monterrey, ven hoy",
+   "giro": "cafeteria",
+   "ciudad": "Mérida",
+   "estado": "Yucatán",
+   "va": false
+  },
+  {
+   "texto": "Café en Mérida, Venezuela, con envío a todo el país",
+   "giro": "cafeteria",
+   "ciudad": "Mérida",
+   "estado": "Yucatán",
+   "va": false
+  },
+  {
+   "texto": "Mobiliario para la terraza de tu cafetería en Mérida",
+   "giro": "cafeteria",
+   "ciudad": "Mérida",
+   "estado": "Yucatán",
+   "va": false
+  },
+  {
+   "texto": "Salón circus, tu mejor opción para fiestas infantiles",
+   "giro": "eventos",
+   "ciudad": "Uruapan",
+   "estado": "Michoacán",
+   "va": true,
+   "pagina": "Circus salón de fiestas"
+  },
+  {
+   "texto": "Descubre Firenze, la marca profesional que revolucionará tu salón. Tecnología italiana para cabelleras latinas",
+   "giro": "eventos",
+   "ciudad": "Uruapan",
+   "estado": "Michoacán",
+   "va": false,
+   "pagina": "Firenze Michoacán"
+  },
+  {
+   "texto": "Uruapan: ¿Estás planeando unos XV Años o Boda y el salón se ve vacío? El mobiliario es lo que viste la fiesta",
+   "giro": "eventos",
+   "ciudad": "Uruapan",
+   "estado": "Michoacán",
+   "va": false,
+   "pagina": "Eventos Tany"
+  },
+  {
+   "texto": "Fotografía y video para bodas en Paracho, Morelia y Uruapan",
+   "giro": "eventos",
+   "ciudad": "Uruapan",
+   "estado": "Michoacán",
+   "va": false,
+   "pagina": "Fotografía de eventos"
+  },
+  {
+   "texto": "Local comercial en esquina de Uruapan, incluye seis cajones de estacionamiento",
+   "giro": "eventos",
+   "ciudad": "Uruapan",
+   "estado": "Michoacán",
+   "va": false,
+   "pagina": "Inmobiliaria"
+  },
+  {
+   "texto": "Aún no sabes qué ofrecer en tus reuniones, eventos y fiestas? Te ofrece: buffet taquiza y almuerzo",
+   "giro": "eventos",
+   "ciudad": "Uruapan",
+   "estado": "Michoacán",
+   "va": false,
+   "pagina": "Sabor Uruapan"
+  },
+  {
+   "texto": "El karaoke que convierte cualquier fiesta en una fiesta inolvidable, Uruapan",
+   "giro": "eventos",
+   "ciudad": "Uruapan",
+   "estado": "Michoacán",
+   "va": false,
+   "pagina": "Sonido"
+  },
+  {
+   "texto": "Uruapan: es Primavera! ¿Vas a dejar que tus peques se derritan de aburrimiento este fin de semana? Fiestas de agua",
+   "giro": "eventos",
+   "ciudad": "Uruapan",
+   "estado": "Michoacán",
+   "va": false,
+   "pagina": "Eventos infantiles"
+  }
+ ],
+ "videos": [
+  {
+   "texto": "Así quedó el salón para los xv años de Camila #misxv",
+   "giro": "eventos",
+   "va": true
+  },
+  {
+   "texto": "POV: llegas a tu boda en un jardín",
+   "giro": "eventos",
+   "va": true
+  },
+  {
+   "texto": "3 errores al elegir salón de eventos",
+   "giro": "eventos",
+   "va": true
+  },
+  {
+   "texto": "Entrada de la quinceañera",
+   "giro": "eventos",
+   "va": true
+  },
+  {
+   "texto": "ideas para baby shower en jardín",
+   "giro": "eventos",
+   "va": true
+  },
+  {
+   "texto": "Mi vestido de quinceañera",
+   "giro": "eventos",
+   "va": false
+  },
+  {
+   "texto": "Receta de pastel de tres leches",
+   "giro": "eventos",
+   "va": false
+  },
+  {
+   "texto": "Peinados para boda fáciles",
+   "giro": "eventos",
+   "va": false
+  },
+  {
+   "texto": "Día de playa con amigos",
+   "giro": "eventos",
+   "va": false
+  },
+  {
+   "texto": "así se hace el latte en la cafetería",
+   "giro": "cafeteria",
+   "va": true
+  },
+  {
+   "texto": "mi gato duerme",
+   "giro": "cafeteria",
+   "va": false
+  },
+  {
+   "texto": "Pizza al horno de leña",
+   "giro": "pizzeria",
+   "va": true
+  },
+  {
+   "texto": "Hamburguesa doble",
+   "giro": "pizzeria",
+   "va": false
+  }
+ ],
+ "dudas": [
+  {
+   "texto": "Precio?",
+   "giro": "eventos",
+   "dudas": [
+    "Cuánto cuesta"
+   ]
+  },
+  {
+   "texto": "Me das informes por favor",
+   "giro": "eventos",
+   "dudas": [
+    "Cómo pedir informes"
+   ]
+  },
+  {
+   "texto": "¿Cuánto cuesta para 100 personas?",
+   "giro": "eventos",
+   "dudas": [
+    "Cuánto cuesta",
+    "Para cuántas personas es"
+   ]
+  },
+  {
+   "texto": "¿Dónde están ubicados?",
+   "giro": "eventos",
+   "dudas": [
+    "Dónde está"
+   ]
+  },
+  {
+   "texto": "¿Qué incluye el paquete?",
+   "giro": "eventos",
+   "dudas": [
+    "Qué incluye"
+   ]
+  },
+  {
+   "texto": "¿Tienen disponible para el día 14 de agosto?",
+   "giro": "eventos",
+   "dudas": [
+    "Si hay lugar o fechas"
+   ]
+  },
+  {
+   "texto": "¿Puedo llevar mi propio banquete?",
+   "giro": "eventos",
+   "dudas": [
+    "Si se puede llevar comida, música o bebida"
+   ]
+  },
+  {
+   "texto": "Qué bonito 😍",
+   "giro": "eventos",
+   "dudas": []
+  },
+  {
+   "texto": "Felicidades a los novios, hermosa ceremonia y muy bonito lugar para su boda",
+   "giro": "eventos",
+   "dudas": []
+  },
+  {
+   "texto": "Capacidad?",
+   "giro": "eventos",
+   "dudas": [
+    "Para cuántas personas es"
+   ]
+  },
+  {
+   "texto": "cuanto sale la renta del salón",
+   "giro": "eventos",
+   "dudas": [
+    "Cuánto cuesta"
+   ]
+  },
+  {
+   "texto": "😍😍",
+   "giro": "eventos",
+   "dudas": []
+  },
+  {
+   "texto": "Yo quiero uno así para mi hija que cumple quince el próximo año, está precioso",
+   "giro": "eventos",
+   "dudas": []
+  },
+  {
+   "texto": "A qué hora abren?",
+   "giro": "cafeteria",
+   "dudas": [
+    "Qué días y horarios hay"
+   ]
+  },
+  {
+   "texto": "¿Hacen envíos?",
+   "giro": "cafeteria",
+   "dudas": [
+    "Si hacen envíos"
+   ]
+  },
+  {
+   "texto": "El mejor café de la ciudad, siempre volvemos con toda la familia",
+   "giro": "cafeteria",
+   "dudas": []
+  },
+  {
+   "texto": "¿Aceptan tarjeta?",
+   "giro": "cafeteria",
+   "dudas": [
+    "Cómo se paga"
+   ]
+  }
+ ],
+ "arranques": [
+  {
+   "texto": "¿Ya tienes fecha para tu boda? Escríbenos",
+   "es": "pregunta"
+  },
+  {
+   "texto": "50% de descuento en renta",
+   "es": "oferta o precio"
+  },
+  {
+   "texto": "2x1 en cafés hoy",
+   "es": "oferta o precio"
+  },
+  {
+   "texto": "5 errores al elegir salón",
+   "es": "lista o número"
+  },
+  {
+   "texto": "Tips para tu graduación",
+   "es": "lista o número"
+  },
+  {
+   "texto": "Agenda tu cita y conócenos",
+   "es": "invitación"
+  },
+  {
+   "texto": "Celebra con nosotros",
+   "es": "invitación"
+  },
+  {
+   "texto": "Así se vivió la boda de Ana",
+   "es": "historia o momento"
+  },
+  {
+   "texto": "POV: llegas y ya está todo listo",
+   "es": "historia o momento"
+  },
+  {
+   "texto": "El lugar para tu gran día",
+   "es": "afirmación"
+  },
+  {
+   "texto": "Un salón con vista al cerro",
+   "es": "afirmación"
+  }
+ ],
+ "temas": [
+  {
+   "texto": "Mis XV años en el jardín",
+   "giro": "eventos",
+   "temas": [
+    "XV años"
+   ]
+  },
+  {
+   "texto": "Tu boda soñada",
+   "giro": "eventos",
+   "temas": [
+    "Bodas"
+   ]
+  },
+  {
+   "texto": "Bautizos y primera comunión",
+   "giro": "eventos",
+   "temas": [
+    "Bautizos y comuniones"
+   ]
+  },
+  {
+   "texto": "Posada de tu empresa",
+   "giro": "eventos",
+   "temas": [
+    "Posadas y empresas"
+   ]
+  },
+  {
+   "texto": "Graduación generación 2027",
+   "giro": "eventos",
+   "temas": [
+    "Graduaciones"
+   ]
+  },
+  {
+   "texto": "Revelación de género",
+   "giro": "eventos",
+   "temas": [
+    "Bebés"
+   ]
+  },
+  {
+   "texto": "Café de olla",
+   "giro": "eventos",
+   "temas": []
+  },
+  {
+   "texto": "Festeja tu cumpleaños",
+   "giro": "eventos",
+   "temas": [
+    "Cumpleaños"
+   ]
+  }
+ ]
+}

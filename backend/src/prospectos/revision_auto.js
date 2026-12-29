@@ -27,6 +27,7 @@ import * as pdb from './db.js';
 import { letraDe, ocultas } from './rutas.js';
 import { fotosDelNegocio } from './logo_propuestas.js';
 import { revisarRepetidas } from '../generador/imagenes_repetidas.js';
+import { revisionesDe, textoRevisiones, ESQUEMA_REVISIONES, motivosDe } from '../generador/reglas_activas.js';
 
 export const autoActiva = () => process.env.PROSPECCION_AUTO_APROBAR === '1';
 export const minimoOpciones = () => Math.max(1, Number(process.env.PROSPECCION_AUTO_MIN_OPCIONES || 4));
@@ -54,6 +55,8 @@ REGLA MÁS IMPORTANTE: los datos que faltan NO son falla. Muchas veces no tenemo
 Lo marcado "Ejemplo ilustrativo" (por ejemplo "Ejemplo ilustrativo: aquí va la descripción de tu platillo") o "Imagen ilustrativa" lo pone el generador a propósito porque falta ese dato: NO es relleno ni falla. Lo mismo un espacio con una foto del negocio desenfocada y en espejo con el texto "Aquí va una foto de tu …" encima (negocio, platillo, producto, servicio, promoción, destacado, propiedad, proyecto, trabajo terminado…): es a propósito porque faltan fotos, NO es falla ni foto borrosa ni espacio vacío (en miniaturas muy chicas lleva solo un ícono de cámara). También son a propósito las tarjetas de ejemplo que completan una cuadrícula: foto así, "Nombre de tu …" y "Aquí va la descripción de uno de tus …": NO son falla. En cambio, una cuadrícula de tarjetas cuya última fila deja un espacio en blanco grande donde cabría otra tarjeta SÍ es falla (hueco).
 
 Cada captura es UNA pantalla de la página (no la página completa): lo que queda cortado por el borde de ARRIBA o de ABAJO de la captura es solo el límite de la captura y sigue en la siguiente pantalla; NO es falla. Sí es falla algo cortado por el borde IZQUIERDO o DERECHO, o cortado dentro de la página (texto encimado, botón tapado por otro bloque).
+
+El mapa es el de Google Maps: su recuadro muestra nombres de negocios vecinos y su propia tarjeta corta los nombres largos. Nada de eso es falla; sí lo es un mapa vacío o que se sale de la pantalla.
 
 Para cada regla di "cumple", "falla" o "no_aplica" y, si falla, el motivo concreto y dónde se ve (celular o computadora, qué sección). Marca "falla" solo por algo claro que un cliente notaría; un detalle de gusto no es falla.`;
 
@@ -86,11 +89,21 @@ export function soloEjemploAProposito(texto) {
   return EJEMPLO_A_PROPOSITO.test(t) && !ADEMAS_ROTO.test(t);
 }
 
+/* El mapa es un recuadro de Google y enseña los nombres de los vecinos y los corta con su propia tarjeta. La IA lo sigue marcando aunque el prompt diga que no
+   es falla (28-dic-2026, George Márquez Salón). Solo eso se perdona, y solo si el motivo no dice nada más: un mapa vacío, tapado o que se sale sigue contando. */
+const DE_GOOGLE = /\bvecin\w*|\botros (?:negocios|lugares|locales|comercios)\b|\bnegocios (?:cercanos|ajenos)\b|\btarjeta (?:de google|del mapa|de google maps)\b/i;
+const OTRA_FALLA = /tapa\w*|cubre\w*|encima|se sale|desbord\w*|vac[ií]\w*|no carg\w*|en blanco|gris|borde|bot[oó]n|t[ií]tulo|tel[eé]fono|horario|foto|men[uú]|servicio|whatsapp|rese[ñn]a|encabezado|pie de p[aá]gina|logo/i;
+export function soloMapaDeGoogle(texto) {
+  const t = String(texto || '');
+  return /\bmapa\b|google maps/i.test(t) && DE_GOOGLE.test(t) && !OTRA_FALLA.test(t);
+}
+const noCuenta = (t) => soloEjemploAProposito(t) || soloMapaDeGoogle(t);
+
 /** Veredicto de una propuesta a partir de lo medido y de la IA. */
 export function veredictoOpcion({ tecnicas = [], relleno = [], ia = null }) {
   const reglas = ia?.reglas || {};
-  const fallas = REGLAS.filter(([k]) => reglas[k]?.estado === 'falla' && !soloEjemploAProposito(reglas[k].motivo)).map(([k]) => `${k.replace('_', ' ')}: ${reglas[k].motivo || 'no cumple'}`);
-  const motivos = [...tecnicas, ...relleno, ...[].concat(ia?.roto || []).filter(Boolean).filter((x) => !soloEjemploAProposito(x)).map((x) => `roto: ${x}`), ...fallas];
+  const fallas = REGLAS.filter(([k]) => reglas[k]?.estado === 'falla' && !noCuenta(reglas[k].motivo)).map(([k]) => `${k.replace('_', ' ')}: ${reglas[k].motivo || 'no cumple'}`);
+  const motivos = [...tecnicas, ...relleno, ...[].concat(ia?.roto || []).filter(Boolean).filter((x) => !noCuenta(x)).map((x) => `roto: ${x}`), ...fallas];
   return { ok: Boolean(ia) && !motivos.length, motivos: ia ? motivos : [...motivos, 'no se pudo revisar con IA'] };
 }
 
@@ -145,13 +158,13 @@ async function capturas(url, ancho, tramos) {
   return j.urls || (j.url ? [j.url] : []);
 }
 
-async function juzgar(o, n, caps, { pedir = pedirJSON } = {}) {
-  const contenido = [{ type: 'text', text: `Negocio: ${n.nombre} (${n.giro || n.tipo || 'negocio local'}, Mérida). Propuesta ${o.numero} de su página web.\n\nREGLAS:\n${REGLAS.map(([k, t]) => `- ${k}: ${t}`).join('\n')}` }];
+async function juzgar(o, n, caps, { pedir = pedirJSON, revs = [] } = {}) {
+  const contenido = [{ type: 'text', text: `Negocio: ${n.nombre} (${n.giro || n.tipo || 'negocio local'}, Mérida). Propuesta ${o.numero} de su página web.\n\nREGLAS:\n${REGLAS.map(([k, t]) => `- ${k}: ${t}`).join('\n')}${textoRevisiones(revs)}` }];
   for (const c of caps) {
     contenido.push({ type: 'text', text: c.vista });
     contenido.push({ type: 'image', source: { type: 'url', url: c.url } });
   }
-  const r = await pedir({ system: SISTEMA, contenido, schema: ESQUEMA, model: config.anthropicModel, max_tokens: 1500, timeoutMs: 180000 });
+  const r = await pedir({ system: SISTEMA, contenido, schema: revs.length ? { ...ESQUEMA, properties: { ...ESQUEMA.properties, reglas_incumplidas: ESQUEMA_REVISIONES } } : ESQUEMA, model: config.anthropicModel, max_tokens: 1500, timeoutMs: 180000 });
   return r.data;
 }
 
@@ -170,10 +183,13 @@ export async function revisarOpcion(n, o, deps = {}) {
   const tecnicas = (obj?.problemas || []).filter((p) => FALLAS_TECNICAS.test(p));
   const caps = [...cel.map((url, k) => ({ vista: `CELULAR, tramo ${k + 1} de ${cel.length} (de arriba hacia abajo)`, url })), ...pc.map((url, k) => ({ vista: `COMPUTADORA, tramo ${k + 1} de ${pc.length}`, url }))];
   let ia = null, error = null;
+  const revs = deps.revs || revisionesDe(html); // reglas con las que nació esta página (las hechas antes no traen)
   if (caps.length) {
-    try { ia = await juzgar(o, n, caps, deps); } catch (err) { error = err.message; }
+    try { ia = await juzgar(o, n, caps, { ...deps, revs }); } catch (err) { error = err.message; }
   } else error = 'no se pudieron tomar capturas';
   const v = veredictoOpcion({ tecnicas, relleno, ia });
+  const suyas = motivosDe(revs, ia?.reglas_incumplidas);
+  if (suyas.length) { v.ok = false; v.motivos = [...suyas, ...v.motivos]; }
   return { numero: o.numero, letra: o.letra, ok: v.ok, motivos: v.motivos, reglas: ia?.reglas || null, resumen: ia?.resumen || null, error, capturas: caps.map((c) => c.url) };
 }
 
@@ -329,7 +345,7 @@ export function conteoReglas(rev) {
 
 async function siguientesDelLote(nombre, cuantos, excluir, de = null) {
   return (await pdb.q(`SELECT n.* FROM prospeccion.negocios n
-    WHERE NOT n.baja AND n.revision_correo IS NULL AND coalesce(n.revision_estado, '') NOT IN ('descartado', 'fallo', 'whatsapp_pendiente')
+    WHERE NOT n.baja AND n.anuncio_en IS NULL AND n.revision_correo IS NULL AND coalesce(n.revision_estado, '') NOT IN ('descartado', 'fallo', 'whatsapp_pendiente')
       AND n.token IS NOT NULL AND jsonb_array_length(coalesce(n.opciones, '[]'::jsonb)) > 0
       AND coalesce(nullif(n.celular, ''), nullif(n.telefono, '')) IS NOT NULL AND n.place_id IS NOT NULL
       AND NOT EXISTS (SELECT 1 FROM prospeccion.envios v WHERE v.negocio_id = n.id AND v.canal = 'whatsapp')

@@ -2,6 +2,7 @@
 // reinicio no las vuelve a pedir. La IA está simulada; nada sale del servidor.
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { APRUEBA } from './ayuda/revisor.mjs';
 
 const PG = process.env.PRUEBAS_PG_URL;
 test('Ideas calificadas en el mes', { skip: !PG && 'sin PRUEBAS_PG_URL' }, async (t) => {
@@ -28,7 +29,7 @@ test('Ideas calificadas en el mes', { skip: !PG && 'sin PRUEBAS_PG_URL' }, async
       escenas: ['1', '2', '3'].map((foto, i) => ({ foto, pantalla: `Gancho ${w} ${'abc'[i]}`, voz: `Va ${w}` })), cta: { titulo: 'Ven', accion: 'Escríbenos', voz: 'Te esperamos.' }, texto: `${w} abre distinto para que ninguna empiece igual que otra y completa el largo que pide la revisión. #cafe` }; }) } };
   };
   let corta = Infinity;
-  const deps = { materialDe: async () => m(), catalogar: async (x) => x.fotos, colores: async () => [],
+  const deps = { materialDe: async () => m(), catalogar: async (x) => x.fotos, ...APRUEBA, colores: async () => [],
     escribir: async (x, { cuantas, previas }) => { cuenta.siempre++; return { publicaciones: Array.from({ length: cuantas }, (_, i) => ({ angulo: 'producto', tema: `t${previas.length + i}`, fuente: { cita: 'x' }, texto: `Texto ${previas.length + i}`, escenas: ['1', '2'].map((foto) => ({ foto, pantalla: 'P', voz: 'v' })), cta: { titulo: 'a', accion: 'b', voz: 'c' } })) }; },
     escribirIdeas: (x, o) => escribirConIdeas(x, { ...o, pedir, comprueba: async (ps) => ({ buenas: ps, rechazos: [] }), alGuardar: async (l) => { await o.alGuardar(l); if (l.length >= corta) throw new Error('se reinició'); } }) };
   const fila = async (id) => (await q('SELECT * FROM prospeccion.meses WHERE id=$1', [id])).rows[0];

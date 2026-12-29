@@ -29,7 +29,7 @@ export async function fijarPropuestas(sv, entrevista, { dir = DIR_PROPUESTAS } =
   const p = entrevista?.brief?.marca?.propuestas;
   if (!entrevista?.metadata?.prospecto || !TOKEN_OK.test(p?.token || '')) return [];
   await migrarPropuestaFija();
-  const assets = (await db.assetsDe(entrevista.id)).filter((a) => a.usar).map((a) => a.id);
+  const assets = (await db.assetsDe(entrevista.id)).filter((a) => a.usar && a.origen !== 'dueno').map((a) => a.id);
   const letras = [];
   for (const o of p.opciones || []) {
     const letra = letraDeOpcion(o);

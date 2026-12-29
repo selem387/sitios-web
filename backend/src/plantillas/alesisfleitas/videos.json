@@ -1,0 +1,33 @@
+{
+  "reel": {
+    "url": "https://drive.usercontent.google.com/download?id=13PiZ_PRWJrUw0yvZJoGvXYUnAz9QF4UF&export=download&confirm=t",
+    "desde": 0,
+    "hasta": 53,
+    "portada": 13.5
+  },
+  "improvisacion": {
+    "url": "https://drive.usercontent.google.com/download?id=19-NDQvDh5hhAabN44NpYs1ahsv8I1kKE&export=download&confirm=t",
+    "desde": 3.2,
+    "hasta": 13,
+    "portada": 9.3
+  },
+  "obra22": {
+    "url": "https://drive.usercontent.google.com/download?id=1nHc8i54fK4_DWW0sGsT4QtIym4PM3CaP&export=download&confirm=t",
+    "desde": 0,
+    "hasta": 26,
+    "portada": 10,
+    "espejo": true
+  },
+  "cantando": {
+    "url": "https://drive.usercontent.google.com/download?id=17Dc5IAquwLlRWLPCqHWsTe_ePs4bgdWg&export=download&confirm=t",
+    "desde": 5,
+    "hasta": 50,
+    "portada": 16
+  },
+  "pasarela": {
+    "url": "https://drive.usercontent.google.com/download?id=1ATMqCfSRnqhsIiT9a-G7nVYg-UQiXH6_&export=download&confirm=t",
+    "desde": 1,
+    "hasta": 12,
+    "portada": 11
+  }
+}

@@ -13,6 +13,7 @@ import { DOMINIOS } from './correos.js';
 import { aprobadasPorEquipo } from './rutas.js';
 import { conLigaUnica, codigoFijo, ponerCodigo } from './ligas.js';
 import { SQL_MES, paraFicha } from '../mes/venta.js';
+import { NOMBRE_RED, redUnica } from './oferta.js';
 import { migrarRecorrido, pedir, cancelar, enRecorrido } from './recorrido.js';
 import { registrarPrueba } from '../mes/prueba.js';
 import { registrarEstudio } from '../mes/estudio/pagina.js';
@@ -160,6 +161,7 @@ export const textoSeguimiento = (n) => `Hola, equipo de ${n.nombre}. ¿Pudieron 
 export const conMas = (cel) => { const d = String(cel || '').replace(/\D/g, ''); if (d.length !== 12) return d ? `+${d}` : ''; const k = /^(55|56|33|81)/.test(d.slice(2)) ? 4 : 5; return `+${d.slice(0, 2)} ${d.slice(2, k)} ${d.slice(k, 8)} ${d.slice(8)}`; };
 const FRECUENCIA = { diario: 'Una publicación diaria', tres: '3 publicaciones por semana', dos: '2 publicaciones por semana' };
 
+const pideFotos = async () => (await import('./automaticos.js')).encendido('pedir_fotos').catch(() => false);
 const aviso9 = async () => (await import('./automaticos.js')).encendido('aviso9').catch(() => false);
 /** Lo que la página necesita de un negocio (nada más: sin correos, tokens ni datos de cobro). */
 export async function paraPagina(f, { ahora = new Date(), operadora = null, libera = false, q = pdb.q } = {}) {
@@ -176,9 +178,10 @@ export async function paraPagina(f, { ahora = new Date(), operadora = null, libe
   // "N publicaciones" (23-dic-2026): las que ya están hechas y revisadas de su mes más nuevo.
   if (et.e === 'revisar') x.pub = Number(f.mes_pub?.listas) || 0;
   // Sus publicaciones del mes y qué toca mandarle (mes/venta.js).
-  const mp = et.e === 'bajas' ? null : paraFicha(f, { ahora });
+  const mp = et.e === 'bajas' ? null : paraFicha(f, { ahora, fotos: await pideFotos() });
   if (mp) { x.mes = mp; if (mp.puede && !x.cel) x.cel = conMas(cel); }
   if (f.prueba) x.prueba = 1;
+  if (f.anuncio_en) x.s = `${x.s}. Escribió por el anuncio`; // solo lo ve la cuenta general (asignacion.js)
   if (libera && f.asignado_a) x.lib = 1; // "Liberar negocio": solo le llega a la cuenta general
   if (et.e === 'listos') {
     Object.assign(x, { cel: conMas(cel), texto: O.textoWhatsApp(f), props: paraNegocio(f).map((o) => [o.i, o.nombre || '']) });
@@ -197,7 +200,7 @@ export async function paraPagina(f, { ahora = new Date(), operadora = null, libe
   if (et.sinWa) { x.texto = ponerCodigo(x.texto, f.folio, await codigoFijo(f, { canal: 'redes', paso: 1, q })); const r = await (await import('./sin_whatsapp.js')).redesDe(f).catch(() => ({})); Object.assign(x, { sinWa: 1, cel: '', otroMano: f.otro_medio ? 1 : 0, redes: [['Instagram', r.instagram && !/^https?:/.test(r.instagram) ? `https://www.instagram.com/${String(r.instagram).replace(/^@/, '')}/` : r.instagram], ['Messenger', r.messenger]].filter(([, l]) => /^https:\/\//.test(l || '')) }); }
   if (et.e === 'interesados') Object.assign(x, { cel: conMas(cel), m: f.ultimo_de_ellos?.texto ? String(f.ultimo_de_ellos.texto).slice(0, 1500) : '' });
   if (et.e === 'clientes') {
-    Object.assign(x, { dom: f.dominio_elegido || '', plan: FRECUENCIA[f.frecuencia] || '', mal: et.mal ? et.mal[0].toUpperCase() + et.mal.slice(1) : '', cel: conMas(cel) });
+    Object.assign(x, { dom: f.dominio_elegido || '', plan: `${FRECUENCIA[f.frecuencia] || ''}${redUnica(f) ? `, solo en ${NOMBRE_RED[redUnica(f)]}` : ''}`, mal: et.mal ? et.mal[0].toUpperCase() + et.mal.slice(1) : '', cel: conMas(cel) });
     if (et.mal) x.texto = (await import('./suscripcion_prospecto.js')).textos.pagoFallido(f);
   }
   return x;
@@ -207,7 +210,7 @@ export async function paraPagina(f, { ahora = new Date(), operadora = null, libe
 export async function leerNegocios({ q = pdb.q, ahora = new Date(), cuenta = null, chat = null } = {}) {
   await migrarNegocios({ q });
   const filas = (await q(SQL_NEGOCIOS)).rows.filter((f) => !ajeno(f, cuenta));
-  const nombres = new Map();
+  const nombres = new Map([['selem387@gmail.com', 'Sebastián']]); // también toma negocios (27-dic-2026)
   const operadora = async (correo) => {
     if (!correo) return '';
     if (!nombres.has(correo)) nombres.set(correo, await (await import('./remitente.js')).nombreDe(correo).catch(() => null) || (await import('./operadora.js')).nombreOperadora(correo));
@@ -450,6 +453,7 @@ export function registrarNegocios(app, operador, deps = {}) {
     // Sus publicaciones y los planes, cuando no tiene WhatsApp: se copian y se mandan por donde se le escribió.
     'mande-publicaciones': async (n, c, cuenta) => (await import('../mes/venta.js')).abrirPublicaciones(n, { correo: cuenta.email || null, copiado: true }),
     'mande-planes': async (n, c, cuenta) => (await import('../mes/venta.js')).abrirPlanes(n, { correo: cuenta.email || null, copiado: true }),
+    'mande-fotos': async (n, c, cuenta) => (await import('../mes/venta.js')).abrirFotos(n, { correo: cuenta.email || null, copiado: true }),
     deshacer: async (n) => { if (n.otro_medio) return deshacerOtroMedio(n); const r = await (await import('./arranque.js')).deshacer(n); return r.ok ? { ok: true, mensaje: `${n.nombre} regresó a Por enviar.` } : { ok: false, motivo: r.motivo === 'ya contestó' ? 'No se puede deshacer: ya contestó.' : 'No se puede deshacer: no salió a mano desde aquí.' }; },
     'ya-comente': async (n) => { const r = await (await import('./calentamiento.js')).yaComente(n); return r.ok ? { ok: true, mensaje: r.texto } : { ok: false, motivo: r.motivo }; },
   };
@@ -461,7 +465,9 @@ export function registrarNegocios(app, operador, deps = {}) {
     cobro: (n) => abrirCobro(n),
     publicaciones: async (n, c, cuenta) => (await import('../mes/venta.js')).abrirPublicaciones(n, { correo: cuenta.email || null }),
     planes: async (n, c, cuenta) => (await import('../mes/venta.js')).abrirPlanes(n, { correo: cuenta.email || null }),
+    fotos: async (n, c, cuenta) => (await import('../mes/venta.js')).abrirFotos(n, { correo: cuenta.email || null }),
   };
+  const SE_LO_QUEDA = new Set([...Object.keys(ABRE), 'aprobar', 'ya-lo-mande', 'pedir', 'carrusel', 'mande-publicaciones', 'mande-planes', 'mande-fotos', ...Object.keys(MEDIOS).map((m) => `por-${m}`)]);
   app.post('/negocios/:folio/:accion', async (c) => {
     const { res, cuenta } = await operador(c);
     if (res) return res;
@@ -479,6 +485,8 @@ export function registrarNegocios(app, operador, deps = {}) {
     if (!n) return abre ? c.text('No encontrado', 404) : c.json({ ok: false, motivo: 'No encontré ese negocio.' }, 404, sinCache);
     if (ajeno(n, cuenta)) return abre ? cartel(c, n) : c.json({ ok: false, motivo: AJENO }, 409, sinCache);
     const r = await (deps.acciones?.[a] || (abre ? ABRE : ACCION)[a])(n, c, cuenta).catch((e) => { console.error('[negocios]', a, n.folio, e.message); return { ok: false, motivo: 'No se pudo. Intenta otra vez.' }; });
+    // Quien lo aprueba o le escribe se queda con él si nadie lo tenía (26 y 27-dic-2026), también Sebastián: lo que conteste le llega a su Telegram (avisos_quien.js).
+    if (r.ok && SE_LO_QUEDA.has(a) && !n.prueba) await tomar(n, cuenta, { aprueba: true }).catch((e) => console.error('[negocios] asignar', n.folio, e.message));
     if (r.ok) console.log(`[negocios] ${a} ${n.folio} por ${cuenta.email || cuenta.id || '-'}`);
     if (!abre) return c.json(r, 200, sinCache);
     if (r.ok) return c.redirect(r.liga, 303);

@@ -106,6 +106,18 @@ export async function atenderTelegram(update, secreto) {
       return { ok: true, pedido: aviso };
     }
   }
+  // Reglas del generador (27-dic-2026): quitarlas, ponerlas otra vez o decidir entre dos que chocan. Solo él.
+  if (/^reg:/.test(cb.data || '')) {
+    if (String(cb.from?.id) !== String(process.env.TELEGRAM_CHAT_ID)) return { ok: false, motivo: 'chat' };
+    const { atenderBotonRegla } = await import('../prospectos/reglas_generador.js');
+    const r = await atenderBotonRegla(cb.data).catch((err) => { console.error('[reglas generador] botón', err.message); return { texto: 'No pude guardar tu decisión; intenta de nuevo.' }; });
+    if (r) {
+      await tg('answerCallbackQuery', { callback_query_id: cb.id }).catch(() => {});
+      if (r.teclado) await tg('editMessageReplyMarkup', { chat_id: cb.message.chat.id, message_id: cb.message.message_id, reply_markup: { inline_keyboard: r.teclado } }).catch(() => {});
+      await tg('sendMessage', { chat_id: cb.message.chat.id, text: r.texto, reply_to_message_id: cb.message.message_id }).catch(() => {});
+    }
+    return { ok: true, regla: r?.texto || null };
+  }
   if (/^rev:/.test(cb.data || '')) {
     // Aprobar un negocio: que lo toque él, no otra persona si el chat llegara a ser un grupo.
     if (String(cb.from?.id) !== String(process.env.TELEGRAM_CHAT_ID)) return { ok: false, motivo: 'chat' };

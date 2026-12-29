@@ -1,7 +1,11 @@
-// Los negocios libres (Sebastián por voz, 25 y 26-dic-2026). Los que él ya aprobó (revision_dueno.js) y que nadie tiene les llegan a TODOS
+// Los negocios libres (Sebastián por voz, 25 al 27-dic-2026). Los que ya tienen sus páginas y publicaciones terminadas (terminados.js) y que
+// nadie tiene les llegan a TODOS, también a él, que es uno más: "que lo reciban sin esperarme". Nadie los aprueba antes. Llegan
 // en @revision_websites_bot, con un solo botón: "Lo tomo yo".
-//   - El primero que lo toca se lo queda. A quien llega después el bot le dice que ya lo tomó otra persona, con el botón "Ver otro negocio".
-//   - "Ver otro negocio" le manda el siguiente que siga libre, con su "Lo tomo yo", y así hasta que no quede ninguno.
+//   - De a uno (28-dic-2026, Sebastián por voz: "les tiene que llegar el primero a los tres y ver cuál lo toma. Y cuando uno lo tome,
+//     automáticamente le llega el otro a los otros dos"): el siguiente sale solo cuando alguien toma el que está ofrecido, y a quien lo tomó
+//     no le llega. Si nadie lo toma, el siguiente espera, sin plazo. El que se termina después les llega a todos.
+//   - El primero que lo toca se lo queda. A quien llega después el bot le dice que ya lo tomó otra persona. Si el siguiente ya le llegó, se
+//     lo dice; si no, con el botón "Ver otro negocio" lo ve en ese momento. El mismo negocio nunca le llega dos veces.
 //   - Sin plazos, turnos ni recordatorios. El que nadie toma sigue libre, y Sebastián lo ve en el resumen al cerrar el día.
 // - Tomarlo lo asigna igual que abrir su editor (asignacion.js): desaparece de la lista de los demás. No aprueba ni manda nada: siguen
 //   haciendo falta sus páginas y sus publicaciones aprobadas en Negocios.
@@ -15,6 +19,7 @@
 //   { "desde": 9, "hasta": 19, "dias": [1,2,3,4,5], "personas": { "giancarlo": { "cuenta": "correo" }, "blanca": { "fuera": true } } }
 import * as pdb from './db.js';
 import { DOMINIOS } from './correos.js';
+import { DUDAS, terminados } from './terminados.js';
 
 const MIN = 60e3, HORA = 60 * MIN, MERIDA_MS = 6 * HORA; // Mérida: UTC-6 todo el año
 /** Horario propuesto el 25-dic-2026: entre el aviso de las 9 y el reporte de las 7, de lunes a viernes, hora de Mérida. */
@@ -29,18 +34,19 @@ export function migrarTurnos() {
   listo ||= (async () => {
     await (await import('./telegram_revision.js')).migrar();
     await (await import('./negocios.js')).migrarNegocios();
-    await (await import('./revision_dueno.js')).migrarRevisionDueno();
     await (await import('./reporte_diario.js')).migrarReporte();
     // Las tablas rondas y turnos son de la versión por turnos (25-dic-2026): solo tuvo la prueba de Sebastián y ya no se usan.
     await pdb.q(`CREATE TABLE IF NOT EXISTS prospeccion.libres (
       negocio_id  int PRIMARY KEY,
       modo        text NOT NULL,                      -- real | prueba
-      estado      text NOT NULL,                      -- libre | tomado | fuera (dejó de estar aprobado o ya se mandó)
+      estado      text NOT NULL,                      -- libre | tomado | fuera (se está rehaciendo o ya se mandó)
       vez         int NOT NULL DEFAULT 1,             -- sube si vuelve a quedar libre: les llega otra vez a todos
       persona     text,                               -- quién lo tomó desde Telegram; null si fue desde Negocios
       cuenta      text,
       desde       timestamptz NOT NULL,
       cerrado_en  timestamptz);
+    ALTER TABLE prospeccion.libres ADD COLUMN IF NOT EXISTS salio_en timestamptz; -- desde cuándo se ofrece; null = espera a que tomen el anterior
+    ALTER TABLE prospeccion.libres ADD COLUMN IF NOT EXISTS sin text;             -- cuenta de quien tomó el anterior: este no le llega
     CREATE TABLE IF NOT EXISTS prospeccion.libres_avisos (
       negocio_id  int NOT NULL,
       vez         int NOT NULL,
@@ -74,7 +80,7 @@ export function ajustesDe(j = {}, modo = 'real') {
  * El equipo (Sebastián, 26-dic-2026: Yesica, Giancarlo, Blanca y él). A Yesica le llegan en el celular de Intiviso, que es el que lee:
  * en los dos le llegaría doble cada negocio.
  */
-export async function personas(j = {}) {
+export async function personas(j = {}, { todas = false } = {}) {
   const R = await import('./reporte_diario.js'), O = await import('./operadora.js'), { CELULARES_EXTRA } = await import('./telegram_revision.js'), { ALTAS_OPERADORAS } = await import('../cuentas/operadores.js'), privadas = await (await import('../cuentas/equipo_privado.js')).cuentasPrivadas();
   const cel = (nombre) => R.DESTINOS().find((d) => new RegExp(`^${nombre}`, 'i').test(d.nombre || ''))?.cel || null;
   const intiviso = String(process.env.PROSPECCION_OPERADORAS_CEL || '525535753914').split(',')[0].replace(/\D/g, '').slice(-10);
@@ -83,8 +89,10 @@ export async function personas(j = {}) {
     { clave: 'giancarlo', nombre: 'Giancarlo', cel: cel('Giancarlo'), cuenta: privadas.giancarlo || null }, // su correo no va en el repositorio (cuentas/equipo_privado.js)
     { clave: 'blanca', nombre: 'Blanca', cel: CELULARES_EXTRA[0].slice(-10), cuenta: ALTAS_OPERADORAS[0] },
     { clave: 'sebastian', nombre: 'Sebastián', cel: R.SEBASTIAN, cuenta: 'selem387@gmail.com' },
-  ].map((p) => { const x = j.personas?.[p.clave] || {}; return { ...p, ...(typeof x.cuenta === 'string' && x.cuenta.includes('@') ? { cuenta: x.cuenta.trim().toLowerCase() } : {}), fuera: x.fuera === true }; }).filter((p) => !p.fuera);
+  ].map((p) => { const x = j.personas?.[p.clave] || {}; return { ...p, ...(typeof x.cuenta === 'string' && x.cuenta.includes('@') ? { cuenta: x.cuenta.trim().toLowerCase() } : {}), fuera: x.fuera === true }; }).filter((p) => todas || !p.fuera);
 }
+/** Todo el equipo, también quien no recibe negocios libres (avisos_quien.js). */
+export async function equipo() { await (await import('./reporte_diario.js')).migrarReporte(); return personas(await guardados(), { todas: true }); }
 /** A quién se le puede mandar y qué le falta a los demás. → { listas: [{…, chat}], faltan: [{ nombre, falta }] } */
 export async function quienes(j = {}, modo = 'real') {
   const { chatsDe } = await import('./reporte_diario.js'), r = { listas: [], faltan: [] };
@@ -121,15 +129,13 @@ export function abierta(d, a) {
 
 /* ---------------- Qué negocios ---------------- */
 
-/** Los que se pueden repartir: aprobados por Sebastián y todavía sin mandar. Los que ya tienen a alguien vienen con asignado_a. */
+/** Los que se pueden repartir: terminados y todavía sin mandar. Los que ya tienen a alguien vienen con asignado_a. */
 export async function negocios(modo = 'real') {
-  const N = await import('./negocios.js'), { visibles } = await import('./rutas.js');
   if (modo === 'prueba') {
-    const { folioDe } = await import('../mes/prueba.js');
-    return filas(`SELECT t.*, now() AS aprobado_dueno FROM (${N.SQL_NEGOCIOS}) t WHERE t.prueba AND NOT t.baja AND t.folio=$1`, [folioDe({ email: 'selem387@gmail.com' })]);
+    const N = await import('./negocios.js'), { folioDe } = await import('../mes/prueba.js');
+    return filas(`SELECT t.* FROM (${N.SQL_NEGOCIOS}) t WHERE t.prueba AND NOT t.baja AND t.folio=$1`, [folioDe({ email: 'selem387@gmail.com' })]);
   }
-  return (await filas(`SELECT t.*, d.decidido_en AS aprobado_dueno FROM (${N.SQL_NEGOCIOS}) t JOIN prospeccion.revision_dueno d ON d.negocio_id=t.id AND d.estado='aprobado'
-    WHERE NOT t.baja AND NOT t.prueba ORDER BY d.decidido_en, t.id`)).filter((f) => ['revisar', 'listos'].includes(N.etapaDe(f, visibles(f).length).e));
+  return terminados();
 }
 
 /* ---------------- Los mensajes ---------------- */
@@ -145,7 +151,7 @@ async function ligasDe(f) {
 const CIERRE = 'Es de quien lo tome primero. Tomarlo no le manda nada al negocio.';
 async function textoLibre(f, a) {
   const datos = [f.giro || f.tipo, f.resenas ? `${Number(f.resenas).toLocaleString('es-MX')} reseñas${f.rating ? `, ${f.rating} estrellas` : ''}` : null].filter(Boolean).join(' · ');
-  return [`${cabeza(a)}Negocio libre: ${f.nombre}${datos ? `\n${datos}` : ''}`, ...(await ligasDe(f)), CIERRE].join('\n\n').slice(0, 3900);
+  return [`${cabeza(a)}Negocio libre: ${f.nombre}${datos ? `\n${datos}` : ''}`, ...(await ligasDe(f)), ...(DUDAS[f.folio] ? [`Ojo: ${DUDAS[f.folio]}`] : []), CIERRE].join('\n\n').slice(0, 3900);
 }
 /** Lo que sigue al tomarlo: el proceso de siempre en Negocios. */
 export async function textoTomado(f, cuenta, a = {}) {
@@ -190,7 +196,7 @@ async function vuelta(modo, ahora, j) {
   if (abierta(ahora, a)) await avisar(modo, ahora, a, por, (await quienes(j, modo)).listas);
 }
 
-/** Entran los que nadie tiene. Vuelven a entrar los que se aprobaron otra vez y los que la cuenta general liberó. */
+/** Entran los que nadie tiene. Vuelven a entrar los que se terminaron de rehacer y los que la cuenta general liberó. */
 async function entrar(modo, ahora, por) {
   for (const f of por.values()) {
     if (modo === 'real' && f.asignado_a) continue;
@@ -199,35 +205,53 @@ async function entrar(modo, ahora, por) {
       || (modo === 'real' && await enTransaccion(async (q) => {
         const x = await q(`SELECT estado FROM prospeccion.libres WHERE negocio_id=$1 AND modo='real' FOR UPDATE`, [f.id]);
         if (!['fuera', 'tomado'].includes(x?.estado) || (await q('SELECT asignado_a FROM prospeccion.negocios WHERE id=$1', [f.id])).asignado_a) return null;
-        return q(`UPDATE prospeccion.libres SET estado='libre', vez=vez+1, desde=$2, persona=NULL, cuenta=NULL, cerrado_en=NULL WHERE negocio_id=$1 RETURNING vez`, [f.id, ahora]);
+        return q(`UPDATE prospeccion.libres SET estado='libre', vez=vez+1, desde=$2, persona=NULL, cuenta=NULL, cerrado_en=NULL, salio_en=NULL, sin=NULL WHERE negocio_id=$1 RETURNING vez`, [f.id, ahora]);
       }));
     if (r) console.log(`[turnos] libre ${f.folio} ${f.nombre}${r.vez > 1 ? `, vez ${r.vez}` : ''}`);
   }
 }
 
-/** Salen los que alguien tomó desde Negocios y los que dejaron de estar aprobados o ya se mandaron. */
+/** Salen los que alguien tomó desde Negocios y los que se están rehaciendo o ya se mandaron. */
 async function salir(modo, ahora, por) {
   for (const r of await filas(`SELECT r.*, n.folio, n.nombre, n.asignado_a FROM prospeccion.libres r JOIN prospeccion.negocios n ON n.id=r.negocio_id WHERE r.modo=$1 AND r.estado='libre'`, [modo])) {
     const suyo = modo === 'real' ? r.asignado_a : null;
-    // El que acaba de entrar pudo aprobarse después de leer la lista (otro servidor encendido): se ve en la siguiente.
+    // El que acaba de entrar pudo terminarse después de leer la lista (otro servidor encendido): se ve en la siguiente.
     if (!suyo && (por.has(r.negocio_id) || +new Date(r.desde) > +ahora - MIN)) continue;
-    if (await uno(`UPDATE prospeccion.libres SET estado=$2, cuenta=$3, cerrado_en=$4 WHERE negocio_id=$1 AND estado='libre' RETURNING negocio_id`, [r.negocio_id, suyo ? 'tomado' : 'fuera', suyo, ahora])) console.log(`[turnos] sale ${r.folio} ${r.nombre}: ${suyo ? `lo tiene ${suyo}` : 'ya no está aprobado o ya se mandó'}`);
+    if (await uno(`UPDATE prospeccion.libres SET estado=$2, cuenta=$3, cerrado_en=$4 WHERE negocio_id=$1 AND estado='libre' RETURNING negocio_id`, [r.negocio_id, suyo ? 'tomado' : 'fuera', suyo, ahora])) console.log(`[turnos] sale ${r.folio} ${r.nombre}: ${suyo ? `lo tiene ${suyo}` : 'se está rehaciendo o ya se mandó'}`);
   }
 }
 
-/** A cada persona, cada negocio libre que no le ha llegado. Lo que Telegram no confirmó se intenta otra vez cada cinco minutos. */
-async function avisar(modo, ahora, a, por, listas) {
-  for (const r of await filas(`SELECT * FROM prospeccion.libres WHERE modo=$1 AND estado='libre' ORDER BY desde, negocio_id`, [modo])) {
+/**
+ * El que se ofrece ahora: el primero de la fila. Al empezar a ofrecerse se anota a quién no le llega: a quien tomó el anterior, si este ya
+ * estaba esperando. por = los terminados (id → ficha). → { f, vez, sin } o null
+ */
+async function ofrecido(ahora, por) {
+  for (const r of await filas(`SELECT * FROM prospeccion.libres WHERE modo='real' AND estado='libre' ORDER BY desde, negocio_id`)) {
     const f = por.get(r.negocio_id);
-    if (!f) continue;
-    for (const p of listas) {
-      const k = [f.id, r.vez, p.clave];
+    if (!f || f.asignado_a) continue;
+    const x = r.salio_en ? r : await uno(`UPDATE prospeccion.libres l SET salio_en=$2, sin=(SELECT t.cuenta FROM prospeccion.libres t WHERE t.modo='real' AND t.estado='tomado' AND t.cerrado_en > l.desde ORDER BY t.cerrado_en DESC, t.negocio_id DESC LIMIT 1)
+      WHERE l.negocio_id=$1 AND l.estado='libre' AND l.salio_en IS NULL RETURNING *`, [r.negocio_id, ahora]) || await uno(`SELECT * FROM prospeccion.libres WHERE negocio_id=$1 AND estado='libre'`, [r.negocio_id]);
+    if (x) return { f, vez: x.vez, sin: x.sin };
+  }
+  return null;
+}
+const leToca = (o, p) => !o.sin || o.sin !== p.cuenta;
+
+/** A cada persona, el negocio que se ofrece, si no le ha llegado. Lo que Telegram no confirmó se intenta otra vez cada cinco minutos. */
+async function avisar(modo, ahora, a, por, listas) {
+  let lista;
+  if (modo === 'real') { const o = await ofrecido(ahora, por); lista = o ? [o] : []; }
+  else lista = (await filas(`SELECT * FROM prospeccion.libres WHERE modo=$1 AND estado='libre' ORDER BY desde, negocio_id`, [modo])).map((r) => ({ f: por.get(r.negocio_id), vez: r.vez })).filter((o) => o.f);
+  for (const o of lista) {
+    const { f, vez } = o;
+    for (const p of listas.filter((x) => leToca(o, x))) {
+      const k = [f.id, vez, p.clave];
       // Se aparta antes de mandar, y solo si sigue libre.
       if (!(await uno(`INSERT INTO prospeccion.libres_avisos AS v (negocio_id, vez, persona, estado, intento_en) SELECT negocio_id, vez, $3, 'mandando', $4 FROM prospeccion.libres WHERE negocio_id=$1 AND vez=$2 AND estado='libre'
         ON CONFLICT (negocio_id, vez, persona) DO UPDATE SET intento_en=$4, intentos=v.intentos+1 WHERE v.estado='mandando' AND v.intento_en <= $5 AND v.intentos < ${MAX_INTENTOS} RETURNING persona`, [...k, ahora, new Date(+ahora - REINTENTO)]))) continue;
       const queda = (estado) => pdb.q(`UPDATE prospeccion.libres_avisos SET estado=$4 WHERE negocio_id=$1 AND vez=$2 AND persona=$3`, [...k, estado]);
       try {
-        await (a.prueba ? mandarEjemplo(p.chat, f, a) : mandarLibre(p.chat, f, r.vez, a));
+        await (a.prueba ? mandarEjemplo(p.chat, f, a) : mandarLibre(p.chat, f, vez, a));
         await queda('enviado');
         console.log(`[turnos] ${f.folio} ${f.nombre} → ${p.nombre}`);
       } catch (e) {
@@ -257,14 +281,21 @@ const tomar = (id, p, sigue, ahora) => enTransaccion(async (q) => {
   await q(`UPDATE prospeccion.libres SET estado='tomado', persona=$2, cuenta=$3, cerrado_en=$4 WHERE negocio_id=$1`, [id, otro ? null : p.clave, otro ? de : p.cuenta, ahora]);
   return otro ? 'otro' : 'ahora';
 });
-/** El siguiente libre después de ese, dando la vuelta a la lista. Se comprueba que siga aprobado y sin nadie. */
-async function siguiente(modo, id) {
-  const por = new Map((await negocios(modo)).filter((f) => modo === 'prueba' || !f.asignado_a).map((f) => [f.id, f]));
+/** El que se le puede dar a esa persona después de ese. En la prueba, el siguiente de la lista. ya: le llegó antes. → { f, vez, ya } o null */
+async function siguiente(modo, id, p, ahora) {
+  const por = new Map((await negocios(modo)).map((f) => [f.id, f]));
+  if (modo === 'real') {
+    await salir(modo, ahora, por); // si el que se ofrecía lo tomaron desde Negocios, este ya es el siguiente
+    const o = await ofrecido(ahora, por);
+    if (!o || !leToca(o, p)) return null;
+    return { ...o, ya: Boolean(await uno(`SELECT 1 FROM prospeccion.libres_avisos WHERE negocio_id=$1 AND vez=$2 AND persona=$3 AND estado='enviado'`, [o.f.id, o.vez, p.clave])) };
+  }
   const l = await filas(`SELECT negocio_id, vez FROM prospeccion.libres WHERE modo=$1 AND estado='libre' ORDER BY (desde, negocio_id) <= (SELECT desde, negocio_id FROM prospeccion.libres WHERE negocio_id=$2), desde, negocio_id`, [modo, id]);
   const r = l.find((x) => por.has(x.negocio_id));
   return r ? { f: por.get(r.negocio_id), vez: r.vez } : null;
 }
 
+const yaLeLlego = (s) => `Sigue libre ${s.f.nombre}: ya te llegó en otro mensaje, con su botón "Lo tomo yo".`;
 const conMes = async (id) => { const n = await pdb.porId(id); return n && { ...n, mes_pub: await (await import('../mes/venta.js')).mesDe(n) }; };
 /** Botón de estos mensajes, desde el webhook del bot (que ya comprobó el secreto). Solo cuenta en el chat privado de alguien del equipo. */
 export async function atenderBotonTurno(cq, { ahora = new Date() } = {}) {
@@ -277,21 +308,26 @@ export async function atenderBotonTurno(cq, { ahora = new Date() } = {}) {
   const id = Number(m[1] || m[4]), r = await uno(`SELECT * FROM prospeccion.libres WHERE negocio_id=$1`, [id]);
   if (!r || (r.modo === 'prueba' && p.clave !== 'sebastian')) return null;
   const a = ajustesDe({}, r.modo), otroBoton = [boton('Ver otro negocio', `o:${id}`)];
-  const yaTomado = async (nombre) => { await sinBoton(chat, aqui); return decir(chat, `${cabeza(a)}${nombre} ya lo tomó otra persona.`, otroBoton); };
+  // Si el siguiente ya le llegó, se le dice cuál es y no se le repite.
+  const noFue = async (texto) => { await sinBoton(chat, aqui); const s = r.modo === 'real' ? await siguiente(r.modo, id, p, ahora) : null; return s?.ya ? decir(chat, `${texto}\n\n${yaLeLlego(s)}`) : decir(chat, `${cabeza(a)}${texto}`, otroBoton); };
+  const yaTomado = (nombre) => noFue(`${nombre} ya lo tomó otra persona.`);
   if (m[3] === 'e') return r.modo === 'prueba' ? yaTomado(EJEMPLO) : null;
   if (m[3] === 'o') {
-    const s = await siguiente(r.modo, id);
+    const s = await siguiente(r.modo, id, p, ahora);
     if (!s) return decir(chat, `${cabeza(a)}No hay otro negocio libre por ahora. El próximo te llega aquí.`); // el botón se queda: sirve para volver a ver
     await sinBoton(chat, aqui);
+    // Se aparta como su aviso: si ya le llegó o le está llegando en este momento, no sale otra vez.
+    const k = [s.f.id, s.vez, p.clave];
+    if (r.modo === 'real' && (s.ya || !(await uno(`INSERT INTO prospeccion.libres_avisos AS v (negocio_id, vez, persona, estado, intento_en) VALUES ($1,$2,$3,'mandando',$4)
+      ON CONFLICT (negocio_id, vez, persona) DO UPDATE SET estado='mandando', intento_en=$4 WHERE v.estado='no_llego' OR (v.estado='mandando' AND v.intento_en <= $5) RETURNING persona`, [...k, ahora, new Date(+ahora - MIN)])))) return decir(chat, yaLeLlego(s));
     const x = await mandarLibre(chat, s.f, s.vez, a);
-    // Ya le llegó: su aviso no sale otra vez.
-    await pdb.q(`INSERT INTO prospeccion.libres_avisos (negocio_id, vez, persona, estado, intento_en) VALUES ($1,$2,$3,'enviado',$4) ON CONFLICT (negocio_id, vez, persona) DO UPDATE SET estado='enviado'`, [s.f.id, s.vez, p.clave, ahora]);
+    await pdb.q(`UPDATE prospeccion.libres_avisos SET estado='enviado' WHERE negocio_id=$1 AND vez=$2 AND persona=$3`, k);
     console.log(`[turnos] ${p.nombre} pidió otro: ${s.f.folio} ${s.f.nombre}`);
     return x;
   }
   const como = await tomar(id, p, (await negocios(r.modo)).some((x) => x.id === id), ahora), f = await conMes(id);
   if (como === 'otro') return yaTomado(f.nombre);
-  if (como === 'fuera') { await sinBoton(chat, aqui); return decir(chat, `${cabeza(a)}${f.nombre} ya no está disponible.`, otroBoton); }
+  if (como === 'fuera') return noFue(`${f.nombre} ya no está disponible.`);
   if (como === 'mio') { await sinBoton(chat, aqui); return decir(chat, `${cabeza(a)}${f.nombre} ya es tuyo.`); }
   await sinBoton(chat, aqui);
   console.log(`[turnos] ${p.nombre} tomó ${f.folio} ${f.nombre}`);
@@ -328,9 +364,9 @@ async function resumenDelDia(ahora, a) {
 /** Cómo va, en el registro. Solo lee. */
 export async function bitacoraTurnos(decirlo = console.log) {
   await migrarTurnos();
-  const j = await guardados(), a = ajustesDe(j), q = await quienes(j), l = await filas(`SELECT r.*, n.folio FROM prospeccion.libres r JOIN prospeccion.negocios n ON n.id=r.negocio_id ORDER BY r.desde`);
+  const j = await guardados(), a = ajustesDe(j), q = await quienes(j), l = await filas(`SELECT r.*, n.folio FROM prospeccion.libres r JOIN prospeccion.negocios n ON n.id=r.negocio_id ORDER BY r.desde, r.negocio_id`);
   decirlo(`[turnos] les llega a: ${q.listas.map((p) => p.nombre).join(', ') || 'nadie'}; faltan: ${q.faltan.map((x) => `${x.nombre} (${x.falta})`).join(', ') || 'ninguno'}; de ${a.desde} a ${a.hasta} h de Mérida, días ${a.dias.join(',')}`);
-  decirlo(`[turnos] sin nadie ahora: ${(await negocios()).filter((f) => !f.asignado_a).map((f) => f.folio).join(', ') || 'ninguno'}; ${l.map((r) => `${r.modo === 'prueba' ? 'prueba ' : ''}${r.folio} ${r.estado}${r.persona || r.cuenta ? ` (${r.persona || r.cuenta})` : ''}`).join(', ') || 'ninguno repartido'}`);
+  decirlo(`[turnos] sin nadie ahora: ${(await negocios()).filter((f) => !f.asignado_a).map((f) => f.folio).join(', ') || 'ninguno'}; ${l.map((r) => `${r.modo === 'prueba' ? 'prueba ' : ''}${r.folio} ${r.estado}${r.estado === 'libre' ? (r.salio_en ? ' (ofrecido)' : ' (en espera)') : ''}${r.persona || r.cuenta ? ` (${r.persona || r.cuenta})` : ''}`).join(', ') || 'ninguno repartido'}`);
 }
 /**
  * Encendido para el equipo (26-dic-2026, Sebastián por voz: "Enciéndelo para..." Yesica, Giancarlo y Blanca). Una sola vez, con la marca

@@ -10,6 +10,9 @@ import { config } from '../config.js';
 import * as db from '../entrevista/db.js';
 import { oklch } from './tipo_color.js';
 import { tipoColocado } from './fotos_por_seccion.js';
+import { instrucciones } from './reglas_activas.js';
+import { anotarIA } from '../medidor.js';
+import { esBelleza } from './giros/belleza.js';
 
 const DIR = path.join(config.dataDir, 'chat'); // se sirve en /chat/archivos/
 const urlPublica = (nombre) => `${config.publicUrl}/chat/archivos/${nombre}`;
@@ -18,7 +21,7 @@ const MIN_FOTO = 420;   // ancho mínimo para galería
 const MIN_LOGO = 160;
 
 export const VERSION = 5;
-const PROMPT = (negocio) => `Analiza esta imagen que el dueño de "${negocio || 'un negocio'}" mandó para su página web. Responde SOLO con JSON:
+const PROMPT = (negocio, reglas = instrucciones('nombres')) => `Analiza esta imagen que el dueño de "${negocio || 'un negocio'}" mandó para su página web. Responde SOLO con JSON:
 {
  "tipo": "logo" | "foto_trabajo" | "foto_producto" | "foto_local" | "foto_equipo" | "foto_fundador" | "captura_resena" | "menu" | "catalogo" | "promocion" | "flyer" | "documento" | "otro",
    // foto_trabajo = muestra de su trabajo/servicio ya hecho (sesión de fotos, corte de pelo, obra, tratamiento, evento, platillo servido con gente, antes/después, propiedad)
@@ -38,7 +41,9 @@ const PROMPT = (negocio) => `Analiza esta imagen que el dueño de "${negocio || 
  "calidad": "buena" | "regular" | "mala",
  "nombre": "",                              // si es foto de producto o trabajo: cómo lo llamaría un cliente, 2 a 5 palabras (p. ej. "Blusa bordada de flores")
  "descripcion": ""                          // una frase en español
-}`;
+}${reglas ? `${reglas}\nEstas reglas son para "nombre".` : ''}`;
+/** Lo que se le pide a la IA al leer una foto nueva (lo usa la prueba de reglas, con y sin la regla). */
+export const promptFoto = PROMPT;
 
 async function visionJSON(buf, mime, negocio, prompt = PROMPT(negocio)) {
   const res = await fetch(`${config.anthropicBaseUrl}/v1/messages`, {
@@ -54,6 +59,7 @@ async function visionJSON(buf, mime, negocio, prompt = PROMPT(negocio)) {
     signal: AbortSignal.timeout(120000),
   });
   const j = await res.json();
+  anotarIA(j, config.anthropicModel);
   if (!res.ok) throw new Error(`Claude visión: ${j?.error?.message || res.status}`);
   const t = (j.content || []).filter((b) => b.type === 'text').map((b) => b.text).join('');
   const i = t.indexOf('{'), k = t.lastIndexOf('}');
@@ -84,11 +90,12 @@ async function nombrarFotos(analisis, brief = {}) {
     headers: { 'x-api-key': config.anthropicApiKey, 'anthropic-version': '2023-06-01', 'content-type': 'application/json' },
     body: JSON.stringify({
       model: config.anthropicModel, max_tokens: 1500,
-      messages: [{ role: 'user', content: `Da a cada foto un nombre corto de producto (2 a 5 palabras, en español, como lo pediría un cliente; sin "modelo", "mujer" ni "foto"). El nombre SIEMPRE empieza con el tipo de producto o servicio (p. ej. "Blusa blanca con flores", "Vestido bordado de venado", "Hamaca de algodón"), nunca con un color o adjetivo suelto. Cada nombre debe distinguir esa foto de las demás de la lista (color, detalle del bordado, tela, figura): no repitas el mismo nombre en dos fotos. Si coincide con uno de estos productos del negocio, usa ese término: ${productos.join(', ') || '(sin lista)'}.\n\nFotos:\n${lista}\n\nPara cada nombre da también su artículo definido en español ("el", "la", "los" o "las") según el género y número del producto. Responde solo JSON: {"nombres":["...", ...], "articulos":["la", ...]} en el mismo orden.` }],
+      messages: [{ role: 'user', content: `Da a cada foto un nombre corto de producto (2 a 5 palabras, en español, como lo pediría un cliente; sin "modelo", "mujer" ni "foto"). El nombre SIEMPRE empieza con el tipo de producto o servicio (p. ej. "Blusa blanca con flores", "Vestido bordado de venado", "Hamaca de algodón"), nunca con un color o adjetivo suelto. Cada nombre debe distinguir esa foto de las demás de la lista (color, detalle del bordado, tela, figura): no repitas el mismo nombre en dos fotos. Si coincide con uno de estos productos del negocio, usa ese término: ${productos.join(', ') || '(sin lista)'}.\n\nFotos:\n${lista}\n\nPara cada nombre da también su artículo definido en español ("el", "la", "los" o "las") según el género y número del producto. Responde solo JSON: {"nombres":["...", ...], "articulos":["la", ...]} en el mismo orden.${instrucciones('nombres')}` }],
     }),
     signal: AbortSignal.timeout(60000),
   });
   const j = await res.json();
+  anotarIA(j, config.anthropicModel);
   if (!res.ok) throw new Error(j?.error?.message || res.status);
   const t = (j.content || []).filter((b) => b.type === 'text').map((b) => b.text).join('');
   const resp = JSON.parse(t.slice(t.indexOf('{'), t.lastIndexOf('}') + 1));
@@ -354,6 +361,7 @@ export const distanciaHuella = (a, b) => {
   return d / ba.length;
 };
 const MISMA_FOTO = 0.32;
+export const mismaFoto = (a, b) => distanciaHuella(a, b) < MISMA_FOTO;
 /** Foto de comida servida: se usa entera, sin quitarle el fondo (12-nov-2026). En restaurantes y cafeterías toda foto de
  * producto es un platillo servido salvo que su nombre diga que es una bebida o algo envasado (vaso, botella, frasco…);
  * en los demás giros, solo si la descripción habla de plato, molcajete, tazón, etc. */
@@ -528,6 +536,54 @@ export const LOGO_V = 9;
 // borroso de la foto de su letrero; pidió el nombre escrito en letras). Sin logo, las plantillas escriben el nombre.
 export const NO_LOGO = 'no usar como logo';
 export const sirveDeLogo = (a) => !String(a?.nota || '').toLowerCase().includes(NO_LOGO);
+const PROMPT_LOGO = (negocio) => `Esta imagen es un recorte que se quiere poner como logo de "${negocio || 'un negocio'}" en el encabezado de su página web, chiquito y junto al menú. Responde SOLO con JSON: {"que_se_ve": "", "sirve": true}
+sirve es true solo si el recorte es la marca del negocio (sus letras, su símbolo o su emblema), completa, legible y sola, como si fuera el archivo del logo.
+sirve es false si se ve un pedazo de la foto del local, de la barra, de un vaso, de una pared, de personas o de comida; si el letrero sale cortado, chueco, borroso o tan chico que no se lee; o si es otra marca. Con duda, false: sin logo la página escribe su nombre en letras y se ve bien.`;
+/** ¿El recorte de una foto sirve de logo? (27-dic-2026, Tinoc Café: su logo era una tira de la foto de su barra y la revisión con capturas la
+ * dejó pasar en las seis páginas.) Se pregunta una vez por recorte y queda en su análisis. null = no se pudo saber. */
+export async function recorteSirve(l, { negocio = '', leer = null } = {}) {
+  if (typeof l.a?.analisis?.logo_sirve?.[l.url] === 'boolean') return l.a.analisis.logo_sirve[l.url];
+  try {
+    // Sobre gris: un logo blanco o negro sin fondo también se ve.
+    const v = leer ? await leer(l) : await visionJSON(await sharp(await descargar(l.url)).flatten({ background: '#9a9a9a' }).resize(700, 700, { fit: 'inside' }).jpeg({ quality: 88 }).toBuffer(), 'image/jpeg', negocio, PROMPT_LOGO(negocio));
+    if (typeof v?.sirve !== 'boolean') return null;
+    console.log(`[materiales] logo de una foto de ${negocio || '?'}: ${v.sirve ? 'sirve' : 'no sirve, va su nombre en letras'} (${String(v.que_se_ve || '').slice(0, 160)})`);
+    if (l.a?.analisis) l.a.analisis.logo_sirve = { ...l.a.analisis.logo_sirve, [l.url]: v.sirve };
+    if (l.a?.id) await db.q(`UPDATE assets SET analisis = analisis || jsonb_build_object('logo_sirve', $2::jsonb) WHERE id=$1`, [l.a.id, JSON.stringify({ [l.url]: v.sirve })]).catch(() => {});
+    return v.sirve;
+  } catch (e) { console.warn('[materiales] revisar logo:', e.message); return null; }
+}
+const esSalon = (brief) => brief.negocio?.subtipo === 'belleza' || (brief.negocio?.arquetipo !== 'restaurante' && esBelleza(brief.negocio?.giro_texto));
+const PROMPT_PORTADA = (negocio) => `Esta foto se quiere poner como portada, a pantalla completa, de la página web de "${negocio || 'un salón de belleza'}". Responde SOLO con JSON: {"que_se_ve": "", "chueca": false, "oscura": false, "desordenada": false, "nota": 3}
+- "chueca": true si la foto está girada o tan inclinada que las paredes, puertas o espejos salen de lado.
+- "oscura": true si se ve apagada o con poca luz.
+- "desordenada": true si llaman la atención cables, plásticos, cajas, basura o cosas a medio poner.
+- "nota": de 1 a 5, qué tan bien abre la página de un salón: 5 = un trabajo terminado o el lugar, con buena luz, derecho y con aire alrededor; 1 = nadie la pondría de portada.`;
+/** ¿La foto abre bien la página de un salón? (28-dic-2026, George Márquez Salón: abría con una foto chueca de su local habiendo buenas fotos de sus
+ * trabajos.) Se pregunta una vez por foto y queda en su análisis. → de 0 a 5; 0 = no va en la portada; null = no se pudo saber */
+export async function notaDePortada(f, a, { negocio = '', leer = null } = {}) {
+  if (typeof a?.analisis?.portada_nota === 'number') return a.analisis.portada_nota;
+  try {
+    const v = leer ? await leer(f) : await visionJSON(await sharp(await descargar(f.url)).resize(900, 900, { fit: 'inside' }).jpeg({ quality: 85 }).toBuffer(), 'image/jpeg', negocio, PROMPT_PORTADA(negocio)), n = Number(v?.nota);
+    if (!(n >= 1 && n <= 5)) return null;
+    const nota = v.chueca || n < 2 ? 0 : Math.max(0, Math.round(n) - Boolean(v.oscura) - Boolean(v.desordenada));
+    console.log(`[materiales] portada de ${negocio || '?'}: ${nota}${v.chueca ? ', chueca' : ''} (${String(v.que_se_ve || '').slice(0, 120)})`);
+    if (a?.analisis) a.analisis.portada_nota = nota;
+    if (a?.id) await db.q(`UPDATE assets SET analisis = analisis || jsonb_build_object('portada_nota', $2::int) WHERE id=$1`, [a.id, nota]).catch(() => {});
+    return nota;
+  } catch (e) { console.warn('[materiales] nota de portada:', e.message); return null; }
+}
+/** Las fotos de un salón, de la que mejor abre su página a la que peor. Las que no van de portada quedan como "regular": ninguna plantilla abre con ellas. */
+export async function ordenarPortadas(fotos, { negocio = '', leer = null, assetDe = () => null } = {}) {
+  const notas = new Map(await Promise.all(fotos.slice(0, 12).map(async (f) => [f, await notaDePortada(f, assetDe(f), { negocio, leer })])));
+  if (fotos.some((f) => notas.get(f) !== 0)) for (const [f, n] of notas) if (n === 0) f.calidad = 'regular';
+  return [...fotos].sort((p, q) => (notas.get(q) ?? 2) - (notas.get(p) ?? 2)); // a igual nota, el orden que traían
+}
+/** El primero que sirva. El archivo de un logo entra sin preguntar; el recorte de una foto, solo si no se ve mal. */
+export async function elegirLogo(logos, opciones = {}) {
+  for (const l of logos) if (l.propio || (await recorteSirve(l, opciones)) !== false) return l;
+  return null;
+}
 /** Caja ampliada del logo, o null si se desbordó: más de 3 veces el área que marcó el modelo, más de 45% de la imagen, o
  * creció de más hacia un lado (7-dic-2026, caso La Tranquera: el logo venía en una foto de su menú y la ampliación cruzó
  * por los renglones de texto hasta tragarse la foto de un postre; ese recorte salió como logo en la barra). El nombre o
@@ -600,11 +656,22 @@ export async function textoPromocion(a, r, { negocio = '', leer = null } = {}) {
   } catch (e) { console.warn('[materiales] texto de promoción', a?.clave, e.message); return null; }
 }
 
+/** ¿El texto de una promoción trae de verdad un precio o un descuento? Una tarjeta de lealtad no lo es. */
+export const esOferta = (t, alt = '') => { const x = [t?.titulo, t?.precio, t?.descripcion].filter(Boolean).join(' '); return /[$%]|\b\d ?x ?\d\b|descuento/i.test(x) && !/lealtad|fideli[zd]|cliente frecuente|\btaza|\bsellos?\b/i.test(`${x} ${alt}`); };
+/** ¿Es la tarjeta de lealtad del negocio? */
+export const esLealtad = (t, alt = '') => /lealtad|fideli[zd]|cliente frecuente/i.test([t?.titulo, t?.descripcion, alt].filter(Boolean).join(' '));
+/** ¿La foto la tomó el sistema de su ficha de Google o de sus redes (no la mandó el negocio)? */
+export const laTomamos = (a) => /Google Maps|^De su |^Promoción en su |^Publicación de su |^Foto de perfil de sus redes/i.test(a?.nota || '') || a?.origen === 'redes';
+
 /** Analiza (o reutiliza el análisis guardado de) un asset de imagen y genera sus recortes. */
 // 12-dic-2026: el análisis distingue promociones ("promocion"). Las imágenes que antes salieron como flyer u "otro"
 // (sin menú leído) se analizan una vez más para saber si son promociones; las demás conservan su análisis.
 export const PROMO_V = 1;
 export const sinRevisarPromo = (an = {}) => ['flyer', 'otro'].includes(an.tipo) && !an.menu?.length && an.promo_v !== PROMO_V;
+
+const vistaDe = (buf) => sharp(buf).rotate().resize(1568, 1568, { fit: 'inside', withoutEnlargement: true }).jpeg({ quality: 85 }).toBuffer();
+/** Lee una foto igual que las de un negocio nuevo (mismo modelo e instrucciones, con las reglas activas), sin guardar nada. */
+export const leerFoto = async (url, negocio = '') => visionJSON(await vistaDe(await descargar(url)), 'image/jpeg', negocio);
 
 export async function analizarAsset(a, { negocio = '' } = {}) {
   // Logos recortados con la caja justa del modelo (antes de 10-nov-2026) salían con las letras cortadas: esos análisis
@@ -627,8 +694,7 @@ export async function analizarAsset(a, { negocio = '' } = {}) {
   const giro = (meta.orientation || 1) >= 5;
   const W = giro ? meta.height : meta.width, H = giro ? meta.width : meta.height;
   // Para el modelo: lado largo ≤ 1568 px; las cajas vienen en fracciones, así que sirven para el original.
-  const vista = await sharp(original).rotate().resize(1568, 1568, { fit: 'inside', withoutEnlargement: true }).jpeg({ quality: 85 }).toBuffer();
-  const v = await visionJSON(vista, 'image/jpeg', negocio);
+  const v = await visionJSON(await vistaDe(original), 'image/jpeg', negocio);
   const out = { version: VERSION, promo_v: PROMO_V, tipo: v.tipo, es_captura: !!v.es_captura_pantalla, personas: !!v.personas, aislable: !!v.aislable && !v.personas, calidad: v.calidad, descripcion: v.descripcion,
     colores: (v.colores || []).filter((c) => /^#[0-9a-f]{6}$/i.test(c)), menu: v.menu || null, resena: v.resena?.texto ? v.resena : null, ancho: W, alto: H };
 
@@ -732,7 +798,7 @@ async function conVariacionesIA(res, brief) {
 
 async function procesarMaterialesBase(entrevistaId, brief = {}, { aceptarLoQueHay = false, solo = null } = {}) {
   // solo = ids de las fotos en uso al publicar (propuesta_fija.js): arma la página como estaba ese día.
-  const todos = (await db.assetsDe(entrevistaId)).filter((a) => (solo ? solo.includes(a.id) : a.usar));
+  const todos = (await db.assetsDe(entrevistaId)).filter((a) => (solo ? solo.includes(a.id) : a.usar && a.origen !== 'dueno')); // las que mandó para sus publicaciones no cambian su página (mes/fotos_dueno.js)
   const esImagen = (a) => /\.(jpe?g|png|webp|heic)(\?|$)/i.test(a.url) || /^image\//.test(a.mime || '');
   const assets = todos.filter(esImagen);
   const res = { logo: null, logos_extra: [], hero: null, fundador: null, fotos: [], trabajos: [], equipo: [], local: [], resenas: [], catalogos: [], menus: [], promociones: [], otras: [], documentos: [], videos: [],
@@ -761,10 +827,11 @@ async function procesarMaterialesBase(entrevistaId, brief = {}, { aceptarLoQueHa
   }
   res.duplicadas = [...copias].map(([id, k]) => ({ copia: analisis.find((x) => x.a.id === id)?.a.clave, se_queda: k.a.clave }));
   // Logo: primero los de un asset que ES el logo; los detectados dentro de otras imágenes solo si no hay, y nunca miniaturas.
-  const logos = analisis.filter((x) => x.r.logo && sirveDeLogo(x.a)).map((x) => ({ ...x.r.logo, propio: x.r.tipo === 'logo' || x.r.logo.propio }))
+  const logos = analisis.filter((x) => x.r.logo && sirveDeLogo(x.a)).map((x) => ({ ...x.r.logo, propio: x.r.tipo === 'logo' || x.r.logo.propio, a: x.a }))
     .filter((l, _, arr) => l.propio || (!arr.some((o) => o.propio) && l.ancho >= MIN_LOGO))
     .sort((p, q) => (q.propio - p.propio) || (q.ancho * q.alto - p.ancho * p.alto));
-  if (logos[0]) res.logo = logos[0];
+  const elegido = await elegirLogo(logos, { negocio });
+  if (elegido) { const { a: _, ...l } = elegido; res.logo = l; }
   // Mismo logo mandado dos veces (12-nov-2026, caso La Fondita de Celestún: el de su Facebook y el que subió en el chat):
   // es una copia del logo elegido, no "otra versión". Cuenta como usado a través del logo y no se repite en el pie.
   // Sin esto, el validador lo daba por material sin usar y las 6 opciones tronaban.
@@ -784,11 +851,16 @@ async function procesarMaterialesBase(entrevistaId, brief = {}, { aceptarLoQueHa
     // Copia de otra foto: no se muestra; cuenta como usada a través de la foto que se queda.
     res.usables.push({ id: a.id, clave: a.clave, tipo: r.tipo, urls: original ? [...urlsDe(a, r), ...urlsDe(original.a, original.r)] : urlsDe(a, r) });
     if (original) continue;
+    if (esSalon(brief) && /^(?:sal[oó]n|sala|est[eé]tica|barber[ií]a|interior|local|espacio|fachada)/i.test(r.nombre || '')) { r.nombre = 'Trabajo del salón'; r.articulo = 'el'; } // decía "me interesa los salones de belleza"
     const f = ficha(a, r, { sin_fondo: r.sin_fondo?.url || null, personas: r.personas, captura: r.es_captura, calidad: r.calidad });
     // Otra versión del logo (10-nov-2026, caso El Rincón del Mayab: su logo sobre fondo negro salió como única foto de
     // una "Galería"). Un archivo que ES un logo distinto al elegido, o una imagen sin personas donde el logo ocupa casi
     // todo, no es una foto de trabajo: va como marca en el pie de página, nunca en galerías ni en el slider.
-    if (r.tipo === 'logo' || esVersionLogo(r)) {
+    // La foto de una taza o de una tarjeta con su nombre no es otra versión de su logo: ya se miró y no sirve de logo (28-dic-2026, George Márquez Salón:
+    // salía recortada al pie de todas sus páginas).
+    const noEsLogo = esSalon(brief) && Object.values(a.analisis?.logo_sirve || {}).includes(false);
+    if (noEsLogo && r.tipo === 'logo') { res.local.push({ ...f, tipo: 'foto_local', calidad: 'regular' }); continue; }
+    if (!noEsLogo && (r.tipo === 'logo' || esVersionLogo(r))) {
       if (copiaDelLogo(a, r)) { res.usables[res.usables.length - 1].urls.push(res.logo.url); res.duplicadas.push({ copia: a.clave, se_queda: origenLogo.a.clave }); continue; }
       if (f.url !== res.logo?.url && !res.logos_extra.some((x) => x.url === f.url)) res.logos_extra.push({ ...f, tipo: 'logo_extra' });
       continue;
@@ -820,7 +892,23 @@ async function procesarMaterialesBase(entrevistaId, brief = {}, { aceptarLoQueHa
   const elegida0 = vertical && analisis.find((x) => String(x.a.id) === String(vertical) || x.a.clave === vertical);
   const elegida = elegida0 && (copias.get(elegida0.a.id) || elegida0);
   const prioridad = (t) => ({ foto_local: 3, foto_trabajo: 2, foto_fundador: 1 }[t] || 0);
-  const candidatas = res.fotos.filter((f) => f.ancho >= MIN_HERO && !f.recorte).sort((p, q) => prioridad(q.tipo) - prioridad(p.tipo) || q.ancho - p.ancho);
+  let candidatas = res.fotos.filter((f) => f.ancho >= MIN_HERO && !f.recorte).sort((p, q) => prioridad(q.tipo) - prioridad(p.tipo) || q.ancho - p.ancho);
+  if (esSalon(brief)) candidatas = await ordenarPortadas(candidatas, { negocio, assetDe: (f) => analisis.find((x) => x.a.clave === f.clave)?.a });
+  // Una foto chueca, o la de una taza o una tarjeta con su nombre, que venía de Google no se pone si hay de sobra; las que mandó el negocio se usan todas.
+  if (esSalon(brief)) {
+    const chuecas = new Set(analisis.filter((x) => (x.a.analisis?.portada_nota === 0 || (Object.values(x.a.analisis?.logo_sirve || {}).includes(false) && ['logo', 'promocion'].includes(x.r?.tipo))) && /Google Maps/i.test(x.a.nota || '')).map((x) => x.a.clave));
+    if (chuecas.size && res.fotos.filter((f) => !chuecas.has(f.clave)).length >= 6) for (const k of ['fotos', 'trabajos', 'local', 'promociones', 'logos_extra', 'usables']) res[k] = res[k].filter((f) => !chuecas.has(f.clave));
+  }
+  // Lo que tomamos de su Google o sus redes y parece promoción casi nunca lo es (la foto de su tarjeta de lealtad junto a una taza): solo si trae un precio o un descuento. Lo que mandó el negocio se queda.
+  if (esSalon(brief)) {
+    const tomadas = new Set(analisis.filter((x) => x.r.tipo === 'promocion' && laTomamos(x.a)).map((x) => x.a.clave));
+    const fuera = new Set(res.promociones.filter((f) => tomadas.has(f.clave) && !esOferta(f.texto, f.alt)).map((f) => f.clave));
+    for (const f of res.promociones) console.log(`[materiales] promoción de salón ${f.clave}: ${fuera.has(f.clave) ? 'no se pone' : 'se pone'} · ${String(analisis.find((x) => x.a.clave === f.clave)?.a.nota || 'sin nota').slice(0, 40)} · ${String(f.alt || '').slice(0, 90)}`);
+    if (fuera.size) for (const k of ['promociones', 'usables']) res[k] = res[k].filter((f) => !fuera.has(f.clave));
+    // La que mandó el negocio se usa, pero con su nombre: una tarjeta de lealtad no es una promoción.
+    for (const f of res.promociones) if (esLealtad(f.texto, f.alt)) for (const u of res.usables) if (u.clave === f.clave) u.titulo = 'Tarjeta de lealtad';
+  }
+  if (esSalon(brief)) for (const k of ['trabajos', 'local']) res[k].sort((p, q) => (p.calidad === 'regular') - (q.calidad === 'regular'));
   res.hero = elegida && /^foto_/.test(elegida.r.tipo) && elegida.r.contenido.ancho >= MIN_HERO ? { url: elegida.r.contenido.url, alt: elegida.r.descripcion, tipo: elegida.r.tipo } : candidatas[0] || null;
   // Lo que dijo el cliente manda sobre los colores detectados en el logo.
   res.colores = [...new Set([...coloresDePalabras(brief.marca?.colores || []), ...(res.logo?.colores || [])])].slice(0, 6);

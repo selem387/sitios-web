@@ -96,6 +96,27 @@ export async function miniatura(n, i) {
   return captura(`https://${dom()}/p/${n.folio}/${i}?vista=1`, { ancho: 1280 });
 }
 
+/** Las portadas de un negocio, sin tomarlas dos veces: se guarda la liga de cada captura y se vuelve a tomar si la página cambió o si la imagen ya no abre
+ *  (el servicio render borra las viejas). Así, a quien escribe "ver" en la llamada le llegan en segundos. → ligas en el orden de `tanda`, null donde no se pudo. */
+const tomando = new Map();
+export function portadasGuardadas(n, tanda = portadasDe(n), deps = {}) {
+  const k = `${n.id}:${tanda.map((o) => o.i)}`;
+  if (!tomando.has(k)) tomando.set(k, tomarPortadas(n, tanda, deps).finally(() => tomando.delete(k)));
+  return tomando.get(k);
+}
+async function tomarPortadas(n, tanda, { portada: tomar = portada, version = null } = {}) {
+  await pdb.q(`CREATE TABLE IF NOT EXISTS prospeccion.portadas_wa (negocio_id int NOT NULL, opcion int NOT NULL, clave text NOT NULL, url text NOT NULL, creado timestamptz NOT NULL DEFAULT now(), PRIMARY KEY (negocio_id, opcion))`);
+  version ||= (await import('./editor.js')).versionDe;
+  const ya = new Map((await pdb.q('SELECT opcion, clave, url FROM prospeccion.portadas_wa WHERE negocio_id=$1', [n.id])).rows.map((r) => [r.opcion, r]));
+  return Promise.all(tanda.map(async (o) => {
+    const v = await version(n, o.i), clave = v ? `${n.token}|${o.letra || ''}|${v}|${nombreCorto(n.nombre)}` : null, r = ya.get(o.i);
+    if (clave && r?.clave === clave && await fetch(r.url, { method: 'HEAD', signal: AbortSignal.timeout(8000) }).then((x) => x.ok, () => false)) return r.url;
+    const url = await tomar(n, o.i).catch(() => null);
+    if (url && clave) await pdb.q(`INSERT INTO prospeccion.portadas_wa (negocio_id, opcion, clave, url) VALUES ($1,$2,$3,$4) ON CONFLICT (negocio_id, opcion) DO UPDATE SET clave=EXCLUDED.clave, url=EXCLUDED.url, creado=now()`, [n.id, o.i, clave, url]);
+    return url;
+  }));
+}
+
 /* ---------------- Candados ---------------- */
 
 /**

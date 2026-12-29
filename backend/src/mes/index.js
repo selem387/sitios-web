@@ -5,6 +5,7 @@ import { encargar, encargarPrimero, migrar, preparar, mesSiguiente, escritosDe, 
 import { encendido } from '../prospectos/automaticos.js';
 import * as Lote from './lote.js';
 import * as Rehacer from './regenerar.js';
+import { frenoAnuncio, frenadosAnuncio } from '../prospectos/anuncio_gasto.js';
 
 /** Los cinco que Sebastián ya aprobó (22-dic-2026: "Género las 5"). Mare Que Burger va primero. */
 export const PRIMEROS = ['rka7xa', 'yw5ubh', 'w9dja9', '76e6s9', 'zewrfc'];
@@ -38,7 +39,7 @@ export async function encargarPorRevisar({ prendido = encendido, muestra = MUEST
   await N.migrarNegocios();
   const todos = await prendido('fila_mes'), out = [];
   if (!todos && !muestra.length) return out;
-  const filas = (await pdb.q(`SELECT * FROM (${N.SQL_NEGOCIOS}) t WHERE NOT t.baja AND NOT t.prueba AND t.place_id NOT LIKE 'chat:%' AND t.mes_pub IS NULL ORDER BY t.primera_revision NULLS LAST, t.id`)).rows;
+  const filas = (await pdb.q(`SELECT * FROM (${N.SQL_NEGOCIOS}) t WHERE NOT t.baja AND NOT t.prueba AND t.anuncio_en IS NULL AND t.place_id NOT LIKE 'chat:%' AND t.mes_pub IS NULL ORDER BY t.primera_revision NULLS LAST, t.id`)).rows;
   for (const f of filas) {
     if (out.length >= maximo) break;
     if (!(todos || muestra.includes(f.folio)) || N.etapaDe(f, visibles(f).length).e !== 'revisar') continue;
@@ -51,13 +52,13 @@ export async function encargarPorRevisar({ prendido = encendido, muestra = MUEST
 /** Los que no deben empezar. Los que se están rehaciendo con las mejoras (regenerar.js) llevan su propio freno, no el de la fila de los 29. */
 async function frenados() {
   const t = await Rehacer.estadoTanda().catch(() => null), suyos = new Set(t?.folios || []);
-  return [...(await Lote.frenados()).filter((x) => !suyos.has(x)), ...Rehacer.frenadosTanda(t)];
+  return [...(await Lote.frenados()).filter((x) => !suyos.has(x)), ...Rehacer.frenadosTanda(t), ...await frenadosAnuncio()];
 }
 /** El que sigue: antes que nada un calendario ya entregado al que le pidieron otro video (la operadora está esperando; también en el negocio de prueba); luego el primero de la lista si le falta algún video, luego los que se quedaron a medias y luego en orden de llegada. */
 export async function siguiente({ enEspera = EN_ESPERA, sinGuiones = false } = {}) {
   await migrar();
   return (await pdb.q(`SELECT m.* FROM prospeccion.meses m JOIN prospeccion.negocios n ON n.id = m.negocio_id
-    WHERE NOT n.baja AND n.folio <> ALL($2) AND m.id <> ALL($4) ${sinGuiones ? `AND ((m.estado='pendiente' AND (m.publicaciones='[]' OR (m.por_revisar AND m.revisado_en IS NULL AND m.guion_v < ${versionDe([])}))) OR m.estado='guiones') AND (m.error IS NULL OR m.error LIKE 'el material dio%')` : ''} AND m.intentos < $1 AND (NOT coalesce((to_jsonb(n)->>'prueba')::boolean, false) OR m.estado='videos' OR (m.estado='error' AND m.listo_en IS NOT NULL)) AND (m.estado IN ('pendiente','guiones') OR (m.estado='videos' AND (coalesce(m.error,'') !~ '^(publicador|fetch failed|falta PUBLICADOR)' OR m.latido < now() - interval '10 minutes')) OR (m.estado='error' AND m.latido < now() - interval '10 minutes'))
+    WHERE NOT n.baja AND n.folio <> ALL($2) AND m.id <> ALL($4) ${sinGuiones ? `AND ((m.estado='pendiente' AND (m.publicaciones='[]' OR (m.por_revisar AND m.revisado_en IS NULL AND m.guion_v < ${versionDe([])}))) OR m.estado='guiones') AND (m.error IS NULL OR m.error LIKE 'el material dio%')` : ''} AND m.intentos < $1 AND (NOT coalesce((to_jsonb(n)->>'prueba')::boolean, false) OR m.estado='videos' OR (m.estado='error' AND m.listo_en IS NOT NULL)) AND (m.estado IN ('pendiente','guiones') OR (m.estado='videos' AND (coalesce(m.error,'') !~ '^(publicador|fetch failed|falta PUBLICADOR|revisor sin)' OR m.latido < now() - interval '10 minutes')) OR (m.estado='error' AND m.latido < now() - interval '10 minutes'))
     ORDER BY (m.estado='error'), (m.listo_en IS NOT NULL AND m.estado='videos') DESC, (n.folio = $3 AND m.estado='videos') DESC, m.por_revisar, (m.estado IN ('guiones','videos') AND m.error IS NULL) DESC, m.id LIMIT 1`, [TOPE_INTENTOS, [...enEspera, ...await sinEscribir(), ...await frenados()], PRIMEROS[0], haciendose()])).rows[0] || null;
 }
 
@@ -73,7 +74,7 @@ export async function pasada({ deps } = {}) {
     let r;
     // Al último intento, un calendario ya entregado se queda con el video de antes.
     const rendirse = async () => { const x = f.intentos + 1 >= TOPE_INTENTOS && (await pdb.q('SELECT * FROM prospeccion.meses WHERE id=$1', [f.id])).rows[0]; return x ? conservar(x) : false; };
-    try { r = await preparar(f.id, { deps, frenar: await Rehacer.frenoDe(f) }); } catch (e) {
+    try { r = await preparar(f.id, { deps, frenar: await frenoAnuncio(f) || await Rehacer.frenoDe(f) }); } catch (e) {
       console.error('[mes]', f.id, e.message);
       await pdb.q(`UPDATE prospeccion.meses SET estado='error', error=$2, intentos=intentos+1, latido=now() WHERE id=$1`, [f.id, String(e.message).slice(0, 300)]);
       await rendirse();
@@ -92,7 +93,7 @@ export async function pasadaGuiones({ deps } = {}) {
   try {
     const f = await siguiente({ sinGuiones: true });
     if (!f) return { nada: true };
-    try { const r = await preparar(f.id, { deps, solo: 'guiones', frenar: await Rehacer.frenoDe(f) }); return { id: f.id, estado: r?.estado }; } catch (e) {
+    try { const r = await preparar(f.id, { deps, solo: 'guiones', frenar: await frenoAnuncio(f) || await Rehacer.frenoDe(f) }); return { id: f.id, estado: r?.estado }; } catch (e) {
       console.error('[mes] guiones', f.id, e.message);
       await pdb.q(`UPDATE prospeccion.meses SET estado='error', error=$2, intentos=intentos+1, latido=now() WHERE id=$1`, [f.id, String(e.message).slice(0, 300)]);
       return { id: f.id, error: e.message };
@@ -154,12 +155,18 @@ export async function iniciar() {
   setInterval(() => { import('./estudio/pagina.js').then((x) => x.mirarSaldo()).catch((e) => console.error('[estudio] saldo:', e.message)); }, 30 * 60000).unref?.();
   // El Telegram de las 9 a la operadora (prospectos/recorrido.js). Apagado con el interruptor 'aviso9'.
   setInterval(() => { import('../prospectos/recorrido.js').then((x) => x.avisar9()).catch((e) => console.error('[recorrido] 9 am', e.message)); }, 5 * 60000).unref?.();
+  // Fotos que manda el dueño (fotos_dueno.js). Se enciende el aviso y el botón de la operadora; el envío solo sigue apagado ('pedir_fotos_wa').
+  setTimeout(() => { import('../prospectos/automaticos.js').then((x) => x.encenderFotosUnaVez()).then((v) => v && console.log('[fotos dueño] aviso y botón:', v.pedir_fotos ? 'encendido' : 'apagado', '| envío solo:', v.pedir_fotos_wa ? 'encendido' : 'apagado')).catch((e) => console.error('[fotos dueño] encender', e.message)); }, 30000).unref?.();
+  setInterval(() => { import('./fotos_dueno.js').then((x) => x.pasadaFotos()).catch((e) => console.error('[fotos dueño]', e.message)); }, 4 * 60000).unref?.();
   setTimeout(() => { import('./ofertas_ensayo.js').then((x) => x.ensayar()).catch((e) => console.error('[ensayo ofertas]', e.message)); }, 60000).unref?.();
   setTimeout(() => { import('./ensayo.js').then((x) => x.ensayar()).catch((e) => console.error('[ensayo]', e.message)); }, 40000).unref?.();
-  setTimeout(() => { import('./fechas_ensayo.js').then((x) => x.ensayar()).catch((e) => console.error('[ensayo fechas]', e.message)); }, 90000).unref?.();
+  setTimeout(() => { import('./ensayo_revisor.js').then((x) => x.ensayar()).catch((e) => console.error('[ensayo revisor]', e.message)); }, 50000).unref?.();
+  setTimeout(() => { import('./fechas_ensayo.js').then(async (x) => { await x.ensayar(); await x.ensayarIdeas(); }).catch((e) => console.error('[ensayo fechas]', e.message)); }, 90000).unref?.();
   setTimeout(() => { import('./prueba_video.js').then((x) => x.prepararPruebaVideo()).catch((e) => console.error('[prueba video]', e.message)); }, 50000).unref?.();
-  setTimeout(() => { import('./prueba_hola.js').then((x) => x.prepararPruebaHola()).catch((e) => console.error('[prueba hola]', e.message)); }, 55000).unref?.();
+  setTimeout(() => { import('./prueba_fotos.js').then((x) => x.prepararPruebaFotos()).catch((e) => console.error('[prueba fotos]', e.message)); }, 50000).unref?.();
+  // "Escribe ver" (prospectos/escribe_ver.js), cada minuto: preparar el negocio de prueba si se encendió, y soltar lo que un reinicio dejó a medias. Apagado no hace nada.
+  setInterval(() => { import('./prueba_ver.js').then((x) => x.pasadaVer()).catch((e) => console.error('[ver] pasada', e.message)); }, 60000).unref?.();
   // Con espera, para que los avisos de Stripe ya lleguen a este arranque y no al anterior.
-  setTimeout(async () => { try { const E = await import('./encender_cobro.js'); await E.encenderCobroUnaVez({ mes: mesSiguiente() }); await E.comprobarCalendarioUnaVez(PRIMEROS[0], '2027-01'); } catch (e) { console.error('[mes] cobro real', e.message); } }, 75000).unref?.();
+  setTimeout(async () => { try { const E = await import('./encender_cobro.js'); await E.encenderCobroUnaVez({ mes: mesSiguiente() }); await E.comprobarCalendarioUnaVez(PRIMEROS[0], '2027-01'); await E.comprobarUnaRedUnaVez(); } catch (e) { console.error('[mes] cobro real', e.message); } }, 75000).unref?.();
   console.log(`[mes] de fondo; mes que se prepara: ${mesSiguiente()}`);
 }

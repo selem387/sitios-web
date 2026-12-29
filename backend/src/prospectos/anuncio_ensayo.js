@@ -1,0 +1,143 @@
+// Ensayo del embudo del anuncio en el servidor de verdad (27-dic-2026): Google, la IA, las capturas y los videos son los reales; lo único que
+// no es real es quién escribe. Nada sale por WhatsApp ni por Telegram: lo que saldría queda en el registro, con [ensayo anuncio].
+// Corre una vez por `paso`. Los celulares empiezan con ceros: no existen. El café que se prepara es uno de verdad, al que no se le avisa nada; su
+// negocio queda marcado como del anuncio, así que nadie del equipo lo ve ni lo llama.
+import * as pdb from './db.js';
+import { alLlegar, migrarAnuncio } from './anuncio.js';
+
+// 1 (27-dic-2026): Tinoc Café, completo. 2 (28-dic-2026): dos restaurantes; el segundo no apareció en Google y ahí se quedó. 3: un restaurante
+// completo, con su Instagram y tres fotos. si: solo lo dice si el sistema acaba de preguntar eso.
+// 4 (28-dic-2026, Sebastián: "Ok." a una prueba completa con un salón de verdad, de alrededor de 1.10 dólares): el primero de la lista con fotos de sobra.
+export const PLAN = { paso: 'ensayo-4', platicas: [
+  { cel: '0000000014', giro: 'belleza', que: 'un salón de punta a punta, con sus fotos', candidatos: ['George Márquez Salón', 'Marbella Beauty Center', 'Robert Abuda Salón de Belleza', 'Vía Blonde', 'Ángel Aguilar Hair Studio', 'Romina Salón'],
+    dice: ['¡Hola! Lo quiero para mi salón', { nombre: true }, { texto: 'Sí', si: /¿Es este\?/ }, { texto: '1', si: /Encontré varios/ }, { foto: 7 }, { foto: 8 }, { foto: 9 }, 'Ya son todas'] },
+] };
+/** Google da hasta 10 fotos por negocio. */
+export const FOTOS_ENSAYO = 10, RESENAS_ENSAYO = 20;
+/** El primer candidato que está en Google una sola vez, con fotos y reseñas de sobra. → su nombre, o null */
+export async function escogerParaEnsayo(candidatos, giro, { buscar = null, ficha = null, log = console.log } = {}) {
+  const L = await import('./anuncio_lugares.js');
+  buscar ||= L.buscarEnGoogle; ficha ||= (await import('./construir.js')).fichaGoogle;
+  for (const nombre of candidatos) {
+    try {
+      const r = L.elegir(nombre, await buscar(nombre, { giro }), { giro });
+      if (r.es !== 'uno') { log(`[ensayo anuncio] candidato ${nombre}: ${r.es}`); continue; }
+      const k = r.lugar.resenas >= RESENAS_ENSAYO ? (await ficha(r.lugar.place_id)).photos?.length || 0 : null;
+      log(`[ensayo anuncio] candidato ${nombre}: ${r.lugar.nombre}, ${r.lugar.resenas} reseñas${k === null ? '' : `, ${k} fotos`}`);
+      if (k >= FOTOS_ENSAYO) return nombre;
+    } catch (e) { log(`[ensayo anuncio] candidato ${nombre}: ${e.message}`); }
+  }
+  return null;
+}
+
+/** "Sus fotos" en el ensayo: las de su ficha de Google que el generador no usa (toma las 7 más grandes). */
+async function fotoDeGoogle(cel, i) {
+  const lugar = (await pdb.q('SELECT opciones FROM prospeccion.anuncios WHERE cel=$1 AND ensayo ORDER BY id DESC LIMIT 1', [cel])).rows[0]?.opciones?.[0]?.place_id;
+  const g = await (await import('./construir.js')).fichaGoogle(lugar), f = (g.photos || []).sort((a, b) => (b.widthPx * b.heightPx) - (a.widthPx * a.heightPx))[i];
+  if (!f) throw new Error(`su ficha no tiene foto ${i}`);
+  const j = await (await fetch(`https://places.googleapis.com/v1/${f.name}/media?maxWidthPx=1600&skipHttpRedirect=true`, { headers: { 'X-Goog-Api-Key': process.env.GOOGLE_PLACES_KEY || '' }, signal: AbortSignal.timeout(20000) })).json();
+  await pdb.gasto('google_places', 'foto (ensayo del anuncio)', 0.007);
+  return Buffer.from(await (await fetch(j.photoUri, { signal: AbortSignal.timeout(30000) })).arrayBuffer());
+}
+
+export async function ensayar({ plan = PLAN, deps = {}, log = console.log } = {}) {
+  if (!plan) return null;
+  await migrarAnuncio();
+  const mio = await pdb.q('INSERT INTO prospeccion.config (clave, valor) VALUES ($1,now()::text) ON CONFLICT DO NOTHING RETURNING clave', [`anuncio_${plan.paso}`]);
+  if (!mio.rows.length) return null;
+  const out = [];
+  for (const [i, p] of plan.platicas.entries()) {
+    log(`[ensayo anuncio] ${plan.paso}, plática ${i + 1}: ${p.que}`);
+    const dijo = [];
+    const suNombre = p.candidatos ? await escogerParaEnsayo(p.candidatos, p.giro, { ...deps, log }) : null;
+    if (p.candidatos && !suNombre) { log(`[ensayo anuncio] ${i + 1} ningún candidato sirve: no se prepara nada`); out.push({ ...p, dijo, estado: null }); continue; }
+    for (const [k, x] of p.dice.entries()) {
+      if (x.si && !x.si.test(dijo.at(-1) || '')) continue;
+      const texto = typeof x === 'string' ? x : x.nombre ? `Se llama ${suNombre}` : x.texto || '(mandó una imagen)', imagen = x.foto === undefined ? {} : { imagen: { link: String(x.foto), pie: '' } };
+      log(`[ensayo anuncio] ${i + 1} el negocio: ${texto}`);
+      const t0 = Date.now(), trabajos = [];
+      await alLlegar({ de: p.cel, texto, id: `${plan.paso}-${i}-${k}`, nombre: null, ...imagen }, { bajar: (im) => fotoDeGoogle(p.cel, Number(im.link)), ...deps, ensayo: true, giro: p.giro, segundoPlano: (f) => trabajos.push(f().catch((e) => log(`[ensayo anuncio] ${i + 1} FALLA: ${e.message}`))),
+        mandar: async (_, t) => { dijo.push(t); log(`[ensayo anuncio] ${i + 1} el sistema (${((Date.now() - t0) / 1000).toFixed(1)} s): ${t.replace(/\n+/g, ' / ')}`); return { id: null }; } });
+      await Promise.all(trabajos);
+    }
+    const f = (await pdb.q('SELECT * FROM prospeccion.anuncios WHERE cel=$1 AND ensayo ORDER BY id DESC LIMIT 1', [p.cel])).rows[0];
+    log(`[ensayo anuncio] ${i + 1} queda en: ${f?.estado}${f?.motivo ? ` (${f.motivo})` : ''}`);
+    out.push({ ...p, dijo, estado: f?.estado });
+  }
+  return out;
+}
+
+/** Un ensayo que se detuvo sigue desde sus páginas, armadas otra vez con el generador corregido: el mismo negocio, sin volver a platicar. Una vez por clave.
+ * 1 (28-dic-2026): George Márquez Salón se detuvo solo porque pasó 1 de sus 6 páginas; salían sin sus servicios y con una foto chueca de portada.
+ * 2 (28-dic-2026, Sebastián: "Me parece muy bien."): pasaron 3 de 6; el nombre salía cortado al pie, un servicio prometía "sin formol" y la revisión castigaba
+ * el mapa. Se arman con los textos que ya tiene, sin gastar en IA.
+ * 3 (29-dic-2026): pasaron 4 de 6, y otra revisión encontró textos inventados ("nanopartículas"), el acento del nombre cortado y botones confusos.
+ * 4 (29-dic-2026): pasaron las 6 y ya sin inventos; faltaban detalles de diseño (el nombre pegado a la foto, tarjetas sobre la cara, la taza como promoción).
+ * 5 (29-dic-2026): la taza seguía saliendo y quedaban frases de relleno.
+ * 6 (29-dic-2026): esa foto la mandó el negocio, así que va con su nombre; y el botón del pie de Diván no se veía. */
+export const SEGUIR = { clave: 'anuncio_ensayo_seguir_6', cel: '0000000014' };
+export async function seguirEnsayo({ clave, cel } = SEGUIR, { rearmar = null, log = console.log } = {}) {
+  await migrarAnuncio();
+  const a = (await pdb.q(`SELECT id, negocio_id, gasto FROM prospeccion.anuncios WHERE cel=$1 AND ensayo AND estado='persona' AND negocio_id IS NOT NULL ORDER BY id DESC LIMIT 1`, [cel])).rows[0];
+  if (!a || !(await pdb.q(`INSERT INTO prospeccion.config (clave, valor) VALUES ($1, now()::text) ON CONFLICT DO NOTHING RETURNING clave`, [clave])).rows.length) return null;
+  const { medirTodo } = await import('../medidor.js'), g = {};
+  try { await medirTodo(g, async () => (rearmar || (await import('./construir.js')).rearmar)(a.negocio_id)); } catch (e) {
+    await pdb.q('DELETE FROM prospeccion.config WHERE clave=$1', [clave]); // no llegó a gastar en sus páginas: se intenta otra vez al arrancar
+    log(`[ensayo anuncio] ${a.id} no se pudo armar otra vez: ${e.message}`); return null;
+  } finally { await (await import('./anuncio_produccion.js')).sumar(a.id, g); }
+  a.gasto = (await pdb.q('SELECT gasto FROM prospeccion.anuncios WHERE id=$1', [a.id])).rows[0].gasto;
+  await pdb.q(`UPDATE prospeccion.anuncios SET estado='preparando', paso='revision', fallos=0, motivo=NULL, tiempos=coalesce(tiempos,'{}'::jsonb) || jsonb_build_object('desde', $2::bigint) WHERE id=$1`, [a.id, Date.now()]);
+  log(`[ensayo anuncio] ${a.id} sigue desde sus páginas; lleva ${(await import('./anuncio_gasto.js')).dolares(a.gasto || {}).toFixed(3)} USD`);
+  return a.id;
+}
+
+/** Las páginas del café del ensayo, hechas y revisadas otra vez después de corregir el generador: cuánto tardan, cuánto cuestan y cuántas pasan. Una vez por clave.
+ * 1: su logo era una tira de la foto de su barra (materiales.js, elegirLogo). */
+export const OTRA_VEZ = { clave: 'anuncio_ensayo_paginas_1', cel: '0000000003' };
+export async function otraVezPaginas({ clave, cel } = OTRA_VEZ, { regenerar = null, revisar = null, log = console.log } = {}) {
+  const a = (await pdb.q(`SELECT negocio_id, estado FROM prospeccion.anuncios WHERE cel=$1 AND ensayo AND negocio_id IS NOT NULL ORDER BY id DESC LIMIT 1`, [cel])).rows[0];
+  if (!a || a.estado !== 'ensayado') return null; // primero termina el ensayo
+  if (!(await pdb.q(`INSERT INTO prospeccion.config (clave, valor) VALUES ($1, now()::text) ON CONFLICT DO NOTHING RETURNING clave`, [clave])).rows.length) return null;
+  const { medirTodo } = await import('../medidor.js'), { dolares } = await import('./anuncio_gasto.js'), g = {}, t0 = Date.now();
+  regenerar ||= (await import('./operadora.js')).regenerar; revisar ||= (await import('./revision_auto.js')).revisarYArreglar;
+  const r = await medirTodo(g, async () => { await regenerar(a.negocio_id); const t1 = Date.now(), x = await revisar(await pdb.porId(a.negocio_id)); return { ...x.final, metodo: x.metodo, paginas: t1 - t0 }; });
+  const { ocultas } = await import('./rutas.js'), n = await pdb.porId(a.negocio_id);
+  await pdb.actualizar(n.id, { ocultas: [...new Set([...ocultas(n), ...(r.ocultar || [])])].sort((x, y) => x - y) });
+  log(`[ensayo anuncio] ${n.folio} páginas otra vez: pasan ${r.buenas} de ${r.total} (${r.metodo}); hacerlas ${(r.paginas / 60000).toFixed(1)} min, revisarlas ${((Date.now() - t0 - r.paginas) / 60000).toFixed(1)} min; ${dolares(g).toFixed(3)} USD${(r.motivos || []).length ? ` · ${r.motivos.slice(0, 5).join(' | ').slice(0, 500)}` : ''}`);
+  return r;
+}
+
+/** Cómo le quedaría hoy el mensaje de su liga al café del ensayo, con sus datos de verdad. Solo se escribe en el registro. Una vez por clave.
+ * 1: el texto que dice con cuántas fotos se hizo (anuncio_produccion.js, textoListo). */
+export const MENSAJE = { clave: 'anuncio_ensayo_mensaje_1', cel: '0000000003' };
+export async function otraVezMensaje({ clave, cel } = MENSAJE, { log = console.log } = {}) {
+  const a = (await pdb.q(`SELECT negocio_id FROM prospeccion.anuncios WHERE cel=$1 AND ensayo AND estado='ensayado' ORDER BY id DESC LIMIT 1`, [cel])).rows[0];
+  if (!a || !(await pdb.q(`INSERT INTO prospeccion.config (clave, valor) VALUES ($1, now()::text) ON CONFLICT DO NOTHING RETURNING clave`, [clave])).rows.length) return null;
+  const { texto } = await (await import('./anuncio_produccion.js')).mensajeListo(await pdb.porId(a.negocio_id), 'prueba');
+  log(`[ensayo anuncio] al negocio le llegaría: ${texto.replace(/\n+/g, ' / ')}`);
+  return texto;
+}
+
+/** Las seis páginas de un salón que no existe, con textos fijos y fotos de Pixabay: se ven de verdad sin gastar en IA ni usar a ningún negocio. Una vez por clave.
+ * 1 (28-dic-2026, Sebastián: "Sí, salones"): hasta hoy solo se había probado completo con comida. 2: las seis primeras sin la de la ciudad y con un menú
+ * que no repite el botón. 3: las que siguen en la lista, que entran cuando una de las primeras no pasa la revisión. */
+export const MUESTRAS = [{ clave: 'anuncio_muestra_belleza_2' }, { clave: 'anuncio_muestra_belleza_3', desde: 6 }];
+export async function muestraSalon({ clave, desde = 0 } = MUESTRAS[0], { crear = null, log = console.log } = {}) {
+  await migrarAnuncio();
+  if (!(await pdb.q(`INSERT INTO prospeccion.config (clave, valor) VALUES ($1, now()::text) ON CONFLICT DO NOTHING RETURNING clave`, [clave])).rows.length) return null;
+  const { armarBrief } = await import('./construir.js');
+  const n = { nombre: 'Salón de Muestra', giro: 'belleza', tipo: 'Salón de belleza', folio: 'muestra', resenas: 0 }, g = { regularOpeningHours: { weekdayDescriptions: ['lunes: 10:00–19:00', 'martes: 10:00–19:00', 'miércoles: 10:00–19:00', 'jueves: 10:00–19:00', 'viernes: 10:00–19:00', 'sábado: 9:00–15:00', 'domingo: Cerrado'] } };
+  const servicio = (nombre, descripcion_corta, destacado = false) => ({ nombre, descripcion_corta, destacado });
+  const brief = armarBrief(n, g, { giro_texto: 'Salón de belleza', estilo: 'elegante', personalidad: ['cálido', 'cuidadoso', 'cercano'], diferenciador: 'La paciencia para explicar cada paso',
+    items: [servicio('Corte de cabello', 'Platicamos qué te gusta y lo cortamos con calma.', true), servicio('Color', 'Elegimos el tono contigo antes de empezar.', true), servicio('Peinado', 'Para tu evento o porque sí.', true), servicio('Manicure', 'Escoge el color o trae tu diseño.'), servicio('Pedicure', 'Con cita, para que no esperes.')],
+    faq: [{ pregunta: '¿Tengo que hacer cita?', respuesta: 'Sí, escríbenos por WhatsApp y te damos tu hora.' }, { pregunta: '¿Puedo llevar fotos de lo que quiero?', respuesta: 'Claro, así vemos juntas qué te queda.' }] });
+  // En una muestra no va ningún teléfono ni dirección de nadie.
+  brief.contacto.direccion = { ciudad: 'Mérida', estado: 'Yucatán' };
+  const titulares = [['Tu cabello, con calma', 'Ven con tus dudas y salimos con un plan.'], ['Color que eliges tú', 'Vemos los tonos contigo antes de empezar.'], ['Uñas para cada semana', 'Manicure y pedicure con cita.'], ['Un rato para ti', 'Corte, color y peinado en el mismo lugar.'], ['Trae tus fotos y lo vemos', 'Aquí decides sin prisa.'], ['Lista para tu evento', 'Peinado y uñas en una sola cita.']];
+  const { porLetraDeLaLista, crearPropuestasHTML } = await import('../generador/propuestas_html.js'), { mapaNuevo } = await import('../generador/giros/index.js'), todo = mapaNuevo(brief), mapa = { ...todo, lista: todo.lista.slice(desde) };
+  const textos = { variantes: porLetraDeLaLista(titulares.map(([titular, subtitulo]) => ({ titular, subtitulo, cta: 'Agenda tu cita' })), mapa.lista), info: ['Con cita', 'Mérida'], sobre: 'Este es un salón de muestra. Aquí va la historia de tu salón.' };
+  const mat = { logo: null, logos_extra: [], colores: [], hero: null, fundador: null, fotos: [], trabajos: [], equipo: [], local: [], resenas: [], catalogos: [], menus: [], otras: [], documentos: [], videos: [], menu_texto: [] };
+  const r = await (crear || crearPropuestasHTML)(brief, mat, textos, { mapa, desdeCero: true });
+  log(`[ensayo anuncio] muestra de un salón: ${r.opciones.length} páginas · ${r.opciones.map((o) => `${o.letra} ${o.nombre} ${o.url}`).join(' · ')}`);
+  return r;
+}

@@ -271,6 +271,8 @@ export const PALETAS = {
 };
 // Alias de subtipos que comparten paleta.
 PALETAS.servicio_b2b = PALETAS.contador_consultor;
+/** Subtipos que usan la paleta de otro. */
+const COMO = { belleza: 'estetica_spa' };
 
 // Subtipo por defecto de cada arquetipo (mismo orden que subtipo.js).
 const DEFAULT_ARQ = { inmobiliaria: 'inmobiliaria', clinica: 'medica', restaurante: 'restaurante', servicios: 'contador_consultor', tienda: 'general', oficios: 'servicio_local', educacion: 'cursos', turismo: 'hotel', generico: 'servicio_b2b' };
@@ -296,7 +298,7 @@ function chocaConEvitar(fam, evitar) {
  * @returns {{subtipo:string, codigo:string, evitar:string[], familias:object[]}}
  */
 export function paletasPara({ arquetipo, subtipo, estilo, dimensiones = [], evitarHex = [] } = {}) {
-  const st = PALETAS[subtipo] ? subtipo : DEFAULT_ARQ[arquetipo] || 'servicio_b2b';
+  const st = PALETAS[subtipo] ? subtipo : COMO[subtipo] || DEFAULT_ARQ[arquetipo] || 'servicio_b2b';
   const g = PALETAS[st];
   const puntuar = (f) => (f.e.includes(estilo) ? 3 : 0) + f.d.filter((d) => dimensiones.includes(d)).length * 2 + (f.e[0] === estilo ? 1 : 0);
   let fams = g.familias.filter((f) => !chocaConEvitar(f, evitarHex));
@@ -383,7 +385,7 @@ export function coloresParaPropuesta({ brief = {}, coloresCliente = [], i = 0, r
 
 /** Avisos de ajuste de los colores del cliente con su giro (no los cambia: se le explica a Ari/cliente). */
 export function avisosDeGiro({ arquetipo, subtipo, colores = [] }) {
-  const st = PALETAS[subtipo] ? subtipo : DEFAULT_ARQ[arquetipo] || 'servicio_b2b';
+  const st = PALETAS[subtipo] ? subtipo : COMO[subtipo] || DEFAULT_ARQ[arquetipo] || 'servicio_b2b';
   const av = [];
   const comida = ['restaurante', 'cafeteria_panaderia'].includes(st);
   const salud = ['medica', 'dental', 'veterinaria'].includes(st);

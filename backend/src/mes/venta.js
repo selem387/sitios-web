@@ -15,10 +15,11 @@ import { config } from '../config.js';
 import { encendido } from '../prospectos/automaticos.js';
 import { migrar as migrarMeses } from './generar.js';
 import { visible } from './revision.js';
-import { PLANES } from '../calendario/index.js';
+import { paraOperadora } from './fotos_dueno.js';
+import { PLANES, planDe } from '../calendario/index.js';
 import { alContratar, avisoConectar, cualDia, mesFijo } from './fechas.js';
 import { enRecorrido, pasoDe } from '../prospectos/recorrido.js';
-import { mensualDe } from '../prospectos/oferta.js';
+import { NOMBRE_RED, mensualDe, redUnica } from '../prospectos/oferta.js';
 
 const MERIDA_MS = 6 * 3600e3, DIA = 86400e3;
 export const DIAS_REGALO = 30;
@@ -31,7 +32,11 @@ export const nombreMes = (mes) => NOMBRES_MES[Number(String(mes).slice(5, 7)) - 
 export const cualMes = (m) => (m.flotante ? (m.inicio && m.pagado_en ? 'este mes' : 'su primer mes') : nombreMes(m.mes));
 const peso = (n) => `$${Number(n).toLocaleString('es-MX')}`;
 export const urlDe = (token) => `${config.urlClientes}/calendario/${token}`;
-export const planDe = (clave) => PLANES.find((p) => p.clave === clave) || null;
+export { planDe };
+/** El plan dicho a media frase: "1 año", "mes a mes", "una sola red, Instagram". */
+const dicePlan = (clave) => { const p = planDe(clave); return p?.red ? `una sola red, ${NOMBRE_RED[p.red]}` : p?.nombre.toLowerCase() || clave; };
+/** Lo que se guarda en el negocio según su plan. El de una sola red es el mes a mes con su red aparte: se cobra, falla y se da de baja igual. */
+const guardaPlan = (plan) => ({ frecuencia: 'diario', redes_pago: plan.red ? 1 : 2, red_pago: plan.red || null, plan_clave: plan.red ? 'mes' : plan.clave });
 
 let listo = null;
 export function migrarVenta() {
@@ -55,7 +60,8 @@ export function migrarVenta() {
 /** Lo que Negocios necesita del mes más nuevo de cada negocio (columna mes_pub de SQL_NEGOCIOS). */
 export const SQL_MES = `(SELECT json_build_object('id', m.id, 'mes', m.mes, 'estado', m.estado, 'error', m.error, 'calendario', m.calendario, 'total', jsonb_array_length(m.publicaciones),
       'listas', (SELECT count(*) FROM jsonb_array_elements(m.publicaciones) p WHERE p->>'estado' = 'lista'), 'listo_en', m.listo_en, 'enviado_en', m.enviado_en, 'flotante', m.flotante, 'inicio', m.inicio, 'revisado_en', m.revisado_en, 'abierto_en', m.abierto_en, 'visto_en', m.visto_en,
-      'planes_vistos_en', m.planes_vistos_en, 'dias_vistos', m.dias_vistos, 'planes_en', m.planes_en, 'plan', m.plan, 'plan_en', m.plan_en, 'pagado_en', m.pagado_en)
+      'planes_vistos_en', m.planes_vistos_en, 'dias_vistos', m.dias_vistos, 'planes_en', m.planes_en, 'plan', m.plan, 'plan_en', m.plan_en, 'pagado_en', m.pagado_en, 'fotos_dueno', m.fotos_dueno,
+      'n_fotos', CASE WHEN jsonb_typeof(m.fotos)='array' THEN jsonb_array_length(m.fotos) END, 'usa_fotos', (SELECT count(DISTINCT e->>'foto') FROM jsonb_array_elements(m.publicaciones) p CROSS JOIN LATERAL jsonb_array_elements(CASE WHEN jsonb_typeof(p->'escenas')='array' THEN p->'escenas' ELSE '[]' END) e WHERE p->>'estado'='lista'))
       FROM prospeccion.meses m WHERE m.negocio_id = n.id ORDER BY m.mes DESC LIMIT 1) AS mes_pub`;
 export async function mesDe(n) {
   await migrarVenta();
@@ -80,8 +86,16 @@ const diaLocal = (x) => new Date(new Date(x).getTime() - MERIDA_MS).toISOString(
 // medios: se le escribió a mano por Instagram, Messenger, correo u otro, porque su número no tiene WhatsApp (negocios.js).
 const porWa = (f) => Boolean(f.wa0 && ['manual', 'enviado'].includes(f.wa0.estado)), enviadas = (f) => porWa(f) || Boolean(f.medios?.length);
 
-/** f = fila de Negocios (con mes_pub y wa0). → { titulo, estado, puede: 'publicaciones'|'planes'|null, texto, liga } o null. */
-export function paraFicha(f, { ahora = new Date() } = {}) {
+/** f = fila de Negocios (con mes_pub y wa0). fotos: el interruptor 'pedir_fotos'. → { titulo, estado, puede: 'publicaciones'|'planes'|'fotos'|null, texto, liga } o null. */
+export function paraFicha(f, { ahora = new Date(), fotos = false } = {}) {
+  const x = fichaMes(f, { ahora }), m = f.mes_pub;
+  // Lo de sus fotos va cuando no hay otro mensaje que mandarle: así no recibe dos seguidos.
+  if (!x || x.puede || x.revisar || !['listo', 'videos'].includes(m.estado) || !visible(f, m)) return x;
+  const y = paraOperadora(f, m);
+  if (!y || (y.puede && !fotos)) return x;
+  return { ...x, ...y, estado: `${x.estado}. ${y.estado}` };
+}
+function fichaMes(f, { ahora }) {
   const m = f.mes_pub;
   if (!m) return null;
   const x = { titulo: `Sus publicaciones de ${cualMes(m)}`, estado: '', puede: null, texto: '', liga: m.calendario ? `${urlDe(m.calendario)}?eq=1` : '' };
@@ -91,7 +105,7 @@ export function paraFicha(f, { ahora = new Date() } = {}) {
   const cliente = f.pago_estado === 'pagado', rec = !cliente && f.recorrido?.pedido_en ? f.recorrido : null;
   // Una sola liga (recorrido.js): sus publicaciones y los planes van en la misma, no hay más mensajes que mandar.
   if (rec) {
-    x.estado = m.plan ? `Eligió ${planDe(m.plan)?.nombre.toLowerCase() || m.plan}. Falta su pago` : rec.dominio_en ? `Eligió su página${f.dominio_elegido ? ` y ${f.dominio_elegido}` : ' y dejó su dominio para después'}. No ha elegido plan`
+    x.estado = m.plan ? `Eligió ${dicePlan(m.plan)}. Falta su pago` : rec.dominio_en ? `Eligió su página${f.dominio_elegido ? ` y ${f.dominio_elegido}` : ' y dejó su dominio para después'}. No ha elegido plan`
       : rec.eligio_en ? (m.abierto_en ? `Eligió su página y abrió sus publicaciones ${cuando(m.abierto_en)}${m.dias_vistos ? `, vio ${m.dias_vistos}` : ''}. Le falta su dominio` : 'Eligió su página. No ha visto sus publicaciones') : `Listas las ${m.listas}. Van en la misma liga que sus propuestas`;
     return x;
   }
@@ -101,7 +115,7 @@ export function paraFicha(f, { ahora = new Date() } = {}) {
     x.puede = cliente || enviadas(f) ? 'publicaciones' : null;
     const van = porWa(f) ? f.wa0.creado : f.enviado_en, hoy = van && diaLocal(van) === diaLocal(ahora);
     x.estado = `Listas las ${m.listas}. ${!x.puede ? 'Se envían un día después de sus propuestas' : hoy ? 'Toca enviarlas mañana en la mañana' : 'Toca enviarlas'}`;
-  } else if (m.plan) { x.estado = `Eligió ${planDe(m.plan)?.nombre.toLowerCase() || m.plan} ${cuando(m.plan_en)}${cliente ? '' : '. Falta su pago'}`; x.puede = cliente ? null : 'planes'; }
+  } else if (m.plan) { x.estado = `Eligió ${dicePlan(m.plan)} ${cuando(m.plan_en)}${cliente ? '' : '. Falta su pago'}`; x.puede = cliente ? null : 'planes'; }
   else if (m.planes_en) x.estado = `Se le enviaron los planes ${cuando(m.planes_en)}. No ha elegido`;
   else if (m.abierto_en) { x.estado = `Abrió su calendario ${cuando(m.abierto_en)}${lleva}. Toca enviarle los planes`; x.puede = 'planes'; }
   else x.estado = `Enviadas ${cuando(m.enviado_en)}. No ha abierto su calendario`;
@@ -111,17 +125,19 @@ export function paraFicha(f, { ahora = new Date() } = {}) {
 
 /* ---------------- Botones de Negocios: abren WhatsApp con el texto; el servidor no manda nada ---------------- */
 // copiado: no tiene WhatsApp, lo copia y lo manda por donde se le escribió; aquí solo se anota.
-async function abrir(n, que, { correo = null, copiado = false } = {}) {
+async function abrir(n, que, { correo = null, copiado = false, prendido = encendido } = {}) {
   await migrarVenta();
-  const f = n.mes_pub ? n : { ...n, mes_pub: await mesDe(n) }, x = paraFicha(f);
-  if (!x || x.puede !== que) return { ok: false, motivo: que === 'planes' ? 'Los planes se envían cuando ya abrió su calendario.' : 'Sus publicaciones todavía no se pueden enviar.' };
+  const f = n.mes_pub ? n : { ...n, mes_pub: await mesDe(n) }, x = paraFicha(f, { fotos: que === 'fotos' && await prendido('pedir_fotos') });
+  if (!x || x.puede !== que) return { ok: false, motivo: que === 'fotos' ? 'A este negocio no le toca que le pidas fotos.' : que === 'planes' ? 'Los planes se envían cuando ya abrió su calendario.' : 'Sus publicaciones todavía no se pueden enviar.' };
   const A = await import('../prospectos/arranque.js'), cel = String(n.wa0?.destino || A.celular(n) || '').replace(/\D/g, '');
   if (!cel && !copiado) return { ok: false, motivo: 'Este negocio no tiene celular.' };
-  await pdb.q(que === 'planes' ? `UPDATE prospeccion.meses SET planes_en=now(), planes_por=$2 WHERE id=$1` : `UPDATE prospeccion.meses SET enviado_en=now(), enviado_por=$2 WHERE id=$1`, [f.mes_pub.id, correo || 'a mano']);
-  return copiado ? { ok: true, mensaje: que === 'planes' ? 'Anotado: ya tiene los planes.' : 'Anotado: ya tiene sus publicaciones.' } : { ok: true, liga: A.waMe(cel, x.texto) };
+  if (que === 'fotos') await pdb.q('UPDATE prospeccion.meses SET fotos_dueno = fotos_dueno || $2::jsonb WHERE id=$1', [f.mes_pub.id, JSON.stringify({ pedidas_en: new Date().toISOString(), pedidas_por: correo || 'a mano' })]);
+  else await pdb.q(que === 'planes' ? `UPDATE prospeccion.meses SET planes_en=now(), planes_por=$2 WHERE id=$1` : `UPDATE prospeccion.meses SET enviado_en=now(), enviado_por=$2 WHERE id=$1`, [f.mes_pub.id, correo || 'a mano']);
+  return copiado ? { ok: true, mensaje: que === 'fotos' ? 'Anotado: ya le pediste más fotos.' : que === 'planes' ? 'Anotado: ya tiene los planes.' : 'Anotado: ya tiene sus publicaciones.' } : { ok: true, liga: A.waMe(cel, x.texto) };
 }
 export const abrirPublicaciones = (n, o) => abrir(n, 'publicaciones', o);
 export const abrirPlanes = (n, o) => abrir(n, 'planes', o);
+export const abrirFotos = (n, o) => abrir(n, 'fotos', o);
 
 /* ---------------- Lo que pasa en el calendario ---------------- */
 export const deReferencia = (r) => { const m = /^prospecto:([a-z0-9]{4,12}):(20\d\d-\d\d)$/.exec(String(r || '')); return m ? { folio: m[1], mes: m[2] } : null; };
@@ -147,7 +163,7 @@ export async function alEvento(cal, ev, { avisar = null } = {}) {
   if (x.cobra) return { pago: `/calendario/${cal.token}/pagar/${ev.plan}` };
   if (x.m.plan !== ev.plan) {
     avisar ||= (await import('../prospectos/telegram_revision.js')).avisarOperadora;
-    await avisar(x.n, [`💳 *${x.n.nombre}* eligió su plan de publicaciones: ${planDe(ev.plan).nombre.toLowerCase()} (${peso(planDe(ev.plan).total)}). El cobro en línea está apagado: hay que escribirle para activarlo.`]).catch((e) => console.error('[mes] aviso de plan', e.message));
+    await avisar(x.n, [`💳 *${x.n.nombre}* eligió su plan de publicaciones: ${dicePlan(ev.plan)} (${peso(planDe(ev.plan).total)}). El cobro en línea está apagado: hay que escribirle para activarlo.`]).catch((e) => console.error('[mes] aviso de plan', e.message));
   }
   return {};
 }
@@ -173,7 +189,7 @@ export const volverDe = (n, cal) => `/calendario/${cal.token}${enRecorrido(n) ? 
 /* ---------------- Cobro ---------------- */
 /** Plan de un solo pago (3 meses o 1 año): Stripe cobra hoy; su tiempo empieza al terminar el mes de regalo. */
 export function cuerpoPago(n, cal, plan, { ahora = new Date() } = {}) {
-  const metadata = { negocio_id: String(n.id), folio: n.folio, plan: plan.clave, meses: String(plan.meses), calendario: cal.token, frecuencia: 'diario', redes: '2', mensual: String(plan.al_mes), dominio: n.dominio_elegido || '' };
+  const metadata = { negocio_id: String(n.id), folio: n.folio, plan: plan.red ? 'mes' : plan.clave, meses: String(plan.meses), calendario: cal.token, frecuencia: 'diario', redes: plan.red ? '1' : '2', ...(plan.red ? { red: plan.red } : {}), mensual: String(plan.al_mes), dominio: n.dominio_elegido || '' };
   return {
     mode: 'payment', locale: 'es-419', client_reference_id: `pro_${n.id}`, expires_at: Math.floor(ahora.getTime() / 1000) + 23 * 3600,
     line_items: [{ quantity: 1, price_data: { currency: 'mxn', unit_amount: plan.total * 100, product_data: { name: `Publicaciones en tus redes: ${plan.nombre}`,
@@ -207,14 +223,14 @@ export async function pagar(cal, clave, { crear = null, ahora = new Date(), anot
   crear ||= (await import('../dominio/stripe.js')).crearSesion;
   const hora = new Date(Math.floor(ahora / 36e5) * 36e5); // la misma hora: tocar dos veces abre el mismo pago
   let s;
-  if (plan.clave === 'mes') s = await (await import('../prospectos/vendedora.js')).crearPago(x.n, 'diario', { crear, ahora: hora, primer: finRegalo(mesFijo(cal), hora), exito: `${urlDe(cal.token)}/listo`, cancelar: `${config.urlClientes}${volverDe(x.n, cal)}` });
+  if (plan.meses === 1) s = await (await import('../prospectos/vendedora.js')).crearPago(x.n, 'diario', { crear, ahora: hora, ...(plan.red ? { redes: 1, red: plan.red } : {}), primer: finRegalo(mesFijo(cal), hora), exito: `${urlDe(cal.token)}/listo`, cancelar: `${config.urlClientes}${volverDe(x.n, cal)}` });
   else {
     const cuerpo = cuerpoPago(x.n, cal, plan, { ahora: hora });
     s = await crear(cuerpo, `mes-${crypto.createHash('sha256').update(JSON.stringify(cuerpo)).digest('hex').slice(0, 40)}`);
   }
   if (!anotar) return { url: s.url, sesion: s.id };
   await (await import('../prospectos/suscripcion_prospecto.js')).migrarSuscripcion();
-  await pdb.actualizar(x.n.id, { frecuencia: 'diario', redes_pago: 2, pago_estado: 'liga_enviada', pago_sesion: s.id, plan_clave: plan.clave });
+  await pdb.actualizar(x.n.id, { ...guardaPlan(plan), pago_estado: 'liga_enviada', pago_sesion: s.id });
   return { url: s.url };
 }
 
@@ -228,7 +244,7 @@ export async function pagarPrueba(cal, clave, { ahora = new Date() } = {}) {
   const x = await contexto(cal), plan = planDe(clave);
   if (!x?.prueba || !plan) return null;
   if (!x.pagado) {
-    await pdb.actualizar(x.n.id, { frecuencia: 'diario', redes_pago: 2, plan_clave: plan.clave });
+    await pdb.actualizar(x.n.id, guardaPlan(plan));
     await (await import('../prospectos/vendedora.js')).procesarPagoProspecto(eventoPrueba(x.n, cal, plan, ahora), { avisar: null });
   }
   return { url: `/calendario/${cal.token}/listo` };
@@ -237,10 +253,12 @@ export async function pagarPrueba(cal, clave, { ahora = new Date() } = {}) {
 /** Pago confirmado (lo llama vendedora.procesarPagoProspecto): guarda el plan y hasta cuándo llega. */
 export async function alPagar(n, ses = {}, { ahora = new Date() } = {}) {
   await migrarVenta();
-  const plan = planDe(ses.metadata?.plan) || PLANES[0], unico = plan.clave !== 'mes';
+  // Manda lo que dice el pago, no lo último que tocó: pudo abrir uno de $300, luego el de $600, y pagar el primero.
+  const md = ses.metadata || {}, suya = md.redes === '1' ? planDe(`una_${md.red}`) : null;
+  const plan = suya || planDe(md.plan) || PLANES[0], unico = plan.meses > 1;
   const m = await mesDe(n);
   const hasta = unico ? planHasta(plan, ahora, mesFijo(m)) : null;
-  await pdb.actualizar(n.id, { plan_clave: plan.clave, plan_hasta: hasta });
+  await pdb.actualizar(n.id, { plan_clave: unico ? plan.clave : 'mes', plan_hasta: hasta, ...(md.redes ? { redes_pago: Number(md.redes) || 2, red_pago: suya?.red || null } : {}) });
   await alContratar(n, { ahora }).catch((e) => console.error('[mes] fechas', n.folio, e.message));
   await pdb.q(`UPDATE prospeccion.meses SET pagado_en=coalesce(pagado_en, now()), plan=$2, plan_en=coalesce(plan_en, now()) WHERE id=(SELECT id FROM prospeccion.meses WHERE negocio_id=$1 AND calendario IS NOT NULL ORDER BY mes DESC LIMIT 1)`, [n.id, plan.clave]);
   await (await import('./fechas_mes.js')).sumarLocales({ ...n, pago_estado: 'pagado' }, { ahora }).catch((e) => console.error('[mes] fechas locales', n.folio, e.message));
@@ -322,14 +340,14 @@ export const ultimoDia = (hasta) => new Date(new Date(hasta) - 864e5);
 export async function pasos(cal, x) {
   const { n } = x, plan = planDe(n.plan_clave), dec = Object.values(cal.decisiones || {}), total = cal.publicaciones.length;
   const ap = dec.filter((d) => d.estado === 'aprobada').length, salio = dec.filter((d) => d.publicada_en).length, faltan = total - dec.filter((d) => d.estado).length;
-  const redes = conectadas(n), { DOMINIOS } = await import('../prospectos/correos.js');
+  const red = redUnica(n), X = NOMBRE_RED[red], todas = conectadas(n), redes = red ? todas.filter((c) => c.red === red) : todas, { DOMINIOS } = await import('../prospectos/correos.js');
   const nombres = redes.map((c) => `${c.red === 'instagram' ? 'Instagram' : 'Facebook'} ${c.usuario || c.nombre || ''}`.trim()).join(' y ').replace(' y Insta', ' e Insta');
   const falta = [!n.opcion_elegida && 'cuál de tus propuestas quieres', !n.dominio_elegido && 'cómo quieres que se llame tu dirección en internet'].filter(Boolean);
   return {
-    pagado: x.pagado, prueba: x.prueba, simular: x.prueba && redes.length > 0 && ap > salio, titulo: 'Tu plan quedó activo', aviso: redes.length ? null : avisoConectar(cal),
-    detalle: n.plan_hasta ? `${plan?.nombre || 'Tu plan'}: tienes publicaciones todos los días hasta el ${fechaLarga(ultimoDia(n.plan_hasta))}, con tu mes de regalo incluido.` : n.mes_gratis_hasta ? `Hoy no se te cobró nada. Tu primer cobro es el ${fechaLarga(n.mes_gratis_hasta)}.` : plan?.clave === 'mes' ? `Mes a mes: tu primer mes está pagado. Después son ${peso(mensualDe(n.frecuencia, n.redes_pago))} cada mes, en la misma fecha. Cancelas cuando quieras.` : 'Tus publicaciones están pagadas.',
+    pagado: x.pagado, prueba: x.prueba, simular: x.prueba && redes.length > 0 && ap > salio, titulo: 'Tu plan quedó activo', aviso: redes.length ? null : avisoConectar(cal, red ? { cuentas: `tu ${X}` } : {}),
+    detalle: n.plan_hasta ? `${plan?.nombre || 'Tu plan'}: tienes publicaciones todos los días hasta el ${fechaLarga(ultimoDia(n.plan_hasta))}, con tu mes de regalo incluido.` : n.mes_gratis_hasta ? `Hoy no se te cobró nada. Tu primer cobro es el ${fechaLarga(n.mes_gratis_hasta)}.` : plan?.clave === 'mes' ? `Mes a mes: tu primer mes está pagado. Después son ${peso(mensualDe(n.frecuencia, n.redes_pago))} cada mes, en la misma fecha.${red ? ` Publicamos en tu ${X}.` : ''} Cancelas cuando quieras.` : 'Tus publicaciones están pagadas.',
     pasos: [
-      { titulo: redes.length ? 'Tus redes están conectadas' : 'Conecta tu Facebook y tu Instagram', hecho: redes.length > 0, detalle: redes.length ? nombres : 'Te abrimos una página con los pasos, uno por uno. Los haces desde tu Facebook y nunca nos das tu contraseña.', liga: redes.length ? '' : `/calendario/${cal.token}/redes`, boton: 'Conectar mis redes' },
+      { titulo: redes.length ? (red ? `Tu ${X} está conectado` : 'Tus redes están conectadas') : red ? `Conecta tu ${X}` : 'Conecta tu Facebook y tu Instagram', hecho: redes.length > 0, detalle: redes.length ? nombres : red && todas.length ? `Ya conectaste tu ${NOMBRE_RED[todas[0].red]}, pero tu plan es de ${X}. Vuelve a abrir la página de los pasos y agrega tu ${X}.` : red ? `Te abrimos una página con los pasos, uno por uno. Los haces desde tu Facebook y nunca nos das tu contraseña. Aunque ahí conectes las dos, solo publicamos en tu ${X}.` : 'Te abrimos una página con los pasos, uno por uno. Los haces desde tu Facebook y nunca nos das tu contraseña.', liga: redes.length ? '' : `/calendario/${cal.token}/redes`, boton: red ? `Conectar mi ${X}` : 'Conectar mis redes' },
       { titulo: 'Aprueba tus publicaciones', hecho: faltan === 0, detalle: `${ap} de ${total} aprobadas${salio ? `, ${salio} ya ${salio === 1 ? 'salió' : 'salieron'}` : ''}. Solo sale lo que tú apruebas, una por día.`, liga: `/calendario/${cal.token}`, boton: faltan ? 'Ver y aprobar' : 'Ver mi calendario' },
       { titulo: falta.length ? 'Tu página web' : 'Tu página web va en camino', hecho: !falta.length, detalle: falta.length ? `Contéstanos por WhatsApp ${falta.join(' y ')}.` : `Se publica en ${n.dominio_elegido}. Te avisamos por WhatsApp cuando esté en línea.`, liga: falta.length && !n.opcion_elegida ? `https://${DOMINIOS()[0]}/p/${n.folio}` : '', boton: 'Ver mis propuestas' },
     ],

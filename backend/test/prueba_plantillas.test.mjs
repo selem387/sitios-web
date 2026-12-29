@@ -27,6 +27,17 @@ test('todas las plantillas se arman en modo de prueba (menos la S, que necesita 
   assert.deepEqual(fallas, []);
 });
 
+test('una página nueva de muestra sale con las reglas activas y con los nombres que lee la IA', async () => {
+  const { fijarReglas, reglasDe } = await import('../src/generador/reglas_activas.js');
+  fijarReglas([{ id: 7, regla: 'x', efecto: { instruccion: 'Nombres cortos.', donde: ['nombres'] } }]);
+  try {
+    const o = OPCIONES.find((x) => x.letra === 'AG'), leer = async () => ({ nombre: 'Chilaquiles Zafiro' });
+    const { html } = await pp.armarPrueba(o, { fotos, logo: null, nueva: true, leer });
+    assert.deepEqual(reglasDe(html), [7]); assert.match(html, /Chilaquiles Zafiro/);
+    assert.deepEqual(reglasDe((await pp.armarPrueba(o, { fotos, logo: null })).html), [], 'las de siempre no cambian');
+  } finally { fijarReglas([]); }
+});
+
 test('la huella cambia si cambia la carpeta y no por sus pruebas', () => {
   assert.equal(pp.huella('tejado'), pp.huella('tejado'));
   assert.notEqual(pp.huella('tejado'), pp.huella('hogaza'));

@@ -1,6 +1,7 @@
 // Publicaciones del mes de un negocio, de punta a punta (22-dic-2026): material real → guiones → videos (publicador →
 // video.timewins.ai) → revisión de cada video → calendario. Nada de aquí le escribe al negocio ni publica en sus redes.
 // Cada paso queda guardado en prospeccion.meses: un despliegue a medias sigue donde iba, sin repetir lo que ya está.
+import { trabada } from './voz.js';
 import crypto from 'node:crypto';
 import fs from 'node:fs/promises';
 import os from 'node:os';
@@ -9,9 +10,11 @@ import { execFile } from 'node:child_process';
 import { promisify } from 'node:util';
 import { config } from '../config.js';
 import * as pdb from '../prospectos/db.js';
-import { materialDe } from './material.js';
+import { materialDe, fotosUtiles } from './material.js';
 import { escribir, ordenar, catalogar, revisar, textoMaterial, fotoClara } from './guion.js';
+import { paraSalon, VIDEO, VIDEO_2 } from './belleza.js';
 import { acomodarPantallas, esSubtitulo, PANTALLAS_V } from './pantallas.js';
+import { anotacion, deGuion, objetivoDe, rechazar, revisarGuion, revisarPieza, SIN_REVISOR } from './revisor.js';
 import { armarPieza, repartir, vozDe, porClave, pegarSignos, FORMATOS } from './plantillas.js';
 import { ponerOfertas, escribirOferta, escribirOfertas, una as laOferta } from './ofertas_confirmar.js';
 import { alcanza, TOPE_MES, vigente } from './ofertas.js';
@@ -33,6 +36,8 @@ export const EXTERNO = 'intiviso-prospectos';
 export const GUION_V = 5;
 const RETIRADOS = FORMATOS.filter((f) => f.retirado).map((f) => f.clave);
 export const POR_MES = 30, A_LA_VEZ = 3, INTENTOS = 3;
+/** Cuántos guiones ve el revisor a la vez. */
+const REVISA_A_LA_VEZ = 4;
 const MERIDA_MS = 6 * 3600e3;
 
 /** El mes que se prepara: el que sigue (hoy es diciembre → enero). */
@@ -69,7 +74,8 @@ export function migrar() {
     ALTER TABLE prospeccion.meses ADD COLUMN IF NOT EXISTS logo text;                               -- con qué logo se hicieron sus videos
     ALTER TABLE prospeccion.meses ADD COLUMN IF NOT EXISTS gasto jsonb NOT NULL DEFAULT '{}';
     ALTER TABLE prospeccion.meses ADD COLUMN IF NOT EXISTS mejoras jsonb;                           -- con qué se escribió: { en, con: [..], van: { ideas: 21, … } } (regenerar.js)
-    ALTER TABLE prospeccion.meses ADD COLUMN IF NOT EXISTS ideas jsonb`).catch((e) => { listo = null; throw e; });
+    ALTER TABLE prospeccion.meses ADD COLUMN IF NOT EXISTS ideas jsonb;
+    ALTER TABLE prospeccion.meses ADD COLUMN IF NOT EXISTS fotos_dueno jsonb NOT NULL DEFAULT '{}' -- lo que se le pidió y lo que mandó (fotos_dueno.js)`).catch((e) => { listo = null; throw e; });
   return listo;
 }
 
@@ -141,12 +147,12 @@ export async function mirar(p, cuadros, m, { pedir } = {}) {
   pedir ||= (await import('../entrevista/claude.js')).pedirJSON;
   const imgs = await Promise.all(cuadros.map(async (c) => ({ type: 'image', source: { type: 'base64', media_type: 'image/jpeg', data: (await fs.readFile(c)).toString('base64') } })));
   const r = await pedir({
-    system: `Revisas un video corto antes de enseñárselo al dueño del negocio. Ves cuatro cuadros en orden (el último es el cierre). Marca SOLO fallas que el dueño notaría:
+    system: (m.belleza ? (t) => paraSalon(t, VIDEO) : String)(`Revisas un video corto antes de enseñárselo al dueño del negocio. Ves cuatro cuadros en orden (el último es el cierre). Marca SOLO fallas que el dueño notaría:
 - letras cortadas por la orilla, encimadas o que no se leen por el color;
 - una foto rota, en blanco, muy borrosa o deformada; logo de otro negocio;
 - el texto en pantalla nombra un platillo o producto concreto y la foto que lo acompaña muestra claramente otro (dice "tacos" y se ve una pizza). Las preguntas, invitaciones, bromas, bandos ("equipo croqueta"), horarios, direcciones y "escríbenos" no se comparan con la foto;${m.vegano ? '\n  el negocio es vegano: lo que parece carne, queso o huevo es vegetal, no lo marques;' : ''}
 - faltas de ortografía en pantalla.
-Un cuadro a media transición, una palabra a medio aparecer, los bordes propios de un estilo (marco, polaroid, franjas de cine) o los subtítulos NO son fallas: abajo salen de dos o tres palabras a la vez, así que una frase incompleta ("hojas grandes de") es normal, y las letras blancas con borde negro sobre la foto, o sobre el borde de un marco o polaroid, sí se leen y no están cortadas. "Cortada" es solo la letra a la que le falta un pedazo. Si todo está bien, ok es true.`,
+Un cuadro a media transición, una palabra a medio aparecer, los bordes propios de un estilo (marco, polaroid, franjas de cine) o los subtítulos NO son fallas: abajo salen de dos o tres palabras a la vez, así que una frase incompleta ("hojas grandes de") es normal, y las letras blancas con borde negro sobre la foto, o sobre el borde de un marco o polaroid, sí se leen y no están cortadas. "Cortada" es solo la letra a la que le falta un pedazo. Si todo está bien, ok es true.`),
     contenido: [...imgs, { type: 'text', text: `Negocio: ${m.nombre} (${m.giro}). Formato: ${porClave.get(p.formato)?.nombre}. Textos en pantalla: ${p.escenas.map((e) => e.pantalla).join(' | ')}. Voz: ${p.escenas.map((e) => e.voz).join(' ')} Cierre: ${p.cta.titulo}. ${p.cta.accion}` }],
     schema: { type: 'object', required: ['ok'], properties: { ok: { type: 'boolean' }, fallas: { type: 'array', items: { type: 'object', required: ['falla', 'tipo'], properties: { falla: { type: 'string' }, tipo: { type: 'string', enum: ['foto_no_corresponde', 'forma'], description: 'foto_no_corresponde: nombra algo que la foto claramente no es o no tiene; forma: letras, colores, recortes' } } } } } }, max_tokens: 700, timeoutMs: 90000,
   });
@@ -157,10 +163,10 @@ Un cuadro a media transición, una palabra a medio aparecer, los bordes propios 
   // El revisor a veces ve letras cortadas que están completas (23-dic-2026, "Directo sobre la cebolla"): cada falla se mira otra vez
   // y solo cuenta si se confirma. Hacer el video de nuevo tarda minutos; volver a mirar, segundos.
   if (l.length) {
-    const c = await pedir({ system: `Otro revisor marcó fallas en un video y suele equivocarse. Mira los cuadros con calma, una falla a la vez.
+    const c = await pedir({ system: (m.belleza ? (t) => paraSalon(t, VIDEO_2) : String)(`Otro revisor marcó fallas en un video y suele equivocarse. Mira los cuadros con calma, una falla a la vez.
 - lee: lo que de verdad se lee en ese lugar del cuadro, letra por letra.
 - cierta: true solo si la falla se ve sin ninguna duda. Si las letras están completas, aunque queden cerca de una orilla, sobre una franja o sobre la foto, es false. Los subtítulos que salen de dos o tres palabras no son falla.
-- Que el texto nombre algo que la foto no muestra es cierta solo si nombra un platillo o producto concreto y ese cuadro muestra claramente otro. Una pregunta, una invitación, una broma o un horario no tienen que verse en la foto.${m.vegano ? ' El negocio es vegano: lo que parece carne es vegetal.' : ''}`,
+- Que el texto nombre algo que la foto no muestra es cierta solo si nombra un platillo o producto concreto y ese cuadro muestra claramente otro. Una pregunta, una invitación, una broma o un horario no tienen que verse en la foto.${m.vegano ? ' El negocio es vegano: lo que parece carne es vegetal.' : ''}`),
       contenido: [...imgs, { type: 'text', text: `Fallas marcadas:\n${l.map((x, i) => `${i + 1}. ${x?.falla || x}`).join('\n')}` }],
       schema: { type: 'object', required: ['revision'], properties: { revision: { type: 'array', items: { type: 'object', required: ['numero', 'lee', 'cierta'], properties: { numero: { type: 'number' }, lee: { type: 'string' }, cierta: { type: 'boolean' } } } } } }, max_tokens: 900, timeoutMs: 90000 }).catch(() => null);
     const v = Array.isArray(c?.data?.revision) ? c.data.revision : null;
@@ -184,7 +190,7 @@ export function compararVoz(p, oido) {
   const estan = guion.filter((x) => { const n = quedan.get(x) || 0; if (n) quedan.set(x, n - 1); return n; }).length;
   const de = estan / Math.max(1, guion.length), sobran = dicho.length - estan;
   // En los montajes la voz la acorta video.timewins.ai para que quepa en las fotos: basta con que diga la mitad y no agregue nada.
-  return [...(de < (porClave.get(p.formato)?.tipo === 'plantilla' ? 0.5 : 0.7) ? [`la voz dice ${Math.round(de * 100)}% de lo escrito`] : []), ...(sobran > Math.max(8, guion.length * 0.4) ? ['la voz dice cosas que no están en el guion'] : []), ...(HORA_MAL.test(oido || '') ? ['la voz dice mal la hora'] : [])];
+  return [...(de < (porClave.get(p.formato)?.tipo === 'plantilla' ? 0.5 : 0.7) ? [`la voz dice ${Math.round(de * 100)}% de lo escrito`] : []), ...(sobran > Math.max(8, guion.length * 0.4) ? ['la voz dice cosas que no están en el guion'] : []), ...(HORA_MAL.test(oido || '') ? ['la voz dice mal la hora'] : []), ...(trabada(p, oido) ? [`la voz se traba en "${trabada(p, oido)}"`] : [])];
 }
 /** Escucha el video y devuelve lo que dice, o null si no hay con qué transcribir. */
 const oir = async (url) => (await (await import('../entrevista/claude.js')).transcribirAudio(url))?.texto || null;
@@ -217,9 +223,14 @@ const CUADROS = [0.12, 0.4, 0.68, 0.95];
 export const cuadroDe = (p) => { const t = ((p.portada ?? 1) + 0.5) / ((p.escenas?.length || 3) + 1); return CUADROS.slice(0, 3).reduce((m, x, i, l) => (Math.abs(x - t) < Math.abs(l[m] - t) ? i : m), 0); };
 
 const huella = (p) => crypto.createHash('sha1').update(JSON.stringify([p.texto, (p.escenas || []).map((e) => [String(e.foto), e.pantalla, e.voz]), p.cta?.titulo, p.cta?.voz])).digest('hex');
-/** Hace el video de una publicación y lo revisa; si no pasa, prueba con otro formato. Cambia `p`. */
+/** ¿El revisor (revisor.js) aprobó este guion, tal como está ahora? */
+const pasoGuion = (p) => Boolean(p.revisor?.de_antes || (p.revisor?.guion && p.revisor.guion === huella(p)));
+/** No salió: se queda la que ya tenía o, si no había, no sale ninguna. */
+const noSale = (p, motivo = p.motivo) => (p.anterior ? volver(p) : Object.assign(p, { estado: 'fallo', motivo }));
+const cerrar = (p) => { delete p.anterior; delete p.fijo; };
+/** Hace el video de una publicación y lo revisa; si no pasa, prueba con otro formato o, si lo que falla es el guion, manda escribir otro. Solo queda lista si la aprueba el revisor. Cambia `p`. */
 export async function hacerUna(n, mes, p, m, { colores, deps = {}, aMano = false, revisada = false } = {}) {
-  const D = { pieza, revisarVideo, mirar, oir, guardarImagen, bajar: async (u, a) => { const r = await fetch(u, { signal: AbortSignal.timeout(120000) }); if (!r.ok) throw new Error(`video ${r.status}`); await fs.writeFile(a, Buffer.from(await r.arrayBuffer())); }, ...deps };
+  const D = { pieza, revisarVideo, mirar, oir, revisarPieza, guardarImagen, bajar: async (u, a) => { const r = await fetch(u, { signal: AbortSignal.timeout(120000) }); if (!r.ok) throw new Error(`video ${r.status}`); await fs.writeFile(a, Buffer.from(await r.arrayBuffer())); }, ...deps };
   const dir = await fs.mkdtemp(path.join(os.tmpdir(), 'mes-'));
   try {
     p.intentos = (p.intentos || 0) + 1;
@@ -230,24 +241,41 @@ export async function hacerUna(n, mes, p, m, { colores, deps = {}, aMano = false
     const archivo = path.join(dir, 'v.mp4');
     await D.bajar(r.url, archivo);
     const t = await D.revisarVideo(archivo, dir);
-    const v = t.ok && t.cuadros.length ? await D.mirar(p, t.cuadros, m).catch((e) => ({ ok: true, motivos: [], aviso: `no se pudo mirar: ${e.message}` })) : { ok: t.ok, motivos: [] };
+    // Si solo esperaba al revisor, lo que ya se miró y se oyó de este mismo video no se paga otra vez.
+    const ya = p.espera?.url === r.url ? p.espera : null; delete p.espera;
+    const v = ya ? ya.v : t.ok && t.cuadros.length ? await D.mirar(p, t.cuadros, m).catch((e) => ({ ok: true, motivos: [], aviso: `no se pudo mirar: ${e.message}` })) : { ok: t.ok, motivos: [] };
     // Los guiones escritos a mano ya se compararon foto por foto: lo que marque el revisor se anota y no se hace el video otra vez.
     // (Rechazó "Tocino ahumado y quesos" porque la foto no probaba el plural.)
     // Si la operadora las revisa, que el texto y la foto no casen se le dice a ella: con otro formato el texto sigue siendo el mismo.
+    // Los que llegan por el anuncio salen sin ella: ahí esa publicación no pasa (revisada: false).
     if ((aMano || (revisada && v.falso)) && !v.ok && v.motivos?.length) Object.assign(v, { ok: true, falso: false, aviso: `${aMano ? 'por revisar' : 'fíjate'}: ${v.motivos.join('; ')}`.slice(0, 300), motivos: [] });
-    p.oido = t.ok ? await Promise.resolve(D.oir(r.url)).catch(() => null) : null;
+    p.oido = ya ? ya.oido : t.ok ? await Promise.resolve(D.oir(r.url)).catch(() => null) : null;
     const voz = p.oido ? compararVoz(p, p.oido) : [];
     if (voz.length) v.ok = false;
     const motivos = [...t.motivos, ...v.motivos, ...voz];
     // Al último intento se queda con lo que salió si el archivo está bien, y queda anotado para que lo vea la operadora. Si lo que
     // dice no es lo que se ve en la foto, no: es preferible una publicación menos que una falsa.
     if (!t.ok || (!v.ok && (p.intentos < INTENTOS || v.falso))) throw new Error(motivos.join('; ') || 'no pasó la revisión');
+    // El revisor ve la pieza completa, con lo que notaron las otras revisiones, y decide. Sin su respuesta la pieza espera: el publicador la
+    // guarda por su referencia, así que volver a pedirla no la hace otra vez.
+    const q = await D.revisarPieza(p, t.cuadros, m, { oido: p.oido, vistas: [v.aviso, v.ok ? '' : motivos.join('; ')].filter(Boolean) }).catch((e) => { console.error(`[mes] revisor: ${e.message}`); return null; });
+    if (!q) { p.espera = { url: r.url, v, oido: p.oido }; throw Object.assign(new Error(SIN_REVISOR), { espera: true }); }
+    // Un guion escrito a mano ya lo aprobó una persona: de esos solo cuenta lo que falla del video; lo demás se anota.
+    if (!q.aprobada && aMano && q.fallas?.length && q.fallas.every(deGuion)) { v.aviso ||= `por revisar: ${q.motivos.join('; ')}`.slice(0, 300); q.aprobada = true; }
+    if (!q.aprobada) {
+      if (rechazar(p, q.motivos, 'pieza', { escribir: q.guion && !aMano })) return p;
+      throw Object.assign(new Error(p.motivo), { final: Boolean(p.revisor.agotada) });
+    }
+    Object.assign(anotacion(p), { pieza: true }); delete p.revisor.mudo;
     Object.assign(p, { video: r.url, imagen: await D.guardarImagen(t.cuadros[cuadroDe(p)] || t.cuadros[0]), duracion: Math.round(t.duracion * 10) / 10, pegado: true, estado: 'lista', aviso: v.ok ? v.aviso || null : motivos.join('; '), motivo: null });
-    delete p.anterior; delete p.ultimo;
+    delete p.ultimo;
+    // Sin haberla oído todavía puede volver a hacerse (preparar, al final): hasta entonces conserva la de antes y su texto.
+    if (p.oido) cerrar(p);
   } catch (e) {
-    p.motivo = String(e.message).slice(0, 300);
+    p.motivo = String(e.message).slice(0, 400);
+    if (e.espera) { p.estado = 'pendiente'; return p; }
     p.sin = [...new Set([...(p.sin || []), p.formato])];
-    p.estado = p.intentos >= INTENTOS ? 'fallo' : 'pendiente';
+    p.estado = e.final || p.intentos >= INTENTOS ? 'fallo' : 'pendiente';
     // Si se estaba rehaciendo y no salió, se queda la que ya tenía.
     if (p.estado === 'fallo' && p.anterior) return volver(p);
     if (p.estado === 'pendiente') p.formato = repartir([p], { fotos: m.fotos.length, desde: p.n + p.intentos })[0];
@@ -276,7 +304,7 @@ export function tomarDe(cola, soloAnimados) {
 /** Los pasos del mes, anotando lo que gasta cada uno. Lo que ya venga en deps (las pruebas) se respeta. */
 export function conMedidor(deps, g) {
   const pedir = medir(g), hacer = deps.pieza || pieza, oye = deps.oir || oir;
-  return { catalogar: (m) => catalogar(m, { pedir }), escribir: (m, o) => escribir(m, { ...o, pedir }), escribirIdeas: (m, o) => escribirConIdeas(m, { ...o, pedir }), mirar: (p, c, m) => mirar(p, c, m, { pedir }), seguir: (p, t) => siguio(p, t, { pedir }), acomodar: (ps, m, o) => acomodarPantallas(ps, m, { ...o, pedir }), resenas: (m, n, o) => ponerResenas(m, n, { ...o, pedir }), ...deps,
+  return { catalogar: (m) => catalogar(m, { pedir }), escribir: (m, o) => escribir(m, { ...o, pedir }), escribirIdeas: (m, o) => escribirConIdeas(m, { ...o, pedir }), mirar: (p, c, m) => mirar(p, c, m, { pedir }), seguir: (p, t) => siguio(p, t, { pedir }), acomodar: (ps, m, o) => acomodarPantallas(ps, m, { ...o, pedir }), resenas: (m, n, o) => ponerResenas(m, n, { ...o, pedir }), revisarGuion: (p, m, o) => revisarGuion(p, m, { ...o, pedir }), revisarPieza: (p, c, m, o) => revisarPieza(p, c, m, { ...o, pedir }), ...deps,
     pieza: async (n, ref, p) => { const r = await hacer(n, ref, p); g.piezas += 1; g.letras += letrasDe(p); return r; },
     oir: async (u) => { const t = await oye(u); if (t) g.minutos_oidos += 0.26; return t; } };
 }
@@ -334,7 +362,7 @@ export async function conservar(f) {
   await guardar(f);
   return true;
 }
-const volver = (p) => { const v = p.version; for (const k of ['oferta', 'tendencia', 'fecha', 'vence', 'fecha_local', 'estrena']) if (!(k in p.anterior)) delete p[k]; Object.assign(p, p.anterior, { version: v, estado: 'lista', aviso: NO_SALIO }); delete p.anterior; delete p.queda; return p; };
+const volver = (p) => { const v = p.version; for (const k of ['oferta', 'tendencia', 'fecha', 'vence', 'fecha_local', 'estrena', 'revisor', 'objetivo']) if (!(k in p.anterior)) delete p[k]; Object.assign(p, p.anterior, { version: v, estado: 'lista', aviso: NO_SALIO }); for (const k of ['anterior', 'queda', 'por_fotos', 'respaldo', 'fijo', 'espera']) delete p[k]; return p; };
 /** Las fotos se miran una sola vez; después se usa lo que quedó guardado. */
 async function verFotos(f, m, { deps = {}, L }) {
   if (!f.fotos) { f.fotos = await (deps.catalogar || catalogar)(m); await pdb.q('UPDATE prospeccion.meses SET fotos=$2, latido=now() WHERE id=$1', [f.id, JSON.stringify(f.fotos)]); L(`fotos que sirven: ${f.fotos.length} de ${m.fotos.length}`); }
@@ -385,7 +413,14 @@ export async function reabrirSinOir() {
   return (await pdb.q(`UPDATE prospeccion.meses m SET estado='videos', intentos=0 FROM prospeccion.negocios n WHERE n.id=m.negocio_id AND m.por_revisar AND m.estado='listo' AND m.enviado_en IS NULL AND m.revisado_en IS NULL
     AND EXISTS (SELECT 1 FROM jsonb_array_elements(m.publicaciones) p WHERE p->>'estado'='lista' AND p->>'video' IS NOT NULL AND (p->>'oido' IS NULL OR (m.mejoras IS NOT NULL AND coalesce((p->>'version')::int,0) < ${HORA_VECES} AND p->>'oido' ~* 'del? (medio)?d[ií]a (de|en) la (noche|madrugada|tarde|ma[ñn]ana)'))) RETURNING n.folio`)).rows.map((x) => x.folio);
 }
-const quitarVideo = (p, x) => { for (const k of ['video', 'imagen', 'oido', 'aviso', 'anterior', 'portada', 'pantallas']) delete p[k]; Object.assign(p, { intentos: 0, sin: [], version: (p.version || 0) + 1 }, x); };
+const quitarVideo = (p, x) => { for (const k of ['video', 'imagen', 'oido', 'aviso', 'anterior', 'portada', 'pantallas', 'revisor', 'fijo', 'espera']) delete p[k]; Object.assign(p, { intentos: 0, sin: [], version: (p.version || 0) + 1 }, x); };
+
+/** El negocio de prueba es una copia sin fotos propias: su material es el del original (con esto "Modificar video" también se puede probar), más las que se le hayan mandado a él. */
+export async function materialDelMes(n, deps = {}) {
+  const de = n.prueba ? await pdb.porFolio((await import('./prueba.js')).ORIGEN) || n : n, m = await (deps.materialDe || materialDe)(de);
+  if (de !== n && n.entrevista_id) m.fotos.push(...fotosUtiles((await (await import('../entrevista/db.js')).assetsDe(n.entrevista_id)).filter((a) => a.origen === 'dueno')));
+  return { de, m };
+}
 
 /**
  * Lleva un mes hasta el final. Se puede llamar las veces que haga falta. Con solo='guiones' llega hasta el adelanto del calendario y
@@ -406,8 +441,7 @@ export async function preparar(id, { log = (t) => console.log(`[mes] ${t}`), dep
     const parar = () => frenar?.(f.gasto) || null, seguimos = () => { const x = parar(); if (x) throw new Error(x); };
     const edb = await import('../entrevista/db.js');
     const e = n.entrevista_id ? await edb.obtener(n.entrevista_id).catch(() => null) : null;
-    // El negocio de prueba es una copia sin fotos propias: su material es el del original (con esto "Modificar video" también se puede probar).
-    const de = n.prueba ? await pdb.porFolio((await import('./prueba.js')).ORIGEN) || n : n, m = await (deps.materialDe || materialDe)(de);
+    const { de, m } = await materialDelMes(n, deps);
     if (de !== n && !f.fotos?.length) f.fotos = (await pdb.q('SELECT fotos FROM prospeccion.meses WHERE negocio_id=$1 AND jsonb_array_length(fotos) > 0 ORDER BY mes DESC LIMIT 1', [de.id])).rows[0]?.fotos || null;
     // Unas 100 reseñas de Google en vez de 3. Cada lectura se paga: solo con su interruptor encendido y para un mes que todavía no tiene guiones.
     if (!n.prueba) await deps.resenas(m, n, { L, leer: !f.publicaciones.length && !f.listo_en && !(await (deps.escritos || escritosDe)(n.folio, f.mes)).length && await encendido('resenas_100') });
@@ -422,6 +456,8 @@ export async function preparar(id, { log = (t) => console.log(`[mes] ${t}`), dep
     // Con el interruptor 'tono_propio' apagado no hay tono y se escribe como siempre.
     const conTono = async () => { if (m.tono === undefined) { if (!await encendido('tono_propio')) { m.tono = null; return; } m.tono = await (deps.tonoDe || tonoGuardado)(de).catch((x) => { L(`tono: ${x.message}`); return null; }) || null; for (const l of tonoParaRegistro(m.tono)) L(l); } };
     const total = f.flotante ? POR_MES : Math.min(POR_MES, diasDe(f.mes));
+    // Las ideas del estudio que viven de un descuento solo entran con una promoción grande ya confirmada.
+    const ideaPara = async (o) => { const i = await (await import('./estudio/index.js')).ideaParaOferta(n, o, { giro: m.giro }).catch((x) => { L(`sin idea para la promoción: ${x.message}`); return null; }); if (i) L(`promoción confirmada con la idea "${i.nombre}" (${i.id})`); return i; };
     // 1) Guiones
     const aMano = await (deps.escritos || escritosDe)(n.folio, f.mes), version = versionDe(aMano);
     if (f.guion_v !== version) {
@@ -444,7 +480,7 @@ export async function preparar(id, { log = (t) => console.log(`[mes] ${t}`), dep
       } else {
         await conTono();
         // Primero las de sus promociones y precios confirmados (ofertas.js); null: el interruptor está apagado.
-        if (ofertas?.length) await escribirOfertas(m, ofertas, { ya: f.publicaciones, escribir: escribe, log: L, alGuardar: async (g) => { if (f.publicaciones.length < total) { f.publicaciones = [...f.publicaciones, { estado: 'pendiente', ...g }]; await guardar(f); } } });
+        if (ofertas?.length) await escribirOfertas(m, ofertas, { ya: f.publicaciones, escribir: escribe, log: L, ideaPara, alGuardar: async (g) => { if (f.publicaciones.length < total) { f.publicaciones = [...f.publicaciones, { estado: 'pendiente', ...g }]; await guardar(f); } } });
         // Se va guardando: si el sitio se reinicia, sigue donde iba. Si no salieron todas, se piden otra vez las que faltan.
         const locales = (await escribirLocales(f, n, m, { escribir: escribe, L })).map((p) => ({ estado: 'pendiente', ...p }));
         const antes = [...f.publicaciones, ...locales]; r = { publicaciones: [] };
@@ -468,6 +504,7 @@ export async function preparar(id, { log = (t) => console.log(`[mes] ${t}`), dep
       const todas = unaPorSemana(ordenar([...f.publicaciones, ...r.publicaciones]));
       const formatos = repartir(todas, { fotos: m.fotos.length, desde: n.id % 24, pesos: await conPesos() });
       f.publicaciones = todas.map((p, i) => ({ estado: 'pendiente', ...p, n: i + 1, dia: i + 1, formato: p.formato || formatos[i] }));
+      for (const p of f.publicaciones) if (p.estado === 'pendiente') anotacion(p);
       if (f.publicaciones.length < total) f.error = `el material dio para ${f.publicaciones.length} de ${total} publicaciones`;
       await guardar(f);
       for (const p of f.publicaciones) L(`guion ${p.n} ${p.formato}${p.tendencia ? ` (tendencia ${p.tendencia.origen}: ${p.tendencia.nombre})` : ''} | ${p.angulo} | ${p.tema} | fuente: ${p.fuente.cita} | ${p.escenas.map((x) => `[${x.foto}] ${x.pantalla} / ${x.voz}`).join(' · ')} | ${p.cta.titulo} / ${p.cta.accion} / ${p.cta.voz} | ${p.texto.replace(/\n+/g, ' ⏎ ')}`);
@@ -476,22 +513,46 @@ export async function preparar(id, { log = (t) => console.log(`[mes] ${t}`), dep
       L(`guiones listos: ${f.publicaciones.length} de ${total}; ${m.tono?.gustan.length ? `${f.publicaciones.filter((p) => p.inspirada).length} inspiradas en lo que más gusta; ` : ''}ángulos ${JSON.stringify(f.publicaciones.reduce((o, p) => ({ ...o, [p.angulo]: (o[p.angulo] || 0) + 1 }), {}))}`);
     }
     // Las que el equipo mandó rehacer llevan guion nuevo, con lo que dijo que estaba mal. Pueden llegar más mientras se hacen otras.
-    const reescribe = async () => { for (const p of f.publicaciones.filter((x) => x.estado === 'reescribir')) {
+    // Las que se rehacen con fotos del dueño (fotos_dueno.js) se escriben juntas y solo con las fotos menos usadas, que son las nuevas.
+    const soloNuevas = () => {
+      const previas = f.publicaciones.filter((p) => !(p.por_fotos && p.estado === 'reescribir') && p.escenas), uso = (x) => previas.reduce((t, p) => t + p.escenas.filter((s) => String(s.foto) === String(x.id)).length, 0);
+      return { ...m, fotos: [...m.fotos].sort((a, b) => uso(a) - uso(b)).slice(0, Math.max(6, m.fotos.filter((x) => x.origen === 'dueno').length)) };
+    };
+    const conSusFotos = async () => {
+      const van = f.publicaciones.filter((p) => p.por_fotos && p.estado === 'reescribir' && !p.revisor?.sigue); // las que rechazó el revisor van de una en una, cada una con su motivo
+      if (!van.length) return;
+      await conTono();
+      const previas = f.publicaciones.filter((p) => !van.includes(p) && p.escenas);
+      const r = await escribe(soloNuevas(), { cuantas: van.length, previas, nota: van[0].nota, log: L });
+      for (const [i, p] of van.entries()) {
+        const g = r.publicaciones[i];
+        if (g) { Object.assign(p, g, { estado: 'pendiente', fijo: false }); anotacion(p); delete p.pantallas; delete p.portada; p.formato = repartir([p], { fotos: m.fotos.length, desde: p.n + (p.version || 0) })[0]; }
+        else volver(p);
+      }
+      await guardar(f);
+      L(`con sus fotos nuevas: ${r.publicaciones.length} de ${van.length} guiones`);
+    };
+    const reescribe = async () => {
+      // Lo que manda rehacer el equipo empieza de cero con el revisor; lo que rechazó él sigue contando sus intentos.
+      for (const p of f.publicaciones.filter((x) => x.estado === 'reescribir')) { if (!p.revisor?.sigue) delete p.revisor; }
+      await conSusFotos(); for (const p of f.publicaciones.filter((x) => x.estado === 'reescribir')) {
       await conTono();
       const otras = f.publicaciones.filter((x) => x !== p && x.escenas), o = p.oferta && await (deps.laOferta || laOferta)(n, p.oferta.id);
-      let g = o && vigente(o) ? await escribirOferta(m, o, { escribir: escribe, previas: otras, nota: p.nota, texto: p.queda && o.texto === p.oferta.texto ? p.queda : '', log: L }) : null;
+      let g = o && vigente(o) ? await escribirOferta(m, o, { escribir: escribe, previas: otras, nota: p.nota, texto: p.queda && o.texto === p.oferta.texto ? p.queda : '', log: L, idea: await ideaPara(o) }) : null;
       if (g && p.queda && o.texto !== p.oferta.texto) delete p.queda;
       // Sin promoción que decir, una de las otras; si ya tenía video se queda con el de antes.
       if (!g && p.oferta && !p.anterior) { delete p.oferta; delete p.queda; }
-      const otra = async (mas = {}) => (await escribe(mas.formato ? { ...m, formulas: [] } : conFecha(m, p), { cuantas: 1, previas: otras, nota: p.nota, ...(p.queda ? { texto: p.queda } : {}), log: L, ...mas })).publicaciones[0];
+      const otra = async (mas = {}) => (await escribe(mas.formato ? { ...m, formulas: [] } : conFecha(p.por_fotos ? soloNuevas() : m, p), { cuantas: 1, previas: otras, nota: p.nota, ...(p.queda ? { texto: p.queda } : {}), log: L, ...mas })).publicaciones[0];
       // La de tendencia conserva su formato; si con lo que pidieron ya no cabe, sale como una normal.
       if (!g && p.tendencia) g = await otra(pideFormato(p.tendencia, deps.seguir ? { seguir: deps.seguir } : {}));
-      if (!g && !p.oferta) { g = await otra(); if (g) delete p.tendencia; }
-      if (g) { Object.assign(p, g, { estado: 'pendiente' }, p.queda ? { texto: p.queda } : {}); delete p.queda; delete p.pantallas; p.formato ||= repartir([p], { fotos: m.fotos.length, desde: p.n + (p.version || 0) })[0]; }
+      if (!g && !p.oferta) { g = await otra(); if (!g && p.fecha_local?.idea) { delete p.fecha_local.idea; g = await otra(); } if (g) delete p.tendencia; }
+      if (g) { Object.assign(p, g, { estado: 'pendiente', fijo: Boolean(p.queda) }, p.queda ? { texto: p.queda } : {}); delete anotacion(p).sigue; delete p.queda; delete p.pantallas; p.formato ||= repartir([p], { fotos: m.fotos.length, desde: p.n + (p.version || 0) })[0]; }
       else if (!p.anterior) Object.assign(p, { estado: 'fallo', motivo: 'no salió un texto nuevo' });
       else volver(p);
       await guardar(f);
     } };
+    // Los intentos se acabaron en otra vuelta y el mes se retoma: ese guion no pasó, así que se escribe otro.
+    for (const p of f.publicaciones.filter((x) => x.estado === 'pendiente' && x.revisor?.agotada)) { delete p.revisor; if (!aMano.some((x) => huella(x) === huella(p))) Object.assign(p, { estado: 'reescribir', nota: String(p.motivo || ''), version: (p.version || 0) + 1 }); }
     await reescribe();
     // Los videos hechos antes de que se pudiera oír también se oyen; si la voz no dice su guion o lee mal la hora, se hacen otra vez.
     for (const p of f.publicaciones.filter((x) => x.estado === 'lista' && x.video && x.escenas && (x.oido === undefined || (HORA_MAL.test(x.oido || '') && (x.version || 0) < HORA_VECES)))) {
@@ -515,43 +576,106 @@ export async function preparar(id, { log = (t) => console.log(`[mes] ${t}`), dep
       await guardar(f); L(`repaso de pantallas: ${van.size} de ${repaso.length} se hacen otra vez`);
     }
     // 2) Videos, de a tres
-    f.estado = 'videos'; if (/^(publicador|fetch failed|falta PUBLICADOR)/.test(f.error || '')) f.error = null; await guardar(f);
+    f.estado = 'videos'; if (/^(publicador|fetch failed|falta PUBLICADOR|revisor sin)/.test(f.error || '')) f.error = null; await guardar(f);
     for (const p of f.publicaciones.filter((x) => x.estado === 'pendiente' && porClave.get(x.formato)?.retirado)) p.formato = repartir([p], { fotos: m.fotos.length, desde: p.n })[0];
     const colores = await (deps.colores || coloresDelNegocio)(m, e);
     ponerPortadas(f.publicaciones);
     const escritas = new Set(aMano.map(huella));
+    // Un mes a medias con videos de antes del revisor: pasan por él antes de darse por buenos. Un mes ya terminado no se toca.
+    if (!f.listo_en) for (const p of f.publicaciones.filter((x) => x.estado === 'lista' && x.video && x.escenas?.length && !x.revisor && !x.anterior)) { Object.assign(p, { estado: 'pendiente', intentos: 0 }); delete p.video; delete p.imagen; }
+    let contesta = false; // ¿ya contestó algo el revisor en esta vuelta?
+    for (const k of ['revisarGuion', 'revisarPieza']) { const de = deps[k]; deps[k] = async (...a) => { const r = await de(...a); if (r) contesta = true; return r; }; }
+    /** No contestó sobre esta. Si contesta sobre las demás, a la tercera se deja de insistir, para que una sola no detenga el mes; si no contesta nada, se espera. → ¿se dejó? */
+    const rendirse = async (p) => {
+      const a = anotacion(p), otra = f.publicaciones.find((x) => x !== p && x.escenas?.length && x.cta);
+      a.mudo = (a.mudo || 0) + 1;
+      if (a.mudo < 3) return false;
+      if (!contesta && otra) await deps.revisarGuion(otra, m, { log: L }).catch(() => null);
+      if (!contesta) return false;
+      noSale(p, 'el revisor no pudo revisarla'); L(`${p.n} sin revisar tres veces: ${p.estado}`);
+      return true;
+    };
+    /**
+     * Deja los guiones como van a salir: escribe los que hacen falta, acomoda sus pantallas y los pasa por el revisor, las veces que haga
+     * falta. Ningún video se hace con un guion que él no aprobó. → por qué hay que parar | null
+     */
+    const pulir = async () => {
+      for (;;) {
+        await reescribe();
+        const porVer = f.publicaciones.filter((p) => p.estado === 'pendiente' && p.pantallas !== PANTALLAS_V && p.escenas?.length && !escritas.has(huella(p)));
+        if (porVer.length) { await deps.acomodar(porVer, m, { log: L }); await guardar(f); }
+        // Un mes ya terminado que se reabre (cambió su logo, la voz dijo mal una hora) hace otra vez el video con el texto que ya le aprobaron.
+        if (f.listo_en) for (const p of f.publicaciones.filter((x) => x.estado === 'pendiente' && !x.revisor && !x.anterior && x.escenas?.length)) { anotacion(p).de_antes = true; p.fijo = true; }
+        const van = f.publicaciones.filter((p) => p.estado === 'pendiente' && p.escenas?.length && !pasoGuion(p));
+        if (!van.length) return null;
+        const alto = parar(), mudas = []; let sin = false;
+        if (alto) return alto;
+        for (let i = 0; i < van.length; i += REVISA_A_LA_VEZ) await Promise.all(van.slice(i, i + REVISA_A_LA_VEZ).map(async (p) => {
+          p.objetivo = objetivoDe(p, m);
+          if (p.anterior && p.anterior.texto === p.texto) p.fijo = true;
+          // Los escritos a mano ya los revisó una persona.
+          if (escritas.has(huella(p))) { anotacion(p).guion = huella(p); return; }
+          const r = await deps.revisarGuion(p, m, { log: L }).catch((x) => { L(`revisor: ${x.message}`); return null; });
+          if (!r) { mudas.push(p); return; }
+          delete anotacion(p).mudo;
+          if (r.aprobada) anotacion(p).guion = huella(p);
+          else if (!rechazar(p, r.motivos, 'guion')) noSale(p);
+          L(`${p.n} guion ${r.aprobada ? 'aprobado' : `rechazado: ${r.motivos.join('; ')}`} por el revisor | ${p.objetivo || ''}${r.aprobada ? '' : ` | ${p.estado}`}`);
+        }));
+        for (const p of mudas) if (!await rendirse(p)) sin = true;
+        await guardar(f);
+        if (sin) return SIN_REVISOR;
+      }
+    };
+    const enPausa = async (por) => { f.estado = 'videos'; f.error = por; await guardar(f); L(`en pausa: ${por}`); return f; };
+    const falta = await pulir();
+    if (falta) return enPausa(falta);
+    ponerPortadas(f.publicaciones);
     if (!f.calendario) await ponerAdelanto(f, n, m, { colores, L });
     if (solo === 'guiones') { f.estado = 'pendiente'; await guardar(f); L(`guiones listos, ${textoGasto(f.gasto)}; los videos van en su turno`); return f; }
     const queden = () => f.publicaciones.some((p) => ['pendiente', 'reescribir'].includes(p.estado));
     do {
     for (;;) {
-      await reescribe();
-      const porVer = f.publicaciones.filter((p) => p.estado === 'pendiente' && p.pantallas !== PANTALLAS_V && p.escenas?.length && !escritas.has(huella(p)));
-      if (porVer.length) { await deps.acomodar(porVer, m, { log: L }); await guardar(f); }
+      const alto = await pulir();
+      if (alto) return enPausa(alto);
       ponerPortadas(f.publicaciones);
       const cola = f.publicaciones.filter((p) => p.estado === 'pendiente');
       if (!cola.length) break;
       let caido = null;
       await Promise.all(Array.from({ length: A_LA_VEZ }, async (_, i) => {
         for (let p; !(caido ||= parar()) && (p = tomarDe(cola, i === 0));) {
-          await hacerUna(n, f.mes, p, m, { colores, deps, aMano: escritas.has(huella(p)), revisada: f.flotante });
+          await hacerUna(n, f.mes, p, m, { colores, deps, aMano: escritas.has(huella(p)), revisada: f.flotante && !n.anuncio_en });
           L(`${p.n} ${p.formato}: ${p.estado}${p.motivo ? ` (${p.motivo})${p.ultimo ? ` ${p.ultimo}` : ''}` : ''}${p.aviso ? ` aviso: ${p.aviso}` : ''}${p.estado === 'lista' ? ` | ${p.duracion}s | voz: ${p.oido || '(sin oír)'} | ${p.video}` : ''}`);
           // El publicador caído o sin la ruta no es culpa de la publicación: no le gasta intentos y se sigue después.
-          if (/publicador (404|5\d\d)|fetch failed|falta PUBLICADOR/.test(p.motivo || '')) { p.intentos -= 1; p.estado = 'pendiente'; p.sin = []; caido = p.motivo; }
+          if (/publicador (404|5\d\d)|fetch failed|falta PUBLICADOR/.test(p.motivo || '') || (p.motivo === SIN_REVISOR && !await rendirse(p))) { p.intentos -= 1; p.estado = 'pendiente'; p.sin = []; caido = p.motivo; }
           await guardar(f);
           if (p.video && !f.calendario) await ponerAdelanto(f, n, m, { colores });
         }
       }));
       if (!f.calendario) await ponerAdelanto(f, n, m, { colores, L });
-      if (caido) { f.error = caido; await guardar(f); L(`en pausa: ${caido}`); return f; }
+      if (caido) return enPausa(caido);
     }
     // Los que no se pudieron oír se intentan otra vez al final; si la voz no dice su texto, se le avisa a la operadora.
     for (const p of f.publicaciones.filter((x) => x.estado === 'lista' && x.video && x.escenas && !x.oido)) {
       p.oido = await Promise.resolve((deps.oir || oir)(p.video)).catch(() => null);
       const mal = p.oido ? compararVoz(p, p.oido) : [];
+      // El revisor la aprobó sin poder oírla: si la voz no dice su texto, no pasa. En un mes de antes se le avisa a la operadora, como siempre.
+      if (mal.length && p.revisor?.pieza) {
+        Object.assign(p, { estado: 'pendiente', motivo: mal.join('; '), version: (p.version || 0) + 1 });
+        if ((p.intentos || 0) >= INTENTOS) noSale(p);
+        continue;
+      }
       if (mal.length) p.aviso = `fíjate: ${mal.join('; ')}`.slice(0, 300);
+      else if (!p.oido && p.revisor?.pieza && f.flotante && !n.anuncio_en && !/no se pudo oír/.test(p.aviso || '')) p.aviso = `fíjate: no se pudo oír su voz; óyela antes de aprobarla${p.aviso ? `. ${p.aviso.replace(/^(fíjate|por revisar): /, '')}` : ''}`.slice(0, 300);
+      cerrar(p);
     }
     } while (queden());
+    const conFotos = f.fotos_dueno?.rehace?.length && !f.fotos_dueno.listas_en ? await import('./fotos_dueno.js') : null;
+    if (conFotos) {
+      const C = await import('../calendario/index.js'), r = conFotos.respetar(f.publicaciones, (await C.leer(f.calendario))?.decisiones);
+      await conFotos.alTerminar(n, f, r);
+      L(`con sus fotos: días ${r.nuevas.join(', ') || '-'}${r.quedan.length ? `; ya las había decidido y se quedan como estaban: ${r.quedan.join(', ')}` : ''}`);
+    }
     // 3) Calendario
     const buenas = f.publicaciones.filter((p) => p.estado === 'lista' || p.anterior);
     if (buenas.length < Math.min(total, 12)) { f.estado = 'error'; f.error = `solo salieron ${buenas.length} de ${total}`; await guardar(f); L(f.error); return f; }
@@ -564,6 +688,7 @@ export async function preparar(id, { log = (t) => console.log(`[mes] ${t}`), dep
     await guardar(f);
     await pdb.q('UPDATE prospeccion.meses SET calendario=$2, listo_en=coalesce(listo_en, now()) WHERE id=$1', [f.id, f.calendario]);
     await (await import('./revision.js')).quitarSiCambio(f.id);
+    if (conFotos) await conFotos.avisarListas(n, f, { avisar: deps.avisar });
     L(`listo: ${buenas.length} publicaciones, calendario ${f.calendario}, ${textoGasto(f.gasto)}`);
     return f;
   } finally { enMarcha.delete(id); vivos.delete(id); }
@@ -607,7 +732,7 @@ export async function ponerAdelanto(f, n, m, { colores = [], L = () => {} } = {}
   try {
     ponerPortadas(f.publicaciones);
     const url = new Map(m.fotos.map((x) => [String(x.id), x.url]));
-    const pubs = f.publicaciones.filter((p) => p.estado !== 'fallo' && p.escenas?.length).map((p) => (p.video
+    const pubs = f.publicaciones.filter((p) => p.escenas?.length && (p.estado === 'lista' || (p.estado === 'pendiente' && pasoGuion(p)))).map((p) => (p.estado === 'lista' && p.video
       ? { dia: p.dia, imagen: p.imagen, video: p.video, texto: p.texto, vence: p.vence }
       : { dia: p.dia, imagen: url.get(String(p.escenas[p.portada].foto)), texto: p.texto, vence: p.vence, adelanto: { formato: porClave.get(p.formato)?.nombre || '', escenas: p.escenas.map((x) => ({ pantalla: x.pantalla, voz: x.voz })), cierre: `${p.cta.titulo}. ${p.cta.voz}` } })).filter((p) => p.imagen);
     if (!pubs.some((p) => p.adelanto)) return null;

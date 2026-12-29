@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { comprobarCobro, encenderCobro, encenderCobroUnaVez, cuerpos } from '../src/mes/encender_cobro.js';
+import { comprobarCobro, comprobarUnaRedUnaVez, encenderCobro, encenderCobroUnaVez, cuerpos } from '../src/mes/encender_cobro.js';
 import { esReferenciaProspecto } from '../src/prospectos/vendedora.js';
 
 const ahora = new Date('2026-12-23T18:00:00Z');
@@ -44,4 +44,22 @@ test('se enciende una sola vez: si no pasa se intenta en el siguiente arranque, 
   assert.equal((await encenderCobroUnaVez({ q, encender, mes: '2027-01' })).ok, false); assert.equal(config.size, 0);
   pasa = true; assert.equal((await encenderCobroUnaVez({ q, encender, mes: '2027-01' })).ok, true);
   assert.equal(await encenderCobroUnaVez({ q, encender, mes: '2027-01' }), null); assert.equal(veces, 2);
+});
+
+test('una sola red: con el cobro encendido se comprueba una vez que Stripe abre $300, sin cobrar ni tocar interruptores', async () => {
+  const f = falso(), config = new Map(), dicho = []; let cobra = false, veces = 0, pasa = false;
+  const q = async (sql, v = []) => {
+    if (/^INSERT/.test(sql.trim())) { config.set(v[0], v[1]); return { rows: [] }; }
+    if (/clave = ANY/.test(sql)) return { rows: cobra ? [{ clave: 'auto_cobro_planes', valor: 'si' }] : [] };
+    return { rows: /^SELECT 1/.test(sql.trim()) && config.has(v[0]) ? [{}] : [] };
+  };
+  const { UNA_RED } = await import('../src/calendario/index.js');
+  const r = await comprobarCobro({ ...f, ahora, esperaMs: 20, paso: 5, de: UNA_RED });
+  assert.equal(r.ok, true); assert.deepEqual(r.planes.map((p) => p.plan), ['una_facebook', 'una_instagram']);
+  assert.deepEqual([...f.abiertas.values()].map((c) => [c.mode, c.line_items[0].price_data.unit_amount]), [['subscription', 30000], ['subscription', 30000]]); assert.equal(f.cerradas.length, 2);
+  for (const c of f.abiertas.values()) { assert.equal(esReferenciaProspecto(c.client_reference_id), false); assert.ok(!JSON.stringify(c).includes('negocio_id')); }
+  const una = () => comprobarUnaRedUnaVez({ q, log: (x) => dicho.push(x), comprobar: async (o) => { veces++; assert.equal(o.de, UNA_RED); return { ok: pasa }; } });
+  assert.equal(await una(), null, 'con el cobro apagado no abre nada'); assert.equal(veces, 0);
+  cobra = true; assert.equal((await una()).ok, false); assert.equal(config.size, 0, 'si no pasa, se intenta en el siguiente arranque'); assert.match(dicho[0], /NO pasó/);
+  pasa = true; assert.equal((await una()).ok, true); assert.equal(await una(), null); assert.equal(veces, 2); assert.deepEqual([...config.keys()], ['una_red_comprobada']);
 });

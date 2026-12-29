@@ -2,6 +2,7 @@
 // publicaciones de fecha local → aprueba → salen a su hora, una por día, todo el mes. La IA, los videos y las redes están simulados.
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { APRUEBA } from './ayuda/revisor.mjs';
 
 const PG = process.env.PRUEBAS_PG_URL;
 test('Día y hora por giro', { skip: !PG && 'sin PRUEBAS_PG_URL' }, async (t) => {
@@ -24,7 +25,7 @@ test('Día y hora por giro', { skip: !PG && 'sin PRUEBAS_PG_URL' }, async (t) =>
   const neg = (f) => pdb.porFolio(f), mes = async (f) => (await q('SELECT m.* FROM prospeccion.meses m JOIN prospeccion.negocios n ON n.id=m.negocio_id WHERE folio=$1 ORDER BY mes DESC', [f])).rows;
   const fotos = Array.from({ length: 8 }, (_, i) => ({ id: String(i + 1), url: `https://x.mx/${i + 1}.jpg`, que: `foto ${i + 1}`, nombre: '' })), pedidas = [], ANG = ['producto', 'ocasion', 'pregunta', 'resena', 'horario'];
   const deps = {
-    materialDe: async (n) => ({ folio: n.folio, nombre: n.nombre, giro: 'hamburguesas', direccion: {}, whatsapp: '9991234567', redes: {}, logo: null, fotos: [...fotos], productos: [], resenas: [], preguntas: [], publicaciones: [] }), catalogar: async (m) => m.fotos, colores: async () => ['#1b2452', '#ffcc33'],
+    materialDe: async (n) => ({ folio: n.folio, nombre: n.nombre, giro: 'hamburguesas', direccion: {}, whatsapp: '9991234567', redes: {}, logo: null, fotos: [...fotos], productos: [], resenas: [], preguntas: [], publicaciones: [] }), catalogar: async (m) => m.fotos, ...APRUEBA, colores: async () => ['#1b2452', '#ffcc33'],
     escribir: async (m, { cuantas, previas }) => { if (m.fecha_local) pedidas.push(m.fecha_local.clave); return { publicaciones: Array.from({ length: cuantas }, (_, i) => { const k = previas.length + i; return { angulo: m.fecha_local ? 'fecha_local' : ANG[k % 5], tema: `t${k}`, fuente: { cita: 'x' }, texto: m.fecha_local ? `Habla de ${m.fecha_local.nombre}` : `Texto ${k + 1}`,
       escenas: [0, 1, 2].map((j) => ({ foto: String(((k + j) % 8) + 1), pantalla: `P${k}${j}`, voz: 'uno dos tres' })), cta: { titulo: 'Ven', accion: 'Escríbenos', voz: 'Escríbenos ya.' } }; }) }; },
     pieza: async (n, ref) => ({ url: `https://pub.mx/media/${ref}.mp4`, duracion: 14 }), bajar: async () => {}, revisarVideo: async () => ({ ok: true, motivos: [], cuadros: ['/tmp/a.jpg'], duracion: 14 }), mirar: async () => ({ ok: true, motivos: [] }), guardarImagen: async () => 'https://x.mx/p.jpg', acomodar: async () => [], oir: async () => null,
@@ -63,6 +64,22 @@ test('Día y hora por giro', { skip: !PG && 'sin PRUEBAS_PG_URL' }, async (t) =>
     await q('UPDATE prospeccion.meses SET publicaciones=$2 WHERE id=$1', [m.id, JSON.stringify(m.publicaciones)]); assert.equal((await M.sumarLocales(await neg('bigg11'), { ahora: new Date('2026-12-29T18:00:00Z') })).length, 1);
     await I.pasada({ deps: { ...deps, escribir: async () => ({ publicaciones: [] }) } }); const [d] = await mes('bigg11'); assert.equal(d.estado, 'listo'); assert.ok(d.publicaciones.every((p) => p.estado === 'lista' && !p.fecha_local && !p.vence && !p.estrena && !p.anterior));
     await q('UPDATE prospeccion.meses SET publicaciones=$2 WHERE id=$1', [m.id, JSON.stringify(guarda)]); await G.ponerCalendario({ ...m, publicaciones: guarda }, await neg('bigg11'), { logo: null });
+  });
+  await t.test('al contratar, la de una fiesta usa la idea especial de su giro; si con ella no sale, se escribe sin ella', async () => {
+    const E = await import('../src/mes/estudio/index.js'); await E.migrar(); await A.cambiar('estudio_textos', true);
+    await q(`INSERT INTO prospeccion.estudios (giro, ciudad, tipo, periodo, estado, hallazgos, formulas, listo_en) VALUES ('hamburgueseria','Mérida','mes','x','listo',$1,$2, now())`, [JSON.stringify([{ id: 'h1', texto: 'Feliz navidad 🎄' }]), JSON.stringify([{ id: 'ham-1', nombre: 'Para la ocasión', gancho: 'Abre diciendo que [una festividad] se vive aquí', pasos: ['Muestra', 'Invita'], angulos: ['ocasion'], evidencias: ['h1'], con_fotos: true }])]);
+    const FIESTA = { clave: 'fiesta', nombre: 'Día de Prueba', ocasion: 'reyes', tipo: 'fija', desde: '2027-01-06', hasta: '2027-01-06', cuando: 'el 6 de enero', que: 'Se celebra.', antes: 2, para: ['hamburguesas'], confirmada: true };
+    const [m] = await mes('bigg11'), guarda = structuredClone(m.publicaciones);
+    for (const falla of [false, true]) {
+      for (const p of m.publicaciones) for (const k of ['fecha', 'vence', 'fecha_local', 'formula']) delete p[k];
+      await q('UPDATE prospeccion.meses SET publicaciones=$2 WHERE id=$1', [m.id, JSON.stringify(m.publicaciones)]); await G.ponerCalendario({ ...m }, await neg('bigg11'), { logo: null });
+      assert.deepEqual(await M.sumarLocales(await neg('bigg11'), { ahora: new Date('2026-12-29T18:00:00Z'), fechas: [FIESTA] }), ['fiesta']);
+      const ideas = []; assert.equal((await I.pasada({ deps: { ...deps, escribir: async (mm, o) => { ideas.push(mm.fecha_local?.idea?.id || null); return falla && mm.fecha_local?.idea ? { publicaciones: [] } : deps.escribir(mm, o); } } })).estado, 'listo');
+      assert.deepEqual(ideas, falla ? ['ham-1', null] : ['ham-1']);
+      const p = (await mes('bigg11'))[0].publicaciones.find((x) => x.fecha_local); assert.equal(p.estado, 'lista'); assert.match(p.texto, /Día de Prueba/); assert.equal(Boolean(p.fecha_local.idea), !falla);
+      assert.equal((await C.leer(token)).agenda[p.dia].f, '2027-01-04'); assert.ok(!JSON.stringify((await C.leer(token)).publicaciones).includes('ham-1'), 'el negocio no ve de dónde salió');
+    }
+    await A.cambiar('estudio_textos', false); await q('UPDATE prospeccion.meses SET publicaciones=$2 WHERE id=$1', [m.id, JSON.stringify(guarda)]); await G.ponerCalendario({ ...m, publicaciones: guarda }, await neg('bigg11'), { logo: null });
   });
   await t.test('todo el mes, revisando cada 5 minutos: sale una por día, en su fecha y a su hora', async () => {
     await C.decidir(token, { dia: 'todas', que: 'aprobar' }); const pedir = async (r) => (r.endsWith('listar') ? { conexiones: [{ id: 'fb', red: 'facebook', estado: 'activa' }] } : { publicaciones: [{ id: 'p' }] });

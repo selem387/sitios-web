@@ -230,7 +230,7 @@ export function textoAviso(fila, id, { sugerencia, motivo }, filas = [fila]) {
 }
 
 const tgActivo = () => Boolean(process.env.TELEGRAM_BOT_TOKEN && process.env.TELEGRAM_CHAT_ID);
-async function tgLlamar(metodo, cuerpo) {
+export async function tgLlamar(metodo, cuerpo) {
   const r = await fetch(`https://api.telegram.org/bot${process.env.TELEGRAM_BOT_TOKEN}/${metodo}`, { method: 'POST', headers: { 'content-type': 'application/json' },
     body: JSON.stringify({ chat_id: process.env.TELEGRAM_CHAT_ID, ...cuerpo }), signal: AbortSignal.timeout(20000) });
   const j = await r.json().catch(() => ({}));
@@ -289,13 +289,20 @@ export async function decidirPedido(id, decision, { q = pdb.q } = {}) {
 }
 
 /** Botón del aviso ("ped:gen:12" / "ped:sitio:12") → texto de confirmación, o null si el botón no es de pedidos. */
-export async function atenderBotonPedido(data, { q = pdb.q } = {}) {
+export async function atenderBotonPedido(data, { q = pdb.q, reglas = q === pdb.q ? () => import('./reglas_generador.js') : null } = {}) {
   const m = /^ped:(gen|sitio):(\d+)$/.exec(String(data || ''));
   if (!m) return null;
   const r = await decidirPedido(Number(m[2]), m[1] === 'gen' ? 'generador' : 'sitio', { q });
   if (!r) return `No encontré el pedido #${m[2]}.`;
   const todas = r.propuestas > 1 ? ` Vale para las ${r.propuestas} propuestas donde lo pidió.` : '';
-  return (r.decision === 'generador' ? `Guardado: el pedido #${r.id} va al generador${r.giro ? ` (${r.giro})` : ''}.` : `Guardado: el pedido #${r.id} se queda solo en ${r.negocio || 'ese sitio'}.`) + todas;
+  // Desde el 27-dic-2026 el botón hace el trabajo: reglas_generador.js escribe la regla, la prueba y le avisa.
+  const G = reglas ? await reglas() : null;
+  let sigue = '';
+  if (G && r.decision === 'generador') {
+    const f = G.activo() ? await G.encolarPedido(r.id, { q }) : null;
+    sigue = !f ? '' : f.nueva ? ' Escribo la regla, la pruebo en sitios de muestra y te aviso aquí.' : f.estado === 'aplicada' ? ' Su regla ya está activa.' : ' Su regla ya está en camino; te aviso aquí.';
+  } else if (G && await G.retirarPedido(r.id, { q })) sigue = ' Quité del generador la regla que había salido de este pedido.';
+  return (r.decision === 'generador' ? `Guardado: el pedido #${r.id} va al generador${r.giro ? ` (${r.giro})` : ''}.` : `Guardado: el pedido #${r.id} se queda solo en ${r.negocio || 'ese sitio'}.`) + todas + sigue;
 }
 
 /**
@@ -412,4 +419,18 @@ export async function listarPedidos({ dias = 14, limite = 200 } = {}, { q = pdb.
   const d = Math.min(Math.max(Number(dias) || 14, 1), 365);
   const l = Math.min(Math.max(Number(limite) || 200, 1), 1000);
   return (await q(`SELECT * FROM prospeccion.pedidos_operadora WHERE creado > now() - ($1 || ' days')::interval ORDER BY creado DESC LIMIT $2`, [String(d), l])).rows;
+}
+
+/** Solo lectura, al log: qué ha marcado Sebastián y los demás pedidos del equipo, una línea por instrucción. */
+export async function logDecididos({ q = pdb.q } = {}) {
+  await migrarPedidos({ q });
+  const r = await q(`SELECT coalesce(grupo, id) AS grupo, max(decision) AS decision, min(canal) AS canal, min(folio) AS folio, min(negocio) AS negocio, min(giro) AS giro,
+      string_agg(DISTINCT letra, ',') AS letras, string_agg(DISTINCT resultado, ',') AS resultados, (array_agg(pedido ORDER BY id))[1] AS pedido, (array_agg(resumen ORDER BY id DESC))[1] AS resumen,
+      left((array_agg(ediciones::text ORDER BY id DESC) FILTER (WHERE ediciones IS NOT NULL))[1], 1500) AS ediciones
+    FROM prospeccion.pedidos_operadora WHERE canal <> 'prueba' GROUP BY 1 ORDER BY (max(decision) IS NULL), 1`);
+  for (const p of r.rows || []) {
+    const linea = `[decididos] #${p.grupo} ${p.decision || 'sin decidir'} ${p.canal} ${p.folio || '-'} ${p.negocio || ''} (${p.giro || '-'}; ${p.letras || '-'}) ${p.resultados}: ${String(p.pedido).slice(0, p.decision ? 900 : 220)}`;
+    console.log(p.decision ? `${linea} | ${p.resumen || ''} | ${p.ediciones || ''}` : linea);
+  }
+  return r.rows || [];
 }

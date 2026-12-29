@@ -58,15 +58,14 @@ export async function empezar(cuenta, celular) {
   const COPIA = new Set(['giro', 'zona', 'tipo', 'direccion', 'maps_url', 'rating', 'resenas', 'redes', 'ocultas', 'puntajes', 'redes_estado', 'redes_en', 'redes_datos', 'revision_auto', 'regenerado_en', 'horario', 'fotos', 'opciones']);
   const v = { ...Object.fromEntries(cols.filter((k) => COPIA.has(k)).map((k) => [k, k === 'opciones' ? cambia(o[k], o.token, token) : o[k]])),
     place_id: `prueba:${folio}`, folio, nombre, celular: cel, telefono: null, correo: null, token, entrevista_id: ent, estado: 'construido', prueba: true, baja: false, asignado_a: claves(cuenta)[0], asignado_en: new Date(), actualizado: new Date() };
-  const limpia = { pago_estado: null, pago_sesion: null, plan_clave: null, plan_hasta: null, frecuencia: null, redes_pago: null, mes_gratis_hasta: null, opcion_elegida: null, dominio_elegido: null, propuestas_aprobadas_en: null, propuestas_aprobadas_por: null, wa_humano: false, wa_humano_motivo: null, wa_texto: null, ultimo_entrante: null,
-    recorrido: null, revision_estado: null, publicar_estado: null, publicar_error: null, redes_conectadas: null, redes_conectadas_en: null, bienvenida_en: null, suscripcion_id: null, suscripcion_estado: null, pausa_en: null, pausada: null, oferta_hasta: null, calentamiento: null, generando_desde: null, operadora: null };
+  const limpia = { pago_estado: null, pago_sesion: null, plan_clave: null, plan_hasta: null, frecuencia: null, redes_pago: null, red_pago: null, mes_gratis_hasta: null, opcion_elegida: null, dominio_elegido: null, propuestas_aprobadas_en: null, propuestas_aprobadas_por: null, wa_humano: false, wa_humano_motivo: null, wa_texto: null, ultimo_entrante: null,
+    recorrido: null, wa_carrusel: null, wa_ver: null, revision_estado: null, publicar_estado: null, publicar_error: null, redes_conectadas: null, redes_conectadas_en: null, bienvenida_en: null, suscripcion_id: null, suscripcion_estado: null, pausa_en: null, pausada: null, oferta_hasta: null, calentamiento: null, generando_desde: null, operadora: null };
   const todo = Object.entries({ ...limpia, ...v }).filter(([k]) => cols.includes(k));
   const val = todo.map(([, x]) => (x && typeof x === 'object' && !(x instanceof Date) ? JSON.stringify(x) : x));
   const id = (await pdb.q(`INSERT INTO prospeccion.negocios (${todo.map(([k]) => k).join(',')}) VALUES (${todo.map((_, i) => `$${i + 1}`).join(',')})
     ON CONFLICT (folio) DO UPDATE SET ${todo.filter(([k]) => k !== 'folio').map(([k]) => `${k}=EXCLUDED.${k}`).join(', ')} RETURNING id`, val)).rows[0].id;
   // Lo que pasó en la prueba anterior (solo de este negocio de prueba).
   for (const t of ['envios', 'clics', 'wa_mensajes', 'ligas']) await pdb.q(`DELETE FROM prospeccion.${t} WHERE negocio_id=$1`, [id]);
-  await pdb.q('DELETE FROM prospeccion.holas WHERE negocio_id=$1', [id]).catch(() => {}); // hola.js: la tabla nace al usarse
   await edb.q(`UPDATE calendarios SET decisiones='{}', abierto=NULL, dias_vistos='{}', planes_vistos=NULL, plan=NULL, plan_elegido=NULL WHERE referencia LIKE $1`, [`prospecto:${folio}:%`]).catch(() => {});
   await pdb.q(`DELETE FROM prospeccion.meses WHERE negocio_id=$1`, [id]);
   await pdb.q(`INSERT INTO prospeccion.revision_auto (negocio_id, token, veredicto, creado) SELECT $1, $2, 'aprobada', now() WHERE NOT EXISTS (SELECT 1 FROM prospeccion.revision_auto WHERE negocio_id=$1)`, [id, token]).catch(() => {});

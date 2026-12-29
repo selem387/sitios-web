@@ -350,13 +350,13 @@ export const rutaBase = (sv, { previa = false } = {}) => (!previa && sv.dominio 
 export function invalidar(id) { for (const k of cache.keys()) if (k.startsWith(`${id}:`)) cache.delete(k); }
 
 /** HTML del sitio en vivo. */
-export async function renderSitio(sv, { previa = false, letra = null, sinTextos = false } = {}) {
+export async function renderSitio(sv, { previa = false, letra = null, sinTextos = false, pagina = null } = {}) {
   const e0 = await db.obtener(sv.entrevista_id);
   if (!e0) throw new Error('entrevista no encontrada');
   // Otra versión de trabajo (/v/<letra>): su diseño guardado (o la propuesta tal cual) con el contenido de siempre.
   const otra = letra && letra !== letraActiva(sv, e0.brief) && (e0.brief?.marca?.propuestas?.opciones || []).some((o) => (o.etiqueta || o.letra) === letra) ? letra : null;
   if (otra) previa = true;
-  const clave = `${sv.id}:${sv.version}:${previa ? 'p' : 's'}${otra ? `:${otra}` : ''}${sinTextos ? ':base' : ''}`;
+  const clave = `${sv.id}:${sv.version}:${previa ? 'p' : 's'}${otra ? `:${otra}` : ''}${sinTextos ? ':base' : ''}${pagina ? `:pp-${pagina}` : ''}`;
   if (cache.has(clave)) return cache.get(clave);
   // Página propia del cliente (14-dic-2026): su diseño exacto de antes + lo que administra el panel (propiedades).
   { const PP = await import('./plantilla_propia.js'); const pp = otra ? null : PP.plantillaDe(sv);
@@ -364,7 +364,8 @@ export async function renderSitio(sv, { previa = false, letra = null, sinTextos 
       const P = await import('./propiedades.js');
       const props = e0.brief?.negocio?.arquetipo === 'inmobiliaria' ? await P.listar(sv.id, { publicas: true }).catch(() => []) : [];
       const ciudad = [e0.brief?.negocio?.ciudad || e0.brief?.contacto?.direccion?.ciudad, e0.brief?.contacto?.direccion?.estado].filter(Boolean).join(', ');
-      const html = await PP.renderPropia(pp, { props, rejilla: P.rejillaPropiedades(props, { base: rutaBase(sv, { previa }) }), medicion: sv.medicion, previa, ciudad });
+      const blog = await import('./blog.js').then((B) => B.listarEntradas(sv.id, { limite: 3 })).catch(() => []);
+      const html = await PP.renderPropia(pp, { blog, url: urlPublica(sv, { previa }), props, rejilla: P.rejillaPropiedades(props, { base: rutaBase(sv, { previa }) }), medicion: sv.medicion, previa, ciudad, base: rutaBase(sv, { previa }), pagina: pagina || 'index' });
       for (const k of cache.keys()) if (k.startsWith(`${sv.id}:`) && !k.startsWith(`${sv.id}:${sv.version}:`)) cache.delete(k);
       cache.set(clave, html);
       return html;

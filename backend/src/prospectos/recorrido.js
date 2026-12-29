@@ -102,10 +102,11 @@ ${mes ? `<p>${plan ? 'Tus publicaciones ya están hechas. Elige tu plan y nosotr
 /** Su mes, si ya se puede ver. */
 export async function mesDelNegocio(n) {
   const V = await import('../mes/venta.js'), C = await import('../calendario/index.js'), m = await V.mesDe(n);
-  const cal = m?.estado === 'listo' && m.calendario ? await C.leer(m.calendario) : null;
+  // Si se están rehaciendo algunas con las fotos que mandó, sigue viendo las de antes.
+  const cal = (m?.estado === 'listo' || (m?.estado === 'videos' && m.listo_en && m.fotos_dueno?.usadas_a)) && m.calendario ? await C.leer(m.calendario) : null;
   if (!cal || C.enAdelanto(cal)) return null;
   if (!(await import('../mes/revision.js')).visible(n, m)) return null;
-  return { nombre: m.flotante ? '' : V.nombreMes(m.mes), liga: V.urlDe(m.calendario), plan: `${V.urlDe(m.calendario)}/plan`, fotos: cal.publicaciones.map((p) => p.imagen).filter(Boolean).slice(0, 4) };
+  return { nombre: m.flotante ? '' : V.nombreMes(m.mes), liga: V.urlDe(m.calendario), plan: `${V.urlDe(m.calendario)}/plan`, fotos: (await import('../mes/fotos_dueno.js')).comoLoVe(cal, m).publicaciones.map((p) => p.imagen).filter(Boolean).slice(0, 4) };
 }
 
 /** A dónde sigue: directo a sus publicaciones o a los planes si ya se pueden ver; si no, a la página que se lo dice. */
@@ -214,9 +215,9 @@ export async function avisar9({ ahora = new Date(), prendido = null, avisar = nu
   prendido ||= (await import('./automaticos.js')).encendido;
   if (!(await prendido('aviso9'))) return r;
   avisar ||= (await import('./telegram_revision.js')).avisarOperadora;
-  await migrarRecorrido();
+  await pdb.migrar(); await migrarRecorrido();
   const V = await import('../mes/venta.js'), hoy = diaLocal(ahora);
-  const filas = (await pdb.q(`SELECT n.* FROM prospeccion.negocios n WHERE n.recorrido->>'pedido_en' IS NOT NULL AND n.recorrido->>'avisado_en' IS NULL AND NOT n.baja AND NOT n.prueba
+  const filas = (await pdb.q(`SELECT n.* FROM prospeccion.negocios n WHERE n.recorrido->>'pedido_en' IS NOT NULL AND n.recorrido->>'avisado_en' IS NULL AND NOT n.baja AND NOT n.prueba AND n.anuncio_en IS NULL
     AND coalesce(n.pago_estado,'') <> 'pagado' AND NOT EXISTS (SELECT 1 FROM prospeccion.envios v WHERE v.negocio_id=n.id AND v.canal='whatsapp' AND v.paso=0) ORDER BY n.recorrido->>'pedido_en'`)).rows;
   for (const n of filas) {
     if (diaLocal(n.recorrido.pedido_en) >= hoy) continue;

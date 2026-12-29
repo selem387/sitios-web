@@ -7,6 +7,7 @@
 // Este archivo es compartido: solo lo cambia el chat designado (el de la reorganización), nunca el chat de una opción.
 // Plantillas AA–AI (AH no existe) aprobadas por Sebastián el 8-dic-2026.
 // Plantillas que pasaron la prueba automática, aprobadas por Sebastián el 13-dic-2026 y puestas al final de su lista.
+import { ES_BELLEZA } from './belleza.js';
 export const giro = {
   id: 'servicios',
   porOmision: 'profesionales',
@@ -26,6 +27,16 @@ export const giro = {
       orden: ['servicios', 'trabajo', 'proceso', 'sobre', 'equipo', 'resenas', 'video', 'faq', 'contacto'],
       nombres: { servicios: 'Lo que hacemos', trabajo: 'Proyectos', proceso: 'Cómo trabajamos', sobre: 'Quiénes somos', equipo: 'Equipo', resenas: 'Clientes', faq: 'Preguntas frecuentes', contacto: 'Cotiza tu proyecto' },
       lista: ['K', 'N', 'J', 'M', 'Y', 'R', 'I', 'H', 'L', 'G', 'C', 'B', 'A', 'E', 'T', 'BS', 'BT', 'BV', 'BW', 'BX', 'BY', 'AB', 'AD', 'BP', 'BQ', 'BR', 'BU'],
+    },
+    // Salones de belleza, uñas y barberías (28-dic-2026, Sebastián: "Sí, salones"). Rizo salió del sitio de un salón y Navaja del de una barbería.
+    // manda: se reconoce por su giro aunque traiga otro subtipo (el de omisión de servicios es contador).
+    // Fuera las de consultorio (BH, BI, BJ): traen escritas "tu primera cita" con el médico y "en cada consulta". Tampoco BL (abre con una ciudad y un puente en lugar del salón), L ("Paquetes y precios") ni BP ("Lo hacemos mejor", "Cotizar"). BW casi al final: su portada dice "Proyecto destacado".
+    belleza: {
+      subtipos: ['belleza'], manda: true,
+      detectar: ES_BELLEZA,
+      orden: ['servicios', 'trabajo', 'sobre', 'equipo', 'resenas', 'proceso', 'video', 'faq', 'contacto'],
+      nombres: { servicios: 'Servicios', trabajo: 'Nuestro trabajo', sobre: 'El salón', equipo: 'Quién te atiende', resenas: 'Lo que dicen de nosotros', proceso: 'Cómo agendar', faq: 'Preguntas frecuentes', contacto: 'Visítanos' }, // "Agenda tu cita" ya lo dice el botón: salía dos veces en el menú
+      lista: ['BU', 'BN', 'Y', 'BQ', 'AD', 'BS', 'BY', 'U', 'K', 'N', 'J', 'M', 'H', 'BR', 'BW', 'AC'],
     },
     visual: {
       subtipos: ['fotografia'],

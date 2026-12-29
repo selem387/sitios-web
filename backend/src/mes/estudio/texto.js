@@ -4,7 +4,7 @@ export const USOS = 3;
 /** Lo que lee quien escribe las publicaciones. Sin fórmulas no agrega nada. */
 export function textoFormulas(formulas, usos = new Map(), { maximo = USOS } = {}) {
   const l = formulas.filter((f) => (usos.get(f.id) || 0) < maximo);
-  return l.length ? `FÓRMULAS QUE FUNCIONAN EN SU GIRO (copia la forma, nunca el contenido: lo que va en los [huecos] sale de los DATOS DEL NEGOCIO, y si no lo tiene, no uses esa fórmula. Las reglas de siempre mandan: sin precios, fechas ni promociones que no estén permitidos. Usa una en cerca de la mitad de las que escribas y pon su clave en "formula"; las demás, libres)\n${l.map((f) => `${f.id} · ${f.nombre}. Abre: ${f.gancho} Luego: ${f.pasos.join(' → ')} Ritmo ${f.ritmo}. Va con: ${f.angulos.join(', ')}`).join('\n')}\n\n` : '';
+  return l.length ? `FÓRMULAS QUE FUNCIONAN EN SU GIRO (copia la forma, nunca el contenido: lo que va en los [huecos] sale de los DATOS DEL NEGOCIO, y si no lo tiene, no uses esa fórmula. Las reglas de siempre mandan: sin precios, fechas ni promociones que no estén permitidos, aunque la fórmula hable de una. Usa una en cerca de la mitad de las que escribas y pon su clave en "formula"; las demás, libres)\n${l.map((f) => `${f.id} · ${f.nombre}. Abre: ${f.gancho} Luego: ${f.pasos.join(' → ')} Ritmo ${f.ritmo}. Va con: ${f.angulos.join(', ')}`).join('\n')}\n\n` : '';
 }
 
 const contar = (l) => { const u = new Map(); for (const p of l) if (p.formula) u.set(p.formula, (u.get(p.formula) || 0) + 1); return u; };
@@ -24,3 +24,8 @@ export function anotarFormulas(pasan, l, formulas, ya) {
     if (ids.has(k) && (u.get(k) || 0) < USOS) { p.formula = k; u.set(k, (u.get(k) || 0) + 1); }
   }
 }
+
+/** Una idea especial para la única publicación que se escribe: la de una fecha del calendario o la de una promoción confirmada. */
+export const textoIdea = (f, { oferta = false } = {}) => `IDEA PARA ESTA PUBLICACIÓN (una forma que le funcionó a la competencia ${oferta ? 'con una promoción' : 'en una fecha como esta'}. Copia la forma, nunca el contenido: lo que va en los [huecos] sale de los DATOS DEL NEGOCIO)
+Abre: ${f.gancho} Luego: ${(f.pasos || []).join(' → ')}
+Si un paso pide algo que no está en los datos, sáltalo. No inventes un platillo, un sabor, un paquete, un evento ni una edición especial para la fecha. ${oferta ? 'La única promoción que existe es la confirmada, dicha con sus mismas condiciones.' : 'No lleva precios, descuentos, regalos ni promociones, aunque la idea hable de uno.'}`;
