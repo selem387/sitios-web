@@ -120,7 +120,7 @@ async function alPagar(s) {
   const r = await db.q(`UPDATE dominios_compras SET estado='pagada', pagado=now(), stripe_payment_intent=$2, cobrado_centavos=$3, actualizado=now()
                         WHERE id=$1 AND estado IN ('pago_pendiente','pago_vencido','cotizada') RETURNING *`, [compraId, s.payment_intent, s.amount_total]);
   const c = r.rows[0];
-  if (!c) return { ok: true, repetido: true };
+  if (!c) return (await obtener(compraId)) ? { ok: true, repetido: true } : { ignorado: 'sin compra' };
   await patchFlujo(c.entrevista_id, { estado: 'pagada' });
   await avisar(c.entrevista_id, [`¡Recibí tu pago! ✅ Estoy registrando *${c.dominio}*; en unos minutos te aviso.`], { evento: 'dominio_pagado', datos: { compra_id: c.id } });
   registrarCompra(c.id).catch((err) => console.error('registrarCompra', err));
