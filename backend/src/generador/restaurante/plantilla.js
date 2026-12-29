@@ -14,7 +14,7 @@ import { corregirPaleta, auditarPaleta, cssTipografia, textoSobre, conPisoTexto,
 import { coloresParaPropuesta, avisosDeGiro } from '../paletas_giro.js';
 import { evaluarColoresCliente, asignarFuentes } from '../asesor_color.js';
 import { coloresDePalabras, logoTenido } from '../materiales.js';
-import { portadasPorTitular } from '../kit/acomodo_fotos.js';
+import { portadasPorTitular, nombreSinFondo } from '../kit/acomodo_fotos.js';
 import { CSS_MOVIMIENTO, JS_MOVIMIENTO, sliderHTML, diapositivasDe, emparejarFotos, efectosDe, conSrcset } from '../movimiento.js';
 import { waUrl, formatoTel } from '../bloques.js';
 import { paginaFicha } from '../opciones/ficha/ficha.js';
@@ -270,6 +270,7 @@ export const LETRAS_AF = Object.freeze(['A', 'B', 'C', 'D', 'E', 'F']);
 export async function paginasRestaurante({ brief, mat, textos, fijo, solo, cps, pares, estilo, coloresCliente, conReglaTipo, faltanTodas, mapa = null }) {
   const colores = coloresCliente;
   const prods = productos(mat, mat.menu_texto).sort((x, y) => (y.precio ? 1 : 0) - (x.precio ? 1 : 0));
+  if (textos.acomodo) for (const x of prods) x.nombre = nombreSinFondo(x.nombre, (mat.fotos || []).find((f) => f.url === x.url)?.alt) || x.nombre;
   // Imágenes de portada: productos sin fondo más altos (vasos completos), distintos por propuesta.
   const altos = prods.filter((x) => x.img).sort((x, y) => (y.alto || 0) - (x.alto || 0));
   const c = brief.contacto || {};
@@ -352,7 +353,7 @@ export async function paginasRestaurante({ brief, mat, textos, fijo, solo, cps, 
         t: { titular: v.titular, subtitulo: v.subtitulo, cta: d.textos.cta, info: d.info, sobre: textos.sobre, proceso: textos.proceso },
         menu: { categorias: cats, productos: prods, docs: d.menuDocs, administrado: Array.isArray(mat.productos_vivos) } })
       : pagina(d);
-    const { html, faltan } = completarMaterial(conReglaTipo(base0, d.f, fijo?.fuentes?.estilo || estilo), mat, { titulo: 'Más de nosotros', negocio: brief?.negocio || { giro: 'restaurante' } });
+    const { html, faltan } = completarMaterial(conReglaTipo(base0, d.f, fijo?.fuentes?.estilo || estilo), mat, { titulo: 'Más de nosotros', negocio: brief?.negocio || { giro: 'restaurante' }, acomodo });
     faltanTodas.push(...faltan);
     if (faltan.length && !fijo) throw new Error(`Propuesta ${letra} sin material del cliente: ${faltan.map((f) => f.clave).join(', ')}`);
     out.push({ letra, layout, nombre: opG ? opG.titulo : NOMBRES[layout], html: conPisoTexto(await conImagenesOptimizadas(conContacto(conMenuMovil(html), brief))), fuentes: d.f, paleta: fijo?.paleta || { ...d.pal, familia: cp.familia, origen: cp.origen } });

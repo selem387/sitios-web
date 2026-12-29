@@ -1,6 +1,7 @@
 // REGLA DURA: todo el material que mandó el cliente (logo, imágenes, su foto, reseñas, catálogos, documentos, video)
 // aparece en cada propuesta. completarMaterial() agrega una galería con lo que falte; validarMaterial() confirma.
 import { sinRepetidas, repetidasPorUrl } from './imagenes_repetidas.js';
+import { conDetallesAcomodo, DE_RESTAURANTE } from './kit/acomodo_css.js';
 
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const contiene = (html, u) => u && (html.includes(u) || html.includes(esc(u)));
@@ -16,7 +17,7 @@ export function validarMaterial(html, mat) {
   for (const u of mat.usables || []) {
     if (u.urls.some((x) => leidos.has(x))) continue;
     if (mat.logo?.url && u.urls.includes(mat.logo.url) && logoUrls.some((x) => contiene(html, x))) continue;
-    if (!u.urls.some((x) => contiene(html, x))) faltan.push({ clave: u.clave, tipo: u.tipo, url: u.urls[1] || u.urls[0], marca: u.tipo === 'logo' ? u.urls.find((x) => /\/logo-[^/]+$/.test(x)) || null : null, ...(u.titulo ? { titulo: u.titulo } : {}) });
+    if (!u.urls.some((x) => contiene(html, x))) faltan.push({ clave: u.clave, tipo: u.tipo, url: u.urls[1] || u.urls[0], marca: u.tipo === 'logo' ? u.urls.find((x) => /\/logo-[^/]+$/.test(x)) || null : null, ...(u.titulo ? { titulo: u.titulo } : {}), ...(u.copia_de ? { copia_de: u.copia_de } : {}) });
   }
   return faltan;
 }
@@ -52,8 +53,13 @@ export function filasLlenas(n) {
 }
 
 /** Inserta antes de </main> una galería con lo que falte (imágenes, video, documentos). Devuelve {html, faltan}. */
-export function completarMaterial(html, mat, { titulo = 'Más de nuestro trabajo', negocio } = {}) {
-  const pend = validarMaterial(html, mat);
+export function completarMaterial(html, mat, { titulo = 'Más de nuestro trabajo', negocio, acomodo = false } = {}) {
+  if (acomodo) html = conDetallesAcomodo(html);
+  const pend0 = validarMaterial(html, mat);
+  // Copia de otra foto que también falta (29-dic-2026, Coyote Maya AG y AJ: la plaza salía dos veces en "Más de nosotros",
+  // de Google y de sus redes, con dos archivos distintos): entra solo la que se queda.
+  const claves = new Set(pend0.map((f) => f.clave));
+  const pend = acomodo ? pend0.filter((f) => !f.copia_de || !claves.has(f.copia_de)) : pend0;
   // Otra versión del logo que la plantilla no colocó (12-nov-2026, caso La Fondita de Celestún: la plantilla de
   // restaurantes no pinta logos_extra y las 6 opciones tronaban por "material sin usar"): va como marca en el pie,
   // nunca en la galería ni en el slider.
@@ -71,11 +77,15 @@ export function completarMaterial(html, mat, { titulo = 'Más de nuestro trabajo
   // La descripción que dio el análisis, también en "Más de nosotros" (26-dic-2026: salían sin ninguna).
   const todas = [...(mat.fotos || []), ...(mat.local || []), ...(mat.trabajos || []), ...(mat.equipo || []), ...(mat.otras || [])];
   const altDe = (u) => todas.find((x) => x?.url === u)?.alt || '';
+  // Marco de la cuadrícula según la forma de sus fotos (29-dic-2026: en 4:3 un platillo tomado de pie salía cortado).
+  const formas = faltan.map((f) => todas.find((x) => x?.url === f.url)).filter((x) => x?.ancho && x?.alto);
+  const dePie = formas.filter((x) => x.alto > x.ancho * 1.05).length;
+  const marco = !acomodo || !dePie || !DE_RESTAURANTE.test(html) ? '4/3' : dePie === formas.length ? '4/5' : '1/1';
   if (faltan.length) {
     const items = faltan.map((f) => {
       if (/\.(mp4|mov|webm|m4v)(\?|$)/i.test(f.url)) return `<figure><video src="${esc(f.url)}" controls playsinline preload="metadata" style="width:100%;border-radius:12px"></video></figure>`;
       if (/\.(pdf|docx?|xlsx?)(\?|$)/i.test(f.url)) return `<p><a class="btn" href="${esc(f.url)}" target="_blank" rel="noopener">Ver documento</a></p>`;
-      return `<figure style="margin:0"><img src="${esc(f.url)}" alt="${esc(altDe(f.url))}" loading="lazy" style="width:100%;aspect-ratio:4/3;object-fit:cover;display:block;border-radius:12px"></figure>`;
+      return `<figure style="margin:0"><img src="${esc(f.url)}" alt="${esc(altDe(f.url))}" loading="lazy" style="width:100%;aspect-ratio:${marco};object-fit:cover;display:block;border-radius:12px"></figure>`;
     }).join('');
     // Cuadrícula pareja, no columnas de periódico (14-dic-2026, Café Montejo AK: con 3 fotos en 2 columnas una quedaba
     // mucho más corta y dejaba un hueco en blanco). Una fila incompleta la llena el relleno al servir (kit/cuadriculas.js).
