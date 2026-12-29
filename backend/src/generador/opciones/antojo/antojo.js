@@ -136,7 +136,7 @@ export function paginaAntojo(d) {
   // Con acomodo: primero los lugares que hablan del negocio (Visítanos, Nosotros, Historia, Reseñas) y luego los de comida.
   const visitaR = R?.local() || null;
   const conIntro = parrafos.length || D.info.length >= 2 || D.subtitulo;
-  const introR = R && conIntro ? R.local() : null, resenaR = R && D.testimonios.length ? R.gente() : null, causaR = R && parrafos.length > 1 ? R.local() : null;
+  const introR = R && conIntro ? R.local() : null, resenaR = R && D.testimonios.length ? R.gente({ ancha: true }) : null, causaR = R && parrafos.length > 1 ? R.local() : null;
   const fondo = R ? D.portada || R.local() : reales.shift() || prods.shift();
   const conPrecio = prods.filter((x) => precioGrande(x.precio));
   const estrellas = conPrecio.slice(0, 2);

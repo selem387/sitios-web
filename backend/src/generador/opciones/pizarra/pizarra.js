@@ -38,7 +38,7 @@ export function paginaPizarra(d) {
   const R = D.acomodo ? repartidor({ reales: D.reales, platillos: D.platillos, portada: null }) : null;
   const reales = R ? [] : [...D.reales], plats = R ? R.plats : [...D.platillos];
   const visitaR = R?.local() || null;
-  const fotoBanda = R ? R.gente() : reales.shift() || plats.shift();
+  const fotoBanda = R ? R.gente({ ancha: true }) : reales.shift() || plats.shift();
   const flotan = plats.splice(0, 2);
   const nDest = plats.length >= 6 ? 6 : plats.length >= 4 ? 4 : plats.length >= 2 ? 2 : plats.length;
   const destacados = plats.splice(0, nDest);

@@ -1,12 +1,12 @@
-// Propuesta de prueba del acomodo de fotos (26-dic-2026, "Sí, por favor" de Sebastián): las 8 plantillas de restaurante con
+// Propuesta de prueba del acomodo de fotos (26-dic-2026, "Sí, por favor" de Sebastián; otra vez el 29-dic con lo que corrigió el revisor): las 8 plantillas de restaurante con
 // las fotos y los análisis ya guardados de Coyote Maya, en una página aparte. No está en la lista de ningún negocio, no
 // cambia las propuestas de Coyote Maya y no le escribe a nadie. Gasta una llamada de textos. Una vez.
 import * as edb from '../entrevista/db.js';
 import * as pdb from './db.js';
 
 export const FOLIO = 'vamgfr';
-export const PAGINA = 'pruebaFotos26dic';
-export const CLAVE = 'prueba_acomodo_fotos_26dic';
+export const PAGINA = 'pruebaFotos29dic';
+export const CLAVE = 'prueba_acomodo_fotos_29dic';
 export const LETRAS = ['AG', 'AI', 'AJ', 'AK', 'CD', 'CE', 'CF', 'CG'];
 
 async function deps() {

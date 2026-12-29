@@ -29,7 +29,7 @@ export function paginaOnce(d) {
   const wa = ligaWa(D.wa);
   const R = D.acomodo ? repartidor({ reales: D.reales, platillos: D.platillos, portada: null }) : null;
   const reales = R ? [] : [...D.reales], plats = R ? R.plats : [...D.platillos];
-  const visitaR = R?.local() || null;
+  const visitaR = R?.local({ ancha: true }) || null;
   // La tira de la portada: hasta 3 fotos (lugar primero); el resto va a la tira de platillos y a la galería.
   const tira = [];
   if (R) tira.push(...[R.local({ estricto: true }), R.comida(), R.local()].filter(Boolean));

@@ -151,3 +151,45 @@ test('Estrellas con muchos platillos: "Mira lo que preparamos" lleva al menos 3,
   const f = fotosDe(h.match(/class="eg-gal-fila[\s\S]*?<\/section>/)?.[0] || '', m);
   assert.ok(f.length >= 3, `${f.length}`); assert.ok(f.every((x) => x.que === 'C'));
 });
+
+// 29-dic-2026: lo que rechazó el revisor de la propuesta de prueba.
+const { nombreSinFondo } = await import('../src/generador/kit/acomodo_fotos.js');
+const TODAS = Object.keys(LUGARES);
+
+test('el nombre del platillo no trae lo que hay detrás ni el recipiente de otra cosa', () => {
+  const f = (n) => CASOS.coyote.find((x) => x[3].startsWith(n));
+  const [, , altJ, nomJ] = f('Comida yucateca con salsa verde'), [, , altC, nomC] = f('Chilaquiles');
+  assert.equal(nombreSinFondo(nomJ, altJ), 'Comida yucateca con salsa verde');
+  assert.equal(nombreSinFondo(nomC, altC), 'Chilaquiles verdes con carne');
+  assert.equal(nombreSinFondo('Molcajete de arrachera', 'Molcajete de arrachera con nopales, frente a la barra.'), 'Molcajete de arrachera');
+  assert.equal(nombreSinFondo('Arrachera en molcajete', 'Arrachera servida en molcajete con queso.'), 'Arrachera en molcajete');
+  assert.equal(nombreSinFondo('Tacos con guacamole y limón', 'Tacos con guacamole y limón frente a una pared azul.'), 'Tacos con guacamole y limón');
+  assert.equal(nombreSinFondo('Sopa de lima', ''), 'Sopa de lima');
+  // Los demás nombres de los casos quedan igual.
+  for (const fotos of Object.values(CASOS)) for (const [, , alt, n] of fotos) if (n !== nomJ && n !== nomC) assert.equal(nombreSinFondo(n, alt), n);
+});
+
+test('la misma foto en dos archivos (Google y redes) sale una sola vez, también en "Más de nosotros"', async () => {
+  for (const letra of TODAS) {
+    const m = material('coyote'), plaza = m.fotos[5];
+    // La copia va antes que la original en la lista, el caso difícil.
+    m.usables.unshift({ id: 'copia', clave: 'copia', tipo: 'foto_local', urls: ['https://x.test/copia-plaza.jpg', plaza.url], copia_de: plaza.clave });
+    const h = (await renderPropuestas(brief, m, textos(true), { mapa: 'nuevo', solo: letra })).paginas[0].html;
+    assert.ok(!h.includes('copia-plaza'), `${letra}: sale la copia`);
+    assert.ok(h.includes('coyote-5.jpg'), `${letra}: falta la plaza`);
+  }
+});
+
+test('un marco ancho recibe una foto acostada si la hay del mismo tema', () => {
+  const pie = { url: 'a', tipo: 'foto_local', alt: 'Interior con neón', ancho: 900, alto: 1600 }, acostada = { url: 'b', tipo: 'foto_local', alt: 'Patio interior', ancho: 1600, alto: 900 };
+  assert.equal(repartidor({ reales: [pie, acostada] }).gente({ ancha: true }).url, 'b');
+  assert.equal(repartidor({ reales: [pie, acostada] }).gente().url, 'a');
+  assert.equal(repartidor({ reales: [pie] }).local({ ancha: true }).url, 'a');
+});
+
+test('los detalles de diseño solo entran en las propuestas nuevas', async () => {
+  for (const letra of TODAS) for (const nuevo of [true, false]) {
+    const h = (await renderPropuestas(brief, material('coyote'), textos(nuevo), { mapa: 'nuevo', solo: letra })).paginas[0].html;
+    assert.equal(h.includes('id="acomodo-detalles"'), nuevo && !['AG', 'AK'].includes(letra), `${letra} ${nuevo}`);
+  }
+});

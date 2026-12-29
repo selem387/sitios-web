@@ -48,6 +48,27 @@ export function sinPlatillos(d, reales) {
   return reales.filter((x) => !(propios.has(x.url) && temaFoto(x) === 'comida')).map((x) => (temaFoto(x) === 'comida' ? { ...x, nombre: '' } : x));
 }
 
+/** Nombre de un platillo sin lo que no está en el plato (29-dic-2026, Coyote Maya: "Comida yucateca con salsa verde y
+ *  jaguar", por el mural de atrás; "Chilaquiles… en molcajete", cuando en el molcajete iba la salsa). Compara el nombre con
+ *  la descripción de la misma foto; si no hay de qué dudar, lo deja igual. */
+export function nombreSinFondo(nombre, alt) {
+  let n = String(nombre || '').trim();
+  const a = k0(alt);
+  if (!n || !a || k0(n) === a) return n;
+  const corte = a.search(/\b(frente a|al fondo|de fondo|detras|con vista a)\b/);
+  if (corte > 0) {
+    const delante = new Set(a.slice(0, corte).match(/[a-z0-9]{4,}/g) || []), atras = new Set(a.slice(corte).match(/[a-z0-9]{4,}/g) || []);
+    const [primera, ...resto] = n.split(/(?=\s+(?:con|y|e)\s+|,\s)/i);
+    n = primera + resto.filter((x) => { const w = k0(x).match(/[a-z0-9]{4,}/g) || []; return !w.length || !w.every((y) => atras.has(y) && !delante.has(y)); }).join('');
+  }
+  const m = n.match(/^(.+?)\s+en\s+(molcajete|cazuela|olla|sart[eé]n|comal|taz[oó]n|taza|vaso|copa)$/i);
+  if (m) {
+    const antes = [...a.matchAll(new RegExp(`([a-z0-9]+) (?:servid[oa]s? )?en (?:una? )?${k0(m[2])}\\b`, 'g'))].map((x) => x[1]);
+    if (antes.length && antes.every((w) => w.length > 2 && !k0(m[1]).split(' ').includes(w))) n = m[1];
+  }
+  return n.trim();
+}
+
 const DE_LUGAR = /\b(calle|avenida|colonia|centro|esquina|local|lugar|ambiente|terraza|patio|rincon|ubicad[oa]s?|visitanos|ven a|te esperamos|corazon de|en pleno|aqui)\b/;
 const BEBIDA = /\b(cocktails?|cocteles?|coctel|bebidas?|cervezas?|vinos?|cafes?|lattes?|batidos?|jugos?|frappes?|malteadas?|milkshakes?|limonadas?|margaritas?|tragos?)\b/;
 /** De varias fotos del mismo tema, la que comparte más palabras con el titular; una bebida, solo si el titular habla de eso. */
@@ -80,6 +101,7 @@ export function portadasPorTitular({ reales = [], variantes = [], n = 0, colonia
 /**
  * Reparte las fotos entre los lugares de una plantilla; cada una sale una sola vez.
  * local(): el lugar o su gente; si ya no hay, una de comida (mejor que un hueco). gente(): igual, primero las de personas.
+ * ancha: true prefiere, del mismo tema, una foto acostada (marcos anchos: de una tomada de pie solo se vería la mitad).
  * comida(): un platillo; nunca una del local. sobran(): lo que quedó, el lugar primero.
  */
 export function repartidor({ reales = [], platillos = [], portada = null } = {}) {
@@ -88,15 +110,16 @@ export function repartidor({ reales = [], platillos = [], portada = null } = {})
   const plats = platillos.filter(libre);
   const sacar = (cond) => { const i = fotos.findIndex(cond); return i < 0 ? null : fotos.splice(i, 1)[0].x; };
   const noEsComida = (f) => f.tema !== 'comida';
-  const delLugar = (orden) => {
-    for (const t of orden) { const f = sacar((y) => y.tema === t && !y.temp); if (f) return f; }
+  const acostada = (x) => x.ancho > x.alto * 1.05;
+  const delLugar = (orden, ancha) => {
+    for (const t of orden) { const f = (ancha && sacar((y) => y.tema === t && !y.temp && acostada(y.x))) || sacar((y) => y.tema === t && !y.temp); if (f) return f; }
     return sacar(noEsComida);
   };
   const comida = () => sacar((f) => f.tema === 'comida' && !f.temp) || sacar((f) => f.tema === 'comida') || plats.pop() || null;
   return {
     plats, comida,
-    local: ({ estricto = false } = {}) => delLugar(['local', 'gente', 'otra']) || (estricto ? null : comida()),
-    gente: ({ estricto = false } = {}) => delLugar(['gente', 'local', 'otra']) || (estricto ? null : comida()),
+    local: ({ estricto = false, ancha = false } = {}) => delLugar(['local', 'gente', 'otra'], ancha) || (estricto ? null : comida()),
+    gente: ({ estricto = false, ancha = false } = {}) => delLugar(['gente', 'local', 'otra'], ancha) || (estricto ? null : comida()),
     hayLocal: () => fotos.filter(noEsComida).length,
     hayComida: () => fotos.length - fotos.filter(noEsComida).length + plats.length,
     sobran: () => { const r = [...fotos.filter((f) => noEsComida(f) && !f.temp), ...fotos.filter((f) => !noEsComida(f)), ...fotos.filter((f) => noEsComida(f) && f.temp)].map((f) => f.x); fotos.length = 0; return [...r, ...plats.splice(0)]; },

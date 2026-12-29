@@ -849,7 +849,7 @@ async function procesarMaterialesBase(entrevistaId, brief = {}, { aceptarLoQueHa
     const r = esPlatilloServido(r0, brief.negocio?.arquetipo) ? { ...r0, aislable: false, sin_fondo: null } : r0;
     const original = copias.get(a.id);
     // Copia de otra foto: no se muestra; cuenta como usada a través de la foto que se queda.
-    res.usables.push({ id: a.id, clave: a.clave, tipo: r.tipo, urls: original ? [...urlsDe(a, r), ...urlsDe(original.a, original.r)] : urlsDe(a, r) });
+    res.usables.push({ id: a.id, clave: a.clave, tipo: r.tipo, urls: original ? [...urlsDe(a, r), ...urlsDe(original.a, original.r)] : urlsDe(a, r), ...(original ? { copia_de: original.a.clave } : {}) });
     if (original) continue;
     if (esSalon(brief) && /^(?:sal[oó]n|sala|est[eé]tica|barber[ií]a|interior|local|espacio|fachada)/i.test(r.nombre || '')) { r.nombre = 'Trabajo del salón'; r.articulo = 'el'; } // decía "me interesa los salones de belleza"
     const f = ficha(a, r, { sin_fondo: r.sin_fondo?.url || null, personas: r.personas, captura: r.es_captura, calidad: r.calidad });
