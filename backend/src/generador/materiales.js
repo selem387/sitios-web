@@ -657,7 +657,9 @@ export async function textoPromocion(a, r, { negocio = '', leer = null } = {}) {
 }
 
 /** ¿El texto de una promoción trae de verdad un precio o un descuento? Una tarjeta de lealtad no lo es. */
-export const esOferta = (t, alt = '') => { const x = [t?.titulo, t?.precio, t?.descripcion].filter(Boolean).join(' '); return /[$%]|\b\d ?x ?\d\b|descuento/i.test(x) && !/lealtad|cliente frecuente|\btaza|\bsellos?\b/i.test(`${x} ${alt}`); };
+export const esOferta = (t, alt = '') => { const x = [t?.titulo, t?.precio, t?.descripcion].filter(Boolean).join(' '); return /[$%]|\b\d ?x ?\d\b|descuento/i.test(x) && !/lealtad|fideli[zd]|cliente frecuente|\btaza|\bsellos?\b/i.test(`${x} ${alt}`); };
+/** ¿Es la tarjeta de lealtad del negocio? */
+export const esLealtad = (t, alt = '') => /lealtad|fideli[zd]|cliente frecuente/i.test([t?.titulo, t?.descripcion, alt].filter(Boolean).join(' '));
 /** ¿La foto la tomó el sistema de su ficha de Google o de sus redes (no la mandó el negocio)? */
 export const laTomamos = (a) => /Google Maps|^De su |^Promoción en su |^Publicación de su |^Foto de perfil de sus redes/i.test(a?.nota || '') || a?.origen === 'redes';
 
@@ -903,6 +905,8 @@ async function procesarMaterialesBase(entrevistaId, brief = {}, { aceptarLoQueHa
     const fuera = new Set(res.promociones.filter((f) => tomadas.has(f.clave) && !esOferta(f.texto, f.alt)).map((f) => f.clave));
     for (const f of res.promociones) console.log(`[materiales] promoción de salón ${f.clave}: ${fuera.has(f.clave) ? 'no se pone' : 'se pone'} · ${String(analisis.find((x) => x.a.clave === f.clave)?.a.nota || 'sin nota').slice(0, 40)} · ${String(f.alt || '').slice(0, 90)}`);
     if (fuera.size) for (const k of ['promociones', 'usables']) res[k] = res[k].filter((f) => !fuera.has(f.clave));
+    // La que mandó el negocio se usa, pero con su nombre: una tarjeta de lealtad no es una promoción.
+    for (const f of res.promociones) if (esLealtad(f.texto, f.alt)) for (const u of res.usables) if (u.clave === f.clave) u.titulo = 'Tarjeta de lealtad';
   }
   if (esSalon(brief)) for (const k of ['trabajos', 'local']) res[k].sort((p, q) => (p.calidad === 'regular') - (q.calidad === 'regular'));
   res.hero = elegida && /^foto_/.test(elegida.r.tipo) && elegida.r.contenido.ancho >= MIN_HERO ? { url: elegida.r.contenido.url, alt: elegida.r.descripcion, tipo: elegida.r.tipo } : candidatas[0] || null;

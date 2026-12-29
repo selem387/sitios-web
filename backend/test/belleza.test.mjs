@@ -206,3 +206,11 @@ test('una taza con su tarjeta de lealtad no es promoción, y las frases de relle
   const t = cuidarSalon({ negocio: { nombre: 'Luna' }, oferta: { items: [] } }, { variantes: [{ titular: 'Tu corte de cabello, hecho con atención real', subtitulo: 'Cada corte empieza con escucha, no con tijeras. Escríbenos.', cta: 'Envíanos una foto' }] }).textos.variantes[0];
   assert.doesNotMatch(`${t.titular} ${t.subtitulo}`, /atención real|escucha/); assert.equal(t.cta, 'Agenda tu cita');
 });
+
+test('la tarjeta de lealtad que mandó el negocio va con su nombre, no como promoción', async () => {
+  const { esLealtad } = await import('../src/generador/materiales.js'), { completarMaterial } = await import('../src/generador/validar_material.js');
+  assert.ok(esLealtad(null, 'Tarjeta de fidelización con perforaciones numeradas y taza')); assert.ok(!esLealtad({ titulo: '2x1 en manicure' }, 'Anuncio'));
+  const html = '<main><section id="servicios"></section></main>', u = (o) => ({ clave: 'a', tipo: 'promocion', urls: ['https://x.mx/a.jpg'], ...o });
+  const una = completarMaterial(html, { usables: [u({ titulo: 'Tarjeta de lealtad' })] }).html; assert.match(una, /<h2>Tarjeta de lealtad<\/h2>/); assert.doesNotMatch(una, /Promoci/);
+  assert.match(completarMaterial(html, { usables: [u({})] }).html, /<h2>Promociones<\/h2>/);
+});

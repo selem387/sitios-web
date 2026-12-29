@@ -102,7 +102,7 @@ const PASOS = {
   async revision(a, n, D) {
     const { inicial, final, metodo } = await D.revisar(n, { regenerar: !(a.ensayo && dolares(a.gasto || {}) > 0.5) }); // un ensayo no gasta en hacerlas otra vez
     const paginas = { al_inicio: inicial.buenas, buenas: final.buenas, total: final.total, metodo, motivos: (final.motivos || []).slice(0, 6) };
-    console.log(`[anuncio] ${n.folio} revisión de sus páginas: pasan ${final.buenas} de ${final.total} (${metodo})${paginas.motivos.length ? ` · ${paginas.motivos.join(' | ').slice(0, 500)}` : ''}`);
+    console.log(`[anuncio] ${n.folio} revisión de sus páginas: pasan ${final.buenas} de ${final.total} (${metodo})${paginas.motivos.length ? ` · ${paginas.motivos.map((m) => String(m).slice(0, 260)).join(' | ')}` : ''}`);
     if (final.veredicto !== 'aprobada' || final.buenas < MINIMO_PAGINAS) {
       await poner(a.id, { revision: { ...a.revision, paginas } });
       return aPersona(a, `solo ${final.buenas} de sus ${final.total} páginas pasaron la revisión y hacen falta ${MINIMO_PAGINAS}. ${paginas.motivos.slice(0, 2).join('; ')}`.slice(0, 600));
