@@ -104,6 +104,6 @@ body.l-tablero .contacto .datos{grid-template-columns:repeat(auto-fit,minmax(200
 body.l-tablero .datos b{font:400 14px/1.3 var(--fc);text-decoration:underline;text-underline-offset:3px;margin-bottom:6px}
 body.l-tablero .datos p{font-size:15px}
 body.l-tablero .btn{border-radius:10px;background:#000;color:#FFF;font-weight:400}
-.tb-gigante{font:300 clamp(48px,11vw,170px)/1 var(--fc);letter-spacing:-.03em;color:rgba(0,0,0,.14);white-space:nowrap;overflow:hidden;padding:30px clamp(10px,1.4vw,24px) 0;margin:0}
+.tb-gigante{font:300 clamp(48px,11vw,170px)/1 var(--fc);letter-spacing:-.03em;color:rgba(0,0,0,.14);white-space:nowrap;overflow:hidden;padding:30px clamp(10px,1.4vw,24px) .22em;margin:0}
 body.l-tablero footer{margin-top:0;border-top:0;text-align:left;padding-left:clamp(10px,1.4vw,24px)}
 `;

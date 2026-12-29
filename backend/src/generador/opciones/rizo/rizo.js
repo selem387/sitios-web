@@ -54,7 +54,7 @@ export function sello(nombre, clase = '') {
 /** El logotipo en HTML (firma + resto). */
 export function logotipo(nombre, clase) {
   const { firma, resto } = partesNombre(nombre);
-  return `<span class="rz-logo-t ${clase}" style="--n:${Math.max(4, [...firma].length)}"><span class="rz-firma">${esc(firma)}</span>${resto ? `<span class="rz-resto">${esc(resto)}</span>` : ''}</span>`;
+  return `<span class="rz-logo-t ${clase}${/[gjpqyç]/.test(firma.slice(1)) ? ' baja' : ''}" style="--n:${Math.max(4, [...firma].length)}"><span class="rz-firma">${esc(firma)}</span>${resto ? `<span class="rz-resto">${esc(resto)}</span>` : ''}</span>`;
 }
 
 /** Portada: la foto del salón oscurecida a pantalla completa y el logotipo enorme encima. */
@@ -168,6 +168,8 @@ body.l-rizo img,body.l-rizo figure{border-radius:0}
 .rz-resto{font:600 1em/1 'Gothic A1',sans-serif;letter-spacing:.18em;text-transform:uppercase;white-space:nowrap}
 .rz-logo-t.lt-grande .rz-firma{font-size:min(360px,calc(82vw / (var(--n) * .36)));line-height:.9;padding:0 .2em 0 .08em}
 .rz-logo-t.lt-grande .rz-resto{font-size:clamp(20px,2.6vw,38px);justify-self:end;margin-top:-.4em;margin-right:.2em}
+/* La g, la j, la p, la q y la y de la firma bajan y cruzaban el resto del nombre. */
+.rz-logo-t.lt-grande.baja .rz-resto{margin-top:calc(min(360px,82vw / (var(--n) * .36)) * .2)}
 .rz-logo-t.lt-barra{display:inline-flex;align-items:baseline;gap:6px}
 .rz-logo-t.lt-barra .rz-firma{font-size:44px;line-height:.8}
 .rz-logo-t.lt-barra .rz-resto{font-size:13px}

@@ -238,11 +238,11 @@ body.l-divan .dv-tjs h3{font-size:15px;font-weight:500;letter-spacing:0;margin:0
 .dv-pista{display:flex;overflow-x:auto;scroll-snap-type:x mandatory;scrollbar-width:none}
 .dv-pista::-webkit-scrollbar{display:none}
 body.l-divan .dv-op{flex:0 0 100%;scroll-snap-align:start;margin:0;border:0;border-radius:0;box-shadow:none;background:var(--dv-marca);color:#FFFFFF;min-height:clamp(440px,40vw,580px);padding:clamp(14px,1.2vw,18px);display:flex;flex-direction:column}
-.dv-quien{margin:0;display:flex;flex-direction:column;font:400 12px/1.4 'Inter Tight',sans-serif}
+.dv-quien{margin:0;display:flex;flex-direction:column;font:400 14px/1.4 'Inter Tight',sans-serif;color:#FFFFFF}
 .dv-quien b{font-weight:400}
 .dv-quien span{opacity:.7}
 .dv-cita{margin:auto 0 0;font:400 clamp(22px,2.2vw,32px)/1.25 'Inter Tight',sans-serif;letter-spacing:-.01em;max-width:24em;padding-bottom:clamp(40px,5vw,70px)}
-body.l-divan .dv-op cite{font:400 13px/1.3 'Inter Tight',sans-serif;font-style:normal;opacity:.85}
+body.l-divan .dv-op cite{font:500 16px/1.3 'Inter Tight',sans-serif;font-style:normal;color:#FFFFFF!important;opacity:1!important}
 .dv-cap{display:grid;place-items:center}
 .dv-cap img{max-width:100%;max-height:520px;height:auto}
 .dv-flechas{position:absolute;right:clamp(14px,1.2vw,18px);bottom:clamp(14px,1.2vw,18px);display:flex;gap:6px}

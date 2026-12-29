@@ -447,6 +447,10 @@ body.l-balanza .wa{background:var(--bz-tinta)}
   .bz-barra-b{display:none}
   .bz-menu{margin-left:auto!important}
   .bz-hero-tjs,.bz-hero-tjs.n1{grid-template-columns:minmax(0,1fr)}
+  /* En celular la foto va arriba y entera: con las tarjetas encima tapaban la cara de quien salía (28-dic-2026, George Márquez Salón). */
+  body.l-balanza .bz-hero .bz-hero-foto{position:relative;height:74vw}
+  body.l-balanza .bz-hero .bz-hero-foto::after{background:linear-gradient(180deg,rgba(8,12,13,.1) 60%,var(--bz-tinta) 100%)}
+  body.l-balanza .bz-hero:not(.sin-foto) .bz-in{min-height:0;padding-top:22px}
   .bz-tjs-g,.bz-tjs-c,.bz-tjs-c.n2,.bz-tjs-c.n3,.bz-tjs-c.t3{grid-template-columns:minmax(0,1fr)}
   .bz-tjs-c li{min-height:0}
   .bz-tj-pie,.bz-tjs-c .bz-tj-pie{justify-content:flex-start}
