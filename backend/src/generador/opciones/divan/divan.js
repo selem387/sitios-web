@@ -298,6 +298,9 @@ body.l-divan .dv-contacto h3{font-size:13px;font-weight:400;letter-spacing:0;col
 .dv-contacto a:not(.dv-boton):hover{color:#FFFFFF}
 .dv-contacto nav{display:flex;flex-direction:column;gap:6px}
 .dv-contacto nav a{font:400 13px/1.4 'Inter Tight',sans-serif}
+/* Sobre el pie negro el botón gris casi no se veía. */
+.dv-contacto .dv-boton.gris{background:#FFFFFF;color:#0A0A0A!important}
+.dv-contacto .dv-boton.gris:hover{background:#EDEDE8}
 body.l-divan .dv-pie{margin:0;border:0;background:var(--dv-negro);color:#77776F;padding:18px 0 90px;border-top:1px solid #222220}
 .dv-pie p{margin:0;font:400 12px/1.5 'Inter Tight',sans-serif}
 body.l-divan .dv-pie a:not(.pie-logo){background:none;border:0;padding:0;color:inherit;text-decoration:underline}
