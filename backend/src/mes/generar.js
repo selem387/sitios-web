@@ -362,6 +362,14 @@ export async function conservar(f) {
   await guardar(f);
   return true;
 }
+/** Lo frenaron a la mitad: los que no se alcanzaron a hacer se quedan con su video de antes, y vuelve a la cola solo para cerrar con los que sí salieron. → ¿se pudo? */
+export async function cerrarConLoQueHay(f) {
+  for (const p of f.publicaciones) if (p.anterior && p.estado !== 'lista') volver(p);
+  if (f.publicaciones.some((p) => ['pendiente', 'reescribir'].includes(p.estado))) return false;
+  Object.assign(f, { estado: 'videos', error: null });
+  await guardar(f);
+  return true;
+}
 const volver = (p) => { const v = p.version; for (const k of ['oferta', 'tendencia', 'fecha', 'vence', 'fecha_local', 'estrena', 'revisor', 'objetivo']) if (!(k in p.anterior)) delete p[k]; Object.assign(p, p.anterior, { version: v, estado: 'lista', aviso: NO_SALIO }); for (const k of ['anterior', 'queda', 'por_fotos', 'respaldo', 'fijo', 'espera']) delete p[k]; return p; };
 /** Las fotos se miran una sola vez; después se usa lo que quedó guardado. */
 async function verFotos(f, m, { deps = {}, L }) {
@@ -643,7 +651,7 @@ export async function preparar(id, { log = (t) => console.log(`[mes] ${t}`), dep
       if (!cola.length) break;
       let caido = null;
       await Promise.all(Array.from({ length: A_LA_VEZ }, async (_, i) => {
-        for (let p; !(caido ||= parar()) && (p = tomarDe(cola, i === 0));) {
+        for (let p; cola.length && !(caido ||= parar()) && (p = tomarDe(cola, i === 0));) { // sin nada en la fila no hay por qué frenar
           await hacerUna(n, f.mes, p, m, { colores, deps, aMano: escritas.has(huella(p)), revisada: f.flotante && !n.anuncio_en });
           L(`${p.n} ${p.formato}: ${p.estado}${p.motivo ? ` (${p.motivo})${p.ultimo ? ` ${p.ultimo}` : ''}` : ''}${p.aviso ? ` aviso: ${p.aviso}` : ''}${p.estado === 'lista' ? ` | ${p.duracion}s | voz: ${p.oido || '(sin oír)'} | ${p.video}` : ''}`);
           // El publicador caído o sin la ruta no es culpa de la publicación: no le gasta intentos y se sigue después.

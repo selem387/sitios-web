@@ -163,7 +163,7 @@ async function capturas(url, ancho, tramos) {
 }
 
 async function juzgar(o, n, caps, { pedir = pedirJSON, revs = [] } = {}) {
-  const contenido = [{ type: 'text', text: `Negocio: ${n.nombre} (${n.giro || n.tipo || 'negocio local'}, Mérida). Propuesta ${o.numero} de su página web.\n\nREGLAS:\n${REGLAS.map(([k, t]) => `- ${k}: ${t}`).join('\n')}${textoRevisiones(revs)}` }];
+  const contenido = [{ type: 'text', text: `Negocio: ${n.nombre} (${n.giro || n.tipo || 'negocio local'}, ${n.agencia ? n.direccion || 'México' : 'Mérida'}). Propuesta ${o.numero} de su página web.\n\nREGLAS:\n${REGLAS.map(([k, t]) => `- ${k}: ${t}`).join('\n')}${textoRevisiones(revs)}` }];
   for (const c of caps) {
     contenido.push({ type: 'text', text: c.vista });
     contenido.push({ type: 'image', source: { type: 'url', url: c.url } });

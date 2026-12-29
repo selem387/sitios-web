@@ -219,6 +219,8 @@ export async function historialSesion(n, { q = null, cuantos = 30 } = {}) {
 export function opcionesEditor(n, { negocio = false, prueba = false } = {}) {
   // El negocio ve las mismas que en su página (paraNegocio, 22-dic-2026). El equipo (17-dic-2026, Sebastián): primero las 4 del paquete en el mismo orden y, con el
   // botón "Ver las otras N", las de reserva y las ocultas (extra: true), para cambiar alguna.
+  // Una agencia abre las de su cliente con ?eq=1: ve solo las que ve su cliente, con el mismo número.
+  if (n.agencia && negocio && prueba) return visibles(n).map((o, k) => ({ i: o.i, etq: `Página ${k + 1}`, nombre: o.nombre || '', oculta: false, extra: false }));
   return negocio && !prueba ? paraNegocio(n).map((o, k) => ({ i: o.i, etq: `Opción ${k + 1}`, nombre: o.nombre || '', oculta: false, extra: false }))
     : ordenRevisor(n).map((o) => ({ i: o.i, etq: `Propuesta ${o.i}`, nombre: o.nombre || '', oculta: o.oculta, reserva: o.reserva, extra: o.extra, puntaje: puntajesDe(n).get(o.i) ?? null }));
 }
@@ -305,7 +307,7 @@ export function paginaEditor(n, i, { hist = [], chat = null, negocio = false, ba
   const nota = negocio ? 'Escribe qué le cambiarías y lo vas viendo a la derecha. Sin costo.' : 'La vista de la derecha se actualiza sola, también con lo que cambies desde Telegram. Solo el equipo ve esta pantalla.';
   const lista = negocio ? null : accionesLista(n, i, etapa, nuevo);
   const links = negocio
-    ? `<div class="mas-p" id="masP"><button type="button" id="orig" class="b-orig">Regresar a la original</button></div>${enRecorrido(n) && !prueba && n.pago_estado !== 'pagado' ? `<form method="post" action="${base}/r/${esc(n.folio)}/elegir/${i}" style="display:contents"><button type="submit" class="b-quiero">Me gusta así, la quiero</button></form>` : `<a class="b-quiero" href="${base}/w/${esc(n.folio)}/${i}">Me gusta así, la quiero</a>`}`
+    ? `<div class="mas-p" id="masP"><button type="button" id="orig" class="b-orig">Regresar a la original</button></div>${n.agencia && prueba ? '' : enRecorrido(n) && !prueba && n.pago_estado !== 'pagado' ? `<form method="post" action="${base}/r/${esc(n.folio)}/elegir/${i}" style="display:contents"><button type="submit" class="b-quiero">Me gusta así, la quiero</button></form>` : `<a class="b-quiero" href="${base}/w/${esc(n.folio)}/${i}">Me gusta así, la quiero</a>`}`
     : `<div class="mas-p" id="masP">${lista.quitar}<a class="b-azul" href="https://${esc(dominio)}/p/${esc(n.folio)}/${i}?eq=1" target="_blank" rel="noopener">Vista del negocio</a><a class="b-azul" href="/negocios">Volver a la lista</a>${lista.faltan || ''}</div>${lista.aprobar}<button type="submit" form="salirF" class="b-salir b-ancho">Cerrar sesión</button>`;
   const saludo = negocio ? `¿Qué le cambiarías a esta opción? Por ejemplo: "pon el título más grande", "cambia el color a verde", "quita la sección de equipo".`
     : `Aquí revisas las propuestas de ${n.nombre}. Pídeme cambios a la que ves a la derecha (la ${i}), califícalas ("la 6: 8"), oculta las que no sirvan o pide el WhatsApp del negocio. Es la misma plática que en Telegram.`;

@@ -19,6 +19,7 @@ import { paraOperadora } from './fotos_dueno.js';
 import { PLANES, planDe } from '../calendario/index.js';
 import { alContratar, avisoConectar, cualDia, mesFijo } from './fechas.js';
 import { enRecorrido, pasoDe } from '../prospectos/recorrido.js';
+import { primeroDe } from '../prospectos/que_primero.js';
 import { NOMBRE_RED, mensualDe, redUnica } from '../prospectos/oferta.js';
 
 const MERIDA_MS = 6 * 3600e3, DIA = 86400e3;
@@ -106,7 +107,8 @@ function fichaMes(f, { ahora }) {
   // Una sola liga (recorrido.js): sus publicaciones y los planes van en la misma, no hay más mensajes que mandar.
   if (rec) {
     x.estado = m.plan ? `Eligió ${dicePlan(m.plan)}. Falta su pago` : rec.dominio_en ? `Eligió su página${f.dominio_elegido ? ` y ${f.dominio_elegido}` : ' y dejó su dominio para después'}. No ha elegido plan`
-      : rec.eligio_en ? (m.abierto_en ? `Eligió su página y abrió sus publicaciones ${cuando(m.abierto_en)}${m.dias_vistos ? `, vio ${m.dias_vistos}` : ''}. Le falta su dominio` : 'Eligió su página. No ha visto sus publicaciones') : `Listas las ${m.listas}. Van en la misma liga que sus propuestas`;
+      : rec.eligio_en ? (m.abierto_en ? `Eligió su página y abrió sus publicaciones ${cuando(m.abierto_en)}${m.dias_vistos ? `, vio ${m.dias_vistos}` : ''}. Le falta su dominio` : 'Eligió su página. No ha visto sus publicaciones')
+        : rec.primero === 'publicaciones' ? `Quiso ver primero sus publicaciones${m.abierto_en ? `: las abrió ${cuando(m.abierto_en)}${m.dias_vistos ? `, vio ${m.dias_vistos}` : ''}` : ''}. No ha elegido página` : rec.primero ? 'Quiso ver primero su sitio. No ha elegido página' : `Listas las ${m.listas}. Van en la misma liga que sus propuestas`;
     return x;
   }
   const lleva = m.dias_vistos ? `, vio ${m.dias_vistos}` : '';
@@ -168,19 +170,19 @@ export async function alEvento(cal, ev, { avisar = null } = {}) {
   return {};
 }
 
-/* ---------------- La liga única (prospectos/recorrido.js): página → publicaciones → dominio → plan → redes ---------------- */
+/* ---------------- La liga única (prospectos/recorrido.js): página y publicaciones, en el orden que eligió → dominio → plan → redes ---------------- */
 const sitioDe = async () => `https://${(await import('../prospectos/correos.js')).DOMINIOS()[0]}`;
 /** Lo que sigue desde su calendario, o null si no va en la liga única o ya contrató. */
 export async function enLiga(cal, x) {
   if (!x?.n || x.pagado || !enRecorrido(x.n)) return null;
   const paso = pasoDe(x.n), sitio = await sitioDe();
-  return { paso, sigue: paso === 'plan' ? { url: `/calendario/${cal.token}/plan`, boton: 'Elegir mi plan' } : paso === 'pagina' ? { url: `${sitio}/p/${x.n.folio}`, boton: 'Elegir mi página' } : { url: `${sitio}/r/${x.n.folio}/dominio`, boton: 'Elegir mi dominio' } };
+  return { paso, primero: primeroDe(x.n), sigue: paso === 'plan' ? { url: `/calendario/${cal.token}/plan`, boton: 'Elegir mi plan' } : paso === 'pagina' ? { url: `${sitio}/r/${x.n.folio}/pagina`, boton: 'Elegir mi página' } : { url: `${sitio}/r/${x.n.folio}/dominio`, boton: 'Elegir mi dominio' } };
 }
 /** Lo que enseña el paso de los planes, o null si no va en la liga única. */
 export async function pasoPlan(cal, x, { ahora = new Date() } = {}) {
   if (!enRecorrido(x.n)) return null;
   const { tocaMesGratis } = await import('../prospectos/oferta.js'), sitio = await sitioDe(), n = x.n;
-  return { dominio: n.dominio_elegido || '', gratisHasta: tocaMesGratis(n) ? fechaLarga(finRegalo(mesFijo(cal), ahora)) : '',
+  return { primero: primeroDe(n), dominio: n.dominio_elegido || '', gratisHasta: tocaMesGratis(n) ? fechaLarga(finRegalo(mesFijo(cal), ahora)) : '',
     enlaces: [[`/calendario/${cal.token}`, 'Ver mis publicaciones'], [`${sitio}/r/${n.folio}/dominio`, n.dominio_elegido ? 'Cambiar de dominio' : 'Elegir mi dominio'], [`${sitio}/p/${n.folio}?elegir=1`, 'Cambiar de página']] };
 }
 /** A dónde regresa si no paga. */

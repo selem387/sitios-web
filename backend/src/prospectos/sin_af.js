@@ -78,7 +78,7 @@ export async function rehacerSinAFTodos({ tope = Infinity } = {}) {
   const RA = await import('./revision_auto.js');
   const RAp = await import('./rehacer_aprobadas.js');
   const { mapaNuevo, suspendidas } = await import('../generador/giros/index.js');
-  const todos = (await pdb.q(`SELECT n.* FROM prospeccion.negocios n WHERE NOT n.baja AND n.token IS NOT NULL AND n.entrevista_id IS NOT NULL
+  const todos = (await pdb.q(`SELECT n.* FROM prospeccion.negocios n WHERE NOT n.baja AND n.token IS NOT NULL AND n.entrevista_id IS NOT NULL AND ${pdb.SIN_AGENCIA('n')}
     AND jsonb_array_length(coalesce(n.opciones, '[]'::jsonb)) > 0`)).rows;
   const conAF = todos.filter((n) => letrasDe(n, letraDe).some((l) => A_F.test(l)));
   const hechos = new Set((await pdb.q(`SELECT clave FROM prospeccion.config WHERE clave LIKE $1`, [`${CLAVE}_n_%`])).rows.map((x) => x.clave.slice(`${CLAVE}_n_`.length)));

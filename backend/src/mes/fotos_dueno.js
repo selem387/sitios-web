@@ -288,7 +288,7 @@ export async function tocaPedir({ ahora = new Date(), limite = TOPE_DIA } = {}) 
   return (await pdb.q(`SELECT n.*, m.id AS mes_id, m.calendario, m.publicaciones, m.fotos AS fotos_mes, v.destino FROM prospeccion.negocios n
     JOIN LATERAL (SELECT x.* FROM prospeccion.meses x WHERE x.negocio_id=n.id AND x.calendario IS NOT NULL ORDER BY x.mes DESC LIMIT 1) m ON true
     LEFT JOIN prospeccion.envios v ON v.negocio_id=n.id AND v.canal='whatsapp' AND v.paso=0 AND v.estado IN ('manual','enviado')
-    WHERE NOT n.baja AND NOT n.prueba AND n.entrevista_id IS NOT NULL AND coalesce(n.pago_estado,'') <> 'baja' AND m.estado IN ('listo','videos')
+    WHERE NOT n.baja AND NOT n.prueba AND ${pdb.SIN_AGENCIA('n')} AND n.entrevista_id IS NOT NULL AND coalesce(n.pago_estado,'') <> 'baja' AND m.estado IN ('listo','videos')
       AND (m.revisado_en IS NOT NULL OR m.enviado_en IS NOT NULL OR m.pagado_en IS NOT NULL)
       AND m.abierto_en IS NOT NULL AND m.visto_en < $1 AND m.visto_en > $2 AND jsonb_typeof(m.fotos)='array' AND jsonb_array_length(m.fotos) BETWEEN 1 AND $3
       AND m.fotos_dueno->>'pedidas_en' IS NULL AND m.fotos_dueno->>'ultima_en' IS NULL

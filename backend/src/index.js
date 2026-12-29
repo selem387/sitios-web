@@ -28,6 +28,8 @@ import { registerIapropRoutes } from './panel/iaprop.js';
 import { registerProspectosRoutes } from './prospectos/rutas.js';
 import { registerSenalesRoutes } from './senales/rutas.js';
 import { registerCalendarioRoutes } from './calendario/index.js';
+import { middlewarePlataforma } from './agencias/index.js';
+import { iniciar as iniciarAgencias } from './agencias/produccion.js';
 import { middlewareDominios } from './generador/dominios.js';
 import { middlewareFavicon } from './chat/favicon_websites.js';
 import { registrarSalir, middlewareSinCache } from './cuentas/salir.js';
@@ -59,6 +61,8 @@ app.use('*', async (c, next) => {
 app.use('*', middlewareFavicon());
 // Con sesión de timewins.ai, páginas y datos sin caché (cerrar sesión + Atrás no muestra nada privado).
 app.use('*', middlewareSinCache());
+// plataforma.timewins.ai (agencias/). Antes de CORS: ninguna otra página puede leer lo de una agencia, ni siquiera otra de timewins.ai.
+app.use('*', middlewarePlataforma());
 app.use('*', cors({
   origin: (origin) => origin || '*',
   credentials: true,
@@ -156,6 +160,10 @@ registerIntegrationRoutes(app, ctx);
 { const R = await import('./referidos/index.js'); R.rutasReferidos(app); if (process.env.NODE_ENV !== 'test') R.iniciarBarrido(); }
 // Conexión de redes de clientes fijos desde los enlaces cortos de timewins.ai (27-dic-2026).
 { const K = await import('./referidos/conectar_corto.js'); K.rutasConectarCorto(app); if (process.env.NODE_ENV !== 'test') setTimeout(() => K.diagnostico().catch((err) => console.error('[redes conectar]', err.message)), 30000).unref?.(); }
+// Clientes de las agencias: sus páginas y publicaciones se hacen de fondo (agencias/produccion.js).
+if (process.env.NODE_ENV !== 'test') setTimeout(iniciarAgencias, 50000).unref?.();
+// Publicaciones del mes de Cheranguerán, a su hora y solo en sus cuentas (29-dic-2026): referidos/programa_cliente.js.
+if (process.env.NODE_ENV !== 'test') import('./referidos/programa_cliente.js').then((m) => m.iniciar()).catch((err) => console.error('[programa]', err.message));
 // Fotos de cada platillo de La Trankera (21-dic-2026): primero el diagnóstico en el registro (panel/fotos_platillos.js).
 // Liga para que La Trankera conecte su Facebook (21-dic-2026): queda en el registro una vez que el publicador da la que dura días.
 if (process.env.NODE_ENV !== 'test') Promise.all([import('./referidos/liga_operador.js'), import('./panel/fotos_platillos.js')]).then(([L, F]) => L.iniciarLigaTrankera({ unaVez: F.unaVez })).catch((err) => console.error('[redes trankera]', err.message));

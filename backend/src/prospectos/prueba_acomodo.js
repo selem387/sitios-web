@@ -5,8 +5,8 @@ import * as edb from '../entrevista/db.js';
 import * as pdb from './db.js';
 
 export const FOLIO = 'vamgfr';
-export const PAGINA = 'pruebaFotos29dic';
-export const CLAVE = 'prueba_acomodo_fotos_29dic';
+export const PAGINA = 'pruebaFotos29dicD';
+export const CLAVE = 'prueba_acomodo_fotos_29dicD';
 export const LETRAS = ['AG', 'AI', 'AJ', 'AK', 'CD', 'CE', 'CF', 'CG'];
 
 async function deps() {

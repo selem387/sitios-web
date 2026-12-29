@@ -7,7 +7,7 @@ import assert from 'node:assert/strict';
 delete process.env.RESTAURANTE_AF;
 process.env.RENDER_URL = ''; process.env.PUBLIC_URL = 'https://ejemplo.test';
 const { renderPropuestas } = await import('../src/generador/propuestas_html.js');
-const { temaFoto, deTemporada, portadasPorTitular, repartidor } = await import('../src/generador/kit/acomodo_fotos.js');
+const { temaFoto, deTemporada, portadasPorTitular, portadaSinLetrero, repartidor } = await import('../src/generador/kit/acomodo_fotos.js');
 
 const CASOS = {
   barrita: [
@@ -190,6 +190,42 @@ test('un marco ancho recibe una foto acostada si la hay del mismo tema', () => {
 test('los detalles de diseño solo entran en las propuestas nuevas', async () => {
   for (const letra of TODAS) for (const nuevo of [true, false]) {
     const h = (await renderPropuestas(brief, material('coyote'), textos(nuevo), { mapa: 'nuevo', solo: letra })).paginas[0].html;
-    assert.equal(h.includes('id="acomodo-detalles"'), nuevo && !['AG', 'AK'].includes(letra), `${letra} ${nuevo}`);
+    assert.equal(h.includes('id="acomodo-detalles"'), nuevo && letra !== 'AG', `${letra} ${nuevo}`);
+  }
+});
+
+test('el correo lleva el tamaño que lo deja en un renglón (Bistró y Cantina)', async () => {
+  const b = { ...brief, contacto: { ...brief.contacto, email: 'coyotemayarestaurante@hotmail.com' } };
+  for (const [letra, em] of [['AI', 0.6], ['AJ', 0.66]]) {
+    const h = (await renderPropuestas(b, material('coyote'), textos(true), { mapa: 'nuevo', solo: letra })).paginas[0].html;
+    assert.ok(h.includes(`--letras:${(33 * em).toFixed(1)}`), letra);
+  }
+});
+
+test('un correo largo se parte antes de la arroba, no a media palabra; lo ya hecho no cambia', async () => {
+  const b = { ...brief, contacto: { ...brief.contacto, email: 'coyotemayarestaurante@hotmail.com' } };
+  for (const letra of TODAS) for (const nuevo of [true, false]) {
+    const h = (await renderPropuestas(b, material('coyote'), textos(nuevo), { mapa: 'nuevo', solo: letra })).paginas[0].html;
+    assert.ok(h.includes('href="mailto:coyotemayarestaurante@hotmail.com"'), letra);
+    assert.equal(h.includes('coyotemayarestaurante<wbr>@hotmail.com'), nuevo, `${letra} ${nuevo}`);
+  }
+});
+
+test('la portada con el titular encima (AK) no usa una foto con el letrero del negocio, si hay otra del lugar', async () => {
+  const fotos = material('coyote').fotos.concat(material('coyote').local || []).filter((x) => x.url);
+  const letrero = fotos.find((x) => /menús laterales/.test(x.alt));
+  assert.ok(letrero);
+  const otra = portadaSinLetrero(letrero, fotos);
+  assert.notEqual(otra.url, letrero.url);
+  assert.equal(temaFoto(otra), 'local');
+  assert.ok(!deTemporada(otra));
+  assert.equal(portadaSinLetrero(letrero, [letrero]).url, letrero.url, 'sin otra foto se queda la misma');
+  assert.equal(portadaSinLetrero(otra, fotos).url, otra.url, 'una portada sin letrero no cambia');
+});
+
+test('los íconos de redes sin liga miden lo mismo que los demás en AI, AJ y AK', async () => {
+  for (const letra of ['AI', 'AJ', 'AK']) {
+    const h = (await renderPropuestas({ ...brief, contacto: { ...brief.contacto, instagram: 'negocio' } }, material('coyote'), textos(true), { mapa: 'nuevo', solo: letra })).paginas[0].html;
+    assert.match(h, /id="acomodo-detalles">[\s\S]*rs>\.red-pend\{display:inline-grid/, letra);
   }
 });

@@ -259,8 +259,10 @@ export function registerCalendarioRoutes(app, wrap, { q = db.q, mira = quienMira
     const F = await import('../mes/fotos_dueno.js'), nuevas = espera || adelanto || !x?.m ? [] : F.enEspera(x.m);
     const revisa = operador && !adelanto && (espera || nuevas.length) ? { faltan: (await R.porRevisar(cal)).filter((d) => espera || nuevas.includes(d)), notas: await R.notas(cal), rehechas: nuevas.length } : null;
     const fotos = x && !equipo && !adelanto && !espera ? await F.paraCalendario(cal, x).catch((e) => { console.error('[calendario] fotos', e.message); return null; }) : null;
+    // Quien las ve antes de elegir su página las ve por número: sus fechas cuentan desde ese día (mes/fechas.js), aunque su mes sea de los que nacieron con fechas de enero.
+    const rec = await (await V()).enLiga(cal, x), sinDia = !equipo && rec?.paso === 'pagina' ? { flotante: true, inicio: null, agenda: null } : null;
     const red = x?.pagado ? redUnica(x.n) : null; // paga una sola red: cada publicación dice solo esa
-    return c.html(paginaCalendario({ ...cal, publicaciones: conCambios(equipo || !x?.m ? cal : F.comoLoVe(cal, x.m)).map((p) => (red ? { ...p, redes: [red] } : p)) }, PLANES, { fotos, equipo, adelanto, operador: operador && Boolean(x) && !adelanto, cliente: Boolean(x?.pagado), prueba: Boolean(x?.prueba) && !equipo, rec: await (await V()).enLiga(cal, x), revisa, espera, haciendo: operador && x ? await R.haciendo(cal) : [], tendencias: equipo && x ? await R.tendencias(cal) : {}, ofertas: operador && x ? await (await import('../mes/ofertas_confirmar.js')).porConfirmar(x.n).catch((e) => { console.error('[calendario] ofertas', e.message); return null; }) : null }));
+    return c.html(paginaCalendario({ ...cal, ...sinDia, publicaciones: conCambios(equipo || !x?.m ? cal : F.comoLoVe(cal, x.m)).filter((p) => !sinDia || p.dia <= 30).map((p) => (red ? { ...p, redes: [red] } : p)) }, PLANES, { fotos, equipo, adelanto, operador: operador && Boolean(x) && !adelanto, cliente: Boolean(x?.pagado), prueba: Boolean(x?.prueba) && !equipo, rec, revisa, espera, haciendo: operador && x ? await R.haciendo(cal) : [], tendencias: equipo && x ? await R.tendencias(cal) : {}, ofertas: operador && x ? await (await import('../mes/ofertas_confirmar.js')).porConfirmar(x.n).catch((e) => { console.error('[calendario] ofertas', e.message); return null; }) : null }));
   }));
   // Lo que pregunta la página del equipo mientras se regenera un video.
   app.get('/calendario/:token/avance', wrap(async (c) => {
@@ -322,8 +324,11 @@ export function registerCalendarioRoutes(app, wrap, { q = db.q, mira = quienMira
     const x = await v.contexto(cal);
     if (!x) return null;
     if (x.pagado) return c.redirect(`/calendario/${cal.token}/listo`, 303);
+    // Sin haber elegido página todavía no hay plan que enseñarle.
+    const { equipo } = await quien(c, x), rec = await v.enLiga(cal, x);
+    if (!equipo && rec?.paso === 'pagina') return c.redirect(rec.sigue.url, 303);
     const p = await v.pasoPlan(cal, x);
-    return p ? c.html(paginaPlan(cal, PLANES, { ...p, equipo: (await quien(c, x)).equipo, prueba: x.prueba })) : c.redirect(`/calendario/${cal.token}#planes`, 303);
+    return p ? c.html(paginaPlan(cal, PLANES, { ...p, equipo, prueba: x.prueba })) : c.redirect(`/calendario/${cal.token}#planes`, 303);
   }));
   app.get('/calendario/:token/pagar/:plan', prospecto(async (c, cal, v) => {
     if ((await quien(c, await v.contexto(cal))).equipo) return c.html(paginaAviso('Vista del equipo', 'Aquí el negocio pasa a pagar su plan. Desde una cuenta del equipo no se abre el pago.'));
