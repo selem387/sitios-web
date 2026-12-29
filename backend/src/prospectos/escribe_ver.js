@@ -59,8 +59,8 @@ export const casi = (texto, negocio = '') => {
 
 /* ---------------- Qué se le manda ---------------- */
 
-/** Va en cuanto lo pide: ya habló con la operadora, así que no se presenta, no vende ni pone precios. */
-export const textoVer = (n, k) => `¡Gracias, equipo de *${nombreCorto(n.nombre).replace(/[*_~`]|[\ud800-\udbff](?![\udc00-\udfff])/g, '')}*! Estas son las ${k} páginas web que les hicimos, con su propio contenido. Toquen cada una para verla. Al elegir la que más les guste, ven enseguida sus 30 publicaciones gratuitas para Facebook e Instagram.\n\nDíganos qué les parecen. Si quieren cambiar algo, lo ajustamos.\n\nEquipo de Intiviso`;
+/** Va en cuanto lo pide: ya habló con la operadora, así que no se presenta, no vende ni pone precios. Texto de Sebastián, 29-dic-2026: no cambiarlo sin él. */
+export const textoVer = (n, k) => `¡Gracias, equipo de *${nombreCorto(n.nombre).replace(/[*_~`]|[\ud800-\udbff](?![\udc00-\udfff])/g, '')}*! Estas son las ${k} páginas web que les hicimos, con su propio contenido. Pueden tocar cada una para verla. Al elegir la que más les guste, ven enseguida sus 30 publicaciones gratuitas para Facebook e Instagram.\n\nDígannos qué les parecen. Si quieren cambiar algo, lo ajustamos.\n\nEquipo de Intiviso`;
 
 /** El carrusel como mensaje libre (docs de YCloud, "interactive carousel": de 2 a 10 tarjetas, texto de 160 y botón de 20). tarjetas: [{ numero, liga, imagen }] */
 export const cuerpoVer = (destino, texto, tarjetas) => ({ from: `+${FROM()}`, to: `+${String(destino).replace(/\D/g, '')}`, type: 'interactive', interactive: { type: 'carousel', body: { text: texto.slice(0, 1024) },
