@@ -53,7 +53,7 @@ export async function avisoPropio({ fetchFn = fetch, ahora = Date.now(), url = S
   try {
     const r = await fetchFn(url, { method: 'POST', headers: { 'content-type': 'application/json', 'stripe-signature': `t=${t},v1=${v1}` }, body: cuerpo, signal: AbortSignal.timeout(20000) });
     return { ok: r.status === 200, codigo: r.status };
-  } catch (e) { return { ok: false, error: corto(e.message) }; }
+  } catch (e) { console.error('[stripe] aviso propio', e.message); return { ok: false, error: 'sin respuesta' }; }
 }
 
 /** Avisos que Stripe guarda como no entregados (hasta 30 días): solo lectura y solo conteos. */
@@ -62,7 +62,7 @@ export async function sinEntregar({ fetchFn } = {}) {
   let desde = '';
   for (let pagina = 0; pagina < 10; pagina++) {
     const l = await st('GET', `/events?limit=100&delivery_success=false${desde}`, null, { fetchFn });
-    if (!l.ok) return { error: `eventos ${l.status}: ${corto(l.j?.error?.message)}` };
+    if (!l.ok) { console.error('[stripe] eventos', l.status, corto(l.j?.error?.message)); return { error: `eventos ${l.status}` }; } // esto se ve sin contraseña: sin el texto de Stripe
     const lista = l.j?.data || [];
     for (const ev of lista) {
       out.total++;
@@ -79,7 +79,8 @@ export async function sinEntregar({ fetchFn } = {}) {
 let avisos = null;
 /** Corre al arrancar, después de configurarStripe. */
 export async function revisarAvisos(o = {}) {
-  avisos = { cuando: new Date().toISOString(), aviso_propio: await avisoPropio(o), sin_entregar: await sinEntregar(o).catch((e) => ({ error: corto(e.message) })) };
+  avisos = { cuando: new Date().toISOString(), aviso_propio: await avisoPropio(o), sin_entregar: await sinEntregar(o).catch(() => ({ error: 'sin respuesta' })),
+    pagos_sin_reconocer: await import('../entrevista/aviso_stripe.js').then((m) => m.pagosSinReconocer()).catch(() => null) };
   console.log('[stripe] avisos', JSON.stringify(avisos));
   return avisos;
 }

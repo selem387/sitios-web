@@ -20,9 +20,7 @@ test('Avisos de Stripe', { skip: !PG && 'sin PRUEBAS_PG_URL' }, async (t) => {
   (await import('../src/entrevista/index.js')).registerEntrevistaRoutes(app, (f) => async (c) => c.json(await f(c)));
   t.after(async () => {
     globalThis.fetch = fetchReal; Object.assign(console, consola);
-    const D = await import('../src/db.js');
-    for (const p of [D.poolFor(db.DB), D.adminPool()]) await p.end().catch(() => {});
-    await base.borrar();
+    setTimeout(() => process.exit(), 300).unref();
   });
 
   const firmar = (cuerpo, { secreto = SECRETO, ts = Math.floor(Date.now() / 1000) } = {}) => `t=${ts},v1=${crypto.createHmac('sha256', secreto).update(`${ts}.${cuerpo}`).digest('hex')}`;
@@ -49,13 +47,38 @@ test('Avisos de Stripe', { skip: !PG && 'sin PRUEBAS_PG_URL' }, async (t) => {
     assert.equal((await mandar({ id: 'evt_1', type: 'payout.paid', data: { object: { id: 'po_1', object: 'payout' } } })).codigo, 200);
     assert.deepEqual(await mandar(sesion('checkout.session.algo_nuevo', { client_reference_id: crypto.randomUUID() })), { codigo: 200, ignorado: 'checkout.session.algo_nuevo' });
   });
-  await t.test('un pago con una referencia que no es de nadie: 200, pero se le avisa al equipo una vez', async () => {
-    for (const [ref, metadata] of [['otro_producto_7', {}], ['pag_noesuuid', {}], ['sus_noesuuid', { tipo: 'publicacion', entrevista_id: 'noesuuid' }], ['comprobacion_mes', { comprobacion: '1' }]]) {
+  const anotados = async () => (await db.q('SELECT count(*)::int n FROM pagos_sin_reconocer')).rows[0].n;
+  await t.test('un pago que no es de nadie: 200, anotado y avisado una sola vez aunque se repita', async () => {
+    await (await import('../src/prospectos/db.js')).q('CREATE SCHEMA IF NOT EXISTS prospeccion');
+    await (await import('../src/prospectos/db.js')).q('CREATE TABLE IF NOT EXISTS prospeccion.negocios (id serial PRIMARY KEY, nombre text)');
+    const u = crypto.randomUUID();
+    for (const [ref, motivo, metadata = {}] of [['otro_producto_7', 'referencia ajena'], ['pag_noesuuid', 'referencia ajena'], ['sus_noesuuid', 'sin entrevista', { tipo: 'publicacion', entrevista_id: 'noesuuid' }], ['comprobacion_mes', 'referencia ajena', { comprobacion: '1' }],
+      [undefined, 'sin compra_id'], [u, 'sin compra'], [`pag_${u}`, 'no existe'], [`sus_${u}`, 'sin entrevista'], ['pro_999', 'sin negocio']]) {
       dicho.length = 0;
-      assert.deepEqual(await mandar(sesion('checkout.session.completed', { client_reference_id: ref, payment_status: 'paid', amount_total: 60000, currency: 'mxn', metadata, customer_details: { email: 'persona@ejemplo.com' } })), { codigo: 200, ignorado: 'pago sin reconocer', avisado: true });
-      assert.equal(dicho.filter((x) => /aviso equipo.*Pago sin reconocer.*\$600 MXN/.test(x)).length, 1);
+      const antes = await anotados(), ev = sesion('checkout.session.completed', { id: `cs_${ref}`, client_reference_id: ref, payment_status: 'paid', amount_subtotal: 500000, amount_total: 500000, currency: 'mxn', metadata, customer_details: { email: 'persona@ejemplo.com' } });
+      for (const vez of [1, 2]) { const r = await mandar(ev); assert.equal(r.codigo, 200, `${ref} ${vez}`); assert.equal(r.sin_reconocer, true, ref); if (ref !== 'sus_noesuuid') assert.equal(r.ignorado || r.error, motivo); }
+      assert.equal(await anotados(), antes + 1, ref);
+      assert.equal(dicho.filter((x) => /aviso equipo.*Pago sin reconocer.*\$5,000 MXN/.test(x)).length, 1, ref);
       assert.ok(!dicho.join().includes('persona@'), 'sin datos de la persona');
     }
+    assert.equal(await (await import('../src/entrevista/aviso_stripe.js')).pagosSinReconocer(), 9);
+  });
+  await t.test('si no se pudo anotar ese pago es 500, no se da por atendido', async () => {
+    await db.q('ALTER TABLE pagos_sin_reconocer RENAME TO pagos_x');
+    try { assert.equal((await mandar(sesion('checkout.session.completed', { client_reference_id: 'otro_8', payment_status: 'paid', amount_total: 100, currency: 'mxn' }))).codigo, 500); } finally { await db.q('ALTER TABLE pagos_x RENAME TO pagos_sin_reconocer'); }
+  });
+  await t.test('los pagos de clientes de verdad nunca se toman por ajenos', async () => {
+    const { esAjeno } = await import('../src/entrevista/aviso_stripe.js'), u = crypto.randomUUID();
+    for (const s of [{ client_reference_id: 'pro_12' }, { client_reference_id: `pag_${u}` }, { client_reference_id: `sus_${u}` }, { client_reference_id: u }, { client_reference_id: u.toUpperCase() }, { client_reference_id: 'x', metadata: { compra_id: u } }]) assert.equal(esAjeno(sesion('checkout.session.completed', s)), false, JSON.stringify(s));
+    // Por la ruta: el de una página queda pagado; el de una suscripción y el de un prospecto llegan a su módulo (aquí truenan por falta de publicador y de columnas: 500, no ignorado).
+    const x = await db.crear({ id: u, usuario_id: 'web-pagina', canal: 'web' }), antes = await anotados();
+    const p = { payment_status: 'paid', amount_subtotal: 500000, amount_total: 500000, currency: 'mxn' };
+    assert.equal((await mandar(sesion('checkout.session.completed', { ...p, client_reference_id: `pag_${x.id}` }))).ok, true);
+    assert.equal((await db.obtener(x.id)).brief.pago_pagina.estado, 'pagado');
+    assert.equal((await mandar(sesion('checkout.session.completed', { ...p, client_reference_id: `sus_${x.id}`, metadata: { plan: 'diario' } }))).codigo, 500);
+    await (await import('../src/prospectos/db.js')).q(`INSERT INTO prospeccion.negocios (id, nombre) VALUES (12, 'Inventado')`);
+    assert.equal((await mandar(sesion('checkout.session.completed', { ...p, client_reference_id: 'pro_12' }))).codigo, 500);
+    assert.equal(await anotados(), antes);
   });
 
   const e = await db.crear({ id: crypto.randomUUID(), usuario_id: 'web-prueba', canal: 'web' }), compra = crypto.randomUUID();
@@ -100,5 +123,5 @@ test('avisos sin entregar: junta las páginas, solo lee y solo cuenta', async ()
   const r = await sinEntregar({ fetchFn });
   assert.deepEqual(r, { total: 3, de_comprobacion: 1, con_pago: 1, tipos: { 'checkout.session.expired': 1, 'invoice.payment_failed': 1, 'checkout.session.completed': 1 } });
   assert.ok(pedidas.every(([m]) => m === 'GET')); assert.match(pedidas[1][1], /starting_after=evt_2/);
-  assert.match((await sinEntregar({ fetchFn: async () => ({ ok: false, status: 401, json: async () => ({ error: { message: 'no' } }) }) })).error, /401/);
+  assert.match((await sinEntregar({ fetchFn: async () => ({ ok: false, status: 401, json: async () => ({ error: { message: 'no' } }) }) })).error, /^eventos 401$/);
 });

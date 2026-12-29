@@ -166,6 +166,17 @@ CREATE INDEX IF NOT EXISTS dominios_compras_estado_idx ON dominios_compras (esta
 CREATE INDEX IF NOT EXISTS dominios_compras_entrevista_idx ON dominios_compras (entrevista_id);
 CREATE UNIQUE INDEX IF NOT EXISTS dominios_compras_session_uq ON dominios_compras (stripe_session_id) WHERE stripe_session_id IS NOT NULL;
 
+-- Pagos que Stripe avisó y no se supo de qué cliente son (aviso_stripe.js). Se atienden a mano: se busca la sesión en Stripe.
+CREATE TABLE IF NOT EXISTS pagos_sin_reconocer (
+  sesion          text PRIMARY KEY,
+  monto_centavos  bigint,
+  moneda          text,
+  motivo          text NOT NULL,
+  comprobacion    boolean NOT NULL DEFAULT false,
+  creado          timestamptz NOT NULL DEFAULT now(),
+  atendido        timestamptz
+);
+
 -- Pasos vigentes por proveedor DNS (refrescados desde la ayuda oficial cada 14 días).
 CREATE TABLE IF NOT EXISTS dominios_guias (
   proveedor  text PRIMARY KEY,

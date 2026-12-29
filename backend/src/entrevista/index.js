@@ -18,7 +18,7 @@ import { procesarEventoStripe, cronCompras, obtener as obtenerCompra } from '../
 import { cronDominiosPropios } from './dominio.js';
 import { esReferenciaPagina, procesarEventoPagina, confirmarPago } from './pago_pagina.js';
 import { registrarRutasLigas, registrarEventoStripe } from './ligas.js';
-import { esAjeno, atenderAjeno } from './aviso_stripe.js';
+import { esAjeno, atenderAjeno, revisarResultado } from './aviso_stripe.js';
 import { cronCambios } from './cambios.js';
 import { investigar } from '../dominio/registrador.js';
 import { actualizarGuia, BASE as GUIAS } from '../dominio/guias.js';
@@ -86,7 +86,7 @@ export function registerEntrevistaRoutes(app, wrap) {
       const ref = ev?.data?.object?.client_reference_id;
       // Suscripción mensual al publicador (15-dic-2026): sus_<entrevista> y bajas de suscripción.
       const sus = await (await import('../referidos/suscripcion.js')).procesarEventoSuscripcion(ev);
-      if (sus) { await registrarEventoStripe(ev); return c.json(sus); }
+      if (sus) { await registrarEventoStripe(ev); return c.json(await revisarResultado(ev, sus)); }
       // Candado de la página de regalo (17-dic-2026): pagos fallidos, cancelaciones y bajas de la suscripción de un prospecto.
       const cand = await import('../prospectos/suscripcion_prospecto.js');
       if (cand.esEventoProspecto(ev)) { const r = await cand.procesarEventoProspecto(ev); await registrarEventoStripe(ev); return c.json(r); }
@@ -97,7 +97,7 @@ export function registerEntrevistaRoutes(app, wrap) {
         ? await vend.procesarPagoProspecto(ev, { avisar: (await import('../prospectos/telegram_revision.js')).avisarOperadora })
         : await (esPagina ? procesarEventoPagina(ev) : procesarEventoStripe(ev));
       await registrarEventoStripe(ev);
-      return c.json(r);
+      return c.json(await revisarResultado(ev, r)); // un pago sin dueño queda anotado
     }
     catch (err) { console.error('webhook stripe', err); return c.json({ error: 'error interno' }, 500); } // Stripe reintenta
   });
