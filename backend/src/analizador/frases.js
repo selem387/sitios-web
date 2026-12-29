@@ -6,7 +6,7 @@ import { medir, nuevoGasto, usd } from '../mes/gasto.js';
 import { norm } from '../mes/estudio/giros.js';
 import { cerrarSigno } from './pagina.js';
 
-const ESQ = { type: 'object', required: ['frases'], properties: { frases: { type: 'array', items: { type: 'object', required: ['id', 'frase', 'supone'], properties: { id: { type: 'string' }, frase: { type: 'string', description: 'Una sola frase, de 5 a 14 palabras' }, supone: { type: 'string', description: 'Lo que la frase da por hecho de este negocio y no viene en su nombre, su giro ni su ciudad: qué vende, cómo es el lugar, si se reserva. Vacío si no supone nada' } } } } } };
+const ESQ = { type: 'object', required: ['frases'], properties: { frases: { type: 'array', items: { type: 'object', required: ['id', 'frase', 'supone'], properties: { id: { type: 'string' }, frase: { type: 'string', description: 'Una sola frase, de 5 a 14 palabras' }, supone: { type: 'string', description: 'Lo que la frase da por hecho de este negocio y no viene en su nombre, su giro ni su ciudad: qué vende, cómo es el lugar. No cuenta lo que va entre corchetes ni lo que pide el nombre de la idea. Vacío si no supone nada' } } } } } };
 // De giros que casi no se piden aquí, y copiarlos no pasa: con ejemplos de cafés, dos cafés distintos recibían la misma frase (28-dic-2026).
 export const BIEN = ['¿Tu bici aguanta otro domingo así?', 'POV: venías por una maceta y saliste con seis', 'Nadie se lleva uno solo cuando ve [tu planta más vendida]', 'Adivina cuánto tardamos en armar [tu ramo más pedido]', 'Hay sábados que se arreglan sobre dos ruedas'];
 const SISTEMA = `Escribes la primera frase de publicaciones para el Instagram y el Facebook de un negocio en México. Recibes formas de abrir que ya le funcionaron a otros negocios del mismo giro; para cada una escribes UNA frase lista para este negocio.
@@ -33,7 +33,7 @@ const SISTEMA = `Escribes la primera frase de publicaciones para el Instagram y 
 const ESQ_JUEZ = { type: 'object', required: ['revision'], properties: { revision: { type: 'array', items: { type: 'object', required: ['id', 'falla', 'motivo'], properties: { id: { type: 'string' }, falla: { type: 'integer', description: 'Número del criterio que no cumple; 0 si los cumple todos' }, motivo: { type: 'string', description: 'Qué corregir, en menos de 20 palabras; vacío si cumple' } } } } } };
 const JUEZ = `Revisas la primera frase de publicaciones de un negocio en México antes de que las vea su dueño, que paga por ellas. No las escribiste tú. Sé exigente: con la duda, no pasa.
 Lo que va entre [corchetes] lo llena el dueño. De este negocio solo se sabe el nombre, el giro y la ciudad.
-1. No afirma ni da a entender nada que no se sepa: platillos, servicios, cómo es el lugar, si se reserva, qué días u horas abre. Lo propio del giro sí vale: una cafetería tiene café, un salón de eventos recibe fiestas. Lo que va en corchetes no es afirmar.
+1. No afirma ni da a entender nada que no se sepa: platillos, servicios, cómo es el lugar, si se reserva, qué días u horas abre. Lo propio del giro sí vale: una cafetería tiene café, un salón de eventos recibe fiestas. Lo que va en corchetes no es afirmar. Lo que pide el nombre de la idea tampoco: el dueño escoge si la usa, así que una idea de reservar puede hablar de apartar, y una de dos conceptos puede nombrar el segundo con un hueco.
 2. Se entiende a la primera, sola, y suena a persona de México. No pasa si no se sabe de quién o de qué habla, si es rebuscada o si suena a máquina ("No es solo X: es Y").
 3. Ortografía, preposiciones, comas y signos bien puestos.
 4. Da ganas de seguir leyendo: despierta curiosidad, antoja o retrata a quien la lee. Un eslogan que valdría para cualquier negocio no pasa.
@@ -65,7 +65,7 @@ export function revisarFrase(frase, { nombre = '', ejemplos = [], sabido = '' } 
 }
 
 /** Sube cuando cambian las instrucciones: el negocio de muestra se vuelve a escribir. */
-export const VERSION = '6';
+export const VERSION = '7';
 /** El que razona más: el de siempre seguía inventando pan recién horneado y refugios tranquilos (28-dic-2026). Si no contesta, el de siempre. */
 const ESCRIBE = () => process.env.ANALIZADOR_MODELO_FRASES || 'qwen4-max';
 const POR_QUE = { largo: 'el largo', huecos: 'los huecos están mal puestos', plantilla: 'es la plantilla sin escribir', vago: 'el hueco es vago, pide algo que se pueda señalar', cifra: 'trae cifras', promete: 'promete algo', inventa: 'afirma algo del lugar que no sabemos', comas: 'le faltan las comas de la lista', copia: 'copia la frase de otro' };
@@ -74,15 +74,15 @@ const enMarcha = new Set(), CONCEPTO = 'frases del analizador';
 export const TOPE_DIA = 1;
 const gastadoHoy = async () => Number((await pdb.q(`SELECT coalesce(sum(usd),0) s FROM prospeccion.gastos WHERE concepto=$1 AND creado >= now() - interval '1 day'`, [CONCEPTO])).rows[0].s);
 export const INTENTOS = 3;
-/** Las que no pasan la lectura de otro, con su motivo. Si no contesta, pasan las que ya pasaron el código: → {} */
-async function juzgar(n, ideas, buenas, yaEstan, pedir, log) {
+/** Las que no pasan la lectura de otro, con su motivo. Si no contesta, solo caen las que su autor dice que suponen algo. */
+async function juzgar(n, ideas, buenas, supone, yaEstan, pedir, log) {
   const ids = Object.keys(buenas); if (!ids.length) return {};
   try {
     const r = await pedir({ system: JUEZ, schema: ESQ_JUEZ, chat: ESCRIBE(), max_tokens: 7000, timeoutMs: 145000,
-      contenido: `NEGOCIO: ${n.nombre}\nQUÉ ES: ${n.tipo || n.giro}\nCIUDAD: ${n.ciudad || 'México'}\n\nFRASES POR REVISAR (id | nombre de su idea | qué pide la idea | frase)\n${ids.map((id) => { const x = ideas.find((y) => y.id === id); return `${id} | ${x.nombre} | ${x.gancho} | ${buenas[id]}`; }).join('\n')}${yaEstan.length ? `\n\nYA APROBADAS, solo para el criterio 6\n${yaEstan.join('\n')}` : ''}` });
+      contenido: `NEGOCIO: ${n.nombre}\nQUÉ ES: ${n.tipo || n.giro}\nCIUDAD: ${n.ciudad || 'México'}\n\nFRASES POR REVISAR (id | nombre de su idea | qué pide la idea | frase)\n${ids.map((id) => { const x = ideas.find((y) => y.id === id); return `${id} | ${x.nombre} | ${x.gancho} | ${buenas[id]}${supone[id] ? ` (quien la escribió avisa que supone: ${supone[id]}; decide tú si es falla)` : ''}`; }).join('\n')}${yaEstan.length ? `\n\nYA APROBADAS, solo para el criterio 6\n${yaEstan.join('\n')}` : ''}` });
     if (!Array.isArray(r.data?.revision)) throw new Error('sin revisión');
     return Object.fromEntries(r.data.revision.filter((x) => buenas[x?.id] && Number(x.falla) > 0).map((x) => [x.id, String(x.motivo || `criterio ${x.falla}`).replace(/\s+/g, ' ').slice(0, 200)]));
-  } catch (e) { log(`negocio ${n.id}: ${ids.length} frases sin la segunda lectura, ${e.message}`); return {}; }
+  } catch (e) { log(`negocio ${n.id}: ${ids.length} frases sin la segunda lectura, ${e.message}`); return Object.fromEntries(ids.filter((id) => supone[id]).map((id) => [id, `supone ${supone[id]}`])); }
 }
 /** Escribe las que falten y las guarda; las que no pasan se piden otra vez diciendo por qué. No detiene la pantalla: mientras tanto se ve la forma de abrir. → cuántas escribió */
 export async function escribirFrases(n, ideas, { pedir = null, log = (t) => console.log(`[analizador] ${t}`) } = {}) {
@@ -99,17 +99,17 @@ export async function escribirFrases(n, ideas, { pedir = null, log = (t) => cons
       const pregunta = { system: SISTEMA, schema: ESQ, max_tokens: 2500, timeoutMs: 120000,
         contenido: `NEGOCIO: ${n.nombre}\nQUÉ ES: ${n.tipo || n.giro}\nCIUDAD: ${n.ciudad || 'México'}\n\nFORMAS DE ABRIR\n${pide.map((x) => `${x.id} | ${x.nombre} | ${x.gancho} | ${x.pasos.join(' / ')}${motivo[x.id] ? ` | YA ESCRIBISTE ${motivo[x.id]}. Escribe otra distinta.` : ''}`).join('\n')}` };
       const r = await medir(g, pedir)({ ...pregunta, chat: ESCRIBE(), max_tokens: 7000, timeoutMs: 145000 }).catch((e) => { log(`${ESCRIBE()}: ${e.message}; sigue el de siempre`); return medir(g, pedir)(pregunta); });
-      const buenas = {};
+      const buenas = {}, supuso = {};
       for (const x of Array.isArray(r.data?.frases) ? r.data.frases : []) {
         const idea = pide.find((y) => y.id === x?.id), frase = cerrarSigno(String(x?.frase || '').trim().replace(/^["“]|["”]$/g, ''));
         if (!idea || buenas[idea.id]) continue;
         const mal = revisarFrase(frase, { nombre: n.nombre, sabido: `${n.tipo} ${n.ciudad} ${n.direccion}`, ejemplos: idea.vistas.map((h) => `${h.texto} ${h.dice || ''}`) });
-        // Lo que él mismo dice que supuso: se escribe otra vez. "Nada" o "ninguna" es no suponer.
-        const supone = String(x?.supone || '').trim();
-        if (supone.length > 3 && !/^(nada|ningun[oa]?|no supone|vacio|n a)\b/.test(norm(supone))) mal.push('inventa');
+        // Lo que él mismo dice que supuso lo pesa la segunda lectura: solo, tiraba frases buenas con hueco. "Nada" o "ninguna" es no suponer.
+        const supone = String(x?.supone || '').replace(/\s+/g, ' ').trim().slice(0, 200);
+        if (supone.length > 3 && !/^(nada|ningun[oa]?|no supone|vacio|n a)\b/.test(norm(supone))) supuso[idea.id] = supone;
         if (mal.length) { motivo[idea.id] = `"${frase.slice(0, 160)}" y no sirve: ${mal.map((m) => POR_QUE[m]).join(', ')}`; log(`frase de ${idea.id} no pasa (${mal.join(', ')}): ${frase.slice(0, 160)}`); } else buenas[idea.id] = frase;
       }
-      const mal = await juzgar(n, ideas, buenas, Object.values({ ...n.frases, ...nuevas }), medir(g, pedir), log);
+      const mal = await juzgar(n, ideas, buenas, supuso, Object.values({ ...n.frases, ...nuevas }), medir(g, pedir), log);
       for (const [id, por] of Object.entries(mal)) { motivo[id] = `"${buenas[id]}" y no sirve: ${por}`; log(`frase de ${id} no pasa (segunda lectura: ${por}): ${buenas[id]}`); delete buenas[id]; }
       await pdb.q('UPDATE prospeccion.analizador SET frases = frases || $2::jsonb WHERE id=$1', [n.id, JSON.stringify(buenas)]); Object.assign(nuevas, buenas);
     }
