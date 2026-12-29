@@ -111,7 +111,8 @@ export function conPromociones(html, promos) {
   const sec = seccionPromociones(promos);
   const aviso = html.match(/<section[^>]*\bid="promocion"[^>]*>[\s\S]*?<\/section>/);
   if (aviso) return html.replace(aviso[0], `${aviso[0]}${sec}`);
-  const primera = html.match(/<section[^>]*\bid="(destacados|menu|servicios|productos|trabajo|catalogo)"/);
+  // Una tarjeta de lealtad no se adelanta a los servicios: va antes de Contacto.
+  const primera = !promos.every((f) => f.titulo) && html.match(/<section[^>]*\bid="(destacados|menu|servicios|productos|trabajo|catalogo)"/);
   if (primera) return html.replace(primera[0], `${sec}${primera[0]}`);
   const contacto = html.match(/<section[^>]*\bid="contacto"/);
   if (contacto) return html.replace(contacto[0], `${sec}${contacto[0]}`);

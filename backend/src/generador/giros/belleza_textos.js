@@ -14,7 +14,7 @@ const DE_SERVICIO = [[/balayage|mechas|luces|babylights|rayitos/i, 'Manda una fo
 export const SIN_PROMESA = ['Escríbenos y te contamos cómo es.', 'Pregúntanos qué incluye.', 'Platícanos qué buscas y te decimos.'];
 export const neutra = (nombre, k = 0) => DE_SERVICIO.find(([x]) => x.test(String(nombre || '')))?.[1] || SIN_PROMESA[k % SIN_PROMESA.length];
 /** En voz del salón y sin comillas: elogios que se da solo, rapidez y ubicación "fácil". No valen aunque una clienta lo haya dicho: va en su reseña. */
-const PRESUME = /\bincre[ií]ble|\bprecios[oa]s?\b|\b(?:el|la|los|las) mejor(?:es)?\b|\baccesibles?\b|\bf[aá]cil de encontrar\b|\br[aá]pid[oa]\w*|\bsin (?:perder|p[eé]rdida de) tiempo\b|\besperas?\b|\batenci[oó]n real\b|\bempieza con (?:la )?escucha|\bpensad[oa]s? para (?:ti|que)\b|\bdiseñad[oa]s? para (?:ti|que)\b/i;
+const PRESUME = /\bincre[ií]ble|\bprecios[oa]s?\b|\b(?:el|la|los|las) mejor(?:es)?\b|\baccesibles?\b|\bf[aá]cil de encontrar\b|\br[aá]pid[oa]\w*|\bsin (?:perder|p[eé]rdida de) tiempo\b|\besperas?\b|\batenci[oó]n real\b|\bempieza con (?:la )?escucha|\bpensad[oa]s? para (?:ti|que)\b|\bdiseñad[oa]s? para (?:ti|que)\b|\btodo en un (?:solo|mismo) lugar\b|\bservicios completos\b|\bsin tener que ir\b/i;
 /** Un botón que abre WhatsApp dice eso, o para qué. */
 const BOTON = /\bcita\b|agend|reserv|escr[ií]b|pregunt|whats|mensaje|plat[ií]ca|cu[eé]nta/i;
 const TITULARES = ['Cuéntanos qué te quieres hacer', 'Manda una foto de lo que buscas y lo platicamos', 'Agenda tu cita por WhatsApp'];
@@ -44,3 +44,6 @@ export function cuidarSalon(brief = {}, textos = {}, { dueno = false } = {}) {
       ...(textos.diapositivas ? { diapositivas: textos.diapositivas.filter((x) => !presume(`${x?.titular} ${x?.apoyo}`)).map((x) => ({ ...x, ...(x.cta && !BOTON.test(x.cta) ? { cta: 'Agenda tu cita' } : {}) })) } : {}) },
   };
 }
+
+/** En las fotos de un salón manda la cara: donde el diseño recorta una foto vertical, se queda con la parte de arriba (28-dic-2026, George Márquez Salón: dos páginas cortaban a una clienta a la altura de los ojos). */
+export const conCaras = (html, brief) => (brief?.negocio?.subtipo === 'belleza' ? html.replace('</head>', '<style data-caras>main figure img{object-position:50% 18%}</style></head>') : html);

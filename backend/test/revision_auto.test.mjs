@@ -161,3 +161,9 @@ test('lo que Google enseña en su propio mapa no hace fallar a una página; algo
   for (const t of ['Google Maps muestra nombres de otros negocios', 'En el mapa se cortan los nombres de los vecinos', 'La tarjeta de Google corta un nombre en el mapa']) assert.ok(soloMapaDeGoogle(t), t);
   for (const t of ['El botón tapa el mapa', 'El mapa se sale de la pantalla', 'El nombre se corta en el celular', 'El mapa se ve vacío', 'Las tarjetas de servicios están vacías; el mapa carga bien', 'El menú está cortado en celular y el mapa también', 'El WhatsApp flotante cubre el mapa', 'El mapa se corta por el borde derecho', 'El mapa muestra otros negocios y el título está cortado', 'El mapa está mal']) assert.ok(!soloMapaDeGoogle(t), t);
 });
+
+test('lo que corta el borde de una captura no cuenta como falla; lo demás sí', async () => {
+  const { soloBordeDeCaptura } = await import('../src/prospectos/revision_auto.js');
+  assert.ok(soloBordeDeCaptura("En el tramo 3 del celular, el título aparece parcialmente cortado por el borde superior"));
+  for (const t of ['En el tramo 3 el título aparece cortado por el borde derecho', 'En el tramo 2 el título aparece cortado por el borde superior y el botón tapa el texto', 'El título aparece cortado por el borde superior', 'En el tramo 3 el mapa sale cortado por el borde inferior']) assert.ok(!soloBordeDeCaptura(t), t);
+});

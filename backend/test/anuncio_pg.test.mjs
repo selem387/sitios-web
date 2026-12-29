@@ -301,9 +301,9 @@ test('Del anuncio a su liga', { skip: !PG && 'sin PRUEBAS_PG_URL' }, async (t) =
     await q(`UPDATE prospeccion.anuncios SET estado='persona', motivo='solo 1 de sus 6 páginas' WHERE cel='0000000009'`); assert.equal(await E.seguirEnsayo(seguir, { ...hacer, rearmar: async () => { throw new Error('se cayó'); } }), null); assert.match(dicho.at(-1), /se cayó/); assert.ok(await E.seguirEnsayo(seguir, hacer)); assert.match(dicho.at(-1), /sigue desde sus páginas; lleva 0\.\d+ USD/);
     let f = await fila('0000000009'); assert.deepEqual([f.estado, f.paso, f.motivo], ['preparando', 'revision', null]); assert.deepEqual(armadas, [n.id]);
     for (let i = 0; i < 5; i++) await vuelta(); f = await fila('0000000009'); assert.equal(f.estado, 'ensayado'); assert.equal(await E.seguirEnsayo(seguir, hacer), null, 'una sola vez'); assert.equal(wa.length, wa0); assert.equal(tg.length, tg0);
-    assert.match((await (await import('../src/prospectos/anuncio_gasto.js')).frenoAnuncio({ negocio_id: n.id }))({ letras: 60000 }), /1\.\d+ USD/);
+    assert.match((await (await import('../src/prospectos/anuncio_gasto.js')).frenoAnuncio({ negocio_id: n.id }))({ letras: 90000 }), /1\.\d+ USD/);
     // Con poco presupuesto no empieza las publicaciones: se detiene antes de pagarlas a medias.
-    await q(`UPDATE prospeccion.anuncios SET estado='persona', gasto='{"otros":0.7}' WHERE cel='0000000009'`); await E.seguirEnsayo({ clave: 'seguir2', cel: '0000000009' }, hacer);
+    await q(`UPDATE prospeccion.anuncios SET estado='persona', gasto='{"otros":1.2}' WHERE cel='0000000009'`); await E.seguirEnsayo({ clave: 'seguir2', cel: '0000000009' }, hacer);
     await q('DELETE FROM prospeccion.meses WHERE negocio_id=$1', [n.id]); await vuelta(); await vuelta();
     f = await fila('0000000009'); assert.equal(f.estado, 'persona'); assert.match(f.motivo, /pasaron.*quedan 0\.\d+ USD/); assert.equal(wa.length, wa0); assert.equal(tg.length, tg0);
   });

@@ -74,8 +74,9 @@ export async function ensayar({ plan = PLAN, deps = {}, log = console.log } = {}
  * 3 (29-dic-2026): pasaron 4 de 6, y otra revisión encontró textos inventados ("nanopartículas"), el acento del nombre cortado y botones confusos.
  * 4 (29-dic-2026): pasaron las 6 y ya sin inventos; faltaban detalles de diseño (el nombre pegado a la foto, tarjetas sobre la cara, la taza como promoción).
  * 5 (29-dic-2026): la taza seguía saliendo y quedaban frases de relleno.
- * 6 (29-dic-2026): esa foto la mandó el negocio, así que va con su nombre; y el botón del pie de Diván no se veía. */
-export const SEGUIR = { clave: 'anuncio_ensayo_seguir_6', cel: '0000000014' };
+ * 6 (29-dic-2026): esa foto la mandó el negocio, así que va con su nombre; y el botón del pie de Diván no se veía.
+ * 7 (29-dic-2026): otra revisión encontró caras cortadas en dos páginas. */
+export const SEGUIR = { clave: 'anuncio_ensayo_seguir_7', cel: '0000000014' };
 export async function seguirEnsayo({ clave, cel } = SEGUIR, { rearmar = null, log = console.log } = {}) {
   await migrarAnuncio();
   const a = (await pdb.q(`SELECT id, negocio_id, gasto FROM prospeccion.anuncios WHERE cel=$1 AND ensayo AND estado='persona' AND negocio_id IS NOT NULL ORDER BY id DESC LIMIT 1`, [cel])).rows[0];
