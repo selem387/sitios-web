@@ -887,10 +887,10 @@ async function procesarMaterialesBase(entrevistaId, brief = {}, { aceptarLoQueHa
   const prioridad = (t) => ({ foto_local: 3, foto_trabajo: 2, foto_fundador: 1 }[t] || 0);
   let candidatas = res.fotos.filter((f) => f.ancho >= MIN_HERO && !f.recorte).sort((p, q) => prioridad(q.tipo) - prioridad(p.tipo) || q.ancho - p.ancho);
   if (esSalon(brief)) candidatas = await ordenarPortadas(candidatas, { negocio, assetDe: (f) => analisis.find((x) => x.a.clave === f.clave)?.a });
-  // Una foto chueca que venía de Google no se pone si hay de sobra; las que mandó el negocio se usan todas.
+  // Una foto chueca, o la de una taza o una tarjeta con su nombre, que venía de Google no se pone si hay de sobra; las que mandó el negocio se usan todas.
   if (esSalon(brief)) {
-    const chuecas = new Set(analisis.filter((x) => x.a.analisis?.portada_nota === 0 && /Google Maps/i.test(x.a.nota || '')).map((x) => x.a.clave));
-    if (chuecas.size && res.fotos.filter((f) => !chuecas.has(f.clave)).length >= 6) for (const k of ['fotos', 'trabajos', 'local', 'usables']) res[k] = res[k].filter((f) => !chuecas.has(f.clave));
+    const chuecas = new Set(analisis.filter((x) => (x.a.analisis?.portada_nota === 0 || (Object.values(x.a.analisis?.logo_sirve || {}).includes(false) && ['logo', 'promocion'].includes(x.r?.tipo))) && /Google Maps/i.test(x.a.nota || '')).map((x) => x.a.clave));
+    if (chuecas.size && res.fotos.filter((f) => !chuecas.has(f.clave)).length >= 6) for (const k of ['fotos', 'trabajos', 'local', 'promociones', 'logos_extra', 'usables']) res[k] = res[k].filter((f) => !chuecas.has(f.clave));
   }
   if (esSalon(brief)) for (const k of ['trabajos', 'local']) res[k].sort((p, q) => (p.calidad === 'regular') - (q.calidad === 'regular'));
   res.hero = elegida && /^foto_/.test(elegida.r.tipo) && elegida.r.contenido.ancho >= MIN_HERO ? { url: elegida.r.contenido.url, alt: elegida.r.descripcion, tipo: elegida.r.tipo } : candidatas[0] || null;

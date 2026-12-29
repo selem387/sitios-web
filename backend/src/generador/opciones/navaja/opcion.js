@@ -92,6 +92,7 @@ export const opcion = {
     claseHtml: 'fx-none',
     css: CSS_NAVAJA,
     js: () => JS_NAVAJA,
-    final: (html, c) => retocarNavaja(html, { marca: marcaNavaja({ logoHTML: c.logoBarra, nombre: c.d.nombre }), navs: c.navs || [], wa: c.wa, cta: c.t.cta }),
+    // En un salón el color es el trabajo: sus fotos no van en blanco y negro.
+    final: (html, c) => (c.neg.subtipo === 'belleza' ? (h) => h.replace('</head>', () => '<style>body.l-navaja main img{filter:none}</style></head>') : (h) => h)(retocarNavaja(html, { marca: marcaNavaja({ logoHTML: c.logoBarra, nombre: c.d.nombre }), navs: c.navs || [], wa: c.wa, cta: c.t.cta })),
   },
 };

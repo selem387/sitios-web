@@ -27,7 +27,7 @@ export function telefono(t) {
   const d = String(t || '').replace(/\D/g, '');
   if (d.length < 10) return String(t || '');
   const x = d.slice(-10);
-  return `${x.slice(0, 2)} ${x.slice(2, 6)} ${x.slice(6)}`;
+  return /^(33|55|81)/.test(x) ? `${x.slice(0, 2)} ${x.slice(2, 6)} ${x.slice(6)}` : `${x.slice(0, 3)} ${x.slice(3, 6)} ${x.slice(6)}`;
 }
 
 const FLECHA = '<svg viewBox="0 0 16 16" width="13" height="13" aria-hidden="true"><path d="M2 8h11M9 4l4 4-4 4" fill="none" stroke="currentColor" stroke-width="1.4"/></svg>';

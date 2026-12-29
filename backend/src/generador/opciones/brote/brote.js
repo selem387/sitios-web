@@ -27,7 +27,7 @@ export function telefono(t) {
   const d = String(t || '').replace(/\D/g, '');
   if (d.length < 10) return String(t || '');
   const x = d.slice(-10);
-  return `${x.slice(0, 2)} ${x.slice(2, 6)} ${x.slice(6)}`;
+  return /^(33|55|81)/.test(x) ? `${x.slice(0, 2)} ${x.slice(2, 6)} ${x.slice(6)}` : `${x.slice(0, 3)} ${x.slice(3, 6)} ${x.slice(6)}`;
 }
 
 /** Parte el titular en dos: la primera mitad recta y la segunda en cursiva, sin dejar un conector al final de la primera. */
