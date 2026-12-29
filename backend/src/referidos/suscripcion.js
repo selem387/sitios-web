@@ -9,6 +9,7 @@
 //   customer.subscription.deleted → deja de estar suscrito (conserva los días gratis que le queden).
 import * as db from '../entrevista/db.js';
 import { config } from '../config.js';
+import { esUuid } from '../entrevista/aviso_stripe.js';
 import { PLANES, SISTEMA, migrar, codigoValido, esArranqueGratis, acreditarReferidor } from './index.js';
 
 const PREFIJO = 'sus_';
@@ -55,7 +56,8 @@ export async function procesarEventoSuscripcion(ev, { avisar, fetchFn = fetch, q
   const ref = String(o.client_reference_id || '');
   const id = esReferenciaSuscripcion(ref) ? ref.slice(PREFIJO.length) : (o.metadata?.tipo === 'publicacion' ? o.metadata?.entrevista_id : null);
   if (!id) return null;
-  const e = await db.obtener(id).catch(() => null);
+  // Si falla la base se lanza (500) para que Stripe reintente; antes se contestaba "sin entrevista" y el aviso se perdía.
+  const e = esUuid(id) ? await db.obtener(id) : null;
   if (!e) return { ignorado: 'sin entrevista' };
   avisar ||= (await import('../entrevista/avisos.js')).avisar;
   await migrar({ q });

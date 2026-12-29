@@ -1,6 +1,7 @@
 // Configuración del webhook de Stripe con la llave del servicio (12-dic-2026, pedido de Sebastián).
 // Si no existe un endpoint de Stripe hacia /pagos/stripe/webhook, lo crea y guarda su secreto de firma en la base
 // (prospeccion.config): el secreto nunca se imprime ni se devuelve. No toca ningún otro ajuste de Stripe.
+import crypto from 'node:crypto';
 import * as pdb from './db.js';
 
 export const STRIPE_WEBHOOK_URL = 'https://sitios-web-api.x6jqxs.easypanel.host/pagos/stripe/webhook';
@@ -40,8 +41,51 @@ export function anotarFirma(ok, error) {
   else { firmas.invalidas++; firmas.ultimo_error = corto(error); }
 }
 
+// Aviso propio (29-dic-2026): al arrancar, el servicio se manda por su dirección pública un aviso inventado y firmado, igual a los
+// que fallaban (liga de comprobación cerrada sin pagar), y revisa que se conteste 200. No pasa por Stripe ni toca a ningún cliente.
+export const EVENTO_PROPIO = 'evt_aviso_propio';
+export async function avisoPropio({ fetchFn = fetch, ahora = Date.now(), url = STRIPE_WEBHOOK_URL } = {}) {
+  const secreto = secretosStripe()[0];
+  if (!secreto) return { error: 'sin secreto de firma' };
+  const objeto = { id: 'cs_aviso_propio', object: 'checkout.session', client_reference_id: 'comprobacion_aviso', payment_status: 'unpaid', metadata: { comprobacion: '1' } };
+  const cuerpo = JSON.stringify({ id: EVENTO_PROPIO, object: 'event', livemode: false, type: 'checkout.session.expired', data: { object: objeto } });
+  const t = Math.floor(ahora / 1000), v1 = crypto.createHmac('sha256', secreto).update(`${t}.${cuerpo}`, 'utf8').digest('hex');
+  try {
+    const r = await fetchFn(url, { method: 'POST', headers: { 'content-type': 'application/json', 'stripe-signature': `t=${t},v1=${v1}` }, body: cuerpo, signal: AbortSignal.timeout(20000) });
+    return { ok: r.status === 200, codigo: r.status };
+  } catch (e) { return { ok: false, error: corto(e.message) }; }
+}
+
+/** Avisos que Stripe guarda como no entregados (hasta 30 días): solo lectura y solo conteos. */
+export async function sinEntregar({ fetchFn } = {}) {
+  const out = { total: 0, de_comprobacion: 0, con_pago: 0, tipos: {} };
+  let desde = '';
+  for (let pagina = 0; pagina < 10; pagina++) {
+    const l = await st('GET', `/events?limit=100&delivery_success=false${desde}`, null, { fetchFn });
+    if (!l.ok) return { error: `eventos ${l.status}: ${corto(l.j?.error?.message)}` };
+    const lista = l.j?.data || [];
+    for (const ev of lista) {
+      out.total++;
+      out.tipos[ev.type] = (out.tipos[ev.type] || 0) + 1;
+      if (ev.data?.object?.metadata?.comprobacion === '1') out.de_comprobacion++;
+      if (['checkout.session.completed', 'checkout.session.async_payment_succeeded'].includes(ev.type)) out.con_pago++;
+    }
+    if (!l.j?.has_more || !lista.length) return out;
+    desde = `&starting_after=${encodeURIComponent(lista.at(-1).id)}`;
+  }
+  return { ...out, hay_mas: true };
+}
+
+let avisos = null;
+/** Corre al arrancar, después de configurarStripe. */
+export async function revisarAvisos(o = {}) {
+  avisos = { cuando: new Date().toISOString(), aviso_propio: await avisoPropio(o), sin_entregar: await sinEntregar(o).catch((e) => ({ error: corto(e.message) })) };
+  console.log('[stripe] avisos', JSON.stringify(avisos));
+  return avisos;
+}
+
 let resultado = { corrido: false };
-export const resultadoStripe = () => ({ ...resultado, secreto_variable: Boolean(process.env.STRIPE_WEBHOOK_SECRET), secreto_base: Boolean(secretoBase), firmas });
+export const resultadoStripe = () => ({ ...resultado, avisos, secreto_variable: Boolean(process.env.STRIPE_WEBHOOK_SECRET), secreto_base: Boolean(secretoBase), firmas });
 
 export async function configurarStripe({ fetchFn } = {}) {
   const cuando = new Date().toISOString();

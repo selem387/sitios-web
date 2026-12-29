@@ -18,6 +18,7 @@ import { procesarEventoStripe, cronCompras, obtener as obtenerCompra } from '../
 import { cronDominiosPropios } from './dominio.js';
 import { esReferenciaPagina, procesarEventoPagina, confirmarPago } from './pago_pagina.js';
 import { registrarRutasLigas, registrarEventoStripe } from './ligas.js';
+import { esAjeno, atenderAjeno } from './aviso_stripe.js';
 import { cronCambios } from './cambios.js';
 import { investigar } from '../dominio/registrador.js';
 import { actualizarGuia, BASE as GUIAS } from '../dominio/guias.js';
@@ -77,9 +78,11 @@ export function registerEntrevistaRoutes(app, wrap) {
       try { ev = verificarWebhook(crudo, c.req.header('stripe-signature'), secreto); fallo = null; break; }
       catch (err) { fallo = err; }
     }
-    sc.anotarFirma(!fallo, fallo?.message);
+    if (fallo || ev?.id !== sc.EVENTO_PROPIO) sc.anotarFirma(!fallo, fallo?.message); // el aviso propio no cuenta como de Stripe
     if (fallo) return c.json({ error: fallo.message }, 400);
     try {
+      // Referencia que no es de nadie nuestro (ligas de comprobación, otro producto): reintentar no la arregla.
+      if (esAjeno(ev)) return c.json(await atenderAjeno(ev));
       const ref = ev?.data?.object?.client_reference_id;
       // Suscripción mensual al publicador (15-dic-2026): sus_<entrevista> y bajas de suscripción.
       const sus = await (await import('../referidos/suscripcion.js')).procesarEventoSuscripcion(ev);
