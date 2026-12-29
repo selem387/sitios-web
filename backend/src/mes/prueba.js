@@ -12,6 +12,7 @@ import { claves } from '../prospectos/asignacion.js';
 import { migrarVenta, mesDe, urlDe } from './venta.js';
 import { fechaLocal } from './fechas.js';
 import { AVISO_9, anotar, enRecorrido, migrarRecorrido, pedir } from '../prospectos/recorrido.js';
+import { primeroDe } from '../prospectos/que_primero.js';
 import * as C from '../calendario/index.js';
 
 export const ORIGEN = 'rka7xa';
@@ -101,6 +102,10 @@ export function pasosPrueba(n, { m = null, decisiones = [], enviada = false, tel
   const cal = m?.calendario ? `/calendario/${m.calendario}` : '', cel = bonito(n?.celular), f = n?.folio, r = n?.recorrido || {}, pedido = enRecorrido(n);
   const pagado = n?.pago_estado === 'pagado', salio = decisiones.some((d) => d.publicada_en), aprobo = salio || decisiones.some((d) => d.estado === 'aprobada');
   const abre = (href, boton) => ({ href, boton, nueva: true });
+  // El sitio y las publicaciones van en el orden que eligió en su liga (que_primero.js).
+  const primero = primeroDe(n), antes = primero === 'publicaciones';
+  const suPagina = { titulo: 'Elige una página', quien: NEGOCIO, hecho: pagado || Boolean(r.eligio_en), texto: `Ábrelas y toca "Me gusta esta" en la que quieras. ${antes ? 'Desde ese día cuentan las fechas de sus publicaciones, y sigue su dominio.' : 'Al elegirla salen sus publicaciones, con fechas desde hoy.'}`, hacer: [abre(antes ? `${sitio}/r/${f}/pagina` : `${sitio}/p/${f}?elegir=1`, 'Ver las páginas')], despues: [!pagado && abre(`${sitio}/p/${f}?elegir=1`, 'Elegir otra')] };
+  const susPubs = { titulo: 'Mira sus 30 publicaciones', quien: NEGOCIO, hecho: pagado || Boolean((antes || r.eligio_en) && m?.abierto_en), texto: `Toca varios días para ver sus videos, fotos y textos.${antes ? ' Todavía no tienen fecha: empiezan a contar cuando elija su página.' : ''}`, hacer: [abre(cal, 'Ver las publicaciones')], despues: [abre(cal, 'Verlas otra vez')] };
   const lista = [
     { titulo: 'Escribe el celular del negocio', quien: OPERADOR, hecho: Boolean(n), numero: true, texto: n ? `El mensaje del negocio va al ${cel}.` : 'En esta prueba tú haces las dos partes. Primero, como operador, le mandas un mensaje al negocio. Después, como el negocio, lo abres en ese celular.' },
     { titulo: 'Aprueba sus propuestas', quien: OPERADOR, hecho: pedido || Boolean(n?.propuestas_aprobadas_en), texto: 'Son las páginas web que le hicimos. Ábrelas, cámbiales algo si quieres y apruébalas. Aprobar no manda nada.',
@@ -109,8 +114,8 @@ export function pasosPrueba(n, { m = null, decisiones = [], enviada = false, tel
       hacer: [{ accion: '/negocios/prueba/pedir', boton: 'Generar propuestas' }], hechoTexto: AVISO_9 },
     { titulo: 'Recibe el mensaje de las 9 y mándalo', quien: OPERADOR, hecho: pedido && enviada, telegram, texto: 'Con un negocio real te llega mañana a las 9 por Telegram. Aquí ya lo tienes, no hay que esperar:', luego: `Con el botón se abre WhatsApp con el mensaje escrito para el ${cel}. Mándalo y regresa aquí.`,
       hacer: [{ accion: `/negocios/${f}/enviar`, boton: 'Mandar por WhatsApp', nueva: true }], hechoTexto: 'Si no lo mandaste, ábrelo otra vez.', despues: [wa && abre(wa, 'Abrir otra vez el mensaje')] },
-    { titulo: 'Abre la liga y elige una página', quien: NEGOCIO, hecho: pagado || Boolean(r.eligio_en), texto: 'Ábrela desde el mensaje que te llegó o con este botón. De aquí en adelante todo pasa en la página, un paso tras otro.', hacer: [abre(liga, 'Abrir la liga del negocio')], despues: [!pagado && abre(`${sitio}/p/${f}?elegir=1`, 'Elegir otra')] },
-    { titulo: 'Mira sus 30 publicaciones', quien: NEGOCIO, hecho: pagado || Boolean(r.eligio_en && m?.abierto_en), texto: 'Salen en cuanto elige su página, con fechas desde hoy. Toca varios días para ver sus videos, fotos y textos.', hacer: [abre(cal, 'Ver las publicaciones')], despues: [abre(cal, 'Verlas otra vez')] },
+    { titulo: 'Abre la liga y escoge qué ver primero', quien: NEGOCIO, hecho: pagado || Boolean(primero || r.eligio_en), texto: 'Ábrela desde el mensaje que te llegó o con este botón. Te pregunta si quieres ver primero las publicaciones o el sitio. De aquí en adelante todo pasa en la página, un paso tras otro.', hacer: [abre(liga, 'Abrir la liga del negocio')], hechoTexto: primero ? `Quisiste ver primero ${antes ? 'las publicaciones' : 'el sitio'}. Para probar el otro camino, empieza otra vez desde el paso 1.` : '' },
+    ...(antes ? [susPubs, suPagina] : [suPagina, susPubs]),
     { titulo: 'Elige su dominio', quien: NEGOCIO, hecho: pagado || Boolean(r.dominio_en), texto: 'La página te ofrece dominios libres de verdad. En la prueba no se compra ninguno.', hacer: [abre(`${sitio}/r/${f}/dominio`, 'Elegir el dominio')], hechoTexto: n?.dominio_elegido ? `Elegiste ${n.dominio_elegido}. No se compró.` : '', despues: [!pagado && abre(`${sitio}/r/${f}/dominio`, 'Cambiar de dominio')] },
     { titulo: 'Elige un plan y págalo', quien: NEGOCIO, hecho: pagado, texto: 'Mes a mes se paga desde hoy; 3 meses y 1 año traen el primer mes de regalo. El pago es de mentira: no pide tarjeta ni cobra.', hacer: [abre(`${cal}/plan`, 'Elegir un plan')], despues: [abre(`${cal}/listo`, 'Ver qué recibe al pagar')] },
     { titulo: 'Conecta su Facebook y su Instagram', quien: NEGOCIO, hecho: Boolean(n?.redes_conectadas_en), texto: 'También es de mentira: se conectan dos cuentas inventadas con un toque.', hacer: [abre(`${cal}/redes`, 'Conectar las redes de prueba')], despues: [abre(`${cal}/listo`, 'Ver las redes conectadas')] },

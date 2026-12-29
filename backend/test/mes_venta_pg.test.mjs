@@ -74,21 +74,23 @@ test('Venta de planes', { skip: !PG && 'sin PRUEBAS_PG_URL' }, async (t) => {
     const f = li.match(/<form method="post" action="([^"]+)"( target="_blank")?>/), a = li.match(/<a class="b1" href="([^"]+)"/);
     return a ? { liga: a[1], r: a[1].startsWith('/calendario') ? await app.request(a[1].split('#')[0]) : null } : { liga: f[1], r: await forma(f[1], {}) };
   };
-  await t.test('la página de prueba se recorre de principio a fin con sus propios botones', async () => {
+  // 29-dic-2026: el negocio escoge si ve primero el sitio o las publicaciones. El recorrido entero, por los dos caminos.
+  for (const primero of ['pagina', 'publicaciones']) await t.test(`la página de prueba se recorre de principio a fin con sus propios botones, viendo primero ${primero === 'pagina' ? 'el sitio' : 'las publicaciones'}`, async () => {
+    const antes = primero === 'publicaciones', PAG = antes ? 7 : 6, PUBS = antes ? 6 : 7;
     const otra = cuenta; cuenta = { email: 'nueva@x.mx', operador: 'si', ids: [], id: 'z' };
     let h = await pagina();
     assert.match(h, /Prueba todo el proceso con un negocio de mentira/);
     assert.match(paso(h), /Ingresa el número de celular del negocio \(puedes usar el tuyo para probar\)/);
-    assert.equal((h.match(/<summary>/g) || []).length, 11); assert.equal((h.match(/Primero haz el paso 1\./g) || []).length, 10, 'los que faltan también se abren y dicen qué va antes');
-    assert.equal(await estado(), '0'.repeat(11));
+    assert.equal((h.match(/<summary>/g) || []).length, 12); assert.equal((h.match(/Primero haz el paso 1\./g) || []).length, 11, 'los que faltan también se abren y dicen qué va antes');
+    assert.equal(await estado(), '0'.repeat(12));
     const mala = await forma('/negocios/prueba', { celular: '12' }); assert.equal(mala.status, 400); assert.match(await mala.text(), /celular del negocio a 10 dígitos/);
     assert.equal((await forma('/negocios/prueba/aprobar', {})).status, 400, 'sin empezar no hay nada que aprobar');
     assert.equal((await forma('/negocios/prueba/pedir', {})).status, 400);
     assert.equal((await forma('/negocios/prueba', { celular: '999 777 8800' })).headers.get('location'), '/negocios/prueba');
     const f = P.folioDe(cuenta), va = [];
-    for (let i = 2; i <= 11; i++) {
+    for (let i = 2; i <= 12; i++) {
       h = await pagina(); const li = paso(h);
-      assert.match(li, new RegExp(`aria-hidden="true">${i}</span>`), `sigue el ${i}`); assert.match(h, new RegExp(`Llevas ${i - 1} de 11. Sigue el paso ${i}.`));
+      assert.match(li, new RegExp(`aria-hidden="true">${i}</span>`), `sigue el ${i}`); assert.match(h, new RegExp(`Llevas ${i - 1} de 12. Sigue el paso ${i}.`));
       if (i === 4) {
         assert.match(li, /Ya está listo Prueba Mare Que Burger\. Mándale este mensaje por WhatsApp al \+52 999 777 8800/);
         assert.match(li, new RegExp(`timewins\\.site/p/${f}`)); assert.equal((li.match(/timewins\.site/g) || []).length, 1, 'una sola liga'); assert.ok(!/calendario/.test(li));
@@ -99,24 +101,51 @@ test('Venta de planes', { skip: !PG && 'sin PRUEBAS_PG_URL' }, async (t) => {
       const tk = (await mes(f))?.calendario;
       if (i === 4) { assert.match(r.headers.get('location'), /^https:\/\/wa\.me\/529997778800\?text=/); assert.match(await pagina(), /Abrir otra vez el mensaje/); assert.ok((await mes(f)).enviado_en, 'sus publicaciones van en el mismo mensaje'); }
       if (i === 5) {
-        const p = await sitio(liga), t1 = await p.text(); assert.equal(p.status, 200);
+        const p = await sitio(liga), t0 = await p.text(); assert.equal(p.status, 200);
+        assert.match(t0, /<h1>¿Qué prefieres ver primero\?<\/h1>/); assert.match(t0, /Son 30, listas para tu Facebook y tu Instagram/); assert.match(t0, /Ver mis publicaciones<\/button>.*Ver mi sitio<\/button>/s);
+        assert.ok(!/Me gusta esta|class="rec"/.test(t0), 'antes de las páginas va la pregunta'); assert.match(t0, new RegExp(`/abierta'`), 'su liga sigue contando que la abrió');
+        assert.match(await (await sitio(`/p/${f}?eq=1`)).text(), /Me gusta esta/, 'el equipo sigue viendo las páginas');
+        assert.equal((await sitio(`/r/${f}/primero`, { que: 'otra cosa' })).headers.get('location'), `/p/${f}`); assert.equal((await fila(f)).recorrido.primero, null, 'solo cuenta una de las dos');
+        assert.equal((await sitio(`/r/${f}/primero`, { que: primero })).headers.get('location'), antes ? V.urlDe(tk) : `/p/${f}?elegir=1`);
+        assert.equal((await fila(f)).recorrido.primero, primero); assert.match(await pagina(), antes ? /Quisiste ver primero las publicaciones/ : /Quisiste ver primero el sitio/);
+        // Cambia de idea y regresa: vale lo último.
+        await sitio(`/r/${f}/primero`, { que: antes ? 'pagina' : 'publicaciones' }); await sitio(`/r/${f}/primero`, { que: primero }); assert.equal((await fila(f)).recorrido.primero, primero);
+        const y = await (await sitio(`/p/${f}`)).text(); assert.ok(!/Qué prefieres ver/.test(y), 'no se le pregunta dos veces');
+        if (antes) { assert.match(y, /Tus publicaciones te esperan/); assert.match(y, new RegExp(`calendario/${tk}"`)); } else { assert.match(y, /Enseguida ves las 30 publicaciones/); assert.match(y, /Ver primero mis publicaciones<\/button>/); }
+      }
+      if (i === PUBS && antes) {
+        const h6 = await (await app.request(`/calendario/${tk}`)).text();
+        assert.match(h6, /<li class="aqui" aria-current="step">Tus publicaciones<\/li><li>Tu página<\/li>/); assert.match(h6, /Va una por día\. Las fechas empiezan a contar el día en que elijas tu página\./);
+        assert.ok(!/Ya elegiste tu página|class="aviso conecta"|class="semana" aria/.test(h6), 'sin fechas ni avisos de hoy hasta que elige'); assert.match(h6, /"fecha":"día 1"/); assert.equal((h6.match(/class="dia" data-i/g) || []).length, 30);
+        assert.match(h6, new RegExp(`class="cta" href="https://[^"]+/r/${f}/pagina">Elegir mi página`));
+        await post(`/calendario/${tk}/evento`, { tipo: 'abierto' }); assert.equal((await C.leer(tk)).inicio, null, 'verlas no arranca sus fechas');
+      }
+      if (i === PAG) {
+        if (antes) { // Si no abrió ninguna, no se dan por vistas: le salen al elegir su página.
+          await q('UPDATE prospeccion.meses SET abierto_en=NULL WHERE calendario=$1', [tk]); await sitio(`/r/${f}/pagina`); let r = (await fila(f)).recorrido; assert.equal(r.primero, 'pagina'); assert.equal(r.pubs_en, null);
+          await sitio(`/r/${f}/primero`, { que: 'publicaciones' }); await post(`/calendario/${tk}/evento`, { tipo: 'abierto' });
+          assert.equal((await app.request(`/calendario/${tk}/plan`)).status, 303, 'sin página no hay plan'); }
+        if (antes) { assert.equal((await sitio(`/r/${f}/pagina`)).headers.get('location'), `/p/${f}?elegir=1`); assert.ok((await fila(f)).recorrido.pubs_en); assert.match(await (await sitio(`/p/${f}`)).text(), /Me gusta esta/, 'al volver a abrir su liga ya le tocan las páginas'); await sitio(`/r/${f}/primero`, { que: 'pagina' }); assert.equal((await fila(f)).recorrido.primero, 'publicaciones', 'una pestaña vieja no cambia el orden'); }
+        const p = await sitio(`/p/${f}?elegir=1`), t1 = await p.text(); assert.equal(p.status, 200);
+        if (antes) { assert.match(t1, /Tus publicaciones ✓<\/li><li class="aqui" aria-current="step">Tu página/); assert.match(t1, /Después escoges tu dominio y tu plan\./); assert.match(t1, /Volver a ver mis publicaciones/); }
         assert.match(t1, /aria-current="step">Tu página/); assert.match(t1, /Me gusta esta<\/button>/); assert.ok(!/\/w\/[a-z0-9]+\/\d/.test(t1), 'elegir no salta a WhatsApp');
         const el = t1.match(/action="(\/r\/[a-z0-9]+\/elegir\/\d+)"/)[1], v = await sitio(el.replace('/r/', '/p/').replace('/elegir', '')); assert.match(await v.text(), /"elegir":\{"url":"\/r\//);
         assert.match(await (await sitio(el.replace('/r/', '/p/').replace('/elegir', '') + '/editar')).text(), /<form method="post" action="\/r\/[a-z0-9]+\/elegir\/\d+"[^>]*><button type="submit" class="b-quiero">Me gusta así, la quiero/);
         assert.equal((await sitio(`/r/${f}/dominio`)).headers.get('location'), `/p/${f}`, 'el dominio espera a la página');
         assert.equal((await C.leer(tk)).inicio, null, 'sin fechas hasta que elige');
-        assert.equal((await sitio(el, {})).headers.get('location'), V.urlDe(tk), 'al elegir su página ve sus publicaciones');
+        assert.equal((await sitio(el, {})).headers.get('location'), antes ? `/r/${f}/dominio` : V.urlDe(tk), antes ? 'ya las vio: sigue su dominio' : 'al elegir su página ve sus publicaciones');
         assert.equal((await C.leer(tk)).inicio, F.fechaLocal(new Date()), 'el día 1 es hoy');
       }
-      if (i === 6) {
+      if (i === PUBS && !antes) {
         const y = await (await sitio(`/p/${f}`)).text(); assert.match(y, /Ya elegiste tu página/, 'al volver a abrir su liga sigue donde iba'); assert.match(y, new RegExp(`calendario/${tk}"`)); assert.ok(!/Elegir mi plan/.test(y));
         const h6 = await (await app.request(`/calendario/${tk}`)).text();
         assert.match(h6, /aria-current="step">Tus publicaciones/); assert.match(h6, /¡Felicidades! Ya elegiste tu página/); assert.match(h6, /Aprovecha desde hoy tu primera publicación: conecta tu Instagram y tu Facebook hoy mismo\./);
         assert.match(h6, new RegExp(`class="cta" href="https://[^"]+/r/${f}/dominio">Elegir mi dominio`)); assert.ok(!/id="planes"|\$600/.test(h6), 'los planes van después del dominio');
         await post(`/calendario/${tk}/evento`, { tipo: 'abierto' });
       }
-      if (i === 7) {
-        const d7 = await (await sitio(`/r/${f}/dominio`)).text(); assert.match(d7, /aria-current="step">Tu dominio/); assert.match(d7, /Ver mis publicaciones/);
+      if (i === 8) {
+        const d7 = await (await sitio(`/r/${f}/dominio`)).text(); assert.match(d7, /aria-current="step">Tu dominio/); assert.equal(/¡Felicidades! Ya elegiste tu página\.<\/b><\/p><p>No te pierdas ninguna.*Aprovecha desde hoy tu primera publicación/.test(d7), antes, 'el aviso de conectar sale justo después de elegir');
+        if (antes) { const h7 = await (await app.request(`/calendario/${tk}`)).text(); assert.match(h7, /Tu página ✓<\/li><li class="aqui" aria-current="step">Tu dominio/); assert.match(h7, new RegExp(`/r/${f}/dominio">Elegir mi dominio`)); assert.match(h7, /class="semana" aria/, 'ya con fechas'); } assert.match(d7, /Ver mis publicaciones/);
         await q(`UPDATE prospeccion.negocios SET recorrido = recorrido || $2::jsonb WHERE folio=$1`, [f, JSON.stringify({ dominios: { en: new Date().toISOString(), opciones: ['marequeburger.com', 'marequeburger.mx'] }, vistos: { 'marequeburger.com': Date.now(), 'marequeburger.mx': Date.now() } })]);
         const l = await (await sitio(`/r/${f}/dominios`)).text(); assert.match(l, /marequeburger\.com.*marequeburger\.mx/s);
         const mal = await sitio(`/r/${f}/dominio`, { dominio: 'no es dominio' }); assert.equal(mal.status, 409); assert.match(await mal.text(), /no es válido/);
@@ -125,7 +154,7 @@ test('Venta de planes', { skip: !PG && 'sin PRUEBAS_PG_URL' }, async (t) => {
         const y = await (await sitio(`/p/${f}`)).text(); assert.match(y, /Ya tienes tu página y tu dominio/); assert.match(y, /Tus publicaciones ya están hechas\. Elige tu plan y nosotros las publicamos/); assert.doesNotMatch(y, /regalo\.<\/p>/); assert.match(y, new RegExp(`calendario/${tk}/plan"`));
         assert.match(await (await sitio(`/p/${f}?elegir=1`)).text(), /Me gusta esta/);
       }
-      if (i === 8) {
+      if (i === 9) {
         const p8 = await (await app.request(`/calendario/${tk}/plan`)).text(); assert.match(p8, /aria-current="step">Tu plan/); assert.match(p8, /<h1>Tu primer mes ya está hecho\. Solo falta publicarlo\.<\/h1><p>Hicimos tus 30 publicaciones sin costo\./); assert.match(p8, /marequeburger\.com/);
         for (const s of ['<b>$600</b> hoy', '<b>$1,440</b> en un solo pago', '<b>$3,600</b> en un solo pago', 'Son 13 meses a $277 cada uno. Ahorras $4,200 contra pagar mes a mes.', 'Son 4 meses a $360 cada uno.', 'Por publicar tu primer mes', 'Después, $600 cada mes.']) assert.ok(p8.includes(s), s);
         assert.deepEqual([...p8.matchAll(/data-plan="(\w+)"/g)].map((x) => x[1]), ['anio', 'trimestre', 'mes', 'una_facebook', 'una_instagram'], 'el que más conviene va primero y una sola red al final');
@@ -133,15 +162,15 @@ test('Venta de planes', { skip: !PG && 'sin PRUEBAS_PG_URL' }, async (t) => {
         assert.match(await (await app.request(`/calendario/${tk}/pago-prueba/mes`)).text(), /Mes a mes: hoy \$600.*Hoy paga \$600 y después \$600 cada mes/s);
         assert.match(await (await app.request(`/calendario/${tk}`)).text(), new RegExp(`href="/calendario/${tk}/plan">Elegir mi plan`));
         assert.match(await (await app.request(`/calendario/${tk}/pago-prueba/anio`)).text(), new RegExp(`href="/calendario/${tk}/plan">Regresar`));
-      const e = await (await post(`/calendario/${tk}/evento`, { tipo: 'plan', plan: 'anio' })).json(); await app.request(e.pago); assert.match(paso(await pagina()), />8<\/span>/, 'elegir sin pagar no lo da por hecho'); await post(`/calendario/${tk}/pago-prueba/anio`); assert.match((await sitio(`/p/${f}`)).headers.get('location'), new RegExp(`calendario/${tk}/listo`)); }
-      if (i === 10) { assert.match(await (await app.request(`/calendario/${tk}`)).text(), /Volver a los pasos de la prueba/); await post(`/calendario/${tk}/decidir`, { dia: 3, que: 'aprobar' }); }
-      assert.equal(await estado(), '1'.repeat(i).padEnd(11, '0'), `al hacer el ${i} la página avanza`);
+      const e = await (await post(`/calendario/${tk}/evento`, { tipo: 'plan', plan: 'anio' })).json(); await app.request(e.pago); assert.match(paso(await pagina()), />9<\/span>/, 'elegir sin pagar no lo da por hecho'); await post(`/calendario/${tk}/pago-prueba/anio`); assert.match((await sitio(`/p/${f}`)).headers.get('location'), new RegExp(`calendario/${tk}/listo`)); }
+      if (i === 11) { assert.match(await (await app.request(`/calendario/${tk}`)).text(), /Volver a los pasos de la prueba/); await post(`/calendario/${tk}/decidir`, { dia: 3, que: 'aprobar' }); }
+      assert.equal(await estado(), '1'.repeat(i).padEnd(12, '0'), `al hacer el ${i} la página avanza`);
     }
     h = await pagina(); assert.equal(paso(h), ''); assert.match(h, /Terminaste\. Ya recorriste todo el proceso\./); assert.ok(!/Primero haz/.test(h));
     assert.ok(!JSON.stringify(va).includes('undefined'));
     assert.match(h, /action="\/negocios\/prueba\/otra"/); assert.equal((await forma('/negocios/prueba/otra', {})).status, 303);
-    assert.equal(await estado(), '00000000000', 'otra vez desde el paso 1 de verdad'); h = await pagina(); assert.match(paso(h), /value="9997778800"/); assert.match(paso(h), /Empezar la prueba/);
-    assert.equal((await forma('/negocios/prueba', { celular: '9997778800' })).status, 303); assert.equal(await estado(), '10000000000');
+    assert.equal(await estado(), '000000000000', 'otra vez desde el paso 1 de verdad'); h = await pagina(); assert.match(paso(h), /value="9997778800"/); assert.match(paso(h), /Empezar la prueba/);
+    assert.equal((await forma('/negocios/prueba', { celular: '9997778800' })).status, 303); assert.equal(await estado(), '100000000000');
     await q(`DELETE FROM prospeccion.negocios WHERE folio=$1`, [f]).catch(() => {});
     cuenta = otra;
   });
@@ -372,9 +401,56 @@ test('Venta de planes', { skip: !PG && 'sin PRUEBAS_PG_URL' }, async (t) => {
     // El de prueba y los que ya se mandaron nunca salen en el aviso.
     await q(`UPDATE prospeccion.negocios SET recorrido='{"pedido_en":"2026-12-20T00:00:00Z"}' WHERE prueba`); await Rec.avisar9({ ahora: new Date('2026-12-26T15:05:00Z'), avisar, escritos }); assert.equal(dichos.length, 3);
     await A.cambiar('aviso9', false);
-    // La liga de antes sigue igual: elegir abre WhatsApp y no hay pasos.
+    // Con una persona atendiéndolo, la liga de antes sigue igual: elegir abre WhatsApp y no hay pasos.
+    await q(`UPDATE prospeccion.negocios SET wa_humano=true WHERE folio='real11'`);
     const viejo = await (await sitio('/p/real11')).text(); assert.ok(!/class="rec"/.test(viejo)); assert.match(viejo, /href="\/w\/real11\/1"/);
     assert.equal((await sitio('/r/real11/dominio')).status, 404); assert.equal((await sitio('/r/real11/elegir/1', {})).status, 404); assert.equal((await fila('real11')).opcion_elegida, null);
+    for (const r of ['primero', 'pagina']) assert.equal((await sitio(`/r/real11/${r}`, { que: 'pagina' })).headers.get('location'), '/p/real11', 'tenía la pregunta abierta y ya no le toca: no se queda en un error'); assert.equal((await fila('real11')).recorrido, null);
+    await q(`UPDATE prospeccion.negocios SET wa_humano=false WHERE folio='real11'`);
+    await q(`DELETE FROM prospeccion.negocios WHERE folio=$1`, [f]);
+  });
+  await t.test('un negocio del scraper con la liga de antes: la pregunta sale solo si ya puede ver sus publicaciones, y al contestar entra al paso a paso', async () => {
+    const f = 'scra11', { nombreOperadora } = await import('../src/prospectos/operadora.js'); assert.ok(nombreOperadora);
+    await q(`INSERT INTO prospeccion.negocios (place_id, folio, giro, zona, nombre, celular, estado, token, opciones, propuestas_aprobadas_en) VALUES ('g12',$1,'restaurante','Mérida','Café Doce','9994440912','construido','tokdoce',$2, now())`, [f, ops]);
+    const n = await fila(f), ve = async (u = '', o = {}) => (await tw.request(`https://timewins.site/p/${f}${u}`, o)).text(), PREGUNTA = /¿Qué prefieres ver primero\?/;
+    assert.doesNotMatch(await ve(), PREGUNTA, 'sin mes no se pregunta'); assert.match(await ve(), /href="\/w\/scra11\/1"/);
+    // Su mes es de los que nacieron con fechas de enero.
+    const pubs = Array.from({ length: 31 }, (_, i) => ({ dia: i + 1, estado: 'lista', imagen: `https://x.mx/${i}.jpg`, texto: `t${i}` })), { token: tk } = await C.guardar({ referencia: `prospecto:${f}:2027-01`, negocio: 'Café Doce', mes: '2027-01', publicaciones: pubs });
+    await q(`INSERT INTO prospeccion.meses (negocio_id, mes, estado, publicaciones, calendario) VALUES ($1,'2027-01','videos',$2,$3)`, [n.id, JSON.stringify(pubs), tk]); assert.doesNotMatch(await ve(), PREGUNTA, 'a medias tampoco');
+    await q(`UPDATE prospeccion.meses SET estado='listo', listo_en=now() WHERE negocio_id=$1`, [n.id]); assert.doesNotMatch(await ve(), PREGUNTA, 'ni sin que la operadora las revise');
+    assert.equal((await sitio(`/r/${f}/primero`, { que: 'publicaciones' })).headers.get('location'), `/p/${f}`); assert.equal((await fila(f)).recorrido, null, 'no se anota lo que no puede ver');
+    await q(`UPDATE prospeccion.meses SET revisado_en=now() WHERE negocio_id=$1`, [n.id]); assert.match(await ve(), PREGUNTA); assert.match(await ve(), /Son 30, listas/);
+    await q(`UPDATE prospeccion.meses SET publicaciones=(SELECT jsonb_agg(p) FROM jsonb_array_elements(publicaciones) p WHERE (p->>'dia')::int <= 29) WHERE negocio_id=$1`, [n.id]); assert.doesNotMatch(await ve(), PREGUNTA, 'con 29 no se le ofrecen sus 30'); assert.equal((await sitio(`/r/${f}/primero`, { que: 'publicaciones' })).headers.get('location'), `/p/${f}`);
+    await q('UPDATE prospeccion.meses SET publicaciones=$2 WHERE negocio_id=$1', [n.id, JSON.stringify(pubs)]);
+    for (const [que, valor] of [['opcion_elegida', 2], ['pago_estado', "'pagado'"], ['wa_humano', true], ['baja', true]]) { await q(`UPDATE prospeccion.negocios SET ${que}=${valor} WHERE folio=$1`, [f]); assert.doesNotMatch(await ve(), PREGUNTA, que); await q(`UPDATE prospeccion.negocios SET ${que}=${typeof valor === 'boolean' ? false : 'NULL'} WHERE folio=$1`, [f]); }
+    // Alguien del equipo puede pasear por la liga sin contestar por el negocio.
+    const eq = { headers: { cookie: 'tw_eq=1' } };
+    assert.equal((await tw.request(`https://timewins.site/r/${f}/primero`, { ...eq, method: 'POST', body: new URLSearchParams({ que: 'publicaciones' }) })).headers.get('location'), `${V.urlDe(tk)}?eq=1`, 'y no cuenta como que el negocio las abrió'); assert.equal((await fila(f)).recorrido, null);
+    const wa = await tw.request(`https://timewins.site/w/${f}/1`, eq); assert.match(wa.headers.get('location'), /wa\.me/); assert.equal((await fila(f)).opcion_elegida, null, 'el equipo tampoco elige con el botón de WhatsApp');
+    assert.equal((await sitio(`/r/${f}/primero`, { que: 'publicaciones' })).headers.get('location'), V.urlDe(tk));
+    const r = (await fila(f)).recorrido; assert.equal(r.primero, 'publicaciones'); assert.ok(r.pedido_en && r.avisado_en, 'a la operadora no se le vuelve a avisar'); assert.equal(r.eligio_en, undefined);
+    const x = (await items()).find((i) => i.f === f); assert.equal(x.e, 'listos'); assert.ok(!x.pedido, 'Negocios no dice que ya le llegó un mensaje');
+    // Ya en la liga única, el equipo sigue sin poder elegir por él.
+    for (const [r, b] of [[`elegir/1`, {}], ['pagina', null], ['dominio', { despues: 1 }]]) { const y = await tw.request(`https://timewins.site/r/${f}/${r}`, { ...eq, ...(b ? { method: 'POST', body: new URLSearchParams(b) } : {}) }); if (r === 'elegir/1') assert.match(await y.text(), /Este botón es del negocio/); }
+    assert.deepEqual((await fila(f)).recorrido, r, 'nada cambió'); assert.equal((await fila(f)).opcion_elegida, null); assert.equal((await C.leer(tk)).inicio, null);
+    const h = await (await app.request(`/calendario/${tk}`)).text(); assert.ok(!/enero|id="planes"/i.test(h), 'por número y sin planes todavía'); assert.equal((h.match(/class="dia" data-i/g) || []).length, 30, 'son 30, no los 31 de enero');
+    assert.match(await (await app.request(`/calendario/${tk}?eq=1`)).text(), /enero/, 'el equipo las ve como están guardadas');
+    // Entra directo a una página desde otra liga y la elige sin pasar por el botón: sus publicaciones no se le esconden.
+    assert.equal((await sitio(`/r/${f}/elegir/1`, {})).headers.get('location'), V.urlDe(tk)); assert.equal((await C.leer(tk)).inicio, F.fechaLocal(new Date())); assert.equal((await fila(f)).recorrido.primero, 'pagina');
+    const eligio = (await fila(f)).recorrido.eligio_en; await sitio(`/r/${f}/primero`, { que: 'publicaciones' }); assert.equal((await fila(f)).recorrido.primero, 'pagina', 'con su página elegida ya no cambia'); assert.ok(eligio);
+    await tw.request(`https://timewins.site/r/${f}/dominio`, { ...eq, method: 'POST', body: new URLSearchParams({ despues: 1 }) }); assert.ok(!(await fila(f)).recorrido.dominio_en && !(await fila(f)).recorrido.pubs_en, 'ni el dominio');
+    await q(`UPDATE prospeccion.negocios SET recorrido = recorrido - 'eligio_en', opcion_elegida=NULL WHERE folio=$1`, [f]);
+    // Con 29 ya no se le ofrece verlas antes; si se rehacen algunas con sus fotos, sí: ve las 30 de antes.
+    const OFRECE = /Ver primero mis publicaciones<\/button>/; assert.match(await ve('?elegir=1'), OFRECE);
+    await q(`UPDATE prospeccion.meses SET publicaciones=(SELECT jsonb_agg(p) FROM jsonb_array_elements(publicaciones) p WHERE (p->>'dia')::int <= 29) WHERE negocio_id=$1`, [n.id]); assert.doesNotMatch(await ve('?elegir=1'), OFRECE, 'un botón que no haría nada');
+    await q(`UPDATE prospeccion.meses SET estado='videos', fotos_dueno='{"usadas_a":["1"]}' WHERE negocio_id=$1`, [n.id]); assert.match(await ve('?elegir=1'), OFRECE); assert.equal((await sitio(`/r/${f}/primero`, { que: 'publicaciones' })).headers.get('location'), V.urlDe(tk));
+    // Las abrió y volvió a sus páginas con Atrás: ya las vio, sigue el dominio.
+    await q('UPDATE prospeccion.meses SET abierto_en=now() WHERE negocio_id=$1', [n.id]); assert.match(await ve('?elegir=1'), /Después escoges tu dominio y tu plan/); assert.equal((await sitio(`/r/${f}/elegir/1`, {})).headers.get('location'), `/r/${f}/dominio`);
+    // Con el aviso de las 9, la operadora lo puede pedir aunque el negocio ya haya contestado, y no se borra lo que eligió.
+    const Rec = await import('../src/prospectos/recorrido.js'), antes = (await fila(f)).recorrido; await Rec.pedir(await fila(f), { por: 'y' }); const luego = (await fila(f)).recorrido; assert.equal(luego.avisado_en, null); assert.equal(luego.pedido_por, 'y'); assert.equal(luego.eligio_en, antes.eligio_en); assert.equal(luego.primero, 'publicaciones');
+    await q(`UPDATE prospeccion.meses SET estado='listo', fotos_dueno='{}', abierto_en=NULL, publicaciones=$2 WHERE negocio_id=$1`, [n.id, JSON.stringify(pubs)]); await q(`UPDATE prospeccion.negocios SET recorrido = recorrido - 'eligio_en', opcion_elegida=NULL WHERE folio=$1`, [f]);
+    // Si se le quitan las publicaciones mientras se corrigen, sigue con sus páginas.
+    await q(`UPDATE prospeccion.meses SET revisado_en=NULL WHERE negocio_id=$1`, [n.id]); const sin = await ve(); assert.match(sin, /Me gusta esta<\/button>/); assert.match(sin, /Estamos terminando tus publicaciones y las vas a ver en esta misma liga\./);
     await q(`DELETE FROM prospeccion.negocios WHERE folio=$1`, [f]);
   });
   await t.test('dominios: guarda la búsqueda, revisa el que no salió en ella y no deja uno ocupado ni caro', async () => {

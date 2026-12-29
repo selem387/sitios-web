@@ -193,7 +193,8 @@ export async function paraPagina(f, { ahora = new Date(), operadora = null, libe
     const C = await import('./carrusel.js');
     if (cel && !x.fila && (await C.estadoCarrusel(f).catch(() => ({}))).listo) x.carr = { texto: C.cuerpo(f.nombre), n: C.portadasDe(f).length };
     // "Generar propuestas" en lugar de enviar (23-dic-2026): con el aviso de las 9 encendido, y siempre en el negocio de prueba.
-    if (enRecorrido(f)) { x.pedido = f.recorrido.avisado_en ? 'avisado' : 'manana'; if (!f.recorrido.avisado_en) x.s = 'El mensaje te llega mañana a las 9'; else x.s = 'Ya te llegó su mensaje por Telegram'; }
+    // Si entró a la liga única por contestar en su liga (que_primero.js), aquí no se pidió ni llegó ningún mensaje.
+    if (enRecorrido(f) && f.recorrido.pedido_por !== 'su liga') { x.pedido = f.recorrido.avisado_en ? 'avisado' : 'manana'; if (!f.recorrido.avisado_en) x.s = 'El mensaje te llega mañana a las 9'; else x.s = 'Ya te llegó su mensaje por Telegram'; }
     else if (f.prueba || await aviso9()) { x.nuevo = 1; if (x.mes?.estado) x.mes = { ...x.mes, estado: x.mes.estado.replace('Se envían un día después de sus propuestas', 'Van en la misma liga que sus propuestas') }; }
   }
   if (et.e === 'enviados') Object.assign(x, { cel: conMas(cel), texto: textoSeguimiento(f), mano: f.wa0?.manual === 'true' ? 1 : 0 });
