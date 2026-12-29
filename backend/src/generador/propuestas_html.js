@@ -24,6 +24,7 @@ import { resolverMapa, esLegado, elegirLetras, suspendidas } from './giros/index
 import { esDireccionRef } from './estilo_ref.js';
 import { logoLleno, JS_LOGO_UNICO, paginasGenerales, logoHTML, redes, urlsPorUbicacion, conOpcionP, conOpcionG, conOpcionH, conOpcionI, conOpcionJ, conOpcionK, conOpcionL, conOpcionM } from './propuestas_general.js';
 import { completarMaterial } from './validar_material.js';
+import { conCaras } from './giros/belleza_textos.js';
 import { direccionTexto, testimoniosValidos } from './datos_brief.js';
 import { indiceDeLetra, porLetra } from './opciones/registro.js';
 import { paginasRestaurante } from './restaurante/plantilla.js';
@@ -217,7 +218,7 @@ async function armarPropuestas(brief, mat, textos, { ronda = 0, fijo = null, sol
       if (repetidas.length && !fijo) throw new Error(`Propuesta ${pg.letra} con fotos repetidas: ${repetidas.map((f) => f.url.split('/').pop()).join(', ')}`);
       faltanTodas.push(...faltan);
       // La corrección que la prueba de plantillas le dejó a esta opción (correccion_plantilla.js) sale en todas sus páginas.
-      return { letra: pg.letra, layout: pg.layout, nombre: pg.nombre, html: conCorreccionPlantilla(conLetraLegible(conRedesEnLinea(conCredito((plantilla ? (h) => h : conPisoTexto)(await conImagenesOptimizadas(conContacto(conMenuMovil(html), brief)))))), nombrePlantilla(pg)), fuentes: pg.fuentes, paleta: pg.paleta };
+      return { letra: pg.letra, layout: pg.layout, nombre: pg.nombre, html: conCorreccionPlantilla(conLetraLegible(conRedesEnLinea(conCredito((plantilla ? (h) => h : conPisoTexto)(await conImagenesOptimizadas(conContacto(conMenuMovil(conCaras(html, brief)), brief)))))), nombrePlantilla(pg)), fuentes: pg.fuentes, paleta: pg.paleta };
     };
     const out = [];
     if (!conLista) {

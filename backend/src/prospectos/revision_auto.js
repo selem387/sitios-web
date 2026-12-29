@@ -97,7 +97,11 @@ export function soloMapaDeGoogle(texto) {
   const t = String(texto || '');
   return /\bmapa\b|google maps/i.test(t) && DE_GOOGLE.test(t) && !OTRA_FALLA.test(t);
 }
-const noCuenta = (t) => soloEjemploAProposito(t) || soloMapaDeGoogle(t);
+/* Cada captura es un tramo: lo que corta su borde de arriba o de abajo sigue en la otra. La IA lo marca aunque el prompt lo diga. Solo se perdona si el motivo no dice nada más. */
+const BORDE_DE_CAPTURA = /cortad\w* (?:por|en) (?:el )?(?:borde|l[ií]mite) (?:superior|inferior|de (?:arriba|abajo))/i;
+const MAS_QUE_EL_BORDE = /derech|izquierd|lateral|encim|tapa|cubre|contraste|ileg|vac[ií]|hueco|rot[ao]\b|deform|desbord|se sale|repetid|peque[ñn]|diminut|bot[oó]n|mapa|foto|imagen/i;
+export const soloBordeDeCaptura = (texto) => { const t = String(texto || ''); return /tramo|captura/i.test(t) && BORDE_DE_CAPTURA.test(t) && !MAS_QUE_EL_BORDE.test(t); };
+const noCuenta = (t) => soloEjemploAProposito(t) || soloMapaDeGoogle(t) || soloBordeDeCaptura(t);
 
 /** Veredicto de una propuesta a partir de lo medido y de la IA. */
 export function veredictoOpcion({ tecnicas = [], relleno = [], ia = null }) {

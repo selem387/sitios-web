@@ -214,3 +214,12 @@ test('la tarjeta de lealtad que mandó el negocio va con su nombre, no como prom
   const una = completarMaterial(html, { usables: [u({ titulo: 'Tarjeta de lealtad' })] }).html; assert.match(una, /<h2>Tarjeta de lealtad<\/h2>/); assert.doesNotMatch(una, /Promoci/);
   assert.match(completarMaterial(html, { usables: [u({})] }).html, /<h2>Promociones<\/h2>/);
 });
+
+test('en un salón los recortes cuidan la cara, y su tarjeta de lealtad va antes de Contacto', async () => {
+  const { conCaras, prometeDeMas: _, cuidarSalon } = await import('../src/generador/giros/belleza_textos.js'), { completarMaterial } = await import('../src/generador/validar_material.js');
+  assert.match(conCaras('<head></head>', { negocio: { subtipo: 'belleza' } }), /object-position:50% 18%/); assert.equal(conCaras('<head></head>', { negocio: { subtipo: 'cafeteria' } }), '<head></head>');
+  const html = completarMaterial('<main><section id="servicios"></section><section id="contacto"></section></main>', { usables: [{ clave: 'a', tipo: 'promocion', urls: ['https://x.mx/a.jpg'], titulo: 'Tarjeta de lealtad' }] }).html;
+  assert.ok(html.indexOf('id="servicios"') < html.indexOf('Tarjeta de lealtad') && html.indexOf('Tarjeta de lealtad') < html.indexOf('id="contacto"'));
+  const v = cuidarSalon({ negocio: { nombre: 'Luna' }, oferta: { items: [] } }, { variantes: [{ titular: 'De corte a color, todo en un solo lugar.', subtitulo: 'Ofrecemos servicios completos', cta: 'Agenda tu cita' }] }).textos.variantes[0];
+  assert.doesNotMatch(`${v.titular} ${v.subtitulo}`, /solo lugar|completos/);
+});
