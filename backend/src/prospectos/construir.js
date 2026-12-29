@@ -16,7 +16,7 @@ import * as pdb from './db.js';
 import { enNuestraVoz, sinEmojis } from '../generador/kit/voz.js';
 import { instrucciones } from '../generador/reglas_activas.js';
 import { esBelleza } from '../generador/giros/belleza.js';
-import { cuidarSalon, describirSalon } from '../generador/giros/belleza_textos.js';
+import { cuidarSalon } from '../generador/giros/belleza_textos.js';
 import { parsearJSONTextos, crearPropuestasHTML } from '../generador/propuestas_html.js';
 import { resolverMapa } from '../generador/giros/index.js';
 
@@ -147,6 +147,9 @@ function horarios(g) {
   return Array.isArray(d) && d.length ? d.join('; ') : null;
 }
 
+/** Un salón en una plaza se encuentra por su número de local, y Google lo pone solo en la dirección escrita. */
+export const conLocal = (calle, escrita) => { const x = /\bloc(?:al)?\.?\s*(?:no?\.?\s*|#\s*)?(\d+\s?-?\s?[a-z]?)\b/i.exec(String(escrita || '')); return x && calle && !/\bloc(?:al)?\b/i.test(calle) ? `${calle}, local ${x[1].trim().toUpperCase()}` : calle; };
+
 function direccion(g, n) {
   const c = (t) => g.addressComponents?.find((x) => x.types?.includes(t))?.longText || '';
   return { calle: [c('route'), c('street_number')].filter(Boolean).join(' ') || n.direccion, colonia: c('sublocality_level_1') || c('neighborhood'), ciudad: c('locality') || 'Mérida', estado: c('administrative_area_level_1') || 'Yucatán', cp: c('postal_code') };
@@ -193,7 +196,7 @@ export async function construir(id, { mensaje = null } = {}) {
     const { soloBuenas } = await import('./resenas_malas.js');
     const testimonios = await soloBuenas((ia.testimonios || []).slice(0, 3).map((t) => ({ ...t, texto: sinEmojis(t.texto), fuente: 'Google' })));
     let brief = armarBrief(n, g, ia, { redes, testimonios, logo: Boolean(ig?.foto || fb?.foto) });
-    if (esSalon(n)) brief = cuidarSalon(brief, {}, { vacias: true }).brief; // la que promete de más se escribe otra vez con los textos
+    if (esSalon(n)) brief = cuidarSalon(brief).brief;
     // Entrevista nueva (o la que ya tenía si se reconstruye).
     let e = n.entrevista_id ? await edb.obtener(n.entrevista_id) : null;
     if (!e) e = (await edb.q(`SELECT * FROM entrevistas WHERE usuario_id=$1 ORDER BY creado DESC LIMIT 1`, [usuarioDe(n.folio)])).rows[0] || null;
@@ -240,12 +243,12 @@ export async function construir(id, { mensaje = null } = {}) {
   }
 }
 
-/** Las mismas propuestas de un salón armadas otra vez con el generador de hoy, con el brief y los textos que ya tiene: sin leer nada de nuevo y con una sola
- * llamada corta de IA, para los servicios cuya descripción prometía de más. */
-export async function rearmar(id, { crear = crearPropuestasHTML, materiales = procesarMateriales, pedir = pedirJSON } = {}) {
+/** Las mismas propuestas de un salón armadas otra vez con el generador de hoy, con el brief y los textos que ya tiene: sin IA y sin leer nada de nuevo. */
+export async function rearmar(id, { crear = crearPropuestasHTML, materiales = procesarMateriales } = {}) {
   const n = await pdb.porId(id), e = n?.entrevista_id && await edb.obtener(n.entrevista_id), prev = e?.brief?.marca?.propuestas;
   if (!prev?.textos || !esSalon(n)) throw new Error('no tiene propuestas que armar otra vez');
-  const { brief, textos } = await describirSalon(e.brief, prev.textos, { pedir }), mat = await materiales(e.id, brief, { aceptarLoQueHay: true });
+  const { descripciones: _, ...escritos } = prev.textos, dir = e.brief.contacto?.direccion; // las descripciones que la IA escribió antes no se vuelven a usar
+  const { brief, textos } = cuidarSalon(dir ? { ...e.brief, contacto: { ...e.brief.contacto, direccion: { ...dir, calle: conLocal(dir.calle, n.direccion) } } } : e.brief, escritos), mat = await materiales(e.id, brief, { aceptarLoQueHay: true });
   const r = await crear(brief, mat, textos, { mapa: resolverMapa(brief, 'nuevo'), desdeCero: true });
   const opciones = r.opciones.map((o) => ({ etiqueta: o.letra, letra: o.letra, layout: o.layout, nombre: o.nombre, url: o.url, estilo: o.fuentes?.estilo, tipografia: { titulos: o.fuentes?.titulos, cuerpo: o.fuentes?.cuerpo }, paleta: o.paleta }));
   await edb.guardar(e.id, { brief: { ...brief, marca: { ...brief.marca, propuestas: { ...prev, token: r.token, opciones, textos, mapa: r.mapa, relleno: r.relleno || null, reglas: r.reglas || [], usados: [...(prev.usados || []), r.token] } } } });
