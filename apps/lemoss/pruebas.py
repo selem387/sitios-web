@@ -7,7 +7,7 @@ DIST = pathlib.Path(__file__).parent / "dist"
 PAGINAS = sorted(DIST.rglob("*.html"))
 TEXTOS = PAGINAS + [DIST / "llms.txt", DIST / "sitemap.xml"]
 # Lemoss no cobra cuota mensual (29-dic-2026). Solo se permite nombrarla para decir que no existe.
-NIEGAN = (r"No hay cuota mensual(?=: si no hay)|Sin cuota mensual(?=\s*<)|No cobramos cuota por la operación(?=:)"
+NIEGAN = (r"No hay cuota mensual(?=: (?:si no hay|tampoco cobramos aparte))|Sin cuota mensual(?=\s*<)|No cobramos cuota por la operación(?=:)"
           r"|No se cobra cuota mensual(?=: la plataforma, los agentes y la medición no tienen cargo aparte\.)")
 MALOS = [
     r"\bcuotas?\b", r"\biguala\b", r"mensualidad", r"suscripci[oó]n", r"\bpaquetes?\b", r"minCuota", r"priceSpecification", r"unitText",
@@ -38,6 +38,16 @@ class Sitio(unittest.TestCase):
     def test_ninguna_pagina_ofrece_cuota(self):
         for p in TEXTOS:
             self.assertIsNone(ofrece_cuota(limpio(p)), p.relative_to(DIST))
+
+    def test_no_hay_montos_ni_porcentajes_nuevos(self):
+        # Todo monto o porcentaje visible fuera de la calculadora tiene que estar en esta lista.
+        permitidos = {"$0", "$200,000", "$140,000", "$60,000"}
+        for p in TEXTOS:
+            if "autodiagnostico" in str(p):
+                continue
+            t = re.sub(r"<style.*?</style>|<script>.*?</script>|https?://[^\s\"')<]+", " ", limpio(p))
+            vistos = set(re.findall(r"\$\s?\d[\d,.]*\d|\$\d|\b\d+\s?%|\b\d+ por ciento", t))
+            self.assertLessEqual(vistos, permitidos, p.relative_to(DIST))
 
     def test_la_revision_si_detecta_una_cuota(self):
         for malo in ("Desde $8,000 al mes más participación", "Pago fijo mensual de $7,500 MXN", "Suscripción mensual", "Plan Socio: la mejor opción",

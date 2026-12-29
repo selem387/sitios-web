@@ -292,6 +292,7 @@ p{margin:0 0 1em;max-width:64ch;text-wrap:pretty}
 .pasos-txt li{margin-bottom:.7em;padding-left:.3em}
 .pasos-txt strong{color:var(--fg)}
 @media (max-width:960px){.paqs{grid-template-columns:1fr}}
+@media (max-width:420px){#ahorros .tabla th,#ahorros .tabla td{padding:12px 14px;white-space:normal}}
 .dos>*{min-width:0}
 
 /* Portada: titular que alterna entre dos mensajes */

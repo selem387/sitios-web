@@ -217,7 +217,7 @@ COBRO = [
      [f"Se cobra durante {MESES_AHORRO} meses", "El porcentaje se acuerda por escrito antes de empezar"]),
     ("Si generamos ventas", "Una comisión", "sobre cada pedido atribuido, más IVA", "Solo cuentan los pedidos pagados que llegan por un canal que operamos nosotros.",
      ["El porcentaje se acuerda por escrito antes de empezar", "En venta al consumidor depende del giro"]),
-    ("Si no hay resultado", "$0", "de participación", "No hay cuota mensual: si no hay resultado comprobado, no hay participación.",
+    ("Si no hay resultado", "$0", "de participación", "No hay cuota mensual: tampoco cobramos aparte la plataforma, los agentes ni la medición.",
      ["Medimos cada mes contra la línea base", "La pauta y los mensajes de WhatsApp los pagas aparte, directo a tu proveedor"]),
 ]
 LINEA_EJEMPLO = 200000  # línea base mensual del ejemplo de cálculo (cifras ilustrativas)
@@ -282,7 +282,7 @@ INDUSTRIAS = [
 ]
 
 FAQ = [
-    ("¿Qué significa ser socio de resultados?", "Que antes de empezar acordamos por escrito una métrica y su línea base, y cobramos solo una parte de lo que logremos: un porcentaje del ahorro comprobado o una comisión sobre los pedidos que generamos. Ganamos cuando tú ganas."),
+    ("¿Qué significa ser socio de resultados?", "Que antes de empezar acordamos por escrito una métrica y su línea base, y cobramos solo una parte de lo que logremos: un porcentaje del ahorro comprobado, una comisión sobre los pedidos que generamos, o ambas. Ganamos cuando tú ganas."),
     ("¿Cuánto cuesta trabajar con Lemoss?", "El diagnóstico gratuito en línea y la sesión de línea base no tienen costo. Después cobramos solo una parte del resultado comprobado, más IVA: un porcentaje del ahorro, una comisión sobre cada pedido atribuido, o ambas, según lo que acordemos por escrito antes de empezar. No hay cuota mensual: si no hay resultado, no hay participación. El compromiso mínimo es de tres meses. La pauta publicitaria y los mensajes de WhatsApp los paga cada empresa directamente a su proveedor."),
     ("¿Cómo saben qué ventas o ahorros generó Lemoss?", "En ahorro, comparamos el costo real de cada mes contra la línea base firmada antes de empezar. En ventas, solo contamos los pedidos que entran por nuestro agente de WhatsApp, por una liga con seguimiento o con un código. Las ventas que tu equipo cierra por su cuenta no generan comisión."),
     ("¿Cuánto tiempo tarda en verse un resultado?", "El resultado se mide cada mes contra la línea base que fijamos antes de empezar. El compromiso mínimo es de tres meses; después continúas mes a mes."),
