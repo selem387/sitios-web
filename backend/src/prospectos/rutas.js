@@ -292,7 +292,8 @@ async function registrarEleccion(n, i, c, r = null) {
 
 // Prospectos que revisa una operadora de Intiviso (11-dic-2026): lo que escriban llega al número de Intiviso.
 const WA_INTIVISO = () => (process.env.PROSPECCION_WA_INTIVISO || '525535753914').replace(/\D/g, '');
-export const numeroWa = (n) => (n?.operadora ? WA_INTIVISO() : WA_BLANCA());
+/** El cliente de una agencia le escribe a su agencia (agencias/). */
+export const numeroWa = (n) => (n?.agencia?.wa ? `52${n.agencia.wa}` : n?.operadora || n?.agencia ? WA_INTIVISO() : WA_BLANCA());
 const waLink = (texto, n = null) => `https://wa.me/${numeroWa(n)}?text=${encodeURIComponent(texto)}`;
 
 const visiblesDe = async (n) => paraNegocio(await conRevision(n));

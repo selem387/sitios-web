@@ -40,6 +40,9 @@ export async function migrar() {
   // Escribió por el anuncio (anuncio.js): es una conversación que ya empezó. No entra a la lista de los operadores ni a los negocios
   // libres, para que nadie lo llame como si no nos conociera.
   await q(`ALTER TABLE prospeccion.negocios ADD COLUMN IF NOT EXISTS anuncio_en timestamptz`);
+  // Cliente de una agencia (agencias/, 29-dic-2026): { id, nombre, wa, sitio, yucatan }. Lleva además anuncio_en, así que tampoco sale en la
+  // lista de los operadores, ni entre los negocios libres, ni en ningún envío.
+  await q(`ALTER TABLE prospeccion.negocios ADD COLUMN IF NOT EXISTS agencia jsonb`);
   listo = true;
 }
 
