@@ -13,7 +13,7 @@ export const esUuid = (x) => /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[
 export function esAjeno(ev) {
   if (!String(ev?.type || '').startsWith('checkout.session.')) return false;
   const s = ev.data?.object || {}, ref = String(s.client_reference_id || '');
-  if (/^pro_\d+$/.test(ref)) return false;
+  if (/^pro_\d{1,9}$/.test(ref)) return false;
   if (/^(pag|sus)_/.test(ref)) return !esUuid(ref.slice(4));
   const compra = s.metadata?.compra_id || ref;
   return Boolean(compra) && !esUuid(compra); // sin referencia: compra.js contesta "sin compra_id"
@@ -21,25 +21,25 @@ export function esAjeno(ev) {
 /** ¿Entró dinero (o quedó contratado con cupón o mes gratis)? */
 export const esPago = (ev) => ['checkout.session.completed', 'checkout.session.async_payment_succeeded'].includes(ev?.type)
   && ['paid', 'no_payment_required'].includes(ev.data?.object?.payment_status);
-// Lo que contestan los demás módulos cuando no encuentran a quién acreditarlo.
-const SIN_DUENO = ['referencia ajena', 'sin compra_id', 'sin compra', 'sin entrevista', 'sin negocio', 'no existe'];
+// Lo que contestan los demás módulos cuando no encuentran a quién acreditarlo o el cobro no cuadra (moneda o monto).
+const SIN_ACREDITAR = /^(referencia ajena|sin compra_id|sin compra|sin entrevista|sin negocio|no existe|moneda|cobro no válido: .*)$/;
 
 // Tabla pagos_sin_reconocer: schema.js.
 export async function pagosSinReconocer() {
   return (await db.q('SELECT count(*)::int n FROM pagos_sin_reconocer WHERE atendido IS NULL')).rows[0].n;
 }
 
-/** Con el resultado de procesar un aviso: si era un pago y no se encontró a quién acreditarlo, lo deja anotado una sola vez. → resultado */
+/** Con el resultado de procesar un aviso: si era un pago y no se acreditó a nadie, lo deja anotado una sola vez. → resultado */
 export async function revisarResultado(ev, r, { avisar = avisarEquipo } = {}) {
-  const motivo = r?.ignorado || r?.error;
-  if (!esPago(ev) || !SIN_DUENO.includes(motivo)) return r;
+  const motivo = String(r?.ignorado || r?.error || '');
+  if (!esPago(ev) || !SIN_ACREDITAR.test(motivo)) return r;
   const s = ev.data.object, comprobacion = s.metadata?.comprobacion === '1';
   const nuevo = (await db.q(`INSERT INTO pagos_sin_reconocer (sesion, monto_centavos, moneda, motivo, comprobacion) VALUES ($1,$2,$3,$4,$5) ON CONFLICT DO NOTHING RETURNING sesion`,
     [String(s.id || ev.id), s.amount_total ?? null, s.currency || null, motivo, comprobacion])).rows.length > 0;
   if (nuevo) {
     const monto = `$${((s.amount_total || 0) / 100).toLocaleString('es-MX')} ${String(s.currency || '').toUpperCase()}`;
     console.error('[stripe] pago sin reconocer', s.id, monto, motivo);
-    await avisar('Pago sin reconocer en Stripe', `Entró un pago de ${monto} y el sistema de páginas no encontró de qué cliente es${comprobacion ? ' (es de una liga de comprobación)' : '; puede ser de otro producto'}. Búscalo en Stripe con ${s.id}.`);
+    await avisar('Pago sin reconocer en Stripe', `Stripe avisó un pago de ${monto} y el sistema de páginas no lo acreditó a ningún cliente (${comprobacion ? 'es de una liga de comprobación' : motivo}). Puede ser de otro producto. Búscalo en Stripe con ${s.id}.`);
   }
   return { ...r, sin_reconocer: true };
 }

@@ -62,7 +62,7 @@ export async function sinEntregar({ fetchFn } = {}) {
   let desde = '';
   for (let pagina = 0; pagina < 10; pagina++) {
     const l = await st('GET', `/events?limit=100&delivery_success=false${desde}`, null, { fetchFn });
-    if (!l.ok) { console.error('[stripe] eventos', l.status, corto(l.j?.error?.message)); return { error: `eventos ${l.status}` }; } // esto se ve sin contraseña: sin el texto de Stripe
+    if (!l.ok) return { error: textoError('eventos', l) };
     const lista = l.j?.data || [];
     for (const ev of lista) {
       out.total++;
@@ -85,6 +85,8 @@ export async function revisarAvisos(o = {}) {
   return avisos;
 }
 
+// El resultado se ve sin contraseña: ahí solo el código; el texto de Stripe se queda en el registro.
+const textoError = (que, r) => { console.error('[stripe]', que, r.status, corto(r.j?.error?.message)); return `${que} ${r.status}`; };
 let resultado = { corrido: false };
 export const resultadoStripe = () => ({ ...resultado, avisos, secreto_variable: Boolean(process.env.STRIPE_WEBHOOK_SECRET), secreto_base: Boolean(secretoBase), firmas });
 
@@ -93,7 +95,7 @@ export async function configurarStripe({ fetchFn } = {}) {
   if (!KEY()) return (resultado = { corrido: true, cuando, error: 'Falta STRIPE_SECRET_KEY en el servicio api' });
   await cargarSecretoBase();
   const l = await st('GET', '/webhook_endpoints?limit=100', null, { fetchFn });
-  if (!l.ok) return (resultado = { corrido: true, cuando, error: `listar ${l.status}: ${corto(l.j?.error?.message)}` });
+  if (!l.ok) return (resultado = { corrido: true, cuando, error: textoError('listar', l) });
   const todos = l.j?.data || [];
   const otros = todos.filter((e) => e.url !== STRIPE_WEBHOOK_URL).map((e) => ({ id: e.id, url: e.url, eventos: e.enabled_events, estado: e.status }));
   const ya = todos.find((e) => e.url === STRIPE_WEBHOOK_URL);
@@ -116,7 +118,7 @@ export async function configurarStripe({ fetchFn } = {}) {
   const form = new URLSearchParams({ url: STRIPE_WEBHOOK_URL, description: 'sitios-web: pagos de páginas y prospectos de Intiviso' });
   STRIPE_EVENTOS.forEach((e, i) => form.append(`enabled_events[${i}]`, e));
   const c = await st('POST', '/webhook_endpoints', form, { fetchFn });
-  if (!c.ok) return (resultado = { corrido: true, cuando, modo, error: `crear ${c.status}: ${corto(c.j?.error?.message)}`, otros });
+  if (!c.ok) return (resultado = { corrido: true, cuando, modo, error: textoError('crear', c), otros });
   try {
     await migrar();
     await pdb.q(`INSERT INTO prospeccion.config (clave, valor) VALUES ('stripe_webhook_secret', $1) ON CONFLICT (clave) DO UPDATE SET valor=EXCLUDED.valor, actualizado=now()`, [c.j.secret]);

@@ -37,3 +37,9 @@ test('sin base para guardar el secreto no crea el endpoint', async () => {
   assert.deepEqual(llamadas, ['GET']);
   assert.ok(!JSON.stringify(m.resultadoStripe()).includes('whsec'));
 });
+
+test('un error de Stripe se guarda con su código, sin el texto (se ve sin contraseña, 29-dic-2026)', async () => {
+  const err = console.error, dicho = []; console.error = (...a) => dicho.push(a.join(' '));
+  try { await m.configurarStripe({ fetchFn: async () => ({ ok: false, status: 401, json: async () => ({ error: { message: 'Invalid API Key provided: sk_live_xx' } }) }) }); } finally { console.error = err; }
+  assert.equal(m.resultadoStripe().error, 'listar 401'); assert.ok(!JSON.stringify(m.resultadoStripe()).includes('sk_live')); assert.equal(dicho.length, 1);
+});

@@ -53,7 +53,7 @@ test('Avisos de Stripe', { skip: !PG && 'sin PRUEBAS_PG_URL' }, async (t) => {
     await (await import('../src/prospectos/db.js')).q('CREATE TABLE IF NOT EXISTS prospeccion.negocios (id serial PRIMARY KEY, nombre text)');
     const u = crypto.randomUUID();
     for (const [ref, motivo, metadata = {}] of [['otro_producto_7', 'referencia ajena'], ['pag_noesuuid', 'referencia ajena'], ['sus_noesuuid', 'sin entrevista', { tipo: 'publicacion', entrevista_id: 'noesuuid' }], ['comprobacion_mes', 'referencia ajena', { comprobacion: '1' }],
-      [undefined, 'sin compra_id'], [u, 'sin compra'], [`pag_${u}`, 'no existe'], [`sus_${u}`, 'sin entrevista'], ['pro_999', 'sin negocio']]) {
+      [undefined, 'sin compra_id'], [u, 'sin compra'], [`pag_${u}`, 'no existe'], [`sus_${u}`, 'sin entrevista'], ['pro_999', 'sin negocio'], ['pro_99999999999', 'referencia ajena']]) {
       dicho.length = 0;
       const antes = await anotados(), ev = sesion('checkout.session.completed', { id: `cs_${ref}`, client_reference_id: ref, payment_status: 'paid', amount_subtotal: 500000, amount_total: 500000, currency: 'mxn', metadata, customer_details: { email: 'persona@ejemplo.com' } });
       for (const vez of [1, 2]) { const r = await mandar(ev); assert.equal(r.codigo, 200, `${ref} ${vez}`); assert.equal(r.sin_reconocer, true, ref); if (ref !== 'sus_noesuuid') assert.equal(r.ignorado || r.error, motivo); }
@@ -61,7 +61,12 @@ test('Avisos de Stripe', { skip: !PG && 'sin PRUEBAS_PG_URL' }, async (t) => {
       assert.equal(dicho.filter((x) => /aviso equipo.*Pago sin reconocer.*\$5,000 MXN/.test(x)).length, 1, ref);
       assert.ok(!dicho.join().includes('persona@'), 'sin datos de la persona');
     }
-    assert.equal(await (await import('../src/entrevista/aviso_stripe.js')).pagosSinReconocer(), 9);
+    assert.equal(await (await import('../src/entrevista/aviso_stripe.js')).pagosSinReconocer(), 10);
+    // Cobros que no cuadran (moneda o monto): tampoco se pierden en silencio.
+    for (const [id, s, motivo] of [['cs_usd', { client_reference_id: 'pro_999', currency: 'usd', amount_total: 60000 }, /^moneda$/], ['cs_poco', { client_reference_id: `pag_${u}`, currency: 'mxn', amount_subtotal: 100, amount_total: 100 }, /^cobro no válido: subtotal/]]) {
+      const r = await mandar(sesion('checkout.session.completed', { id, payment_status: 'paid', ...s })); assert.equal(r.sin_reconocer, true); assert.match(r.ignorado, motivo);
+    }
+    assert.equal(await anotados(), 12);
   });
   await t.test('si no se pudo anotar ese pago es 500, no se da por atendido', async () => {
     await db.q('ALTER TABLE pagos_sin_reconocer RENAME TO pagos_x');
