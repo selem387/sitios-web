@@ -22,6 +22,8 @@ test('un hola o la palabra en otra frase: se le avisa a quien está en la llamad
 });
 test('el mensaje: sus páginas en tarjetas con botón, sin precios, sin nombre de persona y dentro de los límites de WhatsApp', () => {
   const t = E.textoVer({ nombre: 'Café Luna' }, 6);
+  assert.equal(t, '¡Gracias, equipo de *Café Luna*! Estas son las 6 páginas web que les hicimos, con su propio contenido. Pueden tocar cada una para verla. Al elegir la que más les guste, ven enseguida sus 30 publicaciones gratuitas para Facebook e Instagram.\n\nDígannos qué les parecen. Si quieren cambiar algo, lo ajustamos.\n\nEquipo de Intiviso', 'el texto que aprobó Sebastián, letra por letra');
+  assert.match(E.textoVer({ nombre: 'Café Luna' }, 4), /Estas son las 4 páginas web/);
   assert.match(t, /^¡Gracias, equipo de \*Café Luna\*! Estas son las 6 páginas web que les hicimos/); assert.match(t, /30 publicaciones gratuitas/); assert.match(t, /Equipo de Intiviso$/); assert.doesNotMatch(t, /\$|peso|Soy |BAJA/);
   const c = E.cuerpoVer('529991234567', t, [1, 2, 3, 4].map((numero) => ({ numero, liga: `https://x.mx/p/abcd/${numero}`, imagen: `https://r.mx/${numero}.png` })));
   assert.match(E.textoVer({ nombre: `*Tacos*\nPepe | ${'muy '.repeat(300)}` }, 4), /^¡Gracias, equipo de \*Tacos Pepe\*!/); assert.ok(E.textoVer({ nombre: 'largo '.repeat(300) }, 6).length < 1024);
