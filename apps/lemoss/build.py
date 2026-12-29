@@ -177,10 +177,10 @@ ORG = {
     "url": SITE + "/",
     "logo": SITE + "/assets/lemoss-logo-1024.png",
     "image": SITE + "/assets/og.png",
-    "description": "Consultoría en estrategia tecnológica por resultados para empresas medianas en México: hoja de ruta tecnológica, procesos, sistemas, ventas e inteligencia artificial, con diagnóstico sin costo y paquetes de cuota mensual más participación en resultados.",
+    "description": "Consultoría en estrategia tecnológica por resultados para empresas medianas en México: hoja de ruta tecnológica, procesos, sistemas, ventas e inteligencia artificial, con diagnóstico sin costo y cobro de solo una parte del resultado comprobado.",
     "email": EMAIL,
     "telephone": "+52 55 2706 9296",
-    "priceRange": "Diagnóstico sin costo; paquetes desde $6,500 MXN al mes más participación en resultados",
+    "priceRange": "Diagnóstico sin costo; después, solo una parte del resultado comprobado",
     "address": {"@type": "PostalAddress", "addressLocality": "Mérida", "addressRegion": "Yucatán", "addressCountry": "MX"},
     "areaServed": [{"@type": "Country", "name": "México"}, {"@type": "City", "name": "Mérida"}, {"@type": "City", "name": "Ciudad de México"}],
     "openingHoursSpecification": [{"@type": "OpeningHoursSpecification", "dayOfWeek": ["Monday", "Tuesday", "Wednesday", "Thursday", "Friday"], "opens": "09:00", "closes": "18:00"}],
@@ -205,27 +205,23 @@ WEBSITE = {"@context": "https://schema.org", "@type": "WebSite", "@id": SITE + "
 ETAPAS = [
     ("Diagnóstico gratuito", "En línea · 5 minutos", "Eliges hasta tres procesos, respondes con rangos y ves al instante cuánto te cuestan hoy, al mes y al año.", "/autodiagnostico/", "Hacer el diagnóstico gratuito"),
     ("Sesión de línea base", "Sin costo", "Revisamos contigo procesos, datos y sistemas, validamos cuánto te cuesta hoy cada proceso y fijamos por escrito una sola métrica y su línea base, firmada por ambas partes.", None, None),
-    ("Paquete de resultados", "Cuota mensual + participación · mínimo 3 meses · primer mes a media cuota", "Eliges cuánto riesgo compartimos: a menor cuota fija, mayor es nuestra participación en las ventas que generamos y en los costos que reducimos.", "/servicios/#paquetes", "Ver los paquetes"),
+    ("Participación en resultados", "Solo sobre lo comprobado · mínimo 3 meses", "Cobramos solo una parte del resultado comprobado: un porcentaje del ahorro, una comisión sobre las ventas que generamos, o ambas. Si no hay resultado, no hay participación.", "/servicios/#paquetes", "Ver cómo cobramos"),
 ]
 
-# Paquetes: (nombre, cuota mensual MXN, % del ahorro, % de comisión B2B, descripción)
-PAQUETES = [
-    ("Operación", 18000, 10, 3, "La cuota más alta y la participación más baja. Para quien prefiere un costo previsible y quedarse con casi todo el resultado."),
-    ("Equilibrio", 12000, 25, 5, "El punto medio entre cuota fija y participación en resultados."),
-    ("Socio", 6500, 40, 8, "La cuota más baja y la participación más alta. Lo ofrecemos cuando hay una línea base clara y medible."),
-]
+# Cómo cobramos: sin cuota mensual desde el 29-dic-2026, solo una parte del resultado comprobado.
+# La versión con cuota y sus porcentajes por paquete está en el commit d9874e8.
+# Tarjetas: (título, cifra, texto junto a la cifra, descripción, puntos)
 MESES_AHORRO = 12  # meses durante los que se cobra la participación en ahorro
-DESCUENTO_PRIMER_MES = 50  # % de descuento en la cuota del primer mes (mes de arranque)
-
-# Comisión sobre pedido atribuido en venta al consumidor, por giro: (giro, Operación, Equilibrio, Socio)
-GIROS_B2C = [
-    ("Moda y accesorios", 4, 6, 9),
-    ("Belleza y suplementos", 5, 8, 12),
-    ("Hogar y muebles", 3, 5, 8),
-    ("Electrónica", 1, 2, 3),
-    ("Alimentos y restaurantes", 4, 6, 10),
+COBRO = [
+    ("Si reducimos costos", "Una parte", "del ahorro comprobado, más IVA", "Comparamos el costo real de cada mes contra la línea base que firmamos antes de empezar.",
+     [f"Se cobra durante {MESES_AHORRO} meses", "El porcentaje se acuerda por escrito antes de empezar"]),
+    ("Si generamos ventas", "Una comisión", "sobre cada pedido atribuido, más IVA", "Solo cuentan los pedidos pagados que llegan por un canal que operamos nosotros.",
+     ["El porcentaje se acuerda por escrito antes de empezar", "En venta al consumidor depende del giro"]),
+    ("Si no hay resultado", "$0", "de participación", "No hay cuota mensual: si no hay resultado comprobado, no hay participación.",
+     ["Medimos cada mes contra la línea base", "La pauta y los mensajes de WhatsApp los pagas aparte, directo a tu proveedor"]),
 ]
-AHORRO_EJEMPLO = 60000  # ahorro mensual del ejemplo de cálculo
+LINEA_EJEMPLO = 200000  # línea base mensual del ejemplo de cálculo (cifras ilustrativas)
+AHORRO_EJEMPLO = 60000  # ahorro mensual del ejemplo
 
 
 def pesos(n):
@@ -286,8 +282,8 @@ INDUSTRIAS = [
 ]
 
 FAQ = [
-    ("¿Qué significa ser socio de resultados?", "Que antes de empezar acordamos por escrito una métrica y su línea base, y una parte de lo que cobramos depende de lo que logremos: un porcentaje del ahorro comprobado o una comisión sobre los pedidos que generamos. Ganamos cuando tú ganas."),
-    ("¿Cuánto cuesta trabajar con Lemoss?", "El diagnóstico gratuito en línea y la sesión de línea base no tienen costo. Después eliges un paquete: una cuota mensual de $6,500 a $18,000 MXN más IVA y una participación en los resultados. A menor cuota, mayor participación. El primer mes, de arranque, se cobra a media cuota, y el compromiso mínimo es de tres meses."),
+    ("¿Qué significa ser socio de resultados?", "Que antes de empezar acordamos por escrito una métrica y su línea base, y cobramos solo una parte de lo que logremos: un porcentaje del ahorro comprobado o una comisión sobre los pedidos que generamos. Ganamos cuando tú ganas."),
+    ("¿Cuánto cuesta trabajar con Lemoss?", "El diagnóstico gratuito en línea y la sesión de línea base no tienen costo. Después cobramos solo una parte del resultado comprobado, más IVA: un porcentaje del ahorro, una comisión sobre cada pedido atribuido, o ambas, según lo que acordemos por escrito antes de empezar. No hay cuota mensual: si no hay resultado, no hay participación. El compromiso mínimo es de tres meses. La pauta publicitaria y los mensajes de WhatsApp los paga cada empresa directamente a su proveedor."),
     ("¿Cómo saben qué ventas o ahorros generó Lemoss?", "En ahorro, comparamos el costo real de cada mes contra la línea base firmada antes de empezar. En ventas, solo contamos los pedidos que entran por nuestro agente de WhatsApp, por una liga con seguimiento o con un código. Las ventas que tu equipo cierra por su cuenta no generan comisión."),
     ("¿Cuánto tiempo tarda en verse un resultado?", "El resultado se mide cada mes contra la línea base que fijamos antes de empezar. El compromiso mínimo es de tres meses; después continúas mes a mes."),
     ("¿Para qué tamaño de empresa es?", "Principalmente para empresas medianas, de 20 a 250 colaboradores, con venta consultiva o procesos operativos que hoy dependen de mucho trabajo manual."),
@@ -314,14 +310,14 @@ def etapas_html(detalle=False):
     return f'<ol class="ruta">{items}</ol>'
 
 
-def paquetes_html():
+def cobro_html():
     items = ""
-    for n, cuota, ahorro, b2b, txt in PAQUETES:
-        items += f"""<li class="card rv"><h3>{n}</h3>
-<p class="paq-cuota"><strong>{pesos(cuota)}</strong><span>MXN al mes, más IVA</span></p>
-<p class="paq-arranque">Primer mes: <strong>{pesos(cuota * (100 - DESCUENTO_PRIMER_MES) // 100)}</strong></p>
+    for t, cifra, junto, txt, puntos in COBRO:
+        lis = "".join(f"<li>{x}</li>" for x in puntos)
+        items += f"""<li class="card rv"><h3>{t}</h3>
+<p class="paq-cifra"><strong>{cifra}</strong><span>{junto}</span></p>
 <p>{txt}</p>
-<ul class="puntos"><li><strong>{ahorro}%</strong> del ahorro comprobado</li><li><strong>{b2b}%</strong> de cada pedido atribuido, en venta a empresas</li><li>Comisión por giro, en venta al consumidor</li></ul></li>"""
+<ul class="puntos">{lis}</ul></li>"""
     return f'<ul class="paqs">{items}</ul>'
 
 
@@ -332,33 +328,30 @@ def tabla(cab, filas):
 
 
 def calculo_html():
-    nombres = [p[0] for p in PAQUETES]
-    ej = []
-    for n, cuota, ahorro, _b, _t in PAQUETES:
-        part = AHORRO_EJEMPLO * ahorro // 100
-        ej.append((n, pesos(cuota), f"{pesos(cuota)} + {pesos(part)} = {pesos(cuota + part)}", pesos(AHORRO_EJEMPLO - cuota - part)))
-    t_ahorro = tabla(["Paquete", "Si no hay ahorro pagas", f"Con {pesos(AHORRO_EJEMPLO)} de ahorro pagas", "Te quedan"], ej)
-    t_b2b = tabla(["Tipo de venta"] + nombres, [("A otras empresas",) + tuple(f"{p[3]}%" for p in PAQUETES)])
-    t_b2c = tabla(["Giro"] + nombres, [(g, f"{a}%", f"{b}%", f"{c}%") for g, a, b, c in GIROS_B2C])
+    ejemplo = tabla(["Ejemplo de un mes", "MXN"], [
+        ("Línea base", pesos(LINEA_EJEMPLO)),
+        ("Costo real", pesos(LINEA_EJEMPLO - AHORRO_EJEMPLO)),
+        ("Ahorro comprobado", pesos(AHORRO_EJEMPLO)),
+        ("Pagas", "Una parte, más IVA"),
+    ])
     return f"""
 <section class="sec" id="ahorros"><div class="wrap dos">
 <div class="rv"><p class="kicker">Reducción de costos</p><h2>Cómo participamos en tus ahorros</h2></div>
 <div><ol class="pasos-txt rv">
 <li><strong>Línea base.</strong> El costo promedio mensual del proceso antes de empezar. La calculamos contigo en la sesión de línea base y la firmamos ambas partes.</li>
 <li><strong>Ahorro del mes.</strong> La línea base menos el costo real de ese mes.</li>
-<li><strong>Participación.</strong> El porcentaje de tu paquete sobre ese ahorro, durante {MESES_AHORRO} meses.</li>
+<li><strong>Participación.</strong> El porcentaje que acordamos por escrito antes de empezar, sobre ese ahorro, durante {MESES_AHORRO} meses.</li>
 </ol>
-<p class="muted">Ejemplo con un proceso en el que reducimos {pesos(AHORRO_EJEMPLO)} MXN al mes:</p>
-{t_ahorro}
+<p class="muted">Con cifras ilustrativas:</p>
+{ejemplo}
+<p class="muted">Esa parte es el porcentaje acordado sobre el ahorro. Si un mes no hay ahorro, no hay participación.</p>
 </div>
 </div></section>
 
 <section class="sec" id="ventas"><div class="wrap dos">
 <div class="rv"><p class="kicker">Más ventas</p><h2>Cómo participamos en tus ventas</h2></div>
-<div><p class="rv">Cobramos una comisión sobre cada <strong>pedido atribuido</strong>: un pedido pagado que llegó por un canal que operamos nosotros. Si no hay pedidos, solo pagas la cuota.</p>
-{t_b2b}
-<p class="muted rv">En venta al consumidor la comisión depende del giro, porque el margen de cada producto es distinto:</p>
-{t_b2c}
+<div><p class="rv">Cobramos una comisión sobre cada <strong>pedido atribuido</strong>: un pedido pagado que llegó por un canal que operamos nosotros. Si no hay pedidos, no hay comisión.</p>
+<p class="rv">La comisión, más IVA, se acuerda por escrito antes de empezar. En venta al consumidor depende del giro, porque el margen de cada producto es distinto.</p>
 <h3 class="rv">Qué cuenta como pedido atribuido</h3>
 <ul class="puntos rv">
 <li><strong>Pedido tomado por el agente en WhatsApp.</strong> Cuando la venta puede cerrarse en el chat: catálogo, recompras y pedidos repetidos.</li>
@@ -405,17 +398,17 @@ SLIDES = [
     ("c", "Del diagnóstico al resultado, en cuatro pasos", [
         ("Diagnóstico gratuito.", "En 5 minutos ves cuánto te cuesta hoy cada proceso."),
         ("Sesión de línea base.", "Validamos las cifras con tus datos y firmamos la métrica. Sin costo."),
-        ("Paquete.", "Eliges cuánta cuota fija y cuánta participación."),
+        ("Acuerdo.", "Fijamos por escrito qué parte del resultado cobramos."),
         ("Resultados.", "Medimos cada mes y cobramos solo sobre lo que se comprueba."),
     ], "Los dos primeros pasos no cuestan", "/autodiagnostico/"),
     ("s", "Estrategia tecnológica y de negocio", "Hoja de ruta, prioridades y presupuesto con el retorno esperado de cada iniciativa, incluidos nuevos modelos de negocio de servicios tecnológicos.", "Diagnóstico y acompañamiento a dirección", "/servicios/"),
     ("m", "Sesión de línea base", "Revisamos contigo procesos, datos y sistemas, validamos cuánto te cuesta hoy cada proceso y fijamos una métrica con su línea base.", "Sin costo", "/servicios/"),
     ("s", "Procesos y operación", "Inventario, pedidos, cotizaciones y reportes conectados y automatizados de punta a punta, sin capturas manuales.", "ERP, CRM y hojas de cálculo integrados", "/servicios/"),
-    ("m", "Paquete Operación", "La cuota más alta y la participación más baja: 10% del ahorro comprobado y 3% de cada pedido atribuido.", "$18,000 MXN al mes", "/servicios/#paquetes"),
+    ("m", "Solo una parte del resultado", "Cobramos solo una parte del resultado comprobado. Si no hay resultado, no hay participación.", "Sin cuota mensual", "/servicios/#paquetes"),
     ("s", "Sistemas y plataformas", "Cuando lo que necesitas no existe, diseñamos la arquitectura y construimos la plataforma, de sistemas de gestión a servicios financieros.", "PaaS, APIs y nube", "/servicios/"),
-    ("m", "Paquete Equilibrio", "El punto medio entre cuota fija y participación: 25% del ahorro comprobado y 5% de cada pedido atribuido.", "$12,000 MXN al mes", "/servicios/#paquetes"),
+    ("m", "Participación en el ahorro", "Comparamos el costo real de cada mes contra la línea base y cobramos un porcentaje de lo que se redujo, durante 12 meses.", "Sin ahorro, no hay participación", "/servicios/#ahorros"),
     ("s", "Ventas y atención", "Respuesta inmediata a cada prospecto, calificación automática y seguimiento por WhatsApp con un CRM que se actualiza solo.", "De 2 horas a 5 segundos de respuesta", "/casos/#angeles-alatorre"),
-    ("m", "Paquete Socio", "La cuota más baja y la participación más alta: 40% del ahorro comprobado y 8% de cada pedido atribuido.", "$6,500 MXN al mes", "/servicios/#paquetes"),
+    ("m", "Comisión por pedido atribuido", "Cobramos una comisión sobre cada pedido pagado que llegó por un canal que operamos nosotros.", "Sin pedidos, no hay comisión", "/servicios/#ventas"),
     ("s", "Adopción de inteligencia artificial", "Agentes, contenido y análisis con IA en procesos reales y con supervisión humana, de la mano de timewins.ai.", "Agentes de IA en WhatsApp y web", "/servicios/"),
     ("m", "Resultados que se pueden comprobar", "El ahorro se mide contra una línea base firmada. Las ventas, por los pedidos que entran por nuestro agente, una liga o un código.", "Ganamos cuando tú ganas", "/servicios/#ahorros"),
 ]
@@ -446,8 +439,8 @@ def slider_html():
         items += f'<li class="slide" role="group" aria-roledescription="diapositiva" aria-label="{i+1} de {n}">{tag}<h3>{t}</h3>{cuerpo}<div class="meta"><span>{meta}</span><a href="{href}">{enlace}</a></div></li>'
     barras = "".join(f'<button type="button" aria-label="Ir a {SLIDES[j][1]}"></button>' for j in range(n))
     flecha = lambda d: f'<svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="{d}"/></svg>'
-    return f"""<div class="slider" data-slider role="region" aria-roledescription="carrusel" aria-label="Cómo funciona, servicios y paquetes">
-<div class="sl-cab"><strong>Cómo funciona, servicios y paquetes</strong><span data-num>01 / {n:02d}</span></div>
+    return f"""<div class="slider" data-slider role="region" aria-roledescription="carrusel" aria-label="Cómo funciona, servicios y cobro">
+<div class="sl-cab"><strong>Cómo funciona, servicios y cobro</strong><span data-num>01 / {n:02d}</span></div>
 <ul class="sl-pista">{items}</ul>
 <div class="sl-pie"><button type="button" class="sl-btn" data-prev aria-label="Anterior">{flecha("M15 18l-6-6 6-6")}</button><div class="sl-barras">{barras}</div><button type="button" class="sl-btn" data-next aria-label="Siguiente">{flecha("M9 18l6-6-6-6")}</button></div>
 </div>"""
@@ -463,8 +456,8 @@ def home():
 <div>
 <p class="pill">Lemoss Consulting → Socio de resultados</p>
 <div class="hero-rot" data-rot>
-<div class="hr-s on"><h1>Crece con menos riesgo y <span class="az">resultados medibles</span></h1><p class="lead lead-xl">Una cuota mínima de operación y participación solo sobre lo que se comprueba.</p></div>
-<div class="hr-s"><p class="h1">Vende más, gasta menos, <span class="az">arriesga menos</span></p><p class="lead lead-xl">Una cuota mínima de operación y participación solo sobre lo que se comprueba.</p></div>
+<div class="hr-s on"><h1>Crece con menos riesgo y <span class="az">resultados medibles</span></h1><p class="lead lead-xl">Cobramos solo una parte del resultado comprobado. Si no hay resultado, no hay participación.</p></div>
+<div class="hr-s"><p class="h1">Vende más, gasta menos, <span class="az">arriesga menos</span></p><p class="lead lead-xl">Cobramos solo una parte del resultado comprobado. Si no hay resultado, no hay participación.</p></div>
 <div class="hr-s"><p class="h1">Diagnóstico gratuito y <span class="az">sin compromiso</span></p><p class="lead lead-xl">Medimos cuánto te cuesta hoy cada proceso, antes de que pagues un peso.</p></div>
 </div>
 <div class="hr-dots" data-rot-dots><button type="button" aria-label="Ver el primer mensaje" aria-current="true"></button><button type="button" aria-label="Ver el segundo mensaje"></button><button type="button" aria-label="Ver el tercer mensaje"></button></div>
@@ -486,7 +479,7 @@ def home():
 <section class="sec"><div class="wrap dos">
 <div class="rv"><p class="kicker">Nuestro enfoque</p><h2>El problema rara vez es la herramienta</h2></div>
 <div class="rv"><p>La mayoría de los proyectos de tecnología que no dan resultados fallan por otra razón: se eligió un proceso que no estaba listo, nadie midió cuánto costaba antes, o no había un responsable dentro de la empresa.</p>
-<p>Por eso trabajamos al revés de lo habitual: primero el costo del problema y la meta, después la herramienta. Y ligamos una parte de lo que cobramos al resultado, para ganar solo cuando tú ganas.</p></div>
+<p>Por eso trabajamos al revés de lo habitual: primero el costo del problema y la meta, después la herramienta. Y cobramos solo una parte del resultado, para ganar solo cuando tú ganas.</p></div>
 </div></section>
 
 <section class="sec"><div class="wrap">
@@ -495,13 +488,14 @@ def home():
 </div></section>
 
 <section class="sec"><div class="wrap">
-<div class="sec-cab rv"><div><p class="kicker">Cómo trabajamos</p><h2>Tres pasos, y los dos primeros no cuestan</h2></div><p class="lead">Primero medimos cuánto te cuesta hoy el problema. Después eliges cuánto riesgo compartimos.</p></div>
+<div class="sec-cab rv"><div><p class="kicker">Cómo trabajamos</p><h2>Tres pasos, y los dos primeros no cuestan</h2></div><p class="lead">Primero medimos cuánto te cuesta hoy el problema. Después cobramos solo sobre lo que se comprueba.</p></div>
 {etapas_html()}
 </div></section>
 
 <section class="sec"><div class="wrap">
-<div class="sec-cab rv"><div><p class="kicker">Paquetes</p><h2>A menor cuota fija, mayor participación</h2></div><a class="mas" href="/servicios/#ahorros">Ver cómo se calcula</a></div>
-{paquetes_html()}
+<div class="sec-cab rv"><div><p class="kicker">Cómo cobramos</p><h2>Solo una parte del resultado comprobado</h2></div><a class="mas" href="/servicios/#ahorros">Ver cómo se calcula</a></div>
+{cobro_html()}
+<p class="muted">Compromiso mínimo de tres meses; después, mes a mes.</p>
 </div></section>
 
 <section class="sec"><div class="wrap">
@@ -551,35 +545,33 @@ def servicios():
         {"@type": "Offer", "itemOffered": {"@type": "Service", "name": "Diagnóstico gratuito en línea", "provider": {"@id": SITE + "/#lemoss"}}, "price": "0", "priceCurrency": "MXN"},
         {"@type": "Offer", "itemOffered": {"@type": "Service", "name": "Sesión de línea base", "provider": {"@id": SITE + "/#lemoss"}}, "price": 0, "priceCurrency": "MXN"},
     ] + [
-        {"@type": "Offer", "itemOffered": {"@type": "Service", "name": f"Paquete {n}", "description": f"{txt} Cuota mensual más {ahorro}% del ahorro comprobado y {b2b}% de cada pedido atribuido en venta a empresas.", "provider": {"@id": SITE + "/#lemoss"}},
-         "priceSpecification": {"@type": "UnitPriceSpecification", "price": cuota, "priceCurrency": "MXN", "unitText": "mes", "valueAddedTaxIncluded": False}}
-        for n, cuota, ahorro, b2b, txt in PAQUETES
+        {"@type": "Offer", "itemOffered": {"@type": "Service", "name": "Participación en resultados", "description": "Cobramos solo una parte del resultado comprobado: un porcentaje del ahorro, una comisión sobre cada pedido atribuido, o ambas, según lo que se acuerde por escrito antes de empezar. Si no hay resultado, no hay participación.", "provider": {"@id": SITE + "/#lemoss"}}},
     ] + [{"@type": "Offer", "itemOffered": {"@type": "Service", "name": t, "description": d, "provider": {"@id": SITE + "/#lemoss"}}} for t, d, _ in SERVICIOS]}
     body = f"""
 <section class="hero hero-sm"><div class="wrap">
 <h1>Servicios y precios</h1>
-<p class="lead">Cinco áreas donde la tecnología reduce costos o genera ventas de forma medible, y tres paquetes en los que una parte de lo que cobramos depende del resultado.</p>
+<p class="lead">Cinco áreas donde la tecnología reduce costos o genera ventas de forma medible, y una forma de cobrar: solo una parte del resultado comprobado.</p>
 </div></section>
 <section class="sec"><div class="wrap grid-serv">{bloques}</div></section>
 <section class="sec"><div class="wrap">
 <h2>Cómo trabajamos</h2>
-<p class="lead">Tres pasos. Los dos primeros no cuestan y el tercero lo eliges tú.</p>
+<p class="lead">Tres pasos. Los dos primeros no cuestan y en el tercero cobramos solo si hay resultado.</p>
 {etapas_html(True)}
 </div></section>
 <section class="sec" id="paquetes"><div class="wrap">
-<div class="sec-cab rv"><div><p class="kicker">Paquetes</p><h2>A menor cuota fija, mayor participación</h2></div><p class="lead">Precios en pesos mexicanos, más IVA. Compromiso mínimo de tres meses; después, mes a mes.</p></div>
-{paquetes_html()}
-<p class="muted">La cuota cubre la operación: plataforma, agentes y medición mensual. La pauta publicitaria y los mensajes de WhatsApp los paga cada empresa directamente a su proveedor.</p>
+<div class="sec-cab rv"><div><p class="kicker">Cómo cobramos</p><h2>Solo una parte del resultado comprobado</h2></div><p class="lead">Si no hay resultado, no hay participación. Compromiso mínimo de tres meses; después, mes a mes.</p></div>
+{cobro_html()}
+<p class="muted">No cobramos cuota por la operación: plataforma, agentes y medición mensual. La pauta publicitaria y los mensajes de WhatsApp los paga cada empresa directamente a su proveedor.</p>
 </div></section>
 {calculo_html()}
 <section class="sec"><div class="wrap dos">
-<div><h2>Cuándo ofrecemos el paquete Socio</h2><p class="muted">Es el paquete en el que más riesgo asumimos, así que lo ofrecemos cuando se cumplen estos puntos.</p></div>
+<div><h2>Qué necesitamos para empezar</h2><p class="muted">Como solo cobramos una parte del resultado, antes de empezar confirmamos contigo estos puntos.</p></div>
 {criterios}
 </div></section>
 {cta_final()}
 """
     return layout("/servicios/", "Servicios y precios de consultoría tecnológica | Lemoss",
-                  "Estrategia tecnológica, procesos, sistemas, ventas y adopción de IA. Diagnóstico sin costo y paquetes desde $6,500 MXN al mes más participación en resultados.",
+                  "Estrategia tecnológica, procesos, sistemas, ventas y adopción de IA. Diagnóstico sin costo; después cobramos solo una parte del resultado comprobado.",
                   body, [ORG, oferta, migas(("Servicios", "/servicios/"))])
 
 
@@ -628,7 +620,6 @@ CALC_LISTO = [
     ("¿Hay alguien en tu equipo que pueda ser responsable del proyecto?", ["No", "Sí, pero con poco tiempo", "Sí, con tiempo asignado"]),
 ]
 CALC_MAX = 3            # procesos que se pueden medir a la vez
-CALC_VECES_CUOTA = 3    # si el costo no rebasa tantas veces la cuota mínima, decimos que un paquete no conviene
 # Flujo de n8n "Diagnóstico gratuito - Guarda calculadora" (proyecto lemoss_consulting): valida y guarda en la tabla calc_diagnosticos
 DIAG_WEBHOOK = "https://diagnostico.lemoss.co/webhook/calculadora/diagnostico"
 
@@ -674,8 +665,6 @@ var tb=document.getElementById('r-filas');tb.textContent='';
 R.filas.forEach(function(x){var tr=el('tr'),th=el('th',null,x.nombre);th.scope='row';tr.appendChild(th);
 [x.tiempo,x.errores,x.ventas,x.total].forEach(function(n){tr.appendChild(el('td',null,mxn(n)))});tb.appendChild(tr)});
 document.getElementById('r-hora').textContent=fmt.format(Math.round(R.hora));
-var conviene=R.total>=C.minCuota*C.veces;
-document.getElementById('r-encaje').textContent=conviene?'Con esta cifra hay espacio para trabajar por resultados. El siguiente paso es la sesión de línea base, sin costo, donde validamos estos números con tus datos reales.':'Con esta cifra, hoy un paquete no te conviene: la cuota se llevaría buena parte de lo que se puede recuperar. Si quieres, lo platicamos por WhatsApp y te orientamos sin costo.';
 var max=C.listo.length*2;
 document.getElementById('r-listo').textContent=R.listo>=max-1?'Tus procesos están claros, con datos y con un responsable: es el mejor escenario para fijar una línea base que nadie discuta.':R.listo>=max/2?'Vas bien, con un par de huecos por cerrar. Normalmente son documentar cómo se hace bien el proceso o reunir sus datos en un solo lugar.':'Antes de automatizar conviene ordenar: definir cómo se hace bien cada proceso y dónde vive su información. En la sesión te decimos por dónde empezar.'}
 function mensaje(n,e){var R=ult,t='Hola, soy '+n+' de '+e+'. Hice el diagnóstico gratuito en lemoss.co. Costo estimado: '+mxn(R.total)+' al mes ('+mxn(R.total*12)+' al año). ';
@@ -715,7 +704,7 @@ def autodiagnostico():
         "base": CALC_BASE, "ventas": CALC_VENTAS,
         "sueldo": [CALC_SUELDO[0], [[o, v] for o, v in CALC_SUELDO[1]]],
         "listo": [q for q, _r in CALC_LISTO],
-        "supuestos": s, "max": CALC_MAX, "minCuota": min(p[1] for p in PAQUETES), "veces": CALC_VECES_CUOTA,
+        "supuestos": s, "max": CALC_MAX,
         "wa": WA, "webhook": DIAG_WEBHOOK,
     }
     js = "<script>" + JS_CALC.replace("__CFG__", json.dumps(cfg, ensure_ascii=False)) + "</script>"
@@ -764,7 +753,7 @@ def autodiagnostico():
 <div id="calc-det" hidden>
 <h3>Desglose por proceso, al mes</h3>
 {tabla(["Proceso", "Tiempo del equipo", "Errores y retrabajo", "Ventas que se pierden", "Total"], []).replace("<tbody>", '<tbody id="r-filas">').replace(" rv", "")}
-<p id="r-encaje"></p>
+<p>El siguiente paso es la sesión de línea base, sin costo: validamos estos números con tus datos reales y vemos cuánto se puede recuperar.</p>
 <p id="r-listo"></p>
 <details class="calc-como"><summary>Así lo calculamos</summary>
 <ul class="puntos">
@@ -853,7 +842,7 @@ ARTICULOS = [
 <h2>4. Horas liberadas por vendedor</h2>
 <p>Tiempo que el equipo deja de gastar en capturar, copiar y perseguir. Pregunta en qué se usan esas horas: si no van a vender, no hay ganancia.</p>
 <h2>Cómo empezar</h2>
-<p>Toma hoy una foto de estas cuatro cifras, define cuál quieres mover y cuánto, y revisa a los 30 días contra esa foto, no contra la sensación del equipo. Así medimos en nuestros <a href="/servicios/#paquetes">paquetes de resultados</a>.</p>"""},
+<p>Toma hoy una foto de estas cuatro cifras, define cuál quieres mover y cuánto, y revisa a los 30 días contra esa foto, no contra la sensación del equipo. Así <a href="/servicios/#paquetes">medimos los resultados</a> en Lemoss.</p>"""},
     {"slug": "4-errores-al-implementar-ia", "titulo": "4 errores comunes al implementar IA en una empresa mediana (y cómo evitarlos)",
      "desc": "Empezar por la herramienta, automatizar un proceso desordenado, no nombrar responsable y querer todo a la vez. Cómo evitar los errores más comunes con IA.",
      "fecha": "2026-11-03",
@@ -867,7 +856,7 @@ ARTICULOS = [
 <h2>4. Querer todo a la vez</h2>
 <p>Diez casos de uso en paralelo equivalen a ninguno terminado. Un proceso, una meta, de 30 a 60 días. Si funciona, escalas.</p>
 <h2>Lo que sí funciona</h2>
-<p>Un problema con costo medible, un proceso claro y un responsable, y una meta pactada antes de crecer. Es la lógica de nuestros <a href="/servicios/#paquetes">paquetes de resultados</a>.</p>"""},
+<p>Un problema con costo medible, un proceso claro y un responsable, y una meta pactada antes de crecer. Es la lógica con la que <a href="/servicios/#paquetes">trabajamos en Lemoss</a>.</p>"""},
 ]
 
 
@@ -921,13 +910,12 @@ def llms():
     serv = "\n".join(f"- {t}: {d}" for t, d, _ in SERVICIOS)
     etapas = "\n".join(f"{i + 1}. {n} ({p}): {t}" for i, (n, p, t, *_ ) in enumerate(ETAPAS))
     arts = "\n".join(f"- [{a['titulo']}]({SITE}/blog/{a['slug']}/): {a['desc']}" for a in ARTICULOS)
-    paqs = "\n".join(f"- {n}: {pesos(cuota)} MXN al mes más IVA, {ahorro}% del ahorro comprobado durante {MESES_AHORRO} meses y {b2b}% de cada pedido atribuido en venta a empresas; primer mes a media cuota ({pesos(cuota * (100 - DESCUENTO_PRIMER_MES) // 100)}). {txt}" for n, cuota, ahorro, b2b, txt in PAQUETES)
-    giros = "\n".join(f"- {g}: {a}% (Operación), {b}% (Equilibrio), {c}% (Socio)" for g, a, b, c in GIROS_B2C)
+    cobro = "\n".join(f"- {t}: {c} {j}. {txt} {'. '.join(p)}." for t, c, j, txt, p in COBRO)
     return f"""# Lemoss
 
 > Consultoría en estrategia tecnológica por resultados para empresas medianas (20 a 250 colaboradores) en México. Sede en Mérida, Yucatán; atención en Ciudad de México y todo el país. Dirigida por Sebastián Lemos.
 
-Lemoss (también Lemoss Consulting) se presenta como socio de resultados: aumenta las ventas y reduce los costos de sus clientes con tecnología, y una parte de lo que cobra depende del resultado. Antes de empezar acuerda con cada cliente una métrica y su línea base.
+Lemoss (también Lemoss Consulting) se presenta como socio de resultados: aumenta las ventas y reduce los costos de sus clientes con tecnología, y cobra solo una parte del resultado comprobado. Si no hay resultado, no hay participación. Antes de empezar acuerda con cada cliente una métrica y su línea base.
 
 ## Servicios
 {serv}
@@ -935,11 +923,8 @@ Lemoss (también Lemoss Consulting) se presenta como socio de resultados: aument
 ## Ruta de trabajo
 {etapas}
 
-## Paquetes (compromiso mínimo de tres meses)
-{paqs}
-
-## Comisión por pedido atribuido en venta al consumidor, por giro
-{giros}
+## Cómo cobramos
+{cobro}
 
 ## Cómo se mide
 - Ahorro: línea base firmada antes de empezar menos el costo real de cada mes.
