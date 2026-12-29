@@ -136,7 +136,8 @@ body.l-mitades .wa{background:var(--md-naranja)}
 @media (max-width:820px){
   .md-hero,.md-par,body.l-mitades .contacto .wrap{grid-template-columns:1fr}
   .md-hero-foto{order:-1;min-height:56svh}
-  .md-hero-txt{min-height:44svh;gap:40px;position:relative;z-index:1;background:#FFFFFF;padding-top:34px}
+  .md-hero-txt{gap:40px;position:relative;z-index:1;background:#FFFFFF}
+  body.l-mitades .md-hero .md-hero-txt{min-height:44svh!important;padding-top:34px!important}
   .md-par{min-height:0}.md-der .md-par-foto{order:0}
   .md-par-foto{min-height:62vw}
   body.l-mitades .contacto .datos,body.l-mitades .contacto h2,body.l-mitades .contacto .btn{grid-column:1;grid-row:auto}

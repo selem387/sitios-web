@@ -188,3 +188,12 @@ test('un nombre largo cabe entero al pie de Tablero y de Navaja', async () => {
   assert.match(CSS_NAVAJA, /\.nq-pie-logo \.nq-marca b\{white-space:normal;overflow:visible/);
   const { telefono } = await import('../src/generador/opciones/navaja/navaja.js'); assert.equal(telefono('9991112233'), '999 111 2233'); assert.equal(telefono('5511112233'), '55 1111 2233');
 });
+
+test('los diseños de un salón: la firma no cruza el nombre, la foto no queda tapada y nadie inventa de dónde es una clienta', async () => {
+  const { logotipo } = await import('../src/generador/opciones/rizo/rizo.js'), { CSS_BALANZA } = await import('../src/generador/opciones/balanza/balanza.js'), { resenasDivan } = await import('../src/generador/opciones/divan/divan.js');
+  assert.match(logotipo('George Márquez Salón', 'lt-grande'), /lt-grande baja/); assert.doesNotMatch(logotipo('Luna Salón', 'lt-grande'), /baja/);
+  assert.match(CSS_BALANZA, /\.bz-hero-foto\{position:relative;height:74vw\}/);
+  assert.doesNotMatch(resenasDivan({ titulo: 'x', testimonios: [{ nombre: 'Ana', texto: 'Bien' }], capturas: [], img: () => '', ciudad: '' }), /<span><\/span>|Mérida/);
+  const { esOferta } = await import('../src/generador/materiales.js');
+  assert.ok(esOferta({ titulo: 'Corte y color', precio: '$350' })); assert.ok(esOferta({ titulo: '2x1 en manicure' })); assert.ok(!esOferta({ titulo: 'Tarjeta de lealtad', descripcion: 'Junta 10 y llévate 50% en un servicio' })); assert.ok(!esOferta({ titulo: 'George' }));
+});

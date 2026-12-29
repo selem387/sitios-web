@@ -656,6 +656,9 @@ export async function textoPromocion(a, r, { negocio = '', leer = null } = {}) {
   } catch (e) { console.warn('[materiales] texto de promoción', a?.clave, e.message); return null; }
 }
 
+/** ¿El texto de una promoción trae de verdad un precio o un descuento? Una tarjeta de lealtad no lo es. */
+export const esOferta = (t) => { const x = [t?.titulo, t?.precio, t?.descripcion].filter(Boolean).join(' '); return /[$%]|\b\d ?x ?\d\b|descuento/i.test(x) && !/lealtad|cliente frecuente/i.test(x); };
+
 /** Analiza (o reutiliza el análisis guardado de) un asset de imagen y genera sus recortes. */
 // 12-dic-2026: el análisis distingue promociones ("promocion"). Las imágenes que antes salieron como flyer u "otro"
 // (sin menú leído) se analizan una vez más para saber si son promociones; las demás conservan su análisis.
@@ -891,6 +894,12 @@ async function procesarMaterialesBase(entrevistaId, brief = {}, { aceptarLoQueHa
   if (esSalon(brief)) {
     const chuecas = new Set(analisis.filter((x) => (x.a.analisis?.portada_nota === 0 || (Object.values(x.a.analisis?.logo_sirve || {}).includes(false) && ['logo', 'promocion'].includes(x.r?.tipo))) && /Google Maps/i.test(x.a.nota || '')).map((x) => x.a.clave));
     if (chuecas.size && res.fotos.filter((f) => !chuecas.has(f.clave)).length >= 6) for (const k of ['fotos', 'trabajos', 'local', 'promociones', 'logos_extra', 'usables']) res[k] = res[k].filter((f) => !chuecas.has(f.clave));
+  }
+  // Lo que Google tiene de un salón y parece promoción casi nunca lo es (la foto de su tarjeta de lealtad junto a una taza): solo si trae un precio o un descuento.
+  if (esSalon(brief)) {
+    const deGoogle = new Set(analisis.filter((x) => x.r.tipo === 'promocion' && /Google Maps/i.test(x.a.nota || '')).map((x) => x.a.clave));
+    const fuera = new Set(res.promociones.filter((f) => deGoogle.has(f.clave) && !esOferta(f.texto)).map((f) => f.clave));
+    if (fuera.size) for (const k of ['promociones', 'usables']) res[k] = res[k].filter((f) => !fuera.has(f.clave));
   }
   if (esSalon(brief)) for (const k of ['trabajos', 'local']) res[k].sort((p, q) => (p.calidad === 'regular') - (q.calidad === 'regular'));
   res.hero = elegida && /^foto_/.test(elegida.r.tipo) && elegida.r.contenido.ancho >= MIN_HERO ? { url: elegida.r.contenido.url, alt: elegida.r.descripcion, tipo: elegida.r.tipo } : candidatas[0] || null;
