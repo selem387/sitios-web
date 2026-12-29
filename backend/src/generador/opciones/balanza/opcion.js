@@ -102,7 +102,7 @@ export const opcion = {
       });
       const enCifras = () => cifrasBalanza({ cifras, lema: lugar, foto: rp().cifras, img: c.img, wa: c.wa, cta: c.t.cta });
       const trabajo = comoSeccion('trabajo', () => trabajoBalanza({ titulo: c.T.trabajo, lema: lugar, fotos: rp().galeria, img: c.img, waFoto: c.waFoto, wa: c.wa, cta: c.t.cta }));
-      const banda = () => bandaBalanza({ titulo: c.T.contacto, texto: c.t.subtitulo || '', foto: rp().banda, img: c.img, wa: c.wa, cta: c.t.cta, otro: ct.email ? { href: `mailto:${ct.email}`, texto: 'Correo' } : null });
+      const banda = () => bandaBalanza({ titulo: c.neg.subtipo === 'belleza' ? 'Agenda tu cita por WhatsApp' : c.T.contacto, texto: c.t.subtitulo || '', foto: rp().banda, img: c.img, wa: c.wa, cta: c.t.cta, otro: ct.email ? { href: `mailto:${ct.email}`, texto: 'Correo' } : null });
       const resenas = comoSeccion('resenas', () => resenasBalanza({ titulo: c.T.resenas, testimonios: tes, capturas: c.mat.resenas, img: c.img, ciudad: c.neg.subtipo === 'belleza' ? '' : c.neg.ciudad || '' })); // de dónde es una clienta de un salón no lo dice nadie
       const zonas = () => zonasBalanza({ zonas: (c.brief.zona?.cobertura || []).map((x) => String(x).trim()).filter(Boolean) });
       const contacto = comoSeccion('contacto', () => {

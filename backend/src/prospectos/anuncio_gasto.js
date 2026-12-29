@@ -4,8 +4,8 @@ import * as pdb from './db.js';
 import { usd } from '../mes/gasto.js';
 
 export const TOPE_CALENDARIO = 1.75;
-/** Un ensayo cuesta alrededor de 1.10 dólares, que fue lo que Sebastián aprobó (28-dic-2026): si va a pasar claramente de eso, se detiene. */
-export const TOPE_ENSAYO = 1.3;
+/** Un ensayo cuesta alrededor de 1.10 dólares. El del salón rehízo sus páginas varias veces y Sebastián subió su tope a 1.80 en total, contando lo ya gastado ("Si", 29-dic-2026). */
+export const TOPE_ENSAYO = 1.8;
 /** El freno mira lo ya gastado: con este margen, la última publicación en curso no lo deja arriba del tope. */
 const MARGEN = 0.05;
 /** Cuánto pueden costar sus publicaciones. a: su fila de prospeccion.anuncios */
