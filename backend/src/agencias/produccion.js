@@ -219,7 +219,7 @@ export async function continuar(c, { mas = 0 } = {}) {
 
 /** Un cambio en una publicación ya hecha. que: 'texto' (se cambia tal cual) o 'video' (se hace otro; mientras, se ve el de antes). → aviso para la agencia */
 export async function cambiar(c, { dia, texto = '', video = '' }) {
-  const m = await uno('SELECT * FROM prospeccion.meses WHERE negocio_id=$1 ORDER BY mes DESC LIMIT 1', [c.negocio_id]), C = await import('../calendario/index.js'), cal = m?.calendario && await C.leer(m.calendario);
+  const m = await mesUltimo(c), C = await import('../calendario/index.js'), cal = m?.calendario && await C.leer(m.calendario);
   const p = cal && C.conCambios(cal).find((x) => x.dia === dia);
   if (!p) return 'No encontramos esa publicación.';
   if (p.publicada) return 'Esa publicación ya salió en sus redes.';
@@ -234,11 +234,19 @@ export async function cambiar(c, { dia, texto = '', video = '' }) {
   return hizo.join(' ') || 'No escribiste ningún cambio.';
 }
 
-/** Los cambios que ya no cupieron en su tope se quedan con el video de antes: nadie se queda esperando uno que no va a salir. */
+/** Los que paró el freno. Si ya caben (se autorizó más), siguen. Si no, los cambios que no cupieron se quedan con el video de antes: nadie espera uno que no va a salir. */
 async function destrabar() {
-  const l = (await pdb.q(`SELECT m.* FROM prospeccion.meses m JOIN prospeccion.agencia_clientes c ON c.negocio_id=m.negocio_id WHERE m.listo_en IS NOT NULL AND m.estado='videos' AND m.${FRENADO}`)).rows;
-  for (const m of l) await (await import('../mes/generar.js')).conservar(m);
+  const l = (await pdb.q(`SELECT m.*, to_jsonb(c) AS cliente FROM prospeccion.meses m JOIN prospeccion.agencia_clientes c ON c.negocio_id=m.negocio_id WHERE c.archivado_en IS NULL AND m.estado='videos' AND m.${FRENADO}`)).rows;
+  for (const { cliente, ...m } of l) {
+    if (dolares(m.gasto) <= topeMes(cliente, m)) await pdb.q('UPDATE prospeccion.meses SET error=NULL WHERE id=$1', [m.id]);
+    else if (m.listo_en) await (await import('../mes/generar.js')).cerrarConLoQueHay(m);
+  }
 }
+const mesUltimo = (c) => uno('SELECT * FROM prospeccion.meses WHERE negocio_id=$1 ORDER BY mes DESC LIMIT 1', [c.negocio_id]);
+/** ¿Ya no le caben más videos a este cliente? */
+export const lleno = async (c) => { const m = await mesUltimo(c); return Boolean(m) && dolares(m.gasto) + VIDEO > topeMes(c, m); };
+/** La cuenta general le autoriza un dólar más. */
+export const autorizar = (c) => poner(c, { revision: { ...c.revision, extra: extra(c) + 1 } });
 let corriendo = false;
 /** Cada minuto. Los que esperan sus publicaciones se miran todos; lo pesado, de a uno. */
 export async function pasada({ deps = {} } = {}) {
@@ -273,9 +281,8 @@ export async function frenoAgencia(f) {
   const mira = () => uno('SELECT archivado_en, revision FROM prospeccion.agencia_clientes WHERE negocio_id=$1', [f.negocio_id]);
   let c = await mira().catch((e) => { if (e.code === '42P01') return null; throw e; });
   if (!c) return null;
-  const tope = topeMes(c, f);
   // Se pregunta sin esperar la respuesta: si la archivaron, se detiene en el siguiente video.
-  return (g) => { mira().then((x) => { c = x || c; }).catch(() => {}); return c.archivado_en ? 'su agencia lo archivó' : dolares(g) > tope ? `pasó de su tope de ${+tope.toFixed(2)} USD` : null; };
+  return (g) => { mira().then((x) => { c = x || c; }).catch(() => {}); const tope = topeMes(c, f); return c.archivado_en ? 'su agencia lo archivó' : dolares(g) > tope ? `pasó de su tope de ${+tope.toFixed(2)} USD` : null; };
 }
 /** Los que su agencia archivó, o se detuvieron antes de terminar: no siguen gastando. → [folios] */
 export const frenadosAgencia = async () => (await pdb.q(`SELECT n.folio FROM prospeccion.agencia_clientes c JOIN prospeccion.negocios n ON n.id=c.negocio_id WHERE c.archivado_en IS NOT NULL OR (c.estado='detenido' AND NOT EXISTS (SELECT 1 FROM prospeccion.meses m WHERE m.negocio_id=n.id AND m.listo_en IS NOT NULL)) OR EXISTS (SELECT 1 FROM prospeccion.meses m WHERE m.negocio_id=n.id AND m.${FRENADO})`).catch((e) => { if (['42P01', '42703'].includes(e.code)) return { rows: [] }; throw e; })).rows.map((x) => x.folio);

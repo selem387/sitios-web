@@ -110,9 +110,9 @@ export function crear(deps = {}) {
     if (k.estado === 'preparando') return html(c, V.haciendo(a, k, x, vivo, { avance: k.paso === 'calendario' ? await w.avance(n) : null, paginas: k.paso === 'calendario' ? paginas : [] }), estado);
     if (k.estado === 'detenido') return html(c, V.detenido(a, k, x, { paginas, ...mas }), estado);
     const publicaciones = await w.publicaciones(n);
-    const m = await M(), otro = await aparte(k, x);
-    if (k.estado === 'listo') return html(c, V.listo(a, k, x, { paginas, publicaciones, otro, haciendo: await m.haciendo(n), ...mas }), estado);
-    return html(c, V.mandar(a, k, x, { m: m.para(a, k, n), hizo: await m.loQueHizo(k, n), nuevas: await w.conSusFotos(n), otro, paginas, publicaciones, ...mas }), estado);
+    const m = await M(), otro = await aparte(k, x), lleno = x.general && await (await P()).lleno(k);
+    if (k.estado === 'listo') return html(c, V.listo(a, k, x, { paginas, publicaciones, otro, lleno, haciendo: await m.haciendo(n), ...mas }), estado);
+    return html(c, V.mandar(a, k, x, { m: m.para(a, k, n), hizo: await m.loQueHizo(k, n), nuevas: await w.conSusFotos(n), otro, lleno, paginas, publicaciones, ...mas }), estado);
   };
   app.get('/a/:ag/c/:cl', conCliente((c, a, k, { x }) => ver(c, a, k, x)));
   app.get('/a/:ag/c/:cl/estado', conCliente(async (c, a, k) => c.json({ v: (await sello(k)).v }, 200, SIN), { dato: true }));
@@ -166,6 +166,7 @@ export function crear(deps = {}) {
     const b = await c.req.parseBody(), dia = Number(t(b, 'dia', 3)), texto = String(uno(b.texto) || '').replace(/\r/g, '').trim().slice(0, 2200);
     return ver(c, a, k, x, { aviso: await (await P()).cambiar(k, { dia, texto, video: t(b, 'video', 600) }) });
   }, POST));
+  app.post('/a/:ag/c/:cl/autorizar', conCliente(async (c, a, k, { x }) => { if (!x.general) return html(c, V.noEsta({ ...x, agencia: a }), 404); await (await P()).autorizar(k); return ir(c, casa(a, k)); }, POST));
   app.post('/a/:ag/c/:cl/mostrar', conCliente(async (c, a, k) => {
     const n = k.estado === 'enviado' ? await pdb.porId(k.negocio_id) : null, m = n && await (await W()).conSusFotos(n);
     if (m) await (await import('../mes/fotos_dueno.js')).mostrar(m.id);

@@ -117,6 +117,16 @@ test('Mes de publicaciones', { skip: !PG && 'sin PRUEBAS_PG_URL' }, async (t) =>
     assert.deepEqual(c.publicaciones.filter((p) => ![11, 12].includes(p.dia)), antes.filter((p) => ![11, 12].includes(p.dia)));
     assert.equal(c.revision[12], undefined, 'se revisa otra vez'); assert.deepEqual(await I.pasada({ deps }), { nada: true });
   });
+  await t.test('si el freno salta con el último cambio, termina; y si salta a la mitad, entran los que sí salieron y los demás se quedan como estaban', async () => {
+    const token = (await fila(id)).calendario; let hechos = 0;
+    const con = { ...deps, pieza: async (...a) => { hechos++; return deps.pieza(...a); } }, frenar = () => (hechos ? 'pasó de su tope de 1 USD' : null);
+    await G.rehacer(await C.leer(token), 13); let r = await G.preparar(id, { deps: con, frenar, log: () => {} }); assert.equal(r.estado, 'listo', r.error);
+    hechos = 0; const antes = (await C.leer(token)).publicaciones, dias = [14, 15, 16, 17, 18]; for (const d of dias) await G.rehacer(await C.leer(token), d);
+    r = await G.preparar(id, { deps: con, frenar, log: () => {} }); assert.equal(r.estado, 'videos'); assert.match(r.error, /pasó de su tope/); const salieron = hechos; assert.ok(salieron > 0 && salieron < 5, String(salieron));
+    assert.equal(await G.cerrarConLoQueHay(await fila(id)), true); assert.equal((await I.pasada({ deps: con })).estado, 'listo'); assert.equal(hechos, salieron, 'cerrar no hace videos nuevos');
+    const c = await C.leer(token), nuevos = dias.filter((d) => c.publicaciones.find((p) => p.dia === d).video !== antes.find((p) => p.dia === d).video); assert.equal(nuevos.length, salieron); assert.equal(c.publicaciones.length, 30);
+    const notas = await R.notas(c); for (const d of dias) assert.equal(/no salió el video nuevo/.test(notas[d] || ''), !nuevos.includes(d), `día ${d}`); assert.deepEqual(await R.haciendo(c), []);
+  });
   await t.test('el negocio de prueba también regenera un video, y nada más', async () => {
     const f = await fila(id), nid = (await q(`INSERT INTO prospeccion.negocios (place_id, folio, giro, zona, nombre, token, prueba) VALUES ('p9','prab12','restaurante','z','Prueba','tok9',true) RETURNING id`)).rows[0].id;
     const pub = (await C.leer(f.calendario)).publicaciones, { token } = await C.guardar({ referencia: 'prospecto:prab12:2027-01', negocio: 'Prueba', mes: '2027-01', publicaciones: pub, flotante: true });

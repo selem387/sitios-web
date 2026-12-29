@@ -78,7 +78,7 @@ test('Agencias', { skip: !PG && 'sin PRUEBAS_PG_URL' }, async (t) => {
 
   await t.test('Una agencia no ve ni toca nada de otra, por ninguna dirección', async () => {
     const foto = () => { const f = new FormData(); f.append('fotos', new File(['robada'], 'a.jpg', { type: 'image/jpeg' })); return f; };
-    const rutas = [['', null], ['/estado', null], ['/cambiar', { dia: '1', texto: 'robado' }], ['/mostrar', { x: '1' }], ['/elegir', { i: '0' }], ['/datos', { nombre: 'Robado', giro: 'Robado', ciudad: 'Robado', que: 'generar' }], ['/fotos', foto()], ['/quitar-foto', { foto: 'x' }], ['/continuar', { x: '1' }], ['/aprobar', { x: '1' }], ['/numero', { whatsapp: '6140000000' }], ['/enviado', { x: '1' }], ['/archivar', { x: '1' }]];
+    const rutas = [['', null], ['/estado', null], ['/cambiar', { dia: '1', texto: 'robado' }], ['/mostrar', { x: '1' }], ['/autorizar', { x: '1' }], ['/elegir', { i: '0' }], ['/datos', { nombre: 'Robado', giro: 'Robado', ciudad: 'Robado', que: 'generar' }], ['/fotos', foto()], ['/quitar-foto', { foto: 'x' }], ['/continuar', { x: '1' }], ['/aprobar', { x: '1' }], ['/numero', { whatsapp: '6140000000' }], ['/enviado', { x: '1' }], ['/archivar', { x: '1' }]];
     // Que no falte ninguna: las rutas de un cliente que tiene la app son estas.
     const tiene = [...new Set(app.routes.filter((r) => r.path.startsWith('/a/:ag/c/:cl')).map((r) => r.path.slice('/a/:ag/c/:cl'.length)))].sort(); assert.deepEqual(rutas.map((r) => r[0]).sort(), tiene);
     const a1 = JSON.stringify(await fila(sol)), b1 = JSON.stringify(await fila(taller));
@@ -168,7 +168,12 @@ test('Agencias', { skip: !PG && 'sin PRUEBAS_PG_URL' }, async (t) => {
     const ruta = `/a/agencia-ana/c/${sol}`, I = await import('../src/mes/index.js'), { mesDelNegocio } = await import('../src/prospectos/recorrido.js'), leer = async () => (await q('SELECT * FROM prospeccion.negocios WHERE id=$1', [n.id]))[0];
     await pide(ana, `${ruta}/cambiar`, { dia: '6', video: 'Más luz' }); let m = await mes(); assert.equal(m.estado, 'videos'); assert.ok(await mesDelNegocio(await leer()), 'su cliente sigue viendo las de antes'); assert.equal((await I.siguiente())?.id, m.id);
     await q(`UPDATE prospeccion.meses SET gasto='{"otros": 3}', error='pasó de su tope de 2.75 USD' WHERE id=$1`, [m.id]); assert.ok((await P.frenadosAgencia()).includes(n.folio)); assert.notEqual((await I.siguiente())?.id, m.id);
-    await vuelta(); m = await mes(); assert.equal(m.estado, 'listo'); assert.equal(m.error, null); assert.ok(!(await P.frenadosAgencia()).includes(n.folio)); assert.match((await pide(ana, ruta)).t, /No salió el video nuevo y se quedó el de antes/);
+    // Vuelve a la cola solo para cerrar: el que sí salió entra al calendario, y el que no se queda con el de antes.
+    await vuelta(); m = await mes(); assert.equal(m.error, null); assert.ok(!(await P.frenadosAgencia()).includes(n.folio)); assert.equal((await I.siguiente())?.id, m.id); assert.ok(!m.publicaciones.some((x) => x.estado !== 'lista'));
+    await q(`UPDATE prospeccion.meses SET estado='listo' WHERE id=$1`, [m.id]); assert.match((await pide(ana, ruta)).t, /No salió el video nuevo y se quedó el de antes/); assert.doesNotMatch((await pide(ana, ruta)).t, /Autorizar/);
+    assert.match((await pide(general, ruta)).t, /Autorizar un dólar más/); assert.equal((await pide(ana, `${ruta}/autorizar`, { x: '1' })).s, 404); await pide(general, `${ruta}/autorizar`, { x: '1' }); assert.equal((await fila(sol)).revision.extra, 1); assert.doesNotMatch((await pide(general, ruta)).t, /Autorizar/);
+    // Con lo autorizado ya cabe: uno que estaba frenado sigue.
+    await q(`UPDATE prospeccion.meses SET estado='videos', error='pasó de su tope de 2.75 USD' WHERE id=$1`, [m.id]); await vuelta(); assert.equal((await mes()).error, null); await q(`UPDATE prospeccion.meses SET estado='listo' WHERE id=$1`, [m.id]); await q(`UPDATE prospeccion.agencia_clientes SET revision = revision - 'extra' WHERE clave=$1`, [sol]);
     await q(`UPDATE prospeccion.meses SET gasto='{"otros": 2.65}' WHERE id=$1`, [m.id]); await pide(ana, `${ruta}/cambiar`, { dia: '8', video: 'a' }); assert.match((await pide(ana, `${ruta}/cambiar`, { dia: '9', video: 'b' })).t, /Ya no caben más videos/, 'cuenta los que ya están en la fila');
     await q(`UPDATE prospeccion.meses SET estado='listo', gasto='{}', publicaciones=$2 WHERE id=$1`, [m.id, JSON.stringify((await mes()).publicaciones.map(({ anterior, ...x }) => ({ ...x, estado: 'lista', aviso: null })))]);
   });

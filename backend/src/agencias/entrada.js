@@ -31,8 +31,13 @@ export function ligaDeRed(red, texto) {
 export const PRESTADA = /(^|\.)(linktr\.ee|beacons\.ai|bio\.link|linkin\.bio|taplink\.cc|lnk\.bio|sites\.google\.com|canva\.site|canva\.com|wixsite\.com)$/i;
 /** El usuario de un perfil, para buscarlo por nombre: "@cafe.luna_mx" → "cafe luna mx" */
 export const usuarioDicho = (liga) => {
+  // cafeluna.wixsite.com y cafeluna.my.canva.site: su nombre va antes del punto.
+  const rincon = /^([\w-]+)\.(?:wixsite\.com|(?:my\.)?canva\.site)$/.exec(partes(liga)?.host || '')?.[1];
+  if (rincon) return rincon.replace(/[._-]+/g, ' ').trim();
   const [a = '', b = '', id = ''] = partes(liga)?.ruta || [];
   // facebook.com/profile.php?id=… y youtube.com/channel/UC… no dicen cómo se llama; facebook.com/pages/Cafe-Luna/123 sí.
+  if (/(^|\.)canva\.com$/.test(partes(liga)?.host || '')) return '';
+  if (/^sites\.google\.com$/.test(partes(liga)?.host || '')) return b.replace(/[._-]+/g, ' ').trim();
   const u = /^(profile\.php|channel)$/i.test(a) || /^\d+$/.test(a) ? '' : /^(c|user)$/.test(a) || (/^pages$/i.test(a) && id) ? b : /^pages$/i.test(a) ? '' : a; let t = u; try { t = decodeURIComponent(t); } catch { /* como vino */ } return t.replace(/^@/, '').replace(/[._\-]+/g, ' ').replace(/([a-zñáéíóú])([A-ZÑÁÉÍÓÚ])/g, '$1 $2').trim(); };
 
 /** → { tipo: 'google'|'web'|'instagram'|'facebook'|'tiktok'|'x'|'youtube'|'nombre'|'vacio', url?, texto, falta? } */

@@ -109,5 +109,6 @@ test('Una página con ruta se conserva, y una prestada no le pone su nombre al n
   assert.equal(leerEntrada('https://sites.google.com/view/cafe-luna').url, 'https://sites.google.com/view/cafe-luna');
   const r = await investigar('https://linktr.ee/cafeluna', { ciudad: 'Chihuahua', ...d }); assert.equal(r.datos.nombre, 'Café Luna'); assert.equal(r.datos.web, null); assert.match(r.datos.redes.instagram, /cafeluna/);
   assert.equal((await investigar('https://linktr.ee/cafeluna', { ...d, abrir: async () => { throw new Error('no'); } })).datos.nombre, 'cafeluna');
+  assert.equal(usuarioDicho('https://cafe-luna.wixsite.com/website'), 'cafe luna'); assert.equal(usuarioDicho('https://www.canva.com/design/DAF1/x'), ''); assert.equal(usuarioDicho('https://sites.google.com/view/cafe-luna'), 'cafe luna');
   assert.equal(leerEntrada('https://wa.me/526145550001').falta, 'whatsapp');
 });
