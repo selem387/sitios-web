@@ -105,8 +105,10 @@ function cerrar(){var s=document.getElementById('tw-chat');if(s)s.remove();abier
 addEventListener('keydown',function(e){if(e.key==='Escape')cerrar()});
 // Al intentar salir sin haber pedido cambios, se abre una vez el mismo chat.
 document.addEventListener('mouseout',function(e){if(!e.relatedTarget&&e.clientY<=0)abrir(true)});
-try{history.pushState({tw:1},'',location.href)}catch(e){}
-addEventListener('popstate',function(){if(abrir(true)){try{history.pushState({tw:1},'',location.href)}catch(e){}}else{history.back()}});
+// La entrada con tw:0 es la de llegada: solo volver a ella es querer salir. Tocar una liga del menú (#carta) también avisa
+// con popstate; antes abría el chat encima de la sección y la siguiente liga sacaba de la página (29-dic-2026).
+try{history.replaceState({tw:0},'',location.href);history.pushState({tw:1},'',location.href)}catch(e){}
+addEventListener('popstate',function(e){if(!e.state||e.state.tw!==0)return;if(abrir(true)){try{history.pushState({tw:1},'',location.href)}catch(e){}}else{history.back()}});
 var oculto=false;document.addEventListener('visibilitychange',function(){if(document.hidden)oculto=true;else if(oculto)abrir(true)});
 })();</script>`;
 }
