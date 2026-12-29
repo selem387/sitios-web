@@ -45,5 +45,17 @@ export function cuidarSalon(brief = {}, textos = {}, { dueno = false } = {}) {
   };
 }
 
+/* Las fotos de un salón casi siempre son verticales: en computadora, la portada de Balanza ocupa media pantalla en vez de quedar bajo las tarjetas, su foto suelta deja de ser una franja
+   y la banda de Navaja es más alta. */
+const CSS_CARAS = `main img{object-position:50% 18%}
+@media(min-width:981px){
+  body.l-balanza .bz-hero:not(.sin-foto) .bz-hero-foto{left:54%}
+  body.l-balanza .bz-hero .bz-hero-foto::after{background:linear-gradient(90deg,var(--bz-tinta) 0%,transparent 22%)}
+  body.l-balanza .bz-hero:not(.sin-foto) .bz-in>*{max-width:min(50%,620px)}
+  body.l-balanza .bz-hero:not(.sin-foto) .bz-hero-tjs{gap:16px}
+  body.l-navaja .nq-banda{height:clamp(520px,64vw,960px)}
+}
+body.l-balanza .bz-rejilla.c1 figure{flex:0 1 460px;margin:0 auto}
+body.l-balanza .bz-rejilla.c1 img{height:auto;aspect-ratio:4/5}`;
 /** En las fotos de un salón manda la cara: donde el diseño recorta una foto vertical, se queda con la parte de arriba (28-dic-2026, George Márquez Salón: dos páginas cortaban a una clienta a la altura de los ojos). */
-export const conCaras = (html, brief) => (brief?.negocio?.subtipo === 'belleza' ? html.replace('</head>', '<style data-caras>main figure img{object-position:50% 18%}</style></head>') : html);
+export const conCaras = (html, brief) => (brief?.negocio?.subtipo === 'belleza' ? html.replace('</head>', `<style data-caras>${CSS_CARAS}</style></head>`) : html);

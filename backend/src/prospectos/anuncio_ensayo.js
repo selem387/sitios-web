@@ -92,6 +92,20 @@ export async function seguirEnsayo({ clave, cel } = SEGUIR, { rearmar = null, lo
   return a.id;
 }
 
+/** Las páginas de un ensayo que ya terminó, armadas otra vez con el diseño corregido y sus mismos textos: no gasta en IA, no vuelve a hacer sus publicaciones y conserva ocultas las que no pasaron. Una vez por clave.
+ * 1 (29-dic-2026): George Márquez Salón, dos fotos cortaban la cara en computadora. */
+export const ARMAR = { clave: 'anuncio_ensayo_armar_1', cel: '0000000014' };
+export async function armarOtraVez({ clave, cel } = ARMAR, { rearmar = null, log = console.log } = {}) {
+  const a = (await pdb.q(`SELECT negocio_id, estado FROM prospeccion.anuncios WHERE cel=$1 AND ensayo AND negocio_id IS NOT NULL ORDER BY id DESC LIMIT 1`, [cel])).rows[0];
+  if (!a || a.estado !== 'ensayado') return null; // primero termina el ensayo
+  if (!(await pdb.q(`INSERT INTO prospeccion.config (clave, valor) VALUES ($1, now()::text) ON CONFLICT DO NOTHING RETURNING clave`, [clave])).rows.length) return null;
+  const { ocultas } = await import('./rutas.js'), antes = [...ocultas(await pdb.porId(a.negocio_id))];
+  try { await (rearmar || (await import('./construir.js')).rearmar)(a.negocio_id); } catch (e) { await pdb.q('DELETE FROM prospeccion.config WHERE clave=$1', [clave]); log(`[ensayo anuncio] no se pudieron armar otra vez: ${e.message}`); return null; }
+  await pdb.actualizar(a.negocio_id, { ocultas: antes });
+  log(`[ensayo anuncio] páginas armadas otra vez, sin gastar; siguen ocultas: ${antes.join(', ') || 'ninguna'}`);
+  return a.negocio_id;
+}
+
 /** Las páginas del café del ensayo, hechas y revisadas otra vez después de corregir el generador: cuánto tardan, cuánto cuestan y cuántas pasan. Una vez por clave.
  * 1: su logo era una tira de la foto de su barra (materiales.js, elegirLogo). */
 export const OTRA_VEZ = { clave: 'anuncio_ensayo_paginas_1', cel: '0000000003' };

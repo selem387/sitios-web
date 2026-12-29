@@ -302,6 +302,11 @@ test('Del anuncio a su liga', { skip: !PG && 'sin PRUEBAS_PG_URL' }, async (t) =
     let f = await fila('0000000009'); assert.deepEqual([f.estado, f.paso, f.motivo], ['preparando', 'revision', null]); assert.deepEqual(armadas, [n.id]);
     for (let i = 0; i < 5; i++) await vuelta(); f = await fila('0000000009'); assert.equal(f.estado, 'ensayado'); assert.equal(await E.seguirEnsayo(seguir, hacer), null, 'una sola vez'); assert.equal(wa.length, wa0); assert.equal(tg.length, tg0);
     assert.match((await (await import('../src/prospectos/anuncio_gasto.js')).frenoAnuncio({ negocio_id: n.id }))({ letras: 90000 }), /1\.\d+ USD/);
+    // Ya terminado, sus páginas se arman otra vez sin gastar: siguen ocultas las que no pasaron y sus publicaciones no se tocan.
+    await q("UPDATE prospeccion.negocios SET ocultas='[2]' WHERE id=$1", [n.id]); const mesesAntes = (await q('SELECT count(*)::int c FROM prospeccion.meses WHERE negocio_id=$1', [n.id]))[0].c, gastoAntes = JSON.stringify((await fila('0000000009')).gasto);
+    const armar = { clave: 'armar', cel: '0000000009' }, solo = []; assert.equal(await E.armarOtraVez(armar, { rearmar: async (id) => { solo.push(id); await q('UPDATE prospeccion.negocios SET ocultas=NULL WHERE id=$1', [id]); }, log: () => {} }), n.id);
+    assert.deepEqual(solo, [n.id]); assert.deepEqual((await q('SELECT ocultas FROM prospeccion.negocios WHERE id=$1', [n.id]))[0].ocultas, [2]); assert.equal(await E.armarOtraVez(armar, { log: () => {} }), null, 'una sola vez');
+    assert.equal((await fila('0000000009')).estado, 'ensayado'); assert.equal(JSON.stringify((await fila('0000000009')).gasto), gastoAntes); assert.equal((await q('SELECT count(*)::int c FROM prospeccion.meses WHERE negocio_id=$1', [n.id]))[0].c, mesesAntes); assert.equal(wa.length, wa0); assert.equal(tg.length, tg0);
     // Con poco presupuesto no empieza las publicaciones: se detiene antes de pagarlas a medias.
     await q(`UPDATE prospeccion.anuncios SET estado='persona', gasto='{"otros":1.2}' WHERE cel='0000000009'`); await E.seguirEnsayo({ clave: 'seguir2', cel: '0000000009' }, hacer);
     await q('DELETE FROM prospeccion.meses WHERE negocio_id=$1', [n.id]); await vuelta(); await vuelta();
