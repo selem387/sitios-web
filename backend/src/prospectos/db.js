@@ -58,6 +58,9 @@ export async function actualizar(id, cambios) {
   await q(`UPDATE prospeccion.negocios SET ${k.map((x, i) => `${x}=$${i + 2}`).join(', ')}, actualizado=now() WHERE id=$1`, [id, ...vals]);
 }
 export const gasto = (proveedor, concepto, usd) => (anotarPago(usd), q(`INSERT INTO prospeccion.gastos (proveedor, concepto, usd) VALUES ($1,$2,$3)`, [proveedor, concepto, usd]).catch(() => {}));
-export async function gastoMes() {
-  return Number((await q(`SELECT coalesce(sum(usd),0) s FROM prospeccion.gastos WHERE creado >= date_trunc('month', now())`)).rows[0].s);
+/** Las agencias llevan su cuenta aparte (proveedor 'agencias'): lo suyo no le quita presupuesto a la búsqueda de negocios, ni al revés. */
+export async function gastoMes({ agencias = false } = {}) {
+  return Number((await q(`SELECT coalesce(sum(usd),0) s FROM prospeccion.gastos WHERE creado >= date_trunc('month', now()) AND (coalesce(proveedor,'') = 'agencias') = $1`, [agencias])).rows[0].s);
 }
+/** Condición SQL: no es cliente de una agencia (agencias/). t: el alias de prospeccion.negocios. */
+export const SIN_AGENCIA = (t) => `coalesce(to_jsonb(${t})->>'agencia','') = ''`;

@@ -6,6 +6,7 @@
 import crypto from 'node:crypto';
 import fs from 'node:fs/promises';
 import { Hono } from 'hono';
+import { bodyLimit } from 'hono/body-limit';
 import * as pdb from '../prospectos/db.js';
 import * as D from './datos.js';
 import * as V from './pagina.js';
@@ -33,7 +34,9 @@ export function leerDatos(b, antes) {
   if (v.whatsapp && !datos.whatsapp) mal.whatsapp = 'Escribe los 10 dígitos del celular.';
   if (v.web) {
     const e = leerEntrada(v.web);
-    if (e.tipo !== 'web') mal.web = 'Escribe la dirección de su página, como negocio.com.'; else { const suya = /^https?:\/\//i.test(v.web) ? v.web : `https://${v.web}`; if (suya !== antes.web) { datos.web = suya; datos.de.web = 'agencia'; datos.texto = null; datos.fotos = []; } }
+    const suya = /^https?:\/\//i.test(v.web) ? v.web : `https://${v.web}`;
+    let u = null; try { u = new URL(suya); } catch { /* mal escrita */ }
+    if (e.tipo !== 'web' || !u || u.port || u.username || u.password) mal.web = 'Escribe la dirección de su página, como negocio.com.'; else { if (suya !== antes.web) { datos.web = suya; datos.de.web = 'agencia'; datos.texto = null; datos.fotos = []; datos.descripcion = null; } }
   } else { datos.web = null; if (antes.web) { datos.texto = null; datos.fotos = []; datos.descripcion = null; } }
   for (const r of REDES) { const l = ligaDeRed(r, v[r]); if (l === null || l === undefined) mal[r] = `Pega el enlace de su perfil de ${NOMBRE[r]} o su usuario.`; else if (l) { datos.redes[r] = l; if (l !== antes.redes?.[r]) datos.de[r] = 'agencia'; } }
   return { datos, mal, valores: v };
@@ -52,6 +55,10 @@ export function crear(deps = {}) {
   app.get('/estilo.css', archivo('./estilo.css', 'text/css; charset=utf-8'));
   app.get('/app.js', archivo('./app.js', 'text/javascript; charset=utf-8'));
   app.get('/robots.txt', (c) => c.text('User-agent: *\nDisallow: /\n'));
+
+  const muy = (c) => c.text('Es demasiado para subirlo de una vez. Regresa y súbelo en partes.', 413);
+  app.post('/a/:ag/c/:cl/fotos', bodyLimit({ maxSize: TOPE_SUBIDA, onError: muy }));
+  app.use('*', async (c, next) => (c.req.method === 'POST' && !c.req.path.endsWith('/fotos') ? bodyLimit({ maxSize: 256 * 1024, onError: muy })(c, next) : next()));
 
   /** Todo lo demás pide sesión. post: además tiene que venir de esta misma página. */
   const con = (hacer, { post = false, dato = false } = {}) => async (c) => {
@@ -86,25 +93,26 @@ export function crear(deps = {}) {
     const b = await c.req.parseBody(), entrada = String(uno(b.entrada) || '').trim().slice(0, 1200), ciudad = t(b, 'ciudad', 80), e = leerEntrada(entrada);
     // El enlace corto de TikTok se abre para ver de quién es; los demás que no son de un perfil se dicen de una vez.
     if (e.tipo === 'vacio' && !(e.falta === 'perfil' && e.red === 'tiktok')) return html(c, V.nuevo(a, x, { falta: e.falta || 'entrada', entrada, ciudad }), 422);
-    if (await D.altasHoy(a) >= D.ALTAS_DIA) return html(c, V.nuevo(a, x, { falta: 'limite', entrada, ciudad }), 429);
+    if (!await D.apartarAlta(a, D.ALTAS_DIA)) return html(c, V.nuevo(a, x, { falta: 'limite', entrada, ciudad }), 429);
     const k = await D.crearCliente(a, { entrada, ciudad, por: quien });
     solo(k.clave, async () => (await P()).buscar(k, deps.ficha));
     return ir(c, casa(a, k));
   }, POST));
 
   const sello = async (k) => { const n = k.negocio_id ? await pdb.porId(k.negocio_id) : null; return { n, v: version([k.estado, k.paso, k.falta, k.fotos.length, n?.token, k.paso === 'calendario' && n ? await (await W()).avance(n) : 0]) }; };
+  const aparte = (k, x) => (x.general ? D.enNuestraLista(k) : null);
   const ver = async (c, a, k, x, mas = {}, estado = 200) => {
     const { n, v } = await sello(k), vivo = { url: `${casa(a, k)}/estado`, v, cada: k.estado === 'preparando' ? 20000 : 4000 }, w = await W();
     if (k.estado === 'buscando' || k.estado === 'completando') return html(c, V.esperando(a, k, x, vivo), estado);
     if (k.estado === 'elegir') return html(c, V.cual(a, k, x), estado);
-    if (k.estado === 'revisar') return html(c, V.revisar(a, k, x, { sinWa: !a.wa && a.clave !== 'intiviso', ...mas }), estado);
+    if (k.estado === 'revisar') return html(c, V.revisar(a, k, x, { sinWa: !a.wa && a.clave !== 'intiviso', otro: await aparte(k, x), ...mas }), estado);
     const paginas = await w.paginas(n);
     if (k.estado === 'preparando') return html(c, V.haciendo(a, k, x, vivo, { avance: k.paso === 'calendario' ? await w.avance(n) : null, paginas: k.paso === 'calendario' ? paginas : [] }), estado);
     if (k.estado === 'detenido') return html(c, V.detenido(a, k, x, { paginas, ...mas }), estado);
     const publicaciones = await w.publicaciones(n);
-    if (k.estado === 'listo') return html(c, V.listo(a, k, x, { paginas, publicaciones }), estado);
-    const m = await M();
-    return html(c, V.mandar(a, k, x, { m: m.para(a, k, n), hizo: await m.loQueHizo(k, n), paginas, publicaciones, ...mas }), estado);
+    const m = await M(), otro = await aparte(k, x);
+    if (k.estado === 'listo') return html(c, V.listo(a, k, x, { paginas, publicaciones, otro, haciendo: await m.haciendo(n), ...mas }), estado);
+    return html(c, V.mandar(a, k, x, { m: m.para(a, k, n), hizo: await m.loQueHizo(k, n), nuevas: await w.conSusFotos(n), otro, paginas, publicaciones, ...mas }), estado);
   };
   app.get('/a/:ag/c/:cl', conCliente((c, a, k, { x }) => ver(c, a, k, x)));
   app.get('/a/:ag/c/:cl/estado', conCliente(async (c, a, k) => c.json({ v: (await sello(k)).v }, 200, SIN), { dato: true }));
@@ -126,8 +134,9 @@ export function crear(deps = {}) {
     if (!f) return ir(c, casa(a, k));
     if (!generar) return ver(c, a, f, x, { aviso: 'Datos guardados.' });
     if (!a.wa && a.clave !== 'intiviso') return ver(c, a, f, x);
-    if (await D.pedidosHoy(a) >= a.maximo_dia) return ver(c, a, f, x, { aviso: `Tus datos quedaron guardados. Hoy ya se generaron ${a.maximo_dia} clientes, que es el máximo por día. Mañana puedes generar este.` });
-    await D.cambiar(a.id, k.id, { estado: 'preparando', paso: 'material', pedido_en: new Date(), fallos: 0, repasos: 0, avisos: [], motivo: null }, { desde: 'revisar' });
+    if (!await (await P()).cabeOtro(2)) return ver(c, a, f, x, { aviso: 'Tus datos quedaron guardados. Este mes ya se llegó al máximo que se puede generar entre todas las agencias. Avísale a TimeWins para seguir.' });
+    if (!await D.apartarPedido(a, a.maximo_dia)) return ver(c, a, f, x, { aviso: `Tus datos quedaron guardados. Hoy ya se generaron ${a.maximo_dia} clientes, que es el máximo por día. Mañana puedes generar este.` });
+    if (!await D.cambiar(a.id, k.id, { estado: 'preparando', paso: 'material', pedido_en: new Date(), fallos: 0, repasos: 0, avisos: [], motivo: null }, { desde: 'revisar' })) { await D.devolverPedido(a); return ir(c, casa(a, k)); }
     console.log(`[agencias] ${k.clave} generar, por ${quien.replace(/^(.{2}).*(@.*)$/, '$1…$2')}`);
     solo(k.clave, async () => (await P()).pasada({ deps: deps.produccion || {} }));
     return ir(c, casa(a, k));
@@ -147,10 +156,21 @@ export function crear(deps = {}) {
   app.post('/a/:ag/c/:cl/quitar-foto', conCliente(async (c, a, k) => { await D.quitarFoto(a, k.id, t(await c.req.parseBody(), 'foto', 80)); return ir(c, casa(a, k)); }, POST));
 
   app.post('/a/:ag/c/:cl/continuar', conCliente(async (c, a, k) => {
-    if (k.estado === 'detenido') { const p = await P(); if (await p.continuar(k)) solo(k.clave, () => p.pasada({ deps: deps.produccion || {} })); }
+    if (k.estado === 'detenido' && k.falta !== 'tope') { const p = await P(); if (await p.continuar(k)) solo(k.clave, () => p.pasada({ deps: deps.produccion || {} })); }
     return ir(c, casa(a, k));
   }, POST));
   app.post('/a/:ag/c/:cl/aprobar', conCliente(async (c, a, k, { quien }) => { if (k.estado === 'listo') await (await M()).aprobar(a, k, quien); return ir(c, casa(a, k)); }, POST));
+  // Cambios a una publicación: su texto o su video. Las páginas se cambian en el editor de siempre.
+  app.post('/a/:ag/c/:cl/cambiar', conCliente(async (c, a, k, { x }) => {
+    if (!['listo', 'aprobado', 'enviado'].includes(k.estado)) return ir(c, casa(a, k));
+    const b = await c.req.parseBody(), dia = Number(t(b, 'dia', 3)), texto = String(uno(b.texto) || '').replace(/\r/g, '').trim().slice(0, 2200);
+    return ver(c, a, k, x, { aviso: await (await P()).cambiar(k, { dia, texto, video: t(b, 'video', 600) }) });
+  }, POST));
+  app.post('/a/:ag/c/:cl/mostrar', conCliente(async (c, a, k) => {
+    const n = k.estado === 'enviado' ? await pdb.porId(k.negocio_id) : null, m = n && await (await W()).conSusFotos(n);
+    if (m) await (await import('../mes/fotos_dueno.js')).mostrar(m.id);
+    return ir(c, casa(a, k));
+  }, POST));
   app.post('/a/:ag/c/:cl/numero', conCliente(async (c, a, k, { x }) => {
     const cel = diez(t(await c.req.parseBody(), 'whatsapp', 30));
     if (!cel) return ver(c, a, k, x, { malo: 'Escribe los 10 dígitos del celular.' }, 422);
@@ -158,7 +178,7 @@ export function crear(deps = {}) {
     return ir(c, casa(a, k));
   }, POST));
   app.post('/a/:ag/c/:cl/enviado', conCliente(async (c, a, k, { quien }) => { if (k.datos.whatsapp) await D.cambiar(a.id, k.id, { estado: 'enviado', enviado_en: new Date(), enviado_por: quien }, { desde: 'aprobado' }); return ir(c, casa(a, k)); }, POST));
-  app.post('/a/:ag/c/:cl/archivar', conCliente(async (c, a, k) => { await D.cambiar(a.id, k.id, { archivado_en: new Date() }); return ir(c, `/a/${a.clave}`); }, POST));
+  app.post('/a/:ag/c/:cl/archivar', conCliente(async (c, a, k) => { if ((k.negocio_id ? await pdb.porId(k.negocio_id) : null)?.pago_estado === 'pagado') return ir(c, casa(a, k)); await D.cambiar(a.id, k.id, { archivado_en: new Date() }); return ir(c, `/a/${a.clave}`); }, POST));
 
   /* Agencias y accesos: solo la cuenta general. Para los demás no existe. */
   const deGeneral = (hacer, o) => con((c, s) => (s.x.general ? hacer(c, s) : html(c, V.noEsta(s.x), 404)), o);

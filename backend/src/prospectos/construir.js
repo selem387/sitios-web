@@ -48,10 +48,10 @@ export async function fichaGoogle(placeId) {
   return j;
 }
 
-export async function fotoGoogle(nombre) {
+export async function fotoGoogle(nombre, { gasto = pdb.gasto } = {}) {
   const r = await fetch(`https://places.googleapis.com/v1/${nombre}/media?maxWidthPx=1600&skipHttpRedirect=true`, { headers: { 'X-Goog-Api-Key': KEY() } });
   const j = await r.json();
-  await pdb.gasto('google_places', 'foto', 0.007);
+  await gasto('google_places', 'foto', 0.007);
   if (!j.photoUri) throw new Error('sin photoUri');
   return guardarImagen(j.photoUri);
 }

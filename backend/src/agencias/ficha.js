@@ -57,7 +57,9 @@ async function pagina(url, D) {
   try { const r = await D.abrir(url); return r.status < 400 && /html/.test(r.tipo) ? { ...leerPagina(r.cuerpo.toString('utf8'), r.url), final: r.url } : null; }
   catch (e) { D.log(`no se pudo abrir ${new URL(url).hostname}: ${e.message}`); return null; }
 }
-const deps = (d = {}) => ({ abrir, buscar: buscarNegocio, pedir: fetch, invocar: invokeClaude, gasto: pdb.gasto, permiso: async () => true, log: (t) => console.log(`[agencias] ${t}`), ...d });
+/** Lo que gastan las agencias va en su propia cuenta. */
+export const gastoAgencias = (proveedor, concepto, usd) => pdb.gasto('agencias', `${proveedor}: ${concepto}`, usd);
+const deps = (d = {}) => ({ abrir, buscar: buscarNegocio, pedir: fetch, invocar: invokeClaude, gasto: gastoAgencias, permiso: async () => true, log: (t) => console.log(`[agencias] ${t}`), ...d });
 
 /**
  * Primer momento. → { tipo, texto, opciones: [lugar de Google], datos: { nombre, web, redes, … }, falta? }
@@ -73,6 +75,8 @@ export async function investigar(crudo, { ciudad = '', ...d } = {}) {
     if (x && x.tipo !== 'vacio' && x.tipo !== 'web') e = { ...x, texto: x.texto || e.texto };
   }
   const datos = { nombre: '', web: null, redes: {}, ciudad: limpio(ciudad, 80) };
+  // El enlace corto no llevó a su ficha: de ahí no sale cómo se llama, y buscar "g.page" trae negocios que no son.
+  if (e.tipo === 'google' && !e.texto && /(^|\.)g\.page$|^business\.google\.com$/.test(new URL(e.url).hostname)) return { tipo: 'google', texto: '', opciones: [], datos, falta: 'nombre' };
   if (e.tipo === 'vacio') return { tipo: 'vacio', texto: '', opciones: [], datos, falta: e.falta || 'entrada', red: e.red };
   let texto = e.texto;
   if (e.tipo === 'web' || ['tiktok', 'x', 'youtube'].includes(e.tipo)) {
@@ -80,7 +84,7 @@ export async function investigar(crudo, { ciudad = '', ...d } = {}) {
     if (e.tipo === 'web') Object.assign(datos, { web: e.url, telefono: p?.telefono || null, whatsapp: p?.whatsapp || null, direccion: p?.direccion || null, redes: p?.redes || {}, fotos: p?.fotos || [], descripcion: p?.descripcion || null, texto: p?.texto?.slice(0, 4000) || null });
     else Object.assign(datos, { redes: { [e.tipo]: e.url }, descripcion: p?.descripcion || null });
     datos.nombre = texto || p?.nombre && e.tipo === 'web' && p.nombre || nombreDeTitulo(p?.titulo) || (e.tipo === 'web' ? '' : usuarioDicho(e.url));
-    texto ||= datos.nombre || new URL(e.url).hostname.replace(/^www\./, '').replace(/\.[a-z.]+$/, '').replace(/-/g, ' ');
+    texto ||= datos.nombre || (e.tipo === 'web' && new URL(e.url).hostname.replace(/^www\./, '').replace(/\.[a-z.]+$/, '').replace(/-/g, ' ')) || '';
   } else if (REDES.includes(e.tipo)) { datos.redes = { [e.tipo]: e.url }; datos.nombre = texto || usuarioDicho(e.url); texto = datos.nombre; } else if (e.tipo === 'nombre') datos.nombre = limpio(texto.split(',')[0], 120);
   // En Google, con su ciudad: "Café Luna" hay en todas partes. Los nuestros no se miran: son de otros y la agencia no tiene por qué verlos.
   const conCiudad = (t) => limpio([t, ciudad && !t.toLowerCase().includes(String(ciudad).toLowerCase()) ? ciudad : ''].filter(Boolean).join(', '), 200);
@@ -100,7 +104,7 @@ const crudoGoogle = (e) => `${e.texto ? `${e.texto} ` : ''}${e.url}`;
 const CAMPOS = 'id,displayName,photos,regularOpeningHours,reviews,editorialSummary,primaryTypeDisplayName,primaryType,types,servesBreakfast,servesCoffee,servesVegetarianFood,delivery,takeout,dineIn,outdoorSeating,reservable,addressComponents,formattedAddress,nationalPhoneNumber,internationalPhoneNumber,websiteUri,googleMapsUri,rating,userRatingCount';
 export const COSTO_FICHA = 0.025;
 /** Su ficha de Google, con teléfono y página. */
-export async function fichaDeGoogle(placeId, { pedir = fetch, gasto = pdb.gasto } = {}) {
+export async function fichaDeGoogle(placeId, { pedir = fetch, gasto = gastoAgencias } = {}) {
   if (!KEY()) throw new Error('falta GOOGLE_PLACES_KEY');
   if (!/^[\w-]{10,200}$/.test(String(placeId))) throw new Error('ficha de Google no válida');
   const r = await pedir(`https://places.googleapis.com/v1/places/${placeId}?languageCode=es`, { headers: { 'X-Goog-Api-Key': KEY(), 'X-Goog-FieldMask': CAMPOS }, signal: AbortSignal.timeout(20000) }), j = await r.json().catch(() => ({}));
@@ -111,17 +115,31 @@ export async function fichaDeGoogle(placeId, { pedir = fetch, gasto = pdb.gasto 
 const ESQUEMA_REDES = { type: 'object', properties: { web: { type: 'string' }, instagram: { type: 'string' }, facebook: { type: 'string' }, tiktok: { type: 'string' }, x: { type: 'string' }, youtube: { type: 'string' }, a_que_se_dedica: { type: 'string' }, certeza: { type: 'string', enum: ['alta', 'media', 'baja'] } }, required: ['certeza'] };
 /** Lo que falte de sus redes y su página, buscado en internet. Solo cuenta si está seguro de que es el mismo negocio. */
 async function enInternet(c, D) {
-  const r = await D.invocar(null, { add_context_from_internet: true, response_json_schema: ESQUEMA_REDES, prompt: `Busca en internet la página web y las cuentas oficiales (Instagram, Facebook, TikTok, X y YouTube) de este negocio de México. Solo cuentan si son claramente de ESTE negocio: mismo nombre y misma ciudad, y de preferencia mismo teléfono, dirección o enlaces entre sí. Deja vacío lo que no encuentres o no sepas con seguridad. No inventes ligas.
+  let reloj;
+  const tarde = new Promise((_, no) => { reloj = setTimeout(() => no(new Error('tardó demasiado')), 90000); reloj.unref?.(); });
+  const r = await Promise.race([tarde, D.invocar(null, { add_context_from_internet: true, response_json_schema: ESQUEMA_REDES, prompt: `Busca en internet la página web y las cuentas oficiales (Instagram, Facebook, TikTok, X y YouTube) de este negocio de México. Solo cuentan si son claramente de ESTE negocio: mismo nombre y misma ciudad, y de preferencia mismo teléfono, dirección o enlaces entre sí. Deja vacío lo que no encuentres o no sepas con seguridad. No inventes ligas.
 "a_que_se_dedica": en 2 a 6 palabras, solo si lo viste en alguna de esas páginas.
 Negocio: ${c.nombre}
 Ciudad: ${c.ciudad || 'sin dato'}
 Dirección: ${c.direccion || 'sin dato'}
 Teléfono: ${c.telefono || 'sin dato'}
-Lo que ya tenemos: ${[c.web, ...Object.values(c.redes || {})].filter(Boolean).join(' ') || 'nada'}` });
+Lo que ya tenemos: ${[c.web, ...Object.values(c.redes || {})].filter(Boolean).join(' ') || 'nada'}` })]).finally(() => clearTimeout(reloj));
   if (r?.certeza !== 'alta') return null;
   return r;
 }
 const comp = (g, t) => g?.addressComponents?.find((x) => x.types?.includes(t))?.longText || '';
+
+/** Le suma lo que dice su página. Lo que ya se sabía manda. */
+async function conSuPagina(c, D) {
+  const p = await pagina(c.web, D);
+  if (p) { c.descripcion ||= p.descripcion; c.texto = p.texto.slice(0, 4000); c.fotos = p.fotos; c.telefono ||= p.telefono; c.whatsapp ||= p.whatsapp; c.direccion ||= p.direccion; for (const [red, l] of Object.entries(p.redes)) if (!c.redes[red]) { c.redes[red] = l; c.de[red] = 'web'; } }
+  return c;
+}
+/** La agencia corrigió cuál es su página: se lee la nueva. Sus redes no se tocan, porque la agencia ya las revisó. */
+export async function releer(datos, d = {}) {
+  const c = await conSuPagina({ ...datos, redes: { ...(datos.redes || {}) }, de: { ...(datos.de || {}) } }, deps(d));
+  return { ...c, redes: datos.redes || {}, de: datos.de || {}, whatsapp: datos.whatsapp || null, texto: c.texto || ' ' };
+}
 
 /** Junta todo. datos: lo de investigar(); lugar: el de Google que eligió, o null. → datos completos para que la agencia los revise */
 export async function completar(datos, lugar, d = {}) {
@@ -141,10 +159,7 @@ export async function completar(datos, lugar, d = {}) {
     for (const red of REDES) { const l = w && /^https?:/i.test(w) ? ligaDeRed(red, w) : null; if (l) { esRed = true; if (!c.redes[red]) { c.redes[red] = l; c.de[red] = 'google'; } } }
     if (w && !esRed && !c.web) { c.web = w; c.de.web = 'google'; }
   }
-  if (c.web && !c.texto) {
-    const p = await pagina(c.web, D);
-    if (p) { c.descripcion ||= p.descripcion; c.texto = p.texto.slice(0, 4000); c.fotos = p.fotos; c.telefono ||= p.telefono; c.whatsapp ||= p.whatsapp; c.direccion ||= p.direccion; for (const [red, l] of Object.entries(p.redes)) if (!c.redes[red]) { c.redes[red] = l; c.de[red] = 'web'; } }
-  }
+  if (c.web && !c.texto) await conSuPagina(c, D);
   if (c.nombre && (!c.web || !c.redes.instagram || !c.redes.facebook || !c.giro) && await D.permiso()) {
     const r = await enInternet(c, D).catch((e) => { D.log(`búsqueda en internet: ${e.message}`); return null; });
     if (r) {

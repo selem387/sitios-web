@@ -12,9 +12,14 @@ import { armar, entender, giroGuardado } from './brief.js';
 import { esBelleza } from '../generador/giros/belleza.js';
 
 export const PASOS = ['material', 'redes', 'paginas', 'revision', 'calendario'];
-export const MIN_FOTOS = 3, MIN_PAGINAS = 3, FALLOS = 3, REPASOS = 2, PUBLICACIONES = 30;
+export const MIN_FOTOS = 3, MIN_PAGINAS = 4, FALLOS = 3, REPASOS = 2, PUBLICACIONES = 30;
 /** Lo que puede costar un cliente antes de sus publicaciones (páginas, fotos y revisión), en dólares. */
 export const TOPE_PAGINAS = 1.5;
+/** Lo que se le suma al tope de sus publicaciones para los cambios que pidan después. */
+export const TOPE_CAMBIOS = 1;
+/** Lo que pueden gastar entre todas las agencias en un mes, en dólares, y lo que se aparta para empezar uno. */
+export const TOPE_MES = () => Number(process.env.AGENCIAS_TOPE_USD || 50), POR_CLIENTE = 2;
+export const cabeOtro = async (cuanto = 0) => (await pdb.gastoMes({ agencias: true })) + cuanto <= TOPE_MES();
 const uno = async (s, p = []) => (await pdb.q(s, p)).rows[0] || null;
 const poner = (c, x, o = {}) => D.cambiar(c.agencia_id, c.id, x, o);
 const sigue = (c, paso, x = {}) => poner(c, { paso, fallos: 0, ...x }, { desde: 'preparando' });
@@ -25,9 +30,9 @@ const conAviso = (c, t) => [...new Set([...(c.avisos || []), t])];
 /** Las piezas de afuera (se sustituyen en las pruebas). */
 export async function piezas(mas = {}) {
   const C = await import('../prospectos/construir.js'), M = await import('../generador/materiales.js');
-  return { edb: await import('../entrevista/db.js'), fotoGoogle: C.fotoGoogle, fotoWeb, pedir: (await import('../entrevista/claude.js')).pedirJSON, soloBuenas: (await import('../prospectos/resenas_malas.js')).soloBuenas,
+  return { edb: await import('../entrevista/db.js'), fotoGoogle: (f) => C.fotoGoogle(f, { gasto: F.gastoAgencias }), releer: F.releer, fotoWeb, pedir: (await import('../entrevista/claude.js')).pedirJSON, soloBuenas: (await import('../prospectos/resenas_malas.js')).soloBuenas,
     redes: async (n) => (await import('../prospectos/redes_enriquecer.js')).enriquecerYa(n), analizar: M.analizarAsset, materiales: M.procesarMateriales, mostrar: async (...x) => (await import('../entrevista/propuestas.js')).mostrar(...x),
-    reglas: async () => (await import('../generador/reglas_activas.js')).instrucciones('textos'), revisar: async (n, o) => (await import('../prospectos/revision_auto.js')).revisarYArreglar(n, o),
+    ficha: {}, reglas: async () => (await import('../generador/reglas_activas.js')).instrucciones('textos'), revisar: async (n, o) => (await import('../prospectos/revision_auto.js')).revisarYArreglar(n, o),
     encargar: async (n) => (await import('../mes/generar.js')).encargarPrimero(n), ...mas };
 }
 /** Una foto de su página, si es de verdad una foto y no pesa de más. */
@@ -57,7 +62,10 @@ const usuario = (n) => `web-prospecto-${n.folio}`;
 
 const HAZ = {
   async material(c, n, P) {
-    const { edb } = P, d = c.datos;
+    const { edb } = P;
+    // Corrigieron cuál es su página: se lee la nueva antes de usarla.
+    if (c.datos.web && !c.datos.texto) c = await poner(c, { datos: await P.releer(c.datos, P.ficha) }) || c;
+    const d = c.datos;
     let e = (n.entrevista_id && await edb.obtener(n.entrevista_id)) || (await edb.q('SELECT * FROM entrevistas WHERE usuario_id=$1 ORDER BY creado DESC LIMIT 1', [usuario(n)])).rows[0];
     e ||= await edb.crear({ id: crypto.randomUUID(), usuario_id: usuario(n), canal: 'web', metadata: { prospecto: { folio: n.folio, negocio_id: n.id }, agencia: c.agencia_id } });
     if (n.entrevista_id !== e.id) await pdb.actualizar(n.id, { entrevista_id: e.id });
@@ -83,24 +91,25 @@ const HAZ = {
     return sigue(c, 'paginas');
   },
   async paginas(c, n, P) {
-    if (n.token && (n.opciones || []).length) return sigue(c, 'revision');
+    if (n.token && (n.opciones || []).length && !c.revision?.rehacer) return sigue(c, 'revision');
     await hacerPaginas(c, n, P);
-    return (await uno('SELECT estado FROM prospeccion.agencia_clientes WHERE id=$1', [c.id])).estado === 'preparando' ? sigue(c, 'revision') : null;
+    return (await uno('SELECT estado FROM prospeccion.agencia_clientes WHERE id=$1', [c.id])).estado === 'preparando' ? sigue(c, 'revision', { revision: { ...c.revision, rehacer: false } }) : null;
   },
   async revision(c, n, P) {
     const { final, metodo } = await P.revisar(n, { regenerarFn: async () => { await hacerPaginas(c, n, P); return pdb.porId(n.id); } });
     const paginas = { buenas: final.buenas, total: final.total, metodo, motivos: (final.motivos || []).slice(0, 6) };
     console.log(`[agencias] ${c.clave} revisión de sus páginas: pasan ${final.buenas} de ${final.total} (${metodo})`);
     if (final.buenas < MIN_PAGINAS) { await poner(c, { revision: { ...c.revision, paginas } }); return detener(c, 'paginas', `Solo ${final.buenas} de ${final.total} páginas pasaron nuestra revisión.`); }
-    const f = await pdb.porId(n.id), { ocultas } = await import('../prospectos/rutas.js');
-    await pdb.actualizar(n.id, { ocultas: [...new Set([...ocultas(f), ...(final.ocultar || [])])].sort((x, y) => x - y) });
+    // Las que no pasaron no las ve nadie: ni la agencia ni su cliente.
+    const f = await pdb.porId(n.id), { ocultas } = await import('../prospectos/rutas.js'), malas = (final.opciones || []).filter((o) => !o.ok).map((o) => Number(o.numero));
+    await pdb.actualizar(n.id, { ocultas: [...new Set([...ocultas(f), ...(final.ocultar || []), ...malas])].sort((x, y) => x - y) });
     return sigue(c, 'calendario', { revision: { ...c.revision, paginas } });
   },
   async calendario(c, n, P) {
     const m = await uno('SELECT * FROM prospeccion.meses WHERE negocio_id=$1 ORDER BY mes DESC LIMIT 1', [n.id]);
     if (!m) { await P.encargar(n); return c; }
     if (m.estado !== 'listo') {
-      if (dolares(m.gasto) > TOPE_CALENDARIO) return detener(c, 'publicaciones', 'Sus publicaciones costaron más de lo previsto y se detuvieron.');
+      if (dolares(m.gasto) > TOPE_CALENDARIO) return detener(c, 'tope', 'Hacer sus publicaciones costó más de lo que tenemos previsto para un cliente.');
       if (m.estado === 'error' && /^solo (?:tiene|salieron)/.test(m.error || '')) return detener(c, 'fotos', 'Faltan fotos para sus publicaciones.');
       if (m.estado === 'error' && Number(m.intentos) >= 6) return detener(c, 'publicaciones', `No se pudieron terminar: ${m.error || 'hay que revisarlas'}`);
       return c; // las hace mes/index.js
@@ -119,7 +128,7 @@ const HAZ = {
 /** Sus propuestas de página, con el brief y las fotos de hoy. */
 async function hacerPaginas(c, n, P) {
   const { edb } = P, d = c.datos, f = await pdb.porId(n.id), e = await edb.obtener(f.entrevista_id);
-  if (dolares(c.gasto) > TOPE_PAGINAS) return detener(c, 'paginas', 'Sus páginas costaron más de lo previsto y se detuvieron.');
+  if (dolares(c.gasto) > TOPE_PAGINAS) return detener(c, 'tope', 'Hacer sus páginas costó más de lo que tenemos previsto para un cliente.');
   const pend = (await edb.assetsDe(e.id)).filter((a) => !a.analisis);
   for (let i = 0; i < pend.length; i += 4) await Promise.all(pend.slice(i, i + 4).map((a) => P.analizar(a, { negocio: d.nombre }).catch((x) => console.error('[agencias] análisis', a.clave, x.message))));
   // Sin fotos suyas no hay publicaciones: se dice antes de gastar en sus páginas.
@@ -142,42 +151,77 @@ async function sumar(c, g) {
   t.otros += g.otros || 0;
   for (const [m, x] of Object.entries(g.ia || {})) { const y = t.ia[m] ||= { veces: 0, entra: 0, sale: 0 }; y.veces += x.veces; y.entra += x.entra; y.sale += x.sale; }
   await poner(c, { gasto: t });
+  // Fotos y búsquedas ya se anotaron al pagarlas; falta lo de la IA.
+  const ia = dolares({ ia: g.ia || {}, otros: 0 });
+  if (ia > 0) await F.gastoAgencias('ia', c.clave, ia);
+}
+/** Mide lo que gasta fn y lo guarda cada minuto: si el servidor se apaga a la mitad, lo gastado ya cuenta. */
+async function contando(c, fn, latido = null) {
+  const g = {}, ya = { ia: {}, otros: 0 };
+  const guarda = async () => {
+    const d = { ia: {}, otros: (g.otros || 0) - ya.otros };
+    for (const [m, x] of Object.entries(g.ia || {})) { const y = ya.ia[m] || { veces: 0, entra: 0, sale: 0 }; if (x.veces > y.veces || x.entra > y.entra || x.sale > y.sale) d.ia[m] = { veces: x.veces - y.veces, entra: x.entra - y.entra, sale: x.sale - y.sale }; ya.ia[m] = { ...x }; }
+    ya.otros += d.otros;
+    if (d.otros > 0 || Object.keys(d.ia).length) await sumar(c, d).catch((e) => console.error('[agencias] gasto', c.clave, e.message));
+  };
+  let cola = Promise.resolve();
+  const reloj = setInterval(() => { cola = cola.then(guarda); latido?.().catch((e) => console.error('[agencias] latido', c.clave, e.message)); }, 60000);
+  reloj.unref?.();
+  try { return await medirTodo(g, fn); } finally { clearInterval(reloj); await cola; await guarda(); }
 }
 const QUE = { material: 'reunir sus fotos', redes: 'leer sus redes', paginas: 'hacer sus páginas', revision: 'revisar sus páginas', calendario: 'hacer sus publicaciones' };
 export async function unPaso(c, P) {
-  const g = {};
-  try { return await medirTodo(g, async () => HAZ[c.paso](c, await alta(c), P)); } catch (e) {
+  const quien = crypto.randomUUID(), f = await D.tomar(c.id, quien);
+  if (!f) return null; // lo está haciendo otro servidor, o ya se archivó
+  if (f.estado !== 'preparando') { await D.soltar(c.id, quien); return f; }
+  c = { ...c, ...f };
+  try { return await contando(c, async () => HAZ[c.paso](c, await alta(c), P), () => D.latir(c.id, quien)); } catch (e) {
     console.error(`[agencias] ${c.clave} ${c.paso}`, e.message);
     const f = await poner(c, { fallos: c.fallos + 1 }, { desde: 'preparando' });
     return f && f.fallos >= FALLOS ? detener(f, 'error', `No pudimos ${QUE[c.paso]}.`) : f;
-  } finally { if (g.otros || Object.keys(g.ia || {}).length) await sumar(c, g).catch((e) => console.error('[agencias] gasto', c.clave, e.message)); }
+  } finally { await D.soltar(c.id, quien).catch((e) => console.error('[agencias] soltar', c.clave, e.message)); }
 }
 
 /* ---------------- Buscar y juntar sus datos ---------------- */
-const permisoDe = (c) => async () => (await pdb.gastoMes()) < Number(process.env.PROSPECCION_TOPE_USD || 20) || (console.log(`[agencias] ${c.clave}: se alcanzó el tope del mes`), false);
+const permisoDe = (c) => async () => (await cabeOtro()) || (console.log(`[agencias] ${c.clave}: se alcanzó el tope del mes`), false);
 /** Entiende lo que pegó y busca quién es. Con uno solo y sin duda, sigue; con varios, elige la agencia. */
 export async function buscar(c, d = {}) {
   let r;
-  try { r = await F.investigar(c.entrada, { ciudad: c.ciudad || '', permiso: permisoDe(c), ...d }); } catch (e) { console.error('[agencias] buscar', c.clave, e.message); r = { tipo: null, opciones: [], datos: { redes: {}, ciudad: c.ciudad || '' }, falta: e.amable ? 'entrada' : 'error' }; }
+  try { r = await contando(c, () => F.investigar(c.entrada, { ciudad: c.ciudad || '', permiso: permisoDe(c), ...d })); } catch (e) { console.error('[agencias] buscar', c.clave, e.message); r = { tipo: null, opciones: [], datos: { redes: {}, ciudad: c.ciudad || '' }, falta: e.amable ? 'entrada' : 'error' }; }
   const x = { tipo: r.tipo, texto: r.texto || null, opciones: r.opciones, datos: r.datos, falta: r.falta || null };
   if (r.opciones.length) return poner(c, { ...x, estado: 'elegir' }, { desde: 'buscando' });
   // No está en Google, pero se sabe cómo se llama: se sigue con lo que haya y la agencia completa el resto.
-  if (r.datos?.nombre) { const f = await poner(c, { ...x, estado: 'completando' }, { desde: 'buscando' }); return f && completar(f, d); }
+  if (r.datos?.nombre && r.falta !== 'limite') { const f = await poner(c, { ...x, estado: 'completando' }, { desde: 'buscando' }); return f && completar(f, d); }
   return poner(c, { ...x, estado: 'revisar' }, { desde: 'buscando' });
 }
 export async function completar(c, d = {}) {
   let datos = c.datos;
-  try { datos = await F.completar(c.datos, c.lugar, { permiso: permisoDe(c), ...d }); } catch (e) { console.error('[agencias] completar', c.clave, e.message); datos = { ...c.datos, nombre: c.lugar?.nombre || c.datos.nombre, direccion: c.lugar?.direccion || null }; }
+  try { datos = await contando(c, () => F.completar(c.datos, c.lugar, { permiso: permisoDe(c), ...d })); } catch (e) { console.error('[agencias] completar', c.clave, e.message); datos = { ...c.datos, nombre: c.lugar?.nombre || c.datos.nombre, direccion: c.lugar?.direccion || null }; }
   return poner(c, { datos, estado: 'revisar', falta: null }, { desde: 'completando' });
 }
 
 /** La agencia tocó Continuar: con las fotos nuevas, si las subió, se retoma desde lo que falló. Lo que ya estaba hecho no se repite. */
 export async function continuar(c) {
   const n = c.negocio_id ? await pdb.porId(c.negocio_id) : null;
-  if (c.falta === 'paginas' && n) await pdb.actualizar(n.id, { token: null, opciones: null });
   if (n) await pdb.q(`UPDATE prospeccion.meses SET estado='pendiente', intentos=0, error=NULL WHERE negocio_id=$1 AND estado='error' AND listo_en IS NULL`, [n.id]);
   // Empieza por el material: las fotos nuevas entran y las que ya estaban no se vuelven a traer.
-  return poner(c, { estado: 'preparando', paso: 'material', falta: null, motivo: null, fallos: 0, repasos: 0 }, { desde: 'detenido' });
+  return poner(c, { estado: 'preparando', paso: 'material', falta: null, motivo: null, fallos: 0, repasos: 0, revision: { ...c.revision, rehacer: c.falta === 'paginas' } }, { desde: 'detenido' });
+}
+
+/** Un cambio en una publicación ya hecha. que: 'texto' (se cambia tal cual) o 'video' (se hace otro; mientras, se ve el de antes). → aviso para la agencia */
+export async function cambiar(c, { dia, texto = '', video = '' }) {
+  const m = await uno('SELECT * FROM prospeccion.meses WHERE negocio_id=$1 ORDER BY mes DESC LIMIT 1', [c.negocio_id]), C = await import('../calendario/index.js'), cal = m?.calendario && await C.leer(m.calendario);
+  const p = cal && C.conCambios(cal).find((x) => x.dia === dia);
+  if (!p) return 'No encontramos esa publicación.';
+  if (p.publicada) return 'Esa publicación ya salió en sus redes.';
+  const hizo = [];
+  if (texto && texto !== p.texto) { await C.decidir(cal.token, { dia, que: 'texto', texto }, { por: 'equipo' }); hizo.push(`Cambiamos el texto de la ${dia}.`); }
+  if (video) {
+    if (dolares(m.gasto) > TOPE_CALENDARIO + TOPE_CAMBIOS - 0.1 || !await cabeOtro()) return [...hizo, 'Ya no caben más videos nuevos para este cliente. Si hace falta otro, avísale a TimeWins.'].join(' ');
+    const r = await (await import('../mes/generar.js')).rehacer(await C.leer(cal.token), dia, video);
+    hizo.push(/ya se está/.test(r.mensaje) ? `El video de la ${dia} ya se está haciendo otra vez.` : `Estamos haciendo otro video para la ${dia}. Mientras, se ve el de antes.`);
+  }
+  return hizo.join(' ') || 'No escribiste ningún cambio.';
 }
 
 let corriendo = false;
@@ -195,6 +239,7 @@ export async function pasada({ deps = {} } = {}) {
     for (const c of van.filter((x) => x.paso === 'calendario')) { await unPaso(c, P); hechos.push(c.clave); }
     const sig = van.filter((x) => x.paso !== 'calendario').sort((a, b) => a.fallos - b.fallos)[0];
     if (sig) { await unPaso(sig, P); hechos.push(sig.clave); }
+    await D.otraVez();
     return { hechos };
   } finally { corriendo = false; }
 }
@@ -204,10 +249,14 @@ export function iniciar() {
   setInterval(() => pasada().catch((e) => console.error('[agencias]', e.message)), 60000).unref?.();
 }
 
-/** El freno de sus publicaciones, igual que el de las del anuncio. f: su fila de prospeccion.meses → función o null */
+/** El freno de sus publicaciones: su tope, y que su agencia no lo haya archivado. f: su fila de prospeccion.meses → función o null */
 export async function frenoAgencia(f) {
-  const c = await uno('SELECT 1 FROM prospeccion.agencia_clientes WHERE negocio_id=$1', [f.negocio_id]).catch((e) => { if (e.code === '42P01') return null; throw e; });
-  return c ? (g) => (dolares(g) > TOPE_CALENDARIO ? `pasó de su tope de ${TOPE_CALENDARIO} USD` : null) : null;
+  const mira = () => uno('SELECT archivado_en FROM prospeccion.agencia_clientes WHERE negocio_id=$1', [f.negocio_id]);
+  let c = await mira().catch((e) => { if (e.code === '42P01') return null; throw e; });
+  if (!c) return null;
+  const tope = TOPE_CALENDARIO + (f.listo_en ? TOPE_CAMBIOS : 0);
+  // Se pregunta sin esperar la respuesta: si la archivaron, se detiene en el siguiente video.
+  return (g) => { mira().then((x) => { c = x || c; }).catch(() => {}); return c.archivado_en ? 'su agencia lo archivó' : dolares(g) > tope ? `pasó de su tope de ${tope} USD` : null; };
 }
-/** Los que su agencia archivó o se detuvieron: no siguen gastando. → [folios] */
-export const frenadosAgencia = async () => (await pdb.q(`SELECT n.folio FROM prospeccion.agencia_clientes c JOIN prospeccion.negocios n ON n.id=c.negocio_id WHERE (c.archivado_en IS NOT NULL OR c.estado='detenido') AND NOT EXISTS (SELECT 1 FROM prospeccion.meses m WHERE m.negocio_id=n.id AND m.listo_en IS NOT NULL)`).catch((e) => { if (['42P01', '42703'].includes(e.code)) return { rows: [] }; throw e; })).rows.map((x) => x.folio);
+/** Los que su agencia archivó, o se detuvieron antes de terminar: no siguen gastando. → [folios] */
+export const frenadosAgencia = async () => (await pdb.q(`SELECT n.folio FROM prospeccion.agencia_clientes c JOIN prospeccion.negocios n ON n.id=c.negocio_id WHERE c.archivado_en IS NOT NULL OR (c.estado='detenido' AND NOT EXISTS (SELECT 1 FROM prospeccion.meses m WHERE m.negocio_id=n.id AND m.listo_en IS NOT NULL))`).catch((e) => { if (['42P01', '42703'].includes(e.code)) return { rows: [] }; throw e; })).rows.map((x) => x.folio);

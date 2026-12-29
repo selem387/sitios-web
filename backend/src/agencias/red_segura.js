@@ -58,3 +58,9 @@ export async function abrir(direccion, { max = 2_000_000, tope = 12000, saltos =
   }
   throw amable('Esa página manda de un lado a otro y no se pudo abrir.');
 }
+
+/** abrir() con la forma de fetch, para las piezas que ya usaban fetch. */
+export async function comoFetch(direccion, { max = 2_000_000 } = {}) {
+  const r = await abrir(direccion, { max });
+  return new Response([204, 304].includes(r.status) ? null : r.cuerpo, { status: r.status, headers: { 'content-type': r.tipo } });
+}

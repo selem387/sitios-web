@@ -29,10 +29,10 @@ test('Agencias', { skip: !PG && 'sin PRUEBAS_PG_URL' }, async (t) => {
   const ficha = { buscar: async (x) => ({ opciones: /sol/i.test(x) ? GOOGLE.sol : [], texto: x }), abrir: async () => { throw new Error('bloqueado'); }, invocar: async () => ({ certeza: 'baja' }), log: () => {},
     pedir: async (u) => new Response(JSON.stringify({ displayName: { text: 'Clínica Sol' }, formattedAddress: 'Av. Uno 5, 31000 Chihuahua, Chih., México', primaryTypeDisplayName: { text: 'Dentista' }, nationalPhoneNumber: '614 555 0001', rating: 4.8, userRatingCount: 90, photos: Array.from({ length: 5 }, (_, i) => ({ name: `f${i}`, widthPx: 1000 + i, heightPx: 800 })), addressComponents: [{ types: ['locality'], longText: 'Chihuahua' }, { types: ['administrative_area_level_1'], longText: 'Chihuahua' }] })) };
   const buena = (i) => ({ tipo: 'foto_local', calidad: 'buena', huella: `h${i}${Math.random()}`, contenido: { url: `https://f.test/${i}.jpg`, ancho: 1200, alto: 900 } });
-  let sirven = true, hechas = 0, k = 0; const veredicto = { buenas: 5, total: 6, ocultar: [2] };
+  let sirven = true, hechas = 0, k = 0; let noPasan = [2]; const veredicto = { buenas: 5, total: 6, ocultar: [] };
   const produccion = { fotoGoogle: async (n) => ({ url: `https://f.test/${n}.jpg`, mime: 'image/jpeg' }), fotoWeb: async () => { throw new Error('no'); }, analizar: async (a) => { await edb.q('UPDATE assets SET analisis=$2 WHERE id=$1', [a.id, JSON.stringify(sirven || a.nota === 'La subió su agencia' ? buena(++k) : { tipo: 'otro' })]); },
     pedir: async () => ({ data: { giro_texto: 'Clínica dental', tipo: 'clinica', subtipo: 'dental', estilo: 'fresco', items: [{ nombre: 'Limpieza dental' }, { nombre: 'Brackets' }], testimonios: [], faq: [] } }), reglas: async () => '', soloBuenas: async (l) => l, redes: async () => ({ estado: 'espera_apify' }), materiales: async () => ({}),
-    mostrar: async (e, b) => { hechas++; assert.equal(b.negocio.ciudad, 'Chihuahua'); return { propuestas: { token: `tok${hechas}${'x'.repeat(16)}`, opciones: ['K', 'N', 'J', 'M', 'I', 'R'].map((l) => ({ letra: l, nombre: `Opción ${l}`, url: `https://x.test/${l}` })), textos: {} } }; }, revisar: async () => ({ final: { ...veredicto }, metodo: 'ninguno' }) };
+    mostrar: async (e, b) => { hechas++; assert.equal(b.negocio.ciudad, 'Chihuahua'); return { propuestas: { token: `tok${hechas}${'x'.repeat(16)}`, opciones: ['K', 'N', 'J', 'M', 'I', 'R'].map((l) => ({ letra: l, nombre: `Opción ${l}`, url: `https://x.test/${l}` })), textos: {} } }; }, revisar: async () => ({ final: { ...veredicto, opciones: Array.from({ length: 6 }, (_, i) => ({ numero: i + 1, ok: !noPasan.includes(i + 1) })) }, metodo: 'ninguno' }) };
 
   /* La app, con quien diga la prueba */
   let yo = null;
@@ -78,7 +78,7 @@ test('Agencias', { skip: !PG && 'sin PRUEBAS_PG_URL' }, async (t) => {
 
   await t.test('Una agencia no ve ni toca nada de otra, por ninguna dirección', async () => {
     const foto = () => { const f = new FormData(); f.append('fotos', new File(['robada'], 'a.jpg', { type: 'image/jpeg' })); return f; };
-    const rutas = [['', null], ['/estado', null], ['/elegir', { i: '0' }], ['/datos', { nombre: 'Robado', giro: 'Robado', ciudad: 'Robado', que: 'generar' }], ['/fotos', foto()], ['/quitar-foto', { foto: 'x' }], ['/continuar', { x: '1' }], ['/aprobar', { x: '1' }], ['/numero', { whatsapp: '6140000000' }], ['/enviado', { x: '1' }], ['/archivar', { x: '1' }]];
+    const rutas = [['', null], ['/estado', null], ['/cambiar', { dia: '1', texto: 'robado' }], ['/mostrar', { x: '1' }], ['/elegir', { i: '0' }], ['/datos', { nombre: 'Robado', giro: 'Robado', ciudad: 'Robado', que: 'generar' }], ['/fotos', foto()], ['/quitar-foto', { foto: 'x' }], ['/continuar', { x: '1' }], ['/aprobar', { x: '1' }], ['/numero', { whatsapp: '6140000000' }], ['/enviado', { x: '1' }], ['/archivar', { x: '1' }]];
     // Que no falte ninguna: las rutas de un cliente que tiene la app son estas.
     const tiene = [...new Set(app.routes.filter((r) => r.path.startsWith('/a/:ag/c/:cl')).map((r) => r.path.slice('/a/:ag/c/:cl'.length)))].sort(); assert.deepEqual(rutas.map((r) => r[0]).sort(), tiene);
     const a1 = JSON.stringify(await fila(sol)), b1 = JSON.stringify(await fila(taller));
@@ -140,12 +140,53 @@ test('Agencias', { skip: !PG && 'sin PRUEBAS_PG_URL' }, async (t) => {
     const ruta = `/a/agencia-ana/c/${sol}`, { mesDelNegocio } = await import('../src/prospectos/recorrido.js'), leer = async () => (await q('SELECT * FROM prospeccion.negocios WHERE id=$1', [n.id]))[0];
     assert.equal(await mesDelNegocio(await leer()), null, 'antes de aprobar el cliente no ve sus publicaciones');
     await pide(ana, `${ruta}/aprobar`, { x: '1' }); const f = await fila(sol); assert.equal(f.estado, 'aprobado'); assert.ok(f.codigo); assert.ok(await mesDelNegocio(await leer()));
-    const v = await pide(ana, ruta); assert.match(v.t, /https:\/\/wa\.me\/526145550003\?text=/); assert.match(v.t, new RegExp(`https://timewins\\.site/p/${n.folio}/${f.codigo}`)); assert.match(v.t, /las publicaciones o la página/);
+    const v = await pide(ana, ruta); assert.match(v.t, /https:\/\/wa\.me\/526145550003\?text=/); assert.match(v.t, new RegExp(`https://timewins\\.site/p/${n.folio}/${f.codigo}`)); assert.doesNotMatch(v.t, /prefieren ver primero/, 'no promete lo que la liga todavía no hace');
     await pide(ana, `${ruta}/numero`, { whatsapp: '614 555 0004' }); assert.match((await pide(ana, ruta)).t, /wa\.me\/526145550004/);
     await pide(ana, `${ruta}/enviado`, { x: '1' }); assert.match((await pide(ana, ruta)).t, /Todavía no abre su liga/);
     const { Hono } = await import('hono'), R = await import('../src/prospectos/rutas.js'), tw = new Hono(); tw.all('*', (c) => R.atender(c, new URL(c.req.url).pathname, '', 'timewins.site'));
     const p = await tw.request(`https://timewins.site/p/${n.folio}/${f.codigo}`); assert.equal(p.status, 200); await tw.request(`https://timewins.site/p/${n.folio}/${f.codigo}/abierta`, { method: 'POST', headers: { 'user-agent': 'Mozilla/5.0 (iPhone)' } });
     assert.match((await pide(ana, ruta)).t, /Abrió su liga una vez/); assert.match((await pide(ana, '/a/agencia-ana')).t, /Ya abrió su liga/);
+  });
+  await t.test('La agencia cambia una publicación; antes de mandarla se vuelve a aprobar y después su cliente no la pierde', async () => {
+    const ruta = `/a/agencia-ana/c/${sol}`, pon = (x) => q(`UPDATE prospeccion.meses SET ${x} WHERE negocio_id=$1`, [n.id]);
+    assert.match((await pide(ana, `${ruta}/cambiar`, { dia: '3', texto: 'Un texto mejor' })).t, /Cambiamos el texto de la 3/); assert.match((await pide(ana, ruta)).t, /Un texto mejor/);
+    assert.match((await pide(ana, `${ruta}/cambiar`, { dia: '3', texto: 'Un texto mejor' })).t, /No escribiste ningún cambio/); assert.match((await pide(ana, `${ruta}/cambiar`, { dia: '99', texto: 'x' })).t, /No encontramos esa publicación/);
+    const r = await pide(ana, `${ruta}/cambiar`, { dia: '4', texto: 'Publicación 4', video: 'Que salga la recepción' }); assert.match(r.t, /Estamos haciendo otro video para la 4/); assert.match(r.t, /Mientras, se ve el de antes/);
+    const m = await mes(), p = m.publicaciones.find((x) => x.dia === 4); assert.equal(m.estado, 'videos'); assert.equal(p.estado, 'reescribir'); assert.ok(p.anterior.video); assert.match(p.nota, /recepción/);
+    const I = await import('../src/mes/index.js'); assert.equal((await I.siguiente())?.id, m.id, 'el que hace los videos lo toma');
+    // Ya terminó. Como su cliente ya lo tiene, no se le quita.
+    const listas = m.publicaciones.map(({ anterior, ...x }) => ({ ...x, estado: 'lista' })); await q(`UPDATE prospeccion.meses SET estado='listo', publicaciones=$2 WHERE id=$1`, [m.id, JSON.stringify(listas)]);
+    const RV = await import('../src/mes/revision.js'); assert.equal(await RV.quitarSiCambio(m.id), false); assert.ok((await mes()).revisado_en);
+    // Todavía no se le mandaba: la agencia la vuelve a ver.
+    await q(`UPDATE prospeccion.agencia_clientes SET estado='aprobado', enviado_en=NULL WHERE clave=$1`, [sol]); assert.equal(await RV.quitarSiCambio(m.id), true); await vuelta(); assert.equal((await fila(sol)).estado, 'listo'); assert.match((await pide(ana, ruta)).t, /aprueba otra vez/);
+    await pon(`estado='videos'`); assert.match((await pide(ana, ruta)).t, /Se está haciendo otro video/); await pide(ana, `${ruta}/aprobar`, { x: '1' }); assert.equal((await fila(sol)).estado, 'listo', 'no se aprueba a medias'); await pon(`estado='listo'`);
+    const antes = (await fila(sol)).codigo; await pide(ana, `${ruta}/aprobar`, { x: '1' }); await pide(ana, `${ruta}/enviado`, { x: '1' }); assert.equal((await fila(sol)).estado, 'enviado'); assert.equal((await fila(sol)).codigo, antes, 'su liga no cambia');
+    await pon(`gasto='{"otros": 9}'`); assert.match((await pide(ana, `${ruta}/cambiar`, { dia: '5', video: 'otro' })).t, /Ya no caben más videos/); await pon(`gasto='{}'`);
+  });
+  await t.test('Lo que pide su cliente y las fotos que manda le llegan a la agencia', async () => {
+    const Pe = await import('../src/prospectos/pedidos.js'), ruta = `/a/agencia-ana/c/${sol}`; await Pe.migrarPedidos();
+    await q(`INSERT INTO prospeccion.pedidos_operadora (canal, negocio_id, folio, numero, pedido, resultado) VALUES ('negocio',$1,$2,3,'Pon mi logo <b>más</b> grande','aplicado'), ('prueba',$1,$2,3,'cosa de la agencia','aplicado')`, [n.id, n.folio]);
+    const v = await pide(ana, ruta); assert.match(v.t, /Pidió un cambio en la página 2: «Pon mi logo &lt;b&gt;más&lt;\/b&gt; grande»\. Ya se hizo/); assert.doesNotMatch(v.t, /cosa de la agencia/);
+    await q(`UPDATE prospeccion.meses SET fotos_dueno='{"previas":{"7":{"video":"https://v.test/a.mp4","imagen":"https://v.test/a.jpg","texto":"antes"}}}' WHERE negocio_id=$1`, [n.id]);
+    assert.match((await pide(ana, ruta)).t, /se rehicieron estas publicaciones: 7/); await pide(ana, `${ruta}/mostrar`, { x: '1' }); assert.doesNotMatch((await pide(ana, ruta)).t, /se rehicieron estas/); assert.ok((await mes()).fotos_dueno.revisadas_en);
+  });
+  await t.test('Lo de siempre no toca a los clientes de una agencia, y nadie de fuera los encuentra', async () => {
+    const L = await import('../src/analizador/lugares.js'), S6 = await import('../src/prospectos/completar_seis.js'), EV = await import('../src/prospectos/escribe_ver.js');
+    await q(`INSERT INTO prospeccion.negocios (place_id, folio, giro, zona, nombre, celular, token, opciones) VALUES ('ChIJ_de_siempre','desiem','clinica','centro','Clínica Sol de siempre','6145550004','tk','[{"letra":"K","url":"https://x.test/k"}]')`);
+    assert.deepEqual((await L.buscar('Clínica Sol')).opciones.map((x) => x.place_id), ['ChIJ_de_siempre']);
+    await (await import('../src/prospectos/carrusel.js')).migrarCarrusel?.(); assert.deepEqual((await EV.candidatos('6145550004')).map((x) => x.folio), ['desiem']);
+    const vistos = []; await S6.completarSeisTodos({ deps: { arquetipoDe: async (x) => { vistos.push(x.folio); return 'otro'; }, hecho: async () => false } }); assert.ok(!vistos.includes(n.folio)); assert.ok(vistos.includes('desiem'));
+    // La cuenta general sí sabe que ese negocio está en los dos lados; la agencia no.
+    assert.match((await pide(general, `/a/agencia-ana/c/${sol}`)).t, /también está en tu lista de negocios \(desiem\)/); assert.doesNotMatch((await pide(ana, `/a/agencia-ana/c/${sol}`)).t, /desiem/);
+  });
+  await t.test('La página que corrige la agencia se lee, y nunca una dirección de adentro', async () => {
+    const r = await pide(ana, '/a/agencia-ana/nuevo', { entrada: 'Lentes Lupita', ciudad: 'Chihuahua' });
+    for (const web of ['http://interno.mx:8080/x', 'https://a:b@uno.mx', 'http://127.0.0.1/']) assert.equal((await pide(ana, `${r.a}/datos`, { ...LLENO, web, que: 'guardar' })).s, 422, web);
+    const leidas = [], F = await import('../src/agencias/ficha.js'), html = '<title>x</title><img src="/a.jpg"><p>Vendemos lentes</p>';
+    const d = await F.releer({ nombre: 'L', web: 'https://lentes.mx', redes: { instagram: 'https://www.instagram.com/mio/' }, texto: null, whatsapp: null }, { abrir: async (u) => { leidas.push(u); return { status: 200, tipo: 'text/html', url: u, cuerpo: Buffer.from(`${html}<a href="https://instagram.com/otro">i</a>`) }; } });
+    assert.deepEqual(leidas, ['https://lentes.mx']); assert.match(d.texto, /Vendemos lentes/); assert.deepEqual(d.fotos, ['https://lentes.mx/a.jpg']); assert.equal(d.redes.instagram, 'https://www.instagram.com/mio/');
+    const RE = await import('../src/prospectos/redes_enriquecer.js'); let abrio = null; await RE.enriquecer({ ...n, web: 'http://127.0.0.1/', redes: {} }, { ligasWeb: async (w, o) => { abrio = await o.fetchFn(w).catch((e) => e.message); return {}; }, buscar: async () => ({}) }); assert.match(abrio, /no es una página de internet/);
+    await pide(ana, `${r.a}/archivar`, { x: '1' });
   });
   await t.test('Nada le escribió a nadie, y ningún envío automático lo toma', async () => {
     assert.equal((await q('SELECT count(*)::int AS n FROM prospeccion.envios'))[0].n, 0); assert.equal((await q('SELECT count(*)::int AS n FROM prospeccion.wa_mensajes'))[0].n, 0);
@@ -158,6 +199,20 @@ test('Agencias', { skip: !PG && 'sin PRUEBAS_PG_URL' }, async (t) => {
     assert.equal((await q('SELECT agencia FROM prospeccion.negocios WHERE id=$1', [n.id]))[0].agencia.wa, '6145557777');
     const r = await pide(ana, '/a/agencia-ana/nuevo', { entrada: 'Otro negocio', ciudad: 'Chihuahua' }), x = await pide(ana, `${r.a}/datos`, { ...LLENO, nombre: 'Otro negocio', que: 'generar' });
     assert.match(x.t, /el máximo por día/); assert.equal((await fila(claveDe(r))).estado, 'revisar'); assert.equal((await fila(claveDe(r))).datos.whatsapp, '6145550003', 'lo que escribió no se pierde');
+  });
+  await t.test('Muchos toques a la vez no pasan del máximo, y un paso no se paga dos veces', async () => {
+    const a = (await D.todas()).find((x) => x.clave === 'otra'); await q('UPDATE prospeccion.agencias SET altas=0, altas_dia=NULL WHERE id=$1', [a.id]);
+    assert.equal((await Promise.all(Array.from({ length: 30 }, () => D.apartarAlta(a, 7)))).filter(Boolean).length, 7); await q('UPDATE prospeccion.agencias SET altas=0 WHERE id=$1', [a.id]);
+    const r = await pide(beto, '/a/otra/nuevo', { entrada: 'Dos veces', ciudad: 'Uno' }), f = await fila(claveDe(r)); await q(`UPDATE prospeccion.agencia_clientes SET estado='preparando', paso='material', datos=$2 WHERE id=$1`, [f.id, JSON.stringify({ nombre: 'Dos', giro: 'Taller', ciudad: 'Uno', redes: {}, google: { photos: [{ name: 'a', widthPx: 9, heightPx: 9 }] } })]);
+    let fotos = 0; const PZ = await P.piezas({ ...produccion, fotoGoogle: async () => { fotos++; await new Promise((ok) => setTimeout(ok, 80)); return { url: 'https://f.test/x.jpg', mime: 'image/jpeg' }; } }), c = { ...(await fila(f.clave)), agencia_nombre: 'Otra' };
+    const l = await Promise.all([P.unPaso(c, PZ), P.unPaso(c, PZ)]); assert.equal(fotos, 1); assert.equal(l.filter(Boolean).length, 1); assert.equal((await fila(f.clave)).tomado_por, null);
+    // Archivado mientras se hacían sus publicaciones: el freno lo detiene.
+    const g = await P.frenoAgencia({ negocio_id: (await fila(f.clave)).negocio_id }); assert.equal(g({}), null); assert.match(g({ otros: 5 }), /pasó de su tope/); await pide(beto, `${r.a}/archivar`, { x: '1' }); g({}); await new Promise((ok) => setTimeout(ok, 100)); assert.match(g({}), /archivó/);
+  });
+  await t.test('El gasto de las agencias va aparte y tiene su propio máximo', async () => {
+    const pdb = await import('../src/prospectos/db.js'), normal = await pdb.gastoMes(); assert.ok(await pdb.gastoMes({ agencias: true }) > 0); await pdb.gasto('agencias', 'x', 60); assert.equal(await pdb.gastoMes(), normal, 'no le quita a la búsqueda de negocios');
+    const r = await pide(beto, '/a/otra/nuevo', { entrada: 'Sin presupuesto', ciudad: 'Uno' }); assert.match((await pide(beto, r.a)).t, /máximo de búsquedas/); assert.match((await pide(beto, `${r.a}/datos`, { ...LLENO, que: 'generar' })).t, /máximo que se puede generar/); assert.equal((await fila(claveDe(r))).estado, 'revisar');
+    await q(`DELETE FROM prospeccion.gastos WHERE concepto='x'`); await pide(beto, `${r.a}/archivar`, { x: '1' });
   });
   await t.test('Lo que falla tres veces se detiene y lo dice; lo archivado deja de gastar', async () => {
     const m = produccion.mostrar; produccion.mostrar = async () => { throw new Error('se cayó'); }; await q(`UPDATE prospeccion.agencias SET maximo_dia=5`);

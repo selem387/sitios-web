@@ -28,7 +28,10 @@ export function ligaDeRed(red, texto) {
   return DE[red](t);
 }
 /** El usuario de un perfil, para buscarlo por nombre: "@cafe.luna_mx" → "cafe luna mx" */
-export const usuarioDicho = (liga) => { const x = partes(liga)?.ruta || []; const u = /^(channel|c|user)$/.test(x[0]) ? (x[0] === 'channel' ? '' : x[1]) : x[0]; let t = u || ''; try { t = decodeURIComponent(t); } catch { /* como vino */ } return t.replace(/^@/, '').replace(/[._\-]+/g, ' ').replace(/([a-zñáéíóú])([A-ZÑÁÉÍÓÚ])/g, '$1 $2').trim(); };
+export const usuarioDicho = (liga) => {
+  const [a = '', b = '', id = ''] = partes(liga)?.ruta || [];
+  // facebook.com/profile.php?id=… y youtube.com/channel/UC… no dicen cómo se llama; facebook.com/pages/Cafe-Luna/123 sí.
+  const u = /^(profile\.php|channel)$/i.test(a) || /^\d+$/.test(a) ? '' : /^(c|user)$/.test(a) || (/^pages$/i.test(a) && id) ? b : /^pages$/i.test(a) ? '' : a; let t = u; try { t = decodeURIComponent(t); } catch { /* como vino */ } return t.replace(/^@/, '').replace(/[._\-]+/g, ' ').replace(/([a-zñáéíóú])([A-ZÑÁÉÍÓÚ])/g, '$1 $2').trim(); };
 
 /** → { tipo: 'google'|'web'|'instagram'|'facebook'|'tiktok'|'x'|'youtube'|'nombre'|'vacio', url?, texto, falta? } */
 export function leerEntrada(crudo) {

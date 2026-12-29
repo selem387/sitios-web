@@ -96,3 +96,10 @@ test('El brief sirve para cualquier giro y no pone a nadie en Mérida', () => {
   assert.equal(armar(d, {}, ia({ tipo: 'tienda', subtipo: 'dental' })).negocio.subtipo, undefined, 'un subtipo de otro giro no pasa');
   for (const [x, giro, arq] of [[{ tipo: 'restaurante', subtipo: 'cafeteria_panaderia' }, 'cafeteria', 'restaurante'], [{ tipo: 'belleza', giro_texto: 'Barbería' }, 'belleza', 'servicios'], [{ tipo: 'oficios' }, 'oficios', 'oficios']]) { const y = ia(x), z = { ...d, giro: '' }; assert.equal(giroGuardado(y, z), giro); assert.equal(armar(z, {}, y).negocio.arquetipo, arq); }
 });
+
+test('Un enlace que no dice el nombre lo pide, y no busca otra cosa', async () => {
+  const { investigar } = await import('../src/agencias/ficha.js'), buscados = [], d = { abrir: async () => { throw new Error('no'); }, buscar: async (x) => { buscados.push(x); return { opciones: [], texto: x }; }, log: () => {} };
+  for (const u of ['https://www.facebook.com/profile.php?id=100', 'https://www.youtube.com/channel/UC1234567', 'https://g.page/algo', 'https://business.google.com/n/123']) { const r = await investigar(u, { ciudad: 'Chihuahua', ...d }); assert.equal(r.falta, 'nombre', u); assert.equal(r.datos.nombre, '', u); }
+  assert.deepEqual(buscados, []);
+  assert.equal((await investigar('https://www.facebook.com/pages/Cafe-Luna/123', { ciudad: 'Chihuahua', ...d })).datos.nombre, 'Cafe Luna'); assert.deepEqual(buscados, ['Cafe Luna, Chihuahua']);
+});

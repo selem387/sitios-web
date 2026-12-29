@@ -17,14 +17,14 @@ export function migrar() {
   listo ||= (async () => {
     await pdb.migrar();
     await q(`CREATE TABLE IF NOT EXISTS prospeccion.agencias (id serial PRIMARY KEY, clave text UNIQUE NOT NULL, nombre text NOT NULL,
-      wa text, sitio text, maximo_dia int NOT NULL DEFAULT 5, activa boolean NOT NULL DEFAULT true, prueba boolean NOT NULL DEFAULT false, creado timestamptz NOT NULL DEFAULT now())`);
+      wa text, sitio text, maximo_dia int NOT NULL DEFAULT 5, altas int NOT NULL DEFAULT 0, altas_dia date, pedidos int NOT NULL DEFAULT 0, pedidos_dia date, activa boolean NOT NULL DEFAULT true, prueba boolean NOT NULL DEFAULT false, creado timestamptz NOT NULL DEFAULT now())`);
     await q(`CREATE TABLE IF NOT EXISTS prospeccion.agencia_personas (agencia_id int NOT NULL REFERENCES prospeccion.agencias(id), correo text NOT NULL, por text,
       creado timestamptz NOT NULL DEFAULT now(), PRIMARY KEY (agencia_id, correo))`);
     await q(`CREATE TABLE IF NOT EXISTS prospeccion.agencia_clientes (id serial PRIMARY KEY, clave text UNIQUE NOT NULL, agencia_id int NOT NULL REFERENCES prospeccion.agencias(id),
       entrada text NOT NULL, tipo text, texto text, ciudad text, opciones jsonb NOT NULL DEFAULT '[]', lugar jsonb, datos jsonb NOT NULL DEFAULT '{}', fotos jsonb NOT NULL DEFAULT '[]',
       estado text NOT NULL DEFAULT 'buscando' CHECK (estado IN (${ESTADOS.map((x) => `'${x}'`).join(',')})), paso text, falta text, motivo text, avisos jsonb NOT NULL DEFAULT '[]',
       fallos int NOT NULL DEFAULT 0, repasos int NOT NULL DEFAULT 0, revision jsonb NOT NULL DEFAULT '{}', gasto jsonb NOT NULL DEFAULT '{}', negocio_id int UNIQUE,
-      codigo text, creado_por text, pedido_en timestamptz, listo_en timestamptz, aprobado_en timestamptz, aprobado_por text, enviado_en timestamptz, enviado_por text, archivado_en timestamptz,
+      codigo text, creado_por text, pedido_en timestamptz, listo_en timestamptz, aprobado_en timestamptz, aprobado_por text, enviado_en timestamptz, enviado_por text, archivado_en timestamptz, tomado_por text, tomado_hasta timestamptz,
       creado timestamptz NOT NULL DEFAULT now(), actualizado timestamptz NOT NULL DEFAULT now())`);
     await q('CREATE INDEX IF NOT EXISTS agencia_clientes_agencia ON prospeccion.agencia_clientes (agencia_id, creado DESC)');
     // La primera agencia, sin nadie adentro: quién entra lo decide Sebastián en /agencias. La de prueba es para ensayar sin tocar la real.
@@ -68,8 +68,21 @@ export const clientesDe = (a) => q(`SELECT c.id, c.clave, c.estado, c.paso, c.fa
   FROM prospeccion.agencia_clientes c LEFT JOIN (SELECT id, to_jsonb(x)->'recorrido' AS recorrido, to_jsonb(x)->>'opcion_elegida' AS opcion_elegida, to_jsonb(x)->>'pago_estado' AS pago_estado FROM prospeccion.negocios x WHERE x.agencia->>'id' = $1::text) n ON n.id=c.negocio_id
   WHERE c.agencia_id=$1::int AND c.archivado_en IS NULL ORDER BY c.creado DESC, c.id DESC LIMIT 500`, [String(a.id)]);
 export const suCliente = async (a, clave) => (/^[a-z0-9]{12}$/.test(String(clave || '')) ? uno('SELECT * FROM prospeccion.agencia_clientes WHERE agencia_id=$1 AND clave=$2 AND archivado_en IS NULL', [a.id, clave]) : null);
-export const altasHoy = async (a) => (await uno(`SELECT count(*)::int AS n FROM prospeccion.agencia_clientes WHERE agencia_id=$1 AND creado > now() - interval '24 hours'`, [a.id])).n;
-export const pedidosHoy = async (a) => (await uno(`SELECT count(*)::int AS n FROM prospeccion.agencia_clientes WHERE agencia_id=$1 AND pedido_en > now() - interval '24 hours'`, [a.id])).n;
+const HOY = `(now() AT TIME ZONE 'America/Merida')::date`;
+// Se cuenta y se aparta en la misma orden: mil toques a la vez no pasan del máximo.
+const apartar = (que) => async (a, tope) => Boolean(await uno(`UPDATE prospeccion.agencias SET ${que} = CASE WHEN ${que}_dia = ${HOY} THEN ${que} + 1 ELSE 1 END, ${que}_dia = ${HOY} WHERE id=$1 AND $2 > CASE WHEN ${que}_dia = ${HOY} THEN ${que} ELSE 0 END RETURNING id`, [a.id, tope]));
+/** ¿Cabe otro hoy? Si cabe, ya quedó contado. */
+export const apartarAlta = apartar('altas'), apartarPedido = apartar('pedidos');
+export const devolverPedido = (a) => q(`UPDATE prospeccion.agencias SET pedidos = greatest(0, pedidos - 1) WHERE id=$1 AND pedidos_dia = ${HOY}`, [a.id]);
+/** Un paso lo hace un solo servidor a la vez: al desplegar hay dos encendidos. Si el que lo tenía se apagó, se suelta solo. → la fila, o null */
+export const tomar = (id, quien) => uno(`UPDATE prospeccion.agencia_clientes SET tomado_por=$2, tomado_hasta=now() + interval '3 minutes' WHERE id=$1 AND archivado_en IS NULL AND (tomado_hasta IS NULL OR tomado_hasta < now()) RETURNING *`, [id, quien]);
+export const latir = (id, quien) => q(`UPDATE prospeccion.agencia_clientes SET tomado_hasta=now() + interval '3 minutes' WHERE id=$1 AND tomado_por=$2`, [id, quien]);
+export const soltar = (id, quien) => q(`UPDATE prospeccion.agencia_clientes SET tomado_por=NULL, tomado_hasta=NULL WHERE id=$1 AND tomado_por=$2`, [id, quien]);
+/** Aprobados que cambiaron antes de mandarse: la agencia los vuelve a revisar. → cuántos */
+export const otraVez = async () => (await q(`UPDATE prospeccion.agencia_clientes c SET estado='listo', avisos='["Cambiaron algunas publicaciones. Revísalas y aprueba otra vez."]', actualizado=now() FROM prospeccion.meses m
+  WHERE m.negocio_id=c.negocio_id AND c.estado='aprobado' AND m.estado='listo' AND m.revisado_en IS NULL AND m.enviado_en IS NULL RETURNING c.id`)).length;
+/** ¿Ese negocio también está en la lista de siempre? Ahí se le escribe aparte. Solo se le dice a la cuenta general. → { folio, nombre } o null */
+export const enNuestraLista = (c) => { const d = c.datos || {}, t = [d.whatsapp, d.telefono].filter((x) => /^\d{10}$/.test(x || '')); return d.place_id || t.length ? uno(`SELECT folio, nombre FROM prospeccion.negocios n WHERE ${pdb.SIN_AGENCIA('n')} AND NOT coalesce((to_jsonb(n)->>'prueba')::boolean, false) AND (place_id=$1 OR right(regexp_replace(coalesce(celular,''),'\\D','','g'),10) = ANY($2) OR right(regexp_replace(coalesce(telefono,''),'\\D','','g'),10) = ANY($2)) ORDER BY id LIMIT 1`, [d.place_id || '', t]) : null; };
 export async function crearCliente(a, { entrada, ciudad, por }) {
   return uno('INSERT INTO prospeccion.agencia_clientes (clave, agencia_id, entrada, ciudad, creado_por) VALUES ($1,$2,$3,$4,$5) RETURNING *', [claveNueva(), a.id, entrada, ciudad || null, por || null]);
 }
