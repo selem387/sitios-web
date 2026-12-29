@@ -264,8 +264,8 @@ const marcar = (id, estado, datos) => pdb.q(`UPDATE prospeccion.negocios SET red
 
 /** Siguiente negocio: con propuesta, sin revisar (o con error reintentable); primero los aprobados y con más reseñas. */
 async function siguiente() {
-  return (await pdb.q(`SELECT * FROM prospeccion.negocios
-    WHERE opciones IS NOT NULL AND jsonb_array_length(opciones) > 0 AND token IS NOT NULL AND NOT (folio = ANY($1::text[]))
+  return (await pdb.q(`SELECT * FROM prospeccion.negocios n
+    WHERE ${pdb.SIN_AGENCIA('n')} AND opciones IS NOT NULL AND jsonb_array_length(opciones) > 0 AND token IS NOT NULL AND NOT (folio = ANY($1::text[]))
       AND (redes_estado IS NULL OR (redes_estado='espera_apify' AND redes_en < now() - interval '1 hour') OR (redes_estado='error' AND redes_intentos < 3 AND redes_en < now() - interval '6 hours'))
     ORDER BY (revision_estado='aprobada') DESC NULLS LAST, resenas DESC NULLS LAST, id LIMIT 1`, [EXCLUIR()])).rows[0] || null;
 }
@@ -276,7 +276,8 @@ async function siguiente() {
 export async function enriquecer(n, deps = {}) {
   const { ligasWeb = ligasDeSuPagina, buscar = buscarEnInternet, extraerFn = extraer, revisarLogo = esLogo } = deps;
   const c = candidatosDe(n);
-  const web = await ligasWeb(n.web);
+  // La página de un cliente de agencia la escribe alguien de fuera: se abre con candado (agencias/red_segura.js).
+  const web = await ligasWeb(n.web, n.agencia ? { fetchFn: (await import('../agencias/red_segura.js')).comoFetch } : {});
   if (web.facebook && !c.facebook) { c.facebook = web.facebook; c.fuente.facebook = 'su página web'; }
   if (web.instagram && !c.instagram) { c.instagram = web.instagram; c.fuente.instagram = 'su página web'; }
   if (!c.facebook && !c.instagram) {

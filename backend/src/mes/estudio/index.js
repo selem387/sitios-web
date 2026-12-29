@@ -74,7 +74,7 @@ const negociosDe = async (clave) => (await pdb.q(`SELECT id, tipo, giro, nombre 
 /** Las cuentas de Instagram comprobadas de los negocios de ese giro que ya están en la base: son la competencia de verdad, en la misma ciudad. */
 export async function cuentasDe(giro, { cuantas = CUENTAS } = {}) {
   const filas = (await pdb.q(`SELECT folio, nombre, tipo, giro, redes, to_jsonb(n)->'redes_datos'->'ligas'->>'instagram' AS liga, resenas FROM prospeccion.negocios n
-    WHERE to_jsonb(n)->>'redes_estado' = 'listo' AND NOT coalesce((to_jsonb(n)->>'prueba')::boolean, false)`)).rows, vistas = new Set();
+    WHERE to_jsonb(n)->>'redes_estado' = 'listo' AND ${pdb.SIN_AGENCIA('n')} AND NOT coalesce((to_jsonb(n)->>'prueba')::boolean, false)`)).rows, vistas = new Set();
   return filas.filter((n) => !AJENAS.has(n.folio) && giroDe(n)?.clave === giro.clave).map((n) => {
     const ig = n.redes?.instagram, u = String((typeof ig === 'object' && ig?.usuario) || /instagram\.com\/([\w.]+)/i.exec(n.liga || '')?.[1] || '').replace(/^@/, '').toLowerCase();
     return { usuario: u, nombre: n.nombre, folio: n.folio, tamano: Number(ig?.seguidores) || 0, resenas: Number(n.resenas) || 0 };

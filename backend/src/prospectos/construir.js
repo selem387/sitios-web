@@ -25,7 +25,7 @@ const DIR = path.join(config.dataDir, 'chat');
 const TOPE_USD = () => Number(process.env.PROSPECCION_TOPE_USD || 20);
 export const usuarioDe = (folio) => `web-prospecto-${folio}`;
 
-async function guardarImagen(url, { headers = {} } = {}) {
+export async function guardarImagen(url, { headers = {} } = {}) {
   const r = await fetch(url, { headers, redirect: 'follow', signal: AbortSignal.timeout(30000) });
   if (!r.ok) throw new Error(`imagen ${r.status}`);
   const mime = (r.headers.get('content-type') || '').split(';')[0];
@@ -48,10 +48,10 @@ export async function fichaGoogle(placeId) {
   return j;
 }
 
-async function fotoGoogle(nombre) {
+export async function fotoGoogle(nombre, { gasto = pdb.gasto } = {}) {
   const r = await fetch(`https://places.googleapis.com/v1/${nombre}/media?maxWidthPx=1600&skipHttpRedirect=true`, { headers: { 'X-Goog-Api-Key': KEY() } });
   const j = await r.json();
-  await pdb.gasto('google_places', 'foto', 0.007);
+  await gasto('google_places', 'foto', 0.007);
   if (!j.photoUri) throw new Error('sin photoUri');
   return guardarImagen(j.photoUri);
 }
@@ -142,7 +142,7 @@ Español de México, sin emojis.${instrucciones('textos')}`,
   return r.data || {};
 }
 
-function horarios(g) {
+export function horarios(g) {
   const d = g.regularOpeningHours?.weekdayDescriptions;
   return Array.isArray(d) && d.length ? d.join('; ') : null;
 }

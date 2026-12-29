@@ -34,7 +34,7 @@ export async function pendientes({ hasta = HASTA, negocios, visiblesDe, arquetip
 export async function completarSeisTodos({ hasta = HASTA, concurrencia = 2, deps = {} } = {}) {
   if (!deps.negocios && !pdb.activo()) return null;
   const { visibles } = deps.visiblesDe ? { visibles: deps.visiblesDe } : await import('./rutas.js');
-  const negocios = deps.negocios || (await pdb.q(`SELECT * FROM prospeccion.negocios WHERE token IS NOT NULL AND baja IS NOT TRUE ORDER BY folio`)).rows;
+  const negocios = deps.negocios || (await pdb.q(`SELECT * FROM prospeccion.negocios n WHERE token IS NOT NULL AND baja IS NOT TRUE AND ${pdb.SIN_AGENCIA('n')} ORDER BY folio`)).rows;
   const arquetipoDe = deps.arquetipoDe || (async (n) => (n.entrevista_id ? (await edb.obtener(n.entrevista_id).catch(() => null))?.brief?.negocio?.arquetipo : null) || null);
   const hecho = deps.hecho || (async (folio) => (await pdb.q(`SELECT 1 FROM prospeccion.config WHERE clave = $1`, [claveDe(folio)])).rows.length > 0);
   const completar = deps.completar || (async (folio) => (await import('./rehacer_aprobadas.js')).completarAprobadasUnaVez({ clave: claveDe(folio), folio, hasta }));
@@ -67,7 +67,7 @@ export function viejasVisibles(n) {
 
 export async function ocultarViejasTodos({ hasta = HASTA, concurrencia = 3, deps = {} } = {}) {
   if (!deps.negocios && !pdb.activo()) return null;
-  const negocios = deps.negocios || (await pdb.q(`SELECT * FROM prospeccion.negocios WHERE token IS NOT NULL AND baja IS NOT TRUE ORDER BY folio`)).rows;
+  const negocios = deps.negocios || (await pdb.q(`SELECT * FROM prospeccion.negocios n WHERE token IS NOT NULL AND baja IS NOT TRUE AND ${pdb.SIN_AGENCIA('n')} ORDER BY folio`)).rows;
   const arquetipoDe = deps.arquetipoDe || (async (n) => (n.entrevista_id ? (await edb.obtener(n.entrevista_id).catch(() => null))?.brief?.negocio?.arquetipo : null) || null);
   const hecho = deps.hecho || (async (folio) => (await pdb.q(`SELECT 1 FROM prospeccion.config WHERE clave = $1`, [claveSinAF(folio)])).rows.length > 0);
   const ocultar = deps.ocultar || (async (n, nums) => {

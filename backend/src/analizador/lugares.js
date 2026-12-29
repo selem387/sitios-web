@@ -77,7 +77,7 @@ export const donde = (direccion) => { const { ciudad } = ciudadDe(direccion), p 
 const CAMPO = 'id, place_id, nombre, tipo, giro, direccion, resenas, to_jsonb(n)->>\'web\' AS web, to_jsonb(n)->>\'maps_url\' AS maps_url, redes, to_jsonb(n)->\'redes_datos\'->\'ligas\' AS ligas';
 const LLANO = `translate(lower(nombre || ' ' || coalesce(direccion,'')), 'áéíóúüñ''’', 'aeiouun')`;
 const SU_NOMBRE = `translate(lower(nombre), 'áéíóúüñ''’', 'aeiouun')`;
-const PRUEBA = `NOT coalesce((to_jsonb(n)->>'prueba')::boolean, false)`;
+const PRUEBA = `NOT coalesce((to_jsonb(n)->>'prueba')::boolean, false) AND coalesce(to_jsonb(n)->>'agencia','') = ''`; // ni los de prueba ni los clientes de una agencia
 export const instagramDe = (n) => cuenta(n?.ligas?.instagram) || String((typeof n?.redes?.instagram === 'object' ? n.redes.instagram?.usuario : n?.redes?.instagram) || '').replace(/^.*instagram\.com\//i, '').replace(/^@|\/.*$/g, '').toLowerCase();
 const deBase = (n) => ({ place_id: n.place_id, nombre: n.nombre, direccion: n.direccion || '', tipo: n.tipo || n.giro || '', resenas: Number(n.resenas) || 0, maps_url: n.maps_url || null, web: n.web || null, instagram: instagramDe(n) || null, facebook: n.ligas?.facebook || null });
 const SOBRAN = new Set('de del la el los las y en the mexico mx'.split(' '));

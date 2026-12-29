@@ -86,8 +86,8 @@ const diezSql = (col) => `right(regexp_replace(coalesce(${col},''), '\\D', '', '
 /** Los negocios que tienen ese número, en su ficha o porque ya se les escribió ahí. */
 export async function candidatos(cel10) {
   if (!/^\d{10}$/.test(cel10)) return [];
-  return (await pdb.q(`${FILA} WHERE ${diezSql('n.celular')}=$1 OR ${diezSql('n.telefono')}=$1
-    OR EXISTS (SELECT 1 FROM prospeccion.envios v WHERE v.negocio_id=n.id AND v.canal='whatsapp' AND ${diezSql('v.destino')}=$1) ORDER BY n.id`, [cel10])).rows;
+  return (await pdb.q(`${FILA} WHERE ${pdb.SIN_AGENCIA('n')} AND (${diezSql('n.celular')}=$1 OR ${diezSql('n.telefono')}=$1
+    OR EXISTS (SELECT 1 FROM prospeccion.envios v WHERE v.negocio_id=n.id AND v.canal='whatsapp' AND ${diezSql('v.destino')}=$1)) ORDER BY n.id`, [cel10])).rows;
 }
 /** ¿Se atiende a este negocio en este número? cel = 10 dígitos de quien escribe, que es también a donde se contesta. */
 export const prendido = (v, f, cel) => Boolean(f.prueba ? v.ver_prueba && f.asignado_a === CUENTA_PRUEBA && cel === SEBASTIAN : v.ver_carrusel);

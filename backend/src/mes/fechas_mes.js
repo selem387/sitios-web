@@ -11,6 +11,8 @@ const conIdea = async (n, x, giro, L) => {
   if (idea) L(`fecha local ${x.nombre}: con la idea "${idea.nombre}" (${idea.id})`);
   return idea ? { ...x, idea } : x;
 };
+/** El cliente de una agencia puede ser de cualquier ciudad: las fechas de Mérida solo son para los de aquí. */
+const deOtroLado = (n) => Boolean(n.agencia) && !n.agencia.yucatan;
 async function familia(n) {
   const edb = await import('../entrevista/db.js'), b = (n.entrevista_id && (await edb.obtener(n.entrevista_id))?.brief) || {};
   return (await import('./horarios.js')).familiaDe({ ...n, giro_texto: b.negocio?.giro_texto, subtipo: b.negocio?.subtipo });
@@ -18,7 +20,7 @@ async function familia(n) {
 
 /** Desde el segundo bloque ya se sabe en qué días cae: se escriben primero, y luego las demás. m: su material. → publicaciones nuevas */
 export async function escribirLocales(f, n, m, { escribir, prendido = encendido, fechas, L = () => {}, idea = conIdea } = {}) {
-  if (!f.flotante || !f.inicio || n.prueba || f.publicaciones.some((p) => p.fecha_local) || !(await prendido('fechas_locales'))) return [];
+  if (!f.flotante || !f.inicio || n.prueba || deOtroLado(n) || f.publicaciones.some((p) => p.fecha_local) || !(await prendido('fechas_locales'))) return [];
   const out = [];
   for (const y of fechasPara(await familia(n), f.inicio, sumarDias(f.inicio, 29), { ...(fechas ? { fechas } : {}) })) {
     let x = await idea(n, y, m.giro, L);
@@ -37,7 +39,7 @@ export async function escribirLocales(f, n, m, { escribir, prendido = encendido,
  * y que salen dentro de 4 días o más; mientras se hace la nueva se ve la de antes, y si no sale, se queda. → claves de las fechas
  */
 export async function sumarLocales(n, { ahora = new Date(), prendido = encendido, fechas, idea = conIdea } = {}) {
-  if (n.prueba || !(await prendido('fechas_locales'))) return [];
+  if (n.prueba || deOtroLado(n) || !(await prendido('fechas_locales'))) return [];
   const f = (await pdb.q(`SELECT * FROM prospeccion.meses WHERE negocio_id=$1 AND flotante AND inicio IS NOT NULL AND estado='listo' AND calendario IS NOT NULL ORDER BY mes DESC LIMIT 1`, [n.id])).rows[0];
   const C = await import('../calendario/index.js'), cal = f && await C.leer(f.calendario);
   if (!cal?.agenda) return [];
