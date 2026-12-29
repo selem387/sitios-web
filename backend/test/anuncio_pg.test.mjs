@@ -124,7 +124,8 @@ test('Del anuncio a su liga', { skip: !PG && 'sin PRUEBAS_PG_URL' }, async (t) =
     assert.equal(wa.filter((x) => /Ya puedes ver lo que preparamos/.test(x.text.body)).length, 1);
     assert.match(t1, /: 5 propuestas de página web y 30 publicaciones con video\.\nhttps:\/\/\S+\n\nLas hicimos con solo 3 fotos tuyas\. Si nos mandas más/);
     const liga = new URL(t1.match(/https?:\/\/\S+/)[0]); assert.match(liga.pathname, new RegExp(`^/p/${n.folio}/[a-z0-9]{7}$`));
-    const r = await tw.request(liga.pathname); assert.equal(r.status, 200); const html = await r.text(); assert.match(html, /Tinoc Café/); assert.match(html, /\/elegir\/1/); assert.doesNotMatch(html, /\/elegir\/2"/);
+    const r = await tw.request(liga.pathname); assert.equal(r.status, 200); const html = await r.text(); assert.match(html, /Tinoc Café/); assert.match(html, /¿Qué prefieres ver primero\?/); assert.match(html, /Varios diseños con tus fotos/);
+    const pags = await (await tw.request(`/p/${liga.pathname.split('/')[2]}?elegir=1`)).text(); assert.match(pags, /\/elegir\/1/); assert.doesNotMatch(pags, /\/elegir\/2"/);
     const f = await N.unNegocio(n.folio); assert.equal(f.wa0.estado, 'enviado'); assert.ok(f.mes_pub.revisado_en); assert.ok(f.mes_pub.enviado_en); assert.equal(f.wa_humano, false); assert.ok(f.recorrido.pedido_en);
     assert.equal((await fila('9991110001')).estado, 'enviado');
     assert.equal((await (await import('../src/prospectos/whatsapp.js')).prospectoPorCelular('9991110001')).id, n.id);

@@ -26,7 +26,8 @@ import { registrarMiEnvio } from './mi_envio.js';
 import { registrarNegocios } from './negocios.js';
 import { ajeno, cartel } from './asignacion.js';
 import { LETRAS } from '../generador/opciones/registro.js';
-import { enRecorrido, pasoDe, atenderRecorrido, dondeIba, migrarRecorrido, pasosHtml, CSS_PASOS, RUTA as RUTA_RECORRIDO } from './recorrido.js';
+import { enRecorrido, pasoDe, atenderRecorrido, dondeIba, mesDelNegocio, migrarRecorrido, pasosHtml, CSS_PASOS, RUTA as RUTA_RECORRIDO } from './recorrido.js';
+import { primeroDe } from './que_primero.js';
 import { RUTA_LIGA, deCodigo, abierta, jsAbierta, esEquipo, marcarEquipo, ligaDePrueba } from './ligas.js';
 
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -81,13 +82,17 @@ function barraVista(n) {
 const JS_SOLO = `document.addEventListener('click',function(e){var a=e.target.closest('[data-solo]');if(!a)return;e.preventDefault();var t=document.getElementById('solo');if(!t){t=document.createElement('p');t.id='solo';t.setAttribute('role','status');t.style.cssText='position:fixed;left:50%;bottom:24px;transform:translateX(-50%);z-index:9;background:#fff;color:#1A1D23;border:1px solid #DEE0E3;border-radius:12px;padding:14px;width:max-content;max-width:calc(100vw - 32px);box-shadow:0 4px 10px rgba(56,94,148,.25);font-size:14px';document.body.appendChild(t)}t.textContent='Ese botón es del negocio. En esta vista no hace nada.';t.hidden=false;clearTimeout(window.solo_t);window.solo_t=setTimeout(function(){t.hidden=true},5000)});`;
 
 /** equipo: la "Vista del negocio" (22-dic-2026): se ve igual, pero no cuenta como visita y los botones del negocio no hacen nada. */
-export function selectorProspecto(n, base, { equipo = false, desdeLista = false, codigo = null } = {}) {
+export function selectorProspecto(n, base, { equipo = false, desdeLista = false, codigo = null, mes = null } = {}) {
   const ops = paraNegocio(n);
   const eq = equipo ? `?eq=1${desdeLista ? '&de=negocios' : ''}` : '';
   const suyo = (href) => (equipo ? 'href="#" data-solo' : `href="${href}"`);
   // Con una sola liga (recorrido.js): elegir aquí lleva al paso que sigue, no a WhatsApp.
   const guiado = enRecorrido(n), elige = (i) => (guiado && !equipo ? `<form method="post" action="${base}/r/${n.folio}/elegir/${i}"><button class="btn wa" type="submit">Me gusta esta</button></form>` : `<a class="btn wa" ${suyo(`${base}/w/${n.folio}/${i}`)}>Me gusta esta</a>`);
-  const css = `${guiado ? `${CSS_PASOS}.acc form{flex:1 1 120px;display:flex}` : ''}header{text-align:center;max-width:640px;margin:0 auto}h1{font-size:clamp(28px,6vw,42px);margin-top:6px}header p{margin-top:10px;color:#6B5E52}
+  // Lo que sigue depende de qué quiso ver primero (que_primero.js) y de si sus publicaciones ya se pueden ver. mes: recorrido.mesDelNegocio().
+  const antes = guiado && mes && primeroDe(n) === 'publicaciones' ? 'publicaciones' : null, eligio = Boolean(n.recorrido?.eligio_en);
+  const luego = antes || eligio ? 'Después escoges tu dominio y tu plan.' : mes ? `Enseguida ves las ${mes.total} publicaciones que preparamos para ti.` : 'Estamos terminando tus publicaciones y las vas a ver en esta misma liga.';
+  const otra = !guiado || !mes ? '' : antes || eligio ? `<p class="otra"><a ${suyo(esc(mes.liga))}>Volver a ver mis publicaciones</a></p>` : `<form class="otra" method="post" action="${base}/r/${n.folio}/primero"><input type="hidden" name="que" value="publicaciones"><button type="${equipo ? 'button" data-solo="1' : 'submit'}">Ver primero mis publicaciones</button></form>`;
+  const css = `${guiado ? '.otra{text-align:center;margin-top:26px}.otra a,.otra button{background:none;border:0;padding:12px;font:inherit;color:#6B5E52;text-decoration:underline;cursor:pointer}' : ''}${guiado ? `${CSS_PASOS}.acc form{flex:1 1 120px;display:flex}` : ''}header{text-align:center;max-width:640px;margin:0 auto}h1{font-size:clamp(28px,6vw,42px);margin-top:6px}header p{margin-top:10px;color:#6B5E52}
 .g{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(300px,100%),1fr));gap:18px;max-width:720px;margin:28px auto 0}
 .op{background:#fff;border:1px solid #E5DACB;border-radius:20px;overflow:hidden;display:flex;flex-direction:column}
 .vista{position:relative;aspect-ratio:4/5;overflow:hidden;background:#EFE7DA}.vista iframe{position:absolute;top:0;left:0;width:390px;height:780px;border:0;transform-origin:0 0;pointer-events:none}
@@ -100,7 +105,7 @@ footer{text-align:center;margin-top:36px;font-size:14px}
   const boton = hayMas ? `<div class="mas-box" id="mas"><button class="mas-btn" type="button" onclick="verMas()">${TEXTO_VER_MAS}</button></div><noscript><style>.op.mas{display:flex}#mas{display:none}</style></noscript>` : '';
   const js = `<script>function ajustar(){document.querySelectorAll('.vista').forEach(function(v){var f=v.querySelector('iframe');f.style.transform='scale('+(v.clientWidth/390)+')'})}addEventListener('resize',ajustar);ajustar();
 function verMas(){document.querySelectorAll('.op.mas').forEach(function(x){x.classList.remove('mas')});document.getElementById('mas').style.display='none';ajustar()}${equipo ? JS_SOLO : ''}</script>${codigo ? jsAbierta(base, n.folio, codigo) : ''}`;
-  return pagina(`${n.nombre} · opciones de página`, `${equipo && desdeLista ? barraVista(n) : ''}<div class="w">${guiado ? pasosHtml('pagina') : ''}<header><p class="muted">Hecho para ${esc(n.nombre)}</p><h1>${ops.length === 1 ? 'Te hicimos una propuesta de página web' : 'Te hicimos varias opciones de página web'}</h1><p>Las armamos con tus fotos de Google Maps y tus redes. ${hayMas ? 'Aquí van primero las que más nos gustan; abajo puedes ver las demás. ' : ''}${guiado ? 'Ábrelas y elige la que más te guste. Después escoges tu dominio y te enseñamos el mes de publicaciones que preparamos para ti.' : 'Ábrelas en tu celular y, si alguna te gusta, elígela: te atendemos por WhatsApp para terminarla con tu información.'}</p></header><div class="g">${cards}</div>${boton}
+  return pagina(`${n.nombre} · opciones de página`, `${equipo && desdeLista ? barraVista(n) : ''}<div class="w">${guiado ? pasosHtml('pagina', antes) : ''}<header><p class="muted">Hecho para ${esc(n.nombre)}</p><h1>${ops.length === 1 ? 'Te hicimos una propuesta de página web' : 'Te hicimos varias opciones de página web'}</h1><p>Las armamos con tus fotos de Google Maps y tus redes. ${hayMas ? 'Aquí van primero las que más nos gustan; abajo puedes ver las demás. ' : ''}${guiado ? `Ábrelas y elige la que más te guste. ${luego}` : 'Ábrelas en tu celular y, si alguna te gusta, elígela: te atendemos por WhatsApp para terminarla con tu información.'}</p></header><div class="g">${cards}</div>${boton}${otra}
 <footer class="muted">¿Dudas? <a ${suyo(`${base}/w/${n.folio}`)}>Escríbenos por WhatsApp</a> · <a ${suyo(`${base}/baja/${n.folio}`)}>No quiero recibir más correos</a></footer></div>${js}`, css);
 }
 
@@ -349,12 +354,13 @@ export async function atender(c, ruta, base, host) {
       import('./ghl_embudo.js').then((g) => g.sincronizarUno(n.id)).catch(() => {});
     }
     // Con una sola liga, al volver a abrirla sigue en el paso donde se quedó (recorrido.js).
-    if (enRecorrido(n) && !c.req.query('eq') && c.req.query('elegir') !== '1') {
-      if (pasoDe(n) === 'cliente') { const l = await (await import('../mes/venta.js')).ligaListo(n); if (l) return c.redirect(l, 302); }
+    // Antes de eso, la pregunta de qué quiere ver primero (que_primero.js); esa también sale a los que tienen la liga de antes.
+    if (!c.req.query('eq') && c.req.query('elegir') !== '1') {
+      if (enRecorrido(n) && pasoDe(n) === 'cliente') { const l = await (await import('../mes/venta.js')).ligaListo(n); if (l) return c.redirect(l, 302); }
       const h = await dondeIba(n, base, { pagina, visiblesDe, extra: codigo ? jsAbierta(base, n.folio, codigo) : '' });
       if (h) return c.html(h, 200, { 'cache-control': 'no-store', 'x-robots-tag': 'noindex' });
     }
-    return c.html(selectorProspecto(await conRevision(n), base, { equipo: c.req.query('eq') === '1', desdeLista: c.req.query('de') === 'negocios', codigo: c.req.query('eq') ? null : codigo }), 200, { 'cache-control': 'no-store' });
+    return c.html(selectorProspecto(await conRevision(n), base, { equipo: c.req.query('eq') === '1', desdeLista: c.req.query('de') === 'negocios', codigo: c.req.query('eq') ? null : codigo, mes: enRecorrido(n) ? await mesDelNegocio(n).catch((e) => { console.error('[recorrido] mes', n.folio, e.message); return null; }) : null }), 200, { 'cache-control': 'no-store' });
   }
   if (ruta.startsWith('/editar/') || /^\/p\/[a-z0-9]{4,12}\/\d{1,2}\/editar/.test(ruta)) { const r = await atenderEditorNegocio(c, ruta, base); if (r) return r; }
   // La portada de una propuesta con el nombre del negocio, para la tarjeta del carrusel de WhatsApp (carrusel.js). No cuenta como visita.

@@ -187,13 +187,13 @@ export async function aprobar(id, por) {
   const n = await pdb.porId(a.negocio_id), quien = por === 'solo' ? 'revisión automática (anuncio)' : por, R = await import('./recorrido.js');
   await pdb.actualizar(n.id, { propuestas_aprobadas_en: new Date(), propuestas_aprobadas_por: quien });
   await pdb.q(`UPDATE prospeccion.meses SET revisado_en=coalesce(revisado_en, now()), revisado_por=coalesce(revisado_por, $2) WHERE id=(SELECT id FROM prospeccion.meses WHERE negocio_id=$1 AND estado='listo' ORDER BY mes DESC LIMIT 1)`, [n.id, quien]);
-  if (!R.enRecorrido(n)) await R.anotar(n, { pedido_en: new Date().toISOString(), pedido_por: 'anuncio', eligio_en: null, pubs_en: null, dominio_en: null, dominio_despues: null });
+  if (!R.enRecorrido(n)) await R.anotar(n, { pedido_en: new Date().toISOString(), pedido_por: 'anuncio', primero: null, eligio_en: null, pubs_en: null, dominio_en: null, dominio_despues: null });
   if (process.env.NODE_ENV !== 'test') R.opcionesDominio(n).catch((e) => console.error('[anuncio] dominios', n.folio, e.message));
   return a;
 }
 
 /**
- * Su mensaje. La liga lo lleva paso a paso: páginas, publicaciones, dominio y plan (recorrido.js). Con pocas fotos (menos de MIN_FOTOS, el
+ * Su mensaje. La liga le pregunta qué quiere ver primero, sus páginas o sus publicaciones, y lo lleva hasta su dominio y su plan (recorrido.js). Con pocas fotos (menos de MIN_FOTOS, el
  * mismo corte que "Agregar fotos" en su calendario) le dice con cuántas se hizo. Sebastián, 27-dic-2026, por voz: "cuando le dices como que
  * te armamos estas páginas, y las fotos son insuficientes, decirle que armamos estas páginas con solamente las X cantidad de fotos que
  * tienes (…) si nos das más fotos y de mejor calidad, podemos armarte algo mucho mejor". Aprobó este texto ese día.
