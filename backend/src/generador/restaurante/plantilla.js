@@ -14,6 +14,7 @@ import { corregirPaleta, auditarPaleta, cssTipografia, textoSobre, conPisoTexto,
 import { coloresParaPropuesta, avisosDeGiro } from '../paletas_giro.js';
 import { evaluarColoresCliente, asignarFuentes } from '../asesor_color.js';
 import { coloresDePalabras, logoTenido } from '../materiales.js';
+import { portadasPorTitular } from '../kit/acomodo_fotos.js';
 import { CSS_MOVIMIENTO, JS_MOVIMIENTO, sliderHTML, diapositivasDe, emparejarFotos, efectosDe, conSrcset } from '../movimiento.js';
 import { waUrl, formatoTel } from '../bloques.js';
 import { paginaFicha } from '../opciones/ficha/ficha.js';
@@ -284,6 +285,9 @@ export async function paginasRestaurante({ brief, mat, textos, fijo, solo, cps, 
   const fijasR = ub.fotos.filter((x) => ub.portada.has(x.url) && !reales0.some((y) => y.url === x.url));
   const reales = [...reales0.slice(0, 1), ...fijasR, ...reales0.slice(1)].sort((x, y) => (ub.portada.has(y.url) ? 1 : 0) - (ub.portada.has(x.url) ? 1 : 0));
   const diapos = diapositivasDe({ diapositivas: textos.diapositivas }, brief);
+  // 26-dic-2026: cada foto en el lugar de lo que muestra (kit/acomodo_fotos.js). textos.acomodo lo traen las propuestas nuevas.
+  const acomodo = !!textos.acomodo;
+  const regulares = new Set((mat.fotos || []).filter((x) => x.calidad === 'regular').map((x) => x.url));
   const out = [];
   // La P (ficha en movimiento) va como séptima de la lista y con letra fija: solo con OPCION_P=1, o si se pide (fijo o solo).
   const soloL = letrasDe(solo);
@@ -301,7 +305,10 @@ export async function paginasRestaurante({ brief, mat, textos, fijo, solo, cps, 
   const extras = OPCIONES_REST.filter((o) => (aprobadas.includes(o.letra) && (!conAF || conMaterial(o))) || process.env[`OPCION_${o.letra}`] === '1' || fijo?.letra === o.letra || !!soloL?.includes(o.letra)).map((o) => o.nombre);
   // 12-dic-2026 (Sebastián): las plantillas nuevas del giro van primero y las A–F viejas quedan como segunda alternativa.
   // Las A–F conservan su letra aunque cambie su lugar en la lista.
-  for (const [i, layout] of [...extras, ...(conAF || fijo || soloL ? LAYOUTS : []), ...(conP ? ['ficha'] : [])].entries()) {
+  const lista = [...extras, ...(conAF || fijo || soloL ? LAYOUTS : []), ...(conP ? ['ficha'] : [])];
+  const portadas = acomodo && !ub.portada.size && !brief.fotos?.portada_manual && !brief.fotos?.vertical_hero_asset_id
+    ? portadasPorTitular({ reales, variantes: textos.variantes, n: lista.length, colonia: c.direccion?.colonia }) : [];
+  for (const [i, layout] of lista.entries()) {
     const opG = OPCIONES_REST.find((o) => o.nombre === layout) || null;
     const letra = opG ? opG.letra : layout === 'ficha' ? 'P' : 'ABCDEF'[LAYOUTS.indexOf(layout)];
     if (fijo && fijo.letra !== letra) continue;
@@ -326,12 +333,16 @@ export async function paginasRestaurante({ brief, mat, textos, fijo, solo, cps, 
       wa: waUrl(c.whatsapp, c.mensaje_whatsapp_inicial), tel: c.whatsapp ? formatoTel(c.whatsapp) : null, direccion: dir, horarios: typeof c.horarios === 'string' ? c.horarios : null,
       promo: brief.oferta?.promocion_actual || null, email: c.email || null, redes: redes(c),
     };
+    if (acomodo && opG) {
+      d.acomodo = true;
+      d.portada = portadas[i] || d.fotosSl[0] || null;
+    }
     // Las opciones generales con diseño propio (modelo externo) traen su paleta revisada en su carpeta.
     const errColor = fijo || opG ? [] : auditarPaleta(d.pal);
     if (errColor.length) throw new Error(`Propuesta ${letra} no cumple la regla de color: ${errColor.join('; ')}`);
     // P (14-nov-2026): página propia hecha solo a partir de la referencia (generador/opciones/ficha/ficha.js), con el menú transcrito del cliente.
     const base0 = opG
-      ? opG.paginaRestaurante({ ...d, mat, textos: { ...d.textos, sobre: textos.sobre }, menu: { categorias: cats, productos: prods, docs: d.menuDocs, administrado: Array.isArray(mat.productos_vivos) },
+      ? opG.paginaRestaurante({ ...d, mat, textos: { ...d.textos, sobre: textos.sobre }, menu: { categorias: cats, productos: d.acomodo ? [...prods].sort((x, y) => (regulares.has(x.url) ? 1 : 0) - (regulares.has(y.url) ? 1 : 0)) : prods, docs: d.menuDocs, administrado: Array.isArray(mat.productos_vivos) },
         logoBarra: mat.logo?.url ? logoHTML(mat.logo, d.pal.bg, d.pal.fg, { alt: d.nombre }) : '',
         // Versión del logo para fondos oscuros (16-dic-2026, Mare Que Burger: el sello negro no se veía en Cantina ni en el pie de Antojo).
         logoOscuro: mat.logo?.url ? logoHTML(mat.logo, '#151311', '#FFFFFF', { alt: d.nombre }) : '' })

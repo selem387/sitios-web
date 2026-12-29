@@ -68,11 +68,14 @@ export function completarMaterial(html, mat, { titulo = 'Más de nuestro trabajo
   const promos = pend.filter((f) => f.tipo === 'promocion' && !/\.(mp4|mov|webm|m4v|pdf|docx?|xlsx?)(\?|$)/i.test(f.url));
   if (promos.length) html = conPromociones(html, promos);
   const faltan = pend.filter((f) => f.tipo !== 'logo' && !promos.includes(f));
+  // La descripción que dio el análisis, también en "Más de nosotros" (26-dic-2026: salían sin ninguna).
+  const todas = [...(mat.fotos || []), ...(mat.local || []), ...(mat.trabajos || []), ...(mat.equipo || []), ...(mat.otras || [])];
+  const altDe = (u) => todas.find((x) => x?.url === u)?.alt || '';
   if (faltan.length) {
     const items = faltan.map((f) => {
       if (/\.(mp4|mov|webm|m4v)(\?|$)/i.test(f.url)) return `<figure><video src="${esc(f.url)}" controls playsinline preload="metadata" style="width:100%;border-radius:12px"></video></figure>`;
       if (/\.(pdf|docx?|xlsx?)(\?|$)/i.test(f.url)) return `<p><a class="btn" href="${esc(f.url)}" target="_blank" rel="noopener">Ver documento</a></p>`;
-      return `<figure style="margin:0"><img src="${esc(f.url)}" alt="" loading="lazy" style="width:100%;aspect-ratio:4/3;object-fit:cover;display:block;border-radius:12px"></figure>`;
+      return `<figure style="margin:0"><img src="${esc(f.url)}" alt="${esc(altDe(f.url))}" loading="lazy" style="width:100%;aspect-ratio:4/3;object-fit:cover;display:block;border-radius:12px"></figure>`;
     }).join('');
     // Cuadrícula pareja, no columnas de periódico (14-dic-2026, Café Montejo AK: con 3 fotos en 2 columnas una quedaba
     // mucho más corta y dejaba un hueco en blanco). Una fila incompleta la llena el relleno al servir (kit/cuadriculas.js).
