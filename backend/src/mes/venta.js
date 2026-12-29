@@ -20,7 +20,7 @@ import { PLANES, planDe } from '../calendario/index.js';
 import { alContratar, avisoConectar, cualDia, mesFijo } from './fechas.js';
 import { enRecorrido, pasoDe } from '../prospectos/recorrido.js';
 import { primeroDe } from '../prospectos/que_primero.js';
-import { NOMBRE_RED, mensualDe, redUnica } from '../prospectos/oferta.js';
+import { NOMBRE_RED, mensualDe, peso, redUnica } from '../prospectos/oferta.js';
 
 const MERIDA_MS = 6 * 3600e3, DIA = 86400e3;
 export const DIAS_REGALO = 30;
@@ -31,7 +31,6 @@ const NOMBRES_MES = ['enero', 'febrero', 'marzo', 'abril', 'mayo', 'junio', 'jul
 export const nombreMes = (mes) => NOMBRES_MES[Number(String(mes).slice(5, 7)) - 1] || '';
 /** "enero", o "su primer mes" si sus fechas salen del día que acepta (fechas.js). Va después de "publicaciones de". */
 export const cualMes = (m) => (m.flotante ? (m.inicio && m.pagado_en ? 'este mes' : 'su primer mes') : nombreMes(m.mes));
-const peso = (n) => `$${Number(n).toLocaleString('es-MX')}`;
 export const urlDe = (token) => `${config.urlClientes}/calendario/${token}`;
 export { planDe };
 /** El plan dicho a media frase: "1 año", "mes a mes", "una sola red, Instagram". */
@@ -270,7 +269,8 @@ export const ligaListo = async (n) => { const m = await mesDe(n).catch(() => nul
 
 /* ---------------- Mensajes solos (apagados) ---------------- */
 // 23-dic-2026: estas dos plantillas ya están en Meta con la oferta anterior ("el primer mes va de regalo" en los tres planes). Hoy
-// mes a mes se paga desde el primer día, así que no se usan (vieja) hasta que haya otras con la oferta vigente, aprobadas por Meta.
+// mes a mes se paga desde el primer día y 3 meses vale $1,350 (aquí dice $1,440), así que no se usan (vieja) hasta que haya otras con la
+// oferta vigente, aprobadas por Meta. Su texto se queda como está en Meta: cambiarlo aquí no lo cambia allá.
 const cuerpoPub = 'Hola, equipo de {{1}}. Además de su página, les preparamos sus publicaciones de {{2}}, una por día, hechas con las fotos de su negocio. Ya las pueden ver en su calendario: {{3}} El primer mes va de regalo. ¿Cuál les gusta más?';
 const cuerpoPla = 'Hola, equipo de {{1}}. ¿Qué les parecieron sus publicaciones de {{2}}? El primer mes va de regalo. Para seguir publicando todos los días en Facebook e Instagram hay tres planes: mes a mes por $600, 3 meses por $1,440 y 1 año por $3,600, que son 5 pesos por publicación. Aquí eligen el suyo: {{3}} Con gusto resolvemos sus dudas.';
 const ej = [['Café Luna', 'enero', 'https://websites.timewins.ai/calendario/ejemplo']];

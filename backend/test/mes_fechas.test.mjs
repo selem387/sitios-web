@@ -17,7 +17,7 @@ test('la muestra enseña lo que ve el negocio al elegir, los planes y la revisi�
   assert.match(n, /<h2>Tu enero ya está hecho\. Solo falta publicarlo\.<\/h2>/); assert.match(n, />Publicar mi enero<\/button>/);
   const { paginaCalendario } = await import('../src/calendario/pagina.js'), marzo = paginaCalendario({ ...(await C.ejemplo()), mes: '2027-03' }, C.PLANES);
   assert.match(marzo, /Tu marzo ya está hecho/); assert.match(marzo, /Con tu marzo de regalo/); assert.match(marzo, /Por publicar tu marzo/); assert.doesNotMatch(marzo, /tu enero/i);
-  assert.deepEqual(C.PLANES.map((x) => [x.total, x.con_regalo.meses, x.con_regalo.al_mes, x.con_regalo.ahorro]), [[600, 1, 600, 0], [1440, 4, 360, 960], [3600, 13, 277, 4200]]);
+  assert.deepEqual(C.PLANES.map((x) => [x.total, x.con_regalo.meses, x.con_regalo.al_mes, x.con_regalo.ahorro]), [[600, 1, 600, 0], [1350, 4, 337.5, 1050], [3600, 13, 277, 4200]]);
 });
 const PLANES = [{ clave: 'mes', nombre: 'Mes a mes', meses: 1, total: 600, al_mes: 600, ahorro: 0, por_publicacion: 10 }];
 const pubs = (k = 30) => Array.from({ length: k }, (_, i) => ({ dia: i + 1, imagen: `https://x.mx/${i}.jpg`, video: `https://x.mx/${i}.mp4`, texto: `T${i + 1}`, redes: ['facebook', 'instagram'], decision: null }));

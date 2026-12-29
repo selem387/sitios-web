@@ -168,6 +168,6 @@ export async function iniciar() {
   // "Escribe ver" (prospectos/escribe_ver.js), cada minuto: preparar el negocio de prueba si se encendió, y soltar lo que un reinicio dejó a medias. Apagado no hace nada.
   setInterval(() => { import('./prueba_ver.js').then((x) => x.pasadaVer()).catch((e) => console.error('[ver] pasada', e.message)); }, 60000).unref?.();
   // Con espera, para que los avisos de Stripe ya lleguen a este arranque y no al anterior.
-  setTimeout(async () => { try { const E = await import('./encender_cobro.js'); await E.encenderCobroUnaVez({ mes: mesSiguiente() }); await E.comprobarCalendarioUnaVez(PRIMEROS[0], '2027-01'); await E.comprobarUnaRedUnaVez(); } catch (e) { console.error('[mes] cobro real', e.message); } }, 75000).unref?.();
+  setTimeout(async () => { try { const E = await import('./encender_cobro.js'); await E.encenderCobroUnaVez({ mes: mesSiguiente() }); await E.comprobarCalendarioUnaVez(PRIMEROS[0], '2027-01'); await E.comprobarUnaRedUnaVez(); await E.comprobarTrimestreUnaVez(PRIMEROS[0], '2027-01'); } catch (e) { console.error('[mes] cobro real', e.message); } }, 75000).unref?.();
   console.log(`[mes] de fondo; mes que se prepara: ${mesSiguiente()}`);
 }

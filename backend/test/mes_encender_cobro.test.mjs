@@ -28,7 +28,7 @@ test('si algo no cuadra se queda apagado y no deja pagos abiertos', async () => 
 });
 test('es lo que ve un cliente, pero ningún aviso lo toma por un negocio', async () => {
   const l = await cuerpos({ ahora, mes: '2027-01' });
-  assert.deepEqual(l.map((x) => x.cuerpo.line_items[0].price_data.unit_amount), [60000, 144000, 360000]);
+  assert.deepEqual(l.map((x) => x.cuerpo.line_items[0].price_data.unit_amount), [60000, 135000, 360000]);
   assert.equal(l[0].cuerpo.subscription_data.trial_period_days, undefined, 'mes a mes se cobra hoy');
   for (const x of l) { assert.equal(esReferenciaProspecto(x.cuerpo.client_reference_id), false); assert.ok(!JSON.stringify(x.cuerpo).includes('negocio_id')); }
 });
@@ -62,4 +62,24 @@ test('una sola red: con el cobro encendido se comprueba una vez que Stripe abre 
   assert.equal(await una(), null, 'con el cobro apagado no abre nada'); assert.equal(veces, 0);
   cobra = true; assert.equal((await una()).ok, false); assert.equal(config.size, 0, 'si no pasa, se intenta en el siguiente arranque'); assert.match(dicho[0], /NO pasó/);
   pasa = true; assert.equal((await una()).ok, true); assert.equal(await una(), null); assert.equal(veces, 2); assert.deepEqual([...config.keys()], ['una_red_comprobada']);
+});
+
+test('3 meses a $1,350: se comprueba una vez que Stripe pide eso, por el camino del cliente, y no cambia a quien ya pagó $1,440', async () => {
+  const { comprobarTrimestreUnaVez, conTrimestre } = await import('../src/mes/encender_cobro.js');
+  const config = new Map(), dicho = [], sqls = []; let cobra = false, pasa = false, veces = 0, hay = null;
+  const q = async (sql, v = []) => {
+    sqls.push(sql.trim());
+    if (/^INSERT/.test(sql.trim())) { config.set(v[0], v[1]); return { rows: [] }; }
+    if (/clave = ANY/.test(sql)) return { rows: cobra ? [{ clave: 'auto_cobro_planes', valor: 'si' }] : [] };
+    if (/plan_clave='trimestre'/.test(sql)) return { rows: [{ folio: 'viejo1', pago_estado: 'liga_enviada', pago_sesion: 'cs_1' }, { folio: 'viejo2', pago_estado: 'pagado', pago_sesion: null, plan_hasta: '2027-04-28' }] };
+    return { rows: /^SELECT 1/.test(sql.trim()) && config.has(v[0]) ? [{}] : [] };
+  };
+  const stripe = { obtenerCheckout: async (id) => { assert.equal(id, 'cs_1'); return { status: 'open', amount_total: 144000 }; } };
+  assert.deepEqual(await conTrimestre({ q, stripe }), [{ folio: 'viejo1', estado: 'liga_enviada', liga: 'open', monto: 1440, hasta: null }, { folio: 'viejo2', estado: 'pagado', liga: null, monto: null, hasta: '2027-04-28' }]);
+  const una = () => comprobarTrimestreUnaVez('f', '2027-01', { q, buscar: async () => hay, clientes: () => conTrimestre({ q, stripe }), log: (...x) => dicho.push(x.join(' ')), comprobar: async (c, o) => { veces++; assert.equal(c, hay); assert.deepEqual(o.de.map((p) => [p.clave, p.total]), [['trimestre', 1350]]); return [{ ok: pasa, hoy: pasa ? 1350 : 1440, url: 'https://checkout.stripe.com/x' }]; } });
+  assert.equal(await una(), null, 'con el cobro apagado no abre nada'); assert.equal(veces, 0);
+  cobra = true; assert.equal(await una(), null, 'sin calendario no se da por comprobado'); assert.equal(config.size, 0);
+  hay = { token: 't' }; assert.equal((await una()).ok, false); assert.equal(config.size, 0); assert.match(dicho.at(-1), /NO pasó/);
+  pasa = true; assert.equal((await una()).ok, true); assert.match(dicho.at(-1), /Stripe pide 1350/); assert.equal(await una(), null); assert.equal(veces, 2);
+  assert.deepEqual([...config.keys()], ['trimestre_1350_comprobado']); assert.ok(!sqls.some((x) => /UPDATE|DELETE/.test(x.replace(/ON CONFLICT[\s\S]*/, ''))), 'no toca a ningún negocio');
 });
