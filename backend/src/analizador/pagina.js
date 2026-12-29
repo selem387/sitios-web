@@ -78,7 +78,7 @@ const nada = (t) => `<p class="nada">${esc(t)}</p>`;
 
 /** El texto que se busca en la pantalla mientras se escriben las frases. */
 const GUION = (ruta) => `<script>(function(){document.addEventListener('click',function(e){var b=e.target.closest('[data-copia]');if(!b)return;var t=b.parentNode.querySelector('.frase').textContent,ok=function(){b.textContent='Copiada';setTimeout(function(){b.textContent='Copiar frase'},2000)};if(navigator.clipboard)navigator.clipboard.writeText(t).then(ok,function(){});else{var a=document.createElement('textarea');a.value=t;document.body.appendChild(a);a.select();document.execCommand('copy');a.remove();ok()}});
-var k=0;function pide(){if(!document.querySelector('[data-idea][hidden]')||k++>45)return;fetch(${JSON.stringify(ruta)}).then(function(r){return r.json()}).then(function(j){document.querySelectorAll('[data-idea][hidden]').forEach(function(d){var f=j.frases&&j.frases[d.dataset.idea];if(f){d.querySelector('.frase').textContent=f;d.hidden=false}});if(j.escribiendo)setTimeout(pide,4000)}).catch(function(){})}setTimeout(pide,3000)})()</script>`;
+var k=0;function pide(){if(!document.querySelector('[data-idea][hidden]')||k++>90)return;fetch(${JSON.stringify(ruta)}).then(function(r){return r.json()}).then(function(j){document.querySelectorAll('[data-idea][hidden]').forEach(function(d){var f=j.frases&&j.frases[d.dataset.idea];if(f){d.querySelector('.frase').textContent=f;d.hidden=false}});if(j.escribiendo)setTimeout(pide,4000)}).catch(function(){})}setTimeout(pide,3000)})()</script>`;
 
 /* ---------------- Lo que se calcula de todo lo leído ---------------- */
 const mayus = (t) => String(t || '').replace(/^./, (c) => c.toUpperCase());
