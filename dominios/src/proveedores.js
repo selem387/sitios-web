@@ -51,8 +51,10 @@ export async function easypanelDominios(hosts) {
 export async function easypanelPedirCertificado(host) {
   const d = (await listar()).find((x) => x.host === host);
   if (!d) { await crear(host, true); return; }
-  // Lo que ya tenía la ruta (servicio, puerto, reglas) se queda igual.
-  const base = { ...destinoDominio(host, d.id), ...d, certificateResolver: d.certificateResolver || 'letsencrypt' };
+  // Lo que ya tenía la ruta (servicio, puerto, reglas) se queda igual; solo van los campos que updateDomain acepta.
+  const b = destinoDominio(host, d.id), s = d.serviceDestination || {};
+  const base = { ...b, path: d.path || b.path, wildcard: !!d.wildcard, middlewares: d.middlewares || [], certificateResolver: d.certificateResolver || b.certificateResolver,
+    serviceDestination: { ...b.serviceDestination, ...Object.fromEntries(Object.keys(b.serviceDestination).filter((k) => s[k] != null).map((k) => [k, s[k]])) } };
   if (d.https) await ep('domains.updateDomain', { ...base, https: false }, true);
   // Nunca se queda apagado por una falla de paso.
   for (let i = 0; ; i++) {

@@ -27,6 +27,9 @@ export function conectar({ dominio, sesionId, dnsCliente = false, elegido = true
 /** Certificados: estado de cada dominio asignado a un sitio. ya:true → se revisan ahora mismo. {dominios:[{dominio, listo, falta_www, hosts}], alertas} */
 export const certificados = (dominios, { ya = false } = {}) => pedir('POST', '/v1/certificados', { dominios, ...(ya ? { ya: true } : {}) });
 
+/** El equipo ya recibió el aviso de estos nombres: no se repite. */
+export const alertasVistas = (hosts) => pedir('POST', '/v1/certificados/vistas', { hosts });
+
 /** Último trabajo del dominio: {estado: pendiente|en_curso|espera_certificado|listo|error|interrumpido, resultado, error}. 'listo' = con certificado, y su www también. */
 export async function estadoConexion(dominio) {
   try { return await pedir('GET', `/v1/dominios/${encodeURIComponent(dominio)}`); }

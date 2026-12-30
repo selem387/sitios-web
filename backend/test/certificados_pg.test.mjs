@@ -59,19 +59,24 @@ test('el dominio se usa y se anuncia hasta que su certificado quedó', { skip: !
   assert.equal((await sitio(a.id)).dominio, null);
   assert.match(S.urlPublica(await sitio(a.id), { previa: false }), /\/s\//, 'mientras, sus ligas son las de siempre');
 
-  const vistos = [], alertas = [];
-  const cron = (listos, al = []) => C.cronCertificados({ configurada: () => true, avisar: async (...x) => alertas.push(x), pedir: async (l) => { vistos.push(l); return { dominios: l.map((d) => ({ dominio: d, listo: listos.includes(d), hosts: [{ host: d, estado: listos.includes(d) ? 'listo' : 'pedido' }] })), alertas: al }; } });
+  const vistos = [], alertas = [], vistasA = [];
+  const cron = (listos, al = []) => C.cronCertificados({ configurada: () => true, avisar: async (...x) => alertas.push(x), vistas: async (h) => vistasA.push(...h), pedir: async (l) => { vistos.push(l); return { dominios: l.map((d) => ({ dominio: d, listo: listos.includes(d), hosts: [{ host: d, estado: listos.includes(d) ? 'listo' : 'pedido' }] })), alertas: al }; } });
   await cron([]);
   assert.deepEqual(vistos.at(-1), ['chat.prueba.mx', 'uno.mx']); assert.equal((await sitio(a.id)).dominio, null); assert.equal(alertas.length, 0);
   await cron(['uno.mx'], [{ host: 'www.tres.mx', dominio: 'tres.mx', estado: 'pedido', intentos: 3, error: 'x' }]);
   assert.equal((await sitio(a.id)).dominio, 'uno.mx'); assert.equal(S.urlPublica(await sitio(a.id)), 'https://uno.mx/');
-  assert.equal(alertas.length, 1); assert.match(alertas[0][1], /www\.tres\.mx: no se ha logrado su certificado; se pidió 3 veces/);
+  assert.equal(alertas.length, 1); assert.match(alertas[0][1], /www\.tres\.mx: no se ha logrado su certificado; se pidió 3 veces/); assert.deepEqual(vistasA, ['www.tres.mx']);
 
   // Cambia de dominio: el de antes sigue hasta que el nuevo quede, y ya no regresa.
   await C.ponerDominioEnSitio({ sv: await sitio(a.id), entrevista: a.e, dominio: 'dos.mx' });
   await cron(['uno.mx']); assert.equal((await sitio(a.id)).dominio, 'uno.mx');
   await cron(['uno.mx', 'dos.mx']); assert.equal((await sitio(a.id)).dominio, 'dos.mx');
   await cron(['uno.mx', 'dos.mx']); assert.equal((await sitio(a.id)).dominio, 'dos.mx');
+
+  // Uno que se quedó a medias y luego eligió otro: el primero ya no se le pone aunque después sí quede.
+  await C.ponerDominioEnSitio({ sv: await sitio(a.id), entrevista: a.e, dominio: 'medias.mx' }); await C.ponerDominioEnSitio({ sv: await sitio(a.id), entrevista: a.e, dominio: 'final.mx' });
+  await cron(['final.mx']); await cron(['medias.mx', 'final.mx']); assert.equal((await sitio(a.id)).dominio, 'final.mx');
+  await C.ponerDominioEnSitio({ sv: await sitio(a.id), entrevista: a.e, dominio: 'dos.mx' }); await cron(['dos.mx']);
 
   // El mismo dominio en dos sitios: no se lo quita al primero.
   const b = await crear(); await assert.rejects(C.ponerDominioEnSitio({ sv: b.sv, entrevista: b.e, dominio: 'dos.mx' }), /ya es de otro sitio/);
@@ -84,6 +89,11 @@ test('el dominio se usa y se anuncia hasta que su certificado quedó', { skip: !
   trabajo = { estado: 'espera_certificado', resultado: { falta_www: true } }; await D.cronDominiosPropios(); await D.cronDominiosPropios();
   const v = await avisos(c.id); assert.equal(v.length, 1); assert.match(v[0], /\*CNAME\*, con nombre \*www\* y valor \*cuatro\.mx\*/); assert.doesNotMatch(v[0], /ya se ve|🎉/);
   assert.equal((await sitio(c.id)).dominio, null);
+  // Si ya pagó, no se queda esperando: su página sale en nuestra dirección mientras.
+  const EN = await import('../src/entrevista/entrega.js');
+  await EN.cronEntregas(); assert.equal((await sitio(c.id)).url_publica, null, 'sin pago no se publica');
+  await edb.q(`UPDATE entrevistas SET brief=brief||'{"pago_pagina":{"estado":"pagado","fuente":"stripe"}}'::jsonb WHERE id=$1`, [c.id]);
+  await EN.cronEntregas(); assert.match((await sitio(c.id)).url_publica || '', /\/s\//); assert.equal((await sitio(c.id)).dominio, null);
   trabajo = { estado: 'listo', resultado: { url: 'https://cuatro.mx/' } }; await D.cronDominiosPropios();
   assert.equal((await sitio(c.id)).dominio, 'cuatro.mx'); assert.match((await avisos(c.id)).at(-1), /Tu página ya se ve en tu dirección/);
   assert.equal((await edb.obtener(c.id)).brief.tecnico.dominio_flujo.estado, 'lista');

@@ -609,7 +609,7 @@ async function revisarYConectar(e, f, { desdeChat }) {
       return null;
     }
     if (err.status !== 409) { console.error('conectar propio', err.message); if (desdeChat) return { textos: ['Ya veo tu dirección apuntando bien ✅. Tuve un problema al conectarla; lo reintento en unos minutos y te aviso.'], seguirConAri: false }; return null; } }
-  await patchFlujo(e.id, { estado: 'conectando' });
+  await patchFlujo(e.id, { estado: 'conectando', conectando_desde: f.conectando_desde || new Date().toISOString() });
   const extra = r.ok_www ? '' : ` (falta el registro de *www*: tipo *CNAME*, nombre *www*, valor *${f.dominio}*)`;
   const textos = [`¡Listo, ya veo *${f.dominio}* apuntando a nuestro servidor! ✅${extra} La estoy conectando con tu página y activando el candado de seguridad; tarda unos minutos y te aviso aquí.`];
   if (desdeChat) return { textos, seguirConAri: false };

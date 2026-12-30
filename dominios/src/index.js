@@ -69,13 +69,17 @@ async function cerrarTrabajos() {
   }
 }
 
-let asignados = new Set(), vigilando = null; // asignados: los que la API tiene puestos en algún sitio, llegue por donde llegue
+// asignados: los que la API tiene puestos en algún sitio, llegue por donde llegue (null: todavía no manda su lista). nuevos: recién puestos.
+let asignados = null, vigilando = null;
+const nuevos = new Set();
 /** Repasa todos los dominios: los que tienen trabajo, los que la API tiene asignados y los que ya tienen ruta en el servidor. */
 export function vigilar() {
   vigilando ||= (async () => {
-    const trabajos = (await q(`SELECT DISTINCT dominio FROM dominios_trabajos WHERE estado IN ('listo','espera_certificado')`)).rows.map((x) => x.dominio);
+    const filas = (await q(`SELECT DISTINCT ON (dominio) dominio, estado FROM dominios_trabajos ORDER BY dominio, id DESC`)).rows, trabajos = filas.filter((x) => ['listo', 'espera_certificado'].includes(x.estado)).map((x) => x.dominio);
+    // A las direcciones propias y a los sitios en pausa se les cuida el certificado; que la página abra solo se le exige al sitio de un cliente.
+    const exigir = new Set([...(asignados || []), ...nuevos, ...filas.filter((x) => x.estado === 'espera_certificado').map((x) => x.dominio)]);
     const rutas = (await P.easypanelHosts().catch((e) => { console.error('[certificado] rutas', e.message); return []; })).map((h) => h.replace(/^www\./, ''));
-    const r = await certificados.vigilar([...asignados, ...trabajos, ...rutas].filter((d) => !enCurso.has(d)));
+    const r = await certificados.vigilar([...exigir, ...trabajos, ...rutas].filter((d) => !enCurso.has(d)), { soloCertificado: (d) => asignados !== null && !exigir.has(d) });
     await cerrarTrabajos();
     return r;
   })().finally(() => { vigilando = null; });
@@ -115,11 +119,17 @@ app.get('/v1/dominios/:dominio/dns', async (c) => {
 app.post('/v1/certificados', async (c) => {
   const b = await c.req.json().catch(() => ({}));
   const lista = [...new Set((Array.isArray(b.dominios) ? b.dominios : []).map(limpiar).filter((d) => /^[a-z0-9-]+(\.[a-z0-9-]+)+$/.test(d)))].slice(0, 500);
-  if (b.ya) { for (const d of lista) asignados.add(d); vigilar().catch((e) => console.error('[certificado]', e.message)); }
-  else asignados = new Set(lista);
+  if (b.ya) { for (const d of lista) nuevos.add(d); vigilar().catch((e) => console.error('[certificado]', e.message)); }
+  else { asignados = new Set(lista); nuevos.clear(); }
   const estados = [];
   for (const d of lista) estados.push(await certificados.guardado(d) || { dominio: d, listo: false, hosts: [] });
   return c.json({ dominios: estados, alertas: b.ya ? [] : await certificados.alertas() });
+});
+
+app.post('/v1/certificados/vistas', async (c) => {
+  const b = await c.req.json().catch(() => ({}));
+  await certificados.alertasVistas((Array.isArray(b.hosts) ? b.hosts : []).map(String).slice(0, 500));
+  return c.json({ ok: true });
 });
 
 setTimeout(() => { vigilar().catch((e) => console.error('[certificado]', e.message)); setInterval(() => vigilar().catch((e) => console.error('[certificado]', e.message)), 5 * 60e3); }, 30e3);

@@ -23,19 +23,25 @@ export const ESQUEMA = `CREATE TABLE IF NOT EXISTS dominios_certificados (
 export function crearCertificados({ q, hosts, dns, revisar, pedir, ahora = () => new Date(), log = console.log }) {
   const turnos = new Map(); // un host a la vez: el trabajo del dominio y la vigilancia pueden coincidir
 
-  async function unHost(host, dominio) {
+  async function unHost(host, dominio, { soloCertificado = false } = {}) {
     const t = ahora();
     await q(`INSERT INTO dominios_certificados (host, dominio) VALUES ($1,$2) ON CONFLICT (host) DO UPDATE SET dominio=EXCLUDED.dominio`, [host, dominio]);
     const f = (await q('SELECT * FROM dominios_certificados WHERE host=$1', [host])).rows[0];
+    // Ya apunta aquí y apenas se va a pedir: empieza otra cuenta (y otra alerta, si tampoco sale el certificado).
+    const dejoDns = (x) => f.estado === 'sin_dns' && x.estado !== 'sin_dns' && f.intentos === 0;
     const guardar = async (x) => (await q(`UPDATE dominios_certificados SET estado=$2, error=$3, vence=$4, intentos=$5, pedido=$6, proximo=$7, mal_desde=$8, alertado=$9, actualizado=$10 WHERE host=$1 RETURNING *`,
-      [host, x.estado, x.error ? String(x.error).slice(0, 300) : null, x.vence || null, x.intentos ?? f.intentos, x.pedido ?? f.pedido, x.proximo ?? null, x.estado === 'listo' ? null : f.mal_desde || t, x.estado === 'listo' ? null : f.alertado, t])).rows[0];
+      [host, x.estado, x.error ? String(x.error).slice(0, 300) : null, x.vence || null, x.intentos ?? f.intentos, x.pedido ?? f.pedido, x.proximo ?? null, x.estado === 'listo' ? null : (!dejoDns(x) && f.mal_desde) || t, x.estado === 'listo' || dejoDns(x) ? null : f.alertado, t])).rows[0];
     const r = await revisar(host);
+    if (soloCertificado && r.estado === 'pagina_falla') r.estado = 'listo';
+    // Un certificado de antes puede seguir en el servidor aunque el dominio apunte a otro lado: así todavía no está listo.
+    // Al que ya estaba listo no lo tumba una consulta de DNS que falló.
+    if (r.estado === 'listo' && f.estado !== 'listo' && !(await dns(host))) return guardar({ estado: 'sin_dns', error: 'tiene certificado, pero el dominio todavía no apunta aquí', vence: r.vence, proximo: f.proximo });
     if (r.estado === 'listo') {
       if (f.estado !== 'listo') log(`[certificado] ${host} listo${f.intentos ? ` después de ${f.intentos} pedidos` : ''}`);
       return guardar({ estado: 'listo', vence: r.vence, intentos: 0 });
     }
     // El nombre todavía no apunta aquí: pedirlo solo gastaría los intentos permitidos.
-    if (!(await dns(host))) return guardar({ estado: 'sin_dns', error: r.error });
+    if (!(await dns(host))) return guardar({ estado: 'sin_dns', error: r.error, proximo: f.proximo }); // conserva la espera: el DNS a veces va y viene
     if (r.estado !== 'sin_certificado') return guardar({ estado: r.estado, error: r.error, vence: r.vence, proximo: f.proximo });
     if (f.proximo && t < new Date(f.proximo)) return guardar({ estado: 'pedido', error: r.error, proximo: f.proximo });
     const intentos = f.intentos + 1, proximo = new Date(t.getTime() + ESPERAS[Math.min(intentos, ESPERAS.length) - 1] * MIN);
@@ -53,9 +59,9 @@ export function crearCertificados({ q, hosts, dns, revisar, pedir, ahora = () =>
   };
 
   /** Revisa el dominio y su www, y pide lo que falte. {dominio, listo, hosts:[...]} */
-  async function asegurar(dominio) {
+  async function asegurar(dominio, op = {}) {
     const filas = [];
-    for (const h of hosts(dominio)) filas.push(await enTurno(h, () => unHost(h, dominio)));
+    for (const h of hosts(dominio)) filas.push(await enTurno(h, () => unHost(h, dominio, op)));
     return resumen(dominio, filas);
   }
   function resumen(dominio, filas) {
@@ -71,25 +77,26 @@ export function crearCertificados({ q, hosts, dns, revisar, pedir, ahora = () =>
   }
 
   /** Repasa los dominios que tocan: los que no están listos siempre, los listos cada 6 horas. */
-  async function vigilar(dominios) {
+  async function vigilar(dominios, { soloCertificado = () => false } = {}) {
     const out = [];
     for (const d of [...new Set(dominios)]) {
       try {
         const g = await guardado(d);
         const viejo = g?.listo && (await q(`SELECT 1 FROM dominios_certificados WHERE host = ANY($1) AND (actualizado < $2 OR vence < $3)`, [hosts(d), new Date(ahora().getTime() - REVISAR_OK), new Date(ahora().getTime() + 864e5)])).rowCount;
-        out.push(g?.listo && !viejo ? g : await asegurar(d));
+        out.push(g?.listo && !viejo ? g : await asegurar(d, { soloCertificado: soloCertificado(d) }));
       } catch (err) { log(`[certificado] ${d}: ${err.message}`); out.push({ dominio: d, listo: false, error: err.message, hosts: [] }); }
     }
     return out;
   }
 
-  /** Los que ya necesitan que una persona los vea. Cada caso se entrega una sola vez (hasta que vuelva a estar bien). */
+  /** Los que ya necesitan que una persona los vea. Se repiten hasta que la API dice que ya avisó (alertasVistas). */
   async function alertas() {
     const t = ahora();
-    const r = await q(`UPDATE dominios_certificados SET alertado=$1 WHERE alertado IS NULL AND estado NOT IN ('listo','nuevo')
-      AND ((estado<>'sin_dns' AND (intentos >= $2 OR mal_desde < $3)) OR (estado='sin_dns' AND mal_desde < $4)) RETURNING host, dominio, estado, intentos, error, mal_desde`,
-    [t, ALERTA_INTENTOS, new Date(t.getTime() - ALERTA_MS), new Date(t.getTime() - ALERTA_DNS_MS)]);
+    const r = await q(`SELECT host, dominio, estado, intentos, error, mal_desde FROM dominios_certificados WHERE alertado IS NULL AND estado NOT IN ('listo','nuevo')
+      AND ((estado<>'sin_dns' AND (intentos >= $1 OR mal_desde < $2)) OR (estado='sin_dns' AND mal_desde < $3)) ORDER BY host`,
+    [ALERTA_INTENTOS, new Date(t.getTime() - ALERTA_MS), new Date(t.getTime() - ALERTA_DNS_MS)]);
     return r.rows;
   }
-  return { asegurar, vigilar, guardado, alertas };
+  const alertasVistas = (hs) => q(`UPDATE dominios_certificados SET alertado=$2 WHERE host = ANY($1) AND estado<>'listo'`, [hs, ahora()]);
+  return { asegurar, vigilar, guardado, alertas, alertasVistas };
 }

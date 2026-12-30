@@ -5,7 +5,7 @@
 import * as db from '../entrevista/db.js';
 import { asignarDominio } from '../generador/dominios.js';
 import { avisarEquipo } from '../entrevista/avisos.js';
-import { conexionConfigurada, certificados } from './conexion.js';
+import { conexionConfigurada, certificados, alertasVistas } from './conexion.js';
 
 /** Pone un dominio en un sitio en vivo. No lo anuncia: eso pasa cuando confirmarDominio() lo da por listo. */
 export async function ponerDominioEnSitio({ sv, entrevista, dominio }) {
@@ -14,6 +14,8 @@ export async function ponerDominioEnSitio({ sv, entrevista, dominio }) {
   const otro = (await db.q('SELECT id FROM sitios_vivos WHERE dominio=$1 AND id<>$2', [d, sv.id])).rows[0];
   if (otro) throw Object.assign(new Error(`${d} ya es de otro sitio (${otro.id})`), { status: 409 });
   await asignarDominio({ dominio: d, entrevista_id: entrevista.id, modo: 'vivo', datos: { nombre: entrevista.brief?.negocio?.nombre || entrevista.nombre, sitio_vivo_id: sv.id, por_confirmar: true } });
+  // El que estaba pendiente antes ya no se le pone: manda el último que se eligió.
+  await db.q(`UPDATE dominios_cliente SET datos=datos-'por_confirmar' WHERE modo='vivo' AND datos->>'sitio_vivo_id'=$1 AND dominio<>$2`, [String(sv.id), d]);
   if (conexionConfigurada()) certificados([d], { ya: true }).catch((err) => console.error('[certificado]', d, err.message));
   return d;
 }
@@ -50,7 +52,7 @@ const LISTA = `SELECT d.dominio FROM dominios_cliente d LEFT JOIN sitios_vivos s
 const DICE = { sin_certificado: 'no tiene certificado', pedido: 'no se ha logrado su certificado', sin_dns: 'no apunta a nuestro servidor', sin_conexion: 'no contesta', pagina_falla: 'tiene certificado pero la página no abre' };
 
 /** Cron: manda la lista completa de dominios asignados, confirma los que ya quedaron y avisa al equipo de los que no. */
-export async function cronCertificados({ pedir = certificados, configurada = conexionConfigurada, avisar = avisarEquipo } = {}) {
+export async function cronCertificados({ pedir = certificados, configurada = conexionConfigurada, avisar = avisarEquipo, vistas = alertasVistas } = {}) {
   if (!configurada()) return null;
   const lista = (await db.q(LISTA).catch((err) => { console.error('[certificado] lista', err.message); return { rows: [] }; })).rows.map((x) => x.dominio);
   if (!lista.length) return null;
@@ -60,6 +62,7 @@ export async function cronCertificados({ pedir = certificados, configurada = con
   if (mal.length) console.log(`[certificado] pendientes: ${mal.map((d) => `${d.dominio} (${(d.hosts || []).filter((h) => h.estado !== 'listo').map((h) => `${h.host} ${h.estado}`).join(', ') || 'sin revisar'})`).join(' · ')}`);
   if (r.alertas?.length) {
     await avisar('Dominios sin certificado o que no abren', r.alertas.map((a) => `${a.host}: ${DICE[a.estado] || a.estado}${a.intentos ? `; se pidió ${a.intentos} veces y se sigue intentando` : ''}. ${a.error || ''}`.trim()).join('\n'));
+    await vistas(r.alertas.map((a) => a.host));
   }
   return r;
 }

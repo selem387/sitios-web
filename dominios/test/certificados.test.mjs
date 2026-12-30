@@ -85,15 +85,42 @@ test('certificados', { skip: !PG && 'sin PRUEBAS_PG_URL' }, async (t) => {
 
   await t.test('si no sale: reintenta espaciado, sin pasar de 5 por hora, y alerta una vez; al salir, queda listo', async () => {
     const m = mundo({ dns: { 'seis.mx': true, 'www.seis.mx': true }, emite: () => false }), c = armar(m);
-    await c.alertas(); // lo de los casos de arriba
     const alertas = []; const t0 = m.t;
-    for (; m.t < t0 + 48 * 60 * MIN; m.t += 5 * MIN) { await c.vigilar(['seis.mx']); alertas.push(...(await c.alertas()).filter((a) => a.dominio === 'seis.mx')); }
+    for (; m.t < t0 + 48 * 60 * MIN; m.t += 5 * MIN) { await c.vigilar(['seis.mx']); const a = (await c.alertas()).filter((x) => x.dominio === 'seis.mx'); alertas.push(...a); if (a.length) await c.alertasVistas(a.map((x) => x.host)); }
     const mios = m.pedidos.filter((p) => p.host === 'seis.mx').map((p) => p.t);
     for (const x of mios) assert.ok(mios.filter((y) => y >= x && y < x + 60 * MIN).length <= 3);
     assert.ok(mios.length >= 6 && mios.length <= 9, `pedidos ${mios.length}`);
     assert.equal(alertas.length, 2, 'el dominio y su www, una vez cada uno');
     m.emite = () => true; for (let i = 0; i < 300; i++) { m.t += 10 * MIN; await c.vigilar(['seis.mx']); }
     const g = await c.guardado('seis.mx'); assert.equal(g.listo, true); assert.equal(g.hosts[0].intentos, 0);
+  });
+
+  await t.test('DNS que va y viene: conserva la espera y no pasa de 3 pedidos por hora', async () => {
+    const m = mundo({ emite: () => false }), c = armar(m);
+    for (let i = 0; i < 240; i++) { m.dns['diez.mx'] = m.dns['www.diez.mx'] = i % 2 === 1; await c.vigilar(['diez.mx']); m.t += 15000; }
+    const n = m.pedidos.filter((p) => p.host === 'diez.mx').length; assert.ok(n >= 2 && n <= 3, `pedidos ${n}`);
+  });
+
+  await t.test('certificado de antes pero el dominio apunta a otro lado: no está listo hasta que apunte', async () => {
+    const m = mundo(); m.certs.add('once.mx'); m.certs.add('www.once.mx');
+    const r = await correr(m, 'once.mx'); assert.equal(r.estado, 'espera_certificado');
+    m.dns['once.mx'] = m.dns['www.once.mx'] = true; assert.equal((await r.c.vigilar(['once.mx']))[0].listo, true); assert.equal(m.pedidos.length, 0);
+    m.dns = {}; m.t += 7 * 60 * MIN; assert.equal((await r.c.vigilar(['once.mx']))[0].listo, true, 'una consulta fallida no tumba al que ya estaba');
+  });
+
+  await t.test('primero alerta por DNS; si después tampoco sale el certificado, alerta otra vez, y no antes de intentarlo', async () => {
+    const m = mundo({ emite: () => false }), c = armar(m), vistas = [];
+    const paso = async () => { await c.vigilar(['doce.mx']); const a = (await c.alertas()).filter((x) => x.host === 'doce.mx'); for (const x of a) vistas.push([x.estado, x.intentos]); await c.alertasVistas(a.map((x) => x.host)); m.t += 5 * MIN; };
+    for (let i = 0; i < 25 * 12; i++) await paso();
+    assert.deepEqual(vistas, [['sin_dns', 0]]);
+    m.dns['doce.mx'] = m.dns['www.doce.mx'] = true; await paso(); assert.equal(vistas.length, 1);
+    for (let i = 0; i < 72 * 12; i++) await paso();
+    assert.equal(vistas.length, 2); assert.equal(vistas[1][0], 'pedido');
+  });
+
+  await t.test('sitio en pausa o dirección propia: cuenta el certificado, no la página', async () => {
+    const m = mundo({ dns: { 'chat.trece.mx': true } }); m.certs.add('chat.trece.mx'); m.pagina = false;
+    assert.equal((await armar(m).vigilar(['chat.trece.mx'], { soloCertificado: () => true }))[0].listo, true);
   });
 
   await t.test('un dominio que estaba bien y pierde su certificado se repara solo', async () => {
