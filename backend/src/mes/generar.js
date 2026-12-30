@@ -226,12 +226,13 @@ export const cuadroDe = (p) => { const t = ((p.portada ?? 1) + 0.5) / ((p.escena
 const huella = (p) => crypto.createHash('sha1').update(JSON.stringify([p.texto, (p.escenas || []).map((e) => [String(e.foto), e.pantalla, e.voz]), p.cta?.titulo, p.cta?.voz])).digest('hex');
 /** ¿El revisor (revisor.js) aprobó este guion, tal como está ahora? */
 const pasoGuion = (p) => Boolean(p.revisor?.de_antes || (p.revisor?.guion && p.revisor.guion === huella(p)));
-/** Pone en sus lugares textos que escribió y aprobó una persona (textos: [{ n, angulo, tema, fuente, escenas, cta, texto }]): van directo a su video. Las demás no se tocan. Cambia pubs. → los n que cambió */
+/** Pone en sus lugares textos que escribió y aprobó una persona (textos: [{ n, angulo, tema, fuente, escenas, cta, texto, formato? }]): van directo a su video. Si ya tenían uno se queda por si el nuevo no sale. Las demás no se tocan. Cambia pubs. → los n que cambió */
 export function ponerAMano(pubs, textos) {
   const por = new Map(textos.map(({ n, ...x }) => [n, x])), van = pubs.filter((p) => por.has(p.n));
   for (const p of van) {
+    const { anterior: _, ...antes } = structuredClone(p), tenia = p.estado === 'lista' && p.video;
     for (const k of ['video', 'imagen', 'oido', 'aviso', 'anterior', 'portada', 'pantallas', 'revisor', 'fijo', 'espera', 'motivo', 'ultimo', 'nota', 'en_lote', 'queda', 'objetivo', 'oferta', 'tendencia', 'fecha_local']) delete p[k];
-    Object.assign(p, structuredClone(por.get(p.n)), { estado: 'pendiente', formato: null, intentos: 0, sin: [], version: (p.version || 0) + 1 });
+    Object.assign(p, structuredClone(por.get(p.n)), { estado: 'pendiente', formato: por.get(p.n).formato || null, intentos: 0, sin: [], version: (p.version || 0) + 1 }, tenia ? { anterior: antes } : {});
     p.a_mano = huella(p); anotacion(p).guion = p.a_mano;
   }
   return van.map((p) => p.n);

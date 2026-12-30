@@ -325,6 +325,10 @@ test('Del anuncio a su liga', { skip: !PG && 'sin PRUEBAS_PG_URL' }, async (t) =
     assert.equal(await E.ponerTextos({ ...am, textos: [{ ...am.textos[0], n: 7 }] }, { log: (x) => pone.push(x) }), null); assert.match(pone[0], /7 ya tienen su video/);
     assert.deepEqual(await E.ponerTextos(am, { log: (x) => pone.push(x) }), [2, 3]); assert.equal(await E.ponerTextos(am), null, 'una sola vez'); const m3 = await mesDe(); assert.equal(m3.estado, 'videos'); assert.deepEqual(m3.gasto, { otros: 3.5 });
     for (const p of m3.publicaciones) { if ([2, 3].includes(p.n)) assert.deepEqual([p.estado, p.texto, p.nota, p.en_lote], ['pendiente', `Texto ${p.n}`, undefined, undefined]); else assert.deepEqual(p, m2.publicaciones[p.n - 1]); }
+    // Ya terminado, unas se hacen otra vez con otras fotos: conservan su video mientras sale el nuevo.
+    const of = { ...am, clave: 'a_mano_2', rehacer: true, textos: [{ ...am.textos[0], n: 7, formato: 'album' }] }; assert.equal(await E.ponerTextos(of), null, 'todavía se está haciendo');
+    await q("UPDATE prospeccion.meses SET estado='listo' WHERE id=$1", [m2.id]); assert.deepEqual(await E.ponerTextos(of, { log: (x) => pone.push(x) }), [7]); assert.equal(await E.ponerTextos(of), null, 'una sola vez');
+    const m4 = await mesDe(), p7 = m4.publicaciones[6]; assert.deepEqual([m4.estado, p7.estado, p7.formato, p7.video, p7.anterior.video], ['videos', 'pendiente', 'album', undefined, 'v7']); assert.deepEqual(m4.publicaciones[7], m2.publicaciones[7]);
     await gastoDe(m2.gasto);
     assert.equal((await fila('0000000009')).estado, 'ensayado'); assert.equal(wa.length, wa0); assert.equal(tg.length, tg0);
     // Con poco presupuesto no empieza las publicaciones: se detiene antes de pagarlas a medias.

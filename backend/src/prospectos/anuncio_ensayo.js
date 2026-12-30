@@ -128,15 +128,19 @@ export async function rehacerPublicaciones({ clave, cel, van, quedan } = REHACER
 /** Las 23 del salón que no pasaron, con los textos corregidos a mano y aprobados por otro revisor (ensayo_textos.json). Solo las deja escritas: sus videos esperan a que
  * haya presupuesto (anuncio_gasto.js, TOPE_ENSAYO), así que no gasta nada. Si el mes todavía puede gastar no toca nada, porque otra vuelta podría estar escribiéndolo. Una vez por clave. */
 export const A_MANO = { clave: 'anuncio_ensayo_a_mano_1', cel: '0000000014' };
-export async function ponerTextos({ clave, cel, textos = null } = A_MANO, { log = console.log } = {}) {
+/** Las 14 que otro revisor no aprobó ya con su video (30-dic-2026): el acercamiento les cortaba los ojos, el título caía sobre el peluquero o la foto contradecía lo que decía. Mismos
+ * textos, con otras fotos y otro estilo; se hacen dentro de los mismos 60 centavos. Mientras, se queda puesto el video que ya tenían. */
+export const OTRAS_FOTOS = { clave: 'anuncio_ensayo_a_mano_2', cel: '0000000014', archivo: 'ensayo_textos_2.json', rehacer: true };
+/** rehacer: el mes ya terminó y estas ya tienen video. */
+export async function ponerTextos({ clave, cel, textos = null, archivo = 'ensayo_textos.json', rehacer = false } = A_MANO, { log = console.log } = {}) {
   const f = (await pdb.q(`SELECT m.id, m.publicaciones, m.estado, n.folio FROM prospeccion.anuncios a JOIN prospeccion.meses m ON m.negocio_id=a.negocio_id JOIN prospeccion.negocios n ON n.id=a.negocio_id WHERE a.cel=$1 AND a.ensayo ORDER BY a.id DESC, m.mes DESC LIMIT 1`, [cel])).rows[0];
-  if (!f || f.estado !== 'videos' || !(await (await import('./anuncio_gasto.js')).frenadosAnuncio()).includes(f.folio)) return null;
-  textos ||= JSON.parse(await (await import('node:fs/promises')).readFile(new URL('./ensayo_textos.json', import.meta.url), 'utf8'));
-  const hechas = textos.filter((t) => f.publicaciones.find((p) => p.n === t.n)?.estado === 'lista').map((t) => t.n);
+  if (!f || (rehacer ? f.estado !== 'listo' : f.estado !== 'videos' || !(await (await import('./anuncio_gasto.js')).frenadosAnuncio()).includes(f.folio))) return null;
+  textos ||= JSON.parse(await (await import('node:fs/promises')).readFile(new URL(`./${archivo}`, import.meta.url), 'utf8'));
+  const hechas = rehacer ? [] : textos.filter((t) => f.publicaciones.find((p) => p.n === t.n)?.estado === 'lista').map((t) => t.n);
   if (hechas.length) { log(`[ensayo textos] no se ponen: ${hechas.join(', ')} ya tienen su video`); return null; }
   if (!(await pdb.q(`INSERT INTO prospeccion.config (clave, valor) VALUES ($1, now()::text) ON CONFLICT DO NOTHING RETURNING clave`, [clave])).rows.length) return null;
   const van = (await import('../mes/generar.js')).ponerAMano(f.publicaciones, textos);
-  await pdb.q(`UPDATE prospeccion.meses SET publicaciones=$2, intentos=0 WHERE id=$1 AND estado='videos'`, [f.id, JSON.stringify(f.publicaciones)]);
+  await pdb.q(`UPDATE prospeccion.meses SET publicaciones=$2, estado='videos', error=NULL, intentos=0 WHERE id=$1 AND estado=$3`, [f.id, JSON.stringify(f.publicaciones), f.estado]);
   log(`[ensayo textos] puestos a mano: ${van.join(', ')}; se quedan como estaban: ${f.publicaciones.filter((p) => !van.includes(p.n)).map((p) => `${p.n} ${p.estado}`).join(', ')}`);
   return van;
 }

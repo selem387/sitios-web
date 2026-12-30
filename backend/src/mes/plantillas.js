@@ -2,7 +2,7 @@
 // video.timewins.ai"). Cada formato es una plantilla que hoy funciona ahí: 16 estilos de fotos del guion técnico (video_spec),
 // el video animado con fotos en sus variantes, y los montajes Recap y Vidrio roto. Los clips hechos con IA están apagados:
 // aquí las fotos solo se mueven con la cámara.
-import { estorba, porId, tapa } from './caras.js';
+import { estorba, hayCara, porId, tapa } from './caras.js';
 
 const E = (clave, nombre, efecto, letra, pista, tono, ritmo, min = 2) => ({ clave, nombre, tipo: 'video_spec', efecto, letra, pista, tono, ritmo, min });
 const M = (clave, nombre, letra, formato, entrada, ritmo, energia, tono) => ({ clave, nombre, tipo: 'motion', letra, formato, entrada, ritmo, energia, tono, min: 1 });
@@ -95,7 +95,8 @@ export function armarPieza(q, clave, m, { colores, voz } = {}) {
     formato: f.formato, voz: { voz_id: voz, tono: f.tono }, estilo: { letra: f.letra, entrada: f.entrada, ritmo: f.ritmo, musica: { energia: f.energia } },
     marca: { nombre: m.nombre, sitio: contacto, colores: [c.fondo, c.acento, c.texto, c.segundo], ...(m.logo ? { logo_url: m.logo } : {}) },
     escenas: [...p.escenas.map((e, i) => ({ tipo: i === 0 ? 'gancho' : 'texto', texto: pegarSignos(e.pantalla), locucion: e.voz, foto: url(e.foto) })),
-      { tipo: 'cta', titular: p.cta.titulo, texto: p.cta.accion, locucion: p.cta.voz }],
+      // Sin logo, el cierre no decía de quién es.
+      { tipo: 'cta', titular: p.cta.titulo, texto: p.cta.accion, locucion: p.cta.voz, ...(m.logo ? {} : { apoyo: [m.nombre, contacto].filter(Boolean).join(' · ') }) }],
   } };
   if (f.tipo === 'plantilla') {
     const propias = p.escenas.map((e) => e.foto), ids = [...new Set([...propias, ...m.fotos.map((x) => x.id)])].slice(0, f.max);
@@ -115,7 +116,10 @@ export function armarPieza(q, clave, m, { colores, voz } = {}) {
   return { tipo: 'video_spec', cuerpo: {
     version: '1.0', objetivo: 'visitas', negocio: { nombre: m.nombre, giro: m.giro.slice(0, 80), ciudad: m.ciudad || '', contacto },
     marca: { estilo: 'cercano', primario: c.acento, secundario: c.segundo, fondo: c.fondo, texto: c.texto, fuente_textos: f.letra, ...(m.logo ? { logo_url: m.logo } : {}) },
-    voz: { modo: 'ia', voz_id: voz, tono: f.tono }, musica: { pista: f.pista }, ritmo_visual: f.ritmo, efecto_fotos: f.efecto, subtitulos: { activo: true, estilo: 'palabra' },
+    voz: { modo: 'ia', voz_id: voz, tono: f.tono }, musica: { pista: f.pista }, ritmo_visual: f.ritmo, efecto_fotos: f.efecto,
+    // Cuando una foto dura mucho, el video la repite más de cerca. Ese acercamiento lo centra en lo que cree que es el producto (el cabello, la ropa) y le cortaba los
+    // ojos a la persona en 8 de las 23 del salón. Sin buscar ese punto, el acercamiento deja casi toda la parte de arriba de la foto, donde va la cara.
+    ...(hayCara(p, porId(m.fotos)) ? { cortes: { encuadre: false } } : {}), subtitulos: { activo: true, estilo: 'palabra' },
     escenas: [...deFoto, { id: 'fin', rol: 'cta', duracion: 3, locucion: p.cta.voz, visual: { tipo: 'motion', plantilla: 'cta', datos: { titulo: p.cta.titulo, accion: p.cta.accion, dato: contacto } } }],
     cta: { texto: p.cta.accion, dato: contacto },
   } };
