@@ -23,7 +23,7 @@ test('cambia todas las propuestas y sus copias, guarda cómo estaban, respeta lo
   await fs.mkdir(chat, { recursive: true });
   const u = (n) => `https://a.mx/chat/archivos/${n}`;
   const foto = await escena(sharp, 700, 900, 3), prod = await escena(sharp, 300, 380, 8);
-  for (const [n, x] of [['f1.jpg', foto], ['prod-1.jpg', prod], ['sinfondo-1.png', await recorte(sharp, foto, { x: 100, y: 150, w: 400, h: 500 })], ['sinfondo-2.png', await recorte(sharp, prod, { x: 20, y: 30, w: 240, h: 300 })], ['sinfondo-3.png', await recorte(sharp, foto, { x: 90, y: 140, w: 420, h: 520 })]]) await fs.writeFile(path.join(chat, n), x);
+  for (const [n, x] of [['menu.jpg', await escena(sharp, 500, 500, 77)], ['f1.jpg', foto], ['prod-1.jpg', prod], ['sinfondo-1.png', await recorte(sharp, foto, { x: 100, y: 150, w: 400, h: 500 })], ['sinfondo-2.png', await recorte(sharp, prod, { x: 20, y: 30, w: 240, h: 300 })], ['sinfondo-3.png', await recorte(sharp, foto, { x: 90, y: 140, w: 420, h: 520 })]]) await fs.writeFile(path.join(chat, n), x);
   const ids = ['11111111-1111-4111-8111-111111111111', '22222222-2222-4222-8222-222222222222'];
   const an = [{ tipo: 'foto_producto', aislable: true, contenido: { url: u('f1.jpg'), ancho: 700, alto: 900 }, sin_fondo: { url: u('sinfondo-1.png'), ancho: 400, alto: 500 } }, { tipo: 'menu', contenido: { url: u('menu.jpg') }, productos: [{ nombre: 'Latte', url: u('sinfondo-2.png'), ancho: 240, alto: 300, sin_fondo: true }] }];
   for (const [k, id] of ids.entries()) {
@@ -37,7 +37,18 @@ test('cambia todas las propuestas y sus copias, guarda cómo estaban, respeta lo
   for (const x of ['', '.prev', '.orig']) await fs.writeFile(f(x), pagina);
   await fs.utimes(f(''), 1.7e9, 1.7e9);
   const F = await import('../src/prospectos/fondo_original.js');
-  const r = await F.fondoOriginalUnaVez({ dir: props, dirChat: chat, respaldo: resp });
+  await pool.query(`INSERT INTO prospeccion.negocios (folio, nombre, token, entrevista_id, opciones) VALUES ('fol123','Café X','token0000',$1,'[{"letra":"AI"}]')`, [ids[0]]);
+  assert.equal((await F.ensayoUnaVez({ dir: props, dirChat: chat, respaldo: resp })).hechas, 1);
+  assert.equal(await fs.readFile(f(''), 'utf8'), pagina, 'el ensayo no toca la propuesta');
+  const copia = path.join(props, 'F30token0000', 'AI.html'); assert.match(await fs.readFile(copia, 'utf8'), /f1\.jpg/);
+  assert.equal((await edb.q(`SELECT count(*)::int AS n FROM assets WHERE analisis::text ~ 'sinfondo-'`)).rows[0].n, 4);
+  await fs.writeFile(path.join(resp, 'analisis.json'), '[[1,'); // un respaldo cortado por un despliegue no detiene nada
+  const corre = F.fondoOriginalUnaVez({ dir: props, dirChat: chat, respaldo: resp, espera: 1500 });
+  await fs.mkdir(path.join(props, 'token0009')); // mientras tanto el editor guarda una página de antes
+  await new Promise((x) => setTimeout(x, 900)); await fs.writeFile(path.join(props, 'token0009', 'AG.html'), pagina);
+  const r = await corre;
+  assert.doesNotMatch(await fs.readFile(path.join(props, 'token0009', 'AG.html'), 'utf8'), /sinfondo-/);
+  await assert.rejects(fs.access(copia), 'las copias del ensayo se quitan');
   assert.equal(r.cambiadas, 3); assert.deepEqual(r.sinPoder, []);
   for (const x of ['', '.prev', '.orig']) {
     const h = await fs.readFile(f(x), 'utf8');
