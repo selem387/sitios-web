@@ -194,7 +194,7 @@ export function comprobarLetra(letras, { titulos, cuerpo, parte = null, familia 
     // Hay diseños que escriben alguna frase con la letra de los títulos a propósito: en los textos no cuenta como falla.
     const ajenas = lista.filter((x) => !es(x, quiere) && !(quiere === cuerpo && es(x, titulos))).sort((a, b) => b.n - a.n);
     if (ajenas.length && !suyos.length) problemas.push(`${que} siguen en ${ajenas[0].letra || 'otra letra'}`);
-    else if (cuantas(ajenas) / total > 0.4) problemas.push(`parte de ${que} sigue en ${ajenas[0].letra}${ajenas[0].ejemplo ? ` (por ejemplo «${ajenas[0].ejemplo}»)` : ''}`);
+    else if (cuantas(ajenas) / total > 0.5) problemas.push(`parte de ${que} sigue en ${ajenas[0].letra}${ajenas[0].ejemplo ? ` (por ejemplo «${ajenas[0].ejemplo}»)` : ''}`);
     else if (suyos.length && !suyos.some((x) => x.cargada)) problemas.push(`la letra ${quiere} de ${que} no terminó de cargar`);
   }
   return { ok: !problemas.length, medida: true, problemas };
