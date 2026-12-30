@@ -302,7 +302,7 @@ test('Del anuncio a su liga', { skip: !PG && 'sin PRUEBAS_PG_URL' }, async (t) =
     await q(`UPDATE prospeccion.anuncios SET estado='persona', motivo='solo 1 de sus 6 páginas' WHERE cel='0000000009'`); assert.equal(await E.seguirEnsayo(seguir, { ...hacer, rearmar: async () => { throw new Error('se cayó'); } }), null); assert.match(dicho.at(-1), /se cayó/); assert.ok(await E.seguirEnsayo(seguir, hacer)); assert.match(dicho.at(-1), /sigue desde sus páginas; lleva 0\.\d+ USD/);
     let f = await fila('0000000009'); assert.deepEqual([f.estado, f.paso, f.motivo], ['preparando', 'revision', null]); assert.deepEqual(armadas, [n.id]);
     for (let i = 0; i < 5; i++) await vuelta(); f = await fila('0000000009'); assert.equal(f.estado, 'ensayado'); assert.equal(await E.seguirEnsayo(seguir, hacer), null, 'una sola vez'); assert.equal(wa.length, wa0); assert.equal(tg.length, tg0);
-    assert.match((await (await import('../src/prospectos/anuncio_gasto.js')).frenoAnuncio({ negocio_id: n.id }))({ letras: 200000 }), /2\.\d+ USD/);
+    assert.match((await (await import('../src/prospectos/anuncio_gasto.js')).frenoAnuncio({ negocio_id: n.id }))({ letras: 200000 }), /3\.\d+ USD/);
     // Ya terminado, sus páginas se arman otra vez sin gastar: siguen ocultas las que no pasaron y sus publicaciones no se tocan.
     await q("UPDATE prospeccion.negocios SET ocultas='[2]' WHERE id=$1", [n.id]); const mesesAntes = (await q('SELECT count(*)::int c FROM prospeccion.meses WHERE negocio_id=$1', [n.id]))[0].c, gastoAntes = JSON.stringify((await fila('0000000009')).gasto);
     const armar = { clave: 'armar', cel: '0000000009' }, solo = []; assert.equal(await E.armarOtraVez(armar, { rearmar: async (id) => { solo.push(id); await q('UPDATE prospeccion.negocios SET ocultas=NULL WHERE id=$1', [id]); }, log: () => {} }), n.id);
@@ -312,23 +312,23 @@ test('Del anuncio a su liga', { skip: !PG && 'sin PRUEBAS_PG_URL' }, async (t) =
     const mesDe = async () => (await q('SELECT * FROM prospeccion.meses WHERE negocio_id=$1 ORDER BY mes DESC LIMIT 1', [n.id]))[0], de30 = Array.from({ length: 30 }, (_, i) => ({ n: i + 1, dia: i + 1, estado: 'lista', video: `v${i + 1}`, oido: 'x', revisor: { guion: 'h' }, tema: `t${i + 1}`, escenas: [{ foto: '1', pantalla: 'x', voz: i === 4 ? 'Esta sí pasó.' : 'No pasó.' }], cta: {}, texto: 'x' }));
     await q(`UPDATE prospeccion.meses SET publicaciones=$2, estado='listo' WHERE id=$1`, [(await mesDe()).id, JSON.stringify(de30)]);
     const reh = { clave: 'rehacer', cel: '0000000009', van: [2, 3], quedan: { 5: 'Esta sí' } }, oye = []; assert.equal(await E.rehacerPublicaciones({ ...reh, quedan: { 5: 'Otra' } }, { log: (x) => oye.push(x) }), null, 'si el orden cambió no toca nada'); assert.match(oye[0], /ya no son las mismas \(5\)/); assert.equal((await mesDe()).estado, 'listo');
-    assert.ok(await E.rehacerPublicaciones(reh, { log: (x) => oye.push(x) })); assert.match(oye[1], /se rehacen 2 publicaciones y se quedan 1; llevan [\d.]+ USD de 2\.\d+/); assert.equal(await E.rehacerPublicaciones(reh, {}), null, 'una sola vez');
+    assert.ok(await E.rehacerPublicaciones(reh, { log: (x) => oye.push(x) })); assert.match(oye[1], /se rehacen 2 publicaciones y se quedan 1; llevan [\d.]+ USD de 3\.\d+/); assert.equal(await E.rehacerPublicaciones(reh, {}), null, 'una sola vez');
     const m2 = await mesDe(); assert.equal(m2.estado, 'videos'); for (const p of m2.publicaciones) { if ([2, 3].includes(p.n)) assert.deepEqual([p.estado, p.video, p.revisor, p.en_lote], ['reescribir', undefined, undefined, true]); else assert.deepEqual(p, de30[p.n - 1]); }
     // Un calendario ya entregado que pasó de su tope sale de la fila: estaba siempre primero, sin avanzar, y nadie más pasaba.
     const F2 = await import('../src/prospectos/anuncio_gasto.js'), gastoDe = (g) => q('UPDATE prospeccion.meses SET gasto=$2, listo_en=now() WHERE id=$1', [m2.id, JSON.stringify(g)]);
-    await gastoDe({ otros: 1 }); assert.ok(!(await F2.frenadosAnuncio()).includes(n.folio)); await gastoDe({ otros: 2.9 }); assert.ok((await F2.frenadosAnuncio()).includes(n.folio)); await gastoDe(m2.gasto);
+    await gastoDe({ otros: 1 }); assert.ok(!(await F2.frenadosAnuncio()).includes(n.folio)); await gastoDe({ otros: 3.5 }); assert.ok((await F2.frenadosAnuncio()).includes(n.folio)); await gastoDe(m2.gasto);
     // Los textos que esperan su video se pueden leer sin gastar, una sola vez.
     const lee = [], mos = { clave: 'textos', cel: '0000000009' }; assert.equal(await E.mostrarTextos(mos, { log: (x) => lee.push(x) }), 2); assert.equal(lee.length, 3); assert.match(lee[0], /\] 2 reescribir .*\[1\] x \/ No pasó\./); assert.match(lee[2], /2 sin video; .*gasto [\d.]+ USD/); assert.equal(await E.mostrarTextos(mos), null); assert.deepEqual((await mesDe()).publicaciones, m2.publicaciones);
     // Los corregidos a mano se ponen solo mientras el mes no puede gastar, sin tocar los demás y una sola vez.
     const am = { clave: 'a_mano', cel: '0000000009', textos: [2, 3].map((x) => ({ n: x, tema: `nuevo ${x}`, texto: `Texto ${x}`, escenas: [{ foto: '1', pantalla: 'a', voz: 'b' }], cta: { titulo: 'c', accion: 'd', voz: 'e' } })) }, pone = [];
-    assert.equal(await E.ponerTextos(am), null, 'todavía puede gastar'); assert.deepEqual((await mesDe()).publicaciones, m2.publicaciones); await gastoDe({ otros: 2.9 });
+    assert.equal(await E.ponerTextos(am), null, 'todavía puede gastar'); assert.deepEqual((await mesDe()).publicaciones, m2.publicaciones); await gastoDe({ otros: 3.5 });
     assert.equal(await E.ponerTextos({ ...am, textos: [{ ...am.textos[0], n: 7 }] }, { log: (x) => pone.push(x) }), null); assert.match(pone[0], /7 ya tienen su video/);
-    assert.deepEqual(await E.ponerTextos(am, { log: (x) => pone.push(x) }), [2, 3]); assert.equal(await E.ponerTextos(am), null, 'una sola vez'); const m3 = await mesDe(); assert.equal(m3.estado, 'videos'); assert.deepEqual(m3.gasto, { otros: 2.9 });
+    assert.deepEqual(await E.ponerTextos(am, { log: (x) => pone.push(x) }), [2, 3]); assert.equal(await E.ponerTextos(am), null, 'una sola vez'); const m3 = await mesDe(); assert.equal(m3.estado, 'videos'); assert.deepEqual(m3.gasto, { otros: 3.5 });
     for (const p of m3.publicaciones) { if ([2, 3].includes(p.n)) assert.deepEqual([p.estado, p.texto, p.nota, p.en_lote], ['pendiente', `Texto ${p.n}`, undefined, undefined]); else assert.deepEqual(p, m2.publicaciones[p.n - 1]); }
     await gastoDe(m2.gasto);
     assert.equal((await fila('0000000009')).estado, 'ensayado'); assert.equal(wa.length, wa0); assert.equal(tg.length, tg0);
     // Con poco presupuesto no empieza las publicaciones: se detiene antes de pagarlas a medias.
-    await q(`UPDATE prospeccion.anuncios SET estado='persona', gasto='{"otros":2.2}' WHERE cel='0000000009'`); await E.seguirEnsayo({ clave: 'seguir2', cel: '0000000009' }, hacer);
+    await q(`UPDATE prospeccion.anuncios SET estado='persona', gasto='{"otros":2.8}' WHERE cel='0000000009'`); await E.seguirEnsayo({ clave: 'seguir2', cel: '0000000009' }, hacer);
     await q('DELETE FROM prospeccion.meses WHERE negocio_id=$1', [n.id]); await vuelta(); await vuelta();
     f = await fila('0000000009'); assert.equal(f.estado, 'persona'); assert.match(f.motivo, /pasaron.*quedan 0\.\d+ USD/); assert.equal(wa.length, wa0); assert.equal(tg.length, tg0);
   });
