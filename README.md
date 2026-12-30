@@ -26,6 +26,16 @@ Las funciones backend (`base44/functions/*/entry.ts`) corren en Deno, un proceso
 
 Las integraciones Core exigen sesión, salvo las listadas en `settings.public_integrations` (por ejemplo `["InvokeLLM", "UploadFile"]` para formularios públicos).
 
+## Regla dura: dominio asignado = certificado correcto
+
+"Cuando se asigna un dominio a un sitio siempre se crea el certificado correctamente" (Sebastián, 30-dic-2026).
+
+- El dominio de un sitio se pone **solo** con `ponerDominioEnSitio()` (`backend/src/dominio/certificados.js`), venga del chat, de una compra, del panel, de una semilla o de un script. Una prueba falla si otro archivo escribe `sitios_vivos.dominio`.
+- `sitios_vivos.dominio` significa "ya comprobado": lo llena `confirmarDominio()` cuando el dominio **y su www** tienen certificado válido y la página abre. Antes de eso, las ligas y los avisos usan la dirección de siempre; nunca se anuncia el dominio.
+- El servicio `dominios` pide el certificado solo cuando el DNS público ya apunta a nuestro servidor, lo comprueba entrando al servidor (no por DNS), lo vuelve a pedir espaciado si falta (límites de Let's Encrypt) y repasa todos los dominios cada 5 minutos. Si no se logra, el equipo recibe un aviso.
+- Guardar igual una ruta en Easypanel no vuelve a pedir el certificado: hay que apagar y prender HTTPS (`easypanelPedirCertificado`).
+- Pruebas: `dominios/test` y `backend/test/certificados_pg.test.mjs`.
+
 ## Pendiente
 
 Agentes de IA de Base44 (`agents.*`), conectores OAuth de Base44 (`connectors.*`), pagos de Base44 (`payments.*`), `importEntities` (CSV).

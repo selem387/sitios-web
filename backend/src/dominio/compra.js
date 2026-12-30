@@ -12,6 +12,7 @@ import * as GD from './godaddy.js';
 import * as ST from './stripe.js';
 import { precioCliente, pesos } from './precio.js';
 import { conectar, estadoConexion, conexionConfigurada } from './conexion.js';
+import { dominioDelSitio } from './certificados.js';
 import { disenoElegido } from '../panel/sitios.js';
 
 const dormir = (ms) => new Promise((r) => setTimeout(r, ms));
@@ -218,7 +219,7 @@ async function conectarCompra(compraId) {
     const e = await db.obtener(c.entrevista_id);
     const t = await conectar({ dominio: c.dominio, sesionId: c.entrevista_id, elegido: disenoElegido(e?.brief) });
     await guardar(c.id, { estado: 'conectando', conexion: t });
-    await patchFlujo(c.entrevista_id, { estado: 'conectando' });
+    await patchFlujo(c.entrevista_id, { estado: 'conectando', conectando_desde: new Date().toISOString() });
   } catch (e) {
     if (e.status === 409) { await guardar(c.id, { estado: 'conectando' }); return; }
     if (e.status === 425) { await guardar(c.id, { estado: 'esperando_eleccion' }); return; }
@@ -271,9 +272,11 @@ export async function cronCompras() {
     try {
       const t = await estadoConexion(c.dominio);
       if (t?.estado === 'listo') {
+        if (!(await dominioDelSitio(c.entrevista_id, c.dominio))) { await revisar(c, 'El dominio ya quedó, pero su sitio tiene puesta otra dirección', { sinReembolso: true }); continue; }
         await guardar(c.id, { estado: 'lista', conexion: t });
         await patchFlujo(c.entrevista_id, { estado: 'lista', url: t.resultado?.url || `https://${c.dominio}/` });
-        await avisar(c.entrevista_id, [`Tu página ya se ve en tu dirección 🎉\nhttps://${c.dominio}/\n\nÁbrela en tu celular. En unos minutos te mando aquí la liga para administrarla.`], { evento: 'dominio_listo', datos: { compra_id: c.id } });
+        const entregada = (await db.obtener(c.entrevista_id))?.brief?.administracion?.estado === 'entregado';
+        await avisar(c.entrevista_id, [`Tu página ya se ve en tu dirección 🎉\nhttps://${c.dominio}/\n\nÁbrela en tu celular.${entregada ? ' Tu administrador es el mismo que ya tienes.' : ' En unos minutos te mando aquí la liga para administrarla.'}`], { evento: 'dominio_listo', datos: { compra_id: c.id } });
       } else if (t?.estado === 'error' || t?.estado === 'interrumpido') {
         if (Date.now() - new Date(c.actualizado).getTime() > 3600e3) await revisar(c, `El microservicio dominios terminó en ${t.estado}: ${t.error || ''}`, { sinReembolso: true });
       }

@@ -32,6 +32,9 @@ jobs:
       # Como en producción (Dockerfile): los videos de los sitios se convierten con ffmpeg.
       - run: sudo apt-get update && sudo apt-get install -y --no-install-recommends ffmpeg
       - run: npm ci
+      # El certificado de cada dominio asignado (servicio dominios); va primero porque tarda segundos.
+      - run: npm ci && npm test
+        working-directory: dominios
       - run: npm test
 
   # Un PR de opción (rama opcion/<nombre>) solo puede tocar la carpeta de esa opción.

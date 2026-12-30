@@ -118,7 +118,7 @@ test('con Postgres: la página del menú de un restaurante sale del panel (menú
   await edb.crear({ id, usuario_id: 'u-mf', canal: 'web' });
   const opcion = { etiqueta: 'AI', letra: 'AI', paleta: { bg: '#FAF7F0', fg: '#8B1A1A', primary: '#8B1A1A' }, tipografia: { titulos: 'Instrument Serif', cuerpo: 'DM Sans' } };
   await edb.guardar(id, { brief: { negocio: { nombre: 'La Trankera Prueba', arquetipo: 'restaurante' }, contacto: { whatsapp: '9991112233' }, marca: { propuestas: { elegido: 'AI', opciones: [opcion] } } } });
-  let sv = await S.crearSitioVivo(await edb.obtener(id), { dominio: 'latrankera.test' });
+  let sv = (await S.crearSitioVivo(await edb.obtener(id), {}), (await edb.q(`UPDATE sitios_vivos SET dominio='latrankera.test' WHERE entrevista_id=$1 RETURNING *`, [id])).rows[0]);
   sv = await S.guardarSeccion(sv, 'menu', MENU);
   sv = await S.guardarSeccion(sv, 'promociones', { items: PROMOS.slice(0, 2) });
   const e = await edb.obtener(id);
@@ -136,7 +136,7 @@ test('con Postgres: la página del menú de un restaurante sale del panel (menú
   const otro = crypto.randomUUID();
   await edb.crear({ id: otro, usuario_id: 'u-mf2', canal: 'web' });
   await edb.guardar(otro, { brief: { negocio: { nombre: 'Dentista', arquetipo: 'salud' }, marca: { propuestas: { elegido: 'AI', opciones: [opcion] } } } });
-  const sv2 = await S.crearSitioVivo(await edb.obtener(otro), { dominio: 'dentista.test' });
+  const sv2 = (await S.crearSitioVivo(await edb.obtener(otro), {}), (await edb.q(`UPDATE sitios_vivos SET dominio='dentista.test' WHERE entrevista_id=$1 RETURNING *`, [otro])).rows[0]);
   assert.equal(await menuFormal(await edb.obtener(otro), sv2, html), null);
 });
 

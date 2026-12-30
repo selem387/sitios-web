@@ -15,6 +15,7 @@ import * as GD from '../dominio/godaddy.js';
 import { precioCliente, pesos } from '../dominio/precio.js';
 import { patchFlujo, leerFlujo, borrarFlujo, cotizarParaCliente, crearCompra, ligaDePago, registrarIncluida, revisarPago, obtener as obtenerCompra } from '../dominio/compra.js';
 import { conectar, estadoConexion, conexionConfigurada } from '../dominio/conexion.js';
+import { dominioDelSitio } from '../dominio/certificados.js';
 import { stripeConfigurado } from '../dominio/stripe.js';
 import { disenoElegido } from '../panel/sitios.js';
 
@@ -608,8 +609,8 @@ async function revisarYConectar(e, f, { desdeChat }) {
       return null;
     }
     if (err.status !== 409) { console.error('conectar propio', err.message); if (desdeChat) return { textos: ['Ya veo tu dirección apuntando bien ✅. Tuve un problema al conectarla; lo reintento en unos minutos y te aviso.'], seguirConAri: false }; return null; } }
-  await patchFlujo(e.id, { estado: 'conectando' });
-  const extra = r.ok_www ? '' : ` (falta el cambio de *www*; sin él, solo funcionará escrito sin www)`;
+  await patchFlujo(e.id, { estado: 'conectando', conectando_desde: f.conectando_desde || new Date().toISOString() });
+  const extra = r.ok_www ? '' : ` (falta el registro de *www*: tipo *CNAME*, nombre *www*, valor *${f.dominio}*)`;
   const textos = [`¡Listo, ya veo *${f.dominio}* apuntando a nuestro servidor! ✅${extra} La estoy conectando con tu página y activando el candado de seguridad; tarda unos minutos y te aviso aquí.`];
   if (desdeChat) return { textos, seguirConAri: false };
   await avisar(e.id, textos, { evento: 'dominio_apuntado' });
@@ -713,9 +714,15 @@ export async function cronDominiosPropios() {
       } else if (f.estado === 'conectando') {
         const t = await estadoConexion(f.dominio);
         if (t?.estado === 'listo') {
+          // Si mientras tanto el equipo le puso otra dirección, esta ya no se anuncia.
+          if (!(await dominioDelSitio(id, f.dominio))) { await patchFlujo(id, { estado: 'abandonado' }); continue; }
           await patchFlujo(id, { estado: 'lista', url: t.resultado?.url || `https://${f.dominio}/` });
           const entregada = (await db.obtener(id))?.brief?.administracion?.estado === 'entregado';
           await avisar(id, [`Tu página ya se ve en tu dirección 🎉\nhttps://${f.dominio}/\n\nÁbrela en tu celular.${entregada ? ' Tu administrador es el mismo que ya tienes.' : ' En unos minutos te mando aquí la liga para administrarla.'}`], { evento: 'dominio_listo' });
+        } else if (t?.estado === 'espera_certificado' && t.resultado?.falta_www && !f.aviso_www) {
+          // Su dirección ya tiene certificado, pero sin el registro de www no está completa: se le dice solo ese paso.
+          await patchFlujo(id, { aviso_www: true });
+          await avisar(id, [`Vamos bien con *${f.dominio}*. Falta un registro para que también abra escribiendo *www*: en el mismo lugar donde pusiste el *A*, agrega uno tipo *CNAME*, con nombre *www* y valor *${f.dominio}*. En cuanto lo vea termino y te aviso aquí.`], { evento: 'dominio_falta_www' });
         } else if (t?.estado === 'error' || t?.estado === 'interrumpido') {
           const n = (f.intentos_conexion || 0) + 1;
           if (n >= 3) {

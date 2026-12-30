@@ -194,6 +194,8 @@ export async function initEntrevista() {
   const cronDominios = async () => {
     await import('../prospectos/publicacion_pagada.js').then((m) => m.cronPublicacion()).catch((err) => console.error('cron publicación pagada', err));
     await import('../prospectos/suscripcion_prospecto.js').then((m) => m.cronPausas()).catch((err) => console.error('cron pausas', err));
+    // Primero los certificados: nada de lo que sigue avisa de un dominio que no haya pasado la revisión.
+    await import('../dominio/certificados.js').then((m) => m.cronCertificados()).catch((err) => console.error('cron certificados', err.message));
     await cronCompras().catch((err) => console.error('cron compras', err));
     await cronDominiosPropios().catch((err) => console.error('cron dominios propios', err));
     await cronEntregas().catch((err) => console.error('cron entregas', err)); // acceso del dueño cuando su página ya está en su dominio

@@ -15,7 +15,8 @@ import { config } from '../config.js';
 import { HttpError } from '../util.js';
 import * as db from '../entrevista/db.js';
 import { analizarAsset, VERSION as VERSION_ANALISIS } from '../generador/materiales.js';
-import { asignarDominio, registrarModo } from '../generador/dominios.js';
+import { registrarModo } from '../generador/dominios.js';
+import { ponerDominioEnSitio } from '../dominio/certificados.js';
 import { procesarMateriales } from '../generador/materiales.js';
 import * as S from './sitios.js';
 import * as A from './sesion.js';
@@ -489,7 +490,9 @@ async function servirBlog(c, sv, slug, { previa }) {
 /** Modo "vivo" del middleware de dominios. */
 export async function modoVivo(c, reg, next, host) {
   await S.migrarPanel();
-  const sv = (await q(`SELECT * FROM sitios_vivos WHERE dominio=$1`, [host])).rows[0];
+  let sv = (await q(`SELECT * FROM sitios_vivos WHERE dominio=$1`, [host])).rows[0];
+  // Dominio recién puesto: su certificado se comprueba abriendo la página, así que ya la enseña aunque sus ligas todavía no lo usen.
+  if (!sv && reg?.entrevista_id) sv = (await q(`SELECT * FROM sitios_vivos WHERE entrevista_id=$1`, [reg.entrevista_id])).rows[0];
   if (sv?.estado === 'pausado') return c.html('<!doctype html><html lang="es"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="robots" content="noindex"><title>Sitio en pausa</title></head><body style="font-family:system-ui,sans-serif;display:grid;place-items:center;min-height:90vh;margin:0;color:#333;text-align:center;padding:24px"><div><h1 style="font-size:22px">Este sitio está en pausa por el momento</h1><p style="font-size:16px">Vuelve pronto.</p></div></body></html>', 503, { 'retry-after': '86400' });
   if (!sv || sv.estado !== 'activo') return c.text('Sitio no disponible', 404);
   const ruta = c.req.path.replace(/\/+$/, '') || '/';
@@ -549,6 +552,8 @@ export function registerPanelRoutes(app, wrap) {
     if (!sv) return c.text('No encontrado', 404);
     const base = `/s/${sv.slug}`;
     const ruta = c.req.path.slice(base.length).replace(/\/+$/, '') || '/';
+    // La liga que ya se le había dado lleva a su dirección cuando esta ya quedó.
+    if (ruta === '/' && sv.dominio && sv.url_publica && !c.req.query('v')) return c.redirect(`https://${sv.dominio}/`, 301);
     if (ruta === '/') return servirSitio(c, sv, { previa: !sv.url_publica });
     const mver = ruta.match(/^\/v\/([A-Za-z])$/); // versión de trabajo para comparar (24-nov-2026)
     if (mver) return servirSitio(c, sv, { previa: true, letra: mver[1].toUpperCase() });
@@ -615,13 +620,9 @@ export function registerPanelRoutes(app, wrap) {
     const b = await c.req.json().catch(() => ({}));
     const dominio = b.dominio ? String(b.dominio).toLowerCase().replace(/^https?:\/\//, '').replace(/\/.*$/, '') : null;
     if (dominio && !/^[a-z0-9-]+(\.[a-z0-9-]+)+$/.test(dominio)) throw new HttpError(400, 'dominio inválido');
-    let sv = await S.crearSitioVivo(e, { dominio, slug: b.slug }).catch((x) => { throw new HttpError(x.status || 500, x.message); });
-    if (dominio && sv.dominio !== dominio) sv = (await q(`UPDATE sitios_vivos SET dominio=$2, actualizado=now() WHERE id=$1 RETURNING *`, [sv.id, dominio])).rows[0];
-    if (dominio) {
-      await asignarDominio({ dominio, entrevista_id: e.id, modo: 'vivo', datos: { nombre: e.brief?.negocio?.nombre, sitio_vivo_id: sv.id } });
-      // Si el dominio ya tiene HTTPS, el acceso se entrega de una vez; si no, lo hace el cron en cuanto responda.
-      entregarAcceso(e.id, { dominio, panel: 'panel_propio', sitio_vivo_id: sv.id }).catch((x) => console.error('entrega', x.message));
-    }
+    const sv = await S.crearSitioVivo(e, { slug: b.slug }).catch((x) => { throw new HttpError(x.status || 500, x.message); });
+    // El dominio queda anotado; sus ligas y el acceso del dueño salen cuando su certificado ya pasó la revisión (cron).
+    if (dominio && sv.dominio !== dominio) await ponerDominioEnSitio({ sv, entrevista: e, dominio });
     return { sitio_vivo_id: sv.id, slug: sv.slug, previa: `${config.publicUrl}/s/${sv.slug}`, panel_previa: `${config.publicUrl}/s/${sv.slug}/admin`, dominio: sv.dominio, url: sv.dominio ? `https://${sv.dominio}/` : null, admin: sv.dominio ? `https://${sv.dominio}/admin` : null, admin_email: sv.admin_email };
   }));
 

@@ -1,8 +1,8 @@
 // Microservicio "dominios" (proyecto Easypanel sitios-web).
-// Conecta el dominio de un cliente a sus 6 propuestas de diseño, de punta a punta:
-//   1 validar (GoDaddy confirma que el dominio está en la cuenta)  2 propuestas (reusar o generar)
-//   3 mapeo dominio→propuestas + capturas  4 Easypanel (apex + www, Let's Encrypt)  5 DNS GoDaddy (@ y www)
-//   6 propagación (Google DNS)  7 HTTPS válido (reintenta el certificado si sale autofirmado)  → listo
+// Conecta el dominio de un cliente a su sitio, de punta a punta:
+//   1 validar el DNS  2 mapeo dominio→sitio  3 rutas en Easypanel (dominio + www, sin certificado)  4 DNS (@ y www)
+//   5 propagación  6 certificado del dominio y de www, comprobado entrando a nuestro servidor (certificados.js) → listo
+//   Lo que no queda listo ahí lo sigue la vigilancia (cada 5 min): vuelve a pedirlo espaciado y avisa si no se logra.
 // API (header X-API-Key = DOMINIOS_API_KEY):
 //   POST /v1/dominios {dominio, sesion_id?, modo?: 'vivo'|'chat', logo_url?, dns?: 'auto'|'cliente'}
 //   'vivo': el dominio muestra SOLO la opción que eligió el cliente (sitio en vivo + panel). Las 6 propuestas nunca se montan
@@ -11,6 +11,7 @@
 //   DNS: GoDaddy (GODADDY_PAT) o Cloudflare (CLOUDFLARE_API_TOKEN), detectado por nameservers.
 //   GET  /v1/dominios/:dominio                                    → último trabajo con pasos
 //   GET  /v1/dominios/:dominio/dns                                → registros actuales en GoDaddy
+//   POST /v1/certificados {dominios:[...], ya?}                   → estado del certificado de cada dominio asignado + alertas
 //   GET  /health
 import { Hono } from 'hono';
 import { serve } from '@hono/node-server';
@@ -18,6 +19,9 @@ import pg from 'pg';
 import crypto from 'node:crypto';
 import * as P from './proveedores.js';
 import * as DNS from './dns.js';
+import { crearCertificados, ESQUEMA } from './certificados.js';
+import { revisarHost } from './revision.js';
+import { ejecutarTrabajo } from './trabajo.js';
 
 const PORT = Number(process.env.PORT || 8080);
 const API_KEY = process.env.DOMINIOS_API_KEY || '';
@@ -29,81 +33,58 @@ await q(`CREATE TABLE IF NOT EXISTS dominios_trabajos (
   pasos jsonb NOT NULL DEFAULT '[]', error text, resultado jsonb, creado timestamptz NOT NULL DEFAULT now(), actualizado timestamptz NOT NULL DEFAULT now())`);
 await q(`CREATE INDEX IF NOT EXISTS dominios_trabajos_dom_idx ON dominios_trabajos (dominio, id DESC)`);
 // Trabajos que quedaron a medias por un reinicio: se marcan para que se puedan relanzar.
-await q(`UPDATE dominios_trabajos SET estado='interrumpido', actualizado=now() WHERE estado IN ('pendiente','en_curso')`);
+// Los que ya habían puesto el DNS no se repiten: solo les falta el certificado y de eso se encarga la vigilancia.
+await q(`UPDATE dominios_trabajos SET estado=CASE WHEN pasos @> '[{"paso":"dns"}]' THEN 'espera_certificado' ELSE 'interrumpido' END, actualizado=now() WHERE estado IN ('pendiente','en_curso')`);
+await q(ESQUEMA);
 
-const dormir = (ms) => new Promise((r) => setTimeout(r, ms));
 const enCurso = new Set();
+const guardarTrabajo = (id) => ({ estado, pasos, resultado = null, error = null }) => q(`UPDATE dominios_trabajos SET estado=$2, pasos=$3, resultado=COALESCE($4,resultado), error=$5, actualizado=now() WHERE id=$1`,
+  [id, estado, JSON.stringify(pasos), resultado ? JSON.stringify(resultado) : null, error]);
 
-async function ejecutar(id, { dominio, sesion_id, regenerar, logo_url, modo, dnsCliente }) {
-  const pasos = [];
-  const paso = async (nombre, datos = {}) => {
-    pasos.push({ paso: nombre, t: new Date().toISOString(), ...datos });
-    await q(`UPDATE dominios_trabajos SET pasos=$2, estado='en_curso', actualizado=now() WHERE id=$1`, [id, JSON.stringify(pasos)]);
-  };
-  enCurso.add(dominio);
-  try {
-    // 1) Proveedor DNS (GoDaddy o Cloudflare, por nameservers) y acceso a la zona con el token.
-    //    dns='cliente': el dueño ya cambió sus registros en su propio proveedor; aquí no se toca DNS.
-    const raiz = DNS.partes(dominio).nombre === '@';
-    if (dnsCliente) await paso('validado', { proveedor: 'cliente', ips: await DNS.dnsPublico(dominio) });
-    else {
-      const zonaInfo = await DNS.registros(dominio);
-      await paso('validado', { proveedor: zonaInfo.proveedor, zona: zonaInfo.zona, registros: zonaInfo.registros.length });
-    }
+const certificados = crearCertificados({
+  q,
+  hosts: (d) => (DNS.partes(d).nombre === '@' ? [d, `www.${d}`] : [d]),
+  dns: DNS.apuntaAqui,
+  revisar: (h) => revisarHost(h, { ip: P.C.ip }),
+  pedir: P.easypanelPedirCertificado,
+});
 
-    if (false) {
-      // 2) (retirado 8-nov-2026) Propuestas: reutiliza las de la sesión salvo que se pida regenerar.
-      const s = await P.sesion(sesion_id);
-      let token = s?.brief?.marca?.propuestas?.token;
-      if (!token || regenerar) {
-        const r = await P.generarPropuestas(sesion_id, { logo_url, token: regenerar ? token : undefined });
-        token = r.token;
-        await paso('propuestas_generadas', { token, opciones: r.opciones?.length });
-      } else await paso('propuestas_existentes', { token });
-    }
+async function ejecutar(id, datos) {
+  enCurso.add(datos.dominio);
+  try { await ejecutarTrabajo(datos, { DNS, P, certificados, guardar: guardarTrabajo(id) }); }
+  catch (e) { console.error('dominio', datos.dominio, e); }
+  finally { enCurso.delete(datos.dominio); }
+}
 
-    // 3) Mapeo dominio → contenido (propuestas con capturas para el selector, o el chat de Ari).
-    const m = await P.mapearDominio(dominio, sesion_id, logo_url, modo);
-    const modoReal = m.modo || modo; // 'vivo' si el cliente ya eligió diseño
-    await paso('mapeo', { modo: modoReal, opciones: m.opciones?.length });
+/** Trabajos que quedaron esperando su certificado: en cuanto el dominio y su www pasan la revisión, quedan listos. */
+async function cerrarTrabajos() {
+  const r = await q(`SELECT DISTINCT ON (dominio) id, dominio, estado, pasos, resultado FROM dominios_trabajos ORDER BY dominio, id DESC`);
+  for (const t of r.rows.filter((x) => x.estado === 'espera_certificado' && !enCurso.has(x.dominio))) {
+    const c = await certificados.guardado(t.dominio);
+    if (!c) continue;
+    const { falta_www, ...antes } = t.resultado || {};
+    const resultado = { url: `https://${t.dominio}/`, ...antes, hosts: c.hosts, ...(c.falta_www ? { falta_www: true } : {}) };
+    if (c.listo) await guardarTrabajo(t.id)({ estado: 'listo', pasos: [...t.pasos, { paso: 'listo', t: new Date().toISOString() }], resultado });
+    else await guardarTrabajo(t.id)({ estado: t.estado, pasos: t.pasos, resultado });
+  }
+}
 
-    // 4) Easypanel: rutas de Traefik con Let's Encrypt (apex + www, o solo el subdominio).
-    await paso('easypanel', await P.easypanelDominios(raiz ? [dominio, `www.${dominio}`] : [dominio]));
-
-    // 5) DNS en el proveedor del cliente (salvo que lo haya hecho él).
-    if (dnsCliente) await paso('dns', { omitido: 'lo configuró el cliente' });
-    else await paso('dns', await DNS.apuntar(dominio));
-
-    // 6) Propagación: Google DNS debe responder solo la IP del servidor (hasta 30 min).
-    let ips = [];
-    for (let i = 0; i < 90; i++) {
-      ips = await DNS.dnsPublico(dominio);
-      if (ips.length && ips.every((x) => x === P.C.ip)) break;
-      await dormir(20000);
-    }
-    await paso('propagacion', { ips });
-
-    // 7) HTTPS: si el certificado sale autofirmado (Let's Encrypt validó antes de propagar), se vuelve a pedir.
-    let v = null, reintentos = 0;
-    for (let i = 0; i < 45; i++) {
-      v = await P.verificarHttps(dominio, modoReal === 'chat' ? /Ari/ : modoReal === 'vivo' ? /<\/html>/i : /Elige el diseño/);
-      if (v.ok) break;
-      if (v.tls && i > 0 && i % 9 === 0 && reintentos < 3) {
-        await P.easypanelReintentarCertificado(dominio).catch(() => {});
-        if (raiz) await P.easypanelReintentarCertificado(`www.${dominio}`).catch(() => {});
-        reintentos++;
-        await paso('certificado_reintento', { intento: reintentos });
-      }
-      await dormir(20000);
-    }
-    if (!v?.ok) throw new Error(`HTTPS no quedó listo: ${JSON.stringify(v)}`);
-    const resultado = { url: `https://${dominio}/`, modo: modoReal, ...(modoReal === 'propuestas' ? { propuestas: 'abcdef'.split('').map((l) => `https://${dominio}/${l}`) } : {}) };
-    await paso('listo', resultado);
-    await q(`UPDATE dominios_trabajos SET estado='listo', resultado=$2, actualizado=now() WHERE id=$1`, [id, JSON.stringify(resultado)]);
-  } catch (e) {
-    await q(`UPDATE dominios_trabajos SET estado='error', error=$2, pasos=$3, actualizado=now() WHERE id=$1`, [id, String(e.message).slice(0, 1000), JSON.stringify(pasos)]);
-    console.error('dominio', dominio, e);
-  } finally { enCurso.delete(dominio); }
+// asignados: los que la API tiene puestos en algún sitio, llegue por donde llegue (null: todavía no manda su lista). nuevos: recién puestos.
+let asignados = null, vigilando = null;
+const nuevos = new Set();
+/** Repasa todos los dominios: los que tienen trabajo, los que la API tiene asignados y los que ya tienen ruta en el servidor. */
+export function vigilar() {
+  vigilando ||= (async () => {
+    const recien = new Set(nuevos); // recién asignados: se revisan completos aunque ya se conocieran
+    const filas = (await q(`SELECT DISTINCT ON (dominio) dominio, estado FROM dominios_trabajos ORDER BY dominio, id DESC`)).rows, trabajos = filas.filter((x) => ['listo', 'espera_certificado'].includes(x.estado)).map((x) => x.dominio);
+    // A las direcciones propias y a los sitios en pausa se les cuida el certificado; que la página abra solo se le exige al sitio de un cliente.
+    const exigir = new Set([...(asignados || []), ...nuevos, ...filas.filter((x) => x.estado === 'espera_certificado').map((x) => x.dominio)]);
+    const rutas = (await P.easypanelHosts().catch((e) => { console.error('[certificado] rutas', e.message); return []; })).map((h) => h.replace(/^www\./, ''));
+    const r = await certificados.vigilar([...exigir, ...trabajos, ...rutas].filter((d) => !enCurso.has(d)), { soloCertificado: (d) => asignados !== null && !exigir.has(d), estricto: (d) => recien.has(d) });
+    await cerrarTrabajos();
+    return r;
+  })().finally(() => { vigilando = null; });
+  return vigilando;
 }
 
 const app = new Hono();
@@ -121,7 +102,7 @@ app.post('/v1/dominios', async (c) => {
   if (modo === 'vivo' && !/^[0-9a-f-]{36}$/.test(String(b.sesion_id || ''))) return c.json({ error: 'sesion_id inválido' }, 400);
   if (enCurso.has(dominio)) return c.json({ error: 'ya hay un trabajo en curso para ese dominio' }, 409);
   const r = await q(`INSERT INTO dominios_trabajos (dominio, sesion_id, estado) VALUES ($1,$2,'pendiente') RETURNING id`, [dominio, b.sesion_id || null]);
-  ejecutar(r.rows[0].id, { dominio, sesion_id: b.sesion_id || null, regenerar: !!b.regenerar, logo_url: b.logo_url || undefined, modo, dnsCliente: b.dns === 'cliente' });
+  ejecutar(r.rows[0].id, { dominio, sesion_id: b.sesion_id || null, logo_url: b.logo_url || undefined, modo, dnsCliente: b.dns === 'cliente' });
   return c.json({ trabajo_id: r.rows[0].id, dominio, modo, estado: 'pendiente', consulta: `/v1/dominios/${dominio}` }, 202);
 });
 
@@ -134,5 +115,24 @@ app.get('/v1/dominios/:dominio/dns', async (c) => {
   try { return c.json(await DNS.registros(limpiar(c.req.param('dominio')))); }
   catch (e) { return c.json({ error: e.message }, 502); }
 });
+
+// La API manda la lista completa de dominios asignados a sitios (chat, compra, panel, semillas, scripts). Con ya:true se revisan ahora.
+app.post('/v1/certificados', async (c) => {
+  const b = await c.req.json().catch(() => ({}));
+  const lista = [...new Set((Array.isArray(b.dominios) ? b.dominios : []).map(limpiar).filter((d) => /^[a-z0-9-]+(\.[a-z0-9-]+)+$/.test(d)))].slice(0, 500);
+  if (b.ya) { for (const d of lista) nuevos.add(d); vigilar().catch((e) => console.error('[certificado]', e.message)); }
+  else { asignados = new Set(lista); nuevos.clear(); }
+  const estados = [];
+  for (const d of lista) estados.push(await certificados.guardado(d) || { dominio: d, listo: false, hosts: [] });
+  return c.json({ dominios: estados, alertas: b.ya ? [] : await certificados.alertas() });
+});
+
+app.post('/v1/certificados/vistas', async (c) => {
+  const b = await c.req.json().catch(() => ({}));
+  await certificados.alertasVistas((Array.isArray(b.hosts) ? b.hosts : []).map(String).slice(0, 500));
+  return c.json({ ok: true });
+});
+
+setTimeout(() => { vigilar().catch((e) => console.error('[certificado]', e.message)); setInterval(() => vigilar().catch((e) => console.error('[certificado]', e.message)), 5 * 60e3); }, 30e3);
 
 serve({ fetch: app.fetch, port: PORT, hostname: '0.0.0.0' }, () => console.log(`dominios escuchando en :${PORT}`));

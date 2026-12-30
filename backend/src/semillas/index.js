@@ -185,14 +185,13 @@ export const normalizarDominio = (d) => String(d || '').toLowerCase().trim().rep
 export async function conectarDominio(sv, e, dominioCrudo) {
   const dominio = normalizarDominio(dominioCrudo);
   if (!/^[a-z0-9-]+(\.[a-z0-9-]+)+$/.test(dominio)) throw new Error(`dominio inválido: ${dominioCrudo}`);
-  if (sv.dominio === dominio) return null;
-  const { q } = db;
-  await q(`UPDATE sitios_vivos SET dominio=$2, actualizado=now() WHERE id=$1`, [sv.id, dominio]);
-  const { asignarDominio } = await import('../generador/dominios.js');
-  await asignarDominio({ dominio, entrevista_id: e.id, modo: 'vivo', datos: { nombre: e.brief?.negocio?.nombre || e.nombre, sitio_vivo_id: sv.id } });
+  const C = await import('../dominio/certificados.js');
+  if (sv.dominio === dominio || await C.yaPuesto(sv.id, dominio)) return null;
   let dns;
   try { const { apuntarDominio } = await import('../generador/dns_godaddy.js'); dns = await apuntarDominio(dominio); }
   catch (x) { dns = { ok: false, error: x.message }; }
+  // Después del DNS: el certificado se pide cuando el dominio ya apunta aquí.
+  await C.ponerDominioEnSitio({ sv, entrevista: e, dominio });
   await db.evento(e.id, 'semilla_dominio', { dominio, sitio_vivo_id: sv.id, dns });
   return { dominio, dns };
 }

@@ -8,6 +8,10 @@ test('detecta ligas y @usuario solo si se preguntó por redes', () => {
   assert.equal(detectarLigas('@toolattemid'), null);
   assert.deepEqual(detectarLigas('en insta @toolattemid', { preguntoRedes: true }), { facebook: null, instagram: 'https://www.instagram.com/toolattemid/' });
   assert.equal(detectarLigas('no tengo face', { preguntoRedes: true }), null);
+  // 30-dic-2026, Tacuara: "instalación" terminó como la cuenta @laci en su página.
+  for (const x of ['integra estrategia, creatividad, producción e instalación para garantizar campañas', 'Instalamos vallas', 'igual que antes', 'es la faceta que mas nos gusta', 'instalaciones propias']) assert.equal(detectarLigas(x, { preguntoRedes: true }), null, x);
+  assert.equal(detectarLigas('insta: tacuara.mx', { preguntoRedes: true })?.instagram, 'https://www.instagram.com/tacuara.mx/');
+  assert.equal(detectarLigas('ig=casa_luz', { preguntoRedes: true })?.instagram, 'https://www.instagram.com/casa_luz/');
 });
 
 test('llena solo lo vacío y no pisa al cliente', () => {

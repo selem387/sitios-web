@@ -26,9 +26,10 @@ export function detectarLigas(texto, { preguntoRedes = false } = {}) {
   if (preguntoRedes) {
     // "@toolattemid", "en insta toolattemid", "face: ToolatteMerida"
     const conRed = (re) => t.match(re)?.[1] || null;
+    // "producción e instalación" se leía como la cuenta "laci" (30-dic-2026, Tacuara): la palabra tiene que terminar ahí.
     // Con límite de palabra: "contigo." se leía como ig="o." y relanzaba la extracción (10-nov-2026).
-    igArroba = !ig ? (conRed(/(?:^|[^\p{L}])(?:insta(?:gram)?|ig)\s*(?:es|:|=)?\s*@?([A-Za-z0-9._]{3,30})/iu) || conRed(/(?:^|\s)@([A-Za-z0-9._]{2,30})/)) : null;
-    fbNombre = !fb ? conRed(/(?:^|[^\p{L}])(?:face(?:book)?|fb)\s*(?:es|:|=)?\s*@?([A-Za-z0-9.]{3,60})/iu) : null;
+    igArroba = !ig ? (conRed(/(?:^|[^\p{L}])(?:insta(?:gram)?|ig)(?![\p{L}])\s*(?:es|:|=)?\s*@?([A-Za-z0-9._]{3,30})/iu) || conRed(/(?:^|\s)@([A-Za-z0-9._]{2,30})/)) : null;
+    fbNombre = !fb ? conRed(/(?:^|[^\p{L}])(?:face(?:book)?|fb)(?![\p{L}])\s*(?:es|:|=)?\s*@?([A-Za-z0-9.]{3,60})/iu) : null;
   }
   const facebook = fb || (fbNombre && !/^(es|no|si|sí|tengo|como|el|la)$/i.test(fbNombre) ? `https://www.facebook.com/${fbNombre}` : null);
   const instagram = ig || (igArroba ? `https://www.instagram.com/${igArroba}/` : null);

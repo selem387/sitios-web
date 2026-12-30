@@ -174,6 +174,12 @@ if (process.env.NODE_ENV !== 'test') setTimeout(() => import('./panel/fotos_plat
 if (process.env.NODE_ENV !== 'test') setTimeout(() => import('./panel/tacuara_sitio.js').then((m) => m.tacuaraUnaVez()).catch((err) => console.error('[tacuara]', err.message)), 20000).unref?.();
 // Qué tan bien entiende la IA los pedidos (entrevista/evalua_interprete.js): conversaciones armadas, no toca a ningún cliente. Una vez por versión.
 if (process.env.NODE_ENV !== 'test') setTimeout(() => Promise.all([import('./panel/fotos_platillos.js'), import('./entrevista/evalua_interprete.js')]).then(([F, V]) => F.unaVez('evalua_interprete_v2', () => V.evaluarYContar({ modelos: [undefined] }))).catch((err) => console.error('[interprete eval]', err.message)), 45000).unref?.();
+// Cuentas de Instagram que en realidad eran un pedazo de otra palabra ("instalación" → @laci). Solo lee; queda en el registro.
+if (process.env.NODE_ENV !== 'test') setTimeout(() => Promise.all([import('./panel/fotos_platillos.js'), import('./entrevista/db.js')]).then(([F, D]) => F.unaVez('instagram_inventados_v1', async () => {
+  const r = await D.q(`SELECT e.id, e.brief#>>'{negocio,nombre}' AS nombre, e.brief#>>'{contacto,redes,instagram}' AS ig, s.slug FROM entrevistas e LEFT JOIN sitios_vivos s ON s.entrevista_id=e.id
+    WHERE lower(e.brief#>>'{contacto,redes,instagram}') ~ '(^|/)(laci|lamos|lado|lada|lar|lan|ual|uales)/?$'`);
+  console.log(`[instagram inventado] ${r.rows.length}: ${r.rows.map((x) => `${x.nombre} (${x.slug || 'sin sitio'}) ${x.ig}`).join(' · ')}`);
+})).catch((err) => console.error('[instagram inventado]', err.message)), 60000).unref?.();
 // La conversación de Tacuara de punta a punta con un negocio inventado, una vez por versión (panel/prueba_conversacion.js).
 if (process.env.NODE_ENV !== 'test') setTimeout(() => Promise.all([import('./panel/fotos_platillos.js'), import('./panel/prueba_conversacion.js')]).then(([F, P]) => F.unaVez('prueba_conversacion_v1', () => P.correrPrueba())).catch((err) => console.error('[prueba chat]', err.message)), 150000).unref?.();
 registerHostedRoutes(app, ctx, resolveTenant);

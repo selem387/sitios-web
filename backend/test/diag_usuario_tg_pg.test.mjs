@@ -26,7 +26,7 @@ test('diagnóstico del usuario de Telegram de La Trankera: lee todo, no manda na
     await edb.crear({ id, usuario_id: 'tg-8236955927', canal: 'telegram', metadata: { telegram: { usuario: 'juanp' } } });
     await edb.guardar(id, { brief: { negocio: { nombre: 'La Trankera', arquetipo: 'restaurante', whatsapp: '9991112233' }, marca: { propuestas: { elegido: 'AI', opciones: [{ etiqueta: 'AI', letra: 'AI', paleta: { bg: '#FAF7F0', fg: '#1E3A8A', primary: '#1E3A8A' }, tipografia: { titulos: 'Instrument Serif', cuerpo: 'DM Sans' } }] } } } });
     await edb.q(`INSERT INTO mensajes (entrevista_id, rol, contenido) VALUES ($1,'cliente','hola soy de la trankera'), ($1,'agente','¡Hola!'), ($1,'cliente','mi cel es 9995556677')`, [id]);
-    await S.crearSitioVivo(await edb.obtener(id), { dominio: 'latrankera.com.mx' });
+    (await S.crearSitioVivo(await edb.obtener(id), {}), (await edb.q(`UPDATE sitios_vivos SET dominio='latrankera.com.mx' WHERE entrevista_id=$1 RETURNING *`, [id])).rows[0]);
     assert.equal(await F.diagnosticoUsuarioTrankeraUnaVez({ tgFn }), true);
     const todo = lineas.join('\n');
     assert.match(todo, /usuario tg-8236955927/);
