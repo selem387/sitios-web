@@ -266,6 +266,8 @@ export function quiereBaja(texto, { primera = true } = {}) {
   const entero = solo(t), x = sin(t), claro = (y) => NO_ESCRIBAN.some((r) => r.test(y)) || (primera && NO_QUIERE.some((r) => r.test(y)));
   // Dos frases que dicen lo mismo ("No gracias. No nos interesa.") también cuentan.
   const partes = t.split(/[.,;!\n]+/).map(sin).filter(Boolean);
-  if (!t.includes('?') && x && (claro(x) || (partes.length && partes.every(claro)))) return 'baja';
+  // "No, me interesa" y "No, manden más" dicen lo contrario sin la coma: ahí cuenta cada parte por separado.
+  const coma = /^[^a-z]*(?:[a-z ]*[^a-z ]\s*)?no\s*[^a-z\s]/.test(t);
+  if (!t.includes('?') && x && ((!coma && claro(x)) || (partes.length && partes.every(claro)))) return 'baja';
   return entero.length <= 300 && (QUIZA.test(entero) || (primera && QUIZA_PRIMERA.test(x))) ? 'duda' : null;
 }
