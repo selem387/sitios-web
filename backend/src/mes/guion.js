@@ -302,7 +302,8 @@ Mira cada foto con calma y compara cada cosa que dice su descripción.
   return out;
 }
 
-const fotosTexto = (m, uso) => m.fotos.map((f) => `Foto ${f.id}${f.nombre ? ` (${f.nombre})` : ''}: ${f.que || 'sin descripción'}. Usada ${uso.get(f.id) || 0} veces`).join('\n');
+// m.llenan (generar.js, las primeras del anuncio): las verticales; las demás salen chicas sobre un fondo borroso.
+const fotosTexto = (m, uso) => `${m.llenan?.size ? 'Las que dicen VERTICAL se ven a pantalla completa y las demás salen chicas: usa una VERTICAL en la primera escena de cada publicación y en al menos dos en total, aunque ya se hayan usado.\n' : ''}${m.fotos.map((f) => `Foto ${f.id}${f.nombre ? ` (${f.nombre})` : ''}: ${f.que || 'sin descripción'}. ${m.llenan?.has(String(f.id)) ? 'VERTICAL. ' : ''}Usada ${uso.get(f.id) || 0} veces`).join('\n')}`;
 
 const limpiar = (x, m) => ({ angulo: x.angulo, tema: String(x.tema || '').trim(), fuente: { cita: String(x.fuente?.cita || '').trim() },
   escenas: listaDe(x, 'escenas').map((e) => ({ foto: String(e.foto ?? '').replace(/\D/g, ''), pantalla: sinGuion(e.pantalla).trim(), voz: sinGuion(e.voz).replace(/\*/g, '').trim() })),
@@ -357,12 +358,19 @@ export async function comprobar(ps, m, { pedir = pedirJSON, previas = [], ahora 
   return { buenas, rechazos };
 }
 
-const DE_CORTO = new Set('que el la los las texto textos lo sea sean esten este mas corto cortos corta cortas cortito breve breves y sin con tantos tantas tanto menos hashtags hashtag pocos menor hazlo hazlos haz ponle pon publicaciones publicacion todas en de un poco por favor algo'.split(' '));
+const DE_CORTO = new Set('que el la los las texto textos lo sea sean esten este mas muy corto cortos corta cortas cortito cortita cortitos cortitas breve breves y sin con tantos tantas tanto menos hashtags hashtag pocos menor hazlo hazlos haz ponle pon publicaciones publicacion todas en de un poco por favor algo'.split(' '));
+/** ¿Pide que quede más corta? "Quedó muy corto" o "menos corto" es lo contrario. */
+export const pideCorta = (t) => { const x = norm(t); return /\bmenos texto\b|\buna (sola )?(frase|linea)\b/.test(x) || (/\b(cort(o|a|os|as|ito|ita|itos|itas)|breves?)\b/.test(x) && !/\b(menos (cort|breve)|no |se corta|esta |estan |quedo |quedaron |son |demasiado )/.test(x)); };
 /** ¿Lo único que pidió es que sea más corto (y con menos hashtags)? "Menos corto" es lo contrario. */
-export const soloMasCorto = (pide) => pide.length > 0 && pide.every((t) => norm(t).split(' ').every((w) => DE_CORTO.has(w)) && !/menos (cort|breve)/.test(norm(t))) && pide.some((t) => /mas (cort|breve)|cortit/.test(norm(t)));
-const SIN_HASHTAGS = /sin (los |ningun )?hashtags?/, ABREVIADA = /(^|[\s(])(av|avda|dr|dra|sr|sra|srta|lic|ing|arq|col|fracc|esq|sta|sto|no|num|núm|tel|ext|int|blvd|cda|prol|km|aprox|etc|ej|[ap]\. ?m|\p{L})\.$/iu;
+export const soloMasCorto = (pide) => pide.length > 0 && pide.every((t) => norm(t).split(' ').every((w) => DE_CORTO.has(w)) && !/menos (cort|breve)/.test(norm(t))) && pide.some(pideCorta);
+const SIN_HASHTAGS = /sin (los |ningun )?hashtags?/, ABREVIADA = /(^|[\s(])(av|avda|dr|dra|sr|sra|srta|lic|ing|arq|col|fracc|esq|sta|sto|no|num|núm|tel|ext|int|blvd|cda|prol|gral|nte|pte|ote|pza|mtro|mtra|edif|mz|lt|depto|ca|cía|cia|km|aprox|etc|ej|[ap]\. ?m|\p{L})\.$/iu;
+const abierta = (x) => (x.match(/"/g) || []).length % 2 === 1 || (x.match(/[“«]/g) || []).length > (x.match(/[”»]/g) || []).length;
+// "Hay desayunos que se olvidan. Este no.": sin la segunda, la primera dice lo contrario.
+const SEGUIDA = /^(este|esta|estos|estas|ese|esa|esos|esas|no|o|y|e|ni|pero|sino|si no|aquí no|aquí sí|el nuestro|la nuestra|los nuestros|las nuestras|otros?|otras?|nosotros|también|tampoco|menos|excepto|salvo)(?![\p{L}])/iu;
+// Sin su condición, una promoción promete de más.
+const CONDICION = /(?<!\p{L})(s[oó]lo|solamente|[uú]nicamente|v[aá]lid[oa]s?|sucursal|presentando|presenta|excepto|salvo|no aplica|no incluye|hasta agotar|con tu compra|en la compra|previa|m[ií]nim[oa]|condici[oó]n(es)?|restricciones|requisito)(?!\p{L})/iu;
 /** Las frases de un párrafo. No parte después de una abreviatura: "Estamos en Av." no es una frase. */
-const frasesDe = (x) => x.split(/(?<=[.!?…])\s+(?=[\p{Lu}¿¡"“\d])/u).reduce((l, y) => (l.length && ABREVIADA.test(l.at(-1)) ? [...l.slice(0, -1), `${l.at(-1)} ${y}`] : [...l, y]), []);
+const frasesDe = (x) => x.split(/(?<=[.!?…])\s+(?=[\p{Lu}¿¡"“\d])/u).reduce((l, y) => (l.length && (ABREVIADA.test(l.at(-1)) || abierta(l.at(-1))) ? [...l.slice(0, -1), `${l.at(-1)} ${y}`] : [...l, y]), []);
 /** El mismo texto con menos frases. Se quedan la primera, las que traen un dato (números o lo que cita) y, si cabe, la última. → null si así no queda más corto */
 export function acortar(texto, { cita = '', hashtags = 2 } = {}) {
   // Solo se quitan los hashtags del final: a media frase son parte de ella.
@@ -372,10 +380,13 @@ export function acortar(texto, { cita = '', hashtags = 2 } = {}) {
   // Lo que acaba en dos puntos anuncia lo que sigue (una dirección, una lista): sin eso no se entiende, así que se queda completo.
   const anunciada = (i) => l.some((x, j) => j < i && /:$/.test(x.y) && (l[j + 1].b === x.b ? l[i].b === x.b : l[i].b === l[j + 1].b));
   const suyas = new Set(norm(cita).split(' ').filter((w) => w.length > 3)), toca = l.map((x) => norm(x.y).split(' ').filter((w) => suyas.has(w)).length), mas = Math.max(...toca);
-  const fija = l.map((x, i) => i === 0 || /\d/.test(x.y) || (mas > 0 && toca[i] === mas) || (i === 1 && /\?$/.test(l[0].y)) || anunciada(i));
+  const fija = l.map((x, i) => i === 0 || /\d/.test(x.y) || CONDICION.test(x.y) || (mas > 0 && toca[i] === mas) || (i === 1 && /\?$/.test(l[0].y)) || anunciada(i));
+  // La que sigue el hilo de la anterior va con ella, y una cita abierta se queda hasta que cierra.
+  const sigue = l.map((x, i) => i > 0 && (SEGUIDA.test(x.y) || abierta(l.slice(0, i).map((q) => q.y).join(' '))));
+  const completa = (va) => { const w = [...va]; for (let i = l.length - 1; i > 0; i--) if (w[i] && sigue[i]) w[i - 1] = true; for (let i = 1; i < l.length; i++) if (w[i - 1] && sigue[i]) w[i] = true; return w; };
   const arma = (va, tags) => { const pars = new Map(); l.forEach((x, i) => { if (va[i]) pars.set(x.k, [...(pars.get(x.k) || []), x.y]); }); return [...[...pars.values()].map((x) => x.join(' ')), tags].filter(Boolean).join('\n\n'); };
   // Si todo lo que dice hace falta, aunque sea se va el resto de los hashtags: vale más que cambiársela por otra.
-  for (const [tope, tags] of [[0.7, todos], [0.9, todos], [0.9, '']]) for (const va of [fija.map((x, i) => x || i === l.length - 1), fija]) { const x = arma(va, tags); if (x.length >= 40 && x.length <= t.length * tope) return x; }
+  for (const [tope, tags] of [[0.7, todos], [0.9, todos], [0.9, '']]) for (const va of [completa(fija.map((x, i) => x || i === l.length - 1)), completa(fija)]) { const x = arma(va, tags); if (x.length >= 40 && x.length <= t.length * tope) return x; }
   return null;
 }
 /**
@@ -410,9 +421,9 @@ export async function retocar(ps, m, pide, { pedir = pedirJSON, solo = false, ah
     const escenas = de.escenas.map((e, k) => (solo || (igual(e.pantalla, x.escenas[k].pantalla) && igual(e.voz, x.escenas[k].voz)) ? e : { ...e, pantalla: x.escenas[k].pantalla, voz: x.escenas[k].voz })), cta = solo || ['titulo', 'accion', 'voz'].every((k) => igual(de.cta[k], x.cta[k])) ? de.cta : x.cta;
     const p = { ...de, escenas, cta, texto: igual(x.texto, limpiar(de, m).texto) ? de.texto : x.texto, mismoVideo: cta === de.cta && escenas.every((e, k) => e === de.escenas[k]) };
     // El dueño puede quererla más corta de lo que escribimos nosotros.
-    const corta = pide.some((t) => /m[aá]s cort|m[aá]s breve|menos texto|una (sola )?(frase|l[ií]nea)/i.test(t));
-    // No le tocaba (pidió "sin emojis" y esta no tiene): se queda como estaba. A "más corto" siempre le toca. En el segundo intento sí le tocaba: el primero la cambió.
-    if (textosDe(p).join() === textosDe(de).join()) { if (!corta) return rechazo ? null : { ...de, mismoVideo: true, igual: true }; return otra(de, 'no quedó más corta'); }
+    const corta = pide.some(pideCorta);
+    // No le tocaba (pidió "sin emojis" y esta no tiene): se queda como estaba. A "más corto" siempre le toca. Si es la que está viendo, generar.js la pide otra vez.
+    if (textosDe(p).join() === textosDe(de).join()) { if (!corta) return { ...de, mismoVideo: true, igual: true }; return otra(de, 'no quedó más corta'); }
     const mal = nuevasFallas(de, p, corta);
     if (corta && pide.length === 1 && textosDe(p).join('').length >= textosDe(de).join('').length) mal.push('no quedó más corta');
     if (!mal.length) { const ver = () => inventos([p], m, { pedir }).catch(() => [null]), [inv] = [(await ver())[0] || (await ver())[0]], antes = norm(textosDe(de).join(' ')); if (!inv) mal.push('no se pudo comprobar'); else mal.push(...inv.filter((t) => !antes.includes(norm(t))).map((t) => `inventa "${t}"`)); }

@@ -36,9 +36,15 @@ export function fotosUtiles(assets) {
 
 const SIN_ACENTO = { cafe: 'café', cafes: 'cafés', estacion: 'estación', cafeteria: 'cafetería', panaderia: 'panadería', reposteria: 'repostería', pasteleria: 'pastelería', pizzeria: 'pizzería', taqueria: 'taquería', antojeria: 'antojería', loncheria: 'lonchería', jardin: 'jardín', rincon: 'rincón', corazon: 'corazón', fogon: 'fogón', sazon: 'sazón', salon: 'salón', estetica: 'estética', barberia: 'barbería', merida: 'Mérida', yucatan: 'Yucatán' };
 /** En inglés no llevan acento: Hard Rock Cafe, Nail Salon. */
-const EN_INGLES = /\b(the|hair|nails?|beauty|studios?|rock|internet|cyber|coffee|by|and|of|house|shop|store|lounge|garden|bakery|food|grill|club|kitchen|street|art|new|my|your|bros|company|co|love|lash|brows?|skin|barber|color|cat|book|books|sport|sports|music|night|day|black|white|blue|red|green|little|good|best)\b/i;
+const EN_INGLES = /\b(the|hair|nails?|beauty|studios?|rock|internet|cyber|coffee|by|and|of|house|shop|store|lounge|garden|bakery|food|grill|club|kitchen|street|art|new|my|your|bros|company|co|love|lash|brows?|skin|barber|cat|book|books|sport|sports|music|night|sunset|tattoo|pet|pets|day|black|white|blue|red|green|little|good|best)\b/i;
+const EN_ESPANOL = /(?<!\p{L})(el|la|los|las|de|del|y|mi|tu|su|don|doña|casa|con|para|al)(?!\p{L})/iu;
 /** "ESTACION CAFE" → "ESTACIÓN CAFÉ". En Google mucha gente escribe el nombre con mayúsculas y sin acentos, y así salía en el cierre de sus videos. Solo toca los que van todo en mayúsculas. */
-export const conSusAcentos = (nombre) => { const n = String(nombre || ''); return n !== n.toUpperCase() || !/\p{Lu}{3}/u.test(n) || EN_INGLES.test(n) ? n : n.replace(/\p{L}+/gu, (w) => SIN_ACENTO[w.toLowerCase()]?.toUpperCase() || w); };
+export const conSusAcentos = (nombre) => { const n = String(nombre || ''); return n !== n.toUpperCase() || !/\p{Lu}{3}/u.test(n) || EN_INGLES.test(n) ? n : n.replace(/\p{L}+/gu, (w) => {
+  const k = w.toLowerCase();
+  // "Cafe" y "Salon" también son inglés (Sunset Cafe): llevan acento solo si algo más del nombre está en español.
+  if (/^(cafes?|salon)$/.test(k) && !EN_ESPANOL.test(n) && !(n.toLowerCase().match(/\p{L}+/gu) || []).some((x) => SIN_ACENTO[x] && !/^(cafes?|salon|merida|yucatan)$/.test(x))) return w;
+  return SIN_ACENTO[k]?.toUpperCase() || w;
+}); };
 
 /**
  * Publicaciones de sus redes, con fecha: de ahí salen promociones y eventos (y se sabe si ya pasaron). Facebook casi nunca

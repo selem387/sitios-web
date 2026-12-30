@@ -278,7 +278,7 @@ test('retocar: corrige la misma publicación; si solo cambia el texto se queda c
 test('más corto: si la IA no puede, se acorta quitando frases, sin inventar', async () => {
   const { acortar, retocar, soloMasCorto } = await import('../src/mes/guion.js');
   const t = 'Hay lugares que se reconocen antes de entrar. El nuestro tiene plantas en la fachada.\n\nAdentro la cosa va sin prisa: algo de comer y mesa para rato.\n\nAbrimos todos los días, de 9 de la mañana a 11 de la noche.\n\nTe esperamos en Tekom.\n\n#EstaciónCafé #Tekom #Cafetería';
-  const c = acortar(t); assert.ok(c.length < t.length * 0.7); assert.match(c, /^Hay lugares/); assert.match(c, /Te esperamos en Tekom\./); assert.equal(c.match(/#/g).length, 2);
+  const c = acortar(t); assert.ok(c.length < t.length * 0.7); assert.match(c, /^Hay lugares/); assert.match(c, /de 9 de la mañana a 11 de la noche/); assert.equal(c.match(/#/g).length, 2);
   assert.equal(soloMasCorto(['Que el texto sea más corto y sin tantos hashtags']), true); assert.equal(soloMasCorto(['más corto y más serio']), false); assert.equal(soloMasCorto(['sin emojis']), false);
   let n = 0; const de = p({ texto: t }), malo = async (o) => { if (o.schema.properties.revision) return { data: { revision: [{ publicacion: 1, afirmaciones: [{ frase: 'Aquí se regala el postre', respaldo: '', inventada: true }] }] } }; n++; return { data: { publicaciones: [{ ...de, texto: `${c} Aquí se regala el postre.` }] } }; };
   const [r2] = await retocar([de], m, ['Que el texto sea más corto y sin tantos hashtags'], { solo: true, ahora: AHORA, pedir: malo });
@@ -298,11 +298,20 @@ test('acortar no quita el dato, no parte frases a la mitad y respeta lo que pidi
   assert.match(g, /^En #Mérida hace calor y en #EstaciónCafé hay frappé\./); assert.doesNotMatch(g, /#Uno/);
   const c = acortar('¿Tienen lugar para comer con calma? Sí, hay patio con sombra.\n\nMucha gente nos lo pregunta por mensaje antes de venir, sobre todo los fines de semana, cuando vienen con niños y con los abuelos.\n\n¿Tienes otra duda?', { cita: 'patio con sombra' });
   assert.match(c, /hay patio con sombra/);
-  assert.equal(soloMasCorto(['Que el texto sea menos corto']), false); assert.equal(soloMasCorto(['está muy corto']), false); assert.equal(soloMasCorto(['Texto más corto y sin hashtags']), true); assert.equal(soloMasCorto(['cortito']), true);
+  assert.equal(soloMasCorto(['Que el texto sea menos corto']), false); assert.equal(soloMasCorto(['está muy corto']), false); assert.equal(soloMasCorto(['Texto más corto y sin hashtags']), true); assert.equal(soloMasCorto(['cortito']), true); assert.equal(soloMasCorto(['Que sea breve']), true); assert.equal(soloMasCorto(['Textos cortos']), true); assert.equal(soloMasCorto(['quedó muy corto']), false);
 });
 
-test('en el segundo intento, regresarla igual no cuenta como corregida', async () => {
+test('acortar no cambia el sentido ni quita la condición de una promoción', async () => {
+  const { acortar } = await import('../src/mes/guion.js'), relleno = 'Nos gusta recibirte con calma, con la mesa puesta y sin que nadie te apure para nada.';
+  assert.match(acortar(`Hay desayunos que se olvidan antes de mediodía. Este no. ${relleno}\n\n¿Con cuántos te despiertas tú?\n\n#Uno`), /mediodía\. Este no\./);
+  assert.match(acortar(`Martes de descuento en toda la barra. Es solo en la sucursal Centro y presentando tu credencial de estudiante.\n\n${relleno} ${relleno}\n\nTe esperamos con gusto.`), /presentando tu credencial/);
+  assert.match(acortar(`"Nos orientaron muy bien sobre qué pedir. Todo salió rápido. ¡Delicioso!"\n\n${relleno} ${relleno}\n\n¿Y tú qué pides?`), /¡Delicioso!"/);
+  assert.match(acortar(`Tu cita con la Gral. Méndez empieza con un café. ${relleno}\n\nEscríbenos.`), /Gral\. Méndez empieza/);
+  assert.doesNotMatch(acortar(`Nadie ha propuesto nada para el viernes. ${relleno}\n\nEtiqueta a quien siempre organiza y a quien siempre llega tarde a todo.\n\nO a quien le toca pagar.`) || '', /nada para el viernes\.\n\nO a quien/);
+});
+
+test('si al segundo intento regresa igual, no le tocaba: se queda y no se escribe otra', async () => {
   const { retocar } = await import('../src/mes/guion.js'); let n = 0; const de = p({});
   const pedir = async (o) => (o.schema.properties.revision ? { data: { revision: [{ publicacion: 1, afirmaciones: [{ frase: 'Aquí se regala el postre', respaldo: '', inventada: true }] }] } } : { data: { publicaciones: [n++ ? de : { ...de, texto: `${de.texto} Aquí se regala el postre.` }] } });
-  assert.deepEqual(await retocar([de], m, ['sin emojis'], { solo: true, ahora: AHORA, pedir }), [null]); assert.equal(n, 2);
+  const [r2] = await retocar([de], m, ['sin emojis'], { solo: true, ahora: AHORA, pedir }); assert.equal(r2.igual, true); assert.equal(r2.texto, de.texto); assert.equal(n, 2);
 });

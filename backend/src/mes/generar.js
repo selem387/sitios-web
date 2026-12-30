@@ -409,12 +409,12 @@ const volver = (p) => { const v = p.version; for (const k of ['oferta', 'tendenc
 /** Las fotos se miran una sola vez; después se usa lo que quedó guardado. */
 /** Llena la pantalla del video sin fondo borroso (caras.js, enPantalla). */
 const vertical = (f) => Boolean(f.ancho && f.alto) && f.ancho / f.alto <= 0.76;
-const VERTICALES = 4, PARA_LAS_PRIMERAS = 8;
-/** Con cuatro o más verticales, las primeras usan solo esas; si no llegan a ocho se completa con las más altas, para que tres videos no repitan las mismas. Las que ya usa una publicación se quedan. */
+const VERTICALES = 4, PARA_LAS_PRIMERAS = 6;
+/** Con cuatro o más verticales, las primeras usan solo esas; si no llegan a seis se completa con las más altas, para que tres videos no repitan las mismas. Las que ya usa una publicación se quedan. */
 function lasQueLlenan(fotos, publicaciones) {
   const buenas = fotos.filter(vertical); if (buenas.length < VERTICALES) return fotos;
   const alto = (x) => (x.ancho && x.alto ? x.ancho / x.alto : 9), van = new Set([...fotos].sort((a, b) => alto(a) - alto(b)).slice(0, Math.max(buenas.length, PARA_LAS_PRIMERAS)).map((x) => String(x.id)));
-  for (const p of publicaciones) for (const q of [p, p.anterior, p.retoca]) for (const e of q?.escenas || []) van.add(String(e.foto));
+  for (const p of publicaciones.filter((x) => x.estado !== 'reescribir' || x.retoca)) for (const q of [p, p.anterior, p.retoca]) for (const e of q?.escenas || []) van.add(String(e.foto));
   return fotos.filter((x) => van.has(String(x.id)));
 }
 async function verFotos(f, m, { deps = {}, L }) {
@@ -475,7 +475,7 @@ export async function reabrirSinOir() {
   return (await pdb.q(`UPDATE prospeccion.meses m SET estado='videos', intentos=0 FROM prospeccion.negocios n WHERE n.id=m.negocio_id AND m.por_revisar AND m.estado='listo' AND m.enviado_en IS NULL AND m.revisado_en IS NULL
     AND EXISTS (SELECT 1 FROM jsonb_array_elements(m.publicaciones) p WHERE p->>'estado'='lista' AND p->>'video' IS NOT NULL AND (p->>'oido' IS NULL OR (m.mejoras IS NOT NULL AND coalesce((p->>'version')::int,0) < ${HORA_VECES} AND p->>'oido' ~* 'del? (medio)?d[ií]a (de|en) la (noche|madrugada|tarde|ma[ñn]ana)'))) RETURNING n.folio`)).rows.map((x) => x.folio);
 }
-const quitarVideo = (p, x) => { for (const k of ['video', 'imagen', 'oido', 'aviso', 'anterior', 'portada', 'pantallas', 'revisor', 'fijo', 'espera', 'retoca']) delete p[k]; Object.assign(p, { intentos: 0, sin: [], version: (p.version || 0) + 1 }, x); };
+const quitarVideo = (p, x) => { for (const k of ['video', 'imagen', 'oido', 'aviso', 'anterior', 'portada', 'pantallas', 'revisor', 'fijo', 'espera', 'retoca', 'retocada']) delete p[k]; Object.assign(p, { intentos: 0, sin: [], version: (p.version || 0) + 1 }, x); };
 
 /* ---------------- Las primeras, y lo que pide el dueño al verlas (prospectos/anuncio_platica.js, 30-dic-2026) ---------------- */
 /** Lo último que pidió de eso ('voz', 'colores'), o null. */
@@ -495,7 +495,7 @@ export function alDiaConCambios(f) {
     p.cambios = k;
     const escribe = falta.filter((c) => c.escribe), { anterior: previa, ...antes } = structuredClone(p), sin = f.cambios.flatMap((c) => c.sin || []);
     if (p.estado === 'reescribir') { if (escribe.some(esOtra)) delete p.retoca; if (escribe.length) p.nota = [p.nota, ...escribe.map((c) => `El dueño pidió: ${c.pide}`)].filter(Boolean).join('\n'); } else if (escribe.length) quitarVideo(p, { estado: 'reescribir', en_lote: true, nota: `Al dueño no le gustó cómo iban. Pidió: ${escribe.map((c) => c.pide).join('; ')}. Escribe otras que lo cumplan.`, ...(escribe.some(esOtra) ? {} : { retoca: { ...antes, cambios: tenia } }) });
-    else if (p.video || p.intentos) { const guion = p.revisor; quitarVideo(p, { estado: 'pendiente', motivo: null }); if (guion?.guion) p.revisor = { ...guion, pieza_no: 0, pieza: false }; } else continue;
+    else if (p.video || p.intentos) { const guion = p.revisor; quitarVideo(p, { estado: 'pendiente', motivo: null, retocada: true }); if (guion?.guion) p.revisor = { ...guion, pieza_no: 0, pieza: false }; } else continue;
     // Ya las tenía entregadas o por entregar: se queda con su video de antes hasta que esté el nuevo, y si no alcanza el presupuesto, con ese.
     if (f.listo_en && antes.estado === 'lista' && antes.video) p.anterior = { ...antes, cambios: k };
     else if (previa) p.anterior = { ...previa, cambios: k };
@@ -591,7 +591,7 @@ export async function preparar(id, { log = (t) => console.log(`[mes] ${t}`), dep
     m.cambios = f.cambios;
     // Primero solo unas pocas, para que las vea el dueño; las demás se escriben cuando se sueltan (soltar).
     const adelanto = f.adelanto && !f.adelanto.suelto_en ? f.adelanto : null, delMes = f.flotante ? POR_MES : Math.min(POR_MES, diasDe(f.mes)), total = adelanto ? Math.min(adelanto.cuantas, delMes) : delMes;
-    if (adelanto) m.fotos = lasQueLlenan(m.fotos, f.publicaciones);
+    if (adelanto) { m.fotos = lasQueLlenan(m.fotos, f.publicaciones); m.llenan = new Set(m.fotos.every(vertical) ? [] : m.fotos.filter(vertical).map((x) => String(x.id))); }
     // Las ideas del estudio que viven de un descuento solo entran con una promoción grande ya confirmada.
     const ideaPara = async (o) => { const i = await (await import('./estudio/index.js')).ideaParaOferta(n, o, { giro: m.giro }).catch((x) => { L(`sin idea para la promoción: ${x.message}`); return null; }); if (i) L(`promoción confirmada con la idea "${i.nombre}" (${i.id})`); return i; };
     // 1) Guiones
@@ -678,7 +678,7 @@ export async function preparar(id, { log = (t) => console.log(`[mes] ${t}`), dep
       if (van.length < 2) return;
       await conTono();
       const previas = f.publicaciones.filter((p) => sirveDePrevia(p) && !van.includes(p)), poner = async (l) => {
-        for (const [i, g] of l.entries()) if (van[i].en_lote) { const p = van[i]; delete p.en_lote; delete p.pantallas; delete p.portada; Object.assign(p, g, { estado: 'pendiente', fijo: false, formato: null }); anotacion(p); }
+        for (const [i, g] of l.entries()) if (van[i].en_lote) { const p = van[i]; delete p.en_lote; delete p.pantallas; delete p.portada; delete p.retocada; Object.assign(p, g, { estado: 'pendiente', fijo: false, formato: null }); anotacion(p); }
         await guardar(f);
         const x = parar(); if (x) throw new Error(x);
       };
