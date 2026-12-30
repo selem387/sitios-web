@@ -98,7 +98,7 @@ test('La Trankera: si después de los intentos el logo sigue igual, Ari dice la 
   assert.ok(!pend.some((x) => /[#{}]|\.logo/.test(x)), 'sin selectores ni términos técnicos');
   const m = mensajeConfirmacion({ resumen: 'Aumenté al doble el tamaño del logo.', url: 'https://latrankera.com.mx/', vista, pendientesVista: pend });
   assert.ok(!/Ya quedó/.test(m), m);
-  assert.match(m, /todavía no quedó como lo pediste: el tamaño no cambió/);
+  assert.match(m, /Todavía no quedó como lo pediste: el tamaño no cambió/);
   assert.match(m, /avisé al equipo/);
 });
 

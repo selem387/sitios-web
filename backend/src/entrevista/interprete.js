@@ -103,9 +103,10 @@ const LIMPIO = (x) => String(x || '').trim();
  * Cuida lo que se va a ejecutar; no reinterpreta. Quita lo que no existe (una opción que no está en la lista, un diseño que no
  * tiene), y si no queda nada devuelve null para que se atienda como antes.
  */
-export function validarPlan(d, { brief = {}, texto = '', hayPreguntaEditor = false } = {}) {
+export function validarPlan(d, { brief = {}, texto = '', historial = [], hayPreguntaEditor = false } = {}) {
   if (!d || !Array.isArray(d.acciones)) return null;
   const lista = listaAbierta(brief), disenos = (brief.marca?.propuestas?.opciones || []).map((o) => String(o.etiqueta || o.letra).toUpperCase());
+  const dicho = [texto, ...historial.map((m) => m.texto), brief.tecnico?.dominio_flujo?.dominio].join('\n').toLowerCase();
   const acciones = [];
   for (const a0 of d.acciones) {
     const a = { ...a0, opcion: LIMPIO(a0.opcion), pedido: LIMPIO(a0.pedido), dominio: LIMPIO(a0.dominio).toLowerCase().replace(/^https?:\/\//, '').replace(/^www\./, '').replace(/\/.*$/, ''), letra_nombre: LIMPIO(a0.letra_nombre), respuesta: LIMPIO(a0.respuesta) };
@@ -126,7 +127,7 @@ export function validarPlan(d, { brief = {}, texto = '', hayPreguntaEditor = fal
     if (a.servicio === 'completar_pedido' && !hayPreguntaEditor) a.servicio = 'editar_pagina';
     if (['editar_pagina', 'completar_pedido'].includes(a.servicio) && !a.pedido) a.pedido = texto;
     // Una dirección que no escribió ni está en la conversación no se usa.
-    if (a.servicio === 'direccion' && a.dominio && !/^[a-z0-9-]+(\.[a-z0-9-]+)+$/.test(a.dominio)) a.dominio = '';
+    if (a.servicio === 'direccion' && a.dominio && (!/^[a-z0-9-]+(\.[a-z0-9-]+)+$/.test(a.dominio) || !dicho.includes(a.dominio))) a.dominio = '';
     if (['contestar', 'fuera_de_alcance'].includes(a.servicio) && !a.respuesta) continue;
     // Dos veces lo mismo no se ejecuta dos veces; dos ediciones van en una.
     const ya = acciones.find((x) => x.servicio === a.servicio);
@@ -163,7 +164,7 @@ export async function interpretar(e, brief, { texto = '', fotos = 0, sv = null, 
   if (historial.at(-1)?.rol === 'cliente' && historial.at(-1).texto.trim() === String(texto).trim()) historial.pop();
   try {
     const d = await pedir(armarContexto({ brief, historial, texto, fotos, pagina, ultimo, preguntaEntrevista, activa }));
-    const plan = validarPlan(d, { brief, texto, hayPreguntaEditor: /PREGUNTA ABIERTA DEL EDITOR/.test(ultimo) });
+    const plan = validarPlan(d, { brief, texto, historial, hayPreguntaEditor: /PREGUNTA ABIERTA DEL EDITOR/.test(ultimo) });
     await db.evento(e.id, 'mensaje_interpretado', { texto: String(texto).slice(0, 300), entendido: plan?.entendido || d?.entendido || null, acciones: plan?.acciones || [], pregunta: plan?.pregunta || null }).catch(() => {});
     return plan;
   } catch (err) {
