@@ -50,5 +50,5 @@ test('vegano solo si lo es: con opciones vegetarianas, o si sus propias publicac
 
 test('el nombre en mayúsculas y sin acentos de Google sale con ellos', async () => {
   const { conSusAcentos } = await import('../src/mes/material.js');
-  assert.equal(conSusAcentos('ESTACION CAFE'), 'ESTACIÓN CAFÉ'); assert.equal(conSusAcentos('Cafe Montejo'), 'Cafe Montejo'); assert.equal(conSusAcentos('SOCO Mérida'), 'SOCO Mérida'); assert.equal(conSusAcentos('24/7'), '24/7'); assert.equal(conSusAcentos(null), '');
+  assert.equal(conSusAcentos('ESTACION CAFE'), 'ESTACIÓN CAFÉ'); assert.equal(conSusAcentos('Cafe Montejo'), 'Cafe Montejo'); assert.equal(conSusAcentos('SOCO Mérida'), 'SOCO Mérida'); assert.equal(conSusAcentos('24/7'), '24/7'); assert.equal(conSusAcentos(null), ''); for (const x of ['HARD ROCK CAFE', 'THE HAIR SALON', 'NAIL SALON MERIDA', 'INTERNET CAFE']) assert.equal(conSusAcentos(x), x);
 });

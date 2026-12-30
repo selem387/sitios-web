@@ -284,3 +284,25 @@ test('más corto: si la IA no puede, se acorta quitando frases, sin inventar', a
   const [r2] = await retocar([de], m, ['Que el texto sea más corto y sin tantos hashtags'], { solo: true, ahora: AHORA, pedir: malo });
   assert.equal(r2.texto, c); assert.equal(r2.mismoVideo, true); assert.equal(n, 2, 'se intenta una vez más, no sin fin');
 });
+
+test('acortar no quita el dato, no parte frases a la mitad y respeta lo que pidió', async () => {
+  const { acortar, soloMasCorto } = await import('../src/mes/guion.js');
+  // La primera anuncia lo que sigue: su dirección se queda.
+  const n = acortar('Para que nadie llegue tarde con el pretexto de que se perdió:\n\nCalle del parque, junto a la iglesia.\n\nGuarda esta publicación y mándasela a quien siempre llega tarde a todos lados.\n\n#Mérida');
+  assert.match(n, /se perdió:\n\nCalle del parque, junto a la iglesia\./); assert.doesNotMatch(n, /Guarda/);
+  const h = acortar('El domingo también abrimos. Hay quien viene por el desayuno y se queda a la sobremesa, y nos encanta que así sea.\n\nDe 8 a 2 de la tarde, sin reservar.\n\nLa mesa de la ventana es la primera que se ocupa, ya lo sabes.\n\nTe esperamos.\n\n#Uno #Dos #Tres');
+  assert.match(h, /De 8 a 2 de la tarde/); assert.match(h, /#Uno #Dos$/); assert.doesNotMatch(h, /ventana/);
+  const d = acortar('Estamos en Av. Colón, frente al parque. El Dr. Pérez viene cada mañana por su café y siempre pide el mismo, con doble carga y sin azúcar.\n\nLas mesas de afuera se llenan temprano, así que conviene llegar con tiempo.\n\nVen a conocernos.');
+  assert.match(d, /^Estamos en Av\. Colón, frente al parque\./); assert.doesNotMatch(d, /El Dr\.(\s|$)(?!Pérez)/);
+  const g = acortar('En #Mérida hace calor y en #EstaciónCafé hay frappé. Lo servimos en vaso grande, con mucho hielo y crema encima si la quieres.\n\nEs de lo que más nos piden cuando aprieta el sol de la tarde y nadie quiere cocinar.\n\nVen por el tuyo. #Uno', { hashtags: 0 });
+  assert.match(g, /^En #Mérida hace calor y en #EstaciónCafé hay frappé\./); assert.doesNotMatch(g, /#Uno/);
+  const c = acortar('¿Tienen lugar para comer con calma? Sí, hay patio con sombra.\n\nMucha gente nos lo pregunta por mensaje antes de venir, sobre todo los fines de semana, cuando vienen con niños y con los abuelos.\n\n¿Tienes otra duda?', { cita: 'patio con sombra' });
+  assert.match(c, /hay patio con sombra/);
+  assert.equal(soloMasCorto(['Que el texto sea menos corto']), false); assert.equal(soloMasCorto(['está muy corto']), false); assert.equal(soloMasCorto(['Texto más corto y sin hashtags']), true); assert.equal(soloMasCorto(['cortito']), true);
+});
+
+test('en el segundo intento, regresarla igual no cuenta como corregida', async () => {
+  const { retocar } = await import('../src/mes/guion.js'); let n = 0; const de = p({});
+  const pedir = async (o) => (o.schema.properties.revision ? { data: { revision: [{ publicacion: 1, afirmaciones: [{ frase: 'Aquí se regala el postre', respaldo: '', inventada: true }] }] } } : { data: { publicaciones: [n++ ? de : { ...de, texto: `${de.texto} Aquí se regala el postre.` }] } });
+  assert.deepEqual(await retocar([de], m, ['sin emojis'], { solo: true, ahora: AHORA, pedir }), [null]); assert.equal(n, 2);
+});

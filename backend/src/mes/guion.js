@@ -357,14 +357,25 @@ export async function comprobar(ps, m, { pedir = pedirJSON, previas = [], ahora 
   return { buenas, rechazos };
 }
 
-const DE_CORTO = new Set('que el la los las texto textos lo sea sean esten este mas muy corto cortos corta cortas cortito breve breves y sin con tantos tantas tanto menos hashtags hashtag pocos menor hazlo hazlos haz ponle pon publicaciones publicacion todas en de un poco por favor algo'.split(' '));
-/** ¿Lo único que pidió es que sea más corto (y con menos hashtags)? */
-export const soloMasCorto = (pide) => pide.length > 0 && pide.every((t) => norm(t).split(' ').every((w) => DE_CORTO.has(w))) && pide.some((t) => /cort|breve/i.test(t));
-/** El mismo texto con menos frases: la primera, la última y dos hashtags. → null si ya no se puede acortar */
-export function acortar(texto) {
-  const t = String(texto || ''), tags = (t.match(/#[\p{L}\p{N}_]+/gu) || []).slice(0, 2).join(' '), partes = t.replace(/#[\p{L}\p{N}_]+/gu, '').split(/\n+/).map((x) => x.trim()).filter(Boolean);
-  const arma = (l) => [...new Set(l), tags].filter(Boolean).join('\n\n'), frase = (x) => x.split(/(?<=[.!?…])\s+/)[0];
-  for (const l of [[partes[0], partes.at(-1)], [frase(partes[0] || ''), frase(partes.at(-1) || '')], [frase(partes[0] || '')]]) { const x = arma(l.filter(Boolean)); if (l[0] && x.length <= t.length * 0.7) return x; }
+const DE_CORTO = new Set('que el la los las texto textos lo sea sean esten este mas corto cortos corta cortas cortito breve breves y sin con tantos tantas tanto menos hashtags hashtag pocos menor hazlo hazlos haz ponle pon publicaciones publicacion todas en de un poco por favor algo'.split(' '));
+/** ¿Lo único que pidió es que sea más corto (y con menos hashtags)? "Menos corto" es lo contrario. */
+export const soloMasCorto = (pide) => pide.length > 0 && pide.every((t) => norm(t).split(' ').every((w) => DE_CORTO.has(w)) && !/menos (cort|breve)/.test(norm(t))) && pide.some((t) => /mas (cort|breve)|cortit/.test(norm(t)));
+const SIN_HASHTAGS = /sin (los |ningun )?hashtags?/, ABREVIADA = /(^|[\s(])(av|avda|dr|dra|sr|sra|srta|lic|ing|arq|col|fracc|esq|sta|sto|no|num|núm|tel|ext|int|blvd|cda|prol|km|aprox|etc|ej|[ap]\. ?m|\p{L})\.$/iu;
+/** Las frases de un párrafo. No parte después de una abreviatura: "Estamos en Av." no es una frase. */
+const frasesDe = (x) => x.split(/(?<=[.!?…])\s+(?=[\p{Lu}¿¡"“\d])/u).reduce((l, y) => (l.length && ABREVIADA.test(l.at(-1)) ? [...l.slice(0, -1), `${l.at(-1)} ${y}`] : [...l, y]), []);
+/** El mismo texto con menos frases. Se quedan la primera, las que traen un dato (números o lo que cita) y, si cabe, la última. → null si así no queda más corto */
+export function acortar(texto, { cita = '', hashtags = 2 } = {}) {
+  // Solo se quitan los hashtags del final: a media frase son parte de ella.
+  const t = String(texto || '').trim(), cola = /(?:\s*#[\p{L}\p{N}_]+)+\s*$/u.exec(t)?.[0] || '', cuerpo = t.slice(0, t.length - cola.length), todos = (cola.match(/#[\p{L}\p{N}_]+/gu) || []).slice(0, hashtags).join(' ');
+  let k = 0; const l = cuerpo.split(/\n{2,}/).flatMap((b, n) => b.split('\n').map((x) => x.trim()).filter(Boolean).flatMap((x) => { k++; return frasesDe(x).map((y) => ({ y, k, b: n })); }));
+  if (l.length < 2) return null;
+  // Lo que acaba en dos puntos anuncia lo que sigue (una dirección, una lista): sin eso no se entiende, así que se queda completo.
+  const anunciada = (i) => l.some((x, j) => j < i && /:$/.test(x.y) && (l[j + 1].b === x.b ? l[i].b === x.b : l[i].b === l[j + 1].b));
+  const suyas = new Set(norm(cita).split(' ').filter((w) => w.length > 3)), toca = l.map((x) => norm(x.y).split(' ').filter((w) => suyas.has(w)).length), mas = Math.max(...toca);
+  const fija = l.map((x, i) => i === 0 || /\d/.test(x.y) || (mas > 0 && toca[i] === mas) || (i === 1 && /\?$/.test(l[0].y)) || anunciada(i));
+  const arma = (va, tags) => { const pars = new Map(); l.forEach((x, i) => { if (va[i]) pars.set(x.k, [...(pars.get(x.k) || []), x.y]); }); return [...[...pars.values()].map((x) => x.join(' ')), tags].filter(Boolean).join('\n\n'); };
+  // Si todo lo que dice hace falta, aunque sea se va el resto de los hashtags: vale más que cambiársela por otra.
+  for (const [tope, tags] of [[0.7, todos], [0.9, todos], [0.9, '']]) for (const va of [fija.map((x, i) => x || i === l.length - 1), fija]) { const x = arma(va, tags); if (x.length >= 40 && x.length <= t.length * tope) return x; }
   return null;
 }
 /**
@@ -379,14 +390,17 @@ export async function retocar(ps, m, pide, { pedir = pedirJSON, solo = false, ah
   // Por lo que es, no por su lugar en la lista: si se salta una, el texto de una quedaría con el video de otra. Cada respuesta es de una sola.
   const quedan = new Set(l), igualA = [(x, de) => norm(x?.tema) === norm(de.tema) && x?.angulo === de.angulo && fotos(x) === fotos(de), (x, de) => norm(x?.tema) === norm(de.tema) && ps.filter((q) => norm(q.tema) === norm(de.tema)).length === 1, (x, de, k) => l.length === ps.length && l[k] === x && fotos(x) === fotos(de)], suyas = ps.map(() => null);
   for (const es of igualA) ps.forEach((de, k) => { if (suyas[k]) return; const x = [...quedan].find((y) => y && es(y, de, k)); if (x) { suyas[k] = x; quedan.delete(x); } });
+  const nuevasFallas = (de, p, corta) => { const tenia = new Set(noPasa(de, m, { ahora, fijo: true })); return noPasa(p, m, { ahora, fijo: true }).filter((t) => !tenia.has(t) && !(corta && p.texto.length >= 25 && /debe tener de \d+ a \d+ letras/.test(t))); };
   // No pasó: se intenta una vez más diciéndole por qué; si solo la quería más corta, la acorta el código, que no inventa nada.
   const otra = async (de, motivo) => {
     log(`retoque de "${de.tema}": ${motivo}`);
     const g = rechazo ? null : (await retocar([de], m, pide, { pedir, solo, ahora, log, rechazo: motivo }).catch(() => [null]))[0];
     if (g || rechazo) return g;
-    const texto = solo && soloMasCorto(pide) ? acortar(de.texto) : null;
-    if (texto) log(`retoque de "${de.tema}": se acortó quitando frases`);
-    return texto && { ...de, texto, mismoVideo: true };
+    const texto = solo && soloMasCorto(pide) ? acortar(de.texto, { cita: de.fuente?.cita, hashtags: pide.some((t) => SIN_HASHTAGS.test(norm(t))) ? 0 : 2 }) : null;
+    // Una promoción sin sus días o su horario no sale: se revisa igual que lo que escribe la IA.
+    if (!texto || nuevasFallas(de, { ...de, texto }, true).length) return null;
+    log(`retoque de "${de.tema}": se acortó quitando frases`);
+    return { ...de, texto, mismoVideo: true };
   };
   return Promise.all(ps.map(async (de, i) => {
     const suyo = suyas[i];
@@ -397,9 +411,9 @@ export async function retocar(ps, m, pide, { pedir = pedirJSON, solo = false, ah
     const p = { ...de, escenas, cta, texto: igual(x.texto, limpiar(de, m).texto) ? de.texto : x.texto, mismoVideo: cta === de.cta && escenas.every((e, k) => e === de.escenas[k]) };
     // El dueño puede quererla más corta de lo que escribimos nosotros.
     const corta = pide.some((t) => /m[aá]s cort|m[aá]s breve|menos texto|una (sola )?(frase|l[ií]nea)/i.test(t));
-    // No le tocaba (pidió "sin emojis" y esta no tiene): se queda como estaba. A "más corto" siempre le toca.
-    if (textosDe(p).join() === textosDe(de).join()) { if (!corta) return { ...de, mismoVideo: true, igual: true }; return otra(de, 'no quedó más corta'); }
-    const tenia = new Set(noPasa(de, m, { ahora, fijo: true })), mal = noPasa(p, m, { ahora, fijo: true }).filter((t) => !tenia.has(t) && !(corta && p.texto.length >= 25 && /debe tener de \d+ a \d+ letras/.test(t)));
+    // No le tocaba (pidió "sin emojis" y esta no tiene): se queda como estaba. A "más corto" siempre le toca. En el segundo intento sí le tocaba: el primero la cambió.
+    if (textosDe(p).join() === textosDe(de).join()) { if (!corta) return rechazo ? null : { ...de, mismoVideo: true, igual: true }; return otra(de, 'no quedó más corta'); }
+    const mal = nuevasFallas(de, p, corta);
     if (corta && pide.length === 1 && textosDe(p).join('').length >= textosDe(de).join('').length) mal.push('no quedó más corta');
     if (!mal.length) { const ver = () => inventos([p], m, { pedir }).catch(() => [null]), [inv] = [(await ver())[0] || (await ver())[0]], antes = norm(textosDe(de).join(' ')); if (!inv) mal.push('no se pudo comprobar'); else mal.push(...inv.filter((t) => !antes.includes(norm(t))).map((t) => `inventa "${t}"`)); }
     return mal.length ? otra(de, mal.join('; ')) : p;

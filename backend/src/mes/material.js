@@ -35,8 +35,10 @@ export function fotosUtiles(assets) {
 }
 
 const SIN_ACENTO = { cafe: 'café', cafes: 'cafés', estacion: 'estación', cafeteria: 'cafetería', panaderia: 'panadería', reposteria: 'repostería', pasteleria: 'pastelería', pizzeria: 'pizzería', taqueria: 'taquería', antojeria: 'antojería', loncheria: 'lonchería', jardin: 'jardín', rincon: 'rincón', corazon: 'corazón', fogon: 'fogón', sazon: 'sazón', salon: 'salón', estetica: 'estética', barberia: 'barbería', merida: 'Mérida', yucatan: 'Yucatán' };
+/** En inglés no llevan acento: Hard Rock Cafe, Nail Salon. */
+const EN_INGLES = /\b(the|hair|nails?|beauty|studios?|rock|internet|cyber|coffee|by|and|of|house|shop|store|lounge|garden|bakery|food|grill|club|kitchen|street|art|new|my|your|bros|company|co|love|lash|brows?|skin|barber|color|cat|book|books|sport|sports|music|night|day|black|white|blue|red|green|little|good|best)\b/i;
 /** "ESTACION CAFE" → "ESTACIÓN CAFÉ". En Google mucha gente escribe el nombre con mayúsculas y sin acentos, y así salía en el cierre de sus videos. Solo toca los que van todo en mayúsculas. */
-export const conSusAcentos = (nombre) => { const n = String(nombre || ''); return n !== n.toUpperCase() || !/\p{Lu}{3}/u.test(n) ? n : n.replace(/\p{L}+/gu, (w) => SIN_ACENTO[w.toLowerCase()]?.toUpperCase() || w); };
+export const conSusAcentos = (nombre) => { const n = String(nombre || ''); return n !== n.toUpperCase() || !/\p{Lu}{3}/u.test(n) || EN_INGLES.test(n) ? n : n.replace(/\p{L}+/gu, (w) => SIN_ACENTO[w.toLowerCase()]?.toUpperCase() || w); };
 
 /**
  * Publicaciones de sus redes, con fecha: de ahí salen promociones y eventos (y se sabe si ya pasaron). Facebook casi nunca
