@@ -76,6 +76,8 @@ export function migrar() {
     ALTER TABLE prospeccion.meses ADD COLUMN IF NOT EXISTS gasto jsonb NOT NULL DEFAULT '{}';
     ALTER TABLE prospeccion.meses ADD COLUMN IF NOT EXISTS mejoras jsonb;                           -- con qué se escribió: { en, con: [..], van: { ideas: 21, … } } (regenerar.js)
     ALTER TABLE prospeccion.meses ADD COLUMN IF NOT EXISTS ideas jsonb;
+    ALTER TABLE prospeccion.meses ADD COLUMN IF NOT EXISTS adelanto jsonb;                          -- primero solo unas pocas, para enseñárselas: { cuantas, listo_en, suelto_en, vueltas }
+    ALTER TABLE prospeccion.meses ADD COLUMN IF NOT EXISTS cambios jsonb NOT NULL DEFAULT '[]';     -- lo que pidió el dueño al verlas: [{ dijo, pide, escribe, voz?, colores?, sin?, en }]
     ALTER TABLE prospeccion.meses ADD COLUMN IF NOT EXISTS fotos_dueno jsonb NOT NULL DEFAULT '{}' -- lo que se le pidió y lo que mandó (fotos_dueno.js)`).catch((e) => { listo = null; throw e; });
   return listo;
 }
@@ -86,15 +88,25 @@ export async function encargar(negocioId, { mes = mesSiguiente(), flotante = fal
   return (await pdb.q(`INSERT INTO prospeccion.meses (negocio_id, mes, flotante, inicio, por_revisar) VALUES ($1,$2,$3,$4,$5) ON CONFLICT (negocio_id, mes) DO UPDATE SET mes=EXCLUDED.mes RETURNING *`, [negocioId, mes, flotante, inicio, porRevisar])).rows[0];
 }
 /** Sus primeras 30, con fechas desde que acepte. Un negocio que todavía no es cliente tiene un solo bloque, aunque cambie el mes. → fila */
-export async function encargarPrimero(n, { porRevisar = false } = {}) {
+export async function encargarPrimero(n, { porRevisar = false, adelanto = 0 } = {}) {
   await migrar();
   const ya = (await pdb.q('SELECT * FROM prospeccion.meses WHERE negocio_id=$1 ORDER BY mes DESC LIMIT 1', [n.id])).rows[0];
-  if (!ya) return encargar(n.id, { flotante: true, porRevisar });
+  if (!ya) {
+    const f = await encargar(n.id, { flotante: true, porRevisar });
+    // Las primeras se hacen aparte y las demás esperan (soltar). Solo si todavía no se escribe ninguna.
+    return adelanto ? (await pdb.q(`UPDATE prospeccion.meses SET adelanto=$2 WHERE id=$1 AND publicaciones='[]' AND adelanto IS NULL RETURNING *`, [f.id, JSON.stringify({ cuantas: adelanto })])).rows[0] || f : f;
+  }
   // Aprobaron sus propuestas: deja de ir con los que esperan y pasa adelante.
   if (ya.por_revisar && !porRevisar) await pdb.q('UPDATE prospeccion.meses SET por_revisar=false WHERE id=$1', [ya.id]);
   return ya;
 }
-const guardar = (f) => pdb.q(`UPDATE prospeccion.meses SET publicaciones=$2, estado=$3, error=$4, latido=now(), gasto=$5 WHERE id=$1`, [f.id, JSON.stringify(f.publicaciones), f.estado, f.error || null, JSON.stringify(f.gasto || {})]);
+// En orden: se escriben y se graban varias a la vez, y una guardada vieja que llegara tarde borraría lo nuevo.
+const guardando = new Map();
+const guardar = (f, { adelanto = null } = {}) => {
+  const va = (guardando.get(f.id) || Promise.resolve()).catch(() => {}).then(() => pdb.q(`UPDATE prospeccion.meses SET publicaciones=$2, estado=${adelanto ? "CASE WHEN adelanto->>'suelto_en' IS NOT NULL THEN 'guiones' ELSE $3 END" : '$3'}, error=$4, latido=now(), gasto=$5${adelanto ? ", adelanto=adelanto || $6::jsonb" : ''} WHERE id=$1`, [f.id, JSON.stringify(f.publicaciones), f.estado, f.error || null, JSON.stringify(f.gasto || {}), ...(adelanto ? [JSON.stringify(adelanto)] : [])]));
+  guardando.set(f.id, va); va.catch(() => {}).finally(() => { if (guardando.get(f.id) === va) guardando.delete(f.id); });
+  return va;
+};
 
 /* ---------------- Publicador ---------------- */
 async function publicador(metodo, ruta, cuerpo) {
@@ -250,7 +262,7 @@ export async function hacerUna(n, mes, p, m, { colores, deps = {}, aMano = false
     p.intentos = (p.intentos || 0) + 1;
     // La huella del guion va en la referencia: el publicador devuelve el video que ya tiene de esa referencia, y con otro texto debe hacer otro.
     const ref = `${mes}-${String(p.n).padStart(2, '0')}-${p.formato}${p.version ? `-v${p.version}` : ''}-${huella(p).slice(0, 6)}`;
-    const r = await D.pieza(n, ref, armarPieza(p, p.formato, m, { colores, voz: vozDe(n.folio) }));
+    const r = await D.pieza(n, ref, armarPieza(p, p.formato, m, { colores, voz: vozDe(n.folio, pedido(m.cambios, 'voz')) }));
     p.ultimo = r.url;
     const archivo = path.join(dir, 'v.mp4');
     await D.bajar(r.url, archivo);
@@ -443,6 +455,72 @@ export async function reabrirSinOir() {
 }
 const quitarVideo = (p, x) => { for (const k of ['video', 'imagen', 'oido', 'aviso', 'anterior', 'portada', 'pantallas', 'revisor', 'fijo', 'espera']) delete p[k]; Object.assign(p, { intentos: 0, sin: [], version: (p.version || 0) + 1 }, x); };
 
+/* ---------------- Las primeras, y lo que pide el dueño al verlas (prospectos/anuncio_platica.js, 30-dic-2026) ---------------- */
+/** Lo último que pidió de eso ('voz', 'colores'), o null. */
+const pedido = (cambios, que) => (cambios || []).findLast((c) => c[que])?.[que] || null;
+/**
+ * Las que se escribieron o se hicieron antes de lo que pidió se hacen otra vez. La que ya dijo que le gusta (gusta) no se toca. Si lo que pidió
+ * no toca el texto (la voz, los colores), solo se hace otra vez su video. Cambia f. → cuántas
+ */
+export function alDiaConCambios(f) {
+  // Con poco presupuesto el cambio trae hasta cuántas (max) y por cuál empezar; las demás se quedan como estaban.
+  const k = f.cambios?.length || 0, { max = Infinity, primero = 0 } = f.cambios?.at(-1) || {}; let van = 0;
+  for (const p of k ? [...f.publicaciones].sort((x, y) => (y.n === primero) - (x.n === primero) || x.n - y.n) : []) {
+    const falta = f.cambios.slice(p.cambios || 0);
+    if (falta.length && van >= max && p.estado === 'lista') { p.cambios = k; continue; }
+    if (!falta.length || p.gusta || !p.escenas?.length || !['lista', 'pendiente', 'reescribir'].includes(p.estado)) continue;
+    p.cambios = k;
+    const escribe = falta.filter((c) => c.escribe), { anterior: _, ...antes } = structuredClone(p), sin = f.cambios.flatMap((c) => c.sin || []);
+    if (p.estado === 'reescribir') { if (escribe.length) p.nota = [p.nota, ...escribe.map((c) => `El dueño pidió: ${c.pide}`)].filter(Boolean).join('\n'); } else if (escribe.length) quitarVideo(p, { estado: 'reescribir', en_lote: true, nota: `Al dueño no le gustó cómo iban. Pidió: ${escribe.map((c) => c.pide).join('; ')}. Escribe otras que lo cumplan.` });
+    else if (p.video || p.intentos) { const guion = p.revisor; quitarVideo(p, { estado: 'pendiente', motivo: null }); if (guion?.guion) p.revisor = { ...guion, pieza_no: 0, pieza: false }; } else continue;
+    // Ya las tenía entregadas o por entregar: se queda con su video de antes hasta que esté el nuevo, y si no alcanza el presupuesto, con ese.
+    if (f.listo_en && antes.estado === 'lista' && antes.video) p.anterior = { ...antes, cambios: k };
+    p.sin = [...new Set([...(p.sin || []), ...sin])];
+    if (p.sin.includes(p.formato)) p.formato = null;
+    van++;
+  }
+  return van;
+}
+/** ¿Hay alguna que todavía no lleva lo último que pidió? */
+const sinCambio = (f) => Boolean(f.cambios?.length) && f.publicaciones.some((p) => !p.gusta && p.escenas?.length && ['lista', 'pendiente', 'reescribir'].includes(p.estado) && (p.cambios || 0) < f.cambios.length);
+/** Pidió un cambio: queda para todas las que falten y se ponen al día las que ya estaban. gustan: las n que ya dijo que sí le gustan. → { van, f } */
+export async function pedirCambio(mesId, c, { gustan = [] } = {}) {
+  await migrar();
+  const guardada = (await pdb.q('SELECT * FROM prospeccion.meses WHERE id=$1', [mesId])).rows[0], f = vivos.get(mesId) || guardada;
+  if (!f) return { van: 0, f: null };
+  (f.cambios ||= []).push(c);
+  for (const p of f.publicaciones) p.gusta = gustan.includes(p.n);
+  await pdb.q('UPDATE prospeccion.meses SET cambios=$2 WHERE id=$1', [f.id, JSON.stringify(f.cambios)]);
+  // Si se está haciendo en este momento, preparar() lo toma en su siguiente vuelta (reescribe): tocar una a medio video la dejaría mal.
+  if (vivos.has(mesId)) return { van: f.publicaciones.filter((p) => !p.gusta).length, f };
+  const van = alDiaConCambios(f);
+  if (van) await pdb.q(`UPDATE prospeccion.meses SET publicaciones=$2, estado='videos', error=NULL, intentos=0, adelanto=CASE WHEN adelanto IS NULL THEN NULL ELSE adelanto - 'listo_en' END WHERE id=$1`, [f.id, JSON.stringify(f.publicaciones)]);
+  else await pdb.q('UPDATE prospeccion.meses SET publicaciones=$2 WHERE id=$1', [f.id, JSON.stringify(f.publicaciones)]);
+  return { van, f };
+}
+/** Pidió un cambio justo cuando se terminaban de hacer: las que se quedaron sin él se ponen al día. → cuántas */
+export async function alCorriente(mesId, f = null) {
+  f ||= vivos.has(mesId) ? null : (await pdb.q('SELECT * FROM prospeccion.meses WHERE id=$1', [mesId])).rows[0];
+  const van = f ? alDiaConCambios(f) : 0;
+  if (van) await pdb.q(`UPDATE prospeccion.meses SET publicaciones=$2, estado='videos', error=NULL, intentos=0, adelanto=CASE WHEN adelanto IS NULL THEN NULL ELSE adelanto - 'listo_en' END WHERE id=$1`, [f.id, JSON.stringify(f.publicaciones)]);
+  return van;
+}
+/** Le gustó: ya no se cambia aunque pida algo para las demás. gusta=false: se arrepintió. */
+export async function leGusta(mesId, n, gusta = true) {
+  const guardada = (await pdb.q('SELECT * FROM prospeccion.meses WHERE id=$1', [mesId])).rows[0], f = vivos.get(mesId) || guardada, p = f?.publicaciones.find((x) => x.n === n);
+  if (!p) return;
+  p.gusta = gusta;
+  await pdb.q('UPDATE prospeccion.meses SET publicaciones=$2 WHERE id=$1', [f.id, JSON.stringify(f.publicaciones)]);
+}
+/** Ya vio las primeras (o no contestó): se hacen las demás. Si mientras mandó otras fotos (anuncio_material.js), se miran de nuevo. → ¿se soltó ahora? */
+export async function soltar(mesId, { ahora = new Date() } = {}) {
+  const vivo = vivos.get(mesId), r = (await pdb.q(`UPDATE prospeccion.meses SET adelanto=adelanto || $2::jsonb, estado=CASE WHEN estado IN ('adelanto','error') THEN 'guiones' ELSE estado END, error=NULL, intentos=0,
+    fotos=CASE WHEN adelanto->>'fotos' IS NULL THEN fotos END
+    WHERE id=$1 AND adelanto IS NOT NULL AND adelanto->>'suelto_en' IS NULL RETURNING id`, [mesId, JSON.stringify({ suelto_en: ahora.toISOString() })])).rows.length > 0;
+  if (r && vivo?.adelanto) vivo.adelanto.suelto_en = ahora.toISOString();
+  return r;
+}
+
 /** El negocio de prueba es una copia sin fotos propias: su material es el del original (con esto "Modificar video" también se puede probar), más las que se le hayan mandado a él. */
 export async function materialDelMes(n, deps = {}) {
   const de = n.prueba ? await pdb.porFolio((await import('./prueba.js')).ORIGEN) || n : n, m = await (deps.materialDe || materialDe)(de);
@@ -462,10 +540,13 @@ export async function preparar(id, { log = (t) => console.log(`[mes] ${t}`), dep
     const f = (await pdb.q('SELECT * FROM prospeccion.meses WHERE id=$1', [id])).rows[0], n = f && await pdb.porId(f.negocio_id);
     if (!f || !n || f.estado === 'listo') return f || null;
     vivos.set(id, f);
+    f.cambios ||= [];
     const L = (t) => log(`${n.folio} ${f.mes} ${t}`);
     f.gasto = { ...nuevoGasto(), ...f.gasto };
     const desde = Date.now(), antes = f.gasto.segundos; Object.defineProperty(f.gasto, 'segundos', { enumerable: true, get: () => antes + Math.round((Date.now() - desde) / 1000) });
     deps = conMedidor(deps, f.gasto);
+    // Con cuánto de lo que pidió el dueño se escribió cada una: así se sabe cuáles hay que poner al día (alDiaConCambios).
+    for (const k of ['escribir', 'escribirIdeas']) { const de = deps[k]; deps[k] = async (mat, o = {}) => { const c = f.cambios.length, marca = (l) => (c ? l.map((p) => ({ ...p, cambios: c })) : l), r = await de(mat, o.alGuardar ? { ...o, alGuardar: (l) => o.alGuardar(marca(l)) } : o); return r && { ...r, publicaciones: marca(r.publicaciones || []) }; }; }
     const parar = () => frenar?.(f.gasto) || null, seguimos = () => { const x = parar(); if (x) throw new Error(x); };
     const edb = await import('../entrevista/db.js');
     const e = n.entrevista_id ? await edb.obtener(n.entrevista_id).catch(() => null) : null;
@@ -483,7 +564,9 @@ export async function preparar(id, { log = (t) => console.log(`[mes] ${t}`), dep
     // Cómo escribe el negocio: solo hace falta al escribir. Si no se puede saber, se escribe como siempre.
     // Con el interruptor 'tono_propio' apagado no hay tono y se escribe como siempre.
     const conTono = async () => { if (m.tono === undefined) { if (!await encendido('tono_propio')) { m.tono = null; return; } m.tono = await (deps.tonoDe || tonoGuardado)(de).catch((x) => { L(`tono: ${x.message}`); return null; }) || null; for (const l of tonoParaRegistro(m.tono)) L(l); } };
-    const total = f.flotante ? POR_MES : Math.min(POR_MES, diasDe(f.mes));
+    m.cambios = f.cambios;
+    // Primero solo unas pocas, para que las vea el dueño; las demás se escriben cuando se sueltan (soltar).
+    const adelanto = f.adelanto && !f.adelanto.suelto_en ? f.adelanto : null, delMes = f.flotante ? POR_MES : Math.min(POR_MES, diasDe(f.mes)), total = adelanto ? Math.min(adelanto.cuantas, delMes) : delMes;
     // Las ideas del estudio que viven de un descuento solo entran con una promoción grande ya confirmada.
     const ideaPara = async (o) => { const i = await (await import('./estudio/index.js')).ideaParaOferta(n, o, { giro: m.giro }).catch((x) => { L(`sin idea para la promoción: ${x.message}`); return null; }); if (i) L(`promoción confirmada con la idea "${i.nombre}" (${i.id})`); return i; };
     // 1) Guiones
@@ -508,19 +591,19 @@ export async function preparar(id, { log = (t) => console.log(`[mes] ${t}`), dep
       } else {
         await conTono();
         // Primero las de sus promociones y precios confirmados (ofertas.js); null: el interruptor está apagado.
-        if (ofertas?.length) await escribirOfertas(m, ofertas, { ya: f.publicaciones, escribir: escribe, log: L, ideaPara, alGuardar: async (g) => { if (f.publicaciones.length < total) { f.publicaciones = [...f.publicaciones, { estado: 'pendiente', ...g }]; await guardar(f); } } });
+        if (!adelanto && ofertas?.length) await escribirOfertas(m, ofertas, { ya: f.publicaciones, escribir: escribe, log: L, ideaPara, alGuardar: async (g) => { if (f.publicaciones.length < total) { f.publicaciones = [...f.publicaciones, { estado: 'pendiente', ...g }]; await guardar(f); } } });
         // Se va guardando: si el sitio se reinicia, sigue donde iba. Si no salieron todas, se piden otra vez las que faltan.
-        const locales = (await escribirLocales(f, n, m, { escribir: escribe, L })).map((p) => ({ estado: 'pendiente', ...p }));
+        const locales = adelanto ? [] : (await escribirLocales(f, n, m, { escribir: escribe, L })).map((p) => ({ estado: 'pendiente', ...p }));
         const antes = [...f.publicaciones, ...locales]; r = { publicaciones: [] };
         // Cuatro de las 30 van con formato de tendencia (tendencias.js). Se escriben primero; el resto llena lo que falte hasta 30.
-        const faltan = Math.min(CUANTAS - antes.filter((p) => p.tendencia).length, total - antes.length);
+        const faltan = adelanto ? 0 : Math.min(CUANTAS - antes.filter((p) => p.tendencia).length, total - antes.length);
         if (faltan > 0 && await (deps.prendido || encendido)('tendencias_mes')) r.publicaciones.push(...(await escribirTendencias(n, m, { cuantas: faltan, previas: antes, escribir: deps.escribir, seguir: deps.seguir, ...(deps.estudio ? { leer: deps.estudio } : {}), log: L,
           alGuardar: async (l) => { f.publicaciones = [...antes, ...l].map((p) => ({ estado: 'pendiente', ...p })); await guardar(f); } })).publicaciones);
         // Lo que funciona en su giro (mes/estudio). Con el interruptor apagado viene vacío, y si falla se escribe como siempre.
         m.formulas = await (deps.formulas || (await import('./estudio/index.js')).formulasPara)(n, f.mes, { giro: m.giro, log: L }).catch((e) => { L(`sin el estudio de su giro: ${e.message}`); return []; });
         // Con el interruptor 'ideas', primero se califican 60 y se escriben las mejores (ideas.js). Las calificadas se guardan: un reinicio no las propone otra vez.
         const conIdeas = await (deps.conIdeas || (async () => (await import('../prospectos/automaticos.js')).encendido('ideas')))();
-        const redacta = (o) => (conIdeas ? deps.escribirIdeas(m, { ...o, plan: f.ideas, alPlan: async (x) => { f.ideas = x; await pdb.q('UPDATE prospeccion.meses SET ideas=$2 WHERE id=$1', [f.id, JSON.stringify(x)]); } }) : (deps.escribir || escribir)(m, o));
+        const redacta = (o) => (conIdeas ? deps.escribirIdeas(m, { ...o, ...(adelanto ? { deMes: delMes } : {}), plan: f.ideas, alPlan: async (x) => { f.ideas = x; await pdb.q('UPDATE prospeccion.meses SET ideas=$2 WHERE id=$1', [f.id, JSON.stringify(x)]); } }) : (deps.escribir || escribir)(m, o));
         for (let v = 0; v < 3 && antes.length + r.publicaciones.length < total; v++) {
           const van = [...antes, ...r.publicaciones], x = await redacta({ cuantas: total - van.length, previas: van, log: L, pesos: await conPesos(),
             alGuardar: async (l) => { f.publicaciones = [...van, ...l].map((p) => ({ estado: 'pendiente', ...p })); await guardar(f); seguimos(); } });
@@ -529,9 +612,11 @@ export async function preparar(id, { log = (t) => console.log(`[mes] ${t}`), dep
         }
         f.publicaciones = antes;
       }
-      const todas = unaPorSemana(ordenar([...f.publicaciones, ...r.publicaciones]));
+      // Las que ya vio se quedan en su lugar, con su número y su día.
+      const primeras = f.publicaciones.filter((p) => p.primera).sort((a, b) => a.n - b.n), todas = [...primeras, ...unaPorSemana(ordenar([...f.publicaciones.filter((p) => !p.primera), ...r.publicaciones]))];
+      const sin = f.cambios.flatMap((c) => c.sin || []); if (sin.length) for (const p of todas) if (!p.video) p.sin = [...new Set([...(p.sin || []), ...sin])];
       const formatos = repartir(todas, { fotos: m.fotos.length, desde: n.id % 24, pesos: await conPesos(), caras: porId(m.fotos) });
-      f.publicaciones = todas.map((p, i) => ({ estado: 'pendiente', ...p, n: i + 1, dia: i + 1, formato: p.formato || formatos[i] }));
+      f.publicaciones = todas.map((p, i) => ({ estado: 'pendiente', ...p, n: i + 1, dia: i + 1, formato: p.formato || formatos[i], ...(adelanto ? { primera: true } : {}) }));
       for (const p of f.publicaciones) if (p.estado === 'pendiente') anotacion(p);
       if (f.publicaciones.length < total) f.error = `el material dio para ${f.publicaciones.length} de ${total} publicaciones`;
       await guardar(f);
@@ -580,6 +665,7 @@ export async function preparar(id, { log = (t) => console.log(`[mes] ${t}`), dep
       await guardar(f); L(`escritas juntas: ${nuevas.length} de ${van.length}`);
     };
     const reescribe = async () => {
+      const nuevos = alDiaConCambios(f); if (nuevos) { await guardar(f); L(`lo que pidió el dueño: ${nuevos} se ponen al día`); }
       // Lo que manda rehacer el equipo empieza de cero con el revisor; lo que rechazó él sigue contando sus intentos.
       for (const p of f.publicaciones.filter((x) => x.estado === 'reescribir')) { if (!p.revisor?.sigue) delete p.revisor; }
       await enLote(); await conSusFotos(); const rechazadas = []; for (const p of f.publicaciones.filter((x) => x.estado === 'reescribir')) {
@@ -681,9 +767,17 @@ export async function preparar(id, { log = (t) => console.log(`[mes] ${t}`), dep
     const falta = await pulir();
     if (falta) return enPausa(falta);
     ponerPortadas(f.publicaciones);
-    if (!f.calendario) await ponerAdelanto(f, n, m, { colores, L });
+    if (!f.calendario && !adelanto) await ponerAdelanto(f, n, m, { colores, L });
     if (solo === 'guiones') { f.estado = 'pendiente'; await guardar(f); L(`guiones listos, ${textoGasto(f.gasto)}; los videos van en su turno`); return f; }
     const queden = () => f.publicaciones.some((p) => ['pendiente', 'reescribir'].includes(p.estado));
+    // De las primeras no sobra ninguna: la que no salió se escribe otra vez, hasta dos vueltas.
+    const otraVuelta = () => {
+      const malas = adelanto && (adelanto.vueltas || 0) < 2 && !parar() ? f.publicaciones.filter((p) => p.estado === 'fallo') : [];
+      if (!malas.length) return false;
+      adelanto.vueltas = (adelanto.vueltas || 0) + 1;
+      for (const p of malas) quitarVideo(p, { estado: 'reescribir', nota: `La anterior no salió: ${p.motivo || 'no pasó la revisión'}. Escribe otra, de otro tema.`, motivo: null });
+      return true;
+    };
     do {
     for (;;) {
       const alto = await pulir();
@@ -699,16 +793,17 @@ export async function preparar(id, { log = (t) => console.log(`[mes] ${t}`), dep
       if (!cola.length) break;
       let caido = null;
       await Promise.all(Array.from({ length: A_LA_VEZ }, async (_, i) => {
-        for (let p; cola.length && !(caido ||= parar()) && (p = tomarDe(cola, i === 0));) { // sin nada en la fila no hay por qué frenar
-          await hacerUna(n, f.mes, p, m, { colores, deps, aMano: escritas.has(huella(p)), revisada: f.flotante && !n.anuncio_en });
+        for (let p; cola.length && !sinCambio(f) && !(caido ||= parar()) && (p = tomarDe(cola, i === 0));) { // si pidió algo a medio camino, primero se pone en las que faltan: no se hacen dos veces
+          // sin nada en la fila no hay por qué frenar
+          await hacerUna(n, f.mes, p, m, { colores: pedido(f.cambios, 'colores') || colores, deps, aMano: escritas.has(huella(p)), revisada: f.flotante && !n.anuncio_en });
           L(`${p.n} ${p.formato}: ${p.estado}${p.motivo ? ` (${p.motivo})${p.ultimo ? ` ${p.ultimo}` : ''}` : ''}${p.aviso ? ` aviso: ${p.aviso}` : ''}${p.estado === 'lista' ? ` | ${p.duracion}s | voz: ${p.oido || '(sin oír)'} | ${p.video}` : ''}`);
           // El publicador caído o sin la ruta no es culpa de la publicación: no le gasta intentos y se sigue después.
           if (/publicador (404|5\d\d)|fetch failed|falta PUBLICADOR/.test(p.motivo || '') || (p.motivo === SIN_REVISOR && !await rendirse(p))) { p.intentos -= 1; p.estado = 'pendiente'; p.sin = []; caido = p.motivo; }
           await guardar(f);
-          if (p.video && !f.calendario) await ponerAdelanto(f, n, m, { colores });
+          if (p.video && !f.calendario && !adelanto) await ponerAdelanto(f, n, m, { colores });
         }
       }));
-      if (!f.calendario) await ponerAdelanto(f, n, m, { colores, L });
+      if (!f.calendario && !adelanto) await ponerAdelanto(f, n, m, { colores, L });
       if (caido) return enPausa(caido);
     }
     // Los que no se pudieron oír se intentan otra vez al final; si la voz no dice su texto, se le avisa a la operadora.
@@ -725,7 +820,15 @@ export async function preparar(id, { log = (t) => console.log(`[mes] ${t}`), dep
       else if (!p.oido && p.revisor?.pieza && f.flotante && !n.anuncio_en && !/no se pudo oír/.test(p.aviso || '')) p.aviso = `fíjate: no se pudo oír su voz; óyela antes de aprobarla${p.aviso ? `. ${p.aviso.replace(/^(fíjate|por revisar): /, '')}` : ''}`.slice(0, 300);
       cerrar(p);
     }
-    } while (queden());
+    } while (queden() || otraVuelta());
+    if (adelanto) {
+      const suelto = Boolean(f.adelanto.suelto_en), ya = f.publicaciones.filter((p) => p.estado === 'lista').length;
+      f.estado = suelto ? 'guiones' : 'adelanto'; f.error = null; f.adelanto.listo_en = new Date().toISOString();
+      // Las dos cosas en una: con el estado solo, un reinicio en medio lo dejaría esperando para siempre.
+      await guardar(f, { adelanto: { listo_en: f.adelanto.listo_en, vueltas: adelanto.vueltas || 0 } });
+      L(`las primeras ${ya} de ${total} listas, ${textoGasto(f.gasto)}; las demás ${suelto ? 'ya siguen' : 'esperan a que las vea'}`);
+      return f;
+    }
     const conFotos = f.fotos_dueno?.rehace?.length && !f.fotos_dueno.listas_en ? await import('./fotos_dueno.js') : null;
     if (conFotos) {
       const C = await import('../calendario/index.js'), r = conFotos.respetar(f.publicaciones, (await C.leer(f.calendario))?.decisiones);
@@ -747,7 +850,10 @@ export async function preparar(id, { log = (t) => console.log(`[mes] ${t}`), dep
     if (conFotos) await conFotos.avisarListas(n, f, { avisar: deps.avisar });
     L(`listo: ${buenas.length} publicaciones, calendario ${f.calendario}, ${textoGasto(f.gasto)}`);
     return f;
-  } finally { enMarcha.delete(id); vivos.delete(id); }
+  } finally {
+    const f = vivos.get(id); enMarcha.delete(id); vivos.delete(id);
+    if (f?.cambios?.length && ['listo', 'adelanto', 'guiones'].includes(f.estado)) { const van = await alCorriente(id, f).catch((e) => { log(`lo que pidió el dueño: ${e.message}`); return 0; }); if (van) { f.estado = 'videos'; log(`${van} se ponen al día con lo que pidió el dueño al final`); } }
+  }
 }
 
 /** Una que había fallado y salió después entra en el primer día libre; las que ya tenían su día no se mueven. */

@@ -60,6 +60,10 @@ test('atraso: con su criterio a la vista y sin inventar fechas', () => {
   assert.equal(a('preparacion', 30), null);
   assert.equal(a('clientes', 30, { mal: 'falló el cobro de este mes' }), 'Atrasado: falló el cobro de este mes');
 });
+test('cuándo salió su primer mensaje: el más viejo de sus canales, y si la fecha anotada no se entiende, cuando se guardó', async () => {
+  const { salioEl } = await import('../src/prospectos/negocios.js'), s = (...salidas) => salioEl({ salidas })?.toISOString() || null, D = (d) => `2026-12-${d}T10:00:00.000Z`;
+  assert.equal(s({ en: D(24), creado: D(24) }, { en: D(22), creado: D(25) }, { en: D(28), creado: D(20) }), D(22)); assert.equal(s({ en: null, creado: D(21) }), D(21)); assert.equal(s({ en: 'ayer', creado: D(23) }), D(23)); assert.equal(s(), null);
+});
 test('giro y teléfono', () => {
   assert.deepEqual(['restaurante', 'inmobiliaria', 'arquitectura', 'electricista', 'florería'].map((giro) => giroDe({ giro })), ['R', 'I', 'A', 'O', 'X']);
   assert.equal(conMas('529991234567'), '+52 999 123 4567'); assert.equal(conMas('525535753914'), '+52 55 3575 3914');

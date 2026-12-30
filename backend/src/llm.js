@@ -36,7 +36,7 @@ function normalizeSchema(schema) {
   return { type: 'object', properties: { result: schema }, required: ['result'], __wrapped: true };
 }
 
-export async function invokeClaude(tenant, { prompt, response_json_schema, file_urls, add_context_from_internet, system, model }) {
+export async function invokeClaude(tenant, { prompt, response_json_schema, file_urls, add_context_from_internet, system, model, con_busqueda = false }) {
   const apiKey = tenant?.secrets?.ANTHROPIC_API_KEY || config.anthropicApiKey;
   if (!apiKey) throw new HttpError(501, 'InvokeLLM no configurado: falta ANTHROPIC_API_KEY');
   const content = [];
@@ -68,6 +68,8 @@ export async function invokeClaude(tenant, { prompt, response_json_schema, file_
   });
   const json = await res.json();
   if (!res.ok) throw new HttpError(502, `Claude: ${json?.error?.message || res.status}`);
+  // Pedir que busque no garantiza que haya buscado (la pasarela puede no tener esa herramienta): quien necesita ligas de verdad lo exige.
+  if (con_busqueda && !(json.content || []).some((b) => b.type === 'web_search_tool_result')) throw new HttpError(502, 'La IA contestó sin buscar en internet');
   if (schema) {
     const call = (json.content || []).find((b) => b.type === 'tool_use' && b.name === 'responder');
     if (!call) throw new HttpError(502, 'Claude no devolvió la respuesta estructurada');

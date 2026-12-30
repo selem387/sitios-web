@@ -5,7 +5,7 @@
 import { giroProbable } from '../generador/fotos_por_seccion.js';
 import { pedirJSON } from '../entrevista/claude.js';
 import { IDEAS, paraSalon } from './belleza.js';
-import { angulosDe, escribir, listaDe, redactando, revisar, sinGuion, textoMaterial, textosDe } from './guion.js';
+import { angulosDe, cambiosEnTexto, escribir, listaDe, redactando, revisar, sinGuion, textoMaterial, textosDe } from './guion.js';
 import { pesoAngulo } from './aprender.js';
 import { deSuDato, mismaCita, POR_CITA, POR_ETIQUETA, soloManda } from './reglas.js';
 import { AJUSTES, FINOS, TIPOS } from './ideas_ajustes.js';
@@ -205,7 +205,7 @@ export async function proponer(m, { cuantas = PROPONER, previas = [], pedir = pe
     const ya = [...previas.map((p) => `- ${p.angulo} | ${p.tema}`), ...buenas.map((x) => `- ${x.angulo} | ${x.tema}`)];
     const contenido = `DATOS DEL NEGOCIO\n${textoMaterial(m)}${m.horarios ? '' : '\nHorario: sus datos no coinciden, NO menciones días ni horas de apertura.'}\n\n${extra ? `${extra}\n\n` : ''}${pistas(m)}CUÁNTAS IDEAS DE CADA TIPO\n${tipos.map(([t, n]) => `- ${n} de ${(m.belleza && TIPOS[t].salon) || TIPOS[t].que}. Ángulos: ${TIPOS[t].angulos.filter((a) => angulos.includes(a)).map((a) => `${a} (${angulosDe(m)[a]})`).join('; ')}`).join('\n')}\n\n`
       + `${m.resenas.length ? `Reparte las reseñas: ninguna en más de ${aj.por_resena} ideas.\n` : ''}${ya.length ? `YA ESTÁN (no las repitas)\n${ya.join('\n')}\n\n` : ''}${fallas.length ? `ESTAS NO SIRVIERON, no repitas el error\n${fallas.slice(-10).join('\n')}\n\n` : ''}Propón ${tipos.reduce((t, [, n]) => t + n, 0)} ideas.`;
-    const o = { system: m.belleza ? SISTEMA_SALON : SISTEMA, contenido, schema: ESQ(angulos, gustan), max_tokens: 9000, timeoutMs: 240000 };
+    const o = { system: (m.belleza ? SISTEMA_SALON : SISTEMA) + cambiosEnTexto(m.cambios), contenido, schema: ESQ(angulos, gustan), max_tokens: 9000, timeoutMs: 240000 };
     let l = listaDe((await pide(o)).data, 'ideas');
     if (!l.length) l = listaDe((await pide(o)).data, 'ideas');
     for (const x of l.map(limpiar)) {
@@ -286,10 +286,11 @@ function intercalar(l) {
 
 /**
  * Lo mismo que escribir(), con las ideas calificadas por delante. `plan`: las que ya se habían calificado (si el servidor se reinició a la
- * mitad no se proponen otra vez). Con pocas publicaciones por escribir, o si no salen ideas suficientes, escribe como siempre.
+ * mitad no se proponen otra vez). Con pocas publicaciones por escribir, o si no salen ideas suficientes, escribe como siempre. `deMes`: aunque
+ * ahora se escriban menos, se escogen las de tantas; así las primeras tres de un mes son de las mejores y las demás ya quedan escogidas.
  */
-export async function escribirConIdeas(m, { plan = null, alPlan = null, escribe = escribir, extra = '', ...o } = {}) {
-  const { cuantas = 30, previas = [], pedir = pedirJSON, ahora = new Date(), log = () => {}, pesos = null } = o, aj = ajustesDe(m, AJUSTES, pesos);
+export async function escribirConIdeas(m, { plan = null, alPlan = null, escribe = escribir, extra = '', deMes = 0, ...o } = {}) {
+  const { cuantas: ahorita = 30, previas = [], pedir = pedirJSON, ahora = new Date(), log = () => {}, pesos = null } = o, aj = ajustesDe(m, AJUSTES, pesos), cuantas = Math.max(ahorita, deMes);
   if (!plan?.elegidas?.length && cuantas < MINIMO) return escribe(m, o);
   if (!plan?.elegidas?.length) {
     const ideas = await proponer(m, { cuantas: Math.max(PROPONER, cuantas * 2), previas, pedir, aj, ahora, log, extra }).catch((e) => { log(`ideas: ${e.message}`); return []; });

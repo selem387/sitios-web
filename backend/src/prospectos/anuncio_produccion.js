@@ -1,9 +1,12 @@
 // Lo que pasa después de saber qué negocio es (anuncio.js, 27-dic-2026): se le hacen sus páginas y sus publicaciones con las piezas de siempre, se
-// revisan, y le llega una sola liga. Aquí no se genera nada nuevo; se decide qué sigue y, sobre todo, qué NO sale:
+// revisan, y le llegan: las primeras de una en una (anuncio_platica.js), luego las 30 y al final su página. Aquí no se genera nada nuevo; se decide
+// qué sigue y, sobre todo, qué NO sale:
 //   paginas    → operadora.regenerar (6 propuestas), cuando se acabó la espera de sus fotos (anuncio_material.js)
 //   redes      → redes_enriquecer; si trajeron fotos, o él mandó más mientras tanto, las páginas se hacen otra vez con ellas. Sin Apify sigue
-//                solo con lo de Google y lo que él mandó
-//   revision   → revision_auto: capturas de cada propuesta, arreglar las que fallan, regenerar una vez. Pasan 4 o más, o lo ve una persona
+//                solo con lo de Google y lo que él mandó. Aquí mismo se encargan sus publicaciones, primero tres (mes/generar.js, adelanto): ya no
+//                esperan a que se revisen las páginas
+//   revision   → revision_auto: capturas de cada propuesta, arreglar las que fallan, regenerar una vez. Si pasan menos de 4 se le avisa a Sebastián;
+//                sus publicaciones siguen. Sin ninguna buena, al final lo ve una persona
 //   calendario → mes/: 30 publicaciones, cada video mirado y oído. La que nombra algo que la foto no muestra o dice otra cosa se escribe otra
 //                vez (hasta REPASOS); si después de eso no hay 30 buenas, lo ve una persona
 // - Sebastián, 27-dic-2026: que salga sin validar, pero que nadie se quede sin comprar por la calidad. Los que pasan le llegan primero a él, con
@@ -16,13 +19,15 @@ import { trabada } from '../mes/voz.js';
 import { cuenta, MIN_FOTOS } from '../mes/fotos_dueno.js';
 import { encendido, interruptores } from './automaticos.js';
 import { DOMINIOS } from './correos.js';
-import { ajustes, aPersona, decirle, migrarAnuncio, poner, uno } from './anuncio.js';
+import { ajustes, alLlegar, aPersona, decirle, enOrden, migrarAnuncio, poner, uno } from './anuncio.js';
+import { conBotones, conversando, darVisto, idDe, PRIMERAS, retomarRedes, seguro, TEXTOS, vueltaMuestra } from './anuncio_platica.js';
 import { pasarFotos, suyasEn } from './anuncio_material.js';
 import { dolares, topeDe } from './anuncio_gasto.js';
 
 export const PUBLICACIONES = 30, MINIMO_PAGINAS = 4, REPASOS = 2, FALLOS = 3;
 /** Dólares que cuestan las 30 publicaciones de un negocio, con sus videos: Tinoc Café, 0.96 (27-dic-2026). */
-const FALTA_PARA_LAS_30 = 0.9;
+const FALTA_PARA_LAS_30 = 0.9, FALTA_PARA_LAS_PRIMERAS = 0.25;
+const leAlcanza = (a) => !a.ensayo || topeDe(a) >= (a.platica?.solo_primeras ? FALTA_PARA_LAS_PRIMERAS : FALTA_PARA_LAS_30);
 const HORA = 3600e3, MERIDA_MS = 6 * HORA; // Mérida: UTC-6 todo el año
 
 /* ---------------- Avisos a Sebastián ---------------- */
@@ -62,7 +67,7 @@ export async function darDeAlta(a, lugar) {
   let n = await leer();
   if (n) {
     const no = await yaLoTeniamos(n);
-    if (no) { a = await poner(a.id, { negocio_id: n.id }); await aPersona(a, no); return a; }
+    if (no) { a = await poner(a.id, { negocio_id: n.id }); await aPersona(a, no); return uno('SELECT * FROM prospeccion.anuncios WHERE id=$1', [a.id]); }
     await pdb.q(`UPDATE prospeccion.negocios SET anuncio_en=coalesce(anuncio_en, now()), celular=coalesce($2, celular) WHERE id=$1`, [n.id, a.ensayo ? null : a.cel]);
     console.log(`[anuncio] ${a.id} ya estaba en la base: ${n.folio} ${n.nombre}`);
   } else {
@@ -97,15 +102,16 @@ const PASOS = {
     const nuevas = await pasarFotos(n);
     if (nuevas) console.log(`[anuncio] ${n.folio} mandó ${nuevas} fotos mientras se hacían sus páginas: se hacen otra vez con ellas`);
     if (nuevas || D.pideRegenerar(n)) await D.regenerar(n.id);
+    // Sus primeras publicaciones se empiezan ya, mientras se revisan sus páginas: está esperando en WhatsApp.
+    if (leAlcanza({ ...a, gasto: (await uno('SELECT gasto FROM prospeccion.anuncios WHERE id=$1', [a.id])).gasto })) { const f = await pdb.porId(n.id); await pasarFotos(f); await D.encargar(f, { adelanto: PRIMERAS }); }
     return sigue(a, 'revision');
   },
   async revision(a, n, D) {
-    const { inicial, final, metodo } = await D.revisar(n, { regenerar: !(a.ensayo && dolares(a.gasto || {}) > 0.5) }); // un ensayo no gasta en hacerlas otra vez
+    const { inicial, final, metodo } = await D.revisar(n, { regenerar: !(a.ensayo && (a.platica?.solo_primeras || dolares(a.gasto || {}) > 0.5)) }); // un ensayo no gasta en hacerlas otra vez
     const paginas = { al_inicio: inicial.buenas, buenas: final.buenas, total: final.total, metodo, motivos: (final.motivos || []).slice(0, 6) };
     console.log(`[anuncio] ${n.folio} revisión de sus páginas: pasan ${final.buenas} de ${final.total} (${metodo})${paginas.motivos.length ? ` · ${paginas.motivos.map((m) => String(m).slice(0, 260)).join(' | ')}` : ''}`);
     if (final.veredicto !== 'aprobada' || final.buenas < MINIMO_PAGINAS) {
-      await poner(a.id, { revision: { ...a.revision, paginas } });
-      return aPersona(a, `solo ${final.buenas} de sus ${final.total} páginas pasaron la revisión y hacen falta ${MINIMO_PAGINAS}. ${paginas.motivos.slice(0, 2).join('; ')}`.slice(0, 600));
+      await avisarle(a, `Del anuncio, ${n.nombre}: pasaron ${final.buenas} de sus ${final.total} páginas. Sus publicaciones siguen${final.buenas ? ' y solo verá las que pasaron' : '; si ninguna pasa, al terminar te toca a ti'}. ${paginas.motivos.slice(0, 2).join('; ')}`.slice(0, 700));
     }
     const f = await pdb.porId(n.id), { ocultas } = await import('./rutas.js');
     await pdb.actualizar(n.id, { ocultas: [...new Set([...ocultas(f), ...(final.ocultar || [])])].sort((x, y) => x - y) });
@@ -114,11 +120,15 @@ const PASOS = {
   async calendario(a, n, D) {
     const m = await uno('SELECT * FROM prospeccion.meses WHERE negocio_id=$1 ORDER BY mes DESC LIMIT 1', [n.id]);
     // Un ensayo no empieza las publicaciones si no le van a alcanzar: quedarían a medias y ya pagadas. Aquí ya está sumado lo que costó su revisión.
-    if (!m && a.ensayo && topeDe(a) < FALTA_PARA_LAS_30) return aPersona(a, `sus páginas pasaron (${a.revision?.paginas?.buenas} de ${a.revision?.paginas?.total}), pero al ensayo le quedan ${topeDe(a).toFixed(2)} USD y las 30 publicaciones cuestan cerca de ${FALTA_PARA_LAS_30}`);
-    if (!m) { await pasarFotos(n); await D.encargar(n); return a; } // las que llegaron durante la revisión entran en sus publicaciones
+    if (!m && !leAlcanza(a)) return aPersona(a, `sus páginas pasaron (${a.revision?.paginas?.buenas} de ${a.revision?.paginas?.total}), pero al ensayo le quedan ${topeDe(a).toFixed(2)} USD y las 30 publicaciones cuestan cerca de ${a.platica?.solo_primeras ? FALTA_PARA_LAS_PRIMERAS : FALTA_PARA_LAS_30}`);
+    if (!m) { await pasarFotos(n); await D.encargar(n, { adelanto: PRIMERAS }); return a; }
     if (m.por_revisar && !m.listo_en) { await D.encargar(n); return a; }
+    // Pidió un cambio justo al terminar: primero se pone en las que quedaron sin él.
+    if (m.estado === 'listo' && m.cambios?.length && await (await import('../mes/generar.js')).alCorriente(m.id)) return a;
     if (m.estado !== 'listo') {
       const g = dolares(m.gasto), tope = topeDe(a);
+      // Ya las tenía completas y lo que pidió no alcanzó en todas: se queda con las de antes en las que faltaron, y sigue.
+      if (g > tope && m.listo_en && await (await import('../mes/generar.js')).conservar(m)) { await pdb.q(`UPDATE prospeccion.meses SET publicaciones=(SELECT jsonb_agg(p - 'aviso') FROM jsonb_array_elements(publicaciones) p) WHERE id=$1`, [m.id]); await avisarle(a, `Del anuncio, ${n.nombre}: lo que pidió no alcanzó a entrar en todas con su presupuesto. Las que faltaron se quedaron como estaban.`); return a; }
       if (g > tope) return aPersona(a, `sus publicaciones pasaron del tope: llevan ${g.toFixed(2)} dólares de ${+tope.toFixed(2)}`);
       if (m.estado === 'error' && (Number(m.intentos) >= 6 || /^solo (?:tiene|salieron)/.test(m.error || ''))) return aPersona(a, `sus publicaciones no se pudieron terminar: ${m.error || 'hay que revisarlas'}`);
       return a; // las hace mes/index.js, un negocio a la vez
@@ -131,6 +141,7 @@ const PASOS = {
       await repasar(m, r.malas);
       return poner(a.id, { repasos: a.repasos + 1 }, { desde: 'preparando' });
     }
+    if (!a.revision?.paginas?.buenas) return aPersona(a, `sus ${PUBLICACIONES} publicaciones están listas, pero ninguna de sus páginas pasó la revisión. ${(a.revision?.paginas?.motivos || []).slice(0, 2).join('; ')}`.slice(0, 600));
     return terminado(await sigue(a, 'listo', { revision: { ...a.revision, publicaciones } }), D);
   },
 };
@@ -171,7 +182,7 @@ async function terminado(a, D) {
   a = await poner(a.id, { estado: 'revisar' }, { desde: 'preparando' });
   if (!a) return null;
   // Solo sin él lo que se pudo revisar entero.
-  if (!a.ensayo && !dudas && await D.encendido('anuncio_solo')) return aprobar(a.id, 'solo');
+  if (!a.ensayo && !dudas && !a.platica?.humano && await D.encendido('anuncio_solo')) return aprobar(a.id, 'solo');
   const { urlDe } = await import('../mes/venta.js'), m = await uno('SELECT calendario FROM prospeccion.meses WHERE negocio_id=$1 ORDER BY mes DESC LIMIT 1', [n.id]);
   const van = await uno(`SELECT count(*) FILTER (WHERE decidio='sebastian')::int AS si, count(*) FILTER (WHERE motivo='dijiste que no se le mandara')::int AS no FROM prospeccion.anuncios WHERE NOT ensayo`);
   await avisarle(a, [`Listo para mandar, del anuncio: ${n.nombre}`, `Pasaron la revisión ${a.revision.paginas.buenas} de sus ${a.revision.paginas.total} páginas y las ${PUBLICACIONES} publicaciones.${dudas ? ` Ojo: ${dudas} videos no se pudieron revisar bien; míralos.` : ''}`,
@@ -180,26 +191,28 @@ async function terminado(a, D) {
   return a.ensayo ? aprobar(a.id, 'ensayo') : a; // el ensayo sigue como si él hubiera dicho que sí, hasta un paso antes de mandar
 }
 
-/** Se le puede enseñar: queda como si el equipo hubiera aprobado sus páginas y sus publicaciones, y con el recorrido de una sola liga. */
+/** Se le puede enseñar: queda como si el equipo hubiera aprobado sus páginas y sus publicaciones, y con el recorrido de una sola liga: primero sus
+ * publicaciones y después su página, justo antes del dominio y los planes (30-dic-2026, Sebastián). */
 export async function aprobar(id, por) {
   const a = await poner(id, { estado: 'aprobado', decidio: por }, { desde: 'revisar' });
   if (!a) return null;
   const n = await pdb.porId(a.negocio_id), quien = por === 'solo' ? 'revisión automática (anuncio)' : por, R = await import('./recorrido.js');
   await pdb.actualizar(n.id, { propuestas_aprobadas_en: new Date(), propuestas_aprobadas_por: quien });
   await pdb.q(`UPDATE prospeccion.meses SET revisado_en=coalesce(revisado_en, now()), revisado_por=coalesce(revisado_por, $2) WHERE id=(SELECT id FROM prospeccion.meses WHERE negocio_id=$1 AND estado='listo' ORDER BY mes DESC LIMIT 1)`, [n.id, quien]);
-  if (!R.enRecorrido(n)) await R.anotar(n, { pedido_en: new Date().toISOString(), pedido_por: 'anuncio', primero: null, eligio_en: null, pubs_en: null, dominio_en: null, dominio_despues: null });
+  if (!R.enRecorrido(n)) await R.anotar(n, { pedido_en: new Date().toISOString(), pedido_por: 'anuncio', primero: 'publicaciones', eligio_en: null, pubs_en: null, dominio_en: null, dominio_despues: null });
   if (process.env.NODE_ENV !== 'test') R.opcionesDominio(n).catch((e) => console.error('[anuncio] dominios', n.folio, e.message));
   return a;
 }
 
 /**
- * Su mensaje. La liga le pregunta qué quiere ver primero, sus páginas o sus publicaciones, y lo lleva hasta su dominio y su plan (recorrido.js). Con pocas fotos (menos de MIN_FOTOS, el
+ * Su mensaje con las 30. La liga abre sus publicaciones, y de ahí sigue a su página, su dominio y su plan (recorrido.js); el botón le manda su página. Con pocas fotos (menos de MIN_FOTOS, el
  * mismo corte que "Agregar fotos" en su calendario) le dice con cuántas se hizo. Sebastián, 27-dic-2026, por voz: "cuando le dices como que
  * te armamos estas páginas, y las fotos son insuficientes, decirle que armamos estas páginas con solamente las X cantidad de fotos que
  * tienes (…) si nos das más fotos y de mejor calidad, podemos armarte algo mucho mejor". Aprobó este texto ese día.
  * fotos: lo que da cuenta() de mes/fotos_dueno.js, o null si no se sabe; entonces no se le dice ningún número.
  */
-export const textoListo = (n, paginas, liga, fotos = null) => `¡Hola! Ya puedes ver lo que preparamos para ${n.nombre}: ${paginas} ${paginas === 1 ? 'propuesta' : 'propuestas'} de página web y ${PUBLICACIONES} publicaciones con video.\n${liga}\n\n${fotos?.usadas && fotos.hay < MIN_FOTOS ? `Las hicimos con solo ${fotos.usadas} ${fotos.usadas === 1 ? 'foto tuya' : 'fotos tuyas'}. Si nos mandas más y de mejor calidad, podemos armarte algo mucho mejor. ` : ''}¿Qué te parece?`;
+export const textoListo = (liga, fotos = null) => `Ya están tus ${PUBLICACIONES} publicaciones. Aquí las ves todas:\n${liga}\n\n${fotos?.usadas && fotos.hay < MIN_FOTOS ? `Las hicimos con solo ${fotos.usadas} ${fotos.usadas === 1 ? 'foto tuya' : 'fotos tuyas'}. Si nos mandas más y de mejor calidad, podemos armarte algo mucho mejor.\n\n` : ''}Cuando las veas, toca el botón y te enseño tu página web.`;
+export const BOTON_PAGINA = 'Ver mi página web';
 /** ¿Se manda ahora? De 8 a 21 h de Mérida, salvo que esperar a la mañana pase de las 24 horas en que WhatsApp deja escribirle. → 'ya' | 'espera' | 'tarde' */
 export function momento(a, ahora = new Date()) {
   const fin = +new Date(a.ultimo_entrante || a.creado) + 24 * HORA - 20 * 60000, h = new Date(+ahora - MERIDA_MS).getUTCHours();
@@ -210,19 +223,20 @@ export function momento(a, ahora = new Date()) {
 }
 /** El mensaje de este café, con lo que tiene ahora y su liga propia. → { texto, codigo } */
 export async function mensajeListo(n, canal) {
-  const { paraNegocio, conRevision } = await import('./rutas.js'), L = await import('./ligas.js'), paginas = paraNegocio(await conRevision(n)).length;
+  const L = await import('./ligas.js');
   const fotos = cuenta(await uno(`SELECT fotos, publicaciones FROM prospeccion.meses WHERE negocio_id=$1 AND estado='listo' ORDER BY mes DESC LIMIT 1`, [n.id]));
-  return L.conLigaUnica(n, { texto: textoListo(n, paginas, `https://${DOMINIOS()[0]}/p/${n.folio}`, fotos) }, { canal });
+  return L.conLigaUnica(n, { texto: textoListo(`https://${DOMINIOS()[0]}/p/${n.folio}`, fotos) }, { canal });
 }
 export async function mandarla(a, D, ahora = new Date()) {
   const cuando = a.ensayo ? 'ya' : momento(a, ahora);
   if (cuando === 'espera') return a;
   const n = await pdb.porId(a.negocio_id), { texto, codigo } = await mensajeListo(n, a.ensayo ? 'prueba' : 'whatsapp');
   if (cuando === 'tarde') return aPersona(a, `ya está listo, pero pasaron 24 horas desde que escribió y WhatsApp no deja que el sistema le escriba. Mándale esto tú:\n\n${texto}\n\n`);
-  if (!(await poner(a.id, { estado: 'enviando' }, { desde: 'aprobado' }))) return null; // se aparta antes: dos vueltas no mandan dos
+  // Se aparta antes: dos vueltas no mandan dos. Lo que se le estuviera preguntando de las primeras ya no espera respuesta.
+  if (!(await poner(a.id, { estado: 'enviando', platica: { ...a.platica, muestra: { ...a.platica?.muestra, fin: true } } }, { desde: 'aprobado' }))) return null;
   if (a.ensayo) { console.log(`[ensayo anuncio] al negocio le llegaría: ${texto.replace(/\n+/g, ' / ')}`); return poner(a.id, { estado: 'ensayado', enviado_en: new Date() }); }
   let r;
-  try { r = await decirle(a, texto, D.mandar); } catch (e) {
+  try { r = await decirle(a, conBotones(texto, [{ id: idDe(a, 'pagina'), title: BOTON_PAGINA }]), D.mandar); } catch (e) {
     console.error('[anuncio] envío', a.id, e.message);
     return aPersona(a, /^YCloud \S+ 4\d\d/.test(e.message) ? `WhatsApp no aceptó el mensaje con su liga. Mándaselo tú:\n\n${texto}\n\n` : `no se sabe si le llegó su liga. Revisa la conversación y, si no está, mándale esto:\n\n${texto}\n\n`);
   }
@@ -234,7 +248,7 @@ export async function yaSalio(a, n, { texto, codigo = null, externo = null, aMan
   await poner(a.id, { estado: 'enviado', enviado_en: new Date() });
   await pdb.q(`INSERT INTO prospeccion.wa_mensajes (negocio_id, de, texto, externo) VALUES ($1,'plantilla',$2,$3) ON CONFLICT DO NOTHING`, [n.id, texto, externo]);
   await pdb.q(`INSERT INTO prospeccion.envios (negocio_id, canal, paso, destino, estado, detalle) VALUES ($1,'whatsapp',0,$2,$3,$4) ON CONFLICT (negocio_id, canal, paso) DO UPDATE SET destino=EXCLUDED.destino, estado=EXCLUDED.estado, detalle=EXCLUDED.detalle`,
-    [n.id, `52${a.cel}`, aMano ? 'manual' : 'enviado', JSON.stringify({ anuncio: true, texto, codigo, ycloud_id: externo, enviado: new Date().toISOString() })]);
+    [n.id, `52${a.cel}`, aMano ? 'manual' : 'enviado', JSON.stringify({ anuncio: true, ...(a.desde ? { desde: a.desde } : {}), texto, codigo, ycloud_id: externo, enviado: new Date().toISOString() })]);
   await pdb.q(`UPDATE prospeccion.meses SET enviado_en=coalesce(enviado_en, now()), enviado_por=coalesce(enviado_por, 'anuncio') WHERE negocio_id=$1 AND estado='listo'`, [n.id]);
   await pdb.actualizar(n.id, { wa_texto: texto, revision_estado: 'whatsapp_enviado', estado: 'contactado', ultimo_entrante: a.ultimo_entrante });
   console.log(`[anuncio] ${n.folio} ${n.nombre}: le llegó su liga${aMano ? ' (a mano)' : ''}`);
@@ -243,19 +257,91 @@ export async function yaSalio(a, n, { texto, codigo = null, externo = null, aMan
 /* ---------------- Botones de Telegram ---------------- */
 
 export async function atenderBotonAnuncio(cq, { mandar = null } = {}) {
-  const chat = Number(cq.message?.chat?.id), m = /^anu:([mn]):(\d+)$/.exec(String(cq.data || ''));
+  const chat = Number(cq.message?.chat?.id), m = /^anu:([mnpq]):(\d+)(?::(\d+))?$/.exec(String(cq.data || ''));
   if (!m || !chat || Number(cq.from?.id) !== chat || !(await chatsSuyos()).includes(chat)) return null;
   await migrarAnuncio();
   const T = await import('./telegram_revision.js'), decir = (text) => T.tgRevision('sendMessage', { chat_id: chat, text }), id = Number(m[2]);
   await T.tgRevision('editMessageReplyMarkup', { chat_id: chat, message_id: Number(cq.message.message_id), reply_markup: { inline_keyboard: [] } }).catch(() => {});
   const f = await uno('SELECT * FROM prospeccion.anuncios WHERE id=$1', [id]), n = f && await deNegocio(f);
+  // Las primeras publicaciones: si se le pueden enseñar o si espera a que estén las 30.
+  if (f && /[pq]/.test(m[1])) {
+    if (!ENSENA.includes(f.estado) || f.platica?.muestra?.fin) return decir('Ese ya no está esperando tu respuesta.');
+    await enOrden(f.cel, async () => {
+      const g = await uno('SELECT * FROM prospeccion.anuncios WHERE id=$1', [id]);
+      if (await darVisto(g, m[1] === 'p', Number(m[3]) || Infinity) && (g.ensayo || await encendido('anuncio'))) await (await deMuestra(g)).di(TEXTOS.esperar);
+    });
+    return decir(m[1] === 'p' ? `Va. A ${nombreDe(f, n)} le llegan de una en una por WhatsApp, y te aviso si pide algo que haya que hacer a mano.` : `Va, no se le mandan. A ${nombreDe(f, n)} le llegan las 30 cuando estén.`);
+  }
   if (!f || f.estado !== 'revisar') return decir(f?.estado === 'enviado' ? `A ${n.nombre} ya se le mandó.` : 'Ese ya no está esperando tu respuesta.');
   if (m[1] === 'n') { await poner(id, { estado: 'persona', motivo: 'dijiste que no se le mandara' }, { desde: 'revisar' }); return decir(`No se le mandó nada a ${n.nombre}. Lo que escriba te sigue llegando aquí. Su WhatsApp es ${conMas(f.cel)}.`); }
   if (!(await encendido('anuncio'))) { return decir('El embudo del anuncio está apagado: no se mandó nada.'); }
   const a = await aprobar(id, 'sebastian');
   if (!a) return null;
+  if (conversando(a)) return decir(`Va. ${n.nombre} está contestando algo de una publicación; le llegan en cuanto termine.`);
   if (momento(a) === 'espera') return decir(`Va. A ${n.nombre} le llega a las 8 de la mañana de Mérida.`);
   return mandarla(a, await piezas(mandar ? { mandar } : {}));
+}
+
+/* ---------------- Sus primeras publicaciones, de una en una (anuncio_platica.js) ---------------- */
+
+/** Mientras está en uno de estos, se le pueden enseñar y puede pedir cambios. */
+const ENSENA = ['preparando', 'revisar', 'aprobado'];
+const alRegistro = (a) => async (_, x) => { console.log(`[ensayo anuncio] ${a.id} el sistema: ${typeof x === 'string' ? x.replace(/\n+/g, ' / ') : `${x.texto.replace(/\n+/g, ' / ')} [${x.botones.join('] [')}]${x.interactivo.header?.video ? ` (video ${x.interactivo.header.video.link})` : ''}`}`); return { id: null }; };
+/** Si escribió hace menos de dos horas está ahí: se le contesta a la hora que sea. */
+const cuandoMuestra = (a, ahora) => (a.ensayo || +ahora - new Date(a.ultimo_entrante || 0) < 2 * HORA ? 'ya' : momento(a, ahora));
+/** Lo que necesita anuncio_platica.js para enseñarle publicaciones a este negocio. */
+export async function deMuestra(a, { mandar = null, avisar = null, D = null } = {}) {
+  D ||= await piezas(mandar ? { mandar } : {});
+  const da = a.ensayo && !mandar ? alRegistro(a) : mandar || D.mandar, avisa = async (t) => (avisar || avisarle)(a, `Del anuncio, ${nombreDe(a, await deNegocio(a))} (${conMas(a.cel)}) ${t}`);
+  return { di: seguro(a, (x) => decirle(a, x, da), avisa), sale: (x) => decirle(a, x, da), avisa, escribio: async (t) => (avisar || avisarle)(a, await textoEscribio(a, t)), persona: (motivo) => aPersona(a, motivo, { mandar: da, avisar, decir: true }),
+    solo: Boolean(a.ensayo || await D.encendido('anuncio_solo')), malasDe: (mes) => revisarPublicaciones((mes?.publicaciones || []).filter((p) => p.estado === 'lista')).malas, tope: topeDe(a), gasto: (mes) => dolares(mes?.gasto), cuando: cuandoMuestra, quedarse: Boolean(a.platica?.solo_primeras),
+    // Pidió un cambio cuando ya estaban las 30: vuelven a hacerse, y otra vez se revisan antes de mandárselas.
+    alCambiar: async () => { if (['revisar', 'aprobado'].includes((await uno('SELECT estado FROM prospeccion.anuncios WHERE id=$1', [a.id]))?.estado)) await poner(a.id, { estado: 'preparando', paso: 'calendario' }); },
+    pedirVisto: async (_, pubs) => { const s = a.platica?.muestra, pidio = s?.cambios ? (await uno('SELECT cambios FROM prospeccion.meses WHERE negocio_id=$1 ORDER BY mes DESC LIMIT 1', [a.negocio_id]))?.cambios?.at(-1)?.pide : null;
+      return (avisar || avisarle)(a, [`Del anuncio, ${nombreDe(a, await deNegocio(a))}: ${pubs.length === 1 ? 'una publicación lista' : `${pubs.length} publicaciones listas`} para enseñársela${pubs.length === 1 ? '' : 's'} por WhatsApp.${pidio ? ` Pidió: ${pidio}.` : ''}`, ...pubs.map((p) => `${p.tema}\n${p.video}`), 'Si no contestas, espera a que estén las 30.'].join('\n\n'), [[boton(pubs.length === 1 ? 'Mandársela' : 'Mandárselas', 'p', `${a.id}:${s?.pedidas?.length || 0}`), boton('No mandar', 'q', a.id)]]); } };
+}
+let ensenando = false;
+/** Cada 20 segundos, aparte de la vuelta de cada minuto: esa se queda un rato en las páginas y aquí hay alguien esperando. */
+export async function pasadaMuestra({ deps = {}, ahora = new Date() } = {}) {
+  if (ensenando) return { ocupado: true };
+  ensenando = true;
+  const hechos = [];
+  try {
+    await migrarAnuncio(); await (await import('../mes/generar.js')).migrar();
+    const D = await piezas(deps), prendido = await D.encendido('anuncio');
+    const l = (await pdb.q(`SELECT a.id, a.cel, a.ensayo FROM prospeccion.anuncios a WHERE (a.ensayo OR $1::boolean) AND a.estado = ANY($2) AND a.negocio_id IS NOT NULL AND a.platica->'muestra'->>'fin' IS NULL AND a.platica->>'humano' IS NULL ORDER BY a.id`, [prendido, ENSENA])).rows;
+    for (const x of l) try {
+      await enOrden(x.cel, async () => {
+        const a = await uno('SELECT * FROM prospeccion.anuncios WHERE id=$1 AND estado = ANY($2)', [x.id, ENSENA]);
+        if (!a) return;
+        const o = await deMuestra(a, { D, ...(a.ensayo ? {} : { mandar: D.mandar }) });
+        if (a.estado === 'preparando' && !a.platica?.muestra && await retomarRedes(a, { di: o.sale, avisa: o.avisa, ...(deps.pedirRedes || {}) })) return;
+        const h = await vueltaMuestra(a, o, ahora);
+        if (h.length) hechos.push(`${a.id}: ${h.join(', ')}`);
+      });
+      if (x.ensayo) await contestaElEnsayo(x.id);
+    } catch (e) { console.error('[anuncio] sus primeras', x.id, e.message); }
+    return { hechos };
+  } finally { ensenando = false; }
+}
+const ningunaSirve = async (a) => { const m = await uno('SELECT publicaciones, adelanto FROM prospeccion.meses WHERE negocio_id=$1 ORDER BY mes DESC LIMIT 1', [a.negocio_id]); if (!m?.adelanto?.listo_en) return Boolean(m?.adelanto?.suelto_en); const l = m.publicaciones.filter((p) => p.estado === 'lista'); return !a.platica.muestra.vistas.length && revisarPublicaciones(l).malas.length === l.length; };
+/** En un ensayo, quien contesta es la lista de respuestas que trae (anuncio_ensayo.js). Cuando se acaban, termina ahí si solo eran las primeras. */
+async function contestaElEnsayo(id) {
+  const a = await uno('SELECT * FROM prospeccion.anuncios WHERE id=$1', [id]), s = a?.platica?.muestra;
+  if (!s || !ENSENA.includes(a.estado)) return;
+  const [dice, ...quedan] = a.platica.respuestas || [];
+  if (s.espera && dice) {
+    await poner(a.id, { platica: { ...a.platica, respuestas: quedan } });
+    console.log(`[ensayo anuncio] ${a.id} el negocio: ${dice}`);
+    const van = [];
+    await alLlegar({ de: a.cel, texto: dice, id: `ensayo-${a.id}-${quedan.length}`, nombre: null }, { ensayo: true, giro: a.giro, mandar: alRegistro(a), segundoPlano: (f) => van.push(f().catch((e) => console.error('[ensayo anuncio]', a.id, e.message))) });
+    await Promise.all(van);
+  // Se le acabaron las respuestas, escogió cómo seguir, ninguna de las tres sirvió, o algo se atoró: termina aquí.
+  } else if (a.platica.solo_primeras && ((s.espera && !dice) || s.modo || Date.now() - new Date(a.empezo_en || a.creado) > 90 * 60000 || await ningunaSirve(a))) {
+    const c = await costoDe(a);
+    await poner(a.id, { estado: 'ensayado', platica: { ...a.platica, muestra: { ...s, fin: true } } });
+    console.log(`[ensayo anuncio] ${a.id} terminó con sus primeras publicaciones: le salieron ${s.vistas.length}; la primera, ${s.primera_en ? `${((new Date(s.primera_en) - new Date(a.empezo_en || a.creado)) / 60000).toFixed(1)} minutos después de empezar` : 'ninguna'}; ${c.total.toFixed(3)} USD (páginas ${c.paginas.toFixed(3)}, publicaciones ${c.publicaciones.toFixed(3)})`);
+  }
 }
 
 /* ---------------- La vuelta de cada minuto ---------------- */
@@ -264,7 +350,7 @@ export async function atenderBotonAnuncio(cq, { mandar = null } = {}) {
 export async function piezas(mas = {}) {
   const O = () => import('./operadora.js');
   return { encendido, regenerar: async (id) => (await O()).regenerar(id), pideRegenerar: (await O()).pideRegenerar, redes: async (n) => (await import('./redes_enriquecer.js')).enriquecerYa(n),
-    revisar: async (n, o) => (await import('./revision_auto.js')).revisarYArreglar(n, o), encargar: async (n) => (await import('../mes/generar.js')).encargarPrimero(n), mandar: async (...x) => (await import('./whatsapp.js')).mandarTexto(...x), ...mas };
+    revisar: async (n, o) => (await import('./revision_auto.js')).revisarYArreglar(n, o), encargar: async (n, o) => (await import('../mes/generar.js')).encargarPrimero(n, o), mandar: async (...x) => (await import('./whatsapp.js')).mandarTexto(...x), ...mas };
 }
 
 async function unPaso(a, D) {
@@ -294,7 +380,7 @@ export async function pasada({ deps = {}, ahora = new Date() } = {}) {
     const filas = async (donde, p = []) => (await pdb.q(`SELECT * FROM prospeccion.anuncios WHERE (ensayo OR $1::boolean) AND ${donde} ORDER BY id`, [prendido, ...p])).rows;
     // Un reinicio en el momento de mandar: no se sabe si salió, y no se repite.
     for (const a of await filas(`estado='enviando' AND actualizado < now() - interval '10 minutes'`)) await aPersona(a, 'el sistema se reinició al mandarle su liga y no se sabe si le llegó. Revisa la conversación');
-    for (const a of await filas(`estado='aprobado'`)) { await mandarla(a, D, ahora); hechos.push(a.id); }
+    for (const a of (await filas(`estado='aprobado'`)).filter((x) => !conversando(x, ahora))) { await mandarla(a, D, ahora); hechos.push(a.id); }
     // Los que esperan su calendario se miran todos; páginas y revisión, de a uno: son las que ocupan al generador.
     for (const a of await filas(`estado='preparando' AND paso IN ('calendario','listo')`)) { await (a.paso === 'listo' ? terminado(a, D) : unPaso(a, D)); hechos.push(a.id); }
     const { maximo_dia: maximo } = await ajustes(), hoy = (await uno(`SELECT count(*)::int AS n FROM prospeccion.anuncios WHERE NOT ensayo AND empezo_en > now() - interval '24 hours'`)).n;
@@ -319,6 +405,7 @@ export async function bitacora(decir = console.log) {
 }
 export function iniciarAnuncio() {
   if (!pdb.activo()) return;
-  setTimeout(() => bitacora().then(async () => { const E = await import('./anuncio_ensayo.js'); await E.ensayar(); await E.seguirEnsayo(); await E.armarOtraVez(); await E.rehacerPublicaciones(); await E.mostrarTextos(); await E.ponerTextos(); await E.ponerTextos(E.OTRAS_FOTOS); await E.ponerTextos(E.ULTIMAS); await E.otraVezPaginas(); await E.otraVezMensaje(); for (const m of E.MUESTRAS) await E.muestraSalon(m); }).catch((e) => console.error('[anuncio] inicio', e.message)), 110000).unref?.();
+  setTimeout(() => bitacora().then(async () => { const E = await import('./anuncio_ensayo.js'); await E.verNumeros(); await E.probarRedes(); await E.ensayar(); await E.seguirEnsayo(); await E.armarOtraVez(); await E.rehacerPublicaciones(); await E.mostrarTextos(); await E.ponerTextos(); await E.ponerTextos(E.OTRAS_FOTOS); await E.ponerTextos(E.ULTIMAS); await E.otraVezPaginas(); await E.otraVezMensaje(); for (const m of E.MUESTRAS) await E.muestraSalon(m); }).catch((e) => console.error('[anuncio] inicio', e.message)), 110000).unref?.();
   setInterval(() => pasada().catch((e) => console.error('[anuncio]', e.message)), 60000).unref?.();
+  setInterval(() => pasadaMuestra().catch((e) => console.error('[anuncio] sus primeras', e.message)), 20000).unref?.();
 }

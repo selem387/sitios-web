@@ -243,8 +243,10 @@ export const redactando = (pedir, log = () => {}) => async (o) => {
   try { return await pedir({ ...o, chat: REDACTA(), max_tokens: 20000, timeoutMs: 400000 }); } catch (e) { log(`${REDACTA()}: ${e.message}; sigue el de siempre`); return pedir(o); }
 };
 
+/** Lo que pidió el dueño al ver las primeras (prospectos/anuncio_platica.js): vale para todas las que se escriban desde entonces. Sin nada pedido no cambia ni una letra. */
+export const cambiosEnTexto = (l) => { const van = (l || []).filter((c) => c.escribe && c.pide); return van.length ? `\n\nLO QUE PIDIÓ EL DUEÑO AL VER LAS PRIMERAS. Cúmplelo en todas. Es su gusto, no un dato ni una regla nueva: si para cumplirlo haría falta algo que no está en los datos (un precio, una promoción, un horario), no lo inventes, y ninguna de las reglas de arriba deja de valer.\n${van.map((c) => `- «${String(c.pide).replace(/\s+/g, ' ').slice(0, 300)}»`).join('\n')}` : ''; };
 /** Con el tono del negocio si se sabe; si no, las instrucciones de siempre, tal cual. */
-const sistemaDe = (m) => { const r = reglaPara(m); const s = instruccionesDe(m); return (r ? s.replace(/^- Promociones y eventos: .*$/m, () => r) : s) + tonoEnTexto(m.tono); };
+const sistemaDe = (m) => { const r = reglaPara(m); const s = instruccionesDe(m); return (r ? s.replace(/^- Promociones y eventos: .*$/m, () => r) : s) + tonoEnTexto(m.tono) + cambiosEnTexto(m.cambios); };
 const esquemaDe = (m) => { if (!m.tono?.gustan.length) return conOferta(m); const e = structuredClone(conOferta(m)); e.properties.publicaciones.items.properties.inspirada = { type: 'string', enum: [...m.tono.gustan.map((g) => g.id), ''], description: 'Clave de la publicación suya de la que toma la idea; vacío si de ninguna' }; return e; };
 
 const COMUN = new Set('foto plato grande grandes pequeno pequena blanco blanca negro negra rojo roja verde verdes amarillo oscura oscuro clara sobre algo parece podria mesa fondo entre color'.split(' '));

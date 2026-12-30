@@ -83,7 +83,7 @@ export function candidatosDe(n) {
 
 const esRedSocial = (u) => /(facebook|fb|instagram|tiktok|wa\.me|whatsapp|linktr\.ee|google\.|goo\.gl)/i.test(String(u || ''));
 
-async function ligasDeSuPagina(web, { fetchFn = fetch } = {}) {
+export async function ligasDeSuPagina(web, { fetchFn = fetch } = {}) {
   if (!web || esRedSocial(web)) return { facebook: null, instagram: null };
   const url = /^https?:\/\//i.test(web) ? web : `https://${web}`;
   try {
