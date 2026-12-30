@@ -5,6 +5,7 @@
 //   1. La voz se entiende sola: quien solo oye sabe de quién y de qué se habla.
 //   2. No se repite la idea de otra del mes, ni la misma cita, ni la misma invitación.
 //   3. No se deduce lo que nadie dijo: qué le importó al cliente, qué pasó en la misma visita, quién cierra más tarde.
+//   5. (30-dic, al revisar los 19 textos siguientes) No hace cuentas con los horarios, no pasa de dos "etiqueta a tu amiga" al mes y no escribe "escríbennos".
 //   4. No se hace una pregunta que el negocio no contesta: mandar a escribir para saberlo no es contestar.
 import { ANGULOS_OFERTA } from './ofertas.js';
 
@@ -48,6 +49,8 @@ const ideaDe = (p, fuera) => raices((p.escenas || []).map((e) => `${e.pantalla} 
 export const PARECIDO = 0.4;
 /** Qué parte de lo que dice una ya lo dice la otra, de 0 a 1. Una lista solo nombra tres cosas: contar una de ellas a fondo no es repetirla, así que ahí se mide contra la más larga. */
 export function parecido(a, b, fuera) { const x = ideaDe(a, fuera), y = ideaDe(b, fuera), n = (a.angulo === 'lista') === (b.angulo === 'lista') ? Math.min(x.size, y.size) : Math.max(x.size, y.size); return n < 8 ? 0 : [...x].filter((w) => y.has(w)).length / n; }
+/** "Todas tenemos una amiga que…" salió cinco veces en un mes; en los escritos a mano hay una. */
+export const POR_ETIQUETA = 2;
 export const POR_CITA = 2, POR_INVITACION = 4, POR_CIERRE = 2;
 /** "Manda tu foto" cierra bien una publicación; cuando la dicen catorce de treinta, es la misma catorce veces. */
 const PIDE_FOTO = /\b(manda|envia|trae|sube|comparte)\w*\b(?: \w+){0,4} (foto|fotos|captura|imagen)\b|\bfotos?\b(?: \w+){0,8} (manda|envia)(nos)?(la|las)\b/;
@@ -63,6 +66,7 @@ export function repetida(p, previas = [], { oferta = '', de = '' } = {}) {
   if (igual?.v >= PARECIDO) mal.push(`repite la idea de otra ("${igual.x.tema}"): cuenta otra cosa`);
   if (deSuDato(p) && previas.filter((x) => deSuDato(x) && mismaCita(p.fuente?.cita, x.fuente?.cita)).length >= POR_CITA) mal.push(`ya hay ${POR_CITA} que salen de "${p.fuente.cita}": parte de otro dato`);
   if (pideFoto(p) && previas.filter(pideFoto).length >= POR_INVITACION) mal.push(`ya hay ${POR_INVITACION} que piden mandar una foto: invita a otra cosa`);
+  if (p.angulo === 'etiqueta' && previas.filter((x) => x.angulo === 'etiqueta').length >= POR_ETIQUETA) mal.push(`ya hay ${POR_ETIQUETA} que piden etiquetar a alguien: usa otro ángulo`);
   const cierre = norm(p.cta?.voz);
   if (cierre.split(' ').length >= 4 && previas.filter((x) => norm(x.cta?.voz) === cierre).length >= POR_CIERRE) mal.push('ya hay dos que cierran con esa misma frase');
   return mal;
@@ -75,6 +79,12 @@ const DEDUCE = [/\ben (la|una) misma (visita|cita|tarde|sesi[oó]n)\b|\bel mismo
 /** Lo que se dedujo de una reseña, de otro negocio o de dos fotos. Vale si los datos lo dicen. datos: el material, en texto. → [motivos] */
 export const deduce = (p, todo, datos = '') => DEDUCE.map((re) => re.exec(todo)?.[0]).filter((x) => x && !plano(datos).includes(plano(x))).map((x) => `da por hecho algo que nadie dijo ("${x}"): cita lo que está en los datos y no lo interpretes`);
 
+/** "Dos horas después que entre semana" (era una): el que escribe no hace cuentas con los horarios. → [motivos] */
+export const cuentas = (todo, datos = '') => { const x = /\b(una|dos|tres|cuatro|media|\d+) horas? (y media )?(m[aá]s|menos|antes|despu[eé]s) (que|de lo)\b/i.exec(todo)?.[0]; return x && !plano(datos).includes(plano(x)) ? [`hace la cuenta de un horario ("${x}"): di las horas y ya`] : []; };
+/** Lo que ningún negocio escribe así. "Escríbennos" y "conócenos el salón" llegaron a la voz. → [motivos] */
+const MAL_ESCRITO = [/\p{L}+[aei]nnos\b/iu, /\bcon[oó]cenos (el|la|los|las)\b/i, /\bmucho (opini[oó]n|gente|calma|variedad)\b/i, /\bhora a las (dos|tres)\b/i, /\bamig[ao] que se (peine|corte|haga|arregle) y luego\b/i];
+export const malEscrito = (todo) => MAL_ESCRITO.map((re) => re.exec(todo)?.[0]).filter(Boolean).map((x) => `mal escrito o se entiende otra cosa: "${x}"`);
+
 /* ---------------- 4. Preguntas sin respuesta ---------------- */
 const LUEGO = /\b(te (lo |la )?(explic|cont|dec|platic|dir)[a-z]*(mos|emos)|preguntanos|nos preguntas|mejor preguntar|te contestamos|te respondemos|te sacamos de la duda)\b/g;
 /** "Escríbenos y te explicamos en qué consiste" no dice en qué consiste: de ahí no sale una publicación. */
@@ -82,6 +92,8 @@ export const soloManda = (cita) => { const c = norm(cita); return /^(si )?(escri
 /** Promete contestar y lo único que hace es mandar a escribir, una y otra vez. → [motivos] */
 export function sinRespuesta(p) {
   if (soloManda(p.fuente?.cita)) return ['su fuente solo dice que escriban, no contesta nada: parte de un dato que sí se sepa'];
+  // Un servicio del que solo se sabe el nombre: el texto manda a preguntar en qué consiste.
+  if (['servicio', 'pregunta_frecuente', 'guia', 'detalle'].includes(p.angulo) && /\bte (explic|cont|dec)\w*mos (en que consiste|como se hace|que es)\b/.test(norm(`${p.texto} ${p.cta?.voz}`))) return ['no dice en qué consiste, manda a preguntarlo: de ese servicio solo se sabe el nombre, parte de otro dato'];
   const veces = [...vocesDe(p), p.cta?.voz].reduce((t, v) => t + (norm(v).match(LUEGO) || []).length, 0);
   return veces >= 2 ? ['no contesta nada: dice varias veces que lo explican por mensaje. Cuenta algo que sí esté en los datos y deja la invitación para el cierre'] : [];
 }
@@ -97,7 +109,7 @@ export function reglas(p, m, { previas = [], datos = '' } = {}) {
   const ajenas = m.belleza ? etiquetas(p.texto).map((x) => norm(x)).filter((x) => TRABAJOS.test(x) && !sabe.includes(x)) : [];
   // Una promoción o un precio confirmado, y una fecha local, se explican por mensaje sin que falte nada: su dato es la promoción o la fecha.
   const conDato = p.oferta || ['promocion', 'precio', 'fecha_local'].includes(p.angulo);
-  return [...vozSola(p, m), ...repetida(p, previas, { oferta: ANGULOS_OFERTA.includes(p.angulo) ? m.ofertas?.[0]?.texto || '' : '', de: `${m.nombre || ''} ${m.giro || ''}` }), ...deduce(p, todo, datos), ...(conDato ? [] : sinRespuesta(p)), ...ajenas.map((x) => `el hashtag #${x} es de un servicio que no está en los datos`)];
+  return [...vozSola(p, m), ...repetida(p, previas, { oferta: ANGULOS_OFERTA.includes(p.angulo) ? m.ofertas?.[0]?.texto || '' : '', de: `${m.nombre || ''} ${m.giro || ''}` }), ...deduce(p, todo, datos), ...cuentas(todo, datos), ...malEscrito(todo), ...(conDato ? [] : sinRespuesta(p)), ...ajenas.map((x) => `el hashtag #${x} es de un servicio que no está en los datos`)];
 }
 
 /** "#Merida" y "#DisenoDeColor" con sus acentos y su ñ, como los escribe el negocio. Se corrige solo. */

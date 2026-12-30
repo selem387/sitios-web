@@ -65,7 +65,7 @@ const banco = (() => {
   for (let i = 0; i < 6; i++) l.push(idea({ angulo: 'resena', tema: `lo que escribió Laura ${'abcdef'[i]}${'abcdef'[i]}${'abcdef'[i]}${'abcdef'[i]}`, concreto: 'Laura', idea: 'una abuela y unos molletes', cita: i % 2 ? 'Los molletes me recuerdan a' : 'desayunos con mi abuela en Valladolid' }));
   for (let i = 0; i < 4; i++) l.push(idea({ angulo: 'resena', tema: ['seis sin avisar', 'juntar las mesas', 'una mesa larga', 'cuando llega el grupo'][i], concreto: 'Tomás', idea: 'llegaron seis y hubo lugar', cita: i % 2 ? 'Llegamos seis sin avisar' : 'nos juntaron las mesas con una sonrisa' }));
   [['pregunta_frecuente', 'perritos en la terraza', 'los perritos son bienvenidos en la terraza'], ['servicio', 'pedidos para llevar', 'preparamos pedidos para llevar'], ['ubicacion', 'cómo llegar al Centro', 'Calle 60 455, Centro'], ['horario', 'abierto temprano', 'lunes: 8:00–22:00'], ['guia', 'primera visita', 'Sí, tenemos mesas al aire libre'], ['pregunta_frecuente', 'mesas afuera', 'Sí, tenemos mesas al aire libre']].forEach(([angulo, tema, cita]) => l.push(idea({ angulo, tema, concreto: tema, idea: `la duda de siempre: ${tema}`, cita, fotos: ['11'] })));
-  ['llega tarde', 'nunca decide', 'paga siempre', 'pide lo mismo', 'roba papas', 'toma fotos', 'cuenta chistes', 'trae prisa', 'invita la próxima', 'odia madrugar'].forEach((t) => l.push(idea({ angulo: 'etiqueta', tema: `quien ${t}`, concreto: t, idea: `etiqueta a quien ${t}`, cita: 'Sí, tenemos mesas al aire libre', fotos: ['11'] })));
+  ['llega tarde', 'nunca decide', 'paga siempre', 'pide lo mismo', 'roba papas', 'toma fotos', 'cuenta chistes', 'trae prisa', 'invita la próxima', 'odia madrugar'].forEach((t, i) => l.push(idea({ angulo: ['etiqueta', 'pregunta', 'reto'][i % 3], tema: `quien ${t}`, concreto: t, idea: `etiqueta a quien ${t}`, cita: 'Sí, tenemos mesas al aire libre', fotos: ['11'] })));
   [['ambiente', 'la mesa de afuera', 'Sí, tenemos mesas al aire libre'], ['historia', 'la receta de Meche', 'la receta de la tía Meche'], ['ambiente', 'sombra y café', 'Sí, tenemos mesas al aire libre'], ['diferenciador', 'terraza con perritos', 'los perritos son bienvenidos en la terraza']].forEach(([angulo, tema, cita]) => l.push(idea({ angulo, tema, concreto: tema, idea: `lo que se siente en ${tema}`, cita, fotos: ['11'] })));
   return l;
 })();
@@ -96,6 +96,10 @@ test('el mismo servicio con otras palabras no pasa de dos publicaciones (Márago
   assert.equal(elegidas.length, 30); assert.equal(elegidas.filter((x) => serviciosDe(x).includes(0)).length, 2);
   const ya = lleva.slice(0, 2).map((x) => ({ angulo: x.angulo, tema: x.tema, fuente: { cita: x.cita }, escenas: [{ foto: '11', pantalla: 'x', voz: 'x' }], cta: {}, texto: 'x' }));
   assert.ok(!elegir(todasLas, m, { cuantas: 28, previas: ya }).elegidas.some((x) => serviciosDe(x).includes(0)), 'las ya escritas cuentan');
+});
+test('"etiqueta a tu amiga" va dos veces al mes a lo más', () => {
+  const l = ['tarde', 'indecisa', 'prisa', 'papas', 'fotos'].map((t, i) => ({ n: i + 1, ...idea({ angulo: 'etiqueta', tema: `quien ${t}`, concreto: t, idea: `etiqueta a quien ${t}` }) }));
+  assert.equal(elegir(l, m, { cuantas: 5 }).elegidas.length, 2);
 });
 test('un mismo tema con otro ángulo, o de la misma frase, no sale dos veces', () => {
   const pares = [['horario', 'antojo de medianoche', 'lunes: 8:00–22:00'], ['antojo', 'antojo de medianoche', 'Molletes; Chilaquiles'], ['reto', 'sin escatimar en salsa', 'Sí, preparamos pedidos para llevar'], ['para_quien', 'el que cuida la salsa', 'Sí, preparamos pedidos para llevar']]

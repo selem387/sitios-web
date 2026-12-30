@@ -559,7 +559,7 @@ export async function preparar(id, { log = (t) => console.log(`[mes] ${t}`), dep
         await guardar(f);
         const x = parar(); if (x) throw new Error(x);
       };
-      const r = await escribe(m, { cuantas: van.length, previas, nota: van[0].nota, log: L, alGuardar: poner }).catch((e) => { L(`en lote: ${e.message}`); return null; });
+      const r = await escribe(m, { cuantas: van.length, previas, nota: van[0].nota, log: L, alGuardar: poner, parar }).catch((e) => { L(`en lote: ${e.message}`); return null; });
       if (r) await poner(r.publicaciones);
       for (const p of van) delete p.en_lote;
       const nuevas = van.filter((p) => p.estado === 'pendiente'), formatos = repartir(nuevas, { fotos: m.fotos.length, desde: n.id % 24, caras: porId(m.fotos) });
@@ -577,11 +577,12 @@ export async function preparar(id, { log = (t) => console.log(`[mes] ${t}`), dep
       if (g && p.queda && o.texto !== p.oferta.texto) delete p.queda;
       // Sin promoción que decir, una de las otras; si ya tenía video se queda con el de antes.
       if (!g && p.oferta && !p.anterior) { delete p.oferta; delete p.queda; }
-      const otra = async (mas = {}) => { const r = await escribe(mas.formato ? { ...m, formulas: [] } : conFecha(p.por_fotos ? soloNuevas() : m, p), { cuantas: 1, previas: otras, nota: p.nota, rechazadas: [...rechazadas], ...(p.queda ? { texto: p.queda } : {}), log: L, ...mas }); rechazadas.push(...(r.rechazos || [])); return r.publicaciones[0]; };
+      const otra = async (mas = {}) => { const r = await escribe(mas.formato ? { ...m, formulas: [] } : conFecha(p.por_fotos ? soloNuevas() : m, p), { cuantas: 1, previas: otras, nota: p.nota, rechazadas: [...rechazadas], parar, ...(p.queda ? { texto: p.queda } : {}), log: L, ...mas }); rechazadas.push(...(r.rechazos || [])); return r.publicaciones[0]; };
       // La de tendencia conserva su formato; si con lo que pidieron ya no cabe, sale como una normal.
       if (!g && p.tendencia) g = await otra(pideFormato(p.tendencia, deps.seguir ? { seguir: deps.seguir } : {}));
       if (!g && !p.oferta) { g = await otra(); if (!g && p.fecha_local?.idea) { delete p.fecha_local.idea; g = await otra(); } if (g) delete p.tendencia; }
       if (g) { Object.assign(p, g, { estado: 'pendiente', fijo: Boolean(p.queda) }, p.queda ? { texto: p.queda } : {}); delete anotacion(p).sigue; delete p.queda; delete p.pantallas; p.formato ||= repartir([p], { fotos: m.fotos.length, desde: p.n + (p.version || 0), caras: porId(m.fotos) })[0]; }
+      else if (parar()) return void await guardar(f); // se acabó el tope a media escritura: se queda esperando, no es que no haya salido
       else if (!p.anterior) Object.assign(p, { estado: 'fallo', motivo: 'no salió un texto nuevo' });
       else volver(p);
       await guardar(f);

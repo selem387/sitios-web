@@ -10,7 +10,7 @@ import { tonoEnTexto, tocaFavorita, revisarTono } from './tono.js';
 import { angulosConPeso } from './aprender.js';
 import { ANGULOS_SALON, DUDAS, EJEMPLOS, FOTO, GUION, paraSalon, PROMESAS_SALON, REVISOR } from './belleza.js';
 import { lineaLocal, revisarLocal, taparFecha } from './fechas_locales.js';
-import { conAcentos, reglas, soloManda } from './reglas.js';
+import { POR_ETIQUETA, conAcentos, reglas, soloManda } from './reglas.js';
 
 /** La lista que se pidió, aunque el modelo la mande como texto JSON o dentro de un objeto (pasó en producción el 22-dic-2026). */
 export function listaDe(data, campo) {
@@ -355,7 +355,7 @@ export async function comprobar(ps, m, { pedir = pedirJSON, previas = [], ahora 
  * `ideas` (ideas.js): la fila de ideas ya calificadas; mientras haya, cada tanda escribe las que le tocan en lugar de escoger ángulo.
  * Pide `cuantas` publicaciones (con `pesos`, más de los ángulos que mejor le han funcionado: aprender.js) y se queda con las que pasan la revisión del código y la de los hechos. Dos tandas a la vez, con ángulos distintos.
  */
-export async function escribir(m, { cuantas = 30, previas = [], pedir = pedirJSON, ahora = new Date(), log = () => {}, nota = '', texto = '', formato = '', vueltas: tope = 0, comprueba = comprobar, alGuardar = null, ideas = null, angulos: solo = null, encargo = '', pesos = null, rechazadas = [] } = {}) {
+export async function escribir(m, { cuantas = 30, previas = [], pedir = pedirJSON, ahora = new Date(), log = () => {}, nota = '', texto = '', formato = '', vueltas: tope = 0, comprueba = comprobar, alGuardar = null, ideas = null, angulos: solo = null, encargo = '', pesos = null, rechazadas = [], parar = null } = {}) {
   const buenas = [], uso = new Map(), rechazos = [];
   const contar = (p) => p.escenas.forEach((e) => uso.set(String(e.foto), (uso.get(String(e.foto)) || 0) + 1));
   previas.forEach(contar);
@@ -368,10 +368,11 @@ export async function escribir(m, { cuantas = 30, previas = [], pedir = pedirJSO
   const vueltas = tope || Math.ceil(cuantas / 3 / carriles.length) + 6;
   const carril = async (angulos) => {
     for (let vuelta = 0; buenas.length < cuantas && vuelta < vueltas; vuelta++) {
+      if (parar?.()) break; // el tope de gasto se mira en cada vuelta: una sola publicación llegó a pedir ocho y lo pasó por 13 centavos
       const toca = ideas?.tomar(cuantas - buenas.length);
       if (toca && !toca.length) break; // las que faltan las está escribiendo el otro carril
-      const n = Math.min(4, cuantas - buenas.length), ya = [...previas, ...buenas], antes = rechazos.length, salen = [];
-      const porAngulo = pesos ? angulosConPeso(pesos, angulos, ya, Math.round(((previas.length + cuantas) * angulos.length) / claves.length), angulosDe(m)) : angulos.map((a) => `${a} (${ya.filter((p) => p.angulo === a).length}): ${angulosDe(m)[a]}`).join('\n');
+      const n = Math.min(4, cuantas - buenas.length), ya = [...previas, ...buenas], antes = rechazos.length, salen = [], abiertos = angulos.filter((a) => solo || a !== 'etiqueta' || ya.filter((p) => p.angulo === 'etiqueta').length < POR_ETIQUETA);
+      const porAngulo = pesos ? angulosConPeso(pesos, abiertos, ya, Math.round(((previas.length + cuantas) * angulos.length) / claves.length), angulosDe(m)) : abiertos.map((a) => `${a} (${ya.filter((p) => p.angulo === a).length}): ${angulosDe(m)[a]}`).join('\n');
       const contenido = `DATOS DEL NEGOCIO\n${mat}${m.horarios ? '' : '\nHorario: sus datos no coinciden, NO menciones días ni horas de apertura.'}\n\nFOTOS (prefiere las menos usadas, sobre todo en la primera escena)\n${fotosTexto(m, uso)}\n\n${toca ? '' : `ÁNGULOS (entre paréntesis, ${pesos ? 'cuántas llevamos de cuántas conviene, según lo que mejor le ha funcionado; empieza por los primeros, siempre que los datos los respalden' : 'cuántas llevamos; prefiere los que llevan menos y que los datos respalden'})\n${porAngulo}\n\n`}`
         + `${toca ? '' : guiaResenas(m, ya)}YA ESCRITAS (no las repitas)\n${ya.map((p) => `- ${p.angulo} | ${p.tema} | ${p.escenas[0].pantalla} | ${p.escenas[0].voz} | cierra: ${p.cta?.titulo || ''}`).join('\n') || 'ninguna'}\n\n${noPasaron([...rechazadas, ...rechazos])}${toca || encargo || solo || formato ? '' : tocaFavorita(m.tono, ya, previas.length + cuantas)}${encargo ? `DE QUÉ ES ESTA PUBLICACIÓN\n${encargo}\n\n` : ''}${m.fecha_local?.aviso ? `OJO CON ESTA FECHA\n${m.fecha_local.aviso}\n\n` : ''}${idea ? `${textoIdea(idea, { oferta: !m.fecha_local })}\n\n` : ''}${nota ? `QUÉ ESTABA MAL EN LA ANTERIOR (lo dijo el equipo; corrígelo sin inventar datos)\n${nota}\n\n` : ''}${texto ? `SOLO CAMBIA EL VIDEO. El texto de esta publicación se queda como está; las escenas, la voz y el cierre hablan de lo mismo que él, sin contradecirlo, con otras fotos u otro arranque\n${texto}\n\n` : ''}${formato ? `FORMATO DE ESTA PUBLICACIÓN. Es una forma de contar que la gente ya reconoce: respeta su gancho y el orden de sus escenas. De ahí sale solo la forma; todo lo que se afirme sale de los DATOS DEL NEGOCIO, y si un dato no alcanza se cambia por una situación o una pregunta. No digas que es una tendencia\n${formato}\n\n` : ''}${rechazos.length ? `ERRORES DE LA TANDA ANTERIOR, no los repitas\n${rechazos.slice(-8).join('\n')}\n\n` : ''}${toca ? ideas.encargo(toca) : `Escribe ${n} publicaciones nuevas.`}`;
       const l = await pedirLista(redactando(pedir, log), 'publicaciones', { system: sistemaDe(m), contenido, schema: toca ? ideas.esquema(esquemaDe(m)) : esquemaDe(m), max_tokens: 9000, timeoutMs: 240000 });
