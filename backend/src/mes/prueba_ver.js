@@ -3,6 +3,7 @@
 import * as pdb from '../prospectos/db.js';
 import { encendido, interruptores } from '../prospectos/automaticos.js';
 import { candidatos, CUENTA_PRUEBA, falta, revisarAtorados, revisarEntregas } from '../prospectos/escribe_ver.js';
+import { portadasDe, portadasGuardadas } from '../prospectos/carrusel.js';
 import { SEBASTIAN } from '../prospectos/reporte_diario.js';
 
 const CLAVE = 'prueba_ver_28dic';
@@ -16,8 +17,10 @@ export async function prepararPruebaVer() {
   await pdb.q(`UPDATE prospeccion.meses SET revisado_en=now(), revisado_por=$2 WHERE negocio_id=$1`, [n.id, CUENTA_PRUEBA]);
   const f = (await candidatos(SEBASTIAN)).find((x) => x.id === n.id), que = f ? falta(f) : 'no se encuentra por su número';
   await pdb.q('INSERT INTO prospeccion.config (clave, valor) VALUES ($1,$2) ON CONFLICT DO NOTHING', [CLAVE, calendario]);
-  console.log(`[prueba ver] ${n.folio} ${que ? `falta: ${que}` : 'listo'} /calendario/${calendario}`);
-  return { id: n.id, calendario, falta: que };
+  // Sus portadas quedan tomadas desde ahora: al escribir "ver" le llegan sin esperar. Si alguna falla, se toma cuando lo pida.
+  const portadas = f && !que ? (await portadasGuardadas(f, portadasDe(f)).catch(() => [])).filter(Boolean).length : 0;
+  console.log(`[prueba ver] ${n.folio} ${que ? `falta: ${que}` : `listo, con ${portadas} portadas de ${portadasDe(f).length}`} /calendario/${calendario}`);
+  return { id: n.id, calendario, falta: que, portadas };
 }
 
 /** Cada minuto (mes/index.js). Con los dos interruptores apagados no toca nada. */
