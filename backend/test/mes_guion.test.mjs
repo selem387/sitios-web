@@ -58,6 +58,9 @@ test('30 publicaciones: usa los 21 formatos en uso antes de repetir y nunca dos 
   const pocas = repartir(treinta.map(() => ({ escenas: [{}, {}] })), { fotos: 4 });
   assert.ok(pocas.every((c) => porClave.get(c).min <= 2), 'con pocas fotos no escoge montajes que piden más');
   assert.ok(!repartir([{ escenas: [{}, {}, {}, {}], sin: ['revelacion'] }], { fotos: 12 }).includes('revelacion'));
+  // Una de las primeras que cambia de estilo no toma el de otra que se ve junto a ella.
+  const una = { primera: true, escenas: [{}, {}, {}], sin: ['enfoque'] };
+  for (let d = 0; d < 24; d++) assert.ok(!['bn_color', 'elegante'].includes(repartir([una], { fotos: 6, desde: d, junto: ['bn_color', 'elegante'] })[0]));
 });
 
 test('cada formato arma un pedido completo con las fotos y los colores del negocio, sin imágenes de IA', () => {

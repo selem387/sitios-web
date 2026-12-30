@@ -27,7 +27,9 @@ export const FORMATOS = [
   E('dividida', 'Pantalla dividida', 'dividida', 'bangers', 'vol-12', 'divertida', 'normal', 4),
   E('recuerdo', 'Recuerdo de película', 'recuerdo', 'lobster', 'vol-9', 'calida', 'pausado'),
   E('tira', 'Tira de película', 'tira', 'bebas', 'vol-1', 'divertida', 'normal', 3),
-  E('bn_color', 'Del blanco y negro al color', 'bn_color', 'par_premium', 'vol-10', 'elegante', 'normal'),
+  // Con par_premium el cierre salía con la g, la y y la Q rebanadas por abajo (Café Orgánico, 30-dic-2026): la caja de cada palabra mide lo mismo con
+  // cualquier letra. En montserrat caben; solo se recorta un poco el acento de una mayúscula. Con todas, se arregla en creador_video (render/hyperframes.mjs, .w).
+  E('bn_color', 'Del blanco y negro al color', 'bn_color', 'montserrat', 'vol-10', 'elegante', 'normal'),
   E('elegante', 'Suave y elegante', 'elegante', 'dmserif', 'vol-10', 'elegante', 'pausado'),
   M('motion_rustica_45', 'Foto con sello, formato cuadro', 'rustica', '4:5', 'golpe', 'medio', 'media', 'divertida'),
   // Retirado el 23-dic: pinta todo de morado y la comida se ve de un color que no es.
@@ -53,9 +55,10 @@ export const vozDe = (folio, pide = null) => {
   return l[suma(folio) % l.length];
 };
 
-/** Un formato por publicación, sin repetir hasta usarlos todos y respetando cuántas fotos pide cada uno. Con `pesos` (aprender.js) sale más el que mejor funciona. Con `caras` (caras.js, porId) solo entran los que menos letreros ponen sobre la cara de alguien. */
-export function repartir(posts, { fotos = 99, desde = 0, pesos = null, caras = null, solo = null } = {}) {
+/** Un formato por publicación, sin repetir hasta usarlos todos y respetando cuántas fotos pide cada uno. Con `pesos` (aprender.js) sale más el que mejor funciona. Con `junto` (los estilos que ya llevan las que se ven junto a estas) se prefieren los demás. Con `caras` (caras.js, porId) solo entran los que menos letreros ponen sobre la cara de alguien. */
+export function repartir(posts, { fotos = 99, desde = 0, pesos = null, caras = null, solo = null, junto = [] } = {}) {
   const uso = new Map(), out = [];
+  for (const c of junto) uso.set(c, (uso.get(c) || 0) + 1);
   for (const p of posts) {
     const n = Math.min(fotos, p.escenas.length);
     const sirve = (f) => !f.retirado && (f.tipo === 'plantilla' ? fotos >= f.min : n >= Math.min(f.min, 4)) && !(p.sin || []).includes(f.clave);

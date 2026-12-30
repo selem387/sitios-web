@@ -13,7 +13,7 @@ import * as pdb from '../prospectos/db.js';
 import { materialDe, fotosUtiles } from './material.js';
 import { escribir, ordenar, catalogar, retocar, revisar, textoMaterial, fotoClara, norm } from './guion.js';
 import { paraSalon, VIDEO, VIDEO_2 } from './belleza.js';
-import { acomodarPantallas, esSubtitulo, PANTALLAS_V } from './pantallas.js';
+import { acomodarPantallas, esSubtitulo, fotoDeCadaFrase, PANTALLAS_V } from './pantallas.js';
 import { anotacion, deGuion, objetivoDe, rechazar, revisarGuion, revisarPieza, SIN_REVISOR } from './revisor.js';
 import { recortarTodas, paraVideo, ALTA } from './recorte.js';
 import { estorba, porId, verCaras, medirFoto } from './caras.js';
@@ -262,7 +262,7 @@ const deUnaPersona = (p) => Boolean(p.a_mano) && p.a_mano === huella(p);
 const noSale = (p, motivo = p.motivo) => (p.anterior ? volver(p) : Object.assign(p, { estado: 'fallo', motivo }));
 const cerrar = (p) => { delete p.anterior; delete p.fijo; delete p.retocada; };
 /** Hace el video de una publicación y lo revisa; si no pasa, prueba con otro formato o, si lo que falla es el guion, manda escribir otro. Solo queda lista si la aprueba el revisor. Cambia `p`. */
-export async function hacerUna(n, mes, p, m, { colores, deps = {}, aMano = false, revisada = false, reescribe = false } = {}) {
+export async function hacerUna(n, mes, p, m, { colores, deps = {}, aMano = false, revisada = false, reescribe = false, junto = [] } = {}) {
   const D = { pieza, revisarVideo, mirar, oir, revisarPieza, guardarImagen, bajar: async (u, a) => { const r = await fetch(u, { signal: AbortSignal.timeout(120000) }); if (!r.ok) throw new Error(`video ${r.status}`); await fs.writeFile(a, Buffer.from(await r.arrayBuffer())); }, ...deps };
   const dir = await fs.mkdtemp(path.join(os.tmpdir(), 'mes-'));
   try {
@@ -319,7 +319,7 @@ export async function hacerUna(n, mes, p, m, { colores, deps = {}, aMano = false
     p.estado = e.final || p.intentos >= INTENTOS ? 'fallo' : 'pendiente';
     // Si se estaba rehaciendo y no salió, se queda la que ya tenía.
     if (p.estado === 'fallo' && p.anterior) return volver(p);
-    if (p.estado === 'pendiente') p.formato = repartir([p], { fotos: m.fotos.length, desde: p.n + p.intentos, caras: porId(m.fotos) })[0];
+    if (p.estado === 'pendiente') p.formato = repartir([p], { fotos: m.fotos.length, desde: p.n + p.intentos, caras: porId(m.fotos), junto })[0];
   } finally { await fs.rm(dir, { recursive: true, force: true }).catch(() => {}); }
   return p;
 }
@@ -621,6 +621,10 @@ export async function preparar(id, { log = (t) => console.log(`[mes] ${t}`), dep
     // Qué le ha funcionado a él y a su giro (resultados.js). Solo hace falta al escribir; null = como siempre.
     let pesos;
     const conPesos = async () => { if (pesos === undefined) { pesos = await (deps.pesosDe || pesosPara)(de).catch((x) => { L(`resultados: ${x.message}`); return null; }) || null; if (pesos) L(`según sus resultados: ${resumen(pesos)}`); } return pesos; };
+    /** Una vez por guion: si después cambia el logo o se hace otra vez el video, sus fotos ya no se mueven. */
+    const lasVoces = (p) => p.escenas.map((x) => x.voz).join(' | ').slice(0, 600);
+    /** De las primeras, que el dueño ve una tras otra: el estilo o la foto con la que abre cada una de las otras. */
+    const conEllas = (p, que) => (p.primera ? f.publicaciones.filter((x) => x !== p && x.primera && x.escenas?.length && !['reescribir', 'fallo'].includes(x.estado)).map((x) => (que === 'formato' ? x.formato : x.escenas[0].foto)).filter(Boolean) : []);
     // Su orden, su día y un estilo para cada una.
     const acomodar = async (nuevas = []) => {
       // Las que ya vio se quedan en su lugar, con su número y su día.
@@ -687,7 +691,7 @@ export async function preparar(id, { log = (t) => console.log(`[mes] ${t}`), dep
       const r = await escribe(soloNuevas(), { cuantas: van.length, previas, nota: van[0].nota, log: L });
       for (const [i, p] of van.entries()) {
         const g = r.publicaciones[i];
-        if (g) { Object.assign(p, g, { estado: 'pendiente', fijo: false }); anotacion(p); delete p.pantallas; delete p.portada; p.formato = repartir([p], { fotos: m.fotos.length, desde: p.n + (p.version || 0) })[0]; }
+        if (g) { Object.assign(p, g, { estado: 'pendiente', fijo: false }); anotacion(p); delete p.pantallas; delete p.portada; p.formato = repartir([p], { fotos: m.fotos.length, desde: p.n + (p.version || 0), junto: conEllas(p, 'formato') })[0]; }
         else volver(p);
       }
       await guardar(f);
@@ -706,7 +710,7 @@ export async function preparar(id, { log = (t) => console.log(`[mes] ${t}`), dep
       const r = await escribe(m, { cuantas: van.length, previas, nota: van[0].nota, log: L, alGuardar: poner, parar }).catch((e) => { L(`en lote: ${e.message}`); return null; });
       if (r) await poner(r.publicaciones);
       for (const p of van) delete p.en_lote;
-      const nuevas = van.filter((p) => p.estado === 'pendiente'), formatos = repartir(nuevas, { fotos: m.fotos.length, desde: n.id % 24, caras: porId(m.fotos) });
+      const nuevas = van.filter((p) => p.estado === 'pendiente'), junto = nuevas.some((p) => p.primera) ? f.publicaciones.filter((p) => p.primera && p.formato && !nuevas.includes(p)).map((p) => p.formato) : [], formatos = repartir(nuevas, { fotos: m.fotos.length, desde: n.id % 24, caras: porId(m.fotos), junto });
       nuevas.forEach((p, i) => { p.formato = formatos[i]; });
       await guardar(f); L(`escritas juntas: ${nuevas.length} de ${van.length}`);
     };
@@ -732,7 +736,7 @@ export async function preparar(id, { log = (t) => console.log(`[mes] ${t}`), dep
           delete p.en_lote; delete p.nota;
           if (!otroVideo) { if (hecha) delete p.anterior; Object.assign(p, retoca, g.igual ? { version: retoca.version || 0, cambios } : { texto: g.texto, version, cambios }); L(`${p.n} ${g.igual ? 'no le tocaba, se queda igual' : `con lo que pidió, mismo video: ${p.texto.replace(/\n+/g, ' ⏎ ')}`}`); continue; }
           Object.assign(p, { angulo: g.angulo, tema: g.tema, fuente: g.fuente, escenas: g.escenas, cta: g.cta, texto: g.texto, estado: 'pendiente', fijo: false, retocada: true }); anotacion(p);
-          p.formato ||= repartir([p], { fotos: m.fotos.length, desde: p.n + (p.version || 0), caras: porId(m.fotos) })[0]; L(`${p.n} con lo que pidió, se hace su video otra vez`);
+          p.formato ||= repartir([p], { fotos: m.fotos.length, desde: p.n + (p.version || 0), caras: porId(m.fotos), junto: conEllas(p, 'formato') })[0]; L(`${p.n} con lo que pidió, se hace su video otra vez`);
         }
         await guardar(f);
       }
@@ -753,7 +757,7 @@ export async function preparar(id, { log = (t) => console.log(`[mes] ${t}`), dep
       // La de tendencia conserva su formato; si con lo que pidieron ya no cabe, sale como una normal.
       if (!g && p.tendencia) g = await otra(pideFormato(p.tendencia, deps.seguir ? { seguir: deps.seguir } : {}));
       if (!g && !p.oferta) { g = await otra(); if (!g && p.fecha_local?.idea) { delete p.fecha_local.idea; g = await otra(); } if (g) delete p.tendencia; }
-      if (g) { Object.assign(p, g, { estado: 'pendiente', fijo: Boolean(p.queda) }, p.queda ? { texto: p.queda } : {}); delete anotacion(p).sigue; delete p.queda; delete p.pantallas; delete p.retocada; p.formato ||= repartir([p], { fotos: m.fotos.length, desde: p.n + (p.version || 0), caras: porId(m.fotos) })[0]; }
+      if (g) { Object.assign(p, g, { estado: 'pendiente', fijo: Boolean(p.queda) }, p.queda ? { texto: p.queda } : {}); delete anotacion(p).sigue; delete p.queda; delete p.pantallas; delete p.retocada; p.formato ||= repartir([p], { fotos: m.fotos.length, desde: p.n + (p.version || 0), caras: porId(m.fotos), junto: conEllas(p, 'formato') })[0]; }
       else if (parar()) return void await guardar(f); // se acabó el tope a media escritura: se queda esperando, no es que no haya salido
       else if (!p.anterior) Object.assign(p, { estado: 'fallo', motivo: 'no salió un texto nuevo' });
       else volver(p);
@@ -785,7 +789,7 @@ export async function preparar(id, { log = (t) => console.log(`[mes] ${t}`), dep
     }
     // 2) Videos, de a tres
     f.estado = 'videos'; if (/^(publicador|fetch failed|falta PUBLICADOR|revisor sin)/.test(f.error || '')) f.error = null; await guardar(f);
-    for (const p of f.publicaciones.filter((x) => x.estado === 'pendiente' && porClave.get(x.formato)?.retirado)) p.formato = repartir([p], { fotos: m.fotos.length, desde: p.n })[0];
+    for (const p of f.publicaciones.filter((x) => x.estado === 'pendiente' && porClave.get(x.formato)?.retirado)) p.formato = repartir([p], { fotos: m.fotos.length, desde: p.n, junto: conEllas(p, 'formato') })[0];
     const colores = await (deps.colores || coloresDelNegocio)(m, e);
     ponerPortadas(f.publicaciones);
     const escritas = new Set([...aMano, ...f.publicaciones.filter(deUnaPersona)].map(huella));
@@ -812,6 +816,8 @@ export async function preparar(id, { log = (t) => console.log(`[mes] ${t}`), dep
         await reescribe();
         if (f.publicaciones.some((p) => p.estado === 'reescribir') && parar()) return parar();
         const porVer = f.publicaciones.filter((p) => p.estado === 'pendiente' && p.pantallas !== PANTALLAS_V && p.escenas?.length && !escritas.has(huella(p)));
+        // Antes de revisar sus palabras, cada frase de las primeras va sobre la foto de lo que dice. A las que ya vio el dueño o ya aprobó el revisor no se les mueve nada.
+        for (const p of porVer.filter((x) => adelanto && x.primera && !x.retocada && !x.fijo && !x.anterior && !pasoGuion(x) && x.fotos_de !== lasVoces(x))) { p.fotos_de = lasVoces(p); if (fotoDeCadaFrase(p, m, { abren: conEllas(p, 'foto') })) L(`${p.n} cada frase con su foto: ${p.escenas.map((x) => `[${x.foto}] ${x.pantalla}`).join(' · ')}`); }
         if (porVer.length) { await deps.acomodar(porVer, m, { log: L }); await guardar(f); }
         // Un mes ya terminado que se reabre (cambió su logo, la voz dijo mal una hora) hace otra vez el video con el texto que ya le aprobaron.
         if (f.listo_en) for (const p of f.publicaciones.filter((x) => x.estado === 'pendiente' && !x.revisor && !x.anterior && x.escenas?.length)) { anotacion(p).de_antes = true; p.fijo = true; }
@@ -859,7 +865,7 @@ export async function preparar(id, { log = (t) => console.log(`[mes] ${t}`), dep
       // Con el guion ya como va a salir: si su estilo le pone un letrero encima a la cara de alguien y hay otro que no, va con ese.
       const caras = porId(m.fotos);
       for (const p of f.publicaciones.filter((x) => x.estado === 'pendiente' && x.escenas?.length && !x.espera)) {
-        const pierde = p.formato ? estorba(p.formato, p, caras) : 1, otro = pierde && repartir([p], { fotos: m.fotos.length, desde: p.n + (p.version || 0), caras })[0];
+        const pierde = p.formato ? estorba(p.formato, p, caras) : 1, otro = pierde && repartir([p], { fotos: m.fotos.length, desde: p.n + (p.version || 0), caras, junto: conEllas(p, 'formato') })[0];
         if (otro && (!p.formato || estorba(otro, p, caras) < pierde)) p.formato = otro;
       }
       const cola = f.publicaciones.filter((p) => p.estado === 'pendiente');
@@ -868,7 +874,7 @@ export async function preparar(id, { log = (t) => console.log(`[mes] ${t}`), dep
       await Promise.all(Array.from({ length: A_LA_VEZ }, async (_, i) => {
         for (let p; cola.length && !sinCambio(f) && !(caido ||= parar()) && (p = tomarDe(cola, i === 0));) { // si pidió algo a medio camino, primero se pone en las que faltan: no se hacen dos veces
           // sin nada en la fila no hay por qué frenar
-          await hacerUna(n, f.mes, p, m, { colores: pedido(f.cambios, 'colores') || colores, deps, aMano: escritas.has(huella(p)), revisada: f.flotante && !n.anuncio_en, reescribe: Boolean(n.anuncio_en) });
+          await hacerUna(n, f.mes, p, m, { colores: pedido(f.cambios, 'colores') || colores, deps, aMano: escritas.has(huella(p)), revisada: f.flotante && !n.anuncio_en, reescribe: Boolean(n.anuncio_en), junto: conEllas(p, 'formato') });
           L(`${p.n} ${p.formato}: ${p.estado}${p.motivo ? ` (${p.motivo})${p.ultimo ? ` ${p.ultimo}` : ''}` : ''}${p.aviso ? ` aviso: ${p.aviso}` : ''}${p.estado === 'lista' ? ` | ${p.duracion}s | voz: ${p.oido || '(sin oír)'} | ${p.video}` : ''}`);
           // El publicador caído o sin la ruta no es culpa de la publicación: no le gasta intentos y se sigue después.
           if (/publicador (404|5\d\d)|fetch failed|falta PUBLICADOR/.test(p.motivo || '') || (p.motivo === SIN_REVISOR && !await rendirse(p))) { p.intentos -= 1; p.estado = 'pendiente'; p.sin = []; caido = p.motivo; }

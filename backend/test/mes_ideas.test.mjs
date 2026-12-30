@@ -203,3 +203,12 @@ test('lo que mejor le ha funcionado (mejora 10) mueve los ángulos y las cuotas,
   assert.ok(cb.producto > ca.producto && cb.lugar <= ca.lugar); assert.equal(Object.values(cb).reduce((x, y) => x + y, 0), 30); assert.ok(Object.values(cb).every((x) => x >= 1));
   assert.deepEqual(ajustesDe(m), a, 'la tabla queda igual'); const M = modelo(), r = await escribirConIdeas(m, { cuantas: 30, pesos, pedir: M.pedir, comprueba: todas }); assert.equal(r.publicaciones.length, 30);
 });
+
+test('las primeras tratan de cosas distintas: dos de tres hablaban de las mismas barras (Café Orgánico, 30-dic-2026)', async () => {
+  const { fila } = await import('../src/mes/ideas.js');
+  const l = [idea({ n: 1, tema: 'molletes', concreto: 'molletes con queso' }), idea({ n: 2, angulo: 'etiqueta', tema: 'el de los molletes', concreto: 'molletes' }), idea({ n: 3, tema: 'waffles', concreto: 'waffles' }), idea({ n: 4, tema: 'granola', concreto: 'granola' })];
+  const toma = (x, previas = [], n = 3) => { const van = fila({ elegidas: l.map((y) => ({ ...y })), reservas: [] }, x, { previas }).tomar(n).map((y) => y.n); return van.sort().join(); };
+  assert.equal(toma({ ...m, primeras: 3 }), '1,3,4'); assert.equal(toma({ ...m, primeras: 3 }, [], 4), '1,2,3,4', 'si no hay de otra cosa, va la que sigue');
+  const previa = { angulo: 'antojo', tema: 'waffles de la casa', fuente: { cita: 'x' }, escenas: [{ foto: '3', pantalla: 'a', voz: 'b' }], cta: {}, texto: 'x' };
+  assert.ok(!toma({ ...m, primeras: 3 }, [previa], 2).includes('3')); assert.equal(toma(m).length, 5, 'un mes normal sigue igual');
+});
