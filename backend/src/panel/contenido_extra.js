@@ -11,7 +11,7 @@ import { productos } from '../generador/restaurante/plantilla.js';
 /** Nombre de la sección donde quedan los destacados que no coinciden con ningún platillo del menú escrito. */
 export const SECCION_SOLO_DESTACADOS = 'Solo en "Lo más pedido"';
 
-const fotoDe = (p) => ({ url: p.url || p.img, img: p.img || p.url, ancho: p.ancho || null, alto: p.alto || null, recortado: !!p.recortado });
+const fotoDe = (p) => ({ url: p.url || p.img, img: p.img || p.url, ancho: p.ancho || null, alto: p.alto || null, recortado: !!p.recortado, ...(p.recorte ? { recorte: true } : {}) });
 const igual = (a, b) => String(a ?? '') === String(b ?? '');
 // Nombre comparable: sin mayúsculas, acentos ni espacios de más (el recorte de la foto y el menú leído a veces difieren en eso).
 const clave = (s) => String(s ?? '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/[^a-z0-9ñ]+/g, ' ').trim();
@@ -75,7 +75,7 @@ export const esMenuV2 = (m) => m?.v === 2 && Array.isArray(m.secciones);
  * que no están destacados la llevan en el menú (img); los destacados ya la muestran en "Lo más pedido" y no se repite.
  */
 export function menuEscrito(m) {
-  const conFoto = (i) => (i.foto?.url && !i.destacado ? { img: i.foto.img || i.foto.url, url: i.foto.url, recortado: !!i.foto.recortado, ...(i.foto.ancho && i.foto.alto ? { ancho: i.foto.ancho, alto: i.foto.alto } : {}) } : {});
+  const conFoto = (i) => (i.foto?.url && !i.destacado ? { img: i.foto.img || i.foto.url, url: i.foto.url, recortado: !!i.foto.recortado, ...(i.foto.recorte ? { recorte: true } : {}), ...(i.foto.ancho && i.foto.alto ? { ancho: i.foto.ancho, alto: i.foto.alto } : {}) } : {});
   return (m?.secciones || []).filter((s) => !s.solo_destacados).map((s) => ({ seccion: s.seccion, items: (s.items || []).map((i) => ({ nombre: i.nombre, precio: i.precio || '', descripcion: i.descripcion || '', ...conFoto(i) })) }));
 }
 
@@ -84,7 +84,7 @@ export function destacadosDeMenu(m) {
   const lista = [];
   for (const s of m?.secciones || []) for (const i of s.items || []) if (i.destacado && i.foto?.url && i.nombre) lista.push(i);
   return lista.map((i, k) => ({ i, k })).sort((a, b) => (a.i.orden ?? 1e9) - (b.i.orden ?? 1e9) || a.k - b.k)
-    .map(({ i }) => ({ nombre: i.nombre, precio: i.precio || '', descripcion: i.descripcion || '', img: i.foto.img || i.foto.url, url: i.foto.url, recortado: !!i.foto.recortado, alto: i.foto.alto || undefined, ancho: i.foto.ancho || undefined }));
+    .map(({ i }) => ({ nombre: i.nombre, precio: i.precio || '', descripcion: i.descripcion || '', img: i.foto.img || i.foto.url, url: i.foto.url, recortado: !!i.foto.recortado, ...(i.foto.recorte ? { recorte: true } : {}), alto: i.foto.alto || undefined, ancho: i.foto.ancho || undefined }));
 }
 
 /**

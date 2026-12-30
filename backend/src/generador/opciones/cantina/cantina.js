@@ -71,8 +71,8 @@ export function datosCantina(d) {
   if (!grupos.length && prods.length) grupos = [{ nombre: 'Lo más pedido', items: prods.slice(0, MAX_ITEMS).map((p) => ({ nombre: p.nombre, precio: p.precio, descripcion: p.descripcion })) }];
   const reales = sinPlatillos(d, d.fotosSl?.length ? d.fotosSl : [mat.hero, ...(mat.local || []), ...(mat.trabajos || []), ...(mat.fotos || []).filter((x) => !x.sin_fondo && x.tipo !== 'foto_producto')].filter(Boolean))
     .filter((x, i, a) => x?.url && a.findIndex((y) => y?.url === x.url) === i);
-  const productosF = (prods.length || d.menu?.administrado ? prods.map((p) => (p.recortado && p.url && p.url !== p.img ? { url: p.url, alt: p.nombre, nombre: p.nombre } : { url: p.img, alt: p.nombre, nombre: p.nombre, recortado: !!p.recortado }))
-    : (mat.fotos || []).filter((x) => x.tipo === 'foto_producto').map((x) => ({ url: x.url, alt: x.nombre || x.alt, nombre: x.nombre })))
+  const productosF = (prods.length || d.menu?.administrado ? prods.map((p) => (p.recortado && p.url && p.url !== p.img ? { url: p.url, alt: p.nombre, nombre: p.nombre } : { url: p.img, alt: p.nombre, nombre: p.nombre, recortado: !!p.recortado, recorte: p.recorte }))
+    : (mat.fotos || []).filter((x) => x.tipo === 'foto_producto').map((x) => ({ url: x.url, alt: x.nombre || x.alt, nombre: x.nombre, recorte: x.recorte })))
     .filter((x, i, a) => x.url && a.findIndex((y) => y.url === x.url) === i && !reales.some((r) => r.url === x.url));
   const dir = d.direccion || [c.direccion?.calle || (typeof c.direccion === 'string' ? c.direccion : ''), c.direccion?.colonia, c.direccion?.ciudad].filter(Boolean).join(', ');
   const historia = String(t.sobre || brief.confianza?.historia_corta || '').trim();
@@ -168,7 +168,7 @@ export function paginaCantina(d) {
     }
   }
   // 22-dic-2026 (Cafetería Impala): junto a un menú corto quedaba media pantalla vacía; ahí va una foto, si alcanzan.
-  const j = !D.acomodo && D.grupos.length && cola.length >= 5 ? cola.findIndex((x) => !x.recortado && !empaques.has(x.url)) : -1;
+  const j = !D.acomodo && D.grupos.length && cola.length >= 5 ? cola.findIndex((x) => !x.recortado && !x.recorte && !empaques.has(x.url)) : -1;
   const fotoMenu = j >= 0 ? cola.splice(j, 1)[0] : menuR;
   const mosaico = fotosMosaico(cola);
   const T = titularCantina(D.titular);
