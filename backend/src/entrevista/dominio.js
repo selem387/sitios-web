@@ -624,6 +624,17 @@ export async function direccionOcupada(dominio, entrevistaId) {
 }
 
 const DEPS_PEDIDO = { investigar, revisarApuntado, guiaParaCliente, ocupada: direccionOcupada, conectar: (e, f) => revisarYConectar(e, f, { desdeChat: true }) };
+// Direcciones de la casa: nadie las pide por el chat para su página; lo ve una persona.
+const NUESTRAS = /(^|\.)(timewins\.ai|easypanel\.host|lemoss\.co|iaprop\.tech|intiviso\.com|estrategia\.dental|impulsor\.me)$/i;
+/**
+ * Quiere comprar una dirección (todavía no tiene). Con la entrevista cerrada y lo suyo pagado se busca en ese momento; si no,
+ * se le dice cuándo toca. → {textos, seguir}
+ */
+export async function atenderCompraDominio(e, brief, { cerrada = false } = {}) {
+  const pg = brief?.pago_pagina;
+  if (cerrada && pg?.estado === 'pagado' && !(pg.fuente === 'arranque_gratis' && !brief?.suscripcion_publicacion)) return { textos: (await retomarDominio(e, brief)).textos };
+  return { textos: ['¡Va! Tu página sale primero en una dirección nuestra, sin costo. Tu dirección propia te la regalamos en cuanto sigas con tus publicaciones después del mes gratis, y ahí la buscamos juntos por aquí. Si ya tienes una comprada, escríbemela completa y la conecto ahora.'] };
+}
 /**
  * El cliente pide ver su página en su dirección (30-dic-2026, caso Tacuara: "montar el sitio en tacuara.space" se mandaba al
  * editor de la página y contestaba "No pude aplicar ese cambio… dime en qué parte de la página está"). Se revisa la
@@ -638,7 +649,7 @@ export async function atenderPedidoDominio(e, brief, { dominio = '' } = {}, deps
   const host = esDominio(dicha) ? dicha : (f?.modo === 'propio' && f.dominio) || (brief?.tecnico?.tiene_dominio === true && esDominio(limpiarDominio(brief.tecnico.dominio)) ? limpiarDominio(brief.tecnico.dominio) : '');
   await db.evento(e.id, 'pidio_direccion', { dominio: host || null, estado: f?.estado || null }).catch(() => {});
   if (!host) {
-    if (f) return fin([`Tu dirección${f.dominio ? ` *${f.dominio}*` : ''} ya está en proceso; te aviso aquí en cuanto quede. Si quieres usar otra que ya tengas comprada, escríbemela completa.`]);
+    if (f && !['pospuesto', 'abandonado', 'reembolsada'].includes(f.estado)) return fin([`Tu dirección${f.dominio ? ` *${f.dominio}*` : ''} ya está en proceso; te aviso aquí en cuanto quede. Si quieres usar otra que ya tengas comprada, escríbemela completa.`]);
     return fin(['¡Claro! 🙌 ¿Cuál es la dirección que ya tienes comprada? Escríbemela completa, por ejemplo _minegocio.com_. Si todavía no tienes una, dímelo y al final la vemos; mientras, tu página se ve en la liga que ya tienes.']);
   }
   const misma = f?.modo === 'propio' && f.dominio === host;
@@ -648,7 +659,7 @@ export async function atenderPedidoDominio(e, brief, { dominio = '' } = {}, deps
   if (misma && f.estado === 'esperando_cambios' && !esDominio(dicha)) { const r = await d.conectar(e, f); if (r?.textos?.length) return fin(r.textos); }
   // Una compra ya pagada o registrándose no se pierde por escribir otra dirección: la ve una persona.
   if (f?.modo === 'compra' && ['pago_pendiente', 'registrando', 'registrada', 'conectando'].includes(f.estado)) return fin([`Tu dirección *${f.dominio}* ya está en proceso; te aviso aquí en cuanto quede. ${f.dominio === host ? '' : `Si mejor quieres *${host}*, dímelo cuando esté lista y la cambiamos.`}`.trim()]);
-  if (await d.ocupada(host, e.id)) {
+  if (NUESTRAS.test(host) || await d.ocupada(host, e.id)) {
     await avisarEquipo('Piden una dirección que ya usa otra página', `${host} · entrevista ${e.id} (${brief?.negocio?.nombre || ''})`, e.id);
     return fin([`*${host}* ya está en uso en otra página nuestra, así que no la puedo poner en la tuya sin revisarlo. Ya le avisé al equipo; si te equivocaste al escribirla, mándame la correcta.`]);
   }

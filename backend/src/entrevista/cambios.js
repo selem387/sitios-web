@@ -139,7 +139,7 @@ export async function ultimoCambio(entrevistaId) {
   const c = (await q(`SELECT * FROM cambios_sitio WHERE entrevista_id=$1 AND estado <> 'contestada' AND NOT (pedidos @> '[{"auto": true}]'::jsonb) ORDER BY id DESC LIMIT 1`, [entrevistaId])).rows[0];
   if (!c) return null;
   const abierta = c.estado === 'preguntar' && Date.now() - new Date(c.actualizado).getTime() < 2 * 864e5 ? (c.plan?.pregunta || null) : null;
-  return { id: c.id, estado: c.estado, pedidos: c.pedidos, marca: c.pedidos?.[0]?.marca || null, resumen: c.plan?.resumen_cliente || '', vista: c.resultado?.vista || null, queja: !!c.pedidos?.[0]?.queja, pregunta: abierta, actualizado: c.actualizado };
+  return { id: c.id, estado: c.estado, pedidos: c.pedidos, marca: c.pedidos?.[0]?.marca || null, resumen: c.plan?.resumen_cliente || '', vista: c.resultado?.vista || null, revertido: c.resultado?.revertido || null, queja: !!c.pedidos?.[0]?.queja || !!c.resultado?.queja, pregunta: abierta, actualizado: c.actualizado };
 }
 
 const COMO_VA = { pendiente: 'por aplicarse', aplicando: 'aplicándose en este momento', aplicado: 'aplicado', preguntar: 'detenido: Ari le hizo una pregunta', equipo: 'pasado al equipo', fallo: 'no se pudo', revertido: 'deshecho' };
@@ -161,11 +161,19 @@ export async function atenderQueja(entrevistaId, texto = '') {
   if (!u || u.estado === 'revertido') return null;
   await db.evento(entrevistaId, 'cambio_no_se_ve', { texto: String(texto).slice(0, 300), cambio_id: u.id, estado: u.estado }).catch(() => {});
   if (['pendiente', 'aplicando'].includes(u.estado)) return 'Todavía lo estoy aplicando 👍 En cuanto lo vea en tu página te aviso aquí.';
+  if (u.estado === 'equipo') return 'Tu cambio ya lo tiene el equipo, con todo lo que me escribiste; en cuanto lo terminen te aviso aquí. Si me mandas una captura de cómo lo ves tú, también se las paso.';
+  if (u.revertido && !u.queja) {
+    // Se queja de algo que se deshizo: volver a encolarlo desharía otro cambio más viejo.
+    await q(`UPDATE cambios_sitio SET resultado = COALESCE(resultado,'{}'::jsonb) || '{"queja":true}'::jsonb WHERE id=$1`, [u.id]);
+    const sv = (await q(`SELECT * FROM sitios_vivos WHERE entrevista_id=$1 ORDER BY id DESC LIMIT 1`, [entrevistaId]).catch(() => ({ rows: [] }))).rows[0];
+    const S = await import('../panel/sitios.js');
+    return `Ya quité ese cambio y tu página está como antes de él. Si en tu pantalla sigue igual, ábrela con esta liga, que trae la versión nueva:${sv ? `\n${S.urlPublica(sv, { previa: !sv.url_publica && !sv.dominio })}?v=${sv.version}` : ''}\n\nSi hay algo más que quieras regresar, dime qué parte.`;
+  }
   if (u.queja) {
     // Ya se revisó otra vez y sigue diciendo que no: no se repite lo mismo, lo ve una persona.
     await avisarEquipo('El cliente dice que su cambio no se ve', `Entrevista ${entrevistaId}, cambio ${u.id}\n${sinPreguntas(u.pedidos).map((p) => `- ${p.texto}`).join('\n')}\nDice: ${texto}`, entrevistaId).catch(() => {});
     await q(`UPDATE cambios_sitio SET estado='equipo', actualizado=now() WHERE id=$1`, [u.id]);
-    return 'Ya lo revisé dos veces desde aquí y lo veo aplicado, así que se lo pasé al equipo para que lo vea contigo. ¿Me mandas una captura de cómo la ves tú? Con eso lo encontramos más rápido.';
+    return `${u.vista?.ok && u.vista.revisada ? 'Ya lo revisé dos veces desde aquí y lo veo aplicado, así que' : 'Ya lo revisé otra vez y no me queda claro qué falta, así que'} se lo pasé al equipo para que lo vea contigo. ¿Me mandas una captura de cómo la ves tú? Con eso lo encontramos más rápido.`;
   }
   if (u.marca) {
     await registrarMarca(entrevistaId, u.marca, { queja: true, texto });
@@ -586,7 +594,7 @@ const repetidas = (html) => { const ids = texto(html).match(/wp-image-(\d+)/g) |
 
 async function noPude(c, e, resultado) {
   const { yaSeDijo } = await import('../panel/cambios_vivo.js');
-  if (await yaSeDijo(c.entrevista_id, NO_PUDE)) {
+  if (c.pedidos.length > 1 && await yaSeDijo(c.entrevista_id, NO_PUDE)) {
     await guardar(c.id, { estado: 'equipo', resultado });
     await avisarEquipo('Un cambio de página no salió en dos intentos', `Cambio ${c.id} (entrevista ${c.entrevista_id})\n${c.pedidos.map((p) => `- ${p.texto}`).join('\n')}`, c.entrevista_id).catch(() => {});
     return avisar(c.entrevista_id, 'Lo intenté otra vez y tampoco me salió. No te hago repetirlo: ya se lo pasé al equipo con lo que me escribiste. Tu página sigue como estaba, y mientras puedes pedirme otra cosa.', { evento: 'cambios_sitio', datos: { cambio_id: c.id, repetido: true } });

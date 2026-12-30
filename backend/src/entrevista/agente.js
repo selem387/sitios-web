@@ -495,9 +495,11 @@ export async function procesarMensaje(b) {
     }
   }
 
+  let mediaServicios = []; // imágenes de los servicios que se usaron en este turno (listas de letras o colores)
   const responder = async (mensajes, esperando) => {
+    for (const m of mediaServicios) await db.insertarMensaje(e.id, { rol: 'agente', tipo: 'imagen', contenido: `[${m.caption || 'imagen'}] ${m.url}`, bloque: e.bloque_actual });
     for (const m of mensajes) await db.insertarMensaje(e.id, { rol: 'agente', contenido: m, bloque: e.bloque_actual });
-    return salida(e, mensajes, esperando);
+    return mediaServicios.length ? { ...salida(e, mensajes, esperando), media: mediaServicios } : salida(e, mensajes, esperando);
   };
 
   // Palabra de inicio a mitad de una entrevista: instrucciones + retomar.
@@ -511,22 +513,28 @@ export async function procesarMensaje(b) {
   const responderConMedia = async (textos, media = []) => {
     for (const m of media) await db.insertarMensaje(e.id, { rol: 'agente', tipo: 'imagen', contenido: `[${m.caption || 'imagen'}] ${m.url}`, bloque: e.bloque_actual });
     const r = await responder(textos, 'texto');
-    r.media = media;
+    r.media = [...mediaServicios, ...media];
     return r;
   };
   const prefijo = [];
   let siguioTrasMarca = false;
   // Con su página ya hecha, primero se entiende el mensaje con la conversación y la página, y de ahí salen los servicios que
   // se usan (30-dic-2026, Sebastián: "debe interpretar el texto y utilizar los servicios … según lo que interpretó").
-  let interpretado = false;
+  let interpretado = false, notaServicios = null;
   if (!nueva && !propuestasPendientes(e.brief)) {
     const { atenderConServicios } = await import('./servicios.js');
     const r = await atenderConServicios(e, { texto: [textoTurno, ...dictado].filter(Boolean).join('\n'), claves: nuevosAssets.filter((a) => !['documento', 'video'].includes(a.tipo)).map((a) => a.clave) })
       .catch(async (err) => { console.error('servicios', err); await db.evento(e.id, 'servicio_error', { error: String(err?.message || err).slice(0, 300) }).catch(() => {}); return null; });
     if (r) {
       interpretado = true;
+      if (r.delegar) {
+        // Ningún diseño le gustó: mismo camino que con la entrevista cerrada (pregunta qué no le gustó y prepara otros).
+        r.textos.push(...[await respuestaPostCierre(e, [textoTurno, ...dictado].filter(Boolean).join('\n'), [], { decidido: 'nuevas_opciones' })].flat());
+      }
       if (!r.seguirConAri) return responderConMedia(r.textos, r.media);
-      prefijo.push(...r.textos);
+      prefijo.push(...r.textos); notaServicios = r.notaAri || null;
+      // Las imágenes de una lista (letras, colores) salen junto con lo que Ari conteste en este mismo turno.
+      if (r.media?.length) mediaServicios = r.media;
     }
   }
   // Mientras ve sus opciones, qué quiere lo decide la IA de esa etapa (propuestas_cambios.js); la lista abierta se contesta aquí.
@@ -558,7 +566,7 @@ export async function procesarMensaje(b) {
   }
 
   // Dirección de la página (B10): opciones, a nombre de quién, condiciones, pago, "listo". Se atiende antes que Ari.
-  let notaAri = siguioTrasMarca ? 'EL CLIENTE ACABA DE CAMBIAR SUS COLORES O SU LETRA (ya se le confirmó en otro mensaje): no lo comentes ni preguntes por colores, letra o estilo; sigue directo con lo siguiente que falte de REVISIÓN DE REQUISITOS.' : null;
+  let notaAri = notaServicios || (siguioTrasMarca ? 'EL CLIENTE ACABA DE CAMBIAR SUS COLORES O SU LETRA (ya se le confirmó en otro mensaje): no lo comentes ni preguntes por colores, letra o estilo; sigue directo con lo siguiente que falte de REVISIÓN DE REQUISITOS.' : null);
   if (!nueva && !interpretado && texto && (dominioEnCurso(e.brief) || quiereRetomar(e.brief, texto))) {
     try {
       const r = dominioEnCurso(e.brief) ? await atenderDominio(e, e.brief || {}, texto) : await retomarDominio(e, e.brief || {});

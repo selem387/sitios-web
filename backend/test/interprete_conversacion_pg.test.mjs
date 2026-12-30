@@ -52,6 +52,10 @@ test('Tacuara: pide la letra del navbar, elige, se queja y pide su dominio', { s
   await S.aplicarMarcaVersion(sv, (await edb.obtener(id)).brief, { tipo: 'letra', valor: { titulos: 'Familjen Grotesk', cuerpo: 'Newsreader' } });
   const di = async (texto) => { pedidosIA = []; const r = await A.procesarMensaje({ usuario_id: 'web-tac', canal: 'web', texto }); return { ...r, todo: (r.respuestas || []).join('\n') }; };
   const pagina = async () => S.renderSitio((await edb.q('SELECT * FROM sitios_vivos')).rows[0], { previa: true });
+  // Los cambios se aplican solos a los 200 ms: se cuentan los que nacieron con el mensaje, estén como estén.
+  const maxId = async () => (await edb.q('SELECT COALESCE(max(id),0)::int n FROM cambios_sitio')).rows[0].n;
+  const nacidos = async (n) => (await edb.q('SELECT pedidos FROM cambios_sitio WHERE id>$1 ORDER BY id', [n])).rows.map((x) => x.pedidos);
+  const quieto = async () => { for (let i = 0; i < 100; i++) { if (!(await edb.q(`SELECT 1 FROM cambios_sitio WHERE estado IN ('pendiente','aplicando')`)).rowCount) return; await correr(); await new Promise((ok) => { setTimeout(ok, 50); }); } };
   const ultimoAviso = async () => (await edb.q('SELECT texto FROM avisos ORDER BY id DESC LIMIT 1')).rows[0]?.texto || '';
   const correr = async () => { await edb.q(`UPDATE cambios_sitio SET aplicar_en=now() WHERE estado='pendiente'`); await C.cronCambios(); };
 
@@ -99,22 +103,23 @@ test('Tacuara: pide la letra del navbar, elige, se queja y pide su dominio', { s
   });
   await t.test('dos cosas en un mensaje: hace las dos', async () => {
     guion = { interprete: { entendido: 'menú y teléfono', acciones: [{ servicio: 'poner_letra', parte: 'botones', letra_nombre: 'montserrat' }, { servicio: 'editar_pagina', parte: 'contacto', pedido: 'pon mi teléfono nuevo 55 1234 5678' }] } };
+    const n0 = await maxId();
     const r = await di('ponle montserrat a los botones y pon mi teléfono nuevo 55 1234 5678');
     assert.match(r.todo, /Montserrat.*botones/); assert.match(r.todo, /haciendo|enseguida|Lo sumo/);
-    const filas = (await edb.q(`SELECT pedidos FROM cambios_sitio WHERE estado='pendiente' ORDER BY id`)).rows.map((x) => x.pedidos);
+    const filas = await nacidos(n0);
     assert.equal(filas.length, 2); assert.equal(filas[0][0].marca.valor.familia, 'Montserrat'); assert.equal(filas[1].at(-1).texto, 'pon mi teléfono nuevo 55 1234 5678');
-    await edb.q(`UPDATE cambios_sitio SET estado='contestada' WHERE estado IN ('pendiente','preguntar')`);
+    await quieto(); await edb.q(`UPDATE cambios_sitio SET estado='contestada' WHERE estado IN ('pendiente','preguntar')`);
   });
   await t.test('de verdad ambiguo: una pregunta concreta y nada en marcha', async () => {
     guion = { interprete: { entendido: 'no se sabe si el logo o el título', acciones: [], pregunta: '¿Más grande el logo de arriba o el título de la portada?' } };
-    const r = await di('hazlo más grande');
+    const n0 = await maxId(), r = await di('hazlo más grande');
     assert.equal(r.todo, '¿Más grande el logo de arriba o el título de la portada?');
-    assert.equal((await edb.q(`SELECT count(*)::int n FROM cambios_sitio WHERE estado='pendiente'`)).rows[0].n, 0);
+    assert.equal((await nacidos(n0)).length, 0);
   });
   await t.test('lo que no existe no se ejecuta, y si el intérprete falla se atiende como antes', async () => {
     guion = { interprete: { entendido: 'x', acciones: [{ servicio: 'elegir_de_lista', opcion: 'B' }, { servicio: 'inventado' }] }, entender: { intencion: 'pregunta', respuesta: 'Claro, dime.' } };
-    await di('la B');
-    assert.equal((await edb.q(`SELECT count(*)::int n FROM cambios_sitio WHERE estado='pendiente' AND pedidos->0->'marca' IS NOT NULL`)).rows[0].n, 0, 'no hay lista abierta: no se inventa una elección');
+    const n0 = await maxId(); await di('la B');
+    assert.equal((await nacidos(n0)).filter((x) => x[0].marca).length, 0, 'no hay lista abierta: no se inventa una elección');
     caida = true;
     const r = await di('cambia el título por Murales vivos').finally(() => { caida = false; });
     assert.ok(r.todo.length > 0);
@@ -126,5 +131,68 @@ test('Tacuara: pide la letra del navbar, elige, se queja y pide su dominio', { s
     assert.match(r.todo, /menú/); assert.equal((await edb.obtener(id)).brief.marca.reseleccion.parte, 'menu');
     const hoy = (await edb.obtener(id)).brief.marca.reseleccion.letra_actual.menu;
     assert.equal(hoy, elegida, 'parte de la letra que tiene hoy el menú');
+  });
+
+  // Lo que encontró la revisión: estados de la conversación que la IA tiene que conocer para no perder el mensaje.
+  const poner = async (cambio) => { const b = (await edb.obtener(id)).brief; cambio(b); await edb.guardar(id, { brief: b }); };
+  await t.test('dos listas en un mensaje: una a la vez, y la segunda sale sola al escoger la primera', async () => {
+    await poner((b) => { delete b.marca.reseleccion; });
+    guion = { interprete: { entendido: 'letra del menú y de los títulos', acciones: [{ servicio: 'mostrar_letras', parte: 'menu' }, { servicio: 'mostrar_letras', parte: 'titulos' }] } };
+    const r = await di('otra letra para el menú y otra para los títulos');
+    assert.match(r.todo, /En cuanto escojas esa, te enseño las letras para los títulos/); assert.equal(r.media.length, 1);
+    const n0 = await maxId();
+    guion = { interprete: { entendido: 'la A', acciones: [{ servicio: 'elegir_de_lista', opcion: 'A' }] } };
+    const r2 = await di('la A');
+    assert.equal((await nacidos(n0))[0][0].marca.valor.parte, 'menu', 'la A es para el menú');
+    assert.equal((await edb.obtener(id)).brief.marca.reseleccion.parte, 'titulos'); assert.equal(r2.media.length, 1);
+    await poner((b) => { delete b.marca.reseleccion; }); await quieto();
+  });
+  await t.test('le mandaron diseños nuevos y escoge uno: es de esos', async () => {
+    await poner((b) => { b.marca.propuestas_nuevas = { estado: 'mostradas', token: 'tok9', opciones: [{ letra: 'H', nombre: 'Muro', url: 'https://x/H' }, { letra: 'K', nombre: 'Cartel', url: 'https://x/K' }] }; });
+    const n0 = await maxId();
+    guion = { interprete: { entendido: 'la K de las nuevas', acciones: [{ servicio: 'elegir_diseno', opcion: 'K' }] } };
+    const r = await di('la K');
+    assert.match(pedidosIA[0].contenido, /K = Cartel/); assert.doesNotMatch(r.todo, /Estos son tus diseños|Ya estamos con/);
+    assert.equal((await nacidos(n0))[0][0].texto, 'la K');
+    await edb.q(`UPDATE cambios_sitio SET estado='contestada' WHERE id>$1`, [n0]);
+    await poner((b) => { delete b.marca.propuestas_nuevas; });
+  });
+  await t.test('le preguntaron con cuál se queda: la letra es su decisión', async () => {
+    await poner((b) => { b.marca.propuestas.preguntando_final = true; });
+    guion = { interprete: { entendido: 'se queda con la I', acciones: [{ servicio: 'elegir_diseno', opcion: 'I' }] } };
+    const r = await di('la I');
+    assert.match(pedidosIA[0].contenido, /PREGUNTA DE CON CUÁL SE QUEDA/); assert.match(r.todo, /Tu página queda con la \*I\*/);
+    assert.equal((await edb.q('SELECT contenido FROM sitios_vivos')).rows[0].contenido.diseno_final.letra, 'I');
+    assert.equal((await edb.obtener(id)).brief.marca.propuestas.preguntando_final, false);
+  });
+  await t.test('contesta qué no le gustó de sus diseños: se preparan otros, no va al editor', async () => {
+    await poner((b) => { b.marca.rediseno_pendiente = { desde: new Date().toISOString(), preguntas: 2, comentarios: ['ninguno'] }; });
+    const n0 = await maxId();
+    guion = { interprete: { entendido: 'colores oscuros', acciones: [{ servicio: 'disenos_nuevos' }] } };
+    const r = await di('los colores muy oscuros y la letra muy delgada');
+    assert.match(pedidosIA[0].contenido, /PREGUNTA SOBRE QUÉ NO LE GUSTÓ/); assert.match(r.todo, /Te preparo opciones nuevas/);
+    assert.equal((await nacidos(n0)).length, 0);
+  });
+  await t.test('está comprando una dirección: lo sigue ese trámite aunque la IA traiga la dirección', async () => {
+    await poner((b) => { b.pago_pagina = { estado: 'pagado', fuente: 'stripe' }; b.tecnico.dominio_flujo = { modo: 'compra', estado: 'titularidad', dominio: 'negocio.online' }; });
+    guion = { interprete: { entendido: 'quiere esa', acciones: [{ servicio: 'direccion', dominio: 'negocio.online' }] } };
+    const r = await di('quiero negocio.online');
+    assert.equal((await edb.obtener(id)).brief.tecnico.dominio_flujo.modo, 'compra', 'no se borra la compra'); assert.doesNotMatch(r.todo, /registro \*A\*/);
+  });
+  await t.test('quiere comprar una, un dominio de la casa y un pago', async () => {
+    await poner((b) => { b.pago_pagina = { estado: 'pagado', fuente: 'arranque_gratis' }; b.tecnico = {}; });
+    guion = { interprete: { entendido: 'comprar', acciones: [{ servicio: 'direccion', comprar: true }] } };
+    assert.match((await di('no tengo, quiero comprar una')).todo, /te la regalamos/);
+    guion = { interprete: { entendido: 'nuestra', acciones: [{ servicio: 'direccion', dominio: 'websites.timewins.ai' }] } };
+    assert.match((await di('ponla en websites.timewins.ai')).todo, /no la puedo poner/);
+    guion = { interprete: { entendido: 'pagó', acciones: [{ servicio: 'pago' }] } };
+    const r = await di('ya pagué'); assert.match(r.todo, /Le pasé tu mensaje al equipo/); assert.doesNotMatch(r.todo, /Ya quedó/);
+  });
+  await t.test('se queja de un cambio normal que sí está: se vuelve a mirar, nunca "explícamelo de otra forma"', async () => {
+    await quieto();
+    await edb.q(`INSERT INTO cambios_sitio (entrevista_id, estado, pedidos, plan, resultado) VALUES ($1,'aplicado','[{"texto":"pon el título más chico","media":[]}]','{}','{"vista":{"ok":true,"revisada":true}}')`, [id]);
+    guion = { interprete: { entendido: 'no se ve', acciones: [{ servicio: 'revisar_ultimo_cambio' }] } };
+    await di('sigue igual'); await quieto();
+    const a = await ultimoAviso(); assert.match(a, /Volví a abrir tu página|ya se lo pasé al equipo/); assert.doesNotMatch(a, /explicas/);
   });
 });

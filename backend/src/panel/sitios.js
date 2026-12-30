@@ -278,8 +278,11 @@ export async function modificarContenido(id, f) {
   const fila = await db.enTransaccion(async (tq) => {
     const ahora = (await tq(`SELECT * FROM sitios_vivos WHERE id=$1 FOR UPDATE`, [id])).rows[0];
     if (!ahora) throw new Error(`no existe el sitio ${id}`);
-    const k = await f({ ...(ahora.contenido || {}) }, ahora);
-    return (await tq(`UPDATE sitios_vivos SET contenido=$2::jsonb, version=version+1, actualizado=now() WHERE id=$1 RETURNING *`, [id, JSON.stringify(k)])).rows[0];
+    const previo = ahora.contenido || {};
+    const k = await f({ ...previo }, ahora);
+    const r = (await tq(`UPDATE sitios_vivos SET contenido=$2::jsonb, version=version+1, actualizado=now() WHERE id=$1 RETURNING *`, [id, JSON.stringify(k)])).rows[0];
+    Object.defineProperty(r, 'previo', { value: previo }); // lo que había justo antes de este cambio, para poder deshacer solo esto
+    return r;
   });
   invalidar(id);
   return fila;
@@ -300,7 +303,8 @@ export function sinColoresCss(css = '') {
 /** CSS sin las reglas de tipo de letra (font-family): al elegir otra letra, las de antes no deben ganarle. */
 export function sinLetraCss(css = '') {
   return String(css).replace(/\{([^{}]*)\}/g, (m, cuerpo) => {
-    const decl = cuerpo.split(';').filter((d) => d.trim() && !/^\s*font-family\s*:/i.test(d));
+    const decl = cuerpo.split(';').filter((d) => d.trim() && !/^\s*font-family\s*:/i.test(d))
+      .map((d) => (/^\s*font\s*:/i.test(d) ? d.replace(/((?:\d*\.)?\d+(?:px|rem|em|vw|%)(?:\s*\/\s*[\w.%]+)?)\s+[^!;]+/i, '$1 inherit') : d));
     return `{${decl.join(';')}${decl.length ? ';' : ''}}`;
   }).replace(/(^|\})\s*[^{}@]+\{\s*\}/g, '$1').replace(/@media[^{]*\{\s*\}/g, '').trim();
 }
@@ -338,21 +342,15 @@ export async function aplicarMarcaVersion(sv, brief, { tipo, valor }) {
     const dz = { ...(k.diseno || {}) };
     if (tipo === 'letra') {
       if (valor.parte) {
-        // Solo una parte: el menú y los botones llevan su propia letra; títulos y textos cambian su mitad de la pareja.
-        if (['menu', 'botones'].includes(valor.parte)) {
-          const lp = { ...(dz.letras_partes || {}) };
-          if (valor.disenador) delete lp[valor.parte]; else lp[valor.parte] = valor.familia;
-          if (Object.keys(lp).length) dz.letras_partes = lp; else delete dz.letras_partes;
-        } else {
-          const base = dz.fuentes || (valor.actual?.titulos ? { titulos: valor.actual.titulos, cuerpo: valor.actual.cuerpo } : null);
-          if (!base) throw new Error('no se sabe con qué letra va hoy la página');
-          const k2 = valor.parte === 'titulos' ? 'titulos' : 'cuerpo';
-          const orig = valor.disenador ? parDelDiseno(fila, brief) : null;
-          if (!valor.disenador || orig?.[k2]) dz.fuentes = { ...base, [k2]: valor.disenador ? orig[k2] : valor.familia };
-        }
+        // Solo una parte (menú, botones, títulos o textos): lleva su propia letra y lo demás ni se entera.
+        const lp = { ...(dz.letras_partes || {}) };
+        // La original: se quita lo elegido. Si antes cambió la letra de toda la página, títulos y textos regresan a la de su diseño.
+        const orig = valor.disenador && dz.fuentes ? parDelDiseno(fila, brief)?.[{ titulos: 'titulos', textos: 'cuerpo' }[valor.parte]] : null;
+        if (!valor.disenador) lp[valor.parte] = valor.familia; else if (orig) lp[valor.parte] = orig; else delete lp[valor.parte];
+        if (Object.keys(lp).length) dz.letras_partes = lp; else delete dz.letras_partes;
       } else {
         delete dz.letras_partes; // "toda la página" incluye el menú y los botones
-        if (valor.disenador) delete dz.fuentes; else dz.fuentes = { titulos: valor.titulos, cuerpo: valor.cuerpo };
+        if (valor.disenador) { delete dz.fuentes; delete dz.letra_firme; } else { dz.fuentes = { titulos: valor.titulos, cuerpo: valor.cuerpo }; dz.letra_firme = true; }
         if (dz.css) dz.css = sinLetraCss(dz.css);
       }
     } else if (valor.disenador) delete dz.paleta;
@@ -489,7 +487,8 @@ export async function renderSitio(sv, { previa = false, letra = null, sinTextos 
   if (!sinTextos) html = aplicarTextos(html, sv.contenido?.textos?.items);
   { const { aplicarEdiciones } = await import('./ediciones.js'); html = aplicarEdiciones(html, dz.ediciones); }
   // La letra que eligió después se ve en cualquier diseño, también en los que traen la suya escrita (30-dic-2026).
-  if (dz.fuentes?.titulos && dz.fuentes?.cuerpo) { const { conLetraElegida } = await import('../generador/letra_elegida.js'); html = conLetraElegida(html, dz.fuentes); }
+  // Solo en lo elegido desde entonces (letra_firme): las páginas de antes no cambian de aspecto solas.
+  if (dz.letra_firme && dz.fuentes?.titulos && dz.fuentes?.cuerpo) { const { conLetraElegida } = await import('../generador/letra_elegida.js'); html = conLetraElegida(html, dz.fuentes); }
   const css = dz.css;
   if (css) html = html.replace('</head>', () => `<style id="ajustes">${String(css).replace(/<\/style/gi, '')}</style></head>`);
   // La letra de una sola parte (menú, botones) va al final: es lo último que eligió para ese lugar.

@@ -8,8 +8,8 @@ export async function letraDeHoyDe(sv, brief = {}) {
   const dz = sv?.contenido?.diseno || {}, act = letraActiva(sv, brief);
   const par = dz.fuentes?.titulos ? dz.fuentes : (brief.marca?.propuestas?.opciones || []).find((o) => (o.etiqueta || o.letra) === act)?.tipografia;
   if (!par?.titulos) return null;
-  const cuerpo = par.cuerpo;
-  return { titulos: par.titulos, cuerpo, menu: dz.letras_partes?.menu || cuerpo, botones: dz.letras_partes?.botones || cuerpo };
+  const lp = dz.letras_partes || {}, cuerpo = lp.textos || par.cuerpo;
+  return { titulos: lp.titulos || par.titulos, cuerpo, menu: lp.menu || par.cuerpo, botones: lp.botones || par.cuerpo };
 }
 
 /** Manda la letra o los colores a la fila de cambios de su página y dice qué se está haciendo (el "ya quedó" sale al verlo). */
@@ -41,7 +41,9 @@ export async function cambioDeMarca(e, texto = '', { conMedia = false, decision 
   if (!activa) {
     const assets = await db.assetsDe(e.id).catch(() => []);
     const parte = tipo === 'letra' && sv ? decision?.abrir?.parte || 'toda' : 'toda';
-    const letraDeHoy = sv ? await letraDeHoyDe(sv, b0) : null;
+    let letraDeHoy = sv ? await letraDeHoyDe(sv, b0) : null;
+    // Cada diseño reparte sus letras a su modo: la que hoy se ve en esa parte se mide en la página, para no ofrecérsela otra vez.
+    if (sv && parte !== 'toda') { const { letrasQueSeVen } = await import('../panel/cambios_vivo.js'); letraDeHoy = { ...(letraDeHoy || {}), ...(await letrasQueSeVen(sv).catch(() => null) || {}) }; }
     let menu = '';
     if (parte === 'menu') { const { hechosDePagina } = await import('./interprete.js'); menu = hechosDePagina(await S.renderSitio(sv, { previa: true }).catch(() => '')).match(/^MENÚ DE ARRIBA: ([^(].*)$/m)?.[1] || ''; }
     const r = await R.iniciarReseleccion({ brief: b0, assets, tipo, letraActual: letraDeHoy, parte, gusto: decision?.abrir?.gusto || null, muestra: menu, momento: R.momentoDe(b0, { sitioVivo: !!sv }) });

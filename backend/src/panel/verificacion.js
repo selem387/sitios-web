@@ -15,7 +15,7 @@ export const nombreAncho = (a) => (a <= 500 ? 'celular' : 'computadora');
 
 /** ¿El pedido es de tamaño (más grande, más chico, al doble, 40%…)? */
 export function pideTamano(texto) {
-  return /\b(m[aá]s\s+(grande|chic[oa]|peque[ñn][oa]|ancho|alto|angosto|delgado)|agr[aá]nd|achic|reduc|aument|doble|triple|mitad|tama[ñn]o|\d+\s*%|\d+\s*por\s*ciento|\d+\s*px)/i.test(String(texto || ''));
+  return /(\bm[aá]s\s+(grande|chic[oa]|peque[ñn][oa]|ancho|alto|angosto|delgado)|\bagr[aá]nd|\bachic|\b(reduc|aument)\w*\s+(el |la |los |las )?(tama[ñn]o|logo|letra|foto|imagen|t[ií]tulo|texto)|\bal (doble|triple)\b|\ba la mitad\b|\bel (doble|triple) de grande|\btama[ñn]o\b(?!\s+(carta|oficio))|\d+\s*(%|por\s*ciento)\s+m[aá]s|\d+\s*px)/i.test(String(texto || ''));
 }
 
 /**
@@ -60,7 +60,7 @@ export function textoMedidas(antes = {}, despues = {}) {
   for (const ancho of Object.keys(despues)) {
     for (const [sel, d] of Object.entries(despues[ancho] || {})) {
       const a = antes?.[ancho]?.[sel];
-      const f = (x) => (x?.existe ? `${x.ancho}×${x.alto} px${x.visible === false ? ' (oculto)' : ''}` : 'no existe');
+      const f = (x) => (x === undefined ? 'sin medir' : x?.existe ? `${x.ancho}×${x.alto} px${x.visible === false ? ' (oculto)' : ''}` : 'no existe');
       lineas.push(`${sel} · ${nombreAncho(Number(ancho))}: antes ${f(a)} → después ${f(d)}`);
     }
   }

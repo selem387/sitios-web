@@ -132,9 +132,20 @@ export async function fichasCompletas({ slug = SLUG } = {}) {
   L(`fichas completas: ${r.rows[0] ? `versión ${r.rows[0].version}` : 'nada que cambiar'}`);
 }
 
+/** De dónde salió la cuenta de Instagram que enseña la página (solo lee; se ve en el registro). */
+export async function origenInstagram() {
+  const sv = (await db.q(`SELECT entrevista_id, contenido->'contacto' AS contacto FROM sitios_vivos WHERE slug=$1`, [SLUG])).rows[0];
+  if (!sv) return L('instagram: sin sitio');
+  const e = await db.obtener(sv.entrevista_id);
+  L(`instagram brief ${JSON.stringify(e?.brief?.contacto?.redes || null).slice(0, 500)} · página ${JSON.stringify(sv.contacto?.redes || null).slice(0, 300)}`);
+  const ms = (await db.q(`SELECT creado, rol, left(COALESCE(transcripcion, contenido, ''), 300) AS t FROM mensajes WHERE entrevista_id=$1 AND COALESCE(transcripcion, contenido, '') ~* '(instagram|laci|\\minsta\\M)' ORDER BY id LIMIT 12`, [sv.entrevista_id])).rows;
+  for (const m of ms) L(`instagram ${new Date(m.creado).toISOString()} ${m.rol}: ${m.t.replace(/\s+/g, ' ')}`);
+}
+
 export async function tacuaraUnaVez(o) {
   const { unaVez } = await import('./fotos_platillos.js');
   await unaVez('tacuara_menu_espacios_v1', () => arreglarPagina(o)).catch((err) => console.error('[tacuara] página', err.message));
   await unaVez('tacuara_fichas_v1', () => fichasCompletas(o)).catch((err) => console.error('[tacuara] fichas', err.message));
+  await unaVez('tacuara_instagram_v1', origenInstagram).catch((err) => console.error('[tacuara] instagram', err.message));
   await unaVez('tacuara_dominio_v1', () => ponerDominio(o)).catch((err) => console.error('[tacuara] dominio', err.message));
 }
