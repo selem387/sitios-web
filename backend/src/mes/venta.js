@@ -160,6 +160,9 @@ export async function alEvento(cal, ev, { avisar = null } = {}) {
   if (!x?.m || !visible(x.n, x.m)) return {};
   const s = { abierto: 'abierto_en=coalesce(abierto_en, now())', planes: 'planes_vistos_en=coalesce(planes_vistos_en, now())', dia: `dias_vistos=greatest(dias_vistos, ${Number(cal.dias_vistos?.length || 0) + (cal.dias_vistos?.includes(Number(ev.dia)) ? 0 : 1)})`, plan: 'plan_en=now()' }[ev.tipo];
   await pdb.q(`UPDATE prospeccion.meses SET ${s}, visto_en=now()${ev.tipo === 'plan' ? ', plan=$2' : ''} WHERE id=$1`, ev.tipo === 'plan' ? [x.m.id, ev.plan] : [x.m.id]);
+  // Las abrió desde su WhatsApp sin que se le preguntara qué ver primero (escribe_ver.js), o cambió de idea: su orden es publicaciones y luego página.
+  // Así, al elegir su página, no se le enseñan otra vez.
+  if (ev.tipo === 'abierto' && !x.pagado && enRecorrido(x.n) && pasoDe(x.n) === 'pagina' && primeroDe(x.n) !== 'publicaciones') await (await import('../prospectos/recorrido.js')).anotar(x.n, { primero: 'publicaciones', primero_en: new Date().toISOString() });
   if (ev.tipo !== 'plan' || x.pagado) return {};
   if (x.cobra) return { pago: `/calendario/${cal.token}/pagar/${ev.plan}` };
   if (x.m.plan !== ev.plan) {
@@ -175,7 +178,7 @@ const sitioDe = async () => `https://${(await import('../prospectos/correos.js')
 export async function enLiga(cal, x) {
   if (!x?.n || x.pagado || !enRecorrido(x.n)) return null;
   const paso = pasoDe(x.n), sitio = await sitioDe();
-  return { paso, primero: primeroDe(x.n), sigue: paso === 'plan' ? { url: `/calendario/${cal.token}/plan`, boton: 'Elegir mi plan' } : paso === 'pagina' ? { url: `${sitio}/r/${x.n.folio}/pagina`, boton: 'Elegir mi página' } : { url: `${sitio}/r/${x.n.folio}/dominio`, boton: 'Elegir mi dominio' } };
+  return { paso, primero: paso === 'pagina' ? 'publicaciones' : primeroDe(x.n), sigue: paso === 'plan' ? { url: `/calendario/${cal.token}/plan`, boton: 'Elegir mi plan' } : paso === 'pagina' ? { url: `${sitio}/r/${x.n.folio}/pagina`, boton: 'Elegir mi página' } : { url: `${sitio}/r/${x.n.folio}/dominio`, boton: 'Elegir mi dominio' } };
 }
 /** Lo que enseña el paso de los planes, o null si no va en la liga única. */
 export async function pasoPlan(cal, x, { ahora = new Date() } = {}) {

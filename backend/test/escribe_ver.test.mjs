@@ -39,6 +39,11 @@ test('la prueba es solo del celular de Sebastián con su negocio de prueba', () 
   assert.equal(E.prendido(v, p, S), true); assert.equal(E.prendido(v, p, '9991112222'), false); assert.equal(E.prendido(v, { ...p, asignado_a: 'otra@x.mx' }, S), false); assert.equal(E.prendido(v, { prueba: false }, S), false);
   assert.equal(E.prendido({ ver_carrusel: true, ver_prueba: false }, p, S), false); assert.equal(E.prendido({ ver_carrusel: true }, {}, '9991112222'), true);
 });
+test('el segundo mensaje: un botón a sus publicaciones, dentro de los límites de WhatsApp', () => {
+  const c = E.cuerpoPublicaciones('529991234567', 'https://x.mx/calendario/abc');
+  assert.equal(c.to, '+529991234567'); assert.equal(c.type, 'interactive'); assert.equal(c.interactive.type, 'cta_url'); assert.deepEqual(c.interactive.action, { name: 'cta_url', parameters: { display_text: 'Ver publicaciones', url: 'https://x.mx/calendario/abc' } });
+  assert.ok(Buffer.byteLength(E.BOTON_PUBLICACIONES) <= 20); assert.match(c.interactive.body.text, /30 publicaciones gratuitas/); assert.doesNotMatch(c.interactive.body.text, /\$|peso|\bIA\b/);
+});
 test('si esta parte falla, el WhatsApp de siempre sigue trabajando', async () => {
   const falla = async () => { throw new Error('caída'); };
   const ev = { type: 'whatsapp.inbound_message.received', whatsappInboundMessage: { id: 'a', from: '+529991234567', type: 'text', text: { body: 'ver' } } };
