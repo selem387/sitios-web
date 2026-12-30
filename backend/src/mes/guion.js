@@ -276,10 +276,11 @@ export async function catalogar(m, { pedir = pedirJSON } = {}) {
     const l = await pedirLista(pedir, 'fotos', { system: (m.belleza ? (t) => paraSalon(t, DUDAS) : String)(`Compruebas las descripciones de las fotos de un negocio: con ellas se escriben sus publicaciones, y lo que digan de más sale publicado como mentira.
 Mira cada foto con calma y compara cada cosa que dice su descripción.
 - dudas: lo que la descripción afirma y no se distingue sin ninguna duda. Una bola blanca puede ser huevo, burrata o queso; una salsa oscura puede ser mole, barbacoa o soya; una carne puede ser res, puerco o pollo; una hoja verde puede ser albahaca, espinaca o arúgula.
+- principal: mira primero la foto sin leer su descripción y di qué es lo que más espacio ocupa, en 2 a 6 palabras y como se ve. Si el nombre habla de lo que lo acompaña, del adorno o del fondo, está mal: el nombre corregido es este.
 - nombre y que: la misma descripción corregida. Lo que está en dudas se quita o se dice por cómo se ve ("una bola blanca de queso o huevo" no sirve: quítalo, y tampoco escribas "algo blanco"). No agregues ingredientes nuevos.
 - igual: true si la descripción estaba bien y no cambiaste nada.`),
     contenido: [...fotos.flatMap((f) => [{ type: 'text', text: `Foto ${f.id}. Descripción: ${f.nombre}. ${f.que}` }, { type: 'image', source: { type: 'url', url: f.url } }]), { type: 'text', text: `Comprueba las ${fotos.length} descripciones.` }],
-    schema: { type: 'object', required: ['fotos'], properties: { fotos: { type: 'array', items: { type: 'object', required: ['id', 'dudas', 'nombre', 'que', 'igual'], properties: { id: { type: 'string' }, dudas: { type: 'array', items: { type: 'string' } }, nombre: { type: 'string' }, que: { type: 'string' }, igual: { type: 'boolean' } } } } } }, max_tokens: 2500, timeoutMs: 180000 });
+    schema: { type: 'object', required: ['fotos'], properties: { fotos: { type: 'array', items: { type: 'object', required: ['id', 'principal', 'dudas', 'nombre', 'que', 'igual'], properties: { id: { type: 'string' }, principal: { type: 'string' }, dudas: { type: 'array', items: { type: 'string' } }, nombre: { type: 'string' }, que: { type: 'string' }, igual: { type: 'boolean' } } } } } }, max_tokens: 2500, timeoutMs: 180000 });
     const por = new Map(l.map((x) => [String(x.id).replace(/\D/g, ''), x]));
     // La que nadie confirmó se queda sin descripción: puede salir en un video, pero no respalda ningún dato.
     return fotos.map((f) => { const x = por.get(f.id); const y = !x ? null : x.igual === true && !x.dudas?.length ? f : sinDudas({ ...f, nombre: String(x.nombre || '').slice(0, 80), que: String(x.que || '').slice(0, 260), dudas: (x.dudas || []).map(String).slice(0, 5) }); return y ? fotoClara(y) : { ...f, nombre: '', que: '' }; });
@@ -289,8 +290,8 @@ Mira cada foto con calma y compara cada cosa que dice su descripción.
     const contenido = lote.flatMap((f) => [{ type: 'text', text: `Foto ${f.id}:` }, { type: 'image', source: { type: 'url', url: f.url } }]);
     contenido.push({ type: 'text', text: `Negocio: ${m.nombre} (${m.giro}). Describe estas ${lote.length} fotos.` });
     const l = await pedirLista(pedir, 'fotos', { system: (m.belleza ? (t) => paraSalon(t, FOTO) : String)(`Miras las fotos de un negocio para hacer videos de sus redes.
-- nombre: qué es, en 2 a 6 palabras, como lo diría la gente ("hamburguesa con doble queso", "terraza con mesas"). Solo lo que estás seguro de ver; no adivines ingredientes que no se distinguen.
-- que: una línea con lo que se ve.
+- nombre: lo principal de la foto, lo que más espacio ocupa y por lo que alguien la tomó, nunca lo que lo acompaña, el adorno ni el fondo. Di qué es, en 2 a 6 palabras, como lo diría la gente ("hamburguesa con doble queso", "terraza con mesas"). Solo lo que estás seguro de ver; no adivines ingredientes que no se distinguen.
+- que: una línea con lo que se ve, empezando por eso mismo y luego lo que lo acompaña. No digas para cuántas personas es ni de qué tamaño si no se distingue.
 - sirve: false si está borrosa, muy oscura, es captura, menú o volante, tiene letras o precios encima, muestra la marca de otro negocio como protagonista, o no tiene que ver.
 - temporada: true si se ve decoración o comida de Navidad u otra fiesta.`),
     contenido, schema: { type: 'object', required: ['fotos'], properties: { fotos: { type: 'array', items: { type: 'object', required: ['id', 'nombre', 'que', 'sirve', 'temporada'], properties: { id: { type: 'string' }, nombre: { type: 'string' }, que: { type: 'string' }, sirve: { type: 'boolean' }, temporada: { type: 'boolean' } } } } } }, max_tokens: 2500, timeoutMs: 180000 });
@@ -301,7 +302,8 @@ Mira cada foto con calma y compara cada cosa que dice su descripción.
   return out;
 }
 
-const fotosTexto = (m, uso) => m.fotos.map((f) => `Foto ${f.id}${f.nombre ? ` (${f.nombre})` : ''}: ${f.que || 'sin descripción'}. Usada ${uso.get(f.id) || 0} veces`).join('\n');
+// m.llenan (generar.js, las primeras del anuncio): las verticales; las demás salen chicas sobre un fondo borroso.
+const fotosTexto = (m, uso) => `${m.llenan?.size ? 'Las que dicen VERTICAL se ven a pantalla completa y las demás salen chicas: usa una VERTICAL en la primera escena de cada publicación y en al menos dos en total, aunque ya se hayan usado.\n' : ''}${m.fotos.map((f) => `Foto ${f.id}${f.nombre ? ` (${f.nombre})` : ''}: ${f.que || 'sin descripción'}. ${m.llenan?.has(String(f.id)) ? 'VERTICAL. ' : ''}Usada ${uso.get(f.id) || 0} veces`).join('\n')}`;
 
 const limpiar = (x, m) => ({ angulo: x.angulo, tema: String(x.tema || '').trim(), fuente: { cita: String(x.fuente?.cita || '').trim() },
   escenas: listaDe(x, 'escenas').map((e) => ({ foto: String(e.foto ?? '').replace(/\D/g, ''), pantalla: sinGuion(e.pantalla).trim(), voz: sinGuion(e.voz).replace(/\*/g, '').trim() })),
@@ -356,34 +358,80 @@ export async function comprobar(ps, m, { pedir = pedirJSON, previas = [], ahora 
   return { buenas, rechazos };
 }
 
+const DE_CORTO = new Set('que el la los las texto textos lo sea sean esten este mas muy corto cortos corta cortas cortito cortita cortitos cortitas breve breves y sin con tantos tantas tanto menos hashtags hashtag pocos menor hazlo hazlos haz ponle pon publicaciones publicacion todas en de un poco por favor algo'.split(' '));
+/** ¿Pide que quede más corta? "Quedó muy corto" o "menos corto" es lo contrario. */
+export const pideCorta = (t) => {
+  const x = norm(t).replace(/\b(cabellos?|pelos?|cortes?|melenas?|mangas?|faldas?|vestidos?)( \S+)? (mas |muy )?cort(o|a|os|as|ito|ita|itos|itas)\b/g, ''); // el pelo corto no es un texto corto
+  if (/\bmenos texto\b|\buna (sola )?(frase|linea)\b|\bmas (cort(o|a|os|as|ito|ita|itos|itas)|breves?)\b/.test(x)) return true;
+  return /\b(cort(o|a|os|as|ito|ita|itos|itas)|breves?)\b/.test(x) && !/\b(menos|tan|demasiado|se) (cort|breve)|\b(esta|estan|quedo|quedaron|son) (muy |demasiado |un poco )?(cort|breve)/.test(x);
+};
+/** ¿Lo único que pidió es que sea más corto (y con menos hashtags)? "Menos corto" es lo contrario. */
+export const soloMasCorto = (pide) => pide.length > 0 && pide.every((t) => norm(t).split(' ').every((w) => DE_CORTO.has(w)) && !/menos (cort|breve)/.test(norm(t))) && pide.some(pideCorta);
+const SIN_HASHTAGS = /sin (los |ningun )?hashtags?/, ABREVIADA = /(^|[\s(])(av|avda|dr|dra|sr|sra|srta|lic|ing|arq|col|fracc|esq|sta|sto|no|num|núm|tel|ext|int|blvd|cda|prol|gral|nte|pte|ote|pza|mtro|mtra|edif|mz|lt|depto|ca|cía|cia|km|aprox|etc|ej|[ap]\. ?m|\p{L})\.$/iu;
+const abierta = (x) => (x.match(/"/g) || []).length % 2 === 1 || (x.match(/[“«]/g) || []).length > (x.match(/[”»]/g) || []).length;
+// "Hay desayunos que se olvidan. Este no.": sin la segunda, la primera dice lo contrario.
+const SEGUIDA = /^(este|esta|estos|estas|ese|esa|esos|esas|no|o|y|e|ni|pero|sino|si no|aquí no|aquí sí|el nuestro|la nuestra|los nuestros|las nuestras|otros?|otras?|nosotros|también|tampoco|menos|excepto|salvo)(?![\p{L}])/iu;
+// Sin su condición, una promoción promete de más.
+const CONDICION = /(?<!\p{L})(s[oó]lo|solamente|[uú]nicamente|v[aá]lid[oa]s?|sucursal|presentando|presenta|excepto|salvo|no aplica|no incluye|hasta agotar|con tu compra|en la compra|previa|m[ií]nim[oa]|condici[oó]n(es)?|restricciones|requisito)(?!\p{L})/iu;
+/** Las frases de un párrafo. No parte después de una abreviatura: "Estamos en Av." no es una frase. */
+const frasesDe = (x) => x.split(/(?<=[.!?…])\s+(?=[\p{Lu}¿¡"“\d])/u).reduce((l, y) => (l.length && (ABREVIADA.test(l.at(-1)) || abierta(l.at(-1))) ? [...l.slice(0, -1), `${l.at(-1)} ${y}`] : [...l, y]), []);
+/** El mismo texto con menos frases. Se quedan la primera, las que traen un dato (números o lo que cita) y, si cabe, la última. → null si así no queda más corto */
+export function acortar(texto, { cita = '', hashtags = 2 } = {}) {
+  // Solo se quitan los hashtags del final: a media frase son parte de ella.
+  const t = String(texto || '').trim(), cola = /(?:\s*#[\p{L}\p{N}_]+)+\s*$/u.exec(t)?.[0] || '', cuerpo = t.slice(0, t.length - cola.length), todos = (cola.match(/#[\p{L}\p{N}_]+/gu) || []).slice(0, hashtags).join(' ');
+  let k = 0; const l = cuerpo.split(/\n{2,}/).flatMap((b, n) => b.split('\n').map((x) => x.trim()).filter(Boolean).flatMap((x) => { k++; return frasesDe(x).map((y) => ({ y, k, b: n })); }));
+  if (l.length < 2) return null;
+  // Lo que acaba en dos puntos anuncia lo que sigue (una dirección, una lista): sin eso no se entiende, así que se queda completo.
+  const anunciada = (i) => l.some((x, j) => j < i && /:$/.test(x.y) && (l[j + 1].b === x.b ? l[i].b === x.b : l[i].b === l[j + 1].b));
+  const suyas = new Set(norm(cita).split(' ').filter((w) => w.length > 3)), toca = l.map((x) => norm(x.y).split(' ').filter((w) => suyas.has(w)).length), mas = Math.max(...toca);
+  const fija = l.map((x, i) => i === 0 || /\d/.test(x.y) || CONDICION.test(x.y) || (mas > 0 && toca[i] === mas) || (i === 1 && /\?["”»]?$/.test(l[0].y)) || anunciada(i));
+  // La que sigue el hilo de la anterior va con ella, y una cita abierta se queda hasta que cierra.
+  const sigue = l.map((x, i) => i > 0 && (SEGUIDA.test(x.y) || abierta(l.slice(0, i).map((q) => q.y).join(' '))));
+  const completa = (va) => { const w = [...va]; for (let i = l.length - 1; i > 0; i--) if (w[i] && sigue[i]) w[i - 1] = true; for (let i = 1; i < l.length; i++) if (w[i - 1] && sigue[i]) w[i] = true; return w; };
+  const arma = (va, tags) => { const pars = new Map(); l.forEach((x, i) => { if (va[i]) pars.set(x.k, [...(pars.get(x.k) || []), x.y]); }); return [...[...pars.values()].map((x) => x.join(' ')), tags].filter(Boolean).join('\n\n'); };
+  // Si todo lo que dice hace falta, aunque sea se va el resto de los hashtags: vale más que cambiársela por otra.
+  for (const [tope, tags] of [[0.7, todos], [0.9, todos], [0.9, '']]) for (const va of [completa(fija.map((x, i) => x || i === l.length - 1)), completa(fija)]) { const x = arma(va, tags); if (x.length >= 40 && x.length <= t.length * tope) return x; }
+  return null;
+}
 /**
  * El dueño vio estas publicaciones y pidió un cambio: se corrigen ellas, no se escriben otras de otro tema (en el ensayo del 30-dic-2026 pidió
  * "más corto" y le llegó una publicación distinta). solo: lo que pidió es del texto que va debajo del video; las frases y la voz no se tocan.
  * → una por cada una, en su orden: { ...publicación, mismoVideo, igual? } o null si no quedó
  */
-export async function retocar(ps, m, pide, { pedir = pedirJSON, solo = false, ahora = new Date(), log = () => {} } = {}) {
+export async function retocar(ps, m, pide, { pedir = pedirJSON, solo = false, ahora = new Date(), log = () => {}, rechazo = '' } = {}) {
   const l = listaDe((await redactando(pedir, log)({ system: sistemaDe(m), schema: esquemaDe(m), max_tokens: 9000, timeoutMs: 240000,
-    contenido: `DATOS DEL NEGOCIO\n${textoMaterial(m)}\n\nEl dueño ya vio estas publicaciones y pidió un cambio. Regrésalas en el mismo orden, con el mismo ángulo, tema, fuente.cita, fotos y número de escenas, aplicando SOLO lo que pidió y dejando todo lo demás palabra por palabra. Es la misma publicación corregida, no otra. ${solo ? 'Lo que pidió es del texto que va debajo del video: copia igual las frases en pantalla, la voz y el cierre.' : 'Si lo que pidió no toca las frases en pantalla, la voz o el cierre, cópialos igual.'} No agregues datos. Si pide más corto, que se note: cerca de 100 letras.\n\nLO QUE PIDIÓ\n${pide.map((x) => `- ${x}`).join('\n')}\n\n${ps.map((p, i) => `${enTexto(p, i)}\nfuente.cita: ${p.fuente?.cita || ''}`).join('\n\n')}` })).data, 'publicaciones');
+    contenido: `DATOS DEL NEGOCIO\n${textoMaterial(m)}\n\nEl dueño ya vio estas publicaciones y pidió un cambio. Regrésalas en el mismo orden, con el mismo ángulo, tema, fuente.cita, fotos y número de escenas, aplicando SOLO lo que pidió y dejando todo lo demás palabra por palabra. Es la misma publicación corregida, no otra. ${solo ? 'Lo que pidió es del texto que va debajo del video: copia igual las frases en pantalla, la voz y el cierre.' : 'Si lo que pidió no toca las frases en pantalla, la voz o el cierre, cópialos igual.'} No agregues datos. Si pide más corto, que se note: cerca de 100 letras.\n\nLO QUE PIDIÓ\n${pide.map((x) => `- ${x}`).join('\n')}${rechazo ? `\n\nEL INTENTO ANTERIOR NO PASÓ, no lo repitas: ${rechazo}` : ''}\n\n${ps.map((p, i) => `${enTexto(p, i)}\nfuente.cita: ${p.fuente?.cita || ''}`).join('\n\n')}` })).data, 'publicaciones');
   const fotos = (p) => listaDe(p, 'escenas').map((e) => String(e.foto ?? '').replace(/\D/g, '')).join(), igual = (a, b) => String(a || '').replace(/\*/g, '').trim() === String(b || '').replace(/\*/g, '').trim();
   // Por lo que es, no por su lugar en la lista: si se salta una, el texto de una quedaría con el video de otra. Cada respuesta es de una sola.
   const quedan = new Set(l), igualA = [(x, de) => norm(x?.tema) === norm(de.tema) && x?.angulo === de.angulo && fotos(x) === fotos(de), (x, de) => norm(x?.tema) === norm(de.tema) && ps.filter((q) => norm(q.tema) === norm(de.tema)).length === 1, (x, de, k) => l.length === ps.length && l[k] === x && fotos(x) === fotos(de)], suyas = ps.map(() => null);
   for (const es of igualA) ps.forEach((de, k) => { if (suyas[k]) return; const x = [...quedan].find((y) => y && es(y, de, k)); if (x) { suyas[k] = x; quedan.delete(x); } });
+  const nuevasFallas = (de, p, corta) => { const tenia = new Set(noPasa(de, m, { ahora, fijo: true })); return noPasa(p, m, { ahora, fijo: true }).filter((t) => !tenia.has(t) && !(corta && p.texto.length >= 25 && /debe tener de \d+ a \d+ letras/.test(t))); };
+  // No pasó: se intenta una vez más diciéndole por qué; si solo la quería más corta, la acorta el código, que no inventa nada.
+  const otra = async (de, motivo) => {
+    log(`retoque de "${de.tema}": ${motivo}`);
+    const g = rechazo ? null : (await retocar([de], m, pide, { pedir, solo, ahora, log, rechazo: motivo }).catch(() => [null]))[0];
+    if (g || rechazo) return g;
+    const texto = solo && soloMasCorto(pide) ? acortar(de.texto, { cita: de.fuente?.cita, hashtags: pide.some((t) => SIN_HASHTAGS.test(norm(t))) ? 0 : 2 }) : null;
+    // Una promoción sin sus días o su horario no sale: se revisa igual que lo que escribe la IA.
+    if (!texto || nuevasFallas(de, { ...de, texto }, true).length) return null;
+    log(`retoque de "${de.tema}": se acortó quitando frases`);
+    return { ...de, texto, mismoVideo: true };
+  };
   return Promise.all(ps.map(async (de, i) => {
     const suyo = suyas[i];
-    if (!suyo) { log(`retoque de "${de.tema}": no regresó`); return null; }
+    if (!suyo) return otra(de, 'no regresó esa publicación');
     const x = limpiar(suyo, m);
     if (!solo && fotos(x) !== fotos(de)) { log(`retoque de "${de.tema}": cambió sus escenas`); return null; }
     const escenas = de.escenas.map((e, k) => (solo || (igual(e.pantalla, x.escenas[k].pantalla) && igual(e.voz, x.escenas[k].voz)) ? e : { ...e, pantalla: x.escenas[k].pantalla, voz: x.escenas[k].voz })), cta = solo || ['titulo', 'accion', 'voz'].every((k) => igual(de.cta[k], x.cta[k])) ? de.cta : x.cta;
     const p = { ...de, escenas, cta, texto: igual(x.texto, limpiar(de, m).texto) ? de.texto : x.texto, mismoVideo: cta === de.cta && escenas.every((e, k) => e === de.escenas[k]) };
     // El dueño puede quererla más corta de lo que escribimos nosotros.
-    const corta = pide.some((t) => /m[aá]s cort|m[aá]s breve|menos texto|una (sola )?(frase|l[ií]nea)/i.test(t));
-    // No le tocaba (pidió "sin emojis" y esta no tiene): se queda como estaba. A "más corto" siempre le toca.
-    if (textosDe(p).join() === textosDe(de).join()) { if (!corta) return { ...de, mismoVideo: true, igual: true }; log(`retoque de "${de.tema}": no quedó más corta`); return null; }
-    const tenia = new Set(noPasa(de, m, { ahora, fijo: true })), mal = noPasa(p, m, { ahora, fijo: true }).filter((t) => !tenia.has(t) && !(corta && p.texto.length >= 25 && /debe tener de \d+ a \d+ letras/.test(t)));
+    const corta = pide.some(pideCorta);
+    // No le tocaba (pidió "sin emojis" y esta no tiene): se queda como estaba. A "más corto" siempre le toca. Si es la que está viendo, generar.js la pide otra vez.
+    if (textosDe(p).join() === textosDe(de).join()) { if (!corta) return { ...de, mismoVideo: true, igual: true }; return otra(de, 'no quedó más corta'); }
+    const mal = nuevasFallas(de, p, corta);
     if (corta && pide.length === 1 && textosDe(p).join('').length >= textosDe(de).join('').length) mal.push('no quedó más corta');
     if (!mal.length) { const ver = () => inventos([p], m, { pedir }).catch(() => [null]), [inv] = [(await ver())[0] || (await ver())[0]], antes = norm(textosDe(de).join(' ')); if (!inv) mal.push('no se pudo comprobar'); else mal.push(...inv.filter((t) => !antes.includes(norm(t))).map((t) => `inventa "${t}"`)); }
-    if (mal.length) { log(`retoque de "${de.tema}": ${mal.join('; ')}`); return null; }
-    return p;
+    return mal.length ? otra(de, mal.join('; ')) : p;
   }));
 }
 

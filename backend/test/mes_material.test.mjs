@@ -47,3 +47,8 @@ test('vegano solo si lo es: con opciones vegetarianas, o si sus propias publicac
   const redes = { facebook: { ultimas: [{ texto: 'Pozole rojo de cerdo este fin de semana.' }, { texto: 'Ceviche de la casa con filete de pescado fresco.' }] } };
   assert.equal(await con(b, { redes_estado: 'listo', redes }), false);
 });
+
+test('el nombre en mayúsculas y sin acentos de Google sale con ellos', async () => {
+  const { conSusAcentos } = await import('../src/mes/material.js');
+  assert.equal(conSusAcentos('ESTACION CAFE'), 'ESTACIÓN CAFÉ'); assert.equal(conSusAcentos('Cafe Montejo'), 'Cafe Montejo'); assert.equal(conSusAcentos('SOCO Mérida'), 'SOCO Mérida'); assert.equal(conSusAcentos('24/7'), '24/7'); assert.equal(conSusAcentos(null), ''); assert.equal(conSusAcentos('ESTETICA COLOR'), 'ESTÉTICA COLOR'); assert.equal(conSusAcentos('CAFE DE LA PLAZA'), 'CAFÉ DE LA PLAZA'); for (const x of ['HARD ROCK CAFE', 'THE HAIR SALON', 'NAIL SALON MERIDA', 'INTERNET CAFE', 'SUNSET CAFE', 'TATTOO SALON', 'PET SALON']) assert.equal(conSusAcentos(x), x);
+});

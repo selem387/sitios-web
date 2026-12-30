@@ -20,7 +20,7 @@ export function franja(x) {
   [a, b] = [a / k, b / k].map((v) => Math.min(1, Math.max(0, v))).sort((m, n) => m - n);
   return b - a < 0.04 ? null : { arriba: Math.round(a * 1000) / 1000, abajo: Math.round(b * 1000) / 1000, ...(x.varias === true || x.varias === 'true' ? { varias: true } : {}) };
 }
-const medirFoto = async (url) => { const r = await fetch(url, { signal: AbortSignal.timeout(30000) }); if (!r.ok) throw new Error(`foto ${r.status}`); const m = await (await import('sharp')).default(Buffer.from(await r.arrayBuffer())).metadata(); return (m.orientation || 1) >= 5 ? { ancho: m.height, alto: m.width } : { ancho: m.width, alto: m.height }; };
+export const medirFoto = async (url) => { const r = await fetch(url, { signal: AbortSignal.timeout(30000) }); if (!r.ok) throw new Error(`foto ${r.status}`); const m = await (await import('sharp')).default(Buffer.from(await r.arrayBuffer())).metadata(); return (m.orientation || 1) >= 5 ? { ancho: m.height, alto: m.width } : { ancho: m.width, alto: m.height }; };
 
 const VECES = 3;
 /** Anota en cada foto dónde está la cara (foto.cara: { arriba, abajo } o null) y cuánto mide. Solo las que no la tienen. Cambia fotos. → cuántas se miraron */
