@@ -207,6 +207,7 @@ test('Tacuara: pide la letra del navbar, elige, se queja y pide su dominio', { s
     const { atenderConServicios } = await import('../src/entrevista/servicios.js');
     await atenderConServicios(await edb.obtener(id), { texto: 'mira, sigue igual', claves: ['cap1'], cerrada: true }, { interpretar: async () => ({ entendido: 'x', acciones: [{ servicio: 'revisar_ultimo_cambio' }], pregunta: '' }) });
     const a = (await edb.q(`SELECT tipo, usar FROM assets WHERE clave='cap1'`)).rows[0]; assert.equal(a.usar, false); assert.equal(a.tipo, 'referencia');
+    assert.doesNotMatch(await pagina(), /cap\.png/);
     await quieto();
   });
   await t.test('adoptar un diseño nuevo y deshacerlo no se lleva lo que contestó mientras tanto', async () => {

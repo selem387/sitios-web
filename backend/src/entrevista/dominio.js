@@ -633,7 +633,7 @@ const NUESTRAS = /(^|\.)(timewins\.ai|easypanel\.host|lemoss\.co|iaprop\.tech|in
 export async function atenderCompraDominio(e, brief, { cerrada = false, idea = '' } = {}) {
   const pg = brief?.pago_pagina, f = flujoDe(brief);
   // Ya tiene una en camino o funcionando: no se empieza otra compra.
-  if (f && !['pospuesto', 'abandonado', 'reembolsada'].includes(f.estado) && f.dominio) {
+  if (f && !['pospuesto', 'abandonado', 'reembolsada'].includes(f.estado) && f.dominio && !(f.modo === 'propio' && f.estado === 'esperando_cambios')) {
     return { textos: [f.estado === 'lista' ? `Tu página ya está en tu dirección ✅\nhttps://${f.dominio}/\nSi quieres cambiarla por otra, dime cuál y lo ve el equipo contigo.` : `Tu dirección *${f.dominio}* ya está en proceso; te aviso aquí en cuanto quede.`] };
   }
   if (idea) { await db.q(`UPDATE entrevistas SET brief = jsonb_set(brief, '{tecnico}', COALESCE(brief->'tecnico','{}'::jsonb) || jsonb_build_object('dominio_deseado', $2::text)), actualizado=now() WHERE id=$1`, [e.id, idea]); brief = { ...brief, tecnico: { ...(brief?.tecnico || {}), dominio_deseado: idea } }; }

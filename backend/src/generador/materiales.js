@@ -387,13 +387,15 @@ export const pideLogoSinHuecos = (texto = '') => {
   const t = String(texto).normalize('NFD').replace(/[\u0300-\u036f]/g, ''); // "quítale", "sácale"
   return /logo/i.test(t) && /blanc|fondo|relleno|hueco|interior|adentro|dentro|circulo|transparen/i.test(t) && /quit|elimin|borr|sin\s|transparen|saca/i.test(t);
 };
-/** Cada cosa que pide el mensaje, por separado ("quita el blanco del logo y pon mi teléfono" son dos). */
-const cosas = (texto = '') => String(texto).split(/\n|[.;!?]\s+|,\s*|\s+y\s+(?=(?:tambi[eé]n\s+|que\s+)?(?:pon|quit|qu[ií]t|camb|c[aá]mb|agreg|agr[eé]g|sub|s[uú]b|baj|b[aá]j|borr|b[oó]rr|haz|corr|elimin|mue?v|mu[eé]v|usa|dej|d[eé]j|a[ñn]ad|el |la |los |las |mi ))/i).map((x) => x.trim()).filter(Boolean);
+/** Cada cosa que dice el mensaje, por separado ("quita el blanco del logo y pon mi teléfono" son dos). */
+const UNE = /\s+(?:y|e|adem[aá]s|tambi[eé]n|pero|luego)\s+/i;
+const cosas = (texto = '') => String(texto).split(new RegExp(`\\n|[.;!?]\\s+|,\\s*|${UNE.source}`, 'i')).map((x) => x.trim()).filter(Boolean);
 /** Pide quitarle el blanco al logo: {pide, solo} (solo: no pide nada más). El blanco de otra parte no cuenta. */
 export function pedidoDelLogo(texto = '') {
-  const l = cosas(texto), suyas = l.filter(pideLogoSinHuecos);
-  if (suyas.length) return { pide: true, solo: l.filter((x) => !suyas.includes(x)).every((x) => /^(por favor|porfa|porfis|gracias|hola|oye|ari|buenas( tardes| noches)?|buenos d[ií]as)$/i.test(x)) };
-  return { pide: l.length > 1 && l.length <= 3 && pideLogoSinHuecos(texto) && !/portada|secci[oó]n|p[aá]gina|men[uú]|foto|bot[oó]n/i.test(texto), solo: true };
+  const l = cosas(texto), suyas = l.filter(pideLogoSinHuecos), junto = !UNE.test(texto);
+  if (suyas.length) return { pide: true, solo: junto && l.filter((x) => !suyas.includes(x)).every((x) => /^(por favor|porfa|porfis|gracias|hola|oye|ari|buenas( tardes| noches)?|buenos d[ií]as)$/i.test(x)) };
+  // Dicho en dos frases ("al logo, quítale lo blanco"): solo si no une dos pedidos ni habla de otra parte.
+  return { pide: junto && l.length > 1 && l.length <= 3 && pideLogoSinHuecos(texto) && !/portada|secci[oó]n|p[aá]gina|men[uú]|foto|bot[oó]n/i.test(texto), solo: true };
 }
 
 /** Quita del pedido las partes que hablan del logo (ya se arreglaron aparte; el editor de la página no puede tocar el logo). */

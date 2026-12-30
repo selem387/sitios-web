@@ -52,8 +52,8 @@ export async function atenderConServicios(e, { texto = '', claves = [], cerrada 
   const plan = await (deps.interpretar || interpretar)(e, brief, { texto, fotos: claves.length, sv, activa, preguntaEntrevista });
   if (!plan) return null;
   // La captura con la que se queja, o fotos que no se sabe para qué son, no se publican solas en su página.
-  const soloReferencia = async () => { if (claves.length) await db.actualizarAssets(e.id, claves.map((clave) => ({ clave, tipo: 'referencia', usar: false }))).catch((err) => console.error('[servicios] captura', err.message)); };
-  if (plan.pregunta && claves.length) { const { clasificarImagenesPedido } = await import('./propuestas_cambios.js'); await clasificarImagenesPedido(e, claves, { texto, urlPagina: '' }).catch(() => {}); }
+  const soloReferencia = async () => { if (claves.length) await db.actualizarAssets(e.id, claves.map((clave) => ({ clave, tipo: 'referencia', usar: false }))).catch((err) => console.error('[servicios] captura', err.message)); S.invalidar(sv.id); };
+  if (plan.pregunta && claves.length) { const { clasificarImagenesPedido } = await import('./propuestas_cambios.js'); await clasificarImagenesPedido(e, claves, { texto, urlPagina: '' }).catch(() => {}); S.invalidar(sv.id); }
   if (plan.pregunta) return { textos: [plan.pregunta], media: [], brief, seguirConAri: false };
 
   const textos = [], media = [];
