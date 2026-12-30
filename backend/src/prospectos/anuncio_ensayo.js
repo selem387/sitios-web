@@ -113,7 +113,7 @@ export async function armarOtraVez({ clave, cel } = ARMAR, { rearmar = null, log
 export const REHACER = { clave: 'anuncio_ensayo_publicaciones_1', cel: '0000000014', van: [2, 3, 4, 5, 6, 7, 8, 10, 11, 12, 13, 15, 16, 20, 21, 22, 24, 25, 26, 27, 28, 29, 30],
   quedan: { 1: 'Tú ves el espejo', 9: 'Aquí también peinamos', 14: 'Tania nos contó', 17: 'Tres cosas de George', 18: 'Te sientas en la silla', 19: 'Cambiar de salón', 23: 'Entre semana cerramos' } };
 export async function rehacerPublicaciones({ clave, cel, van, quedan } = REHACER, { log = console.log } = {}) {
-  const a = (await pdb.q(`SELECT a.id, a.negocio_id, a.estado, a.gasto, m.id AS mes_id, m.estado AS mes_estado, m.publicaciones, m.gasto AS mes_gasto FROM prospeccion.anuncios a JOIN prospeccion.meses m ON m.negocio_id=a.negocio_id WHERE a.cel=$1 AND a.ensayo ORDER BY a.id DESC, m.mes DESC LIMIT 1`, [cel])).rows[0];
+  const a = (await pdb.q(`SELECT a.id, a.negocio_id, a.ensayo, a.estado, a.gasto, m.id AS mes_id, m.estado AS mes_estado, m.publicaciones, m.gasto AS mes_gasto FROM prospeccion.anuncios a JOIN prospeccion.meses m ON m.negocio_id=a.negocio_id WHERE a.cel=$1 AND a.ensayo ORDER BY a.id DESC, m.mes DESC LIMIT 1`, [cel])).rows[0];
   if (!a || a.estado !== 'ensayado' || a.mes_estado !== 'listo') return null; // primero termina el ensayo
   const otras = Object.entries(quedan).filter(([n, dice]) => !String(a.publicaciones.find((p) => p.n === Number(n))?.escenas?.[0]?.voz || '').startsWith(dice));
   if (otras.length) { log(`[ensayo anuncio] publicaciones: no se rehacen; las que pasaron ya no son las mismas (${otras.map(([n]) => n).join(', ')})`); return null; }

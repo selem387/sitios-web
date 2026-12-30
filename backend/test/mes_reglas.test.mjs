@@ -50,6 +50,12 @@ test('una idea que ya salió no se cuenta otra vez con otras palabras, ni sale s
   const cuatro = [0, 1, 2, 3].map(foto); assert.match(R.repetida(foto(4), cuatro).join(), /ya hay 4 que piden mandar una foto/); assert.deepEqual(R.repetida(foto(3), cuatro.slice(0, 3)), []);
   const cierra = (k) => pub([`Otra cosa ${'abc'[k]}.`, 'Escríbenos y agenda tu cita.'], { fuente: { cita: `c${k}` } }); assert.match(R.repetida(cierra(2), [cierra(0), cierra(1)]).join(), /cierran con esa misma frase/);
 });
+test('las dos de una misma promoción dicen sus mismos datos; fuera de ellos, tampoco se copian', () => {
+  const o = 'Café + pan por $80, martes, miércoles y jueves de 7:30 AM a 3:00 PM.', una = (...v) => pub(v, { angulo: 'promocion', fuente: { cita: 'Café + pan' } }), m = { resenas: [], ofertas: [{ texto: o }] };
+  const uno = una('Café con pan por ochenta pesos, martes, miércoles y jueves.', 'Desde las siete y media hasta las tres. Tráete un libro.'), dos = una('Martes, miércoles y jueves: café con pan por ochenta pesos.', 'La mesa del balcón te queda perfecta.');
+  assert.deepEqual(R.reglas(dos, m, { previas: [uno] }).filter((x) => /repite/.test(x)), []);
+  const larga = ['Sofía llega temprano, pide bolillo recién horneado y conversa largo rato junto a la ventana.', 'Luego camina despacio hacia su oficina.']; assert.match(R.reglas(una(...larga), m, { previas: [una(...larga)] }).join(), /repite la idea/);
+});
 test('una reseña se cita, no se deduce; tampoco se compara con otros ni se asegura que dos fotos sean lo mismo', () => {
   for (const t of ['Se hizo las tres cosas en la misma visita', 'Todo en la misma cita', 'Anna escribió, y no era sobre el corte', 'Para ella las dos partes importaron igual', 'Somos los que cerramos más tarde', 'Cerramos más tarde que los demás', 'El tono es el mismo en los dos', 'El mismo rojo en cortito']) assert.match(R.deduce({}, t).join(), /nadie dijo/, t);
   for (const t of ['Tania se hizo corte y tratamiento', 'El sábado cerramos a las diez', 'Lidia escribió dos cosas', 'La misma silla de siempre']) assert.deepEqual(R.deduce({}, t), [], t);
