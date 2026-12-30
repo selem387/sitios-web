@@ -67,30 +67,29 @@ export async function acomodarPantallas(ps, m, { pedir = pedirJSON, log = () => 
   return cambiadas;
 }
 
-// Lo que casi cualquier foto tiene: que las dos digan "mesa" no hace que una frase vaya con esa foto.
-const DE_FONDO = new Set(raices('mesa mostrador estante estantería plato platos taza vaso tazón madera interior local lugar fondo junto sobre varios varias grande pequeño blanco blanca negro negra color colores exterior persona personas'));
+// Lo que casi cualquier foto tiene o casi cualquiera dice: que las dos digan "mesa" o "mañana" no hace que una frase vaya con esa foto.
+const DE_FONDO = new Set(raices(`mesa mostrador estante estantería plato platos taza vaso tazón madera interior local lugar fondo junto sobre varios varias grande pequeño blanco blanca negro negra color colores exterior persona personas
+  mañana tarde noche semana casa cliente clientes clienta trabajo servicio desayuno comida cena menú puerta abierta abierto entrada mujer hombre salón espejo cabello silla sillas para como desde hasta cada todo toda algo menos nada tiene tienen están hacer`));
 /**
- * Cada frase, sobre la foto de lo que dice. En Café Orgánico (30-dic-2026) la voz decía "barras de proteína" sobre los estantes de café, y la foto de las
- * barras salía en la otra escena. Solo con palabras: si otra repartición de las mismas fotos, o de otra que no usa, dice más de lo que se oye, va esa.
- * `abren`: con cuáles abren las que se ven junto a esta. Abrir con una de esas solo si se ganan dos palabras o más. → ¿cambió? (modifica p)
+ * Cada frase, sobre la foto de lo que dice. En Café Orgánico (30-dic-2026) la voz decía "barras de proteína y frutos secos" sobre los estantes de café, y la
+ * foto de las barras salía en la otra escena. Solo cambia la escena cuya foto no muestra nada de lo que se oye, y solo por otra que muestre dos cosas o más;
+ * si esa ya sale en la escena de al lado, se queda en pantalla. Lo que se niega ("aquí no hay papas") y el nombre del negocio no cuentan.
+ * `abren`: con cuáles abren las que se ven junto a esta; no abre con ninguna de esas. → ¿cambió? (modifica p)
  */
 export function fotoDeCadaFrase(p, m, { abren = [] } = {}) {
-  const es = p?.escenas || [], ids = m.fotos.map((f) => String(f.id)), suyas = es.map((e) => String(e.foto));
-  if (!es.length || es.length > 4 || new Set(suyas).size < es.length || suyas.some((x) => !ids.includes(x))) return false;
-  const nombre = plano(m.nombre), deFoto = new Map(m.fotos.map((f) => [String(f.id), new Set(raices(`${f.nombre || ''} ${f.que || ''}`).filter((w) => !DE_FONDO.has(w)))]));
-  const dichas = es.map((e) => [...new Set(raices(` ${plano(`${e.pantalla} ${e.voz}`)} `.replaceAll(` ${nombre} `, ' ')))]), ya = new Set(abren.map(String));
-  const va = es.map((_, i) => new Map(ids.map((id) => [id, dichas[i].filter((w) => deFoto.get(id).has(w)).length - (i === 0 && ya.has(id) ? 1.5 : 0)])));
-  // La que llena la pantalla no se cambia por una que no.
-  const cabe = (i, id) => !m.llenan?.size || !m.llenan.has(suyas[i]) || m.llenan.has(id);
-  let mejor = { puntos: suyas.reduce((t, id, i) => t + va[i].get(id), 0), fotos: suyas, cambios: 0 };
-  const probar = (i, fotos, puntos, cambios) => {
-    if (i === es.length) { if (puntos > mejor.puntos || (puntos === mejor.puntos && cambios < mejor.cambios)) mejor = { puntos, fotos, cambios }; return; }
-    for (const id of ids) if (!fotos.includes(id) && cabe(i, id) && (id === suyas[i] || suyas.includes(id) || va[i].get(id) > 0)) probar(i + 1, [...fotos, id], puntos + va[i].get(id), cambios + (id !== suyas[i]));
-  };
-  probar(0, [], 0, 0);
-  if (!mejor.cambios) return false;
-  es.forEach((e, i) => { e.foto = mejor.fotos[i]; });
-  return true;
+  const es = p?.escenas || [], deFoto = new Map(m.fotos.map((f) => [String(f.id), new Set(raices(`${f.nombre || ''} ${f.que || ''}`).filter((w) => !DE_FONDO.has(w)))])), nombre = plano(m.nombre), suNombre = new Set(raices(m.nombre)), ya = new Set(abren.map(String));
+  let cambio = false;
+  for (const [i, e] of es.entries()) {
+    const suya = String(e.foto), oye = ` ${plano(`${e.pantalla} . ${e.voz}`.replace(/(?<!\p{L})(?:no|ni|sin|nunca|tampoco)(?!\p{L})[^.,;:?!]*/giu, ' '))} `.replaceAll(` ${nombre} `, ' ');
+    const todas = new Set(raices(oye).filter((w) => !DE_FONDO.has(w))), dichas = [...todas].filter((w) => !suNombre.has(w));
+    const va = (id) => dichas.filter((w) => deFoto.get(id)?.has(w)).length;
+    if (!deFoto.has(suya) || [...todas].some((w) => deFoto.get(suya).has(w))) continue; // la suya ya muestra algo de lo que dice
+    // La que llena la pantalla no se cambia por una que no.
+    const cabe = (id) => id !== suya && va(id) >= 2 && !(i === 0 && ya.has(id)) && (!m.llenan?.size || !m.llenan.has(suya) || m.llenan.has(id)) && es.every((x, k) => String(x.foto) !== id || Math.abs(k - i) === 1);
+    const otra = [...deFoto.keys()].filter(cabe).sort((a, b) => va(b) - va(a) || es.some((x) => String(x.foto) === a) - es.some((x) => String(x.foto) === b))[0];
+    if (otra) { e.foto = otra; cambio = true; }
+  }
+  return cambio;
 }
 
 /** Lo que el revisor cita entre comillas es un pedazo de lo que dice la voz y no está en los textos de pantalla: son los subtítulos, que salen de dos o tres palabras. */

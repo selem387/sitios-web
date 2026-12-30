@@ -27,8 +27,9 @@ export const FORMATOS = [
   E('dividida', 'Pantalla dividida', 'dividida', 'bangers', 'vol-12', 'divertida', 'normal', 4),
   E('recuerdo', 'Recuerdo de película', 'recuerdo', 'lobster', 'vol-9', 'calida', 'pausado'),
   E('tira', 'Tira de película', 'tira', 'bebas', 'vol-1', 'divertida', 'normal', 3),
-  // Con par_premium el cierre salía con la g, la y y la Q rebanadas por abajo (Café Orgánico, 30-dic-2026).
-  E('bn_color', 'Del blanco y negro al color', 'bn_color', 'poppins', 'vol-10', 'elegante', 'normal'),
+  // Con par_premium el cierre salía con la g, la y y la Q rebanadas por abajo (Café Orgánico, 30-dic-2026): la caja de cada palabra mide lo mismo con
+  // cualquier letra. En montserrat caben; solo se recorta un poco el acento de una mayúscula. Con todas, se arregla en creador_video (render/hyperframes.mjs, .w).
+  E('bn_color', 'Del blanco y negro al color', 'bn_color', 'montserrat', 'vol-10', 'elegante', 'normal'),
   E('elegante', 'Suave y elegante', 'elegante', 'dmserif', 'vol-10', 'elegante', 'pausado'),
   M('motion_rustica_45', 'Foto con sello, formato cuadro', 'rustica', '4:5', 'golpe', 'medio', 'media', 'divertida'),
   // Retirado el 23-dic: pinta todo de morado y la comida se ve de un color que no es.

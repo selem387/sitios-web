@@ -708,7 +708,7 @@ export async function preparar(id, { log = (t) => console.log(`[mes] ${t}`), dep
       const r = await escribe(m, { cuantas: van.length, previas, nota: van[0].nota, log: L, alGuardar: poner, parar }).catch((e) => { L(`en lote: ${e.message}`); return null; });
       if (r) await poner(r.publicaciones);
       for (const p of van) delete p.en_lote;
-      const nuevas = van.filter((p) => p.estado === 'pendiente'), formatos = repartir(nuevas, { fotos: m.fotos.length, desde: n.id % 24, caras: porId(m.fotos) });
+      const nuevas = van.filter((p) => p.estado === 'pendiente'), junto = nuevas.some((p) => p.primera) ? f.publicaciones.filter((p) => p.primera && p.formato && !nuevas.includes(p)).map((p) => p.formato) : [], formatos = repartir(nuevas, { fotos: m.fotos.length, desde: n.id % 24, caras: porId(m.fotos), junto });
       nuevas.forEach((p, i) => { p.formato = formatos[i]; });
       await guardar(f); L(`escritas juntas: ${nuevas.length} de ${van.length}`);
     };
@@ -814,8 +814,8 @@ export async function preparar(id, { log = (t) => console.log(`[mes] ${t}`), dep
         await reescribe();
         if (f.publicaciones.some((p) => p.estado === 'reescribir') && parar()) return parar();
         const porVer = f.publicaciones.filter((p) => p.estado === 'pendiente' && p.pantallas !== PANTALLAS_V && p.escenas?.length && !escritas.has(huella(p)));
-        // Antes de revisar sus palabras, cada frase de las primeras va sobre la foto de lo que dice.
-        for (const p of porVer.filter((x) => x.primera)) if (fotoDeCadaFrase(p, m, { abren: conEllas(p, 'foto') })) L(`${p.n} cada frase con su foto: ${p.escenas.map((x) => `[${x.foto}] ${x.pantalla}`).join(' · ')}`);
+        // Antes de revisar sus palabras, cada frase de las primeras va sobre la foto de lo que dice. A las que ya vio el dueño o ya aprobó el revisor no se les mueve nada.
+        for (const p of porVer.filter((x) => adelanto && x.primera && !x.retocada && !x.fijo && !x.anterior && !pasoGuion(x))) if (fotoDeCadaFrase(p, m, { abren: conEllas(p, 'foto') })) L(`${p.n} cada frase con su foto: ${p.escenas.map((x) => `[${x.foto}] ${x.pantalla}`).join(' · ')}`);
         if (porVer.length) { await deps.acomodar(porVer, m, { log: L }); await guardar(f); }
         // Un mes ya terminado que se reabre (cambió su logo, la voz dijo mal una hora) hace otra vez el video con el texto que ya le aprobaron.
         if (f.listo_en) for (const p of f.publicaciones.filter((x) => x.estado === 'pendiente' && !x.revisor && !x.anterior && x.escenas?.length)) { anotacion(p).de_antes = true; p.fijo = true; }

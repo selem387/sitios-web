@@ -246,6 +246,16 @@ test('La plática del anuncio', { skip: !PG && 'sin PRUEBAS_PG_URL' }, async (t)
     assert.ok(m.fotos.some((x) => x.entera && x.ancho === 1080)); assert.ok(m.adelanto.listo_en);
   });
 
+  await t.test('cada frase va sobre su foto al escribirse; si después solo pide otra voz, a lo que ya vio no se le mueve ninguna', async () => {
+    const F1 = '9990000150'; await hastaArmando(F1, 'Café Fotos'); const { materialDe: deM, escribir: deE } = mes, bien = (m) => m.publicaciones.map((p) => p.escenas.some((e) => e.foto === '8'));
+    Object.assign(mes, { materialDe: async (n) => { const m = await deM(n); m.fotos[7].que = 'barras de proteína y frutos secos'; return m; }, escribir: async (m, o) => { const r = await deE(m, o); r.publicaciones.forEach((p, i) => p.escenas.forEach((e, j) => { e.foto = String((i * 2 + j) % 6 + 1); if (j === 1) e.voz = 'Hay barras de proteína y frutos secos.'; })); return r; } });
+    await hacer(); const m = await suMes(F1); assert.deepEqual(bien(m), [true, true, true]); assert.ok(m.publicaciones.every((p) => p.escenas[1].foto === '8' && p.escenas[0].foto !== '8'));
+    // Como si se hubieran hecho antes de esta regla: ya las vio con otra foto y así se quedan.
+    const vistas = m.publicaciones.map((p) => ({ ...p, escenas: p.escenas.map((e, j) => (j === 1 ? { ...e, foto: '7' } : e)) })); await q('UPDATE prospeccion.meses SET publicaciones=$2 WHERE id=$1', [m.id, JSON.stringify(vistas)]);
+    await vuelta(); await toca(F1, 'No'); const antes = { ...cambio }; Object.assign(cambio, { que: 'cambio', escribe: false, voz: 'hombre', pide: 'voz de hombre' }); const k0 = voces.length; await llega(F1, 'mejor con voz de hombre'); await hacer();
+    delete cambio.voz; Object.assign(cambio, antes); Object.assign(mes, { materialDe: deM, escribir: deE }); const v = await suMes(F1); assert.ok(voces.length > k0, 'se hizo otra vez el video'); assert.ok(v.publicaciones.every((p) => p.escenas[1].foto === '7' && p.estado === 'lista'));
+  });
+
   await t.test('se detuvo justo al terminar de escribir: al retomar cada una lleva su número y un estilo distinto', async () => {
     const N1 = '9990000149'; await hastaArmando(N1, 'Café Sin Número'); await hacer(); const m = await suMes(N1);
     await q(`UPDATE prospeccion.meses SET estado='pendiente', adelanto=adelanto - 'listo_en', publicaciones=$2 WHERE id=$1`, [m.id, JSON.stringify(m.publicaciones.map(({ angulo, tema, fuente, escenas, cta, texto }) => ({ estado: 'pendiente', angulo, tema, fuente, escenas, cta, texto })))]);

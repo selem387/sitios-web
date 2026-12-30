@@ -58,15 +58,14 @@ test('cada frase de las primeras, sobre la foto de lo que dice (Café Orgánico,
   const { fotoDeCadaFrase } = await import('../src/mes/pantallas.js');
   const cafe = { nombre: 'CAFÉ ORGÁNICO', fotos: [{ id: '1029', nombre: 'estantes con café y té', que: 'estantes con bolsas de café y cajas de té, más productos en mesa plegable y canasta' }, { id: '1030', nombre: '', que: 'estanterías de madera, frascos, botellas' },
     { id: '1032', nombre: 'mostrador con productos', que: 'mostrador con suplementos, barras de proteína, frutos secos y carteles de menú en pizarras' }] };
-  const van = (x) => x.escenas.map((e) => e.foto).join(), gym = () => p(2, [['1032', 'Desayuno de *gym*', 'Hay quien sale del gym y desayuna una barra de proteína.'], ['1029', 'Algo para *picar*', 'En Café Orgánico tenemos barras de proteína y frutos secos en el mostrador.']]);
-  let x = gym(); assert.equal(fotoDeCadaFrase(x, cafe, { abren: ['1030', '1029'] }), true); assert.equal(van(x), '1029,1032'); assert.equal(x.escenas[1].pantalla, 'Algo para *picar*');
-  // El nombre del negocio no cuenta como lo que se dice: "En Café Orgánico" no pide la foto del café.
-  x = p(1, [['1030', 'El domingo *descansamos*', 'Café Orgánico no abre los domingos.'], ['1032', 'Sábado', 'Abrimos a las ocho.']]); assert.equal(fotoDeCadaFrase(x, cafe), false); assert.equal(van(x), '1030,1032');
-  x = p(1, [['1030', 'El domingo *descansamos*', 'El café de la semana se compra antes.'], ['1032', 'Sábado', 'Abrimos a las ocho.']]);
-  assert.equal(fotoDeCadaFrase(structuredClone(x), cafe, { abren: ['1029'] }), false, 'por una palabra no abre con la misma que otra'); assert.equal(fotoDeCadaFrase(x, cafe), true); assert.equal(van(x), '1029,1032');
-  // La que ya va bien se queda, "mostrador" y "mesa" no cambian nada, una vertical no se cambia por una que no llena, y una foto que ya no está no truena.
-  x = p(3, [['1029', 'Café, té y *algo más*', 'Vende algo que nadie espera.'], ['1032', '*Suplementos*', 'Hay suplementos y barras de proteína.']]); assert.equal(fotoDeCadaFrase(x, cafe), false);
-  x = p(3, [['1030', 'Pasa', 'Pregunta en el mostrador, junto a la mesa.']]); assert.equal(fotoDeCadaFrase(x, cafe), false);
-  x = gym(); assert.equal(fotoDeCadaFrase(x, { ...cafe, llenan: new Set(['1032']) }), false); assert.equal(van(x), '1032,1029');
-  assert.equal(fotoDeCadaFrase(p(4, [['7', 'a', 'barras de proteína']]), cafe), false); assert.equal(fotoDeCadaFrase({}, cafe), false);
+  const van = (x) => x.escenas.map((e) => e.foto).join(), va = (x, k = cafe, o) => [fotoDeCadaFrase(x, k, o), van(x)];
+  const gym = (a = '1032', b = '1029') => p(2, [[a, 'Desayuno de *gym*', 'Hay quien sale del gym y desayuna una barra de proteína.'], [b, 'Algo para *picar*', 'En Café Orgánico tenemos barras de proteína y frutos secos en el mostrador.']]);
+  let x = gym(); assert.deepEqual(va(x), [true, '1032,1032'], 'la foto de las barras se queda mientras se habla de ellas'); assert.equal(x.escenas[1].pantalla, 'Algo para *picar*'); assert.deepEqual(va(x), [false, '1032,1032'], 'otra pasada no cambia nada');
+  assert.deepEqual(va(gym('1030', '1029'), cafe, { abren: ['1032'] }), [true, '1030,1032'], 'no abre con la misma que otra'); assert.deepEqual(va(gym('1032', '1029'), { ...cafe, llenan: new Set(['1029']) }), [false, '1032,1029'], 'una que llena no se cambia por una que no');
+  // El nombre del negocio, una sola palabra, lo de siempre y lo que se niega no mueven nada; la que ya va bien se queda, y una foto que ya no está no truena.
+  for (const l of [[['1030', 'Domingo *descansamos*', 'Café Orgánico no abre los domingos.']], [['1030', 'El café de la *semana*', 'Se compra antes.']], [['1030', 'Pasa', 'Pregunta en el mostrador, junto a la mesa.']], [['1030', 'Pura *calma*', 'Aquí no vendemos suplementos ni barras de proteína.']],
+    [['1029', 'Café, té y *algo más*', 'Hay suplementos y barras de proteína.']], [['7', 'Pasa', 'Barras de proteína y frutos secos.']]]) assert.equal(fotoDeCadaFrase(p(3, l), cafe), false, l[0][1]);
+  const lugar = { nombre: 'Marmalade Café Bistró', fotos: [{ id: '1', nombre: 'fachada', que: 'fachada con plantas y letrero' }, { id: '2', nombre: 'croissant', que: 'croissant con luz de la mañana y frasco de marmalade' }, { id: '3', nombre: 'hamburguesa con papas', que: 'hamburguesa con papas fritas' }, { id: '4', nombre: 'cliente leyendo', que: 'cliente leyendo un libro en su lugar de trabajo' }] };
+  for (const v of ['Abrimos desde las ocho de la mañana.', 'En Marmalade te esperamos con un croissant.', 'Lo cuidamos hasta que el cliente la pide en su trabajo.', 'Sin culpa: aquí no hay papas ni hamburguesa.']) assert.equal(fotoDeCadaFrase(p(3, [['1', 'Ven *temprano*', v]]), lugar), false, v);
+  assert.deepEqual(va(p(3, [['1', 'Con *papas*', 'La hamburguesa llega con papas.']]), lugar), [true, '3']); assert.equal(fotoDeCadaFrase({}, cafe), false);
 });
