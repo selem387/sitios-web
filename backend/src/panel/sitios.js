@@ -344,8 +344,8 @@ export async function aplicarMarcaVersion(sv, brief, { tipo, valor }) {
       if (valor.parte) {
         // Solo una parte (menú, botones, títulos o textos): lleva su propia letra y lo demás ni se entera.
         const lp = { ...(dz.letras_partes || {}) };
-        // La original: se quita lo elegido. Si antes cambió la letra de toda la página, títulos y textos regresan a la de su diseño.
-        const orig = valor.disenador && dz.fuentes ? parDelDiseno(fila, brief)?.[{ titulos: 'titulos', textos: 'cuerpo' }[valor.parte]] : null;
+        // La original: se quita lo elegido. Si antes cambió la letra de toda la página, esa parte regresa a la de su diseño.
+        const orig = valor.disenador && dz.fuentes ? parDelDiseno(fila, brief)?.[valor.parte === 'titulos' ? 'titulos' : 'cuerpo'] : null;
         if (!valor.disenador) lp[valor.parte] = valor.familia; else if (orig) lp[valor.parte] = orig; else delete lp[valor.parte];
         if (Object.keys(lp).length) dz.letras_partes = lp; else delete dz.letras_partes;
       } else {

@@ -51,6 +51,9 @@ export async function atenderConServicios(e, { texto = '', claves = [], cerrada 
   const preguntaEntrevista = cerrada ? '' : (await Prop.ultimaPregunta(e.id, { aunqueReciente: true }).catch(() => '')) || '';
   const plan = await (deps.interpretar || interpretar)(e, brief, { texto, fotos: claves.length, sv, activa, preguntaEntrevista });
   if (!plan) return null;
+  // La captura con la que se queja, o fotos que no se sabe para qué son, no se publican solas en su página.
+  const soloReferencia = async () => { if (claves.length) await db.actualizarAssets(e.id, claves.map((clave) => ({ clave, tipo: 'referencia', usar: false }))).catch((err) => console.error('[servicios] captura', err.message)); };
+  if (plan.pregunta && claves.length) { const { clasificarImagenesPedido } = await import('./propuestas_cambios.js'); await clasificarImagenesPedido(e, claves, { texto, urlPagina: '' }).catch(() => {}); }
   if (plan.pregunta) return { textos: [plan.pregunta], media: [], brief, seguirConAri: false };
 
   const textos = [], media = [];
@@ -67,12 +70,13 @@ export async function atenderConServicios(e, { texto = '', claves = [], cerrada 
   };
   const alEditor = async (pedido, { sigue = false, conFotos = true } = {}) => {
     // El archivo del logo no lo puede tocar el editor: "quítale el blanco" se arregla en la imagen (3-dic-2026, caso Tacuara).
-    const { pideLogoSinHuecos, logoSinHuecos } = await import('../generador/materiales.js');
-    if (!ctx.logo && pideLogoSinHuecos(pedido)) {
-      ctx.logo = (await logoSinHuecos(e.id).catch(() => 0)) > 0;
-      if (ctx.logo && !logoHecho) { logoHecho = true; textos.push('Le quité el blanco a tu logo ✅ Recarga tu página para verlo.'); }
-      const { sinPedidoLogo } = await import('../generador/materiales.js');
-      if (ctx.logo && !String(sinPedidoLogo(pedido) || '').trim() && !claves.length) { hizoCambio = true; return; }
+    const { pedidoDelLogo, logoSinHuecos } = await import('../generador/materiales.js');
+    const delLogo = pedidoDelLogo(pedido);
+    if (delLogo.pide && !logoHecho && (await logoSinHuecos(e.id).catch(() => 0)) > 0) {
+      logoHecho = true; ctx.logoAparte = true;
+      textos.push('Le quité el blanco a tu logo ✅ Recarga tu página para verlo.');
+      if (delLogo.solo && !claves.length) { hizoCambio = true; return; }
+      pedido = `${pedido}\n(Lo del blanco del logo ya se hizo aparte: no lo toques ni preguntes por él. Haz todo lo demás que pide.)`;
     }
     const t = await Prop.encolarCambio(e, brief, { texto: pedido, claves: conFotos ? claves : [], sigue, ctx });
     if (t && !textos.includes(t)) textos.push(t);
@@ -114,6 +118,7 @@ export async function atenderConServicios(e, { texto = '', claves = [], cerrada 
       const t = await atenderQueja(e.id, texto);
       if (claves.length) {
         // La captura de cómo lo ve es para quien lo revisa, no una foto para su página.
+        await soloReferencia();
         const urls = (await db.assetsDe(e.id).catch(() => [])).filter((x) => claves.includes(x.clave)).map((x) => x.url);
         await avisarEquipo('El cliente mandó cómo ve su página', `${brief.negocio?.nombre || e.id}\n${texto}\n${urls.join('\n')}`, e.id).catch(() => {});
       }
@@ -129,8 +134,8 @@ export async function atenderConServicios(e, { texto = '', claves = [], cerrada 
         brief = e.brief = (await db.obtener(e.id)).brief;
         notaAri = r.notaAri || null;
         if (r.textos?.length) { textos.push(...r.textos); if (!r.seguirConAri) esperaRespuesta = true; else if (!cerrada) seguir = true; return; }
-      } else if (a.comprar && !a.dominio) {
-        const r = await D.atenderCompraDominio(e, brief, { cerrada });
+      } else if (a.comprar) {
+        const r = await D.atenderCompraDominio(e, brief, { cerrada, idea: a.dominio });
         brief = e.brief = (await db.obtener(e.id)).brief;
         textos.push(...r.textos); hizoCambio = true; if (cerrada) esperaRespuesta = true;
         return;
@@ -138,7 +143,7 @@ export async function atenderConServicios(e, { texto = '', claves = [], cerrada 
       // "Ya cambié el registro" de la que ya está en trámite: se revisa, no se le repiten los pasos.
       if (a.dominio && a.dominio === f?.dominio && !texto.toLowerCase().includes(a.dominio)) a.dominio = '';
       await db.evento(e.id, 'pidio_publicar', { dominio: a.dominio || null }).catch(() => {});
-      const r = await D.atenderPedidoDominio(e, brief, { dominio: a.dominio });
+      const r = await D.atenderPedidoDominio(e, brief, { dominio: a.dominio, texto });
       brief = e.brief = r.brief || brief;
       textos.push(...r.textos); esperaRespuesta = true;
     },
@@ -146,7 +151,7 @@ export async function atenderConServicios(e, { texto = '', claves = [], cerrada 
       const D = await import('./dominio.js');
       const { atenderPostCierre } = await import('./pago_pagina.js');
       const f = brief.tecnico?.dominio_flujo;
-      const t = ['pago_pendiente', 'pago_vencido'].includes(f?.estado) ? (await D.atenderDominio(e, brief, /pagu|ya qued/i.test(texto) ? texto : 'liga')).textos : await atenderPostCierre(e, texto).catch(() => null);
+      const t = ['pago_pendiente', 'pago_vencido'].includes(f?.estado) ? (await D.atenderDominio(e, brief, /\b(liga|link|enlace)\b|c[oó]mo (pago|le pago|hago el pago)|d[oó]nde pago/i.test(texto) && !/\bya\b/i.test(texto) ? 'liga' : 'ya pagué')).textos : await atenderPostCierre(e, texto).catch(() => null);
       brief = e.brief = (await db.obtener(e.id)).brief;
       hizoCambio = true;
       if (t?.length) { textos.push(...t); return; }

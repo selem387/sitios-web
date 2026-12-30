@@ -333,9 +333,11 @@ function validar(plan, act, fuentes, pedidoTexto = '') {
  * cuando empezó el trabajo): lo que alguien haya guardado mientras tanto (otra letra, un precio en el panel) se conserva.
  * deshacer: regresa un intento; si alguien ya volvió a cambiar esa misma parte, se queda lo de ahora.
  */
-export async function escribir(sv, e, { secciones = {}, diseno, fotos, usar = {} }, { deshacer = false, base = sv.contenido || {} } = {}) {
-  for (const [clave, u] of Object.entries(usar)) await db.actualizarAssets(e.id, [{ clave, usar: u }]);
-  return modificarContenido(sv.id, (k0, fila) => {
+const CHOQUE = 'otra persona guardó esa misma sección';
+export async function escribir(sv, e, { secciones = {}, diseno, fotos, usar = {} }, { deshacer = false, base = sv.contenido || {}, siChoca = false } = {}) {
+  const fila = await modificarContenido(sv.id, (k0, fila) => {
+    // siChoca: si alguien guardó esa misma sección mientras se trabajaba, no se escribe nada y quien llama lo planea otra vez.
+    if (siChoca && Object.keys(secciones).some((s) => !igual(k0[s], base[s]))) throw new Error(CHOQUE);
     let k = mezclar(Object.fromEntries(Object.keys(secciones).map((s) => [s, base[s]])), secciones, k0, { respetar: deshacer });
     if (diseno !== undefined) {
       // Varias versiones (24-nov-2026): cambiar de letra guarda la versión que deja de estar activa y recupera la nueva.
@@ -356,6 +358,9 @@ export async function escribir(sv, e, { secciones = {}, diseno, fotos, usar = {}
     if (fotos !== undefined) k = mezclar({ fotos: base.fotos }, { fotos }, k, { respetar: deshacer });
     return k;
   });
+  for (const [clave, u] of Object.entries(usar)) await db.actualizarAssets(e.id, [{ clave, usar: u }]);
+  if (Object.keys(usar).length) invalidar(sv.id);
+  return fila;
 }
 
 async function revertir(c, e, sv) {
@@ -597,7 +602,7 @@ export async function aplicarCambioVivo(c, e, sv) {
   const conv = await conversacion(e, sv);
   const fuentes = `${c.pedidos.map((p) => p.texto).join('\n')}\n${conv.cliente}\n${JSON.stringify(act.contenido)}`.replace(/\\n/g, '\n');
   let k = sv.contenido || {};
-  let errores = [], plan, v, nuevo = null, respaldo = null, vista = null, antes = null, briefAntes = null, choque = false;
+  let errores = [], plan, v, nuevo = null, respaldo = null, vista = null, antes = null, briefAntes = null, choque = false, otraVersion = null;
 
   // Elegir una de sus opciones ("D", "la D", "opción D", o la liga …/p/<token>/D): no pasa por el planeador.
   const letraElegida = (() => {
@@ -642,11 +647,6 @@ export async function aplicarCambioVivo(c, e, sv) {
     const hay = plan.accion === 'editar' && (edNuevas || Object.keys(v.secciones).length || Object.keys(v.paleta).length || cssNuevo !== null || estNueva || propNueva || fuentesNuevas || plan.portada_foto || plan.fotos_quitar?.length || plan.fotos_poner?.length);
     if ((!hay || errores.length) && c.pedidos.some((p) => p.queja)) return quejaYaAplicada(c, e, sv, act, plan);
     if (!hay || errores.length) return fallo(c, e, { errores, no_pude: plan.no_pude || [] });
-    // Alguien guardó esa misma sección (el dueño en su panel) mientras se planeaba: se planea otra vez sobre lo de ahora.
-    if (!choque && Object.keys(v.secciones).length) {
-      const fresco = await porId(sv.id);
-      if (fresco && Object.keys(v.secciones).some((s) => !igual(fresco.contenido?.[s], k[s]))) { choque = true; sv = fresco; k = sv.contenido || {}; act = await estadoActual(e, sv); errores = []; ronda--; continue; }
-    }
 
     // 2) Antes: medidas y capturas de lo que va a cambiar (computadora y celular), con el sitio como estaba.
     // La revisión se había apagado el 4-dic porque deshacía cambios válidos; ahora el último intento no se deshace (ver 5).
@@ -679,7 +679,14 @@ export async function aplicarCambioVivo(c, e, sv) {
       if (briefAntes) diseno = {};
     }
     const fotosNuevas = plan.portada_foto ? { ...(k.fotos || {}), portada_asset_id: plan.portada_foto } : undefined;
-    nuevo = await escribir(sv, e, { secciones: v.secciones, diseno, fotos: fotosNuevas, usar });
+    try { nuevo = await escribir(sv, e, { secciones: v.secciones, diseno, fotos: fotosNuevas, usar }, { siChoca: !choque }); } catch (err) {
+      if (err.message !== CHOQUE) throw err;
+      // El dueño guardó esa misma sección en su panel mientras se trabajaba: se planea otra vez sobre lo de ahora.
+      await restaurarBrief(e, briefAntes); briefAntes = null;
+      choque = true; sv = (await porId(sv.id)) || sv; k = sv.contenido || {}; act = await estadoActual(e, sv); antes = null; errores = []; ronda--; continue;
+    }
+    // El cliente se pasó a otra versión mientras se trabajaba en esta: lo que ve ahora es otra página, no se revisa contra ella.
+    otraVersion = !propNueva && tocaDiseno && letraActiva(sv, e.brief) !== letraActiva(nuevo, e.brief) ? letraActiva(sv, e.brief) : null;
     // Lo que escribió este cambio: con eso se deshace solo esto, aunque después se haya cambiado otra cosa.
     // Es lo que quiso escribir, no lo que quedó guardado: ahí ya viene junto lo que otro haya guardado mientras tanto.
     const escrito = { ...v.secciones, ...(tocaDiseno ? { diseno } : {}), ...(fotosNuevas ? { fotos: fotosNuevas } : {}) };
@@ -701,7 +708,7 @@ export async function aplicarCambioVivo(c, e, sv) {
     //    capturas contra lo pedido. Si no cumple, se deshace y el editor lo vuelve a intentar con los problemas encontrados.
     //    En el último intento el cambio se queda (no se bloquean pedidos válidos) y Ari dice la verdad (ver mensaje abajo).
     vista = null;
-    if (cssNuevo !== null || revisar) {
+    if (!otraVersion && (cssNuevo !== null || revisar)) {
       const huerf = { reglas: cssNuevo || '', reglasAntes: act.css || '' };
       // Se captura la parte que cambió, aunque el editor no la haya indicado o haya dado un selector que no existe.
       const selectores = selectoresDelCambio({ verificar: plan.verificar, secciones: Object.keys(v.secciones), htmlAntes: act.htmlCompleto, htmlDespues: htmlNuevo });
@@ -756,6 +763,7 @@ export async function aplicarCambioVivo(c, e, sv) {
   // Varias versiones (24-nov-2026): con más de una, cada confirmación dice la letra y lleva la liga de esa versión.
   const vers = versionesDe(nuevo, e.brief);
   const activa = letraActiva(nuevo, e.brief);
+  if (otraVersion) return decir(e.id, `Guardé tu cambio en la *${otraVersion}*, que es la que estábamos trabajando cuando lo pediste:\n${urlVersion(nuevo, otraVersion)}\n\nAhora estás viendo la *${activa}*. Si lo quieres también ahí, dímelo.`, { evento: 'cambios_sitio', datos: { cambio_id: c.id, version: otraVersion } });
   if (vers.length > 1 && activa) {
     const decidida = nuevo.contenido?.diseno_final?.letra;
     const otras = vers.filter((l) => l !== activa);

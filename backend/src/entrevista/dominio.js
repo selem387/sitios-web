@@ -630,10 +630,15 @@ const NUESTRAS = /(^|\.)(timewins\.ai|easypanel\.host|lemoss\.co|iaprop\.tech|in
  * Quiere comprar una dirección (todavía no tiene). Con la entrevista cerrada y lo suyo pagado se busca en ese momento; si no,
  * se le dice cuándo toca. → {textos, seguir}
  */
-export async function atenderCompraDominio(e, brief, { cerrada = false } = {}) {
-  const pg = brief?.pago_pagina;
+export async function atenderCompraDominio(e, brief, { cerrada = false, idea = '' } = {}) {
+  const pg = brief?.pago_pagina, f = flujoDe(brief);
+  // Ya tiene una en camino o funcionando: no se empieza otra compra.
+  if (f && !['pospuesto', 'abandonado', 'reembolsada'].includes(f.estado) && f.dominio) {
+    return { textos: [f.estado === 'lista' ? `Tu página ya está en tu dirección ✅\nhttps://${f.dominio}/\nSi quieres cambiarla por otra, dime cuál y lo ve el equipo contigo.` : `Tu dirección *${f.dominio}* ya está en proceso; te aviso aquí en cuanto quede.`] };
+  }
+  if (idea) { await db.q(`UPDATE entrevistas SET brief = jsonb_set(brief, '{tecnico}', COALESCE(brief->'tecnico','{}'::jsonb) || jsonb_build_object('dominio_deseado', $2::text)), actualizado=now() WHERE id=$1`, [e.id, idea]); brief = { ...brief, tecnico: { ...(brief?.tecnico || {}), dominio_deseado: idea } }; }
   if (cerrada && pg?.estado === 'pagado' && !(pg.fuente === 'arranque_gratis' && !brief?.suscripcion_publicacion)) return { textos: (await retomarDominio(e, brief)).textos };
-  return { textos: ['¡Va! Tu página sale primero en una dirección nuestra, sin costo. Tu dirección propia te la regalamos en cuanto sigas con tus publicaciones después del mes gratis, y ahí la buscamos juntos por aquí. Si ya tienes una comprada, escríbemela completa y la conecto ahora.'] };
+  return { textos: [`¡Va!${idea ? ` Anoté *${idea}*.` : ''} Tu página sale primero en una dirección nuestra, sin costo. Tu dirección propia te la regalamos en cuanto sigas con tus publicaciones después del mes gratis, y ahí la buscamos juntos por aquí. Si ya tienes una comprada, escríbemela completa y la conecto ahora.`] };
 }
 /**
  * El cliente pide ver su página en su dirección (30-dic-2026, caso Tacuara: "montar el sitio en tacuara.space" se mandaba al
@@ -641,7 +646,8 @@ export async function atenderCompraDominio(e, brief, { cerrada = false } = {}) {
  * dirección en ese momento: si ya apunta a nosotros se conecta; si no, se le dice el paso que falta, y nada más.
  * → {textos, brief} (brief recién leído: el flujo se guarda aparte)
  */
-export async function atenderPedidoDominio(e, brief, { dominio = '' } = {}, deps = {}) {
+export async function atenderPedidoDominio(e, brief, { dominio = '', texto = '' } = {}, deps = {}) {
+  const yaCambio = /\bya\b|\blisto\b|\bhecho\b/i.test(texto); // con la misma dirección escrita: "ya cambié el registro de minegocio.com" 
   const d = { ...DEPS_PEDIDO, ...deps };
   const fin = async (textos) => ({ textos, brief: (await db.obtener(e.id))?.brief || brief });
   const f = flujoDe(brief);
@@ -656,9 +662,9 @@ export async function atenderPedidoDominio(e, brief, { dominio = '' } = {}, deps
   if (misma && f.estado === 'lista') return fin([`Tu página ya está en tu dirección ✅\nhttps://${host}/`]);
   if (misma && f.estado === 'conectando') return fin([`Ya estoy conectando *${host}* y activando su candado de seguridad. Tarda unos minutos; te aviso aquí en cuanto abra.`]);
   // Ya tiene los pasos y vuelve a hablar de su dirección ("ya cambié el registro"): se revisa y se le dice qué se ve.
-  if (misma && f.estado === 'esperando_cambios' && !esDominio(dicha)) { const r = await d.conectar(e, f); if (r?.textos?.length) return fin(r.textos); }
+  if (misma && f.estado === 'esperando_cambios' && (!esDominio(dicha) || yaCambio)) { const r = await d.conectar(e, f); if (r?.textos?.length) return fin(r.textos); }
   // Una compra ya pagada o registrándose no se pierde por escribir otra dirección: la ve una persona.
-  if (f?.modo === 'compra' && ['pago_pendiente', 'registrando', 'registrada', 'conectando'].includes(f.estado)) return fin([`Tu dirección *${f.dominio}* ya está en proceso; te aviso aquí en cuanto quede. ${f.dominio === host ? '' : `Si mejor quieres *${host}*, dímelo cuando esté lista y la cambiamos.`}`.trim()]);
+  if (f?.modo === 'compra' && ['pago_pendiente', 'pagada', 'registrando', 'registrada', 'conectando', 'requiere_revision'].includes(f.estado)) return fin([`Tu dirección *${f.dominio}* ya está en proceso; te aviso aquí en cuanto quede. ${f.dominio === host ? '' : `Si mejor quieres *${host}*, dímelo cuando esté lista y la cambiamos.`}`.trim()]);
   if (NUESTRAS.test(host) || await d.ocupada(host, e.id)) {
     await avisarEquipo('Piden una dirección que ya usa otra página', `${host} · entrevista ${e.id} (${brief?.negocio?.nombre || ''})`, e.id);
     return fin([`*${host}* ya está en uso en otra página nuestra, así que no la puedo poner en la tuya sin revisarlo. Ya le avisé al equipo; si te equivocaste al escribirla, mándame la correcta.`]);
@@ -708,7 +714,8 @@ export async function cronDominiosPropios() {
         const t = await estadoConexion(f.dominio);
         if (t?.estado === 'listo') {
           await patchFlujo(id, { estado: 'lista', url: t.resultado?.url || `https://${f.dominio}/` });
-          await avisar(id, [`Tu página ya se ve en tu dirección 🎉\nhttps://${f.dominio}/\n\nÁbrela en tu celular. En unos minutos te mando aquí la liga para administrarla.`], { evento: 'dominio_listo' });
+          const entregada = (await db.obtener(id))?.brief?.administracion?.estado === 'entregado';
+          await avisar(id, [`Tu página ya se ve en tu dirección 🎉\nhttps://${f.dominio}/\n\nÁbrela en tu celular.${entregada ? ' Tu administrador es el mismo que ya tienes.' : ' En unos minutos te mando aquí la liga para administrarla.'}`], { evento: 'dominio_listo' });
         } else if (t?.estado === 'error' || t?.estado === 'interrumpido') {
           const n = (f.intentos_conexion || 0) + 1;
           if (n >= 3) {

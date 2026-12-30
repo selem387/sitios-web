@@ -578,7 +578,7 @@ export async function encolarCambio(e, brief, { texto = '', claves = [], sigue =
   const o = (p.opciones || []).find((x) => (x.etiqueta || x.letra) === activa);
   if (!diseno) await clasificarImagenesPedido(e, claves, { texto, urlPagina: o?.url || '' });
   const ult = await cambios.ultimoCambio(e.id).catch(() => null);
-  if (sigue && ult?.pregunta && !ctx.logo && /logo|genera|actual|s[ií]|hazlo|quit/i.test(texto)
+  if (sigue && ult?.pregunta && !ctx.logo && !ctx.logoAparte && /logo|genera|actual|s[ií]|hazlo|quit/i.test(texto)
     && pideLogoSinHuecos([...(ult.pedidos || []).map((x) => x.texto || ''), ult.pregunta, texto].join('\n'))) ctx.logo = (await logoSinHuecos(e.id).catch(() => 0)) > 0;
   const rp = await cambios.registrarPedido(e.id, diseno ? { texto: `la ${diseno}`, media: [], sigue: false }
     : { texto: ctx.logo ? sinPedidoLogo(texto) || (sigue ? texto : '') : texto, media: claves, sinLogo: ctx.logo, sigue });

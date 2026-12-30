@@ -106,7 +106,7 @@ export async function cronEntregas() {
                           WHERE sv.dominio IS NULL AND sv.acceso_entregado IS NULL AND sv.estado='activo'
                             AND e.brief#>>'{pago_pagina,estado}' = 'pagado'
                             AND (COALESCE(e.brief#>>'{tecnico,quiere_dominio}','') = 'false'
-                                 OR (e.brief#>>'{pago_pagina,fuente}' = 'arranque_gratis' AND COALESCE(e.brief#>>'{tecnico,tiene_dominio}','') <> 'true'))
+                                 OR (e.brief#>>'{pago_pagina,fuente}' = 'arranque_gratis' AND (COALESCE(e.brief#>>'{tecnico,tiene_dominio}','') <> 'true' OR e.brief#>>'{tecnico,dominio_flujo,estado}' IN ('esperando_cambios','apuntado','requiere_revision','abandonado'))))
                             AND COALESCE(e.brief#>>'{administracion,estado}','') <> 'entregado'`).catch(() => ({ rows: [] }));
   if (sinDom.rows.length) {
     const { publicarSinDominio } = await import('./pago_pagina.js');

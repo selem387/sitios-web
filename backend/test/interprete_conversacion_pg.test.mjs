@@ -188,6 +188,44 @@ test('Tacuara: pide la letra del navbar, elige, se queja y pide su dominio', { s
     guion = { interprete: { entendido: 'pagó', acciones: [{ servicio: 'pago' }] } };
     const r = await di('ya pagué'); assert.match(r.todo, /Le pasé tu mensaje al equipo/); assert.doesNotMatch(r.todo, /Ya quedó/);
   });
+  await t.test('compra en marcha, ya pagada, o con nombre: ni se pierde ni se empieza otra', async () => {
+    const flujo = async (f) => { await poner((b) => { b.tecnico = f ? { dominio_flujo: f } : {}; }); };
+    await flujo({ modo: 'compra', estado: 'pagada', dominio: 'comprada.com' });
+    guion = { interprete: { entendido: 'otra', acciones: [{ servicio: 'direccion', dominio: 'otra.com' }] } };
+    assert.match((await di('mejor en otra.com')).todo, /comprada\.com\* ya está en proceso/);
+    guion = { interprete: { entendido: 'comprar', acciones: [{ servicio: 'direccion', comprar: true }] } };
+    assert.match((await di('quiero comprar una')).todo, /ya está en proceso/);
+    assert.equal((await edb.obtener(id)).brief.tecnico.dominio_flujo.estado, 'pagada');
+    await flujo(null);
+    guion = { interprete: { entendido: 'comprar esa', acciones: [{ servicio: 'direccion', comprar: true, dominio: 'murales.com' }] } };
+    const r = await di('quiero comprar murales.com'); assert.match(r.todo, /Anoté \*murales\.com\*/); assert.doesNotMatch(r.todo, /registro \*A\*/);
+    assert.equal((await edb.obtener(id)).brief.tecnico.dominio_deseado, 'murales.com');
+  });
+  await t.test('la captura con la que se queja no se publica en su página', async () => {
+    await quieto();
+    await edb.q(`INSERT INTO assets (entrevista_id, clave, tipo, url, mime) VALUES ($1,'cap1','foto_otro','https://x/cap.png','image/png')`, [id]);
+    const { atenderConServicios } = await import('../src/entrevista/servicios.js');
+    await atenderConServicios(await edb.obtener(id), { texto: 'mira, sigue igual', claves: ['cap1'], cerrada: true }, { interpretar: async () => ({ entendido: 'x', acciones: [{ servicio: 'revisar_ultimo_cambio' }], pregunta: '' }) });
+    const a = (await edb.q(`SELECT tipo, usar FROM assets WHERE clave='cap1'`)).rows[0]; assert.equal(a.usar, false); assert.equal(a.tipo, 'referencia');
+    await quieto();
+  });
+  await t.test('adoptar un diseño nuevo y deshacerlo no se lleva lo que contestó mientras tanto', async () => {
+    const R = await import('../src/panel/rediseno.js');
+    await poner((b) => { b.marca.propuestas_nuevas = { estado: 'mostradas', token: 't2', opciones: [{ letra: 'K', nombre: 'Cartel' }] }; });
+    const e = await edb.obtener(id), previo = await R.adoptarOpcionNueva(e, 'K');
+    assert.equal((await edb.obtener(id)).brief.marca.propuestas.elegido, 'K');
+    await poner((b) => { b.contacto = { ...(b.contacto || {}), horario_texto: '9 a 6' }; });
+    await R.restaurarBrief(e, previo);
+    const b = (await edb.obtener(id)).brief; assert.equal(b.marca.propuestas.elegido, 'I'); assert.equal(b.contacto.horario_texto, '9 a 6');
+    await poner((x) => { delete x.marca.propuestas_nuevas; });
+  });
+  await t.test('si el dueño guarda la misma sección mientras se trabaja, no se escribe encima', async () => {
+    const V = await import('../src/panel/cambios_vivo.js');
+    const viejo = (await edb.q('SELECT * FROM sitios_vivos')).rows[0], e = await edb.obtener(id);
+    await edb.q(`UPDATE sitios_vivos SET contenido = jsonb_set(contenido, '{faq}', '{"items":[{"p":"del dueño"}]}')`);
+    await assert.rejects(V.escribir(viejo, e, { secciones: { faq: { items: [] } } }, { siChoca: true }), /misma sección/);
+    assert.equal((await edb.q('SELECT contenido FROM sitios_vivos')).rows[0].contenido.faq.items[0].p, 'del dueño');
+  });
   await t.test('se queja de un cambio normal que sí está: se vuelve a mirar, nunca "explícamelo de otra forma"', async () => {
     await quieto();
     await edb.q(`INSERT INTO cambios_sitio (entrevista_id, estado, pedidos, plan, resultado) VALUES ($1,'aplicado','[{"texto":"pon el título más chico","media":[]}]','{}','{"vista":{"ok":true,"revisada":true}}')`, [id]);
