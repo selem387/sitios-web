@@ -84,9 +84,28 @@ export async function dondeCabe(png, foto, { sharp = null, lado = 44 } = {}) {
   }
   return { ...mejor, peor };
 }
-export const ES_ESA = 6; // para la foto anotada en su análisis: basta comprobar que no es otra
+export const ES_ESA = 14; // para la foto anotada en su análisis: basta comprobar que no es otra (guardada otra vez, cambia un poco el color)
 const SEGURO = 3, ZONA = 12; // para una que se busca: en la imagen de donde salió da 0 a 3 y ninguna zona pasa de 12
 const VENTANA = [-220e3, 3e3]; // el recorte con fondo se guardaba justo antes de mandarlo a quitarle el fondo (150 s de tope)
+
+/** El programa que quitaba el fondo dejó muchas fotos a medio borrar: casi nada opaco y el resto translúcido (así se veían de mal).
+ * Para compararlas, lo translúcido cuenta como sólido, con su color tal cual y con el color recuperado (si se guardó oscurecido).
+ * → versiones del PNG por comparar; la misma si ya trae bastante opaco. */
+export async function versiones(sharp, png) {
+  const { data: d, info: i } = await sharp(png).ensureAlpha().toColourspace('srgb').raw().toBuffer({ resolveWithObject: true });
+  const n = i.width * i.height; let opacos = 0, algo = 0, medio = 0;
+  for (let k = 3; k < d.length; k += 4) { if (d[k] > 250) opacos++; if (d[k] > 40) algo++; if (d[k] > 110) medio++; }
+  await respira();
+  if (opacos > n * 0.02 && opacos > algo * 0.25) return [png];
+  const tope = medio > n * 0.05 ? 110 : 40, tal = Buffer.from(d), color = Buffer.from(d);
+  for (let k = 0; k < d.length; k += 4) {
+    const a = d[k + 3], si = a > tope ? 255 : 0;
+    tal[k + 3] = color[k + 3] = si;
+    if (si && a < 255) for (let c = 0; c < 3; c++) color[k + c] = Math.min(255, Math.round((d[k + c] * 255) / a));
+  }
+  const hacer = (b) => sharp(b, { raw: { width: i.width, height: i.height, channels: 4 } }).png({ compressionLevel: 1 }).toBuffer();
+  return [await hacer(tal), await hacer(color)];
+}
 
 /** Cuánto varía el color de lo que quedó en el PNG: un vaso blanco liso cabe en cualquier foto blanca y no prueba nada. */
 async function textura(sharp, png) {
@@ -116,11 +135,15 @@ export async function mapaDeFotos(nombres, assets, { dir = DIR_CHAT(), decir = (
   const buscar = async (n) => {
     const png = await leer(n), q = dueno.get(n), m = png && await sharp(png).metadata().catch(() => null);
     if (!m) { mapa.set(n, { falta: png ? 'el PNG está dañado' : 'el PNG ya no está en el disco' }); return; }
-    const t = (await fs.stat(path.join(dir, n))).mtimeMs, liso = await textura(sharp, png) < 9;
-    const probar = async (nombre) => { const b = await leer(nombre), r = b && await dondeCabe(png, b, { sharp }).catch(() => null); await respira(); return r ? { b, r } : null; };
+    const t = (await fs.stat(path.join(dir, n))).mtimeMs, vs = await versiones(sharp, png), liso = await textura(sharp, vs.at(-1)) < 9;
+    const probar = async (nombre) => { 
+      const b = await leer(nombre); let r = null;
+      for (const v of b ? vs : []) { const x = await dondeCabe(v, b, { sharp }).catch(() => null); await respira(); if (x && (!r || x.dif < r.dif)) r = x; }
+      return r ? { b, r } : null;
+    };
     const poner = async (nombre, como, r) => { const x = await sharp(path.join(dir, nombre)).metadata(), g = x.orientation >= 5; mapa.set(n, { url: urlDe(nombre), ancho: g ? x.height : x.width, alto: g ? x.width : x.height, como, dif: +r.dif.toFixed(2), peor: +r.peor.toFixed(1) }); };
-    let mejor = null;
-    const ver = async (nombre, a, tope) => { const x = nombre && await probar(nombre); if (!x) return null; if (!mejor || x.r.dif < mejor.dif) mejor = { f: nombre, dif: x.r.dif, peor: x.r.peor }; return x.r.dif < tope && (tope === ES_ESA || x.r.peor < ZONA) ? { ...x, nombre, a } : null; };
+    let mejor = null; const probadas = [];
+    const ver = async (nombre, a, tope) => { const x = nombre && await probar(nombre); if (!x) return null; probadas.push({ ...x, nombre, a }); if (!mejor || x.r.dif < mejor.dif) mejor = { f: nombre, dif: x.r.dif, peor: x.r.peor }; return x.r.dif < tope && (tope === ES_ESA || x.r.peor < ZONA) ? { ...x, nombre, a } : null; };
     // 1) La foto anotada en su análisis.
     if (q?.foto) { const x = await ver(nuestra(q.foto), q.a, ES_ESA) || await ver(nuestra(q.a.url), q.a, ES_ESA); if (x) { await poner(x.nombre, 'foto', x.r); return; } }
     // 2) El recorte con fondo guardado segundos antes: los mismos píxeles.
@@ -131,8 +154,13 @@ export async function mapaDeFotos(nombres, assets, { dir = DIR_CHAT(), decir = (
     const suyos = [...new Set([q?.a, ...[...new Set([q?.a.entrevista_id, ...deQuienes(n)])].flatMap((e) => deEntrevista.get(e) || []).sort((a, b) => /^foto/.test(a.analisis?.tipo || '') - /^foto/.test(b.analisis?.tipo || ''))].filter(Boolean))];
     let x = null; const vistos = new Set();
     for (const a of suyos) { for (const f of [nuestra(a.url), nuestra(a.analisis?.contenido?.url)]) { if (!f || vistos.has(f)) continue; vistos.add(f); const y = await ver(f, a, liso ? 1.5 : SEGURO); if (y && (!x || y.r.dif + y.r.peor / 5 < x.r.dif + x.r.peor / 5)) x = y; } if (x?.r.dif < 0.3 && x.r.peor < 2) break; }
+    // 4) La misma foto guardada otra vez cambia de color parejo en todas sus zonas (un letrero distinto cambia solo una), y ninguna otra se le acerca.
+    if (!x && !liso) {
+      const [p1, p2] = probadas.filter((y) => y.r.dif < Infinity).sort((a, b) => a.r.dif - b.r.dif);
+      if (p1 && p1.r.dif < 13 && p1.r.peor < 2.6 * p1.r.dif && (!p2 || p2.r.dif > 2 * p1.r.dif)) x = p1;
+    }
     if (x) {
-      if (/^foto/.test(x.a.analisis?.tipo || '')) await poner(x.nombre, 'foto', x.r);
+      if (!x.a || /^foto/.test(x.a.analisis?.tipo || '')) await poner(x.nombre, 'foto', x.r);
       else if (guardar) {
         const M = await sharp(x.b).metadata(), g = Math.round(Math.max(m.width, m.height) * 0.04), left = Math.max(0, x.r.x - g), top = Math.max(0, x.r.y - g);
         mapa.set(n, { ...await guardar(sharp(x.b).extract({ left, top, width: Math.min(M.width - left, m.width + 2 * g), height: Math.min(M.height - top, m.height + 2 * g) })), como: 'recortado otra vez del menú', dif: +x.r.dif.toFixed(2), peor: +x.r.peor.toFixed(1) });
@@ -334,7 +362,7 @@ async function preparar({ dir, dirChat, respaldo }) {
 
 /** Ensayo, una vez: busca las originales y deja una copia ya cambiada de cada propuesta de los negocios en /p/F30<token>/<letra>, para
  * verlas antes. No toca ninguna propuesta. */
-export async function ensayoUnaVez({ clave = 'fondo_original_ensayo_30dic', dir = null, dirChat = DIR_CHAT(), respaldo = DIR_RESPALDO() } = {}) {
+export async function ensayoUnaVez({ clave = 'fondo_original_ensayo2_30dic', dir = null, dirChat = DIR_CHAT(), respaldo = DIR_RESPALDO() } = {}) {
   if (!pdb.activo() || await marcada(clave)) return null;
   const donde = dir || (await import('../generador/propuestas_html.js')).DIR_PROPUESTAS;
   const { paginas, negocios, mapa, opciones } = await preparar({ dir: donde, dirChat, respaldo });

@@ -74,6 +74,17 @@ test('encuentra de qué foto salió cada PNG: por su análisis, entre los recort
   await fs.writeFile(path.join(dir, 'latte.jpg'), latte); await fs.writeFile(path.join(dir, 'moka2.jpg'), await sharp(latte).composite([{ input: await escena(sharp, 70, 70, 56), left: 215, top: 297 }]).jpeg({ quality: 95 }).toBuffer());
   const varias = ['moka2.jpg', 'moka.jpg', 'latte.jpg'].map((n, k) => ({ id: 20 + k, entrevista_id: 'e8', url: u(n), analisis: { tipo: 'foto_producto' } }));
   assert.match((await mapaDeFotos(['sinfondo-latte.png'], varias, { dir, deQuienes: () => ['e8'] })).get('sinfondo-latte.png').url, /latte\.jpg$/);
+  // A medio borrar: casi todo translúcido, con el color tal cual o guardado oscurecido. Se encuentra igual.
+  for (const oscuro of [false, true]) {
+    const { data, info } = await sharp(await recorte(sharp, latte, { x: 50, y: 60, w: 500, h: 680 })).raw().toBuffer({ resolveWithObject: true });
+    for (let k = 0; k < data.length; k += 4) if (data[k + 3]) { const al = 120 + ((k >> 2) % 60); data[k + 3] = al; if (oscuro) for (let c = 0; c < 3; c++) data[k + c] = Math.round((data[k + c] * al) / 255); }
+    await fs.writeFile(path.join(dir, 'sinfondo-medio.png'), await sharp(data, { raw: info }).png().toBuffer());
+    assert.match((await mapaDeFotos(['sinfondo-medio.png'], varias, { dir, deQuienes: () => ['e8'] })).get('sinfondo-medio.png').url || '', /latte\.jpg$/, `oscuro ${oscuro}`);
+  }
+  // La misma foto guardada otra vez con el color un poco distinto.
+  await fs.writeFile(path.join(dir, 'latte3.jpg'), await sharp(latte).linear(0.93, 4).jpeg({ quality: 80 }).toBuffer());
+  const m6 = (await mapaDeFotos(['sinfondo-latte.png'], [{ id: 30, entrevista_id: 'e7', url: u('latte3.jpg'), analisis: { tipo: 'foto_producto' } }, assets[2]], { dir, deQuienes: () => ['e7', 'e2'] })).get('sinfondo-latte.png');
+  assert.match(m6.url || JSON.stringify(m6), /latte3\.jpg$/); assert.ok(m6.dif > 3);
   // Un PNG cortado no detiene a los demás.
   await fs.writeFile(path.join(dir, 'sinfondo-roto.png'), (await fs.readFile(path.join(dir, 'sinfondo-latte.png'))).subarray(0, 900));
   const m5 = await mapaDeFotos(['sinfondo-roto.png', 'sinfondo-latte.png', 'sinfondo-f1.png'], [...suyo, assets[0]], { dir, deQuienes: () => ['e9'] });
