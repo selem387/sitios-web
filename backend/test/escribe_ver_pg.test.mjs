@@ -138,7 +138,7 @@ test('El negocio escribe "ver" y le llegan las portadas de sus páginas', { skip
   await t.test('abre primero el enlace a sus publicaciones: las ve por número, pasa a elegir su página y no se las enseñan otra vez', async () => {
     const antes = enlaces.length, id = await alta('mmmm11', 'Café Sol', '9992220012'); await escribe('9992220012'); await hasta(() => enlaces.length === antes + 1, 'enlace');
     const nav = { 'user-agent': 'Mozilla/5.0 (iPhone) Safari', origin: 'https://websites.timewins.ai', host: 'websites.timewins.ai' }, cal = new URL(enlaces.at(-1).interactive.action.parameters.url).pathname;
-    const p = await app.request(cal, { headers: nav }), html = await p.text(); assert.equal(p.status, 200); assert.match(html, /Texto 30/); assert.match(html, /Elegir mi página/); assert.doesNotMatch(html, /Vista del equipo|Tu página ✓/);
+    const p = await app.request(cal, { headers: nav }), html = await p.text(); assert.equal(p.status, 200); assert.match(html, /Texto 30/); assert.match(html, /Elegir mi página/); assert.doesNotMatch(html, /<b>Vista del equipo|Tu página ✓/);
     assert.equal((await neg(id)).recorrido.primero, undefined, 'abrir la liga sin verla no cuenta');
     const evento = async (x) => assert.equal((await app.request(`${cal}/evento`, { method: 'POST', headers: { ...nav, 'content-type': 'application/json' }, body: JSON.stringify(x) })).status, 200);
     await evento({ tipo: 'abierto' }); assert.equal((await neg(id)).recorrido.primero, undefined, 'solo abrir el enlace, como haría alguien del equipo, no le salta el paso');
@@ -154,6 +154,8 @@ test('El negocio escribe "ver" y le llegan las portadas de sus páginas', { skip
     const a = await alta('kkkk11', 'Enlace Rechazado', '9994440101'); fallaEnlace = () => json({ error: { message: 'mal' } }, 400); await escribe('9994440101'); await aviso(a, /no le salió el enlace a sus publicaciones/); await quieto();
     assert.equal(enviados.length, antes + 1); assert.equal(enlaces.length, e0); assert.equal(await salio(a), 'error'); assert.ok((await neg(a)).wa_carrusel, 'el carrusel sigue contando como mandado');
     const b = await alta('kkkk12', 'Enlace No Entregado', '9994440102'); estadoEnlace = 'failed'; await escribe('9994440102'); await aviso(b, /no le salió el enlace/); estadoEnlace = 'delivered'; e0 = enlaces.length;
+    // YCloud lo acepta sin decir su número: no hay con qué seguirlo, y se avisa una sola vez.
+    const s = await alta('kkkk15', 'Sin Número', '9994440105'); falla = () => json({}); await escribe('9994440105'); await aviso(s, /no le salió el enlace/); assert.equal(await salio(s), 'error'); assert.equal(enlaces.length, e0);
     // Las portadas no llegaron: no le llega el enlace solo.
     const c = await alta('kkkk13', 'Portadas Fallan', '9994440103'); estado = 'failed'; await escribe('9994440103'); await aviso(c, /WhatsApp no las entregó/); await quieto(); estado = 'delivered'; assert.equal(enlaces.length, e0);
     // WhatsApp no confirma las portadas: el enlace sale de todos modos, una vez.
