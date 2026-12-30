@@ -22,7 +22,7 @@ import { apuntar, venceEn } from './ligas_del_dia.js';
 import { alContratar, avisoConectar, cualDia, mesFijo } from './fechas.js';
 import { enRecorrido, pasoDe } from '../prospectos/recorrido.js';
 import { primeroDe } from '../prospectos/que_primero.js';
-import { NOMBRE_RED, mensualDe, peso, redUnica } from '../prospectos/oferta.js';
+import { NOMBRE_RED, mensualDe, peso, redUnica, tocaMesGratis } from '../prospectos/oferta.js';
 
 const MERIDA_MS = 6 * 3600e3, DIA = 86400e3;
 export const DIAS_REGALO = 30;
@@ -81,7 +81,7 @@ export function textoPublicaciones(n, m) {
 export function textoPlanes(n, m, { ahora = new Date() } = {}) {
   const o = ofertaDe(n, { ahora }), [mes, tri, anio] = o.planes, limite = limiteEnMensaje(o), largo = (p) => `${peso(p.total)} en un solo pago, con el primer mes de regalo. Son ${p.con_regalo.meses} meses a ${peso(p.con_regalo.al_mes)} cada uno`;
   return `Hola, equipo de ${n.nombre}. ¿Qué les parecieron sus publicaciones de ${cualMes(m)}? Ya están hechas, solo falta publicarlas en su Facebook e Instagram. Ustedes aprueban cada una antes de que salga. Hay tres planes:\n\n`
-    + `*1 año${anio.conviene ? ', el que más conviene' : ''}:* ${largo(anio)}, y ahorran ${peso(anio.con_regalo.ahorro)} contra pagar mes a mes\n*3 meses:* ${largo(tri)}\n*Mes a mes:* ${n.mes_gratis_prometido ? `hoy no pagan nada y después ${peso(mes.total)} cada mes` : `${peso(mes.total)} hoy y ${peso(mes.total)} cada mes`}\n\n${limite ? `${limite}\n\n` : ''}`
+    + `*1 año${anio.conviene ? ', el que más conviene' : ''}:* ${largo(anio)}, y ahorran ${peso(anio.con_regalo.ahorro)} contra pagar mes a mes\n*3 meses:* ${largo(tri)}\n*Mes a mes:* ${tocaMesGratis(n) ? `hoy no pagan nada y después ${peso(mes.total)} cada mes` : `${peso(mes.total)} hoy y ${peso(mes.total)} cada mes`}\n\n${limite ? `${limite}\n\n` : ''}`
     + `Aquí eligen el suyo: ${urlDe(m.calendario)}#planes`;
 }
 
@@ -191,7 +191,7 @@ export async function enLiga(cal, x) {
 /** Lo que enseña el paso de los planes, o null si no va en la liga única. */
 export async function pasoPlan(cal, x, { ahora = new Date() } = {}) {
   if (!enRecorrido(x.n)) return null;
-  const { tocaMesGratis } = await import('../prospectos/oferta.js'), sitio = await sitioDe(), n = x.n;
+  const sitio = await sitioDe(), n = x.n;
   return { oferta: ofertaDe(n, { ahora }), primero: primeroDe(n), dominio: n.dominio_elegido || '', gratisHasta: tocaMesGratis(n) ? fechaLarga(finRegalo(mesFijo(cal), ahora)) : '',
     enlaces: [[`/calendario/${cal.token}`, 'Ver mis publicaciones'], [`${sitio}/r/${n.folio}/dominio`, n.dominio_elegido ? 'Cambiar de dominio' : 'Elegir mi dominio'], [`${sitio}/p/${n.folio}?elegir=1`, 'Cambiar de página']] };
 }
@@ -206,6 +206,8 @@ export function cuerpoPago(n, cal, plan, { ahora = new Date(), vence = null } = 
   const metadata = { negocio_id: String(n.id), folio: n.folio, plan: plan.red ? 'mes' : plan.clave, meses: String(plan.meses), calendario: cal.token, frecuencia: 'diario', redes: plan.red ? '1' : '2', ...(plan.red ? { red: plan.red } : {}), mensual: String(plan.al_mes), dominio: n.dominio_elegido || '' };
   return {
     mode: 'payment', locale: 'es-419', client_reference_id: `pro_${n.id}`, expires_at: Math.floor((vence || ahora.getTime() + 23 * 3600e3) / 1000),
+    // El precio del día se paga ese día: una ficha de OXXO o una transferencia se pagan días después y Stripe ya no deja cerrarlas.
+    ...(vence ? { payment_method_types: ['card'] } : {}),
     line_items: [{ quantity: 1, price_data: { currency: 'mxn', unit_amount: plan.total * 100, product_data: { name: `Publicaciones en tus redes: ${plan.nombre}`,
       description: `${n.nombre}: una publicación diaria en Facebook e Instagram durante ${plan.nombre.toLowerCase()}, después de tu mes de regalo. Un solo pago, no se renueva solo. Incluye tu página web mientras dure tu plan.`.slice(0, 500) } } }],
     metadata, payment_intent_data: { metadata, description: `Publicaciones ${plan.nombre} · ${n.nombre}`.slice(0, 300) },

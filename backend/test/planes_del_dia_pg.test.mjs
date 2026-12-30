@@ -119,6 +119,8 @@ test('Precios del día', { skip: !PG && 'sin PRUEBAS_PG_URL' }, async (t) => {
     const tk = await nace('apu111'); await ponDesde('apu111', '2026-12-30T17:00:00Z'); await q('ALTER TABLE prospeccion.ligas_del_dia RENAME TO x_ligas');
     await assert.rejects(paga(tk, 'anio', '2026-12-30T18:00:00Z', 4320)); assert.equal((await fila('apu111')).pago_estado, null); await q('ALTER TABLE prospeccion.x_ligas RENAME TO ligas_del_dia');
     const otra = (await paga(tk, 'anio', '2026-12-30T18:05:00Z', 4320)).id; assert.equal(monto(otra), 4320); assert.equal(stripe.estado(otra), 'open', 'al tocar otra vez, la liga sirve');
+    // Solo tarjeta con el precio del día; con el normal, lo que tenga la cuenta.
+    assert.deepEqual(stripe.sesiones.get(otra).c.payment_method_types, ['card']); assert.equal(stripe.sesiones.get((await paga(tk, 'anio', '2027-01-02T18:00:00Z', 7200)).id).c.payment_method_types, undefined);
     // El servidor las revisa solo, cada pocos segundos.
     assert.match(await fs.readFile(new URL('../src/mes/index.js', import.meta.url), 'utf8'), /setInterval\(\(\) => \{ L\.cerrarVencidas\(\)[^\n]+L\.VUELTA\)/); assert.ok(L.VUELTA <= 30000);
   });

@@ -105,11 +105,12 @@ export async function comprobarCalendario(cal, { stripe = null, ahora = new Date
       const a = await V.pagar(cal, p.clave, { crear, ahora, anotar: false, desde }), b = await V.pagar(cal, p.clave, { crear, ahora: new Date(+ahora + 1000), anotar: false, desde });
       r.sesion = a?.sesion || null; r.url = a?.url || null;
       const g = r.sesion ? await stripe.obtenerCheckout(r.sesion) : {};
+      r.medios = (g.payment_method_types || []).join(', ');
       r.hoy = g.amount_total == null ? null : g.amount_total / 100;
       r.motivo = !/^https:\/\/checkout\.stripe\.com\//.test(r.url || '') ? `no abre Stripe${a?.aviso ? `: ${a.aviso[0]}` : ''}` : g.livemode !== true ? 'no es cobro real' : b?.sesion !== r.sesion ? 'tocar dos veces abre dos pagos' : r.hoy !== p.total ? `hoy cobraría ${r.hoy}` : '';
       r.ok = !r.motivo;
     } catch (e) { r.motivo = String(e.message).slice(0, 200); }
-    out.push(r); log(`calendario ${cal.referencia} plan ${p.clave}: ${r.ok ? 'abre Stripe' : r.motivo} | hoy ${r.hoy} | ${r.url}`);
+    out.push(r); log(`calendario ${cal.referencia} plan ${p.clave}: ${r.ok ? 'abre Stripe' : r.motivo} | hoy ${r.hoy} | se paga con ${r.medios || '-'} | ${r.url}`);
   }
   if (abiertaMs) await espera(abiertaMs);
   for (const r of out) if (r.sesion) await stripe.vencerSesion(r.sesion).then(() => { r.cerrada = true; }, (e) => { r.cerrada = false; r.motivo ||= e.message; });
