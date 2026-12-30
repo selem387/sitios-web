@@ -115,12 +115,15 @@ export async function arrancarGratis(entrevistaId, { avisarFn = avisar, publicar
   if (propia && !t.dominio_flujo) {
     try { textos.push(...(await iniciar(e, brief)).textos); }
     catch (err) { console.error('iniciarDominio arranque', err); textos.push('Ahora reviso lo de tu dirección y en unos minutos te escribo por aquí con los siguientes pasos.'); }
+  } else if (propia && t.dominio_flujo.estado !== 'lista') {
+    // Su dirección ya se vio en la entrevista y le falta un paso: mientras, la página sale en una nuestra (antes se le prometía y no salía).
+    textos.push(`La publico ahora en una dirección nuestra y en un momento te mando aquí la liga y la de tu administrador. En cuanto *${t.dominio}* apunte a nosotros, la paso ahí y te aviso.`);
   } else {
     textos.push('La publico ahora y en un momento te mando aquí la liga de tu página y la de tu administrador.');
     if (quiereDominio(brief) && t.tiene_dominio === false) textos.push('Mientras, queda en una dirección nuestra. Tu dirección propia te la regalamos en cuanto sigas con tus publicaciones después del mes gratis.');
   }
   await avisarFn(e.id, textos, { evento: 'arranque_gratis' });
-  if (!propia) await publicar(e.id).catch((err) => console.error('publicarSinDominio arranque', err));
+  if (!propia || t.dominio_flujo) await publicar(e.id).catch((err) => console.error('publicarSinDominio arranque', err));
   const ap = alPagar || (await import('../referidos/index.js')).alPagar;
   await ap(e.id).catch((err) => console.error('[referidos] alPagar arranque', e.id, err?.message || err));
   return { ok: true };

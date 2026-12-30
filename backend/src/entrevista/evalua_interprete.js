@@ -23,10 +23,16 @@ export const CONTEXTOS = {
   colores: { brief: brief({ reseleccion: { paso: 'paleta', paletas: { opciones: COLORES, disenador: 'D', recomendada: 'A' } } }), historial: [cli('quiero otros colores'), ari('Mira estas combinaciones 👇 ¿Cuál te gusta? A, B, C, o D si prefieres que decida yo.')] },
   tras_cambio: { brief: brief(), ultimo: CAMBIO, historial: [cli('la B'), ari(`Ya quedó ✅ La letra Familjen Grotesk ya está en el menú. ${LIGA}`)] },
   editor_pregunta: { brief: brief(), ultimo: 'ÚLTIMO CAMBIO A SU PÁGINA (hace 2 min): pidió «pon otra foto en la portada». PREGUNTA ABIERTA DEL EDITOR: «¿Cuál foto pongo en la portada: la del muro azul o la del jaguar?»', historial: [cli('pon otra foto en la portada'), ari('¿Cuál foto pongo en la portada: la del muro azul o la del jaguar?')] },
-  dominio: { brief: brief({}, { dominio_flujo: { dominio: 'tacuara.space', estado: 'esperando_dns' } }), historial: [cli('quiero mi página en tacuara.space'), ari('Entra a donde compraste tacuara.space y cambia el registro A a 72.62.163.198. Avísame cuando lo hayas hecho.')] },
+  nuevos: { brief: brief({ propuestas_nuevas: { estado: 'mostradas', opciones: [{ letra: 'H', nombre: 'Muro' }, { letra: 'K', nombre: 'Cartel' }] } }), historial: [cli('ninguna me gusta'), ari('¡Listo! 😊 Te preparé 2 opciones nuevas: *H. Muro* y *K. Cartel*. Ábrelas y dime la letra de la que quieres.')] },
+  rechazo: { brief: brief({ rediseno_pendiente: { desde: new Date().toISOString(), preguntas: 1, comentarios: [] } }), historial: [cli('ninguno me convence, hazme otros'), ari('¿Qué no te gustó de los que te mandé? Los colores, la letra, el acomodo…')] },
+  final: { brief: brief({ propuestas: { opciones: DISENOS, elegido: 'I', preguntando_final: true } }), historial: [ari('Antes de publicarla: tienes la *A* y la *I* con cambios. ¿Con cuál te quedas? Respóndeme con la letra.')] },
+  compra: { brief: brief({}, { dominio_flujo: { modo: 'compra', estado: 'opciones' } }), historial: [ari('Estas direcciones están libres: 1) muraltacuara.com 2) tacuara.art 3) tacuara.online. ¿Cuál quieres?')] },
+  acuerdos: { brief: brief({}, { dominio_flujo: { modo: 'compra', dominio: 'tacuara.art', estado: 'acuerdos' } }), historial: [ari('Para registrarla hay que aceptar estas condiciones… Si estás de acuerdo, escríbeme *acepto* y la registro.')] },
+  dominio: { brief: brief({}, { dominio_flujo: { modo: 'propio', dominio: 'tacuara.space', estado: 'esperando_cambios' } }), historial: [cli('quiero mi página en tacuara.space'), ari('Entra a donde compraste tacuara.space y cambia el registro A a 72.62.163.198. Avísame cuando lo hayas hecho.')] },
 };
 
-const L = 'mostrar_letras', M = `${L}:menu`;
+const EN_TRAMITE = 'direccion|direccion=tacuara.space'; // la que ya está en trámite, dicha o no
+const T = '|direccion=tacuara.art', L = 'mostrar_letras', M = `${L}:menu`;
 export const CASOS = [
   // La letra del menú, dicha de muchas maneras.
   ...['cambiale el tipo de letra que se usa en el navbar en todo el sitio por algo mas moderno y', 'quiero otra letra en el menú', 'la barra de arriba tiene una letra muy anticuada, cámbiala', 'no me gusta la tipografía de los botones de arriba', 'donde dice inicio murales espacios ponle una letra más actual', 'las opciones de hasta arriba se ven viejitas, otra letra porfa', 'el nav con otra fuente, algo limpio', 'cambia la fuente de la navegacion', 'esas palabritas de arriba con las que te mueves en la página, ponles otra letra'].map((t) => ['libre', t, M]),
@@ -46,7 +52,7 @@ export const CASOS = [
   ['tras_cambio', 'ahora sí quedó, gracias', 'contestar'], ['tras_cambio', 'no me gustó, déjalo como estaba', 'editar_pagina'], ['tras_cambio', 'mejor otra letra ahí', M], ['tras_cambio', 'hazlo también en los títulos', 'poner_letra:titulos=familjen grotesk'],
   // Su dirección.
   ...[['montar el sitio en tacuara.space', '=tacuara.space'], ['publica mi página en www.tacuara.space', '=tacuara.space'], ['ya tengo dominio, es tacuara.space, cómo lo conecto', '=tacuara.space'], ['quiero que la página salga con mi propio nombre de internet y no con esa liga larga', ''], ['necesito comprar un .com', ''], ['ponla en mi dominio', '']].map(([t, d]) => ['libre', t, `direccion${d}`]),
-  ['editor_pregunta', 'montar el sitio en tacuara.space', 'direccion=tacuara.space'], ['dominio', 'ya cambié el registro', 'direccion'], ['dominio', 'ya le hice como me dijiste, qué sigue?', 'direccion'], ['dominio', 'no encuentro dónde se cambia eso', 'direccion'],
+  ['editor_pregunta', 'montar el sitio en tacuara.space', 'direccion=tacuara.space'], ['dominio', 'ya cambié el registro', EN_TRAMITE], ['dominio', 'ya le hice como me dijiste, qué sigue?', EN_TRAMITE], ['dominio', 'no encuentro dónde se cambia eso', EN_TRAMITE],
   // La pregunta del editor.
   ['editor_pregunta', 'la del jaguar', 'completar_pedido'], ['editor_pregunta', 'la segunda que dices', 'completar_pedido'], ['editor_pregunta', 'olvídalo, mejor cambia el título por Murales que hablan', 'editar_pagina'],
   // Cambios de contenido de todos los días.
@@ -57,6 +63,11 @@ export const CASOS = [
   ['tras_cambio', 'sigue igual, y de paso pon mi correo hola@tacuara.space en contacto', 'revisar_ultimo_cambio + editar_pagina'],
   // Diseños.
   ['libre', 'mejor la F', 'elegir_diseno=F'], ['libre', 'enséñame otra vez los diseños', 'ver_disenos'], ['libre', 'ningún diseño me gusta, hazme otros', 'disenos_nuevos'], ['libre', 'me quedo con la A, esa publícala', 'elegir_diseno=A'],
+  ['nuevos', 'la K', 'elegir_diseno=K'], ['nuevos', 'me gustó el del cartel', 'elegir_diseno=K'], ['nuevos', 'tampoco, están muy oscuros', 'disenos_nuevos'], ['rechazo', 'los colores muy oscuros y la letra muy delgada', 'disenos_nuevos'], ['rechazo', 'se ven muy serios, quiero algo más alegre', 'disenos_nuevos'],
+  ['final', 'la I', 'elegir_diseno=I'], ['final', 'con la primera', 'elegir_diseno=A'],
+  // Compra de una dirección y pagos.
+  ['compra', 'la 2', `direccion${T}`], ['compra', 'quiero tacuara.art', 'direccion=tacuara.art'], ['compra', 'no me gustan, busca con la palabra murales', 'direccion'], ['compra', 'mientras cambia la letra del menú', M], ['acuerdos', 'acepto', 'direccion|direccion=tacuara.art'], ['acuerdos', 'mejor no, déjalo para después', 'direccion|direccion=tacuara.art'],
+  ['libre', 'ya pagué', 'pago'], ['libre', 'pásame la liga para pagar', 'pago'],
   // Entrevista, preguntas y lo que no se hace aquí.
   ['entrevista', 'de lunes a sábado de 9 a 6, en toda la ciudad', 'seguir_entrevista'], ['entrevista', '9 a 6', 'seguir_entrevista'], ['entrevista', 'antes de eso, la letra del menú no me gusta', M], ['entrevista', 'atiendo de 9 a 6 y quita la sección de historia', 'seguir_entrevista + editar_pagina|editar_pagina + seguir_entrevista'],
   ['libre', 'pásame la liga', 'ver_pagina'], ['libre', 'gracias!', 'contestar'], ['libre', '¿la página se ve bien en celular?', 'contestar'], ['libre', 'hazme una campaña en facebook', 'fuera_de_alcance'],
@@ -160,7 +171,7 @@ export const resumir = (p) => (!p ? '(nada)' : p.acciones.length ? p.acciones.ma
 export const acierta = (plan, esperado) => { const r = resumir(plan); return esperado.split('|').some((x) => x === '?' ? r === '?' : r === x.split(' + ').map((y) => { const [s, d] = y.split('='); return d ? `${s}=${plano(d)}` : s; }).join(' + ')); };
 
 export const contextoDe = (nombre, texto) => { const c = CONTEXTOS[nombre]; return armarContexto({ ...c, texto, pagina: PAGINA, activa: 'I' }); };
-export async function evaluar({ casos = CASOS, chat = null, pedir = interpretarContexto, alMismoTiempo = 6 } = {}) {
+export async function evaluar({ casos = CASOS, chat = undefined, pedir = interpretarContexto, alMismoTiempo = 6 } = {}) {
   const cola = casos.map((c, i) => ({ c, i })), sale = [];
   await Promise.all(Array.from({ length: alMismoTiempo }, async () => {
     for (let x = cola.shift(); x; x = cola.shift()) {
@@ -174,11 +185,11 @@ export async function evaluar({ casos = CASOS, chat = null, pedir = interpretarC
 }
 
 /** Corre los casos con cada modelo y deja en el log los conteos y las fallas. */
-export async function evaluarYContar({ modelos = [null] } = {}) {
+export async function evaluarYContar({ modelos = [undefined] } = {}) {
   for (const chat of modelos) for (const [grupo, casos] of [['propios', CASOS], ['de reserva', RESERVA]]) {
     const r = await evaluar({ casos, chat }), bien = r.filter((x) => x.ok).length, ms = r.map((x) => x.ms).sort((a, b) => a - b);
-    console.log(`[interprete eval] ${chat || 'el de Ari'}, ${grupo}: ${bien} de ${r.length} bien · mediana ${ms[ms.length >> 1]} ms · p95 ${ms[Math.floor(ms.length * 0.95)]} ms`);
-    for (const x of r.filter((y) => !y.ok)) console.log(`[interprete eval] ${chat || 'ari'} FALLA (${x.ctx}) «${x.texto}» esperaba ${x.esperado} · dio ${x.dio} · entendió: ${x.entendido.slice(0, 140)}`);
+    console.log(`[interprete eval] ${chat === undefined ? 'como en el chat' : chat || 'el de Ari'}, ${grupo}: ${bien} de ${r.length} bien · mediana ${ms[ms.length >> 1]} ms · p95 ${ms[Math.floor(ms.length * 0.95)]} ms`);
+    for (const x of r.filter((y) => !y.ok)) console.log(`[interprete eval] ${chat === undefined ? 'chat' : chat || 'ari'} FALLA (${x.ctx}) «${x.texto}» esperaba ${x.esperado} · dio ${x.dio} · entendió: ${x.entendido.slice(0, 140)}`);
   }
   console.log('[interprete eval] fin');
 }

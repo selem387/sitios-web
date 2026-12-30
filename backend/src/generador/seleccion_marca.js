@@ -114,6 +114,17 @@ export function opcionesFuente({ brief = {}, paleta = null, mostradas = [] } = {
   return { opciones: lista, recomendada: lista[0]?.letra || null, disenador: LETRAS[lista.length], agotadas: todas.length <= POR_IMAGEN };
 }
 
+/** Letras sueltas para una parte de la página (30-dic-2026): los textos, el menú y los botones llevan letras hechas para leerse chicas. */
+export function opcionesLetraParte({ brief = {}, paleta = null, parte = 'menu', mostradas = [] } = {}) {
+  const no = new Set(mostradas.map((x) => String(x).toLowerCase()));
+  const pares = paresCandidatos({ brief, paleta });
+  // "Más moderno" no es otra letra con remates.
+  const sinRemates = ['minimalista', 'fresco', 'tecnologico'].includes(brief?.marca?.estilo) && parte !== 'titulos';
+  const familias = [...new Set(pares.flatMap((p) => (parte === 'titulos' ? [p.titulos] : [p.cuerpo])))].filter((f) => f && !no.has(f.toLowerCase()) && !(sinRemates && /serif|newsreader|petrona|gloock|bodoni|marcellus|italiana/i.test(f)));
+  const lista = familias.slice(0, POR_IMAGEN).map((f, i) => ({ letra: LETRAS[i], id: f, titulos: f, cuerpo: f, estilo: pares.find((p) => p.titulos === f || p.cuerpo === f)?.estilo }));
+  return { opciones: lista, recomendada: lista[0]?.letra || null, disenador: LETRAS[lista.length] };
+}
+
 /** Por qué se recomienda una pareja de letras (una línea para el cliente). */
 export function porQueFuente(par = {}) {
   const e = { calido: 'cercana y cálida', fresco: 'fresca y actual', elegante: 'elegante sin perder claridad', minimalista: 'limpia y moderna', lujo: 'de lujo y con presencia',
@@ -162,6 +173,15 @@ export function htmlFuentes({ opciones = [], recomendada = null, disenador = 'E'
   return `<!doctype html><html lang="es"><head><meta charset="utf-8"><link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Onest:wght@400;600;700&display=swap"><link rel="stylesheet" href="${esc(urlFuentes(opciones.map((o) => ({ titulos: o.titulos, cuerpo: o.cuerpo }))))}"><style>${CSS_BASE}</style></head><body>
 <h1>Letras para ${esc(negocio || 'tu página')}</h1><p class="sub">Respóndeme con la letra que más te guste</p>
 <div class="g">${opciones.map(tarjeta).join('')}<div class="c"><span class="l">${disenador}</span><div class="dis"><b>Que lo decida el diseñador</b><span>Uso la letra de cada diseño tal como fue creado</span></div></div></div></body></html>`;
+}
+
+/** Imagen de letras para una sola parte: cada una escrita con lo que dice esa parte de su página. */
+export function htmlLetrasParte({ opciones = [], recomendada = null, disenador = 'E', negocio = '', paleta = null, muestra = '', nombre = 'el menú' } = {}) {
+  const c = paleta?.colores || { marca: '#1C1C1C', acento: '#1C1C1C', fondo: '#FFFFFF', texto: '#2A2A2A' };
+  const tarjeta = (o) => `<div class="c"><span class="l">${o.letra}</span>${o.letra === recomendada ? '<span class="rec">Recomendada</span>' : ''}<div style="background:${c.fondo};padding:54px 14px 18px;min-height:128px;font-family:'${o.titulos}',sans-serif;font-size:17px;line-height:1.5;color:${c.marca};overflow-wrap:anywhere">${esc(muestra)}</div><div class="n">${esc(o.titulos)}</div></div>`;
+  return `<!doctype html><html lang="es"><head><meta charset="utf-8"><link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Onest:wght@400;600;700&display=swap"><link rel="stylesheet" href="${esc(urlFuentes(opciones.map((o) => ({ titulos: o.titulos, cuerpo: o.cuerpo }))))}"><style>${CSS_BASE}</style></head><body>
+<h1>Letras para ${esc(nombre)}${negocio ? ` de ${esc(negocio)}` : ''}</h1><p class="sub">Respóndeme con la letra que más te guste</p>
+<div class="g">${opciones.map(tarjeta).join('')}<div class="c"><span class="l">${disenador}</span><div class="dis"><b>La original del diseño</b><span>Dejo la letra con la que se hizo tu página</span></div></div></div></body></html>`;
 }
 
 /** Blanco o casi negro, el que se lea mejor sobre el color dado. */

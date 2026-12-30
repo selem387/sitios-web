@@ -84,7 +84,8 @@ function sinRepetidos(pedidos) {
 }
 
 /** Suma un pedido del cliente. Devuelve {nuevo, enCurso} para que Ari conteste acorde. */
-export async function registrarPedido(entrevistaId, { texto = '', media = [], sinLogo = false }) {
+// sigue=false: es un pedido nuevo, no la respuesta a la pregunta abierta; no se arrastra lo anterior.
+export async function registrarPedido(entrevistaId, { texto = '', media = [], sinLogo = false, sigue = true }) {
   await migrar();
   // sinLogo (3-dic-2026, caso Tacuara): el logo ya se arregló aparte; se quita de este pedido y de los que arrastra,
   // porque el editor no puede tocar el archivo del logo y volvía a preguntar por él.
@@ -100,11 +101,11 @@ export async function registrarPedido(entrevistaId, { texto = '', media = [], si
   const pedido = [{ texto: String(texto || '').slice(0, 2000), media, t: new Date().toISOString() }];
   const enCurso = (await q(`SELECT 1 FROM cambios_sitio WHERE entrevista_id=$1 AND estado='aplicando' LIMIT 1`, [entrevistaId])).rowCount > 0;
   const upd = await q(`UPDATE cambios_sitio SET pedidos = pedidos || $2::jsonb, aplicar_en = now() + make_interval(secs => $3), actualizado = now()
-                       WHERE id = (SELECT id FROM cambios_sitio WHERE entrevista_id=$1 AND estado='pendiente' ORDER BY id DESC LIMIT 1) RETURNING id`,
+                       WHERE id = (SELECT id FROM cambios_sitio WHERE entrevista_id=$1 AND estado='pendiente' AND pedidos->0->'marca' IS NULL ORDER BY id DESC LIMIT 1) RETURNING id`,
   [entrevistaId, JSON.stringify(pedido), ESPERA_S]);
   if (upd.rowCount) return { nuevo: false, enCurso, id: upd.rows[0].id };
   // Respuesta a una pregunta de Ari: se arrastra el pedido anterior para que el cambio se entienda completo.
-  const preg = (await q(`UPDATE cambios_sitio SET estado='contestada', actualizado=now()
+  const preg = !sigue ? null : (await q(`UPDATE cambios_sitio SET estado='contestada', actualizado=now()
                          WHERE id = (SELECT id FROM cambios_sitio WHERE entrevista_id=$1 AND estado='preguntar' AND actualizado > now() - interval '2 days' ORDER BY id DESC LIMIT 1)
                          RETURNING pedidos, plan`, [entrevistaId])).rows[0];
   const pregTxt = sinLogo ? (await import('../generador/materiales.js')).sinPedidoLogo(preg?.plan?.pregunta || '') : (preg?.plan?.pregunta || '');
@@ -116,20 +117,103 @@ export async function registrarPedido(entrevistaId, { texto = '', media = [], si
   return { nuevo: true, enCurso, id: ins.rows[0].id };
 }
 
+/**
+ * Paleta o letra que el cliente eligió con las imágenes: va a la misma fila que los demás cambios (30-dic-2026, caso Tacuara:
+ * se guardaba aparte, mientras el editor trabajaba en otro pedido, y Ari decía "Listo" sin haberla visto en la página).
+ * Con `queja` se vuelve a revisar y, si hace falta, se pone otra vez.
+ */
+export async function registrarMarca(entrevistaId, el, { queja = false, texto = '' } = {}) {
+  await migrar();
+  const enCurso = (await q(`SELECT 1 FROM cambios_sitio WHERE entrevista_id=$1 AND estado IN ('aplicando','pendiente') LIMIT 1`, [entrevistaId])).rowCount > 0;
+  const { instruccionCambio } = await import('./reseleccion.js');
+  const ins = await q(`INSERT INTO cambios_sitio (entrevista_id, pedidos) VALUES ($1, $2::jsonb) RETURNING id`,
+    [entrevistaId, JSON.stringify([{ texto: texto || instruccionCambio(el), media: [], t: new Date().toISOString(), marca: el, ...(queja ? { queja: true } : {}) }])]);
+  setTimeout(() => cronCambios().catch((err) => console.error('cambios', err)), 200).unref?.();
+  return { enCurso, id: ins.rows[0].id };
+}
+
+const sinPreguntas = (pedidos = []) => pedidos.filter((p) => !/^\(Ari pregunt[oó]:/.test(p.texto || '') && !p.auto);
+/** Último cambio que el cliente pidió para su página (sin los ajustes automáticos), o null. */
+export async function ultimoCambio(entrevistaId) {
+  await migrar();
+  const c = (await q(`SELECT * FROM cambios_sitio WHERE entrevista_id=$1 AND estado <> 'contestada' AND NOT (pedidos @> '[{"auto": true}]'::jsonb) ORDER BY id DESC LIMIT 1`, [entrevistaId])).rows[0];
+  if (!c) return null;
+  const abierta = c.estado === 'preguntar' && Date.now() - new Date(c.actualizado).getTime() < 2 * 864e5 ? (c.plan?.pregunta || null) : null;
+  return { id: c.id, estado: c.estado, pedidos: c.pedidos, marca: c.pedidos?.[0]?.marca || null, resumen: c.plan?.resumen_cliente || '', vista: c.resultado?.vista || null, revertido: c.resultado?.revertido || null, queja: !!c.pedidos?.[0]?.queja || !!c.resultado?.queja, pregunta: abierta, actualizado: c.actualizado };
+}
+
+const COMO_VA = { pendiente: 'por aplicarse', aplicando: 'aplicándose en este momento', aplicado: 'aplicado', preguntar: 'detenido: Ari le hizo una pregunta', equipo: 'pasado al equipo', fallo: 'no se pudo', revertido: 'deshecho' };
+/** Lo que la IA necesita saber de su página para entender "no cambió", "sigue igual" o la respuesta a una pregunta. */
+export async function contextoPagina(entrevistaId) {
+  const u = await ultimoCambio(entrevistaId).catch(() => null);
+  if (!u) return 'ÚLTIMO CAMBIO A SU PÁGINA: (ninguno todavía)';
+  const min = Math.max(0, Math.round((Date.now() - new Date(u.actualizado).getTime()) / 60000));
+  return [`ÚLTIMO CAMBIO A SU PÁGINA (hace ${min} min, ${COMO_VA[u.estado] || u.estado}): ${sinPreguntas(u.pedidos).map((p) => p.texto).filter(Boolean).join(' / ').slice(0, 700)}`,
+    u.pregunta ? `PREGUNTA ABIERTA DEL EDITOR DE SU PÁGINA: ${u.pregunta.slice(0, 700)}` : ''].filter(Boolean).join('\n');
+}
+
+/**
+ * El cliente dice que su último cambio no se ve: se vuelve a revisar ESE cambio, sin pedirle que lo explique otra vez.
+ * → texto para el cliente, o null si no hay ningún cambio del que quejarse.
+ */
+export async function atenderQueja(entrevistaId, texto = '') {
+  const u = await ultimoCambio(entrevistaId);
+  if (!u || u.estado === 'revertido') return null;
+  await db.evento(entrevistaId, 'cambio_no_se_ve', { texto: String(texto).slice(0, 300), cambio_id: u.id, estado: u.estado }).catch(() => {});
+  if (['pendiente', 'aplicando'].includes(u.estado)) return 'Todavía lo estoy aplicando 👍 En cuanto lo vea en tu página te aviso aquí.';
+  if (u.estado === 'equipo') return 'Tu cambio ya lo tiene el equipo, con todo lo que me escribiste; en cuanto lo terminen te aviso aquí. Si me mandas una captura de cómo lo ves tú, también se las paso.';
+  if (u.revertido && !u.queja) {
+    // Se queja de algo que se deshizo: volver a encolarlo desharía otro cambio más viejo.
+    await q(`UPDATE cambios_sitio SET resultado = COALESCE(resultado,'{}'::jsonb) || '{"queja":true}'::jsonb WHERE id=$1`, [u.id]);
+    const sv = (await q(`SELECT * FROM sitios_vivos WHERE entrevista_id=$1 ORDER BY id DESC LIMIT 1`, [entrevistaId]).catch(() => ({ rows: [] }))).rows[0];
+    const S = await import('../panel/sitios.js');
+    return `Ya quité ese cambio y tu página está como antes de él. Si en tu pantalla sigue igual, ábrela con esta liga, que trae la versión nueva:${sv ? `\n${S.urlPublica(sv, { previa: !sv.url_publica && !sv.dominio })}?v=${sv.version}` : ''}\n\nSi hay algo más que quieras regresar, dime qué parte.`;
+  }
+  if (u.queja) {
+    // Ya se revisó otra vez y sigue diciendo que no: no se repite lo mismo, lo ve una persona.
+    await avisarEquipo('El cliente dice que su cambio no se ve', `Entrevista ${entrevistaId}, cambio ${u.id}\n${sinPreguntas(u.pedidos).map((p) => `- ${p.texto}`).join('\n')}\nDice: ${texto}`, entrevistaId).catch(() => {});
+    await q(`UPDATE cambios_sitio SET estado='equipo', actualizado=now() WHERE id=$1`, [u.id]);
+    return `${u.vista?.ok && u.vista.revisada ? 'Ya lo revisé dos veces desde aquí y lo veo aplicado, así que' : 'Ya lo revisé otra vez y no me queda claro qué falta, así que'} se lo pasé al equipo para que lo vea contigo. ¿Me mandas una captura de cómo la ves tú? Con eso lo encontramos más rápido.`;
+  }
+  if (u.marca) {
+    await registrarMarca(entrevistaId, u.marca, { queja: true, texto });
+    const { queEligio } = await import('../panel/cambios_vivo.js');
+    return `Gracias por avisarme. Voy a abrir tu página otra vez para ver si de verdad tiene ${queEligio(u.marca)}; si no, la vuelvo a poner. Te digo aquí lo que encuentre.`;
+  }
+  const previos = sinPreguntas(u.pedidos);
+  await q(`INSERT INTO cambios_sitio (entrevista_id, pedidos) VALUES ($1, $2::jsonb)`, [entrevistaId, JSON.stringify([
+    ...previos.map((p, i) => (i ? p : { ...p, queja: true })),
+    { texto: `(El cliente dice que este cambio no se ve en su página: "${String(texto).slice(0, 300)}". Compara el pedido con CONTENIDO ACTUAL y HTML ACTUAL, encuentra qué falta y hazlo; no le pidas que lo explique otra vez.)`, media: [], t: new Date().toISOString() }])]);
+  if (u.estado === 'preguntar') await q(`UPDATE cambios_sitio SET estado='contestada', actualizado=now() WHERE id=$1`, [u.id]);
+  setTimeout(() => cronCambios().catch((err) => console.error('cambios', err)), 200).unref?.();
+  return 'Gracias por avisarme. Voy a revisar qué faltó de ese cambio y lo corrijo; en unos minutos te digo aquí cómo quedó.';
+}
+
 /* ------------------------------------------------------------------ */
 /* Clasificar el mensaje del cliente (después de ver su página)        */
 /* ------------------------------------------------------------------ */
 
+// Lo que no es un cambio nuevo a la página, dicho igual para las dos Ari que lo leen (aquí y en propuestas_cambios.js).
+export const INTENCIONES_PAGINA = {
+  no_se_ve: `- "no_se_ve": dice que un cambio que ya pidió no se hizo, no se nota o sigue igual ("no cambió", "sigue igual", "no lo veo", "otra vez lo mismo"). Se refiere al ÚLTIMO CAMBIO A SU PÁGINA, aunque ahí mismo haya otra pregunta abierta. Si además pide algo distinto y concreto, es "cambio".`,
+  direccion: `- "direccion": quiere ver su página en su propia dirección de internet o dominio, pregunta cómo publicarla ahí, o avisa que ya hizo el cambio en su dominio ("montar el sitio en minegocio.com", "ponla en mi dominio", "ya cambié el registro"). Nunca es un cambio a la página, aunque haya una pregunta abierta del editor. Cambiar el domicilio, el correo o una liga que se ve en la página sí es "cambio".`,
+  fuera: `- "fuera_de_la_pagina": pide algo que no se hace editando su página (crear correos con su dominio, facturas, campañas, dar de alta su negocio en Google, programar un sistema aparte). En "respuesta" dile con sencillez que eso no se hace desde aquí y qué sí puedes hacer con su página. No le pidas que lo explique de otra forma.`,
+};
 const ESQUEMA_CLASE = {
   type: 'object',
   properties: {
-    tipo: { type: 'string', enum: ['cambio', 'ver_opciones', 'nuevas_opciones', 'sin_detalle', 'otro'] },
-    respuesta: { type: 'string', description: 'Solo si tipo=otro: respuesta breve y cálida de Ari (1–2 frases).' },
+    tipo: { type: 'string', enum: ['cambio', 'no_se_ve', 'direccion', 'ver_opciones', 'nuevas_opciones', 'sin_detalle', 'fuera_de_la_pagina', 'otro'] },
+    responde: { type: 'boolean', description: 'Solo si tipo=cambio: true si contesta la PREGUNTA ABIERTA DEL EDITOR o completa ese mismo pedido; false si pide otra cosa.' },
+    dominio: { type: 'string', description: 'Solo si tipo=direccion: la dirección tal cual la escribió, sin https:// ni www.' },
+    respuesta: { type: 'string', description: 'Solo si tipo=otro o fuera_de_la_pagina: respuesta breve y cálida de Ari (1–2 frases).' },
   },
   required: ['tipo'],
 };
 const SISTEMA_CLASE = `Eres Ari. El cliente ya tiene su página web lista y te escribe. Clasifica su ÚLTIMO mensaje:
 - "cambio": pide o describe algo concreto que quiere cambiar, quitar, agregar o corregir en su página (textos, fotos, colores, datos, secciones, letra, botones…), contesta una pregunta tuya sobre un cambio, o pide dejar algo como estaba.
+${INTENCIONES_PAGINA.no_se_ve}
+${INTENCIONES_PAGINA.direccion}
+${INTENCIONES_PAGINA.fuera}
 - "ver_opciones": quiere cambiar el DISEÑO COMPLETO de su página (no un detalle) o volver a ver sus opciones para elegir otra: "dame las demás opciones", "quiero ver de nuevo las versiones", "quiero otro diseño", "cambia el diseño de mi página", "me sigue mostrando el primero que elegí", "quiero que se vea como esta página <liga de otro sitio>", "quiero una página con ese estilo…". Si ya dice cuál de SUS opciones quiere (una letra A–F, el nombre de una opción o un enlace a sus propuestas /p/…/A-F), es "cambio".
 - "nuevas_opciones": ninguna de sus opciones de diseño le convence y quiere opciones NUEVAS/distintas ("ninguna", "ninguna me gusta", "quiero otras", "hazme otras opciones", "ninguna se parece a la página que te mandé"), sobre todo si ya le mostraste sus opciones.
 - "sin_detalle": dice que quiere hacer cambios/correcciones pero todavía no dice cuáles.
@@ -138,12 +222,13 @@ Si hay un cambio en curso o una pregunta tuya abierta, un mensaje corto como "la
 Si pregunta por la página con sus correcciones o cuándo quedan los cambios que ya mandó antes, es "cambio" (se aplican los que mandó).`;
 
 export async function clasificarMensaje(entrevistaId, texto, { abierto = false } = {}) {
-  const previos = await db.ultimosMensajes(entrevistaId, 6).catch(() => []);
-  const historial = previos.map((m) => `${m.rol === 'cliente' ? 'Cliente' : 'Ari'}: ${(m.transcripcion || m.contenido || '').slice(0, 400)}`).join('\n');
+  const previos = await db.ultimosMensajes(entrevistaId, 10).catch(() => []);
+  const historial = previos.map((m) => `${m.rol === 'cliente' ? 'Cliente' : 'Ari'}: ${(m.transcripcion || m.contenido || '').slice(0, 700)}`).join('\n');
+  const pagina = await contextoPagina(entrevistaId).catch(() => '');
   try {
     const r = await pedirJSON({
       model: MODELO_MEMORIA, max_tokens: 300, system: SISTEMA_CLASE, schema: ESQUEMA_CLASE,
-      contenido: `Cambio en curso o pregunta abierta: ${abierto ? 'sí' : 'no'}\nÚLTIMOS MENSAJES:\n${historial || '(ninguno)'}\n\nÚLTIMO MENSAJE DEL CLIENTE: ${texto}`,
+      contenido: `Cambio en curso o pregunta abierta: ${abierto ? 'sí' : 'no'}\n${pagina}\nÚLTIMOS MENSAJES:\n${historial || '(ninguno)'}\n\nÚLTIMO MENSAJE DEL CLIENTE: ${texto}`,
     });
     return r.data;
   } catch (err) {
@@ -508,6 +593,12 @@ const repetidas = (html) => { const ids = texto(html).match(/wp-image-(\d+)/g) |
 /* ------------------------------------------------------------------ */
 
 async function noPude(c, e, resultado) {
+  const { yaSeDijo } = await import('../panel/cambios_vivo.js');
+  if (c.pedidos.length > 1 && await yaSeDijo(c.entrevista_id, NO_PUDE)) {
+    await guardar(c.id, { estado: 'equipo', resultado });
+    await avisarEquipo('Un cambio de página no salió en dos intentos', `Cambio ${c.id} (entrevista ${c.entrevista_id})\n${c.pedidos.map((p) => `- ${p.texto}`).join('\n')}`, c.entrevista_id).catch(() => {});
+    return avisar(c.entrevista_id, 'Lo intenté otra vez y tampoco me salió. No te hago repetirlo: ya se lo pasé al equipo con lo que me escribiste. Tu página sigue como estaba, y mientras puedes pedirme otra cosa.', { evento: 'cambios_sitio', datos: { cambio_id: c.id, repetido: true } });
+  }
   await guardar(c.id, { estado: 'preguntar', plan: { ...(c.plan || {}), pregunta: NO_PUDE }, resultado });
   return avisar(e?.id || c.entrevista_id, NO_PUDE, { evento: 'cambios_sitio', datos: { cambio_id: c.id } });
 }
@@ -660,7 +751,9 @@ export async function cronCambios() {
           continue;
         }
         await avisarEquipo('Error al aplicar cambios de página', `Cambio ${c.id} (entrevista ${c.entrevista_id}): ${err.message}\nPedido:\n${c.pedidos.map((p) => `- ${p.texto}`).join('\n')}`, c.entrevista_id).catch(() => {});
-        await noPude(c, null, { error: String(err.message || err).slice(0, 800) }).catch(() => {});
+        // Si ya se le contestó por este cambio, no se le manda otro mensaje por el error de después.
+        const est = (await q(`SELECT estado FROM cambios_sitio WHERE id=$1`, [c.id]).catch(() => ({ rows: [] }))).rows[0]?.estado;
+        if (est === 'aplicando') await noPude(c, null, { error: String(err.message || err).slice(0, 800) }).catch(() => {});
       }
     }
   } finally { corriendo = false; }

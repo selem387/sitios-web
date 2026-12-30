@@ -99,9 +99,8 @@ export async function prepararOpcionesNuevas(entrevistaId, { comentario = '', re
     if (!elegidas) throw new Error(`ninguna ronda pasó la revisión visual: ${JSON.stringify((ultima?.revision || []).map((x) => ({ letra: x.letra, problemas: x.problemas })) ).slice(0, 400)}`);
     const { r, pasan, revision, aj, ronda } = elegidas;
     // Se relee el brief para no pisar lo que haya cambiado mientras se generaban.
-    const e2 = await db.obtener(e.id);
     const nuevas = { estado: 'mostradas', token: r.token, opciones: pasan, textos, ronda, ajustes_marca: aj, comentario, revision: revision.map(({ letra, ok, parecido, problemas }) => ({ letra, ok, parecido, problemas })), creado: new Date().toISOString() };
-    await db.guardar(e.id, { brief: { ...e2.brief, marca: { ...e2.brief.marca, propuestas_nuevas: nuevas } } });
+    await db.q(`UPDATE entrevistas SET brief = jsonb_set(brief, '{marca}', COALESCE(brief->'marca','{}'::jsonb) || jsonb_build_object('propuestas_nuevas', $2::jsonb)), actualizado=now() WHERE id=$1`, [e.id, JSON.stringify(nuevas)]);
     await db.evento(e.id, 'opciones_nuevas', { token: r.token, ronda, ligas, estilo: dir?.estilo || null, enviadas: pasan.map((o) => o.letra) });
     if (!enviar) return;
     await enviarOpcionesNuevas(e.id);
@@ -136,6 +135,8 @@ export const opcionesNuevasPendientes = (brief) => (brief?.marca?.propuestas_nue
  * Pasa la ronda nueva a ser la propuesta del sitio con la letra elegida. Devuelve el brief anterior (para deshacer).
  */
 export async function adoptarOpcionNueva(e, letra) {
+  // En la fila de sus mensajes: si está contestando la entrevista en ese momento, ese turno no regresa lo de antes.
+  return enFila(e, async () => {
   const actual = await db.obtener(e.id);
   const nuevas = opcionesNuevasPendientes(actual.brief);
   if (!nuevas || !nuevas.opciones.some((o) => o.letra === letra)) return null;
@@ -147,9 +148,17 @@ export async function adoptarOpcionNueva(e, letra) {
     propuestas_nuevas: null,
   };
   await db.guardar(e.id, { brief: { ...actual.brief, marca } });
-  return actual.brief;
+  return { marca: actual.brief.marca || {}, claves: [...new Set([...Object.keys(ajustes), 'propuestas', 'propuestas_nuevas'])] };
+  });
 }
+const enFila = async (e, f) => (e.usuario_id ? (await import('../entrevista/agente.js')).enSerie(e.usuario_id, f) : f());
 
-export async function restaurarBrief(e, briefAnterior) {
-  if (briefAnterior) await db.guardar(e.id, { brief: briefAnterior });
+/** Regresa solo lo que cambió adoptarOpcionNueva; lo que el cliente haya contestado mientras tanto se queda. */
+export async function restaurarBrief(e, previo) {
+  if (!previo) return;
+  await enFila(e, async () => {
+    const actual = await db.obtener(e.id), marca = { ...(actual.brief.marca || {}) };
+    for (const k of previo.claves) if (previo.marca[k] === undefined) delete marca[k]; else marca[k] = previo.marca[k];
+    await db.guardar(e.id, { brief: { ...actual.brief, marca } });
+  });
 }

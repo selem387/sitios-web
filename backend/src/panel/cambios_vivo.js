@@ -8,15 +8,17 @@
 import * as db from '../entrevista/db.js';
 import { pedirJSON } from '../entrevista/claude.js';
 import { avisar, avisarEquipo } from '../entrevista/avisos.js';
-import { ANCHOS, tamanoSinCambio, problemasHuerfanas, textoMedidas, problemasParaCliente, mensajeConfirmacion, selectoresVerificar } from './verificacion.js';
+import { ANCHOS, tamanoSinCambio, problemasHuerfanas, textoMedidas, problemasParaCliente, mensajeConfirmacion, selectoresDelCambio, idsDePagina, diferenciasDePagina, comprobarLetra } from './verificacion.js';
 import { procesarMateriales } from '../generador/materiales.js';
 import { config } from '../config.js';
-import { SECCIONES, urlBase, limpiarSeccion, contenidoActual, disenoElegido, renderSitio, invalidar, porId, conDisenoActivo, letraActiva, versionesDe, urlVersion } from './sitios.js';
+import { SECCIONES, urlBase, limpiarSeccion, contenidoActual, disenoElegido, parDelDiseno, renderSitio, invalidar, porId, conDisenoActivo, letraActiva, versionesDe, urlVersion, urlPublica, modificarContenido, aplicarMarcaVersion } from './sitios.js';
+import { mezclar, igual } from './mezcla.js';
 import { separarPrecio } from './reinterpretar.js';
 import { validarEdiciones } from './ediciones.js';
 import { conservarFotosMenu, editaContenido, textosVisibles, normal, esMenuV2 } from './contenido_extra.js';
 import { validarEstructura, textoDe } from './estructura.js';
 import { opcionesNuevasPendientes, adoptarOpcionNueva, restaurarBrief } from './rediseno.js';
+import { instruccionCambio, NOMBRE_PARTE } from '../entrevista/reseleccion.js';
 import { CLASE_MINUS, CLASE_MAYUS } from '../generador/opciones/letras.js';
 
 const RE_ELIGE_LETRA = new RegExp(`^(?:quiero\\s+|me\\s+gusta\\s+|elijo\\s+|prefiero\\s+)?(?:la\\s+)?(?:opci[oó]n\\s+)?(${CLASE_MINUS})\\s*[.!]*$`, 'i');
@@ -137,11 +139,24 @@ async function guardar(id, cambios) {
 async function noPude(c, e, resultado, { silencioso = false } = {}) {
   // Si se sabe qué parte no se pudo, se le dice al cliente cuál; si no, el mensaje general. Siempre pide explicarlo de otra forma.
   const partes = (resultado?.no_pude || []).filter(Boolean);
-  const texto = partes.length ? `No pude hacer esto en tu página 😔: ${partes.join('; ')}.\n¿Me lo explicas de otra forma o me dices qué prefieres?` : NO_PUDE;
+  let texto = partes.length ? `No pude hacer esto en tu página 😔: ${partes.join('; ')}.\n¿Me lo explicas de otra forma o me dices qué prefieres?` : NO_PUDE;
   // Se conserva el plan que se intentó (para revisar después) y se agrega la pregunta.
   if (silencioso) { await q(`UPDATE cambios_sitio SET estado='auto_fallo', resultado=$2, actualizado=now() WHERE id=$1`, [c.id, JSON.stringify(resultado)]); return null; }
-  await q(`UPDATE cambios_sitio SET estado='preguntar', plan = COALESCE(plan,'{}'::jsonb) || $2::jsonb, resultado=$3, actualizado=now() WHERE id=$1`, [c.id, JSON.stringify({ pregunta: texto }), JSON.stringify(resultado)]);
+  // Pedirle dos veces lo mismo no ayuda (30-dic-2026, caso Tacuara: el mismo "No pude…" dos veces seguidas): la segunda
+  // vez se le dice qué se intentó y lo toma el equipo.
+  if (c.pedidos.length > 1 && await yaSeDijo(e.id, texto)) {
+    const pedido = c.pedidos.filter((p) => !/^\(Ari pregunt[oó]:/.test(p.texto || '')).map((p) => p.texto || '').filter(Boolean).at(-1) || '';
+    await avisarEquipo('Un cambio de página no salió en dos intentos', `${e.brief?.negocio?.nombre || e.id}\nPedido:\n${c.pedidos.map((p) => `- ${p.texto}`).join('\n')}\n\n${JSON.stringify(resultado || {}).slice(0, 1200)}`, e.id).catch(() => {});
+    await guardar(c.id, { estado: 'equipo', resultado });
+    return avisar(e.id, `Lo intenté otra vez y tampoco me salió${pedido ? `: «${pedido.slice(0, 160)}»` : ''}. No te hago repetirlo: ya se lo pasé al equipo con lo que me escribiste. Tu página sigue como estaba, y mientras puedes pedirme otra cosa.`, { evento: 'cambios_sitio', datos: { cambio_id: c.id, repetido: true } });
+  }
+  await q(`UPDATE cambios_sitio SET estado='preguntar', plan = COALESCE(plan,'{}'::jsonb) || $2::jsonb, resultado=$3, actualizado=now() WHERE id=$1`, [c.id, JSON.stringify({ pregunta: texto, no_pude_general: true }), JSON.stringify(resultado)]);
   return avisar(e.id, texto, { evento: 'cambios_sitio', datos: { cambio_id: c.id, no_pude: JSON.stringify(resultado || {}).slice(0, 1500) } });
+}
+/** ¿Ari ya le mandó este mismo texto hace poco (sus últimos mensajes de la última hora)? */
+export async function yaSeDijo(entrevistaId, texto) {
+  const r = await q(`SELECT contenido FROM (SELECT contenido, creado FROM mensajes WHERE entrevista_id=$1 AND rol='agente' AND tipo='texto' ORDER BY id DESC LIMIT 6) m WHERE creado > now() - interval '1 hour'`, [entrevistaId]);
+  return r.rows.some((m) => normP(m.contenido) === normP(texto));
 }
 
 async function conversacion(e, sv) {
@@ -176,7 +191,7 @@ async function estadoActual(e, sv) {
   const propuestas = (prop.opciones || []).map((o) => ({ letra: o.letra || o.etiqueta, nombre: o.nombre, tipografia: o.tipografia, url: o.url, nueva: !!nuevas }));
   const propuesta = nuevas ? null : (dz.propuesta || prop.elegido);
   const fuentes = dz.fuentes || propuestas.find((o) => o.letra === propuesta)?.tipografia || (e.brief?.marca?.propuestas?.opciones || []).find((o) => (o.letra || o.etiqueta) === (dz.propuesta || e.brief?.marca?.propuestas?.elegido))?.tipografia || null;
-  return { ediciones: Array.isArray(dz.ediciones) ? dz.ediciones : [], contenido, paleta, fotos, referencias, css: dz.css || '', estructura: dz.estructura || null, propuestas, propuesta, fuentes, html, htmlCompleto: htmlCompleto || html, htmlBase };
+  return { ediciones: Array.isArray(dz.ediciones) ? dz.ediciones : [], contenido, paleta, fotos, referencias, css: dz.css || '', estructura: dz.estructura || null, propuestas, propuesta, fuentes, letrasPartes: dz.letras_partes || null, html, htmlCompleto: htmlCompleto || html, htmlBase };
 }
 
 /** CSS propio: sin importar nada externo ni scripts, tamaño acotado. Devuelve errores. */
@@ -204,7 +219,7 @@ async function planear(e, act, pedidos, conv, errores) {
     `SECCIONES EN LA PÁGINA (ids, en orden): portada, ${[...(act.htmlCompleto || '').matchAll(/<section\b[^>]*\sid="([^"]+)"/g)].map((m) => m[1]).join(', ')}. Si el cliente menciona una sección que no está, dilo en no_pude (o pregunta).`,
     `ESTRUCTURA ACTUAL: ${JSON.stringify(act.estructura || {})}`,
     `PROPUESTAS (puede cambiar a otra)${act.propuestas[0]?.nueva ? ' — son las 6 NUEVAS que le mandé; si dice una letra es de estas' : ''}: ${act.propuestas.map((o) => `${o.letra}${o.letra === act.propuesta ? ' (la actual)' : ''}: ${o.nombre} · letras ${o.tipografia?.titulos}/${o.tipografia?.cuerpo}${o.url ? ` · ${o.url}` : ''}`).join(' | ') || '(no hay)'}`,
-    `LETRA ACTUAL: ${JSON.stringify(act.fuentes || {})}`,
+    `LETRA ACTUAL: ${JSON.stringify(act.fuentes || {})}${act.letrasPartes ? ` · el cliente eligió aparte la de: ${JSON.stringify(act.letrasPartes)}` : ''}`,
     `HTML ACTUAL DE LA PÁGINA (tal cual se ve, con las ediciones anteriores ya aplicadas; de aquí copias "buscar"):\n${act.html || '(no disponible)'}`,
     // URL incluida (10-dic-2026): sin ella el editor no podía armar secciones nuevas con fotos y le pedía al cliente
     // "subirlas" aunque ya estaban en el sistema.
@@ -313,23 +328,39 @@ function validar(plan, act, fuentes, pedidoTexto = '') {
   return { secciones, paleta, estructura, ediciones, errores };
 }
 
-/** Escribe el contenido y las fotos; devuelve el sitio actualizado. */
-async function escribir(sv, e, { secciones = {}, quitar = [], diseno, fotos, usar = {} }) {
-  const k = { ...(sv.contenido || {}) };
-  for (const [s, v] of Object.entries(secciones)) { if (v === null) delete k[s]; else k[s] = v; }
-  if (diseno !== undefined) {
-    // Varias versiones (24-nov-2026): cambiar de letra guarda la versión que deja de estar activa y recupera la nueva.
-    const elegido = e.brief?.marca?.propuestas?.elegido;
-    const nz = diseno === null ? (elegido ? { propuesta: elegido } : null) : diseno;
-    if (!nz) delete k.diseno;
-    else { const n = conDisenoActivo(k, nz, { letraAntes: letraActiva(sv, e.brief) }); k.diseno = n.diseno; if (n.disenos) k.disenos = n.disenos; else delete k.disenos; }
-  }
-  if (fotos !== undefined) { if (fotos === null) delete k.fotos; else k.fotos = fotos; }
-  for (const s of quitar) delete k[s];
+/**
+ * Escribe el contenido y las fotos; devuelve el sitio actualizado. Solo toca lo que cambió respecto a `base` (lo que había
+ * cuando empezó el trabajo): lo que alguien haya guardado mientras tanto (otra letra, un precio en el panel) se conserva.
+ * deshacer: regresa un intento; si alguien ya volvió a cambiar esa misma parte, se queda lo de ahora.
+ */
+const CHOQUE = 'otra persona guardó esa misma sección';
+export async function escribir(sv, e, { secciones = {}, diseno, fotos, usar = {} }, { deshacer = false, base = sv.contenido || {}, siChoca = false } = {}) {
+  const fila = await modificarContenido(sv.id, (k0, fila) => {
+    // siChoca: si alguien guardó esa misma sección mientras se trabajaba, no se escribe nada y quien llama lo planea otra vez.
+    if (siChoca && Object.keys(secciones).some((s) => !igual(k0[s], base[s]))) throw new Error(CHOQUE);
+    let k = mezclar(Object.fromEntries(Object.keys(secciones).map((s) => [s, base[s]])), secciones, k0, { respetar: deshacer });
+    if (diseno !== undefined) {
+      // Varias versiones (24-nov-2026): cambiar de letra guarda la versión que deja de estar activa y recupera la nueva.
+      const elegido = e.brief?.marca?.propuestas?.elegido;
+      const nz = diseno === null ? (elegido ? { propuesta: elegido } : null) : diseno;
+      const antes = letraActiva({ contenido: base }, e.brief), activa = letraActiva(fila, e.brief);
+      if (nz?.propuesta && nz.propuesta !== antes) k = conDisenoActivo(k, nz, { letraAntes: activa });
+      else if (antes && activa && activa !== antes) {
+        // Mientras se trabajaba en una versión el cliente se pasó a otra: esto se guarda en la suya, no en la que ve ahora.
+        const dz = mezclar(base.diseno, nz, k.disenos?.[antes] || base.diseno, { respetar: deshacer });
+        k.disenos = { ...(k.disenos || {}), [antes]: { ...dz, propuesta: antes } };
+      }
+      else {
+        const dz = mezclar(base.diseno, nz, k.diseno, { respetar: deshacer });
+        if (Object.keys(dz).length) k.diseno = dz; else delete k.diseno;
+      }
+    }
+    if (fotos !== undefined) k = mezclar({ fotos: base.fotos }, { fotos }, k, { respetar: deshacer });
+    return k;
+  });
   for (const [clave, u] of Object.entries(usar)) await db.actualizarAssets(e.id, [{ clave, usar: u }]);
-  const r = await q(`UPDATE sitios_vivos SET contenido=$2::jsonb, version=version+1, actualizado=now() WHERE id=$1 RETURNING *`, [sv.id, JSON.stringify(k)]);
-  invalidar(sv.id);
-  return r.rows[0];
+  if (Object.keys(usar).length) invalidar(sv.id);
+  return fila;
 }
 
 async function revertir(c, e, sv) {
@@ -339,7 +370,13 @@ async function revertir(c, e, sv) {
     return avisar(e.id, 'Todavía no he hecho cambios a tu página, así que sigue como la viste la primera vez. ¿Qué te gustaría ajustar?', { evento: 'cambios_sitio' });
   }
   const rs = ult.respaldo.vivo;
-  await escribir(sv, e, { secciones: rs.secciones, diseno: rs.diseno, fotos: rs.fotos, usar: rs.usar });
+  // Con lo que ese cambio escribió se deshace solo ese cambio; los de antes de guardarlo (respaldo sin "escrito") regresan completos.
+  const despues = await escribir(sv, e, { secciones: rs.secciones, diseno: rs.diseno, fotos: rs.fotos, usar: rs.usar }, rs.escrito ? { base: rs.escrito, deshacer: true } : {});
+  if (igual(despues.previo, despues.contenido) && !Object.keys(rs.usar || {}).length) {
+    // Esa parte se volvió a cambiar después y no se pisa: no se dice que se deshizo algo.
+    await guardar(c.id, { estado: 'aplicado', resultado: { revertir: 'sin efecto', de: ult.id } });
+    return avisar(e.id, 'Ese último cambio ya no está así en tu página, porque esa parte se modificó después, y no quise borrar lo más nuevo. ¿Qué parte quieres regresar y cómo estaba?', { evento: 'cambios_sitio', datos: { cambio_id: c.id } });
+  }
   await guardar(ult.id, { estado: 'revertido' });
   await guardar(c.id, { estado: 'aplicado', resultado: { revertido: ult.id } });
   return avisar(e.id, `Listo, dejé tu página como estaba antes del último cambio ✅: ${urlSitio(sv)}\nSi no lo ves, recarga la página. ¿Quieres ajustar algo más?`, { evento: 'cambios_sitio', datos: { cambio_id: c.id } });
@@ -360,13 +397,24 @@ async function verificarEn(sv, ancho, { selectores = [], reglas = '', reglasAnte
   if (!r?.ok) return null;
   const j = await r.json().catch(() => null);
   if (!j || j.error) return null;
-  return { pantalla: j.pantalla || null, secciones: Object.fromEntries((j.secciones || []).map((x) => [x.sel, x.url])), cajas: j.cajas || {}, huerfanas: j.huerfanas || [] };
+  return { pantalla: j.pantalla || null, secciones: Object.fromEntries((j.secciones || []).map((x) => [x.sel, x.url])), cajas: j.cajas || {}, huerfanas: j.huerfanas || [], letras: j.letras || null };
+}
+/** Con qué letra se pinta de verdad cada parte: {titulos, cuerpo, menu, botones} (las que se pudieron medir), o null. */
+export async function letrasQueSeVen(sv) {
+  const tope = new Promise((ok) => { setTimeout(() => ok(null), 12000).unref?.(); });
+  const l = (await Promise.race([verificarEn(sv, ANCHOS[0], { sinCapturas: true }), tope]))?.letras;
+  if (!l) return null;
+  return Object.fromEntries([['titulos', l.titulos], ['cuerpo', l.textos], ['menu', l.menu], ['botones', l.botones]].filter(([, x]) => x?.[0]?.letra).map(([k, x]) => [k, x[0].letra]));
 }
 /** Computadora y celular a la vez. → {1366: {...}|null, 390: {...}|null} */
 async function verificarAmbos(sv, opts) {
   const rs = await Promise.all(ANCHOS.map((a) => verificarEn(sv, a, opts)));
   return Object.fromEntries(ANCHOS.map((a, i) => [a, rs[i]]));
 }
+const cajasDe = (d) => Object.fromEntries(ANCHOS.map((a) => [a, d?.[a]?.cajas || {}]));
+/** Problemas de la letra en computadora y celular, según lo que midió el navegador (vacío si está bien o no se pudo medir). */
+const revisarLetra = (despues, par) => [...new Set(ANCHOS.flatMap((a) => comprobarLetra(despues?.[a]?.letras, par).problemas))];
+
 /** Completa las capturas/medidas de ANTES con los selectores que todavía no tiene (el sitio está como estaba). */
 async function completarAntes(sv, antes, selectores) {
   const base = antes || Object.fromEntries(ANCHOS.map((a) => [a, null]));
@@ -385,7 +433,7 @@ async function completarAntes(sv, antes, selectores) {
 const ESQUEMA_VISTA = {
   type: 'object',
   properties: {
-    se_ve: { type: 'boolean', description: 'true si en las capturas DESPUÉS se alcanza a ver la parte de la página que el cliente pidió cambiar.' },
+    se_ve: { type: 'boolean', description: 'true si en las capturas DESPUÉS o en la lista de lo que cambió se alcanza a ver la parte que el cliente pidió cambiar.' },
     ok: { type: 'boolean', description: 'true solo si el DESPUÉS cumple lo que pidió el cliente y se ve bien en computadora y en celular.' },
     problemas: { type: 'array', items: { type: 'string' }, description: 'Qué falta o qué se ve mal, en palabras sencillas para el cliente, sin selectores ni términos técnicos (p. ej. "el logo se ve del mismo tamaño", "en celular el texto se encima con la foto").' },
   },
@@ -393,12 +441,12 @@ const ESQUEMA_VISTA = {
 };
 
 /** Compara capturas antes/después (primera pantalla y secciones, computadora y celular) y medidas contra el pedido. */
-async function revisarVista(pedidos, antes, despues, medidas = '', noPudo = [], aceptado = []) {
-  const contenido = [{ type: 'text', text: `PEDIDO DEL CLIENTE:\n${pedidos.map((p) => `- ${p.texto}`).join('\n')}\n\nCompara ANTES y DESPUÉS (computadora 1366 px y celular 390 px): la primera pantalla y cada sección indicada. "No existe" significa que esa sección no está en la página (correcto si el cliente pidió quitarla).${medidas ? `\n\nMEDIDAS REALES (ancho×alto en px, medidas en el navegador; si pidió otro tamaño y la medida no cambió, NO cumple):\n${medidas}` : ''}` }];
+async function revisarVista(pedidos, antes, despues, medidas = '', noPudo = [], aceptado = [], diferencias = []) {
+  const contenido = [{ type: 'text', text: `PEDIDO DEL CLIENTE:\n${pedidos.map((p) => `- ${p.texto}`).join('\n')}\n\nCompara ANTES y DESPUÉS (computadora 1366 px y celular 390 px): la primera pantalla y cada sección indicada. "No existe" significa que esa sección no está en la página (correcto si el cliente pidió quitarla).${medidas ? `\n\nMEDIDAS REALES (ancho×alto en px, medidas en el navegador; si pidió otro tamaño y la medida no cambió, NO cumple):\n${medidas}` : ''}${diferencias.length ? `\n\nLO QUE CAMBIÓ EN LA PÁGINA (textos, fotos y descripciones de fotos, leído de la página misma; úsalo para lo que no se nota en una captura):\n${diferencias.join('\n')}` : ''}` }];
   let imagenes = 0;
   const par = (titulo, a, d) => {
     if (imagenes >= 16) return;
-    contenido.push({ type: 'text', text: `ANTES · ${titulo}${a ? '' : ': no existe'}` });
+    contenido.push({ type: 'text', text: `ANTES · ${titulo}${a ? '' : a === undefined ? ': sin captura (no es una falla)' : ': no existe'}` });
     if (a) { contenido.push({ type: 'image', source: { type: 'url', url: a } }); imagenes++; }
     contenido.push({ type: 'text', text: `DESPUÉS · ${titulo}${d ? '' : ': no existe'}` });
     if (d) { contenido.push({ type: 'image', source: { type: 'url', url: d } }); imagenes++; }
@@ -413,11 +461,127 @@ async function revisarVista(pedidos, antes, despues, medidas = '', noPudo = [], 
   if (noPudo.length) contenido.push({ type: 'text', text: `PARTES QUE NO SE PUEDEN HACER (se le avisará al cliente; no las cuentes como falla): ${noPudo.join('; ')}` });
   try {
     const r = await pedirJSON({
-      system: 'Revisas cambios en la página web de un cliente. Dices si el DESPUÉS cumple exactamente lo que pidió y si se ve profesional: sin texto encimado ni cortado, sin desbordes horizontales, sin fotos deformadas, sin huecos raros, legible en celular. Sé estricto con lo pedido: si pidió algo más grande, más chico, en otro lugar o con otro color y en el DESPUÉS se ve igual que en el ANTES, NO cumple. Solo cuentan como falla los problemas NUEVOS o lo que no se hizo: si un problema ya se veía igual en el ANTES y no tiene que ver con el pedido, no lo pongas. Si en las capturas no se alcanza a ver la parte que pidió cambiar, pon se_ve=false.',
+      system: 'Revisas cambios en la página web de un cliente. Dices si el DESPUÉS cumple exactamente lo que pidió y si se ve profesional: sin texto encimado ni cortado, sin desbordes horizontales, sin fotos deformadas, sin huecos raros, legible en celular. Sé estricto con lo pedido: si pidió algo más grande, más chico, en otro lugar o con otro color y en el DESPUÉS se ve igual que en el ANTES, NO cumple. Solo cuentan como falla los problemas NUEVOS o lo que no se hizo: si un problema ya se veía igual en el ANTES y no tiene que ver con el pedido, no lo pongas. Si ni en las capturas ni en LO QUE CAMBIÓ EN LA PÁGINA se alcanza a ver la parte que pidió cambiar, pon se_ve=false y no lo cuentes como falla. En "problemas" habla solo de su página, nunca de las capturas ni de cómo la revisaste.',
       contenido, schema: ESQUEMA_VISTA, model: config.anthropicModel, max_tokens: 800, timeoutMs: 180000,
     });
     return { ok: !!r.data.ok, se_ve: r.data.se_ve !== false, problemas: r.data.problemas || [] };
   } catch (err) { return { ok: true, se_ve: false, problemas: [], error: err.message }; }
+}
+
+/* ---------------- Paleta o letra elegida con las imágenes (30-dic-2026) ---------------- */
+const enComillas = (x) => `*${x}*`;
+/** "la letra *X* en títulos y *Y* en textos" / "la paleta *z*" / los originales. */
+export const queEligio = ({ tipo, valor }) => (tipo === 'paleta'
+  ? (valor.disenador ? 'los colores originales del diseño' : `la paleta ${enComillas(valor.nombre.replace(/^./, (x) => x.toLowerCase()))}`)
+  : valor.parte ? (valor.disenador ? `la letra original del diseño en ${NOMBRE_PARTE[valor.parte]}` : `la letra ${enComillas(valor.familia)} en ${NOMBRE_PARTE[valor.parte]}`)
+  : (valor.disenador ? 'la letra original del diseño' : `la letra ${enComillas(valor.titulos)} en títulos y ${enComillas(valor.cuerpo)} en textos`));
+
+/** Letra con la que debe verse la página después de elegir (la elegida, o la de su diseño si pidió la original). */
+function letraEsperada(sv, brief, valor) {
+  // La original: cada diseño reparte sus letras a su modo; que ya no esté la elegida se comprueba en lo guardado, no contra una letra.
+  if (valor.disenador) return null;
+  return valor.parte ? { parte: valor.parte, familia: valor.familia } : { titulos: valor.titulos, cuerpo: valor.cuerpo };
+}
+
+const ligaDe = (sv, brief) => (versionesDe(sv, brief).length > 1 ? urlVersion(sv, letraActiva(sv, brief)) : urlPublica(sv, { previa: !sv.url_publica && !sv.dominio }));
+/** La misma liga con la versión al final: obliga al navegador a pedir la página nueva. */
+const ligaFresca = (sv, brief) => `${ligaDe(sv, brief)}?v=${sv.version}`;
+
+/**
+ * Aplica la paleta o la letra elegida y solo dice "Ya quedó" cuando la vio en la página, en computadora y en celular.
+ * Con `queja` (el cliente dice que no cambió) primero vuelve a mirar: si está bien se lo dice con lo que vio; si no, la pone otra vez.
+ */
+// La página no tiene esa parte donde se busca (hay diseños sin menú de arriba): lo hace el editor, que ve el HTML.
+const PASA_AL_EDITOR = Symbol('editor');
+async function aplicarMarcaRevisada(c, e, sv) {
+  const { marca: el, queja } = c.pedidos[0];
+  const que = queEligio(el);
+  const par = el.tipo === 'letra' ? letraEsperada(sv, e.brief, el.valor) : null;
+  const antes = queja ? null : await verificarAmbos(sv, {}).catch(() => null);
+  const mirar = async (sitio, { cambio = true } = {}) => {
+    const d = await verificarAmbos(sitio, {});
+    if (el.valor.disenador) return { medida: ANCHOS.every((a) => d[a]?.pantalla), problemas: [] };
+    if (el.tipo === 'letra') {
+      const rs = ANCHOS.map((a) => comprobarLetra(d[a]?.letras, par || {}));
+      return { medida: !!par && rs.every((x) => x.medida), sinParte: !!par?.parte && ANCHOS.every((a) => d[a]?.letras?.textos?.length && !d[a].letras[par.parte]?.length), problemas: [...new Set(rs.flatMap((x) => x.problemas))] };
+    }
+    if (!ANCHOS.every((a) => d[a]?.pantalla)) return { medida: false, problemas: [] };
+    // Si la paleta ya estaba puesta no hay un "antes" distinto con qué comparar.
+    const ia = await revisarVista([{ texto: instruccionCambio(el) }], cambio ? antes : null, d, '', []);
+    return { medida: !ia.error && ia.se_ve, problemas: ia.ok || !ia.se_ve ? [] : (ia.problemas.length ? ia.problemas : ['los colores no se ven como la paleta que elegiste']) };
+  };
+  const cierre = (sitio) => { const vers = versionesDe(sitio, e.brief); const l = letraActiva(sitio, e.brief); return vers.length > 1 ? ` (versión *${l}*)` : ''; };
+  const guardado = (dz) => (el.tipo === 'letra' && el.valor.parte ? (el.valor.disenador ? null : dz?.letras_partes?.[el.valor.parte] === el.valor.familia) : el.tipo === 'letra' ? (el.valor.disenador ? !dz?.fuentes : dz?.fuentes?.titulos === el.valor.titulos && dz?.fuentes?.cuerpo === el.valor.cuerpo) : null);
+
+  if (queja && guardado(sv.contenido?.diseno) !== false) {
+    const r = await mirar(sv).catch(() => ({ medida: false, problemas: [] }));
+    if (r.medida && !r.problemas.length) {
+      await guardar(c.id, { estado: 'aplicado', resultado: { marca: el, vista: { ok: true, revisada: true }, queja: true } });
+      return avisar(e.id, `Volví a abrir tu página en computadora y en celular y ya sale con ${que}. Si en tu pantalla sigue la de antes, ábrela con esta liga, que trae la versión nueva:\n${ligaFresca(sv, e.brief)}\n\nSi ya la ves pero no te convence, dime *otra ${el.tipo === 'letra' ? 'letra' : 'paleta'}* y te enseño más opciones.`, { evento: 'cambios_sitio', datos: { cambio_id: c.id } });
+    }
+  }
+  let nuevo = await aplicarMarcaVersion(sv, e.brief, el);
+  const previo = nuevo.previo?.diseno ?? null, escrito = { diseno: nuevo.contenido?.diseno ?? null }, cambio = !igual(previo, escrito.diseno);
+  if (cambio) await guardar(c.id, { respaldo: { vivo: { secciones: {}, diseno: previo, usar: {}, escrito } } });
+  const quitar = () => escribir(nuevo, e, { diseno: previo }, { deshacer: true, base: escrito });
+  let r;
+  try {
+    await renderSitio(nuevo, { previa: true });
+    r = await mirar(nuevo, { cambio });
+    if (r.medida && r.problemas.length) { invalidar(nuevo.id); r = await mirar(await porId(nuevo.id), { cambio }); } // una segunda mirada: la letra a veces tarda en bajar
+  } catch (err) {
+    nuevo = await quitar();
+    console.error('[cambios vivo] marca restaurada', c.id, err);
+    return noPude(c, e, { error: String(err.message || err).slice(0, 500), no_pude: [`poner ${que.replace(/\*/g, '')}`] });
+  }
+  if (r.sinParte) { await quitar(); return PASA_AL_EDITOR; }
+  nuevo = (await porId(nuevo.id)) || nuevo;
+  const vista = { ok: !r.problemas.length, revisada: r.medida, problemas: r.problemas };
+  await guardar(c.id, { estado: 'aplicado', resultado: { marca: el, vista, ...(queja ? { queja: true } : {}) } });
+  if (!vista.ok) {
+    await avisarEquipo('La letra o los colores que eligió el cliente no se ven en su página', `${e.brief?.negocio?.nombre || e.id} · ${urlSitio(nuevo)}\nEligió: ${que}\n${r.problemas.join('\n')}`, e.id).catch(() => {});
+    return avisar(e.id, `Puse ${que}, pero al revisar tu página${cierre(nuevo)} todavía no se ve completo: ${problemasParaCliente(vista).join('; ') || 'una parte sigue como antes'} 😔\nYa le avisé al equipo para terminarlo. Así se ve ahora:\n${ligaFresca(nuevo, e.brief)}`, { evento: 'cambios_sitio', datos: { cambio_id: c.id } });
+  }
+  const cab = `Tu página${cierre(nuevo)} ya tiene ${que}.`;
+  return avisar(e.id, r.medida
+    ? `Ya quedó ✅ ${cab} Lo revisé en computadora y en celular. Recarga para verlo:\n${ligaDe(nuevo, e.brief)}\n¿Hay algo más que quieras ajustar?`
+    : `Guardé ${que}, pero no pude abrir tu página para comprobarlo. Recárgala y dime si la ves:\n${ligaFresca(nuevo, e.brief)}`, { evento: 'cambios_sitio', datos: { cambio_id: c.id } });
+}
+
+const PARTE_EN_CSS = { menu: /\bnav\b|menu|header|ligas/i, botones: /btn|boton|button|cta/i, titulos: /\bh[1-3]\b|titul/i, textos: /(^|[\s,>])(p|li|body)\b/i };
+/** Letras por parte sin las que el editor acaba de cambiar con CSS (si no, la de antes le gana y el cambio no se ve). */
+export function sinPartesDelCss(partes, css, cssAntes = '') {
+  const nuevas = [...String(css || '').matchAll(/([^{}]+)\{([^{}]*)\}/g)].filter((m) => /font(-family)?\s*:/i.test(m[2]) && !String(cssAntes || '').includes(m[0].trim())).map((m) => m[1]);
+  return Object.fromEntries(Object.entries(partes || {}).filter(([k]) => !nuevas.some((s) => PARTE_EN_CSS[k]?.test(s))));
+}
+
+/** Mira la primera pantalla y, si ahí no está lo que se pidió, el resto de la página por tramos. Sin "antes" con qué comparar. */
+async function mirarComoEsta(sv, pedidos, html, primero = []) {
+  const ids = [...new Set([...primero, ...idsDePagina(html).map((id) => `#${id}`)])].slice(0, 12);
+  let ia = null;
+  for (let i = 0; i < Math.max(1, ids.length); i += 4) {
+    const d = await verificarAmbos(sv, { selectores: ids.slice(i, i + 4) });
+    if (!ANCHOS.some((a) => d[a]?.pantalla)) return ia;
+    ia = await revisarVista(pedidos, null, d, '', []);
+    if (ia.se_ve || ia.error) return ia;
+  }
+  return ia;
+}
+
+/**
+ * Dice que su cambio no se ve y al editor no le queda nada por hacer: se vuelve a mirar la página. Si está, se le da la liga
+ * que obliga a su navegador a pedir la nueva; si no se ve o no se pudo comprobar, lo toma una persona. Nunca "explícamelo de otra forma".
+ */
+async function quejaYaAplicada(c, e, sv, act, plan) {
+  const pedidos = c.pedidos.filter((p) => !/^\((El cliente dice|Ari pregunt)/.test(p.texto || ''));
+  const ia = config.renderUrl ? await mirarComoEsta(sv, pedidos, act.htmlCompleto, selectoresDelCambio({ verificar: plan?.verificar, htmlAntes: act.htmlCompleto })).catch(() => null) : null;
+  if (ia && !ia.error && ia.se_ve && ia.ok) {
+    await guardar(c.id, { estado: 'aplicado', resultado: { queja: true, vista: { ok: true, revisada: true } } });
+    return avisar(e.id, `Volví a abrir tu página en computadora y en celular y el cambio ya está. Si en tu pantalla sigue como antes, ábrela con esta liga, que trae la versión nueva:\n${ligaFresca(sv, e.brief)}\n\nSi lo ves pero no es lo que querías, dime qué le falta.`, { evento: 'cambios_sitio', datos: { cambio_id: c.id } });
+  }
+  await guardar(c.id, { estado: 'equipo', resultado: { queja: true, vista: { ok: false, revisada: !!(ia && !ia.error && ia.se_ve), problemas: ia?.problemas || [] } } });
+  await avisarEquipo('El cliente dice que su cambio no se ve y no hay nada más que editar', `${e.brief?.negocio?.nombre || e.id} · ${urlSitio(sv)}\n${c.pedidos.map((p) => `- ${p.texto}`).join('\n')}\n${(ia?.problemas || []).join('\n')}`, e.id).catch(() => {});
+  return avisar(e.id, 'Lo revisé otra vez y no quedé seguro de que se vea como lo pediste, así que ya se lo pasé al equipo con lo que me escribiste. Si me mandas una captura de cómo lo ves tú, se los hago llegar.', { evento: 'cambios_sitio', datos: { cambio_id: c.id } });
 }
 
 export async function aplicarCambioVivo(c, e, sv) {
@@ -426,11 +590,19 @@ export async function aplicarCambioVivo(c, e, sv) {
   const decir = auto ? async () => null : avisar;
   const fallo = (cc, ee, res) => noPude(cc, ee, res, { silencioso: auto });
   await guardar(c.id, { sitio_id: sv.id });
-  const act = await estadoActual(e, sv);
+  // Paleta o letra elegida con las imágenes: se aplica exacta y se revisa en la página, sin pasar por el planeador.
+  if (c.pedidos?.[0]?.marca) {
+    const r = await aplicarMarcaRevisada(c, e, sv);
+    if (r !== PASA_AL_EDITOR) return r;
+    c.pedidos = [{ ...c.pedidos[0], marca: undefined, texto: instruccionCambio(c.pedidos[0].marca) }];
+    await guardar(c.id, { pedidos: c.pedidos });
+    sv = (await porId(sv.id)) || sv;
+  }
+  let act = await estadoActual(e, sv);
   const conv = await conversacion(e, sv);
   const fuentes = `${c.pedidos.map((p) => p.texto).join('\n')}\n${conv.cliente}\n${JSON.stringify(act.contenido)}`.replace(/\\n/g, '\n');
-  const k = sv.contenido || {};
-  let errores = [], plan, v, nuevo = null, respaldo = null, vista = null, antes = null, briefAntes = null;
+  let k = sv.contenido || {};
+  let errores = [], plan, v, nuevo = null, respaldo = null, vista = null, antes = null, briefAntes = null, choque = false, otraVersion = null;
 
   // Elegir una de sus opciones ("D", "la D", "opción D", o la liga …/p/<token>/D): no pasa por el planeador.
   const letraElegida = (() => {
@@ -473,15 +645,15 @@ export async function aplicarCambioVivo(c, e, sv) {
     const fuentesNuevas = plan.fuentes?.titulos && plan.fuentes?.cuerpo && JSON.stringify(plan.fuentes) !== JSON.stringify(act.fuentes || null) ? { titulos: plan.fuentes.titulos, cuerpo: plan.fuentes.cuerpo } : null;
     const edNuevas = v.ediciones?.length ? v.ediciones : null;
     const hay = plan.accion === 'editar' && (edNuevas || Object.keys(v.secciones).length || Object.keys(v.paleta).length || cssNuevo !== null || estNueva || propNueva || fuentesNuevas || plan.portada_foto || plan.fotos_quitar?.length || plan.fotos_poner?.length);
+    if ((!hay || errores.length) && c.pedidos.some((p) => p.queja)) return quejaYaAplicada(c, e, sv, act, plan);
     if (!hay || errores.length) return fallo(c, e, { errores, no_pude: plan.no_pude || [] });
 
     // 2) Antes: medidas y capturas de lo que va a cambiar (computadora y celular), con el sitio como estaba.
     // La revisión se había apagado el 4-dic porque deshacía cambios válidos; ahora el último intento no se deshace (ver 5).
     const cambiaVista = !!edNuevas || cssNuevo !== null || estNueva || propNueva || fuentesNuevas || Object.keys(v.paleta).length;
-    const selectores = selectoresVerificar(plan.verificar);
     const tocaPagina = cambiaVista || !!plan.portada_foto || !!plan.fotos_quitar?.length || !!plan.fotos_poner?.length || Object.keys(v.secciones).length > 0;
     const revisar = !auto && tocaPagina && !!config.renderUrl;
-    if (revisar) antes = await completarAntes(sv, antes, selectores).catch(() => antes);
+    if (revisar) antes = await completarAntes(sv, antes, selectoresDelCambio({ verificar: plan.verificar, secciones: Object.keys(v.secciones), htmlAntes: act.htmlCompleto })).catch(() => antes);
 
     // 3) Respaldo exacto y escritura.
     const usar = {};
@@ -495,21 +667,39 @@ export async function aplicarCambioVivo(c, e, sv) {
       usar: Object.fromEntries(Object.keys(usar).map((cl) => [cl, act.fotos.find((a) => a.clave === cl)?.usar !== false])),
     };
     await guardar(c.id, { respaldo: { vivo: respaldo } });
-    let diseno = tocaDiseno ? { ...(propNueva ? {} : (k.diseno || {})), ...(Object.keys(v.paleta).length ? { paleta: { ...(k.diseno?.paleta || {}), ...v.paleta } } : {}), ...(cssNuevo !== null ? { css: cssNuevo } : {}), ...(estNueva ? { estructura: estNueva } : {}), ...(propNueva ? { propuesta: propNueva } : {}), ...(fuentesNuevas ? { fuentes: fuentesNuevas } : {}), ...(edNuevas && !propNueva ? { ediciones: [...(k.diseno?.ediciones || []), ...edNuevas] } : {}) } : undefined;
+    let diseno = tocaDiseno ? { ...(propNueva ? {} : (k.diseno || {})), ...(Object.keys(v.paleta).length ? { paleta: { ...(k.diseno?.paleta || {}), ...v.paleta } } : {}), ...(cssNuevo !== null ? { css: cssNuevo } : {}), ...(estNueva ? { estructura: estNueva } : {}), ...(propNueva ? { propuesta: propNueva } : {}), ...(fuentesNuevas ? { fuentes: fuentesNuevas, letra_firme: true } : {}), ...(edNuevas && !propNueva ? { ediciones: [...(k.diseno?.ediciones || []), ...edNuevas] } : {}) } : undefined;
+    // La letra que eligió aparte para el menú, los botones… cede si ahora pide otra (para toda la página o para esa parte).
+    if (diseno?.letras_partes && !propNueva) {
+      const lp = fuentesNuevas ? {} : sinPartesDelCss(diseno.letras_partes, cssNuevo, act.css);
+      diseno = { ...diseno, letras_partes: lp }; if (!Object.keys(lp).length) delete diseno.letras_partes;
+    }
     // Opción de la ronda nueva: pasa a ser su propuesta (se deshace si la página no queda bien).
     if (propNueva && act.propuestas[0]?.nueva && !briefAntes) {
       briefAntes = await adoptarOpcionNueva(e, propNueva);
       if (briefAntes) diseno = {};
     }
-    nuevo = await escribir(sv, e, { secciones: v.secciones, diseno, fotos: plan.portada_foto ? { ...(k.fotos || {}), portada_asset_id: plan.portada_foto } : undefined, usar });
+    const fotosNuevas = plan.portada_foto ? { ...(k.fotos || {}), portada_asset_id: plan.portada_foto } : undefined;
+    try { nuevo = await escribir(sv, e, { secciones: v.secciones, diseno, fotos: fotosNuevas, usar }, { siChoca: !choque }); } catch (err) {
+      if (err.message !== CHOQUE) throw err;
+      // El dueño guardó esa misma sección en su panel mientras se trabajaba: se planea otra vez sobre lo de ahora.
+      await restaurarBrief(e, briefAntes); briefAntes = null;
+      choque = true; sv = (await porId(sv.id)) || sv; k = sv.contenido || {}; act = await estadoActual(e, sv); antes = null; errores = []; ronda--; continue;
+    }
+    // El cliente se pasó a otra versión mientras se trabajaba en esta: lo que ve ahora es otra página, no se revisa contra ella.
+    otraVersion = !propNueva && tocaDiseno && letraActiva(sv, e.brief) !== letraActiva(nuevo, e.brief) ? letraActiva(sv, e.brief) : null;
+    // Lo que escribió este cambio: con eso se deshace solo esto, aunque después se haya cambiado otra cosa.
+    // Es lo que quiso escribir, no lo que quedó guardado: ahí ya viene junto lo que otro haya guardado mientras tanto.
+    const escrito = { ...v.secciones, ...(tocaDiseno ? { diseno } : {}), ...(fotosNuevas ? { fotos: fotosNuevas } : {}) };
+    await guardar(c.id, { respaldo: { vivo: { ...respaldo, escrito } } });
+    const deshacer = async () => { sv = await escribir(nuevo, e, respaldo, { deshacer: true, base: escrito }); k = sv.contenido || {}; await restaurarBrief(e, briefAntes); briefAntes = null; };
+    let htmlNuevo = '';
 
     // 4) La página se arma con lo nuevo.
     try {
-      const html = await renderSitio(await porId(nuevo.id), { previa: true });
-      if (!html || html.length < 500) throw new Error('página vacía');
+      htmlNuevo = await renderSitio(await porId(nuevo.id), { previa: true });
+      if (!htmlNuevo || htmlNuevo.length < 500) throw new Error('página vacía');
     } catch (err) {
-      await escribir(nuevo, e, respaldo);
-      await restaurarBrief(e, briefAntes); briefAntes = null;
+      await deshacer();
       console.error('[cambios vivo] restaurado', c.id, err);
       return fallo(c, e, { error: String(err.message || err).slice(0, 500) });
     }
@@ -518,23 +708,40 @@ export async function aplicarCambioVivo(c, e, sv) {
     //    capturas contra lo pedido. Si no cumple, se deshace y el editor lo vuelve a intentar con los problemas encontrados.
     //    En el último intento el cambio se queda (no se bloquean pedidos válidos) y Ari dice la verdad (ver mensaje abajo).
     vista = null;
-    if (cssNuevo !== null || revisar) {
-      const despues = await verificarAmbos(nuevo, { selectores, reglas: cssNuevo || '', reglasAntes: act.css || '', sinCapturas: !revisar });
-      const cajasA = Object.fromEntries(ANCHOS.map((a) => [a, antes?.[a]?.cajas || {}]));
-      const cajasD = Object.fromEntries(ANCHOS.map((a) => [a, despues[a]?.cajas || {}]));
+    if (!otraVersion && (cssNuevo !== null || revisar)) {
+      const huerf = { reglas: cssNuevo || '', reglasAntes: act.css || '' };
+      // Se captura la parte que cambió, aunque el editor no la haya indicado o haya dado un selector que no existe.
+      const selectores = selectoresDelCambio({ verificar: plan.verificar, secciones: Object.keys(v.secciones), htmlAntes: act.htmlCompleto, htmlDespues: htmlNuevo });
+      const diferencias = diferenciasDePagina(act.htmlCompleto, htmlNuevo);
+      let despues = await verificarAmbos(nuevo, { selectores, ...huerf, sinCapturas: !revisar });
+      const noPudo = (plan.no_pude || []).filter(Boolean), aceptado = (plan.aceptado_por_cliente || []).filter(Boolean);
+      const mirar = (d) => revisarVista(c.pedidos, antes, d, textoMedidas(cajasDe(antes), cajasDe(d)), noPudo, aceptado, diferencias);
+      let ia = revisar && ANCHOS.some((a) => despues[a]?.pantalla) ? await mirar(despues) : null;
+      // No alcanzó a ver lo que se pidió: se recorre el resto de la página antes de opinar.
+      if (ia && !ia.error && !ia.se_ve) {
+        const vistas = new Set(selectores);
+        const resto = idsDePagina(htmlNuevo).map((id) => `#${id}`).filter((x) => !vistas.has(x)).slice(0, 8);
+        for (let i = 0; i < resto.length && !ia.se_ve && !ia.error; i += 4) {
+          const mas = await verificarAmbos(nuevo, { selectores: resto.slice(i, i + 4) });
+          const j = await mirar(mas);
+          if (j.se_ve || j.error) ia = j;
+        }
+      }
+      // Lo que nadie alcanzó a ver no se da por malo ni por bueno.
+      if (ia && !ia.se_ve) ia = { ...ia, ok: true, problemas: [] };
+      const cajasA = cajasDe(antes), cajasD = cajasDe(despues);
       const huerfanas = cssNuevo !== null ? (ANCHOS.map((a) => despues[a]).find(Boolean)?.huerfanas || []) : [];
-      const tamano = revisar ? tamanoSinCambio(c.pedidos.map((p) => p.texto).join('\n'), cajasA, cajasD) : [];
+      const tamano = revisar && (cssNuevo !== null || edNuevas || estNueva) && !Object.keys(v.secciones).length ? tamanoSinCambio(c.pedidos.map((p) => p.texto).join('\n'), cajasA, cajasD) : [];
       const medidas = textoMedidas(cajasA, cajasD);
-      const ia = revisar && ANCHOS.some((a) => despues[a]?.pantalla)
-        ? await revisarVista(c.pedidos, antes, despues, medidas, (plan.no_pude || []).filter(Boolean), (plan.aceptado_por_cliente || []).filter(Boolean))
-        : null;
-      const objetivas = [...problemasHuerfanas(huerfanas), ...tamano];
-      vista = { ok: !objetivas.length && (ia ? ia.ok : true), revisada: !!(ia && !ia.error && ia.se_ve), problemas: ia?.problemas || [], huerfanas, tamano, medidas, ronda, ...(ia?.error ? { error: ia.error } : {}), ...(revisar && !ia ? { sin_capturas: true } : {}) };
+      // Letra pedida al editor: se comprueba con la letra con que de verdad se pinta la página.
+      const letra = fuentesNuevas ? revisarLetra(despues, fuentesNuevas) : [];
+      const objetivas = [...problemasHuerfanas(huerfanas), ...tamano, ...letra];
+      vista = { ok: !objetivas.length && (ia ? ia.ok : true), revisada: !!(ia && !ia.error && ia.se_ve), problemas: [...letra, ...(ia?.problemas || [])], huerfanas, tamano, medidas, selectores, ronda, ...(ia?.error ? { error: ia.error } : {}), ...(revisar && !ia ? { sin_capturas: true } : {}) };
       if (!vista.ok && ronda < 2) {
-        await escribir(nuevo, e, respaldo);
-        await restaurarBrief(e, briefAntes); briefAntes = null;
+        await deshacer();
         errores = [...objetivas, ...(ia && !ia.ok ? [`La revisión con capturas (antes y después, computadora y celular) encontró: ${ia.problemas.join('; ') || 'no cumple lo pedido'}.`] : []), 'Corrige el plan (CSS, estructura o secciones) para que el resultado cumpla. Lo que de verdad no se puede va en no_pude.'];
         nuevo = null;
+        act = await estadoActual(e, sv); // lo que haya cambiado mientras tanto también cuenta para el siguiente intento
         continue;
       }
     }
@@ -556,6 +763,7 @@ export async function aplicarCambioVivo(c, e, sv) {
   // Varias versiones (24-nov-2026): con más de una, cada confirmación dice la letra y lleva la liga de esa versión.
   const vers = versionesDe(nuevo, e.brief);
   const activa = letraActiva(nuevo, e.brief);
+  if (otraVersion) return decir(e.id, `Guardé tu cambio en la *${otraVersion}*, que es la que estábamos trabajando cuando lo pediste:\n${urlVersion(nuevo, otraVersion)}\n\nAhora estás viendo la *${activa}*. Si lo quieres también ahí, dímelo.`, { evento: 'cambios_sitio', datos: { cambio_id: c.id, version: otraVersion } });
   if (vers.length > 1 && activa) {
     const decidida = nuevo.contenido?.diseno_final?.letra;
     const otras = vers.filter((l) => l !== activa);

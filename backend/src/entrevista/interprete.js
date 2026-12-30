@@ -17,10 +17,11 @@ export const SERVICIOS = {
   editar_pagina: 'Cualquier otro cambio a su página que sí dijo cuál es: textos, un color concreto, tamaños, fotos, secciones, menú, botones, datos, quitar o mover algo, regresar a como estaba antes. "pedido" con sus palabras exactas (solo la parte de su mensaje que habla de ese cambio) y "parte" con el lugar de la página.',
   completar_pedido: 'Contesta la PREGUNTA ABIERTA DEL EDITOR. "pedido" con su respuesta tal cual.',
   revisar_ultimo_cambio: 'Se queja de que un cambio que ya pidió no se hizo, no se nota, quedó a medias o sigue igual, sin pedir algo nuevo y distinto. Es sobre el ÚLTIMO CAMBIO.',
-  direccion: 'Todo lo de su dirección de internet o dominio: montar o publicar su página ahí, qué le falta, avisar que ya hizo el cambio en su proveedor, comprar una. "dominio" si la escribió.',
-  elegir_diseno: 'Quiere otro de SUS DISEÑOS (la letra de una de sus opciones de diseño, no de la lista abierta). "opcion" con la letra y "final": true solo si dice que con esa se queda para publicar.',
+  direccion: 'Todo lo de su dirección de internet o dominio: montar o publicar su página ahí, qué le falta, avisar que ya hizo el cambio en su proveedor, comprar una, y cualquier respuesta al TRÁMITE DE SU DIRECCIÓN (qué dirección escogió, a nombre de quién, "acepto"). "dominio" solo si la escribió en este mensaje; "comprar": true si todavía no tiene y quiere una.',
+  pago: 'Habla de un pago: dice que ya pagó, pide la liga para pagar o pregunta cuánto debe.',
+  elegir_diseno: 'Quiere otro de SUS DISEÑOS (la letra de una de sus opciones de diseño, no de la lista abierta). "opcion" con la letra y "final": true solo si dice que con esa se queda para publicar, o si contesta la PREGUNTA DE CON CUÁL SE QUEDA.',
   ver_disenos: 'Quiere volver a ver sus opciones de diseño o cambiar de diseño sin decir cuál.',
-  disenos_nuevos: 'Ningún diseño le gusta y quiere que le hagas otros distintos.',
+  disenos_nuevos: 'Ningún diseño le gusta y quiere que le hagas otros distintos, o contesta la PREGUNTA SOBRE QUÉ NO LE GUSTÓ DE SUS DISEÑOS.',
   ver_pagina: 'Pide la liga de su página o verla otra vez.',
   seguir_entrevista: 'Contesta la ÚLTIMA PREGUNTA DE LA ENTREVISTA o da datos de su negocio que se le pidieron, sin pedir cambios.',
   contestar: 'Pregunta algo, saluda o da las gracias: "respuesta" corta y verdadera con lo que sabes de aquí. Nunca digas que hiciste algo.',
@@ -43,6 +44,9 @@ Reglas:
 - "entendido": en una frase, qué quiere y en qué parte, con tus palabras. Escríbelo ANTES de decidir.
 - "pedido" son sus palabras, sin corregirlas ni resumirlas. Si se refiere a algo dicho antes ("hazlo también en la otra"), agrega entre paréntesis a qué se refiere.
 - Si dice que algo no cambió y además dice qué quiere ver distinto, es editar_pagina o mostrar_letras según lo que pida; si solo se queja, revisar_ultimo_cambio.
+- Si no le gusta algo y no dice qué, o señala "eso", "ahí", "lo otro" sin que la conversación diga qué es, pregunta; no lo mandes a ver diseños ni a revisar el último cambio. Pedir que la página regrese a como estaba antes es editar_pagina.
+- Mencionar una parte y cómo la quiere, aunque no traiga verbo ("el banner con la foto del jaguar", "botones redondos"), es un cambio.
+- Si dice que la pregunta abierta la dejes así o la olvides, no uses completar_pedido.
 - Nunca inventes datos, letras ni direcciones que no estén en el mensaje o en la conversación.
 - "respuesta" y "pregunta": español de México, cálidas, cortas, sin palabras técnicas.`;
 
@@ -54,7 +58,7 @@ const ESQUEMA = {
       servicio: { type: 'string', enum: Object.keys(SERVICIOS) },
       parte: { type: 'string', description: 'toda, menu, titulos, textos, botones, portada, pie, o el id de una sección de su página' },
       opcion: { type: 'string' }, gusto: { type: 'string', enum: GUSTOS, description: 'cómo la quiere; "moderna", "actual" o "limpia" es minimalista' }, letra_nombre: { type: 'string' },
-      pedido: { type: 'string' }, dominio: { type: 'string' }, final: { type: 'boolean' }, respuesta: { type: 'string' },
+      pedido: { type: 'string' }, dominio: { type: 'string' }, final: { type: 'boolean' }, comprar: { type: 'boolean' }, respuesta: { type: 'string' },
     } } },
     pregunta: { type: 'string' },
   },
@@ -83,15 +87,24 @@ export function listaAbierta(brief = {}) {
     texto: `LISTA ABIERTA (${r.paso === 'paleta' ? 'colores' : 'tipos de letra'}${parte}): ${l.opciones.map((o) => `${o.letra} = ${r.paso === 'paleta' ? o.nombre : o.titulos === o.cuerpo ? o.titulos : `${o.titulos} en títulos y ${o.cuerpo} en textos`}`).join('; ')}; ${l.disenador} = que decida el diseñador. Recomendada: ${l.recomendada || '-'}` };
 }
 
+/** Los diseños entre los que escoge: los nuevos que se le mandaron y no ha contestado, o los suyos. */
+export const disenosDe = (brief = {}) => (brief.marca?.propuestas_nuevas?.estado === 'mostradas' ? { ...brief.marca.propuestas_nuevas, nuevos: true } : brief.marca?.propuestas || {});
+/** Se le preguntó qué no le gustó de sus diseños y todavía no contesta (vale 3 días). */
+export const rechazoAbierto = (brief = {}) => { const r = brief.marca?.rediseno_pendiente; return !!r && Date.now() - new Date(r.desde).getTime() < 3 * 864e5; };
+const TRAMITE = { buscar: 'buscando cuál comprar: espera que diga un nombre', opciones: 'se le enseñaron direcciones para comprar: espera que escoja', opciones_aparte: 'se le enseñaron direcciones para comprar: espera que escoja', titularidad: 'espera que diga a nombre de quién queda', traspaso_email: 'espera el correo para pasársela', cotizar: 'viendo el precio', acuerdos: 'espera que escriba "acepto" a las condiciones', pago_pendiente: 'espera su pago', pago_vencido: 'su liga de pago venció', esperando_cambios: 'espera que cambie el registro A en su proveedor', conectando: 'conectándose', lista: 'ya funciona', pospuesto: 'la dejó para después', abandonado: 'se quedó a medias', reembolsada: 'no se pudo registrar y se le regresó el dinero' };
+
 /** Todo lo que la IA necesita ver, en texto. */
 export function armarContexto({ brief = {}, historial = [], texto = '', fotos = 0, pagina = '', ultimo = '', preguntaEntrevista = '', activa = '' }) {
-  const p = brief.marca?.propuestas || {}, lista = listaAbierta(brief), f = brief.tecnico?.dominio_flujo;
+  const p = disenosDe(brief), lista = listaAbierta(brief), f = brief.tecnico?.dominio_flujo, pg = brief.pago_pagina;
   return [`NEGOCIO: ${brief.negocio?.nombre || ''} · ${brief.negocio?.giro_texto || ''}`,
     `LO QUE TIENE SU PÁGINA\n${pagina || '(no se pudo leer)'}`,
-    `SUS DISEÑOS: ${(p.opciones || []).map((o) => `${o.etiqueta || o.letra} = ${o.nombre}`).join(', ') || '(ninguno)'}. Trabaja con: ${activa || p.elegido || '-'}`,
+    `SUS DISEÑOS${p.nuevos ? ' (se los acabas de mandar, falta que escoja uno)' : ''}: ${(p.opciones || []).map((o) => `${o.etiqueta || o.letra} = ${o.nombre}`).join(', ') || '(ninguno)'}. ${p.nuevos ? 'Todavía no trabaja con ninguno de estos' : `Trabaja con: ${activa || p.elegido || '-'}`}`,
+    brief.marca?.propuestas?.preguntando_final ? 'PREGUNTA DE CON CUÁL SE QUEDA: le preguntaste con cuál de sus diseños se queda para publicarlo; espera la letra.' : '',
+    rechazoAbierto(brief) ? 'PREGUNTA SOBRE QUÉ NO LE GUSTÓ DE SUS DISEÑOS: abierta; con lo que conteste se le preparan otros.' : '',
     lista ? lista.texto : 'LISTA ABIERTA: (ninguna)',
     ultimo || 'ÚLTIMO CAMBIO A SU PÁGINA: (ninguno todavía)',
-    f?.dominio || f?.estado ? `TRÁMITE DE SU DIRECCIÓN: ${f.dominio || ''} (${f.estado})` : '',
+    f?.dominio || f?.estado ? `TRÁMITE DE SU DIRECCIÓN: ${f.dominio || ''} (${TRAMITE[f.estado] || f.estado})` : '',
+    pg?.estado === 'pendiente' ? 'PAGO DE SU PÁGINA: pendiente' : '',
     preguntaEntrevista ? `ÚLTIMA PREGUNTA DE LA ENTREVISTA: ${preguntaEntrevista.slice(0, 500)}` : '',
     `CONVERSACIÓN (lo más nuevo al final)\n${historial.map((m) => `${m.rol === 'cliente' ? 'Cliente' : 'Ari'}: ${String(m.texto || '').slice(0, 700)}`).join('\n') || '(ninguna)'}`,
     `MENSAJE NUEVO DEL CLIENTE: ${texto || '(sin texto)'}${fotos ? ` [mandó ${fotos} foto(s) o archivo(s)]` : ''}`].filter(Boolean).join('\n\n');
@@ -104,7 +117,7 @@ const LIMPIO = (x) => String(x || '').trim();
  */
 export function validarPlan(d, { brief = {}, texto = '', historial = [], hayPreguntaEditor = false } = {}) {
   if (!d || !Array.isArray(d.acciones)) return null;
-  const lista = listaAbierta(brief), disenos = (brief.marca?.propuestas?.opciones || []).map((o) => String(o.etiqueta || o.letra).toUpperCase());
+  const lista = listaAbierta(brief), disenos = (disenosDe(brief).opciones || []).map((o) => String(o.etiqueta || o.letra).toUpperCase());
   const dicho = [texto, ...historial.map((m) => m.texto), brief.tecnico?.dominio_flujo?.dominio].join('\n').toLowerCase().replace(/\s+punto\s+/g, '.'); // dictado: "tacuara punto com"
   const acciones = [];
   for (const a0 of d.acciones) {
@@ -135,13 +148,22 @@ export function validarPlan(d, { brief = {}, texto = '', historial = [], hayPreg
     acciones.push(a);
   }
   const pregunta = LIMPIO(d.pregunta);
+  // Un solo cambio: al editor le llega el mensaje completo, tal cual lo escribió, para que no se pierda nada de lo que pidió.
+  if (acciones.length === 1 && ['editar_pagina', 'completar_pedido'].includes(acciones[0].servicio) && LIMPIO(texto)) acciones[0].pedido = LIMPIO(texto) + (acciones[0].pedido.match(/\s*\([^()]*\)\s*$/)?.[0] && !LIMPIO(texto).includes(acciones[0].pedido.match(/\([^()]*\)\s*$/)[0]) ? ` ${acciones[0].pedido.match(/\([^()]*\)\s*$/)[0]}` : '');
   if (!acciones.length && !pregunta) return null;
   return { entendido: LIMPIO(d.entendido).slice(0, 400), acciones, pregunta: acciones.length ? '' : pregunta };
 }
 
-/** Una llamada al modelo con el contexto ya armado. (chat: otro modelo por su nombre, para comparar.) */
-export async function interpretarContexto(contenido, { chat = null } = {}) {
-  const r = await pedirJSON({ system: SISTEMA, contenido, schema: ESQUEMA, model: MODELO_ARI, max_tokens: 900, timeoutMs: 60000, ...(chat ? { chat, max_tokens: 4000 } : {}) });
+// Quien interpreta (30-dic-2026, 162 mensajes de prueba con el modelo de verdad): qwen4-max acertó 156 en 2.3 s; el que usa Ari
+// en la entrevista, 137 en 1.3 s. Si el primero no contesta, se intenta con el de Ari.
+const INTERPRETA = () => process.env.INTERPRETE_MODELO || 'qwen4-max';
+/** Entiende un mensaje con el contexto ya armado. (chat: solo ese modelo, para comparar.) */
+export async function interpretarContexto(contenido, { chat } = {}) {
+  if (chat !== undefined) return pedirCon(contenido, chat);
+  try { return await pedirCon(contenido, INTERPRETA()); } catch (err) { console.error('[interprete]', err.message, '· se intenta con el de Ari'); return pedirCon(contenido, null); }
+}
+async function pedirCon(contenido, chat) {
+  const r = await pedirJSON({ system: SISTEMA, contenido, schema: ESQUEMA, model: MODELO_ARI, max_tokens: 2500, timeoutMs: 45000, ...(chat ? { chat, max_tokens: 5000, timeoutMs: 30000 } : {}) });
   return r.data;
 }
 

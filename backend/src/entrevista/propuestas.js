@@ -31,23 +31,31 @@ export const propuestasPendientes = (brief) => ['pendiente_material', 'mostradas
 // "ya actualicé" sin que nada cambiara, porque después de elegir nadie aplicaba los cambios).
 export const ajusteElegida = (e) => e?.brief?.marca?.propuestas?.estado === 'elegida' && ['en_curso', 'pausada'].includes(e?.estado);
 
-/** Última pregunta pendiente de Ari (para retomarla después de aplicar un cambio). */
 /** Dirección (dominio) que el cliente ya dio: se guarda como en B12.3a para que Ari no la vuelva a preguntar. */
 function conDireccion(brief, dominio) {
   return { ...brief, tecnico: { ...(brief.tecnico || {}), tiene_dominio: true, dominio } };
 }
 
-async function ultimaPregunta(entrevistaId) {
+/**
+ * La última pregunta que Ari hizo EN LA ENTREVISTA, para retomarla. La anota el turno de Ari (evento pregunta_entrevista);
+ * los avisos del editor ("¿me explicas de otra forma…?") nunca lo son (30-dic-2026, caso Tacuara: se volvía a mandar la
+ * de otro cambio). Si se la acaba de mandar en sus últimos mensajes, no se repite.
+ */
+export async function ultimaPregunta(entrevistaId, { aunqueReciente = false } = {}) {
   const ms = await db.ultimosMensajes(entrevistaId, 30).catch(() => []);
-  const m = [...ms].reverse().find((x) => x.rol === 'agente' && x.tipo !== 'imagen' && x.contenido?.includes('?') && !/^(Listo ✅|Seguimos 👇|Mientras, seguimos)/.test(x.contenido)
-    // Confirmaciones de cambios a la página ("Ya quedó…¿algo más?", "No pude…") no son la pregunta de la entrevista.
-    && !/Ya quedó|No pude|Recarga|Cuando decidas|me quedo con|Ahora estamos trabajando|Vamos con la opción|Ya estamos con la|Anoté \*/.test(x.contenido)
-    // Elegir paleta, letra u opción ("¿Cuál te gusta más? Respóndeme con la letra…") no es pregunta de la entrevista:
-    // repetirla después de que ya contestó la letra hacía que Ari preguntara lo mismo una y otra vez (10-dic-2026).
-    && !/Respóndeme con la letra|escribe \*más\*/.test(x.contenido));
-  if (!m) return null;
-  const parrafos = m.contenido.split(/\n\s*\n/).filter((x) => x.includes('?'));
-  return parrafos.at(-1)?.trim() || null;
+  const deAri = ms.filter((x) => x.rol === 'agente' && x.tipo !== 'imagen');
+  const parrafo = (t) => String(t || '').split(/\n\s*\n/).filter((x) => x.includes('?')).at(-1)?.trim() || null;
+  const anotada = (await db.q(`SELECT datos->>'texto' AS t FROM eventos WHERE entrevista_id=$1 AND tipo='pregunta_entrevista' ORDER BY id DESC LIMIT 1`, [entrevistaId]).catch(() => ({ rows: [] }))).rows[0]?.t;
+  let p = parrafo(anotada);
+  if (!anotada) {
+    // Conversaciones de antes de anotarla: la última que no sea un aviso ni la confirmación de un cambio.
+    const avisos = new Set((await db.q(`SELECT texto FROM avisos WHERE entrevista_id=$1 ORDER BY id DESC LIMIT 60`, [entrevistaId]).catch(() => ({ rows: [] }))).rows.map((x) => x.texto));
+    const m = [...deAri].reverse().find((x) => x.contenido?.includes('?') && !avisos.has(x.contenido)
+      && !/^(Listo ✅|Seguimos 👇|Mientras, seguimos)|Ya quedó|No pude|Recarga|Cuando decidas|me quedo con|Ahora estamos trabajando|Vamos con la opción|Ya estamos con la|Anoté \*|Respóndeme con la letra|escribe \*más\*/.test(x.contenido));
+    p = parrafo(m?.contenido);
+  }
+  if (!p || (!aunqueReciente && deAri.slice(-3).some((x) => x.contenido?.includes(p)))) return null;
+  return p;
 }
 // Se disparan al cruzar B6 hacia adelante, aunque Ari se haya saltado B6 (antes, saltar de B5 a B7 nunca mandaba propuestas).
 export const tocaPropuestas = (brief, bloqueAnterior, bloqueNuevo) =>
@@ -373,6 +381,7 @@ async function atenderBase(e, brief, { texto = '', huboMedia = false, clavesNuev
       const m = await atenderMostradas(e, brief, p, { texto, clavesNuevas });
       if (m?.responder) return { ...m, seguirConAri: false };
       if (m?.accion === 'reenviar') return reenviar();
+      if (m?.accion === 'mostrar_marca') return { abrirMarca: { tipo: m.tipo }, brief, seguirConAri: false };
       if (m?.accion === 'publicar') {
         const disp = (p.opciones || []).map((o) => o.etiqueta || o.letra);
         const nb = m.dominio ? conDireccion(brief, m.dominio) : brief;
@@ -450,27 +459,21 @@ async function atenderBase(e, brief, { texto = '', huboMedia = false, clavesNuev
       await db.evento(e.id, 'version_final', { letra: fin, otras }).catch(() => {});
       return { responder: { textos: [`¡Listo! Tu página queda con la *${fin}* ✅ 👇\n${S.urlPublica(sv2, { previa: !sv2.url_publica && !sv2.dominio })}${otras.length ? `\n\nGuardo tus otras versiones (${otras.map((l) => `*${l}*`).join(', ')}) 30 días por si quieres regresar a alguna.` : ''}`] }, brief: nb, seguirConAri: true };
     }
-    // Respuesta a una pregunta del editor de cambios (3-dic-2026, caso Tacuara): si lo último que dijo Ari fue esa
-    // pregunta, el mensaje va al editor. Antes la IA lo tomaba como respuesta de la entrevista y Ari seguía preguntando.
-    if (!fin) {
-      const preg = (await db.q(`SELECT plan->>'pregunta' AS pregunta, pedidos FROM cambios_sitio WHERE entrevista_id=$1 AND estado='preguntar' AND actualizado > now() - interval '2 days' ORDER BY id DESC LIMIT 1`, [e.id]).catch(() => ({ rows: [] }))).rows[0];
-      const ultAri = preg?.pregunta ? [...(await db.ultimosMensajes(e.id, 8).catch(() => []))].reverse().find((x) => x.rol === 'agente' && x.tipo !== 'imagen') : null;
-      if (ultAri && String(ultAri.contenido || '').includes(preg.pregunta.trim().slice(0, 60))) {
-        const todo = [...(preg.pedidos || []).map((x) => x.texto || ''), preg.pregunta, texto].join('\n');
-        if (pideLogoSinHuecos(todo) && /logo|genera|actual|s[ií]|hazlo|quit/i.test(texto) && !ctx.logo) ctx.logo = (await logoSinHuecos(e.id).catch(() => 0)) > 0;
-        const sv = await asegurarSitioVivo(e, brief);
-        if (sv) {
-          const { registrarPedido } = await import('./cambios.js');
-          const o = (p.opciones || []).find((x) => (x.etiqueta || x.letra) === activa);
-          if (clavesNuevas.length) await clasificarImagenesPedido(e, clavesNuevas, { texto, urlPagina: o?.url || '' });
-          const rp = await registrarPedido(e.id, { texto: ctx.logo ? sinPedidoLogo(texto) || texto : texto, media: clavesNuevas, sinLogo: ctx.logo });
-          await db.evento(e.id, 'respuesta_a_editor', { texto: texto.slice(0, 300), logo: ctx.logo }).catch(() => {});
-          const aviso = rp.enCurso ? 'Estoy terminando el cambio anterior 👍 enseguida sigo con esto y te aviso aquí.' : 'Va 👍 Ya lo estoy haciendo; en 1 o 2 minutos te mando aquí la liga para que lo veas.';
-          return { responder: { textos: [aviso] }, brief, seguirConAri: false };
-        }
-      }
+    // Qué quiere decir su mensaje lo decide la IA con la conversación, el último cambio y la pregunta abierta del editor a la
+    // vista (30-dic-2026, caso Tacuara: con una pregunta abierta, cualquier mensaje se iba al editor, hasta "montar el sitio
+    // en tacuara.space"). Solo si la IA falla y lo último que dijo Ari fue esa pregunta, se toma como su respuesta.
+    const cambios = await import('./cambios.js');
+    let m = await atenderMostradas(e, brief, p, { texto, clavesNuevas, elegida: activa });
+    const ult = await cambios.ultimoCambio(e.id).catch(() => null);
+    if (!m && ult?.pregunta) {
+      const ultAri = [...(await db.ultimosMensajes(e.id, 8).catch(() => []))].reverse().find((x) => x.rol === 'agente' && x.tipo !== 'imagen');
+      if (String(ultAri?.contenido || '').includes(ult.pregunta.trim().slice(0, 60))) m = { accion: 'encolar', sigue: true };
     }
-    const m = await atenderMostradas(e, brief, p, { texto, clavesNuevas, elegida: activa });
+    if (m?.accion === 'no_se_ve') {
+      const t = await cambios.atenderQueja(e.id, texto);
+      if (t) return { responder: { textos: [t] }, brief, seguirConAri: false };
+      m = { accion: 'encolar', sigue: false };
+    }
     if (m?.accion === 'elegir' && m.letra === activa && m.letra !== p.elegido) m.accion = 'seguir';
     // "Vamos con la H" cuando ya va con la H (26-nov-2026): antes pasaba a Ari, que preguntaba qué cambiarle.
     if (m?.accion === 'elegir' && m.letra === activa) {
@@ -479,25 +482,20 @@ async function atenderBase(e, brief, { texto = '', huboMedia = false, clavesNuev
       const q = await ultimaPregunta(e.id);
       return { responder: { textos: [`¡Sí! Ya estamos con la *${activa}* ✅ Aquí está tu página 👇\n${url || ''}`, ...(q ? [`Seguimos 👇\n\n${q}`] : [])] }, brief, seguirConAri: false };
     }
-    // Publicarla en su dirección: se anota la dirección y se sigue con las preguntas que faltan; al final van el pago y la conexión.
+    // Publicarla en su dirección: se revisa y se conecta en ese momento (o se le dice el paso que falta).
     if (m?.accion === 'publicar') {
-      const nb = m.dominio ? conDireccion(brief, m.dominio) : brief;
       await db.evento(e.id, 'pidio_publicar', { dominio: m.dominio || null }).catch(() => {});
-      const q = await ultimaPregunta(e.id);
-      const anoto = m.dominio ? `Anoté *${m.dominio}* como la dirección de tu página.` : 'Al final te pregunto la dirección donde la quieres.';
-      return { responder: { textos: [`¡Va! 🙌 ${anoto} Para publicarla me faltan unas preguntas cortas; al terminarlas te mando la liga de pago y la conecto. Los cambios a tu página me los puedes pedir cuando quieras, antes o después de publicarla.`, ...(q ? [`Seguimos 👇\n\n${q}`] : [])] }, brief: nb, seguirConAri: false };
+      await asegurarSitioVivo(e, brief);
+      const { atenderPedidoDominio } = await import('./dominio.js');
+      const r = await atenderPedidoDominio(e, brief, { texto, dominio: m.dominio || '' });
+      return { responder: { textos: r.textos }, brief: r.brief, seguirConAri: false };
     }
     if (!m || m.accion === 'seguir') return { responder: null, brief, seguirConAri: true };
     if (m.accion === 'encolar' || (m.accion === 'elegir' && m.letra !== activa)) {
       // Cambios con la opción ya elegida (11-nov-2026): datos → base, visual → IA sobre el sitio armado desde la base.
-      const sv = await asegurarSitioVivo(e, brief);
-      if (sv) {
-        const { registrarPedido } = await import('./cambios.js');
-        const o = (p.opciones || []).find((x) => (x.etiqueta || x.letra) === p.elegido);
-        if (m.accion === 'encolar') await clasificarImagenesPedido(e, clavesNuevas, { texto, urlPagina: o?.url || '' });
-        const rp = await registrarPedido(e.id, m.accion === 'encolar' ? { texto: ctx.logo ? sinPedidoLogo(texto) : texto, media: clavesNuevas, sinLogo: ctx.logo } : { texto: `la ${m.letra}`, media: [] });
-        const aviso = rp.enCurso ? 'Estoy terminando el cambio anterior 👍 enseguida hago este y te aviso aquí.' : !rp.nuevo ? 'Lo sumo al cambio que estoy haciendo 👍' : 'Ya lo estoy haciendo 👍 En 1 o 2 minutos te mando aquí la liga para que lo veas.';
-        const q = await ultimaPregunta(e.id);
+      const aviso = await encolarCambio(e, brief, { texto, claves: clavesNuevas, sigue: !!m.sigue, diseno: m.accion === 'elegir' ? m.letra : null, ctx });
+      if (aviso) {
+        const q = m.sigue ? null : await ultimaPregunta(e.id);
         return { responder: { textos: q ? [aviso, `Mientras, seguimos 👇\n\n${q}`] : [aviso] }, brief, seguirConAri: false };
       }
     }
@@ -566,8 +564,30 @@ export async function iniciarPropuestas(e, brief) {
   return { responder: m.salida, brief: { ...brief, marca: { ...brief.marca, propuestas: m.propuestas } } };
 }
 
+/**
+ * Manda un cambio de su página al editor (o un cambio de diseño, con `diseno`) y dice qué se le contesta. null si no hay página.
+ * El logo se arregla aquí porque el editor no puede tocar ese archivo (3-dic-2026, caso Tacuara).
+ */
+export async function encolarCambio(e, brief, { texto = '', claves = [], sigue = false, diseno = null, ctx = { logo: false } } = {}) {
+  const cambios = await import('./cambios.js');
+  const sv = await asegurarSitioVivo(e, brief);
+  if (!sv) return null;
+  const p = brief.marca?.propuestas || {};
+  const S = await import('../panel/sitios.js');
+  const activa = S.letraActiva(sv, brief);
+  const o = (p.opciones || []).find((x) => (x.etiqueta || x.letra) === activa);
+  if (!diseno) await clasificarImagenesPedido(e, claves, { texto, urlPagina: o?.url || '' });
+  const ult = await cambios.ultimoCambio(e.id).catch(() => null);
+  if (sigue && ult?.pregunta && !ctx.logo && !ctx.logoAparte && /logo|genera|actual|s[ií]|hazlo|quit/i.test(texto)
+    && pideLogoSinHuecos([...(ult.pedidos || []).map((x) => x.texto || ''), ult.pregunta, texto].join('\n'))) ctx.logo = (await logoSinHuecos(e.id).catch(() => 0)) > 0;
+  const rp = await cambios.registrarPedido(e.id, diseno ? { texto: `la ${diseno}`, media: [], sigue: false }
+    : { texto: ctx.logo ? sinPedidoLogo(texto) || (sigue ? texto : '') : texto, media: claves, sinLogo: ctx.logo, sigue });
+  if (sigue) await db.evento(e.id, 'respuesta_a_editor', { texto: texto.slice(0, 300), logo: ctx.logo }).catch(() => {});
+  return rp.enCurso ? 'Estoy terminando el cambio anterior 👍 enseguida hago este y te aviso aquí.' : !rp.nuevo ? 'Lo sumo al cambio que estoy haciendo 👍' : 'Ya lo estoy haciendo 👍 En 1 o 2 minutos te mando aquí la liga para que lo veas.';
+}
+
 /** Sitio que se arma desde la base con el diseño elegido. Se crea al elegir; marcado para que el aviso de "tu página ya quedó" salga al terminar la entrevista. */
-async function asegurarSitioVivo(e, brief) {
+export async function asegurarSitioVivo(e, brief) {
   try {
     const { crearSitioVivo } = await import('../panel/sitios.js');
     const sv = await crearSitioVivo({ ...e, brief });

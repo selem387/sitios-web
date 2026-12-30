@@ -87,6 +87,8 @@ export async function repararGuardados() {
 
 /** Aviso interno para el equipo (traspasos, compras que requieren revisión). */
 export async function avisarEquipo(asunto, texto, entrevistaId = null) {
+  // Conversación de prueba (panel/prueba_conversacion.js): queda en el registro y no le llega a nadie.
+  if (entrevistaId && (await db.obtener(entrevistaId).catch(() => null))?.metadata?.prueba) { console.log(`[prueba chat] aviso al equipo (no se mandó): ${asunto}`); return; }
   if (entrevistaId) await db.evento(entrevistaId, 'aviso_equipo', { asunto, texto: texto.slice(0, 1000) }).catch(() => {});
   if (entrevistaId) await import('../prospectos/publicacion_pagada.js').then((m) => m.alAvisarEquipo(entrevistaId, asunto, texto)).catch((err) => console.error('aviso operadora', err.message));
   const para = process.env.AVISOS_EQUIPO_EMAIL;

@@ -22,5 +22,5 @@ test('un dominio que no dijo no se usa', async () => {
 test('el contexto lleva la página, la lista y la conversación', () => {
   const t = contextoDe('letras_menu', 'la B');
   assert.match(t, /MENÚ DE ARRIBA: Inicio · Murales/); assert.match(t, /LISTA ABIERTA \(tipos de letra para el menú\)/); assert.match(t, /navbar/);
-  assert.equal(Object.keys(CONTEXTOS).length, 7);
+  assert.equal(Object.keys(CONTEXTOS).length, 12);
 });

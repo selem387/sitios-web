@@ -270,6 +270,24 @@ export function conDisenoActivo(k, nuevoDz, { letraAntes } = {}) {
   return out;
 }
 
+/**
+ * Cambia el contenido del sitio sobre lo que hay guardado EN ESE MOMENTO (no sobre una copia leída antes): quien llegue
+ * al mismo tiempo espera su turno y nadie pisa lo del otro. f(contenido, fila) → contenido nuevo.
+ */
+export async function modificarContenido(id, f) {
+  const fila = await db.enTransaccion(async (tq) => {
+    const ahora = (await tq(`SELECT * FROM sitios_vivos WHERE id=$1 FOR UPDATE`, [id])).rows[0];
+    if (!ahora) throw new Error(`no existe el sitio ${id}`);
+    const previo = ahora.contenido || {};
+    const k = await f({ ...previo }, ahora);
+    const r = (await tq(`UPDATE sitios_vivos SET contenido=$2::jsonb, version=version+1, actualizado=now() WHERE id=$1 RETURNING *`, [id, JSON.stringify(k)])).rows[0];
+    Object.defineProperty(r, 'previo', { value: previo }); // lo que había justo antes de este cambio, para poder deshacer solo esto
+    return r;
+  });
+  invalidar(id);
+  return fila;
+}
+
 /** CSS sin declaraciones de color (color, fondo, borde, relleno) con valores de color; quita reglas que queden vacías. */
 export function sinColoresCss(css = '') {
   const COLOR = /(#[0-9a-f]{3,8}\b|rgba?\(|hsla?\(|oklch\(|\b(white|black|orange|red|blue|green)\b)/i;
@@ -282,19 +300,32 @@ export function sinColoresCss(css = '') {
   return out.trim();
 }
 
+/** CSS sin las reglas de tipo de letra (font-family): al elegir otra letra, las de antes no deben ganarle. */
+export function sinLetraCss(css = '') {
+  return String(css).replace(/\{([^{}]*)\}/g, (m, cuerpo) => {
+    const decl = cuerpo.split(';').filter((d) => d.trim() && !/^\s*font-family\s*:/i.test(d))
+      .map((d) => (/^\s*font\s*:/i.test(d) ? d.replace(/((?:\d*\.)?\d+(?:px|rem|em|vw|%)(?:\s*\/\s*[\w.%]+)?)\s+[^!;]+/i, '$1 inherit') : d));
+    return `{${decl.join(';')}${decl.length ? ';' : ''}}`;
+  }).replace(/(^|\})\s*[^{}@]+\{\s*\}/g, '$1').replace(/@media[^{]*\{\s*\}/g, '').trim();
+}
+
 /**
  * Paleta o letra elegida de nuevo con imágenes para la versión activa (24-nov-2026). Se aplica directo, sin el editor:
  * la paleta se calcula armando el diseño con los colores nuevos (así cada plantilla los reparte a su modo) y se guarda
  * completa en diseno.paleta; la letra va en diseno.fuentes. "Que lo decida el diseñador" quita el cambio.
  * @returns el sitio actualizado
  */
+/** La pareja de letras con la que nació el diseño que trabaja. */
+export function parDelDiseno(sv, brief) {
+  const act = letraActiva(sv, brief);
+  const f = disenoElegido({ ...brief, marca: { ...brief.marca, propuestas: { ...brief.marca?.propuestas, elegido: act } } })?.fuentes;
+  return f?.titulos ? { titulos: f.titulos, cuerpo: f.cuerpo } : null;
+}
+
 export async function aplicarMarcaVersion(sv, brief, { tipo, valor }) {
-  const k = { ...(sv.contenido || {}) };
-  const dz = { ...(k.diseno || {}) };
-  if (tipo === 'letra') {
-    if (valor.disenador) delete dz.fuentes; else dz.fuentes = { titulos: valor.titulos, cuerpo: valor.cuerpo };
-  } else if (valor.disenador) delete dz.paleta;
-  else {
+  let paleta = null;
+  if (tipo !== 'letra' && !valor.disenador) {
+    const dz = sv.contenido?.diseno || {};
     const act = letraActiva(sv, brief);
     const b = { ...brief, marca: { ...brief.marca, paleta_elegida: valor, propuestas: { ...brief.marca.propuestas, elegido: act, colores_de: dz.colores_de ?? null } } };
     const fijo0 = disenoElegido(b);
@@ -305,26 +336,44 @@ export async function aplicarMarcaVersion(sv, brief, { tipo, valor }) {
     const r = await renderPropuestas(bc, mat, textos, { ronda: fijo.ronda, fijo });
     const pal = r.paginas?.[0]?.paleta;
     if (!pal || typeof pal !== 'object') throw new Error('no se pudo calcular la paleta nueva');
-    dz.paleta = Object.fromEntries(Object.entries(pal).filter(([, v]) => /^#[0-9a-f]{6}$/i.test(String(v))));
-    // Los colores que el cliente pidió antes a mano ("botones naranja") eran de la paleta anterior: se quitan del CSS
-    // propio para que mande la nueva; lo demás del CSS (tamaños, acomodo) se queda.
-    if (dz.css) dz.css = sinColoresCss(dz.css);
+    paleta = Object.fromEntries(Object.entries(pal).filter(([, v]) => /^#[0-9a-f]{6}$/i.test(String(v))));
   }
-  if (!dz.propuesta) dz.propuesta = letraActiva(sv, brief);
-  k.diseno = dz;
-  const rr = await q(`UPDATE sitios_vivos SET contenido=$2::jsonb, version=version+1, actualizado=now() WHERE id=$1 RETURNING *`, [sv.id, JSON.stringify(k)]);
-  invalidar(sv.id);
-  return rr.rows[0];
+  return modificarContenido(sv.id, (k, fila) => {
+    const dz = { ...(k.diseno || {}) };
+    if (tipo === 'letra') {
+      if (valor.parte) {
+        // Solo una parte (menú, botones, títulos o textos): lleva su propia letra y lo demás ni se entera.
+        const lp = { ...(dz.letras_partes || {}) };
+        // La original: se quita lo elegido. Si antes cambió la letra de toda la página, esa parte regresa a la de su diseño.
+        const orig = valor.disenador && dz.fuentes ? parDelDiseno(fila, brief)?.[valor.parte === 'titulos' ? 'titulos' : 'cuerpo'] : null;
+        if (!valor.disenador) lp[valor.parte] = valor.familia; else if (orig) lp[valor.parte] = orig; else delete lp[valor.parte];
+        if (Object.keys(lp).length) dz.letras_partes = lp; else delete dz.letras_partes;
+      } else {
+        delete dz.letras_partes; // "toda la página" incluye el menú y los botones
+        if (valor.disenador) { delete dz.fuentes; delete dz.letra_firme; } else { dz.fuentes = { titulos: valor.titulos, cuerpo: valor.cuerpo }; dz.letra_firme = true; }
+        if (dz.css) dz.css = sinLetraCss(dz.css);
+      }
+    } else if (valor.disenador) delete dz.paleta;
+    else {
+      dz.paleta = paleta;
+      // Los colores que el cliente pidió antes a mano ("botones naranja") eran de la paleta anterior: se quitan del CSS
+      // propio para que mande la nueva; lo demás del CSS (tamaños, acomodo) se queda.
+      if (dz.css) dz.css = sinColoresCss(dz.css);
+    }
+    if (!dz.propuesta) dz.propuesta = letraActiva(fila, brief);
+    return { ...k, diseno: dz };
+  });
 }
 
 /** Fija la versión final: la activa pasa a ser esa letra y se anota la decisión. Devuelve el sitio actualizado. */
 export async function fijarFinal(sv, brief, letra) {
-  const k = conDisenoActivo(sv.contenido, letra === letraActiva(sv, brief) ? (sv.contenido?.diseno || { propuesta: letra }) : { propuesta: letra }, { letraAntes: letraActiva(sv, brief) });
-  k.diseno = { ...(k.diseno || {}), propuesta: letra };
-  k.diseno_final = { letra, en: new Date().toISOString() };
-  const r = await q(`UPDATE sitios_vivos SET contenido=$2::jsonb, version=version+1, actualizado=now() WHERE id=$1 RETURNING *`, [sv.id, JSON.stringify(k)]);
-  invalidar(sv.id);
-  return r.rows[0];
+  return modificarContenido(sv.id, (k0, fila) => {
+    const act = letraActiva(fila, brief);
+    const k = conDisenoActivo(k0, letra === act ? (k0.diseno || { propuesta: letra }) : { propuesta: letra }, { letraAntes: act });
+    k.diseno = { ...(k.diseno || {}), propuesta: letra };
+    k.diseno_final = { letra, en: new Date().toISOString() };
+    return k;
+  });
 }
 
 /** Borra las versiones no elegidas 30 días después de decidir (lo llama el cron de cambios). */
@@ -437,8 +486,13 @@ export async function renderSitio(sv, { previa = false, letra = null, sinTextos 
   // Textos fijos que el dueño cambió en su panel (9-dic-2026): antes de las ediciones libres, que ya no tocan textos.
   if (!sinTextos) html = aplicarTextos(html, sv.contenido?.textos?.items);
   { const { aplicarEdiciones } = await import('./ediciones.js'); html = aplicarEdiciones(html, dz.ediciones); }
+  // La letra que eligió después se ve en cualquier diseño, también en los que traen la suya escrita (30-dic-2026).
+  // Solo en lo elegido desde entonces (letra_firme): las páginas de antes no cambian de aspecto solas.
+  if (dz.letra_firme && dz.fuentes?.titulos && dz.fuentes?.cuerpo) { const { conLetraElegida } = await import('../generador/letra_elegida.js'); html = conLetraElegida(html, dz.fuentes); }
   const css = dz.css;
   if (css) html = html.replace('</head>', () => `<style id="ajustes">${String(css).replace(/<\/style/gi, '')}</style></head>`);
+  // La letra de una sola parte (menú, botones) va al final: es lo último que eligió para ese lugar.
+  if (dz.letras_partes) { const { conLetraPartes } = await import('../generador/letra_elegida.js'); html = conLetraPartes(html, dz.letras_partes); }
   for (const k of cache.keys()) if (k.startsWith(`${sv.id}:`) && !k.startsWith(`${sv.id}:${sv.version}:`)) cache.delete(k);
   cache.set(clave, html);
   if (otra || sinTextos) return html;

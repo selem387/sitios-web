@@ -197,7 +197,8 @@ app.post('/v1/captura', async (c) => {
 
 // Verificación de un cambio pedido por el cliente (19-dic-2026). En una sola carga, a un ancho:
 //   pantalla: captura de la primera pantalla; secciones: captura de cada selector (url null si no existe);
-//   cajas: medidas de cada selector; huerfanas: reglas CSS nuevas (reglas − reglas_antes) que no le aplican a nada.
+//   cajas: medidas de cada selector; huerfanas: reglas CSS nuevas (reglas − reglas_antes) que no le aplican a nada;
+//   letras: con qué letra se pintan los títulos y los textos, y si esa letra cargó.
 // Cuerpo: {url, ancho?, css?, selectores?: string[], reglas?: string, reglas_antes?: string, sin_capturas?: boolean}
 app.post('/v1/verificar', async (c) => {
   const b = await c.req.json().catch(() => null);
@@ -210,6 +211,7 @@ app.post('/v1/verificar', async (c) => {
       await page.goto(b.url, { waitUntil: 'networkidle', timeout: 30000 });
       if (b.css) await page.addStyleTag({ content: String(b.css).slice(0, 16000) });
       await page.evaluate(() => document.querySelectorAll('img[loading=lazy]').forEach((i) => { i.loading = 'eager'; }));
+      await page.evaluate(() => Promise.race([document.fonts.ready, new Promise((ok) => setTimeout(ok, 6000))])).catch(() => {});
       await page.waitForTimeout(400);
       const analisis = await page.evaluate(analizarEnPagina, { selectores, reglas: String(b.reglas || '').slice(0, 20000), reglasAntes: String(b.reglas_antes || '').slice(0, 20000) });
       if (b.sin_capturas) return { ...analisis, pantalla: null, secciones: [] };
