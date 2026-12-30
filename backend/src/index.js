@@ -172,6 +172,8 @@ if (process.env.NODE_ENV !== 'test') setTimeout(() => import('./cuentas/operador
 if (process.env.NODE_ENV !== 'test') setTimeout(() => import('./panel/fotos_platillos.js').then((m) => m.diagnosticoTrankeraUnaVez().then(() => m.diagnosticoChatTrankeraUnaVez()).then(() => m.fotosTrankeraUnaVez()).then(() => m.fotosTrankeraV2UnaVez()).then(() => m.diagnosticoUsuarioTrankeraUnaVez())).catch((err) => console.error('[fotos platillos]', err.message)), 60000).unref?.();
 // Tacuara (30-dic-2026): letra del menú, fotos de Espacios y tacuara.space, una sola vez (panel/tacuara_sitio.js).
 if (process.env.NODE_ENV !== 'test') setTimeout(() => import('./panel/tacuara_sitio.js').then((m) => m.tacuaraUnaVez()).catch((err) => console.error('[tacuara]', err.message)), 20000).unref?.();
+// Qué tan bien entiende la IA los pedidos (entrevista/evalua_interprete.js): conversaciones armadas, no toca a ningún cliente. Una vez por versión.
+if (process.env.NODE_ENV !== 'test') setTimeout(() => Promise.all([import('./panel/fotos_platillos.js'), import('./entrevista/evalua_interprete.js')]).then(([F, V]) => F.unaVez('evalua_interprete_v1', () => V.evaluarYContar({ modelos: [null, 'qwen4-max'] }))).catch((err) => console.error('[interprete eval]', err.message)), 45000).unref?.();
 registerHostedRoutes(app, ctx, resolveTenant);
 registerAdminRoutes(app, wrap);
 registerEntrevistaRoutes(app, wrap);

@@ -41,6 +41,8 @@ test('Tacuara: Espacios, menú y dominio, sin pisar lo demás ni mandar nada', {
     for (const [, t] of T.ESPACIOS) { assert.ok(sec.includes(`<figcaption>${t}</figcaption>`), t); assert.ok(sec.includes(`alt="${t}"`), t); assert.match(t, /^ZONA /); }
     assert.doesNotMatch(sec, /calidad buena|sv-foto/);
     assert.match(html, /\.sv-ligas a[^{]*\{font-family:'Familjen Grotesk'/);
+    assert.match(html, /\.tc-espacios img\{animation:none!important;scale:none!important/, 'las fichas van completas');
+    await T.fichasCompletas(); assert.equal((await edb.q('SELECT version FROM sitios_vivos')).rows[0].version, s2.version, 'no se repite');
     assert.match(c.diseno.css, /^h1\{letter-spacing/, 'el CSS que ya tenía se queda');
     assert.deepEqual(c.diseno.fuentes, { titulos: 'Familjen Grotesk', cuerpo: 'Newsreader' });
     assert.equal(c.diseno.estructura.extras.length, 2);
