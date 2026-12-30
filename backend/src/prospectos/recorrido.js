@@ -16,6 +16,8 @@ export async function migrarRecorrido({ q = pdb.q } = {}) {
   await q(`ALTER TABLE prospeccion.negocios ADD COLUMN IF NOT EXISTS ${COLUMNA}`);
   if (q === pdb.q) listo = true;
 }
+/** Tocó "No me interesa publicar en redes sociales" (publicacion_liga.js): ve sus páginas y su dominio, sin publicaciones ni planes en medio. No es baja. */
+export const sinRedes = (n) => Boolean(n?.recorrido?.sin_redes_en);
 export const enRecorrido = (n) => Boolean(n?.recorrido?.pedido_en);
 export async function anotar(n, x) {
   await migrarRecorrido();
@@ -28,7 +30,7 @@ export async function anotar(n, x) {
 export function pasoDe(n) {
   if (n.pago_estado === 'pagado') return 'cliente';
   const r = n.recorrido || {};
-  return !r.eligio_en || !n.opcion_elegida ? 'pagina' : r.dominio_en ? 'plan' : r.pubs_en ? 'dominio' : 'publicaciones';
+  return !r.eligio_en || !n.opcion_elegida ? 'pagina' : r.dominio_en ? 'plan' : r.pubs_en || r.sin_redes_en ? 'dominio' : 'publicaciones';
 }
 
 /* ---------------- Dominio ---------------- */
@@ -66,7 +68,7 @@ export async function elegirDominio(n, dominio, { cotizar = null, cabe = null, a
 /* ---------------- Páginas ---------------- */
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 export const CSS_PASOS = `.rec{list-style:none;padding:0;margin:0 auto 26px;max-width:640px;display:grid;grid-template-columns:repeat(4,1fr);gap:8px;font-size:14px;line-height:1.25}.rec li{border-top:4px solid #DDD2C2;padding-top:8px;color:#6B5E52}.rec .ya{border-color:#1F7A4D}.rec .aqui{border-color:#1F7A4D;color:#2A2420;font-weight:700}`;
-export const pasosHtml = (aqui, primero = null) => { const pasos = pasosEnOrden(primero), k = pasos.findIndex(([c]) => c === aqui); return `<ol class="rec" aria-label="Pasos">${pasos.map(([, t], i) => `<li class="${i < k ? 'ya' : i === k ? 'aqui' : ''}"${i === k ? ' aria-current="step"' : ''}>${t}${i < k ? ' ✓' : ''}</li>`).join('')}</ol>`; };
+export const pasosHtml = (aqui, primero = null, sin = false) => { const pasos = pasosEnOrden(primero).filter(([c]) => !sin || c === 'pagina' || c === 'dominio'), k = pasos.findIndex(([c]) => c === aqui); return `<ol class="rec" aria-label="Pasos">${pasos.map(([, t], i) => `<li class="${i < k ? 'ya' : i === k ? 'aqui' : ''}"${i === k ? ' aria-current="step"' : ''}>${t}${i < k ? ' ✓' : ''}</li>`).join('')}</ol>`; };
 const CSS = `${CSS_PASOS}.rw{max-width:640px}h1{font-size:clamp(30px,7vw,44px)}.rw>p{margin-top:12px;font-size:18px}.rw h2{font-size:21px;margin-top:30px}.feli{background:#fff;border:1px solid #E5DACB;border-radius:16px;padding:16px 18px;margin-bottom:28px;font-size:18px}.feli p+p{margin-top:6px}
 .doms{list-style:none;padding:0;margin:22px 0 0;display:grid;gap:10px}.doms form{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap;background:#fff;border:1px solid #E5DACB;border-radius:16px;padding:12px 14px 12px 18px}.doms b{font-size:19px;overflow-wrap:anywhere;flex:1 1 180px}
 .otro{display:flex;gap:10px;flex-wrap:wrap;margin-top:10px}.otro input{flex:1 1 200px;min-height:48px;border:1px solid #B9AC9B;border-radius:14px;padding:0 14px;font:inherit;background:#fff}.mal{color:#9C2A1C;font-weight:600}.links{margin-top:30px;display:flex;flex-wrap:wrap;gap:8px 22px}.links a,.links button{background:none;border:0;padding:8px 0;font:inherit;color:#6B5E52;text-decoration:underline;cursor:pointer}
@@ -76,8 +78,8 @@ const CSS = `${CSS_PASOS}.rw{max-width:640px}h1{font-size:clamp(30px,7vw,44px)}.
 export const listaDominios = (n, base, r, { idea = '' } = {}) => `${r.ocupados.length && idea ? `<p class="muted">${r.ocupados.map(esc).join(' y ')} ya ${r.ocupados.length === 1 ? 'está ocupado' : 'están ocupados'}.</p>` : ''}${r.aparte?.length && idea && /\./.test(idea) ? `<p class="muted">${r.aparte.map(esc).join(' y ')} no ${r.aparte.length === 1 ? 'entra' : 'entran'} en el regalo.${r.opciones.length ? ' Estos sí.' : ''}</p>` : ''}${r.opciones.length ? `<ul class="doms">${r.opciones.map((d) => `<li><form method="post" action="${base}/r/${n.folio}/dominio"><input type="hidden" name="dominio" value="${esc(d)}"><b>${esc(d)}</b><button class="btn wa" type="submit" aria-label="Elegir ${esc(d)}">Elegir este</button></form></li>`).join('')}</ul>` : '<p>No encontramos uno libre con ese nombre. Prueba con otro más corto o más específico.</p>'}`;
 
 export function paginaDominio(pagina, n, base, { numero = null, error = '', extra = '', publicaciones = '', aviso = '' } = {}) {
-  return pagina(`${n.nombre} · elige tu dominio`, `<div class="w rw">${pasosHtml('dominio', primeroDe(n))}${primeroDe(n) === 'publicaciones' ? `<div class="feli"><p><b>¡Felicidades! Ya elegiste tu página.</b></p>${aviso ? `<p>${esc(aviso)}</p>` : ''}</div>` : ''}<h1>Elige tu dominio</h1>
-<p>Es la dirección con la que te van a encontrar en internet. Va de regalo mientras sigan tus publicaciones, y lo renovamos nosotros.</p>
+  return pagina(`${n.nombre} · elige tu dominio`, `<div class="w rw">${pasosHtml('dominio', primeroDe(n), sinRedes(n))}${primeroDe(n) === 'publicaciones' && !sinRedes(n) ? `<div class="feli"><p><b>¡Felicidades! Ya elegiste tu página.</b></p>${aviso ? `<p>${esc(aviso)}</p>` : ''}</div>` : ''}<h1>Elige tu dominio</h1>
+<p>Es la dirección con la que te van a encontrar en internet.${sinRedes(n) ? '' : ' Va de regalo mientras sigan tus publicaciones, y lo renovamos nosotros.'}</p>
 ${error ? `<p class="mal" role="alert">${esc(error)}</p>` : ''}
 <h2>Estos están libres para ti</h2><div id="doms" aria-live="polite"><p class="muted">Buscando dominios libres para tu negocio. Tarda unos segundos.</p></div>
 <h2>¿Prefieres otro nombre?</h2><form class="otro" id="otro"><input name="idea" maxlength="60" aria-label="Otro nombre para tu dominio" placeholder="Escríbelo aquí" autocomplete="off" required><button class="btn sec" type="submit">Buscar</button></form>
@@ -93,6 +95,11 @@ addEventListener('pageshow',function(e){if(e.persisted)location.reload()});pide(
 /** Donde va: por ver sus publicaciones o por elegir su plan. mes: { nombre, liga, plan, fotos } o null si su mes todavía no se puede ver. */
 export function paginaTuyo(pagina, n, base, { mes = null, extra = '' } = {}) {
   const d = n.recorrido?.dominio_despues ? null : n.dominio_elegido, plan = pasoDe(n) === 'plan';
+  // No quiso publicar en redes: aquí termina lo que puede hacer solo; sigue una persona (se le avisa al elegir, abajo).
+  if (sinRedes(n)) return pagina(`${n.nombre} · tu página`, `<div class="w rw">${pasosHtml('dominio', 'pagina', true)}<h1>¡Felicidades! ${d ? 'Ya tienes tu página y tu dominio' : 'Ya elegiste tu página'}</h1>
+${d ? `<p class="eleg">${esc(d)}</p>` : ''}<p>Una persona del equipo te escribe por WhatsApp para contarte lo que sigue con tu página.</p>
+<div class="links"><a href="${base}/r/${n.folio}/dominio">${d ? 'Cambiar de dominio' : 'Elegir mi dominio'}</a><a href="${base}/p/${n.folio}?elegir=1">Cambiar de página</a>${mes?.completo ? `<form method="post" action="${base}/r/${n.folio}/primero"><input type="hidden" name="que" value="publicaciones"><button type="submit">Sí quiero ver mis publicaciones</button></form>` : ''}</div></div>
+<script>addEventListener('pageshow',function(e){if(e.persisted)location.reload()})</script>${extra}`, CSS);
   return pagina(`${n.nombre} · tu página`, `<div class="w rw">${pasosHtml(plan ? 'plan' : 'publicaciones', primeroDe(n))}<h1>¡Felicidades! ${d ? 'Ya tienes tu página y tu dominio' : plan ? 'Ya tienes tu página' : 'Ya elegiste tu página'}</h1>
 ${d ? `<p class="eleg">${esc(d)}</p>` : ''}
 ${mes ? `<p>${plan ? 'Tus publicaciones ya están hechas. Elige tu plan y nosotros las publicamos.' : 'Estas son las publicaciones que preparamos para ti, una por día desde hoy.'}</p>${mes.fotos.length ? `<div class="fotos">${mes.fotos.map((u) => `<img src="${esc(u)}" alt="" loading="lazy">`).join('')}</div>` : ''}<p><a class="btn wa g1" href="${esc(plan ? mes.plan : mes.liga)}">${plan ? 'Elegir mi plan' : `Ver mis publicaciones${mes.nombre ? ` de ${esc(mes.nombre)}` : ' del mes'}`}</a></p>` : '<p>Estamos terminando el mes de publicaciones que preparamos para ti. Vuelve a abrir esta liga más tarde y aquí estará.</p>'}${!mes && !plan ? `<p><a class="btn wa g1" href="${base}/r/${n.folio}/dominio">Mientras, elegir mi dominio</a></p>` : ''}
@@ -128,12 +135,15 @@ export const yaLasVio = (n, mes) => primeroDe(n) === 'publicaciones' && Boolean(
 async function siguiente(n, base) {
   const p = pasoDe(n);
   if (p === 'dominio') return `${base}/r/${n.folio}/dominio`;
+  if (sinRedes(n)) return `${base}/r/${n.folio}/tuyo`;
   const mes = await mesDelNegocio(n).catch((e) => { console.error('[recorrido] mes', n.folio, e.message); return null; });
   return !mes ? `${base}/r/${n.folio}/tuyo` : p === 'plan' ? mes.plan : mes.liga;
 }
 export const RUTA = /^\/r\/([a-z0-9]{4,12})\/(elegir\/([1-9]|1[0-2])|primero|pagina|dominio|dominios|tuyo)$/;
 /** Alguien del equipo mirando la liga de un negocio de verdad: puede pasear, pero no se anota que el negocio escogió. */
 const delEquipo = async (c, n) => !n.prueba && (await import('./ligas.js')).esEquipo(c);
+/** Quien lo lleva se entera: la página le dice al negocio que una persona le va a escribir. */
+const avisarSinRedes = (n, que) => import('./telegram_revision.js').then((T) => T.avisarOperadora(n, [`*${n.nombre}* ${que}. No le interesa publicar en redes, así que la página ya no le enseña planes: escríbele tú por WhatsApp para contarle lo que sigue.`])).catch((e) => console.error('[recorrido] aviso', n.folio, e.message));
 const SIN = { 'cache-control': 'no-store', 'x-robots-tag': 'noindex' };
 /** deps: { pagina, visiblesDe, registrarEleccion, numeroDe } de rutas.js. */
 export async function atenderRecorrido(c, m, base, { pagina, visiblesDe, registrarEleccion, buscar = null, cotizar = null, cabe = null }) {
@@ -147,14 +157,14 @@ export async function atenderRecorrido(c, m, base, { pagina, visiblesDe, registr
   if (n.pago_estado === 'pagado') { const l = await (await import('../mes/venta.js')).ligaListo(n); return a === 'dominios' || !l ? c.text('No encontrado', 404) : c.redirect(l, 303); }
   // Escogió qué ver primero. Puede cambiar de idea mientras no elija su página.
   if (a === 'primero') {
-    const que = POST ? (await c.req.parseBody()).que : null, mes = OPCIONES.includes(que) && !n.recorrido?.eligio_en ? await mesDelNegocio(n) : null;
+    const que = POST ? (await c.req.parseBody()).que : null, cambia = que === 'publicaciones' && sinRedes(n), mes = OPCIONES.includes(que) && (!n.recorrido?.eligio_en || cambia) ? await mesDelNegocio(n) : null;
     if (!mes?.completo) return va(`/p/${n.folio}`);
     const sigue = () => (que === 'pagina' ? va(`/p/${n.folio}?elegir=1`) : c.redirect(mes.liga, 303));
     if (await delEquipo(c, n)) return que === 'pagina' ? sigue() : c.redirect(`${mes.liga}?eq=1`, 303);
     const en = new Date().toISOString();
     // Los de la liga de antes entran aquí a la liga única: sigue paso a paso y no se le pide nada a la operadora.
     // Si ya las había visto, el orden no cambia aunque toque el otro botón en una pestaña vieja.
-    await anotar(n, { primero: n.recorrido?.pubs_en ? 'publicaciones' : que, primero_en: en, ...(enRecorrido(n) ? {} : { pedido_en: en, pedido_por: 'su liga', avisado_en: en }) });
+    await anotar(n, { primero: n.recorrido?.pubs_en ? 'publicaciones' : n.recorrido?.eligio_en ? 'pagina' : que, primero_en: en, ...(cambia ? { sin_redes_en: null } : {}), ...(enRecorrido(n) ? {} : { pedido_en: en, pedido_por: 'su liga', avisado_en: en }) });
     console.log(`[recorrido] ${n.folio} quiere ver primero ${que === 'pagina' ? 'su sitio' : 'sus publicaciones'}`);
     return sigue();
   }
@@ -176,6 +186,7 @@ export async function atenderRecorrido(c, m, base, { pagina, visiblesDe, registr
     await registrarEleccion(n, i, c);
     const en = new Date().toISOString(), vio = yaLasVio(n, await mesDelNegocio(n).catch(() => null));
     await anotar(n, { eligio_en: en, ...(vio ? { pubs_en: n.recorrido.pubs_en || en } : { primero: 'pagina' }) });
+    if (sinRedes(n)) avisarSinRedes(n, `eligió su página (la opción ${(await visiblesDe(n)).findIndex((o) => o.i === i) + 1})`);
     // Sus 30 publicaciones cuentan desde hoy.
     await (await import('../mes/fechas.js')).alAceptar(n).catch((e) => console.error('[recorrido] fechas', n.folio, e.message));
     console.log(`[recorrido] ${n.folio} eligió la ${i}`);
@@ -185,7 +196,7 @@ export async function atenderRecorrido(c, m, base, { pagina, visiblesDe, registr
   if (pasoDe(n) === 'pagina') return a === 'dominios' ? c.text('No encontrado', 404) : va(`/p/${n.folio}`);
   // Pasó a elegir su dominio: ya vio sus publicaciones.
   const equipo = await delEquipo(c, n);
-  if (a !== 'tuyo' && !n.recorrido.pubs_en && !equipo) await anotar(n, { pubs_en: new Date().toISOString() });
+  if (a !== 'tuyo' && !n.recorrido.pubs_en && !equipo && !sinRedes(n)) await anotar(n, { pubs_en: new Date().toISOString() });
   const ver = async (error = '') => c.html(paginaDominio(pagina, n, base, { error, ...await paraDominio(n, visiblesDe) }), error ? 409 : 200, SIN);
   if (a === 'dominios') {
     const idea = String(c.req.query('idea') || '').trim();
@@ -200,6 +211,7 @@ export async function atenderRecorrido(c, m, base, { pagina, visiblesDe, registr
     const r = await elegirDominio(n, b.dominio, { cotizar, cabe });
     if (!r.ok) return ver(r.motivo);
     console.log(`[recorrido] ${n.folio} eligió ${r.dominio}`);
+    if (sinRedes(n)) avisarSinRedes(n, `eligió su dominio: ${r.dominio}`);
     return c.redirect(await siguiente(n, base), 303);
   }
   if (pasoDe(n) === 'dominio') return va(`/r/${n.folio}/dominio`);
@@ -215,7 +227,7 @@ async function paraDominio(n, visiblesDe) {
 export async function dondeIba(n, base, { pagina, visiblesDe, extra = '' }) {
   const p = pasoDe(n);
   if (p === 'pagina') {
-    const sigue = enRecorrido(n) && primeroDe(n) === 'publicaciones' && !n.recorrido.pubs_en;
+    const sigue = enRecorrido(n) && primeroDe(n) === 'publicaciones' && !n.recorrido.pubs_en && !sinRedes(n);
     if (!sigue && !porPreguntar(n)) return null;
     const mes = await mesDelNegocio(n).catch((e) => { console.error('[recorrido] mes', n.folio, e.message); return null; });
     if (!mes || (!sigue && !mes.completo)) return null;

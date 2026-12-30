@@ -235,3 +235,30 @@ export async function enviarCarrusel({ id }, { correo = null, deps = {} } = {}) 
 
 /** "BAJA", tal como se lo pide el mensaje. No cuenta dentro de otra frase. */
 export const pideBaja = (t) => /^(por favor )?baja( por favor| gracias)?$/.test(String(t || '').toLowerCase().normalize('NFD').replace(/[^a-z ]/g, '').replace(/\s+/g, ' ').trim());
+
+/**
+ * ¿No quiere que le escribamos más? El mensaje nuevo ya no pide la palabra BAJA: dice "Si no les interesa, nos avisan y no les volvemos a escribir"
+ * (30-dic-2026), así que cada quien lo contesta a su manera. → 'baja' (claro: no se le escribe más) | 'duda' (decide una persona) | null
+ * "No me interesa publicar en redes, pero la página sí" no es baja: por eso lo claro tiene que ser el mensaje completo.
+ */
+const CORTESIA = /\b(?:hola|buen(?:os|as)?(?: (?:dias?|tardes?|noches?))?|muchas gracias|mil gracias|gracias|por favor|porfa(?:vor)?|disculpen?|perdon|oigan?|la verdad|saludos|amig[oa]s?|senorita|yesica)\b/g;
+const NO_MAS = [
+  /^(?:(?:me|nos) (?:das?|dan|pueden dar|puede dar) de |(?:quiero|queremos|solicito) (?:la |darme de |darnos de )?|den?(?:me|nos) de )?baja$/,
+  /^(?:ya )?no (?:me|nos) interesan?(?: (?:nada|eso|esto|ya|para nada|su servicio|sus servicios|la propuesta|su propuesta))?$/,
+  /^no (?:estoy|estamos) interesad[oa]s?$/,
+  /^(?:ya )?no (?:me|nos) (?:vuelvan?|vuelvas) a (?:escribir|mandar|contactar|molestar|enviar)(?: (?:mas|nada|mensajes|mas mensajes))?$/,
+  /^(?:ya )?no (?:me|nos) (?:escriban?|escribas|manden?|mandes|envien?|envies|contacten?|contactes|molesten?|molestes)(?: (?:mas|nada|mensajes|mas mensajes|nada mas))?$/,
+  /^(?:ya )?no (?:quiero|queremos|deseo|deseamos)(?: recibir)?(?: nada(?: mas)?| (?:mas )?mensajes(?: suyos| de ustedes)?)$/, /^(?:ya )?no (?:quiero|queremos) que (?:me|nos) (?:escriban|manden|envien|contacten)(?: (?:mas|nada|mensajes|mas mensajes))?$/,
+  /^(?:ya )?dejen? de (?:escribir(?:me|nos)?|mandar(?:me|nos)?(?: mensajes)?|molestar(?:me|nos)?)$/, /^(?:borren?|eliminen?|quiten?)(?:me|nos)? (?:mi|nuestro|este) (?:numero|contacto|telefono)$/,
+];
+/** Un "no" a secas solo contesta el primer mensaje; después puede ser la respuesta a cualquier otra pregunta. */
+const CORTO = /^no(?: quiero| queremos)?$/;
+export function quiereBaja(texto, { primera = true } = {}) {
+  const t = String(texto || '').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, ''), pregunta = t.includes('?');
+  const entero = t.replace(/[^a-z ]+/g, ' ').replace(/\s+/g, ' ').trim(), x = entero.replace(CORTESIA, ' ').replace(/\s+/g, ' ').trim();
+  // Dos frases que dicen lo mismo ("No gracias. No nos interesa.") también cuentan.
+  const partes = t.split(/[.,;!\n]+/).map((p) => p.replace(/[^a-z ]+/g, ' ').replace(CORTESIA, ' ').replace(/\s+/g, ' ').trim()).filter(Boolean), claro = (y) => NO_MAS.some((r) => r.test(y)) || (primera && CORTO.test(y));
+  if (!pregunta && x && (claro(x) || (partes.length && partes.every(claro)))) return 'baja';
+  if (entero.length <= 300 && /\bno (?:me |nos )?(?:interesa|escrib|mand|molest|contact|envi|quiero|queremos|estoy interesad|estamos interesad|deseo|deseamos|necesit|ocup)|\b(?:baja|spam|report|bloque|denunci)|\b(?:quien|como|donde) (?:les |le )?(?:dio|dieron|consiguieron|obtuvieron|sacaron)\b|\bpor (?:el momento|ahora) no\b|\bdeje?n? de\b/.test(entero) || (primera && /^no\b/.test(x) && x.length <= 12)) return 'duda';
+  return null;
+}

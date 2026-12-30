@@ -278,13 +278,21 @@ export async function entrante(cuerpo, deps) {
   // El que llega por el anuncio (anuncio.js): con su interruptor apagado no hace nada.
   if (!n) return (await delAnuncio((x) => x.alLlegar(m, { mandar: deps.mandar || mandarTexto, segundoPlano }))) || (await primero(() => ver.desconocido(m))) || { atiende: false };
   if (!(await db.guardar(n.id, 'prospecto', m.texto, m.id))) return { atiende: true, repetido: true };
+  const primera = !n.ultimo_entrante; // lo primero que contesta
   await db.actualizar(n.id, { ultimo_entrante: new Date() });
   if (!deps.db) import('./ghl_embudo.js').then((g) => g.sincronizarUno(n.id)).catch(() => {});
   segundoPlano(async () => {
     // Carrusel de portadas (24-dic-2026): el mensaje dice "respondan BAJA". Con eso ya no le sale nada más, ni recordatorios ni correos.
-    if (Array.isArray(n.wa_carrusel) && (await import('./carrusel.js')).pideBaja(m.texto)) {
+    // La palabra sola vale en cualquier mensaje. A quien le llegaron tarjetas también se le entiende con sus palabras (el mensaje del 30-dic-2026 dice
+    // "Si no les interesa, nos avisan y no les volvemos a escribir"); si no queda claro, Ari se calla y decide una persona.
+    const K = await import('./carrusel.js'), no = K.pideBaja(m.texto) ? 'baja' : Array.isArray(n.wa_carrusel) && !m.imagen && n.pago_estado !== 'pagado' ? K.quiereBaja(m.texto, { primera }) : null;
+    if (no === 'baja') {
       await db.actualizar(n.id, { baja: true });
-      return avisar(n, [`🚫 *${n.nombre}* pidió la baja. Ya no le sale ningún mensaje; no le escribas otra vez.`]);
+      return avisar(n, [`🚫 *${n.nombre}* pidió la baja: ${m.texto}`, 'Ya no le sale ningún mensaje; no le escribas otra vez.']);
+    }
+    if (no === 'duda' && !n.wa_humano) {
+      await db.actualizar(n.id, { wa_humano: true, wa_humano_motivo: 'quiza_baja' });
+      return avisar(n, [`🤔 *${n.nombre}*: ${m.texto}`, 'Quizá no quiere que le escribamos. No se le contestó nada: decide tú. Para que Ari retome, contesta /ari a este aviso.']);
     }
     // Fotos que le pedimos para sus publicaciones (mes/fotos_dueno.js). Ari no contesta cada una; si trae un mensaje, sigue como siempre.
     if (m.imagen) {

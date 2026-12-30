@@ -19,6 +19,7 @@ import { SQL_MES, paraFicha } from '../mes/venta.js';
 import { NOMBRE_RED, redUnica } from './oferta.js';
 import { migrarRecorrido, pedir, cancelar, enRecorrido } from './recorrido.js';
 import { registrarPrueba } from '../mes/prueba.js';
+import { registrarMuestra } from './carrusel_publicaciones.js';
 import { registrarEstudio } from '../mes/estudio/pagina.js';
 import { mismosTelefonos, registrarOfertas, telefonoDe } from '../mes/ofertas_confirmar.js';
 import { COLUMNAS, AJENO, NO_LIBERA, ajeno, cartel, liberar, puedeLiberar, suyo, tomar } from './asignacion.js';
@@ -396,6 +397,7 @@ export async function dondePublicaciones(n) {
 
 export function registrarNegocios(app, operador, deps = {}) {
   registrarPrueba(app, operador, deps);
+  registrarMuestra(app, operador, deps);
   registrarEstudio(app, operador, deps);
   registrarOfertas(app, operador, deps);
   const sinCache = { 'cache-control': 'no-store', 'x-robots-tag': 'noindex' };
