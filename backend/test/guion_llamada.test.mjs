@@ -91,3 +91,9 @@ test('la fecha que dio la red se guarda y se enseña, aunque sea del día en que
   assert.equal(publicacionesDe({ redes_en: leido, redes_datos: { blog: con } })[0].fecha, '2026-12-20');
   assert.equal(publicacionesDe({ redes_en: leido, redes_datos: { blog: [{ ...sin[0], publicada: leido }] } })[0].fecha, null, 'la del día en que se leyó no cuenta');
 });
+
+test('al que ya se le escribió y no contestó (Por llamar): se dice lo mismo, y no manda a aprobar ni a enviar propuestas', () => {
+  const a = guion({ hoy: HOY }), b = guion({ escrito: true, hoy: HOY });
+  assert.deepEqual(b.pasos.map((p) => p.dice), a.pasos.map((p) => p.dice), 'las palabras son las que aprobó Sebastián');
+  assert.match(a.pasos[3].nota, /toca "Enviar Propuestas"/); assert.match(b.pasos[3].nota, /ya se le mandó su liga[^]*Por llamar/); assert.doesNotMatch(b.pasos[3].nota, /Enviar Propuestas/);
+});

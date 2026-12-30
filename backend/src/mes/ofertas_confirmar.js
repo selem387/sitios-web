@@ -126,17 +126,29 @@ export async function contestar(n, d, { de = 'equipo', por = null, ahora = new D
 /* ---------------- Preguntar por teléfono (Sebastián, 23-dic-2026: "que confirmen las promociones llamando al teléfono real del local") ---------------- */
 const diez = (t) => String(t || '').replace(/\D/g, '').replace(/^521?(?=\d{10}$)/, '');
 const bonito = (d) => d.replace(/^(55|56|33|81)(\d{4})(\d{4})$/, '$1 $2 $3').replace(/^(\d{3})(\d{3})(\d{4})$/, '$1 $2 $3');
+const suNumero = (n) => [diez(n.telefono), diez(n.celular)].find((x) => x.length === 10) || '';
+const D10 = (c) => `right(regexp_replace(coalesce(${c},''), '\\D', '', 'g'), 10)`;
+/** Qué negocios tienen cada número, en una sola consulta. → Map(número → [{ id, nombre, asignado_a, anuncio_en }]) */
+export async function mismosTelefonos(negocios, { q = pdb.q } = {}) {
+  const nums = [...new Set(negocios.map(suNumero).filter(Boolean))], por = new Map(nums.map((d) => [d, []]));
+  if (!nums.length) return por;
+  for (const x of (await q(`SELECT n.id, n.nombre, to_jsonb(n)->>'asignado_a' AS asignado_a, to_jsonb(n)->>'anuncio_en' AS anuncio_en, ${D10('n.telefono')} AS t, ${D10('n.celular')} AS c FROM prospeccion.negocios n
+    WHERE NOT coalesce(n.prueba, false) AND (${D10('n.telefono')} = ANY($1) OR ${D10('n.celular')} = ANY($1)) ORDER BY n.id`, [nums])).rows) for (const d of new Set([x.t, x.c])) por.get(d)?.push(x);
+  return por;
+}
 /**
  * El teléfono del local para llamar. Solo se da por suyo el de su ficha de Google; uno hallado en sus redes, o que también es de otro
- * negocio, se enseña con su duda. → { numero, llamar, duda, mapa, prueba }
+ * negocio, se enseña con su duda. El nombre del otro solo se le dice a quien puede verlo: cuenta, la de quien mira. mismos: lo de mismosTelefonos()
+ * cuando son varios negocios. → { numero, llamar, duda, mapa, prueba }
  */
-export async function telefonoDe(n, { q = pdb.q } = {}) {
+export async function telefonoDe(n, { q = pdb.q, cuenta = null, mismos = null } = {}) {
   const mapa = /^https:\/\/([\w-]+\.)*(google\.[a-z.]+|goo\.gl)\//.test(n.maps_url || '') ? n.maps_url : null;
   if (n.prueba) return { numero: null, llamar: null, duda: 'Es el negocio de prueba: no llames a nadie.', mapa: null, prueba: true };
-  const g = diez(n.telefono), r = diez(n.celular), d = g.length === 10 ? g : r.length === 10 ? r : '';
+  const d = suNumero(n);
   if (!d) return { numero: null, llamar: null, duda: `No tenemos su teléfono. ${mapa ? 'Búscalo en su ficha de Google Maps' : 'Búscalo en Google Maps'} antes de llamar.`, mapa };
-  const otros = (await q(`SELECT nombre FROM prospeccion.negocios WHERE id<>$1 AND NOT coalesce(prueba, false) AND nombre<>$3 AND $2 IN (right(regexp_replace(coalesce(telefono,''), '\\D', '', 'g'), 10), right(regexp_replace(coalesce(celular,''), '\\D', '', 'g'), 10)) ORDER BY id LIMIT 2`, [n.id, d, n.nombre])).rows.map((x) => x.nombre);
-  const duda = otros.length ? `Este número también aparece en ${otros.join(' y ')}. Al contestar, comprueba que hablas con ${n.nombre}.` : d === g ? '' : `Este número no viene de su ficha de Google. Al contestar, comprueba que hablas con ${n.nombre}.`;
+  const { ajeno } = await import('../prospectos/asignacion.js');
+  const otros = ((mismos || await mismosTelefonos([n], { q })).get(d) || []).filter((x) => x.id !== n.id && x.nombre !== n.nombre), dichos = [...new Set(otros.filter((x) => !ajeno(x, cuenta)).map((x) => x.nombre))].slice(0, 2);
+  const duda = otros.length ? `Este número también aparece en ${dichos.join(' y ') || 'otro negocio'}. Al contestar, comprueba que hablas con ${n.nombre}.` : d === diez(n.telefono) ? '' : `Este número no viene de su ficha de Google. Al contestar, comprueba que hablas con ${n.nombre}.`;
   return { numero: bonito(d), llamar: `+52${d}`, duda, mapa };
 }
 /** El guion para quien llama. cuenta: la de quien abrió la página. */
@@ -144,8 +156,10 @@ async function guionDe(n, s, cuenta) {
   if (n.prueba) return null;
   const { MARCAS, marcaDe } = await import('../prospectos/marca.js'), suya = marcaDe(n);
   const ver = suya === MARCAS.intiviso ? await (await import('../prospectos/escribe_ver.js')).paraLlamar(n.id).catch((e) => { console.error('[ver] guion', n.folio, e.message); return null; }) : null;
+  // ¿Ya le salió el primer mensaje? Entonces no hay que aprobar ni enviar nada antes de llamar (Por llamar, 30-dic-2026).
+  const por = (await pdb.q(`SELECT canal FROM prospeccion.envios WHERE negocio_id=$1 AND paso=0 AND estado IN ('manual','enviado') AND canal IN ('whatsapp','correo','instagram','messenger','otro')`, [n.id])).rows.map((x) => x.canal), escrito = por.includes('whatsapp') || (por.length ? 'sin_wa' : false);
   const nombre = cuenta?.email ? await (await import('../prospectos/remitente.js')).nombreDe(cuenta.email).catch(() => null) : null;
-  return guion({ faltan: s.faltan, quien: String(nombre || cuenta?.nombre || '').trim().split(/\s+/)[0], marca: (suya !== MARCAS.intiviso ? suya : marcaDe(cuenta?.email || n)).nombre, ver, suNumero: bonito(diez(n.celular || n.telefono)), hoy: fechaLocal(new Date()) });
+  return guion({ escrito, faltan: s.faltan, quien: String(nombre || cuenta?.nombre || '').trim().split(/\s+/)[0], marca: (suya !== MARCAS.intiviso ? suya : marcaDe(cuenta?.email || n)).nombre, ver, suNumero: bonito(diez(n.celular || n.telefono)), hoy: fechaLocal(new Date()) });
 }
 
 /* ---------------- La liga del dueño ---------------- */
@@ -230,7 +244,7 @@ export function registrarOfertas(app, operador, deps = {}) {
   const pinta = async (c, n, cuenta, x = {}, estado = 200) => {
     const { paginaSuelta } = await import('../prospectos/negocios_pagina.js'), G = await import('./generar.js'), A = await import('../prospectos/arranque.js');
     const s = await situacion(n), mes = await G.mesParaOfertas(n), wa = await prendido('ofertas_dueno') && A.celular(n);
-    return c.html(paginaSuelta('Promociones y precios', `<style>${CSS}</style>${cuerpo(n, s, { ...x, accion: `/negocios/${n.folio}/promociones`, usadas: mes.usadas, puede: mes.puede, wa, tel: await telefonoDe(n), llamada: await guionDe(n, s, cuenta) })}`), estado, SIN);
+    return c.html(paginaSuelta('Promociones y precios', `<style>${CSS}</style>${cuerpo(n, s, { ...x, accion: `/negocios/${n.folio}/promociones`, usadas: mes.usadas, puede: mes.puede, wa, tel: await telefonoDe(n, { cuenta }), llamada: await guionDe(n, s, cuenta) })}`), estado, SIN);
   };
   app.get('/negocios/:folio/promociones', async (c) => { const { res, n, cuenta } = await entrar(c); return res || pinta(c, n, cuenta, { aviso: DICHO[c.req.query('q')] || '' }); });
   app.post('/negocios/:folio/promociones', async (c) => {
