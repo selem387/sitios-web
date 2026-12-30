@@ -5,6 +5,7 @@ import { avisoConectar, sumarDias } from '../mes/fechas.js';
 import { horaDicha } from '../mes/horarios.js';
 import { NOMBRE_RED, mensualDe, peso } from '../prospectos/oferta.js';
 import { pasosEnOrden } from '../prospectos/que_primero.js';
+import { limiteEnPagina } from './precio_del_dia.js';
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (x) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[x]));
 const json = (o) => JSON.stringify(o).replace(/</g, '\\u003c').replace(/\u2028/g, '\\u2028').replace(/\u2029/g, '\\u2029');
 const MESES = ['enero', 'febrero', 'marzo', 'abril', 'mayo', 'junio', 'julio', 'agosto', 'septiembre', 'octubre', 'noviembre', 'diciembre'];
@@ -24,17 +25,23 @@ const primerMes = (cal) => (cal.flotante ? 'primer mes' : MESES[Number(cal.mes.s
 const gancho = (cal) => ({ titulo: `Tu ${primerMes(cal)} ya está hecho. Solo falta publicarlo.`,
   bajada: `Hicimos tus ${cal.publicaciones.length} publicaciones sin costo. Elige tu plan y nosotros las publicamos en tu Facebook e Instagram. Tú apruebas cada una antes de que salga.` });
 
-/** Los planes, el que más conviene primero. gratisHasta: solo quien eligió mes a mes cuando empezaba gratis (oferta.js), la fecha de su primer cobro. */
-function tarjetas(cal, planes, { gratisHasta = '', ancla = '' } = {}) {
+/** Hasta cuándo valen los precios que está viendo, o que ya son los normales. */
+const limite = (o) => { if (!o) return ''; const l = limiteEnPagina(o); return `<p class="limite">${l.fuerte ? `<b>${esc(l.fuerte)}</b>` : ''}${esc(l.resto)}</p>`; };
+/** Solo en el negocio de prueba: verlo como si ya hubiera pasado la medianoche. */
+const otroDia = (cal, o) => (o ? `<form method="post" action="/calendario/${esc(cal.token)}/dia" class="otrodia"><input type="hidden" name="a" value="${o.dia ? 'manana' : 'hoy'}"><button>${o.dia ? 'Ver cómo quedan los precios mañana' : 'Volver a los precios de hoy'}</button></form>` : '');
+// Los precios cambian a la medianoche: la página se pide otra vez sola. Se cuenta desde lo que dijo el servidor, no con el reloj del celular.
+const ACABA = (o) => `const FIN=${o?.dia ? `Date.now()+${Math.ceil(o.resta) + 1500}` : 0},acabo=()=>FIN>0&&Date.now()>=FIN,otra=(h)=>{const u=new URL(location.href);u.searchParams.set('v',Date.now());u.hash=h||'';location.replace(u)};`;
+/** Los planes, el más largo primero. o: precio_del_dia.oferta(). gratisHasta: solo quien eligió mes a mes cuando empezaba gratis (oferta.js), la fecha de su primer cobro. */
+function tarjetas(cal, planes, { gratisHasta = '', ancla = '', o = null } = {}) {
   const mes = primerMes(cal);
-  const dice = (p) => (p.meses > 1 ? ['en un solo pago', `Con tu ${mes} de regalo`, `Son ${p.con_regalo.meses} meses a ${peso(p.con_regalo.al_mes)} cada uno. ${p.clave === 'anio' ? `Ahorras ${peso(p.con_regalo.ahorro)} contra pagar mes a mes.` : ''}`]
+  const dice = (p) => (p.meses > 1 ? ['en un solo pago', `Con tu ${mes} de regalo`, `Son ${p.con_regalo.meses} meses a ${peso(p.con_regalo.al_mes)} cada uno. ${p.clave === 'anio' && p.con_regalo.ahorro > 0 ? `Ahorras ${peso(p.con_regalo.ahorro)} contra pagar mes a mes.` : ''}`]
     : gratisHasta ? ['al mes', 'Hoy no pagas nada', `Tu primer cobro es el ${gratisHasta}.`] : ['hoy', `Por publicar tu ${mes}`, `Después, ${peso(p.total)} cada mes.`]);
-  return `<div class="planes">${[...planes].sort((a, b) => b.meses - a.meses).map((p) => { const [cuando, que, cuenta] = dice(p); return `<article class="plan${p.clave === 'anio' ? ' mejor' : ''}">
-<h3>${esc(p.nombre)}${p.clave === 'anio' ? '<span class="sello">El que más conviene</span>' : ''}</h3>
-<p class="precio"><b>${peso(p.total)}</b> ${cuando}</p>
+  return `${limite(o)}<div class="planes">${[...planes].sort((a, b) => b.meses - a.meses).map((p) => { const [cuando, que, cuenta] = dice(p); return `<article class="plan${p.conviene ? ' mejor' : ''}">
+<h3>${esc(p.nombre)}${p.conviene ? '<span class="sello">El que más conviene</span>' : ''}</h3>
+<p class="precio"><b>${peso(p.total)}</b> ${cuando}</p>${o?.dia && p.normal > p.total ? `\n<p class="manana">Mañana cuesta ${peso(p.normal)}</p>` : ''}
 <p class="cada">${esc(que)}</p>
 <p class="cobro">${esc(cuenta.trim())}</p>
-<button type="button" class="elegir" data-plan="${p.clave}" aria-label="Publicar mi ${mes}, plan ${esc(p.nombre.toLowerCase())}">Publicar mi ${mes}</button></article>`; }).join('')}</div>
+<button type="button" class="elegir" data-plan="${p.clave}" data-total="${p.total}" aria-label="Publicar mi ${mes}, plan ${esc(p.nombre.toLowerCase())}">Publicar mi ${mes}</button></article>`; }).join('')}</div>
 <ul class="incluye"><li>Una publicación diaria en Facebook e Instagram</li><li>Videos, imágenes y textos hechos para tu negocio</li><li>1 año y 3 meses no se renuevan solos</li><li>Mes a mes, cancelas cuando quieras</li></ul>
 ${unaRed({ gratisHasta, ancla })}
 <p class="aviso" role="status" hidden></p>`;
@@ -51,7 +58,7 @@ const CSS_PLANES = `.planes{display:grid;gap:14px}.plan{background:#fff;border:1
 .plan h3{margin:0;font-size:22px;font-weight:600;display:flex;flex-wrap:wrap;gap:6px 10px;align-items:center;line-height:1.2}
 .sello{font:700 15px/1.2 Figtree,sans-serif;background:#ffe08a;color:#2b2100;border-radius:6px;padding:4px 8px}
 .precio{margin:8px 0 0;font-size:18px}.precio b{font-size:42px;font-weight:800;letter-spacing:-.02em;line-height:1.1}
-.cobro,.cada{margin:4px 0 0}.cada{font-weight:600}.plan .elegir{margin-top:16px}
+.limite{margin:0 0 18px;max-width:44em}.manana{margin:2px 0 6px}.cobro,.cada{margin:4px 0 0}.cada{font-weight:600}.plan .elegir{margin-top:16px}
 .elegir,.cta{min-height:50px;border-radius:10px;padding:10px 18px;font-weight:700;border:2px solid var(--c);color:var(--c);background:#fff;width:100%}
 .mejor{background:var(--c);color:#fff;border-color:var(--c)}.mejor .elegir{border-color:#fff}
 .incluye{margin:20px 0 0;padding:0;list-style:none;display:grid;gap:8px}.incluye li{padding-left:28px;position:relative}
@@ -95,7 +102,7 @@ const MARCA = (p) => `<i class="marca ${p.publicada ? 'aprobada' : esc(p.decisio
  * publicaciones); y la del equipo, que se ve como la primera pero no cuenta visitas ni elige plan. Con sesión de operador,
  * además modifica su texto o su video. fotos: con cuántas se hicieron y si mandó más (mes/fotos_dueno.js). haciendo: los días cuyo video se está regenerando. rec: va en la liga única, { paso, primero, sigue: { url, boton } }; ahí los planes van en su propio paso.
  */
-export function paginaCalendario(cal, planes, { equipo = false, operador = false, cliente = false, adelanto = false, prueba = false, rec = null, revisa = null, espera = false, haciendo = [], ofertas = null, tendencias = {}, fotos = null } = {}) {
+export function paginaCalendario(cal, planes, { equipo = false, operador = false, cliente = false, adelanto = false, prueba = false, rec = null, revisa = null, espera = false, haciendo = [], ofertas = null, tendencias = {}, fotos = null, oferta = null } = {}) {
   // Las fechas: un mes completo (los de antes) o 30 días desde que el negocio aceptó su página. Si todavía no acepta, van por número.
   const [a, m] = cal.mes.split('-').map(Number), sinFecha = cal.flotante && !cal.inicio;
   const mes = cal.flotante ? '' : MESES[m - 1];
@@ -166,7 +173,7 @@ dialog{border:0;padding:0;margin:0;color:var(--tinta);background:#fff;max-width:
 #oferta{width:100%;max-height:94dvh;margin-top:auto;border-radius:18px 18px 0 0;overflow:auto;padding:6px 16px calc(22px + env(safe-area-inset-bottom));background:var(--fondo)}
 #oferta .tope{padding:8px 0 4px;align-items:flex-start}#oferta h2{margin:8px 0 12px;font-size:32px}
 .marca{position:absolute;left:0;right:0;top:0;font:700 12px/1.3 Figtree,sans-serif;letter-spacing:-.03em;padding:2px 0;text-align:center;background:#fff;color:#1c1d1b;overflow:hidden;white-space:nowrap}.marca.aprobada{background:#1d6b3a;color:#fff}.marca.no{background:#5b5e59;color:#fff}.marca.cambio{background:#ffe08a;color:#2b2100}
-.equipo{background:#fff3c9;color:#2b2100;font-size:16px;padding:10px 0}.equipo b{font-weight:700}.equipo a{color:inherit}
+.equipo{background:#fff3c9;color:#2b2100;font-size:16px;padding:10px 0}.equipo b{font-weight:700}.equipo a{color:inherit}.otrodia{margin:4px 0 0}.otrodia button{padding:6px 0;text-decoration:underline;text-align:left}
 .decide{display:grid;gap:10px;margin-top:20px}.decide .par{display:grid;grid-template-columns:1fr 1fr;gap:10px}.decide .elegir{margin-top:0!important}.decide textarea{font:inherit;width:100%;min-height:150px;border:1px solid #8b8e88;border-radius:10px;padding:12px;background:#fff;color:inherit}.decide label{font-weight:600}
 .falta{background:#dfe8ff;color:#14234f}.guion{margin-top:22px;border-top:1px solid var(--linea);padding-top:16px}.guion h3{margin:0 0 8px;font-size:20px}.guion ol{margin:0 0 12px;padding-left:22px}.guion li{margin-bottom:10px}.guion b{display:block}.guion p{color:var(--gris);font-size:16px;margin-top:4px}
 .revisa .falta{font-size:14px}.revisa .quien{gap:18px;font:800 clamp(26px,7vw,40px)/1.1 "Bricolage Grotesque",Figtree,sans-serif;letter-spacing:-.02em;overflow-wrap:anywhere}.revisa .quien img{height:clamp(72px,20vw,104px);max-width:45%;flex:none;border-radius:12px;padding:8px}
@@ -181,20 +188,21 @@ dialog{border:0;padding:0;margin:0;color:var(--tinta);background:#fff;max-width:
 #oferta{width:min(960px,94vw);margin:auto;border-radius:18px;padding:14px 28px 28px}}
 @media(prefers-reduced-motion:reduce){*{transition:none!important}}
 </style></head><body${equipo ? ` class="deequipo${revisa ? ' revisa' : ''}"` : ''}>
-${prueba ? '<div class="equipo deprueba"><div class="marco"><b>Prueba.</b> Así lo ve el negocio. <a href="/negocios/prueba">Volver a los pasos de la prueba</a></div></div>' : ''}${equipo ? `${revisa ? '' : `<div class="equipo"><div class="marco"><b>Vista del equipo.</b> Así la ve el negocio. Lo que abras aquí no cuenta como su visita.${operador ? ' Al abrir un día puedes modificar su texto o su video.' : ''}</div></div>`}${espera ? `<div class="equipo falta"><div class="marco"><b>El negocio todavía no las ve.</b> ${revisa ? 'Abre cada una y toca "Aprobar", o modifica su texto o su video. Con todas aprobadas, termina con el botón de abajo.' : adelanto ? 'Primero se terminan los videos y luego se revisan.' : 'Para revisarlas, entra con tu cuenta de operadora.'}</div></div>` : ''}${revisa?.rehechas ? `<div class="equipo falta"><div class="marco"><b>El negocio todavía ve las de antes.</b> ${revisa.rehechas === 1 ? 'Esta se rehizo' : `Estas ${revisa.rehechas} se rehicieron`} con las fotos que mandó. Ábrelas y toca "Aprobar", o modifica su texto o su video. Con todas aprobadas, termina con el botón de abajo.</div></div>` : ''}${adelanto ? `<div class="equipo falta"><div class="marco"><b>Adelanto: ${videos ? `${videos} de ${pubs.length} videos hechos` : 'faltan los videos'}.</b> Por ahora ves una foto, el texto y lo que dirá cada video.</div></div>` : ''}${ofertas ? `<div class="equipo"><div class="marco"><b>${ofertas.faltan ? `Tiene ${ofertas.faltan} ${ofertas.faltan === 1 ? 'promoción o precio' : 'promociones o precios'} por confirmar.` : 'Promociones y precios.'}</b> <a href="${esc(ofertas.url)}">${ofertas.faltan ? 'Confirmar cuáles siguen vigentes' : 'Ver o agregar'}</a></div></div>` : ''}` : ''}<header><div class="marco">${rec && !cliente && !revisa ? pasosHtml(rec.primero === 'publicaciones' && rec.paso !== 'pagina' ? rec.paso : 'publicaciones', rec.primero) : ''}<div class="quien">${cal.logo ? `<img src="${esc(cal.logo)}" alt="${revisa ? '' : esc(cal.negocio)}">` : ''}${revisa || !cal.logo ? `<span>${esc(cal.negocio)}</span>` : ''}</div>
+${prueba ? '<div class="equipo deprueba"><div class="marco"><b>Prueba.</b> Así lo ve el negocio. <a href="/negocios/prueba">Volver a los pasos de la prueba</a>' + (datos.vende ? otroDia(cal, oferta) : '') + '</div></div>' : ''}${equipo ? `${revisa ? '' : `<div class="equipo"><div class="marco"><b>Vista del equipo.</b> Así la ve el negocio. Lo que abras aquí no cuenta como su visita.${operador ? ' Al abrir un día puedes modificar su texto o su video.' : ''}</div></div>`}${espera ? `<div class="equipo falta"><div class="marco"><b>El negocio todavía no las ve.</b> ${revisa ? 'Abre cada una y toca "Aprobar", o modifica su texto o su video. Con todas aprobadas, termina con el botón de abajo.' : adelanto ? 'Primero se terminan los videos y luego se revisan.' : 'Para revisarlas, entra con tu cuenta de operadora.'}</div></div>` : ''}${revisa?.rehechas ? `<div class="equipo falta"><div class="marco"><b>El negocio todavía ve las de antes.</b> ${revisa.rehechas === 1 ? 'Esta se rehizo' : `Estas ${revisa.rehechas} se rehicieron`} con las fotos que mandó. Ábrelas y toca "Aprobar", o modifica su texto o su video. Con todas aprobadas, termina con el botón de abajo.</div></div>` : ''}${adelanto ? `<div class="equipo falta"><div class="marco"><b>Adelanto: ${videos ? `${videos} de ${pubs.length} videos hechos` : 'faltan los videos'}.</b> Por ahora ves una foto, el texto y lo que dirá cada video.</div></div>` : ''}${ofertas ? `<div class="equipo"><div class="marco"><b>${ofertas.faltan ? `Tiene ${ofertas.faltan} ${ofertas.faltan === 1 ? 'promoción o precio' : 'promociones o precios'} por confirmar.` : 'Promociones y precios.'}</b> <a href="${esc(ofertas.url)}">${ofertas.faltan ? 'Confirmar cuáles siguen vigentes' : 'Ver o agregar'}</a></div></div>` : ''}` : ''}<header><div class="marco">${rec && !cliente && !revisa ? pasosHtml(rec.primero === 'publicaciones' && rec.paso !== 'pagina' ? rec.paso : 'publicaciones', rec.primero) : ''}<div class="quien">${cal.logo ? `<img src="${esc(cal.logo)}" alt="${revisa ? '' : esc(cal.negocio)}">` : ''}${revisa || !cal.logo ? `<span>${esc(cal.negocio)}</span>` : ''}</div>
 <h1>${revisa?.rehechas ? (revisa.rehechas === 1 ? 'Revisa la publicación que se rehizo' : `Revisa las ${revisa.rehechas} que se rehicieron`) : revisa ? `Revisa sus ${pubs.length} publicaciones` : cliente ? `Aprueba tus publicaciones${mes ? ` de ${mes}` : ''}` : rec?.paso === 'publicaciones' && !revisa ? '¡Felicidades! Ya elegiste tu página' : mes ? `Tu ${mes} ya está listo` : 'Tu mes de publicaciones ya está listo'}</h1><p>${cliente ? 'Toca un día, mírala y apruébala. Solo sale en tus redes lo que tú apruebas.' : `${rec?.paso === 'publicaciones' && !revisa ? `Estas son las ${pubs.length} publicaciones que preparamos para ti` : `${pubs.length} publicaciones`}${cuenta ? `, ${cuenta}` : ''}. Toca un día para verla.`}</p></div></header>
 <main class="marco">${aviso ? `<p class="aviso conecta">${esc(aviso)}</p>` : ''}${sinFecha ? `<p class="nota">${equipo ? 'Las fechas se acomodan desde el día en que el negocio elija su página.' : 'Va una por día. Las fechas empiezan a contar el día en que elijas tu página.'}</p><div class="semana"></div>` : `<div class="semana" aria-hidden="true">${DIAS.map((d) => `<span>${d[0].toUpperCase()}<span>${d.slice(1)}</span></span>`).join('')}</div>`}
 <div class="mes">${celdas}</div>${videos ? '<p class="nota">Las que tienen un triángulo son videos.</p>' : ''}
-${fotos ? masFotos(fotos) : ''}${cliente || revisa || rec ? '<p class="aviso" id="avisoc" role="status" hidden></p>' : `<section id="planes"><h2>${esc(gancho(cal).titulo)}</h2><p>${esc(gancho(cal).bajada)}</p>${tarjetas(cal, planes)}</section>`}</main>
+${fotos ? masFotos(fotos) : ''}${cliente || revisa || rec ? '<p class="aviso" id="avisoc" role="status" hidden></p>' : `<section id="planes"><h2>${esc(gancho(cal).titulo)}</h2><p>${esc(gancho(cal).bajada)}</p>${tarjetas(cal, planes, { o: oferta })}</section>`}</main>
 ${(cliente || (rec && !revisa)) && equipo ? '' : `<div class="barra">${cliente ? '<button type="button" class="cta" id="todas"></button>' : revisa ? '<button type="button" class="cta" id="revisadas"></button>' : rec ? `<a class="cta" href="${esc(rec.sigue.url)}">${esc(rec.sigue.boton)}</a>` : '<button type="button" class="cta" id="quiero">Quiero estas publicaciones</button>'}</div>`}
 <dialog id="ver" aria-labelledby="fecha"><div class="tope dias"><button type="button" class="redondo ant" aria-label="Día anterior"><svg viewBox="0 0 24 24"><path d="M15 4l-8 8 8 8"/></svg></button><strong id="fecha" aria-live="polite"></strong><button type="button" class="redondo sig" aria-label="Día siguiente"><svg viewBox="0 0 24 24"><path d="M9 4l8 8-8 8"/></svg></button><button type="button" class="redondo" data-cerrar aria-label="Cerrar"><svg viewBox="0 0 24 24"><path d="M5 5l14 14M19 5L5 19"/></svg></button></div>
 <div class="cuerpo"><div class="medio"><div id="pieza" style="display:contents"></div></div>
 <div class="texto">${fotos?.estado === 'pedir' ? agregaFotos(fotos) : ''}<p class="en"></p><p id="copy"></p>${adelanto ? '<div id="guion" class="guion" hidden></div>' : ''}${datos.cliente || operador ? '<div class="decide"></div>' : ''}</div></div></dialog>
-${rec || revisa ? '' : `<dialog id="oferta" aria-labelledby="ofertat"><div class="tope"><h2 id="ofertat">${esc(gancho(cal).titulo)}</h2><button type="button" class="redondo" data-cerrar aria-label="Cerrar"><svg viewBox="0 0 24 24"><path d="M5 5l14 14M19 5L5 19"/></svg></button></div><p>${esc(gancho(cal).bajada)}</p>${tarjetas(cal, planes)}</dialog>`}
+${rec || revisa ? '' : `<dialog id="oferta" aria-labelledby="ofertat"><div class="tope"><h2 id="ofertat">${esc(gancho(cal).titulo)}</h2><button type="button" class="redondo" data-cerrar aria-label="Cerrar"><svg viewBox="0 0 24 24"><path d="M5 5l14 14M19 5L5 19"/></svg></button></div><p>${esc(gancho(cal).bajada)}</p>${tarjetas(cal, planes, { o: oferta })}</dialog>`}
 <script>(()=>{
 const D=${json(datos)},$=(s,r=document)=>r.querySelector(s),$$=(s)=>[...document.querySelectorAll(s)];
 const ver=$('#ver'),oferta=$('#oferta')||{open:false},vistos=new Set(),NOMBRE={facebook:'Facebook',instagram:'Instagram',tiktok:'TikTok',youtube:'YouTube',x:'X'};
 const VENDE=D.vende;
+${ACABA(datos.vende ? oferta : null)}
 let k=0,ofrecido=false,guardia=false;
 const avisa=(ev)=>D.equipo?Promise.resolve({ok:true}):fetch('/calendario/'+D.token+'/evento',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify(ev),keepalive:true}).then(r=>r.ok?r.json():Promise.reject(r.status));
 const anota=(ev)=>{avisa(ev).catch(()=>{})};
@@ -254,7 +262,7 @@ function abre(d){if(d.open)return;d.showModal();document.body.classList.add('fij
 function cierra(d,porAtras){if(!d.open)return;d.close();$('#pieza').textContent='';document.body.classList.remove('fijo');
   if(!porAtras)history.back();
   if(d===ver&&vistos.size>=3)setTimeout(ofrece,350)}
-function planes(){if(!VENDE)return;ofrecido=true;abre(oferta);oferta.scrollTop=0;anota({tipo:'planes'})}
+function planes(){if(!VENDE)return;if(acabo())return otra('planes');ofrecido=true;abre(oferta);oferta.scrollTop=0;anota({tipo:'planes'})}
 function ofrece(){if(VENDE&&!ofrecido&&!ver.open&&!oferta.open)planes()}
 let ignora=0;
 const back=history.back.bind(history);history.back=()=>{ignora++;back()};
@@ -284,10 +292,14 @@ let x0=null,y0=0;const medio=$('.medio');medio.addEventListener('touchstart',e=>
 medio.addEventListener('touchend',e=>{if(x0===null)return;const t=e.changedTouches[0],dx=t.clientX-x0;if(Math.abs(dx)>50&&Math.abs(dx)>1.5*Math.abs(t.clientY-y0))mueve(dx<0?1:-1);x0=null});
 document.documentElement.addEventListener('mouseleave',e=>{if(e.clientY<=0&&vistos.size&&matchMedia('(hover:hover)').matches)ofrece()});
 if(VENDE){$('#quiero').onclick=planes;
-new IntersectionObserver((v,o)=>{if(v[0].isIntersecting){ofrecido=true;o.disconnect();anota({tipo:'planes'})}},{threshold:.35}).observe($('#planes .planes'))}
+new IntersectionObserver((v,o)=>{if(v[0].isIntersecting){if(acabo())return otra('planes');ofrecido=true;o.disconnect();anota({tipo:'planes'})}},{threshold:.35}).observe($('#planes .planes'));
+// A la medianoche, si no está viendo una publicación. Quien tenía los planes a la vista se queda en ellos.
+const medianoche=()=>{if(!acabo()||ver.open)return;const r=$('#planes').getBoundingClientRect();otra(oferta.open||r.top<innerHeight&&r.bottom>0?'planes':'')};
+if(FIN)setTimeout(medianoche,FIN-Date.now());document.addEventListener('visibilitychange',()=>{if(!document.hidden)medianoche()});ver.addEventListener('close',()=>setTimeout(medianoche,60))}
 $$('.elegir[data-plan]').forEach(b=>b.onclick=async()=>{const caja=b.closest('#oferta,#planes'),av=$('.aviso',caja);let t;
+  if(acabo())return otra('planes');
   $$('.elegir').forEach(x=>x.disabled=true);
-  try{const r=await avisa({tipo:'plan',plan:b.dataset.plan});if(r.pago){location.href=r.pago;return}
+  try{const r=await avisa({tipo:'plan',plan:b.dataset.plan,total:+b.dataset.total||undefined});if(r.pago){location.href=r.pago;return}
     t=D.equipo?'Vista del equipo. Al negocio, aquí le sigue el pago.':D.ejemplo?'Esta es una muestra. En la página de tu negocio, aquí sigue el pago.':'Anotamos tu plan. Contéstanos por WhatsApp y lo dejamos activo.'}
   catch{t='No se pudo guardar tu plan. Revisa tu conexión y vuelve a tocar el botón.'}
   $$('.elegir').forEach(x=>x.disabled=false);av.textContent=t;av.hidden=false;av.scrollIntoView({block:'nearest',behavior:'smooth'})});
@@ -299,7 +311,7 @@ const SUELTA = (titulo, cuerpo, { extra = '', color = null, css = '' } = {}) => 
 h1,h2{font-family:"Bricolage Grotesque",Figtree,sans-serif;letter-spacing:-.02em;text-wrap:balance}h1{font-weight:800;font-size:clamp(32px,8vw,46px);line-height:1.05;margin:0 0 14px}h2{font-size:22px;line-height:1.2;margin:0 0 4px;font-weight:600}p{margin:0 0 12px}
 ol{list-style:none;margin:28px 0 0;padding:0;counter-reset:n}li{counter-increment:n;border-top:1px solid #cfd2cb;padding:20px 0 22px 46px;position:relative}li::before{content:counter(n);position:absolute;left:0;top:19px;width:30px;height:30px;border-radius:50%;border:2px solid var(--c);color:var(--c);font-weight:700;display:grid;place-items:center;line-height:1}
 li.hecho::before{content:"✓";background:var(--c);color:#fff}.b{display:inline-block;min-height:50px;border-radius:10px;padding:11px 20px;font:700 18px/1.4 Figtree,sans-serif;border:2px solid var(--c);background:var(--c);color:#fff;text-decoration:none;cursor:pointer;margin-top:6px}.b.s{background:#fff;color:var(--c)}
-.prueba a{color:inherit}.prueba{background:#fff3c9;color:#2b2100;border-radius:10px;padding:12px 16px;font-weight:600;margin-bottom:22px}:focus-visible{outline:3px solid var(--c);outline-offset:3px}@media(max-width:480px){.b{display:block;width:100%;text-align:center}}
+.otrodia{margin:8px 0 0}.otrodia button{font:inherit;color:inherit;background:none;border:0;padding:6px 0;text-decoration:underline;cursor:pointer;text-align:left}.prueba a{color:inherit}.prueba{background:#fff3c9;color:#2b2100;border-radius:10px;padding:12px 16px;font-weight:600;margin-bottom:22px}:focus-visible{outline:3px solid var(--c);outline-offset:3px}@media(max-width:480px){.b{display:block;width:100%;text-align:center}}
 ${css}</style></head><body><main>${cuerpo}</main></body></html>`;
 export const paginaAviso = (titulo, texto, extra = '') => SUELTA(titulo, `<h1>${esc(titulo)}</h1><p>${esc(texto)}</p>`, { extra });
 
@@ -309,15 +321,17 @@ export const paginaPagoPrueba = (cal, plan, volver = `/calendario/${cal.token}#p
 <form method="post"><button class="b">Simular pago aprobado</button></form><p style="margin-top:12px"><a class="b s" href="${esc(volver)}">Regresar sin pagar</a></p>`, { color: cal.color });
 
 /** El paso de los planes en la liga única. x: { dominio, gratisHasta, enlaces: [[url, texto]], equipo, prueba } */
-export const paginaPlan = (cal, planes, { dominio = '', gratisHasta = '', enlaces = [], equipo = false, prueba = false, primero = null } = {}) => SUELTA('Elige tu plan', `${prueba ? '<p class="prueba">Prueba: aquí no se cobra nada. <a href="/negocios/prueba">Volver a los pasos de la prueba</a></p>' : ''}${pasosHtml('plan', primero)}<p><b>${dominio ? `¡Felicidades! Ya tienes tu página y tu dominio: ${esc(dominio)}` : '¡Felicidades! Ya tienes tu página'}</b></p><h1>${esc(gancho(cal).titulo)}</h1><p>${esc(gancho(cal).bajada)}</p>
-<div id="planes">${tarjetas(cal, planes, { gratisHasta, ancla: 'una-red' })}</div><p class="enl">${enlaces.map(([u, t]) => `<a href="${esc(u)}">${esc(t)}</a>`).join('')}</p>
+export const paginaPlan = (cal, planes, { dominio = '', gratisHasta = '', enlaces = [], equipo = false, prueba = false, primero = null, oferta = null } = {}) => SUELTA('Elige tu plan', `${prueba ? `<div class="prueba">Prueba: aquí no se cobra nada. <a href="/negocios/prueba">Volver a los pasos de la prueba</a>${otroDia(cal, oferta)}</div>` : ''}${pasosHtml('plan', primero)}<p><b>${dominio ? `¡Felicidades! Ya tienes tu página y tu dominio: ${esc(dominio)}` : '¡Felicidades! Ya tienes tu página'}</b></p><h1>${esc(gancho(cal).titulo)}</h1><p>${esc(gancho(cal).bajada)}</p>
+<div id="planes">${tarjetas(cal, planes, { gratisHasta, ancla: 'una-red', o: oferta })}</div><p class="enl">${enlaces.map(([u, t]) => `<a href="${esc(u)}">${esc(t)}</a>`).join('')}</p>
 <script>(()=>{const E=${equipo ? 'true' : 'false'},u='/calendario/${esc(cal.token)}/evento',av=document.querySelector('.aviso'),bs=[...document.querySelectorAll('.elegir')];
 const manda=(o)=>fetch(u,{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify(o),keepalive:true}).then(r=>r.ok?r.json():Promise.reject(r.status));
+${ACABA(oferta)}
 if(!E)manda({tipo:'planes'}).catch(()=>{});
+const medianoche=()=>{if(acabo())otra()};if(FIN)setTimeout(medianoche,FIN-Date.now());document.addEventListener('visibilitychange',()=>{if(!document.hidden)medianoche()});
 const una=document.getElementById('una-red');if(una&&location.hash==='#una-red'){una.open=true;una.scrollIntoView({block:'center'})}
 addEventListener('pageshow',e=>{if(e.persisted)location.reload()});
-bs.forEach(b=>b.onclick=async()=>{let t='Vista del equipo. Al negocio, aquí le sigue el pago.';bs.forEach(x=>x.disabled=true);
-if(!E)try{const r=await manda({tipo:'plan',plan:b.dataset.plan});if(r.pago){location.href=r.pago;return}t='Anotamos tu plan. Contéstanos por WhatsApp y lo dejamos activo.'}catch{t='No se pudo guardar tu plan. Revisa tu conexión y vuelve a tocar el botón.'}
+bs.forEach(b=>b.onclick=async()=>{let t='Vista del equipo. Al negocio, aquí le sigue el pago.';if(acabo())return otra();bs.forEach(x=>x.disabled=true);
+if(!E)try{const r=await manda({tipo:'plan',plan:b.dataset.plan,total:+b.dataset.total||undefined});if(r.pago){location.href=r.pago;return}t='Anotamos tu plan. Contéstanos por WhatsApp y lo dejamos activo.'}catch{t='No se pudo guardar tu plan. Revisa tu conexión y vuelve a tocar el botón.'}
 bs.forEach(x=>x.disabled=false);av.textContent=t;av.hidden=false;av.scrollIntoView({block:'nearest',behavior:'smooth'})})})()</script>`, { color: cal.color, extra: `<style>:root{--linea:#dfe1dc}main{max-width:1000px!important}.rec{margin:0 0 26px!important;max-width:640px;display:grid;grid-template-columns:repeat(4,1fr);gap:8px;font-size:14px;line-height:1.25}.rec li{padding:8px 0 0!important;border-top:4px solid #cfd2cb!important}.rec li::before{display:none!important}.rec .ya,.rec .aqui{border-color:var(--c)!important}.rec .aqui{font-weight:700}button{font:inherit;cursor:pointer}#planes{margin-top:24px}.incluye li{border:0!important;padding:0 0 0 28px!important}.incluye li::before{border-radius:0!important;display:block!important}.enl{margin-top:28px;display:flex;flex-wrap:wrap;gap:8px 22px}.enl a{color:#5b5e59;padding:8px 0}[hidden]{display:none!important}</style>`, css: CSS_PLANES });
 
 /** Después de pagar: lo que sigue, con su avance. x = venta.pasos() */
