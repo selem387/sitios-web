@@ -53,7 +53,7 @@ export async function hechosDe(ids, { q = pdb.q } = {}) {
  * ¿Escribió que no quiere? Solo cuando el mensaje entero dice eso y nada más: "No me interesan las redes, solo la página" o "No me manden correo,
  * mejor por aquí" no son un no. Lo dudoso se enseña con sus palabras y lo decide una persona.
  */
-const CORTES = '(?:hola|buen(?:os|as)? (?:dias?|tardes|noches)|buenas|gracias|muchas gracias|no|por favor|por ahora|por el momento|de momento|saludos|disculpe|una disculpa)';
+const CORTES = '(?:hola|ok|buen(?:os|as)? (?:dias?|tardes|noches)|buenas|gracias|muchas gracias|no|por favor|por ahora|por el momento|de momento|saludos|disculpe|una disculpa)';
 const NOES = ['baja', '(?:quiero |quisiera |deseo |solicito |pido )?(?:darme|darnos|dar|denme|dennos|me doy)? ?(?:de )?baja', 'no(?: muchas)? gracias', '(?:la verdad )?(?:ya )?no (?:me|nos) interesa', 'no (?:estoy|estamos) interesad[oa]s?', 'no quiero (?:nada|mas mensajes)',
   '(?:ya )?no (?:me|nos) (?:escriban|escribas|molesten|manden (?:mas )?mensajes|manden mas)(?: mas)?', '(?:ya )?no quiero (?:mas|que me (?:escriban|manden mensajes)(?: mas)?)'].join('|');
 const NO = new RegExp(`^(?:${CORTES} )*(?:${NOES})(?: ${CORTES})*$`), CORTESIA = new RegExp(`^(?:(?:ok|okay|vale|listo|igualmente|${CORTES}) ?)+$`);
@@ -76,6 +76,8 @@ export function queVio(f, h, { orden = [], desde: d0 }) {
   const wa = h.envios.find((e) => e.canal === 'whatsapp'), porWa = wa && ['manual', 'enviado'].includes(wa.estado);
   const leido = h.envios.map((e) => e.leido).find(Boolean), leidoEn = valida(leido), veSuNumero = porWa && marcaDe(f).nombre === MARCAS.intiviso.nombre, dijeron = h.mensajes.filter((m) => new Date(m.creado) >= env);
 
+  // Se mandó a mano y no se vio salir del WhatsApp de Intiviso: pudo no salir, o salir de otro número, y ahí tampoco se ve si contestó.
+  const sinRastro = veSuNumero && wa.estado === 'manual' && !wa.salio && !f.ultimo_nuestro;
   const leyo = leido ? { v: 'si', t: leidoEn ? `Sí, ${cuando(leidoEn)}` : 'Sí' }
     : wa?.entrega === 'read' ? { v: 'si', t: 'Sí' }
       : entro ? { v: 'si', t: 'Sí, porque abrió su liga' }
@@ -83,7 +85,7 @@ export function queVio(f, h, { orden = [], desde: d0 }) {
           : porWa && (wa.entrega === 'failed' || wa.no_llego) ? { v: 'no', t: 'No: WhatsApp no pudo entregarlo' }
           : !porWa ? { v: 'no_se', t: 'No se sabe: no fue por WhatsApp, y los otros medios no avisan' }
             : wa.entrega === 'delivered' || wa.recibido ? { v: 'no_se', t: 'No se sabe: le llegó, pero WhatsApp no avisa que lo haya leído. Puede no haberlo abierto o tener apagado ese aviso' }
-              : wa.estado === 'manual' && !wa.salio && !f.ultimo_nuestro && veSuNumero ? { v: 'no_se', t: 'No se sabe: ese mensaje no aparece en el WhatsApp de Intiviso. Puede que no se haya mandado, o que haya salido de otro número' }
+              : sinRastro ? { v: 'no_se', t: 'No se sabe: ese mensaje no aparece en el WhatsApp de Intiviso. Puede que no se haya mandado, o que haya salido de otro número' }
                 : wa.estado === 'manual' ? { v: 'no_se', t: 'No se sabe: se mandó a mano y WhatsApp no nos pasa ese dato' }
                   : { v: 'no_se', t: 'No se sabe: WhatsApp todavía no confirma que le haya llegado' };
 
@@ -131,8 +133,9 @@ export function queVio(f, h, { orden = [], desde: d0 }) {
     : ultimoMsg && no === ultimoMsg ? { v: 'si', no: true, t: `Dijo que no ${cuando(no.creado)}: «${cita(no.texto)}»` }
       : ultimoMsg ? { v: 'si', t: `Contestó ${cuando(ultimoMsg.creado)}${cita(ultimoMsg.texto) ? `: «${cita(ultimoMsg.texto)}»` : ''}${no ? `. Antes había dicho que no: «${cita(no.texto)}»` : ''}` }
         : aMano ? { v: 'si', t: `Contestó por otro lado, anotado ${cuando(aMano.creado)}` }
-          : veSuNumero ? { v: 'no', t: 'No ha contestado' }
-            : { v: 'no_se', t: 'No se sabe: aquí solo llega lo que escriben al WhatsApp de Intiviso. Si contestó por otro lado, falta anotarlo con "Ya me contestó"' };
+          : sinRastro ? { v: 'no_se', t: 'No se sabe: al WhatsApp de Intiviso no ha contestado, pero ese mensaje no aparece ahí' }
+            : veSuNumero ? { v: 'no', t: 'No ha contestado' }
+              : { v: 'no_se', t: 'No se sabe: aquí solo llega lo que escriben al WhatsApp de Intiviso. Si contestó por otro lado, falta anotarlo con "Ya me contestó"' };
 
   const fechas = [leido, ...suyas.map((k) => k.creado), ...clics.filter((k) => k.tipo !== 'ver' && !DEL_EQUIPO.includes(k.tipo)).map((k) => k.creado), aMano?.creado, ...dijeron.map((x) => x.creado),
     publicaciones.v === 'si' ? m.visto_en : null, f.recorrido?.primero_en, f.recorrido?.eligio_en, f.recorrido?.dominio_en].map(valida).filter(Boolean);
@@ -170,16 +173,15 @@ export const DIAS_LECTURA = 30;
 export async function pasadaLecturas({ q = pdb.q, estado = null, limite = 200, tope = 60e3 } = {}) {
   if (!estado && !process.env.YCLOUD_API_KEY) return { apagado: true };
   estado ||= (await import('./sin_whatsapp.js')).estadoMensaje;
-  const filas = (await q(`SELECT v.id, coalesce(v.detalle->>'ycloud_id', v.detalle->>'eco', CASE WHEN v.estado = 'manual' THEN (SELECT m.externo FROM prospeccion.wa_mensajes m
+  const filas = (await q(`SELECT * FROM (SELECT v.id, v.detalle->>'preguntado' AS preguntado, coalesce(v.detalle->>'ycloud_id', v.detalle->>'eco', CASE WHEN v.estado = 'manual' THEN (SELECT m.externo FROM prospeccion.wa_mensajes m
         WHERE m.negocio_id = v.negocio_id AND m.de IN ('plantilla','operadora') AND m.externo IS NOT NULL AND m.creado >= v.creado - interval '5 minutes' ORDER BY m.creado, m.id LIMIT 1) END) AS mensaje
       FROM prospeccion.envios v WHERE v.canal = 'whatsapp' AND v.paso = 0 AND v.estado IN ('enviado','manual') AND v.detalle->>'leido' IS NULL AND v.detalle->>'sin_lectura' IS NULL AND v.detalle->>'no_llego' IS NULL
-        AND v.creado > now() - ($1 || ' days')::interval ORDER BY v.detalle->>'preguntado' NULLS FIRST, v.id LIMIT $2`, [String(DIAS_LECTURA), limite])).rows;
-  const out = { preguntados: 0, leidos: 0, recibidos: 0, sin_dato: 0, sin_numero: 0, fallas: 0 };
+        AND v.creado > now() - ($1 || ' days')::interval) x WHERE mensaje IS NOT NULL ORDER BY preguntado NULLS FIRST, id LIMIT $2`, [String(DIAS_LECTURA), limite])).rows;
+  const out = { preguntados: 0, leidos: 0, recibidos: 0, sin_dato: 0, fallas: 0 };
   const anota = (id, x) => q(`UPDATE prospeccion.envios SET detalle = detalle || $2::jsonb WHERE id = $1`, [id, JSON.stringify({ ...x, preguntado: new Date().toISOString() })]);
   const hasta = Date.now() + tope;
   for (const f of filas) {
     if (Date.now() > hasta) { out.quedan = true; break; }
-    if (!f.mensaje) { out.sin_numero++; continue; }
     out.preguntados++;
     let m;
     try { m = await estado(f.mensaje); } catch (err) {

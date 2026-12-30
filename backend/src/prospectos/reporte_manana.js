@@ -37,7 +37,7 @@ const ficha = (x) => `${x.nombre} (mensaje del ${dia(x.en)}${x.cliente ? ', ya e
 /** Con muchos negocios, los que no han hecho nada van solo por su nombre, para que el reporte se pueda leer. */
 export const MUCHOS = 25;
 function fichas(resto) {
-  const nada = resto.length > MUCHOS ? resto.filter((x) => !x.v.ultimo && x.v.abrio.v === 'no' && x.v.dijo.v !== 'si') : [], out = resto.filter((x) => !nada.includes(x)).map(ficha);
+  const nada = resto.length > MUCHOS ? resto.filter((x) => !x.v.ultimo && x.v.leyo.v === 'no_se' && x.v.abrio.v === 'no' && x.v.dijo.v !== 'si') : [], out = resto.filter((x) => !nada.includes(x)).map(ficha);
   for (let i = 0; i < nada.length; i += 40) out.push(`${i ? 'Siguen los que no la han abierto' : `No consta que hayan leído el mensaje, abierto la liga ni contestado (${nada.length})`}:\n${nada.slice(i, i + 40).map((x) => x.nombre.slice(0, 80)).join(', ')}`);
   return out;
 }
@@ -99,7 +99,8 @@ export const tocaAlArrancar = (ahora) => horaDe(ahora) >= HORA && horaDe(ahora) 
 export function programarReporteManana() {
   if (process.env.NODE_ENV === 'test') return;
   const ahoraSi = (de) => reporteDeLaManana().catch((e) => console.error(`[reporte mañana] ${de}`, e.message));
-  cron.schedule(`0 ${HORA} * * *`, () => ahoraSi('diario'), { timezone: ZONA });
+  // A las 7; si Telegram o la base fallaron, se intenta otra vez cada hora hasta las 11. El que ya salió no se repite.
+  cron.schedule(`0 ${HORA}-11 * * *`, () => ahoraSi('diario'), { timezone: ZONA });
   // Si lo leyeron se pregunta cada hora, para que la ficha de Por llamar esté al día sin esperar al reporte.
   cron.schedule('25 * * * *', () => { if (pdb.activo()) pasadaLecturas().catch((e) => console.error('[leído]', e.message)); }, { timezone: ZONA });
   setTimeout(async () => {

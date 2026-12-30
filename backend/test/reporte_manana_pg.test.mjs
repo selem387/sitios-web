@@ -53,16 +53,17 @@ test('reporte de la mañana: leyó, abrió, páginas, publicaciones y respuesta 
   const tkA = await publicaciones(a), tkB = await publicaciones(b), ca = await manda(a), cb = await manda(b); await manda(c); await manda(d);
 
   await t.test('recién mandado a mano: no se inventa que lo leyó ni que no', async () => {
-    const x = await vio('aaaa11'); assert.deepEqual([x.leyo.v, x.abrio.v, x.paginas.v, x.publicaciones.v, x.dijo.v], ['no_se', 'no', 'no', 'no', 'no']); assert.match(x.leyo.t, /no aparece en el WhatsApp de Intiviso/);
+    const x = await vio('aaaa11'); assert.deepEqual([x.leyo.v, x.abrio.v, x.paginas.v, x.publicaciones.v, x.dijo.v], ['no_se', 'no', 'no', 'no', 'no_se']); assert.match(x.leyo.t, /no aparece en el WhatsApp de Intiviso/);
     await eco(a, `Hola https://timewins.site/p/aaaa11/${ca}`, 'yc-a'); await eco(b, `Hola https://timewins.site/p/bbbb11/${cb}`, 'yc-b'); await eco(c, `Hola https://timewins.site/p/cccc11/${await codigoDe(c)}`, 'yc-c');
     const e = await uno(`SELECT detalle FROM prospeccion.envios WHERE negocio_id=$1`, [a.id]); assert.equal(e.detalle.eco, 'yc-a'); assert.ok(Date.parse(e.detalle.salio));
-    assert.match((await vio('aaaa11')).leyo.t, /se mandó a mano/); assert.match((await vio('dddd11')).leyo.t, /no aparece en el WhatsApp de Intiviso/);
+    assert.match((await vio('aaaa11')).leyo.t, /se mandó a mano/); assert.equal((await vio('aaaa11')).dijo.t, 'No ha contestado'); assert.match((await vio('dddd11')).leyo.t, /no aparece en el WhatsApp de Intiviso/);
   });
   await t.test('se le pregunta a YCloud por cada mensaje: leído, recibido, desconocido, y una falla no marca nada', async () => {
     const pedidos = [], estado = async (id) => { pedidos.push(id); if (id === 'yc-a') return { status: 'read', readTime: new Date().toISOString() }; if (id === 'yc-b') return { status: 'delivered' }; throw new Error('YCloud mensaje 404: {}'); };
-    assert.deepEqual(await Q.pasadaLecturas({ estado }), { preguntados: 3, leidos: 1, recibidos: 1, sin_dato: 1, sin_numero: 1, fallas: 0 }); assert.deepEqual(pedidos.sort(), ['yc-a', 'yc-b', 'yc-c']);
+    assert.deepEqual(await Q.pasadaLecturas({ estado }), { preguntados: 3, leidos: 1, recibidos: 1, sin_dato: 1, fallas: 0 }); assert.deepEqual(pedidos.sort(), ['yc-a', 'yc-b', 'yc-c']);
     assert.match((await vio('aaaa11')).leyo.t, /^Sí, el /); assert.match((await vio('bbbb11')).leyo.t, /le llegó, pero WhatsApp no avisa/); assert.match((await vio('cccc11')).leyo.t, /se mandó a mano y WhatsApp no nos pasa/);
     const viejo = await alta('viejo1', 'Hace veinte'); await q(`INSERT INTO prospeccion.envios (negocio_id, canal, paso, estado, detalle, creado) VALUES ($1,'whatsapp',0,'enviado','{"ycloud_id":"yc-20"}',now() - interval '20 days')`, [viejo.id]); const v20 = []; await Q.pasadaLecturas({ estado: async (id) => { v20.push(id); return { status: 'read' }; } }); assert.ok(v20.includes('yc-20')); assert.match((await vio('viejo1')).leyo.t, /^Sí$/, 'sin hora no se inventa'); await q(`UPDATE prospeccion.envios SET detalle = detalle - 'leido' || '{"recibido":"x"}' WHERE detalle->>'eco' = 'yc-b'`); await q('DELETE FROM prospeccion.envios WHERE negocio_id=$1', [viejo.id]);
+    assert.equal((await Q.pasadaLecturas({ estado: async () => ({ status: 'sent' }), limite: 1 })).preguntados, 1, 'los que no tienen con qué preguntarse no ocupan lugar');
     assert.deepEqual([(await Q.pasadaLecturas({ estado: async () => assert.fail('no'), tope: -1 })).quedan], [true], 'se detiene al llegar al tope');
     const otra = []; assert.equal((await Q.pasadaLecturas({ estado: async (id) => { otra.push(id); throw new Error('YCloud mensaje 500: {}'); } })).fallas, 1); assert.deepEqual(otra, ['yc-b'], 'el leído y el desconocido ya no se preguntan'); assert.match((await vio('bbbb11')).leyo.t, /le llegó/);
     assert.equal((await uno(`SELECT detalle->>'entrega' AS e FROM prospeccion.envios WHERE negocio_id=$1`, [a.id])).e, null, 'no toca lo que usa "sin WhatsApp"');
@@ -104,7 +105,7 @@ test('reporte de la mañana: leyó, abrió, páginas, publicaciones y respuesta 
     await q(`INSERT INTO prospeccion.negocios (place_id, folio, giro, zona, nombre, celular, estado, token, opciones, agencia) VALUES ('ga','agenc1','restaurante','M','De Agencia','9990009998','construido','ta','[{}]','{"id":1,"nombre":"Otra"}')`); await q(`INSERT INTO prospeccion.envios (negocio_id, canal, paso, estado, detalle) SELECT id,'whatsapp',0,'manual','{}' FROM prospeccion.negocios WHERE folio='agenc1'`);
     const r = await M.reporteDeLaManana({ ahora: manana, enviar, preguntar, pausa }); assert.deepEqual([r.negocios, r.mensajes], [4, 1], 'lo que falló se vuelve a intentar'); assert.ok((await M.reporteDeLaManana({ ahora: manana, enviar, preguntar, pausa })).ya); assert.deepEqual(mandados.map((x) => x[0]), [cha]);
     const s = mandados[0][1]; if (process.env.FOTOS) await fs.writeFile(`${process.env.FOTOS}/reporte.txt`, s);
-    assert.match(s, /4 negocios con el mensaje enviado\nLo leyeron: 3, y de 1 no se sabe\nAbrieron la liga: 1\nAbrieron alguna página: 1\nVieron publicaciones: 1, y de 1 no se sabe\nContestaron: 2\nDijeron que no: 1 \(Taquería Gama\)/);
+    assert.match(s, /4 negocios con el mensaje enviado\nLo leyeron: 3, y de 1 no se sabe\nAbrieron la liga: 1\nAbrieron alguna página: 1\nVieron publicaciones: 1, y de 1 no se sabe\nContestaron: 2, y de 1 no se sabe\nDijeron que no: 1 \(Taquería Gama\)/);
     assert.match(s, /Taquería Gama[^]*?Respuesta: Dijo que no el [^\n]*: «BAJA»/); assert.match(s, /Ya hicieron algo \(3\)[^]*Café Alfa[^]*Páginas que abrió: 3 de 6[^]*Todavía no hacen nada \(1\)\n\nBar Delta/); assert.doesNotMatch(s, /De Prueba|De Agencia|https?:/);
   });
   await t.test('al otro día solo es novedad lo nuevo; pasados 30 días salen únicamente si hicieron algo', async () => {
