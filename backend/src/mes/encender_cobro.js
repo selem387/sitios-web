@@ -91,7 +91,7 @@ export async function comprobarUnaRedUnaVez({ q = pdb.q, comprobar = comprobarCo
  * monto. Usa el mismo camino que su botón, pero no anota nada en el negocio, no avisa a nadie y la referencia del pago no es la
  * suya. Tocar dos veces debe abrir el mismo pago. Las ligas quedan abiertas `abiertaMs` para verlas y luego se cierran sin pagar.
  */
-export async function comprobarCalendario(cal, { stripe = null, ahora = new Date(), abiertaMs = 0, log = (t) => console.log(`[mes] ${t}`) } = {}) {
+export async function comprobarCalendario(cal, { stripe = null, ahora = new Date(), abiertaMs = 0, de = PLANES, log = (t) => console.log(`[mes] ${t}`) } = {}) {
   stripe ||= await import('../dominio/stripe.js');
   const V = await import('./venta.js'), out = [];
   const crear = (c, llave) => {
@@ -99,7 +99,7 @@ export async function comprobarCalendario(cal, { stripe = null, ahora = new Date
     for (const k of ['subscription_data', 'payment_intent_data']) if (x[k]) x[k] = { ...x[k], metadata };
     return stripe.crearSesion(x, `comprobacion-${llave}`);
   };
-  for (const p of PLANES) {
+  for (const p of de) {
     const r = { plan: p.clave, ok: false };
     try {
       const a = await V.pagar(cal, p.clave, { crear, ahora, anotar: false }), b = await V.pagar(cal, p.clave, { crear, ahora: new Date(+ahora + 1000), anotar: false });
@@ -125,4 +125,34 @@ export async function comprobarCalendarioUnaVez(folio, mes, o = {}) {
   if (!cal) return null;
   await pdb.q('INSERT INTO prospeccion.config (clave, valor) VALUES ($1,$2) ON CONFLICT DO NOTHING', [clave, new Date().toISOString()]);
   return comprobarCalendario(cal, { abiertaMs: 10 * 60000, ...o });
+}
+
+/** Clientes de verdad con el plan de 3 meses: quién ya lo pagó y quién tiene una liga abierta, con lo que cobra. Solo lee; a nadie se le cambia nada. */
+export async function conTrimestre({ q = pdb.q, stripe = null } = {}) {
+  const filas = (await q(`SELECT folio, pago_estado, pago_sesion, plan_hasta FROM prospeccion.negocios WHERE NOT prueba AND plan_clave='trimestre' AND pago_estado IS NOT NULL ORDER BY folio`)).rows, out = [];
+  if (filas.length) stripe ||= await import('../dominio/stripe.js');
+  for (const f of filas) {
+    const s = f.pago_sesion ? await stripe.obtenerCheckout(f.pago_sesion).catch(() => null) : null;
+    out.push({ folio: f.folio, estado: f.pago_estado, liga: s?.status || null, monto: s?.amount_total == null ? null : s.amount_total / 100, hasta: f.plan_hasta || null });
+  }
+  return out;
+}
+/**
+ * El plan de 3 meses a $1,350 (29-dic-2026), ya con el cobro encendido: abre su pago por el mismo camino que un cliente, revisa cuánto
+ * pide Stripe, deja la liga abierta 15 minutos para verla y la cierra sin pagar. No enciende nada ni toca a ningún negocio. Se repite
+ * en cada arranque hasta que pase una vez.
+ */
+export async function comprobarTrimestreUnaVez(folio, mes, { q = pdb.q, buscar = null, comprobar = comprobarCalendario, clientes = conTrimestre, log = console.log, ...o } = {}) {
+  if (q === pdb.q && !pdb.activo()) return null;
+  if (!(await interruptores({ q, fresco: true })).cobro_planes) return null;
+  const clave = 'trimestre_1350_comprobado';
+  if ((await q('SELECT 1 FROM prospeccion.config WHERE clave=$1', [clave])).rows.length) return null;
+  log('[mes] plan de 3 meses, clientes de verdad que ya lo tenían:', JSON.stringify(await clientes({ q }).catch((e) => ({ error: String(e.message).slice(0, 200) }))));
+  buscar ||= async () => (await (await import('../entrevista/db.js')).q('SELECT * FROM calendarios WHERE referencia=$1', [`prospecto:${folio}:${mes}`])).rows[0];
+  const cal = await buscar();
+  if (!cal) { log('[mes] plan de 3 meses: no hay calendario para comprobarlo'); return null; }
+  const [r] = await comprobar(cal, { abiertaMs: 15 * 60000, de: PLANES.filter((p) => p.clave === 'trimestre'), ...o });
+  if (r?.ok) await q('INSERT INTO prospeccion.config (clave, valor) VALUES ($1,$2) ON CONFLICT DO NOTHING', [clave, new Date().toISOString()]);
+  log(`[mes] plan de 3 meses: ${r?.ok ? `Stripe pide ${r.hoy}` : 'NO pasó'}`, JSON.stringify({ ...r, url: undefined }));
+  return r;
 }

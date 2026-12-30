@@ -47,7 +47,8 @@ export const NOMBRE_RED = { facebook: 'Facebook', instagram: 'Instagram' };
 /** La única red que paga ('facebook' | 'instagram'), o null si su plan es de las dos. */
 export const redUnica = (n) => (Number(n?.redes_pago) === 1 && Object.hasOwn(NOMBRE_RED, n.red_pago || '') ? n.red_pago : null);
 
-const peso = (n) => `$${Number(n).toLocaleString('es-MX')}`;
+/** $1,350, $337.50: los centavos se escriben completos, y solo cuando los hay. */
+export const peso = (n) => { const x = Number(n), d = Number.isInteger(x) ? 0 : 2; return `$${x.toLocaleString('es-MX', { minimumFractionDigits: d, maximumFractionDigits: d })}`; };
 /** Una línea con las tres opciones, como la dice Ari. */
 export const textoPlanes = () => Object.values(FRECUENCIAS).map((p) => `${p.nombre.toLowerCase()} ${peso(p.mensual)}`).join(', ');
 

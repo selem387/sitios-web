@@ -98,7 +98,7 @@ test('el guion de Ari: sin precio de página ni urgencia; lo de conectar redes q
   assert.match(S, /No hay mes gratis en el pago mensual/);
   assert.match(S, /si ESTADO\.mes_gratis_prometido es true/);
   assert.match(S, /1 año, \$3,600 en un solo pago hoy, con el primer mes de regalo \(son 13 meses a \$277 cada uno y ahorra \$4,200/);
-  assert.match(S, /3 meses, \$1,440 en un solo pago hoy, con el primer mes de regalo \(son 4 meses a \$360/);
+  assert.match(S, /3 meses, \$1,350 en un solo pago hoy, con el primer mes de regalo \(son 4 meses a \$337\.50 cada uno y ahorra \$1,050 contra pagar mes a mes/);
   assert.match(S, /Mes a mes, \$600 hoy por publicar su primer mes y \$600 cada mes, sin mes de regalo/);
   const paso4 = S.indexOf('4. Cuando ya eligió y ajustó su página');
   assert.ok(paso4 > S.indexOf('2. Pregúntale qué le cambiaría'), 'los montos van después de elegir y ajustar');

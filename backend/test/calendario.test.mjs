@@ -24,9 +24,17 @@ after(async () => { if (base) { const { poolFor } = await import('../src/db.js')
 const pub = (dia, extra = {}) => ({ dia, imagen: `https://x.mx/${dia}.jpg`, texto: `Texto ${dia}`, ...extra });
 const datos = (extra = {}) => ({ referencia: 'entrevista:1:2027-02', negocio: 'Panadería <b>Sol</b>', mes: '2027-02', color: '#ffee00', publicaciones: [pub(2), pub(1, { video: 'https://x.mx/1.mp4' })], ...extra });
 
-test('planes: $600 al mes, 3 meses $1,440 y 1 año $3,600 (5 pesos por publicación)', () => {
+test('planes: $600 al mes, 3 meses $1,350 (7.50 por publicación) y 1 año $3,600 (5 pesos)', () => {
   assert.deepEqual(cal.PLANES.map((p) => [p.clave, p.total, p.al_mes, p.ahorro, p.por_publicacion]),
-    [['mes', 600, 600, 0, 10], ['trimestre', 1440, 480, 360, 8], ['anio', 3600, 300, 3600, 5]]);
+    [['mes', 600, 600, 0, 10], ['trimestre', 1350, 450, 450, 7.5], ['anio', 3600, 300, 3600, 5]]);
+});
+
+test('el plan de 3 meses se lee $1,350 y $7.50, con los centavos completos, en la página y en el pago de prueba', async () => {
+  const { peso } = await import('../src/prospectos/oferta.js'), P = await import('../src/calendario/pagina.js'), t = cal.planDe('trimestre'), c = { ...cal.validar(datos()), token: 'x' };
+  assert.deepEqual([t.total, t.por_publicacion, t.con_regalo.al_mes, 1440, 600, 300].map(peso), ['$1,350', '$7.50', '$337.50', '$1,440', '$600', '$300']);
+  assert.deepEqual([cal.planDe('anio').con_regalo.al_mes, cal.planDe('anio').total].map(peso), ['$277', '$3,600'], 'el de 1 año queda igual');
+  const h = P.paginaPlan(c, cal.PLANES, {}); assert.match(h, /<b>\$1,350<\/b> en un solo pago[\s\S]*Son 4 meses a \$337\.50 cada uno\./); assert.doesNotMatch(h, /1,440|\$360|337\.5 /);
+  assert.match(P.paginaPagoPrueba(c, t), /\$1,350/);
 });
 
 test('una sola red: $300 al mes, aparte de los tres planes y debajo de ellos', async () => {

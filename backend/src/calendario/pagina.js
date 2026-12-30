@@ -3,11 +3,10 @@
 // el mouse sale por arriba. Además siempre están al final de la página y en el botón fijo de abajo.
 import { avisoConectar, sumarDias } from '../mes/fechas.js';
 import { horaDicha } from '../mes/horarios.js';
-import { NOMBRE_RED, mensualDe } from '../prospectos/oferta.js';
+import { NOMBRE_RED, mensualDe, peso } from '../prospectos/oferta.js';
 import { pasosEnOrden } from '../prospectos/que_primero.js';
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (x) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[x]));
 const json = (o) => JSON.stringify(o).replace(/</g, '\\u003c').replace(/\u2028/g, '\\u2028').replace(/\u2029/g, '\\u2029');
-const peso = (n) => `$${Number(n).toLocaleString('es-MX')}`;
 const MESES = ['enero', 'febrero', 'marzo', 'abril', 'mayo', 'junio', 'julio', 'agosto', 'septiembre', 'octubre', 'noviembre', 'diciembre'];
 const DIAS = ['lunes', 'martes', 'miércoles', 'jueves', 'viernes', 'sábado', 'domingo'];
 

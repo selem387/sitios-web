@@ -10,7 +10,8 @@
 // - ?eq=1 (o la sesión de un operador): vista del equipo. Se ve igual, pero no cuenta como visita ni elige plan.
 // - Calendario de un prospecto (referencia prospecto:<folio>:<mes>): pago, siguientes pasos y aprobación en mes/venta.js y
 //   mes/publicar.js. `decisiones` guarda lo que se decidió de cada día; el generador nunca la toca.
-// Planes (22-dic-2026): $10 por publicación por red, 30 al mes en 2 redes = $600; 3 meses con 20% menos; 1 año con 50%.
+// Planes (22-dic-2026): $10 por publicación por red, 30 al mes en 2 redes = $600; 3 meses con 25% menos; 1 año con 50%.
+// 29-dic-2026, Sebastián: 3 meses baja de $1,440 (20% menos) a $1,350, que son $7.50 por publicación.
 // 23-dic-2026: 3 meses y 1 año traen además el primer mes de regalo (4 y 13 meses); mes a mes se paga desde el primer día.
 import crypto from 'node:crypto';
 import fs from 'node:fs/promises';
@@ -28,16 +29,18 @@ const DIR_MUESTRA = path.join(path.dirname(fileURLToPath(import.meta.url)), 'mue
 const REDES = new Set(['facebook', 'instagram', 'tiktok', 'youtube', 'x']);
 export const EVENTOS = ['abierto', 'dia', 'planes', 'plan'];
 
+/** Al centavo si la división da exacta (1,350 / 4 = 337.50); si no, al peso (3,600 / 13 = 277). */
+const cadaUno = (total, n) => { const c = (total * 100) / n; return Number.isInteger(c) ? c / 100 : Math.round(total / n); };
 function plan(clave, nombre, meses, descuento, redes = REDES_BASE) {
   const mes = mensualDe('diario', redes);
   const normal = mes * meses;
   const total = Math.round(normal * (1 - descuento));
   // con_regalo: lo que recibe de verdad contando el mes de regalo, y lo que ahorra contra pagar esos mismos meses uno por uno.
   const n = meses + (meses > 1 ? 1 : 0);
-  return { clave, nombre, meses, descuento, total, al_mes: Math.round(total / meses), ahorro: normal - total, por_publicacion: Math.round(PRECIO_PUBLICACION * (1 - descuento)),
-    con_regalo: { meses: n, al_mes: Math.round(total / n), ahorro: mes * n - total } };
+  return { clave, nombre, meses, descuento, total, al_mes: cadaUno(total, meses), ahorro: normal - total, por_publicacion: cadaUno(total * PRECIO_PUBLICACION, normal),
+    con_regalo: { meses: n, al_mes: cadaUno(total, n), ahorro: mes * n - total } };
 }
-export const PLANES = [plan('mes', 'Mes a mes', 1, 0), plan('trimestre', '3 meses', 3, 0.2), plan('anio', '1 año', 12, 0.5)];
+export const PLANES = [plan('mes', 'Mes a mes', 1, 0), plan('trimestre', '3 meses', 3, 0.25), plan('anio', '1 año', 12, 0.5)];
 /** La segunda opción (28-dic-2026): mes a mes en una sola red, $300. Va aparte para que nadie la enseñe junto a los tres planes. */
 export const UNA_RED = Object.keys(NOMBRE_RED).map((red) => ({ ...plan(`una_${red}`, `Una sola red, ${NOMBRE_RED[red]}`, 1, 0, 1), red }));
 export const planDe = (clave) => [...PLANES, ...UNA_RED].find((p) => p.clave === clave) || null;

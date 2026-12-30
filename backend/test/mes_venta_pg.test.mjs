@@ -156,7 +156,7 @@ test('Venta de planes', { skip: !PG && 'sin PRUEBAS_PG_URL' }, async (t) => {
       }
       if (i === 9) {
         const p8 = await (await app.request(`/calendario/${tk}/plan`)).text(); assert.match(p8, /aria-current="step">Tu plan/); assert.match(p8, /<h1>Tu primer mes ya está hecho\. Solo falta publicarlo\.<\/h1><p>Hicimos tus 30 publicaciones sin costo\./); assert.match(p8, /marequeburger\.com/);
-        for (const s of ['<b>$600</b> hoy', '<b>$1,440</b> en un solo pago', '<b>$3,600</b> en un solo pago', 'Son 13 meses a $277 cada uno. Ahorras $4,200 contra pagar mes a mes.', 'Son 4 meses a $360 cada uno.', 'Por publicar tu primer mes', 'Después, $600 cada mes.']) assert.ok(p8.includes(s), s);
+        for (const s of ['<b>$600</b> hoy', '<b>$1,350</b> en un solo pago', '<b>$3,600</b> en un solo pago', 'Son 13 meses a $277 cada uno. Ahorras $4,200 contra pagar mes a mes.', 'Son 4 meses a $337.50 cada uno.', 'Por publicar tu primer mes', 'Después, $600 cada mes.']) assert.ok(p8.includes(s), s);
         assert.deepEqual([...p8.matchAll(/data-plan="(\w+)"/g)].map((x) => x[1]), ['anio', 'trimestre', 'mes', 'una_facebook', 'una_instagram'], 'el que más conviene va primero y una sola red al final');
         assert.doesNotMatch(p8, /enero|Hoy no pagas nada|ustedes|sus? publicaci/i, 'sus fechas cuentan desde hoy, no son un mes del año; y siempre de tú');
         assert.match(await (await app.request(`/calendario/${tk}/pago-prueba/mes`)).text(), /Mes a mes: hoy \$600.*Hoy paga \$600 y después \$600 cada mes/s);
@@ -212,13 +212,13 @@ test('Venta de planes', { skip: !PG && 'sin PRUEBAS_PG_URL' }, async (t) => {
     const x = (await items()).find((i) => i.f === folio);
     assert.equal(x.mes.puede, 'planes');
     const texto = decodeURIComponent((await post(`/negocios/${folio}/planes`)).headers.get('location').split('text=')[1]);
-    for (const s of ['$600 hoy y $600 cada mes', '$1,440 en un solo pago, con el primer mes de regalo. Son 4 meses a $360', '$3,600 en un solo pago, con el primer mes de regalo. Son 13 meses a $277', 'ahorran $4,200', 'Ustedes aprueban cada una', '#planes']) assert.ok(texto.includes(s), s);
+    for (const s of ['$600 hoy y $600 cada mes', '$1,350 en un solo pago, con el primer mes de regalo. Son 4 meses a $337.50 cada uno', '$3,600 en un solo pago, con el primer mes de regalo. Son 13 meses a $277', 'ahorran $4,200', 'Ustedes aprueban cada una', '#planes']) assert.ok(texto.includes(s), s);
   });
   await t.test('pago de prueba: elegir plan abre la página simulada; al pagar queda activo y con sus pasos', async () => {
     const r = await (await post(`/calendario/${token}/evento`, { tipo: 'plan', plan: 'trimestre' })).json();
     assert.equal(r.pago, `/calendario/${token}/pagar/trimestre`);
     const ir = await app.request(r.pago); assert.equal(ir.status, 303); assert.equal(ir.headers.get('location'), `/calendario/${token}/pago-prueba/trimestre`);
-    assert.match(await (await app.request(ir.headers.get('location'))).text(), /no se cobra nada.*\$1,440/s);
+    assert.match(await (await app.request(ir.headers.get('location'))).text(), /no se cobra nada.*\$1,350/s);
     assert.match(await (await app.request(`/calendario/${token}/listo`)).text(), /confirmando tu pago/);
     assert.equal((await post(`/calendario/${token}/pago-prueba/trimestre`)).status, 303);
     const n = await fila(folio);
@@ -496,7 +496,7 @@ test('Venta de planes', { skip: !PG && 'sin PRUEBAS_PG_URL' }, async (t) => {
       await q('UPDATE prospeccion.negocios SET mes_gratis_prometido=true WHERE id=$1', [n.id]); const g = []; await V.pagar(c, 'mes', { crear: async (x) => { g.push(x); return { id: 'cs_g', url: 'x' }; }, anotar: false });
       assert.ok(g[0].subscription_data.trial_period_days >= 30); assert.equal(g[0].metadata.mes_gratis, '1'); await q('UPDATE prospeccion.negocios SET mes_gratis_prometido=false WHERE id=$1', [n.id]);
     }
-    assert.equal(tri.mode, 'payment'); assert.equal(tri.line_items[0].price_data.unit_amount, 144000); assert.equal(anio.line_items[0].price_data.unit_amount, 360000);
+    assert.equal(tri.mode, 'payment'); assert.equal(tri.line_items[0].price_data.unit_amount, 135000); assert.equal(anio.line_items[0].price_data.unit_amount, 360000);
     for (const x of [m, tri, anio]) { assert.equal(x.client_reference_id, `pro_${n.id}`); assert.equal(x.success_url, `${V.urlDe(cal.token)}/listo`); }
     const antes = pedidos.length; await V.pagar(c, 'anio', { crear, ahora: new Date() }); assert.equal(pedidos[antes][1], pedidos[2][1], 'tocar dos veces es el mismo pago');
     mira = { operador: true, equipo: true };
@@ -506,7 +506,7 @@ test('Venta de planes', { skip: !PG && 'sin PRUEBAS_PG_URL' }, async (t) => {
     const stripe = { crearSesion: async (x, k) => { if (porLlave.has(k)) { assert.deepEqual(porLlave.get(k)[0], x, 'misma llave, mismo contenido'); return porLlave.get(k)[1]; } const s1 = { id: `cs_r${sesiones.size}`, url: 'https://checkout.stripe.com/c/x' }; sesiones.set(s1.id, x); porLlave.set(k, [x, s1]); return s1; },
       obtenerCheckout: async (i) => { const x = sesiones.get(i); return { livemode: true, amount_total: x.subscription_data?.trial_period_days ? 0 : x.line_items[0].price_data.unit_amount }; }, vencerSesion: async (i) => cerradas.push(i) };
     const res = await E.comprobarCalendario(c, { stripe, ahora: new Date('2026-12-23T18:20:00Z'), log: () => {} });
-    assert.deepEqual(res.map((x) => [x.plan, x.ok, x.hoy]), [['mes', true, 600], ['trimestre', true, 1440], ['anio', true, 3600]]); assert.equal(cerradas.length, 3); assert.equal(sesiones.size, 3, 'el segundo toque no abre otro pago');
+    assert.deepEqual(res.map((x) => [x.plan, x.ok, x.hoy]), [['mes', true, 600], ['trimestre', true, 1350], ['anio', true, 3600]]); assert.equal(cerradas.length, 3); assert.equal(sesiones.size, 3, 'el segundo toque no abre otro pago');
     for (const x of sesiones.values()) assert.ok(!JSON.stringify(x).includes(`pro_${n.id}`) && !JSON.stringify(x).includes('negocio_id'));
     assert.equal(JSON.stringify(await fila('real11')), antesN, 'el negocio queda igual');
     await A.cambiar('cobro_planes', false);

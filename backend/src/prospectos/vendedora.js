@@ -14,12 +14,11 @@ import { editarHtml } from './agente_operadora.js';
 import { DIR_PROPUESTAS } from '../generador/propuestas_html.js';
 import { enviarTexto, migrarWhatsapp } from './whatsapp.js';
 import { guardarEleccion, textoAvance, numeroVisible, EN_CURSO } from './publicacion_pagada.js';
-import { FRECUENCIAS, PRECIO_PUBLICACION, REDES_BASE, OFERTA, DIAS_GRATIS, nombreFrecuencia, frecuencias, redesValidas, primerCobro, textoFecha, tocaMesGratis, NOMBRE_RED, mensualDe, redUnica } from './oferta.js';
+import { FRECUENCIAS, PRECIO_PUBLICACION, REDES_BASE, OFERTA, DIAS_GRATIS, nombreFrecuencia, frecuencias, redesValidas, primerCobro, textoFecha, tocaMesGratis, NOMBRE_RED, mensualDe, peso, redUnica } from './oferta.js';
 import { PLANES } from '../calendario/index.js';
 import path from 'node:path';
 
 export { FRECUENCIAS };
-const peso = (n) => `$${Number(n).toLocaleString('es-MX')}`;
 export const textoHasta = (d) => new Date(d).toLocaleString('es-MX', { timeZone: 'America/Merida', weekday: 'long', hour: 'numeric', minute: '2-digit' });
 
 export const SISTEMA_VENDEDORA = `Eres Ari, la asistente de Intiviso. Le escribes por WhatsApp al dueño de un negocio al que le armamos propuestas de página web sin que las pidiera. El primer mensaje se lo mandó una persona del equipo (su nombre está en ESTADO.operadora); tú no eres ella: si preguntan, eres Ari, la asistente de Intiviso, y ella está al pendiente de la conversación.
