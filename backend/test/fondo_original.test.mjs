@@ -144,6 +144,9 @@ test('ninguna foto se repite y el platillo con nombre se queda con la suya', asy
   const libres = [{ url: u('foto-a.jpg') }, { url: u('foto-l.jpg'), ancho: 700, alto: 500, alt: 'El "patio"' }];
   const ado = conFondoOriginal(`<head></head><section><img src="${u('sinfondo-a.png')}" alt="Latte"><h1>Ven a comer</h1></section><section><img src="${u('foto-a.jpg')}"><img src="${u('sinfondo-b.png')}" alt="Moka"></section>`, mapa, { libres });
   assert.match(ado.html, /<section><img src="[^"]*foto-l\.jpg" alt="El &quot;patio&quot;"[^>]*><h1>/); assert.deepEqual(ado.repetidas, []); assert.doesNotMatch(ado.html, /foto-pendiente/);
+  const oso = conFondoOriginal(`<head></head><section><img src="${u('sinfondo-a.png')}" alt="Latte"><h1>Ven a comer</h1></section><section><img src="${u('foto-a.jpg')}"><img src="${u('foto-o.jpg')}" alt="Bebida fría con donut de oso"></section>`, mapa,
+    { libres: [{ url: u('foto-oso.jpg'), alt: 'Bebida fría con crema batida, cacao y un donut en forma de oso' }, { url: u('foto-l.jpg'), alt: 'Patio con plantas' }] });
+  assert.match(oso.html, /<section><img src="[^"]*foto-l\.jpg"/); assert.doesNotMatch(oso.html, /foto-oso/); // otra toma de lo que ya sale no entra
   const nom = conFondoOriginal(`<head></head><section><img src="${u('sinfondo-a.png')}" alt="Latte"><div><b>Pide tu latte</b></div></section><img src="${u('foto-a.jpg')}">`, mapa, { libres });
   assert.doesNotMatch(nom.html, /foto-l/); assert.match(nom.html, /foto-pendiente/);
   // Sin fotos libres, la portada toma una de la galería (la de forma más parecida) y el relleno queda en la galería.

@@ -300,6 +300,9 @@ export function conFondoOriginal(html, mapa, { libres = [], misma = (a, b) => a 
     const m = mapa.get(l.crudo), forma = (a, b) => (+a && +b ? Math.log(a / b) : 0), quiere = forma(m.ancho, m.alto) || forma(deImg(l, 'width'), deImg(l, 'height')), lejos = (k) => Math.abs(forma(deImg(k, 'width'), deImg(k, 'height')) - quiere);
     return van.reverse().sort((a, b) => lejos(a) - lejos(b))[0];
   };
+  // Ni otra toma de algo que ya sale (Kadus: la bebida con dona de oso, por cuarta vez): se sabe por su descripción.
+  const palabras = (t) => new Set(llano(t).split(' ').filter((p) => p.length > 2 && !/^(?:con|sin|una|uno|del|los|las|sobre|para|por|fondo|servid[oa]s?)$/.test(p)));
+  const otraToma = (x, l) => { const a = palabras(x.alt || ''); return lugares.some((k) => { if (k === l || !k.cuenta || k.o.tipo !== 'img') return false; const b = palabras(deImg(k, 'alt')), n = [...b].filter((p) => a.has(p)).length; return n >= 3 && n / Math.min(a.size, b.size) >= 0.75; }); };
   const repetidas = [], quedan = [], turno = (l) => (!l.png ? 0 : l.o.tipo !== 'img' ? 1 : l.nombre ? 2 : 3);
   for (const l of lugares) if (l.png && mapa.get(l.crudo).relleno && l.o.tipo === 'img') { if (nombrada(l)) l.relleno = true; else l.otra = true; } // no tiene un encuadre que sirva
   // Se acomodan por turno: lo que no era PNG no se toca, luego los platillos con nombre. Cada una se compara con todas las que ya quedaron.
@@ -309,7 +312,7 @@ export function conFondoOriginal(html, mapa, { libres = [], misma = (a, b) => a 
       const cerrada = l.otra ? null : mapa.get(l.crudo).sinAbrir; // con el encuadre abierto se parece a otra: con el suyo no
       if (cerrada && !choca(base(cerrada.url))) { l.usa = cerrada; l.final = base(cerrada.url); }
       else {
-        const f = l.o.tipo === 'img' && !nombrada(l) && libres.find((x) => !choca(base(x.url)) && !lugares.some((k) => k !== l && k.cuenta && misma(k.final, base(x.url))));
+        const f = l.o.tipo === 'img' && !nombrada(l) && libres.find((x) => !choca(base(x.url)) && !otraToma(x, l) && !lugares.some((k) => k !== l && k.cuenta && misma(k.final, base(x.url))));
         if (f) { l.usa = f; l.final = base(f.url); quedan.push(l); continue; }
         const g = l.o.tipo === 'img' && !nombrada(l) && deGaleria(l);
         if (g) { g.relleno = true; l.usa = { url: claveUrl(g.o.src), alt: sinEsc(deImg(g, 'alt')), ancho: deImg(g, 'width'), alto: deImg(g, 'height') }; l.final = g.crudo; quedan.push(l); continue; }
