@@ -10,6 +10,7 @@ import { tonoEnTexto, tocaFavorita, revisarTono } from './tono.js';
 import { angulosConPeso } from './aprender.js';
 import { ANGULOS_SALON, DUDAS, EJEMPLOS, FOTO, GUION, paraSalon, PROMESAS_SALON, REVISOR } from './belleza.js';
 import { lineaLocal, revisarLocal, taparFecha } from './fechas_locales.js';
+import { conAcentos, reglas, soloManda } from './reglas.js';
 
 /** La lista que se pidió, aunque el modelo la mande como texto JSON o dentro de un objeto (pasó en producción el 22-dic-2026). */
 export function listaDe(data, campo) {
@@ -99,8 +100,9 @@ const deCual = (cita, m) => { const c = norm(cita); return c.length < 4 ? -1 : m
 /** Lo que se sacó de leer sus reseñas (resenas.js): por dónde empezar, qué dudas resolver y cuáles ya se citaron bastante. */
 export function guiaResenas(m, ya = []) {
   const van = m.resenas.map((_, i) => ya.filter((p) => deCual(p.fuente?.cita, m) === i).length), gastadas = m.resenas.some((r) => r.leida) ? m.resenas.filter((_, i) => van[i] >= POR_RESENA) : [];
+  const dudas = (m.dudas || []).filter((x) => !soloManda(x.respuesta)); // "escríbenos y te decimos" no resuelve ninguna
   return [m.elogios?.length && `LO QUE MÁS ELOGIAN SUS CLIENTES, de más a menos (empieza por ahí; lo que afirmes tiene que estar en los datos)\n${m.elogios.map((x) => `- ${x}`).join('\n')}`,
-    m.dudas?.length && `DUDAS QUE FRENAN A LA GENTE (haz al menos una publicación que resuelva cada una, contestando solo con la respuesta de al lado; nunca digas que alguien se quejó)\n${m.dudas.map((x) => `- ${x.duda} Respuesta en los datos: "${x.respuesta}"`).join('\n')}`,
+    dudas.length && `DUDAS QUE FRENAN A LA GENTE (haz al menos una publicación que resuelva cada una, contestando solo con la respuesta de al lado; nunca digas que alguien se quejó)\n${dudas.map((x) => `- ${x.duda} Respuesta en los datos: "${x.respuesta}"`).join('\n')}`,
     gastadas.length && `RESEÑAS QUE YA NO PUEDES CITAR (ya salieron en ${POR_RESENA})\n${gastadas.map((r) => `- ${r.nombre || 'cliente'}: ${r.texto.slice(0, 50)}`).join('\n')}`].filter(Boolean).map((x) => `${x}\n\n`).join('');
 }
 
@@ -185,7 +187,7 @@ Object.defineProperty(ANGULOS, 'fecha_local', { value: 'la "Fecha local" de los 
 const ESQ = { type: 'object', required: ['publicaciones'], properties: { publicaciones: { type: 'array', items: { type: 'object', required: ['angulo', 'tema', 'fuente', 'escenas', 'cta', 'texto'], properties: {
   angulo: { type: 'string', enum: [...Object.keys(ANGULOS).filter((a) => a !== 'precio'), 'fecha_local'] }, tema: { type: 'string', description: 'De qué trata, en 2 a 6 palabras (el producto, la duda, la ocasión)' },
   fuente: { type: 'object', required: ['cita'], properties: { cita: { type: 'string', description: 'Fragmento COPIADO tal cual de los datos del negocio que respalda esta publicación' } } },
-  escenas: { type: 'array', items: { type: 'object', required: ['foto', 'pantalla', 'voz'], properties: { foto: { type: 'string', description: 'Número de la foto' }, pantalla: { type: 'string', description: 'Texto en pantalla, máximo 44 letras; la palabra clave entre *asteriscos*' }, voz: { type: 'string', description: 'Lo que dice la voz, 3 a 20 palabras, distinto del texto en pantalla' } } } },
+  escenas: { type: 'array', items: { type: 'object', required: ['foto', 'pantalla', 'voz'], properties: { foto: { type: 'string', description: 'Número de la foto' }, pantalla: { type: 'string', description: 'Texto en pantalla, máximo 44 letras; la palabra clave entre *asteriscos*' }, voz: { type: 'string', description: 'Lo que dice la voz, 3 a 20 palabras. Frase completa que se entiende con los ojos cerrados: dice de quién o de qué habla. No repite, contesta ni completa el texto en pantalla' } } } },
   cta: { type: 'object', required: ['titulo', 'accion', 'voz'], properties: { titulo: { type: 'string' }, accion: { type: 'string' }, voz: { type: 'string' } } },
   texto: { type: 'string', description: 'Texto de la publicación en Facebook e Instagram, 90 a 900 letras, con 2 a 5 hashtags al final' } } } } } };
 
@@ -201,7 +203,8 @@ REGLA DURA: solo puedes afirmar lo que está en los datos. No inventes ingredien
 - Promociones y eventos: solo si el negocio los publicó hace poco Y su publicación dice que se repiten. Si no, no los uses.
 - Las reseñas van con las palabras del cliente y su nombre de pila. Nada de "el mejor de la ciudad" ni superlativos que nadie pueda comprobar.
 - El gancho (primera escena) detiene el dedo: una pregunta, una imagen fuerte o algo inesperado, 3 a 6 palabras.
-- La voz cuenta; la pantalla resalta. No digas lo mismo en las dos. En pantalla no nombres un platillo o producto que no se vea en la foto de esa escena: si no hay foto, lo dice la voz.
+- La voz se entiende sola, con los ojos cerrados: mucha gente solo la oye. La primera frase ya dice de quién o de qué se habla, por su nombre. Nunca contestes, completes ni señales lo que está en pantalla o en la foto: ni "Sí, y son seis", ni "Ese día cerramos a las diez", ni "Ella llevaba años", ni "Esa que tienes guardada", ni "Así queda". Lee la voz de corrido, sin la pantalla: si falta un dato para entenderla, dilo.
+- La pantalla resalta en pocas palabras lo que la voz cuenta completo, con otras palabras. En pantalla no nombres un platillo o producto que no se vea en la foto de esa escena: si no hay foto, lo dice la voz.
 - 3 o 4 escenas casi siempre, cada una con una foto distinta.
 - cta: titulo (hasta 38 letras, invita según el tema), accion (hasta 24 letras: "Escríbenos", "Ven a probarla", "Pide la tuya"…) y voz (una frase corta). Varía el cierre.
 - Escribe como habla la gente de ahí, con frases concretas sobre la comida o el lugar. Evita las fórmulas de anuncio: "No es solo…, es…", "una experiencia", "cada mordida", "sin complicaciones", "no es casualidad". Una idea por publicación.
@@ -209,7 +212,11 @@ REGLA DURA: solo puedes afirmar lo que está en los datos. No inventes ingredien
 - No describas la foto: quien lo ve ya la está viendo. Nada de listas de ingredientes en cada escena. Cada publicación tiene UNA idea que se sigue de la primera escena al cierre: una situación que la gente reconoce, una duda, una confesión, un consejo.
 - fuente.cita: un solo pedazo SEGUIDO de los datos, de 3 a 12 palabras, copiado letra por letra. No juntes dos pedazos ni la resumas. En el ángulo resena, el pedazo sale de una reseña.
 - No escribas "no es solo", "no es casualidad" ni "reserva": se rechazan. Tampoco "nos lo preguntan seguido" ni "lo que más nos piden": nadie lo sabe.
-- Una reseña se cita, no se interpreta: si alguien vio un gato, no digas que reciben gatos.
+- Una reseña se cita, no se interpreta: si alguien vio un gato, no digas que reciben gatos. Tampoco deduzcas qué le importó más, qué pasó "en la misma visita" ni de qué "no" habló.
+- No te compares con otros negocios ("somos los que cerramos más tarde") ni digas que dos fotos muestran lo mismo: nadie lo sabe.
+- No hagas una pregunta que los datos no contestan. "Escríbenos y te explicamos" no es una respuesta: cuenta algo que sí se sabe y deja la invitación para el cierre.
+- Una publicación no repite la idea de otra con otras palabras. Si ya hay una que pide mandar una foto o que habla de un servicio, cuenta otra cosa.
+- Español natural y bien concordado: "¿Cuánto tarda?", no "¿Cuánto me tarda?". Si le hablas a una persona, háblale de tú de principio a fin. Los hashtags llevan sus acentos y su ñ (#Mérida) y solo nombran lo que el negocio ofrece.
 
 ASÍ SUENAN LAS BUENAS (son de otros negocios: copia el tono, nunca sus datos ni sus frases)
 1. pregunta, ¿dulce o salado? | "¿*Dulce*…" / Son las nueve. ¿Desayuno dulce? · "…o *salado*?" / ¿O desayuno salado? · "Se vale *compartir*" / Consejo: vengan dos y pidan los dos. | texto: La humanidad se divide en dos: los que desayunan dulce y los que están equivocados. O al revés. De un lado, pancakes con maple. Del otro, enchiladas con crema. ¿Tú de qué lado estás?
@@ -291,9 +298,9 @@ Mira cada foto con calma y compara cada cosa que dice su descripción.
 
 const fotosTexto = (m, uso) => m.fotos.map((f) => `Foto ${f.id}${f.nombre ? ` (${f.nombre})` : ''}: ${f.que || 'sin descripción'}. Usada ${uso.get(f.id) || 0} veces`).join('\n');
 
-const limpiar = (x) => ({ angulo: x.angulo, tema: String(x.tema || '').trim(), fuente: { cita: String(x.fuente?.cita || '').trim() },
+const limpiar = (x, m) => ({ angulo: x.angulo, tema: String(x.tema || '').trim(), fuente: { cita: String(x.fuente?.cita || '').trim() },
   escenas: listaDe(x, 'escenas').map((e) => ({ foto: String(e.foto ?? '').replace(/\D/g, ''), pantalla: sinGuion(e.pantalla).trim(), voz: sinGuion(e.voz).replace(/\*/g, '').trim() })),
-  cta: { titulo: sinGuion(x.cta?.titulo).replace(/\*/g, '').trim(), accion: sinGuion(x.cta?.accion).replace(/\*/g, '').trim(), voz: sinGuion(x.cta?.voz).trim() }, texto: sinGuion(x.texto).trim(), ...(/^G\d$/.test(x.inspirada) ? { inspirada: x.inspirada } : {}) });
+  cta: { titulo: sinGuion(x.cta?.titulo).replace(/\*/g, '').trim(), accion: sinGuion(x.cta?.accion).replace(/\*/g, '').trim(), voz: sinGuion(x.cta?.voz).trim() }, texto: conAcentos(sinGuion(x.texto).trim(), `${textoMaterial(m)} ${m.direccion?.ciudad || ''}`), ...(/^G\d$/.test(x.inspirada) ? { inspirada: x.inspirada } : {}) });
 const enTexto = (p, i) => `Publicación ${i + 1} (${p.angulo}: ${p.tema})\n${p.escenas.map((e) => `[foto ${e.foto}] pantalla: ${e.pantalla} | voz: ${e.voz}`).join('\n')}\ncierre: ${p.cta.titulo} | ${p.cta.accion} | ${p.cta.voz}\ntexto: ${p.texto}`;
 
 /**
@@ -311,7 +318,7 @@ Para cada publicación haz la lista de sus afirmaciones concretas sobre el negoc
 - inventada: true solo si los DATOS no la sostienen.
 - de: "negocio" si dice algo del negocio, su comida, su lugar, su servicio o sus clientes; "gente" si es una broma o una situación de la vida que pasaría en cualquier lado. Si dudas, "negocio".
 Todo lo que está en los DATOS es verdad, también las descripciones de las fotos: si una foto se describe como "pizza con jamón y albahaca", decir que hay pizza con jamón y albahaca es correcto. Decir lo mismo con otras palabras también es correcto.
-SÍ es inventada: un ingrediente, cantidad, tamaño, forma de preparar, rapidez, empaque, horario o reservación que no está en los datos; algo que el cliente no escribió; algo que se le regala o se incluye; que todos opinan lo mismo; que algo es seguro o cómodo para alguien; decir un producto junto a una foto que se describe como otra cosa; "hecho aquí", "siempre", "todos los días" si los datos no lo dicen.
+SÍ es inventada: un ingrediente, cantidad, tamaño, forma de preparar, rapidez, empaque, horario o reservación que no está en los datos; algo que el cliente no escribió o que se deduce de su reseña (qué le importó más, que todo fue el mismo día); una comparación con otros negocios; que dos fotos muestran lo mismo; algo que se le regala o se incluye; que todos opinan lo mismo; que algo es seguro o cómodo para alguien; decir un producto junto a una foto que se describe como otra cosa; "hecho aquí", "siempre", "todos los días" si los datos no lo dicen.
 No pongas en la lista las preguntas, las invitaciones, las bromas ni las opiniones ("se antoja", "qué rico").
 Tampoco lo que habla de la gente o de situaciones de la vida y no del negocio: "hay dos tipos de personas: los que le ponen salsa hasta al último bocado", "a veces llegas con hambre de picar algo y ya", "todos tenemos un amigo que llega tarde" no son datos del negocio.`),
     contenido: `DATOS\n${datos}\n\n${ps.map(enTexto).join('\n\n')}`, max_tokens: 7000, timeoutMs: 240000,
@@ -326,6 +333,8 @@ Tampoco lo que habla de la gente o de situaciones de la vida y no del negocio: "
     return x.afirmaciones.filter((a) => a && String(a.frase || '').trim() && !SIN_AFIRMAR.test(String(a.frase).trim()) && !cosaDeLaGente(a) && (a.inventada === true || a.inventada === 'true' ? !enDatos(a.frase) && !literal(a.respaldo) : !sostiene(a.respaldo || ''))).map((a) => String(a.frase).trim()); });
 }
 
+/** Las revisiones de una publicación nueva: las de siempre y las que salieron de la revisión del 29-dic-2026 (reglas.js). Lo escrito a mano solo pasa por revisar(). fijo: su texto ya está aprobado y solo cambia el video, así que no se le busca parecido con otra. → [motivos] */
+export const noPasa = (p, m, { previas = [], ahora = new Date(), fijo = false } = {}) => [...revisar(p, m, { previas, ahora }), ...reglas(p, m, { previas: fijo ? [] : previas, datos: textoMaterial(m) })];
 /** Revisa los hechos y corrige una vez; lo que sigue con inventos se descarta. → { buenas, rechazos } */
 export async function comprobar(ps, m, { pedir = pedirJSON, previas = [], ahora = new Date() } = {}) {
   if (!ps.length) return { buenas: [], rechazos: [] };
@@ -333,7 +342,7 @@ export async function comprobar(ps, m, { pedir = pedirJSON, previas = [], ahora 
   if (!malas.length) return { buenas, rechazos };
   const l = await pedirLista(redactando(pedir), 'publicaciones', { system: sistemaDe(m), schema: esquemaDe(m), max_tokens: 9000, timeoutMs: 240000,
     contenido: `DATOS DEL NEGOCIO\n${textoMaterial(m)}\n\nEstas publicaciones tienen datos inventados. Reescríbelas en el mismo orden, con el mismo ángulo, tema, fuente.cita y fotos, quitando o cambiando SOLO lo inventado por algo que sí esté en los datos. Que se lean naturales${m.tono ? ' y sigan sonando a este negocio' : ''}.\n\n${malas.map((x, i) => `${enTexto(x.p, i)}\nfuente.cita: ${x.p.fuente.cita}\nINVENTADO: ${x.inv.map((t) => `"${t}"`).join('; ')}`).join('\n\n')}` });
-  const arregladas = l.slice(0, malas.length).map((x, i) => ({ ...limpiar(x), ...(malas[i].p.inspirada ? { inspirada: malas[i].p.inspirada } : {}) })).filter((p, i) => { const mal = [...revisar(p, m, { previas: [...previas, ...buenas], ahora }), ...revisarTono(p, m.tono)]; if (mal.length) rechazos.push(`${malas[i].p.tema}: ${mal.join('; ')}`); return !mal.length; });
+  const arregladas = l.slice(0, malas.length).map((x, i) => ({ ...limpiar(x, m), ...(malas[i].p.inspirada ? { inspirada: malas[i].p.inspirada } : {}) })).filter((p, i) => { const mal = [...noPasa(p, m, { previas: [...previas, ...buenas], ahora }), ...revisarTono(p, m.tono)]; if (mal.length) rechazos.push(`${malas[i].p.tema}: ${mal.join('; ')}`); return !mal.length; });
   const b = arregladas.length ? await inventos(arregladas, m, { pedir }) : [];
   arregladas.forEach((p, i) => (b[i] && !b[i].length ? buenas.push(p) : rechazos.push(`${p.tema}: inventa ${b[i]?.length ? b[i].map((t) => `"${t}"`).join(', ') : '(sin comprobar)'}`)));
   return { buenas, rechazos };
@@ -361,11 +370,11 @@ export async function escribir(m, { cuantas = 30, previas = [], pedir = pedirJSO
       const n = Math.min(4, cuantas - buenas.length), ya = [...previas, ...buenas], antes = rechazos.length, salen = [];
       const porAngulo = pesos ? angulosConPeso(pesos, angulos, ya, Math.round(((previas.length + cuantas) * angulos.length) / claves.length), angulosDe(m)) : angulos.map((a) => `${a} (${ya.filter((p) => p.angulo === a).length}): ${angulosDe(m)[a]}`).join('\n');
       const contenido = `DATOS DEL NEGOCIO\n${mat}${m.horarios ? '' : '\nHorario: sus datos no coinciden, NO menciones días ni horas de apertura.'}\n\nFOTOS (prefiere las menos usadas, sobre todo en la primera escena)\n${fotosTexto(m, uso)}\n\n${toca ? '' : `ÁNGULOS (entre paréntesis, ${pesos ? 'cuántas llevamos de cuántas conviene, según lo que mejor le ha funcionado; empieza por los primeros, siempre que los datos los respalden' : 'cuántas llevamos; prefiere los que llevan menos y que los datos respalden'})\n${porAngulo}\n\n`}`
-        + `${toca ? '' : guiaResenas(m, ya)}YA ESCRITAS (no las repitas)\n${ya.map((p) => `- ${p.angulo} | ${p.tema} | ${p.escenas[0].pantalla} | ${p.texto.slice(0, 40)}`).join('\n') || 'ninguna'}\n\n${toca || encargo || solo || formato ? '' : tocaFavorita(m.tono, ya, previas.length + cuantas)}${encargo ? `DE QUÉ ES ESTA PUBLICACIÓN\n${encargo}\n\n` : ''}${m.fecha_local?.aviso ? `OJO CON ESTA FECHA\n${m.fecha_local.aviso}\n\n` : ''}${idea ? `${textoIdea(idea, { oferta: !m.fecha_local })}\n\n` : ''}${nota ? `QUÉ ESTABA MAL EN LA ANTERIOR (lo dijo el equipo; corrígelo sin inventar datos)\n${nota}\n\n` : ''}${texto ? `SOLO CAMBIA EL VIDEO. El texto de esta publicación se queda como está; las escenas, la voz y el cierre hablan de lo mismo que él, sin contradecirlo, con otras fotos u otro arranque\n${texto}\n\n` : ''}${formato ? `FORMATO DE ESTA PUBLICACIÓN. Es una forma de contar que la gente ya reconoce: respeta su gancho y el orden de sus escenas. De ahí sale solo la forma; todo lo que se afirme sale de los DATOS DEL NEGOCIO, y si un dato no alcanza se cambia por una situación o una pregunta. No digas que es una tendencia\n${formato}\n\n` : ''}${rechazos.length ? `ERRORES DE LA TANDA ANTERIOR, no los repitas\n${rechazos.slice(-8).join('\n')}\n\n` : ''}${toca ? ideas.encargo(toca) : `Escribe ${n} publicaciones nuevas.`}`;
+        + `${toca ? '' : guiaResenas(m, ya)}YA ESCRITAS (no las repitas)\n${ya.map((p) => `- ${p.angulo} | ${p.tema} | ${p.escenas[0].pantalla} | ${p.escenas[0].voz} | cierra: ${p.cta?.titulo || ''}`).join('\n') || 'ninguna'}\n\n${toca || encargo || solo || formato ? '' : tocaFavorita(m.tono, ya, previas.length + cuantas)}${encargo ? `DE QUÉ ES ESTA PUBLICACIÓN\n${encargo}\n\n` : ''}${m.fecha_local?.aviso ? `OJO CON ESTA FECHA\n${m.fecha_local.aviso}\n\n` : ''}${idea ? `${textoIdea(idea, { oferta: !m.fecha_local })}\n\n` : ''}${nota ? `QUÉ ESTABA MAL EN LA ANTERIOR (lo dijo el equipo; corrígelo sin inventar datos)\n${nota}\n\n` : ''}${texto ? `SOLO CAMBIA EL VIDEO. El texto de esta publicación se queda como está; las escenas, la voz y el cierre hablan de lo mismo que él, sin contradecirlo, con otras fotos u otro arranque\n${texto}\n\n` : ''}${formato ? `FORMATO DE ESTA PUBLICACIÓN. Es una forma de contar que la gente ya reconoce: respeta su gancho y el orden de sus escenas. De ahí sale solo la forma; todo lo que se afirme sale de los DATOS DEL NEGOCIO, y si un dato no alcanza se cambia por una situación o una pregunta. No digas que es una tendencia\n${formato}\n\n` : ''}${rechazos.length ? `ERRORES DE LA TANDA ANTERIOR, no los repitas\n${rechazos.slice(-8).join('\n')}\n\n` : ''}${toca ? ideas.encargo(toca) : `Escribe ${n} publicaciones nuevas.`}`;
       const l = await pedirLista(redactando(pedir, log), 'publicaciones', { system: sistemaDe(m), contenido, schema: toca ? ideas.esquema(esquemaDe(m)) : esquemaDe(m), max_tokens: 9000, timeoutMs: 240000 });
       const pasan = [];
       for (const x of l.slice(0, 8)) {
-        const p = toca ? ideas.ligar(limpiar(x), x.idea, toca) : limpiar(x), van = [...previas, ...buenas, ...pasan], mal = [...revisar(p, m, { previas: van, ahora }), ...revisarTono(p, m.tono), ...(ideas?.revisar(p, van) || [])];
+        const p = toca ? ideas.ligar(limpiar(x, m), x.idea, toca) : limpiar(x, m), van = [...previas, ...buenas, ...pasan], mal = [...noPasa(p, m, { previas: van, ahora, fijo: Boolean(texto) }), ...revisarTono(p, m.tono), ...(ideas?.revisar(p, van) || [])];
         if (mal.length) { rechazos.push(`${p.tema}: ${mal.join('; ')}`); log(`no pasa "${p.tema}": ${mal.join('; ')}`); } else pasan.push(p);
       }
       if (formulas.length && !solo) anotarFormulas(pasan, l, formulas, [...previas, ...buenas]);
@@ -374,7 +383,7 @@ export async function escribir(m, { cuantas = 30, previas = [], pedir = pedirJSO
       // El otro carril pudo haber guardado algo parecido mientras tanto.
       for (const b of c.buenas) {
         const p = toca && !b.idea ? ideas.ligar(b, null, toca) : b, van = [...previas, ...buenas];
-        if (buenas.length < cuantas && !revisar(p, m, { previas: van, ahora }).length && !ideas?.revisar(p, van).length) { buenas.push(p); salen.push(p); contar(p); }
+        if (buenas.length < cuantas && !noPasa(p, m, { previas: van, ahora, fijo: Boolean(texto) }).length && !ideas?.revisar(p, van).length) { buenas.push(p); salen.push(p); contar(p); }
       }
       if (toca) ideas.cerrar(toca, salen, rechazos.slice(antes), [...previas, ...buenas]);
       if (alGuardar && c.buenas.length) await alGuardar([...buenas]);

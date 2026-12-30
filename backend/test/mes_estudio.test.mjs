@@ -142,7 +142,7 @@ test('nunca un descuento que el negocio no confirmó, tampoco dicho con palabras
 
 const m = { nombre: 'Café Sol', giro: 'cafetería', ciudad: 'Mérida', bio: '', diferenciador: 'El pan hecho en casa', historia: '', calificacion: 4.6, total_resenas: 100, productos: [{ nombre: 'Latte' }], resenas: [], preguntas: [], horarios: '', direccion: { calle: 'Calle 60', colonia: 'Centro', ciudad: 'Mérida' }, contacto: '@cafesol', publicaciones: [],
   fotos: [1, 2, 3, 4, 5, 6].map((i) => ({ id: String(i), url: `https://x.mx/${i}.jpg`, que: `foto ${i}` })) };
-const L = 'abcdefghij', pz = (k, x = {}) => ({ angulo: 'producto', tema: `pan ${L[k]}`, fuente: { cita: 'El pan hecho en casa' }, escenas: [{ foto: '1', pantalla: `El pan ${L[k]}`, voz: `El pan de la casa se nota ${L[k]}.` }, { foto: '2', pantalla: 'Hecho aquí', voz: `Lo hacemos cada mañana ${L[k]}.` }], cta: { titulo: 'Ven a probarlo', accion: 'Escríbenos', voz: 'Escríbenos y te esperamos.' },
+const L = 'abcdefghij', pz = (k, x = {}) => ({ angulo: 'producto', tema: `pan ${L[k]}`, fuente: { cita: 'pan hecho en' }, escenas: [{ foto: '1', pantalla: `El pan ${L[k]}`, voz: `El pan de la casa se nota ${L[k]}.` }, { foto: '2', pantalla: 'Hecho aquí', voz: `Lo hacemos cada mañana ${L[k]}.` }], cta: { titulo: 'Ven a probarlo', accion: 'Escríbenos', voz: `Escríbenos y te esperamos ${L[k]}.` },
   texto: `${L[k].repeat(6)} Hay cafés que se recuerdan por el pan que sirven con ellos.\n\nEl nuestro lo hacemos en casa y se nota desde la primera mordida. #cafe #merida`, ...x });
 const correr = async (formulas) => {
   let k = 0; const pedidos = [];

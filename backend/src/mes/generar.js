@@ -15,7 +15,8 @@ import { escribir, ordenar, catalogar, revisar, textoMaterial, fotoClara } from 
 import { paraSalon, VIDEO, VIDEO_2 } from './belleza.js';
 import { acomodarPantallas, esSubtitulo, PANTALLAS_V } from './pantallas.js';
 import { anotacion, deGuion, objetivoDe, rechazar, revisarGuion, revisarPieza, SIN_REVISOR } from './revisor.js';
-import { armarPieza, repartir, vozDe, porClave, pegarSignos, FORMATOS } from './plantillas.js';
+import { estorba, porId, verCaras } from './caras.js';
+import { armarPieza, letrerosFuera, repartir, vozDe, porClave, pegarSignos, FORMATOS } from './plantillas.js';
 import { ponerOfertas, escribirOferta, escribirOfertas, una as laOferta } from './ofertas_confirmar.js';
 import { alcanza, TOPE_MES, vigente } from './ofertas.js';
 import { agendaPara, fechaDe, fechaLocal } from './fechas.js';
@@ -243,7 +244,9 @@ export async function hacerUna(n, mes, p, m, { colores, deps = {}, aMano = false
     const t = await D.revisarVideo(archivo, dir);
     // Si solo esperaba al revisor, lo que ya se miró y se oyó de este mismo video no se paga otra vez.
     const ya = p.espera?.url === r.url ? p.espera : null; delete p.espera;
-    const v = ya ? ya.v : t.ok && t.cuadros.length ? await D.mirar(p, t.cuadros, m).catch((e) => ({ ok: true, motivos: [], aviso: `no se pudo mirar: ${e.message}` })) : { ok: t.ok, motivos: [] };
+    // Las escenas que salieron sin letrero para no tapar una cara (caras.js) no se buscan en pantalla.
+    const fuera = letrerosFuera(p, p.formato, m), visto = fuera.length ? { ...p, escenas: p.escenas.map((x, i) => (fuera.includes(i) ? { ...x, pantalla: '' } : x)) } : p;
+    const v = ya ? ya.v : t.ok && t.cuadros.length ? await D.mirar(visto, t.cuadros, m).catch((e) => ({ ok: true, motivos: [], aviso: `no se pudo mirar: ${e.message}` })) : { ok: t.ok, motivos: [] };
     // Los guiones escritos a mano ya se compararon foto por foto: lo que marque el revisor se anota y no se hace el video otra vez.
     // (Rechazó "Tocino ahumado y quesos" porque la foto no probaba el plural.)
     // Si la operadora las revisa, que el texto y la foto no casen se le dice a ella: con otro formato el texto sigue siendo el mismo.
@@ -258,7 +261,7 @@ export async function hacerUna(n, mes, p, m, { colores, deps = {}, aMano = false
     if (!t.ok || (!v.ok && (p.intentos < INTENTOS || v.falso))) throw new Error(motivos.join('; ') || 'no pasó la revisión');
     // El revisor ve la pieza completa, con lo que notaron las otras revisiones, y decide. Sin su respuesta la pieza espera: el publicador la
     // guarda por su referencia, así que volver a pedirla no la hace otra vez.
-    const q = await D.revisarPieza(p, t.cuadros, m, { oido: p.oido, vistas: [v.aviso, v.ok ? '' : motivos.join('; ')].filter(Boolean) }).catch((e) => { console.error(`[mes] revisor: ${e.message}`); return null; });
+    const q = await D.revisarPieza(visto, t.cuadros, m, { oido: p.oido, vistas: [v.aviso, v.ok ? '' : motivos.join('; ')].filter(Boolean) }).catch((e) => { console.error(`[mes] revisor: ${e.message}`); return null; });
     if (!q) { p.espera = { url: r.url, v, oido: p.oido }; throw Object.assign(new Error(SIN_REVISOR), { espera: true }); }
     // Un guion escrito a mano ya lo aprobó una persona: de esos solo cuenta lo que falla del video; lo demás se anota.
     if (!q.aprobada && aMano && q.fallas?.length && q.fallas.every(deGuion)) { v.aviso ||= `por revisar: ${q.motivos.join('; ')}`.slice(0, 300); q.aprobada = true; }
@@ -278,7 +281,7 @@ export async function hacerUna(n, mes, p, m, { colores, deps = {}, aMano = false
     p.estado = e.final || p.intentos >= INTENTOS ? 'fallo' : 'pendiente';
     // Si se estaba rehaciendo y no salió, se queda la que ya tenía.
     if (p.estado === 'fallo' && p.anterior) return volver(p);
-    if (p.estado === 'pendiente') p.formato = repartir([p], { fotos: m.fotos.length, desde: p.n + p.intentos })[0];
+    if (p.estado === 'pendiente') p.formato = repartir([p], { fotos: m.fotos.length, desde: p.n + p.intentos, caras: porId(m.fotos) })[0];
   } finally { await fs.rm(dir, { recursive: true, force: true }).catch(() => {}); }
   return p;
 }
@@ -304,7 +307,8 @@ export function tomarDe(cola, soloAnimados) {
 /** Los pasos del mes, anotando lo que gasta cada uno. Lo que ya venga en deps (las pruebas) se respeta. */
 export function conMedidor(deps, g) {
   const pedir = medir(g), hacer = deps.pieza || pieza, oye = deps.oir || oir;
-  return { catalogar: (m) => catalogar(m, { pedir }), escribir: (m, o) => escribir(m, { ...o, pedir }), escribirIdeas: (m, o) => escribirConIdeas(m, { ...o, pedir }), mirar: (p, c, m) => mirar(p, c, m, { pedir }), seguir: (p, t) => siguio(p, t, { pedir }), acomodar: (ps, m, o) => acomodarPantallas(ps, m, { ...o, pedir }), resenas: (m, n, o) => ponerResenas(m, n, { ...o, pedir }), revisarGuion: (p, m, o) => revisarGuion(p, m, { ...o, pedir }), revisarPieza: (p, c, m, o) => revisarPieza(p, c, m, { ...o, pedir }), ...deps,
+  // Las pruebas que ponen sus propias fotos no preguntan dónde están las caras.
+  return { verCaras: deps.catalogar ? async () => 0 : (fotos, o) => verCaras(fotos, { ...o, pedir }), catalogar: (m) => catalogar(m, { pedir }), escribir: (m, o) => escribir(m, { ...o, pedir }), escribirIdeas: (m, o) => escribirConIdeas(m, { ...o, pedir }), mirar: (p, c, m) => mirar(p, c, m, { pedir }), seguir: (p, t) => siguio(p, t, { pedir }), acomodar: (ps, m, o) => acomodarPantallas(ps, m, { ...o, pedir }), resenas: (m, n, o) => ponerResenas(m, n, { ...o, pedir }), revisarGuion: (p, m, o) => revisarGuion(p, m, { ...o, pedir }), revisarPieza: (p, c, m, o) => revisarPieza(p, c, m, { ...o, pedir }), ...deps,
     pieza: async (n, ref, p) => { const r = await hacer(n, ref, p); g.piezas += 1; g.letras += letrasDe(p); return r; },
     oir: async (u) => { const t = await oye(u); if (t) g.minutos_oidos += 0.26; return t; } };
 }
@@ -374,6 +378,9 @@ const volver = (p) => { const v = p.version; for (const k of ['oferta', 'tendenc
 /** Las fotos se miran una sola vez; después se usa lo que quedó guardado. */
 async function verFotos(f, m, { deps = {}, L }) {
   if (!f.fotos) { f.fotos = await (deps.catalogar || catalogar)(m); await pdb.q('UPDATE prospeccion.meses SET fotos=$2, latido=now() WHERE id=$1', [f.id, JSON.stringify(f.fotos)]); L(`fotos que sirven: ${f.fotos.length} de ${m.fotos.length}`); }
+  // Dónde queda la cara en cada foto, para no ponerle un letrero encima (caras.js). Se mira una vez; sin respuesta se sigue y lo ve el revisor.
+  const vistas = deps.verCaras ? await deps.verCaras(f.fotos, { log: L }).catch((e) => { L(`caras: ${e.message}`); return 0; }) : 0;
+  if (vistas) await pdb.q('UPDATE prospeccion.meses SET fotos=$2, latido=now() WHERE id=$1', [f.id, JSON.stringify(f.fotos)]);
   // Las que se miraron antes de esta regla quedaron guardadas con "algo rojo".
   m.fotos = f.fotos.map(fotoClara);
 }
@@ -510,7 +517,7 @@ export async function preparar(id, { log = (t) => console.log(`[mes] ${t}`), dep
         f.publicaciones = antes;
       }
       const todas = unaPorSemana(ordenar([...f.publicaciones, ...r.publicaciones]));
-      const formatos = repartir(todas, { fotos: m.fotos.length, desde: n.id % 24, pesos: await conPesos() });
+      const formatos = repartir(todas, { fotos: m.fotos.length, desde: n.id % 24, pesos: await conPesos(), caras: porId(m.fotos) });
       f.publicaciones = todas.map((p, i) => ({ estado: 'pendiente', ...p, n: i + 1, dia: i + 1, formato: p.formato || formatos[i] }));
       for (const p of f.publicaciones) if (p.estado === 'pendiente') anotacion(p);
       if (f.publicaciones.length < total) f.error = `el material dio para ${f.publicaciones.length} de ${total} publicaciones`;
@@ -526,6 +533,8 @@ export async function preparar(id, { log = (t) => console.log(`[mes] ${t}`), dep
       const previas = f.publicaciones.filter((p) => !(p.por_fotos && p.estado === 'reescribir') && p.escenas), uso = (x) => previas.reduce((t, p) => t + p.escenas.filter((s) => String(s.foto) === String(x.id)).length, 0);
       return { ...m, fotos: [...m.fotos].sort((a, b) => uso(a) - uso(b)).slice(0, Math.max(6, m.fotos.filter((x) => x.origen === 'dueno').length)) };
     };
+    // Una que todavía se va a escribir otra vez, o que no salió, no estorba a las nuevas.
+    const sirveDePrevia = (p) => p.escenas && (p.anterior || !['reescribir', 'fallo'].includes(p.estado));
     const conSusFotos = async () => {
       const van = f.publicaciones.filter((p) => p.por_fotos && p.estado === 'reescribir' && !p.revisor?.sigue); // las que rechazó el revisor van de una en una, cada una con su motivo
       if (!van.length) return;
@@ -540,12 +549,30 @@ export async function preparar(id, { log = (t) => console.log(`[mes] ${t}`), dep
       await guardar(f);
       L(`con sus fotos nuevas: ${r.publicaciones.length} de ${van.length} guiones`);
     };
+    // Cuando son varias (p.en_lote, prospectos/anuncio_ensayo.js) se escriben juntas, de a cuatro: cada una sabe de las demás y cuesta menos. Las que no salgan siguen de una en una.
+    const enLote = async () => {
+      const van = f.publicaciones.filter((p) => p.en_lote && p.estado === 'reescribir' && !p.revisor?.sigue && !p.tendencia && !p.oferta && !p.fecha_local && !p.queda);
+      if (van.length < 2) return;
+      await conTono();
+      const previas = f.publicaciones.filter((p) => sirveDePrevia(p) && !van.includes(p)), poner = async (l) => {
+        for (const [i, g] of l.entries()) if (van[i].en_lote) { const p = van[i]; delete p.en_lote; delete p.pantallas; delete p.portada; Object.assign(p, g, { estado: 'pendiente', fijo: false, formato: null }); anotacion(p); }
+        await guardar(f);
+        const x = parar(); if (x) throw new Error(x);
+      };
+      const r = await escribe(m, { cuantas: van.length, previas, nota: van[0].nota, log: L, alGuardar: poner }).catch((e) => { L(`en lote: ${e.message}`); return null; });
+      if (r) await poner(r.publicaciones);
+      for (const p of van) delete p.en_lote;
+      const nuevas = van.filter((p) => p.estado === 'pendiente'), formatos = repartir(nuevas, { fotos: m.fotos.length, desde: n.id % 24, caras: porId(m.fotos) });
+      nuevas.forEach((p, i) => { p.formato = formatos[i]; });
+      await guardar(f); L(`escritas juntas: ${nuevas.length} de ${van.length}`);
+    };
     const reescribe = async () => {
       // Lo que manda rehacer el equipo empieza de cero con el revisor; lo que rechazó él sigue contando sus intentos.
       for (const p of f.publicaciones.filter((x) => x.estado === 'reescribir')) { if (!p.revisor?.sigue) delete p.revisor; }
-      await conSusFotos(); for (const p of f.publicaciones.filter((x) => x.estado === 'reescribir')) {
+      await enLote(); await conSusFotos(); for (const p of f.publicaciones.filter((x) => x.estado === 'reescribir')) {
+      if (parar()) return; // con el tope encima no se escribe ninguna más
       await conTono();
-      const otras = f.publicaciones.filter((x) => x !== p && x.escenas), o = p.oferta && await (deps.laOferta || laOferta)(n, p.oferta.id);
+      const otras = f.publicaciones.filter((x) => x !== p && sirveDePrevia(x)), o = p.oferta && await (deps.laOferta || laOferta)(n, p.oferta.id);
       let g = o && vigente(o) ? await escribirOferta(m, o, { escribir: escribe, previas: otras, nota: p.nota, texto: p.queda && o.texto === p.oferta.texto ? p.queda : '', log: L, idea: await ideaPara(o) }) : null;
       if (g && p.queda && o.texto !== p.oferta.texto) delete p.queda;
       // Sin promoción que decir, una de las otras; si ya tenía video se queda con el de antes.
@@ -554,7 +581,7 @@ export async function preparar(id, { log = (t) => console.log(`[mes] ${t}`), dep
       // La de tendencia conserva su formato; si con lo que pidieron ya no cabe, sale como una normal.
       if (!g && p.tendencia) g = await otra(pideFormato(p.tendencia, deps.seguir ? { seguir: deps.seguir } : {}));
       if (!g && !p.oferta) { g = await otra(); if (!g && p.fecha_local?.idea) { delete p.fecha_local.idea; g = await otra(); } if (g) delete p.tendencia; }
-      if (g) { Object.assign(p, g, { estado: 'pendiente', fijo: Boolean(p.queda) }, p.queda ? { texto: p.queda } : {}); delete anotacion(p).sigue; delete p.queda; delete p.pantallas; p.formato ||= repartir([p], { fotos: m.fotos.length, desde: p.n + (p.version || 0) })[0]; }
+      if (g) { Object.assign(p, g, { estado: 'pendiente', fijo: Boolean(p.queda) }, p.queda ? { texto: p.queda } : {}); delete anotacion(p).sigue; delete p.queda; delete p.pantallas; p.formato ||= repartir([p], { fotos: m.fotos.length, desde: p.n + (p.version || 0), caras: porId(m.fotos) })[0]; }
       else if (!p.anterior) Object.assign(p, { estado: 'fallo', motivo: 'no salió un texto nuevo' });
       else volver(p);
       await guardar(f);
@@ -610,6 +637,7 @@ export async function preparar(id, { log = (t) => console.log(`[mes] ${t}`), dep
     const pulir = async () => {
       for (;;) {
         await reescribe();
+        if (f.publicaciones.some((p) => p.estado === 'reescribir') && parar()) return parar();
         const porVer = f.publicaciones.filter((p) => p.estado === 'pendiente' && p.pantallas !== PANTALLAS_V && p.escenas?.length && !escritas.has(huella(p)));
         if (porVer.length) { await deps.acomodar(porVer, m, { log: L }); await guardar(f); }
         // Un mes ya terminado que se reabre (cambió su logo, la voz dijo mal una hora) hace otra vez el video con el texto que ya le aprobaron.
@@ -623,7 +651,7 @@ export async function preparar(id, { log = (t) => console.log(`[mes] ${t}`), dep
           if (p.anterior && p.anterior.texto === p.texto) p.fijo = true;
           // Los escritos a mano ya los revisó una persona.
           if (escritas.has(huella(p))) { anotacion(p).guion = huella(p); return; }
-          const r = await deps.revisarGuion(p, m, { log: L }).catch((x) => { L(`revisor: ${x.message}`); return null; });
+          const r = await deps.revisarGuion(p, m, { log: L, otras: p.fijo ? [] : f.publicaciones.filter((x) => x !== p && x.cta && sirveDePrevia(x) && (x.estado === 'lista' || pasoGuion(x) || x.n < p.n)) }).catch((x) => { L(`revisor: ${x.message}`); return null; });
           if (!r) { mudas.push(p); return; }
           delete anotacion(p).mudo;
           if (r.aprobada) anotacion(p).guion = huella(p);
@@ -647,6 +675,12 @@ export async function preparar(id, { log = (t) => console.log(`[mes] ${t}`), dep
       const alto = await pulir();
       if (alto) return enPausa(alto);
       ponerPortadas(f.publicaciones);
+      // Con el guion ya como va a salir: si su estilo le pone un letrero encima a la cara de alguien y hay otro que no, va con ese.
+      const caras = porId(m.fotos);
+      for (const p of f.publicaciones.filter((x) => x.estado === 'pendiente' && x.escenas?.length && !x.espera)) {
+        const pierde = p.formato ? estorba(p.formato, p, caras) : 1, otro = pierde && repartir([p], { fotos: m.fotos.length, desde: p.n + (p.version || 0), caras })[0];
+        if (otro && (!p.formato || estorba(otro, p, caras) < pierde)) p.formato = otro;
+      }
       const cola = f.publicaciones.filter((p) => p.estado === 'pendiente');
       if (!cola.length) break;
       let caido = null;

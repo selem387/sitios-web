@@ -7,6 +7,7 @@ import { pedirJSON } from '../entrevista/claude.js';
 import { IDEAS, paraSalon } from './belleza.js';
 import { angulosDe, escribir, listaDe, redactando, revisar, sinGuion, textoMaterial, textosDe } from './guion.js';
 import { pesoAngulo } from './aprender.js';
+import { deSuDato, mismaCita, POR_CITA, soloManda } from './reglas.js';
 import { AJUSTES, FINOS, TIPOS } from './ideas_ajustes.js';
 
 export const PROPONER = 60, MINIMO = 10;
@@ -105,7 +106,7 @@ export function noSirve(idea, m, { ahora = new Date() } = {}) {
   const p = { angulo: idea.angulo, tema: idea.tema, fuente: { cita: idea.cita }, escenas: fotos.map((foto, i) => ({ foto, pantalla: `Idea ${'ab'[i]}`, voz: 'Una idea' })), cta: { titulo: 'Ven', accion: 'Escríbenos', voz: 'Escríbenos' },
     texto: `${idea.tema}. ${idea.concreto}. ${idea.idea}\n${'Relleno que solo completa el largo del texto. '.repeat(3)}`.slice(0, 900) };
   // Cómo está redactada la línea no importa: nadie la va a leer.
-  return revisar(p, m, { ahora }).filter((x) => !/^frase gastada/.test(x));
+  return [...revisar(p, m, { ahora }).filter((x) => !/^frase gastada/.test(x)), ...(soloManda(idea.cita) ? ['esa cita solo dice que escriban, no da ningún dato'] : [])];
 }
 
 /** Ángulos que con el mismo tema terminan siendo la misma publicación. */
@@ -147,7 +148,7 @@ export function elegir(ideas, m, { cuantas = 30, previas = [], aj = ajustesDe(m)
   const repetida = (x) => listas.some((y) => mismoTema(x, y) || (y.angulo === x.angulo && parecidas(x.s, y.s) >= 0.75) || mismaFrase(x, y)) || listas.filter((y) => parecidas(x.s, y.s) >= 0.99).length >= 3;
   const repite = (x) => REPITE * listas.reduce((t, y) => t + (parecidas(x.s, y.s) >= 0.75 ? (hermanos(x.angulo, y.angulo) ? 2 : 1) : 0), 0);
   const inspiradas = () => listas.filter((x) => x.inspirada).length;
-  const cabe = (x) => (!x.inspirada || inspiradas() < Math.floor((cuantas + previas.length) / 3)) && x.r.every((i) => (porResena.get(i) || 0) < aj.por_resena) && !repetida(x) && cabeServicio(x, listas);
+  const cabe = (x) => (!x.inspirada || inspiradas() < Math.floor((cuantas + previas.length) / 3)) && x.r.every((i) => (porResena.get(i) || 0) < aj.por_resena) && !repetida(x) && (!deSuDato(x) || listas.filter((y) => deSuDato(y) && mismaCita(x.cita, y.c)).length < POR_CITA) && cabeServicio(x, listas);
   const tomar = (sirve) => {
     let mejor = null;
     for (const x of quedan) if (sirve(x) && cabe(x)) { const t = x.base + aj.puntos.novedad * novedad(x), v = t - repite(x); if (!mejor || v > mejor.v) mejor = { x, t, v }; }
@@ -178,6 +179,7 @@ Una idea buena:
 - Se entiende en la primera pantalla, sin sonido.
 - Sirve cualquier día: nada de fechas, temporadas ni fiestas.
 - Una reseña se cita, no se le agrega nada: si el cliente no dijo que se sorprendió, no lo digas.
+- La contestan los datos: si la duda solo se resuelve escribiéndole al negocio, no es una idea.
 - Es distinta de las demás: otro producto, otra situación u otra persona. No des la misma idea con otras palabras.
 REGLA DURA: solo puedes usar lo que está en los datos. No inventes ingredientes, precios, promociones, servicios ni horarios. En cita copia tal cual un pedazo seguido de los datos, de 3 a 12 palabras; si no existe, la idea no sirve.
 Promociones y eventos: solo si el negocio los publicó hace poco Y su publicación dice que se repiten. Si no hay fecha, no los uses. No pongas precios que no estén confirmados.
@@ -187,7 +189,7 @@ const SISTEMA_SALON = paraSalon(SISTEMA, IDEAS);
 /** Lo que dejaron las otras mejoras en el material, si está: las fórmulas de su giro, lo que más elogian y las dudas de sus reseñas, y lo que más gustó en sus redes. */
 const pistas = (m) => [m.formulas?.length && `LO QUE FUNCIONA EN SU GIRO (copia la forma, nunca el contenido: lo que diga sale de los datos)\n${m.formulas.map((f) => `- ${f.nombre}: ${f.gancho}${f.angulos?.length ? ` (ángulos: ${f.angulos.join(', ')})` : ''}`).join('\n')}`,
   m.elogios?.length && `LO QUE MÁS ELOGIAN SUS CLIENTES, de más a menos: empieza por ahí\n${m.elogios.map((x) => `- ${x}`).join('\n')}`,
-  m.dudas?.length && `DUDAS QUE FRENAN A LA GENTE: una idea para cada una, con la respuesta de al lado; nunca digas que alguien se quejó\n${m.dudas.map((x) => `- ${x.duda} Respuesta en los datos: "${x.respuesta}"`).join('\n')}`,
+  m.dudas?.some((x) => !soloManda(x.respuesta)) && `DUDAS QUE FRENAN A LA GENTE: una idea para cada una, con la respuesta de al lado; nunca digas que alguien se quejó\n${m.dudas.filter((x) => !soloManda(x.respuesta)).map((x) => `- ${x.duda} Respuesta en los datos: "${x.respuesta}"`).join('\n')}`,
   m.tono?.gustan?.length && `LO QUE MÁS LE GUSTA A SU GENTE (sus publicaciones con más reacciones): una de cada tres ideas parte de una de estas, con otro producto o momento, y lleva su clave en inspirada\n${m.tono.gustan.map((g) => `${g.id}. ${g.texto}`).join('\n')}`].filter(Boolean).map((x) => `${x}\n\n`).join('');
 
 // Los precios y las promociones confirmadas (m.ofertas, mejora 2) ya se escriben aparte y primero: cuentan en su cuota y aquí no se proponen.

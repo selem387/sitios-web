@@ -12,8 +12,11 @@ const m = { nombre: 'Burger Sol', giro: 'hamburguesas', fotos: [{ id: '1', nombr
 const pub = (x = {}) => ({ n: 1, dia: 1, estado: 'pendiente', intentos: 0, formato: 'cine', angulo: 'producto', tema: 'la doble', fuente: { cita: 'doble con queso' }, texto: 'La doble no se comparte.',
   escenas: [{ foto: '1', pantalla: 'La *doble* no se comparte', voz: 'Hay cosas que no se comparten.' }, { foto: '2', pantalla: 'Ni las papas', voz: 'Tampoco las papas.' }, { foto: '3', pantalla: 'Bueno, una', voz: 'Bueno, una sí.' }], cta: { titulo: 'Pide la tuya', accion: 'Escríbenos', voz: 'Escríbenos y pide la tuya.' }, ...x });
 /** Contesta criterio por criterio; `mal`: { criterio: falla }. Guarda lo que se le preguntó. */
-const juez = (mal = {}, { cierta = true, lee = 'x' } = {}) => { const vio = []; return Object.assign(async (o) => { vio.push(o);  const claves = o.schema.properties.revision.items.properties.criterio?.enum;
-  return { data: { revision: claves ? claves.map((k) => (mal[k] ? { criterio: k, cumple: false, cita: 'La doble', falla: mal[k] } : { criterio: k, cumple: true })) : Object.keys(mal).map((_, i) => ({ numero: i + 1, lee, cierta })) } }; }, { vio }); };
+const deVoz = (o) => o.schema.properties.revision.items.properties.criterio?.enum?.includes('voz_sola');
+const vozBien = { data: { revision: [{ criterio: 'voz_sola', cumple: true }] } };
+/** A la voz se le pregunta aparte (oyó); las demás preguntas van en vio. */
+const juez = (mal = {}, { cierta = true, lee = 'x' } = {}) => { const vio = [], oyo = []; return Object.assign(async (o) => { if (deVoz(o)) { oyo.push(o); if (!mal.voz_sola) return vozBien; } else vio.push(o); const claves = o.schema.properties.revision.items.properties.criterio?.enum;
+  return { data: { revision: claves ? claves.map((k) => (mal[k] ? { criterio: k, cumple: false, cita: 'La doble', falla: mal[k] } : { criterio: k, cumple: true })) : Object.keys(mal).map((_, i) => ({ numero: i + 1, lee, cierta })) } }; }, { vio, oyo }); };
 
 test('cada publicación tiene su objetivo escrito, según de qué es', () => {
   assert.match(V.objetivoDe(pub()), /se le antoje[\s\S]*Tema: la doble/);
@@ -30,6 +33,22 @@ test('el guion: se le pregunta contra su objetivo y por cada criterio; pasa solo
   assert.equal((await V.revisarGuion(pub(), m, { pedir: juez({ gancho: 'no me gusta' }, { cierta: false }) })).aprobada, true, 'lo que no se confirma no rechaza');
   assert.match((await (async () => { const j = juez(); await V.revisarGuion(pub({ fijo: true }), m, { pedir: j }); return j.vio[0].contenido; })()), /no lo juzgues/);
 });
+test('la voz se revisa a ciegas: sin la pantalla ni el texto, y lo que falla lo confirma otro modelo también a ciegas', async () => {
+  const j = juez({ voz_sola: 'no se sabe quién es ella' }), p = pub({ escenas: [{ foto: '1', pantalla: 'Tania volvió', voz: 'Ella llevaba siete años sin venir.' }, { foto: '2', pantalla: 'Y pidió papas', voz: 'Pidió unas papas y se quedó.' }] }), r = await V.revisarGuion(p, m, { pedir: j });
+  assert.equal(r.aprobada, false); assert.match(r.motivos[0], /voz_sola: no se sabe quién es ella/);
+  assert.match(j.oyo[0].contenido, /1\. Ella llevaba siete años/); assert.doesNotMatch(j.oyo[0].contenido, /Tania|hamburguesa doble|no se comparte/); assert.match(j.oyo[0].system, /no ve la pantalla/);
+  const otra = j.vio.find((o) => o.chat); assert.doesNotMatch(otra.contenido, /Tania/); assert.match(otra.system, /no ve la pantalla[\s\S]*voz_sola/);
+  assert.equal((await V.revisarGuion(p, m, { pedir: juez({ voz_sola: 'x' }, { cierta: false }) })).aprobada, true);
+});
+test('se compara con las otras del mes: si dice lo mismo con otras palabras no pasa; sin otras no se pregunta', async () => {
+  const j = juez({ distinta: 'es la misma que la del domingo' }), r = await V.revisarGuion(pub(), m, { pedir: j, otras: [pub({ n: 2, tema: 'domingo', escenas: [{ foto: '1', pantalla: 'x', voz: 'El domingo la doble tampoco se comparte.' }] })] });
+  assert.deepEqual(r.motivos, ['distinta: es la misma que la del domingo ("La doble")']); assert.match(j.vio[0].contenido, /OTRAS PUBLICACIONES DEL MES[\s\S]*- domingo: El domingo la doble/);
+  const sola = juez(); await V.revisarGuion(pub(), m, { pedir: sola }); assert.ok(!sola.vio[0].schema.properties.revision.items.properties.criterio.enum.includes('distinta'));
+});
+test('un letrero sobre una cara se arregla con otro estilo de video, no con otro guion', async () => {
+  const dir = await fs.mkdtemp(path.join(os.tmpdir(), 'rev-')), c = path.join(dir, 'a.jpg'); await fs.writeFile(c, 'x');
+  try { const r = await V.revisarPieza(pub(), [c], m, { pedir: juez({ cara: 'el título le tapa los ojos', gancho: 'no se entiende' }) }); assert.equal(r.aprobada, false); assert.match(r.motivos.join(), /tapa los ojos/); assert.equal(r.guion, false); } finally { await fs.rm(dir, { recursive: true, force: true }); }
+});
 test('la segunda lectura del guion la hace el modelo que razona más; si no está, el de siempre', async () => {
   const j = juez({ gancho: 'x' }); await V.revisarGuion(pub(), m, { pedir: j }); assert.deepEqual(j.vio.map((o) => o.chat), [undefined, 'qwen4-max']); assert.match(j.vio[1].system, /una sola idea/);
   const k = juez({ gancho: 'x' }, { cierta: false }), pide = async (o) => { if (o.chat) throw new Error('no está'); return k(o); }; assert.equal((await V.revisarGuion(pub(), m, { pedir: pide })).aprobada, true);
@@ -44,9 +63,9 @@ test('si se oye casi todo el guion, un número escrito de otra forma no rechaza 
 });
 test('sin respuesta, o con una a medias, no hay veredicto; si calla la segunda lectura, la falla se queda', async () => {
   let n = 0;
-  assert.equal(await V.revisarGuion(pub(), m, { pedir: async () => { n++; throw new Error('429'); } }), null); assert.equal(n, 3, 'pregunta tres veces');
+  assert.equal(await V.revisarGuion(pub(), m, { pedir: async () => { n++; throw new Error('429'); } }), null); assert.equal(n, 6, 'pregunta tres veces cada cosa');
   const partes = [['objetivo', 'gancho', 'una_idea', 'se_entiende'], Object.keys(V.CRITERIOS_GUION)]; let v = 0;
-  assert.equal((await V.revisarGuion(pub(), m, { pedir: async () => ({ data: { revision: partes[v++].map((criterio) => ({ criterio, cumple: true })) } }) })).aprobada, true, 'lo que faltó se pide otra vez');
+  assert.equal((await V.revisarGuion(pub(), m, { pedir: async (o) => (deVoz(o) ? vozBien : { data: { revision: partes[v++].map((criterio) => ({ criterio, cumple: true })) } }) })).aprobada, true, 'lo que faltó se pide otra vez');
   assert.equal(await V.revisarGuion(pub(), m, { pedir: async () => ({ data: { revision: [{ criterio: 'gancho', cumple: true }] } }) }), null, 'faltaron criterios');
   assert.equal(await V.revisarGuion(pub(), m, { pedir: async () => ({ data: {} }) }), null);
   const j = juez({ cuida: 'se burla' }); assert.equal((await V.revisarGuion(pub(), m, { pedir: async (o) => { if (/Otro revisor/.test(o.system)) throw new Error('x'); return j(o); } })).aprobada, false);

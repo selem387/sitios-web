@@ -1,0 +1,118 @@
+// Las reglas que salieron de la revisión de las 30 de un salón (mes/reglas.js) y las de los letreros sobre caras (mes/caras.js), 30-dic-2026.
+// Los casos son los guiones que de verdad fallaron y los que pasaron: si una regla deja de verlos, o empieza a rechazar los buenos, aquí se ve.
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import fs from 'node:fs/promises';
+import * as R from '../src/mes/reglas.js';
+import * as C from '../src/mes/caras.js';
+import { escribir, instruccionesDe, noPasa } from '../src/mes/guion.js';
+import { noSirve } from '../src/mes/ideas.js';
+import { armarPieza, FORMATOS, letrerosFuera, repartir } from '../src/mes/plantillas.js';
+
+const SALON = { belleza: true, resenas: [{ nombre: 'Lidia Pech' }, { nombre: 'Tania' }, { nombre: 'Anna' }] };
+const pub = (voces, x = {}) => { const [cierre] = voces.splice(-1); return { angulo: 'producto', tema: 'x', fuente: { cita: 'Corte de cabello' }, escenas: voces.map((voz, i) => ({ foto: String(i + 1), pantalla: 'Un *título*', voz })), cta: { titulo: 'Ven', accion: 'Escríbenos', voz: cierre }, texto: 'x', ...x }; };
+const FALLARON = [
+  ['los', ['Lidia fue por keratina espejo y corte de dama.', 'Lo escribió ella, tal cual, después de su visita.', 'Cuéntanoslos por mensaje y te explicamos antes de agendar.', 'Agenda tu cita.']],
+  ['empieza', ['Y te digo quién eres. Va con cariño, eh.', 'Eres de las que traen la captura del tono que quieren.', 'Agenda tu cita.']],
+  ['empieza', ['Así se va acomodando el color, mientras tú estás sentada viendo el espejo.', 'Agenda tu cita.']],
+  ['ella', ['Corte, nanoplastia y tratamiento. Se pueden pedir juntos.', 'Ella llevaba siete años sin cortarse el cabello, por miedo.', 'Agenda tu cita.']],
+  ['empieza', ['Ese día cerramos a las 10 de la noche.', 'Agenda tu cita.']],
+  ['pedazo', ['Abrimos a las 11:30 de la mañana, no antes.', 'De la tarde. Es el día que cerramos más temprano.', 'Agenda tu cita.']],
+  ['pedazo', ['El sábado cerramos a las diez.', 'O para un día cualquiera, como tú quieras.', 'Agenda tu cita.']],
+  ['empieza', ['Haz esto y llegas con todo listo.', 'Agenda tu cita.']],
+  ['pedazo', ['Tres cosas para tu primera visita.', 'Del corte o del tono que traes guardado en el celular.', 'Agenda tu cita.']],
+  ['empieza', ['Sí, y son seis servicios, todos para el cabello.', 'Agenda tu cita.']],
+  ['empieza', ['Esa que tienes guardada en el celular: mándanosla por mensaje antes de venir.', 'Agenda tu cita.']],
+  ['"la"', ['Otra vez viendo tonos en el celular y todavía no me decido.', 'El rojo me encanta, nada más que me da un poco de miedo.', 'Nos la mandas y aquí platicamos tu color antes de empezar.', 'Agenda tu cita.']],
+  ['cuáles dos', ['El tono es igual en los dos. Lo que cambia es el corte.', 'Agenda tu cita.']],
+  ['pedazo', ['Anna escribió una reseña.', 'Su silla de lavado te hace masaje mientras te lavan el cabello.', 'Y del color. Pero el sillón se ganó su propio renglón.', 'Agenda tu cita.']],
+];
+const PASARON = [
+  ['Tú ves el espejo. Nosotros estamos trabajando justo detrás de ti.', 'Antes de empezar nos dices cómo lo quieres, o nos mandas una foto.', 'Aunque no lo estés viendo, seguimos con lo tuyo.', 'Manda tu foto y lo platicamos.'],
+  ['Aquí también peinamos para un día cualquiera, sin fiesta de por medio.', 'Un día normal también cuenta para llegar peinada.', 'Y todo empieza aquí, en los sillones de lavado.', 'Cuéntanos qué traes en mente y agendamos.'],
+  ['Tania nos contó que le daba muchísimo miedo que se lo dejaran mal.', 'Se hizo corte, nanoplastia y tratamiento, y así lo contó ella.', 'Sus palabras: qué buena decisión tomé. Nosotros solo las guardamos.', 'Cuéntanos qué te da miedo y lo hablamos antes de empezar.'],
+  ['Te sientas en la silla y no sabes cómo pedir el corte que traes en la cabeza.', 'Con tus palabras basta: el largo, el fleco, lo que no quieres que pase.', 'Y si una imagen lo dice mejor, mándala antes de tu cita y la vemos contigo.', 'Con eso nos entendemos.'],
+  ['Cambiar de salón da desconfianza, y por eso abres Google antes de escribir.', 'Tenemos 4.9 estrellas con 157 reseñas de gente que ya se sentó aquí.', 'Esas palabras no las escribimos nosotros: cada quien contó cómo le fue.', 'Y decides tú, con calma.'],
+  ['Entre semana cerramos a las nueve de la noche, así que sí alcanzas.', 'Agenda en la tarde y vienes saliendo de la oficina.', 'Estamos en Plaza Benedetta 31, local 15, en Caucel, Mérida.', 'Dinos a qué hora sales y vemos tu cita.'],
+  ['¿Y si la cena viniera con vista al parque?', 'Hay alguien que siempre dice: solo un café.', 'Regresa por él antes de que se enfríe.', 'Te esperamos.'],
+];
+test('la voz se entiende con los ojos cerrados: las que daban por leída la pantalla no pasan; las buenas, sí', () => {
+  for (const [que, v] of FALLARON) assert.match(R.vozSola(pub([...v]), SALON).join(' | '), new RegExp(que), v[0]);
+  for (const v of PASARON) assert.deepEqual(R.vozSola(pub([...v]), SALON), [], v[0]);
+});
+test('una idea que ya salió no se cuenta otra vez con otras palabras, ni sale siempre de la misma frase, ni pide siempre lo mismo', () => {
+  const doce = pub(['Son seis servicios, todos para el cabello.', 'Corte de cabello y diseño de color, esos dos se ven aquí.', 'Nanoplastia, keratina espejo, tratamiento capilar y peinado.', 'Escríbenos.'], { tema: 'los seis servicios' });
+  const trece = pub(['El corte es uno de seis servicios de cabello que hacemos.', 'Nanoplastia, keratina espejo, tratamiento capilar y peinado también.', 'Ven.'], { tema: 'solo cortan' });
+  assert.match(R.repetida(trece, [doce]).join(), /repite la idea de otra \("los seis servicios"\)/); assert.deepEqual(R.repetida(pub([...PASARON[4]]), [doce, trece]), []);
+  const tono = (k, angulo = 'producto') => pub([`Frase número ${'abcdef'[k]} que no se parece.`, `Cierra ${'abcdef'[k]}.`], { angulo, fuente: { cita: 'Manda una foto del tono que buscas' } });
+  assert.match(R.repetida(tono(2), [tono(0), tono(1)]).join(), /ya hay 2 que salen de/); assert.deepEqual(R.repetida(tono(2), [tono(0)]), []); assert.deepEqual(R.repetida(tono(2, 'etiqueta'), [tono(0), tono(1)]), [], 'una etiqueta no trata de su cita');
+  const foto = (k) => pub([`Algo distinto ${'abcdef'[k]}.`, ['Manda tu foto y lo platicamos.', 'Mándanos la foto que guardaste.', 'Trae tus fotos.', 'Mándanos una captura del tono.', 'Envíanos la foto y agendamos.'][k]], { fuente: { cita: `cita ${k}` } });
+  const cuatro = [0, 1, 2, 3].map(foto); assert.match(R.repetida(foto(4), cuatro).join(), /ya hay 4 que piden mandar una foto/); assert.deepEqual(R.repetida(foto(3), cuatro.slice(0, 3)), []);
+  const cierra = (k) => pub([`Otra cosa ${'abc'[k]}.`, 'Escríbenos y agenda tu cita.'], { fuente: { cita: `c${k}` } }); assert.match(R.repetida(cierra(2), [cierra(0), cierra(1)]).join(), /cierran con esa misma frase/);
+});
+test('las dos de una misma promoción dicen sus mismos datos; fuera de ellos, tampoco se copian', () => {
+  const o = 'Café + pan por $80, martes, miércoles y jueves de 7:30 AM a 3:00 PM.', una = (...v) => pub(v, { angulo: 'promocion', fuente: { cita: 'Café + pan' } }), m = { resenas: [], ofertas: [{ texto: o }] };
+  const uno = una('Café con pan por ochenta pesos, martes, miércoles y jueves.', 'Desde las siete y media hasta las tres. Tráete un libro.'), dos = una('Martes, miércoles y jueves: café con pan por ochenta pesos.', 'La mesa del balcón te queda perfecta.');
+  assert.deepEqual(R.reglas(dos, m, { previas: [uno] }).filter((x) => /repite/.test(x)), []);
+  const larga = ['Sofía llega temprano, pide bolillo recién horneado y conversa largo rato junto a la ventana.', 'Luego camina despacio hacia su oficina.']; assert.match(R.reglas(una(...larga), m, { previas: [una(...larga)] }).join(), /repite la idea/);
+});
+test('una reseña se cita, no se deduce; tampoco se compara con otros ni se asegura que dos fotos sean lo mismo', () => {
+  for (const t of ['Se hizo las tres cosas en la misma visita', 'Todo en la misma cita', 'Anna escribió, y no era sobre el corte', 'Para ella las dos partes importaron igual', 'Somos los que cerramos más tarde', 'Cerramos más tarde que los demás', 'El tono es el mismo en los dos', 'El mismo rojo en cortito']) assert.match(R.deduce({}, t).join(), /nadie dijo/, t);
+  for (const t of ['Tania se hizo corte y tratamiento', 'El sábado cerramos a las diez', 'Lidia escribió dos cosas', 'La misma silla de siempre']) assert.deepEqual(R.deduce({}, t), [], t);
+  assert.deepEqual(R.deduce({}, 'Todo en la misma cita', 'Hacemos corte y color en la misma cita'), [], 'si los datos lo dicen, sí');
+});
+test('una pregunta que solo se contesta escribiendo no es una publicación', () => {
+  const p = pub(['Oíste la palabra nanoplastia y te quedaste igual que antes.', 'Escríbenos y te explicamos en qué consiste.', 'Puedes preguntar con calma y sin pena.', 'Te lo explicamos por mensaje.']);
+  assert.match(R.sinRespuesta(p).join(), /no contesta nada/); assert.deepEqual(R.sinRespuesta(pub([...PASARON[0]])), []);
+  for (const c of ['Escríbenos y te explicamos en qué consiste', 'Pregúntanos cómo se hace y cuánto tarda.', 'Cuéntanos cómo está tu cabello y te decimos cuál']) assert.ok(R.soloManda(c), c);
+  for (const c of ['Dinos cómo lo quieres o manda una foto', 'Los sillones de lavado tienen masaje integrado', 'Escribió que quedó encantada']) assert.ok(!R.soloManda(c), c);
+  const m = { ...SALON, nombre: 'Luna', giro: 'Salón de belleza', productos: [], publicaciones: [], preguntas: [{ pregunta: '¿Qué es la nanoplastia?', respuesta: 'Escríbenos y te explicamos en qué consiste' }], resenas: [], fotos: [{ id: '1', nombre: 'a', que: 'b' }, { id: '2', nombre: 'c', que: 'd' }], direccion: {} };
+  assert.match(noSirve({ angulo: 'pregunta_frecuente', tema: 'nanoplastia', idea: 'qué es', concreto: 'nanoplastia', cita: 'te explicamos en qué consiste', fotos: [] }, m).join() + noSirve({ angulo: 'pregunta_frecuente', tema: 'nanoplastia', idea: 'qué es', concreto: 'nanoplastia', cita: 'Escríbenos y te explicamos en qué consiste', fotos: [] }, m).join(), /no da ningún dato/);
+});
+test('los hashtags llevan sus acentos y su ñ, y no anuncian un servicio que no tienen', () => {
+  assert.equal(R.conAcentos('Hola #Merida #DisenoDeColor #corte #MERIDA', 'Diseño de color y corte en Mérida'), 'Hola #Mérida #DiseñoDeColor #corte #MÉRIDA'); assert.equal(R.conAcentos('Vamos a Merida #merida', 'Mérida'), 'Vamos a Merida #mérida');
+  const p = pub([...PASARON[0]], { texto: 'Hola #Mechas #Mérida' }); assert.match(R.reglas(p, SALON, { datos: 'corte de cabello' }).join(), /#mechas/); assert.deepEqual(R.reglas(p, SALON, { datos: 'corte y mechas' }), []); assert.deepEqual(R.reglas(p, { resenas: [] }, { datos: '' }), []);
+});
+test('los guiones aprobados a mano, que son los buenos, casi todos pasan: las reglas no rechazan por rechazar', async () => {
+  let mal = 0, total = 0; const dir = new URL('../src/mes/escritos/', import.meta.url);
+  for (const f of await fs.readdir(dir)) { const l = JSON.parse(await fs.readFile(new URL(f, dir), 'utf8')); l.forEach((p, i) => { total++; if (R.reglas(p, { resenas: [] }, { previas: l.slice(0, i) }).length) mal++; }); }
+  assert.equal(total, 150); assert.ok(mal <= 12, `rechaza ${mal} de ${total}`);
+});
+test('valen para todas las publicaciones nuevas, de comida o de belleza: se le dicen a quien escribe y se comprueban en cada una', async () => {
+  for (const m of [{}, { belleza: true }]) for (const re of [/se entiende sola, con los ojos cerrados/, /no se interpreta/, /No te compares con otros negocios/, /no es una respuesta/, /no repite la idea de otra/, /llevan sus acentos/]) assert.match(instruccionesDe(m), re);
+  const m = { nombre: 'Burger Sol', giro: 'hamburguesas', bio: '', diferenciador: 'El pan hecho en casa', historia: '', productos: [{ nombre: 'Papas gajo' }], resenas: [], preguntas: [], horarios: '', direccion: { ciudad: 'Mérida' }, publicaciones: [], fotos: [1, 2, 3].map((i) => ({ id: String(i), url: `https://x.mx/${i}.jpg`, que: '' })) };
+  const una = (voz, k) => ({ angulo: 'producto', tema: `pan ${k}`, fuente: { cita: 'El pan hecho en casa' }, escenas: [{ foto: '1', pantalla: `El pan ${k}`, voz }, { foto: '2', pantalla: 'De la casa', voz: 'Las papas gajo lo acompañan bien.' }], cta: { titulo: 'Ven', accion: 'Escríbenos', voz: 'Te esperamos.' }, texto: `${k} Hay hamburguesas que se recuerdan por la carne y la nuestra también se recuerda por el pan, que es de casa. #merida` });
+  assert.match(noPasa(una('Sí, y es de la casa.', 'uno'), m).join(), /no se entiende sin ver la pantalla/);
+  const pedidos = [], r = await escribir(m, { cuantas: 1, comprueba: async (ps) => ({ buenas: ps, rechazos: [] }), pedir: async (o) => { pedidos.push(o.contenido); return { data: { publicaciones: [una(pedidos.length === 1 ? 'Sí, y es de la casa.' : 'El pan de la casa se nota al partirlo.', 'uno')] } }; } });
+  assert.equal(pedidos.length, 2); assert.match(pedidos[1], /ERRORES DE LA TANDA ANTERIOR[\s\S]*no se entiende sin ver la pantalla/); assert.match(r.publicaciones[0].texto, /#mérida/);
+});
+
+/* ---------------- Letreros sobre caras ---------------- */
+const CERCA = { id: '1', url: 'https://x.mx/1.jpg', cara: { arriba: 0.12, abajo: 0.6 }, ancho: 900, alto: 1200 }, LEJOS = { id: '2', url: 'https://x.mx/2.jpg', cara: { arriba: 0.1, abajo: 0.28 }, ancho: 900, alto: 1200 }, SIN = { id: '3', url: 'https://x.mx/3.jpg', cara: null, ancho: 900, alto: 1200 };
+const con = (ids, t = '¿Aquí solo cortan?') => ({ escenas: ids.map((foto) => ({ foto, pantalla: t, voz: 'Una frase cualquiera.' })), cta: { titulo: 'Ven', accion: 'Escríbenos', voz: 'Te esperamos.' } });
+test('se pregunta una vez dónde queda la cara en cada foto; lo que no se contesta se pregunta después', async () => {
+  const fotos = [{ id: '1', url: 'a' }, { id: '2', url: 'b' }, { id: '3', url: 'c' }, { ...SIN, id: '4' }], pidio = [];
+  const pedir = async (o) => { pidio.push(o); return { data: { fotos: [{ id: '1', hay: true, arriba: 10, abajo: 45 }, { id: '2', hay: false, arriba: 0, abajo: 0 }] } }; };
+  assert.equal(await C.verCaras(fotos, { pedir, medir: async () => ({ ancho: 800, alto: 1000 }) }), 3); assert.deepEqual([fotos[0].cara, fotos[0].alto, fotos[1].cara, fotos[2].cara], [{ arriba: 0.1, abajo: 0.45 }, 1000, null, undefined]);
+  assert.equal(await C.verCaras(fotos, { pedir }), 1); assert.equal(pidio[1].contenido.filter((x) => x.type === 'image').length, 1);
+  assert.deepEqual(C.franja({ hay: true, arriba: 120, abajo: 480 }), { arriba: 0.12, abajo: 0.48 }); assert.deepEqual(C.franja({ hay: true, arriba: 0.5, abajo: 0.2 }), { arriba: 0.2, abajo: 0.5 }); assert.equal(C.franja({ hay: true, arriba: 'x', abajo: 3 }), null);
+});
+test('ningún estilo que se escoge pone el letrero sobre una cara si hay otro que no; sin caras, el reparto es el de siempre', () => {
+  const caras = C.porId([CERCA, LEJOS, SIN]);
+  for (const ids of [['1', '3', '2'], ['2', '3', '1'], ['1', '2', '3', '2'], ['3', '1', '2']]) for (let desde = 0; desde < 24; desde++) {
+    const [f] = repartir([con(ids)], { fotos: 7, desde, caras }), menos = Math.min(...FORMATOS.filter((x) => !x.retirado && x.min <= ids.length).map((x) => C.estorba(x.clave, con(ids), caras)));
+    assert.equal(C.estorba(f, con(ids), caras), menos, `${ids} ${f}`); assert.doesNotMatch(f, /^motion|^tira/, 'el logo de los animados va arriba, sobre la cara');
+  }
+  const treinta = Array.from({ length: 30 }, () => con(['3', '3', '3', '3'])); assert.deepEqual(repartir(treinta, { fotos: 9, desde: 4, caras }), repartir(treinta, { fotos: 9, desde: 4 })); assert.ok(new Set(repartir(treinta, { fotos: 9, caras })).size >= 20);
+});
+test('los casos que se vieron: cine, marco, rollo y los animados sobre un retrato de cerca', () => {
+  const caras = C.porId([CERCA, LEJOS]);
+  for (const f of ['cine', 'bn_color', 'marco', 'tira', 'motion_elegante', 'motion_elegante_45', 'motion_moderna_v']) assert.ok(C.tapa(f, con(['1']), 0, caras), f);
+  assert.ok(!C.tapa('mesa', con(['1']), 0, caras)); assert.ok(!C.tapa('cine', con(['2']), 0, caras), 'cabe debajo de la cara'); assert.ok(!C.tapa('cine', con(['3']), 0, caras));
+});
+test('si no cabe en ningún lado, esa escena sale sin letrero y la voz la cuenta', () => {
+  const m = { nombre: 'Luna', giro: 'Salón', fotos: [CERCA, LEJOS, SIN] }, p = con(['1', '3', '2']);
+  assert.deepEqual(letrerosFuera(p, 'cine', m), [0]); const e = armarPieza(p, 'cine', m, { colores: [], voz: 'v' }).cuerpo.escenas;
+  assert.equal('texto_pantalla' in e[0], false); assert.equal(e[1].texto_pantalla, '¿Aquí solo cortan?'); assert.equal(e[0].locucion, 'Una frase cualquiera.');
+  assert.deepEqual(letrerosFuera(p, 'cine', { ...m, fotos: m.fotos.map(({ cara: _, ...f }) => f) }), [], 'sin saber dónde están las caras, como siempre');
+});

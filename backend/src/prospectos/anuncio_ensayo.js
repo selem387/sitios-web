@@ -106,6 +106,25 @@ export async function armarOtraVez({ clave, cel } = ARMAR, { rearmar = null, log
   return a.negocio_id;
 }
 
+/** Las publicaciones de un ensayo terminado que otra revisión no aprobó, escritas y hechas otra vez con las reglas nuevas del generador (mes/reglas.js, caras.js y
+ * revisor.js). Las demás no se tocan y su tope es el del ensayo (anuncio_gasto.js). No le llega nada a nadie: el ensayo sigue terminado. Una vez por clave.
+ * 1 (30-dic-2026, Sebastián, por voz: "Pues sí, corrige"): George Márquez Salón. Otro agente vio las 30 y pasaron 7; se rehacen las otras 23, con un dólar más.
+ * quedan: cómo empieza la voz de cada una de las que pasaron, para no tocar otra si el orden cambió. */
+export const REHACER = { clave: 'anuncio_ensayo_publicaciones_1', cel: '0000000014', van: [2, 3, 4, 5, 6, 7, 8, 10, 11, 12, 13, 15, 16, 20, 21, 22, 24, 25, 26, 27, 28, 29, 30],
+  quedan: { 1: 'Tú ves el espejo', 9: 'Aquí también peinamos', 14: 'Tania nos contó', 17: 'Tres cosas de George', 18: 'Te sientas en la silla', 19: 'Cambiar de salón', 23: 'Entre semana cerramos' } };
+export async function rehacerPublicaciones({ clave, cel, van, quedan } = REHACER, { log = console.log } = {}) {
+  const a = (await pdb.q(`SELECT a.id, a.negocio_id, a.ensayo, a.estado, a.gasto, m.id AS mes_id, m.estado AS mes_estado, m.publicaciones, m.gasto AS mes_gasto FROM prospeccion.anuncios a JOIN prospeccion.meses m ON m.negocio_id=a.negocio_id WHERE a.cel=$1 AND a.ensayo ORDER BY a.id DESC, m.mes DESC LIMIT 1`, [cel])).rows[0];
+  if (!a || a.estado !== 'ensayado' || a.mes_estado !== 'listo') return null; // primero termina el ensayo
+  const otras = Object.entries(quedan).filter(([n, dice]) => !String(a.publicaciones.find((p) => p.n === Number(n))?.escenas?.[0]?.voz || '').startsWith(dice));
+  if (otras.length) { log(`[ensayo anuncio] publicaciones: no se rehacen; las que pasaron ya no son las mismas (${otras.map(([n]) => n).join(', ')})`); return null; }
+  if (!(await pdb.q(`INSERT INTO prospeccion.config (clave, valor) VALUES ($1, now()::text) ON CONFLICT DO NOTHING RETURNING clave`, [clave])).rows.length) return null;
+  const { repasar } = await import('./anuncio_produccion.js'), { dolares, topeDe } = await import('./anuncio_gasto.js');
+  // Se escriben juntas, sin decirles qué falló en cada una: lo que falló ya es regla para todas.
+  await repasar({ id: a.mes_id, publicaciones: a.publicaciones }, van.map((n) => ({ n, porque: '' })), { en_lote: true, nota: 'Las anteriores no pasaron la revisión: la voz daba por leído lo que estaba en pantalla, repetían la misma idea (mandar una foto del tono, preguntar por mensaje qué es un servicio) y deducían cosas que nadie dijo. Escribe otras, cada una de un tema distinto.' });
+  log(`[ensayo anuncio] se rehacen ${van.length} publicaciones y se quedan ${Object.keys(quedan).length}; llevan ${dolares(a.mes_gasto).toFixed(3)} USD de ${topeDe(a).toFixed(2)}`);
+  return a.mes_id;
+}
+
 /** Las páginas del café del ensayo, hechas y revisadas otra vez después de corregir el generador: cuánto tardan, cuánto cuestan y cuántas pasan. Una vez por clave.
  * 1: su logo era una tira de la foto de su barra (materiales.js, elegirLogo). */
 export const OTRA_VEZ = { clave: 'anuncio_ensayo_paginas_1', cel: '0000000003' };
