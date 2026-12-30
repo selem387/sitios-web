@@ -15,7 +15,7 @@ import { escribir, ordenar, catalogar, retocar, revisar, textoMaterial, fotoClar
 import { paraSalon, VIDEO, VIDEO_2 } from './belleza.js';
 import { acomodarPantallas, esSubtitulo, PANTALLAS_V } from './pantallas.js';
 import { anotacion, deGuion, objetivoDe, rechazar, revisarGuion, revisarPieza, SIN_REVISOR } from './revisor.js';
-import { estorba, porId, verCaras } from './caras.js';
+import { estorba, porId, verCaras, medirFoto } from './caras.js';
 import { armarPieza, letrerosFuera, repartir, vozDe, porClave, pegarSignos, FORMATOS, FOTO_GRANDE } from './plantillas.js';
 import { ponerOfertas, escribirOferta, escribirOfertas, una as laOferta } from './ofertas_confirmar.js';
 import { alcanza, TOPE_MES, vigente } from './ofertas.js';
@@ -277,6 +277,11 @@ export async function hacerUna(n, mes, p, m, { colores, deps = {}, aMano = false
     // Si la operadora las revisa, que el texto y la foto no casen se le dice a ella: con otro formato el texto sigue siendo el mismo.
     // Los que llegan por el anuncio salen sin ella: ahí esa publicación no pasa (revisada: false).
     if ((aMano || (revisada && v.falso)) && !v.ok && v.motivos?.length) Object.assign(v, { ok: true, falso: false, aviso: `${aMano ? 'por revisar' : 'fíjate'}: ${v.motivos.join('; ')}`.slice(0, 300), motivos: [] });
+    // Nombra algo que la foto no muestra: con otro estilo diría lo mismo (Estación Café, 30-dic-2026: "algo para picar" sobre otro plato). Se escribe otra.
+    if (t.ok && v.falso && !v.ok && !aMano && m.fotos.length > 3) {
+      if (rechazar(p, v.motivos.map((x) => `lo que dice no es lo que se ve en su foto: ${x}`), 'pieza')) return p;
+      throw Object.assign(new Error(p.motivo), { final: true });
+    }
     p.oido = ya ? ya.oido : t.ok ? await Promise.resolve(D.oir(r.url)).catch(() => null) : null;
     const voz = p.oido ? compararVoz(p, p.oido) : [];
     if (voz.length) v.ok = false;
@@ -333,7 +338,7 @@ export function tomarDe(cola, soloAnimados) {
 export function conMedidor(deps, g) {
   const pedir = medir(g), hacer = deps.pieza || pieza, oye = deps.oir || oir;
   // Las pruebas que ponen sus propias fotos no preguntan dónde están las caras.
-  return { verCaras: deps.catalogar ? async () => 0 : (fotos, o) => verCaras(fotos, { ...o, pedir }), catalogar: (m) => catalogar(m, { pedir }), escribir: (m, o) => escribir(m, { ...o, pedir }), escribirIdeas: (m, o) => escribirConIdeas(m, { ...o, pedir }), retocar: deps.escribir ? async () => [] : (ps, m, pide, o) => retocar(ps, m, pide, { ...o, pedir }), mirar: (p, c, m) => mirar(p, c, m, { pedir }), seguir: (p, t) => siguio(p, t, { pedir }), acomodar: (ps, m, o) => acomodarPantallas(ps, m, { ...o, pedir }), resenas: (m, n, o) => ponerResenas(m, n, { ...o, pedir }), revisarGuion: (p, m, o) => revisarGuion(p, m, { ...o, pedir }), revisarPieza: (p, c, m, o) => revisarPieza(p, c, m, { ...o, pedir }), ...deps,
+  return { verCaras: deps.catalogar ? async () => 0 : (fotos, o) => verCaras(fotos, { ...o, pedir }), catalogar: (m) => catalogar(m, { pedir }), escribir: (m, o) => escribir(m, { ...o, pedir }), escribirIdeas: (m, o) => escribirConIdeas(m, { ...o, pedir }), medirFoto: deps.catalogar ? null : medirFoto, retocar: deps.escribir ? async () => [] : (ps, m, pide, o) => retocar(ps, m, pide, { ...o, pedir }), mirar: (p, c, m) => mirar(p, c, m, { pedir }), seguir: (p, t) => siguio(p, t, { pedir }), acomodar: (ps, m, o) => acomodarPantallas(ps, m, { ...o, pedir }), resenas: (m, n, o) => ponerResenas(m, n, { ...o, pedir }), revisarGuion: (p, m, o) => revisarGuion(p, m, { ...o, pedir }), revisarPieza: (p, c, m, o) => revisarPieza(p, c, m, { ...o, pedir }), ...deps,
     pieza: async (n, ref, p) => { const r = await hacer(n, ref, p); g.piezas += 1; g.letras += letrasDe(p); return r; },
     oir: async (u) => { const t = await oye(u); if (t) g.minutos_oidos += 0.26; return t; } };
 }
@@ -401,11 +406,20 @@ export async function cerrarConLoQueHay(f) {
 }
 const volver = (p) => { const v = p.version; for (const k of ['oferta', 'tendencia', 'fecha', 'vence', 'fecha_local', 'estrena', 'revisor', 'objetivo', 'retoca', 'en_lote']) if (!(k in p.anterior)) delete p[k]; Object.assign(p, p.anterior, { version: v, estado: 'lista', aviso: NO_SALIO }); for (const k of ['anterior', 'queda', 'por_fotos', 'respaldo', 'fijo', 'espera']) delete p[k]; return p; };
 /** Las fotos se miran una sola vez; después se usa lo que quedó guardado. */
+/** Llena la pantalla del video sin fondo borroso (caras.js, enPantalla). */
+const vertical = (f) => Boolean(f.ancho && f.alto) && f.ancho / f.alto <= 0.76;
+const VERTICALES = 4;
 async function verFotos(f, m, { deps = {}, L }) {
   if (!f.fotos) { f.fotos = await (deps.catalogar || catalogar)(m); await pdb.q('UPDATE prospeccion.meses SET fotos=$2, latido=now() WHERE id=$1', [f.id, JSON.stringify(f.fotos)]); L(`fotos que sirven: ${f.fotos.length} de ${m.fotos.length}`); }
   // Dónde queda la cara en cada foto, para no ponerle un letrero encima (caras.js). Se mira una vez; sin respuesta se sigue y lo ve el revisor.
   const vistas = deps.verCaras ? await deps.verCaras(f.fotos, { log: L }).catch((e) => { L(`caras: ${e.message}`); return 0; }) : 0;
   if (vistas) await pdb.q('UPDATE prospeccion.meses SET fotos=$2, latido=now() WHERE id=$1', [f.id, JSON.stringify(f.fotos)]);
+  // La que no es vertical sale entera sobre un fondo borroso, y se ve chica: las primeras que ve el dueño salen con las verticales (preparar).
+  if (f.adelanto && !f.adelanto.suelto_en && deps.medirFoto) {
+    const sin = f.fotos.filter((x) => !(x.ancho && x.alto) && x.url && !x.sin_medida);
+    await Promise.all(sin.map(async (x) => Object.assign(x, await deps.medirFoto(x.url).catch(() => ({ sin_medida: true })))));
+    if (sin.length) { await pdb.q('UPDATE prospeccion.meses SET fotos=$2 WHERE id=$1', [f.id, JSON.stringify(f.fotos)]); L(`fotos verticales: ${f.fotos.filter(vertical).length} de ${f.fotos.length}`); }
+  }
   // Las que se miraron antes de esta regla quedaron guardadas con "algo rojo".
   m.fotos = f.fotos.map(fotoClara);
 }
@@ -569,6 +583,7 @@ export async function preparar(id, { log = (t) => console.log(`[mes] ${t}`), dep
     m.cambios = f.cambios;
     // Primero solo unas pocas, para que las vea el dueño; las demás se escriben cuando se sueltan (soltar).
     const adelanto = f.adelanto && !f.adelanto.suelto_en ? f.adelanto : null, delMes = f.flotante ? POR_MES : Math.min(POR_MES, diasDe(f.mes)), total = adelanto ? Math.min(adelanto.cuantas, delMes) : delMes;
+    if (adelanto && m.fotos.filter(vertical).length >= VERTICALES) m.fotos = m.fotos.filter(vertical);
     // Las ideas del estudio que viven de un descuento solo entran con una promoción grande ya confirmada.
     const ideaPara = async (o) => { const i = await (await import('./estudio/index.js')).ideaParaOferta(n, o, { giro: m.giro }).catch((x) => { L(`sin idea para la promoción: ${x.message}`); return null; }); if (i) L(`promoción confirmada con la idea "${i.nombre}" (${i.id})`); return i; };
     // 1) Guiones

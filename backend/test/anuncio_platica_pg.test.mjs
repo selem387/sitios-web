@@ -230,6 +230,14 @@ test('La plática del anuncio', { skip: !PG && 'sin PRUEBAS_PG_URL' }, async (t)
     const m2 = await suMes(X1); assert.equal(voces.length, k1 + 3); assert.ok(m2.publicaciones.every((p, i) => p.estado === 'lista' && p.tema === antes[i].tema && p.escenas[0].voz === 'uno dos seis' && p.video !== antes[i].video));
   });
 
+  await t.test('las primeras salen con sus fotos verticales, y la que nombra algo que su foto no muestra se escribe otra vez', async () => {
+    const Y1 = '9990000147'; await hastaArmando(Y1, 'Café Vertical'); let vio = 0; const usadas = [];
+    Object.assign(mes, { medirFoto: async (u) => (/[1-4]\.jpg/.test(u) ? { ancho: 900, alto: 1200 } : { ancho: 1200, alto: 900 }), mirar: async () => (vio++ ? { ok: true, motivos: [] } : { ok: false, falso: true, motivos: ['dice palitos y se ve otro plato'] }) });
+    const de = mes.escribir; mes.escribir = async (m, o) => { usadas.push(m.fotos.length); return de(m, o); }; const antes = escribio.length;
+    await hacer(); delete mes.medirFoto; mes.mirar = async () => ({ ok: true, motivos: [] }); mes.escribir = de;
+    const m = await suMes(Y1); assert.ok(usadas.every((x) => x === 4), String(usadas)); assert.ok(escribio.length > antes + 1, 'se escribió otra'); assert.ok(m.publicaciones.every((p) => p.estado === 'lista')); assert.ok(m.adelanto.listo_en);
+  });
+
   await t.test('la que pidió corregir se quedó como estaba: no le llega igual como si fuera nueva, y Sebastián lo sabe', async () => {
     const V1 = '9990000145'; await hastaArmando(V1, 'Café Igual'); await hacer(); await vuelta(); await toca(V1, 'No'); Object.assign(cambio, { que: 'cambio', escribe: false, solo_texto: true, pide: 'sin emojis' }); await llega(V1, 'sin emojis'); delete cambio.solo_texto; cambio.escribe = true; const n = suyos(V1).length, id = (await suMes(V1)).id;
     await q(`UPDATE prospeccion.meses SET cambios=jsonb_set(cambios,'{0,rehacer}','0') WHERE id=$1`, [id]); mes.retocar = async (ps) => ps.map((p) => ({ ...p, mismoVideo: true, igual: true })); await hacer(); delete mes.retocar; tg.length = 0; await vuelta();

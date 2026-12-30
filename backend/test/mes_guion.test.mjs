@@ -264,13 +264,23 @@ test('retocar: corrige la misma publicación; si solo cambia el texto se queda c
   assert.equal((await retocar([de], m, ['sin emojis'], { ahora: AHORA, pedir: con(de) }))[0].igual, true);
   // Si la IA se salta una, cada quien se queda con su texto.
   const otra = { ...de, tema: 'la terraza', texto: `${corto} En la terraza.` }, dos = async (o) => ({ data: o.schema.properties.revision ? hechos : { publicaciones: [{ ...otra, texto: corto }] } });
-  const par = await retocar([de, otra], m, ['más corta'], { solo: true, ahora: AHORA, pedir: dos }); assert.equal(par[0], null); assert.equal(par[1].texto, corto);
+  const par = await retocar([de, otra], m, ['más corta'], { solo: true, ahora: AHORA, pedir: dos }); assert.ok(par[0].texto.length < de.texto.length && de.texto.startsWith(par[0].texto.slice(0, 30))); assert.equal(par[1].texto, corto);
   // Dos del mismo tema: cada una con la suya. Y "más corto" con el mismo texto no cuenta como hecho.
   const gem = { ...de, angulo: 'antojo', escenas: [...de.escenas].reverse(), texto: `${corto} Con hambre.` }, pg = await retocar([de, gem], m, ['sin hashtags'], { solo: true, ahora: AHORA, pedir: async (o) => ({ data: o.schema.properties.revision ? hechos : { publicaciones: [{ ...gem, texto: `${corto} Gemela.` }, { ...de, texto: corto }] } }) });
   assert.equal(pg[0].texto, corto); assert.match(pg[1].texto, /Gemela/);
-  assert.deepEqual(await retocar([de], m, ['más corto'], { solo: true, ahora: AHORA, pedir: con(de) }), [null]);
+  assert.ok((await retocar([de], m, ['más corto'], { solo: true, ahora: AHORA, pedir: con(de) }))[0].texto.length < de.texto.length); assert.deepEqual(await retocar([de], m, ['más corto y más serio'], { solo: true, ahora: AHORA, pedir: con(de) }), [null]);
   // Con otra cantidad de escenas ya es otra publicación.
   assert.deepEqual(await retocar([de], m, ['más seria'], { ahora: AHORA, pedir: con({ ...de, texto: corto, escenas: de.escenas.slice(1) }) }), [null]);
   [r] = await retocar([de], m, ['más seria'], { ahora: AHORA, pedir: con({ ...de, texto: corto, escenas: de.escenas.map((e, i) => (i ? e : { ...e, voz: de.escenas[1].voz })) }) });
   if (r) assert.equal(r.mismoVideo, false);
+});
+
+test('más corto: si la IA no puede, se acorta quitando frases, sin inventar', async () => {
+  const { acortar, retocar, soloMasCorto } = await import('../src/mes/guion.js');
+  const t = 'Hay lugares que se reconocen antes de entrar. El nuestro tiene plantas en la fachada.\n\nAdentro la cosa va sin prisa: algo de comer y mesa para rato.\n\nAbrimos todos los días, de 9 de la mañana a 11 de la noche.\n\nTe esperamos en Tekom.\n\n#EstaciónCafé #Tekom #Cafetería';
+  const c = acortar(t); assert.ok(c.length < t.length * 0.7); assert.match(c, /^Hay lugares/); assert.match(c, /Te esperamos en Tekom\./); assert.equal(c.match(/#/g).length, 2);
+  assert.equal(soloMasCorto(['Que el texto sea más corto y sin tantos hashtags']), true); assert.equal(soloMasCorto(['más corto y más serio']), false); assert.equal(soloMasCorto(['sin emojis']), false);
+  let n = 0; const de = p({ texto: t }), malo = async (o) => { if (o.schema.properties.revision) return { data: { revision: [{ publicacion: 1, afirmaciones: [{ frase: 'Aquí se regala el postre', respaldo: '', inventada: true }] }] } }; n++; return { data: { publicaciones: [{ ...de, texto: `${c} Aquí se regala el postre.` }] } }; };
+  const [r2] = await retocar([de], m, ['Que el texto sea más corto y sin tantos hashtags'], { solo: true, ahora: AHORA, pedir: malo });
+  assert.equal(r2.texto, c); assert.equal(r2.mismoVideo, true); assert.equal(n, 2, 'se intenta una vez más, no sin fin');
 });

@@ -34,6 +34,10 @@ export function fotosUtiles(assets) {
   return out;
 }
 
+const SIN_ACENTO = { cafe: 'café', cafes: 'cafés', estacion: 'estación', cafeteria: 'cafetería', panaderia: 'panadería', reposteria: 'repostería', pasteleria: 'pastelería', pizzeria: 'pizzería', taqueria: 'taquería', antojeria: 'antojería', loncheria: 'lonchería', jardin: 'jardín', rincon: 'rincón', corazon: 'corazón', fogon: 'fogón', sazon: 'sazón', salon: 'salón', estetica: 'estética', barberia: 'barbería', merida: 'Mérida', yucatan: 'Yucatán' };
+/** "ESTACION CAFE" → "ESTACIÓN CAFÉ". En Google mucha gente escribe el nombre con mayúsculas y sin acentos, y así salía en el cierre de sus videos. Solo toca los que van todo en mayúsculas. */
+export const conSusAcentos = (nombre) => { const n = String(nombre || ''); return n !== n.toUpperCase() || !/\p{Lu}{3}/u.test(n) ? n : n.replace(/\p{L}+/gu, (w) => SIN_ACENTO[w.toLowerCase()]?.toUpperCase() || w); };
+
 /**
  * Publicaciones de sus redes, con fecha: de ahí salen promociones y eventos (y se sabe si ya pasaron). Facebook casi nunca
  * trae la fecha y entonces quedó guardada la del día en que se leyó: esa no cuenta como fecha (22-dic-2026: "Mañana Día del
@@ -73,7 +77,7 @@ export async function materialDe(n, deps = {}) {
   // Si su biografía dice otros días u horas que Google, no se sabe cuál es el bueno: no se habla del horario.
   const horarios = /\b\d{1,2}(:\d\d)?\s*(am|pm|a\.m|p\.m|hrs)/i.test(bio) ? '' : limpio(b.contacto?.horarios, 600);
   return {
-    folio: n.folio, nombre: n.nombre, giro: giroReal({ nombre: n.nombre, giro_texto: b.negocio?.giro_texto, tipo: n.tipo, giro: n.giro, subtipo: b.negocio?.subtipo }), giro_clave: n.giro || '', ...(esSalon({ giro: n.giro, tipo: n.tipo, giro_texto: b.negocio?.giro_texto }) ? { belleza: true } : {}), vegano: /vegan|vegetarian/i.test(sinOpciones(`${n.tipo || ''} ${n.nombre}. ${bio}`)) || (esVegano(b) && !(confia && publicacionesDe(n).filter((p) => hablaDeCarne(p.texto)).length >= 2)),
+    folio: n.folio, nombre: conSusAcentos(n.nombre), giro: giroReal({ nombre: n.nombre, giro_texto: b.negocio?.giro_texto, tipo: n.tipo, giro: n.giro, subtipo: b.negocio?.subtipo }), giro_clave: n.giro || '', ...(esSalon({ giro: n.giro, tipo: n.tipo, giro_texto: b.negocio?.giro_texto }) ? { belleza: true } : {}), vegano: /vegan|vegetarian/i.test(sinOpciones(`${n.tipo || ''} ${n.nombre}. ${bio}`)) || (esVegano(b) && !(confia && publicacionesDe(n).filter((p) => hablaDeCarne(p.texto)).length >= 2)),
     productos: (b.oferta?.items || []).map((x) => ({ nombre: limpio(x.nombre, 90), detalle: limpio(x.descripcion_corta || x.descripcion, 200) })).filter((x) => x.nombre),
     diferenciador: limpio(b.oferta?.diferenciador, 300), historia: limpio(b.confianza?.historia_corta, 500),
     resenas: (b.confianza?.testimonios || []).map((t) => ({ texto: limpio(t.texto, 400), nombre: limpio(t.nombre, 40) })).filter((t) => t.texto),
