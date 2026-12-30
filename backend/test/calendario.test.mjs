@@ -24,22 +24,37 @@ after(async () => { if (base) { const { poolFor } = await import('../src/db.js')
 const pub = (dia, extra = {}) => ({ dia, imagen: `https://x.mx/${dia}.jpg`, texto: `Texto ${dia}`, ...extra });
 const datos = (extra = {}) => ({ referencia: 'entrevista:1:2027-02', negocio: 'Panadería <b>Sol</b>', mes: '2027-02', color: '#ffee00', publicaciones: [pub(2), pub(1, { video: 'https://x.mx/1.mp4' })], ...extra });
 
-test('planes: $600 al mes, 3 meses $1,350 (7.50 por publicación) y 1 año $3,600 (5 pesos)', () => {
-  assert.deepEqual(cal.PLANES.map((p) => [p.clave, p.total, p.al_mes, p.ahorro, p.por_publicacion]),
-    [['mes', 600, 600, 0, 10], ['trimestre', 1350, 450, 450, 7.5], ['anio', 3600, 300, 3600, 5]]);
+test('planes: el día que los ve, 3 meses $1,350 (7.50 por publicación) y 1 año $4,320 (6 pesos); desde el siguiente, $1,800 y $7,200 (10 pesos)', async () => {
+  const { PLANES_NORMALES } = await import('../src/calendario/precio_del_dia.js'), ve = (l) => l.map((p) => [p.clave, p.total, p.al_mes, p.ahorro, p.por_publicacion, p.con_regalo.meses, p.con_regalo.al_mes, p.con_regalo.ahorro, Boolean(p.conviene)]);
+  assert.deepEqual(ve(cal.PLANES), [['mes', 600, 600, 0, 10, 1, 600, 0, false], ['trimestre', 1350, 450, 450, 7.5, 4, 337.5, 1050, false], ['anio', 4320, 360, 2880, 6, 13, 332, 3480, true]]);
+  assert.deepEqual(ve(PLANES_NORMALES), [['mes', 600, 600, 0, 10, 1, 600, 0, false], ['trimestre', 1800, 600, 0, 10, 4, 450, 600, false], ['anio', 7200, 600, 0, 10, 13, 554, 600, false]], 'al precio normal 3 meses sale más barato por mes: no se dice que 1 año conviene');
 });
 
-test('el plan de 3 meses se lee $1,350 y $7.50, con los centavos completos, en la página y en el pago de prueba', async () => {
-  const { peso } = await import('../src/prospectos/oferta.js'), P = await import('../src/calendario/pagina.js'), t = cal.planDe('trimestre'), c = { ...cal.validar(datos()), token: 'x' };
-  assert.deepEqual([t.total, t.por_publicacion, t.con_regalo.al_mes, 1440, 600, 300].map(peso), ['$1,350', '$7.50', '$337.50', '$1,440', '$600', '$300']);
-  assert.deepEqual([cal.planDe('anio').con_regalo.al_mes, cal.planDe('anio').total].map(peso), ['$277', '$3,600'], 'el de 1 año queda igual');
-  const h = P.paginaPlan(c, cal.PLANES, {}); assert.match(h, /<b>\$1,350<\/b> en un solo pago[\s\S]*Son 4 meses a \$337\.50 cada uno\./); assert.doesNotMatch(h, /1,440|\$360|337\.5 /);
-  assert.match(P.paginaPagoPrueba(c, t), /\$1,350/);
+test('la página dice los precios del día con su límite y, al día siguiente, los normales sin anunciar descuento', async () => {
+  const P = await import('../src/calendario/pagina.js'), { oferta } = await import('../src/calendario/precio_del_dia.js'), c = { ...cal.validar(datos()), token: 'x' };
+  const de = (ahora, desde = '2026-12-30T17:00:00Z') => oferta({ desde, ahora: new Date(ahora) }), pinta = (o) => P.paginaPlan(c, o.planes, { oferta: o }), tarjetas = (h) => h.slice(h.indexOf('class="limite"'), h.indexOf('</main>') < 0 ? undefined : h.indexOf('</main>'));
+  const hoy = pinta(de('2026-12-31T05:59:59Z')), luego = pinta(de('2026-12-31T06:00:00Z'));
+  for (const s of ['<b>Precio de hoy, hasta las 11:59 PM</b> (hora de Mérida). Mañana, 1 año cuesta $7,200 y 3 meses $1,800.', '<b>$4,320</b> en un solo pago', 'Mañana cuesta $7,200', 'Son 13 meses a $332 cada uno. Ahorras $3,480 contra pagar mes a mes.', '<b>$1,350</b> en un solo pago', 'Mañana cuesta $1,800', 'Son 4 meses a $337.50 cada uno.', '<b>$600</b> hoy', 'El que más conviene', 'data-plan="anio" data-total="4320"']) assert.ok(hoy.includes(s), s);
+  for (const s of ['fue solo por el día en que viste los planes, el 30 de diciembre. Estos son sus precios normales.', '<b>$7,200</b> en un solo pago', 'Son 13 meses a $554 cada uno. Ahorras $600 contra pagar mes a mes.', '<b>$1,800</b> en un solo pago', 'Son 4 meses a $450 cada uno.', '<b>$600</b> hoy', 'data-plan="anio" data-total="7200"']) assert.ok(luego.includes(s), s);
+  assert.doesNotMatch(tarjetas(luego), /Mañana|11:59|Precio de hoy|4,320|1,350|conviene/); assert.match(luego, /const FIN=0,/); assert.match(hoy, /const FIN=Date\.now\(\)\+2500,/, 'se recarga sola a la medianoche');
+  for (const h of [hoy, luego, P.paginaCalendario(c, cal.PLANES, { oferta: de('2026-12-30T18:00:00Z') })]) { assert.doesNotMatch(h, /3,600|\$277|4,200/); for (const [, js] of h.matchAll(/<script>([^]*?)<\/script>/g)) new Function(js); }
+  assert.match(P.paginaPagoPrueba(c, de('2026-12-30T18:00:00Z').planDe('trimestre')), /\$1,350/);
+  // La muestra enseña los dos momentos.
+  assert.match(await (await app.request('/calendario/ejemplo/plan')).text(), /\$4,320/); assert.match(await (await app.request('/calendario/ejemplo/plan?ver=despues')).text(), /<b>\$7,200<\/b>/);
+});
+
+test('el día termina a la medianoche de Mérida, sea cual sea la hora a la que los vio', async () => {
+  const { oferta, finDelDia } = await import('../src/calendario/precio_del_dia.js');
+  for (const [vio, fin] of [['2026-12-30T06:00:00Z', '2026-12-31T06:00:00.000Z'], ['2026-12-30T17:00:00Z', '2026-12-31T06:00:00.000Z'], ['2026-12-31T05:59:59Z', '2026-12-31T06:00:00.000Z'], ['2026-12-31T06:00:00Z', '2027-01-01T06:00:00.000Z'], ['2027-07-01T02:00:00Z', '2027-07-01T06:00:00.000Z']]) {
+    assert.equal(finDelDia(vio).toISOString(), fin, vio);
+    assert.equal(oferta({ desde: vio, ahora: new Date(Date.parse(fin) - 1) }).planDe('anio').total, 4320); assert.equal(oferta({ desde: vio, ahora: new Date(fin) }).planDe('anio').total, 7200); assert.equal(oferta({ desde: vio, ahora: new Date(Date.parse(fin) + 9e9) }).dia, false);
+  }
+  assert.equal(oferta({ ahora: new Date('2026-12-30T17:00:00Z') }).dia, true, 'quien no los ha visto tiene su día completo');
 });
 
 test('una sola red: $300 al mes, aparte de los tres planes y debajo de ellos', async () => {
   assert.deepEqual(cal.UNA_RED.map((p) => [p.clave, p.red, p.total, p.meses, p.por_publicacion]), [['una_facebook', 'facebook', 300, 1, 10], ['una_instagram', 'instagram', 300, 1, 10]]);
-  assert.equal(cal.planDe('una_instagram').nombre, 'Una sola red, Instagram'); assert.equal(cal.planDe('una_tiktok'), null); assert.equal(cal.planDe('anio').total, 3600);
+  assert.equal(cal.planDe('una_instagram').nombre, 'Una sola red, Instagram'); assert.equal(cal.planDe('una_tiktok'), null); assert.equal(cal.planDe('anio').total, 4320);
   for (const h of [await (await app.request('/calendario/ejemplo/plan')).text(), await (await app.request('/calendario/ejemplo')).text()]) {
     const tarjetas = h.match(/<div class="planes">.*?<\/article><\/div>/s)[0];
     assert.deepEqual([...tarjetas.matchAll(/data-plan="(\w+)"/g)].map((x) => x[1]), ['anio', 'trimestre', 'mes']); assert.doesNotMatch(tarjetas, /\$300\b|sola red/);
@@ -124,7 +139,9 @@ test('ciclo completo con Postgres', { skip: !PG && 'sin PRUEBAS_PG_URL' }, async
   assert.equal((await ev({ tipo: 'dia', dia: 20 })).status, 400);
   assert.equal((await ev({ tipo: 'plan', plan: 'gratis' })).status, 400);
   assert.deepEqual(await (await ev({ tipo: 'plan', plan: 'mes' })).json(), { ok: true, pago: 'https://pago.mx/mes' });
-  assert.deepEqual(await (await ev({ tipo: 'plan', plan: 'anio' })).json(), { ok: true, pago: null });
+  assert.match((await (await ev({ tipo: 'plan', plan: 'anio' })).json()).pago, new RegExp(`^/calendario/${uno.token}\\?v=\\d+#planes$`), 'una página de antes, que no dice qué precio enseñaba, se vuelve a pedir');
+  assert.notEqual((await cal.leer(uno.token)).plan, 'anio', 'y no cuenta como elegido');
+  assert.deepEqual(await (await ev({ tipo: 'plan', plan: 'anio', total: 4320 })).json(), { ok: true, pago: null });
   const c = await cal.leer(uno.token);
   assert.ok(c.abierto && c.planes_vistos && c.plan_elegido);
   assert.deepEqual(c.dias_vistos, [1]); assert.equal(c.plan, 'anio');

@@ -3,7 +3,7 @@
 // Antes de encenderlo se comprueba con la llave que usa el sitio, sin cobrar nada: se abre un pago de cada plan, se revisa que
 // Stripe lo guardó con su monto, se cierra sin pagar y se espera a que llegue su aviso con la firma buena. Si algo no cuadra,
 // el interruptor se queda apagado.
-import { PLANES, UNA_RED } from '../calendario/index.js';
+import { PLANES, PLANES_NORMALES, UNA_RED } from '../calendario/precio_del_dia.js';
 import * as pdb from '../prospectos/db.js';
 import { cambiar, interruptores } from '../prospectos/automaticos.js';
 import { cuerpoPago } from './venta.js';
@@ -89,7 +89,7 @@ export async function comprobarUnaRedUnaVez({ q = pdb.q, comprobar = comprobarCo
 /**
  * Lo que ve un cliente de verdad: con el cobro encendido, elegir cada plan en el calendario de un negocio real abre Stripe con su
  * monto. Usa el mismo camino que su botón, pero no anota nada en el negocio, no avisa a nadie y la referencia del pago no es la
- * suya. Tocar dos veces debe abrir el mismo pago. Las ligas quedan abiertas `abiertaMs` para verlas y luego se cierran sin pagar.
+ * suya. Cada plan se abre con el precio del día en que se ven; con `desde`, con el de ese día. Tocar dos veces debe abrir el mismo pago. Las ligas quedan abiertas `abiertaMs` para verlas y luego se cierran sin pagar.
  */
 export async function comprobarCalendario(cal, { stripe = null, ahora = new Date(), abiertaMs = 0, de = PLANES, log = (t) => console.log(`[mes] ${t}`) } = {}) {
   stripe ||= await import('../dominio/stripe.js');
@@ -100,9 +100,9 @@ export async function comprobarCalendario(cal, { stripe = null, ahora = new Date
     return stripe.crearSesion(x, `comprobacion-${llave}`);
   };
   for (const p of de) {
-    const r = { plan: p.clave, ok: false };
+    const r = { plan: p.clave, ok: false }, desde = p.desde ?? null;
     try {
-      const a = await V.pagar(cal, p.clave, { crear, ahora, anotar: false }), b = await V.pagar(cal, p.clave, { crear, ahora: new Date(+ahora + 1000), anotar: false });
+      const a = await V.pagar(cal, p.clave, { crear, ahora, anotar: false, desde }), b = await V.pagar(cal, p.clave, { crear, ahora: new Date(+ahora + 1000), anotar: false, desde });
       r.sesion = a?.sesion || null; r.url = a?.url || null;
       const g = r.sesion ? await stripe.obtenerCheckout(r.sesion) : {};
       r.hoy = g.amount_total == null ? null : g.amount_total / 100;
@@ -127,32 +127,35 @@ export async function comprobarCalendarioUnaVez(folio, mes, o = {}) {
   return comprobarCalendario(cal, { abiertaMs: 10 * 60000, ...o });
 }
 
-/** Clientes de verdad con el plan de 3 meses: quién ya lo pagó y quién tiene una liga abierta, con lo que cobra. Solo lee; a nadie se le cambia nada. */
-export async function conTrimestre({ q = pdb.q, stripe = null } = {}) {
-  const filas = (await q(`SELECT folio, pago_estado, pago_sesion, plan_hasta FROM prospeccion.negocios WHERE NOT prueba AND plan_clave='trimestre' AND pago_estado IS NOT NULL ORDER BY folio`)).rows, out = [];
-  if (filas.length) stripe ||= await import('../dominio/stripe.js');
+/** Negocios de verdad que ya vieron los planes, eligieron uno o tienen una liga de pago, con lo que cobra esa liga. Solo lee; a nadie se le cambia nada. */
+export async function yaVieronPlanes({ q = pdb.q, stripe = null } = {}) {
+  const filas = (await q(`SELECT n.folio, n.pago_estado, n.pago_sesion, n.plan_clave, n.plan_hasta, m.planes_vistos_en, m.planes_en, m.plan FROM prospeccion.negocios n
+    LEFT JOIN LATERAL (SELECT max(planes_vistos_en) AS planes_vistos_en, max(planes_en) AS planes_en, max(plan) AS plan FROM prospeccion.meses WHERE negocio_id=n.id) m ON true
+    WHERE NOT n.prueba AND (m.planes_vistos_en IS NOT NULL OR m.planes_en IS NOT NULL OR m.plan IS NOT NULL OR n.pago_estado='liga_enviada' OR (n.plan_clave IS NOT NULL AND n.pago_estado IS NOT NULL)) ORDER BY n.folio`)).rows, out = [];
+  if (filas.some((f) => f.pago_sesion)) stripe ||= await import('../dominio/stripe.js');
   for (const f of filas) {
     const s = f.pago_sesion ? await stripe.obtenerCheckout(f.pago_sesion).catch(() => null) : null;
-    out.push({ folio: f.folio, estado: f.pago_estado, liga: s?.status || null, monto: s?.amount_total == null ? null : s.amount_total / 100, hasta: f.plan_hasta || null });
+    out.push({ folio: f.folio, vio: f.planes_vistos_en || null, mensaje: f.planes_en || null, eligio: f.plan || null, estado: f.pago_estado, plan: f.plan_clave, liga: s?.status || null, monto: s?.amount_total == null ? null : s.amount_total / 100, hasta: f.plan_hasta || null });
   }
   return out;
 }
 /**
- * El plan de 3 meses a $1,350 (29-dic-2026), ya con el cobro encendido: abre su pago por el mismo camino que un cliente, revisa cuánto
- * pide Stripe, deja la liga abierta 15 minutos para verla y la cierra sin pagar. No enciende nada ni toca a ningún negocio. Se repite
- * en cada arranque hasta que pase una vez.
+ * Los precios del día (30-dic-2026), ya con el cobro encendido: por el mismo camino que un cliente abre el pago de 1 año y de 3 meses, el del día
+ * en que ve los planes y el del día siguiente, revisa cuánto pide Stripe, deja las ligas abiertas 15 minutos para verlas y las cierra sin pagar.
+ * No enciende nada ni toca a ningún negocio. Se repite en cada arranque hasta que pase una vez.
  */
-export async function comprobarTrimestreUnaVez(folio, mes, { q = pdb.q, buscar = null, comprobar = comprobarCalendario, clientes = conTrimestre, log = console.log, ...o } = {}) {
+export async function comprobarPreciosDelDiaUnaVez(folio, mes, { q = pdb.q, buscar = null, comprobar = comprobarCalendario, vieron = yaVieronPlanes, log = console.log, ahora = new Date(), ...o } = {}) {
   if (q === pdb.q && !pdb.activo()) return null;
   if (!(await interruptores({ q, fresco: true })).cobro_planes) return null;
-  const clave = 'trimestre_1350_comprobado';
+  const clave = 'precios_del_dia_comprobados';
   if ((await q('SELECT 1 FROM prospeccion.config WHERE clave=$1', [clave])).rows.length) return null;
-  log('[mes] plan de 3 meses, clientes de verdad que ya lo tenían:', JSON.stringify(await clientes({ q }).catch((e) => ({ error: String(e.message).slice(0, 200) }))));
+  log('[planes] negocios de verdad que ya los vieron o tienen una liga:', JSON.stringify(await vieron({ q }).catch((e) => ({ error: String(e.message).slice(0, 200) }))));
   buscar ||= async () => (await (await import('../entrevista/db.js')).q('SELECT * FROM calendarios WHERE referencia=$1', [`prospecto:${folio}:${mes}`])).rows[0];
   const cal = await buscar();
-  if (!cal) { log('[mes] plan de 3 meses: no hay calendario para comprobarlo'); return null; }
-  const [r] = await comprobar(cal, { abiertaMs: 15 * 60000, de: PLANES.filter((p) => p.clave === 'trimestre'), ...o });
-  if (r?.ok) await q('INSERT INTO prospeccion.config (clave, valor) VALUES ($1,$2) ON CONFLICT DO NOTHING', [clave, new Date().toISOString()]);
-  log(`[mes] plan de 3 meses: ${r?.ok ? `Stripe pide ${r.hoy}` : 'NO pasó'}`, JSON.stringify({ ...r, url: undefined }));
-  return r;
+  if (!cal) { log('[planes] no hay calendario para comprobar los precios'); return null; }
+  const ayer = new Date(+ahora - 86400e3), unPago = (l) => l.filter((p) => p.meses > 1);
+  const r = await comprobar(cal, { abiertaMs: 15 * 60000, ahora, de: [...unPago(PLANES), ...unPago(PLANES_NORMALES).map((p) => ({ ...p, desde: ayer }))], ...o }), ok = r.length === 4 && r.every((x) => x.ok);
+  if (ok) await q('INSERT INTO prospeccion.config (clave, valor) VALUES ($1,$2) ON CONFLICT DO NOTHING', [clave, new Date().toISOString()]);
+  log(`[planes] precios ${ok ? 'bien en Stripe' : 'NO pasaron'}: el día ${r.slice(0, 2).map((x) => `${x.plan} ${x.hoy}`).join(', ')}; después ${r.slice(2).map((x) => `${x.plan} ${x.hoy}`).join(', ')}`, ok ? '' : JSON.stringify(r.map((x) => ({ ...x, url: undefined }))));
+  return { ok, planes: r };
 }
