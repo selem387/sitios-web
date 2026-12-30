@@ -319,6 +319,13 @@ test('Del anuncio a su liga', { skip: !PG && 'sin PRUEBAS_PG_URL' }, async (t) =
     await gastoDe({ otros: 1 }); assert.ok(!(await F2.frenadosAnuncio()).includes(n.folio)); await gastoDe({ otros: 2.9 }); assert.ok((await F2.frenadosAnuncio()).includes(n.folio)); await gastoDe(m2.gasto);
     // Los textos que esperan su video se pueden leer sin gastar, una sola vez.
     const lee = [], mos = { clave: 'textos', cel: '0000000009' }; assert.equal(await E.mostrarTextos(mos, { log: (x) => lee.push(x) }), 2); assert.equal(lee.length, 3); assert.match(lee[0], /\] 2 reescribir .*\[1\] x \/ No pasó\./); assert.match(lee[2], /2 sin video; .*gasto [\d.]+ USD/); assert.equal(await E.mostrarTextos(mos), null); assert.deepEqual((await mesDe()).publicaciones, m2.publicaciones);
+    // Los corregidos a mano se ponen solo mientras el mes no puede gastar, sin tocar los demás y una sola vez.
+    const am = { clave: 'a_mano', cel: '0000000009', textos: [2, 3].map((x) => ({ n: x, tema: `nuevo ${x}`, texto: `Texto ${x}`, escenas: [{ foto: '1', pantalla: 'a', voz: 'b' }], cta: { titulo: 'c', accion: 'd', voz: 'e' } })) }, pone = [];
+    assert.equal(await E.ponerTextos(am), null, 'todavía puede gastar'); assert.deepEqual((await mesDe()).publicaciones, m2.publicaciones); await gastoDe({ otros: 2.9 });
+    assert.equal(await E.ponerTextos({ ...am, textos: [{ ...am.textos[0], n: 7 }] }, { log: (x) => pone.push(x) }), null); assert.match(pone[0], /7 ya tienen su video/);
+    assert.deepEqual(await E.ponerTextos(am, { log: (x) => pone.push(x) }), [2, 3]); assert.equal(await E.ponerTextos(am), null, 'una sola vez'); const m3 = await mesDe(); assert.equal(m3.estado, 'videos'); assert.deepEqual(m3.gasto, { otros: 2.9 });
+    for (const p of m3.publicaciones) { if ([2, 3].includes(p.n)) assert.deepEqual([p.estado, p.texto, p.nota, p.en_lote], ['pendiente', `Texto ${p.n}`, undefined, undefined]); else assert.deepEqual(p, m2.publicaciones[p.n - 1]); }
+    await gastoDe(m2.gasto);
     assert.equal((await fila('0000000009')).estado, 'ensayado'); assert.equal(wa.length, wa0); assert.equal(tg.length, tg0);
     // Con poco presupuesto no empieza las publicaciones: se detiene antes de pagarlas a medias.
     await q(`UPDATE prospeccion.anuncios SET estado='persona', gasto='{"otros":2.2}' WHERE cel='0000000009'`); await E.seguirEnsayo({ clave: 'seguir2', cel: '0000000009' }, hacer);

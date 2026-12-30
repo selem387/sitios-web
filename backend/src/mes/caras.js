@@ -6,6 +6,7 @@
 //   - si no hay lugar, esa escena sale sin letrero: la voz y los subtítulos la cuentan (plantillas.js, armarPieza).
 // El revisor (revisor.js, criterio "cara") mira el video terminado: si aun así tapa una, se hace con otro estilo.
 import { pedirJSON } from '../entrevista/claude.js';
+import { listaDe } from './guion.js';
 
 const ALTO = 1920, ANCHO = 1080, AIRE = 25;
 const num = (x) => (Number.isFinite(Number(x)) && x !== null && x !== '' ? Number(x) : null);
@@ -21,9 +22,10 @@ export function franja(x) {
 }
 const medirFoto = async (url) => { const r = await fetch(url, { signal: AbortSignal.timeout(30000) }); if (!r.ok) throw new Error(`foto ${r.status}`); const m = await (await import('sharp')).default(Buffer.from(await r.arrayBuffer())).metadata(); return (m.orientation || 1) >= 5 ? { ancho: m.height, alto: m.width } : { ancho: m.width, alto: m.height }; };
 
+const VECES = 3;
 /** Anota en cada foto dónde está la cara (foto.cara: { arriba, abajo } o null) y cuánto mide. Solo las que no la tienen. Cambia fotos. → cuántas se miraron */
 export async function verCaras(fotos, { pedir = pedirJSON, medir = medirFoto, log = () => {} } = {}) {
-  const faltan = fotos.filter((f) => f.cara === undefined && f.url);
+  const faltan = fotos.filter((f) => f.cara === undefined && f.url && (f.cara_veces || 0) < VECES);
   for (let i = 0; i < faltan.length; i += 6) {
     const lote = faltan.slice(i, i + 6);
     const r = await pedir({ system: `Miras fotos para saber dónde se les puede poner un letrero sin taparle la cara a nadie.
@@ -34,10 +36,14 @@ De cada foto di si se ve la cara de una persona y dónde queda, de arriba abajo:
 Si hay varias caras, abarca de la más alta a la más baja. Una persona en un cartel o en un espejo también cuenta.`,
       contenido: [...lote.flatMap((f) => [{ type: 'text', text: `Foto ${f.id}:` }, { type: 'image', source: { type: 'url', url: f.url } }]), { type: 'text', text: `Di dónde queda la cara en estas ${lote.length} fotos.` }],
       schema: { type: 'object', required: ['fotos'], properties: { fotos: { type: 'array', items: { type: 'object', required: ['id', 'hay', 'arriba', 'abajo'], properties: { id: { type: 'string' }, hay: { type: 'boolean' }, arriba: { type: 'number' }, abajo: { type: 'number' } } } } } }, max_tokens: 900, timeoutMs: 120000 });
-    const l = Array.isArray(r?.data?.fotos) ? r.data.fotos : [], por = new Map(l.map((x) => [String(x?.id).replace(/\D/g, ''), x]));
+    // Como en las demás preguntas, la lista puede llegar como texto o dentro de otro objeto. Hasta el 30-dic se descartaba así: nadie supo dónde estaba ninguna cara y se volvía a preguntar en cada vuelta.
+    const l = listaDe(r?.data, 'fotos'), por = new Map(l.map((x) => [String(x?.id).replace(/\D/g, ''), x]));
+    // Las numera de 1 a 6 en vez de con su clave: si contestó por todas, van en el orden en que se le dieron.
+    if (l.length === lote.length && !lote.some((f) => por.has(String(f.id)))) lote.forEach((f, k) => por.set(String(f.id), l[k]));
+    if (!lote.some((f) => por.has(String(f.id)))) log(`caras: no se entendió ${JSON.stringify(r?.data ?? null).slice(0, 300)}`);
     await Promise.all(lote.map(async (f) => {
       const x = por.get(String(f.id));
-      if (!x) return; // no contestó sobre esta: se le pregunta la próxima vez
+      if (!x) { f.cara_veces = (f.cara_veces || 0) + 1; return; } // no contestó sobre esta: se le pregunta otra vez, sin pasar de tres; si no, lo ve el revisor
       f.cara = franja(x);
       if (f.cara && !(f.ancho && f.alto)) Object.assign(f, await medir(f.url).catch((e) => { log(`foto ${f.id}: ${e.message}`); return {}; }));
       log(`foto ${f.id}: ${f.cara ? `cara de ${Math.round(f.cara.arriba * 100)}% a ${Math.round(f.cara.abajo * 100)}%, ${f.ancho || '?'}x${f.alto || '?'}` : 'sin cara que cuidar'}`);

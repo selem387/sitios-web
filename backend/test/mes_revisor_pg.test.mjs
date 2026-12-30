@@ -149,6 +149,16 @@ test('Mes con revisor', { skip: !PG && 'sin PRUEBAS_PG_URL' }, async (t) => {
     const l = (await fila(x)).publicaciones; assert.equal(k, k0, 'la IA no escribió'); assert.deepEqual(l.map((p) => p.texto).sort(), mano.map((p) => p.texto).sort()); assert.ok(l.every((p) => p.estado === 'lista'), 'lo que solo se arregla escribiendo se anota');
     await q('DELETE FROM prospeccion.meses');
   });
+  await t.test('las que una persona escribe en un mes ya terminado van directo a su video; las demás no se tocan', async () => {
+    juicio = () => ({}); const x = (await G.encargar(2, { mes: '2027-06', flotante: true })).id; let r; for (let i = 0; i < 8 && r?.estado !== 'listo'; i++) { r = await I.pasada({ deps }); await vencer(x); }
+    const antes = (await fila(x)).publicaciones, k0 = k, van = [2, 5], textos = van.map((n) => ({ n, angulo: 'producto', tema: `a mano ${n}`, fuente: { cita: 'foto 1' }, texto: `Lo escribió una persona, ${n === 2 ? 'uno' : 'otro'}.`, escenas: [{ foto: '1', pantalla: 'Hola *ya*', voz: 'uno dos tres' }, { foto: '2', pantalla: 'Otra', voz: 'uno dos tres' }], cta: { titulo: 'Ven', accion: 'Escríbenos', voz: 'Escríbenos ya.' } }));
+    const pubs = structuredClone(antes); pubs[1].estado = 'fallo'; pubs[4].estado = 'reescribir'; assert.deepEqual(G.ponerAMano(pubs, textos), van); assert.ok(van.every((n) => pubs[n - 1].estado === 'pendiente' && !pubs[n - 1].video));
+    await q(`UPDATE prospeccion.meses SET estado='videos', publicaciones=$2 WHERE id=$1`, [x, JSON.stringify(pubs)]); piezas = [];
+    juicio = (y, cual) => (cual === 'guion' ? { gancho: 'no' } : y.includes('Lo escribió una persona') ? { gancho: 'podría ser mejor' } : {}); await G.preparar(x, { deps: { ...deps, oir: async () => null }, log: () => {} });
+    const l = (await fila(x)).publicaciones; assert.equal(k, k0, 'la IA no escribió'); assert.equal(piezas.length, 2, 'solo esos dos videos');
+    for (const p of l) { if (van.includes(p.n)) { assert.equal(p.estado, 'lista'); assert.ok(p.formato && p.video); assert.equal(p.texto, textos.find((y) => y.n === p.n).texto); } else assert.deepEqual([p.estado, p.video, p.texto], [antes[p.n - 1].estado, antes[p.n - 1].video, antes[p.n - 1].texto]); }
+    juicio = () => ({}); await q('DELETE FROM prospeccion.meses');
+  });
   await t.test('una sola que el revisor nunca contesta no detiene el mes, ni se paga dos veces lo que ya se oyó', async () => {
     juicio = () => ({}); const x = (await G.encargar(3, { mes: '2027-07', flotante: true })).id; let mala = null, oidas = 0;
     const calla = { ...deps, oir: async (u) => { oidas++; return deps.oir(u); }, revisarPieza: async (p, ...a) => { mala ||= p.tema; return p.tema === mala ? null : deps.revisarPieza(p, ...a); } };
