@@ -8,7 +8,7 @@
 import cron from 'node-cron';
 import * as pdb from './db.js';
 import { SEBASTIAN, ZONA, chatsDe, fechaLocal, migrarReporte, nombreDia } from './reporte_diario.js';
-import { desdeCuando, hechosDe, pasadaLecturas, queVio, renglones } from './que_vio.js';
+import { desdeCuando, hechosDe, loQueVe, pasadaLecturas, queVio, renglones } from './que_vio.js';
 
 export const HORA = 7;
 export const DIAS = 30;
@@ -19,12 +19,12 @@ const N = (n, uno, varios) => `${n} ${n === 1 ? uno : varios}`;
 
 /** Los negocios del reporte con lo que hicieron. desde: el reporte anterior; lo que pasó después es novedad. En el primero, todo lo de esos 30 días. */
 export async function datos({ ahora = new Date(), desde = new Date(+ahora - DIAS * DIA), q = pdb.q } = {}) {
-  const { SQL_NEGOCIOS, etapaDe, migrarNegocios, salioEl } = await import('./negocios.js'), { paraNegocio, visibles } = await import('./rutas.js');
+  const { SQL_NEGOCIOS, etapaDe, migrarNegocios, salioEl } = await import('./negocios.js'), { visibles } = await import('./rutas.js');
   await migrarNegocios({ q });
   const filas = (await q(SQL_NEGOCIOS)).rows.filter((f) => f.enviado_en && !f.prueba && !f.agencia), hechos = await hechosDe(filas.map((f) => f.id), { q }), d0 = await desdeCuando({ q });
   const out = [];
   for (const f of filas) {
-    const v = queVio(f, hechos.get(f.id), { total: paraNegocio(f).length, desde: d0 }), en = salioEl(f) || new Date(f.enviado_en), nuevo = Boolean(v.ultimo && v.ultimo > desde);
+    const v = queVio(f, hechos.get(f.id), { orden: await loQueVe(f), desde: d0 }), en = salioEl(f) || new Date(f.enviado_en), nuevo = Boolean(v.ultimo && v.ultimo > desde);
     if (ahora - en > DIAS * DIA && !nuevo) continue;
     const et = etapaDe(f, visibles(f).length, { ahora });
     out.push({ folio: f.folio, nombre: f.nombre, en, v, nuevo, llamar: Boolean(et.llamar), cliente: et.e === 'clientes' });
@@ -34,6 +34,14 @@ export async function datos({ ahora = new Date(), desde = new Date(+ahora - DIAS
 
 const ficha = (x) => `${x.nombre} (mensaje del ${dia(x.en)}${x.cliente ? ', ya es cliente' : x.llamar ? ', por llamar' : ''})\n${renglones(x.v).map(([a, b]) => `${a}: ${b}`).join('\n')}`;
 
+/** Con muchos negocios, los que no han hecho nada van solo por su nombre, para que el reporte se pueda leer. */
+export const MUCHOS = 25;
+function fichas(resto) {
+  const nada = resto.length > MUCHOS ? resto.filter((x) => !x.v.ultimo && x.v.abrio.v === 'no' && x.v.dijo.v !== 'si') : [], out = resto.filter((x) => !nada.includes(x)).map(ficha);
+  for (let i = 0; i < nada.length; i += 40) out.push(`${i ? 'Siguen los que no la han abierto' : `No consta que hayan leído el mensaje, abierto la liga ni contestado (${nada.length})`}:\n${nada.slice(i, i + 40).map((x) => x.nombre.slice(0, 80)).join(', ')}`);
+  return out;
+}
+
 /** El texto, partido en mensajes que Telegram acepta. Un negocio nunca queda partido en dos. */
 export function textos(xs, { ahora = new Date(), primero = false } = {}) {
   const cab = `Reporte de la mañana\n${mayus(nombreDia(ahora))}`;
@@ -41,35 +49,46 @@ export function textos(xs, { ahora = new Date(), primero = false } = {}) {
   const cuenta = (que, texto) => { const si = xs.filter((x) => x.v[que].v === 'si').length, ns = xs.filter((x) => x.v[que].v === 'no_se').length; return `${texto}: ${si}${ns ? `, y de ${ns} no se sabe` : ''}`; };
   const no = xs.filter((x) => x.v.dijo.no), nuevos = xs.filter((x) => x.nuevo), resto = xs.filter((x) => !x.nuevo);
   const partes = [`${cab}\n\n${N(xs.length, 'negocio con el mensaje enviado', 'negocios con el mensaje enviado')}\n${[cuenta('leyo', 'Lo leyeron'), cuenta('abrio', 'Abrieron la liga'), cuenta('paginas', 'Abrieron alguna página'), cuenta('publicaciones', 'Vieron publicaciones'),
-    `Contestaron: ${xs.filter((x) => x.v.dijo.v === 'si').length}`, `Dijeron que no: ${no.length}${no.length ? ` (${no.map((x) => x.nombre).join(', ')})` : ''}`, `Por llamar: ${xs.filter((x) => x.llamar).length}`].join('\n')}`];
+    cuenta('dijo', 'Contestaron'), `Dijeron que no: ${no.length}${no.length ? ` (${no.map((x) => x.nombre).join(', ')})` : ''}`, `Por llamar: ${xs.filter((x) => x.llamar).length}`].join('\n')}`];
   if (nuevos.length) partes.push(`${primero ? 'Ya hicieron algo' : 'Con novedad desde el reporte anterior'} (${nuevos.length})`, ...nuevos.map(ficha));
-  if (resto.length) partes.push(nuevos.length ? `${primero ? 'Todavía no hacen nada' : 'Sin novedad'} (${resto.length})` : primero ? 'Todavía ninguno ha hecho algo que conste.' : 'Ninguno hizo algo nuevo desde el reporte anterior.', ...resto.map(ficha));
+  if (resto.length) partes.push(nuevos.length ? `${primero ? 'Todavía no hacen nada' : 'Sin novedad'} (${resto.length})` : primero ? 'Todavía ninguno ha hecho algo que conste.' : 'Ninguno hizo algo nuevo desde el reporte anterior.', ...fichas(resto));
   const out = [''];
   for (const p of partes.map((x) => x.slice(0, TOPE))) { if (out.at(-1) && out.at(-1).length + p.length + 2 > TOPE) out.push(p); else out[out.length - 1] += `${out.at(-1) ? '\n\n' : ''}${p}`; }
   return out;
 }
 
-/** El de hoy, una sola vez por fecha aunque haya dos contenedores. Solo a Sebastián. */
-export async function reporteDeLaManana({ ahora = new Date(), q = pdb.q, enviar = null, preguntar = pasadaLecturas } = {}) {
+const espera = (ms) => new Promise((r) => setTimeout(r, ms));
+/** Un mensaje, con dos intentos más si Telegram no contesta. */
+async function conInsistencia(enviar, chat, t, pausa) {
+  for (let i = 1; ; i++) try { return await enviar(chat, t); } catch (e) { if (i === 3) throw e; await espera(pausa * i); }
+}
+/**
+ * El de hoy, una sola vez por fecha aunque haya dos contenedores. Solo a Sebastián. Todo lo lento va antes de apartar la fecha: si el proceso se
+ * corta ahí, el siguiente arranque lo hace. La fecha queda `empezado` y al final `completo`; si se cortó a la mitad del envío no se repite, se avisa en el registro.
+ */
+export async function reporteDeLaManana({ ahora = new Date(), q = pdb.q, enviar = null, preguntar = pasadaLecturas, pausa = 1200 } = {}) {
   if (!pdb.activo() && q === pdb.q) return { apagado: 'sin base' };
   await migrarReporte({ q });
-  const fecha = fechaLocal(ahora), chats = await chatsDe(SEBASTIAN, { q });
-  if (!chats.length) { console.log('[reporte mañana] Sebastián no tiene ligado el bot'); return { espera: 'sin chat' }; }
-  const anterior = (await q(`SELECT max(valor) AS v FROM prospeccion.config WHERE clave LIKE 'reporte_manana_2%'`)).rows[0]?.v;
-  if (!(await q(`INSERT INTO prospeccion.config (clave, valor) VALUES ($1,$2) ON CONFLICT DO NOTHING RETURNING clave`, [`reporte_manana_${fecha}`, ahora.toISOString()])).rows.length) return { ya: fecha };
-  let xs, ts, llegaron = 0;
+  const clave = `reporte_manana_${fechaLocal(ahora)}`, chats = await chatsDe(SEBASTIAN, { q });
+  if (!chats.length) { console.error('[reporte mañana] no salió: Sebastián no tiene ligado el bot'); return { espera: 'sin chat' }; }
+  const ya = (await q(`SELECT valor FROM prospeccion.config WHERE clave=$1`, [clave])).rows[0];
+  if (ya) { if (!ya.valor.endsWith('completo')) console.error(`[reporte mañana] ${clave} se cortó a la mitad: ${ya.valor}`); return { ya: clave }; }
+  await preguntar({ q }).catch((e) => console.error('[reporte mañana] lecturas', e.message));
+  const anterior = (await q(`SELECT max(split_part(valor, ' ', 1)) AS v FROM prospeccion.config WHERE clave LIKE 'reporte_manana_2%'`)).rows[0]?.v;
+  const xs = await datos({ ahora, q, ...(anterior ? { desde: new Date(anterior) } : {}) }), ts = textos(xs, { ahora, primero: !anterior });
+  enviar ||= (await import('./telegram_revision.js')).enviarTexto;
+  if (!(await q(`INSERT INTO prospeccion.config (clave, valor) VALUES ($1,$2) ON CONFLICT DO NOTHING RETURNING clave`, [clave, `${ahora.toISOString()} empezado`])).rows.length) return { ya: clave };
+  let llegaron = 0;
   try {
-    await preguntar({ q }).catch((e) => console.error('[reporte mañana] lecturas', e.message));
-    xs = await datos({ ahora, q, ...(anterior ? { desde: new Date(anterior) } : {}) }); ts = textos(xs, { ahora, primero: !anterior });
-    enviar ||= (await import('./telegram_revision.js')).enviarTexto;
-    for (const chat of chats) for (const t of ts) { await enviar(chat, t); llegaron++; }
+    for (const chat of chats) for (const t of ts) { if (llegaron) await espera(pausa); await conInsistencia(enviar, chat, t, pausa); llegaron++; }
   } catch (e) {
-    // Si no salió nada, se quita la marca para que lo vuelva a intentar el siguiente arranque.
-    if (!llegaron) await q(`DELETE FROM prospeccion.config WHERE clave=$1`, [`reporte_manana_${fecha}`]);
-    throw e;
+    // Si no salió ninguno, se suelta la fecha para que lo vuelva a intentar el siguiente arranque. Si ya salió alguno, no se repite.
+    if (!llegaron) await q(`DELETE FROM prospeccion.config WHERE clave=$1`, [clave]);
+    throw new Error(`salieron ${llegaron} de ${ts.length * chats.length} mensajes: ${e.message}`);
   }
-  console.log(`[reporte mañana] ${fecha}: ${xs.length} negocios, ${xs.filter((x) => x.nuevo).length} con novedad, ${llegaron} mensajes a Sebastián`);
-  return { fecha, negocios: xs.length, mensajes: llegaron };
+  await q(`UPDATE prospeccion.config SET valor=$2 WHERE clave=$1`, [clave, `${ahora.toISOString()} completo`]);
+  console.log(`[reporte mañana] ${clave}: ${xs.length} negocios, ${xs.filter((x) => x.nuevo).length} con novedad, ${llegaron} mensajes a Sebastián`);
+  return { fecha: fechaLocal(ahora), negocios: xs.length, mensajes: llegaron };
 }
 
 /** La hora local (Ciudad de México, sin horario de verano). */

@@ -30,7 +30,7 @@ test('reporte de la mañana: leyó, abrió, páginas, publicaciones y respuesta 
     await q(`INSERT INTO prospeccion.meses (negocio_id, mes, estado, publicaciones, calendario, listo_en, revisado_en) VALUES ($1,'2027-01','listo',$2,$3,now(),now())`, [n.id, JSON.stringify(pub.map((p) => ({ ...p, estado: 'lista' }))), cal.token]); return cal.token;
   };
   const { Hono } = await import('hono'), app = new Hono();
-  C.registerCalendarioRoutes(app, (f) => async (c) => { const r = await f(c); return r instanceof Response ? r : c.json(r); });
+  let equipo = false; C.registerCalendarioRoutes(app, (f) => async (c) => { const r = await f(c); return r instanceof Response ? r : c.json(r); }, { mira: async () => ({ equipo, operador: equipo }) });
   app.all('*', async (c) => (await R.atender(c, c.req.path.replace(/\/+$/, '') || '/', '', 'timewins.site')) || c.text('No encontrado', 404));
   /** Un navegador: guarda sus cookies y, si la página trae avisos, los manda cuando está a la vista. */
   const navegador = ({ agente = 'Mozilla/5.0 (iPhone; CPU iPhone OS 18_1 like Mac OS X) Safari/604.1', ip = '189.1.1.1', cookies = {} } = {}) => {
@@ -41,7 +41,7 @@ test('reporte de la mañana: leyó, abrió, páginas, publicaciones y respuesta 
     return { cookies, pide, abre: async (ruta) => { const r = await pide(ruta), html = await r.text(); for (const [, u] of html.matchAll(/fetch\('([^']+\/abierta)'/g)) assert.equal((await pide(u, { method: 'POST' })).status, 204); return { r, html }; },
       evento: (tk, ev) => pide(`/calendario/${tk}/evento`, { method: 'POST', body: JSON.stringify(ev), headers: { 'content-type': 'application/json' } }) };
   };
-  const vio = async (folio) => { const f = await N.unNegocio(folio); return Q.queVio(f, (await Q.hechosDe([f.id])).get(f.id), { total: 6, desde: await Q.desdeCuando() }); };
+  const vio = async (folio) => { const f = await N.unNegocio(folio); return Q.queVio(f, (await Q.hechosDe([f.id])).get(f.id), { orden: await Q.loQueVe(f), desde: await Q.desdeCuando() }); };
   const codigoDe = async (n) => (await uno(`SELECT detalle->>'codigo' AS c FROM prospeccion.envios WHERE negocio_id=$1 AND paso=0`, [n.id])).c;
   const manda = async (n) => { await A.marcarEnviado(await N.unNegocio(n.folio), { quien: 'Ana', correo: ANA, comoEstan: true }); return codigoDe(n); };
   let w = 0;
@@ -62,6 +62,8 @@ test('reporte de la mañana: leyó, abrió, páginas, publicaciones y respuesta 
     const pedidos = [], estado = async (id) => { pedidos.push(id); if (id === 'yc-a') return { status: 'read', readTime: new Date().toISOString() }; if (id === 'yc-b') return { status: 'delivered' }; throw new Error('YCloud mensaje 404: {}'); };
     assert.deepEqual(await Q.pasadaLecturas({ estado }), { preguntados: 3, leidos: 1, recibidos: 1, sin_dato: 1, sin_numero: 1, fallas: 0 }); assert.deepEqual(pedidos.sort(), ['yc-a', 'yc-b', 'yc-c']);
     assert.match((await vio('aaaa11')).leyo.t, /^Sí, el /); assert.match((await vio('bbbb11')).leyo.t, /le llegó, pero WhatsApp no avisa/); assert.match((await vio('cccc11')).leyo.t, /se mandó a mano y WhatsApp no nos pasa/);
+    const viejo = await alta('viejo1', 'Hace veinte'); await q(`INSERT INTO prospeccion.envios (negocio_id, canal, paso, estado, detalle, creado) VALUES ($1,'whatsapp',0,'enviado','{"ycloud_id":"yc-20"}',now() - interval '20 days')`, [viejo.id]); const v20 = []; await Q.pasadaLecturas({ estado: async (id) => { v20.push(id); return { status: 'read' }; } }); assert.ok(v20.includes('yc-20')); assert.match((await vio('viejo1')).leyo.t, /^Sí$/, 'sin hora no se inventa'); await q(`UPDATE prospeccion.envios SET detalle = detalle - 'leido' || '{"recibido":"x"}' WHERE detalle->>'eco' = 'yc-b'`); await q('DELETE FROM prospeccion.envios WHERE negocio_id=$1', [viejo.id]);
+    assert.deepEqual([(await Q.pasadaLecturas({ estado: async () => assert.fail('no'), tope: -1 })).quedan], [true], 'se detiene al llegar al tope');
     const otra = []; assert.equal((await Q.pasadaLecturas({ estado: async (id) => { otra.push(id); throw new Error('YCloud mensaje 500: {}'); } })).fallas, 1); assert.deepEqual(otra, ['yc-b'], 'el leído y el desconocido ya no se preguntan'); assert.match((await vio('bbbb11')).leyo.t, /le llegó/);
     assert.equal((await uno(`SELECT detalle->>'entrega' AS e FROM prospeccion.envios WHERE negocio_id=$1`, [a.id])).e, null, 'no toca lo que usa "sin WhatsApp"');
   });
@@ -70,7 +72,7 @@ test('reporte de la mañana: leyó, abrió, páginas, publicaciones y respuesta 
     const { html } = await tel.abre(`/p/aaaa11/${ca}`); assert.doesNotMatch(html, /tw_lg/); assert.equal(tel.cookies.tw_lg, `aaaa11.${ca}`);
     assert.equal((await vio('aaaa11')).paginas.t, 'Ninguna completa. A lo mucho, las miniaturas de la lista');
     await tel.abre('/p/aaaa11/3'); await tel.abre('/p/aaaa11/1'); await tel.abre('/p/aaaa11/3'); await tel.abre('/p/aaaa11/2?vista=1');
-    assert.equal((await vio('aaaa11')).paginas.t, '2 de 6 (la 1 y la 3)'); assert.equal((await uno(`SELECT count(*)::int AS c FROM prospeccion.clics WHERE tipo='ver_pagina'`)).c, 2);
+    assert.equal((await vio('aaaa11')).paginas.t, '2 de 6 (opciones 1 y 3)'); assert.equal((await uno(`SELECT count(*)::int AS c FROM prospeccion.clics WHERE tipo='ver_pagina'`)).c, 2);
     assert.equal((await uno(`SELECT count(*)::int AS c FROM prospeccion.clics WHERE tipo='ver' AND negocio_id=$1`, [a.id])).c, 1, 'ver una página no suma otra visita');
     await navegador({ ip: '200.2.2.2' }).abre(`/p/aaaa11/${ca}/5`); const x = await vio('aaaa11'); assert.equal(x.paginas.n, 3, 'la liga directa a una propuesta (correo) también'); assert.match(x.abrio.t, /^Sí, 2 veces/);
   });
@@ -79,34 +81,43 @@ test('reporte de la mañana: leyó, abrió, páginas, publicaciones y respuesta 
     const eq = navegador({ cookies: { tw_eq: '1' } }); await eq.abre(`/p/bbbb11/${cb}`); assert.equal(eq.cookies.tw_lg, undefined); await eq.abre(`/p/bbbb11/${cb}/2`); await eq.abre('/p/bbbb11/2');
     await navegador({ agente: 'WhatsApp/2.24.25.78 A' }).abre(`/p/bbbb11/${cb}/2`); await navegador().abre('/p/bbbb11/2'); await tel.abre('/p/bbbb11/2'); await navegador({ cookies: { tw_lg: `bbbb11.${cb}` } }).abre('/p/bbbb11/2?eq=1');
     const pone = (u) => navegador().pide(u, { method: 'POST' }); await pone(`/p/bbbb11/${ca}/2/abierta`); await pone(`/p/bbbb11/${cb}/9/abierta`); await navegador({ cookies: { tw_lg: 'bbbb11.bbbbbbb' } }).abre('/p/bbbb11/2');
+    await q(`INSERT INTO prospeccion.ligas (codigo, negocio_id, canal) VALUES ('bbbbbbz',$1,'prueba')`, [b.id]); await navegador().abre('/p/bbbb11/bbbbbbz/2');
     assert.equal((await uno(`SELECT count(*)::int AS c FROM prospeccion.clics WHERE tipo='ver_pagina'`)).c, antes); assert.equal((await vio('bbbb11')).abrio.v, 'no');
   });
   await t.test('sus publicaciones: cuántas abrió; las del equipo no', async () => {
-    await navegador({ cookies: { tw_eq: '1' } }).evento(tkA, { tipo: 'abierto' }); await navegador({ cookies: { tw_eq: '1' } }).evento(tkA, { tipo: 'dia', dia: 9 }); assert.equal((await vio('aaaa11')).publicaciones.t, 'Ninguna de sus 30');
+    equipo = true; await navegador().evento(tkA, { tipo: 'abierto' }); await navegador().evento(tkA, { tipo: 'dia', dia: 9 }); equipo = false; assert.equal((await vio('aaaa11')).publicaciones.t, 'Ninguna de sus 30');
     await tel.evento(tkA, { tipo: 'abierto' }); for (const dia of [1, 2, 2, 7]) await tel.evento(tkA, { tipo: 'dia', dia }); assert.equal((await vio('aaaa11')).publicaciones.t, '3 de 30');
     await navegador().evento(tkB, { tipo: 'abierto' }); await navegador().evento(tkB, { tipo: 'dia', dia: 1 }); assert.equal((await vio('bbbb11')).publicaciones.v, 'no_se', 'no entró por su liga: pudo ser cualquiera');
   });
   await t.test('en la ficha de Por llamar salen los mismos renglones', async () => {
     const l = await N.leerNegocios({ ahora: new Date(Date.now() + 49 * H), cuenta: { email: ANA, operador: 'asignado' }, chat: async () => [] }), x = l.find((y) => y.f === 'aaaa11'); assert.equal(x.e, 'llamar');
-    assert.deepEqual(x.vio, Q.renglones(await vio('aaaa11'))); assert.equal(Object.fromEntries(x.vio)['Páginas que abrió'], '3 de 6 (la 1, la 3 y la 5).');
+    assert.deepEqual(x.vio, Q.renglones(await vio('aaaa11'))); assert.equal(Object.fromEntries(x.vio)['Páginas que abrió'], '3 de 6 (opciones 1, 3 y 5).');
     assert.equal((await N.leerNegocios({ chat: async () => [] })).find((y) => y.f === 'aaaa11').vio, undefined, 'antes de las 48 horas no');
   });
   await contesta(c, 'BAJA'); await contesta(b, 'Hola, ¿cuánto cuesta?');
-  const cha = 777, mandados = [], enviar = async (chat, texto) => { mandados.push([Number(chat), texto]); }, preguntar = async () => ({}), manana = new Date(`${D.fechaLocal(new Date(Date.now() + DIA))}T13:00:00Z`);
+  const cha = 777, mandados = [], enviar = async (chat, texto) => { mandados.push([Number(chat), texto]); }, preguntar = async () => { throw new Error('YCloud caído'); }, pausa = 0, manana = new Date(`${D.fechaLocal(new Date(Date.now() + DIA))}T13:00:00Z`);
   await t.test('sin su Telegram ligado espera; ligado le llega una vez al día, y solo a él', async () => {
-    assert.deepEqual(await M.reporteDeLaManana({ ahora: manana, enviar, preguntar }), { espera: 'sin chat' });
+    assert.deepEqual(await M.reporteDeLaManana({ ahora: manana, enviar, preguntar, pausa }), { espera: 'sin chat' });
     await D.ligar(cha, D.SEBASTIAN, 'Sebastián'); await D.ligar(888, '5544422461', 'Yesica'); await D.ligar(999, '5513304596', 'Giancarlo');
     await q(`INSERT INTO prospeccion.negocios (place_id, folio, giro, zona, nombre, celular, estado, token, opciones, prueba) VALUES ('gp','prueb1','restaurante','M','De Prueba','9990009999','construido','tp','[{}]',true)`); await q(`INSERT INTO prospeccion.envios (negocio_id, canal, paso, estado, detalle) SELECT id,'whatsapp',0,'manual','{}' FROM prospeccion.negocios WHERE folio='prueb1'`);
-    await assert.rejects(M.reporteDeLaManana({ ahora: manana, enviar: async () => { throw new Error('Telegram caído'); }, preguntar })); assert.equal(mandados.length, 0);
-    const r = await M.reporteDeLaManana({ ahora: manana, enviar, preguntar }); assert.deepEqual([r.negocios, r.mensajes], [4, 1], 'lo que falló se vuelve a intentar'); assert.ok((await M.reporteDeLaManana({ ahora: manana, enviar, preguntar })).ya); assert.deepEqual(mandados.map((x) => x[0]), [cha]);
+    await assert.rejects(M.reporteDeLaManana({ ahora: manana, enviar: async () => { throw new Error('Telegram caído'); }, preguntar, pausa })); assert.equal(mandados.length, 0);
+    await q(`INSERT INTO prospeccion.negocios (place_id, folio, giro, zona, nombre, celular, estado, token, opciones, agencia) VALUES ('ga','agenc1','restaurante','M','De Agencia','9990009998','construido','ta','[{}]','{"id":1,"nombre":"Otra"}')`); await q(`INSERT INTO prospeccion.envios (negocio_id, canal, paso, estado, detalle) SELECT id,'whatsapp',0,'manual','{}' FROM prospeccion.negocios WHERE folio='agenc1'`);
+    const r = await M.reporteDeLaManana({ ahora: manana, enviar, preguntar, pausa }); assert.deepEqual([r.negocios, r.mensajes], [4, 1], 'lo que falló se vuelve a intentar'); assert.ok((await M.reporteDeLaManana({ ahora: manana, enviar, preguntar, pausa })).ya); assert.deepEqual(mandados.map((x) => x[0]), [cha]);
     const s = mandados[0][1]; if (process.env.FOTOS) await fs.writeFile(`${process.env.FOTOS}/reporte.txt`, s);
     assert.match(s, /4 negocios con el mensaje enviado\nLo leyeron: 3, y de 1 no se sabe\nAbrieron la liga: 1\nAbrieron alguna página: 1\nVieron publicaciones: 1, y de 1 no se sabe\nContestaron: 2\nDijeron que no: 1 \(Taquería Gama\)/);
-    assert.match(s, /Taquería Gama[^]*?Respuesta: Dijo que no el [^\n]*: «BAJA»/); assert.match(s, /Ya hicieron algo \(3\)[^]*Café Alfa[^]*Páginas que abrió: 3 de 6[^]*Todavía no hacen nada \(1\)\n\nBar Delta/); assert.doesNotMatch(s, /De Prueba|https?:/);
+    assert.match(s, /Taquería Gama[^]*?Respuesta: Dijo que no el [^\n]*: «BAJA»/); assert.match(s, /Ya hicieron algo \(3\)[^]*Café Alfa[^]*Páginas que abrió: 3 de 6[^]*Todavía no hacen nada \(1\)\n\nBar Delta/); assert.doesNotMatch(s, /De Prueba|De Agencia|https?:/);
   });
   await t.test('al otro día solo es novedad lo nuevo; pasados 30 días salen únicamente si hicieron algo', async () => {
-    const en = (dias) => new Date(+manana + dias * DIA); await M.reporteDeLaManana({ ahora: en(1), enviar, preguntar }); assert.match(mandados.at(-1)[1], /Ninguno hizo algo nuevo/);
-    await M.reporteDeLaManana({ ahora: en(40), enviar, preguntar }); assert.match(mandados.at(-1)[1], /no se le mandó el mensaje a ningún negocio/);
-    await q(`INSERT INTO prospeccion.clics (negocio_id, tipo, codigo, creado) VALUES ($1,'ver',$2,$3)`, [d.id, await codigoDe(d), new Date(+en(41) - H)]); await M.reporteDeLaManana({ ahora: en(41), enviar, preguntar }); assert.match(mandados.at(-1)[1], /1 negocio con el mensaje enviado[^]*Bar Delta/);
+    const en = (dias) => new Date(+manana + dias * DIA); await M.reporteDeLaManana({ ahora: en(1), enviar, preguntar, pausa }); assert.match(mandados.at(-1)[1], /Ninguno hizo algo nuevo/);
+    await M.reporteDeLaManana({ ahora: en(40), enviar, preguntar, pausa }); assert.match(mandados.at(-1)[1], /no se le mandó el mensaje a ningún negocio/);
+    await q(`INSERT INTO prospeccion.clics (negocio_id, tipo, codigo, creado) VALUES ($1,'ver',$2,$3)`, [d.id, await codigoDe(d), new Date(+en(41) - H)]); await M.reporteDeLaManana({ ahora: en(41), enviar, preguntar, pausa }); assert.match(mandados.at(-1)[1], /1 negocio con el mensaje enviado[^]*Bar Delta/);
+  });
+  await t.test('si Telegram se corta a la mitad no se repite lo que ya salió, queda en el registro y no se da por completo', async () => {
+    const dia = new Date(+manana + 60 * DIA), n = 90; await q(`INSERT INTO prospeccion.clics (negocio_id, tipo, codigo, creado) SELECT $1,'ver',$2,$3::timestamptz`, [a.id, ca, new Date(+dia - H)]);
+    await q(`INSERT INTO prospeccion.negocios (place_id, folio, giro, zona, nombre, celular, estado, token, opciones) SELECT 'z'||i,'zz'||i||'zz','restaurante','M','Negocio Largo '||i,'999100'||(1000+i),'construido','tz'||i,'[{"letra":"A"}]' FROM generate_series(1,$1::int) i`, [n]);
+    await q(`INSERT INTO prospeccion.envios (negocio_id, canal, paso, estado, detalle, creado) SELECT id,'whatsapp',0,'enviado','{}',$1::timestamptz FROM prospeccion.negocios WHERE folio LIKE 'zz%'`, [new Date(+dia - 5 * DIA)]); await q(`INSERT INTO prospeccion.clics (negocio_id, tipo, codigo, creado) SELECT id,'ver','bcdfghj',$1::timestamptz FROM prospeccion.negocios WHERE folio LIKE 'zz%'`, [new Date(+dia - H)]);
+    let c = 0; const corta = async () => { if (++c > 1) throw new Error('Telegram caído'); }; await assert.rejects(M.reporteDeLaManana({ ahora: dia, enviar: corta, preguntar, pausa }), /salieron 1 de \d+ mensajes/); assert.equal(c, 4, 'dos intentos más antes de rendirse');
+    const dichos = [], err = console.error; console.error = (...x) => dichos.push(x.join(' ')); const otra = await M.reporteDeLaManana({ ahora: dia, enviar, preguntar, pausa }).finally(() => { console.error = err; }); assert.ok(otra.ya); assert.match(dichos.join(), /se cortó a la mitad/);
   });
   assert.deepEqual(salio, [], 'nada salió a internet: ni mensajes a negocios ni a operadores');
 });

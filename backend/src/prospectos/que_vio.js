@@ -19,7 +19,6 @@ const valida = (x) => { const d = x ? new Date(x) : null; return d && !Number.is
 const dia = (x) => new Date(x).toLocaleDateString('es-MX', { timeZone: ZONA, day: 'numeric', month: 'long' });
 const cuando = (x) => `el ${dia(x)}, ${new Date(x).toLocaleTimeString('es-MX', { timeZone: ZONA, hour: 'numeric', minute: '2-digit', hour12: true }).replace(/\s/g, ' ')}`;
 const lista = (xs) => (xs.length > 1 ? `${xs.slice(0, -1).join(', ')} y ${xs.at(-1)}` : String(xs[0] ?? ''));
-const las = (xs) => lista(xs.map((x) => `la ${x}`));
 const punto = (t) => (/[.»?!]$/.test(t) ? t : `${t}.`);
 
 /* ---------------- Desde cuándo se guardan las páginas ---------------- */
@@ -50,49 +49,64 @@ export async function hechosDe(ids, { q = pdb.q } = {}) {
   return por;
 }
 
-/** ¿Escribió que no quiere? Solo lo inequívoco: lo dudoso se enseña tal cual y lo decide una persona. */
-export const dijoNo = (t) => /^\W*baja\W*$/i.test(t || '') || /\bno (me|nos) (interesa|escriban|manden)|\bno (estoy|estamos) interesad|\bya no (me|nos) escriban|^\W*no,? (muchas )?gracias\W*$/i.test(t || '');
-const NO_CUENTA = new Set(['ver', 'ver_pagina', 'editor', 'elige', 'elige_cambios', 'no_gusta', 'whatsapp', 'baja', 'respondio_manual', 'seguimiento_manual', 'respuesta_manual']);
+/**
+ * ¿Escribió que no quiere? Solo cuando el mensaje entero dice eso y nada más: "No me interesan las redes, solo la página" o "No me manden correo,
+ * mejor por aquí" no son un no. Lo dudoso se enseña con sus palabras y lo decide una persona.
+ */
+const CORTES = '(?:hola|buen(?:os|as)? (?:dias?|tardes|noches)|buenas|gracias|muchas gracias|no|por favor|por ahora|por el momento|de momento|saludos|disculpe|una disculpa)';
+const NOES = ['baja', '(?:quiero |quisiera |deseo |solicito |pido )?(?:darme|darnos|dar|denme|dennos|me doy)? ?(?:de )?baja', 'no(?: muchas)? gracias', '(?:la verdad )?(?:ya )?no (?:me|nos) interesa', 'no (?:estoy|estamos) interesad[oa]s?', 'no quiero (?:nada|mas mensajes)',
+  '(?:ya )?no (?:me|nos) (?:escriban|escribas|molesten|manden (?:mas )?mensajes|manden mas)(?: mas)?', '(?:ya )?no quiero (?:mas|que me (?:escriban|manden mensajes)(?: mas)?)'].join('|');
+const NO = new RegExp(`^(?:${CORTES} )*(?:${NOES})(?: ${CORTES})*$`), CORTESIA = new RegExp(`^(?:(?:ok|okay|vale|listo|igualmente|${CORTES}) ?)+$`);
+const limpio = (t) => String(t || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/[^a-z0-9ñ?¿]+/g, ' ').trim();
+export const dijoNo = (t) => NO.test(limpio(t));
+/** Lo que hace el negocio en su liga y ya tiene su texto, y lo que toca el equipo. Lo que se agregue después sale con su nombre. */
+const DEL_NEGOCIO = ['ver', 'ver_pagina', 'elige', 'elige_cambios', 'no_gusta', 'whatsapp', 'baja'], DEL_EQUIPO = ['aprobado', 'editor', 'respondio_manual', 'seguimiento_manual', 'respuesta_manual'], CONOCIDOS = new Set([...DEL_NEGOCIO, ...DEL_EQUIPO]);
 const cita = (t) => { const s = String(t || '').replace(/https?:\/\/\S+/g, '(liga)').replace(/\s+/g, ' ').trim(); return s.length > 140 ? `${s.slice(0, 139).trim()}…` : s; };
 
 /**
- * f: fila de SQL_NEGOCIOS; h: lo suyo de hechosDe; total: cuántas páginas ve el negocio; desde: desdeCuando().
+ * f: fila de SQL_NEGOCIOS; h: lo suyo de hechosDe; orden: los números internos de las páginas que ve, en el orden en que las ve (loQueVe); desde: desdeCuando().
  * → { leyo, abrio, paginas, publicaciones, dijo } cada uno { v: 'si' | 'no' | 'no_se', t }, con dijo.no si no quiere; hizo: [lo que tocó]; ultimo: Date | null
  */
-export function queVio(f, h, { total = 0, desde: d0 }) {
+export function queVio(f, h, { orden = [], desde: d0 }) {
   const env = valida(f.enviado_en) || new Date(0), d = valida(d0) || new Date();
   const clics = h.clics.filter((k) => new Date(k.creado) >= env), de = (...t) => clics.filter((k) => t.includes(k.tipo));
-  const suyas = de('ver').filter((k) => k.codigo), sueltas = Number(f.veces_sin) || 0;
+  const suyas = de('ver').filter((k) => k.codigo), sueltas = de('ver').filter((k) => !k.codigo).length;
+  // Eligió o marcó algo en su liga, aunque no conste con cuál entró.
+  const eligio = de('elige', 'elige_cambios', 'no_gusta').length > 0 || valida(f.recorrido?.primero_en) >= env && Boolean(f.recorrido?.primero_en), entro = suyas.length > 0 || eligio;
   const wa = h.envios.find((e) => e.canal === 'whatsapp'), porWa = wa && ['manual', 'enviado'].includes(wa.estado);
-  const leido = h.envios.map((e) => valida(e.leido)).find(Boolean), dijeron = h.mensajes.filter((m) => new Date(m.creado) >= env);
+  const leido = h.envios.map((e) => e.leido).find(Boolean), leidoEn = valida(leido), veSuNumero = porWa && marcaDe(f).nombre === MARCAS.intiviso.nombre, dijeron = h.mensajes.filter((m) => new Date(m.creado) >= env);
 
-  const leyo = leido ? { v: 'si', t: `Sí, ${cuando(leido)}` }
+  const leyo = leido ? { v: 'si', t: leidoEn ? `Sí, ${cuando(leidoEn)}` : 'Sí' }
     : wa?.entrega === 'read' ? { v: 'si', t: 'Sí' }
-      : suyas.length ? { v: 'si', t: 'Sí, porque abrió su liga' }
+      : entro ? { v: 'si', t: 'Sí, porque abrió su liga' }
         : dijeron.length ? { v: 'si', t: 'Sí, porque contestó' }
-          : wa?.entrega === 'failed' && porWa || wa?.no_llego ? { v: 'no', t: 'No: WhatsApp no pudo entregarlo' }
+          : porWa && (wa.entrega === 'failed' || wa.no_llego) ? { v: 'no', t: 'No: WhatsApp no pudo entregarlo' }
           : !porWa ? { v: 'no_se', t: 'No se sabe: no fue por WhatsApp, y los otros medios no avisan' }
             : wa.entrega === 'delivered' || wa.recibido ? { v: 'no_se', t: 'No se sabe: le llegó, pero WhatsApp no avisa que lo haya leído. Puede no haberlo abierto o tener apagado ese aviso' }
-              : wa.estado === 'manual' && !wa.salio && !f.ultimo_nuestro && marcaDe(f).nombre === MARCAS.intiviso.nombre ? { v: 'no_se', t: 'No se sabe: ese mensaje no aparece en el WhatsApp de Intiviso. Puede que no se haya mandado, o que haya salido de otro número' }
+              : wa.estado === 'manual' && !wa.salio && !f.ultimo_nuestro && veSuNumero ? { v: 'no_se', t: 'No se sabe: ese mensaje no aparece en el WhatsApp de Intiviso. Puede que no se haya mandado, o que haya salido de otro número' }
                 : wa.estado === 'manual' ? { v: 'no_se', t: 'No se sabe: se mandó a mano y WhatsApp no nos pasa ese dato' }
                   : { v: 'no_se', t: 'No se sabe: WhatsApp todavía no confirma que le haya llegado' };
 
   const abrio = suyas.length ? { v: 'si', t: `Sí${suyas.length > 1 ? `, ${suyas.length} veces. La última` : ','} ${cuando(suyas.at(-1).creado)}` }
-    : sueltas ? { v: 'no_se', t: `No se sabe: se abrió${sueltas > 1 ? ` ${sueltas} veces` : ''}, pero pudo ser alguien del equipo` }
-      : { v: 'no', t: 'No la ha abierto' };
+    : eligio ? { v: 'si', t: 'Sí, porque eligió algo en ella' }
+      : sueltas ? { v: 'no_se', t: `No se sabe: se abrió${sueltas > 1 ? ` ${sueltas} veces` : ''} sin que conste quién, y pudo ser alguien del equipo` }
+        : { v: 'no', t: 'No la ha abierto' };
 
-  const nums = [...new Set(de('ver_pagina').map((k) => Number(k.opcion)))].filter((n) => n > 0).sort((a, b) => a - b);
+  // Se dicen con el número que el negocio ve en su página ("Opción 2"), que es el que va a decir en la llamada, no con el interno.
+  const abiertas = [...new Set(de('ver_pagina').map((k) => Number(k.opcion)))].filter((n) => n > 0), pos = (i) => orden.indexOf(Number(i)) + 1;
+  const nums = abiertas.map(pos).filter(Boolean).sort((a, b) => a - b), fuera = abiertas.length - nums.length;
+  const cuales = [nums.length && `${nums.length > 1 ? 'opciones' : 'opción'} ${lista(nums)}`, fuera && `${fuera} que ya no se le ${fuera > 1 ? 'enseñan' : 'enseña'}`].filter(Boolean).join(' y ');
   // Entró antes de que se guardara: lo que haya abierto entonces no se sabe.
-  const antes = suyas.some((k) => new Date(k.creado) < d);
-  const paginas = nums.length ? { v: 'si', n: nums.length, t: `${antes ? 'Por lo menos ' : ''}${nums.length} de ${Math.max(total, nums.length)} (${las(nums)})${antes ? `. Antes del ${dia(d)} esto no se guardaba` : ''}` }
+  const antes = clics.some((k) => new Date(k.creado) < d && (k.tipo === 'ver' ? k.codigo : DEL_NEGOCIO.includes(k.tipo)));
+  const paginas = abiertas.length ? { v: 'si', n: abiertas.length, t: `${antes ? 'Por lo menos ' : ''}${abiertas.length} de ${orden.length + fuera} (${cuales})${antes ? `. Antes del ${dia(d)} esto no se guardaba` : ''}` }
     : antes ? { v: 'no_se', t: `No se sabe: entró antes del ${dia(d)}, cuando esto no se guardaba` }
       : suyas.length ? { v: 'no', t: 'Ninguna completa. A lo mucho, las miniaturas de la lista' }
-        : sueltas ? { v: 'no_se', t: 'No se sabe: no consta quién abrió la liga' }
+        : eligio || sueltas ? { v: 'no_se', t: 'No se sabe: no consta con qué liga se entró' }
           : { v: 'no', t: 'Ninguna: no ha abierto la liga' };
 
   const m = f.mes_pub, son = Number(m?.total) || 0, vio = Math.min(Number(m?.dias_vistos) || 0, son), abrioPubs = valida(m?.abierto_en);
   // A sus publicaciones se llega desde su liga o por un mensaje aparte. Si no pasó ninguna de las dos, quien las abrió no se sabe.
-  const dudoso = abrioPubs && (abrioPubs < env || (!suyas.length && !(m.enviado_en && !f.recorrido?.pedido_en)));
+  const dudoso = abrioPubs && (abrioPubs < env || (!entro && !(m.enviado_en && !f.recorrido?.pedido_en)));
   const publicaciones = !son || !visible(f, m) ? { v: 'no', nada: true, t: 'Todavía no tiene publicaciones que ver en su liga' }
     : !abrioPubs ? { v: 'no', t: `Ninguna de sus ${son}` }
       : dudoso ? { v: 'no_se', t: 'No se sabe: se abrieron, pero pudo ser alguien del equipo' }
@@ -100,24 +114,27 @@ export function queVio(f, h, { total = 0, desde: d0 }) {
 
   const hizo = [], pr = primeroDe(f), ult = (t) => [...new Set(de(...t).map((k) => k.opcion).filter(Boolean))];
   if (pr) hizo.push(`Quiso ver primero ${pr === 'publicaciones' ? 'sus publicaciones' : 'su sitio web'}`);
-  if (f.eligio?.opcion) hizo.push(`Eligió la página ${f.eligio.opcion}`);
-  if (ult(['elige_cambios']).length) hizo.push(`Quiere cambios en ${las(ult(['elige_cambios']))}`);
-  if (ult(['no_gusta']).length) hizo.push(`No le gustó ${las(ult(['no_gusta']))}`);
+  const una = (i) => (pos(i) ? `la opción ${pos(i)}` : 'una que ya no se le enseña');
+  if (f.eligio?.opcion) hizo.push(`Eligió ${una(f.eligio.opcion)}`);
+  if (ult(['elige_cambios']).length) hizo.push(`Quiere cambios en ${lista(ult(['elige_cambios']).map(una))}`);
+  if (ult(['no_gusta']).length) hizo.push(`No le gustó ${lista(ult(['no_gusta']).map(una))}`);
   if (f.recorrido?.dominio_en) hizo.push('Eligió su dominio');
+  if (de('whatsapp').length) hizo.push('Tocó el botón de WhatsApp de su página');
   if (publicaciones.v === 'si' && m.planes_vistos_en) hizo.push('Vio los planes');
   if (publicaciones.v === 'si' && m.plan) hizo.push(`Eligió el plan ${planDe(m.plan)?.nombre?.toLowerCase() || m.plan}`);
   // Lo que se agregue después a la página (por ejemplo, "no me interesa publicar en redes") sale aquí con su nombre, sin tocar este archivo.
-  for (const t of new Set(clics.filter((k) => !NO_CUENTA.has(k.tipo)).map((k) => k.tipo))) hizo.push(`En su liga tocó "${t.replace(/_/g, ' ')}"`);
+  for (const t of new Set(clics.filter((k) => !CONOCIDOS.has(k.tipo)).map((k) => k.tipo))) hizo.push(`En su liga tocó "${t.replace(/_/g, ' ')}"`);
 
-  const ultimoMsg = dijeron.at(-1), no = dijeron.filter((x) => dijoNo(x.texto)).at(-1), aMano = de('respondio_manual').at(-1);
+  // Manda lo último que escribió. Un "gracias" después de un no no lo cambia; "perdón, sí me interesa" sí.
+  const dichos = dijeron.filter((x, i) => i === 0 || !CORTESIA.test(limpio(x.texto)) || dijoNo(x.texto)), ultimoMsg = dichos.at(-1), no = dichos.filter((x) => dijoNo(x.texto)).at(-1), aMano = de('respondio_manual').at(-1);
   const dijo = f.baja ? { v: 'si', no: true, t: `Pidió que no le escribamos más${no ? `: «${cita(no.texto)}»` : ''}` }
-    : no ? { v: 'si', no: true, t: `Dijo que no ${cuando(no.creado)}: «${cita(no.texto)}»` }
-      : ultimoMsg ? { v: 'si', t: `Contestó ${cuando(ultimoMsg.creado)}${cita(ultimoMsg.texto) ? `: «${cita(ultimoMsg.texto)}»` : ''}` }
+    : ultimoMsg && no === ultimoMsg ? { v: 'si', no: true, t: `Dijo que no ${cuando(no.creado)}: «${cita(no.texto)}»` }
+      : ultimoMsg ? { v: 'si', t: `Contestó ${cuando(ultimoMsg.creado)}${cita(ultimoMsg.texto) ? `: «${cita(ultimoMsg.texto)}»` : ''}${no ? `. Antes había dicho que no: «${cita(no.texto)}»` : ''}` }
         : aMano ? { v: 'si', t: `Contestó por otro lado, anotado ${cuando(aMano.creado)}` }
-          : de('whatsapp').length ? { v: 'si', t: 'Tocó el botón de WhatsApp de su página y no llegó ningún mensaje' }
-            : { v: 'no', t: 'No ha contestado' };
+          : veSuNumero ? { v: 'no', t: 'No ha contestado' }
+            : { v: 'no_se', t: 'No se sabe: aquí solo llega lo que escriben al WhatsApp de Intiviso. Si contestó por otro lado, falta anotarlo con "Ya me contestó"' };
 
-  const fechas = [leido, ...suyas.map((k) => k.creado), ...clics.filter((k) => !/^ver$|_manual$|^editor$/.test(k.tipo)).map((k) => k.creado), aMano?.creado, ...dijeron.map((x) => x.creado),
+  const fechas = [leido, ...suyas.map((k) => k.creado), ...clics.filter((k) => k.tipo !== 'ver' && !DEL_EQUIPO.includes(k.tipo)).map((k) => k.creado), aMano?.creado, ...dijeron.map((x) => x.creado),
     publicaciones.v === 'si' ? m.visto_en : null, f.recorrido?.primero_en, f.recorrido?.eligio_en, f.recorrido?.dominio_en].map(valida).filter(Boolean);
   return { leyo, abrio, paginas, publicaciones, dijo, hizo, ultimo: fechas.length ? new Date(Math.max(...fechas)) : null };
 }
@@ -132,9 +149,14 @@ export function renglones(v) {
   return r.map(([a, b]) => [a, punto(b)]);
 }
 
+/** Los números internos de las páginas que ve el negocio, en el orden en que las ve. */
+export async function loQueVe(f) {
+  const { aprobadasPorEquipo, conRevision, paraNegocio } = await import('./rutas.js');
+  return paraNegocio(aprobadasPorEquipo(f) ? f : await conRevision(f)).map((o) => o.i);
+}
 /** Lo de un negocio, para su ficha. */
-export async function paraLaFicha(f, { h = null, total = 0, q = pdb.q } = {}) {
-  return renglones(queVio(f, h || (await hechosDe([f.id], { q })).get(f.id), { total, desde: await desdeCuando({ q }) }));
+export async function paraLaFicha(f, { h = null, q = pdb.q } = {}) {
+  return renglones(queVio(f, h || (await hechosDe([f.id], { q })).get(f.id), { orden: await loQueVe(f), desde: await desdeCuando({ q }) }));
 }
 
 /* ---------------- Preguntar si lo leyó ---------------- */
@@ -142,9 +164,10 @@ export async function paraLaFicha(f, { h = null, total = 0, q = pdb.q } = {}) {
 export const DIAS_LECTURA = 30;
 /**
  * Pregunta a YCloud por los primeros WhatsApp de los últimos 30 días que no consta que se hayan leído. No toca `entrega` (de eso viven "sin
- * WhatsApp" y las portadas): anota aparte `leido`, `recibido` y `preguntado`. Si YCloud no conoce el mensaje, no se vuelve a preguntar.
+ * WhatsApp" y las portadas): anota aparte `leido`, `recibido` y `preguntado`. Si YCloud no conoce el mensaje, no se vuelve a preguntar. Se detiene
+ * a los `tope` ms: con YCloud caído no puede retrasar el reporte, y sigue donde se quedó en la siguiente hora.
  */
-export async function pasadaLecturas({ q = pdb.q, estado = null, limite = 200 } = {}) {
+export async function pasadaLecturas({ q = pdb.q, estado = null, limite = 200, tope = 60e3 } = {}) {
   if (!estado && !process.env.YCLOUD_API_KEY) return { apagado: true };
   estado ||= (await import('./sin_whatsapp.js')).estadoMensaje;
   const filas = (await q(`SELECT v.id, coalesce(v.detalle->>'ycloud_id', v.detalle->>'eco', CASE WHEN v.estado = 'manual' THEN (SELECT m.externo FROM prospeccion.wa_mensajes m
@@ -153,7 +176,9 @@ export async function pasadaLecturas({ q = pdb.q, estado = null, limite = 200 } 
         AND v.creado > now() - ($1 || ' days')::interval ORDER BY v.detalle->>'preguntado' NULLS FIRST, v.id LIMIT $2`, [String(DIAS_LECTURA), limite])).rows;
   const out = { preguntados: 0, leidos: 0, recibidos: 0, sin_dato: 0, sin_numero: 0, fallas: 0 };
   const anota = (id, x) => q(`UPDATE prospeccion.envios SET detalle = detalle || $2::jsonb WHERE id = $1`, [id, JSON.stringify({ ...x, preguntado: new Date().toISOString() })]);
+  const hasta = Date.now() + tope;
   for (const f of filas) {
+    if (Date.now() > hasta) { out.quedan = true; break; }
     if (!f.mensaje) { out.sin_numero++; continue; }
     out.preguntados++;
     let m;
@@ -161,7 +186,7 @@ export async function pasadaLecturas({ q = pdb.q, estado = null, limite = 200 } 
       if (/YCloud mensaje 4(00|04|22)\b/.test(err.message)) { out.sin_dato++; await anota(f.id, { sin_lectura: true }); } else { out.fallas++; console.error('[leído]', f.id, err.message); }
       continue;
     }
-    const st = String(m?.status || '').toLowerCase(), de = (x) => (valida(x) || new Date()).toISOString();
+    const st = String(m?.status || '').toLowerCase(), de = (x) => valida(x)?.toISOString() || 'sin hora';
     if (st === 'read') { out.leidos++; await anota(f.id, { leido: de(m.readTime), recibido: de(m.deliverTime || m.readTime) }); }
     else if (st === 'delivered') { out.recibidos++; await anota(f.id, { recibido: de(m.deliverTime) }); }
     else if (st === 'failed') { out.no_llegaron = (out.no_llegaron || 0) + 1; await anota(f.id, { no_llego: true }); }
