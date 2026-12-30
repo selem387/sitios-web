@@ -68,4 +68,6 @@ test('cada frase de las primeras, sobre la foto de lo que dice (Café Orgánico,
   const lugar = { nombre: 'Marmalade Café Bistró', fotos: [{ id: '1', nombre: 'fachada', que: 'fachada con plantas y letrero' }, { id: '2', nombre: 'croissant', que: 'croissant con luz de la mañana y frasco de marmalade' }, { id: '3', nombre: 'hamburguesa con papas', que: 'hamburguesa con papas fritas' }, { id: '4', nombre: 'cliente leyendo', que: 'cliente leyendo un libro en su lugar de trabajo' }] };
   for (const v of ['Abrimos desde las ocho de la mañana.', 'En Marmalade te esperamos con un croissant.', 'Lo cuidamos hasta que el cliente la pide en su trabajo.', 'Sin culpa: aquí no hay papas ni hamburguesa.']) assert.equal(fotoDeCadaFrase(p(3, [['1', 'Ven *temprano*', v]]), lugar), false, v);
   assert.deepEqual(va(p(3, [['1', 'Con *papas*', 'La hamburguesa llega con papas.']]), lugar), [true, '3']); assert.equal(fotoDeCadaFrase({}, cafe), false);
+  assert.equal(fotoDeCadaFrase(gym(), { ...cafe, belleza: true }), false, 'en un salón no');
+  const dulce = { nombre: 'Uno', fotos: [{ id: '1', nombre: 'postres', que: 'postres en vitrina' }, { id: '2', nombre: 'café con leche', que: 'café con leche y canela' }] }; assert.equal(fotoDeCadaFrase(p(3, [['1', 'El *postre* primero', 'Va con café con leche y canela.']]), dulce), false);
 });

@@ -621,6 +621,8 @@ export async function preparar(id, { log = (t) => console.log(`[mes] ${t}`), dep
     // Qué le ha funcionado a él y a su giro (resultados.js). Solo hace falta al escribir; null = como siempre.
     let pesos;
     const conPesos = async () => { if (pesos === undefined) { pesos = await (deps.pesosDe || pesosPara)(de).catch((x) => { L(`resultados: ${x.message}`); return null; }) || null; if (pesos) L(`según sus resultados: ${resumen(pesos)}`); } return pesos; };
+    /** Una vez por guion: si después cambia el logo o se hace otra vez el video, sus fotos ya no se mueven. */
+    const lasVoces = (p) => p.escenas.map((x) => x.voz).join(' | ').slice(0, 600);
     /** De las primeras, que el dueño ve una tras otra: el estilo o la foto con la que abre cada una de las otras. */
     const conEllas = (p, que) => (p.primera ? f.publicaciones.filter((x) => x !== p && x.primera && x.escenas?.length && !['reescribir', 'fallo'].includes(x.estado)).map((x) => (que === 'formato' ? x.formato : x.escenas[0].foto)).filter(Boolean) : []);
     // Su orden, su día y un estilo para cada una.
@@ -689,7 +691,7 @@ export async function preparar(id, { log = (t) => console.log(`[mes] ${t}`), dep
       const r = await escribe(soloNuevas(), { cuantas: van.length, previas, nota: van[0].nota, log: L });
       for (const [i, p] of van.entries()) {
         const g = r.publicaciones[i];
-        if (g) { Object.assign(p, g, { estado: 'pendiente', fijo: false }); anotacion(p); delete p.pantallas; delete p.portada; p.formato = repartir([p], { fotos: m.fotos.length, desde: p.n + (p.version || 0) })[0]; }
+        if (g) { Object.assign(p, g, { estado: 'pendiente', fijo: false }); anotacion(p); delete p.pantallas; delete p.portada; p.formato = repartir([p], { fotos: m.fotos.length, desde: p.n + (p.version || 0), junto: conEllas(p, 'formato') })[0]; }
         else volver(p);
       }
       await guardar(f);
@@ -787,7 +789,7 @@ export async function preparar(id, { log = (t) => console.log(`[mes] ${t}`), dep
     }
     // 2) Videos, de a tres
     f.estado = 'videos'; if (/^(publicador|fetch failed|falta PUBLICADOR|revisor sin)/.test(f.error || '')) f.error = null; await guardar(f);
-    for (const p of f.publicaciones.filter((x) => x.estado === 'pendiente' && porClave.get(x.formato)?.retirado)) p.formato = repartir([p], { fotos: m.fotos.length, desde: p.n })[0];
+    for (const p of f.publicaciones.filter((x) => x.estado === 'pendiente' && porClave.get(x.formato)?.retirado)) p.formato = repartir([p], { fotos: m.fotos.length, desde: p.n, junto: conEllas(p, 'formato') })[0];
     const colores = await (deps.colores || coloresDelNegocio)(m, e);
     ponerPortadas(f.publicaciones);
     const escritas = new Set([...aMano, ...f.publicaciones.filter(deUnaPersona)].map(huella));
@@ -815,7 +817,7 @@ export async function preparar(id, { log = (t) => console.log(`[mes] ${t}`), dep
         if (f.publicaciones.some((p) => p.estado === 'reescribir') && parar()) return parar();
         const porVer = f.publicaciones.filter((p) => p.estado === 'pendiente' && p.pantallas !== PANTALLAS_V && p.escenas?.length && !escritas.has(huella(p)));
         // Antes de revisar sus palabras, cada frase de las primeras va sobre la foto de lo que dice. A las que ya vio el dueño o ya aprobó el revisor no se les mueve nada.
-        for (const p of porVer.filter((x) => adelanto && x.primera && !x.retocada && !x.fijo && !x.anterior && !pasoGuion(x))) if (fotoDeCadaFrase(p, m, { abren: conEllas(p, 'foto') })) L(`${p.n} cada frase con su foto: ${p.escenas.map((x) => `[${x.foto}] ${x.pantalla}`).join(' · ')}`);
+        for (const p of porVer.filter((x) => adelanto && x.primera && !x.retocada && !x.fijo && !x.anterior && !pasoGuion(x) && x.fotos_de !== lasVoces(x))) { p.fotos_de = lasVoces(p); if (fotoDeCadaFrase(p, m, { abren: conEllas(p, 'foto') })) L(`${p.n} cada frase con su foto: ${p.escenas.map((x) => `[${x.foto}] ${x.pantalla}`).join(' · ')}`); }
         if (porVer.length) { await deps.acomodar(porVer, m, { log: L }); await guardar(f); }
         // Un mes ya terminado que se reabre (cambió su logo, la voz dijo mal una hora) hace otra vez el video con el texto que ya le aprobaron.
         if (f.listo_en) for (const p of f.publicaciones.filter((x) => x.estado === 'pendiente' && !x.revisor && !x.anterior && x.escenas?.length)) { anotacion(p).de_antes = true; p.fijo = true; }

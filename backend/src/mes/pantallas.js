@@ -67,8 +67,10 @@ export async function acomodarPantallas(ps, m, { pedir = pedirJSON, log = () => 
   return cambiadas;
 }
 
+/** "postre" y "postres" son lo mismo: raices() deja uno en "postre" y el otro en "postr". */
+const cortas = (t) => raices(t).map((w) => w.replace(/(?<=.{3})e$/, ''));
 // Lo que casi cualquier foto tiene o casi cualquiera dice: que las dos digan "mesa" o "mañana" no hace que una frase vaya con esa foto.
-const DE_FONDO = new Set(raices(`mesa mostrador estante estantería plato platos taza vaso tazón madera interior local lugar fondo junto sobre varios varias grande pequeño blanco blanca negro negra color colores exterior persona personas
+const DE_FONDO = new Set(cortas(`mesa mostrador estante estantería plato platos taza vaso tazón madera interior local lugar fondo junto sobre varios varias grande pequeño blanco blanca negro negra color colores exterior persona personas
   mañana tarde noche semana casa cliente clientes clienta trabajo servicio desayuno comida cena menú puerta abierta abierto entrada mujer hombre salón espejo cabello silla sillas para como desde hasta cada todo toda algo menos nada tiene tienen están hacer`));
 /**
  * Cada frase, sobre la foto de lo que dice. En Café Orgánico (30-dic-2026) la voz decía "barras de proteína y frutos secos" sobre los estantes de café, y la
@@ -77,11 +79,12 @@ const DE_FONDO = new Set(raices(`mesa mostrador estante estantería plato platos
  * `abren`: con cuáles abren las que se ven junto a esta; no abre con ninguna de esas. → ¿cambió? (modifica p)
  */
 export function fotoDeCadaFrase(p, m, { abren = [] } = {}) {
-  const es = p?.escenas || [], deFoto = new Map(m.fotos.map((f) => [String(f.id), new Set(raices(`${f.nombre || ''} ${f.que || ''}`).filter((w) => !DE_FONDO.has(w)))])), nombre = plano(m.nombre), suNombre = new Set(raices(m.nombre)), ya = new Set(abren.map(String));
+  if (m.belleza) return false; // en un salón casi todo se dice con otra palabra que la de la foto ("manicura" y "uñas"): ganaba la de unos pies con esmalte rojo
+  const es = p?.escenas || [], deFoto = new Map(m.fotos.map((f) => [String(f.id), new Set(cortas(`${f.nombre || ''} ${f.que || ''}`).filter((w) => !DE_FONDO.has(w)))])), nombre = plano(m.nombre), suNombre = new Set(cortas(m.nombre)), ya = new Set(abren.map(String));
   let cambio = false;
   for (const [i, e] of es.entries()) {
     const suya = String(e.foto), oye = ` ${plano(`${e.pantalla} . ${e.voz}`.replace(/(?<!\p{L})(?:no|ni|sin|nunca|tampoco)(?!\p{L})[^.,;:?!]*/giu, ' '))} `.replaceAll(` ${nombre} `, ' ');
-    const todas = new Set(raices(oye).filter((w) => !DE_FONDO.has(w))), dichas = [...todas].filter((w) => !suNombre.has(w));
+    const todas = new Set(cortas(oye).filter((w) => !DE_FONDO.has(w))), dichas = [...todas].filter((w) => !suNombre.has(w));
     const va = (id) => dichas.filter((w) => deFoto.get(id)?.has(w)).length;
     if (!deFoto.has(suya) || [...todas].some((w) => deFoto.get(suya).has(w))) continue; // la suya ya muestra algo de lo que dice
     // La que llena la pantalla no se cambia por una que no.
