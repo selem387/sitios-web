@@ -905,7 +905,8 @@ async function procesarMaterialesBase(entrevistaId, brief = {}, { aceptarLoQueHa
   if (!res.hero && aceptarLoQueHay) {
     // Primero un producto recortado sin fondo (se ve bien sobre el color de la portada); si no, la imagen más grande.
     const prod = res.fotos.filter((f) => f.sin_fondo).sort((p, q) => q.alto - p.alto)[0];
-    const resto = [...res.fotos, ...res.otras].sort((p, q) => q.ancho * q.alto - p.ancho * p.alto);
+    // Un producto sacado de un menú es una foto chica: solo va de portada si no hay otra y da el tamaño (30-dic-2026).
+    const resto = [...res.fotos, ...res.otras].filter((f) => !f.recorte || f.ancho >= 600).sort((p, q) => !!p.recorte - !!q.recorte || q.ancho * q.alto - p.ancho * p.alto);
     if (prod) res.hero = { url: prod.sin_fondo, alt: prod.alt, sin_fondo: true, provisional: true };
     else if (resto[0]) res.hero = { url: resto[0].url, alt: resto[0].alt, provisional: true };
   }

@@ -56,7 +56,7 @@ export function fotosElegibles(mat) {
     if (!f?.url || vistas.has(f.url) || f.captura || f.tipo === 'logo') return;
     vistas.add(f.url);
     const sf = typeof f.sin_fondo === 'string' ? f.sin_fondo : f.sin_fondo?.url || null;
-    out.push({ url: f.url, img: sf || f.url, ancho: f.ancho || null, alto: f.alto || null, recortado: !!(sf || f.recorte), recorte: !!(recorte || f.recorte), nombre: f.nombre || (f.recorte ? f.alt : '') || '' });
+    out.push({ url: f.url, img: sf || f.url, ancho: f.ancho || null, alto: f.alto || null, recortado: !!sf, recorte: !!(recorte || f.recorte), nombre: f.nombre || (f.recorte ? f.alt : '') || '' });
   };
   for (const f of mat?.fotos || []) add(f, !!f.recorte);
   for (const f of [mat?.hero, ...(mat?.local || []), ...(mat?.trabajos || [])]) add(f);
