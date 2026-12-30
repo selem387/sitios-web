@@ -8,6 +8,7 @@ import { sembrarReglas } from './diseno_reglas.js';
 export const DB = config.entrevistaDb;
 const pool = () => poolFor(DB);
 export const q = (sql, params = []) => pool().query(sql, params);
+export const conexion = () => pool().connect();
 
 export async function migrar() {
   await ensureDatabase(DB);

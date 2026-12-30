@@ -6,9 +6,15 @@ import * as db from './db.js';
 import { sendMail } from '../mail.js';
 import { repararTexto } from '../texto.js';
 
-export async function avisar(entrevistaId, textos, { evento = 'aviso', datos = {}, guardar = true } = {}) {
+/** El equipo puso su dominio y él todavía no contrata en el chat: ni avisos del dominio ni la liga del panel. */
+export const dominioEnSilencio = (e) => !!e?.metadata?.dominio_sin_avisos && e?.brief?.pago_pagina?.estado !== 'pagado';
+
+export async function avisar(entrevistaId, textos, { evento = 'aviso', datos = {}, guardar = true, forzar = false } = {}) {
   const e = await db.obtener(entrevistaId);
   if (!e) return;
+  // El equipo puso el dominio por fuera de la conversación (30-dic-2026, Tacuara): esos avisos no le llegan al cliente
+  // hasta que cierre su contratación en el chat; ahí ya espera la liga de su panel.
+  if (!forzar && dominioEnSilencio(e) && (evento === 'acceso_entregado' || evento.startsWith('dominio_'))) { await db.evento(e.id, 'aviso_callado', { evento }).catch(() => {}); return; }
   const lista = (Array.isArray(textos) ? textos : [textos]).filter(Boolean).map(repararTexto);
   for (const t of lista) {
     // guardar:false → el mensaje ya está en el historial (p. ej. respuesta de procesarMensaje); solo se entrega.
