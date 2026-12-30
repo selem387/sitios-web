@@ -219,6 +219,37 @@ test('La plática del anuncio', { skip: !PG && 'sin PRUEBAS_PG_URL' }, async (t)
     const L1 = '9990000135'; await hastaArmando(L1, 'Café Carrera'); await M.pasadaAdelanto({ deps: { ...mes, guardarImagen: async () => { await G.soltar((await suMes(L1)).id); return 'https://x.mx/p.jpg'; } } }); const m = await suMes(L1); assert.ok(m.adelanto.suelto_en); assert.equal(m.estado, 'guiones');
   });
 
+  await t.test('pide el texto más corto: le llega la misma publicación, con su mismo video, y las que faltan ya salen así', async () => {
+    const X1 = '9990000143', pedidos = []; await hastaArmando(X1, 'Café Retoque'); await hacer(); await vuelta(); const antes = (await suMes(X1)).publicaciones, k1 = voces.length;
+    Object.assign(cambio, { que: 'cambio', escribe: false, solo_texto: true, pide: 'El texto más corto' }); await toca(X1, 'No'); await llega(X1, 'el texto más corto'); assert.equal(ult(X1).texto, PL.TEXTOS.cambiado);
+    mes.retocar = async (ps, m, pide, o) => { pedidos.push({ n: ps.length, pide, solo: o.solo }); return ps.map((p) => ({ ...p, texto: 'Corto', mismoVideo: true })); }; await hacer(); delete mes.retocar;
+    const m = await suMes(X1); assert.deepEqual(pedidos, [{ n: 3, pide: ['El texto más corto'], solo: true }]); assert.equal(voces.length, k1, 'no se hace otro video'); assert.ok(m.publicaciones.every((p, i) => p.estado === 'lista' && p.texto === 'Corto' && p.video === antes[i].video && p.tema === antes[i].tema && !p.retoca && !p.en_lote && !p.nota)); assert.ok(m.adelanto.listo_en);
+    await vuelta(); assert.equal(ult(X1, 2).texto, PL.TEXTOS.corregida); assert.match(ult(X1).texto, /^Corto/); delete cambio.solo_texto; cambio.escribe = true;
+    // Ahora algo que sí toca el video: es la misma, con otro video.
+    await toca(X1, 'No'); await llega(X1, 'mejor más serio'); mes.retocar = async (ps) => ps.map((p) => ({ ...p, escenas: p.escenas.map((e) => ({ ...e, voz: 'uno dos seis' })), mismoVideo: false })); await hacer(); delete mes.retocar;
+    const m2 = await suMes(X1); assert.equal(voces.length, k1 + 3); assert.ok(m2.publicaciones.every((p, i) => p.estado === 'lista' && p.tema === antes[i].tema && p.escenas[0].voz === 'uno dos seis' && p.video !== antes[i].video));
+  });
+
+  await t.test('la que pidió corregir se quedó como estaba: no le llega igual como si fuera nueva, y Sebastián lo sabe', async () => {
+    const V1 = '9990000145'; await hastaArmando(V1, 'Café Igual'); await hacer(); await vuelta(); await toca(V1, 'No'); Object.assign(cambio, { que: 'cambio', escribe: false, solo_texto: true, pide: 'sin emojis' }); await llega(V1, 'sin emojis'); delete cambio.solo_texto; cambio.escribe = true; const n = suyos(V1).length, id = (await suMes(V1)).id;
+    await q(`UPDATE prospeccion.meses SET cambios=jsonb_set(cambios,'{0,rehacer}','0') WHERE id=$1`, [id]); mes.retocar = async (ps) => ps.map((p) => ({ ...p, mismoVideo: true, igual: true })); await hacer(); delete mes.retocar; tg.length = 0; await vuelta();
+    assert.deepEqual(suyos(V1).slice(n).map((x) => x.texto), [PL.TEXTOS.conEquipo, '¿Te mando la segunda?']); assert.ok(tg.some((x) => /no se pudo hacer solo/.test(x.text))); await toca(V1, 'Sí'); await vuelta(); assert.match(ult(V1).texto, /¿Te gusta\?$/);
+  });
+
+  await t.test('pide otra voz y, mientras se rehacen, algo del texto: si se acaba el presupuesto conserva las 30 de antes', async () => {
+    const W1 = '9990000146'; await hastaArmando(W1, 'Café Conserva'); await hacer(); await vuelta(); for (const x of ['Sí', 'Sí', 'Sí', 'Sí', 'Sí', 'De una en una']) await toca(W1, x); await vuelta(); const id = (await suMes(W1)).id; await G.preparar(id, { deps: mes, log });
+    await G.pedirCambio(id, { voz: 'hombre', pide: 'voz de hombre' }, { gustan: [1, 2, 3] }); await G.pedirCambio(id, { escribe: true, solo_texto: true, pide: 'sin emojis' }, { gustan: [1, 2, 3] });
+    let k2 = 0; await G.preparar(id, { deps: { ...mes, retocar: async (ps) => ps.map((p) => ({ ...p, texto: 'Otro', mismoVideo: true })) }, frenar: () => (k2++ > 12 ? 'pasó de su tope' : null), log }); const f = await suMes(W1);
+    assert.equal(f.publicaciones.filter((p) => (p.estado === 'lista' && p.video) || p.anterior?.video).length, 30);
+  });
+
+  await t.test('con las 30 hechas pide "sin emojis" y enseguida otra cosa: las que no tenían se quedan, y nada se aplica dos veces', async () => {
+    const Z1 = '9990000144', van = []; await hastaArmando(Z1, 'Café Treinta'); await hacer(); await vuelta(); for (const x of ['Sí', 'Sí', 'Sí', 'Sí', 'Sí', 'De una en una']) await toca(Z1, x); await vuelta(); const id = (await suMes(Z1)).id; await G.preparar(id, { deps: mes, log }); const antes = (await suMes(Z1)).publicaciones, k1 = voces.length;
+    await G.pedirCambio(id, { escribe: true, solo_texto: true, pide: 'sin emojis' }, { gustan: [1, 2, 3] }); let ya = false;
+    await G.preparar(id, { deps: { ...mes, retocar: async (ps, m, pide) => { van.push(...ps.map((p) => `${p.tema}|${pide.join('+')}`)); if (!ya) { ya = true; await G.pedirCambio(id, { escribe: true, solo_texto: true, pide: 'sin hashtags' }, { gustan: [1, 2, 3] }); } return ps.map((p, i) => (i % 2 ? { ...p, mismoVideo: true, igual: true } : { ...p, texto: `${p.texto} ${pide.join('+')}`, mismoVideo: true })); } }, log });
+    const m = await suMes(Z1); assert.equal(voces.length, k1); assert.equal(m.estado, 'listo'); assert.equal(new Set(van).size, van.length, 'ninguna dos veces con lo mismo'); assert.ok(m.publicaciones.every((p, i) => p.estado === 'lista' && p.video === antes[i].video && p.tema === antes[i].tema)); assert.ok(m.publicaciones.slice(3).every((p) => p.cambios === 2));
+  });
+
   await t.test('"no quiero" o "me equivoqué" con una pregunta abierta la contestan: no lo dan de baja', async () => {
     const M1 = '9990000140'; await hastaArmando(M1, 'Café Baja'); await hacer(); await vuelta(); await toca(M1, 'No'); Object.assign(cambio, { que: 'gusta' }); await llega(M1, 'me equivoqué'); assert.equal((await fila(M1)).estado, 'preparando'); assert.equal(ult(M1).texto, '¿Te mando la segunda?'); Object.assign(cambio, { que: 'cambio' });
   });

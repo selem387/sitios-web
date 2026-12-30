@@ -204,6 +204,9 @@ REGLA DURA: solo puedes afirmar lo que está en los datos. No inventes ingredien
 - Las reseñas van con las palabras del cliente y su nombre de pila. Nada de "el mejor de la ciudad" ni superlativos que nadie pueda comprobar.
 - El gancho (primera escena) detiene el dedo: una pregunta, una imagen fuerte o algo inesperado, 3 a 6 palabras.
 - La voz se entiende sola, con los ojos cerrados: mucha gente solo la oye. La primera frase ya dice de quién o de qué se habla, por su nombre. Nunca contestes, completes ni señales lo que está en pantalla o en la foto: ni "Sí, y son seis", ni "Ese día cerramos a las diez", ni "Ella llevaba años", ni "Esa que tienes guardada", ni "Así queda". Lee la voz de corrido, sin la pantalla: si falta un dato para entenderla, dilo.
+- El nombre del negocio va una vez en la voz, dos cuando mucho. No empieces cada frase con "En…" y su nombre: nadie habla así. Tampoco repitas la misma palabra en dos frases seguidas.
+- No inventes un problema que nadie tiene ni juntes dos cosas solo porque salen en las fotos. Parte de quién es el cliente, en qué momento está y qué quiere o qué duda tiene.
+- El titulo del cierre se lee solo, sin el resto del video: que no se entienda otra cosa.
 - La pantalla resalta en pocas palabras lo que la voz cuenta completo, con otras palabras. En pantalla no nombres un platillo o producto que no se vea en la foto de esa escena: si no hay foto, lo dice la voz.
 - 3 o 4 escenas casi siempre, cada una con una foto distinta.
 - cta: titulo (hasta 38 letras, invita según el tema), accion (hasta 24 letras: "Escríbenos", "Ven a probarla", "Pide la tuya"…) y voz (una frase corta). Varía el cierre.
@@ -351,6 +354,37 @@ export async function comprobar(ps, m, { pedir = pedirJSON, previas = [], ahora 
   const b = arregladas.length ? await inventos(arregladas, m, { pedir }) : [];
   arregladas.forEach((p, i) => (b[i] && !b[i].length ? buenas.push(p) : rechazos.push(`${p.tema}: inventa ${b[i]?.length ? b[i].map((t) => `"${t}"`).join(', ') : '(sin comprobar)'}`)));
   return { buenas, rechazos };
+}
+
+/**
+ * El dueño vio estas publicaciones y pidió un cambio: se corrigen ellas, no se escriben otras de otro tema (en el ensayo del 30-dic-2026 pidió
+ * "más corto" y le llegó una publicación distinta). solo: lo que pidió es del texto que va debajo del video; las frases y la voz no se tocan.
+ * → una por cada una, en su orden: { ...publicación, mismoVideo, igual? } o null si no quedó
+ */
+export async function retocar(ps, m, pide, { pedir = pedirJSON, solo = false, ahora = new Date(), log = () => {} } = {}) {
+  const l = listaDe((await redactando(pedir, log)({ system: sistemaDe(m), schema: esquemaDe(m), max_tokens: 9000, timeoutMs: 240000,
+    contenido: `DATOS DEL NEGOCIO\n${textoMaterial(m)}\n\nEl dueño ya vio estas publicaciones y pidió un cambio. Regrésalas en el mismo orden, con el mismo ángulo, tema, fuente.cita, fotos y número de escenas, aplicando SOLO lo que pidió y dejando todo lo demás palabra por palabra. Es la misma publicación corregida, no otra. ${solo ? 'Lo que pidió es del texto que va debajo del video: copia igual las frases en pantalla, la voz y el cierre.' : 'Si lo que pidió no toca las frases en pantalla, la voz o el cierre, cópialos igual.'} No agregues datos. Si pide más corto, que se note: cerca de 100 letras.\n\nLO QUE PIDIÓ\n${pide.map((x) => `- ${x}`).join('\n')}\n\n${ps.map((p, i) => `${enTexto(p, i)}\nfuente.cita: ${p.fuente?.cita || ''}`).join('\n\n')}` })).data, 'publicaciones');
+  const fotos = (p) => listaDe(p, 'escenas').map((e) => String(e.foto ?? '').replace(/\D/g, '')).join(), igual = (a, b) => String(a || '').replace(/\*/g, '').trim() === String(b || '').replace(/\*/g, '').trim();
+  // Por lo que es, no por su lugar en la lista: si se salta una, el texto de una quedaría con el video de otra. Cada respuesta es de una sola.
+  const quedan = new Set(l), igualA = [(x, de) => norm(x?.tema) === norm(de.tema) && x?.angulo === de.angulo && fotos(x) === fotos(de), (x, de) => norm(x?.tema) === norm(de.tema) && ps.filter((q) => norm(q.tema) === norm(de.tema)).length === 1, (x, de, k) => l.length === ps.length && l[k] === x && fotos(x) === fotos(de)], suyas = ps.map(() => null);
+  for (const es of igualA) ps.forEach((de, k) => { if (suyas[k]) return; const x = [...quedan].find((y) => y && es(y, de, k)); if (x) { suyas[k] = x; quedan.delete(x); } });
+  return Promise.all(ps.map(async (de, i) => {
+    const suyo = suyas[i];
+    if (!suyo) { log(`retoque de "${de.tema}": no regresó`); return null; }
+    const x = limpiar(suyo, m);
+    if (!solo && fotos(x) !== fotos(de)) { log(`retoque de "${de.tema}": cambió sus escenas`); return null; }
+    const escenas = de.escenas.map((e, k) => (solo || (igual(e.pantalla, x.escenas[k].pantalla) && igual(e.voz, x.escenas[k].voz)) ? e : { ...e, pantalla: x.escenas[k].pantalla, voz: x.escenas[k].voz })), cta = solo || ['titulo', 'accion', 'voz'].every((k) => igual(de.cta[k], x.cta[k])) ? de.cta : x.cta;
+    const p = { ...de, escenas, cta, texto: igual(x.texto, limpiar(de, m).texto) ? de.texto : x.texto, mismoVideo: cta === de.cta && escenas.every((e, k) => e === de.escenas[k]) };
+    // El dueño puede quererla más corta de lo que escribimos nosotros.
+    const corta = pide.some((t) => /m[aá]s cort|m[aá]s breve|menos texto|una (sola )?(frase|l[ií]nea)/i.test(t));
+    // No le tocaba (pidió "sin emojis" y esta no tiene): se queda como estaba. A "más corto" siempre le toca.
+    if (textosDe(p).join() === textosDe(de).join()) { if (!corta) return { ...de, mismoVideo: true, igual: true }; log(`retoque de "${de.tema}": no quedó más corta`); return null; }
+    const tenia = new Set(noPasa(de, m, { ahora, fijo: true })), mal = noPasa(p, m, { ahora, fijo: true }).filter((t) => !tenia.has(t) && !(corta && p.texto.length >= 25 && /debe tener de \d+ a \d+ letras/.test(t)));
+    if (corta && pide.length === 1 && textosDe(p).join('').length >= textosDe(de).join('').length) mal.push('no quedó más corta');
+    if (!mal.length) { const ver = () => inventos([p], m, { pedir }).catch(() => [null]), [inv] = [(await ver())[0] || (await ver())[0]], antes = norm(textosDe(de).join(' ')); if (!inv) mal.push('no se pudo comprobar'); else mal.push(...inv.filter((t) => !antes.includes(norm(t))).map((t) => `inventa "${t}"`)); }
+    if (mal.length) { log(`retoque de "${de.tema}": ${mal.join('; ')}`); return null; }
+    return p;
+  }));
 }
 
 /**

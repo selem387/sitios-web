@@ -6,6 +6,7 @@
 //   2. No se repite la idea de otra del mes, ni la misma cita, ni la misma invitación.
 //   3. No se deduce lo que nadie dijo: qué le importó al cliente, qué pasó en la misma visita, quién cierra más tarde.
 //   5. (30-dic, al revisar los 19 textos siguientes) No hace cuentas con los horarios, no pasa de dos "etiqueta a tu amiga" al mes y no escribe "escríbennos".
+//   6. (30-dic, tres publicaciones de SOCO vistas por otro agente) No dice el nombre del negocio en cada frase.
 //   4. No se hace una pregunta que el negocio no contesta: mandar a escribir para saberlo no es contestar.
 import { ANGULOS_OFERTA } from './ofertas.js';
 
@@ -85,6 +86,18 @@ export const cuentas = (todo, datos = '') => { const x = /\b(una|dos|tres|cuatro
 const MAL_ESCRITO = [/\p{L}+[aei]nnos\b/iu, /\bcon[oó]cenos (el|la|los|las)\b/i, /\bmucho (opini[oó]n|gente|calma|variedad)\b/i, /\bhora a las (dos|tres)\b/i, /\bamig[ao] que se (peine|corte|haga|arregle) y luego\b/i];
 export const malEscrito = (todo) => MAL_ESCRITO.map((re) => re.exec(todo)?.[0]).filter(Boolean).map((x) => `mal escrito o se entiende otra cosa: "${x}"`);
 
+/* ---------------- 6. Su nombre en cada frase ---------------- */
+export const POR_NOMBRE = 2;
+const DE_CUALQUIERA = /^(el|la|los|las|de|del|y|cafe|cafeteria|coffee|restaurante|restaurant|salon|estetica|barberia|bar|cocina|casa|taqueria|tacos|pizzeria|pizza|panaderia|pasteleria|burger|hamburguesas|studio|beauty|spa|doña|don|san|santa)$/;
+/** "En SOCO… En la vitrina de SOCO… El croissant de SOCO…". → [motivos] */
+export function suNombre(p, nombre) {
+  const w = String(nombre || '').split(/[^\p{L}\p{N}]+/u).find((x) => x.length > 2 && !DE_CUALQUIERA.test(norm(x)));
+  if (!w) return [];
+  // La primera palabra de una frase lleva mayúscula aunque no sea su nombre ("Tortas calientes" en Tortas El Güero): esa no se cuenta.
+  const veces = [...vocesDe(p), String(p.cta?.voz || '')].flatMap((v) => v.split(/[.!?…]+\s+/)).flatMap((v) => v.split(/[^\p{L}\p{N}]+/u).filter(Boolean).slice(1)).filter((x) => /^[\p{Lu}\d]/u.test(x) && norm(x) === norm(w)).length;
+  return veces > POR_NOMBRE ? [`la voz dice "${w}" ${veces} veces: una basta, dos cuando mucho`] : [];
+}
+
 /* ---------------- 4. Preguntas sin respuesta ---------------- */
 const LUEGO = /\b(te (lo |la )?(explic|cont|dec|platic|dir)[a-z]*(mos|emos)|preguntanos|nos preguntas|mejor preguntar|te contestamos|te respondemos|te sacamos de la duda)\b/g;
 /** "Escríbenos y te explicamos en qué consiste" no dice en qué consiste: de ahí no sale una publicación. */
@@ -109,7 +122,7 @@ export function reglas(p, m, { previas = [], datos = '' } = {}) {
   const ajenas = m.belleza ? etiquetas(p.texto).map((x) => norm(x)).filter((x) => TRABAJOS.test(x) && !sabe.includes(x)) : [];
   // Una promoción o un precio confirmado, y una fecha local, se explican por mensaje sin que falte nada: su dato es la promoción o la fecha.
   const conDato = p.oferta || ['promocion', 'precio', 'fecha_local'].includes(p.angulo);
-  return [...vozSola(p, m), ...repetida(p, previas, { oferta: ANGULOS_OFERTA.includes(p.angulo) ? m.ofertas?.[0]?.texto || '' : '', de: `${m.nombre || ''} ${m.giro || ''}` }), ...deduce(p, todo, datos), ...cuentas(todo, datos), ...malEscrito(todo), ...(conDato ? [] : sinRespuesta(p)), ...ajenas.map((x) => `el hashtag #${x} es de un servicio que no está en los datos`)];
+  return [...vozSola(p, m), ...repetida(p, previas, { oferta: ANGULOS_OFERTA.includes(p.angulo) ? m.ofertas?.[0]?.texto || '' : '', de: `${m.nombre || ''} ${m.giro || ''}` }), ...deduce(p, todo, datos), ...cuentas(todo, datos), ...malEscrito(todo), ...suNombre(p, m.nombre), ...(conDato ? [] : sinRespuesta(p)), ...ajenas.map((x) => `el hashtag #${x} es de un servicio que no está en los datos`)];
 }
 
 /** "#Merida" y "#DisenoDeColor" con sus acentos y su ñ, como los escribe el negocio. Se corrige solo. */

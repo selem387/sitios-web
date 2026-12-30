@@ -346,6 +346,8 @@ const elegirComo = async (a, s, di) => { Object.assign(s, { espera: 'modo', quie
 const ESQ_CAMBIO = { type: 'object', required: ['que'], properties: {
   que: { type: 'string', enum: ['gusta', 'no_gusta', 'cambio', 'pregunta', 'nada', 'no_es_su_negocio', 'ya_no_quiere', 'otra_cosa'], description: 'gusta: le gustó, la aprueba o quiere ver la siguiente. no_gusta: no le gustó y no dice qué cambiar. cambio: dice o deja ver qué quiere distinto, también si lo pide como pregunta ("¿la puedes hacer más corta?", "ese no es nuestro logo", "el horario es otro"). pregunta: pregunta algo que no es pedir un cambio (precio, cuándo, cómo). nada: dice que no le cambiaría nada o que así se quede. no_es_su_negocio: dice que TODO es de otro negocio, no solo una foto o un dato. ya_no_quiere: ya no le interesa el servicio. otra_cosa: saluda, agradece, dice que luego contesta, duda o platica' },
   escribe: { type: 'boolean', description: 'Solo en cambio: true si lo que pide cambia lo que dicen el texto, las frases en pantalla o la voz: el tono, el tema, algo que ya no venden, un dato, más corto, sin emojis' },
+  solo_texto: { type: 'boolean', description: 'Solo en cambio: true si lo que pide es únicamente del texto escrito que va debajo del video (que "el texto" o "la descripción" sea más corto, los hashtags, los emojis). false si también toca la voz, las frases en pantalla, las fotos o la publicación entera ("más corta", "más seria")' },
+  otro_tema: { type: 'boolean', description: 'Solo en cambio: true si pide que hable de otra cosa, no que diga lo mismo de otra forma' },
   pide: { type: 'string', description: 'Solo en cambio: lo que pide, como instrucción clara y corta para quien escribe TODAS sus publicaciones. Con sus mismas palabras si se entienden. No agregues nada que no haya dicho' },
   voz: { type: 'string', enum: ['', 'mujer', 'hombre', 'otra'], description: 'Solo si pide cambiar quién habla' },
   colores: { type: 'array', items: { type: 'string' }, description: 'Solo si pide colores: de 2 a 4 en hexadecimal (#rrggbb), uno de ellos oscuro para el fondo' },
@@ -367,7 +369,7 @@ export async function entenderCambio(dijo, p, { pedir = null, pregunta = TEXTOS.
     if (!ESQ_CAMBIO.properties.que.enum.includes(d.que)) throw new Error('no dijo qué es');
     if (d.que !== 'cambio') return { que: d.que, dijo: suyo };
     const colores = (Array.isArray(d.colores) ? d.colores : []).filter((c) => /^#[0-9a-f]{6}$/i.test(c)).slice(0, 4), voz = ['mujer', 'hombre', 'otra'].includes(d.voz) ? d.voz : null, si = (x) => x === true || x === 'true';
-    const r = { que: 'cambio', dijo: suyo, pide: unRenglon(d.pide || suyo), escribe: si(d.escribe), ...(voz ? { voz } : {}), ...(colores.length > 1 ? { colores } : {}), ...(si(d.estilo) && p?.formato ? { sin: [p.formato] } : {}), ...(si(d.fotos) ? { fotos: true } : {}), ...(unRenglon(d.persona) ? { persona: unRenglon(d.persona, 200) } : {}) };
+    const r = { que: 'cambio', dijo: suyo, pide: unRenglon(d.pide || suyo), escribe: si(d.escribe) || si(d.solo_texto), ...(si(d.solo_texto) ? { solo_texto: true } : {}), ...(si(d.otro_tema) ? { otro_tema: true } : {}), ...(voz ? { voz } : {}), ...(colores.length > 1 ? { colores } : {}), ...(si(d.estilo) && p?.formato ? { sin: [p.formato] } : {}), ...(si(d.fotos) ? { fotos: true } : {}), ...(unRenglon(d.persona) ? { persona: unRenglon(d.persona, 200) } : {}) };
     // Pide un cambio pero no de qué tipo: sus palabras son la instrucción para quien escribe.
     if (!r.escribe && !r.voz && !r.colores && !r.sin && !r.fotos && !r.persona) r.escribe = true;
     return r;
@@ -375,14 +377,14 @@ export async function entenderCambio(dijo, p, { pedir = null, pregunta = TEXTOS.
 }
 
 /** Lo que cuesta volver a hacer una, y hacer una de las que faltan (sus 30 en Tinoc Café y Micaela costaron de 0.95 a 1.12). */
-const REHACER = 0.04, HACER = 0.032;
+const REHACER = 0.04, RETOCAR = 0.015, HACER = 0.032;
 /** Lo que pidió entra a las 30, o a las que alcancen con su presupuesto. c: lo que da entenderCambio. mas: es la segunda parte del cambio que acaba de pedir */
 async function aplicarCambio(a, s, c, o, { mas = false } = {}) {
   const { di, avisa, tope, gasto } = o, mes = await mesDe(a), n = mas ? s.corrige : s.de, p = mes?.publicaciones.find((x) => x.n === n);
   if (!mas) { s.cambios += 1; Object.assign(s, { espera: null, de: null }); }
   const { persona, fotos, que, ...cambio } = c, sirve = cambio.escribe || cambio.voz || cambio.colores || cambio.sin, gustan = gustanDe(s), suyas = mes?.publicaciones || [];
   if (c.fotos && mes?.adelanto?.suelto_en) { await avisa(`quiere otras fotos en sus publicaciones y ya se están haciendo todas. Lo que escribió: "${c.dijo}"`); }
-  const conFotos = fotos && !mes?.adelanto?.suelto_en, total = o.quedarse ? PRIMERAS : 30, libre = tope - gasto(mes) - Math.max(0, total - suyas.filter((x) => x.estado === 'lista').length) * HACER, max = Math.floor(libre / REHACER + 1e-6);
+  const conFotos = fotos && !mes?.adelanto?.suelto_en, total = o.quedarse ? PRIMERAS : 30, libre = tope - gasto(mes) - Math.max(0, total - suyas.filter((x) => x.estado === 'lista').length) * HACER, soloTexto = cambio.solo_texto && !cambio.voz && !cambio.colores && !cambio.sin && !cambio.otro_tema && !fotos, max = Math.floor(libre / (soloTexto ? RETOCAR : REHACER) + 1e-6);
   const cuantas = suyas.filter((x) => x.estado === 'lista' && !gustan.includes(x.n)).length;
   // Cada cambio vuelve a hacer lo que ya estaba. Pasados unos cuantos, o sin presupuesto, lo ve una persona y sus publicaciones siguen como van.
   if (sirve && (s.cambios > MAX_CAMBIOS || max < 1)) {
@@ -392,7 +394,7 @@ async function aplicarCambio(a, s, c, o, { mas = false } = {}) {
   if (persona) await avisa(`pidió algo que hay que hacer a mano: ${persona}\n\nLo que escribió: "${c.dijo}"`);
   if (sirve) {
     if (max < cuantas) await avisa(`pidió un cambio y su presupuesto alcanza para ponerlo en ${max} de las ${cuantas} que ya estaban hechas: "${c.dijo}"`);
-    const { pedirCambio } = await import('../mes/generar.js'), r = await pedirCambio(mes.id, { ...cambio, ...(max < cuantas ? { max, primero: p?.n } : {}), en: new Date().toISOString() }, { gustan });
+    const { pedirCambio } = await import('../mes/generar.js'), r = await pedirCambio(mes.id, { ...cambio, ...(p ? { vio: p.n } : {}), ...(fotos ? { otras_fotos: true } : {}), ...(soloTexto ? { rehacer: Math.floor(libre / REHACER + 1e-6) } : {}), ...(max < cuantas ? { max, primero: p?.n } : {}), en: new Date().toISOString() }, { gustan });
     console.log(`[anuncio] ${a.id} pidió un cambio para todas: "${cambio.pide}"${cambio.voz ? ` voz ${cambio.voz}` : ''}${cambio.colores ? ` colores ${cambio.colores.join(' ')}` : ''}${cambio.sin ? ` sin ${cambio.sin.join(', ')}` : ''}; se ponen al día ${r.van}`);
     await o.alCambiar?.(a);
     Object.assign(s, { corrige: s.modo === 'todas' ? null : p?.n || null, quiere: s.modo !== 'todas', cambio_en: new Date().toISOString() });
@@ -530,6 +532,12 @@ export async function vueltaMuestra(a, o, ahora = new Date()) {
   const ult = s.vistas.at(-1); if (ult && !ult.salio && s.espera === 'gusta' && s.de === ult.n) { s.vistas.pop(); Object.assign(s, { espera: null, quiere: true, corrige: s.vistas.some((v) => v.n === ult.n) ? ult.n : null }); await anotar(a, { muestra: s }); }
   const lista = Boolean(mes.adelanto.listo_en), suelto = Boolean(mes.adelanto.suelto_en), malas = o.malasDe(mes);
   const { p, porVer } = siguienteDe(mes, s, { solo: o.solo, malas });
+  // La que pidió corregir se quedó como estaba (no alcanzó su presupuesto): no se le manda igual como si fuera otra, se le dice y se sigue.
+  const suya = s.corrige && s.quiere && !s.espera && !vieneCorregida(mes, s) && mes.publicaciones.find((x) => x.n === s.corrige && x.estado === 'lista');
+  if (suya && s.vistas.some((v) => v.clave === clave(suya))) {
+    s.corrige = null; await anotar(a, { muestra: s }); await o.avisa(`pidió un cambio en su publicación ${suya.n} y no se pudo hacer solo: "${mes.cambios?.at(-1)?.dijo || ''}". Hay que verlo a mano.`);
+    await (o.di)(TEXTOS.conEquipo); await ofrecer(a, s, o); return ['no se pudo corregir'];
+  }
   // Se le enseñan juntas a él, no de a una, para que las apruebe de un toque.
   if (porVer?.length && (lista || suelto) && (s.modo !== 'una' || porVer.length >= 5 || mes.estado === 'listo')) { s.pedidas.push(...porVer.map(clave)); await anotar(a, { muestra: s }); await o.pedirVisto(a, porVer); hizo.push('visto'); }
   else if (!empezo && (p || lista)) await anotar(a, { muestra: s });

@@ -36,6 +36,8 @@ export const FORMATOS = [
   M('motion_moderna_v', 'Foto y cinta, formato vertical', 'moderna', '9:16', 'linea', 'medio', 'media', 'calida'),
 ];
 export const porClave = new Map(FORMATOS.map((f) => [f.clave, f]));
+/** Las que llenan la pantalla con la foto: con estas salen las primeras que ve el dueño (30-dic-2026: en "mesa" la foto era la octava parte de la pantalla). */
+export const FOTO_GRANDE = ['revelacion', 'enfoque', 'dinamico', 'elegante', 'profundidad', 'motion_rustica', 'motion_moderna_v'];
 const VOCES = ['es-US-Chirp3-HD-Aoede', 'es-US-Chirp3-HD-Despina', 'es-US-Chirp3-HD-Sulafat', 'es-US-Chirp3-HD-Charon', 'es-US-Chirp3-HD-Puck'];
 const suma = (s) => [...String(s)].reduce((t, c) => (t * 31 + c.charCodeAt(0)) >>> 0, 7);
 /** La misma voz todo el mes: es la voz del negocio. */
@@ -48,12 +50,14 @@ export const vozDe = (folio, pide = null) => {
 };
 
 /** Un formato por publicación, sin repetir hasta usarlos todos y respetando cuántas fotos pide cada uno. Con `pesos` (aprender.js) sale más el que mejor funciona. Con `caras` (caras.js, porId) solo entran los que menos letreros ponen sobre la cara de alguien. */
-export function repartir(posts, { fotos = 99, desde = 0, pesos = null, caras = null } = {}) {
+export function repartir(posts, { fotos = 99, desde = 0, pesos = null, caras = null, solo = null } = {}) {
   const uso = new Map(), out = [];
   for (const p of posts) {
     const n = Math.min(fotos, p.escenas.length);
     const sirve = (f) => !f.retirado && (f.tipo === 'plantilla' ? fotos >= f.min : n >= Math.min(f.min, 4)) && !(p.sin || []).includes(f.clave);
     let orden = FORMATOS.map((f, i) => ({ f, i: (i - desde + FORMATOS.length * 9) % FORMATOS.length })).filter((x) => sirve(x.f));
+    const entran = solo || (p.primera ? FOTO_GRANDE : null);
+    if (entran) { const suyos = orden.filter((x) => entran.includes(x.f.clave)); if (suyos.length) orden = suyos; }
     if (caras?.size) { const e = orden.map((x) => estorba(x.f.clave, p, caras)), menos = Math.min(...e); orden = orden.filter((_, i) => e[i] === menos); }
     const van = (f) => ((uso.get(f.clave) || 0) + 1) / (pesos?.formato?.[f.clave] ?? 1);
     orden.sort((a, b) => van(a.f) - van(b.f) || a.i - b.i);
