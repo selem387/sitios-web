@@ -66,6 +66,13 @@ test('sin IA solo es un cambio lo que lo dice con todas sus letras', async () =>
   assert.equal((await P.entenderCambio('¿cuándo están?', {}, cae)).que, 'pregunta');
 });
 
+test('cómo quiere seguir: solo lo que de verdad lo dice', () => {
+  for (const t of ['mándame todas de una vez', 'Esperar las 30', 'las 30', 'mejor espero', 'todas', 'avísame cuando estén las 30']) assert.equal(P.comoSeguir(t), 'todas', t);
+  for (const t of ['De una en una', 'una por una', 'seguir viéndolas', 'mejor de una en una']) assert.equal(P.comoSeguir(t), 'una', t);
+  for (const t of ['quítale los hashtags a todas', 'hazlas todas más cortas', 'me gustan todas', 'espera un momento', 'Una pregunta, ¿cuánto cuesta?', 'mejor otra foto en la segunda']) assert.equal(P.comoSeguir(t), null, t);
+  for (const t of ['ok, aquí espero', 'Espero', 'sigo esperando la siguiente', 'y quita los hashtags de todas', 'todas']) assert.equal(P.comoSeguir(t, false), null, t);
+  assert.equal(P.comoSeguir('mejor mándame todas de una vez', false), 'todas');
+});
 test('cuál sigue: la corregida primero, nunca una que no pasó, ni antes del visto bueno', () => {
   const pub = (n, x = {}) => ({ n, estado: 'lista', video: `v${n}`, primera: true, ...x }), s = (x = {}) => ({ vistas: [], pedidas: [], buenas: [], modo: null, corrige: null, ...x });
   const mes = { publicaciones: [pub(1), pub(2), pub(3), pub(4, { primera: false })] };
