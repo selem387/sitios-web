@@ -91,18 +91,29 @@ export async function yaSabidas(n, { ligasWeb = ligasDeSuPagina } = {}) {
   const w = await ligasWeb(n.web).catch(() => ({}));
   return { instagram: c.instagram || w?.instagram || null, facebook: c.facebook || w?.facebook || null };
 }
-/** Su Instagram, buscado por nombre en Instagram con el servicio que ya usa el estudio por giro (una consulta de las suyas, dentro de su mismo tope del mes). → [ligas] o null si no se pudo buscar */
-export async function enInstagram(n, nombre = n.nombre, { cliente = null } = {}) {
+const GENERICAS = new Set('cafe cafeteria coffee restaurante restaurant salon estetica bar cocina taqueria tacos pizzeria panaderia pasteleria casa studio beauty hair merida yucatan centro norte sucursal plaza'.split(' '));
+/** La palabra que lo distingue: "Nutcafé Orión" → "nutcafe". */
+const suPalabra = (nombre) => plano(nombre).split(' ').find((w) => w.length >= 5 && !GENERICAS.has(w)) || null;
+/**
+ * Su Instagram, buscado por nombre en Instagram con el servicio que ya usa el estudio por giro (dentro de su mismo tope del mes). Si con el nombre entero no sale
+ * ninguna, se busca una vez más con la palabra que lo distingue: muchas cuentas no llevan el nombre de la sucursal. → [ligas] o null si no se pudo buscar
+ */
+export async function enInstagram(n, nombre = n.nombre, { cliente = null, alVer = null } = {}) {
   const C = await import('../mes/estudio/consultas.js');
   if (!cliente && !(await C.cargarClave().catch(() => false))) return null;
   const anotar = (k) => pdb.q(`INSERT INTO prospeccion.estudio_consultas (mes, consultas) VALUES (to_char(now() AT TIME ZONE 'America/Merida','YYYY-MM'),$1) ON CONFLICT (mes) DO UPDATE SET consultas=prospeccion.estudio_consultas.consultas+$1`, [k]);
-  const j = await (cliente || C.cliente)({ quedan: 1, anotar }).pedir('/v1/instagram/search/profiles', { query: /m[eé]rida/i.test(nombre) ? nombre : `${nombre} Mérida` }), { parecido } = await import('./anuncio_lugares.js');
-  const l = (j?.profiles || []).map((p, i) => {
-    const liga = urlInstagram(p.username || ''), igual = [p.full_name, p.username].map((x) => parecido(nombre, String(x || '').replace(/[._]/g, ' '), n.giro)), t = plano([p.username, p.full_name, p.biography].join(' '));
-    return { liga, i, puntos: (igual.includes('igual') ? 3 : igual.includes('contiene') ? 2 : t.replace(/ /g, '').includes(plano(nombre).replace(/ /g, '')) ? 2 : 0) + (/\b(?:merida|yucatan|yuc|mid|999)\b/.test(t) ? 1.5 : 0) };
-  }).filter((x) => x.liga && x.puntos >= 2).sort((a, b) => b.puntos - a.puntos || a.i - b.i);
-  // Con una que se llama igual y es de aquí, las que solo se parecen estorban.
-  return [...new Set(l.filter((x) => l[0].puntos < 4.5 || x.puntos >= 4.5).map((x) => x.liga))].slice(0, 3);
+  const c = (cliente || C.cliente)({ quedan: 2, anotar }), { parecido } = await import('./anuncio_lugares.js'), palabra = suPalabra(nombre), con = (x) => (/m[eé]rida/i.test(x) ? x : `${x} Mérida`);
+  const mirar = async (query) => {
+    const j = await c.pedir('/v1/instagram/search/profiles', { query }); alVer?.(query, j?.profiles || []);
+    const l = (j?.profiles || []).map((p, i) => {
+      const liga = urlInstagram(p.username || ''), igual = [p.full_name, p.username].map((x) => parecido(nombre, String(x || '').replace(/[._]/g, ' '), n.giro)), t = plano([p.username, p.full_name, p.biography].join(' ')), junto = t.replace(/ /g, '');
+      return { liga, i, puntos: (igual.includes('igual') ? 3 : igual.includes('contiene') || junto.includes(plano(nombre).replace(/ /g, '')) ? 2 : palabra && plano(`${p.username} ${p.full_name}`).replace(/ /g, '').includes(palabra) ? 1 : 0) + (/\b(?:merida|yucatan|yuc|mid|999)\b|mid$/.test(t) || /(?:mid|merida)$/.test(String(p.username || '')) ? 1.5 : 0) };
+    }).filter((x) => x.liga && x.puntos >= 2).sort((a, b) => b.puntos - a.puntos || a.i - b.i);
+    // Con una que se llama igual y es de aquí, las que solo se parecen estorban.
+    return [...new Set(l.filter((x) => l[0].puntos < 4.5 || x.puntos >= 4.5).map((x) => x.liga))].slice(0, 3);
+  };
+  const van = await mirar(con(nombre));
+  return van.length || !palabra || palabra === plano(nombre) ? van : mirar(con(palabra));
 }
 /** Busca por nombre las que faltan. Nada se da por bueno: son para preguntarle. → { instagram: [ligas], facebook: [ligas] } */
 export async function buscarCandidatas(n, faltan = REDES, { invocar = null, otroNombre = '', ig = enInstagram } = {}) {
