@@ -225,7 +225,7 @@ export function comparten(a, b) {
 }
 /** ¿Se ven como la misma foto? Un acercamiento a un platillo de una foto de la mesa no lo es; dos recortes del mismo platillo, sí. */
 const entera = (z) => z.w * z.h > 0.97;
-export const casiIgual = (a, b) => !!a && !!b && comparten(a, b) > (entera(a) || entera(b) ? 0.75 : 0.5);
+export const casiIgual = (a, b) => !!a && !!b && comparten(a, b) > (entera(a) || entera(b) ? 0.6 : 0.5);
 /** El mismo producto con el encuadre abierto (más de lo que lo rodea en la foto): para los que el recorte dejó mal cortados. */
 export async function abrir(m, { dir = DIR_CHAT(), guardar, veces = 1.7 } = {}) {
   if (!m.de?.f || m.de.w * m.de.h > 0.85) return null;
@@ -262,6 +262,8 @@ const CSS = `<style id="${CSS_ID}">:is(.vasos,.trio,.circulo,.vis1,.fc-esc-prod)
   + `.fc-esc-prod img[${MARCA}]{object-fit:cover!important;border-radius:18px}figure.fp-pf:not(.recorte)+.fp-aro{display:none}</style>`;
 const TARJETA = new Set(['figure', 'li', 'article', 'a', 'div', 'span', 'picture']);
 const texto = (h) => h.replace(/<(script|style|svg)[\s\S]*?<\/\1>/gi, '').replace(/<[^>]+>/g, ' ').replace(/&\w+;/g, ' ').replace(/\s+/g, ' ').trim();
+const llano = (t) => String(t).toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/[^a-z0-9]+/g, ' ').trim();
+const escA = (t) => String(t).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
 /** ¿La foto lleva al lado el nombre de lo que enseña (pie, tarjeta de platillo, renglón del menú)? */
 function conNombre(s, o) {
   for (const a of o.ancestros.slice(-4).reverse()) {
@@ -276,25 +278,31 @@ function conNombre(s, o) {
 /**
  * Cambia en el HTML cada PNG sin fondo por la foto de la que salió, en su mismo lugar; textos y lo demás quedan igual.
  * Ninguna foto se repite: si la original (o casi el mismo pedazo de ella) ya salía en la página, se queda donde estaba, o en el primer
- * platillo que la nombra; en el otro lugar va el relleno "Aquí va una foto de tu…". Solo cambian los lugares que tenían un PNG.
+ * platillo que la nombra; en el otro lugar va otra foto del negocio que no salga (si no nombra un platillo) o el relleno "Aquí va una foto de tu…". Solo cambian los lugares que tenían un PNG.
  * → { html, cambiadas, repetidas:[nombre], faltan:[nombre] }
  */
-export function conFondoOriginal(html, mapa, { misma = (a, b) => a === b, negocio = null } = {}) {
+export function conFondoOriginal(html, mapa, { libres = [], misma = (a, b) => a === b, negocio = null } = {}) {
   let s = String(html || '');
   const es = (n) => /^sinfondo-.*\.png$/.test(n), tiene = (n) => !!mapa.get(n)?.url;
   const todos = nombresEn(s), faltan = todos.filter((n) => !tiene(n));
   if (faltan.length === todos.length) return { html: s, cambiadas: 0, repetidas: [], faltan };
   const lugares = imagenesEn(s).map((o) => { const crudo = base(claveUrl(o.src)), png = es(crudo) && tiene(crudo); return { o, crudo, png, final: png ? base(mapa.get(crudo).url) : crudo, cuenta: !exenta(o) }; });
   for (const l of lugares) l.nombre = l.png && l.o.tipo === 'img' && conNombre(s, l.o);
+  // Un lugar de adorno (portada, cierre) que no nombra el platillo puede llevar cualquier otra foto del negocio que no salga ya.
+  const nombrada = (l) => { if (l.nombre) return true; const t = llano(attr(s.slice(l.o.el.start, l.o.el.openEnd).replace(/^<img/i, '<x'), 'alt') || ''), sec = [...l.o.ancestros].reverse().find((a) => /^(?:section|header|footer)$/.test(a.name) && a.end != null); return !!t && !!sec && llano(texto(s.slice(sec.start, sec.end))).includes(t); };
   const repetidas = [], quedan = [], turno = (l) => (!l.png ? 0 : l.o.tipo !== 'img' ? 1 : l.nombre ? 2 : 3);
-  for (const l of lugares) if (l.png && mapa.get(l.crudo).relleno && l.o.tipo === 'img') l.relleno = true; // no tiene un encuadre que sirva
+  for (const l of lugares) if (l.png && mapa.get(l.crudo).relleno && l.o.tipo === 'img') { if (nombrada(l)) l.relleno = true; else l.otra = true; } // no tiene un encuadre que sirva
   // Se acomodan por turno: lo que no era PNG no se toca, luego los platillos con nombre. Cada una se compara con todas las que ya quedaron.
   for (const l of lugares.filter((x) => x.cuenta && !x.relleno).sort((a, b) => turno(a) - turno(b))) {
     const choca = (f) => quedan.some((k) => misma(k.final, f));
-    if (l.png && !quedan.some((k) => k.crudo === l.crudo) && choca(l.final)) { // la que ya salía dos veces con el mismo archivo no es de este cambio
-      const cerrada = mapa.get(l.crudo).sinAbrir; // con el encuadre abierto se parece a otra: con el suyo no
+    if (l.png && (l.otra || (!quedan.some((k) => k.crudo === l.crudo && k.final === l.final) && choca(l.final)))) { // la que ya salía dos veces con el mismo archivo no es de este cambio
+      const cerrada = l.otra ? null : mapa.get(l.crudo).sinAbrir; // con el encuadre abierto se parece a otra: con el suyo no
       if (cerrada && !choca(base(cerrada.url))) { l.usa = cerrada; l.final = base(cerrada.url); }
-      else { repetidas.push(l.crudo); if (l.o.tipo === 'img') { l.relleno = true; continue; } }
+      else {
+        const f = l.o.tipo === 'img' && !nombrada(l) && libres.find((x) => !choca(base(x.url)) && !lugares.some((k) => k !== l && k.cuenta && misma(k.final, base(x.url))));
+        if (f) { l.usa = f; l.final = base(f.url); quedan.push(l); continue; }
+        repetidas.push(l.crudo); if (l.o.tipo === 'img') { l.relleno = true; continue; }
+      }
     }
     quedan.push(l);
   }
@@ -307,6 +315,7 @@ export function conFondoOriginal(html, mapa, { misma = (a, b) => a === b, negoci
     tag = poner(tag, l.crudo, m);
     if (o.tipo === 'img') {
       tag = sinClases(tag, SILUETA); if (!l.relleno) tag = conAttr(tag, MARCA, '1');
+      if (m.alt) tag = conAttr(tag, 'alt', escA(m.alt));
       if (m.ancho && m.alto && /\swidth=/i.test(tag)) tag = conAttr(conAttr(tag, 'width', m.ancho), 'height', m.alto);
       if (!l.relleno && encuadre(m.centro)) tag = conEstilo(tag, encuadre(m.centro));
       if (l.relleno) tag = rellenoFoto(tag, palabraRelleno(s, o.el.start, negocio), { fondo: esFotoDeFondo(s, tag) });
@@ -340,12 +349,13 @@ const ENSAYO = 'F30', HOJAS = 'F30hojas30dic';
 /** Las que un revisor vio mal encuadradas, comparando recorte, encuadre abierto y foto entera: 'amplia' (encuadre abierto), 'entera'
  * (la foto completa) o 'relleno' (la imagen no enseña ese producto). */
 export const ELEGIDAS = Object.fromEntries(Object.entries({
-  amplia: 'eGW9fx8ASmaY gVULaKlCKPCj 8HcBxtTdojeM DqWnuryhI-TT eQMr6kOzjVW5 SNNxCftVr1yL mbfMjgIqvC5l yFu-R764bZ2g Zb6T9-QA8Zip vjlvrtyVp6BJ OIg785gvd98e',
-  entera: 'YwDye-EKLUTN gxwYmrVhgdxd',
+  amplia: 'eGW9fx8ASmaY gVULaKlCKPCj 8HcBxtTdojeM DqWnuryhI-TT eQMr6kOzjVW5 SNNxCftVr1yL mbfMjgIqvC5l yFu-R764bZ2g Zb6T9-QA8Zip vjlvrtyVp6BJ OIg785gvd98e -B6tr2lXzIQa gxwYmrVhgdxd',
+  entera: 'YwDye-EKLUTN',
   relleno: 'XpUbb2j-gRLv 6MvLnXw-n-3H noSNlF2wjtyk tHEJfL-Yf6RR epjeeDFasceW 4RNuqdaPBmIN TzFR0JVU38ru zQRstWzbadsw yYgnewu3IYwg ZJyGnYUVqtee',
 }).flatMap(([e, l]) => l.split(' ').map((n) => [`sinfondo-${n}.png`, e])));
-// Fotos chicas impresas en un menú, con su texto debajo: solo la foto [x, y, ancho, alto] dentro del recorte.
-Object.assign(ELEGIDAS, { 'sinfondo-GNf4JX3uQj1z.png': [0.07, 0.03, 0.63, 0.48], 'sinfondo-oLJRDyGd0wLH.png': [0.07, 0, 0.53, 0.5], 'sinfondo-kGEAAKWfVYH-.png': [0.13, 0.03, 0.64, 0.47], 'sinfondo-6SH8iC6BnjtR.png': [0.08, 0, 0.64, 0.51] });
+// Solo un pedazo [x, y, ancho, alto] de la foto: las chicas impresas en un menú, con su texto debajo.
+Object.assign(ELEGIDAS, { 'sinfondo-GNf4JX3uQj1z.png': [0.03, 0.02, 0.69, 0.49], 'sinfondo-oLJRDyGd0wLH.png': [0.05, 0, 0.92, 0.51], 'sinfondo-kGEAAKWfVYH-.png': [0.04, 0.03, 0.72, 0.47], 'sinfondo-6SH8iC6BnjtR.png': [0.05, 0, 0.69, 0.51],
+  'sinfondo-ZMVYSEBY2NCw.png': [0.02, 0, 0.7, 0.62] }); // y el vaso con su dona, sin la tabla vacía
 export function conEleccion(m, e, assets = []) {
   if (!m.url || !e) return m;
   if (e === 'relleno') return { ...m, relleno: true };
@@ -465,13 +475,17 @@ async function preparar({ dir, dirChat, respaldo }) {
   for (const a of assets) for (const u of [a.url, a.analisis?.contenido?.url]) if (u) zona.set(base(u), { id: a.id, x: 0, y: 0, w: 1, h: 1 });
   for (const m of elegido.values()) for (const x of [m.sinAbrir, m]) if (x?.url && x.de) zona.set(base(x.url), x.de);
   const misma = (a, b) => a === b || (huella.has(a) && huella.has(b) && mismaFoto(huella.get(a), huella.get(b))) || casiIgual(zona.get(a), zona.get(b));
-  const opciones = async (token) => { const n = negocios.find((x) => x.token === token); return { misma, negocio: n ? { giro: n.giro, tipo: n.tipo, nombre: n.nombre } : null }; };
+  const opciones = async (token) => {
+    const n = negocios.find((x) => x.token === token), e = deToken.get(token);
+    return { misma, negocio: n ? { giro: n.giro, tipo: n.tipo, nombre: n.nombre } : null, libres: !e ? [] : assets.filter((a) => a.entrevista_id === e && a.usar && a.origen !== 'dueno' && /^foto_(?:local|trabajo|producto)$/.test(a.analisis?.tipo || '') && !a.analisis.es_captura && a.analisis.calidad === 'buena' && a.analisis.contenido?.url)
+      .map((a) => ({ url: a.analisis.contenido.url, ancho: a.analisis.contenido.ancho, alto: a.analisis.contenido.alto, alt: a.analisis.descripcion || '' })) };
+  };
   return { vivos, assets, conSf, paginas, negocios, mapa: elegido, crudo: mapa, enUso, opciones };
 }
 
 /** Ensayo, una vez: busca las originales y deja una copia ya cambiada de cada propuesta de los negocios en /p/F30<token>/<letra>, para
  * verlas antes. No toca ninguna propuesta. */
-export async function ensayoUnaVez({ clave = 'fondo_original_ensayo3_30dic', dir = null, dirChat = DIR_CHAT(), respaldo = DIR_RESPALDO() } = {}) {
+export async function ensayoUnaVez({ clave = 'fondo_original_ensayo4_30dic', dir = null, dirChat = DIR_CHAT(), respaldo = DIR_RESPALDO() } = {}) {
   if (!pdb.activo() || await marcada(clave)) return null;
   const donde = dir || (await import('../generador/propuestas_html.js')).DIR_PROPUESTAS;
   const { assets, paginas, negocios, mapa, crudo: sinElegir, enUso, opciones } = await preparar({ dir: donde, dirChat, respaldo });
