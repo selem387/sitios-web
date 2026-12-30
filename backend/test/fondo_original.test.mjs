@@ -5,6 +5,8 @@ import fs from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 
+import { escena, recorte } from './ayuda/fotos.mjs';
+
 process.env.NODE_ENV = 'test';
 const leer = (f) => fs.readFile(new URL(`../src/${f}`, import.meta.url), 'utf8');
 
@@ -24,21 +26,6 @@ test('un producto sacado del menú va como foto completa, no como recorte flotan
   const { fotosParejas } = await import('../src/generador/kit/filas_parejas.js');
   assert.equal(fotosParejas([{ url: 'a', recorte: true }, { url: 'b' }, { url: 'c' }]).length, 2, 'la galería sigue sin los recortes del menú');
 });
-
-/** Foto con textura (bloques de color distintos) para que solo haya un lugar donde quepa el recorte. */
-async function escena(sharp, w, h, semilla) {
-  const d = Buffer.alloc(w * h * 3); let s = semilla;
-  const azar = () => (s = (s * 1103515245 + 12345) % 2147483648) / 2147483648;
-  const g = 9, cols = Math.ceil(w / g), colores = Array.from({ length: cols * Math.ceil(h / g) }, () => [azar() * 255, azar() * 255, azar() * 255]);
-  for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) { const c = colores[Math.floor(y / g) * cols + Math.floor(x / g)]; for (let k = 0; k < 3; k++) d[(y * w + x) * 3 + k] = c[k]; }
-  return sharp(d, { raw: { width: w, height: h, channels: 3 } }).blur(1.2).jpeg({ quality: 88 }).toBuffer();
-}
-/** Lo que hacía rembg: transparente fuera de un óvalo y recortado a lo que queda. */
-async function recorte(sharp, jpg, { x, y, w, h }) {
-  const { data } = await sharp(jpg).extract({ left: x, top: y, width: w, height: h }).ensureAlpha().raw().toBuffer({ resolveWithObject: true });
-  for (let j = 0; j < h; j++) for (let i = 0; i < w; i++) if (((i - w / 2) / (w / 2)) ** 2 + ((j - h / 2) / (h / 2)) ** 2 > 1) data[(j * w + i) * 4 + 3] = 0;
-  return sharp(data, { raw: { width: w, height: h, channels: 4 } }).png().toBuffer();
-}
 
 test('encuentra de qué foto salió cada PNG: por su análisis, entre los recortes guardados o en el menú', async (t) => {
   const sharp = (await import('sharp')).default;
@@ -64,4 +51,19 @@ test('encuentra de qué foto salió cada PNG: por su análisis, entre los recort
   assert.match(m.get('sinfondo-m1.png').url, /prod-nuevo\.jpg$/); assert.ok(cortes[0].width > 210 && cortes[0].height > 260);
   assert.ok(m.get('sinfondo-x1.png').falta && !m.get('sinfondo-x1.png').url, 'si no está, no inventa otra');
   assert.ok(m.get('sinfondo-borrado.png').falta);
+});
+
+test('cambia el PNG por su foto en la página: mismo lugar y textos, sin el estilo de recorte flotando', async () => {
+  const { conFondoOriginal } = await import('../src/prospectos/fondo_original.js');
+  const u = (n) => `https://w.mx/chat/archivos/${n}`;
+  const h = `<head><link rel="preload" as="image" href="${u('sinfondo-a.png')}?w=800"><script type="application/ld+json">{"image":"https:\\/\\/w.mx\\/chat\\/archivos\\/sinfondo-a.png"}</script></head><body><h1>Textos de Yesica</h1><figure class="fp-pf recorte"><img class="fp-pimg ca-rec" src="${u('sinfondo-a.png')}?w=1200" srcset="${u('sinfondo-a.png')}?w=480 480w, ${u('sinfondo-a.png')}?w=800 800w" alt="Latte" width="100" height="200"></figure><div class="ph"><img src="${u('sinfondo-b.png')}" alt="B"></div><img src="${u('foto-b.jpg')}" alt="x"><img src="${u('logo-1.png')}"><img src="${u('sinfondo-z.png')}"></body>`;
+  const mapa = new Map([['sinfondo-a.png', { url: u('foto-a.jpg'), ancho: 900, alto: 1200 }], ['sinfondo-b.png', { url: u('foto-b.jpg'), ancho: 5, alto: 6 }], ['sinfondo-z.png', { falta: 'no' }]]);
+  const r = conFondoOriginal(h, mapa);
+  assert.doesNotMatch(r.html, /sinfondo-[ab]\.png|ca-rec|fp-pf recorte/);
+  assert.match(r.html, /<h1>Textos de Yesica<\/h1>/); assert.match(r.html, /logo-1\.png/);
+  assert.match(r.html, /foto-a\.jpg\?w=1200" srcset="https:\/\/w\.mx\/chat\/archivos\/foto-a\.jpg\?w=480 480w, https:\/\/w\.mx\/chat\/archivos\/foto-a\.jpg\?w=800 800w" alt="Latte" width="900" height="1200"/);
+  assert.match(r.html, /"image":"https:\\\/\\\/w\.mx\\\/chat\\\/archivos\\\/foto-a\.jpg"/);
+  assert.match(r.html, /<div class="ph foto">/);
+  assert.deepEqual([r.repetidas, r.faltan], [['sinfondo-b.png'], ['sinfondo-z.png']]);
+  assert.match(r.html, /sinfondo-z\.png/, 'sin original no se adivina');
 });

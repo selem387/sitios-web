@@ -76,7 +76,7 @@ export async function dondeCabe(png, foto, { sharp = null, lado = 44 } = {}) {
 export const ES_ESA = 6; // el mismo archivo da 0 a 3; otra foto parecida del mismo platillo pasa de 15
 
 /** Todos los PNG con la foto de la que salieron. assets: filas con {id, url, analisis, entrevista_id}. → Map nombre → {url, ancho, alto, como, dif} o {falta} */
-export async function mapaDeFotos(nombres, assets, { dir = DIR_CHAT(), decir = () => {}, guardar = null } = {}) {
+export async function mapaDeFotos(nombres, assets, { dir = DIR_CHAT(), decir = () => {}, guardar = null, yaSe = new Map(), alHallar = async () => {} } = {}) {
   const sharp = (await import('sharp')).default;
   const leer = (n) => fs.readFile(path.join(dir, n)).catch(() => null);
   const mapa = new Map(), deQuien = new Map();
@@ -88,17 +88,22 @@ export async function mapaDeFotos(nombres, assets, { dir = DIR_CHAT(), decir = (
   const archivos = (await fs.readdir(dir).catch(() => [])).filter((f) => /^prod-.*\.jpg$/.test(f));
   const recortes = [];
   for (const f of archivos) { const st = await fs.stat(path.join(dir, f)).catch(() => null), m = await sharp(path.join(dir, f)).metadata().catch(() => null); if (st && m) recortes.push({ f, t: st.mtimeMs, w: m.width, h: m.height }); }
+  let van = 0;
   for (const n of nombres) {
+    if (yaSe.has(n)) { mapa.set(n, yaSe.get(n)); continue; }
+    if (++van % 25 === 0) { await alHallar(mapa); decir(`van ${van} fotos buscadas de ${nombres.size ?? nombres.length}`); }
     const png = await leer(n), q = deQuien.get(n);
     if (!png) { mapa.set(n, { falta: 'el PNG ya no está en el disco', ...(q?.foto ? { url: q.foto, como: 'foto', sinComprobar: true } : {}) }); continue; }
-    const m = await sharp(png).metadata(), t = (await fs.stat(path.join(dir, n))).mtimeMs;
+    const m = await sharp(png).metadata().catch(() => null);
+    if (!m) { mapa.set(n, { falta: 'el PNG está dañado' }); continue; }
+    const t = (await fs.stat(path.join(dir, n))).mtimeMs;
     const probar = async (nombre) => { const b = await leer(nombre); return b ? { b, r: await dondeCabe(png, b, { sharp }).catch(() => null) } : null; };
     const poner = async (nombre, como, r) => { const x = await sharp(path.join(dir, nombre)).metadata(), g = x.orientation >= 5; mapa.set(n, { url: urlDe(nombre), ancho: g ? x.height : x.width, alto: g ? x.width : x.height, como, dif: +r.dif.toFixed(2), entrevista: q?.a.entrevista_id || null, asset: q?.a.id || null }); };
     if (q?.foto) { const x = await probar(base(q.foto)); if (x?.r && x.r.dif < ES_ESA) { await poner(base(q.foto), 'foto', x.r); continue; } decir(`${n}: su foto ${base(q.foto)} no coincide (${x?.r?.dif ?? 'no se pudo leer'})`); }
     // Se comparan todos los que caben: dos vasos blancos se parecen, y el bueno da casi cero (los mismos píxeles) o le gana claro al que sigue.
     let mejor = null, segundo = Infinity;
     const cand = recortes.filter((c) => c.w >= m.width && c.h >= m.height).sort((a, b) => (Math.abs(t - a.t) - Math.abs(t - b.t)));
-    for (const c of cand) { const x = await probar(c.f); await respira(); if (!x?.r) continue; if (!mejor || x.r.dif < mejor.r.dif) { segundo = mejor?.r.dif ?? Infinity; mejor = { f: c.f, r: x.r }; } else segundo = Math.min(segundo, x.r.dif); }
+    for (const c of cand) { const x = await probar(c.f); await respira(); if (!x?.r) continue; if (!mejor || x.r.dif < mejor.r.dif) { segundo = mejor?.r.dif ?? Infinity; mejor = { f: c.f, r: x.r }; } else segundo = Math.min(segundo, x.r.dif); if (mejor.r.dif < 1.5) break; /* los mismos píxeles: es ese */ }
     if (mejor && (mejor.r.dif < 2.5 || (mejor.r.dif < ES_ESA && segundo > mejor.r.dif * 2 + 1.5))) { await poner(mejor.f, 'recorte', mejor.r); continue; }
     // En la imagen del menú de donde se sacó.
     let hecho = false;
@@ -171,4 +176,147 @@ export async function inventarioUnaVez({ clave = 'inventario_sin_fondo_30dic' } 
   await pdb.q(`INSERT INTO prospeccion.config (clave, valor) VALUES ($1, $2) ON CONFLICT DO NOTHING`, [clave, new Date().toISOString()]);
   L('inventario listo');
   return { paginas: ps.length, mapa };
+}
+
+/* ---------------- Cambia el PNG por su foto en una página ya hecha ---------------- */
+
+const SILUETA = /^(?:ca-rec|eg-rec|mfoto-rec)$/; // en el <img>: estilos de "recorte flotando" de cada plantilla
+const SILUETA_PADRE = /^(?:recorte|es-recorte)$/; // en su <figure>
+const conAttr = (tag, k, v) => { const re = new RegExp(`\\s${k}\\s*=\\s*("[^"]*"|'[^']*'|[^\\s>]+)`, 'i'); return re.test(tag) ? tag.replace(re, ` ${k}="${v}"`) : tag.replace(/\s*\/?>$/, (f) => ` ${k}="${v}"${f}`); };
+const sinClases = (tag, re) => tag.replace(/\sclass="([^"]*)"/i, (_, c) => { const q = c.split(/\s+/).filter((x) => x && !re.test(x)).join(' '); return q ? ` class="${q}"` : ''; });
+export const MARCA = 'data-con-fondo';
+
+/** Cambia en el HTML cada PNG sin fondo por la foto de la que salió, en su mismo lugar y sin tocar textos ni lo demás.
+ * Si esa foto ya sale en la página (ninguna se repite), pone una del negocio que no salga (`libres`); si no hay, queda anotado
+ * en `repetidas`. → { html, cambiadas, repetidas:[nombre], faltan:[nombre] } */
+export function conFondoOriginal(html, mapa, { libres = [], misma = (a, b) => a === b } = {}) {
+  let s = String(html || '');
+  const faltan = new Set(), repetidas = [], cambios = [];
+  const imgs = imagenesEn(s), nom = (o) => base(claveUrl(o.src)), es = (n) => /^sinfondo-.*\.png$/.test(n);
+  const enPagina = imgs.map(nom).filter((n) => !es(n)), sobran = libres.filter((f) => !enPagina.some((n) => misma(n, base(f.url))) && ![...mapa.values()].some((m) => m.url && misma(base(m.url), base(f.url))));
+  const puestas = new Map(); // PNG → foto que queda en su lugar (la misma siempre)
+  for (const o of imgs) {
+    const n = nom(o);
+    if (!es(n) || puestas.has(n)) continue;
+    const m = mapa.get(n);
+    if (!m?.url || m.sinComprobar) { faltan.add(n); continue; }
+    const b = base(m.url);
+    if (![...enPagina, ...[...puestas.values()].map((x) => base(x.url))].some((x) => misma(x, b))) { puestas.set(n, m); continue; }
+    const otra = sobran.shift();
+    if (otra) puestas.set(n, { ...otra, otra: true }); else { puestas.set(n, m); repetidas.push(n); }
+  }
+  for (const n of nombresEn(s)) if (!puestas.has(n)) { const m = mapa.get(n); if (m?.url && !m.sinComprobar) puestas.set(n, m); else faltan.add(n); }
+  const vistos = new Set();
+  for (const o of imgs) {
+    const f = puestas.get(nom(o));
+    if (!f || !es(nom(o))) continue;
+    let tag = s.slice(o.el.start, o.el.openEnd);
+    if (o.tipo === 'img') {
+      tag = conAttr(sinClases(tag, SILUETA), MARCA, '1');
+      if (f.ancho && f.alto && /\swidth=/i.test(tag)) tag = conAttr(conAttr(tag, 'width', f.ancho), 'height', f.alto);
+      if (f.otra && f.alt && !/\salt=""/.test(tag)) tag = conAttr(tag, 'alt', String(f.alt).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c])));
+    }
+    cambios.push([o.el.start, o.el.openEnd, tag]);
+    for (const a of o.ancestros.slice(-2)) {
+      const c = (attr(a.attrs, 'class') || '').split(/\s+/);
+      if (vistos.has(a.start) || !(c.some((x) => SILUETA_PADRE.test(x)) || (c.includes('ph') && !c.includes('foto')))) continue;
+      vistos.add(a.start);
+      const t = s.slice(a.start, a.openEnd);
+      cambios.push([a.start, a.openEnd, c.includes('ph') ? conAttr(t, 'class', [...c, 'foto'].join(' ')) : sinClases(t, SILUETA_PADRE)]);
+    }
+  }
+  for (const [a, b, t] of cambios.sort((x, y) => y[0] - x[0])) s = s.slice(0, a) + t + s.slice(b);
+  // La dirección completa (también en srcset, precargas, fondos y datos de la página); se conserva el tamaño pedido (?w=).
+  s = s.replace(/https?:(?:\\?\/){2}[^\s"'<>()\\]*?(?:\\?\/[\w.-]+)*?\\?\/(sinfondo-[\w-]+\.png)/g, (u, n) => { const f = puestas.get(n); return f ? (u.includes('\\/') ? f.url.replace(/\//g, '\\/') : f.url) : u; });
+  return { html: s, cambiadas: puestas.size, repetidas, faltan: [...faltan] };
+}
+
+/* ---------------- El cambio en las propuestas ya hechas ---------------- */
+
+const DIR_RESPALDO = () => path.join(config.dataDir, 'respaldos', 'fondo_original_30dic');
+const existe = (f) => fs.access(f).then(() => true, () => false);
+
+/** Análisis de una foto sin recortes: el producto suelto vuelve a su foto completa y lo sacado del menú a su recorte con fondo. Lo que no se encontró se queda fuera. */
+export function analisisConFondo(an, mapa) {
+  const nuevo = { ...an };
+  if (an.sin_fondo) { delete nuevo.sin_fondo; nuevo.aislable = false; }
+  if (Array.isArray(an.productos)) nuevo.productos = an.productos.flatMap((p) => {
+    if (!/sinfondo-/.test(p?.url || '')) return [p];
+    const m = mapa.get(base(p.url));
+    if (!m?.url || m.sinComprobar) return [];
+    const { sin_fondo: _, ...resto } = p;
+    return [{ ...resto, url: m.url, ancho: m.ancho, alto: m.alto }];
+  });
+  return nuevo;
+}
+
+/** Cambia los archivos de las propuestas (y las copias con las que trabaja el editor), guardando antes cómo estaban. Conserva la
+ * fecha del archivo, que es como se sabe si tiene cambios pedidos por la operadora (2 ms más, para que se rehaga su miniatura). */
+export async function cambiarPaginas(dir, mapa, { respaldo = DIR_RESPALDO(), libresDe = async () => [], misma, alGuardar = (h) => h, decir = () => {} } = {}) {
+  const r = { paginas: 0, cambiadas: 0, sinPoder: [], repetidas: [] };
+  for (const p of await propuestasConPng(dir)) {
+    const html = await fs.readFile(p.ruta, 'utf8');
+    const x = conFondoOriginal(html, mapa, { libres: await libresDe(p.token), ...(misma ? { misma } : {}) });
+    r.paginas++;
+    if (x.faltan.length) r.sinPoder.push(`${p.token}/${p.archivo}: ${x.faltan.join(', ')}`);
+    if (x.repetidas.length) r.repetidas.push(`${p.token}/${p.archivo}: ${x.repetidas.join(', ')}`);
+    if (x.html === html) continue;
+    const copia = path.join(respaldo, 'propuestas', p.token, p.archivo);
+    await fs.mkdir(path.dirname(copia), { recursive: true });
+    if (!(await existe(copia))) await fs.writeFile(copia, html);
+    const st = await fs.stat(p.ruta);
+    await fs.writeFile(`${p.ruta}.tmp30`, await alGuardar(x.html, p)); await fs.rename(`${p.ruta}.tmp30`, p.ruta);
+    await fs.utimes(p.ruta, st.atimeMs / 1000, (st.mtimeMs + 2) / 1000);
+    r.cambiadas++;
+    decir(`${p.token}/${p.archivo}: ${x.cambiadas} fotos con su fondo${x.repetidas.length ? `, ${x.repetidas.length} ya salían en la página` : ''}${x.faltan.length ? `, ${x.faltan.length} sin original` : ''}`);
+    await respira();
+  }
+  return r;
+}
+
+/** Una vez (se retoma si un despliegue la corta; lo ya cambiado no se repite): las fotos con su fondo en todas las propuestas ya
+ * hechas y en los análisis de donde salen las siguientes. NO toca los sitios en vivo de clientes ni sus fotos, no cambia textos,
+ * no le escribe a nadie. Antes guarda cómo estaba todo en <datos>/respaldos/fondo_original_30dic. */
+export async function fondoOriginalUnaVez({ clave = 'fondo_original_aplicado_30dic', dir = null, dirChat = DIR_CHAT(), respaldo = DIR_RESPALDO() } = {}) {
+  if (!pdb.activo()) return null;
+  if ((await pdb.q(`SELECT 1 FROM prospeccion.config WHERE clave = $1`, [clave])).rows.length) return null;
+  const L = (t) => console.log(`[fondo original] ${t}`);
+  const base0 = dir || (await import('../generador/propuestas_html.js')).DIR_PROPUESTAS;
+  await fs.mkdir(respaldo, { recursive: true });
+  const vivos = new Set((await edb.q(`SELECT entrevista_id FROM sitios_vivos`)).rows.map((r) => r.entrevista_id));
+  const assets = (await edb.q(`SELECT id, entrevista_id, clave, url, tipo, usar, origen, nota, analisis FROM assets WHERE analisis IS NOT NULL ORDER BY id`)).rows;
+  const conSf = assets.filter((a) => /sinfondo-/.test(JSON.stringify(a.analisis)));
+  const paginas = await propuestasConPng(base0);
+  const nombres = [...new Set([...paginas.flatMap((p) => p.nombres), ...conSf.filter((a) => !vivos.has(a.entrevista_id)).flatMap((a) => nombresEn(JSON.stringify(a.analisis)))])];
+  L(`empieza: ${paginas.length} archivos, ${nombres.length} fotos recortadas`);
+  const archivoMapa = path.join(respaldo, 'mapa.json'), { guardarImagen } = await import('../generador/materiales.js');
+  const yaSe = new Map(JSON.parse(await fs.readFile(archivoMapa, 'utf8').catch(() => '[]')));
+  const guardarMapa = (m) => fs.writeFile(archivoMapa, JSON.stringify([...yaSe, ...m]));
+  const mapa = await mapaDeFotos(nombres, assets, { dir: dirChat, decir: L, yaSe, alHallar: guardarMapa, guardar: (img) => guardarImagen(img, 'prod') });
+  await guardarMapa(mapa);
+  const sin = [...mapa].filter(([, m]) => !m.url || m.sinComprobar);
+  L(`fotos: ${mapa.size - sin.length} con su original, ${sin.length} sin ella`);
+
+  // Otras fotos del mismo negocio, para cuando la original ya sale en la página.
+  const deToken = new Map((await edb.q(`SELECT id, brief#>>'{marca,propuestas,token}' AS token FROM entrevistas WHERE brief#>>'{marca,propuestas,token}' IS NOT NULL`)).rows.map((r) => [r.token, r.id]));
+  for (const n of (await pdb.q(`SELECT token, entrevista_id FROM prospeccion.negocios WHERE token IS NOT NULL AND entrevista_id IS NOT NULL`)).rows) deToken.set(n.token, n.entrevista_id);
+  const libresDe = async (token) => assets.filter((a) => a.entrevista_id === deToken.get(token) && a.usar && a.origen !== 'dueno' && /^foto_(?:local|trabajo|producto)$/.test(a.analisis?.tipo || '') && !a.analisis.es_captura && a.analisis.calidad === 'buena' && a.analisis.contenido?.url)
+    .map((a) => ({ url: a.analisis.contenido.url, ancho: a.analisis.contenido.ancho, alto: a.analisis.contenido.alto, alt: a.analisis.descripcion || '' }));
+  const huella = new Map(assets.filter((a) => a.analisis?.huella && a.analisis.contenido?.url).map((a) => [base(a.analisis.contenido.url), a.analisis.huella]));
+  const { mismaFoto } = await import('../generador/materiales.js');
+  const misma = (a, b) => a === b || (huella.has(a) && huella.has(b) && mismaFoto(huella.get(a), huella.get(b)));
+  const r = await cambiarPaginas(base0, mapa, { respaldo, libresDe, misma, decir: L });
+  L(`páginas: ${r.cambiadas} de ${r.paginas} archivos cambiados; ${r.repetidas.length} con una foto que ya salía; ${r.sinPoder.length} con alguna sin original`);
+  for (const x of r.repetidas) L(`ya salía: ${x}`);
+  for (const x of r.sinPoder) L(`sin original: ${x}`);
+
+  const copia = path.join(respaldo, 'analisis.json'), antes = new Map(JSON.parse(await fs.readFile(copia, 'utf8').catch(() => '[]')));
+  const porCambiar = conSf.filter((a) => !vivos.has(a.entrevista_id));
+  for (const a of porCambiar) if (!antes.has(a.id)) antes.set(a.id, a.analisis);
+  await fs.writeFile(copia, JSON.stringify([...antes]));
+  for (const a of porCambiar) await edb.q(`UPDATE assets SET analisis = $2 WHERE id = $1 AND analisis = $3::jsonb`, [a.id, JSON.stringify(analisisConFondo(a.analisis, mapa)), JSON.stringify(a.analisis)]);
+  L(`análisis: ${porCambiar.length} fotos cambiadas; ${conSf.length - porCambiar.length} son de sitios en vivo y no se tocan`);
+  await pdb.q(`INSERT INTO prospeccion.config (clave, valor) VALUES ($1, $2) ON CONFLICT DO NOTHING`, [clave, new Date().toISOString()]);
+  L('listo');
+  return { ...r, mapa };
 }
