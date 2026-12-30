@@ -246,6 +246,13 @@ test('La plática del anuncio', { skip: !PG && 'sin PRUEBAS_PG_URL' }, async (t)
     assert.ok(m.fotos.some((x) => x.entera && x.ancho === 1080)); assert.ok(m.adelanto.listo_en);
   });
 
+  await t.test('se detuvo justo al terminar de escribir: al retomar cada una lleva su número y un estilo distinto', async () => {
+    const N1 = '9990000149'; await hastaArmando(N1, 'Café Sin Número'); await hacer(); const m = await suMes(N1);
+    await q(`UPDATE prospeccion.meses SET estado='pendiente', adelanto=adelanto - 'listo_en', publicaciones=$2 WHERE id=$1`, [m.id, JSON.stringify(m.publicaciones.map(({ angulo, tema, fuente, escenas, cta, texto }) => ({ estado: 'pendiente', angulo, tema, fuente, escenas, cta, texto })))]);
+    await hacer(); const v = await suMes(N1);
+    assert.deepEqual(v.publicaciones.map((p) => p.n), [1, 2, 3]); assert.equal(new Set(v.publicaciones.map((p) => p.formato)).size, 3); assert.ok(v.publicaciones.every((p) => p.primera && p.estado === 'lista'));
+  });
+
   await t.test('la que pidió corregir se quedó como estaba: no le llega igual como si fuera nueva, y Sebastián lo sabe', async () => {
     const V1 = '9990000145'; await hastaArmando(V1, 'Café Igual'); await hacer(); await vuelta(); await toca(V1, 'No'); Object.assign(cambio, { que: 'cambio', escribe: false, solo_texto: true, pide: 'sin emojis' }); await llega(V1, 'sin emojis'); delete cambio.solo_texto; cambio.escribe = true; const n = suyos(V1).length, id = (await suMes(V1)).id;
     await q(`UPDATE prospeccion.meses SET cambios=jsonb_set(cambios,'{0,rehacer}','0') WHERE id=$1`, [id]); mes.retocar = async (ps) => ps.map((p) => ({ ...p, mismoVideo: true, igual: true })); await hacer(); delete mes.retocar; tg.length = 0; await vuelta();

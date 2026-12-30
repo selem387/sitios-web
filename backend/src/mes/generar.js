@@ -617,6 +617,17 @@ export async function preparar(id, { log = (t) => console.log(`[mes] ${t}`), dep
     // Qué le ha funcionado a él y a su giro (resultados.js). Solo hace falta al escribir; null = como siempre.
     let pesos;
     const conPesos = async () => { if (pesos === undefined) { pesos = await (deps.pesosDe || pesosPara)(de).catch((x) => { L(`resultados: ${x.message}`); return null; }) || null; if (pesos) L(`según sus resultados: ${resumen(pesos)}`); } return pesos; };
+    // Su orden, su día y un estilo para cada una.
+    const acomodar = async (nuevas = []) => {
+      // Las que ya vio se quedan en su lugar, con su número y su día.
+      const primeras = f.publicaciones.filter((p) => p.primera).sort((a, b) => a.n - b.n), todas = [...primeras, ...unaPorSemana(ordenar([...f.publicaciones.filter((p) => !p.primera), ...nuevas]))];
+      const sin = f.cambios.flatMap((c) => c.sin || []); if (sin.length) for (const p of todas) if (!p.video) p.sin = [...new Set([...(p.sin || []), ...sin])];
+      const formatos = repartir(todas, { fotos: m.fotos.length, desde: n.id % 24, pesos: await conPesos(), caras: porId(m.fotos), ...(adelanto ? { solo: FOTO_GRANDE } : {}) });
+      f.publicaciones = todas.map((p, i) => ({ estado: 'pendiente', ...p, n: i + 1, dia: i + 1, formato: p.formato || formatos[i], ...(adelanto ? { primera: true } : {}) }));
+      for (const p of f.publicaciones) if (p.estado === 'pendiente') anotacion(p);
+      if (f.publicaciones.length < total) f.error = `el material dio para ${f.publicaciones.length} de ${total} publicaciones`;
+      await guardar(f);
+    };
     if (f.publicaciones.length < total) {
       if (!f.publicaciones.length) { f.mejoras = await (await import('./regenerar.js')).conQue(); await pdb.q('UPDATE prospeccion.meses SET mejoras=$2 WHERE id=$1', [f.id, JSON.stringify(f.mejoras)]); L(`se escribe con: ${f.mejoras.con.join(', ')}`); }
       f.estado = 'guiones'; f.error = null; await guardar(f);
@@ -650,19 +661,12 @@ export async function preparar(id, { log = (t) => console.log(`[mes] ${t}`), dep
         }
         f.publicaciones = antes;
       }
-      // Las que ya vio se quedan en su lugar, con su número y su día.
-      const primeras = f.publicaciones.filter((p) => p.primera).sort((a, b) => a.n - b.n), todas = [...primeras, ...unaPorSemana(ordenar([...f.publicaciones.filter((p) => !p.primera), ...r.publicaciones]))];
-      const sin = f.cambios.flatMap((c) => c.sin || []); if (sin.length) for (const p of todas) if (!p.video) p.sin = [...new Set([...(p.sin || []), ...sin])];
-      const formatos = repartir(todas, { fotos: m.fotos.length, desde: n.id % 24, pesos: await conPesos(), caras: porId(m.fotos), ...(adelanto ? { solo: FOTO_GRANDE } : {}) });
-      f.publicaciones = todas.map((p, i) => ({ estado: 'pendiente', ...p, n: i + 1, dia: i + 1, formato: p.formato || formatos[i], ...(adelanto ? { primera: true } : {}) }));
-      for (const p of f.publicaciones) if (p.estado === 'pendiente') anotacion(p);
-      if (f.publicaciones.length < total) f.error = `el material dio para ${f.publicaciones.length} de ${total} publicaciones`;
-      await guardar(f);
+      await acomodar(r.publicaciones);
       for (const p of f.publicaciones) L(`guion ${p.n} ${p.formato}${p.tendencia ? ` (tendencia ${p.tendencia.origen}: ${p.tendencia.nombre})` : ''} | ${p.angulo} | ${p.tema} | fuente: ${p.fuente.cita} | ${p.escenas.map((x) => `[${x.foto}] ${x.pantalla} / ${x.voz}`).join(' · ')} | ${p.cta.titulo} / ${p.cta.accion} / ${p.cta.voz} | ${p.texto.replace(/\n+/g, ' ⏎ ')}`);
       const van = { ideas: f.publicaciones.filter((p) => p.idea).length, tendencias: f.publicaciones.filter((p) => p.tendencia).length, ofertas: f.publicaciones.filter((p) => p.oferta).length, inspiradas: f.publicaciones.filter((p) => p.inspirada).length };
       if (f.mejoras) { f.mejoras = { ...f.mejoras, van }; await pdb.q('UPDATE prospeccion.meses SET mejoras=$2 WHERE id=$1', [f.id, JSON.stringify(f.mejoras)]); }
       L(`guiones listos: ${f.publicaciones.length} de ${total}; ${m.tono?.gustan.length ? `${f.publicaciones.filter((p) => p.inspirada).length} inspiradas en lo que más gusta; ` : ''}ángulos ${JSON.stringify(f.publicaciones.reduce((o, p) => ({ ...o, [p.angulo]: (o[p.angulo] || 0) + 1 }), {}))}`);
-    }
+    } else if (f.publicaciones.some((p) => !p.n)) { await acomodar(); L('ya estaban escritas, faltaba acomodarlas'); } // se detuvo entre escribir la última y acomodarlas (Kiiwik, 30-dic-2026: tres videos con el mismo estilo y sin número)
     // Las que el equipo mandó rehacer llevan guion nuevo, con lo que dijo que estaba mal. Pueden llegar más mientras se hacen otras.
     // Las que se rehacen con fotos del dueño (fotos_dueno.js) se escriben juntas y solo con las fotos menos usadas, que son las nuevas.
     const soloNuevas = () => {
