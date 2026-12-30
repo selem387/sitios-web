@@ -185,11 +185,11 @@ export async function evaluar({ casos = CASOS, chat = undefined, pedir = interpr
 }
 
 /** Corre los casos con cada modelo y deja en el log los conteos y las fallas. */
-export async function evaluarYContar({ modelos = [null] } = {}) {
+export async function evaluarYContar({ modelos = [undefined] } = {}) {
   for (const chat of modelos) for (const [grupo, casos] of [['propios', CASOS], ['de reserva', RESERVA]]) {
     const r = await evaluar({ casos, chat }), bien = r.filter((x) => x.ok).length, ms = r.map((x) => x.ms).sort((a, b) => a - b);
-    console.log(`[interprete eval] ${chat || 'el de Ari'}, ${grupo}: ${bien} de ${r.length} bien · mediana ${ms[ms.length >> 1]} ms · p95 ${ms[Math.floor(ms.length * 0.95)]} ms`);
-    for (const x of r.filter((y) => !y.ok)) console.log(`[interprete eval] ${chat || 'ari'} FALLA (${x.ctx}) «${x.texto}» esperaba ${x.esperado} · dio ${x.dio} · entendió: ${x.entendido.slice(0, 140)}`);
+    console.log(`[interprete eval] ${chat === undefined ? 'como en el chat' : chat || 'el de Ari'}, ${grupo}: ${bien} de ${r.length} bien · mediana ${ms[ms.length >> 1]} ms · p95 ${ms[Math.floor(ms.length * 0.95)]} ms`);
+    for (const x of r.filter((y) => !y.ok)) console.log(`[interprete eval] ${chat === undefined ? 'chat' : chat || 'ari'} FALLA (${x.ctx}) «${x.texto}» esperaba ${x.esperado} · dio ${x.dio} · entendió: ${x.entendido.slice(0, 140)}`);
   }
   console.log('[interprete eval] fin');
 }
