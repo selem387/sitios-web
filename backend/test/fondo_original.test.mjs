@@ -140,9 +140,26 @@ test('ninguna foto se repite y el platillo con nombre se queda con la suya', asy
   assert.match(vuelve.html, /foto-b\.jpg" alt="Moka[^>]*style="object-position:100% 50%"/); assert.deepEqual(vuelve.repetidas, []);
   const [mesa, uno, otro] = [[0, 0, 1, 1], [0.1, 0.1, 0.8, 0.8], [0.15, 0.1, 0.8, 0.8]].map(([x, y, w, h]) => ({ id: 1, x, y, w, h }));
   assert.equal(casiIgual(mesa, uno), false, 'un acercamiento a la mesa'); assert.equal(casiIgual(uno, otro), true, 'dos recortes del mismo platillo'); assert.equal(casiIgual(mesa, mesa), true);
+  // A se parece a B y B a C, pero A no a C: nunca quedan a la vista dos que se parecen, ni se pierde una distinta.
+  const tres = new Map(['a', 'b', 'c'].map((x) => [`sinfondo-${x}.png`, { url: u(`foto-${x}.jpg`) }])), parecen = (a, b) => a === b || Math.abs(a.charCodeAt(5) - b.charCodeAt(5)) === 1;
+  const suelta = (x) => `<section><img src="${u(`sinfondo-${x}.png`)}"></section>`, conNom = (x) => `<li><img src="${u(`sinfondo-${x}.png`)}"><h3>${x}</h3></li>`;
+  assert.deepEqual(conFondoOriginal(suelta('a') + conNom('b') + conNom('c'), tres, { misma: parecen }).repetidas, ['sinfondo-c.png', 'sinfondo-a.png']);
+  assert.deepEqual(conFondoOriginal(suelta('b') + conNom('a') + conNom('c'), tres, { misma: parecen }).repetidas, ['sinfondo-b.png']);
   const sinEncuadre = conFondoOriginal(h, new Map([['sinfondo-b.png', { ...mapa.get('sinfondo-b.png'), relleno: true }], ['sinfondo-a.png', mapa.get('sinfondo-a.png')]])).html;
   assert.match(sinEncuadre, /<li><span class="foto-pendiente"[\s\S]*<h3>Moka/);
   assert.equal(comparten({ id: 1, x: 0, y: 0, w: 1, h: 1 }, { id: 2, x: 0, y: 0, w: 1, h: 1 }), 0); assert.equal(comparten({ id: 1, x: 0, y: 0, w: 0.5, h: 1 }, { id: 1, x: 0, y: 0, w: 1, h: 1 }), 0.5);
   // La misma foto recortada en dos lugares ya se repetía: no la rehace este cambio. Y otra pasada no mueve nada.
   assert.equal(conFondoOriginal(r.html, mapa).html, r.html);
+});
+
+test('un archivo que falla no detiene a los demás, y se puede deshacer', async (t) => {
+  const { cambiarPaginas, restaurar } = await import('../src/prospectos/fondo_original.js');
+  const dir = await fs.mkdtemp(path.join(os.tmpdir(), 'fo2-')), respaldo = path.join(dir, 'resp'), props = path.join(dir, 'p');
+  t.after(() => fs.rm(dir, { recursive: true, force: true }));
+  const pag = '<body><img src="https://w.mx/chat/archivos/sinfondo-a.png"></body>', mapa = new Map([['sinfondo-a.png', { url: 'https://w.mx/chat/archivos/foto-a.jpg' }]]);
+  for (const k of ['uno', 'dos', 'tres']) { await fs.mkdir(path.join(props, k), { recursive: true }); await fs.writeFile(path.join(props, k, 'AG.html'), pag); }
+  const r = await cambiarPaginas(props, mapa, { respaldo, opciones: async (x) => { if (x === 'dos') throw new Error('disco'); return {}; } });
+  assert.equal(r.cambiadas, 2); assert.equal(r.errores.length, 1); assert.match(r.errores[0], /^dos\/AG\.html: disco/);
+  assert.match(await fs.readFile(path.join(props, 'tres', 'AG.html'), 'utf8'), /foto-a/); assert.deepEqual(await fs.readdir(path.join(props, 'dos')), ['AG.html']);
+  assert.equal(await restaurar(props, { respaldo }), 2); assert.equal(await fs.readFile(path.join(props, 'uno', 'AG.html'), 'utf8'), pag);
 });

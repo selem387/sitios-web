@@ -285,21 +285,18 @@ export function conFondoOriginal(html, mapa, { misma = (a, b) => a === b, negoci
   const todos = nombresEn(s), faltan = todos.filter((n) => !tiene(n));
   if (faltan.length === todos.length) return { html: s, cambiadas: 0, repetidas: [], faltan };
   const lugares = imagenesEn(s).map((o) => { const crudo = base(claveUrl(o.src)), png = es(crudo) && tiene(crudo); return { o, crudo, png, final: png ? base(mapa.get(crudo).url) : crudo, cuenta: !exenta(o) }; });
-  const grupos = [];
-  for (const l of lugares.filter((x) => x.cuenta)) { const g = grupos.find((x) => misma(x[0].final, l.final)); if (g) g.push(l); else grupos.push([l]); }
-  const repetidas = [];
+  for (const l of lugares) l.nombre = l.png && l.o.tipo === 'img' && conNombre(s, l.o);
+  const repetidas = [], quedan = [], turno = (l) => (!l.png ? 0 : l.o.tipo !== 'img' ? 1 : l.nombre ? 2 : 3);
   for (const l of lugares) if (l.png && mapa.get(l.crudo).relleno && l.o.tipo === 'img') l.relleno = true; // no tiene un encuadre que sirva
-  for (const g of grupos) {
-    if (!g.some((l) => l.png) || new Set(g.map((l) => l.crudo)).size < 2) continue; // las que ya se repetían con el mismo archivo no son de este cambio
-    for (const l of g) l.nombre = l.o.tipo === 'img' && conNombre(s, l.o);
-    const queda = g.find((l) => !l.png) || g.find((l) => l.o.tipo !== 'img') || g.find((l) => l.nombre && !l.relleno) || g.find((l) => !l.relleno) || g[0];
-    for (const l of g) {
-      if (l === queda || !l.png || l.crudo === queda.crudo) continue;
+  // Se acomodan por turno: lo que no era PNG no se toca, luego los platillos con nombre. Cada una se compara con todas las que ya quedaron.
+  for (const l of lugares.filter((x) => x.cuenta && !x.relleno).sort((a, b) => turno(a) - turno(b))) {
+    const choca = (f) => quedan.some((k) => misma(k.final, f));
+    if (l.png && !quedan.some((k) => k.crudo === l.crudo) && choca(l.final)) { // la que ya salía dos veces con el mismo archivo no es de este cambio
       const cerrada = mapa.get(l.crudo).sinAbrir; // con el encuadre abierto se parece a otra: con el suyo no
-      if (cerrada && !lugares.some((k) => k !== l && k.cuenta && !k.relleno && misma(k.final, base(cerrada.url)))) { l.usa = cerrada; l.final = base(cerrada.url); continue; }
-      repetidas.push(l.crudo);
-      if (l.o.tipo === 'img') l.relleno = true;
+      if (cerrada && !choca(base(cerrada.url))) { l.usa = cerrada; l.final = base(cerrada.url); }
+      else { repetidas.push(l.crudo); if (l.o.tipo === 'img') { l.relleno = true; continue; } }
     }
+    quedan.push(l);
   }
   const cambios = new Map();
   const poner = (tag, de, f) => tag.replace(/(?:(?:https?:)?\/\/|(?:\.\.)?\/chat\/)[^\s"',()&;]+/g, (u) => (base(u) === de ? f.url + (u.match(/\?w=\d+/) || [''])[0] : u));
@@ -324,11 +321,11 @@ export function conFondoOriginal(html, mapa, { misma = (a, b) => a === b, negoci
   }
   for (const [a, [b, t]] of [...cambios].sort((x, y) => y[0] - x[0])) s = s.slice(0, a) + t + s.slice(b);
   // Las demás menciones (precarga de la portada, datos de la página, visor en grande).
-  s = s.replace(/https?:\\?\/\\?\/[\w.:-]+(?:\\?\/[\w.~%-]+)*?\\?\/(sinfondo-[\w-]+\.png)/g, (u, n) => { const f = mapa.get(n); return f?.url ? (u.includes('\\/') ? f.url.replace(/\//g, '\\/') : f.url) : u; });
+  s = s.replace(/https?:\\?\/\\?\/[\w.:-]+(?:\\?\/[\w.~%-]+)*?\\?\/(sinfondo-[\w-]+\.png)/g, (u, n) => { const f = lugares.find((l) => l.usa && l.crudo === n)?.usa || mapa.get(n); return f?.url ? (u.includes('\\/') ? f.url.replace(/\//g, '\\/') : f.url) : u; });
   if (s.includes('class="foto-pendiente"')) s = conCssRelleno(s);
   if (!s.includes(`id="${CSS_ID}"`)) s = /<\/head>/i.test(s) ? s.replace(/<\/head>/i, (x) => CSS + x) : CSS + s;
-  const quedan = nombresEn(s).filter((n) => !faltan.includes(n)); // una liga escrita de otro modo
-  return { html: s, cambiadas: todos.length - faltan.length - quedan.length, repetidas, faltan: [...faltan, ...quedan] };
+  const raras = nombresEn(s).filter((n) => !faltan.includes(n)); // una liga escrita de otro modo
+  return { html: s, cambiadas: todos.length - faltan.length - raras.length, repetidas, faltan: [...faltan, ...raras] };
 }
 
 /* ---------------- Las propuestas ya hechas ---------------- */
@@ -336,7 +333,8 @@ export function conFondoOriginal(html, mapa, { misma = (a, b) => a === b, negoci
 const DIR_RESPALDO = () => path.join(config.dataDir, 'respaldos', 'fondo_original_30dic');
 const existe = (f) => fs.access(f).then(() => true, () => false);
 /** De un golpe: un despliegue a medias nunca deja un archivo cortado. */
-async function escribir(f, datos) { await fs.mkdir(path.dirname(f), { recursive: true }); await fs.writeFile(`${f}.tmp30`, datos); await fs.rename(`${f}.tmp30`, f); }
+const temporal = (f) => `${f}.${process.pid}${Math.random().toString(36).slice(2, 8)}.tmp30`;
+async function escribir(f, datos) { const t = temporal(f); await fs.mkdir(path.dirname(f), { recursive: true }); await fs.writeFile(t, datos); await fs.rename(t, f); }
 const leerJSON = async (f) => { try { return JSON.parse(await fs.readFile(f, 'utf8')); } catch { return []; } };
 const ENSAYO = 'F30', HOJAS = 'F30hojas30dic';
 /** Las que un revisor vio mal encuadradas, comparando recorte, encuadre abierto y foto entera: 'amplia' (encuadre abierto), 'entera'
@@ -388,30 +386,45 @@ export function analisisConFondo(an, mapa) {
  * Conserva la fecha del archivo, que es como se sabe si tiene cambios pedidos (2 ms más, para que se rehaga su miniatura). Si
  * alguien lo edita justo entonces, se vuelve a leer y no se pierde su cambio. */
 export async function cambiarPaginas(dir, mapa, { respaldo = DIR_RESPALDO(), opciones = async () => ({}), decir = () => {} } = {}) {
-  const r = { paginas: 0, cambiadas: 0, sinPoder: [], repetidas: [] };
+  const r = { paginas: 0, cambiadas: 0, sinPoder: [], repetidas: [], errores: [] };
   for (const p of await propuestasConPng(dir)) {
     r.paginas++;
-    for (let vuelta = 0; vuelta < 4; vuelta++) {
-      const html = await fs.readFile(p.ruta, 'utf8').catch(() => null), st = await fs.stat(p.ruta).catch(() => null);
-      if (html == null || !st) break; // lo borraron mientras tanto
-      const x = conFondoOriginal(html, mapa, await opciones(p.token));
-      if (x.html !== html) {
-        const copia = path.join(respaldo, 'propuestas', p.token, p.archivo);
-        if (!(await existe(copia))) await escribir(copia, html);
-        await fs.writeFile(`${p.ruta}.tmp30`, x.html);
-        await fs.utimes(`${p.ruta}.tmp30`, st.atimeMs / 1000, (st.mtimeMs + 2) / 1000);
-        if (await fs.readFile(p.ruta, 'utf8').catch(() => null) !== html) { await fs.rm(`${p.ruta}.tmp30`, { force: true }); continue; }
-        await fs.rename(`${p.ruta}.tmp30`, p.ruta);
-        r.cambiadas++;
-        decir(`${p.token}/${p.archivo}: ${x.cambiadas} fotos con su fondo${x.repetidas.length ? `, ${x.repetidas.length} repetidas resueltas` : ''}${x.faltan.length ? `, ${x.faltan.length} sin original` : ''}`);
+    // Un archivo que falle (lo borraron, el disco) no detiene a los demás.
+    try {
+      for (let vuelta = 0; vuelta < 4; vuelta++) {
+        const html = await fs.readFile(p.ruta, 'utf8').catch(() => null), st = await fs.stat(p.ruta).catch(() => null);
+        if (html == null || !st) break; // lo borraron mientras tanto
+        const x = conFondoOriginal(html, mapa, await opciones(p.token));
+        if (x.html !== html) {
+          const t = temporal(p.ruta), copia = path.join(respaldo, 'propuestas', p.token, p.archivo);
+          try {
+            await fs.writeFile(t, x.html);
+            await fs.utimes(t, st.atimeMs / 1000, (st.mtimeMs + 2) / 1000);
+            if (await fs.readFile(p.ruta, 'utf8').catch(() => null) !== html) { await fs.rm(t, { force: true }); continue; }
+            if (!(await existe(copia))) await escribir(copia, html); // ya se vio dos veces igual: no es una página a medio guardar
+            await fs.rename(t, p.ruta);
+          } catch (e) { await fs.rm(t, { force: true }).catch(() => {}); throw e; }
+          r.cambiadas++;
+          decir(`${p.token}/${p.archivo}: ${x.cambiadas} fotos con su fondo${x.repetidas.length ? `, ${x.repetidas.length} repetidas resueltas` : ''}${x.faltan.length ? `, ${x.faltan.length} sin original` : ''}`);
+        }
+        if (x.faltan.length) r.sinPoder.push(`${p.token}/${p.archivo}: ${x.faltan.join(', ')}`);
+        if (x.repetidas.length) r.repetidas.push(`${p.token}/${p.archivo}: ${x.repetidas.join(', ')}`);
+        break;
       }
-      if (x.faltan.length) r.sinPoder.push(`${p.token}/${p.archivo}: ${x.faltan.join(', ')}`);
-      if (x.repetidas.length) r.repetidas.push(`${p.token}/${p.archivo}: ${x.repetidas.join(', ')}`);
-      break;
-    }
+    } catch (e) { r.errores.push(`${p.token}/${p.archivo}: ${e.message}`); }
     await respira();
   }
   return r;
+}
+
+/** Deja las propuestas como estaban antes del cambio (todas, o solo las de `token`). No corre sola: es para deshacerlo si hace falta. */
+export async function restaurar(dir, { respaldo = DIR_RESPALDO(), token = null } = {}) {
+  let n = 0;
+  for (const t of token ? [token] : await fs.readdir(path.join(respaldo, 'propuestas')).catch(() => [])) for (const f of await fs.readdir(path.join(respaldo, 'propuestas', t)).catch(() => [])) {
+    if (!(await existe(path.join(dir, t)))) continue;
+    await escribir(path.join(dir, t, f), await fs.readFile(path.join(respaldo, 'propuestas', t, f))); n++;
+  }
+  return n;
 }
 
 const L = (t) => console.log(`[fondo original] ${t}`);
@@ -492,27 +505,35 @@ export async function ensayoUnaVez({ clave = 'fondo_original_ensayo3_30dic', dir
 export async function fondoOriginalUnaVez({ clave = 'fondo_original_aplicado_30dic', dir = null, dirChat = DIR_CHAT(), respaldo = DIR_RESPALDO(), espera = 8 * 60e3 } = {}) {
   if (!pdb.activo() || await marcada(clave)) return null;
   const donde = dir || (await import('../generador/propuestas_html.js')).DIR_PROPUESTAS;
+  const libre = await fs.statfs(config.dataDir).then((d) => d.bavail * d.bsize / 1e9, () => null);
+  if (libre != null && libre < 1.5) { L(`no empieza: solo quedan ${libre.toFixed(1)} GB para el respaldo`); return null; }
   const { vivos, conSf, mapa, opciones } = await preparar({ dir: donde, dirChat, respaldo });
   const r = await cambiarPaginas(donde, mapa, { respaldo, opciones, decir: L });
   L(`páginas: ${r.cambiadas} de ${r.paginas} archivos cambiados; ${r.repetidas.length} con una foto que ya salía; ${r.sinPoder.length} con alguna sin original`);
   for (const x of r.sinPoder) L(`sin original en ${x}`);
-  const copia = path.join(respaldo, 'analisis.json'), antes = new Map(await leerJSON(copia)), porCambiar = conSf.filter((a) => !vivos.has(a.entrevista_id));
-  for (const a of porCambiar) if (!antes.has(a.id)) antes.set(a.id, a.analisis);
-  await escribir(copia, JSON.stringify([...antes]));
-  let filas = 0;
-  for (const a of porCambiar) filas += (await edb.q(`UPDATE assets SET analisis = $2 WHERE id = $1 AND analisis = $3::jsonb AND NOT EXISTS (SELECT 1 FROM sitios_vivos s WHERE s.entrevista_id = assets.entrevista_id)`, [a.id, JSON.stringify(analisisConFondo(a.analisis, mapa)), JSON.stringify(a.analisis)])).rowCount;
-  L(`análisis: ${filas} de ${porCambiar.length} fotos cambiadas; ${conSf.length - porCambiar.length} son de sitios en vivo y no se tocan`);
+  const errores = [...r.errores], copia = path.join(respaldo, 'analisis.json'), antes = new Map(await leerJSON(copia));
+  /** Los análisis que todavía traen recortes, leídos en el momento; los de sitios en vivo no se tocan. */
+  const analisis = async () => {
+    const filas = (await edb.q(`SELECT id, analisis FROM assets a WHERE analisis::text LIKE '%sinfondo-%' AND NOT EXISTS (SELECT 1 FROM sitios_vivos s WHERE s.entrevista_id = a.entrevista_id) ORDER BY id`)).rows;
+    for (const a of filas) if (!antes.has(a.id)) antes.set(a.id, a.analisis);
+    if (filas.length) await escribir(copia, JSON.stringify([...antes]));
+    let n = 0;
+    for (const a of filas) try { n += (await edb.q(`UPDATE assets SET analisis = $2 WHERE id = $1 AND analisis = $3::jsonb`, [a.id, JSON.stringify(analisisConFondo(a.analisis, mapa)), JSON.stringify(a.analisis)])).rowCount; } catch (e) { errores.push(`análisis ${a.id}: ${e.message}`); }
+    return n;
+  };
+  L(`análisis: ${await analisis()} fotos cambiadas; ${conSf.filter((a) => vivos.has(a.entrevista_id)).length} son de sitios en vivo y no se tocan`);
   // Un cambio del editor que ya venía en camino pudo guardar la página de antes: se vuelve a mirar unos minutos después.
   let mas = 0;
   for (let k = 0; k < 6; k++) {
     await new Promise((x) => setTimeout(x, espera));
     const otra = await cambiarPaginas(donde, mapa, { respaldo, opciones, decir: L });
-    mas += otra.cambiadas;
-    if (k && !otra.cambiadas) break;
+    mas += otra.cambiadas; errores.push(...otra.errores);
+    if (await analisis() + otra.cambiadas === 0 && k) break;
   }
   const todos = await fs.readdir(donde).catch(() => []);
   for (const t of todos) if (esEnsayo(t, todos)) await fs.rm(path.join(donde, t), { recursive: true, force: true }); // las copias del ensayo
-  await marcar(clave);
-  L(`listo; en las siguientes miradas, ${mas} archivos más`);
+  for (const e of errores) L(`error en ${e}`);
+  if (!errores.length) await marcar(clave); // con errores se vuelve a intentar en el siguiente arranque
+  L(`${errores.length ? 'terminó con errores' : 'listo'}; en las siguientes miradas, ${mas} archivos más`);
   return { ...r, segunda: mas, mapa };
 }
