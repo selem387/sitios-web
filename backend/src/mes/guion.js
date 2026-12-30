@@ -162,7 +162,7 @@ export function revisar(p, m, { previas = [], ahora = new Date() } = {}) {
   for (const [i, e] of p.escenas.entries()) {
     const v = pal(e.voz), f = m.fotos.find((x) => x.id === String(e.foto));
     if (v.size < 4) continue;
-    if (f?.que && comun(v, pal(`${f.nombre} ${f.que}`)) >= 0.7) mal.push(`escena ${i + 1}: la voz solo describe la foto`);
+    if (f?.que && comun(v, pal(`${f.nombre} ${f.que}`)) >= 0.7) mal.push(`escena ${i + 1}: la voz solo describe la foto: no digas qué trae, di cuándo, con quién o por qué se antoja`);
     else if (previas.filter((x) => (x.escenas || []).some((y) => pal(y.voz).size >= 4 && comun(v, pal(y.voz)) >= 0.7)).length >= 2) mal.push(`escena ${i + 1}: la voz repite la de otras dos publicaciones`);
   }
   if (GASTADA.test(todo)) mal.push(`frase gastada ("${GASTADA.exec(todo)[0]}"): dilo directo`);

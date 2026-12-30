@@ -6,20 +6,23 @@ import os from 'node:os';
 import path from 'node:path';
 
 const VIDEO = 9 / 16;
-/** Hasta aquí se recorta: a una cuadrada u horizontal se le iría casi la mitad. */
+/** Hasta aquí se recorta para llenar la pantalla: a una cuadrada u horizontal se le iría casi la mitad. */
 export const HASTA = 0.85;
+/** Esas se recortan a 4 por 5: entera, una horizontal ocupa menos de la mitad de la pantalla y lo demás es fondo borroso (Kiiwik, 30-dic-2026: 5 de sus 7). */
+const ANCHA = [1080, 1350];
 const bajarFoto = async (url) => { const r = await fetch(url, { signal: AbortSignal.timeout(30000) }); if (!r.ok) throw new Error(`foto ${r.status}`); return Buffer.from(await r.arrayBuffer()); };
 
 /** Una foto, lista para llenar el video. guardar(ruta) → dirección. → { ancho, alto } y, si se recortó, { url, entera: la de antes } */
 export async function paraVideo(f, { guardar, bajar = bajarFoto } = {}) {
   const sharp = (await import('sharp')).default, { data, info } = await sharp(await bajar(f.url)).rotate().toBuffer({ resolveWithObject: true }), de = info.width / info.height;
-  if (de <= VIDEO + 0.01 || de > HASTA) return { ancho: info.width, alto: info.height };
+  if (de <= VIDEO + 0.01) return { ancho: info.width, alto: info.height };
+  const [ancho, alto] = de > HASTA ? ANCHA : [1080, 1920];
   const dir = await fs.mkdtemp(path.join(os.tmpdir(), 'foto-'));
   try {
     const ruta = path.join(dir, 'v.jpg');
     // Se conserva todo lo alto; a los lados se queda lo que más llama la atención.
-    await fs.writeFile(ruta, await sharp(data).flatten({ background: '#ffffff' }).resize(1080, 1920, { fit: 'cover', position: sharp.strategy?.attention }).jpeg({ quality: 90 }).toBuffer());
-    return { url: await guardar(ruta), entera: { url: f.url, ancho: info.width, alto: info.height }, ancho: 1080, alto: 1920 };
+    await fs.writeFile(ruta, await sharp(data).flatten({ background: '#ffffff' }).resize(ancho, alto, { fit: 'cover', position: sharp.strategy?.attention }).jpeg({ quality: 90 }).toBuffer());
+    return { url: await guardar(ruta), entera: { url: f.url, ancho: info.width, alto: info.height }, ancho, alto };
   } finally { await fs.rm(dir, { recursive: true, force: true }).catch(() => {}); }
 }
 
