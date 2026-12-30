@@ -408,8 +408,12 @@ export async function cerrarConLoQueHay(f) {
 }
 const volver = (p) => { const v = p.version; for (const k of ['oferta', 'tendencia', 'fecha', 'vence', 'fecha_local', 'estrena', 'revisor', 'objetivo', 'retoca', 'en_lote']) if (!(k in p.anterior)) delete p[k]; Object.assign(p, p.anterior, { version: v, estado: 'lista', aviso: NO_SALIO }); for (const k of ['anterior', 'queda', 'por_fotos', 'respaldo', 'fijo', 'espera', 'retocada']) delete p[k]; return p; };
 /** Las fotos se miran una sola vez; después se usa lo que quedó guardado. */
-/** "Calle 59 #538 por 66 y 68" para el cierre. Sin número, o si no cabe completa, no dice dónde es: '' */
-export const calleCorta = (t) => { const x = String(t || '').split(',')[0].trim(); return x.length <= 34 && /\p{L}{3}/u.test(x) && /#\s?\d|\p{L}\S*\s+\S*\d+\S*\s+(por|x|entre|#|n[uú]m)/iu.test(x) && !/^[23456789CFGHJMPQRVWX]{4,8}\+/i.test(x) ? x : ''; };
+/** "Calle 59 #538 por 66 y 68" para el cierre. Si no trae el número del local, o no cabe completa, no dice dónde es: '' */
+export const calleCorta = (t) => {
+  const x = String(t || '').split(',')[0].trim();
+  if (x.length > 34 || !/\p{L}/u.test(x) || /^[23456789CFGHJMPQRVWX]{4,8}\+/i.test(x) || /kil[oó]metro|\bkm\b/i.test(x)) return '';
+  return /#\s?\d|\bn[uoú]m?(ero)?\b\.?\s*\d|\d+\S*\s+(por|x|entre)\s+\d|\d+\S*\s+\d/iu.test(x) || (/\p{L}{3,}\s+\d+\S*$/u.test(x) && !/^(calle|avenida)\s+\d+\S*$/i.test(x)) ? x : '';
+};
 /** Llena la pantalla del video sin fondo borroso (caras.js, enPantalla). */
 const vertical = (f) => Boolean(f.ancho && f.alto) && f.ancho / f.alto <= 0.75;
 const VERTICALES = 4, PARA_LAS_PRIMERAS = 6;

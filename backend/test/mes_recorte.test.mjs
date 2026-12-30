@@ -31,11 +31,13 @@ test('los estilos que no llenan la pantalla usan la foto completa', () => {
   const q = { escenas: [1, 2, 3, 4].map((i) => ({ foto: String(i), pantalla: 'Hola', voz: 'Hola a todos.' })), cta: { titulo: 'Ven', accion: 'Ven', voz: 'Ven.' } };
   const de = (k) => JSON.stringify(armarPieza(q, k, m, { colores: [], voz: 'x' }));
   for (const k of FOTO_GRANDE) { assert.match(de(k), /x\/v1\.jpg/, k); assert.doesNotMatch(de(k), /x\/1\.jpg/, k); }
-  for (const k of ['mesa', 'album', 'dividida', 'motion_moderna', 'motion_rustica']) { assert.match(de(k), /x\/1\.jpg/, k); assert.doesNotMatch(de(k), /x\/v1\.jpg/, k); }
+  assert.match(de('tira'), /x\/v1\.jpg/); assert.match(de('motion_rustica'), /x\/v1\.jpg/); assert.match(de('motion_rustica'), /x\/2\.jpg/); assert.doesNotMatch(de('motion_rustica'), /x\/v2\.jpg/);
+  for (const k of ['mesa', 'album', 'dividida', 'motion_moderna']) { assert.match(de(k), /x\/1\.jpg/, k); assert.doesNotMatch(de(k), /x\/v1\.jpg/, k); }
 });
 
 test('la calle del cierre: completa y con número, o nada', async () => {
   const { calleCorta } = await import('../src/mes/generar.js');
   assert.equal(calleCorta('Calle 59 #538 por 66 y 68, Barrio de Santiago'), 'Calle 59 #538 por 66 y 68'); assert.equal(calleCorta('Calle 47 #474, Centro'), 'Calle 47 #474');
-  for (const x of ['C. 47', '2927+XG Mérida', 'Avenida Andrés García Lavín Número 298', 'Carretera Mérida-Progreso Kilómetro 14', null]) assert.equal(calleCorta(x), '', String(x));
+  for (const x of ['Reforma 222', 'Calle 20 124A', 'Calle 60 No. 491', 'C. 60 491', 'C. 59 538 x 66 y 68', 'Av. Insurgentes Sur 1234']) assert.equal(calleCorta(x), x);
+  for (const x of ['Calle 47', 'C. 47', '2927+XG Mérida', 'Avenida Andrés García Lavín Número', 'Carretera Mérida-Progreso Kilómetro 14', null]) assert.equal(calleCorta(x), '', String(x));
 });

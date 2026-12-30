@@ -102,12 +102,12 @@ export const letrerosFuera = (p, clave, m) => { if (porClave.get(clave)?.tipo !=
 export function armarPieza(q, clave, m, { colores, voz } = {}) {
   const p = { ...q, escenas: q.escenas.map((e) => ({ ...e, voz: horasDichas(e.voz) })), cta: { ...q.cta, voz: horasDichas(q.cta?.voz) } };
   const f = porClave.get(clave), c = coloresVideo(colores), fotos = new Map(m.fotos.map((x) => [x.id, x]));
-  const url = (id) => comoSale(fotos.get(id), clave)?.url;
+  const url = (id, i = 0) => comoSale(fotos.get(id), clave, i)?.url;
   const contacto = p.dato || m.contacto || '';
   if (f.tipo === 'motion') return { tipo: 'motion', cuerpo: {
     formato: f.formato, voz: { voz_id: voz, tono: f.tono }, estilo: { letra: f.letra, entrada: f.entrada, ritmo: f.ritmo, musica: { energia: f.energia } },
     marca: { nombre: m.nombre, sitio: contacto, colores: [c.fondo, c.acento, c.texto, c.segundo], ...(m.logo ? { logo_url: m.logo } : {}) },
-    escenas: [...p.escenas.map((e, i) => ({ tipo: i === 0 ? 'gancho' : 'texto', texto: pegarSignos(e.pantalla), locucion: e.voz, foto: url(e.foto) })),
+    escenas: [...p.escenas.map((e, i) => ({ tipo: i === 0 ? 'gancho' : 'texto', texto: pegarSignos(e.pantalla), locucion: e.voz, foto: url(e.foto, i) })),
       // Sin logo, el cierre no decía de quién es.
       { tipo: 'cta', titular: p.cta.titulo, texto: p.cta.accion, locucion: p.cta.voz, ...(m.logo ? {} : { apoyo: [m.nombre, contacto].filter(Boolean).join(' · ') }) }],
   } };
@@ -122,7 +122,7 @@ export function armarPieza(q, clave, m, { colores, voz } = {}) {
   const sinLetrero = new Set(letrerosFuera(p, f.clave, m));
   const deFoto = p.escenas.map((e, i) => {
     const extra = f.min >= 4 ? p.escenas.map((x) => x.foto).filter((x) => x !== e.foto) : [];
-    const ids = [e.foto, ...(f.min >= 4 ? extra.slice(0, 3) : [])].map(url).filter(Boolean);
+    const ids = [e.foto, ...(f.min >= 4 ? extra.slice(0, 3) : [])].map((id) => url(id, i)).filter(Boolean);
     return { id: `s${i + 1}`, rol: i === 0 ? 'gancho' : i === p.escenas.length - 1 ? 'prueba' : 'beneficio', duracion: 3, locucion: e.voz, ...(sinLetrero.has(i) ? {} : { texto_pantalla: sinMarcas(e.pantalla) }),
       visual: { tipo: 'foto', media_url: ids[0], ...(ids.length > 1 ? { fotos: ids } : {}) } };
   });

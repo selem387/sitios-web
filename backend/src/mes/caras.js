@@ -78,13 +78,13 @@ function enPantalla(clave, f, i) {
   }
 }
 const FIJAS = new Set(['marco', 'profundidad', 'tira', 'album', 'mesa', 'mosaico', 'dividida']);
-/** Los que no llenan la pantalla con la foto (o la ponen en una caja más ancha) usan la completa: la recortada para el video (recorte.js) quedaría cortada dos veces. */
-export const comoSale = (f, clave) => (f?.entera?.url && (FIJAS.has(clave) || /^motion|^recap$|^vidrio$/.test(clave)) ? { ...f, ...f.entera } : f);
+/** En una caja más ancha que la pantalla va la foto completa: la recortada para el video (recorte.js) quedaría cortada dos veces. Los animados verticales llenan la pantalla solo en la primera escena. */
+export const comoSale = (f, clave, i = 0) => (f?.entera?.url && ((FIJAS.has(clave) && clave !== 'tira' && !(clave === 'mosaico' && i === 0)) || (/^motion/.test(clave) && (i > 0 || /_45$|^motion_moderna$/.test(clave))) || /^(recap|vidrio)$/.test(clave)) ? { ...f, ...f.entera } : f);
 const toca = (x, a, b) => Boolean(x) && x[0] - AIRE < b && x[1] + AIRE > a;
 const letrero = (e) => { const n = String(e.pantalla || '').replace(/\*/g, '').length, alto = Math.max(1, Math.ceil(n / 16)) * 105 + 20; return n ? alto : 0; };
 /** ¿El letrero de la escena i caería sobre la cara de alguien, con este estilo? fotos: porId(…) */
 export function tapa(clave, p, i, fotos) {
-  const e = p.escenas[i], de = (k) => { const f = comoSale(fotos?.get(String(p.escenas[k]?.foto)), clave); return f?.cara ? { ...f, ancho: f.ancho || 900, alto: f.alto || 1200 } : null; }, alto = letrero(e), n = String(e.pantalla || '').replace(/\*/g, '').length;
+  const e = p.escenas[i], de = (k) => { const f = comoSale(fotos?.get(String(p.escenas[k]?.foto)), clave, i); return f?.cara ? { ...f, ancho: f.ancho || 900, alto: f.alto || 1200 } : null; }, alto = letrero(e), n = String(e.pantalla || '').replace(/\*/g, '').length;
   if (/^motion/.test(clave)) {
     const f = de(i);
     if (!f) return false;
