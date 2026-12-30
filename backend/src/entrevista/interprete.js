@@ -5,7 +5,6 @@
 // solo cuidan que lo que se ejecute exista (validarPlan). Quién ejecuta cada servicio: entrevista/servicios.js.
 import * as db from './db.js';
 import { pedirJSON, MODELO_ARI } from './claude.js';
-import { contextoPagina } from './cambios.js';
 
 export const PARTES_LETRA = { toda: 'toda la página', menu: 'el menú', titulos: 'los títulos', textos: 'los textos', botones: 'los botones' };
 export const GUSTOS = ['minimalista', 'fresco', 'calido', 'elegante', 'tecnologico', 'tradicional', 'lujo', 'divertido'];
@@ -106,7 +105,7 @@ const LIMPIO = (x) => String(x || '').trim();
 export function validarPlan(d, { brief = {}, texto = '', historial = [], hayPreguntaEditor = false } = {}) {
   if (!d || !Array.isArray(d.acciones)) return null;
   const lista = listaAbierta(brief), disenos = (brief.marca?.propuestas?.opciones || []).map((o) => String(o.etiqueta || o.letra).toUpperCase());
-  const dicho = [texto, ...historial.map((m) => m.texto), brief.tecnico?.dominio_flujo?.dominio].join('\n').toLowerCase();
+  const dicho = [texto, ...historial.map((m) => m.texto), brief.tecnico?.dominio_flujo?.dominio].join('\n').toLowerCase().replace(/\s+punto\s+/g, '.'); // dictado: "tacuara punto com"
   const acciones = [];
   for (const a0 of d.acciones) {
     const a = { ...a0, opcion: LIMPIO(a0.opcion), pedido: LIMPIO(a0.pedido), dominio: LIMPIO(a0.dominio).toLowerCase().replace(/^https?:\/\//, '').replace(/^www\./, '').replace(/\/.*$/, ''), letra_nombre: LIMPIO(a0.letra_nombre), respuesta: LIMPIO(a0.respuesta) };
@@ -149,7 +148,7 @@ export async function interpretarContexto(contenido, { chat = null } = {}) {
 /** Lee la conversación y la página de este cliente y decide. null si la IA no contestó o no hay nada claro que ejecutar. */
 export async function interpretar(e, brief, { texto = '', fotos = 0, sv = null, activa = '', preguntaEntrevista = '' } = {}, deps = {}) {
   const pedir = deps.pedir || interpretarContexto;
-  const [mensajes, ultimo] = await Promise.all([db.ultimosMensajes(e.id, 16).catch(() => []), contextoPagina(e.id).catch(() => '')]);
+  const [mensajes, ultimo] = await Promise.all([db.ultimosMensajes(e.id, 16).catch(() => []), import('./cambios.js').then((C) => C.contextoPagina(e.id)).catch(() => '')]);
   let pagina = '';
   if (sv) {
     try {

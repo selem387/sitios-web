@@ -64,6 +64,93 @@ export const CASOS = [
   ['libre', 'hazlo más grande', '?'], ['libre', 'cámbiale eso', '?'], ['libre', 'no me gusta', '?'], ['libre', 'mueve la foto', '?|editar_pagina'],
 ];
 
+/** De reserva: los escribió otro agente aparte de los de arriba, para medir si entiende en general y no solo lo que se ajustó. */
+export const RESERVA = [
+  // Letra del menú, con palabras poco comunes
+  ['libre', 'oigan la letra de los enlaces de hasta mero arriba esta bien fea me la cambian', 'mostrar_letras:menu'],
+  ['libre', 'el cabezal ese donde pica uno para irse a Murales o a Contacto, quisiera que tuviera otro estilo de letra', 'mostrar_letras:menu'],
+  ['libre', 'che la tipografia del menu no habra otra?? esa no me cierra', 'mostrar_letras:menu'],
+  ['libre', 'mira este lo que pasa es que mi esposa dice que las secciones que salen en la franja de arriba parecen de periodico viejo, que si le puedes buscar otra letra a eso nomas', 'mostrar_letras:menu'],
+  ['libre', 'nomas al menusito ponle otro tipo de letra lo demas dejalo asi', 'mostrar_letras:menu'],
+  ['libre', 'tipografia distinta en la barra de navegasion xfa', 'mostrar_letras:menu'],
+  ['libre', 'el indice de arriba se lee como maquina de escribir, hay otras letras que le queden?', 'mostrar_letras:menu'],
+  ['tras_cambio', 'no me termino de convencer esa para el menu, que otras tienes', 'mostrar_letras:menu'],
+  // Letra de otras partes o con nombre
+  ['libre', 'los encabezados de cada seccion estan muy toscos, quiero una tipografia mas delicada', 'mostrar_letras:titulos'],
+  ['libre', 'los parrafos estan en una letra como de libro, busquemos otra mas facil de leer', 'mostrar_letras:textos'],
+  ['libre', 'quiero que los botones usen otra tipografia, la que traen no va', 'mostrar_letras:botones'],
+  ['libre', 'toda la letra del sitio me parece aburrida enseñame que mas hay', 'mostrar_letras:toda'],
+  ['libre', 'me recomendaron la Raleway, ponla en todo', 'poner_letra:toda=raleway'],
+  ['libre', 'quiero Playfair Display en los encabezados', 'poner_letra:titulos=playfair display'],
+  ['tras_cambio', 'ahora pasame los textos corridos a Open Sans porfa', 'poner_letra:textos=open sans'],
+  // Contesta la lista abierta
+  ['letras_menu', 'la tercera se me hace la mas elegante', 'elegir_de_lista=C'],
+  ['letras_menu', 'zalando', 'elegir_de_lista=A'],
+  ['letras_menu', 'la de en medio', 'elegir_de_lista=B'],
+  ['letras_menu', 'pues la que tu creas que quede mejor, yo de eso no se', 'elegir_de_lista=disenador|elegir_de_lista=B'],
+  ['letras_menu', 'a ver otras 3', 'elegir_de_lista=mas'],
+  ['colores', 'lo dejo en tus manos', 'elegir_de_lista=disenador'],
+  ['colores', 'no tendras otras combinaciones? esas estan muy apagadas', 'elegir_de_lista=mas'],
+  ['colores', 'el cafecito rojizo', 'elegir_de_lista=B'],
+  // Hay lista abierta pero habla de otra cosa
+  ['letras_menu', 'esperame eso luego lo veo, primero quita la seccion de espacios publicitarios', 'editar_pagina'],
+  ['letras_menu', 'antes de eso, cuanto se tarda en salir en google?', 'contestar'],
+  ['letras_menu', 'oye la direccion del negocio cambio, ahora es calle 60 numero 412 centro', 'editar_pagina'],
+  ['colores', 'y esto ya se puede ver en mi dominio? lo tengo en muralestacuara.com.mx', 'direccion=muralestacuara.com.mx'],
+  ['colores', 'ahorita no, mejor la letra del menu de arriba que esta horrible', 'mostrar_letras:menu'],
+  // Quejas del último cambio
+  ['tras_cambio', 'pues yo no le noto diferencia eh', 'revisar_ultimo_cambio'],
+  ['tras_cambio', 'le di actualizar como 5 veces y la letra del menu es la misma de siempre', 'revisar_ultimo_cambio'],
+  ['tras_cambio', 'seguro que lo guardaste? porque aca sale la de antes', 'revisar_ultimo_cambio'],
+  ['tras_cambio', 'me estas diciendo que ya quedo pero no quedo', 'revisar_ultimo_cambio'],
+  ['tras_cambio', 'quedo a medias, en la parte de murales si cambio pero en las otras no', 'revisar_ultimo_cambio'],
+  ['tras_cambio', 'no me hicieron caso', 'revisar_ultimo_cambio'],
+  ['tras_cambio', 'otra vez lo mismo, no agarro el cambio', 'revisar_ultimo_cambio'],
+  ['tras_cambio', 'se lo enseñe a mi socio y dice que el menu no tiene nada nuevo', 'revisar_ultimo_cambio'],
+  // Comentarios buenos o neutros tras un cambio
+  ['tras_cambio', 'ahh mira ahora si, quedo chido', 'contestar'],
+  ['tras_cambio', 'ok va', 'contestar'],
+  ['tras_cambio', 'a mi hija le encanto como se ve el menu', 'contestar'],
+  // Dominio
+  ['libre', 'ya compre murosmerida.mx como le hago para que salga ahi mi pagina', 'direccion=murosmerida.mx'],
+  ['libre', 'quiero que cuando la gente escriba www.artetacuara.com les aparezca esto', 'direccion=artetacuara.com'],
+  ['libre', 'no me gusta que salga websites timewins en el link, quiero uno con mi nombre', 'direccion'],
+  ['libre', 'subelo al dominio ke ya tengo es tacuaramurales punto com', 'direccion|direccion=tacuaramurales.com'],
+  ['tras_cambio', 'bueno ahora pasalo a tacuara.space', 'direccion=tacuara.space'],
+  ['dominio', 'listo ya le movi en godaddy a lo que me dijiste', 'direccion|direccion=tacuara.space'],
+  ['dominio', 'todavia no abre la pagina con mi nombre, que falta', 'direccion|direccion=tacuara.space'],
+  ['entrevista', 'antes de seguir, tengo grupotacuara.com.mx pagado y quiero usarlo para esto', 'direccion=grupotacuara.com.mx'],
+  // La pregunta abierta del editor
+  ['editor_pregunta', 'la del felino', 'completar_pedido'],
+  ['editor_pregunta', 'la primera que dijiste', 'completar_pedido'],
+  ['editor_pregunta', 'ninguna de esas, mejor la del mural de la ballena', 'completar_pedido|editar_pagina'],
+  ['editor_pregunta', 'eso dejalo asi, mejor ayudame con el menu, que se vea con otro tipo de letra', 'mostrar_letras:menu'],
+  // Cambios normales que mencionan letras, colores o menú pero no piden otra tipografía
+  ['libre', 'el titulo grande de la portada hazlo mas chico, en el celular se come toda la pantalla', 'editar_pagina'],
+  ['libre', 'las letras del menu no se leen, ponlas en blanco', 'editar_pagina'],
+  ['libre', 'en el menu en vez de Espacios que diga Publicidad', 'editar_pagina'],
+  ['libre', 'pon en negritas el telefono', 'editar_pagina'],
+  ['libre', 'agregale la letra s donde dice Nuestra historia, son varias historias', 'editar_pagina'],
+  ['tras_cambio', 'agranda tantito la letra del menu', 'editar_pagina'],
+  ['libre', 'quita historia de las opciones de arriba', 'editar_pagina'],
+  // Dos pedidos en un mensaje
+  ['libre', 'busca otra letra para los titulos y tambien cambia el numero de whatsapp por el 999 123 4567', 'mostrar_letras:titulos + editar_pagina'],
+  ['letras_menu', 'la primera, y ya de paso ponme la pagina en murosmerida.mx', 'elegir_de_lista=A + direccion=murosmerida.mx'],
+  ['tras_cambio', 'ese menu trae todavia la letra vieja y ademas quiero el fondo de la portada mas oscuro', 'revisar_ultimo_cambio + editar_pagina'],
+  ['libre', 'Lato para los textos y Anton para los titulos', 'poner_letra:textos=lato + poner_letra:titulos=anton'],
+  // Contesta la entrevista
+  ['entrevista', 'de lunes a sabado de 9 a 6, y voy a toda la peninsula', 'seguir_entrevista'],
+  ['entrevista', 'pues mira casi siempre es por cita en las tardes y mas que nada en merida y progreso', 'seguir_entrevista'],
+  // Preguntas y fuera de alcance
+  ['libre', 'y esto se ve bien tambien en tablet?', 'contestar'],
+  ['libre', 'me puedes hacer una campaña en facebook', 'fuera_de_alcance'],
+  ['libre', 'necesito un robot que conteste las llamadas del taller', 'fuera_de_alcance'],
+  // De verdad ambiguos
+  ['libre', 'no me gusta eso de ahi, cambialo', '?'],
+  ['libre', 'ponlo mas arriba', '?'],
+  ['tras_cambio', 'lo mismo pero en el otro', '?'],
+];
+
 const plano = (s) => String(s || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().trim();
 /** Lo que decidió, escrito como los esperados. */
 export const resumir = (p) => (!p ? '(nada)' : p.acciones.length ? p.acciones.map((a) => {
@@ -88,9 +175,9 @@ export async function evaluar({ casos = CASOS, chat = null, pedir = interpretarC
 
 /** Corre los casos con cada modelo y deja en el log los conteos y las fallas. */
 export async function evaluarYContar({ modelos = [null] } = {}) {
-  for (const chat of modelos) {
-    const r = await evaluar({ chat }), bien = r.filter((x) => x.ok).length, ms = r.map((x) => x.ms).sort((a, b) => a - b);
-    console.log(`[interprete eval] ${chat || 'el de Ari'}: ${bien} de ${r.length} bien · mediana ${ms[ms.length >> 1]} ms · p95 ${ms[Math.floor(ms.length * 0.95)]} ms`);
+  for (const chat of modelos) for (const [grupo, casos] of [['propios', CASOS], ['de reserva', RESERVA]]) {
+    const r = await evaluar({ casos, chat }), bien = r.filter((x) => x.ok).length, ms = r.map((x) => x.ms).sort((a, b) => a - b);
+    console.log(`[interprete eval] ${chat || 'el de Ari'}, ${grupo}: ${bien} de ${r.length} bien · mediana ${ms[ms.length >> 1]} ms · p95 ${ms[Math.floor(ms.length * 0.95)]} ms`);
     for (const x of r.filter((y) => !y.ok)) console.log(`[interprete eval] ${chat || 'ari'} FALLA (${x.ctx}) «${x.texto}» esperaba ${x.esperado} · dio ${x.dio} · entendió: ${x.entendido.slice(0, 140)}`);
   }
   console.log('[interprete eval] fin');
