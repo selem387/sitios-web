@@ -22,7 +22,6 @@ import { registrarPrueba } from '../mes/prueba.js';
 import { registrarEstudio } from '../mes/estudio/pagina.js';
 import { mismosTelefonos, registrarOfertas, telefonoDe } from '../mes/ofertas_confirmar.js';
 import { COLUMNAS, AJENO, NO_LIBERA, ajeno, cartel, liberar, puedeLiberar, suyo, tomar } from './asignacion.js';
-import { EN } from './reporte_diario.js';
 
 const R = () => import('./rutas.js');
 /** Por dónde se le puede escribir a mano cuando su número no tiene WhatsApp (23-dic-2026, pedido de Yesica). Es el canal del envío. */
@@ -65,6 +64,9 @@ const hora = (x) => new Date(x).toLocaleString('es-MX', { timeZone: 'America/Mer
 const cuando = (x) => `el ${dia(x)}, ${new Date(x).toLocaleTimeString('es-MX', { timeZone: 'America/Merida', hour: 'numeric', minute: '2-digit', hour12: true }).replace(/\s/g, ' ')}`;
 const dia = (x) => new Date(x).toLocaleDateString('es-MX', { timeZone: 'America/Merida', day: 'numeric', month: 'long' });
 
+/** Cuándo salió de verdad su primer mensaje: el que esperó en la fila se anotó antes. Una fecha que no se entiende no cuenta. */
+export const salioEl = (f) => { const t = (f.salidas || []).map((x) => { const e = Date.parse(x.en || ''); return Number.isNaN(e) ? Date.parse(x.creado) : e; }).filter((x) => !Number.isNaN(x)); return t.length ? new Date(Math.min(...t)) : null; };
+
 /** ¿Aprobaron sus propuestas con el botón, y son las de ahora? Si se rehicieron después, hay que volver a verlas. */
 export const aprobadas = (n) => aprobadasPorEquipo(n);
 /** ¿Entró a la liga que se le mandó? abrio y veces son de su liga con código; abrio_sin y veces_sin, de un envío de antes, sin código. */
@@ -77,7 +79,7 @@ const porSalir = (f) => (f.calentamiento?.estado === 'comentado' && f.calentamie
 /**
  * Etapa de un negocio. f = fila de prospeccion.negocios con lo que agrega leer(): wa0 (primer WhatsApp), correo0, seguido
  * (último seguimiento), ultimo_de_ellos {texto, creado}, ultimo_nuestro, respondio, eligio {opcion, creado}, abrio, veces.
- * primero_en = cuándo salió de verdad el primer mensaje (enviado_en es cuándo se anotó). nv = cuántas propuestas tiene a la vista.
+ * salidas = sus primeros mensajes (enviado_en es cuándo se anotó el primero). nv = cuántas propuestas tiene a la vista.
  * → { e, desde, estado, llamar? } llamar: cuándo se le escribió, si ya le toca llamada (sigue siendo de Enviados, con otra solapa). (desde: null si no hay una fecha real; no se inventa).
  */
 export function etapaDe(f, nv, { ahora = new Date() } = {}) {
@@ -98,7 +100,7 @@ export function etapaDe(f, nv, { ahora = new Date() } = {}) {
   }
   if (enviado) {
     // Los del anuncio y los de una agencia van por otro camino: escribieron ellos o los atiende su agencia.
-    const primero = fecha(f.primero_en) || enviado, llamar = !f.anuncio_en && !f.agencia && ahora - primero >= LLAMAR_MS ? { llamar: primero } : {};
+    const primero = salioEl(f) || enviado, llamar = !f.anuncio_en && !f.agencia && ahora - primero >= LLAMAR_MS ? { llamar: primero } : {};
     if (!f.wa0 || !['manual', 'enviado'].includes(f.wa0.estado)) return { e: 'enviados', ...llamar, desde: max(enviado, f.seguido), sinWa: true, estado: `No tiene WhatsApp: se le escribió por ${porDonde(f)}${f.abrio || f.abrio_sin ? `. ${textoAbrio(f)}` : ''}` };
     return { e: 'enviados', ...llamar, desde: max(enviado, f.seguido), estado: textoAbrio(f) };
   }
@@ -140,7 +142,7 @@ export const SQL_NEGOCIOS = `SELECT n.*,
       (SELECT max(k.creado) FROM prospeccion.clics k WHERE k.negocio_id = n.id AND k.tipo IN ('seguimiento_manual','respuesta_manual'))) AS seguido,
     (SELECT json_build_object('texto', m.texto, 'creado', m.creado) FROM prospeccion.wa_mensajes m WHERE m.negocio_id = n.id AND m.de = 'prospecto' ORDER BY m.creado DESC, m.id DESC LIMIT 1) AS ultimo_de_ellos,
     (SELECT max(m.creado) FROM prospeccion.wa_mensajes m WHERE m.negocio_id = n.id AND m.de <> 'prospecto') AS ultimo_nuestro,
-    env.enviado_en, env.primero_en,
+    env.enviado_en, env.salidas,
     ${SQL_MES},
     (SELECT min(r.creado) FROM prospeccion.revision_auto r WHERE r.negocio_id = n.id AND r.token = n.token AND NOT r.prueba) AS primera_revision,
     least((SELECT min(m.creado) FROM prospeccion.wa_mensajes m WHERE m.negocio_id = n.id AND m.de = 'prospecto'),
@@ -151,7 +153,7 @@ export const SQL_NEGOCIOS = `SELECT n.*,
     (SELECT min(k.creado) FROM prospeccion.clics k WHERE k.negocio_id = n.id AND k.tipo = 'ver' AND k.codigo IS NULL AND env.sin_codigo AND k.creado >= env.enviado_en) AS abrio_sin,
     (SELECT count(*)::int FROM prospeccion.clics k WHERE k.negocio_id = n.id AND k.tipo = 'ver' AND k.codigo IS NULL AND env.sin_codigo AND k.creado >= env.enviado_en) AS veces_sin
   FROM prospeccion.negocios n
-  LEFT JOIN LATERAL (SELECT min(v.creado) AS enviado_en, min(${EN}) AS primero_en, bool_and(v.detalle->>'codigo' IS NULL) AS sin_codigo FROM prospeccion.envios v WHERE v.negocio_id = n.id AND v.paso = 0
+  LEFT JOIN LATERAL (SELECT min(v.creado) AS enviado_en, json_agg(json_build_object('en', v.detalle->>'enviado', 'creado', v.creado)) AS salidas, bool_and(v.detalle->>'codigo' IS NULL) AS sin_codigo FROM prospeccion.envios v WHERE v.negocio_id = n.id AND v.paso = 0
     AND ((v.canal = 'whatsapp' AND v.estado IN ('manual','enviado')) OR (v.canal IN (${SQL_MEDIOS}) AND v.estado = 'enviado'))) env ON true
   WHERE (n.token IS NOT NULL OR n.generando_desde IS NOT NULL OR n.estado IN ('autorizado','construyendo') OR n.revision_estado = 'fallo')`;
 

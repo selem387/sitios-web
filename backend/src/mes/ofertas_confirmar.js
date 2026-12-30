@@ -157,7 +157,7 @@ async function guionDe(n, s, cuenta) {
   const { MARCAS, marcaDe } = await import('../prospectos/marca.js'), suya = marcaDe(n);
   const ver = suya === MARCAS.intiviso ? await (await import('../prospectos/escribe_ver.js')).paraLlamar(n.id).catch((e) => { console.error('[ver] guion', n.folio, e.message); return null; }) : null;
   // ¿Ya le salió el primer mensaje? Entonces no hay que aprobar ni enviar nada antes de llamar (Por llamar, 30-dic-2026).
-  const escrito = (await pdb.q(`SELECT 1 FROM prospeccion.envios WHERE negocio_id=$1 AND paso=0 AND estado IN ('manual','enviado') LIMIT 1`, [n.id])).rows.length > 0;
+  const por = (await pdb.q(`SELECT canal FROM prospeccion.envios WHERE negocio_id=$1 AND paso=0 AND estado IN ('manual','enviado') AND canal IN ('whatsapp','correo','instagram','messenger','otro')`, [n.id])).rows.map((x) => x.canal), escrito = por.includes('whatsapp') || (por.length ? 'sin_wa' : false);
   const nombre = cuenta?.email ? await (await import('../prospectos/remitente.js')).nombreDe(cuenta.email).catch(() => null) : null;
   return guion({ escrito, faltan: s.faltan, quien: String(nombre || cuenta?.nombre || '').trim().split(/\s+/)[0], marca: (suya !== MARCAS.intiviso ? suya : marcaDe(cuenta?.email || n)).nombre, ver, suNumero: bonito(diez(n.celular || n.telefono)), hoy: fechaLocal(new Date()) });
 }

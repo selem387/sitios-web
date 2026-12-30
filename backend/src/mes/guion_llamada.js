@@ -73,9 +73,10 @@ export const pregunta = (x) => (tienen(x) ? `${Mayus(tienen(x))} ¿Qué días y 
 /** Mientras la liga no sale sola: los dos botones de Negocios abren WhatsApp con el mensaje escrito. */
 const A_MANO = 'La liga no les llega sola: mándala tú. Antes de llamar, aprueba sus páginas y termina de revisar sus publicaciones. Cuando contesten el hola, toca "Enviar Propuestas" en Negocios. Después abre el negocio en Enviados y toca "Enviar publicaciones", aunque diga que toca mañana.';
 /** Al que ya se le mandó su liga y no contestó en 48 horas (30-dic-2026): lo que se dice es lo mismo; aquí solo cambia qué toca hacer en Negocios. */
-const YA_ESCRITO = 'A este negocio ya se le mandó su liga: no hay que aprobar ni enviar nada antes de llamar. Cuando contesten el hola, abre el negocio en Por llamar y, si te sale el botón, toca "Enviar publicaciones".';
+const YA_ESCRITO = 'A este negocio ya se le mandó su liga: no hay que aprobar ni enviar nada antes de llamar. Cuando contesten el hola, el negocio pasa a Interesados: ábrelo ahí (o en Por llamar, si sigue ahí) y, si te sale el botón, toca "Enviar publicaciones".';
+const SIN_WA = 'Este negocio no tiene WhatsApp y ya se le mandó su liga por otro lado: en lugar del hola, pregúntale por dónde quiere recibir sus publicaciones.';
 /**
- * El guion con lo de este negocio. escrito = ya se le mandó el primer mensaje; faltan = promociones por confirmar; quien = nombre de pila de quien llama; marca = con la que se presenta;
+ * El guion con lo de este negocio. escrito = ya se le mandó el primer mensaje ('sin_wa' si fue por otro lado); faltan = promociones por confirmar; quien = nombre de pila de quien llama; marca = con la que se presenta;
  * ver: null mientras "escribe ver" esté apagado (el guion queda como estaba); encendido, { falta, ya, numero } de escribe_ver.js, y suNumero, el WhatsApp de su ficha. → { alto, pasos: [{ que, dice: [], nota }], cierre }
  */
 export function guion({ escrito = false, faltan = [], quien = '', marca = 'Intiviso', ver = null, suNumero = '', hoy }) {
@@ -91,7 +92,7 @@ export function guion({ escrito = false, faltan = [], quien = '', marca = 'Intiv
       { que: 'El precio, de pasada', dice: ['Si después quieren que sigamos, cuestan solo 5 pesos por publicación en cada red en el plan anual, y hasta 10 pesos en el plan mensual.'] },
       solo ? { que: 'Sin colgar, pídeles que escriban "ver"', dice: [`¿Me ayuda con algo? Escríbanos la palabra "ver" por WhatsApp al ${solo.numero} y ahorita le llegan sus páginas web. Al elegir una, ven sus publicaciones gratuitas. Si les gustan, podemos publicarlas por ustedes o modificar lo que gusten.`],
         nota: `Tienen que escribir desde el WhatsApp de su ficha${suNumero ? ` (${suNumero})` : ''}: desde otro número no sabemos quién es. Cuando salgan, te avisamos en Telegram. Si pasa un minuto y no les llega, mándales tú su liga desde Negocios.` }
-      : { que: 'Sin colgar, mándales un "hola" desde WhatsApp Business y diles', dice: ['Le acabo de escribir un hola a su WhatsApp. Contéstemelo y le enviamos las publicaciones gratuitas. Si les gustan, podemos publicarlas por ustedes o modificar lo que gusten.'], nota: escrito ? YA_ESCRITO : A_MANO },
+      : { que: 'Sin colgar, mándales un "hola" desde WhatsApp Business y diles', dice: ['Le acabo de escribir un hola a su WhatsApp. Contéstemelo y le enviamos las publicaciones gratuitas. Si les gustan, podemos publicarlas por ustedes o modificar lo que gusten.'], nota: escrito === 'sin_wa' ? SIN_WA : escrito ? YA_ESCRITO : A_MANO },
     ],
     cierre: 'Si no tienen promociones, sigue igual. Si dicen que no les interesa, dales las gracias y no les escribas.',
   };

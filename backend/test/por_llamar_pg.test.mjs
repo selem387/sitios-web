@@ -80,8 +80,18 @@ test('Por llamar: a las 48 horas sin respuesta, cada operador con los suyos', { 
     assert.equal(await duda('general', 'mismo1'), 'Este número también aparece en Secreto de Bea. Al contestar, comprueba que hablas con Dos de Ana.');
     reloj = en(50); assert.ok(!(await (await app.request('/negocios', { headers: h('ana') })).text()).includes('Secreto de Bea'));
   });
+  await t.test('en la página del guion: tampoco nombra lo ajeno, y no manda a aprobar ni a enviar propuestas', async () => {
+    const I = await import('../src/prospectos/automaticos.js'); await I.interruptores({ fresco: true }); await q(`INSERT INTO prospeccion.config (clave, valor) VALUES ('auto_ofertas','si') ON CONFLICT (clave) DO UPDATE SET valor='si'`); await I.interruptores({ fresco: true });
+    const ver = async (quien, f) => { const r = await app.request(`/negocios/${f}/promociones`, { headers: h(quien) }); return [r.status, await r.text()]; };
+    const [s, html] = await ver('ana', 'mismo1'); assert.equal(s, 200); assert.ok(!html.includes('Secreto de Bea')); assert.match(html, /también aparece en otro negocio/); assert.ok((await ver('general', 'mismo1'))[1].includes('Secreto de Bea'));
+    assert.match(html, /ya se le mandó su liga/); assert.doesNotMatch(html, /toca (?:&quot;|")Enviar Propuestas/); assert.equal((await ver('bea', 'mismo1'))[0], 409);
+    await alta('guionc', 'Por correo guion', ANA, { envios: [['whatsapp', 'sin_whatsapp', {}], ['correo', 'enviado', {}]] }); assert.match((await ver('ana', 'guionc'))[1], /no tiene WhatsApp y ya se le mandó su liga por otro lado/);
+    await alta('guionn', 'Nada enviado', ANA, { envios: [] }); assert.match((await ver('ana', 'guionn'))[1], /Enviar Propuestas/);
+  });
   await t.test('una fecha rara en un envío no tumba la lista', async () => {
-    await alta('raroo1', 'Fecha rara', ANA, { envios: [['whatsapp', 'enviado', { enviado: '2026-13-45T10:00:00Z' }]] }); assert.equal(await etapa('raroo1', 50), 'llamar', 'se cuenta desde que se anotó');
+    let i = 0;
+    for (const enviado of ['2026-13-45T10:00:00Z', '2026-01-10T25:00:00Z', '2026-01-00T10:00:00Z', '2026-01-10Tbasura', '', true]) { const f = `raro${++i}x`; await alta(f, 'Fecha rara', ANA, { envios: [['whatsapp', 'enviado', { enviado }]] }); assert.equal(await etapa(f, 47), 'enviados', String(enviado)); assert.equal(await etapa(f, 50), 'llamar', 'se cuenta desde que se anotó'); }
+    await alta('raro9x', 'Día que no existe', ANA, { envios: [['whatsapp', 'enviado', { enviado: '2026-02-30T10:00:00Z' }]] }); assert.ok((await lista('ana', 50)).length > 5, 'la lista sigue saliendo');
   });
   await t.test('abrir la liga o mandarle un seguimiento no es contestar', async () => {
     const x = await alta('abrio1', 'Abrió', ANA); await q(`INSERT INTO prospeccion.clics (negocio_id, tipo, codigo, creado) VALUES ($1,'ver','bcd2345',$2),($1,'seguimiento_manual',NULL,$3)`, [x.id, en(3), en(30)]);

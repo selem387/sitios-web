@@ -9,7 +9,7 @@ import { paginaNegocios } from '../src/prospectos/negocios_pagina.js';
 
 const CHROME = [process.env.CHROME_PATH, '/usr/bin/google-chrome', '/usr/bin/google-chrome-stable', '/usr/bin/chromium'].find((p) => p && fs.existsSync(p));
 const base = { g: 'R', o: 'Yesica', tarde: null, p1: 1, d: 2 }, cuando = 'el 28 de diciembre, 10:15 a.m.';
-const A = { ...base, f: 'aaaa11', n: 'Barbacoa <img src=x onerror=document.title=1>', e: 'llamar', s: 'Abrió su liga el 28 de diciembre, 11:02 a.m.', cel: '+52 999 123 4567', texto: '¿Pudieron ver las propuestas?', mano: 1, cuando, tel: { n: '+52 999 111 2233', l: '+529991112233', duda: 'También aparece en <img src=x onerror=document.title=2>.', mapa: 'https://maps.google.com/?cid=1' },
+const A = { ...base, f: 'aaaa11', n: 'Barbacoa <img src=x onerror=document.title=1>', e: 'llamar', s: 'Abrió su liga el 28 de diciembre, 11:02 a.m.', cel: '+52 999 123 4567', texto: '¿Pudieron ver las propuestas, <img src=x onerror=document.title=1>?', mano: 1, cuando, tel: { n: '+52 999 111 2233', l: '+529991112233', duda: 'También aparece en <img src=x onerror=document.title=2>.', mapa: 'https://maps.google.com/?cid=1' },
   mes: { titulo: 'Sus publicaciones del mes', estado: 'Listas las 30. Toca enviarlas', puede: 'publicaciones', texto: 'Aquí están sus 30 publicaciones', liga: '' } };
 const B = { ...base, f: 'bbbb11', n: 'Café Sin Teléfono', e: 'llamar', d: 6, tarde: 'Atrasado: 6 días sin respuesta, el límite es 3', s: 'No tiene WhatsApp: se le escribió por correo', cel: '', sinWa: 1, redes: [['Instagram', 'https://www.instagram.com/x/']], texto: 'Sigue aquí', cuando, tel: { n: '', l: '', duda: 'No tenemos su teléfono. Búscalo en Google Maps antes de llamar.', mapa: null } };
 const C = { ...base, f: 'cccc11', n: 'Recién Escrito', e: 'enviados', d: 0, s: 'No ha abierto la liga', cel: '+52 999 123 4567', texto: 'x', mano: 1 };
@@ -47,7 +47,7 @@ for (const [ancho, alto] of [[360, 780], [390, 844], [1280, 850]]) test(`en Chro
       assert.deepEqual(await js(`[...document.querySelectorAll('#d .dc button,#d .dc a.b2')].map(b=>b.textContent)`), ['Enviar seguimiento', 'No tiene WhatsApp, mandarlo por otro lado']);
       assert.equal(await js(`document.querySelector('#d .dc form').getAttribute('action')`), '/negocios/aaaa11/seguir');
       assert.equal(await js(`document.querySelectorAll('#d [onerror],#list [onerror]').length`), 0, 'los nombres van escapados'); assert.ok(!/^[12]$/.test(await js('document.title')));
-      assert.ok(await js(`document.querySelector('#d .dc').clientHeight>=160`), 'la ficha se puede leer'); await cabe('#d'); await foto('ficha');
+      assert.ok(await js(`document.querySelector('#d .dc').clientHeight>=160`), 'la ficha se puede leer'); assert.ok((await js(`document.querySelector('#d .dc').innerText`)).includes('Le llega al WhatsApp +52 999 123 4567')); await cabe('#d'); await foto('ficha');
       await js(`document.querySelector('[data-cierra]').click();document.querySelector('[data-abre=bbbb11]').click()`); await new Promise((r) => setTimeout(r, 250));
       assert.match(await js(`document.querySelector('#d').innerText`), /No lo tenemos[^]*Búscalo en Google Maps/); assert.equal(await js(`document.querySelectorAll('#d a[href^="tel:"]').length`), 0);
       assert.deepEqual(await js(`[...document.querySelectorAll('#d .dc button,#d .dc a.b2')].map(b=>b.textContent)`), ['Copiar mensaje', 'Abrir su Instagram']); assert.equal(await js(`document.querySelector('[data-abre=bbbb11]').textContent`), 'Ver negocio'); await foto('sin-telefono');
