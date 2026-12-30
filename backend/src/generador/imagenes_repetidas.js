@@ -163,6 +163,10 @@ export function cssRelleno(color) {
     + `.foto-pendiente-txt{position:absolute;left:50%;top:50%;transform:translate(-50%,-50%);width:max-content;max-width:86%;box-sizing:border-box;padding:10px 16px;border-radius:10px;background:color-mix(in srgb,${color} 86%,transparent);color:#fff;font-family:inherit;font-weight:600;font-size:clamp(14px,1.6vw,17px);line-height:1.3;text-align:center;text-shadow:0 1px 2px rgba(0,0,0,.25);letter-spacing:normal;text-transform:none}`
     + `.foto-pendiente-txt svg{display:none;width:22px;height:22px}`
     + `.foto-pendiente[data-fondo]{position:absolute;inset:0;width:100%;height:100%}.foto-pendiente[data-fondo]>img{width:100%;height:100%}.foto-pendiente[data-fondo] .foto-pendiente-txt{display:none}`
+    // Plantillas donde la foto va suelta dentro de un marco con forma (30-dic-2026: el relleno quedaba invisible en CE y CG, y a medio
+    // círculo en AK): llena el marco. En los círculos chicos va la cámara, que el texto no cabe.
+    + `:is(.rc-pieza figure,.on-tira figure,.an-circ)>.foto-pendiente{position:absolute;inset:0;width:100%;height:100%}:is(.rc-ovalo,.rc-ovalo2)>.foto-pendiente{position:absolute;inset:10px;width:auto;height:auto;border-radius:50%}:is(.rc-ovalo,.rc-ovalo2)>.foto-pendiente>img{inset:0;width:100%;height:100%}`
+    + `.an-circ>.foto-pendiente{border-radius:50%}.an-circ .foto-pendiente-txt{max-width:74%}.an-circ-ch .foto-pendiente-txt{padding:10px;border-radius:999px;max-width:none}.an-circ-ch .foto-pendiente-txt svg{display:block}.an-circ-ch .foto-pendiente-txt .fp-t{display:none}`
     + `@container (max-width:200px){.foto-pendiente-txt{padding:8px 10px;max-width:90%;font-size:14px;width:auto}}`
     + `@container (max-width:110px){.foto-pendiente-txt{padding:9px;border-radius:999px;max-width:none}.foto-pendiente-txt svg{display:block}.foto-pendiente-txt .fp-t{display:none}}</style>`;
 }

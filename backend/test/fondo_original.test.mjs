@@ -138,8 +138,14 @@ test('ninguna foto se repite y el platillo con nombre se queda con la suya', asy
   const abierta = new Map([['sinfondo-a.png', mapa.get('sinfondo-a.png')], ['sinfondo-b.png', { url: u('foto-a2.jpg'), centro: [0.2, 0.5], sinAbrir: { url: u('foto-b.jpg'), centro: [0.9, 0.5] } }]]);
   const vuelve = conFondoOriginal(h.replace(/<section id="portada">.*?<\/section>/, ''), abierta, { misma: (a, b) => a === b || /foto-a2?\.jpg.*foto-a2?\.jpg/.test(a + b) });
   assert.match(vuelve.html, /foto-b\.jpg" alt="Moka[^>]*style="object-position:100% 50%"/); assert.deepEqual(vuelve.repetidas, []);
-  const [mesa, uno, otro] = [[0, 0, 1, 1], [0.1, 0.1, 0.8, 0.8], [0.15, 0.1, 0.8, 0.8]].map(([x, y, w, h]) => ({ id: 1, x, y, w, h }));
+  const [mesa, uno, otro] = [[0, 0, 1, 1], [0.1, 0.1, 0.7, 0.7], [0.15, 0.1, 0.7, 0.7]].map(([x, y, w, h]) => ({ id: 1, x, y, w, h }));
   assert.equal(casiIgual(mesa, uno), false, 'un acercamiento a la mesa'); assert.equal(casiIgual(uno, otro), true, 'dos recortes del mismo platillo'); assert.equal(casiIgual(mesa, mesa), true);
+  // En un lugar de adorno (portada sin el nombre del platillo) entra otra foto del negocio que no salga; donde dice el nombre, no.
+  const libres = [{ url: u('foto-a.jpg') }, { url: u('foto-l.jpg'), ancho: 700, alto: 500, alt: 'El "patio"' }];
+  const ado = conFondoOriginal(`<head></head><section><img src="${u('sinfondo-a.png')}" alt="Latte"><h1>Ven a comer</h1></section><section><img src="${u('foto-a.jpg')}"><img src="${u('sinfondo-b.png')}" alt="Moka"></section>`, mapa, { libres });
+  assert.match(ado.html, /<section><img src="[^"]*foto-l\.jpg" alt="El &quot;patio&quot;"[^>]*><h1>/); assert.deepEqual(ado.repetidas, []); assert.doesNotMatch(ado.html, /foto-pendiente/);
+  const nom = conFondoOriginal(`<head></head><section><img src="${u('sinfondo-a.png')}" alt="Latte"><div><b>Pide tu latte</b></div></section><img src="${u('foto-a.jpg')}">`, mapa, { libres });
+  assert.doesNotMatch(nom.html, /foto-l/); assert.match(nom.html, /foto-pendiente/);
   // A se parece a B y B a C, pero A no a C: nunca quedan a la vista dos que se parecen, ni se pierde una distinta.
   const tres = new Map(['a', 'b', 'c'].map((x) => [`sinfondo-${x}.png`, { url: u(`foto-${x}.jpg`) }])), parecen = (a, b) => a === b || Math.abs(a.charCodeAt(5) - b.charCodeAt(5)) === 1;
   const suelta = (x) => `<section><img src="${u(`sinfondo-${x}.png`)}"></section>`, conNom = (x) => `<li><img src="${u(`sinfondo-${x}.png`)}"><h3>${x}</h3></li>`;
