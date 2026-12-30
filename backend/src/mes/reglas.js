@@ -1,0 +1,105 @@
+// Las reglas que salieron de la revisión de las 30 de George Márquez Salón (29-dic-2026): otro agente las vio una por una y pasaron 7. Sebastián,
+// 30-dic-2026, por voz: "con las reglas que ves que fallaron, agrégaselas al generador para que ya no vuelva a cometer los mismos errores".
+// Aquí está lo que se puede comprobar sin preguntarle a nadie. Se aplica a cada publicación NUEVA al escribirla (guion.js, escribir y comprobar);
+// lo ya hecho y lo escrito a mano no pasa por aquí. Lo que necesita criterio lo ve el revisor (revisor.js) y lo de las caras, caras.js.
+//   1. La voz se entiende sola: quien solo oye sabe de quién y de qué se habla.
+//   2. No se repite la idea de otra del mes, ni la misma cita, ni la misma invitación.
+//   3. No se deduce lo que nadie dijo: qué le importó al cliente, qué pasó en la misma visita, quién cierra más tarde.
+//   4. No se hace una pregunta que el negocio no contesta: mandar a escribir para saberlo no es contestar.
+const plano = (s) => String(s || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
+const norm = (s) => plano(s).replace(/[^a-z0-9ñ]+/g, ' ').trim();
+const vocesDe = (p) => (p.escenas || []).map((e) => String(e.voz || ''));
+
+/* ---------------- 1. La voz se entiende sola ---------------- */
+/** Así empieza quien contesta o completa algo que solo está escrito en la pantalla. */
+const CONTINUA = /^[¿¡"“\s]*(y(?! si )|o|pero|ni|sí|si,|también|tampoco|además|entonces|eso|esa|ese|esos|esas|ella|él|ellos|ellas|haz esto|así (se|es|va|queda|son)|nos (la|las|los|lo) |me (la|las|los) |los dos|las dos|ambos|ambas)(?![\p{L}])/iu;
+const PEDAZO = /^[¿¡"“\s]*(((y|pero) )?(de la (tarde|noche|mañana|madrugada)|del? \p{L}+(\.|,? o del? ))|o (para|de|del|con|en|por)(?![\p{L}]))/iu;
+const PERSONA = { ella: /\b(ella|amigas?|clientas?|mama|hijas?|hermanas?|señoras?|mujer(es)?|novia|esposa|abuela|tia|prima|chica|quien|alguien|persona|la que)\b/, el: /\b(el que|amigos?|clientes?|papa|hijos?|hermanos?|señor(es)?|hombres?|novio|esposo|abuelo|tio|primo|chico|quien|alguien)\b/ };
+const DIA = /\b(lunes|martes|miercoles|jueves|viernes|sabados?|domingos?|dia|fiesta|boda|graduacion|cumpleaños|cumpleanos|aniversario|evento|cita)\b/;
+/** Lo que hace falta haber oído para que "la", "las" y "los" digan algo: algo de ese género y número, dicho antes o ahí mismo. */
+const DUENO = { la: /\b(la|una|esa|esta|otra|tu|su|cada|nuestra|alguna|qué|que) (?!que\b|vez\b)[a-zñ]{3,}/, las: /\b(las|unas|esas|estas|otras|tus|sus|dos|tres|cuatro|cinco|seis|todas|muchas) [a-zñ]{3,}/, los: /\b(los|unos|esos|estos|otros|tus|sus|dos|tres|cuatro|cinco|seis|todos|muchos) (?!cuentame|cuentanos)[a-zñ]{3,}/ };
+const ENCLITICO = /\b[a-zñ]{3,}(?:nos|me|te|se)(la|las|los)\b|\b(?:nos|me|te) (la|las|los) (?=[a-zñ]{3,})/g;
+
+/** Por qué la voz no se entiende con los ojos cerrados. m: para reconocer los nombres de quienes dejaron reseña. → [motivos] */
+export function vozSola(p, m = {}) {
+  const voces = [...vocesDe(p), String(p.cta?.voz || '')], ultima = voces.length - 1, mal = [];
+  const nombres = (m.resenas || []).map((r) => plano(r.nombre).split(' ')[0]).filter((x) => x.length > 2);
+  voces.forEach((v, i) => {
+    const antes = plano(voces.slice(0, i).join(' ')), aqui = plano(v), que = (t) => mal.push(`${i === ultima ? 'cierre' : `escena ${i + 1}`}: la voz no se entiende sin ver la pantalla ("${v.split(/\s+/).slice(0, 6).join(' ')}"): ${t}`);
+    if (i === 0 && CONTINUA.test(v)) return que('empieza como si contestara o siguiera algo que no se ha oído; di de quién o de qué hablas');
+    if (i !== ultima && PEDAZO.test(v)) return que('es un pedazo que solo completa lo escrito; dilo completo');
+    const ella = /(?<!\b(por|con|de|en|sin) )\bella\b/.exec(aqui), el = /(?<!\p{L}|\b(?:por|con|de|en|sin) )él(?!\p{L})/iu.exec(v), cita = (t) => nombres.some((n) => new RegExp(`\\b${n}\\b`).test(t));
+    if (ella && !PERSONA.ella.test(`${antes} ${aqui.slice(0, ella.index)}`) && !cita(`${antes} ${aqui}`)) return que('nadie ha dicho quién es "ella"');
+    if (el && !PERSONA.el.test(`${antes} ${plano(v.slice(0, el.index))}`) && !cita(`${antes} ${aqui}`)) return que('nadie ha dicho quién es "él"');
+    if (/^\W*(ese|aquel) dia\b/.test(aqui) && !DIA.test(antes)) return que('nadie ha dicho qué día');
+    if (i === 0 && /\b(en|de|entre) (los|las) dos\b/.test(aqui)) return que('nadie ha dicho cuáles dos');
+    for (const x of aqui.matchAll(ENCLITICO)) { const g = x[1] || x[2]; if (!DUENO[g].test(`${antes} ${aqui.slice(0, x.index)}`)) return que(`nadie ha dicho qué es "${g}"`); }
+  });
+  return mal;
+}
+
+/* ---------------- 2. Ideas repetidas ---------------- */
+const VACIAS = new Set('para como este esta esto estos estas pero porque cuando donde quien algo cada todo toda todos todas nada solo tambien entre desde hasta sobre con uno unos unas del que por tus sus nuestro nuestra aqui alli asi mas muy hay son tiene tienen tenemos puede puedes quieres vamos venir cita citas escribenos mensaje mandanos cuentanos dinos agenda agendamos agendas decimos antes traes'.split(' '));
+const raices = (t, fuera = VACIAS) => new Set(norm(t).split(' ').filter((w) => w.length > 3 && !VACIAS.has(w) && !fuera.has(w)).map((w) => w.replace(/(?<=[a-zñ]{3})(es|s)$/, '')));
+const ideaDe = (p) => raices((p.escenas || []).map((e) => `${e.pantalla} ${e.voz}`).join(' '));
+/** De los 150 guiones escritos y aprobados a mano, casi ninguna pareja del mismo mes llega a 0.4; las que el otro agente marcó como repetidas, sí. */
+export const PARECIDO = 0.4;
+/** Qué parte de lo que dice una ya lo dice la otra, de 0 a 1. */
+export function parecido(a, b) { const x = ideaDe(a), y = ideaDe(b), n = Math.min(x.size, y.size); return n < 8 ? 0 : [...x].filter((w) => y.has(w)).length / n; }
+export const POR_CITA = 2, POR_INVITACION = 4, POR_CIERRE = 2;
+/** "Manda tu foto" cierra bien una publicación; cuando la dicen catorce de treinta, es la misma catorce veces. */
+const PIDE_FOTO = /\b(manda|envia|trae|sube|comparte)\w*\b(?: \w+){0,4} (foto|fotos|captura|imagen)\b|\bfotos?\b(?: \w+){0,8} (manda|envia)(nos)?(la|las)\b/;
+const pideFoto = (p) => PIDE_FOTO.test(norm([...vocesDe(p), p.cta?.titulo, p.cta?.voz].join(' ')));
+/** ¿Las dos salen de la misma frase de los datos? El nombre de un producto (menos de cuatro palabras) da para varias. */
+export const mismaCita = (a, b) => { const [x, y] = [norm(a), norm(b)]; return Math.min(x.split(' ').length, y.split(' ').length) >= 4 && (x.includes(y) || y.includes(x)); };
+/** "Etiqueta al que siempre llega tarde" cita un dato cualquiera: lo que cuenta es la gente, no ese dato. En las demás, la cita es de lo que tratan. */
+export const deSuDato = (x) => !['etiqueta', 'reto', 'pregunta', 'comparacion', 'ocasion', 'para_quien'].includes(x.angulo);
+/** Por qué ya hay otra igual en el mes. → [motivos] */
+export function repetida(p, previas = []) {
+  const mal = [], igual = previas.map((x) => ({ x, v: parecido(p, x) })).sort((a, b) => b.v - a.v)[0];
+  if (igual?.v >= PARECIDO) mal.push(`repite la idea de otra ("${igual.x.tema}"): cuenta otra cosa`);
+  if (deSuDato(p) && previas.filter((x) => deSuDato(x) && mismaCita(p.fuente?.cita, x.fuente?.cita)).length >= POR_CITA) mal.push(`ya hay ${POR_CITA} que salen de "${p.fuente.cita}": parte de otro dato`);
+  if (pideFoto(p) && previas.filter(pideFoto).length >= POR_INVITACION) mal.push(`ya hay ${POR_INVITACION} que piden mandar una foto: invita a otra cosa`);
+  const cierre = norm(p.cta?.voz);
+  if (cierre.split(' ').length >= 4 && previas.filter((x) => norm(x.cta?.voz) === cierre).length >= POR_CIERRE) mal.push('ya hay dos que cierran con esa misma frase');
+  return mal;
+}
+
+/* ---------------- 3. Lo que nadie dijo ---------------- */
+const DEDUCE = [/\ben (la|una) misma (visita|cita|tarde|sesi[oó]n)\b|\bel mismo d[ií]a\b/i, /\bno (era|es|fue|habla\w*|iba) (sobre|de|del|por) (la|el|los|las|su)\b/i, /\bimporta(ron|ba|n)? (igual|lo mismo|m[aá]s)\b/i, /\b(para|a) (ella|[ée]l)\b[^.]{0,30}\b(import\w+|val(e|i[oó])|pes[oó])\b/i,
+  /\b(cerramos|abrimos|atendemos) m[aá]s (tarde|temprano) que\b|\bsomos (l[oa]s|el|la) (que|[uú]nic\w+)\b|\bl[oa]s [uú]nic[oa]s que\b|\ba diferencia de otr[oa]s\b|\bcuando (los|las|todos los|todas las) dem[aá]s (ya )?(cierr\w+|cerr\w+)/i,
+  /\b(el|ese) mismo (tono|color|rojo|rubio|casta[ñn]o|corte|tinte)\b|\b(tono|color|corte) es el mismo\b/i];
+/** Lo que se dedujo de una reseña, de otro negocio o de dos fotos. Vale si los datos lo dicen. datos: el material, en texto. → [motivos] */
+export const deduce = (p, todo, datos = '') => DEDUCE.map((re) => re.exec(todo)?.[0]).filter((x) => x && !plano(datos).includes(plano(x))).map((x) => `da por hecho algo que nadie dijo ("${x}"): cita lo que está en los datos y no lo interpretes`);
+
+/* ---------------- 4. Preguntas sin respuesta ---------------- */
+const LUEGO = /\b(te (lo |la )?(explic|cont|dec|platic|dir)[a-z]*(mos|emos)|preguntanos|nos preguntas|mejor preguntar|te contestamos|te respondemos|te sacamos de la duda)\b/g;
+/** "Escríbenos y te explicamos en qué consiste" no dice en qué consiste: de ahí no sale una publicación. */
+export const soloManda = (cita) => { const c = norm(cita); return /^(si )?(escrib|pregunt|manda|contact|cuent|llama)\w*/.test(c) && /\b(te (lo )?(explic|cont|dec|dir)\w*mos|cuanto (tarda|cuesta|dura)|como se hace|en que consiste)\b/.test(c); };
+/** Promete contestar y lo único que hace es mandar a escribir, una y otra vez. → [motivos] */
+export function sinRespuesta(p) {
+  if (soloManda(p.fuente?.cita)) return ['su fuente solo dice que escriban, no contesta nada: parte de un dato que sí se sepa'];
+  const veces = [...vocesDe(p), p.cta?.voz].reduce((t, v) => t + (norm(v).match(LUEGO) || []).length, 0);
+  return veces >= 2 ? ['no contesta nada: dice varias veces que lo explican por mensaje. Cuenta algo que sí esté en los datos y deja la invitación para el cierre'] : [];
+}
+
+/* ---------------- Todas ---------------- */
+/** Los trabajos que un salón no puede poner en un hashtag si no los ofrece (salió #Mechas en uno que no las tiene). */
+const TRABAJOS = /^(mechas|balayage|babylights|luces|extensiones|unas|uñas|manicure|pedicure|pestañas|pestanas|cejas|maquillaje|barberia|barba|depilacion|facial|faciales|masajes|spa|botox|alisado|permanente|decoloracion)$/;
+const etiquetas = (t) => String(t || '').match(/#[\p{L}\p{N}_]+/gu) || [];
+/** m.texto: el material en texto (guion.js, textoMaterial). → [motivos]; vacío = pasa */
+export function reglas(p, m, { previas = [], datos = '' } = {}) {
+  if (!p?.escenas?.length || !p.cta) return [];
+  const todo = [...p.escenas.flatMap((e) => [String(e.pantalla).replace(/\*/g, ''), e.voz]), p.cta.titulo, p.cta.voz, p.texto].join('\n'), sabe = norm(datos);
+  const ajenas = m.belleza ? etiquetas(p.texto).map((x) => norm(x)).filter((x) => TRABAJOS.test(x) && !sabe.includes(x)) : [];
+  // Una promoción o un precio confirmado, y una fecha local, se explican por mensaje sin que falte nada: su dato es la promoción o la fecha.
+  const conDato = p.oferta || ['promocion', 'precio', 'fecha_local'].includes(p.angulo);
+  return [...vozSola(p, m), ...repetida(p, previas), ...deduce(p, todo, datos), ...(conDato ? [] : sinRespuesta(p)), ...ajenas.map((x) => `el hashtag #${x} es de un servicio que no está en los datos`)];
+}
+
+/** "#Merida" y "#DisenoDeColor" con sus acentos y su ñ, como los escribe el negocio. Se corrige solo. */
+export function conAcentos(texto, datos) {
+  const bien = new Map(), sin = new Set();
+  for (const w of String(datos || '').match(/\p{L}{3,}/gu) || []) { const l = w.toLowerCase(), k = plano(l); if (l === k) sin.add(k); else if (!bien.has(k)) bien.set(k, l); }
+  return String(texto || '').replace(/#[\p{L}\p{N}_]+/gu, (h) => h.replace(/\p{Lu}?\p{Ll}+|\p{Lu}+(?!\p{Ll})/gu, (w) => { const k = plano(w), b = !sin.has(k) && w.toLowerCase() === k ? bien.get(k) : null; return !b ? w : w === w.toUpperCase() && w.length > 1 ? b.toUpperCase() : /^\p{Lu}/u.test(w) ? b[0].toUpperCase() + b.slice(1) : b; }));
+}

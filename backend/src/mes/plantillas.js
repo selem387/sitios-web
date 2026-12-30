@@ -2,6 +2,8 @@
 // video.timewins.ai"). Cada formato es una plantilla que hoy funciona ahí: 16 estilos de fotos del guion técnico (video_spec),
 // el video animado con fotos en sus variantes, y los montajes Recap y Vidrio roto. Los clips hechos con IA están apagados:
 // aquí las fotos solo se mueven con la cámara.
+import { estorba, porId, tapa } from './caras.js';
+
 const E = (clave, nombre, efecto, letra, pista, tono, ritmo, min = 2) => ({ clave, nombre, tipo: 'video_spec', efecto, letra, pista, tono, ritmo, min });
 const M = (clave, nombre, letra, formato, entrada, ritmo, energia, tono) => ({ clave, nombre, tipo: 'motion', letra, formato, entrada, ritmo, energia, tono, min: 1 });
 
@@ -39,13 +41,14 @@ const suma = (s) => [...String(s)].reduce((t, c) => (t * 31 + c.charCodeAt(0)) >
 /** La misma voz todo el mes: es la voz del negocio. */
 export const vozDe = (folio) => VOCES[suma(folio) % VOCES.length];
 
-/** Un formato por publicación, sin repetir hasta usarlos todos y respetando cuántas fotos pide cada uno. Con `pesos` (aprender.js) sale más el que mejor funciona. */
-export function repartir(posts, { fotos = 99, desde = 0, pesos = null } = {}) {
+/** Un formato por publicación, sin repetir hasta usarlos todos y respetando cuántas fotos pide cada uno. Con `pesos` (aprender.js) sale más el que mejor funciona. Con `caras` (caras.js, porId) solo entran los que menos letreros ponen sobre la cara de alguien. */
+export function repartir(posts, { fotos = 99, desde = 0, pesos = null, caras = null } = {}) {
   const uso = new Map(), out = [];
   for (const p of posts) {
     const n = Math.min(fotos, p.escenas.length);
     const sirve = (f) => !f.retirado && (f.tipo === 'plantilla' ? fotos >= f.min : n >= Math.min(f.min, 4)) && !(p.sin || []).includes(f.clave);
-    const orden = FORMATOS.map((f, i) => ({ f, i: (i - desde + FORMATOS.length * 9) % FORMATOS.length })).filter((x) => sirve(x.f));
+    let orden = FORMATOS.map((f, i) => ({ f, i: (i - desde + FORMATOS.length * 9) % FORMATOS.length })).filter((x) => sirve(x.f));
+    if (caras?.size) { const e = orden.map((x) => estorba(x.f.clave, p, caras)), menos = Math.min(...e); orden = orden.filter((_, i) => e[i] === menos); }
     const van = (f) => ((uso.get(f.clave) || 0) + 1) / (pesos?.formato?.[f.clave] ?? 1);
     orden.sort((a, b) => van(a.f) - van(b.f) || a.i - b.i);
     const f = (orden.find((x) => x.f.clave !== out.at(-1)) || orden[0]).f;
@@ -81,6 +84,8 @@ export const horasDichas = (t) => String(t || '').replace(/(?<![\d:.])([01]?\d|2
   const de = parte || (solas ? ` ${real < 1 ? 'de la noche' : real < 6 ? 'de la madrugada' : real < 12 ? 'de la mañana' : real < 13 ? 'del mediodía' : real < 19 ? 'de la tarde' : 'de la noche'}` : '');
   return `${NUM[doce]}${min === 0 ? '' : min === 30 ? ' y media' : min === 15 ? ' y cuarto' : ` ${min < 30 ? 'y ' : ''}${enLetra(min)}`}${de}${todo.endsWith('.') && /^(\s+[A-ZÁÉÍÓÚÑ¿¡]|\s*$)/.test(s.slice(i + todo.length)) ? '.' : ''}`;
 });
+/** Las escenas que salen sin letrero porque taparía una cara y no hay dónde más ponerlo. Los animados llevan siempre el suyo: ahí se escoge otro estilo. → [número de escena] */
+export const letrerosFuera = (p, clave, m) => { if (porClave.get(clave)?.tipo !== 'video_spec') return []; const c = porId(m.fotos); return c.size ? p.escenas.map((_, i) => i).filter((i) => tapa(clave, p, i, c)) : []; };
 export function armarPieza(q, clave, m, { colores, voz } = {}) {
   const p = { ...q, escenas: q.escenas.map((e) => ({ ...e, voz: horasDichas(e.voz) })), cta: { ...q.cta, voz: horasDichas(q.cta?.voz) } };
   const f = porClave.get(clave), c = coloresVideo(colores), fotos = new Map(m.fotos.map((x) => [x.id, x]));
@@ -100,10 +105,11 @@ export function armarPieza(q, clave, m, { colores, voz } = {}) {
   }
   // Los estilos con varias fotos a la vez (mosaico y dividida) juntan las fotos en cada escena. En los demás cada frase
   // se queda con su foto: antes se le sumaba la de la primera escena y "Tocino ahumado" terminaba sobre la foto de las sillas.
+  const sinLetrero = new Set(letrerosFuera(p, f.clave, m));
   const deFoto = p.escenas.map((e, i) => {
     const extra = f.min >= 4 ? p.escenas.map((x) => x.foto).filter((x) => x !== e.foto) : [];
     const ids = [e.foto, ...(f.min >= 4 ? extra.slice(0, 3) : [])].map(url).filter(Boolean);
-    return { id: `s${i + 1}`, rol: i === 0 ? 'gancho' : i === p.escenas.length - 1 ? 'prueba' : 'beneficio', duracion: 3, locucion: e.voz, texto_pantalla: sinMarcas(e.pantalla),
+    return { id: `s${i + 1}`, rol: i === 0 ? 'gancho' : i === p.escenas.length - 1 ? 'prueba' : 'beneficio', duracion: 3, locucion: e.voz, ...(sinLetrero.has(i) ? {} : { texto_pantalla: sinMarcas(e.pantalla) }),
       visual: { tipo: 'foto', media_url: ids[0], ...(ids.length > 1 ? { fotos: ids } : {}) } };
   });
   return { tipo: 'video_spec', cuerpo: {

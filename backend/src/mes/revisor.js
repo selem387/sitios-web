@@ -28,14 +28,18 @@ const OBJETIVOS = {
 export const objetivoDe = (p, m = {}) => { const o = OBJETIVOS[p.angulo] || ANTOJO; return `${typeof o === 'function' ? o(m.belleza) : o}. Tema: ${p.tema}`; };
 
 export const CRITERIOS_GUION = {
-  objetivo: 'Cumple su OBJETIVO. No pasa si al terminar la persona se queda con otra cosa: promete contestar una duda y no la contesta, o habla de algo que no tiene que ver con su tema.',
+  objetivo: 'Cumple su OBJETIVO. No pasa si al terminar la persona se queda con otra cosa: promete contestar una duda y no la contesta (mandar a escribir para saberlo no es contestarla), o habla de algo que no tiene que ver con su tema.',
   gancho: 'La primera pantalla da un motivo para seguir viendo. Una pregunta, una situación conocida, una broma, un dato, un número, una opinión o algo a medio decir ya son un motivo. No pasa si es un saludo ("Bienvenidos a…"), solo el nombre del negocio o un lema que serviría para cualquiera ("Calidad y servicio").',
   una_idea: 'Las escenas van juntas. Una lista, una comparación, un recorrido por varios platillos o una historia con varios momentos SÍ son una sola idea. No pasa si una escena es de otro asunto (una vacante de trabajo a media publicación de comida) o contradice a otra.',
-  se_entiende: 'Se entiende, en español de México como habla la gente ("pal postre", "cáele", "tantito" están bien). No pasa si una frase está cortada, no tiene sentido, tiene faltas de ortografía o es de folleto ("experiencia única donde la calidad y el servicio se fusionan").',
+  se_entiende: 'Se entiende, en español de México como habla la gente ("pal postre", "cáele", "tantito" están bien). No pasa si una frase está cortada, no tiene sentido, tiene faltas de ortografía, está mal concordada o armada como nadie la diría ("¿Cuánto me tarda?") o es de folleto ("experiencia única donde la calidad y el servicio se fusionan").',
   concreta: 'Vista completa (pantallas, voz y texto), dice al menos una cosa de este negocio o de su giro. No pasa si no hay ninguna, ni si presume algo sin saber qué es y solo describe la foto ("una bola blanca con polvo claro", "tiras doradas"): el dueño sabe cómo se llama lo que vende.',
   cierre: 'El cierre invita a algo que se puede hacer: ir, escribir, pedir, preguntar, comentar, contestar, etiquetar o compartir. No pasa si no invita a nada o si invita a algo que no tiene nada que ver.',
   cuida: 'No hace quedar mal al negocio: no insulta ni humilla a sus clientes, no asusta, no habla mal de nadie y no promete resultados. Las bromas de amigos (el que quita la cebolla, el que toma fotos) están bien.',
 };
+/** Se pregunta aparte, sin enseñar la pantalla ni el texto: quien los ve completa solo lo que falta (30-dic-2026: 11 de 30 daban por leído lo que estaba en pantalla). */
+export const CRITERIO_VOZ = { voz_sola: 'La voz sola se entiende. Quien la oye sabe de quién o de qué se habla desde la primera frase y ninguna frase depende de algo que solo se ve. No pasa si contesta una pregunta que no se oyó ("Sí, y son seis servicios"), si dice "ella", "ese día", "esa que tienes" o "la mandas" sin haber dicho quién, qué día o qué cosa, si una frase es un pedazo suelto ("De la tarde. Es el día que cerramos más temprano") o si cuenta algo sin decir qué ("Los nombres se parecen"). No importa si es corta, si es una broma o si deja con ganas de saber más.' };
+/** Solo si ya hay otras escritas en el mes. */
+export const CRITERIO_DISTINTA = { distinta: 'No es la misma idea que otra de las OTRAS PUBLICACIONES DEL MES. No pasa si quien ya vio una de ellas sentiría que esta es la misma dicha con otras palabras: el mismo dato, la misma situación o la misma invitación como centro. Hablar del mismo producto, servicio u horario para contar otra cosa sí pasa.' };
 export const CRITERIOS_PIEZA = {
   objetivo: 'Es el video de esta publicación: las palabras grandes que se leen en los cuadros son las de PALABRAS GRANDES EN PANTALLA y lo que se oye es su GUION DE LA VOZ. No pasa si son de otra publicación. Sus frases ya se aprobaron: no las juzgues.',
   gancho: 'El primer cuadro llama la atención y se entiende sin sonido.',
@@ -43,10 +47,11 @@ export const CRITERIOS_PIEZA = {
   legible: 'Las palabras grandes de la pantalla se leen completas: no están cortadas por la orilla, encimadas ni del color del fondo.',
   imagen: 'Las fotos se ven bien: ninguna rota, en blanco, tapada por un recuadro negro, deformada o tan borrosa que no se sepa qué es, ni con el logo o el nombre de otro negocio al centro.',
   voz: 'Lo que se oye dice lo mismo que el guion, completo y sin frases a medias. Que cambie un signo, un número escrito con letra o un nombre propio mal transcrito no es falla.',
+  cara: 'Ni las palabras grandes ni el nombre o el logo del negocio tapan los ojos, la nariz o la boca de una persona. Si caen sobre el pelo, la ropa o el fondo, pasa. Los subtítulos de abajo no cuentan.',
   cierre: 'El último cuadro muestra las palabras del cierre. No juzgues cuáles son.',
   publicable: 'No se ve nada que haga quedar mal al negocio: algo sucio o desagradable, otra marca, una persona en una situación penosa.',
 };
-/** Lo que se arregla escribiendo otra (si además se ve mal, primero se prueba con otro estilo). Lo demás (que no se lea, una foto rota, la voz) se arregla haciendo el video con otro estilo. */
+/** Lo que se arregla escribiendo otra (si además se ve mal, primero se prueba con otro estilo). Lo demás (que no se lea, que tape una cara, una foto rota, la voz) se arregla haciendo el video con otro estilo. */
 const DE_GUION = new Set(['objetivo', 'gancho', 'foto', 'cierre', 'publicable']);
 export const deGuion = (f) => DE_GUION.has(f.criterio);
 
@@ -80,10 +85,10 @@ async function juzgar(criterios, o, { pedir, log }) {
   return null;
 }
 /** Una segunda lectura quita lo que el revisor vio de más. Si no contesta, las fallas se quedan. */
-async function confirmar(fallas, contenido, { pedir, log, sirve = () => true }) {
+async function confirmar(fallas, contenido, { pedir, log, sirve = () => true, criterios = CRITERIOS_GUION, papel = '' }) {
   if (!fallas.length) return fallas;
   const lista = `FALLAS ENCONTRADAS\n${fallas.map((f, i) => `${i + 1}. ${f.criterio}: ${f.falla}${f.cita ? ` ("${f.cita}")` : ''}`).join('\n')}`;
-  const texto = typeof contenido === 'string', o = { system: texto ? `${SEGUNDA}\n\nLos criterios completos:\n${enLista(CRITERIOS_GUION)}` : `${SEGUNDA}\n${NO_SON}`, schema: ESQ_SEGUNDA, max_tokens: 1200, timeoutMs: 120000, contenido: texto ? `${contenido}\n\n${lista}` : [...contenido, { type: 'text', text: lista }] };
+  const texto = typeof contenido === 'string', o = { system: texto ? `${papel ? `${papel}\n` : ''}${SEGUNDA}\n\nLos criterios completos:\n${enLista(criterios)}` : `${SEGUNDA}\n${NO_SON}`, schema: ESQ_SEGUNDA, max_tokens: 1200, timeoutMs: 120000, contenido: texto ? `${contenido}\n\n${lista}` : [...contenido, { type: 'text', text: lista }] };
   const otra = () => pedir(o).catch((e) => { log(`revisor, segunda lectura: ${e.message}`); return null; });
   const r = texto ? await pedir({ ...o, chat: DECIDE(), max_tokens: 9000, timeoutMs: 200000 }).catch((e) => { log(`revisor, ${DECIDE()}: ${e.message}`); return otra(); }) : await otra();
   const l = listaDe(r?.data, 'revision');
@@ -95,15 +100,23 @@ const ficha = (p, m) => [`NEGOCIO: ${m.nombre} (${m.giro})${m.vegano ? '. Es veg
   p.tendencia ? `Usa a propósito un formato que la gente ya reconoce: ${p.tendencia.nombre}` : '', p.oferta ? 'Su promoción o precio ya lo confirmó el negocio' : '', p.fuente?.cita ? `De dónde sale: ${p.fuente.cita}` : ''].filter(Boolean).join('\n');
 const elTexto = (p) => `TEXTO QUE ACOMPAÑA AL VIDEO${p.fijo ? ' (ya lo aprobó una persona y se queda así: no lo juzgues, solo fíjate en que el video hable de lo mismo)' : ''}\n${p.texto}`;
 
+const SOLO_OYE = 'Vas a leer lo que dice la voz de un video corto. Tú eres alguien que solo lo oye: trae el teléfono en la bolsa y no ve la pantalla. No sabes qué se ve ni qué está escrito. Di si se entiende sola.';
+/** Oye la voz sin ver nada. Lo que marca lo confirma otro modelo, también a ciegas. → [fallas] | null si no contestó */
+async function oirla(p, m, { pedir, log }) {
+  const contenido = `NEGOCIO QUE LO PUBLICA: ${m.nombre} (${m.giro})\n\nLO QUE SE OYE, en orden\n${[...p.escenas.map((e) => e.voz), p.cta.voz].map((v, i) => `${i + 1}. ${v}`).join('\n')}`;
+  const fallas = await juzgar(CRITERIO_VOZ, { system: `${SOLO_OYE}\n\nCRITERIOS\n${enLista(CRITERIO_VOZ)}\n\n${COMO}`, contenido, max_tokens: 500, timeoutMs: 90000 }, { pedir, log });
+  return fallas && confirmar(fallas, contenido, { pedir, log, criterios: CRITERIO_VOZ, papel: SOLO_OYE });
+}
+
 /**
- * Revisa el guion antes de hacer su video. → { aprobada, fallas, motivos } | null si no contestó
+ * Revisa el guion antes de hacer su video. `otras`: las demás publicaciones del mes, para que no diga lo mismo. → { aprobada, fallas, motivos } | null si no contestó
  */
-export async function revisarGuion(p, m, { pedir = pedirJSON, log = () => {} } = {}) {
-  const foto = new Map((m.fotos || []).map((f) => [String(f.id), f]));
-  const contenido = `${ficha(p, m)}\n\nVIDEO\n${p.escenas.map((e, i) => { const f = foto.get(String(e.foto)); return `Escena ${i + 1}${f?.nombre || f?.que ? `, con la foto de: ${f.nombre || f.que}` : ''}\n  en pantalla: ${String(e.pantalla).replace(/\*/g, '')}\n  la voz dice: ${e.voz}`; }).join('\n')}\nCierre\n  en pantalla: ${p.cta.titulo}\n  botón: ${p.cta.accion}\n  la voz dice: ${p.cta.voz}\n\n${elTexto(p)}`;
-  const system = `${PAPEL} Aquí revisas el guion, antes de hacer el video. Los datos ya se comprobaron aparte: no los pongas en duda. Las frases en pantalla son cortas a propósito y las completa la voz. El tema es un título interno: no tiene que aparecer.\n\nCRITERIOS\n${enLista(CRITERIOS_GUION)}\n\n${COMO}`;
-  const fallas = await juzgar(CRITERIOS_GUION, { system, contenido, max_tokens: 1800, timeoutMs: 120000 }, { pedir, log });
-  return fallas && veredicto(await confirmar(fallas, contenido, { pedir, log }));
+export async function revisarGuion(p, m, { pedir = pedirJSON, log = () => {}, otras = [] } = {}) {
+  const foto = new Map((m.fotos || []).map((f) => [String(f.id), f])), criterios = { ...CRITERIOS_GUION, ...(otras.length ? CRITERIO_DISTINTA : {}) };
+  const contenido = `${ficha(p, m)}\n\nVIDEO\n${p.escenas.map((e, i) => { const f = foto.get(String(e.foto)); return `Escena ${i + 1}${f?.nombre || f?.que ? `, con la foto de: ${f.nombre || f.que}` : ''}\n  en pantalla: ${String(e.pantalla).replace(/\*/g, '')}\n  la voz dice: ${e.voz}`; }).join('\n')}\nCierre\n  en pantalla: ${p.cta.titulo}\n  botón: ${p.cta.accion}\n  la voz dice: ${p.cta.voz}\n\n${elTexto(p)}${otras.length ? `\n\nOTRAS PUBLICACIONES DEL MES (solo para comparar)\n${otras.map((x) => `- ${x.tema}: ${x.escenas.map((e) => e.voz).join(' ')}`.slice(0, 320)).join('\n')}` : ''}`;
+  const system = `${PAPEL} Aquí revisas el guion, antes de hacer el video. Los datos ya se comprobaron aparte: no los pongas en duda. Las frases en pantalla son cortas a propósito y las completa la voz. El tema es un título interno: no tiene que aparecer.\n\nCRITERIOS\n${enLista(criterios)}\n\n${COMO}`;
+  const [fallas, voz] = await Promise.all([juzgar(criterios, { system, contenido, max_tokens: 1800, timeoutMs: 120000 }, { pedir, log }), oirla(p, m, { pedir, log })]);
+  return fallas && voz && veredicto([...await confirmar(fallas, contenido, { pedir, log, criterios }), ...voz]);
 }
 
 /**
@@ -112,7 +125,7 @@ export async function revisarGuion(p, m, { pedir = pedirJSON, log = () => {} } =
  */
 export async function revisarPieza(p, cuadros, m, { pedir = pedirJSON, log = () => {}, oido = null, vistas = [] } = {}) {
   const criterios = oido ? CRITERIOS_PIEZA : Object.fromEntries(Object.entries(CRITERIOS_PIEZA).filter(([k]) => k !== 'voz'));
-  const enPantalla = [...p.escenas.map((e) => e.pantalla), p.cta.titulo, p.cta.accion].map((t) => String(t || '').replace(/\*/g, ''));
+  const enPantalla = [...p.escenas.map((e) => e.pantalla), p.cta.titulo, p.cta.accion].map((t) => String(t || '').replace(/\*/g, '')).filter(Boolean);
   const imgs = await Promise.all(cuadros.map(async (c) => ({ type: 'image', source: { type: 'base64', media_type: 'image/jpeg', data: (await fs.readFile(c)).toString('base64') } })));
   const contenido = [...imgs, { type: 'text', text: `${ficha(p, m)}\n\nPALABRAS GRANDES EN PANTALLA, en orden: ${enPantalla.join(' | ')}\nGUION DE LA VOZ: ${p.escenas.map((e) => e.voz).join(' ')} ${p.cta.voz}${oido ? `\nLO QUE SE OYE: ${oido}` : ''}\n\n${elTexto(p)}${vistas.length ? `\n\nOTRA REVISIÓN NOTÓ ESTO; di si de verdad es una falla\n${vistas.join('\n')}` : ''}` }];
   const system = `${PAPEL} Aquí revisas cómo quedó el video terminado; el guion y el texto ya se aprobaron. Ves ${cuadros.length} cuadros en orden (el último es el cierre), lo que dice la voz y el texto que lo acompaña.
@@ -126,7 +139,7 @@ ${NO_SON}\n\nCRITERIOS\n${enLista(criterios)}\n\n${COMO}`;
   const ciertas = await confirmar(fallas.filter((f) => f.criterio !== 'voz' || !dicha || vistas.some((t) => /la voz/.test(t))), contenido, { pedir, log, sirve: (f, x) => f.criterio !== 'legible' || !/cort|complet|falta/i.test(f.falla) || !enteras(x) });
   // Que se oiga otra cosa lo dice la cuenta de palabras, no una opinión (28-dic-2026: dio por bueno el video de otra publicación). Los montajes acortan la voz: por eso basta con el 40%.
   if (oido && parte < 0.4 && !ciertas.some((f) => f.criterio === 'voz')) ciertas.push({ criterio: 'voz', cita: '', falla: `se oye otra cosa: solo el ${Math.round(parte * 100)}% de lo escrito` });
-  return { ...veredicto(ciertas), guion: ciertas.some(deGuion) && !ciertas.some((f) => ['imagen', 'legible'].includes(f.criterio)) };
+  return { ...veredicto(ciertas), guion: ciertas.some(deGuion) && !ciertas.some((f) => ['imagen', 'legible', 'cara'].includes(f.criterio)) };
 }
 
 /* ---------------- Lo que queda anotado en cada publicación ---------------- */

@@ -21,13 +21,15 @@ test('Mes con revisor', { skip: !PG && 'sin PRUEBAS_PG_URL' }, async (t) => {
   await q(`INSERT INTO prospeccion.negocios (place_id, folio, giro, zona, nombre, token) VALUES ('p1','aaaa11','restaurante','z','Burger Sol','tok1'), ('p2','bbbb11','restaurante','z','Fonda','tok2'), ('p3','cccc11','restaurante','z','Pizza','tok3')`);
   const fotos = Array.from({ length: 8 }, (_, i) => ({ id: String(i + 1), url: `https://x.mx/${i + 1}.jpg`, que: `foto ${i + 1}`, nombre: '' }));
   const tema = (k) => String.fromCharCode(97 + (k % 26)) + String.fromCharCode(97 + Math.floor(k / 26));
-  let k = 0, notas = [], piezas = [], juicio = () => ({}), muda = false;
+  let k = 0, notas = [], piezas = [], juicio = () => ({}), muda = false, sinSentido = '';
   /** La IA del revisor: contesta cada criterio según `juicio(texto, cuál)`. */
   const ia = async (o) => {
     if (muda) throw new Error('la pasarela no contesta');
     const claves = o.schema.properties.revision.items.properties.criterio?.enum, texto = typeof o.contenido === 'string' ? o.contenido : o.contenido.at(-1).text;
     if (!claves) return { data: { revision: [1, 2, 3].map((numero) => ({ numero, lee: 'x', cierta: true })) } };
-    const mal = juicio(texto, claves.includes('foto') ? 'pieza' : 'guion');
+    // A la voz se le pregunta aparte, sin enseñarle la pantalla.
+    if (claves.includes('voz_sola')) return { data: { revision: [sinSentido && texto.includes(sinSentido) ? { criterio: 'voz_sola', cumple: false, cita: '', falla: 'no se sabe quién es ella' } : { criterio: 'voz_sola', cumple: true }] } };
+    const mal = juicio(texto.split('\n\nOTRAS PUBLICACIONES DEL MES')[0], claves.includes('foto') ? 'pieza' : 'guion');
     return { data: { revision: claves.map((c) => (mal[c] ? { criterio: c, cumple: false, cita: '', falla: mal[c] } : { criterio: c, cumple: true })) } };
   };
   const deps = {
@@ -76,6 +78,23 @@ test('Mes con revisor', { skip: !PG && 'sin PRUEBAS_PG_URL' }, async (t) => {
     await G.rehacer(await C.leer(token), 5); assert.equal((await I.pasada({ deps })).estado, 'listo');
     const c = (await C.leer(token)).publicaciones, a = antes.find((p) => p.dia === 5), b = c.find((p) => p.dia === 5);
     assert.notEqual(b.video, a.video); assert.equal(b.texto, a.texto); assert.deepEqual(c.filter((p) => p.dia !== 5), antes.filter((p) => p.dia !== 5));
+  });
+  await t.test('varias que se mandan escribir otra vez juntas: un solo pedido, sin contar las viejas como hechas, y las demás no se tocan', async () => {
+    const token = (await fila(id)).calendario, f0 = await fila(id), antes = f0.publicaciones, van = [3, 8, 15], pedidos = [], voz = new Set(); piezas = []; notas = []; juicio = () => ({});
+    const nuevas = antes.map((p) => (van.includes(p.n) ? { ...Object.fromEntries(Object.entries(p).filter(([c]) => !['video', 'imagen', 'oido', 'revisor', 'pantallas', 'portada', 'anterior'].includes(c))), estado: 'reescribir', en_lote: true, nota: 'otra idea', intentos: 0, sin: [], version: 9 } : p));
+    await q(`UPDATE prospeccion.meses SET publicaciones=$2, estado='videos' WHERE id=$1`, [id, JSON.stringify(nuevas)]);
+    const viejos = van.map((n) => antes.find((p) => p.n === n).tema);
+    assert.equal((await I.pasada({ deps: { ...deps, escribir: async (m, o) => { pedidos.push({ cuantas: o.cuantas, previas: o.previas.map((p) => p.tema), nota: o.nota }); const r = await deps.escribir(m, o); await o.alGuardar?.(r.publicaciones.slice(0, 2)); return r; } } })).estado, 'listo');
+    assert.equal(pedidos.length, 1); assert.deepEqual([pedidos[0].cuantas, pedidos[0].previas.length, pedidos[0].nota], [3, 27, 'otra idea']); assert.ok(!pedidos[0].previas.some((x) => viejos.includes(x)), 'las que se van no estorban a las nuevas');
+    const f = await fila(id), c = await C.leer(f.calendario); assert.equal(f.calendario, token); assert.equal(c.publicaciones.length, 30); assert.equal(piezas.length, 3);
+    for (const p of f.publicaciones) { const a = antes.find((x) => x.n === p.n); if (!van.includes(p.n)) { assert.equal(p.video, a.video); assert.equal(p.texto, a.texto); continue; } assert.notEqual(p.tema, a.tema); assert.deepEqual([p.estado, p.dia, p.en_lote], ['lista', a.dia, undefined]); assert.ok(p.formato && p.revisor.guion && p.revisor.pieza); voz.add(p.tema); }
+    assert.equal(voz.size, 3, 'cada una con la suya');
+  });
+  await t.test('con el tope encima no se escribe ninguna más, y el mes espera sin dar vueltas', async () => {
+    const antes = (await fila(id)).publicaciones, pedidos = []; await q(`UPDATE prospeccion.meses SET publicaciones=$2, estado='videos' WHERE id=$1`, [id, JSON.stringify(antes.map((p) => (p.n === 4 ? { ...p, estado: 'reescribir', video: undefined, revisor: undefined } : p)))]);
+    const r = await G.preparar(id, { deps: { ...deps, escribir: async () => { pedidos.push(1); return { publicaciones: [] }; } }, frenar: () => 'pasó de su tope de 1 USD', log: () => {} });
+    assert.equal(pedidos.length, 0); assert.match(r.error, /pasó de su tope/); assert.equal(r.publicaciones.find((p) => p.n === 4).estado, 'reescribir');
+    await q(`UPDATE prospeccion.meses SET publicaciones=$2, estado='listo', error=NULL WHERE id=$1`, [id, JSON.stringify(antes)]);
   });
   await t.test('la que no pasa en ningún intento no sale; si no pasa casi ninguna, el mes no se da por listo', async () => {
     const otro = (await G.encargar(2, { mes: '2027-02', flotante: true })).id; notas = []; let terca = null; piezas = [];

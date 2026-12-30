@@ -41,7 +41,7 @@ test('fotos reales y distintas, textos de su tamaño y sin repetir ángulo con t
 test('lo que no pasa se vuelve a pedir y solo se quedan las buenas', async () => {
   let k = 0; const pedidos = [];
   const pedir = async (o) => { pedidos.push(o.contenido); k++;
-    return { data: { publicaciones: [p({ tema: `tema ${k}`, escenas: [{ ...p().escenas[0], pantalla: `Gancho *${['uno', 'dos', 'tres', 'cuatro'][k - 1]}*`, voz: `Voz ${'abcd'[k - 1]}` }, { ...p().escenas[1], voz: `Otra ${'abcd'[k - 1]}` }], texto: `Inicio ${['uno', 'dos', 'tres', 'cuatro'][k - 1]}. ${p().texto}` }), p({ fuente: { cita: 'inventada por la IA' } })] } }; };
+    return { data: { publicaciones: [p({ tema: `tema ${k}`, fuente: { cita: 'pan hecho en' }, cta: { ...p().cta, voz: `Te esperamos, ${'abcd'[k - 1]}.` }, escenas: [{ ...p().escenas[0], pantalla: `Gancho *${['uno', 'dos', 'tres', 'cuatro'][k - 1]}*`, voz: `Voz ${'abcd'[k - 1]}` }, { ...p().escenas[1], voz: `Otra ${'abcd'[k - 1]}` }], texto: `Inicio ${['uno', 'dos', 'tres', 'cuatro'][k - 1]}. ${p().texto}` }), p({ fuente: { cita: 'inventada por la IA' } })] } }; };
   const x = await escribir(m, { cuantas: 3, pedir, ahora: AHORA, comprueba: async (ps) => ({ buenas: ps, rechazos: [] }) });
   assert.equal(x.publicaciones.length, 3);
   assert.equal(pedidos.length, 3);
@@ -103,12 +103,12 @@ test('lo que caduca no pasa; "hoy" y "por la mañana" sueltos sí', () => {
 
 test('los hechos se revisan aparte: lo inventado se corrige una vez y, si sigue, no sale', async () => {
   const { comprobar } = await import('../src/mes/guion.js');
-  const buena = p(), mala = p({ tema: 'papas', texto: `Papas con ajo de la casa. ${p().texto}`, escenas: [{ ...p().escenas[0], pantalla: 'Papas' }, p().escenas[1]] }), terca = p({ tema: 'necia', texto: `Carne de búfalo. ${p().texto}`, escenas: [{ ...p().escenas[0], pantalla: 'Búfalo' }, p().escenas[1]] });
+  const buena = p(), mala = p({ tema: 'papas', texto: `Papas con ajo de la casa. ${p().texto}`, escenas: [{ ...p().escenas[0], pantalla: 'Papas' }, p().escenas[1]] }), terca = p({ tema: 'necia', texto: `Carne de búfalo. ${p().texto}`, escenas: [{ foto: '1', pantalla: 'Búfalo', voz: 'La hamburguesa que nadie se esperaba encontrar aquí.' }, { foto: '2', pantalla: 'Pruébala', voz: 'Tráete a quien presume que ya probó todas.' }] });
   const llamadas = [];
   const pedir = async (o) => { llamadas.push(o.contenido);
     const ok = (publicacion) => ({ publicacion, afirmaciones: [{ frase: 'El pan de la casa', respaldo: 'El pan hecho en casa', inventada: false }, { frase: 'pan casero', respaldo: 'pan hecho en casa', inventada: true }] });
     const mal = (publicacion, frase) => ({ publicacion, afirmaciones: [{ frase, respaldo: '', inventada: true }] });
-    if (/INVENTADO/.test(o.contenido)) return { data: { publicaciones: [p({ tema: 'papas', texto: `Unas papas al lado. ${p().texto}`, escenas: [{ ...p().escenas[0], pantalla: 'Papas' }, p().escenas[1]] }), terca] } };
+    if (/INVENTADO/.test(o.contenido)) return { data: { publicaciones: [p({ tema: 'papas', texto: `Unas papas al lado. ${p().texto}`, escenas: [{ foto: '1', pantalla: 'Papas', voz: 'Las papas gajo se acaban antes que la plática.' }, { foto: '2', pantalla: 'Pide dos', voz: 'Por eso siempre conviene pedir otra orden.' }] }), terca] } };
     return { data: { revision: [/ajo de la casa/.test(o.contenido) ? mal(1, 'con ajo de la casa') : /búfalo/.test(o.contenido) ? mal(1, 'Carne de búfalo') : ok(1)] } }; };
   const x = await comprobar([buena, mala, terca], m, { pedir, ahora: AHORA });
   assert.deepEqual(x.buenas.map((y) => y.tema), ['pan de la casa', 'papas']); assert.match(x.buenas[1].texto, /Unas papas/); assert.match(x.rechazos.join(), /necia: inventa "Carne de búfalo"/);

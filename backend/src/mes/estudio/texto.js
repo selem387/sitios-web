@@ -18,7 +18,8 @@ export const conFormulas = (pedir, formulas, ya) => async (o) => {
 };
 /** Anota en cada publicación la fórmula que dijo usar. Una clave inventada, o una que ya se usó tres veces, no cuenta. */
 export function anotarFormulas(pasan, l, formulas, ya) {
-  const u = contar(ya), ids = new Set(formulas.map((f) => f.id)), junto = (t) => String(t || '').replace(/[^\p{L}\p{N}]+/gu, '');
+  // Sin acentos: los de los hashtags se corrigen al limpiar (reglas.js).
+  const u = contar(ya), ids = new Set(formulas.map((f) => f.id)), junto = (t) => String(t || '').normalize('NFD').replace(/[^\p{L}\p{N}]+/gu, '');
   for (const p of pasan) {
     const k = String(l.find((x) => junto(x.texto) === junto(p.texto))?.formula || '').trim();
     if (ids.has(k) && (u.get(k) || 0) < USOS) { p.formula = k; u.set(k, (u.get(k) || 0) + 1); }

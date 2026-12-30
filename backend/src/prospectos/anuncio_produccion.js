@@ -144,12 +144,12 @@ export function revisarPublicaciones(pubs = []) {
   return { buenas: Math.min(PUBLICACIONES, pubs.length - malas.length), malas, dudas };
 }
 /** Las que no pasaron se escriben otra vez, con otro tema y otro video. Las demás no se tocan. */
-export async function repasar(m, malas) {
+export async function repasar(m, malas, mas = {}) {
   const van = new Map(malas.map((x) => [x.n, x.porque]));
   for (const p of m.publicaciones) {
     if (!van.has(p.n)) continue;
-    for (const k of ['video', 'imagen', 'oido', 'aviso', 'anterior', 'portada', 'pantallas', 'motivo', 'ultimo']) delete p[k];
-    Object.assign(p, { estado: 'reescribir', intentos: 0, sin: [], version: (p.version || 0) + 1, nota: `La anterior no pasó la revisión: ${van.get(p.n)}. Escribe otra, de otro tema, que solo nombre lo que se ve en sus fotos.` });
+    for (const k of ['video', 'imagen', 'oido', 'aviso', 'anterior', 'portada', 'pantallas', 'motivo', 'ultimo', 'espera', 'revisor']) delete p[k];
+    Object.assign(p, { estado: 'reescribir', intentos: 0, sin: [], version: (p.version || 0) + 1, nota: `La anterior no pasó la revisión: ${van.get(p.n)}. Escribe otra, de otro tema, que solo nombre lo que se ve en sus fotos.`, ...mas });
   }
   await pdb.q(`UPDATE prospeccion.meses SET publicaciones=$2, estado='videos', intentos=0, error=NULL WHERE id=$1 AND estado='listo'`, [m.id, JSON.stringify(m.publicaciones)]);
 }
@@ -319,6 +319,6 @@ export async function bitacora(decir = console.log) {
 }
 export function iniciarAnuncio() {
   if (!pdb.activo()) return;
-  setTimeout(() => bitacora().then(async () => { const E = await import('./anuncio_ensayo.js'); await E.ensayar(); await E.seguirEnsayo(); await E.armarOtraVez(); await E.otraVezPaginas(); await E.otraVezMensaje(); for (const m of E.MUESTRAS) await E.muestraSalon(m); }).catch((e) => console.error('[anuncio] inicio', e.message)), 110000).unref?.();
+  setTimeout(() => bitacora().then(async () => { const E = await import('./anuncio_ensayo.js'); await E.ensayar(); await E.seguirEnsayo(); await E.armarOtraVez(); await E.rehacerPublicaciones(); await E.otraVezPaginas(); await E.otraVezMensaje(); for (const m of E.MUESTRAS) await E.muestraSalon(m); }).catch((e) => console.error('[anuncio] inicio', e.message)), 110000).unref?.();
   setInterval(() => pasada().catch((e) => console.error('[anuncio]', e.message)), 60000).unref?.();
 }

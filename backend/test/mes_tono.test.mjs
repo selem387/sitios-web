@@ -70,7 +70,7 @@ test('no pasa si cambia el trato o si copia una publicación suya; lo que dice u
 const m = { nombre: 'Burger Sol', giro: 'hamburguesas', bio: '', diferenciador: 'El pan hecho en casa', historia: '', calificacion: 4.6, total_resenas: 1230, productos: [{ nombre: 'Hamburguesa clásica' }, { nombre: 'Papas gajo' }], resenas: [], preguntas: [], horarios: 'lunes: 13:00–22:30', direccion: { calle: 'Calle 60', colonia: 'Centro', ciudad: 'Mérida' }, publicaciones: [],
   fotos: [1, 2, 3, 4, 5, 6].map((i) => ({ id: String(i), url: `https://x.mx/${i}.jpg`, que: `foto ${i}` })) };
 const N = ['uno', 'dos', 'tres', 'cuatro', 'cinco', 'seis', 'siete', 'ocho', 'nueve', 'diez', 'once', 'doce'];
-const pub = (k, x = {}) => ({ angulo: 'producto', tema: `tema ${N[k]}`, fuente: { cita: 'El pan hecho en casa' }, escenas: [{ foto: '1', pantalla: `Gancho *${N[k]}*`, voz: `Voz ${N[k]}` }, { foto: '2', pantalla: 'Hecho en casa', voz: `Otra ${N[k]}` }], cta,
+const pub = (k, x = {}) => ({ angulo: 'producto', tema: `tema ${N[k]}`, fuente: { cita: 'pan hecho en' }, escenas: [{ foto: '1', pantalla: `Gancho *${N[k]}*`, voz: `Voz ${N[k]}` }, { foto: '2', pantalla: 'Hecho en casa', voz: `Otra ${N[k]}` }], cta: { ...cta, voz: `${cta.voz} ${N[k]}` },
   texto: `Inicio ${N[k]}. Hay hamburguesas que se recuerdan por la carne y la nuestra también se recuerda por el pan, porque es de casa. #hamburguesas #merida`, ...x });
 
 test('quien escribe recibe el tono y cuántas van de lo que más gusta; sin tono recibe lo mismo que hoy', async () => {
