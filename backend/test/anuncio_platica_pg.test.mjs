@@ -240,7 +240,7 @@ test('La plática del anuncio', { skip: !PG && 'sin PRUEBAS_PG_URL' }, async (t)
 
   await t.test('sus fotos se recortan antes de describirlas, y se guardan recortadas; la que no se puede se queda como estaba', async () => {
     const R1 = '9990000148'; await hastaArmando(R1, 'Café Recorte'); const de = mes.catalogar; let vistas;
-    Object.assign(mes, { recortar: async (x) => { if (/2\.jpg/.test(x.url)) throw new Error('no abre'); return { url: `${x.url}?v`, entera: x.url, ancho: 1080, alto: 1920 }; }, catalogar: async (m) => { vistas = m.fotos.map((x) => x.url); return de(m); } });
+    Object.assign(mes, { recortar: async (x) => { if (/2\.jpg/.test(x.url)) throw new Error('no abre'); return { url: `${x.url}?v`, entera: { url: x.url, ancho: 900, alto: 1200 }, ancho: 1080, alto: 1920 }; }, catalogar: async (m) => { vistas = m.fotos.map((x) => x.url); return de(m); } });
     await hacer(); delete mes.recortar; mes.catalogar = de;
     const m = await suMes(R1); assert.ok(vistas.filter((u) => u.endsWith('?v')).length >= vistas.length - 2, vistas.join()); assert.ok(vistas.some((u) => /2\.jpg$/.test(u)));
     assert.ok(m.fotos.some((x) => x.entera && x.ancho === 1080)); assert.ok(m.adelanto.listo_en);

@@ -15,7 +15,7 @@ import { escribir, ordenar, catalogar, retocar, revisar, textoMaterial, fotoClar
 import { paraSalon, VIDEO, VIDEO_2 } from './belleza.js';
 import { acomodarPantallas, esSubtitulo, PANTALLAS_V } from './pantallas.js';
 import { anotacion, deGuion, objetivoDe, rechazar, revisarGuion, revisarPieza, SIN_REVISOR } from './revisor.js';
-import { paraVideo } from './recorte.js';
+import { recortarTodas, paraVideo } from './recorte.js';
 import { estorba, porId, verCaras, medirFoto } from './caras.js';
 import { armarPieza, letrerosFuera, repartir, vozDe, porClave, pegarSignos, FORMATOS, FOTO_GRANDE } from './plantillas.js';
 import { ponerOfertas, escribirOferta, escribirOfertas, una as laOferta } from './ofertas_confirmar.js';
@@ -340,7 +340,7 @@ export function tomarDe(cola, soloAnimados) {
 export function conMedidor(deps, g) {
   const pedir = medir(g), hacer = deps.pieza || pieza, oye = deps.oir || oir;
   // Las pruebas que ponen sus propias fotos no preguntan dónde están las caras.
-  return { verCaras: deps.catalogar ? async () => 0 : (fotos, o) => verCaras(fotos, { ...o, pedir }), catalogar: (m) => catalogar(m, { pedir }), escribir: (m, o) => escribir(m, { ...o, pedir }), escribirIdeas: (m, o) => escribirConIdeas(m, { ...o, pedir }), medirFoto: deps.catalogar ? null : medirFoto, recortar: deps.catalogar ? null : (x) => paraVideo(x, { guardar: guardarImagen }), retocar: deps.escribir ? async () => [] : (ps, m, pide, o) => retocar(ps, m, pide, { ...o, pedir }), mirar: (p, c, m) => mirar(p, c, m, { pedir }), seguir: (p, t) => siguio(p, t, { pedir }), acomodar: (ps, m, o) => acomodarPantallas(ps, m, { ...o, pedir }), resenas: (m, n, o) => ponerResenas(m, n, { ...o, pedir }), revisarGuion: (p, m, o) => revisarGuion(p, m, { ...o, pedir }), revisarPieza: (p, c, m, o) => revisarPieza(p, c, m, { ...o, pedir }), ...deps,
+  return { verCaras: deps.catalogar ? async () => 0 : (fotos, o) => verCaras(fotos, { ...o, pedir }), catalogar: (m) => catalogar(m, { pedir }), escribir: (m, o) => escribir(m, { ...o, pedir }), escribirIdeas: (m, o) => escribirConIdeas(m, { ...o, pedir }), medirFoto: deps.catalogar ? null : medirFoto, recortar: deps.catalogar ? null : paraVideo, retocar: deps.escribir ? async () => [] : (ps, m, pide, o) => retocar(ps, m, pide, { ...o, pedir }), mirar: (p, c, m) => mirar(p, c, m, { pedir }), seguir: (p, t) => siguio(p, t, { pedir }), acomodar: (ps, m, o) => acomodarPantallas(ps, m, { ...o, pedir }), resenas: (m, n, o) => ponerResenas(m, n, { ...o, pedir }), revisarGuion: (p, m, o) => revisarGuion(p, m, { ...o, pedir }), revisarPieza: (p, c, m, o) => revisarPieza(p, c, m, { ...o, pedir }), ...deps,
     pieza: async (n, ref, p) => { const r = await hacer(n, ref, p); g.piezas += 1; g.letras += letrasDe(p); return r; },
     oir: async (u) => { const t = await oye(u); if (t) g.minutos_oidos += 0.26; return t; } };
 }
@@ -408,6 +408,8 @@ export async function cerrarConLoQueHay(f) {
 }
 const volver = (p) => { const v = p.version; for (const k of ['oferta', 'tendencia', 'fecha', 'vence', 'fecha_local', 'estrena', 'revisor', 'objetivo', 'retoca', 'en_lote']) if (!(k in p.anterior)) delete p[k]; Object.assign(p, p.anterior, { version: v, estado: 'lista', aviso: NO_SALIO }); for (const k of ['anterior', 'queda', 'por_fotos', 'respaldo', 'fijo', 'espera', 'retocada']) delete p[k]; return p; };
 /** Las fotos se miran una sola vez; después se usa lo que quedó guardado. */
+/** "Calle 59 #538 por 66 y 68" para el cierre. Sin número, o si no cabe completa, no dice dónde es: '' */
+export const calleCorta = (t) => { const x = String(t || '').split(',')[0].trim(); return x.length <= 34 && /\p{L}{3}/u.test(x) && /#\s?\d|\p{L}\S*\s+\S*\d+\S*\s+(por|x|entre|#|n[uú]m)/iu.test(x) && !/^[23456789CFGHJMPQRVWX]{4,8}\+/i.test(x) ? x : ''; };
 /** Llena la pantalla del video sin fondo borroso (caras.js, enPantalla). */
 const vertical = (f) => Boolean(f.ancho && f.alto) && f.ancho / f.alto <= 0.75;
 const VERTICALES = 4, PARA_LAS_PRIMERAS = 6;
@@ -421,7 +423,7 @@ function lasQueLlenan(fotos, publicaciones) {
 async function verFotos(f, m, { deps = {}, L }) {
   if (!f.fotos) {
     // Las de un negocio que llegó por el anuncio se recortan para que llenen el video (recorte.js). Antes de describirlas: se describe lo que se va a ver.
-    if (f.adelanto && deps.recortar) { m.fotos = await Promise.all(m.fotos.map(async (x) => ({ ...x, ...await deps.recortar(x).catch((e) => { L(`foto ${x.id}: ${e.message}`); return {}; }) }))); L(`fotos recortadas para el video: ${m.fotos.filter((x) => x.entera).length} de ${m.fotos.length}`); }
+    if (f.adelanto && deps.recortar) { m.fotos = await recortarTodas(m.fotos, { recortar: deps.recortar, guardar: guardarImagen, log: L }); L(`fotos recortadas para el video: ${m.fotos.filter((x) => x.entera).length} de ${m.fotos.length}`); }
     f.fotos = await (deps.catalogar || catalogar)(m); await pdb.q('UPDATE prospeccion.meses SET fotos=$2, latido=now() WHERE id=$1', [f.id, JSON.stringify(f.fotos)]); L(`fotos que sirven: ${f.fotos.length} de ${m.fotos.length}`);
   }
   // Dónde queda la cara en cada foto, para no ponerle un letrero encima (caras.js). Se mira una vez; sin respuesta se sigue y lo ve el revisor.
@@ -584,7 +586,7 @@ export async function preparar(id, { log = (t) => console.log(`[mes] ${t}`), dep
     // Unas 100 reseñas de Google en vez de 3. Cada lectura se paga: solo con su interruptor encendido y para un mes que todavía no tiene guiones.
     if (!n.prueba) await deps.resenas(m, n, { L, leer: !f.publicaciones.length && !f.listo_en && !(await (deps.escritos || escritosDe)(n.folio, f.mes)).length && await encendido('resenas_100') });
     const ofertas = await (deps.ofertas || ponerOfertas)(m, n, { inicio: f.inicio }), escribe = deps.escribir || escribir;
-    m.ciudad = m.direccion?.ciudad || ''; m.contacto = m.redes.instagram ? `@${String(m.redes.instagram).replace(/^@/, '')}` : m.whatsapp ? String(m.whatsapp).replace(/^(\d{3})(\d{3})(\d{4})$/, '$1 $2 $3') : String(m.direccion?.calle || '').split(',')[0].trim().slice(0, 34);
+    m.ciudad = m.direccion?.ciudad || ''; m.contacto = m.redes.instagram ? `@${String(m.redes.instagram).replace(/^@/, '')}` : m.whatsapp ? String(m.whatsapp).replace(/^(\d{3})(\d{3})(\d{4})$/, '$1 $2 $3') : n.anuncio_en ? calleCorta(m.direccion?.calle) : '';
     if (f.fotos && f.flotante && !n.prueba) { const k = ponerAlDia(f, m); if (k) { await pdb.q('UPDATE prospeccion.meses SET fotos=$2 WHERE id=$1', [f.id, JSON.stringify(f.fotos)]); await guardar(f); L(`cambiaron sus fotos o su logo: ${k} se hacen otra vez`); } }
     if (f.logo !== (m.logo || '')) await pdb.q('UPDATE prospeccion.meses SET logo=$2 WHERE id=$1', [f.id, m.logo || '']);
     await verFotos(f, m, { deps, L });

@@ -2,7 +2,7 @@
 // video.timewins.ai"). Cada formato es una plantilla que hoy funciona ahí: 16 estilos de fotos del guion técnico (video_spec),
 // el video animado con fotos en sus variantes, y los montajes Recap y Vidrio roto. Los clips hechos con IA están apagados:
 // aquí las fotos solo se mueven con la cámara.
-import { estorba, hayCara, porId, tapa } from './caras.js';
+import { estorba, hayCara, porId, tapa, comoSale } from './caras.js';
 
 const E = (clave, nombre, efecto, letra, pista, tono, ritmo, min = 2) => ({ clave, nombre, tipo: 'video_spec', efecto, letra, pista, tono, ritmo, min });
 const M = (clave, nombre, letra, formato, entrada, ritmo, energia, tono) => ({ clave, nombre, tipo: 'motion', letra, formato, entrada, ritmo, energia, tono, min: 1 });
@@ -102,7 +102,7 @@ export const letrerosFuera = (p, clave, m) => { if (porClave.get(clave)?.tipo !=
 export function armarPieza(q, clave, m, { colores, voz } = {}) {
   const p = { ...q, escenas: q.escenas.map((e) => ({ ...e, voz: horasDichas(e.voz) })), cta: { ...q.cta, voz: horasDichas(q.cta?.voz) } };
   const f = porClave.get(clave), c = coloresVideo(colores), fotos = new Map(m.fotos.map((x) => [x.id, x]));
-  const url = (id) => fotos.get(id)?.url;
+  const url = (id) => comoSale(fotos.get(id), clave)?.url;
   const contacto = p.dato || m.contacto || '';
   if (f.tipo === 'motion') return { tipo: 'motion', cuerpo: {
     formato: f.formato, voz: { voz_id: voz, tono: f.tono }, estilo: { letra: f.letra, entrada: f.entrada, ritmo: f.ritmo, musica: { energia: f.energia } },

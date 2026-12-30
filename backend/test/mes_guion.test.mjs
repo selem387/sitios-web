@@ -323,10 +323,11 @@ test('si al segundo intento regresa igual, no le tocaba: se queda y no se escrib
   const [r2] = await retocar([de], m, ['sin emojis'], { solo: true, ahora: AHORA, pedir }); assert.equal(r2.igual, true); assert.equal(r2.texto, de.texto); assert.equal(n, 2);
 });
 
-test('las que se ven juntas abren con fotos distintas mientras alcancen', async () => {
-  const { noPasa } = await import('../src/mes/guion.js'), j = { ...m, primeras: 3 }, abre = /ya abre con esa foto/;
-  const otra = p({ tema: 'la terraza', escenas: [{ ...p().escenas[0], foto: '1' }, { ...p().escenas[1], foto: '3' }] });
-  assert.match(noPasa(p(), j, { previas: [otra], ahora: AHORA }).join(' | '), abre);
-  assert.doesNotMatch(noPasa(p(), m, { previas: [otra], ahora: AHORA }).join(' | '), abre);
-  assert.doesNotMatch(noPasa(p(), j, { previas: [otra], ahora: AHORA, fijo: true }).join(' | '), abre);
+test('las que se ven juntas abren con fotos distintas mientras alcancen, y se le dice cuáles ya abren', async () => {
+  const { yaAbre, escribir } = await import('../src/mes/guion.js'), j = { ...m, primeras: 3 };
+  const otra = p({ tema: 'la terraza', escenas: [{ ...p().escenas[0], foto: '1' }, { ...p().escenas[1], foto: '2' }] });
+  assert.match(yaAbre(p(), [otra], j).join(), /la foto 1 ya abre otra/); assert.deepEqual(yaAbre(p(), [otra], m), []);
+  assert.deepEqual(yaAbre(p(), j.fotos.map((f) => p({ escenas: [{ foto: f.id }] })), j), [], 'si ya abren todas, no se pide lo imposible');
+  let vio = '', n = 0; await escribir(j, { cuantas: 1, previas: [otra], ahora: AHORA, vueltas: 3, comprueba: async (ps) => ({ buenas: ps, rechazos: [] }), pedir: async (o) => { vio += String(o.contenido); n++; return { data: { publicaciones: [p()] } }; } });
+  assert.match(vio, /Foto 1[^\n]*YA ABRE OTRA/); assert.ok(n <= 3, 'no gasta vueltas sin fin');
 });

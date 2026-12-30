@@ -18,7 +18,14 @@ export async function paraVideo(f, { guardar, bajar = bajarFoto } = {}) {
   try {
     const ruta = path.join(dir, 'v.jpg');
     // Se conserva todo lo alto; a los lados se queda lo que más llama la atención.
-    await fs.writeFile(ruta, await sharp(data).resize(1080, 1920, { fit: 'cover', position: sharp.strategy?.attention }).jpeg({ quality: 90 }).toBuffer());
-    return { url: await guardar(ruta), entera: f.url, ancho: 1080, alto: 1920 };
+    await fs.writeFile(ruta, await sharp(data).flatten({ background: '#ffffff' }).resize(1080, 1920, { fit: 'cover', position: sharp.strategy?.attention }).jpeg({ quality: 90 }).toBuffer());
+    return { url: await guardar(ruta), entera: { url: f.url, ancho: info.width, alto: info.height }, ancho: 1080, alto: 1920 };
   } finally { await fs.rm(dir, { recursive: true, force: true }).catch(() => {}); }
+}
+
+/** Como paraVideo, con todas las de un negocio, de cuatro en cuatro. La que no abre se queda como estaba. */
+export async function recortarTodas(fotos, { guardar, recortar = paraVideo, log = () => {} } = {}) {
+  const out = [];
+  for (let i = 0; i < fotos.length; i += 4) out.push(...await Promise.all(fotos.slice(i, i + 4).map(async (x) => ({ ...x, ...await recortar(x, { guardar }).catch((e) => { log(`foto ${x.id}: ${e.message}`); return {}; }) }))));
+  return out;
 }
