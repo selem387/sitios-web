@@ -259,7 +259,12 @@ test('retocar: corrige la misma publicación; si solo cambia el texto se queda c
   let [r] = await retocar([de], m, ['El texto más corto'], { solo: true, ahora: AHORA, pedir: con({ ...de, texto: corto, escenas: de.escenas.map((e) => ({ ...e, voz: 'otra cosa' })) }) });
   assert.equal(r.texto, corto); assert.equal(r.mismoVideo, true); assert.deepEqual(r.escenas, de.escenas); assert.equal(r.tema, de.tema);
   // No quedó más corta, no cambió nada, o inventa: no se da por buena.
-  for (const [x, rev] of [[{ ...de, texto: `${de.texto} Y ven con hambre.` }], [de], [{ ...de, texto: corto }, { revision: [{ publicacion: 1, afirmaciones: [{ frase: 'Envío gratis en todo el país', respaldo: '', inventada: true }] }] }]]) assert.deepEqual(await retocar([de], m, ['más corta'], { ahora: AHORA, pedir: con(x, rev) }), [null]);
+  for (const [x, rev] of [[{ ...de, texto: `${de.texto} Y ven con hambre.` }], [{ ...de, texto: corto }, { revision: [{ publicacion: 1, afirmaciones: [{ frase: 'Envío gratis en todo el país', respaldo: '', inventada: true }] }] }]]) assert.deepEqual(await retocar([de], m, ['más corta'], { ahora: AHORA, pedir: con(x, rev) }), [null]);
+  // No le tocaba el cambio: se queda igual, no se escribe otra.
+  assert.equal((await retocar([de], m, ['sin emojis'], { ahora: AHORA, pedir: con(de) }))[0].igual, true);
+  // Si la IA se salta una, cada quien se queda con su texto.
+  const otra = { ...de, tema: 'la terraza', texto: `${corto} En la terraza.` }, dos = async (o) => ({ data: o.schema.properties.revision ? hechos : { publicaciones: [{ ...otra, texto: corto }] } });
+  const par = await retocar([de, otra], m, ['más corta'], { solo: true, ahora: AHORA, pedir: dos }); assert.equal(par[0], null); assert.equal(par[1].texto, corto);
   // Con otra cantidad de escenas ya es otra publicación.
   assert.deepEqual(await retocar([de], m, ['más seria'], { ahora: AHORA, pedir: con({ ...de, texto: corto, escenas: de.escenas.slice(1) }) }), [null]);
   [r] = await retocar([de], m, ['más seria'], { ahora: AHORA, pedir: con({ ...de, texto: corto, escenas: de.escenas.map((e, i) => (i ? e : { ...e, voz: de.escenas[1].voz })) }) });

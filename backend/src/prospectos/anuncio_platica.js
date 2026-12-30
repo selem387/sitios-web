@@ -377,7 +377,7 @@ export async function entenderCambio(dijo, p, { pedir = null, pregunta = TEXTOS.
 }
 
 /** Lo que cuesta volver a hacer una, y hacer una de las que faltan (sus 30 en Tinoc Café y Micaela costaron de 0.95 a 1.12). */
-const REHACER = 0.04, RETOCAR = 0.005, HACER = 0.032;
+const REHACER = 0.04, RETOCAR = 0.015, HACER = 0.032;
 /** Lo que pidió entra a las 30, o a las que alcancen con su presupuesto. c: lo que da entenderCambio. mas: es la segunda parte del cambio que acaba de pedir */
 async function aplicarCambio(a, s, c, o, { mas = false } = {}) {
   const { di, avisa, tope, gasto } = o, mes = await mesDe(a), n = mas ? s.corrige : s.de, p = mes?.publicaciones.find((x) => x.n === n);
@@ -394,7 +394,7 @@ async function aplicarCambio(a, s, c, o, { mas = false } = {}) {
   if (persona) await avisa(`pidió algo que hay que hacer a mano: ${persona}\n\nLo que escribió: "${c.dijo}"`);
   if (sirve) {
     if (max < cuantas) await avisa(`pidió un cambio y su presupuesto alcanza para ponerlo en ${max} de las ${cuantas} que ya estaban hechas: "${c.dijo}"`);
-    const { pedirCambio } = await import('../mes/generar.js'), r = await pedirCambio(mes.id, { ...cambio, ...(max < cuantas ? { max, primero: p?.n } : {}), en: new Date().toISOString() }, { gustan });
+    const { pedirCambio } = await import('../mes/generar.js'), r = await pedirCambio(mes.id, { ...cambio, ...(p ? { vio: p.n } : {}), ...(fotos ? { otras_fotos: true } : {}), ...(soloTexto ? { rehacer: Math.floor(libre / REHACER + 1e-6) } : {}), ...(max < cuantas ? { max, primero: p?.n } : {}), en: new Date().toISOString() }, { gustan });
     console.log(`[anuncio] ${a.id} pidió un cambio para todas: "${cambio.pide}"${cambio.voz ? ` voz ${cambio.voz}` : ''}${cambio.colores ? ` colores ${cambio.colores.join(' ')}` : ''}${cambio.sin ? ` sin ${cambio.sin.join(', ')}` : ''}; se ponen al día ${r.van}`);
     await o.alCambiar?.(a);
     Object.assign(s, { corrige: s.modo === 'todas' ? null : p?.n || null, quiere: s.modo !== 'todas', cambio_en: new Date().toISOString() });

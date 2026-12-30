@@ -164,3 +164,10 @@ test('los 23 textos del salón corregidos a mano: uno por lugar, sin repetir tem
   const l3 = JSON.parse(await (await import('node:fs/promises')).readFile(new URL('../src/prospectos/ensayo_textos_3.json', import.meta.url), 'utf8')); assert.deepEqual(l3.map((p) => p.n), [3, 16, 30]);
   assert.equal(l2.length, 14); for (const p of [...l2, ...l3]) { assert.deepEqual(sin(p), sin(l.find((x) => x.n === p.n))); assert.ok(FORMATOS.some((f) => f.clave === p.formato && f.tipo === 'video_spec' && !f.retirado && f.min <= 3), p.formato); }
 });
+
+test('el nombre del negocio no va en cada frase de la voz', async () => {
+  const { suNombre } = await import('../src/mes/reglas.js'), con = (...voces) => ({ escenas: voces.slice(0, -1).map((voz) => ({ voz })), cta: { voz: voces.at(-1) } });
+  assert.match(suNombre(con('En SOCO el café llega con una hoja.', 'En la vitrina de SOCO hay panes.', 'En SOCO te esperamos.'), 'SOCO Mérida')[0], /SOCO" 3 veces/);
+  assert.deepEqual(suNombre(con('En SOCO el café llega con una hoja.', 'Y hay panes para acompañarlo.', 'En Soco te esperamos.'), 'SOCO Mérida'), []);
+  assert.deepEqual(suNombre(con('Café con pan.', 'Café con leche.', 'Café y ya.'), 'Café'), []);
+});

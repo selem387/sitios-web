@@ -230,6 +230,13 @@ test('La plática del anuncio', { skip: !PG && 'sin PRUEBAS_PG_URL' }, async (t)
     const m2 = await suMes(X1); assert.equal(voces.length, k1 + 3); assert.ok(m2.publicaciones.every((p, i) => p.estado === 'lista' && p.tema === antes[i].tema && p.escenas[0].voz === 'uno dos seis' && p.video !== antes[i].video));
   });
 
+  await t.test('con las 30 hechas pide "sin emojis" y enseguida otra cosa: las que no tenían se quedan, y nada se aplica dos veces', async () => {
+    const Z1 = '9990000144', van = []; await hastaArmando(Z1, 'Café Treinta'); await hacer(); await vuelta(); for (const x of ['Sí', 'Sí', 'Sí', 'Sí', 'Sí', 'De una en una']) await toca(Z1, x); await vuelta(); const id = (await suMes(Z1)).id; await G.preparar(id, { deps: mes, log }); const antes = (await suMes(Z1)).publicaciones, k1 = voces.length;
+    await G.pedirCambio(id, { escribe: true, solo_texto: true, pide: 'sin emojis' }, { gustan: [1, 2, 3] }); let ya = false;
+    await G.preparar(id, { deps: { ...mes, retocar: async (ps, m, pide) => { van.push(...ps.map((p) => `${p.tema}|${pide.join('+')}`)); if (!ya) { ya = true; await G.pedirCambio(id, { escribe: true, solo_texto: true, pide: 'sin hashtags' }, { gustan: [1, 2, 3] }); } return ps.map((p, i) => (i % 2 ? { ...p, mismoVideo: true, igual: true } : { ...p, texto: `${p.texto} ${pide.join('+')}`, mismoVideo: true })); } }, log });
+    const m = await suMes(Z1); assert.equal(voces.length, k1); assert.equal(m.estado, 'listo'); assert.equal(new Set(van).size, van.length, 'ninguna dos veces con lo mismo'); assert.ok(m.publicaciones.every((p, i) => p.estado === 'lista' && p.video === antes[i].video && p.tema === antes[i].tema)); assert.ok(m.publicaciones.slice(3).every((p) => p.cambios === 2));
+  });
+
   await t.test('"no quiero" o "me equivoqué" con una pregunta abierta la contestan: no lo dan de baja', async () => {
     const M1 = '9990000140'; await hastaArmando(M1, 'Café Baja'); await hacer(); await vuelta(); await toca(M1, 'No'); Object.assign(cambio, { que: 'gusta' }); await llega(M1, 'me equivoqué'); assert.equal((await fila(M1)).estado, 'preparando'); assert.equal(ult(M1).texto, '¿Te mando la segunda?'); Object.assign(cambio, { que: 'cambio' });
   });

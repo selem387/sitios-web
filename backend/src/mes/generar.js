@@ -16,7 +16,7 @@ import { paraSalon, VIDEO, VIDEO_2 } from './belleza.js';
 import { acomodarPantallas, esSubtitulo, PANTALLAS_V } from './pantallas.js';
 import { anotacion, deGuion, objetivoDe, rechazar, revisarGuion, revisarPieza, SIN_REVISOR } from './revisor.js';
 import { estorba, porId, verCaras } from './caras.js';
-import { armarPieza, letrerosFuera, repartir, vozDe, porClave, pegarSignos, FORMATOS } from './plantillas.js';
+import { armarPieza, letrerosFuera, repartir, vozDe, porClave, pegarSignos, FORMATOS, FOTO_GRANDE } from './plantillas.js';
 import { ponerOfertas, escribirOferta, escribirOfertas, una as laOferta } from './ofertas_confirmar.js';
 import { alcanza, TOPE_MES, vigente } from './ofertas.js';
 import { agendaPara, fechaDe, fechaLocal } from './fechas.js';
@@ -457,6 +457,7 @@ const quitarVideo = (p, x) => { for (const k of ['video', 'imagen', 'oido', 'avi
 
 /* ---------------- Las primeras, y lo que pide el dueño al verlas (prospectos/anuncio_platica.js, 30-dic-2026) ---------------- */
 /** Lo último que pidió de eso ('voz', 'colores'), o null. */
+const esOtra = (c) => Boolean(c.otro_tema || c.otras_fotos); // con esto ya no es la misma publicación corregida
 const pedido = (cambios, que) => (cambios || []).findLast((c) => c[que])?.[que] || null;
 /**
  * Las que se escribieron o se hicieron antes de lo que pidió se hacen otra vez. La que ya dijo que le gusta (gusta) no se toca. Si lo que pidió
@@ -470,11 +471,12 @@ export function alDiaConCambios(f) {
     if (falta.length && van >= max && p.estado === 'lista') { p.cambios = k; continue; }
     if (!falta.length || p.gusta || !p.escenas?.length || !['lista', 'pendiente', 'reescribir'].includes(p.estado)) continue;
     p.cambios = k;
-    const escribe = falta.filter((c) => c.escribe), { anterior: _, ...antes } = structuredClone(p), sin = f.cambios.flatMap((c) => c.sin || []);
-    if (p.estado === 'reescribir') { if (escribe.length) p.nota = [p.nota, ...escribe.map((c) => `El dueño pidió: ${c.pide}`)].filter(Boolean).join('\n'); } else if (escribe.length) quitarVideo(p, { estado: 'reescribir', en_lote: true, nota: `Al dueño no le gustó cómo iban. Pidió: ${escribe.map((c) => c.pide).join('; ')}. Escribe otras que lo cumplan.`, ...(escribe.some((c) => c.otro_tema) ? {} : { retoca: { ...antes, cambios: tenia } }) });
+    const escribe = falta.filter((c) => c.escribe), { anterior: previa, ...antes } = structuredClone(p), sin = f.cambios.flatMap((c) => c.sin || []);
+    if (p.estado === 'reescribir') { if (escribe.some(esOtra)) delete p.retoca; if (escribe.length) p.nota = [p.nota, ...escribe.map((c) => `El dueño pidió: ${c.pide}`)].filter(Boolean).join('\n'); } else if (escribe.length) quitarVideo(p, { estado: 'reescribir', en_lote: true, nota: `Al dueño no le gustó cómo iban. Pidió: ${escribe.map((c) => c.pide).join('; ')}. Escribe otras que lo cumplan.`, ...(escribe.some(esOtra) ? {} : { retoca: { ...antes, cambios: tenia } }) });
     else if (p.video || p.intentos) { const guion = p.revisor; quitarVideo(p, { estado: 'pendiente', motivo: null }); if (guion?.guion) p.revisor = { ...guion, pieza_no: 0, pieza: false }; } else continue;
     // Ya las tenía entregadas o por entregar: se queda con su video de antes hasta que esté el nuevo, y si no alcanza el presupuesto, con ese.
     if (f.listo_en && antes.estado === 'lista' && antes.video) p.anterior = { ...antes, cambios: k };
+    else if (previa) p.anterior = { ...previa, cambios: k };
     p.sin = [...new Set([...(p.sin || []), ...sin])];
     if (p.sin.includes(p.formato)) p.formato = null;
     van++;
@@ -615,7 +617,7 @@ export async function preparar(id, { log = (t) => console.log(`[mes] ${t}`), dep
       // Las que ya vio se quedan en su lugar, con su número y su día.
       const primeras = f.publicaciones.filter((p) => p.primera).sort((a, b) => a.n - b.n), todas = [...primeras, ...unaPorSemana(ordenar([...f.publicaciones.filter((p) => !p.primera), ...r.publicaciones]))];
       const sin = f.cambios.flatMap((c) => c.sin || []); if (sin.length) for (const p of todas) if (!p.video) p.sin = [...new Set([...(p.sin || []), ...sin])];
-      const formatos = repartir(todas, { fotos: m.fotos.length, desde: n.id % 24, pesos: await conPesos(), caras: porId(m.fotos) });
+      const formatos = repartir(todas, { fotos: m.fotos.length, desde: n.id % 24, pesos: await conPesos(), caras: porId(m.fotos), ...(adelanto ? { solo: FOTO_GRANDE } : {}) });
       f.publicaciones = todas.map((p, i) => ({ estado: 'pendiente', ...p, n: i + 1, dia: i + 1, formato: p.formato || formatos[i], ...(adelanto ? { primera: true } : {}) }));
       for (const p of f.publicaciones) if (p.estado === 'pendiente') anotacion(p);
       if (f.publicaciones.length < total) f.error = `el material dio para ${f.publicaciones.length} de ${total} publicaciones`;
@@ -666,16 +668,25 @@ export async function preparar(id, { log = (t) => console.log(`[mes] ${t}`), dep
     };
     // Lo que pidió el dueño se corrige sobre la misma publicación. Si es solo del texto, se queda con su video. Las que no queden se escriben otra vez (enLote).
     const conRetoque = async () => {
-      const van = f.publicaciones.filter((p) => p.retoca && p.estado === 'reescribir' && !p.revisor?.sigue), de = (p) => f.cambios.slice(p.retoca.cambios || 0), tandas = Object.values(Object.groupBy(van, (p) => p.retoca.cambios || 0)).flatMap((l) => Array.from({ length: Math.ceil(l.length / 4) }, (_, i) => l.slice(i * 4, i * 4 + 4)));
+      const van = f.publicaciones.filter((p) => p.retoca && p.estado === 'reescribir' && !p.revisor?.sigue), clase = (p) => `${p.retoca.cambios || 0}-${p.cambios || 0}`;
+      const tandas = Object.values(Object.groupBy(van, clase)).flatMap((l) => Array.from({ length: Math.ceil(l.length / 4) }, (_, i) => l.slice(i * 4, i * 4 + 4)));
+      let quedan = f.cambios.at(-1)?.rehacer ?? Infinity; // a cuántas les alcanza para hacer otro video
       for (const l of tandas) {
         if (parar()) return;
         await conTono();
-        const pide = de(l[0]), r = await deps.retocar(l.map((p) => p.retoca), m, pide.filter((c) => c.escribe).map((c) => c.pide), { solo: pide.every((c) => c.solo_texto), log: L }).catch((x) => { L(`retoque: ${x.message}`); return []; });
+        // Lo que se pidió hasta que se marcaron; si pide algo más mientras tanto, entra en la siguiente vuelta.
+        const pide = f.cambios.slice(l[0].retoca.cambios || 0, l[0].cambios || 0), textos = pide.filter((c) => c.escribe).map((c) => c.pide), o = { solo: pide.every((c) => c.solo_texto), log: L }, pedir = (ps) => deps.retocar(ps.map((p) => p.retoca), m, textos, o).catch((x) => { L(`retoque: ${x.message}`); return []; });
+        const r = await pedir(l);
         for (const [i, p] of l.entries()) {
-          const g = r[i], { retoca, version, cambios } = p; delete p.retoca;
+          let g = r[i];
+          // La que él estaba viendo no puede volverle igual.
+          if (g?.igual && pide.some((c) => c.vio === p.n)) { g = (await pedir([p]))[0]; if (g?.igual) g = null; }
+          const { retoca, version, cambios } = p, deVideo = pide.some((c) => c.voz || c.colores || c.sin), otroVideo = !g || !g.mismoVideo || deVideo; delete p.retoca;
+          if (otroVideo && quedan < 1 && retoca.video) { delete p.anterior; delete p.nota; delete p.en_lote; Object.assign(p, retoca, { cambios }); L(`${p.n} se queda como estaba: no alcanza para otro video`); continue; }
+          if (otroVideo) quedan--;
           if (!g) continue;
           delete p.en_lote; delete p.nota;
-          if (g.mismoVideo && pide.every((c) => !c.voz && !c.colores && !c.sin)) { delete p.anterior; Object.assign(p, retoca, { texto: g.texto, version, cambios }); L(`${p.n} con lo que pidió, mismo video: ${p.texto.replace(/\n+/g, ' ⏎ ')}`); continue; }
+          if (!otroVideo) { delete p.anterior; Object.assign(p, retoca, g.igual ? { cambios } : { texto: g.texto, version, cambios }); L(`${p.n} ${g.igual ? 'no le tocaba, se queda igual' : `con lo que pidió, mismo video: ${p.texto.replace(/\n+/g, ' ⏎ ')}`}`); continue; }
           Object.assign(p, { angulo: g.angulo, tema: g.tema, fuente: g.fuente, escenas: g.escenas, cta: g.cta, texto: g.texto, estado: 'pendiente', fijo: false }); anotacion(p);
           p.formato ||= repartir([p], { fotos: m.fotos.length, desde: p.n + (p.version || 0), caras: porId(m.fotos) })[0]; L(`${p.n} con lo que pidió, se hace su video otra vez`);
         }
