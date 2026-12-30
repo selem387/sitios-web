@@ -9,6 +9,8 @@ import { repararTexto } from '../texto.js';
 export async function avisar(entrevistaId, textos, { evento = 'aviso', datos = {}, guardar = true } = {}) {
   const e = await db.obtener(entrevistaId);
   if (!e) return;
+  // El equipo puso el dominio por fuera de la conversación (30-dic-2026, Tacuara): esos avisos no le llegan al cliente.
+  if (e.metadata?.dominio_sin_avisos && (evento === 'acceso_entregado' || evento.startsWith('dominio_'))) { await db.evento(e.id, 'aviso_callado', { evento }).catch(() => {}); return; }
   const lista = (Array.isArray(textos) ? textos : [textos]).filter(Boolean).map(repararTexto);
   for (const t of lista) {
     // guardar:false → el mensaje ya está en el historial (p. ej. respuesta de procesarMensaje); solo se entrega.

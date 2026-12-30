@@ -67,7 +67,7 @@ export async function entregarAcceso(entrevistaId, destino, { forzar = false } =
   if (!e) return { entregado: false, motivo: 'entrevista no existe' };
   const adm = e.brief?.administracion || {};
   if (adm.estado === 'entregado' && !forzar) return { entregado: false, motivo: 'ya entregado' };
-  if (adm.en_pausa && !forzar) return { entregado: false, motivo: 'en pausa: no se le avisa solo al cliente' };
+  if (e.metadata?.dominio_sin_avisos && !forzar) return { entregado: false, motivo: 'en pausa: el equipo puso el dominio y no se le avisa solo al cliente' };
   const email = adm.email || e.brief?.contacto?.email || null;
   // Sitio en vivo: enlace mágico permanente (decidido 5-nov-2026); WordPress sigue con correo.
   const sv = destino.panel === 'panel_propio' && destino.sitio_vivo_id ? (await q(`SELECT * FROM sitios_vivos WHERE id=$1`, [destino.sitio_vivo_id])).rows[0] : null;

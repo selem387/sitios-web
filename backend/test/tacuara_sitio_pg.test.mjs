@@ -17,7 +17,7 @@ test('Tacuara: Espacios, menú y dominio, sin pisar lo demás ni mandar nada', {
   const T = await import('../src/panel/tacuara_sitio.js');
   const E = await import('../src/entrevista/entrega.js');
   try {
-    await edb.migrar(); await E.cronEntregas();
+    await edb.migrar(); await E.cronEntregas(); await (await import('../src/entrevista/cambios.js')).cronCambios();
     const id = crypto.randomUUID();
     await edb.crear({ id, usuario_id: 'web-1', canal: 'web', metadata: {} });
     await edb.guardar(id, { brief: { negocio: { nombre: 'Tacuara Arte Urbano', arquetipo: 'servicios' }, administracion: { email: 'x@x.mx' }, tecnico: { dominio: 'tacuara.space', tiene_dominio: true }, marca: { propuestas: { elegido: 'I', estado: 'elegida', opciones: [{ etiqueta: 'I', letra: 'I', paleta: { bg: '#FAF7F1', fg: '#1E3820', primary: '#1E3820', secondary: '#334455', muted: '#EEEEEE', accent: '#AA3300' }, fuentes: { heading: 'Familjen Grotesk', body: 'Newsreader' } }] } } } });
@@ -27,6 +27,7 @@ test('Tacuara: Espacios, menú y dominio, sin pisar lo demás ni mandar nada', {
       pies: { items: [{ imagen: `${U}U7-lgyqDIg0zsSm-.png`, texto: 'Zona Juárez' }, { imagen: `${U}suya.png`, texto: 'Este se queda' }] },
       fotos_info: { items: [{ url: `${U}mgWa08e-O0cBwcOt.png`, nombre: 'Condesa', oculta: false }, { url: `${U}suya.png`, nombre: 'Queda', oculta: false }] } };
     await edb.q(`UPDATE sitios_vivos SET slug='tacuara-arte-urbano', contenido=$2::jsonb WHERE id=$1`, [sv.id, JSON.stringify(viejo)]);
+    await edb.q(`INSERT INTO assets (entrevista_id, clave, tipo, url, mime, descripcion_ia) VALUES ($1,'a21','foto_trabajo',$2,'image/png','Mural de Vans')`, [id, `${U}U7-lgyqDIg0zsSm-.png`]);
     const llamadas = []; let estado = null;
     const deps = { estadoConexion: async () => estado, conectar: async (o) => { llamadas.push(o); estado = { estado: 'listo', pasos: [{ paso: 'dns' }, { paso: 'listo' }], resultado: {} }; } };
     await T.tacuaraUnaVez({ deps, espera: 1 });
@@ -46,7 +47,9 @@ test('Tacuara: Espacios, menú y dominio, sin pisar lo demás ni mandar nada', {
     assert.equal(c.fotos_info.items.find((x) => x.url.endsWith('mgWa08e-O0cBwcOt.png')).nombre, 'ZONA 1 CONDESA MURO C');
     assert.ok(c.fotos_info.items.some((x) => x.nombre === 'Queda'));
     assert.equal(c.titulos.servicios, 'Servicios');
-    assert.ok((await edb.q(`SELECT datos FROM eventos WHERE tipo='arreglo_tacuara'`)).rows[0].datos.contenido_antes, 'queda respaldo');
+    assert.equal((await edb.q('SELECT descripcion_ia FROM assets')).rows[0].descripcion_ia, 'ZONA JUÁREZ MURO D. Mural de Vans');
+    const cam = (await edb.q('SELECT * FROM cambios_sitio')).rows;
+    assert.equal(cam.length, 1); assert.deepEqual(cam[0].respaldo.vivo.diseno, viejo.diseno, 'con "deshaz" vuelve a como estaba');
 
     assert.deepEqual(llamadas, [{ dominio: 'tacuara.space', sesionId: id }]);
     const b = (await edb.obtener(id)).brief;
@@ -55,6 +58,11 @@ test('Tacuara: Espacios, menú y dominio, sin pisar lo demás ni mandar nada', {
     await edb.q(`UPDATE sitios_vivos SET dominio='tacuara.space'`);
     assert.match((await E.entregarAcceso(id, { dominio: 'tacuara.space', panel: 'panel_propio', sitio_vivo_id: sv.id })).motivo, /en pausa/);
     await E.cronEntregas();
+    // Ni el cron del dominio propio, aunque ya hubiera un trámite abierto; y la marca aguanta que se cierre la entrevista.
+    const { avisar } = await import('../src/entrevista/avisos.js');
+    await edb.guardar(id, { brief: { ...b, administracion: { email: 'x@x.mx' } } });
+    assert.match((await E.entregarAcceso(id, { dominio: 'tacuara.space', panel: 'panel_propio', sitio_vivo_id: sv.id })).motivo, /en pausa/);
+    for (const evento of ['dominio_listo', 'dominio_apuntado', 'acceso_entregado']) await avisar(id, 'Tu página ya se ve 🎉', { evento });
     assert.equal((await edb.q('SELECT count(*)::int n FROM avisos')).rows[0].n, 0);
     assert.equal((await edb.q('SELECT count(*)::int n FROM mensajes')).rows[0].n, 0);
     // Otra vez no hace nada.
