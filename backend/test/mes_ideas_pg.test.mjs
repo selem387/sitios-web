@@ -28,10 +28,10 @@ test('Ideas calificadas en el mes', { skip: !PG && 'sin PRUEBAS_PG_URL' }, async
     return { data: { publicaciones: [...o.contenido.matchAll(/^Idea (\d+)\. ángulo (\w+) \| tema: ([^|]+) \| .*?fuente\.cita: ([^|]+) \|/gm)].map(([, n, angulo, tema, cita]) => { const w = letras(cuenta.k++); return { idea: Number(n), angulo, tema: tema.trim(), fuente: { cita: cita.trim() },
       escenas: ['1', '2', '3'].map((foto, i) => ({ foto, pantalla: `Gancho ${w} ${'abc'[i]}`, voz: `Va ${w}` })), cta: { titulo: 'Ven', accion: 'Escríbenos', voz: 'Te esperamos.' }, texto: `${w} abre distinto para que ninguna empiece igual que otra y completa el largo que pide la revisión. #cafe` }; }) } };
   };
-  let corta = Infinity; // al llegar a tantas se guarda y se cae: después de eso nadie más guarda, tampoco el otro carril
+  let cayo = null, corta = Infinity; // al llegar a tantas se guarda y se cae: después de eso nadie más guarda, tampoco el otro carril
   const deps = { materialDe: async () => m(), catalogar: async (x) => x.fotos, ...APRUEBA, colores: async () => [],
     escribir: async (x, { cuantas, previas }) => { cuenta.siempre++; return { publicaciones: Array.from({ length: cuantas }, (_, i) => ({ angulo: 'producto', tema: `t${previas.length + i}`, fuente: { cita: 'x' }, texto: `Texto ${previas.length + i}`, escenas: ['1', '2'].map((foto) => ({ foto, pantalla: 'P', voz: 'v' })), cta: { titulo: 'a', accion: 'b', voz: 'c' } })) }; },
-    escribirIdeas: (x, o) => escribirConIdeas(x, { ...o, pedir, comprueba: async (ps) => ({ buenas: ps, rechazos: [] }), alGuardar: async (l) => { if (corta === 0) throw new Error('se reinició'); const aqui = l.length >= corta; if (aqui) corta = 0; await o.alGuardar(l); if (aqui) throw new Error('se reinició'); } }) };
+    escribirIdeas: (x, o) => escribirConIdeas(x, { ...o, pedir, comprueba: async (ps) => ({ buenas: ps, rechazos: [] }), alGuardar: async (l) => { if (corta === 0) { await cayo; throw new Error('se reinició'); } const aqui = l.length >= corta, va = o.alGuardar(l); if (aqui) { corta = 0; cayo = va; } await va; if (aqui) throw new Error('se reinició'); } }) };
   const fila = async (id) => (await q('SELECT * FROM prospeccion.meses WHERE id=$1', [id])).rows[0];
 
   await t.test('apagado (como llega): se escribe como siempre y no se pide ninguna idea', async () => {
