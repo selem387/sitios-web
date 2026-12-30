@@ -180,14 +180,28 @@ export async function mapaDeFotos(nombres, assets, { dir = DIR_CHAT(), decir = (
   return mapa;
 }
 
+/** Dónde queda el producto dentro de su foto (0 a 1): el centro de lo que el recorte había dejado visible. Sirve para que la tarjeta,
+ * que corta los lados, no deje fuera el platillo. */
+async function centroDe(sharp, png, foto) {
+  if (!png || !foto) return null;
+  let r = null; for (const v of await versiones(sharp, png)) { const x = await dondeCabe(v, foto, { sharp }).catch(() => null); if (x && (!r || x.dif < r.dif)) r = x; }
+  if (!r || r.dif > ES_ESA) return null;
+  const { data: d, info: i } = await sharp(png).ensureAlpha().raw().toBuffer({ resolveWithObject: true }), M = await sharp(foto).metadata();
+  let t = 0, sx = 0, sy = 0;
+  for (let y = 0; y < i.height; y += 4) for (let x = 0; x < i.width; x += 4) { const a = d[(y * i.width + x) * 4 + 3]; if (a > 40) { t += a; sx += a * x; sy += a * y; } }
+  return t ? [+((r.x + sx / t) / M.width).toFixed(3), +((r.y + sy / t) / M.height).toFixed(3)] : null;
+}
+
 /** De qué imagen del negocio y de qué parte de ella es cada foto hallada (m.de), para no poner dos veces el mismo pedazo y poder
  * abrir el encuadre. deQuienes como en mapaDeFotos. */
 export async function ubicar(mapa, assets, { dir = DIR_CHAT(), deQuienes = () => [], decir = () => {} } = {}) {
   const sharp = (await import('sharp')).default, leer = (n) => fs.readFile(path.join(dir, n)).catch(() => null);
   let van = 0;
   for (const [n, m] of mapa) {
-    if (!m.url || m.de) continue;
+    if (!m.url) continue;
     if (++van % 50 === 0) decir(`van ${van} fotos ubicadas`);
+    if (m.centro === undefined) m.centro = await centroDe(sharp, await leer(n), await derecha(sharp, await leer(base(m.url)))).catch(() => null);
+    if (m.de) continue;
     const f = base(m.url), entera = assets.find((a) => [a.url, a.analisis?.contenido?.url].some((u) => u && base(u) === f));
     if (entera) { m.de = { id: entera.id, tipo: entera.analisis?.tipo, x: 0, y: 0, w: 1, h: 1 }; continue; }
     const suya = assets.find((a) => (a.analisis?.productos || []).some((p) => [n, f].includes(base(p?.url)))), q = new Set(deQuienes(n));
@@ -209,6 +223,9 @@ export function comparten(a, b) {
   const w = Math.min(a.x + a.w, b.x + b.w) - Math.max(a.x, b.x), h = Math.min(a.y + a.h, b.y + b.h) - Math.max(a.y, b.y);
   return w <= 0 || h <= 0 ? 0 : (w * h) / (a.w * a.h + b.w * b.h - w * h);
 }
+/** ¿Se ven como la misma foto? Un acercamiento a un platillo de una foto de la mesa no lo es; dos recortes del mismo platillo, sí. */
+const entera = (z) => z.w * z.h > 0.97;
+export const casiIgual = (a, b) => !!a && !!b && comparten(a, b) > (entera(a) || entera(b) ? 0.75 : 0.5);
 /** El mismo producto con el encuadre abierto (más de lo que lo rodea en la foto): para los que el recorte dejó mal cortados. */
 export async function abrir(m, { dir = DIR_CHAT(), guardar, veces = 1.7 } = {}) {
   if (!m.de?.f || m.de.w * m.de.h > 0.85) return null;
@@ -217,7 +234,14 @@ export async function abrir(m, { dir = DIR_CHAT(), guardar, veces = 1.7 } = {}) 
   const M = await sharp(b).metadata(), { x, y, w, h } = m.de, W = Math.min(1, w * veces), H = Math.min(1, h * veces);
   const X = Math.min(1 - W, Math.max(0, x + w / 2 - W / 2)), Y = Math.min(1 - H, Math.max(0, y + h / 2 - H / 2));
   const left = Math.round(X * M.width), top = Math.round(Y * M.height);
-  return { ...await guardar(sharp(b).extract({ left, top, width: Math.min(M.width - left, Math.round(W * M.width)), height: Math.min(M.height - top, Math.round(H * M.height)) })), de: { ...m.de, x: X, y: Y, w: W, h: H } };
+  return { ...await guardar(sharp(b).extract({ left, top, width: Math.min(M.width - left, Math.round(W * M.width)), height: Math.min(M.height - top, Math.round(H * M.height)) })), de: { ...m.de, x: X, y: Y, w: W, h: H }, centro: m.centro ? [(x + m.centro[0] * w - X) / W, (y + m.centro[1] * h - Y) / H] : null };
+}
+
+/** Solo un pedazo [x, y, ancho, alto] de la foto hallada. */
+export async function cortar(m, [x, y, w, h], { dir = DIR_CHAT(), guardar }) {
+  const sharp = (await import('sharp')).default, b = await fs.readFile(path.join(dir, base(m.url))), M = await sharp(b).metadata();
+  const g = await guardar(sharp(b).extract({ left: Math.round(x * M.width), top: Math.round(y * M.height), width: Math.floor(w * M.width), height: Math.floor(h * M.height) }));
+  return { ...g, pedido: [x, y, w, h], centro: null, de: m.de && { ...m.de, x: m.de.x + x * m.de.w, y: m.de.y + y * m.de.h, w: w * m.de.w, h: h * m.de.h } };
 }
 
 /* ---------------- Cambia el PNG por su foto en una página ---------------- */
@@ -226,6 +250,10 @@ const SILUETA = /^(?:ca-rec|eg-rec|mfoto-rec)$/; // en el <img>: estilos de "rec
 const SILUETA_PADRE = /^(?:recorte|es-recorte)$/; // en su <figure>
 const conAttr = (tag, k, v) => { const re = new RegExp(`\\s${k}\\s*=\\s*("[^"]*"|'[^']*'|[^\\s>]+)`, 'i'); return re.test(tag) ? tag.replace(re, () => ` ${k}="${v}"`) : tag.replace(/\s*\/?>$/, (f) => ` ${k}="${v}"${f}`); };
 const sinClases = (tag, re) => tag.replace(/\sclass="([^"]*)"/i, (_, c) => { const q = c.split(/\s+/).filter((x) => x && !re.test(x)).join(' '); return q ? ` class="${q}"` : ''; });
+const conEstilo = (tag, css) => { const st = attr(tag.replace(/^<img/i, '<x'), 'style') || ''; return /object-position/i.test(st) ? tag : conAttr(tag, 'style', `${st}${st && !/;\s*$/.test(st) ? ';' : ''}${css}`.replace(/"/g, '&quot;')); };
+/** La tarjeta corta lo que sobra de la foto: que se quede con el lado donde está el platillo. */
+const lado = (c) => `${Math.round(100 * Math.min(1, Math.max(0, 0.5 + (c - 0.5) * 1.8)))}%`;
+const encuadre = (c) => (c && c.some((x) => Math.abs(x - 0.5) > 0.06) ? `object-position:${lado(c[0])} ${lado(c[1])}` : '');
 export const MARCA = 'data-con-fondo';
 const CSS_ID = 'con-fondo-css';
 // Donde la plantilla dejaba flotar la silueta, la foto completa va con su marco: llena el espacio, sin sombra de silueta.
@@ -267,6 +295,8 @@ export function conFondoOriginal(html, mapa, { misma = (a, b) => a === b, negoci
     const queda = g.find((l) => !l.png) || g.find((l) => l.o.tipo !== 'img') || g.find((l) => l.nombre && !l.relleno) || g.find((l) => !l.relleno) || g[0];
     for (const l of g) {
       if (l === queda || !l.png || l.crudo === queda.crudo) continue;
+      const cerrada = mapa.get(l.crudo).sinAbrir; // con el encuadre abierto se parece a otra: con el suyo no
+      if (cerrada && !lugares.some((k) => k !== l && k.cuenta && !k.relleno && misma(k.final, base(cerrada.url)))) { l.usa = cerrada; l.final = base(cerrada.url); continue; }
       repetidas.push(l.crudo);
       if (l.o.tipo === 'img') l.relleno = true;
     }
@@ -275,12 +305,13 @@ export function conFondoOriginal(html, mapa, { misma = (a, b) => a === b, negoci
   const poner = (tag, de, f) => tag.replace(/(?:(?:https?:)?\/\/|(?:\.\.)?\/chat\/)[^\s"',()&;]+/g, (u) => (base(u) === de ? f.url + (u.match(/\?w=\d+/) || [''])[0] : u));
   for (const l of lugares) {
     if (!l.png) continue;
-    const { o } = l, m = mapa.get(l.crudo);
+    const { o } = l, m = l.usa || mapa.get(l.crudo);
     let tag = cambios.get(o.el.start)?.[1] || s.slice(o.el.start, o.el.openEnd);
     tag = poner(tag, l.crudo, m);
     if (o.tipo === 'img') {
       tag = sinClases(tag, SILUETA); if (!l.relleno) tag = conAttr(tag, MARCA, '1');
       if (m.ancho && m.alto && /\swidth=/i.test(tag)) tag = conAttr(conAttr(tag, 'width', m.ancho), 'height', m.alto);
+      if (!l.relleno && encuadre(m.centro)) tag = conEstilo(tag, encuadre(m.centro));
       if (l.relleno) tag = rellenoFoto(tag, palabraRelleno(s, o.el.start, negocio), { fondo: esFotoDeFondo(s, tag) });
     }
     cambios.set(o.el.start, [o.el.openEnd, tag]);
@@ -310,13 +341,20 @@ const leerJSON = async (f) => { try { return JSON.parse(await fs.readFile(f, 'ut
 const ENSAYO = 'F30', HOJAS = 'F30hojas30dic';
 /** Las que un revisor vio mal encuadradas, comparando recorte, encuadre abierto y foto entera: 'amplia' (encuadre abierto), 'entera'
  * (la foto completa) o 'relleno' (la imagen no enseña ese producto). */
-export const ELEGIDAS = {};
+export const ELEGIDAS = Object.fromEntries(Object.entries({
+  amplia: 'eGW9fx8ASmaY gVULaKlCKPCj 8HcBxtTdojeM DqWnuryhI-TT eQMr6kOzjVW5 SNNxCftVr1yL mbfMjgIqvC5l yFu-R764bZ2g Zb6T9-QA8Zip vjlvrtyVp6BJ OIg785gvd98e',
+  entera: 'YwDye-EKLUTN gxwYmrVhgdxd',
+  relleno: 'XpUbb2j-gRLv 6MvLnXw-n-3H noSNlF2wjtyk tHEJfL-Yf6RR epjeeDFasceW 4RNuqdaPBmIN TzFR0JVU38ru zQRstWzbadsw yYgnewu3IYwg ZJyGnYUVqtee',
+}).flatMap(([e, l]) => l.split(' ').map((n) => [`sinfondo-${n}.png`, e])));
+// Fotos chicas impresas en un menú, con su texto debajo: solo la foto [x, y, ancho, alto] dentro del recorte.
+Object.assign(ELEGIDAS, { 'sinfondo-GNf4JX3uQj1z.png': [0.07, 0.03, 0.63, 0.48], 'sinfondo-oLJRDyGd0wLH.png': [0.07, 0, 0.53, 0.5], 'sinfondo-kGEAAKWfVYH-.png': [0.13, 0.03, 0.64, 0.47], 'sinfondo-6SH8iC6BnjtR.png': [0.08, 0, 0.64, 0.51] });
 export function conEleccion(m, e, assets = []) {
   if (!m.url || !e) return m;
   if (e === 'relleno') return { ...m, relleno: true };
-  if (e === 'amplia' && m.amplia?.url) return { ...m, ...m.amplia };
+  if (Array.isArray(e)) return m.corte?.url ? { ...m, ...m.corte } : m;
+  if (e === 'amplia' && m.amplia?.url) return { ...m, ...m.amplia, sinAbrir: m };
   const c = e === 'entera' && assets.find((a) => a.id === m.de?.id)?.analisis?.contenido;
-  return c?.url ? { ...m, url: c.url, ancho: c.ancho, alto: c.alto, de: { ...m.de, x: 0, y: 0, w: 1, h: 1 } } : m;
+  return c?.url ? { ...m, url: c.url, ancho: c.ancho, alto: c.alto, de: { ...m.de, x: 0, y: 0, w: 1, h: 1 }, centro: null } : m;
 }
 const esEnsayo = (t, todos) => t === HOJAS || (t.startsWith(ENSAYO) && todos.includes(t.slice(ENSAYO.length)));
 
@@ -339,7 +377,7 @@ export function analisisConFondo(an, mapa) {
   if (Array.isArray(an.productos)) nuevo.productos = an.productos.flatMap((p) => {
     if (!/sinfondo-/.test(p?.url || '')) return [p];
     const m = mapa.get(base(p.url));
-    if (!m?.url) return [];
+    if (!m?.url || m.relleno) return [];
     const { sin_fondo: _, ...resto } = p;
     return [{ ...resto, url: m.url, ancho: m.ancho, alto: m.alto }];
   });
@@ -403,6 +441,7 @@ async function preparar({ dir, dirChat, respaldo }) {
   const deNegocio = new Set(negocios.filter((n) => !n.baja).flatMap((n) => (n.opciones || []).map((o) => `${n.token}/${o.letra}.html`)));
   const enUso = new Set(paginas.filter((p) => deNegocio.has(`${p.token}/${p.archivo}`)).flatMap((p) => p.nombres));
   for (const n of enUso) { const m = mapa.get(n); if (m?.url && m.amplia === undefined) m.amplia = await abrir(m, { dir: dirChat, guardar: (img) => guardarImagen(img, 'prod') }).catch(() => null); }
+  for (const [n, e] of Object.entries(ELEGIDAS)) { const m = mapa.get(n); if (Array.isArray(e) && m?.url && String(m.corte?.pedido) !== String(e)) m.corte = await cortar(m, e, { dir: dirChat, guardar: (img) => guardarImagen(img, 'prod') }).catch(() => null); }
   await guardarMapa(mapa);
   const cuenta = {}; for (const [, m] of mapa) cuenta[m.url ? m.como : 'sin original'] = (cuenta[m.url ? m.como : 'sin original'] || 0) + 1;
   L(`fotos: ${JSON.stringify(cuenta)}`);
@@ -411,15 +450,15 @@ async function preparar({ dir, dirChat, respaldo }) {
   const huella = new Map(assets.filter((a) => a.analisis?.huella && a.analisis.contenido?.url).map((a) => [base(a.analisis.contenido.url), a.analisis.huella]));
   const zona = new Map(); // archivo → de qué imagen y qué parte
   for (const a of assets) for (const u of [a.url, a.analisis?.contenido?.url]) if (u) zona.set(base(u), { id: a.id, x: 0, y: 0, w: 1, h: 1 });
-  for (const m of elegido.values()) if (m.url && m.de) zona.set(base(m.url), m.de);
-  const misma = (a, b) => a === b || (huella.has(a) && huella.has(b) && mismaFoto(huella.get(a), huella.get(b))) || comparten(zona.get(a), zona.get(b)) > 0.35;
+  for (const m of elegido.values()) for (const x of [m.sinAbrir, m]) if (x?.url && x.de) zona.set(base(x.url), x.de);
+  const misma = (a, b) => a === b || (huella.has(a) && huella.has(b) && mismaFoto(huella.get(a), huella.get(b))) || casiIgual(zona.get(a), zona.get(b));
   const opciones = async (token) => { const n = negocios.find((x) => x.token === token); return { misma, negocio: n ? { giro: n.giro, tipo: n.tipo, nombre: n.nombre } : null }; };
   return { vivos, assets, conSf, paginas, negocios, mapa: elegido, crudo: mapa, enUso, opciones };
 }
 
 /** Ensayo, una vez: busca las originales y deja una copia ya cambiada de cada propuesta de los negocios en /p/F30<token>/<letra>, para
  * verlas antes. No toca ninguna propuesta. */
-export async function ensayoUnaVez({ clave = 'fondo_original_ensayo2_30dic', dir = null, dirChat = DIR_CHAT(), respaldo = DIR_RESPALDO() } = {}) {
+export async function ensayoUnaVez({ clave = 'fondo_original_ensayo3_30dic', dir = null, dirChat = DIR_CHAT(), respaldo = DIR_RESPALDO() } = {}) {
   if (!pdb.activo() || await marcada(clave)) return null;
   const donde = dir || (await import('../generador/propuestas_html.js')).DIR_PROPUESTAS;
   const { assets, paginas, negocios, mapa, crudo: sinElegir, enUso, opciones } = await preparar({ dir: donde, dirChat, respaldo });
@@ -439,7 +478,7 @@ export async function ensayoUnaVez({ clave = 'fondo_original_ensayo2_30dic', dir
   const lista = [...enUso], letras = [...(await import('../generador/opciones/letras.js')).LETRAS], foto = (u, t) => `<figure><div>${u ? `<img src="${u}">` : '—'}</div><figcaption>${t}</figcaption></figure>`;
   for (let k = 0; k * 8 < lista.length && letras[k]; k++) await escribir(path.join(donde, HOJAS, `${letras[k]}.html`), `<!doctype html><meta charset="utf-8"><title>Hoja ${letras[k]}</title><style>body{margin:8px;font:15px sans-serif;display:grid;grid-template-columns:1fr 1fr;gap:8px;background:#fff}section{border:1px solid #999;padding:6px}figure{margin:0;display:inline-block;width:24%}figure div{height:170px;background:#ddd}img{width:100%;height:170px;object-fit:contain}figcaption{font-size:12px}h3{margin:0 0 4px;font-size:15px}</style><body>${lista.slice(k * 8, k * 8 + 8).map((n) => {
     const m = sinElegir.get(n) || {}, a = assets.find((x) => x.id === m.de?.id), c = a?.analisis?.contenido;
-    return `<section><h3>${n.replace('sinfondo-', '').replace('.png', '')} · ${[...(nombres.get(n) || [])].filter(Boolean).slice(0, 2).join(' / ').slice(0, 110)}</h3>${foto(urlDe(n), 'antes')}${foto(m.url, `con fondo ${m.ancho || ''}x${m.alto || ''} (${m.como || m.falta || ''})`)}${foto(m.amplia?.url, `amplia ${m.amplia?.ancho || ''}x${m.amplia?.alto || ''}`)}${foto(m.de ? c?.url : null, `entera, ${m.de?.tipo || ''}`)}</section>`;
+    return `<section><h3>${n.replace('sinfondo-', '').replace('.png', '')} · ${[...(nombres.get(n) || [])].filter(Boolean).slice(0, 2).join(' / ').slice(0, 110)}</h3>${foto(urlDe(n), 'antes')}${foto(m.url, `con fondo ${m.ancho || ''}x${m.alto || ''} (${m.como || m.falta || ''})`)}${foto(m.amplia?.url, `amplia ${m.amplia?.ancho || ''}x${m.amplia?.alto || ''}`)}${foto(m.de ? c?.url : null, `entera, ${m.de?.tipo || ''}`)}<p>${ELEGIDAS[n] ? `Elegida: ${ELEGIDAS[n]}` : ''} centro ${m.centro || '—'}</p>${ELEGIDAS[n] || m.centro ? `<div style="width:170px;height:170px;overflow:hidden"><img style="object-fit:cover;${encuadre(mapa.get(n)?.centro)}" src="${mapa.get(n)?.url}"></div>` : ''}</section>`;
   }).join('')}</body>`);
   await marcar(clave);
   L(`hojas: ${Math.ceil(lista.length / 8)} en /p/${HOJAS}/A, ${lista.length} fotos, ${lista.filter((n) => sinElegir.get(n)?.de).length} ubicadas, ${lista.filter((n) => sinElegir.get(n)?.amplia).length} con encuadre abierto`);

@@ -94,6 +94,12 @@ test('encuentra de qué foto salió cada PNG: por su análisis, entre los recort
   assert.deepEqual([mu.get('sinfondo-e.png').de.w, mu.get('sinfondo-e.png').de.id], [1, 21]);
   const am = await abrir(mu.get('sinfondo-u.png'), { dir, guardar: async (img) => { const i = await img.jpeg().toBuffer({ resolveWithObject: true }); return { url: u('prod-am.jpg'), ancho: i.info.width, alto: i.info.height }; } });
   assert.deepEqual([am.ancho, am.alto], [306, 340]); assert.ok(am.de.x < de.x && am.de.y < de.y);
+  await fs.writeFile(path.join(dir, 'sinfondo-u.png'), await recorte(sharp, latte, { x: 210, y: 310, w: 80, h: 180 })); mu.get('sinfondo-u.png').centro = undefined;
+  await ubicar(mu, varias, { dir, deQuienes: () => ['e8'] });
+  const [cx, cy] = mu.get('sinfondo-u.png').centro; assert.ok(Math.abs(cx - 50 / 180) < 0.02 && Math.abs(cy - 0.5) < 0.02, `${cx} ${cy}`);
+  const { cortar } = await import('../src/prospectos/fondo_original.js');
+  const co = await cortar(mu.get('sinfondo-u.png'), [0.5, 0, 0.5, 0.5], { dir, guardar: async (img) => { const i = await img.jpeg().toBuffer({ resolveWithObject: true }); return { url: u('prod-co.jpg'), ancho: i.info.width, alto: i.info.height }; } });
+  assert.deepEqual([co.ancho, co.alto], [90, 100]); assert.ok(co.de.x > de.x);
   assert.match(conEleccion({ ...mu.get('sinfondo-u.png'), amplia: am }, 'amplia').url, /prod-am/); assert.equal(conEleccion(mu.get('sinfondo-u.png'), 'relleno').relleno, true);
   // Un PNG cortado no detiene a los demás.
   await fs.writeFile(path.join(dir, 'sinfondo-roto.png'), (await fs.readFile(path.join(dir, 'sinfondo-latte.png'))).subarray(0, 900));
@@ -117,7 +123,7 @@ test('cambia el PNG por su foto en la página: mismo lugar y textos, sin el esti
 });
 
 test('ninguna foto se repite y el platillo con nombre se queda con la suya', async () => {
-  const { conFondoOriginal, comparten } = await import('../src/prospectos/fondo_original.js');
+  const { conFondoOriginal, comparten, casiIgual } = await import('../src/prospectos/fondo_original.js');
   const u = (n) => `https://w.mx/chat/archivos/${n}`;
   const mapa = new Map([['sinfondo-a.png', { url: u('foto-a.jpg'), ancho: 900, alto: 1200 }], ['sinfondo-b.png', { url: u('foto-b.jpg'), ancho: 5, alto: 6 }]]);
   const h = `<head></head><body><section id="portada"><img src="${u('foto-a.jpg')}" width="9" height="9"></section><section id="menu"><ul><li><img src="${u('sinfondo-a.png')}" alt="Latte"><h3>Latte</h3></li><li><img src="${u('sinfondo-b.png')}" alt="Moka $1 y $&"><h3>Moka</h3><p>$45</p></li></ul></section></body>`;
@@ -128,6 +134,12 @@ test('ninguna foto se repite y el platillo con nombre se queda con la suya', asy
   // Dos recortes de casi el mismo pedazo de una foto en dos platillos: el primero se la queda; al otro no se le pone la de otro platillo.
   const dos = conFondoOriginal(h.replace(/<section id="portada">.*?<\/section>/, ''), mapa, { misma: (a, b) => a === b || /foto-[ab]/.test(a + b) });
   assert.match(dos.html, /foto-a\.jpg" alt="Latte/); assert.match(dos.html, /<li><span class="foto-pendiente"[\s\S]*<h3>Moka/); assert.deepEqual(dos.repetidas, ['sinfondo-b.png']);
+  // El encuadre abierto de un platillo se parece a otro que ya sale: vuelve al suyo antes que quedarse sin foto.
+  const abierta = new Map([['sinfondo-a.png', mapa.get('sinfondo-a.png')], ['sinfondo-b.png', { url: u('foto-a2.jpg'), centro: [0.2, 0.5], sinAbrir: { url: u('foto-b.jpg'), centro: [0.9, 0.5] } }]]);
+  const vuelve = conFondoOriginal(h.replace(/<section id="portada">.*?<\/section>/, ''), abierta, { misma: (a, b) => a === b || /foto-a2?\.jpg.*foto-a2?\.jpg/.test(a + b) });
+  assert.match(vuelve.html, /foto-b\.jpg" alt="Moka[^>]*style="object-position:100% 50%"/); assert.deepEqual(vuelve.repetidas, []);
+  const [mesa, uno, otro] = [[0, 0, 1, 1], [0.1, 0.1, 0.8, 0.8], [0.15, 0.1, 0.8, 0.8]].map(([x, y, w, h]) => ({ id: 1, x, y, w, h }));
+  assert.equal(casiIgual(mesa, uno), false, 'un acercamiento a la mesa'); assert.equal(casiIgual(uno, otro), true, 'dos recortes del mismo platillo'); assert.equal(casiIgual(mesa, mesa), true);
   const sinEncuadre = conFondoOriginal(h, new Map([['sinfondo-b.png', { ...mapa.get('sinfondo-b.png'), relleno: true }], ['sinfondo-a.png', mapa.get('sinfondo-a.png')]])).html;
   assert.match(sinEncuadre, /<li><span class="foto-pendiente"[\s\S]*<h3>Moka/);
   assert.equal(comparten({ id: 1, x: 0, y: 0, w: 1, h: 1 }, { id: 2, x: 0, y: 0, w: 1, h: 1 }), 0); assert.equal(comparten({ id: 1, x: 0, y: 0, w: 0.5, h: 1 }, { id: 1, x: 0, y: 0, w: 1, h: 1 }), 0.5);
