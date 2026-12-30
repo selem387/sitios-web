@@ -124,8 +124,17 @@ export async function ponerDominio({ deps = null, espera = 20000, vueltas = 300 
   throw new Error('el dominio no terminó de conectarse');
 }
 
+/** Las fotos de Espacios son fichas con texto en las orillas: van completas, sin el acercamiento lento que las recorta en computadora. */
+const QUIETAS = `\n#extra-espacios .tc-espacios img{animation:none!important;scale:none!important;translate:none!important}`;
+export async function fichasCompletas({ slug = SLUG } = {}) {
+  const r = await db.q(`UPDATE sitios_vivos SET contenido=jsonb_set(contenido,'{diseno,css}',to_jsonb((contenido#>>'{diseno,css}') || $2::text)), version=version+1, actualizado=now()
+    WHERE slug=$1 AND contenido#>>'{diseno,css}' LIKE '%.tc-espacios%' AND contenido#>>'{diseno,css}' NOT LIKE '%.tc-espacios img{animation:none%' RETURNING version`, [slug, QUIETAS]);
+  L(`fichas completas: ${r.rows[0] ? `versión ${r.rows[0].version}` : 'nada que cambiar'}`);
+}
+
 export async function tacuaraUnaVez(o) {
   const { unaVez } = await import('./fotos_platillos.js');
   await unaVez('tacuara_menu_espacios_v1', () => arreglarPagina(o)).catch((err) => console.error('[tacuara] página', err.message));
+  await unaVez('tacuara_fichas_v1', () => fichasCompletas(o)).catch((err) => console.error('[tacuara] fichas', err.message));
   await unaVez('tacuara_dominio_v1', () => ponerDominio(o)).catch((err) => console.error('[tacuara] dominio', err.message));
 }
