@@ -10,7 +10,7 @@ const foto = (w, h) => sharp({ create: { width: w, height: h, channels: 3, backg
 
 test('las de celular y las de Instagram se recortan para llenar el video; las anchas, a 4 por 5', { skip: !real && 'necesita sharp' }, async () => {
   let ruta, medida; const guardar = async (r) => { ruta = r; const m = await sharp(await fs.readFile(r)).metadata(); medida = [m.width, m.height]; return 'https://x/recortada.jpg'; };
-  for (const [w, h] of [[1600, 2133], [1200, 1600], [1080, 1350]]) {
+  for (const [w, h] of [[1600, 2133], [1200, 1600], [1080, 1350], [1200, 1200], [1600, 1200]]) {
     assert.deepEqual(await paraVideo({ url: 'https://x/a.jpg' }, { guardar, bajar: () => foto(w, h) }), { url: 'https://x/recortada.jpg', entera: { url: 'https://x/a.jpg', ancho: w, alto: h }, ancho: 1080, alto: 1920 });
     assert.deepEqual(medida, [1080, 1920]);
   }
@@ -19,8 +19,8 @@ test('las de celular y las de Instagram se recortan para llenar el video; las an
   assert.deepEqual(await paraVideo({ url: 'https://x/a.jpg' }, { guardar, bajar: () => foto(1080, 1920) }), { ancho: 1080, alto: 1920 });
   for (const [w, h] of [[2400, 900], [640, 640]]) assert.deepEqual(await paraVideo({ url: 'https://x/a.jpg' }, { guardar, bajar: () => foto(w, h) }), { ancho: w, alto: h }, 'panorámica o muy chica: entera');
   assert.equal(ruta, null);
-  // A las cuadradas y horizontales se les quitan los lados, sin llegar a llenar la pantalla: así ocupan el doble.
-  for (const [w, h] of [[1200, 1200], [1600, 900]]) { const x = await paraVideo({ url: 'https://x/a.jpg' }, { guardar, bajar: () => foto(w, h) }); assert.deepEqual([x.ancho, x.alto, x.entera.ancho], [1080, 1350, w]); assert.deepEqual(medida, [1080, 1350]); }
+  // A las muy anchas se les quitan los lados, sin llegar a llenar la pantalla: así ocupan el doble.
+  for (const [w, h] of [[1500, 1000], [1600, 900]]) { const x = await paraVideo({ url: 'https://x/a.jpg' }, { guardar, bajar: () => foto(w, h) }); assert.deepEqual([x.ancho, x.alto, x.entera.ancho], [1080, 1350, w]); assert.deepEqual(medida, [1080, 1350]); }
 });
 
 test('las primeras solo usan estilos con la foto a pantalla completa y subtítulos, uno distinto cada una', () => {
@@ -43,4 +43,9 @@ test('la calle del cierre: completa y con número, o nada', async () => {
   assert.equal(calleCorta('Calle 59 #538 por 66 y 68, Barrio de Santiago'), 'Calle 59 #538 por 66 y 68'); assert.equal(calleCorta('Calle 47 #474, Centro'), 'Calle 47 #474');
   for (const x of ['Reforma 222', 'Calle 20 124A', 'Calle 60 No. 491', 'C. 60 491', 'C. 59 538 x 66 y 68', 'Av. Insurgentes Sur 1234']) assert.equal(calleCorta(x), x);
   for (const x of ['Calle 47', 'C. 47', '2927+XG Mérida', 'Avenida Andrés García Lavín Número', 'Carretera Mérida-Progreso Kilómetro 14', null]) assert.equal(calleCorta(x), '', String(x));
+});
+
+test('las primeras van sin la segunda toma de cerca', () => {
+  const m = { nombre: 'Café', giro: 'Cafetería', fotos: [{ id: '1', url: 'https://x/1.jpg' }] }, q = { escenas: [{ foto: '1', pantalla: 'Hola', voz: 'Hola a todos.' }], cta: { titulo: 'Ven', accion: 'Ven', voz: 'Ven.' } };
+  assert.equal(armarPieza({ ...q, primera: true }, 'enfoque', m, { colores: [] }).cuerpo.ritmo_visual, 'pausado'); assert.equal(armarPieza(q, 'enfoque', m, { colores: [] }).cuerpo.ritmo_visual, porClave.get('enfoque').ritmo);
 });

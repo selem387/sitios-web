@@ -6,9 +6,11 @@ import os from 'node:os';
 import path from 'node:path';
 
 const VIDEO = 9 / 16;
-/** Hasta aquí se recorta para llenar la pantalla: a una cuadrada u horizontal se le iría casi la mitad. */
-export const HASTA = 0.85;
-/** Esas se recortan a 4 por 5: entera, una horizontal ocupa menos de la mitad de la pantalla y lo demás es fondo borroso (Kiiwik, 30-dic-2026: 5 de sus 7). */
+/** Las que ya son más altas que anchas: se recortan aunque sean chicas. */
+const ALTA = 0.85;
+/** Hasta aquí se recorta para llenar la pantalla. Una de 4 por 3 pierde los lados, pero a pantalla completa el platillo se ve mucho mejor que en un cuadro sobre fondo borroso (Kiiwik, 30-dic-2026). */
+export const HASTA = 1.4;
+/** Las más anchas se recortan a 4 por 5: enteras ocupan menos de la mitad de la pantalla. */
 const ANCHA = [1080, 1350];
 const bajarFoto = async (url) => { const r = await fetch(url, { signal: AbortSignal.timeout(30000) }); if (!r.ok) throw new Error(`foto ${r.status}`); return Buffer.from(await r.arrayBuffer()); };
 
@@ -17,7 +19,7 @@ export async function paraVideo(f, { guardar, bajar = bajarFoto } = {}) {
   const sharp = (await import('sharp')).default, { data, info } = await sharp(await bajar(f.url)).rotate().toBuffer({ resolveWithObject: true }), de = info.width / info.height;
   if (de <= VIDEO + 0.01) return { ancho: info.width, alto: info.height };
   // De una panorámica o una muy chica quedaría un pedazo borroso: esas van enteras.
-  if (de > HASTA && (de > 1.8 || info.height < 800)) return { ancho: info.width, alto: info.height };
+  if (de > ALTA && (de > 1.8 || info.height < 800)) return { ancho: info.width, alto: info.height };
   const [ancho, alto] = de > HASTA ? ANCHA : [1080, 1920];
   const dir = await fs.mkdtemp(path.join(os.tmpdir(), 'foto-'));
   try {
