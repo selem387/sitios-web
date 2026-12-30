@@ -101,11 +101,13 @@ export function queVio(f, h, { orden = [], desde: d0 }) {
         : eligio || sueltas ? { v: 'no_se', t: 'No se sabe: no consta con qué liga se entró' }
           : { v: 'no', t: 'Ninguna: no ha abierto la liga' };
 
-  const m = f.mes_pub, son = Number(m?.total) || 0, vio = Math.min(Math.max(Number(m?.dias_vistos) || 0, new Set(de('ver_publicacion').map((k) => k.opcion)).size), son), tarjetas = de('ver_publicacion').filter((k) => k.codigo), abrioPubs = valida(tarjetas[0]?.creado) || valida(m?.abierto_en) || valida(de('ver_publicacion')[0]?.creado);
+  const m = f.mes_pub, son = Number(m?.total) || 0, vio = Math.min(Math.max(Number(m?.dias_vistos) || 0, new Set(de('ver_publicacion').map((k) => k.opcion)).size), son), tarjetas = de('ver_publicacion').filter((k) => k.codigo), abrioPubs = valida(m?.abierto_en) || valida(de('ver_publicacion')[0]?.creado), propias = new Set(tarjetas.map((k) => k.opcion)).size;
   // A sus publicaciones se llega desde su liga o por un mensaje aparte. Si no pasó ninguna de las dos, quien las abrió no se sabe.
-  const dudoso = abrioPubs && !tarjetas.length && (abrioPubs < env || (!entro && !(m.enviado_en && !f.recorrido?.pedido_en)));
+  const dudoso = abrioPubs && (abrioPubs < env || (!entro && !(m.enviado_en && !f.recorrido?.pedido_en)));
   const publicaciones = !son || !visible(f, m) ? { v: 'no', nada: true, t: 'Todavía no tiene publicaciones que ver en su liga' }
     : !abrioPubs ? { v: 'no', t: `Ninguna de sus ${son}` }
+      // De las que ya se habían abierto antes no se sabe quién fue; las que abrió con el código de su mensaje sí son suyas.
+      : dudoso && propias ? { v: 'si', n: propias, t: `Por lo menos ${propias} de ${son}. Otras se habían abierto antes, y pudo ser alguien del equipo` }
       : dudoso ? { v: 'no_se', t: 'No se sabe: se abrieron, pero pudo ser alguien del equipo' }
         : { v: 'si', n: vio, t: vio ? `${vio} de ${son}` : `Entró a verlas y no abrió ninguna de las ${son}` };
 
