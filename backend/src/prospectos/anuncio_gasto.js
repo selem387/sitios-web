@@ -5,10 +5,12 @@ import { usd } from '../mes/gasto.js';
 
 export const TOPE_CALENDARIO = 1.75;
 /** Un ensayo cuesta alrededor de 1.10 dólares. El del salón rehízo sus páginas varias veces y Sebastián subió su tope a 1.80 en total, contando lo ya gastado ("Si", 29-dic-2026).
- * Llevaba 1.74; con un dólar más para rehacer las 23 publicaciones que no pasaron ("Pues sí, corrige", 30-dic-2026), 2.74. */
-export const TOPE_ENSAYO = 2.74;
-/** El freno mira lo ya gastado: con este margen, la última publicación en curso no lo deja arriba del tope. */
-const MARGEN = 0.05;
+ * Llevaba 1.74; con un dólar más para rehacer las 23 publicaciones que no pasaron ("Pues sí, corrige", 30-dic-2026), 2.74. Llegó a 2.83 sin los videos: 60 centavos más
+ * para hacerlos ("Si súbelo", 30-dic-2026), 3.43. */
+export const TOPE_ENSAYO = 3.43;
+/** El freno se mira antes de empezar cada video y solo ve lo ya anotado. Van tres a la vez y un intento cuesta hasta unos 2 centavos: con este margen, ni los tres que
+ * estén a medias lo dejan arriba del tope. */
+const MARGEN = 0.08;
 /** Cuánto pueden costar sus publicaciones. a: su fila de prospeccion.anuncios */
 export const topeDe = (a) => (a?.ensayo ? Math.max(0, TOPE_ENSAYO - MARGEN - dolares(a.gasto || {})) : TOPE_CALENDARIO);
 /** Dólares de un contador (mes/gasto.js o medidor.js). */
