@@ -22,6 +22,9 @@ export async function frenoAnuncio(f) {
   const tope = topeDe(a);
   return (g) => (dolares(g) > tope ? `pasó de su tope de ${+tope.toFixed(2)} USD` : null);
 }
-/** Los que se quedaron en el camino (pasaron del tope, los ve una persona): su calendario a medias no sigue gastando. → [folios] */
-export const frenadosAnuncio = async () => (await filas(`SELECT DISTINCT n.folio FROM prospeccion.anuncios a JOIN prospeccion.negocios n ON n.id=a.negocio_id JOIN prospeccion.meses m ON m.negocio_id=n.id
-  WHERE m.listo_en IS NULL AND NOT EXISTS (SELECT 1 FROM prospeccion.anuncios b WHERE b.negocio_id=n.id AND b.estado='preparando')`, [])).map((x) => x.folio);
+/** Los que no deben seguir: los que se quedaron en el camino (los ve una persona) y los que ya pasaron de su tope, que si no estarían siempre primero en la fila sin avanzar y nadie más pasaría. → [folios] */
+export async function frenadosAnuncio() {
+  const l = await filas(`SELECT DISTINCT ON (m.id) n.folio, m.gasto AS suyo, m.listo_en, a.ensayo, a.gasto, EXISTS (SELECT 1 FROM prospeccion.anuncios b WHERE b.negocio_id=n.id AND b.estado='preparando') AS sigue
+    FROM prospeccion.anuncios a JOIN prospeccion.negocios n ON n.id=a.negocio_id JOIN prospeccion.meses m ON m.negocio_id=n.id WHERE m.estado <> 'listo' OR m.listo_en IS NULL ORDER BY m.id, a.id DESC`, []);
+  return [...new Set(l.filter((x) => (!x.listo_en && !x.sigue) || dolares(x.suyo) > topeDe(x)).map((x) => x.folio))];
+}
