@@ -12,6 +12,7 @@ import * as pdb from './db.js';
 const LETRAS = 'bcdfghjkmnpqrstvwxyz', TODO = `${LETRAS}23456789`; // sin vocales: no forma palabras; empieza con letra: no se confunde con el número de una propuesta
 const LARGO = 7;
 const FORMA = `[${LETRAS}][${TODO}]{${LARGO - 1}}`;
+export const FORMA_CODIGO = FORMA;
 /** /p/<folio>/<codigo>, con /<n> o /abierta. */
 export const RUTA_LIGA = new RegExp(`^/p/([a-z0-9]{4,12})/(${FORMA})(?:/([1-9]|1[0-2]|abierta))?$`);
 export const nuevoCodigo = () => Array.from({ length: LARGO }, (_, i) => { const de = i ? TODO : LETRAS; return de[crypto.randomInt(de.length)]; }).join('');
