@@ -97,9 +97,16 @@ test('el guion de Ari: sin precio de página ni urgencia; lo de conectar redes q
   assert.match(S, /El pago mensual se cobra desde hoy, y luego cada mes en la misma fecha/);
   assert.match(S, /No hay mes gratis en el pago mensual/);
   assert.match(S, /si ESTADO\.mes_gratis_prometido es true/);
-  assert.match(S, /1 año, \$3,600 en un solo pago hoy, con el primer mes de regalo \(son 13 meses a \$277 cada uno y ahorra \$4,200/);
-  assert.match(S, /3 meses, \$1,350 en un solo pago hoy, con el primer mes de regalo \(son 4 meses a \$337\.50 cada uno y ahorra \$1,050 contra pagar mes a mes/);
-  assert.match(S, /Mes a mes, \$600 hoy por publicar su primer mes y \$600 cada mes, sin mes de regalo/);
+  // 30-dic-2026: los precios de los planes cambian con el día, así que van en ESTADO y no en el guion fijo.
+  assert.match(S, /ESTADO\.calendario\.planes/); assert.match(S, /ESTADO\.calendario\.limite_de_precio/); assert.doesNotMatch(S, /3,600|4,320|7,200|1,350|1,800|No hay fecha límite/);
+  const { oferta, paraAri } = await import('../src/calendario/precio_del_dia.js'), vio = '2026-12-30T17:00:00Z', dice = (desde, ahora) => paraAri(oferta({ desde, ahora: new Date(ahora) }));
+  assert.deepEqual(dice(vio, '2026-12-30T20:00:00Z'), { planes: [
+    '1 año: $4,320 en un solo pago hoy, con el primer mes de regalo (son 13 meses a $332 cada uno y ahorra $3,480 contra pagar mes a mes). Es el que más conviene',
+    '3 meses: $1,350 en un solo pago hoy, con el primer mes de regalo (son 4 meses a $337.50 cada uno y ahorra $1,050 contra pagar mes a mes)',
+    'Mes a mes: $600 hoy por publicar su primer mes y $600 cada mes, sin mes de regalo'],
+    limite_de_precio: 'Los precios de 1 año y 3 meses son solo por hoy, 30 de diciembre, hasta las 11:59 PM hora de Mérida. Después cuestan $7,200 y $1,800.' });
+  assert.match(dice(null, vio).limite_de_precio, /solo por el día en que abra los planes en su calendario, hasta las 11:59 PM/);
+  const despues = dice(vio, '2026-12-31T06:00:00Z'); assert.match(despues.planes[0], /^1 año: \$7,200 .*\$554.*\$600/); assert.match(despues.planes[1], /^3 meses: \$1,800/); assert.doesNotMatch(JSON.stringify(despues), /conviene|4,320|1,350/); assert.match(despues.limite_de_precio, /Ya terminó.*30 de diciembre/);
   const paso4 = S.indexOf('4. Cuando ya eligió y ajustó su página');
   assert.ok(paso4 > S.indexOf('2. Pregúntale qué le cambiaría'), 'los montos van después de elegir y ajustar');
   assert.match(S.slice(paso4, paso4 + 400), /lo único que paga son sus publicaciones/);

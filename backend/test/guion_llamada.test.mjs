@@ -35,7 +35,7 @@ test('el guion pregunta directo por las suyas, con el nombre de quien llama', ()
   const g = guion({ faltan: de('43khae', CAFE, CROI), quien: 'Yesica', ver: VER, hoy: HOY });
   assert.equal(g.alto, ''); assert.equal(g.pasos.length, 4);
   assert.deepEqual(g.pasos[0].dice, ['Hola, ¿qué tal? Una consulta: ¿todavía tienen el café con pan por $80, los martes, miércoles y jueves?', '¿Y el croissandwich con americano o latte frío por $115, de lunes a viernes de 12 a 5?', '¿Qué otras promociones tienen esta semana?']);
-  assert.match(g.pasos[1].dice[0], /Soy Yesica, de Intiviso\./); assert.match(g.pasos[2].dice[0], /5 pesos por publicación en cada red en el plan anual, y hasta 10 pesos en el plan mensual/);
+  assert.match(g.pasos[1].dice[0], /Soy Yesica, de Intiviso\./); assert.match(g.pasos[2].dice[0], /solo 6 pesos por publicación en cada red en el plan anual, si lo contratan el mismo día que ven los planes, y hasta 10 pesos en el plan mensual/);
   assert.match(g.pasos[3].dice[0], /Escríbanos la palabra "ver" por WhatsApp al 55 3575 3914/); assert.doesNotMatch(JSON.stringify(g), /[Oo]iga|hola"/);
   assert.match(guion({ ver: VER, suNumero: '999 111 2222', hoy: HOY }).pasos[3].nota, /el WhatsApp de su ficha \(999 111 2222\)/);
   assert.equal(guion({ ver: { ...VER, falta: 'falta aprobar sus páginas' }, hoy: HOY }).alto, 'Todavía no llames: falta aprobar sus páginas.'); assert.match(guion({ ver: { ...VER, ya: true }, hoy: HOY }).alto, /ya le llegaron sus páginas/);
@@ -90,4 +90,10 @@ test('la fecha que dio la red se guarda y se enseña, aunque sea del día en que
   assert.deepEqual([con[0].fecha_real, sin[0].fecha_real], [true, false]);
   assert.equal(publicacionesDe({ redes_en: leido, redes_datos: { blog: con } })[0].fecha, '2026-12-20');
   assert.equal(publicacionesDe({ redes_en: leido, redes_datos: { blog: [{ ...sin[0], publicada: leido }] } })[0].fecha, null, 'la del día en que se leyó no cuenta');
+});
+
+test('al que ya se le escribió y no contestó (Por llamar): se dice lo mismo, y no manda a aprobar ni a enviar propuestas', () => {
+  const a = guion({ hoy: HOY }), b = guion({ escrito: true, hoy: HOY });
+  assert.deepEqual(b.pasos.map((p) => p.dice), a.pasos.map((p) => p.dice), 'las palabras son las que aprobó Sebastián');
+  assert.match(a.pasos[3].nota, /toca "Enviar Propuestas"/); assert.match(b.pasos[3].nota, /ya se le mandó su liga[^]*Por llamar/); assert.doesNotMatch(b.pasos[3].nota, /Enviar Propuestas/);
 });

@@ -18,6 +18,9 @@ const general = (cuenta) => !cuenta || cuenta.operador === 'general';
 /** ¿Es de otro operador? El que llegó por el anuncio (27-dic-2026, Sebastián: son líneas distintas) solo lo ve la cuenta general, hasta que se le asigne a alguien. */
 export const ajeno = (n, cuenta) => Boolean(n?.asignado_a || n?.anuncio_en) && !general(cuenta) && !claves(cuenta).includes(n.asignado_a);
 
+/** ¿Lo tiene asignado él? La cuenta general ve todos, también los que nadie tiene. */
+export const suyo = (n, cuenta) => general(cuenta) || Boolean(n?.asignado_a && claves(cuenta).includes(n.asignado_a));
+
 /** Se lo queda si nadie lo tiene. aprueba: lo aprobó o le escribió; entonces la cuenta general también se lo queda. → true si puede seguir; false si ya es de otro. */
 export async function tomar(n, cuenta, { q = pdb.q, aprueba = false } = {}) {
   if (general(cuenta) && !(aprueba && cuenta?.email)) return true;

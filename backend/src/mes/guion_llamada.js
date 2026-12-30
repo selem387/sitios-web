@@ -5,6 +5,8 @@
 //   tiene. VISTAS son las que se vieron ese día en la página pública de cada negocio. Si solo se sabe que es anterior a otra, se dice así.
 //   Nada de esto cambia los datos del negocio: solo se enseña.
 import { deFecha, OFERTA, PRECIO, revisarTexto } from './ofertas.js';
+import { planDe } from '../calendario/precio_del_dia.js';
+import { PRECIO_PUBLICACION } from '../prospectos/oferta.js';
 
 const DIA = 86400000;
 const MESES = ['enero', 'febrero', 'marzo', 'abril', 'mayo', 'junio', 'julio', 'agosto', 'septiembre', 'octubre', 'noviembre', 'diciembre'];
@@ -72,11 +74,14 @@ export const pregunta = (x) => (tienen(x) ? `${Mayus(tienen(x))} ¿Qué días y 
 
 /** Mientras la liga no sale sola: los dos botones de Negocios abren WhatsApp con el mensaje escrito. */
 const A_MANO = 'La liga no les llega sola: mándala tú. Antes de llamar, aprueba sus páginas y termina de revisar sus publicaciones. Cuando contesten el hola, toca "Enviar Propuestas" en Negocios. Después abre el negocio en Enviados y toca "Enviar publicaciones", aunque diga que toca mañana.';
+/** Al que ya se le mandó su liga y no contestó en 48 horas (30-dic-2026): lo que se dice es lo mismo; aquí solo cambia qué toca hacer en Negocios. */
+const YA_ESCRITO = 'A este negocio ya se le mandó su liga: no hay que aprobar ni enviar nada antes de llamar. Cuando contesten el hola, el negocio pasa a Interesados: ábrelo ahí (o en Por llamar, si sigue ahí) y, si te sale el botón, toca "Enviar publicaciones".';
+const SIN_WA = 'Este negocio no tiene WhatsApp y ya se le mandó su liga por otro lado: en lugar del hola, pregúntale por dónde quiere recibir sus publicaciones.';
 /**
- * El guion con lo de este negocio. faltan = promociones por confirmar; quien = nombre de pila de quien llama; marca = con la que se presenta;
+ * El guion con lo de este negocio. escrito = ya se le mandó el primer mensaje ('sin_wa' si fue por otro lado); faltan = promociones por confirmar; quien = nombre de pila de quien llama; marca = con la que se presenta;
  * ver: null mientras "escribe ver" esté apagado (el guion queda como estaba); encendido, { falta, ya, numero } de escribe_ver.js, y suNumero, el WhatsApp de su ficha. → { alto, pasos: [{ que, dice: [], nota }], cierre }
  */
-export function guion({ faltan = [], quien = '', marca = 'Intiviso', ver = null, suNumero = '', hoy }) {
+export function guion({ escrito = false, faltan = [], quien = '', marca = 'Intiviso', ver = null, suNumero = '', hoy }) {
   const ahora = faltan.filter((x) => !x.pasada && !deFecha(x.original) && x.tipo !== 'precio' && !vieja(x, hoy) && tienen(x)), otras = faltan.filter((x) => !ahora.includes(x));
   const [una, ...mas] = ahora, solo = marca === 'Intiviso' ? ver : null;
   const abre = una ? [`Hola, ¿qué tal? Una consulta: ${tienen(una)}`, ...mas.map((x) => tienen(x).replace(/^¿todavía tienen/, '¿Y')), '¿Qué otras promociones tienen esta semana?'] : ['Hola, ¿qué tal? Una consulta: ¿qué promociones tienen esta semana?'];
@@ -86,10 +91,10 @@ export function guion({ faltan = [], quien = '', marca = 'Intiviso', ver = null,
     pasos: [
       { que: 'Al contestar', dice: abre, nota: `Pregunta también qué días, a qué hora y a qué precio, y márcalo abajo.${otras.length ? ` Abajo hay ${otras.length === 1 ? 'otra' : `otras ${otras.length}`} por preguntar si no ${otras.length === 1 ? 'la menciona' : 'las menciona'}.` : ''}` },
       { que: 'Cuando te las digan', dice: [`¡Muchas gracias por la información! Soy ${quien || '(tu nombre)'}, de ${marca}. La vamos a usar en unas publicaciones para sus redes, que les hacemos gratis y sin compromiso. Son para todo un mes, y si les gustan, las pueden usar sin costo.`] },
-      { que: 'El precio, de pasada', dice: ['Si después quieren que sigamos, cuestan solo 5 pesos por publicación en cada red en el plan anual, y hasta 10 pesos en el plan mensual.'] },
+      { que: 'El precio, de pasada', dice: [`Si después quieren que sigamos, cuestan solo ${planDe('anio').por_publicacion} pesos por publicación en cada red en el plan anual, si lo contratan el mismo día que ven los planes, y hasta ${PRECIO_PUBLICACION} pesos en el plan mensual.`] },
       solo ? { que: 'Sin colgar, pídeles que escriban "ver"', dice: [`¿Me ayuda con algo? Escríbanos la palabra "ver" por WhatsApp al ${solo.numero} y ahorita le llegan sus páginas web. Al elegir una, ven sus publicaciones gratuitas. Si les gustan, podemos publicarlas por ustedes o modificar lo que gusten.`],
         nota: `Tienen que escribir desde el WhatsApp de su ficha${suNumero ? ` (${suNumero})` : ''}: desde otro número no sabemos quién es. Cuando salgan, te avisamos en Telegram. Si pasa un minuto y no les llega, mándales tú su liga desde Negocios.` }
-      : { que: 'Sin colgar, mándales un "hola" desde WhatsApp Business y diles', dice: ['Le acabo de escribir un hola a su WhatsApp. Contéstemelo y le enviamos las publicaciones gratuitas. Si les gustan, podemos publicarlas por ustedes o modificar lo que gusten.'], nota: A_MANO },
+      : { que: 'Sin colgar, mándales un "hola" desde WhatsApp Business y diles', dice: ['Le acabo de escribir un hola a su WhatsApp. Contéstemelo y le enviamos las publicaciones gratuitas. Si les gustan, podemos publicarlas por ustedes o modificar lo que gusten.'], nota: escrito === 'sin_wa' ? SIN_WA : escrito ? YA_ESCRITO : A_MANO },
     ],
     cierre: 'Si no tienen promociones, sigue igual. Si dicen que no les interesa, dales las gracias y no les escribas.',
   };

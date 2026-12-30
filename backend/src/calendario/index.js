@@ -10,9 +10,7 @@
 // - ?eq=1 (o la sesión de un operador): vista del equipo. Se ve igual, pero no cuenta como visita ni elige plan.
 // - Calendario de un prospecto (referencia prospecto:<folio>:<mes>): pago, siguientes pasos y aprobación en mes/venta.js y
 //   mes/publicar.js. `decisiones` guarda lo que se decidió de cada día; el generador nunca la toca.
-// Planes (22-dic-2026): $10 por publicación por red, 30 al mes en 2 redes = $600; 3 meses con 25% menos; 1 año con 50%.
-// 29-dic-2026, Sebastián: 3 meses baja de $1,440 (20% menos) a $1,350, que son $7.50 por publicación.
-// 23-dic-2026: 3 meses y 1 año traen además el primer mes de regalo (4 y 13 meses); mes a mes se paga desde el primer día.
+// Planes y precios: precio_del_dia.js. El descuento de 3 meses y 1 año dura solo el día en que el negocio ve los planes por primera vez.
 import crypto from 'node:crypto';
 import fs from 'node:fs/promises';
 import path from 'node:path';
@@ -20,7 +18,8 @@ import { fileURLToPath } from 'node:url';
 import * as db from '../entrevista/db.js';
 import { config } from '../config.js';
 import { HttpError } from '../util.js';
-import { NOMBRE_RED, PRECIO_PUBLICACION, REDES_BASE, mensualDe, redUnica } from '../prospectos/oferta.js';
+import { redUnica } from '../prospectos/oferta.js';
+import { PLANES, UNA_RED, coincide, oferta, planDe } from './precio_del_dia.js';
 import { esFecha, fechaLocal } from '../mes/fechas.js';
 import { registrarOfertasDueno } from '../mes/ofertas_confirmar.js';
 import { paginaCalendario, paginaNoEsta, paginaAviso, paginaPagoPrueba, paginaPlan, paginaListo, paginaFotos } from './pagina.js';
@@ -29,21 +28,7 @@ const DIR_MUESTRA = path.join(path.dirname(fileURLToPath(import.meta.url)), 'mue
 const REDES = new Set(['facebook', 'instagram', 'tiktok', 'youtube', 'x']);
 export const EVENTOS = ['abierto', 'dia', 'planes', 'plan'];
 
-/** Al centavo si la división da exacta (1,350 / 4 = 337.50); si no, al peso (3,600 / 13 = 277). */
-const cadaUno = (total, n) => { const c = (total * 100) / n; return Number.isInteger(c) ? c / 100 : Math.round(total / n); };
-function plan(clave, nombre, meses, descuento, redes = REDES_BASE) {
-  const mes = mensualDe('diario', redes);
-  const normal = mes * meses;
-  const total = Math.round(normal * (1 - descuento));
-  // con_regalo: lo que recibe de verdad contando el mes de regalo, y lo que ahorra contra pagar esos mismos meses uno por uno.
-  const n = meses + (meses > 1 ? 1 : 0);
-  return { clave, nombre, meses, descuento, total, al_mes: cadaUno(total, meses), ahorro: normal - total, por_publicacion: cadaUno(total * PRECIO_PUBLICACION, normal),
-    con_regalo: { meses: n, al_mes: cadaUno(total, n), ahorro: mes * n - total } };
-}
-export const PLANES = [plan('mes', 'Mes a mes', 1, 0), plan('trimestre', '3 meses', 3, 0.25), plan('anio', '1 año', 12, 0.5)];
-/** La segunda opción (28-dic-2026): mes a mes en una sola red, $300. Va aparte para que nadie la enseñe junto a los tres planes. */
-export const UNA_RED = Object.keys(NOMBRE_RED).map((red) => ({ ...plan(`una_${red}`, `Una sola red, ${NOMBRE_RED[red]}`, 1, 0, 1), red }));
-export const planDe = (clave) => [...PLANES, ...UNA_RED].find((p) => p.clave === clave) || null;
+export { PLANES, UNA_RED, planDe };
 
 let listo = null;
 export function migrar({ q = db.q } = {}) {
@@ -168,26 +153,35 @@ export async function decidir(token, { dia, que, texto, nota } = {}, { q = db.q,
 /** Se rehizo esa publicación: lo decidido sobre la anterior ya no vale. */
 export const olvidar = (token, dia, { texto = null, q = db.q } = {}) => q('UPDATE calendarios SET decisiones = (decisiones - $2) || $3::jsonb, revision = revision - $2, actualizado=now() WHERE token=$1', [token, String(dia), JSON.stringify(texto ? { [dia]: { texto } } : {})]);
 
-/** Anota lo que hizo el cliente. → { ok, pago? } */
-export async function anotar(token, ev, { q = db.q } = {}) {
+/** La misma página otra vez, con lo que vale ahora. La marca hace que el navegador la pida de nuevo aunque ya esté en ella. */
+export const recarga = (volver, ahora = new Date()) => volver.replace(/(?=#|$)/, `?v=${+ahora}`);
+/** Anota lo que hizo el cliente. ev.total: el precio que tenía a la vista al tocar un plan. → { ok, pago? } */
+export async function anotar(token, ev, { q = db.q, ahora = new Date() } = {}) {
   if (!EVENTOS.includes(ev?.tipo)) mal('evento desconocido');
   const c = await leer(token, { q });
   if (!c) throw new HttpError(404, 'No existe ese calendario');
   if (enAdelanto(c)) return { ok: true };
-  if (esProspecto(c)) { const V = await import('../mes/venta.js'), x = await V.contexto(c).catch(() => null); if (x?.m && !(await import('../mes/revision.js')).visible(x.n, x.m)) return { ok: true }; }
+  let o = oferta({ desde: c.planes_vistos, ahora }), volver = `/calendario/${token}#planes`;
+  if (esProspecto(c)) {
+    const V = await import('../mes/venta.js'), x = await V.contexto(c).catch(() => null);
+    if (x?.m && !(await import('../mes/revision.js')).visible(x.n, x.m)) return { ok: true };
+    if (x) { o = V.ofertaDe(x.n, { ahora }); volver = V.volverDe(x.n, c); }
+  }
   if (ev.tipo === 'abierto') await q('UPDATE calendarios SET abierto=coalesce(abierto, now()) WHERE token=$1', [token]);
-  if (ev.tipo === 'planes') await q('UPDATE calendarios SET planes_vistos=coalesce(planes_vistos, now()) WHERE token=$1', [token]);
+  if (ev.tipo === 'planes') await q('UPDATE calendarios SET planes_vistos=coalesce(planes_vistos, $2) WHERE token=$1', [token, ahora]);
   if (ev.tipo === 'dia') {
     const dia = Number(ev.dia);
     if (!c.publicaciones.some((p) => p.dia === dia)) mal('día no válido');
     await q('UPDATE calendarios SET dias_vistos=array_append(dias_vistos, $2::int) WHERE token=$1 AND NOT ($2::int = ANY(dias_vistos))', [token, dia]);
   }
   if (ev.tipo === 'plan') {
-    if (!planDe(ev.plan)) mal('plan no válido');
-    await q('UPDATE calendarios SET plan=$2, plan_elegido=now() WHERE token=$1', [token, ev.plan]);
+    const p = o.planDe(ev.plan) || mal('plan no válido');
+    // Tocó un precio que ya no es (se le hizo de noche con la página abierta, o la tenía desde antes de un cambio): primero ve el que es.
+    if (!coincide(p, ev.total)) return { ok: true, pago: recarga(volver, ahora) };
+    await q('UPDATE calendarios SET plan=$2, plan_elegido=$3, planes_vistos=coalesce(planes_vistos, $3) WHERE token=$1', [token, ev.plan, ahora]);
   }
-  const r = esProspecto(c) ? await (await import('../mes/venta.js')).alEvento(c, ev).catch((e) => { console.error('[calendario] prospecto', e.message); return {}; }) : {};
-  return ev.tipo === 'plan' ? { ok: true, pago: r.pago || c.ligas_pago?.[ev.plan] || null } : { ok: true };
+  const r = esProspecto(c) ? await (await import('../mes/venta.js')).alEvento(c, ev, { ahora }).catch((e) => { console.error('[calendario] prospecto', e.message); return {}; }) : {};
+  return ev.tipo === 'plan' ? { ok: true, pago: r.pago || (o.dia || planDe(ev.plan).meses === 1 ? c.ligas_pago?.[ev.plan] : null) || null } : { ok: true };
 }
 
 let muestra = null;
@@ -241,7 +235,8 @@ export function registerCalendarioRoutes(app, wrap, { q = db.q, mira = quienMira
   app.get('/calendario/muestra/:nombre', servirMuestra);
   // La muestra enseña también los pasos de la liga única y la revisión de la operadora, para verlos y practicar sin tocar a nadie.
   const muestraDe30 = async (inicio) => { const e = await ejemplo(); const publicaciones = e.publicaciones.filter((p) => p.dia <= 30), agenda = inicio ? (await import('../mes/horarios.js')).agendar(publicaciones, inicio, { familia: 'cafeteria' }) : null; return { ...e, flotante: true, inicio, agenda, publicaciones: conCambios({ ...e, publicaciones }) }; };
-  app.get('/calendario/ejemplo/plan', async (c) => { cabeceras(c); return c.html(paginaPlan(await muestraDe30(null), PLANES, { dominio: 'cafeluna.com', enlaces: [['/calendario/ejemplo?ver=elegida', 'Ver mis publicaciones']] })); });
+  // ?ver=despues: la misma página al día siguiente, ya sin el descuento.
+  app.get('/calendario/ejemplo/plan', async (c) => { cabeceras(c); const o = oferta(c.req.query('ver') === 'despues' ? { desde: Date.now() - 86400e3 } : {}); return c.html(paginaPlan(await muestraDe30(null), o.planes, { oferta: o, dominio: 'cafeluna.com', enlaces: [['/calendario/ejemplo?ver=elegida', 'Ver mis publicaciones']] })); });
   app.get('/calendario/:token', wrap(async (c) => {
     const t = c.req.param('token'), ver = t === 'ejemplo' ? c.req.query('ver') : null;
     if (ver === 'elegida') { cabeceras(c); return c.html(paginaCalendario(await muestraDe30(fechaLocal(new Date())), PLANES, { rec: { paso: 'publicaciones', sigue: { url: '/calendario/ejemplo/plan', boton: 'Elegir mi dominio' } } })); }
@@ -264,8 +259,9 @@ export function registerCalendarioRoutes(app, wrap, { q = db.q, mira = quienMira
     const fotos = x && !equipo && !adelanto && !espera ? await F.paraCalendario(cal, x).catch((e) => { console.error('[calendario] fotos', e.message); return null; }) : null;
     // Quien las ve antes de elegir su página las ve por número: sus fechas cuentan desde ese día (mes/fechas.js), aunque su mes sea de los que nacieron con fechas de enero.
     const rec = await (await V()).enLiga(cal, x), sinDia = !equipo && rec?.paso === 'pagina' ? { flotante: true, inicio: null, agenda: null } : null;
+    const o = x ? (await V()).ofertaDe(x.n) : oferta({ desde: cal.planes_vistos });
     const red = x?.pagado ? redUnica(x.n) : null; // paga una sola red: cada publicación dice solo esa
-    return c.html(paginaCalendario({ ...cal, ...sinDia, publicaciones: conCambios(equipo || !x?.m ? cal : F.comoLoVe(cal, x.m)).filter((p) => !sinDia || p.dia <= 30).map((p) => (red ? { ...p, redes: [red] } : p)) }, PLANES, { fotos, equipo, adelanto, operador: operador && Boolean(x) && !adelanto, cliente: Boolean(x?.pagado), prueba: Boolean(x?.prueba) && !equipo, rec, revisa, espera, haciendo: operador && x ? await R.haciendo(cal) : [], tendencias: equipo && x ? await R.tendencias(cal) : {}, ofertas: operador && x ? await (await import('../mes/ofertas_confirmar.js')).porConfirmar(x.n).catch((e) => { console.error('[calendario] ofertas', e.message); return null; }) : null }));
+    return c.html(paginaCalendario({ ...cal, ...sinDia, publicaciones: conCambios(equipo || !x?.m ? cal : F.comoLoVe(cal, x.m)).filter((p) => !sinDia || p.dia <= 30).map((p) => (red ? { ...p, redes: [red] } : p)) }, o.planes, { oferta: o, fotos, equipo, adelanto, operador: operador && Boolean(x) && !adelanto, cliente: Boolean(x?.pagado), prueba: Boolean(x?.prueba) && !equipo, rec, revisa, espera, haciendo: operador && x ? await R.haciendo(cal) : [], tendencias: equipo && x ? await R.tendencias(cal) : {}, ofertas: operador && x ? await (await import('../mes/ofertas_confirmar.js')).porConfirmar(x.n).catch((e) => { console.error('[calendario] ofertas', e.message); return null; }) : null }));
   }));
   // Lo que pregunta la página del equipo mientras se regenera un video.
   app.get('/calendario/:token/avance', wrap(async (c) => {
@@ -276,8 +272,12 @@ export function registerCalendarioRoutes(app, wrap, { q = db.q, mira = quienMira
     return { publicaciones: conCambios(cal).map((p) => ({ dia: p.dia, video: p.video, imagen: p.imagen, texto: p.texto, decision: p.decision, nota: p.nota, haciendo: haciendo.includes(p.dia), bien: !faltan.includes(p.dia), fijate: notas[p.dia] || null })) };
   }));
   app.post('/calendario/:token/evento', wrap(async (c) => {
-    const ev = await cuerpo(c);
-    return c.req.param('token') === 'ejemplo' ? { ok: true, ejemplo: true } : anotar(c.req.param('token'), ev, { q });
+    const ev = await cuerpo(c), t = c.req.param('token');
+    if (t === 'ejemplo') return { ok: true, ejemplo: true };
+    // Alguien del equipo no arranca el día de un negocio ni cuenta como su visita, aunque la página que tiene abierta lo mande.
+    const cal = await leer(t, { q }), x = esProspecto(cal) ? await (await V()).contexto(cal).catch(() => null) : null;
+    if (cal && (await quien(c, x)).equipo) return { ok: true };
+    return anotar(t, ev, { q });
   }));
   // Aprobar, rechazar, pedir un cambio o corregir el texto: el cliente cuando ya tiene su plan; el equipo, con su sesión, solo
   // corrige el texto o manda hacer otro video. Aprobar es siempre del cliente.
@@ -331,17 +331,20 @@ export function registerCalendarioRoutes(app, wrap, { q = db.q, mira = quienMira
     const { equipo } = await quien(c, x), rec = await v.enLiga(cal, x);
     if (!equipo && rec?.paso === 'pagina') return c.redirect(rec.sigue.url, 303);
     const p = await v.pasoPlan(cal, x);
-    return p ? c.html(paginaPlan(cal, PLANES, { ...p, equipo, prueba: x.prueba })) : c.redirect(`/calendario/${cal.token}#planes`, 303);
+    return p ? c.html(paginaPlan(cal, p.oferta.planes, { ...p, equipo, prueba: x.prueba })) : c.redirect(`/calendario/${cal.token}#planes`, 303);
   }));
   app.get('/calendario/:token/pagar/:plan', prospecto(async (c, cal, v) => {
     if ((await quien(c, await v.contexto(cal))).equipo) return c.html(paginaAviso('Vista del equipo', 'Aquí el negocio pasa a pagar su plan. Desde una cuenta del equipo no se abre el pago.'));
-    return ir(c, await v.pagar(cal, c.req.param('plan')));
+    return ir(c, await v.pagar(cal, c.req.param('plan'), { visto: c.req.query('t') || null }));
   }));
+  // Solo en el negocio de prueba: verlo como si ya hubiera pasado la medianoche, y regresar.
+  app.post('/calendario/:token/dia', prospecto(async (c, cal, v) => ir(c, await v.moverDia(cal, (await c.req.parseBody()).a))));
   app.get('/calendario/:token/pago-prueba/:plan', prospecto(async (c, cal, v) => {
-    const x = await v.contexto(cal), plan = v.planDe(c.req.param('plan'));
-    return x?.prueba && plan ? c.html(paginaPagoPrueba(cal, plan, v.volverDe(x.n, cal))) : null;
+    const x = await v.contexto(cal), plan = x && v.ofertaDe(x.n).planDe(c.req.param('plan'));
+    if (!x?.prueba || !plan) return null;
+    return coincide(plan, c.req.query('t')) ? c.html(paginaPagoPrueba(cal, plan, v.volverDe(x.n, cal))) : c.redirect(recarga(v.volverDe(x.n, cal)), 303);
   }));
-  app.post('/calendario/:token/pago-prueba/:plan', prospecto(async (c, cal, v) => ir(c, await v.pagarPrueba(cal, c.req.param('plan')))));
+  app.post('/calendario/:token/pago-prueba/:plan', prospecto(async (c, cal, v) => ir(c, await v.pagarPrueba(cal, c.req.param('plan'), { visto: c.req.query('t') || null }))));
   app.get('/calendario/:token/listo', prospecto(async (c, cal, v) => {
     const x = await v.contexto(cal);
     return x ? c.html(paginaListo(cal, await v.pasos(cal, x))) : null;
