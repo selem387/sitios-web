@@ -116,7 +116,9 @@ ${INTENCIONES_PAGINA.no_se_ve}
 ${INTENCIONES_PAGINA.fuera}` : ''}
 - "elegir": ${elegida ? 'quiere cambiar su opción elegida por otra' : 'elige una opción'} (pon "letra" y, si pide mezcla, "colores_de"). SOLO si en su mensaje nombra la letra o la opción ("la A", "opción B", "la primera", "me quedo con la de foto grande"); un saludo, un "sí", "va" u "ok" sueltos NUNCA son elegir.
 - "ninguna": ninguna opción le gusta y quiere diseños distintos. Si dice que le gusta una opción (aunque pida cambios: destacar algo, quitar o cambiar algo, el logo), NO es "ninguna": es "elegir" esa letra.
-- "reenviar": quiere que le vuelvas a mandar las ligas.
+${elegida ? '' : `- "otra_letra": quiere otro tipo de letra para sus opciones en general, sin decir cuál: se le enseñan letras para escoger. Si es solo de una parte o de una opción, es "cambio".
+- "otros_colores": quiere otros colores para sus opciones en general, sin decir cuáles: se le enseñan combinaciones.
+`}- "reenviar": quiere que le vuelvas a mandar las ligas.
 - "agregar_fotos": quiere agregar fotos pero aún no las manda. Si dijo dónde, pon "seccion_nuevas".
 - "ubicar_fotos": mandó fotos nuevas o dice dónde poner fotos que mandó (incluye las SIN SECCIÓN). Llena "ubicaciones" con CADA foto de la que se sepa la sección. Si mandó fotos nuevas sin decir dónde, deja "ubicaciones" vacío (se le preguntará). Si dice "tú decide", "donde quieras" o similar, usa sección "auto" para esas fotos. "la primera", "la segunda"… se refieren al número de NUEVA; "todas" son todas las nuevas o sin sección.
 - "mover_fotos": quiere cambiar de sección o quitar fotos que ya están (identifícalas por su descripción). Sección "quitar" solo si pide claramente quitarla.
@@ -142,7 +144,7 @@ MENSAJE NUEVO DEL CLIENTE: ${texto || '(solo mandó fotos)'}${nuevas.length ? ` 
     schema: {
       type: 'object',
       properties: {
-        intencion: { type: 'string', enum: ['elegir', 'ninguna', 'reenviar', 'agregar_fotos', 'ubicar_fotos', 'mover_fotos', 'cambio', 'publicar', 'pregunta', 'respuesta', ...(elegida ? ['no_se_ve', 'respuesta_editor', 'fuera_de_la_pagina'] : []), 'otro'] },
+        intencion: { type: 'string', enum: ['elegir', 'ninguna', 'reenviar', 'agregar_fotos', 'ubicar_fotos', 'mover_fotos', 'cambio', 'publicar', 'pregunta', 'respuesta', ...(elegida ? ['no_se_ve', 'respuesta_editor', 'fuera_de_la_pagina'] : ['otra_letra', 'otros_colores']), 'otro'] },
         dominio: { type: 'string' },
         letra: { type: 'string' }, colores_de: { type: 'string' },
         seccion_nuevas: { type: 'string' },
@@ -289,6 +291,7 @@ export async function atenderMostradas(e, brief, p, { texto = '', clavesNuevas =
     const l = opcionNombrada(texto, p.opciones);
     if (l) return { accion: 'elegir', letra: l, colores_de: null, pendiente: { texto, claves: clavesNuevas } };
   }
+  if (!elegida && !conFotos && ['otra_letra', 'otros_colores'].includes(d.intencion)) return { accion: 'mostrar_marca', tipo: d.intencion === 'otra_letra' ? 'letra' : 'paleta' };
   if (d.intencion === 'ninguna') return { accion: 'ninguna' };
   if (d.intencion === 'reenviar') return { accion: 'reenviar' };
   // Publicar en su dirección (26-nov-2026, Intiviso Lab: "quiero montarla en intiviso.com" se tomaba como un cambio a la

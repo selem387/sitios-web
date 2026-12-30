@@ -18,6 +18,7 @@ import { normalizarRedes, redesFaltantes, listaNombres } from './redes.js';
 import { redesEnCurso, atenderRedes } from './entrega.js';
 import { dominioEnCurso, atenderDominio, atenderPedidoDominio, notaParaAri, quiereRetomar, retomarDominio, leerFlujo, borrarFlujo } from './dominio.js';
 import { limpiarDominio } from '../dominio/registrador.js';
+import { cambioDeMarca } from './marca_chat.js';
 import { paginaEditable, estadoCambios, registrarPedido, clasificarMensaje, atenderQueja } from './cambios.js';
 import { dominioEnTexto } from './propuestas_cambios.js';
 import { alElegir } from '../panel/rehacer.js';
@@ -99,67 +100,7 @@ export const pideCambiosSinDetalle = (texto) => { const t = SIN_ACENTOS(texto); 
 /** Guarda (o borra con null) brief.marca.rediseno_pendiente: esperando que diga qué no le gustó de sus opciones. */
 const rediseñoPendiente = (id, valor) => db.q(`UPDATE entrevistas SET brief = jsonb_set(brief, '{marca,rediseno_pendiente}', $2::jsonb, true), actualizado=now() WHERE id=$1`, [id, JSON.stringify(valor)]);
 
-/**
- * Pedido general de colores o letra (24-nov-2026): se le vuelven a mostrar las imágenes de paletas o letras y lo que elija
- * se aplica a sus propuestas (antes de elegir) o a la versión que trabaja (después). null si no aplica.
- */
-async function cambioDeMarca(e, texto = '', { conMedia = false } = {}) {
-  const R = await import('./reseleccion.js');
-  const b0 = e.brief || {};
-  const activa = R.reseleccionActiva(b0);
-  // Mientras dura la elección inicial de colores y letra, la lleva seleccion.js (también "cambiar los colores").
-  if (!activa && seleccionEnCurso(b0)) return null;
-  const tipo = !activa && !conMedia ? R.pideGeneral(texto) : null;
-  if (!activa && !tipo) return null;
-  if (!activa && !b0.marca?.propuestas?.opciones?.length && !b0.marca?.paleta_elegida) return null; // al inicio lo lleva seleccion.js
-  const S = await import('../panel/sitios.js');
-  const sv = await S.porEntrevista(e.id).catch(() => null);
-  const guardar = async (b) => { await db.guardar(e.id, { brief: b }); e.brief = b; };
-  if (!activa) {
-    const assets = await db.assetsDe(e.id).catch(() => []);
-    const letraDeHoy = sv?.contenido?.diseno?.fuentes || null;
-    const r = await R.iniciarReseleccion({ brief: b0, assets, tipo, letraActual: letraDeHoy, momento: R.momentoDe(b0, { sitioVivo: !!sv }) });
-    await guardar(r.brief);
-    await db.evento(e.id, 'reseleccion_marca', { tipo, momento: r.brief.marca.reseleccion.momento }).catch(() => {});
-    return { textos: r.textos, media: r.media };
-  }
-  const r = await R.atenderReseleccion({ brief: b0, texto });
-  await guardar(r.brief);
-  if (r.cancelado) return null;
-  if (!r.eleccion) return { textos: r.textos, media: r.media || [] };
-  const el = r.eleccion;
-  await db.evento(e.id, 'reseleccion_marca', { elegida: el }).catch(() => {});
-  if (el.momento === 'version' && sv) {
-    // A la fila de cambios de su página: se pone exacta (sin que la IA la interprete), se revisa en computadora y celular y
-    // hasta entonces se le dice que quedó (30-dic-2026, caso Tacuara: "Listo ✅ ya tiene la letra…" sin haberla visto).
-    const { registrarMarca } = await import('./cambios.js');
-    const { queEligio } = await import('../panel/cambios_vivo.js');
-    const rm = await registrarMarca(e.id, el);
-    return { textos: [`Va 👍 ${rm.enCurso ? 'Termino el cambio anterior y pongo' : 'Estoy poniendo'} ${queEligio(el)}. En cuanto lo vea en tu página, en computadora y en celular, te aviso aquí.`] };
-  }
-  // Antes de elegir (o antes de las propuestas): queda como la paleta o letra de todas sus propuestas.
-  let nb = { ...e.brief, marca: { ...e.brief.marca, [el.tipo === 'paleta' ? 'paleta_elegida' : 'tipografia_elegida']: el.valor } };
-  if (nb.marca.propuestas?.opciones?.length) {
-    const { rehacerConMarca } = await import('./propuestas_cambios.js');
-    const rr = await rehacerConMarca(e, nb, nb.marca.propuestas, R.resumenEleccion(el));
-    await guardar(rr.brief);
-    return { textos: rr.textos };
-  }
-  // 3-dic-2026 (caso Tacuara): antes solo confirmaba y se quedaba callado. Ahora sigue: si faltaba la letra se la muestra;
-  // si no, Ari continúa con lo siguiente pendiente de la entrevista.
-  const listo = `Listo ✅ ${R.resumenEleccion(el).replace(/^Ya tienen/, 'Tus opciones van a tener')}`;
-  if (seleccionEnCurso(nb) && nb.marca.seleccion?.paso === 'fuente') {
-    const sel = { ...nb.marca.seleccion };
-    const m = await mandarFuentes(nb, sel);
-    nb = { ...nb, marca: { ...nb.marca, seleccion: sel } };
-    await guardar(nb);
-    return { textos: [listo, ...m.textos], media: m.media };
-  }
-  await guardar(nb);
-  return { textos: [listo], seguir: !seleccionEnCurso(nb) };
-}
-
-async function respuestaPostCierre(u, texto = '', media = []) {
+async function respuestaPostCierre(u, texto = '', media = [], { decidido = null } = {}) {
   const s = (await db.q(`SELECT estado, url_publica FROM sitios WHERE entrevista_id=$1 AND estado<>'reemplazado' ORDER BY id DESC LIMIT 1`, [u.id]).catch(() => ({ rows: [] }))).rows[0];
   const previos = await db.ultimosMensajes(u.id, 6).catch(() => []);
   const ultimoAgente = [...previos].reverse().find((m) => m.rol === 'agente')?.contenido || '';
@@ -170,7 +111,8 @@ async function respuestaPostCierre(u, texto = '', media = []) {
     let tipo, sigue = true;
     // Esperando que diga qué no le gustó de sus opciones: este mensaje es su respuesta.
     const rp = u.brief?.marca?.rediseno_pendiente;
-    if (rp && !media.length && Date.now() - new Date(rp.desde).getTime() < 3 * 864e5) tipo = 'nuevas_opciones';
+    if (decidido) tipo = decidido;
+    else if (rp && !media.length && Date.now() - new Date(rp.desde).getTime() < 3 * 864e5) tipo = 'nuevas_opciones';
     else if (media.length) tipo = 'cambio';
     else {
       const cl = await clasificarMensaje(u.id, texto, { abierto: est.abierto });
@@ -454,19 +396,35 @@ export async function procesarMensaje(b) {
       for (const r of rs) await db.insertarMensaje(u.id, { rol: 'agente', contenido: r });
       return salida(u, rs, 'texto');
     }
+    // Con página publicada: la IA entiende el mensaje primero y usa el servicio que toque.
+    const previa = { hecho: false, md: { claves: [], textoExtra: '' } };
+    if (u && u.estado === 'completada' && !comando && (texto || entrantes.length) && await paginaEditable(u.id)) {
+      if (texto) await db.insertarMensaje(u.id, { rol: 'cliente', contenido: texto });
+      previa.md = entrantes.length ? await registrarMediaPostCierre(u, entrantes, texto) : previa.md;
+      previa.hecho = true;
+      const todo = [texto, previa.md.textoExtra].filter(Boolean).join('\n');
+      const { atenderConServicios } = await import('./servicios.js');
+      const r = await atenderConServicios(u, { texto: todo, claves: previa.md.claves, cerrada: true }).catch((err) => { console.error('servicios', err); return null; });
+      if (r) {
+        if (r.delegar) r.textos.push(...[await respuestaPostCierre(u, todo, [], { decidido: 'nuevas_opciones' })].flat());
+        for (const m of r.media) await db.insertarMensaje(u.id, { rol: 'agente', tipo: 'imagen', contenido: `[${m.caption || 'imagen'}] ${m.url}` });
+        for (const t of r.textos) await db.insertarMensaje(u.id, { rol: 'agente', contenido: t });
+        return { ...salida(u, r.textos, 'nada'), media: r.media };
+      }
+    }
     // Pago de la página y dirección (después del cierre): reenviar enlace, "ya pagué", pasos de la dirección.
     if (u && u.estado === 'completada' && !comando && texto && u.brief?.pago_pagina) {
       const rs = await atenderPostCierre(u, texto).catch((err) => { console.error('pago/dirección post cierre', err); return null; });
       if (rs?.length) {
-        await db.insertarMensaje(u.id, { rol: 'cliente', contenido: texto });
+        if (!previa.hecho) await db.insertarMensaje(u.id, { rol: 'cliente', contenido: texto });
         for (const r of rs) await db.insertarMensaje(u.id, { rol: 'agente', contenido: r });
         return salida(u, rs, 'texto');
       }
     }
     if (u && u.estado === 'completada' && !comando && (Date.now() - new Date(u.actualizado).getTime() < 7 * 864e5 || await paginaEditable(u.id))) {
       // Entrevista ya cerrada (o con página publicada): los cambios que pida se aplican a su página; si no, se responde según el estado del sitio.
-      if (texto) await db.insertarMensaje(u.id, { rol: 'cliente', contenido: texto });
-      const md = entrantes.length ? await registrarMediaPostCierre(u, entrantes, texto) : { claves: [], textoExtra: '' };
+      if (texto && !previa.hecho) await db.insertarMensaje(u.id, { rol: 'cliente', contenido: texto });
+      const md = previa.hecho ? previa.md : entrantes.length ? await registrarMediaPostCierre(u, entrantes, texto) : { claves: [], textoExtra: '' };
       const textoTodo = [texto, md.textoExtra].filter(Boolean).join('\n');
       await db.evento(u.id, 'comentario_post_cierre', { texto: textoTodo.slice(0, 300), media: md.claves });
       const cm = await cambioDeMarca(u, textoTodo, { conMedia: md.claves.length > 0 }).catch((err) => { console.error('cambio de marca', err); return null; });
@@ -497,7 +455,7 @@ export async function procesarMensaje(b) {
   // Registrar el mensaje del cliente (texto + cada media como mensaje y asset).
   const assetsPrevios = await db.assetsDe(e.id);
   let n = assetsPrevios.length;
-  const nuevosAssets = [];
+  const nuevosAssets = [], dictado = [];
   if (textoTurno) await db.insertarMensaje(e.id, { rol: 'cliente', tipo: 'texto', contenido: textoTurno, bloque: e.bloque_actual });
   // Describir las imágenes en paralelo (4 a la vez): con 18 fotos en serie la respuesta tardaba demasiado.
   const descripciones = new Map();
@@ -510,6 +468,7 @@ export async function procesarMensaje(b) {
     const tipo = tipoMedia(m.tipo, m.mime);
     if (tipo === 'audio') {
       const t = await transcribirAudio(m.url);
+      if (t?.texto) dictado.push(t.texto);
       await db.insertarMensaje(e.id, { rol: 'cliente', tipo: 'audio', contenido: t?.texto ? null : '[audio sin transcripción]', transcripcion: t?.texto || null, bloque: e.bloque_actual });
       continue;
     }
@@ -557,8 +516,22 @@ export async function procesarMensaje(b) {
   };
   const prefijo = [];
   let siguioTrasMarca = false;
-  // Pedido general de colores o letra: se vuelven a mostrar las imágenes para elegir (24-nov-2026).
-  if (!nueva && texto !== undefined) {
+  // Con su página ya hecha, primero se entiende el mensaje con la conversación y la página, y de ahí salen los servicios que
+  // se usan (30-dic-2026, Sebastián: "debe interpretar el texto y utilizar los servicios … según lo que interpretó").
+  let interpretado = false;
+  if (!nueva && !propuestasPendientes(e.brief)) {
+    const { atenderConServicios } = await import('./servicios.js');
+    const r = await atenderConServicios(e, { texto: [textoTurno, ...dictado].filter(Boolean).join('\n'), claves: nuevosAssets.filter((a) => !['documento', 'video'].includes(a.tipo)).map((a) => a.clave) })
+      .catch(async (err) => { console.error('servicios', err); await db.evento(e.id, 'servicio_error', { error: String(err?.message || err).slice(0, 300) }).catch(() => {}); return null; });
+    if (r) {
+      interpretado = true;
+      if (!r.seguirConAri) return responderConMedia(r.textos, r.media);
+      prefijo.push(...r.textos);
+    }
+  }
+  // Mientras ve sus opciones, qué quiere lo decide la IA de esa etapa (propuestas_cambios.js); la lista abierta se contesta aquí.
+  const viendoOpciones = e.brief?.marca?.propuestas?.estado === 'mostradas' && !e.brief?.marca?.reseleccion?.paso;
+  if (!nueva && !interpretado && !viendoOpciones && texto !== undefined) {
     try {
       const cm = await cambioDeMarca(e, texto, { conMedia: nuevosAssets.length > 0 });
       if (cm?.seguir) { prefijo.push(...cm.textos); siguioTrasMarca = true; }
@@ -568,11 +541,12 @@ export async function procesarMensaje(b) {
       await db.evento(e.id, 'reseleccion_error', { error: String(err?.message || err).slice(0, 300) }).catch(() => {});
     }
   }
-  if (!nueva && (propuestasPendientes(e.brief) || ajusteElegida(e))) {
+  if (!nueva && !interpretado && (propuestasPendientes(e.brief) || ajusteElegida(e))) {
     try {
       const r = await atenderPropuestas(e, e.brief || {}, { texto, huboMedia: nuevosAssets.length > 0, clavesNuevas: nuevosAssets.filter((a) => !['documento', 'video'].includes(a.tipo)).map((a) => a.clave) });
       if (r.brief !== e.brief) { await db.guardar(e.id, { brief: r.brief }); e.brief = r.brief; }
-      if (!r.seguirConAri) return responderConMedia(r.responder.textos, r.responder.media);
+      if (r.abrirMarca) { const cm = await cambioDeMarca(e, texto, { decision: { abrir: r.abrirMarca } }); if (cm) return responderConMedia(cm.textos, cm.media || []); }
+      else if (!r.seguirConAri) return responderConMedia(r.responder.textos, r.responder.media);
       if (r.responder?.textos) prefijo.push(...r.responder.textos);
     } catch (err) {
       // Un error aquí no debe dejar al cliente en un ciclo de "dame un momento" (10-nov-2026): se registra y sigue Ari.
@@ -585,7 +559,7 @@ export async function procesarMensaje(b) {
 
   // Dirección de la página (B10): opciones, a nombre de quién, condiciones, pago, "listo". Se atiende antes que Ari.
   let notaAri = siguioTrasMarca ? 'EL CLIENTE ACABA DE CAMBIAR SUS COLORES O SU LETRA (ya se le confirmó en otro mensaje): no lo comentes ni preguntes por colores, letra o estilo; sigue directo con lo siguiente que falte de REVISIÓN DE REQUISITOS.' : null;
-  if (!nueva && texto && (dominioEnCurso(e.brief) || quiereRetomar(e.brief, texto))) {
+  if (!nueva && !interpretado && texto && (dominioEnCurso(e.brief) || quiereRetomar(e.brief, texto))) {
     try {
       const r = dominioEnCurso(e.brief) ? await atenderDominio(e, e.brief || {}, texto) : await retomarDominio(e, e.brief || {});
       e.brief = (await db.obtener(e.id)).brief; // el flujo se guarda de forma atómica; se recarga

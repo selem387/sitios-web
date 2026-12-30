@@ -173,7 +173,17 @@ const nombreLetra = (f) => String(f || '').replace(/["']/g, '').trim().toLowerCa
  * @param {{titulos?: Array<{letra:string, cargada:boolean, n:number, ejemplo?:string}>, textos?: Array}|null} letras
  * @returns {{ok: boolean, medida: boolean, problemas: string[]}} medida=false: no se pudo medir (no se afirma nada)
  */
-export function comprobarLetra(letras, { titulos, cuerpo }) {
+export function comprobarLetra(letras, { titulos, cuerpo, parte = null, familia = null } = {}) {
+  if (parte) {
+    // Solo la parte que se cambió: el menú, los botones, los títulos o los textos.
+    const lista = letras?.[parte] || [], nombre = { menu: 'el menú', botones: 'los botones', titulos: 'los títulos', textos: 'los textos' }[parte];
+    if (!lista.length) return { ok: false, medida: false, problemas: [] };
+    const suyos = lista.filter((x) => nombreLetra(x.letra) === nombreLetra(familia)), n = (l) => l.reduce((t, x) => t + x.n, 0);
+    const problemas = !suyos.length ? [`${nombre} ${parte === 'menu' ? 'sigue' : 'siguen'} en ${lista[0].letra || 'otra letra'}`]
+      : n(suyos) / n(lista) < 0.6 ? [`una parte de ${nombre} sigue en ${lista.find((x) => !suyos.includes(x)).letra}`]
+        : !suyos.some((x) => x.cargada) ? [`la letra ${familia} de ${nombre} no terminó de cargar`] : [];
+    return { ok: !problemas.length, medida: true, problemas };
+  }
   if (!letras?.titulos?.length && !letras?.textos?.length) return { ok: false, medida: false, problemas: [] };
   const problemas = [];
   const es = (x, f) => nombreLetra(x.letra) === nombreLetra(f), cuantas = (l) => l.reduce((n, x) => n + x.n, 0);

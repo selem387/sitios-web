@@ -11,14 +11,14 @@ import { avisar, avisarEquipo } from '../entrevista/avisos.js';
 import { ANCHOS, tamanoSinCambio, problemasHuerfanas, textoMedidas, problemasParaCliente, mensajeConfirmacion, selectoresDelCambio, idsDePagina, diferenciasDePagina, comprobarLetra } from './verificacion.js';
 import { procesarMateriales } from '../generador/materiales.js';
 import { config } from '../config.js';
-import { SECCIONES, urlBase, limpiarSeccion, contenidoActual, disenoElegido, renderSitio, invalidar, porId, conDisenoActivo, letraActiva, versionesDe, urlVersion, urlPublica, modificarContenido, aplicarMarcaVersion } from './sitios.js';
+import { SECCIONES, urlBase, limpiarSeccion, contenidoActual, disenoElegido, parDelDiseno, renderSitio, invalidar, porId, conDisenoActivo, letraActiva, versionesDe, urlVersion, urlPublica, modificarContenido, aplicarMarcaVersion } from './sitios.js';
 import { mezclar } from './mezcla.js';
 import { separarPrecio } from './reinterpretar.js';
 import { validarEdiciones } from './ediciones.js';
 import { conservarFotosMenu, editaContenido, textosVisibles, normal, esMenuV2 } from './contenido_extra.js';
 import { validarEstructura, textoDe } from './estructura.js';
 import { opcionesNuevasPendientes, adoptarOpcionNueva, restaurarBrief } from './rediseno.js';
-import { instruccionCambio } from '../entrevista/reseleccion.js';
+import { instruccionCambio, NOMBRE_PARTE } from '../entrevista/reseleccion.js';
 import { CLASE_MINUS, CLASE_MAYUS } from '../generador/opciones/letras.js';
 
 const RE_ELIGE_LETRA = new RegExp(`^(?:quiero\\s+|me\\s+gusta\\s+|elijo\\s+|prefiero\\s+)?(?:la\\s+)?(?:opci[oó]n\\s+)?(${CLASE_MINUS})\\s*[.!]*$`, 'i');
@@ -451,14 +451,17 @@ const enComillas = (x) => `*${x}*`;
 /** "la letra *X* en títulos y *Y* en textos" / "la paleta *z*" / los originales. */
 export const queEligio = ({ tipo, valor }) => (tipo === 'paleta'
   ? (valor.disenador ? 'los colores originales del diseño' : `la paleta ${enComillas(valor.nombre.replace(/^./, (x) => x.toLowerCase()))}`)
+  : valor.parte ? (valor.disenador ? `la letra original del diseño en ${NOMBRE_PARTE[valor.parte]}` : `la letra ${enComillas(valor.familia)} en ${NOMBRE_PARTE[valor.parte]}`)
   : (valor.disenador ? 'la letra original del diseño' : `la letra ${enComillas(valor.titulos)} en títulos y ${enComillas(valor.cuerpo)} en textos`));
 
 /** Letra con la que debe verse la página después de elegir (la elegida, o la de su diseño si pidió la original). */
 function letraEsperada(sv, brief, valor) {
-  if (!valor.disenador) return { titulos: valor.titulos, cuerpo: valor.cuerpo };
-  const act = letraActiva(sv, brief);
-  const f = disenoElegido({ ...brief, marca: { ...brief.marca, propuestas: { ...brief.marca?.propuestas, elegido: act } } })?.fuentes;
-  return f?.titulos ? { titulos: f.titulos, cuerpo: f.cuerpo } : null;
+  const original = () => parDelDiseno(sv, brief);
+  if (valor.parte) {
+    const familia = valor.disenador ? (valor.parte === 'titulos' ? original()?.titulos : original()?.cuerpo) : valor.familia;
+    return familia ? { parte: valor.parte, familia } : null;
+  }
+  return valor.disenador ? original() : { titulos: valor.titulos, cuerpo: valor.cuerpo };
 }
 
 const ligaDe = (sv, brief) => (versionesDe(sv, brief).length > 1 ? urlVersion(sv, letraActiva(sv, brief)) : urlPublica(sv, { previa: !sv.url_publica && !sv.dominio }));
@@ -469,6 +472,8 @@ const ligaFresca = (sv, brief) => `${ligaDe(sv, brief)}?v=${sv.version}`;
  * Aplica la paleta o la letra elegida y solo dice "Ya quedó" cuando la vio en la página, en computadora y en celular.
  * Con `queja` (el cliente dice que no cambió) primero vuelve a mirar: si está bien se lo dice con lo que vio; si no, la pone otra vez.
  */
+// La página no tiene esa parte donde se busca (hay diseños sin menú de arriba): lo hace el editor, que ve el HTML.
+const PASA_AL_EDITOR = Symbol('editor');
 async function aplicarMarcaRevisada(c, e, sv) {
   const { marca: el, queja } = c.pedidos[0];
   const que = queEligio(el);
@@ -478,14 +483,14 @@ async function aplicarMarcaRevisada(c, e, sv) {
     const d = await verificarAmbos(sitio, {});
     if (el.tipo === 'letra') {
       const rs = ANCHOS.map((a) => comprobarLetra(d[a]?.letras, par || {}));
-      return { medida: !!par && rs.every((x) => x.medida), problemas: [...new Set(rs.flatMap((x) => x.problemas))] };
+      return { medida: !!par && rs.every((x) => x.medida), sinParte: !!par?.parte && ANCHOS.every((a) => d[a]?.letras?.textos?.length && !d[a].letras[par.parte]?.length), problemas: [...new Set(rs.flatMap((x) => x.problemas))] };
     }
     if (!ANCHOS.every((a) => d[a]?.pantalla)) return { medida: false, problemas: [] };
     const ia = await revisarVista([{ texto: instruccionCambio(el) }], antes, d, '', []);
     return { medida: !ia.error && ia.se_ve, problemas: ia.ok ? [] : (ia.problemas.length ? ia.problemas : ['los colores no se ven como la paleta que elegiste']) };
   };
   const cierre = (sitio) => { const vers = versionesDe(sitio, e.brief); const l = letraActiva(sitio, e.brief); return vers.length > 1 ? ` (versión *${l}*)` : ''; };
-  const guardado = (dz) => (el.tipo === 'letra' ? (el.valor.disenador ? !dz?.fuentes : dz?.fuentes?.titulos === el.valor.titulos && dz?.fuentes?.cuerpo === el.valor.cuerpo) : null);
+  const guardado = (dz) => (el.tipo === 'letra' && el.valor.parte ? (el.valor.disenador ? null : (['menu', 'botones'].includes(el.valor.parte) ? dz?.letras_partes?.[el.valor.parte] : dz?.fuentes?.[el.valor.parte === 'titulos' ? 'titulos' : 'cuerpo']) === el.valor.familia) : el.tipo === 'letra' ? (el.valor.disenador ? !dz?.fuentes : dz?.fuentes?.titulos === el.valor.titulos && dz?.fuentes?.cuerpo === el.valor.cuerpo) : null);
 
   if (queja && guardado(sv.contenido?.diseno) !== false) {
     const r = await mirar(sv).catch(() => ({ medida: false, problemas: [] }));
@@ -506,6 +511,7 @@ async function aplicarMarcaRevisada(c, e, sv) {
     console.error('[cambios vivo] marca restaurada', c.id, err);
     return noPude(c, e, { error: String(err.message || err).slice(0, 500), no_pude: [`poner ${que.replace(/\*/g, '')}`] });
   }
+  if (r.sinParte) { await escribir(nuevo, e, { diseno: sv.contenido?.diseno ?? null }, { deshacer: true }); return PASA_AL_EDITOR; }
   nuevo = (await porId(nuevo.id)) || nuevo;
   const vista = { ok: !r.problemas.length, revisada: r.medida, problemas: r.problemas };
   await guardar(c.id, { estado: 'aplicado', resultado: { marca: el, vista, ...(queja ? { queja: true } : {}) } });
@@ -526,7 +532,13 @@ export async function aplicarCambioVivo(c, e, sv) {
   const fallo = (cc, ee, res) => noPude(cc, ee, res, { silencioso: auto });
   await guardar(c.id, { sitio_id: sv.id });
   // Paleta o letra elegida con las imágenes: se aplica exacta y se revisa en la página, sin pasar por el planeador.
-  if (c.pedidos?.[0]?.marca) return aplicarMarcaRevisada(c, e, sv);
+  if (c.pedidos?.[0]?.marca) {
+    const r = await aplicarMarcaRevisada(c, e, sv);
+    if (r !== PASA_AL_EDITOR) return r;
+    c.pedidos = [{ ...c.pedidos[0], marca: undefined, texto: instruccionCambio(c.pedidos[0].marca) }];
+    await guardar(c.id, { pedidos: c.pedidos });
+    sv = (await porId(sv.id)) || sv;
+  }
   let act = await estadoActual(e, sv);
   const conv = await conversacion(e, sv);
   const fuentes = `${c.pedidos.map((p) => p.texto).join('\n')}\n${conv.cliente}\n${JSON.stringify(act.contenido)}`.replace(/\\n/g, '\n');

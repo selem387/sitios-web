@@ -5,7 +5,7 @@
 /**
  * Corre DENTRO de la página (page.evaluate). Sin cierres ni imports: se serializa tal cual.
  * @param {{selectores?: string[], reglas?: string, reglasAntes?: string}} a
- * @returns {{cajas: Object<string, {existe:boolean, n:number, ancho?:number, alto?:number, visible?:boolean}>, huerfanas: Array<{selector:string, pista:string|null}>, letras: {titulos: Array<{letra:string, cargada:boolean, n:number, ejemplo:string}>, textos: Array}}}
+ * @returns {{cajas: Object<string, {existe:boolean, n:number, ancho?:number, alto?:number, visible?:boolean}>, huerfanas: Array<{selector:string, pista:string|null}>, letras: {titulos: Array<{letra:string, cargada:boolean, n:number, ejemplo:string}>, textos: Array, menu: Array, botones: Array}}}
  */
 export function analizarEnPagina(a) {
   const PSEUDO = /::?(before|after|hover|focus-within|focus-visible|focus|active|visited|link|placeholder|marker|selection|first-line|first-letter|target|checked|disabled|enabled|backdrop|-webkit-[\w-]+|-moz-[\w-]+)(\([^)]*\))?/gi;
@@ -92,6 +92,18 @@ export function analizarEnPagina(a) {
     }
     return [...m.values()].sort((a, b) => b.n - a.n);
   };
-  const letras = { titulos: conLetra('h1, h2', 1), textos: conLetra('p, li, blockquote, figcaption', 12) };
+  // El menú y los botones: el texto que se ve dentro, venga directo o en una etiqueta de adentro. En celular el menú suele
+  // estar guardado detrás de un botón: si no se ve ninguno, se lee con qué letra se va a pintar al abrirlo.
+  const deParte = (sel) => {
+    const m = new Map(), todos = [...document.querySelectorAll(sel)].filter((el) => !el.closest('footer') && !el.querySelector('img') && (el.textContent || '').trim());
+    const vistos = todos.filter((el) => { const r = el.getBoundingClientRect(); return r.width && r.height; });
+    for (const el of vistos.length ? vistos : todos) {
+      const letra = limpia(getComputedStyle(el).fontFamily), x = m.get(letra) || { letra, cargada: cargadas.has(letra.toLowerCase()) || !vistos.length, n: 0, ejemplo: el.textContent.replace(/\s+/g, ' ').trim().slice(0, 40) };
+      x.n++; m.set(letra, x);
+    }
+    return [...m.values()].sort((a, b) => b.n - a.n);
+  };
+  const letras = { titulos: conLetra('h1, h2', 1), textos: conLetra('p, li, blockquote, figcaption', 12),
+    menu: deParte('header nav a, nav[aria-label="Secciones"] a, nav[aria-label="Menú"] a, nav[aria-label="Principal"] a, nav[aria-label="Índice"] a, .barra nav a, [id*="menu"] nav a'), botones: deParte('button:not(header *), [class*="btn"], [class*="boton"]') };
   return { cajas, huerfanas, letras };
 }

@@ -311,6 +311,13 @@ export function sinLetraCss(css = '') {
  * completa en diseno.paleta; la letra va en diseno.fuentes. "Que lo decida el diseñador" quita el cambio.
  * @returns el sitio actualizado
  */
+/** La pareja de letras con la que nació el diseño que trabaja. */
+export function parDelDiseno(sv, brief) {
+  const act = letraActiva(sv, brief);
+  const f = disenoElegido({ ...brief, marca: { ...brief.marca, propuestas: { ...brief.marca?.propuestas, elegido: act } } })?.fuentes;
+  return f?.titulos ? { titulos: f.titulos, cuerpo: f.cuerpo } : null;
+}
+
 export async function aplicarMarcaVersion(sv, brief, { tipo, valor }) {
   let paleta = null;
   if (tipo !== 'letra' && !valor.disenador) {
@@ -330,8 +337,24 @@ export async function aplicarMarcaVersion(sv, brief, { tipo, valor }) {
   return modificarContenido(sv.id, (k, fila) => {
     const dz = { ...(k.diseno || {}) };
     if (tipo === 'letra') {
-      if (valor.disenador) delete dz.fuentes; else dz.fuentes = { titulos: valor.titulos, cuerpo: valor.cuerpo };
-      if (dz.css) dz.css = sinLetraCss(dz.css);
+      if (valor.parte) {
+        // Solo una parte: el menú y los botones llevan su propia letra; títulos y textos cambian su mitad de la pareja.
+        if (['menu', 'botones'].includes(valor.parte)) {
+          const lp = { ...(dz.letras_partes || {}) };
+          if (valor.disenador) delete lp[valor.parte]; else lp[valor.parte] = valor.familia;
+          if (Object.keys(lp).length) dz.letras_partes = lp; else delete dz.letras_partes;
+        } else {
+          const base = dz.fuentes || (valor.actual?.titulos ? { titulos: valor.actual.titulos, cuerpo: valor.actual.cuerpo } : null);
+          if (!base) throw new Error('no se sabe con qué letra va hoy la página');
+          const k2 = valor.parte === 'titulos' ? 'titulos' : 'cuerpo';
+          const orig = valor.disenador ? parDelDiseno(fila, brief) : null;
+          if (!valor.disenador || orig?.[k2]) dz.fuentes = { ...base, [k2]: valor.disenador ? orig[k2] : valor.familia };
+        }
+      } else {
+        delete dz.letras_partes; // "toda la página" incluye el menú y los botones
+        if (valor.disenador) delete dz.fuentes; else dz.fuentes = { titulos: valor.titulos, cuerpo: valor.cuerpo };
+        if (dz.css) dz.css = sinLetraCss(dz.css);
+      }
     } else if (valor.disenador) delete dz.paleta;
     else {
       dz.paleta = paleta;
@@ -469,6 +492,8 @@ export async function renderSitio(sv, { previa = false, letra = null, sinTextos 
   if (dz.fuentes?.titulos && dz.fuentes?.cuerpo) { const { conLetraElegida } = await import('../generador/letra_elegida.js'); html = conLetraElegida(html, dz.fuentes); }
   const css = dz.css;
   if (css) html = html.replace('</head>', () => `<style id="ajustes">${String(css).replace(/<\/style/gi, '')}</style></head>`);
+  // La letra de una sola parte (menú, botones) va al final: es lo último que eligió para ese lugar.
+  if (dz.letras_partes) { const { conLetraPartes } = await import('../generador/letra_elegida.js'); html = conLetraPartes(html, dz.letras_partes); }
   for (const k of cache.keys()) if (k.startsWith(`${sv.id}:`) && !k.startsWith(`${sv.id}:${sv.version}:`)) cache.delete(k);
   cache.set(clave, html);
   if (otra || sinTextos) return html;

@@ -5,7 +5,7 @@
 // el diseñador) y se aplica a todas las propuestas (generador/propuestas_html.js).
 import { config } from '../config.js';
 import { esNegativa } from './requisitos.js';
-import { opcionesPaleta, opcionesFuente, htmlPaletas, htmlFuentes, leerRespuesta, porQueFuente, paletaDeLogo, nombresColores, coloresVisibles } from '../generador/seleccion_marca.js';
+import { opcionesPaleta, opcionesFuente, opcionesLetraParte, htmlLetrasParte, htmlPaletas, htmlFuentes, leerRespuesta, porQueFuente, paletaDeLogo, nombresColores, coloresVisibles } from '../generador/seleccion_marca.js';
 import { nombreColor } from '../generador/asesor_color.js';
 import { ajustarContraste, wcag } from '../generador/tipo_color.js';
 import { resolverSubtipo } from './subtipo.js';
@@ -178,6 +178,25 @@ export async function mandarFuentes(b, sel, deps = DEPS) {
     `${rec ? `Te recomiendo la *${rec.letra}*: ${porQueFuente(rec)}.\n\n` : ''}¿Cuál te gusta más? Respóndeme con la letra. Si quieres ver otras, escribe *más*; si prefieres que lo decida el diseñador, la *${f.disenador}*.`,
   ];
   return { textos, media: url ? [{ url, caption: 'Letras para tu página' }] : [] };
+}
+
+/** Letras para UNA parte de la página (el menú, los títulos…): sin la que ya tiene, y enseñadas con lo que dice esa parte. */
+export async function mandarLetrasParte(b, sel, deps = DEPS) {
+  const paleta = b.marca?.paleta_elegida?.colores ? b.marca.paleta_elegida : null;
+  const nombre = { menu: 'el menú', titulos: 'los títulos', textos: 'los textos', botones: 'los botones' }[sel.parte];
+  const hoy = sel.letra_actual?.[{ menu: 'menu', titulos: 'titulos', textos: 'cuerpo', botones: 'botones' }[sel.parte]] || null;
+  sel.letras_mostradas = [...new Set([...(sel.letras_mostradas || []), hoy].filter(Boolean))];
+  let f = opcionesLetraParte({ brief: b, paleta, parte: sel.parte, mostradas: sel.letras_mostradas });
+  if (!f.opciones.length) { sel.letras_mostradas = [hoy].filter(Boolean); f = opcionesLetraParte({ brief: b, paleta, parte: sel.parte, mostradas: sel.letras_mostradas }); }
+  sel.fuentes = f;
+  sel.letras_mostradas = [...new Set([...sel.letras_mostradas, ...f.opciones.map((o) => o.titulos)])];
+  const muestra = sel.muestra || { menu: 'Inicio · Servicios · Contacto', titulos: frase(b) || 'Lo que mejor sabemos hacer', textos: 'Así se leen los textos de tu página: claros y cómodos en el celular.', botones: 'Escríbenos' }[sel.parte];
+  const url = await deps.imagen(htmlLetrasParte({ ...f, negocio: negocioDe(b), paleta, muestra, nombre }), 'letras').catch(() => null);
+  const lista = url ? '' : `\n\n${f.opciones.map((o) => `*${o.letra}* · ${o.titulos}`).join('\n')}\n*${f.disenador}* · Dejar la original del diseño`;
+  return { textos: [
+    `${(sel.ronda_fuente || 0) ? 'Aquí van otras' : 'Así se vería cada una'} en ${nombre} 👇${lista}`,
+    `${f.recomendada ? `Te recomiendo la *${f.recomendada}*. ` : ''}${hoy ? `Hoy ${sel.parte === 'menu' ? 'tiene' : 'tienen'} *${hoy}*, por eso no viene en la lista. ` : ''}¿Cuál te gusta más? Lo demás de tu página se queda igual. Si quieres ver otras, escribe *más*.`,
+  ], media: url ? [{ url, caption: `Letras para ${nombre}` }] : [] };
 }
 
 const conMarca = (b, patch) => ({ ...b, marca: { ...(b.marca || {}), ...patch } });

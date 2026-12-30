@@ -47,3 +47,17 @@ export function conLetraElegida(html, par) {
   const hoja = `${yaBaja ? '' : `<link rel="stylesheet" href="${urlFuentes([par]).replace(/&/g, '&amp;')}">`}<style id="letra-elegida">h1:not(footer *),h2:not(footer *){font-family:'${par.titulos}',serif!important}body{font-family:'${par.cuerpo}',sans-serif!important}${reglasAjenas(html, par)}</style>`;
   return html.replace('</head>', () => `${hoja}</head>`);
 }
+
+// Dónde está cada parte en cualquier diseño: el menú de arriba y su versión de celular, y los botones o ligas con forma de botón.
+const DONDE = {
+  menu: ['header nav a', 'header nav button', 'nav[aria-label="Secciones"] a', 'nav[aria-label="Menú"] a', 'nav[aria-label="Principal"] a', 'nav[aria-label="Índice"] a', '.barra nav a', '[id*="menu"] nav a', '[class*="menu-movil"] a'],
+  botones: ['button', '[class*="btn"]', '[class*="boton"]', '[class*="cta"]:is(a,button)'],
+};
+/** La letra elegida para una sola parte de la página: {menu, botones}. Lo demás no se toca. */
+export function conLetraPartes(html, partes = {}) {
+  const puestas = Object.entries(partes).filter(([k, f]) => DONDE[k] && f);
+  if (!puestas.length) return html;
+  const faltan = puestas.map(([, f]) => f).filter((f) => !html.includes(`family=${encodeURIComponent(f).replace(/%20/g, '+')}`));
+  const css = puestas.map(([k, f]) => `:is(${DONDE[k].join(',')}):not(footer *):not(#x#x){font-family:'${f}',sans-serif!important}`).join('');
+  return html.replace('</head>', () => `${faltan.length ? `<link rel="stylesheet" href="${urlFuentes(faltan.map((f) => ({ titulos: f, cuerpo: f }))).replace(/&/g, '&amp;')}">` : ''}<style id="letra-partes">${css}</style></head>`);
+}

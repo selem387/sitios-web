@@ -41,7 +41,7 @@ function conDireccion(brief, dominio) {
  * los avisos del editor ("¿me explicas de otra forma…?") nunca lo son (30-dic-2026, caso Tacuara: se volvía a mandar la
  * de otro cambio). Si se la acaba de mandar en sus últimos mensajes, no se repite.
  */
-async function ultimaPregunta(entrevistaId) {
+export async function ultimaPregunta(entrevistaId, { aunqueReciente = false } = {}) {
   const ms = await db.ultimosMensajes(entrevistaId, 30).catch(() => []);
   const deAri = ms.filter((x) => x.rol === 'agente' && x.tipo !== 'imagen');
   const parrafo = (t) => String(t || '').split(/\n\s*\n/).filter((x) => x.includes('?')).at(-1)?.trim() || null;
@@ -54,7 +54,7 @@ async function ultimaPregunta(entrevistaId) {
       && !/^(Listo ✅|Seguimos 👇|Mientras, seguimos)|Ya quedó|No pude|Recarga|Cuando decidas|me quedo con|Ahora estamos trabajando|Vamos con la opción|Ya estamos con la|Anoté \*|Respóndeme con la letra|escribe \*más\*/.test(x.contenido));
     p = parrafo(m?.contenido);
   }
-  if (!p || deAri.slice(-3).some((x) => x.contenido?.includes(p))) return null;
+  if (!p || (!aunqueReciente && deAri.slice(-3).some((x) => x.contenido?.includes(p)))) return null;
   return p;
 }
 // Se disparan al cruzar B6 hacia adelante, aunque Ari se haya saltado B6 (antes, saltar de B5 a B7 nunca mandaba propuestas).
@@ -381,6 +381,7 @@ async function atenderBase(e, brief, { texto = '', huboMedia = false, clavesNuev
       const m = await atenderMostradas(e, brief, p, { texto, clavesNuevas });
       if (m?.responder) return { ...m, seguirConAri: false };
       if (m?.accion === 'reenviar') return reenviar();
+      if (m?.accion === 'mostrar_marca') return { abrirMarca: { tipo: m.tipo }, brief, seguirConAri: false };
       if (m?.accion === 'publicar') {
         const disp = (p.opciones || []).map((o) => o.etiqueta || o.letra);
         const nb = m.dominio ? conDireccion(brief, m.dominio) : brief;
@@ -492,19 +493,8 @@ async function atenderBase(e, brief, { texto = '', huboMedia = false, clavesNuev
     if (!m || m.accion === 'seguir') return { responder: null, brief, seguirConAri: true };
     if (m.accion === 'encolar' || (m.accion === 'elegir' && m.letra !== activa)) {
       // Cambios con la opción ya elegida (11-nov-2026): datos → base, visual → IA sobre el sitio armado desde la base.
-      const sv = await asegurarSitioVivo(e, brief);
-      if (sv) {
-        const { registrarPedido } = cambios;
-        const o = (p.opciones || []).find((x) => (x.etiqueta || x.letra) === activa);
-        if (m.accion === 'encolar') await clasificarImagenesPedido(e, clavesNuevas, { texto, urlPagina: o?.url || '' });
-        // Contesta la pregunta sobre su logo: se arregla el archivo aquí, porque el editor no lo puede tocar.
-        if (m.sigue && ult?.pregunta && !ctx.logo && /logo|genera|actual|s[ií]|hazlo|quit/i.test(texto)
-          && pideLogoSinHuecos([...(ult.pedidos || []).map((x) => x.texto || ''), ult.pregunta, texto].join('\n'))) ctx.logo = (await logoSinHuecos(e.id).catch(() => 0)) > 0;
-        const rp = await registrarPedido(e.id, m.accion === 'encolar'
-          ? { texto: ctx.logo ? sinPedidoLogo(texto) || (m.sigue ? texto : '') : texto, media: clavesNuevas, sinLogo: ctx.logo, sigue: !!m.sigue }
-          : { texto: `la ${m.letra}`, media: [], sigue: false });
-        if (m.sigue) await db.evento(e.id, 'respuesta_a_editor', { texto: texto.slice(0, 300), logo: ctx.logo }).catch(() => {});
-        const aviso = rp.enCurso ? 'Estoy terminando el cambio anterior 👍 enseguida hago este y te aviso aquí.' : !rp.nuevo ? 'Lo sumo al cambio que estoy haciendo 👍' : 'Ya lo estoy haciendo 👍 En 1 o 2 minutos te mando aquí la liga para que lo veas.';
+      const aviso = await encolarCambio(e, brief, { texto, claves: clavesNuevas, sigue: !!m.sigue, diseno: m.accion === 'elegir' ? m.letra : null, ctx });
+      if (aviso) {
         const q = m.sigue ? null : await ultimaPregunta(e.id);
         return { responder: { textos: q ? [aviso, `Mientras, seguimos 👇\n\n${q}`] : [aviso] }, brief, seguirConAri: false };
       }
@@ -574,8 +564,30 @@ export async function iniciarPropuestas(e, brief) {
   return { responder: m.salida, brief: { ...brief, marca: { ...brief.marca, propuestas: m.propuestas } } };
 }
 
+/**
+ * Manda un cambio de su página al editor (o un cambio de diseño, con `diseno`) y dice qué se le contesta. null si no hay página.
+ * El logo se arregla aquí porque el editor no puede tocar ese archivo (3-dic-2026, caso Tacuara).
+ */
+export async function encolarCambio(e, brief, { texto = '', claves = [], sigue = false, diseno = null, ctx = { logo: false } } = {}) {
+  const cambios = await import('./cambios.js');
+  const sv = await asegurarSitioVivo(e, brief);
+  if (!sv) return null;
+  const p = brief.marca?.propuestas || {};
+  const S = await import('../panel/sitios.js');
+  const activa = S.letraActiva(sv, brief);
+  const o = (p.opciones || []).find((x) => (x.etiqueta || x.letra) === activa);
+  if (!diseno) await clasificarImagenesPedido(e, claves, { texto, urlPagina: o?.url || '' });
+  const ult = await cambios.ultimoCambio(e.id).catch(() => null);
+  if (sigue && ult?.pregunta && !ctx.logo && /logo|genera|actual|s[ií]|hazlo|quit/i.test(texto)
+    && pideLogoSinHuecos([...(ult.pedidos || []).map((x) => x.texto || ''), ult.pregunta, texto].join('\n'))) ctx.logo = (await logoSinHuecos(e.id).catch(() => 0)) > 0;
+  const rp = await cambios.registrarPedido(e.id, diseno ? { texto: `la ${diseno}`, media: [], sigue: false }
+    : { texto: ctx.logo ? sinPedidoLogo(texto) || (sigue ? texto : '') : texto, media: claves, sinLogo: ctx.logo, sigue });
+  if (sigue) await db.evento(e.id, 'respuesta_a_editor', { texto: texto.slice(0, 300), logo: ctx.logo }).catch(() => {});
+  return rp.enCurso ? 'Estoy terminando el cambio anterior 👍 enseguida hago este y te aviso aquí.' : !rp.nuevo ? 'Lo sumo al cambio que estoy haciendo 👍' : 'Ya lo estoy haciendo 👍 En 1 o 2 minutos te mando aquí la liga para que lo veas.';
+}
+
 /** Sitio que se arma desde la base con el diseño elegido. Se crea al elegir; marcado para que el aviso de "tu página ya quedó" salga al terminar la entrevista. */
-async function asegurarSitioVivo(e, brief) {
+export async function asegurarSitioVivo(e, brief) {
   try {
     const { crearSitioVivo } = await import('../panel/sitios.js');
     const sv = await crearSitioVivo({ ...e, brief });
