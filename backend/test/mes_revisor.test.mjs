@@ -58,6 +58,9 @@ test('si se oye casi todo el guion, un número escrito de otra forma no rechaza 
   try {
     assert.equal((await V.revisarPieza(pub(), [c], m, { ...mal, oido: 'Hay cosas que no se comparten. Tampoco las papas. Bueno, una sí. Escríbenos y pide la tuya.' })).aprobada, true);
     assert.equal((await V.revisarPieza(pub(), [c], m, { ...mal, oido: 'Hay cosas. Escríbenos.' })).aprobada, false);
+    // El nombre propio y la hora se transcriben de otra forma: eso no es una falla de la voz; que falte lo demás, sí.
+    const e = { ...pub(), escenas: [{ foto: '1', pantalla: 'Pan', voz: 'En Escargot Panadería abrimos a las ocho.' }], cta: { titulo: 'Ven', accion: 'Ven', voz: 'Aquí estamos.' } }, suyo = { ...m, nombre: 'Escargot Panadería' };
+    assert.equal((await V.revisarPieza(e, [c], suyo, { ...mal, oido: 'En Scargot panaderia, abrimos a las 8:00. Aquí estamos.' })).aprobada, true); assert.equal((await V.revisarPieza(e, [c], suyo, { ...mal, oido: 'En Escargot Panadería.' })).aprobada, false);
     const otro = await V.revisarPieza(pub(), [c], m, { pedir: juez(), oido: 'Esa donde se habla de trabajo y de paso se arregla todo.' }); assert.equal(otro.aprobada, false, 'aunque la IA lo dé por bueno'); assert.match(otro.motivos[0], /se oye otra cosa/);
   } finally { await fs.rm(dir, { recursive: true, force: true }); }
 });

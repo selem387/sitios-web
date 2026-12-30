@@ -63,6 +63,12 @@ test('30 publicaciones: usa los 21 formatos en uso antes de repetir y nunca dos 
   for (let d = 0; d < 24; d++) assert.ok(!['bn_color', 'elegante'].includes(repartir([una], { fotos: 6, desde: d, junto: ['bn_color', 'elegante'] })[0]));
 });
 
+test('una cuenta larga no se corta en el cierre: va el nombre (Escargot, 30-dic-2026)', () => {
+  const de = (x) => armarPieza(p(), 'bn_color', { ...m, ...x }).cuerpo, larga = de({ nombre: 'Escargot Panadería Artesanal', contacto: '@escargotpanaderiaartesanal' });
+  assert.equal(larga.escenas.at(-1).visual.datos.dato, 'Escargot Panadería Artesanal'); assert.equal(larga.cta.dato, 'Escargot Panadería Artesanal');
+  for (const c of ['@burgersol', 'Calle 53 504, Centro', '999 123 4567', '']) assert.equal(de({ contacto: c }).escenas.at(-1).visual.datos.dato, c);
+});
+
 test('cada formato arma un pedido completo con las fotos y los colores del negocio, sin imágenes de IA', () => {
   const q = p({ escenas: [1, 2, 3, 4].map((i) => ({ foto: String(i), pantalla: `Texto *${i}*`, voz: `Voz de la escena ${i} aquí.` })) });
   for (const f of FORMATOS) {
