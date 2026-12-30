@@ -147,6 +147,9 @@ test('el acercamiento no le corta la cara a nadie, con dos personas no va un tí
   assert.deepEqual(armarPieza(p('1'), 'cine', m(todas), {}).cuerpo.cortes, { encuadre: false }); assert.equal(armarPieza(p('3'), 'cine', m(todas), {}).cuerpo.cortes, undefined);
   assert.deepEqual(letrerosFuera(p('1'), 'cine', m(todas)), []); assert.deepEqual(letrerosFuera(p('2'), 'cine', m(todas)), [0]);
   const fin = (mas) => armarPieza(p('3'), 'motion_elegante_45', m(todas, mas), {}).cuerpo.escenas.at(-1).apoyo; assert.equal(fin(), 'Salón Sol · 999'); assert.equal(fin({ logo: 'https://x.mx/l.png' }), undefined);
+  // En el álbum el título no se mueve: tampoco va sobre la frente (foto 993 del salón).
+  const f993 = { id: '4', url: 'https://x.mx/4.jpg', ancho: 1520, alto: 1814, cara: { arriba: 0.25, abajo: 0.6 } }, larga = { ...p('4'), escenas: [{ foto: '4', pantalla: '¿Semanas, meses o *años*?', voz: 'uno' }] };
+  assert.deepEqual(letrerosFuera(larga, 'album', m([f993])), [0]); assert.deepEqual(letrerosFuera(larga, 'elegante', m([f993])), []);
   assert.deepEqual(C.franja({ hay: true, arriba: 8, abajo: 50, varias: true }), { arriba: 0.08, abajo: 0.5, varias: true });
   const f = [{ id: '998', url: 'a' }]; await C.verCaras(f, { pedir: async () => ({ data: { id: '998', hay: false, arriba: 0, abajo: 0 } }) }); assert.equal(f[0].cara, null, 'una sola foto contestada sin lista');
 });
@@ -158,5 +161,6 @@ test('los 23 textos del salón corregidos a mano: uno por lugar, sin repetir tem
   assert.equal(ponerAMano(pubs, l).length, 23); for (const p of pubs) { if (REHACER.van.includes(p.n)) assert.ok(p.estado === 'pendiente' && p.dia === p.n && !p.revisor.agotada && p.revisor.guion === p.a_mano); else assert.deepEqual(p, antes[p.n - 1]); }
   // La segunda tanda: los mismos textos de las 14 que no pasaron ya hechas, con otras fotos y su estilo escogido.
   const l2 = JSON.parse(await (await import('node:fs/promises')).readFile(new URL('../src/prospectos/ensayo_textos_2.json', import.meta.url), 'utf8')), sin = (p) => [p.n, p.texto, p.cta, p.escenas.map((e) => [e.pantalla, e.voz])];
-  assert.equal(l2.length, 14); for (const p of l2) { assert.deepEqual(sin(p), sin(l.find((x) => x.n === p.n))); assert.ok(FORMATOS.some((f) => f.clave === p.formato && f.tipo === 'video_spec' && !f.retirado && f.min <= 3), p.formato); }
+  const l3 = JSON.parse(await (await import('node:fs/promises')).readFile(new URL('../src/prospectos/ensayo_textos_3.json', import.meta.url), 'utf8')); assert.deepEqual(l3.map((p) => p.n), [3, 16, 30]);
+  assert.equal(l2.length, 14); for (const p of [...l2, ...l3]) { assert.deepEqual(sin(p), sin(l.find((x) => x.n === p.n))); assert.ok(FORMATOS.some((f) => f.clave === p.formato && f.tipo === 'video_spec' && !f.retirado && f.min <= 3), p.formato); }
 });

@@ -96,8 +96,9 @@ export function tapa(clave, p, i, fotos) {
   const f = de(i), x = f && enPantalla(clave, f, i);
   // Con dos caras, quien arma el video solo cuida la principal y sube el título encima de ella: justo donde está la otra persona (el peluquero detrás de la clienta).
   if (f?.cara.varias && !FIJAS.has(clave)) return true;
+  // En estos el título no se mueve de su lugar. La cara se mide desde las cejas, más o menos: la frente también cuenta (el del álbum quedaba sobre ella).
+  if (FIJAS.has(clave)) return Boolean(x) && toca([x[0] - (x[1] - x[0]) * 0.35, x[1]], 300, 300 + alto);
   if (!toca(x, 300, 300 + alto)) return false;
-  if (FIJAS.has(clave)) return true;
   // En estos el título se aparta solo si cabe encima de la cara o entre la cara y los subtítulos: la misma cuenta que hace quien arma el video.
   const h = x[1] - x[0], arriba = x[0] - h * 0.35 - 50, abajo = x[1] + h * 0.15 + 50;
   return !(arriba - 20 - alto >= 190 || abajo + 30 + alto <= 1300);

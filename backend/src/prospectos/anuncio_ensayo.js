@@ -131,6 +131,8 @@ export const A_MANO = { clave: 'anuncio_ensayo_a_mano_1', cel: '0000000014' };
 /** Las 14 que otro revisor no aprobó ya con su video (30-dic-2026): el acercamiento les cortaba los ojos, el título caía sobre el peluquero o la foto contradecía lo que decía. Mismos
  * textos, con otras fotos y otro estilo; se hacen dentro de los mismos 60 centavos. Mientras, se queda puesto el video que ya tenían. */
 export const OTRAS_FOTOS = { clave: 'anuncio_ensayo_a_mano_2', cel: '0000000014', archivo: 'ensayo_textos_2.json', rehacer: true };
+/** Las 3 que faltaban de esas 14: el título del álbum sobre la frente y un acercamiento que cortaba a la clienta del fondo. */
+export const ULTIMAS = { ...OTRAS_FOTOS, clave: 'anuncio_ensayo_a_mano_3', archivo: 'ensayo_textos_3.json' };
 /** rehacer: el mes ya terminó y estas ya tienen video. */
 export async function ponerTextos({ clave, cel, textos = null, archivo = 'ensayo_textos.json', rehacer = false } = A_MANO, { log = console.log } = {}) {
   const f = (await pdb.q(`SELECT m.id, m.publicaciones, m.estado, n.folio FROM prospeccion.anuncios a JOIN prospeccion.meses m ON m.negocio_id=a.negocio_id JOIN prospeccion.negocios n ON n.id=a.negocio_id WHERE a.cel=$1 AND a.ensayo ORDER BY a.id DESC, m.mes DESC LIMIT 1`, [cel])).rows[0];
