@@ -216,10 +216,10 @@ async function mandar(n, m, { avisar, segundoPlano, enviar = ycloud, portada }) 
   }
   console.log(`[ver] ${n.folio} ${n.nombre}: le salieron sus ${tanda.length} páginas`);
   // Ya salió: si algo de esto falla queda en el registro, pero no se manda otra vez.
-  await anotar(n, { destino, texto, detalle: { ...detalle, error: null, entrega: null, sin_confirmar: null, publicaciones: null, ycloud_id: r?.id || null, enviado: new Date().toISOString() } }).catch((e) => console.error('[ver] anotar', n.folio, e.message));
+  const quedo = await anotar(n, { destino, texto, detalle: { ...detalle, error: null, entrega: null, sin_confirmar: null, publicaciones: null, ycloud_id: r?.id || null, enviado: new Date().toISOString() } }).then(() => true, (e) => console.error('[ver] anotar', n.folio, e.message));
   await avisar(n, [`✅ *${n.nombre}* escribió "${PALABRA}" y ya le salieron sus ${tanda.length} páginas. En unos segundos le sale también el enlace a sus 30 publicaciones.`, 'Desde aquí le contestas tú por WhatsApp Business. Lo que escriba te llega también aquí.']);
-  if (!r?.id) return avisar(n, [sinEnlace(n)]);
-  segundoPlano(() => comprobar(n, r.id, avisar));
+  if (r?.id) segundoPlano(() => comprobar(n, r.id, avisar));
+  if (!r?.id || !quedo) return avisar(n, [sinEnlace(n)]);
   segundoPlano(() => mandarPublicaciones(n, r.id, destino, { avisar, enviar }));
 }
 
@@ -228,8 +228,9 @@ async function mandar(n, m, { avisar, segundoPlano, enviar = ycloud, portada }) 
 /** Las portadas pesan más y tardan más en llegar: el enlace espera a que WhatsApp las entregue, y si no lo confirma sale de todos modos. */
 export const TURNO = { cada: 3000, veces: 7 };
 const sinEnlace = (n) => `⚠️ A *${n.nombre}* no le salió el enlace a sus publicaciones. Las ve al elegir una de sus páginas; si las quiere ver antes, mándale tú su liga desde Negocios.`;
+const quizaEnlace = (n) => `⚠️ No se sabe si a *${n.nombre}* le llegó el enlace a sus publicaciones. Pregúntale en la llamada; si no lo ve, al elegir una de sus páginas le salen.`;
 /** Una sola vez por carrusel (id = el suyo en YCloud): se aparta antes de mandar, en envios.detalle.publicaciones. Si algo falla no toca el carrusel, que ya le llegó. */
-async function mandarPublicaciones(n, id, destino, { avisar, enviar = ycloud, turno = TURNO }) {
+async function mandarPublicaciones(n, id, destino, { avisar, enviar = ycloud, turno = TURNO, comprueba = true }) {
   const { estadoMensaje } = await import('./sin_whatsapp.js');
   for (let i = 0; i < turno.veces; i++) {
     const e = String((await estadoMensaje(id).catch(() => null))?.status || '').toLowerCase();
@@ -242,7 +243,7 @@ async function mandarPublicaciones(n, id, destino, { avisar, enviar = ycloud, tu
   if (!(await queda('enviando', null))) return;
   let r = null;
   try {
-    // completo: aprobadas y las 30. Si mientras tanto dejaron de verse, no sale un enlace vacío.
+    // completo: a la vista del negocio y las 30. Si mientras tanto dejaron de verse, no sale un enlace vacío.
     const mes = await (await import('./recorrido.js')).mesDelNegocio(n);
     if (!mes?.completo) throw new Error('sus 30 publicaciones no están a la vista');
     r = await enviar(cuerpoPublicaciones(destino, mes.liga));
@@ -251,20 +252,26 @@ async function mandarPublicaciones(n, id, destino, { avisar, enviar = ycloud, tu
   } catch (e) {
     console.error('[ver] enlace a publicaciones', n.folio, e.message);
     await queda('error', 'enviando');
-    return avisar(n, [sinEnlace(n)]);
+    // YCloud no contestó: pudo haber salido.
+    return avisar(n, [/^YCloud [45]\d\d|a la vista/.test(e.message) ? sinEnlace(n) : quizaEnlace(n)]);
   }
   await queda('enviado', 'enviando');
   // YCloud lo acepta y a veces falla después.
-  if (!r?.id) return;
+  if (!r?.id || !comprueba) return;
   await new Promise((ok) => setTimeout(ok, ESPERAS[0]).unref?.());
   if (String((await estadoMensaje(r.id).catch(() => null))?.status || '').toLowerCase() === 'failed' && await queda('error', 'enviado')) { console.error('[ver] el enlace no se entregó', n.folio); await avisar(n, [sinEnlace(n)]); }
 }
-/** Un reinicio entre las portadas y el enlace: se manda en la pasada siguiente. Pasados 10 minutos ya no, para que no le llegue de la nada. → cuántos. */
+/** Un reinicio entre las portadas y el enlace: se manda en la pasada siguiente. Pasados 10 minutos ya no, para que no le llegue de la nada: lo sabe
+ *  quien lo lleva, igual que si se cortó justo al mandarlo. → cuántos se retomaron. */
 export async function revisarPublicaciones({ avisar, desde = '1 minute', ...deps } = {}) {
   await migrar();
-  const l = (await pdb.q(`SELECT n.*, v.destino AS a_donde, v.detalle->>'ycloud_id' AS mensaje_id FROM prospeccion.envios v JOIN prospeccion.negocios n ON n.id=v.negocio_id WHERE v.canal='whatsapp' AND v.paso=0 AND v.detalle->>'carrusel'=$1 AND NOT n.baja
+  const perdidos = (await pdb.q(`WITH p AS (SELECT id, detalle->>'publicaciones' AS que FROM prospeccion.envios WHERE canal='whatsapp' AND paso=0 AND detalle->>'carrusel'=$1 AND detalle ? 'publicaciones' AND detalle->>'entrega' IS DISTINCT FROM 'failed'
+      AND (detalle->>'enviado')::timestamptz > now() - interval '1 day' AND ((detalle->>'publicaciones' IS NULL AND (detalle->>'enviado')::timestamptz < now() - interval '10 minutes') OR (detalle->>'publicaciones'='enviando' AND (detalle->>'enviado')::timestamptz < now() - interval '15 minutes')) FOR UPDATE SKIP LOCKED)
+    UPDATE prospeccion.envios v SET detalle=v.detalle || '{"publicaciones":"error"}' FROM p, prospeccion.negocios n WHERE v.id=p.id AND n.id=v.negocio_id RETURNING n.*, p.que`, [PALABRA])).rows;
+  for (const n of perdidos) if (!n.baja) await avisar(n, [n.que ? quizaEnlace(n) : sinEnlace(n)]).catch((e) => console.error('[ver] aviso', n.folio, e.message));
+  const i = await interruptores(), l = (await pdb.q(`SELECT n.*, v.destino AS a_donde, v.detalle->>'ycloud_id' AS mensaje_id FROM prospeccion.envios v JOIN prospeccion.negocios n ON n.id=v.negocio_id WHERE v.canal='whatsapp' AND v.paso=0 AND v.detalle->>'carrusel'=$1 AND NOT n.baja
     AND v.detalle ? 'publicaciones' AND v.detalle->>'publicaciones' IS NULL AND v.detalle->>'ycloud_id' IS NOT NULL AND v.detalle->>'entrega' IS DISTINCT FROM 'failed' AND (v.detalle->>'enviado')::timestamptz BETWEEN now() - interval '10 minutes' AND now() - $2::interval ORDER BY v.id LIMIT 20`, [PALABRA, desde])).rows;
-  for (const n of l) await mandarPublicaciones(n, n.mensaje_id, n.a_donde, { avisar, turno: { cada: 0, veces: 1 }, ...deps }).catch((e) => console.error('[ver] enlace', n.folio, e.message));
+  for (const n of l) if (n.prueba ? i.ver_prueba : i.ver_carrusel) await mandarPublicaciones(n, n.mensaje_id, n.a_donde, { avisar, turno: { cada: 0, veces: 1 }, comprueba: false, ...deps }).catch((e) => console.error('[ver] enlace', n.folio, e.message));
   return l.length;
 }
 
