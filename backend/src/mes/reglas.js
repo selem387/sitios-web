@@ -46,8 +46,8 @@ const raices = (t, fuera = VACIAS) => new Set(norm(t).split(' ').filter((w) => w
 const ideaDe = (p, fuera) => raices((p.escenas || []).map((e) => `${e.pantalla} ${e.voz}`).join(' '), fuera);
 /** De los 150 guiones escritos y aprobados a mano, casi ninguna pareja del mismo mes llega a 0.4; las que el otro agente marcó como repetidas, sí. */
 export const PARECIDO = 0.4;
-/** Qué parte de lo que dice una ya lo dice la otra, de 0 a 1. */
-export function parecido(a, b, fuera) { const x = ideaDe(a, fuera), y = ideaDe(b, fuera), n = Math.min(x.size, y.size); return n < 8 ? 0 : [...x].filter((w) => y.has(w)).length / n; }
+/** Qué parte de lo que dice una ya lo dice la otra, de 0 a 1. Una lista solo nombra tres cosas: contar una de ellas a fondo no es repetirla, así que ahí se mide contra la más larga. */
+export function parecido(a, b, fuera) { const x = ideaDe(a, fuera), y = ideaDe(b, fuera), n = (a.angulo === 'lista') === (b.angulo === 'lista') ? Math.min(x.size, y.size) : Math.max(x.size, y.size); return n < 8 ? 0 : [...x].filter((w) => y.has(w)).length / n; }
 export const POR_CITA = 2, POR_INVITACION = 4, POR_CIERRE = 2;
 /** "Manda tu foto" cierra bien una publicación; cuando la dicen catorce de treinta, es la misma catorce veces. */
 const PIDE_FOTO = /\b(manda|envia|trae|sube|comparte)\w*\b(?: \w+){0,4} (foto|fotos|captura|imagen)\b|\bfotos?\b(?: \w+){0,8} (manda|envia)(nos)?(la|las)\b/;
@@ -56,9 +56,10 @@ const pideFoto = (p) => PIDE_FOTO.test(norm([...vocesDe(p), p.cta?.titulo, p.cta
 export const mismaCita = (a, b) => { const [x, y] = [norm(a), norm(b)]; return Math.min(x.split(' ').length, y.split(' ').length) >= 4 && (x.includes(y) || y.includes(x)); };
 /** "Etiqueta al que siempre llega tarde" cita un dato cualquiera: lo que cuenta es la gente, no ese dato. En las demás, la cita es de lo que tratan. */
 export const deSuDato = (x) => !['etiqueta', 'reto', 'pregunta', 'comparacion', 'ocasion', 'para_quien'].includes(x.angulo);
-/** Por qué ya hay otra igual en el mes. oferta: el texto de la promoción confirmada de la que habla; cada una lleva dos al mes y las dos dicen sus mismos datos, así que esas palabras no cuentan. → [motivos] */
-export function repetida(p, previas = [], { oferta = '' } = {}) {
-  const suyas = new Set(norm(oferta).split(' ').filter(Boolean)), mal = [], igual = previas.map((x) => ({ x, v: parecido(p, x, suyas) })).sort((a, b) => b.v - a.v)[0];
+/** Por qué ya hay otra igual en el mes. oferta: el texto de la promoción confirmada de la que habla; cada una lleva dos al mes y las dos dicen sus mismos datos, así que esas palabras no cuentan.
+ * de: el nombre y el giro del negocio, que la voz dice en casi todas para que se entienda sola. → [motivos] */
+export function repetida(p, previas = [], { oferta = '', de = '' } = {}) {
+  const suyas = new Set(norm(`${oferta} ${de}`).split(' ').filter(Boolean)), mal = [], igual = previas.map((x) => ({ x, v: parecido(p, x, suyas) })).sort((a, b) => b.v - a.v)[0];
   if (igual?.v >= PARECIDO) mal.push(`repite la idea de otra ("${igual.x.tema}"): cuenta otra cosa`);
   if (deSuDato(p) && previas.filter((x) => deSuDato(x) && mismaCita(p.fuente?.cita, x.fuente?.cita)).length >= POR_CITA) mal.push(`ya hay ${POR_CITA} que salen de "${p.fuente.cita}": parte de otro dato`);
   if (pideFoto(p) && previas.filter(pideFoto).length >= POR_INVITACION) mal.push(`ya hay ${POR_INVITACION} que piden mandar una foto: invita a otra cosa`);
@@ -96,7 +97,7 @@ export function reglas(p, m, { previas = [], datos = '' } = {}) {
   const ajenas = m.belleza ? etiquetas(p.texto).map((x) => norm(x)).filter((x) => TRABAJOS.test(x) && !sabe.includes(x)) : [];
   // Una promoción o un precio confirmado, y una fecha local, se explican por mensaje sin que falte nada: su dato es la promoción o la fecha.
   const conDato = p.oferta || ['promocion', 'precio', 'fecha_local'].includes(p.angulo);
-  return [...vozSola(p, m), ...repetida(p, previas, { oferta: ANGULOS_OFERTA.includes(p.angulo) ? m.ofertas?.[0]?.texto : '' }), ...deduce(p, todo, datos), ...(conDato ? [] : sinRespuesta(p)), ...ajenas.map((x) => `el hashtag #${x} es de un servicio que no está en los datos`)];
+  return [...vozSola(p, m), ...repetida(p, previas, { oferta: ANGULOS_OFERTA.includes(p.angulo) ? m.ofertas?.[0]?.texto || '' : '', de: `${m.nombre || ''} ${m.giro || ''}` }), ...deduce(p, todo, datos), ...(conDato ? [] : sinRespuesta(p)), ...ajenas.map((x) => `el hashtag #${x} es de un servicio que no está en los datos`)];
 }
 
 /** "#Merida" y "#DisenoDeColor" con sus acentos y su ñ, como los escribe el negocio. Se corrige solo. */

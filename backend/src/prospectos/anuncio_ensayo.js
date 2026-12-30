@@ -125,6 +125,18 @@ export async function rehacerPublicaciones({ clave, cel, van, quedan } = REHACER
   return a.mes_id;
 }
 
+/** Los textos ya escritos que todavía no tienen video, y lo que va gastado: así otro agente los revisa antes de pagar los videos. No gasta nada. Una vez por clave. */
+export const MOSTRAR = { clave: 'anuncio_ensayo_textos_1', cel: '0000000014' };
+export async function mostrarTextos({ clave, cel } = MOSTRAR, { log = console.log } = {}) {
+  const f = (await pdb.q(`SELECT m.publicaciones, m.gasto, m.estado, m.error FROM prospeccion.anuncios a JOIN prospeccion.meses m ON m.negocio_id=a.negocio_id WHERE a.cel=$1 AND a.ensayo ORDER BY a.id DESC, m.mes DESC LIMIT 1`, [cel])).rows[0];
+  if (!f || f.estado !== 'videos') return null;
+  if (!(await pdb.q(`INSERT INTO prospeccion.config (clave, valor) VALUES ($1, now()::text) ON CONFLICT DO NOTHING RETURNING clave`, [clave])).rows.length) return null;
+  const { textoGasto } = await import('../mes/gasto.js'), van = f.publicaciones.filter((p) => p.estado !== 'lista');
+  for (const p of van) log(`[ensayo textos] ${p.n} ${p.estado} ${p.formato || ''} | ${p.angulo} | ${p.tema} | fuente: ${p.fuente?.cita} | ${(p.escenas || []).map((x) => `[${x.foto}] ${String(x.pantalla).replace(/\*/g, '')} / ${x.voz}`).join(' · ')} | ${p.cta?.titulo} / ${p.cta?.voz} | ${String(p.texto).replace(/\s+/g, ' ')}`);
+  log(`[ensayo textos] ${van.length} sin video; ${f.error || 'sin pausa'}; ${textoGasto(f.gasto)}`);
+  return van.length;
+}
+
 /** Las páginas del café del ensayo, hechas y revisadas otra vez después de corregir el generador: cuánto tardan, cuánto cuestan y cuántas pasan. Una vez por clave.
  * 1: su logo era una tira de la foto de su barra (materiales.js, elegirLogo). */
 export const OTRA_VEZ = { clave: 'anuncio_ensayo_paginas_1', cel: '0000000003' };
