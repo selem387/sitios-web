@@ -62,16 +62,18 @@ export function cuerpoPlantilla(destino, v, texto = '') {
 /** Texto libre (solo dentro de las 24 horas desde el último mensaje del prospecto). */
 export async function enviarTexto(negocio, texto, { de = 'ari' } = {}) {
   await migrarWhatsapp();
-  const destino = (await pdb.q(`SELECT destino FROM prospeccion.envios WHERE negocio_id=$1 AND canal='whatsapp' AND paso=0`, [negocio.id])).rows[0]?.destino;
+  const { destino, desde } = (await pdb.q(`SELECT destino, detalle->>'desde' AS desde FROM prospeccion.envios WHERE negocio_id=$1 AND canal='whatsapp' AND paso=0`, [negocio.id])).rows[0] || {};
   if (!destino) throw new Error('este negocio no tiene WhatsApp de prospección');
   ({ texto } = await conLigaUnica(negocio, { texto }, { canal: 'respuesta' }));
-  const r = await ycloud('/whatsapp/messages/sendDirectly', { from: FROM(), to: `+${destino}`, type: 'text', text: { body: String(texto).slice(0, 4000) } });
+  const r = await ycloud('/whatsapp/messages/sendDirectly', { from: desde ? `+${desde}` : FROM(), to: `+${destino}`, type: 'text', text: { body: String(texto).slice(0, 4000) } });
   await pdb.q(`INSERT INTO prospeccion.wa_mensajes (negocio_id, de, texto, externo) VALUES ($1,$2,$3,$4)`, [negocio.id, de, texto, r.id || null]);
   return r;
 }
 
-/** Texto libre a un número, sin buscar su envío (anuncio.js: a esos negocios no se les ha escrito antes). El que llama guarda el mensaje. */
-export const mandarTexto = (destino, texto) => ycloud('/whatsapp/messages/sendDirectly', { from: FROM(), to: `+${String(destino).replace(/\D/g, '')}`, type: 'text', text: { body: String(texto).slice(0, 4000) } });
+/** Texto libre a un número, sin buscar su envío (anuncio.js: a esos negocios no se les ha escrito antes). El que llama guarda el mensaje. desde: el número nuestro al que escribió, si no es el de siempre. */
+export const mandarTexto = (destino, texto, { desde = null } = {}) => ycloud('/whatsapp/messages/sendDirectly', { from: desde ? `+${desde}` : FROM(), to: `+${String(destino).replace(/\D/g, '')}`,
+  // Con botones, una lista o un video arriba (anuncio_platica.js): el cuerpo ya viene armado.
+  ...(texto?.interactivo ? { type: 'interactive', interactive: texto.interactivo } : { type: 'text', text: { body: String(texto).slice(0, 4000) } }) });
 
 /** Plantilla con nombre propio (seguimiento.js). Fuera de las 24 horas solo se puede escribir con plantilla aprobada. */
 export async function enviarPlantilla(negocioId, destino, nombre, variables, texto) {
@@ -128,8 +130,8 @@ function evento(b) {
 export function leerEntrante(b) {
   const x = evento(b)?.whatsappInboundMessage;
   if (!x?.from) return null;
-  return { de: diez(x.from), texto: textoDe(x), id: x.wamid || x.id || null, nombre: x.customerProfile?.name || null,
-    payload: x.button?.payload || x.interactive?.button_reply?.id || null,
+  return { de: diez(x.from), ...(x.to ? { a: String(x.to).replace(/\D/g, '') } : {}), texto: textoDe(x), id: x.wamid || x.id || null, nombre: x.customerProfile?.name || null,
+    payload: x.button?.payload || x.interactive?.button_reply?.id || x.interactive?.list_reply?.id || null,
     // Llegó tocando un anuncio: WhatsApp dice cuál, solo en ese primer mensaje.
     ...(x.referral ? { anuncio: anuncioDe(x.referral) } : {}),
     ...(fotoDe(x)?.link ? { imagen: { link: fotoDe(x).link, pie: String(fotoDe(x).caption || '').trim() } } : {}) };
@@ -279,6 +281,8 @@ export async function entrante(cuerpo, deps) {
   if (!n) return (await delAnuncio((x) => x.alLlegar(m, { mandar: deps.mandar || mandarTexto, segundoPlano }))) || (await primero(() => ver.desconocido(m))) || { atiende: false };
   if (!(await db.guardar(n.id, 'prospecto', m.texto, m.id))) return { atiende: true, repetido: true };
   await db.actualizar(n.id, { ultimo_entrante: new Date() });
+  // Tocó un botón de la plática del anuncio después de recibir sus 30: "Ver mi página web". Los de videos de antes no son para Ari.
+  if (/^anu:\d+:/.test(m.payload || '') && !n.wa_humano) { segundoPlano(() => delAnuncio((x) => x.alBoton(n, m, { mandar: deps.mandar || mandarTexto, guardar: (t, id) => db.guardar(n.id, 'ari', t, id), avisar }))); return { atiende: true, anuncio: true }; }
   if (!deps.db) import('./ghl_embudo.js').then((g) => g.sincronizarUno(n.id)).catch(() => {});
   segundoPlano(async () => {
     // Carrusel de portadas (24-dic-2026): el mensaje dice "respondan BAJA". Con eso ya no le sale nada más, ni recordatorios ni correos.

@@ -1,18 +1,19 @@
 // Lo que manda el negocio que llega por el anuncio: su Instagram y sus fotos (28-dic-2026). Sebastián, por voz: "dame la liga de tu red social,
 // el nombre de tu cuenta de Instagram, algo así, ¿no?". Se le pide UNA vez, cuando ya se sabe cuál es su negocio, y sin obligarlo: si no manda
-// nada se sigue con lo de Google.
+// nada se sigue con lo de Google. Cómo se le pregunta está en anuncio_platica.js.
 // - Las fotos se bajan al llegar (la liga de WhatsApp caduca) y quedan en su fila. Al hacerle sus páginas pasan a su material, con origen
 //   'anuncio': entran en sus páginas y en sus publicaciones.
 // - Las que llegan cuando ya se están haciendo sus publicaciones, o después de mandarle su liga, también se guardan (origen 'dueno', como las que
 //   sube en su calendario). Después de su liga se le pregunta si se rehacen publicaciones con ellas: solo con el
 //   interruptor 'anuncio_rehacer', que nace apagado (mes/fotos_anuncio.js).
-// - Se espera un poco antes de empezar: ESPERA_MIN sin noticias, CALMA_MIN después de su última foto, y nunca más de ESPERA_MAX.
+// - Se empieza en cuanto confirma cuál es su negocio (30-dic-2026). Si antes de eso ya estaba mandando fotos se le espera: CALMA_MIN después de la
+//   última, y nunca más de ESPERA_MAX.
 // - Su Instagram se usa como si estuviera en su ficha de Google. Leerlo necesita saldo en Apify; mientras no haya, queda guardado.
 import * as pdb from './db.js';
 import { urlFacebook, urlInstagram } from './redes_enriquecer.js';
 import { parecido } from './anuncio_lugares.js';
 
-export const ESPERA_MIN = 15, CALMA_MIN = 5, ESPERA_MAX = 45;
+export const CALMA_MIN = 5, ESPERA_MAX = 45;
 const MIN = 60000;
 const plano = (t) => String(t || '').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '');
 
@@ -74,7 +75,9 @@ export const aTiempo = (a) => ['nombre', 'elegir'].includes(a.estado) || (a.esta
  */
 export async function guardarFoto(a, imagen, { deps = {}, ahora = new Date() } = {}) {
   const F = await import('../mes/fotos_dueno.js'), buf = await (deps.bajar || F.bajarDeWhatsapp)(imagen), n = a.negocio_id ? await pdb.porId(a.negocio_id) : null;
-  if (!aTiempo(a) && n?.entrevista_id) return F.guardarDelAnuncio(n, buf, { deps, ahora });
+  // Mientras ve sus primeras publicaciones las otras 27 no se han escrito: esa foto todavía entra en ellas (mes/generar.js, soltar).
+  const entra = Boolean(n) && (await pdb.q(`UPDATE prospeccion.meses SET adelanto = adelanto || '{"fotos":true}' WHERE negocio_id=$1 AND adelanto IS NOT NULL AND adelanto->>'suelto_en' IS NULL RETURNING id`, [n.id]).catch((e) => { if (e.code === '42P01' || e.code === '42703') return { rows: [] }; throw e; })).rows.length > 0;
+  if (!aTiempo(a) && !entra && n?.entrevista_id) return F.guardarDelAnuncio(n, buf, { deps, ahora });
   const fila = (await pdb.q('SELECT fotos FROM prospeccion.anuncios WHERE id=$1', [a.id])).rows[0]?.fotos || [], foto = await F.revisarFoto(buf, { deps });
   if (fila.some((f) => f.clave === foto.clave)) return { ok: true, ya: true, k: fila.length };
   if (fila.length >= F.MAX_FOTOS) return { ok: true, ya: true, k: fila.length };
@@ -82,7 +85,8 @@ export async function guardarFoto(a, imagen, { deps = {}, ahora = new Date() } =
   await pdb.q('UPDATE prospeccion.anuncios SET fotos = fotos || $2::jsonb, actualizado=now() WHERE id=$1', [a.id, JSON.stringify([{ clave: foto.clave, url, en: ahora.toISOString() }])]);
   // Mandó fotos: se le da un momento más por si vienen otras, sin pasar del máximo.
   await pdb.q(`UPDATE prospeccion.anuncios SET espera_hasta = least($2::timestamptz, pedido_en + $3::int * interval '1 minute') WHERE id=$1 AND espera_hasta IS NOT NULL AND empezo_en IS NULL`, [a.id, new Date(+ahora + CALMA_MIN * MIN), ESPERA_MAX]);
-  return { ok: true, primera: !ultima || ahora - new Date(ultima) > 3600e3, k: fila.length + 1 };
+  if (entra) await pasarFotos(n);
+  return { ok: true, primera: !ultima || ahora - new Date(ultima) > 3600e3, k: fila.length + 1, entra: entra || aTiempo(a) };
 }
 
 /** De las que mandó: cuántas, cuántas sirvieron y en cuántas de sus publicaciones salen. m: su mes. → null si no mandó */

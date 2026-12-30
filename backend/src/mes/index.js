@@ -1,7 +1,7 @@
 // Publicaciones del mes: qué se encarga y cuándo corre (22-dic-2026).
 // Se encarga al tocar "Aprobar propuestas" y corre de fondo, un negocio a la vez. Nada de aquí le escribe a nadie.
 import * as pdb from '../prospectos/db.js';
-import { encargar, encargarPrimero, migrar, preparar, mesSiguiente, escritosDe, alistar, reabrirCorregidos, reabrirSiCambio, reabrirSinOir, haciendose, conservar, versionDe } from './generar.js';
+import { encargar, encargarPrimero, migrar, preparar, mesSiguiente, escritosDe, alistar, reabrirCorregidos, reabrirSiCambio, reabrirSinOir, haciendose, conservar, soltar, versionDe } from './generar.js';
 import { encendido } from '../prospectos/automaticos.js';
 import * as Lote from './lote.js';
 import * as Rehacer from './regenerar.js';
@@ -59,7 +59,7 @@ async function frenados() {
 export async function siguiente({ enEspera = EN_ESPERA, sinGuiones = false } = {}) {
   await migrar();
   return (await pdb.q(`SELECT m.* FROM prospeccion.meses m JOIN prospeccion.negocios n ON n.id = m.negocio_id
-    WHERE NOT n.baja AND n.folio <> ALL($2) AND m.id <> ALL($4) ${sinGuiones ? `AND ((m.estado='pendiente' AND (m.publicaciones='[]' OR (m.por_revisar AND m.revisado_en IS NULL AND m.guion_v < ${versionDe([])}))) OR m.estado='guiones') AND (m.error IS NULL OR m.error LIKE 'el material dio%')` : ''} AND m.intentos < $1 AND (NOT coalesce((to_jsonb(n)->>'prueba')::boolean, false) OR m.estado='videos' OR (m.estado='error' AND m.listo_en IS NOT NULL)) AND (m.estado IN ('pendiente','guiones') OR (m.estado='videos' AND (coalesce(m.error,'') !~ '^(publicador|fetch failed|falta PUBLICADOR|revisor sin)' OR m.latido < now() - interval '10 minutes')) OR (m.estado='error' AND m.latido < now() - interval '10 minutes'))
+    WHERE NOT n.baja AND n.folio <> ALL($2) AND m.id <> ALL($4) AND (m.adelanto IS NULL OR m.adelanto->>'suelto_en' IS NOT NULL) ${sinGuiones ? `AND ((m.estado='pendiente' AND (m.publicaciones='[]' OR (m.por_revisar AND m.revisado_en IS NULL AND m.guion_v < ${versionDe([])}))) OR m.estado='guiones') AND (m.error IS NULL OR m.error LIKE 'el material dio%')` : ''} AND m.intentos < $1 AND (NOT coalesce((to_jsonb(n)->>'prueba')::boolean, false) OR m.estado='videos' OR (m.estado='error' AND m.listo_en IS NOT NULL)) AND (m.estado IN ('pendiente','guiones') OR (m.estado='videos' AND (coalesce(m.error,'') !~ '^(publicador|fetch failed|falta PUBLICADOR|revisor sin)' OR m.latido < now() - interval '10 minutes')) OR (m.estado='error' AND m.latido < now() - interval '10 minutes'))
     ORDER BY (m.estado='error'), (m.listo_en IS NOT NULL AND m.estado='videos') DESC, (n.folio = $3 AND m.estado='videos') DESC, m.por_revisar, (m.estado IN ('guiones','videos') AND m.error IS NULL) DESC, m.id LIMIT 1`, [TOPE_INTENTOS, [...enEspera, ...await sinEscribir(), ...await frenados()], PRIMEROS[0], haciendose()])).rows[0] || null;
 }
 
@@ -84,6 +84,30 @@ export async function pasada({ deps } = {}) {
     if (r?.estado === 'error') { await pdb.q('UPDATE prospeccion.meses SET intentos=intentos+1 WHERE id=$1', [f.id]); await rendirse(); }
     return { id: f.id, estado: r?.estado, pausa: r?.estado === 'videos' ? r.error : null };
   } finally { corriendo = false; }
+}
+
+let adelantando = false;
+const TOPE_ADELANTO = 3;
+/**
+ * Las primeras publicaciones de un negocio que está esperando en WhatsApp (prospectos/anuncio_platica.js): van por su propio carril, de a un negocio,
+ * sin esperar al que se esté haciendo entero. Si no salen después de tres intentos, se sueltan y su mes sigue como los demás.
+ */
+export async function pasadaAdelanto({ deps } = {}) {
+  if (adelantando) return { ocupado: true };
+  adelantando = true;
+  try {
+    await migrar();
+    const f = (await pdb.q(`SELECT m.* FROM prospeccion.meses m JOIN prospeccion.negocios n ON n.id=m.negocio_id WHERE NOT n.baja AND n.folio <> ALL($1) AND m.id <> ALL($2) AND m.adelanto IS NOT NULL AND m.adelanto->>'suelto_en' IS NULL AND m.adelanto->>'listo_en' IS NULL
+      AND (m.estado IN ('pendiente','guiones') OR (m.estado='videos' AND (m.error IS NULL OR m.latido < now() - interval '2 minutes')) OR (m.estado='error' AND m.error !~ '^solo tiene' AND m.latido < now() - interval '1 minute')) ORDER BY m.intentos, m.id LIMIT 1`, [await frenadosAnuncio(), haciendose()])).rows[0];
+    if (!f) return { nada: true };
+    if (f.estado === 'error') await pdb.q(`UPDATE prospeccion.meses SET estado='pendiente' WHERE id=$1`, [f.id]);
+    try { const r = await preparar(f.id, { deps, frenar: await frenoAnuncio(f) }); return { id: f.id, estado: r?.estado }; } catch (e) {
+      console.error('[mes] las primeras', f.id, e.message);
+      await pdb.q(`UPDATE prospeccion.meses SET estado='error', error=$2, intentos=intentos+1, latido=now() WHERE id=$1`, [f.id, String(e.message).slice(0, 300)]);
+      if (f.intentos + 1 >= TOPE_ADELANTO) await soltar(f.id);
+      return { id: f.id, error: e.message };
+    }
+  } finally { adelantando = false; }
 }
 
 let escribiendo = false;
@@ -146,6 +170,7 @@ export async function iniciar() {
   setInterval(rondaPublicar, 5 * 60000).unref?.();
   const adelanta = async () => { let espera = 2 * 60000; try { if ((await pasadaGuiones()).id) espera = 5000; } catch (e) { console.error('[mes] guiones', e.message); } setTimeout(adelanta, espera).unref?.(); };
   setTimeout(adelanta, 45000).unref?.();
+  setInterval(() => pasadaAdelanto().catch((e) => console.error('[mes] las primeras', e.message)), 20000).unref?.();
   const entran = () => Lote.soltarUnaVez({ encargar: encargarPorRevisar, muestra: MUESTRA }).then(() => encargarPorRevisar()).catch((e) => console.error('[mes] por revisar', e.message));
   setTimeout(entran, 30000).unref?.(); setInterval(entran, POR_REVISAR_CADA).unref?.();
   // El estudio por giro (mes/estudio): cada media hora ve si toca renovar alguno. Interruptores 'estudio_giro' y 'estudio_textos'.
