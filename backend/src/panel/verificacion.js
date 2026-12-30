@@ -94,7 +94,7 @@ export function problemasParaCliente(v = {}) {
   if (v.tamano?.length) out.push('el tamaño no cambió');
   else if (v.huerfanas?.length) out.push('el ajuste no se aplicó en la parte que pediste');
   // Lo que traiga selectores, medidas en px o código se queda para el equipo; al cliente, solo palabras sencillas.
-  for (const p of v.problemas || []) if (p && !/[#{}<>]|\.[a-z][\w-]|\d\s*px\b/i.test(p)) out.push(p.replace(/\.$/, ''));
+  for (const p of v.problemas || []) if (p && !/[#{}<>]|\.[a-z][\w-]|\d\s*px\b/i.test(p) && !hablaDeLaRevision(p)) out.push(p.replace(/\.$/, ''));
   return [...new Set(out)].slice(0, 3);
 }
 
@@ -106,7 +106,7 @@ export function mensajeConfirmacion({ resumen = '', url, vista = null, pendiente
   const r = sinAfirmarRevision(resumen);
   const cab = encabezado ? `${encabezado}\n` : '';
   if (pendientesVista.length) {
-    return `${cab}${r ? `${r}\n` : ''}Pero al revisar tu página en computadora y en celular veo que todavía no quedó como lo pediste: ${pendientesVista.join('; ')} 😔\nYa le avisé al equipo para revisarlo. Mientras, ¿me explicas de otra forma cómo lo quieres? Por ejemplo, qué parte y qué tan grande o en dónde.\nAsí se ve ahora: ${url}${extra}`;
+    return `${cab}Todavía no quedó como lo pediste: ${pendientesVista.join('; ')} 😔\nLo revisé en computadora y en celular, y ya le avisé al equipo para terminarlo. Así se ve ahora:\n${url}${extra}`;
   }
   if (vista?.ok && vista.revisada) return `${cab}${r ? `${r}\n` : ''}Ya quedó ✅ Lo revisé en computadora y en celular. Recarga para verlo:\n${url}${extra}\n${cierre}`;
   return `${cab}${r ? `${r}\n` : 'Listo, hice el cambio.\n'}Recarga tu página para verlo:\n${url}${extra}\nSi algo no se ve como querías, dime qué parte y lo ajusto. ${cierre}`;
@@ -115,4 +115,77 @@ export function mensajeConfirmacion({ resumen = '', url, vista = null, pendiente
 /** Selectores para medir/capturar: los que dio el editor (válidos), máximo 3. */
 export function selectoresVerificar(verificar = []) {
   return [...new Set((verificar || []).map((x) => String(x || '').trim()).filter((x) => /^[#.a-z\[][\w\s#.>:()\-\[\]="'*~+^$|,]{0,100}$/i.test(x)))].slice(0, 3);
+}
+
+/* ---------------- 30-dic-2026, caso Tacuara: revisar la parte que cambió, no solo la primera pantalla ---------------- */
+
+// Sección de los datos → id de esa sección en la página.
+const ID_DE_SECCION = { testimonios: ['resenas'], oferta: ['servicios'], historia: ['sobre'], faq: ['faq'], contacto: ['contacto'], promociones: ['promociones'], promocion: ['promocion'], menu: ['menu', 'pedido'], trabajo: ['trabajo'], galeria: ['galeria'], titulos: [], pies: [] };
+
+/** Ids de las secciones de la página, en orden. */
+export const idsDePagina = (html) => [...String(html || '').matchAll(/<section\b[^>]*\sid="([^"]+)"/g)].map((m) => m[1]);
+
+/** Trozo de HTML de cada sección de la página: {id: html}. */
+export function seccionesDeHtml(html) {
+  const t = String(html || ''), out = {};
+  const marcas = [...t.matchAll(/<section\b[^>]*\sid="([^"]+)"/g)];
+  marcas.forEach((m, i) => { out[m[1]] = t.slice(m.index, marcas[i + 1]?.index ?? t.length).replace(/<script[\s\S]*?<\/script>/g, ''); });
+  return out;
+}
+
+/**
+ * Qué secciones capturar para revisar un cambio, aunque el editor no lo diga o diga un selector que no existe:
+ * primero lo que indicó, luego las secciones cuyo HTML sí cambió y las de los datos que tocó.
+ */
+export function selectoresDelCambio({ verificar = [], secciones = [], htmlAntes = '', htmlDespues = '', max = 4 }) {
+  const a = seccionesDeHtml(htmlAntes), d = seccionesDeHtml(htmlDespues);
+  const hay = new Set([...Object.keys(a), ...Object.keys(d)]);
+  const existe = (sel) => { const m = String(sel).match(/^#([\w-]+)/); return !m || hay.has(m[1]) || htmlDespues.includes(`id="${m[1]}"`) || htmlAntes.includes(`id="${m[1]}"`); };
+  const cambiaron = [...hay].filter((id) => a[id] !== d[id]);
+  const deDatos = secciones.flatMap((s) => ID_DE_SECCION[s] || [s]).filter((id) => hay.has(id));
+  return [...new Set([...selectoresVerificar(verificar).filter(existe), ...[...cambiaron, ...deDatos].map((id) => `#${id}`)])].slice(0, max);
+}
+
+const visibles = (html) => String(html || '').replace(/<(script|style|svg)\b[\s\S]*?<\/\1>/g, ' ');
+const textos = (html) => visibles(html).replace(/<[^>]+>/g, '\n').split('\n').map((x) => x.replace(/&nbsp;/g, ' ').replace(/\s+/g, ' ').trim()).filter((x) => x.length > 1);
+const deFotos = (html) => [...visibles(html).matchAll(/<img\b[^>]*>/g)].map((m) => `foto ${(m[0].match(/\ssrc="([^"?]*)/) || [])[1]?.split('/').pop() || '?'} · descripción: "${(m[0].match(/\salt="([^"]*)"/) || [])[1] || ''}"`);
+const cuentas = (l) => l.reduce((m, x) => m.set(x, (m.get(x) || 0) + 1), new Map());
+const resta = (l, otra) => { const c = cuentas(otra); return l.filter((x) => { const n = c.get(x) || 0; if (n) { c.set(x, n - 1); return false; } return true; }); };
+
+/** Textos, fotos y descripciones de fotos que entraron y salieron: lo que cambió y no se nota en una captura. */
+export function diferenciasDePagina(htmlAntes, htmlDespues, { max = 60 } = {}) {
+  const lineas = [];
+  for (const [f, nombre] of [[textos, 'texto'], [deFotos, 'foto']]) {
+    const a = f(htmlAntes), d = f(htmlDespues);
+    for (const x of resta(a, d)) lineas.push(`- ya no está (${nombre}): ${x.slice(0, 200)}`);
+    for (const x of resta(d, a)) lineas.push(`+ ahora está (${nombre}): ${x.slice(0, 200)}`);
+  }
+  return lineas.length > max ? [...lineas.slice(0, max), `… y ${lineas.length - max} diferencias más`] : lineas;
+}
+
+const HABLA_DE_CAPTURAS = /captur|primera pantalla|screenshot|selector/i, ANTES_DESPUES = /\bDESPU[EÉ]S\b|\bANTES\b/;
+/** ¿El texto habla de cómo se revisa y no de la página? Eso no se le dice al cliente. */
+export const hablaDeLaRevision = (t) => HABLA_DE_CAPTURAS.test(String(t || '')) || ANTES_DESPUES.test(String(t || ''));
+
+const nombreLetra = (f) => String(f || '').replace(/["']/g, '').trim().toLowerCase();
+/**
+ * ¿La página usa de verdad la letra elegida? Con lo que midió el navegador (render /v1/verificar → letras).
+ * @param {{titulos?: Array<{letra:string, cargada:boolean, n:number, ejemplo?:string}>, textos?: Array}|null} letras
+ * @returns {{ok: boolean, medida: boolean, problemas: string[]}} medida=false: no se pudo medir (no se afirma nada)
+ */
+export function comprobarLetra(letras, { titulos, cuerpo }) {
+  if (!letras?.titulos?.length && !letras?.textos?.length) return { ok: false, medida: false, problemas: [] };
+  const problemas = [];
+  const es = (x, f) => nombreLetra(x.letra) === nombreLetra(f), cuantas = (l) => l.reduce((n, x) => n + x.n, 0);
+  for (const [lista, quiere, que] of [[letras.titulos || [], titulos, 'los títulos'], [letras.textos || [], cuerpo, 'los textos']]) {
+    const total = cuantas(lista);
+    if (!total) continue;
+    const suyos = lista.filter((x) => es(x, quiere));
+    // Hay diseños que escriben alguna frase con la letra de los títulos a propósito: en los textos no cuenta como falla.
+    const ajenas = lista.filter((x) => !es(x, quiere) && !(quiere === cuerpo && es(x, titulos))).sort((a, b) => b.n - a.n);
+    if (ajenas.length && !suyos.length) problemas.push(`${que} siguen en ${ajenas[0].letra || 'otra letra'}`);
+    else if (cuantas(ajenas) / total > 0.4) problemas.push(`parte de ${que} sigue en ${ajenas[0].letra}${ajenas[0].ejemplo ? ` (por ejemplo «${ajenas[0].ejemplo}»)` : ''}`);
+    else if (suyos.length && !suyos.some((x) => x.cargada)) problemas.push(`la letra ${quiere} de ${que} no terminó de cargar`);
+  }
+  return { ok: !problemas.length, medida: true, problemas };
 }

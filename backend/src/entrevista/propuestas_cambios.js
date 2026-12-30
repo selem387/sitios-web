@@ -10,6 +10,7 @@ import { resolverMapa, esLegado } from '../generador/giros/index.js';
 import { revisarYCorregir } from '../generador/revision_visual.js';
 import { TITULOS } from '../generador/propuestas_general.js';
 import { esLetra } from '../generador/opciones/letras.js';
+import { contextoPagina, INTENCIONES_PAGINA } from './cambios.js';
 
 const SECCIONES = ['portada', 'trabajo', 'galeria'];
 const ESTILOS = ['minimalista', 'fresco', 'calido', 'elegante', 'tecnologico', 'tradicional', 'lujo', 'divertido'];
@@ -100,14 +101,19 @@ const hayCambioConcreto = (c = {}) => Object.entries(c || {}).some(([k, v]) => k
 
 /** Entiende con IA qué quiere el cliente con su mensaje mientras ve las opciones. */
 async function entender(e, brief, p, { texto, nuevas, fotos, secciones, elegida = null }) {
-  const historial = (await db.ultimosMensajes(e.id, 10).catch(() => [])).map((m) => `${m.rol === 'cliente' ? 'Cliente' : 'Ari'}: ${String(m.transcripcion || m.contenido || '').slice(0, 300)}`).join('\n');
+  const historial = (await db.ultimosMensajes(e.id, 14).catch(() => [])).map((m) => `${m.rol === 'cliente' ? 'Cliente' : 'Ari'}: ${String(m.transcripcion || m.contenido || '').slice(0, 700)}`).join('\n');
+  const pagina = elegida ? await contextoPagina(e.id).catch(() => '') : '';
+  const fd = brief.tecnico?.dominio_flujo;
   const ub = brief.fotos?.ubicacion || {};
   const fotosTxt = fotos.map((a) => `- ${a.clave}${nuevas.includes(a.clave) ? ` (NUEVA #${nuevas.indexOf(a.clave) + 1} de este mensaje)` : (p.fotos_por_ubicar || []).includes(a.clave) ? ' (mandada antes, SIN SECCIÓN todavía)' : ''} · sección: ${ub[a.clave] || 'automática'} · ${String(a.descripcion_ia || a.nota || '').slice(0, 160)}`).join('\n');
   const secTxt = Object.entries(secciones).map(([k, v]) => `${k} = «${v}»`).join(', ');
   const r = await pedirJSON({
     system: `Eres Ari, asistente que crea páginas web por chat para negocios pequeños en México. ${elegida ? `El cliente YA ELIGIÓ la opción ${elegida} y la entrevista sigue (le estás haciendo preguntas para completar su página). Puede estar contestando tu última pregunta o pidiendo un cambio a su página.` : `El cliente está viendo sus ${(p.opciones || []).length || 6} opciones de diseño (${(p.opciones || []).map((o) => `${o.etiqueta || o.letra} = ${o.nombre}`).join(', ') || 'letras A a F'}) y te escribió.`} Decide qué quiere y conviértelo en acciones concretas. Siempre estás abierto a cualquier modificación.
 Intenciones:${elegida ? `
-- "respuesta": contesta tu última pregunta de la entrevista (historia, equipo, cifras, garantía, testimonios, horario que le pediste, etc.) o platica, SIN pedir ningún cambio a la página. Si contesta algo y además pide un cambio, la intención es la del cambio.` : ''}
+- "respuesta": contesta tu última pregunta de la entrevista (historia, equipo, cifras, garantía, testimonios, horario que le pediste, etc.) o platica, SIN pedir ningún cambio a la página. Si contesta algo y además pide un cambio, la intención es la del cambio.
+${INTENCIONES_PAGINA.no_se_ve}
+- "respuesta_editor": contesta la PREGUNTA ABIERTA DEL EDITOR DE SU PÁGINA (o completa ese mismo pedido). Si el mensaje habla de otra cosa (otra parte de la página, su dirección de internet, una pregunta de la entrevista), NO es "respuesta_editor" aunque la pregunta siga abierta.
+${INTENCIONES_PAGINA.fuera}` : ''}
 - "elegir": ${elegida ? 'quiere cambiar su opción elegida por otra' : 'elige una opción'} (pon "letra" y, si pide mezcla, "colores_de"). SOLO si en su mensaje nombra la letra o la opción ("la A", "opción B", "la primera", "me quedo con la de foto grande"); un saludo, un "sí", "va" u "ok" sueltos NUNCA son elegir.
 - "ninguna": ninguna opción le gusta y quiere diseños distintos. Si dice que le gusta una opción (aunque pida cambios: destacar algo, quitar o cambiar algo, el logo), NO es "ninguna": es "elegir" esa letra.
 - "reenviar": quiere que le vuelvas a mandar las ligas.
@@ -117,7 +123,7 @@ Intenciones:${elegida ? `
 - "cambio": otro cambio a ${elegida ? 'su página' : 'sus opciones'}: textos, nombre de una sección, colores, estilo, datos de contacto, horario, promoción, los pasos de "Cómo funciona" o los textos de la sección de productos/servicios. Llena "cambios".
   · Pasos ("cómo funciona", "proceso" o como se llame esa sección): "proceso_titulo" con el título nuevo de la sección y "pasos" con CADA paso {titulo, texto} tal cual los escribió (sin el número).
   · Productos/servicios: "titulos_secciones.servicios" con el título, "servicios_intro" con la frase de debajo del título, "productos" con {nombre, descripcion} de cada uno (nombre como lo escribió el cliente), "servicios_cierre" con la frase del final y "servicios_boton" con el texto del botón de esa sección.
-- "publicar": quiere publicar o montar su página en su dirección de internet ("súbela a minegocio.com", "quiero montarla en mi dominio") o pregunta cómo publicarla. Pon en "dominio" la dirección tal cual la escribió (sin https:// ni www), si la dio. Aunque diga que luego hará cambios, si ahora no pide ninguno concreto la intención es "publicar".
+- "publicar": quiere publicar o montar su página en su dirección de internet ("súbela a minegocio.com", "quiero montarla en mi dominio") o pregunta cómo publicarla. Pon en "dominio" la dirección tal cual la escribió (sin https:// ni www), si la dio. Aunque diga que luego hará cambios, si ahora no pide ninguno concreto la intención es "publicar". También es "publicar" avisar que ya hizo el cambio en su dominio. Nunca es un cambio a la página, aunque haya una pregunta abierta del editor.
 - "pregunta": pregunta algo del proceso; responde en "respuesta".
 - "otro": nada de lo anterior; en "respuesta" pregúntale qué quiso decir, con opciones sencillas.
 Secciones de fotos de sus páginas: ${secTxt}. Usa solo esas claves (o "auto"/"quitar").
@@ -128,7 +134,7 @@ Reglas:
 - "resumen": en segunda persona y en pasado, qué quedó hecho (p. ej. "puse tus 3 fotos nuevas en la portada"). Corto, sin palabras técnicas.
 - "respuesta": español de México, cálido, breve, sin palabras técnicas (nada de hero, layout, slider, tipografía, paleta). Nunca menciones a un equipo.`,
     contenido: `NEGOCIO: ${brief.negocio?.nombre || ''} · ${brief.negocio?.giro_texto || ''}
-${p.esperando_fotos ? 'ESTADO: le pediste fotos para agregar y estás esperando que las mande.\n' : ''}${(p.fotos_por_ubicar || []).length ? `ESTADO: le preguntaste dónde poner ${p.fotos_por_ubicar.length} foto(s) sin sección.\n` : ''}FOTOS DEL CLIENTE:
+${p.esperando_fotos ? 'ESTADO: le pediste fotos para agregar y estás esperando que las mande.\n' : ''}${(p.fotos_por_ubicar || []).length ? `ESTADO: le preguntaste dónde poner ${p.fotos_por_ubicar.length} foto(s) sin sección.\n` : ''}${pagina ? `${pagina}\n` : ''}${fd?.dominio ? `SU DIRECCIÓN DE INTERNET: ${fd.dominio} (${fd.estado === 'esperando_cambios' ? 'esperando que cambie el registro en su cuenta' : fd.estado})\n` : ''}FOTOS DEL CLIENTE:
 ${fotosTxt || '(ninguna)'}
 ÚLTIMOS MENSAJES:
 ${historial || '(ninguno)'}
@@ -136,7 +142,7 @@ MENSAJE NUEVO DEL CLIENTE: ${texto || '(solo mandó fotos)'}${nuevas.length ? ` 
     schema: {
       type: 'object',
       properties: {
-        intencion: { type: 'string', enum: ['elegir', 'ninguna', 'reenviar', 'agregar_fotos', 'ubicar_fotos', 'mover_fotos', 'cambio', 'publicar', 'pregunta', 'respuesta', 'otro'] },
+        intencion: { type: 'string', enum: ['elegir', 'ninguna', 'reenviar', 'agregar_fotos', 'ubicar_fotos', 'mover_fotos', 'cambio', 'publicar', 'pregunta', 'respuesta', ...(elegida ? ['no_se_ve', 'respuesta_editor', 'fuera_de_la_pagina'] : []), 'otro'] },
         dominio: { type: 'string' },
         letra: { type: 'string' }, colores_de: { type: 'string' },
         seccion_nuevas: { type: 'string' },
@@ -266,10 +272,14 @@ export async function atenderMostradas(e, brief, p, { texto = '', clavesNuevas =
 
   // Una letra solo cuenta si el cliente la nombró: un "hola" llegó a tomarse como elegir la B (10-nov-2026).
   if (d.intencion === 'elegir' && !mencionaOpcion(texto, d.letra, (p.opciones || []).find((o) => (o.etiqueta || o.letra) === String(d.letra || '').toUpperCase())?.nombre)) { d.intencion = elegida ? 'respuesta' : 'pregunta'; d.respuesta = ''; } // en opciones: solo se le recuerda elegir
+  const conFotos = nuevas.length > 0 || clavesNuevas.length > 0;
+  if (elegida && d.intencion === 'no_se_ve' && !conFotos) return { accion: 'no_se_ve' };
+  if (elegida && ['respuesta_editor', 'no_se_ve'].includes(d.intencion)) return { accion: 'encolar', sigue: true };
+  if (elegida && d.intencion === 'fuera_de_la_pagina' && !conFotos) return { responder: { textos: [d.respuesta?.trim() || 'Eso no lo puedo hacer desde aquí; yo te ayudo con tu página: textos, fotos, colores, letra, secciones y ponerla en tu dirección.'] }, brief, retomar: true };
   if (elegida && d.intencion === 'respuesta' && !nuevas.length) return { accion: 'seguir' };
   // Respuesta literal a la última pregunta de Ari (10-dic-2026, caso Tacuara): "minimalista" a la pregunta de estilo se
   // tomaba como cambio a la página, se mandaba al editor y Ari repetía la misma pregunta.
-  if (elegida && d.intencion === 'cambio' && !nuevas.length && !clavesNuevas.length) {
+  if (elegida && d.intencion === 'cambio' && !conFotos) {
     const ult = [...(await db.ultimosMensajes(e.id, 6).catch(() => []))].reverse().find((x) => x.rol === 'agente' && x.tipo !== 'imagen');
     if (ult && contestaPregunta(texto, String(ult.contenido || '').split(/\n\s*\n/).filter((x) => x.includes('?')).at(-1))) return { accion: 'seguir' };
   }
@@ -300,7 +310,7 @@ export async function atenderMostradas(e, brief, p, { texto = '', clavesNuevas =
 
   // Opción ya elegida (11-nov-2026): los datos van a la base y lo visual lo ajusta la IA sobre el sitio que se arma
   // desde la base (panel/cambios_vivo.js). Aquí no se aplica nada: se encola.
-  if (elegida && (CAMBIOS.includes(d.intencion) || nuevas.length || clavesNuevas.length)) return { accion: 'encolar' };
+  if (elegida && (CAMBIOS.includes(d.intencion) || conFotos)) return { accion: 'encolar', sigue: false };
 
   const valida = (s) => s === 'auto' || s === 'quitar' || (SECCIONES.includes(s) && secciones[s]);
   const seccionNuevas = valida(d.seccion_nuevas) && d.seccion_nuevas !== 'quitar' ? d.seccion_nuevas : (p.seccion_nuevas || null);

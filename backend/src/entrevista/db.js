@@ -8,6 +8,16 @@ import { sembrarReglas } from './diseno_reglas.js';
 export const DB = config.entrevistaDb;
 const pool = () => poolFor(DB);
 export const q = (sql, params = []) => pool().query(sql, params);
+/** Varias consultas como una sola: si algo falla no queda nada a medias. f recibe el q de la transacción. */
+export async function enTransaccion(f) {
+  const c = await pool().connect();
+  try {
+    await c.query('BEGIN');
+    const r = await f((sql, params = []) => c.query(sql, params));
+    await c.query('COMMIT');
+    return r;
+  } catch (err) { await c.query('ROLLBACK').catch(() => {}); throw err; } finally { c.release(); }
+}
 
 export async function migrar() {
   await ensureDatabase(DB);

@@ -16,9 +16,10 @@ import { propuestasPendientes, ajusteElegida, tocaPropuestas, atenderPropuestas,
 import { verificacionPendiente, atenderVerificacion, enviarVerificacion, correoCambio, faltaCorreo } from './verificacion.js';
 import { normalizarRedes, redesFaltantes, listaNombres } from './redes.js';
 import { redesEnCurso, atenderRedes } from './entrega.js';
-import { dominioEnCurso, atenderDominio, notaParaAri, quiereRetomar, retomarDominio, leerFlujo, borrarFlujo } from './dominio.js';
+import { dominioEnCurso, atenderDominio, atenderPedidoDominio, notaParaAri, quiereRetomar, retomarDominio, leerFlujo, borrarFlujo } from './dominio.js';
 import { limpiarDominio } from '../dominio/registrador.js';
-import { paginaEditable, estadoCambios, registrarPedido, clasificarMensaje } from './cambios.js';
+import { paginaEditable, estadoCambios, registrarPedido, clasificarMensaje, atenderQueja } from './cambios.js';
+import { dominioEnTexto } from './propuestas_cambios.js';
 import { alElegir } from '../panel/rehacer.js';
 import { avisarEquipo } from './avisos.js';
 import { notaRequisitos, primerBloqueIncompleto, faltantes, unirNoTiene, noTieneDelHistorial, preguntaYaNegada, rellenarDelHistorial, omitidasDelHistorial, listoParaOpciones, notaAntesDeOpciones } from './requisitos.js';
@@ -116,7 +117,8 @@ async function cambioDeMarca(e, texto = '', { conMedia = false } = {}) {
   const guardar = async (b) => { await db.guardar(e.id, { brief: b }); e.brief = b; };
   if (!activa) {
     const assets = await db.assetsDe(e.id).catch(() => []);
-    const r = await R.iniciarReseleccion({ brief: b0, assets, tipo, momento: R.momentoDe(b0, { sitioVivo: !!sv }) });
+    const letraDeHoy = sv?.contenido?.diseno?.fuentes || null;
+    const r = await R.iniciarReseleccion({ brief: b0, assets, tipo, letraActual: letraDeHoy, momento: R.momentoDe(b0, { sitioVivo: !!sv }) });
     await guardar(r.brief);
     await db.evento(e.id, 'reseleccion_marca', { tipo, momento: r.brief.marca.reseleccion.momento }).catch(() => {});
     return { textos: r.textos, media: r.media };
@@ -128,14 +130,12 @@ async function cambioDeMarca(e, texto = '', { conMedia = false } = {}) {
   const el = r.eleccion;
   await db.evento(e.id, 'reseleccion_marca', { elegida: el }).catch(() => {});
   if (el.momento === 'version' && sv) {
-    // Directo sobre la versión activa (el editor con IA se confundía con una paleta completa).
-    const sv2 = await S.aplicarMarcaVersion(sv, e.brief, el);
-    await S.renderSitio(sv2, { previa: true }).catch(() => {});
-    const vers = S.versionesDe(sv2, e.brief);
-    const act = S.letraActiva(sv2, e.brief);
-    const url = vers.length > 1 ? S.urlVersion(sv2, act) : S.urlPublica(sv2, { previa: !sv2.url_publica && !sv2.dominio });
-    const que = el.tipo === 'paleta' ? (el.valor.disenador ? 'los colores originales del diseño' : `la paleta *${el.valor.nombre.replace(/^./, (x) => x.toLowerCase())}*`) : (el.valor.disenador ? 'la letra original del diseño' : `la letra *${el.valor.titulos}* en títulos y *${el.valor.cuerpo}* en textos`);
-    return { textos: [`Listo ✅ Tu página${vers.length > 1 ? ` (versión *${act}*)` : ''} ya tiene ${que}. Recarga para verlo 👇\n${url}`] };
+    // A la fila de cambios de su página: se pone exacta (sin que la IA la interprete), se revisa en computadora y celular y
+    // hasta entonces se le dice que quedó (30-dic-2026, caso Tacuara: "Listo ✅ ya tiene la letra…" sin haberla visto).
+    const { registrarMarca } = await import('./cambios.js');
+    const { queEligio } = await import('../panel/cambios_vivo.js');
+    const rm = await registrarMarca(e.id, el);
+    return { textos: [`Va 👍 ${rm.enCurso ? 'Termino el cambio anterior y pongo' : 'Estoy poniendo'} ${queEligio(el)}. En cuanto lo vea en tu página, en computadora y en celular, te aviso aquí.`] };
   }
   // Antes de elegir (o antes de las propuestas): queda como la paleta o letra de todas sus propuestas.
   let nb = { ...e.brief, marca: { ...e.brief.marca, [el.tipo === 'paleta' ? 'paleta_elegida' : 'tipografia_elegida']: el.valor } };
@@ -167,7 +167,7 @@ async function respuestaPostCierre(u, texto = '', media = []) {
   // Página publicada (sitio en vivo o WordPress): los cambios que pide se aplican solos (cambios.js / cambios_vivo.js).
   if (await paginaEditable(u.id)) {
     const est = await estadoCambios(u.id);
-    let tipo;
+    let tipo, sigue = true;
     // Esperando que diga qué no le gustó de sus opciones: este mensaje es su respuesta.
     const rp = u.brief?.marca?.rediseno_pendiente;
     if (rp && !media.length && Date.now() - new Date(rp.desde).getTime() < 3 * 864e5) tipo = 'nuevas_opciones';
@@ -175,6 +175,14 @@ async function respuestaPostCierre(u, texto = '', media = []) {
     else {
       const cl = await clasificarMensaje(u.id, texto, { abierto: est.abierto });
       tipo = cl?.tipo || (pideCambiosSinDetalle(texto) ? 'sin_detalle' : 'cambio');
+      sigue = cl ? cl.responde !== false : true;
+      if (tipo === 'no_se_ve') {
+        const t = await atenderQueja(u.id, texto);
+        if (t) return t;
+        tipo = 'cambio';
+      }
+      if (tipo === 'direccion') return (await atenderPedidoDominio(u, u.brief || {}, { texto, dominio: cl?.dominio || dominioEnTexto(texto) || '' })).textos;
+      if (tipo === 'fuera_de_la_pagina') return cl?.respuesta || 'Eso no lo puedo hacer desde aquí; yo te ayudo con tu página: textos, fotos, colores, letra, secciones y ponerla en tu dirección.';
       if (tipo === 'otro') return cl?.respuesta || '¡Con gusto! 🙌 Si quieres cambiar algo de tu página, dime qué y lo ajusto.';
     }
     if (tipo === 'nuevas_opciones') {
@@ -217,7 +225,7 @@ async function respuestaPostCierre(u, texto = '', media = []) {
       const panel = adm?.estado === 'entregado' && adm.url ? `\n(También puedes cambiar precios, fotos u horarios tú mismo en tu administrador: ${adm.url})` : '';
       return `¡Claro! 🙌 Dime qué quieres cambiar de tu página: textos, fotos, colores, letra, secciones, precios, datos de contacto… Puedes escribirlo, mandarme un audio o fotos. Si son varias cosas, mándamelas todas y las aplico juntas.${panel}`;
     }
-    const r = await registrarPedido(u.id, { texto, media });
+    const r = await registrarPedido(u.id, { texto, media, sigue });
     if (r.enCurso) return 'Estoy terminando el cambio anterior 👍 enseguida hago este y te aviso aquí.';
     if (!r.nuevo) return 'Lo sumo al cambio que estoy haciendo 👍';
     return 'Ya lo estoy haciendo 👍 En 1 o 2 minutos te mando aquí la liga para que lo veas.';
@@ -467,9 +475,9 @@ export async function procesarMensaje(b) {
         for (const t of cm.textos) await db.insertarMensaje(u.id, { rol: 'agente', contenido: t });
         return { ...salida(u, cm.textos, 'nada'), media: cm.media || [] };
       }
-      const r = await respuestaPostCierre(u, textoTodo, md.claves);
-      await db.insertarMensaje(u.id, { rol: 'agente', contenido: r });
-      return salida(u, [r], 'nada');
+      const rs = [await respuestaPostCierre(u, textoTodo, md.claves)].flat();
+      for (const r of rs) await db.insertarMensaje(u.id, { rol: 'agente', contenido: r });
+      return salida(u, rs, 'nada');
     }
     e = await db.crear({ id: crypto.randomUUID(), usuario_id, canal: b.canal, callback_url: b.callback_url, metadata: b.metadata || {} });
     nueva = true;
@@ -891,6 +899,8 @@ export async function procesarMensaje(b) {
   }
   // Cierre forzado por tope: nunca dejar una pregunta de Ari sin respuesta posible.
   mensajes.push(demasiado ? CIERRE_POR_TOPE : t.reply);
+  // La pregunta de la entrevista queda anotada: es la que se retoma después de atender un cambio de su página.
+  if (!t.completado && !demasiado) await db.evento(e.id, 'pregunta_entrevista', { texto: String(t.reply).slice(0, 2000) }).catch(() => {});
   if (avisoCorreo && !demasiado) mensajes.push(avisoCorreo);
 
   if (!t.completado && !demasiado) {

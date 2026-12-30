@@ -16,10 +16,13 @@ const LETRA = /\b(letra|letras|tipografia|tipografias|fuente|fuentes|tipo de let
 // Algo concreto (una parte de la página, un color con nombre, un tamaño): es puntual y va directo al editor.
 const PUNTUAL = /\b(boton|botones|titulo|titulos|subtitulo|fondo|fondos|menu|encabezado|seccion|portada|footer|pie|icono|iconos|logo|enlace|enlaces|link|precio|precios|tarjeta|tarjetas|banner|formulario|mas grande|mas chica|mas chico|mas pequena|tamano|negrita|cursiva|mas oscuro|mas oscura|mas claro|mas clara|mas vivo|azul|azules|rojo|roja|verde|amarillo|naranja|morado|rosa|negro|negra|blanco|blanca|gris|cafe|dorado|plateado|turquesa|beige|crema|vino|lila|#[0-9a-f]{3,6})\b/;
 
+// "no cambió la letra, sigue la otra": se queja de un cambio que ya pidió; eso lo entiende la IA con la conversación.
+const RECLAMA = /\b(no (se )?(cambio|cambiaron|ve|ven|nota|notan|aplico|hizo|puso)|sigue|siguen|igual que antes|la misma letra|los mismos colores)\b/;
+
 /** 'paleta' | 'letra' | null: si el mensaje pide cambiar en general los colores o la letra. */
 export function pideGeneral(texto = '') {
   const t = norm(texto);
-  if (!t || t.split(' ').length > 25 || !PIDE.test(t) || PUNTUAL.test(t)) return null;
+  if (!t || t.split(' ').length > 25 || !PIDE.test(t) || PUNTUAL.test(t) || RECLAMA.test(t)) return null;
   if (PALETA.test(t)) return 'paleta';
   if (LETRA.test(t)) return 'letra';
   return null;
@@ -39,12 +42,13 @@ const conMarca = (b, patch) => ({ ...b, marca: { ...(b.marca || {}), ...patch } 
 const sinReseleccion = (b) => { const m = { ...(b.marca || {}) }; delete m.reseleccion; return { ...b, marca: m }; };
 
 /** Manda la imagen de paletas o de letras y deja la etapa abierta. */
-export async function iniciarReseleccion({ brief = {}, assets = [], tipo, momento }, deps = DEPS) {
+export async function iniciarReseleccion({ brief = {}, assets = [], tipo, momento, letraActual = null }, deps = DEPS) {
   const sel = { paso: tipo === 'letra' ? 'fuente' : 'paleta', momento, ronda_paleta: 0, ronda_fuente: 0 };
   // La paleta actual no se vuelve a ofrecer.
   const actual = brief.marca?.paleta_elegida?.nombre;
   sel.paletas_mostradas = actual ? [actual] : [];
-  const actualF = brief.marca?.tipografia_elegida?.titulos ? `${brief.marca.tipografia_elegida.titulos}|${brief.marca.tipografia_elegida.cuerpo}` : null;
+  const deHoy = letraActual?.titulos ? letraActual : brief.marca?.tipografia_elegida; // la que tiene su página ahora
+  const actualF = deHoy?.titulos ? `${deHoy.titulos}|${deHoy.cuerpo}` : null;
   sel.fuentes_mostradas = actualF ? [actualF] : [];
   if (sel.paso === 'paleta') {
     const logo = assets.find((a) => a.tipo === 'logo' && a.usar !== false);
