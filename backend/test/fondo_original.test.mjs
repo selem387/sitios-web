@@ -146,10 +146,10 @@ test('ninguna foto se repite y el platillo con nombre se queda con la suya', asy
   assert.match(ado.html, /<section><img src="[^"]*foto-l\.jpg" alt="El &quot;patio&quot;"[^>]*><h1>/); assert.deepEqual(ado.repetidas, []); assert.doesNotMatch(ado.html, /foto-pendiente/);
   const nom = conFondoOriginal(`<head></head><section><img src="${u('sinfondo-a.png')}" alt="Latte"><div><b>Pide tu latte</b></div></section><img src="${u('foto-a.jpg')}">`, mapa, { libres });
   assert.doesNotMatch(nom.html, /foto-l/); assert.match(nom.html, /foto-pendiente/);
-  // Sin fotos libres, la portada toma una de la galería (la del local) y el relleno queda en la galería.
-  const gal = Array.from({ length: 8 }, (_, i) => `<figure><img src="${u(`foto-g${i}.jpg`)}?w=640" alt="${i === 3 ? 'Fachada del local' : `Plato ${i}`}" width="800" height="600"></figure>`).join('');
-  const pre = conFondoOriginal(`<head></head><section><img src="${u('sinfondo-a.png')}?w=900" alt="Latte"><h1>Ven</h1></section><section><img src="${u('foto-a.jpg')}"></section><section><div>${gal}</div></section>`, mapa, {});
-  assert.match(pre.html, /<section><img src="[^"]*foto-g3\.jpg\?w=900" alt="Fachada del local"[^>]*><h1>/);
+  // Sin fotos libres, la portada toma una de la galería (la de forma más parecida) y el relleno queda en la galería.
+  const gal = Array.from({ length: 8 }, (_, i) => `<figure><img src="${u(`foto-g${i}.jpg`)}?w=640" alt="${i === 3 ? 'Letrero &#39;Uno&#39;' : `Plato ${i}`}" width="${i === 3 ? 600 : 800}" height="${i === 3 ? 800 : 600}"></figure>`).join('');
+  const pre = conFondoOriginal(`<head></head><section><img src="${u('sinfondo-a.png')}?w=900" alt="Latte" width="300" height="420"><h1>Ven</h1></section><section><img src="${u('foto-a.jpg')}"></section><section><div>${gal}</div></section>`, mapa, {});
+  assert.match(pre.html, /<section><img src="[^"]*foto-g3\.jpg\?w=900" alt="Letrero 'Uno'"[^>]*><h1>/);
   assert.equal((pre.html.match(/data-relleno-foto role="img"/g) || []).length, 1); assert.match(pre.html, /<figure><span class="foto-pendiente"[^>]*><img src="[^"]*foto-g3\.jpg/); assert.deepEqual(pre.repetidas, []);
   // A se parece a B y B a C, pero A no a C: nunca quedan a la vista dos que se parecen, ni se pierde una distinta.
   const tres = new Map(['a', 'b', 'c'].map((x) => [`sinfondo-${x}.png`, { url: u(`foto-${x}.jpg`) }])), parecen = (a, b) => a === b || Math.abs(a.charCodeAt(5) - b.charCodeAt(5)) === 1;
