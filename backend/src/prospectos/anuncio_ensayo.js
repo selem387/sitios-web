@@ -8,20 +8,27 @@ import { alLlegar, migrarAnuncio } from './anuncio.js';
 // 1 (27-dic-2026): Tinoc Café, completo. 2 (28-dic-2026): dos restaurantes; el segundo no apareció en Google y ahí se quedó. 3: un restaurante
 // completo, con su Instagram y tres fotos. si: solo lo dice si el sistema acaba de preguntar eso.
 // 4 (28-dic-2026, Sebastián: "Ok." a una prueba completa con un salón de verdad, de alrededor de 1.10 dólares): el primero de la lista con fotos de sobra.
-export const PLAN = { paso: 'ensayo-4', platicas: [
-  { cel: '0000000014', giro: 'belleza', que: 'un salón de punta a punta, con sus fotos', candidatos: ['George Márquez Salón', 'Marbella Beauty Center', 'Robert Abuda Salón de Belleza', 'Vía Blonde', 'Ángel Aguilar Hair Studio', 'Romina Salón'],
-    dice: ['¡Hola! Lo quiero para mi salón', { nombre: true }, { texto: 'Sí', si: /¿Es este\?/ }, { texto: '1', si: /Encontré varios/ }, { foto: 7 }, { foto: 8 }, { foto: 9 }, 'Ya son todas'] },
+// 5 (30-dic-2026, Sebastián: "Sí, ármalo así."): la plática nueva con un café de verdad, solo hasta sus primeras tres publicaciones: cuántos minutos pasan hasta
+// la primera, si un cambio suyo entra en las que siguen y qué calidad tienen. No hace las otras 27: su tope es de 60 centavos.
+const RED = (que) => [{ texto: 'Sí', si: new RegExp(`¿Es est[ea] tu (?:página de )?${que}`) }, { texto: '1', si: new RegExp(`¿Cuál de est[oa]s es tu (?:página de )?${que}`) }, { texto: 'No tengo', si: new RegExp(`¿Cómo se llama tu (?:cuenta|página) de ${que}`) }];
+export const PLAN = { paso: 'ensayo-5', platicas: [
+  { cel: '0000000015', giro: 'cafeteria', que: 'la plática nueva con un café, hasta sus primeras publicaciones', candidatos: ['Márago Coffee', 'Latte Quattro Sette', 'Bengala Kaffeehaus', 'Café Créme', 'Soco Mérida', 'Marago Coffee Norte', 'Estación Café', 'Voltacafé'],
+    dice: ['¡Hola! Lo quiero para mi negocio', { nombre: true }, { texto: 'Sí', si: /¿Ese es tu negocio\?/ }, { texto: '1', si: /Encontré varios/ }, ...RED('Instagram'), ...RED('Facebook')],
+    platica: { tope: 0.6, solo_primeras: true, respuestas: ['Sí', 'Sí', 'No', 'Que el texto sea más corto y sin tantos hashtags', 'Sí', 'Sí', 'Sí', 'Esperar las 30'] } },
 ] };
 /** Google da hasta 10 fotos por negocio. */
 export const FOTOS_ENSAYO = 10, RESENAS_ENSAYO = 20;
 /** El primer candidato que está en Google una sola vez, con fotos y reseñas de sobra. → su nombre, o null */
-export async function escogerParaEnsayo(candidatos, giro, { buscar = null, ficha = null, log = console.log } = {}) {
+export async function escogerParaEnsayo(candidatos, giro, { buscar = null, ficha = null, libre = null, log = console.log } = {}) {
   const L = await import('./anuncio_lugares.js');
+  // Uno que ya está en la base puede tenerlo alguien del equipo: ese no se toca.
+  libre ||= buscar ? async () => true : async (id) => !(await pdb.q('SELECT 1 FROM prospeccion.negocios WHERE place_id=$1', [id])).rows.length;
   buscar ||= L.buscarEnGoogle; ficha ||= (await import('./construir.js')).fichaGoogle;
   for (const nombre of candidatos) {
     try {
       const r = L.elegir(nombre, await buscar(nombre, { giro }), { giro });
       if (r.es !== 'uno') { log(`[ensayo anuncio] candidato ${nombre}: ${r.es}`); continue; }
+      if (!(await libre(r.lugar.place_id))) { log(`[ensayo anuncio] candidato ${nombre}: ya está en la base`); continue; }
       const k = r.lugar.resenas >= RESENAS_ENSAYO ? (await ficha(r.lugar.place_id)).photos?.length || 0 : null;
       log(`[ensayo anuncio] candidato ${nombre}: ${r.lugar.nombre}, ${r.lugar.resenas} reseñas${k === null ? '' : `, ${k} fotos`}`);
       if (k >= FOTOS_ENSAYO) return nombre;
@@ -56,8 +63,8 @@ export async function ensayar({ plan = PLAN, deps = {}, log = console.log } = {}
       const texto = typeof x === 'string' ? x : x.nombre ? `Se llama ${suNombre}` : x.texto || '(mandó una imagen)', imagen = x.foto === undefined ? {} : { imagen: { link: String(x.foto), pie: '' } };
       log(`[ensayo anuncio] ${i + 1} el negocio: ${texto}`);
       const t0 = Date.now(), trabajos = [];
-      await alLlegar({ de: p.cel, texto, id: `${plan.paso}-${i}-${k}`, nombre: null, ...imagen }, { bajar: (im) => fotoDeGoogle(p.cel, Number(im.link)), ...deps, ensayo: true, giro: p.giro, segundoPlano: (f) => trabajos.push(f().catch((e) => log(`[ensayo anuncio] ${i + 1} FALLA: ${e.message}`))),
-        mandar: async (_, t) => { dijo.push(t); log(`[ensayo anuncio] ${i + 1} el sistema (${((Date.now() - t0) / 1000).toFixed(1)} s): ${t.replace(/\n+/g, ' / ')}`); return { id: null }; } });
+      await alLlegar({ de: p.cel, texto, id: `${plan.paso}-${i}-${k}`, nombre: null, ...imagen }, { bajar: (im) => fotoDeGoogle(p.cel, Number(im.link)), ...deps, ensayo: true, giro: p.giro, platica: p.platica, segundoPlano: (f) => trabajos.push(f().catch((e) => log(`[ensayo anuncio] ${i + 1} FALLA: ${e.message}`))),
+        mandar: async (_, x) => { const t = typeof x === 'string' ? x : `${x.texto} [${x.botones.join('] [')}]`; dijo.push(t); log(`[ensayo anuncio] ${i + 1} el sistema (${((Date.now() - t0) / 1000).toFixed(1)} s): ${t.replace(/\n+/g, ' / ')}`); return { id: null }; } });
       await Promise.all(trabajos);
     }
     const f = (await pdb.q('SELECT * FROM prospeccion.anuncios WHERE cel=$1 AND ensayo ORDER BY id DESC LIMIT 1', [p.cel])).rows[0];
@@ -65,6 +72,31 @@ export async function ensayar({ plan = PLAN, deps = {}, log = console.log } = {}
     out.push({ ...p, dijo, estado: f?.estado });
   }
   return out;
+}
+
+/** ¿Encuentra bien sus redes? Con negocios de los que ya se sabe su Instagram o su Facebook por su ficha de Google: se busca solo por su nombre y se compara. Una vez por clave. */
+export const PROBAR_REDES = { clave: 'anuncio_prueba_redes_1', cuantos: 5 };
+export async function probarRedes({ clave, cuantos } = PROBAR_REDES, { ig = null, buscar = null, log = console.log } = {}) {
+  if (!(await pdb.q(`INSERT INTO prospeccion.config (clave, valor) VALUES ($1, now()::text) ON CONFLICT DO NOTHING RETURNING clave`, [clave])).rows.length) return null;
+  const P = await import('./anuncio_platica.js'), { urlFacebook, urlInstagram } = await import('./redes_enriquecer.js'), out = [];
+  const de = async (red) => (await pdb.q(`SELECT * FROM prospeccion.negocios WHERE web ILIKE $1 AND direccion ILIKE '%Yuc%' AND NOT coalesce((to_jsonb(negocios)->>'prueba')::boolean, false) ORDER BY resenas DESC LIMIT $2`, [`%${red}.com/%`, cuantos])).rows;
+  for (const n of await de('instagram')) {
+    const suya = urlInstagram(n.web), l = await (ig || P.enInstagram)(n).catch((e) => { log(`[ensayo redes] Instagram: ${e.message}`); return null; });
+    out.push(Boolean(l?.includes(suya))); log(`[ensayo redes] ${n.nombre}: su Instagram es ${suya}; buscando salió ${l ? l.join(' ') || 'nada' : '(no se pudo buscar)'}${l?.includes(suya) ? ` · está, en el lugar ${l.indexOf(suya) + 1}` : ''}`);
+  }
+  for (const n of (await de('facebook')).slice(0, 3)) {
+    const suya = urlFacebook(n.web), c = await (buscar || P.buscarCandidatas)({ ...n, web: null }, ['facebook']).catch((e) => ({ error: e.message }));
+    log(`[ensayo redes] ${n.nombre}: su Facebook es ${suya}; buscando salió ${c.facebook?.join(' ') || c.error || 'nada'}`);
+  }
+  return out;
+}
+
+/** Qué números de WhatsApp están dados de alta para mandar: solo los lee y anota sus últimos cuatro dígitos. Una vez por clave. */
+export async function verNumeros({ clave = 'anuncio_numeros_1' } = {}, { leer = null, log = console.log } = {}) {
+  if (!(await pdb.q(`INSERT INTO prospeccion.config (clave, valor) VALUES ($1, now()::text) ON CONFLICT DO NOTHING RETURNING clave`, [clave])).rows.length) return null;
+  const l = await (await import('./remitente.js')).numerosYcloud(leer ? { leer } : {}).catch((e) => { log(`[ensayo números] ${e.message}`); return null; });
+  if (l) log(`[ensayo números] ${l.length} dados de alta: ${l.map((x) => `termina en ${x.numero.slice(-4)}, ${x.nombre || 'sin nombre'}, ${x.estado || 'sin estado'}`).join(' | ')}`);
+  return l;
 }
 
 /** Un ensayo que se detuvo sigue desde sus páginas, armadas otra vez con el generador corregido: el mismo negocio, sin volver a platicar. Una vez por clave.

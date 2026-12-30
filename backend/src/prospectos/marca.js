@@ -17,6 +17,8 @@ function mapa() {
 /** x: el correo de la operadora o el negocio ({asignado_a, operadora}). → {clave, nombre, sitio} */
 export function marcaDe(x) {
   if (x?.agencia?.id && x.agencia.nombre !== MARCAS.intiviso.nombre) return { clave: 'agencia', nombre: x.agencia.nombre, sitio: x.agencia.sitio || '' };
+  // El anuncio sale como TimeWins (30-dic-2026, Sebastián), mientras no lo lleve nadie del equipo.
+  if (x?.anuncio_en && !x.asignado_a) return MARCAS.timewins;
   const quien = typeof x === 'string' ? x : (x?.asignado_a || x?.operadora || '');
   return MARCAS[mapa()[String(quien).trim().toLowerCase()]] || MARCAS.intiviso;
 }

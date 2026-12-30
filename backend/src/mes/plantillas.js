@@ -39,7 +39,13 @@ export const porClave = new Map(FORMATOS.map((f) => [f.clave, f]));
 const VOCES = ['es-US-Chirp3-HD-Aoede', 'es-US-Chirp3-HD-Despina', 'es-US-Chirp3-HD-Sulafat', 'es-US-Chirp3-HD-Charon', 'es-US-Chirp3-HD-Puck'];
 const suma = (s) => [...String(s)].reduce((t, c) => (t * 31 + c.charCodeAt(0)) >>> 0, 7);
 /** La misma voz todo el mes: es la voz del negocio. */
-export const vozDe = (folio) => VOCES[suma(folio) % VOCES.length];
+export const vozDe = (folio, pide = null) => {
+  const suya = VOCES[suma(folio) % VOCES.length], deHombre = (v) => /Charon|Puck/.test(v);
+  if (!pide || (pide === 'hombre' && deHombre(suya)) || (pide === 'mujer' && !deHombre(suya))) return suya;
+  // Pidió otra: de quien dijo o, si solo dijo "otra", la que sigue.
+  const l = pide === 'otra' ? VOCES.filter((v) => v !== suya) : VOCES.filter((v) => deHombre(v) === (pide === 'hombre'));
+  return l[suma(folio) % l.length];
+};
 
 /** Un formato por publicación, sin repetir hasta usarlos todos y respetando cuántas fotos pide cada uno. Con `pesos` (aprender.js) sale más el que mejor funciona. Con `caras` (caras.js, porId) solo entran los que menos letreros ponen sobre la cara de alguien. */
 export function repartir(posts, { fotos = 99, desde = 0, pesos = null, caras = null } = {}) {

@@ -12,21 +12,23 @@ export const TOPE_ENSAYO = 3.43;
  * estén a medias lo dejan arriba del tope. */
 const MARGEN = 0.08;
 /** Cuánto pueden costar sus publicaciones. a: su fila de prospeccion.anuncios */
-export const topeDe = (a) => (a?.ensayo ? Math.max(0, TOPE_ENSAYO - MARGEN - dolares(a.gasto || {})) : TOPE_CALENDARIO);
+export const topeDe = (a) => (a?.ensayo ? Math.max(0, (Number(a.platica?.tope) || TOPE_ENSAYO) - MARGEN - dolares(a.gasto || {})) : TOPE_CALENDARIO - MARGEN);
+/** Las primeras publicaciones se hacen al mismo tiempo que se revisan sus páginas: lo que cueste esa revisión todavía no está anotado y se aparta. */
+const REVISAR_PAGINAS = 0.2;
 /** Dólares de un contador (mes/gasto.js o medidor.js). */
 export const dolares = (g) => { const u = usd(g); return u.ia + u.voz + u.oir + (Number(g?.otros) || 0); };
 const filas = async (sql, p) => (await pdb.q(sql, p).catch((e) => { if (['42P01', '42703'].includes(e.code)) return { rows: [] }; throw e; })).rows;
 
 /** f: su fila de prospeccion.meses. → función que dice por qué parar, o null si no es de los del anuncio */
 export async function frenoAnuncio(f) {
-  const [a] = await filas('SELECT ensayo, gasto FROM prospeccion.anuncios WHERE negocio_id=$1 ORDER BY id DESC LIMIT 1', [f.negocio_id]);
+  const [a] = await filas(`SELECT ensayo, paso, gasto, to_jsonb(anuncios)->'platica' AS platica FROM prospeccion.anuncios WHERE negocio_id=$1 ORDER BY id DESC LIMIT 1`, [f.negocio_id]);
   if (!a) return null;
-  const tope = topeDe(a);
-  return (g) => (dolares(g) > tope ? `pasó de su tope de ${+tope.toFixed(2)} USD` : null);
+  const tope = Math.max(0, topeDe(a) - (a.ensayo && ['redes', 'revision'].includes(a.paso) ? REVISAR_PAGINAS : 0));
+  return (g) => (dolares(g) > tope ? `pasó de su tope de ${+(a.ensayo ? tope : TOPE_CALENDARIO).toFixed(2)} USD` : null);
 }
 /** Los que no deben seguir: los que se quedaron en el camino (los ve una persona) y los que ya pasaron de su tope, que si no estarían siempre primero en la fila sin avanzar y nadie más pasaría. → [folios] */
 export async function frenadosAnuncio() {
-  const l = await filas(`SELECT DISTINCT ON (m.id) n.folio, m.gasto AS suyo, m.listo_en, a.ensayo, a.gasto, EXISTS (SELECT 1 FROM prospeccion.anuncios b WHERE b.negocio_id=n.id AND b.estado='preparando') AS sigue
+  const l = await filas(`SELECT DISTINCT ON (m.id) n.folio, m.gasto AS suyo, m.listo_en, to_jsonb(m)->'adelanto'->>'suelto_en' AS suelto, a.ensayo, a.gasto, to_jsonb(a)->'platica' AS platica, EXISTS (SELECT 1 FROM prospeccion.anuncios b WHERE b.negocio_id=n.id AND b.estado='preparando') AS sigue
     FROM prospeccion.anuncios a JOIN prospeccion.negocios n ON n.id=a.negocio_id JOIN prospeccion.meses m ON m.negocio_id=n.id WHERE m.estado <> 'listo' OR m.listo_en IS NULL ORDER BY m.id, a.id DESC`, []);
-  return [...new Set(l.filter((x) => (!x.listo_en && !x.sigue) || dolares(x.suyo) > topeDe(x)).map((x) => x.folio))];
+  return [...new Set(l.filter((x) => (!x.listo_en && !x.sigue) || (x.ensayo && x.platica?.solo_primeras && x.suelto) || dolares(x.suyo) > topeDe(x)).map((x) => x.folio))];
 }

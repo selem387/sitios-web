@@ -124,29 +124,27 @@ test('el medidor junta lo que se gasta adentro, aunque falle, y nada de afuera',
 });
 
 test('el mensaje con su liga: con pocas fotos le dice con cuántas se hizo y le pide más; con suficientes, no', async () => {
-  const { cuenta, MIN_FOTOS } = await import('../src/mes/fotos_dueno.js'), n = { nombre: 'Tinoc Café' }, liga = 'https://timewins.site/p/abc123';
+  const { cuenta, MIN_FOTOS } = await import('../src/mes/fotos_dueno.js'), liga = 'https://timewins.site/p/abc123';
   const mes = (hay, usa) => cuenta({ fotos: Array.from({ length: hay }, (_, i) => ({ id: i })), publicaciones: Array.from({ length: 30 }, (_, i) => ({ dia: i + 1, estado: 'lista', escenas: [{ foto: i % usa }] })) });
-  const abre = `¡Hola! Ya puedes ver lo que preparamos para Tinoc Café: 6 propuestas de página web y 30 publicaciones con video.\n${liga}\n\n`;
-  assert.equal(P.textoListo(n, 6, liga, mes(5, 5)), `${abre}Las hicimos con solo 5 fotos tuyas. Si nos mandas más y de mejor calidad, podemos armarte algo mucho mejor. ¿Qué te parece?`);
-  assert.match(P.textoListo(n, 6, liga, mes(7, 4)), /con solo 4 fotos tuyas\./, 'cuentan las que se usaron');
-  assert.match(P.textoListo(n, 6, liga, mes(1, 1)), /con solo 1 foto tuya\./);
-  assert.match(P.textoListo(n, 6, liga, mes(MIN_FOTOS - 1, MIN_FOTOS - 1)), /con solo 11 fotos tuyas/);
-  for (const f of [mes(MIN_FOTOS, 9), mes(30, 20), null, cuenta({})]) assert.equal(P.textoListo(n, 6, liga, f), `${abre}¿Qué te parece?`);
-  assert.match(P.textoListo(n, 1, liga), /: 1 propuesta de página web/);
+  const abre = `Ya están tus 30 publicaciones. Aquí las ves todas:\n${liga}\n\n`, cierra = 'Cuando las veas, toca el botón y te enseño tu página web.';
+  assert.equal(P.textoListo(liga, mes(5, 5)), `${abre}Las hicimos con solo 5 fotos tuyas. Si nos mandas más y de mejor calidad, podemos armarte algo mucho mejor.\n\n${cierra}`);
+  assert.match(P.textoListo(liga, mes(7, 4)), /con solo 4 fotos tuyas\./, 'cuentan las que se usaron');
+  assert.match(P.textoListo(liga, mes(1, 1)), /con solo 1 foto tuya\./);
+  assert.match(P.textoListo(liga, mes(MIN_FOTOS - 1, MIN_FOTOS - 1)), /con solo 11 fotos tuyas/);
+  for (const f of [mes(MIN_FOTOS, 9), mes(30, 20), null, cuenta({})]) assert.equal(P.textoListo(liga, f), `${abre}${cierra}`);
 });
 
 const M = await import('../src/prospectos/anuncio_material.js');
 test('los textos salen para el giro del anuncio, y ninguno le dice "café" a un restaurante', () => {
   const todos = (g) => Object.values(A.textosDe(g)).map((t) => (typeof t === 'string' ? t : t === A.textosDe(g).cual ? '' : null)).filter(Boolean), l = lugar('Apoala', 'C. 60 471, Centro, 97000 Mérida, Yuc., México');
-  const R = A.textosDe('restaurante'), C = A.textosDe('cafeteria');
-  assert.match(C.nombre, /¿cómo se llama tu café\?$/); assert.match(R.nombre, /¿cómo se llama tu restaurante\?$/); assert.match(A.textosDe('spa').nombre, /tu negocio\?$/);
-  for (const t of [...todos('restaurante'), R.preparando(l), R.esEste(l), R.cual([l, l]), R.noAparece('x')]) assert.doesNotMatch(t, /caf[eé]|undefined|\blo de\b/i, t);
-  for (const t of [...todos('cafeteria'), C.preparando(l)]) assert.doesNotMatch(t, /restaurante|undefined|\blo de (?:tu|\*)/i, t);
+  const R = A.textosDe('restaurante'), C = A.textosDe('cafeteria'), S = A.textosDe('belleza');
+  // 30-dic-2026, Sebastián: una sola pregunta por mensaje, sin pedirle la zona, y siempre "¿Ese es tu negocio?".
+  for (const T of [R, C, S]) { assert.equal(T.nombre, '¡Hola! ¿Cómo se llama tu negocio?'); assert.match(T.esEste(l), /^\*Apoala\*\nC\. 60 471, Centro\n\n¿Ese es tu negocio\?$/); assert.match(T.cual([l, l]), /¿Cuál es tu negocio\?/); }
+  for (const g of ['restaurante', 'cafeteria', 'belleza']) for (const t of [...todos(g), A.textosDe(g).esEste(l), A.textosDe(g).cual([l, l]), A.textosDe(g).noAparece('x')]) { assert.ok((t.match(/\?/g) || []).length <= 1, `más de una pregunta: ${t}`); assert.doesNotMatch(t, /colonia|zona|calle/i, t); }
+  for (const t of [...todos('restaurante'), R.esEste(l), R.cual([l, l]), R.noAparece('x')]) assert.doesNotMatch(t, /caf[eé]|undefined|\blo de\b/i, t);
+  for (const t of todos('cafeteria')) assert.doesNotMatch(t, /restaurante|undefined|\blo de (?:tu|\*)/i, t);
   // 28-dic-2026, Sebastián: "Sí, salones". A un salón no se le habla de comida.
-  const S = A.textosDe('belleza'), s = lugar('Luna Studio', 'C. 60 471, Centro, 97000 Mérida, Yuc., México');
-  assert.match(S.nombre, /¿cómo se llama tu salón\?$/); for (const t of [...todos('belleza'), S.preparando(s), S.esEste(s), S.cual([s, s]), S.noAparece('x')]) assert.doesNotMatch(t, /caf[eé]|restaurante|comida|platillo|men[uú]|undefined|\blo de\b/i, t);
-  assert.match(S.preparando(s), /\*Luna Studio\*[\s\S]*las fotos que más te gusten de tu salón\?[\s\S]*Si no es tu salón/);
-  assert.match(R.preparando(l), /\*Apoala\* \(C\. 60 471, Centro\)[\s\S]*¿Me mandas tu Instagram y las fotos[\s\S]*no hay problema[\s\S]*Si no es tu restaurante/);
+  for (const t of todos('belleza')) assert.doesNotMatch(t, /caf[eé]|restaurante|comida|platillo|men[uú]|undefined|\blo de\b/i, t);
 });
 test('de qué giro es el anuncio: por su número o por el mensaje que trae escrito', () => {
   const a = { anuncios: { '120210000000000001': 'cafeteria', '120210000000000002': 'restaurante' }, textos: ['¡Hola! Lo quiero para mi café', { texto: '¡Hola! Lo quiero para mi restaurante', giro: 'restaurante' }] };
@@ -216,7 +214,7 @@ test('la pregunta de sus fotos: qué es un sí, qué es un no y qué se deja par
 test('el ensayo escoge un salón que está una sola vez en Google y tiene fotos de sobra', async () => {
   const { escogerParaEnsayo } = await import('../src/prospectos/anuncio_ensayo.js'), l = (nombre, resenas, place_id = nombre) => ({ place_id, nombre, direccion: 'C. 1, Centro', resenas }), vistas = [];
   const google = { 'Salón Uno': [l('Salón Uno', 80, 'a'), l('Salón Uno', 80, 'b')], 'Salón Dos': [l('Salón Dos', 5)], 'Salón Tres': [l('Salón Tres', 90)], 'Salón Cuatro': [l('Salón Cuatro', 40)] };
-  const deps = { buscar: async (n) => google[n], ficha: async (id) => { vistas.push(id); return { photos: Array(id === 'Salón Tres' ? 4 : 10).fill({}) }; }, log: () => {} };
+  const deps = { libre: async () => true, buscar: async (n) => google[n], ficha: async (id) => { vistas.push(id); return { photos: Array(id === 'Salón Tres' ? 4 : 10).fill({}) }; }, log: () => {} };
   assert.equal(await escogerParaEnsayo(Object.keys(google), 'belleza', deps), 'Salón Cuatro'); assert.deepEqual(vistas, ['Salón Tres', 'Salón Cuatro'], 'no se paga la ficha del que ya no sirve');
   assert.equal(await escogerParaEnsayo(['Salón Tres'], 'belleza', deps), null);
 });
