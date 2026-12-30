@@ -51,3 +51,18 @@ test('si la fila de los videos con estilo de fotos se traba, los animados siguen
   assert.equal(tomarDe(cola, true).formato, 'motion_moderna'); assert.equal(tomarDe(cola, false).formato, 'cine'); assert.equal(tomarDe(cola, true).formato, 'recap');
   assert.equal(tomarDe(cola, true), undefined, 'no toma de la fila trabada'); assert.equal(tomarDe(cola, false).formato, 'album'); assert.equal(tomarDe(cola, false), undefined);
 });
+
+test('que un platillo no sea típico de esa hora es una opinión: se anota y la publicación sale', async () => {
+  const { mirar } = await import('../src/mes/generar.js'), p = { formato: 'elegante', escenas: [{ pantalla: 'Aquí se desayuna temprano', voz: 'Abrimos a las siete.' }], cta: { titulo: 'Ven', accion: 'Ven' } }, m = { nombre: 'Café', giro: 'Cafetería' };
+  const con = (falla, tipo) => async (o) => { if (!o.schema.properties.revision) assert.ok(o.schema.properties.fallas.items.properties.tipo.enum.includes(tipo)); return { data: o.schema.properties.revision ? { revision: [{ numero: 1, lee: 'x', cierta: true }] } : { ok: false, fallas: [{ falla, tipo }] } }; };
+  const r = await mirar(p, [], m, { pedir: con('La foto muestra un sándwich, que no es típico de desayuno', 'hora_del_dia') }); assert.equal(r.ok, true); assert.match(r.aviso, /no es típico/);
+  assert.equal((await mirar(p, [], m, { pedir: con('Dice chilaquiles y la foto muestra una hamburguesa, que no es típica del desayuno', 'foto_no_corresponde') })).falso, true);
+});
+
+test('solo es falsa si el texto nombra un producto: una dirección sobre un platillo se anota y sale', async () => {
+  const { mirar } = await import('../src/mes/generar.js'), m = { nombre: 'Café', giro: 'Cafetería' }, p = { formato: 'elegante', escenas: [{ pantalla: 'La calle 37', voz: 'Estamos en San Ramón. Pide tus tacos.' }], cta: { titulo: 'Ven', accion: 'Ven' } };
+  const con = (nombra) => async (o) => ({ data: o.schema.properties.revision ? { revision: [{ numero: 1, lee: 'x', nombra, cierta: true }] } : { ok: false, fallas: [{ falla: 'no va con la foto', tipo: 'foto_no_corresponde' }] } });
+  for (const x of ['', 'pizza']) { const r = await mirar(p, [], m, { pedir: con(x) }); assert.equal(r.falso, false, x); assert.match(r.aviso, /no va con la foto/); }
+  assert.equal((await mirar(p, [], m, { pedir: con('tacos') })).falso, true); assert.equal((await mirar(p, [], m, { pedir: con(undefined) })).falso, true);
+  for (const [dice, x] of [['Un té caliente', 'té'], ['El pan de hoy', 'pan'], ['Un taco bien servido', 'tacos'], ['Uñas en gel', 'uña'], ['Corte listo', 'cortes']]) assert.equal((await mirar({ ...p, escenas: [{ pantalla: dice, voz: '' }] }, [], m, { pedir: con(x) })).falso, true, dice);
+});

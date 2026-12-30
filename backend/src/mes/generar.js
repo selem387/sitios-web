@@ -11,11 +11,11 @@ import { promisify } from 'node:util';
 import { config } from '../config.js';
 import * as pdb from '../prospectos/db.js';
 import { materialDe, fotosUtiles } from './material.js';
-import { escribir, ordenar, catalogar, retocar, revisar, textoMaterial, fotoClara } from './guion.js';
+import { escribir, ordenar, catalogar, retocar, revisar, textoMaterial, fotoClara, norm } from './guion.js';
 import { paraSalon, VIDEO, VIDEO_2 } from './belleza.js';
 import { acomodarPantallas, esSubtitulo, PANTALLAS_V } from './pantallas.js';
 import { anotacion, deGuion, objetivoDe, rechazar, revisarGuion, revisarPieza, SIN_REVISOR } from './revisor.js';
-import { recortarTodas, paraVideo } from './recorte.js';
+import { recortarTodas, paraVideo, ALTA } from './recorte.js';
 import { estorba, porId, verCaras, medirFoto } from './caras.js';
 import { armarPieza, letrerosFuera, repartir, vozDe, porClave, pegarSignos, FORMATOS, FOTO_GRANDE } from './plantillas.js';
 import { ponerOfertas, escribirOferta, escribirOfertas, una as laOferta } from './ofertas_confirmar.js';
@@ -157,6 +157,8 @@ export async function revisarVideo(archivo, dir, { ejecutar = correr } = {}) {
 }
 
 /** La IA mira cuatro cuadros: que se lea, que nada esté cortado y que las fotos vayan con lo que dice. */
+// "una" no está: es como queda "uña" sin su tilde.
+const VACIAS = new Set('de del la el los las un unos con en y o a al para por tu tus su sus mi que se lo'.split(' ')), raiz = (w) => (w.length > 3 ? w.replace(/e?s?$/, '') : w);
 export async function mirar(p, cuadros, m, { pedir } = {}) {
   pedir ||= (await import('../entrevista/claude.js')).pedirJSON;
   const imgs = await Promise.all(cuadros.map(async (c) => ({ type: 'image', source: { type: 'base64', media_type: 'image/jpeg', data: (await fs.readFile(c)).toString('base64') } })));
@@ -164,11 +166,11 @@ export async function mirar(p, cuadros, m, { pedir } = {}) {
     system: (m.belleza ? (t) => paraSalon(t, VIDEO) : String)(`Revisas un video corto antes de enseñárselo al dueño del negocio. Ves cuatro cuadros en orden (el último es el cierre). Marca SOLO fallas que el dueño notaría:
 - letras cortadas por la orilla, encimadas o que no se leen por el color;
 - una foto rota, en blanco, muy borrosa o deformada; logo de otro negocio;
-- el texto en pantalla nombra un platillo o producto concreto y la foto que lo acompaña muestra claramente otro (dice "tacos" y se ve una pizza). Las preguntas, invitaciones, bromas, bandos ("equipo croqueta"), horarios, direcciones y "escríbenos" no se comparan con la foto;${m.vegano ? '\n  el negocio es vegano: lo que parece carne, queso o huevo es vegetal, no lo marques;' : ''}
+- el texto en pantalla nombra un platillo o producto concreto y la foto que lo acompaña muestra claramente otro (dice "tacos" y se ve una pizza). Las preguntas, invitaciones, bromas, bandos ("equipo croqueta"), horarios, momentos del día ("temprano", "a media mañana"), direcciones y "escríbenos" no se comparan con la foto;${m.vegano ? '\n  el negocio es vegano: lo que parece carne, queso o huevo es vegetal, no lo marques;' : ''}
 - faltas de ortografía en pantalla.
 Un cuadro a media transición, una palabra a medio aparecer, los bordes propios de un estilo (marco, polaroid, franjas de cine) o los subtítulos NO son fallas: abajo salen de dos o tres palabras a la vez, así que una frase incompleta ("hojas grandes de") es normal, y las letras blancas con borde negro sobre la foto, o sobre el borde de un marco o polaroid, sí se leen y no están cortadas. "Cortada" es solo la letra a la que le falta un pedazo. Si todo está bien, ok es true.`),
     contenido: [...imgs, { type: 'text', text: `Negocio: ${m.nombre} (${m.giro}). Formato: ${porClave.get(p.formato)?.nombre}. Textos en pantalla: ${p.escenas.map((e) => e.pantalla).join(' | ')}. Voz: ${p.escenas.map((e) => e.voz).join(' ')} Cierre: ${p.cta.titulo}. ${p.cta.accion}` }],
-    schema: { type: 'object', required: ['ok'], properties: { ok: { type: 'boolean' }, fallas: { type: 'array', items: { type: 'object', required: ['falla', 'tipo'], properties: { falla: { type: 'string' }, tipo: { type: 'string', enum: ['foto_no_corresponde', 'forma'], description: 'foto_no_corresponde: nombra algo que la foto claramente no es o no tiene; forma: letras, colores, recortes' } } } } } }, max_tokens: 700, timeoutMs: 90000,
+    schema: { type: 'object', required: ['ok'], properties: { ok: { type: 'boolean' }, fallas: { type: 'array', items: { type: 'object', required: ['falla', 'tipo'], properties: { falla: { type: 'string' }, tipo: { type: 'string', enum: ['foto_no_corresponde', 'hora_del_dia', 'forma'], description: 'foto_no_corresponde: nombra algo que la foto claramente no es o no tiene; hora_del_dia: lo que se ve no parece de esa hora, pero el texto no nombra otra cosa; forma: letras, colores, recortes' } } } } } }, max_tokens: 700, timeoutMs: 90000,
   });
   const marcadas = Array.isArray(r.data?.fallas) ? r.data.fallas : [r.data?.fallas].filter(Boolean);
   // "El texto 'aparece el de' está incompleto" (Korean Grill, 23-dic-2026): era el subtítulo a la mitad de la frase.
@@ -179,16 +181,20 @@ Un cuadro a media transición, una palabra a medio aparecer, los bordes propios 
   if (l.length) {
     const c = await pedir({ system: (m.belleza ? (t) => paraSalon(t, VIDEO_2) : String)(`Otro revisor marcó fallas en un video y suele equivocarse. Mira los cuadros con calma, una falla a la vez.
 - lee: lo que de verdad se lee en ese lugar del cuadro, letra por letra.
+- nombra: el producto o servicio concreto que dice el texto de ese cuadro, copiado tal cual; vacío si no nombra ninguno (una dirección, una hora, una pregunta o una invitación no nombran ninguno).
 - cierta: true solo si la falla se ve sin ninguna duda. Si las letras están completas, aunque queden cerca de una orilla, sobre una franja o sobre la foto, es false. Los subtítulos que salen de dos o tres palabras no son falla.
-- Que el texto nombre algo que la foto no muestra es cierta solo si nombra un platillo o producto concreto y ese cuadro muestra claramente otro. Una pregunta, una invitación, una broma o un horario no tienen que verse en la foto.${m.vegano ? ' El negocio es vegano: lo que parece carne es vegetal.' : ''}`),
+- Que el texto nombre algo que la foto no muestra es cierta solo si nombra un platillo o producto concreto y ese cuadro muestra claramente otro. Una pregunta, una invitación, una broma, un horario o un momento del día no tienen que verse en la foto, y que lo que se ve no sea típico de esa hora no es falla.${m.vegano ? ' El negocio es vegano: lo que parece carne es vegetal.' : ''}`),
       contenido: [...imgs, { type: 'text', text: `Fallas marcadas:\n${l.map((x, i) => `${i + 1}. ${x?.falla || x}`).join('\n')}` }],
-      schema: { type: 'object', required: ['revision'], properties: { revision: { type: 'array', items: { type: 'object', required: ['numero', 'lee', 'cierta'], properties: { numero: { type: 'number' }, lee: { type: 'string' }, cierta: { type: 'boolean' } } } } } }, max_tokens: 900, timeoutMs: 90000 }).catch(() => null);
+      schema: { type: 'object', required: ['revision'], properties: { revision: { type: 'array', items: { type: 'object', required: ['numero', 'lee', 'cierta'], properties: { numero: { type: 'number' }, lee: { type: 'string' }, nombra: { type: 'string' }, cierta: { type: 'boolean' } } } } } }, max_tokens: 900, timeoutMs: 90000 }).catch(() => null);
     const v = Array.isArray(c?.data?.revision) ? c.data.revision : null;
-    if (v) l = l.filter((_, i) => v.find((y) => Number(y.numero) === i + 1)?.cierta !== false);
+    // "La calle 37" sobre un platillo no es mentira: si no nombra nada que se pueda comparar con la foto (o lo que dice que nombra no está escrito), se anota y sale (Kiiwik, 30-dic-2026).
+    const escrito = norm(p.escenas.flatMap((e) => [e.pantalla, e.voz]).join(' ')), dichas = new Set(escrito.split(' ').map(raiz)), nada = (x) => typeof x?.nombra === 'string' && !norm(x.nombra).split(' ').some((w) => w && !VACIAS.has(w) && dichas.has(raiz(w)));
+    if (v) l = l.map((x, i) => ({ x, y: v.find((y) => Number(y.numero) === i + 1) })).filter(({ y }) => y?.cierta !== false).map(({ x, y }) => (x?.tipo === 'foto_no_corresponde' && nada(y) ? { ...x, tipo: 'forma' } : x));
     if (!l.length) return { ok: true, motivos: [], falso: false };
   }
   // Solo se rechaza lo que sería mentira: nombrar algo que la foto no es. Lo de forma queda anotado para el equipo: los textos y los
   // estilos los pone el código, y este revisor "vio" letras cortadas, una foto rota y "enormees" en cuatro videos que estaban bien.
+  // "No es típico de desayuno (…) podría generar confusión" (Kiiwik, 30-dic-2026) es una opinión, no algo que la foto desmienta: va en hora_del_dia.
   const graves = l.filter((x) => x?.tipo === 'foto_no_corresponde'), forma = l.filter((x) => x?.tipo !== 'foto_no_corresponde').map((x) => String(x?.falla || x)).join('; ');
   return { ok: !graves.length, motivos: graves.map((x) => String(x?.falla || x)), falso: graves.length > 0, ...(forma ? { aviso: `por revisar: ${forma}`.slice(0, 300) } : {}) };
 }
@@ -427,7 +433,7 @@ function lasQueLlenan(fotos, publicaciones) {
 async function verFotos(f, m, { deps = {}, L }) {
   if (!f.fotos) {
     // Las de un negocio que llegó por el anuncio se recortan para que llenen el video (recorte.js). Antes de describirlas: se describe lo que se va a ver.
-    if (f.adelanto && deps.recortar) { m.fotos = await recortarTodas(m.fotos, { recortar: deps.recortar, guardar: guardarImagen, log: L }); L(`fotos recortadas para el video: ${m.fotos.filter((x) => x.entera).length} de ${m.fotos.length}`); }
+    if (f.adelanto && deps.recortar) { m.fotos = await recortarTodas(m.fotos, { recortar: deps.recortar, guardar: guardarImagen, log: L, ...(m.belleza ? { hasta: ALTA } : {}) }); L(`fotos recortadas para el video: ${m.fotos.filter((x) => x.entera).length} de ${m.fotos.length}`); }
     f.fotos = await (deps.catalogar || catalogar)(m); await pdb.q('UPDATE prospeccion.meses SET fotos=$2, latido=now() WHERE id=$1', [f.id, JSON.stringify(f.fotos)]); L(`fotos que sirven: ${f.fotos.length} de ${m.fotos.length}`);
   }
   // Dónde queda la cara en cada foto, para no ponerle un letrero encima (caras.js). Se mira una vez; sin respuesta se sigue y lo ve el revisor.
@@ -615,6 +621,17 @@ export async function preparar(id, { log = (t) => console.log(`[mes] ${t}`), dep
     // Qué le ha funcionado a él y a su giro (resultados.js). Solo hace falta al escribir; null = como siempre.
     let pesos;
     const conPesos = async () => { if (pesos === undefined) { pesos = await (deps.pesosDe || pesosPara)(de).catch((x) => { L(`resultados: ${x.message}`); return null; }) || null; if (pesos) L(`según sus resultados: ${resumen(pesos)}`); } return pesos; };
+    // Su orden, su día y un estilo para cada una.
+    const acomodar = async (nuevas = []) => {
+      // Las que ya vio se quedan en su lugar, con su número y su día.
+      const primeras = f.publicaciones.filter((p) => p.primera).sort((a, b) => a.n - b.n), todas = [...primeras, ...unaPorSemana(ordenar([...f.publicaciones.filter((p) => !p.primera), ...nuevas]))];
+      const sin = f.cambios.flatMap((c) => c.sin || []); if (sin.length) for (const p of todas) if (!p.video) p.sin = [...new Set([...(p.sin || []), ...sin])];
+      const formatos = repartir(todas, { fotos: m.fotos.length, desde: n.id % 24, pesos: await conPesos(), caras: porId(m.fotos), ...(adelanto ? { solo: FOTO_GRANDE } : {}) });
+      f.publicaciones = todas.map((p, i) => ({ estado: 'pendiente', ...p, n: i + 1, dia: i + 1, formato: p.formato || formatos[i], ...(adelanto ? { primera: true } : {}) }));
+      for (const p of f.publicaciones) if (p.estado === 'pendiente') anotacion(p);
+      if (f.publicaciones.length < total) f.error = `el material dio para ${f.publicaciones.length} de ${total} publicaciones`;
+      await guardar(f);
+    };
     if (f.publicaciones.length < total) {
       if (!f.publicaciones.length) { f.mejoras = await (await import('./regenerar.js')).conQue(); await pdb.q('UPDATE prospeccion.meses SET mejoras=$2 WHERE id=$1', [f.id, JSON.stringify(f.mejoras)]); L(`se escribe con: ${f.mejoras.con.join(', ')}`); }
       f.estado = 'guiones'; f.error = null; await guardar(f);
@@ -648,19 +665,12 @@ export async function preparar(id, { log = (t) => console.log(`[mes] ${t}`), dep
         }
         f.publicaciones = antes;
       }
-      // Las que ya vio se quedan en su lugar, con su número y su día.
-      const primeras = f.publicaciones.filter((p) => p.primera).sort((a, b) => a.n - b.n), todas = [...primeras, ...unaPorSemana(ordenar([...f.publicaciones.filter((p) => !p.primera), ...r.publicaciones]))];
-      const sin = f.cambios.flatMap((c) => c.sin || []); if (sin.length) for (const p of todas) if (!p.video) p.sin = [...new Set([...(p.sin || []), ...sin])];
-      const formatos = repartir(todas, { fotos: m.fotos.length, desde: n.id % 24, pesos: await conPesos(), caras: porId(m.fotos), ...(adelanto ? { solo: FOTO_GRANDE } : {}) });
-      f.publicaciones = todas.map((p, i) => ({ estado: 'pendiente', ...p, n: i + 1, dia: i + 1, formato: p.formato || formatos[i], ...(adelanto ? { primera: true } : {}) }));
-      for (const p of f.publicaciones) if (p.estado === 'pendiente') anotacion(p);
-      if (f.publicaciones.length < total) f.error = `el material dio para ${f.publicaciones.length} de ${total} publicaciones`;
-      await guardar(f);
+      await acomodar(r.publicaciones);
       for (const p of f.publicaciones) L(`guion ${p.n} ${p.formato}${p.tendencia ? ` (tendencia ${p.tendencia.origen}: ${p.tendencia.nombre})` : ''} | ${p.angulo} | ${p.tema} | fuente: ${p.fuente.cita} | ${p.escenas.map((x) => `[${x.foto}] ${x.pantalla} / ${x.voz}`).join(' · ')} | ${p.cta.titulo} / ${p.cta.accion} / ${p.cta.voz} | ${p.texto.replace(/\n+/g, ' ⏎ ')}`);
       const van = { ideas: f.publicaciones.filter((p) => p.idea).length, tendencias: f.publicaciones.filter((p) => p.tendencia).length, ofertas: f.publicaciones.filter((p) => p.oferta).length, inspiradas: f.publicaciones.filter((p) => p.inspirada).length };
       if (f.mejoras) { f.mejoras = { ...f.mejoras, van }; await pdb.q('UPDATE prospeccion.meses SET mejoras=$2 WHERE id=$1', [f.id, JSON.stringify(f.mejoras)]); }
       L(`guiones listos: ${f.publicaciones.length} de ${total}; ${m.tono?.gustan.length ? `${f.publicaciones.filter((p) => p.inspirada).length} inspiradas en lo que más gusta; ` : ''}ángulos ${JSON.stringify(f.publicaciones.reduce((o, p) => ({ ...o, [p.angulo]: (o[p.angulo] || 0) + 1 }), {}))}`);
-    }
+    } else if (f.publicaciones.some((p) => !p.n)) { await acomodar(); L('ya estaban escritas, faltaba acomodarlas'); } // se detuvo entre escribir la última y acomodarlas (Kiiwik, 30-dic-2026: tres videos con el mismo estilo y sin número)
     // Las que el equipo mandó rehacer llevan guion nuevo, con lo que dijo que estaba mal. Pueden llegar más mientras se hacen otras.
     // Las que se rehacen con fotos del dueño (fotos_dueno.js) se escriben juntas y solo con las fotos menos usadas, que son las nuevas.
     const soloNuevas = () => {

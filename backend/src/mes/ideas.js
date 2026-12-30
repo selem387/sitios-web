@@ -177,6 +177,7 @@ Una idea buena:
 - Nombra algo concreto que está en los datos: un producto, un plan, una duda, lo que dijo un cliente. "Ven a conocernos" no es una idea; "la tostada francesa que es desayuno y parece postre" sí.
 - Parte de una situación que la gente reconoce, una duda, una confesión o un consejo, no de la descripción de una foto.
 - Se entiende en la primera pantalla, sin sonido.
+- No es la lista de lo que se ve en una foto. Di en qué momento viene bien, para quién es o qué discusión provoca.
 - No trata de los muebles, el piso, las paredes, los estantes ni la decoración: nadie va por eso. Del lugar interesa lo que la gente va a hacer ahí.
 - Sirve cualquier día: nada de fechas, temporadas ni fiestas.
 - Una reseña se cita, no se le agrega nada: si el cliente no dijo que se sorprendió, no lo digas.

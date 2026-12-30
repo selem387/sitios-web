@@ -38,9 +38,10 @@ export const FORMATOS = [
 export const porClave = new Map(FORMATOS.map((f) => [f.clave, f]));
 /**
  * Las que llenan la pantalla con la foto de principio a fin y llevan subtítulos: con estas salen las primeras que ve el dueño. Las animadas (motion) dejan
- * un panel oscuro abajo desde la segunda escena, y en "profundidad" y "mesa" la foto va chica (30-dic-2026, al ver las de tres cafés).
+ * un panel oscuro abajo desde la segunda escena, en "profundidad" y "mesa" la foto va chica, y en "revelacion" se encoge al entrar y su letra corta la tilde de
+ * la Ñ en el cierre (30-dic-2026, al ver las de cuatro cafés).
  */
-export const FOTO_GRANDE = ['dinamico', 'elegante', 'enfoque', 'revelacion', 'carrusel', 'bn_color'];
+export const FOTO_GRANDE = ['dinamico', 'elegante', 'enfoque', 'carrusel', 'bn_color'];
 const VOCES = ['es-US-Chirp3-HD-Aoede', 'es-US-Chirp3-HD-Despina', 'es-US-Chirp3-HD-Sulafat', 'es-US-Chirp3-HD-Charon', 'es-US-Chirp3-HD-Puck'];
 const suma = (s) => [...String(s)].reduce((t, c) => (t * 31 + c.charCodeAt(0)) >>> 0, 7);
 /** La misma voz todo el mes: es la voz del negocio. */
@@ -129,7 +130,8 @@ export function armarPieza(q, clave, m, { colores, voz } = {}) {
   return { tipo: 'video_spec', cuerpo: {
     version: '1.0', objetivo: 'visitas', negocio: { nombre: m.nombre, giro: m.giro.slice(0, 80), ciudad: m.ciudad || '', contacto },
     marca: { estilo: 'cercano', primario: c.acento, secundario: c.segundo, fondo: c.fondo, texto: c.texto, fuente_textos: f.letra, ...(m.logo ? { logo_url: m.logo } : {}) },
-    voz: { modo: 'ia', voz_id: voz, tono: f.tono }, musica: { pista: f.pista }, ritmo_visual: f.ritmo, efecto_fotos: f.efecto,
+    voz: { modo: 'ia', voz_id: voz, tono: f.tono }, musica: { pista: f.pista }, ritmo_visual: p.primera ? 'pausado' : f.ritmo, // pausado: en escenas de hasta seis segundos no hay segunda toma de cerca, que cortaba el platillo
+     efecto_fotos: f.efecto,
     // Cuando una foto dura mucho, el video la repite más de cerca. Ese acercamiento lo centra en lo que cree que es el producto (el cabello, la ropa) y le cortaba los
     // ojos a la persona en 8 de las 23 del salón. Sin buscar ese punto, el acercamiento deja casi toda la parte de arriba de la foto, donde va la cara.
     ...(hayCara(p, porId(m.fotos)) ? { cortes: { encuadre: false } } : {}), subtitulos: { activo: true, estilo: 'palabra' },
