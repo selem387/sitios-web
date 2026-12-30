@@ -101,9 +101,9 @@ export function queVio(f, h, { orden = [], desde: d0 }) {
         : eligio || sueltas ? { v: 'no_se', t: 'No se sabe: no consta con qué liga se entró' }
           : { v: 'no', t: 'Ninguna: no ha abierto la liga' };
 
-  const m = f.mes_pub, son = Number(m?.total) || 0, vio = Math.min(Math.max(Number(m?.dias_vistos) || 0, new Set(clics.filter((k) => k.tipo === 'ver_publicacion').map((k) => k.opcion)).size), son), tarjetas = de('ver_publicacion'), abrioPubs = valida(m?.abierto_en) || valida(tarjetas[0]?.creado);
+  const m = f.mes_pub, son = Number(m?.total) || 0, vio = Math.min(Math.max(Number(m?.dias_vistos) || 0, new Set(de('ver_publicacion').map((k) => k.opcion)).size), son), tarjetas = de('ver_publicacion').filter((k) => k.codigo), abrioPubs = valida(tarjetas[0]?.creado) || valida(m?.abierto_en) || valida(de('ver_publicacion')[0]?.creado);
   // A sus publicaciones se llega desde su liga o por un mensaje aparte. Si no pasó ninguna de las dos, quien las abrió no se sabe.
-  const dudoso = abrioPubs && (abrioPubs < env || (!entro && !(m.enviado_en && !f.recorrido?.pedido_en)));
+  const dudoso = abrioPubs && !tarjetas.length && (abrioPubs < env || (!entro && !(m.enviado_en && !f.recorrido?.pedido_en)));
   const publicaciones = !son || !visible(f, m) ? { v: 'no', nada: true, t: 'Todavía no tiene publicaciones que ver en su liga' }
     : !abrioPubs ? { v: 'no', t: `Ninguna de sus ${son}` }
       : dudoso ? { v: 'no_se', t: 'No se sabe: se abrieron, pero pudo ser alguien del equipo' }
@@ -135,7 +135,7 @@ export function queVio(f, h, { orden = [], desde: d0 }) {
             : veSuNumero ? { v: 'no', t: 'No ha contestado' }
               : { v: 'no_se', t: 'No se sabe: aquí solo llega lo que escriben al WhatsApp de Intiviso. Si contestó por otro lado, falta anotarlo con "Ya me contestó"' };
 
-  const fechas = [leido, ...suyas.map((k) => k.creado), ...clics.filter((k) => k.tipo !== 'ver' && !DEL_EQUIPO.includes(k.tipo)).map((k) => k.creado), aMano?.creado, ...dijeron.map((x) => x.creado),
+  const fechas = [leido, ...suyas.map((k) => k.creado), ...clics.filter((k) => k.tipo !== 'ver' && !DEL_EQUIPO.includes(k.tipo) && (k.tipo !== 'ver_publicacion' || k.codigo || publicaciones.v === 'si')).map((k) => k.creado), aMano?.creado, ...dijeron.map((x) => x.creado),
     publicaciones.v === 'si' ? m.visto_en : null, f.recorrido?.primero_en, f.recorrido?.eligio_en, f.recorrido?.dominio_en].map(valida).filter(Boolean);
   return { leyo, abrio, paginas, publicaciones, dijo, sinRedes, hizo, ultimo: fechas.length ? new Date(Math.max(...fechas)) : null };
 }

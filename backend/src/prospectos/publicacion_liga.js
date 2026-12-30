@@ -11,7 +11,7 @@
 //   negocios.recorrido.sin_redes_en y en prospeccion.clics (tipo 'sin_redes'), y lo sabe quien lo lleva. Si luego pide ver sus publicaciones, se quita.
 // - Las visitas del equipo no cuentan, y las vistas previas de WhatsApp tampoco: avisa la página cuando alguien la tiene a la vista.
 import * as pdb from './db.js';
-import { abierta, deCodigo, esEquipo, FORMA_CODIGO } from './ligas.js';
+import { abierta, deCodigo, esEquipo, FORMA_CODIGO, recordarCodigo } from './ligas.js';
 import { anotar, enRecorrido, mesDelNegocio, migrarRecorrido, sinRedes } from './recorrido.js';
 import { porPreguntar } from './que_primero.js';
 
@@ -69,6 +69,8 @@ export async function atenderPublicacion(c, m, base, { pagina, sesion }) {
   // En el negocio de prueba alguien del equipo hace de negocio.
   // Con un código de prueba, o de otro negocio, tampoco cuenta (ligas.js).
   const equipo = !n.prueba && (suyo?.canal === 'prueba' || (m[2] && !suyo) || esEquipo(c) || c.req.query('eq') === '1' || Boolean(await sesion(c)));
+  // Entró por la liga de su mensaje: de aquí pasa a sus páginas sin código, y así se sabe que quien las abre es él (que_vio.js).
+  if (codigo && !equipo && !POST) recordarCodigo(c, n.folio, codigo);
   if (que === 'sin-redes') {
     if (!POST) return c.redirect(raiz, 303);
     if (!equipo && !(await import('./arranque.js')).esRobot(agente) && !n.baja && n.pago_estado !== 'pagado' && !sinRedes(n)) {

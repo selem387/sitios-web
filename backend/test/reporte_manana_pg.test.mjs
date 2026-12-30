@@ -77,6 +77,15 @@ test('reporte de la mañana: leyó, abrió, páginas, publicaciones y respuesta 
     assert.equal((await uno(`SELECT count(*)::int AS c FROM prospeccion.clics WHERE tipo='ver' AND negocio_id=$1`, [a.id])).c, 1, 'ver una página no suma otra visita');
     await navegador({ ip: '200.2.2.2' }).abre(`/p/aaaa11/${ca}/5`); const x = await vio('aaaa11'); assert.equal(x.paginas.n, 3, 'la liga directa a una propuesta (correo) también'); assert.match(x.abrio.t, /^Sí, 2 veces/);
   });
+  await t.test('desde una tarjeta del WhatsApp: abre una publicación, pasa a sus páginas y todo queda a su nombre', async () => {
+    const e = await alta('eeee11', 'Café Epsilon'); await paginas(e); await publicaciones(e); const ce = await manda(e); await eco(e, `Hola https://timewins.site/p/eeee11/${ce}`, 'yc-e'); const x = navegador({ ip: '201.3.3.3' });
+    await x.pide(`/p/eeee11/${ce}/ver/3`); assert.equal((await x.pide(`/p/eeee11/${ce}/ver/3`, { method: 'POST' })).status, 204); assert.equal((await vio('eeee11')).publicaciones.t, '1 de 30');
+    const r = await x.pide('/r/eeee11/primero', { method: 'POST', body: 'que=pagina', headers: { 'content-type': 'application/x-www-form-urlencoded' } }), a = r.headers.get('location'); assert.match(a, /\/p\/eeee11/); await x.abre(a); await x.abre('/p/eeee11/2');
+    const y = await vio('eeee11'); assert.equal(y.paginas.t, '1 de 6 (opción 2)'); assert.match(y.abrio.t, /^Sí, /); assert.deepEqual(y.hizo, ['Quiso ver primero su sitio web']);
+    const eq = navegador({ cookies: { tw_eq: '1' } }); await eq.pide(`/p/eeee11/${ce}/ver/4`); await eq.pide(`/p/eeee11/${ce}/ver/4`, { method: 'POST' }); assert.equal(eq.cookies.tw_lg, undefined); assert.equal((await vio('eeee11')).publicaciones.t, '1 de 30');
+    assert.equal((await x.pide(`/p/eeee11/${ce}/sin-redes`, { method: 'POST' })).status, 303); const z = await vio('eeee11'); assert.equal(z.sinRedes, true); assert.equal(z.dijo.v, 'no'); assert.equal((await uno(`SELECT baja FROM prospeccion.negocios WHERE folio='eeee11'`)).baja, false);
+    await q(`DELETE FROM prospeccion.envios WHERE negocio_id=$1`, [e.id]); await q(`DELETE FROM prospeccion.clics WHERE negocio_id=$1`, [e.id]);
+  });
   await t.test('no cuentan: el equipo, los robots, quien llega sin la liga del mensaje, ni un código o número que no es', async () => {
     const antes = (await uno(`SELECT count(*)::int AS c FROM prospeccion.clics WHERE tipo='ver_pagina'`)).c;
     const eq = navegador({ cookies: { tw_eq: '1' } }); await eq.abre(`/p/bbbb11/${cb}`); assert.equal(eq.cookies.tw_lg, undefined); await eq.abre(`/p/bbbb11/${cb}/2`); await eq.abre('/p/bbbb11/2');

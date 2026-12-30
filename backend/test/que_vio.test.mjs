@@ -56,6 +56,7 @@ test('respuesta: quién dijo que no, y lo que se toque después sale con su nomb
   const m = (...ts) => v({ mensajes: ts.map((texto, i) => ({ texto, creado: H(i + 1) })) }).dijo;
   assert.deepEqual([m('No me interesa', 'ok').no, m('Me gusta').no, m().v], [true, undefined, 'no']); const d = m('No me interesa', 'Perdón, sí me interesa, ¿cuánto cuesta?'); assert.equal(d.no, undefined); assert.match(d.t, /«Perdón, sí me interesa, ¿cuánto cuesta\?». Antes había dicho que no: «No me interesa»$/);
   assert.match(m('Mira https://malo.example/x ya').t, /«Mira \(liga\) ya»$/); assert.match(m('a'.repeat(400)).t, /a…»$/);
+  assert.equal(m('Hola, ¿qué es esto?', 'No').no, undefined, 'a media plática un "no" contesta otra cosa'); assert.equal(m('No').no, true);
   assert.equal(dijoNo('Ok, no me interesa'), 'duda'); assert.match(m('Ok, no me interesa').t, /^Quizá no quiere que le escribamos\. Contestó el /); assert.equal(m('Ok, no me interesa').no, undefined);
   assert.match(v({ f: { baja: true } }).dijo.t, /Pidió que no le escribamos más/); assert.equal(v({ clics: [k('respondio_manual', 3)] }).dijo.v, 'si');
   // Lo que se contesta por correo o al número de Blanca no se ve: no se dice que no contestó. Y tocar el botón no es contestar.
@@ -66,6 +67,8 @@ test('respuesta: quién dijo que no, y lo que se toque después sale con su nomb
 });
 test('las tarjetas del WhatsApp: la publicación que abre cuenta, y "no me interesa publicar en redes" se anota y no es baja', () => {
   const t = (dia, h) => k('ver_publicacion', h, { opcion: dia, codigo: 'bcdfghj' }), x = v({ f: { mes_pub: mes({ dias_vistos: 2 }) }, clics: [ver(1), t(3, 1), t(8, 2), t(3, 5)] }); assert.equal(x.publicaciones.t, '2 de 30'); assert.equal(+x.ultimo, Date.parse(H(5))); assert.deepEqual(x.hizo, []);
+  const suelta = v({ f: { mes_pub: mes({ dias_vistos: 1 }) }, clics: [k('ver_publicacion', 1, { opcion: 3 })] }); assert.deepEqual([suelta.publicaciones.v, suelta.ultimo], ['no_se', null], 'sin el código de su mensaje pudo ser cualquiera');
+  assert.equal(v({ f: { mes_pub: mes({ abierto_en: H(-9), dias_vistos: 1 }) }, clics: [ver(1), t(3, 1)] }).publicaciones.t, '1 de 30', 'el equipo la había abierto antes, pero esta es suya'); assert.equal(v({ f: { mes_pub: mes({ dias_vistos: 0 }) }, clics: [ver(1), t(3, 1), t(4, 1)] }).publicaciones.t, '2 de 30');
   const s = v({ f: { mes_pub: mes(), recorrido: { sin_redes_en: H(2), primero: 'pagina', primero_en: H(2) } }, clics: [ver(1), k('sin_redes', 2)] }); assert.deepEqual(s.hizo, ['Dijo que no le interesa publicar en redes sociales. No es una baja']); assert.deepEqual([s.sinRedes, s.dijo.no, s.dijo.v], [true, undefined, 'no']);
   assert.match(v({ f: { recorrido: { sin_redes_en: null, primero: 'publicaciones' } }, clics: [ver(1), k('sin_redes', 2)] }).hizo[0], /después pidió ver sus publicaciones/);
   assert.match(textos([{ folio: 'a', nombre: 'Café Uno', en: new Date(ENV), v: s, nuevo: true, llamar: false }], {})[0], /\nDijeron que no: 0\nNo les interesa publicar en redes: 1 \(Café Uno\)\nPor llamar: 0/);
