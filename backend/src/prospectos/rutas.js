@@ -734,7 +734,7 @@ if (process.env.NODE_ENV !== 'test') setTimeout(() => import('./fotos_perdidas.j
   // 26-dic-2026 (Sebastián: "Sí, por favor"): propuesta de prueba del acomodo de fotos, en página aparte. Una vez; no le escribe a nadie.
   if (process.env.NODE_ENV !== 'test') setTimeout(() => import('./prueba_acomodo.js').then((m) => m.pruebaAcomodoUnaVez()).catch((e) => console.error('[prueba acomodo]', e.message)), 60000).unref?.();
   // 30-dic-2026 (Sebastián: las fotos de productos van con su fondo): cambia las recortadas por su original en las propuestas ya hechas, con respaldo. Una vez; no le escribe a nadie ni toca sitios en vivo.
-  if (process.env.NODE_ENV !== 'test') setTimeout(() => import('./fondo_original.js').then((m) => m.fondoOriginalUnaVez()).catch((e) => console.error('[fondo original]', e.message)), 50000).unref?.();
+  if (process.env.NODE_ENV !== 'test') setTimeout(() => import('./fondo_original.js').then((m) => m.fondoOriginalUnaVez().then(() => m.sinParecidasUnaVez())).catch((e) => console.error('[fondo original]', e.message)), 50000).unref?.();
   // 22-dic-2026 (Sebastián: "si"): propuestas 1, 3 y 4 de Cafetería Impala, primero en una página de ensayo. Una vez; no le escribe a nadie.
   if (process.env.NODE_ENV !== 'test') setTimeout(() => import('./corregir_impala.js').then((m) => m.corregirImpalaUnaVez()).catch((e) => console.error('[impala]', e.message)), 30000).unref?.();
   if (process.env.NODE_ENV !== 'test') setTimeout(() => import('./asignar_yesica.js').then((m) => m.asignarYesicaUnaVez()).catch((e) => console.error('[negocios] asignar a Yesica', e.message)), 20000).unref?.();

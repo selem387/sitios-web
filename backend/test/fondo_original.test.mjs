@@ -177,3 +177,12 @@ test('un archivo que falla no detiene a los demás, y se puede deshacer', async 
   assert.match(await fs.readFile(path.join(props, 'tres', 'AG.html'), 'utf8'), /foto-a/); assert.deepEqual(await fs.readdir(path.join(props, 'dos')), ['AG.html']);
   assert.equal(await restaurar(props, { respaldo }), 2); assert.equal(await fs.readFile(path.join(props, 'uno', 'AG.html'), 'utf8'), pag);
 });
+
+test('dos fotos que a la vista son la misma: se queda una y en la otra va el relleno, solo donde salen las dos', async () => {
+  const { sinParecidas } = await import('../src/prospectos/fondo_original.js');
+  const x = { alt: 'Bebida con donut', queda: 'Bebida fría' }, img = (a) => `<figure><img src="https://w.mx/chat/archivos/${a.length}.jpg" alt="${a}" data-con-fondo="1"></figure>`;
+  const h = sinParecidas(`<head></head><section>${img('Bebida con donut')}${img('Bebida fría')}${img('Bebida con donut de oso')}</section>`, x);
+  assert.equal((h.match(/data-relleno-foto role="img"/g) || []).length, 2); assert.match(h, /alt="Bebida fría" data-con-fondo/); assert.match(h, /foto-pendiente-css/);
+  assert.equal(sinParecidas(h, x), h); // otra vez no cambia nada
+  const sola = `<head></head>${img('Bebida con donut')}`; assert.equal(sinParecidas(sola, x), sola);
+});
