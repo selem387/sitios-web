@@ -240,6 +240,7 @@ export const pideBaja = (t) => /^(por favor )?baja( por favor| gracias)?$/.test(
  * ¿No quiere que le escribamos más? El mensaje nuevo ya no pide la palabra BAJA: dice "Si no les interesa, nos avisan y no les volvemos a escribir"
  * (30-dic-2026), así que cada quien lo contesta a su manera. → 'baja' (claro: no se le escribe más) | 'duda' (decide una persona) | null
  * - Lo claro tiene que ser el mensaje completo: "No me interesa publicar en redes, pero la página sí" no es baja.
+ * - Lo que aquí no se reconozca lo ve además el clasificador de cada mensaje (whatsapp.js, SISTEMA_TEMA, no_escribir): también decide una persona.
  * - primera: es lo primero que contesta. Ahí "No, gracias" es la respuesta a ese mensaje; a media plática contesta cualquier otra pregunta
  *   ("¿quieres cambiar algo más?"), y solo es baja si pide que no le escriban.
  */
@@ -252,13 +253,14 @@ const NO_ESCRIBAN = [
   new RegExp(`^(?:ya )?no (?:me|nos) (?:escriban?|escribas|manden?|mandes|envien?|envies|contacten?|contactes|molesten?|molestes)${MAS}$`),
   /^(?:ya )?no (?:quiero|queremos|deseo|deseamos)(?: recibir)? (?:mas )?mensajes(?: suyos| de ustedes)?$/, new RegExp(`^(?:ya )?no (?:quiero|queremos|autorizo|autorizamos) que (?:me|nos) (?:escriban|manden|envien|contacten)${MAS}$`),
   /^(?:ya )?dejen? de (?:escribir(?:me|nos)?|mandar(?:me|nos)?(?: mensajes)?|molestar(?:me|nos)?)$/,
-  /^(?:borren?|eliminen?|quiten?|saquen?)(?:me|nos)? (?:mi |nuestro |este |de (?:su|la|esta) )(?:numero|contacto|telefono|lista)$/,
+  new RegExp(`^(?:ya )?no (?:manden?|escriban?|envien?|molesten?)${MAS}$`), /^(?:favor de )?no volver a (?:escribir|mandar|contactar|molestar)(?:me|nos)?$/, /^(?:le |les )?(?:pido|pedimos)(?: que)? no (?:me|nos) (?:escriban?|manden?|envien?)(?: (?:mas )?mensajes)?$/, /^dejen?(?:me|nos) en paz$/,
+  /^(?:borren?|eliminen?|quiten?|saquen?)(?:me|nos) de (?:sus?|las?|los|esta) (?:lista|listas|contactos|base|base de datos)$/,
 ];
 /** Contesta que no al primer mensaje. */
-const NO_QUIERE = [/^(?:ya )?no (?:me|nos) interesan?(?: (?:nada|eso|esto|ya|para nada|su servicio|sus servicios|la propuesta|su propuesta))?$/, /^no (?:estoy|estamos) interesad[oa]s?$/, /^(?:ya )?no (?:quiero|queremos|deseo|deseamos)(?: nada(?: mas)?)?$/, /^no$/];
+const NO_QUIERE = [/^(?:ya )?no (?:me|nos) interesan?(?: (?:nada|eso|esto|ya|para nada|su servicio|sus servicios|la propuesta|su propuesta))?$/, /^no (?:estoy|estamos) interesad[oa]s?$/, /^(?:ya )?no (?:quiero|queremos|deseo|deseamos)(?: nada(?: mas)?)?$/, /^no$/, /^(?:borren?|eliminen?|quiten?) (?:mi|nuestro|este) (?:numero|contacto|telefono)$/];
 /** Algo de eso, sin ser claro. A media plática: solo si habla de no interesarle o de que no le escriban. */
-const QUIZA = /\bno (?:me |nos )?(?:interesa|escrib|molest|contact|vuelv|autoriz)|\bno (?:estoy|estamos) interesad|\bno (?:me|nos) (?:mand|envi)\w* (?:mas|nada)|\b(?:baja|stop|spam)\b|\b(?:report|bloque|denunci)[a-z]*r(?:los|las|me|nos)?\b|\b(?:quien|como|donde) (?:les |le )?(?:dio|dieron|consiguieron|obtuvieron|sacaron)\b|\bdej(?:en?|ar) de (?:escrib|mand|molest|envi)|\b(?:quit|elimin|sac|saqu|borr)[a-z]* (?:de )?(?:su|la|esta|mi|nuestro|este) (?:lista|numero|contacto|telefono)\b|\bnumero equivocado\b/;
-const QUIZA_PRIMERA = /^(?:ya )?no\b|\bpero no\b|\bpor (?:el momento|ahora) no\b/;
+const QUIZA = /\bno (?:me |nos )?(?:interesa|escrib|molest|contact|vuelv|autoriz)|\bno (?:estoy|estamos) interesad|\bno (?:me|nos) (?:mand|envi)\w* (?:mas|nada)|\b(?:baja|stop|spam)\b|\b(?:report|bloque|denunci)[a-z]*r(?:los|las|me|nos)?\b|\b(?:quien|como|donde) (?:les |le )?(?:dio|dieron|consiguieron|obtuvieron|sacaron)\b|\bdej(?:en?|ar) de (?:escrib|mand|molest|envi)|\b(?:quit|elimin|sac|saqu|borr)[a-z]* (?:de )?(?:su|la|esta|mi|nuestro|este) (?:lista|numero|contactos?|telefono)\b|\ben paz\b|\bnumero equivocado\b/;
+const QUIZA_PRIMERA = /^(?:ya )?no\b|\bpero no\b|\b(?:por (?:el momento|ahora)|de momento|ahorita|ahora|asi estamos) (?:no|bien)\b/;
 export function quiereBaja(texto, { primera = true } = {}) {
   const t = String(texto || '').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, ''), solo = (y) => y.replace(/[^a-z ]+/g, ' ').replace(/\s+/g, ' ').trim(), sin = (y) => solo(solo(y).replace(CORTESIA, ' '));
   const entero = solo(t), x = sin(t), claro = (y) => NO_ESCRIBAN.some((r) => r.test(y)) || (primera && NO_QUIERE.some((r) => r.test(y)));

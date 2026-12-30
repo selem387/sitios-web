@@ -81,6 +81,7 @@ test('Tarjetas con publicaciones y la página que abren', { skip: !PG && 'sin PR
     // El código de otro negocio, o uno de prueba.
     const ajeno = await G.crearCodigo({ id: (await q(`SELECT id FROM prospeccion.negocios WHERE folio='pubaa1'`))[0].id }, { canal: 'whatsapp' }), prueba = await G.crearCodigo({ id }, { canal: 'prueba' });
     for (const k of [ajeno, prueba]) { await manda(`/p/pubcc1/${k}/ver/3`); await manda(`/p/pubcc1/${k}/sin-redes`, {}); }
+    await ve(`/p/pubcc1/${ajeno}`); assert.equal((await ve(`/p/pubcc1/${ajeno}/paginas`)).a, `/p/pubcc1/${ajeno}?elegir=1`); await ve(`/p/pubcc1/${ajeno}?elegir=1`); await manda('/p/pubcc1/sin-redes', {}, { 'user-agent': 'facebookexternalhit/1.1' });
     assert.equal((await q('SELECT * FROM prospeccion.clics WHERE negocio_id=$1', [id])).length, 0); assert.equal((await q('SELECT dias_vistos FROM prospeccion.meses WHERE negocio_id=$1', [id]))[0].dias_vistos, 0); assert.ok(!(await neg(id)).recorrido?.sin_redes_en);
   });
 
@@ -106,7 +107,7 @@ test('Tarjetas con publicaciones y la página que abren', { skip: !PG && 'sin PR
 
   await t.test('quien ya contrató: ve sus páginas, sin botones para elegir otra ni el de no querer redes', async () => {
     const { id } = await alta('pubee1', 'Café Cinco'); await manda('/r/pubee1/primero', { que: 'pagina' }); await manda('/r/pubee1/elegir/1'); await q(`UPDATE prospeccion.negocios SET pago_estado='pagado' WHERE id=$1`, [id]);
-    const h = (await ve('/p/pubee1/ver/3')).t; assert.doesNotMatch(h, /No me interesa publicar|action="\/r\//); const l = await ve('/p/pubee1/paginas'); assert.equal(l.a, '/p/pubee1?elegir=1'); const p = (await ve(l.a)).t; assert.match(p, /Tus páginas web/); assert.match(p, /Verla completa/); assert.doesNotMatch(p, /Me gusta esta|elige la que/);
+    const h = (await ve('/p/pubee1/ver/3')).t; assert.doesNotMatch(h, /No me interesa publicar|action="\/r\//); const l = await ve('/p/pubee1/paginas'); assert.equal(l.a, '/p/pubee1?elegir=1'); const p = (await ve(l.a)).t; assert.match(p, /Tus páginas web/); assert.match(p, /Verla completa/); assert.doesNotMatch(p, /Me gusta esta|elige la que|\/baja\//);
     await manda('/p/pubee1/sin-redes', {}); assert.ok(!(await neg(id)).recorrido.sin_redes_en);
   });
 

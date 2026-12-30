@@ -58,7 +58,7 @@ export async function atenderPublicacion(c, m, base, { pagina, sesion }) {
   await migrarRecorrido();
   const n = await pdb.porFolio(m[1]), POST = c.req.method === 'POST';
   if (!n?.token) return c.text('No encontrado', 404);
-  const suyo = m[2] ? await deCodigo(n, m[2]) : null, codigo = suyo ? m[2] : null, raiz = `${base}/p/${n.folio}${codigo ? `/${codigo}` : ''}`, que = m[3], eq = c.req.query('eq') === '1' ? '&eq=1' : '';
+  const suyo = m[2] ? await deCodigo(n, m[2]) : null, codigo = suyo ? m[2] : null, raiz = `${base}/p/${n.folio}${m[2] ? `/${m[2]}` : ''}`, que = m[3], eq = c.req.query('eq') === '1' ? '&eq=1' : '';
   if (que === 'paginas') return c.redirect(`${raiz}?elegir=1${eq}`, 302);
   if (m[5]) {
     const x = await publicacionesDe(n), p = x?.lista.find((y) => y.dia === Number(m[5]));
@@ -71,7 +71,7 @@ export async function atenderPublicacion(c, m, base, { pagina, sesion }) {
   const equipo = !n.prueba && (suyo?.canal === 'prueba' || (m[2] && !suyo) || esEquipo(c) || c.req.query('eq') === '1' || Boolean(await sesion(c)));
   if (que === 'sin-redes') {
     if (!POST) return c.redirect(raiz, 303);
-    if (!equipo && !n.baja && n.pago_estado !== 'pagado' && !sinRedes(n)) {
+    if (!equipo && !(await import('./arranque.js')).esRobot(agente) && !n.baja && n.pago_estado !== 'pagado' && !sinRedes(n)) {
       const en = new Date().toISOString();
       // Los de la liga de antes entran aquí a la liga única, como al contestar qué ver primero (recorrido.js).
       await anotar(n, { sin_redes_en: en, ...(n.recorrido?.eligio_en ? {} : { primero: 'pagina', primero_en: en }), ...(enRecorrido(n) ? {} : { pedido_en: en, pedido_por: 'su liga', avisado_en: en }) });

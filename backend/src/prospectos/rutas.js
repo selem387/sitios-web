@@ -106,7 +106,7 @@ footer{text-align:center;margin-top:36px;font-size:14px}
   const js = `<script>function ajustar(){document.querySelectorAll('.vista').forEach(function(v){var f=v.querySelector('iframe');f.style.transform='scale('+(v.clientWidth/390)+')'})}addEventListener('resize',ajustar);ajustar();
 function verMas(){document.querySelectorAll('.op.mas').forEach(function(x){x.classList.remove('mas')});document.getElementById('mas').style.display='none';ajustar()}${equipo ? JS_SOLO : ''}</script>${codigo ? jsAbierta(base, n.folio, codigo) : ''}`;
   return pagina(`${n.nombre} · opciones de página`, `${equipo && desdeLista ? barraVista(n) : ''}<div class="w">${guiado && !cliente ? pasosHtml('pagina', antes, sin) : ''}<header>${sin ? '<p class="sinr" role="status"><b>Entendido, sin publicaciones en redes.</b> Estas son tus páginas web.</p>' : ''}<p class="muted">Hecho para ${esc(n.nombre)}</p><h1>${cliente ? 'Tus páginas web' : ops.length === 1 ? 'Te hicimos una propuesta de página web' : 'Te hicimos varias opciones de página web'}</h1><p>Las armamos con tus fotos de Google Maps y tus redes. ${hayMas ? 'Aquí van primero las que más nos gustan; abajo puedes ver las demás. ' : ''}${cliente ? 'Si quieres cambiar la que elegiste, escríbenos por WhatsApp.' : guiado ? `Ábrelas y elige la que más te guste. ${luego}` : 'Ábrelas en tu celular y, si alguna te gusta, elígela: te atendemos por WhatsApp para terminarla con tu información.'}</p></header><div class="g">${cards}</div>${boton}${otra}
-<footer class="muted">¿Dudas? <a ${suyo(`${base}/w/${n.folio}`)}>Escríbenos por WhatsApp</a> · <a ${suyo(`${base}/baja/${n.folio}`)}>No quiero recibir más correos</a></footer></div>${js}`, css);
+<footer class="muted">¿Dudas? <a ${suyo(`${base}/w/${n.folio}`)}>Escríbenos por WhatsApp</a>${cliente ? '' : ` · <a ${suyo(`${base}/baja/${n.folio}`)}>No quiero recibir más correos</a>`}</footer></div>${js}`, css);
 }
 
 /** Página del equipo (15-dic-2026, Sebastián: "una sola liga donde se pudieran ver todas las propuestas"): todas en una
@@ -306,7 +306,7 @@ const visiblesDe = async (n) => paraNegocio(await conRevision(n));
 /* ---------------- Router ---------------- */
 export async function atender(c, ruta, base, host) {
   await pdb.migrar(); await migrarRecorrido();
-  let m, codigo = null;
+  let m, codigo = null, ajeno = false;
   // La página de una publicación y los botones de las tarjetas del WhatsApp (publicacion_liga.js).
   if ((m = ruta.match(RUTA_PUBLICACION))) return atenderPublicacion(c, m, base, { pagina, sesion });
   // Liga única por envío (ligas.js): /p/<folio>/<codigo> es la misma página que /p/<folio>, y /p/<folio>/<codigo>/<n> que
@@ -324,7 +324,7 @@ export async function atender(c, ruta, base, host) {
       }
       return c.body(null, 204);
     }
-    if (suyo) codigo = m[2];
+    if (suyo) codigo = m[2]; else ajeno = true;
     ruta = `/p/${n.folio}${m[3] ? `/${m[3]}` : ''}`;
   }
   if (c.req.query('eq') === '1') marcarEquipo(c);
@@ -352,7 +352,7 @@ export async function atender(c, ruta, base, host) {
     const agente = String(c.req.header('user-agent') || '');
     const { esRobot } = await import('./arranque.js');
     // La liga con código no se cuenta aquí: avisa la propia página cuando alguien la tiene a la vista.
-    if (!codigo && !c.req.query('eq') && !esRobot(agente) && !esEquipo(c)) {
+    if (!codigo && !ajeno && !c.req.query('eq') && !esRobot(agente) && !esEquipo(c)) {
       await pdb.q(`INSERT INTO prospeccion.clics (negocio_id, tipo, ip, agente) VALUES ($1,'ver',$2,$3)`, [n.id, c.req.header('x-forwarded-for')?.split(',')[0] || null, agente.slice(0, 200)]).catch(() => {});
       import('./ghl_embudo.js').then((g) => g.sincronizarUno(n.id)).catch(() => {});
     }

@@ -79,13 +79,13 @@ export const listaDominios = (n, base, r, { idea = '' } = {}) => `${r.ocupados.l
 
 /** Había dicho que no le interesaba publicar en redes y cambia de idea. */
 const SI_QUIERO = (n, base) => `<form method="post" action="${base}/r/${n.folio}/primero"><input type="hidden" name="que" value="publicaciones"><button type="submit">Sí quiero ver mis publicaciones</button></form>`;
-export function paginaDominio(pagina, n, base, { numero = null, error = '', extra = '', publicaciones = '', aviso = '' } = {}) {
+export function paginaDominio(pagina, n, base, { numero = null, error = '', extra = '', publicaciones = '', completo = true, aviso = '' } = {}) {
   return pagina(`${n.nombre} · elige tu dominio`, `<div class="w rw">${pasosHtml('dominio', primeroDe(n), sinRedes(n))}${primeroDe(n) === 'publicaciones' && !sinRedes(n) ? `<div class="feli"><p><b>¡Felicidades! Ya elegiste tu página.</b></p>${aviso ? `<p>${esc(aviso)}</p>` : ''}</div>` : ''}<h1>Elige tu dominio</h1>
 <p>Es la dirección con la que te van a encontrar en internet.${sinRedes(n) ? '' : ' Va de regalo mientras sigan tus publicaciones, y lo renovamos nosotros.'}</p>
 ${error ? `<p class="mal" role="alert">${esc(error)}</p>` : ''}
 <h2>Estos están libres para ti</h2><div id="doms" aria-live="polite"><p class="muted">Buscando dominios libres para tu negocio. Tarda unos segundos.</p></div>
 <h2>¿Prefieres otro nombre?</h2><form class="otro" id="otro"><input name="idea" maxlength="60" aria-label="Otro nombre para tu dominio" placeholder="Escríbelo aquí" autocomplete="off" required><button class="btn sec" type="submit">Buscar</button></form>
-<div class="links">${!publicaciones ? '' : sinRedes(n) ? SI_QUIERO(n, base) : `<a href="${esc(publicaciones)}">Ver mis publicaciones</a>`}<a href="${base}/p/${n.folio}?elegir=1">Cambiar de página${numero ? ` (elegiste la opción ${numero})` : ''}</a><form method="post" action="${base}/r/${n.folio}/dominio"><input type="hidden" name="despues" value="1"><button type="submit">Elegir mi dominio después</button></form></div></div>
+<div class="links">${!publicaciones ? '' : sinRedes(n) && completo ? SI_QUIERO(n, base) : `<a href="${esc(publicaciones)}">Ver mis publicaciones</a>`}<a href="${base}/p/${n.folio}?elegir=1">Cambiar de página${numero ? ` (elegiste la opción ${numero})` : ''}</a><form method="post" action="${base}/r/${n.folio}/dominio"><input type="hidden" name="despues" value="1"><button type="submit">Elegir mi dominio después</button></form></div></div>
 <script>(function(){var d=document.getElementById('doms'),f=document.getElementById('otro'),v=0;
 function pide(i){var k=++v;d.innerHTML='<p class="muted">Buscando dominios libres'+(i?'':' para tu negocio')+'. Tarda unos segundos.</p>';
 fetch('${base}/r/${n.folio}/dominios'+(i?'?idea='+encodeURIComponent(i):''),{cache:'no-store'}).then(function(r){if(!r.ok)throw 0;return r.text()}).then(function(h){if(k===v)d.innerHTML=h}).catch(function(){if(k===v){d.innerHTML='<p>No pudimos buscar en este momento. </p><button class="btn sec" type="button">Intentar otra vez</button>';d.querySelector('button').onclick=function(){pide(i)}}})}
@@ -223,7 +223,7 @@ export async function atenderRecorrido(c, m, base, { pagina, visiblesDe, registr
 /** Lo que enseña el paso del dominio, además de los dominios. */
 async function paraDominio(n, visiblesDe) {
   const mes = await mesDelNegocio(n).catch(() => null);
-  return { publicaciones: mes?.liga, aviso: mes && (await import('../mes/fechas.js')).avisoConectar({ flotante: true, inicio: mes.inicio }), numero: (await visiblesDe(n)).findIndex((o) => o.i === n.opcion_elegida) + 1 || null };
+  return { publicaciones: mes?.liga, completo: mes?.completo, aviso: mes && (await import('../mes/fechas.js')).avisoConectar({ flotante: true, inicio: mes.inicio }), numero: (await visiblesDe(n)).findIndex((o) => o.i === n.opcion_elegida) + 1 || null };
 }
 /** Al abrir su liga: la pregunta de qué ver primero o, si ya la contestó, donde se quedó. → HTML, o null si le tocan las miniaturas. extra: el aviso de apertura. */
 export async function dondeIba(n, base, { pagina, visiblesDe, extra = '' }) {

@@ -173,11 +173,13 @@ export async function prospectoPorCelular(cel10) {
 
 export const SISTEMA_TEMA = `Clasificas mensajes de WhatsApp que llegan al número de Intiviso. Intiviso tiene clientes y servicios propios; además, a algunos negocios les mandamos propuestas de página web que no pidieron, y Ari (una asistente automática) solo debe atender la plática sobre esas páginas.
 
-Responde SOLO con un objeto JSON: {"tema": "pagina" | "otro", "motivo": "<máximo 12 palabras>"}
+Responde SOLO con un objeto JSON: {"tema": "pagina" | "otro", "no_escribir": true | false, "motivo": "<máximo 12 palabras>"}
 
 "pagina": todo lo que tenga que ver con sus propuestas de página web o con la plática que lleva Ari: qué le parecieron, cambios, diseño, fotos, textos, precio, dominio, pago, publicaciones en redes, dudas sobre la oferta, quién es Ari, "no me interesa", y respuestas cortas que siguen esa plática (ok, gracias, sí, emojis).
 "otro": cualquier otra cosa: pedidos o servicios de Intiviso que no son la página, facturas, soporte de otro producto, temas personales, un mensaje que claramente no es para esta plática, o si pide hablar con una persona.
-Si no se puede saber (por ejemplo una nota de voz o una imagen sin texto), decide por la plática; en duda, "pagina".`;
+Si no se puede saber (por ejemplo una nota de voz o una imagen sin texto), decide por la plática; en duda, "pagina".
+
+"no_escribir" es true solo si el mensaje da a entender que ya no quiere que le escribamos, o que le molesta que le hayamos escrito (con cualquier palabra: "ya basta", "esto es spam", "no vuelvan a buscarme"). No lo es que algo no le guste, que pida un cambio o que conteste que no a una pregunta.`;
 
 /** ¿El mensaje es de su página? → {tema: 'pagina'|'otro', motivo}. Si el modelo falla, 'pagina' (Ari sigue como antes). */
 export async function clasificarTema({ plat, texto, llamar }) {
@@ -186,7 +188,7 @@ export async function clasificarTema({ plat, texto, llamar }) {
       messages: [{ role: 'user', content: `PLÁTICA HASTA AHORA:\n${plat || '(nada)'}\n\nMENSAJE NUEVO DEL NEGOCIO: ${texto}` }] });
     const crudo = (r?.content || []).map((c) => c.text || '').join('');
     const j = JSON.parse(crudo.slice(crudo.indexOf('{'), crudo.lastIndexOf('}') + 1));
-    return { tema: j.tema === 'otro' ? 'otro' : 'pagina', motivo: String(j.motivo || '').slice(0, 120) };
+    return { tema: j.tema === 'otro' ? 'otro' : 'pagina', ...(j.no_escribir === true ? { no_escribir: true } : {}), motivo: String(j.motivo || '').slice(0, 120) };
   } catch (err) {
     console.error('[whatsapp] clasificar', err.message);
     return { tema: 'pagina', motivo: 'no se pudo clasificar' };
@@ -295,10 +297,11 @@ export async function entrante(cuerpo, deps) {
       await db.actualizar(n.id, { baja: true });
       return avisar(n, [`🚫 *${n.nombre}* pidió la baja: ${m.texto}`, 'Ya no le sale ningún mensaje; no le escribas otra vez.']);
     }
-    if (no === 'duda' && !n.wa_humano) {
+    const quiza = async () => {
       await db.actualizar(n.id, { wa_humano: true, wa_humano_motivo: 'quiza_baja' });
       return avisar(n, [`🤔 *${n.nombre}*: ${m.texto}`, 'Quizá no quiere que le escribamos. No se le contestó nada: decide tú. Para que Ari retome, contesta /ari a este aviso.']);
-    }
+    };
+    if (no === 'duda' && !n.wa_humano) return quiza();
     // Fotos que le pedimos para sus publicaciones (mes/fotos_dueno.js). Ari no contesta cada una; si trae un mensaje, sigue como siempre.
     if (m.imagen) {
       const r = await (deps.foto || (async (...a) => (await import('../mes/fotos_dueno.js')).porWhatsapp(...a)))(n, m.imagen).catch((err) => { console.error('[whatsapp] foto', n.folio, err.message); return null; });
@@ -320,6 +323,7 @@ export async function entrante(cuerpo, deps) {
     }
     const abierta = f?.pendiente ? ['Sigue sin contestar si rehacemos algunas publicaciones con sus fotos.'] : [];
     const c = await clasificar({ plat: await db.platica(n.id), texto: m.texto });
+    if (c.no_escribir) return quiza();
     if (c.tema === 'otro') {
       await db.actualizar(n.id, { wa_humano: true, wa_humano_motivo: 'no_es_pagina' });
       const nom = await operadora(n).catch(() => '');
