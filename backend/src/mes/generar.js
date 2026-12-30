@@ -168,7 +168,7 @@ export async function mirar(p, cuadros, m, { pedir } = {}) {
 - faltas de ortografía en pantalla.
 Un cuadro a media transición, una palabra a medio aparecer, los bordes propios de un estilo (marco, polaroid, franjas de cine) o los subtítulos NO son fallas: abajo salen de dos o tres palabras a la vez, así que una frase incompleta ("hojas grandes de") es normal, y las letras blancas con borde negro sobre la foto, o sobre el borde de un marco o polaroid, sí se leen y no están cortadas. "Cortada" es solo la letra a la que le falta un pedazo. Si todo está bien, ok es true.`),
     contenido: [...imgs, { type: 'text', text: `Negocio: ${m.nombre} (${m.giro}). Formato: ${porClave.get(p.formato)?.nombre}. Textos en pantalla: ${p.escenas.map((e) => e.pantalla).join(' | ')}. Voz: ${p.escenas.map((e) => e.voz).join(' ')} Cierre: ${p.cta.titulo}. ${p.cta.accion}` }],
-    schema: { type: 'object', required: ['ok'], properties: { ok: { type: 'boolean' }, fallas: { type: 'array', items: { type: 'object', required: ['falla', 'tipo'], properties: { falla: { type: 'string' }, tipo: { type: 'string', enum: ['foto_no_corresponde', 'forma'], description: 'foto_no_corresponde: nombra algo que la foto claramente no es o no tiene; forma: letras, colores, recortes' } } } } } }, max_tokens: 700, timeoutMs: 90000,
+    schema: { type: 'object', required: ['ok'], properties: { ok: { type: 'boolean' }, fallas: { type: 'array', items: { type: 'object', required: ['falla', 'tipo'], properties: { falla: { type: 'string' }, tipo: { type: 'string', enum: ['foto_no_corresponde', 'hora_del_dia', 'forma'], description: 'foto_no_corresponde: nombra algo que la foto claramente no es o no tiene; hora_del_dia: lo que se ve no parece de esa hora, pero el texto no nombra otra cosa; forma: letras, colores, recortes' } } } } } }, max_tokens: 700, timeoutMs: 90000,
   });
   const marcadas = Array.isArray(r.data?.fallas) ? r.data.fallas : [r.data?.fallas].filter(Boolean);
   // "El texto 'aparece el de' está incompleto" (Korean Grill, 23-dic-2026): era el subtítulo a la mitad de la frase.
@@ -189,9 +189,8 @@ Un cuadro a media transición, una palabra a medio aparecer, los bordes propios 
   }
   // Solo se rechaza lo que sería mentira: nombrar algo que la foto no es. Lo de forma queda anotado para el equipo: los textos y los
   // estilos los pone el código, y este revisor "vio" letras cortadas, una foto rota y "enormees" en cuatro videos que estaban bien.
-  // "No es típico de desayuno (…) podría generar confusión" (Kiiwik, 30-dic-2026) es una opinión, no algo que la foto desmienta.
-  const opina = (x) => /\b(no es|poco)\s+(\S+\s+){0,3}t[ií]pic\w*\s+(de|del|para)\s+(\S+\s+)?(desayun|comida|almuerz|cena|mañana|tarde|noche|hora)/i.test(String(x?.falla || x)), esGrave = (x) => x?.tipo === 'foto_no_corresponde' && !opina(x);
-  const graves = l.filter(esGrave), forma = l.filter((x) => !esGrave(x)).map((x) => String(x?.falla || x)).join('; ');
+  // "No es típico de desayuno (…) podría generar confusión" (Kiiwik, 30-dic-2026) es una opinión, no algo que la foto desmienta: va en hora_del_dia.
+  const graves = l.filter((x) => x?.tipo === 'foto_no_corresponde'), forma = l.filter((x) => x?.tipo !== 'foto_no_corresponde').map((x) => String(x?.falla || x)).join('; ');
   return { ok: !graves.length, motivos: graves.map((x) => String(x?.falla || x)), falso: graves.length > 0, ...(forma ? { aviso: `por revisar: ${forma}`.slice(0, 300) } : {}) };
 }
 
