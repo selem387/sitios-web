@@ -213,17 +213,20 @@ test('El negocio escribe "ver" y le llegan las portadas de sus páginas', { skip
     const { SEBASTIAN } = await import('../src/prospectos/reporte_diario.js'), P = await import('../src/mes/prueba.js'), { prepararPruebaVer } = await import('../src/mes/prueba_ver.js');
     await alta(P.ORIGEN, 'Mare Que Burger', '9998880000');
     await A.cambiar('ver_carrusel', false); assert.equal(await prepararPruebaVer(), null, 'apagada no prepara nada');
-    await A.cambiar('ver_prueba', true); const r = await prepararPruebaVer(); assert.equal(r.falta, null); assert.equal(await prepararPruebaVer(), null, 'una sola vez');
+    const v = await A.encenderVerPruebaUnaVez(); assert.equal(v.ver_prueba, true); assert.equal(v.ver_carrusel, false, 'el de los negocios no se toca');
+    const r = await prepararPruebaVer(); assert.equal(r.falta, null); assert.equal(r.portadas, 6, 'sus portadas quedan listas'); assert.equal(await prepararPruebaVer(), null, 'una sola vez');
     const mio = (await q('SELECT * FROM prospeccion.negocios WHERE asignado_a=$1', [E.CUENTA_PRUEBA]))[0]; assert.equal(mio.celular, SEBASTIAN); assert.equal(mio.prueba, true);
     // Con su mismo número: su otro negocio de prueba y uno de verdad. Y el de prueba de otra operadora.
     const ronda = await alta('prhh11', 'Prueba Ronda', SEBASTIAN, { x: { prueba: true, asignado_a: 'selem387@gmail.com' } }), real = await alta('hhhh13', 'Real Con Su Numero', SEBASTIAN), antes = enviados.length;
     await alta('prhh12', 'Prueba Yesica', '9998880001', { x: { prueba: true, asignado_a: 'intiviso.lab@gmail.com' } }); await alta('hhhh12', 'Real', '9998880002');
-    for (const cel of ['9998880001', '9998880002']) assert.deepEqual(await escribe(cel), { atiende: false });
+    for (const cel of ['9998880001', '9998880002', '5527069297', '5527069286']) assert.deepEqual(await escribe(cel), { atiende: false });
     await quieto(); assert.equal(enviados.length, antes, 'a nadie más');
-    for (let i = 1; i <= 2; i++) { assert.equal((await escribe(SEBASTIAN)).ver, true); await hasta(() => enviados.length === antes + i, 'mensaje de prueba'); await quieto(); }
+    // WhatsApp entrega los celulares de México con 521 o con 52.
+    for (let i = 1; i <= 2; i++) { assert.equal((await escribe(SEBASTIAN, 'Ver', `mio${i}`, i === 1 ? {} : { from: `+52${SEBASTIAN}` })).ver, true); await hasta(() => enviados.length === antes + i, 'mensaje de prueba'); await quieto(); }
     assert.deepEqual(enviados.slice(antes).map((m) => m.to), [`+52${SEBASTIAN}`, `+52${SEBASTIAN}`]); assert.match(enviados.at(-1).interactive.body.text, /\*Prueba Mare Que Burger\*/);
     assert.equal((await app.request(new URL(ligas(enviados.at(-1))[0]).pathname)).status, 200);
     for (const id of [ronda, real]) assert.equal((await neg(id)).wa_carrusel, null); assert.deepEqual(await avisos(mio.id), [], 'a la operadora no le llega nada de la prueba');
-    await A.cambiar('ver_prueba', false); await escribe(SEBASTIAN); await quieto(); assert.equal(enviados.length, antes + 2, 'apagada no manda nada');
+    await A.cambiar('ver_prueba', false); assert.equal((await A.encenderVerPruebaUnaVez()).ver_prueba, false, 'un reinicio no la vuelve a prender');
+    await escribe(SEBASTIAN); await quieto(); assert.equal(enviados.length, antes + 2, 'apagada no manda nada');
   });
 });

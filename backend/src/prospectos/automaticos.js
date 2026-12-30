@@ -142,6 +142,17 @@ export async function encenderOfertasUnaVez({ q = pdb.q } = {}) {
   return puesta.rows.length ? cambiar('ofertas', true, { q }) : interruptores({ q, fresco: true });
 }
 
+/**
+ * La prueba de "Escribe ver" (30-dic-2026, Sebastián por voz: dio su WhatsApp para recibirla). Contesta solo a su celular y con su negocio de
+ * prueba; 'ver_carrusel', el de los negocios, no se toca. Una sola vez, con su marca: si luego se apaga a mano, un reinicio no la prende.
+ */
+export async function encenderVerPruebaUnaVez({ q = pdb.q } = {}) {
+  if (q === pdb.q && !pdb.activo()) return null;
+  await migrar(q);
+  const puesta = await q(`INSERT INTO prospeccion.config (clave, valor) VALUES ('ver_prueba_inicio', $1) ON CONFLICT DO NOTHING RETURNING clave`, [new Date().toISOString()]);
+  return puesta.rows.length ? cambiar('ver_prueba', true, { q }) : interruptores({ q, fresco: true });
+}
+
 /** La revisión uno por uno se apaga una sola vez (27-dic-2026, Sebastián: "que lo reciban sin esperarme"), con la marca 'revision_dueno_fin'. Si luego se prende a mano, un reinicio no la apaga. → true si la apagó ahora */
 export async function apagarDuenoUnaVez({ q = pdb.q } = {}) {
   if (q === pdb.q && !pdb.activo()) return false;
