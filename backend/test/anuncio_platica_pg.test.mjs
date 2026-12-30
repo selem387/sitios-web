@@ -241,6 +241,7 @@ test('La plática del anuncio', { skip: !PG && 'sin PRUEBAS_PG_URL' }, async (t)
   await t.test('un pasillo vacío no sale en las primeras si hay otras; con pocas fotos se queda', async () => {
     const { materialDe: deM, escribir: deE } = mes, corre = async (cel, nombre, cuantas) => { await hastaArmando(cel, nombre); let vio; Object.assign(mes, { materialDe: async (n) => { const m = await deM(n); m.fotos = m.fotos.slice(0, cuantas); m.fotos[1].nombre = 'pasillo con piso de mosaico'; return m; }, escribir: async (m, o) => { vio = m.fotos.map((x) => x.id); const r = await deE(m, o); for (const p of r.publicaciones) p.escenas = p.escenas.slice(0, 2).map((e, j) => ({ ...e, foto: vio[j] })); return r; } }); await hacer(); Object.assign(mes, { materialDe: deM, escribir: deE }); return vio.join(); };
     assert.equal(await corre('9990000151', 'Café Pasillo', 5), '1,3,4,5'); assert.equal(await corre('9990000152', 'Café Poquitas', 3), '1,2,3');
+    mes.medirFoto = async (u) => (/[1-4]\.jpg/.test(u) ? { ancho: 900, alto: 1600 } : { ancho: 1200, alto: 900 }); const v = await corre('9990000153', 'Café Cuatro', 8); delete mes.medirFoto; assert.ok(v.startsWith('1,2,3,4'), `sin ella quedarían menos de cuatro que llenan la pantalla: ${v}`);
   });
 
   await t.test('sus fotos se recortan antes de describirlas, y se guardan recortadas; la que no se puede se queda como estaba', async () => {

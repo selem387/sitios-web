@@ -333,4 +333,7 @@ test('las que se ven juntas abren con fotos distintas mientras alcancen, y se le
   assert.deepEqual(yaAbre(p(), j.fotos.map((f) => p({ escenas: [{ foto: f.id }] })), j), [], 'si ya abren todas, no se pide lo imposible');
   let vio = '', n = 0; await escribir(j, { cuantas: 1, previas: [otra], ahora: AHORA, vueltas: 3, comprueba: async (ps) => ({ buenas: ps, rechazos: [] }), pedir: async (o) => { vio += String(o.contenido); n++; return { data: { publicaciones: [p()] } }; } });
   assert.match(vio, /Foto 1[^\n]*YA ABRE OTRA/); assert.ok(n <= 3, 'no gasta vueltas sin fin');
+  const pide = async (x) => { let c = ''; await escribir(x, { cuantas: 1, ahora: AHORA, vueltas: 1, comprueba: async (ps) => ({ buenas: ps, rechazos: [] }), pedir: async (o) => { c += String(o.contenido).split('FOTOS (')[1].split('\nFoto ')[0]; return { data: { publicaciones: [p()] } }; } }); return c; };
+  assert.match(vio, /Un dato se dice igual en la voz/); assert.match(await pide({ ...j, horarios: 'lunes: 8:00–13:00' }), /si el negocio cierra a la una/); assert.doesNotMatch(await pide({ ...j, horarios: null }), /cierra a la una/);
+  assert.doesNotMatch(await pide({ ...j, belleza: true }), /platillo|café/i); assert.doesNotMatch(await pide(m), /Un dato se dice igual/, 'un mes normal sigue igual');
 });

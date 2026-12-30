@@ -96,7 +96,7 @@ const enLetra = (n) => (n < 30 ? NUM[n] : `${['treinta', 'cuarenta', 'cincuenta'
  * Si no dice de qué parte del día es, solo se le agrega cuando viene en 24 horas o con AM o PM.
  */
 /** "Pan & Koffee" se oía "Panic Coffee": la voz leía el signo en inglés, pegado (30-dic-2026). */
-const conY = (t) => String(t || '').replace(/\s*&(?:amp;)?\s*(?=(\p{L}?))/gu, (_, l) => (/[ií]/i.test(l) ? ' e ' : ' y '));
+const conY = (t) => String(t || '').replace(/\s*&(?:amp;)?\s*(?=(h?[ií](?![aeoué]))?)/giu, (_, i) => (i ? ' e ' : ' y '));
 export const horasDichas = (t) => conY(t).replace(/(?<![\d:.])([01]?\d|2[0-4]):([0-5]\d)(?::00)?(?![\d:])(?:\s*(a|p)\.?\s?m\b\.?)?(?:\s*(?:hrs?|horas)\b\.?)?(\s+(?:de la|del|en la) (?:ma[ñn]ana|tarde|noche|madrugada|mediod[ií]a|d[ií]a))?/gi, (todo, hh, mm, ap, parte, i, s) => {
   const h = (Number(hh) % 12) + (ap ? (/p/i.test(ap) ? 12 : 0) : Number(hh) >= 12 ? 12 : 0), min = Number(mm), doce = h % 12 || 12, solas = ap || Number(hh) > 12 || Number(hh) === 0 || Number(hh) === 24;
   const real = Number(hh) === 24 ? 0 : h;

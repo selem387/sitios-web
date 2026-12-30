@@ -423,11 +423,12 @@ export const calleCorta = (t) => {
 /** Llena la pantalla del video sin fondo borroso (caras.js, enPantalla). */
 const vertical = (f) => Boolean(f.ancho && f.alto) && f.ancho / f.alto <= 0.75;
 const VERTICALES = 4, PARA_LAS_PRIMERAS = 6;
-const VACIA = /^(pasillo|pasillos|piso|pisos|pared|paredes|techo|muro|escalera|escaleras|bano|estacionamiento)\b/, PL_MINIMO = 3;
+const VACIA = /^(pasillos?|pisos?|escaleras|estacionamiento)\b/, CON_ALGO = /\b(mesas?|gente|personas?|clientes?|clientas?|barista|cocinero|comida|platos?|tazas?|cafe|pan|panes|tacos?|bebidas?|sillon|sillones)\b/, PL_MINIMO = 3;
 /** Con cuatro o más verticales, las primeras usan solo esas; si no llegan a seis se completa con las más altas, para que tres videos no repitan las mismas. Las que ya usa una publicación se quedan. */
 function lasQueLlenan(todas, publicaciones) {
   // Un pasillo o un piso vacío no le dice nada a nadie: si quedan suficientes, en las primeras no sale (Pan & Koffee, 30-dic-2026).
-  const usadas = new Set(publicaciones.flatMap((p) => [p, p.anterior, p.retoca]).flatMap((q) => (q?.escenas || []).map((e) => String(e.foto)))), conAlgo = todas.filter((x) => !VACIA.test(norm(x.nombre)) || usadas.has(String(x.id))), fotos = conAlgo.length >= PL_MINIMO ? conAlgo : todas;
+  const usadas = new Set(publicaciones.flatMap((p) => [p, p.anterior, p.retoca]).flatMap((q) => (q?.escenas || []).map((e) => String(e.foto)))), conAlgo = todas.filter((x) => !VACIA.test(norm(x.nombre)) || CON_ALGO.test(norm(`${x.nombre} ${x.que}`)) || usadas.has(String(x.id))), llenan = (l) => l.filter(vertical).length;
+  const fotos = conAlgo.length >= PL_MINIMO && (llenan(conAlgo) >= VERTICALES || llenan(todas) < VERTICALES) ? conAlgo : todas;
   const buenas = fotos.filter(vertical); if (buenas.length < VERTICALES) return fotos;
   const alto = (x) => (x.ancho && x.alto ? x.ancho / x.alto : 9), van = new Set([...fotos].sort((a, b) => alto(a) - alto(b)).slice(0, Math.max(buenas.length, PARA_LAS_PRIMERAS)).map((x) => String(x.id)));
   for (const p of publicaciones.filter((x) => x.estado !== 'reescribir' || x.retoca)) for (const q of [p, p.anterior, p.retoca]) for (const e of q?.escenas || []) van.add(String(e.foto));
