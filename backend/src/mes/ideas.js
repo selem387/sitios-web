@@ -7,7 +7,7 @@ import { pedirJSON } from '../entrevista/claude.js';
 import { IDEAS, paraSalon } from './belleza.js';
 import { angulosDe, escribir, listaDe, redactando, revisar, sinGuion, textoMaterial, textosDe } from './guion.js';
 import { pesoAngulo } from './aprender.js';
-import { deSuDato, mismaCita, POR_CITA, soloManda } from './reglas.js';
+import { deSuDato, mismaCita, POR_CITA, POR_ETIQUETA, soloManda } from './reglas.js';
 import { AJUSTES, FINOS, TIPOS } from './ideas_ajustes.js';
 
 export const PROPONER = 60, MINIMO = 10;
@@ -148,7 +148,7 @@ export function elegir(ideas, m, { cuantas = 30, previas = [], aj = ajustesDe(m)
   const repetida = (x) => listas.some((y) => mismoTema(x, y) || (y.angulo === x.angulo && parecidas(x.s, y.s) >= 0.75) || mismaFrase(x, y)) || listas.filter((y) => parecidas(x.s, y.s) >= 0.99).length >= 3;
   const repite = (x) => REPITE * listas.reduce((t, y) => t + (parecidas(x.s, y.s) >= 0.75 ? (hermanos(x.angulo, y.angulo) ? 2 : 1) : 0), 0);
   const inspiradas = () => listas.filter((x) => x.inspirada).length;
-  const cabe = (x) => (!x.inspirada || inspiradas() < Math.floor((cuantas + previas.length) / 3)) && x.r.every((i) => (porResena.get(i) || 0) < aj.por_resena) && !repetida(x) && (!deSuDato(x) || listas.filter((y) => deSuDato(y) && mismaCita(x.cita, y.c)).length < POR_CITA) && cabeServicio(x, listas);
+  const cabe = (x) => (!x.inspirada || inspiradas() < Math.floor((cuantas + previas.length) / 3)) && x.r.every((i) => (porResena.get(i) || 0) < aj.por_resena) && !repetida(x) && (!deSuDato(x) || listas.filter((y) => deSuDato(y) && mismaCita(x.cita, y.c)).length < POR_CITA) && cabeServicio(x, listas) && (x.angulo !== 'etiqueta' || listas.filter((y) => y.angulo === 'etiqueta').length < POR_ETIQUETA);
   const tomar = (sirve) => {
     let mejor = null;
     for (const x of quedan) if (sirve(x) && cabe(x)) { const t = x.base + aj.puntos.novedad * novedad(x), v = t - repite(x); if (!mejor || v > mejor.v) mejor = { x, t, v }; }

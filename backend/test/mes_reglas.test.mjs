@@ -50,6 +50,13 @@ test('una idea que ya salió no se cuenta otra vez con otras palabras, ni sale s
   const cuatro = [0, 1, 2, 3].map(foto); assert.match(R.repetida(foto(4), cuatro).join(), /ya hay 4 que piden mandar una foto/); assert.deepEqual(R.repetida(foto(3), cuatro.slice(0, 3)), []);
   const cierra = (k) => pub([`Otra cosa ${'abc'[k]}.`, 'Escríbenos y agenda tu cita.'], { fuente: { cita: `c${k}` } }); assert.match(R.repetida(cierra(2), [cierra(0), cierra(1)]).join(), /cierran con esa misma frase/);
 });
+test('lo que salió en los 19 textos siguientes: cuentas con horarios, tres amigas etiquetadas, faltas y un servicio del que solo se sabe el nombre', () => {
+  const de = (v, mas = {}) => R.reglas(pub(v, mas), { resenas: [] }, { previas: mas.previas || [] }).join(' | ');
+  assert.match(de(['El sábado cerramos a las diez de la noche, dos horas después que entre semana.', 'Agenda.']), /hace la cuenta/); assert.doesNotMatch(de(['Llega dos horas antes de tu fiesta y te peinamos.', 'Agenda.']), /cuenta/);
+  assert.match(de(['Etiqueta a quien aconseja.', 'Etiquétala y escríbennos para agendar.']), /escríbennos/); assert.match(de(['Ven a vernos y conócenos el salón.', 'Agenda.']), /conócenos el/); assert.doesNotMatch(de(['Escríbenos, conócenos y pregúntanos.', 'Dinos.']), /mal escrito/);
+  const et = (k) => pub([`Una amiga ${k}.`, 'Agenda.'], { angulo: 'etiqueta', tema: `amiga ${k}`, fuente: { cita: k } }); assert.match(R.repetida(et('c'), [et('a'), et('b')]).join(), /ya hay 2 que piden etiquetar/); assert.deepEqual(R.repetida(et('c'), [et('a')]), []);
+  const nano = (angulo) => R.sinRespuesta(pub(['La nanoplastia se hace aquí en el salón.', 'Escríbenos.'], { angulo, fuente: { cita: 'nanoplastia y tratamiento' }, texto: 'Si te da curiosidad, escríbenos y te explicamos en qué consiste.' })).join(); assert.match(nano('servicio'), /solo se sabe el nombre/); assert.equal(nano('resena'), '');
+});
 test('una lista nombra tres cosas y otra puede contar una de ellas a fondo; dos listas iguales, no', () => {
   const lista = pub(['Tres cosas de George Márquez Salón que quizá no sabías.', 'Para el diseño de color, mándanos la foto del tono que buscas.', 'El sábado cerramos a las diez de la noche.', 'Los sillones de lavado tienen masaje integrado mientras te lavan el cabello.', 'Cuéntanos cuál te sorprendió y agendamos tu cita.'], { angulo: 'lista', tema: 'Tres cosas del salón' });
   const masaje = pub(['En George Márquez Salón los sillones de lavado tienen masaje integrado.', 'Te recuestas y mientras te lavan el cabello el sillón trabaja la espalda.', 'Agenda tu cita por mensaje.'], { tema: 'El sillón de lavado' });
@@ -60,6 +67,7 @@ test('lo que no pasó se le dice al que escribe, para que no lo proponga otra ve
   const pedir = async (o) => { vio.push(o.contenido); return { data: { publicaciones: [{ angulo: 'producto', tema: `El masaje ${vio.length % 2}`, fuente: { cita: 'x' }, texto: 'x', escenas: [{ foto: '9', pantalla: 'x', voz: 'x' }], cta: { titulo: 'x', accion: 'x', voz: 'x' } }] } }; };
   const r = await escribir(m, { cuantas: 1, pedir, vueltas: 4, rechazadas: ['El horario del domingo: repite la idea de otra'], comprueba: async (l) => ({ buenas: l, rechazos: [] }) });
   assert.equal(r.publicaciones.length, 0); assert.match(vio[0], /NO PASARON[^\n]*\n- El horario del domingo: repite/); assert.doesNotMatch(vio[0], /El masaje/); assert.equal(vio[3].match(/^- El masaje/gm).length, 2, 'cada idea una sola vez'); assert.ok(r.rechazos.every((x) => !/domingo/.test(x)));
+  let k = 0; vio.length = 0; await escribir(m, { cuantas: 1, pedir, vueltas: 6, parar: () => (++k > 2 ? 'pasó de su tope' : null), comprueba: async (l) => ({ buenas: l, rechazos: [] }) }); assert.equal(vio.length, 2, 'el tope se mira en cada vuelta');
 });
 test('las dos de una misma promoción dicen sus mismos datos; fuera de ellos, tampoco se copian', () => {
   const o = 'Café + pan por $80, martes, miércoles y jueves de 7:30 AM a 3:00 PM.', una = (...v) => pub(v, { angulo: 'promocion', fuente: { cita: 'Café + pan' } }), m = { resenas: [], ofertas: [{ texto: o }] };
