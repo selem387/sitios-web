@@ -70,6 +70,10 @@ test('encuentra de qué foto salió cada PNG: por su análisis, entre los recort
   await fs.writeFile(path.join(dir, 'moka.jpg'), moka); await fs.writeFile(path.join(dir, 'sinfondo-latte.png'), await recorte(sharp, latte, { x: 50, y: 60, w: 500, h: 680 }));
   const parecida = await dondeCabe(await fs.readFile(path.join(dir, 'sinfondo-latte.png')), moka); assert.ok(parecida.dif < 6 && parecida.peor > 12, `${parecida.dif} ${parecida.peor}`);
   const suyo = [{ id: 10, entrevista_id: 'e9', url: u('moka.jpg'), analisis: { tipo: 'foto_producto' } }];
+  // Aunque la parecida vaya primero en la lista, gana la suya; también con el letrero repartido entre zonas.
+  await fs.writeFile(path.join(dir, 'latte.jpg'), latte); await fs.writeFile(path.join(dir, 'moka2.jpg'), await sharp(latte).composite([{ input: await escena(sharp, 70, 70, 56), left: 215, top: 297 }]).jpeg({ quality: 95 }).toBuffer());
+  const varias = ['moka2.jpg', 'moka.jpg', 'latte.jpg'].map((n, k) => ({ id: 20 + k, entrevista_id: 'e8', url: u(n), analisis: { tipo: 'foto_producto' } }));
+  assert.match((await mapaDeFotos(['sinfondo-latte.png'], varias, { dir, deQuienes: () => ['e8'] })).get('sinfondo-latte.png').url, /latte\.jpg$/);
   // Un PNG cortado no detiene a los demás.
   await fs.writeFile(path.join(dir, 'sinfondo-roto.png'), (await fs.readFile(path.join(dir, 'sinfondo-latte.png'))).subarray(0, 900));
   const m5 = await mapaDeFotos(['sinfondo-roto.png', 'sinfondo-latte.png', 'sinfondo-f1.png'], [...suyo, assets[0]], { dir, deQuienes: () => ['e9'] });

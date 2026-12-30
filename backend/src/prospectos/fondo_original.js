@@ -61,7 +61,7 @@ export async function dondeCabe(png, foto, { sharp = null, lado = 44 } = {}) {
   if (!lista.length) return { dif: Infinity, peor: Infinity, x: 0, y: 0 };
   await respira();
   const [p, f] = [await crudo(S, S(png), 4), await crudo(S, S(foto), 3)];
-  const pocos = puntos(p, 90), muchos = puntos(p, 900), r = Math.ceil(1.6 / e), maxX = f.w - p.w, maxY = f.h - p.h;
+  const pocos = puntos(p, 90), muchos = puntos(p, 1600), r = Math.ceil(1.6 / e), maxX = f.w - p.w, maxY = f.h - p.h;
   let mejor = { dif: Infinity, x: 0, y: 0 };
   for (const [, cx, cy] of lista.slice(0, 3)) {
     const [bx, by] = [Math.round(cx / e), Math.round(cy / e)];
@@ -72,10 +72,17 @@ export async function dondeCabe(png, foto, { sharp = null, lado = 44 } = {}) {
     if (mejor.dif < 2) break;
   }
   // La zona que más difiere: dos vasos iguales con distinto letrero se parecen en promedio, pero no ahí.
-  const zonas = new Map();
-  for (const q of muchos) { const k = Math.floor((q[0] * 5) / p.w) + 5 * Math.floor((q[1] * 5) / p.h); if (!zonas.has(k)) zonas.set(k, []); zonas.get(k).push(q); }
-  const peor = mejor.dif === Infinity ? Infinity : Math.max(0, ...[...zonas.values()].filter((z) => z.length >= 8).map((z) => diferencia(p, f, z, mejor.x, mejor.y)));
-  return { ...mejor, dif: mejor.dif === Infinity ? Infinity : diferencia(p, f, muchos, mejor.x, mejor.y), peor };
+  if (mejor.dif === Infinity) return { ...mejor, peor: Infinity };
+  // Remate con más puntos: en un dibujo de colores planos varias posiciones empatan con pocos.
+  const [mx, my] = [mejor.x, mejor.y]; mejor = { ...mejor, dif: Infinity };
+  for (let y = Math.max(0, my - 3); y <= Math.min(maxY, my + 3); y++) for (let x = Math.max(0, mx - 3); x <= Math.min(maxX, mx + 3); x++) { const d = diferencia(p, f, muchos, x, y, mejor.dif); if (d < mejor.dif) mejor = { dif: d, x, y }; }
+  let peor = 0; // dos rejillas, una corrida media zona: el letrero no se reparte entre cuatro
+  for (const c of [0, 0.5]) {
+    const zonas = new Map();
+    for (const q of muchos) { const k = `${Math.floor((q[0] * 7) / p.w + c)},${Math.floor((q[1] * 7) / p.h + c)}`; if (!zonas.has(k)) zonas.set(k, []); zonas.get(k).push(q); }
+    for (const z of zonas.values()) if (z.length >= 8) peor = Math.max(peor, diferencia(p, f, z, mejor.x, mejor.y));
+  }
+  return { ...mejor, peor };
 }
 export const ES_ESA = 6; // para la foto anotada en su análisis: basta comprobar que no es otra
 const SEGURO = 3, ZONA = 12; // para una que se busca: en la imagen de donde salió da 0 a 3 y ninguna zona pasa de 12
@@ -123,7 +130,7 @@ export async function mapaDeFotos(nombres, assets, { dir = DIR_CHAT(), decir = (
     // 3) Las imágenes de ese negocio, primero la de su análisis y sus menús. Si es una foto, va completa; si es un menú o volante, se vuelve a recortar de ahí con su fondo.
     const suyos = [...new Set([q?.a, ...[...new Set([q?.a.entrevista_id, ...deQuienes(n)])].flatMap((e) => deEntrevista.get(e) || []).sort((a, b) => /^foto/.test(a.analisis?.tipo || '') - /^foto/.test(b.analisis?.tipo || ''))].filter(Boolean))];
     let x = null; const vistos = new Set();
-    for (const a of suyos) { for (const f of [nuestra(a.url), nuestra(a.analisis?.contenido?.url)]) { if (!f || vistos.has(f)) continue; vistos.add(f); const y = await ver(f, a, liso ? 1.5 : SEGURO); if (y && (!x || y.r.dif < x.r.dif)) x = y; } if (x?.r.dif < 2.5) break; }
+    for (const a of suyos) { for (const f of [nuestra(a.url), nuestra(a.analisis?.contenido?.url)]) { if (!f || vistos.has(f)) continue; vistos.add(f); const y = await ver(f, a, liso ? 1.5 : SEGURO); if (y && (!x || y.r.dif + y.r.peor / 5 < x.r.dif + x.r.peor / 5)) x = y; } if (x?.r.dif < 0.3 && x.r.peor < 2) break; }
     if (x) {
       if (/^foto/.test(x.a.analisis?.tipo || '')) await poner(x.nombre, 'foto', x.r);
       else if (guardar) {
@@ -195,7 +202,7 @@ export function conFondoOriginal(html, mapa, { libres = [], misma = (a, b) => a 
     }
   }
   const cambios = new Map();
-  const poner = (tag, de, f) => tag.replace(/(?:(?:https?:)?\/\/|\/chat\/)[^\s"',()&;]+/g, (u) => (base(u) === de ? f.url + (u.match(/\?w=\d+/) || [''])[0] : u));
+  const poner = (tag, de, f) => tag.replace(/(?:(?:https?:)?\/\/|(?:\.\.)?\/chat\/)[^\s"',()&;]+/g, (u) => (base(u) === de ? f.url + (u.match(/\?w=\d+/) || [''])[0] : u));
   for (const l of lugares) {
     if (!l.png && !l.otra && !l.relleno) continue;
     const { o } = l, m = l.otra || (l.png ? mapa.get(l.crudo) : null);
@@ -268,13 +275,15 @@ export async function cambiarPaginas(dir, mapa, { respaldo = DIR_RESPALDO(), opc
   for (const p of await propuestasConPng(dir)) {
     r.paginas++;
     for (let vuelta = 0; vuelta < 4; vuelta++) {
-      const html = await fs.readFile(p.ruta, 'utf8'), st = await fs.stat(p.ruta), x = conFondoOriginal(html, mapa, await opciones(p.token));
+      const html = await fs.readFile(p.ruta, 'utf8').catch(() => null), st = await fs.stat(p.ruta).catch(() => null);
+      if (html == null || !st) break; // lo borraron mientras tanto
+      const x = conFondoOriginal(html, mapa, await opciones(p.token));
       if (x.html !== html) {
         const copia = path.join(respaldo, 'propuestas', p.token, p.archivo);
         if (!(await existe(copia))) await escribir(copia, html);
         await fs.writeFile(`${p.ruta}.tmp30`, x.html);
         await fs.utimes(`${p.ruta}.tmp30`, st.atimeMs / 1000, (st.mtimeMs + 2) / 1000);
-        if (await fs.readFile(p.ruta, 'utf8') !== html) { await fs.rm(`${p.ruta}.tmp30`, { force: true }); continue; }
+        if (await fs.readFile(p.ruta, 'utf8').catch(() => null) !== html) { await fs.rm(`${p.ruta}.tmp30`, { force: true }); continue; }
         await fs.rename(`${p.ruta}.tmp30`, p.ruta);
         r.cambiadas++;
         decir(`${p.token}/${p.archivo}: ${x.cambiadas} fotos con su fondo${x.repetidas.length ? `, ${x.repetidas.length} repetidas resueltas` : ''}${x.faltan.length ? `, ${x.faltan.length} sin original` : ''}`);
