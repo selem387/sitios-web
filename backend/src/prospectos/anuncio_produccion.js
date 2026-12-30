@@ -20,7 +20,7 @@ import { cuenta, MIN_FOTOS } from '../mes/fotos_dueno.js';
 import { encendido, interruptores } from './automaticos.js';
 import { DOMINIOS } from './correos.js';
 import { ajustes, alLlegar, aPersona, decirle, enOrden, migrarAnuncio, poner, uno } from './anuncio.js';
-import { conBotones, conversando, darVisto, idDe, PRIMERAS, retomarRedes, TEXTOS, vueltaMuestra } from './anuncio_platica.js';
+import { conBotones, conversando, darVisto, idDe, PRIMERAS, retomarRedes, seguro, TEXTOS, vueltaMuestra } from './anuncio_platica.js';
 import { pasarFotos, suyasEn } from './anuncio_material.js';
 import { dolares, topeDe } from './anuncio_gasto.js';
 
@@ -107,7 +107,7 @@ const PASOS = {
     return sigue(a, 'revision');
   },
   async revision(a, n, D) {
-    const { inicial, final, metodo } = await D.revisar(n, { regenerar: !(a.ensayo && dolares(a.gasto || {}) > 0.5) }); // un ensayo no gasta en hacerlas otra vez
+    const { inicial, final, metodo } = await D.revisar(n, { regenerar: !(a.ensayo && (a.platica?.solo_primeras || dolares(a.gasto || {}) > 0.5)) }); // un ensayo no gasta en hacerlas otra vez
     const paginas = { al_inicio: inicial.buenas, buenas: final.buenas, total: final.total, metodo, motivos: (final.motivos || []).slice(0, 6) };
     console.log(`[anuncio] ${n.folio} revisión de sus páginas: pasan ${final.buenas} de ${final.total} (${metodo})${paginas.motivos.length ? ` · ${paginas.motivos.map((m) => String(m).slice(0, 260)).join(' | ')}` : ''}`);
     if (final.veredicto !== 'aprobada' || final.buenas < MINIMO_PAGINAS) {
@@ -127,6 +127,8 @@ const PASOS = {
     if (m.estado === 'listo' && m.cambios?.length && await (await import('../mes/generar.js')).alCorriente(m.id)) return a;
     if (m.estado !== 'listo') {
       const g = dolares(m.gasto), tope = topeDe(a);
+      // Ya las tenía completas y lo que pidió no alcanzó en todas: se queda con las de antes en las que faltaron, y sigue.
+      if (g > tope && m.listo_en && await (await import('../mes/generar.js')).conservar(m)) { await pdb.q(`UPDATE prospeccion.meses SET publicaciones=(SELECT jsonb_agg(p - 'aviso') FROM jsonb_array_elements(publicaciones) p) WHERE id=$1`, [m.id]); await avisarle(a, `Del anuncio, ${n.nombre}: lo que pidió no alcanzó a entrar en todas con su presupuesto. Las que faltaron se quedaron como estaban.`); return a; }
       if (g > tope) return aPersona(a, `sus publicaciones pasaron del tope: llevan ${g.toFixed(2)} dólares de ${+tope.toFixed(2)}`);
       if (m.estado === 'error' && (Number(m.intentos) >= 6 || /^solo (?:tiene|salieron)/.test(m.error || ''))) return aPersona(a, `sus publicaciones no se pudieron terminar: ${m.error || 'hay que revisarlas'}`);
       return a; // las hace mes/index.js, un negocio a la vez
@@ -255,7 +257,7 @@ export async function yaSalio(a, n, { texto, codigo = null, externo = null, aMan
 /* ---------------- Botones de Telegram ---------------- */
 
 export async function atenderBotonAnuncio(cq, { mandar = null } = {}) {
-  const chat = Number(cq.message?.chat?.id), m = /^anu:([mnpq]):(\d+)$/.exec(String(cq.data || ''));
+  const chat = Number(cq.message?.chat?.id), m = /^anu:([mnpq]):(\d+)(?::(\d+))?$/.exec(String(cq.data || ''));
   if (!m || !chat || Number(cq.from?.id) !== chat || !(await chatsSuyos()).includes(chat)) return null;
   await migrarAnuncio();
   const T = await import('./telegram_revision.js'), decir = (text) => T.tgRevision('sendMessage', { chat_id: chat, text }), id = Number(m[2]);
@@ -266,7 +268,7 @@ export async function atenderBotonAnuncio(cq, { mandar = null } = {}) {
     if (!ENSENA.includes(f.estado) || f.platica?.muestra?.fin) return decir('Ese ya no está esperando tu respuesta.');
     await enOrden(f.cel, async () => {
       const g = await uno('SELECT * FROM prospeccion.anuncios WHERE id=$1', [id]);
-      if (await darVisto(g, m[1] === 'p')) await (await deMuestra(g)).di(TEXTOS.esperar);
+      if (await darVisto(g, m[1] === 'p', Number(m[3]) || Infinity) && (g.ensayo || await encendido('anuncio'))) await (await deMuestra(g)).di(TEXTOS.esperar);
     });
     return decir(m[1] === 'p' ? `Va. A ${nombreDe(f, n)} le llegan de una en una por WhatsApp, y te aviso si pide algo que haya que hacer a mano.` : `Va, no se le mandan. A ${nombreDe(f, n)} le llegan las 30 cuando estén.`);
   }
@@ -275,6 +277,7 @@ export async function atenderBotonAnuncio(cq, { mandar = null } = {}) {
   if (!(await encendido('anuncio'))) { return decir('El embudo del anuncio está apagado: no se mandó nada.'); }
   const a = await aprobar(id, 'sebastian');
   if (!a) return null;
+  if (conversando(a)) return decir(`Va. ${n.nombre} está contestando algo de una publicación; le llegan en cuanto termine.`);
   if (momento(a) === 'espera') return decir(`Va. A ${n.nombre} le llega a las 8 de la mañana de Mérida.`);
   return mandarla(a, await piezas(mandar ? { mandar } : {}));
 }
@@ -290,12 +293,12 @@ const cuandoMuestra = (a, ahora) => (a.ensayo || +ahora - new Date(a.ultimo_entr
 export async function deMuestra(a, { mandar = null, avisar = null, D = null } = {}) {
   D ||= await piezas(mandar ? { mandar } : {});
   const da = a.ensayo && !mandar ? alRegistro(a) : mandar || D.mandar, avisa = async (t) => (avisar || avisarle)(a, `Del anuncio, ${nombreDe(a, await deNegocio(a))} (${conMas(a.cel)}) ${t}`);
-  return { di: (x) => decirle(a, x, da), avisa, escribio: async (t) => (avisar || avisarle)(a, await textoEscribio(a, t)), persona: (motivo) => aPersona(a, motivo, { mandar: da, avisar, decir: true }),
+  return { di: seguro(a, (x) => decirle(a, x, da), avisa), sale: (x) => decirle(a, x, da), avisa, escribio: async (t) => (avisar || avisarle)(a, await textoEscribio(a, t)), persona: (motivo) => aPersona(a, motivo, { mandar: da, avisar, decir: true }),
     solo: Boolean(a.ensayo || await D.encendido('anuncio_solo')), malasDe: (mes) => revisarPublicaciones((mes?.publicaciones || []).filter((p) => p.estado === 'lista')).malas, tope: topeDe(a), gasto: (mes) => dolares(mes?.gasto), cuando: cuandoMuestra, quedarse: Boolean(a.platica?.solo_primeras),
     // Pidió un cambio cuando ya estaban las 30: vuelven a hacerse, y otra vez se revisan antes de mandárselas.
     alCambiar: async () => { if (['revisar', 'aprobado'].includes((await uno('SELECT estado FROM prospeccion.anuncios WHERE id=$1', [a.id]))?.estado)) await poner(a.id, { estado: 'preparando', paso: 'calendario' }); },
     pedirVisto: async (_, pubs) => { const s = a.platica?.muestra, pidio = s?.cambios ? (await uno('SELECT cambios FROM prospeccion.meses WHERE negocio_id=$1 ORDER BY mes DESC LIMIT 1', [a.negocio_id]))?.cambios?.at(-1)?.pide : null;
-      return (avisar || avisarle)(a, [`Del anuncio, ${nombreDe(a, await deNegocio(a))}: ${pubs.length === 1 ? 'una publicación lista' : `${pubs.length} publicaciones listas`} para enseñársela${pubs.length === 1 ? '' : 's'} por WhatsApp.${pidio ? ` Pidió: ${pidio}.` : ''}`, ...pubs.map((p) => `${p.tema}\n${p.video}`), 'Si no contestas, espera a que estén las 30.'].join('\n\n'), [[boton(pubs.length === 1 ? 'Mandársela' : 'Mandárselas', 'p', a.id), boton('No mandar', 'q', a.id)]]); } };
+      return (avisar || avisarle)(a, [`Del anuncio, ${nombreDe(a, await deNegocio(a))}: ${pubs.length === 1 ? 'una publicación lista' : `${pubs.length} publicaciones listas`} para enseñársela${pubs.length === 1 ? '' : 's'} por WhatsApp.${pidio ? ` Pidió: ${pidio}.` : ''}`, ...pubs.map((p) => `${p.tema}\n${p.video}`), 'Si no contestas, espera a que estén las 30.'].join('\n\n'), [[boton(pubs.length === 1 ? 'Mandársela' : 'Mandárselas', 'p', `${a.id}:${s?.pedidas?.length || 0}`), boton('No mandar', 'q', a.id)]]); } };
 }
 let ensenando = false;
 /** Cada 20 segundos, aparte de la vuelta de cada minuto: esa se queda un rato en las páginas y aquí hay alguien esperando. */
@@ -312,7 +315,7 @@ export async function pasadaMuestra({ deps = {}, ahora = new Date() } = {}) {
         const a = await uno('SELECT * FROM prospeccion.anuncios WHERE id=$1 AND estado = ANY($2)', [x.id, ENSENA]);
         if (!a) return;
         const o = await deMuestra(a, { D, ...(a.ensayo ? {} : { mandar: D.mandar }) });
-        if (a.estado === 'preparando' && !a.platica?.muestra && await retomarRedes(a, { di: o.di, ...(deps.pedirRedes || {}) })) return;
+        if (a.estado === 'preparando' && !a.platica?.muestra && await retomarRedes(a, { di: o.sale, avisa: o.avisa, ...(deps.pedirRedes || {}) })) return;
         const h = await vueltaMuestra(a, o, ahora);
         if (h.length) hechos.push(`${a.id}: ${h.join(', ')}`);
       });
@@ -321,6 +324,7 @@ export async function pasadaMuestra({ deps = {}, ahora = new Date() } = {}) {
     return { hechos };
   } finally { ensenando = false; }
 }
+const ningunaSirve = async (a) => { const m = await uno('SELECT publicaciones, adelanto FROM prospeccion.meses WHERE negocio_id=$1 ORDER BY mes DESC LIMIT 1', [a.negocio_id]); if (!m?.adelanto?.listo_en) return Boolean(m?.adelanto?.suelto_en); const l = m.publicaciones.filter((p) => p.estado === 'lista'); return !a.platica.muestra.vistas.length && revisarPublicaciones(l).malas.length === l.length; };
 /** En un ensayo, quien contesta es la lista de respuestas que trae (anuncio_ensayo.js). Cuando se acaban, termina ahí si solo eran las primeras. */
 async function contestaElEnsayo(id) {
   const a = await uno('SELECT * FROM prospeccion.anuncios WHERE id=$1', [id]), s = a?.platica?.muestra;
@@ -332,7 +336,8 @@ async function contestaElEnsayo(id) {
     const van = [];
     await alLlegar({ de: a.cel, texto: dice, id: `ensayo-${a.id}-${quedan.length}`, nombre: null }, { ensayo: true, giro: a.giro, mandar: alRegistro(a), segundoPlano: (f) => van.push(f().catch((e) => console.error('[ensayo anuncio]', a.id, e.message))) });
     await Promise.all(van);
-  } else if (a.platica.solo_primeras && ((s.espera && !dice) || s.modo)) {
+  // Se le acabaron las respuestas, escogió cómo seguir, ninguna de las tres sirvió, o algo se atoró: termina aquí.
+  } else if (a.platica.solo_primeras && ((s.espera && !dice) || s.modo || Date.now() - new Date(a.empezo_en || a.creado) > 90 * 60000 || await ningunaSirve(a))) {
     const c = await costoDe(a);
     await poner(a.id, { estado: 'ensayado', platica: { ...a.platica, muestra: { ...s, fin: true } } });
     console.log(`[ensayo anuncio] ${a.id} terminó con sus primeras publicaciones: le salieron ${s.vistas.length}; la primera, ${s.primera_en ? `${((new Date(s.primera_en) - new Date(a.empezo_en || a.creado)) / 60000).toFixed(1)} minutos después de empezar` : 'ninguna'}; ${c.total.toFixed(3)} USD (páginas ${c.paginas.toFixed(3)}, publicaciones ${c.publicaciones.toFixed(3)})`);

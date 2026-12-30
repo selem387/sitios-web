@@ -134,9 +134,9 @@ export function textosDe(giro) {
 const SOLO_LO_QUIERE = /^(?:(?:hola+|buen(?:os|as)?(?: (?:dias?|tardes?|noches?))?|que tal|ok|okay|si|claro|va|por favor|gracias|me interesa|me gustaria|(?:yo )?(?:si )?(?:lo|la|las|los) quiero|quiero (?:uno|una|esto|el mio|la mia|mas informacion|informacion|info|saber mas)|(?:mas )?info(?:rmacion|rmes)?|para mi (?:cafe|negocio|cafeteria|restaurante?|restaurant|taqueria|cocina|salon(?: de (?:belleza|unas))?|estetica|peluqueria|barberia|spa)|como (?:le hago|funciona|es)|precio|cuanto cuesta|vi (?:el|su|tu) anuncio)\s*)+$/;
 /** El primer mensaje, sin ningún nombre: "Hola, lo quiero para mi café". */
 export const soloLoQuiere = (texto, textos = []) => { const t = plano(texto); return !t || textos.some((x) => plano(textoDe(x)) === t) || SOLO_LO_QUIERE.test(t); };
-export const noQuiere = (texto) => /^(?:no gracias|no me interesa.*|ya no(?: lo)? (?:quiero|me interesa).*|(?:por favor )?baja(?: por favor)?|(?:me |fue )?(?:me )?equivoque.*|numero equivocado|dejen? de escribir.*|cancelar?(?:lo)?)$/.test(plano(texto));
+export const noQuiere = (texto) => /^(?:no gracias|(?:no|ya no)(?: lo)?(?: me interesa| quiero nada| quiero)(?: (?:gracias|nada|ya|por ahora|el servicio|la pagina|lo de la pagina|las publicaciones|muchas))*|(?:por favor )?baja(?: por favor)?|(?:me |fue )?(?:me )?equivoque(?: (?:de numero|gracias|perdon|disculpa|disculpe))*|numero equivocado|(?:ya )?dejen? de (?:escribir\w*|molestar\w*|mandar\w*)(?: .*)?|cancelar?(?:lo)?)$/.test(plano(texto));
 /** Mientras se prepara: "no es ese", "ese no es mi café", "me equivoqué de nombre". */
-export const noEsSuNegocio = (texto) => /\bno (?:es|era|son) (?:mi|nuestr[oa]|el|la) (?:mio |nuestro )?(?:negocio|cafe|cafeteria|restaurante?|restaurant|salon|estetica|barberia|spa|local|empresa)\b|\b(?:me )?equivoca\w* de negocio\b|\b(?:ese|este) negocio no es\b/.test(plano(texto));
+export const noEsSuNegocio = (texto) => /\bno (?:es|era|son) (?:mi|nuestr[oa]|el|la) (?:negocio|empresa|local)\b(?! que)|\b(?:me )?equivoca\w* de negocio\b|\b(?:ese|este) negocio no es\b/.test(plano(texto));
 export const noEsEse = (texto) => /\bno (?:es|era) (?:ese|esa|este|esta|mi|el mio|el nombre|la direccion)|\b(?:ese|esa|este|esta)s? no (?:es|son)\b|\bes (?:el )?otr[oa]\b|\bno soy (?:ese|esa|de ahi)\b/.test(plano(texto));
 
 const ESQUEMA = { type: 'object', required: ['tipo'], properties: {
@@ -215,8 +215,8 @@ export async function alLlegar(m, deps) {
   await poner(a.id, { ultimo_entrante: new Date() });
   const nuevo = Boolean(a.nuevo);
   segundoPlano(() => enOrden(m.de, async () => {
-    const f = await uno('SELECT * FROM prospeccion.anuncios WHERE id=$1', [a.id]), g = structuredClone(f.gasto || {});
-    try { await medirTodo(g, () => contestar({ ...f, nuevo }, m, aj, deps)); } finally { await poner(f.id, { gasto: g }); }
+    const f = await uno('SELECT * FROM prospeccion.anuncios WHERE id=$1', [a.id]), g = {}; // solo lo de este mensaje: mientras, otro paso puede estar anotando lo suyo
+    try { await medirTodo(g, () => contestar({ ...f, nuevo }, m, aj, deps)); } finally { await (await import('./anuncio_produccion.js')).sumar(f.id, g); }
   }));
   return { atiende: true, anuncio: true };
 }
@@ -236,16 +236,18 @@ async function contestar(a, m, aj, { mandar, pedir = null, buscar = buscarEnGoog
   const persona = (motivo) => aPersona(a, motivo, { mandar, avisar, decir: true }), haciendo = ['preparando', 'revisar', 'aprobado', 'enviando'].includes(a.estado);
 
   // Su foto se guarda en cualquier momento: la liga de WhatsApp caduca. Lo que escribió con ella se atiende como un mensaje más.
+  const callado = haciendo && a.platica?.humano; // ya habló con él alguien del equipo: el sistema no le contesta, y lo suyo se sigue haciendo
   if (m.imagen) {
     const r = await guardarFoto(a, m.imagen, { deps: bajar ? { bajar } : {} }).catch((e) => ({ error: e }));
     if (r.error) {
       console.error('[anuncio] foto', a.id, r.error.message);
-      if (r.error.amable && a.estado !== 'persona') await unaVez(r.error.message, 10);
-      else if (!r.error.amable) await escribio('(mandó una foto que no se pudo guardar; está en la conversación de WhatsApp Business)');
+      if (r.error.amable && a.estado !== 'persona' && !callado) await unaVez(r.error.message, 10);
+      else if (!r.error.amable || callado) await escribio('(mandó una foto que no se pudo guardar; está en la conversación de WhatsApp Business)');
     } else if (!r.ya) {
       const aviso = r.entra ? '(está mandando fotos; se guardan solas y entran en sus páginas y sus publicaciones)' : '(está mandando fotos; se guardan solas, pero ya no entran en lo que se le está haciendo)';
       // Un "gracias" y un aviso por tanda, no uno por foto.
-      if (haciendo) { if (await unaVez(r.entra ? T.graciasFotos : T.graciasFotosTarde)) { console.log(`[anuncio] ${a.id} está mandando fotos`); await escribio(aviso); } }
+      if (callado) { if (r.primera) await escribio(aviso); }
+      else if (haciendo) { if (await unaVez(r.entra ? T.graciasFotos : T.graciasFotosTarde)) { console.log(`[anuncio] ${a.id} está mandando fotos`); await escribio(aviso); } }
       else if (a.estado === 'persona') { if (r.primera) await escribio(aviso); }
       else if (a.estado === 'nombre' && !a.nuevo && !m.imagen.pie) return r.primera ? unaVez(T.yElNombre) : null;
     }
@@ -254,13 +256,16 @@ async function contestar(a, m, aj, { mandar, pedir = null, buscar = buscarEnGoog
   const texto = m.imagen ? m.imagen.pie : m.texto, sinRedes = quitarRedes(texto) || texto;
   // Lo que se le preguntó mientras se le prepara: su Instagram, su Facebook y qué le parecen sus primeras publicaciones. "No, gracias" ahí es una
   // respuesta; "ya no me interesa" y "ese no es mi negocio" valen siempre.
-  // Ya habló con él alguien del equipo: el sistema no le contesta, y lo suyo se sigue haciendo.
-  if (haciendo && a.platica?.humano) return m.payload ? null : escribio(texto);
+  if (callado) return m.payload ? null : escribio(texto);
   // "No es ese", "esa no es mi comida": casi siempre habla de su cuenta de Instagram o de lo que está viendo. Solo cuenta si nombra su negocio.
   const otroNegocio = a.platica?.muestra || enRedes(a) ? noEsSuNegocio(texto) : noEsEse(texto);
+  // Dijo que sí y luego tocó "No" en "¿Ese es tu negocio?": se detiene, para no hacerle el de otro.
+  const tocado = tocoDe(a, m);
+  if (haciendo && tocado?.[0] === 'neg') return tocado[1] === 'no' && !a.platica?.muestra?.vistas?.length ? persona('primero dijo que sí era su negocio y después tocó "No"') : null;
+  const adios = async () => { await poner(a.id, { estado: 'no_quiere', motivo: 'dijo que no' }); await avisa(`Del anuncio, ${a.opciones?.[0]?.nombre || a.dicho}: ya no quiere que se le escriba. Dijo: "${texto.slice(0, 200)}"`); return di(T.adios); };
   if (haciendo && !otroNegocio && !(noQuiere(texto) && !yaEsTodo(texto))) {
-    if (await contestarRedes(a, m, texto, { di, escribio, ...redes })) return null;
-    if (await contestarMuestra(a, m, texto, { ...(await (await P()).deMuestra(a, { mandar, avisar })), persona, pedir, adios: async () => { await poner(a.id, { estado: 'no_quiere', motivo: 'dijo que no' }); return di(T.adios); } })) return null;
+    if (await contestarRedes(a, m, texto, { di, escribio, persona, adios, pedir, ...redes })) return null;
+    if (await contestarMuestra(a, m, texto, { ...(await (await P()).deMuestra(a, { mandar, avisar })), persona, pedir, adios })) return null;
   }
   const van = redesEn(texto, a.estado === 'preparando' ? a.opciones?.[0]?.nombre || a.dicho || '' : '');
   if (van) {
@@ -277,7 +282,7 @@ async function contestar(a, m, aj, { mandar, pedir = null, buscar = buscarEnGoog
     return null;
   }
   // "No, gracias" a "¿Ese es tu negocio?" quiere decir que no es ese.
-  if (noQuiere(texto) && a.estado !== 'persona' && !(a.estado === 'elegir' && esNo(sinRedes))) { await poner(a.id, { estado: 'no_quiere', motivo: 'dijo que no' }); return di(T.adios); }
+  if (noQuiere(texto) && a.estado !== 'persona' && !(a.estado === 'elegir' && esNo(sinRedes))) return adios();
   if (a.estado === 'persona') return escribio(texto);
   if (haciendo) {
     if (otroNegocio) return persona(`dice que no es el negocio que se le está preparando: "${texto.slice(0, 200)}"`);

@@ -31,10 +31,10 @@ test('La plática del anuncio', { skip: !PG && 'sin PRUEBAS_PG_URL' }, async (t)
     pieza: async (n, ref, p) => { voces.push(p?.voz ?? null); return { url: `https://pub.mx/${ref}.mp4`, duracion: 14 }; }, bajar: async () => {}, oir: async () => null, mirar: async () => ({ ok: true, motivos: [] }), revisarVideo: async () => ({ ok: true, motivos: [], cuadros: ['/tmp/a.jpg', '/tmp/b.jpg'], duracion: 14.2 }), guardarImagen: async () => 'https://x.mx/portada.jpg', escritos: async () => [] };
   const voces = [], log = () => {};
 
-  const preguntadas = [], sinSalir = { quedan: 0 }, wa = [], lugares = {}, cambio = { que: 'cambio', escribe: true, pide: 'Textos más cortos y sin hashtags' }; let candidatas = async () => ({});
-  const mandar = async (destino, x, o) => { if (sinSalir.quedan && x.interactivo?.header?.video) { sinSalir.quedan--; throw new Error('503'); } wa.push({ para: destino, texto: typeof x === 'string' ? x : x.texto, botones: x.botones || [], video: x.interactivo?.header?.video?.link || null, ids: x.interactivo ? (x.interactivo.action.buttons || []).map((b) => b.reply).concat((x.interactivo.action.sections || []).flatMap((s) => s.rows)) : [], de: o?.desde }); return { id: `w${wa.length}` }; };
+  const sabeRed = {}, preguntadas = [], sinSalir = { quedan: 0 }, wa = [], lugares = {}, cambio = { que: 'cambio', escribe: true, pide: 'Textos más cortos y sin hashtags' }; let candidatas = async () => ({});
+  const mandar = async (destino, x, o) => { if (sinSalir.quedan && (sinSalir.todo || x.interactivo?.header?.video)) { sinSalir.quedan--; throw new Error('503'); } wa.push({ para: destino, texto: typeof x === 'string' ? x : x.texto, botones: x.botones || [], video: x.interactivo?.header?.video?.link || null, ids: x.interactivo ? (x.interactivo.action.buttons || []).map((b) => b.reply).concat((x.interactivo.action.sections || []).flatMap((s) => s.rows)) : [], de: o?.desde }); return { id: `w${wa.length}` }; };
   let c = 0;
-  const llega = async (cel, texto, payload = null) => { const van = []; await A.alLlegar({ de: cel, a: '5219990007636', texto, id: `m${++c}`, nombre: null, payload }, { mandar, segundoPlano: (f) => van.push(f()), buscar: async (n) => lugares[n] || [], pedir: async (o) => { if (o.schema.properties.escribe) { preguntadas.push(o.contenido); return { data: cambio }; } throw new Error('sin IA'); }, redes: { ligasWeb: async () => ({}), candidatas: (...x) => candidatas(...x) } }); await Promise.all(van); };
+  const llega = async (cel, texto, payload = null) => { const van = []; await A.alLlegar({ de: cel, a: '5219990007636', texto, id: `m${++c}`, nombre: null, payload }, { mandar, segundoPlano: (f) => van.push(f()), buscar: async (n) => lugares[n] || [], pedir: async (o) => { if (o.schema.properties.que && !o.schema.properties.escribe) { if (sabeRed.que) return { data: sabeRed }; throw new Error('sin IA'); } if (o.schema.properties.escribe) { preguntadas.push(o.contenido); return { data: cambio }; } throw new Error('sin IA'); }, redes: { ligasWeb: async () => ({}), candidatas: (...x) => candidatas(...x) } }); await Promise.all(van); };
   const suyos = (cel) => wa.filter((m) => m.para === `52${cel}`), ult = (cel, j = 1) => suyos(cel).at(-j);
   const toca = (cel, titulo) => { const b = suyos(cel).findLast((m) => m.ids.length)?.ids.find((x) => x.title === titulo); assert.ok(b, `no hay "${titulo}" en ${JSON.stringify(suyos(cel).at(-1))}`); return llega(cel, titulo, b.id); };
   const fila = async (cel) => (await q('SELECT * FROM prospeccion.anuncios WHERE cel=$1 ORDER BY id DESC LIMIT 1', [cel]))[0], suMes = async (cel) => (await q('SELECT m.* FROM prospeccion.meses m JOIN prospeccion.anuncios a ON a.negocio_id=m.negocio_id WHERE a.cel=$1', [cel]))[0];
@@ -170,12 +170,51 @@ test('La plática del anuncio', { skip: !PG && 'sin PRUEBAS_PG_URL' }, async (t)
     assert.equal((await G.preparar(id, { deps: mes, log })).estado, 'listo'); assert.ok((await suMes(Q)).publicaciones.slice(3).every((p) => /corto$/.test(p.texto)));
     // Con las 30 hechas y poco presupuesto, el cambio entra en las que alcanzan y nada se detiene.
     await q(`UPDATE prospeccion.meses SET gasto='{"otros":1.55}' WHERE id=$1`, [id]); await q(`UPDATE prospeccion.anuncios SET estado='aprobado' WHERE cel=$1`, [Q]); await vuelta(); tg.length = 0; assert.ok(ult(Q).video); await toca(Q, 'No'); await P.pasada({ deps: { mandar } }).catch(() => {}); assert.equal((await fila(Q)).estado, 'aprobado', 'no se le mandan las 30 mientras está diciendo qué le cambiaría');
-    await llega(Q, 'mejor más alegre'); assert.equal(ult(Q).texto, PL.TEXTOS.cambiadoParte); assert.equal((await suMes(Q)).publicaciones.filter((p) => p.estado === 'reescribir').length, 5); assert.ok(tg.some((x) => /alcanza para ponerlo en 5/.test(x.text))); assert.equal((await fila(Q)).estado, 'preparando');
+    await llega(Q, 'mejor más alegre'); assert.equal(ult(Q).texto, PL.TEXTOS.cambiadoParte); assert.equal((await suMes(Q)).publicaciones.filter((p) => p.estado === 'reescribir').length, 3); assert.ok(tg.some((x) => /alcanza para ponerlo en 3/.test(x.text))); assert.equal((await fila(Q)).estado, 'preparando');
   });
 
   await t.test('le contesta alguien del equipo: el sistema se calla, sus publicaciones siguen y esperan el visto bueno', async () => {
     const H = '9990000127'; await hastaArmando(H, 'Café Humano'); await hacer(); await vuelta(); await A.alIntervenir({ a: H, texto: 'Hola, soy Yesica', ids: ['h1'] }); const f = await fila(H); assert.equal(f.estado, 'preparando'); assert.ok(f.platica.humano); assert.ok((await suMes(H)).adelanto.suelto_en);
-    const n = suyos(H).length; tg.length = 0; await llega(H, 'gracias Yesica'); await vuelta(); assert.equal(suyos(H).length, n); assert.ok(tg.some((x) => /gracias Yesica/.test(x.text)));
+    const n = suyos(H).length; tg.length = 0; await llega(H, 'gracias Yesica'); assert.equal((await fila(H)).estado, 'preparando'); await vuelta(); assert.equal(suyos(H).length, n); assert.ok(tg.some((x) => /gracias Yesica/.test(x.text)));
+  });
+
+  await t.test('un 👍 es un sí, y lo que no se entiende se le vuelve a preguntar', async () => {
+    const E1 = '9990000130'; candidatas = async () => ({ instagram: ['https://www.instagram.com/cafeemoji/'] }); await alta(E1, 'Café Emoji'); candidatas = async () => ({}); await llega(E1, '👍'); assert.equal((await fila(E1)).redes.instagram, 'https://www.instagram.com/cafeemoji/'); await toca(E1, 'No tengo'); await encarga(E1); await hacer(); await vuelta();
+    await llega(E1, '(mandó un mensaje de tipo sticker)'); assert.equal(ult(E1).texto, '¿Te gusta?'); await llega(E1, '❤️'); assert.equal(ult(E1).texto, '¿Te mando la segunda?');
+    // Dice algo de la que ya vio en vez de contestar si quiere la segunda: entra como cambio.
+    Object.assign(cambio, { que: 'cambio' }); await llega(E1, 'sí, pero hazla más corta'); assert.equal(ult(E1).texto, PL.TEXTOS.cambiado); assert.equal((await suMes(E1)).publicaciones[0].estado, 'reescribir'); await hacer(); await vuelta(); assert.equal(ult(E1, 2).texto, PL.TEXTOS.corregida);
+    await llega(E1, 'ya no quiero que diga eso'); assert.equal((await fila(E1)).estado, 'preparando', 'no es que ya no quiera nada'); await hacer(); await vuelta(); await toca(E1, 'Sí'); await toca(E1, 'Sí'); await toca(E1, 'Sí'); await toca(E1, 'Sí'); await toca(E1, 'Sí');
+    Object.assign(cambio, { que: 'pregunta' }); await llega(E1, 'Una pregunta, ¿cuánto cuesta?'); assert.equal(ult(E1).texto, PL.TEXTOS.gratis); assert.equal((await fila(E1)).platica.muestra.modo, null); Object.assign(cambio, { que: 'cambio' });
+    await llega(E1, 'mándame todas de una vez'); assert.equal(ult(E1).texto, PL.TEXTOS.esperar); await toca(E1, 'De una en una'); assert.equal((await fila(E1)).platica.muestra.modo, 'una'); assert.equal(ult(E1).texto, PL.TEXTOS.enCuanto);
+  });
+
+  await t.test('una frase no es una cuenta: no se busca ni se da por cerrada', async () => {
+    const F1 = '9990000131'; let buscas = 0; await alta(F1, 'Café Frase'); candidatas = async () => { buscas++; return {}; };
+    await llega(F1, 'ahorita te digo'); assert.equal(ult(F1).texto, PL.TEXTOS.escribe.instagram); assert.equal(buscas, 0); await llega(F1, '@cafefrase.mid'); assert.equal((await fila(F1)).redes.instagram, 'https://www.instagram.com/cafefrase.mid/');
+    Object.assign(sabeRed, { que: 'nombre', nombre: 'Café Frase Mérida' }); await llega(F1, 'se llama Café Frase Mérida'); assert.equal(buscas, 1); delete sabeRed.que; candidatas = async () => ({}); assert.equal(ult(F1).texto, PL.TEXTOS.armando);
+    // Tocó "No" en su negocio después de haber dicho que sí.
+    const id = suyos(F1).find((x) => /¿Ese es tu negocio/.test(x.texto)).ids[1].id; await llega(F1, 'No', id); assert.equal((await fila(F1)).estado, 'persona');
+  });
+
+  await t.test('WhatsApp rechaza una pregunta: se intenta otra vez; si rechaza todo, se deja de insistir y Sebastián lo sabe', async () => {
+    const G1 = '9990000132'; await hastaArmando(G1, 'Café Rechazo'); await hacer(); await vuelta(); Object.assign(sinSalir, { quedan: 1, todo: true }); await toca(G1, 'Sí'); assert.match(ult(G1).texto, /¿Te gusta\?$/); await vuelta(); assert.equal(ult(G1).texto, '¿Te mando la segunda?');
+    sinSalir.quedan = 1e6; await toca(G1, 'Sí'); tg.length = 0; for (let i = 0; i < 60; i++) await vuelta(); const faltan = sinSalir.quedan; for (let i = 0; i < 10; i++) await vuelta(); assert.equal(sinSalir.quedan, faltan, 'ya no insiste'); assert.ok(tg.some((x) => /WhatsApp los rechaza/.test(x.text))); Object.assign(sinSalir, { quedan: 0, todo: false }); assert.ok((await suMes(G1)).adelanto.suelto_en);
+  });
+
+  await t.test('pide un cambio mientras se hacen las otras 27: no se hacen dos veces ni le llega una vieja', async () => {
+    const K1 = '9990000133'; await hastaArmando(K1, 'Café Medio'); await hacer(); await vuelta(); for (const x of ['Sí', 'Sí', 'Sí', 'Sí', 'Sí', 'De una en una']) await toca(K1, x); await vuelta(); const id = (await suMes(K1)).id; let piezas = 0, ya = false;
+    await G.preparar(id, { deps: { ...mes, pieza: async (...x) => { await new Promise((ok) => setTimeout(ok, 60)); if (++piezas === 8 && !ya) { ya = true; await vuelta(); assert.ok(ult(K1).video); await toca(K1, 'No'); await llega(K1, 'mejor más serio'); const n = suyos(K1).length; await vuelta(); assert.equal(suyos(K1).length, n, 'espera a la corregida'); } return mes.pieza(...x); } }, log });
+    const m = await suMes(K1); assert.ok(ya); assert.equal(m.estado, 'listo'); assert.ok(piezas <= 27 + 16, `${piezas} videos`); assert.ok(m.publicaciones.slice(3).every((p) => p.cambios === 1)); await vuelta(); assert.equal(ult(K1, 2).texto, PL.TEXTOS.corregida);
+  });
+
+  await t.test('con las 30 listas, si el cambio no alcanza se queda con las de antes y sigue', async () => {
+    const J1 = '9990000134'; await hastaArmando(J1, 'Café Tope'); await hacer(); await vuelta(); for (const x of ['Sí', 'Sí', 'Sí', 'Sí', 'Sí', 'De una en una']) await toca(J1, x); await vuelta(); const id = (await suMes(J1)).id; await G.preparar(id, { deps: mes, log }); await vuelta(); await toca(J1, 'No'); await llega(J1, 'mejor más serio');
+    let m = await suMes(J1); assert.equal(m.publicaciones.filter((p) => p.anterior?.video).length, 27); await q(`UPDATE prospeccion.meses SET gasto='{"otros":1.7}' WHERE id=$1`, [id]); await q(`UPDATE prospeccion.anuncios SET estado='preparando', paso='calendario', revision='{"paginas":{"buenas":5,"total":6}}' WHERE cel=$1`, [J1]);
+    await P.pasada({ deps: { mandar } }); m = await suMes(J1); assert.equal(m.estado, 'listo'); assert.equal(m.publicaciones.filter((p) => p.estado === 'lista' && p.video).length, 30); assert.equal((await fila(J1)).estado, 'preparando'); await P.pasada({ deps: { mandar } }); assert.notEqual((await fila(J1)).estado, 'persona');
+  });
+
+  await t.test('se suelta justo cuando terminan las primeras: el mes no se queda parado', async () => {
+    const L1 = '9990000135'; await hastaArmando(L1, 'Café Carrera'); await M.pasadaAdelanto({ deps: { ...mes, guardarImagen: async () => { await G.soltar((await suMes(L1)).id); return 'https://x.mx/p.jpg'; } } }); const m = await suMes(L1); assert.ok(m.adelanto.suelto_en); assert.equal(m.estado, 'guiones');
   });
 
   await t.test('"ese no es mi negocio" y "ya no me interesa" valen en cualquier momento', async () => {

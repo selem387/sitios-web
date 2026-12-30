@@ -103,7 +103,7 @@ export async function encargarPrimero(n, { porRevisar = false, adelanto = 0 } = 
 // En orden: se escriben y se graban varias a la vez, y una guardada vieja que llegara tarde borraría lo nuevo.
 const guardando = new Map();
 const guardar = (f, { adelanto = null } = {}) => {
-  const va = (guardando.get(f.id) || Promise.resolve()).catch(() => {}).then(() => pdb.q(`UPDATE prospeccion.meses SET publicaciones=$2, estado=$3, error=$4, latido=now(), gasto=$5${adelanto ? ', adelanto=adelanto || $6::jsonb' : ''} WHERE id=$1`, [f.id, JSON.stringify(f.publicaciones), f.estado, f.error || null, JSON.stringify(f.gasto || {}), ...(adelanto ? [JSON.stringify(adelanto)] : [])]));
+  const va = (guardando.get(f.id) || Promise.resolve()).catch(() => {}).then(() => pdb.q(`UPDATE prospeccion.meses SET publicaciones=$2, estado=${adelanto ? "CASE WHEN adelanto->>'suelto_en' IS NOT NULL THEN 'guiones' ELSE $3 END" : '$3'}, error=$4, latido=now(), gasto=$5${adelanto ? ", adelanto=adelanto || $6::jsonb" : ''} WHERE id=$1`, [f.id, JSON.stringify(f.publicaciones), f.estado, f.error || null, JSON.stringify(f.gasto || {}), ...(adelanto ? [JSON.stringify(adelanto)] : [])]));
   guardando.set(f.id, va); va.catch(() => {}).finally(() => { if (guardando.get(f.id) === va) guardando.delete(f.id); });
   return va;
 };
@@ -470,15 +470,19 @@ export function alDiaConCambios(f) {
     if (falta.length && van >= max && p.estado === 'lista') { p.cambios = k; continue; }
     if (!falta.length || p.gusta || !p.escenas?.length || !['lista', 'pendiente', 'reescribir'].includes(p.estado)) continue;
     p.cambios = k;
-    const escribe = falta.filter((c) => c.escribe), sin = f.cambios.flatMap((c) => c.sin || []);
+    const escribe = falta.filter((c) => c.escribe), { anterior: _, ...antes } = structuredClone(p), sin = f.cambios.flatMap((c) => c.sin || []);
     if (p.estado === 'reescribir') { if (escribe.length) p.nota = [p.nota, ...escribe.map((c) => `El dueño pidió: ${c.pide}`)].filter(Boolean).join('\n'); } else if (escribe.length) quitarVideo(p, { estado: 'reescribir', en_lote: true, nota: `Al dueño no le gustó cómo iban. Pidió: ${escribe.map((c) => c.pide).join('; ')}. Escribe otras que lo cumplan.` });
     else if (p.video || p.intentos) { const guion = p.revisor; quitarVideo(p, { estado: 'pendiente', motivo: null }); if (guion?.guion) p.revisor = { ...guion, pieza_no: 0, pieza: false }; } else continue;
+    // Ya las tenía entregadas o por entregar: se queda con su video de antes hasta que esté el nuevo, y si no alcanza el presupuesto, con ese.
+    if (f.listo_en && antes.estado === 'lista' && antes.video) p.anterior = { ...antes, cambios: k };
     p.sin = [...new Set([...(p.sin || []), ...sin])];
     if (p.sin.includes(p.formato)) p.formato = null;
     van++;
   }
   return van;
 }
+/** ¿Hay alguna que todavía no lleva lo último que pidió? */
+const sinCambio = (f) => Boolean(f.cambios?.length) && f.publicaciones.some((p) => !p.gusta && p.escenas?.length && ['lista', 'pendiente', 'reescribir'].includes(p.estado) && (p.cambios || 0) < f.cambios.length);
 /** Pidió un cambio: queda para todas las que falten y se ponen al día las que ya estaban. gustan: las n que ya dijo que sí le gustan. → { van, f } */
 export async function pedirCambio(mesId, c, { gustan = [] } = {}) {
   await migrar();
@@ -789,7 +793,8 @@ export async function preparar(id, { log = (t) => console.log(`[mes] ${t}`), dep
       if (!cola.length) break;
       let caido = null;
       await Promise.all(Array.from({ length: A_LA_VEZ }, async (_, i) => {
-        for (let p; cola.length && !(caido ||= parar()) && (p = tomarDe(cola, i === 0));) { // sin nada en la fila no hay por qué frenar
+        for (let p; cola.length && !sinCambio(f) && !(caido ||= parar()) && (p = tomarDe(cola, i === 0));) { // si pidió algo a medio camino, primero se pone en las que faltan: no se hacen dos veces
+          // sin nada en la fila no hay por qué frenar
           await hacerUna(n, f.mes, p, m, { colores: pedido(f.cambios, 'colores') || colores, deps, aMano: escritas.has(huella(p)), revisada: f.flotante && !n.anuncio_en });
           L(`${p.n} ${p.formato}: ${p.estado}${p.motivo ? ` (${p.motivo})${p.ultimo ? ` ${p.ultimo}` : ''}` : ''}${p.aviso ? ` aviso: ${p.aviso}` : ''}${p.estado === 'lista' ? ` | ${p.duracion}s | voz: ${p.oido || '(sin oír)'} | ${p.video}` : ''}`);
           // El publicador caído o sin la ruta no es culpa de la publicación: no le gasta intentos y se sigue después.

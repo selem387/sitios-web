@@ -77,7 +77,8 @@ export async function guardarFoto(a, imagen, { deps = {}, ahora = new Date() } =
   const F = await import('../mes/fotos_dueno.js'), buf = await (deps.bajar || F.bajarDeWhatsapp)(imagen), n = a.negocio_id ? await pdb.porId(a.negocio_id) : null;
   // Mientras ve sus primeras publicaciones las otras 27 no se han escrito: esa foto todavía entra en ellas (mes/generar.js, soltar).
   const entra = Boolean(n) && (await pdb.q(`UPDATE prospeccion.meses SET adelanto = adelanto || '{"fotos":true}' WHERE negocio_id=$1 AND adelanto IS NOT NULL AND adelanto->>'suelto_en' IS NULL RETURNING id`, [n.id]).catch((e) => { if (e.code === '42P01' || e.code === '42703') return { rows: [] }; throw e; })).rows.length > 0;
-  if (!aTiempo(a) && !entra && n?.entrevista_id) return F.guardarDelAnuncio(n, buf, { deps, ahora });
+  const suMes = n && !entra && (await pdb.q('SELECT 1 FROM prospeccion.meses WHERE negocio_id=$1', [n.id]).catch(() => ({ rows: [] }))).rows.length, sirve = entra || (aTiempo(a) && !suMes);
+  if (!sirve && n?.entrevista_id) return F.guardarDelAnuncio(n, buf, { deps, ahora });
   const fila = (await pdb.q('SELECT fotos FROM prospeccion.anuncios WHERE id=$1', [a.id])).rows[0]?.fotos || [], foto = await F.revisarFoto(buf, { deps });
   if (fila.some((f) => f.clave === foto.clave)) return { ok: true, ya: true, k: fila.length };
   if (fila.length >= F.MAX_FOTOS) return { ok: true, ya: true, k: fila.length };
@@ -86,7 +87,7 @@ export async function guardarFoto(a, imagen, { deps = {}, ahora = new Date() } =
   // Mandó fotos: se le da un momento más por si vienen otras, sin pasar del máximo.
   await pdb.q(`UPDATE prospeccion.anuncios SET espera_hasta = least($2::timestamptz, pedido_en + $3::int * interval '1 minute') WHERE id=$1 AND espera_hasta IS NOT NULL AND empezo_en IS NULL`, [a.id, new Date(+ahora + CALMA_MIN * MIN), ESPERA_MAX]);
   if (entra) await pasarFotos(n);
-  return { ok: true, primera: !ultima || ahora - new Date(ultima) > 3600e3, k: fila.length + 1, entra: entra || aTiempo(a) };
+  return { ok: true, primera: !ultima || ahora - new Date(ultima) > 3600e3, k: fila.length + 1, entra: sirve };
 }
 
 /** De las que mandó: cuántas, cuántas sirvieron y en cuántas de sus publicaciones salen. m: su mes. → null si no mandó */

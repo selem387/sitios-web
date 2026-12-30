@@ -151,7 +151,7 @@ test('Del anuncio a su liga', { skip: !PG && 'sin PRUEBAS_PG_URL' }, async (t) =
     assert.deepEqual(ultimo('9991110002').interactive.action.sections[0].rows.map((x) => x.title), ['Manifiesto', 'Manifiesto', 'Ninguno de estos']);
     await escribe('9991110002', 'el de la calle 18'); await hasta(() => neg('g-man2'), 'alta'); await leDijo('9991110002', /cuenta de Instagram/); assert.equal(await neg('g-man1'), undefined);
     // "No es ese": se detiene y lo ve una persona.
-    await escribe('9991110002', 'No, ese no es mi café'); await aSebastian(/necesita a una persona: Manifiesto[\s\S]*no es el negocio/); await leDijo('9991110002', /una persona del equipo/);
+    await escribe('9991110002', 'No, ese no es mi negocio'); await aSebastian(/necesita a una persona: Manifiesto[\s\S]*no es el negocio/); await leDijo('9991110002', /una persona del equipo/);
     assert.equal((await fila('9991110002')).estado, 'persona');
   });
   await t.test('no aparece: se le pide otra vez y a la segunda lo ve una persona. Una pregunta no gasta intentos', async () => {
