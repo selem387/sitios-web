@@ -132,11 +132,11 @@ test('Negocios: revisar, aprobar, enviar, dar seguimiento e interesados', { skip
     const suya = (await q(`SELECT detalle->>'codigo' c FROM prospeccion.envios WHERE negocio_id=$1`, [idA])).rows[0].c;
     await q(`INSERT INTO prospeccion.clics (negocio_id, tipo, codigo, creado) VALUES ($1,'ver',$2, now() - interval '1 day')`, [idA, suya]);
     let a = await uno('aaaa11');
-    assert.deepEqual([a.e, a.s, a.tarde], ['enviados', a.s, 'Atrasado: 6 días sin respuesta, el límite es 3']); assert.match(a.s, /^Abrió su liga el \d+ de [a-z]+, \d+:\d\d [ap]\.m\.$/);
+    assert.deepEqual([a.e, a.s, a.tarde], ['llamar', a.s, 'Atrasado: 6 días sin respuesta, el límite es 3'], 'a las 48 horas pasó a Por llamar'); assert.match(a.s, /^Abrió su liga el \d+ de [a-z]+, \d+:\d\d [ap]\.m\.$/);
     const r = await post('/negocios/aaaa11/seguir');
     assert.equal(r.status, 303); assert.match(new URL(r.headers.get('location')).searchParams.get('text'), /¿Pudieron ver las propuestas[^]*\/p\/aaaa11\/[a-z0-9]{7}$/);
     assert.ok(!r.headers.get('location').includes(suya), 'el seguimiento lleva otra liga');
-    a = await uno('aaaa11'); assert.deepEqual([a.e, a.tarde], ['enviados', null], 'el seguimiento reinicia la cuenta');
+    a = await uno('aaaa11'); assert.deepEqual([a.e, a.tarde], ['llamar', null], 'el seguimiento reinicia la cuenta del atraso, no lo saca de Por llamar');
     await q(`INSERT INTO prospeccion.wa_mensajes (negocio_id, de, texto) VALUES ($1,'prospecto','Nos gustó la 2')`, [idA]);
     a = await uno('aaaa11'); assert.deepEqual([a.e, a.m], ['interesados', 'Nos gustó la 2']);
     const f = new URLSearchParams({ texto: 'Qué gusto, ¿seguimos con la 2?' });

@@ -15,7 +15,7 @@ import { DIR_PROPUESTAS } from '../generador/propuestas_html.js';
 import { enviarTexto, migrarWhatsapp } from './whatsapp.js';
 import { guardarEleccion, textoAvance, numeroVisible, EN_CURSO } from './publicacion_pagada.js';
 import { FRECUENCIAS, PRECIO_PUBLICACION, REDES_BASE, OFERTA, DIAS_GRATIS, nombreFrecuencia, frecuencias, redesValidas, primerCobro, textoFecha, tocaMesGratis, NOMBRE_RED, mensualDe, peso, redUnica } from './oferta.js';
-import { PLANES } from '../calendario/index.js';
+import { paraAri } from '../calendario/precio_del_dia.js';
 import path from 'node:path';
 
 export { FRECUENCIAS };
@@ -35,7 +35,7 @@ LA META: que el dueño diga con sus palabras que le encantó su página, y luego
 
 SI ESTADO.calendario EXISTE (YA TIENE HECHAS SUS PUBLICACIONES DEL MES)
 - ESTADO.calendario.liga es la página donde ve sus publicaciones, una por día, con su video y su texto, y donde elige su plan y paga. Si pregunta por ellas, qué se publica o cómo contratar, mándale esa liga.
-- Los planes son tres, para una publicación diaria en Facebook e Instagram: ${[...PLANES].reverse().map((p) => (p.meses === 1 ? `${p.nombre}, ${peso(p.total)} hoy por publicar su primer mes y ${peso(p.total)} cada mes, sin mes de regalo` : `${p.nombre}, ${peso(p.total)} en un solo pago hoy, con el primer mes de regalo (son ${p.con_regalo.meses} meses a ${peso(p.con_regalo.al_mes)} cada uno y ahorra ${peso(p.con_regalo.ahorro)} contra pagar mes a mes)`)).join('; ')}. El que más conviene es 1 año. Los de un solo pago no se renuevan solos.
+- Los planes son tres, para una publicación diaria en Facebook e Instagram: 1 año, 3 meses y mes a mes. Sus precios de ahora para este negocio están en ESTADO.calendario.planes: di esos, tal cual, y ningún otro. 1 año y 3 meses tienen descuento solo el día en que ve los planes por primera vez; ESTADO.calendario.limite_de_precio dice hasta cuándo, o que ya terminó. Cuando des esos precios, di también ese límite, una vez. Volver a abrir la liga no lo reinicia y tú no puedes alargarlo ni repetirlo: si pide el precio de antes, dile con amabilidad que ese descuento era solo de ese día. Los de un solo pago no se renuevan solos.
 - Para cualquiera de los tres, mándale la liga de su calendario: ahí toca su plan y paga. No uses mandar_pago para 3 meses ni 1 año. Si quiere menos publicaciones por semana, usa planes_publicaciones y mandar_pago.
 - Si dice que ${peso(mensualDe('diario'))} al mes es mucho o que no le alcanza, y solo entonces, ofrécele publicar todos los días en una sola red, la que él escoja: ${peso(mensualDe('diario', 1))} hoy y ${peso(mensualDe('diario', 1))} cada mes. No la menciones antes ni la pongas junto a los tres planes. Está en la página de los planes, abajo, donde dice "¿${peso(mensualDe('diario'))} al mes es mucho por ahora?"; también se la puedes cobrar con mandar_pago (frecuencia diario, redes 1 y su red).
 - Si ya es cliente, en ESTADO.calendario.pasos conecta sus redes y aprueba sus publicaciones. Solo sale lo que él aprueba.
@@ -54,7 +54,7 @@ SI ESTADO.pago ES "baja" (CANCELÓ O NO PAGÓ SUS PUBLICACIONES)
 
 REGLAS
 - Mensajes cortos de WhatsApp (2 a 4 líneas), cálidos, de tú, español de México, máximo un emoji. Una sola pregunta por mensaje.
-- Nunca inventes precios, plazos, descuentos ni funciones. La página no tiene precio: va de regalo. El mes de regalo es solo en los planes de 3 meses y de 1 año; no prometas otros meses gratis. No hay fecha límite ni "precio de hoy": no metas prisa con horas. Nunca digas que hiciste algo sin la herramienta.
+- Nunca inventes precios, plazos, descuentos ni funciones. La página no tiene precio: va de regalo. El mes de regalo es solo en los planes de 3 meses y de 1 año; no prometas otros meses gratis. La única fecha límite es la de ESTADO.calendario.limite_de_precio, y es de verdad: dila como está, no inventes otra y no metas prisa. Nunca digas que hiciste algo sin la herramienta.
 - Sobre Google y la inteligencia artificial: nunca prometas primeros lugares, un número de visitas ni que ChatGPT lo va a recomendar seguro; di que la página queda lista para que lo entiendan y aumentan sus probabilidades de aparecer.
 - Las ligas se copian completas, tal cual.
 - Si dice que no le interesa, agradécele con amabilidad y no insistas.
@@ -197,10 +197,11 @@ export function crearEjecutorVendedora(ctx) {
 }
 
 /** Su calendario, solo si el equipo ya se lo mandó (antes de eso Ari no lo menciona). */
-async function calendarioDe(n) {
+async function calendarioDe(n, { ahora = new Date() } = {}) {
   const V = await import('../mes/venta.js'), m = await V.mesDe(n).catch(() => null);
   if (!m?.calendario || !(m.enviado_en || n.pago_estado === 'pagado') || !(n.pago_estado === 'pagado' || m.revisado_en || n.prueba)) return {};
-  return { calendario: { mes: V.cualMes(m), publicaciones: Number(m.listas), liga: V.urlDe(m.calendario), ya_lo_abrio: Boolean(m.abierto_en), ...(!tocaMesGratis(n) || n.pago_estado === 'pagado' ? {} : { mes_a_mes_primer_cobro_si_activa_hoy: textoFecha(V.finRegalo(m.flotante ? null : m.mes)) }), plan_que_eligio: V.planDe(m.plan)?.nombre || null, ...(n.pago_estado === 'pagado' ? { pasos: `${V.urlDe(m.calendario)}/listo`, plan_hasta: n.plan_hasta ? textoFecha(n.plan_hasta) : null } : {}) } };
+  const gratisHasta = tocaMesGratis(n) && n.pago_estado !== 'pagado' ? textoFecha(V.finRegalo(m.flotante ? null : m.mes)) : '';
+  return { calendario: { mes: V.cualMes(m), publicaciones: Number(m.listas), liga: V.urlDe(m.calendario), ya_lo_abrio: Boolean(m.abierto_en), ...(n.pago_estado === 'pagado' ? {} : paraAri(V.ofertaDe(n, { ahora }), { gratisHasta })), ...(gratisHasta ? { mes_a_mes_primer_cobro_si_activa_hoy: gratisHasta } : {}), plan_que_eligio: V.planDe(m.plan)?.nombre || null, ...(n.pago_estado === 'pagado' ? { pasos: `${V.urlDe(m.calendario)}/listo`, plan_hasta: n.plan_hasta ? textoFecha(n.plan_hasta) : null } : {}) } };
 }
 
 /** El que llegó por el anuncio (anuncio.js) pidió esto: la plática no empieza como con los demás. */
@@ -215,7 +216,7 @@ export async function atenderProspecto(negocio, texto, { llamar = llamarAnthropi
   const plat = (await pdb.q(`SELECT de, texto FROM prospeccion.wa_mensajes WHERE negocio_id=$1 ORDER BY id DESC LIMIT 30`, [negocio.id])).rows.reverse()
     .map((m) => `${m.de === 'prospecto' ? 'NEGOCIO' : m.de === 'operadora' ? 'EQUIPO (persona)' : 'TÚ'}: ${m.texto}`).join('\n');
   const { nombreOperadora } = await import('./operadora.js');
-  const estado = { negocio: negocio.nombre, operadora: nombreOperadora(negocio.operadora), propuestas_visibles: (negocio.opciones || []).length - ocultas(negocio).size, liga_todas: `https://${DOMINIOS()[0]}/p/${negocio.folio}`, ...(await calendarioDe(negocio)), dominio_elegido: negocio.dominio_elegido, pago: negocio.pago_estado || null, ...(negocio.pago_estado === 'pagado' && redUnica(negocio) ? { su_plan_es_solo_de: NOMBRE_RED[redUnica(negocio)] } : {}),
+  const estado = { negocio: negocio.nombre, operadora: nombreOperadora(negocio.operadora), propuestas_visibles: (negocio.opciones || []).length - ocultas(negocio).size, liga_todas: `https://${DOMINIOS()[0]}/p/${negocio.folio}`, ...(await calendarioDe(negocio, { ahora: ahora || new Date() })), dominio_elegido: negocio.dominio_elegido, pago: negocio.pago_estado || null, ...(negocio.pago_estado === 'pagado' && redUnica(negocio) ? { su_plan_es_solo_de: NOMBRE_RED[redUnica(negocio)] } : {}),
     ...(negocio.pago_estado === 'pagado' ? (negocio.mes_gratis_hasta ? { primer_cobro: textoFecha(negocio.mes_gratis_hasta) } : {}) : tocaMesGratis(negocio) ? { mes_gratis_prometido: true, primer_cobro_si_activa_hoy: textoFecha(primerCobro(ahora || new Date())) } : { primer_cobro_si_activa_hoy: 'hoy' }), propuesta_elegida: negocio.opcion_elegida ? `numero ${negocio.opcion_elegida} (él la ve como Opción ${await numeroVisible(negocio, negocio.opcion_elegida)})` : null, ...(negocio.pago_estado === 'pagado' ? { publicacion: textoAvance(negocio.publicar_estado) } : {}) };
   let r;
   try {
