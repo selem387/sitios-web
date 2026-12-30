@@ -58,7 +58,7 @@ export async function dondeCabe(png, foto, { sharp = null, lado = 44 } = {}) {
     if (y % 8 === 7) await respira();
   }
   lista.sort((a, b) => a[0] - b[0]);
-  if (!lista.length) return { dif: Infinity, x: 0, y: 0 };
+  if (!lista.length) return { dif: Infinity, peor: Infinity, x: 0, y: 0 };
   await respira();
   const [p, f] = [await crudo(S, S(png), 4), await crudo(S, S(foto), 3)];
   const pocos = puntos(p, 90), muchos = puntos(p, 900), r = Math.ceil(1.6 / e), maxX = f.w - p.w, maxY = f.h - p.h;
@@ -71,9 +71,14 @@ export async function dondeCabe(png, foto, { sharp = null, lado = 44 } = {}) {
     }
     if (mejor.dif < 2) break;
   }
-  return { ...mejor, dif: diferencia(p, f, muchos, mejor.x, mejor.y) };
+  // La zona que más difiere: dos vasos iguales con distinto letrero se parecen en promedio, pero no ahí.
+  const zonas = new Map();
+  for (const q of muchos) { const k = Math.floor((q[0] * 5) / p.w) + 5 * Math.floor((q[1] * 5) / p.h); if (!zonas.has(k)) zonas.set(k, []); zonas.get(k).push(q); }
+  const peor = mejor.dif === Infinity ? Infinity : Math.max(0, ...[...zonas.values()].filter((z) => z.length >= 8).map((z) => diferencia(p, f, z, mejor.x, mejor.y)));
+  return { ...mejor, dif: mejor.dif === Infinity ? Infinity : diferencia(p, f, muchos, mejor.x, mejor.y), peor };
 }
-export const ES_ESA = 6; // en la imagen de donde salió da 0 a 3; otra foto parecida del mismo platillo pasa de 15
+export const ES_ESA = 6; // para la foto anotada en su análisis: basta comprobar que no es otra
+const SEGURO = 3, ZONA = 12; // para una que se busca: en la imagen de donde salió da 0 a 3 y ninguna zona pasa de 12
 const VENTANA = [-220e3, 3e3]; // el recorte con fondo se guardaba justo antes de mandarlo a quitarle el fondo (150 s de tope)
 
 /** Cuánto varía el color de lo que quedó en el PNG: un vaso blanco liso cabe en cualquier foto blanca y no prueba nada. */
@@ -101,36 +106,38 @@ export async function mapaDeFotos(nombres, assets, { dir = DIR_CHAT(), decir = (
   for (const f of await fs.readdir(dir).catch(() => [])) if (/^prod-.*\.jpg$/.test(f)) { const st = await fs.stat(path.join(dir, f)).catch(() => null); if (st) recortes.push({ f, t: st.mtimeMs }); }
   const nuestra = (u) => (/\/chat\/archivos\/[\w-]+\.(?:jpe?g|png|webp)$/i.test(u || '') && !/sinfondo-/.test(u) ? base(u) : null);
   let van = 0;
-  for (const n of nombres) {
-    if (yaSe.has(n)) { mapa.set(n, yaSe.get(n)); continue; }
-    if (++van % 25 === 0) { await alHallar(mapa); decir(`van ${van} fotos buscadas de ${nombres.length}`); }
+  const buscar = async (n) => {
     const png = await leer(n), q = dueno.get(n), m = png && await sharp(png).metadata().catch(() => null);
-    if (!m) { mapa.set(n, { falta: png ? 'el PNG está dañado' : 'el PNG ya no está en el disco' }); continue; }
+    if (!m) { mapa.set(n, { falta: png ? 'el PNG está dañado' : 'el PNG ya no está en el disco' }); return; }
     const t = (await fs.stat(path.join(dir, n))).mtimeMs, liso = await textura(sharp, png) < 9;
     const probar = async (nombre) => { const b = await leer(nombre), r = b && await dondeCabe(png, b, { sharp }).catch(() => null); await respira(); return r ? { b, r } : null; };
-    const poner = async (nombre, como, r) => { const x = await sharp(path.join(dir, nombre)).metadata(), g = x.orientation >= 5; mapa.set(n, { url: urlDe(nombre), ancho: g ? x.height : x.width, alto: g ? x.width : x.height, como, dif: +r.dif.toFixed(2) }); };
+    const poner = async (nombre, como, r) => { const x = await sharp(path.join(dir, nombre)).metadata(), g = x.orientation >= 5; mapa.set(n, { url: urlDe(nombre), ancho: g ? x.height : x.width, alto: g ? x.width : x.height, como, dif: +r.dif.toFixed(2), peor: +r.peor.toFixed(1) }); };
     let mejor = null;
-    const ver = async (nombre, a, tope) => { const x = nombre && await probar(nombre); if (!x) return null; if (!mejor || x.r.dif < mejor.dif) mejor = { f: nombre, dif: x.r.dif }; return x.r.dif < tope ? { ...x, nombre, a } : null; };
+    const ver = async (nombre, a, tope) => { const x = nombre && await probar(nombre); if (!x) return null; if (!mejor || x.r.dif < mejor.dif) mejor = { f: nombre, dif: x.r.dif, peor: x.r.peor }; return x.r.dif < tope && (tope === ES_ESA || x.r.peor < ZONA) ? { ...x, nombre, a } : null; };
     // 1) La foto anotada en su análisis.
-    if (q?.foto) { const x = await ver(nuestra(q.foto), q.a, ES_ESA) || await ver(nuestra(q.a.url), q.a, ES_ESA); if (x) { await poner(x.nombre, 'foto', x.r); continue; } }
+    if (q?.foto) { const x = await ver(nuestra(q.foto), q.a, ES_ESA) || await ver(nuestra(q.a.url), q.a, ES_ESA); if (x) { await poner(x.nombre, 'foto', x.r); return; } }
     // 2) El recorte con fondo guardado segundos antes: los mismos píxeles.
-    let hallado = null, parecidos = 0;
-    for (const c of recortes.filter((x) => x.t - t > VENTANA[0] && x.t - t < VENTANA[1]).sort((a, b) => b.t - a.t)) { const x = await ver(c.f, null, 3); if (x) parecidos++; if (x && (!hallado || x.r.dif < hallado.r.dif)) hallado = x; }
-    if (hallado && !liso) { await poner(hallado.nombre, 'recorte', hallado.r); continue; }
+    let hallado = null;
+    for (const c of recortes.filter((x) => x.t - t > VENTANA[0] && x.t - t < VENTANA[1]).sort((a, b) => b.t - a.t)) { const x = await ver(c.f, null, SEGURO); if (x && (!hallado || x.r.dif < hallado.r.dif)) hallado = x; }
+    if (hallado && !liso) { await poner(hallado.nombre, 'recorte', hallado.r); return; }
     // 3) Las imágenes de ese negocio, primero la de su análisis y sus menús. Si es una foto, va completa; si es un menú o volante, se vuelve a recortar de ahí con su fondo.
     const suyos = [...new Set([q?.a, ...[...new Set([q?.a.entrevista_id, ...deQuienes(n)])].flatMap((e) => deEntrevista.get(e) || []).sort((a, b) => /^foto/.test(a.analisis?.tipo || '') - /^foto/.test(b.analisis?.tipo || ''))].filter(Boolean))];
     let x = null; const vistos = new Set();
-    for (const a of suyos) { for (const f of [nuestra(a.url), nuestra(a.analisis?.contenido?.url)]) { if (!f || vistos.has(f)) continue; vistos.add(f); const y = await ver(f, a, liso ? 1.5 : ES_ESA); if (y && (!x || y.r.dif < x.r.dif)) x = y; } if (x?.r.dif < 2.5) break; }
+    for (const a of suyos) { for (const f of [nuestra(a.url), nuestra(a.analisis?.contenido?.url)]) { if (!f || vistos.has(f)) continue; vistos.add(f); const y = await ver(f, a, liso ? 1.5 : SEGURO); if (y && (!x || y.r.dif < x.r.dif)) x = y; } if (x?.r.dif < 2.5) break; }
     if (x) {
       if (/^foto/.test(x.a.analisis?.tipo || '')) await poner(x.nombre, 'foto', x.r);
       else if (guardar) {
         const M = await sharp(x.b).metadata(), g = Math.round(Math.max(m.width, m.height) * 0.04), left = Math.max(0, x.r.x - g), top = Math.max(0, x.r.y - g);
-        mapa.set(n, { ...await guardar(sharp(x.b).extract({ left, top, width: Math.min(M.width - left, m.width + 2 * g), height: Math.min(M.height - top, m.height + 2 * g) })), como: 'recortado otra vez del menú', dif: +x.r.dif.toFixed(2) });
+        mapa.set(n, { ...await guardar(sharp(x.b).extract({ left, top, width: Math.min(M.width - left, m.width + 2 * g), height: Math.min(M.height - top, m.height + 2 * g) })), como: 'recortado otra vez del menú', dif: +x.r.dif.toFixed(2), peor: +x.r.peor.toFixed(1) });
       } else await poner(x.nombre, 'está en su menú', x.r);
-      continue;
+      return;
     }
-    if (hallado && parecidos === 1) { await poner(hallado.nombre, 'recorte', hallado.r); continue; } // liso, pero es el único guardado en ese momento que le queda
-    mapa.set(n, { falta: `no encontré su foto (${suyos.length} imágenes del negocio${liso ? ', PNG liso' : ''}; la más parecida: ${mejor ? `${mejor.f} ${mejor.dif.toFixed(1)}` : 'ninguna'})` });
+    mapa.set(n, { falta: `no encontré su foto (${suyos.length} imágenes del negocio${liso ? ', PNG liso' : ''}; la más parecida: ${mejor ? `${mejor.f} ${mejor.dif.toFixed(1)}/${mejor.peor.toFixed(0)}` : 'ninguna'})` });
+  };
+  for (const n of nombres) {
+    if (yaSe.has(n)) { mapa.set(n, yaSe.get(n)); continue; }
+    if (++van % 25 === 0) { await alHallar(mapa); decir(`van ${van} fotos buscadas de ${nombres.length}`); }
+    try { await buscar(n); } catch (e) { mapa.set(n, { falta: `no se pudo leer (${String(e.message).slice(0, 80)})` }); }
   }
   return mapa;
 }
@@ -164,7 +171,7 @@ function conNombre(s, o) {
 /**
  * Cambia en el HTML cada PNG sin fondo por la foto de la que salió, en su mismo lugar; textos y lo demás quedan igual.
  * Ninguna foto se repite: si la original ya salía en la página, se queda donde está el nombre del platillo; el otro lugar toma una
- * foto del negocio que no salga (`libres`) o, si lleva nombre o no hay más, el relleno "Aquí va una foto de tu…".
+ * foto del negocio que no salga (`libres`) o, si era de un producto, lleva nombre o no hay más, el relleno "Aquí va una foto de tu…".
  * → { html, cambiadas, repetidas:[nombre], faltan:[nombre] }
  */
 export function conFondoOriginal(html, mapa, { libres = [], misma = (a, b) => a === b, negocio = null } = {}) {
@@ -175,24 +182,24 @@ export function conFondoOriginal(html, mapa, { libres = [], misma = (a, b) => a 
   const lugares = imagenesEn(s).map((o) => { const crudo = base(claveUrl(o.src)), png = es(crudo) && tiene(crudo); return { o, crudo, png, final: png ? base(mapa.get(crudo).url) : crudo, cuenta: !exenta(o) }; });
   const grupos = [];
   for (const l of lugares.filter((x) => x.cuenta)) { const g = grupos.find((x) => misma(x[0].final, l.final)); if (g) g.push(l); else grupos.push([l]); }
-  const sobran = libres.filter((f) => !lugares.some((l) => misma(l.final, base(f.url)))), repetidas = [];
+  const sobran = libres.filter((f, k) => !lugares.some((l) => misma(l.final, base(f.url))) && libres.findIndex((g) => misma(base(g.url), base(f.url))) === k), repetidas = [];
   for (const g of grupos) {
     if (!g.some((l) => l.png) || new Set(g.map((l) => l.crudo)).size < 2) continue; // las que ya se repetían con el mismo archivo no son de este cambio
     for (const l of g) l.nombre = l.o.tipo === 'img' && conNombre(s, l.o);
-    const queda = g.find((l) => l.png && l.nombre) || g.find((l) => l.nombre) || g.find((l) => !l.png) || g[0];
+    const queda = g.find((l) => l.o.tipo !== 'img') || g.find((l) => l.png && l.nombre) || g.find((l) => l.nombre) || g.find((l) => !l.png) || g[0];
     for (const l of g) {
       if (l === queda || l.crudo === queda.crudo) continue;
       repetidas.push(l.crudo);
       if (l.o.tipo !== 'img') continue;
-      if (!l.nombre && sobran.length) l.otra = sobran.shift(); else l.relleno = true;
+      if (!l.nombre && !l.png && sobran.length) l.otra = sobran.shift(); else l.relleno = true;
     }
   }
-  const cambios = [], vistos = new Set();
-  const poner = (tag, de, f) => tag.replace(/(?:https?:)?\/\/[^\s"',]+/g, (u) => (base(u) === de ? f.url + (u.match(/\?w=\d+/) || [''])[0] : u));
+  const cambios = new Map();
+  const poner = (tag, de, f) => tag.replace(/(?:(?:https?:)?\/\/|\/chat\/)[^\s"',()&;]+/g, (u) => (base(u) === de ? f.url + (u.match(/\?w=\d+/) || [''])[0] : u));
   for (const l of lugares) {
     if (!l.png && !l.otra && !l.relleno) continue;
     const { o } = l, m = l.otra || (l.png ? mapa.get(l.crudo) : null);
-    let tag = s.slice(o.el.start, o.el.openEnd);
+    let tag = cambios.get(o.el.start)?.[1] || s.slice(o.el.start, o.el.openEnd);
     if (m) tag = poner(tag, l.crudo, m);
     if (o.tipo === 'img') {
       tag = sinClases(tag, SILUETA); if (!l.relleno) tag = conAttr(tag, MARCA, '1');
@@ -200,21 +207,21 @@ export function conFondoOriginal(html, mapa, { libres = [], misma = (a, b) => a 
       if (l.otra && !/\salt=(?:""|'')/.test(tag)) tag = conAttr(tag, 'alt', escA(l.otra.alt || ''));
       if (l.relleno) tag = rellenoFoto(tag, palabraRelleno(s, o.el.start, negocio), { fondo: esFotoDeFondo(s, tag) });
     }
-    cambios.push([o.el.start, o.el.openEnd, tag]);
+    cambios.set(o.el.start, [o.el.openEnd, tag]);
     for (const a of l.png ? o.ancestros.slice(-2) : []) {
       const c = (attr(a.attrs, 'class') || '').split(/\s+/);
-      if (vistos.has(a.start) || !(c.some((x) => SILUETA_PADRE.test(x)) || (c.includes('ph') && !c.includes('foto')))) continue;
-      vistos.add(a.start);
-      const t = s.slice(a.start, a.openEnd);
-      cambios.push([a.start, a.openEnd, c.includes('ph') ? conAttr(t, 'class', [...c, 'foto'].join(' ')) : sinClases(t, SILUETA_PADRE)]);
+      if (!(c.some((x) => SILUETA_PADRE.test(x)) || (c.includes('ph') && !c.includes('foto')))) continue;
+      const t = cambios.get(a.start)?.[1] || s.slice(a.start, a.openEnd);
+      cambios.set(a.start, [a.openEnd, c.includes('ph') ? conAttr(t, 'class', [...c, 'foto'].join(' ')) : sinClases(t, SILUETA_PADRE)]);
     }
   }
-  for (const [a, b, t] of cambios.sort((x, y) => y[0] - x[0])) s = s.slice(0, a) + t + s.slice(b);
+  for (const [a, [b, t]] of [...cambios].sort((x, y) => y[0] - x[0])) s = s.slice(0, a) + t + s.slice(b);
   // Las demás menciones (precarga de la portada, datos de la página, visor en grande).
   s = s.replace(/https?:\\?\/\\?\/[\w.:-]+(?:\\?\/[\w.~%-]+)*?\\?\/(sinfondo-[\w-]+\.png)/g, (u, n) => { const f = mapa.get(n); return f?.url ? (u.includes('\\/') ? f.url.replace(/\//g, '\\/') : f.url) : u; });
   if (s.includes('class="foto-pendiente"')) s = conCssRelleno(s);
   if (!s.includes(`id="${CSS_ID}"`)) s = /<\/head>/i.test(s) ? s.replace(/<\/head>/i, (x) => CSS + x) : CSS + s;
-  return { html: s, cambiadas: todos.length - faltan.length, repetidas, faltan };
+  const quedan = nombresEn(s).filter((n) => !faltan.includes(n)); // una liga escrita de otro modo
+  return { html: s, cambiadas: todos.length - faltan.length - quedan.length, repetidas, faltan: [...faltan, ...quedan] };
 }
 
 /* ---------------- Las propuestas ya hechas ---------------- */
@@ -266,9 +273,9 @@ export async function cambiarPaginas(dir, mapa, { respaldo = DIR_RESPALDO(), opc
         const copia = path.join(respaldo, 'propuestas', p.token, p.archivo);
         if (!(await existe(copia))) await escribir(copia, html);
         await fs.writeFile(`${p.ruta}.tmp30`, x.html);
+        await fs.utimes(`${p.ruta}.tmp30`, st.atimeMs / 1000, (st.mtimeMs + 2) / 1000);
         if (await fs.readFile(p.ruta, 'utf8') !== html) { await fs.rm(`${p.ruta}.tmp30`, { force: true }); continue; }
         await fs.rename(`${p.ruta}.tmp30`, p.ruta);
-        await fs.utimes(p.ruta, st.atimeMs / 1000, (st.mtimeMs + 2) / 1000);
         r.cambiadas++;
         decir(`${p.token}/${p.archivo}: ${x.cambiadas} fotos con su fondo${x.repetidas.length ? `, ${x.repetidas.length} repetidas resueltas` : ''}${x.faltan.length ? `, ${x.faltan.length} sin original` : ''}`);
       }
@@ -300,7 +307,7 @@ async function preparar({ dir, dirChat, respaldo }) {
   const quienes = new Map();
   for (const p of paginas) for (const x of p.nombres) { if (!quienes.has(x)) quienes.set(x, new Set()); if (deToken.has(p.token)) quienes.get(x).add(deToken.get(p.token)); }
   const archivo = path.join(respaldo, 'mapa2.json'), { guardarImagen, mismaFoto } = await import('../generador/materiales.js');
-  const yaSe = new Map(await leerJSON(archivo)), guardarMapa = (m) => escribir(archivo, JSON.stringify([...new Map([...yaSe, ...m])]));
+  const yaSe = new Map(await leerJSON(archivo)), guardarMapa = (m) => escribir(archivo, JSON.stringify([...new Map([...yaSe, ...m])].filter(([, x]) => x.url)));
   const mapa = await mapaDeFotos(nombres, assets, { dir: dirChat, decir: L, yaSe, alHallar: guardarMapa, guardar: (img) => guardarImagen(img, 'prod'), deQuienes: (n) => [...(quienes.get(n) || [])] });
   await guardarMapa(mapa);
   const cuenta = {}; for (const [, m] of mapa) cuenta[m.url ? m.como : 'sin original'] = (cuenta[m.url ? m.como : 'sin original'] || 0) + 1;
@@ -310,7 +317,7 @@ async function preparar({ dir, dirChat, respaldo }) {
   const misma = (a, b) => a === b || (huella.has(a) && huella.has(b) && mismaFoto(huella.get(a), huella.get(b)));
   const opciones = async (token) => {
     const e = deToken.get(token), n = negocios.find((x) => x.token === token);
-    return { misma, negocio: n ? { giro: n.giro, tipo: n.tipo, nombre: n.nombre } : null, libres: !e ? [] : assets.filter((a) => a.entrevista_id === e && a.usar && a.origen !== 'dueno' && /^foto_(?:local|trabajo|producto)$/.test(a.analisis.tipo || '') && !a.analisis.es_captura && a.analisis.calidad === 'buena' && a.analisis.contenido?.url)
+    return { misma, negocio: n ? { giro: n.giro, tipo: n.tipo, nombre: n.nombre } : null, libres: !e ? [] : assets.filter((a) => a.entrevista_id === e && a.usar && a.origen !== 'dueno' && /^foto_(?:local|trabajo|producto)$/.test(a.analisis?.tipo || '') && !a.analisis.es_captura && a.analisis.calidad === 'buena' && a.analisis.contenido?.url)
       .map((a) => ({ url: a.analisis.contenido.url, ancho: a.analisis.contenido.ancho, alto: a.analisis.contenido.alto, alt: a.analisis.descripcion || '' })) };
   };
   return { vivos, assets, conSf, paginas, negocios, mapa, opciones };
@@ -329,7 +336,7 @@ export async function ensayoUnaVez({ clave = 'fondo_original_ensayo_30dic', dir 
     const x = conFondoOriginal(await fs.readFile(p.ruta, 'utf8'), mapa, await opciones(n.token));
     await escribir(path.join(donde, `${ENSAYO}${n.token}`, p.archivo), x.html);
     const oculta = (Array.isArray(n.ocultas) ? n.ocultas : []).includes(k + 1);
-    L(`ensayo ${n.folio}/${k + 1} ${oculta ? 'oculta ' : ''}${n.nombre}: /p/${ENSAYO}${n.token}/${o.letra} · ${x.cambiadas} fotos [${p.nombres.map((y) => mapa.get(y)?.como || 'sin original').join(', ')}]${x.repetidas.length ? ` · repetidas ${x.repetidas.join(', ')}` : ''}${x.faltan.length ? ` · sin original ${x.faltan.join(', ')}` : ''}`);
+    L(`ensayo ${n.folio}/${k + 1} ${oculta ? 'oculta ' : ''}${n.nombre}: /p/${ENSAYO}${n.token}/${o.letra} · ${x.cambiadas} fotos [${p.nombres.map((y) => { const m = mapa.get(y); return m?.url ? `${m.como} ${m.dif}/${m.peor}` : 'sin original'; }).join(', ')}]${x.repetidas.length ? ` · repetidas ${x.repetidas.join(', ')}` : ''}${x.faltan.length ? ` · sin original ${x.faltan.join(', ')}` : ''}`);
     hechas++;
   }
   await marcar(clave);
@@ -354,11 +361,16 @@ export async function fondoOriginalUnaVez({ clave = 'fondo_original_aplicado_30d
   for (const a of porCambiar) filas += (await edb.q(`UPDATE assets SET analisis = $2 WHERE id = $1 AND analisis = $3::jsonb AND NOT EXISTS (SELECT 1 FROM sitios_vivos s WHERE s.entrevista_id = assets.entrevista_id)`, [a.id, JSON.stringify(analisisConFondo(a.analisis, mapa)), JSON.stringify(a.analisis)])).rowCount;
   L(`análisis: ${filas} de ${porCambiar.length} fotos cambiadas; ${conSf.length - porCambiar.length} son de sitios en vivo y no se tocan`);
   // Un cambio del editor que ya venía en camino pudo guardar la página de antes: se vuelve a mirar unos minutos después.
-  await new Promise((x) => setTimeout(x, espera));
-  const otra = await cambiarPaginas(donde, mapa, { respaldo, opciones, decir: L });
+  let mas = 0;
+  for (let k = 0; k < 6; k++) {
+    await new Promise((x) => setTimeout(x, espera));
+    const otra = await cambiarPaginas(donde, mapa, { respaldo, opciones, decir: L });
+    mas += otra.cambiadas;
+    if (k && !otra.cambiadas) break;
+  }
   const todos = await fs.readdir(donde).catch(() => []);
   for (const t of todos) if (esEnsayo(t, todos)) await fs.rm(path.join(donde, t), { recursive: true, force: true }); // las copias del ensayo
   await marcar(clave);
-  L(`listo; en la segunda mirada ${otra.cambiadas} archivos más`);
-  return { ...r, segunda: otra.cambiadas, mapa };
+  L(`listo; en las siguientes miradas, ${mas} archivos más`);
+  return { ...r, segunda: mas, mapa };
 }

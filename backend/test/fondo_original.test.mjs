@@ -63,6 +63,17 @@ test('encuentra de qué foto salió cada PNG: por su análisis, entre los recort
   await fs.writeFile(path.join(dir, 'blanco.jpg'), await sharp(blanco).linear(1, 3).jpeg().toBuffer()); await fs.writeFile(path.join(dir, 'sinfondo-liso.png'), await recorte(sharp, blanco, { x: 50, y: 50, w: 300, h: 400 }));
   const m4 = await mapaDeFotos(['sinfondo-liso.png'], [{ id: 9, entrevista_id: 'e9', url: u('blanco.jpg'), analisis: { tipo: 'foto_local' } }], { dir, deQuienes: () => ['e9'] });
   assert.ok(m4.get('sinfondo-liso.png').falta);
+  await fs.writeFile(path.join(dir, 'prod-ajeno.jpg'), blanco); // el recorte blanco de otro negocio, guardado en el mismo minuto
+  assert.ok((await mapaDeFotos(['sinfondo-liso.png'], [], { dir })).get('sinfondo-liso.png').falta);
+  // Dos vasos iguales con distinto letrero: en promedio se parecen, pero no es la misma foto. Si falta la suya, no se pone la del otro.
+  const latte = await escena(sharp, 600, 800, 41), moka = await sharp(latte).composite([{ input: await escena(sharp, 70, 70, 55), left: 270, top: 360 }]).jpeg({ quality: 95 }).toBuffer();
+  await fs.writeFile(path.join(dir, 'moka.jpg'), moka); await fs.writeFile(path.join(dir, 'sinfondo-latte.png'), await recorte(sharp, latte, { x: 50, y: 60, w: 500, h: 680 }));
+  const parecida = await dondeCabe(await fs.readFile(path.join(dir, 'sinfondo-latte.png')), moka); assert.ok(parecida.dif < 6 && parecida.peor > 12, `${parecida.dif} ${parecida.peor}`);
+  const suyo = [{ id: 10, entrevista_id: 'e9', url: u('moka.jpg'), analisis: { tipo: 'foto_producto' } }];
+  // Un PNG cortado no detiene a los demás.
+  await fs.writeFile(path.join(dir, 'sinfondo-roto.png'), (await fs.readFile(path.join(dir, 'sinfondo-latte.png'))).subarray(0, 900));
+  const m5 = await mapaDeFotos(['sinfondo-roto.png', 'sinfondo-latte.png', 'sinfondo-f1.png'], [...suyo, assets[0]], { dir, deQuienes: () => ['e9'] });
+  assert.ok(m5.get('sinfondo-roto.png').falta); assert.ok(m5.get('sinfondo-latte.png').falta); assert.match(m5.get('sinfondo-f1.png').url, /foto1/);
 });
 
 test('cambia el PNG por su foto en la página: mismo lugar y textos, sin el estilo de recorte flotando', async () => {
@@ -95,6 +106,9 @@ test('ninguna foto se repite y el platillo con nombre se queda con la suya', asy
   // Dos recortes distintos de la misma foto en dos platillos con nombre: el primero se la queda; al otro no se le pone la de otro platillo.
   const dos = conFondoOriginal(h.replace(/<section id="portada">.*?<\/section>/, ''), new Map([['sinfondo-a.png', mapa.get('sinfondo-a.png')], ['sinfondo-b.png', mapa.get('sinfondo-a.png')]]), { libres });
   assert.match(dos.html, /foto-a\.jpg" alt="Latte/); assert.match(dos.html, /<li><span class="foto-pendiente"[\s\S]*<h3>Moka/); assert.doesNotMatch(dos.html, /foto-l/);
+  // La misma foto bajada de Google y de Facebook no entra dos veces.
+  const copias = conFondoOriginal(h.replace('</section>', `<img src="${u('foto-b.jpg')}"></section>`), mapa, { libres: [{ url: u('l1.jpg') }, { url: u('l1copia.jpg') }], misma: (a, b) => a === b || (/^l1/.test(a) && /^l1/.test(b)) }).html;
+  assert.match(copias, /\/l1\.jpg/); assert.doesNotMatch(copias, /l1copia/); assert.match(copias, /foto-pendiente/);
   // La misma foto recortada en dos lugares ya se repetía: no la rehace este cambio. Y otra pasada no mueve nada.
   assert.equal(conFondoOriginal(r.html, mapa, { libres }).html, r.html);
 });
