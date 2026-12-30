@@ -170,6 +170,8 @@ if (process.env.NODE_ENV !== 'test') Promise.all([import('./referidos/liga_opera
 // Alta de operadoras pedidas por Sebastián (22-dic-2026: Blanca). Idempotente; deja en el log la lista sin datos privados extra.
 if (process.env.NODE_ENV !== 'test') setTimeout(() => import('./cuentas/operadores.js').then((m) => m.asegurarOperadoras()).then((r) => console.log(`[operadores] agregadas=${r.agregadas.join(',') || 'ninguna'} · lista=${r.operadoras.map((o) => `${o.email}${o.general ? '(general)' : ''}${o.entro ? '' : '(aún no entra)'}`).join(', ')}`)).catch((err) => console.error('[operadores] alta', err.message)), 20000).unref?.();
 if (process.env.NODE_ENV !== 'test') setTimeout(() => import('./panel/fotos_platillos.js').then((m) => m.diagnosticoTrankeraUnaVez().then(() => m.diagnosticoChatTrankeraUnaVez()).then(() => m.fotosTrankeraUnaVez()).then(() => m.fotosTrankeraV2UnaVez()).then(() => m.diagnosticoUsuarioTrankeraUnaVez())).catch((err) => console.error('[fotos platillos]', err.message)), 60000).unref?.();
+// Tacuara (30-dic-2026): cómo quedó su letra y dónde está tacuara.space, una vez al registro (panel/diag_tacuara.js, solo lee).
+if (process.env.NODE_ENV !== 'test') setTimeout(() => import('./panel/diag_tacuara.js').then((m) => m.diagnosticoTacuaraUnaVez()).catch((err) => console.error('[tacuara]', err.message)), 20000).unref?.();
 registerHostedRoutes(app, ctx, resolveTenant);
 registerAdminRoutes(app, wrap);
 registerEntrevistaRoutes(app, wrap);
