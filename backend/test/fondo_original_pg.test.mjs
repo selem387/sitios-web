@@ -40,6 +40,7 @@ test('cambia todas las propuestas y sus copias, guarda cómo estaban, respeta lo
   await pool.query(`INSERT INTO prospeccion.negocios (folio, nombre, token, entrevista_id, opciones) VALUES ('fol123','Café X','token0000',$1,'[{"letra":"AI"}]')`, [ids[0]]);
   assert.equal((await F.ensayoUnaVez({ dir: props, dirChat: chat, respaldo: resp })).hechas, 1);
   assert.equal(await fs.readFile(f(''), 'utf8'), pagina, 'el ensayo no toca la propuesta');
+  assert.match(await fs.readFile(path.join(props, 'F30hojas30dic', 'A.html'), 'utf8'), /f1\.jpg[\s\S]*Latte/); assert.equal((await F.propuestasConPng(props)).length, 3, 'las copias y hojas no cuentan como propuestas');
   const copia = path.join(props, 'F30token0000', 'AI.html'); assert.match(await fs.readFile(copia, 'utf8'), /f1\.jpg/);
   assert.equal((await edb.q(`SELECT count(*)::int AS n FROM assets WHERE analisis::text ~ 'sinfondo-'`)).rows[0].n, 4);
   await fs.writeFile(path.join(resp, 'analisis.json'), '[[1,'); // un respaldo cortado por un despliegue no detiene nada

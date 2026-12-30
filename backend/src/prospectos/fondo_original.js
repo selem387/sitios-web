@@ -114,6 +114,9 @@ async function textura(sharp, png) {
   return Math.sqrt(v.reduce((x, y) => x + (y - m) ** 2, 0) / (v.length || 1));
 }
 
+/** La foto como se ve: las del celular vienen giradas en sus datos y los recortes se hacían ya derechos. */
+const derecha = async (sharp, b) => (b && (await sharp(b).metadata().catch(() => ({}))).orientation > 1 ? sharp(b).rotate().jpeg({ quality: 95 }).toBuffer() : b);
+
 /** Todos los PNG con la foto de la que salieron. assets: filas con {id, entrevista_id, url, analisis}; deQuienes(nombre) = entrevistas en
  * cuyas páginas sale. Solo se buscan en fotos y menús de ese negocio, o en el recorte guardado segundos antes que el PNG.
  * → Map nombre → {url, ancho, alto, como, dif} o {falta} */
@@ -137,7 +140,7 @@ export async function mapaDeFotos(nombres, assets, { dir = DIR_CHAT(), decir = (
     if (!m) { mapa.set(n, { falta: png ? 'el PNG está dañado' : 'el PNG ya no está en el disco' }); return; }
     const t = (await fs.stat(path.join(dir, n))).mtimeMs, vs = await versiones(sharp, png), liso = await textura(sharp, vs.at(-1)) < 9;
     const probar = async (nombre) => { 
-      const b = await leer(nombre); let r = null;
+      const b = await derecha(sharp, await leer(nombre)); let r = null;
       for (const v of b ? vs : []) { const x = await dondeCabe(v, b, { sharp }).catch(() => null); await respira(); if (x && (!r || x.dif < r.dif)) r = x; }
       return r ? { b, r } : null;
     };
@@ -177,11 +180,50 @@ export async function mapaDeFotos(nombres, assets, { dir = DIR_CHAT(), decir = (
   return mapa;
 }
 
+/** De qué imagen del negocio y de qué parte de ella es cada foto hallada (m.de), para no poner dos veces el mismo pedazo y poder
+ * abrir el encuadre. deQuienes como en mapaDeFotos. */
+export async function ubicar(mapa, assets, { dir = DIR_CHAT(), deQuienes = () => [], decir = () => {} } = {}) {
+  const sharp = (await import('sharp')).default, leer = (n) => fs.readFile(path.join(dir, n)).catch(() => null);
+  let van = 0;
+  for (const [n, m] of mapa) {
+    if (!m.url || m.de) continue;
+    if (++van % 50 === 0) decir(`van ${van} fotos ubicadas`);
+    const f = base(m.url), entera = assets.find((a) => [a.url, a.analisis?.contenido?.url].some((u) => u && base(u) === f));
+    if (entera) { m.de = { id: entera.id, tipo: entera.analisis?.tipo, x: 0, y: 0, w: 1, h: 1 }; continue; }
+    const suya = assets.find((a) => (a.analisis?.productos || []).some((p) => [n, f].includes(base(p?.url)))), q = new Set(deQuienes(n));
+    const chica = await leer(f);
+    if (!chica) continue;
+    for (const a of [suya, ...assets.filter((x) => x !== suya && q.has(x.entrevista_id))].filter(Boolean)) {
+      const nombre = base(a.url), b = /^[\w-]+\.(?:jpe?g|png|webp)$/i.test(nombre) ? await derecha(sharp, await leer(nombre)) : null;
+      const r = b && await dondeCabe(chica, b, { sharp }).catch(() => null); await respira();
+      if (!r || r.dif > 4.5) continue;
+      const M = await sharp(b).metadata();
+      m.de = { id: a.id, f: nombre, tipo: a.analisis?.tipo, x: r.x / M.width, y: r.y / M.height, w: m.ancho / M.width, h: m.alto / M.height };
+      break;
+    }
+  }
+}
+/** Cuánto comparten dos pedazos de la misma imagen (0 nada, 1 el mismo). */
+export function comparten(a, b) {
+  if (!a || !b || a.id !== b.id) return 0;
+  const w = Math.min(a.x + a.w, b.x + b.w) - Math.max(a.x, b.x), h = Math.min(a.y + a.h, b.y + b.h) - Math.max(a.y, b.y);
+  return w <= 0 || h <= 0 ? 0 : (w * h) / (a.w * a.h + b.w * b.h - w * h);
+}
+/** El mismo producto con el encuadre abierto (más de lo que lo rodea en la foto): para los que el recorte dejó mal cortados. */
+export async function abrir(m, { dir = DIR_CHAT(), guardar, veces = 1.7 } = {}) {
+  if (!m.de?.f || m.de.w * m.de.h > 0.85) return null;
+  const sharp = (await import('sharp')).default, b = await derecha(sharp, await fs.readFile(path.join(dir, m.de.f)).catch(() => null));
+  if (!b) return null;
+  const M = await sharp(b).metadata(), { x, y, w, h } = m.de, W = Math.min(1, w * veces), H = Math.min(1, h * veces);
+  const X = Math.min(1 - W, Math.max(0, x + w / 2 - W / 2)), Y = Math.min(1 - H, Math.max(0, y + h / 2 - H / 2));
+  const left = Math.round(X * M.width), top = Math.round(Y * M.height);
+  return { ...await guardar(sharp(b).extract({ left, top, width: Math.min(M.width - left, Math.round(W * M.width)), height: Math.min(M.height - top, Math.round(H * M.height)) })), de: { ...m.de, x: X, y: Y, w: W, h: H } };
+}
+
 /* ---------------- Cambia el PNG por su foto en una página ---------------- */
 
 const SILUETA = /^(?:ca-rec|eg-rec|mfoto-rec)$/; // en el <img>: estilos de "recorte flotando" de cada plantilla
 const SILUETA_PADRE = /^(?:recorte|es-recorte)$/; // en su <figure>
-const escA = (t) => String(t).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
 const conAttr = (tag, k, v) => { const re = new RegExp(`\\s${k}\\s*=\\s*("[^"]*"|'[^']*'|[^\\s>]+)`, 'i'); return re.test(tag) ? tag.replace(re, () => ` ${k}="${v}"`) : tag.replace(/\s*\/?>$/, (f) => ` ${k}="${v}"${f}`); };
 const sinClases = (tag, re) => tag.replace(/\sclass="([^"]*)"/i, (_, c) => { const q = c.split(/\s+/).filter((x) => x && !re.test(x)).join(' '); return q ? ` class="${q}"` : ''; });
 export const MARCA = 'data-con-fondo';
@@ -205,11 +247,11 @@ function conNombre(s, o) {
 
 /**
  * Cambia en el HTML cada PNG sin fondo por la foto de la que salió, en su mismo lugar; textos y lo demás quedan igual.
- * Ninguna foto se repite: si la original ya salía en la página, se queda donde está el nombre del platillo; el otro lugar toma una
- * foto del negocio que no salga (`libres`) o, si era de un producto, lleva nombre o no hay más, el relleno "Aquí va una foto de tu…".
+ * Ninguna foto se repite: si la original (o casi el mismo pedazo de ella) ya salía en la página, se queda donde estaba, o en el primer
+ * platillo que la nombra; en el otro lugar va el relleno "Aquí va una foto de tu…". Solo cambian los lugares que tenían un PNG.
  * → { html, cambiadas, repetidas:[nombre], faltan:[nombre] }
  */
-export function conFondoOriginal(html, mapa, { libres = [], misma = (a, b) => a === b, negocio = null } = {}) {
+export function conFondoOriginal(html, mapa, { misma = (a, b) => a === b, negocio = null } = {}) {
   let s = String(html || '');
   const es = (n) => /^sinfondo-.*\.png$/.test(n), tiene = (n) => !!mapa.get(n)?.url;
   const todos = nombresEn(s), faltan = todos.filter((n) => !tiene(n));
@@ -217,33 +259,32 @@ export function conFondoOriginal(html, mapa, { libres = [], misma = (a, b) => a 
   const lugares = imagenesEn(s).map((o) => { const crudo = base(claveUrl(o.src)), png = es(crudo) && tiene(crudo); return { o, crudo, png, final: png ? base(mapa.get(crudo).url) : crudo, cuenta: !exenta(o) }; });
   const grupos = [];
   for (const l of lugares.filter((x) => x.cuenta)) { const g = grupos.find((x) => misma(x[0].final, l.final)); if (g) g.push(l); else grupos.push([l]); }
-  const sobran = libres.filter((f, k) => !lugares.some((l) => misma(l.final, base(f.url))) && libres.findIndex((g) => misma(base(g.url), base(f.url))) === k), repetidas = [];
+  const repetidas = [];
+  for (const l of lugares) if (l.png && mapa.get(l.crudo).relleno && l.o.tipo === 'img') l.relleno = true; // no tiene un encuadre que sirva
   for (const g of grupos) {
     if (!g.some((l) => l.png) || new Set(g.map((l) => l.crudo)).size < 2) continue; // las que ya se repetían con el mismo archivo no son de este cambio
     for (const l of g) l.nombre = l.o.tipo === 'img' && conNombre(s, l.o);
-    const queda = g.find((l) => l.o.tipo !== 'img') || g.find((l) => l.png && l.nombre) || g.find((l) => l.nombre) || g.find((l) => !l.png) || g[0];
+    const queda = g.find((l) => !l.png) || g.find((l) => l.o.tipo !== 'img') || g.find((l) => l.nombre && !l.relleno) || g.find((l) => !l.relleno) || g[0];
     for (const l of g) {
-      if (l === queda || l.crudo === queda.crudo) continue;
+      if (l === queda || !l.png || l.crudo === queda.crudo) continue;
       repetidas.push(l.crudo);
-      if (l.o.tipo !== 'img') continue;
-      if (!l.nombre && !l.png && sobran.length) l.otra = sobran.shift(); else l.relleno = true;
+      if (l.o.tipo === 'img') l.relleno = true;
     }
   }
   const cambios = new Map();
   const poner = (tag, de, f) => tag.replace(/(?:(?:https?:)?\/\/|(?:\.\.)?\/chat\/)[^\s"',()&;]+/g, (u) => (base(u) === de ? f.url + (u.match(/\?w=\d+/) || [''])[0] : u));
   for (const l of lugares) {
-    if (!l.png && !l.otra && !l.relleno) continue;
-    const { o } = l, m = l.otra || (l.png ? mapa.get(l.crudo) : null);
+    if (!l.png) continue;
+    const { o } = l, m = mapa.get(l.crudo);
     let tag = cambios.get(o.el.start)?.[1] || s.slice(o.el.start, o.el.openEnd);
-    if (m) tag = poner(tag, l.crudo, m);
+    tag = poner(tag, l.crudo, m);
     if (o.tipo === 'img') {
       tag = sinClases(tag, SILUETA); if (!l.relleno) tag = conAttr(tag, MARCA, '1');
-      if (m?.ancho && m.alto && /\swidth=/i.test(tag)) tag = conAttr(conAttr(tag, 'width', m.ancho), 'height', m.alto);
-      if (l.otra && !/\salt=(?:""|'')/.test(tag)) tag = conAttr(tag, 'alt', escA(l.otra.alt || ''));
+      if (m.ancho && m.alto && /\swidth=/i.test(tag)) tag = conAttr(conAttr(tag, 'width', m.ancho), 'height', m.alto);
       if (l.relleno) tag = rellenoFoto(tag, palabraRelleno(s, o.el.start, negocio), { fondo: esFotoDeFondo(s, tag) });
     }
     cambios.set(o.el.start, [o.el.openEnd, tag]);
-    for (const a of l.png ? o.ancestros.slice(-2) : []) {
+    for (const a of o.ancestros.slice(-2)) {
       const c = (attr(a.attrs, 'class') || '').split(/\s+/);
       if (!(c.some((x) => SILUETA_PADRE.test(x)) || (c.includes('ph') && !c.includes('foto')))) continue;
       const t = cambios.get(a.start)?.[1] || s.slice(a.start, a.openEnd);
@@ -266,8 +307,18 @@ const existe = (f) => fs.access(f).then(() => true, () => false);
 /** De un golpe: un despliegue a medias nunca deja un archivo cortado. */
 async function escribir(f, datos) { await fs.mkdir(path.dirname(f), { recursive: true }); await fs.writeFile(`${f}.tmp30`, datos); await fs.rename(`${f}.tmp30`, f); }
 const leerJSON = async (f) => { try { return JSON.parse(await fs.readFile(f, 'utf8')); } catch { return []; } };
-const ENSAYO = 'F30';
-const esEnsayo = (t, todos) => t.startsWith(ENSAYO) && todos.includes(t.slice(ENSAYO.length));
+const ENSAYO = 'F30', HOJAS = 'F30hojas30dic';
+/** Las que un revisor vio mal encuadradas, comparando recorte, encuadre abierto y foto entera: 'amplia' (encuadre abierto), 'entera'
+ * (la foto completa) o 'relleno' (la imagen no enseña ese producto). */
+export const ELEGIDAS = {};
+export function conEleccion(m, e, assets = []) {
+  if (!m.url || !e) return m;
+  if (e === 'relleno') return { ...m, relleno: true };
+  if (e === 'amplia' && m.amplia?.url) return { ...m, ...m.amplia };
+  const c = e === 'entera' && assets.find((a) => a.id === m.de?.id)?.analisis?.contenido;
+  return c?.url ? { ...m, url: c.url, ancho: c.ancho, alto: c.alto, de: { ...m.de, x: 0, y: 0, w: 1, h: 1 } } : m;
+}
+const esEnsayo = (t, todos) => t === HOJAS || (t.startsWith(ENSAYO) && todos.includes(t.slice(ENSAYO.length)));
 
 export async function propuestasConPng(dir) {
   const out = [];
@@ -346,18 +397,24 @@ async function preparar({ dir, dirChat, respaldo }) {
   const archivo = path.join(respaldo, 'mapa2.json'), { guardarImagen, mismaFoto } = await import('../generador/materiales.js');
   const yaSe = new Map(await leerJSON(archivo)), guardarMapa = (m) => escribir(archivo, JSON.stringify([...new Map([...yaSe, ...m])].filter(([, x]) => x.url)));
   const mapa = await mapaDeFotos(nombres, assets, { dir: dirChat, decir: L, yaSe, alHallar: guardarMapa, guardar: (img) => guardarImagen(img, 'prod'), deQuienes: (n) => [...(quienes.get(n) || [])] });
+  const deQ = (n) => [...(quienes.get(n) || [])];
+  await ubicar(mapa, assets, { dir: dirChat, deQuienes: deQ, decir: L });
+  // Las que se ven en propuestas de negocios: además, con el encuadre abierto, para elegir en la hoja de revisión.
+  const deNegocio = new Set(negocios.filter((n) => !n.baja).flatMap((n) => (n.opciones || []).map((o) => `${n.token}/${o.letra}.html`)));
+  const enUso = new Set(paginas.filter((p) => deNegocio.has(`${p.token}/${p.archivo}`)).flatMap((p) => p.nombres));
+  for (const n of enUso) { const m = mapa.get(n); if (m?.url && m.amplia === undefined) m.amplia = await abrir(m, { dir: dirChat, guardar: (img) => guardarImagen(img, 'prod') }).catch(() => null); }
   await guardarMapa(mapa);
   const cuenta = {}; for (const [, m] of mapa) cuenta[m.url ? m.como : 'sin original'] = (cuenta[m.url ? m.como : 'sin original'] || 0) + 1;
   L(`fotos: ${JSON.stringify(cuenta)}`);
   for (const [n, m] of mapa) if (!m.url) L(`sin original ${n}: ${m.falta}`);
+  const elegido = new Map([...mapa].map(([n, m]) => [n, conEleccion(m, ELEGIDAS[n], assets)]));
   const huella = new Map(assets.filter((a) => a.analisis?.huella && a.analisis.contenido?.url).map((a) => [base(a.analisis.contenido.url), a.analisis.huella]));
-  const misma = (a, b) => a === b || (huella.has(a) && huella.has(b) && mismaFoto(huella.get(a), huella.get(b)));
-  const opciones = async (token) => {
-    const e = deToken.get(token), n = negocios.find((x) => x.token === token);
-    return { misma, negocio: n ? { giro: n.giro, tipo: n.tipo, nombre: n.nombre } : null, libres: !e ? [] : assets.filter((a) => a.entrevista_id === e && a.usar && a.origen !== 'dueno' && /^foto_(?:local|trabajo|producto)$/.test(a.analisis?.tipo || '') && !a.analisis.es_captura && a.analisis.calidad === 'buena' && a.analisis.contenido?.url)
-      .map((a) => ({ url: a.analisis.contenido.url, ancho: a.analisis.contenido.ancho, alto: a.analisis.contenido.alto, alt: a.analisis.descripcion || '' })) };
-  };
-  return { vivos, assets, conSf, paginas, negocios, mapa, opciones };
+  const zona = new Map(); // archivo → de qué imagen y qué parte
+  for (const a of assets) for (const u of [a.url, a.analisis?.contenido?.url]) if (u) zona.set(base(u), { id: a.id, x: 0, y: 0, w: 1, h: 1 });
+  for (const m of elegido.values()) if (m.url && m.de) zona.set(base(m.url), m.de);
+  const misma = (a, b) => a === b || (huella.has(a) && huella.has(b) && mismaFoto(huella.get(a), huella.get(b))) || comparten(zona.get(a), zona.get(b)) > 0.35;
+  const opciones = async (token) => { const n = negocios.find((x) => x.token === token); return { misma, negocio: n ? { giro: n.giro, tipo: n.tipo, nombre: n.nombre } : null }; };
+  return { vivos, assets, conSf, paginas, negocios, mapa: elegido, crudo: mapa, enUso, opciones };
 }
 
 /** Ensayo, una vez: busca las originales y deja una copia ya cambiada de cada propuesta de los negocios en /p/F30<token>/<letra>, para
@@ -365,7 +422,7 @@ async function preparar({ dir, dirChat, respaldo }) {
 export async function ensayoUnaVez({ clave = 'fondo_original_ensayo2_30dic', dir = null, dirChat = DIR_CHAT(), respaldo = DIR_RESPALDO() } = {}) {
   if (!pdb.activo() || await marcada(clave)) return null;
   const donde = dir || (await import('../generador/propuestas_html.js')).DIR_PROPUESTAS;
-  const { paginas, negocios, mapa, opciones } = await preparar({ dir: donde, dirChat, respaldo });
+  const { assets, paginas, negocios, mapa, crudo: sinElegir, enUso, opciones } = await preparar({ dir: donde, dirChat, respaldo });
   let hechas = 0;
   for (const n of negocios.filter((x) => !x.baja)) for (const [k, o] of (n.opciones || []).entries()) {
     const p = paginas.find((x) => x.token === n.token && x.archivo === `${o.letra}.html`);
@@ -376,7 +433,16 @@ export async function ensayoUnaVez({ clave = 'fondo_original_ensayo2_30dic', dir
     L(`ensayo ${n.folio}/${k + 1} ${oculta ? 'oculta ' : ''}${n.nombre}: /p/${ENSAYO}${n.token}/${o.letra} · ${x.cambiadas} fotos [${p.nombres.map((y) => { const m = mapa.get(y); return m?.url ? `${m.como} ${m.dif}/${m.peor}` : 'sin original'; }).join(', ')}]${x.repetidas.length ? ` · repetidas ${x.repetidas.join(', ')}` : ''}${x.faltan.length ? ` · sin original ${x.faltan.join(', ')}` : ''}`);
     hechas++;
   }
+  // Hojas para elegir el encuadre: PNG de antes, foto con fondo, encuadre abierto y foto entera, con el nombre que lleva en la página.
+  const nombres = new Map();
+  for (const p of paginas) if (p.nombres.some((x) => enUso.has(x))) for (const o of imagenesEn(await fs.readFile(p.ruta, 'utf8').catch(() => ''))) { const b = base(claveUrl(o.src)); if (enUso.has(b)) { if (!nombres.has(b)) nombres.set(b, new Set()); nombres.get(b).add(attr(o.el.attrs, 'alt') || ''); } }
+  const lista = [...enUso], letras = [...(await import('../generador/opciones/letras.js')).LETRAS], foto = (u, t) => `<figure><div>${u ? `<img src="${u}">` : '—'}</div><figcaption>${t}</figcaption></figure>`;
+  for (let k = 0; k * 8 < lista.length && letras[k]; k++) await escribir(path.join(donde, HOJAS, `${letras[k]}.html`), `<!doctype html><meta charset="utf-8"><title>Hoja ${letras[k]}</title><style>body{margin:8px;font:15px sans-serif;display:grid;grid-template-columns:1fr 1fr;gap:8px;background:#fff}section{border:1px solid #999;padding:6px}figure{margin:0;display:inline-block;width:24%}figure div{height:170px;background:#ddd}img{width:100%;height:170px;object-fit:contain}figcaption{font-size:12px}h3{margin:0 0 4px;font-size:15px}</style><body>${lista.slice(k * 8, k * 8 + 8).map((n) => {
+    const m = sinElegir.get(n) || {}, a = assets.find((x) => x.id === m.de?.id), c = a?.analisis?.contenido;
+    return `<section><h3>${n.replace('sinfondo-', '').replace('.png', '')} · ${[...(nombres.get(n) || [])].filter(Boolean).slice(0, 2).join(' / ').slice(0, 110)}</h3>${foto(urlDe(n), 'antes')}${foto(m.url, `con fondo ${m.ancho || ''}x${m.alto || ''} (${m.como || m.falta || ''})`)}${foto(m.amplia?.url, `amplia ${m.amplia?.ancho || ''}x${m.amplia?.alto || ''}`)}${foto(m.de ? c?.url : null, `entera, ${m.de?.tipo || ''}`)}</section>`;
+  }).join('')}</body>`);
   await marcar(clave);
+  L(`hojas: ${Math.ceil(lista.length / 8)} en /p/${HOJAS}/A, ${lista.length} fotos, ${lista.filter((n) => sinElegir.get(n)?.de).length} ubicadas, ${lista.filter((n) => sinElegir.get(n)?.amplia).length} con encuadre abierto`);
   L(`ensayo listo: ${hechas} páginas`);
   return { hechas, mapa };
 }
