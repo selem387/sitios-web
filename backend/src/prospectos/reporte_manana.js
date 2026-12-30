@@ -58,9 +58,11 @@ export function textos(xs, { ahora = new Date(), primero = false } = {}) {
 }
 
 const espera = (ms) => new Promise((r) => setTimeout(r, ms));
-/** Un mensaje, con dos intentos más si Telegram no contesta. */
+/** ¿Consta que no salió? Telegram contestó que no, o ni siquiera hubo conexión. Si se cortó esperando la respuesta, pudo haber llegado. */
+export const noSalio = (e) => e?.respondio === true || ['ENOTFOUND', 'EAI_AGAIN', 'ECONNREFUSED', 'UND_ERR_CONNECT_TIMEOUT'].includes(e?.cause?.code || e?.code);
+/** Un mensaje, con dos intentos más si consta que no salió. */
 async function conInsistencia(enviar, chat, t, pausa) {
-  for (let i = 1; ; i++) try { return await enviar(chat, t); } catch (e) { if (i === 3) throw e; await espera(pausa * i); }
+  for (let i = 1; ; i++) try { return await enviar(chat, t); } catch (e) { if (i === 3 || !noSalio(e)) throw e; await espera(pausa * i); }
 }
 /**
  * El de hoy, una sola vez por fecha aunque haya dos contenedores. Solo a Sebastián. Todo lo lento va antes de apartar la fecha: si el proceso se
@@ -82,8 +84,8 @@ export async function reporteDeLaManana({ ahora = new Date(), q = pdb.q, enviar 
   try {
     for (const chat of chats) for (const t of ts) { if (llegaron) await espera(pausa); await conInsistencia(enviar, chat, t, pausa); llegaron++; }
   } catch (e) {
-    // Si no salió ninguno, se suelta la fecha para que lo vuelva a intentar el siguiente arranque. Si ya salió alguno, no se repite.
-    if (!llegaron) await q(`DELETE FROM prospeccion.config WHERE clave=$1`, [clave]);
+    // Si consta que no salió ninguno, se suelta la fecha y se intenta a la hora siguiente. Si ya salió alguno, o no se sabe, no se repite.
+    if (!llegaron && noSalio(e)) await q(`DELETE FROM prospeccion.config WHERE clave=$1`, [clave]);
     throw new Error(`salieron ${llegaron} de ${ts.length * chats.length} mensajes: ${e.message}`);
   }
   await q(`UPDATE prospeccion.config SET valor=$2 WHERE clave=$1`, [clave, `${ahora.toISOString()} completo`]);
@@ -91,6 +93,8 @@ export async function reporteDeLaManana({ ahora = new Date(), q = pdb.q, enviar 
   return { fecha: fechaLocal(ahora), negocios: xs.length, mensajes: llegaron };
 }
 
+/** A las 7; si Telegram o la base fallaron, otra vez cada hora hasta las 11. El que ya salió no se repite. */
+export const HORARIO = `0 ${HORA}-11 * * *`;
 /** La hora local (Ciudad de México, sin horario de verano). */
 const horaDe = (d) => new Date(+d - 6 * 3600e3).getUTCHours();
 /** ¿Al arrancar toca mandar el de hoy? Solo si el contenedor no estaba a las 7, y no después de mediodía. */
@@ -99,8 +103,7 @@ export const tocaAlArrancar = (ahora) => horaDe(ahora) >= HORA && horaDe(ahora) 
 export function programarReporteManana() {
   if (process.env.NODE_ENV === 'test') return;
   const ahoraSi = (de) => reporteDeLaManana().catch((e) => console.error(`[reporte mañana] ${de}`, e.message));
-  // A las 7; si Telegram o la base fallaron, se intenta otra vez cada hora hasta las 11. El que ya salió no se repite.
-  cron.schedule(`0 ${HORA}-11 * * *`, () => ahoraSi('diario'), { timezone: ZONA });
+  cron.schedule(HORARIO, () => ahoraSi('diario'), { timezone: ZONA });
   // Si lo leyeron se pregunta cada hora, para que la ficha de Por llamar esté al día sin esperar al reporte.
   cron.schedule('25 * * * *', () => { if (pdb.activo()) pasadaLecturas().catch((e) => console.error('[leído]', e.message)); }, { timezone: ZONA });
   setTimeout(async () => {
@@ -109,7 +112,7 @@ export function programarReporteManana() {
       await migrarReporte();
       const primero = (await pdb.q(`INSERT INTO prospeccion.config (clave, valor) VALUES ('reporte_manana_inicio', $1) ON CONFLICT DO NOTHING RETURNING clave`, [new Date().toISOString()])).rows.length > 0;
       await pasadaLecturas();
-      // Cómo saldría, para revisarlo en el registro. El primer arranque no manda nada.
+      // Cómo saldría, para revisarlo en el registro. El primer arranque no manda nada por su cuenta: el primero sale a la siguiente hora en punto de HORARIO.
       const xs = await datos(); console.log(`[reporte mañana] así va: ${JSON.stringify(xs.map((x) => [x.folio, x.nuevo ? 'novedad' : '', ...renglones(x.v).map((r) => r.join(': '))]))}`);
       if (!primero && tocaAlArrancar(new Date())) await ahoraSi('arranque');
     } catch (e) { console.error('[reporte mañana] inicio', e.message); }

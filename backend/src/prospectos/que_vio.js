@@ -56,9 +56,12 @@ export async function hechosDe(ids, { q = pdb.q } = {}) {
 const CORTES = '(?:hola|ok|buen(?:os|as)? (?:dias?|tardes|noches)|buenas|gracias|muchas gracias|no|por favor|por ahora|por el momento|de momento|saludos|disculpe|una disculpa)';
 const NOES = ['baja', '(?:quiero |quisiera |deseo |solicito |pido )?(?:darme|darnos|dar|denme|dennos|me doy)? ?(?:de )?baja', 'no(?: muchas)? gracias', '(?:la verdad )?(?:ya )?no (?:me|nos) interesa', 'no (?:estoy|estamos) interesad[oa]s?', 'no quiero (?:nada|mas mensajes)',
   '(?:ya )?no (?:me|nos) (?:escriban|escribas|molesten|manden (?:mas )?mensajes|manden mas)(?: mas)?', '(?:ya )?no quiero (?:mas|que me (?:escriban|manden mensajes)(?: mas)?)'].join('|');
-const NO = new RegExp(`^(?:${CORTES} )*(?:${NOES})(?: ${CORTES})*$`), CORTESIA = new RegExp(`^(?:(?:ok|okay|vale|listo|igualmente|${CORTES}) ?)+$`);
+const NO = new RegExp(`^(?:${CORTES} )*(?:${NOES})(?: ${CORTES})*$`), CORTESIA = new RegExp(`^(?:(?:okay|vale|listo|igualmente|${CORTES})(?: |$))+$`);
+// Un mensaje largo no es un "no" a secas ni un "gracias"; y así ninguno, por raro que sea, pone a trabajar de más al sitio.
+const LARGO = 200;
 const limpio = (t) => String(t || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/[^a-z0-9ñ?¿]+/g, ' ').trim();
-export const dijoNo = (t) => NO.test(limpio(t));
+const cumple = (re, t) => { const x = limpio(String(t || '').slice(0, 2 * LARGO)); return x.length <= LARGO && String(t || '').length <= 2 * LARGO && re.test(x); };
+export const dijoNo = (t) => cumple(NO, t);
 /** Lo que hace el negocio en su liga y ya tiene su texto, y lo que toca el equipo. Lo que se agregue después sale con su nombre. */
 const DEL_NEGOCIO = ['ver', 'ver_pagina', 'elige', 'elige_cambios', 'no_gusta', 'whatsapp', 'baja'], DEL_EQUIPO = ['aprobado', 'editor', 'respondio_manual', 'seguimiento_manual', 'respuesta_manual'], CONOCIDOS = new Set([...DEL_NEGOCIO, ...DEL_EQUIPO]);
 const cita = (t) => { const s = String(t || '').replace(/https?:\/\/\S+/g, '(liga)').replace(/\s+/g, ' ').trim(); return s.length > 140 ? `${s.slice(0, 139).trim()}…` : s; };
@@ -128,7 +131,7 @@ export function queVio(f, h, { orden = [], desde: d0 }) {
   for (const t of new Set(clics.filter((k) => !CONOCIDOS.has(k.tipo)).map((k) => k.tipo))) hizo.push(`En su liga tocó "${t.replace(/_/g, ' ')}"`);
 
   // Manda lo último que escribió. Un "gracias" después de un no no lo cambia; "perdón, sí me interesa" sí.
-  const dichos = dijeron.filter((x, i) => i === 0 || !CORTESIA.test(limpio(x.texto)) || dijoNo(x.texto)), ultimoMsg = dichos.at(-1), no = dichos.filter((x) => dijoNo(x.texto)).at(-1), aMano = de('respondio_manual').at(-1);
+  const dichos = dijeron.filter((x, i) => i === 0 || !cumple(CORTESIA, x.texto) || dijoNo(x.texto)), ultimoMsg = dichos.at(-1), no = dichos.filter((x) => dijoNo(x.texto)).at(-1), aMano = de('respondio_manual').at(-1);
   const dijo = f.baja ? { v: 'si', no: true, t: `Pidió que no le escribamos más${no ? `: «${cita(no.texto)}»` : ''}` }
     : ultimoMsg && no === ultimoMsg ? { v: 'si', no: true, t: `Dijo que no ${cuando(no.creado)}: «${cita(no.texto)}»` }
       : ultimoMsg ? { v: 'si', t: `Contestó ${cuando(ultimoMsg.creado)}${cita(ultimoMsg.texto) ? `: «${cita(ultimoMsg.texto)}»` : ''}${no ? `. Antes había dicho que no: «${cita(no.texto)}»` : ''}` }

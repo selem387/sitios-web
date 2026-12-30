@@ -2,7 +2,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { dijoNo, queVio, renglones } from '../src/prospectos/que_vio.js';
-import { textos, tocaAlArrancar } from '../src/prospectos/reporte_manana.js';
+import { HORARIO, textos, tocaAlArrancar } from '../src/prospectos/reporte_manana.js';
 
 const D0 = '2026-12-30T13:00:00Z', ENV = '2026-12-30T15:00:00Z', H = (h) => new Date(Date.parse(ENV) + h * 3600e3).toISOString();
 const wa = (x = {}) => ({ canal: 'whatsapp', estado: 'enviado', creado: ENV, ...x }), k = (tipo, h, x = {}) => ({ tipo, creado: H(h), codigo: null, opcion: null, ...x }), ver = (h) => k('ver', h, { codigo: 'bcdfghj' }), pag = (n, h) => k('ver_pagina', h, { codigo: 'bcdfghj', opcion: n });
@@ -52,6 +52,7 @@ test('publicaciones: cuántas, y cuándo no se sabe quién fue', () => {
 test('respuesta: quién dijo que no, y lo que se toque después sale con su nombre', () => {
   for (const t of ['BAJA', 'baja.', 'Ok, no me interesa', 'No me interesa', 'no nos interesa, gracias', 'No gracias', 'Ya no me escriban', 'No estamos interesados', 'Quiero darme de baja', 'Hola, buenas tardes. No me interesa, muchas gracias', 'No quiero más mensajes por favor']) assert.ok(dijoNo(t), t);
   for (const t of ['Hola', '¿Cuánto cuesta?', 'No la puedo abrir', 'Dame de baja el precio', 'No sé', 'No se ve la liga', 'Gracias', 'Ahorita no puedo', 'No me interesan las redes, solo la página', 'No me manden correo, mejor por aquí. Sí quiero la página', 'No me escriban a este número, escriban al otro', 'No me interesa la primera, la segunda sí', 'No quiero', '', null]) assert.ok(!dijoNo(t), String(t));
+  const t0 = Date.now(); for (const s of [`${'ok '.repeat(60)}bueno`, `${'ok '.repeat(2000)}bueno`, `${'no '.repeat(66)}x`, `${'buenas gracias '.repeat(13)}x`, `${'muchas gracias '.repeat(12)}muchas`]) { dijoNo(s); v({ mensajes: [{ texto: 'Hola', creado: H(1) }, { texto: s, creado: H(2) }] }); } assert.ok(Date.now() - t0 < 300, 'ningún mensaje puede trabar el sitio');
   const m = (...ts) => v({ mensajes: ts.map((texto, i) => ({ texto, creado: H(i + 1) })) }).dijo;
   assert.deepEqual([m('No me interesa', 'ok').no, m('Me gusta').no, m().v], [true, undefined, 'no']); const d = m('No me interesa', 'Perdón, sí me interesa, ¿cuánto cuesta?'); assert.equal(d.no, undefined); assert.match(d.t, /«Perdón, sí me interesa, ¿cuánto cuesta\?». Antes había dicho que no: «No me interesa»$/);
   assert.match(m('Mira https://malo.example/x ya').t, /«Mira \(liga\) ya»$/); assert.match(m('a'.repeat(400)).t, /a…»$/);
@@ -76,5 +77,6 @@ test('el texto: cuentas arriba, sin ligas, y partido sin cortar un negocio', () 
   const muchos = textos(Array.from({ length: 60 }, (_, i) => x(i, { nuevo: true })), { ahora }); assert.ok(muchos.length > 1); for (const m of muchos) assert.ok(m.length <= 3900); for (let i = 0; i < 60; i++) assert.equal(muchos.filter((m) => m.includes(`Café ${i} (`)).length, 1); assert.ok(muchos.every((m) => /Respuesta: No ha contestado\.$/.test(m)));
   const mil = textos(Array.from({ length: 300 }, (_, i) => x(i, i < 3 ? { d: { clics: [ver(1)] } } : {})), { ahora }), todo = mil.join('\n'); assert.ok(mil.length <= 4, `${mil.length} mensajes`); assert.match(todo, /ni contestado \(297\):\n/); for (let i = 0; i < 300; i++) assert.match(todo, new RegExp(`Café ${i}\\b`));
   const mixto = textos(Array.from({ length: 30 }, (_, i) => x(i, i < 2 ? { d: { envios: [wa(i ? { entrega: 'read' } : { entrega: 'failed' })] } } : {})), { ahora })[0]; assert.match(mixto, /ni contestado \(28\)/, 'a quien consta que lo leyó, o que no le llegó, no se le mete en esa lista'); assert.match(mixto, /WhatsApp no pudo entregarlo/);
+  assert.equal(HORARIO, '0 7-11 * * *');
   assert.deepEqual(['12:59', '13:00', '17:59', '18:00'].map((h) => tocaAlArrancar(new Date(`2026-12-31T${h}:00Z`))), [false, true, true, false]);
 });
