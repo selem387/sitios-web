@@ -16,6 +16,8 @@ const bajarFoto = async (url) => { const r = await fetch(url, { signal: AbortSig
 export async function paraVideo(f, { guardar, bajar = bajarFoto } = {}) {
   const sharp = (await import('sharp')).default, { data, info } = await sharp(await bajar(f.url)).rotate().toBuffer({ resolveWithObject: true }), de = info.width / info.height;
   if (de <= VIDEO + 0.01) return { ancho: info.width, alto: info.height };
+  // De una panorámica o una muy chica quedaría un pedazo borroso: esas van enteras.
+  if (de > HASTA && (de > 1.8 || info.height < 800)) return { ancho: info.width, alto: info.height };
   const [ancho, alto] = de > HASTA ? ANCHA : [1080, 1920];
   const dir = await fs.mkdtemp(path.join(os.tmpdir(), 'foto-'));
   try {

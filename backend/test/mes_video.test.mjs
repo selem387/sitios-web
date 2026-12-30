@@ -56,5 +56,5 @@ test('que un platillo no sea típico de esa hora es una opinión: se anota y la 
   const { mirar } = await import('../src/mes/generar.js'), p = { formato: 'elegante', escenas: [{ pantalla: 'Aquí se desayuna temprano', voz: 'Abrimos a las siete.' }], cta: { titulo: 'Ven', accion: 'Ven' } }, m = { nombre: 'Café', giro: 'Cafetería' };
   const con = (falla) => async (o) => ({ data: o.schema.properties.revision ? { revision: [{ numero: 1, lee: 'x', cierta: true }] } : { ok: false, fallas: [{ falla, tipo: 'foto_no_corresponde' }] } });
   const r = await mirar(p, [], m, { pedir: con('La foto muestra un sándwich, que no es típico de desayuno; podría generar confusión') }); assert.equal(r.ok, true); assert.match(r.aviso, /no es típico/);
-  assert.equal((await mirar(p, [], m, { pedir: con('Dice tacos y la foto muestra una pizza') })).falso, true);
+  assert.equal((await mirar(p, [], m, { pedir: con('Dice tacos y la foto muestra una pizza, lo que podría generar confusión') })).falso, true);
 });

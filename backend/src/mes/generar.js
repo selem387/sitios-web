@@ -164,7 +164,7 @@ export async function mirar(p, cuadros, m, { pedir } = {}) {
     system: (m.belleza ? (t) => paraSalon(t, VIDEO) : String)(`Revisas un video corto antes de enseñárselo al dueño del negocio. Ves cuatro cuadros en orden (el último es el cierre). Marca SOLO fallas que el dueño notaría:
 - letras cortadas por la orilla, encimadas o que no se leen por el color;
 - una foto rota, en blanco, muy borrosa o deformada; logo de otro negocio;
-- el texto en pantalla nombra un platillo o producto concreto y la foto que lo acompaña muestra claramente otro (dice "tacos" y se ve una pizza). Las preguntas, invitaciones, bromas, bandos ("equipo croqueta"), horarios, momentos del día ("temprano", "aquí se desayuna"), direcciones y "escríbenos" no se comparan con la foto;${m.vegano ? '\n  el negocio es vegano: lo que parece carne, queso o huevo es vegetal, no lo marques;' : ''}
+- el texto en pantalla nombra un platillo o producto concreto y la foto que lo acompaña muestra claramente otro (dice "tacos" y se ve una pizza). Las preguntas, invitaciones, bromas, bandos ("equipo croqueta"), horarios, momentos del día ("temprano", "a media mañana"), direcciones y "escríbenos" no se comparan con la foto;${m.vegano ? '\n  el negocio es vegano: lo que parece carne, queso o huevo es vegetal, no lo marques;' : ''}
 - faltas de ortografía en pantalla.
 Un cuadro a media transición, una palabra a medio aparecer, los bordes propios de un estilo (marco, polaroid, franjas de cine) o los subtítulos NO son fallas: abajo salen de dos o tres palabras a la vez, así que una frase incompleta ("hojas grandes de") es normal, y las letras blancas con borde negro sobre la foto, o sobre el borde de un marco o polaroid, sí se leen y no están cortadas. "Cortada" es solo la letra a la que le falta un pedazo. Si todo está bien, ok es true.`),
     contenido: [...imgs, { type: 'text', text: `Negocio: ${m.nombre} (${m.giro}). Formato: ${porClave.get(p.formato)?.nombre}. Textos en pantalla: ${p.escenas.map((e) => e.pantalla).join(' | ')}. Voz: ${p.escenas.map((e) => e.voz).join(' ')} Cierre: ${p.cta.titulo}. ${p.cta.accion}` }],
@@ -190,7 +190,7 @@ Un cuadro a media transición, una palabra a medio aparecer, los bordes propios 
   // Solo se rechaza lo que sería mentira: nombrar algo que la foto no es. Lo de forma queda anotado para el equipo: los textos y los
   // estilos los pone el código, y este revisor "vio" letras cortadas, una foto rota y "enormees" en cuatro videos que estaban bien.
   // "No es típico de desayuno (…) podría generar confusión" (Kiiwik, 30-dic-2026) es una opinión, no algo que la foto desmienta.
-  const opina = (x) => /podr[ií]a (generar|causar|crear|confundir|dar)|no es t[ií]pic|poco t[ií]pic/i.test(String(x?.falla || x)), esGrave = (x) => x?.tipo === 'foto_no_corresponde' && !opina(x);
+  const opina = (x) => /\b(no es|poco)\s+(\S+\s+){0,3}t[ií]pic\w*\s+(de|del|para)\s+(\S+\s+)?(desayun|comida|almuerz|cena|mañana|tarde|noche|hora)/i.test(String(x?.falla || x)), esGrave = (x) => x?.tipo === 'foto_no_corresponde' && !opina(x);
   const graves = l.filter(esGrave), forma = l.filter((x) => !esGrave(x)).map((x) => String(x?.falla || x)).join('; ');
   return { ok: !graves.length, motivos: graves.map((x) => String(x?.falla || x)), falso: graves.length > 0, ...(forma ? { aviso: `por revisar: ${forma}`.slice(0, 300) } : {}) };
 }

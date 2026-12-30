@@ -25,6 +25,7 @@ export const medirFoto = async (url) => { const r = await fetch(url, { signal: A
 const VECES = 3;
 /** Anota en cada foto dónde está la cara (foto.cara: { arriba, abajo } o null) y cuánto mide. Solo las que no la tienen. Cambia fotos. → cuántas se miraron */
 export async function verCaras(fotos, { pedir = pedirJSON, medir = medirFoto, log = () => {} } = {}) {
+  // Se mira la completa: hay estilos que la ponen así, y como el recorte conserva todo lo alto la franja vale para las dos.
   const faltan = fotos.filter((f) => f.cara === undefined && f.url && (f.cara_veces || 0) < VECES);
   for (let i = 0; i < faltan.length; i += 6) {
     const lote = faltan.slice(i, i + 6);
@@ -35,7 +36,7 @@ De cada foto di si se ve la cara de una persona y dónde queda, de arriba abajo:
 - abajo: a qué altura termina, en la barbilla, de 0 a 100.
 Si hay varias caras, abarca de la más alta a la más baja. Una persona en un cartel o en un espejo también cuenta, y también quien está detrás, trabajando, con gorra, con lentes o mirando su celular.
 - varias: true si se ve la cara de más de una persona.`,
-      contenido: [...lote.flatMap((f) => [{ type: 'text', text: `Foto ${f.id}:` }, { type: 'image', source: { type: 'url', url: f.url } }]), { type: 'text', text: `Di dónde queda la cara en estas ${lote.length} fotos.` }],
+      contenido: [...lote.flatMap((f) => [{ type: 'text', text: `Foto ${f.id}:` }, { type: 'image', source: { type: 'url', url: f.entera?.url || f.url } }]), { type: 'text', text: `Di dónde queda la cara en estas ${lote.length} fotos.` }],
       schema: { type: 'object', required: ['fotos'], properties: { fotos: { type: 'array', items: { type: 'object', required: ['id', 'hay', 'arriba', 'abajo'], properties: { id: { type: 'string' }, hay: { type: 'boolean' }, arriba: { type: 'number' }, abajo: { type: 'number' }, varias: { type: 'boolean' } } } } } }, max_tokens: 900, timeoutMs: 120000 });
     // Como en las demás preguntas, la lista puede llegar como texto o dentro de otro objeto. Hasta el 30-dic se descartaba así: nadie supo dónde estaba ninguna cara y se volvía a preguntar en cada vuelta.
     // Cuando es una sola foto a veces contesta solo su objeto, sin la lista.

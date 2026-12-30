@@ -16,7 +16,9 @@ test('las de celular y las de Instagram se recortan para llenar el video; las an
   }
   await assert.rejects(fs.stat(ruta), 'no deja archivos regados');
   ruta = null;
-  assert.deepEqual(await paraVideo({ url: 'https://x/a.jpg' }, { guardar, bajar: () => foto(1080, 1920) }), { ancho: 1080, alto: 1920 }); assert.equal(ruta, null);
+  assert.deepEqual(await paraVideo({ url: 'https://x/a.jpg' }, { guardar, bajar: () => foto(1080, 1920) }), { ancho: 1080, alto: 1920 });
+  for (const [w, h] of [[2400, 900], [640, 640]]) assert.deepEqual(await paraVideo({ url: 'https://x/a.jpg' }, { guardar, bajar: () => foto(w, h) }), { ancho: w, alto: h }, 'panorámica o muy chica: entera');
+  assert.equal(ruta, null);
   // A las cuadradas y horizontales se les quitan los lados, sin llegar a llenar la pantalla: así ocupan el doble.
   for (const [w, h] of [[1200, 1200], [1600, 900]]) { const x = await paraVideo({ url: 'https://x/a.jpg' }, { guardar, bajar: () => foto(w, h) }); assert.deepEqual([x.ancho, x.alto, x.entera.ancho], [1080, 1350, w]); assert.deepEqual(medida, [1080, 1350]); }
 });
