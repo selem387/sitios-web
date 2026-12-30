@@ -354,6 +354,28 @@ export async function comprobar(ps, m, { pedir = pedirJSON, previas = [], ahora 
 }
 
 /**
+ * El dueño vio estas publicaciones y pidió un cambio: se corrigen ellas, no se escriben otras de otro tema (en el ensayo del 30-dic-2026 pidió
+ * "más corto" y le llegó una publicación distinta). solo: lo que pidió es del texto que va debajo del video; las frases y la voz no se tocan.
+ * → una por cada una, en su orden: { ...publicación, mismoVideo } o null si no quedó
+ */
+export async function retocar(ps, m, pide, { pedir = pedirJSON, solo = false, ahora = new Date(), log = () => {} } = {}) {
+  const l = listaDe((await redactando(pedir, log)({ system: sistemaDe(m), schema: esquemaDe(m), max_tokens: 9000, timeoutMs: 240000,
+    contenido: `DATOS DEL NEGOCIO\n${textoMaterial(m)}\n\nEl dueño ya vio estas publicaciones y pidió un cambio. Regrésalas en el mismo orden, con el mismo ángulo, tema, fuente.cita, fotos y número de escenas, aplicando SOLO lo que pidió y dejando todo lo demás palabra por palabra. Es la misma publicación corregida, no otra. ${solo ? 'Lo que pidió es del texto que va debajo del video: copia igual las frases en pantalla, la voz y el cierre.' : 'Si lo que pidió no toca las frases en pantalla, la voz o el cierre, cópialos igual.'} No agregues datos. El texto no puede quedar en menos de 90 letras.\n\nLO QUE PIDIÓ\n${pide.map((x) => `- ${x}`).join('\n')}\n\n${ps.map((p, i) => `${enTexto(p, i)}\nfuente.cita: ${p.fuente?.cita || ''}`).join('\n\n')}` })).data, 'publicaciones');
+  const van = await Promise.all(ps.map(async (de, i) => {
+    if (!l[i]) return null;
+    const x = limpiar(l[i], m), igual = (a, b) => norm(a) === norm(b);
+    if (x.escenas.length !== de.escenas.length && !solo) { log(`retoque de "${de.tema}": cambió sus escenas`); return null; }
+    const escenas = de.escenas.map((e, k) => (solo || (igual(e.pantalla, x.escenas[k].pantalla) && igual(e.voz, x.escenas[k].voz)) ? e : { ...e, pantalla: x.escenas[k].pantalla, voz: x.escenas[k].voz })), cta = solo || ['titulo', 'accion', 'voz'].every((k) => igual(de.cta[k], x.cta[k])) ? de.cta : x.cta;
+    const p = { ...de, escenas, cta, texto: x.texto, mismoVideo: cta === de.cta && escenas.every((e, k) => e === de.escenas[k]) }, tenia = new Set(noPasa(de, m, { ahora, fijo: true })), mal = noPasa(p, m, { ahora, fijo: true }).filter((t) => !tenia.has(t));
+    if (pide.some((t) => /m[aá]s cort|m[aá]s breve|menos texto/i.test(t)) && textosDe(p).join('').length >= textosDe(de).join('').length) mal.push('no quedó más corta');
+    if (!mal.length && textosDe(p).join() !== textosDe(de).join()) { const [inv] = await inventos([p], m, { pedir }), antes = norm(textosDe(de).join(' ')); if (!inv) mal.push('no se pudo comprobar'); else mal.push(...inv.filter((t) => !antes.includes(norm(t))).map((t) => `inventa "${t}"`)); }
+    if (mal.length) { log(`retoque de "${de.tema}": ${mal.join('; ')}`); return null; }
+    return p;
+  }));
+  return van.some((p, i) => p && textosDe(p).join() !== textosDe(ps[i]).join()) ? van : ps.map(() => null);
+}
+
+/**
  * `ideas` (ideas.js): la fila de ideas ya calificadas; mientras haya, cada tanda escribe las que le tocan en lugar de escoger ángulo.
  * Pide `cuantas` publicaciones (con `pesos`, más de los ángulos que mejor le han funcionado: aprender.js) y se queda con las que pasan la revisión del código y la de los hechos. Dos tandas a la vez, con ángulos distintos.
  */

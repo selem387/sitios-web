@@ -250,3 +250,18 @@ test('al cambiar solo el video, quien lo escribe recibe el texto que se queda', 
   assert.match(van[0], /SOLO CAMBIA EL VIDEO/); assert.match(van[0], /Ven por tu favorita/); van.length = 0;
   await escribir(m, { cuantas: 1, pedir, comprueba: async (l) => ({ buenas: l, rechazos: [] }) }).catch(() => {}); assert.doesNotMatch(van[0], /SOLO CAMBIA/);
 });
+
+test('retocar: corrige la misma publicación; si solo cambia el texto se queda con su video', async () => {
+  const { retocar } = await import('../src/mes/guion.js'), de = p(), hechos = { revision: [{ publicacion: 1, afirmaciones: [] }] };
+  const con = (x, rev = hechos) => async (o) => ({ data: o.schema.properties.revision ? rev : { publicaciones: [x] } });
+  const corto = de.texto.replace(' #hamburguesas #merida', '');
+  // Lo que pidió es del texto: aunque la IA mueva la voz, el video no cambia.
+  let [r] = await retocar([de], m, ['El texto más corto'], { solo: true, ahora: AHORA, pedir: con({ ...de, texto: corto, escenas: de.escenas.map((e) => ({ ...e, voz: 'otra cosa' })) }) });
+  assert.equal(r.texto, corto); assert.equal(r.mismoVideo, true); assert.deepEqual(r.escenas, de.escenas); assert.equal(r.tema, de.tema);
+  // No quedó más corta, no cambió nada, o inventa: no se da por buena.
+  for (const [x, rev] of [[{ ...de, texto: `${de.texto} Y ven con hambre.` }], [de], [{ ...de, texto: corto }, { revision: [{ publicacion: 1, afirmaciones: [{ frase: 'Envío gratis en todo el país', respaldo: '', inventada: true }] }] }]]) assert.deepEqual(await retocar([de], m, ['más corta'], { ahora: AHORA, pedir: con(x, rev) }), [null]);
+  // Con otra cantidad de escenas ya es otra publicación.
+  assert.deepEqual(await retocar([de], m, ['más seria'], { ahora: AHORA, pedir: con({ ...de, texto: corto, escenas: de.escenas.slice(1) }) }), [null]);
+  [r] = await retocar([de], m, ['más seria'], { ahora: AHORA, pedir: con({ ...de, texto: corto, escenas: de.escenas.map((e, i) => (i ? e : { ...e, voz: de.escenas[1].voz })) }) });
+  if (r) assert.equal(r.mismoVideo, false);
+});

@@ -11,7 +11,7 @@ import { promisify } from 'node:util';
 import { config } from '../config.js';
 import * as pdb from '../prospectos/db.js';
 import { materialDe, fotosUtiles } from './material.js';
-import { escribir, ordenar, catalogar, revisar, textoMaterial, fotoClara } from './guion.js';
+import { escribir, ordenar, catalogar, retocar, revisar, textoMaterial, fotoClara } from './guion.js';
 import { paraSalon, VIDEO, VIDEO_2 } from './belleza.js';
 import { acomodarPantallas, esSubtitulo, PANTALLAS_V } from './pantallas.js';
 import { anotacion, deGuion, objetivoDe, rechazar, revisarGuion, revisarPieza, SIN_REVISOR } from './revisor.js';
@@ -333,7 +333,7 @@ export function tomarDe(cola, soloAnimados) {
 export function conMedidor(deps, g) {
   const pedir = medir(g), hacer = deps.pieza || pieza, oye = deps.oir || oir;
   // Las pruebas que ponen sus propias fotos no preguntan dónde están las caras.
-  return { verCaras: deps.catalogar ? async () => 0 : (fotos, o) => verCaras(fotos, { ...o, pedir }), catalogar: (m) => catalogar(m, { pedir }), escribir: (m, o) => escribir(m, { ...o, pedir }), escribirIdeas: (m, o) => escribirConIdeas(m, { ...o, pedir }), mirar: (p, c, m) => mirar(p, c, m, { pedir }), seguir: (p, t) => siguio(p, t, { pedir }), acomodar: (ps, m, o) => acomodarPantallas(ps, m, { ...o, pedir }), resenas: (m, n, o) => ponerResenas(m, n, { ...o, pedir }), revisarGuion: (p, m, o) => revisarGuion(p, m, { ...o, pedir }), revisarPieza: (p, c, m, o) => revisarPieza(p, c, m, { ...o, pedir }), ...deps,
+  return { verCaras: deps.catalogar ? async () => 0 : (fotos, o) => verCaras(fotos, { ...o, pedir }), catalogar: (m) => catalogar(m, { pedir }), escribir: (m, o) => escribir(m, { ...o, pedir }), escribirIdeas: (m, o) => escribirConIdeas(m, { ...o, pedir }), retocar: deps.escribir ? async () => [] : (ps, m, pide, o) => retocar(ps, m, pide, { ...o, pedir }), mirar: (p, c, m) => mirar(p, c, m, { pedir }), seguir: (p, t) => siguio(p, t, { pedir }), acomodar: (ps, m, o) => acomodarPantallas(ps, m, { ...o, pedir }), resenas: (m, n, o) => ponerResenas(m, n, { ...o, pedir }), revisarGuion: (p, m, o) => revisarGuion(p, m, { ...o, pedir }), revisarPieza: (p, c, m, o) => revisarPieza(p, c, m, { ...o, pedir }), ...deps,
     pieza: async (n, ref, p) => { const r = await hacer(n, ref, p); g.piezas += 1; g.letras += letrasDe(p); return r; },
     oir: async (u) => { const t = await oye(u); if (t) g.minutos_oidos += 0.26; return t; } };
 }
@@ -399,7 +399,7 @@ export async function cerrarConLoQueHay(f) {
   await guardar(f);
   return true;
 }
-const volver = (p) => { const v = p.version; for (const k of ['oferta', 'tendencia', 'fecha', 'vence', 'fecha_local', 'estrena', 'revisor', 'objetivo']) if (!(k in p.anterior)) delete p[k]; Object.assign(p, p.anterior, { version: v, estado: 'lista', aviso: NO_SALIO }); for (const k of ['anterior', 'queda', 'por_fotos', 'respaldo', 'fijo', 'espera']) delete p[k]; return p; };
+const volver = (p) => { const v = p.version; for (const k of ['oferta', 'tendencia', 'fecha', 'vence', 'fecha_local', 'estrena', 'revisor', 'objetivo', 'retoca', 'en_lote']) if (!(k in p.anterior)) delete p[k]; Object.assign(p, p.anterior, { version: v, estado: 'lista', aviso: NO_SALIO }); for (const k of ['anterior', 'queda', 'por_fotos', 'respaldo', 'fijo', 'espera']) delete p[k]; return p; };
 /** Las fotos se miran una sola vez; después se usa lo que quedó guardado. */
 async function verFotos(f, m, { deps = {}, L }) {
   if (!f.fotos) { f.fotos = await (deps.catalogar || catalogar)(m); await pdb.q('UPDATE prospeccion.meses SET fotos=$2, latido=now() WHERE id=$1', [f.id, JSON.stringify(f.fotos)]); L(`fotos que sirven: ${f.fotos.length} de ${m.fotos.length}`); }
@@ -453,7 +453,7 @@ export async function reabrirSinOir() {
   return (await pdb.q(`UPDATE prospeccion.meses m SET estado='videos', intentos=0 FROM prospeccion.negocios n WHERE n.id=m.negocio_id AND m.por_revisar AND m.estado='listo' AND m.enviado_en IS NULL AND m.revisado_en IS NULL
     AND EXISTS (SELECT 1 FROM jsonb_array_elements(m.publicaciones) p WHERE p->>'estado'='lista' AND p->>'video' IS NOT NULL AND (p->>'oido' IS NULL OR (m.mejoras IS NOT NULL AND coalesce((p->>'version')::int,0) < ${HORA_VECES} AND p->>'oido' ~* 'del? (medio)?d[ií]a (de|en) la (noche|madrugada|tarde|ma[ñn]ana)'))) RETURNING n.folio`)).rows.map((x) => x.folio);
 }
-const quitarVideo = (p, x) => { for (const k of ['video', 'imagen', 'oido', 'aviso', 'anterior', 'portada', 'pantallas', 'revisor', 'fijo', 'espera']) delete p[k]; Object.assign(p, { intentos: 0, sin: [], version: (p.version || 0) + 1 }, x); };
+const quitarVideo = (p, x) => { for (const k of ['video', 'imagen', 'oido', 'aviso', 'anterior', 'portada', 'pantallas', 'revisor', 'fijo', 'espera', 'retoca']) delete p[k]; Object.assign(p, { intentos: 0, sin: [], version: (p.version || 0) + 1 }, x); };
 
 /* ---------------- Las primeras, y lo que pide el dueño al verlas (prospectos/anuncio_platica.js, 30-dic-2026) ---------------- */
 /** Lo último que pidió de eso ('voz', 'colores'), o null. */
@@ -466,12 +466,12 @@ export function alDiaConCambios(f) {
   // Con poco presupuesto el cambio trae hasta cuántas (max) y por cuál empezar; las demás se quedan como estaban.
   const k = f.cambios?.length || 0, { max = Infinity, primero = 0 } = f.cambios?.at(-1) || {}; let van = 0;
   for (const p of k ? [...f.publicaciones].sort((x, y) => (y.n === primero) - (x.n === primero) || x.n - y.n) : []) {
-    const falta = f.cambios.slice(p.cambios || 0);
+    const tenia = p.cambios || 0, falta = f.cambios.slice(tenia);
     if (falta.length && van >= max && p.estado === 'lista') { p.cambios = k; continue; }
     if (!falta.length || p.gusta || !p.escenas?.length || !['lista', 'pendiente', 'reescribir'].includes(p.estado)) continue;
     p.cambios = k;
     const escribe = falta.filter((c) => c.escribe), { anterior: _, ...antes } = structuredClone(p), sin = f.cambios.flatMap((c) => c.sin || []);
-    if (p.estado === 'reescribir') { if (escribe.length) p.nota = [p.nota, ...escribe.map((c) => `El dueño pidió: ${c.pide}`)].filter(Boolean).join('\n'); } else if (escribe.length) quitarVideo(p, { estado: 'reescribir', en_lote: true, nota: `Al dueño no le gustó cómo iban. Pidió: ${escribe.map((c) => c.pide).join('; ')}. Escribe otras que lo cumplan.` });
+    if (p.estado === 'reescribir') { if (escribe.length) p.nota = [p.nota, ...escribe.map((c) => `El dueño pidió: ${c.pide}`)].filter(Boolean).join('\n'); } else if (escribe.length) quitarVideo(p, { estado: 'reescribir', en_lote: true, nota: `Al dueño no le gustó cómo iban. Pidió: ${escribe.map((c) => c.pide).join('; ')}. Escribe otras que lo cumplan.`, ...(escribe.some((c) => c.otro_tema) ? {} : { retoca: { ...antes, cambios: tenia } }) });
     else if (p.video || p.intentos) { const guion = p.revisor; quitarVideo(p, { estado: 'pendiente', motivo: null }); if (guion?.guion) p.revisor = { ...guion, pieza_no: 0, pieza: false }; } else continue;
     // Ya las tenía entregadas o por entregar: se queda con su video de antes hasta que esté el nuevo, y si no alcanza el presupuesto, con ese.
     if (f.listo_en && antes.estado === 'lista' && antes.video) p.anterior = { ...antes, cambios: k };
@@ -664,11 +664,29 @@ export async function preparar(id, { log = (t) => console.log(`[mes] ${t}`), dep
       nuevas.forEach((p, i) => { p.formato = formatos[i]; });
       await guardar(f); L(`escritas juntas: ${nuevas.length} de ${van.length}`);
     };
+    // Lo que pidió el dueño se corrige sobre la misma publicación. Si es solo del texto, se queda con su video. Las que no queden se escriben otra vez (enLote).
+    const conRetoque = async () => {
+      const van = f.publicaciones.filter((p) => p.retoca && p.estado === 'reescribir' && !p.revisor?.sigue), de = (p) => f.cambios.slice(p.retoca.cambios || 0), tandas = Object.values(Object.groupBy(van, (p) => p.retoca.cambios || 0)).flatMap((l) => Array.from({ length: Math.ceil(l.length / 4) }, (_, i) => l.slice(i * 4, i * 4 + 4)));
+      for (const l of tandas) {
+        if (parar()) return;
+        await conTono();
+        const pide = de(l[0]), r = await deps.retocar(l.map((p) => p.retoca), m, pide.filter((c) => c.escribe).map((c) => c.pide), { solo: pide.every((c) => c.solo_texto), log: L }).catch((x) => { L(`retoque: ${x.message}`); return []; });
+        for (const [i, p] of l.entries()) {
+          const g = r[i], { retoca, version, cambios } = p; delete p.retoca;
+          if (!g) continue;
+          delete p.en_lote; delete p.nota;
+          if (g.mismoVideo && pide.every((c) => !c.voz && !c.colores && !c.sin)) { delete p.anterior; Object.assign(p, retoca, { texto: g.texto, version, cambios }); L(`${p.n} con lo que pidió, mismo video: ${p.texto.replace(/\n+/g, ' ⏎ ')}`); continue; }
+          Object.assign(p, { angulo: g.angulo, tema: g.tema, fuente: g.fuente, escenas: g.escenas, cta: g.cta, texto: g.texto, estado: 'pendiente', fijo: false }); anotacion(p);
+          p.formato ||= repartir([p], { fotos: m.fotos.length, desde: p.n + (p.version || 0), caras: porId(m.fotos) })[0]; L(`${p.n} con lo que pidió, se hace su video otra vez`);
+        }
+        await guardar(f);
+      }
+    };
     const reescribe = async () => {
       const nuevos = alDiaConCambios(f); if (nuevos) { await guardar(f); L(`lo que pidió el dueño: ${nuevos} se ponen al día`); }
       // Lo que manda rehacer el equipo empieza de cero con el revisor; lo que rechazó él sigue contando sus intentos.
       for (const p of f.publicaciones.filter((x) => x.estado === 'reescribir')) { if (!p.revisor?.sigue) delete p.revisor; }
-      await enLote(); await conSusFotos(); const rechazadas = []; for (const p of f.publicaciones.filter((x) => x.estado === 'reescribir')) {
+      await conRetoque(); await enLote(); await conSusFotos(); const rechazadas = []; for (const p of f.publicaciones.filter((x) => x.estado === 'reescribir')) {
       if (parar()) return; // con el tope encima no se escribe ninguna más
       await conTono();
       const otras = f.publicaciones.filter((x) => x !== p && sirveDePrevia(x)), o = p.oferta && await (deps.laOferta || laOferta)(n, p.oferta.id);

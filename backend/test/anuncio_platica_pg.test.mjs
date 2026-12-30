@@ -219,6 +219,17 @@ test('La plática del anuncio', { skip: !PG && 'sin PRUEBAS_PG_URL' }, async (t)
     const L1 = '9990000135'; await hastaArmando(L1, 'Café Carrera'); await M.pasadaAdelanto({ deps: { ...mes, guardarImagen: async () => { await G.soltar((await suMes(L1)).id); return 'https://x.mx/p.jpg'; } } }); const m = await suMes(L1); assert.ok(m.adelanto.suelto_en); assert.equal(m.estado, 'guiones');
   });
 
+  await t.test('pide el texto más corto: le llega la misma publicación, con su mismo video, y las que faltan ya salen así', async () => {
+    const X1 = '9990000143', pedidos = []; await hastaArmando(X1, 'Café Retoque'); await hacer(); await vuelta(); const antes = (await suMes(X1)).publicaciones, k1 = voces.length;
+    Object.assign(cambio, { que: 'cambio', escribe: false, solo_texto: true, pide: 'El texto más corto' }); await toca(X1, 'No'); await llega(X1, 'el texto más corto'); assert.equal(ult(X1).texto, PL.TEXTOS.cambiado);
+    mes.retocar = async (ps, m, pide, o) => { pedidos.push({ n: ps.length, pide, solo: o.solo }); return ps.map((p) => ({ ...p, texto: 'Corto', mismoVideo: true })); }; await hacer(); delete mes.retocar;
+    const m = await suMes(X1); assert.deepEqual(pedidos, [{ n: 3, pide: ['El texto más corto'], solo: true }]); assert.equal(voces.length, k1, 'no se hace otro video'); assert.ok(m.publicaciones.every((p, i) => p.estado === 'lista' && p.texto === 'Corto' && p.video === antes[i].video && p.tema === antes[i].tema && !p.retoca && !p.en_lote && !p.nota)); assert.ok(m.adelanto.listo_en);
+    await vuelta(); assert.equal(ult(X1, 2).texto, PL.TEXTOS.corregida); assert.match(ult(X1).texto, /^Corto/); delete cambio.solo_texto; cambio.escribe = true;
+    // Ahora algo que sí toca el video: es la misma, con otro video.
+    await toca(X1, 'No'); await llega(X1, 'mejor más serio'); mes.retocar = async (ps) => ps.map((p) => ({ ...p, escenas: p.escenas.map((e) => ({ ...e, voz: 'uno dos seis' })), mismoVideo: false })); await hacer(); delete mes.retocar;
+    const m2 = await suMes(X1); assert.equal(voces.length, k1 + 3); assert.ok(m2.publicaciones.every((p, i) => p.estado === 'lista' && p.tema === antes[i].tema && p.escenas[0].voz === 'uno dos seis' && p.video !== antes[i].video));
+  });
+
   await t.test('"no quiero" o "me equivoqué" con una pregunta abierta la contestan: no lo dan de baja', async () => {
     const M1 = '9990000140'; await hastaArmando(M1, 'Café Baja'); await hacer(); await vuelta(); await toca(M1, 'No'); Object.assign(cambio, { que: 'gusta' }); await llega(M1, 'me equivoqué'); assert.equal((await fila(M1)).estado, 'preparando'); assert.equal(ult(M1).texto, '¿Te mando la segunda?'); Object.assign(cambio, { que: 'cambio' });
   });
