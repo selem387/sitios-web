@@ -227,6 +227,16 @@ test('Tacuara: pide la letra del navbar, elige, se queja y pide su dominio', { s
     await assert.rejects(V.escribir(viejo, e, { secciones: { faq: { items: [] } } }, { siChoca: true }), /misma sección/);
     assert.equal((await edb.q('SELECT contenido FROM sitios_vivos')).rows[0].contenido.faq.items[0].p, 'del dueño');
   });
+  await t.test('la prueba que corre en producción termina, no avisa a nadie y borra lo suyo', async () => {
+    await quieto();
+    const P = await import('../src/panel/prueba_conversacion.js');
+    const antes = (await edb.q('SELECT count(*)::int n FROM entrevistas')).rows[0].n;
+    guion = { interprete: { entendido: 'otra letra en el menú', acciones: [{ servicio: 'mostrar_letras', parte: 'menu' }] } };
+    const r = await P.correrPrueba({ espera: 3000, cada: 20 });
+    assert.ok(r.total >= 7); assert.ok(!r.pasos.some((x) => x.nombre === 'sin errores'), JSON.stringify(r.pasos)); assert.equal(r.pasos[0].ok, true);
+    assert.equal((await edb.q('SELECT count(*)::int n FROM entrevistas')).rows[0].n, antes);
+    assert.equal((await edb.q('SELECT count(*)::int n FROM sitios_vivos')).rows[0].n, 1);
+  });
   await t.test('se queja de un cambio normal que sí está: se vuelve a mirar, nunca "explícamelo de otra forma"', async () => {
     await quieto();
     await edb.q(`INSERT INTO cambios_sitio (entrevista_id, estado, pedidos, plan, resultado) VALUES ($1,'aplicado','[{"texto":"pon el título más chico","media":[]}]','{}','{"vista":{"ok":true,"revisada":true}}')`, [id]);

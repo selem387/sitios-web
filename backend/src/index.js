@@ -174,6 +174,8 @@ if (process.env.NODE_ENV !== 'test') setTimeout(() => import('./panel/fotos_plat
 if (process.env.NODE_ENV !== 'test') setTimeout(() => import('./panel/tacuara_sitio.js').then((m) => m.tacuaraUnaVez()).catch((err) => console.error('[tacuara]', err.message)), 20000).unref?.();
 // Qué tan bien entiende la IA los pedidos (entrevista/evalua_interprete.js): conversaciones armadas, no toca a ningún cliente. Una vez por versión.
 if (process.env.NODE_ENV !== 'test') setTimeout(() => Promise.all([import('./panel/fotos_platillos.js'), import('./entrevista/evalua_interprete.js')]).then(([F, V]) => F.unaVez('evalua_interprete_v2', () => V.evaluarYContar({ modelos: [undefined] }))).catch((err) => console.error('[interprete eval]', err.message)), 45000).unref?.();
+// La conversación de Tacuara de punta a punta con un negocio inventado, una vez por versión (panel/prueba_conversacion.js).
+if (process.env.NODE_ENV !== 'test') setTimeout(() => Promise.all([import('./panel/fotos_platillos.js'), import('./panel/prueba_conversacion.js')]).then(([F, P]) => F.unaVez('prueba_conversacion_v1', () => P.correrPrueba())).catch((err) => console.error('[prueba chat]', err.message)), 150000).unref?.();
 registerHostedRoutes(app, ctx, resolveTenant);
 registerAdminRoutes(app, wrap);
 registerEntrevistaRoutes(app, wrap);
