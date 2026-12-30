@@ -11,7 +11,7 @@ import { promisify } from 'node:util';
 import { config } from '../config.js';
 import * as pdb from '../prospectos/db.js';
 import { materialDe, fotosUtiles } from './material.js';
-import { escribir, ordenar, catalogar, retocar, revisar, textoMaterial, fotoClara } from './guion.js';
+import { escribir, ordenar, catalogar, retocar, revisar, textoMaterial, fotoClara, norm } from './guion.js';
 import { paraSalon, VIDEO, VIDEO_2 } from './belleza.js';
 import { acomodarPantallas, esSubtitulo, PANTALLAS_V } from './pantallas.js';
 import { anotacion, deGuion, objetivoDe, rechazar, revisarGuion, revisarPieza, SIN_REVISOR } from './revisor.js';
