@@ -2,7 +2,7 @@
 // video.timewins.ai"). Cada formato es una plantilla que hoy funciona ahí: 16 estilos de fotos del guion técnico (video_spec),
 // el video animado con fotos en sus variantes, y los montajes Recap y Vidrio roto. Los clips hechos con IA están apagados:
 // aquí las fotos solo se mueven con la cámara.
-import { estorba, hayCara, porId, tapa } from './caras.js';
+import { estorba, hayCara, porId, tapa, comoSale } from './caras.js';
 
 const E = (clave, nombre, efecto, letra, pista, tono, ritmo, min = 2) => ({ clave, nombre, tipo: 'video_spec', efecto, letra, pista, tono, ritmo, min });
 const M = (clave, nombre, letra, formato, entrada, ritmo, energia, tono) => ({ clave, nombre, tipo: 'motion', letra, formato, entrada, ritmo, energia, tono, min: 1 });
@@ -36,8 +36,11 @@ export const FORMATOS = [
   M('motion_moderna_v', 'Foto y cinta, formato vertical', 'moderna', '9:16', 'linea', 'medio', 'media', 'calida'),
 ];
 export const porClave = new Map(FORMATOS.map((f) => [f.clave, f]));
-/** Las que llenan la pantalla con la foto: con estas salen las primeras que ve el dueño (30-dic-2026: en "mesa" la foto era la octava parte de la pantalla). */
-export const FOTO_GRANDE = ['revelacion', 'enfoque', 'dinamico', 'elegante', 'profundidad', 'motion_rustica', 'motion_moderna_v'];
+/**
+ * Las que llenan la pantalla con la foto de principio a fin y llevan subtítulos: con estas salen las primeras que ve el dueño. Las animadas (motion) dejan
+ * un panel oscuro abajo desde la segunda escena, y en "profundidad" y "mesa" la foto va chica (30-dic-2026, al ver las de tres cafés).
+ */
+export const FOTO_GRANDE = ['dinamico', 'elegante', 'enfoque', 'revelacion', 'carrusel', 'bn_color'];
 const VOCES = ['es-US-Chirp3-HD-Aoede', 'es-US-Chirp3-HD-Despina', 'es-US-Chirp3-HD-Sulafat', 'es-US-Chirp3-HD-Charon', 'es-US-Chirp3-HD-Puck'];
 const suma = (s) => [...String(s)].reduce((t, c) => (t * 31 + c.charCodeAt(0)) >>> 0, 7);
 /** La misma voz todo el mes: es la voz del negocio. */
@@ -99,12 +102,12 @@ export const letrerosFuera = (p, clave, m) => { if (porClave.get(clave)?.tipo !=
 export function armarPieza(q, clave, m, { colores, voz } = {}) {
   const p = { ...q, escenas: q.escenas.map((e) => ({ ...e, voz: horasDichas(e.voz) })), cta: { ...q.cta, voz: horasDichas(q.cta?.voz) } };
   const f = porClave.get(clave), c = coloresVideo(colores), fotos = new Map(m.fotos.map((x) => [x.id, x]));
-  const url = (id) => fotos.get(id)?.url;
+  const url = (id, i = 0) => comoSale(fotos.get(id), clave, i)?.url;
   const contacto = p.dato || m.contacto || '';
   if (f.tipo === 'motion') return { tipo: 'motion', cuerpo: {
     formato: f.formato, voz: { voz_id: voz, tono: f.tono }, estilo: { letra: f.letra, entrada: f.entrada, ritmo: f.ritmo, musica: { energia: f.energia } },
     marca: { nombre: m.nombre, sitio: contacto, colores: [c.fondo, c.acento, c.texto, c.segundo], ...(m.logo ? { logo_url: m.logo } : {}) },
-    escenas: [...p.escenas.map((e, i) => ({ tipo: i === 0 ? 'gancho' : 'texto', texto: pegarSignos(e.pantalla), locucion: e.voz, foto: url(e.foto) })),
+    escenas: [...p.escenas.map((e, i) => ({ tipo: i === 0 ? 'gancho' : 'texto', texto: pegarSignos(e.pantalla), locucion: e.voz, foto: url(e.foto, i) })),
       // Sin logo, el cierre no decía de quién es.
       { tipo: 'cta', titular: p.cta.titulo, texto: p.cta.accion, locucion: p.cta.voz, ...(m.logo ? {} : { apoyo: [m.nombre, contacto].filter(Boolean).join(' · ') }) }],
   } };
@@ -119,7 +122,7 @@ export function armarPieza(q, clave, m, { colores, voz } = {}) {
   const sinLetrero = new Set(letrerosFuera(p, f.clave, m));
   const deFoto = p.escenas.map((e, i) => {
     const extra = f.min >= 4 ? p.escenas.map((x) => x.foto).filter((x) => x !== e.foto) : [];
-    const ids = [e.foto, ...(f.min >= 4 ? extra.slice(0, 3) : [])].map(url).filter(Boolean);
+    const ids = [e.foto, ...(f.min >= 4 ? extra.slice(0, 3) : [])].map((id) => url(id, i)).filter(Boolean);
     return { id: `s${i + 1}`, rol: i === 0 ? 'gancho' : i === p.escenas.length - 1 ? 'prueba' : 'beneficio', duracion: 3, locucion: e.voz, ...(sinLetrero.has(i) ? {} : { texto_pantalla: sinMarcas(e.pantalla) }),
       visual: { tipo: 'foto', media_url: ids[0], ...(ids.length > 1 ? { fotos: ids } : {}) } };
   });

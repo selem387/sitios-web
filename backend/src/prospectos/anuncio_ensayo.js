@@ -11,8 +11,8 @@ import { alLlegar, migrarAnuncio } from './anuncio.js';
 // 5 (30-dic-2026, Sebastián: "Sí, ármalo así."): la plática nueva con un café de verdad, solo hasta sus primeras tres publicaciones: cuántos minutos pasan hasta
 // la primera, si un cambio suyo entra en las que siguen y qué calidad tienen. No hace las otras 27: su tope es de 60 centavos.
 const RED = (que) => [{ texto: 'Sí', si: new RegExp(`¿Es est[ea] tu (?:página de )?${que}`) }, { texto: '1', si: new RegExp(`¿Cuál de est[oa]s es tu (?:página de )?${que}`) }, { texto: 'No tengo', si: new RegExp(`¿Cómo se llama tu (?:cuenta|página) de ${que}`) }];
-export const PLAN = { paso: 'ensayo-6', platicas: [
-  { cel: '0000000018', giro: 'cafeteria', que: 'la plática nueva con un café, hasta sus primeras publicaciones', varios: true, candidatos: ['Pistache Café', 'Manifesto Casa Tostadora', 'Café Impala', 'Kii\'wik Café', 'Café Orgánico Mérida'],
+export const PLAN = { paso: 'ensayo-7', platicas: [
+  { cel: '0000000019', giro: 'cafeteria', que: 'la plática nueva con un café, hasta sus primeras publicaciones', varios: true, candidatos: ['Bengala Kaffeehaus', 'Márago Coffee', 'Latte Quattro Sette', 'Café Impala', 'Kii\'wik Café', 'Café Orgánico Mérida'],
     dice: ['¡Hola! Lo quiero para mi negocio', { nombre: true }, { texto: 'Sí', si: /¿Ese es tu negocio\?/ }, { texto: '1', si: /Encontré varios/ }, ...RED('Instagram'), ...RED('Facebook')],
     platica: { tope: 0.6, solo_primeras: true, respuestas: ['Sí', 'Sí', 'No', 'Que el texto sea más corto y sin tantos hashtags', 'Sí', 'Sí', 'Sí', 'Esperar las 30'] } },
 ] };
