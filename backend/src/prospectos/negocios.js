@@ -1,11 +1,14 @@
 // Página "Negocios" (22-dic-2026, Sebastián: "necesitamos organizar un poco toda esta funcionalidad"). Reemplaza a
 // /arranque: una sola lista en websites.timewins.ai/negocios con cada negocio en la solapa de su etapa.
-//   Por revisar → Por enviar → Enviados → Interesados → Clientes, y aparte En preparación y Bajas.
+//   Por revisar → Por enviar → Enviados → Por llamar → Interesados → Clientes, y aparte En preparación y Bajas.
 // Reglas de Sebastián:
 // - "al listado de por enviar solamente están los que pasaron por el botón aprobar propuestas" (propuestas_aprobadas_en).
 //   Aprobar propuestas NO aprueba el envío ni manda nada. OJO: no es aprobado_en, que sí dispara el correo al negocio.
 // - Los negocios no se descartan; lo que se descarta son las propuestas. Si no queda ninguna, lo que sigue es generar más.
 // - "Atrasado" solo sale en el listado y dice con qué criterio (LIMITE, en días).
+// - Por llamar (30-dic-2026, Sebastián por voz: "poner el operador por llamada cuando el envío en frío no funciona", "después de, no sé, 48 horas de
+//   que no responde, lo pasamos a la cola [...] de llamada"): los de Enviados que llevan 48 horas sin contestar. Se calcula al leer: no hay
+//   nada que correr ni se le manda nada a nadie. En cuanto contesta, sale solo. Cada operador ve en su cola solo los que tiene asignados.
 // La etapa la calcula el sistema con lo que ya hay en la base. Esta página no manda ningún mensaje por su cuenta: "Enviar
 // Propuestas", "Enviar seguimiento" y "Enviar respuesta" abren WhatsApp con el texto escrito, igual que hacía /arranque.
 import * as pdb from './db.js';
@@ -17,8 +20,9 @@ import { NOMBRE_RED, redUnica } from './oferta.js';
 import { migrarRecorrido, pedir, cancelar, enRecorrido } from './recorrido.js';
 import { registrarPrueba } from '../mes/prueba.js';
 import { registrarEstudio } from '../mes/estudio/pagina.js';
-import { registrarOfertas } from '../mes/ofertas_confirmar.js';
-import { COLUMNAS, AJENO, NO_LIBERA, ajeno, cartel, liberar, puedeLiberar, tomar } from './asignacion.js';
+import { registrarOfertas, telefonoDe } from '../mes/ofertas_confirmar.js';
+import { COLUMNAS, AJENO, NO_LIBERA, ajeno, cartel, liberar, puedeLiberar, suyo, tomar } from './asignacion.js';
+import { EN } from './reporte_diario.js';
 
 const R = () => import('./rutas.js');
 /** Por dónde se le puede escribir a mano cuando su número no tiene WhatsApp (23-dic-2026, pedido de Yesica). Es el canal del envío. */
@@ -31,6 +35,8 @@ const DIA = 86400e3;
 export const LIMITE = { revisar: 2, listos: 1, enviados: 3, interesados: 1 };
 const SIN = { revisar: 'sin revisar', listos: 'sin enviar', enviados: 'sin respuesta', interesados: 'sin seguimiento' };
 export const MINIMO = 4; // cada negocio recibe por lo menos 4 propuestas
+/** Desde que salió el primer mensaje, sin respuesta, hasta que pasa a Por llamar. Un seguimiento no reinicia la cuenta. */
+export const LLAMAR_MS = 48 * 3600e3;
 /** Un despliegue corta la generación: pasado este tiempo ya no se dice que está en curso. */
 export const GENERANDO_MS = 60 * 60e3;
 
@@ -71,7 +77,8 @@ const porSalir = (f) => (f.calentamiento?.estado === 'comentado' && f.calentamie
 /**
  * Etapa de un negocio. f = fila de prospeccion.negocios con lo que agrega leer(): wa0 (primer WhatsApp), correo0, seguido
  * (último seguimiento), ultimo_de_ellos {texto, creado}, ultimo_nuestro, respondio, eligio {opcion, creado}, abrio, veces.
- * nv = cuántas propuestas tiene a la vista. → { e, desde, estado } (desde: null si no hay una fecha real; no se inventa).
+ * primero_en = cuándo salió de verdad el primer mensaje (enviado_en es cuándo se anotó). nv = cuántas propuestas tiene a la vista.
+ * → { e, desde, estado, llamar? } llamar: cuándo se le escribió, si ya le toca llamada (sigue siendo de Enviados, con otra solapa). (desde: null si no hay una fecha real; no se inventa).
  */
 export function etapaDe(f, nv, { ahora = new Date() } = {}) {
   if (f.baja) return { e: 'bajas', desde: null, estado: 'Pidió la baja' };
@@ -90,8 +97,10 @@ export function etapaDe(f, nv, { ahora = new Date() } = {}) {
     return { e: 'interesados', desde: max(f.respondio, f.eligio?.creado, ellos?.creado, f.ultimo_nuestro, f.seguido), estado };
   }
   if (enviado) {
-    if (!f.wa0 || !['manual', 'enviado'].includes(f.wa0.estado)) return { e: 'enviados', desde: max(enviado, f.seguido), sinWa: true, estado: `No tiene WhatsApp: se le escribió por ${porDonde(f)}${f.abrio || f.abrio_sin ? `. ${textoAbrio(f)}` : ''}` };
-    return { e: 'enviados', desde: max(enviado, f.seguido), estado: textoAbrio(f) };
+    // Los del anuncio y los de una agencia van por otro camino: escribieron ellos o los atiende su agencia.
+    const primero = fecha(f.primero_en) || enviado, llamar = !f.anuncio_en && !f.agencia && ahora - primero >= LLAMAR_MS ? { llamar: primero } : {};
+    if (!f.wa0 || !['manual', 'enviado'].includes(f.wa0.estado)) return { e: 'enviados', ...llamar, desde: max(enviado, f.seguido), sinWa: true, estado: `No tiene WhatsApp: se le escribió por ${porDonde(f)}${f.abrio || f.abrio_sin ? `. ${textoAbrio(f)}` : ''}` };
+    return { e: 'enviados', ...llamar, desde: max(enviado, f.seguido), estado: textoAbrio(f) };
   }
   const generando = f.generando_desde && ahora - new Date(f.generando_desde) < GENERANDO_MS;
   if (generando) return { e: 'preparacion', desde: null, estado: 'Armando propuestas nuevas', fase: 'armando' };
@@ -131,7 +140,7 @@ export const SQL_NEGOCIOS = `SELECT n.*,
       (SELECT max(k.creado) FROM prospeccion.clics k WHERE k.negocio_id = n.id AND k.tipo IN ('seguimiento_manual','respuesta_manual'))) AS seguido,
     (SELECT json_build_object('texto', m.texto, 'creado', m.creado) FROM prospeccion.wa_mensajes m WHERE m.negocio_id = n.id AND m.de = 'prospecto' ORDER BY m.creado DESC, m.id DESC LIMIT 1) AS ultimo_de_ellos,
     (SELECT max(m.creado) FROM prospeccion.wa_mensajes m WHERE m.negocio_id = n.id AND m.de <> 'prospecto') AS ultimo_nuestro,
-    env.enviado_en,
+    env.enviado_en, env.primero_en,
     ${SQL_MES},
     (SELECT min(r.creado) FROM prospeccion.revision_auto r WHERE r.negocio_id = n.id AND r.token = n.token AND NOT r.prueba) AS primera_revision,
     least((SELECT min(m.creado) FROM prospeccion.wa_mensajes m WHERE m.negocio_id = n.id AND m.de = 'prospecto'),
@@ -142,7 +151,7 @@ export const SQL_NEGOCIOS = `SELECT n.*,
     (SELECT min(k.creado) FROM prospeccion.clics k WHERE k.negocio_id = n.id AND k.tipo = 'ver' AND k.codigo IS NULL AND env.sin_codigo AND k.creado >= env.enviado_en) AS abrio_sin,
     (SELECT count(*)::int FROM prospeccion.clics k WHERE k.negocio_id = n.id AND k.tipo = 'ver' AND k.codigo IS NULL AND env.sin_codigo AND k.creado >= env.enviado_en) AS veces_sin
   FROM prospeccion.negocios n
-  LEFT JOIN LATERAL (SELECT min(v.creado) AS enviado_en, bool_and(v.detalle->>'codigo' IS NULL) AS sin_codigo FROM prospeccion.envios v WHERE v.negocio_id = n.id AND v.paso = 0
+  LEFT JOIN LATERAL (SELECT min(v.creado) AS enviado_en, min(${EN}) AS primero_en, bool_and(v.detalle->>'codigo' IS NULL) AS sin_codigo FROM prospeccion.envios v WHERE v.negocio_id = n.id AND v.paso = 0
     AND ((v.canal = 'whatsapp' AND v.estado IN ('manual','enviado')) OR (v.canal IN (${SQL_MEDIOS}) AND v.estado = 'enviado'))) env ON true
   WHERE (n.token IS NOT NULL OR n.generando_desde IS NOT NULL OR n.estado IN ('autorizado','construyendo') OR n.revision_estado = 'fallo')`;
 
@@ -164,7 +173,7 @@ const FRECUENCIA = { diario: 'Una publicación diaria', tres: '3 publicaciones p
 const pideFotos = async () => (await import('./automaticos.js')).encendido('pedir_fotos').catch(() => false);
 const aviso9 = async () => (await import('./automaticos.js')).encendido('aviso9').catch(() => false);
 /** Lo que la página necesita de un negocio (nada más: sin correos, tokens ni datos de cobro). */
-export async function paraPagina(f, { ahora = new Date(), operadora = null, libera = false, q = pdb.q } = {}) {
+export async function paraPagina(f, { ahora = new Date(), operadora = null, libera = false, cola = true, q = pdb.q } = {}) {
   const { visibles, paraNegocio } = await R();
   const A = await import('./arranque.js');
   const O = await import('./operadora.js');
@@ -198,6 +207,8 @@ export async function paraPagina(f, { ahora = new Date(), operadora = null, libe
     else if (f.prueba || await aviso9()) { x.nuevo = 1; if (x.mes?.estado) x.mes = { ...x.mes, estado: x.mes.estado.replace('Se envían un día después de sus propuestas', 'Van en la misma liga que sus propuestas') }; }
   }
   if (et.e === 'enviados') Object.assign(x, { cel: conMas(cel), texto: textoSeguimiento(f), mano: f.wa0?.manual === 'true' ? 1 : 0 });
+  // Le toca llamada: otra solapa, con su teléfono. El que nadie tiene asignado sigue en Enviados para los operadores; en Por llamar solo lo ve la general.
+  if (et.llamar && cola) { const t = await telefonoDe(f, { q }); Object.assign(x, { e: 'llamar', cuando: cuando(et.llamar), tel: { n: t.numero ? `+52 ${t.numero}` : '', l: t.llamar || '', duda: t.duda, mapa: t.mapa } }); }
   // Este se copia y se pega en sus redes: no hay un momento de envío, así que su liga con código ya va en el texto.
   if (et.sinWa) { x.texto = ponerCodigo(x.texto, f.folio, await codigoFijo(f, { canal: 'redes', paso: 1, q })); const r = await (await import('./sin_whatsapp.js')).redesDe(f).catch(() => ({})); Object.assign(x, { sinWa: 1, cel: '', otroMano: f.otro_medio ? 1 : 0, redes: [['Instagram', r.instagram && !/^https?:/.test(r.instagram) ? `https://www.instagram.com/${String(r.instagram).replace(/^@/, '')}/` : r.instagram], ['Messenger', r.messenger]].filter(([, l]) => /^https:\/\//.test(l || '')) }); }
   if (et.e === 'interesados') Object.assign(x, { cel: conMas(cel), m: f.ultimo_de_ellos?.texto ? String(f.ultimo_de_ellos.texto).slice(0, 1500) : '' });
@@ -219,7 +230,7 @@ export async function leerNegocios({ q = pdb.q, ahora = new Date(), cuenta = nul
     return nombres.get(correo);
   };
   const out = [];
-  for (const f of filas) out.push(await paraPagina(f, { ahora, operadora, q, libera: puedeLiberar(cuenta) }));
+  for (const f of filas) out.push(await paraPagina(f, { ahora, operadora, q, libera: puedeLiberar(cuenta), cola: suyo(f, cuenta) }));
   // Los que nacen en el chat. Si esa base no contesta, la lista sale sin ellos.
   out.push(...await (chat || (async () => (await import('./negocios_chat.js')).leerChat({ cuenta, ahora })))().catch((e) => { console.error('[negocios] chat', e.message); return []; }));
   return out.sort((a, b) => (b.tarde ? 1 : 0) - (a.tarde ? 1 : 0) || (b.d ?? -1) - (a.d ?? -1) || a.n.localeCompare(b.n, 'es'));

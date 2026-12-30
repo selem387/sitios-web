@@ -81,7 +81,8 @@ export function propuestasVisibles(n) {
   return v;
 }
 
-const EN = `coalesce(CASE WHEN v.detalle->>'enviado' ~ '^\\d{4}-\\d{2}-\\d{2}T' THEN (v.detalle->>'enviado')::timestamptz END, v.creado)`;
+/** Cuándo salió de verdad un envío v: el que estuvo en la fila se anotó antes. */
+export const EN = `coalesce(CASE WHEN v.detalle->>'enviado' ~ '^\\d{4}-\\d{2}-\\d{2}T' THEN (v.detalle->>'enviado')::timestamptz END, v.creado)`;
 /** Envíos de la oferta (paso 0) entre inicio y fin: WhatsApp, correo, Instagram y Messenger. */
 export async function enviosEntre(inicio, fin, { q = pdb.q } = {}) {
   const r = await q(`SELECT v.negocio_id, v.canal, v.estado, ${EN} AS en, n.nombre, n.opciones, n.ocultas
