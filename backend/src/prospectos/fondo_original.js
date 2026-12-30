@@ -569,3 +569,32 @@ export async function fondoOriginalUnaVez({ clave = 'fondo_original_aplicado_30d
   L(`${errores.length ? 'terminó con errores' : 'listo'}; en las siguientes miradas, ${mas} archivos más`);
   return { ...r, segunda: mas, mapa };
 }
+
+/** Dos fotos distintas del mismo plato, o la foto entera y su acercamiento, que a la vista son la misma (las vio el revisor en las propuestas ya cambiadas):
+ * se queda la del platillo `queda` y en la otra va el relleno. Solo donde salen las dos. */
+export const PARECIDAS = [
+  { token: 'xKbcllEdG2xe', alt: 'Tacos con salsas en botella', queda: 'Taco al pastor con lechuga, crema y tomate' }, // Taquería Los Arcos
+  { token: 'QxTpxu6RxqN8', alt: 'Bebida con donut en forma de oso', queda: 'Bebida fría con donut de oso' }, // Kadus Café
+  { token: 'qryhBxOPoqxo', alt: 'Sándwich de mariscos servido en pan baguette', queda: 'Sándwich de mariscos' }, // Mariscos de Mazatlán
+];
+export function sinParecidas(html, { alt, queda }, negocio = null) {
+  let s = String(html || '');
+  const van = imagenesEn(s).filter((o) => o.tipo === 'img' && !exenta(o)).map((o) => ({ o, alt: sinEsc(attr(o.el.attrs, 'alt') || '').trim() }));
+  if (!van.some((x) => x.alt === queda)) return s;
+  for (const { o } of van.filter((x) => x.alt !== queda && x.alt.startsWith(alt)).reverse()) s = s.slice(0, o.el.start) + rellenoFoto(s.slice(o.el.start, o.el.openEnd), palabraRelleno(s, o.el.start, negocio), { fondo: esFotoDeFondo(s, s.slice(o.el.start, o.el.openEnd)) }) + s.slice(o.el.openEnd);
+  return s === html ? s : conCssRelleno(s);
+}
+export async function sinParecidasUnaVez({ clave = 'fondo_original_parecidas_30dic', dir = null, lista = PARECIDAS, negocioDe = null } = {}) {
+  if (!pdb.activo() || await marcada(clave)) return null;
+  const donde = dir || (await import('../generador/propuestas_html.js')).DIR_PROPUESTAS;
+  let n = 0;
+  for (const x of lista) for (const f of (await fs.readdir(path.join(donde, x.token)).catch(() => [])).filter((y) => /^[A-Z]{1,2}\d?\.html/.test(y) && !/\.tmp30$/.test(y))) {
+    const ruta = path.join(donde, x.token, f), html = await fs.readFile(ruta, 'utf8'), st = await fs.stat(ruta), nuevo = sinParecidas(html, x, { giro: 'restaurante', ...negocioDe });
+    if (nuevo === html) continue;
+    await escribir(ruta, nuevo); await fs.utimes(ruta, st.atimeMs / 1000, (st.mtimeMs + 2) / 1000); n++;
+    L(`parecidas ${x.token}/${f}: relleno en "${x.alt}"`);
+  }
+  await marcar(clave);
+  L(`parecidas: ${n} archivos`);
+  return n;
+}
