@@ -131,6 +131,8 @@ export function textosDe(giro) {
 
 /* ---------------- Entender lo que contesta ---------------- */
 
+/** Con una pregunta abierta sobre sus redes o sus publicaciones, "me equivoqué", "no quiero" o "cancelar" contestan esa pregunta. */
+const yaNoQuiereNada = (texto) => noQuiere(texto) && !/^(?:(?:me |fue )?(?:me )?equivoque|no(?: lo)? quiero|cancelar?(?:lo)?|no gracias)\b(?! de numero)/.test(plano(texto));
 const SOLO_LO_QUIERE = /^(?:(?:hola+|buen(?:os|as)?(?: (?:dias?|tardes?|noches?))?|que tal|ok|okay|si|claro|va|por favor|gracias|me interesa|me gustaria|(?:yo )?(?:si )?(?:lo|la|las|los) quiero|quiero (?:uno|una|esto|el mio|la mia|mas informacion|informacion|info|saber mas)|(?:mas )?info(?:rmacion|rmes)?|para mi (?:cafe|negocio|cafeteria|restaurante?|restaurant|taqueria|cocina|salon(?: de (?:belleza|unas))?|estetica|peluqueria|barberia|spa)|como (?:le hago|funciona|es)|precio|cuanto cuesta|vi (?:el|su|tu) anuncio)\s*)+$/;
 /** El primer mensaje, sin ningún nombre: "Hola, lo quiero para mi café". */
 export const soloLoQuiere = (texto, textos = []) => { const t = plano(texto); return !t || textos.some((x) => plano(textoDe(x)) === t) || SOLO_LO_QUIERE.test(t); };
@@ -263,7 +265,8 @@ async function contestar(a, m, aj, { mandar, pedir = null, buscar = buscarEnGoog
   const tocado = tocoDe(a, m);
   if (haciendo && tocado?.[0] === 'neg') return tocado[1] === 'no' && !a.platica?.muestra?.vistas?.length ? persona('primero dijo que sí era su negocio y después tocó "No"') : null;
   const adios = async () => { await poner(a.id, { estado: 'no_quiere', motivo: 'dijo que no' }); await avisa(`Del anuncio, ${a.opciones?.[0]?.nombre || a.dicho}: ya no quiere que se le escriba. Dijo: "${texto.slice(0, 200)}"`); return di(T.adios); };
-  if (haciendo && !otroNegocio && !(noQuiere(texto) && !yaEsTodo(texto))) {
+  const despide = a.platica?.muestra?.espera || enRedes(a) ? yaNoQuiereNada : noQuiere;
+  if (haciendo && !otroNegocio && !(despide(texto) && !yaEsTodo(texto))) {
     if (await contestarRedes(a, m, texto, { di, escribio, persona, adios, pedir, ...redes })) return null;
     if (await contestarMuestra(a, m, texto, { ...(await (await P()).deMuestra(a, { mandar, avisar })), persona, pedir, adios })) return null;
   }
