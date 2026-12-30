@@ -290,6 +290,13 @@ export function conFondoOriginal(html, mapa, { libres = [], misma = (a, b) => a 
   for (const l of lugares) l.nombre = l.png && l.o.tipo === 'img' && conNombre(s, l.o);
   // Un lugar de adorno (portada, cierre) que no nombra el platillo puede llevar cualquier otra foto del negocio que no salga ya.
   const nombrada = (l) => { if (l.nombre) return true; const t = llano(attr(s.slice(l.o.el.start, l.o.el.openEnd).replace(/^<img/i, '<x'), 'alt') || ''), sec = [...l.o.ancestros].reverse().find((a) => /^(?:section|header|footer)$/.test(a.name) && a.end != null); return !!t && !!sec && llano(texto(s.slice(sec.start, sec.end))).includes(t); };
+  // Si no queda ninguna libre, la portada toma una de la galería (mejor la del local) y el relleno va en la galería, no en la portada (Impala CG).
+  const deImg = (l, a) => attr(s.slice(l.o.el.start, l.o.el.openEnd).replace(/^<img/i, '<x'), a) || '';
+  const deGaleria = (l) => {
+    const van = lugares.filter((k) => !k.png && k.cuenta && !k.relleno && k.o.tipo === 'img' && !es(k.crudo) && k.o.el.start > l.o.el.start && !nombrada(k)
+      && k.o.ancestros.some((a) => a.end != null && !/^(?:main|body|html)$/.test(a.name) && !(a.start < l.o.el.start && a.end > l.o.el.start) && lugares.filter((x) => x.cuenta && x.o.tipo === 'img' && x.o.el.start > a.start && x.o.el.start < a.end).length >= 8));
+    return van.find((k) => /fachada|letrero|interior|terraza|local\b/i.test(deImg(k, 'alt'))) || van.at(-1);
+  };
   const repetidas = [], quedan = [], turno = (l) => (!l.png ? 0 : l.o.tipo !== 'img' ? 1 : l.nombre ? 2 : 3);
   for (const l of lugares) if (l.png && mapa.get(l.crudo).relleno && l.o.tipo === 'img') { if (nombrada(l)) l.relleno = true; else l.otra = true; } // no tiene un encuadre que sirva
   // Se acomodan por turno: lo que no era PNG no se toca, luego los platillos con nombre. Cada una se compara con todas las que ya quedaron.
@@ -301,6 +308,8 @@ export function conFondoOriginal(html, mapa, { libres = [], misma = (a, b) => a 
       else {
         const f = l.o.tipo === 'img' && !nombrada(l) && libres.find((x) => !choca(base(x.url)) && !lugares.some((k) => k !== l && k.cuenta && misma(k.final, base(x.url))));
         if (f) { l.usa = f; l.final = base(f.url); quedan.push(l); continue; }
+        const g = l.o.tipo === 'img' && !nombrada(l) && deGaleria(l);
+        if (g) { g.relleno = true; l.usa = { url: claveUrl(g.o.src), alt: deImg(g, 'alt'), ancho: deImg(g, 'width'), alto: deImg(g, 'height') }; l.final = g.crudo; quedan.push(l); continue; }
         repetidas.push(l.crudo); if (l.o.tipo === 'img') { l.relleno = true; continue; }
       }
     }
@@ -309,7 +318,10 @@ export function conFondoOriginal(html, mapa, { libres = [], misma = (a, b) => a 
   const cambios = new Map();
   const poner = (tag, de, f) => tag.replace(/(?:(?:https?:)?\/\/|(?:\.\.)?\/chat\/)[^\s"',()&;]+/g, (u) => (base(u) === de ? f.url + (u.match(/\?w=\d+/) || [''])[0] : u));
   for (const l of lugares) {
-    if (!l.png) continue;
+    if (!l.png) {
+      if (l.relleno) cambios.set(l.o.el.start, [l.o.el.openEnd, rellenoFoto(s.slice(l.o.el.start, l.o.el.openEnd), palabraRelleno(s, l.o.el.start, negocio))]);
+      continue;
+    }
     const { o } = l, m = l.usa || mapa.get(l.crudo);
     let tag = cambios.get(o.el.start)?.[1] || s.slice(o.el.start, o.el.openEnd);
     tag = poner(tag, l.crudo, m);
@@ -477,7 +489,7 @@ async function preparar({ dir, dirChat, respaldo }) {
   const misma = (a, b) => a === b || (huella.has(a) && huella.has(b) && mismaFoto(huella.get(a), huella.get(b))) || casiIgual(zona.get(a), zona.get(b));
   const opciones = async (token) => {
     const n = negocios.find((x) => x.token === token), e = deToken.get(token);
-    return { misma, negocio: n ? { giro: n.giro, tipo: n.tipo, nombre: n.nombre } : null, libres: !e ? [] : assets.filter((a) => a.entrevista_id === e && a.usar && a.origen !== 'dueno' && /^foto_(?:local|trabajo|producto)$/.test(a.analisis?.tipo || '') && !a.analisis.es_captura && a.analisis.calidad === 'buena' && a.analisis.contenido?.url)
+    return { misma, negocio: n ? { giro: n.giro, tipo: n.tipo, nombre: n.nombre } : null, libres: !e ? [] : assets.filter((a) => a.entrevista_id === e && a.usar && a.origen !== 'dueno' && /^foto_(?:local|trabajo|producto)$/.test(a.analisis?.tipo || '') && !a.analisis.es_captura && a.analisis.calidad === 'buena' && a.analisis.contenido?.url && !/\b(?:textos?|cartel|anuncio|flyer|promoci[oó]n|presentaci[oó]n)\b/i.test(a.analisis.descripcion || '')) // sin letras de una publicación encima
       .map((a) => ({ url: a.analisis.contenido.url, ancho: a.analisis.contenido.ancho, alto: a.analisis.contenido.alto, alt: a.analisis.descripcion || '' })) };
   };
   return { vivos, assets, conSf, paginas, negocios, mapa: elegido, crudo: mapa, enUso, opciones };
@@ -485,7 +497,7 @@ async function preparar({ dir, dirChat, respaldo }) {
 
 /** Ensayo, una vez: busca las originales y deja una copia ya cambiada de cada propuesta de los negocios en /p/F30<token>/<letra>, para
  * verlas antes. No toca ninguna propuesta. */
-export async function ensayoUnaVez({ clave = 'fondo_original_ensayo4_30dic', dir = null, dirChat = DIR_CHAT(), respaldo = DIR_RESPALDO() } = {}) {
+export async function ensayoUnaVez({ clave = 'fondo_original_ensayo5_30dic', dir = null, dirChat = DIR_CHAT(), respaldo = DIR_RESPALDO() } = {}) {
   if (!pdb.activo() || await marcada(clave)) return null;
   const donde = dir || (await import('../generador/propuestas_html.js')).DIR_PROPUESTAS;
   const { assets, paginas, negocios, mapa, crudo: sinElegir, enUso, opciones } = await preparar({ dir: donde, dirChat, respaldo });
