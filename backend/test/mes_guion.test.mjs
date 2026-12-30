@@ -66,7 +66,9 @@ test('30 publicaciones: usa los 21 formatos en uso antes de repetir y nunca dos 
 test('una cuenta larga no se corta en el cierre: va el nombre (Escargot, 30-dic-2026)', () => {
   const de = (x) => armarPieza(p(), 'bn_color', { ...m, ...x }).cuerpo, larga = de({ nombre: 'Escargot Panadería Artesanal', contacto: '@escargotpanaderiaartesanal' });
   assert.equal(larga.escenas.at(-1).visual.datos.dato, 'Escargot Panadería Artesanal'); assert.equal(larga.cta.dato, 'Escargot Panadería Artesanal');
-  for (const c of ['@burgersol', 'Calle 53 504, Centro', '999 123 4567', '']) assert.equal(de({ contacto: c }).escenas.at(-1).visual.datos.dato, c);
+  for (const c of ['@burgersol', '@la_trattoria_di_lili', '@taqueria.el.tio.luis', '@cafeorganicomerida', 'Calle 53 504, Centro', '999 123 4567', '']) assert.equal(de({ contacto: c }).escenas.at(-1).visual.datos.dato, c);
+  assert.equal(de({ contacto: '@MAREQUEBURGERMERIDA', whatsapp: '9991234567' }).cta.dato, '999 123 4567'); assert.equal(de({ contacto: '@escargotpanaderiaartesanal', nombre: 'EscargotPanaderiaArtesanal' }).cta.dato, '');
+  const sinLogo = armarPieza(p(), 'motion_moderna', { ...m, logo: null, nombre: 'Escargot Panadería Artesanal', contacto: '@escargotpanaderiaartesanal' }); assert.equal(sinLogo.cuerpo.escenas.at(-1).apoyo, 'Escargot Panadería Artesanal');
 });
 
 test('cada formato arma un pedido completo con las fotos y los colores del negocio, sin imágenes de IA', () => {

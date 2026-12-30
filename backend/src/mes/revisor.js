@@ -137,9 +137,7 @@ ${NO_SON}\n\nCRITERIOS\n${enLista(criterios)}\n\n${COMO}`;
   // El que mira a veces ve cortadas letras que están completas: si al leerlas otra vez salen las palabras enteras, no hay falla.
   const enteras = (x) => { const t = plano(x.lee); return t.length > 3 && enPantalla.some((y) => plano(y) && t.includes(plano(y))); };
   // Y a veces marca la voz por un número o un signo: si se oyen casi todas las palabras del guion, la voz está bien.
-  // El nombre propio y las horas se transcriben de otra forma ("Scargot", "8:00"): no cuentan. Por eso se hacían dos videos de más (Escargot, 30-dic-2026).
-  const sinContar = new Set(plano(`${m.nombre} una cuatro cinco seis siete ocho nueve diez once doce media cuarto quince treinta`).split(' '));
-  const oidas = new Set(plano(oido).split(' ')), guion = plano(`${p.escenas.map((e) => e.voz).join(' ')} ${p.cta.voz}`).split(' ').filter((w) => w.length > 3 && !sinContar.has(w)), parte = guion.length ? guion.filter((w) => oidas.has(w)).length / guion.length : 1, dicha = parte >= 0.85;
+  const oidas = new Set(plano(oido).split(' ')), guion = plano(`${p.escenas.map((e) => e.voz).join(' ')} ${p.cta.voz}`).split(' ').filter((w) => w.length > 3), parte = guion.length ? guion.filter((w) => oidas.has(w)).length / guion.length : 1, dicha = parte >= 0.85;
   const ciertas = await confirmar(fallas.filter((f) => f.criterio !== 'voz' || !dicha || vistas.some((t) => /la voz/.test(t))), contenido, { pedir, log, sirve: (f, x) => f.criterio !== 'legible' || !/cort|complet|falta/i.test(f.falla) || !enteras(x) });
   // Que se oiga otra cosa lo dice la cuenta de palabras, no una opinión (28-dic-2026: dio por bueno el video de otra publicación). Los montajes acortan la voz: por eso basta con el 40%.
   if (oido && parte < 0.4 && !ciertas.some((f) => f.criterio === 'voz')) ciertas.push({ criterio: 'voz', cita: '', falla: `se oye otra cosa: solo el ${Math.round(parte * 100)}% de lo escrito` });
