@@ -18,6 +18,7 @@ export async function enTransaccion(f) {
     return r;
   } catch (err) { await c.query('ROLLBACK').catch(() => {}); throw err; } finally { c.release(); }
 }
+export const conexion = () => pool().connect();
 
 export async function migrar() {
   await ensureDatabase(DB);
