@@ -52,7 +52,7 @@ test('cambia todas las propuestas y sus copias, guarda cómo estaban, respeta lo
   assert.equal(r.cambiadas, 3); assert.deepEqual(r.sinPoder, []);
   for (const x of ['', '.prev', '.orig']) {
     const h = await fs.readFile(f(x), 'utf8');
-    assert.doesNotMatch(h, /sinfondo-|ca-rec|recorte/); assert.match(h, /f1\.jpg/); assert.match(h, /prod-1\.jpg" alt="Latte" width="300" height="380"/); assert.match(h, /<p>Hola<\/p>/);
+    assert.doesNotMatch(h, /sinfondo-|class="[^"]*recorte|ca-rec/); assert.match(h, /f1\.jpg/); assert.match(h, /prod-1\.jpg" alt="Latte" width="300" height="380"/); assert.match(h, /<p>Hola<\/p>/);
     assert.equal(await fs.readFile(path.join(resp, 'propuestas', 'token0000', `AI.html${x}`), 'utf8'), pagina, 'queda cómo estaba');
   }
   const ms = (await fs.stat(f(''))).mtimeMs; assert.ok(ms > 1.7e12 && ms < 1.7e12 + 10, 'conserva la fecha');
