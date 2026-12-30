@@ -179,12 +179,15 @@ Un cuadro a media transición, una palabra a medio aparecer, los bordes propios 
   if (l.length) {
     const c = await pedir({ system: (m.belleza ? (t) => paraSalon(t, VIDEO_2) : String)(`Otro revisor marcó fallas en un video y suele equivocarse. Mira los cuadros con calma, una falla a la vez.
 - lee: lo que de verdad se lee en ese lugar del cuadro, letra por letra.
+- nombra: el producto o servicio concreto que dice el texto de ese cuadro, copiado tal cual; vacío si no nombra ninguno (una dirección, una hora, una pregunta o una invitación no nombran ninguno).
 - cierta: true solo si la falla se ve sin ninguna duda. Si las letras están completas, aunque queden cerca de una orilla, sobre una franja o sobre la foto, es false. Los subtítulos que salen de dos o tres palabras no son falla.
 - Que el texto nombre algo que la foto no muestra es cierta solo si nombra un platillo o producto concreto y ese cuadro muestra claramente otro. Una pregunta, una invitación, una broma, un horario o un momento del día no tienen que verse en la foto, y que lo que se ve no sea típico de esa hora no es falla.${m.vegano ? ' El negocio es vegano: lo que parece carne es vegetal.' : ''}`),
       contenido: [...imgs, { type: 'text', text: `Fallas marcadas:\n${l.map((x, i) => `${i + 1}. ${x?.falla || x}`).join('\n')}` }],
-      schema: { type: 'object', required: ['revision'], properties: { revision: { type: 'array', items: { type: 'object', required: ['numero', 'lee', 'cierta'], properties: { numero: { type: 'number' }, lee: { type: 'string' }, cierta: { type: 'boolean' } } } } } }, max_tokens: 900, timeoutMs: 90000 }).catch(() => null);
+      schema: { type: 'object', required: ['revision'], properties: { revision: { type: 'array', items: { type: 'object', required: ['numero', 'lee', 'cierta'], properties: { numero: { type: 'number' }, lee: { type: 'string' }, nombra: { type: 'string' }, cierta: { type: 'boolean' } } } } } }, max_tokens: 900, timeoutMs: 90000 }).catch(() => null);
     const v = Array.isArray(c?.data?.revision) ? c.data.revision : null;
-    if (v) l = l.filter((_, i) => v.find((y) => Number(y.numero) === i + 1)?.cierta !== false);
+    // "La calle 37" sobre un platillo no es mentira: si no nombra nada que se pueda comparar con la foto (o lo que dice que nombra no está escrito), se anota y sale (Kiiwik, 30-dic-2026).
+    const escrito = norm(p.escenas.flatMap((e) => [e.pantalla, e.voz]).join(' ')), nada = (x) => typeof x?.nombra === 'string' && !norm(x.nombra).split(' ').some((w) => w.length > 3 && escrito.includes(w));
+    if (v) l = l.map((x, i) => ({ x, y: v.find((y) => Number(y.numero) === i + 1) })).filter(({ y }) => y?.cierta !== false).map(({ x, y }) => (x?.tipo === 'foto_no_corresponde' && nada(y) ? { ...x, tipo: 'forma' } : x));
     if (!l.length) return { ok: true, motivos: [], falso: false };
   }
   // Solo se rechaza lo que sería mentira: nombrar algo que la foto no es. Lo de forma queda anotado para el equipo: los textos y los
