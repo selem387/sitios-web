@@ -53,7 +53,7 @@ export const cuerpoMuestra = (destino, texto, tarjetas) => ({ from: `+${FROM()}`
 
 export const CUENTA_MUESTRA = 'prueba.muestra';
 /** Las cinco de la muestra: comida y local, cada una con otro diseño. */
-export const DIAS_MUESTRA = [4, 2, 6, 14, 8];
+export const DIAS_MUESTRA = [4, 2, 6, 14, 3];
 const CLAVE = 'muestra_carrusel_30dic', CLAVE_ENVIO = 'muestra_carrusel_30dic_envio';
 const config = async (clave) => { await pdb.q(`CREATE TABLE IF NOT EXISTS prospeccion.config (clave text PRIMARY KEY, valor text NOT NULL, actualizado timestamptz NOT NULL DEFAULT now())`); return (await pdb.q('SELECT valor FROM prospeccion.config WHERE clave=$1', [clave])).rows[0]?.valor || null; };
 
@@ -157,7 +157,7 @@ export function registrarMuestra(app, operador, { mismoSitio = null } = {}) {
     return c.html(paginaSuelta('Muestra del primer mensaje', `<h1>Muestra del primer mensaje</h1><p>Así le llegaría a un negocio. Es una copia de Mare Que Burger: no se le manda nada a ningún negocio ni a Meta.</p>${aviso ? `<p role="status"><b>${esc(aviso)}</b></p>` : ''}
 ${vistaCelular(a)}
 <p>En la muestra por WhatsApp cada tarjeta trae solo "${BOTONES[0]}": Meta permite el segundo botón cuando apruebe la plantilla.</p>
-${e ? `<p><b>Se mandó el ${esc(hora(e.en))} al celular que termina en ${SEBASTIAN.slice(-4)}.</b> ${esc(DICE[e.estado] || 'WhatsApp todavía no confirma que llegó.')}</p>` : v.abierta ? `<p>Se manda una sola vez, al celular que termina en ${SEBASTIAN.slice(-4)}. Se puede hasta el ${esc(hora(v.hasta))}.</p><form method="post" action="/negocios/muestra"><button class="b1">Mandar la muestra a ese WhatsApp</button></form>` : `<p>Para mandarla, primero hay que escribirle a Intiviso por WhatsApp desde el celular que termina en ${SEBASTIAN.slice(-4)}.</p>`}`), 200, sin);
+${e ? `<p><b>Se mandó el ${esc(hora(e.en))} al celular que termina en ${SEBASTIAN.slice(-4)}.</b> ${esc(DICE[e.estado] || 'WhatsApp todavía no confirma que llegó.')}</p>` : v.abierta ? `<p>Se manda una sola vez, al celular que termina en ${SEBASTIAN.slice(-4)}. Se puede hasta el ${esc(hora(v.hasta))}</p><form method="post" action="/negocios/muestra"><button class="b1">Mandar la muestra a ese WhatsApp</button></form>` : `<p>Para mandarla, primero hay que escribirle a Intiviso por WhatsApp desde el celular que termina en ${SEBASTIAN.slice(-4)}.</p>`}`), 200, sin);
   };
   app.get('/negocios/muestra', async (c) => (await solo(c)).res || pinta(c));
   app.post('/negocios/muestra', async (c) => {
