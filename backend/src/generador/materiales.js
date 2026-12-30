@@ -33,7 +33,6 @@ const PROMPT = (negocio, reglas = instrucciones('nombres')) => `Analiza esta ima
  "contenido": {"x":0,"y":0,"w":1,"h":1},    // caja del contenido útil SIN barras del sistema/navegador/app ni márgenes vacíos, en fracciones 0-1 de ancho y alto
  "logo": {"x":..,"y":..,"w":..,"h":..} | null, // caja ajustada SOLO del logotipo DE ESTE NEGOCIO (símbolo + nombre "${negocio || ''}"); null si no aparece. Fotos de perfil, avatares o logos de otras personas o empresas NO cuentan
  "personas": boolean,                      // hay personas como tema de la imagen
- "aislable": boolean,                      // un solo producto EN SU ENVASE o para llevar (bebida en vaso o botella, frasco, caja, bolsa, artículo), sin personas, que se vería bien recortado sin fondo. NUNCA comida servida en plato, molcajete, tabla o mesa: un platillo servido se muestra con su fondo (false)
  "productos": [{"nombre":"", "x":..,"y":..,"w":..,"h":..}], // SOLO en menús/flyers: fotos de producto individuales (máx 6). Producto COMPLETO a lo ancho con margen; en vasos solo se corta por abajo. Nombre como aparece en el menú
  "menu": [{"seccion":"", "items":[{"nombre":"", "descripcion":"", "precio":""}]}] | null, // si es menú, catálogo o lista de precios: transcribe TODO tal cual, precios con $
  "resena": {"nombre":"", "texto":""} | null, // si es captura de reseña: quién la escribió y el texto tal cual
@@ -113,17 +112,6 @@ async function nombrarFotos(analisis, brief = {}) {
     faltan[i].r.nombre = n; faltan[i].r.articulo = art;
     await db.q(`UPDATE assets SET analisis = analisis || jsonb_build_object('nombre', $2::text, 'articulo', $3::text) WHERE id=$1`, [faltan[i].a.id, n, art]).catch(() => {});
   }
-}
-
-/** Quita el fondo con el servicio render (rembg). Devuelve null si no está disponible. */
-async function sinFondo(url) {
-  if (!config.renderUrl) return null;
-  try {
-    const r = await fetch(`${config.renderUrl}/v1/sin-fondo`, { method: 'POST', headers: { 'content-type': 'application/json', 'x-api-key': config.renderApiKey }, body: JSON.stringify({ url }), signal: AbortSignal.timeout(150000) });
-    if (!r.ok) return null;
-    // render borra sus archivos a los 30 días: el PNG se copia al almacenamiento permanente del api.
-    return await rehospedar(await r.json());
-  } catch { return null; }
 }
 
 const ES_DE_RENDER = /^https?:\/\/[^\s"'<>]*\/files\/[\w.-]+\.png$/i;
@@ -695,7 +683,7 @@ export async function analizarAsset(a, { negocio = '' } = {}) {
   const W = giro ? meta.height : meta.width, H = giro ? meta.width : meta.height;
   // Para el modelo: lado largo ≤ 1568 px; las cajas vienen en fracciones, así que sirven para el original.
   const v = await visionJSON(await vistaDe(original), 'image/jpeg', negocio);
-  const out = { version: VERSION, promo_v: PROMO_V, tipo: v.tipo, es_captura: !!v.es_captura_pantalla, personas: !!v.personas, aislable: !!v.aislable && !v.personas, calidad: v.calidad, descripcion: v.descripcion,
+  const out = { version: VERSION, promo_v: PROMO_V, tipo: v.tipo, es_captura: !!v.es_captura_pantalla, personas: !!v.personas, aislable: false, calidad: v.calidad, descripcion: v.descripcion,
     colores: (v.colores || []).filter((c) => /^#[0-9a-f]{6}$/i.test(c)), menu: v.menu || null, resena: v.resena?.texto ? v.resena : null, ancho: W, alto: H };
 
   const cont = caja(v.contenido, W, H) || { left: 0, top: 0, width: W, height: H };
@@ -739,11 +727,11 @@ export async function analizarAsset(a, { negocio = '' } = {}) {
     const b = caja({ x: p.x - 0.02, y: p.y - 0.01, w: p.w + 0.04, h: p.h + 0.01 }, W, H);
     if (!b || b.width < 120) continue;
     const g = await guardar(sharp(await recortar(original, b, false)), 'prod');
-    const sf = await sinFondo(g.url);
-    out.productos.push({ nombre: p.nombre || '', ...g, ...(sf ? { url: sf.url, ancho: sf.ancho, alto: sf.alto, sin_fondo: true } : {}) });
+    out.productos.push({ nombre: p.nombre || '', ...g });
   }
-  // Producto suelto (un objeto, sin personas): sin fondo para usarlo en portada. Nunca a retratos ni fotos de trabajo.
-  if (v.tipo === 'foto_producto' && out.aislable) { const sf = await sinFondo(out.contenido.url); if (sf) out.sin_fondo = sf; }
+  // Las fotos de productos van siempre con su fondo (30-dic-2026, Sebastián: "les estás quitando el fondo y se ve muy mal, ya no
+  // lo hagas"). Antes el servicio render lo quitaba (rembg). Solo el logo lleva fondo transparente. Los análisis viejos los
+  // regresa prospectos/fondo_original.js.
   out.huella = await huella(original).catch(() => null); // del original, no del recorte
   await db.q(`UPDATE assets SET analisis=$2, tipo=COALESCE(NULLIF($3,''), tipo), calidad=COALESCE($4, calidad), descripcion_ia=COALESCE(descripcion_ia,$5) WHERE id=$1`,
     [a.id, JSON.stringify(out), mapaTipo(v.tipo), ['buena', 'regular', 'mala'].includes(v.calidad) ? v.calidad : null, v.descripcion || null]).catch(() => {});

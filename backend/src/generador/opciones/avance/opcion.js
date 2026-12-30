@@ -44,7 +44,7 @@ export const opcion = {
       const vitrinaVx = () => {
         const rec = (mat.fotos || []).find((x) => x.recorte && libreVx(x));
         const foto = rec || fotosT.find(libreVx) || null;
-        return vitrinaN({ foto, img, recorte: !!rec, nombre: d.nombre, etiqueta: [giroCorto(neg.giro_texto), neg.ciudad].filter(Boolean).join(' · '), apoyo: brief.oferta?.diferenciador || '', datos: datosDe(conf.cifras), href: '#servicios' });
+        return vitrinaN({ foto, img, recorte: !!rec?.sin_fondo, nombre: d.nombre, etiqueta: [giroCorto(neg.giro_texto), neg.ciudad].filter(Boolean).join(' · '), apoyo: brief.oferta?.diferenciador || '', datos: datosDe(conf.cifras), href: '#servicios' });
       };
       const avanceVx = comoSeccion('trabajo', () => avanceN({ titulo: T.trabajo, img, nota: [giroCorto(neg.giro_texto), neg.ciudad].filter(Boolean).join(' · '), fotos: fotosT.filter(libreVx).map((foto) => ({ foto, texto: '' })) }).html);
       const tarjetasVx = comoSeccion('servicios', () => {
