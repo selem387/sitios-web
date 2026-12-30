@@ -222,6 +222,8 @@ test('El negocio escribe "ver" y le llegan las portadas de sus páginas', { skip
     for (const cel of ['9998880001', '9998880002', '5527069297', '5527069286']) assert.deepEqual(await escribe(cel), { atiende: false });
     await quieto(); assert.equal(enviados.length, antes, 'a nadie más');
     // WhatsApp entrega los celulares de México con 521 o con 52.
+    const porRevisar = (await (await import('../src/prospectos/operadora.js')).candidatos(500)).map((n) => n.id);
+    assert.ok(porRevisar.includes(real)); assert.ok(!porRevisar.includes(mio.id) && !porRevisar.includes(ronda), 'a la operadora no le sale el de prueba para revisarlo');
     for (let i = 1; i <= 2; i++) { assert.equal((await escribe(SEBASTIAN, 'Ver', `mio${i}`, i === 1 ? {} : { from: `+52${SEBASTIAN}` })).ver, true); await hasta(() => enviados.length === antes + i, 'mensaje de prueba'); await quieto(); }
     assert.deepEqual(enviados.slice(antes).map((m) => m.to), [`+52${SEBASTIAN}`, `+52${SEBASTIAN}`]); assert.match(enviados.at(-1).interactive.body.text, /\*Prueba Mare Que Burger\*/);
     assert.equal((await app.request(new URL(ligas(enviados.at(-1))[0]).pathname)).status, 200);
