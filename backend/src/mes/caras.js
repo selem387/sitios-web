@@ -18,7 +18,7 @@ export function franja(x) {
   // El modelo a veces contesta de 0 a 1 o de 0 a 1000 aunque se le pida de 0 a 100.
   const tope = Math.max(a, b), k = tope <= 1 ? 1 : tope <= 100 ? 100 : 1000;
   [a, b] = [a / k, b / k].map((v) => Math.min(1, Math.max(0, v))).sort((m, n) => m - n);
-  return b - a < 0.04 ? null : { arriba: Math.round(a * 1000) / 1000, abajo: Math.round(b * 1000) / 1000 };
+  return b - a < 0.04 ? null : { arriba: Math.round(a * 1000) / 1000, abajo: Math.round(b * 1000) / 1000, ...(x.varias === true || x.varias === 'true' ? { varias: true } : {}) };
 }
 const medirFoto = async (url) => { const r = await fetch(url, { signal: AbortSignal.timeout(30000) }); if (!r.ok) throw new Error(`foto ${r.status}`); const m = await (await import('sharp')).default(Buffer.from(await r.arrayBuffer())).metadata(); return (m.orientation || 1) >= 5 ? { ancho: m.height, alto: m.width } : { ancho: m.width, alto: m.height }; };
 
@@ -33,11 +33,13 @@ De cada foto di si se ve la cara de una persona y dónde queda, de arriba abajo:
 - hay: true si se ve la cara de alguien, de frente o de lado, con ojos, nariz o boca. false si no hay personas, si la persona está de espaldas o si solo se ve el cabello, las manos o gente muy al fondo.
 - arriba: a qué altura empieza la cara, en la frente, de 0 (orilla de arriba de la foto) a 100 (orilla de abajo).
 - abajo: a qué altura termina, en la barbilla, de 0 a 100.
-Si hay varias caras, abarca de la más alta a la más baja. Una persona en un cartel o en un espejo también cuenta.`,
+Si hay varias caras, abarca de la más alta a la más baja. Una persona en un cartel o en un espejo también cuenta, y también quien está detrás, trabajando, con gorra, con lentes o mirando su celular.
+- varias: true si se ve la cara de más de una persona.`,
       contenido: [...lote.flatMap((f) => [{ type: 'text', text: `Foto ${f.id}:` }, { type: 'image', source: { type: 'url', url: f.url } }]), { type: 'text', text: `Di dónde queda la cara en estas ${lote.length} fotos.` }],
-      schema: { type: 'object', required: ['fotos'], properties: { fotos: { type: 'array', items: { type: 'object', required: ['id', 'hay', 'arriba', 'abajo'], properties: { id: { type: 'string' }, hay: { type: 'boolean' }, arriba: { type: 'number' }, abajo: { type: 'number' } } } } } }, max_tokens: 900, timeoutMs: 120000 });
+      schema: { type: 'object', required: ['fotos'], properties: { fotos: { type: 'array', items: { type: 'object', required: ['id', 'hay', 'arriba', 'abajo'], properties: { id: { type: 'string' }, hay: { type: 'boolean' }, arriba: { type: 'number' }, abajo: { type: 'number' }, varias: { type: 'boolean' } } } } } }, max_tokens: 900, timeoutMs: 120000 });
     // Como en las demás preguntas, la lista puede llegar como texto o dentro de otro objeto. Hasta el 30-dic se descartaba así: nadie supo dónde estaba ninguna cara y se volvía a preguntar en cada vuelta.
-    const l = listaDe(r?.data, 'fotos'), por = new Map(l.map((x) => [String(x?.id).replace(/\D/g, ''), x]));
+    // Cuando es una sola foto a veces contesta solo su objeto, sin la lista.
+    const l = r?.data && !Array.isArray(r.data) && 'hay' in Object(r.data) ? [r.data] : listaDe(r?.data, 'fotos'), por = new Map(l.map((x) => [String(x?.id).replace(/\D/g, ''), x]));
     // Las numera de 1 a 6 en vez de con su clave: si contestó por todas, van en el orden en que se le dieron.
     if (l.length === lote.length && !lote.some((f) => por.has(String(f.id)))) lote.forEach((f, k) => por.set(String(f.id), l[k]));
     if (!lote.some((f) => por.has(String(f.id)))) log(`caras: no se entendió ${JSON.stringify(r?.data ?? null).slice(0, 300)}`);
@@ -92,6 +94,8 @@ export function tapa(clave, p, i, fotos) {
   if (!alto) return false;
   if (clave === 'mosaico') return (i < 2 ? [0] : [0, 1]).some((k) => { const f = de(k); return Boolean(f) && toca(enPantalla(clave, f, i), 300, 300 + alto); });
   const f = de(i), x = f && enPantalla(clave, f, i);
+  // Con dos caras, quien arma el video solo cuida la principal y sube el título encima de ella: justo donde está la otra persona (el peluquero detrás de la clienta).
+  if (f?.cara.varias && !FIJAS.has(clave)) return true;
   if (!toca(x, 300, 300 + alto)) return false;
   if (FIJAS.has(clave)) return true;
   // En estos el título se aparta solo si cabe encima de la cara o entre la cara y los subtítulos: la misma cuenta que hace quien arma el video.
@@ -103,4 +107,6 @@ export function estorba(clave, p, fotos) {
   if (!fotos?.size) return 0;
   return (p.escenas || []).reduce((t, _, i) => t + (tapa(clave, p, i, fotos) ? (/^motion/.test(clave) ? 10 : i === 0 ? 3 : 1) : 0), 0);
 }
+/** ¿Sale la cara de alguien en esta publicación? */
+export const hayCara = (p, fotos) => Boolean(fotos?.size) && (p.escenas || []).some((e) => fotos.has(String(e.foto)));
 export const porId = (fotos) => new Map((fotos || []).filter((f) => f.cara).map((f) => [String(f.id), f]));

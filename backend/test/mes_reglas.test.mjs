@@ -141,10 +141,22 @@ test('si no cabe en ningún lado, esa escena sale sin letrero y la voz la cuenta
   assert.equal('texto_pantalla' in e[0], false); assert.equal(e[1].texto_pantalla, '¿Aquí solo cortan?'); assert.equal(e[0].locucion, 'Una frase cualquiera.');
   assert.deepEqual(letrerosFuera(p, 'cine', { ...m, fotos: m.fotos.map(({ cara: _, ...f }) => f) }), [], 'sin saber dónde están las caras, como siempre');
 });
+test('el acercamiento no le corta la cara a nadie, con dos personas no va un título encima y, sin logo, el cierre animado dice de quién es', async () => {
+  const uno = { id: '1', url: 'https://x.mx/1.jpg', ancho: 1200, alto: 1920, cara: { arriba: 0.3, abajo: 0.5 } }, dos = { ...uno, id: '2', cara: { arriba: 0.08, abajo: 0.5, varias: true } }, nadie = { ...uno, id: '3', cara: null };
+  const m = (l, mas = {}) => ({ nombre: 'Salón Sol', giro: 'Salón', contacto: '999', fotos: l, ...mas }), p = (id) => ({ n: 1, escenas: [{ foto: id, pantalla: 'Mándanos *esa*', voz: 'uno' }, { foto: '3', pantalla: 'Hola', voz: 'dos' }], cta: { titulo: 'Ven', accion: 'Comenta', voz: 'tres' } }), todas = [uno, dos, nadie];
+  assert.deepEqual(armarPieza(p('1'), 'cine', m(todas), {}).cuerpo.cortes, { encuadre: false }); assert.equal(armarPieza(p('3'), 'cine', m(todas), {}).cuerpo.cortes, undefined);
+  assert.deepEqual(letrerosFuera(p('1'), 'cine', m(todas)), []); assert.deepEqual(letrerosFuera(p('2'), 'cine', m(todas)), [0]);
+  const fin = (mas) => armarPieza(p('3'), 'motion_elegante_45', m(todas, mas), {}).cuerpo.escenas.at(-1).apoyo; assert.equal(fin(), 'Salón Sol · 999'); assert.equal(fin({ logo: 'https://x.mx/l.png' }), undefined);
+  assert.deepEqual(C.franja({ hay: true, arriba: 8, abajo: 50, varias: true }), { arriba: 0.08, abajo: 0.5, varias: true });
+  const f = [{ id: '998', url: 'a' }]; await C.verCaras(f, { pedir: async () => ({ data: { id: '998', hay: false, arriba: 0, abajo: 0 } }) }); assert.equal(f[0].cara, null, 'una sola foto contestada sin lista');
+});
 test('los 23 textos del salón corregidos a mano: uno por lugar, sin repetir tema y sin tocar las siete que ya pasaron', async () => {
   const l = JSON.parse(await (await import('node:fs/promises')).readFile(new URL('../src/prospectos/ensayo_textos.json', import.meta.url), 'utf8'));
   const { REHACER } = await import('../src/prospectos/anuncio_ensayo.js'); assert.deepEqual(l.map((p) => p.n), REHACER.van); assert.equal(new Set(l.map((p) => p.tema)).size, 23);
   for (const p of l) { assert.ok(p.escenas.length >= 3 && p.fuente.cita && p.cta.titulo && p.cta.accion && p.cta.voz && p.texto, `${p.n}`); assert.match([...p.escenas.map((e) => e.voz), p.cta.voz].join(' '), /George Márquez Salón/, `${p.n}: la voz dice de quién es`); assert.ok(!/[—–]/.test(JSON.stringify([p.escenas, p.cta, p.texto])), `${p.n}`); }
   const { ponerAMano } = await import('../src/mes/generar.js'), pubs = Array.from({ length: 30 }, (_, i) => ({ n: i + 1, dia: i + 1, estado: REHACER.van.includes(i + 1) ? 'fallo' : 'lista', video: 'v', texto: 'x', escenas: [], revisor: { agotada: true } })), antes = structuredClone(pubs);
   assert.equal(ponerAMano(pubs, l).length, 23); for (const p of pubs) { if (REHACER.van.includes(p.n)) assert.ok(p.estado === 'pendiente' && p.dia === p.n && !p.revisor.agotada && p.revisor.guion === p.a_mano); else assert.deepEqual(p, antes[p.n - 1]); }
+  // La segunda tanda: los mismos textos de las 14 que no pasaron ya hechas, con otras fotos y su estilo escogido.
+  const l2 = JSON.parse(await (await import('node:fs/promises')).readFile(new URL('../src/prospectos/ensayo_textos_2.json', import.meta.url), 'utf8')), sin = (p) => [p.n, p.texto, p.cta, p.escenas.map((e) => [e.pantalla, e.voz])];
+  assert.equal(l2.length, 14); for (const p of l2) { assert.deepEqual(sin(p), sin(l.find((x) => x.n === p.n))); assert.ok(FORMATOS.some((f) => f.clave === p.formato && f.tipo === 'video_spec' && !f.retirado && f.min <= 3), p.formato); }
 });
