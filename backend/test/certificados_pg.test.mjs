@@ -83,7 +83,7 @@ test('el dominio se usa y se anuncia hasta que su certificado quedó', { skip: !
   await cron(['dos.mx']); assert.equal((await sitio(b.id)).dominio, null); assert.equal((await sitio(a.id)).dominio, 'dos.mx');
 
   // Dominio propio por el chat: no se anuncia mientras espera su certificado; si falta www, se pide solo ese registro, una vez.
-  const c = await crear({ dominio_flujo: { modo: 'propio', dominio: 'cuatro.mx', estado: 'conectando', desde: new Date().toISOString() } });
+  const c = await crear({ dominio_flujo: { modo: 'propio', dominio: 'cuatro.mx', estado: 'conectando', desde: new Date().toISOString(), conectando_desde: new Date().toISOString() } });
   await C.ponerDominioEnSitio({ sv: c.sv, entrevista: c.e, dominio: 'cuatro.mx' });
   trabajo = { estado: 'espera_certificado', resultado: {} }; await D.cronDominiosPropios(); assert.deepEqual(await avisos(c.id), []);
   trabajo = { estado: 'espera_certificado', resultado: { falta_www: true } }; await D.cronDominiosPropios(); await D.cronDominiosPropios();
@@ -97,4 +97,9 @@ test('el dominio se usa y se anuncia hasta que su certificado quedó', { skip: !
   trabajo = { estado: 'listo', resultado: { url: 'https://cuatro.mx/' } }; await D.cronDominiosPropios();
   assert.equal((await sitio(c.id)).dominio, 'cuatro.mx'); assert.match((await avisos(c.id)).at(-1), /Tu página ya se ve en tu dirección/);
   assert.equal((await edb.obtener(c.id)).brief.tecnico.dominio_flujo.estado, 'lista');
+
+  // El equipo le puso otra dirección mientras se conectaba la que pidió: no se anuncia la de antes.
+  const d = await crear({ dominio_flujo: { modo: 'propio', dominio: 'cinco.mx', estado: 'conectando', desde: new Date().toISOString() } });
+  await C.ponerDominioEnSitio({ sv: d.sv, entrevista: d.e, dominio: 'cinco.mx' }); await C.ponerDominioEnSitio({ sv: d.sv, entrevista: d.e, dominio: 'seis.mx' });
+  await D.cronDominiosPropios(); assert.deepEqual(await avisos(d.id), []); assert.equal((await sitio(d.id)).dominio, null);
 });

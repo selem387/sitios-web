@@ -14,7 +14,7 @@ const ALERTA_INTENTOS = 3, ALERTA_MS = 2 * 60 * MIN, ALERTA_DNS_MS = 24 * 60 * M
 
 export const ESQUEMA = `CREATE TABLE IF NOT EXISTS dominios_certificados (
   host text PRIMARY KEY, dominio text NOT NULL, estado text NOT NULL DEFAULT 'nuevo', intentos int NOT NULL DEFAULT 0,
-  error text, vence timestamptz, pedido timestamptz, proximo timestamptz, mal_desde timestamptz, alertado timestamptz, actualizado timestamptz NOT NULL DEFAULT now())`;
+  error text, vence timestamptz, pedido timestamptz, proximo timestamptz, mal_desde timestamptz, alertado timestamptz, alertado_por text, dns_fallas int NOT NULL DEFAULT 0, actualizado timestamptz NOT NULL DEFAULT now())`;
 
 /**
  * @param {object} d q(sql, vals), hosts(dominio)→[host], dns(host)→bool, revisar(host)→{estado:'listo'|'sin_certificado'|'sin_conexion'|'pagina_falla', error?, vence?},
@@ -23,19 +23,23 @@ export const ESQUEMA = `CREATE TABLE IF NOT EXISTS dominios_certificados (
 export function crearCertificados({ q, hosts, dns, revisar, pedir, ahora = () => new Date(), log = console.log }) {
   const turnos = new Map(); // un host a la vez: el trabajo del dominio y la vigilancia pueden coincidir
 
-  async function unHost(host, dominio, { soloCertificado = false } = {}) {
+  async function unHost(host, dominio, { soloCertificado = false, estricto = false } = {}) {
     const t = ahora();
     await q(`INSERT INTO dominios_certificados (host, dominio) VALUES ($1,$2) ON CONFLICT (host) DO UPDATE SET dominio=EXCLUDED.dominio`, [host, dominio]);
     const f = (await q('SELECT * FROM dominios_certificados WHERE host=$1', [host])).rows[0];
     // Ya apunta aquí y apenas se va a pedir: empieza otra cuenta (y otra alerta, si tampoco sale el certificado).
-    const dejoDns = (x) => f.estado === 'sin_dns' && x.estado !== 'sin_dns' && f.intentos === 0;
-    const guardar = async (x) => (await q(`UPDATE dominios_certificados SET estado=$2, error=$3, vence=$4, intentos=$5, pedido=$6, proximo=$7, mal_desde=$8, alertado=$9, actualizado=$10 WHERE host=$1 RETURNING *`,
-      [host, x.estado, x.error ? String(x.error).slice(0, 300) : null, x.vence || null, x.intentos ?? f.intentos, x.pedido ?? f.pedido, x.proximo ?? null, x.estado === 'listo' ? null : (!dejoDns(x) && f.mal_desde) || t, x.estado === 'listo' || dejoDns(x) ? null : f.alertado, t])).rows[0];
+    const empieza = (x) => f.estado === 'sin_dns' && x.estado === 'pedido' && f.intentos === 0;
+    const otraAlerta = (x) => x.estado === 'listo' || (x.estado === 'pedido' && f.alertado_por === 'sin_dns');
+    const guardar = async (x) => (await q(`UPDATE dominios_certificados SET estado=$2, error=$3, vence=$4, intentos=$5, pedido=$6, proximo=$7, mal_desde=$8, alertado=$9, actualizado=$10, alertado_por=$11, dns_fallas=$12 WHERE host=$1 RETURNING *`,
+      [host, x.estado, x.error ? String(x.error).slice(0, 300) : null, x.vence || null, x.intentos ?? f.intentos, x.pedido ?? f.pedido, x.proximo ?? null, x.estado === 'listo' ? null : (!empieza(x) && f.mal_desde) || t, otraAlerta(x) ? null : f.alertado, t, otraAlerta(x) ? null : f.alertado_por, x.dns_fallas ?? 0])).rows[0];
     const r = await revisar(host);
     if (soloCertificado && r.estado === 'pagina_falla') r.estado = 'listo';
     // Un certificado de antes puede seguir en el servidor aunque el dominio apunte a otro lado: así todavía no está listo.
-    // Al que ya estaba listo no lo tumba una consulta de DNS que falló.
-    if (r.estado === 'listo' && f.estado !== 'listo' && !(await dns(host))) return guardar({ estado: 'sin_dns', error: 'tiene certificado, pero el dominio todavía no apunta aquí', vence: r.vence, proximo: f.proximo });
+    // Al que ya estaba listo no lo tumba una sola consulta de DNS que falló (dos seguidas sí), salvo al volver a asignarlo.
+    if (r.estado === 'listo' && !soloCertificado && !(await dns(host))) {
+      if (f.estado === 'listo' && !estricto && f.dns_fallas < 1) return guardar({ estado: 'listo', vence: r.vence, intentos: 0, dns_fallas: f.dns_fallas + 1 });
+      return guardar({ estado: 'sin_dns', error: 'tiene certificado, pero el dominio todavía no apunta aquí', vence: r.vence, proximo: f.proximo });
+    }
     if (r.estado === 'listo') {
       if (f.estado !== 'listo') log(`[certificado] ${host} listo${f.intentos ? ` después de ${f.intentos} pedidos` : ''}`);
       return guardar({ estado: 'listo', vence: r.vence, intentos: 0 });
@@ -77,13 +81,13 @@ export function crearCertificados({ q, hosts, dns, revisar, pedir, ahora = () =>
   }
 
   /** Repasa los dominios que tocan: los que no están listos siempre, los listos cada 6 horas. */
-  async function vigilar(dominios, { soloCertificado = () => false } = {}) {
+  async function vigilar(dominios, { soloCertificado = () => false, estricto = () => false } = {}) {
     const out = [];
     for (const d of [...new Set(dominios)]) {
       try {
         const g = await guardado(d);
         const viejo = g?.listo && (await q(`SELECT 1 FROM dominios_certificados WHERE host = ANY($1) AND (actualizado < $2 OR vence < $3)`, [hosts(d), new Date(ahora().getTime() - REVISAR_OK), new Date(ahora().getTime() + 864e5)])).rowCount;
-        out.push(g?.listo && !viejo ? g : await asegurar(d, { soloCertificado: soloCertificado(d) }));
+        out.push(g?.listo && !viejo && !estricto(d) ? g : await asegurar(d, { soloCertificado: soloCertificado(d), estricto: estricto(d) }));
       } catch (err) { log(`[certificado] ${d}: ${err.message}`); out.push({ dominio: d, listo: false, error: err.message, hosts: [] }); }
     }
     return out;
@@ -97,6 +101,6 @@ export function crearCertificados({ q, hosts, dns, revisar, pedir, ahora = () =>
     [ALERTA_INTENTOS, new Date(t.getTime() - ALERTA_MS), new Date(t.getTime() - ALERTA_DNS_MS)]);
     return r.rows;
   }
-  const alertasVistas = (hs) => q(`UPDATE dominios_certificados SET alertado=$2 WHERE host = ANY($1) AND estado<>'listo'`, [hs, ahora()]);
+  const alertasVistas = (hs) => q(`UPDATE dominios_certificados SET alertado=$2, alertado_por=estado WHERE host = ANY($1) AND estado<>'listo'`, [hs, ahora()]);
   return { asegurar, vigilar, guardado, alertas, alertasVistas };
 }

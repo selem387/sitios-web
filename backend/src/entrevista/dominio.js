@@ -15,7 +15,7 @@ import * as GD from '../dominio/godaddy.js';
 import { precioCliente, pesos } from '../dominio/precio.js';
 import { patchFlujo, leerFlujo, borrarFlujo, cotizarParaCliente, crearCompra, ligaDePago, registrarIncluida, revisarPago, obtener as obtenerCompra } from '../dominio/compra.js';
 import { conectar, estadoConexion, conexionConfigurada } from '../dominio/conexion.js';
-import { confirmarDominio } from '../dominio/certificados.js';
+import { dominioDelSitio } from '../dominio/certificados.js';
 import { stripeConfigurado } from '../dominio/stripe.js';
 import { disenoElegido } from '../panel/sitios.js';
 
@@ -714,7 +714,8 @@ export async function cronDominiosPropios() {
       } else if (f.estado === 'conectando') {
         const t = await estadoConexion(f.dominio);
         if (t?.estado === 'listo') {
-          await confirmarDominio(f.dominio);
+          // Si mientras tanto el equipo le puso otra dirección, esta ya no se anuncia.
+          if (!(await dominioDelSitio(id, f.dominio))) { await patchFlujo(id, { estado: 'abandonado' }); continue; }
           await patchFlujo(id, { estado: 'lista', url: t.resultado?.url || `https://${f.dominio}/` });
           const entregada = (await db.obtener(id))?.brief?.administracion?.estado === 'entregado';
           await avisar(id, [`Tu página ya se ve en tu dirección 🎉\nhttps://${f.dominio}/\n\nÁbrela en tu celular.${entregada ? ' Tu administrador es el mismo que ya tienes.' : ' En unos minutos te mando aquí la liga para administrarla.'}`], { evento: 'dominio_listo' });

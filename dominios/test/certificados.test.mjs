@@ -118,6 +118,21 @@ test('certificados', { skip: !PG && 'sin PRUEBAS_PG_URL' }, async (t) => {
     assert.equal(vistas.length, 2); assert.equal(vistas[1][0], 'pedido');
   });
 
+  await t.test('estaba listo y el dominio se va a otro servidor: deja de estar listo a la segunda consulta; al volver a asignarlo, a la primera', async () => {
+    const m = mundo({ dns: { 'catorce.mx': true, 'www.catorce.mx': true } }), c = armar(m); m.certs.add('catorce.mx'); m.certs.add('www.catorce.mx');
+    assert.equal((await c.vigilar(['catorce.mx']))[0].listo, true); m.dns = {};
+    assert.equal((await c.vigilar(['catorce.mx'], { estricto: () => true }))[0].listo, false);
+    m.dns['catorce.mx'] = m.dns['www.catorce.mx'] = true; assert.equal((await c.vigilar(['catorce.mx']))[0].listo, true); m.dns = {};
+    m.t += 7 * 60 * MIN; assert.equal((await c.vigilar(['catorce.mx']))[0].listo, true); m.t += 7 * 60 * MIN; assert.equal((await c.vigilar(['catorce.mx']))[0].hosts[0].estado, 'sin_dns');
+  });
+
+  await t.test('un pedido, el DNS se cae un día, vuelve y el certificado no sale: también se alerta', async () => {
+    const m = mundo({ dns: { 'quince.com.mx': true, 'www.quince.com.mx': true }, emite: () => false }), c = armar(m), v = [];
+    const paso = async () => { await c.vigilar(['quince.com.mx']); const a = (await c.alertas()).filter((x) => x.host === 'quince.com.mx'); v.push(...a.map((x) => x.estado)); await c.alertasVistas(a.map((x) => x.host)); m.t += 5 * MIN; };
+    await paso(); m.dns = {}; for (let i = 0; i < 26 * 12; i++) await paso(); assert.deepEqual(v, ['sin_dns']);
+    m.dns['quince.com.mx'] = m.dns['www.quince.com.mx'] = true; for (let i = 0; i < 48 * 12; i++) await paso(); assert.deepEqual(v, ['sin_dns', 'pedido']);
+  });
+
   await t.test('sitio en pausa o dirección propia: cuenta el certificado, no la página', async () => {
     const m = mundo({ dns: { 'chat.trece.mx': true } }); m.certs.add('chat.trece.mx'); m.pagina = false;
     assert.equal((await armar(m).vigilar(['chat.trece.mx'], { soloCertificado: () => true }))[0].listo, true);

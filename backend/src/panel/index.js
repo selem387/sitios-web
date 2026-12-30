@@ -552,6 +552,8 @@ export function registerPanelRoutes(app, wrap) {
     if (!sv) return c.text('No encontrado', 404);
     const base = `/s/${sv.slug}`;
     const ruta = c.req.path.slice(base.length).replace(/\/+$/, '') || '/';
+    // La liga que ya se le había dado lleva a su dirección cuando esta ya quedó.
+    if (ruta === '/' && sv.dominio && sv.url_publica && !c.req.query('v')) return c.redirect(`https://${sv.dominio}/`, 301);
     if (ruta === '/') return servirSitio(c, sv, { previa: !sv.url_publica });
     const mver = ruta.match(/^\/v\/([A-Za-z])$/); // versión de trabajo para comparar (24-nov-2026)
     if (mver) return servirSitio(c, sv, { previa: true, letra: mver[1].toUpperCase() });

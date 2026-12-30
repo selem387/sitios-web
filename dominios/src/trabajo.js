@@ -31,7 +31,7 @@ export async function ejecutarTrabajo({ dominio, sesion_id, logo_url, modo, dnsC
     // 6) Certificado del dominio y de www, y que la página abra con él. Solo entonces está listo.
     let r = null;
     for (let i = 0; i < vueltasCert; i++) {
-      r = await certificados.asegurar(dominio);
+      r = await certificados.asegurar(dominio, { estricto: true });
       if (r.listo || r.falta_www) break;
       await dormir(15000);
     }

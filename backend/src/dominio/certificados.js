@@ -44,6 +44,13 @@ export async function confirmarDominio(dominio) {
   return sv.id;
 }
 
+/** Confirma el dominio y dice si es el que el sitio de esta entrevista tiene puesto (sin sitio en vivo no hay con qué comparar). */
+export async function dominioDelSitio(entrevistaId, dominio) {
+  await confirmarDominio(dominio);
+  const sv = (await db.q('SELECT dominio FROM sitios_vivos WHERE entrevista_id=$1', [entrevistaId]).catch(() => ({ rows: [] }))).rows[0];
+  return !sv || sv.dominio === dominio;
+}
+
 /** Dominios que hoy tiene un sitio (o que se le acaban de poner), y los del chat. */
 const LISTA = `SELECT d.dominio FROM dominios_cliente d LEFT JOIN sitios_vivos s ON s.id::text = d.datos->>'sitio_vivo_id' OR s.dominio = d.dominio
   WHERE d.modo='chat' OR (d.modo='vivo' AND s.estado='activo' AND (s.dominio=d.dominio OR d.datos->>'por_confirmar'='true'))

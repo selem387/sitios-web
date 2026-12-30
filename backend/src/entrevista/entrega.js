@@ -108,8 +108,8 @@ export async function cronEntregas() {
                             AND (COALESCE(e.brief#>>'{tecnico,quiere_dominio}','') = 'false'
                                  OR (e.brief#>>'{pago_pagina,fuente}' = 'arranque_gratis' AND (COALESCE(e.brief#>>'{tecnico,tiene_dominio}','') <> 'true' OR e.brief#>>'{tecnico,dominio_flujo,estado}' IN ('esperando_cambios','apuntado','requiere_revision','abandonado')))
                                  -- Pagó y su dirección sigue sin certificado (o le falta www): no espera más, sale en la nuestra y luego se cambia sola.
-                                 OR (e.brief#>>'{tecnico,dominio_flujo,estado}' = 'conectando' AND (e.brief#>>'{tecnico,dominio_flujo,aviso_www}' = 'true'
-                                     OR COALESCE(e.brief#>>'{tecnico,dominio_flujo,conectando_desde}', e.brief#>>'{tecnico,dominio_flujo,desde}', '2026-01-01')::timestamptz < now() - interval '1 hour')))
+                                 OR (e.brief#>>'{tecnico,dominio_flujo,estado}' IN ('conectando','requiere_revision') AND e.brief#>>'{tecnico,dominio_flujo,conectando_desde}' IS NOT NULL
+                                     AND (e.brief#>>'{tecnico,dominio_flujo,aviso_www}' = 'true' OR (e.brief#>>'{tecnico,dominio_flujo,conectando_desde}')::timestamptz < now() - interval '1 hour')))
                             AND COALESCE(e.brief#>>'{administracion,estado}','') <> 'entregado'`).catch(() => ({ rows: [] }));
   if (sinDom.rows.length) {
     const { publicarSinDominio } = await import('./pago_pagina.js');

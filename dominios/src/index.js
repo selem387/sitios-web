@@ -75,11 +75,12 @@ const nuevos = new Set();
 /** Repasa todos los dominios: los que tienen trabajo, los que la API tiene asignados y los que ya tienen ruta en el servidor. */
 export function vigilar() {
   vigilando ||= (async () => {
+    const recien = new Set(nuevos); // recién asignados: se revisan completos aunque ya se conocieran
     const filas = (await q(`SELECT DISTINCT ON (dominio) dominio, estado FROM dominios_trabajos ORDER BY dominio, id DESC`)).rows, trabajos = filas.filter((x) => ['listo', 'espera_certificado'].includes(x.estado)).map((x) => x.dominio);
     // A las direcciones propias y a los sitios en pausa se les cuida el certificado; que la página abra solo se le exige al sitio de un cliente.
     const exigir = new Set([...(asignados || []), ...nuevos, ...filas.filter((x) => x.estado === 'espera_certificado').map((x) => x.dominio)]);
     const rutas = (await P.easypanelHosts().catch((e) => { console.error('[certificado] rutas', e.message); return []; })).map((h) => h.replace(/^www\./, ''));
-    const r = await certificados.vigilar([...exigir, ...trabajos, ...rutas].filter((d) => !enCurso.has(d)), { soloCertificado: (d) => asignados !== null && !exigir.has(d) });
+    const r = await certificados.vigilar([...exigir, ...trabajos, ...rutas].filter((d) => !enCurso.has(d)), { soloCertificado: (d) => asignados !== null && !exigir.has(d), estricto: (d) => recien.has(d) });
     await cerrarTrabajos();
     return r;
   })().finally(() => { vigilando = null; });

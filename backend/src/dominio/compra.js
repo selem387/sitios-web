@@ -12,7 +12,7 @@ import * as GD from './godaddy.js';
 import * as ST from './stripe.js';
 import { precioCliente, pesos } from './precio.js';
 import { conectar, estadoConexion, conexionConfigurada } from './conexion.js';
-import { confirmarDominio } from './certificados.js';
+import { dominioDelSitio } from './certificados.js';
 import { disenoElegido } from '../panel/sitios.js';
 
 const dormir = (ms) => new Promise((r) => setTimeout(r, ms));
@@ -272,7 +272,7 @@ export async function cronCompras() {
     try {
       const t = await estadoConexion(c.dominio);
       if (t?.estado === 'listo') {
-        await confirmarDominio(c.dominio);
+        if (!(await dominioDelSitio(c.entrevista_id, c.dominio))) { await revisar(c, 'El dominio ya quedó, pero su sitio tiene puesta otra dirección', { sinReembolso: true }); continue; }
         await guardar(c.id, { estado: 'lista', conexion: t });
         await patchFlujo(c.entrevista_id, { estado: 'lista', url: t.resultado?.url || `https://${c.dominio}/` });
         const entregada = (await db.obtener(c.entrevista_id))?.brief?.administracion?.estado === 'entregado';
