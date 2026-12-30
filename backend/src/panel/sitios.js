@@ -146,7 +146,7 @@ function limpiarFoto(f) {
   const url = urlBase(f.url), img = urlBase(f.img || f.url);
   if (!/^https?:\/\//.test(url) || !/^https?:\/\//.test(img)) return null;
   const n = (v) => (Number.isFinite(Number(v)) && Number(v) > 0 ? Math.round(Number(v)) : null);
-  return { url, img, ancho: n(f.ancho), alto: n(f.alto), recortado: !!f.recortado };
+  return { url, img, ancho: n(f.ancho), alto: n(f.alto), recortado: !!f.recortado, ...(f.recorte ? { recorte: true } : {}) };
 }
 
 const direccionTexto = (d) => (d && typeof d === 'object' ? [d.calle, d.colonia, d.ciudad, d.estado].filter(Boolean).join(', ') : d || '');

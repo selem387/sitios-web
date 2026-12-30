@@ -56,11 +56,11 @@ export function datosBistro(d) {
   const prods = (d.menu?.productos || []).filter((x) => x.img);
   const reales = sinPlatillos(d, d.fotosSl?.length ? d.fotosSl : [mat.hero, ...(mat.local || []), ...(mat.trabajos || []), ...(mat.fotos || []).filter((x) => !x.sin_fondo && x.tipo !== 'foto_producto')].filter(Boolean))
     .filter((x, i, a) => x?.url && a.findIndex((y) => y?.url === x.url) === i);
-  let productosF = (prods.length || d.menu?.administrado ? prods.map((p) => ({ url: p.img, alt: p.nombre, nombre: p.nombre, recortado: p.recortado }))
-    : (mat.fotos || []).filter((x) => x.tipo === 'foto_producto').map((x) => ({ url: x.url, alt: x.nombre || x.alt, nombre: x.nombre })))
+  let productosF = (prods.length || d.menu?.administrado ? prods.map((p) => ({ url: p.img, alt: p.nombre, nombre: p.nombre, recortado: p.recortado, recorte: p.recorte }))
+    : (mat.fotos || []).filter((x) => x.tipo === 'foto_producto').map((x) => ({ url: x.url, alt: x.nombre || x.alt, nombre: x.nombre, recorte: x.recorte })))
     .filter((x, i, a) => x.url && a.findIndex((y) => y.url === x.url) === i && !reales.some((r) => r.url === x.url));
   // Lo que no es platillo (bolsas, local…) no va en la tira de platillos con su nombre: pasa a las fotos del negocio.
-  for (const x of productosF.filter(noEsPlatillo)) if (!x.recortado) reales.push({ url: x.url, alt: x.alt || x.nombre });
+  for (const x of productosF.filter(noEsPlatillo)) if (!x.recortado && !x.recorte) reales.push({ url: x.url, alt: x.alt || x.nombre });
   productosF = productosF.filter((x) => !noEsPlatillo(x));
   const dir = d.direccion || [c.direccion?.calle || (typeof c.direccion === 'string' ? c.direccion : ''), c.direccion?.colonia, c.direccion?.ciudad].filter(Boolean).join(', ');
   const cinta = [brief.oferta?.promocion_actual || d.promo, ...grupos.map((g) => g.nombre)].filter(Boolean).slice(0, 6);

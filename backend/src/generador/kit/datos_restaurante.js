@@ -59,12 +59,12 @@ export function datosRestaurante(d) {
   if (!grupos.length && prods.length) grupos = [{ nombre: 'Lo más pedido', items: prods.slice(0, MAX_ITEMS).map((p) => ({ nombre: p.nombre, precio: p.precio, descripcion: p.descripcion })) }];
   const reales = sinPlatillos(d, d.fotosSl?.length ? d.fotosSl : [mat.hero, ...(mat.local || []), ...(mat.trabajos || []), ...(mat.fotos || []).filter((x) => !x.sin_fondo && x.tipo !== 'foto_producto')].filter(Boolean))
     .filter((x, i, a) => x?.url && a.findIndex((y) => y?.url === x.url) === i).map((x) => ({ ...x, ...(x.nombre ? { nombre: nombreDeCarta(x.nombre) } : {}) }));
-  let platillos = (prods.length || d.menu?.administrado ? prods.map((p) => ({ url: p.img, alt: p.nombre, nombre: p.nombre, recortado: p.recortado, precio: p.precio, descripcion: p.descripcion, ancho: p.ancho, alto: p.alto }))
-    : (mat.fotos || []).filter((x) => x.tipo === 'foto_producto').map((x) => ({ url: x.url, alt: x.nombre || x.alt, nombre: x.nombre, recortado: x.sin_fondo, ancho: x.ancho, alto: x.alto })))
+  let platillos = (prods.length || d.menu?.administrado ? prods.map((p) => ({ url: p.img, alt: p.nombre, nombre: p.nombre, recortado: p.recortado, recorte: p.recorte, precio: p.precio, descripcion: p.descripcion, ancho: p.ancho, alto: p.alto }))
+    : (mat.fotos || []).filter((x) => x.tipo === 'foto_producto').map((x) => ({ url: x.url, alt: x.nombre || x.alt, nombre: x.nombre, recortado: x.sin_fondo, recorte: x.recorte, ancho: x.ancho, alto: x.alto })))
     .filter((x, i, a) => x.url && a.findIndex((y) => y.url === x.url) === i && !reales.some((r) => r.url === x.url))
     .filter((x, i, a) => !k0(x.nombre) || a.findIndex((y) => k0(y.nombre) === k0(x.nombre)) === i);
   const noSePide = (x) => noPlatillo(x) || (k0(x.nombre) && !nombreDeCarta(x.nombre));
-  for (const x of platillos.filter(noSePide)) if (!x.recortado && !reales.some((r) => r.url === x.url)) reales.push({ url: x.url, alt: x.alt || x.nombre });
+  for (const x of platillos.filter(noSePide)) if (!x.recortado && !x.recorte && !reales.some((r) => r.url === x.url)) reales.push({ url: x.url, alt: x.alt || x.nombre });
   platillos = platillos.filter((x) => !noSePide(x)).map((x) => (x.nombre ? { ...x, nombre: nombreDeCarta(x.nombre) } : x));
   const todos = grupos.flatMap((g) => g.items);
   for (const f of platillos) {

@@ -58,7 +58,7 @@ export function asignarFotos(menu, fotos, asignaciones) {
       if (d.i.destacado) i.destacado = true;
       if (Number.isFinite(d.i.orden)) i.orden = d.i.orden;
       d.s.items = d.s.items.filter((x) => x !== d.i);
-    } else i.foto = { url: f.url, img: f.img || f.url, ancho: f.ancho || null, alto: f.alto || null, recortado: !!f.recortado };
+    } else i.foto = { url: f.url, img: f.img || f.url, ancho: f.ancho || null, alto: f.alto || null, recortado: !!f.recortado, ...(f.recorte ? { recorte: true } : {}) };
     puestas.push({ seccion: s.seccion, nombre: i.nombre, url: f.url, movida: !!d });
   }
   nuevo.secciones = nuevo.secciones.filter((x) => x.items.length);

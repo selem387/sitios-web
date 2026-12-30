@@ -1,0 +1,118 @@
+// Fotos de productos con su fondo (30-dic-2026): el generador no quita fondos y de cada PNG viejo se encuentra su foto.
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import fs from 'node:fs/promises';
+import os from 'node:os';
+import path from 'node:path';
+
+import { escena, recorte } from './ayuda/fotos.mjs';
+
+process.env.NODE_ENV = 'test';
+const leer = (f) => fs.readFile(new URL(`../src/${f}`, import.meta.url), 'utf8');
+
+test('el generador ya no pide quitar fondos ni pregunta qué foto se puede recortar', async () => {
+  const src = (await leer('generador/materiales.js')).replace(/^\s*(\/\/|\*|\/\*).*$/gm, '');
+  assert.doesNotMatch(src, /v1\/sin-fondo|sinFondo\(|"aislable"/);
+  assert.match(src, /aislable: false/);
+  const { promptFoto } = await import('../src/generador/materiales.js');
+  assert.doesNotMatch(promptFoto('Café X', ''), /aislable|sin fondo/i);
+});
+
+test('un producto sacado del menú va como foto completa, no como recorte flotando', async () => {
+  const { productos } = await import('../src/generador/restaurante/plantilla.js');
+  const p = productos({ fotos: [{ url: 'https://x/prod-1.jpg', alt: 'Latte', tipo: 'foto_producto', sin_fondo: null, recorte: true, ancho: 300, alto: 400 }] }, []);
+  assert.equal(p[0].img, 'https://x/prod-1.jpg');
+  assert.equal(p[0].recortado, false); assert.equal(p[0].recorte, true);
+  const { fotosParejas } = await import('../src/generador/kit/filas_parejas.js');
+  assert.equal(fotosParejas([{ url: 'a', recorte: true }, { url: 'b' }, { url: 'c' }]).length, 2, 'la galería sigue sin los recortes del menú');
+});
+
+test('encuentra de qué foto salió cada PNG: por su análisis, entre los recortes guardados o en el menú', async (t) => {
+  const sharp = (await import('sharp')).default;
+  const { mapaDeFotos, dondeCabe } = await import('../src/prospectos/fondo_original.js');
+  const dir = await fs.mkdtemp(path.join(os.tmpdir(), 'fo-'));
+  t.after(() => fs.rm(dir, { recursive: true, force: true }));
+  const foto = await escena(sharp, 900, 1200, 7), p1 = await escena(sharp, 320, 420, 11), p2 = await escena(sharp, 330, 400, 23), menu = await escena(sharp, 1000, 1400, 31), otra = await escena(sharp, 900, 1200, 99);
+  await Promise.all([['foto1.jpg', foto], ['prod-a.jpg', p1], ['prod-b.jpg', p2], ['menu1.jpg', menu], ['otra1.jpg', otra],
+    ['sinfondo-f1.png', await recorte(sharp, foto, { x: 211, y: 337, w: 460, h: 611 })], ['sinfondo-p1.png', await recorte(sharp, p1, { x: 31, y: 12, w: 250, h: 380 })],
+    ['sinfondo-m1.png', await recorte(sharp, menu, { x: 603, y: 901, w: 210, h: 260 })], ['sinfondo-x1.png', await recorte(sharp, await escena(sharp, 500, 500, 5), { x: 20, y: 20, w: 400, h: 400 })]].map(([n, b]) => fs.writeFile(path.join(dir, n), b)));
+  const r = await dondeCabe(await fs.readFile(path.join(dir, 'sinfondo-f1.png')), foto);
+  assert.deepEqual([r.x, r.y], [211, 337]); assert.ok(r.dif < 1);
+  const u = (n) => `https://a.mx/chat/archivos/${n}`;
+  const assets = [
+    { id: 1, entrevista_id: 'e1', url: u('foto1.jpg'), analisis: { tipo: 'foto_producto', contenido: { url: u('foto1.jpg') }, sin_fondo: { url: u('sinfondo-f1.png') } } },
+    { id: 2, entrevista_id: 'e1', url: u('menu1.jpg'), analisis: { tipo: 'menu', contenido: { url: u('menu1.jpg') }, productos: [{ nombre: 'Latte', url: u('sinfondo-p1.png'), sin_fondo: true }, { nombre: 'Moka', url: u('sinfondo-m1.png'), sin_fondo: true }] } },
+    { id: 3, entrevista_id: 'e2', url: u('otra1.jpg'), analisis: { tipo: 'foto_local', contenido: { url: u('otra1.jpg') } } },
+  ];
+  const cortes = [];
+  const m = await mapaDeFotos(['sinfondo-f1.png', 'sinfondo-p1.png', 'sinfondo-m1.png', 'sinfondo-x1.png', 'sinfondo-borrado.png'], assets, { dir, guardar: async (img) => { const i = await img.jpeg().toBuffer({ resolveWithObject: true }); cortes.push(i.info); return { url: u('prod-nuevo.jpg'), ancho: i.info.width, alto: i.info.height }; } });
+  assert.match(m.get('sinfondo-f1.png').url, /foto1\.jpg$/); assert.equal(m.get('sinfondo-f1.png').como, 'foto'); assert.equal(m.get('sinfondo-f1.png').ancho, 900);
+  assert.match(m.get('sinfondo-p1.png').url, /prod-a\.jpg$/); assert.equal(m.get('sinfondo-p1.png').como, 'recorte');
+  assert.match(m.get('sinfondo-m1.png').url, /prod-nuevo\.jpg$/); assert.ok(cortes[0].width > 210 && cortes[0].height > 260);
+  assert.ok(m.get('sinfondo-x1.png').falta && !m.get('sinfondo-x1.png').url, 'si no está, no inventa otra');
+  assert.ok(m.get('sinfondo-borrado.png').falta);
+  // Solo sirve lo de su negocio: un recorte parecido guardado otro día, o la foto de otro negocio, no se toma.
+  await fs.utimes(path.join(dir, 'prod-a.jpg'), 1.7e9, 1.7e9);
+  await fs.writeFile(path.join(dir, 'sinfondo-o1.png'), await recorte(sharp, otra, { x: 100, y: 100, w: 400, h: 400 }));
+  const m2 = await mapaDeFotos(['sinfondo-p1.png', 'sinfondo-o1.png'], assets, { dir });
+  assert.ok(m2.get('sinfondo-p1.png').falta); assert.ok(m2.get('sinfondo-o1.png').falta, 'es de otro negocio');
+  const m3 = await mapaDeFotos(['sinfondo-o1.png'], assets, { dir, deQuienes: () => ['e2'] });
+  assert.match(m3.get('sinfondo-o1.png').url, /otra1\.jpg$/); assert.equal(m3.get('sinfondo-o1.png').como, 'foto');
+  // Un vaso blanco liso cabe en cualquier foto blanca: no prueba nada.
+  const blanco = await sharp({ create: { width: 500, height: 600, channels: 3, background: '#f4f2ee' } }).jpeg().toBuffer();
+  await fs.writeFile(path.join(dir, 'blanco.jpg'), await sharp(blanco).linear(1, 3).jpeg().toBuffer()); await fs.writeFile(path.join(dir, 'sinfondo-liso.png'), await recorte(sharp, blanco, { x: 50, y: 50, w: 300, h: 400 }));
+  const m4 = await mapaDeFotos(['sinfondo-liso.png'], [{ id: 9, entrevista_id: 'e9', url: u('blanco.jpg'), analisis: { tipo: 'foto_local' } }], { dir, deQuienes: () => ['e9'] });
+  assert.ok(m4.get('sinfondo-liso.png').falta);
+  await fs.writeFile(path.join(dir, 'prod-ajeno.jpg'), blanco); // el recorte blanco de otro negocio, guardado en el mismo minuto
+  assert.ok((await mapaDeFotos(['sinfondo-liso.png'], [], { dir })).get('sinfondo-liso.png').falta);
+  // Dos vasos iguales con distinto letrero: en promedio se parecen, pero no es la misma foto. Si falta la suya, no se pone la del otro.
+  const latte = await escena(sharp, 600, 800, 41), moka = await sharp(latte).composite([{ input: await escena(sharp, 70, 70, 55), left: 270, top: 360 }]).jpeg({ quality: 95 }).toBuffer();
+  await fs.writeFile(path.join(dir, 'moka.jpg'), moka); await fs.writeFile(path.join(dir, 'sinfondo-latte.png'), await recorte(sharp, latte, { x: 50, y: 60, w: 500, h: 680 }));
+  const parecida = await dondeCabe(await fs.readFile(path.join(dir, 'sinfondo-latte.png')), moka); assert.ok(parecida.dif < 6 && parecida.peor > 12, `${parecida.dif} ${parecida.peor}`);
+  const suyo = [{ id: 10, entrevista_id: 'e9', url: u('moka.jpg'), analisis: { tipo: 'foto_producto' } }];
+  // Aunque la parecida vaya primero en la lista, gana la suya; también con el letrero repartido entre zonas.
+  await fs.writeFile(path.join(dir, 'latte.jpg'), latte); await fs.writeFile(path.join(dir, 'moka2.jpg'), await sharp(latte).composite([{ input: await escena(sharp, 70, 70, 56), left: 215, top: 297 }]).jpeg({ quality: 95 }).toBuffer());
+  const varias = ['moka2.jpg', 'moka.jpg', 'latte.jpg'].map((n, k) => ({ id: 20 + k, entrevista_id: 'e8', url: u(n), analisis: { tipo: 'foto_producto' } }));
+  assert.match((await mapaDeFotos(['sinfondo-latte.png'], varias, { dir, deQuienes: () => ['e8'] })).get('sinfondo-latte.png').url, /latte\.jpg$/);
+  // Un PNG cortado no detiene a los demás.
+  await fs.writeFile(path.join(dir, 'sinfondo-roto.png'), (await fs.readFile(path.join(dir, 'sinfondo-latte.png'))).subarray(0, 900));
+  const m5 = await mapaDeFotos(['sinfondo-roto.png', 'sinfondo-latte.png', 'sinfondo-f1.png'], [...suyo, assets[0]], { dir, deQuienes: () => ['e9'] });
+  assert.ok(m5.get('sinfondo-roto.png').falta); assert.ok(m5.get('sinfondo-latte.png').falta); assert.match(m5.get('sinfondo-f1.png').url, /foto1/);
+});
+
+test('cambia el PNG por su foto en la página: mismo lugar y textos, sin el estilo de recorte flotando', async () => {
+  const { conFondoOriginal } = await import('../src/prospectos/fondo_original.js');
+  const u = (n) => `https://w.mx/chat/archivos/${n}`;
+  const h = `<head><link rel="preload" as="image" href="${u('sinfondo-a.png')}?w=800"><script type="application/ld+json">{"image":"https:\\/\\/w.mx\\/chat\\/archivos\\/sinfondo-a.png"}</script></head><body><h1>Textos de Yesica</h1><figure class="fp-pf recorte"><img class="fp-pimg ca-rec" src="${u('sinfondo-a.png')}?w=1200" srcset="${u('sinfondo-a.png')}?w=480 480w, ${u('sinfondo-a.png')}?w=800 800w" alt="Latte" width="100" height="200"></figure><div class="ph"><img src="${u('sinfondo-b.png')}" alt="B"></div><img src="${u('foto-b.jpg')}" alt="x"><img src="${u('logo-1.png')}"><img src="${u('sinfondo-z.png')}"></body>`;
+  const mapa = new Map([['sinfondo-a.png', { url: u('foto-a.jpg'), ancho: 900, alto: 1200 }], ['sinfondo-b.png', { url: u('foto-b.jpg'), ancho: 5, alto: 6 }], ['sinfondo-z.png', { falta: 'no' }]]);
+  const r = conFondoOriginal(h, mapa);
+  assert.doesNotMatch(r.html, /sinfondo-[ab]\.png|ca-rec|fp-pf recorte/);
+  assert.match(r.html, /<h1>Textos de Yesica<\/h1>/); assert.match(r.html, /logo-1\.png/);
+  assert.match(r.html, /foto-a\.jpg\?w=1200" srcset="https:\/\/w\.mx\/chat\/archivos\/foto-a\.jpg\?w=480 480w, https:\/\/w\.mx\/chat\/archivos\/foto-a\.jpg\?w=800 800w" alt="Latte" width="900" height="1200"/);
+  assert.match(r.html, /"image":"https:\\\/\\\/w\.mx\\\/chat\\\/archivos\\\/foto-a\.jpg"/);
+  assert.match(r.html, /<div class="ph foto">/);
+  assert.deepEqual([r.repetidas, r.faltan], [['sinfondo-b.png'], ['sinfondo-z.png']]);
+  assert.match(r.html, /sinfondo-z\.png/, 'sin original no se adivina');
+});
+
+test('ninguna foto se repite y el platillo con nombre se queda con la suya', async () => {
+  const { conFondoOriginal } = await import('../src/prospectos/fondo_original.js');
+  const u = (n) => `https://w.mx/chat/archivos/${n}`;
+  const mapa = new Map([['sinfondo-a.png', { url: u('foto-a.jpg'), ancho: 900, alto: 1200 }], ['sinfondo-b.png', { url: u('foto-b.jpg'), ancho: 5, alto: 6 }]]);
+  const libres = [{ url: u('foto-a.jpg') }, { url: u('foto-l.jpg'), ancho: 700, alto: 500, alt: 'El "patio"' }];
+  const h = `<head></head><body><section id="portada"><img src="${u('foto-a.jpg')}" width="9" height="9"></section><section id="menu"><ul><li><img src="${u('sinfondo-a.png')}" alt="Latte $1 y $&"><h3>Latte</h3><p>$45</p></li><li><img src="${u('sinfondo-b.png')}" alt="Moka"><h3>Moka</h3></li></ul></section></body>`;
+  const r = conFondoOriginal(h, mapa, { libres });
+  assert.match(r.html, /<li><img src="https:\/\/w\.mx\/chat\/archivos\/foto-a\.jpg" alt="Latte \$1 y \$&" data-con-fondo="1"><h3>Latte<\/h3><p>\$45<\/p><\/li>/);
+  assert.match(r.html, /id="portada"><img src="https:\/\/w\.mx\/chat\/archivos\/foto-l\.jpg" width="700" height="500"/, 'la portada toma otra foto del negocio');
+  assert.equal((r.html.match(/foto-a\.jpg/g) || []).length, 1); assert.match(r.html, /foto-b\.jpg" alt="Moka"/);
+  const sin = conFondoOriginal(h, mapa).html;
+  assert.match(sin, /id="portada"><span class="foto-pendiente"/, 'sin más fotos, el relleno'); assert.match(sin, /<li><img [^>]*foto-a\.jpg/);
+  // Dos recortes distintos de la misma foto en dos platillos con nombre: el primero se la queda; al otro no se le pone la de otro platillo.
+  const dos = conFondoOriginal(h.replace(/<section id="portada">.*?<\/section>/, ''), new Map([['sinfondo-a.png', mapa.get('sinfondo-a.png')], ['sinfondo-b.png', mapa.get('sinfondo-a.png')]]), { libres });
+  assert.match(dos.html, /foto-a\.jpg" alt="Latte/); assert.match(dos.html, /<li><span class="foto-pendiente"[\s\S]*<h3>Moka/); assert.doesNotMatch(dos.html, /foto-l/);
+  // La misma foto bajada de Google y de Facebook no entra dos veces.
+  const copias = conFondoOriginal(h.replace('</section>', `<img src="${u('foto-b.jpg')}"></section>`), mapa, { libres: [{ url: u('l1.jpg') }, { url: u('l1copia.jpg') }], misma: (a, b) => a === b || (/^l1/.test(a) && /^l1/.test(b)) }).html;
+  assert.match(copias, /\/l1\.jpg/); assert.doesNotMatch(copias, /l1copia/); assert.match(copias, /foto-pendiente/);
+  // La misma foto recortada en dos lugares ya se repetía: no la rehace este cambio. Y otra pasada no mueve nada.
+  assert.equal(conFondoOriginal(r.html, mapa, { libres }).html, r.html);
+});

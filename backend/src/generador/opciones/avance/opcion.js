@@ -42,9 +42,9 @@ export const opcion = {
       const libreVx = (x) => x?.url && !usadas.has(x.url) && !enPortada.has(x.url);
       const franjaVx = () => franjaN(fraseResaltada(t.sobre || conf.historia_corta || brief.oferta?.diferenciador || ''));
       const vitrinaVx = () => {
-        const rec = (mat.fotos || []).find((x) => x.recorte && libreVx(x));
-        const foto = rec || fotosT.find(libreVx) || null;
-        return vitrinaN({ foto, img, recorte: !!rec, nombre: d.nombre, etiqueta: [giroCorto(neg.giro_texto), neg.ciudad].filter(Boolean).join(' · '), apoyo: brief.oferta?.diferenciador || '', datos: datosDe(conf.cifras), href: '#servicios' });
+        const deMenu = (mat.fotos || []).filter((x) => x.recorte && libreVx(x)), rec = deMenu.find((x) => x.sin_fondo);
+        const foto = rec || fotosT.find(libreVx) || deMenu[0] || null;
+        return vitrinaN({ foto, img, recorte: !!rec?.sin_fondo, nombre: d.nombre, etiqueta: [giroCorto(neg.giro_texto), neg.ciudad].filter(Boolean).join(' · '), apoyo: brief.oferta?.diferenciador || '', datos: datosDe(conf.cifras), href: '#servicios' });
       };
       const avanceVx = comoSeccion('trabajo', () => avanceN({ titulo: T.trabajo, img, nota: [giroCorto(neg.giro_texto), neg.ciudad].filter(Boolean).join(' · '), fotos: fotosT.filter(libreVx).map((foto) => ({ foto, texto: '' })) }).html);
       const tarjetasVx = comoSeccion('servicios', () => {

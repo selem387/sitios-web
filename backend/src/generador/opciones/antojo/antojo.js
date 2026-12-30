@@ -74,15 +74,15 @@ export function datosAntojo(d) {
   const reales = sinPlatillos(d, d.fotosSl?.length ? d.fotosSl : [mat.hero, ...(mat.local || []), ...(mat.trabajos || []), ...(mat.fotos || []).filter((x) => !x.sin_fondo && x.tipo !== 'foto_producto')].filter(Boolean))
     .filter((x, i, a) => x?.url && a.findIndex((y) => y?.url === x.url) === i);
   const k0 = (s) => String(s || '').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/\s+/g, ' ').trim();
-  let productosF = (prods.length || d.menu?.administrado ? prods.map((p) => ({ url: p.img, alt: p.nombre, nombre: p.nombre, recortado: p.recortado, precio: p.precio, descripcion: p.descripcion }))
-    : (mat.fotos || []).filter((x) => x.tipo === 'foto_producto').map((x) => ({ url: x.url, alt: x.nombre || x.alt, nombre: x.nombre, recortado: x.sin_fondo })))
+  let productosF = (prods.length || d.menu?.administrado ? prods.map((p) => ({ url: p.img, alt: p.nombre, nombre: p.nombre, recortado: p.recortado, recorte: p.recorte, precio: p.precio, descripcion: p.descripcion }))
+    : (mat.fotos || []).filter((x) => x.tipo === 'foto_producto').map((x) => ({ url: x.url, alt: x.nombre || x.alt, nombre: x.nombre, recortado: x.sin_fondo, recorte: x.recorte })))
     .filter((x, i, a) => x.url && a.findIndex((y) => y.url === x.url) === i && !reales.some((r) => r.url === x.url))
     // Un platillo con el mismo nombre sale una sola vez (16-dic-2026: Santa Albahaca mostraba dos tarjetas iguales).
     .filter((x, i, a) => !k0(x.nombre) || a.findIndex((y) => k0(y.nombre) === k0(x.nombre)) === i);
   // Lo que no es un platillo (bolsas de entrega, el local, el letrero) no va en las tarjetas de platillos
   // (16-dic-2026, Mare Que Burger: "Bolsas de entrega" salía en "(Casi) famosos"); pasa a las fotos del negocio.
   const noPlatillo = (x) => /\b(bolsas?|empaques?|envolturas?|local|fachada|interior|letreros?|logos?|uniformes?)\b/.test(k0(x.nombre || x.alt));
-  for (const x of productosF.filter(noPlatillo)) if (!x.recortado && !reales.some((r) => r.url === x.url)) reales.push({ url: x.url, alt: x.alt || x.nombre });
+  for (const x of productosF.filter(noPlatillo)) if (!x.recortado && !x.recorte && !reales.some((r) => r.url === x.url)) reales.push({ url: x.url, alt: x.alt || x.nombre });
   productosF = productosF.filter((x) => !noPlatillo(x));
   // A cada foto de producto le toca el precio y la descripción de su platillo en la carta (por nombre).
   const k = (s) => String(s || '').toLowerCase().trim();

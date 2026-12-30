@@ -88,12 +88,13 @@ export function datosFicha(d) {
   // Fotos: recortes de producto (sin fondo) para la portada y "va bien con"; fotos con fondo para la historia y la guía.
   const productos = (d.menu?.productos || []).filter((x) => x.img);
   const sf = (f) => (typeof f.sin_fondo === 'string' ? f.sin_fondo : f.sin_fondo?.url) || '';
-  const recortes = [...productos.filter((x) => x.recortado).map((x) => ({ url: x.img, alt: x.nombre, nombre: x.nombre, precio: x.precio, ancho: x.ancho, alto: x.alto })),
-    ...(mat.fotos || []).filter((f) => sf(f)).map((f) => ({ url: sf(f), alt: f.nombre || f.alt || '', nombre: f.nombre || '' }))]
+  // Los que salen de un menú o flyer van con su fondo (30-dic-2026): recorte=false los pone como foto completa.
+  const recortes = [...productos.filter((x) => x.recortado || x.recorte).map((x) => ({ url: x.img, alt: x.nombre, nombre: x.nombre, precio: x.precio, ancho: x.ancho, alto: x.alto, recorte: !!x.recortado })),
+    ...(mat.fotos || []).filter((f) => sf(f)).map((f) => ({ url: sf(f), alt: f.nombre || f.alt || '', nombre: f.nombre || '', recorte: true }))]
     .filter((x, k, a) => typeof x.url === 'string' && x.url && a.findIndex((y) => y.url === x.url) === k);
   const conFondo = [mat.hero, ...(mat.trabajos || []), ...(mat.local || []), ...(mat.equipo || []), mat.fundador, ...(mat.otras || []), ...(mat.fotos || []).filter((f) => !f.sin_fondo && !f.recorte && f.tipo !== 'foto_producto')]
     .filter(fotoOk).filter((x, k, a) => a.findIndex((y) => y.url === x.url) === k);
-  const heroFoto = recortes[0] ? { ...recortes[0], recorte: true } : conFondo[0] ? { ...conFondo[0], recorte: false } : null;
+  const heroFoto = recortes[0]?.recorte ? recortes[0] : conFondo[0] ? { ...conFondo[0], recorte: false } : recortes[0] || null;
   const restoFondo = conFondo.filter((x) => x.url !== heroFoto?.url);
   const fotoHistoria = restoFondo[0] || conFondo[0] || null;
 
@@ -124,9 +125,9 @@ export function datosFicha(d) {
   const pestanas = grupos.slice(0, 5).map((g) => {
     const pr = g.items.map((x) => precioNum(x.precio)).filter(Boolean);
     let foto = buscaFoto(g);
-    if (foto) { usadasGuia.add(foto.url); foto = { ...foto, recorte: true }; } else if (fotosGuia.length) { foto = { ...fotosGuia[kf++ % fotosGuia.length], recorte: false }; } else {
+    if (foto) { usadasGuia.add(foto.url); } else if (fotosGuia.length) { foto = { ...fotosGuia[kf++ % fotosGuia.length], recorte: false }; } else {
       const r = recortes.find((x) => !usadasGuia.has(x.url)) || recortes[0];
-      if (r) { usadasGuia.add(r.url); foto = { ...r, recorte: true }; }
+      if (r) { usadasGuia.add(r.url); foto = r; }
     }
     return { nombre: g.nombre, items: g.items.slice(0, 10), foto: foto || null,
       tira: [`${g.items.length} ${g.items.length === 1 ? 'opción' : 'opciones'}`, pr.length ? `Desde $${Math.min(...pr)}` : '', pr.length > 1 ? `Hasta $${Math.max(...pr)}` : '', giro].filter(Boolean) };
@@ -146,7 +147,7 @@ export function datosFicha(d) {
   const sellos = (t.info || []).filter(Boolean).slice(0, 4);
 
   // "va bien con": productos con foto y precio (recortes) o, en servicios, fotos de trabajo con su nombre.
-  const pares = (recortes.length >= 3 ? recortes.filter((x) => x.url !== heroFoto?.url).slice(0, 4).map((x) => ({ nombre: x.nombre, precio: x.precio || '', foto: { ...x, recorte: true } }))
+  const pares = (recortes.length >= 3 ? recortes.filter((x) => x.url !== heroFoto?.url).slice(0, 4).map((x) => ({ nombre: x.nombre, precio: x.precio || '', foto: x }))
     // 22-dic-2026 (La Espiga): solo fotos que no salen ya arriba y con nombre de platillo; si no, quedaban cinco rellenos seguidos.
     : [...restoFondo, ...(mat.fotos || []).filter((x) => x?.url && x.tipo === 'foto_producto' && !x.sin_fondo)]
       .filter((x, k, a) => x.nombre && x.url !== fotoHistoria?.url && x.url !== heroFoto?.url && !pestanas.some((g) => g.foto?.url === x.url) && a.findIndex((y) => y.url === x.url) === k)

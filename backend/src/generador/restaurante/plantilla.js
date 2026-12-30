@@ -101,7 +101,7 @@ export function productos(mat, menuTexto) {
   if (Array.isArray(mat.productos_vivos)) return mat.productos_vivos.map((p) => ({ ...p }));
   const items = (menuTexto || []).flatMap((s) => s.items || []);
   const buscar = (n) => { const k = String(n || '').toLowerCase(); return items.find((i) => String(i.nombre).toLowerCase() === k) || items.find((i) => { const x = String(i.nombre).toLowerCase(); return x && (x.includes(k) || k.includes(x)); }); };
-  return mat.fotos.filter((f) => f.sin_fondo || f.tipo === 'foto_producto').map((f) => { const it = buscar(f.alt); const nom = f.recorte || f.sin_fondo ? (f.nombre || f.alt || it?.nombre) : (f.nombre || it?.nombre || f.alt); const it2 = it || buscar(nom); return { nombre: nombreLimpio(nom), precio: it2?.precio || '', descripcion: it2?.descripcion || '', img: f.sin_fondo || f.url, url: f.url, recortado: !!(f.sin_fondo || f.recorte), alto: f.alto, ancho: f.ancho }; }).filter((p) => p.nombre);
+  return mat.fotos.filter((f) => f.sin_fondo || f.tipo === 'foto_producto').map((f) => { const it = buscar(f.alt); const nom = f.recorte || f.sin_fondo ? (f.nombre || f.alt || it?.nombre) : (f.nombre || it?.nombre || f.alt); const it2 = it || buscar(nom); return { nombre: nombreLimpio(nom), precio: it2?.precio || '', descripcion: it2?.descripcion || '', img: f.sin_fondo || f.url, url: f.url, recortado: !!f.sin_fondo, ...(f.recorte ? { recorte: true } : {}), alto: f.alto, ancho: f.ancho }; }).filter((p) => p.nombre);
 }
 
 /* ---------------- Plantilla ---------------- */
