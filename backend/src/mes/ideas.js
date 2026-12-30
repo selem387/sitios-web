@@ -237,14 +237,17 @@ export async function proponer(m, { cuantas = PROPONER, previas = [], pedir = pe
  * su tipo que todavía quepa. Si esa tampoco sale, o ya no hay, escribir() sigue como siempre: un mes no se queda corto por esto.
  */
 export function fila({ elegidas, reservas }, m, { previas = [], aj = ajustesDe(m) } = {}) {
-  const hechas = new Set(previas.map((p) => p.idea?.n).filter(Boolean)), cola = intercalar(elegidas.filter((x) => !hechas.has(x.n))), res = reservas.filter((x) => !hechas.has(x.n)), vuelo = new Map(), intentos = new Map(), motivos = new Map(), uso = new Map();
+  const hechas = new Set(previas.map((p) => p.idea?.n).filter(Boolean)), cola = intercalar(elegidas.filter((x) => !hechas.has(x.n))), res = reservas.filter((x) => !hechas.has(x.n)), vuelo = new Map(), intentos = new Map(), motivos = new Map(), uso = new Map(), dadas = previas.map(comoIdea);
   for (const p of previas) for (const e of p.escenas || []) uso.set(String(e.foto), (uso.get(String(e.foto)) || 0) + 1);
   const cuantasDe = (ps) => { const c = new Map(); for (const p of ps) for (const i of resenasEn(p.fuente?.cita, textosDe(p).join(' '), m)) c.set(i, (c.get(i) || 0) + 1); return c; };
   const cabe = (x, ya) => { const c = cuantasDe(ya); return cabeServicio(x, [...ya, ...cola, ...vuelo.values()]) && !resenasEn(x.cita, `${x.tema} ${x.idea}`, m).some((i) => (c.get(i) || 0) >= aj.por_resena) && ![...ya.map(comoIdea), ...cola, ...vuelo.values()].some((y) => mismaFrase(x, y) || mismoTema(x, y) || (y.angulo === x.angulo && parecidas(temaDe(x, m), temaDe(y, m)) >= 0.75)); };
   return {
     /** Las siguientes; [] si las que faltan ya se están escribiendo; null si ya no hay ideas. */
     tomar(faltan, n = 4) {
-      const l = cola.splice(0, Math.max(0, Math.min(n, faltan - vuelo.size)));
+      const cuantas = Math.max(0, Math.min(n, faltan - vuelo.size)), l = [];
+      // Las primeras se ven una tras otra: dos de tres hablaban de las mismas barras de proteína (Café Orgánico, 30-dic-2026). Mientras haya de otra cosa, va esa.
+      const otraCosa = (x) => !dadas.some((y) => y.n !== x.n && comunes(temaDe(x, m), temaDe(y, m)));
+      while (cola.length && l.length < cuantas) { const i = m.primeras ? Math.max(0, cola.findIndex(otraCosa)) : 0; l.push(...cola.splice(i, 1)); if (m.primeras) dadas.push(l.at(-1)); }
       for (const x of l) vuelo.set(x.n, x);
       return l.length ? l : vuelo.size ? [] : null;
     },

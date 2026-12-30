@@ -54,3 +54,19 @@ test('un pedazo de subtítulo no es una frase cortada', () => {
   assert.equal(esSubtitulo('la foto está borrosa', a), false);
   assert.equal(esSubtitulo("'aparece el de' tapa 'Llega el comodín'", a), false);
 });
+test('cada frase de las primeras, sobre la foto de lo que dice (Café Orgánico, 30-dic-2026)', async () => {
+  const { fotoDeCadaFrase } = await import('../src/mes/pantallas.js');
+  const cafe = { nombre: 'CAFÉ ORGÁNICO', fotos: [{ id: '1029', nombre: 'estantes con café y té', que: 'estantes con bolsas de café y cajas de té, más productos en mesa plegable y canasta' }, { id: '1030', nombre: '', que: 'estanterías de madera, frascos, botellas' },
+    { id: '1032', nombre: 'mostrador con productos', que: 'mostrador con suplementos, barras de proteína, frutos secos y carteles de menú en pizarras' }] };
+  const van = (x) => x.escenas.map((e) => e.foto).join(), gym = () => p(2, [['1032', 'Desayuno de *gym*', 'Hay quien sale del gym y desayuna una barra de proteína.'], ['1029', 'Algo para *picar*', 'En Café Orgánico tenemos barras de proteína y frutos secos en el mostrador.']]);
+  let x = gym(); assert.equal(fotoDeCadaFrase(x, cafe, { abren: ['1030', '1029'] }), true); assert.equal(van(x), '1029,1032'); assert.equal(x.escenas[1].pantalla, 'Algo para *picar*');
+  // El nombre del negocio no cuenta como lo que se dice: "En Café Orgánico" no pide la foto del café.
+  x = p(1, [['1030', 'El domingo *descansamos*', 'Café Orgánico no abre los domingos.'], ['1032', 'Sábado', 'Abrimos a las ocho.']]); assert.equal(fotoDeCadaFrase(x, cafe), false); assert.equal(van(x), '1030,1032');
+  x = p(1, [['1030', 'El domingo *descansamos*', 'El café de la semana se compra antes.'], ['1032', 'Sábado', 'Abrimos a las ocho.']]);
+  assert.equal(fotoDeCadaFrase(structuredClone(x), cafe, { abren: ['1029'] }), false, 'por una palabra no abre con la misma que otra'); assert.equal(fotoDeCadaFrase(x, cafe), true); assert.equal(van(x), '1029,1032');
+  // La que ya va bien se queda, "mostrador" y "mesa" no cambian nada, una vertical no se cambia por una que no llena, y una foto que ya no está no truena.
+  x = p(3, [['1029', 'Café, té y *algo más*', 'Vende algo que nadie espera.'], ['1032', '*Suplementos*', 'Hay suplementos y barras de proteína.']]); assert.equal(fotoDeCadaFrase(x, cafe), false);
+  x = p(3, [['1030', 'Pasa', 'Pregunta en el mostrador, junto a la mesa.']]); assert.equal(fotoDeCadaFrase(x, cafe), false);
+  x = gym(); assert.equal(fotoDeCadaFrase(x, { ...cafe, llenan: new Set(['1032']) }), false); assert.equal(van(x), '1032,1029');
+  assert.equal(fotoDeCadaFrase(p(4, [['7', 'a', 'barras de proteína']]), cafe), false); assert.equal(fotoDeCadaFrase({}, cafe), false);
+});
