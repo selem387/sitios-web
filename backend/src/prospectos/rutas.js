@@ -26,7 +26,8 @@ import { registrarMiEnvio } from './mi_envio.js';
 import { registrarNegocios } from './negocios.js';
 import { ajeno, cartel } from './asignacion.js';
 import { LETRAS } from '../generador/opciones/registro.js';
-import { enRecorrido, pasoDe, atenderRecorrido, dondeIba, mesDelNegocio, yaLasVio, migrarRecorrido, pasosHtml, CSS_PASOS, RUTA as RUTA_RECORRIDO } from './recorrido.js';
+import { enRecorrido, sinRedes, pasoDe, atenderRecorrido, dondeIba, mesDelNegocio, yaLasVio, migrarRecorrido, pasosHtml, CSS_PASOS, RUTA as RUTA_RECORRIDO } from './recorrido.js';
+import { RUTA_PUBLICACION, atenderPublicacion } from './publicacion_liga.js';
 import { RUTA_LIGA, deCodigo, abierta, abrioPagina, codigoRecordado, jsAbierta, esEquipo, marcarEquipo, ligaDePrueba, recordarCodigo } from './ligas.js';
 
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -86,12 +87,12 @@ export function selectorProspecto(n, base, { equipo = false, desdeLista = false,
   const eq = equipo ? `?eq=1${desdeLista ? '&de=negocios' : ''}` : '';
   const suyo = (href) => (equipo ? 'href="#" data-solo' : `href="${href}"`);
   // Con una sola liga (recorrido.js): elegir aquí lleva al paso que sigue, no a WhatsApp.
-  const guiado = enRecorrido(n), elige = (i) => (guiado && !equipo ? `<form method="post" action="${base}/r/${n.folio}/elegir/${i}"><button class="btn wa" type="submit">Me gusta esta</button></form>` : `<a class="btn wa" ${suyo(`${base}/w/${n.folio}/${i}`)}>Me gusta esta</a>`);
+  const guiado = enRecorrido(n), cliente = guiado && n.pago_estado === 'pagado', elige = (i) => (cliente ? '' : guiado && !equipo ? `<form method="post" action="${base}/r/${n.folio}/elegir/${i}"><button class="btn wa" type="submit">Me gusta esta</button></form>` : `<a class="btn wa" ${suyo(`${base}/w/${n.folio}/${i}`)}>Me gusta esta</a>`);
   // Lo que sigue depende de qué quiso ver primero (que_primero.js) y de si sus publicaciones ya se pueden ver. mes: recorrido.mesDelNegocio().
-  const antes = guiado && mes && yaLasVio(n, mes) ? 'publicaciones' : null, eligio = Boolean(n.recorrido?.eligio_en);
-  const luego = antes || eligio ? 'Después escoges tu dominio y tu plan.' : mes ? `Enseguida ves las ${mes.total} publicaciones que preparamos para ti.` : 'Estamos terminando tus publicaciones y las vas a ver en esta misma liga.';
-  const otra = !guiado || !mes ? '' : antes || eligio ? `<p class="otra"><a ${suyo(esc(mes.liga))}>Volver a ver mis publicaciones</a></p>` : !mes.completo ? '' : `<form class="otra" method="post" action="${base}/r/${n.folio}/primero"><input type="hidden" name="que" value="publicaciones"><button type="${equipo ? 'button" data-solo="1' : 'submit'}">Ver primero mis publicaciones</button></form>`;
-  const css = `${guiado ? '.otra{text-align:center;margin-top:26px}.otra a,.otra button{background:none;border:0;padding:12px;font:inherit;color:#6B5E52;text-decoration:underline;cursor:pointer}' : ''}${guiado ? `${CSS_PASOS}.acc form{flex:1 1 120px;display:flex}` : ''}header{text-align:center;max-width:640px;margin:0 auto}h1{font-size:clamp(28px,6vw,42px);margin-top:6px}header p{margin-top:10px;color:#6B5E52}
+  const sin = guiado && sinRedes(n), antes = guiado && !sin && mes && yaLasVio(n, mes) ? 'publicaciones' : null, eligio = Boolean(n.recorrido?.eligio_en);
+  const luego = sin ? 'Después escoges tu dominio.' : antes || eligio ? 'Después escoges tu dominio y tu plan.' : mes ? `Enseguida ves las ${mes.total} publicaciones que preparamos para ti.` : 'Estamos terminando tus publicaciones y las vas a ver en esta misma liga.';
+  const otra = cliente || !guiado || !mes ? '' : !sin && (antes || eligio) ? `<p class="otra"><a ${suyo(esc(mes.liga))}>Volver a ver mis publicaciones</a></p>` : !mes.completo ? '' : `<form class="otra" method="post" action="${base}/r/${n.folio}/primero"><input type="hidden" name="que" value="publicaciones"><button type="${equipo ? 'button" data-solo="1' : 'submit'}">${sin ? 'Sí quiero ver mis publicaciones' : 'Ver primero mis publicaciones'}</button></form>`;
+  const css = `${guiado ? '.otra{text-align:center;margin-top:26px}.otra a,.otra button{background:none;border:0;padding:12px;font:inherit;color:#6B5E52;text-decoration:underline;cursor:pointer}' : ''}${guiado ? `${CSS_PASOS}${sin ? 'header .sinr{background:#fff;border:1px solid #E5DACB;border-radius:14px;padding:12px 16px;margin:0 0 20px;color:#2A2420}' : ''}.acc form{flex:1 1 120px;display:flex}` : ''}header{text-align:center;max-width:640px;margin:0 auto}h1{font-size:clamp(28px,6vw,42px);margin-top:6px}header p{margin-top:10px;color:#6B5E52}
 .g{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(300px,100%),1fr));gap:18px;max-width:720px;margin:28px auto 0}
 .op{background:#fff;border:1px solid #E5DACB;border-radius:20px;overflow:hidden;display:flex;flex-direction:column}
 .vista{position:relative;aspect-ratio:4/5;overflow:hidden;background:#EFE7DA}.vista iframe{position:absolute;top:0;left:0;width:390px;height:780px;border:0;transform-origin:0 0;pointer-events:none}
@@ -104,8 +105,8 @@ footer{text-align:center;margin-top:36px;font-size:14px}
   const boton = hayMas ? `<div class="mas-box" id="mas"><button class="mas-btn" type="button" onclick="verMas()">${TEXTO_VER_MAS}</button></div><noscript><style>.op.mas{display:flex}#mas{display:none}</style></noscript>` : '';
   const js = `<script>function ajustar(){document.querySelectorAll('.vista').forEach(function(v){var f=v.querySelector('iframe');f.style.transform='scale('+(v.clientWidth/390)+')'})}addEventListener('resize',ajustar);ajustar();
 function verMas(){document.querySelectorAll('.op.mas').forEach(function(x){x.classList.remove('mas')});document.getElementById('mas').style.display='none';ajustar()}${equipo ? JS_SOLO : ''}</script>${codigo ? jsAbierta(base, n.folio, codigo) : ''}`;
-  return pagina(`${n.nombre} · opciones de página`, `${equipo && desdeLista ? barraVista(n) : ''}<div class="w">${guiado ? pasosHtml('pagina', antes) : ''}<header><p class="muted">Hecho para ${esc(n.nombre)}</p><h1>${ops.length === 1 ? 'Te hicimos una propuesta de página web' : 'Te hicimos varias opciones de página web'}</h1><p>Las armamos con tus fotos de Google Maps y tus redes. ${hayMas ? 'Aquí van primero las que más nos gustan; abajo puedes ver las demás. ' : ''}${guiado ? `Ábrelas y elige la que más te guste. ${luego}` : 'Ábrelas en tu celular y, si alguna te gusta, elígela: te atendemos por WhatsApp para terminarla con tu información.'}</p></header><div class="g">${cards}</div>${boton}${otra}
-<footer class="muted">¿Dudas? <a ${suyo(`${base}/w/${n.folio}`)}>Escríbenos por WhatsApp</a> · <a ${suyo(`${base}/baja/${n.folio}`)}>No quiero recibir más correos</a></footer></div>${js}`, css);
+  return pagina(`${n.nombre} · opciones de página`, `${equipo && desdeLista ? barraVista(n) : ''}<div class="w">${guiado && !cliente ? pasosHtml('pagina', antes, sin) : ''}<header>${sin ? '<p class="sinr" role="status"><b>Entendido, sin publicaciones en redes.</b> Estas son tus páginas web.</p>' : ''}<p class="muted">Hecho para ${esc(n.nombre)}</p><h1>${cliente ? 'Tus páginas web' : ops.length === 1 ? 'Te hicimos una propuesta de página web' : 'Te hicimos varias opciones de página web'}</h1><p>Las armamos con tus fotos de Google Maps y tus redes. ${hayMas ? 'Aquí van primero las que más nos gustan; abajo puedes ver las demás. ' : ''}${cliente ? 'Si quieres cambiar la que elegiste, escríbenos por WhatsApp.' : guiado ? `Ábrelas y elige la que más te guste. ${luego}` : 'Ábrelas en tu celular y, si alguna te gusta, elígela: te atendemos por WhatsApp para terminarla con tu información.'}</p></header><div class="g">${cards}</div>${boton}${otra}
+<footer class="muted">¿Dudas? <a ${suyo(`${base}/w/${n.folio}`)}>Escríbenos por WhatsApp</a>${n.pago_estado === 'pagado' ? '' : ` · <a ${suyo(`${base}/baja/${n.folio}`)}>No quiero recibir más correos</a>`}</footer></div>${js}`, css);
 }
 
 /** Página del equipo (15-dic-2026, Sebastián: "una sola liga donde se pudieran ver todas las propuestas"): todas en una
@@ -206,7 +207,7 @@ async function opcionHtml(n, i, base, { vista = false, equipo = false, desdeList
 async function actividadDe(n) {
   // La base entrega las fechas como texto: sin convertirlas salían como "2026-12-22T09:04:18.533Z".
   const act = [], cuando = (f) => new Date(f).toLocaleString('es-MX', { timeZone: 'America/Merida', day: 'numeric', month: 'short', year: 'numeric', hour: 'numeric', minute: '2-digit', hour12: true });
-  for (const x of (await pdb.q(`SELECT tipo, opcion, creado, codigo FROM prospeccion.clics WHERE negocio_id=$1 ORDER BY id DESC LIMIT 20`, [n.id])).rows) act.push(`${cuando(x.creado)}: ${x.tipo === 'elige' ? `le gustó la opción ${x.opcion} como está` : x.tipo === 'elige_cambios' ? `le gustó la opción ${x.opcion} con cambios` : x.tipo === 'no_gusta' ? `no le gustó la opción ${x.opcion}` : x.tipo === 'ver' ? (x.codigo ? 'abrió la liga que se le mandó' : 'se abrió su liga sin código') : x.tipo === 'ver_pagina' ? `abrió completa la propuesta ${x.opcion}` : x.tipo === 'ver_equipo' ? 'alguien del equipo abrió la liga que se le mandó' : x.tipo}`);
+  for (const x of (await pdb.q(`SELECT tipo, opcion, creado, codigo FROM prospeccion.clics WHERE negocio_id=$1 ORDER BY id DESC LIMIT 20`, [n.id])).rows) act.push(`${cuando(x.creado)}: ${x.tipo === 'elige' ? `le gustó la opción ${x.opcion} como está` : x.tipo === 'elige_cambios' ? `le gustó la opción ${x.opcion} con cambios` : x.tipo === 'no_gusta' ? `no le gustó la opción ${x.opcion}` : x.tipo === 'ver' ? (x.codigo ? 'abrió la liga que se le mandó' : 'se abrió su liga sin código') : x.tipo === 'ver_pagina' ? `abrió completa la propuesta ${x.opcion}` : x.tipo === 'ver_equipo' ? 'alguien del equipo abrió la liga que se le mandó' : x.tipo === 'ver_publicacion' ? `vio la publicación ${x.opcion}` : x.tipo === 'sin_redes' ? 'dijo que no le interesa publicar en redes' : x.tipo}`);
   for (const x of (await pdb.q(`SELECT canal, paso, dominio, estado, creado FROM prospeccion.envios WHERE negocio_id=$1 ORDER BY id DESC LIMIT 20`, [n.id])).rows) act.push(`${cuando(x.creado)}: ${x.canal} paso ${x.paso + 1} (${x.dominio || ''}) ${x.estado}`);
   return act;
 }
@@ -305,7 +306,9 @@ const visiblesDe = async (n) => paraNegocio(await conRevision(n));
 /* ---------------- Router ---------------- */
 export async function atender(c, ruta, base, host) {
   await pdb.migrar(); await migrarRecorrido();
-  let m, codigo = null;
+  let m, codigo = null, ajeno = false;
+  // La página de una publicación y los botones de las tarjetas del WhatsApp (publicacion_liga.js).
+  if ((m = ruta.match(RUTA_PUBLICACION))) return atenderPublicacion(c, m, base, { pagina, sesion });
   // Liga única por envío (ligas.js): /p/<folio>/<codigo> es la misma página que /p/<folio>, y /p/<folio>/<codigo>/<n> que
   // /p/<folio>/<n>. Un código que no es de ese negocio abre la página igual, pero no cuenta.
   if ((m = ruta.match(RUTA_LIGA))) {
@@ -324,7 +327,7 @@ export async function atender(c, ruta, base, host) {
       }
       return c.body(null, 204);
     }
-    if (suyo) { codigo = m[2]; if (!esEquipo(c)) recordarCodigo(c, n.folio, codigo); }
+    if (suyo) { codigo = m[2]; if (!esEquipo(c)) recordarCodigo(c, n.folio, codigo); } else ajeno = true;
     ruta = `/p/${n.folio}${m[3] ? `/${m[3]}` : ''}`;
   }
   if (c.req.query('eq') === '1') marcarEquipo(c);
@@ -352,7 +355,7 @@ export async function atender(c, ruta, base, host) {
     const agente = String(c.req.header('user-agent') || '');
     const { esRobot } = await import('./arranque.js');
     // La liga con código no se cuenta aquí: avisa la propia página cuando alguien la tiene a la vista.
-    if (!codigo && !c.req.query('eq') && !esRobot(agente) && !esEquipo(c)) {
+    if (!codigo && !ajeno && !c.req.query('eq') && !esRobot(agente) && !esEquipo(c)) {
       await pdb.q(`INSERT INTO prospeccion.clics (negocio_id, tipo, ip, agente) VALUES ($1,'ver',$2,$3)`, [n.id, c.req.header('x-forwarded-for')?.split(',')[0] || null, agente.slice(0, 200)]).catch(() => {});
       import('./ghl_embudo.js').then((g) => g.sincronizarUno(n.id)).catch(() => {});
     }

@@ -106,7 +106,7 @@ test('reporte de la mañana: leyó, abrió, páginas, publicaciones y respuesta 
     const r = await M.reporteDeLaManana({ ahora: manana, enviar, preguntar, pausa }); assert.deepEqual([r.negocios, r.mensajes], [4, 1], 'lo que falló se vuelve a intentar'); assert.ok((await M.reporteDeLaManana({ ahora: manana, enviar, preguntar, pausa })).ya); assert.deepEqual(mandados.map((x) => x[0]), [cha]);
     const s = mandados[0][1]; if (process.env.FOTOS) await fs.writeFile(`${process.env.FOTOS}/reporte.txt`, s);
     assert.match(s, /4 negocios con el mensaje enviado\nLo leyeron: 3, y de 1 no se sabe\nAbrieron la liga: 1\nAbrieron alguna página: 1\nVieron publicaciones: 1, y de 1 no se sabe\nContestaron: 2, y de 1 no se sabe\nDijeron que no: 1 \(Taquería Gama\)/);
-    assert.match(s, /Taquería Gama[^]*?Respuesta: Dijo que no el [^\n]*: «BAJA»/); assert.match(s, /Ya hicieron algo \(3\)[^]*Café Alfa[^]*Páginas que abrió: 3 de 6[^]*Todavía no hacen nada \(1\)\n\nBar Delta/); assert.doesNotMatch(s, /De Prueba|De Agencia|https?:/);
+    assert.match(s, /Taquería Gama[^]*?Respuesta: Pidió que no le escribamos más: «BAJA»/); assert.match(s, /Ya hicieron algo \(3\)[^]*Café Alfa[^]*Páginas que abrió: 3 de 6[^]*Todavía no hacen nada \(1\)\n\nBar Delta/); assert.doesNotMatch(s, /De Prueba|De Agencia|https?:/);
   });
   await t.test('al otro día solo es novedad lo nuevo; pasados 30 días salen únicamente si hicieron algo', async () => {
     const en = (dias) => new Date(+manana + dias * DIA); await M.reporteDeLaManana({ ahora: en(1), enviar, preguntar, pausa }); assert.match(mandados.at(-1)[1], /Ninguno hizo algo nuevo/);

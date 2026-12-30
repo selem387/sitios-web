@@ -47,9 +47,9 @@ export function textos(xs, { ahora = new Date(), primero = false } = {}) {
   const cab = `Reporte de la mañana\n${mayus(nombreDia(ahora))}`;
   if (!xs.length) return [`${cab}\n\nEn los últimos ${DIAS} días no se le mandó el mensaje a ningún negocio, y los de antes no hicieron nada nuevo.`];
   const cuenta = (que, texto) => { const si = xs.filter((x) => x.v[que].v === 'si').length, ns = xs.filter((x) => x.v[que].v === 'no_se').length; return `${texto}: ${si}${ns ? `, y de ${ns} no se sabe` : ''}`; };
-  const no = xs.filter((x) => x.v.dijo.no), nuevos = xs.filter((x) => x.nuevo), resto = xs.filter((x) => !x.nuevo);
+  const no = xs.filter((x) => x.v.dijo.no), redes = xs.filter((x) => x.v.sinRedes), nuevos = xs.filter((x) => x.nuevo), resto = xs.filter((x) => !x.nuevo);
   const partes = [`${cab}\n\n${N(xs.length, 'negocio con el mensaje enviado', 'negocios con el mensaje enviado')}\n${[cuenta('leyo', 'Lo leyeron'), cuenta('abrio', 'Abrieron la liga'), cuenta('paginas', 'Abrieron alguna página'), cuenta('publicaciones', 'Vieron publicaciones'),
-    cuenta('dijo', 'Contestaron'), `Dijeron que no: ${no.length}${no.length ? ` (${no.map((x) => x.nombre).join(', ')})` : ''}`, `Por llamar: ${xs.filter((x) => x.llamar).length}`].join('\n')}`];
+    cuenta('dijo', 'Contestaron'), `Dijeron que no: ${no.length}${no.length ? ` (${no.map((x) => x.nombre).join(', ')})` : ''}`, ...(redes.length ? [`No les interesa publicar en redes: ${redes.length} (${redes.map((x) => x.nombre).join(', ')})`] : []), `Por llamar: ${xs.filter((x) => x.llamar).length}`].join('\n')}`];
   if (nuevos.length) partes.push(`${primero ? 'Ya hicieron algo' : 'Con novedad desde el reporte anterior'} (${nuevos.length})`, ...nuevos.map(ficha));
   if (resto.length) partes.push(nuevos.length ? `${primero ? 'Todavía no hacen nada' : 'Sin novedad'} (${resto.length})` : primero ? 'Todavía ninguno ha hecho algo que conste.' : 'Ninguno hizo algo nuevo desde el reporte anterior.', ...fichas(resto));
   const out = [''];

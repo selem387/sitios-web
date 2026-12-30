@@ -12,6 +12,7 @@ import * as pdb from './db.js';
 import { marcaDe, MARCAS } from './marca.js';
 import { primeroDe } from './que_primero.js';
 import { visible } from '../mes/revision.js';
+import { quiereBaja } from './carrusel.js';
 import { planDe } from '../calendario/precio_del_dia.js';
 
 const ZONA = 'America/Merida';
@@ -49,21 +50,12 @@ export async function hechosDe(ids, { q = pdb.q } = {}) {
   return por;
 }
 
-/**
- * ¿Escribió que no quiere? Solo cuando el mensaje entero dice eso y nada más: "No me interesan las redes, solo la página" o "No me manden correo,
- * mejor por aquí" no son un no. Lo dudoso se enseña con sus palabras y lo decide una persona.
- */
-const CORTES = '(?:hola|ok|buen(?:os|as)? (?:dias?|tardes|noches)|buenas|gracias|muchas gracias|no|por favor|por ahora|por el momento|de momento|saludos|disculpe|una disculpa)';
-const NOES = ['baja', '(?:quiero |quisiera |deseo |solicito |pido )?(?:darme|darnos|dar|denme|dennos|me doy)? ?(?:de )?baja', 'no(?: muchas)? gracias', '(?:la verdad )?(?:ya )?no (?:me|nos) interesa', 'no (?:estoy|estamos) interesad[oa]s?', 'no quiero (?:nada|mas mensajes)',
-  '(?:ya )?no (?:me|nos) (?:escriban|escribas|molesten|manden (?:mas )?mensajes|manden mas)(?: mas)?', '(?:ya )?no quiero (?:mas|que me (?:escriban|manden mensajes)(?: mas)?)'].join('|');
-const NO = new RegExp(`^(?:${CORTES} )*(?:${NOES})(?: ${CORTES})*$`), CORTESIA = new RegExp(`^(?:(?:okay|vale|listo|igualmente|${CORTES})(?: |$))+$`);
-// Un mensaje largo no es un "no" a secas ni un "gracias"; y así ninguno, por raro que sea, pone a trabajar de más al sitio.
-const LARGO = 200;
-const limpio = (t) => String(t || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/[^a-z0-9ñ?¿]+/g, ' ').trim();
-const cumple = (re, t) => { const x = limpio(String(t || '').slice(0, 2 * LARGO)); return x.length <= LARGO && String(t || '').length <= 2 * LARGO && re.test(x); };
-export const dijoNo = (t) => cumple(NO, t);
+// ¿Escribió que no quiere? Con el mismo criterio con el que el sistema le deja de escribir (quiereBaja, carrusel.js): 'baja' solo si el mensaje
+// entero dice eso; 'duda' se enseña con sus palabras y lo decide una persona. Un mensaje largo no es un "no" a secas.
+const LARGO = 300, GRACIAS = /^\W*(?:ok|okay|vale|gracias|muchas gracias|ok gracias|saludos|igualmente)?\W*$/i;
+export const dijoNo = (t, primera = true) => { const x = String(t || ''); return x.length > LARGO ? null : quiereBaja(x, { primera }); };
 /** Lo que hace el negocio en su liga y ya tiene su texto, y lo que toca el equipo. Lo que se agregue después sale con su nombre. */
-const DEL_NEGOCIO = ['ver', 'ver_pagina', 'elige', 'elige_cambios', 'no_gusta', 'whatsapp', 'baja'], DEL_EQUIPO = ['aprobado', 'editor', 'respondio_manual', 'seguimiento_manual', 'respuesta_manual'], CONOCIDOS = new Set([...DEL_NEGOCIO, ...DEL_EQUIPO]);
+const DEL_NEGOCIO = ['ver', 'ver_pagina', 'ver_publicacion', 'sin_redes', 'elige', 'elige_cambios', 'no_gusta', 'whatsapp', 'baja'], DEL_EQUIPO = ['aprobado', 'editor', 'respondio_manual', 'seguimiento_manual', 'respuesta_manual'], CONOCIDOS = new Set([...DEL_NEGOCIO, ...DEL_EQUIPO]);
 const cita = (t) => { const s = String(t || '').replace(/https?:\/\/\S+/g, '(liga)').replace(/\s+/g, ' ').trim(); return s.length > 140 ? `${s.slice(0, 139).trim()}…` : s; };
 
 /**
@@ -109,7 +101,7 @@ export function queVio(f, h, { orden = [], desde: d0 }) {
         : eligio || sueltas ? { v: 'no_se', t: 'No se sabe: no consta con qué liga se entró' }
           : { v: 'no', t: 'Ninguna: no ha abierto la liga' };
 
-  const m = f.mes_pub, son = Number(m?.total) || 0, vio = Math.min(Number(m?.dias_vistos) || 0, son), abrioPubs = valida(m?.abierto_en);
+  const m = f.mes_pub, son = Number(m?.total) || 0, vio = Math.min(Math.max(Number(m?.dias_vistos) || 0, new Set(clics.filter((k) => k.tipo === 'ver_publicacion').map((k) => k.opcion)).size), son), tarjetas = de('ver_publicacion'), abrioPubs = valida(m?.abierto_en) || valida(tarjetas[0]?.creado);
   // A sus publicaciones se llega desde su liga o por un mensaje aparte. Si no pasó ninguna de las dos, quien las abrió no se sabe.
   const dudoso = abrioPubs && (abrioPubs < env || (!entro && !(m.enviado_en && !f.recorrido?.pedido_en)));
   const publicaciones = !son || !visible(f, m) ? { v: 'no', nada: true, t: 'Todavía no tiene publicaciones que ver en su liga' }
@@ -117,7 +109,9 @@ export function queVio(f, h, { orden = [], desde: d0 }) {
       : dudoso ? { v: 'no_se', t: 'No se sabe: se abrieron, pero pudo ser alguien del equipo' }
         : { v: 'si', n: vio, t: vio ? `${vio} de ${son}` : `Entró a verlas y no abrió ninguna de las ${son}` };
 
-  const hizo = [], pr = primeroDe(f), ult = (t) => [...new Set(de(...t).map((k) => k.opcion).filter(Boolean))];
+  const hizo = [], sinRedes = Boolean(f.recorrido?.sin_redes_en), pr = sinRedes ? null : primeroDe(f), ult = (t) => [...new Set(de(...t).map((k) => k.opcion).filter(Boolean))];
+  if (sinRedes) hizo.push('Dijo que no le interesa publicar en redes sociales. No es una baja');
+  else if (de('sin_redes').length) hizo.push('Había dicho que no le interesa publicar en redes y después pidió ver sus publicaciones');
   if (pr) hizo.push(`Quiso ver primero ${pr === 'publicaciones' ? 'sus publicaciones' : 'su sitio web'}`);
   const una = (i) => (pos(i) ? `la opción ${pos(i)}` : 'una que ya no se le enseña');
   if (f.eligio?.opcion) hizo.push(`Eligió ${una(f.eligio.opcion)}`);
@@ -127,14 +121,15 @@ export function queVio(f, h, { orden = [], desde: d0 }) {
   if (de('whatsapp').length) hizo.push('Tocó el botón de WhatsApp de su página');
   if (publicaciones.v === 'si' && m.planes_vistos_en) hizo.push('Vio los planes');
   if (publicaciones.v === 'si' && m.plan) hizo.push(`Eligió el plan ${planDe(m.plan)?.nombre?.toLowerCase() || m.plan}`);
-  // Lo que se agregue después a la página (por ejemplo, "no me interesa publicar en redes") sale aquí con su nombre, sin tocar este archivo.
+  // Lo que se agregue después a la página sale aquí con su nombre, sin tocar este archivo.
   for (const t of new Set(clics.filter((k) => !CONOCIDOS.has(k.tipo)).map((k) => k.tipo))) hizo.push(`En su liga tocó "${t.replace(/_/g, ' ')}"`);
 
   // Manda lo último que escribió. Un "gracias" después de un no no lo cambia; "perdón, sí me interesa" sí.
-  const dichos = dijeron.filter((x, i) => i === 0 || !cumple(CORTESIA, x.texto) || dijoNo(x.texto)), ultimoMsg = dichos.at(-1), no = dichos.filter((x) => dijoNo(x.texto)).at(-1), aMano = de('respondio_manual').at(-1);
-  const dijo = f.baja ? { v: 'si', no: true, t: `Pidió que no le escribamos más${no ? `: «${cita(no.texto)}»` : ''}` }
-    : ultimoMsg && no === ultimoMsg ? { v: 'si', no: true, t: `Dijo que no ${cuando(no.creado)}: «${cita(no.texto)}»` }
-      : ultimoMsg ? { v: 'si', t: `Contestó ${cuando(ultimoMsg.creado)}${cita(ultimoMsg.texto) ? `: «${cita(ultimoMsg.texto)}»` : ''}${no ? `. Antes había dicho que no: «${cita(no.texto)}»` : ''}` }
+  const dichos = dijeron.filter((x, i) => i === 0 || String(x.texto || '').length > 60 || !GRACIAS.test(x.texto || '')).map((x) => ({ ...x, no: dijoNo(x.texto, x === h.mensajes[0]) }));
+  const ultimoMsg = dichos.at(-1), no = dichos.filter((x) => x.no === 'baja').at(-1), aMano = de('respondio_manual').at(-1);
+  const dijo = f.baja ? { v: 'si', no: true, t: `Pidió que no le escribamos más${no || ultimoMsg ? `: «${cita((no || ultimoMsg).texto)}»` : ''}` }
+    : ultimoMsg?.no === 'baja' ? { v: 'si', no: true, t: `Dijo que no ${cuando(no.creado)}: «${cita(no.texto)}»` }
+      : ultimoMsg ? { v: 'si', t: `${ultimoMsg.no === 'duda' ? 'Quizá no quiere que le escribamos. ' : ''}Contestó ${cuando(ultimoMsg.creado)}${cita(ultimoMsg.texto) ? `: «${cita(ultimoMsg.texto)}»` : ''}${no ? `. Antes había dicho que no: «${cita(no.texto)}»` : ''}` }
         : aMano ? { v: 'si', t: `Contestó por otro lado, anotado ${cuando(aMano.creado)}` }
           : sinRastro ? { v: 'no_se', t: 'No se sabe: al WhatsApp de Intiviso no ha contestado, pero ese mensaje no aparece ahí' }
             : veSuNumero ? { v: 'no', t: 'No ha contestado' }
@@ -142,7 +137,7 @@ export function queVio(f, h, { orden = [], desde: d0 }) {
 
   const fechas = [leido, ...suyas.map((k) => k.creado), ...clics.filter((k) => k.tipo !== 'ver' && !DEL_EQUIPO.includes(k.tipo)).map((k) => k.creado), aMano?.creado, ...dijeron.map((x) => x.creado),
     publicaciones.v === 'si' ? m.visto_en : null, f.recorrido?.primero_en, f.recorrido?.eligio_en, f.recorrido?.dominio_en].map(valida).filter(Boolean);
-  return { leyo, abrio, paginas, publicaciones, dijo, hizo, ultimo: fechas.length ? new Date(Math.max(...fechas)) : null };
+  return { leyo, abrio, paginas, publicaciones, dijo, sinRedes, hizo, ultimo: fechas.length ? new Date(Math.max(...fechas)) : null };
 }
 
 /** Los renglones, iguales en el reporte y en la ficha: [[qué, respuesta], ...]. Quien no ha abierto nada no repite "ninguna" en cada uno. */

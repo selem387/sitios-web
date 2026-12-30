@@ -173,11 +173,13 @@ export async function prospectoPorCelular(cel10) {
 
 export const SISTEMA_TEMA = `Clasificas mensajes de WhatsApp que llegan al número de Intiviso. Intiviso tiene clientes y servicios propios; además, a algunos negocios les mandamos propuestas de página web que no pidieron, y Ari (una asistente automática) solo debe atender la plática sobre esas páginas.
 
-Responde SOLO con un objeto JSON: {"tema": "pagina" | "otro", "motivo": "<máximo 12 palabras>"}
+Responde SOLO con un objeto JSON: {"tema": "pagina" | "otro", "no_escribir": true | false, "motivo": "<máximo 12 palabras>"}
 
 "pagina": todo lo que tenga que ver con sus propuestas de página web o con la plática que lleva Ari: qué le parecieron, cambios, diseño, fotos, textos, precio, dominio, pago, publicaciones en redes, dudas sobre la oferta, quién es Ari, "no me interesa", y respuestas cortas que siguen esa plática (ok, gracias, sí, emojis).
 "otro": cualquier otra cosa: pedidos o servicios de Intiviso que no son la página, facturas, soporte de otro producto, temas personales, un mensaje que claramente no es para esta plática, o si pide hablar con una persona.
-Si no se puede saber (por ejemplo una nota de voz o una imagen sin texto), decide por la plática; en duda, "pagina".`;
+Si no se puede saber (por ejemplo una nota de voz o una imagen sin texto), decide por la plática; en duda, "pagina".
+
+"no_escribir" es true solo si el mensaje da a entender que ya no quiere que le escribamos, o que le molesta que le hayamos escrito (con cualquier palabra: "ya basta", "esto es spam", "no vuelvan a buscarme"). No lo es que algo no le guste, que pida un cambio o que conteste que no a una pregunta.`;
 
 /** ¿El mensaje es de su página? → {tema: 'pagina'|'otro', motivo}. Si el modelo falla, 'pagina' (Ari sigue como antes). */
 export async function clasificarTema({ plat, texto, llamar }) {
@@ -186,7 +188,7 @@ export async function clasificarTema({ plat, texto, llamar }) {
       messages: [{ role: 'user', content: `PLÁTICA HASTA AHORA:\n${plat || '(nada)'}\n\nMENSAJE NUEVO DEL NEGOCIO: ${texto}` }] });
     const crudo = (r?.content || []).map((c) => c.text || '').join('');
     const j = JSON.parse(crudo.slice(crudo.indexOf('{'), crudo.lastIndexOf('}') + 1));
-    return { tema: j.tema === 'otro' ? 'otro' : 'pagina', motivo: String(j.motivo || '').slice(0, 120) };
+    return { tema: j.tema === 'otro' ? 'otro' : 'pagina', ...(j.no_escribir === true ? { no_escribir: true } : {}), motivo: String(j.motivo || '').slice(0, 120) };
   } catch (err) {
     console.error('[whatsapp] clasificar', err.message);
     return { tema: 'pagina', motivo: 'no se pudo clasificar' };
@@ -282,14 +284,28 @@ export async function entrante(cuerpo, deps) {
   // El que llega por el anuncio (anuncio.js): con su interruptor apagado no hace nada.
   if (!n) return (await delAnuncio((x) => x.alLlegar(m, { mandar: deps.mandar || mandarTexto, segundoPlano }))) || (await primero(() => ver.desconocido(m))) || { atiende: false };
   if (!(await db.guardar(n.id, 'prospecto', m.texto, m.id))) return { atiende: true, repetido: true };
+  const primera = !n.ultimo_entrante; // lo primero que contesta
   await db.actualizar(n.id, { ultimo_entrante: new Date() });
   if (!deps.db) import('./ghl_embudo.js').then((g) => g.sincronizarUno(n.id)).catch(() => {});
   segundoPlano(async () => {
     // Carrusel de portadas (24-dic-2026): el mensaje dice "respondan BAJA". Con eso ya no le sale nada más, ni recordatorios ni correos.
-    if (Array.isArray(n.wa_carrusel) && (await import('./carrusel.js')).pideBaja(m.texto)) {
-      await db.actualizar(n.id, { baja: true });
-      return avisar(n, [`🚫 *${n.nombre}* pidió la baja. Ya no le sale ningún mensaje; no le escribas otra vez.`]);
+    // La palabra sola vale en cualquier mensaje. A quien le llegaron tarjetas también se le entiende con sus palabras (el mensaje del 30-dic-2026 dice
+    // "Si no les interesa, nos avisan y no les volvemos a escribir"); si no queda claro, Ari se calla y decide una persona.
+    const K = await import('./carrusel.js'), no = K.pideBaja(m.texto) ? 'baja' : Array.isArray(n.wa_carrusel) && !m.imagen && n.pago_estado !== 'pagado' ? K.quiereBaja(m.texto, { primera }) : null;
+    // Un cliente que escribe BAJA puede hablar de su plan: quitarle los mensajes detendría las publicaciones que ya pagó. Lo ve una persona.
+    if (no === 'baja' && n.pago_estado === 'pagado') {
+      await db.actualizar(n.id, { wa_humano: true, wa_humano_motivo: 'cliente_baja' });
+      return avisar(n, [`⚠️ *${n.nombre}* es cliente y escribió: ${m.texto}`, 'No se le quitó ni se le contestó nada: pregúntale tú qué necesita.']);
     }
+    if (no === 'baja') {
+      await db.actualizar(n.id, { baja: true });
+      return avisar(n, [`🚫 *${n.nombre}* pidió la baja: ${m.texto}`, 'Ya no le sale ningún mensaje; no le escribas otra vez.']);
+    }
+    const quiza = async () => {
+      await db.actualizar(n.id, { wa_humano: true, wa_humano_motivo: 'quiza_baja' });
+      return avisar(n, [`🤔 *${n.nombre}*: ${m.texto}`, 'Quizá no quiere que le escribamos. No se le contestó nada: decide tú. Para que Ari retome, contesta /ari a este aviso.']);
+    };
+    if (no === 'duda' && !n.wa_humano) return quiza();
     // Fotos que le pedimos para sus publicaciones (mes/fotos_dueno.js). Ari no contesta cada una; si trae un mensaje, sigue como siempre.
     if (m.imagen) {
       const r = await (deps.foto || (async (...a) => (await import('../mes/fotos_dueno.js')).porWhatsapp(...a)))(n, m.imagen).catch((err) => { console.error('[whatsapp] foto', n.folio, err.message); return null; });
@@ -311,6 +327,7 @@ export async function entrante(cuerpo, deps) {
     }
     const abierta = f?.pendiente ? ['Sigue sin contestar si rehacemos algunas publicaciones con sus fotos.'] : [];
     const c = await clasificar({ plat: await db.platica(n.id), texto: m.texto });
+    if (c.no_escribir) return quiza();
     if (c.tema === 'otro') {
       await db.actualizar(n.id, { wa_humano: true, wa_humano_motivo: 'no_es_pagina' });
       const nom = await operadora(n).catch(() => '');
