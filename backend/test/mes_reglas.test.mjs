@@ -50,6 +50,17 @@ test('una idea que ya salió no se cuenta otra vez con otras palabras, ni sale s
   const cuatro = [0, 1, 2, 3].map(foto); assert.match(R.repetida(foto(4), cuatro).join(), /ya hay 4 que piden mandar una foto/); assert.deepEqual(R.repetida(foto(3), cuatro.slice(0, 3)), []);
   const cierra = (k) => pub([`Otra cosa ${'abc'[k]}.`, 'Escríbenos y agenda tu cita.'], { fuente: { cita: `c${k}` } }); assert.match(R.repetida(cierra(2), [cierra(0), cierra(1)]).join(), /cierran con esa misma frase/);
 });
+test('una lista nombra tres cosas y otra puede contar una de ellas a fondo; dos listas iguales, no', () => {
+  const lista = pub(['Tres cosas de George Márquez Salón que quizá no sabías.', 'Para el diseño de color, mándanos la foto del tono que buscas.', 'El sábado cerramos a las diez de la noche.', 'Los sillones de lavado tienen masaje integrado mientras te lavan el cabello.', 'Cuéntanos cuál te sorprendió y agendamos tu cita.'], { angulo: 'lista', tema: 'Tres cosas del salón' });
+  const masaje = pub(['En George Márquez Salón los sillones de lavado tienen masaje integrado.', 'Te recuestas y mientras te lavan el cabello el sillón trabaja la espalda.', 'Agenda tu cita por mensaje.'], { tema: 'El sillón de lavado' });
+  const de = { de: 'George Márquez Salón' }; assert.deepEqual(R.repetida(masaje, [lista], de), []); assert.match(R.repetida(masaje, [{ ...lista, angulo: 'producto' }], de).join(), /repite la idea/); assert.match(R.repetida({ ...lista, tema: 'otra' }, [lista]).join(), /repite la idea/);
+});
+test('lo que no pasó se le dice al que escribe, para que no lo proponga otra vez', async () => {
+  const m = { ...SALON, nombre: 'Luna', giro: 'Salón de belleza', productos: [], publicaciones: [], preguntas: [], resenas: [], fotos: [{ id: '1', nombre: 'a', que: 'b' }], direccion: {}, horarios: null }, vio = [];
+  const pedir = async (o) => { vio.push(o.contenido); return { data: { publicaciones: [{ angulo: 'producto', tema: `El masaje ${vio.length % 2}`, fuente: { cita: 'x' }, texto: 'x', escenas: [{ foto: '9', pantalla: 'x', voz: 'x' }], cta: { titulo: 'x', accion: 'x', voz: 'x' } }] } }; };
+  const r = await escribir(m, { cuantas: 1, pedir, vueltas: 4, rechazadas: ['El horario del domingo: repite la idea de otra'], comprueba: async (l) => ({ buenas: l, rechazos: [] }) });
+  assert.equal(r.publicaciones.length, 0); assert.match(vio[0], /NO PASARON[^\n]*\n- El horario del domingo: repite/); assert.doesNotMatch(vio[0], /El masaje/); assert.equal(vio[3].match(/^- El masaje/gm).length, 2, 'cada idea una sola vez'); assert.ok(r.rechazos.every((x) => !/domingo/.test(x)));
+});
 test('las dos de una misma promoción dicen sus mismos datos; fuera de ellos, tampoco se copian', () => {
   const o = 'Café + pan por $80, martes, miércoles y jueves de 7:30 AM a 3:00 PM.', una = (...v) => pub(v, { angulo: 'promocion', fuente: { cita: 'Café + pan' } }), m = { resenas: [], ofertas: [{ texto: o }] };
   const uno = una('Café con pan por ochenta pesos, martes, miércoles y jueves.', 'Desde las siete y media hasta las tres. Tráete un libro.'), dos = una('Martes, miércoles y jueves: café con pan por ochenta pesos.', 'La mesa del balcón te queda perfecta.');

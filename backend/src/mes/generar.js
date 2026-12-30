@@ -569,7 +569,7 @@ export async function preparar(id, { log = (t) => console.log(`[mes] ${t}`), dep
     const reescribe = async () => {
       // Lo que manda rehacer el equipo empieza de cero con el revisor; lo que rechazó él sigue contando sus intentos.
       for (const p of f.publicaciones.filter((x) => x.estado === 'reescribir')) { if (!p.revisor?.sigue) delete p.revisor; }
-      await enLote(); await conSusFotos(); for (const p of f.publicaciones.filter((x) => x.estado === 'reescribir')) {
+      await enLote(); await conSusFotos(); const rechazadas = []; for (const p of f.publicaciones.filter((x) => x.estado === 'reescribir')) {
       if (parar()) return; // con el tope encima no se escribe ninguna más
       await conTono();
       const otras = f.publicaciones.filter((x) => x !== p && sirveDePrevia(x)), o = p.oferta && await (deps.laOferta || laOferta)(n, p.oferta.id);
@@ -577,7 +577,7 @@ export async function preparar(id, { log = (t) => console.log(`[mes] ${t}`), dep
       if (g && p.queda && o.texto !== p.oferta.texto) delete p.queda;
       // Sin promoción que decir, una de las otras; si ya tenía video se queda con el de antes.
       if (!g && p.oferta && !p.anterior) { delete p.oferta; delete p.queda; }
-      const otra = async (mas = {}) => (await escribe(mas.formato ? { ...m, formulas: [] } : conFecha(p.por_fotos ? soloNuevas() : m, p), { cuantas: 1, previas: otras, nota: p.nota, ...(p.queda ? { texto: p.queda } : {}), log: L, ...mas })).publicaciones[0];
+      const otra = async (mas = {}) => { const r = await escribe(mas.formato ? { ...m, formulas: [] } : conFecha(p.por_fotos ? soloNuevas() : m, p), { cuantas: 1, previas: otras, nota: p.nota, rechazadas: [...rechazadas], ...(p.queda ? { texto: p.queda } : {}), log: L, ...mas }); rechazadas.push(...(r.rechazos || [])); return r.publicaciones[0]; };
       // La de tendencia conserva su formato; si con lo que pidieron ya no cabe, sale como una normal.
       if (!g && p.tendencia) g = await otra(pideFormato(p.tendencia, deps.seguir ? { seguir: deps.seguir } : {}));
       if (!g && !p.oferta) { g = await otra(); if (!g && p.fecha_local?.idea) { delete p.fecha_local.idea; g = await otra(); } if (g) delete p.tendencia; }
