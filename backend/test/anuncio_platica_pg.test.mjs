@@ -238,6 +238,11 @@ test('La plática del anuncio', { skip: !PG && 'sin PRUEBAS_PG_URL' }, async (t)
     const m = await suMes(Y1); assert.ok(usadas.every((x) => x === 6), String(usadas)); assert.ok(escribio.length > antes + 1, 'se escribió otra'); assert.ok(m.publicaciones.every((p) => p.estado === 'lista')); assert.ok(m.adelanto.listo_en);
   });
 
+  await t.test('un pasillo vacío no sale en las primeras si hay otras; con pocas fotos se queda', async () => {
+    const { materialDe: deM, escribir: deE } = mes, corre = async (cel, nombre, cuantas) => { await hastaArmando(cel, nombre); let vio; Object.assign(mes, { materialDe: async (n) => { const m = await deM(n); m.fotos = m.fotos.slice(0, cuantas); m.fotos[1].nombre = 'pasillo con piso de mosaico'; return m; }, escribir: async (m, o) => { vio = m.fotos.map((x) => x.id); const r = await deE(m, o); for (const p of r.publicaciones) p.escenas = p.escenas.slice(0, 2).map((e, j) => ({ ...e, foto: vio[j] })); return r; } }); await hacer(); Object.assign(mes, { materialDe: deM, escribir: deE }); return vio.join(); };
+    assert.equal(await corre('9990000151', 'Café Pasillo', 5), '1,3,4,5'); assert.equal(await corre('9990000152', 'Café Poquitas', 3), '1,2,3');
+  });
+
   await t.test('sus fotos se recortan antes de describirlas, y se guardan recortadas; la que no se puede se queda como estaba', async () => {
     const R1 = '9990000148'; await hastaArmando(R1, 'Café Recorte'); const de = mes.catalogar; let vistas;
     Object.assign(mes, { recortar: async (x) => { if (/2\.jpg/.test(x.url)) throw new Error('no abre'); return { url: `${x.url}?v`, entera: { url: x.url, ancho: 900, alto: 1200 }, ancho: 1080, alto: 1920 }; }, catalogar: async (m) => { vistas = m.fotos.map((x) => x.url); return de(m); } });
