@@ -15,7 +15,7 @@ import { escribir, ordenar, catalogar, retocar, revisar, textoMaterial, fotoClar
 import { paraSalon, VIDEO, VIDEO_2 } from './belleza.js';
 import { acomodarPantallas, esSubtitulo, PANTALLAS_V } from './pantallas.js';
 import { anotacion, deGuion, objetivoDe, rechazar, revisarGuion, revisarPieza, SIN_REVISOR } from './revisor.js';
-import { recortarTodas, paraVideo } from './recorte.js';
+import { recortarTodas, paraVideo, ALTA } from './recorte.js';
 import { estorba, porId, verCaras, medirFoto } from './caras.js';
 import { armarPieza, letrerosFuera, repartir, vozDe, porClave, pegarSignos, FORMATOS, FOTO_GRANDE } from './plantillas.js';
 import { ponerOfertas, escribirOferta, escribirOfertas, una as laOferta } from './ofertas_confirmar.js';
@@ -157,6 +157,8 @@ export async function revisarVideo(archivo, dir, { ejecutar = correr } = {}) {
 }
 
 /** La IA mira cuatro cuadros: que se lea, que nada esté cortado y que las fotos vayan con lo que dice. */
+// "una" no está: es como queda "uña" sin su tilde.
+const VACIAS = new Set('de del la el los las un unos con en y o a al para por tu tus su sus mi que se lo'.split(' ')), raiz = (w) => (w.length > 3 ? w.replace(/e?s?$/, '') : w);
 export async function mirar(p, cuadros, m, { pedir } = {}) {
   pedir ||= (await import('../entrevista/claude.js')).pedirJSON;
   const imgs = await Promise.all(cuadros.map(async (c) => ({ type: 'image', source: { type: 'base64', media_type: 'image/jpeg', data: (await fs.readFile(c)).toString('base64') } })));
@@ -186,7 +188,7 @@ Un cuadro a media transición, una palabra a medio aparecer, los bordes propios 
       schema: { type: 'object', required: ['revision'], properties: { revision: { type: 'array', items: { type: 'object', required: ['numero', 'lee', 'cierta'], properties: { numero: { type: 'number' }, lee: { type: 'string' }, nombra: { type: 'string' }, cierta: { type: 'boolean' } } } } } }, max_tokens: 900, timeoutMs: 90000 }).catch(() => null);
     const v = Array.isArray(c?.data?.revision) ? c.data.revision : null;
     // "La calle 37" sobre un platillo no es mentira: si no nombra nada que se pueda comparar con la foto (o lo que dice que nombra no está escrito), se anota y sale (Kiiwik, 30-dic-2026).
-    const escrito = norm(p.escenas.flatMap((e) => [e.pantalla, e.voz]).join(' ')), nada = (x) => typeof x?.nombra === 'string' && !norm(x.nombra).split(' ').some((w) => w.length > 3 && escrito.includes(w));
+    const escrito = norm(p.escenas.flatMap((e) => [e.pantalla, e.voz]).join(' ')), dichas = new Set(escrito.split(' ').map(raiz)), nada = (x) => typeof x?.nombra === 'string' && !norm(x.nombra).split(' ').some((w) => w && !VACIAS.has(w) && dichas.has(raiz(w)));
     if (v) l = l.map((x, i) => ({ x, y: v.find((y) => Number(y.numero) === i + 1) })).filter(({ y }) => y?.cierta !== false).map(({ x, y }) => (x?.tipo === 'foto_no_corresponde' && nada(y) ? { ...x, tipo: 'forma' } : x));
     if (!l.length) return { ok: true, motivos: [], falso: false };
   }
@@ -431,7 +433,7 @@ function lasQueLlenan(fotos, publicaciones) {
 async function verFotos(f, m, { deps = {}, L }) {
   if (!f.fotos) {
     // Las de un negocio que llegó por el anuncio se recortan para que llenen el video (recorte.js). Antes de describirlas: se describe lo que se va a ver.
-    if (f.adelanto && deps.recortar) { m.fotos = await recortarTodas(m.fotos, { recortar: deps.recortar, guardar: guardarImagen, log: L }); L(`fotos recortadas para el video: ${m.fotos.filter((x) => x.entera).length} de ${m.fotos.length}`); }
+    if (f.adelanto && deps.recortar) { m.fotos = await recortarTodas(m.fotos, { recortar: deps.recortar, guardar: guardarImagen, log: L, ...(m.belleza ? { hasta: ALTA } : {}) }); L(`fotos recortadas para el video: ${m.fotos.filter((x) => x.entera).length} de ${m.fotos.length}`); }
     f.fotos = await (deps.catalogar || catalogar)(m); await pdb.q('UPDATE prospeccion.meses SET fotos=$2, latido=now() WHERE id=$1', [f.id, JSON.stringify(f.fotos)]); L(`fotos que sirven: ${f.fotos.length} de ${m.fotos.length}`);
   }
   // Dónde queda la cara en cada foto, para no ponerle un letrero encima (caras.js). Se mira una vez; sin respuesta se sigue y lo ve el revisor.

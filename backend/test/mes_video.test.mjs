@@ -64,4 +64,5 @@ test('solo es falsa si el texto nombra un producto: una dirección sobre un plat
   const con = (nombra) => async (o) => ({ data: o.schema.properties.revision ? { revision: [{ numero: 1, lee: 'x', nombra, cierta: true }] } : { ok: false, fallas: [{ falla: 'no va con la foto', tipo: 'foto_no_corresponde' }] } });
   for (const x of ['', 'pizza']) { const r = await mirar(p, [], m, { pedir: con(x) }); assert.equal(r.falso, false, x); assert.match(r.aviso, /no va con la foto/); }
   assert.equal((await mirar(p, [], m, { pedir: con('tacos') })).falso, true); assert.equal((await mirar(p, [], m, { pedir: con(undefined) })).falso, true);
+  for (const [dice, x] of [['Un té caliente', 'té'], ['El pan de hoy', 'pan'], ['Un taco bien servido', 'tacos'], ['Uñas en gel', 'uña'], ['Corte listo', 'cortes']]) assert.equal((await mirar({ ...p, escenas: [{ pantalla: dice, voz: '' }] }, [], m, { pedir: con(x) })).falso, true, dice);
 });

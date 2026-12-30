@@ -130,7 +130,7 @@ export function armarPieza(q, clave, m, { colores, voz } = {}) {
   return { tipo: 'video_spec', cuerpo: {
     version: '1.0', objetivo: 'visitas', negocio: { nombre: m.nombre, giro: m.giro.slice(0, 80), ciudad: m.ciudad || '', contacto },
     marca: { estilo: 'cercano', primario: c.acento, secundario: c.segundo, fondo: c.fondo, texto: c.texto, fuente_textos: f.letra, ...(m.logo ? { logo_url: m.logo } : {}) },
-    voz: { modo: 'ia', voz_id: voz, tono: f.tono }, musica: { pista: f.pista }, ritmo_visual: p.primera ? 'pausado' : f.ritmo, // pausado: sin la segunda toma de cerca, que cortaba el platillo
+    voz: { modo: 'ia', voz_id: voz, tono: f.tono }, musica: { pista: f.pista }, ritmo_visual: p.primera ? 'pausado' : f.ritmo, // pausado: en escenas de hasta seis segundos no hay segunda toma de cerca, que cortaba el platillo
      efecto_fotos: f.efecto,
     // Cuando una foto dura mucho, el video la repite más de cerca. Ese acercamiento lo centra en lo que cree que es el producto (el cabello, la ropa) y le cortaba los
     // ojos a la persona en 8 de las 23 del salón. Sin buscar ese punto, el acercamiento deja casi toda la parte de arriba de la foto, donde va la cara.
