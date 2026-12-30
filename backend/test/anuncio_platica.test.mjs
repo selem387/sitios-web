@@ -31,11 +31,13 @@ test('una sola pregunta por mensaje, sin guiones largos ni palabras de máquina'
 });
 
 test('su Instagram buscado por nombre: el que se llama igual y es de Mérida va solo; los de otro lado no se ofrecen', async () => {
-  const con = (profiles) => ({ cliente: () => ({ pedir: async (r, o) => { assert.equal(r, '/v1/instagram/search/profiles'); assert.equal(o.query, 'Café Lunares Mérida'); return { profiles }; } }) });
+  const con = (profiles, otras = []) => ({ cliente: () => ({ pedir: async (r, o) => { assert.equal(r, '/v1/instagram/search/profiles'); return { profiles: o.query === 'Café Lunares Mérida' ? profiles : o.query === 'lunares Mérida' ? otras : assert.fail(o.query) }; } }) });
   const n = { nombre: 'Café Lunares', giro: 'cafeteria' };
   assert.deepEqual(await P.enInstagram(n, n.nombre, con([{ username: 'cafelunares', full_name: 'Café Lunares', biography: 'Mérida, Yucatán' }, { username: 'lunares.cafe.gdl', full_name: 'Café Lunares', biography: 'Guadalajara' }])), ['https://www.instagram.com/cafelunares/']);
   assert.deepEqual(await P.enInstagram(n, n.nombre, con([{ username: 'cafe_lunares', full_name: 'Café Lunares', biography: '' }, { username: 'lunarescafe', full_name: 'Lunares Café', biography: '' }])), ['https://www.instagram.com/cafe_lunares/', 'https://www.instagram.com/lunarescafe/']);
   assert.deepEqual(await P.enInstagram(n, n.nombre, con([{ username: 'otracosa', full_name: 'Tacos El Güero', biography: 'Mérida' }])), []);
+  // La cuenta no lleva el nombre entero: se busca una vez más con la palabra que lo distingue, y se le pregunta.
+  assert.deepEqual(await P.enInstagram(n, n.nombre, con([], [{ username: 'lunaresmid', full_name: 'Lunares', biography: '' }, { username: 'lunares', full_name: 'Lunares y verrugas', biography: 'CDMX' }])), ['https://www.instagram.com/lunaresmid/']);
 });
 
 test('lo que diga la IA se limpia: solo ligas de perfiles, y si no buscó de verdad no se ofrece nada', async () => {
@@ -64,6 +66,13 @@ test('sin IA solo es un cambio lo que lo dice con todas sus letras', async () =>
   assert.equal((await P.entenderCambio('¿cuándo están?', {}, cae)).que, 'pregunta');
 });
 
+test('cómo quiere seguir: solo lo que de verdad lo dice', () => {
+  for (const t of ['mándame todas de una vez', 'Esperar las 30', 'las 30', 'mejor espero', 'todas', 'avísame cuando estén las 30']) assert.equal(P.comoSeguir(t), 'todas', t);
+  for (const t of ['De una en una', 'una por una', 'seguir viéndolas', 'mejor de una en una']) assert.equal(P.comoSeguir(t), 'una', t);
+  for (const t of ['quítale los hashtags a todas', 'hazlas todas más cortas', 'me gustan todas', 'espera un momento', 'Una pregunta, ¿cuánto cuesta?', 'mejor otra foto en la segunda']) assert.equal(P.comoSeguir(t), null, t);
+  for (const t of ['ok, aquí espero', 'Espero', 'sigo esperando la siguiente', 'y quita los hashtags de todas', 'todas']) assert.equal(P.comoSeguir(t, false), null, t);
+  assert.equal(P.comoSeguir('mejor mándame todas de una vez', false), 'todas');
+});
 test('cuál sigue: la corregida primero, nunca una que no pasó, ni antes del visto bueno', () => {
   const pub = (n, x = {}) => ({ n, estado: 'lista', video: `v${n}`, primera: true, ...x }), s = (x = {}) => ({ vistas: [], pedidas: [], buenas: [], modo: null, corrige: null, ...x });
   const mes = { publicaciones: [pub(1), pub(2), pub(3), pub(4, { primera: false })] };

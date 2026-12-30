@@ -11,15 +11,15 @@ import { alLlegar, migrarAnuncio } from './anuncio.js';
 // 5 (30-dic-2026, Sebastián: "Sí, ármalo así."): la plática nueva con un café de verdad, solo hasta sus primeras tres publicaciones: cuántos minutos pasan hasta
 // la primera, si un cambio suyo entra en las que siguen y qué calidad tienen. No hace las otras 27: su tope es de 60 centavos.
 const RED = (que) => [{ texto: 'Sí', si: new RegExp(`¿Es est[ea] tu (?:página de )?${que}`) }, { texto: '1', si: new RegExp(`¿Cuál de est[oa]s es tu (?:página de )?${que}`) }, { texto: 'No tengo', si: new RegExp(`¿Cómo se llama tu (?:cuenta|página) de ${que}`) }];
-export const PLAN = { paso: 'ensayo-5', platicas: [
-  { cel: '0000000015', giro: 'cafeteria', que: 'la plática nueva con un café, hasta sus primeras publicaciones', candidatos: ['Márago Coffee', 'Latte Quattro Sette', 'Bengala Kaffeehaus', 'Café Créme', 'Soco Mérida', 'Marago Coffee Norte', 'Estación Café', 'Voltacafé'],
+export const PLAN = { paso: 'ensayo-5b', platicas: [
+  { cel: '0000000015', giro: 'cafeteria', que: 'la plática nueva con un café, hasta sus primeras publicaciones', varios: true, candidatos: ['Márago Coffee', 'Soco Mérida', 'Estación Café', 'Pistache Café', 'Manifesto Casa Tostadora', 'Café Impala', 'Kii\'wik Café', 'Café Orgánico Mérida'],
     dice: ['¡Hola! Lo quiero para mi negocio', { nombre: true }, { texto: 'Sí', si: /¿Ese es tu negocio\?/ }, { texto: '1', si: /Encontré varios/ }, ...RED('Instagram'), ...RED('Facebook')],
     platica: { tope: 0.6, solo_primeras: true, respuestas: ['Sí', 'Sí', 'No', 'Que el texto sea más corto y sin tantos hashtags', 'Sí', 'Sí', 'Sí', 'Esperar las 30'] } },
 ] };
 /** Google da hasta 10 fotos por negocio. */
 export const FOTOS_ENSAYO = 10, RESENAS_ENSAYO = 20;
 /** El primer candidato que está en Google una sola vez, con fotos y reseñas de sobra. → su nombre, o null */
-export async function escogerParaEnsayo(candidatos, giro, { buscar = null, ficha = null, libre = null, log = console.log } = {}) {
+export async function escogerParaEnsayo(candidatos, giro, { buscar = null, ficha = null, libre = null, varios = false, log = console.log } = {}) {
   const L = await import('./anuncio_lugares.js');
   // Uno que ya está en la base puede tenerlo alguien del equipo: ese no se toca.
   libre ||= buscar ? async () => true : async (id) => !(await pdb.q('SELECT 1 FROM prospeccion.negocios WHERE place_id=$1', [id])).rows.length;
@@ -27,7 +27,8 @@ export async function escogerParaEnsayo(candidatos, giro, { buscar = null, ficha
   for (const nombre of candidatos) {
     try {
       const r = L.elegir(nombre, await buscar(nombre, { giro }), { giro });
-      if (r.es !== 'uno') { log(`[ensayo anuncio] candidato ${nombre}: ${r.es}`); continue; }
+      if (varios && r.es === 'varios') r.lugar = r.lugares[0]; // se le pregunta cuál y escoge la primera
+      else if (r.es !== 'uno') { log(`[ensayo anuncio] candidato ${nombre}: ${r.es}`); continue; }
       if (!(await libre(r.lugar.place_id))) { log(`[ensayo anuncio] candidato ${nombre}: ya está en la base`); continue; }
       const k = r.lugar.resenas >= RESENAS_ENSAYO ? (await ficha(r.lugar.place_id)).photos?.length || 0 : null;
       log(`[ensayo anuncio] candidato ${nombre}: ${r.lugar.nombre}, ${r.lugar.resenas} reseñas${k === null ? '' : `, ${k} fotos`}`);
@@ -56,7 +57,7 @@ export async function ensayar({ plan = PLAN, deps = {}, log = console.log } = {}
   for (const [i, p] of plan.platicas.entries()) {
     log(`[ensayo anuncio] ${plan.paso}, plática ${i + 1}: ${p.que}`);
     const dijo = [];
-    const suNombre = p.candidatos ? await escogerParaEnsayo(p.candidatos, p.giro, { ...deps, log }) : null;
+    const suNombre = p.candidatos ? await escogerParaEnsayo(p.candidatos, p.giro, { ...deps, varios: p.varios, log }) : null;
     if (p.candidatos && !suNombre) { log(`[ensayo anuncio] ${i + 1} ningún candidato sirve: no se prepara nada`); out.push({ ...p, dijo, estado: null }); continue; }
     for (const [k, x] of p.dice.entries()) {
       if (x.si && !x.si.test(dijo.at(-1) || '')) continue;
@@ -75,13 +76,13 @@ export async function ensayar({ plan = PLAN, deps = {}, log = console.log } = {}
 }
 
 /** ¿Encuentra bien sus redes? Con negocios de los que ya se sabe su Instagram o su Facebook por su ficha de Google: se busca solo por su nombre y se compara. Una vez por clave. */
-export const PROBAR_REDES = { clave: 'anuncio_prueba_redes_1', cuantos: 5 };
+export const PROBAR_REDES = { clave: 'anuncio_prueba_redes_2', cuantos: 8 };
 export async function probarRedes({ clave, cuantos } = PROBAR_REDES, { ig = null, buscar = null, log = console.log } = {}) {
   if (!(await pdb.q(`INSERT INTO prospeccion.config (clave, valor) VALUES ($1, now()::text) ON CONFLICT DO NOTHING RETURNING clave`, [clave])).rows.length) return null;
   const P = await import('./anuncio_platica.js'), { urlFacebook, urlInstagram } = await import('./redes_enriquecer.js'), out = [];
   const de = async (red) => (await pdb.q(`SELECT * FROM prospeccion.negocios WHERE web ILIKE $1 AND direccion ILIKE '%Yuc%' AND NOT coalesce((to_jsonb(negocios)->>'prueba')::boolean, false) ORDER BY resenas DESC LIMIT $2`, [`%${red}.com/%`, cuantos])).rows;
   for (const n of await de('instagram')) {
-    const suya = urlInstagram(n.web), l = await (ig || P.enInstagram)(n).catch((e) => { log(`[ensayo redes] Instagram: ${e.message}`); return null; });
+    const suya = urlInstagram(n.web), l = await (ig ? ig(n) : P.enInstagram(n, n.nombre, { alVer: (q, l) => log(`[ensayo redes] "${q}": ${l.slice(0, 8).map((p) => `${p.username} (${String(p.full_name || '').slice(0, 30)})`).join(', ') || 'ninguna'}`) })).catch((e) => { log(`[ensayo redes] Instagram: ${e.message}`); return null; });
     out.push(Boolean(l?.includes(suya))); log(`[ensayo redes] ${n.nombre}: su Instagram es ${suya}; buscando salió ${l ? l.join(' ') || 'nada' : '(no se pudo buscar)'}${l?.includes(suya) ? ` · está, en el lugar ${l.indexOf(suya) + 1}` : ''}`);
   }
   for (const n of (await de('facebook')).slice(0, 3)) {

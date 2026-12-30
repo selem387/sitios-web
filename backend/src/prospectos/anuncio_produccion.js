@@ -128,7 +128,9 @@ const PASOS = {
     if (m.estado !== 'listo') {
       const g = dolares(m.gasto), tope = topeDe(a);
       // Ya las tenía completas y lo que pidió no alcanzó en todas: se queda con las de antes en las que faltaron, y sigue.
-      if (g > tope && m.listo_en && await (await import('../mes/generar.js')).conservar(m)) { await pdb.q(`UPDATE prospeccion.meses SET publicaciones=(SELECT jsonb_agg(p - 'aviso') FROM jsonb_array_elements(publicaciones) p) WHERE id=$1`, [m.id]); await avisarle(a, `Del anuncio, ${n.nombre}: lo que pidió no alcanzó a entrar en todas con su presupuesto. Las que faltaron se quedaron como estaban.`); return a; }
+      const { conservar, haciendose } = await import('../mes/generar.js');
+      if (g > tope && haciendose().includes(m.id)) return a; // termina los que tiene a medias y en la siguiente vuelta se ve
+      if (g > tope && m.listo_en && await conservar(m)) { await pdb.q(`UPDATE prospeccion.meses SET publicaciones=(SELECT jsonb_agg(p - 'aviso') FROM jsonb_array_elements(publicaciones) p) WHERE id=$1`, [m.id]); await avisarle(a, `Del anuncio, ${n.nombre}: lo que pidió no alcanzó a entrar en todas con su presupuesto. Las que faltaron se quedaron como estaban.`); return a; }
       if (g > tope) return aPersona(a, `sus publicaciones pasaron del tope: llevan ${g.toFixed(2)} dólares de ${+tope.toFixed(2)}`);
       if (m.estado === 'error' && (Number(m.intentos) >= 6 || /^solo (?:tiene|salieron)/.test(m.error || ''))) return aPersona(a, `sus publicaciones no se pudieron terminar: ${m.error || 'hay que revisarlas'}`);
       return a; // las hace mes/index.js, un negocio a la vez
@@ -324,11 +326,11 @@ export async function pasadaMuestra({ deps = {}, ahora = new Date() } = {}) {
     return { hechos };
   } finally { ensenando = false; }
 }
-const ningunaSirve = async (a) => { const m = await uno('SELECT publicaciones, adelanto FROM prospeccion.meses WHERE negocio_id=$1 ORDER BY mes DESC LIMIT 1', [a.negocio_id]); if (!m?.adelanto?.listo_en) return Boolean(m?.adelanto?.suelto_en); const l = m.publicaciones.filter((p) => p.estado === 'lista'); return !a.platica.muestra.vistas.length && revisarPublicaciones(l).malas.length === l.length; };
+const ningunaSirve = async (a) => { const m = await uno('SELECT publicaciones, adelanto FROM prospeccion.meses WHERE negocio_id=$1 ORDER BY mes DESC LIMIT 1', [a.negocio_id]); if (!m?.adelanto?.listo_en) return Boolean(m?.adelanto?.suelto_en); const l = m.publicaciones.filter((p) => p.estado === 'lista'); return !a.platica.muestra?.vistas.length && revisarPublicaciones(l).malas.length === l.length; };
 /** En un ensayo, quien contesta es la lista de respuestas que trae (anuncio_ensayo.js). Cuando se acaban, termina ahí si solo eran las primeras. */
 async function contestaElEnsayo(id) {
-  const a = await uno('SELECT * FROM prospeccion.anuncios WHERE id=$1', [id]), s = a?.platica?.muestra;
-  if (!s || !ENSENA.includes(a.estado)) return;
+  const a = await uno('SELECT * FROM prospeccion.anuncios WHERE id=$1', [id]), s = a?.platica?.muestra || { vistas: [] };
+  if (!a || !ENSENA.includes(a.estado) || (!a.platica?.muestra && !a.platica?.solo_primeras)) return;
   const [dice, ...quedan] = a.platica.respuestas || [];
   if (s.espera && dice) {
     await poner(a.id, { platica: { ...a.platica, respuestas: quedan } });
