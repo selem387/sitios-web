@@ -6,7 +6,7 @@
 // 2) A los 5 minutos, si al cerrar la entrevista dijo que sí quería ayuda con las redes que le faltan, Ari empieza a
 //    guiarlo red por red. Si se le complica, "alguien de nuestro equipo" se las crea (aviso al equipo). Nunca se nombra a la empresa.
 import * as db from './db.js';
-import { avisar, avisarEquipo } from './avisos.js';
+import { avisar, avisarEquipo, dominioEnSilencio } from './avisos.js';
 import { pedirJSON } from './claude.js';
 import { REDES, NOMBRE_RED, listaNombres, usuarioDeRed, normalizarRedes } from './redes.js';
 
@@ -67,7 +67,7 @@ export async function entregarAcceso(entrevistaId, destino, { forzar = false } =
   if (!e) return { entregado: false, motivo: 'entrevista no existe' };
   const adm = e.brief?.administracion || {};
   if (adm.estado === 'entregado' && !forzar) return { entregado: false, motivo: 'ya entregado' };
-  if (e.metadata?.dominio_sin_avisos && !forzar) return { entregado: false, motivo: 'en pausa: el equipo puso el dominio y no se le avisa solo al cliente' };
+  if (dominioEnSilencio(e) && !forzar) return { entregado: false, motivo: 'en pausa: el equipo puso el dominio y no se le avisa solo al cliente' };
   const email = adm.email || e.brief?.contacto?.email || null;
   // Sitio en vivo: enlace mágico permanente (decidido 5-nov-2026); WordPress sigue con correo.
   const sv = destino.panel === 'panel_propio' && destino.sitio_vivo_id ? (await q(`SELECT * FROM sitios_vivos WHERE id=$1`, [destino.sitio_vivo_id])).rows[0] : null;
@@ -78,7 +78,7 @@ export async function entregarAcceso(entrevistaId, destino, { forzar = false } =
 
   await patchBrief(e.id, ['administracion'], { ...adm, email, panel: destino.panel, url: urlAdmin, estado: 'entregado', entregado: new Date().toISOString() });
   if (destino.sitio_vivo_id) await q(`UPDATE sitios_vivos SET acceso_entregado=now() WHERE id=$1`, [destino.sitio_vivo_id]).catch(() => {});
-  await avisar(e.id, textoEntrega({ dominio: destino.dominio, urlAdmin: llave || urlAdmin, email, llave: !!llave }), { evento: 'acceso_entregado', datos: { dominio: destino.dominio, panel: destino.panel } });
+  await avisar(e.id, textoEntrega({ dominio: destino.dominio, urlAdmin: llave || urlAdmin, email, llave: !!llave }), { evento: 'acceso_entregado', forzar, datos: { dominio: destino.dominio, panel: destino.panel } });
   // Restaurantes (etapa 3, decisión 4 del 19-nov-2026): QR de su página del menú y tarjetas de mesa para imprimir.
   if (e.brief?.negocio?.arquetipo === 'restaurante' && sv) entregarQrMesa(e, sv, destino.dominio).catch((err) => console.error('qr mesa', e.id, err.message));
 

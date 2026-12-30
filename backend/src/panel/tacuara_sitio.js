@@ -38,10 +38,10 @@ const REPETIDA = '0-OcwGx-Yp-01Ec3.png'; // la misma del MURO C, estaba dos vece
 export const CSS = `
 /* Tacuara 30-dic-2026: letra del menú y fotos de Espacios */
 .sv-ligas a,.sv-abre,.sv-cierra,.sv-menu nav a{font-family:'Familjen Grotesk',system-ui,sans-serif}
-.tc-espacios{padding-inline:var(--pad);display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,400px),1fr));gap:clamp(24px,2.6vw,40px);margin-top:clamp(32px,4vw,64px)}
-.tc-espacios figure{margin:0;position:static;opacity:1}
-.tc-espacios img{display:block;width:100%;height:auto;border-radius:8px}
-.tc-espacios figcaption{margin-top:12px;font-family:'Familjen Grotesk',system-ui,sans-serif;font-weight:500;font-size:18px;line-height:1.3;color:var(--ink);text-align:left}`;
+#extra-espacios .tc-espacios{padding-inline:var(--pad);display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,400px),1fr));gap:clamp(24px,2.6vw,40px);margin-top:clamp(32px,4vw,64px)}
+#extra-espacios .tc-espacios figure{margin:0;position:static;opacity:1}
+#extra-espacios .tc-espacios img{display:block;width:100%;height:auto;border-radius:8px}
+#extra-espacios .tc-espacios figcaption{margin-top:12px;font-family:'Familjen Grotesk',system-ui,sans-serif;font-weight:500;font-size:18px;line-height:1.3;color:var(--ink);text-align:left}`;
 
 const archivo = (u) => String(u || '').split('?')[0].split('/').pop();
 
@@ -52,6 +52,7 @@ export function conArreglo(contenido) {
   const extra = (d.estructura?.extras || []).find((x) => /espacios/i.test(x.id));
   if (!extra) throw new Error('la página no tiene la sección Espacios');
   extra.html = limpiarHtml(`<h2 class="sv-t2 sv-centro sv-partir">Espacios</h2><div class="tc-espacios">${ESPACIOS.map(([f, t]) => `<figure><img class="rep-ok" src="${BASE}${f}" alt="${t}" loading="lazy" decoding="async" width="1600" height="900"><figcaption>${t}</figcaption></figure>`).join('')}</div>`);
+  if (d.estructura.reemplazos) delete d.estructura.reemplazos[extra.id];
   if (!String(d.css || '').includes('.tc-espacios')) d.css = `${d.css || ''}${CSS}`;
   const suyas = new Set([...ESPACIOS.map(([f]) => f), REPETIDA]);
   c.pies = { ...(c.pies || {}), items: (c.pies?.items || []).filter((x) => !suyas.has(archivo(x.imagen))) };
@@ -85,6 +86,8 @@ export async function arreglarPagina({ espera = 15000, vueltas = 40 } = {}) {
     await cli.query(`INSERT INTO cambios_sitio (entrevista_id, sitio_id, estado, pedidos, plan, resultado, respaldo) VALUES ($1,NULL,'aplicado',$2::jsonb,$3::jsonb,'{}'::jsonb,$4::jsonb)`, [sv.entrevista_id,
       JSON.stringify([{ texto: '(equipo) letra moderna en el menú y las 18 fotos de Espacios con el texto "ZONA …" de cada una', t: new Date().toISOString(), media: [] }]),
       JSON.stringify({ accion: 'editar', resumen_cliente: 'El menú usa Familjen Grotesk y Espacios enseña las 18 fotos con el texto ZONA de cada una.' }), JSON.stringify(respaldo)]);
+    // La pregunta abierta por el cambio de letra ya no aplica: si queda, se pega a lo siguiente que pida.
+    await cli.query(`UPDATE cambios_sitio SET estado='contestada', actualizado=now() WHERE entrevista_id=$1 AND estado='preguntar'`, [sv.entrevista_id]);
     await cli.query('COMMIT');
     invalidar(sv.id);
     L(`página arreglada: versión ${version + 1}`);

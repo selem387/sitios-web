@@ -28,6 +28,7 @@ test('Tacuara: Espacios, menú y dominio, sin pisar lo demás ni mandar nada', {
       fotos_info: { items: [{ url: `${U}mgWa08e-O0cBwcOt.png`, nombre: 'Condesa', oculta: false }, { url: `${U}suya.png`, nombre: 'Queda', oculta: false }] } };
     await edb.q(`UPDATE sitios_vivos SET slug='tacuara-arte-urbano', contenido=$2::jsonb WHERE id=$1`, [sv.id, JSON.stringify(viejo)]);
     await edb.q(`INSERT INTO assets (entrevista_id, clave, tipo, url, mime, descripcion_ia) VALUES ($1,'a21','foto_trabajo',$2,'image/png','Mural de Vans')`, [id, `${U}U7-lgyqDIg0zsSm-.png`]);
+    await edb.q(`INSERT INTO cambios_sitio (entrevista_id, estado, pedidos) VALUES ($1,'preguntar','[{"texto":"no cambio sigue igual"}]')`, [id]);
     const llamadas = []; let estado = null;
     const deps = { estadoConexion: async () => estado, conectar: async (o) => { llamadas.push(o); estado = { estado: 'listo', pasos: [{ paso: 'dns' }, { paso: 'listo' }], resultado: {} }; } };
     await T.tacuaraUnaVez({ deps, espera: 1 });
@@ -48,7 +49,8 @@ test('Tacuara: Espacios, menú y dominio, sin pisar lo demás ni mandar nada', {
     assert.ok(c.fotos_info.items.some((x) => x.nombre === 'Queda'));
     assert.equal(c.titulos.servicios, 'Servicios');
     assert.equal((await edb.q('SELECT descripcion_ia FROM assets')).rows[0].descripcion_ia, 'ZONA JUÁREZ MURO D. Mural de Vans');
-    const cam = (await edb.q('SELECT * FROM cambios_sitio')).rows;
+    const cam = (await edb.q(`SELECT * FROM cambios_sitio WHERE estado='aplicado'`)).rows;
+    assert.equal((await edb.q(`SELECT count(*)::int n FROM cambios_sitio WHERE estado='preguntar'`)).rows[0].n, 0);
     assert.equal(cam.length, 1); assert.deepEqual(cam[0].respaldo.vivo.diseno, viejo.diseno, 'con "deshaz" vuelve a como estaba');
 
     assert.deepEqual(llamadas, [{ dominio: 'tacuara.space', sesionId: id }]);
@@ -65,6 +67,10 @@ test('Tacuara: Espacios, menú y dominio, sin pisar lo demás ni mandar nada', {
     for (const evento of ['dominio_listo', 'dominio_apuntado', 'acceso_entregado']) await avisar(id, 'Tu página ya se ve 🎉', { evento });
     assert.equal((await edb.q('SELECT count(*)::int n FROM avisos')).rows[0].n, 0);
     assert.equal((await edb.q('SELECT count(*)::int n FROM mensajes')).rows[0].n, 0);
+    // Cuando contrata en el chat, la liga de su panel sí le llega.
+    await edb.guardar(id, { brief: { ...b, pago_pagina: { estado: 'pagado' } } });
+    await avisar(id, 'Aquí está tu panel', { evento: 'acceso_entregado' });
+    assert.equal((await edb.q('SELECT count(*)::int n FROM avisos')).rows[0].n, 1);
     // Otra vez no hace nada.
     const v = (await edb.q('SELECT version FROM sitios_vivos')).rows[0].version;
     await T.tacuaraUnaVez({ deps, espera: 1 });
