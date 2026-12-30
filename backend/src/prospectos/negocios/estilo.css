@@ -112,3 +112,6 @@ dialog.ven{width:min(460px,calc(100vw - 32px));height:fit-content;max-height:cal
 @media(max-width:760px){.lista.rev li{grid-template-columns:60px minmax(0,1fr);gap:10px 12px;align-items:center}.lista.rev li>div:nth-child(2){grid-column:2}.lista.rev .mini{grid-row:1}.rev .par2{grid-column:1/3}.rev .par2 .b2{min-height:40px}}
 /* Por llamar: el teléfono a la vista en el renglón */
 .estado .num{display:block;font-size:16px;color:var(--tinta)}.duda{margin-top:8px;font-size:14px;color:var(--suave)}
+.nota .par .b2{white-space:normal;line-height:1.25;min-height:44px}
+/* Las solapas que no caben en celular: sombra en la orilla mientras queden más por deslizar */
+@media(max-width:620px){#tabs{background:linear-gradient(90deg,var(--fondo),transparent) left/28px 100% no-repeat local,linear-gradient(270deg,var(--fondo),transparent) right/28px 100% no-repeat local,linear-gradient(90deg,rgba(56,94,148,.25),transparent) left/14px 100% no-repeat scroll,linear-gradient(270deg,rgba(56,94,148,.25),transparent) right/14px 100% no-repeat scroll}}

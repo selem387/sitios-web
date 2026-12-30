@@ -73,6 +73,16 @@ test('Por llamar: a las 48 horas sin respuesta, cada operador con los suyos', { 
     await alta('nada11', 'Sin Teléfono', ANA, { x: { telefono: null, celular: null } });
     const s = (await lista('ana', 50)).find((y) => y.f === 'nada11'); assert.deepEqual([s.e, s.tel.n, s.tel.l], ['llamar', '', ''], 'no desaparece: se dice que falta'); assert.match(s.tel.duda, /No tenemos su teléfono/);
   });
+  await t.test('el mismo teléfono en dos negocios: a cada quien se le dice sin nombrarle el ajeno', async () => {
+    await alta('mismo1', 'Dos de Ana', ANA, { x: { telefono: '999 555 0001' } }); await alta('mismo2', 'Secreto de Bea', BEA, { x: { telefono: '+52 1 999 555 0001' } });
+    const duda = async (quien, f) => (await lista(quien, 50)).find((y) => y.f === f).tel.duda;
+    assert.equal(await duda('ana', 'mismo1'), 'Este número también aparece en otro negocio. Al contestar, comprueba que hablas con Dos de Ana.');
+    assert.equal(await duda('general', 'mismo1'), 'Este número también aparece en Secreto de Bea. Al contestar, comprueba que hablas con Dos de Ana.');
+    reloj = en(50); assert.ok(!(await (await app.request('/negocios', { headers: h('ana') })).text()).includes('Secreto de Bea'));
+  });
+  await t.test('una fecha rara en un envío no tumba la lista', async () => {
+    await alta('raroo1', 'Fecha rara', ANA, { envios: [['whatsapp', 'enviado', { enviado: '2026-13-45T10:00:00Z' }]] }); assert.equal(await etapa('raroo1', 50), 'llamar', 'se cuenta desde que se anotó');
+  });
   await t.test('abrir la liga o mandarle un seguimiento no es contestar', async () => {
     const x = await alta('abrio1', 'Abrió', ANA); await q(`INSERT INTO prospeccion.clics (negocio_id, tipo, codigo, creado) VALUES ($1,'ver','bcd2345',$2),($1,'seguimiento_manual',NULL,$3)`, [x.id, en(3), en(30)]);
     await q(`INSERT INTO prospeccion.envios (negocio_id, canal, paso, estado, creado) VALUES ($1,'whatsapp',1,'enviado',$2)`, [x.id, en(30)]);
@@ -106,7 +116,7 @@ test('Por llamar: a las 48 horas sin respuesta, cada operador con los suyos', { 
     assert.equal(await etapa('correo', 48), 'enviados'); const x = (await lista('ana', 53)).find((y) => y.f === 'correo'); assert.deepEqual([x.e, x.sinWa, x.s], ['llamar', 1, 'No tiene WhatsApp: se le escribió por correo']);
   });
   await t.test('los que llegaron por el anuncio y los de una agencia no entran: van por otro camino', async () => {
-    await alta('anunc1', 'Del anuncio', null, { x: { anuncio_en: T0 } }); await alta('agenc1', 'De agencia', null, { x: { anuncio_en: T0, agencia: JSON.stringify({ id: 1, nombre: 'Agencia X' }) } });
+    await alta('anunc1', 'Del anuncio', null, { x: { anuncio_en: T0 } }); await alta('agenc1', 'De agencia', null, { x: { agencia: JSON.stringify({ id: 1, nombre: 'Agencia X' }) } });
     assert.deepEqual([await etapa('anunc1', 100), await etapa('agenc1', 100)], ['enviados', 'enviados']);
   });
   await t.test('"No lo mandé" lo regresa a Por enviar desde la cola', async () => {

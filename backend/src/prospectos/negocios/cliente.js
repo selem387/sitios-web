@@ -8,7 +8,7 @@ const E = {
   preparacion: { n: 'En preparación', b: 'Ver avance', que: 'El sistema está armando sus propuestas. Solo entras si algo se atoró.', vac: 'Nada en preparación', sig: 'Los negocios nuevos aparecen aquí en cuanto el sistema empieza a armar sus propuestas.' },
   revisar: { n: 'Por revisar', b: 'Editar sitios', que: 'Mira sus sitios, quita los que no sirvan y aprueba el resto.', vac: 'No hay nada por revisar', sig: 'Lo que apruebes pasa a Por enviar.' },
   listos: { n: 'Por enviar', b: 'Enviar Propuestas', que: 'Ya están aprobados. Antes de enviar ves el mensaje y a quién le llega.', vac: 'No hay nada por enviar', sig: 'Aprueba alguno en Por revisar y aparecerá aquí con su mensaje escrito.' },
-  enviados: { n: 'Enviados', b: 'Dar seguimiento', que: 'Ya se les escribió y no han contestado. Si contestan, pasan solos a Interesados. A las 48 horas sin respuesta pasan a Por llamar.', vac: 'Nadie pendiente de contestar', sig: 'Envía alguno de Por enviar.' },
+  enviados: { n: 'Enviados', b: 'Dar seguimiento', que: 'Ya se les escribió y no han contestado. Si contestan, pasan solos a Interesados. A las 48 horas sin respuesta, los que tienes asignados pasan a Por llamar.', vac: 'Nadie pendiente de contestar', sig: 'Envía alguno de Por enviar.' },
   llamar: { n: 'Por llamar', b: 'Llamar', que: 'Se les escribió hace 48 horas o más y no han contestado. Si contestan al WhatsApp de Intiviso o eligen en su liga, salen solos de aquí. Si contestan por otro lado, toca "Ya me contestó".', vac: 'No hay nadie por llamar', sig: 'Aquí llegan solos los que no contesten 48 horas después del primer mensaje.' },
   interesados: { n: 'Interesados', b: 'Dar seguimiento', que: 'Contestaron, eligieron una propuesta o ya tienen su liga de pago. Cuando se suscriben, pasan solos a Clientes.', vac: 'Todavía no hay interesados', sig: 'En cuanto un negocio conteste, aparecerá aquí.' },
   clientes: { n: 'Clientes', b: 'Ver cliente', que: 'Tienen su página en línea y su suscripción de publicaciones.', vac: 'Todavía no hay clientes', sig: 'Un interesado pasa aquí cuando activa su suscripción.' },
@@ -24,7 +24,7 @@ const sin = (s) => String(s).normalize('NFD').replace(/[\u0300-\u036f]/g, '').to
 const pasa = (b) => (!S.q || sin(b.n).includes(sin(S.q.trim()))) && (!S.giro || b.g === S.giro) && (!S.op || b.o === S.op);
 const de = (e) => items.filter((b) => b.e === e && pasa(b)); // ya vienen ordenados: lo más atrasado primero
 const MANDA = { publicaciones: 'Enviar publicaciones', planes: 'Enviar planes', fotos: 'Pedir fotos' };
-const boton = (b) => (b.e === 'listos' && b.nuevo ? 'Generar propuestas' : b.e === 'listos' && b.pedido ? 'Ver mensaje' : b.mes?.puede && !['listos', 'llamar'].includes(b.e) ? MANDA[b.mes.puede] : b.fase === 'nada' ? 'Generar más' : b.fase === 'chat' ? (b.chat ? 'Seguir en el chat' : '') : b.fila ? 'Ver mensaje' : E[b.e].b);
+const boton = (b) => (b.e === 'llamar' && !b.tel.l ? 'Ver negocio' : b.e === 'listos' && b.nuevo ? 'Generar propuestas' : b.e === 'listos' && b.pedido ? 'Ver mensaje' : b.mes?.puede && !['listos', 'llamar'].includes(b.e) ? MANDA[b.mes.puede] : b.fase === 'nada' ? 'Generar más' : b.fase === 'chat' ? (b.chat ? 'Seguir en el chat' : '') : b.fila ? 'Ver mensaje' : E[b.e].b);
 const editorDe = (b, i) => '/editor/' + b.f + '/' + (i || b.p1 || 1);
 const info = (b) => '/negocios/' + b.f + '/info';
 const mini = (b, i) => `<span class="mini">${i ? `<img alt="" loading="lazy" data-mini="/negocios/mini/${b.f}/${i}" src="/negocios/mini/${b.f}/${i}">` : ''}</span>`;
@@ -118,10 +118,11 @@ function ficha() {
   if (b.carr) p = `<button class="b1" type="button" data-portadas="${b.f}">Mandar WhatsApp con sus ${b.carr.n} portadas</button>` + p.replaceAll('class="b1"', 'class="b2"');
   if (b.e === 'enviados' && b.sinWa) { c = `<div class="nota"><b>${esc(b.s)}.</b>Para darle seguimiento, copia este mensaje y mándaselo por ahí mismo.${b.redes.length ? `<div class="par">${b.redes.map(([t, l]) => `<a class="b2" href="${esc(l)}" target="_blank" rel="noopener">Abrir su ${t}</a>`).join('')}</div>` : ''}</div>` + carta('Seguimiento', b.texto); p = copia() + '<button class="b2" type="button" data-hace="contesto">Ya me contestó</button>' + (b.otroMano ? '<button class="enlace" type="button" data-hace="deshacer">No lo mandé, regresarlo a Por enviar</button>' : ''); }
   else if (b.e === 'enviados') { c = `<div class="nota"><b>${esc(b.s)}</b>${b.d ? `Se le escribió hace ${b.d} día${b.d > 1 ? 's' : ''}.` : 'Se le escribió hoy.'}</div>` + para(b) + carta('Seguimiento que va a leer', b.texto); p = waForm(b, 'seguir', 'Enviar seguimiento') + AVISO + (b.mano ? OTRO('b2') : '') + '<button class="b2" type="button" data-hace="contesto">Ya me contestó por otro lado</button>' + (b.mano ? '<button class="enlace" type="button" data-hace="deshacer">No lo mandé, regresarlo a Por enviar</button>' : ''); }
-  // Le toca llamada: el teléfono arriba. Lo que ya había para Enviados y sirve durante la llamada queda debajo.
+  // Le toca llamada: el teléfono arriba y, debajo, lo de Enviados (el seguimiento y "No tiene WhatsApp").
   if (b.e === 'llamar') {
     const t = b.tel;
-    c = `<div class="nota"><b>Lleva 48 horas o más sin contestar.</b>Se le escribió ${esc(punto(b.cuando))} ${esc(punto(b.s))}</div><div><h3>A dónde llamar</h3><dl class="quien"><dt>Negocio</dt><dd>${esc(b.n)}</dd><dt>Teléfono</dt><dd>${esc(t.n || 'No lo tenemos')}</dd></dl>${t.duda ? `<p class="duda">${esc(t.duda)}</p>` : ''}${t.mapa ? `<a class="enlace" href="${esc(t.mapa)}" target="_blank" rel="noopener">Ver su ficha de Google Maps</a>` : ''}</div>`;
+    c = `<div class="nota"><b>Lleva 48 horas o más sin contestar.</b>Se le escribió ${esc(punto(b.cuando))} ${esc(punto(b.s))}</div><div><h3>A dónde llamar</h3><dl class="quien"><dt>Negocio</dt><dd>${esc(b.n)}</dd><dt>Teléfono</dt><dd>${esc(t.n || 'No lo tenemos')}</dd></dl>${t.duda ? `<p class="duda">${esc(t.duda)}</p>` : ''}${t.mapa ? `<a class="enlace" href="${esc(t.mapa)}" target="_blank" rel="noopener">Ver su ficha de Google Maps</a>` : ''}</div>`
+      + `<div class="nota"><b>También puedes escribirle.</b><div class="msg">${esc(b.texto)}</div><div class="par">${b.sinWa ? copia('Copiar mensaje', 'b2') + b.redes.map(([r, l]) => `<a class="b2" href="${esc(l)}" target="_blank" rel="noopener">Abrir su ${r}</a>`).join('') : waForm(b, 'seguir', 'Enviar seguimiento', '', 'b2') + (b.mano ? OTRO('b2') : '')}</div></div>`;
     p = (t.l ? `<a class="b1" href="tel:${esc(t.l)}">Llamar al ${esc(t.n)}</a>` : '') + (CFG.promos ? `<a class="b2" href="/negocios/${b.f}/promociones">Qué decir en la llamada</a>` : '') + '<button class="b2" type="button" data-hace="contesto">Ya me contestó</button>';
   }
   if (b.e === 'interesados') { c = `<div class="nota"><b>${esc(b.s)}</b></div><div><h3>Su último mensaje</h3><div class="msg el">${esc(b.m || 'Contestó por otro medio.')}</div></div><div><h3>Tu respuesta</h3><textarea id="resp" name="texto" form="fr" required maxlength="3000" aria-label="Tu respuesta" placeholder="Escribe tu respuesta"></textarea></div>` + para(b); p = waForm(b, 'responder', 'Enviar respuesta').replace('<form ', '<form id="fr" ') + AVISO; }
@@ -137,7 +138,7 @@ function ficha() {
     // En Por llamar lo primero es la llamada: esto va después y sus botones en segundo lugar.
     const llama = b.e === 'llamar', mande = `<button class="b2" type="button" data-hace="mande-${q}">Ya se lo mandé</button>`;
     c = llama ? resto + suyas : suyas + resto;
-    if (q && llama) p += b.sinWa ? copia('Copiar mensaje', 'b2') + mande : waForm(b, q, MANDA[q], '', 'b2') + AVISO;
+    if (q && llama) p += b.sinWa ? copia('Copiar sus publicaciones', 'b2') + mande : waForm(b, q, MANDA[q], '', 'b2') + AVISO;
     else if (q && b.sinWa) p = copia() + mande + p.replace(copia(), '');
     else if (q) p = waForm(b, q, MANDA[q]) + AVISO + p.replace(AVISO, '').replaceAll('class="b1"', 'class="b2"');
   }
@@ -208,7 +209,7 @@ document.addEventListener('click', (ev) => {
   if ('limpia' in x) { S.q = S.giro = S.op = ''; campos(); return pinta(); }
   if ('cierra' in x) return $('d').close();
   if ('otro' in x) return abreOtro(t); if ('regresa' in x) { otro = null; return ficha(); }
-  if ('copia' in x) { const b = items.find((y) => y.f === abierto); navigator.clipboard.writeText(otro?.texto || (b.sinWa && b.mes?.puede ? b.mes.texto : b.texto)).then(() => { t.textContent = 'Copiado'; }, () => toast('No se pudo copiar. Selecciónalo y cópialo a mano.')); return; }
+  if ('copia' in x) { const b = items.find((y) => y.f === abierto); navigator.clipboard.writeText(otro?.texto || (b.sinWa && b.mes?.puede && !(b.e === 'llamar' && t.closest('.dc')) ? b.mes.texto : b.texto)).then(() => { t.textContent = 'Copiado'; }, () => toast('No se pudo copiar. Selecciónalo y cópialo a mano.')); return; }
   if (x.hace) { t.disabled = true; return hace(abierto, x.hace); }
 });
 document.addEventListener('submit', (ev) => {
