@@ -591,7 +591,7 @@ export async function preparar(id, { log = (t) => console.log(`[mes] ${t}`), dep
     m.cambios = f.cambios;
     // Primero solo unas pocas, para que las vea el dueño; las demás se escriben cuando se sueltan (soltar).
     const adelanto = f.adelanto && !f.adelanto.suelto_en ? f.adelanto : null, delMes = f.flotante ? POR_MES : Math.min(POR_MES, diasDe(f.mes)), total = adelanto ? Math.min(adelanto.cuantas, delMes) : delMes;
-    if (adelanto) { m.fotos = lasQueLlenan(m.fotos, f.publicaciones); m.llenan = new Set(m.fotos.every(vertical) ? [] : m.fotos.filter(vertical).map((x) => String(x.id))); }
+    if (adelanto) { m.fotos = lasQueLlenan(m.fotos, f.publicaciones); m.llenan = new Set(m.fotos.every(vertical) || m.fotos.filter(vertical).length < VERTICALES ? [] : m.fotos.filter(vertical).map((x) => String(x.id))); }
     // Las ideas del estudio que viven de un descuento solo entran con una promoción grande ya confirmada.
     const ideaPara = async (o) => { const i = await (await import('./estudio/index.js')).ideaParaOferta(n, o, { giro: m.giro }).catch((x) => { L(`sin idea para la promoción: ${x.message}`); return null; }); if (i) L(`promoción confirmada con la idea "${i.nombre}" (${i.id})`); return i; };
     // 1) Guiones

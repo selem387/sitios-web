@@ -360,7 +360,11 @@ export async function comprobar(ps, m, { pedir = pedirJSON, previas = [], ahora 
 
 const DE_CORTO = new Set('que el la los las texto textos lo sea sean esten este mas muy corto cortos corta cortas cortito cortita cortitos cortitas breve breves y sin con tantos tantas tanto menos hashtags hashtag pocos menor hazlo hazlos haz ponle pon publicaciones publicacion todas en de un poco por favor algo'.split(' '));
 /** ¿Pide que quede más corta? "Quedó muy corto" o "menos corto" es lo contrario. */
-export const pideCorta = (t) => { const x = norm(t); return /\bmenos texto\b|\buna (sola )?(frase|linea)\b/.test(x) || (/\b(cort(o|a|os|as|ito|ita|itos|itas)|breves?)\b/.test(x) && !/\b(menos (cort|breve)|no |se corta|esta |estan |quedo |quedaron |son |demasiado )/.test(x)); };
+export const pideCorta = (t) => {
+  const x = norm(t).replace(/\b(cabellos?|pelos?|cortes?|melenas?|mangas?|faldas?|vestidos?)( \S+)? (mas |muy )?cort(o|a|os|as|ito|ita|itos|itas)\b/g, ''); // el pelo corto no es un texto corto
+  if (/\bmenos texto\b|\buna (sola )?(frase|linea)\b|\bmas (cort(o|a|os|as|ito|ita|itos|itas)|breves?)\b/.test(x)) return true;
+  return /\b(cort(o|a|os|as|ito|ita|itos|itas)|breves?)\b/.test(x) && !/\b(menos|tan|demasiado|se) (cort|breve)|\b(esta|estan|quedo|quedaron|son) (muy |demasiado |un poco )?(cort|breve)/.test(x);
+};
 /** ¿Lo único que pidió es que sea más corto (y con menos hashtags)? "Menos corto" es lo contrario. */
 export const soloMasCorto = (pide) => pide.length > 0 && pide.every((t) => norm(t).split(' ').every((w) => DE_CORTO.has(w)) && !/menos (cort|breve)/.test(norm(t))) && pide.some(pideCorta);
 const SIN_HASHTAGS = /sin (los |ningun )?hashtags?/, ABREVIADA = /(^|[\s(])(av|avda|dr|dra|sr|sra|srta|lic|ing|arq|col|fracc|esq|sta|sto|no|num|núm|tel|ext|int|blvd|cda|prol|gral|nte|pte|ote|pza|mtro|mtra|edif|mz|lt|depto|ca|cía|cia|km|aprox|etc|ej|[ap]\. ?m|\p{L})\.$/iu;
@@ -380,7 +384,7 @@ export function acortar(texto, { cita = '', hashtags = 2 } = {}) {
   // Lo que acaba en dos puntos anuncia lo que sigue (una dirección, una lista): sin eso no se entiende, así que se queda completo.
   const anunciada = (i) => l.some((x, j) => j < i && /:$/.test(x.y) && (l[j + 1].b === x.b ? l[i].b === x.b : l[i].b === l[j + 1].b));
   const suyas = new Set(norm(cita).split(' ').filter((w) => w.length > 3)), toca = l.map((x) => norm(x.y).split(' ').filter((w) => suyas.has(w)).length), mas = Math.max(...toca);
-  const fija = l.map((x, i) => i === 0 || /\d/.test(x.y) || CONDICION.test(x.y) || (mas > 0 && toca[i] === mas) || (i === 1 && /\?$/.test(l[0].y)) || anunciada(i));
+  const fija = l.map((x, i) => i === 0 || /\d/.test(x.y) || CONDICION.test(x.y) || (mas > 0 && toca[i] === mas) || (i === 1 && /\?["”»]?$/.test(l[0].y)) || anunciada(i));
   // La que sigue el hilo de la anterior va con ella, y una cita abierta se queda hasta que cierra.
   const sigue = l.map((x, i) => i > 0 && (SEGUIDA.test(x.y) || abierta(l.slice(0, i).map((q) => q.y).join(' '))));
   const completa = (va) => { const w = [...va]; for (let i = l.length - 1; i > 0; i--) if (w[i] && sigue[i]) w[i - 1] = true; for (let i = 1; i < l.length; i++) if (w[i - 1] && sigue[i]) w[i] = true; return w; };

@@ -301,6 +301,13 @@ test('acortar no quita el dato, no parte frases a la mitad y respeta lo que pidi
   assert.equal(soloMasCorto(['Que el texto sea menos corto']), false); assert.equal(soloMasCorto(['está muy corto']), false); assert.equal(soloMasCorto(['Texto más corto y sin hashtags']), true); assert.equal(soloMasCorto(['cortito']), true); assert.equal(soloMasCorto(['Que sea breve']), true); assert.equal(soloMasCorto(['Textos cortos']), true); assert.equal(soloMasCorto(['quedó muy corto']), false);
 });
 
+test('pideCorta entiende cómo lo piden, y el cabello corto no cuenta', async () => {
+  const { pideCorta, acortar } = await import('../src/mes/guion.js');
+  for (const t of ['Está muy largo, hazlo más corto', 'Que esta publicación sea más corta', 'Más corto, no tan largo', 'Que el texto sea más corto y no use tantos hashtags', 'Los textos son muy largos, que sean más cortos', 'Que sea muy corto', 'breve', 'menos texto']) assert.equal(pideCorta(t), true, t);
+  for (const t of ['Quedó muy corto', 'Está corto', 'menos corto', 'Que hable también de cabello corto', 'Que salga el pelo más corto', 'El video se corta', 'más serio']) assert.equal(pideCorta(t), false, t);
+  assert.match(acortar('Duda frecuente: "¿tienen lugar para comer o es solo para llevar?" Tenemos lugar.\n\nPuedes venir con la familia, escoger tu mesa y quedarte el rato que quieras, que para eso es la sobremesa.\n\nDéjala en los comentarios.'), /Tenemos lugar\./);
+});
+
 test('acortar no cambia el sentido ni quita la condición de una promoción', async () => {
   const { acortar } = await import('../src/mes/guion.js'), relleno = 'Nos gusta recibirte con calma, con la mesa puesta y sin que nadie te apure para nada.';
   assert.match(acortar(`Hay desayunos que se olvidan antes de mediodía. Este no. ${relleno}\n\n¿Con cuántos te despiertas tú?\n\n#Uno`), /mediodía\. Este no\./);
