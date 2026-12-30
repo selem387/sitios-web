@@ -116,6 +116,12 @@ test('se pregunta una vez dónde queda la cara en cada foto; lo que no se contes
   assert.equal(await C.verCaras(fotos, { pedir }), 1); assert.equal(pidio[1].contenido.filter((x) => x.type === 'image').length, 1);
   assert.deepEqual(C.franja({ hay: true, arriba: 120, abajo: 480 }), { arriba: 0.12, abajo: 0.48 }); assert.deepEqual(C.franja({ hay: true, arriba: 0.5, abajo: 0.2 }), { arriba: 0.2, abajo: 0.5 }); assert.equal(C.franja({ hay: true, arriba: 'x', abajo: 3 }), null);
 });
+test('dónde está la cara se entiende aunque la lista llegue como texto o numerada a su manera; si no se entiende, se dice y no se pregunta sin fin', async () => {
+  const l = [{ id: 'x', hay: true, arriba: 10, abajo: 45 }, { id: 'y', hay: false, arriba: 0, abajo: 0 }], ve = async (data, veces = 1) => { const fotos = [{ id: '990', url: 'a' }, { id: '991', url: 'b' }], dice = []; let k = 0; for (let i = 0; i < veces; i++) await C.verCaras(fotos, { pedir: async () => { k++; return { data }; }, medir: async () => ({ ancho: 8, alto: 9 }), log: (t) => dice.push(t) }); return { caras: fotos.map((f) => f.cara), k, dice }; };
+  const con = (a, b) => [{ ...l[0], id: a }, { ...l[1], id: b }], bien = [{ arriba: 0.1, abajo: 0.45 }, null];
+  for (const d of [{ fotos: con('990', '991') }, { fotos: JSON.stringify(con('Foto 990', 'Foto 991')) }, con('990', '991'), { fotos: con('1', '2') }]) assert.deepEqual((await ve(d)).caras, bien, JSON.stringify(d));
+  const nada = await ve({ otra: 'cosa' }, 5); assert.deepEqual([nada.caras, nada.k], [[undefined, undefined], 3]); assert.match(nada.dice[0], /no se entendió/);
+});
 test('ningún estilo que se escoge pone el letrero sobre una cara si hay otro que no; sin caras, el reparto es el de siempre', () => {
   const caras = C.porId([CERCA, LEJOS, SIN]);
   for (const ids of [['1', '3', '2'], ['2', '3', '1'], ['1', '2', '3', '2'], ['3', '1', '2']]) for (let desde = 0; desde < 24; desde++) {
@@ -134,4 +140,11 @@ test('si no cabe en ningún lado, esa escena sale sin letrero y la voz la cuenta
   assert.deepEqual(letrerosFuera(p, 'cine', m), [0]); const e = armarPieza(p, 'cine', m, { colores: [], voz: 'v' }).cuerpo.escenas;
   assert.equal('texto_pantalla' in e[0], false); assert.equal(e[1].texto_pantalla, '¿Aquí solo cortan?'); assert.equal(e[0].locucion, 'Una frase cualquiera.');
   assert.deepEqual(letrerosFuera(p, 'cine', { ...m, fotos: m.fotos.map(({ cara: _, ...f }) => f) }), [], 'sin saber dónde están las caras, como siempre');
+});
+test('los 23 textos del salón corregidos a mano: uno por lugar, sin repetir tema y sin tocar las siete que ya pasaron', async () => {
+  const l = JSON.parse(await (await import('node:fs/promises')).readFile(new URL('../src/prospectos/ensayo_textos.json', import.meta.url), 'utf8'));
+  const { REHACER } = await import('../src/prospectos/anuncio_ensayo.js'); assert.deepEqual(l.map((p) => p.n), REHACER.van); assert.equal(new Set(l.map((p) => p.tema)).size, 23);
+  for (const p of l) { assert.ok(p.escenas.length >= 3 && p.fuente.cita && p.cta.titulo && p.cta.accion && p.cta.voz && p.texto, `${p.n}`); assert.match([...p.escenas.map((e) => e.voz), p.cta.voz].join(' '), /George Márquez Salón/, `${p.n}: la voz dice de quién es`); assert.ok(!/[—–]/.test(JSON.stringify([p.escenas, p.cta, p.texto])), `${p.n}`); }
+  const { ponerAMano } = await import('../src/mes/generar.js'), pubs = Array.from({ length: 30 }, (_, i) => ({ n: i + 1, dia: i + 1, estado: REHACER.van.includes(i + 1) ? 'fallo' : 'lista', video: 'v', texto: 'x', escenas: [], revisor: { agotada: true } })), antes = structuredClone(pubs);
+  assert.equal(ponerAMano(pubs, l).length, 23); for (const p of pubs) { if (REHACER.van.includes(p.n)) assert.ok(p.estado === 'pendiente' && p.dia === p.n && !p.revisor.agotada && p.revisor.guion === p.a_mano); else assert.deepEqual(p, antes[p.n - 1]); }
 });

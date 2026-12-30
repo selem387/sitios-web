@@ -226,6 +226,18 @@ export const cuadroDe = (p) => { const t = ((p.portada ?? 1) + 0.5) / ((p.escena
 const huella = (p) => crypto.createHash('sha1').update(JSON.stringify([p.texto, (p.escenas || []).map((e) => [String(e.foto), e.pantalla, e.voz]), p.cta?.titulo, p.cta?.voz])).digest('hex');
 /** ¿El revisor (revisor.js) aprobó este guion, tal como está ahora? */
 const pasoGuion = (p) => Boolean(p.revisor?.de_antes || (p.revisor?.guion && p.revisor.guion === huella(p)));
+/** Pone en sus lugares textos que escribió y aprobó una persona (textos: [{ n, angulo, tema, fuente, escenas, cta, texto }]): van directo a su video. Las demás no se tocan. Cambia pubs. → los n que cambió */
+export function ponerAMano(pubs, textos) {
+  const por = new Map(textos.map(({ n, ...x }) => [n, x])), van = pubs.filter((p) => por.has(p.n));
+  for (const p of van) {
+    for (const k of ['video', 'imagen', 'oido', 'aviso', 'anterior', 'portada', 'pantallas', 'revisor', 'fijo', 'espera', 'motivo', 'ultimo', 'nota', 'en_lote', 'queda', 'objetivo', 'oferta', 'tendencia', 'fecha_local']) delete p[k];
+    Object.assign(p, structuredClone(por.get(p.n)), { estado: 'pendiente', formato: null, intentos: 0, sin: [], version: (p.version || 0) + 1 });
+    p.a_mano = huella(p); anotacion(p).guion = p.a_mano;
+  }
+  return van.map((p) => p.n);
+}
+/** ¿Su texto, tal como está ahora, lo escribió una persona? */
+const deUnaPersona = (p) => Boolean(p.a_mano) && p.a_mano === huella(p);
 /** No salió: se queda la que ya tenía o, si no había, no sale ninguna. */
 const noSale = (p, motivo = p.motivo) => (p.anterior ? volver(p) : Object.assign(p, { estado: 'fallo', motivo }));
 const cerrar = (p) => { delete p.anterior; delete p.fijo; };
@@ -588,7 +600,7 @@ export async function preparar(id, { log = (t) => console.log(`[mes] ${t}`), dep
       await guardar(f);
     } };
     // Los intentos se acabaron en otra vuelta y el mes se retoma: ese guion no pasó, así que se escribe otro.
-    for (const p of f.publicaciones.filter((x) => x.estado === 'pendiente' && x.revisor?.agotada)) { delete p.revisor; if (!aMano.some((x) => huella(x) === huella(p))) Object.assign(p, { estado: 'reescribir', nota: String(p.motivo || ''), version: (p.version || 0) + 1 }); }
+    for (const p of f.publicaciones.filter((x) => x.estado === 'pendiente' && x.revisor?.agotada)) { delete p.revisor; if (!deUnaPersona(p) && !aMano.some((x) => huella(x) === huella(p))) Object.assign(p, { estado: 'reescribir', nota: String(p.motivo || ''), version: (p.version || 0) + 1 }); }
     await reescribe();
     // Los videos hechos antes de que se pudiera oír también se oyen; si la voz no dice su guion o lee mal la hora, se hacen otra vez.
     for (const p of f.publicaciones.filter((x) => x.estado === 'lista' && x.video && x.escenas && (x.oido === undefined || (HORA_MAL.test(x.oido || '') && (x.version || 0) < HORA_VECES)))) {
@@ -616,7 +628,7 @@ export async function preparar(id, { log = (t) => console.log(`[mes] ${t}`), dep
     for (const p of f.publicaciones.filter((x) => x.estado === 'pendiente' && porClave.get(x.formato)?.retirado)) p.formato = repartir([p], { fotos: m.fotos.length, desde: p.n })[0];
     const colores = await (deps.colores || coloresDelNegocio)(m, e);
     ponerPortadas(f.publicaciones);
-    const escritas = new Set(aMano.map(huella));
+    const escritas = new Set([...aMano, ...f.publicaciones.filter(deUnaPersona)].map(huella));
     // Un mes a medias con videos de antes del revisor: pasan por él antes de darse por buenos. Un mes ya terminado no se toca.
     if (!f.listo_en) for (const p of f.publicaciones.filter((x) => x.estado === 'lista' && x.video && x.escenas?.length && !x.revisor && !x.anterior)) { Object.assign(p, { estado: 'pendiente', intentos: 0 }); delete p.video; delete p.imagen; }
     let contesta = false; // ¿ya contestó algo el revisor en esta vuelta?
