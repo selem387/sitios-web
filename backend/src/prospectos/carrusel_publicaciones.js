@@ -5,7 +5,7 @@
 // - La muestra sale como mensaje libre (él escribió en las últimas 24 horas), y ahí Meta solo deja UN botón con liga por tarjeta ("Cards must
 //   include either one URL button, or one or more quick-reply buttons"). El segundo aparece con la plantilla, que admite dos por tarjeta. En la
 //   página que abre ya están los dos.
-// - Meta recorta la imagen a lo ancho y las publicaciones son verticales: va la publicación entera de lado a lado de la tarjeta, sin cortar
+// - Meta recorta la imagen a lo ancho y las publicaciones son verticales: va la publicación de arriba a abajo de la tarjeta, sin cortar
 //   letreros ni caras, y junto su primera frase. Con video se vería solo una franja del centro, por eso es foto.
 // - Número de tarjetas: TARJETAS (Meta admite de 2 a 10 y lo fija al aprobar la plantilla).
 import * as pdb from './db.js';
@@ -38,12 +38,12 @@ export function escoger(lista, k = TARJETAS, dias = null) {
 /** Debajo de la imagen, que ya trae su primera frase. */
 export const textoTarjeta = (p, total = 30) => `Publicación ${p.dia} de ${total}${p.video ? ', con video' : ''}.`;
 
-/** La imagen de la tarjeta: 1200 × 628, la publicación a la izquierda y su primera frase a la derecha. Los videos son de 9:16 con sus letreros lejos de la orilla: se quita 10% de arriba y de abajo. */
+/** La imagen de la tarjeta: 1200 × 628, la publicación a la izquierda y su primera frase a la derecha. Los videos son de 9:16 con sus letreros lejos de la orilla: se quita 10% de arriba y de abajo. Las menos altas (4:5) van enteras. */
 export const paginaTarjeta = (n, p, { color = null, total = 30 } = {}) => `<!doctype html><html lang="es"><head><meta charset="utf-8"><meta name="robots" content="noindex,nofollow"><link href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,800&family=Hanken+Grotesk:wght@600;700&display=swap" rel="stylesheet"><style>*{margin:0;box-sizing:border-box}
 #portada{width:1200px;height:628px;overflow:hidden;display:grid;grid-template-columns:442px 1fr;background:${colorLegible(color)};color:#fff;font-family:"Hanken Grotesk",Arial,sans-serif}
 #portada img{width:442px;height:628px;object-fit:cover;display:block}.t{padding:52px 56px;display:flex;flex-direction:column;justify-content:space-between;min-width:0}.t p{font-size:38px;font-weight:700;line-height:1.2}
 #f{font:800 84px/1.06 "Bricolage Grotesque","Hanken Grotesk",Arial,sans-serif;letter-spacing:-.02em;height:380px;display:flex;align-items:center;overflow:hidden}</style></head><body><div id="portada"><img src="${esc(p.imagen)}" alt=""><div class="t"><p>${esc(nombreLimpio(n).split('|')[0].trim())}</p><div id="f"><span>${esc(frase(p.texto))}</span></div><p>Publicación ${p.dia} de ${total}</p></div></div>
-<script>(function(){var f=document.getElementById('f'),s=f.firstChild,t=84;function a(){while((s.offsetHeight>380||s.scrollWidth>f.clientWidth)&&t>40)f.style.fontSize=(t-=2)+'px'}a();document.fonts&&document.fonts.ready.then(a)})()</script></body></html>`;
+<script>(function(){var i=document.images[0];function m(){if(i.naturalHeight/i.naturalWidth<1.6)i.style.objectFit='contain'}i.complete?m():i.addEventListener('load',m)})();(function(){var f=document.getElementById('f'),s=f.firstChild,t=84;function a(){while((s.offsetHeight>380||s.scrollWidth>f.clientWidth)&&t>40)f.style.fontSize=(t-=2)+'px'}a();document.fonts&&document.fonts.ready.then(a)})()</script></body></html>`;
 
 /** El carrusel como mensaje libre (docs de Meta y YCloud): de 2 a 10 tarjetas, 160 de texto y 20 de botón. tarjetas: [{ imagen, texto, liga }] */
 export const cuerpoMuestra = (destino, texto, tarjetas) => ({ from: `+${FROM()}`, to: `+${String(destino).replace(/\D/g, '')}`, type: 'interactive', interactive: { type: 'carousel', body: { text: texto.slice(0, 1024) },
@@ -151,8 +151,9 @@ export function registrarMuestra(app, operador, { mismoSitio = null } = {}) {
   const sin = { 'cache-control': 'no-store', 'x-robots-tag': 'noindex' };
   const solo = async (c) => { const { res, cuenta } = await operador(c); return res ? { res } : cuenta?.operador === 'general' ? {} : { res: c.text('No encontrado', 404) }; };
   const pinta = async (c, aviso = '') => {
-    const { paginaSuelta } = await import('./negocios_pagina.js'), n = await prepararMuestra(), a = await armar(n), v = await ventana(), e = await comoVa();
+    const { paginaSuelta } = await import('./negocios_pagina.js'), n = await prepararMuestra(), a = await armar(n).catch((e) => { console.error('[muestra]', e.message); return null; }), v = await ventana(), e = await comoVa();
     const hora = (d) => new Date(d).toLocaleString('es-MX', { timeZone: 'America/Merida', day: 'numeric', month: 'long', hour: 'numeric', minute: '2-digit' });
+    if (!a) return c.html(paginaSuelta('Muestra del primer mensaje', '<h1>Muestra del primer mensaje</h1><p>El negocio de prueba no tiene a la vista sus 30 publicaciones, así que la muestra no se puede armar.</p>'), 200, sin);
     return c.html(paginaSuelta('Muestra del primer mensaje', `<h1>Muestra del primer mensaje</h1><p>Así le llegaría a un negocio. Es una copia de Mare Que Burger: no se le manda nada a ningún negocio ni a Meta.</p>${aviso ? `<p role="status"><b>${esc(aviso)}</b></p>` : ''}
 ${vistaCelular(a)}
 <p>En la muestra por WhatsApp cada tarjeta trae solo "${BOTONES[0]}": Meta permite el segundo botón cuando apruebe la plantilla.</p>

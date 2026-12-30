@@ -76,6 +76,12 @@ test('Tarjetas con publicaciones y la página que abren', { skip: !PG && 'sin PR
     await manda('/p/pubcc1/ver/2', null, { cookie: 'tw_eq=1' }); await manda('/p/pubcc1/ver/2', null, { 'user-agent': 'WhatsApp/2.23' }); await manda('/p/pubcc1/sin-redes', {}, { cookie: 'tw_eq=1' });
     assert.equal((await clics(id, 'ver_publicacion')).length, 0); assert.equal((await clics(id, 'sin_redes')).length, 0); assert.ok(!(await neg(id)).recorrido?.sin_redes_en);
     assert.doesNotMatch((await ve('/p/pubcc1/ver/2', { cookie: 'tw_eq=1' })).t, /action="\/r\/pubcc1\/primero"/);
+    // Con ?eq=1 y sin cookie: lo que manda esa página lleva el eq y tampoco cuenta.
+    const h = (await ve('/p/pubcc1/ver/2?eq=1')).t; assert.match(h, /fetch\(location\.pathname\+location\.search/); assert.match(h, /action="\/p\/pubcc1\/sin-redes\?eq=1"/); assert.match(h, /href="[^"]+\/calendario\/[\w-]{22}\?eq=1"/); await manda('/p/pubcc1/ver/2?eq=1'); await manda('/p/pubcc1/sin-redes?eq=1', {});
+    // El código de otro negocio, o uno de prueba.
+    const ajeno = await G.crearCodigo({ id: (await q(`SELECT id FROM prospeccion.negocios WHERE folio='pubaa1'`))[0].id }, { canal: 'whatsapp' }), prueba = await G.crearCodigo({ id }, { canal: 'prueba' });
+    for (const k of [ajeno, prueba]) { await manda(`/p/pubcc1/${k}/ver/3`); await manda(`/p/pubcc1/${k}/sin-redes`, {}); }
+    assert.equal((await q('SELECT * FROM prospeccion.clics WHERE negocio_id=$1', [id])).length, 0); assert.equal((await q('SELECT dias_vistos FROM prospeccion.meses WHERE negocio_id=$1', [id]))[0].dias_vistos, 0); assert.ok(!(await neg(id)).recorrido?.sin_redes_en);
   });
 
   await t.test('no le interesan las redes: queda anotado, no es baja, ve sus páginas y su dominio sin planes, y puede cambiar de idea', async () => {
@@ -90,9 +96,18 @@ test('Tarjetas con publicaciones y la página que abren', { skip: !PG && 'sin PR
     assert.equal((await manda('/r/pubdd1/elegir/2')).a, '/r/pubdd1/dominio'); assert.doesNotMatch((await ve('/r/pubdd1/dominio')).t, /publicaciones, y lo renovamos|Tu plan/);
     const f = await manda('/r/pubdd1/dominio', { despues: '1' }); assert.equal(f.a, '/r/pubdd1/tuyo'); const fin = (await ve(f.a)).t; assert.match(fin, /te escribe por WhatsApp/); assert.doesNotMatch(fin, /Elegir mi plan/);
     assert.ok(!(await neg(id)).recorrido.pubs_en, 'no dice que vio las 30');
+    assert.match((await import('../src/mes/venta.js')).paraFicha({ ...(await neg(id)), mes_pub: await (await import('../src/mes/venta.js')).mesDe(await neg(id)) }, { ahora: new Date() }).estado, /^No le interesa publicar en redes\. Eligió su página/);
+    // Desde otra tarjeta, "Ver las 30" también le quita eso; y en la del dominio, el botón es para cambiar de idea.
+    const tj = (await ve('/p/pubdd1/ver/7')).t; assert.match(tj, /action="\/r\/pubdd1\/primero"><input type="hidden" name="que" value="publicaciones">/); assert.match(tj, /href="\/p\/pubdd1\/paginas">Ver mis páginas web/); assert.match((await ve('/r/pubdd1/dominio')).t, /Sí quiero ver mis publicaciones/);
     await new Promise((ok) => setTimeout(ok, 150)); const av = (await q('SELECT texto FROM prospeccion.avisos_operadora WHERE negocio_id=$1 ORDER BY id', [id])).map((x) => x.texto); assert.match(av[0], /No es baja/); assert.match(av.join('\n'), /eligió su página \(la opción 2\).*escríbele tú/s);
     // Cambia de idea.
     assert.match((await manda('/r/pubdd1/primero', { que: 'publicaciones' })).a, /\/calendario\//); n = await neg(id); assert.equal(n.recorrido.sin_redes_en, null); assert.equal(n.opcion_elegida, 2, 'conserva su página'); assert.match((await ve('/r/pubdd1/tuyo')).t, /Elegir mi plan/);
+  });
+
+  await t.test('quien ya contrató: ve sus páginas, sin botones para elegir otra ni el de no querer redes', async () => {
+    const { id } = await alta('pubee1', 'Café Cinco'); await manda('/r/pubee1/primero', { que: 'pagina' }); await manda('/r/pubee1/elegir/1'); await q(`UPDATE prospeccion.negocios SET pago_estado='pagado' WHERE id=$1`, [id]);
+    const h = (await ve('/p/pubee1/ver/3')).t; assert.doesNotMatch(h, /No me interesa publicar|action="\/r\//); const l = await ve('/p/pubee1/paginas'); assert.equal(l.a, '/p/pubee1?elegir=1'); const p = (await ve(l.a)).t; assert.match(p, /Tus páginas web/); assert.match(p, /Verla completa/); assert.doesNotMatch(p, /Me gusta esta|elige la que/);
+    await manda('/p/pubee1/sin-redes', {}); assert.ok(!(await neg(id)).recorrido.sin_redes_en);
   });
 
   await t.test('las tarjetas: texto y botón dentro de lo que admite WhatsApp, y la imagen con la publicación', async () => {
@@ -101,6 +116,8 @@ test('Tarjetas con publicaciones y la página que abren', { skip: !PG && 'sin PR
     assert.equal(M.frase('Sí, son camarones. Y sí, van en la hamburguesa.\n\nSalteados'), 'Sí, son camarones. Y sí, van en la hamburguesa.'); assert.equal(M.frase(`${'Corta. '.repeat(8)}${'larga '.repeat(20)}`).at(-1), '.'); assert.equal(M.textoTarjeta(pubs[4]), 'Publicación 5 de 30, con video.'); assert.equal(M.textoTarjeta(pubs[3]), 'Publicación 4 de 30.'); assert.ok(M.frase('palabra '.repeat(60)).length <= 91);
     assert.deepEqual(M.escoger(pubs, 5).map((p) => p.dia), [1, 2, 3, 5, 6], 'primero las que tienen video');
     const h = (await ve('/p/pubaa1/tarjeta/5')).t; assert.match(h, /https:\/\/x\.mx\/5\.jpg/); assert.match(h, /Publicación 5 de 30/); assert.match(h, /Frase del día 5 &lt;b&gt;rica/); assert.match(h, /id="portada"/);
+    // La página del equipo está en otro dominio y la enseña en un recuadro.
+    assert.match((await app.request('/p/pubaa1/tarjeta/5')).headers.get('content-security-policy'), /frame-ancestors 'self' https:\/\/websites\.timewins\.ai;/);
   });
 
   // El original que se copia para las pruebas.

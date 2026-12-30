@@ -130,11 +130,15 @@ test('"BAJA": queda de baja sin pasar por Ari, con cualquier mensaje; con sus pa
   for (const t of ['No me interesa', 'No, gracias', 'Hola buenas tardes, no nos interesa, gracias.', 'Ya no me escriban por favor', 'No quiero más mensajes', 'dejen de molestar', 'No']) {
     const s = await con(t, [1, 2, 3, 4]); assert.equal(s.negocio.baja, true, t); assert.equal(s.r.atendidos.length, 0, t);
   }
-  for (const t of ['No me interesa publicar en redes, pero la página sí', 'por el momento no', '¿Quién les dio mi número?', 'no me interesan las publicaciones', '¿No me interesa?']) {
+  for (const t of ['No me interesa publicar en redes, pero la página sí', 'por el momento no', '¿Quién les dio mi número?', 'no me interesan las publicaciones', '¿No me interesa?', 'No gracias, ya tenemos página', 'Gracias pero no', 'Ya no', '¿Pueden dejar de escribirme?', 'Número equivocado']) {
     const s = await con(t, [1, 2, 3, 4]); assert.notEqual(s.negocio.baja, true, t); assert.equal(s.negocio.wa_humano, true, t); assert.equal(s.r.atendidos.length, 0, t); assert.match(s.r.avisos[0], /Quizá no quiere/);
   }
-  for (const t of ['Me encantó, ¿cuánto cuesta?', 'No me gustó la 3, cambien la foto', 'No sé, déjame ver', 'Nos interesa', 'No tengo Facebook']) assert.notEqual((await con(t, [1, 2, 3, 4])).negocio.wa_humano, true, t);
+  for (const t of ['Me encantó, ¿cuánto cuesta?', '¿Me bajan el precio?', 'Nos interesa', 'A ver', 'Notable']) assert.notEqual((await con(t, [1, 2, 3, 4])).negocio.wa_humano, true, t);
   // A quien no le llegaron tarjetas le contesta Ari, como antes. Y un "no" a media plática contesta otra cosa.
   { const s = await con('No me interesa', undefined); assert.notEqual(s.negocio.baja, true); assert.equal(s.r.atendidos.length, 1); }
-  const K = await import('../src/prospectos/carrusel.js'); assert.equal(K.quiereBaja('No', { primera: false }), null); assert.equal(K.quiereBaja('No, gracias', { primera: false }), null); assert.equal(K.quiereBaja('No me interesa', { primera: false }), 'baja');
+  const K = await import('../src/prospectos/carrusel.js'); for (const x of ['No', 'No, gracias', 'No quiero nada más', 'No queremos nada más, gracias', 'No quiero que cambien la foto', 'No necesito dominio, ya tengo uno', 'No me gustó la 3', '¿Me bajan el precio?']) assert.equal(K.quiereBaja(x, { primera: false }), null, x);
+  for (const x of ['No me interesa', 'No me interesa eso', 'no me interesan las publicaciones']) assert.equal(K.quiereBaja(x, { primera: false }), 'duda', x);
+  for (const x of ['Ya no me escriban', 'No quiero más mensajes', 'Quítenme de su lista', 'Elimíneme de su lista', 'Stop', 'No autorizo que me escriban', 'Dejen de molestar']) assert.equal(K.quiereBaja(x, { primera: false }), 'baja', x);
+  // Un cliente que ya pagó no pierde sus publicaciones por escribir BAJA: lo ve una persona.
+  { const s = escenario({ negocio: { id: 7, nombre: 'Tacos Don Pepe', folio: 'F7', wa_humano: false, wa_carrusel: [1, 2, 3, 4], pago_estado: 'pagado' } }); await entrante(entranteYC('9991234567', 'BAJA'), s.deps); await s.listo(); assert.notEqual(s.negocio.baja, true); assert.equal(s.negocio.wa_humano, true); assert.equal(s.r.atendidos.length, 0); assert.match(s.r.avisos[0], /es cliente y escribió/); }
 });

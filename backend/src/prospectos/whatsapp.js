@@ -286,6 +286,11 @@ export async function entrante(cuerpo, deps) {
     // La palabra sola vale en cualquier mensaje. A quien le llegaron tarjetas también se le entiende con sus palabras (el mensaje del 30-dic-2026 dice
     // "Si no les interesa, nos avisan y no les volvemos a escribir"); si no queda claro, Ari se calla y decide una persona.
     const K = await import('./carrusel.js'), no = K.pideBaja(m.texto) ? 'baja' : Array.isArray(n.wa_carrusel) && !m.imagen && n.pago_estado !== 'pagado' ? K.quiereBaja(m.texto, { primera }) : null;
+    // Un cliente que escribe BAJA puede hablar de su plan: quitarle los mensajes detendría las publicaciones que ya pagó. Lo ve una persona.
+    if (no === 'baja' && n.pago_estado === 'pagado') {
+      await db.actualizar(n.id, { wa_humano: true, wa_humano_motivo: 'cliente_baja' });
+      return avisar(n, [`⚠️ *${n.nombre}* es cliente y escribió: ${m.texto}`, 'No se le quitó ni se le contestó nada: pregúntale tú qué necesita.']);
+    }
     if (no === 'baja') {
       await db.actualizar(n.id, { baja: true });
       return avisar(n, [`🚫 *${n.nombre}* pidió la baja: ${m.texto}`, 'Ya no le sale ningún mensaje; no le escribas otra vez.']);

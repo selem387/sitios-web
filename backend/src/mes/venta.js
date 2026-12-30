@@ -110,7 +110,8 @@ function fichaMes(f, { ahora }) {
   const cliente = f.pago_estado === 'pagado', rec = !cliente && f.recorrido?.pedido_en ? f.recorrido : null;
   // Una sola liga (recorrido.js): sus publicaciones y los planes van en la misma, no hay más mensajes que mandar.
   if (rec) {
-    x.estado = m.plan ? `Eligió ${dicePlan(m.plan)}. Falta su pago` : rec.dominio_en ? `Eligió su página${f.dominio_elegido ? ` y ${f.dominio_elegido}` : ' y dejó su dominio para después'}. No ha elegido plan`
+    x.estado = rec.sin_redes_en ? `No le interesa publicar en redes. ${rec.dominio_en ? `Eligió su página${f.dominio_elegido ? ` y ${f.dominio_elegido}` : ' y dejó su dominio para después'}` : rec.eligio_en ? 'Eligió su página' : 'Está viendo sus páginas'}`
+      : m.plan ? `Eligió ${dicePlan(m.plan)}. Falta su pago` : rec.dominio_en ? `Eligió su página${f.dominio_elegido ? ` y ${f.dominio_elegido}` : ' y dejó su dominio para después'}. No ha elegido plan`
       : rec.eligio_en ? (m.abierto_en ? `Eligió su página y abrió sus publicaciones ${cuando(m.abierto_en)}${m.dias_vistos ? `, vio ${m.dias_vistos}` : ''}. Le falta su dominio` : 'Eligió su página. No ha visto sus publicaciones')
         : rec.primero === 'publicaciones' ? `Quiso ver primero sus publicaciones${m.abierto_en ? `: las abrió ${cuando(m.abierto_en)}${m.dias_vistos ? `, vio ${m.dias_vistos}` : ''}` : ''}. No ha elegido página` : rec.primero ? 'Quiso ver primero su sitio. No ha elegido página' : `Listas las ${m.listas}. Van en la misma liga que sus propuestas`;
     return x;
