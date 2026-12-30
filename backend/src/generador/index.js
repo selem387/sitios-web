@@ -16,6 +16,7 @@ import { redactar } from './contenido.js';
 import { paginaInicio, paginaTexto, piePagina, cabecera, waUrl } from './bloques.js';
 import { procesarMateriales } from './materiales.js';
 import { asignarDominio } from './dominios.js';
+import { ponerDominioEnSitio } from '../dominio/certificados.js';
 import { apuntarDominio, registros as registrosDns } from './dns_godaddy.js';
 import { crearPropuestasHTML, textosPropuestas } from './propuestas_html.js';
 import { resolverMapa } from './giros/index.js';
@@ -530,9 +531,8 @@ export function registerGeneradorRoutes(app, wrap) {
     const e = await db.obtener(b.sesion_id);
     // Ya eligió diseño → el dominio muestra su sitio en vivo con su panel, no el selector de 6 propuestas.
     if (e && disenoElegido(e.brief)) {
-      let sv = await crearSitioVivo(e, { dominio });
-      if (sv.dominio !== dominio) sv = (await q(`UPDATE sitios_vivos SET dominio=$2, actualizado=now() WHERE id=$1 RETURNING *`, [sv.id, dominio])).rows[0];
-      await asignarDominio({ dominio, entrevista_id: e.id, modo: 'vivo', datos: { nombre: e.brief?.negocio?.nombre, sitio_vivo_id: sv.id } });
+      const sv = await crearSitioVivo(e, {});
+      await ponerDominioEnSitio({ sv, entrevista: e, dominio });
       // El acceso al panel lo entrega el cron de entregas en cuanto https://<dominio>/admin responda.
       return { ok: true, dominio, modo: 'vivo', url: `https://${dominio}/`, sitio_vivo_id: sv.id };
     }

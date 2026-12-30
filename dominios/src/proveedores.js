@@ -29,41 +29,38 @@ const destinoDominio = (host, id, https = true) => ({
   serviceDestination: { ...C.destino, protocol: 'http', path: '/', composeService: '' },
 });
 
-/** Crea (si faltan) los dominios apex y www hacia el servicio destino. Devuelve {creados, existentes}. */
+const listar = () => ep('domains.listDomains', { projectName: C.destino.projectName, serviceName: C.destino.serviceName });
+const crear = (host, https) => ep('domains.createDomain', destinoDominio(host, `d${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`, https), true);
+
+/** Nombres con ruta hacia el servicio destino (sin el de Easypanel, que trae su propio certificado). */
+export const easypanelHosts = async () => (await listar()).map((d) => String(d.host || '').toLowerCase()).filter((h) => h && !h.includes('*') && !h.endsWith('.easypanel.host'));
+
+/** Crea (si faltan) las rutas hacia el servicio destino, sin pedir certificado. Devuelve {creados, existentes}. */
 export async function easypanelDominios(hosts) {
-  const lista = await ep('domains.listDomains', { projectName: C.destino.projectName, serviceName: C.destino.serviceName });
+  const lista = await listar();
   const out = { creados: [], existentes: [] };
   for (const host of hosts) {
     if (lista.some((d) => d.host === host)) { out.existentes.push(host); continue; }
-    await ep('domains.createDomain', destinoDominio(host, `d${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`), true);
+    await crear(host, false);
     out.creados.push(host);
   }
   return out;
 }
 
-/** Vuelve a pedir el certificado: apaga y prende HTTPS del dominio (Traefik reintenta el reto ACME). */
-export async function easypanelReintentarCertificado(host) {
-  const lista = await ep('domains.listDomains', { projectName: C.destino.projectName, serviceName: C.destino.serviceName });
-  const d = lista.find((x) => x.host === host);
-  if (!d) throw new Error(`No existe el dominio ${host} en Easypanel`);
-  await ep('domains.updateDomain', destinoDominio(host, d.id, false), true);
-  await ep('domains.updateDomain', destinoDominio(host, d.id, true), true);
+/** Pide el certificado: apaga y prende HTTPS de la ruta (guardarla igual no lo vuelve a pedir). La crea si falta. */
+export async function easypanelPedirCertificado(host) {
+  const d = (await listar()).find((x) => x.host === host);
+  if (!d) { await crear(host, true); return; }
+  // Lo que ya tenía la ruta (servicio, puerto, reglas) se queda igual.
+  const base = { ...destinoDominio(host, d.id), ...d, certificateResolver: d.certificateResolver || 'letsencrypt' };
+  if (d.https) await ep('domains.updateDomain', { ...base, https: false }, true);
+  // Nunca se queda apagado por una falla de paso.
+  for (let i = 0; ; i++) {
+    try { await ep('domains.updateDomain', { ...base, https: true }, true); return; }
+    catch (e) { if (i >= 2) throw e; await new Promise((r) => setTimeout(r, 2000)); }
+  }
 }
 
 /* ---------------- API sitios-web ---------------- */
 const api = (ruta, cuerpo, metodo = cuerpo ? 'POST' : 'GET', timeout = 900000) => pedir(`${C.apiUrl}${ruta}`, { metodo, cuerpo, headers: { 'x-api-key': C.apiKey }, timeout });
-export const sesion = (id) => api(`/entrevista/v1/sesiones/${id}`);
-export const generarPropuestas = (id, { logo_url, token } = {}) => api(`/entrevista/v1/sesiones/${id}/propuestas`, { logo_url, token });
 export const mapearDominio = (dominio, sesion_id, logo_url, modo = 'propuestas') => api('/entrevista/v1/dominios', { dominio, sesion_id, logo_url, modo });
-
-/** Revisa el sitio por HTTPS con certificado válido. {ok, codigo, error, selector} */
-export async function verificarHttps(dominio, patron = /Elige el diseño/) {
-  try {
-    const r = await fetch(`https://${dominio}/`, { signal: AbortSignal.timeout(20000), redirect: 'manual' });
-    const t = r.status === 200 ? await r.text() : '';
-    return { ok: r.status === 200 && patron.test(t), codigo: r.status };
-  } catch (e) {
-    const causa = String(e.cause?.code || e.cause?.message || e.message);
-    return { ok: false, error: causa, tls: /CERT|SELF_SIGNED|certificate|UNABLE_TO_VERIFY/i.test(causa) };
-  }
-}

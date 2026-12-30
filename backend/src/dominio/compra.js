@@ -12,6 +12,7 @@ import * as GD from './godaddy.js';
 import * as ST from './stripe.js';
 import { precioCliente, pesos } from './precio.js';
 import { conectar, estadoConexion, conexionConfigurada } from './conexion.js';
+import { confirmarDominio } from './certificados.js';
 import { disenoElegido } from '../panel/sitios.js';
 
 const dormir = (ms) => new Promise((r) => setTimeout(r, ms));
@@ -271,6 +272,7 @@ export async function cronCompras() {
     try {
       const t = await estadoConexion(c.dominio);
       if (t?.estado === 'listo') {
+        await confirmarDominio(c.dominio);
         await guardar(c.id, { estado: 'lista', conexion: t });
         await patchFlujo(c.entrevista_id, { estado: 'lista', url: t.resultado?.url || `https://${c.dominio}/` });
         await avisar(c.entrevista_id, [`Tu página ya se ve en tu dirección 🎉\nhttps://${c.dominio}/\n\nÁbrela en tu celular. En unos minutos te mando aquí la liga para administrarla.`], { evento: 'dominio_listo', datos: { compra_id: c.id } });

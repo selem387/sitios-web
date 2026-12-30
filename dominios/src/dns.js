@@ -36,6 +36,22 @@ export async function dnsPublico(host) {
   return (d?.Answer || []).filter((x) => x.type === 1).map((x) => x.data);
 }
 
+/** ¿El nombre ya responde SOLO con nuestra dirección en dos resolvedores públicos? (sin AAAA: el emisor entraría por ahí) */
+export async function apuntaAqui(host, { pedirDns = consulta } = {}) {
+  const r = await Promise.all(['https://dns.google/resolve', 'https://cloudflare-dns.com/dns-query'].map(async (u) => {
+    const [a, aaaa] = await Promise.all([pedirDns(u, host, 'A'), pedirDns(u, host, 'AAAA')]);
+    return a === null ? null : a.length > 0 && a.every((x) => x === IP()) && !(aaaa || []).length;
+  }));
+  const vistos = r.filter((x) => x !== null); // si uno no contesta, manda el otro
+  return vistos.length > 0 && vistos.every(Boolean);
+}
+async function consulta(url, host, tipo) {
+  const d = await pedir(`${url}?name=${encodeURIComponent(host)}&type=${tipo}`, { headers: { accept: 'application/dns-json' }, timeout: 15000 }).catch(() => null);
+  if (!d) return null;
+  const n = tipo === 'A' ? 1 : 28;
+  return (d.Answer || []).filter((x) => x.type === n).map((x) => x.data);
+}
+
 /* ---------------- GoDaddy (API v3, token GODADDY_PAT) ---------------- */
 const gd = (metodo, ruta, cuerpo) => {
   if (!env.GODADDY_PAT) throw new Error('Falta GODADDY_PAT');

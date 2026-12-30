@@ -520,7 +520,8 @@ export function conPies(html, items) {
 export const enlacePanel = (sv) => (sv.dominio ? `https://${sv.dominio}/admin/llave/${sv.llave}` : `${config.urlClientes}/s/${sv.slug}/admin/llave/${sv.llave}`);
 const slugify = (s) => String(s || 'sitio').normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '').slice(0, 40) || 'sitio';
 
-export async function crearSitioVivo(entrevista, { dominio = null, slug = null } = {}) {
+/** Sin dominio: se le pone con dominio/certificados.js, que lo activa cuando su certificado ya quedó. */
+export async function crearSitioVivo(entrevista, { slug = null } = {}) {
   await migrarPanel();
   const ya = await porEntrevista(entrevista.id);
   if (ya) return ya;
@@ -532,10 +533,10 @@ export async function crearSitioVivo(entrevista, { dominio = null, slug = null }
   let s = slugify(slug || b.negocio?.nombre || entrevista.id.slice(0, 8));
   for (let n = 2; await porSlug(s); n++) s = `${slugify(slug || b.negocio?.nombre)}-${n}`;
   const llave = crypto.randomBytes(24).toString('base64url');
-  const r = await q(`INSERT INTO sitios_vivos (entrevista_id, slug, dominio, admin_email, llave) VALUES ($1,$2,$3,$4,$5) RETURNING *`, [entrevista.id, s, dominio, email, llave]);
+  const r = await q(`INSERT INTO sitios_vivos (entrevista_id, slug, admin_email, llave) VALUES ($1,$2,$3,$4) RETURNING *`, [entrevista.id, s, email, llave]);
   // Prospectos: se guarda la página que aprobó, con sus ediciones. Si falla, el sitio sale generado como siempre.
   const fijas = await import('./propuesta_fija.js').then((F) => F.fijarPropuestas(r.rows[0], entrevista)).catch((err) => { console.error('[sitio vivo] fijar propuestas', err.message); return []; });
-  await db.evento(entrevista.id, 'sitio_vivo_creado', { sitio_id: r.rows[0].id, slug: s, dominio, ...(fijas.length ? { propuestas_fijas: fijas } : {}) });
+  await db.evento(entrevista.id, 'sitio_vivo_creado', { sitio_id: r.rows[0].id, slug: s, ...(fijas.length ? { propuestas_fijas: fijas } : {}) });
   return r.rows[0];
 }
 

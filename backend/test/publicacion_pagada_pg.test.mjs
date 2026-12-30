@@ -37,7 +37,7 @@ test('al confirmarse el pago se compra el dominio y se publica la propuesta eleg
       return out({});
     }
     if (url.hostname === 'dominios.falso') {
-      if (o.method === 'POST') { const sv = await S.crearSitioVivo(await edb.obtener(b.sesion_id), { dominio: b.dominio }); conectados.add(b.dominio); return out({ trabajo_id: sv.id }, 202); }
+      if (o.method === 'POST') { const sv = await S.crearSitioVivo(await edb.obtener(b.sesion_id), {}); await edb.q('UPDATE sitios_vivos SET dominio=$2 WHERE id=$1', [sv.id, b.dominio]); conectados.add(b.dominio); return out({ trabajo_id: sv.id }, 202); }
       const d = url.pathname.split('/').pop(); return conectados.has(d) ? out({ estado: 'listo', resultado: { url: `https://${d}/` } }) : out({}, 404);
     }
     throw new Error(`salida no prevista: ${url}`);

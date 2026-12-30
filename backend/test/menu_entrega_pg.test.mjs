@@ -26,7 +26,7 @@ test('restaurante: todo llega al chat al publicar y la imagen nueva cuando cambi
     await edb.crear({ id, usuario_id: 'u1', canal: 'web' });
     const opcion = { etiqueta: 'AI', letra: 'AI', paleta: { bg: '#FAF7F0', fg: '#1E3A8A', primary: '#1E3A8A' }, tipografia: { titulos: 'Instrument Serif', cuerpo: 'DM Sans' } };
     await edb.guardar(id, { brief: { negocio: { nombre: 'Tacos de Prueba', arquetipo: 'restaurante' }, marca: { propuestas: { elegido: 'AI', opciones: [opcion] } } } });
-    const sv0 = await S.crearSitioVivo(await edb.obtener(id), { dominio: 'tacosdeprueba.test' });
+    const sv0 = (await S.crearSitioVivo(await edb.obtener(id), {}), (await edb.q(`UPDATE sitios_vivos SET dominio='tacosdeprueba.test' WHERE entrevista_id=$1 RETURNING *`, [id])).rows[0]);
     const menu = { v: 2, secciones: [{ seccion: 'TACOS', items: [{ nombre: 'Arrachera', precio: '145' }, { nombre: 'Sirloin', precio: '130' }] }] };
     const sv = await S.guardarSeccion(sv0, 'menu', menu);
     await edb.q(`UPDATE sitios_vivos SET acceso_entregado=now() WHERE id=$1`, [sv.id]);
