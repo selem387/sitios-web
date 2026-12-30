@@ -259,11 +259,13 @@ const CSS_ID = 'con-fondo-css';
 // Donde la plantilla dejaba flotar la silueta, la foto completa va con su marco: llena el espacio, sin sombra de silueta.
 const CSS = `<style id="${CSS_ID}">:is(.vasos,.trio,.circulo,.vis1,.fc-esc-prod) img[${MARCA}]{filter:none!important}`
   + `:is(.vasos,.trio,.circulo) img[${MARCA}]{aspect-ratio:3/4;object-fit:cover!important;border-radius:16px}.vis1 img[${MARCA}]{object-fit:cover!important;border-radius:18px}`
-  + `.fc-esc-prod img[${MARCA}]{object-fit:cover!important;border-radius:18px}figure.fp-pf:not(.recorte)+.fp-aro{display:none}</style>`;
+  + `.fc-esc-prod img[${MARCA}]{object-fit:cover!important;border-radius:18px}figure.fp-pf:not(.recorte)+.fp-aro{display:none}`
+  + `.on-tira figure>img[${MARCA}]{position:absolute!important;inset:0!important;width:100%!important;height:100%!important;max-height:none!important;object-fit:cover!important}</style>`;
 const TARJETA = new Set(['figure', 'li', 'article', 'a', 'div', 'span', 'picture']);
 const texto = (h) => h.replace(/<(script|style|svg)[\s\S]*?<\/\1>/gi, '').replace(/<[^>]+>/g, ' ').replace(/&\w+;/g, ' ').replace(/\s+/g, ' ').trim();
 const llano = (t) => String(t).toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/[^a-z0-9]+/g, ' ').trim();
 const escA = (t) => String(t).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+const sinEsc = (t) => String(t).replace(/&#39;|&apos;/g, "'").replace(/&quot;/g, '"').replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&amp;/g, '&');
 /** ¿La foto lleva al lado el nombre de lo que enseña (pie, tarjeta de platillo, renglón del menú)? */
 function conNombre(s, o) {
   for (const a of o.ancestros.slice(-4).reverse()) {
@@ -290,12 +292,13 @@ export function conFondoOriginal(html, mapa, { libres = [], misma = (a, b) => a 
   for (const l of lugares) l.nombre = l.png && l.o.tipo === 'img' && conNombre(s, l.o);
   // Un lugar de adorno (portada, cierre) que no nombra el platillo puede llevar cualquier otra foto del negocio que no salga ya.
   const nombrada = (l) => { if (l.nombre) return true; const t = llano(attr(s.slice(l.o.el.start, l.o.el.openEnd).replace(/^<img/i, '<x'), 'alt') || ''), sec = [...l.o.ancestros].reverse().find((a) => /^(?:section|header|footer)$/.test(a.name) && a.end != null); return !!t && !!sec && llano(texto(s.slice(sec.start, sec.end))).includes(t); };
-  // Si no queda ninguna libre, la portada toma una de la galería (mejor la del local) y el relleno va en la galería, no en la portada (Impala CG).
+  // Si no queda ninguna libre, la portada toma una de la galería (la de forma más parecida) y el relleno va en la galería, no en la portada (Impala CG).
   const deImg = (l, a) => attr(s.slice(l.o.el.start, l.o.el.openEnd).replace(/^<img/i, '<x'), a) || '';
   const deGaleria = (l) => {
     const van = lugares.filter((k) => !k.png && k.cuenta && !k.relleno && k.o.tipo === 'img' && !es(k.crudo) && k.o.el.start > l.o.el.start && !nombrada(k)
       && k.o.ancestros.some((a) => a.end != null && !/^(?:main|body|html)$/.test(a.name) && !(a.start < l.o.el.start && a.end > l.o.el.start) && lugares.filter((x) => x.cuenta && x.o.tipo === 'img' && x.o.el.start > a.start && x.o.el.start < a.end).length >= 8));
-    return van.find((k) => /fachada|letrero|interior|terraza|local\b/i.test(deImg(k, 'alt'))) || van.at(-1);
+    const m = mapa.get(l.crudo), forma = (a, b) => (+a && +b ? Math.log(a / b) : 0), quiere = forma(m.ancho, m.alto) || forma(deImg(l, 'width'), deImg(l, 'height')), lejos = (k) => Math.abs(forma(deImg(k, 'width'), deImg(k, 'height')) - quiere);
+    return van.reverse().sort((a, b) => lejos(a) - lejos(b))[0];
   };
   const repetidas = [], quedan = [], turno = (l) => (!l.png ? 0 : l.o.tipo !== 'img' ? 1 : l.nombre ? 2 : 3);
   for (const l of lugares) if (l.png && mapa.get(l.crudo).relleno && l.o.tipo === 'img') { if (nombrada(l)) l.relleno = true; else l.otra = true; } // no tiene un encuadre que sirva
@@ -309,7 +312,7 @@ export function conFondoOriginal(html, mapa, { libres = [], misma = (a, b) => a 
         const f = l.o.tipo === 'img' && !nombrada(l) && libres.find((x) => !choca(base(x.url)) && !lugares.some((k) => k !== l && k.cuenta && misma(k.final, base(x.url))));
         if (f) { l.usa = f; l.final = base(f.url); quedan.push(l); continue; }
         const g = l.o.tipo === 'img' && !nombrada(l) && deGaleria(l);
-        if (g) { g.relleno = true; l.usa = { url: claveUrl(g.o.src), alt: deImg(g, 'alt'), ancho: deImg(g, 'width'), alto: deImg(g, 'height') }; l.final = g.crudo; quedan.push(l); continue; }
+        if (g) { g.relleno = true; l.usa = { url: claveUrl(g.o.src), alt: sinEsc(deImg(g, 'alt')), ancho: deImg(g, 'width'), alto: deImg(g, 'height') }; l.final = g.crudo; quedan.push(l); continue; }
         repetidas.push(l.crudo); if (l.o.tipo === 'img') { l.relleno = true; continue; }
       }
     }
@@ -497,7 +500,7 @@ async function preparar({ dir, dirChat, respaldo }) {
 
 /** Ensayo, una vez: busca las originales y deja una copia ya cambiada de cada propuesta de los negocios en /p/F30<token>/<letra>, para
  * verlas antes. No toca ninguna propuesta. */
-export async function ensayoUnaVez({ clave = 'fondo_original_ensayo5_30dic', dir = null, dirChat = DIR_CHAT(), respaldo = DIR_RESPALDO() } = {}) {
+export async function ensayoUnaVez({ clave = 'fondo_original_ensayo6_30dic', dir = null, dirChat = DIR_CHAT(), respaldo = DIR_RESPALDO() } = {}) {
   if (!pdb.activo() || await marcada(clave)) return null;
   const donde = dir || (await import('../generador/propuestas_html.js')).DIR_PROPUESTAS;
   const { assets, paginas, negocios, mapa, crudo: sinElegir, enUso, opciones } = await preparar({ dir: donde, dirChat, respaldo });
