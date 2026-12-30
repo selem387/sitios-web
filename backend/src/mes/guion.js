@@ -207,6 +207,8 @@ REGLA DURA: solo puedes afirmar lo que está en los datos. No inventes ingredien
 - El nombre del negocio va una vez en la voz, dos cuando mucho. No empieces cada frase con "En…" y su nombre: nadie habla así. Tampoco repitas la misma palabra en dos frases seguidas.
 - No inventes un problema que nadie tiene ni juntes dos cosas solo porque salen en las fotos. Parte de quién es el cliente, en qué momento está y qué quiere o qué duda tiene.
 - El titulo del cierre se lee solo, sin el resto del video: que no se entienda otra cosa.
+- Pide una sola cosa: el titulo, la accion y la voz del cierre, y la invitación del texto, piden lo mismo. Si piden etiquetar, todos piden etiquetar. "Esa persona" o "ese amigo" solo si ya se dijo quién.
+- El lugar se cuenta por lo que la gente hace ahí, no por cómo es: nadie va por el color de las sillas, el piso, las paredes o los estantes. Tampoco digas en la voz de qué color o material son: en la foto puede verse otra cosa.
 - La pantalla resalta en pocas palabras lo que la voz cuenta completo, con otras palabras. En pantalla no nombres un platillo o producto que no se vea en la foto de esa escena: si no hay foto, lo dice la voz.
 - 3 o 4 escenas casi siempre, cada una con una foto distinta.
 - cta: titulo (hasta 38 letras, invita según el tema), accion (hasta 24 letras: "Escríbenos", "Ven a probarla", "Pide la tuya"…) y voz (una frase corta). Varía el cierre.
@@ -292,7 +294,7 @@ Mira cada foto con calma y compara cada cosa que dice su descripción.
     const l = await pedirLista(pedir, 'fotos', { system: (m.belleza ? (t) => paraSalon(t, FOTO) : String)(`Miras las fotos de un negocio para hacer videos de sus redes.
 - nombre: lo principal de la foto, lo que más espacio ocupa y por lo que alguien la tomó, nunca lo que lo acompaña, el adorno ni el fondo. Di qué es, en 2 a 6 palabras, como lo diría la gente ("hamburguesa con doble queso", "terraza con mesas"). Solo lo que estás seguro de ver; no adivines ingredientes que no se distinguen.
 - que: una línea con lo que se ve, empezando por eso mismo y luego lo que lo acompaña. No digas para cuántas personas es ni de qué tamaño si no se distingue.
-- sirve: false si está borrosa, muy oscura, es captura, menú o volante, tiene letras o precios encima, muestra la marca de otro negocio como protagonista, o no tiene que ver.
+- sirve: false si tiene al centro o al frente basura, un bote de basura, trastes sucios o desorden, si está borrosa, muy oscura, es captura, menú o volante, tiene letras o precios encima, muestra la marca de otro negocio como protagonista, o no tiene que ver.
 - temporada: true si se ve decoración o comida de Navidad u otra fiesta.`),
     contenido, schema: { type: 'object', required: ['fotos'], properties: { fotos: { type: 'array', items: { type: 'object', required: ['id', 'nombre', 'que', 'sirve', 'temporada'], properties: { id: { type: 'string' }, nombre: { type: 'string' }, que: { type: 'string' }, sirve: { type: 'boolean' }, temporada: { type: 'boolean' } } } } } }, max_tokens: 2500, timeoutMs: 180000 });
     const por = new Map(l.map((x) => [String(x.id).replace(/\D/g, ''), x]));
@@ -303,7 +305,9 @@ Mira cada foto con calma y compara cada cosa que dice su descripción.
 }
 
 // m.llenan (generar.js, las primeras del anuncio): las verticales; las demás salen chicas sobre un fondo borroso.
-const fotosTexto = (m, uso) => `${m.llenan?.size ? 'Las que dicen VERTICAL se ven a pantalla completa y las demás salen chicas: usa una VERTICAL en la primera escena de cada publicación y en al menos dos en total, aunque ya se hayan usado.\n' : ''}${m.fotos.map((f) => `Foto ${f.id}${f.nombre ? ` (${f.nombre})` : ''}: ${f.que || 'sin descripción'}. ${m.llenan?.has(String(f.id)) ? 'VERTICAL. ' : ''}Usada ${uso.get(f.id) || 0} veces`).join('\n')}`;
+// m.primeras: cuántas ve juntas el dueño; con las mismas fotos en todas parecían un solo video (Manifesto Casa Tostadora, 30-dic-2026).
+const escenasPara = (m) => Math.min(4, Math.max(2, Math.floor(m.fotos.length / m.primeras)));
+const fotosTexto = (m, uso) => `${m.primeras ? `Estas ${m.primeras} publicaciones se ven una tras otra: cada una abre con una foto distinta de las que abren las demás, repite las menos posibles y lleva ${escenasPara(m)} escenas.\n` : ''}${m.llenan?.size ? 'Las que dicen VERTICAL se ven a pantalla completa y las demás salen chicas: usa una VERTICAL en la primera escena de cada publicación y en al menos dos en total, aunque ya se hayan usado.\n' : ''}${m.fotos.map((f) => `Foto ${f.id}${f.nombre ? ` (${f.nombre})` : ''}: ${f.que || 'sin descripción'}. ${m.llenan?.has(String(f.id)) ? 'VERTICAL. ' : ''}Usada ${uso.get(f.id) || 0} veces`).join('\n')}`;
 
 const limpiar = (x, m) => ({ angulo: x.angulo, tema: String(x.tema || '').trim(), fuente: { cita: String(x.fuente?.cita || '').trim() },
   escenas: listaDe(x, 'escenas').map((e) => ({ foto: String(e.foto ?? '').replace(/\D/g, ''), pantalla: sinGuion(e.pantalla).trim(), voz: sinGuion(e.voz).replace(/\*/g, '').trim() })),
@@ -341,7 +345,7 @@ Tampoco lo que habla de la gente o de situaciones de la vida y no del negocio: "
 }
 
 /** Las revisiones de una publicación nueva: las de siempre y las que salieron de la revisión del 29-dic-2026 (reglas.js). Lo escrito a mano solo pasa por revisar(). fijo: su texto ya está aprobado y solo cambia el video, así que no se le busca parecido con otra. → [motivos] */
-export const noPasa = (p, m, { previas = [], ahora = new Date(), fijo = false } = {}) => [...revisar(p, m, { previas, ahora }), ...reglas(p, m, { previas: fijo ? [] : previas, datos: textoMaterial(m) })];
+export const noPasa = (p, m, { previas = [], ahora = new Date(), fijo = false } = {}) => [...(m.primeras && !fijo && m.fotos.length > previas.length && previas.some((q) => q.escenas?.[0]?.foto && String(q.escenas[0].foto) === String(p?.escenas?.[0]?.foto)) ? ['otra publicación ya abre con esa foto: empieza con otra'] : []), ...revisar(p, m, { previas, ahora }), ...reglas(p, m, { previas: fijo ? [] : previas, datos: textoMaterial(m) })];
 /** Lo que ya se rechazó en esta misma tanda: sin decírselo, proponía seis veces el sillón con masaje que otra ya contaba (George Márquez Salón, 30-dic-2026). */
 const NO_PASARON = 14;
 const noPasaron = (l) => { const u = [...new Map(l.map((t) => [norm(t.split(':')[0]), t])).values()].slice(-NO_PASARON); return u.length ? `NO PASARON (si repite la idea de otra o su fuente no contesta nada, no la propongas otra vez ni con otro nombre: parte de otro dato, otra foto u otro ángulo; si fue por una frase, corrígela)\n${u.map((t) => `- ${t.slice(0, 220)}`).join('\n')}\n\n` : ''; };

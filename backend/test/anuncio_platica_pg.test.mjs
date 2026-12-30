@@ -238,6 +238,14 @@ test('La plática del anuncio', { skip: !PG && 'sin PRUEBAS_PG_URL' }, async (t)
     const m = await suMes(Y1); assert.ok(usadas.every((x) => x === 6), String(usadas)); assert.ok(escribio.length > antes + 1, 'se escribió otra'); assert.ok(m.publicaciones.every((p) => p.estado === 'lista')); assert.ok(m.adelanto.listo_en);
   });
 
+  await t.test('sus fotos se recortan antes de describirlas, y se guardan recortadas; la que no se puede se queda como estaba', async () => {
+    const R1 = '9990000148'; await hastaArmando(R1, 'Café Recorte'); const de = mes.catalogar; let vistas;
+    Object.assign(mes, { recortar: async (x) => { if (/2\.jpg/.test(x.url)) throw new Error('no abre'); return { url: `${x.url}?v`, entera: x.url, ancho: 1080, alto: 1920 }; }, catalogar: async (m) => { vistas = m.fotos.map((x) => x.url); return de(m); } });
+    await hacer(); delete mes.recortar; mes.catalogar = de;
+    const m = await suMes(R1); assert.ok(vistas.filter((u) => u.endsWith('?v')).length >= vistas.length - 2, vistas.join()); assert.ok(vistas.some((u) => /2\.jpg$/.test(u)));
+    assert.ok(m.fotos.some((x) => x.entera && x.ancho === 1080)); assert.ok(m.adelanto.listo_en);
+  });
+
   await t.test('la que pidió corregir se quedó como estaba: no le llega igual como si fuera nueva, y Sebastián lo sabe', async () => {
     const V1 = '9990000145'; await hastaArmando(V1, 'Café Igual'); await hacer(); await vuelta(); await toca(V1, 'No'); Object.assign(cambio, { que: 'cambio', escribe: false, solo_texto: true, pide: 'sin emojis' }); await llega(V1, 'sin emojis'); delete cambio.solo_texto; cambio.escribe = true; const n = suyos(V1).length, id = (await suMes(V1)).id;
     await q(`UPDATE prospeccion.meses SET cambios=jsonb_set(cambios,'{0,rehacer}','0') WHERE id=$1`, [id]); mes.retocar = async (ps) => ps.map((p) => ({ ...p, mismoVideo: true, igual: true })); await hacer(); delete mes.retocar; tg.length = 0; await vuelta();

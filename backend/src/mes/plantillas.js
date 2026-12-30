@@ -36,8 +36,11 @@ export const FORMATOS = [
   M('motion_moderna_v', 'Foto y cinta, formato vertical', 'moderna', '9:16', 'linea', 'medio', 'media', 'calida'),
 ];
 export const porClave = new Map(FORMATOS.map((f) => [f.clave, f]));
-/** Las que llenan la pantalla con la foto: con estas salen las primeras que ve el dueño (30-dic-2026: en "mesa" la foto era la octava parte de la pantalla). */
-export const FOTO_GRANDE = ['revelacion', 'enfoque', 'dinamico', 'elegante', 'profundidad', 'motion_rustica', 'motion_moderna_v'];
+/**
+ * Las que llenan la pantalla con la foto de principio a fin y llevan subtítulos: con estas salen las primeras que ve el dueño. Las animadas (motion) dejan
+ * un panel oscuro abajo desde la segunda escena, y en "profundidad" y "mesa" la foto va chica (30-dic-2026, al ver las de tres cafés).
+ */
+export const FOTO_GRANDE = ['dinamico', 'elegante', 'enfoque', 'revelacion', 'carrusel', 'bn_color'];
 const VOCES = ['es-US-Chirp3-HD-Aoede', 'es-US-Chirp3-HD-Despina', 'es-US-Chirp3-HD-Sulafat', 'es-US-Chirp3-HD-Charon', 'es-US-Chirp3-HD-Puck'];
 const suma = (s) => [...String(s)].reduce((t, c) => (t * 31 + c.charCodeAt(0)) >>> 0, 7);
 /** La misma voz todo el mes: es la voz del negocio. */

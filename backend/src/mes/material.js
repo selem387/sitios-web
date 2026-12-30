@@ -93,7 +93,8 @@ export async function materialDe(n, deps = {}) {
     preguntas: (b.faq || []).map((f) => ({ pregunta: limpio(f.pregunta, 160), respuesta: limpio(f.respuesta, 300) })),
     horarios, direccion: b.contacto?.direccion || {}, whatsapp: b.contacto?.whatsapp || null,
     bio, colores: b.marca?.colores || b.marca?.paleta || null, logo,
-    redes: { instagram: confia ? ig.usuario || null : null, facebook: confia ? fb.url || null : null, estado: n.redes_estado || null },
+    // La que confirmó el dueño es suya aunque todavía no se lea: va en el cierre de sus videos.
+    redes: { instagram: confia || ig.del_dueno ? ig.usuario || null : null, facebook: confia ? fb.url || null : null, estado: n.redes_estado || null },
     publicaciones: confia ? publicacionesDe(n) : [], fotos: fotosUtiles(confia ? assets : assets.filter((a) => a.origen !== 'redes')), assets: assets.length,
     // Lo que anuncia en imágenes y listas: solo se usa si alguien lo confirma (ofertas.js).
     anuncios: anunciosDe(confia ? assets : assets.filter((a) => a.origen !== 'redes')), precios: (b.oferta?.items || []).filter((x) => x.nombre && /\d/.test(x.precio_o_rango || x.precio || '')).map((x) => ({ nombre: limpio(x.nombre, 90), precio: limpio(x.precio_o_rango || x.precio, 40).replace(/^(?=\d)/, '$') })),

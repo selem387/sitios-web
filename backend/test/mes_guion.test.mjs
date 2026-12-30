@@ -322,3 +322,11 @@ test('si al segundo intento regresa igual, no le tocaba: se queda y no se escrib
   const pedir = async (o) => (o.schema.properties.revision ? { data: { revision: [{ publicacion: 1, afirmaciones: [{ frase: 'Aquí se regala el postre', respaldo: '', inventada: true }] }] } } : { data: { publicaciones: [n++ ? de : { ...de, texto: `${de.texto} Aquí se regala el postre.` }] } });
   const [r2] = await retocar([de], m, ['sin emojis'], { solo: true, ahora: AHORA, pedir }); assert.equal(r2.igual, true); assert.equal(r2.texto, de.texto); assert.equal(n, 2);
 });
+
+test('las que se ven juntas abren con fotos distintas mientras alcancen', async () => {
+  const { noPasa } = await import('../src/mes/guion.js'), j = { ...m, primeras: 3 }, abre = /ya abre con esa foto/;
+  const otra = p({ tema: 'la terraza', escenas: [{ ...p().escenas[0], foto: '1' }, { ...p().escenas[1], foto: '3' }] });
+  assert.match(noPasa(p(), j, { previas: [otra], ahora: AHORA }).join(' | '), abre);
+  assert.doesNotMatch(noPasa(p(), m, { previas: [otra], ahora: AHORA }).join(' | '), abre);
+  assert.doesNotMatch(noPasa(p(), j, { previas: [otra], ahora: AHORA, fijo: true }).join(' | '), abre);
+});

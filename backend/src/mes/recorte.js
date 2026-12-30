@@ -1,0 +1,24 @@
+// Las fotos del celular miden 3 por 4 y las de Instagram 4 por 5: ninguna llena un video vertical. video.timewins.ai recorta las de 0.75 o menos y a las
+// demás les pone un fondo borroso arriba y abajo; una de 1600x2133 da 0.7501 y salía con franjas (Manifesto Casa Tostadora, 30-dic-2026: "parece error de
+// exportación"). Aquí se recortan antes de describirlas, buscando dónde está lo importante, para que lo que se dice de la foto sea lo que se ve.
+import fs from 'node:fs/promises';
+import os from 'node:os';
+import path from 'node:path';
+
+const VIDEO = 9 / 16;
+/** Hasta aquí se recorta: a una cuadrada u horizontal se le iría casi la mitad. */
+export const HASTA = 0.85;
+const bajarFoto = async (url) => { const r = await fetch(url, { signal: AbortSignal.timeout(30000) }); if (!r.ok) throw new Error(`foto ${r.status}`); return Buffer.from(await r.arrayBuffer()); };
+
+/** Una foto, lista para llenar el video. guardar(ruta) → dirección. → { ancho, alto } y, si se recortó, { url, entera: la de antes } */
+export async function paraVideo(f, { guardar, bajar = bajarFoto } = {}) {
+  const sharp = (await import('sharp')).default, { data, info } = await sharp(await bajar(f.url)).rotate().toBuffer({ resolveWithObject: true }), de = info.width / info.height;
+  if (de <= VIDEO + 0.01 || de > HASTA) return { ancho: info.width, alto: info.height };
+  const dir = await fs.mkdtemp(path.join(os.tmpdir(), 'foto-'));
+  try {
+    const ruta = path.join(dir, 'v.jpg');
+    // Se conserva todo lo alto; a los lados se queda lo que más llama la atención.
+    await fs.writeFile(ruta, await sharp(data).resize(1080, 1920, { fit: 'cover', position: sharp.strategy?.attention }).jpeg({ quality: 90 }).toBuffer());
+    return { url: await guardar(ruta), entera: f.url, ancho: 1080, alto: 1920 };
+  } finally { await fs.rm(dir, { recursive: true, force: true }).catch(() => {}); }
+}
