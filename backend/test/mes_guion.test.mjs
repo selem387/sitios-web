@@ -265,6 +265,10 @@ test('retocar: corrige la misma publicación; si solo cambia el texto se queda c
   // Si la IA se salta una, cada quien se queda con su texto.
   const otra = { ...de, tema: 'la terraza', texto: `${corto} En la terraza.` }, dos = async (o) => ({ data: o.schema.properties.revision ? hechos : { publicaciones: [{ ...otra, texto: corto }] } });
   const par = await retocar([de, otra], m, ['más corta'], { solo: true, ahora: AHORA, pedir: dos }); assert.equal(par[0], null); assert.equal(par[1].texto, corto);
+  // Dos del mismo tema: cada una con la suya. Y "más corto" con el mismo texto no cuenta como hecho.
+  const gem = { ...de, angulo: 'antojo', escenas: [...de.escenas].reverse(), texto: `${corto} Con hambre.` }, pg = await retocar([de, gem], m, ['sin hashtags'], { solo: true, ahora: AHORA, pedir: async (o) => ({ data: o.schema.properties.revision ? hechos : { publicaciones: [{ ...gem, texto: `${corto} Gemela.` }, { ...de, texto: corto }] } }) });
+  assert.equal(pg[0].texto, corto); assert.match(pg[1].texto, /Gemela/);
+  assert.deepEqual(await retocar([de], m, ['más corto'], { solo: true, ahora: AHORA, pedir: con(de) }), [null]);
   // Con otra cantidad de escenas ya es otra publicación.
   assert.deepEqual(await retocar([de], m, ['más seria'], { ahora: AHORA, pedir: con({ ...de, texto: corto, escenas: de.escenas.slice(1) }) }), [null]);
   [r] = await retocar([de], m, ['más seria'], { ahora: AHORA, pedir: con({ ...de, texto: corto, escenas: de.escenas.map((e, i) => (i ? e : { ...e, voz: de.escenas[1].voz })) }) });

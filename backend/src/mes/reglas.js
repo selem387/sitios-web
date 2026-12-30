@@ -93,7 +93,8 @@ const DE_CUALQUIERA = /^(el|la|los|las|de|del|y|cafe|cafeteria|coffee|restaurant
 export function suNombre(p, nombre) {
   const w = String(nombre || '').split(/[^\p{L}\p{N}]+/u).find((x) => x.length > 2 && !DE_CUALQUIERA.test(norm(x)));
   if (!w) return [];
-  const veces = [...vocesDe(p), String(p.cta?.voz || '')].join(' ').split(/[^\p{L}\p{N}]+/u).filter((x) => /^[\p{Lu}\d]/u.test(x) && norm(x) === norm(w)).length;
+  // La primera palabra de una frase lleva mayúscula aunque no sea su nombre ("Tortas calientes" en Tortas El Güero): esa no se cuenta.
+  const veces = [...vocesDe(p), String(p.cta?.voz || '')].flatMap((v) => v.split(/[.!?…]+\s+/)).flatMap((v) => v.split(/[^\p{L}\p{N}]+/u).filter(Boolean).slice(1)).filter((x) => /^[\p{Lu}\d]/u.test(x) && norm(x) === norm(w)).length;
   return veces > POR_NOMBRE ? [`la voz dice "${w}" ${veces} veces: una basta, dos cuando mucho`] : [];
 }
 

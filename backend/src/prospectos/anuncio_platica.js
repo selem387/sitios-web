@@ -384,7 +384,7 @@ async function aplicarCambio(a, s, c, o, { mas = false } = {}) {
   if (!mas) { s.cambios += 1; Object.assign(s, { espera: null, de: null }); }
   const { persona, fotos, que, ...cambio } = c, sirve = cambio.escribe || cambio.voz || cambio.colores || cambio.sin, gustan = gustanDe(s), suyas = mes?.publicaciones || [];
   if (c.fotos && mes?.adelanto?.suelto_en) { await avisa(`quiere otras fotos en sus publicaciones y ya se están haciendo todas. Lo que escribió: "${c.dijo}"`); }
-  const conFotos = fotos && !mes?.adelanto?.suelto_en, total = o.quedarse ? PRIMERAS : 30, libre = tope - gasto(mes) - Math.max(0, total - suyas.filter((x) => x.estado === 'lista').length) * HACER, soloTexto = cambio.solo_texto && !cambio.voz && !cambio.colores && !cambio.sin, max = Math.floor(libre / (soloTexto ? RETOCAR : REHACER) + 1e-6);
+  const conFotos = fotos && !mes?.adelanto?.suelto_en, total = o.quedarse ? PRIMERAS : 30, libre = tope - gasto(mes) - Math.max(0, total - suyas.filter((x) => x.estado === 'lista').length) * HACER, soloTexto = cambio.solo_texto && !cambio.voz && !cambio.colores && !cambio.sin && !cambio.otro_tema && !fotos, max = Math.floor(libre / (soloTexto ? RETOCAR : REHACER) + 1e-6);
   const cuantas = suyas.filter((x) => x.estado === 'lista' && !gustan.includes(x.n)).length;
   // Cada cambio vuelve a hacer lo que ya estaba. Pasados unos cuantos, o sin presupuesto, lo ve una persona y sus publicaciones siguen como van.
   if (sirve && (s.cambios > MAX_CAMBIOS || max < 1)) {
@@ -532,6 +532,12 @@ export async function vueltaMuestra(a, o, ahora = new Date()) {
   const ult = s.vistas.at(-1); if (ult && !ult.salio && s.espera === 'gusta' && s.de === ult.n) { s.vistas.pop(); Object.assign(s, { espera: null, quiere: true, corrige: s.vistas.some((v) => v.n === ult.n) ? ult.n : null }); await anotar(a, { muestra: s }); }
   const lista = Boolean(mes.adelanto.listo_en), suelto = Boolean(mes.adelanto.suelto_en), malas = o.malasDe(mes);
   const { p, porVer } = siguienteDe(mes, s, { solo: o.solo, malas });
+  // La que pidió corregir se quedó como estaba (no alcanzó su presupuesto): no se le manda igual como si fuera otra, se le dice y se sigue.
+  const suya = s.corrige && s.quiere && !s.espera && !vieneCorregida(mes, s) && mes.publicaciones.find((x) => x.n === s.corrige && x.estado === 'lista');
+  if (suya && s.vistas.some((v) => v.clave === clave(suya))) {
+    s.corrige = null; await anotar(a, { muestra: s }); await o.avisa(`pidió un cambio en su publicación ${suya.n} y no se pudo hacer solo: "${mes.cambios?.at(-1)?.dijo || ''}". Hay que verlo a mano.`);
+    await (o.di)(TEXTOS.conEquipo); await ofrecer(a, s, o); return ['no se pudo corregir'];
+  }
   // Se le enseñan juntas a él, no de a una, para que las apruebe de un toque.
   if (porVer?.length && (lista || suelto) && (s.modo !== 'una' || porVer.length >= 5 || mes.estado === 'listo')) { s.pedidas.push(...porVer.map(clave)); await anotar(a, { muestra: s }); await o.pedirVisto(a, porVer); hizo.push('visto'); }
   else if (!empezo && (p || lista)) await anotar(a, { muestra: s });

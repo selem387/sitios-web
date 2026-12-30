@@ -668,7 +668,7 @@ export async function preparar(id, { log = (t) => console.log(`[mes] ${t}`), dep
     };
     // Lo que pidió el dueño se corrige sobre la misma publicación. Si es solo del texto, se queda con su video. Las que no queden se escriben otra vez (enLote).
     const conRetoque = async () => {
-      const van = f.publicaciones.filter((p) => p.retoca && p.estado === 'reescribir' && !p.revisor?.sigue), clase = (p) => `${p.retoca.cambios || 0}-${p.cambios || 0}`;
+      const vio = f.cambios.at(-1)?.vio, van = f.publicaciones.filter((p) => p.retoca && p.estado === 'reescribir' && !p.revisor?.sigue).sort((x, y) => (y.n === vio) - (x.n === vio)), clase = (p) => `${p.retoca.cambios || 0}-${p.cambios || 0}`;
       const tandas = Object.values(Object.groupBy(van, clase)).flatMap((l) => Array.from({ length: Math.ceil(l.length / 4) }, (_, i) => l.slice(i * 4, i * 4 + 4)));
       let quedan = f.cambios.at(-1)?.rehacer ?? Infinity; // a cuántas les alcanza para hacer otro video
       for (const l of tandas) {
@@ -681,12 +681,12 @@ export async function preparar(id, { log = (t) => console.log(`[mes] ${t}`), dep
           let g = r[i];
           // La que él estaba viendo no puede volverle igual.
           if (g?.igual && pide.some((c) => c.vio === p.n)) { g = (await pedir([p]))[0]; if (g?.igual) g = null; }
-          const { retoca, version, cambios } = p, deVideo = pide.some((c) => c.voz || c.colores || c.sin), otroVideo = !g || !g.mismoVideo || deVideo; delete p.retoca;
-          if (otroVideo && quedan < 1 && retoca.video) { delete p.anterior; delete p.nota; delete p.en_lote; Object.assign(p, retoca, { cambios }); L(`${p.n} se queda como estaba: no alcanza para otro video`); continue; }
+          const { retoca, version, cambios } = p, hecha = retoca.estado === 'lista' && retoca.video, deVideo = pide.some((c) => c.voz || c.colores || c.sin), otroVideo = !g || !g.mismoVideo || deVideo; delete p.retoca;
+          if (otroVideo && quedan < 1 && hecha) { delete p.anterior; delete p.nota; delete p.en_lote; Object.assign(p, retoca, { version: retoca.version || 0, cambios }); L(`${p.n} se queda como estaba: no alcanza para otro video`); continue; }
           if (otroVideo) quedan--;
           if (!g) continue;
           delete p.en_lote; delete p.nota;
-          if (!otroVideo) { delete p.anterior; Object.assign(p, retoca, g.igual ? { cambios } : { texto: g.texto, version, cambios }); L(`${p.n} ${g.igual ? 'no le tocaba, se queda igual' : `con lo que pidió, mismo video: ${p.texto.replace(/\n+/g, ' ⏎ ')}`}`); continue; }
+          if (!otroVideo) { if (hecha) delete p.anterior; Object.assign(p, retoca, g.igual ? { version: retoca.version || 0, cambios } : { texto: g.texto, version, cambios }); L(`${p.n} ${g.igual ? 'no le tocaba, se queda igual' : `con lo que pidió, mismo video: ${p.texto.replace(/\n+/g, ' ⏎ ')}`}`); continue; }
           Object.assign(p, { angulo: g.angulo, tema: g.tema, fuente: g.fuente, escenas: g.escenas, cta: g.cta, texto: g.texto, estado: 'pendiente', fijo: false }); anotacion(p);
           p.formato ||= repartir([p], { fotos: m.fotos.length, desde: p.n + (p.version || 0), caras: porId(m.fotos) })[0]; L(`${p.n} con lo que pidió, se hace su video otra vez`);
         }

@@ -56,7 +56,8 @@ export function repartir(posts, { fotos = 99, desde = 0, pesos = null, caras = n
     const n = Math.min(fotos, p.escenas.length);
     const sirve = (f) => !f.retirado && (f.tipo === 'plantilla' ? fotos >= f.min : n >= Math.min(f.min, 4)) && !(p.sin || []).includes(f.clave);
     let orden = FORMATOS.map((f, i) => ({ f, i: (i - desde + FORMATOS.length * 9) % FORMATOS.length })).filter((x) => sirve(x.f));
-    if (solo) { const suyos = orden.filter((x) => solo.includes(x.f.clave)); if (suyos.length) orden = suyos; }
+    const entran = solo || (p.primera ? FOTO_GRANDE : null);
+    if (entran) { const suyos = orden.filter((x) => entran.includes(x.f.clave)); if (suyos.length) orden = suyos; }
     if (caras?.size) { const e = orden.map((x) => estorba(x.f.clave, p, caras)), menos = Math.min(...e); orden = orden.filter((_, i) => e[i] === menos); }
     const van = (f) => ((uso.get(f.clave) || 0) + 1) / (pesos?.formato?.[f.clave] ?? 1);
     orden.sort((a, b) => van(a.f) - van(b.f) || a.i - b.i);

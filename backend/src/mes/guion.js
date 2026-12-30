@@ -365,19 +365,21 @@ export async function retocar(ps, m, pide, { pedir = pedirJSON, solo = false, ah
   const l = listaDe((await redactando(pedir, log)({ system: sistemaDe(m), schema: esquemaDe(m), max_tokens: 9000, timeoutMs: 240000,
     contenido: `DATOS DEL NEGOCIO\n${textoMaterial(m)}\n\nEl dueño ya vio estas publicaciones y pidió un cambio. Regrésalas en el mismo orden, con el mismo ángulo, tema, fuente.cita, fotos y número de escenas, aplicando SOLO lo que pidió y dejando todo lo demás palabra por palabra. Es la misma publicación corregida, no otra. ${solo ? 'Lo que pidió es del texto que va debajo del video: copia igual las frases en pantalla, la voz y el cierre.' : 'Si lo que pidió no toca las frases en pantalla, la voz o el cierre, cópialos igual.'} No agregues datos. Si pide más corto, que se note: cerca de 100 letras.\n\nLO QUE PIDIÓ\n${pide.map((x) => `- ${x}`).join('\n')}\n\n${ps.map((p, i) => `${enTexto(p, i)}\nfuente.cita: ${p.fuente?.cita || ''}`).join('\n\n')}` })).data, 'publicaciones');
   const fotos = (p) => listaDe(p, 'escenas').map((e) => String(e.foto ?? '').replace(/\D/g, '')).join(), igual = (a, b) => String(a || '').replace(/\*/g, '').trim() === String(b || '').replace(/\*/g, '').trim();
-  // Por su tema, no por su lugar en la lista: si se salta una, el texto de una quedaría con el video de otra.
-  const suya = (de, i) => l.find((x) => norm(x?.tema) === norm(de.tema)) || (l.length === ps.length && fotos(l[i]) === fotos(de) ? l[i] : null);
+  // Por lo que es, no por su lugar en la lista: si se salta una, el texto de una quedaría con el video de otra. Cada respuesta es de una sola.
+  const quedan = new Set(l), igualA = [(x, de) => norm(x?.tema) === norm(de.tema) && x?.angulo === de.angulo && fotos(x) === fotos(de), (x, de) => norm(x?.tema) === norm(de.tema) && ps.filter((q) => norm(q.tema) === norm(de.tema)).length === 1, (x, de, k) => l.length === ps.length && l[k] === x && fotos(x) === fotos(de)], suyas = ps.map(() => null);
+  for (const es of igualA) ps.forEach((de, k) => { if (suyas[k]) return; const x = [...quedan].find((y) => y && es(y, de, k)); if (x) { suyas[k] = x; quedan.delete(x); } });
   return Promise.all(ps.map(async (de, i) => {
-    const suyo = suya(de, i);
+    const suyo = suyas[i];
     if (!suyo) { log(`retoque de "${de.tema}": no regresó`); return null; }
     const x = limpiar(suyo, m);
     if (!solo && fotos(x) !== fotos(de)) { log(`retoque de "${de.tema}": cambió sus escenas`); return null; }
     const escenas = de.escenas.map((e, k) => (solo || (igual(e.pantalla, x.escenas[k].pantalla) && igual(e.voz, x.escenas[k].voz)) ? e : { ...e, pantalla: x.escenas[k].pantalla, voz: x.escenas[k].voz })), cta = solo || ['titulo', 'accion', 'voz'].every((k) => igual(de.cta[k], x.cta[k])) ? de.cta : x.cta;
     const p = { ...de, escenas, cta, texto: igual(x.texto, limpiar(de, m).texto) ? de.texto : x.texto, mismoVideo: cta === de.cta && escenas.every((e, k) => e === de.escenas[k]) };
-    // No le tocaba (pidió "sin emojis" y esta no tiene): se queda como estaba.
-    if (textosDe(p).join() === textosDe(de).join()) return { ...de, mismoVideo: true, igual: true };
     // El dueño puede quererla más corta de lo que escribimos nosotros.
-    const corta = pide.some((t) => /m[aá]s cort|m[aá]s breve|menos texto|una (sola )?(frase|l[ií]nea)/i.test(t)), tenia = new Set(noPasa(de, m, { ahora, fijo: true })), mal = noPasa(p, m, { ahora, fijo: true }).filter((t) => !tenia.has(t) && !(corta && p.texto.length >= 25 && /debe tener de \d+ a \d+ letras/.test(t)));
+    const corta = pide.some((t) => /m[aá]s cort|m[aá]s breve|menos texto|una (sola )?(frase|l[ií]nea)/i.test(t));
+    // No le tocaba (pidió "sin emojis" y esta no tiene): se queda como estaba. A "más corto" siempre le toca.
+    if (textosDe(p).join() === textosDe(de).join()) { if (!corta) return { ...de, mismoVideo: true, igual: true }; log(`retoque de "${de.tema}": no quedó más corta`); return null; }
+    const tenia = new Set(noPasa(de, m, { ahora, fijo: true })), mal = noPasa(p, m, { ahora, fijo: true }).filter((t) => !tenia.has(t) && !(corta && p.texto.length >= 25 && /debe tener de \d+ a \d+ letras/.test(t)));
     if (corta && pide.length === 1 && textosDe(p).join('').length >= textosDe(de).join('').length) mal.push('no quedó más corta');
     if (!mal.length) { const ver = () => inventos([p], m, { pedir }).catch(() => [null]), [inv] = [(await ver())[0] || (await ver())[0]], antes = norm(textosDe(de).join(' ')); if (!inv) mal.push('no se pudo comprobar'); else mal.push(...inv.filter((t) => !antes.includes(norm(t))).map((t) => `inventa "${t}"`)); }
     if (mal.length) { log(`retoque de "${de.tema}": ${mal.join('; ')}`); return null; }

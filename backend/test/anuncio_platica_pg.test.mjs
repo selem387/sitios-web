@@ -230,6 +230,19 @@ test('La plática del anuncio', { skip: !PG && 'sin PRUEBAS_PG_URL' }, async (t)
     const m2 = await suMes(X1); assert.equal(voces.length, k1 + 3); assert.ok(m2.publicaciones.every((p, i) => p.estado === 'lista' && p.tema === antes[i].tema && p.escenas[0].voz === 'uno dos seis' && p.video !== antes[i].video));
   });
 
+  await t.test('la que pidió corregir se quedó como estaba: no le llega igual como si fuera nueva, y Sebastián lo sabe', async () => {
+    const V1 = '9990000145'; await hastaArmando(V1, 'Café Igual'); await hacer(); await vuelta(); await toca(V1, 'No'); Object.assign(cambio, { que: 'cambio', escribe: false, solo_texto: true, pide: 'sin emojis' }); await llega(V1, 'sin emojis'); delete cambio.solo_texto; cambio.escribe = true; const n = suyos(V1).length, id = (await suMes(V1)).id;
+    await q(`UPDATE prospeccion.meses SET cambios=jsonb_set(cambios,'{0,rehacer}','0') WHERE id=$1`, [id]); mes.retocar = async (ps) => ps.map((p) => ({ ...p, mismoVideo: true, igual: true })); await hacer(); delete mes.retocar; tg.length = 0; await vuelta();
+    assert.deepEqual(suyos(V1).slice(n).map((x) => x.texto), [PL.TEXTOS.conEquipo, '¿Te mando la segunda?']); assert.ok(tg.some((x) => /no se pudo hacer solo/.test(x.text))); await toca(V1, 'Sí'); await vuelta(); assert.match(ult(V1).texto, /¿Te gusta\?$/);
+  });
+
+  await t.test('pide otra voz y, mientras se rehacen, algo del texto: si se acaba el presupuesto conserva las 30 de antes', async () => {
+    const W1 = '9990000146'; await hastaArmando(W1, 'Café Conserva'); await hacer(); await vuelta(); for (const x of ['Sí', 'Sí', 'Sí', 'Sí', 'Sí', 'De una en una']) await toca(W1, x); await vuelta(); const id = (await suMes(W1)).id; await G.preparar(id, { deps: mes, log });
+    await G.pedirCambio(id, { voz: 'hombre', pide: 'voz de hombre' }, { gustan: [1, 2, 3] }); await G.pedirCambio(id, { escribe: true, solo_texto: true, pide: 'sin emojis' }, { gustan: [1, 2, 3] });
+    let k2 = 0; await G.preparar(id, { deps: { ...mes, retocar: async (ps) => ps.map((p) => ({ ...p, texto: 'Otro', mismoVideo: true })) }, frenar: () => (k2++ > 12 ? 'pasó de su tope' : null), log }); const f = await suMes(W1);
+    assert.equal(f.publicaciones.filter((p) => (p.estado === 'lista' && p.video) || p.anterior?.video).length, 30);
+  });
+
   await t.test('con las 30 hechas pide "sin emojis" y enseguida otra cosa: las que no tenían se quedan, y nada se aplica dos veces', async () => {
     const Z1 = '9990000144', van = []; await hastaArmando(Z1, 'Café Treinta'); await hacer(); await vuelta(); for (const x of ['Sí', 'Sí', 'Sí', 'Sí', 'Sí', 'De una en una']) await toca(Z1, x); await vuelta(); const id = (await suMes(Z1)).id; await G.preparar(id, { deps: mes, log }); const antes = (await suMes(Z1)).publicaciones, k1 = voces.length;
     await G.pedirCambio(id, { escribe: true, solo_texto: true, pide: 'sin emojis' }, { gustan: [1, 2, 3] }); let ya = false;
