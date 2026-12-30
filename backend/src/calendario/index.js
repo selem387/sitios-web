@@ -277,6 +277,8 @@ export function registerCalendarioRoutes(app, wrap, { q = db.q, mira = quienMira
     // Alguien del equipo no arranca el día de un negocio ni cuenta como su visita, aunque la página que tiene abierta lo mande.
     const cal = await leer(t, { q }), x = esProspecto(cal) ? await (await V()).contexto(cal).catch(() => null) : null;
     if (cal && (await quien(c, x)).equipo) return { ok: true };
+    // Un navegador marcado como del equipo (ligas.js), aunque no tenga su sesión en este dominio. Los planes sí los sigue pudiendo recorrer.
+    if (cal && !x?.prueba && ev?.tipo !== 'plan' && (await import('../prospectos/ligas.js')).esEquipo(c)) return { ok: true };
     return anotar(t, ev, { q });
   }));
   // Aprobar, rechazar, pedir un cambio o corregir el texto: el cliente cuando ya tiene su plan; el equipo, con su sesión, solo

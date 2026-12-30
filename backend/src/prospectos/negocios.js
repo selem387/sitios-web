@@ -21,6 +21,7 @@ import { migrarRecorrido, pedir, cancelar, enRecorrido } from './recorrido.js';
 import { registrarPrueba } from '../mes/prueba.js';
 import { registrarEstudio } from '../mes/estudio/pagina.js';
 import { mismosTelefonos, registrarOfertas, telefonoDe } from '../mes/ofertas_confirmar.js';
+import { hechosDe, paraLaFicha } from './que_vio.js';
 import { COLUMNAS, AJENO, NO_LIBERA, ajeno, cartel, liberar, puedeLiberar, suyo, tomar } from './asignacion.js';
 
 const R = () => import('./rutas.js');
@@ -175,7 +176,7 @@ const FRECUENCIA = { diario: 'Una publicación diaria', tres: '3 publicaciones p
 const pideFotos = async () => (await import('./automaticos.js')).encendido('pedir_fotos').catch(() => false);
 const aviso9 = async () => (await import('./automaticos.js')).encendido('aviso9').catch(() => false);
 /** Lo que la página necesita de un negocio (nada más: sin correos, tokens ni datos de cobro). */
-export async function paraPagina(f, { ahora = new Date(), operadora = null, libera = false, cuenta = null, mismos = null, q = pdb.q } = {}) {
+export async function paraPagina(f, { ahora = new Date(), operadora = null, libera = false, cuenta = null, mismos = null, hechos = null, q = pdb.q } = {}) {
   const { visibles, paraNegocio } = await R();
   const A = await import('./arranque.js');
   const O = await import('./operadora.js');
@@ -210,7 +211,7 @@ export async function paraPagina(f, { ahora = new Date(), operadora = null, libe
   }
   if (et.e === 'enviados') Object.assign(x, { cel: conMas(cel), texto: textoSeguimiento(f), mano: f.wa0?.manual === 'true' ? 1 : 0 });
   // Le toca llamada: otra solapa, con su teléfono. El que nadie tiene asignado sigue en Enviados para los operadores; en Por llamar solo lo ve la general.
-  if (et.llamar && suyo(f, cuenta)) { const t = await telefonoDe(f, { q, cuenta, mismos }); Object.assign(x, { e: 'llamar', cuando: cuando(et.llamar), tel: { n: t.numero ? `+52 ${t.numero}` : '', l: t.llamar || '', duda: t.duda, mapa: t.mapa } }); }
+  if (et.llamar && suyo(f, cuenta)) { const t = await telefonoDe(f, { q, cuenta, mismos }); Object.assign(x, { e: 'llamar', cuando: cuando(et.llamar), tel: { n: t.numero ? `+52 ${t.numero}` : '', l: t.llamar || '', duda: t.duda, mapa: t.mapa }, vio: await paraLaFicha(f, { h: hechos?.get(f.id), total: paraNegocio(f).length, q }) }); }
   // Este se copia y se pega en sus redes: no hay un momento de envío, así que su liga con código ya va en el texto.
   if (et.sinWa) { x.texto = ponerCodigo(x.texto, f.folio, await codigoFijo(f, { canal: 'redes', paso: 1, q })); const r = await (await import('./sin_whatsapp.js')).redesDe(f).catch(() => ({})); Object.assign(x, { sinWa: 1, cel: '', otroMano: f.otro_medio ? 1 : 0, redes: [['Instagram', r.instagram && !/^https?:/.test(r.instagram) ? `https://www.instagram.com/${String(r.instagram).replace(/^@/, '')}/` : r.instagram], ['Messenger', r.messenger]].filter(([, l]) => /^https:\/\//.test(l || '')) }); }
   if (et.e === 'interesados') Object.assign(x, { cel: conMas(cel), m: f.ultimo_de_ellos?.texto ? String(f.ultimo_de_ellos.texto).slice(0, 1500) : '' });
@@ -231,8 +232,8 @@ export async function leerNegocios({ q = pdb.q, ahora = new Date(), cuenta = nul
     if (!nombres.has(correo)) nombres.set(correo, await (await import('./remitente.js')).nombreDe(correo).catch(() => null) || (await import('./operadora.js')).nombreOperadora(correo));
     return nombres.get(correo);
   };
-  const mismos = await mismosTelefonos(filas.filter((f) => f.enviado_en), { q }), out = [];
-  for (const f of filas) out.push(await paraPagina(f, { ahora, operadora, q, libera: puedeLiberar(cuenta), cuenta, mismos }));
+  const suyos = filas.filter((f) => f.enviado_en), mismos = await mismosTelefonos(suyos, { q }), hechos = await hechosDe(suyos.map((f) => f.id), { q }), out = [];
+  for (const f of filas) out.push(await paraPagina(f, { ahora, operadora, q, libera: puedeLiberar(cuenta), cuenta, mismos, hechos }));
   // Los que nacen en el chat. Si esa base no contesta, la lista sale sin ellos.
   out.push(...await (chat || (async () => (await import('./negocios_chat.js')).leerChat({ cuenta, ahora })))().catch((e) => { console.error('[negocios] chat', e.message); return []; }));
   return out.sort((a, b) => (b.tarde ? 1 : 0) - (a.tarde ? 1 : 0) || (b.d ?? -1) - (a.d ?? -1) || a.n.localeCompare(b.n, 'es'));

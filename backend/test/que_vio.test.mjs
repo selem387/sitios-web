@@ -1,0 +1,64 @@
+// Qué hizo cada negocio con el mensaje (30-dic-2026): los textos, sin base. Lo que no se puede saber se dice así y no cuenta como que no lo vio.
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { dijoNo, queVio, renglones } from '../src/prospectos/que_vio.js';
+import { textos, tocaAlArrancar } from '../src/prospectos/reporte_manana.js';
+
+const D0 = '2026-12-30T13:00:00Z', ENV = '2026-12-30T15:00:00Z', H = (h) => new Date(Date.parse(ENV) + h * 3600e3).toISOString();
+const wa = (x = {}) => ({ canal: 'whatsapp', estado: 'enviado', creado: ENV, ...x }), k = (tipo, h, x = {}) => ({ tipo, creado: H(h), codigo: null, opcion: null, ...x }), ver = (h) => k('ver', h, { codigo: 'bcdfghj' }), pag = (n, h) => k('ver_pagina', h, { codigo: 'bcdfghj', opcion: n });
+const mes = (x = {}) => ({ total: 30, revisado_en: ENV, abierto_en: null, dias_vistos: 0, ...x });
+const v = ({ f = {}, envios = [wa()], clics = [], mensajes = [] } = {}) => queVio({ enviado_en: ENV, ultimo_nuestro: ENV, ...f }, { envios, clics, mensajes }, { total: 6, desde: D0 });
+const R = (x) => Object.fromEntries(renglones(v(x)));
+
+test('leyó: solo se afirma cuando consta', () => {
+  assert.deepEqual([v({ envios: [wa({ leido: H(1) })] }).leyo.v, v({ envios: [wa({ entrega: 'read' })] }).leyo.v], ['si', 'si']);
+  assert.match(v({ envios: [wa({ leido: H(1) })] }).leyo.t, /^Sí, el 30 de diciembre, 10:00 a\.m\.$/);
+  for (const e of [wa(), wa({ entrega: 'delivered' }), wa({ recibido: H(0) }), wa({ estado: 'manual', manual: 'true' }), wa({ estado: 'manual', salio: ENV }), { canal: 'correo', estado: 'enviado', creado: ENV }]) { const x = v({ envios: [e] }).leyo; assert.equal(x.v, 'no_se', JSON.stringify(e)); assert.match(x.t, /^No se sabe: /); }
+  assert.match(v({ envios: [wa({ entrega: 'delivered' })] }).leyo.t, /le llegó, pero WhatsApp no avisa/);
+  assert.match(v({ envios: [wa({ estado: 'sin_whatsapp' }), { canal: 'correo', estado: 'enviado' }] }).leyo.t, /no fue por WhatsApp/);
+  assert.equal(v({ envios: [wa({ no_llego: 'true' })] }).leyo.t, 'No: WhatsApp no pudo entregarlo');
+  assert.equal(v({ clics: [ver(1)] }).leyo.t, 'Sí, porque abrió su liga'); assert.equal(v({ mensajes: [{ texto: 'Hola', creado: H(2) }] }).leyo.t, 'Sí, porque contestó');
+  // A mano y sin rastro en el WhatsApp de Intiviso: se dice. A la de TimeWins no se le ve su número, así que no se le dice eso.
+  const m = [wa({ estado: 'manual', manual: 'true' })];
+  assert.match(v({ envios: m, f: { ultimo_nuestro: null } }).leyo.t, /no aparece en el WhatsApp de Intiviso/); assert.doesNotMatch(v({ envios: m, f: { ultimo_nuestro: null, asignado_a: 'blanca.banderasrogel95@gmail.com' } }).leyo.t, /Intiviso/); assert.match(v({ envios: m }).leyo.t, /se mandó a mano/);
+});
+test('liga y páginas: lo de antes de guardarlo y lo que pudo ser del equipo no se cuenta', () => {
+  assert.deepEqual([v().abrio.v, v().paginas.v], ['no', 'no']);
+  assert.match(v({ clics: [ver(1), ver(3)] }).abrio.t, /^Sí, 2 veces\. La última el 30 de diciembre, 12:00 p\.m\.$/);
+  const s = v({ f: { veces_sin: 3 } }); assert.deepEqual([s.abrio.v, s.paginas.v], ['no_se', 'no_se']); assert.match(s.abrio.t, /se abrió 3 veces, pero pudo ser alguien del equipo/);
+  assert.equal(v({ clics: [ver(1), pag(4, 1), pag(2, 1), pag(4, 9)] }).paginas.t, '2 de 6 (la 2 y la 4)'); assert.equal(v({ clics: [ver(1), pag(3, 1)] }).paginas.t, '1 de 6 (la 3)');
+  assert.match(v({ clics: [ver(1)] }).paginas.t, /^Ninguna completa/);
+  const viejo = (clics) => queVio({ enviado_en: '2026-12-23T15:00:00Z' }, { envios: [wa()], clics, mensajes: [] }, { total: 6, desde: D0 }).paginas, antes = { tipo: 'ver', codigo: 'bcdfghj', creado: '2026-12-24T15:00:00Z' };
+  assert.deepEqual([viejo([antes]).v, viejo([]).v], ['no_se', 'no']); assert.match(viejo([antes]).t, /entró antes del 30 de diciembre/); assert.match(viejo([antes, pag(1, 1)]).t, /^Por lo menos 1 de 6 \(la 1\)\. Antes del 30 de diciembre esto no se guardaba$/);
+  assert.equal(v({ clics: [k('ver', -5, { codigo: 'bcdfghj' })] }).abrio.v, 'no', 'antes del mensaje no cuenta');
+});
+test('publicaciones: cuántas, y cuándo no se sabe quién fue', () => {
+  const p = (m, clics = [ver(1)], f = {}) => v({ f: { mes_pub: m, ...f }, clics }).publicaciones;
+  assert.equal(p(mes({ abierto_en: H(1), dias_vistos: 12 })).t, '12 de 30'); assert.equal(p(mes()).t, 'Ninguna de sus 30'); assert.match(p(mes({ abierto_en: H(1) })).t, /no abrió ninguna de las 30/);
+  assert.match(p(null).t, /Todavía no tiene/); assert.match(p(mes({ revisado_en: null })).t, /Todavía no tiene/, 'sin revisar el negocio no las ve');
+  assert.equal(p(mes({ abierto_en: H(-20), dias_vistos: 9 })).v, 'no_se', 'abiertas antes del mensaje'); assert.equal(p(mes({ abierto_en: H(1), dias_vistos: 9 }), []).v, 'no_se', 'sin haber entrado por su liga');
+  assert.equal(p(mes({ abierto_en: H(1), dias_vistos: 9, enviado_en: H(0) }), []).v, 'si', 'se le mandaron en un mensaje aparte'); assert.equal(p(mes({ abierto_en: H(1), dias_vistos: 9, enviado_en: H(0) }), [], { recorrido: { pedido_en: ENV } }).v, 'no_se', 'van en la misma liga');
+});
+test('respuesta: quién dijo que no, y lo que se toque después sale con su nombre', () => {
+  for (const t of ['BAJA', 'baja.', 'No me interesa', 'no nos interesa, gracias', 'No gracias', 'Ya no me escriban', 'No estamos interesados']) assert.ok(dijoNo(t), t);
+  for (const t of ['Hola', '¿Cuánto cuesta?', 'No la puedo abrir', 'Dame de baja el precio', 'No sé', 'No se ve la liga', 'Gracias', 'Ahorita no puedo', '', null]) assert.ok(!dijoNo(t), String(t));
+  const m = (...ts) => v({ mensajes: ts.map((texto, i) => ({ texto, creado: H(i + 1) })) }).dijo;
+  assert.deepEqual([m('No me interesa', 'ok').no, m('Me gusta').no, m().v], [true, undefined, 'no']); assert.match(m('Mira https://malo.example/x ya').t, /«Mira \(liga\) ya»$/); assert.match(m('a'.repeat(400)).t, /a…»$/);
+  assert.match(v({ f: { baja: true } }).dijo.t, /Pidió que no le escribamos más/); assert.equal(v({ clics: [k('respondio_manual', 3)] }).dijo.v, 'si');
+  assert.equal(R({ clics: [ver(1), k('no_quiere_redes', 2)] })['Qué tocó'], 'En su liga tocó "no quiere redes".'); assert.equal(R({ clics: [ver(1), k('no_gusta', 2, { opcion: 3 })], f: { recorrido: { primero: 'publicaciones' }, eligio: { opcion: 2 } } })['Qué tocó'], 'Quiso ver primero sus publicaciones. Eligió la página 2. No le gustó la 3.');
+  assert.deepEqual(renglones(v()).map((x) => x[0]), ['Leyó el mensaje', 'Abrió la liga', 'Respuesta'], 'quien no hizo nada va corto');
+});
+test('novedad: cuenta lo del negocio, no lo del equipo', () => {
+  assert.equal(v().ultimo, null); assert.equal(v({ clics: [k('seguimiento_manual', 5), k('ver', 6)] }).ultimo, null); assert.equal(+v({ clics: [ver(1), pag(2, 7)] }).ultimo, Date.parse(H(7)));
+  assert.equal(+v({ f: { mes_pub: mes({ abierto_en: H(1), dias_vistos: 2, visto_en: H(9) }) }, clics: [ver(1)] }).ultimo, Date.parse(H(9)));
+});
+test('el texto: cuentas arriba, sin ligas, y partido sin cortar un negocio', () => {
+  const x = (i, o = {}) => ({ folio: `f${i}`, nombre: `Café ${i}`, en: new Date(ENV), v: v(o.d), nuevo: Boolean(o.nuevo), llamar: Boolean(o.llamar) }), ahora = new Date('2026-12-31T13:00:00Z');
+  const [t, ...mas] = textos([x(1, { nuevo: true, d: { clics: [ver(1), pag(2, 1)], mensajes: [{ texto: 'BAJA', creado: H(2) }] } }), x(2, { llamar: true }), x(3, { d: { f: { veces_sin: 1 } } })], { ahora });
+  assert.equal(mas.length, 0); assert.match(t, /^Reporte de la mañana\nJueves 31 de diciembre\n\n3 negocios con el mensaje enviado\nLo leyeron: 1, y de 2 no se sabe\nAbrieron la liga: 1, y de 1 no se sabe\nAbrieron alguna página: 1, y de 1 no se sabe\nVieron publicaciones: 0\nContestaron: 1\nDijeron que no: 1 \(Café 1\)\nPor llamar: 1\n/);
+  assert.match(t, /Con novedad desde el reporte anterior \(1\)\n\nCafé 1 \(mensaje del 30 de diciembre\)/); assert.match(t, /Sin novedad \(2\)\n\nCafé 2 \(mensaje del 30 de diciembre, por llamar\)/); assert.doesNotMatch(t, /https?:|—|–/);
+  assert.match(textos([x(1, { nuevo: true }), x(2)], { ahora, primero: true })[0], /Ya hicieron algo \(1\)[^]*Todavía no hacen nada \(1\)/);
+  assert.match(textos([], { ahora })[0], /no se le mandó el mensaje a ningún negocio/);
+  const muchos = textos(Array.from({ length: 60 }, (_, i) => x(i)), { ahora }); assert.ok(muchos.length > 1); for (const m of muchos) assert.ok(m.length <= 3900); for (let i = 0; i < 60; i++) assert.equal(muchos.filter((m) => m.includes(`Café ${i} (`)).length, 1); assert.ok(muchos.every((m) => /Respuesta: No ha contestado\.$/.test(m)));
+  assert.deepEqual(['12:59', '13:00', '17:59', '18:00'].map((h) => tocaAlArrancar(new Date(`2026-12-31T${h}:00Z`))), [false, true, true, false]);
+});

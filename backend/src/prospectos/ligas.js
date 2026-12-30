@@ -12,8 +12,8 @@ import * as pdb from './db.js';
 const LETRAS = 'bcdfghjkmnpqrstvwxyz', TODO = `${LETRAS}23456789`; // sin vocales: no forma palabras; empieza con letra: no se confunde con el número de una propuesta
 const LARGO = 7;
 const FORMA = `[${LETRAS}][${TODO}]{${LARGO - 1}}`;
-/** /p/<folio>/<codigo>, con /<n> o /abierta. */
-export const RUTA_LIGA = new RegExp(`^/p/([a-z0-9]{4,12})/(${FORMA})(?:/([1-9]|1[0-2]|abierta))?$`);
+/** /p/<folio>/<codigo>, con /<n>, /abierta o /<n>/abierta (los avisos de la página al quedar a la vista). */
+export const RUTA_LIGA = new RegExp(`^/p/([a-z0-9]{4,12})/(${FORMA})(?:/((?:[1-9]|1[0-2])(?:/abierta)?|abierta))?$`);
 export const nuevoCodigo = () => Array.from({ length: LARGO }, (_, i) => { const de = i ? TODO : LETRAS; return de[crypto.randomInt(de.length)]; }).join('');
 
 /** Aparta un código para un envío. canal: whatsapp | correo | redes | respuesta; paso: 0 primer mensaje, 1 seguimiento… */
@@ -54,8 +54,8 @@ export async function codigoFijo(n, { canal, paso = 0, q = pdb.q } = {}) {
 /** El envío al que pertenece un código, solo si es de ese negocio. */
 export const deCodigo = async (n, codigo, { q = pdb.q } = {}) => (await q(`SELECT codigo, canal, paso FROM prospeccion.ligas WHERE codigo=$1 AND negocio_id=$2`, [codigo, n.id])).rows[0] || null;
 
-/** Lo que avisa la página al quedar a la vista. */
-export const jsAbierta = (base, folio, codigo) => `<script>(function(){var ya=0;function ve(){if(ya||document.visibilityState!=='visible')return;ya=1;fetch('${base}/p/${folio}/${codigo}/abierta',{method:'POST',keepalive:true,credentials:'same-origin'}).catch(function(){ya=0})}ve();document.addEventListener('visibilitychange',ve)})()</script>`;
+/** Lo que avisa la página al quedar a la vista. pagina: el número de la propuesta, para saber cuáles abrió (que_vio.js). */
+export const jsAbierta = (base, folio, codigo, pagina = null) => `<script>(function(){var ya=0;function ve(){if(ya||document.visibilityState!=='visible')return;ya=1;fetch('${base}/p/${folio}/${codigo}${pagina ? `/${pagina}` : ''}/abierta',{method:'POST',keepalive:true,credentials:'same-origin'}).catch(function(){ya=0})}ve();document.addEventListener('visibilitychange',ve)})()</script>`;
 
 /** Guarda la apertura. Recargar o volver atrás en el mismo equipo dentro de 30 minutos es la misma visita. → ¿es nueva? */
 export async function abierta(n, codigo, { ip = null, agente = '', equipo = false, prueba = false, q = pdb.q } = {}) {
@@ -64,6 +64,17 @@ export async function abierta(n, codigo, { ip = null, agente = '', equipo = fals
     [n.id, prueba ? 'ver_prueba' : equipo ? 'ver_equipo' : 'ver', ip, String(agente).slice(0, 200), codigo]);
   return r.rows.length > 0;
 }
+
+/* ---------------- Qué páginas abrió (30-dic-2026, Sebastián: "de si vio alguna página, todo, cuántas páginas vio") ---------------- */
+// De la lista a cada propuesta las ligas van sin código. Para saber que quien la abre es quien entró por la liga de su mensaje, ese
+// navegador se queda con el código. Solo cuenta con código: una propuesta abierta por fuera pudo ser cualquiera.
+const DE_LIGA = 'tw_lg';
+export const recordarCodigo = (c, folio, codigo) => c.header('set-cookie', `${DE_LIGA}=${folio}.${codigo}; Path=/p/; HttpOnly; Secure; SameSite=Lax; Max-Age=${60 * 86400}`, { append: true });
+/** El código con el que este navegador entró a la liga de ese negocio, o null. */
+export const codigoRecordado = (c, folio) => String(c.req.header('cookie') || '').match(new RegExp(`(?:^|;\\s*)${DE_LIGA}=${folio}\\.(${FORMA})(?:;|$)`))?.[1] || null;
+/** Guarda que abrió esa propuesta completa. La misma dentro de 30 minutos es la misma visita. */
+export const abrioPagina = (n, codigo, pagina, { ip = null, agente = '', q = pdb.q } = {}) => q(`INSERT INTO prospeccion.clics (negocio_id, tipo, opcion, ip, agente, codigo) SELECT $1::int,'ver_pagina',$2::int,$3::text,$4::text,$5::text
+  WHERE NOT EXISTS (SELECT 1 FROM prospeccion.clics k WHERE k.codigo=$5 AND k.tipo='ver_pagina' AND k.opcion=$2 AND k.creado > now() - interval '30 minutes')`, [n.id, pagina, ip, String(agente).slice(0, 200), codigo]);
 
 /**
  * Liga de prueba en vivo: una fija, de un negocio al que no se le ha escrito, con canal 'prueba'. Abrirla recorre lo mismo que

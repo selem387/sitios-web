@@ -32,7 +32,7 @@ function escenario({ negocio = { id: 7, nombre: 'Tacos Don Pepe', folio: 'F7', w
 
 test('lee el mensaje que el equipo manda desde WhatsApp Business (eco de YCloud), directo o reenviado por n8n', () => {
   const ev = ecoYC('9991234567', 'Hola, soy Jessica');
-  assert.deepEqual(leerSaliente(ev), { a: '9991234567', texto: 'Hola, soy Jessica', ids: ['wamid.S1', 'yc2'] });
+  assert.deepEqual(leerSaliente(ev), { a: '9991234567', texto: 'Hola, soy Jessica', ids: ['wamid.S1', 'yc2'], id: 'yc2', en: null });
   assert.equal(leerSaliente({ body: ev }).a, '9991234567');
   assert.equal(leerSaliente([{ body: ev }]).a, '9991234567');
   assert.equal(leerSaliente(ecoYC('9991234567', 'x', 'whatsapp.smb.message.created')).a, '9991234567');

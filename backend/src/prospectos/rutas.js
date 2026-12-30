@@ -27,7 +27,7 @@ import { registrarNegocios } from './negocios.js';
 import { ajeno, cartel } from './asignacion.js';
 import { LETRAS } from '../generador/opciones/registro.js';
 import { enRecorrido, pasoDe, atenderRecorrido, dondeIba, mesDelNegocio, yaLasVio, migrarRecorrido, pasosHtml, CSS_PASOS, RUTA as RUTA_RECORRIDO } from './recorrido.js';
-import { RUTA_LIGA, deCodigo, abierta, jsAbierta, esEquipo, marcarEquipo, ligaDePrueba } from './ligas.js';
+import { RUTA_LIGA, deCodigo, abierta, abrioPagina, codigoRecordado, jsAbierta, esEquipo, marcarEquipo, ligaDePrueba, recordarCodigo } from './ligas.js';
 
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const WA_BLANCA = () => (process.env.PROSPECCION_WA_ATENCION || '529992632568').replace(/\D/g, '');
@@ -206,7 +206,7 @@ async function opcionHtml(n, i, base, { vista = false, equipo = false, desdeList
 async function actividadDe(n) {
   // La base entrega las fechas como texto: sin convertirlas salían como "2026-12-22T09:04:18.533Z".
   const act = [], cuando = (f) => new Date(f).toLocaleString('es-MX', { timeZone: 'America/Merida', day: 'numeric', month: 'short', year: 'numeric', hour: 'numeric', minute: '2-digit', hour12: true });
-  for (const x of (await pdb.q(`SELECT tipo, opcion, creado, codigo FROM prospeccion.clics WHERE negocio_id=$1 ORDER BY id DESC LIMIT 20`, [n.id])).rows) act.push(`${cuando(x.creado)}: ${x.tipo === 'elige' ? `le gustó la opción ${x.opcion} como está` : x.tipo === 'elige_cambios' ? `le gustó la opción ${x.opcion} con cambios` : x.tipo === 'no_gusta' ? `no le gustó la opción ${x.opcion}` : x.tipo === 'ver' ? (x.codigo ? 'abrió la liga que se le mandó' : 'se abrió su liga sin código') : x.tipo === 'ver_equipo' ? 'alguien del equipo abrió la liga que se le mandó' : x.tipo}`);
+  for (const x of (await pdb.q(`SELECT tipo, opcion, creado, codigo FROM prospeccion.clics WHERE negocio_id=$1 ORDER BY id DESC LIMIT 20`, [n.id])).rows) act.push(`${cuando(x.creado)}: ${x.tipo === 'elige' ? `le gustó la opción ${x.opcion} como está` : x.tipo === 'elige_cambios' ? `le gustó la opción ${x.opcion} con cambios` : x.tipo === 'no_gusta' ? `no le gustó la opción ${x.opcion}` : x.tipo === 'ver' ? (x.codigo ? 'abrió la liga que se le mandó' : 'se abrió su liga sin código') : x.tipo === 'ver_pagina' ? `abrió completa la propuesta ${x.opcion}` : x.tipo === 'ver_equipo' ? 'alguien del equipo abrió la liga que se le mandó' : x.tipo}`);
   for (const x of (await pdb.q(`SELECT canal, paso, dominio, estado, creado FROM prospeccion.envios WHERE negocio_id=$1 ORDER BY id DESC LIMIT 20`, [n.id])).rows) act.push(`${cuando(x.creado)}: ${x.canal} paso ${x.paso + 1} (${x.dominio || ''}) ${x.estado}`);
   return act;
 }
@@ -312,16 +312,19 @@ export async function atender(c, ruta, base, host) {
     const n = await pdb.porFolio(m[1]);
     if (!n) return c.text('No encontrado', 404);
     const suyo = await deCodigo(n, m[2]);
-    if (m[3] === 'abierta') {
-      if (c.req.method !== 'POST') return c.redirect(`${base}/p/${n.folio}/${m[2]}`, 302);
+    if (m[3]?.endsWith('abierta')) {
+      const num = parseInt(m[3], 10) || null;
+      if (c.req.method !== 'POST') return c.redirect(`${base}/p/${n.folio}/${m[2]}${num ? `/${num}` : ''}`, 302);
       const agente = String(c.req.header('user-agent') || ''), equipo = esEquipo(c) || Boolean(await sesion(c));
-      if (suyo && !(await import('./arranque.js')).esRobot(agente) && await abierta(n, m[2], { ip: c.req.header('x-forwarded-for')?.split(',')[0] || null, agente, equipo, prueba: suyo.canal === 'prueba' })) {
+      const ip = c.req.header('x-forwarded-for')?.split(',')[0] || null, cuenta = suyo && !(await import('./arranque.js')).esRobot(agente);
+      if (num) { if (cuenta && !equipo && suyo.canal !== 'prueba' && num <= (n.opciones || []).length) await abrioPagina(n, m[2], num, { ip, agente }).catch((e) => console.error('[ligas] página', n.folio, e.message)); }
+      else if (cuenta && await abierta(n, m[2], { ip, agente, equipo, prueba: suyo.canal === 'prueba' })) {
         console.log(`[ligas] ${n.folio} abrió la de ${suyo.canal} ${suyo.paso}${equipo ? ' (equipo, no cuenta)' : ''}`);
         if (!equipo && suyo.canal !== 'prueba') import('./ghl_embudo.js').then((g) => g.sincronizarUno(n.id)).catch(() => {});
       }
       return c.body(null, 204);
     }
-    if (suyo) codigo = m[2];
+    if (suyo) { codigo = m[2]; if (!esEquipo(c)) recordarCodigo(c, n.folio, codigo); }
     ruta = `/p/${n.folio}${m[3] ? `/${m[3]}` : ''}`;
   }
   if (c.req.query('eq') === '1') marcarEquipo(c);
@@ -377,7 +380,9 @@ export async function atender(c, ruta, base, host) {
     // Oculta: el negocio no la ve. Antes era un "No encontrada" seco y el equipo llegaba ahí con ligas viejas de la
     // lista (16-dic-2026, Impala); ahora dice que está oculta y lleva al editor del equipo (pide cuenta).
     if (ocultas(n).has(Number(m[2])) && !(await sesion(c)) && c.req.query('vista') !== '1') return c.html(paginaOculta(n, Number(m[2]), (await import('./revision_flujo.js')).ligaEquipo(n, Number(m[2]))), 404, { 'cache-control': 'no-store', 'x-robots-tag': 'noindex' });
-    const avisa = codigo && !c.req.query('eq') && !c.req.query('vista') ? jsAbierta(base, n.folio, codigo) : '';
+    // Con código en la liga, avisa que entró. Y si este navegador entró por la liga de su mensaje, cuál propuesta abrió.
+    const mira = !c.req.query('eq') && !c.req.query('vista'), con = mira && (codigo || codigoRecordado(c, n.folio));
+    const avisa = (mira && codigo ? jsAbierta(base, n.folio, codigo) : '') + (con ? jsAbierta(base, n.folio, con, Number(m[2])) : '');
     try { return c.html((await opcionHtml(n, Number(m[2]), base, { vista: c.req.query('vista') === '1', equipo: c.req.query('eq') === '1', desdeLista: c.req.query('de') === 'negocios' })) + avisa, 200, { 'cache-control': 'no-store', 'x-robots-tag': 'noindex' }); }
     catch { return c.text('No encontrada', 404); }
   }
@@ -607,6 +612,8 @@ export function registerProspectosRoutes(app) {
   if (process.env.NODE_ENV !== 'test') import('./anuncio_produccion.js').then((m) => m.iniciarAnuncio()).catch((e) => console.error('[anuncio]', e.message));
   // Reporte diario de propuestas enviadas por Telegram, de lunes a viernes a las 7 pm (Sebastián, 15-dic-2026).
   import('./reporte_diario.js').then((m) => m.programarReporte()).catch((e) => console.error('[reporte]', e.message));
+  // Cada mañana, qué hizo cada negocio con su mensaje (30-dic-2026). Solo a Sebastián.
+  import('./reporte_manana.js').then((m) => m.programarReporteManana()).catch((e) => console.error('[reporte mañana]', e.message));
   if (process.env.NODE_ENV !== 'test') import('./operadora.js').then((m) => m.reenviarCorreoFlujoUnaVez()).catch((e) => console.error('[operadora] reenvío correo flujo', e.message));
   // Siguiente prospecto elegido a mano (Cafetería Impala después de Café La Habana, 13-dic-2026).
   if (process.env.NODE_ENV !== 'test') import('./operadora.js').then((m) => { m.vigilarSiguiente(); setTimeout(() => m.habanaRevisionUnaVez().catch((e) => console.error('[descartes]', e.message)), 15000); setTimeout(() => m.diagHabanaUnaVez().catch((e) => console.error('[diag habana]', e.message)), 20000); setTimeout(() => m.diagImpalaUnaVez().catch((e) => console.error('[diag]', e.message)), 30000); setTimeout(() => m.impalaSiguienteUnaVez().catch((e) => console.error('[operadora] impala', e.message)), 45000); }).catch((e) => console.error('[operadora] siguiente elegido', e.message));

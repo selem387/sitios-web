@@ -160,7 +160,7 @@ export function leerSaliente(b) {
   if (!/^whatsapp\.smb\.message\.(echoes|created)$/.test(String(ev?.type || ''))) return null;
   const x = ev.whatsappMessage;
   if (!x?.to) return null;
-  return { a: diez(x.to), texto: textoDe(x), ids: [x.wamid, x.id].filter(Boolean) };
+  return { a: diez(x.to), texto: textoDe(x), ids: [x.wamid, x.id].filter(Boolean), id: x.id || null, en: x.sendTime || x.createTime || null };
 }
 
 /** ¿Es de un prospecto de esta campaña? → negocio o null */
@@ -223,6 +223,9 @@ export const BASE = {
   },
   actualizar: (id, campos) => pdb.actualizar(id, campos),
   platica,
+  /** Con qué número lo tiene YCloud y cuándo salió de verdad el mensaje mandado a mano: con eso se pregunta si lo leyó (que_vio.js). */
+  salioAMano: (negocioId, { id, en }) => pdb.q(`UPDATE prospeccion.envios SET detalle = detalle || $2::jsonb WHERE negocio_id=$1 AND canal='whatsapp' AND paso=0 AND estado='manual' AND detalle->>'salio' IS NULL`,
+    [negocioId, JSON.stringify({ salio: Number.isNaN(Date.parse(en || '')) ? new Date().toISOString() : new Date(en).toISOString(), ...(id ? { eco: id } : {}) })]),
   async hayPrimero(negocioId) {
     return (await pdb.q(`SELECT 1 FROM prospeccion.wa_mensajes WHERE negocio_id=$1 AND de IN ('plantilla','operadora','ari') LIMIT 1`, [negocioId])).rows.length > 0;
   },
@@ -258,6 +261,7 @@ export async function entrante(cuerpo, deps) {
     // primero de la plática. No es una toma de control: Ari sigue atendiendo lo que conteste.
     if (s.texto.includes(`/p/${n.folio}`) && db.hayPrimero && !(await db.hayPrimero(n.id))) {
       await db.guardar(n.id, 'plantilla', s.texto, s.ids[0] || null);
+      await db.salioAMano?.(n.id, s).catch((e) => console.error('[whatsapp] salió a mano', n.folio, e.message));
       return { atiende: true, operador: true, primero: true };
     }
     // La liga de su calendario sale de los botones de Negocios (publicaciones y planes): es parte de la venta, no una toma de control.
