@@ -102,8 +102,8 @@ export async function encargarPrimero(n, { porRevisar = false, adelanto = 0 } = 
 }
 // En orden: se escriben y se graban varias a la vez, y una guardada vieja que llegara tarde borraría lo nuevo.
 const guardando = new Map();
-const guardar = (f) => {
-  const va = (guardando.get(f.id) || Promise.resolve()).catch(() => {}).then(() => pdb.q(`UPDATE prospeccion.meses SET publicaciones=$2, estado=$3, error=$4, latido=now(), gasto=$5 WHERE id=$1`, [f.id, JSON.stringify(f.publicaciones), f.estado, f.error || null, JSON.stringify(f.gasto || {})]));
+const guardar = (f, { adelanto = null } = {}) => {
+  const va = (guardando.get(f.id) || Promise.resolve()).catch(() => {}).then(() => pdb.q(`UPDATE prospeccion.meses SET publicaciones=$2, estado=$3, error=$4, latido=now(), gasto=$5${adelanto ? ', adelanto=adelanto || $6::jsonb' : ''} WHERE id=$1`, [f.id, JSON.stringify(f.publicaciones), f.estado, f.error || null, JSON.stringify(f.gasto || {}), ...(adelanto ? [JSON.stringify(adelanto)] : [])]));
   guardando.set(f.id, va); va.catch(() => {}).finally(() => { if (guardando.get(f.id) === va) guardando.delete(f.id); });
   return va;
 };
@@ -463,9 +463,11 @@ const pedido = (cambios, que) => (cambios || []).findLast((c) => c[que])?.[que] 
  * no toca el texto (la voz, los colores), solo se hace otra vez su video. Cambia f. → cuántas
  */
 export function alDiaConCambios(f) {
-  const k = f.cambios?.length || 0; let van = 0;
-  for (const p of k ? f.publicaciones : []) {
+  // Con poco presupuesto el cambio trae hasta cuántas (max) y por cuál empezar; las demás se quedan como estaban.
+  const k = f.cambios?.length || 0, { max = Infinity, primero = 0 } = f.cambios?.at(-1) || {}; let van = 0;
+  for (const p of k ? [...f.publicaciones].sort((x, y) => (y.n === primero) - (x.n === primero) || x.n - y.n) : []) {
     const falta = f.cambios.slice(p.cambios || 0);
+    if (falta.length && van >= max && p.estado === 'lista') { p.cambios = k; continue; }
     if (!falta.length || p.gusta || !p.escenas?.length || !['lista', 'pendiente', 'reescribir'].includes(p.estado)) continue;
     p.cambios = k;
     const escribe = falta.filter((c) => c.escribe), sin = f.cambios.flatMap((c) => c.sin || []);
@@ -483,7 +485,7 @@ export async function pedirCambio(mesId, c, { gustan = [] } = {}) {
   const guardada = (await pdb.q('SELECT * FROM prospeccion.meses WHERE id=$1', [mesId])).rows[0], f = vivos.get(mesId) || guardada;
   if (!f) return { van: 0, f: null };
   (f.cambios ||= []).push(c);
-  for (const p of f.publicaciones) if (gustan.includes(p.n)) p.gusta = true;
+  for (const p of f.publicaciones) p.gusta = gustan.includes(p.n);
   await pdb.q('UPDATE prospeccion.meses SET cambios=$2 WHERE id=$1', [f.id, JSON.stringify(f.cambios)]);
   // Si se está haciendo en este momento, preparar() lo toma en su siguiente vuelta (reescribe): tocar una a medio video la dejaría mal.
   if (vivos.has(mesId)) return { van: f.publicaciones.filter((p) => !p.gusta).length, f };
@@ -492,11 +494,18 @@ export async function pedirCambio(mesId, c, { gustan = [] } = {}) {
   else await pdb.q('UPDATE prospeccion.meses SET publicaciones=$2 WHERE id=$1', [f.id, JSON.stringify(f.publicaciones)]);
   return { van, f };
 }
-/** Le gustó: ya no se cambia aunque pida algo para las demás. */
-export async function leGusta(mesId, n) {
+/** Pidió un cambio justo cuando se terminaban de hacer: las que se quedaron sin él se ponen al día. → cuántas */
+export async function alCorriente(mesId, f = null) {
+  f ||= vivos.has(mesId) ? null : (await pdb.q('SELECT * FROM prospeccion.meses WHERE id=$1', [mesId])).rows[0];
+  const van = f ? alDiaConCambios(f) : 0;
+  if (van) await pdb.q(`UPDATE prospeccion.meses SET publicaciones=$2, estado='videos', error=NULL, intentos=0, adelanto=CASE WHEN adelanto IS NULL THEN NULL ELSE adelanto - 'listo_en' END WHERE id=$1`, [f.id, JSON.stringify(f.publicaciones)]);
+  return van;
+}
+/** Le gustó: ya no se cambia aunque pida algo para las demás. gusta=false: se arrepintió. */
+export async function leGusta(mesId, n, gusta = true) {
   const guardada = (await pdb.q('SELECT * FROM prospeccion.meses WHERE id=$1', [mesId])).rows[0], f = vivos.get(mesId) || guardada, p = f?.publicaciones.find((x) => x.n === n);
   if (!p) return;
-  p.gusta = true;
+  p.gusta = gusta;
   await pdb.q('UPDATE prospeccion.meses SET publicaciones=$2 WHERE id=$1', [f.id, JSON.stringify(f.publicaciones)]);
 }
 /** Ya vio las primeras (o no contestó): se hacen las demás. Si mientras mandó otras fotos (anuncio_material.js), se miran de nuevo. → ¿se soltó ahora? */
@@ -810,8 +819,8 @@ export async function preparar(id, { log = (t) => console.log(`[mes] ${t}`), dep
     if (adelanto) {
       const suelto = Boolean(f.adelanto.suelto_en), ya = f.publicaciones.filter((p) => p.estado === 'lista').length;
       f.estado = suelto ? 'guiones' : 'adelanto'; f.error = null; f.adelanto.listo_en = new Date().toISOString();
-      await guardar(f);
-      await pdb.q(`UPDATE prospeccion.meses SET adelanto=adelanto || $2::jsonb WHERE id=$1`, [f.id, JSON.stringify({ listo_en: f.adelanto.listo_en, vueltas: adelanto.vueltas || 0 })]);
+      // Las dos cosas en una: con el estado solo, un reinicio en medio lo dejaría esperando para siempre.
+      await guardar(f, { adelanto: { listo_en: f.adelanto.listo_en, vueltas: adelanto.vueltas || 0 } });
       L(`las primeras ${ya} de ${total} listas, ${textoGasto(f.gasto)}; las demás ${suelto ? 'ya siguen' : 'esperan a que las vea'}`);
       return f;
     }
@@ -836,7 +845,10 @@ export async function preparar(id, { log = (t) => console.log(`[mes] ${t}`), dep
     if (conFotos) await conFotos.avisarListas(n, f, { avisar: deps.avisar });
     L(`listo: ${buenas.length} publicaciones, calendario ${f.calendario}, ${textoGasto(f.gasto)}`);
     return f;
-  } finally { enMarcha.delete(id); vivos.delete(id); }
+  } finally {
+    const f = vivos.get(id); enMarcha.delete(id); vivos.delete(id);
+    if (f?.cambios?.length && ['listo', 'adelanto', 'guiones'].includes(f.estado)) { const van = await alCorriente(id, f).catch((e) => { log(`lo que pidió el dueño: ${e.message}`); return 0; }); if (van) { f.estado = 'videos'; log(`${van} se ponen al día con lo que pidió el dueño al final`); } }
+  }
 }
 
 /** Una que había fallado y salió después entra en el primer día libre; las que ya tenían su día no se mueven. */

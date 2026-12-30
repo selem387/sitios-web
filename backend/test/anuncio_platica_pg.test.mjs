@@ -31,14 +31,14 @@ test('La plática del anuncio', { skip: !PG && 'sin PRUEBAS_PG_URL' }, async (t)
     pieza: async (n, ref, p) => { voces.push(p?.voz ?? null); return { url: `https://pub.mx/${ref}.mp4`, duracion: 14 }; }, bajar: async () => {}, oir: async () => null, mirar: async () => ({ ok: true, motivos: [] }), revisarVideo: async () => ({ ok: true, motivos: [], cuadros: ['/tmp/a.jpg', '/tmp/b.jpg'], duracion: 14.2 }), guardarImagen: async () => 'https://x.mx/portada.jpg', escritos: async () => [] };
   const voces = [], log = () => {};
 
-  const wa = [], lugares = {}, cambio = { escribe: true, pide: 'Textos más cortos y sin hashtags' }; let candidatas = async () => ({});
-  const mandar = async (destino, x, o) => { wa.push({ para: destino, texto: typeof x === 'string' ? x : x.texto, botones: x.botones || [], video: x.interactivo?.header?.video?.link || null, ids: x.interactivo ? (x.interactivo.action.buttons || []).map((b) => b.reply).concat((x.interactivo.action.sections || []).flatMap((s) => s.rows)) : [], de: o?.desde }); return { id: `w${wa.length}` }; };
+  const preguntadas = [], sinSalir = { quedan: 0 }, wa = [], lugares = {}, cambio = { que: 'cambio', escribe: true, pide: 'Textos más cortos y sin hashtags' }; let candidatas = async () => ({});
+  const mandar = async (destino, x, o) => { if (sinSalir.quedan && x.interactivo?.header?.video) { sinSalir.quedan--; throw new Error('503'); } wa.push({ para: destino, texto: typeof x === 'string' ? x : x.texto, botones: x.botones || [], video: x.interactivo?.header?.video?.link || null, ids: x.interactivo ? (x.interactivo.action.buttons || []).map((b) => b.reply).concat((x.interactivo.action.sections || []).flatMap((s) => s.rows)) : [], de: o?.desde }); return { id: `w${wa.length}` }; };
   let c = 0;
-  const llega = async (cel, texto, payload = null) => { const van = []; await A.alLlegar({ de: cel, a: '5219990007636', texto, id: `m${++c}`, nombre: null, payload }, { mandar, segundoPlano: (f) => van.push(f()), buscar: async (n) => lugares[n] || [], pedir: async (o) => { if (o.schema.properties.escribe) return { data: cambio }; throw new Error('sin IA'); }, redes: { ligasWeb: async () => ({}), candidatas: (...x) => candidatas(...x) } }); await Promise.all(van); };
+  const llega = async (cel, texto, payload = null) => { const van = []; await A.alLlegar({ de: cel, a: '5219990007636', texto, id: `m${++c}`, nombre: null, payload }, { mandar, segundoPlano: (f) => van.push(f()), buscar: async (n) => lugares[n] || [], pedir: async (o) => { if (o.schema.properties.escribe) { preguntadas.push(o.contenido); return { data: cambio }; } throw new Error('sin IA'); }, redes: { ligasWeb: async () => ({}), candidatas: (...x) => candidatas(...x) } }); await Promise.all(van); };
   const suyos = (cel) => wa.filter((m) => m.para === `52${cel}`), ult = (cel, j = 1) => suyos(cel).at(-j);
   const toca = (cel, titulo) => { const b = suyos(cel).findLast((m) => m.ids.length)?.ids.find((x) => x.title === titulo); assert.ok(b, `no hay "${titulo}" en ${JSON.stringify(suyos(cel).at(-1))}`); return llega(cel, titulo, b.id); };
   const fila = async (cel) => (await q('SELECT * FROM prospeccion.anuncios WHERE cel=$1 ORDER BY id DESC LIMIT 1', [cel]))[0], suMes = async (cel) => (await q('SELECT m.* FROM prospeccion.meses m JOIN prospeccion.anuncios a ON a.negocio_id=m.negocio_id WHERE a.cel=$1', [cel]))[0];
-  const vuelta = (x = {}) => P.pasadaMuestra({ deps: { mandar }, ...x }), hacer = (x = {}) => M.pasadaAdelanto({ deps: { ...mes, ...x } });
+  const vuelta = (x = {}) => P.pasadaMuestra({ deps: { mandar }, ...x }), hacer = async () => { let r = null; for (let i = 0; i < 20; i++) { const x = await M.pasadaAdelanto({ deps: mes }); if (x.nada) return r || x; r = x; } return r; };
   /** Hasta que se le está armando y sus primeras ya están encargadas. */
   const alta = async (cel, nombre) => { lugares[nombre] = [{ place_id: `g-${cel}`, nombre, direccion: 'C. 1, Centro', tipo: 'Cafetería', resenas: 50 }]; await llega(cel, 'Lo quiero'); await llega(cel, nombre); await toca(cel, 'Sí'); };
   const encarga = async (cel) => G.encargarPrimero((await q('SELECT n.* FROM prospeccion.negocios n JOIN prospeccion.anuncios a ON a.negocio_id=n.id WHERE a.cel=$1', [cel]))[0], { adelanto: PL.PRIMERAS });
@@ -106,7 +106,7 @@ test('La plática del anuncio', { skip: !PG && 'sin PRUEBAS_PG_URL' }, async (t)
   await t.test('no contesta: a los veinte minutos siguen las demás, y si vuelve su respuesta cuenta', async () => {
     const C4 = '9990000104'; await hastaArmando(C4, 'Café Cuatro'); await hacer(); await vuelta(); assert.equal((await fila(C4)).platica.muestra.espera, 'gusta');
     const en = (min) => vuelta({ ahora: new Date(Date.now() + min * 60e3) }); await en(15); assert.equal((await suMes(C4)).adelanto.suelto_en, undefined); await en(21); assert.ok((await suMes(C4)).adelanto.suelto_en);
-    await llega(C4, 'No me gusta la voz'); assert.equal(ult(C4).texto, PL.TEXTOS.cambiado, 'ya dijo qué cambiaría: no se le pregunta otra vez');
+    await llega(C4, 'No me gusta la voz que tiene'); assert.equal(ult(C4).texto, PL.TEXTOS.cambiado, 'ya dijo qué cambiaría: no se le pregunta otra vez');
   });
 
   await t.test('pide otra voz: no se escribe nada otra vez, solo se hace de nuevo el video', async () => {
@@ -120,10 +120,62 @@ test('La plática del anuncio', { skip: !PG && 'sin PRUEBAS_PG_URL' }, async (t)
     delete cambio.persona; Object.assign(cambio, { escribe: true, pide: 'Otra cosa' });
   });
 
-  await t.test('al cuarto cambio ya no gasta: lo ve una persona', async () => {
-    const C6 = '9990000106'; await hastaArmando(C6, 'Café Seis'); await hacer();
+  await t.test('al cuarto cambio ya no gasta: lo ve una persona y lo suyo sigue', async () => {
+    const C6 = '9990000106'; await hastaArmando(C6, 'Café Seis'); await hacer(); tg.length = 0;
     for (let i = 0; i <= PL.MAX_CAMBIOS; i++) { await vuelta(); assert.ok(ult(C6).video, `vuelta ${i}`); await toca(C6, 'No'); await llega(C6, 'mejor más serio'); await hacer(); }
-    assert.equal((await fila(C6)).estado, 'persona'); assert.match((await fila(C6)).motivo, /otro cambio/); assert.equal((await suMes(C6)).cambios.length, PL.MAX_CAMBIOS);
+    assert.ok(tg.some((x) => /otro cambio/.test(x.text))); assert.equal((await fila(C6)).estado, 'preparando'); assert.equal((await suMes(C6)).cambios.length, PL.MAX_CAMBIOS); assert.equal(ult(C6).texto, '¿Te mando la segunda?'); assert.equal(ult(C6, 2).texto, PL.TEXTOS.conEquipo);
+  });
+
+  await t.test('lo que escribe de su publicación no se confunde: ni con otro negocio, ni con un cambio que no pidió', async () => {
+    const X = '9990000120'; await hastaArmando(X, 'Café Veinte'); await hacer(); await vuelta(); const estados = async () => (await suMes(X)).publicaciones.map((p) => p.estado).join();
+    Object.assign(cambio, { que: 'otra_cosa' }); await llega(X, 'no sé, tú qué opinas'); assert.match(ult(X).texto, /¿Te gusta\?$/); await toca(X, 'No');
+    for (const x of ['ahorita te digo', 'gracias', 'déjame verlo con mi socio']) { await llega(X, x); assert.equal(ult(X).texto, PL.TEXTOS.cuandoMeDigas, x); } assert.equal(await estados(), 'lista,lista,lista'); assert.equal((await suMes(X)).cambios.length, 0);
+    Object.assign(cambio, { que: 'cambio' }); await llega(X, 'ese no es nuestro logo'); assert.equal((await fila(X)).estado, 'preparando'); assert.equal(ult(X).texto, PL.TEXTOS.cambiado); assert.match(preguntadas.at(-1), /«ese no es nuestro logo»/);
+    // Lo que le faltó decir entra en el mismo cambio.
+    await llega(X, 'y sin hashtags'); assert.equal(ult(X).texto, PL.TEXTOS.tambien); let m = await suMes(X); assert.equal(m.cambios.length, 2); assert.equal((await fila(X)).platica.muestra.cambios, 1);
+    await hacer(); await vuelta(); assert.equal(ult(X, 2).texto, PL.TEXTOS.corregida); m = await suMes(X); assert.ok(m.publicaciones.every((p) => p.cambios === 2));
+    Object.assign(cambio, { que: 'gusta' }); await llega(X, 'Me gusta más que la que teníamos'); assert.equal(ult(X).texto, '¿Te mando la segunda?'); assert.equal((await suMes(X)).cambios.length, 2);
+    // Se arrepiente de un sí: esa también cambia.
+    Object.assign(cambio, { que: 'cambio' }); const v = suyos(X).findLast((y) => y.video); await llega(X, 'No', v.ids[1].id); assert.equal(ult(X).texto, PL.TEXTOS.cambiarias); await llega(X, 'mejor otra foto de portada'); assert.equal((await suMes(X)).publicaciones[0].estado, 'reescribir');
+    Object.assign(cambio, { que: 'nada' });
+  });
+
+  await t.test('su Instagram escrito a mano: nunca se guarda sin preguntarle', async () => {
+    Object.assign(cambio, { que: 'cambio' }); const Y = '9990000121', red = async () => (await fila(Y)).redes?.instagram; candidatas = async () => ({}); await alta(Y, 'Café Luna Azul');
+    for (const x of ['Hola', 'espera']) { await llega(Y, x); if ((await fila(Y)).platica.instagram.que !== 'escribe') break; assert.equal(ult(Y).texto, PL.TEXTOS.escribe.instagram); if (x === 'Hola') continue; }
+    const Z = '9990000122'; await alta(Z, 'Café Luna Verde'); await llega(Z, 'cafelunaverde'); assert.equal((await fila(Z)).redes, null); assert.match(ult(Z).texto, /^¿Es este tu Instagram\?\nhttps:\/\/www\.instagram\.com\/cafelunaverde\/$/);
+    await llega(Z, 'creo'); assert.match(ult(Z).texto, /^¿Es este tu Instagram/); await llega(Z, 'No es ese, es lunaverde.mid'); assert.match(ult(Z).texto, /lunaverde\.mid/); await llega(Z, 'Sí, ese es mi Instagram'); assert.equal((await fila(Z)).redes.instagram, 'https://www.instagram.com/lunaverde.mid/'); assert.equal(ult(Z).texto, PL.TEXTOS.escribe.facebook);
+    await llega(Z, '¿Para qué lo quieres?'); assert.equal(ult(Z, 2).texto, PL.TEXTOS.paraQue); await llega(Z, '@lunaverdemid'); assert.match(ult(Z).texto, /^¿Es esta tu página de Facebook\?\nhttps:\/\/www\.facebook\.com\/lunaverdemid$/); await toca(Z, 'Sí'); assert.equal(ult(Z).texto, PL.TEXTOS.armando); assert.equal(await red(), undefined);
+  });
+
+  await t.test('sus primeras llegan antes de que conteste de sus redes: se le dice que se está armando y su respuesta tardía cuenta', async () => {
+    const W = '9990000123'; candidatas = async () => ({ instagram: ['https://www.instagram.com/cafetarde/'], facebook: ['https://www.facebook.com/cafetarde'] }); await alta(W, 'Café Tarde'); candidatas = async () => ({}); const b = ult(W).ids[0]; await encarga(W); await hacer(); await vuelta();
+    assert.deepEqual(suyos(W).slice(-3).map((m) => m.texto.split('\n')[0]).slice(0, 2), [PL.TEXTOS.yaArmando, PL.TEXTOS.primera]);
+    await llega(W, 'Sí', b.id); assert.equal(ult(W).texto, PL.TEXTOS.guardada); assert.equal((await fila(W)).redes.instagram, 'https://www.instagram.com/cafetarde/');
+    await llega(W, 'https://facebook.com/cafetarde.mid'); assert.equal((await fila(W)).redes.facebook, 'https://www.facebook.com/cafetarde.mid'); assert.equal((await fila(W)).platica.muestra.espera, 'gusta');
+  });
+
+  await t.test('WhatsApp falla: el video se intenta otra vez, sin repetir la frase, y a la tercera va su liga', async () => {
+    const V = '9990000124'; await hastaArmando(V, 'Café Falla'); await hacer(); sinSalir.quedan = 2; await vuelta(); assert.equal(ult(V).texto, PL.TEXTOS.primera); assert.equal((await fila(V)).platica.muestra.vistas.length, 0);
+    await vuelta(); assert.equal(ult(V).texto, PL.TEXTOS.primera); await vuelta(); assert.equal(ult(V, 2).texto, PL.TEXTOS.primera); assert.equal(suyos(V).filter((m) => m.texto === PL.TEXTOS.primera).length, 1); assert.match(ult(V).texto, /https:\/\/pub\.mx\/[\s\S]*¿Te gusta\?$/); assert.equal((await fila(V)).platica.muestra.vistas.length, 1); sinSalir.quedan = 0;
+    // Se cortó justo después de confirmar su negocio: la vuelta retoma la pregunta.
+    const S = '9990000125'; await alta(S, 'Café Corte'); await q(`UPDATE prospeccion.anuncios SET platica='{}' WHERE cel=$1`, [S]); await P.pasadaMuestra({ deps: { mandar, pedirRedes: { ligasWeb: async () => ({}), candidatas: async () => ({}) } } }); assert.equal(ult(S).texto, PL.TEXTOS.escribe.instagram); const n = suyos(S).length; await vuelta(); assert.equal(suyos(S).length, n);
+  });
+
+  await t.test('pide un cambio justo cuando se terminan de hacer: no se queda sin él', async () => {
+    const Q = '9990000126'; await hastaArmando(Q, 'Café Justo'); await hacer(); await vuelta(); await toca(Q, 'Sí'); await toca(Q, 'Sí'); await toca(Q, 'Sí'); await toca(Q, 'Sí'); await toca(Q, 'Sí'); await toca(Q, 'De una en una'); await vuelta();
+    const id = (await suMes(Q)).id; let ya = false;
+    const r = await G.preparar(id, { deps: { ...mes, oir: async () => { if (!ya && (await suMes(Q)).publicaciones.filter((p) => p.estado === 'lista').length === 30) { ya = true; await G.pedirCambio(id, { dijo: 'x', pide: 'más serio', escribe: true, en: new Date().toISOString() }, { gustan: [1, 2, 3] }); } return null; } }, log });
+    assert.ok(ya); assert.equal(r.estado, 'videos'); assert.equal((await suMes(Q)).publicaciones.filter((p) => p.estado === 'reescribir').length, 27);
+    assert.equal((await G.preparar(id, { deps: mes, log })).estado, 'listo'); assert.ok((await suMes(Q)).publicaciones.slice(3).every((p) => /corto$/.test(p.texto)));
+    // Con las 30 hechas y poco presupuesto, el cambio entra en las que alcanzan y nada se detiene.
+    await q(`UPDATE prospeccion.meses SET gasto='{"otros":1.55}' WHERE id=$1`, [id]); await q(`UPDATE prospeccion.anuncios SET estado='aprobado' WHERE cel=$1`, [Q]); await vuelta(); tg.length = 0; assert.ok(ult(Q).video); await toca(Q, 'No'); await P.pasada({ deps: { mandar } }).catch(() => {}); assert.equal((await fila(Q)).estado, 'aprobado', 'no se le mandan las 30 mientras está diciendo qué le cambiaría');
+    await llega(Q, 'mejor más alegre'); assert.equal(ult(Q).texto, PL.TEXTOS.cambiadoParte); assert.equal((await suMes(Q)).publicaciones.filter((p) => p.estado === 'reescribir').length, 5); assert.ok(tg.some((x) => /alcanza para ponerlo en 5/.test(x.text))); assert.equal((await fila(Q)).estado, 'preparando');
+  });
+
+  await t.test('le contesta alguien del equipo: el sistema se calla, sus publicaciones siguen y esperan el visto bueno', async () => {
+    const H = '9990000127'; await hastaArmando(H, 'Café Humano'); await hacer(); await vuelta(); await A.alIntervenir({ a: H, texto: 'Hola, soy Yesica', ids: ['h1'] }); const f = await fila(H); assert.equal(f.estado, 'preparando'); assert.ok(f.platica.humano); assert.ok((await suMes(H)).adelanto.suelto_en);
+    const n = suyos(H).length; tg.length = 0; await llega(H, 'gracias Yesica'); await vuelta(); assert.equal(suyos(H).length, n); assert.ok(tg.some((x) => /gracias Yesica/.test(x.text)));
   });
 
   await t.test('"ese no es mi negocio" y "ya no me interesa" valen en cualquier momento', async () => {
@@ -133,7 +185,7 @@ test('La plática del anuncio', { skip: !PG && 'sin PRUEBAS_PG_URL' }, async (t)
 
   await t.test('una pregunta suya no se pierde y no cambia nada de sus publicaciones', async () => {
     const C9 = '9990000109'; await hastaArmando(C9, 'Café Nueve'); await hacer(); await vuelta(); tg.length = 0;
-    await llega(C9, '¿Cuánto cuesta?'); assert.equal(ult(C9).texto, PL.TEXTOS.conEquipo); assert.ok(tg.some((x) => /Cuánto cuesta/.test(x.text))); assert.equal((await suMes(C9)).cambios.length, 0); await toca(C9, 'Sí'); assert.equal(ult(C9).texto, '¿Te mando la segunda?');
+    Object.assign(cambio, { que: 'pregunta' }); await llega(C9, '¿Cuánto cuesta?'); assert.equal(ult(C9).texto, PL.TEXTOS.gratis); await llega(C9, '¿Hacen menús?'); assert.equal(ult(C9).texto, PL.TEXTOS.conEquipo); assert.ok(tg.some((x) => /Hacen menús/.test(x.text))); Object.assign(cambio, { que: 'cambio' }); assert.equal((await suMes(C9)).cambios.length, 0); await toca(C9, 'Sí'); assert.equal(ult(C9).texto, '¿Te mando la segunda?');
   });
 
   await t.test('el ensayo recorre la plática solo, sin mandar nada, y no hace las otras 27', async () => {
