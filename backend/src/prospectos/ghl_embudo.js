@@ -141,8 +141,9 @@ let ultimo = null;
 export async function conciliar({ id = null } = {}) {
   if (!(await activo())) return { apagado: true };
   await migrar();
+  // Los que llegaron por el anuncio tienen su propio pipeline (anuncio_ghl.js, 31-dic-2026).
   const filas = (await pdb.q(`SELECT e.*, n.ghl_contacto, n.ghl_oportunidad, n.ghl_etapa, n.frecuencia, n.redes_pago FROM (${SQL_ETAPAS}) e JOIN prospeccion.negocios n ON n.id = e.id
-    ${id ? 'WHERE e.id = $1' : ''}`, id ? [id] : [])).rows;
+    WHERE n.anuncio_en IS NULL ${id ? 'AND e.id = $1' : ''}`, id ? [id] : [])).rows;
   const pipe = await pipeline().catch((err) => { ultimo = { error: err.message, cuando: new Date().toISOString() }; return null; });
   let hechos = 0, errores = 0;
   for (const f of filas) {

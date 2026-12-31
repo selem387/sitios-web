@@ -191,5 +191,13 @@ test('El embudo del anuncio por etapas', { skip: !PG && 'sin PRUEBAS_PG_URL' }, 
     // Se creó el contacto y no llegó la respuesta: no se da por limpio a la primera.
     G = falso(); G.falla = (m, r) => (m === 'POST' && r === '/contacts/' ? { despues: true } : null); await pide(); assert.equal((await comprueba()).crear.limpio, false); vacio();
   });
+  await t.test('el pipeline de siempre no toma a los del anuncio', async () => {
+    const E = await import('../src/prospectos/ghl_embudo.js'); process.env.PROSPECCION_GHL_EMBUDO = '1';
+    const [n] = await q(`INSERT INTO prospeccion.negocios (place_id, folio, giro, zona, nombre, estado, token, anuncio_en, opciones) VALUES ('gEmb','emb1','cafeteria','anuncio','Café Aparte','construido','tEmb',now(),'[{"letra":"A"}]') RETURNING id`);
+    await q(`INSERT INTO prospeccion.envios (negocio_id, canal, destino, paso, estado) VALUES ($1,'whatsapp','529990009999',0,'enviado')`, [n.id]);
+    const antes = globalThis.fetch; G = falso(); globalThis.fetch = G.fetch;
+    try { await E.conciliar({ id: n.id }); assert.equal(G.llamadas.filter((l) => l.ruta.startsWith('/contacts')).length, 0); await q('UPDATE prospeccion.negocios SET anuncio_en=NULL WHERE id=$1', [n.id]); await E.conciliar({ id: n.id }); assert.ok(G.llamadas.some((l) => l.m === 'POST' && l.ruta === '/contacts/'), 'los demás, igual que siempre'); }
+    finally { globalThis.fetch = antes; process.env.PROSPECCION_GHL_EMBUDO = '0'; await q('DELETE FROM prospeccion.envios WHERE negocio_id=$1', [n.id]); await q('DELETE FROM prospeccion.negocios WHERE id=$1', [n.id]); }
+  });
   await t.test('nada salió a internet', () => assert.deepEqual(salio, []));
 });

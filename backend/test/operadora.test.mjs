@@ -64,6 +64,8 @@ test('editarHtml aplica ediciones válidas, respalda el original y rechaza scrip
 test('lo que escribe un prospecto de la operadora llega al número de Intiviso', () => {
   assert.equal(numeroWa({ operadora: 'intiviso.lab@gmail.com' }), '525535753914');
   assert.notEqual(numeroWa({}), '525535753914');
+  assert.equal(numeroWa({ anuncio_wa: '5219990001111' }), '5219990001111', 'el que llegó por el anuncio le escribe al número del anuncio');
+  assert.equal(numeroWa({ anuncio_wa: '5219990001111', agencia: { wa: '6145559999' } }), '526145559999');
 });
 
 // ---- Etapa 2: WhatsApp, vendedora y pago ----

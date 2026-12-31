@@ -198,6 +198,7 @@ test('El ritmo nuevo del anuncio', { skip: !PG && 'sin PRUEBAS_PG_URL' }, async 
 
   await t.test('la leyó: por el aviso de WhatsApp, o porque contestó', async () => {
     const L = '9990000224'; await primera(L, 'Café Leído'); const v = async () => (await fila(L)).platica.muestra.vistas[0], x = (await v()).externo; assert.equal((await v()).leido, undefined);
+    assert.equal((await q('SELECT n.anuncio_wa FROM prospeccion.negocios n JOIN prospeccion.anuncios a ON a.negocio_id=n.id WHERE a.cel=$1', [L]))[0]?.anuncio_wa, '5219990001111');
     assert.equal(await PL.alLeer({ ids: ['otro'], estado: 'read' }), null); assert.equal(await PL.alLeer({ ids: [x], estado: 'delivered' }), null);
     assert.deepEqual(await PL.alLeer(PL.leerEstado({ type: 'whatsapp.message.updated', whatsappMessage: { id: x, wamid: 'z', status: 'read', readTime: '2026-12-31T18:00:00Z' } })), { id: (await fila(L)).id, n: 1 }); assert.equal((await v()).leido, '2026-12-31T18:00:00.000Z');
     const L2 = '9990000225'; await primera(L2, 'Café Toca'); await toca(L2, 'Sí'); assert.ok((await fila(L2)).platica.muestra.vistas[0].leido);

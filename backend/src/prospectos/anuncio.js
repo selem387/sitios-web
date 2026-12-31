@@ -69,6 +69,7 @@ export function migrarAnuncio() {
     ALTER TABLE prospeccion.anuncios ADD COLUMN IF NOT EXISTS recordado_en timestamptz, -- "¿Seguimos con tus publicaciones?": uno por negocio, se marca antes de mandarlo
       ADD COLUMN IF NOT EXISTS avance jsonb NOT NULL DEFAULT '{}',  -- hasta cuántas se le dijo que van: { "0": 9 } sin cambios, { "1": 3 } con el que pidió
       ADD COLUMN IF NOT EXISTS avisos jsonb NOT NULL DEFAULT '{}';  -- lo apartado y lo detenido que ya se le dijo a Sebastián
+    ALTER TABLE prospeccion.negocios ADD COLUMN IF NOT EXISTS anuncio_wa text; -- el número nuestro al que escribió: los botones de WhatsApp de sus páginas llevan ahí
     CREATE UNIQUE INDEX IF NOT EXISTS anuncios_uno ON prospeccion.anuncios (cel) WHERE estado IN (${ABIERTOS.map((x) => `'${x}'`).join(',')});
     CREATE INDEX IF NOT EXISTS anuncios_negocio ON prospeccion.anuncios (negocio_id);
     CREATE TABLE IF NOT EXISTS prospeccion.anuncios_mensajes (

@@ -84,6 +84,8 @@ export async function darDeAlta(a, lugar) {
     if (!n) throw new Error('no se pudo dar de alta');
     console.log(`[anuncio] ${a.id} alta: ${n.folio} ${n.nombre}`);
   }
+  const wa = String(a.desde || '').replace(/\D/g, '');
+  if (!a.ensayo && wa.length > 9) await pdb.q('UPDATE prospeccion.negocios SET anuncio_wa=$2 WHERE id=$1', [n.id, wa]);
   return poner(a.id, { negocio_id: n.id });
 }
 
