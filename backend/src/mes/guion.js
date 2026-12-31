@@ -438,6 +438,8 @@ export async function retocar(ps, m, pide, { pedir = pedirJSON, solo = false, ah
   // Por lo que es, no por su lugar en la lista: si se salta una, el texto de una quedaría con el video de otra. Cada respuesta es de una sola.
   const quedan = new Set(l), igualA = [(x, de) => norm(x?.tema) === norm(de.tema) && x?.angulo === de.angulo && fotos(x) === fotos(de), (x, de) => norm(x?.tema) === norm(de.tema) && ps.filter((q) => norm(q.tema) === norm(de.tema)).length === 1, (x, de, k) => l.length === ps.length && l[k] === x && fotos(x) === fotos(de)], suyas = ps.map(() => null);
   for (const es of igualA) ps.forEach((de, k) => { if (suyas[k]) return; const x = [...quedan].find((y) => y && es(y, de, k)); if (x) { suyas[k] = x; quedan.delete(x); } });
+  // En las de texto animado, lo que pidió puede ser de su cifra o de su lista.
+  const mismos = (a, b) => igual(a.cifra, b.cifra) && igual((a.items || []).join('|'), (b.items || []).join('|')), conLoSuyo = (de, e, y) => { if (de.ruta !== 'graficos') return { ...e, pantalla: y.pantalla, voz: y.voz }; const { cifra: _c, items: _i, ...b } = e; return { ...b, pantalla: y.pantalla, voz: y.voz, ...(y.cifra ? { cifra: y.cifra } : {}), ...(y.items?.length ? { items: y.items } : {}) }; };
   const nuevasFallas = (de, p, corta) => { const tenia = new Set(noPasa(de, m, { ahora, fijo: true })); return noPasa(p, m, { ahora, fijo: true }).filter((t) => !tenia.has(t) && !(corta && p.texto.length >= 25 && /debe tener de \d+ a \d+ letras/.test(t))); };
   // No pasó: se intenta una vez más diciéndole por qué; si solo la quería más corta, la acorta el código, que no inventa nada.
   const otra = async (de, motivo) => {
@@ -453,9 +455,9 @@ export async function retocar(ps, m, pide, { pedir = pedirJSON, solo = false, ah
   return Promise.all(ps.map(async (de, i) => {
     const suyo = suyas[i];
     if (!suyo) return otra(de, 'no regresó esa publicación');
-    const x = limpiar(suyo, m);
-    if (!solo && fotos(x) !== fotos(de)) { log(`retoque de "${de.tema}": cambió sus escenas`); return null; }
-    const escenas = de.escenas.map((e, k) => (solo || (igual(e.pantalla, x.escenas[k].pantalla) && igual(e.voz, x.escenas[k].voz)) ? e : { ...e, pantalla: x.escenas[k].pantalla, voz: x.escenas[k].voz })), cta = solo || ['titulo', 'accion', 'voz'].every((k) => igual(de.cta[k], x.cta[k])) ? de.cta : x.cta;
+    const x = limpiar(suyo, de.ruta && m.ruta ? { ...m, ruta: de.ruta } : m);
+    if (!solo && (de.ruta === 'graficos' ? x.escenas.length !== de.escenas.length : fotos(x) !== fotos(de))) { log(`retoque de "${de.tema}": cambió sus escenas`); return null; }
+    const escenas = de.escenas.map((e, k) => (solo || (igual(e.pantalla, x.escenas[k].pantalla) && igual(e.voz, x.escenas[k].voz) && (de.ruta !== 'graficos' || mismos(e, x.escenas[k]))) ? e : conLoSuyo(de, e, x.escenas[k]))), cta = solo || ['titulo', 'accion', 'voz'].every((k) => igual(de.cta[k], x.cta[k])) ? de.cta : x.cta;
     const p = { ...de, escenas, cta, texto: igual(x.texto, limpiar(de, m).texto) ? de.texto : x.texto, mismoVideo: cta === de.cta && escenas.every((e, k) => e === de.escenas[k]) };
     // El dueño puede quererla más corta de lo que escribimos nosotros.
     const corta = pide.some(pideCorta);
@@ -478,6 +480,7 @@ export function juntar(de, x, toca = { todo: true }) {
  * Lo nuevo pasa por las mismas revisiones que todo lo demás. pedido: lo que pidió el equipo, si lo pidió. → la publicación corregida, o null si no quedó
  */
 export async function corregir(p, m, { motivos = [], toca = { todo: true }, pedido = '', pedir = pedirJSON, log = () => {}, ahora = new Date(), parar = null } = {}) {
+  if (m.ruta && p.ruta && m.ruta !== p.ruta) m = { ...m, ruta: p.ruta }; // con sus fotos nuevas el mes cambió de ruta: esta sigue en la suya, con sus cifras y sus listas
   const partes = toca.todo ? ['lo que haga falta de las escenas, el cierre y el texto'] : [...(toca.escenas || []).map((i) => `la escena ${i + 1} (pantalla y voz)`), ...(toca.cta ? ['el cierre'] : [])], tenia = new Set(noPasa(p, m, { ahora, fijo: true })), antes = norm(textosDe(p).join(' '));
   const foto = (e) => { const f = m.fotos.find((x) => String(x.id) === String(e.foto)); return f && (f.nombre || f.que) ? `${f.nombre ? `${f.nombre}. ` : ''}${f.que || ''}` : 'sin descripción'; };
   let rechazo = '';

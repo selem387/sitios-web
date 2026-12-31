@@ -84,3 +84,11 @@ test('de qué escena habla la falla', () => {
   const p = pub(); assert.equal(A.escenaDe(p, { detalle: 'dice "chilaquiles" y se ve un pan' }), 1); assert.equal(A.escenaDe(p, { detalle: 'x', cita: 'Ven a desayunar' }), 'cta'); assert.equal(A.escenaDe(p, { detalle: 'x', cuadro: 1 }), 0); assert.equal(A.escenaDe(p, { detalle: 'se ve mal' }), null);
   assert.deepEqual(A.malOidas(p, null), [0, 1, 2, 'cta']); assert.equal(armarPieza({ ...p, tomas: { cta: 1 } }, 'dinamico', m, { voz: 'v' }).cuerpo.escenas.at(-1).emocion?.length > 5, true);
 });
+test('una de texto animado se corrige con su cifra y su lista aunque el mes ya vaya por fotos, y lo que pide el dueño también les llega', async () => {
+  const { retocar } = await import('../src/mes/guion.js'), de = pub({ ruta: 'graficos', detalle: false, escenas: [{ foto: '1', pantalla: '¿Qué *pides*?', voz: 'Todo empieza con un capuchino.' }, { foto: '1', pantalla: 'estrellas en Google', cifra: '4.8', voz: 'Cuatro punto ocho estrellas en Google.' }, { foto: '1', pantalla: 'Para el *antojo*', items: ['Capuchino', 'Croissant'], voz: 'Capuchino y croissant.' }] });
+  const responde = (x) => async (o) => ({ data: o.schema?.properties?.publicaciones ? { publicaciones: [x] } : { revision: [{ publicacion: 1, afirmaciones: [] }] } }), datos = { ...m, resenas: [], productos: ['Capuchino', 'Croissant', 'Calificación 4.8'] };
+  const g = await corregir(de, { ...datos, ruta: 'fotos' }, { motivos: ['guion: x'], toca: { escenas: [1], cta: false, todo: false }, pedir: responde({ ...de, escenas: de.escenas.map((e, i) => (i === 1 ? { ...e, pantalla: 'estrellas de sus clientes' } : e)) }), log: () => {} });
+  assert.deepEqual([g?.escenas[1].cifra, g?.escenas[1].pantalla, g?.escenas[2].items.length, g?.ruta], ['4.8', 'estrellas de sus clientes', 2, 'graficos']);
+  const [r] = await retocar([de], { ...datos, ruta: 'fotos' }, ['quita el croissant, ya no lo vendemos'], { pedir: responde({ ...de, escenas: de.escenas.map((e, i) => (i === 2 ? { ...e, foto: '3', items: ['Capuchino', 'Pastel'], voz: 'Capuchino y pastel.' } : { ...e, foto: '3' })) }), log: () => {} });
+  assert.deepEqual(r?.escenas[2].items, ['Capuchino', 'Pastel']); assert.deepEqual([r.mismoVideo, r.escenas[2].foto, r.escenas[1].cifra], [false, '1', '4.8']);
+});

@@ -285,9 +285,10 @@ const conSuEstilo = (p, m, junto = []) => { p.formato = repartir([p], { fotos: m
 /** Cambió su foto o su acomodo, no sus palabras: el guion que ya aprobó el revisor sigue aprobado. */
 const sinTocarGuion = (p, cambio) => { const paso = pasoGuion(p), r = cambio(); if (paso && p.revisor.guion) p.revisor.guion = huella(p); return r; };
 
-/** En un video de texto animado: otra foto de detalle que sí muestre lo que dice la escena donde sale o, si no hay, ninguna. Cambia p. */
-function otroDetalle(p, m, junto = []) {
-  const i = Math.max(0, conFotoDe(p)), e = p.escenas[i], otra = otraFoto(p, i, m, { cita: `${e.pantalla} ${e.voz}` });
+/** En un video de texto animado: otra foto de detalle que sí muestre lo que dice la escena donde sale o, si no hay, ninguna. No la que llevan las de al lado (pubs). Cambia p. */
+function otroDetalle(p, m, pubs, junto = []) {
+  const cerca = new Set(pubs.filter((x) => x !== p && x.detalle && Math.abs(x.n - p.n) < DISTANCIA).map((x) => String(x.escenas?.[0]?.foto)));
+  const i = Math.max(0, conFotoDe(p)), e = p.escenas[i], otra = otraFoto(p, i, { ...m, fotos: m.fotos.filter((x) => !cerca.has(String(x.id))) }, { cita: `${e.pantalla} ${e.voz}` });
   for (const x of p.escenas) { x.no_va = [...new Set([...(x.no_va || []), String(e.foto)])]; if (otra) x.foto = String(otra.id); delete x.encuadre; }
   p.detalle = Boolean(otra); delete p.vista; delete p.portada; conSuEstilo(p, m, junto);
 }
@@ -1076,7 +1077,7 @@ export async function preparar(id, { log = (t) => console.log(`[mes] ${t}`), dep
           delete anotacion(p).mudo;
           const fallas = r.aprobada ? [] : fallasDe(r), quedan = p.ruta === 'graficos' ? fallas.filter((x) => x.causa !== 'foto') : fallas;
           // En un video de texto animado la foto es un detalle: si es de otra cosa se cambia ella (o sale sin ninguna), no la frase, y el guion queda aprobado (31-dic-2026).
-          if (quedan.length < fallas.length) { otroDetalle(p, m, conEllas(p, 'formato')); L(`${p.n} su foto era de otra cosa: ${p.detalle ? `va con la ${p.escenas[0].foto}` : 'va sin foto'}`); }
+          if (quedan.length < fallas.length) { otroDetalle(p, m, f.publicaciones, conEllas(p, 'formato')); L(`${p.n} su foto era de otra cosa: ${p.detalle ? `va con la ${p.escenas[0].foto}` : 'va sin foto'}`); }
           if (r.aprobada || (fallas.length && !quedan.length)) anotacion(p).guion = huella(p);
           else if (!rechazar(p, quedan.length < fallas.length ? quedan.map((x) => `${x.criterio}: ${x.detalle}`) : r.motivos, 'guion', { fallas: quedan })) noSale(p);
           L(`${p.n} guion ${pasoGuion(p) ? 'aprobado' : `rechazado: ${r.motivos.join('; ')}`} por el revisor | ${p.objetivo || ''}${pasoGuion(p) ? '' : ` | ${p.estado}`}`);

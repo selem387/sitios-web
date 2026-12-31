@@ -45,3 +45,8 @@ test('al escribir: con fotos, cada publicación sabe cuáles son las suyas; con 
   const idea = { n: 1, angulo: 'producto', tipo: 'producto', tema: 'platillo 7 a media tarde', idea: 'x', concreto: 'platillo 7', cita: 'plato número 7', fotos: ['7'], puntos: 80 }, encargo = (ruta) => { const f = fila({ elegidas: [idea], reservas: [] }, { ...m, ruta }); return f.encargo(f.tomar(1)); };
   const conFotos = /sus fotos: (\d+), (\d+), (\d+)\. Escribe cada escena para la suya/.exec(encargo('fotos')); assert.equal(conFotos[1], '7'); assert.equal(new Set(conFotos.slice(1, 4)).size, 3); assert.match(encargo('graficos'), /la foto no importa/); assert.match(encargo(undefined), /fotos donde se ve: 7/);
 });
+test('con pocas fotos, la de detalle es una de lo que habla esa publicación si la hay, sin juntar la misma', () => {
+  const l = [foto(1, { nombre: 'latte con espuma', que: 'taza blanca' }), foto(2, { nombre: 'croissant relleno', que: 'plato' }), foto(3, { nombre: 'terraza', que: 'mesas' }), foto(4, { nombre: 'chilaquiles verdes', que: 'plato' })], dice = ['El croissant de siempre', 'Unos chilaquiles', 'Llueve y ya', 'Tu latte', 'Otro croissant', 'Más chilaquiles'];
+  const ps = dice.map((t, i) => ({ n: i + 1, ruta: 'graficos', escenas: [{ foto: '1', pantalla: 'Hoy', voz: t }, { foto: '1', pantalla: 'x', voz: 'y' }] })); R.ponerDetalle(ps, l);
+  assert.deepEqual([0, 1, 3, 4, 5].map((i) => ps[i].detalle && ps[i].escenas[0].foto), ['2', '4', '1', '2', '4']);
+});
