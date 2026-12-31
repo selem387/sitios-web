@@ -196,6 +196,11 @@ registerIapropRoutes(app);
 if (process.env.NODE_ENV !== 'test') (await import('./panel/auto_publicar.js')).iniciarAutoPublicar();
 if (process.env.NODE_ENV !== 'test') (await import('./semillas/index.js')).iniciarSemillas();
 registerProspectosRoutes(app);
+// El embudo del anuncio por etapas (31-dic-2026): la página para verlo y, con el interruptor 'anuncio_ghl' (apagado), su pipeline en GoHighLevel.
+if (process.env.PROSPECCION_DATABASE_URL) {
+  (await import('./prospectos/anuncio_etapas_pagina.js')).registrarEtapas(app);
+  if (process.env.NODE_ENV !== 'test') (await import('./prospectos/anuncio_ghl.js')).iniciar();
+}
 registerSenalesRoutes(app);
 registerCalendarioRoutes(app, wrap);
 // Los calendarios de clientes que no vienen de Prospectos (calendario/clientes.js): se guardan al arrancar, sin tocar lo que el dueño ya decidió.
