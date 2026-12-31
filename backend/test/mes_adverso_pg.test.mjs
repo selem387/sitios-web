@@ -83,6 +83,25 @@ test('Meses del anuncio, casos difíciles', { skip: !PG && 'sin PRUEBAS_PG_URL' 
     for (const cuantas of [1, 2]) { const v = mundo({ cuantas }), id = await suMes(await negocio()); await hacer(id, v); const f = await fila(id); assert.deepEqual([f.estado, f.ruta?.cual, cuenta(f, 'lista')], ['listo', 'graficos', 30], `${cuantas}: ${f.error}`); const con = f.publicaciones.filter((p) => p.detalle).map((p) => p.n); assert.ok(con.length >= 7 && con.length <= 16); }
     const v = mundo({ cuantas: 2 }), n = await negocio(); await q('UPDATE prospeccion.negocios SET anuncio_en=NULL WHERE id=$1', [n.id]); const id = await suMes(n); await hacer(id, v); assert.match((await fila(id)).error, /solo tiene 2 fotos/);
   });
+  await t.test('el tope de 1.75 no se rebasa aunque todo falle al mismo tiempo cuando ya queda poco, y siempre avanza hasta donde alcanza', async () => {
+    const { TOPE_CALENDARIO, topeDe, dolares } = await import('../src/prospectos/anuncio_gasto.js'), tope = topeDe({}), mal = (l, r) => no(`${l[Math.floor(r() * l.length)]}: x`);
+    for (let k = 0; k < 20; k++) {
+      let x = [11 + k * 97, 3 + k * 131][k % 2]; const r = () => (x = (x * 16807) % 2147483647) / 2147483647, v = mundo(), D = v.deps, corrige = D.corregir, pieza = D.pieza, ya = new Set(), paga = async (ms, usd) => { await espera(ms); v.usd += usd; };
+      // Lo más que ha costado cada cosa: dos vueltas de quien redacta, dos segundas lecturas del guion.
+      D.corregir = async (...a) => { await paga(9, 0.047); return corrige(...a); }; D.revisarGuion = async () => { const f = r() < 0.45; await paga(5, f ? 0.033 : 0.0021); return f ? mal(['gancho', 'cierre', 'concreta'], r) : si; };
+      D.pieza = async (...a) => { await paga(12, 0.0085); return pieza(...a); }; D.revisarPieza = async () => { const f = r() < 0.6; await paga(6, f ? 0.0085 : 0.0047); return f ? mal(['gancho', 'cierre', 'voz', 'legible', 'objetivo'], r) : si; };
+      D.escribir = ((e) => async (...a) => { const o = await e(...a); v.usd += 0.9 + k * 0.034; return o; })(D.escribir);
+      const id = await suMes(await negocio()), frenar = (g) => (v.usd + dolares({ otros: g.otros }) > tope ? 'pasó de su tope de 1.75 USD' : null);
+      let f; for (let i = 0; i < 6 && !(v.usd > tope) && !['listo', 'error'].includes(f?.estado) && !f?.detenido; i++) { await hacer(id, v, { frenar }); f = await fila(id); }
+      assert.ok(v.usd <= TOPE_CALENDARIO, `con ${(0.9 + k * 0.034).toFixed(2)} de arranque llegó a ${v.usd.toFixed(3)}`); assert.ok(v.usd > tope || f.detenido || ['listo', 'error'].includes(f.estado), `se quedó atorado en ${v.usd.toFixed(3)}: ${f.estado} ${f.error}`);
+    }
+  });
+  await t.test('al escribir y al retocar también se cuida: se deja de pedir antes del tope, y cerca de él los retoques van de uno en uno', async () => {
+    const v = mundo(), D = v.deps, vueltas = []; let topados = 0; D.escribir = async (m, o) => { vueltas.push(o.cuantas); for (let i = 0; i < 40; i++) { if (o.parar()) { topados++; break; } v.usd += 0.14; } return { publicaciones: [] }; };
+    const id = await suMes(await negocio()), frenar = (g) => (v.usd + (g.otros || 0) > 1.67 ? 'pasó de su tope de 1.75 USD' : null); await hacer(id, v, { frenar }).catch(() => {}); assert.equal(topados, 1); assert.ok(v.usd <= 1.75, `escribiendo llegó a ${v.usd.toFixed(2)}`);
+    const w = mundo(), otro = await suMes(await negocio()), tandas = []; w.usd = 0; const f2 = (g) => (w.usd + (g.otros || 0) > 1.67 ? 'pasó de su tope de 1.75 USD' : null); await hacer(otro, w); w.usd = 1.42; w.deps.retocar = async (ps) => { tandas.push(ps.length); w.usd += ps.length > 1 ? 0.146 : 0.055; return ps.map((p) => ({ ...p, texto: `${p.texto} más`, mismoVideo: true })); };
+    await G.pedirCambio(otro, { dijo: 'x', pide: 'más corto', escribe: true, solo_texto: true, en: 'x' }); await hacer(otro, w, { frenar: f2 }).catch(() => {}); assert.ok(tandas[0] === 4 && tandas.at(-1) === 1, tandas.join()); assert.ok(w.usd <= 1.75, `retocando llegó a ${w.usd.toFixed(2)}`);
+  });
   await t.test('dos negocios a la vez: un solo video en marcha entre los dos, y ninguno se mezcla', async () => {
     let van = 0, mas = 0; const uno = mundo(), dos = mundo({ cuantas: 4 }); for (const v of [uno, dos]) { const p = v.deps.pieza; v.deps.pieza = async (...a) => { van++; mas = Math.max(mas, van); const r = await p(...a); van--; return r; }; }
     const a = await suMes(await negocio('Pan & Koffee')), b = await suMes(await negocio()); await Promise.all([hacer(a, uno), hacer(b, dos)]); const [f, g] = [await fila(a), await fila(b)];

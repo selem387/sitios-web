@@ -775,8 +775,12 @@ export async function preparar(id, { log = (t) => console.log(`[mes] ${t}`), dep
     deps = conMedidor(deps, f.gasto);
     // Con cuánto de lo que pidió el dueño se escribió cada una: así se sabe cuáles hay que poner al día (alDiaConCambios).
     for (const k of ['escribir', 'escribirIdeas']) { const de = deps[k]; deps[k] = async (mat, o = {}) => { const c = f.cambios.length, marca = (l) => (c ? l.map((p) => ({ ...p, cambios: c })) : l), r = await de(mat, o.alGuardar ? { ...o, alGuardar: (l) => o.alGuardar(marca(l)) } : o); return r && { ...r, publicaciones: marca(r.publicaciones || []) }; }; }
-    const aire = { videos: 0, revisiones: 0 }; // lo que va en camino y todavía no se anota en el gasto (porTurnos)
-    const parar = () => frenar?.(aire.videos || aire.revisiones ? conLoQueVa(f.gasto, aire) : f.gasto) || null, seguimos = () => { const x = parar(); if (x) throw new Error(x); };
+    const aire = { videos: 0, revisiones: 0, correcciones: 0, guiones: 0 }; // lo que va en camino y todavía no se anota en el gasto (porTurnos)
+    // En los del anuncio se corrige y se revisa mientras se hace otro video: con el tope cerca, varias a la vez llegaron a 1.81 en la simulación (31-dic-2026).
+    if (anuncio) for (const [k, que] of [['corregir', 'correcciones'], ['revisarGuion', 'guiones']]) { const de = deps[k]; deps[k] = async (...a) => { aire[que] += 1; try { return await de(...a); } finally { aire[que] -= 1; } }; }
+    const parar = (mas = null) => frenar?.(mas || Object.values(aire).some(Boolean) ? conLoQueVa(f.gasto, mas ? Object.fromEntries(Object.entries(aire).map(([k, v]) => [k, v + (mas[k] || 0)])) : aire) : f.gasto) || null, seguimos = () => { const x = parar(); if (x) throw new Error(x); };
+    // Escribir va en dos carriles y cada vuelta puede costar 14 centavos: se deja de escribir un poco antes del tope.
+    const cercaDelTope = () => parar({ correcciones: 2 });
     const edb = await import('../entrevista/db.js');
     const e = n.entrevista_id ? await edb.obtener(n.entrevista_id).catch(() => null) : null;
     const { de, m } = await materialDelMes(n, deps);
@@ -860,7 +864,7 @@ export async function preparar(id, { log = (t) => console.log(`[mes] ${t}`), dep
         const conIdeas = await (deps.conIdeas || (async () => (await import('../prospectos/automaticos.js')).encendido('ideas')))();
         const redacta = (o) => (conIdeas ? deps.escribirIdeas(m, { ...o, ...(adelanto ? { deMes: delMes } : {}), plan: f.ideas, alPlan: async (x) => { f.ideas = x; await pdb.q('UPDATE prospeccion.meses SET ideas=$2 WHERE id=$1', [f.id, JSON.stringify(x)]); } }) : (deps.escribir || escribir)(m, o));
         for (let v = 0; v < 3 && antes.length + r.publicaciones.length < total; v++) {
-          const van = [...antes, ...r.publicaciones], x = await redacta({ cuantas: total - van.length, previas: van, log: L, pesos: await conPesos(),
+          const van = [...antes, ...r.publicaciones], x = await redacta({ cuantas: total - van.length, previas: van, log: L, pesos: await conPesos(), ...(anuncio ? { parar: cercaDelTope } : {}),
             alGuardar: async (l) => { f.publicaciones = [...van, ...l].map((p) => ({ estado: 'pendiente', ...p })); await guardar(f); seguimos(); } });
           if (!x.publicaciones.length) break;
           r.publicaciones.push(...x.publicaciones);
@@ -925,7 +929,7 @@ export async function preparar(id, { log = (t) => console.log(`[mes] ${t}`), dep
         await guardar(f);
         const x = parar(); if (x) throw new Error(x);
       };
-      const r = await escribe(m, { cuantas: van.length, previas, nota: van[0].nota, log: L, alGuardar: poner, parar }).catch((e) => { L(`en lote: ${e.message}`); return null; });
+      const r = await escribe(m, { cuantas: van.length, previas, nota: van[0].nota, log: L, alGuardar: poner, parar: anuncio ? cercaDelTope : parar }).catch((e) => { L(`en lote: ${e.message}`); return null; });
       if (r) await poner(r.publicaciones);
       for (const p of van) delete p.en_lote;
       const nuevas = van.filter((p) => p.estado === 'pendiente'), junto = ponerDetalle(f.publicaciones, m.fotos) && nuevas.some((p) => p.primera) ? f.publicaciones.filter((p) => p.primera && p.formato && !nuevas.includes(p)).map((p) => p.formato) : [], formatos = repartir(nuevas, { fotos: m.fotos.length, desde: n.id % 24, caras: porId(m.fotos), junto });
@@ -937,8 +941,10 @@ export async function preparar(id, { log = (t) => console.log(`[mes] ${t}`), dep
       const vio = f.cambios.at(-1)?.vio, van = f.publicaciones.filter((p) => p.retoca && p.estado === 'reescribir' && !p.revisor?.sigue).sort((x, y) => (y.n === vio) - (x.n === vio)), clase = (p) => `${p.retoca.cambios || 0}-${p.cambios || 0}`;
       const tandas = Object.values(Object.groupBy(van, clase)).flatMap((l) => Array.from({ length: Math.ceil(l.length / 4) }, (_, i) => l.slice(i * 4, i * 4 + 4)));
       let quedan = f.cambios.at(-1)?.rehacer ?? Infinity; // a cuántas les alcanza para hacer otro video
-      for (const l of tandas) {
+      for (let t = 0; t < tandas.length; t++) {
         if (parar()) return;
+        if (anuncio && tandas[t].length > 1 && parar({ correcciones: 3 })) tandas.splice(t, 1, ...tandas[t].map((p) => [p])); // cada una que no queda se pide otra vez: cerca del tope van de una en una
+        const l = tandas[t];
         await conTono();
         // Lo que se pidió hasta que se marcaron; si pide algo más mientras tanto, entra en la siguiente vuelta.
         const pide = f.cambios.slice(l[0].retoca.cambios || 0, l[0].cambios || 0), textos = pide.filter((c) => c.escribe).map((c) => c.pide), o = { solo: pide.every((c) => c.solo_texto), log: L }, pedir = (ps) => deps.retocar(ps.map((p) => p.retoca), m, textos, o).catch((x) => { L(`retoque: ${x.message}`); return []; });
@@ -962,7 +968,7 @@ export async function preparar(id, { log = (t) => console.log(`[mes] ${t}`), dep
     /** Lo que falló, corregido sobre la misma publicación: su idea, su tema y sus fotos se quedan (arreglo.js). → false si hay que parar */
     const corrige = async (p) => {
       const { motivos, toca, causa } = p.corrige;
-      const g = await deps.corregir(p, conFecha(m, p), { motivos, toca, pedido: p.revisor?.pedido || '', parar, log: L }); // si la IA no contesta, se sigue después: no es que no haya salido
+      const g = await deps.corregir(p, conFecha(m, p), { motivos, toca, pedido: p.revisor?.pedido || '', parar: () => parar(anuncio ? { correcciones: -1 } : null), log: L }); // si la IA no contesta, se sigue después: no es que no haya salido
       if (!g && parar()) return false; // se acabó el tope a media corrección: se queda esperando
       if (g) {
         Object.assign(p, g, { estado: 'pendiente' }, p.queda ? { texto: p.queda, fijo: true } : {}); for (const k of ['corrige', 'queda', 'pantallas']) delete p[k]; p.nota = null; delete anotacion(p).sigue;
@@ -1067,7 +1073,8 @@ export async function preparar(id, { log = (t) => console.log(`[mes] ${t}`), dep
         if (!van.length) return null;
         const alto = parar(), mudas = []; let sin = false;
         if (alto) return alto;
-        for (let i = 0; i < van.length; i += REVISA_A_LA_VEZ) await Promise.all(van.slice(i, i + REVISA_A_LA_VEZ).map(async (p) => {
+        // Con el tope cerca se leen de uno en uno, y antes de cada tanda se vuelve a mirar.
+        for (let i = 0, k; i < van.length && !(i && anuncio && parar()); i += k) { k = anuncio && parar({ guiones: REVISA_A_LA_VEZ }) ? 1 : REVISA_A_LA_VEZ; await Promise.all(van.slice(i, i + k).map(async (p) => {
           p.objetivo = objetivoDe(p, m);
           if (p.anterior && p.anterior.texto === p.texto) p.fijo = true;
           // Los escritos a mano ya los revisó una persona.
@@ -1081,7 +1088,7 @@ export async function preparar(id, { log = (t) => console.log(`[mes] ${t}`), dep
           if (r.aprobada || (fallas.length && !quedan.length)) anotacion(p).guion = huella(p);
           else if (!rechazar(p, quedan.length < fallas.length ? quedan.map((x) => `${x.criterio}: ${x.detalle}`) : r.motivos, 'guion', { fallas: quedan })) noSale(p);
           L(`${p.n} guion ${pasoGuion(p) ? 'aprobado' : `rechazado: ${r.motivos.join('; ')}`} por el revisor | ${p.objetivo || ''}${pasoGuion(p) ? '' : ` | ${p.estado}`}`);
-        }));
+        })); }
         for (const p of mudas) if (!await rendirse(p)) sin = true;
         await guardar(f);
         if (sin) return SIN_REVISOR;
