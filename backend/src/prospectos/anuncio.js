@@ -21,6 +21,7 @@ import * as pdb from './db.js';
 import { encendido } from './automaticos.js';
 import { buscarEnGoogle, donde, elegir } from './anuncio_lugares.js';
 import { medirTodo } from '../medidor.js';
+import { dejarDe } from './anuncio_gasto.js';
 import { aTiempo, guardarFoto, ponerRedes, quitarRedes, redesDe, yaEsTodo } from './anuncio_material.js';
 import { buscarAntes, conBotones, conLista, contestarMuestra, contestarRedes, empezarRedes, enRedes, esNo, esSi, idDe, olvidarAntes, repetirAbierta, TEXTOS, tocoDe, yaLasVio } from './anuncio_platica.js';
 
@@ -198,6 +199,9 @@ export function cualEligio(texto, l) {
   return van.length === 1 ? van[0][0] : null;
 }
 
+/** Una frase corta que solo pregunta el precio. "Café Precio Justo" no lo es. */
+const PREGUNTA_PRECIO = /^(?:(?:hola|oye|disculpa|perdon|pero|y|ok|si|aja) )*(?:(?:que |cual es (?:el |su )?)?(?:precio|costo)s?|(?:esto |eso )?(?:cuanto|en cuanto|a cuanto|como cuanto)\b.{0,40}|(?:esto |eso )?(?:tiene|tienen|lleva) (?:algun )?(?:costo|precio)|(?:es|esto es|de verdad es|si es) gratis|(?:hay|tengo) que pagar.{0,20}|(?:me )?cobran?(?: algo)?)$/;
+
 /* ---------------- Mensajes que llegan ---------------- */
 
 export const abierto = (cel, { ensayo = false } = {}) => uno(`SELECT * FROM prospeccion.anuncios WHERE cel=$1 AND ensayo=$2 AND estado = ANY($3) AND NOT (estado IN ('nombre','elegir','persona') AND coalesce(ultimo_entrante, creado) < now() - $4::int * interval '1 day') ORDER BY id DESC LIMIT 1`, [cel, ensayo, ABIERTOS, DIAS_ESPERA]);
@@ -263,7 +267,7 @@ const trasRecordatorio = async (a) => Boolean(a.recordado_en) && (await uno(`SEL
 async function contestar(a, m, aj, { mandar, pedir = null, buscar = buscarEnGoogle, avisar = null, bajar = null, conFotosNuevas = null, redes = {} }) {
   const T = textosDe(a.giro), di = (t) => decirle(a, t, mandar), unaVez = async (t, minutos) => ((await yaSeLeDijo(a, t, minutos)) ? null : di(t)), P = () => import('./anuncio_produccion.js');
   const avisa = async (t) => (avisar || (await P()).avisarle)(a, t), escribio = async (t) => avisa(await (await P()).textoEscribio(a, t));
-  const persona = (motivo) => aPersona(a, motivo, { mandar, avisar, decir: true }), haciendo = ['preparando', 'revisar', 'aprobado', 'enviando'].includes(a.estado);
+  const persona = (motivo) => { if (haciendo) dejarDe(a.negocio_id); return aPersona(a, motivo, { mandar, avisar, decir: true }); }, haciendo = ['preparando', 'revisar', 'aprobado', 'enviando'].includes(a.estado);
 
   // Su foto se guarda en cualquier momento: la liga de WhatsApp caduca. Lo que escribió con ella se atiende como un mensaje más.
   if (haciendo) await yaLasVio(a);
@@ -293,7 +297,7 @@ async function contestar(a, m, aj, { mandar, pedir = null, buscar = buscarEnGoog
   // Dijo que sí y luego tocó "No" en "¿Ese es tu negocio?": se detiene, para no hacerle el de otro.
   const tocado = tocoDe(a, m);
   if (haciendo && tocado?.[0] === 'neg') return tocado[1] === 'no' && !a.platica?.muestra?.vistas?.length ? persona('primero dijo que sí era su negocio y después tocó "No"') : null;
-  const adios = async () => { olvidarAntes(a); await poner(a.id, { estado: 'no_quiere', motivo: 'dijo que no' }); await avisa(`Del anuncio, ${a.opciones?.[0]?.nombre || a.dicho}: ya no quiere que se le escriba. Dijo: "${texto.slice(0, 200)}"`); return di(T.adios); };
+  const adios = async () => { olvidarAntes(a); if (haciendo) dejarDe(a.negocio_id); await poner(a.id, { estado: 'no_quiere', motivo: 'dijo que no' }); await avisa(`Del anuncio, ${a.opciones?.[0]?.nombre || a.dicho}: ya no quiere que se le escriba. Dijo: "${texto.slice(0, 200)}"`); return di(T.adios); };
   // Contesta al recordatorio: "sí" u "ok" es que sigue, no la respuesta a "¿Ese es tu negocio?". Se le repite lo que tenía pendiente. "No" es que ya no.
   if (!m.payload && !m.imagen && a.estado !== 'persona' && await trasRecordatorio(a)) {
     if (noQuiere(texto) || esNo(texto)) return adios();
@@ -336,11 +340,13 @@ async function contestar(a, m, aj, { mandar, pedir = null, buscar = buscarEnGoog
     const mio = await uno(`UPDATE prospeccion.anuncios SET avisado_en=now() WHERE id=$1 AND (avisado_en IS NULL OR avisado_en < now() - interval '6 hours') RETURNING id`, [a.id]);
     return mio ? di(T.seguimos) : null;
   }
-  if (/^\(mandó una nota de voz\)$/.test(texto)) return di(T.escribelo);
+  if (/^\(mandó una nota de voz\)$/.test(texto)) return di(a.estado === 'elegir' ? TEXTOS.escribelo : T.escribelo);
   if (a.estado === 'elegir') {
     if (van && !quitarRedes(texto)) return unaVez(T.graciasRed(van.instagram ? 'Instagram' : 'Facebook'));
     const toco = tocoDe(a, m);
     if (toco && toco[0] !== 'neg') return null;
+    // "¿Cuánto cuesta?" aquí es lo más común: se le contesta y se le repite la pregunta, sin gastarle un intento (31-dic-2026; a la segunda pasaba a una persona).
+    if (!toco && PREGUNTA_PRECIO.test(plano(sinRedes))) { await di(TEXTOS.gratis); return di(pregunta(a, T, a.opciones)); }
     const uno1 = a.opciones?.length === 1, i = toco ? (toco[1] === 'no' ? -1 : Number(toco[1])) : uno1 && esSi(sinRedes) ? 0 : uno1 && esNo(sinRedes) ? -1 : cualEligio(sinRedes, a.opciones || []);
     if (i >= 0 && i !== null && a.opciones[i]) return preparar(a, a.opciones[i], { di, redes });
     // Dijo que ninguno, o contestó con otro nombre: se busca otra vez, y a la segunda lo ve una persona.

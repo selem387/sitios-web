@@ -25,7 +25,7 @@ import { DOMINIOS } from './correos.js';
 import { ajustes, alLlegar, aPersona, decirle, enOrden, leToca, migrarAnuncio, poner, RECORDATORIO, uno } from './anuncio.js';
 import { abiertaDe, conBotones, conversando, darVisto, idDe, PRIMERAS, retomarRedes, seguro, TEXTOS, vueltaMuestra } from './anuncio_platica.js';
 import { pasarFotos, suyasEn } from './anuncio_material.js';
-import { dolares, topeDe } from './anuncio_gasto.js';
+import { dolares, seguirCon, topeDe } from './anuncio_gasto.js';
 
 export const PUBLICACIONES = 30, MINIMO_PUBLICACIONES = 24, MINIMO_PAGINAS = 4, REPASOS = 2, FALLOS = 3;
 /** Dólares que cuestan las 30 publicaciones de un negocio, con sus videos: Tinoc Café, 0.96 (27-dic-2026). La primera sola lleva además mirar sus fotos y escoger las
@@ -43,7 +43,7 @@ export async function avisarle(a, texto, botones = null) {
   if (a.ensayo) return console.log(`[ensayo anuncio] a Sebastián le llegaría: ${texto.replace(/\n+/g, ' / ')}${botones ? ` [${botones.flat().map((b) => b.text).join('] [')}]` : ''}`);
   try {
     const T = await import('./telegram_revision.js'), [chat] = T.revisionActivo() ? await chatsSuyos() : [];
-    if (!chat) return console.log(`[anuncio] (sin Telegram) ${texto.replace(/\n+/g, ' / ').slice(0, 400)}`);
+    if (!chat) return console.log(`[anuncio] (sin Telegram) ${texto.replace(/\n+/g, ' / ').replace(/\+?\d[\d ()-]{7,}\d/g, '(número)').slice(0, 400)}`);
     return await T.tgRevision('sendMessage', { chat_id: chat, text: texto.slice(0, 3900), disable_web_page_preview: true, ...(botones ? { reply_markup: { inline_keyboard: botones } } : {}) });
   } catch (e) { console.error('[anuncio] aviso', a.id, e.message); return null; }
 }
@@ -71,7 +71,11 @@ export async function darDeAlta(a, lugar) {
   let n = await leer();
   if (n) {
     const no = await yaLoTeniamos(n);
+    // Dos celulares del mismo negocio (31-dic-2026): si los dos siguieran, el segundo se quedaría con su número y lo que el primero escriba ya no lo contestaría nadie.
+    const otro = no ? null : await uno(`SELECT 1 FROM prospeccion.anuncios WHERE negocio_id=$1 AND id<>$2 AND ensayo=$3 AND cel<>$4 AND estado IN ('preparando','revisar','aprobado','enviando')`, [n.id, a.id, a.ensayo, a.cel]);
+    if (otro) { await aPersona(a, `sus publicaciones ya se le están haciendo desde otro celular a ${n.nombre}. Confirma con quién seguir`); return uno('SELECT * FROM prospeccion.anuncios WHERE id=$1', [a.id]); }
     if (no) { a = await poner(a.id, { negocio_id: n.id }); await aPersona(a, no); return uno('SELECT * FROM prospeccion.anuncios WHERE id=$1', [a.id]); }
+    seguirCon(n.id);
     await pdb.q(`UPDATE prospeccion.negocios SET anuncio_en=coalesce(anuncio_en, now()), celular=coalesce($2, celular) WHERE id=$1`, [n.id, a.ensayo ? null : a.cel]);
     console.log(`[anuncio] ${a.id} ya estaba en la base: ${n.folio} ${n.nombre}`);
   } else {
@@ -439,12 +443,13 @@ export async function recordar({ D, prendido = true, pruebas = [], ahora = new D
 /** Se atienden todos. Al pasar de avisar_desde (20) en un día de Mérida se le dice a Sebastián, con lo que llevan gastado, y otra vez cada tantos más. */
 export async function decirMuchos(ahora = new Date(), { avisar = avisarle } = {}) {
   const { avisar_desde: cada } = await ajustes(), dia = new Date(+ahora - MERIDA_MS).toISOString().slice(0, 10), desde = new Date(Date.parse(`${dia}T00:00:00Z`) + MERIDA_MS);
-  const { n } = await uno('SELECT count(*)::int AS n FROM prospeccion.anuncios WHERE NOT ensayo AND creado >= $1 AND creado <= $2', [desde, ahora]), van = Math.floor((n - 1) / cada);
+  const { n } = await uno('SELECT count(DISTINCT cel)::int AS n FROM prospeccion.anuncios WHERE NOT ensayo AND creado >= $1 AND creado <= $2', [desde, ahora]), van = Math.floor((n - 1) / cada);
   if (van < 1) return null;
   const mio = await uno(`INSERT INTO prospeccion.config (clave, valor) VALUES ($1,$2) ON CONFLICT (clave) DO UPDATE SET valor=EXCLUDED.valor, actualizado=now() WHERE prospeccion.config.valor::int < EXCLUDED.valor::int RETURNING clave`, [`anuncio_muchos_${dia}`, String(van)]);
   if (!mio) return null;
   const l = (await pdb.q(`SELECT a.gasto, (SELECT m.gasto FROM prospeccion.meses m WHERE m.negocio_id=a.negocio_id ORDER BY m.mes DESC LIMIT 1) AS mes FROM prospeccion.anuncios a WHERE NOT a.ensayo AND a.creado >= $1 AND a.creado <= $2`, [desde, ahora])).rows, usd = l.reduce((t, x) => t + dolares(x.gasto) + (x.mes ? dolares(x.mes) : 0), 0);
-  await avisar({}, `Del anuncio: hoy van ${n} negocios que escribieron y llevan gastados ${usd.toFixed(2)} dólares. Se atienden todos, uno tras otro, y cada uno sigue con su tope.`);
+  const dijo = await avisar({}, `Del anuncio: hoy van ${n} negocios que escribieron y llevan gastados ${usd.toFixed(2)} dólares. Se atienden todos, uno tras otro, y cada uno sigue con su tope.`);
+  if (dijo === null) { await pdb.q('UPDATE prospeccion.config SET valor=$2 WHERE clave=$1 AND valor=$3', [`anuncio_muchos_${dia}`, String(van - 1), String(van)]); return null; } // Telegram falló: en la siguiente vuelta otra vez
   return n;
 }
 
