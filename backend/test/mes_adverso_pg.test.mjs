@@ -102,6 +102,10 @@ test('Meses del anuncio, casos difíciles', { skip: !PG && 'sin PRUEBAS_PG_URL' 
     const w = mundo(), otro = await suMes(await negocio()), tandas = []; w.usd = 0; const f2 = (g) => (w.usd + (g.otros || 0) > 1.67 ? 'pasó de su tope de 1.75 USD' : null); await hacer(otro, w); w.usd = 1.42; w.deps.retocar = async (ps) => { tandas.push(ps.length); w.usd += ps.length > 1 ? 0.146 : 0.055; return ps.map((p) => ({ ...p, texto: `${p.texto} más`, mismoVideo: true })); };
     await G.pedirCambio(otro, { dijo: 'x', pide: 'más corto', escribe: true, solo_texto: true, en: 'x' }); await hacer(otro, w, { frenar: f2 }).catch(() => {}); assert.ok(tandas[0] === 4 && tandas.at(-1) === 1, tandas.join()); assert.ok(w.usd <= 1.75, `retocando llegó a ${w.usd.toFixed(2)}`);
   });
+  await t.test('la primera sola, con dos fotos: sale con su foto, y al soltarla siguen las demás', async () => {
+    const v = mundo({ cuantas: 2 }), n = await negocio(), id = await suMes(n, 1); let f = await hacer(id, v); assert.deepEqual([f.estado, f.publicaciones.length, f.publicaciones[0].estado, f.publicaciones[0].detalle, v.pedidas.length], ['adelanto', 1, 'lista', true, 1]);
+    assert.equal(await G.soltar(id), true); await hacer(id, v); f = await fila(id); assert.deepEqual([f.estado, cuenta(f, 'lista'), v.pedidas.length, f.publicaciones[0].tema], ['listo', 30, 30, 'tema aa']);
+  });
   await t.test('dos negocios a la vez: un solo video en marcha entre los dos, y ninguno se mezcla', async () => {
     let van = 0, mas = 0; const uno = mundo(), dos = mundo({ cuantas: 4 }); for (const v of [uno, dos]) { const p = v.deps.pieza; v.deps.pieza = async (...a) => { van++; mas = Math.max(mas, van); const r = await p(...a); van--; return r; }; }
     const a = await suMes(await negocio('Pan & Koffee')), b = await suMes(await negocio()); await Promise.all([hacer(a, uno), hacer(b, dos)]); const [f, g] = [await fila(a), await fila(b)];

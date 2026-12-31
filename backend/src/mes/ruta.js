@@ -52,7 +52,7 @@ export function repartirFotos(fotos, cuantas, { ya = [], porUna = 3, primera = f
   ya.forEach((p, k) => sumar((p.escenas || []).map((e) => String(e.foto)), k));
   const todas = lasMejores(fotos), buenas = todas.filter(buena), hay = buenas.length >= porUna ? buenas : todas, deLugar = (f) => DE_LUGAR.test(plano(f.nombre || f.que)), id = (f) => String(f.id);
   for (let k = ya.length; out.length < cuantas && hay.length; k++) {
-    const hace = (f) => (vez.has(id(f)) ? k - vez.get(id(f)) : 99), lejos = (f) => (hace(f) < 2 ? 100 : 0);
+    const hace = (f) => (vez.has(id(f)) ? k - vez.get(id(f)) : 99), lejos = (f) => (hace(f) < 2 ? 100 : hace(f) < DISTANCIA ? (DISTANCIA - hace(f)) * 1.5 : 0); // nunca en dos seguidas; antes de cuatro, solo si las demás ya salieron más
     // La primera que ve el dueño abre con la mejor; en las demás se reparte.
     const abre = [...hay].sort((a, b) => (primera && !out.length && !ya.length ? 0 : lejos(a) - lejos(b) || (abrio.get(id(a)) || 0) - (abrio.get(id(b)) || 0) || (uso.get(id(a)) || 0) - (uso.get(id(b)) || 0)))[0];
     const van = [abre], suyas = raices(abre);

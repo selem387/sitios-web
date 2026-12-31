@@ -63,3 +63,6 @@ test('las fotos horizontales de cámara llenan la pantalla si su platillo cabe; 
   assert.deepEqual([hechos.length, R.escogerRuta(l).cual, R.escogerRuta(l).buenas], [30, 'fotos', 30]); assert.deepEqual([l[0].ancho, l[0].alto, l[0].corta], [1080, 1920, false]); assert.ok(l[0].corte.izq <= 0.35 + 0.03 && l[0].corte.der >= 0.65 - 0.03); assert.deepEqual([l[35].alto, l[35].corta, l[35].url], [1350, true, 'https://x.mx/36.jpg']);
   const salon = [ancha(1, { izq: 0.35, der: 0.65, arriba: 0.2, abajo: 0.9 })]; await respetarSujeto(salon, { anchas: false, recortar: () => assert.fail('en un salón, un antes y después perdería una mitad') }); assert.deepEqual([salon[0].alto, salon[0].corta], [1350, false]);
 });
+test('con doce fotos o más, la misma no vuelve antes de tres publicaciones, aunque se parezcan', () => {
+  for (const k of [12, 13, 20, 40]) { const l = Array.from({ length: k }, (_, i) => foto(i + 1, { nombre: `${['latte', 'croissant', 'terraza', 'chilaquiles', 'pastel'][i % 5]} ${i}`, que: 'x' })), van = R.repartirFotos(l, 30, { primera: true }), ult = new Map(); van.forEach((v, i) => v.forEach((x) => { if (ult.has(x)) assert.ok(i - ult.get(x) >= 3, `${k} fotos: la ${x} en ${ult.get(x)} y ${i}`); ult.set(x, i); })); }
+});
