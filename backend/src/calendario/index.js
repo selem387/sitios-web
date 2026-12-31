@@ -7,6 +7,7 @@
 // - GET /calendario/<token>: la página. GET /calendario/ejemplo: muestra con un café ficticio (no guarda nada ni cobra).
 // - POST /calendario/<token>/evento: qué hizo el cliente (abrió, vio un día, vio los planes, eligió plan). De aquí sale el
 //   segundo WhatsApp: calendarios.abierto y calendarios.plan.
+// - Calendario de un cliente que no viene de Prospectos (referencia cliente:<negocio>:<mes>): clientes.js. Solo aprueba; sin planes ni pagos.
 // - ?eq=1 (o la sesión de un operador): vista del equipo. Se ve igual, pero no cuenta como visita ni elige plan.
 // - Calendario de un prospecto (referencia prospecto:<folio>:<mes>): pago, siguientes pasos y aprobación en mes/venta.js y
 //   mes/publicar.js. `decisiones` guarda lo que se decidió de cada día; el generador nunca la toca.
@@ -88,7 +89,7 @@ export function validar(d) {
     if (p.video && !esHttps(p.video)) mal(`día ${dia}: video no válido`);
     const texto = String(p.texto || '').trim() || mal(`día ${dia}: falta el texto`);
     const redes = (Array.isArray(p.redes) ? p.redes : []).filter((r) => REDES.has(r));
-    return { dia, imagen: p.imagen, video: p.video || null, texto: texto.slice(0, 5000), redes: redes.length ? redes : ['facebook', 'instagram'], ...(p.adelanto && !p.video ? { adelanto: limpiaAdelanto(p.adelanto) } : {}), ...(esFecha(p.vence) ? { vence: p.vence } : {}) };
+    return { dia, imagen: p.imagen, ...(esHttps(p.mini) ? { mini: p.mini } : {}), video: p.video || null, texto: texto.slice(0, 5000), redes: redes.length ? redes : ['facebook', 'instagram'], ...(p.adelanto && !p.video ? { adelanto: limpiaAdelanto(p.adelanto) } : {}), ...(esFecha(p.vence) ? { vence: p.vence } : {}) };
   }).sort((x, y) => x.dia - y.dia);
   const ligas_pago = {};
   for (const p of PLANES) if (d.ligas_pago?.[p.clave]) ligas_pago[p.clave] = esHttps(d.ligas_pago[p.clave]) ? d.ligas_pago[p.clave] : mal(`liga de pago no válida: ${p.clave}`);
@@ -233,6 +234,7 @@ export function registerCalendarioRoutes(app, wrap, { q = db.q, mira = quienMira
   registrarOfertasDueno(app, { mismoSitio });
   app.post('/calendario/v1', wrap(async (c) => { autorizar(c); return guardar(await cuerpo(c), { q }); }));
   app.get('/calendario/muestra/:nombre', servirMuestra);
+  app.get('/calendario/clientes/:negocio/:nombre', async (c) => (await import('./clientes.js')).servirCliente(c));
   // La muestra enseña también los pasos de la liga única y la revisión de la operadora, para verlos y practicar sin tocar a nadie.
   const muestraDe30 = async (inicio) => { const e = await ejemplo(); const publicaciones = e.publicaciones.filter((p) => p.dia <= 30), agenda = inicio ? (await import('../mes/horarios.js')).agendar(publicaciones, inicio, { familia: 'cafeteria' }) : null; return { ...e, flotante: true, inicio, agenda, publicaciones: conCambios({ ...e, publicaciones }) }; };
   // ?ver=despues: la misma página al día siguiente, ya sin el descuento.
@@ -246,6 +248,8 @@ export function registerCalendarioRoutes(app, wrap, { q = db.q, mira = quienMira
     c.header('x-robots-tag', 'noindex, nofollow');
     c.header('cache-control', 'no-cache');
     if (!cal) return c.html(paginaNoEsta(), 404);
+    const K = await import('./clientes.js');
+    if (K.esCliente(cal)) { const { equipo } = await mira(c); return c.html(paginaCalendario({ ...cal, publicaciones: conCambios(cal) }, [], { equipo, cliente: true, soloAprobar: true, resumen: equipo ? K.resumen(cal) : null })); }
     const x = esProspecto(cal) ? await (await V()).contexto(cal).catch((e) => { console.error('[calendario] contexto', e.message); return null; }) : null;
     const { equipo, operador } = t === 'ejemplo' ? {} : await quien(c, x);
     const adelanto = enAdelanto(cal);
@@ -283,6 +287,10 @@ export function registerCalendarioRoutes(app, wrap, { q = db.q, mira = quienMira
   // corrige el texto o manda hacer otro video. Aprobar es siempre del cliente.
   app.post('/calendario/:token/decidir', wrap(async (c) => {
     const t = c.req.param('token'), d = await cuerpo(c), cal = await leer(t, { q });
+    if ((await import('./clientes.js')).esCliente(cal)) {
+      if ((await mira(c)).equipo) throw new HttpError(403, 'Aprobar sus publicaciones le toca al negocio.');
+      return { ok: true, decisiones: await decidir(t, d, { q }) };
+    }
     if (!cal || !esProspecto(cal)) throw new HttpError(404, 'No existe ese calendario');
     if (enAdelanto(cal)) throw new HttpError(409, 'Todavía se están haciendo los videos de este calendario.');
     const x = await (await V()).contexto(cal), { operador } = await quien(c, x);
