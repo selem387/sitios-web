@@ -74,6 +74,10 @@ test('Pláticas difíciles del anuncio', { skip: !PG && 'sin PRUEBAS_PG_URL' }, 
     await llega(X, '(mandó una nota de voz)'); assert.equal(ult(X).texto, PL.TEXTOS.escribelo); await llega(X, 'sí'); assert.equal((await fila(X)).estado, 'preparando'); seriedad(X);
   });
 
+  await t.test('pega un video de fb.watch en vez de su página: se le dice, no se guarda como su Facebook', async () => {
+    const X = '9990000405'; await pregunta(X, 'Café Reloj'); await toca(X, 'Sí'); await toca(X, 'No tengo'); await llega(X, 'https://fb.watch/abc123_/'); assert.equal(ult(X).texto, PL.TEXTOS.noEsPagina); assert.equal((await fila(X)).redes?.facebook || null, null); seriedad(X);
+  });
+
   await t.test('ya no quiere a media generación: no se sigue gastando en sus publicaciones; si regresa, siguen', async () => {
     const X = '9990000410'; await primera(X, 'Café Baja'); const m = await suMes(X), freno = async () => (await import('../src/prospectos/anuncio_gasto.js')).frenoAnuncio(m); let van = 0;
     await G.preparar(m.id, { log, frenar: await freno(), deps: { ...mes, pieza: async (...x) => { if (++van === 6) await llega(X, 'ya no me interesa'); return mes.pieza(...x); } } });
@@ -88,7 +92,9 @@ test('Pláticas difíciles del anuncio', { skip: !PG && 'sin PRUEBAS_PG_URL' }, 
     const cq = (chat) => ({ data: d, from: { id: chat }, message: { message_id: 9, chat: { id: chat } } }), n = suyos(X).length;
     assert.equal(await P.atenderBotonAnuncio(cq(501), { mandar }), null); assert.ok((await suMes(X)).detenido, 'otro chat no puede');
     await P.atenderBotonAnuncio(cq(500), { mandar }); assert.equal((await suMes(X)).detenido, null); assert.match(tg.at(-1).text, /^Va\. Siguen las publicaciones de Café Alto/); await P.atenderBotonAnuncio(cq(500), { mandar }); assert.match(tg.at(-1).text, /ya no están detenidas/); assert.equal(suyos(X).length, n, 'al negocio no se le dice nada');
-    arreglado = true; const r2 = await resto(X, {}, malo); assert.equal(r2.estado, 'listo'); assert.equal(r2.publicaciones.filter((p) => p.estado === 'lista').length, 30); seriedad(X);
+    arreglado = true; const r2 = await resto(X, {}, malo); assert.equal(r2.estado, 'listo'); assert.ok(r.detenido.dias.every((n) => r2.publicaciones.find((p) => p.n === n).estado === 'lista'));
+    // Van tres a la vez: puede haber quedado apartada una cuarta que iba en camino. A esa le toca su segunda oportunidad al revisar las 30.
+    if (r2.publicaciones.some((p) => p.estado === 'apartada')) { await minuto(); await resto(X, {}, malo); } assert.equal((await suMes(X)).publicaciones.filter((p) => p.estado === 'lista').length, 30); seriedad(X);
   });
 
   await t.test('pasan de 20 y Telegram está caído: el aviso no se pierde; quien escribió dos veces cuenta una', async () => {

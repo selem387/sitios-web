@@ -84,6 +84,7 @@ test('El ritmo nuevo del anuncio', { skip: !PG && 'sin PRUEBAS_PG_URL' }, async 
   await t.test('el callado: nunca contesta y nada lo espera; le llega todo y un solo recordatorio', async () => {
     const C = '9990000202'; await primera(C, 'Café Callado'); await resto(C); assert.equal((await suMes(C)).estado, 'listo');
     const nums = textos(C, VAN).map(num); assert.deepEqual(nums, [3, 6, 9, 12, 15, 18, 21, 24, 27]); assert.equal(textos(C, /tres fotos/).length, 0, 'no contestó: no se le piden'); assert.equal(textos(C, /¿Te gusta/).length, 1); await final(C); seriedad(C);
+    await q('UPDATE prospeccion.anuncios SET creado=ultimo_entrante WHERE cel=$1', [C]); // si no, antes de las 3 de la tarde manda la hora en que corre la prueba
     const n1 = suyos(C).length, f = await fila(C), v = P.cuandoRecordar(f.ultimo_entrante); await vuelta({ ahora: new Date(v.desde - 60e3) }); assert.equal(suyos(C).length, n1, 'todavía no');
     // Lo que le llegó se guardó con la hora de la prueba: para la vuelta del día siguiente cuenta como viejo.
     await q(`UPDATE prospeccion.anuncios_mensajes SET creado=$2 WHERE anuncio_id=$1`, [f.id, new Date(v.desde - 8 * 3600e3)]);

@@ -191,6 +191,13 @@ test('El embudo del anuncio por etapas', { skip: !PG && 'sin PRUEBAS_PG_URL' }, 
     // Se creó el contacto y no llegó la respuesta: no se da por limpio a la primera.
     G = falso(); G.falla = (m, r) => (m === 'POST' && r === '/contacts/' ? { despues: true } : null); await pide(); assert.equal((await comprueba()).crear.limpio, false); vacio();
   });
+  await t.test('GoHighLevel contesta 200 con algo raro: no se crea nada de más ni se regresa a nadie', async () => {
+    for (const cual of ['/opportunities/pipelines', '/customFields']) { G = falso(); await H.pipeline({ llamar }); await H.campos({ llamar }); const antes = [G.pipelines.length, G.campos.length]; G.falla = (m, r) => (m === 'GET' && r.split('?')[0].endsWith(cual) ? { j: {} } : null); await assert.rejects(async () => { await H.pipeline({ llamar }); await H.campos({ llamar }); }, /contestó sin/); assert.deepEqual([G.pipelines.length, G.campos.length], antes, cual); }
+    // Sin decir en qué etapa está, no se sabe si alguien la adelantó: no se mueve.
+    G = falso(); H.olvidar(); await q('DELETE FROM prospeccion.anuncio_ghl'); const uno = (indice, vio) => [{ id: 99001, nombre: 'Café Raro', indice, vio }]; await concilia({ leer: async () => uno(1, 0) }); const o = [...G.ops.values()][0]; o.pipelineStageId = G.pipelines[0].stages[5].id;
+    G.falla = (m, r) => (m === 'GET' && r.startsWith('/opportunities/opor') ? { j: {} } : null); const r = await concilia({ leer: async () => uno(3, 4) }); assert.equal(r.errores, 1); assert.equal(o.pipelineStageId, G.pipelines[0].stages[5].id);
+    await q('DELETE FROM prospeccion.anuncio_ghl'); H.olvidar();
+  });
   await t.test('el pipeline de siempre no toma a los del anuncio', async () => {
     const E = await import('../src/prospectos/ghl_embudo.js'); process.env.PROSPECCION_GHL_EMBUDO = '1';
     const [n] = await q(`INSERT INTO prospeccion.negocios (place_id, folio, giro, zona, nombre, estado, token, anuncio_en, opciones) VALUES ('gEmb','emb1','cafeteria','anuncio','Café Aparte','construido','tEmb',now(),'[{"letra":"A"}]') RETURNING id`);

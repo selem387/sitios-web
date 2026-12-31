@@ -41,9 +41,11 @@ export const noEsta = (e) => e.status === 404 || (e.status === 400 && /not found
 
 /* ---------------- El pipeline y los campos ---------------- */
 
+/** La lista que se pidió. Una respuesta sin ella no quiere decir que no haya nada: con eso se crearía todo otra vez (31-dic-2026). */
+const lista = (j, k) => { if (!Array.isArray(j?.[k])) throw new Error(`GHL contestó sin "${k}"; no se crea nada y se sigue en la próxima vuelta`); return j[k]; };
 const leerPipe = (p) => { const s = p.stages || [], por = {}; for (const e of ETAPAS) { const x = s.find((y) => norm(y.name) === norm(e.nombre)); if (x) por[e.clave] = x.id; } return { id: p.id, etapas: por, faltan: ETAPAS.filter((e) => !por[e.clave]).map((e) => e.nombre) }; };
 export async function pipeline({ llamar = api, crear = true } = {}) {
-  const buscar = async () => ((await llamar('GET', `/opportunities/pipelines?locationId=${LOC()}`)).pipelines || []).find((x) => norm(x.name) === norm(PIPELINE));
+  const buscar = async () => lista(await llamar('GET', `/opportunities/pipelines?locationId=${LOC()}`), 'pipelines').find((x) => norm(x.name) === norm(PIPELINE));
   let p = await buscar();
   if (!p && crear) {
     try {
@@ -57,7 +59,7 @@ export async function pipeline({ llamar = api, crear = true } = {}) {
 }
 /** → { vio: id, grupo: id }. Los que falten se crean, si crear. */
 export async function campos({ llamar = api, crear = true } = {}) {
-  const ya = ((await llamar('GET', `/locations/${LOC()}/customFields?model=opportunity`)).customFields || []).filter((x) => !x.model || x.model === 'opportunity'), van = {};
+  const ya = lista(await llamar('GET', `/locations/${LOC()}/customFields?model=opportunity`), 'customFields').filter((x) => !x.model || x.model === 'opportunity'), van = {};
   for (const [k, nombre] of Object.entries(CAMPOS)) {
     let x = ya.find((y) => norm(y.name) === norm(nombre));
     if (!x && crear) { const j = await llamar('POST', `/locations/${LOC()}/customFields`, { name: nombre, dataType: 'NUMERICAL', model: 'opportunity' }); x = j.customField || j; }
@@ -112,7 +114,7 @@ async function llevar(x, f, d, { llamar, pipe, ids, formato }) {
   const datos = { name: titulo, ...conCampos(ids, d, formato) };
   if (!f.oportunidad && estaba) {
     // El contacto es de otra vuelta: pudo crearse la oportunidad y no llegarnos la respuesta.
-    const o = ((await llamar('GET', `/opportunities/search?location_id=${LOC()}&pipeline_id=${pipe.id}&contact_id=${f.contacto}&status=all&limit=1`)).opportunities || [])[0];
+    const o = lista(await llamar('GET', `/opportunities/search?location_id=${LOC()}&pipeline_id=${pipe.id}&contact_id=${f.contacto}&status=all&limit=1`), 'opportunities')[0];
     if (o?.id) f = await poner(x.id, { oportunidad: o.id });
   }
   if (!f.oportunidad) {
@@ -123,6 +125,7 @@ async function llevar(x, f, d, { llamar, pipe, ids, formato }) {
   // Pudieron moverla allá: se mira antes para no regresarla.
   let o;
   try { o = (await llamar('GET', `/opportunities/${f.oportunidad}`)).opportunity || {}; } catch (e) { if (noEsta(e)) return poner(x.id, { quitada: 'ya no está en GHL', error: null }); throw e; }
+  if (!o.pipelineStageId) throw new Error('GHL contestó sin la etapa de la oportunidad; no se mueve'); // sin saber dónde está podría regresarla
   if (o.pipelineId && o.pipelineId !== pipe.id) return poner(x.id, { quitada: 'la pasaron a otro pipeline', error: null });
   const orden = ETAPAS.map((e) => pipe.etapas[e.clave]), adelante = orden.indexOf(suEtapa) > orden.indexOf(o.pipelineStageId);
   await va('PUT', `/opportunities/${f.oportunidad}`, { ...datos, ...(adelante ? { pipelineStageId: suEtapa } : {}), ...(d.ganada && o.status !== 'won' ? { status: 'won' } : {}) });

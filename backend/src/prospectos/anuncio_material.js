@@ -22,7 +22,7 @@ const plano = (t) => String(t || '').toLowerCase().normalize('NFD').replace(/[\u
 
 // "Copiar enlace" (31-dic-2026) no da el nombre de la página: da facebook.com/share/XXXX/?mibextid=…, y según el teléfono m.facebook.com, fb.me o
 // profile.php?id=…. El de share se resuelve siguiendo su redirección. /share/p/, /share/r/ y /share/v/ son una publicación, un reel y un video.
-const DE_FACEBOOK = /^(?:[a-z0-9-]+\.)*(?:facebook\.com|fb\.com|fb\.me)$/i, LIGAS = /(?<![\w.@-])(?:https?:\/\/)?(?:[a-z0-9-]+\.)*(?:instagram\.com|facebook\.com|fb\.com|fb\.me)\/[^\s<>"']+/gi;
+const DE_FACEBOOK = /^(?:[a-z0-9-]+\.)*(?:facebook\.com|fb\.com|fb\.me|fb\.watch)$/i, LIGAS = /(?<![\w.@-])(?:https?:\/\/)?(?:[a-z0-9-]+\.)*(?:instagram\.com|facebook\.com|fb\.com|fb\.me|fb\.watch)\/[^\s<>"']+/gi;
 const PUBLICACION = /^(?:posts?|photos?|photo\.php|videos?|reels?|watch|stories|story\.php|permalink\.php|media|groups?|events?|e|p|r|v|g|marketplace|hashtag)$/i;
 const NADA = /^(?:login|login\.php|checkpoint|help|policies|privacy|business|ads|plugins|tr|dialog|sharer|sharer\.php|l\.php|home\.php|search|recover|unsupportedbrowser)$/i;
 /** Qué es una liga de Facebook. → { pagina } con su liga limpia, { otra: true } si es una publicación, foto, reel o grupo, o {} si no dice nada */
@@ -31,6 +31,7 @@ export function esDeFacebook(u) {
   if (!DE_FACEBOOK.test(l.hostname)) return {};
   const corto = /(?:^|\.)fb\.me$/i.test(l.hostname), p = l.pathname.split('/').filter(Boolean), id = l.searchParams.get('id');
   if (!p.length) return {};
+  if (/(?:^|\.)fb\.watch$/i.test(l.hostname)) return { otra: true }; // siempre es un video
   if (/^share$/i.test(p[0])) return !p[1] ? {} : /^[a-z]$/i.test(p[1]) ? { otra: true } : { pagina: `https://www.facebook.com/share/${p[1]}/` };
   if (corto) return PUBLICACION.test(p[0]) ? { otra: true } : { pagina: `https://fb.me/${p[0]}` };
   if (/^profile\.php$/i.test(p[0])) return /^\d+$/.test(id || '') ? { pagina: `https://www.facebook.com/profile.php?id=${id}` } : {};
@@ -74,7 +75,7 @@ export function redesEn(texto, nombre = '') {
   const t = String(texto || ''), ligas = t.match(LIGAS) || [];
   let instagram = null, facebook = null;
   for (const l of ligas) { const u = l.replace(/[.,;:!)\]]+$/, ''); if (/instagram\.com/i.test(u)) instagram ||= urlInstagram(u); else facebook ||= esDeFacebook(u).pagina || null; }
-  const suelto = t.replace(/\S*(?:(?:instagram|facebook|fb)\.com|fb\.me)\/\S*/gi, ' '), cuenta = (x) => urlInstagram(String(x).replace(/[._]+$/, ''));
+  const suelto = t.replace(/\S*(?:(?:instagram|facebook|fb)\.com|fb\.(?:me|watch))\/\S*/gi, ' '), cuenta = (x) => urlInstagram(String(x).replace(/[._]+$/, ''));
   if (!instagram) {
     const arroba = suelto.match(/(?:^|[^\w.@])@([a-z0-9._]{2,30})(?![\w@])/i), dicho = plano(suelto).match(/\b(?:instagram|insta|ig)\b[\s:]*(?:es|se llama|esta como|como|de mi \w+ es)?[\s:]+([a-z0-9._]{3,30})\b/);
     if (arroba) instagram = cuenta(arroba[1]);
