@@ -82,7 +82,7 @@ test('la pieza: ve los cuadros, lo que se oye y lo que notaron las otras revisio
     assert.equal((await V.revisarPieza(pub(), [c], m, { pedir: juez({ legible: 'letras blancas sobre fondo blanco' }, { lee: 'La doble no se comparte' }) })).aprobada, false, 'que se puedan descifrar no quita que se pierdan con el fondo');
   } finally { await fs.rm(dir, { recursive: true, force: true }); }
 });
-test('rechazar: se escribe otra con el motivo y lo que pidió el equipo, el texto fijo se queda, y hay un límite', () => {
+test('rechazar: se corrige la misma con el motivo y lo que pidió el equipo, el texto fijo se queda, y hay un límite', () => {
   const p = pub({ nota: 'que salga la terraza', objetivo: 'X', fijo: true });
   assert.equal(V.rechazar(p, ['gancho: genérico'], 'guion'), true);
   assert.equal(p.estado, 'reescribir'); assert.match(p.nota, /que salga la terraza[\s\S]*gancho: genérico/); assert.equal(p.queda, p.texto);
@@ -92,11 +92,12 @@ test('rechazar: se escribe otra con el motivo y lo que pidió el equipo, el text
 test('la pieza que el revisor no aprueba nunca queda lista: otro video, otro guion, el de antes o ninguna; sin respuesta espera sin perder el formato', async () => {
   const pedidos = [], base = { ...APRUEBA, pieza: async (n, ref) => { pedidos.push(ref); return { url: 'u' }; }, bajar: async () => {}, revisarVideo: async () => ({ ok: true, motivos: [], cuadros: ['/x'], duracion: 12 }), oir: async () => null, guardarImagen: async () => 'i', mirar: async () => ({ ok: true, motivos: [] }) };
   const hacer = (p, q, o = {}) => hacerUna({ id: 1, folio: 'aaaa11', nombre: 'A' }, '2027-01', p, m, { deps: { ...base, revisarPieza: async () => q }, ...o });
-  const no = (guion) => ({ aprobada: false, motivos: ['foto: es otra cosa'], guion });
-  const a = await hacer(pub(), no(false)); assert.equal(a.estado, 'pendiente'); assert.notEqual(a.formato, 'cine'); assert.equal(a.video, undefined);
-  const b = await hacer(pub(), no(true)); assert.equal(b.estado, 'reescribir'); assert.match(b.nota, /es otra cosa/); assert.equal(b.video, undefined);
+  // Hasta el 31-dic-2026 decidía q.guion: otro video u otra publicación. Ahora decide la parte que falló, y la idea se queda.
+  const no = (guion) => ({ aprobada: false, motivos: [guion ? 'foto: es otra cosa' : 'imagen: se ve cortada'], guion });
+  const a = await hacer(pub(), no(false)); assert.equal(a.estado, 'pendiente'); assert.notEqual(a.formato, 'cine'); assert.equal(a.video, undefined); assert.deepEqual([a.tema, a.escenas, a.texto], [pub().tema, pub().escenas, pub().texto]);
+  const b = await hacer(pub(), no(true)); assert.equal(b.estado, 'reescribir'); assert.match(b.nota, /es otra cosa/); assert.match(b.nota, /es la misma idea/); assert.equal(b.corrige.causa, 'foto'); assert.equal(b.video, undefined);
   assert.equal((await hacer(pub(), no(true), { aMano: true })).estado, 'pendiente', 'uno escrito a mano no se escribe otra vez');
-  let c = pub(); for (let i = 0; i < 3; i++) c = await hacer(c, no(false)); assert.equal(c.estado, 'fallo'); assert.equal(c.video, undefined);
+  let c = pub(); for (let i = 0; i < 3; i++) c = await hacer(c, no(false)); assert.deepEqual([c.estado, c.apartada.causa], ['apartada', 'letras']); assert.equal(c.video, undefined);
   const d = await hacer(pub({ revisor: { guion_no: 0, pieza_no: 2, motivos: [] }, texto: 'nuevo', anterior: { texto: 'el de antes', video: 'viejo' } }), no(true)); assert.deepEqual([d.estado, d.texto, d.video], ['lista', 'el de antes', 'viejo']);
   pedidos.length = 0; const e = await hacer(pub(), null); assert.deepEqual([e.estado, e.formato, e.motivo], ['pendiente', 'cine', V.SIN_REVISOR]); e.intentos = 0; await hacer(e, null); assert.equal(new Set(pedidos).size, 1, 'pide el mismo video, que ya está hecho');
   const f = await hacer(pub(), { aprobada: true, motivos: [] }); assert.deepEqual([f.estado, f.video, f.revisor.pieza], ['lista', 'u', true]);
