@@ -65,8 +65,16 @@ test('el dueño aprueba sin ver planes; el equipo mira sin contar', { skip: !PG 
   // Y si una publicación cambia después de aprobada, esa vuelve a quedar por decidir.
   const dir = await fs.mkdtemp(path.join(os.tmpdir(), 'cal-')); await fs.cp(path.join(K.DIR, 'latrankera'), path.join(dir, 'latrankera'), { recursive: true });
   const f = path.join(dir, 'latrankera', '2027-01.json'), j = JSON.parse(await fs.readFile(f, 'utf8')); j.publicaciones[0].texto += ' Nuevo.'; await fs.writeFile(f, JSON.stringify(j)); await fs.copyFile(path.join(dir, 'latrankera', '08.jpg'), path.join(dir, 'latrankera', '07.jpg'));
+  await pide('decidir', { dia: 7, que: 'texto', texto: 'El 7 a mi modo' });
+  // Si el arranque se corta a la mitad, al siguiente se completa.
+  const { q: consulta } = await import('../src/entrevista/db.js'); let corta = true;
+  await assert.rejects(K.sembrar({ dir, q: (sql, p) => { if (corta && /^INSERT INTO calendarios/.test(sql)) { corta = false; throw new Error('se cortó'); } return consulta(sql, p); } }), /se cortó/);
   assert.deepEqual((await K.sembrar({ dir }))[0].cambiaron, [2, 7]);
-  c = await cal.leer(t); assert.equal(c.decisiones[2], undefined); assert.equal(c.decisiones[7], undefined); assert.equal(c.decisiones[8].estado, 'aprobada');
+  c = await cal.leer(t); assert.equal(c.decisiones[2], undefined); assert.deepEqual(c.decisiones[7], { texto: 'El 7 a mi modo' }, 'solo cambió la foto: se queda su texto'); assert.equal(c.decisiones[8].estado, 'aprobada');
+
+  // Cambiar el dominio no es cambiar las publicaciones.
+  const { config } = await import('../src/config.js'); config.urlClientes = 'https://otro.prueba'; const [otroDominio] = await K.sembrar({ dir }); config.urlClientes = 'https://sitio.prueba';
+  assert.deepEqual([otroDominio.cambiaron, otroDominio.url], [[], s.url.replace('sitio', 'otro')]); assert.equal((await cal.leer(t)).decisiones[8].estado, 'aprobada');
 
   // Aprobar no publica nada: lo que publica busca prospecto:<folio>:*.
   const { q } = await import('../src/entrevista/db.js'); assert.equal((await q("SELECT count(*)::int AS n FROM calendarios WHERE referencia LIKE 'prospecto:%'")).rows[0].n, 0); assert.ok(Object.values(c.decisiones).every((d) => !d.publicada_en));

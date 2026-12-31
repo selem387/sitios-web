@@ -27,6 +27,7 @@ export async function deCarpeta(negocio, mes, { dir = DIR } = {}) {
   return { ...d, mes, referencia: `cliente:${negocio}:${mes}`, logo: url('logo.png'), publicaciones: await Promise.all(d.publicaciones.map(async (p) => ({ ...p, imagen: await foto(`${n(p.dia)}.jpg`), mini: await foto(`${n(p.dia)}.webp`), redes: ['facebook', 'instagram'] }))) };
 }
 
+const huella = (u) => new URL(u).searchParams.get('v');
 /** Guarda los de la carpeta. → [{ referencia, url, cambiaron }] */
 export async function sembrar({ dir = DIR, q = db.q } = {}) {
   const out = [];
@@ -34,9 +35,16 @@ export async function sembrar({ dir = DIR, q = db.q } = {}) {
     for (const f of (await fs.readdir(path.join(dir, negocio))).filter((x) => /^20\d\d-\d\d\.json$/.test(x))) {
       const d = await deCarpeta(negocio, f.slice(0, 7), { dir });
       const antes = await porReferencia(d.referencia).catch((e) => { if (e.code === '42P01') return null; throw e; });
-      const { token, url } = await guardar(d, { q });
-      const cambiaron = antes ? d.publicaciones.filter((p) => { const a = antes.publicaciones.find((x) => x.dia === p.dia); return a && (a.texto !== p.texto.trim() || a.imagen !== p.imagen); }).map((p) => p.dia) : [];
-      for (const dia of cambiaron) await olvidar(token, dia, { q });
+      // Cambió si es otro texto u otra imagen (su huella, no su dirección: el dominio puede cambiar sin que cambie la publicación). Lo decidido
+      // se olvida antes de guardar: si algo falla en medio, al siguiente arranque se vuelve a intentar. Si solo cambió la foto, se queda el texto que él corrigió.
+      const cambiaron = [];
+      for (const p of antes ? d.publicaciones : []) {
+        const a = antes.publicaciones.find((x) => x.dia === p.dia), suya = antes.decisiones?.[p.dia], otroTexto = a?.texto !== p.texto.trim();
+        if (!a || suya?.publicada_en || !(otroTexto || huella(a.imagen) !== huella(p.imagen))) continue;
+        await olvidar(antes.token, p.dia, { texto: otroTexto ? null : suya?.texto || null, q });
+        cambiaron.push(p.dia);
+      }
+      const { url } = await guardar(d, { q });
       out.push({ referencia: d.referencia, url, cambiaron });
     }
   }
