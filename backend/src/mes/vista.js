@@ -18,7 +18,8 @@ export const modo = () => String(process.env.MES_IMAGEN_FIJA || 'si').toLowerCas
 
 /* ---------------- Las letras ---------------- */
 // Ancho de cada letra, en milésimas del tamaño que se le pide a libass (que mide de lo más alto a lo más bajo de la fuente, no la letra). Sacado de los archivos de cada una.
-const ABC = ' !"#$%&\'()*+,-./0123456789:;?@ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz¡¿ÁÉÍÑÓÚÜáéíñóúü“”…·';
+const DE_A_Z = Array.from({ length: 26 }, (_, i) => String.fromCharCode(97 + i)).join('');
+const ABC = ` !"#$%&'()*+,-./0123456789:;?@${DE_A_Z.toUpperCase()}${DE_A_Z}¡¿ÁÉÍÑÓÚÜáéíñóúü“”…·`;
 const ANCHOS = Object.fromEntries(Object.entries({
   montserrat: '192 201 313 474 421 587 497 163 244 244 303 397 195 250 195 282 443 268 389 393 456 396 423 413 434 423 195 195 388 664 516 495 472 529 431 412 492 515 224 367 490 395 611 515 543 476 543 477 421 419 502 503 772 488 455 440 409 448 394 451 418 273 455 449 209 214 449 209 666 449 434 448 448 292 362 294 447 412 625 413 412 365 201 388 516 431 224 515 543 502 502 409 418 209 449 434 447 447 380 380 590 220',
   dmserif: '159 243 310 406 388 635 526 163 268 268 316 395 219 242 219 249 366 255 388 388 392 388 387 357 366 388 219 219 369 640 474 436 440 473 405 392 478 504 220 311 477 394 577 476 489 412 489 458 380 457 473 461 672 448 430 408 378 424 360 419 370 250 387 423 204 205 425 209 635 422 398 422 412 322 318 263 414 387 570 414 391 339 243 369 474 405 220 476 489 473 473 378 370 204 422 398 414 414 311 311 656 219',
