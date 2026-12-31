@@ -113,6 +113,8 @@ test('El ritmo nuevo del anuncio', { skip: !PG && 'sin PRUEBAS_PG_URL' }, async 
     await manda(1, con); assert.equal(metidas.length, 1, 'la repetida no'); await manda(2, con); await manda(3, con); assert.equal(metidas.length, 3); assert.equal(textos(F, /Gracias por tus fotos/).length, 1);
     // Sin esa función (vive en la otra copia), o si falla: se guardan, y nada se rompe.
     await manda(4, { conFotosNuevas: async () => { throw new Error('no se pudo'); } }); await manda(5); assert.equal((await edb.assetsDe(ent)).length, 5); assert.equal((await fila(F)).estado, 'preparando');
+    // Las que llegaron con todo soltado también cuentan como que ya mandó.
+    assert.equal(await (await import('../src/prospectos/anuncio_material.js')).yaMandoFotos(await fila(F)), true);
     await llega(F, 'gracias'); await vuelta(); await resto(F); assert.equal(textos(F, /Mándanos tres fotos/).length, 1, 'sin insistir'); seriedad(F);
     // Quien ya mandó fotos no las tiene que mandar otra vez.
     const F2 = '9990000205'; await primera(F2, 'Café Ya Mandó'); await q(`UPDATE prospeccion.anuncios SET fotos='[{"clave":"x","url":"y"}]' WHERE cel=$1`, [F2]); await toca(F2, 'Sí'); assert.equal(ult(F2).texto, PL.TEXTOS.sigo);
@@ -124,6 +126,16 @@ test('El ritmo nuevo del anuncio', { skip: !PG && 'sin PRUEBAS_PG_URL' }, async 
     const m = await suMes(T); await q(`UPDATE prospeccion.meses SET gasto='{"otros":1.0}' WHERE id=$1`, [m.id]); await toca(T, 'No'); await llega(T, 'mejor más serio'); assert.equal(ult(T).texto, PL.TEXTOS.cambiadoParte);
     assert.ok(tg.some((x) => /su presupuesto alcanza para ponerlo en 16 de las 30/.test(x.text)), JSON.stringify(tg.map((x) => x.text))); assert.equal((await suMes(T)).publicaciones.filter((p) => p.estado === 'reescribir').length, 16); assert.equal((await fila(T)).platica.muestra.parcial, true);
     await vuelta(); assert.equal(textos(T, /con tu cambio/).length, 0); seriedad(T);
+  });
+
+  await t.test('pide el cambio con 28 hechas y otra a medias, y le alcanza: entra en las 30 y ninguna se queda sin él', async () => {
+    const T2 = '9990000232'; await primera(T2, 'Café Al Final'); let hechas = 0; cambio.solo_texto = true; cambio.escribe = true;
+    const r = await resto(T2, { 29: async () => { hechas = (await suMes(T2)).publicaciones.filter((p) => p.estado === 'lista').length; await toca(T2, 'No'); await llega(T2, 'el texto más corto'); } }, { retocar: async (ps) => ps.map((p) => ({ ...p, texto: 'Corto', mismoVideo: true })) }); delete cambio.solo_texto;
+    assert.ok(hechas >= 26, `${hechas}`); const m = await suMes(T2); assert.equal(r.estado, 'listo'); assert.ok(m.publicaciones.every((p) => p.estado === 'lista' && p.cambios === 1), JSON.stringify(m.publicaciones.map((p) => [p.n, p.estado, p.cambios]))); assert.ok(m.publicaciones.filter((p) => p.texto === 'Corto').length >= 26); seriedad(T2);
+  });
+
+  await t.test('lo toma una persona antes de que esté la primera: las demás no se quedan esperando', async () => {
+    const T3 = '9990000233'; await armando(T3, 'Café Persona'); await A.alIntervenir({ a: T3, texto: 'Hola', ids: ['h33'] }); await hecha(T3); await vuelta(); assert.equal((await suMes(T3)).adelanto.suelto_en, undefined); for (let i = 0; i < 2; i++) await minuto(); assert.ok((await suMes(T3)).adelanto.suelto_en); assert.equal(suyos(T3).filter((x) => x.video).length, 0);
   });
 
   await t.test('se detiene: Sebastián lo sabe una vez, con la causa y el botón; al negocio solo se le dice, si pregunta, que seguimos', async () => {

@@ -130,6 +130,8 @@ const PASOS = {
     if (!m && !leAlcanza(a)) return aPersona(a, `sus páginas pasaron (${a.revision?.paginas?.buenas} de ${a.revision?.paginas?.total}), pero al ensayo le quedan ${topeDe(a).toFixed(2)} USD y las 30 publicaciones cuestan cerca de ${a.platica?.solo_primeras ? FALTA_PARA_LAS_PRIMERAS : FALTA_PARA_LAS_30}`);
     if (!m) { await pasarFotos(n); await D.encargar(n, { adelanto: PRIMERAS }); return a; }
     if (m.por_revisar && !m.listo_en) { await D.encargar(n); return a; }
+    // Lo atiende una persona, o ya no se le enseñan sueltas: nadie más las soltaría y se quedaría en una (31-dic-2026).
+    if (m.adelanto?.listo_en && !m.adelanto.suelto_en && !a.platica?.solo_primeras && (a.platica?.humano || a.platica?.muestra?.fin)) { await (await import('../mes/generar.js')).soltar(m.id); return a; }
     if (m.detenido) return a; // tres seguidas fallaron por lo mismo: ya se le avisó a Sebastián (avisarProblemas) y espera a que alguien la reanude
     // Pidió un cambio justo al terminar: primero se pone en las que quedaron sin él.
     if (m.estado === 'listo' && m.cambios?.length && await (await import('../mes/generar.js')).alCorriente(m.id)) return a;

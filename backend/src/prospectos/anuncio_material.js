@@ -156,6 +156,12 @@ async function enLasQueFaltan(negocioId, urls, deps = {}) {
   } catch (e) { console.error('[anuncio] sus fotos en las que faltan', negocioId, e.message); return []; }
 }
 
+/** ¿Ya mandó alguna, antes o después de que se empezaran a hacer? */
+export async function yaMandoFotos(a) {
+  const f = (await pdb.q('SELECT a.fotos, n.entrevista_id FROM prospeccion.anuncios a LEFT JOIN prospeccion.negocios n ON n.id=a.negocio_id WHERE a.id=$1', [a.id])).rows[0];
+  return Boolean(f?.fotos?.length || (f?.entrevista_id && (await (await import('../entrevista/db.js')).assetsDe(f.entrevista_id)).some((x) => ['anuncio', 'dueno'].includes(x.origen))));
+}
+
 /** De las que mandó: cuántas, cuántas sirvieron y en cuántas de sus publicaciones salen. m: su mes. → null si no mandó */
 export async function suyasEn(n, m) {
   if (!n?.entrevista_id) return null;

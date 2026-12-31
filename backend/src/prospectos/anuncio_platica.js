@@ -13,7 +13,7 @@
 // - Con 'anuncio_solo' apagado, la que se le vaya a enseñar pasa antes por el Telegram de Sebastián. Todo cuelga del interruptor 'anuncio'.
 import * as pdb from './db.js';
 import { medirTodo } from '../medidor.js';
-import { quitarRedes, redesDe, usuarioDe, yaEsTodo } from './anuncio_material.js';
+import { quitarRedes, redesDe, usuarioDe, yaEsTodo, yaMandoFotos } from './anuncio_material.js';
 import { candidatosDe, ligasDeSuPagina, urlFacebook, urlInstagram } from './redes_enriquecer.js';
 
 export const PRIMERAS = 1, TOTAL = 30, CADA = 3, MAX_CAMBIOS = 3;
@@ -440,7 +440,7 @@ async function aplicarCambio(a, s, c, o, { mas = false } = {}) {
     console.log(`[anuncio] ${a.id} pidió un cambio para todas: "${cambio.pide}"${cambio.voz ? ` voz ${cambio.voz}` : ''}${cambio.colores ? ` colores ${cambio.colores.join(' ')}` : ''}${cambio.sin ? ` sin ${cambio.sin.join(', ')}` : ''}; se ponen al día ${r.van}`);
     await o.alCambiar?.(a);
     // parcial: no alcanzó para todas. Desde ahí no se le dice que van "con tu cambio".
-    Object.assign(s, { corrige: s.modo === 'todas' ? null : p?.n || null, quiere: s.modo !== 'todas', cambio_en: new Date().toISOString(), ...(max < cuantas ? { parcial: true } : {}) });
+    Object.assign(s, { corrige: s.modo === 'todas' ? null : p?.n || null, quiere: s.modo !== 'todas' && Boolean(p), cambio_en: new Date().toISOString(), ...(max < cuantas ? { parcial: true } : {}) });
   }
   await anotar(a, { muestra: s });
   if (mas) return di(sirve ? TEXTOS.tambien : conFotos ? TEXTOS.mandaFotos : TEXTOS.conEquipo);
@@ -457,7 +457,7 @@ async function aplicarCambio(a, s, c, o, { mas = false } = {}) {
 async function ofrecer(a, s, o, { otra = false, dijo = false } = {}) {
   if (s.modo === 'todas') { await anotar(a, { muestra: s }); return null; }
   if (s.modo === 'una' || otra) return daOtra(a, s, o);
-  const mes = await mesDe(a), pide = dijo && !s.tres_fotos && !o.quedarse && mes?.estado !== 'listo' && !(await pdb.q('SELECT jsonb_array_length(fotos) AS n FROM prospeccion.anuncios WHERE id=$1', [a.id])).rows[0]?.n;
+  const mes = await mesDe(a), pide = dijo && !s.tres_fotos && !o.quedarse && mes?.estado !== 'listo' && !(await yaMandoFotos(a));
   if (pide) s.tres_fotos = new Date().toISOString();
   await anotar(a, { muestra: s });
   return dijo ? o.di(pide ? TEXTOS.tresFotos : mes?.estado === 'listo' ? TEXTOS.enSeguida : TEXTOS.sigo) : null;

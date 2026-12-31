@@ -121,6 +121,7 @@ export function esDelAnuncio(m, a) {
 
 /** Cómo se le dice a su negocio, según el giro del anuncio. Uno que no está aquí: "tu negocio". */
 export const PALABRA = { cafeteria: 'café', restaurante: 'restaurante', belleza: 'salón' };
+/** Aprobado por Sebastián, 31-dic-2026: va literal, una sola vez por negocio (anuncio_produccion.js, recordar). */
 export const RECORDATORIO = '¿Seguimos con tus publicaciones? Son gratis y sin compromiso. Contéstame y continúas donde te quedaste.';
 export const palabraDe = (giro) => PALABRA[giro] || 'negocio';
 /**
@@ -144,8 +145,6 @@ export function textosDe(giro) {
     graciasFotos: '¡Gracias por tus fotos! Si tienes más, mándalas de una vez y las usamos.',
     graciasFotosTarde: '¡Gracias! Ya guardé tus fotos.',
     seguimos: `Seguimos preparando las publicaciones de tu ${x}. En cuanto estén te llegan por aquí, y al final tu página web.`,
-    // Aprobado por Sebastián, 31-dic-2026: va literal, una sola vez por negocio (anuncio_produccion.js, recordar).
-    recordatorio: RECORDATORIO,
     persona: 'Gracias. Lo va a ver una persona del equipo y te escribe por aquí.',
     adios: 'Entendido, no te escribimos más. ¡Gracias!',
   };
