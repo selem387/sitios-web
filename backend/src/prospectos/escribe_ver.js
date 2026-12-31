@@ -265,7 +265,12 @@ async function mandarPublicaciones(n, id, destino, { avisar, enviar = ycloud, tu
   // publicaciones_de: el carrusel con el que salió. ycloud_id cambia si las portadas salen otra vez.
   const queda = (que, antes) => pdb.q(`UPDATE prospeccion.envios v SET detalle=v.detalle || jsonb_build_object('publicaciones', $3::text, 'publicaciones_de', $2::text) FROM prospeccion.negocios n WHERE n.id=v.negocio_id AND NOT n.baja AND v.negocio_id=$1 AND v.canal='whatsapp' AND v.paso=0
     AND CASE WHEN $4::text IS NULL THEN v.detalle->>'ycloud_id' ELSE v.detalle->>'publicaciones_de' END = $2 AND v.detalle->>'publicaciones' IS NOT DISTINCT FROM $4 RETURNING v.id`, [n.id, id, que, antes]).then((r) => r.rows.length > 0);
-  if (!(await vigente(n, id)) || !(await queda('enviando', null))) return;
+  if (!(await vigente(n, id))) {
+    // Lo apagaron entre las portadas y esto: a quien lo lleva ya se le había dicho que salía.
+    if (!(await prendidoAhora(n)) && await esElDeAhora(n, id) && await queda('error', null)) await avisarEnlace(n, sinEnlace(n), avisar);
+    return;
+  }
+  if (!(await queda('enviando', null))) return;
   /** → su número en YCloud, o null si no salió o no se sabe (ya se avisó). */
   const sale = async () => {
     try {
