@@ -2,7 +2,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import * as R from '../src/mes/ruta.js';
-import { armarPieza, conFotoDe, FOTO_GRANDE, GRAFICOS, porClave, repartir } from '../src/mes/plantillas.js';
+import { armarPieza, contraste, conFotoDe, FOTO_GRANDE, GRAFICOS, porClave, repartir } from '../src/mes/plantillas.js';
 import { escribir } from '../src/mes/guion.js';
 import { fila } from '../src/mes/ideas.js';
 
@@ -44,4 +44,25 @@ test('al escribir: con fotos, cada publicación sabe cuáles son las suyas; con 
   // Con las ideas ya calificadas (ideas.js) es igual: cada una lleva sus tres fotos, primero en la que se ve.
   const idea = { n: 1, angulo: 'producto', tipo: 'producto', tema: 'platillo 7 a media tarde', idea: 'x', concreto: 'platillo 7', cita: 'plato número 7', fotos: ['7'], puntos: 80 }, encargo = (ruta) => { const f = fila({ elegidas: [idea], reservas: [] }, { ...m, ruta }); return f.encargo(f.tomar(1)); };
   const conFotos = /sus fotos: (\d+), (\d+), (\d+)\. Escribe cada escena para la suya/.exec(encargo('fotos')); assert.equal(conFotos[1], '7'); assert.equal(new Set(conFotos.slice(1, 4)).size, 3); assert.match(encargo('graficos'), /la foto no importa/); assert.match(encargo(undefined), /fotos donde se ve: 7/);
+});
+test('con pocas fotos, la de detalle es una de lo que habla esa publicación si la hay, sin juntar la misma', () => {
+  const l = [foto(1, { nombre: 'latte con espuma', que: 'taza blanca' }), foto(2, { nombre: 'croissant relleno', que: 'plato' }), foto(3, { nombre: 'terraza', que: 'mesas' }), foto(4, { nombre: 'chilaquiles verdes', que: 'plato' })], dice = ['El croissant de siempre', 'Unos chilaquiles', 'Llueve y ya', 'Tu latte', 'Otro croissant', 'Más chilaquiles'];
+  const ps = dice.map((t, i) => ({ n: i + 1, ruta: 'graficos', escenas: [{ foto: '1', pantalla: 'Hoy', voz: t }, { foto: '1', pantalla: 'x', voz: 'y' }] })); R.ponerDetalle(ps, l);
+  assert.deepEqual([0, 1, 3, 4, 5].map((i) => ps[i].detalle && ps[i].escenas[0].foto), ['2', '4', '1', '2', '4']);
+});
+test('en los de puro texto la palabra resaltada se lee: blanco sobre su color, aunque sea amarillo', () => {
+  const m = { nombre: 'Café', giro: 'Cafetería', whatsapp: '9990000000', fotos: fotos(3), redes: {}, direccion: {} }, p = { n: 1, ruta: 'graficos', detalle: false, escenas: [0, 1].map(() => ({ foto: '1', pantalla: 'El *latte*', voz: 'a b c' })), cta: { titulo: 'Ven', accion: 'Escríbenos', voz: 'd' } };
+  for (const colores of [['#1b2452', '#ffcc33'], ['#17130f', '#fff176'], []]) for (const f of GRAFICOS.filter((x) => x.foto_en === null)) { const [fondo, acento] = armarPieza(p, f.clave, m, { colores, voz: 'v' }).cuerpo.marca.colores; assert.ok(contraste('#ffffff', acento) >= 2 && contraste(acento, fondo) >= 3, `${acento} sobre ${fondo}: ${contraste('#ffffff', acento).toFixed(2)}`); }
+  assert.equal(armarPieza({ ...p, detalle: true }, 'graf_letrero', m, { colores: ['#1b2452', '#ffcc33'], voz: 'v' }).cuerpo.marca.colores[1], '#ffcc33', 'con foto va su color tal cual');
+});
+
+test('las fotos horizontales de cámara llenan la pantalla si su platillo cabe; si no, se quedan como estaban y no cuentan', async () => {
+  const { respetarSujeto } = await import('../src/mes/recorte.js'), ancha = (i, sujeto, x = {}) => foto(i, { ancho: 1080, alto: 1350, entera: { url: `https://x.mx/e${i}.jpg`, ancho: 3000, alto: 2000 }, corte: { izq: 0.23, der: 0.77 }, sujeto, ...x }), l = [];
+  for (let i = 1; i <= 40; i++) l.push(ancha(i, i <= 30 ? { izq: 0.35, der: 0.65, arriba: 0.2, abajo: 0.9 } : { izq: 0.05, der: 0.95, arriba: 0.2, abajo: 0.9 }));
+  assert.equal(R.escogerRuta(l).cual, 'graficos'); const hechos = []; await respetarSujeto(l, { recortar: async (f, v) => { hechos.push(v); return { url: `https://x.mx/r${f.id}.jpg`, ...v }; } });
+  assert.deepEqual([hechos.length, R.escogerRuta(l).cual, R.escogerRuta(l).buenas], [30, 'fotos', 30]); assert.deepEqual([l[0].ancho, l[0].alto, l[0].corta], [1080, 1920, false]); assert.ok(l[0].corte.izq <= 0.35 + 0.03 && l[0].corte.der >= 0.65 - 0.03); assert.deepEqual([l[35].alto, l[35].corta, l[35].url], [1350, true, 'https://x.mx/36.jpg']);
+  const salon = [ancha(1, { izq: 0.35, der: 0.65, arriba: 0.2, abajo: 0.9 })]; await respetarSujeto(salon, { anchas: false, recortar: () => assert.fail('en un salón, un antes y después perdería una mitad') }); assert.deepEqual([salon[0].alto, salon[0].corta], [1350, false]);
+});
+test('con doce fotos o más, la misma no vuelve antes de tres publicaciones, aunque se parezcan', () => {
+  for (const k of [12, 13, 20, 40]) { const l = Array.from({ length: k }, (_, i) => foto(i + 1, { nombre: `${['latte', 'croissant', 'terraza', 'chilaquiles', 'pastel'][i % 5]} ${i}`, que: 'x' })), van = R.repartirFotos(l, 30, { primera: true }), ult = new Map(); van.forEach((v, i) => v.forEach((x) => { if (ult.has(x)) assert.ok(i - ult.get(x) >= 3, `${k} fotos: la ${x} en ${ult.get(x)} y ${i}`); ult.set(x, i); })); }
 });

@@ -52,7 +52,7 @@ export function repartirFotos(fotos, cuantas, { ya = [], porUna = 3, primera = f
   ya.forEach((p, k) => sumar((p.escenas || []).map((e) => String(e.foto)), k));
   const todas = lasMejores(fotos), buenas = todas.filter(buena), hay = buenas.length >= porUna ? buenas : todas, deLugar = (f) => DE_LUGAR.test(plano(f.nombre || f.que)), id = (f) => String(f.id);
   for (let k = ya.length; out.length < cuantas && hay.length; k++) {
-    const hace = (f) => (vez.has(id(f)) ? k - vez.get(id(f)) : 99), lejos = (f) => (hace(f) < 2 ? 100 : 0);
+    const hace = (f) => (vez.has(id(f)) ? k - vez.get(id(f)) : 99), lejos = (f) => (hace(f) < 2 ? 100 : hace(f) < DISTANCIA ? (DISTANCIA - hace(f)) * 1.5 : 0); // nunca en dos seguidas; antes de cuatro, solo si las demás ya salieron más
     // La primera que ve el dueño abre con la mejor; en las demás se reparte.
     const abre = [...hay].sort((a, b) => (primera && !out.length && !ya.length ? 0 : lejos(a) - lejos(b) || (abrio.get(id(a)) || 0) - (abrio.get(id(b)) || 0) || (uso.get(id(a)) || 0) - (uso.get(id(b)) || 0)))[0];
     const van = [abre], suyas = raices(abre);
@@ -84,11 +84,16 @@ export function ponerDetalle(pubs, fotos) {
   const orden = lasMejores(fotos), usables = orden.filter(buena), l = usables.length ? usables : orden.slice(0, 1), vuelta = Math.max(DISTANCIA, l.length < 8 ? l.length + 1 : l.length), sale = [];
   if (!l.length) return pubs;
   pubs.forEach((p, k) => { if (p.ruta === 'graficos' && p.detalle && p.escenas?.length) sale.push({ k, id: String(p.escenas[0].foto) }); });
-  pubs.forEach((p, k) => {
+  // Primero las que hablan de algo que sí se ve en una; las demás se acomodan en lo que quede.
+  for (const conSuya of [true, false]) pubs.forEach((p, k) => {
     if (p.ruta !== 'graficos' || !p.escenas?.length || p.detalle !== undefined) return;
     // La que hace más que no sale y ya está lo bastante lejos, también de las que vienen; si ninguna lo está, esta va sin foto.
     const lejos = (x) => Math.min(Infinity, ...sale.filter((y) => y.id === String(x.id)).map((y) => Math.abs(k - y.k)));
-    const f = l.map((x) => ({ x, hace: lejos(x) })).filter((y) => y.hace >= vuelta).sort((a, b) => b.hace - a.hace || l.indexOf(a.x) - l.indexOf(b.x))[0]?.x, id = String((f || orden[k % orden.length]).id);
+    // Si alguna enseña de lo que habla (en las dos primeras escenas, donde puede salir), va esa: una foto de otra cosa detrás del título es la falla más repetida (31-dic-2026).
+    const dice = raices({ nombre: p.escenas.slice(0, 2).map((e) => `${e.pantalla} ${e.voz}`).join(' '), que: '' }), va = (x) => [...raices(x)].filter((w) => dice.has(w)).length;
+    const pueden = l.map((x) => ({ x, hace: lejos(x), va: va(x) })).filter((y) => y.hace >= (y.va ? DISTANCIA : vuelta));
+    const f = pueden.sort((a, b) => b.va - a.va || b.hace - a.hace || l.indexOf(a.x) - l.indexOf(b.x))[0]?.x; if (conSuya && !(f && va(f))) return;
+    const id = String((f || orden[k % orden.length]).id);
     p.detalle = Boolean(f);
     for (const e of p.escenas) e.foto = id;
     if (f) sale.push({ k, id });

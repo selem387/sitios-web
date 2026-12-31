@@ -146,6 +146,12 @@ export const contactoDe = (p, m) => { const dato = p.dato || m.contacto || ''; r
  */
 const TOMAS = ['clara y completa, sin comerse ninguna palabra', 'pausada, pronunciando cada palabra', 'natural y tranquila, sin prisa'];
 export const otraToma = (p, i) => (p.tomas?.[i] ? { emocion: TOMAS[(p.tomas[i] - 1) % TOMAS.length] } : {});
+/** En los que van sin foto, la palabra resaltada va en blanco sobre el acento: con un amarillo no se leía (1.5 a 1). Se oscurece lo justo, sin que se pierda sobre el fondo. */
+export function acentoConBlanco(acento, fondo) {
+  const mas = (k) => `#${acento.slice(1).match(/../g).map((x) => Math.round(parseInt(x, 16) * k).toString(16).padStart(2, '0')).join('')}`; let va = acento;
+  for (let k = 0.96; k > 0.5 && contraste('#ffffff', va) < 2.2; k -= 0.04) { if (contraste(mas(k), fondo) < 3) break; va = mas(k); }
+  return va;
+}
 /** Un video de texto animado: sus escenas según lo que trae cada una y su foto en una sola, a pantalla completa. */
 function deTexto(p, f, m, { c, voz, foto }) {
   const contacto = contactoDe(p, m), con = conFotoDe(p, f.clave), solo = con < 0;
@@ -157,7 +163,7 @@ function deTexto(p, f, m, { c, voz, foto }) {
     if (e.cifra) return { tipo: 'dato', ...base, cifra: e.cifra };
     return { tipo: 'texto', ...base };
   });
-  const marca = { nombre: m.nombre, sitio: contacto, colores: [c.fondo, c.acento, c.texto, c.segundo], ...(m.logo ? { logo_url: m.logo } : {}) }, conNombre = [...new Set([...(m.logo ? [] : [m.nombre]), contacto])].filter(Boolean).join(' · ');
+  const marca = { nombre: m.nombre, sitio: contacto, colores: [c.fondo, solo ? acentoConBlanco(c.acento, c.fondo) : c.acento, c.texto, c.segundo], ...(m.logo ? { logo_url: m.logo } : {}) }, conNombre = [...new Set([...(m.logo ? [] : [m.nombre]), contacto])].filter(Boolean).join(' · ');
   // En los que van sin foto el cierre no lleva título: el suyo va arriba del botón.
   const fin = { tipo: 'cta', texto: p.cta.accion, locucion: p.cta.voz, ...otraToma(p, 'cta'), ...(solo ? { apoyo: p.cta.titulo } : { titular: p.cta.titulo, ...(m.logo ? {} : { apoyo: conNombre }) }) };
   const cuerpo = { formato: f.formato, voz: { voz_id: voz, tono: f.tono }, marca, escenas: [...escenas, fin], estilo: { ...(f.letra ? { letra: f.letra } : {}), ...(f.entrada ? { entrada: f.entrada } : {}), ritmo: f.ritmo, musica: { energia: f.energia } } };
