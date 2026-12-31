@@ -10,6 +10,7 @@
 // - ?eq=1 (o la sesión de un operador): vista del equipo. Se ve igual, pero no cuenta como visita ni elige plan.
 // - Calendario de un prospecto (referencia prospecto:<folio>:<mes>): pago, siguientes pasos y aprobación en mes/venta.js y
 //   mes/publicar.js. `decisiones` guarda lo que se decidió de cada día; el generador nunca la toca.
+// - GET /calendario/<token>/descargar/<dia>: el video o la imagen de ese día, solo en los negocios que llegaron por el anuncio (descargar.js).
 // Planes y precios: precio_del_dia.js. El descuento de 3 meses y 1 año dura solo el día en que el negocio ve los planes por primera vez.
 import crypto from 'node:crypto';
 import fs from 'node:fs/promises';
@@ -22,7 +23,8 @@ import { redUnica } from '../prospectos/oferta.js';
 import { PLANES, UNA_RED, coincide, oferta, planDe } from './precio_del_dia.js';
 import { esFecha, fechaLocal } from '../mes/fechas.js';
 import { registrarOfertasDueno } from '../mes/ofertas_confirmar.js';
-import { paginaCalendario, paginaNoEsta, paginaAviso, paginaPagoPrueba, paginaPlan, paginaListo, paginaFotos } from './pagina.js';
+import { delAnuncio, traer } from './descargar.js';
+import { paginaCalendario, paginaNoBajo, paginaNoEsta, paginaAviso, paginaPagoPrueba, paginaPlan, paginaListo, paginaFotos } from './pagina.js';
 
 const DIR_MUESTRA = path.join(path.dirname(fileURLToPath(import.meta.url)), 'muestra');
 const REDES = new Set(['facebook', 'instagram', 'tiktok', 'youtube', 'x']);
@@ -223,10 +225,12 @@ async function quienMira(c) {
   return { operador: Boolean(cuenta?.operador), equipo: Boolean(cuenta?.operador) || c.req.query('eq') === '1' };
 }
 
-export function registerCalendarioRoutes(app, wrap, { q = db.q, mira = quienMira, cuentaDe = quienEs, mismoSitio = null } = {}) {
+export function registerCalendarioRoutes(app, wrap, { q = db.q, mira = quienMira, cuentaDe = quienEs, mismoSitio = null, bajar = undefined } = {}) {
   const V = () => import('../mes/venta.js');
   const cabeceras = (c) => { c.header('x-robots-tag', 'noindex, nofollow'); c.header('cache-control', 'no-store'); };
   const cuerpo = (c) => c.req.json().catch(() => mal('JSON inválido'));
+  // Las publicaciones tal como las ve quien abre la página: el equipo, las de ahora; el negocio, las de antes mientras no se revisen las que se rehicieron.
+  const queVe = async (cal, x, { equipo, sinDia }) => conCambios(equipo || !x?.m ? cal : (await import('../mes/fotos_dueno.js')).comoLoVe(cal, x.m)).filter((p) => !sinDia || p.dia <= 30);
   // El negocio de prueba lo recorre alguien del equipo con su sesión abierta: ahí hace de negocio, salvo en la vista del equipo (?eq=1).
   const quien = async (c, x) => (x?.prueba && c.req.query('eq') !== '1' ? { equipo: false, operador: false } : mira(c));
   const propio = async (c) => (mismoSitio || (await import('../cuentas/salir.js')).mismoSitio)(c);
@@ -261,7 +265,26 @@ export function registerCalendarioRoutes(app, wrap, { q = db.q, mira = quienMira
     const rec = await (await V()).enLiga(cal, x), sinDia = !equipo && rec?.paso === 'pagina' ? { flotante: true, inicio: null, agenda: null } : null;
     const o = x ? (await V()).ofertaDe(x.n) : oferta({ desde: cal.planes_vistos });
     const red = x?.pagado ? redUnica(x.n) : null; // paga una sola red: cada publicación dice solo esa
-    return c.html(paginaCalendario({ ...cal, ...sinDia, publicaciones: conCambios(equipo || !x?.m ? cal : F.comoLoVe(cal, x.m)).filter((p) => !sinDia || p.dia <= 30).map((p) => (red ? { ...p, redes: [red] } : p)) }, o.planes, { oferta: o, fotos, equipo, adelanto, operador: operador && Boolean(x) && !adelanto, cliente: Boolean(x?.pagado), prueba: Boolean(x?.prueba) && !equipo, rec, revisa, espera, haciendo: operador && x ? await R.haciendo(cal) : [], tendencias: equipo && x ? await R.tendencias(cal) : {}, ofertas: operador && x ? await (await import('../mes/ofertas_confirmar.js')).porConfirmar(x.n).catch((e) => { console.error('[calendario] ofertas', e.message); return null; }) : null }));
+    return c.html(paginaCalendario({ ...cal, ...sinDia, publicaciones: (await queVe(cal, x, { equipo, sinDia })).map((p) => (red ? { ...p, redes: [red] } : p)) }, o.planes, { oferta: o, fotos, guarda: delAnuncio(x?.n), equipo, adelanto, operador: operador && Boolean(x) && !adelanto, cliente: Boolean(x?.pagado), prueba: Boolean(x?.prueba) && !equipo, rec, revisa, espera, haciendo: operador && x ? await R.haciendo(cal) : [], tendencias: equipo && x ? await R.tendencias(cal) : {}, ofertas: operador && x ? await (await import('../mes/ofertas_confirmar.js')).porConfirmar(x.n).catch((e) => { console.error('[calendario] ofertas', e.message); return null; }) : null }));
+  }));
+  // Se baja lo mismo que se ve, y solo cuando se puede ver. Del navegador llega el día, nunca una dirección.
+  app.get('/calendario/:token/descargar/:dia', wrap(async (c) => {
+    cabeceras(c);
+    const cal = await leer(c.req.param('token'), { q }), x = esProspecto(cal) ? await (await V()).contexto(cal).catch((e) => { console.error('[calendario] contexto', e.message); return false; }) : null;
+    if (x === false) return c.html(paginaNoBajo(cal), 502);
+    if (!delAnuncio(x?.n)) return c.html(paginaNoEsta(), 404);
+    const { equipo } = await quien(c, x), espera = Boolean(x.m) && !(await import('../mes/revision.js')).visible(x.n, x.m);
+    if ((enAdelanto(cal) || espera) && !equipo) return c.html(paginaAviso(...AVISO_ADELANTO), 409);
+    const sinDia = !equipo && (await (await V()).enLiga(cal, x))?.paso === 'pagina', dia = c.req.param('dia');
+    const p = /^\d{1,2}$/.test(dia) && (await queVe(cal, x, { equipo, sinDia })).find((y) => y.dia === Number(dia) && !y.adelanto);
+    if (!p) return c.html(paginaNoEsta(), 404);
+    try {
+      const r = await traer(p, { negocio: cal.negocio, rango: c.req.header('range'), solo: c.req.raw.method === 'HEAD' ? 'cabeceras' : null, bajar });
+      return c.body(r.cuerpo, r.status, r.cabeceras);
+    } catch (e) {
+      console.error('[calendario] descargar', x.n.folio, p.dia, e.message);
+      return c.html(paginaNoBajo(cal, { yaNo: e.status === 404, equipo }), e.status || 502);
+    }
   }));
   // Lo que pregunta la página del equipo mientras se regenera un video.
   app.get('/calendario/:token/avance', wrap(async (c) => {

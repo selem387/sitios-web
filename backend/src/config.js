@@ -38,6 +38,8 @@ export const config = {
   transcribirKey: env.TRANSCRIBIR_KEY || '',
   // Publicación en redes (publicador.timewins.ai): URL interna o pública y clave de API (Bearer).
   publicadorUrl: (env.PUBLICADOR_URL || 'https://publicador.timewins.ai').replace(/\/$/, ''),
+  // La dirección con la que el publicador entrega sus videos. Va fija: publicadorUrl en producción es la interna.
+  publicadorPublico: 'https://publicador.timewins.ai',
   publicadorClave: env.PUBLICADOR_API_KEY || '',
   // WordPress suspendido (6-nov-2026): todo sitio nuevo va a la plataforma "app". WORDPRESS_ACTIVO=1 lo reactiva.
   wordpressActivo: /^(1|true|si|sí)$/i.test(env.WORDPRESS_ACTIVO || ''),

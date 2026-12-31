@@ -14,10 +14,8 @@ const SISTEMA = 'timewins-enlaces';
 /** Página de timewins.ai que recibe al cliente cuando Google termina (le agrega /?conexion=<mensaje>). */
 export const URL_LISTO = 'https://timewins.ai/conexion-lista';
 
-// La dirección pública del publicador, fija: config.publicadorUrl en producción es la interna y no sirve para comparar.
-const PUBLICADOR_PUBLICO = 'https://publicador.timewins.ai';
 const DESTINOS = {
-  facebook: (u) => u.origin === PUBLICADOR_PUBLICO && /^\/conectar\/[A-Za-z0-9_-]{10,40}$/.test(u.pathname),
+  facebook: (u) => u.origin === config.publicadorPublico && /^\/conectar\/[A-Za-z0-9_-]{10,40}$/.test(u.pathname),
   youtube: (u) => u.origin === 'https://cuentas.timewins.ai' && u.pathname === '/youtube' && Boolean(u.searchParams.get('estado')),
 };
 export function destinoValido(red, url) {

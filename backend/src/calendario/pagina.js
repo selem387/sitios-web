@@ -6,6 +6,7 @@ import { horaDicha } from '../mes/horarios.js';
 import { NOMBRE_RED, mensualDe, peso } from '../prospectos/oferta.js';
 import { pasosEnOrden } from '../prospectos/que_primero.js';
 import { limiteEnPagina } from './precio_del_dia.js';
+import { accionesDelDia } from './guardar.js';
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (x) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[x]));
 const json = (o) => JSON.stringify(o).replace(/</g, '\\u003c').replace(/\u2028/g, '\\u2028').replace(/\u2029/g, '\\u2029');
 const MESES = ['enero', 'febrero', 'marzo', 'abril', 'mayo', 'junio', 'julio', 'agosto', 'septiembre', 'octubre', 'noviembre', 'diciembre'];
@@ -96,13 +97,17 @@ export const paginaFotos = (cal, x) => SUELTA('Mándanos más fotos', `${x.prueb
 subeFotos(document.querySelector('main')||document.body,location.pathname,{alTerminar:(k)=>{document.getElementById('fin').hidden=!k}})</script>`,
 { color: cal.color, css: `${SUBE_CSS}.tips{list-style:disc;padding-left:22px;margin:0 0 22px}.tips li{border:0;padding:2px 0}.tips li::before{display:none}.va{margin-top:22px;font-weight:600}#fin{margin-top:22px}` });
 
+// Quedarse con una publicación (guardar.js y descargar.js): solo en los negocios que llegaron por el anuncio.
+const GUARDA_CSS = '.guarda{margin-bottom:10px}.guarda .par{display:grid;grid-auto-flow:column;grid-auto-columns:minmax(0,1fr);gap:10px}.guarda .elegir{display:grid;place-items:center;margin-top:0!important;line-height:1.2;text-align:center;text-decoration:none}.guarda [aria-busy=true]{opacity:.65}.guarda .dice{min-height:1.5em;margin-top:8px;font-weight:600}.guarda .otra{display:inline-flex;align-items:center;min-height:46px;color:inherit;font-weight:600;text-underline-offset:4px}';
+const GUARDA = '<div class="guarda"><div class="par"><a class="elegir lleno baja" href="#">Guardar</a><button type="button" class="elegir copia">Copiar texto</button></div><p class="dice" role="status" aria-live="polite"></p><a class="otra" href="#" hidden>Compartir</a></div>';
+
 const MARCA = (p) => `<i class="marca ${p.publicada ? 'aprobada' : esc(p.decision)}">${p.publicada ? 'Publicada' : { aprobada: 'Aprobada', no: 'No sale', cambio: 'Cambio' }[p.decision] || ''}</i>`;
 /**
  * Tres formas de la misma página: la del negocio antes de contratar (ver y elegir plan); la del cliente (aprobar sus
  * publicaciones); y la del equipo, que se ve como la primera pero no cuenta visitas ni elige plan. Con sesión de operador,
- * además modifica su texto o su video. fotos: con cuántas se hicieron y si mandó más (mes/fotos_dueno.js). haciendo: los días cuyo video se está regenerando. rec: va en la liga única, { paso, primero, sigue: { url, boton } }; ahí los planes van en su propio paso.
+ * además modifica su texto o su video. fotos: con cuántas se hicieron y si mandó más (mes/fotos_dueno.js). haciendo: los días cuyo video se está regenerando. guarda: puede descargar cada una y copiar su texto. rec: va en la liga única, { paso, primero, sigue: { url, boton } }; ahí los planes van en su propio paso.
  */
-export function paginaCalendario(cal, planes, { equipo = false, operador = false, cliente = false, adelanto = false, prueba = false, rec = null, revisa = null, espera = false, haciendo = [], ofertas = null, tendencias = {}, fotos = null, oferta = null } = {}) {
+export function paginaCalendario(cal, planes, { equipo = false, operador = false, cliente = false, adelanto = false, prueba = false, rec = null, revisa = null, espera = false, haciendo = [], ofertas = null, tendencias = {}, fotos = null, oferta = null, guarda = false } = {}) {
   // Las fechas: un mes completo (los de antes) o 30 días desde que el negocio aceptó su página. Si todavía no acepta, van por número.
   const [a, m] = cal.mes.split('-').map(Number), sinFecha = cal.flotante && !cal.inicio;
   const mes = cal.flotante ? '' : MESES[m - 1];
@@ -180,7 +185,7 @@ dialog{border:0;padding:0;margin:0;color:var(--tinta);background:#fff;max-width:
 .revisa .foto:has(.aprobada)::after{content:"";position:absolute;inset:0;border:4px solid #1d8a45;border-radius:inherit}.revisa .marca.aprobada{background:#1d8a45;padding:4px 0 3px}
 .revisa h1{font-size:clamp(20px,5vw,25.6px);line-height:1.2;letter-spacing:-.01em;margin:18px 0 4px}
 .lleno{background:var(--c);color:#fff}.como{margin:0;font-weight:600}
-.pidefotos{background:#fff3c9;color:#2b2100;border-radius:12px;padding:16px;margin-bottom:18px;position:relative}.pidefotos[hidden]{display:none}.pidefotos .elegir{display:grid;place-items:center;margin-top:12px!important;cursor:pointer}.pidefotos .va{margin-top:12px;font-weight:600}${fotos?.estado === 'pedir' ? SUBE_CSS : ''}
+.pidefotos{background:#fff3c9;color:#2b2100;border-radius:12px;padding:16px;margin-bottom:18px;position:relative}.pidefotos[hidden]{display:none}.pidefotos .elegir{display:grid;place-items:center;margin-top:12px!important;cursor:pointer}.pidefotos .va{margin-top:12px;font-weight:600}${fotos?.estado === 'pedir' ? SUBE_CSS : ''}${guarda ? GUARDA_CSS : ''}
 .mas{margin-top:34px;background:#fff;border:1px solid var(--linea);border-radius:14px;padding:20px}.mas h2{font-size:26px;margin:0 0 8px}.mas p{margin:0;max-width:44em}.mas .elegir{display:grid;place-items:center;margin-top:16px;text-decoration:none;max-width:360px}
 @media(hover:hover){.dia:not(.vacio):hover{transform:scale(1.04);z-index:1}.elegir:hover,.cta:hover{filter:brightness(.94)}}
 @media(max-width:420px){.marca{font-size:10.5px;letter-spacing:-.04em}}@media(min-width:760px){.marca{font-size:14px;letter-spacing:0;padding:4px}.marco{padding:0 28px}.semana,.mes{gap:12px}.semana{font-size:16px;text-align:left}.semana span span{display:inline}.dia{text-align:left}.foto,.visto .foto::after{border-radius:10px}.dia .num{font-size:19px}.tri{width:18px;height:21px;right:11px;bottom:11px}
@@ -196,7 +201,7 @@ ${fotos ? masFotos(fotos) : ''}${cliente || revisa || rec ? '<p class="aviso" id
 ${(cliente || (rec && !revisa)) && equipo ? '' : `<div class="barra">${cliente ? '<button type="button" class="cta" id="todas"></button>' : revisa ? '<button type="button" class="cta" id="revisadas"></button>' : rec ? `<a class="cta" href="${esc(rec.sigue.url)}">${esc(rec.sigue.boton)}</a>` : '<button type="button" class="cta" id="quiero">Quiero estas publicaciones</button>'}</div>`}
 <dialog id="ver" aria-labelledby="fecha"><div class="tope dias"><button type="button" class="redondo ant" aria-label="Día anterior"><svg viewBox="0 0 24 24"><path d="M15 4l-8 8 8 8"/></svg></button><strong id="fecha" aria-live="polite"></strong><button type="button" class="redondo sig" aria-label="Día siguiente"><svg viewBox="0 0 24 24"><path d="M9 4l8 8-8 8"/></svg></button><button type="button" class="redondo" data-cerrar aria-label="Cerrar"><svg viewBox="0 0 24 24"><path d="M5 5l14 14M19 5L5 19"/></svg></button></div>
 <div class="cuerpo"><div class="medio"><div id="pieza" style="display:contents"></div></div>
-<div class="texto">${fotos?.estado === 'pedir' ? agregaFotos(fotos) : ''}<p class="en"></p><p id="copy"></p>${adelanto ? '<div id="guion" class="guion" hidden></div>' : ''}${datos.cliente || operador ? '<div class="decide"></div>' : ''}</div></div></dialog>
+<div class="texto">${fotos?.estado === 'pedir' ? agregaFotos(fotos) : ''}${guarda ? GUARDA : ''}<p class="en"></p><p id="copy"></p>${adelanto ? '<div id="guion" class="guion" hidden></div>' : ''}${datos.cliente || operador ? '<div class="decide"></div>' : ''}</div></div></dialog>
 ${rec || revisa ? '' : `<dialog id="oferta" aria-labelledby="ofertat"><div class="tope"><h2 id="ofertat">${esc(gancho(cal).titulo)}</h2><button type="button" class="redondo" data-cerrar aria-label="Cerrar"><svg viewBox="0 0 24 24"><path d="M5 5l14 14M19 5L5 19"/></svg></button></div><p>${esc(gancho(cal).bajada)}</p>${tarjetas(cal, planes, { o: oferta })}</dialog>`}
 <script>(()=>{
 const D=${json(datos)},$=(s,r=document)=>r.querySelector(s),$$=(s)=>[...document.querySelectorAll(s)];
@@ -208,7 +213,8 @@ const avisa=(ev)=>D.equipo?Promise.resolve({ok:true}):fetch('/calendario/'+D.tok
 const anota=(ev)=>{avisa(ev).catch(()=>{})};
 anota({tipo:'abierto'});
 ${fotos?.estado === 'pedir' ? `${SUBE}
-subeFotos($('#pidef'),${json(fotos.liga)},{su:'su',alTerminar:(k)=>{if(k)$('#pidet').hidden=true}});` : ''}
+subeFotos($('#pidef'),${json(fotos.liga)},{su:'su',alTerminar:(k)=>{if(k)$('#pidet').hidden=true}});` : ''}${guarda ? `
+const guarda=(${accionesDelDia})($('.guarda'));ver.addEventListener('close',guarda.olvida);` : ''}
 const lista=(r)=>{const n=r.map(x=>NOMBRE[x]||x);return n.length>1?n.slice(0,-1).join(', ')+(/^i/i.test(n.at(-1))?' e ':' y ')+n.at(-1):n[0]};
 function pinta(i){k=i;const p=D.pubs[i],z=$('#pieza');
   $('#fecha').textContent='Publicación del '+p.fecha;$('.en').textContent='Se publica en '+lista(p.redes)+(p.hora?', '+p.hora:'')+(p.porque?' ('+p.porque+')':'')+(p.tendencia?'. '+p.tendencia:'');$('#copy').textContent=p.texto;z.textContent='';
@@ -218,7 +224,7 @@ function pinta(i){k=i;const p=D.pubs[i],z=$('#pieza');
   const g=$('#guion');if(g){g.textContent='';g.hidden=!p.adelanto;if(p.adelanto){const t=(e,x)=>{const n=document.createElement(e);n.textContent=x;return n},o=document.createElement('ol');g.append(t('h3','Lo que dirá el video'));p.adelanto.escenas.forEach(s=>{const l=document.createElement('li');l.append(t('b',s.pantalla),t('span',s.voz));o.append(l)});g.append(o,t('p','Cierre: '+p.adelanto.cierre),t('p','Formato: '+p.adelanto.formato))}}
   // Lo de sus fotos sale en las que repiten alguna; si ya empezó a mandar, no se le quita.
   const pf=$('#pidef');if(pf)pf.hidden=!p.repite&&!$('.minis',pf).childElementCount;
-  decide(i);
+  ${guarda ? "guarda.pinta(p,'/calendario/'+D.token+'/descargar/'+p.dia+(D.equipo?'?eq=1':''));" : ''}decide(i);
   $('.ant').disabled=i===0;$('.sig').disabled=i===D.pubs.length-1;$('.cuerpo').scrollTop=0;$('.texto').scrollTop=0;
   if(!vistos.has(i)){vistos.add(i);if(VENDE)$('[data-i="'+i+'"]').classList.add('visto');anota({tipo:'dia',dia:p.dia})}}
 // Cliente: aprobar, pedir un cambio o que no salga. Equipo con sesión: corregir el texto o rehacerla.
@@ -314,6 +320,9 @@ li.hecho::before{content:"✓";background:var(--c);color:#fff}.b{display:inline-
 .otrodia{margin:8px 0 0}.otrodia button{font:inherit;color:inherit;background:none;border:0;padding:6px 0;text-decoration:underline;cursor:pointer;text-align:left}.prueba a{color:inherit}.prueba{background:#fff3c9;color:#2b2100;border-radius:10px;padding:12px 16px;font-weight:600;margin-bottom:22px}:focus-visible{outline:3px solid var(--c);outline-offset:3px}@media(max-width:480px){.b{display:block;width:100%;text-align:center}}
 ${css}</style></head><body><main>${cuerpo}</main></body></html>`;
 export const paginaAviso = (titulo, texto, extra = '') => SUELTA(titulo, `<h1>${esc(titulo)}</h1><p>${esc(texto)}</p>`, { extra });
+
+/** Cuando una publicación no se pudo descargar: llegó aquí desde su calendario y tiene que poder regresar. */
+export const paginaNoBajo = (cal, { yaNo = false, equipo = false } = {}) => SUELTA('No se pudo descargar', `<h1>${yaNo ? 'Ese archivo ya no está' : 'No se pudo descargar'}</h1><p>${yaNo ? 'Vuelve a tu calendario y ábrela otra vez. Si sigue igual, escríbenos por WhatsApp.' : 'Vuelve a intentarlo en unos minutos.'}</p><p><a class="b" href="/calendario/${esc(cal.token)}${equipo ? '?eq=1' : ''}">Volver a mis publicaciones</a></p>`, { color: cal.color });
 
 /** Pago del negocio de prueba: hace las veces de Stripe. No pide tarjeta ni cobra. */
 export const paginaPagoPrueba = (cal, plan, volver = `/calendario/${cal.token}#planes`) => SUELTA('Pago de prueba', `<p class="prueba">Prueba: aquí no se cobra nada ni se pide tarjeta. Un negocio real vería la página de pago de Stripe. <a href="/negocios/prueba">Volver a los pasos de la prueba</a></p><h1>${esc(plan.nombre)}: ${plan.meses === 1 ? 'hoy ' : ''}${peso(plan.total)}</h1>
