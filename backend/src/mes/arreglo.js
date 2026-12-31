@@ -89,6 +89,8 @@ export const SEGUIDAS = 3;
  */
 export function racha(pubs, ahora = new Date()) {
   const fin = pubs.map((p) => ({ p, en: p.estado === 'apartada' ? p.apartada?.en : p.estado === 'lista' ? p.hecha_en : null })).filter((x) => x.en && !x.p.apartada?.contada).sort((a, b) => (a.en < b.en ? -1 : a.en > b.en ? 1 : a.p.n - b.p.n)).slice(-SEGUIDAS).map((x) => x.p);
-  if (fin.length < SEGUIDAS || !fin.every((p) => p.estado === 'apartada' && p.apartada.causa === fin[0].apartada.causa)) return null;
+  // "otro" junta lo que no tiene nombre: ahí es la misma causa solo si además dice lo mismo ("tiene un tramo en negro").
+  const igual = (p) => p.apartada.causa === fin[0].apartada.causa && (p.apartada.causa !== 'otro' || plano(p.apartada.detalle) === plano(fin[0].apartada.detalle));
+  if (fin.length < SEGUIDAS || !fin.every((p) => p.estado === 'apartada' && igual(p))) return null;
   return { causa: fin[0].apartada.causa, detalle: fin.at(-1).apartada.detalle, dias: fin.map((p) => p.n), en: ahora.toISOString() };
 }

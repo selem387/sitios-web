@@ -896,7 +896,7 @@ export async function preparar(id, { log = (t) => console.log(`[mes] ${t}`), dep
       const r = await escribe(soloNuevas(), { cuantas: van.length, previas, nota: van[0].nota, log: L });
       for (const [i, p] of van.entries()) {
         const g = r.publicaciones[i];
-        if (g) { Object.assign(p, g, { estado: 'pendiente', fijo: false }); anotacion(p); delete p.pantallas; delete p.portada; p.formato = repartir([p], { fotos: m.fotos.length, desde: p.n + (p.version || 0), junto: conEllas(p, 'formato') })[0]; }
+        if (g) { for (const k of ['detalle', 'ruta', 'tomas', 'letra', 'caja', 'vista']) delete p[k]; Object.assign(p, g, { estado: 'pendiente', fijo: false }); anotacion(p); delete p.pantallas; delete p.portada; ponerDetalle(f.publicaciones, m.fotos); p.formato = repartir([p], { fotos: m.fotos.length, desde: p.n + (p.version || 0), junto: conEllas(p, 'formato') })[0]; }
         else volver(p);
       }
       await guardar(f);
@@ -1093,9 +1093,10 @@ export async function preparar(id, { log = (t) => console.log(`[mes] ${t}`), dep
     if (!f.calendario && !adelanto) await ponerAdelanto(f, n, m, { colores, L });
     if (solo === 'guiones') { f.estado = 'pendiente'; await guardar(f); L(`guiones listos, ${textoGasto(f.gasto)}; los videos van en su turno`); return f; }
     const queden = () => f.publicaciones.some((p) => ['pendiente', 'reescribir'].includes(p.estado));
-    // De las primeras no sobra ninguna: la que se apartó se queda anotada con su causa y en su lugar se escribe otra, hasta dos vueltas.
+    // De las primeras no sobra ninguna: la que se apartó se queda anotada con su causa y en su lugar se escribe otra, hasta dos vueltas. Si se hace de a una, una sola: el dueño está esperando y,
+    // si tampoco sale, se sueltan las demás y ve la primera que pase (anuncio_platica.js).
     const otraVuelta = async () => {
-      const malas = adelanto && !f.detenido && (adelanto.vueltas || 0) < 2 && !parar() ? f.publicaciones.filter((p) => noSalio(p) && !p.repuesta) : [];
+      const malas = adelanto && !f.detenido && (adelanto.vueltas || 0) < (adelanto.cuantas > 1 ? 2 : 1) && !parar() ? f.publicaciones.filter((p) => noSalio(p) && !p.repuesta) : [];
       if (!malas.length) return false;
       adelanto.vueltas = (adelanto.vueltas || 0) + 1;
       for (const p of malas) {
@@ -1187,12 +1188,16 @@ export async function preparar(id, { log = (t) => console.log(`[mes] ${t}`), dep
           if (!noCabe) {
             enAire.set(p, { que: 'video', va: null }); aire.videos += 1;
             const hecho = await enTurno(() => pedirVideo(n, f.mes, p, m, conQue(p))).finally(() => { aire.videos -= 1; enAire.delete(p); });
-            if (!hecho) { comoQuedo(p); if (await seCayo(p)) alto ||= p.motivo; await frenado(); }
+            if (hecho) lanzar('revisar', [p], () => revisarla(p)); // ya se pagó: se revisa aunque después no alcance para otra
+            else { comoQuedo(p); if (await seCayo(p)) alto ||= p.motivo; await frenado(); }
             await guardar(f);
             continue;
           }
         }
-        if (!enAire.size) return null;
+        if (!enAire.size) {
+          for (const p of f.publicaciones.filter((x) => x.estado === 'pendiente' && !x.escenas?.length)) noSale(p, 'se quedó sin guion', 'guion');
+          return null;
+        }
         await Promise.race(alAire());
       }
     };

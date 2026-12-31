@@ -64,7 +64,7 @@ export function escena(p, i, m, clave = p.formato) {
     letras = { x0: 80, x1: Math.min(1000, 80 + Math.max(...lineas.map((l) => l.length * tam * factor))), y0: ALTO - 440 - lineas.length * alto, y1: ALTO - 440, lineas, tam, alto };
   } else if (t && !letrerosFuera(p, clave, m).includes(i)) {
     const letra = letraDe(p, clave), tam = p.caja ? TAM_CAJA : TAM, lineas = renglones(t), ancho = Math.max(...lineas.map((l) => mide(l, letra, tam))) + 2 * (p.caja ? AIRE_CAJA : BORDE), y0 = alturaDe(t, cara);
-    letras = { x0: (ANCHO - ancho) / 2, x1: (ANCHO + ancho) / 2, y0: y0 + 6, y1: y0 + lineas.length * tam, lineas, tam, alto: tam };
+    letras = { x0: (ANCHO - ancho) / 2, x1: (ANCHO + ancho) / 2, y0: y0 + (p.caja ? -AIRE_CAJA : 6), y1: y0 + lineas.length * tam + (p.caja ? AIRE_CAJA : 0), lineas, tam, alto: tam };
   }
   return { foto, principal, fuera: Math.max(0, seCorta), cara, letras };
 }
