@@ -78,6 +78,13 @@ test('Pláticas difíciles del anuncio', { skip: !PG && 'sin PRUEBAS_PG_URL' }, 
     const X = '9990000405'; await pregunta(X, 'Café Reloj'); await toca(X, 'Sí'); await toca(X, 'No tengo'); await llega(X, 'https://fb.watch/abc123_/'); assert.equal(ult(X).texto, PL.TEXTOS.noEsPagina); assert.equal((await fila(X)).redes?.facebook || null, null); seriedad(X);
   });
 
+  await t.test('pide que ya no le escriban, con otras palabras y en cualquier momento: no le sale nada más', async () => {
+    for (const x of ['ya no me escriban', 'Por favor no me manden más mensajes', 'Quítenme de su lista', 'no me vuelvan a escribir', 'no me molesten']) assert.ok(A.noQuiere(x), x);
+    for (const x of ['no me gusta', 'no me mandes esa foto', 'no me escribieron bien el nombre', 'no me mandaron la segunda', 'ya no vendo eso']) assert.ok(!A.noQuiere(x), x);
+    const X = '9990000414'; await armando(X, 'Café Adiós'); await llega(X, 'ya no me escriban'); assert.equal((await fila(X)).estado, 'no_quiere'); const n = suyos(X).length; await hecha(X).catch(() => {}); await vuelta(); assert.equal(suyos(X).length, n);
+    const Y = '9990000415'; await pregunta(Y, 'Café Tampoco'); await llega(Y, 'mejor ahí déjenlo', null, {}, { pedir: async () => ({ data: { tipo: 'no_quiere' } }) }); assert.equal((await fila(Y)).estado, 'no_quiere'); assert.equal(ult(Y).texto, A.textosDe('cafeteria').adios);
+  });
+
   await t.test('ya no quiere a media generación: no se sigue gastando en sus publicaciones; si regresa, siguen', async () => {
     const X = '9990000410'; await primera(X, 'Café Baja'); const m = await suMes(X), freno = async () => (await import('../src/prospectos/anuncio_gasto.js')).frenoAnuncio(m); let van = 0;
     await G.preparar(m.id, { log, frenar: await freno(), deps: { ...mes, pieza: async (...x) => { if (++van === 6) await llega(X, 'ya no me interesa'); return mes.pieza(...x); } } });
