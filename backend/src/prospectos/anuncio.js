@@ -3,12 +3,16 @@
 //   1. Escribe → se le pregunta cómo se llama su negocio.
 //   2. Se busca en Google Maps (anuncio_lugares.js) y siempre se le pregunta "¿Ese es tu negocio?", con botones. Si hay varios, cuál; si no aparece
 //      se le pide el nombre otra vez y luego lo ve una persona.
-//   3. Su Instagram, su Facebook, y sus primeras publicaciones de una en una para que diga si le gustan (anuncio_platica.js, 30-dic-2026).
+//   3. Su Instagram, su Facebook, y su primera publicación en cuanto está, para que diga si le gusta (anuncio_platica.js, 31-dic-2026).
 //   4. Mientras, se le hacen sus páginas y sus 30 publicaciones, se revisan y le llegan: primero las publicaciones y al final su página (anuncio_produccion.js).
+// - El anuncio es de TimeWins. Se le contesta siempre por el número al que escribió (columna desde).
 // - Quién llegó por el anuncio lo dice WhatsApp en ese primer mensaje, con el número del anuncio. Solo cuentan los anuncios dados de alta en
-//   prospeccion.config 'anuncio_ajustes': el número es de Intiviso y por ahí también le escriben sus clientes.
-//     { "anuncios": { "<número del anuncio>": "cafeteria", "<otro>": "restaurante", "<otro>": "belleza" }, "textos": ["¡Hola! Lo quiero para mi café", { "texto": "¡Hola! Lo quiero para mi restaurante", "giro": "restaurante" }, { "texto": "¡Hola! Lo quiero para mi salón", "giro": "belleza" }], "maximo_dia": 10 }
+//   prospeccion.config 'anuncio_ajustes': a ese número también pueden escribirle clientes.
+//     { "anuncios": { "<número del anuncio>": "cafeteria", "<otro>": "restaurante", "<otro>": "belleza" }, "textos": ["¡Hola! Lo quiero para mi café", { "texto": "¡Hola! Lo quiero para mi restaurante", "giro": "restaurante" }, { "texto": "¡Hola! Lo quiero para mi salón", "giro": "belleza" }], "avisar_desde": 20, "pruebas": [] }
 //   textos: el mensaje que el anuncio deja escrito; sirve si WhatsApp no manda de qué anuncio viene. Sin giro, es de cafés.
+//   avisar_desde: se atienden todos los que lleguen (31-dic-2026, sin máximo por día); al pasar de estos en un día se le avisa a Sebastián, y otra vez cada tantos.
+//   pruebas: celulares de 10 dígitos para los que el embudo corre como si fuera de verdad aunque el interruptor esté apagado, y que pueden empezar otra vez cuantas
+//     veces quieran. Vacío, nadie. Escriben el mensaje de "textos" o tocan un anuncio dado de alta, igual que cualquiera.
 // - Su negocio queda marcado (negocios.anuncio_en): no entra a la lista de los operadores ni a los negocios libres. Nadie lo llama en frío.
 // - Si alguien del equipo le escribe desde el WhatsApp Business, el sistema se calla y la conversación es de esa persona.
 // - Después de mandarle su liga sigue el embudo de siempre: sus páginas, sus publicaciones, dominio y plan en la página, y Ari en el WhatsApp.
@@ -17,8 +21,8 @@ import * as pdb from './db.js';
 import { encendido } from './automaticos.js';
 import { buscarEnGoogle, donde, elegir } from './anuncio_lugares.js';
 import { medirTodo } from '../medidor.js';
-import { aTiempo, guardarFoto, ponerRedes, quitarRedes, redesEn, yaEsTodo } from './anuncio_material.js';
-import { conBotones, conLista, contestarMuestra, contestarRedes, empezarRedes, enRedes, esNo, esSi, idDe, TEXTOS, tocoDe } from './anuncio_platica.js';
+import { aTiempo, guardarFoto, ponerRedes, quitarRedes, redesDe, yaEsTodo } from './anuncio_material.js';
+import { buscarAntes, conBotones, conLista, contestarMuestra, contestarRedes, empezarRedes, enRedes, esNo, esSi, idDe, olvidarAntes, repetirAbierta, TEXTOS, tocoDe, yaLasVio } from './anuncio_platica.js';
 
 /** Dos nombres que no aparecen y lo ve una persona. Tres mensajes que no dicen ninguno (preguntas, por ejemplo), también. */
 export const INTENTOS = 2, SIN_NOMBRE = 3;
@@ -61,7 +65,10 @@ export function migrarAnuncio() {
       ADD COLUMN IF NOT EXISTS pedido_en timestamptz,       -- cuándo se le pidieron
       ADD COLUMN IF NOT EXISTS espera_hasta timestamptz,    -- hasta cuándo se le espera antes de empezar
       ADD COLUMN IF NOT EXISTS desde text,                  -- el número nuestro al que escribió: por ahí se le contesta
-      ADD COLUMN IF NOT EXISTS platica jsonb NOT NULL DEFAULT '{}'; -- en qué va de sus redes y de sus primeras publicaciones (anuncio_platica.js)
+      ADD COLUMN IF NOT EXISTS platica jsonb NOT NULL DEFAULT '{}'; -- en qué va de sus redes y de sus publicaciones (anuncio_platica.js)
+    ALTER TABLE prospeccion.anuncios ADD COLUMN IF NOT EXISTS recordado_en timestamptz, -- "¿Seguimos con tus publicaciones?": uno por negocio, se marca antes de mandarlo
+      ADD COLUMN IF NOT EXISTS avance jsonb NOT NULL DEFAULT '{}',  -- hasta cuántas se le dijo que van: { "0": 9 } sin cambios, { "1": 3 } con el que pidió
+      ADD COLUMN IF NOT EXISTS avisos jsonb NOT NULL DEFAULT '{}';  -- lo apartado y lo detenido que ya se le dijo a Sebastián
     CREATE UNIQUE INDEX IF NOT EXISTS anuncios_uno ON prospeccion.anuncios (cel) WHERE estado IN (${ABIERTOS.map((x) => `'${x}'`).join(',')});
     CREATE INDEX IF NOT EXISTS anuncios_negocio ON prospeccion.anuncios (negocio_id);
     CREATE TABLE IF NOT EXISTS prospeccion.anuncios_mensajes (
@@ -79,7 +86,7 @@ export async function poner(id, cambios, { desde = null } = {}) {
 
 /* ---------------- Ajustes ---------------- */
 
-export const AJUSTES = { anuncios: {}, textos: [], maximo_dia: 10 };
+export const AJUSTES = { anuncios: {}, textos: [], avisar_desde: 20, pruebas: [] };
 export async function ajustes() {
   const v = (await uno(`SELECT valor FROM prospeccion.config WHERE clave='anuncio_ajustes'`).catch(() => null))?.valor;
   if (!v) return { ...AJUSTES };
@@ -87,9 +94,19 @@ export async function ajustes() {
     const j = JSON.parse(v), a = { ...AJUSTES };
     if (j.anuncios && typeof j.anuncios === 'object' && !Array.isArray(j.anuncios)) a.anuncios = Object.fromEntries(Object.entries(j.anuncios).filter(([k, g]) => /^\d{5,}$/.test(k) && typeof g === 'string'));
     if (Array.isArray(j.textos)) a.textos = j.textos.filter((t) => plano(textoDe(t)).length > 8);
-    if (Number.isInteger(j.maximo_dia) && j.maximo_dia >= 0) a.maximo_dia = j.maximo_dia;
+    if (Number.isInteger(j.avisar_desde) && j.avisar_desde > 0) a.avisar_desde = j.avisar_desde;
+    if (Array.isArray(j.pruebas)) a.pruebas = j.pruebas.map(String).filter((x) => /^\d{10}$/.test(x));
     return a;
   } catch { console.error('[anuncio] anuncio_ajustes no es JSON: ningún anuncio dado de alta'); return { ...AJUSTES }; }
+}
+/** ¿El embudo le contesta a este celular? Con el interruptor encendido, a todos; apagado, solo a los de prueba. */
+export const leToca = async (cel, aj = null) => (await encendido('anuncio')) || (aj || await ajustes()).pruebas.includes(String(cel));
+/** Un celular de prueba que ya recorrió el embudo y empieza otra vez, o que va a media plática: su mensaje es de aquí aunque su número ya sea el de otro negocio. */
+export async function deLaPrueba(m) {
+  const aj = await ajustes();
+  if (!aj.pruebas.includes(m.de)) return false;
+  await migrarAnuncio();
+  return Boolean(esDelAnuncio(m, aj) || await abierto(m.de));
 }
 const plano = (t) => String(t || '').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/[^a-z0-9ñ ]+/g, ' ').replace(/\s+/g, ' ').trim();
 const textoDe = (t) => (typeof t === 'string' ? t : typeof t?.texto === 'string' ? t.texto : '');
@@ -104,6 +121,7 @@ export function esDelAnuncio(m, a) {
 
 /** Cómo se le dice a su negocio, según el giro del anuncio. Uno que no está aquí: "tu negocio". */
 export const PALABRA = { cafeteria: 'café', restaurante: 'restaurante', belleza: 'salón' };
+export const RECORDATORIO = '¿Seguimos con tus publicaciones? Son gratis y sin compromiso. Contéstame y continúas donde te quedaste.';
 export const palabraDe = (giro) => PALABRA[giro] || 'negocio';
 /**
  * Los textos para un giro. 30-dic-2026, Sebastián: una sola pregunta por mensaje, sin pedirle la zona, y siempre "¿Ese es tu negocio?" antes de
@@ -112,7 +130,9 @@ export const palabraDe = (giro) => PALABRA[giro] || 'negocio';
 export function textosDe(giro) {
   const x = palabraDe(giro);
   return {
-    nombre: '¡Hola! ¿Cómo se llama tu negocio?',
+    // 31-dic-2026, Sebastián: la página se anuncia desde el principio y llega al final. Que va con su plan se le dice donde la elige (TEXTO_PAGINA).
+    nombre: '¡Hola! Te preparamos gratis 30 publicaciones para tus redes y al final te regalamos tu página web. ¿Cómo se llama tu negocio?',
+    soloNombre: '¿Cómo se llama tu negocio?',
     yElNombre: '¡Gracias! Ya lo guardé. ¿Cómo se llama tu negocio?',
     ninguno: '¿Me escribes el nombre como aparece en Google Maps?',
     otraVez: 'Primero te lo preparamos y lo ves sin pagar nada. ¿Cómo se llama tu negocio?',
@@ -123,7 +143,9 @@ export function textosDe(giro) {
     graciasRed: (red, pide) => `¡Gracias! Ya guardé tu ${red}.${pide ? ' Si tienes fotos que te gusten, mándamelas por aquí.' : ''}`,
     graciasFotos: '¡Gracias por tus fotos! Si tienes más, mándalas de una vez y las usamos.',
     graciasFotosTarde: '¡Gracias! Ya guardé tus fotos.',
-    seguimos: `Seguimos preparando la página y las publicaciones de tu ${x}. En cuanto estén te llegan por aquí.`,
+    seguimos: `Seguimos preparando las publicaciones de tu ${x}. En cuanto estén te llegan por aquí, y al final tu página web.`,
+    // Aprobado por Sebastián, 31-dic-2026: va literal, una sola vez por negocio (anuncio_produccion.js, recordar).
+    recordatorio: RECORDATORIO,
     persona: 'Gracias. Lo va a ver una persona del equipo y te escribe por aquí.',
     adios: 'Entendido, no te escribimos más. ¡Gracias!',
   };
@@ -200,10 +222,11 @@ export function enOrden(cel, f) {
 /** m = leerEntrante(). → lo que contesta el webhook, o null si no es de aquí. deps: { mandar(destino, texto), segundoPlano, avisar?, pedir?, buscar?, bajar?, ensayo?, giro? } */
 export async function alLlegar(m, deps) {
   const { ensayo = false, segundoPlano } = deps;
-  if (!ensayo && !(await encendido('anuncio'))) return null;
+  const aj = await ajustes();
+  if (!ensayo && !(await leToca(m.de, aj))) return null;
   await migrarAnuncio();
   let a = await abierto(m.de, { ensayo });
-  const aj = await ajustes(), viene = ensayo ? { giro: deps.giro || 'cafeteria' } : esDelAnuncio(m, aj);
+  const viene = ensayo ? { giro: deps.giro || 'cafeteria' } : esDelAnuncio(m, aj);
   if (!a) {
     if (!viene) { if (m.anuncio) console.log(`[anuncio] llegó del anuncio ${m.anuncio.id || '(sin número)'}, que no está dado de alta: sigue lo de siempre`); return null; }
     // Una plática vieja sin contestar se cierra: esta empieza de cero.
@@ -232,21 +255,27 @@ export async function aPersona(a, motivo, { mandar = null, avisar = null, decir 
   await (avisar || P.avisarle)(a, await P.textoPersona(a, motivo));
 }
 
-async function contestar(a, m, aj, { mandar, pedir = null, buscar = buscarEnGoogle, avisar = null, bajar = null, redes = {} }) {
+// Contesta al recordatorio sin decir nada más: "sí", "ok", "hola", "sí, seguimos". No contesta la pregunta de antes: se le repite.
+const SIGO = new Set('si sip claro ok okay va dale orale simon aja hola buenas buenos buen dia dias tarde tardes noche noches seguimos sigamos sigue sigan seguir continuamos continuemos continuar adelante gracias por favor porfa quiero que con mis publicaciones listo aqui estoy perdon'.split(' '));
+const soloSigue = (t) => { const x = plano(t); return Boolean(x) ? x.split(' ').every((w) => SIGO.has(w)) : esSi(t); };
+const trasRecordatorio = async (a) => Boolean(a.recordado_en) && (await uno(`SELECT texto FROM prospeccion.anuncios_mensajes WHERE anuncio_id=$1 AND de='nosotros' ORDER BY id DESC LIMIT 1`, [a.id]))?.texto === RECORDATORIO;
+
+async function contestar(a, m, aj, { mandar, pedir = null, buscar = buscarEnGoogle, avisar = null, bajar = null, conFotosNuevas = null, redes = {} }) {
   const T = textosDe(a.giro), di = (t) => decirle(a, t, mandar), unaVez = async (t, minutos) => ((await yaSeLeDijo(a, t, minutos)) ? null : di(t)), P = () => import('./anuncio_produccion.js');
   const avisa = async (t) => (avisar || (await P()).avisarle)(a, t), escribio = async (t) => avisa(await (await P()).textoEscribio(a, t));
   const persona = (motivo) => aPersona(a, motivo, { mandar, avisar, decir: true }), haciendo = ['preparando', 'revisar', 'aprobado', 'enviando'].includes(a.estado);
 
   // Su foto se guarda en cualquier momento: la liga de WhatsApp caduca. Lo que escribió con ella se atiende como un mensaje más.
+  if (haciendo) await yaLasVio(a);
   const callado = haciendo && a.platica?.humano; // ya habló con él alguien del equipo: el sistema no le contesta, y lo suyo se sigue haciendo
   if (m.imagen) {
-    const r = await guardarFoto(a, m.imagen, { deps: bajar ? { bajar } : {} }).catch((e) => ({ error: e }));
+    const r = await guardarFoto(a, m.imagen, { deps: { ...(bajar ? { bajar } : {}), ...(conFotosNuevas ? { conFotosNuevas } : {}) } }).catch((e) => ({ error: e }));
     if (r.error) {
       console.error('[anuncio] foto', a.id, r.error.message);
       if (r.error.amable && a.estado !== 'persona' && !callado) await unaVez(r.error.message, 10);
       else if (!r.error.amable || callado) await escribio('(mandó una foto que no se pudo guardar; está en la conversación de WhatsApp Business)');
     } else if (!r.ya) {
-      const aviso = r.entra ? '(está mandando fotos; se guardan solas y entran en sus páginas y sus publicaciones)' : '(está mandando fotos; se guardan solas, pero ya no entran en lo que se le está haciendo)';
+      const aviso = r.entra ? r.dias ? '(está mandando fotos; se guardan solas y entran en las publicaciones que faltan)' : '(está mandando fotos; se guardan solas y entran en sus páginas y sus publicaciones)' : '(está mandando fotos; se guardan solas, pero ya no entran en lo que se le está haciendo)';
       // Un "gracias" y un aviso por tanda, no uno por foto.
       if (callado) { if (r.primera) await escribio(aviso); }
       else if (haciendo) { if (await unaVez(r.entra ? T.graciasFotos : T.graciasFotosTarde)) { console.log(`[anuncio] ${a.id} está mandando fotos`); await escribio(aviso); } }
@@ -264,13 +293,25 @@ async function contestar(a, m, aj, { mandar, pedir = null, buscar = buscarEnGoog
   // Dijo que sí y luego tocó "No" en "¿Ese es tu negocio?": se detiene, para no hacerle el de otro.
   const tocado = tocoDe(a, m);
   if (haciendo && tocado?.[0] === 'neg') return tocado[1] === 'no' && !a.platica?.muestra?.vistas?.length ? persona('primero dijo que sí era su negocio y después tocó "No"') : null;
-  const adios = async () => { await poner(a.id, { estado: 'no_quiere', motivo: 'dijo que no' }); await avisa(`Del anuncio, ${a.opciones?.[0]?.nombre || a.dicho}: ya no quiere que se le escriba. Dijo: "${texto.slice(0, 200)}"`); return di(T.adios); };
+  const adios = async () => { olvidarAntes(a); await poner(a.id, { estado: 'no_quiere', motivo: 'dijo que no' }); await avisa(`Del anuncio, ${a.opciones?.[0]?.nombre || a.dicho}: ya no quiere que se le escriba. Dijo: "${texto.slice(0, 200)}"`); return di(T.adios); };
+  // Contesta al recordatorio: "sí" u "ok" es que sigue, no la respuesta a "¿Ese es tu negocio?". Se le repite lo que tenía pendiente. "No" es que ya no.
+  if (!m.payload && !m.imagen && a.estado !== 'persona' && await trasRecordatorio(a)) {
+    if (noQuiere(texto) || esNo(texto)) return adios();
+    if (soloSigue(texto)) {
+      if (a.estado === 'nombre') return di(T.soloNombre);
+      if (a.estado === 'elegir') return di(pregunta(a, T, a.opciones));
+      if (await repetirAbierta(a, di)) return null;
+    }
+  }
+  // Se le acaban de pedir tres fotos: "no quiero" es que no las manda.
+  const pidio = a.platica?.muestra?.tres_fotos, porFotos = Boolean(pidio) && !a.platica.muestra.espera && Date.now() - new Date(pidio) < 6 * 3600e3;
+  if (haciendo && porFotos && noQuiere(texto) && !yaNoQuiereNada(texto)) return di(T.seguimos);
   const despide = a.platica?.muestra?.espera || enRedes(a) ? yaNoQuiereNada : noQuiere;
   if (haciendo && !otroNegocio && !(despide(texto) && !yaEsTodo(texto))) {
     if (await contestarRedes(a, m, texto, { di, escribio, persona, adios, pedir, ...redes })) return null;
     if (await contestarMuestra(a, m, texto, { ...(await (await P()).deMuestra(a, { mandar, avisar })), persona, pedir, adios })) return null;
   }
-  const van = redesEn(texto, a.estado === 'preparando' ? a.opciones?.[0]?.nombre || a.dicho || '' : '');
+  const suya = await redesDe(texto, a.estado === 'preparando' ? a.opciones?.[0]?.nombre || a.dicho || '' : '', redes.seguir ? { seguir: redes.seguir } : {}), van = suya?.instagram || suya?.facebook ? { instagram: suya.instagram, facebook: suya.facebook } : null;
   if (van) {
     a.redes = { ...a.redes, ...Object.fromEntries(Object.entries(van).filter(([, v]) => v)) };
     await poner(a.id, { redes: a.redes });
@@ -304,7 +345,8 @@ async function contestar(a, m, aj, { mandar, pedir = null, buscar = buscarEnGoog
     if (i >= 0 && i !== null && a.opciones[i]) return preparar(a, a.opciones[i], { di, redes });
     // Dijo que ninguno, o contestó con otro nombre: se busca otra vez, y a la segunda lo ve una persona.
     const x = i === -1 ? null : await entender(sinRedes, { pedir, giro: a.giro });
-    if (x?.tipo === 'nombre') return buscarlo(a, x, { di, T, persona, buscar });
+    if (x?.tipo === 'nombre') return buscarlo(a, x, { di, T, persona, buscar, redes });
+    if (i === -1) olvidarAntes(a);
     if (a.intentos + 1 >= INTENTOS) return persona(i === -1 ? `ninguno de los que salen en Google Maps con "${a.dicho}" es el suyo` : `se le preguntó cuál era su negocio y contestó: "${texto.slice(0, 200)}"`);
     await poner(a.id, { intentos: a.intentos + 1, ...(i === -1 ? { estado: 'nombre', opciones: null } : {}) });
     return di(i === -1 ? T.ninguno : pregunta(a, T, a.opciones));
@@ -312,7 +354,7 @@ async function contestar(a, m, aj, { mandar, pedir = null, buscar = buscarEnGoog
   if (a.nuevo && soloLoQuiere(texto, aj.textos)) return di(T.nombre);
   if (van && !quitarRedes(texto)) return a.nuevo ? di(T.nombre) : di(T.yElNombre);
   const x = soloLoQuiere(texto, aj.textos) ? { tipo: 'pregunta' } : await entender(sinRedes, { pedir, giro: a.giro });
-  if (x.tipo === 'nombre') return buscarlo(a, x, { di, T, persona, buscar });
+  if (x.tipo === 'nombre') return buscarlo(a, x, { di, T, persona, buscar, redes });
   if (x.tipo === 'no_quiere') { await poner(a.id, { estado: 'no_quiere', motivo: 'dijo que no' }); return di(T.adios); }
   if (a.nuevo) return di(T.nombre);
   if (a.fallos + 1 >= SIN_NOMBRE) return persona(`no dijo cómo se llama su negocio. Lo último que escribió: "${texto.slice(0, 200)}"`);
@@ -324,7 +366,7 @@ async function contestar(a, m, aj, { mandar, pedir = null, buscar = buscarEnGoog
 const pregunta = (a, T, l) => (l.length === 1 ? conBotones(T.esEste(l[0]), [{ id: idDe(a, 'neg', 0), title: 'Sí' }, { id: idDe(a, 'neg', 'no'), title: 'No' }])
   : conLista(T.cual(l), 'Escoger', [...l.map((x, i) => ({ id: idDe(a, 'neg', i), title: x.nombre, description: donde(x.direccion) })), { id: idDe(a, 'neg', 'no'), title: 'Ninguno de estos' }]));
 
-async function buscarlo(a, { nombre, zona = '' }, { di, T, persona, buscar }) {
+async function buscarlo(a, { nombre, zona = '' }, { di, T, persona, buscar, redes = {} }) {
   let lugares;
   try { lugares = await buscar(nombre, { zona, giro: a.giro || 'cafeteria' }); } catch (e) { console.error('[anuncio] búsqueda', a.id, e.message); await poner(a.id, { dicho: nombre }); return persona(`se llama "${nombre}", pero no se pudo buscar en Google Maps (${e.message.slice(0, 120)})`); }
   const r = elegir(nombre, lugares, { cel: a.cel, giro: a.giro });
@@ -336,6 +378,8 @@ async function buscarlo(a, { nombre, zona = '' }, { di, T, persona, buscar }) {
   }
   const l = r.es === 'uno' ? [r.lugar] : r.lugares;
   await poner(a.id, { estado: 'elegir', dicho: nombre, opciones: l });
+  // Mientras contesta se buscan ya sus redes, del único o del primero: si dice que sí, no espera (31-dic-2026).
+  buscarAntes(a, l[0], redes);
   return di(pregunta(a, T, l)); // aunque el nombre sea el mismo: se le hace su página a quien dijo que sí
 }
 
@@ -346,18 +390,18 @@ async function preparar(a, lugar, { di, redes = {} }) {
   // La fila lo toma en su siguiente vuelta; aquí solo se da de alta, para que nadie lo llame en frío desde este momento.
   const g = await (await import('./anuncio_produccion.js')).darDeAlta(f, lugar);
   // Ya lo teníamos (es cliente, o lo lleva alguien): se le dice que le contesta una persona.
-  if (!g?.negocio_id || g.estado !== 'preparando') { if (g?.estado === 'persona') await di(textosDe(g.giro).persona); return g; }
+  if (!g?.negocio_id || g.estado !== 'preparando') { olvidarAntes(a); if (g?.estado === 'persona') await di(textosDe(g.giro).persona); return g; }
   await empezarRedes(g, { ...await pdb.porId(g.negocio_id), web: lugar.web || null }, { di, ...redes });
   return g;
 }
 
 /* ---------------- Después de sus 30 ---------------- */
 
-export const TEXTO_PAGINA = (liga) => `Y esta es tu página web. Elige la que más te guste y ahí mismo ves tu dominio y los planes.\n${liga}`;
+export const TEXTO_PAGINA = (liga) => `Y esta es tu página web. Elige la que más te guste. Tu página y tu dominio van de regalo mientras siga tu plan de publicaciones, y ahí mismo ves los planes.\n${liga}`;
 /** Tocó un botón cuando ya le habían llegado sus 30: su página web. Los de los videos de antes ya no hacen nada. n: su negocio */
 export async function alBoton(n, m, { mandar, guardar, avisar }) {
   const a = await uno('SELECT * FROM prospeccion.anuncios WHERE negocio_id=$1 AND cel=$2 ORDER BY id DESC LIMIT 1', [n.id, m.de]), toco = a && tocoDe(a, m);
-  if (!toco || !(await encendido('anuncio')) || n.wa_humano) return null;
+  if (!toco || !(await leToca(m.de)) || n.wa_humano) return null;
   if (toco[0] === 'gusta' && toco[2] === 'no') { await mandar(`52${a.cel}`, TEXTOS.tarde, { desde: a.desde || null }); await guardar(TEXTOS.tarde, null); return avisar?.(n, [`💬 *${n.nombre}* dijo que no le gustó la publicación ${toco[1]}, ya con las 30 entregadas.`]); }
   if (toco[0] !== 'pagina') return null;
   const texto = TEXTO_PAGINA(`https://${(await import('./correos.js')).DOMINIOS()[0]}/p/${n.folio}?elegir=1`), r = await mandar(`52${a.cel}`, texto, { desde: a.desde || null });
@@ -370,7 +414,7 @@ export async function alBoton(n, m, { mandar, guardar, avisar }) {
 
 /** s = leerSaliente(): el mensaje que una persona mandó desde el WhatsApp Business. El sistema ya no le escribe a ese café. */
 export async function alIntervenir(s) {
-  if (!(await encendido('anuncio'))) return null;
+  if (!(await leToca(s.a))) return null;
   await migrarAnuncio();
   const a = await abierto(s.a);
   if (!a) return null;

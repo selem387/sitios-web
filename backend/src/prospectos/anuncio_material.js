@@ -17,6 +17,52 @@ export const CALMA_MIN = 5, ESPERA_MAX = 45;
 const MIN = 60000;
 const plano = (t) => String(t || '').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '');
 
+/* ---------------- Su página de Facebook ---------------- */
+
+// "Copiar enlace" (31-dic-2026) no da el nombre de la página: da facebook.com/share/XXXX/?mibextid=…, y según el teléfono m.facebook.com, fb.me o
+// profile.php?id=…. El de share se resuelve siguiendo su redirección. /share/p/, /share/r/ y /share/v/ son una publicación, un reel y un video.
+const DE_FACEBOOK = /^(?:[a-z0-9-]+\.)*(?:facebook\.com|fb\.com|fb\.me)$/i, LIGAS = /(?<![\w.@-])(?:https?:\/\/)?(?:[a-z0-9-]+\.)*(?:instagram\.com|facebook\.com|fb\.com|fb\.me)\/[^\s<>"']+/gi;
+const PUBLICACION = /^(?:posts?|photos?|photo\.php|videos?|reels?|watch|stories|story\.php|permalink\.php|media|groups?|events?|e|p|r|v|g|marketplace|hashtag)$/i;
+const NADA = /^(?:login|login\.php|checkpoint|help|policies|privacy|business|ads|plugins|tr|dialog|sharer|sharer\.php|l\.php|home\.php|search|recover|unsupportedbrowser)$/i;
+/** Qué es una liga de Facebook. → { pagina } con su liga limpia, { otra: true } si es una publicación, foto, reel o grupo, o {} si no dice nada */
+export function esDeFacebook(u) {
+  let l; try { l = new URL(/^https?:\/\//i.test(u) ? u : `https://${u}`); } catch { return {}; }
+  if (!DE_FACEBOOK.test(l.hostname)) return {};
+  const corto = /(?:^|\.)fb\.me$/i.test(l.hostname), p = l.pathname.split('/').filter(Boolean), id = l.searchParams.get('id');
+  if (!p.length) return {};
+  if (/^share$/i.test(p[0])) return !p[1] ? {} : /^[a-z]$/i.test(p[1]) ? { otra: true } : { pagina: `https://www.facebook.com/share/${p[1]}/` };
+  if (corto) return PUBLICACION.test(p[0]) ? { otra: true } : { pagina: `https://fb.me/${p[0]}` };
+  if (/^profile\.php$/i.test(p[0])) return /^\d+$/.test(id || '') ? { pagina: `https://www.facebook.com/profile.php?id=${id}` } : {};
+  if (/^p$/i.test(p[0]) && /-(\d{6,})$/.test(p[1] || '')) return { pagina: `https://www.facebook.com/profile.php?id=${p[1].match(/-(\d{6,})$/)[1]}` }; // facebook.com/p/Cafe-Luna-61550000000000
+  if (/^people$/i.test(p[0])) return /^\d+$/.test(p[2] || '') ? { pagina: `https://www.facebook.com/profile.php?id=${p[2]}` } : {};
+  if (/^pages$/i.test(p[0])) { const x = urlFacebook(l.href); return x ? { pagina: x } : {}; }
+  if (PUBLICACION.test(p[0]) || (p[2] && PUBLICACION.test(p[1]))) return { otra: true }; // facebook.com/cafeluna/posts/123 es una publicación; /cafeluna/photos es su página
+  return NADA.test(p[0]) || !/^[\w.%-]{2,}$/.test(p[0]) ? {} : { pagina: `https://www.facebook.com/${p[0]}` };
+}
+const porResolver = (liga) => /^https:\/\/(?:www\.facebook\.com\/share\/|fb\.me\/)/i.test(String(liga || ''));
+/**
+ * A dónde lleva un enlace de share o de fb.me. Solo https, solo dominios de Facebook, pocas vueltas y poco tiempo, sin leer ninguna página. No se guardan los
+ * parámetros de rastreo. → { pagina } | { otra: true }. Si no se puede saber, el enlace tal cual: no se le vuelve a pedir
+ */
+export async function resolverFacebook(liga, { seguir = fetch, vueltas = 4, ms = 6000 } = {}) {
+  if (!porResolver(liga)) return { pagina: liga };
+  const signal = AbortSignal.timeout(ms); let u = liga;
+  try {
+    for (let i = 0; i < vueltas; i++) {
+      const r = await seguir(u, { redirect: 'manual', signal, headers: { 'user-agent': 'Mozilla/5.0 (compatible; TimeWinsBot/1.0)' } }), a = r.headers.get('location'); await r.body?.cancel?.().catch(() => {});
+      if (!a) break;
+      let l = new URL(a, u);
+      // Sin sesión, Facebook manda a entrar y deja en next a dónde iba.
+      if (/^\/login/i.test(l.pathname) && l.searchParams.get('next')) l = new URL(l.searchParams.get('next'), u);
+      if (l.protocol !== 'https:' || l.port || l.username || !DE_FACEBOOK.test(l.hostname)) break;
+      const x = esDeFacebook(l.href);
+      if (x.otra || (x.pagina && !porResolver(x.pagina))) return x;
+      u = l.href;
+    }
+  } catch (e) { console.error('[anuncio] su enlace de Facebook', e.message); }
+  return { pagina: liga };
+}
+
 /* ---------------- Su Instagram ---------------- */
 
 /**
@@ -24,10 +70,10 @@ const plano = (t) => String(t || '').toLowerCase().normalize('NFD').replace(/[\u
  * nombre: el de su negocio, si ya se sabe. → { instagram, facebook } con sus ligas (null la que no dijo) o null si no dijo ninguna
  */
 export function redesEn(texto, nombre = '') {
-  const t = String(texto || ''), ligas = t.match(/(?:https?:\/\/)?(?:www\.|m\.|web\.)?(?:instagram|facebook|fb)\.com\/[^\s<>"']+/gi) || [];
+  const t = String(texto || ''), ligas = t.match(LIGAS) || [];
   let instagram = null, facebook = null;
-  for (const l of ligas) { const u = l.replace(/[.,;:!)\]]+$/, ''); if (/instagram\.com/i.test(u)) instagram ||= urlInstagram(u); else facebook ||= urlFacebook(u); }
-  const suelto = t.replace(/\S*(?:instagram|facebook|fb)\.com\/\S*/gi, ' '), cuenta = (x) => urlInstagram(String(x).replace(/[._]+$/, ''));
+  for (const l of ligas) { const u = l.replace(/[.,;:!)\]]+$/, ''); if (/instagram\.com/i.test(u)) instagram ||= urlInstagram(u); else facebook ||= esDeFacebook(u).pagina || null; }
+  const suelto = t.replace(/\S*(?:(?:instagram|facebook|fb)\.com|fb\.me)\/\S*/gi, ' '), cuenta = (x) => urlInstagram(String(x).replace(/[._]+$/, ''));
   if (!instagram) {
     const arroba = suelto.match(/(?:^|[^\w.@])@([a-z0-9._]{2,30})(?![\w@])/i), dicho = plano(suelto).match(/\b(?:instagram|insta|ig)\b[\s:]*(?:es|se llama|esta como|como|de mi \w+ es)?[\s:]+([a-z0-9._]{3,30})\b/);
     if (arroba) instagram = cuenta(arroba[1]);
@@ -37,6 +83,13 @@ export function redesEn(texto, nombre = '') {
   }
   return instagram || facebook ? { instagram, facebook } : null;
 }
+/** Lo mismo, ya con su enlace de Facebook resuelto. → { instagram, facebook, otra } o null. otra: el enlace que mandó es de una publicación, no de su página */
+export async function redesDe(texto, nombre = '', deps = {}) {
+  const l = redesEn(texto, nombre), otra = (String(texto || '').match(LIGAS) || []).some((u) => esDeFacebook(u.replace(/[.,;:!)\]]+$/, '')).otra);
+  if (!l?.facebook) return l || otra ? { instagram: null, facebook: null, ...l, ...(otra ? { otra: true } : {}) } : null;
+  const x = await resolverFacebook(l.facebook, deps);
+  return x.pagina ? { ...l, facebook: x.pagina } : { ...l, facebook: null, otra: true };
+}
 /** "tinoccafe" y "Tinoc Café" */
 function seParece(cuenta, nombre) {
   const c = plano(cuenta).replace(/[^a-z0-9]/g, ''), n = plano(nombre).replace(/[^a-z0-9]/g, '');
@@ -44,7 +97,7 @@ function seParece(cuenta, nombre) {
   return c.includes(n) || (n.includes(c) && c.length >= 5) || parecido(cuenta, nombre) === 'igual';
 }
 /** El mensaje sin su cuenta: de "Tinoc Café, @tinoccafe" queda "Tinoc Café". */
-export const quitarRedes = (texto) => { const t = String(texto || '').replace(/(?:https?:\/\/)?(?:www\.|m\.|web\.)?(?:instagram|facebook|fb)\.com\/\S+/gi, ' ').replace(/(^|[^\w.@])@[a-z0-9._]{2,30}(?![\w@])/gi, '$1 ').replace(/\b(?:(?:y )?mi |en |el )?(?:instagram|insta|ig|facebook|face)\b(?: es)?\s*:?\s*$/i, ' ').replace(/\s+/g, ' ').replace(/^[\s,;:.-]+|[\s,;:.-]+$/g, '').trim();
+export const quitarRedes = (texto) => { const t = String(texto || '').replace(LIGAS, ' ').replace(/(^|[^\w.@])@[a-z0-9._]{2,30}(?![\w@])/gi, '$1 ').replace(/\b(?:(?:y )?mi |en |el )?(?:instagram|insta|ig|facebook|face)\b(?: es)?\s*:?\s*$/i, ' ').replace(/\s+/g, ' ').replace(/^[\s,;:.-]+|[\s,;:.-]+$/g, '').trim();
   return /^(?:(?:hola)?,? ?(?:es|este es|esta es|ese es|estamos como|aqu[ií] est[aá]|y|en)?)$/i.test(t) ? '' : t; };
 export const usuarioDe = (liga) => String(liga || '').match(/instagram\.com\/([^/?#]+)/i)?.[1] || null;
 
@@ -55,7 +108,7 @@ export async function ponerRedes(negocioId, redes) {
   let cambio = false;
   const u = usuarioDe(redes.instagram), ya = typeof r.instagram === 'object' ? r.instagram : r.instagram ? { usuario: usuarioDe(urlInstagram(r.instagram)) } : null;
   if (u) { cambio ||= String(ya?.usuario || '').toLowerCase() !== u; r.instagram = String(ya?.usuario || '').toLowerCase() === u ? { ...ya, del_dueno: true } : { usuario: u, url: redes.instagram, del_dueno: true }; }
-  if (redes.facebook) { const f = typeof r.facebook === 'object' && r.facebook ? r.facebook : { url: r.facebook || null }; cambio ||= urlFacebook(f.url) !== redes.facebook; r.facebook = urlFacebook(f.url) === redes.facebook ? { ...f, del_dueno: true } : { url: redes.facebook, del_dueno: true }; }
+  if (redes.facebook) { const f = typeof r.facebook === 'object' && r.facebook ? r.facebook : { url: r.facebook || null }; const era = esDeFacebook(f.url || '').pagina || null; cambio ||= era !== redes.facebook; r.facebook = era === redes.facebook ? { ...f, del_dueno: true } : { url: redes.facebook, del_dueno: true }; }
   // Si cambió, lo que ya se había leído era de otra cuenta: se vuelve a buscar cuando se pueda.
   await pdb.q(`UPDATE prospeccion.negocios SET redes=$2${cambio ? ', redes_estado=NULL' : ''} WHERE id=$1`, [negocioId, JSON.stringify(r)]);
   return cambio;
@@ -75,10 +128,14 @@ export const aTiempo = (a) => ['nombre', 'elegir'].includes(a.estado) || (a.esta
  */
 export async function guardarFoto(a, imagen, { deps = {}, ahora = new Date() } = {}) {
   const F = await import('../mes/fotos_dueno.js'), buf = await (deps.bajar || F.bajarDeWhatsapp)(imagen), n = a.negocio_id ? await pdb.porId(a.negocio_id) : null;
-  // Mientras ve sus primeras publicaciones las otras 27 no se han escrito: esa foto todavía entra en ellas (mes/generar.js, soltar).
+  // Mientras se hace la primera las otras 29 no se han escrito: esa foto todavía entra en ellas (mes/generar.js, soltar).
   const entra = Boolean(n) && (await pdb.q(`UPDATE prospeccion.meses SET adelanto = adelanto || '{"fotos":true}' WHERE negocio_id=$1 AND adelanto IS NOT NULL AND adelanto->>'suelto_en' IS NULL RETURNING id`, [n.id]).catch((e) => { if (e.code === '42P01' || e.code === '42703') return { rows: [] }; throw e; })).rows.length > 0;
   const suMes = n && !entra && (await pdb.q('SELECT 1 FROM prospeccion.meses WHERE negocio_id=$1', [n.id]).catch(() => ({ rows: [] }))).rows.length, sirve = entra || (aTiempo(a) && !suMes);
-  if (!sirve && n?.entrevista_id) return F.guardarDelAnuncio(n, buf, { deps, ahora });
+  if (!sirve && n?.entrevista_id) {
+    // Ya se están haciendo todas (31-dic-2026): se guarda, y entra en las que todavía no están hechas. Las hechas no se tocan.
+    const g = await F.guardarDelAnuncio(n, buf, { deps, ahora }), dias = g.ya || !g.url ? [] : await enLasQueFaltan(n.id, [g.url], deps);
+    return { ...g, ...(dias.length ? { entra: true, dias } : {}) };
+  }
   const fila = (await pdb.q('SELECT fotos FROM prospeccion.anuncios WHERE id=$1', [a.id])).rows[0]?.fotos || [], foto = await F.revisarFoto(buf, { deps });
   if (fila.some((f) => f.clave === foto.clave)) return { ok: true, ya: true, k: fila.length };
   if (fila.length >= F.MAX_FOTOS) return { ok: true, ya: true, k: fila.length };
@@ -88,6 +145,15 @@ export async function guardarFoto(a, imagen, { deps = {}, ahora = new Date() } =
   await pdb.q(`UPDATE prospeccion.anuncios SET espera_hasta = least($2::timestamptz, pedido_en + $3::int * interval '1 minute') WHERE id=$1 AND espera_hasta IS NOT NULL AND empezo_en IS NULL`, [a.id, new Date(+ahora + CALMA_MIN * MIN), ESPERA_MAX]);
   if (entra) await pasarFotos(n);
   return { ok: true, primera: !ultima || ahora - new Date(ultima) > 3600e3, k: fila.length + 1, entra: sirve };
+}
+
+/** Las publicaciones que faltan se hacen con esas fotos (mes/generar.js, conFotosNuevas). Si no se puede, se quedan guardadas y nada más. → los días en que entran */
+async function enLasQueFaltan(negocioId, urls, deps = {}) {
+  try {
+    const f = deps.conFotosNuevas || (await import('../mes/generar.js')).conFotosNuevas, m = f && (await pdb.q('SELECT estado FROM prospeccion.meses WHERE negocio_id=$1 ORDER BY mes DESC LIMIT 1', [negocioId])).rows[0];
+    if (!m || m.estado === 'listo') return [];
+    const r = await f(negocioId, urls, { deps: deps.mes }); return r?.ok && Array.isArray(r.dias) ? r.dias : [];
+  } catch (e) { console.error('[anuncio] sus fotos en las que faltan', negocioId, e.message); return []; }
 }
 
 /** De las que mandó: cuántas, cuántas sirvieron y en cuántas de sus publicaciones salen. m: su mes. → null si no mandó */

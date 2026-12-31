@@ -1,20 +1,22 @@
 // La plática del anuncio por WhatsApp (30-dic-2026, Sebastián por voz: "Sí, ármalo así."). Una sola cosa por mensaje, con botones cuando se puede:
 //   1. ¿Cómo se llama tu negocio? → ¿Ese es tu negocio? (anuncio.js)
 //   2. Su Instagram y después su página de Facebook. Si vienen en su ficha de Google o en su página web se toman; si no, se buscan por nombre y se le
-//      pregunta "¿Es este tu Instagram?" o "¿Cuál de estos es tu Instagram?". Encontrarlos no necesita Apify; leer lo que publican, sí.
-//   3. "Perfecto, te estoy armando tus 30 publicaciones y tu página web, gratis."
-//   4. "Te mando la primera, a ver si te gusta." → ¿Te gusta? → ¿Te mando la segunda? En la tercera escoge: de una en una, o esperar las 30.
-//   5. Si una no le gusta: "¿Qué le cambiarías?". Lo que pida vale para las 30: las que ya dijo que le gustan se quedan y las demás se hacen con eso
+//      pregunta "¿Es este tu Instagram?" o "¿Cuál de estos es tu Instagram?". Encontrarlos no necesita Apify; leer lo que publican, sí. Se buscan
+//      desde que se le pregunta si ese es su negocio, para que no espere (31-dic-2026, buscarAntes).
+//   3. "Perfecto, te estoy armando tus 30 publicaciones, gratis, y al final te regalamos tu página web."
+//   4. Una en cuanto pasa la revisión (31-dic-2026; antes eran tres y se le preguntaba por cada una) → ¿Te gusta? Las otras 29 se siguen haciendo sin
+//      esperar su respuesta, y cada tres se le dice cuántas van. Si pide ver otra, se le manda una de las que ya pasaron.
+//   5. Si no le gusta: "¿Qué le cambiarías?". Lo que pida vale para las 30, también las hechas; las que ya dijo que le gustan se quedan
 //      (mes/generar.js, pedirCambio). La corregida le llega primero.
-//   6. Las 30 y, después, su página web, justo antes de los planes (anuncio_produccion.js, recorrido.js).
-// - Las primeras tres se hacen antes que nada y las otras 27 esperan a que las vea (mes/generar.js, adelanto): así lo que pida entra en todas sin
-//   pagarlas dos veces. Si no contesta en ESPERA_MIN minutos, siguen solas.
-// - Con 'anuncio_solo' apagado, cada una que se le vaya a enseñar pasa antes por el Telegram de Sebastián. Todo cuelga del interruptor 'anuncio'.
+//   6. Cuando contesta que le gusta se le piden tres fotos, una sola vez y sin insistir. Entran en las que falten.
+//   7. Las 30 y, después, su página web, justo antes de los planes (anuncio_produccion.js, recorrido.js).
+// - Con 'anuncio_solo' apagado, la que se le vaya a enseñar pasa antes por el Telegram de Sebastián. Todo cuelga del interruptor 'anuncio'.
 import * as pdb from './db.js';
-import { quitarRedes, redesEn, usuarioDe, yaEsTodo } from './anuncio_material.js';
+import { medirTodo } from '../medidor.js';
+import { quitarRedes, redesDe, usuarioDe, yaEsTodo } from './anuncio_material.js';
 import { candidatosDe, ligasDeSuPagina, urlFacebook, urlInstagram } from './redes_enriquecer.js';
 
-export const PRIMERAS = 3, ESPERA_MIN = 20, MAX_CAMBIOS = 3;
+export const PRIMERAS = 1, TOTAL = 30, CADA = 3, MAX_CAMBIOS = 3;
 const MIN = 60000;
 const plano = (t) => String(t || '').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/[^a-z0-9ñ ]+/g, ' ').replace(/\s+/g, ' ').trim();
 
@@ -47,21 +49,24 @@ const sinTexto = (t) => /^\(mandó /.test(String(t || '').trim()) || (!plano(t) 
 
 /* ---------------- Lo que se le dice ---------------- */
 
-const ORDINAL = ['primera', 'segunda', 'tercera'];
 export const TEXTOS = {
   buscando: 'Perfecto. Estoy buscando tu Instagram y tu página de Facebook, dame un momento.',
   esta: { instagram: (l) => `¿Es este tu Instagram?\n${l}`, facebook: (l) => `¿Es esta tu página de Facebook?\n${l}` },
   cual: { instagram: '¿Cuál de estos es tu Instagram?', facebook: '¿Cuál de estas es tu página de Facebook?' },
-  escribe: { instagram: '¿Cómo se llama tu cuenta de Instagram?', facebook: '¿Cómo se llama tu página de Facebook? Si puedes, pega aquí su enlace.' },
-  // Su mensaje, palabra por palabra.
-  yaArmando: 'Te estoy armando tus 30 publicaciones y tu página web, gratis. Te aviso por aquí en cuanto estén.',
-  armando: 'Perfecto, te estoy armando tus 30 publicaciones y tu página web, gratis. Tarda cerca de una hora, y te aviso por aquí en cuanto estén.',
+  escribe: { instagram: '¿Cómo se llama tu cuenta de Instagram?', facebook: '¿Nos compartes tu página de Facebook? Ábrela, toca los tres puntos, elige Copiar enlace y pégalo aquí. Si no tienes, toca No tengo.' },
+  noEsPagina: 'Ese enlace no es el de tu página. Ábrela, toca los tres puntos, elige Copiar enlace y pégalo aquí. Si no tienes, toca No tengo.',
+  // Sin decir cuánto tarda: con varios negocios a la vez no se sabe (31-dic-2026, se quitó el máximo por día).
+  yaArmando: 'Te estoy armando tus 30 publicaciones, gratis, y al final te regalamos tu página web.',
+  armando: 'Perfecto, te estoy armando tus 30 publicaciones, gratis, y al final te regalamos tu página web. Te aviso por aquí conforme vayan quedando.',
   primera: 'Te mando la primera, a ver si te gusta.',
   corregida: 'Así quedó con lo que me pediste.',
-  otra: (k) => (k < 3 ? `Aquí va la ${ORDINAL[k]}.` : 'Aquí va otra.'),
+  otra: 'Aquí va otra.',
   gusta: '¿Te gusta?',
-  mandoOtra: (k) => `¿Te mando la ${ORDINAL[k] || 'siguiente'}?`,
-  comoSeguimos: '¿Quieres seguir viéndolas de una en una, o te aviso cuando estén las 30?',
+  enSeguida: 'Perfecto. Te aviso por aquí en cuanto estén todas.',
+  sigo: 'Perfecto. Sigo con las demás y te aviso por aquí.',
+  // Aprobados por Sebastián, 31-dic-2026: van literales.
+  tresFotos: 'Mándanos tres fotos de lo que más vendes y las usamos en los que siguen',
+  van: (n, cambios = 0) => `Ya tienes ${n} de ${TOTAL}${cambios ? ` con ${cambios > 1 ? 'tus cambios' : 'tu cambio'}` : ''}, generadas y revisadas`,
   cambiarias: '¿Qué le cambiarías?',
   cambiado: 'Va, lo cambio en todas. Te mando esta otra vez en cuanto quede.',
   cambiadoParte: 'Va, lo cambio. Te mando esta otra vez en cuanto quede.',
@@ -153,7 +158,7 @@ async function decirPendiente(a, o) {
   while (a.platica?.por_decir?.length) {
     try { await o.sale(a.platica.por_decir[0]); } catch (e) {
       const van = (a.platica.sin_decir || 0) + 1; await anotar(a, { sin_decir: van });
-      if (van >= intentosDe(e)) { await anotar(a, { por_decir: [], sin_decir: 0, muestra: { ...a.platica.muestra, modo: 'todas', espera: null, quiere: false } }); await o.avisa('no recibe nuestros mensajes: WhatsApp los rechaza. Sus publicaciones se siguen haciendo.'); }
+      if (van >= intentosDe(e)) { await anotar(a, { por_decir: [], sin_decir: 0, muestra: { ...nueva(), ...a.platica.muestra, modo: 'todas', espera: null, quiere: false } }); await o.avisa('no recibe nuestros mensajes: WhatsApp los rechaza. Sus publicaciones se siguen haciendo.'); }
       return true;
     }
     await anotar(a, { por_decir: a.platica.por_decir.slice(1), sin_decir: 0 });
@@ -194,11 +199,37 @@ export async function retomarRedes(a, o) {
   if (red ? s[red].hecha : s.armando_en) return false;
   await sigue(a, o.di); return true;
 }
-/** Ya confirmó su negocio: se toman sus redes y se pregunta por la que falte. */
+// La búsqueda que se adelanta mientras contesta "¿Ese es tu negocio?" (31-dic-2026): una por plática, solo en memoria. Tras un reinicio se busca de nuevo.
+const antes = new Map(), MAX_ANTES = 300, ESPERA_ANTES = 90000;
+const quitarAntes = (a) => { for (const k of antes.keys()) if (k.startsWith(`${a.id}:`)) antes.delete(k); };
+/** Dijo que no es ese, o que ya no quiere: lo que se encontró no sirve. */
+export const olvidarAntes = quitarAntes;
+/** Empieza a buscar sus redes sin esperar a que confirme. No se espera ni lanza: lo toma empezarRedes. Su gasto se anota una vez, al terminar, sirva o no. */
+export function buscarAntes(a, lugar, { ligasWeb, candidatas = buscarCandidatas } = {}) {
+  const k = `${a.id}:${lugar?.place_id}`;
+  if (!lugar?.place_id || antes.has(k)) return;
+  quitarAntes(a);
+  while (antes.size >= MAX_ANTES) antes.delete(antes.keys().next().value);
+  const x = { lista: false }, g = {};
+  x.p = medirTodo(g, async () => {
+    const n = { nombre: lugar.nombre, giro: a.giro, direccion: lugar.direccion, telefono: lugar.telefono, web: lugar.web || null }, ya = await yaSabidas(n, ligasWeb ? { ligasWeb } : {}), faltan = REDES.filter((r) => !ya[r] && !a.redes?.[r]);
+    return { ya, c: faltan.length ? await candidatas(n, faltan) || {} : {} };
+  }).catch((e) => { console.error('[anuncio] buscar sus redes por adelantado', a.id, e.message); return null; })
+    .finally(async () => { x.lista = true; if (g.otros || Object.keys(g.ia || {}).length) await import('./anuncio_produccion.js').then((P) => P.sumar(a.id, g)).catch((e) => console.error('[anuncio] gasto', a.id, e.message)); });
+  antes.set(k, x);
+}
+/** Ya confirmó su negocio: se toman sus redes y se pregunta por la que falte. Las que se buscaron por adelantado se usan, o se espera a que terminen. */
 export async function empezarRedes(a, n, { di, ligasWeb, candidatas = buscarCandidatas } = {}) {
-  const ya = await yaSabidas({ ...n, redes: { ...n.redes, ...Object.fromEntries(Object.entries(a.redes || {}).filter(([, v]) => v).map(([k, v]) => [k, k === 'instagram' ? { usuario: usuarioDe(v), del_dueno: true } : { url: v, del_dueno: true }])) } }, ligasWeb ? { ligasWeb } : {}), faltan = REDES.filter((r) => !ya[r]);
-  if (faltan.length) await di(TEXTOS.buscando);
-  const c = faltan.length ? await candidatas(n, faltan).catch((e) => { console.error('[anuncio] buscar sus redes', a.id, e.message); return {}; }) : {};
+  // Lo que él dio vale tal cual, también un enlace de Facebook que no se pudo resolver: no se le vuelve a pedir.
+  const dio = Object.fromEntries(REDES.filter((r) => a.redes?.[r]).map((r) => [r, a.redes[r]])), previa = antes.get(`${a.id}:${n.place_id}`); quitarAntes(a);
+  let r = null, dicho = false;
+  if (previa && REDES.some((x) => !dio[x])) {
+    if (!previa.lista) { await di(TEXTOS.buscando); dicho = true; }
+    let reloj; r = await Promise.race([previa.p, new Promise((ok) => { reloj = setTimeout(() => ok({ ya: {}, c: {} }), ESPERA_ANTES); })]); clearTimeout(reloj);
+  }
+  const suyas = REDES.every((x) => dio[x]) ? {} : await yaSabidas(n, r ? { ligasWeb: async () => ({}) } : ligasWeb ? { ligasWeb } : {}), ya = Object.fromEntries(REDES.map((x) => [x, dio[x] || suyas[x] || r?.ya?.[x] || null])), faltan = REDES.filter((x) => !ya[x]);
+  if (faltan.length && !r && !dicho) await di(TEXTOS.buscando);
+  const c = r ? r.c : faltan.length ? await candidatas(n, faltan).catch((e) => { console.error('[anuncio] buscar sus redes', a.id, e.message); return {}; }) : {};
   await guardarRedes(a, Object.fromEntries(REDES.filter((r) => ya[r]).map((r) => [r, ya[r]])));
   await anotar(a, Object.fromEntries(REDES.map((r) => [r, ya[r] ? { que: 'ok', liga: ya[r] } : c[r]?.length ? { que: 'pregunta', op: c[r] } : { que: 'escribe' }])));
   console.log(`[anuncio] ${a.id} sus redes: ${REDES.map((r) => `${r} ${ya[r] ? 'ya se sabe' : c[r]?.length ? `${c[r].length} para preguntarle` : 'no se encontró'}`).join(', ')}`);
@@ -230,7 +261,7 @@ async function entenderRed(texto, red, { pedir = null } = {}) {
   }
 }
 /** Contestó (o tocó) algo de sus redes. → false si no era de eso */
-export async function contestarRedes(a, m, texto, { di, escribio, persona = null, adios = null, pedir = null, candidatas = buscarCandidatas }) {
+export async function contestarRedes(a, m, texto, { di, escribio, persona = null, adios = null, pedir = null, candidatas = buscarCandidatas, seguir }) {
   const red = pendienteDe(a), toco = tocoDe(a, m), nombre = a.opciones?.[0]?.nombre || '';
   // Se dejó esa pregunta porque ya estaban sus primeras publicaciones, y contesta tarde con el botón: también cuenta.
   if (toco && REDES.includes(toco[0]) && toco[0] !== red) {
@@ -240,8 +271,8 @@ export async function contestarRedes(a, m, texto, { di, escribio, persona = null
   }
   if (!red || toco && toco[0] !== red) {
     // Pega su cuenta en medio de otra cosa.
-    const dio = !red && a.platica?.instagram && !toco && /@[a-z0-9._]{3,}|(?:instagram|facebook)\.com\//i.test(texto) ? redesEn(texto, '') : null;
-    if (!dio) return false;
+    const dio = !red && a.platica?.instagram && !toco && /@[a-z0-9._]{3,}|(?:instagram|facebook|fb)\.com\/|fb\.me\//i.test(texto) ? await redesDe(texto, '', { seguir }) : null;
+    if (!dio?.instagram && !dio?.facebook) return false;
     await guardarRedes(a, Object.fromEntries(REDES.filter((r) => dio[r]).map((r) => [r, dio[r]]))); await di(TEXTOS.guardada);
     return !(quitarRedes(texto) || '').trim();
   }
@@ -249,7 +280,15 @@ export async function contestarRedes(a, m, texto, { di, escribio, persona = null
   const sin = async (que) => { await anotar(a, { [red]: { que } }); return sigue(a, di); }, otraVez = async (mas) => { await anotar(a, { [red]: { ...x, ...mas } }); return preguntar(a, red, di); };
   // Una palabra suelta no se guarda como su cuenta: en Instagram casi cualquiera existe y es de alguien más.
   // Con arroba, a la pregunta de Facebook: es su Facebook, salvo que todavía no se tenga su Instagram.
-  const dijo = redesEn(texto, ''), dio = red === 'facebook' && dijo && !dijo.facebook && !/insta/i.test(texto) && a.redes?.instagram ? null : dijo, escrita = !toco && !dio && cuentaEn(texto), deEsa = escrita ? NORMAL[red](red === 'instagram' ? escrita : `facebook.com/${escrita}`) : null;
+  const dijo = await redesDe(texto, '', { seguir });
+  // Pegó una publicación, una foto o un reel: esa no es su página. Se le dice una vez; si insiste, se sigue sin ella y Sebastián lo ve.
+  if (!toco && dijo?.otra && !dijo.instagram && !dijo.facebook) {
+    if (red !== 'facebook') await preguntar(a, red, di);
+    else if (x.otra) { await escribio(`Su Facebook: ${texto}`); await sin('dicha'); }
+    else { await anotar(a, { [red]: { que: 'escribe', op: [], otra: true, hecha: true } }); await di(conBotones(TEXTOS.noEsPagina, [{ id: idDe(a, red, 'notengo'), title: 'No tengo' }])); }
+    return true;
+  }
+  const dio = red === 'facebook' && dijo && !dijo.facebook && !/insta/i.test(texto) && a.redes?.instagram ? null : dijo, escrita = !toco && !dio && cuentaEn(texto), deEsa = escrita ? NORMAL[red](red === 'instagram' ? escrita : `facebook.com/${escrita}`) : null;
   if (dio && !toco) {
     // Puede dar las dos de una vez, o la otra: las dos se guardan.
     await guardarRedes(a, Object.fromEntries(REDES.filter((r) => dio[r]).map((r) => [r, dio[r]])));
@@ -286,37 +325,40 @@ export async function contestarRedes(a, m, texto, { di, escribio, persona = null
   await sin('dicha'); return true;
 }
 
-/* ---------------- Enseñarle las primeras ---------------- */
+/* ---------------- Enseñarle la primera, y las que pida ---------------- */
 
 const mesDe = async (a) => (await pdb.q('SELECT * FROM prospeccion.meses WHERE negocio_id=$1 ORDER BY mes DESC LIMIT 1', [a.negocio_id])).rows[0] || null;
 /** ¿Todavía se está haciendo la que pidió corregir? */
 const vieneCorregida = (mes, s) => Boolean(s.corrige) && (mes?.publicaciones || []).some((p) => p.n === s.corrige && (['pendiente', 'reescribir'].includes(p.estado) || (p.estado === 'lista' && (p.cambios || 0) < (mes.cambios?.length || 0))));
 const clave = (p) => `${p.n}.${p.version || 0}`;
 const nueva = () => ({ vistas: [], pedidas: [], buenas: [], espera: null, de: null, modo: null, quiere: false, cambios: 0, desde: new Date().toISOString() });
-/** La que sigue por enseñarle: primero la que se corrigió, luego en su orden. Solo de las que pasaron la revisión y, si hace falta, el visto bueno de Sebastián. */
+/**
+ * La que sigue por enseñarle: primero la que se corrigió, luego en su orden. Solo de las que pasaron la revisión y, si hace falta, el visto bueno de Sebastián.
+ * Sola se le manda una: la primera que pase, sea la que sea. Las demás, si las pide (quiere) o si las quiere de una en una (modo).
+ */
 export function siguienteDe(mes, s, { solo = false, malas = [] } = {}) {
-  const gustan = new Set(gustanDe(s)), vista = new Set(s.vistas.map((v) => v.clave)), mala = new Set(malas.map((x) => x.n));
-  const l = (mes?.publicaciones || []).filter((p) => p.estado === 'lista' && p.video && !mala.has(p.n) && !gustan.has(p.n) && !vista.has(clave(p)) && (s.modo === 'una' || p.primera)), van = [...l.filter((p) => p.n === s.corrige), ...l.filter((p) => p.n !== s.corrige).sort((x, y) => x.n - y.n)];
+  const gustan = new Set(gustanDe(s)), vista = new Set(s.vistas.map((v) => v.clave)), mala = new Set(malas.map((x) => x.n)), toca = !s.vistas.length || s.quiere || s.corrige || s.modo === 'una';
+  const l = !toca ? [] : (mes?.publicaciones || []).filter((p) => p.estado === 'lista' && p.video && !mala.has(p.n) && !gustan.has(p.n) && !vista.has(clave(p))), van = [...l.filter((p) => p.n === s.corrige), ...l.filter((p) => p.n !== s.corrige).sort((x, y) => x.n - y.n)];
   // La que pidió corregir va antes que cualquier otra: mientras no esté, no se le manda otra en su lugar.
   if (s.corrige && !van.some((p) => p.n === s.corrige) && vieneCorregida(mes, s)) return { p: null, porVer: null };
   const p = van[0] || null;
-  return solo || !p || s.buenas.includes(clave(p)) ? { p, porVer: null } : { p: null, porVer: van.filter((x) => !s.pedidas.includes(clave(x))) };
+  return solo || !p || s.buenas.includes(clave(p)) ? { p, porVer: null } : { p: null, porVer: (s.modo === 'una' ? van : van.slice(0, 1)).filter((x) => !s.pedidas.includes(clave(x))) };
 }
-const distintas = (s) => new Set(s.vistas.map((v) => v.n)).size;
 /** Lo último que dijo de cada una. */
 const gustanDe = (s) => { const m = new Map(); for (const v of s.vistas) m.set(v.n, v.gusta); return [...m].filter(([, g]) => g === 'si').map(([n]) => n); };
 
 /** Se le manda una. Si WhatsApp no la acepta se intenta en la siguiente vuelta, y a la tercera le llega su liga en vez del video adentro. */
 async function mandarUna(a, p, s, o) {
   const di = o.sale || o.di;
-  const antes = s.vistas.some((v) => v.n === p.n), k = distintas(s), previo = structuredClone(s);
+  const antes = s.vistas.some((v) => v.n === p.n), k = s.vistas.length, previo = structuredClone(s);
   s.vistas.push({ n: p.n, clave: clave(p), en: new Date().toISOString() });
   Object.assign(s, { espera: 'gusta', de: p.n, quiere: false, corrige: null, primera_en: s.primera_en || new Date().toISOString() });
   await anotar(a, { muestra: s }); // se aparta antes: dos vueltas no mandan dos
   const botones = [{ id: idDe(a, 'gusta', p.n, 'si'), title: 'Sí' }, { id: idDe(a, 'gusta', p.n, 'no'), title: 'No' }], suyo = String(p.texto || '').trim().slice(0, 800), con = (s.sin_salir || 0) < 2;
+  let r = null;
   try {
-    if (s.dicha !== clave(p)) { await di(antes ? TEXTOS.corregida : k ? TEXTOS.otra(k) : TEXTOS.primera); s.dicha = clave(p); }
-    await di(conBotones([suyo, ...(con ? [] : [p.video]), TEXTOS.gusta].filter(Boolean).join('\n\n'), botones, con ? { video: p.video } : {}));
+    if (s.dicha !== clave(p)) { await di(antes ? TEXTOS.corregida : k ? TEXTOS.otra : TEXTOS.primera); s.dicha = clave(p); }
+    r = await di(conBotones([suyo, ...(con ? [] : [p.video]), TEXTOS.gusta].filter(Boolean).join('\n\n'), botones, con ? { video: p.video } : {}));
   } catch (e) {
     console.error('[anuncio] no le salió la publicación', a.id, p.n, e.message);
     Object.assign(previo, { quiere: true, espera: null, dicha: s.dicha, sin_salir: (s.sin_salir || 0) + 1 });
@@ -325,24 +367,22 @@ async function mandarUna(a, p, s, o) {
     if (s.sin_salir >= intentosDe(e)) { Object.assign(s, { modo: 'todas', quiere: false }); await o.avisa('no recibe los videos: WhatsApp los rechaza. Le llegan las 30 cuando estén.'); }
     await anotar(a, { muestra: s }); return false;
   }
-  Object.assign(s.vistas.at(-1), { salio: true }); s.sin_salir = 0; await anotar(a, { muestra: s });
+  // externo: con ese id WhatsApp avisa cuando la lee (alLeer).
+  Object.assign(s.vistas.at(-1), { salio: true, ...(r?.id ? { externo: r.id } : {}) }); s.sin_salir = 0; await anotar(a, { muestra: s });
   console.log(`[anuncio] ${a.id} le salió la publicación ${p.n}${antes ? ' corregida' : ''}`);
   return true;
 }
 /** ¿Todavía puede salir otra para enseñarle, además de las que ya vio? */
-const vienenMas = (mes, s, malas) => { const vio = new Set(s.vistas.map((v) => v.n)), mala = new Set(malas.map((x) => x.n)), todavia = mes?.adelanto && !mes.adelanto.listo_en;
-  return s.modo === 'una' ? mes?.estado !== 'listo' || (mes.publicaciones || []).some((p) => p.estado === 'lista' && !vio.has(p.n) && !mala.has(p.n))
-    : (mes?.publicaciones || []).some((p) => p.primera && !vio.has(p.n) && !mala.has(p.n) && ['lista', 'pendiente', 'reescribir'].includes(p.estado)) || Boolean(todavia && !(mes.publicaciones || []).length); };
+const vienenMas = (mes, s, malas) => { const vio = new Set(s.vistas.map((v) => v.n)), mala = new Set(malas.map((x) => x.n)), solas = mes?.adelanto && !mes.adelanto.suelto_en && mes.adelanto.listo_en; // un ensayo que solo hace la primera
+  return (mes?.estado !== 'listo' && !solas) || (mes?.publicaciones || []).some((p) => p.estado === 'lista' && p.video && !vio.has(p.n) && !mala.has(p.n)); };
 /** Le manda la que sigue si ya está; si no, queda pendiente y sale sola en cuanto esté. → ¿salió? */
 async function laQueSigue(a, s, o) {
+  Object.assign(s, { quiere: true, espera: null });
   const mes = await mesDe(a), { p } = siguienteDe(mes, s, { solo: o.solo, malas: o.malasDe(mes) });
   if (p) { await mandarUna(a, p, s, o); return true; }
-  Object.assign(s, { quiere: true, espera: null });
   await anotar(a, { muestra: s });
   return false;
 }
-const elegirComo = async (a, s, di) => { Object.assign(s, { espera: 'modo', quiere: false }); await anotar(a, { muestra: s }); return di(conBotones(TEXTOS.comoSeguimos, [{ id: idDe(a, 'modo', 'una'), title: 'De una en una' }, { id: idDe(a, 'modo', 'todas'), title: 'Esperar las 30' }])); };
-
 const ESQ_CAMBIO = { type: 'object', required: ['que'], properties: {
   que: { type: 'string', enum: ['gusta', 'no_gusta', 'cambio', 'pregunta', 'nada', 'no_es_su_negocio', 'ya_no_quiere', 'otra_cosa'], description: 'gusta: le gustó, la aprueba o quiere ver la siguiente. no_gusta: no le gustó y no dice qué cambiar. cambio: dice o deja ver qué quiere distinto, también si lo pide como pregunta ("¿la puedes hacer más corta?", "ese no es nuestro logo", "el horario es otro"). pregunta: pregunta algo que no es pedir un cambio (precio, cuándo, cómo). nada: dice que no le cambiaría nada o que así se quede. no_es_su_negocio: dice que TODO es de otro negocio, no solo una foto o un dato. ya_no_quiere: ya no le interesa el servicio. otra_cosa: saluda, agradece, dice que luego contesta, duda o platica' },
   escribe: { type: 'boolean', description: 'Solo en cambio: true si lo que pide cambia lo que dicen el texto, las frases en pantalla o la voz: el tono, el tema, algo que ya no venden, un dato, más corto, sin emojis' },
@@ -383,8 +423,10 @@ async function aplicarCambio(a, s, c, o, { mas = false } = {}) {
   const { di, avisa, tope, gasto } = o, mes = await mesDe(a), n = mas ? s.corrige : s.de, p = mes?.publicaciones.find((x) => x.n === n);
   if (!mas) { s.cambios += 1; Object.assign(s, { espera: null, de: null }); }
   const { persona, fotos, que, ...cambio } = c, sirve = cambio.escribe || cambio.voz || cambio.colores || cambio.sin, gustan = gustanDe(s), suyas = mes?.publicaciones || [];
-  if (c.fotos && mes?.adelanto?.suelto_en) { await avisa(`quiere otras fotos en sus publicaciones y ya se están haciendo todas. Lo que escribió: "${c.dijo}"`); }
-  const conFotos = fotos && !mes?.adelanto?.suelto_en, total = o.quedarse ? PRIMERAS : 30, libre = tope - gasto(mes) - Math.max(0, total - suyas.filter((x) => x.estado === 'lista').length) * HACER, soloTexto = cambio.solo_texto && !cambio.voz && !cambio.colores && !cambio.sin && !cambio.otro_tema && !fotos, max = Math.floor(libre / (soloTexto ? RETOCAR : REHACER) + 1e-6);
+  // Las que mande entran en las que faltan (anuncio_material.js, guardarFoto). Con todas hechas, lo ve una persona.
+  const conFotos = fotos && mes?.estado !== 'listo', total = o.quedarse ? PRIMERAS : TOTAL;
+  if (fotos && !conFotos) await avisa(`quiere otras fotos en sus publicaciones y ya están todas hechas. Lo que escribió: "${c.dijo}"`);
+  const libre = tope - gasto(mes) - Math.max(0, total - suyas.filter((x) => x.estado === 'lista').length) * HACER, soloTexto = cambio.solo_texto && !cambio.voz && !cambio.colores && !cambio.sin && !cambio.otro_tema && !fotos, max = Math.floor(libre / (soloTexto ? RETOCAR : REHACER) + 1e-6);
   const cuantas = suyas.filter((x) => x.estado === 'lista' && !gustan.includes(x.n)).length;
   // Cada cambio vuelve a hacer lo que ya estaba. Pasados unos cuantos, o sin presupuesto, lo ve una persona y sus publicaciones siguen como van.
   if (sirve && (s.cambios > MAX_CAMBIOS || max < 1)) {
@@ -397,24 +439,35 @@ async function aplicarCambio(a, s, c, o, { mas = false } = {}) {
     const { pedirCambio } = await import('../mes/generar.js'), r = await pedirCambio(mes.id, { ...cambio, ...(p ? { vio: p.n } : {}), ...(fotos ? { otras_fotos: true } : {}), ...(soloTexto ? { rehacer: Math.floor(libre / REHACER + 1e-6) } : {}), ...(max < cuantas ? { max, primero: p?.n } : {}), en: new Date().toISOString() }, { gustan });
     console.log(`[anuncio] ${a.id} pidió un cambio para todas: "${cambio.pide}"${cambio.voz ? ` voz ${cambio.voz}` : ''}${cambio.colores ? ` colores ${cambio.colores.join(' ')}` : ''}${cambio.sin ? ` sin ${cambio.sin.join(', ')}` : ''}; se ponen al día ${r.van}`);
     await o.alCambiar?.(a);
-    Object.assign(s, { corrige: s.modo === 'todas' ? null : p?.n || null, quiere: s.modo !== 'todas', cambio_en: new Date().toISOString() });
+    // parcial: no alcanzó para todas. Desde ahí no se le dice que van "con tu cambio".
+    Object.assign(s, { corrige: s.modo === 'todas' ? null : p?.n || null, quiere: s.modo !== 'todas', cambio_en: new Date().toISOString(), ...(max < cuantas ? { parcial: true } : {}) });
   }
   await anotar(a, { muestra: s });
   if (mas) return di(sirve ? TEXTOS.tambien : conFotos ? TEXTOS.mandaFotos : TEXTOS.conEquipo);
-  if (conFotos) { s.fotos_en = new Date().toISOString(); await anotar(a, { muestra: s }); await di(TEXTOS.mandaFotos); }
+  if (conFotos) { s.tres_fotos = new Date().toISOString(); await anotar(a, { muestra: s }); await di(TEXTOS.mandaFotos); } // ya se le pidieron: no se le piden otra vez
   if (sirve) return di(s.modo === 'todas' ? TEXTOS.cambiadoYaNo : max < cuantas ? TEXTOS.cambiadoParte : TEXTOS.cambiado);
-  if (!conFotos) await di(TEXTOS.conEquipo);
+  if (conFotos) return null;
+  await di(TEXTOS.conEquipo);
   return ofrecer(a, s, o);
 }
-/** Después de saber si le gustó: la que sigue o, en la tercera, cómo quiere seguir. */
-async function ofrecer(a, s, o) {
-  const k = distintas(s);
+/**
+ * Después de saber si le gustó: lo demás sigue solo. otra: pidió ver otra. dijo: hay que contestarle algo (tocó o escribió que le gusta).
+ * Aquí, y no junto a "¿Te gusta?", se le piden sus tres fotos: una vez, si no ha mandado y todavía hay publicaciones por hacer.
+ */
+async function ofrecer(a, s, o, { otra = false, dijo = false } = {}) {
   if (s.modo === 'todas') { await anotar(a, { muestra: s }); return null; }
+  if (s.modo === 'una' || otra) return daOtra(a, s, o);
+  const mes = await mesDe(a), pide = dijo && !s.tres_fotos && !o.quedarse && mes?.estado !== 'listo' && !(await pdb.q('SELECT jsonb_array_length(fotos) AS n FROM prospeccion.anuncios WHERE id=$1', [a.id])).rows[0]?.n;
+  if (pide) s.tres_fotos = new Date().toISOString();
+  await anotar(a, { muestra: s });
+  return dijo ? o.di(pide ? TEXTOS.tresFotos : mes?.estado === 'listo' ? TEXTOS.enSeguida : TEXTOS.sigo) : null;
+}
+/** Quiere ver otra: una de las que ya pasaron, o en cuanto haya una. */
+async function daOtra(a, s, o) {
+  if (await laQueSigue(a, s, o)) return null;
   const mes = await mesDe(a), hay = vienenMas(mes, s, o.malasDe(mes));
-  if (s.modo === 'una') return (await laQueSigue(a, s, o)) ? null : o.di(hay ? TEXTOS.enCuanto : TEXTOS.yaTodas);
-  if (k >= PRIMERAS || !hay) return elegirComo(a, s, o.di);
-  s.espera = 'otra'; await anotar(a, { muestra: s });
-  return o.di(conBotones(TEXTOS.mandoOtra(k), [{ id: idDe(a, 'otra', 'si'), title: 'Sí' }, { id: idDe(a, 'otra', 'no'), title: 'No' }]));
+  if (!hay) { s.quiere = false; await anotar(a, { muestra: s }); }
+  return o.di(hay ? TEXTOS.enCuanto : TEXTOS.yaTodas);
 }
 async function contestarPregunta(texto, o) { if (PRECIO.test(texto)) return o.di(TEXTOS.gratis); await o.escribio(texto); return o.di(TEXTOS.conEquipo); }
 
@@ -424,139 +477,188 @@ export async function contestarMuestra(a, m, texto, o) {
   if (!s || s.fin) return Boolean(toco);
   // Contestó mientras WhatsApp no dejaba salir algo: lo que se le iba a decir ya quedó viejo.
   if (a.platica.por_decir?.length) await anotar(a, { por_decir: [], sin_decir: 0 });
-  const { di } = o;
+  const { di } = o, gusta = async (n, si) => (await import('../mes/generar.js')).leGusta((await mesDe(a)).id, n, si);
   // El botón de un video de antes también cuenta: puede cambiar de opinión.
   if (toco?.[0] === 'gusta') {
     const n = Number(toco[1]), v = s.vistas.findLast((x) => x.n === n);
     if (!v) return true;
-    if (s.espera !== 'gusta' || s.de !== n) { if (toco[2] === v.gusta) return true; if (toco[2] === 'si') { v.gusta = 'si'; if (s.espera === 'cambio' && s.de === n) { s.espera = null; await (await import('../mes/generar.js')).leGusta((await mesDe(a)).id, n); await ofrecer(a, s, o); return true; } await anotar(a, { muestra: s }); await (await import('../mes/generar.js')).leGusta((await mesDe(a)).id, n); return true; } }
+    if (s.espera !== 'gusta' || s.de !== n) { if (toco[2] === v.gusta) return true; if (toco[2] === 'si') { v.gusta = 'si'; if (s.espera === 'cambio' && s.de === n) { s.espera = null; await gusta(n, true); await ofrecer(a, s, o, { dijo: true }); return true; } await anotar(a, { muestra: s }); await gusta(n, true); return true; } }
     return gusto(a, s, n, toco[2] === 'si', o);
   }
-  // Escogió cómo seguir y cambió de opinión.
-  if (toco?.[0] === 'modo' && s.modo && s.espera !== 'modo') { if (toco[1] !== s.modo) await cambiarModo(a, s, toco[1], o); return true; }
-  if (toco && s.espera !== toco[0]) return true;
-  if (!toco && s.espera && sinTexto(texto)) { if (/^\(mandó una nota de voz\)$/.test(texto)) await di(TEXTOS.escribelo); else { await o.escribio(texto); await repetir(a, s, di); } return true; }
+  if (toco) return true;
+  if (s.espera && sinTexto(texto)) { if (/^\(mandó una nota de voz\)$/.test(texto)) await di(TEXTOS.escribelo); else { await o.escribio(texto); await repetir(a, s, di); } return true; }
   const p = async (n) => (await mesDe(a))?.publicaciones.find((x) => x.n === n);
+  // "Mándame otra", "de una en una", "mándamelas todas": en cualquier momento, salvo si lo que dice es qué le cambiaría.
+  const como = comoSeguir(texto), otra = pideOtra(texto);
+  if (s.vistas.length && s.espera !== 'cambio' && (como || otra)) {
+    // "Mándame otra" no dice que esa le haya gustado: si luego pide un cambio, también le toca. "Me gusta, mándame otra", sí.
+    if (s.espera === 'gusta') { const si = /\b(?:si|gusta|gusto|encanta|encanto|genial|perfecta?|bonita|bien)\b/.test(plano(texto)); s.espera = null; if (si) s.vistas.findLast((x) => x.n === s.de).gusta = 'si'; await anotar(a, { muestra: s }); if (si) await gusta(s.de, true); }
+    if (como && como !== s.modo) await cambiarModo(a, s, como, o); else if (como !== 'todas') await daOtra(a, s, o);
+    return true;
+  }
   if (!s.espera) {
-    // Acaba de pedir un cambio y manda otro mensaje: suele ser lo que le faltó decir. No cuenta como otro cambio.
-    const otro = !toco && s.modo && comoSeguir(texto, false);
-    if (otro && otro !== s.modo) { await cambiarModo(a, s, otro, o); return true; }
-    if (toco || sinTexto(texto) || !s.cambio_en || Date.now() - new Date(s.cambio_en) > 10 * MIN || esSi(texto) || esNo(texto)) return false;
-    const c = await (o.entender || entenderCambio)(texto, await p(s.corrige), { pedir: o.pedir });
-    if (c.que === 'pregunta') { await contestarPregunta(texto, o); return true; }
-    if (c.que !== 'cambio') { if (!['gusta', 'nada', 'otra_cosa'].includes(c.que)) return false; if (c.que === 'otra_cosa') await o.escribio(texto); return true; }
-    await aplicarCambio(a, s, c, o, { mas: true }); return true;
-  }
-  if (s.espera === 'cambio' || s.espera === 'gusta') {
-    const viendo = s.espera === 'gusta';
-    if (viendo && esSi(texto)) return gusto(a, s, s.de, true, o);
-    if (viendo && esNo(texto)) return gusto(a, s, s.de, false, o);
-    const c = await (o.entender || entenderCambio)(texto, await p(s.de), { pedir: o.pedir, pregunta: viendo ? TEXTOS.gusta : TEXTOS.cambiarias });
+    if (sinTexto(texto) || !s.vistas.length || esSi(texto) || esNo(texto) || plano(texto).split(' ').every((w) => RELLENO.has(w) || SI_VAN.has(w))) return false;
+    // Acaba de pedir un cambio y manda otro mensaje: suele ser lo que le faltó decir. No cuenta como otro cambio. Más tarde, sí: es un cambio nuevo, aunque ya hubiera
+    // dicho que le gustaba y las demás se estén haciendo (31-dic-2026).
+    const mas = Boolean(s.cambio_en && (s.corrige || s.modo === 'todas') && Date.now() - new Date(s.cambio_en) <= 10 * MIN), n = mas ? s.corrige : s.vistas.at(-1).n, c = await (o.entender || entenderCambio)(texto, await p(n), { pedir: o.pedir, pregunta: mas ? TEXTOS.cambiarias : TEXTOS.gusta });
     if (c.que === 'no_es_su_negocio') { await o.persona(`dice que no es el negocio que se le está preparando: "${unRenglon(texto, 200)}"`); return true; }
     if (c.que === 'ya_no_quiere') { await o.adios(); return true; }
-    if (c.que === 'pregunta') { await contestarPregunta(texto, o); return true; }
-    if (c.que === 'cambio') { s.vistas.findLast((x) => x.n === s.de).gusta = 'no'; await aplicarCambio(a, s, c, o); return true; }
-    if (c.que === 'gusta') return gusto(a, s, s.de, true, o);
-    if (viendo && c.que === 'nada') return gusto(a, s, s.de, true, o);
-    if (viendo && c.que === 'no_gusta') return gusto(a, s, s.de, false, o);
-    if (c.que === 'nada') { Object.assign(s, { espera: null }); await ofrecer(a, s, o); return true; }
-    await o.escribio(texto);
-    if (viendo) await repetir(a, s, di); else await di(TEXTOS.cuandoMeDigas); return true;
+    if (c.que === 'pregunta' && (mas || PRECIO.test(texto))) { await contestarPregunta(texto, o); return true; }
+    if (c.que === 'cambio') {
+      if (!mas) { const v = s.vistas.findLast((x) => x.n === n); if (v.gusta === 'si') await gusta(n, false); v.gusta = 'no'; s.de = n; }
+      await aplicarCambio(a, s, c, o, { mas }); return true;
+    }
+    if (mas && ['gusta', 'nada', 'otra_cosa'].includes(c.que)) { if (c.que === 'otra_cosa') await o.escribio(texto); return true; }
+    return false;
   }
-  let dice = toco?.[1] || (s.espera === 'modo' ? comoSeguir(texto) : esSi(texto) ? 'si' : esNo(texto) ? 'no' : null);
-  if (!dice) {
-    // Contesta de la que acaba de ver ("sí, pero hazla más corta") o de otra cosa.
-    const c = await (o.entender || entenderCambio)(texto, await p(s.de), { pedir: o.pedir, pregunta: s.espera === 'modo' ? TEXTOS.comoSeguimos : `Después de verla se le preguntó: ${TEXTOS.mandoOtra(distintas(s))}` }), v = s.vistas.findLast((x) => x.n === s.de);
-    if (c.que === 'no_es_su_negocio') { await o.persona(`dice que no es el negocio que se le está preparando: "${unRenglon(texto, 200)}"`); return true; }
-    if (c.que === 'ya_no_quiere') { await o.adios(); return true; }
-    if (c.que === 'pregunta') { await contestarPregunta(texto, o); return true; }
-    if (c.que === 'cambio' && v) { v.gusta = 'no'; await (await import('../mes/generar.js')).leGusta((await mesDe(a)).id, v.n, false); await aplicarCambio(a, s, c, o); return true; }
-    if (c.que === 'no_gusta' && v) return gusto(a, s, v.n, false, o);
-    if (c.que === 'gusta' && s.espera === 'otra') dice = 'si';
-    else { await o.escribio(texto); await repetir(a, s, di); return true; }
-  }
-  if (dice === 'todas' || dice === 'no') { Object.assign(s, { modo: 'todas', espera: null, quiere: false }); await anotar(a, { muestra: s }); await di(TEXTOS.esperar); return true; }
-  if (dice === 'una') s.modo = 'una';
-  if (await laQueSigue(a, s, o)) return true;
-  const mes = await mesDe(a), hay = vienenMas(mes, s, o.malasDe(mes));
-  if (!hay && s.modo !== 'una') { await elegirComo(a, s, di); return true; }
-  await di(hay ? TEXTOS.enCuanto : TEXTOS.yaTodas); return true;
+  const viendo = s.espera === 'gusta';
+  if (viendo && esSi(texto)) return gusto(a, s, s.de, true, o);
+  if (viendo && esNo(texto)) return gusto(a, s, s.de, false, o);
+  const c = await (o.entender || entenderCambio)(texto, await p(s.de), { pedir: o.pedir, pregunta: viendo ? TEXTOS.gusta : TEXTOS.cambiarias });
+  if (c.que === 'no_es_su_negocio') { await o.persona(`dice que no es el negocio que se le está preparando: "${unRenglon(texto, 200)}"`); return true; }
+  if (c.que === 'ya_no_quiere') { await o.adios(); return true; }
+  if (c.que === 'pregunta') { await contestarPregunta(texto, o); return true; }
+  if (c.que === 'cambio') { s.vistas.findLast((x) => x.n === s.de).gusta = 'no'; await aplicarCambio(a, s, c, o); return true; }
+  if (c.que === 'gusta' || (viendo && c.que === 'nada')) return gusto(a, s, s.de, true, o);
+  if (viendo && c.que === 'no_gusta') return gusto(a, s, s.de, false, o);
+  if (c.que === 'nada') { s.espera = null; await ofrecer(a, s, o, { dijo: true }); return true; }
+  await o.escribio(texto);
+  if (viendo) await repetir(a, s, di); else await di(TEXTOS.cuandoMeDigas);
+  return true;
 }
+/** "Mándame otra", "la que sigue", "¿me enseñas la segunda?". "Otra foto" o "mejor otra voz" es un cambio. */
+export const pideOtra = (t) => { const x = plano(t); return /^(?:(?:ok|va|si|pues|bueno|bien|perfecto|genial|me gusta|me encanta|y|ahora|ya|por favor|porfa|gracias|quiero|quisiera|puedo|podria|ver|a ver|me|te|puedes|puede|manda|mandas|mandame|mandan|mandar|mandarme|ensena|ensename|ensenas|ensenar|ensenarme|muestra|muestrame|pasa|pasame) )*(?:otras?|(?:la|las) (?:otras?|siguientes?|segunda|tercera|que siguen?)|siguiente|una mas|mas publicaciones|otra publicacion|la que sigue)(?: (?:publicacion|video|por favor|porfa|gracias|si se puede))*$/.test(x); };
 /**
- * Cómo quiere seguir, escrito. "Mándame todas de una vez" son las 30; "una pregunta" no es ninguna, y "quítale los hashtags a todas" es un cambio.
- * preguntado: se le acaba de preguntar. Si no, solo cuenta si lo dice con todas sus letras: "aquí espero" es que espera la que sigue.
+ * Cómo quiere verlas, si lo dice con todas sus letras (ya no se le pregunta, 31-dic-2026). "Mándame todas de una vez" son las 30 juntas; "de una en una", una tras
+ * otra; "quítale los hashtags a todas" es un cambio, y "aquí espero" no pide nada. → 'todas' | 'una' | null
  */
-export const comoSeguir = (t, preguntado = true) => {
-  const x = plano(t);
+export const comoSeguir = (t) => {
+  const x = plano(t).replace(/^(?:si )?me (?:gusta|gusto|encanta|encanto)(?: mucho)?(?: y| pero)? /, '');
   if (/[?¿]/.test(t) || !x || /\b(?:quit\w*|pon\w*|cambi\w*|haz\w*|hac\w*|sin|mas|menos|gust\w*|momento|ratito|poco)\b/.test(x)) return null;
   if (/\bde una vez\b|\bjuntas\b|\b(?:las|esper\w*|avisa\w*) (?:a |cuando )?(?:esten )?(?:las )?(?:30|treinta)\b/.test(x)) return 'todas';
   if (/\b(?:de )?(?:una|1) (?:en|por|a) (?:una|1)\b|\bde a una\b/.test(x)) return 'una';
-  if (!preguntado) return null;
-  return /^(?:(?:ok|va|si|mejor|pues|bueno|prefiero|quiero|yo|me|las) )*(?:30|treinta|todas|esper(?:o|ar|ame|arme|arlas)|avisame|avisenme|mandame todas|mandamelas todas)(?: (?:todas|gracias|por favor|cuando esten))*$/.test(x) ? 'todas'
-    : /^(?:(?:ok|va|si|mejor|pues|bueno|prefiero|quiero) )*(?:una|seguir(?: viendo\w*)?|verlas|sigue|sigamos|la siguiente|otra)(?: (?:gracias|por favor))*$/.test(x) ? 'una' : null;
+  return /^(?:(?:ok|va|si|mejor|pues|bueno|quiero|puedo) )*(?:mandame|mandamelas|mandenmelas|ensename|ensenamelas|ver|verlas)(?: las)? todas(?: (?:por favor|porfa|gracias))*$/.test(x) ? 'todas' : null;
 };
 async function cambiarModo(a, s, modo, o) {
   Object.assign(s, { modo, espera: null, quiere: modo === 'una' });
   await anotar(a, { muestra: s });
-  if (modo === 'todas') return o.di(TEXTOS.esperar);
-  if (await laQueSigue(a, s, o)) return null;
-  const mes = await mesDe(a); return o.di(vienenMas(mes, s, o.malasDe(mes)) ? TEXTOS.enCuanto : TEXTOS.yaTodas);
+  return modo === 'todas' ? o.di(TEXTOS.esperar) : daOtra(a, s, o);
 }
 /** La pregunta que tiene abierta, otra vez. */
 async function repetir(a, s, di) {
   if (s.espera === 'cambio') return di(TEXTOS.cambiarias);
-  if (s.espera === 'gusta') return di(conBotones(TEXTOS.gusta, [{ id: idDe(a, 'gusta', s.de, 'si'), title: 'Sí' }, { id: idDe(a, 'gusta', s.de, 'no'), title: 'No' }]));
-  if (s.espera === 'modo') return elegirComo(a, s, di);
-  return di(conBotones(TEXTOS.mandoOtra(distintas(s)), [{ id: idDe(a, 'otra', 'si'), title: 'Sí' }, { id: idDe(a, 'otra', 'no'), title: 'No' }]));
+  return di(conBotones(TEXTOS.gusta, [{ id: idDe(a, 'gusta', s.de, 'si'), title: 'Sí' }, { id: idDe(a, 'gusta', s.de, 'no'), title: 'No' }]));
 }
 async function gusto(a, s, n, si, o) {
   s.vistas.findLast((x) => x.n === n).gusta = si ? 'si' : 'no';
   const { leGusta } = await import('../mes/generar.js'), mes = await mesDe(a);
   if (!si) { Object.assign(s, { espera: 'cambio', de: n }); await anotar(a, { muestra: s }); await leGusta(mes.id, n, false); await o.di(TEXTOS.cambiarias); return true; }
   s.espera = null;
-  await leGusta(mes.id, n);
-  await ofrecer(a, s, o); return true;
+  await anotar(a, { muestra: s }); await leGusta(mes.id, n);
+  await ofrecer(a, s, o, { dijo: true }); return true;
+}
+
+/* ---------------- Cuántas van ---------------- */
+
+/** Las que ya pasaron la revisión y, si pidió un cambio, ya lo llevan. La que le gustó antes de pedirlo se queda como está y no cuenta. → cuántas */
+export function cuantasVan(mes, malas = [], { parcial = false } = {}) {
+  const k = parcial ? 0 : mes?.cambios?.length || 0, mala = new Set(malas.map((x) => x.n));
+  return (mes?.publicaciones || []).filter((p) => p.estado === 'lista' && p.video && !mala.has(p.n) && (p.cambios || 0) >= k).length;
+}
+/**
+ * "Ya tienes 6 de 30, generadas y revisadas": cada tres, solo el número más alto, y nunca uno que ya se le dijo. Al pedir un cambio la cuenta empieza otra vez, con otro
+ * texto; si el cambio no alcanzó para todas sigue la cuenta de siempre. Se aparta en la base antes de mandar: dos vueltas, o dos servidores a la vez, no dicen lo mismo. → el número, o null
+ */
+async function decirCuantas(a, s, mes, malas, o) {
+  const van = cuantasVan(mes, malas, s), n = Math.floor(van / CADA) * CADA, cambios = s.parcial ? 0 : Math.min(mes.cambios?.length || 0, 2);
+  if (n < CADA || van >= TOTAL) return null;
+  const mio = (await pdb.q(`UPDATE prospeccion.anuncios SET avance = avance || jsonb_build_object($2::text, $3::int) WHERE id=$1 AND coalesce((avance->>$2)::int, 0) < $3 RETURNING id`, [a.id, String(cambios), n])).rows.length;
+  if (!mio) return null;
+  // Si WhatsApp no lo acepta no se guarda para después: el siguiente ya dirá otro número.
+  try { await (o.sale || o.di)(TEXTOS.van(n, cambios)); } catch (e) { console.error('[anuncio] no salió cuántas van', a.id, e.message); return null; }
+  return n;
 }
 
 /**
- * La vuelta de cada 20 segundos para uno que está esperando: le pide a Sebastián el visto bueno, le manda la que sigue si ya la quiere y suelta las otras 27
- * cuando ya vio las primeras o dejó de contestar. o: lo de contestarMuestra y { pedirVisto(a, publicaciones), cuando(a) }. → qué hizo
+ * La vuelta de cada 20 segundos para uno que está esperando: suelta las otras 29 en cuanto la primera pasa la revisión (o no salió), le pide a Sebastián el visto
+ * bueno, le manda la que toque y le dice cuántas van. o: lo de contestarMuestra y { pedirVisto(a, publicaciones), cuando(a), deDia(a) }. → qué hizo
  */
 export async function vueltaMuestra(a, o, ahora = new Date()) {
   const mes = await mesDe(a), hizo = [];
   if (!mes?.adelanto) return hizo;
+  const lista = Boolean(mes.adelanto.listo_en), malas = o.malasDe(mes);
+  // Antes que nada, y sin depender de WhatsApp ni de lo que conteste: las demás no lo esperan.
+  if (lista && !mes.adelanto.suelto_en && !o.quedarse && await (await import('../mes/generar.js')).soltar(mes.id, { ahora })) { mes.adelanto.suelto_en = ahora.toISOString(); hizo.push('soltó'); console.log(`[anuncio] ${a.id} siguen las demás publicaciones`); }
   if (await decirPendiente(a, o)) return hizo;
   const s = a.platica?.muestra ? structuredClone(a.platica.muestra) : nueva(), empezo = Boolean(a.platica?.muestra);
   if (s.fin) return hizo;
   // El servidor se reinició entre apartar una y mandarla: se manda otra vez.
   const ult = s.vistas.at(-1); if (ult && !ult.salio && s.espera === 'gusta' && s.de === ult.n) { s.vistas.pop(); Object.assign(s, { espera: null, quiere: true, corrige: s.vistas.some((v) => v.n === ult.n) ? ult.n : null }); await anotar(a, { muestra: s }); }
-  const lista = Boolean(mes.adelanto.listo_en), suelto = Boolean(mes.adelanto.suelto_en), malas = o.malasDe(mes);
-  const { p, porVer } = siguienteDe(mes, s, { solo: o.solo, malas });
+  const suelto = Boolean(mes.adelanto.suelto_en), { p, porVer } = siguienteDe(mes, s, { solo: o.solo, malas });
   // La que pidió corregir se quedó como estaba (no alcanzó su presupuesto): no se le manda igual como si fuera otra, se le dice y se sigue.
   const suya = s.corrige && s.quiere && !s.espera && !vieneCorregida(mes, s) && mes.publicaciones.find((x) => x.n === s.corrige && x.estado === 'lista');
   if (suya && s.vistas.some((v) => v.clave === clave(suya))) {
-    s.corrige = null; await anotar(a, { muestra: s }); await o.avisa(`pidió un cambio en su publicación ${suya.n} y no se pudo hacer solo: "${mes.cambios?.at(-1)?.dijo || ''}". Hay que verlo a mano.`);
-    await (o.di)(TEXTOS.conEquipo); await ofrecer(a, s, o); return ['no se pudo corregir'];
+    Object.assign(s, { corrige: null, quiere: false, parcial: true }); await anotar(a, { muestra: s }); await o.avisa(`pidió un cambio en su publicación ${suya.n} y no se pudo hacer solo: "${mes.cambios?.at(-1)?.dijo || ''}". Hay que verlo a mano.`);
+    await (o.di)(TEXTOS.conEquipo); await ofrecer(a, s, o); return [...hizo, 'no se pudo corregir'];
   }
-  // Se le enseñan juntas a él, no de a una, para que las apruebe de un toque.
+  // Si las quiere de una en una se le enseñan juntas a él, no de a una, para que las apruebe de un toque.
   if (porVer?.length && (lista || suelto) && (s.modo !== 'una' || porVer.length >= 5 || mes.estado === 'listo')) { s.pedidas.push(...porVer.map(clave)); await anotar(a, { muestra: s }); await o.pedirVisto(a, porVer); hizo.push('visto'); }
   else if (!empezo && (p || lista)) await anotar(a, { muestra: s });
-  const primera = !s.vistas.length && !s.modo;
-  if (p && !s.espera && (primera || s.quiere) && o.cuando(a, ahora) === 'ya') {
-    // Las primeras llegaron antes de que contestara de sus redes: se deja esa pregunta, para no tener dos abiertas. Si contesta después, cuenta.
+  if (p && !s.espera && ((!s.vistas.length && !s.modo) || s.quiere)) {
+    if (o.cuando(a, ahora) !== 'ya') return hizo;
+    // Llegó antes de que contestara de sus redes: se deja esa pregunta, para no tener dos abiertas. Si contesta después, cuenta.
     if (enRedes(a)) await anotar(a, Object.fromEntries(REDES.filter((r) => ['pregunta', 'escribe'].includes(a.platica[r]?.que)).map((r) => [r, { ...a.platica[r], que: 'sin_contestar' }])));
     if (!a.platica?.armando_en) { await o.di(TEXTOS.yaArmando); await anotar(a, { armando_en: new Date().toISOString() }); }
     if (await mandarUna(a, p, s, o)) hizo.push(`mandó ${p.n}`);
-  // Quería otra y ya no va a salir ninguna de las primeras: escoge cómo seguir.
-  } else if (lista && s.quiere && !s.modo && !s.espera && !p && !porVer && s.vistas.length && !vieneCorregida(mes, s) && !vienenMas(mes, s, malas)) { s.corrige = null; await elegirComo(a, s, o.di); hizo.push('cómo seguimos'); }
-  if (!suelto && !o.quedarse) {
-    const callado = Math.max(+new Date(a.ultimo_entrante || 0), +new Date(s.vistas.at(-1)?.en || 0), +new Date(s.desde)), nada = lista && !p && !porVer && !s.espera && !(mes.publicaciones || []).some((x) => x.estado === 'lista' && !malas.some((y) => y.n === x.n));
-    // Va a mandar otras fotos: las que faltan se escriben con ellas. Diez minutos, o dos después de la última.
-    const suFoto = s.fotos_en && +ahora - new Date(s.fotos_en) < (mes.adelanto.fotos ? 0 : 10 * MIN), llegando = s.fotos_en && mes.adelanto.fotos && +ahora - new Date(a.ultimo_entrante || 0) < 2 * MIN;
-    if (suFoto || llegando) return hizo;
-    if (s.modo || nada || (lista && s.espera !== 'cambio' && +ahora - callado > ESPERA_MIN * MIN) || (lista && +ahora - callado > 2 * ESPERA_MIN * MIN)) { if (await (await import('../mes/generar.js')).soltar(mes.id, { ahora })) { hizo.push('soltó'); console.log(`[anuncio] ${a.id} siguen las demás publicaciones (${s.modo ? 'ya vio las primeras' : nada ? 'ninguna de las primeras sirvió' : 'no ha contestado'})`); } }
+    return hizo; // cuántas van, en la siguiente vuelta: no pegado a su publicación
   }
+  // Quería otra y ya no va a salir ninguna.
+  if (s.quiere && !s.espera && !p && !porVer?.length && !hizo.includes('visto') && mes.estado === 'listo' && !vieneCorregida(mes, s) && !vienenMas(mes, s, malas)) { Object.assign(s, { corrige: null, quiere: false }); await anotar(a, { muestra: s }); }
+  // Mientras dice qué le cambiaría, o espera la que pidió corregir, no se le habla de otra cosa.
+  if (suelto && a.estado === 'preparando' && mes.estado !== 'listo' && s.espera !== 'cambio' && !(s.corrige && vieneCorregida(mes, s)) && !enRedes(a) && o.deDia(a, ahora)) { const n = await decirCuantas(a, s, mes, malas, o); if (n) hizo.push(`van ${n}`); }
   return hizo;
+}
+
+/* ---------------- ¿La vio? ---------------- */
+
+/** El aviso de YCloud de un mensaje nuestro (whatsapp.message.updated), directo o por n8n. → { ids, estado, en } o null */
+export function leerEstado(b) {
+  if (Array.isArray(b)) b = b[0];
+  const ev = b?.whatsappMessage || b?.type ? b : b?.body, x = ev?.whatsappMessage;
+  if (String(ev?.type || '') !== 'whatsapp.message.updated' || !x) return null;
+  return { ids: [x.id, x.wamid].filter(Boolean), estado: String(x.status || '').toLowerCase(), en: x.readTime || x.updateTime || ev.createTime || null };
+}
+/** Leyó una publicación que se le mandó: queda en su vista (platica.muestra.vistas[].leido). ids: los del mensaje en YCloud y en WhatsApp. → { id, n } o null si no es de una publicación */
+export async function alLeer({ ids = [], estado = 'read', en = null } = {}) {
+  if (estado !== 'read' || !ids.length) return null;
+  const f = (await pdb.q(`SELECT a.id, a.cel FROM prospeccion.anuncios a WHERE EXISTS (SELECT 1 FROM jsonb_array_elements(coalesce(a.platica->'muestra'->'vistas','[]'::jsonb)) v WHERE v->>'externo' = ANY($1)) LIMIT 1`, [ids])).rows[0];
+  if (!f) return null;
+  const { enOrden } = await import('./anuncio.js');
+  return enOrden(f.cel, async () => {
+    const a = (await pdb.q('SELECT * FROM prospeccion.anuncios WHERE id=$1', [f.id])).rows[0], v = a.platica?.muestra?.vistas?.find((x) => ids.includes(x.externo)), d = new Date(en || Date.now());
+    if (!v) return null;
+    if (!v.leido) { v.leido = (Number.isNaN(+d) ? new Date() : d).toISOString(); await anotar(a, {}); }
+    return { id: a.id, n: v.n };
+  });
+}
+/** Contestó o tocó un botón después de recibirlas: las vio, aunque WhatsApp no lo diga. */
+export async function yaLasVio(a, ahora = new Date()) {
+  const l = (a.platica?.muestra?.vistas || []).filter((v) => v.salio && !v.leido);
+  if (!l.length) return false;
+  for (const v of l) v.leido = ahora.toISOString();
+  await anotar(a, {}); return true;
+}
+/** Lo que está esperando que conteste de sus redes o de su publicación, para repetírselo. → 'redes' | 'gusta' | 'cambio' | null */
+export function abiertaDe(a) {
+  const red = pendienteDe(a), s = a.platica?.muestra;
+  if (a.platica?.por_decir?.length || a.platica?.humano || s?.fin) return null;
+  if (s?.espera && (s.espera === 'cambio' || s.vistas.at(-1)?.salio)) return s.espera;
+  return red && a.platica[red].hecha ? 'redes' : null;
+}
+export async function repetirAbierta(a, di) {
+  const que = abiertaDe(a);
+  if (que) await (que === 'redes' ? preguntar(a, pendienteDe(a), di) : repetir(a, a.platica.muestra, di));
+  return que;
 }
 /** ¿Está contestando algo de una publicación en este momento? Las 30 esperan a que termine, para no dejarlo con la palabra en la boca. */
 export const conversando = (a, ahora = new Date()) => { const s = a.platica?.muestra; return Boolean(s && !s.fin && (s.espera === 'cambio' || s.espera === 'gusta') && +ahora - Math.max(+new Date(a.ultimo_entrante || 0), +new Date(s.vistas.at(-1)?.en || 0)) < (s.espera === 'cambio' ? 30 : 10) * MIN); };

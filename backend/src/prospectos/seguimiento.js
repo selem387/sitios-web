@@ -37,6 +37,8 @@ export async function candidatosAbrio({ q = pdb.q, limite = 20 } = {}) {
       AND k.creado > coalesce((v.detalle->>'enviado')::timestamptz, v.creado) AND coalesce(k.agente, '') !~* $2
       AND (k.tipo <> 'ver' OR ${SQL_ES_DEL_NEGOCIO("v.detalle->>'codigo' IS NULL")})
     WHERE NOT n.baja AND to_jsonb(n)->>'prueba' IS DISTINCT FROM 'true' AND NOT coalesce(n.wa_humano, false) AND coalesce(n.pago_estado, '') <> 'pagado'
+      -- El que llegó por el anuncio (TimeWins) tiene su propio recordatorio (anuncio_produccion.js, recordar); esta plantilla sale del número de Intiviso.
+      AND (to_jsonb(n)->>'anuncio_en' IS NULL OR to_jsonb(n)->>'agencia' IS NOT NULL)
       AND NOT EXISTS (SELECT 1 FROM prospeccion.wa_mensajes m WHERE m.negocio_id = n.id AND m.de = 'prospecto')
       AND NOT EXISTS (SELECT 1 FROM prospeccion.envios s WHERE s.negocio_id = n.id AND s.canal = 'whatsapp' AND s.paso = ${PASO_ABRIO})
     GROUP BY n.id, n.folio, n.nombre, v.destino
