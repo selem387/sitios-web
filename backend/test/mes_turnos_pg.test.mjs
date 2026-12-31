@@ -87,6 +87,16 @@ test('Meses del anuncio', { skip: !PG && 'sin PRUEBAS_PG_URL' }, async (t) => {
     const v = mundo({ cuantas: 4 }), id = await suMes(await negocio()); await hacer(id, v); const f = await fila(id); assert.deepEqual([f.ruta.cual, f.ruta.buenas, f.ruta.minimo, f.estado], ['graficos', 4, R.MIN_BUENAS, 'listo']); assert.ok(f.publicaciones.every((p) => /^graf_/.test(p.formato)));
     const ult = new Map(); for (const p of f.publicaciones.filter((y) => y.detalle)) { const id2 = p.escenas[0].foto; if (ult.has(id2)) assert.ok(p.n - ult.get(id2) >= R.DISTANCIA); ult.set(id2, p.n); } assert.ok(f.publicaciones.some((p) => !p.detalle));
   });
+  await t.test('la imagen fija va antes del video: acomoda lo cortado sin volver a revisar el guion, y si nombra algo que no se ve corrige esa frase una vez', async () => {
+    const V = await import('../src/mes/vista.js'), orden = [], v = mundo(); let guiones = 0; const pieza = v.deps.pieza, base2 = v.deps.materialDe;
+    v.deps.revisarGuion = async () => { guiones++; return { aprobada: true, motivos: [] }; }; v.deps.pieza = async (n, ref, x) => { orden.push(['video', Number(ref.slice(8, 10)), JSON.stringify(x)]); return pieza(n, ref, x); };
+    v.deps.materialDe = async (n) => { const m = await base2(n); Object.assign(m.fotos[0], { entera: { url: 'https://x.mx/entera.jpg', ancho: 3000, alto: 3000 }, corte: { izq: 0, der: 0.56 }, sujeto: { izq: 0.5, der: 0.95, arriba: 0.4, abajo: 0.8 } }); return m; };
+    v.deps.previa = async (p, m, o) => { orden.push(['fija', p.n]); const r = await V.previa(p, m, { ...o, como: 'sin_ia', recortar: async (f, w) => ({ url: 'https://x.mx/recortada.jpg', ...w }) }); return p.n === 5 && p.escenas[1].pantalla.slice(-1) !== '!' ? { hizo: [], falla: { escena: 1, nombra: 'mole', detalle: 'nombra mole y se ve otra cosa' } } : r; };
+    const id = await suMes(await negocio()); await hacer(id, v); const f = await fila(id); assert.equal(f.estado, 'listo'); assert.equal(v.pedidas.length, 30, 'ningún video se hizo dos veces');
+    for (const p of f.publicaciones) assert.ok(orden.findIndex((x) => x[0] === 'fija' && x[1] === p.n) < orden.findIndex((x) => x[0] === 'video' && x[1] === p.n), `${p.n}`);
+    const cortadas = f.publicaciones.filter((p) => p.escenas.some((e) => e.foto === '1')); assert.ok(cortadas.length > 3); for (const p of cortadas) assert.match(orden.find((x) => x[0] === 'video' && x[1] === p.n)[2], /recortada\.jpg/); assert.equal(guiones, 31, 'acomodar la foto no vuelve a pagar la revisión del guion; corregir la frase sí');
+    assert.deepEqual(v.corregidas.map((c) => [c.n, c.toca.escenas]), [[5, [1]]]); assert.equal(f.publicaciones.find((p) => p.n === 5).estado, 'lista');
+  });
   // Sus fotos ya no caben en el adelanto: la producción está soltada.
   const conEntrevista = async () => { const n = await negocio(), e = (await edb.q(`INSERT INTO entrevistas DEFAULT VALUES RETURNING id`).catch(async () => (await edb.q(`SELECT gen_random_uuid() AS id`)))).rows[0]; await q('UPDATE prospeccion.negocios SET entrevista_id=$2 WHERE id=$1', [n.id, e.id]); return { ...n, entrevista_id: e.id }; };
   await t.test('fotos nuevas con el mes a medias: entran en tres sin video, se escriben a partir de ellas y lo hecho no se toca', async () => {
