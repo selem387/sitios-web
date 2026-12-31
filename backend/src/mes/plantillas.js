@@ -2,7 +2,7 @@
 // video.timewins.ai"). Cada formato es una plantilla que hoy funciona ahí: 16 estilos de fotos del guion técnico (video_spec),
 // el video animado con fotos en sus variantes, y los montajes Recap y Vidrio roto. Los clips hechos con IA están apagados:
 // aquí las fotos solo se mueven con la cámara.
-import { estorba, hayCara, porId, tapa, comoSale } from './caras.js';
+import { estorba, hayCara, porId, tapa, comoSale, conEncuadre } from './caras.js';
 
 const E = (clave, nombre, efecto, letra, pista, tono, ritmo, min = 2) => ({ clave, nombre, tipo: 'video_spec', efecto, letra, pista, tono, ritmo, min });
 const M = (clave, nombre, letra, formato, entrada, ritmo, energia, tono) => ({ clave, nombre, tipo: 'motion', letra, formato, entrada, ritmo, energia, tono, min: 1 });
@@ -37,7 +37,28 @@ export const FORMATOS = [
   M('motion_elegante_45', 'Foto y panel, formato cuadro', 'elegante', '4:5', 'palabra', 'medio', 'media', 'calida'),
   M('motion_moderna_v', 'Foto y cinta, formato vertical', 'moderna', '9:16', 'linea', 'medio', 'media', 'calida'),
 ];
-export const porClave = new Map(FORMATOS.map((f) => [f.clave, f]));
+/**
+ * Los de texto animado, para los negocios del anuncio con pocas fotos (ruta.js, 31-dic-2026). No entran al reparto de los demás. Quien hace el video acepta escenas de
+ * gancho, dato, lista, texto y cierre sin foto. `foto_en`: la única escena que la enseña, siempre a pantalla completa: con foto en otro tipo de escena arma un
+ * panel que deja casi la mitad de la pantalla oscura. null: va sin foto y lo hace "retencion", que trae barra de avance y cambios de ritmo.
+ */
+const G = (clave, nombre, letra, foto_en, tono, ritmo, energia, mas = {}) => ({ clave, nombre, tipo: 'grafico', letra, formato: '9:16', foto_en, tono, ritmo, energia, min: 1, ...mas });
+export const GRAFICOS = [
+  G('graf_letrero', 'Texto animado, letra de letrero, abre con su foto', 'rustica', 0, 'entusiasta', 'medio', 'alta'),
+  G('graf_fina_2', 'Texto animado, letra elegante, su foto a la mitad', 'elegante', 1, 'calida', 'medio', 'media'),
+  G('graf_ritmo', 'Texto animado con ritmo, sin foto', null, null, 'emocionante', 'rapido', 'alta', { perfil: 'producto', entrada: 'golpe' }),
+  G('graf_fuerte', 'Texto animado, letra moderna, abre con su foto', 'moderna', 0, 'emocionante', 'rapido', 'alta'),
+  G('graf_letrero_2', 'Texto animado, letra de letrero, su foto a la mitad', 'rustica', 1, 'divertida', 'medio', 'media'),
+  G('graf_paso', 'Texto animado palabra por palabra, sin foto', null, null, 'calida', 'medio', 'media', { perfil: 'viaje', entrada: 'palabra' }),
+  G('graf_fina', 'Texto animado, letra elegante, abre con su foto', 'elegante', 0, 'elegante', 'lento', 'baja'),
+  G('graf_fuerte_2', 'Texto animado, letra moderna, su foto a la mitad', 'moderna', 1, 'entusiasta', 'rapido', 'alta'),
+  G('graf_idea', 'Texto animado por renglones, sin foto', null, null, 'elegante', 'medio', 'media', { perfil: 'insight', entrada: 'linea' }),
+];
+export const porClave = new Map([...FORMATOS, ...GRAFICOS].map((f) => [f.clave, f]));
+/** La escena que enseña su foto en un video de texto animado, o -1. */
+export const conFotoDe = (p, clave = p?.formato) => { const f = porClave.get(clave); return f?.tipo !== 'grafico' || f.foto_en === null || !p.detalle ? -1 : Math.min(f.foto_en, p.escenas.length - 1); };
+/** Lo que se lee en una escena: su frase y, en los de texto animado, su cifra y su lista. */
+export const leeEn = (e) => [e.cifra, e.pantalla, ...(e.items || [])].filter(Boolean).join(' ');
 /**
  * Las que llenan la pantalla con la foto de principio a fin y llevan subtítulos: con estas salen las primeras que ve el dueño. Las animadas (motion) dejan
  * un panel oscuro abajo desde la segunda escena, en "profundidad" y "mesa" la foto va chica, y en "revelacion" se encoge al entrar y su letra corta la tilde de
@@ -55,6 +76,10 @@ export const vozDe = (folio, pide = null) => {
   return l[suma(folio) % l.length];
 };
 
+/** En la ruta de fotos, los mismos con otra letra que también le va: con cinco estilos para 30 videos, así se ven diez. La primera es la de siempre. */
+export const OTRAS_LETRAS = { dinamico: ['montserrat', 'poppins'], elegante: ['dmserif', 'montserrat'], enfoque: ['dmserif', 'righteous'], carrusel: ['righteous', 'poppins'], bn_color: ['montserrat', 'dmserif'] };
+/** La letra de sus letreros: la que se le puso al acomodarla (vista.js) o la que le toca. */
+export const letraDe = (p, clave) => p.letra || (p.ruta === 'fotos' && OTRAS_LETRAS[clave]?.[Math.floor(((p.n || 1) - 1) / FOTO_GRANDE.length) % 2]) || porClave.get(clave)?.letra;
 /** Un formato por publicación, sin repetir hasta usarlos todos y respetando cuántas fotos pide cada uno. Con `pesos` (aprender.js) sale más el que mejor funciona. Con `junto` (los estilos que ya llevan las que se ven junto a estas) se prefieren los demás. Con `caras` (caras.js, porId) solo entran los que menos letreros ponen sobre la cara de alguien. */
 export function repartir(posts, { fotos = 99, desde = 0, pesos = null, caras = null, solo = null, junto = [] } = {}) {
   const uso = new Map(), out = [];
@@ -62,8 +87,13 @@ export function repartir(posts, { fotos = 99, desde = 0, pesos = null, caras = n
   for (const p of posts) {
     const n = Math.min(fotos, p.escenas.length);
     const sirve = (f) => !f.retirado && (f.tipo === 'plantilla' ? fotos >= f.min : n >= Math.min(f.min, 4)) && !(p.sin || []).includes(f.clave);
-    let orden = FORMATOS.map((f, i) => ({ f, i: (i - desde + FORMATOS.length * 9) % FORMATOS.length })).filter((x) => sirve(x.f));
-    const entran = solo || (p.primera ? FOTO_GRANDE : null);
+    const grafico = p.ruta === 'graficos', lista = grafico ? GRAFICOS : FORMATOS;
+    // Los de texto animado: con foto o sin ella, según le tocó (ruta.js). A la mitad no va sobre una escena que trae cifra o lista: ahí no se arma a pantalla completa.
+    const va = (f) => (grafico ? (f.foto_en === null) === !p.detalle && !(f.foto_en === 1 && (!p.escenas[1] || p.escenas[1].cifra || p.escenas[1].items?.length)) && !(p.sin || []).includes(f.clave) : sirve(f));
+    let orden = lista.map((f, i) => ({ f, i: (i - desde + lista.length * 9) % lista.length })).filter((x) => va(x.f));
+    if (!orden.length) orden = lista.filter((f) => !f.retirado && (!grafico || (f.foto_en === null) === !p.detalle) && f.min <= Math.max(1, n)).map((f, i) => ({ f, i })); // ya se probaron todos
+    // Con su foto en toda la pantalla: las primeras que ve el dueño y, en la ruta de fotos, todas.
+    const entran = grafico ? null : solo || (p.primera || p.ruta === 'fotos' ? FOTO_GRANDE : null);
     if (entran) { const suyos = orden.filter((x) => entran.includes(x.f.clave)); if (suyos.length) orden = suyos; }
     if (caras?.size) { const e = orden.map((x) => estorba(x.f.clave, p, caras)), menos = Math.min(...e); orden = orden.filter((_, i) => e[i] === menos); }
     const van = (f) => ((uso.get(f.clave) || 0) + 1) / (pesos?.formato?.[f.clave] ?? 1);
@@ -110,17 +140,41 @@ const ancho = (t) => [...t].reduce((n, x) => n + 78 * (/[.,:'ijlI|]/.test(x) ? 0
 const cabe = (t) => Boolean(t) && String(t).split(/\s+/).every((x) => ancho(x) <= 1000);
 /** "@escargotpanaderiaartesanal" salía cortada por las dos orillas (30-dic-2026). Lo que lleva espacios pasa a otro renglón. Si no cabe: su WhatsApp o su nombre. */
 export const contactoDe = (p, m) => { const dato = p.dato || m.contacto || ''; return !dato || cabe(dato) ? dato : [m.whatsapp && String(m.whatsapp).replace(/^(\d{3})(\d{3})(\d{4})$/, '$1 $2 $3'), m.nombre].find(cabe) || ''; };
+/**
+ * Otra toma de la voz para una frase que salió mal (arreglo.js). Quien hace la voz guarda cada audio por su frase, voz, tono y emoción: pedir lo mismo regresa el mismo.
+ * Con otra indicación de cómo decirla se graba otra vez solo esa frase; las demás salen de lo guardado. p.tomas: { 0: 1, cta: 2 } → cuántas veces se ha repetido cada una.
+ */
+const TOMAS = ['clara y completa, sin comerse ninguna palabra', 'pausada, pronunciando cada palabra', 'natural y tranquila, sin prisa'];
+export const otraToma = (p, i) => (p.tomas?.[i] ? { emocion: TOMAS[(p.tomas[i] - 1) % TOMAS.length] } : {});
+/** Un video de texto animado: sus escenas según lo que trae cada una y su foto en una sola, a pantalla completa. */
+function deTexto(p, f, m, { c, voz, foto }) {
+  const contacto = contactoDe(p, m), con = conFotoDe(p, f.clave), solo = con < 0;
+  const escenas = p.escenas.map((e, i) => {
+    const texto = pegarSignos(e.pantalla), base = { texto, locucion: e.voz, ...otraToma(p, i) };
+    if (i === con) return { tipo: 'gancho', ...base, foto: foto(e.foto, i) };
+    if (i === 0) return { tipo: solo && /^¿/.test(sinMarcas(e.pantalla)) ? 'pregunta' : 'gancho', ...base };
+    if (e.items?.length > 1) return { tipo: 'lista', ...base, items: e.items.slice(0, 4) };
+    if (e.cifra) return { tipo: 'dato', ...base, cifra: e.cifra };
+    return { tipo: 'texto', ...base };
+  });
+  const marca = { nombre: m.nombre, sitio: contacto, colores: [c.fondo, c.acento, c.texto, c.segundo], ...(m.logo ? { logo_url: m.logo } : {}) }, conNombre = [...new Set([...(m.logo ? [] : [m.nombre]), contacto])].filter(Boolean).join(' · ');
+  // En los que van sin foto el cierre no lleva título: el suyo va arriba del botón.
+  const fin = { tipo: 'cta', texto: p.cta.accion, locucion: p.cta.voz, ...otraToma(p, 'cta'), ...(solo ? { apoyo: p.cta.titulo } : { titular: p.cta.titulo, ...(m.logo ? {} : { apoyo: conNombre }) }) };
+  const cuerpo = { formato: f.formato, voz: { voz_id: voz, tono: f.tono }, marca, escenas: [...escenas, fin], estilo: { ...(f.letra ? { letra: f.letra } : {}), ...(f.entrada ? { entrada: f.entrada } : {}), ritmo: f.ritmo, musica: { energia: f.energia } } };
+  return solo ? { tipo: 'retencion', cuerpo: { perfil: f.perfil, etiqueta: false, ...cuerpo } } : { tipo: 'motion', cuerpo };
+}
 export function armarPieza(q, clave, m, { colores, voz } = {}) {
   const p = { ...q, escenas: q.escenas.map((e) => ({ ...e, voz: horasDichas(e.voz) })), cta: { ...q.cta, voz: horasDichas(q.cta?.voz) } };
   const f = porClave.get(clave), c = coloresVideo(colores), fotos = new Map(m.fotos.map((x) => [x.id, x]));
-  const url = (id, i = 0) => comoSale(fotos.get(id), clave, i)?.url;
+  const url = (id, i = 0) => comoSale(p.escenas[i]?.foto === id ? conEncuadre(fotos.get(id), p.escenas[i]) : fotos.get(id), clave, i)?.url;
+  if (f.tipo === 'grafico') return deTexto(p, f, m, { c, voz, foto: url });
   const contacto = contactoDe(p, m);
   if (f.tipo === 'motion') return { tipo: 'motion', cuerpo: {
     formato: f.formato, voz: { voz_id: voz, tono: f.tono }, estilo: { letra: f.letra, entrada: f.entrada, ritmo: f.ritmo, musica: { energia: f.energia } },
     marca: { nombre: m.nombre, sitio: contacto, colores: [c.fondo, c.acento, c.texto, c.segundo], ...(m.logo ? { logo_url: m.logo } : {}) },
-    escenas: [...p.escenas.map((e, i) => ({ tipo: i === 0 ? 'gancho' : 'texto', texto: pegarSignos(e.pantalla), locucion: e.voz, foto: url(e.foto, i) })),
+    escenas: [...p.escenas.map((e, i) => ({ tipo: i === 0 ? 'gancho' : 'texto', texto: pegarSignos(e.pantalla), locucion: e.voz, ...otraToma(p, i), foto: url(e.foto, i) })),
       // Sin logo, el cierre no decía de quién es.
-      { tipo: 'cta', titular: p.cta.titulo, texto: p.cta.accion, locucion: p.cta.voz, ...(m.logo ? {} : { apoyo: [...new Set([m.nombre, contacto])].filter(Boolean).join(' · ') }) }],
+      { tipo: 'cta', titular: p.cta.titulo, texto: p.cta.accion, locucion: p.cta.voz, ...otraToma(p, 'cta'), ...(m.logo ? {} : { apoyo: [...new Set([m.nombre, contacto])].filter(Boolean).join(' · ') }) }],
   } };
   if (f.tipo === 'plantilla') {
     const propias = p.escenas.map((e) => e.foto), ids = [...new Set([...propias, ...m.fotos.map((x) => x.id)])].slice(0, f.max);
@@ -134,18 +188,18 @@ export function armarPieza(q, clave, m, { colores, voz } = {}) {
   const deFoto = p.escenas.map((e, i) => {
     const extra = f.min >= 4 ? p.escenas.map((x) => x.foto).filter((x) => x !== e.foto) : [];
     const ids = [e.foto, ...(f.min >= 4 ? extra.slice(0, 3) : [])].map((id) => url(id, i)).filter(Boolean);
-    return { id: `s${i + 1}`, rol: i === 0 ? 'gancho' : i === p.escenas.length - 1 ? 'prueba' : 'beneficio', duracion: 3, locucion: e.voz, ...(sinLetrero.has(i) ? {} : { texto_pantalla: sinMarcas(e.pantalla) }),
+    return { id: `s${i + 1}`, rol: i === 0 ? 'gancho' : i === p.escenas.length - 1 ? 'prueba' : 'beneficio', duracion: 3, locucion: e.voz, ...otraToma(p, i), ...(sinLetrero.has(i) ? {} : { texto_pantalla: sinMarcas(e.pantalla) }),
       visual: { tipo: 'foto', media_url: ids[0], ...(ids.length > 1 ? { fotos: ids } : {}) } };
   });
   return { tipo: 'video_spec', cuerpo: {
     version: '1.0', objetivo: 'visitas', negocio: { nombre: m.nombre, giro: m.giro.slice(0, 80), ciudad: m.ciudad || '', contacto },
-    marca: { estilo: 'cercano', primario: c.acento, secundario: c.segundo, fondo: c.fondo, texto: c.texto, fuente_textos: f.letra, ...(m.logo ? { logo_url: m.logo } : {}) },
+    marca: { estilo: 'cercano', primario: c.acento, secundario: c.segundo, fondo: c.fondo, texto: c.texto, fuente_textos: letraDe(p, f.clave), ...(m.logo ? { logo_url: m.logo } : {}) },
     voz: { modo: 'ia', voz_id: voz, tono: f.tono }, musica: { pista: f.pista }, ritmo_visual: p.primera ? 'pausado' : f.ritmo, // pausado: en escenas de hasta seis segundos no hay segunda toma de cerca, que cortaba el platillo
      efecto_fotos: f.efecto,
     // Cuando una foto dura mucho, el video la repite más de cerca. Ese acercamiento lo centra en lo que cree que es el producto (el cabello, la ropa) y le cortaba los
     // ojos a la persona en 8 de las 23 del salón. Sin buscar ese punto, el acercamiento deja casi toda la parte de arriba de la foto, donde va la cara.
-    ...(hayCara(p, porId(m.fotos)) ? { cortes: { encuadre: false } } : {}), subtitulos: { activo: true, estilo: 'palabra' },
-    escenas: [...deFoto, { id: 'fin', rol: 'cta', duracion: 3, locucion: p.cta.voz, visual: { tipo: 'motion', plantilla: 'cta', datos: { titulo: p.cta.titulo, accion: p.cta.accion, dato: contacto } } }],
+    ...(hayCara(p, porId(m.fotos)) ? { cortes: { encuadre: false } } : {}), subtitulos: { activo: true, estilo: 'palabra', ...(p.caja ? { titulos: 'caja' } : {}) },
+    escenas: [...deFoto, { id: 'fin', rol: 'cta', duracion: 3, locucion: p.cta.voz, ...otraToma(p, 'cta'), visual: { tipo: 'motion', plantilla: 'cta', datos: { titulo: p.cta.titulo, accion: p.cta.accion, dato: contacto } } }],
     cta: { texto: p.cta.accion, dato: contacto },
   } };
 }

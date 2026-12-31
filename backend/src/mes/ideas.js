@@ -5,10 +5,11 @@
 import { giroProbable } from '../generador/fotos_por_seccion.js';
 import { pedirJSON } from '../entrevista/claude.js';
 import { IDEAS, paraSalon } from './belleza.js';
-import { angulosDe, cambiosEnTexto, escribir, listaDe, redactando, revisar, sinGuion, textoMaterial, textosDe } from './guion.js';
+import { angulosDe, cambiosEnTexto, DE_AVISO, escribir, listaDe, redactando, revisar, sinGuion, textoMaterial, textosDe } from './guion.js';
 import { pesoAngulo } from './aprender.js';
 import { deSuDato, mismaCita, POR_CITA, POR_ETIQUETA, soloManda } from './reglas.js';
 import { AJUSTES, FINOS, TIPOS } from './ideas_ajustes.js';
+import { lasMejores } from './ruta.js';
 
 export const PROPONER = 60, MINIMO = 10;
 const norm = (s) => String(s || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/[^a-z0-9ñ]+/g, ' ').trim();
@@ -247,7 +248,10 @@ export function fila({ elegidas, reservas }, m, { previas = [], aj = ajustesDe(m
       const cuantas = Math.max(0, Math.min(n, faltan - vuelo.size)), l = [];
       // Las primeras se ven una tras otra: dos de tres hablaban de las mismas barras de proteína (Café Orgánico, 30-dic-2026). Mientras haya de otra cosa, va esa.
       const otraCosa = (x) => !dadas.some((y) => y.n !== x.n && comunes(temaDe(x, m), temaDe(y, m)));
-      while (cola.length && l.length < cuantas) { const i = m.primeras ? Math.max(0, cola.findIndex(otraCosa)) : 0; l.push(...cola.splice(i, 1)); if (m.primeras) dadas.push(l.at(-1)); }
+      // La primera decide si sigue: nada de horarios ni promociones y, con buenas fotos, una que salga en las mejores (31-dic-2026).
+      const mejores = m.primeras && m.ruta === 'fotos' ? new Set(lasMejores(m.fotos).slice(0, Math.max(3, Math.ceil(m.fotos.length / 3))).map((f) => String(f.id))) : null, seVe = (x) => !mejores || fotosDe(x, m, uso).some((y) => y.va > 0 && mejores.has(y.id)), noAvisa = (x) => !DE_AVISO.has(x.angulo);
+      const cual = () => { for (const sirve of [(x) => noAvisa(x) && otraCosa(x) && seVe(x), (x) => noAvisa(x) && otraCosa(x), noAvisa, otraCosa]) { const i = cola.findIndex(sirve); if (i >= 0) return i; } return 0; };
+      while (cola.length && l.length < cuantas) { const i = m.primeras ? cual() : 0; l.push(...cola.splice(i, 1)); if (m.primeras) dadas.push(l.at(-1)); }
       for (const x of l) vuelo.set(x.n, x);
       return l.length ? l : vuelo.size ? [] : null;
     },

@@ -22,11 +22,31 @@ export function franja(x) {
 }
 export const medirFoto = async (url) => { const r = await fetch(url, { signal: AbortSignal.timeout(30000) }); if (!r.ok) throw new Error(`foto ${r.status}`); const m = await (await import('sharp')).default(Buffer.from(await r.arrayBuffer())).metadata(); return (m.orientation || 1) >= 5 ? { ancho: m.height, alto: m.width } : { ancho: m.width, alto: m.height }; };
 
+/** Dónde queda lo principal de la foto: { izq, der, arriba, abajo } en fracciones, o null si no se supo o es toda la foto. */
+export function lugarDe(x) {
+  const l = [x?.izq, x?.der, x?.alto_de, x?.alto_a].map(num);
+  if (l.some((v) => v === null)) return null;
+  const tope = Math.max(...l), k = tope <= 1 ? 1 : tope <= 100 ? 100 : 1000, [a, b, c, d] = l.map((v) => Math.round(Math.min(1, Math.max(0, v / k)) * 1000) / 1000), [izq, der] = [a, b].sort((m, n) => m - n), [arriba, abajo] = [c, d].sort((m, n) => m - n);
+  return der - izq < 0.08 || abajo - arriba < 0.08 ? null : { izq, der, arriba, abajo };
+}
+/** La foto como la enseña esa escena, si se le hizo un encuadre propio (vista.js): lo que se sabe de la cara y de lo principal cambia de lugar con él. */
+export function conEncuadre(f, e) {
+  const q = e?.encuadre;
+  if (!q?.url || !f) return f;
+  const h = q.abajo - q.arriba, y = (v) => Math.min(1, Math.max(0, (v - q.arriba) / h));
+  return { ...f, url: q.url, ancho: 1080, alto: 1920, corte: { izq: q.izq, der: q.der, arriba: q.arriba, abajo: q.abajo }, ...(f.cara ? { cara: { ...f.cara, arriba: y(f.cara.arriba), abajo: y(f.cara.abajo) } } : {}), encuadrada: true };
+}
+
+const DONDE = `
+
+Además, di en qué parte de la foto queda lo principal: el platillo, el producto, el trabajo o la persona por la que se tomó, entero, con su plato o su vaso. Si es una foto de un lugar, lo que más llama la atención.
+- izq y der: dónde empieza y dónde termina a lo ancho, de 0 (orilla izquierda) a 100 (orilla derecha).
+- alto_de y alto_a: dónde empieza y dónde termina a lo alto, de 0 (arriba) a 100 (abajo).`;
 const VECES = 3;
-/** Anota en cada foto dónde está la cara (foto.cara: { arriba, abajo } o null) y cuánto mide. Solo las que no la tienen. Cambia fotos. → cuántas se miraron */
-export async function verCaras(fotos, { pedir = pedirJSON, medir = medirFoto, log = () => {} } = {}) {
+/** Anota en cada foto dónde está la cara (foto.cara: { arriba, abajo } o null) y cuánto mide. Con `sujeto` (negocios del anuncio, 31-dic-2026), además dónde queda lo principal (foto.sujeto), para no cortarlo ni taparlo. Solo las que no lo tienen. Cambia fotos. → cuántas se miraron */
+export async function verCaras(fotos, { pedir = pedirJSON, medir = medirFoto, log = () => {}, sujeto = false } = {}) {
   // Se mira la completa: hay estilos que la ponen así, y como el recorte conserva todo lo alto la franja vale para las dos.
-  const faltan = fotos.filter((f) => f.cara === undefined && f.url && (f.cara_veces || 0) < VECES);
+  const faltan = fotos.filter((f) => (f.cara === undefined || (sujeto && f.sujeto === undefined)) && f.url && (f.cara_veces || 0) < VECES);
   for (let i = 0; i < faltan.length; i += 6) {
     const lote = faltan.slice(i, i + 6);
     const r = await pedir({ system: `Miras fotos para saber dónde se les puede poner un letrero sin taparle la cara a nadie.
@@ -35,9 +55,9 @@ De cada foto di si se ve la cara de una persona y dónde queda, de arriba abajo:
 - arriba: a qué altura empieza la cara, en la frente, de 0 (orilla de arriba de la foto) a 100 (orilla de abajo).
 - abajo: a qué altura termina, en la barbilla, de 0 a 100.
 Si hay varias caras, abarca de la más alta a la más baja. Una persona en un cartel o en un espejo también cuenta, y también quien está detrás, trabajando, con gorra, con lentes o mirando su celular.
-- varias: true si se ve la cara de más de una persona.`,
+- varias: true si se ve la cara de más de una persona.${sujeto ? DONDE : ''}`,
       contenido: [...lote.flatMap((f) => [{ type: 'text', text: `Foto ${f.id}:` }, { type: 'image', source: { type: 'url', url: f.entera?.url || f.url } }]), { type: 'text', text: `Di dónde queda la cara en estas ${lote.length} fotos.` }],
-      schema: { type: 'object', required: ['fotos'], properties: { fotos: { type: 'array', items: { type: 'object', required: ['id', 'hay', 'arriba', 'abajo'], properties: { id: { type: 'string' }, hay: { type: 'boolean' }, arriba: { type: 'number' }, abajo: { type: 'number' }, varias: { type: 'boolean' } } } } } }, max_tokens: 900, timeoutMs: 120000 });
+      schema: { type: 'object', required: ['fotos'], properties: { fotos: { type: 'array', items: { type: 'object', required: ['id', 'hay', 'arriba', 'abajo'], properties: { id: { type: 'string' }, hay: { type: 'boolean' }, arriba: { type: 'number' }, abajo: { type: 'number' }, varias: { type: 'boolean' }, ...(sujeto ? { izq: { type: 'number' }, der: { type: 'number' }, alto_de: { type: 'number' }, alto_a: { type: 'number' } } : {}) } } } } }, max_tokens: 900, timeoutMs: 120000 });
     // Como en las demás preguntas, la lista puede llegar como texto o dentro de otro objeto. Hasta el 30-dic se descartaba así: nadie supo dónde estaba ninguna cara y se volvía a preguntar en cada vuelta.
     // Cuando es una sola foto a veces contesta solo su objeto, sin la lista.
     const l = r?.data && !Array.isArray(r.data) && 'hay' in Object(r.data) ? [r.data] : listaDe(r?.data, 'fotos'), por = new Map(l.map((x) => [String(x?.id).replace(/\D/g, ''), x]));
@@ -48,6 +68,7 @@ Si hay varias caras, abarca de la más alta a la más baja. Una persona en un ca
       const x = por.get(String(f.id));
       if (!x) { f.cara_veces = (f.cara_veces || 0) + 1; return; } // no contestó sobre esta: se le pregunta otra vez, sin pasar de tres; si no, lo ve el revisor
       f.cara = franja(x);
+      if (sujeto) f.sujeto = lugarDe(x);
       if (f.cara && !(f.ancho && f.alto)) Object.assign(f, await medir(f.url).catch((e) => { log(`foto ${f.id}: ${e.message}`); return {}; }));
       log(`foto ${f.id}: ${f.cara ? `cara de ${Math.round(f.cara.arriba * 100)}% a ${Math.round(f.cara.abajo * 100)}%, ${f.ancho || '?'}x${f.alto || '?'}` : 'sin cara que cuidar'}`);
     }));
@@ -85,7 +106,13 @@ const toca = (x, a, b) => Boolean(x) && x[0] - AIRE < b && x[1] + AIRE > a;
 const letrero = (e) => { const n = String(e.pantalla || '').replace(/\*/g, '').length, alto = Math.max(1, Math.ceil(n / 16)) * 105 + 20; return n ? alto : 0; };
 /** ¿El letrero de la escena i caería sobre la cara de alguien, con este estilo? fotos: porId(…) */
 export function tapa(clave, p, i, fotos) {
-  const e = p.escenas[i], de = (k) => { const f = comoSale(fotos?.get(String(p.escenas[k]?.foto)), clave, i); return f?.cara ? { ...f, ancho: f.ancho || 900, alto: f.alto || 1200 } : null; }, alto = letrero(e), n = String(e.pantalla || '').replace(/\*/g, '').length;
+  const e = p.escenas[i], de = (k) => { const f = comoSale(conEncuadre(fotos?.get(String(p.escenas[k]?.foto)), p.escenas[k]), clave, i); return f?.cara ? { ...f, ancho: f.ancho || 900, alto: f.alto || 1200 } : null; }, alto = letrero(e), n = String(e.pantalla || '').replace(/\*/g, '').length;
+  // Texto animado (ruta.js): solo una escena lleva foto, a pantalla completa, con el título abajo y el logo o el nombre arriba.
+  if (/^graf_/.test(clave)) {
+    if (!p.detalle || i !== Math.min(/_2$/.test(clave) ? 1 : 0, p.escenas.length - 1) || /_(ritmo|paso|idea)$/.test(clave)) return false;
+    const f = de(i), x = f && dentro(f.cara, cubre(f, ANCHO, ALTO)), grande = Math.min(168, (920 * 4 * 0.86) / (Math.max(1, n) * 0.62)), titulo = Math.ceil((n * grande * 0.62) / 920) * grande * 1.28;
+    return toca(x, 170, 302) || toca(x, ALTO - 440 - titulo, ALTO - 440);
+  }
   if (/^motion/.test(clave)) {
     const f = de(i);
     if (!f) return false;
@@ -109,7 +136,7 @@ export function tapa(clave, p, i, fotos) {
 /** Cuántos letreros se pierden (o qué tanto se tapa) con cada estilo: la primera pantalla pesa más porque es la que detiene. 0 = ninguno. */
 export function estorba(clave, p, fotos) {
   if (!fotos?.size) return 0;
-  return (p.escenas || []).reduce((t, _, i) => t + (tapa(clave, p, i, fotos) ? (/^motion/.test(clave) ? 10 : i === 0 ? 3 : 1) : 0), 0);
+  return (p.escenas || []).reduce((t, _, i) => t + (tapa(clave, p, i, fotos) ? (/^(motion|graf_)/.test(clave) ? 10 : i === 0 ? 3 : 1) : 0), 0);
 }
 /** ¿Sale la cara de alguien en esta publicación? */
 export const hayCara = (p, fotos) => Boolean(fotos?.size) && (p.escenas || []).some((e) => fotos.has(String(e.foto)));
