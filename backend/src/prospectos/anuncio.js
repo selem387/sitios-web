@@ -274,10 +274,10 @@ async function contestar(a, m, aj, { mandar, pedir = null, buscar = buscarEnGoog
       if (r.error.amable && a.estado !== 'persona' && !callado) await unaVez(r.error.message, 10);
       else if (!r.error.amable || callado) await escribio('(mandó una foto que no se pudo guardar; está en la conversación de WhatsApp Business)');
     } else if (!r.ya) {
-      const aviso = r.entra ? r.dias ? '(está mandando fotos; se guardan solas y entran en las publicaciones que faltan)' : '(está mandando fotos; se guardan solas y entran en sus páginas y sus publicaciones)' : '(está mandando fotos; se guardan solas, pero ya no entran en lo que se le está haciendo)';
+      const aviso = r.entra ? r.tarde ? '(está mandando fotos; se guardan solas y entran en las publicaciones que faltan)' : '(está mandando fotos; se guardan solas y entran en sus páginas y sus publicaciones)' : '(está mandando fotos; se guardan solas, pero ya no entran en lo que se le está haciendo)';
       // Un "gracias" y un aviso por tanda, no uno por foto.
       if (callado) { if (r.primera) await escribio(aviso); }
-      else if (haciendo) { if (await unaVez(r.entra ? T.graciasFotos : T.graciasFotosTarde)) { console.log(`[anuncio] ${a.id} está mandando fotos`); await escribio(aviso); } }
+      else if (haciendo) { if (await unaVez(r.entra && !r.tarde ? T.graciasFotos : T.graciasFotosTarde)) { console.log(`[anuncio] ${a.id} está mandando fotos`); await escribio(aviso); } }
       else if (a.estado === 'persona') { if (r.primera) await escribio(aviso); }
       else if (a.estado === 'nombre' && !a.nuevo && !m.imagen.pie) return r.primera ? unaVez(T.yElNombre) : null;
     }

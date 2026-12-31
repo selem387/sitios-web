@@ -171,17 +171,18 @@ const porCausa = (x) => `${CAUSAS[x?.causa] || CAUSAS.otro}${x?.detalle ? `: ${S
 export function revisarPublicaciones(pubs = []) {
   // "la voz …": agotó sus intentos y se quedó con un video cuya voz no dice su texto, dice mal la hora o se traba.
   const falla = (p) => (p.estado !== 'lista' || !p.video ? p.motivo || 'no salió su video' : /^fíjate: /.test(p.aviso || '') ? p.aviso.slice(8) : /\bla voz (?:dice|se traba)/.test(p.aviso || '') ? p.aviso : trabada(p, p.oido) ? `la voz se traba en "${trabada(p, p.oido)}"` : null);
-  const apartadas = pubs.filter((p) => p.estado === 'apartada').map((p) => ({ n: p.n, porque: porCausa(p.apartada) }));
+  // La que ya tiene otra en su lugar (repuesta) no falta.
+  const fuera = pubs.filter((p) => p.estado === 'apartada').length, apartadas = pubs.filter((p) => p.estado === 'apartada' && !p.repuesta).map((p) => ({ n: p.n, porque: porCausa(p.apartada) }));
   const malas = pubs.filter((p) => p.estado !== 'apartada').map((p) => ({ n: p.n, porque: falla(p) })).filter((x) => x.porque).map((x) => ({ ...x, porque: String(x.porque).slice(0, 200) }));
   const dudas = pubs.filter((p) => p.estado === 'lista' && (/^no se pudo mirar/.test(p.aviso || '') || !p.oido)).length;
-  return { buenas: Math.min(PUBLICACIONES, pubs.length - malas.length - apartadas.length), malas, dudas, ...(apartadas.length ? { apartadas } : {}) };
+  return { buenas: Math.min(PUBLICACIONES, pubs.length - malas.length - fuera), malas, dudas, ...(apartadas.length ? { apartadas } : {}) };
 }
 /** Las que no pasaron se escriben otra vez, con otro tema y otro video. Las demás no se tocan. */
 export async function repasar(m, malas, mas = {}) {
   const van = new Map(malas.map((x) => [x.n, x.porque]));
   for (const p of m.publicaciones) {
     if (!van.has(p.n)) continue;
-    for (const k of ['video', 'imagen', 'oido', 'aviso', 'anterior', 'portada', 'pantallas', 'motivo', 'ultimo', 'espera', 'revisor', 'apartada']) delete p[k];
+    for (const k of ['video', 'imagen', 'oido', 'aviso', 'anterior', 'portada', 'pantallas', 'motivo', 'ultimo', 'espera', 'revisor', 'apartada', 'fijo', 'retoca', 'retocada', 'corrige', 'en_revision', 'va', 'no_bajo', 'tomas', 'letra', 'caja', 'vista', 'vista_no', 'hecha_en']) delete p[k];
     Object.assign(p, { estado: 'reescribir', intentos: 0, sin: [], version: (p.version || 0) + 1, nota: `La anterior no pasó la revisión: ${van.get(p.n)}. Escribe otra, de otro tema, que solo nombre lo que se ve en sus fotos.`, ...mas });
   }
   await pdb.q(`UPDATE prospeccion.meses SET publicaciones=$2, estado='videos', intentos=0, error=NULL WHERE id=$1 AND estado='listo'`, [m.id, JSON.stringify(m.publicaciones)]);
@@ -290,7 +291,7 @@ export async function atenderBotonAnuncio(cq, { mandar = null } = {}) {
   if (m[1] === 'r') {
     const mes = f?.negocio_id && await uno('SELECT * FROM prospeccion.meses WHERE negocio_id=$1 ORDER BY mes DESC LIMIT 1', [f.negocio_id]), { reanudar } = await import('../mes/generar.js');
     if (!mes?.detenido || !reanudar) return decir('Esas publicaciones ya no están detenidas.');
-    try { await reanudar(mes.id); } catch (e) { console.error('[anuncio] reanudar', id, e.message); return decir(`No se pudieron reanudar: ${e.message.slice(0, 200)}`); }
+    try { await reanudar(mes.id); } catch (e) { console.error('[anuncio] reanudar', id, e.message); return T.tgRevision('sendMessage', { chat_id: chat, text: `Todavía no se pueden reanudar: ${e.message.slice(0, 200)}.`, reply_markup: { inline_keyboard: [[boton('Que sigan', 'r', id)]] } }); }
     return decir(`Va. Siguen las publicaciones de ${nombreDe(f, n)}. Si vuelven a fallar tres seguidas por lo mismo, se detienen otra vez y te aviso.`);
   }
   // Las primeras publicaciones: si se le pueden enseñar o si espera a que estén las 30.

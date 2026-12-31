@@ -10,6 +10,7 @@
 //   última, y nunca más de ESPERA_MAX.
 // - Su Instagram se usa como si estuviera en su ficha de Google. Leerlo necesita saldo en Apify; mientras no haya, queda guardado.
 import * as pdb from './db.js';
+import { medirTodo } from '../medidor.js';
 import { urlFacebook, urlInstagram } from './redes_enriquecer.js';
 import { parecido } from './anuncio_lugares.js';
 
@@ -133,8 +134,10 @@ export async function guardarFoto(a, imagen, { deps = {}, ahora = new Date() } =
   const suMes = n && !entra && (await pdb.q('SELECT 1 FROM prospeccion.meses WHERE negocio_id=$1', [n.id]).catch(() => ({ rows: [] }))).rows.length, sirve = entra || (aTiempo(a) && !suMes);
   if (!sirve && n?.entrevista_id) {
     // Ya se están haciendo todas (31-dic-2026): se guarda, y entra en las que todavía no están hechas. Las hechas no se tocan.
-    const g = await F.guardarDelAnuncio(n, buf, { deps, ahora }), dias = g.ya || !g.url ? [] : await enLasQueFaltan(n.id, [g.url], deps);
-    return { ...g, ...(dias.length ? { entra: true, dias } : {}) };
+    // Mirarlas tarda: va por detrás, para no detener su plática ni la de los demás.
+    const g = await F.guardarDelAnuncio(n, buf, { deps, ahora }), faltan = !g.ya && g.url && (deps.conFotosNuevas || (await import('../mes/generar.js')).conFotosNuevas) && (await pdb.q(`SELECT 1 FROM prospeccion.meses WHERE negocio_id=$1 AND estado <> 'listo'`, [n.id])).rows.length > 0;
+    if (faltan) enLasQueFaltan(n.id, g.url, deps);
+    return { ...g, ...(faltan ? { entra: true, tarde: true } : {}) };
   }
   const fila = (await pdb.q('SELECT fotos FROM prospeccion.anuncios WHERE id=$1', [a.id])).rows[0]?.fotos || [], foto = await F.revisarFoto(buf, { deps });
   if (fila.some((f) => f.clave === foto.clave)) return { ok: true, ya: true, k: fila.length };
@@ -147,13 +150,18 @@ export async function guardarFoto(a, imagen, { deps = {}, ahora = new Date() } =
   return { ok: true, primera: !ultima || ahora - new Date(ultima) > 3600e3, k: fila.length + 1, entra: sirve };
 }
 
-/** Las publicaciones que faltan se hacen con esas fotos (mes/generar.js, conFotosNuevas). Si no se puede, se quedan guardadas y nada más. → los días en que entran */
-async function enLasQueFaltan(negocioId, urls, deps = {}) {
-  try {
-    const f = deps.conFotosNuevas || (await import('../mes/generar.js')).conFotosNuevas, m = f && (await pdb.q('SELECT estado FROM prospeccion.meses WHERE negocio_id=$1 ORDER BY mes DESC LIMIT 1', [negocioId])).rows[0];
-    if (!m || m.estado === 'listo') return [];
-    const r = await f(negocioId, urls, { deps: deps.mes }); return r?.ok && Array.isArray(r.dias) ? r.dias : [];
-  } catch (e) { console.error('[anuncio] sus fotos en las que faltan', negocioId, e.message); return []; }
+/** Las que faltan se hacen con sus fotos (mes/generar.js, conFotosNuevas). Una tanda a la vez por negocio: las que llegan mientras se miran unas van juntas en la que sigue.
+ * Si no se puede, se quedan guardadas y nada más. Lo que cuesta mirarlas ya queda en el gasto de su mes, así que no se suma al de la plática. */
+const porMeter = new Map();
+function enLasQueFaltan(negocioId, url, deps = {}) {
+  const x = porMeter.get(negocioId) || { urls: [], va: null }; porMeter.set(negocioId, x); x.urls.push(url);
+  return x.va ||= medirTodo({}, async () => {
+    while (x.urls.length) {
+      const urls = x.urls.splice(0);
+      try { const r = await (deps.conFotosNuevas || (await import('../mes/generar.js')).conFotosNuevas)(negocioId, urls, { deps: deps.mes }); console.log(`[anuncio] ${urls.length} de sus fotos: ${r?.dias?.length ? `entran en las publicaciones ${r.dias.join(', ')}` : 'se quedan guardadas'}`); }
+      catch (e) { console.error('[anuncio] sus fotos en las que faltan', negocioId, e.message); }
+    }
+  }).finally(() => { porMeter.delete(negocioId); });
 }
 
 /** ¿Ya mandó alguna, antes o después de que se empezaran a hacer? */

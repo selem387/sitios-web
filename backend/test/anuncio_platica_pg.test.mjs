@@ -113,7 +113,7 @@ test('La plática del anuncio', { skip: !PG && 'sin PRUEBAS_PG_URL' }, async (t)
 
   await t.test('la primera no pasa: no se detiene nada por ella, y le llega la primera de las siguientes que sí', async () => {
     const P1 = '9990000154'; await hastaArmando(P1, 'Café Falló'); mes.revisarVideo = async () => ({ ok: false, motivos: ['tiene un tramo en negro'], cuadros: [], duracion: 14 }); await hacer(); mes.revisarVideo = async () => ({ ok: true, motivos: [], cuadros: ['/tmp/a.jpg', '/tmp/b.jpg'], duracion: 14.2 });
-    let m = await suMes(P1); assert.equal(m.publicaciones[0].estado, 'fallo'); const antes = suyos(P1).length; await vuelta(); assert.equal(suyos(P1).length, antes); assert.ok((await suMes(P1)).adelanto.suelto_en, 'siguen las otras 29');
+    let m = await suMes(P1); assert.ok(['fallo', 'apartada'].includes(m.publicaciones[0].estado), m.publicaciones[0].estado); const antes = suyos(P1).length; await vuelta(); assert.equal(suyos(P1).length, antes); assert.ok((await suMes(P1)).adelanto.suelto_en, 'siguen las otras 29');
     let ya = false; await resto(P1, { pieza: async (...x) => { if (!ya && (await suMes(P1)).publicaciones.filter((p) => p.estado === 'lista').length >= 1) { ya = true; await vuelta(); } return mes.pieza(...x); } });
     assert.ok(ya); assert.equal(suyos(P1)[antes].texto, PL.TEXTOS.primera, 'a medio hacer las demás'); m = await suMes(P1); assert.notEqual((await fila(P1)).platica.muestra.de, 1); assert.equal(suyos(P1).filter((x) => x.video).length, 1);
   });

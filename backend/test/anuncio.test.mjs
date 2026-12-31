@@ -100,6 +100,7 @@ test('las publicaciones que no pasan: la que nombra lo que no se ve, la que dice
 test('una apartada no es buena ni mala: va por su lado, con su causa, y no se escribe otra vez como las demás', () => {
   const pubs = Array.from({ length: 30 }, (_, i) => ({ n: i + 1, estado: 'lista', video: 'v', oido: 'algo' })); Object.assign(pubs[6], { estado: 'apartada', video: null, apartada: { causa: 'cara', detalle: 'el título  cae sobre la clienta', en: 'x' } });
   assert.deepEqual(P.revisarPublicaciones(pubs), { buenas: 29, malas: [], dudas: 0, apartadas: [{ n: 7, porque: 'las letras tapan una cara: el título cae sobre la clienta' }] });
+  assert.deepEqual(P.revisarPublicaciones([...pubs.map((p) => (p.n === 7 ? { ...p, repuesta: true } : p)), { n: 31, estado: 'lista', video: 'v', oido: 'algo' }]), { buenas: 30, malas: [], dudas: 0 }, 'ya tiene otra en su lugar');
   delete pubs[6].apartada; assert.equal(P.revisarPublicaciones(pubs).apartadas[0].porque, 'no pasó la revisión');
 });
 
