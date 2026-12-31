@@ -138,7 +138,7 @@ export async function componer(p, m, { bajar = bajarFoto } = {}) {
     const foto = await bajar(v.foto.url), fondo = sharp(foto).rotate().resize(T[0], T[1], { fit: 'cover' });
     const dentro = v.foto.llena ? null : await sharp(foto).rotate().resize(Math.round(v.foto.w * E), Math.round(v.foto.h * E), { fit: 'fill' }).toBuffer();
     const letra = v.letras?.lineas.map((t, j) => { const cx = ((v.letras.x0 + v.letras.x1) / 2) * E, tam = Math.min(v.letras.tam * 0.72, (v.letras.x1 - v.letras.x0) / Math.max(...v.letras.lineas.map((x) => x.length)) / 0.66) * E; return `<text x="${cx.toFixed(1)}" y="${((v.letras.y0 + (j + 0.78) * v.letras.alto) * E).toFixed(1)}" font-size="${tam.toFixed(1)}" text-anchor="middle">${xml(t)}</text>`; }).join('') || '';
-    const svg = Buffer.from(`<svg xmlns="http://www.w3.org/2000/svg" width="${T[0]}" height="${T[1]}"><g font-family="Poppins, 'DejaVu Sans', sans-serif" font-weight="800" fill="#fff" stroke="#000" stroke-width="3" paint-order="stroke">${letra}</g></svg>`);
+    const svg = Buffer.from(`<svg xmlns="http://www.w3.org/2000/svg" width="${T[0]}" height="${T[1]}"><g font-family="DejaVu Sans, sans-serif" font-weight="800" fill="#fff" stroke="#000" stroke-width="3" paint-order="stroke">${letra}</g></svg>`);
     const base = await (dentro ? fondo.blur(14) : fondo).toBuffer();
     return { input: await sharp(base).composite([...(dentro ? [{ input: dentro, left: Math.round(v.foto.x * E), top: Math.round(v.foto.y * E) }] : []), { input: svg, left: 0, top: 0 }]).jpeg({ quality: 82 }).toBuffer(), left: k * (T[0] + HUECO), top: 0 };
   }));
