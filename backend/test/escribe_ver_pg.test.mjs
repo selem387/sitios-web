@@ -32,7 +32,7 @@ test('El negocio escribe "ver" y le llegan las portadas de sus páginas', { skip
     if (u.startsWith('https://render.test/files/') && o.method === 'HEAD') return new Response(null, { status: vivas ? 200 : 404 });
     if (u.startsWith('https://yc.test/whatsapp/messages/yc-')) { const e = estados[u.split('/').pop()] || estado; return json(typeof e === 'string' ? { status: e } : e); }
     if (u.startsWith('https://yc.test/whatsapp/messages/boton-')) return json({ status: estadoBoton });
-    if (u.startsWith('https://yc.test/whatsapp/messages/enlace-')) return json({ status: estadoEnlace });
+    if (u.startsWith('https://yc.test/whatsapp/messages/enlace-')) return json({ status: estados[u.split('/').pop()] || estadoEnlace });
     if (!u.endsWith('/whatsapp/messages/sendDirectly')) throw new Error('sin internet en la prueba');
     // El segundo mensaje, el del calendario, se cuenta aparte.
     if (JSON.parse(o.body).interactive?.type === 'cta_url') {
@@ -229,7 +229,7 @@ test('El negocio escribe "ver" y le llegan las portadas de sus páginas', { skip
       const id = await alta(folio, `Con Botón ${veces}`, cel); await escribe(cel); await aviso(id, /ahora con un botón/); await hasta(async () => (await det(id)).publicaciones === 'enviado', 'calendario'); await quieto();
       assert.equal(enviados.length, e + veces); assert.equal(botones.length, b + 1); assert.equal(enlaces.length, l + 1); delete estados[`yc-${e + 2}`];
       const m = botones.at(-1); assert.equal(m.to, `+52${cel}`); assert.equal(m.interactive.body.text, E.textoPaginas({ nombre: `Con Botón ${veces}` }, 6));
-      const p = await app.request(new URL(m.interactive.action.parameters.url).pathname, { headers: { 'user-agent': 'Mozilla/5.0 (iPhone) Safari' } }); assert.equal(p.status, 200, m.interactive.action.parameters.url); assert.match(await p.text(), new RegExp(`/p/${folio}/`)); assert.doesNotMatch(m.interactive.action.parameters.url, /131\d{3}/);
+      const liga = new URL(m.interactive.action.parameters.url), p = await app.request(liga.pathname + liga.search, { headers: { 'user-agent': 'Mozilla/5.0 (iPhone) Safari' } }); assert.equal(p.status, 200, m.interactive.action.parameters.url); assert.match(await p.text(), /<h1>Te hicimos varias opciones de página web/, 'abre la lista de sus páginas'); assert.doesNotMatch(m.interactive.action.parameters.url, /131\d{3}/);
     }
     // Meta lo frena, ya le mandaron su liga a mano, pidió la baja o se apagó: no se repite.
     e = enviados.length; b = botones.length; estados[`yc-${e + 1}`] = { status: 'failed', errorCode: '131049' }; const f = await alta('nnnn15', 'Frenado', '9994450005'); await escribe('9994450005'); await aviso(f, /Mándale tú su liga/); await quieto(); assert.equal(enviados.length, e + 1);
@@ -243,6 +243,18 @@ test('El negocio escribe "ver" y le llegan las portadas de sus páginas', { skip
     e = enviados.length; estados[`yc-${e + 1}`] = 'sent'; const r = await alta('nnnn19', 'Reinicio', '9994450020'); await escribe('9994450020'); await aviso(r, /todavía no confirma/); await quieto(); await quieto(); const dicho = [], avisar = async (n, x) => dicho.push(x.join(' '));
     await q(`UPDATE prospeccion.envios SET detalle=detalle || jsonb_build_object('enviado', now() - interval '5 minutes') WHERE negocio_id=$1`, [r]); estados[`yc-${e + 1}`] = falla131; await Promise.all([E.revisarEntregas({ avisar }), E.revisarEntregas({ avisar })]); await E.revisarEntregas({ avisar }); assert.equal(enviados.length, e + 2); assert.equal(dicho.length, 1); assert.match(dicho[0], /🔁/); assert.equal((await det(r)).entrega, 'delivered');
     await q(`UPDATE prospeccion.envios SET detalle=detalle || jsonb_build_object('reenvio', 'enviando', 'reenvio_en', now() - interval '6 minutes') WHERE negocio_id=$1`, [r]); await E.revisarEntregas({ avisar }); await E.revisarEntregas({ avisar }); assert.equal(enviados.length, e + 2); assert.equal(dicho.length, 2); assert.match(dicho[1], /no se sabe si le llegaron/);
+    // Se cayó entre anotar la falla y repetirlo: lo retoma la pasada. Si ya pasó el rato, solo avisa, una vez.
+    dicho.length = 0; const cae = (id, hace) => q(`UPDATE prospeccion.envios SET detalle=detalle || jsonb_build_object('enviado', now() - $2::interval, 'entrega', 'failed', 'codigo', '131000', 'reenvio', null, 'sin_atender', now() - interval '3 minutes', 'medida', '{"estado":"failed"}'::jsonb, 'no_llego', 'x') WHERE negocio_id=$1`, [id, hace]);
+    e = enviados.length; await cae(r, '4 minutes'); await Promise.all([E.revisarEntregas({ avisar }), E.revisarEntregas({ avisar })]); assert.equal(enviados.length, e + 1); assert.equal(dicho.length, 1); assert.match(dicho[0], /🔁/);
+    { const x = await det(r); assert.equal(x.medida, null, 'lo que se supo del anterior no se le queda'); assert.equal(x.no_llego, null); }
+    await cae(r, '20 minutes'); await E.revisarEntregas({ avisar }); await E.revisarEntregas({ avisar }); assert.equal(enviados.length, e + 1); assert.equal(dicho.length, 2); assert.match(dicho[1], /WhatsApp no las entregó/);
+    // Pide la baja mientras se toman las portadas para repetirlo: ya no sale, ni se le dice a la operadora que salió.
+    e = enviados.length; estados[`yc-${e + 1}`] = 'sent'; const y = await alta('nnnn21', 'Baja A Medio Reenvío', '9994450022'); await escribe('9994450022'); await hasta(async () => (await det(y).catch(() => null))?.ycloud_id, 'salió'); vivas = false; demora = 400; estados[`yc-${e + 1}`] = falla131;
+    await hasta(async () => (await det(y)).reenvio === 'enviando', 'apartado'); await q('UPDATE prospeccion.negocios SET baja=true WHERE id=$1', [y]); await hasta(async () => (await det(y)).reenvio === 'error', 'ya no sale'); vivas = true; demora = 0; await quieto(); assert.equal(enviados.length, e + 1); assert.ok(!(await avisos(y)).some((x) => /🔁|Mándale tú su liga/.test(x)));
+    // La segunda tampoco se confirma: quien está en la llamada lo sabe.
+    e = enviados.length; estados[`yc-${e + 1}`] = falla131; estados[`yc-${e + 2}`] = 'sent'; const w = await alta('nnnn22', 'Sin Confirmar La Segunda', '9994450023'); await escribe('9994450023'); await aviso(w, /🔁/); await aviso(w, /todavía no confirma/); assert.equal(enviados.length, e + 2);
+    // El calendario tampoco se entrega a la primera: sale otra vez, una.
+    l = enlaces.length; estados[`enlace-${l + 1}`] = 'failed'; const c2 = await alta('nnnn23', 'Calendario Otra Vez', '9994450024'); await escribe('9994450024'); await hasta(() => enlaces.length === l + 2, 'calendario otra vez'); await quieto(); await quieto(); assert.equal(enlaces.length, l + 2); assert.equal((await det(c2)).publicaciones, 'enviado'); assert.ok(!(await avisos(c2)).some((x) => /no le salió/.test(x)));
     // Al repetirlo, YCloud no contesta: no se repite más y se avisa que no se sabe.
     e = enviados.length; estados[`yc-${e + 1}`] = 'sent'; const z = await alta('nnnn20', 'Sin Respuesta Otra Vez', '9994450021'); await escribe('9994450021'); await hasta(async () => (await det(z).catch(() => null))?.ycloud_id, 'salió'); falla = () => { throw new Error('se acabó el tiempo'); }; estados[`yc-${e + 1}`] = falla131; await aviso(z, /no se sabe si le llegaron/); await quieto(); assert.equal(falla, null); assert.equal(enviados.length, e + 1);
   });
