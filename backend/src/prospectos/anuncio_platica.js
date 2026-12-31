@@ -445,7 +445,9 @@ async function aplicarCambio(a, s, c, o, { mas = false } = {}) {
   await anotar(a, { muestra: s });
   if (mas) return di(sirve ? TEXTOS.tambien : conFotos ? TEXTOS.mandaFotos : TEXTOS.conEquipo);
   if (conFotos) { s.tres_fotos = new Date().toISOString(); await anotar(a, { muestra: s }); await di(TEXTOS.mandaFotos); } // ya se le pidieron: no se le piden otra vez
-  if (sirve) return di(s.modo === 'todas' ? TEXTOS.cambiadoYaNo : max < cuantas ? TEXTOS.cambiadoParte : TEXTOS.cambiado);
+  // "En todas" solo si de verdad va en todas: no si no alcanza, ni si hay una que ya dijo que le gusta y se queda como está.
+  const enTodas = max >= cuantas && !gustan.some((x) => x !== p?.n);
+  if (sirve) return di(s.modo === 'todas' ? enTodas ? TEXTOS.cambiadoYaNo : TEXTOS.esperar : enTodas ? TEXTOS.cambiado : TEXTOS.cambiadoParte);
   if (conFotos) return null;
   await di(TEXTOS.conEquipo);
   return ofrecer(a, s, o);

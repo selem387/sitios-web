@@ -97,6 +97,18 @@ test('Pláticas difíciles del anuncio', { skip: !PG && 'sin PRUEBAS_PG_URL' }, 
     if (r2.publicaciones.some((p) => p.estado === 'apartada')) { await minuto(); await resto(X, {}, malo); } assert.equal((await suMes(X)).publicaciones.filter((p) => p.estado === 'lista').length, 30); seriedad(X);
   });
 
+  await t.test('le gustó una y después pide un cambio: esa se queda como está, y no se le dice que va en todas', async () => {
+    conIA = true; let dijo = ''; const X = '9990000412'; await primera(X, 'Café Gustos'); await toca(X, 'Sí'); await resto(X, { 8: async () => { await llega(X, 'mándame otra'); await toca(X, 'Sí'); }, 12: async () => { await llega(X, 'más corto'); dijo = ult(X).texto; } }); conIA = false; assert.equal(dijo, PL.TEXTOS.cambiadoParte);
+    const m = await suMes(X), sin = m.publicaciones.filter((p) => !/corto$/.test(p.texto)).map((p) => p.n); assert.deepEqual(sin, [1]); seriedad(X);
+  });
+
+  await t.test('pide un cambio con las 30 hechas y no sale: no pierde las que ya tenía', async () => {
+    conIA = true; const X = '9990000413'; await primera(X, 'Café Conserva'); await resto(X); const antes = new Map((await suMes(X)).publicaciones.map((p) => [p.n, p.video])); await toca(X, 'No'); await llega(X, 'más corto'); conIA = false; assert.equal(ult(X).texto, PL.TEXTOS.cambiado);
+    const malo = { revisarPieza: async (p) => (p.n === 7 ? { aprobada: false, guion: false, motivos: ['mal'], fallas: [{ causa: 'cierre', detalle: 'mal' }] } : { aprobada: true, fallas: [], motivos: [], guion: false }) }; await resto(X, {}, malo); const de = async () => (await suMes(X)).publicaciones.find((p) => p.n === 7);
+    assert.match((await de()).aviso, /quedó el de antes/); tg.length = 0; await minuto(); assert.equal((await de()).estado, 'reescribir'); assert.equal((await de()).anterior?.video, antes.get(7));
+    await q(`UPDATE prospeccion.meses SET gasto='{"otros":1.7}' WHERE id=$1`, [(await suMes(X)).id]); await minuto(); assert.equal((await de()).estado, 'lista'); assert.equal((await de()).video, antes.get(7)); assert.ok(tg.some((x) => /no alcanzó a entrar en todas/.test(x.text))); await vuelta(); await final(X); assert.match(ult(X).texto, /^Ya están tus 30/); seriedad(X);
+  });
+
   await t.test('pasan de 20 y Telegram está caído: el aviso no se pierde; quien escribió dos veces cuenta una', async () => {
     const hoy = (await q('SELECT count(DISTINCT cel)::int AS n FROM prospeccion.anuncios WHERE NOT ensayo'))[0].n; await ajustes({ avisar_desde: hoy - 1 }); await q(`DELETE FROM prospeccion.config WHERE clave LIKE 'anuncio_muchos_%'`); tg.length = 0; const ahora = new Date(); await q('UPDATE prospeccion.anuncios SET creado=$1', [new Date(+ahora - 1000)]);
     tgCae = true; await P.decirMuchos(ahora); tgCae = false; await P.decirMuchos(ahora); await P.decirMuchos(ahora); assert.equal(tg.length, 1); assert.match(tg[0].text, new RegExp(`hoy van ${hoy} negocios`)); await ajustes();

@@ -188,8 +188,10 @@ export async function repasar(m, malas, mas = {}) {
   const van = new Map(malas.map((x) => [x.n, x.porque]));
   for (const p of m.publicaciones) {
     if (!van.has(p.n)) continue;
+    // La de antes sí había pasado y solo no salió la que lleva su cambio: se guarda, para que no la pierda si esta tampoco sale o se acaba el presupuesto (31-dic-2026).
+    const buena = /quedó el de antes/.test(p.aviso || '') && p.video ? { ...structuredClone(p), aviso: null } : null;
     for (const k of ['video', 'imagen', 'oido', 'aviso', 'anterior', 'portada', 'pantallas', 'motivo', 'ultimo', 'espera', 'revisor', 'apartada', 'fijo', 'retoca', 'retocada', 'corrige', 'en_revision', 'va', 'no_bajo', 'tomas', 'letra', 'caja', 'vista', 'vista_no', 'hecha_en']) delete p[k];
-    Object.assign(p, { estado: 'reescribir', intentos: 0, sin: [], version: (p.version || 0) + 1, nota: `La anterior no pasó la revisión: ${van.get(p.n)}. Escribe otra, de otro tema, que solo nombre lo que se ve en sus fotos.`, ...mas });
+    Object.assign(p, { estado: 'reescribir', intentos: 0, sin: [], version: (p.version || 0) + 1, nota: `La anterior no pasó la revisión: ${van.get(p.n)}. Escribe otra, de otro tema, que solo nombre lo que se ve en sus fotos.`, ...(buena ? { anterior: buena } : {}), ...mas });
   }
   await pdb.q(`UPDATE prospeccion.meses SET publicaciones=$2, estado='videos', intentos=0, error=NULL WHERE id=$1 AND estado='listo'`, [m.id, JSON.stringify(m.publicaciones)]);
 }
