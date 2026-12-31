@@ -8,7 +8,7 @@
 //      esperar su respuesta, y cada tres se le dice cuántas van. Si pide ver otra, se le manda una de las que ya pasaron.
 //   5. Si no le gusta: "¿Qué le cambiarías?". Lo que pida vale para las 30, también las hechas; las que ya dijo que le gustan se quedan
 //      (mes/generar.js, pedirCambio). La corregida le llega primero.
-//   6. Cuando contesta que le gusta se le piden tres fotos, una sola vez y sin insistir. Entran en las que falten.
+//   6. Cuando contesta que le gusta, o a los tres minutos de verla si no dice nada, se le piden tres fotos, una sola vez y sin insistir. Entran en las que falten.
 //   7. Las 30 y, después, su página web, justo antes de los planes (anuncio_produccion.js, recorrido.js).
 // - Con 'anuncio_solo' apagado, la que se le vaya a enseñar pasa antes por el Telegram de Sebastián. Todo cuelga del interruptor 'anuncio'.
 import * as pdb from './db.js';
@@ -17,6 +17,8 @@ import { quitarRedes, redesDe, usuarioDe, yaEsTodo, yaMandoFotos } from './anunc
 import { candidatosDe, ligasDeSuPagina, urlFacebook, urlInstagram } from './redes_enriquecer.js';
 
 export const PRIMERAS = 1, TOTAL = 30, CADA = 3, MAX_CAMBIOS = 3;
+/** Minutos que se espera a que diga si le gustó la primera antes de pedirle sus fotos. */
+export const SIN_DECIR = 3;
 const MIN = 60000;
 const plano = (t) => String(t || '').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/[^a-z0-9ñ ]+/g, ' ').replace(/\s+/g, ' ').trim();
 
@@ -616,8 +618,12 @@ export async function vueltaMuestra(a, o, ahora = new Date()) {
   }
   // Quería otra y ya no va a salir ninguna.
   if (s.quiere && !s.espera && !p && !porVer?.length && !hizo.includes('visto') && mes.estado === 'listo' && !vieneCorregida(mes, s) && !vienenMas(mes, s, malas)) { Object.assign(s, { corrige: null, quiere: false }); await anotar(a, { muestra: s }); }
-  // Mientras dice qué le cambiaría, o espera la que pidió corregir, no se le habla de otra cosa.
-  if (suelto && a.estado === 'preparando' && mes.estado !== 'listo' && s.espera !== 'cambio' && !(s.corrige && vieneCorregida(mes, s)) && !enRedes(a) && o.deDia(a, ahora)) { const n = await decirCuantas(a, s, mes, malas, o); if (n) hizo.push(`van ${n}`); }
+  // Vio la primera y no ha contestado: se le piden sus tres fotos igual, una vez y sin otra pregunta (Sebastián: "mientras ve el primer video").
+  const v1 = s.vistas.length === 1 && s.vistas[0].salio && s.espera === 'gusta' && !s.tres_fotos && !o.quedarse && mes.estado !== 'listo' && +ahora - new Date(s.vistas[0].en) >= SIN_DECIR * MIN;
+  if (v1 && o.deDia(a, ahora) && !(await yaMandoFotos(a))) { s.tres_fotos = ahora.toISOString(); await anotar(a, { muestra: s }); await (o.sale || o.di)(TEXTOS.tresFotos); return [...hizo, 'pidió fotos']; }
+  // Mientras dice qué le cambiaría, o espera la que pidió corregir, no se le habla de otra cosa. Y antes de que le llegue la primera no se le dice cuántas van:
+  // con 'anuncio_solo' apagado la primera espera el visto bueno de Sebastián y las demás ya se están haciendo.
+  if ((s.modo || s.vistas.some((v) => v.salio)) && suelto && a.estado === 'preparando' && mes.estado !== 'listo' && s.espera !== 'cambio' && !(s.corrige && vieneCorregida(mes, s)) && !enRedes(a) && o.deDia(a, ahora)) { const n = await decirCuantas(a, s, mes, malas, o); if (n) hizo.push(`van ${n}`); }
   return hizo;
 }
 

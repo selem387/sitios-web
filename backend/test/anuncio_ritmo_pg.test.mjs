@@ -83,7 +83,7 @@ test('El ritmo nuevo del anuncio', { skip: !PG && 'sin PRUEBAS_PG_URL' }, async 
 
   await t.test('el callado: nunca contesta y nada lo espera; le llega todo y un solo recordatorio', async () => {
     const C = '9990000202'; await primera(C, 'Café Callado'); await resto(C); assert.equal((await suMes(C)).estado, 'listo');
-    const nums = textos(C, VAN).map(num); assert.deepEqual(nums, [3, 6, 9, 12, 15, 18, 21, 24, 27]); assert.equal(textos(C, /tres fotos/).length, 0, 'no contestó: no se le piden'); assert.equal(textos(C, /¿Te gusta/).length, 1); await final(C); seriedad(C);
+    const nums = textos(C, VAN).map(num); assert.deepEqual(nums, [3, 6, 9, 12, 15, 18, 21, 24, 27]); assert.equal(textos(C, /tres fotos/).length, 0, 'todavía no pasan tres minutos'); assert.equal(textos(C, /¿Te gusta/).length, 1); await final(C); seriedad(C);
     await q('UPDATE prospeccion.anuncios SET creado=ultimo_entrante WHERE cel=$1', [C]); // si no, antes de las 3 de la tarde manda la hora en que corre la prueba
     const n1 = suyos(C).length, f = await fila(C), v = P.cuandoRecordar(f.ultimo_entrante); await vuelta({ ahora: new Date(v.desde - 60e3) }); assert.equal(suyos(C).length, n1, 'todavía no');
     // Lo que le llegó se guardó con la hora de la prueba: para la vuelta del día siguiente cuenta como viejo.
@@ -97,7 +97,7 @@ test('El ritmo nuevo del anuncio', { skip: !PG && 'sin PRUEBAS_PG_URL' }, async 
     const S = '9990000203'; await primera(S, 'Café Salto'); const pon = async (cuantas) => { const m = await suMes(S), una = m.publicaciones[0]; await q(`UPDATE prospeccion.meses SET estado='videos', publicaciones=$2 WHERE id=$1`, [m.id, JSON.stringify(Array.from({ length: 30 }, (_, i) => ({ ...una, n: i + 1, dia: i + 1, primera: i === 0, estado: i < cuantas ? 'lista' : 'pendiente', video: i < cuantas ? `v${i}` : null })))]); };
     await pon(3); await vuelta(); await vuelta(); assert.deepEqual(textos(S, VAN).map(num), [3]); await pon(9); await vuelta(); await vuelta(); assert.deepEqual(textos(S, VAN).map(num), [3, 9]); await pon(7); await vuelta(); assert.equal(textos(S, VAN).length, 2, 'nunca uno menor');
     const noche = new Date(+mediodia() + 11 * 3600e3), mañana = new Date(+mediodia() + 21 * 3600e3); await q('UPDATE prospeccion.anuncios SET ultimo_entrante=$2 WHERE cel=$1', [S, new Date(+mediodia() + 3600e3)]);
-    await pon(15); await vuelta({ ahora: noche }); assert.equal(textos(S, VAN).length, 2, 'a las 11 de la noche no'); await pon(22); await vuelta({ ahora: mañana }); assert.deepEqual(textos(S, VAN).map(num), [3, 9, 21]);
+    await pon(15); await vuelta({ ahora: noche }); assert.equal(textos(S, VAN).length, 2, 'a las 11 de la noche no'); await pon(22); await vuelta({ ahora: mañana }); assert.equal(textos(S, /tres fotos/).length, 1, 'no contestó: se le piden una vez'); await vuelta({ ahora: mañana }); assert.equal(textos(S, /tres fotos/).length, 1); assert.deepEqual(textos(S, VAN).map(num), [3, 9, 21]);
     await pon(25); await vuelta({ ahora: new Date(+mediodia() + 26 * 3600e3) }); assert.equal(textos(S, VAN).length, 3, 'ya pasaron las 24 horas de WhatsApp');
     // Si se cae WhatsApp, ese se pierde: no se le dice después un número viejo.
     await q('UPDATE prospeccion.anuncios SET ultimo_entrante=now() WHERE cel=$1', [S]); caida = '503'; await vuelta(); caida = null; await vuelta(); assert.equal(textos(S, VAN).length, 3); await pon(28); await vuelta(); assert.deepEqual(textos(S, VAN).map(num), [3, 9, 21, 27]);
@@ -166,7 +166,7 @@ test('El ritmo nuevo del anuncio', { skip: !PG && 'sin PRUEBAS_PG_URL' }, async 
     await llega(E, 'Sí'); assert.equal((await fila(E)).estado, 'preparando'); assert.equal(ult(E).texto, PL.TEXTOS.escribe.instagram); // ahora sí
     await viejo(E); await vuelta({ ahora: await en(E) }); assert.equal(dichos(E), 1, 'uno por negocio');
     // Con la primera enviada y sin contestar: se le repite "¿Te gusta?", y si contesta otra cosa cuenta como siempre.
-    const G1 = '9990000212'; await primera(G1, 'Café Gusta'); await viejo(G1); await vuelta({ ahora: await en(G1) }); assert.equal(dichos(G1), 1); await llega(G1, 'sí, seguimos'); assert.equal(ult(G1).texto, '¿Te gusta?'); assert.equal((await fila(G1)).platica.muestra.vistas[0].gusta, undefined); await toca(G1, 'Sí'); assert.equal(ult(G1).texto, PL.TEXTOS.tresFotos);
+    const G1 = '9990000212'; await primera(G1, 'Café Gusta'); await viejo(G1); await vuelta({ ahora: await en(G1) }); assert.equal(dichos(G1), 1); await llega(G1, 'sí, seguimos'); assert.equal(ult(G1).texto, '¿Te gusta?'); assert.equal((await fila(G1)).platica.muestra.vistas[0].gusta, undefined); assert.equal(textos(G1, /tres fotos/).length, 1); await toca(G1, 'Sí'); assert.equal(ult(G1).texto, PL.TEXTOS.sigo, 'ya se le habían pedido');
     // Ya contestó y lo que falta es nuestro; dijo que no quiere; lo atiende una persona: nada.
     const calla = async (cel) => { await viejo(cel); await vuelta({ ahora: await en(cel) }); assert.equal(dichos(cel), 0, cel); };
     const O = '9990000213'; await primera(O, 'Café Nuestro'); await toca(O, 'Sí'); await calla(O);
