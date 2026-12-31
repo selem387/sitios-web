@@ -44,6 +44,13 @@ test('el segundo mensaje: un botón a sus publicaciones, dentro de los límites 
   assert.equal(c.to, '+529991234567'); assert.equal(c.type, 'interactive'); assert.equal(c.interactive.type, 'cta_url'); assert.deepEqual(c.interactive.action, { name: 'cta_url', parameters: { display_text: 'Ver publicaciones', url: 'https://x.mx/calendario/abc' } });
   assert.ok(Buffer.byteLength(E.BOTON_PUBLICACIONES) <= 20); assert.match(c.interactive.body.text, /30 publicaciones gratuitas/); assert.doesNotMatch(c.interactive.body.text, /\$|peso|\bIA\b/);
 });
+test('si las portadas no se confirman, el segundo mensaje se entiende solo; si no se entregan, el respaldo lleva un botón a sus páginas', () => {
+  const n = { nombre: '*Tacos* Pepe' }, solo = E.textoPublicacionesSolo(n), pag = E.textoPaginas(n, 6);
+  assert.equal(solo, '¡Gracias, equipo de *Tacos Pepe*! Aquí está el calendario con sus 30 publicaciones gratuitas para Facebook e Instagram. Pueden tocar el botón para verlas. También les mandamos las páginas web que les hicimos.');
+  assert.match(pag, /Pueden tocar el botón para verlas\. Al elegir la que más les guste/); assert.doesNotMatch(pag, /tocar cada una/);
+  const c = E.cuerpoPaginas('529991234567', pag, 'https://x.mx/p/abcd/k1'); assert.equal(c.interactive.type, 'cta_url'); assert.equal(c.interactive.body.text, pag); assert.deepEqual(c.interactive.action.parameters, { display_text: 'Ver páginas web', url: 'https://x.mx/p/abcd/k1' });
+  assert.ok(Buffer.byteLength(E.BOTON_PAGINAS) <= 20); for (const t of [solo, pag]) assert.doesNotMatch(t, /\$|peso|\bIA\b/);
+});
 test('si esta parte falla, el WhatsApp de siempre sigue trabajando', async () => {
   const falla = async () => { throw new Error('caída'); };
   const ev = { type: 'whatsapp.inbound_message.received', whatsappInboundMessage: { id: 'a', from: '+529991234567', type: 'text', text: { body: 'ver' } } };
