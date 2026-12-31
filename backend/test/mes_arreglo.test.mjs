@@ -92,3 +92,7 @@ test('una de texto animado se corrige con su cifra y su lista aunque el mes ya v
   const [r] = await retocar([de], { ...datos, ruta: 'fotos' }, ['quita el croissant, ya no lo vendemos'], { pedir: responde({ ...de, escenas: de.escenas.map((e, i) => (i === 2 ? { ...e, foto: '3', items: ['Capuchino', 'Pastel'], voz: 'Capuchino y pastel.' } : { ...e, foto: '3' })) }), log: () => {} });
   assert.deepEqual(r?.escenas[2].items, ['Capuchino', 'Pastel']); assert.deepEqual([r.mismoVideo, r.escenas[2].foto, r.escenas[1].cifra], [false, '1', '4.8']);
 });
+test('el publicador que no contesta a tiempo está caído: no es una falla del video ni se paga otro', async () => {
+  const antes = globalThis.fetch, clave = process.env.PUBLICADOR_SERVICIO_CLAVE; process.env.PUBLICADOR_SERVICIO_CLAVE = 'x'; globalThis.fetch = async () => { throw Object.assign(new Error('The operation was aborted due to timeout'), { name: 'TimeoutError' }); };
+  try { const { pieza } = await import('../src/mes/generar.js'), p = await hacerUna(n, '2027-01', pub(), m, { deps: { ...armar().deps, pieza } }); assert.deepEqual([p.estado, p.intentos, p.formato, p.sin], ['pendiente', 0, 'dinamico', undefined]); assert.match(p.motivo, /^publicador 504/); } finally { globalThis.fetch = antes; if (clave === undefined) delete process.env.PUBLICADOR_SERVICIO_CLAVE; else process.env.PUBLICADOR_SERVICIO_CLAVE = clave; }
+});

@@ -120,7 +120,7 @@ const guardar = (f, { adelanto = null } = {}) => {
 async function publicador(metodo, ruta, cuerpo) {
   const clave = process.env.PUBLICADOR_SERVICIO_CLAVE || '';
   if (!clave) throw new Error('falta PUBLICADOR_SERVICIO_CLAVE');
-  const r = await fetch(`${config.publicadorUrl}${ruta}`, { method: metodo, headers: { 'x-servicio': clave, 'content-type': 'application/json' }, body: cuerpo ? JSON.stringify(cuerpo) : undefined, signal: AbortSignal.timeout(40000) });
+  const r = await fetch(`${config.publicadorUrl}${ruta}`, { method: metodo, headers: { 'x-servicio': clave, 'content-type': 'application/json' }, body: cuerpo ? JSON.stringify(cuerpo) : undefined, signal: AbortSignal.timeout(40000) }).catch((e) => { throw e.name === 'TimeoutError' ? Object.assign(new Error('publicador 504: no contestó en 40 segundos'), { status: 504 }) : e; }); // sin esto se contaba como falla del video, se cambiaba de estilo y se pagaba otro
   const j = await r.json().catch(() => ({}));
   if (!r.ok) throw Object.assign(new Error(`publicador ${r.status}: ${String(j.error || j.message || '').slice(0, 200)}`), { status: r.status });
   return j;
@@ -522,7 +522,7 @@ async function verFotos(f, m, { deps = {}, L, anuncio = false }) {
   // Dónde queda la cara en cada foto, para no ponerle un letrero encima (caras.js). Se mira una vez; sin respuesta se sigue y lo ve el revisor.
   const vistas = deps.verCaras ? await deps.verCaras(f.fotos, { log: L, ...(anuncio ? { sujeto: true } : {}) }).catch((e) => { L(`caras: ${e.message}`); return 0; }) : 0;
   // Con lo principal ya ubicado, la que quedó mal recortada se recorta otra vez (recorte.js).
-  const otras = anuncio && deps.recortar ? await respetarSujeto(f.fotos, { guardar: guardarImagen, log: L, ...(deps.recortarEn ? { recortar: deps.recortarEn } : {}) }).catch((e) => { L(`recortes: ${e.message}`); return 0; }) : 0;
+  const otras = anuncio && deps.recortar ? await respetarSujeto(f.fotos, { guardar: guardarImagen, log: L, anchas: !m.belleza, ...(deps.recortarEn ? { recortar: deps.recortarEn } : {}) }).catch((e) => { L(`recortes: ${e.message}`); return 0; }) : 0;
   if (vistas || otras) await pdb.q('UPDATE prospeccion.meses SET fotos=$2, latido=now() WHERE id=$1', [f.id, JSON.stringify(f.fotos)]);
   // La que no es vertical sale entera sobre un fondo borroso, y se ve chica: las primeras que ve el dueño salen con las verticales (preparar).
   if (((f.adelanto && !f.adelanto.suelto_en) || anuncio) && deps.medirFoto) {
@@ -719,7 +719,7 @@ export async function conFotosNuevas(negocioId, urls, { deps = {}, log = (t) => 
   if (D.recortar) nuevas = await recortarTodas(nuevas, { recortar: D.recortar, guardar: guardarImagen, log: L, conCorte: true, ...(mat.belleza ? { hasta: ALTA } : {}) });
   const sirven = await D.catalogar({ ...mat, fotos: nuevas });
   await D.verCaras(sirven, { log: L, sujeto: true }).catch((e) => L(`caras: ${e.message}`));
-  if (D.recortar) await respetarSujeto(sirven, { guardar: guardarImagen, log: L }).catch((e) => L(`recortes: ${e.message}`));
+  if (D.recortar) await respetarSujeto(sirven, { guardar: guardarImagen, log: L, anchas: !mat.belleza }).catch((e) => L(`recortes: ${e.message}`));
   if (D.medirFoto) for (const x of sirven.filter((y) => !(y.ancho && y.alto))) Object.assign(x, await D.medirFoto(x.url).catch(() => ({})));
   // Desde aquí no se espera a nadie entre que se escoge y se cambia: si se está haciendo, sobre lo que preparar() trae en la mano; si no, nadie lo empieza mientras se guarda.
   const enVivo = vivos.has(antes.id) ? vivos.get(antes.id) : null, mio = !enVivo && !enMarcha.has(antes.id);

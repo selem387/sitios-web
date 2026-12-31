@@ -64,14 +64,17 @@ export async function recortarEn(f, v, { guardar, bajar = bajarFoto } = {}) {
  * El recorte automático busca lo que más llama la atención y a veces parte el plato. Con lo principal ya ubicado (caras.js, foto.sujeto), se vuelve a recortar alrededor de
  * él la que lo cortaba; si no cabe a pantalla completa, se deja marcada (`corta`) para que no abra ni cuente como buena. Cambia fotos. → cuántas cambiaron
  */
-export async function respetarSujeto(fotos, { recortar = recortarEn, guardar, log = () => {} } = {}) {
+export async function respetarSujeto(fotos, { recortar = recortarEn, guardar, log = () => {}, anchas = true } = {}) {
   let k = 0;
   for (const f of fotos.filter((x) => x.entera && x.corte && x.sujeto && x.corta === undefined)) {
-    if (fuera(f.sujeto, f.corte) <= SE_PERMITE) { f.corta = false; continue; }
-    const v = f.ancho / f.alto < 0.6 ? ventana(f.entera, f.sujeto) : null;
+    // Las horizontales (3 por 2, de cámara) se habían dejado a 4 por 5 sin saber dónde estaba el platillo. Si cabe, llenan la pantalla: con 40 así, el mes salía de puro texto con una sola foto (31-dic-2026).
+    const ancha = f.ancho / f.alto >= 0.6;
+    if (!ancha && fuera(f.sujeto, f.corte) <= SE_PERMITE) { f.corta = false; continue; }
+    const v = !ancha || (anchas && f.entera.alto >= 900) ? ventana(f.entera, f.sujeto) : null;
+    if (ancha && !v) { f.corta = fuera(f.sujeto, f.corte) > SE_PERMITE; continue; }
     const g = v && await recortar(f, v, { guardar }).catch((e) => { log(`foto ${f.id}: ${e.message}`); return null; });
-    f.corta = !g; k++;
-    if (g) { Object.assign(f, { url: g.url, corte: { izq: g.izq, der: g.der } }); log(`foto ${f.id}: se recortó otra vez alrededor de lo principal`); } else log(`foto ${f.id}: lo principal no cabe a pantalla completa`);
+    f.corta = !g && (!ancha || fuera(f.sujeto, f.corte) > SE_PERMITE); k++;
+    if (g) { Object.assign(f, { url: g.url, corte: { izq: g.izq, der: g.der }, ...(ancha ? { ancho: 1080, alto: 1920 } : {}) }); log(`foto ${f.id}: se recortó otra vez alrededor de lo principal`); } else log(`foto ${f.id}: lo principal no cabe a pantalla completa`);
   }
   return k;
 }
