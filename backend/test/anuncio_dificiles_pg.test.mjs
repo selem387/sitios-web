@@ -51,7 +51,8 @@ test('Pláticas difíciles del anuncio', { skip: !PG && 'sin PRUEBAS_PG_URL' }, 
   /** Las otras 29, con la vuelta de cada 20 segundos corriendo después de cada video. en: { 10: f } corre f cuando van 10 videos nuevos. */
   const resto = async (cel, en = {}, mas = {}) => { let van = 0, fila1 = Promise.resolve(); return G.preparar((await suMes(cel)).id, { deps: { ...mes, pieza: async (...x) => { const i = ++van; await (fila1 = fila1.then(async () => { if (en[i]) await en[i](); await vuelta(); })); return mes.pieza(...x); }, ...mas }, log }); };
   /** El día siguiente a mediodía de Mérida no importa a qué hora corra la prueba: el envío es de día. */
-  const mediodia = () => { const l = new Date(Date.now() - 6 * 3600e3); l.setUTCHours(12, 0, 0, 0); return new Date(+l + 6 * 3600e3); };
+  // El próximo mediodía de Mérida: si ya pasó el de hoy, los mensajes de la prueba quedarían en su futuro y fallaba por la tarde.
+  const mediodia = () => { const l = new Date(Date.now() - 6 * 3600e3); if (l.getUTCHours() >= 12) l.setUTCDate(l.getUTCDate() + 1); l.setUTCHours(12, 0, 0, 0); return new Date(+l + 6 * 3600e3); };
   const final = async (cel) => { const dia = mediodia(); await q('UPDATE prospeccion.anuncios SET ultimo_entrante=$2 WHERE cel=$1', [cel, new Date(+dia - 3 * 3600e3)]); for (let i = 0; i < 3; i++) await minuto({ ahora: dia }); assert.equal((await fila(cel)).estado, 'enviado', JSON.stringify(await fila(cel))); };
   const VAN = /^Ya tienes \d+ de 30/, num = (x) => Number(x.match(/\d+/)[0]);
   /** Nunca más de una pregunta por mensaje, ni un número menor o igual a otro dicho con las mismas palabras. */

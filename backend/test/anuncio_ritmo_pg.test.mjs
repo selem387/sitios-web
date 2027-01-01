@@ -52,7 +52,8 @@ test('El ritmo nuevo del anuncio', { skip: !PG && 'sin PRUEBAS_PG_URL' }, async 
   /** Las otras 29, con la vuelta de cada 20 segundos corriendo después de cada video. en: { 10: f } corre f cuando van 10 videos nuevos. */
   const resto = async (cel, en = {}, mas = {}) => { let van = 0, fila1 = Promise.resolve(); return G.preparar((await suMes(cel)).id, { deps: { ...mes, pieza: async (...x) => { const i = ++van; await (fila1 = fila1.then(async () => { if (en[i]) await en[i](); await vuelta(); })); return mes.pieza(...x); }, ...mas }, log }); };
   /** El día siguiente a mediodía de Mérida no importa a qué hora corra la prueba: el envío es de día. */
-  const mediodia = () => { const l = new Date(Date.now() - 6 * 3600e3); l.setUTCHours(12, 0, 0, 0); return new Date(+l + 6 * 3600e3); };
+  // El próximo mediodía de Mérida: si ya pasó el de hoy, los mensajes de la prueba quedarían en su futuro y fallaba por la tarde.
+  const mediodia = () => { const l = new Date(Date.now() - 6 * 3600e3); if (l.getUTCHours() >= 12) l.setUTCDate(l.getUTCDate() + 1); l.setUTCHours(12, 0, 0, 0); return new Date(+l + 6 * 3600e3); };
   const final = async (cel) => { const dia = mediodia(); await q('UPDATE prospeccion.anuncios SET ultimo_entrante=$2 WHERE cel=$1', [cel, new Date(+dia - 3 * 3600e3)]); for (let i = 0; i < 3; i++) await minuto({ ahora: dia }); assert.equal((await fila(cel)).estado, 'enviado', JSON.stringify(await fila(cel))); };
   const VAN = /^Ya tienes \d+ de 30/, num = (x) => Number(x.match(/\d+/)[0]);
   /** Nunca más de una pregunta por mensaje, ni un número menor o igual a otro dicho con las mismas palabras. */
@@ -105,6 +106,16 @@ test('El ritmo nuevo del anuncio', { skip: !PG && 'sin PRUEBAS_PG_URL' }, async 
     await pon(6); await A.alIntervenir({ a: S, texto: 'Hola, soy del equipo', ids: ['h9'] }); await q(`UPDATE prospeccion.anuncios SET avance='{}' WHERE cel=$1`, [S]); const n = suyos(S).length; await vuelta(); assert.equal(suyos(S).length, n);
   });
 
+  await t.test('no contesta: se le piden sus tres fotos, y un "no" escrito es de las fotos, no de su publicación', async () => {
+    const en4 = () => new Date(Date.now() + 4 * 60e3), pedidas = (cel) => textos(cel, /tres fotos/).length, s = async (cel) => (await fila(cel)).platica.muestra;
+    for (const [i, dice] of ['No', 'no gracias', 'ahorita te las mando', 'sí claro', 'no tengo fotos'].entries()) {
+      const F = `999000024${i}`; await primera(F, `Café Fotos ${i}`); await vuelta({ ahora: new Date(Date.now() + 60e3) }); assert.equal(pedidas(F), 0); await vuelta({ ahora: en4() }); await vuelta({ ahora: en4() }); assert.equal(pedidas(F), 1);
+      await llega(F, dice); assert.equal(ult(F).texto, '¿Te gusta?', dice); assert.equal((await s(F)).vistas[0].gusta, undefined); await llega(F, 'No'); assert.equal(ult(F).texto, PL.TEXTOS.cambiarias, 'ya es de su publicación');
+    }
+    // Toca el botón: eso sí es de su publicación. Y si WhatsApp falla al pedirlas, se vuelve a intentar.
+    const B = '9990000246'; await primera(B, 'Café Botón'); await vuelta({ ahora: en4() }); await toca(B, 'No'); assert.equal(ult(B).texto, PL.TEXTOS.cambiarias);
+    const W5 = '9990000247'; await primera(W5, 'Café Reintento'); caida = '503'; await vuelta({ ahora: en4() }); caida = null; assert.equal(pedidas(W5), 0); await vuelta({ ahora: en4() }); assert.equal(pedidas(W5), 1); await vuelta({ ahora: en4() }); assert.equal(pedidas(W5), 1);
+  });
   await t.test('manda sus tres fotos: se le piden una vez, cuando contesta que le gusta, y entran en las que faltan sin tocar las hechas', async () => {
     const F = '9990000204', sharp = (await import('sharp')).default, metidas = [], color = {}; await primera(F, 'Café Retrato');
     const ent = '33333333-3333-4333-8333-333333333333'; await edb.crear({ id: ent, usuario_id: 'f', canal: 'x' }); await q('UPDATE prospeccion.negocios SET entrevista_id=$2 WHERE id=$1', [(await fila(F)).negocio_id, ent]);

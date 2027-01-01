@@ -353,7 +353,7 @@ const gustanDe = (s) => { const m = new Map(); for (const v of s.vistas) m.set(v
 async function mandarUna(a, p, s, o) {
   const di = o.sale || o.di;
   const antes = s.vistas.some((v) => v.n === p.n), k = s.vistas.length, previo = structuredClone(s);
-  s.vistas.push({ n: p.n, clave: clave(p), en: new Date().toISOString() });
+  delete s.sin_contestar; s.vistas.push({ n: p.n, clave: clave(p), en: new Date().toISOString() });
   Object.assign(s, { espera: 'gusta', de: p.n, quiere: false, corrige: null, primera_en: s.primera_en || new Date().toISOString() });
   await anotar(a, { muestra: s }); // se aparta antes: dos vueltas no mandan dos
   const botones = [{ id: idDe(a, 'gusta', p.n, 'si'), title: 'Sí' }, { id: idDe(a, 'gusta', p.n, 'no'), title: 'No' }], suyo = String(p.texto || '').trim().slice(0, 800), con = (s.sin_salir || 0) < 2;
@@ -515,10 +515,13 @@ export async function contestarMuestra(a, m, texto, o) {
     if (mas && ['gusta', 'nada', 'otra_cosa'].includes(c.que)) { if (c.que === 'otra_cosa') await o.escribio(texto); return true; }
     return false;
   }
-  const viendo = s.espera === 'gusta';
+  const viendo = s.espera === 'gusta', porFotos = viendo && s.sin_contestar;
+  // Se le pidieron sus fotos sin que hubiera contestado "¿Te gusta?" (vueltaMuestra): un "no", un "sí" o un "luego" escritos pueden ser de las fotos. Se le pregunta
+  // otra vez, con sus botones, y desde ahí lo que diga es de su publicación.
+  if (porFotos) { delete s.sin_contestar; await anotar(a, { muestra: s }); if (esSi(texto) || esNo(texto) || yaEsTodo(texto) || LUEGO.test(plano(texto))) { await repetir(a, s, di); return true; } }
   if (viendo && esSi(texto)) return gusto(a, s, s.de, true, o);
   if (viendo && esNo(texto)) return gusto(a, s, s.de, false, o);
-  const c = await (o.entender || entenderCambio)(texto, await p(s.de), { pedir: o.pedir, pregunta: viendo ? TEXTOS.gusta : TEXTOS.cambiarias });
+  const c = await (o.entender || entenderCambio)(texto, await p(s.de), { pedir: o.pedir, pregunta: porFotos ? `${TEXTOS.gusta} Y después: ${TEXTOS.tresFotos}` : viendo ? TEXTOS.gusta : TEXTOS.cambiarias });
   if (c.que === 'no_es_su_negocio') { await o.persona(`dice que no es el negocio que se le está preparando: "${unRenglon(texto, 200)}"`); return true; }
   if (c.que === 'ya_no_quiere') { await o.adios(); return true; }
   if (c.que === 'pregunta') { await contestarPregunta(texto, o); return true; }
@@ -548,13 +551,15 @@ async function cambiarModo(a, s, modo, o) {
   await anotar(a, { muestra: s });
   return modo === 'todas' ? o.di(TEXTOS.esperar) : daOtra(a, s, o);
 }
+/** "Luego te digo", "ahorita te las mando", "no tengo fotos": habla de las fotos, no de su publicación. */
+const LUEGO = /^(?:(?:ok|si|va|claro|gracias|bueno) )*(?:luego|despues|ahorita|al rato|manana|en un (?:rato|momento)|dejame|deja|te las? (?:mando|paso|envio)|se las? (?:mando|paso|envio)|no tengo|no hay)\b/;
 /** La pregunta que tiene abierta, otra vez. */
 async function repetir(a, s, di) {
   if (s.espera === 'cambio') return di(TEXTOS.cambiarias);
   return di(conBotones(TEXTOS.gusta, [{ id: idDe(a, 'gusta', s.de, 'si'), title: 'Sí' }, { id: idDe(a, 'gusta', s.de, 'no'), title: 'No' }]));
 }
 async function gusto(a, s, n, si, o) {
-  s.vistas.findLast((x) => x.n === n).gusta = si ? 'si' : 'no';
+  s.vistas.findLast((x) => x.n === n).gusta = si ? 'si' : 'no'; delete s.sin_contestar;
   const { leGusta } = await import('../mes/generar.js'), mes = await mesDe(a);
   if (!si) { Object.assign(s, { espera: 'cambio', de: n }); await anotar(a, { muestra: s }); await leGusta(mes.id, n, false); await o.di(TEXTOS.cambiarias); return true; }
   s.espera = null;
@@ -620,10 +625,10 @@ export async function vueltaMuestra(a, o, ahora = new Date()) {
   if (s.quiere && !s.espera && !p && !porVer?.length && !hizo.includes('visto') && mes.estado === 'listo' && !vieneCorregida(mes, s) && !vienenMas(mes, s, malas)) { Object.assign(s, { corrige: null, quiere: false }); await anotar(a, { muestra: s }); }
   // Vio la primera y no ha contestado: se le piden sus tres fotos igual, una vez y sin otra pregunta (Sebastián: "mientras ve el primer video").
   const v1 = s.vistas.length === 1 && s.vistas[0].salio && s.espera === 'gusta' && !s.tres_fotos && !o.quedarse && mes.estado !== 'listo' && +ahora - new Date(s.vistas[0].en) >= SIN_DECIR * MIN;
-  if (v1 && o.deDia(a, ahora) && !(await yaMandoFotos(a))) { s.tres_fotos = ahora.toISOString(); await anotar(a, { muestra: s }); await (o.sale || o.di)(TEXTOS.tresFotos); return [...hizo, 'pidió fotos']; }
+  if (v1 && o.deDia(a, ahora) && !(await yaMandoFotos(a))) { Object.assign(s, { tres_fotos: ahora.toISOString(), sin_contestar: true }); await anotar(a, { muestra: s }); await o.di(TEXTOS.tresFotos); return [...hizo, 'pidió fotos']; }
   // Mientras dice qué le cambiaría, o espera la que pidió corregir, no se le habla de otra cosa. Y antes de que le llegue la primera no se le dice cuántas van:
   // con 'anuncio_solo' apagado la primera espera el visto bueno de Sebastián y las demás ya se están haciendo.
-  if ((s.modo || s.vistas.some((v) => v.salio)) && suelto && a.estado === 'preparando' && mes.estado !== 'listo' && s.espera !== 'cambio' && !(s.corrige && vieneCorregida(mes, s)) && !enRedes(a) && o.deDia(a, ahora)) { const n = await decirCuantas(a, s, mes, malas, o); if (n) hizo.push(`van ${n}`); }
+  if (s.vistas.some((v) => v.salio) && suelto && a.estado === 'preparando' && mes.estado !== 'listo' && s.espera !== 'cambio' && !(s.corrige && vieneCorregida(mes, s)) && !enRedes(a) && o.deDia(a, ahora)) { const n = await decirCuantas(a, s, mes, malas, o); if (n) hizo.push(`van ${n}`); }
   return hizo;
 }
 

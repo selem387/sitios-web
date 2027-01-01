@@ -541,7 +541,7 @@ export function registerProspectosRoutes(app) {
     const cuerpo = await c.req.json().catch(() => ({}));
     // El aviso de que leyó un mensaje nuestro (whatsapp.message.updated): solo se anota en las del anuncio, nunca se contesta.
     const { leerEstado, alLeer } = await import('./anuncio_platica.js'), leyo = leerEstado(cuerpo);
-    if (leyo) { await alLeer(leyo).catch((err) => console.error('[anuncio] leído', err.message)); return c.json({ atiende: false, estado: true }); }
+    if (leyo) { alLeer(leyo).catch((err) => console.error('[anuncio] leído', err.message)); return c.json({ atiende: false, estado: true }); }
     const [{ entrante }, { atenderProspecto }, { avisarOperadora }] = await Promise.all([import('./whatsapp.js'), import('./vendedora.js'), import('./telegram_revision.js')]);
     try { return c.json(await entrante(cuerpo, { atender: (n, t) => atenderProspecto(n, t), avisar: avisarOperadora })); }
     catch (err) { console.error('[whatsapp] entrante', err.message); return c.json({ atiende: false, error: true }); }
