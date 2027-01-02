@@ -155,7 +155,7 @@ test('lo que el dueño toca en ese mismo instante no borra que ya salió', pg, c
   await assert.rejects(cal.decidir(t, { dia: 2, que: 'no' }, { q: consulta }), (e) => e.status === 409); assert.ok((await dec(2)).publicada_en); assert.equal((await dec(2)).estado, 'aprobada');
   // Ni mientras espera el reintento.
   await empezar({ 2: si(2) }); await pasar(a(2, '12:00'), publicador({ antes: () => { throw Object.assign(new Error('500'), { status: 500 }); } }));
-  for (const que of ['aprobar', 'texto']) await assert.rejects(cal.decidir(t, { dia: 2, que, texto: 'x' }), (e) => e.status === 409 && /está saliendo/.test(e.message));
+  for (const que of ['aprobar', 'texto']) await assert.rejects(cal.decidir(t, { dia: 2, que, texto: 'x' }), (e) => e.status === 409 && /a medio salir/.test(e.message));
   await cal.olvidar(t, 2, { siNoHaSalido: true }); assert.ok((await dec(2)).publicada_en);
   assert.equal((await cal.decidir(t, { dia: 3, que: 'no' }))[3].estado, 'no');
 }));
@@ -238,6 +238,7 @@ test('si la base falla al anotar la de ayer, la de hoy sale y los avisos tambié
 test('lo que se guarda no lleva emojis cortados ni caracteres nulos', pg, callado(async () => {
   await empezar({}); await cal.decidir(t, { dia: 2, que: 'texto', texto: 'x'.repeat(2199) + '🔥' }); assert.equal((await dec(2)).texto, 'x'.repeat(2199));
   await cal.decidir(t, { dia: 3, que: 'cambio', nota: 'otra\0 foto 🔥' }); assert.equal((await dec(3)).nota, 'otra foto 🔥');
+  await assert.rejects(cal.decidir(t, { dia: 2, que: 'texto', texto: '\0' }), /vacío/);
   const avisos = []; await empezar({ 2: si(2) }); await P.pasadaClientes({ ahora: a(2, '13:00'), pedir: async () => { throw new Error('mal\0o'); }, avisar: async (x) => avisos.push(x) });
   assert.match(avisos[0], /malo/);
 }));
@@ -252,3 +253,19 @@ test('la página del dueño dice cómo va: se reintenta, saliendo, publicada o p
   await empezar({ 2: si(2) }); await pasar(a(2, '12:00'), publicador({ antes: falla() })); assert.equal(await ve(), 'Saliendo');
   const avisos = []; await P.pasadaClientes({ ahora: a(2, '12:50'), pedir: async () => falla()(), avisar: async (x) => avisos.push(x) }); assert.equal(await ve(), 'Revisando'); assert.match(avisos[0], /no está confirmado/);
 }));
+
+test('si dijo que no y no se sabe si salió, o lo dijo mientras se preguntaba, el aviso lo cuenta', pg, callado(async () => {
+  const falla = (status) => { throw Object.assign(new Error('500'), { status }); };
+  await empezar({ 2: si(2) }); await pasar(a(2, '12:00'), publicador({ antes: () => falla(500) })); await cal.decidir(t, { dia: 2, que: 'no' });
+  const avisos = []; await P.pasadaClientes({ ahora: a(2, '12:50'), pedir: async () => falla(), avisar: async (x) => avisos.push(x) });
+  assert.equal(avisos.length, 1); assert.match(avisos[0], /no está confirmado.*El dueño pidió que no saliera.*revisa sus redes/);
+  await empezar({ 2: si(2) }); const p = publicador({ despues: () => falla(500) }), otros = []; await pasar(a(2, '12:00'), p); let dijo = false;
+  await P.pasadaClientes({ ahora: a(2, '12:20'), avisar: async (x) => otros.push(x), pedir: async (r, b) => { if (b.metadata && !dijo) { dijo = true; await cal.decidir(t, { dia: 2, que: 'no' }); } return p.pedir(r, b); } });
+  assert.ok(dijo); assert.equal(otros.length, 1); assert.match(otros[0], /salió en facebook y instagram.*pidió que no saliera/);
+}));
+
+test('en el navegador la marca y la ventana también dicen saliendo o revisando', async () => {
+  const { paginaCalendario } = await import('../src/calendario/pagina.js'), pub = { dia: 2, titulo: 'x', texto: 'x', imagen: 'https://x/x.jpg', decision: 'aprobada', publicada: '2027-01-02' };
+  const h = paginaCalendario({ token: 'tttttttttttttttttttttttt', negocio: 'X', mes: '2027-01', publicaciones: [{ ...pub, va: 'Saliendo' }] }, [], { cliente: true, soloAprobar: true });
+  assert.match(h, /marca aprobada">Saliendo</); assert.ok(h.includes("p.publicada?p.va||'Publicada'")); assert.ok(h.includes("Saliendo:'Está saliendo en tus redes.'"));
+});

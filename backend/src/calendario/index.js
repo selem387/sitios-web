@@ -128,7 +128,8 @@ const esProspecto = (cal) => /^prospecto:/.test(cal?.referencia || '');
 export const conCambios = (cal) => cal.publicaciones.map((p) => { const d = cal.decisiones?.[p.dia]; return { ...p, ...(d?.texto ? { texto: d.texto } : {}), decision: d?.estado || null, nota: d?.nota || null, publicada: d?.publicada_en || null }; });
 
 /** Para guardar en la base: un emoji cortado a la mitad (por un slice) o un carácter nulo no son JSON válido para ella. */
-export const aJson = (x) => JSON.stringify(x, (k, v) => (typeof v === 'string' ? v.replace(/[\0\p{Cs}]/gu, '') : v));
+const limpio = (s) => String(s || '').replace(/[\0\p{Cs}]/gu, '');
+export const aJson = (x) => JSON.stringify(x, (k, v) => (typeof v === 'string' ? limpio(v) : v));
 
 export const DECISIONES = { aprobar: 'aprobada', no: 'no', cambio: 'cambio', pendiente: null };
 /** Decide sobre un día (o 'todas' las que faltan). Lo ya publicado no cambia. → decisiones */
@@ -148,11 +149,11 @@ export async function decidir(token, { dia, que, texto, nota } = {}, { q = db.q,
     if (aTiempo) esperan.push(d);
     const x = { ...a, en: new Date().toISOString(), por };
     if (que === 'texto') {
-      x.texto = String(texto || '').trim().slice(0, 2200) || mal('El texto no puede quedar vacío.');
+      x.texto = limpio(texto).trim().slice(0, 2200) || mal('El texto no puede quedar vacío.');
       // Lo que aprobó el cliente es ese texto: si el equipo lo cambia después, le toca aprobarlo otra vez antes de que salga.
       if (por === 'equipo' && a.estado === 'aprobada' && x.texto !== (a.texto || c.publicaciones.find((p) => p.dia === d).texto)) x.estado = null;
     }
-    else { if (que === 'aprobar') { if (a.estado !== 'aprobada') x.aprobada_en = x.en; } else delete x.aprobada_en; x.estado = DECISIONES[que]; x.nota = que === 'cambio' ? String(nota || '').trim().slice(0, 1000) || mal('Escribe qué quieres cambiar.') : null; }
+    else { if (que === 'aprobar') { if (a.estado !== 'aprobada') x.aprobada_en = x.en; } else delete x.aprobada_en; x.estado = DECISIONES[que]; x.nota = que === 'cambio' ? limpio(nota).trim().slice(0, 1000) || mal('Escribe qué quieres cambiar.') : null; }
     nuevo[d] = x;
   }
   if (!dias.length) return c.decisiones || {};
