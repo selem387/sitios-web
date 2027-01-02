@@ -26,17 +26,20 @@ export const MAX_DIAPOSITIVAS = 5;
  *  fx-grano     textura de grano de película muy sutil sobre el slider (tendencia de texturas táctiles)
  *  fx-color     fotos un poco apagadas que toman color al pasar el cursor (solo con mouse)
  *  fx-texto     el texto de cada foto del slider entra en secuencia (tipografía cinética)
+ *  fx-marco     (dic-2026) la foto entra enmarcada con esquinas redondeadas y se abre a su tamaño completo conforme se baja
+ *               (CSS scroll-driven, Baseline desde oct-2026; solo clip-path, sin JS; donde no hay soporte la foto se ve normal)
  * Todos usan transform, opacity o clip-path; prefers-reduced-motion los apaga.
  */
 // 6-nov-2026 (Sebastián): solo los efectos más aceptados — fundido con acercamiento entre fotos, Ken Burns notorio,
 // aparición suave al bajar y acercamiento al pasar el cursor. Se retiraron cortina, grano y color (siguen en el CSS por si se reactivan).
+// 2-dic-2026 (repaso mensual, PR para aprobar): E y F usan fx-marco en lugar de su revelado anterior; las 6 siguen distintas.
 const PRESETS_FX = [
   'fx-zoom fx-foco fx-hover',
   'fx-zoom fx-mascara fx-hover',
   'fx-zoom fx-paralaje fx-texto fx-hover',
   'fx-zoom fx-foco fx-texto fx-hover',
-  'fx-zoom fx-paralaje fx-hover',
-  'fx-zoom fx-mascara fx-texto fx-hover',
+  'fx-zoom fx-marco fx-paralaje fx-hover',
+  'fx-zoom fx-marco fx-texto fx-hover',
 ];
 // Recibe la posición de la opción (0 = A); quien llama la saca del registro con indiceDeLetra. Este archivo no importa el
 // registro porque las opciones lo usan y eso formaría un ciclo de carga.
@@ -294,7 +297,11 @@ html,body{overflow-x:clip}
 .fx-cortina .sl-d.activa{clip-path:inset(0 0 0 0);transition:clip-path 1.2s cubic-bezier(.77,0,.18,1),visibility 0s}
 .fx-mascara .rvf{clip-path:inset(0 0 100% 0);transition:clip-path 1.2s cubic-bezier(.77,0,.18,1)}.fx-mascara .rvf.en{clip-path:inset(0 0 0 0)}
 .fx-foco .rvf{opacity:0;transform:scale(.96);transition:opacity 1s ease,transform 1.2s cubic-bezier(.2,.7,.2,1)}.fx-foco .rvf.en{opacity:1;transform:none}
-@supports (animation-timeline:view()){@media (min-width:900px) and (prefers-reduced-motion:no-preference){.fx-paralaje main img.mv{animation:mvp linear both;animation-timeline:view();animation-range:cover}}}
+@supports (animation-timeline:view()){@media (min-width:900px) and (prefers-reduced-motion:no-preference){.fx-paralaje main img.mv{animation:mvp 1ms linear both;animation-timeline:view();animation-range:cover}}}
+/* fx-marco (dic-2026): la foto se abre de un marco redondeado a su tamaño completo mientras entra en pantalla. Solo clip-path
+   ligado al scroll (sin JS ni layout). 1ms: Firefox no aplica la línea de tiempo con duración 0. Fotos ya visibles al abrir quedan completas. */
+@supports (animation-timeline:view()){@media (prefers-reduced-motion:no-preference){.fx-marco main :is(figure,div):has(>img.mv){animation:marco 1ms cubic-bezier(.2,.7,.2,1) both;animation-timeline:view();animation-range:entry 0% cover 45%}}}
+@keyframes marco{from{clip-path:inset(6% 8% round 28px)}to{clip-path:inset(0 0 round 0)}}
 @keyframes mvp{from{transform:scale(1.12) translate3d(0,-4%,0)}to{transform:scale(1.12) translate3d(0,4%,0)}}
 .fx-grano .sl::before{content:"";position:absolute;inset:-50%;z-index:2;pointer-events:none;opacity:.08;mix-blend-mode:overlay;background-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='160' height='160'%3E%3Cfilter id='g'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='.9' numOctaves='2' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23g)'/%3E%3C/svg%3E");animation:grano 1.2s steps(5) infinite}
 @keyframes grano{0%{transform:translate3d(0,0,0)}20%{transform:translate3d(-3%,2%,0)}40%{transform:translate3d(2%,-3%,0)}60%{transform:translate3d(-2%,-1%,0)}80%{transform:translate3d(3%,3%,0)}100%{transform:translate3d(0,0,0)}}
