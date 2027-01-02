@@ -83,9 +83,9 @@ const no = (x) => x === false || x === 'false', si = (x) => x === true || x === 
  */
 const conClave = (x) => x && typeof x === 'object' && (si(x.cumple) || no(x.cumple));
 export function renglones(data, claves) {
-  const l = listaDe(data, 'revision').filter(conClave), d = [].concat(data?.revision ?? data ?? [])[0], unica = claves.length === 1 ? claves[0] : null;
+  const todos = listaDe(data, 'revision'), l = todos.filter(conClave), d = [].concat(data?.revision ?? data ?? [])[0], unica = claves.length === 1 ? claves[0] : null;
   const van = l.length ? l : conClave(d) ? [d] : d && typeof d === 'object' ? claves.filter((k) => conClave(d[k]) || si(d[k]) || no(d[k])).map((k) => (conClave(d[k]) ? { ...d[k], criterio: k } : { criterio: k, cumple: d[k] })) : [];
-  return unica && van.length === 1 ? [{ ...van[0], criterio: unica }] : van;
+  return unica && van.length === 1 && todos.length < 2 ? [{ ...van[0], criterio: unica }] : van;
 }
 /** Pregunta criterio por criterio. Un criterio sin contestar es una revisión a medias: se pide otra vez lo que falte, y si a la tercera sigue así no hay veredicto. → [{ criterio, cita, falla }] | null */
 async function juzgar(criterios, o, { pedir, log, cuadros = 0 }) {

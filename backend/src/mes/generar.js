@@ -1091,7 +1091,7 @@ export async function preparar(id, { log = (t) => console.log(`[mes] ${t}`), dep
           L(`${p.n} guion ${pasoGuion(p) ? 'aprobado' : `rechazado: ${r.motivos.join('; ')}`} por el revisor | ${p.objetivo || ''}${pasoGuion(p) ? '' : ` | ${p.estado}`}`);
         })); }
         // En las del anuncio el dueño está esperando: si de otras sí contestó, sobre esta se le pregunta otra vez enseguida, una sola vez, antes de parar todo (2-ene-2027).
-        for (const p of mudas) { const otraVez = anuncio && contesta.revisarGuion && !insistio.has(p); insistio.add(p); if (!await rendirse(p) && !otraVez) sin = true; }
+        for (const p of mudas) { const otraVez = anuncio && contesta.revisarGuion && !insistio.has(p); insistio.add(p); if (!otraVez && !await rendirse(p)) sin = true; }
         await guardar(f);
         if (sin) return SIN_REVISOR;
       }
