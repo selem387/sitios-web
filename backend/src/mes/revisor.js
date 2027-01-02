@@ -30,6 +30,7 @@ const OBJETIVOS = {
 export const objetivoDe = (p, m = {}) => { const o = OBJETIVOS[p.angulo] || ANTOJO; return `${typeof o === 'function' ? o(m.belleza) : o}. Tema: ${p.tema}`; };
 
 export const CRITERIOS_GUION = {
+  obvia: 'Le dice algo a quien ya sabe qué tipo de negocio es. Una situación en la que se reconoce, una broma, una pregunta que divide opiniones, lo que dijo un cliente o un consejo que sirve pasan, aunque el producto sea común. No pasa si lo central es algo que se da por hecho en cualquier negocio como ese (que vende lo que vende, que se puede pedir y llevar, que se puede quedar ahí, que el vaso trae tapa, cuántas reseñas tiene, dónde está), si solo lee la lista de lo que vende, o si promete algo que no sabías y lo que da es eso.',
   objetivo: 'Cumple su OBJETIVO. No pasa si al terminar la persona se queda con otra cosa: promete contestar una duda y no la contesta (mandar a escribir para saberlo no es contestarla), o habla de algo que no tiene que ver con su tema.',
   gancho: 'La primera pantalla da un motivo para seguir viendo. Una pregunta, una situación conocida, una broma, un dato, un número, una opinión o algo a medio decir ya son un motivo. No pasa si es un saludo ("Bienvenidos a…"), solo el nombre del negocio o un lema que serviría para cualquiera ("Calidad y servicio").',
   una_idea: 'Las escenas van juntas. Una lista, una comparación, un recorrido por varios platillos o una historia con varios momentos SÍ son una sola idea. No pasa si una escena es de otro asunto (una vacante de trabajo a media publicación de comida) o contradice a otra.',
@@ -41,9 +42,9 @@ export const CRITERIOS_GUION = {
 /** Se pregunta aparte, sin enseñar la pantalla ni el texto: quien los ve completa solo lo que falta (30-dic-2026: 11 de 30 daban por leído lo que estaba en pantalla). */
 export const CRITERIO_VOZ = { voz_sola: 'La voz sola se entiende. Quien la oye sabe de quién o de qué se habla desde la primera frase y ninguna frase depende de algo que solo se ve. No pasa si contesta una pregunta que no se oyó ("Sí, y son seis servicios"), si dice "ella", "ese día", "esa que tienes" o "la mandas" sin haber dicho quién, qué día o qué cosa, si una frase es un pedazo suelto ("De la tarde. Es el día que cerramos más temprano") o si cuenta algo sin decir qué ("Los nombres se parecen"). No importa si es corta, si es una broma o si deja con ganas de saber más.' };
 /** Solo si ya hay otras escritas en el mes. */
-export const CRITERIO_DISTINTA = { distinta: 'No es la misma idea que otra de las OTRAS PUBLICACIONES DEL MES. No pasa si quien ya vio una de ellas sentiría que esta es la misma dicha con otras palabras: el mismo dato, la misma situación o la misma invitación como centro. Hablar del mismo producto, servicio u horario para contar otra cosa sí pasa.' };
+export const CRITERIO_DISTINTA = { distinta: 'No es la misma idea que otra de las OTRAS PUBLICACIONES DEL MES. No pasa si quien ya vio una de ellas sentiría que esta es la misma dicha con otras palabras: el mismo dato, el mismo servicio, la misma situación, la reseña de la misma persona o la misma invitación como centro. Hablar del mismo producto u horario para contar otra cosa sí pasa.' };
 /** Solo en los negocios del anuncio (ruta.js): de cada 22 videos, 9 fallaban porque la foto no enseñaba lo que se decía, y se notaba hasta verlo hecho. */
-export const CRITERIO_FOTO = { foto_escena: 'Lo que cada escena nombra es lo que enseña SU foto. No pasa si una escena nombra, en pantalla o en la voz, un platillo, bebida, producto o servicio concreto y la foto de esa escena es de otro. Las preguntas, invitaciones, bromas, horarios, ingredientes de lo que se ve y las escenas que dicen "solo texto" no cuentan.' };
+export const CRITERIO_FOTO = { foto_escena: 'Lo que cada escena nombra es lo que enseña SU foto. No pasa si una escena nombra, en pantalla o en la voz, un platillo, bebida, producto o servicio concreto y la foto de esa escena es de otro, o si dice que se ve algo (mucha luz, lleno de gente) y su foto enseña lo contrario. Las preguntas, invitaciones, bromas, horarios, ingredientes de lo que se ve y las escenas que dicen "solo texto" no cuentan.' };
 /** Solo si el dueño ya vio alguna y pidió algo. */
 export const CRITERIO_PEDIDO = { pedido: 'Respeta LO QUE PIDIÓ EL DUEÑO. No pasa si hace justo lo que pidió quitar o cambiar. Lo que no se puede ver en un guion (la voz, la música, los colores) o no viene al caso en esta publicación, no cuenta.' };
 export const CRITERIOS_PIEZA = {
@@ -68,7 +69,7 @@ const COMO = `Contesta un renglón por CADA criterio, con su clave:
 - cita: si no cumple, las palabras exactas que fallan, copiadas de la publicación.
 - falla: si no cumple, qué está mal y qué haría falta, en una frase corta.`;
 const esquema = (c, cuadros = 0) => ({ type: 'object', required: ['revision'], properties: { revision: { type: 'array', items: { type: 'object', required: ['criterio', 'cumple'], properties: { criterio: { type: 'string', enum: Object.keys(c) }, cumple: { type: 'boolean' }, cita: { type: 'string' }, falla: { type: 'string' }, ...(cuadros ? { cuadro: { type: 'number', description: `Si no cumple y se ve en un cuadro: cuál, de 1 a ${cuadros}` } } : {}) } } } } });
-const SEGUNDA = 'Otro revisor encontró estas fallas en una publicación y suele exagerar: marca bromas, listas y frases coloquiales que están bien. Tú decides. Lee la publicación completa, como la vería un cliente, y revisa cada falla contra lo que de verdad dice y muestra.\n- cierta: true solo si la falla está ahí y es tan clara que el dueño diría "así no la publiques". false si no está, si es cuestión de gustos, si solo podría ser mejor o si dudas.\n- lee: lo que de verdad dice o se ve en ese lugar, copiado letra por letra.';
+const SEGUNDA = 'Otro revisor encontró estas fallas en una publicación y suele exagerar: marca bromas, listas y frases coloquiales que están bien. Tú decides. Lee la publicación completa, como la vería un cliente, y revisa cada falla contra lo que de verdad dice y muestra.\n- cierta: true solo si la falla está ahí y es tan clara que el dueño diría "así no la publiques". false si no está, si es cuestión de gustos, si solo podría ser mejor o si dudas. La falla "obvia" no es cuestión de gustos: es cierta si lo central es algo que cualquiera da por hecho de un negocio así.\n- lee: lo que de verdad dice o se ve en ese lugar, copiado letra por letra.';
 const NO_SON = 'Los subtítulos salen de dos o tres palabras a la vez, así que una frase incompleta abajo es normal. Un cuadro a media transición, una palabra a medio aparecer y los bordes propios de un estilo (marco, polaroid, franjas de cine) tampoco son fallas.';
 /** La segunda lectura del guion la hace un modelo que razona más; es la que decide. Si no está, sigue el de siempre. */
 const DECIDE = () => process.env.MES_MODELO_REVISA || 'qwen4-max';
@@ -192,7 +193,7 @@ export function queToca(p, fallas, cual) {
 }
 /**
  * Rechazada: se corrige lo que falló, con la misma idea (p.corrige: qué y por qué; lo escribe generar.js, reescribe) o, si ya llegó al límite, no sale. `cual`: 'guion' | 'pieza'. Solo si
- * repite la idea de otra ("distinta") se escribe otra: ahí la idea sí es lo que falla. Con escribir=false solo se anota (se arregla sin tocar el guion).
+ * repite la idea de otra ("distinta") o no le dice nada a nadie ("obvia") se escribe otra: ahí la idea sí es lo que falla. Con escribir=false solo se anota (se arregla sin tocar el guion).
  * toca: qué partes del guion se pueden cambiar; si no se dice, sale de los motivos. Cambia p. → ¿se vuelve a escribir algo?
  */
 export function rechazar(p, motivos, cual, { escribir = true, fallas = fallasDe({ motivos }), toca = null } = {}) {
@@ -203,7 +204,7 @@ export function rechazar(p, motivos, cual, { escribir = true, fallas = fallasDe(
   p.motivo = `el revisor no la aprobó (${cual}, ${a[campo]} de ${tope}): ${motivos.join('; ')}`.slice(0, 400);
   if (a[campo] >= tope) { a.agotada = true; return false; }
   if (!escribir) return false;
-  const otra = fallas.some((f) => f.criterio === 'distinta');
+  const otra = fallas.some((f) => ['distinta', 'obvia'].includes(f.criterio)); // ahí la idea es lo que falla
   a.sigue = true; delete a.guion; delete a.de_antes; delete p.corrige;
   Object.assign(p, { estado: 'reescribir', nota: nota(p, motivos, otra), version: (p.version || 0) + 1, ...(otra ? { intentos: 0 } : { corrige: { cual, causa: a.causa, motivos, toca: toca || queToca(p, fallas, cual) } }), ...(p.fijo ? { queda: p.texto } : {}) });
   return true;

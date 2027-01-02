@@ -88,14 +88,15 @@ test('lo que ya está escrito cuenta para las cuotas y para no repetirse', () =>
   assert.equal(elegidas.length, 22); assert.ok(cuentaTipos(elegidas).producto <= 5, JSON.stringify(cuentaTipos(elegidas)));
   assert.ok(!elegidas.some((x) => x.tipo === 'producto' && PLATILLOS.slice(0, 8).includes(x.tema)), 'no repite los platillos que ya salieron');
 });
-test('el mismo servicio con otras palabras no pasa de dos publicaciones (Márago, 23-dic-2026: tres eran "para llevar")', async () => {
+// Eran dos hasta el 2-ene-2027: que se pueda pedir para llevar se da por hecho, y con una basta (reglas.js, SERVICIOS).
+test('el mismo servicio con otras palabras no se repite (Márago, 23-dic-2026: tres eran "para llevar")', async () => {
   const lleva = [['producto', 'Café para llevar'], ['ocasion', 'Café en el auto'], ['producto', 'Pedacito para llevar'], ['para_quien', 'El que va de paso']].map(([angulo, tema]) => idea({ angulo, tema, concreto: tema, idea: `${tema} y sigues tu día`, cita: 'Sí, preparamos pedidos para llevar', fotos: ['11'] }));
   assert.deepEqual(serviciosDe({ tema: 'Omelette', concreto: 'omelette', idea: 'también para llevar' }), [], 'mencionarlo de paso no cuenta');
   const todasLas = [...lleva, ...banco].map((x, i) => ({ n: i + 1, ...x })), { elegidas } = elegir(todasLas, m, { cuantas: 30 });
   for (const k of [0, 1, 2, 3, 4]) assert.ok(elegidas.filter((x) => serviciosDe(x).includes(k)).length <= 2, `servicio ${k}`);
-  assert.equal(elegidas.length, 30); assert.equal(elegidas.filter((x) => serviciosDe(x).includes(0)).length, 2);
-  const ya = lleva.slice(0, 2).map((x) => ({ angulo: x.angulo, tema: x.tema, fuente: { cita: x.cita }, escenas: [{ foto: '11', pantalla: 'x', voz: 'x' }], cta: {}, texto: 'x' }));
-  assert.ok(!elegir(todasLas, m, { cuantas: 28, previas: ya }).elegidas.some((x) => serviciosDe(x).includes(0)), 'las ya escritas cuentan');
+  assert.equal(elegidas.length, 30); assert.equal(elegidas.filter((x) => serviciosDe(x).includes(0)).length, 1);
+  const ya = lleva.slice(0, 1).map((x) => ({ angulo: x.angulo, tema: x.tema, fuente: { cita: x.cita }, escenas: [{ foto: '11', pantalla: 'x', voz: 'x' }], cta: {}, texto: 'x' }));
+  assert.ok(!elegir(todasLas, m, { cuantas: 29, previas: ya }).elegidas.some((x) => serviciosDe(x).includes(0)), 'las ya escritas cuentan');
 });
 test('"etiqueta a tu amiga" va dos veces al mes a lo más', () => {
   const l = ['tarde', 'indecisa', 'prisa', 'papas', 'fotos'].map((t, i) => ({ n: i + 1, ...idea({ angulo: 'etiqueta', tema: `quien ${t}`, concreto: t, idea: `etiqueta a quien ${t}` }) }));
@@ -189,10 +190,10 @@ test('lo que más gustó en sus redes pesa más, pero no pasa de una de cada tre
   const l = banco.map((x, i) => ({ n: i + 1, ...x, ...(i % 2 ? { inspirada: 'G1' } : {}) })), { elegidas } = elegir(l, m, { cuantas: 30 });
   assert.equal(elegidas.length, 30); assert.ok(elegidas.filter((x) => x.inspirada).length <= 10); assert.equal(calificar({ ...l[1], angulo: 'detalle' }, m).partes.giro, 25);
   let pidio = ''; assert.ok(ajustesDe({ ...m, formulas: [{ angulos: ['detalle'] }] }).angulos.detalle > ajustesDe(m).angulos.detalle, 'el estudio del giro sube sus ángulos'); assert.equal(AJUSTES.general.angulos.detalle, 0.6, 'sin tocar la tabla');
-  await proponer({ ...m, formulas: [{ id: 'S1', nombre: 'El veredicto', gancho: '¿[A] o [B]?', angulos: ['comparacion'] }], elogios: ['la atención'], dudas: [{ duda: '¿Hay terraza?', respuesta: 'tenemos mesas al aire libre' }], tono: { gustan: [{ id: 'G1', texto: 'El que no madruga también desayuna' }] } }, { pedir: async (o) => { pidio = o.contenido; assert.ok(o.schema.properties.ideas.items.properties.inspirada); return { data: { ideas: banco } }; } }); assert.match(pidio, /El veredicto: ¿\[A\] o \[B\]\?[\s\S]*- la atención[\s\S]*¿Hay terraza\? Respuesta en los datos[\s\S]*G1\. El que no madruga/);
+  await proponer({ ...m, formulas: [{ id: 'S1', nombre: 'El veredicto', gancho: '¿[A] o [B]?', angulos: ['comparacion'] }], elogios: ['la atención'], dudas: [{ duda: '¿Hay terraza?', respuesta: 'tenemos mesas al aire libre' }], tono: { gustan: [{ id: 'G1', texto: 'El que no madruga también desayuna' }] } }, { pedir: async (o) => { if (o.schema.properties.juicio) return { data: { juicio: [] } }; pidio = o.contenido; assert.ok(o.schema.properties.ideas.items.properties.inspirada); return { data: { ideas: banco } }; } }); assert.match(pidio, /El veredicto: ¿\[A\] o \[B\]\?[\s\S]*- la atención[\s\S]*¿Hay terraza\? Respuesta en los datos[\s\S]*G1\. El que no madruga/);
 });
 test('con las promociones confirmadas, que se escriben aparte, no se proponen más y cuentan en su cuota', async () => {
-  const con = { ...m, publicaciones: [{ red: 'facebook', fecha: '2026-12-01', texto: 'Todos los martes hay música' }] }, pide = async (x) => { let l = []; await proponer(x, { pedir: async (o) => { l = l.concat(o.schema.properties.ideas.items.properties.angulo.enum); return { data: { ideas: banco } }; } }); return l; };
+  const con = { ...m, publicaciones: [{ red: 'facebook', fecha: '2026-12-01', texto: 'Todos los martes hay música' }] }, pide = async (x) => { let l = []; await proponer(x, { pedir: async (o) => { if (o.schema.properties.juicio) return { data: { juicio: [] } }; l = l.concat(o.schema.properties.ideas.items.properties.angulo.enum); return { data: { ideas: banco } }; } }); return l; };
   assert.ok((await pide(con)).includes('promocion')); const l = await pide({ ...con, ofertas: [] }); assert.ok(!l.includes('promocion') && !l.includes('precio') && l.includes('evento'));
   const previas = [1, 2, 3].map((i) => ({ angulo: 'promocion', tema: `Oferta ${i}`, fuente: { cita: `oferta número ${i}` }, texto: 'x', escenas: [], cta: {} })), { elegidas } = elegir(banco.map((x, i) => ({ n: i + 1, ...x })), m, { cuantas: 27, previas });
   assert.ok(elegidas.filter((x) => x.tipo === 'oferta').length <= 3, 'con 3 ya escritas quedan pocas de oferta');
