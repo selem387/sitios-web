@@ -11,7 +11,7 @@ import { angulosConPeso } from './aprender.js';
 import { ANGULOS_SALON, DUDAS, EJEMPLOS, FOTO, GUION, paraSalon, PROMESAS_SALON, REVISOR } from './belleza.js';
 import { lineaLocal, revisarLocal, taparFecha } from './fechas_locales.js';
 import { POR_ETIQUETA, conAcentos, reglas, soloManda } from './reglas.js';
-import { lasMejores, paraDetalle, repartirFotos } from './ruta.js';
+import { lasMejores, queEnsenan, repartirFotos, repartirUna, unaSola } from './ruta.js';
 
 /** La lista que se pidió, aunque el modelo la mande como texto JSON o dentro de un objeto (pasó en producción el 22-dic-2026). */
 export function listaDe(data, campo) {
@@ -31,7 +31,7 @@ async function pedirLista(pedir, campo, opciones) {
 
 export const ANGULOS = {
   producto: 'un producto concreto y por qué se antoja', antojo: 'el momento del antojo', comparacion: 'elige entre dos productos (¿cuál eliges?)', pregunta: 'pregunta para que la gente comente',
-  resena: 'una reseña real de un cliente, con sus palabras', confianza: 'su calificación y cuántas reseñas tiene en Google', ambiente: 'qué se hace en el lugar: con quién, a qué hora, para qué', ubicacion: 'dónde está y cómo ubicarlo',
+  resena: 'una reseña real de un cliente, con sus palabras', confianza: 'en qué se fijan quienes ya fueron, según sus reseñas; su calificación solo de paso', ambiente: 'qué se hace en el lugar: con quién, a qué hora, para qué', ubicacion: 'qué tienes cerca cuando vas o cómo no perderte, no solo la dirección',
   horario: 'cuándo abre', para_quien: 'para quién es (familia, amigos, pareja)', ocasion: 'para qué ocasión sirve', diferenciador: 'lo que lo hace distinto', historia: 'su historia o quién está detrás',
   pregunta_frecuente: 'responde una duda de sus clientes', guia: 'guía para quien va por primera vez: lo que solo sabe quien ya fue', lista: 'tres razones o tres cosas que no se dan por hecho', etiqueta: 'etiqueta a alguien', detalle: 'un detalle de una foto que casi nadie nota',
   promocion: 'una promoción que el negocio publicó y sigue vigente', evento: 'un evento que el negocio publicó y sigue vigente', servicio: 'para llevar, a domicilio, reservar (solo si está en los datos): en qué momento te salva, no que existe', reto: 'reto o juego para la gente',
@@ -505,9 +505,10 @@ export async function corregir(p, m, { motivos = [], toca = { todo: true }, pedi
 
 /**
  * `ideas` (ideas.js): la fila de ideas ya calificadas; mientras haya, cada tanda escribe las que le tocan en lugar de escoger ángulo.
+ * cerca: qué fotos llevan las de al lado, cuando se escribe otra vez una de en medio.
  * Pide `cuantas` publicaciones (con `pesos`, más de los ángulos que mejor le han funcionado: aprender.js) y se queda con las que pasan la revisión del código y la de los hechos. Dos tandas a la vez, con ángulos distintos.
  */
-export async function escribir(m, { cuantas = 30, previas = [], pedir = pedirJSON, ahora = new Date(), log = () => {}, nota = '', texto = '', formato = '', vueltas: tope = 0, comprueba = comprobar, alGuardar = null, ideas = null, angulos: solo = null, encargo = '', pesos = null, rechazadas = [], parar = null, suyas = null } = {}) {
+export async function escribir(m, { cuantas = 30, previas = [], pedir = pedirJSON, ahora = new Date(), log = () => {}, nota = '', texto = '', formato = '', vueltas: tope = 0, comprueba = comprobar, alGuardar = null, ideas = null, angulos: solo = null, encargo = '', pesos = null, rechazadas = [], parar = null, suyas = null, cerca = null } = {}) {
   const buenas = [], uso = new Map(), rechazos = [];
   const contar = (p) => p.escenas.forEach((e) => uso.set(String(e.foto), (uso.get(String(e.foto)) || 0) + 1));
   previas.forEach(contar);
@@ -518,8 +519,8 @@ export async function escribir(m, { cuantas = 30, previas = [], pedir = pedirJSO
   const mat = textoMaterial(m), claves = (m.fecha_local ? ['fecha_local'] : solo || Object.keys(angulosDe(m)).filter((a) => a !== 'precio' && !(a === 'promocion' && m.ofertas))).filter((a) => (solo || !m.primeras || !DE_AVISO.has(a)) && (m.horarios || a !== 'horario') && (m.resenas.length || a !== 'resena') && (solo || m.publicaciones.length || !['promocion', 'evento'].includes(a)));
   // Con buenas fotos, a cada publicación se le dan las suyas antes de escribirla (ruta.js); las que no salen se le dan a la siguiente. suyas: ya vienen repartidas (fotos que llegaron después).
   // Con pocas, una sola para cada una.
-  const una = m.ruta === 'graficos', reparte = () => repartirFotos(una ? paraDetalle(m.fotos) : m.fotos, cuantas, { ya: una ? previas.map((p) => ({ escenas: (p.escenas || []).slice(0, 1) })) : previas, primera: Boolean(m.primeras), ...(una ? { porUna: 1 } : {}) });
-  const porDar = suyas ? suyas.map((x) => x.map(String).slice(0, una ? 1 : x.length)) : ['fotos', 'graficos'].includes(m.ruta) && !ideas && !texto ? reparte() : null;
+  const una = m.ruta === 'graficos', deQue = una && (encargo || m.fecha_local) ? queEnsenan(m.fotos, `${encargo} ${(m.ofertas || []).map((x) => x.texto).join(' ')}`) : [];
+  const porDar = suyas ? suyas.map((x) => x.map(String).slice(0, una ? 1 : x.length)) : ideas || texto ? null : una ? (unaSola(m.fotos) ? null : repartirUna(m.fotos, cuantas, { ya: previas, cerca, van: deQue })) : m.ruta === 'fotos' ? repartirFotos(m.fotos, cuantas, { ya: previas, primera: Boolean(m.primeras) }) : null;
   const carriles = cuantas >= 12 ? [claves.filter((_, i) => i % 2 === 0), claves.filter((_, i) => i % 2)] : [claves];
   const vueltas = tope || Math.ceil(cuantas / 3 / carriles.length) + 6;
   const carril = async (angulos) => {

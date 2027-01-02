@@ -72,6 +72,9 @@ export function espaciar(pubs, fijas = []) {
     const u = out.slice(-3), costo = (p) => u.reduce((t, q, i) => t + de(p).filter((f) => de(q).includes(f)).length * (i === u.length - 1 ? 6 : 2), 0) + (p.angulo && p.angulo === out.at(-1)?.angulo ? 5 : 0);
     out.push(quedan.splice(quedan.reduce((m, p, i) => (costo(p) < costo(quedan[m]) ? i : m), 0), 1)[0]);
   }
+  // Al final a veces quedan juntas dos con la misma foto: se cambia una de lugar con otra, si así ninguna queda junto a la suya.
+  const abre = (p) => (p?.ruta === 'graficos' && p.detalle !== false ? de(p)[0] : null), choca = (i) => i > 0 && i < out.length && abre(out[i]) && abre(out[i]) === abre(out[i - 1]), bien = (i) => !choca(i) && !choca(i + 1), cambia = (i, j) => { [out[i], out[j]] = [out[j], out[i]]; };
+  for (let i = Math.max(1, fijas.length); i < out.length; i++) if (choca(i)) for (let j = fijas.length; j < out.length; j++) { if (j === i) continue; const antes = bien(j); cambia(i, j); if (bien(i) && (bien(j) || !antes)) break; cambia(i, j); }
   return out.slice(fijas.length);
 }
 
@@ -82,16 +85,24 @@ export function paraDetalle(fotos) {
   const orden = lasMejores(fotos), b = orden.filter(buena), mas = orden.filter((f) => !b.includes(f) && plano(`${f.nombre} ${f.que}`) && !vacia(f));
   return b.length >= DISTANCIA ? b : b.length + mas.length ? [...b, ...mas] : orden.slice(0, 1);
 }
+/** Solo hay una: no se reparte antes. Cuando ya se sabe el orden del mes va en una sí y una no (ponerDetalle), así que todas se escriben como si la llevaran. */
+export const unaSola = (fotos) => paraDetalle(fotos).length < 2;
+/** Las que enseñan algo de lo que dice un texto, la que más primero. → [id] */
+export const queEnsenan = (fotos, t) => { const dice = raices({ nombre: t, que: '' }), v = (f) => [...raices(f)].filter((w) => dice.has(w)).length; return fotos.filter((f) => !vacia(f) && v(f)).sort((a, b) => v(b) - v(a)).map((f) => String(f.id)); };
+/** La de cada una de las que se van a escribir, de una en una. cerca: si se escribe otra vez una de en medio, las de sus vecinas: [{ id, pegada }]. → [[id], …] */
+export function repartirUna(fotos, cuantas, { ya = [], cerca = null, van = [] } = {}) {
+  const uso = new Map(), suya = (p) => (p.detalle === false ? null : String(p.escenas?.[0]?.foto)), l = ya.slice(-3).map(suya), out = []; for (const p of ya) uso.set(suya(p), (uso.get(suya(p)) || 0) + 1);
+  while (out.length < cuantas) { const id = fotoPara(fotos, { van, uso, ...(cerca && !out.length ? { cerca: cerca.map((x) => x.id), pegadas: cerca.filter((x) => x.pegada).map((x) => x.id) } : { cerca: l.slice(-3) }) }); out.push([id]); l.push(id); uso.set(id, (uso.get(id) || 0) + 1); }
+  return out;
+}
 /**
  * La foto de una publicación que todavía no se escribe. van: las que enseñan de lo que trata su idea, la que mejor va primero; si no hay, una del lugar o la que menos ha salido: su
- * frase se escribe para ella. uso: cuántas veces va cada una. cerca: las de las últimas. → id, o null si esta va sin foto (solo tiene una y la anterior ya la lleva)
+ * frase se escribe para ella. uso: cuántas veces va cada una. cerca: las de las últimas. → id
  */
-export function fotoPara(fotos, { van = [], uso = new Map(), cerca = [] } = {}) {
+export function fotoPara(fotos, { van = [], uso = new Map(), cerca = [], pegadas = cerca.slice(-1) } = {}) {
   const id = (f) => String(f.id), mias = van.map((x) => fotos.find((f) => id(f) === String(x))).filter(Boolean), l = mias.length ? mias : paraDetalle(fotos), veces = (f) => uso.get(id(f)) || 0;
-  const costo = (f) => veces(f) * 2 + (cerca.at(-1) === id(f) ? 6 : cerca.includes(id(f)) ? 3 : 0) + (mias.length ? mias.indexOf(f) + (buena(f) ? 0 : 2) : DE_LUGAR.test(plano(f.nombre)) ? -1 : 0);
-  // Con una sola foto, una sí y una no: la misma en todas se ve como un solo video.
-  if (!l.length || (paraDetalle(fotos).length === 1 && cerca.at(-1) === id(paraDetalle(fotos)[0]))) return null;
-  return id([...l].sort((a, b) => costo(a) - costo(b))[0]);
+  const costo = (f) => veces(f) * 2 + (pegadas.includes(id(f)) ? 9 : cerca.includes(id(f)) ? 4 : 0) + (mias.length ? mias.indexOf(f) + (buena(f) ? 0 : 2) : DE_LUGAR.test(plano(f.nombre)) ? -1 : 0);
+  return l.length ? id([...l].sort((a, b) => costo(a) - costo(b))[0]) : null;
 }
 /**
  * Ruta de pocas fotos: qué foto lleva cada publicación. Casi todas ya traen la suya, para la que se escribieron (p.detalle). Las que no, llevan una de lo que dicen o, si no hay, la que

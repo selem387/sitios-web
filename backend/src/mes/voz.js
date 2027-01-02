@@ -9,7 +9,8 @@ export function trabada(p, oido) {
 
 /* ---------------- El nombre del negocio (2-ene-2027) ----------------
  * En 11 de 27 videos de "Gertrudis Caffè" la voz decía algo como "Gertrude's": al ver "Caffè" leía el nombre entero en inglés. Quien hace la voz decide el idioma por cómo está
- * escrito, así que se le manda escrito en español y, en esa frase, se le dice cómo leerlo (plantillas.js). En pantalla y en el texto el nombre va siempre como es. */
+ * escrito, así que se le manda escrito en español y, en esa frase, se le dice cómo leerlo (plantillas.js). En pantalla
+ * y en el texto el nombre va siempre como es; donde la voz también se pinta de subtítulo (video_spec), se le manda como es y solo se le dice cómo leerlo. */
 const llano = (t) => String(t || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
 const ACENTO = { à: 'á', è: 'é', ì: 'í', ò: 'ó', ù: 'ú', â: 'á', ê: 'é', î: 'í', ô: 'ó', û: 'ú' }, AGUDO = /[àèìòùâêîôû]/i;
 /** "Caffè" → "Café", "Trattoria" → "Tratoria". Lo que está en inglés se queda ("Coffee"): así se dice. */
@@ -18,7 +19,7 @@ export function enEspanol(w) {
   return marca || (/([bfmpt])\1/i.test(x) && /[aio]$/i.test(x)) || /^caffe$/i.test(x) ? x.replace(/([bcfmpt])\1/gi, '$1').replace(/^(caf)e$/i, '$1é') : x;
 }
 /** Algo de su nombre no parece español: a esa frase se le dice en qué idioma va. */
-const OTRO = /[àèìòùâêîôûäëïöç]|([bfmpst])\1|[kw]|sh|th|oo|ee|ck|ph|['’]s?\b|(?:ing|ry|ty|ly|ght|and)\b/i;
+const OTRO = /[àèìòùâêîôûäëïöç]|([bfmpst])\1|[kw]|sh|th|oo|ee|ck|ph|eau|oulang|['’]|(?:ing|ry|ty|ly|ght|and)(?!\p{L})|(?<!\p{L})(?:x(?![aeiouáéíóú])|(?:le|les|chez|du|petit\p{L}*|patisserie|bistro|ristorante|gelato)(?!\p{L}))/iu;
 export const pareceDeOtro = (nombre) => OTRO.test(String(nombre || ''));
 const partes = (nombre) => String(nombre || '').match(/[\p{L}\p{N}]+/gu) || [];
 const COMUNES = /^(el|la|los|las|de|del|y|and|the|cafe|caffe|cafeteria|coffee|restaurante|restaurant|ristorante|trattoria|salon|estetica|barberia|barber|bar|cocina|casa|taqueria|tacos|pizzeria|pizza|panaderia|pasteleria|burger|hamburguesas|studio|estudio|beauty|spa|doña|don|san|santa|shop|house|grill|bakery)$/;
@@ -27,9 +28,14 @@ export const loSuyo = (nombre) => partes(nombre).filter((w) => w.length > 3 && !
 /** La frase como se le manda a la voz: si dice su nombre, escrito como se lee en español. */
 export function conSuNombre(voz, nombre) {
   const por = new Map(partes(nombre).filter((w) => enEspanol(w) !== w).map((w) => [llano(w), w]));
-  return por.size ? String(voz || '').replace(/[\p{L}\p{N}]+/gu, (w) => (por.has(llano(w)) ? enEspanol(AGUDO.test(w) ? w : por.get(llano(w))) : w)) : String(voz || '');
+  return por.size ? String(voz || '').replace(/[\p{L}\p{N}]+/gu, (w) => (/^\p{Lu}/u.test(w) && por.has(llano(w)) ? enEspanol(AGUDO.test(w) ? w : por.get(llano(w))) : w)) : String(voz || '');
 }
-export const loNombra = (voz, nombre) => { const t = new Set(partes(voz).map(llano)), l = loSuyo(nombre); return (l.length ? l : partes(nombre).filter((w) => w.length > 3)).some((w) => t.has(llano(w))); };
+export const loNombra = (voz, nombre) => { const t = new Set(partes(voz).map(llano)), l = loSuyo(nombre); return (l.length ? l : partes(nombre).filter((w) => w.length > 2)).some((w) => t.has(llano(w))); };
+/**
+ * ¿Se graba otra vez por su nombre? Cada vez es otro video pagado. Hasta dos por negocio mientras ninguna segunda toma lo haya dicho bien: si no se arregla, es cómo lo escribe quien
+ * transcribe. Si sí sirve, hasta cuatro. Se cuenta con lo que quedó en cada publicación (nombre_otra: 'va' | 'bien' | 'mal'), así que un reinicio no empieza de cero.
+ */
+export const puedeRepetirNombre = (pubs) => { const l = (pubs || []).map((p) => p.nombre_otra).filter(Boolean); return l.length < (l.includes('bien') ? 4 : 2); };
 /** Cómo suena, más o menos: "Gertrúdis" y "jertrudis" son lo mismo; "Gertrude's" no. */
 const suena = (t) => llano(t).replace(/['’]/g, '').replace(/h/g, '').replace(/v/g, 'b').replace(/ll/g, 'y').replace(/g(?=[ei])/g, 'j').replace(/z|c(?=[ei])/g, 's').replace(/qu|k|c/g, 'k').replace(/y\b/g, 'i').replace(/(.)\1/g, '$1');
 const distancia = (a, b) => { let f = Array.from({ length: b.length + 1 }, (_, i) => i); for (let i = 1; i <= a.length; i++) { const g = [i]; for (let j = 1; j <= b.length; j++) g[j] = Math.min(f[j] + 1, g[j - 1] + 1, f[j - 1] + (a[i - 1] === b[j - 1] ? 0 : 1)); f = g; } return f[b.length]; };

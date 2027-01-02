@@ -175,9 +175,9 @@ function deTexto(p, f, m, { c, voz, foto }) {
   return solo ? { tipo: 'retencion', cuerpo: { perfil: f.perfil, etiqueta: false, ...cuerpo } } : { tipo: 'motion', cuerpo };
 }
 export function armarPieza(q, clave, m, { colores, voz } = {}) {
-  const suya = (t) => conSuNombre(horasDichas(t), m.nombre), nombra = pareceDeOtro(m.nombre) ? [...q.escenas.map((e, i) => [i, e.voz]), ['cta', q.cta?.voz]].filter(([, v]) => loNombra(v, m.nombre)).map(([k]) => k) : [];
+  const f = porClave.get(clave), pintada = !['grafico', 'motion'].includes(f.tipo), suya = (t) => (pintada ? horasDichas(t) : conSuNombre(horasDichas(t), m.nombre)), nombra = pareceDeOtro(m.nombre) ? [...q.escenas.map((e, i) => [i, e.voz]), ['cta', q.cta?.voz]].filter(([, v]) => loNombra(v, m.nombre)).map(([k]) => k) : [];
   const p = { ...q, escenas: q.escenas.map((e) => ({ ...e, voz: suya(e.voz) })), cta: { ...q.cta, voz: suya(q.cta?.voz) }, nombra, seDice: conSuNombre(conY(m.nombre), m.nombre) };
-  const f = porClave.get(clave), c = coloresVideo(colores), fotos = new Map(m.fotos.map((x) => [x.id, x]));
+  const c = coloresVideo(colores), fotos = new Map(m.fotos.map((x) => [x.id, x]));
   const url = (id, i = 0) => comoSale(p.escenas[i]?.foto === id ? conEncuadre(fotos.get(id), p.escenas[i]) : fotos.get(id), clave, i)?.url;
   if (f.tipo === 'grafico') return deTexto(p, f, m, { c, voz, foto: url });
   const contacto = contactoDe(p, m);

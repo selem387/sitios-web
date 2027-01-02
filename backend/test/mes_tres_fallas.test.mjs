@@ -6,14 +6,15 @@ import * as R from '../src/mes/ruta.js';
 import * as V from '../src/mes/voz.js';
 import { armarPieza } from '../src/mes/plantillas.js';
 import { corregir, escribir } from '../src/mes/guion.js';
-import { elegir, fila, marcarObvias, proponer } from '../src/mes/ideas.js';
-import { BASICAS, mismaPersona, obvia, reglas } from '../src/mes/reglas.js';
+import { elegir, fila, marcarObvias, noSirve, proponer } from '../src/mes/ideas.js';
+import { BASICAS, deQueServicio, mismaPersona, obvia, reglas, SERVICIOS } from '../src/mes/reglas.js';
+import { racha } from '../src/mes/arreglo.js';
 import { anotacion, CRITERIOS_GUION, rechazar } from '../src/mes/revisor.js';
 
 const f = (id, nombre, que, x = {}) => ({ id, nombre, que, url: `https://x.mx/${id}.jpg`, ancho: 1080, alto: 1920, ...x });
 const FOTOS = [f('1', 'canasta de papas fritas', 'papas fritas y un croissant'), f('2', 'matcha con hielo', 'vaso verde con hielo'), f('3', 'vaso de café con capa blanca', 'café frío con espuma blanca arriba'), f('4', 'galleta con malvavisco', 'galleta abierta', { ancho: 1200, alto: 900 }),
   f('5', 'matcha con leche', 'una mano sostiene el vaso'), f('6', 'interior del café', 'mesas de madera con poca luz')];
-const cafe = (x = {}) => ({ nombre: 'Gertrudis Caffè', giro: 'Cafetería', fotos: FOTOS, productos: [{ nombre: 'Matcha latte' }, { nombre: 'Papas fritas' }], resenas: [{ nombre: 'Daniela R', texto: 'Un lugar lindo para trabajar con buena luz' }, { nombre: 'Omar', texto: 'El matcha es mi favorito de la zona' }], preguntas: [], publicaciones: [], redes: {}, direccion: {}, ruta: 'graficos', ...x });
+const cafe = (x = {}) => ({ nombre: 'Gertrudis Caffè', giro: 'Cafetería', fotos: FOTOS, productos: [{ nombre: 'Matcha latte' }, { nombre: 'Papas fritas' }], resenas: [{ nombre: 'Lucrecia R', texto: 'Un lugar lindo para trabajar con buena luz' }, { nombre: 'Beltrán', texto: 'El matcha es mi favorito de la zona' }], preguntas: [], publicaciones: [], redes: {}, direccion: {}, ruta: 'graficos', ...x });
 const pub = (x = {}) => ({ n: 1, angulo: 'producto', tema: 'x', fuente: { cita: 'Matcha latte' }, ruta: 'graficos', escenas: [{ foto: '1', pantalla: 'Uno', voz: 'Una frase.' }, { foto: '1', pantalla: 'Dos', voz: 'Otra frase.' }], cta: { titulo: 'Ven', accion: 'Escríbenos', voz: 'Aquí te esperamos.' }, texto: 'Texto', ...x });
 const dice = (...voces) => pub({ escenas: voces.map((voz) => ({ foto: '1', pantalla: 'Hoy', voz })) });
 
@@ -32,9 +33,19 @@ test('la foto se escoge antes de escribir: quien escribe sabe cuál es y la publ
   for (const n of [1, 2, 3]) { const p = q.ligar(pub(), n, t); assert.equal(p.detalle, true); assert.ok(p.escenas.every((e) => e.foto === de(n)[1])); }
   q.cerrar(t, [{ idea: { n: 2 } }, { idea: { n: 3 } }], [], []); assert.equal(/su foto: (\d+)/.exec(q.encargo(q.tomar(1)))[1], de(1)[1], 'al intentarla otra vez sigue siendo la misma');
 });
-test('con una sola foto va en una sí y una no, también al repartirlas antes de escribir', () => {
-  const l = Array.from({ length: 6 }, (_, i) => ({ n: i + 1, angulo: 'pregunta', tipo: 'compartir', tema: `tema ${'abcdef'[i]}`, idea: 'x', concreto: '', cita: 'x', fotos: [], puntos: 1 })), q = fila({ elegidas: l, reservas: [] }, cafe({ fotos: [FOTOS[1]] })), dicho = [...q.encargo(q.tomar(6, 6)).matchAll(/su foto: \d+|sin foto: toda/g)].map(([x]) => x[1]);
-  assert.deepEqual(dicho, ['u', 'i', 'u', 'i', 'u', 'i']);
+test('con una sola foto todas se escriben para ella y, ya con su orden, va en una sí y una no', () => {
+  const m = cafe({ fotos: [FOTOS[1]] }), l = Array.from({ length: 6 }, (_, i) => ({ n: i + 1, angulo: 'pregunta', tipo: 'compartir', tema: `tema ${'abcdef'[i]}`, idea: 'x', concreto: '', cita: 'x', fotos: [], puntos: 1 })), q = fila({ elegidas: l, reservas: [] }, m), t = q.tomar(6, 6);
+  assert.equal([...q.encargo(t).matchAll(/su foto: 2 /g)].length, 6); const ps = t.map((x) => q.ligar(pub({ escenas: pub().escenas.map((e) => ({ ...e, foto: '2' })) }), x.n, t)); assert.ok(ps.every((p) => p.detalle === undefined)); R.ponerDetalle(ps, m.fotos); assert.deepEqual(ps.map((p) => p.detalle), [true, false, true, false, true, false]);
+  assert.deepEqual(noSirve({ angulo: 'producto', tema: 'matcha contra café', idea: 'dos en la misma mesa', concreto: 'matcha', cita: 'Matcha latte' }, m), [], 'con una foto sus ideas también se califican');
+});
+test('con una buena y otras no tanto se usan todas; las que se escriben otra vez no llevan la de al lado, y una promoción lleva la de lo suyo', () => {
+  const l = [FOTOS[1], ...[FOTOS[0], FOTOS[2], FOTOS[3], FOTOS[4]].map((x) => ({ ...x, ancho: 1200, alto: 800 }))], van = R.repartirUna(l, 30).flat(); for (let i = 1; i < 30; i++) assert.notEqual(van[i], van[i - 1]); assert.equal(new Set(van).size, 5);
+  for (const [a, b] of [['1', '2'], ['3', '5'], ['4', '1']]) assert.ok(![a, b].includes(R.repartirUna(l, 1, { cerca: [{ id: a, pegada: true }, { id: b, pegada: true }] })[0][0]));
+  assert.equal(R.repartirUna(l, 1, { van: R.queEnsenan(l, 'De una promoción: galleta al dos por uno') })[0][0], '4');
+});
+test('al ordenar el mes no quedan juntas dos con la misma foto, tampoco al final', () => {
+  for (let k = 0; k < 40; k++) { let x = 7 + k * 31; const r = () => (x = (x * 16807) % 2147483647) / 2147483647, ids = [...Array(9).fill('1'), ...Array(7).fill('2'), ...Array(6).fill('3'), ...Array(5).fill('5'), ...Array(3).fill('6')].sort(() => r() - 0.5), o = R.espaciar(ids.map((foto, i) => pub({ n: i, angulo: ['producto', 'pregunta', 'resena'][i % 3], detalle: true, escenas: pub().escenas.map((e) => ({ ...e, foto })) })));
+    assert.equal(o.length, 30); assert.equal(new Set(o.map((p) => p.n)).size, 30); for (let i = 1; i < 30; i++) assert.notEqual(o[i].escenas[0].foto, o[i - 1].escenas[0].foto, `${k}: ${i}`); }
 });
 test('sin ideas de por medio (una que se escribe otra vez) también se le dice su foto y se queda con ella', async () => {
   let vio; const r = await escribir(cafe(), { cuantas: 1, vueltas: 1, previas: [], comprueba: async (ps) => ({ buenas: ps, rechazos: [] }), pedir: async (o) => { vio = o; return { data: { publicaciones: [{ angulo: 'producto', tema: 'matcha contra café', fuente: { cita: 'Matcha latte' }, escenas: [{ foto: '99', pantalla: '¿De qué *lado* estás?', voz: 'En cada mesa hay alguien que defiende el matcha.' }, { foto: '', pantalla: 'El otro *ni lo huele*', voz: 'Y enfrente, alguien que no suelta su café.' }], cta: { titulo: 'Trae a tu rival', accion: 'Ven hoy', voz: 'Aquí caben los dos.' }, texto: 'Hay amistades que sobreviven a todo menos a pedir la bebida equivocada. Nosotros no tomamos partido: servimos las dos cosas y vemos qué pasa en la mesa.\n\n¿Tú de qué lado estás?\n\n#matcha #cafe' }] } }; } });
@@ -54,8 +65,8 @@ test('"para llevar", "comer ahí", las reseñas que tiene y la dirección: una d
   assert.ok(reglas(pub({ tema: 'pedir para llevar' }), cafe(), { previas: van }).some((x) => /para llevar/.test(x))); assert.ok(!reglas(pub({ tema: 'dos por uno para llevar', angulo: 'promocion' }), cafe(), { previas: van }).some((x) => /se puede pedir/.test(x)), 'una promoción confirmada no es un aviso');
 });
 test('la misma persona no sale en tres, aunque la cuenten con otras palabras', () => {
-  const d = (t) => pub({ texto: t }), van = [d('Daniela vino a trabajar.'), d('Lo que vio Daniela desde su mesa.')];
-  assert.match(mismaPersona(d('La tarde de Daniela.'), cafe(), van)[0], /Daniela/); assert.deepEqual(mismaPersona(d('Omar y su matcha.'), cafe(), van), []); assert.deepEqual(mismaPersona(d('La tarde de Daniela.'), cafe({ resenas: [{ nombre: 'Daniela R', texto: 'a' }, { nombre: 'Daniela T', texto: 'b' }] }), van), [], 'son dos que se llaman igual');
+  const d = (t) => pub({ texto: t }), van = [d('Lucrecia vino a trabajar.'), d('Lo que vio Lucrecia desde su mesa.')];
+  assert.match(mismaPersona(d('La tarde de Lucrecia.'), cafe(), van)[0], /Lucrecia/); assert.deepEqual(mismaPersona(d('Beltrán y su matcha.'), cafe(), van), []); assert.deepEqual(mismaPersona(d('La tarde de Lucrecia.'), cafe({ resenas: [{ nombre: 'Lucrecia R', texto: 'a' }, { nombre: 'Lucrecia T', texto: 'b' }] }), van), [], 'son dos que se llaman igual');
 });
 test('el mismo asunto con otras palabras va dos veces; de un producto sí salen más', () => {
   const l = [...['luz para estudiar', 'oficina con luz', 'ventana y luz bonita'].map((t, i) => idea(i + 1, t, { angulo: ['ambiente', 'ocasion', 'para_quien'][i] })), ...['matcha contra café', 'matcha de mañana', 'primer matcha'].map((t, i) => idea(i + 4, t, { angulo: ['comparacion', 'producto', 'guia'][i] })), idea(7, 'suegra difícil', { angulo: 'etiqueta' }), idea(8, 'lunes eterno', { angulo: 'ocasion' })], van = elegir(l, cafe(), { cuantas: 7 }).elegidas.map((x) => x.n);
@@ -75,11 +86,23 @@ test('si el revisor la ve obvia se escribe otra idea, no la misma corregida', ()
   assert.ok(CRITERIOS_GUION.obvia); const p = pub({ objetivo: 'o' }); anotacion(p); assert.equal(rechazar(p, ['obvia: solo dice que se puede llevar'], 'guion'), true); assert.equal(p.estado, 'reescribir'); assert.equal(p.corrige, undefined); assert.match(p.nota, /Escribe otra que lo cumpla/);
 });
 
+test('un nombre que también es palabra, o el del negocio, no cuenta como la misma persona', () => {
+  const d = (t) => pub({ texto: t }), m = cafe({ nombre: 'Gertrudis Caffè', resenas: [{ nombre: 'Gertrudis M', texto: 'a' }, { nombre: 'Dulce', texto: 'b' }, { nombre: 'Google user', texto: 'c' }] }), van = ['En Gertrudis Caffè hay algo dulce. Dulce final.', 'Gertrudis y su pan dulce.', 'Otra de Gertrudis Caffè con dulce de leche.'].map(d);
+  assert.deepEqual(mismaPersona(d('Dulce o salado. En Gertrudis Caffè hay pan dulce.'), m, van), []); assert.match(mismaPersona(d('Lo que escribió Dulce.'), m, ['Lo dijo Dulce ayer.', 'Según Dulce, sí.'].map(d))[0], /Dulce/);
+});
+test('lo que se parece a un servicio pero no lo es no cuenta', () => {
+  for (const t of ['dónde está el truco de la salsa', 'entregas el reporte y vienes', 'llega a tu casa con hambre', 'la dirección que toma tu día', 'matcha contra café']) assert.deepEqual(deQueServicio(t).filter((i) => SERVICIOS[i].basica), [], t);
+  for (const t of ['llévatelo', 'pedir y llevar', 'vaso con tapa', 'quedarse a comer aquí', 'servicio a domicilio', 'entregas a domicilio', 'la dirección completa', 'cómo llegar']) assert.equal(deQueServicio(t).filter((i) => SERVICIOS[i].basica).length, 1, t);
+});
+test('tres ideas obvias seguidas no detienen al negocio; tres guiones con la misma falla sí', () => {
+  const l = (que) => [1, 2, 3].map((n) => ({ n, estado: 'apartada', motivo: `el revisor no la aprobó (guion, 3 de 3): ${que}`, apartada: { causa: 'guion', detalle: 'x', en: `2027-01-02T00:0${n}:00Z` } })); assert.equal(racha(l('obvia: lee el menú')), null); assert.equal(racha(l('se_entiende: cortada')).causa, 'guion');
+});
+
 /* ---------------- 3. La voz ---------------- */
 test('a la voz le llega su nombre escrito en español y cómo leerlo; en pantalla y en el cierre va como es', () => {
   const p = pub({ detalle: true, escenas: [{ foto: '2', pantalla: 'En *Gertrudis Caffè*', voz: 'En Gertrudis Caffè el matcha divide familias.' }, { foto: '2', pantalla: 'Dos', voz: 'Nadie cede.' }, { foto: '2', pantalla: 'Tres', voz: 'Ni en la segunda ronda.' }] }), m = { ...cafe(), whatsapp: '9990000000' };
   for (const clave of ['graf_letrero', 'graf_ritmo', 'elegante', 'motion_rustica']) {
-    const { cuerpo } = armarPieza({ ...p, detalle: clave !== 'graf_ritmo' }, clave, m, { voz: 'v' }), [a, b] = cuerpo.escenas; assert.equal(a.locucion, 'En Gertrudis Café el matcha divide familias.', clave);
+    const { cuerpo } = armarPieza({ ...p, detalle: clave !== 'graf_ritmo' }, clave, m, { voz: 'v' }), [a, b] = cuerpo.escenas; assert.equal(a.locucion, `En Gertrudis ${clave === 'elegante' ? 'Caffè' : 'Café'} el matcha divide familias.`, `${clave}: donde la voz se pinta de subtítulo, su nombre va como es`);
     assert.match(a.emocion, /español de México, también "Gertrudis Café"/); assert.ok(a.emocion.length <= 80); assert.equal(b.emocion, undefined); assert.match(a.texto || a.texto_pantalla, /Caffè/); assert.ok(JSON.stringify(cuerpo.marca).includes('Caffè') || cuerpo.negocio?.nombre === 'Gertrudis Caffè');
   }
   const tomas = [0, 1, 2].map((k) => armarPieza({ ...p, tomas: { 0: k } }, 'graf_letrero', m, { voz: 'v' }).cuerpo.escenas[0].emocion); assert.equal(new Set(tomas).size, 3, 'cada toma se graba de nuevo'); assert.ok(tomas.every((x) => x.length <= 80));
@@ -97,11 +120,14 @@ test('se nota cuando su nombre se oyó de otra forma, y no se confunde con cómo
   for (const bien of ['En Gertrudis Cafe hay lugar. Ven con calma.', 'En Jertrudis Café hay lugar.', 'En gertrúdis hay lugar', 'hay lugar, ven con calma', '', null]) assert.equal(V.nombreMal(p, n, bien), null, String(bien));
   assert.equal(V.nombreMal(pub(), n, "Gertrude's"), null, 'si no lo nombra no hay nada que oír'); assert.equal(V.nombreMal(p, 'Café', 'x'), null); assert.equal(V.nombreMal(p, undefined, 'x'), null);
 });
-test('si la voz lo dijo mal se graba otra vez solo esa frase, una vez; si se sigue oyendo igual ya no se paga otro video en ese negocio', async () => {
+test('si la voz lo dijo mal se graba otra vez solo esa frase, una vez; si no se arregla, en ese negocio se paga cuando mucho otra, y queda anotado', async () => {
   const { revisarUna } = await import('../src/mes/generar.js'), m = cafe(), si = { aprobada: true, motivos: [], fallas: [], guion: false }, oyo = "En Gertrude's Café el matcha divide familias. Nadie cede. Aquí te esperamos.";
   const deps = { bajar: async () => {}, revisarVideo: async () => ({ ok: true, motivos: [], cuadros: ['/x'] }), mirar: async () => ({ ok: true, motivos: [] }), revisarPieza: async () => si, guardarImagen: async () => 'https://x.mx/p.jpg', oir: async () => oyo };
-  const nueva = (n) => ({ ...pub({ n, formato: 'graf_letrero', detalle: true, intentos: 1, escenas: [{ foto: '2', pantalla: 'x', voz: 'En Gertrudis Caffè el matcha divide familias.' }, { foto: '2', pantalla: 'y', voz: 'Nadie cede.' }] }), en_revision: { url: 'https://p.mx/1.mp4' } }), ver = (p) => revisarUna({ nombre: m.nombre }, p, m, { deps, estricta: true });
-  const p = nueva(1); await ver(p); assert.equal(p.estado, 'pendiente'); assert.deepEqual(p.tomas, { 0: 1 }, 'solo la frase que lo dice'); assert.match(p.motivo, /Gertrude's.*Gertrudis/); assert.ok(!p.corrige, 'el guion no se toca');
-  Object.assign(p, { intentos: 2, en_revision: { url: 'https://p.mx/2.mp4' } }); await ver(p); assert.equal(p.estado, 'lista'); assert.equal(m.nombre_terco, true);
-  const q = nueva(2); await ver(q); assert.equal(q.estado, 'lista'); assert.equal(q.tomas, undefined);
+  const nueva = (n) => ({ ...pub({ n, formato: 'graf_letrero', detalle: true, intentos: 1, escenas: [{ foto: '2', pantalla: 'x', voz: 'En Gertrudis Caffè el matcha divide familias.' }, { foto: '2', pantalla: 'y', voz: 'Nadie cede.' }] }), en_revision: { url: 'https://p.mx/1.mp4' } }), todas = Array.from({ length: 8 }, (_, i) => nueva(i + 1)), ver = (p, d = deps) => revisarUna({ nombre: m.nombre }, p, m, { deps: d, estricta: true, todas }), [p, q, o] = todas;
+  await ver(p); assert.equal(p.estado, 'pendiente'); assert.deepEqual(p.tomas, { 0: 1 }, 'solo la frase que lo dice'); assert.match(p.motivo, /Gertrude's.*Gertrudis/); assert.ok(!p.corrige, 'el guion no se toca');
+  await ver(q); assert.equal(q.estado, 'pendiente'); await ver(o); assert.equal(o.estado, 'lista', 'las que se revisan antes de la segunda toma también cuentan'); assert.match(o.aviso, /por revisar: la voz dice "Gertrude's"/);
+  Object.assign(p, { intentos: 2, en_revision: { url: 'https://p.mx/2.mp4' } }); await ver(p); assert.equal(p.estado, 'lista'); assert.equal(p.nombre_otra, 'mal'); await ver(todas[3]); assert.equal(todas[3].estado, 'lista');
+  // Si la segunda toma sí lo dijo bien, vale la pena en otras; nunca en más de cuatro.
+  Object.assign(q, { intentos: 2, en_revision: { url: 'https://p.mx/2.mp4' } }); await ver(q, { ...deps, oir: async () => oyo.replace("Gertrude's", 'Gertrudis') }); assert.deepEqual([q.estado, q.nombre_otra, q.aviso], ['lista', 'bien', null]);
+  for (const x of todas.slice(4)) await ver(x); assert.deepEqual(todas.slice(4).map((x) => x.estado), ['pendiente', 'pendiente', 'lista', 'lista']);
 });

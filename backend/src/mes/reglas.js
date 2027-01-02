@@ -118,14 +118,14 @@ export function sinRespuesta(p) {
  * obvio". Se mira de qué trata, no lo que menciona de paso. `tope`: cuántas al mes de cada cosa; las básicas, además, no pasan de BASICAS entre todas.
  */
 export const SERVICIOS = [
-  { re: /\b(para llevar|llevartel[oa]|llevarsel[oa]|de paso|en el auto|en el coche|sin bajarse)\b/, tope: 1, basica: 'que se puede pedir para llevar' },
+  { re: /\b(para llevar|pedir y llevar|llevar?tel[oa]|llevarsel[oa]|vaso con tapa|tapa y popote|de paso|en el auto|en el coche|sin bajarse)\b/, tope: 1, basica: 'que se puede pedir para llevar' },
   { re: /\b(terraza|aire libre|patio|jardin)\b/, tope: 2 },
   { re: /\b(abre|abrimos|abierto|cerramos|horario|de noche|medianoche|deshoras|temprano|madrug\w*)\b/, tope: 2 },
-  { re: /\b(domicilio|a tu casa|entregas?|repartidor)\b/, tope: 1, basica: 'que lleva a domicilio' },
+  { re: /\b(domicilio|(hasta|lleva(mos)?|envia(mos)?|entrega(mos)?)( \w+)? (a )?tu casa|hacemos (entregas|envios)|(entregas|envios?) a|repartidor)\b/, tope: 1, basica: 'que lleva a domicilio' },
   { re: /\b(estaciona\w*)\b/, tope: 1, basica: 'que hay dónde estacionarse' },
-  { re: /\b((para )?comer (ahi|aqui|en el (lugar|local))|(consumo|consumir|servicio|sentarse|quedarse) (ahi|aqui|en (el |la )?(lugar|local|sitio|mesa)))\b/, tope: 1, basica: 'que se puede comer ahí' },
+  { re: /\b((para |quedarse a |quedarte a )?comer (ahi|aqui|en el (lugar|local))|(consumo|consumir|servicio|sentarse|quedarse) (ahi|aqui|en (el |la )?(lugar|local|sitio|mesa)))\b/, tope: 1, basica: 'que se puede comer ahí' },
   { re: /\b(\d+ (resenas|opiniones|estrellas)|(resenas|estrellas|calificacion) (en|de) google|cuantas resenas)\b/, tope: 1, basica: 'cuántas reseñas tiene' },
-  { re: /\b(direccion|como llegar|donde (esta|estan|estamos|queda|encontrarnos)|ubicacion|nuestra ubicacion)\b/, tope: 1, basica: 'dónde está' },
+  { re: /\b((nuestra|la) direccion( completa)?$|direccion (completa|del|exacta)|como llegar|donde (estamos|queda|quedamos|encontrarnos)|ubicacion)\b/, tope: 1, basica: 'dónde está' },
 ];
 export const BASICAS = 3;
 /** De cuáles de esas cosas trata un texto. → [número en SERVICIOS] */
@@ -140,10 +140,12 @@ export function obvia(p, previas = []) {
 }
 /** La reseña de una misma clienta salió en tres, contada con otras palabras. Solo si no hay dos clientes que se llamen igual. → [motivos] */
 export const POR_PERSONA = 2;
-const todoDe = (p) => ` ${norm([p.texto, ...(p.escenas || []).flatMap((e) => [e.pantalla, e.voz]), p.cta?.titulo, p.cta?.voz].join(' '))} `;
+/** Nombres que también son palabras, o que no son de nadie: solo cuentan con mayúscula a media frase. */
+const TAMBIEN_PALABRA = new Set('dulce rosa blanca blanco alma esperanza gloria pilar cielo perla flor alba clara paloma estrella linda bella concepcion consuelo socorro milagros mercedes angel leon moreno google user usuario cliente cafe coffee todo comida lover food guia local guide buen buena'.split(' '));
+const nombraA = (p, x) => [p.texto, ...(p.escenas || []).flatMap((e) => [e.pantalla, e.voz]), p.cta?.titulo, p.cta?.voz].some((t) => String(t || '').replace(/\*/g, '').split(/[.!?…:\n]+["”»]?\s*/).some((f) => f.split(/[^\p{L}]+/u).filter(Boolean).some((w, i) => norm(w) === x && /^\p{Lu}/u.test(w) && (i > 0 || !TAMBIEN_PALABRA.has(x)))));
 export function mismaPersona(p, m = {}, previas = []) {
-  const nombres = (m.resenas || []).map((r) => norm(r.nombre).split(' ')[0]).filter((x, i, l) => x.length > 3 && l.filter((y) => y === x).length === 1), t = todoDe(p);
-  const cual = nombres.find((x) => t.includes(` ${x} `) && previas.filter((y) => todoDe(y).includes(` ${x} `)).length >= POR_PERSONA);
+  const nombres = (m.resenas || []).map((r) => norm(r.nombre).split(' ')[0]).filter((x, i, l) => x.length > 3 && l.filter((y) => y === x).length === 1 && !norm(`${m.nombre || ''} ${m.giro || ''}`).split(' ').includes(x));
+  const cual = nombres.find((x) => nombraA(p, x) && previas.filter((y) => nombraA(y, x)).length >= POR_PERSONA);
   return cual ? [`ya hay ${POR_PERSONA} que cuentan lo que dijo ${cual[0].toUpperCase()}${cual.slice(1)}: usa otra reseña u otro dato`] : [];
 }
 

@@ -9,7 +9,7 @@ import { angulosDe, cambiosEnTexto, DE_AVISO, escribir, listaDe, redactando, rev
 import { pesoAngulo } from './aprender.js';
 import { BASICAS, deQueServicio, deSuDato, mismaCita, POR_CITA, POR_ETIQUETA, SERVICIOS, soloManda } from './reglas.js';
 import { AJUSTES, FINOS, TIPOS } from './ideas_ajustes.js';
-import { fotoPara, lasMejores, repartirFotos } from './ruta.js';
+import { fotoPara, lasMejores, paraDetalle, repartirFotos, unaSola } from './ruta.js';
 
 export const PROPONER = 60, MINIMO = 10;
 const norm = (s) => String(s || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/[^a-z0-9ñ]+/g, ' ').trim();
@@ -61,7 +61,8 @@ export function resenasEn(cita, texto, m) {
   return (m.resenas || []).map((r, i) => {
     const w = norm(r.texto).split(' '), nombre = nombres[i];
     if (c.split(' ').length >= 4 && w.join(' ').includes(c)) return i;
-    return (nombre.length > 3 && nombres.filter((x) => x === nombre).length === 1 && t.includes(` ${nombre} `)) || w.some((_, k) => k + 5 <= w.length && t.includes(` ${w.slice(k, k + 5).join(' ')} `)) ? i : -1;
+    // Quien se llama igual que el negocio sale en todas sin que nadie la cite (2-ene-2027).
+    return (nombre.length > 3 && !norm(`${m.nombre} ${m.giro}`).split(' ').includes(nombre) && nombres.filter((x) => x === nombre).length === 1 && t.includes(` ${nombre} `)) || w.some((_, k) => k + 5 <= w.length && t.includes(` ${w.slice(k, k + 5).join(' ')} `)) ? i : -1;
   }).filter((i) => i >= 0);
 }
 const DE_LUGAR = /\b(interior|terraza|fachada|barra|mesas?|patio|salon|entrada|exterior|jardin|letrero|local|consultorio|recepcion|mostrador)\b/;
@@ -103,7 +104,8 @@ export function calificar(idea, m, aj = ajustesDe(m)) {
  * Así, si cambian las reglas de promociones o de fechas, cambian aquí también. → [motivos]
  */
 export function noSirve(idea, m, { ahora = new Date() } = {}) {
-  const fotos = m.fotos.slice(0, 2).map((f) => String(f.id));
+  // Con una sola foto se armaba de una escena y no pasaba ninguna idea: esos negocios se escribían sin escoger (2-ene-2027).
+  const fotos = [m.fotos[0], m.fotos[1] || m.fotos[0]].filter(Boolean).map((f) => String(f.id));
   const p = { angulo: idea.angulo, tema: idea.tema, fuente: { cita: idea.cita }, escenas: fotos.map((foto, i) => ({ foto, pantalla: `Idea ${'ab'[i]}`, voz: 'Una idea' })), cta: { titulo: 'Ven', accion: 'Escríbenos', voz: 'Escríbenos' },
     texto: `${idea.tema}. ${idea.concreto}. ${idea.idea}\n${'Relleno que solo completa el largo del texto. '.repeat(3)}`.slice(0, 900) };
   // Cómo está redactada la línea no importa: nadie la va a leer.
@@ -275,10 +277,10 @@ export function fila({ elegidas, reservas }, m, { previas = [], aj = ajustesDe(m
   const repartidas = previas.map((p) => ({ escenas: p.escenas }));
   const suyas = (van) => { const abre = van[0], l = repartirFotos(abre ? m.fotos.filter((f) => String(f.id) !== abre) : m.fotos, 1, { ya: repartidas, porUna: abre ? 2 : 3, primera: Boolean(m.primeras) })[0] || [], tres = [...(abre ? [abre] : []), ...l]; repartidas.push({ escenas: tres.map((foto) => ({ foto })) }); return tres; };
   // Con pocas, la única foto de cada video se escoge antes de escribirla (2-ene-2027): se escribía sin saber cuál era y salía "galleta" sobre una taza, o sin ninguna.
-  const suFoto = new Map(), deAntes = previas.map((p) => (p.detalle ? String(p.escenas?.[0]?.foto) : null));
-  const laSuya = (x, van) => { if (!suFoto.has(x.n)) { const id = fotoPara(m.fotos, { van, uso, cerca: [...deAntes, ...suFoto.values()].slice(-3) }); suFoto.set(x.n, id); if (id) uso.set(id, (uso.get(id) || 0) + 1); } return suFoto.get(x.n); };
+  const suFoto = new Map(), deAntes = previas.filter((p) => p.detalle).map((p) => String(p.escenas?.[0]?.foto));
+  const laSuya = (x, van) => { if (!suFoto.has(x.n)) { const id = fotoPara(m.fotos, { van, uso, cerca: [...deAntes, ...suFoto.values()].slice(-3) }); suFoto.set(x.n, id); uso.set(id, (uso.get(id) || 0) + 1); } return suFoto.get(x.n); };
   const conQueFotos = (van, x) => {
-    if (m.ruta === 'graficos') { const id = laSuya(x, van), f = m.fotos.find((y) => String(y.id) === id); if (!id) return 'sin foto: toda es texto animado'; return `su foto: ${id}${f?.nombre ? ` (${f.nombre})` : ''}, detrás de la escena 1 o de la 2${van.includes(id) ? '' : '; lo que la idea nombra no se ve en ella: en esas dos no lo nombres, empieza por la situación'}`; }
+    if (m.ruta === 'graficos') { const id = unaSola(m.fotos) ? String(paraDetalle(m.fotos)[0]?.id) : laSuya(x, van), f = m.fotos.find((y) => String(y.id) === id); return `su foto: ${id}${f?.nombre ? ` (${f.nombre})` : ''}, detrás de la escena 1 o de la 2${van.includes(id) ? '' : '; lo que la idea nombra no se ve en ella: en esas dos no lo nombres, empieza por la situación'}`; }
     if (m.ruta === 'fotos') return `sus fotos: ${suyas(van).join(', ')}. Escribe cada escena para la suya, en el orden que mejor cuente la idea${van.length ? '' : '; lo que la idea nombra no se ve en ninguna: no lo pongas en pantalla'}`;
     return van.length ? `fotos donde se ve: ${van.join(', ')}` : 'ninguna foto lo muestra: que lo diga la voz, y usa fotos del lugar o de otras cosas sin nombrarlas en pantalla';
   };
@@ -297,14 +299,14 @@ export function fila({ elegidas, reservas }, m, { previas = [], aj = ajustesDe(m
     },
     encargo(l) {
       return `IDEAS QUE TE TOCAN\n${l.map((x) => { const f = fotosDe(x, m, uso), van = f.filter((y) => y.va > 0).slice(0, 4).map((y) => y.id); if (m.ruta !== 'graficos') for (const id of van.slice(0, 1)) uso.set(id, (uso.get(id) || 0) + 1);
-        return `Idea ${x.n}. ángulo ${x.angulo} | tema: ${x.tema} | ${x.idea} | lo concreto: ${x.concreto} | fuente.cita: ${x.cita} | ${conQueFotos(van, x)}${x.inspirada ? ` | inspirada: ${x.inspirada}` : ''}${motivos.has(x.n) ? ` | YA SE INTENTÓ Y NO PASÓ: ${motivos.get(x.n)}` : ''}`; }).join('\n')}\n\n`
+        return `Idea ${x.n}. ángulo ${x.angulo} | tema: ${x.tema} | ${x.idea} | lo concreto: ${x.concreto} | fuente.cita: ${x.cita} | ${conQueFotos(van, x)}${x.inspirada ? ` | inspirada: ${x.inspirada}` : ''}${x.obvia ? ` | OJO, así como está es obvia (${x.obvia}): cuéntala desde algo que no se dé por hecho` : ''}${motivos.has(x.n) ? ` | YA SE INTENTÓ Y NO PASÓ: ${motivos.get(x.n)}` : ''}`; }).join('\n')}\n\n`
         + `Estas ideas ya se escogieron entre muchas. Escribe UNA publicación por cada una, en el mismo orden, con su número en idea y con ese ángulo, tema y fuente.cita. La primera pantalla se entiende sin sonido y nombra lo concreto o la situación. No cites ni nombres una reseña que la idea no pida.`;
     },
     esquema: (esq) => { const it = esq.properties.publicaciones.items; return { ...esq, properties: { publicaciones: { type: 'array', items: { ...it, required: ['idea', ...it.required], properties: { idea: { type: 'number', description: 'Número de la idea que escribe' }, ...it.properties } } } } }; },
     /** Le pone a una publicación la idea de la que salió: por el número o, si se perdió al corregirla, por su cita o su tema. */
     ligar(p, numero, l) {
       const libre = l.filter((x) => vuelo.has(x.n)), x = libre.find((y) => y.n === Number(numero)) || libre.find((y) => y.angulo === p.angulo && (norm(y.cita) === norm(p.fuente?.cita) || norm(y.tema) === norm(p.tema)));
-      return x ? { ...p, ...(m.ruta === 'graficos' && suFoto.has(x.n) ? (suFoto.get(x.n) ? { detalle: true, escenas: p.escenas.map((e) => ({ ...e, foto: suFoto.get(x.n) })) } : { detalle: false }) : {}), angulo: x.angulo, tema: x.tema, ...(x.inspirada ? { inspirada: x.inspirada } : {}), idea: { n: x.n, tipo: x.tipo, puntos: x.puntos, partes: x.partes } } : p;
+      return x ? { ...p, ...(m.ruta === 'graficos' && suFoto.has(x.n) ? { detalle: true, escenas: p.escenas.map((e) => ({ ...e, foto: suFoto.get(x.n) })) } : {}), angulo: x.angulo, tema: x.tema, ...(x.inspirada ? { inspirada: x.inspirada } : {}), idea: { n: x.n, tipo: x.tipo, puntos: x.puntos, partes: x.partes } } : p;
     },
     /** Además de las revisiones de siempre: que ninguna reseña salga de más, ni siquiera de pasada. → [motivos] */
     revisar(p, ya) {
