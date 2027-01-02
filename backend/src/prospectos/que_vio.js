@@ -178,21 +178,22 @@ export async function pasadaLecturas({ q = pdb.q, estado = null, limite = 200, t
       FROM prospeccion.envios v WHERE v.canal = 'whatsapp' AND v.paso = 0 AND v.estado IN ('enviado','manual') AND v.detalle->>'leido' IS NULL AND v.detalle->>'sin_lectura' IS NULL AND v.detalle->>'no_llego' IS NULL
         AND v.creado > now() - ($1 || ' days')::interval) x WHERE mensaje IS NOT NULL ORDER BY preguntado NULLS FIRST, id LIMIT $2`, [String(DIAS_LECTURA), limite])).rows;
   const out = { preguntados: 0, leidos: 0, recibidos: 0, sin_dato: 0, fallas: 0 };
-  const anota = (id, x) => q(`UPDATE prospeccion.envios SET detalle = detalle || $2::jsonb WHERE id = $1`, [id, JSON.stringify({ ...x, preguntado: new Date().toISOString() })]);
+  // Si mientras se preguntaba salió otra vez (escribe_ver.js), lo que se supo es del mensaje anterior.
+  const anota = (id, x, mensaje) => q(`UPDATE prospeccion.envios SET detalle = detalle || $2::jsonb WHERE id = $1 AND coalesce(detalle->>'ycloud_id', $3::text) = $3::text`, [id, JSON.stringify({ ...x, preguntado: new Date().toISOString() }), mensaje]);
   const hasta = Date.now() + tope;
   for (const f of filas) {
     if (Date.now() > hasta) { out.quedan = true; break; }
     out.preguntados++;
     let m;
     try { m = await estado(f.mensaje); } catch (err) {
-      if (/YCloud mensaje 4(00|04|22)\b/.test(err.message)) { out.sin_dato++; await anota(f.id, { sin_lectura: true }); } else { out.fallas++; console.error('[leído]', f.id, err.message); }
+      if (/YCloud mensaje 4(00|04|22)\b/.test(err.message)) { out.sin_dato++; await anota(f.id, { sin_lectura: true }, f.mensaje); } else { out.fallas++; console.error('[leído]', f.id, err.message); }
       continue;
     }
     const st = String(m?.status || '').toLowerCase(), de = (x) => valida(x)?.toISOString() || 'sin hora';
-    if (st === 'read') { out.leidos++; await anota(f.id, { leido: de(m.readTime), recibido: de(m.deliverTime || m.readTime) }); }
-    else if (st === 'delivered') { out.recibidos++; await anota(f.id, { recibido: de(m.deliverTime) }); }
-    else if (st === 'failed') { out.no_llegaron = (out.no_llegaron || 0) + 1; await anota(f.id, { no_llego: true }); }
-    else await anota(f.id, {});
+    if (st === 'read') { out.leidos++; await anota(f.id, { leido: de(m.readTime), recibido: de(m.deliverTime || m.readTime) }, f.mensaje); }
+    else if (st === 'delivered') { out.recibidos++; await anota(f.id, { recibido: de(m.deliverTime) }, f.mensaje); }
+    else if (st === 'failed') { out.no_llegaron = (out.no_llegaron || 0) + 1; await anota(f.id, { no_llego: true }, f.mensaje); }
+    else await anota(f.id, {}, f.mensaje);
   }
   if (out.preguntados) console.log(`[leído] ${JSON.stringify(out)}`);
   return out;
