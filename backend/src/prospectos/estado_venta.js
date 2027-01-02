@@ -21,7 +21,7 @@ export async function estadoVenta() {
   out.revision_correo = await n(`SELECT count(*) FILTER (WHERE revision_estado='en_revision')::int en_revision,
       count(*) FILTER (WHERE revision_correo IS NOT NULL)::int correos_mandados, max(revision_correo) ultimo_correo,
       count(*) FILTER (WHERE revision_estado='fallo')::int fallos, count(*) FILTER (WHERE revision_estado='descartado')::int descartados,
-      count(*) FILTER (WHERE NOT baja AND revision_correo IS NULL AND coalesce(revision_estado,'') NOT IN ('descartado','fallo'))::int por_revisar
+      count(*) FILTER (WHERE NOT baja AND revision_correo IS NULL AND coalesce(revision_estado,'') NOT IN ('descartado','fallo') AND zona IS DISTINCT FROM 'ensayo')::int por_revisar
     FROM prospeccion.negocios`);
   const rev = await import('./telegram_revision.js');
   await rev.migrar().catch(() => {});

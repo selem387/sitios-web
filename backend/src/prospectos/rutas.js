@@ -249,10 +249,10 @@ async function lista(c, s, base) {
   const giro = c.req.query('giro') || null;
   const estado = c.req.query('estado') || null;
   const min = Number(c.req.query('min') || 0);
-  const giros = (await pdb.q(`SELECT giro, count(*)::int n, count(*) FILTER (WHERE estado='nuevo')::int nuevos, count(*) FILTER (WHERE estado IN ('construido','contactado','interesado'))::int listos FROM prospeccion.negocios GROUP BY giro ORDER BY giro`)).rows;
+  const giros = (await pdb.q(`SELECT giro, count(*)::int n, count(*) FILTER (WHERE estado='nuevo')::int nuevos, count(*) FILTER (WHERE estado IN ('construido','contactado','interesado'))::int listos FROM prospeccion.negocios WHERE zona IS DISTINCT FROM 'ensayo' GROUP BY giro ORDER BY giro`)).rows;
   const rows = (await pdb.q(`SELECT id, folio, nombre, tipo, giro, resenas, rating, telefono, correo, estado, opcion_elegida, web_tipo,
       (jsonb_typeof(redes->'instagram')='object') ig, (jsonb_typeof(redes->'facebook')='object') fb
-    FROM prospeccion.negocios WHERE ($1::text IS NULL OR giro=$1) AND ($2::text IS NULL OR estado=$2) AND resenas >= $3 AND NOT baja
+    FROM prospeccion.negocios WHERE ($1::text IS NULL OR giro=$1) AND ($2::text IS NULL OR estado=$2) AND resenas >= $3 AND NOT baja AND zona IS DISTINCT FROM 'ensayo'
     ORDER BY (estado='interesado') DESC, resenas DESC LIMIT 400`, [giro, estado, min])).rows;
   const admin = s.rol === 'admin';
   const gasto = await pdb.gastoMes();

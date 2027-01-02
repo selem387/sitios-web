@@ -79,7 +79,7 @@ export async function darDeAlta(a, lugar) {
     if (otro) { await aPersona(a, `sus publicaciones ya se le están haciendo desde otro celular a ${n.nombre}. Confirma con quién seguir`); return uno('SELECT * FROM prospeccion.anuncios WHERE id=$1', [a.id]); }
     if (no) { a = await poner(a.id, { negocio_id: n.id }); await aPersona(a, no); return uno('SELECT * FROM prospeccion.anuncios WHERE id=$1', [a.id]); }
     seguirCon(n.id);
-    await pdb.q(`UPDATE prospeccion.negocios SET anuncio_en=coalesce(anuncio_en, now()), celular=coalesce($2, celular) WHERE id=$1`, [n.id, a.ensayo ? null : a.cel]);
+    await pdb.q(`UPDATE prospeccion.negocios SET anuncio_en=coalesce(anuncio_en, now()), celular=coalesce($2, celular), zona=CASE WHEN zona='ensayo' AND NOT $3 THEN 'anuncio' ELSE zona END WHERE id=$1`, [n.id, a.ensayo ? null : a.cel, Boolean(a.ensayo)]); // el café de un ensayo que un día escribe de verdad ya va con los demás
     console.log(`[anuncio] ${a.id} ya estaba en la base: ${n.folio} ${n.nombre}`);
   } else {
     const { folioNuevo } = await import('./negocios_chat.js');

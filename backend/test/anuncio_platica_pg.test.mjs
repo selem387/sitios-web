@@ -335,4 +335,19 @@ test('La plática del anuncio', { skip: !PG && 'sin PRUEBAS_PG_URL' }, async (t)
     const f = await fila('0000000015'); assert.equal(f.estado, 'ensayado'); assert.equal(f.platica.muestra.vistas.length, 2, 'una y su corregida'); assert.equal((await suMes('0000000015')).adelanto.suelto_en, undefined); assert.equal(await M.siguiente().then((x) => x?.negocio_id === f.negocio_id), false);
     assert.equal(wa.length, antes); assert.equal(tg.length, tg0);
   });
+
+  await t.test('el ensayo completo llega a las 30 con un solo Sí, su tope descuenta escoger el café, y si ese café escribe de verdad va con los demás', async () => {
+    const E = await import('../src/prospectos/anuncio_ensayo.js'), N = await import('../src/prospectos/negocios.js'), antes = wa.length, tg0 = tg.length, dicho = [], cel = '0000000077';
+    lugares['Café Completo'] = [{ place_id: 'g-comp', nombre: 'Café Completo', direccion: 'C. 1, Centro, 97000 Mérida, Yuc., México', tipo: 'Cafetería', resenas: 90 }];
+    const pdb = await import('../src/prospectos/db.js'), ficha = async () => { await pdb.gasto('google_places', 'ficha', 0.025); return { photos: Array(10).fill({}) }; };
+    const r = await E.ensayar({ plan: { paso: 'completo', platicas: [{ cel, giro: 'cafeteria', que: 'x', varios: true, ciudad: 'Mérida', candidatos: ['Café Completo'], dice: ['Lo quiero', { nombre: true }, { texto: 'Sí', si: /¿Ese es tu negocio\?/ }, 'No tengo', 'No tengo'], platica: { tope: 1.85, respuestas: ['Sí'] } }] }, deps: { ficha, buscar: async (n) => lugares[n] || [], redes: { candidatas: async () => ({}), ligasWeb: async () => ({}) }, pedir: async () => ({ data: cambio }) }, log: (x) => dicho.push(x) });
+    assert.equal(r[0].estado, 'preparando', dicho.join('\n')); assert.equal((await fila(cel)).platica.tope, 1.825);
+    await encarga(cel); for (let i = 0; i < 20 && !(await suMes(cel)).adelanto.suelto_en; i++) { await hacer(); await vuelta(); } await vuelta(); await resto(cel);
+    const f = await fila(cel), n = (await q('SELECT * FROM prospeccion.negocios WHERE id=$1', [f.negocio_id]))[0]; assert.deepEqual(f.platica.respuestas, []); assert.equal((await suMes(cel)).publicaciones.filter((p) => p.estado === 'lista').length, 30); assert.equal((await suMes(cel)).cambios.length, 0);
+    assert.equal(wa.length, antes); assert.equal(tg.length, tg0);
+    const enLista = async () => (await N.leerNegocios({ chat: async () => [] })).some((x) => x.f === n.folio);
+    await q(`UPDATE prospeccion.negocios SET revision_estado='fallo' WHERE id=$1`, [n.id]); assert.equal(n.zona, 'ensayo'); assert.equal(await enLista(), false);
+    const P = await import('../src/prospectos/anuncio_produccion.js'); await q(`INSERT INTO prospeccion.anuncios (cel, giro, estado) VALUES ('9990000777','cafeteria','nombre')`);
+    await P.darDeAlta((await q(`SELECT * FROM prospeccion.anuncios WHERE cel='9990000777'`))[0], lugares['Café Completo'][0]); assert.equal(await enLista(), true);
+  });
 });
