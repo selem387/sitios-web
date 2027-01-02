@@ -91,12 +91,12 @@ test('Del anuncio a su liga', { skip: !PG && 'sin PRUEBAS_PG_URL' }, async (t) =
     await escribe('9991110001', 'Se llama tinoc');
     assert.equal(await leDijo('9991110001', /Tinoc Café/), '*Tinoc Café*\nC. 60 491, Centro\n\n¿Ese es tu negocio?'); assert.deepEqual(nBotones(ultimo('9991110001')).map((b) => b.title), ['Sí', 'No']);
     assert.equal(await neg('g-tinoc'), undefined, 'nada empieza hasta que diga que sí');
-    assert.equal(await confirma('9991110001'), 'Perfecto, te estoy armando tus 30 publicaciones y tu página web, gratis. Tarda cerca de una hora, y te aviso por aquí en cuanto estén.');
+    assert.equal(await confirma('9991110001'), 'Perfecto, te estoy armando tus 30 publicaciones, gratis, y al final te regalamos tu página web. Te aviso por aquí conforme vayan quedando.');
     const n = await hasta(() => neg('g-tinoc'), 'alta');
     assert.equal(n.celular, '9991110001'); assert.ok(n.anuncio_en);
     // Una sola pregunta por mensaje, y todos salen del número al que escribió.
     for (const x of wa) { assert.ok((dice(x).match(/\?/g) || []).length <= 1, dice(x)); assert.equal(x.from, '+525535753914'); }
-    assert.equal(wa.length, 6);
+    assert.equal(wa.length, 5, 'sus redes se buscaron mientras contestaba: no se le dice que espere');
   });
   await t.test('se le hacen sus páginas, se esconden las que no pasan, y nada sale hasta que Sebastián diga', async () => {
     for (let i = 0; i < 4; i++) await vuelta();
@@ -116,7 +116,7 @@ test('Del anuncio a su liga', { skip: !PG && 'sin PRUEBAS_PG_URL' }, async (t) =
     const aviso = await aSebastian(/Listo para mandar, del anuncio: Tinoc Café/);
     assert.match(aviso.text, /5 de sus 6 páginas y las 30/); assert.match(aviso.text, /costó 0\.\d\d dólares/); assert.equal(aviso.reply_markup.inline_keyboard[0].length, 2);
     // El café pregunta: se le contesta una sola vez, y le llega a Sebastián.
-    await escribe('9991110001', '¿Ya está?'); await leDijo('9991110001', /Seguimos preparando la página y las publicaciones de tu café/); await escribe('9991110001', '¿hola?'); await aSebastian(/¿hola\?/); await quieto();
+    await escribe('9991110001', '¿Ya está?'); await leDijo('9991110001', /Seguimos preparando las publicaciones de tu café\. En cuanto estén te llegan por aquí, y al final tu página web\./); await escribe('9991110001', '¿hola?'); await aSebastian(/¿hola\?/); await quieto();
     assert.equal(wa.filter((x) => /Seguimos/.test(dice(x))).length, 1);
     assert.equal(wa.some((x) => /Ya están tus 30/.test(dice(x))), false); assert.equal((await fila('9991110001')).estado, 'revisar');
     // Negocios libres: aunque ya está terminado, no se le ofrece al equipo.
@@ -168,7 +168,7 @@ test('Del anuncio a su liga', { skip: !PG && 'sin PRUEBAS_PG_URL' }, async (t) =
   await t.test('pasan pocas páginas: sus publicaciones siguen y Sebastián lo sabe; sin ninguna buena, no sale nada', async () => {
     Object.assign(veredicto, { buenas: 0, ocultar: [1, 2, 3, 4, 5, 6] });
     const n = await hastaCalendario('9991110005', 'Café Borroso', 'g-malo'); await aSebastian(/Café Borroso: pasaron 0 de sus 6 páginas/);
-    assert.equal((await q('SELECT adelanto FROM prospeccion.meses WHERE negocio_id=$1', [n.id]))[0].adelanto.cuantas, 3);
+    assert.equal((await q('SELECT adelanto FROM prospeccion.meses WHERE negocio_id=$1', [n.id]))[0].adelanto.cuantas, 1);
     await terminaMes(n); await vuelta(); await aSebastian(/Café Borroso[\s\S]*ninguna de sus páginas pasó/); assert.equal((await fila('9991110005')).estado, 'persona');
     assert.equal(wa.some((x) => x.to === '+529991110005' && /Ya están/.test(dice(x))), false);
     Object.assign(veredicto, { buenas: 5, ocultar: [2] });
@@ -223,7 +223,7 @@ test('Del anuncio a su liga', { skip: !PG && 'sin PRUEBAS_PG_URL' }, async (t) =
     const a = await fila(cel), faltan = (new Date(a.espera_hasta) - Date.now()) / 60000; assert.ok(faltan > 3 && faltan <= M.CALMA_MIN, `espera ${faltan}`);
     await manda(99); await aSebastian(/Apoala[\s\S]*no se pudo guardar/);
     // "No tengo más" no es "ya no lo quiero": se empieza en ese momento.
-    await escribe(cel, 'No, gracias'); await leDijo(cel, /Seguimos preparando la página y las publicaciones de tu restaurante/); await quieto(); assert.equal((await fila(cel)).estado, 'preparando');
+    await escribe(cel, 'No, gracias'); await leDijo(cel, /Seguimos preparando las publicaciones de tu restaurante/); await quieto(); assert.equal((await fila(cel)).estado, 'preparando');
 
     // Sus páginas se hacen con las tres; la que llega mientras tanto las rehace una vez, y la que llega en la revisión entra en sus publicaciones.
     const ent = '22222222-2222-4222-8222-222222222222'; await edb.crear({ id: ent, usuario_id: 'apo', canal: 'x' }); await q('UPDATE prospeccion.negocios SET entrevista_id=$2 WHERE id=$1', [n.id, ent]);
@@ -286,7 +286,7 @@ test('Del anuncio a su liga', { skip: !PG && 'sin PRUEBAS_PG_URL' }, async (t) =
     for (let i = 0; i < 4; i++) await vuelta(); assert.equal((await fila(cel)).paso, 'calendario'); assert.equal(hechas.at(-1), n.id);
     assert.equal((await (await import('../src/mes/material.js')).materialDe(await neg('g-luna'))).belleza, true, 'sus publicaciones se escriben para un salón');
     await terminaMes(n); await vuelta(); await aSebastian(/Listo para mandar, del anuncio: Lunares Hair Studio/);
-    await escribe(cel, '¿ya está?'); await leDijo(cel, /Seguimos preparando la página y las publicaciones de tu salón/); await quieto();
+    await escribe(cel, '¿ya está?'); await leDijo(cel, /Seguimos preparando las publicaciones de tu salón/); await quieto();
     for (const x of suyos()) assert.doesNotMatch(x, /caf[eé]|restaurante|comida|platillo|men[uú]/i, x);
     await q(`UPDATE prospeccion.anuncios SET estado='no_quiere' WHERE cel=$1`, [cel]); await q(`UPDATE prospeccion.config SET valor=$1 WHERE clave='anuncio_ajustes'`, [JSON.stringify({ anuncios: { [AD]: 'cafeteria' }, maximo_dia: 50 })]);
   });
@@ -300,7 +300,7 @@ test('Del anuncio a su liga', { skip: !PG && 'sin PRUEBAS_PG_URL' }, async (t) =
     const E = await import('../src/prospectos/anuncio_ensayo.js'), wa0 = wa.length, tg0 = tg.length, registro = []; await I.cambiar('anuncio', false);
     GOOGLE.push(lugar('g-ens', 'Café Ensayado', 'C. 9, Centro'));
     const r = await E.ensayar({ plan: { paso: 'x', platicas: [{ cel: '0000000009', que: 'todo', dice: ['Lo quiero', 'Café Ensayado', 'Sí', 'No tengo', 'No tengo', '¿ya?'] }] }, log: (x) => registro.push(x) });
-    assert.equal(r[0].estado, 'preparando'); assert.equal(r[0].dijo.length, 7); assert.equal(await E.ensayar({ plan: { paso: 'x', platicas: [] } }), null, 'una sola vez');
+    assert.equal(r[0].estado, 'preparando'); assert.equal(r[0].dijo.length, 6); assert.equal(await E.ensayar({ plan: { paso: 'x', platicas: [] } }), null, 'una sola vez');
     for (let i = 0; i < 4; i++) await vuelta(); const n = await neg('g-ens'); assert.equal(n.celular, null); await terminaMes(n); await vuelta(); await vuelta();
     assert.equal((await fila('0000000009')).estado, 'ensayado'); assert.equal(wa.length, wa0); assert.equal(tg.length, tg0); assert.equal((await q('SELECT 1 FROM prospeccion.envios WHERE negocio_id=$1', [n.id])).length, 0);
     const otra = { clave: 'otra', cel: '0000000009' }, dicho = [], hacer = { regenerar: deps.regenerar, revisar: deps.revisar, log: (x) => dicho.push(x) };

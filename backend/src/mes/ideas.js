@@ -5,10 +5,11 @@
 import { giroProbable } from '../generador/fotos_por_seccion.js';
 import { pedirJSON } from '../entrevista/claude.js';
 import { IDEAS, paraSalon } from './belleza.js';
-import { angulosDe, cambiosEnTexto, escribir, listaDe, redactando, revisar, sinGuion, textoMaterial, textosDe } from './guion.js';
+import { angulosDe, cambiosEnTexto, DE_AVISO, escribir, listaDe, redactando, revisar, sinGuion, textoMaterial, textosDe } from './guion.js';
 import { pesoAngulo } from './aprender.js';
 import { deSuDato, mismaCita, POR_CITA, POR_ETIQUETA, soloManda } from './reglas.js';
 import { AJUSTES, FINOS, TIPOS } from './ideas_ajustes.js';
+import { lasMejores, repartirFotos } from './ruta.js';
 
 export const PROPONER = 60, MINIMO = 10;
 const norm = (s) => String(s || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/[^a-z0-9ñ]+/g, ' ').trim();
@@ -241,19 +242,30 @@ export function fila({ elegidas, reservas }, m, { previas = [], aj = ajustesDe(m
   for (const p of previas) for (const e of p.escenas || []) uso.set(String(e.foto), (uso.get(String(e.foto)) || 0) + 1);
   const cuantasDe = (ps) => { const c = new Map(); for (const p of ps) for (const i of resenasEn(p.fuente?.cita, textosDe(p).join(' '), m)) c.set(i, (c.get(i) || 0) + 1); return c; };
   const cabe = (x, ya) => { const c = cuantasDe(ya); return cabeServicio(x, [...ya, ...cola, ...vuelo.values()]) && !resenasEn(x.cita, `${x.tema} ${x.idea}`, m).some((i) => (c.get(i) || 0) >= aj.por_resena) && ![...ya.map(comoIdea), ...cola, ...vuelo.values()].some((y) => mismaFrase(x, y) || mismoTema(x, y) || (y.angulo === x.angulo && parecidas(temaDe(x, m), temaDe(y, m)) >= 0.75)); };
+  // Con buenas fotos (ruta.js) cada idea ya va con sus tres: primero en la que se ve y luego, de las menos usadas, las que mejor la acompañan.
+  const repartidas = previas.map((p) => ({ escenas: p.escenas }));
+  const suyas = (van) => { const abre = van[0], l = repartirFotos(abre ? m.fotos.filter((f) => String(f.id) !== abre) : m.fotos, 1, { ya: repartidas, porUna: abre ? 2 : 3, primera: Boolean(m.primeras) })[0] || [], tres = [...(abre ? [abre] : []), ...l]; repartidas.push({ escenas: tres.map((foto) => ({ foto })) }); return tres; };
+  const conQueFotos = (van) => {
+    if (m.ruta === 'graficos') return 'su video es de texto animado: la foto no importa';
+    if (m.ruta === 'fotos') return `sus fotos: ${suyas(van).join(', ')}. Escribe cada escena para la suya, en el orden que mejor cuente la idea${van.length ? '' : '; lo que la idea nombra no se ve en ninguna: no lo pongas en pantalla'}`;
+    return van.length ? `fotos donde se ve: ${van.join(', ')}` : 'ninguna foto lo muestra: que lo diga la voz, y usa fotos del lugar o de otras cosas sin nombrarlas en pantalla';
+  };
   return {
     /** Las siguientes; [] si las que faltan ya se están escribiendo; null si ya no hay ideas. */
     tomar(faltan, n = 4) {
       const cuantas = Math.max(0, Math.min(n, faltan - vuelo.size)), l = [];
       // Las primeras se ven una tras otra: dos de tres hablaban de las mismas barras de proteína (Café Orgánico, 30-dic-2026). Mientras haya de otra cosa, va esa.
       const otraCosa = (x) => !dadas.some((y) => y.n !== x.n && comunes(temaDe(x, m), temaDe(y, m)));
-      while (cola.length && l.length < cuantas) { const i = m.primeras ? Math.max(0, cola.findIndex(otraCosa)) : 0; l.push(...cola.splice(i, 1)); if (m.primeras) dadas.push(l.at(-1)); }
+      // La primera decide si sigue: nada de horarios ni promociones y, con buenas fotos, una que salga en las mejores (31-dic-2026).
+      const mejores = m.primeras && m.ruta === 'fotos' ? new Set(lasMejores(m.fotos).slice(0, Math.max(3, Math.ceil(m.fotos.length / 3))).map((f) => String(f.id))) : null, seVe = (x) => !mejores || fotosDe(x, m, uso).some((y) => y.va > 0 && mejores.has(y.id)), noAvisa = (x) => !DE_AVISO.has(x.angulo);
+      const cual = () => { for (const sirve of [(x) => noAvisa(x) && otraCosa(x) && seVe(x), (x) => noAvisa(x) && otraCosa(x), noAvisa, otraCosa]) { const i = cola.findIndex(sirve); if (i >= 0) return i; } return 0; };
+      while (cola.length && l.length < cuantas) { const i = m.primeras ? cual() : 0; l.push(...cola.splice(i, 1)); if (m.primeras) dadas.push(l.at(-1)); }
       for (const x of l) vuelo.set(x.n, x);
       return l.length ? l : vuelo.size ? [] : null;
     },
     encargo(l) {
       return `IDEAS QUE TE TOCAN\n${l.map((x) => { const f = fotosDe(x, m, uso), van = f.filter((y) => y.va > 0).slice(0, 4).map((y) => y.id); for (const id of van.slice(0, 1)) uso.set(id, (uso.get(id) || 0) + 1);
-        return `Idea ${x.n}. ángulo ${x.angulo} | tema: ${x.tema} | ${x.idea} | lo concreto: ${x.concreto} | fuente.cita: ${x.cita} | ${van.length ? `fotos donde se ve: ${van.join(', ')}` : 'ninguna foto lo muestra: que lo diga la voz, y usa fotos del lugar o de otras cosas sin nombrarlas en pantalla'}${x.inspirada ? ` | inspirada: ${x.inspirada}` : ''}${motivos.has(x.n) ? ` | YA SE INTENTÓ Y NO PASÓ: ${motivos.get(x.n)}` : ''}`; }).join('\n')}\n\n`
+        return `Idea ${x.n}. ángulo ${x.angulo} | tema: ${x.tema} | ${x.idea} | lo concreto: ${x.concreto} | fuente.cita: ${x.cita} | ${conQueFotos(van)}${x.inspirada ? ` | inspirada: ${x.inspirada}` : ''}${motivos.has(x.n) ? ` | YA SE INTENTÓ Y NO PASÓ: ${motivos.get(x.n)}` : ''}`; }).join('\n')}\n\n`
         + `Estas ideas ya se escogieron entre muchas. Escribe UNA publicación por cada una, en el mismo orden, con su número en idea y con ese ángulo, tema y fuente.cita. La primera pantalla se entiende sin sonido y nombra lo concreto o la situación. No cites ni nombres una reseña que la idea no pida.`;
     },
     esquema: (esq) => { const it = esq.properties.publicaciones.items; return { ...esq, properties: { publicaciones: { type: 'array', items: { ...it, required: ['idea', ...it.required], properties: { idea: { type: 'number', description: 'Número de la idea que escribe' }, ...it.properties } } } } }; },

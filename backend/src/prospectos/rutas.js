@@ -298,7 +298,7 @@ async function registrarEleccion(n, i, c, r = null) {
 // Prospectos que revisa una operadora de Intiviso (11-dic-2026): lo que escriban llega al número de Intiviso.
 const WA_INTIVISO = () => (process.env.PROSPECCION_WA_INTIVISO || '525535753914').replace(/\D/g, '');
 /** El cliente de una agencia le escribe a su agencia (agencias/). */
-export const numeroWa = (n) => (n?.agencia?.wa ? `52${n.agencia.wa}` : n?.operadora || n?.agencia ? WA_INTIVISO() : WA_BLANCA());
+export const numeroWa = (n) => (n?.agencia?.wa ? `52${n.agencia.wa}` : n?.anuncio_wa && !n.agencia ? n.anuncio_wa : n?.operadora || n?.agencia ? WA_INTIVISO() : WA_BLANCA());
 const waLink = (texto, n = null) => `https://wa.me/${numeroWa(n)}?text=${encodeURIComponent(texto)}`;
 
 const visiblesDe = async (n) => paraNegocio(await conRevision(n));
@@ -539,6 +539,9 @@ export function registerProspectosRoutes(app) {
     const a = Buffer.from(String(c.req.header('x-clave') || '')), b = Buffer.from(clave);
     if (!clave || a.length !== b.length || !crypto.timingSafeEqual(a, b)) return c.json({ error: 'no' }, 401);
     const cuerpo = await c.req.json().catch(() => ({}));
+    // El aviso de que leyó un mensaje nuestro (whatsapp.message.updated): solo se anota en las del anuncio, nunca se contesta.
+    const { leerEstado, alLeer } = await import('./anuncio_platica.js'), leyo = leerEstado(cuerpo);
+    if (leyo) { alLeer(leyo).catch((err) => console.error('[anuncio] leído', err.message)); return c.json({ atiende: false, estado: true }); }
     const [{ entrante }, { atenderProspecto }, { avisarOperadora }] = await Promise.all([import('./whatsapp.js'), import('./vendedora.js'), import('./telegram_revision.js')]);
     try { return c.json(await entrante(cuerpo, { atender: (n, t) => atenderProspecto(n, t), avisar: avisarOperadora })); }
     catch (err) { console.error('[whatsapp] entrante', err.message); return c.json({ atiende: false, error: true }); }

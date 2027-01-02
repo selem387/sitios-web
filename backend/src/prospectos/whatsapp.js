@@ -283,8 +283,9 @@ export async function entrante(cuerpo, deps) {
   const pidio = await primero(() => ver.alEscribir(m, { avisar, segundoPlano }));
   if (pidio) return pidio;
   const n = await db.buscar(m.de);
-  // El que llega por el anuncio (anuncio.js): con su interruptor apagado no hace nada.
-  if (!n) return (await delAnuncio((x) => x.alLlegar(m, { mandar: deps.mandar || mandarTexto, segundoPlano }))) || (await primero(() => ver.desconocido(m))) || { atiende: false };
+  // El que llega por el anuncio (anuncio.js): con su interruptor apagado no hace nada. Un celular de prueba (anuncio_ajustes.pruebas) entra aunque su número ya sea el de
+  // un negocio al que se le mandó algo; la lista nace vacía.
+  if (!n || await delAnuncio((x) => x.deLaPrueba?.(m))) return (await delAnuncio((x) => x.alLlegar(m, { mandar: deps.mandar || mandarTexto, segundoPlano }))) || (await primero(() => ver.desconocido(m))) || { atiende: false };
   if (!(await db.guardar(n.id, 'prospecto', m.texto, m.id))) return { atiende: true, repetido: true };
   const primera = !n.ultimo_entrante; // lo primero que contesta
   await db.actualizar(n.id, { ultimo_entrante: new Date() });

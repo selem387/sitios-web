@@ -1,12 +1,14 @@
 // El revisor de las publicaciones (28-dic-2026, Sebastián: "Todos los contenidos de todas las publicaciones, claro, tienen que tener un
 // revisor"). Es otro que el que escribe: otro modelo, otras instrucciones y criterios escritos aquí. Revisa dos veces, el guion antes de
-// hacer su video y la pieza terminada, contra el objetivo de esa publicación, y puede rechazarla. Lo que no aprueba se hace otra vez con
-// el motivo, hasta un límite; si no llega a pasar, no sale. Lo que no se pudo revisar tampoco se da por bueno: espera.
+// hacer su video y la pieza terminada, contra el objetivo de esa publicación, y puede rechazarla. Lo que no aprueba se arregla en la parte que
+// falló, con la misma idea (arreglo.js, 31-dic-2026), hasta un límite; si no llega a pasar, no sale. Lo que no se pudo revisar tampoco se da por bueno: espera.
 // Los datos inventados los ve antes guion.js (revisar, inventos) y la foto contra las palabras pantallas.js; después de este sigue la
 // revisión de la operadora, igual que siempre.
 import fs from 'node:fs/promises';
 import { pedirJSON } from '../entrevista/claude.js';
 import { listaDe } from './guion.js';
+import { escenaDe, fallasDe, parteDe, principal } from './arreglo.js';
+import { conFotoDe, leeEn } from './plantillas.js';
 
 /** Con cuántos rechazos se deja de intentar: del guion (el primero y los que se escriben después) y de la pieza terminada. */
 export const TOPE_GUION = 3, TOPE_PIEZA = 3;
@@ -40,6 +42,8 @@ export const CRITERIOS_GUION = {
 export const CRITERIO_VOZ = { voz_sola: 'La voz sola se entiende. Quien la oye sabe de quién o de qué se habla desde la primera frase y ninguna frase depende de algo que solo se ve. No pasa si contesta una pregunta que no se oyó ("Sí, y son seis servicios"), si dice "ella", "ese día", "esa que tienes" o "la mandas" sin haber dicho quién, qué día o qué cosa, si una frase es un pedazo suelto ("De la tarde. Es el día que cerramos más temprano") o si cuenta algo sin decir qué ("Los nombres se parecen"). No importa si es corta, si es una broma o si deja con ganas de saber más.' };
 /** Solo si ya hay otras escritas en el mes. */
 export const CRITERIO_DISTINTA = { distinta: 'No es la misma idea que otra de las OTRAS PUBLICACIONES DEL MES. No pasa si quien ya vio una de ellas sentiría que esta es la misma dicha con otras palabras: el mismo dato, la misma situación o la misma invitación como centro. Hablar del mismo producto, servicio u horario para contar otra cosa sí pasa.' };
+/** Solo en los negocios del anuncio (ruta.js): de cada 22 videos, 9 fallaban porque la foto no enseñaba lo que se decía, y se notaba hasta verlo hecho. */
+export const CRITERIO_FOTO = { foto_escena: 'Lo que cada escena nombra es lo que enseña SU foto. No pasa si una escena nombra, en pantalla o en la voz, un platillo, bebida, producto o servicio concreto y la foto de esa escena es de otro. Las preguntas, invitaciones, bromas, horarios, ingredientes de lo que se ve y las escenas que dicen "solo texto" no cuentan.' };
 /** Solo si el dueño ya vio alguna y pidió algo. */
 export const CRITERIO_PEDIDO = { pedido: 'Respeta LO QUE PIDIÓ EL DUEÑO. No pasa si hace justo lo que pidió quitar o cambiar. Lo que no se puede ver en un guion (la voz, la música, los colores) o no viene al caso en esta publicación, no cuenta.' };
 export const CRITERIOS_PIEZA = {
@@ -53,7 +57,7 @@ export const CRITERIOS_PIEZA = {
   cierre: 'El último cuadro muestra las palabras del cierre. No juzgues cuáles son.',
   publicable: 'No se ve nada que haga quedar mal al negocio: algo sucio o desagradable, otra marca, una persona en una situación penosa.',
 };
-/** Lo que se arregla escribiendo otra (si además se ve mal, primero se prueba con otro estilo). Lo demás (que no se lea, que tape una cara, una foto rota, la voz) se arregla haciendo el video con otro estilo. */
+/** Lo que falla de las palabras o de la foto y no de cómo se armó el video: en un guion que escribió una persona, de eso solo se avisa. */
 const DE_GUION = new Set(['objetivo', 'gancho', 'foto', 'cierre', 'publicable']);
 export const deGuion = (f) => DE_GUION.has(f.criterio);
 
@@ -63,7 +67,7 @@ const COMO = `Contesta un renglón por CADA criterio, con su clave:
 - cumple: true o false. Casi todas las publicaciones que te llegan están bien. Es false solo si el dueño, al verla, diría "así no la publiques". Que podría ser mejor, que tú la harías distinta o que le falta algo no es una falla: ahí es true.
 - cita: si no cumple, las palabras exactas que fallan, copiadas de la publicación.
 - falla: si no cumple, qué está mal y qué haría falta, en una frase corta.`;
-const esquema = (c) => ({ type: 'object', required: ['revision'], properties: { revision: { type: 'array', items: { type: 'object', required: ['criterio', 'cumple'], properties: { criterio: { type: 'string', enum: Object.keys(c) }, cumple: { type: 'boolean' }, cita: { type: 'string' }, falla: { type: 'string' } } } } } });
+const esquema = (c, cuadros = 0) => ({ type: 'object', required: ['revision'], properties: { revision: { type: 'array', items: { type: 'object', required: ['criterio', 'cumple'], properties: { criterio: { type: 'string', enum: Object.keys(c) }, cumple: { type: 'boolean' }, cita: { type: 'string' }, falla: { type: 'string' }, ...(cuadros ? { cuadro: { type: 'number', description: `Si no cumple y se ve en un cuadro: cuál, de 1 a ${cuadros}` } } : {}) } } } } });
 const SEGUNDA = 'Otro revisor encontró estas fallas en una publicación y suele exagerar: marca bromas, listas y frases coloquiales que están bien. Tú decides. Lee la publicación completa, como la vería un cliente, y revisa cada falla contra lo que de verdad dice y muestra.\n- cierta: true solo si la falla está ahí y es tan clara que el dueño diría "así no la publiques". false si no está, si es cuestión de gustos, si solo podría ser mejor o si dudas.\n- lee: lo que de verdad dice o se ve en ese lugar, copiado letra por letra.';
 const NO_SON = 'Los subtítulos salen de dos o tres palabras a la vez, así que una frase incompleta abajo es normal. Un cuadro a media transición, una palabra a medio aparecer y los bordes propios de un estilo (marco, polaroid, franjas de cine) tampoco son fallas.';
 /** La segunda lectura del guion la hace un modelo que razona más; es la que decide. Si no está, sigue el de siempre. */
@@ -74,15 +78,15 @@ const plano = (t) => String(t || '').normalize('NFD').replace(/[\u0300-\u036f]/g
 const no = (x) => x === false || x === 'false', si = (x) => x === true || x === 'true';
 
 /** Pregunta criterio por criterio. Un criterio sin contestar es una revisión a medias: se pide otra vez lo que falte, y si a la tercera sigue así no hay veredicto. → [{ criterio, cita, falla }] | null */
-async function juzgar(criterios, o, { pedir, log }) {
+async function juzgar(criterios, o, { pedir, log, cuadros = 0 }) {
   const por = new Map();
   for (let i = 0; i < 3; i++) {
-    const r = await pedir({ ...o, schema: esquema(criterios) }).catch((e) => { log(`revisor: ${e.message}`); return null; });
+    const r = await pedir({ ...o, schema: esquema(criterios, cuadros) }).catch((e) => { log(`revisor: ${e.message}`); return null; });
     for (const x of listaDe(r?.data, 'revision')) { const k = String(x?.criterio || '').trim(); if (!por.has(k) && (si(x?.cumple) || no(x?.cumple))) por.set(k, x); }
     const faltan = Object.keys(criterios).filter((k) => !por.has(k));
     if (r && faltan.length) log(`revisor: no contestó ${faltan.join(', ')}`);
     if (!faltan.length)
-      return Object.keys(criterios).filter((k) => no(por.get(k).cumple)).map((k) => ({ criterio: k, cita: String(por.get(k).cita || '').trim().slice(0, 200), falla: String(por.get(k).falla || criterios[k]).trim().slice(0, 240) }));
+      return Object.keys(criterios).filter((k) => no(por.get(k).cumple)).map((k) => ({ criterio: k, cita: String(por.get(k).cita || '').trim().slice(0, 200), falla: String(por.get(k).falla || criterios[k]).trim().slice(0, 240), ...(cuadros && Number(por.get(k).cuadro) >= 1 ? { cuadro: Number(por.get(k).cuadro) } : {}) }));
   }
   return null;
 }
@@ -114,8 +118,8 @@ async function oirla(p, m, { pedir, log }) {
  * Revisa el guion antes de hacer su video. `otras`: las demás publicaciones del mes, para que no diga lo mismo. → { aprobada, fallas, motivos } | null si no contestó
  */
 export async function revisarGuion(p, m, { pedir = pedirJSON, log = () => {}, otras = [] } = {}) {
-  const foto = new Map((m.fotos || []).map((f) => [String(f.id), f])), pedido = (m.cambios || []).filter((c) => c.escribe && c.pide), criterios = { ...CRITERIOS_GUION, ...(otras.length ? CRITERIO_DISTINTA : {}), ...(pedido.length ? CRITERIO_PEDIDO : {}) };
-  const contenido = `${ficha(p, m)}\n\nVIDEO\n${p.escenas.map((e, i) => { const f = foto.get(String(e.foto)); return `Escena ${i + 1}${f?.nombre || f?.que ? `, con la foto de: ${f.nombre || f.que}` : ''}\n  en pantalla: ${String(e.pantalla).replace(/\*/g, '')}\n  la voz dice: ${e.voz}`; }).join('\n')}\nCierre\n  en pantalla: ${p.cta.titulo}\n  botón: ${p.cta.accion}\n  la voz dice: ${p.cta.voz}\n\n${elTexto(p)}${otras.length ? `\n\nOTRAS PUBLICACIONES DEL MES (solo para comparar)\n${otras.map((x) => `- ${x.tema}: ${x.escenas.map((e) => e.voz).join(' ')}`.slice(0, 320)).join('\n')}` : ''}${pedido.length ? `\n\nLO QUE PIDIÓ EL DUEÑO\n${pedido.map((c) => `- ${String(c.pide).slice(0, 300)}`).join('\n')}` : ''}`;
+  const foto = new Map((m.fotos || []).map((f) => [String(f.id), f])), pedido = (m.cambios || []).filter((c) => c.escribe && c.pide), criterios = { ...CRITERIOS_GUION, ...(m.ruta ? CRITERIO_FOTO : {}), ...(otras.length ? CRITERIO_DISTINTA : {}), ...(pedido.length ? CRITERIO_PEDIDO : {}) };
+  const contenido = `${ficha(p, m)}\n\nVIDEO\n${p.escenas.map((e, i) => { const f = foto.get(String(e.foto)); return `Escena ${i + 1}${p.ruta === 'graficos' && i !== conFotoDe(p) ? ', solo texto' : f?.nombre || f?.que ? `, con la foto de: ${f.nombre || f.que}` : ''}\n  en pantalla: ${leeEn(e).replace(/\*/g, '')}\n  la voz dice: ${e.voz}`; }).join('\n')}\nCierre\n  en pantalla: ${p.cta.titulo}\n  botón: ${p.cta.accion}\n  la voz dice: ${p.cta.voz}\n\n${elTexto(p)}${otras.length ? `\n\nOTRAS PUBLICACIONES DEL MES (solo para comparar)\n${otras.map((x) => `- ${x.tema}: ${x.escenas.map((e) => e.voz).join(' ')}`.slice(0, 320)).join('\n')}` : ''}${pedido.length ? `\n\nLO QUE PIDIÓ EL DUEÑO\n${pedido.map((c) => `- ${String(c.pide).slice(0, 300)}`).join('\n')}` : ''}`;
   const system = `${PAPEL} Aquí revisas el guion, antes de hacer el video. Los datos ya se comprobaron aparte: no los pongas en duda. Las frases en pantalla son cortas a propósito y las completa la voz. El tema es un título interno: no tiene que aparecer.\n\nCRITERIOS\n${enLista(criterios)}\n\n${COMO}`;
   const [fallas, voz] = await Promise.all([juzgar(criterios, { system, contenido, max_tokens: 1800, timeoutMs: 120000 }, { pedir, log }), oirla(p, m, { pedir, log })]);
   return fallas && voz && veredicto([...await confirmar(fallas, contenido, { pedir, log, criterios }), ...voz]);
@@ -127,12 +131,12 @@ export async function revisarGuion(p, m, { pedir = pedirJSON, log = () => {}, ot
  */
 export async function revisarPieza(p, cuadros, m, { pedir = pedirJSON, log = () => {}, oido = null, vistas = [] } = {}) {
   const criterios = oido ? CRITERIOS_PIEZA : Object.fromEntries(Object.entries(CRITERIOS_PIEZA).filter(([k]) => k !== 'voz'));
-  const enPantalla = [...p.escenas.map((e) => e.pantalla), p.cta.titulo, p.cta.accion].map((t) => String(t || '').replace(/\*/g, '')).filter(Boolean);
+  const enPantalla = [...p.escenas.map(leeEn), p.cta.titulo, p.cta.accion].map((t) => String(t || '').replace(/\*/g, '')).filter(Boolean);
   const imgs = await Promise.all(cuadros.map(async (c) => ({ type: 'image', source: { type: 'base64', media_type: 'image/jpeg', data: (await fs.readFile(c)).toString('base64') } })));
   const contenido = [...imgs, { type: 'text', text: `${ficha(p, m)}\n\nPALABRAS GRANDES EN PANTALLA, en orden: ${enPantalla.join(' | ')}\nGUION DE LA VOZ: ${p.escenas.map((e) => e.voz).join(' ')} ${p.cta.voz}${oido ? `\nLO QUE SE OYE: ${oido}` : ''}\n\n${elTexto(p)}${vistas.length ? `\n\nOTRA REVISIÓN NOTÓ ESTO; di si de verdad es una falla\n${vistas.join('\n')}` : ''}` }];
   const system = `${PAPEL} Aquí revisas cómo quedó el video terminado; el guion y el texto ya se aprobaron. Ves ${cuadros.length} cuadros en orden (el último es el cierre), lo que dice la voz y el texto que lo acompaña.
 ${NO_SON}\n\nCRITERIOS\n${enLista(criterios)}\n\n${COMO}`;
-  const fallas = await juzgar(criterios, { system, contenido, max_tokens: 1800, timeoutMs: 150000 }, { pedir, log });
+  const fallas = await juzgar(criterios, { system, contenido, max_tokens: 1800, timeoutMs: 150000 }, { pedir, log, cuadros: cuadros.length });
   if (!fallas) return null;
   // El que mira a veces ve cortadas letras que están completas: si al leerlas otra vez salen las palabras enteras, no hay falla.
   const enteras = (x) => { const t = plano(x.lee); return t.length > 3 && enPantalla.some((y) => plano(y) && t.includes(plano(y))); };
@@ -145,19 +149,34 @@ ${NO_SON}\n\nCRITERIOS\n${enLista(criterios)}\n\n${COMO}`;
 }
 
 /* ---------------- Lo que queda anotado en cada publicación ---------------- */
-const nota = (p, motivos) => [p.revisor.pedido, `El revisor la rechazó. Su objetivo es: ${p.objetivo}. Lo que falló:\n${motivos.map((t) => `- ${t}`).join('\n')}\nEscribe otra que lo cumpla.`].filter(Boolean).join('\n');
+const nota = (p, motivos, otra) => [p.revisor.pedido, `El revisor la rechazó. Su objetivo es: ${p.objetivo}. Lo que falló:\n${motivos.map((t) => `- ${t}`).join('\n')}\n${otra ? 'Escribe otra que lo cumpla.' : 'Corrígela: es la misma idea, cambia solo eso.'}`].filter(Boolean).join('\n');
 /** La anotación del revisor en una publicación; la crea si no la tiene. */
 export const anotacion = (p) => (p.revisor ||= { guion_no: 0, pieza_no: 0, motivos: [] });
-/** Rechazada: se manda escribir otra vez con los motivos o, si ya llegó al límite, no sale. `cual`: 'guion' | 'pieza'. Con escribir=false solo se anota (se hace con otro estilo). Cambia p. → ¿se escribe otra? */
-export function rechazar(p, motivos, cual, { escribir = true } = {}) {
+/** Lo que se corrige del guion por cada falla: esa escena, el cierre o todo el texto. → { escenas: [i], cta, todo } */
+export function queToca(p, fallas, cual) {
+  const toca = { escenas: [], cta: false, todo: false }, escena = (i) => { if (i === 'cta') toca.cta = true; else if (i === null || i === undefined) toca.escenas.push(...p.escenas.map((_, k) => k)); else toca.escenas.push(i); };
+  for (const f of fallas) {
+    const parte = parteDe(f, { cual, veces: 1 });
+    if (parte === 'gancho') toca.escenas.push(0); else if (parte === 'cierre') toca.cta = true; else if (parte === 'foto') escena(escenaDe(p, f)); else if (parte === 'guion') toca.todo = true;
+  }
+  toca.escenas = [...new Set(toca.escenas)].sort((a, b) => a - b);
+  return toca;
+}
+/**
+ * Rechazada: se corrige lo que falló, con la misma idea (p.corrige: qué y por qué; lo escribe generar.js, reescribe) o, si ya llegó al límite, no sale. `cual`: 'guion' | 'pieza'. Solo si
+ * repite la idea de otra ("distinta") se escribe otra: ahí la idea sí es lo que falla. Con escribir=false solo se anota (se arregla sin tocar el guion).
+ * toca: qué partes del guion se pueden cambiar; si no se dice, sale de los motivos. Cambia p. → ¿se vuelve a escribir algo?
+ */
+export function rechazar(p, motivos, cual, { escribir = true, fallas = fallasDe({ motivos }), toca = null } = {}) {
   const a = anotacion(p), tope = cual === 'guion' ? TOPE_GUION : TOPE_PIEZA, campo = `${cual}_no`;
   // Lo que pidió el equipo al mandarla rehacer se sigue tomando en cuenta en cada intento.
   if (a.pedido === undefined) a.pedido = p.nota || '';
-  a[campo] += 1; a.motivos = [...a.motivos, `${cual}: ${motivos.join('; ')}`.slice(0, 600)].slice(-8); 
+  a[campo] += 1; a.motivos = [...a.motivos, `${cual}: ${motivos.join('; ')}`.slice(0, 600)].slice(-8); a.causa = principal(fallas);
   p.motivo = `el revisor no la aprobó (${cual}, ${a[campo]} de ${tope}): ${motivos.join('; ')}`.slice(0, 400);
   if (a[campo] >= tope) { a.agotada = true; return false; }
   if (!escribir) return false;
-  a.sigue = true; delete a.guion; delete a.de_antes;
-  Object.assign(p, { estado: 'reescribir', nota: nota(p, motivos), intentos: 0, version: (p.version || 0) + 1, ...(p.fijo ? { queda: p.texto } : {}) });
+  const otra = fallas.some((f) => f.criterio === 'distinta');
+  a.sigue = true; delete a.guion; delete a.de_antes; delete p.corrige;
+  Object.assign(p, { estado: 'reescribir', nota: nota(p, motivos, otra), version: (p.version || 0) + 1, ...(otra ? { intentos: 0 } : { corrige: { cual, causa: a.causa, motivos, toca: toca || queToca(p, fallas, cual) } }), ...(p.fijo ? { queda: p.texto } : {}) });
   return true;
 }

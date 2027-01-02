@@ -97,6 +97,36 @@ test('las publicaciones que no pasan: la que nombra lo que no se ve, la que dice
   assert.match(P.revisarPublicaciones([{ ...voz, oido: 'Esa frafradura poco' }]).malas[0].porque, /se traba en "frafradura"/); assert.equal(P.revisarPublicaciones([{ ...voz, oido: 'Esa frase dura poco' }]).malas.length, 0);
 });
 
+test('una apartada no es buena ni mala: va por su lado, con su causa, y no se escribe otra vez como las demás', () => {
+  const pubs = Array.from({ length: 30 }, (_, i) => ({ n: i + 1, estado: 'lista', video: 'v', oido: 'algo' })); Object.assign(pubs[6], { estado: 'apartada', video: null, apartada: { causa: 'cara', detalle: 'el título  cae sobre la clienta', en: 'x' } });
+  assert.deepEqual(P.revisarPublicaciones(pubs), { buenas: 29, malas: [], dudas: 0, apartadas: [{ n: 7, porque: 'las letras tapan una cara: el título cae sobre la clienta' }] });
+  assert.deepEqual(P.revisarPublicaciones([...pubs.map((p) => (p.n === 7 ? { ...p, repuesta: true } : p)), { n: 31, estado: 'lista', video: 'v', oido: 'algo' }]), { buenas: 30, malas: [], dudas: 0 }, 'ya tiene otra en su lugar');
+  delete pubs[6].apartada; assert.equal(P.revisarPublicaciones(pubs).apartadas[0].porque, 'no pasó la revisión');
+});
+
+test('a qué hora se recuerda: entre 20 y 23 horas después, y si cae de noche, la última hora de envíos de antes', () => {
+  const v = (iso) => { const x = P.cuandoRecordar(iso); return [new Date(x.desde).toISOString(), new Date(x.hasta).toISOString()].map((y) => y.slice(5, 16)); }; // Mérida = UTC-6
+  assert.deepEqual(v('2026-12-28T18:00:00Z'), ['12-29T14:00', '12-29T17:00'], 'escribió a las 12: entre las 8 y las 11');
+  assert.deepEqual(v('2026-12-28T16:30:00Z'), ['12-29T14:00', '12-29T15:30'], 'a las 10:30: desde las 8');
+  assert.deepEqual(v('2026-12-29T04:00:00Z'), ['12-30T00:00', '12-30T03:00'], 'a las 10 de la noche: de 6 a 9 de la noche');
+  assert.deepEqual(v('2026-12-28T14:30:00Z'), ['12-29T02:00', '12-29T03:00'], 'a las 8:30 de la mañana caería de madrugada: esa noche de 8 a 9');
+  assert.deepEqual(v('2026-12-28T09:00:00Z'), ['12-29T02:00', '12-29T03:00'], 'a las 3 de la mañana caería de 11 a 2: esa noche de 8 a 9');
+  for (let h = 0; h < 48; h++) { const u = Date.parse('2026-12-28T06:00:00Z') + h * 1800e3, { desde, hasta } = P.cuandoRecordar(new Date(u)), hora = (t) => new Date(t - 6 * 3600e3).getUTCHours(); assert.ok(desde > u + 9 * 3600e3 && hasta <= u + 23 * 3600e3 && desde < hasta, `${h}`); assert.ok(hora(desde) >= 8 && hora(hasta - 1) < 21, `${h}`); }
+});
+
+test('solo cuenta como falta suya una pregunta abierta', () => {
+  const f = (estado, platica = {}, mas = {}) => P.faltaQueConteste({ estado, platica, ...mas });
+  assert.equal(f('nombre', {}, { ultimo_de: 'nosotros' }), true); assert.equal(f('elegir', {}, { ultimo_de: 'cafe' }), false, 'le debemos la respuesta');
+  assert.equal(f('preparando', { instagram: { que: 'escribe', hecha: true } }), true); assert.equal(f('preparando', { instagram: { que: 'escribe' } }), false, 'todavía no se le pregunta');
+  assert.equal(f('preparando', { muestra: { vistas: [{ n: 1, salio: true }], espera: 'gusta', de: 1 } }), true); assert.equal(f('preparando', { muestra: { vistas: [{ n: 1, salio: true }], espera: null } }), false, 'lo que falta es nuestro');
+  for (const x of ['aprobado', 'enviando', 'persona', 'no_quiere']) assert.equal(f(x, { muestra: { vistas: [{ n: 1, salio: true }], espera: 'gusta' } }), false, x);
+  assert.equal(f('enviado', {}, { wa_de: 'plantilla' }), true); assert.equal(f('enviado', {}, { wa_de: 'prospecto' }), false); assert.equal(f('enviado', {}, { wa_de: 'plantilla', eligio: true }), false);
+});
+
+test('los ajustes: sin máximo por día, y a los de prueba solo entran celulares de diez dígitos', () => {
+  assert.deepEqual(A.AJUSTES, { anuncios: {}, textos: [], avisar_desde: 20, pruebas: [] });
+});
+
 test('la voz trabada se nota; una palabra normal que repite sílabas, no', async () => {
   const { trabada } = await import('../src/mes/voz.js'), p = { escenas: [{ voz: 'Esa frase dura poco con papaya y cocoa', pantalla: 'x' }], cta: { voz: 'Ven' }, texto: '' };
   assert.equal(trabada(p, 'Esa frafradura poco'), 'frafradura'); assert.equal(trabada(p, 'Esa fra-fra frase dura poco'), 'fra-fra');
@@ -132,6 +162,8 @@ test('el mensaje con su liga: con pocas fotos le dice con cuántas se hizo y le 
   assert.match(P.textoListo(liga, mes(1, 1)), /con solo 1 foto tuya\./);
   assert.match(P.textoListo(liga, mes(MIN_FOTOS - 1, MIN_FOTOS - 1)), /con solo 11 fotos tuyas/);
   for (const f of [mes(MIN_FOTOS, 9), mes(30, 20), null, cuenta({})]) assert.equal(P.textoListo(liga, f), `${abre}${cierra}`);
+  // Alguna se apartó: se le dice cuántas hay de verdad (31-dic-2026).
+  assert.equal(P.textoListo(liga, null, 28), `Ya están 28 de tus 30 publicaciones. Las que faltan las ve una persona del equipo. Aquí ves las que ya están:\n${liga}\n\n${cierra}`); assert.match(P.textoListo(liga, null, 29), /^Ya están 29 de tus 30 publicaciones\. La que falta la ve una persona/);
 });
 
 const M = await import('../src/prospectos/anuncio_material.js');
@@ -139,7 +171,8 @@ test('los textos salen para el giro del anuncio, y ninguno le dice "café" a un 
   const todos = (g) => Object.values(A.textosDe(g)).map((t) => (typeof t === 'string' ? t : t === A.textosDe(g).cual ? '' : null)).filter(Boolean), l = lugar('Apoala', 'C. 60 471, Centro, 97000 Mérida, Yuc., México');
   const R = A.textosDe('restaurante'), C = A.textosDe('cafeteria'), S = A.textosDe('belleza');
   // 30-dic-2026, Sebastián: una sola pregunta por mensaje, sin pedirle la zona, y siempre "¿Ese es tu negocio?".
-  for (const T of [R, C, S]) { assert.equal(T.nombre, '¡Hola! ¿Cómo se llama tu negocio?'); assert.match(T.esEste(l), /^\*Apoala\*\nC\. 60 471, Centro\n\n¿Ese es tu negocio\?$/); assert.match(T.cual([l, l]), /¿Cuál es tu negocio\?/); }
+  // 31-dic-2026: la página se anuncia desde el primer mensaje.
+  for (const T of [R, C, S]) { assert.equal(T.nombre, '¡Hola! Te preparamos gratis 30 publicaciones para tus redes y al final te regalamos tu página web. ¿Cómo se llama tu negocio?'); assert.match(T.esEste(l), /^\*Apoala\*\nC\. 60 471, Centro\n\n¿Ese es tu negocio\?$/); assert.match(T.cual([l, l]), /¿Cuál es tu negocio\?/); }
   for (const g of ['restaurante', 'cafeteria', 'belleza']) for (const t of [...todos(g), A.textosDe(g).esEste(l), A.textosDe(g).cual([l, l]), A.textosDe(g).noAparece('x')]) { assert.ok((t.match(/\?/g) || []).length <= 1, `más de una pregunta: ${t}`); assert.doesNotMatch(t, /colonia|zona|calle/i, t); }
   for (const t of [...todos('restaurante'), R.esEste(l), R.cual([l, l]), R.noAparece('x')]) assert.doesNotMatch(t, /caf[eé]|undefined|\blo de\b/i, t);
   for (const t of todos('cafeteria')) assert.doesNotMatch(t, /restaurante|undefined|\blo de (?:tu|\*)/i, t);
@@ -183,6 +216,26 @@ test('reconoce su Instagram como lo escriba, y no confunde un "gracias" ni un co
   assert.equal(M.redesEn('https://facebook.com/tinoccafe').facebook, 'https://www.facebook.com/tinoccafe');
   assert.equal(M.quitarRedes('Tinoc Café, @tinoccafe'), 'Tinoc Café'); assert.equal(M.quitarRedes('Tinoc Café, mi instagram es @tinoccafe'), 'Tinoc Café'); for (const t of ['@tinoccafe', 'Mi insta es @tinoccafe', 'es @tinoccafe', 'Instagram: https://instagram.com/tinoccafe']) assert.equal(M.quitarRedes(t), '', t);
   assert.equal(M.quitarRedes('Sí, @tinoccafe'), 'Sí', 'está confirmando su negocio');
+});
+test('su página de Facebook con "Copiar enlace": la limpia y no confunde una publicación con la página', async () => {
+  const fb = (t) => M.redesEn(t)?.facebook || null, de = (x) => `https://www.facebook.com/${x}`;
+  for (const [t, u] of [['https://www.facebook.com/share/1AbCdE9/?mibextid=wwXIfr', de('share/1AbCdE9/')], ['https://m.facebook.com/cafeluna?ref=share', de('cafeluna')], ['fb.com/cafeluna', de('cafeluna')], ['https://fb.me/cafeluna', 'https://fb.me/cafeluna'], ['https://www.facebook.com/profile.php?id=61550&mibextid=Z', de('profile.php?id=61550')],
+    ['Es esta https://es-la.facebook.com/cafeluna/photos/.', de('cafeluna')], ['https://www.facebook.com/people/Cafe-Luna/61550123/', de('profile.php?id=61550123')], ['https://www.facebook.com/p/Cafe-Luna-61550123/', de('profile.php?id=61550123')]]) assert.equal(fb(t), u, t);
+  const otras = ['https://www.facebook.com/share/p/1Ab/', 'https://www.facebook.com/share/r/1Ab/?mibextid=x', 'https://www.facebook.com/share/v/1Ab/', 'https://www.facebook.com/cafeluna/posts/123', 'https://www.facebook.com/reel/123', 'https://www.facebook.com/photo/?fbid=1', 'https://www.facebook.com/photo.php?fbid=1', 'https://www.facebook.com/watch/?v=1', 'https://www.facebook.com/story.php?id=1'];
+  for (const t of otras) { assert.equal(fb(t), null, t); assert.deepEqual(await M.redesDe(t), { instagram: null, facebook: null, otra: true }, t); assert.equal(M.quitarRedes(t), '', t); }
+  for (const t of ['https://notfacebook.com/cafe', 'https://facebook.com.mx/cafe', 'https://www.facebook.com/login']) { assert.equal(fb(t), null, t); assert.equal(await M.redesDe(t), null, t); }
+});
+test('el enlace de share se resuelve sin salir de Facebook; si no se puede, se queda tal cual', async () => {
+  const S = 'https://www.facebook.com/share/1AbCdE9/', fui = [], con = (mapa) => async (u, o) => { fui.push(u); assert.equal(o.redirect, 'manual'); assert.ok(o.signal); const a = mapa[u]; return new Response(null, a ? { status: 302, headers: { location: a } } : { status: 200 }); }, r = (mapa) => M.redesDe(`${S}?mibextid=x`, '', { seguir: con(mapa) });
+  assert.equal((await r({ [S]: 'https://www.facebook.com/CafeLuna/?rdid=abc&share_url=https%3A%2F%2Fx' })).facebook, 'https://www.facebook.com/CafeLuna'); assert.equal(fui.length, 1);
+  assert.equal((await r({ [S]: 'https://www.facebook.com/login/?next=https%3A%2F%2Fwww.facebook.com%2FCafeLuna%2F%3Frdid%3D1' })).facebook, 'https://www.facebook.com/CafeLuna');
+  assert.equal((await r({ [S]: 'https://m.facebook.com/profile.php?id=61550&rdid=1' })).facebook, 'https://www.facebook.com/profile.php?id=61550');
+  assert.deepEqual(await r({ [S]: 'https://www.facebook.com/cafeluna/posts/123' }), { instagram: null, facebook: null, otra: true }, 'era una publicación');
+  // Fuera de Facebook, sin https, en círculos o caído: el enlace tal cual, sin ir a ningún otro lado.
+  for (const a of ['https://malo.mx/x', 'http://www.facebook.com/cafeluna', 'https://facebook.com.malo.mx/x', 'https://127.0.0.1/']) { fui.length = 0; assert.equal((await r({ [S]: a })).facebook, S, a); assert.deepEqual(fui, [S], a); }
+  fui.length = 0; assert.equal((await r({ [S]: S })).facebook, S); assert.ok(fui.length <= 4); assert.equal((await r({})).facebook, S);
+  assert.equal((await M.redesDe(S, '', { seguir: async () => { throw new Error('se tardó'); } })).facebook, S);
+  assert.equal((await M.redesDe('https://facebook.com/cafeluna', '', { seguir: async () => assert.fail('no hace falta seguirlo') })).facebook, 'https://www.facebook.com/cafeluna');
 });
 test('"no gracias" a mandar fotos no es "ya no lo quiero"', () => {
   for (const t of ['No', 'No, gracias', 'No tengo Instagram', 'ahorita no tengo', 'Ya son todas', 'listo', 'Es todo.', 'luego te las mando']) assert.equal(M.yaEsTodo(t), true, t);

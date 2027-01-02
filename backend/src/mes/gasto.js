@@ -26,3 +26,16 @@ export const medir = (g, pedir = null) => async (o) => {
 };
 /** Letras que dice la voz en lo que se le pide al publicador. */
 export const letrasDe = (p) => (JSON.stringify(p?.cuerpo || {}).match(/"locucion":"((?:[^"\\]|\\.)*)"/g) || []).reduce((t, x) => t + x.length - 13, 0) || (p?.cuerpo?.brief?.texto_usuario || '').length;
+/** Lo que cuesta, más o menos, un video (su voz) y revisarlo (mirarlo, oírlo y el revisor). Sale de los meses de diciembre. */
+const POR_VIDEO = 0.008, POR_REVISION = 0.013;
+/** Corregir un guion y revisarlo, más o menos. Corregir puede llevar dos vueltas de quien redacta; un guion que no pasa, dos lecturas del modelo que decide (0.033). */
+const POR_CORRECCION = 0.04, POR_GUION = 0.02;
+/** El mismo contador con lo que va en camino y todavía no se anota: con esto se mira el tope antes de empezar otra cosa. */
+export const conLoQueVa = (g, { videos = 0, revisiones = 0, correcciones = 0, guiones = 0 }) => ({ ...g, otros: (Number(g?.otros) || 0) + videos * POR_VIDEO + revisiones * POR_REVISION + correcciones * POR_CORRECCION + guiones * POR_GUION });
+/** Suma a un contador lo que gastó otro. Cambia g. */
+export function sumarGasto(g, x) {
+  g.ia ||= {};
+  for (const [m, y] of Object.entries(x.ia || {})) { const z = g.ia[m] ||= { veces: 0, entra: 0, sale: 0 }; for (const k of ['veces', 'entra', 'sale']) z[k] += y[k] || 0; }
+  for (const k of ['letras', 'piezas', 'minutos_oidos']) g[k] = (g[k] || 0) + (x[k] || 0);
+  return g;
+}

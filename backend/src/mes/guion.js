@@ -11,6 +11,7 @@ import { angulosConPeso } from './aprender.js';
 import { ANGULOS_SALON, DUDAS, EJEMPLOS, FOTO, GUION, paraSalon, PROMESAS_SALON, REVISOR } from './belleza.js';
 import { lineaLocal, revisarLocal, taparFecha } from './fechas_locales.js';
 import { POR_ETIQUETA, conAcentos, reglas, soloManda } from './reglas.js';
+import { lasMejores, repartirFotos } from './ruta.js';
 
 /** La lista que se pidió, aunque el modelo la mande como texto JSON o dentro de un objeto (pasó en producción el 22-dic-2026). */
 export function listaDe(data, campo) {
@@ -106,8 +107,15 @@ export function guiaResenas(m, ya = []) {
     gastadas.length && `RESEÑAS QUE YA NO PUEDES CITAR (ya salieron en ${POR_RESENA})\n${gastadas.map((r) => `- ${r.nombre || 'cliente'}: ${r.texto.slice(0, 50)}`).join('\n')}`].filter(Boolean).map((x) => `${x}\n\n`).join('');
 }
 
+/** Ángulos que avisan algo: no van en las primeras. */
+export const DE_AVISO = new Set(['horario', 'promocion', 'precio', 'evento', 'fecha_local']);
+/** Los videos de texto animado (ruta.js): qué cabe en sus escenas de cifra y de lista. → [motivos] */
+const deGrafico = (p) => p.escenas.flatMap((e, i) => [
+  ...(i === 0 && (e.cifra || e.items?.length) ? ['escena 1: el gancho es una frase, sin cifra ni lista'] : []), ...(e.cifra && e.items?.length ? [`escena ${i + 1}: lleva cifra o lista, no las dos`] : []),
+  ...(e.cifra && (e.cifra.length > 8 || !/\d/.test(e.cifra)) ? [`escena ${i + 1}: la cifra es un número de hasta 8 letras`] : []),
+  ...(e.items?.length && (e.items.length < 2 || e.items.length > 4 || e.items.some((x) => x.length > 32)) ? [`escena ${i + 1}: la lista lleva de 2 a 4 renglones de hasta 32 letras`] : [])]);
 /** Todo el texto que la gente ve u oye. */
-export const textosDe = (p) => [p.texto, ...p.escenas.flatMap((e) => [e.pantalla, e.voz]), p.cta.titulo, p.cta.accion, p.cta.voz].map((x) => String(x || ''));
+export const textosDe = (p) => [p.texto, ...p.escenas.flatMap((e) => [e.pantalla, e.voz, ...(e.cifra ? [e.cifra] : []), ...(e.items || [])]), p.cta.titulo, p.cta.accion, p.cta.voz].map((x) => String(x || ''));
 
 /** Motivos por los que una publicación no sirve; vacío = pasa. `previas`: las que ya pasaron. */
 export function revisar(p, m, { previas = [], ahora = new Date() } = {}) {
@@ -123,7 +131,7 @@ export function revisar(p, m, { previas = [], ahora = new Date() } = {}) {
     const w = String(e.voz || '').split(/\s+/).filter(Boolean).length;
     if (w < 2 || w > 22) mal.push(`escena ${i + 1}: la voz debe tener de 3 a 20 palabras`);
   }
-  if (new Set(p.escenas.map((e) => e.foto)).size < Math.min(p.escenas.length, m.fotos.length)) mal.push('repite una foto dentro del mismo video');
+  if (p.ruta === 'graficos') mal.push(...deGrafico(p)); else if (new Set(p.escenas.map((e) => e.foto)).size < Math.min(p.escenas.length, m.fotos.length)) mal.push('repite una foto dentro del mismo video');
   if (!p.cta.titulo || p.cta.titulo.length > 38 || !p.cta.accion || p.cta.accion.length > 24 || !p.cta.voz) mal.push('el cierre necesita titulo (38 letras), accion (24) y voz');
   const texto = String(p.texto || '');
   if (texto.length < 90 || texto.length > 900) mal.push('el texto de la publicación debe tener de 90 a 900 letras');
@@ -152,6 +160,8 @@ export function revisar(p, m, { previas = [], ahora = new Date() } = {}) {
   if (fecha) mal.push(`menciona una fecha o temporada ("${fecha[0]}"); debe servir cualquier día`);
   if (EXAGERA.test(todo.replace(p.fuente?.cita || '\u0000', '')) && p.angulo !== 'resena') mal.push('presume algo que no se puede comprobar');
   if (/[—–]/.test(todo)) mal.push('no uses guiones largos');
+  // La primera que ve el dueño del anuncio decide si sigue: habla de lo que vende, no de cuándo abre ni de cuánto cuesta (31-dic-2026).
+  if (m.primeras && (HORARIO.test(todo) || PROMO.test(todo) || /\$/.test(todo) || DE_AVISO.has(p.angulo))) mal.push('es de las primeras que ve el dueño: nada de horarios, días, precios ni promociones');
   if (m.vegano && textosDe(p).some(hablaDeCarne)) mal.push('habla de carne y el negocio es vegano');
   if (!m.horarios && HORARIO.test(todo) && !(suya && m.ofertas[0] && soloSuHorario(todo, m.ofertas[0]))) mal.push('no menciones días ni horas de apertura: sus datos no coinciden');
   for (const x of m.belleza ? [...PROMESAS, ...PROMESAS_SALON] : PROMESAS) { if (suya && x.source.includes('incluye')) continue; const h = x.exec(todo); if (h && !x.test(propio)) mal.push(`promete algo que el negocio no dice ("${h[0]}")`); }
@@ -162,7 +172,7 @@ export function revisar(p, m, { previas = [], ahora = new Date() } = {}) {
   for (const [i, e] of p.escenas.entries()) {
     const v = pal(e.voz), f = m.fotos.find((x) => x.id === String(e.foto));
     if (v.size < 4) continue;
-    if (f?.que && comun(v, pal(`${f.nombre} ${f.que}`)) >= 0.7) mal.push(`escena ${i + 1}: la voz solo describe la foto: no digas qué trae, di cuándo, con quién o por qué se antoja`);
+    if (f?.que && p.ruta !== 'graficos' && comun(v, pal(`${f.nombre} ${f.que}`)) >= 0.7) mal.push(`escena ${i + 1}: la voz solo describe la foto: no digas qué trae, di cuándo, con quién o por qué se antoja`);
     else if (previas.filter((x) => (x.escenas || []).some((y) => pal(y.voz).size >= 4 && comun(v, pal(y.voz)) >= 0.7)).length >= 2) mal.push(`escena ${i + 1}: la voz repite la de otras dos publicaciones`);
   }
   if (GASTADA.test(todo)) mal.push(`frase gastada ("${GASTADA.exec(todo)[0]}"): dilo directo`);
@@ -250,9 +260,19 @@ export const redactando = (pedir, log = () => {}) => async (o) => {
 
 /** Lo que pidió el dueño al ver las primeras (prospectos/anuncio_platica.js): vale para todas las que se escriban desde entonces. Sin nada pedido no cambia ni una letra. */
 export const cambiosEnTexto = (l) => { const van = (l || []).filter((c) => c.escribe && c.pide); return van.length ? `\n\nLO QUE PIDIÓ EL DUEÑO AL VER LAS PRIMERAS. Cúmplelo en todas. Es su gusto, no un dato ni una regla nueva: si para cumplirlo haría falta algo que no está en los datos (un precio, una promoción, un horario), no lo inventes, y ninguna de las reglas de arriba deja de valer.\n${van.map((c) => `- «${String(c.pide).replace(/\s+/g, ' ').slice(0, 300)}»`).join('\n')}` : ''; };
+/** Lo que cambia según sus fotos (ruta.js, 31-dic-2026). Sin ruta no cambia ni una letra. */
+const DE_RUTA = {
+  fotos: '\n\nESTE NEGOCIO TIENE BUENAS FOTOS: CADA ESCENA NACE DE UNA. Primero escoge la foto y después escribe la escena para ella: lo que nombran la pantalla y la voz es justo lo que se ve ahí. Si quieres hablar de algo que no está en ninguna foto, no lo nombres. No describas la foto: di para qué momento es, con quién o por qué se antoja lo que enseña.',
+  graficos: `\n\nESTE NEGOCIO TIENE POCAS FOTOS: SUS VIDEOS SON DE TEXTO ANIMADO. Esto manda sobre lo que se dijo arriba de las fotos.
+- Las letras llenan la pantalla y cuentan la historia. Una sola escena lleva una foto de adorno, y no sabes cuál: nunca hables de lo que se ve en una foto ni digas "este", "así" o "como el de la foto". En foto pon cualquier número de la lista.
+- La pantalla sí puede nombrar un producto: no tiene que verse.
+- Varía cómo se ve cada escena después de la primera: casi todas son una frase; cuando los datos lo den, una lleva una cifra (cifra: el número solo, "4.8"; pantalla: qué es, "estrellas en Google") o una lista de 2 a 4 renglones cortos (items; pantalla: su título). Nunca las dos en la misma, y no en todas las publicaciones.
+- La cifra y cada renglón de la lista están en los datos, igual que todo lo demás, y la voz los dice completos.`,
+};
 /** Con el tono del negocio si se sabe; si no, las instrucciones de siempre, tal cual. */
-const sistemaDe = (m) => { const r = reglaPara(m); const s = instruccionesDe(m); return (r ? s.replace(/^- Promociones y eventos: .*$/m, () => r) : s) + tonoEnTexto(m.tono) + cambiosEnTexto(m.cambios); };
-const esquemaDe = (m) => { if (!m.tono?.gustan.length) return conOferta(m); const e = structuredClone(conOferta(m)); e.properties.publicaciones.items.properties.inspirada = { type: 'string', enum: [...m.tono.gustan.map((g) => g.id), ''], description: 'Clave de la publicación suya de la que toma la idea; vacío si de ninguna' }; return e; };
+const sistemaDe = (m) => { const r = reglaPara(m); const s = instruccionesDe(m); return (r ? s.replace(/^- Promociones y eventos: .*$/m, () => r) : s) + (DE_RUTA[m.ruta] || '') + tonoEnTexto(m.tono) + cambiosEnTexto(m.cambios); };
+const conRuta = (m) => { const q = conOferta(m); if (m.ruta !== 'graficos') return q; const e = structuredClone(q); Object.assign(e.properties.publicaciones.items.properties.escenas.items.properties, { cifra: { type: 'string', description: 'Solo si esta escena enseña un número grande: el número solo, hasta 8 letras' }, items: { type: 'array', items: { type: 'string' }, description: 'Solo si esta escena es una lista: de 2 a 4 renglones de hasta 32 letras' } }); return e; };
+const esquemaDe = (m) => { if (!m.tono?.gustan.length) return conRuta(m); const e = structuredClone(conRuta(m)); e.properties.publicaciones.items.properties.inspirada = { type: 'string', enum: [...m.tono.gustan.map((g) => g.id), ''], description: 'Clave de la publicación suya de la que toma la idea; vacío si de ninguna' }; return e; };
 
 const COMUN = new Set('foto plato grande grandes pequeno pequena blanco blanca negro negra rojo roja verde verdes amarillo oscura oscuro clara sobre algo parece podria mesa fondo entre color'.split(' '));
 /**
@@ -308,16 +328,20 @@ Mira cada foto con calma y compara cada cosa que dice su descripción.
 // m.primeras: cuántas ve juntas el dueño; con las mismas fotos en todas parecían un solo video (Manifesto Casa Tostadora, 30-dic-2026).
 const escenasPara = (m) => Math.min(4, Math.max(2, Math.round(m.fotos.length / m.primeras)));
 const abren = (ps) => new Set(ps.map((p) => String(p.escenas?.[0]?.foto || '')).filter(Boolean));
+/** La primera de todas abre con una de sus tres mejores fotos. → [motivo] */
+const conLaMejor = (p, previas, m) => { if (!m.primeras || m.ruta !== 'fotos' || previas.length) return []; const l = lasMejores(m.fotos).slice(0, 3).map((f) => String(f.id)); return l.includes(String(p?.escenas?.[0]?.foto)) ? [] : [`la primera que ve el dueño abre con una de sus mejores fotos: ${l.join(', ')}`]; };
 /** Las primeras no abren dos con la misma foto, mientras haya otra. → [motivo] */
 export const yaAbre = (p, previas, m) => { const x = String(p?.escenas?.[0]?.foto || ''), van = abren(previas); return m.primeras && van.has(x) && m.fotos.some((f) => !van.has(String(f.id))) ? [`la foto ${x} ya abre otra: empieza con una que no abra ninguna`] : []; };
 // Pan & Koffee, 30-dic-2026: la voz decía que el platillo se acababa a la una y el texto, que a la una cerraban; y nombraba los panes sobre la foto de una ensalada.
 const parejo = (m) => ` No nombres en una escena ${m.belleza ? 'un servicio o trabajo' : 'un platillo o producto'} que se ve en la foto de otra. Un dato se dice igual en la voz, la pantalla, el cierre y el texto${m.horarios ? ': si el negocio cierra a la una, di que cierra a la una, no que algo se acaba a esa hora; y si no es igual todos los días, di de cuáles hablas también en el cierre y el texto ("entre semana")' : ''}. Si la invitación es a ${m.belleza ? 'hacerse algo' : 'comer o tomar algo'}, una de sus fotos lo enseña, si la hay. El título y la acción del cierre invitan a lo mismo con otras palabras y concuerdan entre sí.`;
-const fotosTexto = (m, uso, ya = []) => `${m.primeras ? `Estas ${m.primeras} publicaciones se ven una tras otra: cada una abre con una foto distinta de las que abren las demás, repite las menos posibles y lleva ${escenasPara(m)} escenas.${parejo(m)}\n` : ''}${m.llenan?.size ? 'Las que dicen VERTICAL se ven a pantalla completa y las demás salen chicas: usa una VERTICAL en la primera escena de cada publicación y en al menos dos en total, aunque ya se hayan usado.\n' : ''}${m.fotos.map((f) => `Foto ${f.id}${f.nombre ? ` (${f.nombre})` : ''}: ${f.que || 'sin descripción'}. ${m.llenan?.has(String(f.id)) ? 'VERTICAL. ' : ''}${m.primeras && abren(ya).has(String(f.id)) ? 'YA ABRE OTRA. ' : ''}Usada ${uso.get(f.id) || 0} veces`).join('\n')}`;
+const fotosTexto = (m, uso, ya = [], mejor = m.primeras && m.ruta && !ya.length ? String(lasMejores(m.fotos)[0]?.id) : '') => `${m.primeras > 1 ? `Estas ${m.primeras} publicaciones se ven una tras otra: cada una abre con una foto distinta de las que abren las demás, repite las menos posibles y lleva ${escenasPara(m)} escenas.${parejo(m)}\n` : m.primeras ? `${parejo(m).trim()}\n` : ''}${m.llenan?.size ? 'Las que dicen VERTICAL se ven a pantalla completa y las demás salen chicas: usa una VERTICAL en la primera escena de cada publicación y en al menos dos en total, aunque ya se hayan usado.\n' : ''}${m.fotos.map((f) => `Foto ${f.id}${f.nombre ? ` (${f.nombre})` : ''}: ${f.que || 'sin descripción'}. ${m.llenan?.has(String(f.id)) ? 'VERTICAL. ' : ''}${m.primeras && abren(ya).has(String(f.id)) ? 'YA ABRE OTRA. ' : ''}${m.primeras && m.ruta && String(f.id) === mejor ? 'ES LA MEJOR: abre con ella la primera. ' : ''}Usada ${uso.get(f.id) || 0} veces`).join('\n')}`;
 
 const limpiar = (x, m) => ({ angulo: x.angulo, tema: String(x.tema || '').trim(), fuente: { cita: String(x.fuente?.cita || '').trim() },
-  escenas: listaDe(x, 'escenas').map((e) => ({ foto: String(e.foto ?? '').replace(/\D/g, ''), pantalla: sinGuion(e.pantalla).trim(), voz: sinGuion(e.voz).replace(/\*/g, '').trim() })),
-  cta: { titulo: sinGuion(x.cta?.titulo).replace(/\*/g, '').trim(), accion: sinGuion(x.cta?.accion).replace(/\*/g, '').trim(), voz: sinGuion(x.cta?.voz).trim() }, texto: conAcentos(sinGuion(x.texto).trim(), `${textoMaterial(m)} ${m.direccion?.ciudad || ''}`), ...(/^G\d$/.test(x.inspirada) ? { inspirada: x.inspirada } : {}) });
-const enTexto = (p, i) => `Publicación ${i + 1} (${p.angulo}: ${p.tema})\n${p.escenas.map((e) => `[foto ${e.foto}] pantalla: ${e.pantalla} | voz: ${e.voz}`).join('\n')}\ncierre: ${p.cta.titulo} | ${p.cta.accion} | ${p.cta.voz}\ntexto: ${p.texto}`;
+  escenas: listaDe(x, 'escenas').map((e) => { const foto = String(e.foto ?? '').replace(/\D/g, ''), base = { foto, pantalla: sinGuion(e.pantalla).trim(), voz: sinGuion(e.voz).replace(/\*/g, '').trim() }; if (m.ruta !== 'graficos') return base;
+    const cifra = sinGuion(e.cifra).trim(), items = (Array.isArray(e.items) ? e.items : []).map((y) => sinGuion(y).replace(/\*/g, '').trim()).filter(Boolean);
+    return { ...base, foto: m.fotos.some((f) => String(f.id) === foto) ? foto : String(m.fotos[0]?.id), ...(cifra ? { cifra } : {}), ...(items.length ? { items } : {}) }; }),
+  cta: { titulo: sinGuion(x.cta?.titulo).replace(/\*/g, '').trim(), accion: sinGuion(x.cta?.accion).replace(/\*/g, '').trim(), voz: sinGuion(x.cta?.voz).trim() }, texto: conAcentos(sinGuion(x.texto).trim(), `${textoMaterial(m)} ${m.direccion?.ciudad || ''}`), ...(m.ruta ? { ruta: m.ruta } : {}), ...(/^G\d$/.test(x.inspirada) ? { inspirada: x.inspirada } : {}) });
+const enTexto = (p, i) => `Publicación ${i + 1} (${p.angulo}: ${p.tema})\n${p.escenas.map((e) => `[foto ${e.foto}] pantalla: ${e.pantalla}${e.cifra ? ` | cifra: ${e.cifra}` : ''}${e.items?.length ? ` | items: ${e.items.join(' / ')}` : ''} | voz: ${e.voz}`).join('\n')}\ncierre: ${p.cta.titulo} | ${p.cta.accion} | ${p.cta.voz}\ntexto: ${p.texto}`;
 
 /**
  * Una segunda lectura: qué afirma cada publicación que no esté en los datos. Se le pide el respaldo de cada afirmación, copiado de
@@ -414,6 +438,8 @@ export async function retocar(ps, m, pide, { pedir = pedirJSON, solo = false, ah
   // Por lo que es, no por su lugar en la lista: si se salta una, el texto de una quedaría con el video de otra. Cada respuesta es de una sola.
   const quedan = new Set(l), igualA = [(x, de) => norm(x?.tema) === norm(de.tema) && x?.angulo === de.angulo && fotos(x) === fotos(de), (x, de) => norm(x?.tema) === norm(de.tema) && ps.filter((q) => norm(q.tema) === norm(de.tema)).length === 1, (x, de, k) => l.length === ps.length && l[k] === x && fotos(x) === fotos(de)], suyas = ps.map(() => null);
   for (const es of igualA) ps.forEach((de, k) => { if (suyas[k]) return; const x = [...quedan].find((y) => y && es(y, de, k)); if (x) { suyas[k] = x; quedan.delete(x); } });
+  // En las de texto animado, lo que pidió puede ser de su cifra o de su lista.
+  const mismos = (a, b) => igual(a.cifra, b.cifra) && igual((a.items || []).join('|'), (b.items || []).join('|')), conLoSuyo = (de, e, y) => { if (de.ruta !== 'graficos') return { ...e, pantalla: y.pantalla, voz: y.voz }; const { cifra: _c, items: _i, ...b } = e; return { ...b, pantalla: y.pantalla, voz: y.voz, ...(y.cifra ? { cifra: y.cifra } : {}), ...(y.items?.length ? { items: y.items } : {}) }; };
   const nuevasFallas = (de, p, corta) => { const tenia = new Set(noPasa(de, m, { ahora, fijo: true })); return noPasa(p, m, { ahora, fijo: true }).filter((t) => !tenia.has(t) && !(corta && p.texto.length >= 25 && /debe tener de \d+ a \d+ letras/.test(t))); };
   // No pasó: se intenta una vez más diciéndole por qué; si solo la quería más corta, la acorta el código, que no inventa nada.
   const otra = async (de, motivo) => {
@@ -429,9 +455,9 @@ export async function retocar(ps, m, pide, { pedir = pedirJSON, solo = false, ah
   return Promise.all(ps.map(async (de, i) => {
     const suyo = suyas[i];
     if (!suyo) return otra(de, 'no regresó esa publicación');
-    const x = limpiar(suyo, m);
-    if (!solo && fotos(x) !== fotos(de)) { log(`retoque de "${de.tema}": cambió sus escenas`); return null; }
-    const escenas = de.escenas.map((e, k) => (solo || (igual(e.pantalla, x.escenas[k].pantalla) && igual(e.voz, x.escenas[k].voz)) ? e : { ...e, pantalla: x.escenas[k].pantalla, voz: x.escenas[k].voz })), cta = solo || ['titulo', 'accion', 'voz'].every((k) => igual(de.cta[k], x.cta[k])) ? de.cta : x.cta;
+    const x = limpiar(suyo, de.ruta && m.ruta ? { ...m, ruta: de.ruta } : m);
+    if (!solo && (de.ruta === 'graficos' ? x.escenas.length !== de.escenas.length : fotos(x) !== fotos(de))) { log(`retoque de "${de.tema}": cambió sus escenas`); return null; }
+    const escenas = de.escenas.map((e, k) => (solo || (igual(e.pantalla, x.escenas[k].pantalla) && igual(e.voz, x.escenas[k].voz) && (de.ruta !== 'graficos' || mismos(e, x.escenas[k]))) ? e : conLoSuyo(de, e, x.escenas[k]))), cta = solo || ['titulo', 'accion', 'voz'].every((k) => igual(de.cta[k], x.cta[k])) ? de.cta : x.cta;
     const p = { ...de, escenas, cta, texto: igual(x.texto, limpiar(de, m).texto) ? de.texto : x.texto, mismoVideo: cta === de.cta && escenas.every((e, k) => e === de.escenas[k]) };
     // El dueño puede quererla más corta de lo que escribimos nosotros.
     const corta = pide.some(pideCorta);
@@ -444,11 +470,40 @@ export async function retocar(ps, m, pide, { pedir = pedirJSON, solo = false, ah
   }));
 }
 
+/** La misma publicación con lo corregido, y nada más: el tema, el ángulo, su fuente y sus fotos no se mueven aunque la IA los cambie. toca: { escenas: [i], cta, todo } (revisor.js, queToca) */
+export function juntar(de, x, toca = { todo: true }) {
+  const nueva = (e, i) => { const y = x.escenas?.[i]; if (!y || !(toca.todo || toca.escenas?.includes(i))) return e; const { cifra: _c, items: _i, ...base } = e; return { ...base, pantalla: y.pantalla || e.pantalla, voz: y.voz || e.voz, ...(y.cifra ? { cifra: y.cifra } : {}), ...(y.items?.length ? { items: y.items } : {}) }; };
+  return { ...de, escenas: de.escenas.map(nueva), cta: (toca.todo || toca.cta) && x.cta?.titulo ? x.cta : de.cta, texto: toca.todo && !de.fijo && !de.queda && x.texto ? x.texto : de.texto };
+}
+/**
+ * No pasó una revisión: se corrige la misma publicación, diciéndole por qué, y solo en las partes que se dicen (31-dic-2026: "si falla la voz, el guion no estaba mal").
+ * Lo nuevo pasa por las mismas revisiones que todo lo demás. pedido: lo que pidió el equipo, si lo pidió. → la publicación corregida, o null si no quedó
+ */
+export async function corregir(p, m, { motivos = [], toca = { todo: true }, pedido = '', pedir = pedirJSON, log = () => {}, ahora = new Date(), parar = null } = {}) {
+  if (m.ruta && p.ruta && m.ruta !== p.ruta) m = { ...m, ruta: p.ruta }; // con sus fotos nuevas el mes cambió de ruta: esta sigue en la suya, con sus cifras y sus listas
+  const partes = toca.todo ? ['lo que haga falta de las escenas, el cierre y el texto'] : [...(toca.escenas || []).map((i) => `la escena ${i + 1} (pantalla y voz)`), ...(toca.cta ? ['el cierre'] : [])], tenia = new Set(noPasa(p, m, { ahora, fijo: true })), antes = norm(textosDe(p).join(' '));
+  const foto = (e) => { const f = m.fotos.find((x) => String(x.id) === String(e.foto)); return f && (f.nombre || f.que) ? `${f.nombre ? `${f.nombre}. ` : ''}${f.que || ''}` : 'sin descripción'; };
+  let rechazo = '';
+  for (let i = 0; i < 2; i++) {
+    if (parar?.()) return null;
+    const l = listaDe((await redactando(pedir, log)({ system: sistemaDe(m), schema: esquemaDe(m), max_tokens: 9000, timeoutMs: 240000,
+      contenido: `DATOS DEL NEGOCIO\n${textoMaterial(m)}\n\nEsta publicación no pasó la revisión. Corrígela: es la MISMA idea, con el mismo ángulo, tema, fuente.cita, fotos y número de escenas. Cambia solo ${partes.join(' y ')}; todo lo demás cópialo palabra por palabra. No escribas otra publicación ni agregues datos.\n\nPOR QUÉ NO PASÓ\n${motivos.map((x) => `- ${x}`).join('\n')}${pedido ? `\n\nLO QUE HABÍA PEDIDO EL EQUIPO, se sigue respetando\n${pedido}` : ''}${rechazo ? `\n\nTU CORRECCIÓN ANTERIOR TAMPOCO PASÓ, no la repitas: ${rechazo}` : ''}\n\n${p.ruta === 'graficos' ? '' : `QUÉ SE VE EN LA FOTO DE CADA ESCENA. Lo que nombres en una escena tiene que verse en la suya\n${p.escenas.map((e, k) => `Escena ${k + 1}: ${foto(e)}`).join('\n')}\n\n`}${enTexto(p, 0)}\nfuente.cita: ${p.fuente?.cita || ''}` })).data, 'publicaciones');
+    const g = l[0] ? juntar(p, limpiar(l[0], m), toca) : null;
+    if (!g) { rechazo = 'no la regresaste'; continue; }
+    if (textosDe(g).join('|') === textosDe(p).join('|')) { rechazo = 'quedó igual que antes'; continue; }
+    const mal = noPasa(g, m, { ahora, fijo: true }).filter((t) => !tenia.has(t));
+    if (!mal.length) { const ver = () => inventos([g], m, { pedir }).catch(() => [null]), inv = (await ver())[0] || (await ver())[0]; if (!inv) mal.push('no se pudo comprobar'); else mal.push(...inv.filter((t) => !antes.includes(norm(t))).map((t) => `inventa "${t}"`)); }
+    if (!mal.length) return g;
+    rechazo = mal.join('; '); log(`corrección de "${p.tema}": ${rechazo}`);
+  }
+  return null;
+}
+
 /**
  * `ideas` (ideas.js): la fila de ideas ya calificadas; mientras haya, cada tanda escribe las que le tocan en lugar de escoger ángulo.
  * Pide `cuantas` publicaciones (con `pesos`, más de los ángulos que mejor le han funcionado: aprender.js) y se queda con las que pasan la revisión del código y la de los hechos. Dos tandas a la vez, con ángulos distintos.
  */
-export async function escribir(m, { cuantas = 30, previas = [], pedir = pedirJSON, ahora = new Date(), log = () => {}, nota = '', texto = '', formato = '', vueltas: tope = 0, comprueba = comprobar, alGuardar = null, ideas = null, angulos: solo = null, encargo = '', pesos = null, rechazadas = [], parar = null } = {}) {
+export async function escribir(m, { cuantas = 30, previas = [], pedir = pedirJSON, ahora = new Date(), log = () => {}, nota = '', texto = '', formato = '', vueltas: tope = 0, comprueba = comprobar, alGuardar = null, ideas = null, angulos: solo = null, encargo = '', pesos = null, rechazadas = [], parar = null, suyas = null } = {}) {
   const buenas = [], uso = new Map(), rechazos = [];
   const contar = (p) => p.escenas.forEach((e) => uso.set(String(e.foto), (uso.get(String(e.foto)) || 0) + 1));
   previas.forEach(contar);
@@ -456,7 +511,9 @@ export async function escribir(m, { cuantas = 30, previas = [], pedir = pedirJSO
   // Una idea para fecha especial (o para una promoción confirmada) va sola: es la forma de esa única publicación.
   const idea = m.fecha_local ? m.fecha_local.idea : m.idea, formulas = idea ? [] : m.formulas || [];
   if (formulas.length && !solo) pedir = conFormulas(pedir, formulas, () => [...previas, ...buenas]);
-  const mat = textoMaterial(m), claves = (m.fecha_local ? ['fecha_local'] : solo || Object.keys(angulosDe(m)).filter((a) => a !== 'precio' && !(a === 'promocion' && m.ofertas))).filter((a) => (m.horarios || a !== 'horario') && (m.resenas.length || a !== 'resena') && (solo || m.publicaciones.length || !['promocion', 'evento'].includes(a)));
+  const mat = textoMaterial(m), claves = (m.fecha_local ? ['fecha_local'] : solo || Object.keys(angulosDe(m)).filter((a) => a !== 'precio' && !(a === 'promocion' && m.ofertas))).filter((a) => (solo || !m.primeras || !DE_AVISO.has(a)) && (m.horarios || a !== 'horario') && (m.resenas.length || a !== 'resena') && (solo || m.publicaciones.length || !['promocion', 'evento'].includes(a)));
+  // Con buenas fotos, a cada publicación se le dan las suyas antes de escribirla (ruta.js); las que no salen se le dan a la siguiente. suyas: ya vienen repartidas (fotos que llegaron después).
+  const porDar = suyas ? suyas.map((x) => x.map(String)) : m.ruta === 'fotos' && !ideas && !texto ? repartirFotos(m.fotos, cuantas, { ya: previas, primera: Boolean(m.primeras) }) : null;
   const carriles = cuantas >= 12 ? [claves.filter((_, i) => i % 2 === 0), claves.filter((_, i) => i % 2)] : [claves];
   const vueltas = tope || Math.ceil(cuantas / 3 / carriles.length) + 6;
   const carril = async (angulos) => {
@@ -464,14 +521,14 @@ export async function escribir(m, { cuantas = 30, previas = [], pedir = pedirJSO
       if (parar?.()) break; // el tope de gasto se mira en cada vuelta: una sola publicación llegó a pedir ocho y lo pasó por 13 centavos
       const toca = ideas?.tomar(cuantas - buenas.length);
       if (toca && !toca.length) break; // las que faltan las está escribiendo el otro carril
-      const n = Math.min(4, cuantas - buenas.length), ya = [...previas, ...buenas], antes = rechazos.length, salen = [], abiertos = angulos.filter((a) => solo || a !== 'etiqueta' || ya.filter((p) => p.angulo === 'etiqueta').length < POR_ETIQUETA);
+      const n = Math.min(4, cuantas - buenas.length), dadas = porDar && !toca ? porDar.splice(0, n) : [], ya = [...previas, ...buenas], antes = rechazos.length, salen = [], abiertos = angulos.filter((a) => solo || a !== 'etiqueta' || ya.filter((p) => p.angulo === 'etiqueta').length < POR_ETIQUETA);
       const porAngulo = pesos ? angulosConPeso(pesos, abiertos, ya, Math.round(((previas.length + cuantas) * angulos.length) / claves.length), angulosDe(m)) : abiertos.map((a) => `${a} (${ya.filter((p) => p.angulo === a).length}): ${angulosDe(m)[a]}`).join('\n');
-      const contenido = `DATOS DEL NEGOCIO\n${mat}${m.horarios ? '' : '\nHorario: sus datos no coinciden, NO menciones días ni horas de apertura.'}\n\nFOTOS (prefiere las menos usadas, sobre todo en la primera escena)\n${fotosTexto(m, uso, ya)}\n\n${toca ? '' : `ÁNGULOS (entre paréntesis, ${pesos ? 'cuántas llevamos de cuántas conviene, según lo que mejor le ha funcionado; empieza por los primeros, siempre que los datos los respalden' : 'cuántas llevamos; prefiere los que llevan menos y que los datos respalden'})\n${porAngulo}\n\n`}`
+      const contenido = `DATOS DEL NEGOCIO\n${mat}${m.horarios ? '' : '\nHorario: sus datos no coinciden, NO menciones días ni horas de apertura.'}\n\nFOTOS (prefiere las menos usadas, sobre todo en la primera escena)\n${fotosTexto(m, uso, ya)}\n\n${dadas.length ? `CON QUÉ FOTOS VA CADA UNA. Escribe cada escena para su foto, en ese orden o en el que mejor cuente la idea\n${dadas.map((l, i) => `Publicación ${i + 1}: fotos ${l.join(', ')}`).join('\n')}\n\n` : ''}${toca ? '' : `ÁNGULOS (entre paréntesis, ${pesos ? 'cuántas llevamos de cuántas conviene, según lo que mejor le ha funcionado; empieza por los primeros, siempre que los datos los respalden' : 'cuántas llevamos; prefiere los que llevan menos y que los datos respalden'})\n${porAngulo}\n\n`}`
         + `${toca ? '' : guiaResenas(m, ya)}YA ESCRITAS (no las repitas)\n${ya.map((p) => `- ${p.angulo} | ${p.tema} | ${p.escenas[0].pantalla} | ${p.escenas[0].voz} | cierra: ${p.cta?.titulo || ''}`).join('\n') || 'ninguna'}\n\n${noPasaron([...rechazadas, ...rechazos])}${toca || encargo || solo || formato ? '' : tocaFavorita(m.tono, ya, previas.length + cuantas)}${encargo ? `DE QUÉ ES ESTA PUBLICACIÓN\n${encargo}\n\n` : ''}${m.fecha_local?.aviso ? `OJO CON ESTA FECHA\n${m.fecha_local.aviso}\n\n` : ''}${idea ? `${textoIdea(idea, { oferta: !m.fecha_local })}\n\n` : ''}${nota ? `QUÉ ESTABA MAL EN LA ANTERIOR (lo dijo el equipo; corrígelo sin inventar datos)\n${nota}\n\n` : ''}${texto ? `SOLO CAMBIA EL VIDEO. El texto de esta publicación se queda como está; las escenas, la voz y el cierre hablan de lo mismo que él, sin contradecirlo, con otras fotos u otro arranque\n${texto}\n\n` : ''}${formato ? `FORMATO DE ESTA PUBLICACIÓN. Es una forma de contar que la gente ya reconoce: respeta su gancho y el orden de sus escenas. De ahí sale solo la forma; todo lo que se afirme sale de los DATOS DEL NEGOCIO, y si un dato no alcanza se cambia por una situación o una pregunta. No digas que es una tendencia\n${formato}\n\n` : ''}${rechazos.length ? `ERRORES DE LA TANDA ANTERIOR, no los repitas\n${rechazos.slice(-8).join('\n')}\n\n` : ''}${toca ? ideas.encargo(toca) : `Escribe ${n} publicaciones nuevas.`}`;
       const l = await pedirLista(redactando(pedir, log), 'publicaciones', { system: sistemaDe(m), contenido, schema: toca ? ideas.esquema(esquemaDe(m)) : esquemaDe(m), max_tokens: 9000, timeoutMs: 240000 });
       const pasan = [];
       for (const x of l.slice(0, 8)) {
-        const p = toca ? ideas.ligar(limpiar(x, m), x.idea, toca) : limpiar(x, m), van = [...previas, ...buenas, ...pasan], mal = [...noPasa(p, m, { previas: van, ahora, fijo: Boolean(texto) }), ...(vuelta < 2 && !texto ? yaAbre(p, van, m) : []), ...revisarTono(p, m.tono), ...(ideas?.revisar(p, van) || [])];
+        const p = toca ? ideas.ligar(limpiar(x, m), x.idea, toca) : limpiar(x, m), van = [...previas, ...buenas, ...pasan], mal = [...noPasa(p, m, { previas: van, ahora, fijo: Boolean(texto) }), ...(vuelta < 2 && !texto ? [...yaAbre(p, van, m), ...conLaMejor(p, van, m)] : []), ...revisarTono(p, m.tono), ...(ideas?.revisar(p, van) || [])];
         if (mal.length) { rechazos.push(`${p.tema}: ${mal.join('; ')}`); log(`no pasa "${p.tema}": ${mal.join('; ')}`); } else pasan.push(p);
       }
       if (formulas.length && !solo) anotarFormulas(pasan, l, formulas, [...previas, ...buenas]);
@@ -482,6 +539,8 @@ export async function escribir(m, { cuantas = 30, previas = [], pedir = pedirJSO
         const p = toca && !b.idea ? ideas.ligar(b, null, toca) : b, van = [...previas, ...buenas];
         if (buenas.length < cuantas && !noPasa(p, m, { previas: van, ahora, fijo: Boolean(texto) }).length && !ideas?.revisar(p, van).length) { buenas.push(p); salen.push(p); contar(p); }
       }
+      // Las que no salieron: sus fotos se quedan para la siguiente vuelta.
+      if (dadas.length) { const usadas = salen.map((p) => p.escenas.map((e) => String(e.foto))), van = [...dadas]; for (const u of usadas) { const i = van.reduce((b, l, k) => (l.filter((x) => u.includes(x)).length > (b < 0 ? 0 : van[b].filter((x) => u.includes(x)).length) ? k : b), -1); if (i >= 0) van.splice(i, 1); } porDar.unshift(...van.slice(0, Math.max(0, dadas.length - salen.length))); }
       if (toca) ideas.cerrar(toca, salen, rechazos.slice(antes), [...previas, ...buenas]);
       if (alGuardar && c.buenas.length) await alGuardar([...buenas]);
       log(`guiones ${buenas.length}/${cuantas} (de ${l.length} pasaron ${pasan.length} la revisión y ${c.buenas.length} los hechos)`);
