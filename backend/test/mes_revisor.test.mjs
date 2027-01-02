@@ -68,6 +68,12 @@ test('sin respuesta, o con una a medias, no hay veredicto; si calla la segunda l
   assert.equal((await V.revisarGuion(pub(), m, { pedir: async (o) => (deVoz(o) ? vozBien : { data: { revision: partes[v++].map((criterio) => ({ criterio, cumple: true })) } }) })).aprobada, true, 'lo que faltó se pide otra vez');
   assert.equal(await V.revisarGuion(pub(), m, { pedir: async () => ({ data: { revision: [{ criterio: 'gancho', cumple: true }] } }) }), null, 'faltaron criterios');
   assert.equal(await V.revisarGuion(pub(), m, { pedir: async () => ({ data: {} }) }), null);
+  // A un solo criterio a veces contesta el renglón suelto o solo la clave: también es una respuesta.
+  for (const data of [{ criterio: 'voz_sola', cumple: true }, { revision: { criterio: 'voz_sola', cumple: true } }, { cumple: 'true' }, { voz_sola: true }, { voz_sola: { cumple: true } }, { revision: [{ criterio: 'Se entiende sola', cumple: true }] }, [{ criterio: 'voz_sola', cumple: true }]]) {
+    let veces = 0; const si = juez(); assert.equal((await V.revisarGuion(pub(), m, { pedir: async (o) => (deVoz(o) ? (veces++, { data }) : si(o)) }))?.aprobada, true, JSON.stringify(data)); assert.equal(veces, 1);
+  }
+  const mala = V.renglones({ criterio: 'voz_sola', cumple: false, falla: 'no se entiende' }, ['voz_sola']); assert.deepEqual(mala, [{ criterio: 'voz_sola', cumple: false, falla: 'no se entiende' }]);
+  for (const data of [{}, null, 'x', { revision: [] }, { cita: 'a' }]) assert.deepEqual(V.renglones(data, ['voz_sola']), [], JSON.stringify(data)); assert.ok(!V.renglones([{ criterio: 'frase 1', cumple: true }, { criterio: 'frase 2', cumple: 'no' }], ['voz_sola']).some((x) => x.criterio === 'voz_sola'), 'contestó por frases: no se sabe'); assert.deepEqual(V.renglones({ cumple: true }, ['a', 'b']), [{ cumple: true }], 'sin decir cuál, no cuenta para ninguno');
   const j = juez({ cuida: 'se burla' }); assert.equal((await V.revisarGuion(pub(), m, { pedir: async (o) => { if (/Otro revisor/.test(o.system)) throw new Error('x'); return j(o); } })).aprobada, false);
 });
 test('la pieza: ve los cuadros, lo que se oye y lo que notaron las otras revisiones; dice si se arregla con otro guion o con otro video', async () => {
