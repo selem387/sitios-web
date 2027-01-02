@@ -120,7 +120,7 @@ test('El anuncio del que vino y los avisos a Meta', { skip: !PG && 'sin PRUEBAS_
   await t.test('planes y pago: si pudo llegar se repite igual, porque Meta reconoce su número; pasados casi dos días, ya no', async () => {
     const a = await alta('9990000335', 'y6'); await M.anotarNavegador(a, UA); await avisa(); await q('UPDATE prospeccion.negocios SET planes_desde=now() WHERE id=$1', [a.id]);
     pedidos.length = 0; contesta = () => new Error('timeout'); assert.equal((await avisa()).pendientes, 1); contesta = null; assert.equal((await avisa({ ahora: new Date(Date.now() + 11 * 60e3) })).enviados, 1); assert.equal(pedidos.length, 2); assert.deepEqual(pedidos[0].b, pedidos[1].b);
-    await q(`UPDATE prospeccion.anuncio_meta SET estado='pendiente', dudoso=true, espera=NULL, creado=now() - interval '41 hours' WHERE negocio_id=$1 AND aviso='planes'`, [a.id]); pedidos.length = 0; await avisa(); assert.equal(pedidos.length, 0); assert.equal((await estados(a)).planes, 'sin_confirmar');
+    await q(`UPDATE prospeccion.anuncio_meta SET estado='pendiente', dudoso_desde=now() - interval '41 hours', espera=NULL WHERE negocio_id=$1 AND aviso='planes'`, [a.id]); pedidos.length = 0; await avisa(); assert.equal(pedidos.length, 0); assert.equal((await estados(a)).planes, 'sin_confirmar');
   });
   await t.test('Meta lo recibió y la base falló al anotarlo: no se toma por un rechazo ni sale otra vez', async () => {
     const a = await alta('9990000336', 'y7'); await q(`CREATE FUNCTION truena() RETURNS trigger LANGUAGE plpgsql AS $f$ BEGIN IF NEW.estado='enviado' THEN RAISE EXCEPTION 'sin base'; END IF; RETURN NEW; END $f$`); await q('CREATE TRIGGER truena BEFORE UPDATE ON prospeccion.anuncio_meta FOR EACH ROW EXECUTE FUNCTION truena()');
@@ -135,7 +135,8 @@ test('El anuncio del que vino y los avisos a Meta', { skip: !PG && 'sin PRUEBAS_
   await t.test('la llave vencida detiene la ronda; dos servidores a la vez mandan uno; un reinicio a la mitad queda sin confirmar', async () => {
     const a = await alta('9990000340', 'z1'), b = await alta('9990000341', 'z2'); pedidos.length = 0; contesta = () => ({ s: 400, j: { error: { code: 190, message: 'expired' } } });
     assert.match((await avisa()).parado, /190/); assert.equal(pedidos.length, 1); contesta = null; await q(`DELETE FROM prospeccion.anuncio_meta WHERE estado='rechazado'`);
-    pedidos.length = 0; const r = await Promise.all([avisa(), avisa()]); assert.equal(pedidos.length, 2); assert.ok(r.some((x) => x.ocupado)); assert.deepEqual([await estados(a), await estados(b)], [{ confirmo: 'enviado' }, { confirmo: 'enviado' }]);
+    pedidos.length = 0; let entro, suelta; const dentro = new Promise((ok) => { entro = ok; }), espera = new Promise((ok) => { suelta = ok; }), uno_ = M.avisar({ pedir: async (...x) => { entro(); await espera; return pedir(...x); } });
+    await dentro; assert.deepEqual(await avisa(), { ocupado: true }, 'el otro servidor ya va a la mitad'); suelta(); assert.equal((await uno_).enviados, 2); assert.equal(pedidos.length, 2); assert.deepEqual([await estados(a), await estados(b)], [{ confirmo: 'enviado' }, { confirmo: 'enviado' }]);
     await q(`UPDATE prospeccion.anuncio_meta SET estado='enviando', actualizado=now() - interval '20 minutes' WHERE negocio_id=$1`, [a.id]); pedidos.length = 0; await avisa(); assert.equal(pedidos.length, 0); assert.deepEqual(await estados(a), { confirmo: 'sin_confirmar' });
   });
   await t.test('nada de lo que salió lleva su nombre, su celular ni su folio', () => { const t_ = JSON.stringify(todos); assert.ok(todos.length > 8 && !/999000|Café|fo1\d{3}/.test(t_)); assert.deepEqual(salio.filter((u) => u.includes('facebook')), []); });
@@ -145,7 +146,8 @@ test('El anuncio del que vino y los avisos a Meta', { skip: !PG && 'sin PRUEBAS_
     const f = (ad_id, spend, date_start) => ({ ad_id, ad_name: 'Cafés video', spend, account_currency: 'MXN', date_start }); pedidos.length = 0;
     contesta = (u) => (u.includes('after=sig') ? { j: { data: [f('120210000000000001', '50.25', '2027-01-06')] } } : { j: { data: [f('120210000000000001', '100', '2027-01-05'), f('999', '70', '2027-01-05')], paging: { cursors: { after: 'sig' }, next: 'https://x' } } });
     const dias = () => { const r = JSON.parse(new URL(pedidos.at(-1).u).searchParams.get('time_range')); return (Date.parse(r.until) - Date.parse(r.since)) / 864e5; };
-    await q(`DELETE FROM prospeccion.anuncios_clics WHERE anuncio <> '120210000000000001'`); assert.deepEqual(await M.traerCostos({ pedir }), { anuncios: 1 }); assert.equal(dias(), 90, 'la primera vez, todo lo suyo'); await M.traerCostos({ pedir }); assert.ok(dias() <= 8, String(dias()));
+    await q(`DELETE FROM prospeccion.anuncios_clics WHERE anuncio <> '120210000000000001'`); { const bien = contesta; contesta = (u) => (u.includes('after=sig') ? new Error('timeout') : bien(u)); await assert.rejects(M.traerCostos({ pedir }), /no contestó/); contesta = bien; assert.deepEqual(await M.costos(), {}, 'a medias no se guarda'); }
+    assert.deepEqual(await M.traerCostos({ pedir }), { anuncios: 1 }); assert.equal(dias(), 90, 'la primera vez, todo lo suyo'); await M.traerCostos({ pedir }); assert.ok(dias() <= 8, String(dias()));
     await M.traerCostos({ pedir, ahora: new Date(Date.now() + 20 * 864e5) }); assert.ok(dias() >= 27, 'estuvo caído: lo que faltó');
      assert.ok(pedidos.every((p) => p.m === 'GET' && p.u.startsWith('https://graph.facebook.com/v27.0/act_999888777/insights?') && !p.u.includes(LLAVE)));
     assert.deepEqual(await M.costos(), { '120210000000000001': { nombre: 'Cafés video', gasto: 150.25, moneda: 'MXN' } }); assert.equal((await M.costos({ desde: '2027-01-06', hasta: '2027-01-06' }))['120210000000000001'].gasto, 50.25); contesta = null;

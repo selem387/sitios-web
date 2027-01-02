@@ -40,13 +40,14 @@ const valorDe = (o, id) => { const x = (o.customFields || []).find((y) => y.id =
 export const PASOS = ETAPAS.map((e, i) => ({ ...e, vio: [0, 0, 0, 4, 7, 29, 30][i] })).map((p) => ({ ...p, grupo: grupoDe(p.vio), anuncio: anuncioDe({ anuncio: '123456789', titulo: 'Prueba' }) }));
 
 /** Borra lo de una prueba y comprueba que ya no está. nombre: el que se le puso, irrepetible; con él se encuentra también lo que se creó sin que llegara la respuesta. → ¿quedó limpio? */
-export async function limpiar({ nombre, contacto = null, oportunidad = null }, { llamar = api, decir = DECIR, pausa = 3000 } = {}) {
+export async function limpiar({ nombre, contacto = null, oportunidad = null }, { llamar = api, decir = DECIR, pausa = 3000, hallado = {} } = {}) {
   const cs = new Set([contacto].filter(Boolean)), os = new Set([oportunidad].filter(Boolean)), codigo = nombre.split(' ').at(-1); let limpio_ = true;
   // Solo lo que se llama exactamente igual: nada de alguien más.
   for (const [que, ruta, lista, s] of [['oportunidades', `/opportunities/search?location_id=${LOC()}&q=${codigo}&status=all&limit=20`, 'opportunities', os], ['contactos', `/contacts/?locationId=${LOC()}&query=${codigo}&limit=20`, 'contacts', cs]]) {
     try { for (const x of conLista(await llamar('GET', ruta), lista)) if ([x.name, x.contactName, `${x.firstName || ''} ${x.lastName || ''}`].some((y) => String(y || '').trim().toLowerCase() === nombre.toLowerCase())) s.add(x.id); }
     catch (e) { decir(`crear: no se pudieron buscar ${que} de la prueba: ${e.message}`); if (!s.size) limpio_ = false; }
   }
+  hallado.oportunidad = os.size > 0;
   for (const [que, base, s] of [['oportunidad', '/opportunities/', os], ['contacto', '/contacts/', cs]]) for (const id of s) {
     let fuera = false, dijo = '';
     for (let i = 0; i < 4 && !fuera; i++) {
@@ -65,7 +66,7 @@ const IDS = `${PRUEBA}_ids`, apunta = (x) => pdb.q('INSERT INTO prospeccion.conf
 const apuntados = async () => { try { return JSON.parse((await pdb.q('SELECT valor FROM prospeccion.config WHERE clave=$1', [IDS])).rows[0]?.valor || '{}'); } catch { return {}; } };
 /** Recorre las siete etapas con un contacto de prueba. → { bien, limpio, falla? } */
 export async function crear({ nombre = `Prueba del sistema ${crypto.randomBytes(5).toString('hex')}`, llamar = api, decir = DECIR, pausa = 3000 } = {}) {
-  let contacto = null, oportunidad = null, falla = null, quedo = false, paso = 'empezar', pidio = false, duda = false;
+  let contacto = null, oportunidad = null, falla = null, quedo = false, paso = 'empezar', pidio = false, pidioOp = false, duda = false, dudaOp = false; const hallado = {};
   try {
     paso = 'el pipeline'; const pipe = await pipeline({ llamar }); if (pipe.faltan.length) throw new Error(`al pipeline le faltan etapas: ${pipe.faltan.join(', ')}`);
     decir(`crear: pipeline "${PIPELINE}" listo, con sus ${ETAPAS.length} etapas`);
@@ -77,7 +78,7 @@ export async function crear({ nombre = `Prueba del sistema ${crypto.randomBytes(
       paso = `la etapa "${p.nombre}"`; const status = p.clave === 'pago' ? 'won' : 'open', cual = formato === null ? [0, 1] : [formato]; let o, vio, grupo;
       for (const k of cual) {
         const F = FORMATOS[k], cuerpo = { name: nombre, pipelineStageId: pipe.etapas[p.clave], status, ...conCampos(ids, p, F) };
-        if (!oportunidad) { const j = await llamar('POST', '/opportunities/', { ...cuerpo, pipelineId: pipe.id, locationId: LOC(), contactId: contacto }, { version: F.version }); oportunidad = j.opportunity?.id || j.id; if (!oportunidad) throw new Error('GHL no devolvió el id de la oportunidad'); await apunta({ contacto, oportunidad }); }
+        if (!oportunidad) { pidioOp = true; const j = await llamar('POST', '/opportunities/', { ...cuerpo, pipelineId: pipe.id, locationId: LOC(), contactId: contacto }, { version: F.version }); oportunidad = j.opportunity?.id || j.id; if (!oportunidad) throw new Error('GHL no devolvió el id de la oportunidad'); await apunta({ contacto, oportunidad }); }
         else await llamar('PUT', `/opportunities/${oportunidad}`, cuerpo, { version: F.version });
         for (let t = 0; t < 3; t++) { // puede tardar en verse
           if (t) await espera(pausa);
@@ -90,8 +91,8 @@ export async function crear({ nombre = `Prueba del sistema ${crypto.randomBytes(
       if (mal.length) throw new Error(mal.join('; '));
       decir(`crear: ${i + 1} de ${PASOS.length}, "${p.nombre}": etapa, estado ${status}, vio ${p.vio}, grupo ${p.grupo}, leído de vuelta: bien`);
     }
-  } catch (e) { duda = pidio && !contacto && !(e.status >= 400 && e.status < 500); falla = `en ${paso}: ${e.message}`; decir(`crear: FALLÓ ${falla}`); }
-  finally { quedo = !pidio || await limpiar({ nombre, contacto, oportunidad }, { llamar, decir, pausa }).catch((e) => { decir(`crear: OJO, la limpieza falló: ${e.message}. Búsquese "${nombre}" en GoHighLevel`); return false; }); if (duda) quedo = false; olvidar(); } // sin respuesta al crearlo: pudo quedar, y tarda en salir en la búsqueda
+  } catch (e) { const claro = e.status >= 400 && e.status < 500; duda = pidio && !contacto && !claro; dudaOp = pidioOp && !oportunidad && !claro; falla = `en ${paso}: ${e.message}`; decir(`crear: FALLÓ ${falla}`); }
+  finally { quedo = !pidio || await limpiar({ nombre, contacto, oportunidad }, { llamar, decir, pausa, hallado }).catch((e) => { decir(`crear: OJO, la limpieza falló: ${e.message}. Búsquese "${nombre}" en GoHighLevel`); return false; }); if (duda || (dudaOp && !hallado.oportunidad)) quedo = false; olvidar(); } // sin respuesta al crearlo: pudo quedar, y tarda en salir en la búsqueda
   decir(`crear: terminado. ${falla ? 'No pasó' : 'Pasó completo'}; ${quedo ? 'no quedó nada de la prueba' : 'pudo quedar algo de la prueba: se busca y se borra otra vez en un rato'}`);
   return { bien: !falla, limpio: quedo, ...(falla ? { falla } : {}) };
 }
