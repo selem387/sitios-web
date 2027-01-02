@@ -12,15 +12,18 @@ import { alLlegar, migrarAnuncio } from './anuncio.js';
 // la primera, si un cambio suyo entra en las que siguen y qué calidad tienen. No hace las otras 27: su tope es de 75 centavos. Desde el 31-dic-2026 es una, así que sus
 // respuestas también cambiaron; ya corrió y no se repite mientras no cambie el paso.
 const RED = (que) => [{ texto: 'Sí', si: new RegExp(`¿Es est[ea] tu (?:página de )?${que}`) }, { texto: '1', si: new RegExp(`¿Cuál de est[oa]s es tu (?:página de )?${que}`) }, { texto: 'No tengo', si: new RegExp(`¿(?:Cómo se llama|Nos compartes) tu (?:cuenta|página) de ${que}`) }];
-export const PLAN = { paso: 'ensayo-11', platicas: [
-  { cel: '0000000023', giro: 'cafeteria', que: 'la plática nueva con un café, hasta sus primeras publicaciones', varios: true, candidatos: ['Cassandra Comfort Food', 'Escargot Panadería Artesanal', 'JUSTO Bread Studio', 'Kadus Bistro', 'Gertrudis Café', 'Galerón Club de Café', 'María y Montejo Café', 'Condesa Barra de Café', 'Amétodo', 'Akusara Café', 'Casa Boru', 'Snow Drop Cafetería', 'Café Relato', 'Estación 72'],
+// 12 (2-ene-2027, Sebastián: "Si haz la prueba", de 26 a 44 pesos mexicanos): un café de verdad, completo, con los cambios del 31 de diciembre: sus páginas y sus 30 publicaciones.
+// No pasa de 44 pesos mexicanos (2.19 dólares a 20.03, FIX del 1-ene-2027): su tope es de 1.85, con lo de escoger el café ya descontado, y queda lugar para lo que el contador no ve (leer sus
+// redes, lo que ya va en camino al llegar al tope). Ve la primera, dice que le gusta y no manda fotos.
+export const PLAN = { paso: 'ensayo-12', platicas: [
+  { cel: '0000000024', giro: 'cafeteria', que: 'un café completo, con todos los cambios', varios: true, ciudad: 'Mérida', candidatos: ['Gertrudis Café', 'Kadus Bistro', 'Condesa Barra de Café', 'JUSTO Bread Studio', 'Galerón Club de Café', 'Casa Boru', 'Snow Drop Cafetería', 'Akusara Café'],
     dice: ['¡Hola! Lo quiero para mi negocio', { nombre: true }, { texto: 'Sí', si: /¿Ese es tu negocio\?/ }, { texto: '1', si: /Encontré varios/ }, ...RED('Instagram'), ...RED('Facebook')],
-    platica: { tope: 0.75, solo_primeras: true, respuestas: ['No', 'Que el texto sea más corto y sin tantos hashtags', 'Sí'] } },
+    platica: { tope: 1.85, respuestas: ['Sí'] } },
 ] };
 /** Google da hasta 10 fotos por negocio. */
 export const FOTOS_ENSAYO = 10, RESENAS_ENSAYO = 20;
 /** El primer candidato que está en Google una sola vez, con fotos y reseñas de sobra. → su nombre, o null */
-export async function escogerParaEnsayo(candidatos, giro, { buscar = null, ficha = null, libre = null, varios = false, log = console.log } = {}) {
+export async function escogerParaEnsayo(candidatos, giro, { buscar = null, ficha = null, libre = null, varios = false, ciudad = null, log = console.log } = {}) {
   const L = await import('./anuncio_lugares.js');
   // Uno que ya está en la base puede tenerlo alguien del equipo: ese no se toca.
   libre ||= buscar ? async () => true : async (id) => !(await pdb.q('SELECT 1 FROM prospeccion.negocios WHERE place_id=$1', [id])).rows.length;
@@ -30,6 +33,7 @@ export async function escogerParaEnsayo(candidatos, giro, { buscar = null, ficha
       const r = L.elegir(nombre, await buscar(nombre, { giro }), { giro });
       if (varios && r.es === 'varios') r.lugar = r.lugares[0]; // se le pregunta cuál y escoge la primera
       else if (r.es !== 'uno') { log(`[ensayo anuncio] candidato ${nombre}: ${r.es}`); continue; }
+      if (ciudad && !String(r.lugar.direccion || '').includes(ciudad)) { log(`[ensayo anuncio] candidato ${nombre}: no es de ${ciudad}`); continue; }
       if (!(await libre(r.lugar.place_id))) { log(`[ensayo anuncio] candidato ${nombre}: ya está en la base`); continue; }
       const k = r.lugar.resenas >= RESENAS_ENSAYO ? (await ficha(r.lugar.place_id)).photos?.length || 0 : null;
       log(`[ensayo anuncio] candidato ${nombre}: ${r.lugar.nombre}, ${r.lugar.resenas} reseñas${k === null ? '' : `, ${k} fotos`}`);
@@ -54,18 +58,20 @@ export async function ensayar({ plan = PLAN, deps = {}, log = console.log } = {}
   await migrarAnuncio();
   const mio = await pdb.q('INSERT INTO prospeccion.config (clave, valor) VALUES ($1,now()::text) ON CONFLICT DO NOTHING RETURNING clave', [`anuncio_${plan.paso}`]);
   if (!mio.rows.length) return null;
-  const out = [];
+  const out = [], { medirTodo } = await import('../medidor.js'), { dolares } = await import('./anuncio_gasto.js');
   for (const [i, p] of plan.platicas.entries()) {
     log(`[ensayo anuncio] ${plan.paso}, plática ${i + 1}: ${p.que}`);
     const dijo = [];
-    const suNombre = p.candidatos ? await escogerParaEnsayo(p.candidatos, p.giro, { ...deps, varios: p.varios, log }) : null;
+    const g = {}, suNombre = p.candidatos ? await medirTodo(g, () => escogerParaEnsayo(p.candidatos, p.giro, { ...deps, varios: p.varios, ciudad: p.ciudad, log })) : null;
+    // Buscar los cafés y ver sus fichas también se paga: sale de su tope.
+    const platica = p.platica?.tope ? { ...p.platica, tope: Math.round((p.platica.tope - dolares(g)) * 1000) / 1000 } : p.platica;
     if (p.candidatos && !suNombre) { log(`[ensayo anuncio] ${i + 1} ningún candidato sirve: no se prepara nada`); out.push({ ...p, dijo, estado: null }); continue; }
     for (const [k, x] of p.dice.entries()) {
       if (x.si && !x.si.test(dijo.at(-1) || '')) continue;
       const texto = typeof x === 'string' ? x : x.nombre ? `Se llama ${suNombre}` : x.texto || '(mandó una imagen)', imagen = x.foto === undefined ? {} : { imagen: { link: String(x.foto), pie: '' } };
       log(`[ensayo anuncio] ${i + 1} el negocio: ${texto}`);
       const t0 = Date.now(), trabajos = [];
-      await alLlegar({ de: p.cel, texto, id: `${plan.paso}-${i}-${k}`, nombre: null, ...imagen }, { bajar: (im) => fotoDeGoogle(p.cel, Number(im.link)), ...deps, ensayo: true, giro: p.giro, platica: p.platica, segundoPlano: (f) => trabajos.push(f().catch((e) => log(`[ensayo anuncio] ${i + 1} FALLA: ${e.message}`))),
+      await alLlegar({ de: p.cel, texto, id: `${plan.paso}-${i}-${k}`, nombre: null, ...imagen }, { bajar: (im) => fotoDeGoogle(p.cel, Number(im.link)), ...deps, ensayo: true, giro: p.giro, platica, segundoPlano: (f) => trabajos.push(f().catch((e) => log(`[ensayo anuncio] ${i + 1} FALLA: ${e.message}`))),
         mandar: async (_, x) => { const t = typeof x === 'string' ? x : `${x.texto} [${x.botones.join('] [')}]`; dijo.push(t); log(`[ensayo anuncio] ${i + 1} el sistema (${((Date.now() - t0) / 1000).toFixed(1)} s): ${t.replace(/\n+/g, ' / ')}`); return { id: null }; } });
       await Promise.all(trabajos);
     }

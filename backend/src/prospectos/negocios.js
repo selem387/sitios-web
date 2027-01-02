@@ -226,7 +226,7 @@ export async function paraPagina(f, { ahora = new Date(), operadora = null, libe
 /** Los negocios con su etapa, lo más atrasado primero. Cada operador ve los suyos y los que nadie ha tomado; la cuenta general, todos. */
 export async function leerNegocios({ q = pdb.q, ahora = new Date(), cuenta = null, chat = null } = {}) {
   await migrarNegocios({ q });
-  const filas = (await q(SQL_NEGOCIOS)).rows.filter((f) => !ajeno(f, cuenta));
+  const filas = (await q(SQL_NEGOCIOS)).rows.filter((f) => f.zona !== 'ensayo' && !ajeno(f, cuenta)); // un café de ensayo no escribió (anuncio_produccion.js)
   const nombres = new Map([['selem387@gmail.com', 'Sebastián']]); // también toma negocios (27-dic-2026)
   const operadora = async (correo) => {
     if (!correo) return '';

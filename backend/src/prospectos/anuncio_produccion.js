@@ -54,6 +54,9 @@ export const textoEscribio = async (a, texto) => `Del anuncio, ${nombreDe(a, awa
 
 /* ---------------- Alta del negocio ---------------- */
 
+/** La zona de un café de ensayo (2-ene-2027): nadie escribió, así que no va en la lista de Negocios con los de verdad. Se abre con sus ligas. */
+const ENSAYO = 'ensayo';
+
 /** Por qué un negocio que ya teníamos no puede seguir solo, o null. */
 export async function yaLoTeniamos(n) {
   if (n.pago_estado === 'pagado' || n.pago_estado === 'baja') return 'ya es cliente';
@@ -76,13 +79,13 @@ export async function darDeAlta(a, lugar) {
     if (otro) { await aPersona(a, `sus publicaciones ya se le están haciendo desde otro celular a ${n.nombre}. Confirma con quién seguir`); return uno('SELECT * FROM prospeccion.anuncios WHERE id=$1', [a.id]); }
     if (no) { a = await poner(a.id, { negocio_id: n.id }); await aPersona(a, no); return uno('SELECT * FROM prospeccion.anuncios WHERE id=$1', [a.id]); }
     seguirCon(n.id);
-    await pdb.q(`UPDATE prospeccion.negocios SET anuncio_en=coalesce(anuncio_en, now()), celular=coalesce($2, celular) WHERE id=$1`, [n.id, a.ensayo ? null : a.cel]);
+    await pdb.q(`UPDATE prospeccion.negocios SET anuncio_en=coalesce(anuncio_en, now()), celular=coalesce($2, celular), zona=CASE WHEN zona='ensayo' AND NOT $3 THEN 'anuncio' ELSE zona END WHERE id=$1`, [n.id, a.ensayo ? null : a.cel, Boolean(a.ensayo)]); // el café de un ensayo que un día escribe de verdad ya va con los demás
     console.log(`[anuncio] ${a.id} ya estaba en la base: ${n.folio} ${n.nombre}`);
   } else {
     const { folioNuevo } = await import('./negocios_chat.js');
     for (let k = 0; k < 5 && !n; k++) {
       await pdb.q(`INSERT INTO prospeccion.negocios (place_id, folio, giro, zona, nombre, tipo, direccion, telefono, celular, maps_url, rating, resenas, estado, anuncio_en)
-        VALUES ($1,$2,$3,'anuncio',$4,$5,$6,$7,$8,$9,$10,$11,'nuevo',now()) ON CONFLICT DO NOTHING`, [lugar.place_id, folioNuevo(), a.giro || 'cafeteria', lugar.nombre, lugar.tipo, lugar.direccion, lugar.telefono, a.ensayo ? null : a.cel, lugar.maps_url, lugar.rating, lugar.resenas || 0]);
+        VALUES ($1,$2,$3,$12,$4,$5,$6,$7,$8,$9,$10,$11,'nuevo',now()) ON CONFLICT DO NOTHING`, [lugar.place_id, folioNuevo(), a.giro || 'cafeteria', lugar.nombre, lugar.tipo, lugar.direccion, lugar.telefono, a.ensayo ? null : a.cel, lugar.maps_url, lugar.rating, lugar.resenas || 0, a.ensayo ? ENSAYO : 'anuncio']);
       n = await leer();
     }
     if (!n) throw new Error('no se pudo dar de alta');
