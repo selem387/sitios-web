@@ -15,6 +15,7 @@
 // - No cuentan los ensayos, el negocio de prueba ni los clientes de una agencia. Lo que abre el equipo no llega hasta aquí: no se guarda, o se guarda aparte.
 import * as pdb from './db.js';
 import { redesEn } from './anuncio_material.js';
+import { clicsDe, migrarClics } from './anuncio_clics.js';
 
 export const ETAPAS = [['escribio', 'Escribió'], ['confirmo', 'Confirmó su negocio'], ['redes', 'Dio sus redes'], ['viendo', 'Está viendo sus publicaciones'], ['pagina', 'Vio su página web'], ['planes', 'Vio los planes'], ['pago', 'Pagó']].map(([clave, nombre], indice) => ({ clave, nombre, indice, ...(clave === 'redes' ? { opcional: true } : {}) }));
 export const indiceDe = (clave) => ETAPAS.findIndex((e) => e.clave === clave);
@@ -104,15 +105,28 @@ export function juntar(filas) {
 }
 
 async function preparar() {
-  await pdb.migrar(); await (await import('./anuncio.js')).migrarAnuncio(); await (await import('../mes/venta.js')).migrarVenta(); await (await import('./recorrido.js')).migrarRecorrido(); await (await import('./whatsapp.js')).migrarWhatsapp();
+  await pdb.migrar(); await (await import('./anuncio.js')).migrarAnuncio(); await (await import('../mes/venta.js')).migrarVenta(); await (await import('./recorrido.js')).migrarRecorrido(); await (await import('./whatsapp.js')).migrarWhatsapp(); await migrarClics();
 }
 const agrupar = (l, k) => { const m = new Map(); for (const x of l) { if (!m.has(x[k])) m.set(x[k], []); m.get(x[k]).push(x); } return m; };
-/** Todos los del anuncio, cada uno con su etapa. → [{ id, negocio_id, nombre, giro, anuncio, escribio, etapa, indice, llego, fechas, vio, grupo }] */
+/**
+ * Los anuncios que tocó, del primero al último: los de sus pláticas y los anotados aparte (anuncio_clics.js), sin repetir el mismo toque.
+ */
+export function toquesDe(filas, anotados = []) {
+  const l = [...anotados.map((c) => ({ id: c.anuncio, tipo: c.tipo, titulo: c.titulo, clic: c.clic, creado: new Date(c.creado) })), ...filas.filter((a) => a.anuncio).map((a) => ({ id: a.anuncio.id || null, tipo: a.anuncio.tipo || null, titulo: a.anuncio.titulo || null, clic: a.anuncio.clic || null, creado: new Date(a.creado) }))];
+  const vistos = new Set();
+  // El mismo toque está en los dos lados: se reconoce por su clave o, si WhatsApp no la dio, por el anuncio y el minuto.
+  return l.sort((a, b) => a.creado - b.creado).filter((c) => { const k = c.clic || `${c.id} ${Math.round(+c.creado / 6e4)}`; if (vistos.has(k)) return false; vistos.add(k); return true; });
+}
+/**
+ * Todos los del anuncio, cada uno con su etapa. → [{ id, negocio_id, nombre, giro, anuncio, titulo, clics, de_prueba, ya_cliente, escribio, etapa, indice, llego, fechas, vio, grupo }]
+ * anuncio y titulo: el que lo trajo al embudo; si empezó sin que WhatsApp dijera cuál, el primero que se le conozca. clics: todos. de_prueba: escribió desde un celular de anuncio_ajustes.pruebas.
+ */
 export async function losDelAnuncio({ q = pdb.q, cq = null, migrar = q === pdb.q } = {}) {
   if (migrar) await preparar();
-  const filas = (await q(`SELECT a.id, a.cel, a.estado, a.motivo, a.giro, a.anuncio->>'id' AS anuncio, a.dicho, a.opciones->0->>'nombre' AS opcion, a.creado, a.pedido_en, a.empezo_en, a.negocio_id, a.redes, a.platica
+  const filas = (await q(`SELECT a.id, a.cel, a.estado, a.motivo, a.giro, a.anuncio, a.dicho, a.opciones->0->>'nombre' AS opcion, a.creado, a.pedido_en, a.empezo_en, a.negocio_id, a.redes, a.platica
     FROM prospeccion.anuncios a LEFT JOIN prospeccion.negocios n ON n.id = a.negocio_id WHERE NOT a.ensayo AND ${pdb.SIN_AGENCIA('n')} AND to_jsonb(n)->>'prueba' IS DISTINCT FROM 'true' ORDER BY a.id`)).rows;
   if (!filas.length) return [];
+  const pruebas = new Set((await (await import('./anuncio.js')).ajustes()).pruebas), toques = await clicsDe([...new Set(filas.map((a) => a.cel))], { q });
   const ids = [...new Set(filas.map((a) => a.negocio_id).filter(Boolean))], de = (sql) => (ids.length ? q(sql, [ids]).then((r) => r.rows) : []);
   const [mensajes, negocios, meses, wa, clics] = await Promise.all([
     q(`SELECT id, anuncio_id, de, creado, left(texto, 400) AS texto FROM prospeccion.anuncios_mensajes WHERE anuncio_id = ANY($1) AND (de = 'cafe' OR (de = 'nosotros' AND texto ILIKE ANY(ARRAY['%instagram%','%facebook%']))) ORDER BY id`, [filas.map((a) => a.id)]).then((r) => r.rows),
@@ -131,7 +145,8 @@ export async function losDelAnuncio({ q = pdb.q, cq = null, migrar = q === pdb.q
   return juntar(filas).map(({ id, filas: suyas }) => {
     const nid = suyas.find((a) => a.negocio_id)?.negocio_id || null, n = N.get(nid) || null, mes = M.get(nid) || null, ult = suyas.at(-1), con = suyas.find((a) => a.negocio_id) || ult;
     const x = etapaDe({ filas: suyas, mensajes: suyas.flatMap((a) => T.get(a.id) || []), wa: W.get(nid) || [], clics: K.get(nid) || [], n, mes, cal: C.get(mes?.calendario) || null });
-    return { id, negocio_id: nid, nombre: n?.nombre || con.opcion || con.dicho || null, giro: suyas[0].giro || n?.giro || null, anuncio: suyas.find((a) => a.anuncio)?.anuncio || null, escribio: x.fechas.escribio, ...x };
+    const clics_ = toquesDe(suyas, [...new Set(suyas.map((a) => a.cel))].flatMap((c) => toques.get(c) || [])), trajo = suyas.find((a) => a.anuncio?.id)?.anuncio || clics_.find((c) => c.id);
+    return { id, negocio_id: nid, nombre: n?.nombre || con.opcion || con.dicho || null, giro: suyas[0].giro || n?.giro || null, anuncio: trajo?.id || null, titulo: trajo?.titulo || null, clics: clics_, de_prueba: suyas.some((a) => pruebas.has(a.cel)), ya_cliente: suyas.some((a) => /^ya es cliente/.test(a.motivo || '')), escribio: x.fechas.escribio, ...x };
   });
 }
 

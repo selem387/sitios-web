@@ -46,12 +46,14 @@ import * as pdb from './db.js';
 //   publicaciones con ellas. Si dice que sí se rehacen hasta 15, unos 0.45 dólares. Apagado, esas fotos se guardan y nada más (mes/fotos_anuncio.js, 28-dic-2026).
 // - anuncio_ghl: cada negocio que escribe por el anuncio aparece en su propio pipeline del GoHighLevel de TimeWins, con la etapa en la que va y cuántas
 //   publicaciones vio (anuncio_ghl.js, 31-dic-2026). No le escribe a nadie: esos contactos van sin teléfono y sin correo.
+// - anuncio_meta: a Meta se le avisa quién confirmó su negocio, quién vio los planes y quién pagó de los que tocaron un anuncio (anuncio_meta.js, 2-ene-2027).
+//   Sale de aquí el toque del anuncio, el navegador y el monto; nunca un nombre, un teléfono ni un mensaje.
 // - pedir_fotos: con menos de 12 fotos, en la ventana de cada publicación se le dice con cuántas se hizo y puede agregar más, y la
 //   operadora tiene en Negocios el botón para pedírselas (mes/fotos_dueno.js, 23-dic-2026). No le escribe a nadie.
 // - pedir_fotos_wa: además, el sistema le manda solo el WhatsApp para pedirlas y las gracias. Apagado hasta que Sebastián revise cómo está todo.
 // - analizador_clientes: cualquier cuenta de timewins.ai puede entrar a /analizador (analizador/index.js, 27-dic-2026). Apagado, solo entra el
 //   operador general. No le escribe a nadie; lo que puede gastar es buscar en Google el negocio de quien entra.
-export const NOMBRES = ['seguimiento', 'bienvenida', 'revision_telegram', 'carrusel', 'calentamiento', 'entrega', 'mes', 'planes', 'cobro_planes', 'publicar_mes', 'aviso9', 'fila_mes', 'estudio_giro', 'estudio_textos', 'ofertas', 'ofertas_dueno', 'resenas_100', 'tono_propio', 'ideas', 'tendencias_mes', 'resultados', 'resultados_pesan', 'fechas_locales', 'revision_dueno', 'ver_carrusel', 'ver_prueba', 'turnos', 'turnos_prueba', 'anuncio', 'anuncio_solo', 'anuncio_rehacer', 'anuncio_ghl', 'pedir_fotos', 'pedir_fotos_wa', 'analizador_clientes'];
+export const NOMBRES = ['seguimiento', 'bienvenida', 'revision_telegram', 'carrusel', 'calentamiento', 'entrega', 'mes', 'planes', 'cobro_planes', 'publicar_mes', 'aviso9', 'fila_mes', 'estudio_giro', 'estudio_textos', 'ofertas', 'ofertas_dueno', 'resenas_100', 'tono_propio', 'ideas', 'tendencias_mes', 'resultados', 'resultados_pesan', 'fechas_locales', 'revision_dueno', 'ver_carrusel', 'ver_prueba', 'turnos', 'turnos_prueba', 'anuncio', 'anuncio_solo', 'anuncio_rehacer', 'anuncio_ghl', 'anuncio_meta', 'pedir_fotos', 'pedir_fotos_wa', 'analizador_clientes'];
 let cache = { en: 0, v: null };
 
 async function migrar(q) {

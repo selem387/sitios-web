@@ -280,6 +280,8 @@ export async function entrante(cuerpo, deps) {
 
   const m = leerEntrante(cuerpo);
   if (!m) return { atiende: false, motivo: 'sin mensaje' };
+  // De qué anuncio vino, sea quien sea y esté encendido o no el embudo: WhatsApp no lo vuelve a decir (anuncio_clics.js).
+  if (m.anuncio && !deps.db) await import('./anuncio_clics.js').then((x) => x.anotarClic(m)).catch((err) => console.error('[anuncio] de cuál vino', err.message));
   const pidio = await primero(() => ver.alEscribir(m, { avisar, segundoPlano }));
   if (pidio) return pidio;
   const n = await db.buscar(m.de);

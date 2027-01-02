@@ -13,7 +13,10 @@ import { ETAPAS, indiceDe, losDelAnuncio } from './anuncio_etapas.js';
 
 const GHL = 'https://services.leadconnectorhq.com';
 export const PIPELINE = 'Anuncio de WhatsApp';
-export const CAMPOS = { vio: 'Publicaciones que vio', grupo: 'Publicaciones que vio, por grupo' };
+export const CAMPOS = { vio: 'Publicaciones que vio', grupo: 'Publicaciones que vio, por grupo', anuncio: 'Anuncio del que vino' };
+const TIPO = { anuncio: 'TEXT' }, NO_SE_SABE = 'No se sabe';
+/** Su título y su número en Meta: el título solo se puede repetir. */
+export const anuncioDe = (x) => (x.anuncio ? `${x.titulo ? `${String(x.titulo).slice(0, 120)} ` : ''}(${x.anuncio})` : NO_SE_SABE);
 /** Cómo se mandan los campos de una oportunidad: cambió de nombre entre versiones y la que no toca se ignora sin avisar. La prueba (anuncio_ghl_prueba.js) dice cuál sirve. */
 export const FORMATOS = [{ version: '2021-07-28', nombre: 'field_value' }, { version: 'v3', nombre: 'fieldValue' }];
 export const POR_VUELTA = 40, CADA_MS = 3 * 60e3, TOPE_MS = 4 * 60e3;
@@ -62,7 +65,7 @@ export async function campos({ llamar = api, crear = true } = {}) {
   const ya = lista(await llamar('GET', `/locations/${LOC()}/customFields?model=opportunity`), 'customFields').filter((x) => !x.model || x.model === 'opportunity'), van = {};
   for (const [k, nombre] of Object.entries(CAMPOS)) {
     let x = ya.find((y) => norm(y.name) === norm(nombre));
-    if (!x && crear) { const j = await llamar('POST', `/locations/${LOC()}/customFields`, { name: nombre, dataType: 'NUMERICAL', model: 'opportunity' }); x = j.customField || j; }
+    if (!x && crear) { const j = await llamar('POST', `/locations/${LOC()}/customFields`, { name: nombre, dataType: TIPO[k] || 'NUMERICAL', model: 'opportunity' }); x = j.customField || j; }
     if (x?.id) van[k] = x.id; else if (crear) throw new Error(`GHL no devolvió el id del campo "${nombre}"`);
   }
   return van;
@@ -86,8 +89,9 @@ export function migrarGhl() {
       fallos      int NOT NULL DEFAULT 0,
       espera      timestamptz,                      -- falló: no se intenta antes de esto
       error       text,
+      anuncio     text,                             -- el que lo trajo, como quedó escrito allá
       creado      timestamptz NOT NULL DEFAULT now(),
-      actualizado timestamptz NOT NULL DEFAULT now())`).catch((e) => { listo = null; throw e; });
+      actualizado timestamptz NOT NULL DEFAULT now())`).then(() => pdb.q('ALTER TABLE prospeccion.anuncio_ghl ADD COLUMN IF NOT EXISTS anuncio text')).catch((e) => { listo = null; throw e; });
   return listo;
 }
 const poner = async (id, x) => { const k = Object.keys(x); return (await pdb.q(`UPDATE prospeccion.anuncio_ghl SET ${k.map((c, i) => `${c}=$${i + 2}`).join(', ')}, actualizado=now() WHERE anuncio_id=$1 RETURNING *`, [id, ...k.map((c) => x[c])])).rows[0]; };
@@ -96,8 +100,9 @@ export const nombreDe = (x) => String(x.nombre || `Sin nombre todavía (${x.id})
 /** Lo que debe decir GHL, contando lo que ya dice: ni la etapa ni las vistas bajan. → null si ya está */
 export function queFalta(x, f = null) {
   const etapa = ETAPAS[Math.max(x.indice, f?.etapa ? indiceDe(f.etapa) : 0)].clave, vio = Math.max(x.vio, f?.vio || 0), nombre = nombreDe(x), ganada = etapa === 'pago';
-  if (f?.quitada || (f?.oportunidad && f.etapa === etapa && f.vio === vio && f.nombre === nombre && f.ganada === ganada)) return null;
-  return { etapa, vio, grupo: Math.min(30, Math.floor(vio / 3) * 3), nombre, ganada };
+  const anuncio = f?.anuncio && f.anuncio !== NO_SE_SABE ? f.anuncio : anuncioDe(x); // el que lo trajo no cambia aunque después toque otro
+  if (f?.quitada || (f?.oportunidad && f.etapa === etapa && f.vio === vio && f.nombre === nombre && f.ganada === ganada && f.anuncio === anuncio)) return null;
+  return { etapa, vio, grupo: Math.min(30, Math.floor(vio / 3) * 3), nombre, ganada, anuncio };
 }
 /** Sin correo ni teléfono, GHL exige nombre y apellido (422; senales/ghl.js). */
 const suNombre = (t) => ({ firstName: t, lastName: '(anuncio)', name: `${t} (anuncio)`, companyName: t });
@@ -120,7 +125,7 @@ async function llevar(x, f, d, { llamar, pipe, ids, formato }) {
   if (!f.oportunidad) {
     const j = await va('POST', '/opportunities/', { ...datos, pipelineId: pipe.id, locationId: LOC(), pipelineStageId: suEtapa, status: d.ganada ? 'won' : 'open', contactId: f.contacto }), id = j.opportunity?.id || j.id;
     if (!id) throw new Error('GHL no devolvió el id de la oportunidad');
-    return poner(x.id, { oportunidad: id, nombre: titulo, etapa: d.etapa, vio: d.vio, ganada: d.ganada, fallos: 0, espera: null, error: null });
+    return poner(x.id, { oportunidad: id, nombre: titulo, etapa: d.etapa, vio: d.vio, ganada: d.ganada, anuncio: d.anuncio, fallos: 0, espera: null, error: null });
   }
   // Pudieron moverla allá: se mira antes para no regresarla.
   let o;
@@ -129,7 +134,7 @@ async function llevar(x, f, d, { llamar, pipe, ids, formato }) {
   if (o.pipelineId && o.pipelineId !== pipe.id) return poner(x.id, { quitada: 'la pasaron a otro pipeline', error: null });
   const orden = ETAPAS.map((e) => pipe.etapas[e.clave]), adelante = orden.indexOf(suEtapa) > orden.indexOf(o.pipelineStageId);
   await va('PUT', `/opportunities/${f.oportunidad}`, { ...datos, ...(adelante ? { pipelineStageId: suEtapa } : {}), ...(d.ganada && o.status !== 'won' ? { status: 'won' } : {}) });
-  return poner(x.id, { nombre: titulo, etapa: d.etapa, vio: d.vio, ganada: d.ganada, fallos: 0, espera: null, error: null });
+  return poner(x.id, { nombre: titulo, etapa: d.etapa, vio: d.vio, ganada: d.ganada, anuncio: d.anuncio, fallos: 0, espera: null, error: null });
 }
 
 /* ---------------- Todos ---------------- */
@@ -197,7 +202,7 @@ export function iniciar() {
   let va = false;
   const vuelta = async () => {
     if (va) return; va = true;
-    try { await (await import('./anuncio_ghl_prueba.js')).comprobar(); const r = await conciliar(); if (r.hechos || r.errores) console.log(`[anuncio ghl] ${JSON.stringify(r)}`); }
+    try { const T = await import('./anuncio_ghl_prueba.js'); await T.pedirUnaVez(); await T.comprobar(); const r = await conciliar(); if (r.hechos || r.errores) console.log(`[anuncio ghl] ${JSON.stringify(r)}`); }
     catch (e) { console.error('[anuncio ghl]', e.message); } finally { va = false; }
   };
   setTimeout(vuelta, 130000).unref?.(); setInterval(vuelta, CADA_MS).unref?.();

@@ -261,6 +261,8 @@ export async function procesarPagoProspecto(ev, { avisar, enviar = enviarTexto }
   await C.reactivar(n, { suscripcion: s.subscription || null });
   // Plan del calendario (22-dic-2026): mes a mes (suscripción), o 3 meses y 1 año de un solo pago, que empiezan al terminar el mes de regalo.
   const pl = await (await import('../mes/venta.js')).alPagar(n, s, { ahora: ev.created ? new Date(ev.created * 1000) : new Date() }).catch((e) => { console.error('[vendedora] plan', n.folio, e.message); return {}; });
+  // Lo que de verdad cobró Stripe a quien llegó por un anuncio, para decírselo a Meta (anuncio_meta.js). Aquí solo se anota.
+  await import('./anuncio_meta.js').then((x) => x.anotarPago(n, s, ev)).catch((e) => console.error('[anuncio meta] pago', n.folio, e.message));
   if (n.prueba) avisar = null; // el negocio de prueba no le avisa a nadie
   // Mes gratis (21-dic-2026): Stripe guardó su tarjeta y no cobró nada; el primer cobro llega al terminar la prueba.
   const mesGratis = s.metadata?.mes_gratis === '1' && s.payment_status === 'no_payment_required' && Number(s.amount_total || 0) === 0;

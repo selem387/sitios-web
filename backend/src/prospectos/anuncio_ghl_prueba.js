@@ -1,14 +1,14 @@
 // Comprobar el pipeline del anuncio en el GoHighLevel de verdad (31-dic-2026): la llave solo existe en el servidor, así que se mira desde ahí y el resultado queda en el
 // registro, con [anuncio ghl]. No depende del interruptor 'anuncio_ghl' ni lo enciende.
 // - mirar: solo lee. Corre una vez por clave (MIRAR.clave), al arrancar.
-// - crear: solo si alguien pone 'crear' en prospeccion.config 'anuncio_ghl_prueba'; por defecto no hace nada. Crea el pipeline y los campos si faltan, y un contacto de
+// - crear: una vez, la primera que llega al servidor (pedirUnaVez), o cuando alguien pone 'crear' en prospeccion.config 'anuncio_ghl_prueba'. Crea el pipeline y los campos si faltan, y un contacto de
 //   prueba sin teléfono ni correo que recorre las siete etapas; al final lo borra todo menos el pipeline y los campos, también si algo falla a la mitad. Si el servidor se
 //   reinicia en medio, la siguiente vuelta borra lo que quedó. Al terminar deja escrito cómo salió; para repetirla se vuelve a poner 'crear'.
 //     INSERT INTO prospeccion.config (clave, valor) VALUES ('anuncio_ghl_prueba','crear') ON CONFLICT (clave) DO UPDATE SET valor='crear', actualizado=now();
 import crypto from 'node:crypto';
 import * as pdb from './db.js';
 import { ETAPAS, grupoDe } from './anuncio_etapas.js';
-import { CAMPOS, FORMATOS, LOC, PIPELINE, api, campos, conCampos, hayLlave, limpio, noEsta, olvidar, pipeline } from './anuncio_ghl.js';
+import { CAMPOS, FORMATOS, anuncioDe, LOC, PIPELINE, api, campos, conCampos, hayLlave, limpio, noEsta, olvidar, pipeline } from './anuncio_ghl.js';
 
 export const MIRAR = { clave: 'anuncio_ghl_mirar_1' }, PRUEBA = 'anuncio_ghl_prueba';
 const DECIR = (t) => console.log(`[anuncio ghl] ${t}`);
@@ -37,7 +37,7 @@ export async function mirar({ llamar = api, decir = DECIR } = {}) {
 
 const valorDe = (o, id) => { const x = (o.customFields || []).find((y) => y.id === id); return x ? x.fieldValue ?? x.fieldValueNumber ?? x.fieldValueString ?? x.field_value ?? x.value ?? null : null; };
 /** Lo que lleva en cada paso: cuántas vio y su grupo. */
-export const PASOS = ETAPAS.map((e, i) => ({ ...e, vio: [0, 0, 0, 4, 7, 29, 30][i] })).map((p) => ({ ...p, grupo: grupoDe(p.vio) }));
+export const PASOS = ETAPAS.map((e, i) => ({ ...e, vio: [0, 0, 0, 4, 7, 29, 30][i] })).map((p) => ({ ...p, grupo: grupoDe(p.vio), anuncio: anuncioDe({ anuncio: '123456789', titulo: 'Prueba' }) }));
 
 /** Borra lo de una prueba y comprueba que ya no está. nombre: el que se le puso, irrepetible; con él se encuentra también lo que se creó sin que llegara la respuesta. → ¿quedó limpio? */
 export async function limpiar({ nombre, contacto = null, oportunidad = null }, { llamar = api, decir = DECIR, pausa = 3000 } = {}) {
@@ -66,7 +66,7 @@ export async function crear({ nombre = `Prueba del sistema ${crypto.randomBytes(
   try {
     paso = 'el pipeline'; const pipe = await pipeline({ llamar }); if (pipe.faltan.length) throw new Error(`al pipeline le faltan etapas: ${pipe.faltan.join(', ')}`);
     decir(`crear: pipeline "${PIPELINE}" listo, con sus ${ETAPAS.length} etapas`);
-    paso = 'los campos'; const ids = await campos({ llamar }); decir(`crear: campos "${CAMPOS.vio}" y "${CAMPOS.grupo}" listos`);
+    paso = 'los campos'; const ids = await campos({ llamar }); decir(`crear: campos "${Object.values(CAMPOS).join('", "')}" listos`);
     paso = 'el contacto de prueba'; pidio = true; const c = await llamar('POST', '/contacts/', { locationId: LOC(), firstName: 'Prueba del sistema', lastName: nombre.split(' ').at(-1), name: nombre, source: 'Prueba (sitios-web)' }); contacto = c.contact?.id || c.id;
     if (!contacto) throw new Error('GHL no devolvió su id'); decir('crear: contacto de prueba creado, sin teléfono ni correo');
     let formato = null;
@@ -83,7 +83,7 @@ export async function crear({ nombre = `Prueba del sistema ${crypto.randomBytes(
         }
         if (vio !== null && Number(vio) === p.vio && grupo !== null && Number(grupo) === p.grupo) { if (formato === null) { formato = k; await pdb.q(`INSERT INTO prospeccion.config (clave, valor) VALUES ('anuncio_ghl_formato',$1) ON CONFLICT (clave) DO UPDATE SET valor=EXCLUDED.valor, actualizado=now()`, [String(k)]); decir(`crear: los campos entran como ${F.nombre}, versión ${F.version}`); } break; }
       }
-      const mal = [o.pipelineStageId !== pipe.etapas[p.clave] && 'no quedó en esa etapa', o.status !== status && `quedó como ${o.status}`, (vio === null || Number(vio) !== p.vio) && `"${CAMPOS.vio}" dice ${vio} y debía decir ${p.vio}`, (grupo === null || Number(grupo) !== p.grupo) && `"${CAMPOS.grupo}" dice ${grupo} y debía decir ${p.grupo}`].filter(Boolean);
+      const mal = [o.pipelineStageId !== pipe.etapas[p.clave] && 'no quedó en esa etapa', o.status !== status && `quedó como ${o.status}`, (vio === null || Number(vio) !== p.vio) && `"${CAMPOS.vio}" dice ${vio} y debía decir ${p.vio}`, (grupo === null || Number(grupo) !== p.grupo) && `"${CAMPOS.grupo}" dice ${grupo} y debía decir ${p.grupo}`, valorDe(o, ids.anuncio) !== p.anuncio && `"${CAMPOS.anuncio}" dice ${valorDe(o, ids.anuncio)}`].filter(Boolean);
       if (mal.length) throw new Error(mal.join('; '));
       decir(`crear: ${i + 1} de ${PASOS.length}, "${p.nombre}": etapa, estado ${status}, vio ${p.vio}, grupo ${p.grupo}, leído de vuelta: bien`);
     }
@@ -93,6 +93,13 @@ export async function crear({ nombre = `Prueba del sistema ${crypto.randomBytes(
   return { bien: !falla, limpio: quedo, ...(falla ? { falla } : {}) };
 }
 
+/** El pipeline que Sebastián pidió el 31-dic-2026 se crea y se comprueba una vez, al llegar al servidor. La única automatización publicada allá espera una etiqueta
+ *  (correos.js) y el contacto de prueba no lleva ninguna, ni teléfono, ni correo. Si ya corrió o alguien la pidió a mano, no hace nada. */
+export async function pedirUnaVez() {
+  if (!hayLlave()) return;
+  await pdb.q('CREATE TABLE IF NOT EXISTS prospeccion.config (clave text PRIMARY KEY, valor text NOT NULL, actualizado timestamptz NOT NULL DEFAULT now())');
+  await pdb.q(`INSERT INTO prospeccion.config (clave, valor) VALUES ($1,'crear') ON CONFLICT DO NOTHING`, [PRUEBA]);
+}
 /** Lo que toque. Se llama en cada vuelta: casi siempre son dos consultas y nada más. */
 export async function comprobar({ llamar = api, decir = DECIR, pausa = 3000, ahora = new Date() } = {}) {
   const out = {}, pon = (v) => pdb.q('UPDATE prospeccion.config SET valor=$2, actualizado=now() WHERE clave=$1', [PRUEBA, v]);
