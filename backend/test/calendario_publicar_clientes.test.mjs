@@ -107,7 +107,7 @@ test('si el publicador falla: reintenta sin repetir, y avisa', pg, callado(async
   for (const [cuando, filas, nAvisos] of [['despues', 2, 0], ['antes', 0, 1]]) {
     await empezar({ 2: si(2) }); avisos = []; p = publicador({ [cuando]: () => cae('The operation was aborted due to timeout', {}) });
     for (let m = 0; m < 59; m++) await pasar(a(2, `12:${String(m).padStart(2, '0')}`), p, avisos);
-    assert.deepEqual([p.envios.length, p.filas.length, avisos.length], [1, filas, nAvisos], cuando); assert.ok((await dec(2)).publicada_en);
+    assert.deepEqual([p.envios.length, p.filas.length, avisos.length], [1, filas, nAvisos], cuando); assert.equal(Boolean((await dec(2)).publicada_en), filas === 2);
   }
   // Nunca pudo: al averiguar que el publicador no la tiene, un solo aviso y queda sin publicar.
   await empezar({ 2: si(2) }); avisos = []; p = publicador({ antes: () => cae('publicador 400: no', { status: 400 }) });
@@ -155,7 +155,7 @@ test('lo que el dueño toca en ese mismo instante no borra que ya salió', pg, c
   await assert.rejects(cal.decidir(t, { dia: 2, que: 'no' }, { q: consulta }), (e) => e.status === 409); assert.ok((await dec(2)).publicada_en); assert.equal((await dec(2)).estado, 'aprobada');
   // Ni mientras espera el reintento.
   await empezar({ 2: si(2) }); await pasar(a(2, '12:00'), publicador({ antes: () => { throw Object.assign(new Error('500'), { status: 500 }); } }));
-  await assert.rejects(cal.decidir(t, { dia: 2, que: 'no' }), (e) => e.status === 409);
+  for (const que of ['aprobar', 'texto']) await assert.rejects(cal.decidir(t, { dia: 2, que, texto: 'x' }), (e) => e.status === 409 && /está saliendo/.test(e.message));
   await cal.olvidar(t, 2, { siNoHaSalido: true }); assert.ok((await dec(2)).publicada_en);
   assert.equal((await cal.decidir(t, { dia: 3, que: 'no' }))[3].estado, 'no');
 }));
@@ -180,4 +180,42 @@ test('el equipo ve cómo están sus redes y qué salió', pg, callado(async () =
   const h = paginaCalendario({ ...c, publicaciones: cal.conCambios(c) }, [], { equipo: true, cliente: true, soloAprobar: true, resumen: { ...K.resumen(c), sale } });
   for (const x of ['Conectadas: Facebook «La Trankera» e Instagram @latrankera.', 'sale a las 12:00, hora de Mérida', 'Ya salieron: 2 <a href="https://red/F1"']) assert.ok(h.includes(x), x);
   const dueno = paginaCalendario({ ...c, publicaciones: cal.conCambios(c) }, [], { cliente: true, soloAprobar: true }); assert.doesNotMatch(dueno.replace(/<(script|style)>[^]*?<\/\1>/g, ''), /Sus redes\.|Conectadas/);
+}));
+
+test('mientras espera el reintento, el dueño todavía puede decir que no', pg, callado(async () => {
+  for (const n of [0, 1]) {
+    await empezar({ 2: si(2) }); const avisos = [], p = publicador({ [n ? 'despues' : 'antes']: () => { throw Object.assign(new Error('500'), { status: 500 }); } });
+    await pasar(a(2, '12:00'), p, avisos); await cal.decidir(t, { dia: 2, que: 'no' }); for (let m = 1; m < 40; m++) await pasar(a(2, `12:${String(m).padStart(2, '0')}`), p, avisos);
+    assert.equal(p.envios.length, 1); assert.equal((await dec(2)).estado, 'no'); assert.equal(Boolean((await dec(2)).publicada_en), Boolean(n)); assert.deepEqual(avisos, []);
+  }
+}));
+
+test('corregir el texto después de la hora no la vuelve tardía, y el reintento manda lo mismo que el primero', pg, callado(async () => {
+  await empezar({ 2: si(2) }); await cal.decidir(t, { dia: 2, que: 'texto', texto: 'Corregida' }); assert.ok(new Date((await dec(2)).en) > 0);
+  await empezar({}); await cal.decidir(t, { dia: 2, que: 'aprobar' }); await q(`UPDATE calendarios SET decisiones=jsonb_set(decisiones,'{2,aprobada_en}',$2) WHERE token=$1`, [t, JSON.stringify(a(2, '09:00').toISOString())]);
+  await cal.decidir(t, { dia: 2, que: 'texto', texto: 'Corregida a las 12:03' }); await q(`UPDATE calendarios SET decisiones=jsonb_set(decisiones,'{2,en}',$2) WHERE token=$1`, [t, JSON.stringify(a(2, '12:03').toISOString())]);
+  const p = publicador({ antes: (b, n) => { if (n === 1) throw Object.assign(new Error('500'), { status: 500 }); } }); await pasar(a(2, '12:05'), p);
+  await q(`UPDATE calendarios SET decisiones=jsonb_set(decisiones,'{2,texto}','"Otra cosa"') WHERE token=$1`, [t]); await pasar(a(2, '12:09'), p);
+  assert.deepEqual(p.envios.map((b) => b.texto), ['Corregida a las 12:03', 'Corregida a las 12:03']); assert.equal(p.filas.length, 2);
+}));
+
+test('un servidor con lectura vieja no la manda a otra cuenta', pg, callado(async () => {
+  const cuentas = { c1: [fb(), ig()], c2: [fb({ id: 'F9' }), ig({ id: 'I9' })] }, p = publicador({ cuentas, despues: () => { cuentas.c1[0].estado = 'vencida'; throw Object.assign(new Error('500'), { status: 500 }); } });
+  await empezar({ 2: si(2) }); const otro = await import('../src/calendario/publicar_clientes.js?viejo'); let primera = true;
+  // El segundo leyó el día antes del primer intento; mientras pregunta por las cuentas, el primero manda, falla y c1 se vence.
+  await otro.pasadaClientes({ ahora: a(2, '12:00'), avisar: async () => {}, pedir: async (r, b) => { if (primera) { primera = false; await pasar(a(2, '12:00'), p); } return p.pedir(r, b); } });
+  assert.deepEqual(p.filas.map((f) => f.conexion_id), ['F1', 'I1']);
+}));
+
+test('un aviso que no se pudo mandar se repite, y lo de ayer también se dice', pg, callado(async () => {
+  await empezar({ 2: si(2) }); const avisos = []; let n = 0; const p = publicador();
+  const avisar = async (x) => { if (++n < 3) throw new Error('Telegram caído'); avisos.push(x); };
+  for (const h of ['00:10', '00:11', '00:12', '00:13']) await P.pasadaClientes({ ahora: a(3, h), pedir: p.pedir, avisar });
+  assert.equal(avisos.length, 1); assert.match(avisos[0], /del día 2, que ya estaba aprobada/); assert.equal(p.envios.length, 0);
+}));
+
+test('una falla del publicador al preguntar no se toma como que no salió', pg, callado(async () => {
+  await empezar({ 2: si(2) }); const p = publicador(), avisos = []; await pasar(a(2, '12:00'), p, avisos);
+  for (let m = 2; m < 20; m++) await P.pasadaClientes({ ahora: a(2, `12:${String(m).padStart(2, '0')}`), avisar: async (x) => avisos.push(x), pedir: async () => { throw Object.assign(new Error('publicador 400: connection terminated'), { status: 400 }); } });
+  assert.ok((await dec(2)).publicada_en); assert.deepEqual(avisos, []); await pasar(a(2, '12:30'), p, avisos); assert.ok((await dec(2)).envio.ligas.facebook);
 }));

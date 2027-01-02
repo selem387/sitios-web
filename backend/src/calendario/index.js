@@ -135,23 +135,26 @@ export async function decidir(token, { dia, que, texto, nota } = {}, { q = db.q,
   if (que !== 'texto' && !Object.hasOwn(DECISIONES, que)) mal('acción desconocida');
   const dias = dia === 'todas' ? c.publicaciones.map((p) => p.dia).filter((d) => !c.decisiones?.[d]?.estado) : [Number(dia)];
   if (dia === 'todas' && que !== 'aprobar') mal('solo se pueden aprobar todas');
-  const nuevo = {};
+  const nuevo = {}, esperan = [];
   for (const d of dias) {
     if (!c.publicaciones.some((p) => p.dia === d)) mal('día no válido');
     const a = c.decisiones?.[d] || {};
-    if (a.publicada_en) throw new HttpError(409, 'Esa publicación ya salió.');
+    // Su primer intento falló y espera el siguiente (publicar_clientes.js): todavía puede decir que no salga.
+    const aTiempo = a.envio?.reintentar === true && ['no', 'cambio'].includes(que);
+    if (a.publicada_en && !aTiempo) throw new HttpError(409, a.envio && !a.envio.revisada ? 'Esa publicación ya está saliendo.' : 'Esa publicación ya salió.');
+    if (aTiempo) esperan.push(d);
     const x = { ...a, en: new Date().toISOString(), por };
     if (que === 'texto') {
       x.texto = String(texto || '').trim().slice(0, 2200) || mal('El texto no puede quedar vacío.');
       // Lo que aprobó el cliente es ese texto: si el equipo lo cambia después, le toca aprobarlo otra vez antes de que salga.
       if (por === 'equipo' && a.estado === 'aprobada' && x.texto !== (a.texto || c.publicaciones.find((p) => p.dia === d).texto)) x.estado = null;
     }
-    else { x.estado = DECISIONES[que]; x.nota = que === 'cambio' ? String(nota || '').trim().slice(0, 1000) || mal('Escribe qué quieres cambiar.') : null; }
+    else { if (que === 'aprobar') { if (a.estado !== 'aprobada') x.aprobada_en = x.en; } else delete x.aprobada_en; x.estado = DECISIONES[que]; x.nota = que === 'cambio' ? String(nota || '').trim().slice(0, 1000) || mal('Escribe qué quieres cambiar.') : null; }
     nuevo[d] = x;
   }
   if (!dias.length) return c.decisiones || {};
   // Si en este instante la tomó lo que publica (mes/publicar.js, publicar_clientes.js), no se le encima: ya salió.
-  const r = (await q(`UPDATE calendarios SET decisiones = decisiones || $2::jsonb, actualizado=now() WHERE token=$1${Object.keys(nuevo).map((d) => ` AND decisiones->'${Number(d)}'->>'publicada_en' IS NULL`).join('')} RETURNING decisiones`, [token, JSON.stringify(nuevo)])).rows[0];
+  const r = (await q(`UPDATE calendarios SET decisiones = decisiones || $2::jsonb, actualizado=now() WHERE token=$1${Object.keys(nuevo).map((d) => ` AND (${esperan.includes(Number(d)) ? `decisiones->'${Number(d)}'->'envio'->>'reintentar'='true' OR ` : ''}decisiones->'${Number(d)}'->>'publicada_en' IS NULL)`).join('')} RETURNING decisiones`, [token, JSON.stringify(nuevo)])).rows[0];
   if (!r) throw new HttpError(409, 'Esa publicación ya salió.');
   return r.decisiones;
 }

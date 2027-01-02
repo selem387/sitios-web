@@ -85,12 +85,14 @@ export const sinPie = (texto) => texto.split(/\s+/).reduce((a, b) => (b.length >
 
 const anotar = (q, token, dia, cambios) => q(`UPDATE calendarios SET decisiones = jsonb_set(decisiones, ARRAY[$2], coalesce(decisiones->$2, '{}') || $3::jsonb), actualizado=now() WHERE token=$1`, [token, String(dia), JSON.stringify(cambios)]);
 
-/** La de hoy, si ya es su hora. → { dia } publicada | { nada } | { falta } | { error } */
-async function publicarHoy(cal, publica, { ahora, q, pedir, avisar }) {
-  const empezo = Date.now(), hoy = fechaLocal(ahora), dia = Number(hoy.slice(8)), p = cal.publicaciones.find((x) => x.dia === dia), d = cal.decisiones?.[dia], e = d?.envio || {};
+/** Cuándo la aprobó: corregirle el texto después no cuenta como volver a aprobarla. */
+const aprobo = (d) => new Date(d.aprobada_en || d.en);
+/** La de esa fecha, si ya es su hora. → { dia } publicada | { nada } | { falta } | { error } */
+async function publicarUna(cal, publica, hoy, { ahora, q, pedir }) {
+  const empezo = Date.now(), dia = Number(hoy.slice(8)), p = cal.publicaciones.find((x) => x.dia === dia), d = cal.decisiones?.[dia], e = d?.envio || {};
   if (hoy.slice(0, 7) !== cal.mes || !p || d?.estado !== 'aprobada' || (d.publicada_en && !e.reintentar)) return { nada: true };
   const hora = suHora(cal, dia, publica), pasaron = () => (ahora - hora + Date.now() - empezo) / MIN;
-  if (pasaron() < 0 || !(new Date(d.en) <= hora)) return { nada: true };
+  if (pasaron() < 0 || !(aprobo(d) <= hora)) return { nada: true };
   const tarde = pasaron() >= GRACIA_MIN;
   if (e.avisado || (tarde ? d.publicada_en : (e.intentos || 0) >= INTENTOS || (e.en && ahora - new Date(e.en) < ENTRE_INTENTOS_MIN * MIN))) return { nada: true };
   let redes, error = null;
@@ -98,8 +100,7 @@ async function publicarHoy(cal, publica, { ahora, q, pedir, avisar }) {
   // Estaba aprobada a tiempo y se le pasó la hora: se dice una vez, con el motivo. Que nunca haya conectado no es novedad: solo queda anotado.
   if (tarde) {
     error ||= redes.falta || 'el servidor no estuvo disponible a su hora';
-    await anotar(q, cal.token, dia, { envio: { ...e, error, avisado: true } });
-    if (!redes?.nunca) await avisar(`⚠️ ${cal.negocio}: no salió la publicación del día ${dia}, que ya estaba aprobada. Motivo: ${error}`);
+    await anotar(q, cal.token, dia, { envio: { ...e, error, avisado: true, ...(redes?.nunca ? {} : { aviso: `⚠️ ${cal.negocio}: no salió la publicación del día ${dia}, que ya estaba aprobada. Motivo: ${error}` }) } });
     return { dia, error };
   }
   if (error) return { dia, error };
@@ -108,14 +109,16 @@ async function publicarHoy(cal, publica, { ahora, q, pedir, avisar }) {
   if (e.ids && JSON.stringify([e.cliente_id, e.ids]) !== JSON.stringify([redes.cliente_id, redes.ids])) return { dia, error: 'sus cuentas cambiaron entre un intento y otro' };
   if (pasaron() >= GRACIA_MIN) return { nada: true };
   // Se aparta antes de mandarla, y se manda lo que quedó en la base en ese momento: si el dueño la cambió o la quitó en este segundo, gana él.
-  const envio = { intentos: (e.intentos || 0) + 1, en: ahora.toISOString(), cliente_id: redes.cliente_id, ids: redes.ids, llego: Boolean(e.llego) };
+  const envio = { intentos: (e.intentos || 0) + 1, en: ahora.toISOString(), cliente_id: redes.cliente_id, ids: redes.ids, llego: Boolean(e.llego), ...(e.texto ? { texto: e.texto, imagen: e.imagen } : {}) };
   const mia = (await q(`UPDATE calendarios SET decisiones = jsonb_set(decisiones, ARRAY[$2], (decisiones->$2) || $3::jsonb), actualizado=now()
-    WHERE token=$1 AND decisiones->$2->>'estado'='aprobada' AND (decisiones->$2->>'publicada_en' IS NULL OR decisiones->$2->'envio'->>'reintentar'='true') AND (decisiones->$2->>'en')::timestamptz <= $4 RETURNING *`,
-  [cal.token, String(dia), JSON.stringify({ publicada_en: ahora.toISOString(), envio }), hora])).rows[0];
+    WHERE token=$1 AND decisiones->$2->>'estado'='aprobada' AND (decisiones->$2->>'publicada_en' IS NULL OR decisiones->$2->'envio'->>'reintentar'='true') AND coalesce(decisiones->$2->>'aprobada_en', decisiones->$2->>'en')::timestamptz <= $4
+    AND nullif(decisiones->$2->'envio', 'null') IS NOT DISTINCT FROM $5::jsonb RETURNING *`,
+  [cal.token, String(dia), JSON.stringify({ publicada_en: ahora.toISOString(), envio }), hora, d.envio ? JSON.stringify(d.envio) : null])).rows[0];
   if (!mia) return { nada: true };
-  const x = conCambios(mia).find((y) => y.dia === dia);
+  // Los reintentos mandan lo mismo que el primero: si una red ya la tiene, la otra no puede salir distinta.
+  if (!envio.texto) { const x = conCambios(mia).find((y) => y.dia === dia); envio.texto = x.texto; envio.imagen = x.imagen; }
   try {
-    const r = await pedir('/v1/servicio/publicaciones', { cliente_id: redes.cliente_id, conexion_ids: redes.ids, texto: x.texto, medios: [{ url: x.imagen, tipo: 'imagen' }], directa: true, guardar_medios: true, codigo: sinPie(x.texto), origen: 'calendario', solicitud_id: `${cal.referencia}:${dia}` });
+    const r = await pedir('/v1/servicio/publicaciones', { cliente_id: redes.cliente_id, conexion_ids: redes.ids, texto: envio.texto, medios: [{ url: envio.imagen, tipo: 'imagen' }], directa: true, guardar_medios: true, codigo: sinPie(envio.texto), origen: 'calendario', solicitud_id: `${cal.referencia}:${dia}` });
     await anotar(q, cal.token, dia, { envio: { ...envio, llego: true, publicaciones: (r.publicaciones || []).map((y) => y.id).filter(Boolean) } });
     return { dia };
   } catch (err) {
@@ -124,7 +127,7 @@ async function publicarHoy(cal, publica, { ahora, q, pedir, avisar }) {
     // mismo número de solicitud, que no repite; si no contestó, no. Al final revisarSalidas averigua qué pasó y avisa.
     const ultimo = envio.intentos >= INTENTOS || pasaron() + ENTRE_INTENTOS_MIN >= GRACIA_MIN, llego = envio.llego || !err.nollego;
     console.error('[clientes] publicar', cal.referencia, dia, error);
-    if (ultimo && !llego) { await anotar(q, cal.token, dia, { publicada_en: null, envio: { ...envio, error, avisado: true } }); await avisar(`⚠️ ${cal.negocio}: no salió la publicación del día ${dia}. ${error}`); }
+    if (ultimo && !llego) await anotar(q, cal.token, dia, { publicada_en: null, envio: { ...envio, error, avisado: true, aviso: `⚠️ ${cal.negocio}: no salió la publicación del día ${dia}. ${error}` } });
     else await anotar(q, cal.token, dia, { envio: { ...envio, llego, error, ...(!ultimo && (err.status || err.nollego) ? { reintentar: true } : {}) } });
     return { dia, error };
   }
@@ -134,23 +137,34 @@ async function publicarHoy(cal, publica, { ahora, q, pedir, avisar }) {
  * ¿De verdad salieron? Se pregunta por cada cuenta con el mismo número de solicitud: el publicador contesta cómo va la que ya tiene. Si no la tiene,
  * la pregunta va como historia sin foto, que rechaza (400) antes de crear nada (publicador, comun/publicaciones.ts, crearPublicaciones).
  */
-async function revisarSalidas(cal, publica, { ahora, q, pedir, avisar }) {
+const NO_LA_TIENE = /historia lleva|no está activa|cuentas permitidas/;
+async function revisarSalidas(cal, publica, { ahora, q, pedir }) {
   for (const [dia, d] of Object.entries(cal.decisiones || {})) {
     const e = d.envio;
     if (!d.publicada_en || !e?.ids || e.revisada || (e.reintentar && ahora - suHora(cal, dia, publica) < GRACIA_MIN * MIN)) continue;
     const van = (ahora - new Date(e.en)) / MIN;
     if (van < REVISAR_MIN) continue;
     const pubs = []; let noTiene = 0;
-    for (const id of e.ids) await pedir('/v1/servicio/publicaciones', { cliente_id: e.cliente_id, conexion_ids: [id], texto: '-', medios: [], metadata: { historia: true }, solicitud_id: `${cal.referencia}:${dia}` }, { espera: 20000 }).then((r) => pubs.push(...(r.publicaciones || [])), (err) => { if (err.status === 400) noTiene++; });
+    for (const id of e.ids) await pedir('/v1/servicio/publicaciones', { cliente_id: e.cliente_id, conexion_ids: [id], texto: '-', medios: [], metadata: { historia: true }, solicitud_id: `${cal.referencia}:${dia}` }, { espera: 20000 }).then((r) => pubs.push(...(r.publicaciones || [])), (err) => { if (err.status === 400 && NO_LA_TIENE.test(err.message)) noTiene++; });
     const mal = pubs.filter((p) => ['error', 'cancelada', 'rechazada'].includes(p.estado)), bien = pubs.filter((p) => p.estado === 'publicada');
     // Acabó si todas tienen su final, o si ya pasó el tiempo que tarda en guardarlas y las que faltan no están.
     const acabo = mal.length + bien.length === pubs.length && pubs.length + (van >= NO_ESTA_MIN ? noTiene : 0) === e.ids.length;
     if (!acabo && van < RENDIRSE_MIN) continue;
     const ligas = Object.fromEntries(bien.map((p) => [p.red, p.permalink || null])), ninguna = noTiene === e.ids.length;
-    const falla = bien.length === e.ids.length ? null : [...mal.map((p) => `${p.red}: ${p.error || p.estado}`), ...(pubs.length < e.ids.length ? [e.error || 'el publicador no confirmó que saliera en las dos redes'] : []), ...pubs.filter((p) => !mal.includes(p) && !bien.includes(p)).map((p) => `${p.red}: sigue ${p.estado}`)].join('. ');
-    await anotar(q, cal.token, dia, { ...(ninguna ? { publicada_en: null } : {}), envio: { ...e, reintentar: false, revisada: ahora.toISOString(), ligas, error: falla, avisado: Boolean(falla) } });
+    // Falló el primer intento y mientras tanto el dueño dijo que no: si de verdad no salió, es lo que quería.
+    const falla = bien.length === e.ids.length || (ninguna && d.estado !== 'aprobada') ? null : [...mal.map((p) => `${p.red}: ${p.error || p.estado}`), ...(pubs.length < e.ids.length ? [e.error || 'el publicador no confirmó que saliera en las dos redes'] : []), ...pubs.filter((p) => !mal.includes(p) && !bien.includes(p)).map((p) => `${p.red}: sigue ${p.estado}`)].join('. ');
+    await anotar(q, cal.token, dia, { ...(ninguna ? { publicada_en: null } : {}), envio: { ...e, reintentar: false, revisada: ahora.toISOString(), ligas, error: falla, avisado: Boolean(falla),
+      ...(falla ? { aviso: `⚠️ ${cal.negocio}, día ${dia}: ${bien.length ? `solo salió en ${bien.map((p) => p.red).join(' y ')}` : ninguna ? 'no salió' : 'no está confirmado que saliera'}. ${falla.slice(0, 500)}` } : {}) } });
     console.log(`[clientes] ${cal.referencia} día ${dia}: ${falla ? `PROBLEMA ${falla}` : `salió ${Object.values(ligas).join(' ')}`}`);
-    if (falla) await avisar(`⚠️ ${cal.negocio}, día ${dia}: ${bien.length ? `solo salió en ${bien.map((p) => p.red).join(' y ')}` : ninguna ? 'no salió' : 'no está confirmado que saliera'}. ${falla.slice(0, 500)}`);
+  }
+}
+
+/** Un aviso queda pendiente en la base hasta que se pudo mandar: si Telegram falla o el servidor se reinicia, sale en la vuelta siguiente. */
+async function mandarAvisos(cal, { q, avisar }) {
+  for (const [dia, d] of Object.entries(cal?.decisiones || {})) {
+    if (!d?.envio?.aviso) continue;
+    try { await avisar(d.envio.aviso); } catch (e) { console.error('[clientes] aviso', e.message); continue; }
+    await q(`UPDATE calendarios SET decisiones = decisiones #- ARRAY[$2,'envio','aviso'] WHERE token=$1`, [cal.token, dia]);
   }
 }
 
@@ -160,18 +174,22 @@ let corriendo = false;
 export async function pasadaClientes({ ahora = new Date(), q = db.q, pedir = servicio, avisar = aSebastian, dir = DIR } = {}) {
   if (corriendo) return [];
   corriendo = true;
-  const out = [], avisa = (t) => Promise.resolve(avisar(t)).catch((e) => console.error('[clientes] aviso', e.message));
+  const out = [], ayer = fechaLocal(new Date(ahora - 864e5)), hoy = fechaLocal(ahora);
   try {
     await migrar({ q });
     const negocios = (await fs.readdir(dir, { withFileTypes: true })).filter((x) => x.isDirectory()).map((x) => x.name);
     for (const n of negocios) {
-      for (const ref of [...new Set([`cliente:${n}:${fechaLocal(new Date(ahora - 864e5)).slice(0, 7)}`, `cliente:${n}:${fechaLocal(ahora).slice(0, 7)}`])]) {
+      for (const ref of [...new Set([ayer, hoy].map((f) => `cliente:${n}:${f.slice(0, 7)}`))]) {
         try {
           const cal = await porReferencia(ref), publica = cal && await comoPublica(cal, { dir });
           if (!publica) continue;
-          const r = await publicarHoy(cal, publica, { ahora, q, pedir, avisar: avisa });
-          if (!r.nada) { out.push({ ref, ...r }); if (r.falta) console.log(`[clientes] ${ref} día ${r.dia}: no sale, ${r.falta}`); }
-          await revisarSalidas(await porReferencia(ref), publica, { ahora, q, pedir, avisar: avisa });
+          // La de ayer ya no sale: se mira por si el servidor estuvo apagado hasta la medianoche y nadie supo que faltó.
+          for (const f of [ayer, hoy]) {
+            const r = await publicarUna(cal, publica, f, { ahora, q, pedir });
+            if (!r.nada) { out.push({ ref, ...r }); if (r.falta) console.log(`[clientes] ${ref} día ${r.dia}: no sale, ${r.falta}`); }
+          }
+          await revisarSalidas(await porReferencia(ref), publica, { ahora, q, pedir });
+          await mandarAvisos(await porReferencia(ref), { q, avisar });
         } catch (e) { console.error('[clientes]', ref, e.message); out.push({ ref, error: e.message }); }
       }
     }
@@ -187,7 +205,7 @@ export async function estado(cal, { ahora = new Date(), q = db.q, pedir = (r, b)
   const de = (f) => cal.publicaciones.map((p) => ({ dia: p.dia, ...cal.decisiones?.[p.dia] })).filter(f);
   return { hora: publica.hora, redes, salieron: de((d) => d.publicada_en && d.envio?.revisada && !d.envio.error).map((d) => ({ dia: d.dia, ligas: d.envio.ligas })), saliendo: de((d) => d.publicada_en && !d.envio?.revisada).map((d) => d.dia),
     problemas: de((d) => d.envio?.error && d.envio.avisado).map((d) => ({ dia: d.dia, error: d.envio.error })),
-    tarde: de((d) => d.estado === 'aprobada' && !d.publicada_en && new Date(d.en) > suHora(cal, d.dia, publica)).map((d) => d.dia) };
+    tarde: de((d) => d.estado === 'aprobada' && !d.publicada_en && aprobo(d) > suHora(cal, d.dia, publica)).map((d) => d.dia) };
 }
 
 export function iniciar() {
