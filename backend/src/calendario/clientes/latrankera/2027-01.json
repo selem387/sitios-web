@@ -2,6 +2,7 @@
  "mes": "2027-01",
  "negocio": "La Trankera",
  "color": "#1e3a8a",
+ "publica": { "hora": "12:00", "dominio": "latrankera.com.mx", "pagina": "trankera", "pagina_id": null },
  "publicaciones": [
   {
    "dia": 2,

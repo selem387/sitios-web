@@ -253,7 +253,7 @@ export function registerCalendarioRoutes(app, wrap, { q = db.q, mira = quienMira
     c.header('cache-control', 'no-cache');
     if (!cal) return c.html(paginaNoEsta(), 404);
     const K = await import('./clientes.js');
-    if (K.esCliente(cal)) { const { equipo } = await mira(c); return c.html(paginaCalendario({ ...cal, publicaciones: conCambios(cal) }, [], { equipo, cliente: true, soloAprobar: true, resumen: equipo ? K.resumen(cal) : null })); }
+    if (K.esCliente(cal)) { const { equipo } = await mira(c); return c.html(paginaCalendario({ ...cal, publicaciones: conCambios(cal) }, [], { equipo, cliente: true, soloAprobar: true, resumen: equipo ? { ...K.resumen(cal), sale: await (await import('./publicar_clientes.js')).estado(cal, { q }).catch((e) => { console.error('[clientes] estado', e.message); return null; }) } : null })); }
     const x = esProspecto(cal) ? await (await V()).contexto(cal).catch((e) => { console.error('[calendario] contexto', e.message); return null; }) : null;
     const { equipo, operador } = t === 'ejemplo' ? {} : await quien(c, x);
     const adelanto = enAdelanto(cal);

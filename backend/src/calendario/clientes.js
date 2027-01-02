@@ -3,8 +3,8 @@
 // - Sus publicaciones están hechas a mano, en clientes/<negocio>/<mes>.json, con su imagen <día>.jpg y su miniatura <día>.webp.
 // - Al arrancar se guardan con la referencia cliente:<negocio>:<mes>. La liga no cambia y lo que el dueño ya decidió se conserva, salvo
 //   en la publicación que cambió después: esa la tiene que volver a ver.
-// - El dueño aprueba, pide cambios, corrige el texto o dice que no salga. No ve planes ni precios. Aprobar solo queda anotado: mes/publicar.js
-//   busca prospecto:<folio>:*, así que de aquí no sale nada a sus redes.
+// - El dueño aprueba, pide cambios, corrige el texto o dice que no salga. No ve planes ni precios. Lo que aprueba sale a su hora por
+//   publicar_clientes.js, solo si su carpeta trae "publica"; sin eso, aprobar solo queda anotado.
 import crypto from 'node:crypto';
 import fs from 'node:fs/promises';
 import path from 'node:path';

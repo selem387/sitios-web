@@ -205,6 +205,8 @@ registerSenalesRoutes(app);
 registerCalendarioRoutes(app, wrap);
 // Los calendarios de clientes que no vienen de Prospectos (calendario/clientes.js): se guardan al arrancar, sin tocar lo que el dueño ya decidió.
 if (process.env.NODE_ENV !== 'test') setTimeout(() => import('./calendario/clientes.js').then((m) => m.sembrar()).then((l) => l.forEach((x) => console.log(`[calendario] ${x.referencia} ${x.url} cambiaron=${x.cambiaron.join(',') || 'ninguna'}`))).catch((err) => console.error('[calendario clientes]', err.message)), 15000).unref?.();
+// Y lo que aprueban sale en sus redes a su hora (calendario/publicar_clientes.js).
+if (process.env.NODE_ENV !== 'test') import('./calendario/publicar_clientes.js').then((m) => m.iniciar()).catch((err) => console.error('[clientes]', err.message));
 // Analizador de TimeWins para clientes (27-dic-2026). Cerrado a clientes hasta que Sebastián diga.
 { const Z = await import('./analizador/index.js'); Z.registrarAnalizador(app); if (process.env.NODE_ENV !== 'test') setTimeout(() => Z.iniciarAnalizador().catch((e) => console.error('[analizador]', e.message)), 110000).unref?.(); }
 // Prueba de plantillas (13-dic-2026): toda plantilla nueva o cambiada pasa la revisión visual antes de quedar lista para
