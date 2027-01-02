@@ -199,7 +199,7 @@ registerProspectosRoutes(app);
 // El embudo del anuncio por etapas (31-dic-2026): la página para verlo y, con el interruptor 'anuncio_ghl' (apagado), su pipeline en GoHighLevel.
 if (process.env.PROSPECCION_DATABASE_URL) {
   (await import('./prospectos/anuncio_etapas_pagina.js')).registrarEtapas(app);
-  if (process.env.NODE_ENV !== 'test') (await import('./prospectos/anuncio_ghl.js')).iniciar();
+  if (process.env.NODE_ENV !== 'test') { (await import('./prospectos/anuncio_ghl.js')).iniciar(); (await import('./prospectos/anuncio_meta.js')).iniciar(); }
 }
 registerSenalesRoutes(app);
 registerCalendarioRoutes(app, wrap);

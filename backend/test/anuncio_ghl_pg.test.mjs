@@ -69,7 +69,7 @@ test('El embudo del anuncio por etapas', { skip: !PG && 'sin PRUEBAS_PG_URL' }, 
     const o = await op(a.id); assert.equal(o.etapa, 'Escribió'); assert.equal(o.estado, 'open'); assert.equal(o.nombre, `Sin nombre todavía (${a.id})`); assert.equal(o.vio, '0');
     assert.deepEqual(Object.keys(o.contacto).sort(), ['companyName', 'firstName', 'id', 'lastName', 'locationId', 'name', 'source']); assert.ok(!JSON.stringify(G.llamadas.map((l) => l.b)).includes(cel));
     for (const l of G.llamadas) { assert.equal(l.h.Authorization, 'Bearer pit-de-timewins-1'); assert.ok(!`${l.ruta}${JSON.stringify(l.b)}`.includes('INTIVISO')); }
-    assert.deepEqual(G.pipelines.map((p) => [p.name, p.stages.map((s) => s.name)]), [[H.PIPELINE, E.ETAPAS.map((e) => e.nombre)]]); assert.deepEqual(G.campos.map((c) => [c.name, c.dataType, c.model]), [['Publicaciones que vio', 'NUMERICAL', 'opportunity'], ['Publicaciones que vio, por grupo', 'NUMERICAL', 'opportunity']]);
+    assert.deepEqual(G.pipelines.map((p) => [p.name, p.stages.map((s) => s.name)]), [[H.PIPELINE, E.ETAPAS.map((e) => e.nombre)]]); assert.deepEqual(G.campos.map((c) => [c.name, c.dataType, c.model]), [['Publicaciones que vio', 'NUMERICAL', 'opportunity'], ['Publicaciones que vio, por grupo', 'NUMERICAL', 'opportunity'], ['Anuncio del que vino', 'TEXT', 'opportunity']]);
   });
   await t.test('sin cambios no manda nada', async () => { const antes = G.llamadas.length; assert.deepEqual(await concilia(), { negocios: 1, hechos: 0, errores: 0 }); assert.equal(G.llamadas.length, antes); });
 
@@ -132,8 +132,8 @@ test('El embudo del anuncio por etapas', { skip: !PG && 'sin PRUEBAS_PG_URL' }, 
     const pipe = G.pipelines.find((p) => p.name === H.PIPELINE), [f] = await q('SELECT * FROM prospeccion.anuncio_ghl WHERE anuncio_id=$1', [b.id]), o = G.ops.get(f.oportunidad);
     o.pipelineStageId = pipe.stages[4].id; await q(`UPDATE prospeccion.negocios SET recorrido='{}', nombre='Fonda Dos Centro' WHERE id=$1`, [b.negocio_id]); await concilia();
     assert.deepEqual([(await op(b.id)).etapa, (await op(b.id)).nombre], ['Vio su página web', 'Fonda Dos Centro']);
-    assert.equal(H.queFalta({ id: 1, nombre: 'x', indice: 1, vio: 2 }, { oportunidad: 'o', etapa: 'planes', vio: 9, nombre: 'x', ganada: false }), null);
-    assert.deepEqual(H.queFalta({ id: 1, nombre: 'x', indice: 1, vio: 10 }, { oportunidad: 'o', etapa: 'planes', vio: 9, nombre: 'x', ganada: false }), { etapa: 'planes', vio: 10, grupo: 9, nombre: 'x', ganada: false });
+    assert.equal(H.queFalta({ id: 1, nombre: 'x', indice: 1, vio: 2, anuncio: '777', titulo: 'Otro' }, { oportunidad: 'o', etapa: 'planes', vio: 9, nombre: 'x', ganada: false, anuncio: 'Cafés (55555)' }), null, 'el que lo trajo no cambia');
+    assert.deepEqual(H.queFalta({ id: 1, nombre: 'x', indice: 1, vio: 10 }, { oportunidad: 'o', etapa: 'planes', vio: 9, nombre: 'x', ganada: false }), { etapa: 'planes', vio: 10, grupo: 9, nombre: 'x', ganada: false, anuncio: 'No se sabe' });
   });
   await t.test('si allá la borran o la pasan a otro pipeline, se deja en paz', async () => {
     const [f] = await q('SELECT * FROM prospeccion.anuncio_ghl WHERE anuncio_id=$1', [b.id]); G.ops.delete(f.oportunidad); await q(`UPDATE prospeccion.negocios SET planes_desde=now() WHERE id=$1`, [b.negocio_id]); await concilia();
@@ -172,11 +172,12 @@ test('El embudo del anuncio por etapas', { skip: !PG && 'sin PRUEBAS_PG_URL' }, 
     G = falso(); await comprueba(); assert.ok(G.llamadas.length >= 4 && G.llamadas.every((l) => l.m === 'GET')); const todo = dicho.join('\n');
     assert.match(todo, /subcuenta de TimeWins locT…90/); assert.match(todo, /2 automatizaciones, 1 publicadas/); assert.match(todo, /"Bienvenida a \(correo\) \(número\)": draft/); assert.doesNotMatch(todo, /pit-de|locTIMEWINS|juan@|9991234567/); assert.match(todo, /vive hoy en intiviso/);
     const antes = G.llamadas.length; await comprueba(); assert.equal(G.llamadas.length, antes, 'no se repite, y crear no corre si nadie lo pidió'); assert.equal(await estado(), undefined);
+    await T.pedirUnaVez(); assert.equal(await estado(), 'crear'); await q(`UPDATE prospeccion.config SET valor='pasó ayer' WHERE clave='anuncio_ghl_prueba'`); await T.pedirUnaVez(); assert.equal(await estado(), 'pasó ayer', 'una sola vez');
   });
   await t.test('mirar sin un permiso lo dice y sigue con lo demás', async () => { dicho.length = 0; G = falso(); G.falla = (m, r) => (r.startsWith('/workflows') ? { status: 401, j: { message: 'The token is not authorized for this scope.' } } : null); await T.mirar({ llamar, decir }); assert.ok(dicho.some((x) => /automatizaciones: NO SE PUDO \(a la llave le falta el permiso workflows\.readonly\)/.test(x))); assert.ok(dicho.some((x) => /campos de oportunidad/.test(x))); });
   const pide = () => q(`INSERT INTO prospeccion.config (clave, valor) VALUES ('anuncio_ghl_prueba','crear') ON CONFLICT (clave) DO UPDATE SET valor='crear'`), vacio = () => { assert.equal(G.ops.size, 0); assert.equal(G.contactos.size, 0); };
   await t.test('crear: recorre las siete, lee de vuelta y lo borra; una sola vez', async () => {
-    dicho.length = 0; G = falso(); await pide(); const r = await comprueba(); assert.deepEqual(r.crear, { bien: true, limpio: true }); vacio(); assert.equal(dicho.filter((x) => /leído de vuelta: bien/.test(x)).length, 7); assert.match(await estado(), /^pasó /); assert.equal(G.pipelines.length, 1); assert.equal(G.campos.length, 2);
+    dicho.length = 0; G = falso(); await pide(); const r = await comprueba(); assert.deepEqual(r.crear, { bien: true, limpio: true }); vacio(); assert.equal(dicho.filter((x) => /leído de vuelta: bien/.test(x)).length, 7); assert.match(await estado(), /^pasó /); assert.equal(G.pipelines.length, 1); assert.equal(G.campos.length, 3);
     const c = G.llamadas.find((l) => l.m === 'POST' && l.ruta === '/contacts/').b; assert.ok(!('phone' in c) && !('email' in c)); const antes = G.llamadas.length; await comprueba(); assert.equal(G.llamadas.length, antes);
   });
   await t.test('crear: si los campos solo entran con el nombre nuevo, lo descubre y lo deja apuntado', async () => { G = falso({ campo: 'fieldValue' }); await pide(); assert.equal((await comprueba()).crear.bien, true); assert.equal((await q(`SELECT valor FROM prospeccion.config WHERE clave='anuncio_ghl_formato'`))[0].valor, '1'); vacio(); await q(`DELETE FROM prospeccion.config WHERE clave='anuncio_ghl_formato'`); });
@@ -188,6 +189,13 @@ test('El embudo del anuncio por etapas', { skip: !PG && 'sin PRUEBAS_PG_URL' }, 
   await t.test('crear: si no se pudo borrar, o el servidor se reinició a la mitad, se limpia después', async () => {
     G = falso(); G.falla = (m) => (m === 'DELETE' ? { status: 500, j: { message: 'caído' } } : null); await pide(); dicho.length = 0; const r = await comprueba(); assert.equal(r.crear.limpio, false); assert.ok(dicho.some((x) => /OJO, no se pudo borrar/.test(x))); assert.match(await estado(), /^corriendo Prueba del sistema /);
     G.contactos.set('ajeno', { id: 'ajeno', name: 'Café de otro' }); G.falla = null; assert.deepEqual(await comprueba(), {}, 'espera un rato'); assert.equal((await comprueba({ ahora: new Date(Date.now() + 20 * 60e3) })).limpiar, true); assert.equal(G.ops.size, 0); assert.deepEqual([...G.contactos.keys()], ['ajeno']); assert.match(await estado(), /limpio$/);
+    // Se reinició a la mitad y la búsqueda todavía no lo encuentra: se borra por su id.
+    G = falso(); G.contactos.set('c-mitad', { id: 'c-mitad', name: 'Prueba del sistema abc' }); G.ops.set('o-mitad', { id: 'o-mitad', name: 'Prueba del sistema abc', campos: {} }); G.falla = (m, r) => (m === 'GET' && /search|contacts\/\?/.test(r) ? { j: { opportunities: [], contacts: [] } } : null);
+    await q(`UPDATE prospeccion.config SET valor='corriendo Prueba del sistema abc', actualizado=now() - interval '20 minutes' WHERE clave='anuncio_ghl_prueba'`); await q(`INSERT INTO prospeccion.config (clave, valor) VALUES ('anuncio_ghl_prueba_ids','{"contacto":"c-mitad","oportunidad":"o-mitad"}') ON CONFLICT (clave) DO UPDATE SET valor=EXCLUDED.valor`);
+    assert.equal((await comprueba()).limpiar, true); vacio();
+    // Se creó la oportunidad, no llegó la respuesta y la búsqueda todavía no la encuentra: se vuelve a buscar en un rato.
+    G = falso(); G.falla = (m, r) => (m === 'POST' && r === '/opportunities/' ? { despues: true } : m === 'GET' && /opportunities\/search/.test(r) ? { j: { opportunities: [] } } : null); await pide(); assert.equal((await comprueba()).crear.limpio, false); assert.equal(G.ops.size, 1);
+    G.falla = null; assert.equal((await comprueba({ ahora: new Date(Date.now() + 20 * 60e3) })).limpiar, true); vacio();
     // Se creó el contacto y no llegó la respuesta: no se da por limpio a la primera.
     G = falso(); G.falla = (m, r) => (m === 'POST' && r === '/contacts/' ? { despues: true } : null); await pide(); assert.equal((await comprueba()).crear.limpio, false); vacio();
   });
