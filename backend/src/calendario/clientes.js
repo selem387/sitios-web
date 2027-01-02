@@ -41,7 +41,7 @@ export async function sembrar({ dir = DIR, q = db.q } = {}) {
       for (const p of antes ? d.publicaciones : []) {
         const a = antes.publicaciones.find((x) => x.dia === p.dia), suya = antes.decisiones?.[p.dia], otroTexto = a?.texto !== p.texto.trim();
         if (!a || suya?.publicada_en || !(otroTexto || huella(a.imagen) !== huella(p.imagen))) continue;
-        await olvidar(antes.token, p.dia, { texto: otroTexto ? null : suya?.texto || null, q });
+        await olvidar(antes.token, p.dia, { texto: otroTexto ? null : suya?.texto || null, siNoHaSalido: true, q });
         cambiaron.push(p.dia);
       }
       const { url } = await guardar(d, { q });

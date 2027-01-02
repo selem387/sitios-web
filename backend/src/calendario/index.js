@@ -150,11 +150,14 @@ export async function decidir(token, { dia, que, texto, nota } = {}, { q = db.q,
     nuevo[d] = x;
   }
   if (!dias.length) return c.decisiones || {};
-  return (await q('UPDATE calendarios SET decisiones = decisiones || $2::jsonb, actualizado=now() WHERE token=$1 RETURNING decisiones', [token, JSON.stringify(nuevo)])).rows[0].decisiones;
+  // Si en este instante la tomó lo que publica (mes/publicar.js, publicar_clientes.js), no se le encima: ya salió.
+  const r = (await q(`UPDATE calendarios SET decisiones = decisiones || $2::jsonb, actualizado=now() WHERE token=$1${Object.keys(nuevo).map((d) => ` AND decisiones->'${Number(d)}'->>'publicada_en' IS NULL`).join('')} RETURNING decisiones`, [token, JSON.stringify(nuevo)])).rows[0];
+  if (!r) throw new HttpError(409, 'Esa publicación ya salió.');
+  return r.decisiones;
 }
 
-/** Se rehizo esa publicación: lo decidido sobre la anterior ya no vale. */
-export const olvidar = (token, dia, { texto = null, q = db.q } = {}) => q('UPDATE calendarios SET decisiones = (decisiones - $2) || $3::jsonb, revision = revision - $2, actualizado=now() WHERE token=$1', [token, String(dia), JSON.stringify(texto ? { [dia]: { texto } } : {})]);
+/** Se rehizo esa publicación: lo decidido sobre la anterior ya no vale. siNoHaSalido: si en este instante la tomó lo que publica, se queda como está. */
+export const olvidar = (token, dia, { texto = null, siNoHaSalido = false, q = db.q } = {}) => q('UPDATE calendarios SET decisiones = (decisiones - $2) || $3::jsonb, revision = revision - $2, actualizado=now() WHERE token=$1' + (siNoHaSalido ? " AND decisiones->$2->>'publicada_en' IS NULL" : ''), [token, String(dia), JSON.stringify(texto ? { [dia]: { texto } } : {})]);
 
 /** La misma página otra vez, con lo que vale ahora. La marca hace que el navegador la pida de nuevo aunque ya esté en ella. */
 export const recarga = (volver, ahora = new Date()) => volver.replace(/(?=#|$)/, `?v=${+ahora}`);
@@ -314,7 +317,7 @@ export function registerCalendarioRoutes(app, wrap, { q = db.q, mira = quienMira
     const t = c.req.param('token'), d = await cuerpo(c), cal = await leer(t, { q });
     if ((await import('./clientes.js')).esCliente(cal)) {
       if ((await mira(c)).equipo) throw new HttpError(403, 'Aprobar sus publicaciones le toca al negocio.');
-      return { ok: true, decisiones: await decidir(t, d, { q }) };
+      return { ok: true, decisiones: Object.fromEntries(Object.entries(await decidir(t, d, { q })).map(([k, { estado, texto, nota }]) => [k, { estado, texto, nota }])) };
     }
     if (!cal || !esProspecto(cal)) throw new HttpError(404, 'No existe ese calendario');
     if (enAdelanto(cal)) throw new HttpError(409, 'Todavía se están haciendo los videos de este calendario.');

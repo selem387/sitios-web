@@ -18,7 +18,6 @@ const REF = 'cliente:latrankera:2027-01', fb = (o = {}) => ({ id: 'F1', red: 'fa
 function publicador({ cuentas = { c1: [fb(), ig()] }, antes = () => {}, despues = () => {}, queda = (c) => ({ estado: 'publicada', permalink: `https://red/${c}` }) } = {}) {
   const filas = [], envios = [];
   const pedir = async (ruta, b) => {
-    if (ruta.endsWith('/empresas/buscar')) return { empresas: Object.keys(cuentas).map((cliente_id) => ({ cliente_id })) };
     if (ruta.endsWith('/conexiones/listar')) return { conexiones: cuentas[b.cliente_id] || [] };
     assert.equal(ruta, '/v1/servicio/publicaciones');
     const suyas = filas.filter((f) => f.solicitud_id === b.solicitud_id && f.cliente_id === b.cliente_id && b.conexion_ids.includes(f.conexion_id)), faltan = b.conexion_ids.filter((c) => !suyas.some((f) => f.conexion_id === c));
@@ -34,7 +33,14 @@ function publicador({ cuentas = { c1: [fb(), ig()] }, antes = () => {}, despues 
 }
 const a = (dia, hora) => new Date(`2027-01-${String(dia).padStart(2, '0')}T${hora}:00-06:00`);
 let t;
-async function empezar(decisiones) { await K.sembrar(); t = (await cal.porReferencia(REF)).token; await q('UPDATE calendarios SET decisiones=$2 WHERE token=$1', [t, JSON.stringify(decisiones)]); }
+/** Las cuentas del publicador ligadas a su sitio: c1 por su liga para conectar, c2 por su sitio. */
+async function ligar(...ids) {
+  const sitio = '00000000-0000-4000-8000-000000000001';
+  await q(`CREATE TABLE IF NOT EXISTS sitios_vivos (entrevista_id uuid, dominio text, publicador jsonb); CREATE TABLE IF NOT EXISTS publicacion_vigencia (entrevista_id uuid PRIMARY KEY, publicador_cliente_id text); DELETE FROM sitios_vivos; DELETE FROM publicacion_vigencia`);
+  await q(`INSERT INTO sitios_vivos VALUES ($1,'latrankera.com.mx',$2), ('00000000-0000-4000-8000-000000000002','otro.mx','{"cliente_id":"ajeno"}')`, [sitio, JSON.stringify(ids[1] ? { cliente_id: ids[1] } : {})]);
+  if (ids[0]) await q('INSERT INTO publicacion_vigencia VALUES ($1,$2)', [sitio, ids[0]]);
+}
+async function empezar(decisiones) { await ligar('c1', 'c2'); await K.sembrar(); t = (await cal.porReferencia(REF)).token; await q('UPDATE calendarios SET decisiones=$2 WHERE token=$1', [t, JSON.stringify(decisiones)]); }
 const si = (dia, hora = '09:00', x = {}) => ({ estado: 'aprobada', en: a(dia, hora).toISOString(), por: 'cliente', ...x });
 const dec = async (d) => (await cal.leer(t)).decisiones[d], callado = (f) => async (...x) => { const [l, e] = [console.log, console.error]; console.log = console.error = () => {}; try { return await f(...x); } finally { console.log = l; console.error = e; } };
 const pasar = (ahora, p, avisos = []) => P.pasadaClientes({ ahora, pedir: p.pedir, avisar: async (x) => avisos.push(x) });
@@ -58,7 +64,8 @@ test('un día cuya hora ya pasó no sale solo', pg, callado(async () => {
   await empezar({ 2: si(2, '12:03') }); for (const h of ['12:04', '12:10', '15:00']) await pasar(a(2, h), p);
   await empezar({ 2: si(2, '09:00') }); await pasar(a(2, '12:15'), p); await pasar(a(3, '12:00'), p);
   assert.equal(p.envios.length, 0);
-  const e = await P.estado(await cal.leer(t), { ahora: a(2, '12:30'), pedir: p.pedir }); assert.deepEqual(e.tarde, [2]);
+  assert.match((await dec(2)).envio.error, /no estuvo disponible a su hora/);
+  await empezar({ 2: si(2, '12:20') }); assert.deepEqual((await P.estado(await cal.leer(t), { ahora: a(2, '12:30'), pedir: p.pedir })).tarde, [2]);
 }));
 
 test('dos servidores a la vez no publican dos veces', pg, callado(async () => {
@@ -81,7 +88,7 @@ test('sin sus dos redes, o sin saber cuál es su página, no sale nada', pg, cal
   // Conecta a las 12:05, dentro de los minutos de gracia, y ya la había aprobado.
   const p = publicador(); await pasar(a(2, '12:05'), p); assert.equal(p.filas.length, 2);
   // Con varias páginas y la suya ya activada, sale solo en la suya.
-  await empezar({ 2: si(2) }); const v = publicador({ cuentas: { c1: [fb(), ig(), otra({ estado: 'inactiva' })], c2: [otra()] } }); await pasar(a(2, '12:00'), v); assert.deepEqual(v.filas.map((f) => f.conexion_id), ['F1', 'I1']);
+  await empezar({ 2: si(2) }); const v = publicador({ cuentas: { c1: [fb(), ig(), otra({ estado: 'inactiva' })], c2: [otra({ estado: 'inactiva' })] } }); await pasar(a(2, '12:00'), v); assert.deepEqual(v.filas.map((f) => f.conexion_id), ['F1', 'I1']);
   const publica = { hora: '12:00', dominio: 'latrankera.com.mx', pagina: 'trankera', pagina_id: '30' }, tres = publicador({ cuentas: { c1: [fb(), ig(), fb({ id: 'F3', pagina_id: '30' }), ig({ id: 'I3', pagina_id: '30' })] } });
   assert.deepEqual((await P.susRedes(publica, { pedir: tres.pedir })).ids, ['F3', 'I3'], 'la que se escogió a mano');
 }));
@@ -102,17 +109,55 @@ test('si el publicador falla: reintenta sin repetir, y avisa', pg, callado(async
     for (let m = 0; m < 59; m++) await pasar(a(2, `12:${String(m).padStart(2, '0')}`), p, avisos);
     assert.deepEqual([p.envios.length, p.filas.length, avisos.length], [1, filas, nAvisos], cuando); assert.ok((await dec(2)).publicada_en);
   }
-  // Nunca pudo: un solo aviso y queda sin publicar.
+  // Nunca pudo: al averiguar que el publicador no la tiene, un solo aviso y queda sin publicar.
   await empezar({ 2: si(2) }); avisos = []; p = publicador({ antes: () => cae('publicador 400: no', { status: 400 }) });
   for (let m = 0; m < 59; m++) await pasar(a(2, `12:${String(m).padStart(2, '0')}`), p, avisos);
   assert.deepEqual([p.envios.length, avisos.length], [3, 1]); assert.equal((await dec(2)).publicada_en, null);
   // Apagado del todo desde antes de preguntar por sus redes.
-  await empezar({ 2: si(2) }); avisos = []; for (let m = 0; m < 30; m++) await pasar(a(2, `12:${String(m).padStart(2, '0')}`), { pedir: () => cae('ECONNREFUSED', { nollego: true }) }, avisos);
+  await empezar({ 2: si(2) }); avisos = []; for (let m = 0; m < 30; m++) await pasar(a(2, `12:${String(m).padStart(2, '0')}`), { pedir: async () => cae('ECONNREFUSED', { nollego: true }) }, avisos);
   assert.equal(avisos.length, 1); assert.match(avisos[0], /no se pudieron revisar sus redes/);
   // Facebook sí, Instagram la rechazó.
   await empezar({ 2: si(2) }); avisos = []; p = publicador({ queda: (c) => (c === 'F1' ? { estado: 'publicada', permalink: 'https://red/F1' } : { estado: 'error', error: 'Meta dijo que no' }) });
   for (let m = 0; m < 30; m++) await pasar(a(2, `12:${String(m).padStart(2, '0')}`), p, avisos);
   assert.equal(avisos.length, 1); assert.match(avisos[0], /salió en facebook.*Meta dijo que no/);
+  // Guardó Facebook y falló Instagram, siempre: no se dice que no salió, porque una sí salió.
+  await empezar({ 2: si(2) }); avisos = []; p = publicador(); p.filas.push({ id: 'p0', red: 'facebook', conexion_id: 'F1', cliente_id: 'c1', solicitud_id: `${REF}:2` }); const real = p.pedir;
+  p.pedir = async (ruta, b) => (b.directa ? cae('publicador 400: no pudo con Instagram', { status: 400 }) : real(ruta, b));
+  for (let m = 0; m < 59; m++) await pasar(a(2, `12:${String(m).padStart(2, '0')}`), p, avisos);
+  assert.equal(avisos.length, 1); assert.match(avisos[0], /solo salió en facebook.*no pudo con Instagram/); assert.ok((await dec(2)).publicada_en);
+}));
+
+test('nunca a otro negocio que se llame parecido, ni a otra cuenta en el reintento', pg, callado(async () => {
+  const cuentas = { c1: [], c2: [], ajeno: [fb({ nombre: 'Trankera Cancún', pagina_id: '30' }), ig({ pagina_id: '30' })] };
+  await empezar({ 2: si(2) }); let p = publicador({ cuentas }); const pedidas = [];
+  const [r] = await pasar(a(2, '12:00'), { pedir: async (ruta, b) => { pedidas.push([ruta, b.cliente_id]); return p.pedir(ruta, b); } });
+  assert.match(r.falta, /todavía no conecta/); assert.ok(pedidas.every(([ruta, c]) => ruta.endsWith('/listar') && c !== 'ajeno'), JSON.stringify(pedidas));
+  await ligar(); assert.match((await pasar(a(2, '12:01'), p))[0].falta, /no encuentro la cuenta/); assert.equal(p.envios.length, 0);
+  // La misma página en dos cuentas: se guardó en c1, contestó 502 y c1 se venció.
+  const dos = { c1: [fb(), ig()], c2: [fb({ id: 'F9' }), ig({ id: 'I9' })] }, avisos = [];
+  await empezar({ 2: si(2) }); p = publicador({ cuentas: dos, despues: () => { dos.c1[0].estado = 'vencida'; throw Object.assign(new Error('502'), { status: 502 }); } });
+  for (let m = 0; m < 30; m++) await pasar(a(2, `12:${String(m).padStart(2, '0')}`), p, avisos);
+  assert.deepEqual(p.filas.map((f) => f.conexion_id), ['F1', 'I1']); assert.deepEqual(avisos, []); assert.equal((await dec(2)).envio.error, null);
+}));
+
+test('aprobada a tiempo y no salió: se dice una vez y con el motivo', pg, callado(async () => {
+  for (const [cuentas, n] of [[[fb({ estado: 'vencida' }), ig()], 1], [[], 0]]) {
+    await empezar({ 2: si(2) }); const avisos = [], p = publicador({ cuentas: { c1: cuentas } });
+    for (let m = 0; m < 30; m++) await pasar(a(2, `12:${String(m).padStart(2, '0')}`), p, avisos);
+    assert.equal(avisos.length, n); if (n) assert.match(avisos[0], /ya estaba aprobada.*conectarla otra vez/); assert.ok((await dec(2)).envio.avisado);
+    const e = await P.estado(await cal.leer(t), { ahora: a(2, '12:30'), pedir: p.pedir }); assert.deepEqual([e.tarde, e.problemas.length], [[], 1]);
+  }
+}));
+
+test('lo que el dueño toca en ese mismo instante no borra que ya salió', pg, callado(async () => {
+  await empezar({ 2: si(2) }); const p = publicador(); let metido = false;
+  const consulta = async (sql, x) => { if (/^UPDATE calendarios SET decisiones = decisiones \|\|/.test(sql) && !metido) { metido = true; await pasar(a(2, '12:00'), p); } return q(sql, x); };
+  await assert.rejects(cal.decidir(t, { dia: 2, que: 'no' }, { q: consulta }), (e) => e.status === 409); assert.ok((await dec(2)).publicada_en); assert.equal((await dec(2)).estado, 'aprobada');
+  // Ni mientras espera el reintento.
+  await empezar({ 2: si(2) }); await pasar(a(2, '12:00'), publicador({ antes: () => { throw Object.assign(new Error('500'), { status: 500 }); } }));
+  await assert.rejects(cal.decidir(t, { dia: 2, que: 'no' }), (e) => e.status === 409);
+  await cal.olvidar(t, 2, { siNoHaSalido: true }); assert.ok((await dec(2)).publicada_en);
+  assert.equal((await cal.decidir(t, { dia: 3, que: 'no' }))[3].estado, 'no');
 }));
 
 test('si el dueño se arrepiente justo antes de mandarla, no sale', pg, callado(async () => {
