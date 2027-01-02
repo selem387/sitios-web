@@ -301,12 +301,12 @@ function otroDetalle(p, m, pubs, junto = [], { corregir: puede = true } = {}) {
  * Arregla la parte que falló, y solo esa (arreglo.js): otra toma de la voz, otra foto en esa escena u otro acomodo. → las fallas que además piden cambiar palabras.
  * soloVideo: el guion lo escribió una persona y no se toca.
  */
-function arreglarVideo(p, m, fallas, { oido = p.oido, junto = [], soloVideo = false } = {}) {
+function arreglarVideo(p, m, fallas, { oido = p.oido, junto = [], soloVideo = false, todas = [] } = {}) {
   const texto = [], veces = Math.max(0, (p.intentos || 1) - 1); let acomodo = false;
   for (const f of fallas) {
     const parte = parteDe(f, { cual: 'pieza', veces });
     if (parte === 'voz') { repetirToma(p, f.cuales || malOidas(p, oido)); continue; }
-    if (parte === 'foto' && p.ruta === 'graficos') { if (!sinTocarGuion(p, () => otroDetalle(p, m, [], junto, { corregir: !soloVideo }))) texto.push(f); continue; }
+    if (parte === 'foto' && p.ruta === 'graficos') { if (!sinTocarGuion(p, () => otroDetalle(p, m, todas, junto, { corregir: !soloVideo }))) texto.push(f); continue; }
     const i = parte === 'foto' ? escenaDe(p, f) : null, otra = typeof i === 'number' && !soloVideo && otraFoto(p, i, m, { nombra: f.nombra, cita: f.cita || '' });
     if (otra) { const e = p.escenas[i]; sinTocarGuion(p, () => { e.no_va = [...(e.no_va || []), String(e.foto)]; e.foto = String(otra.id); delete e.encuadre; }); } else if (parte === 'acomodo' || soloVideo) acomodo = true; else texto.push(f);
   }
@@ -348,7 +348,7 @@ export async function revisarUna(n, p, m, { deps = {}, aMano = false, revisada =
     delete p.en_revision; delete p.ultimo; const causa = principal(fallas);
     if (cual === 'pieza') { rechazar(p, motivos, 'pieza', { escribir: false }); if (p.revisor.agotada) return noSale(p, p.motivo, causa); } else p.motivo = motivos.join('; ').slice(0, 400) || 'no pasó la revisión';
     if (p.intentos >= INTENTOS) return noSale(p, p.motivo, causa);
-    const texto = arreglarVideo(p, m, fallas, { junto, soloVideo: aMano });
+    const texto = arreglarVideo(p, m, fallas, { junto, soloVideo: aMano, todas });
     p.estado = 'pendiente';
     if (texto.length) mandarCorregir(p, texto, motivos);
     return p;
@@ -372,7 +372,7 @@ export async function revisarUna(n, p, m, { deps = {}, aMano = false, revisada =
     // Dijo mal su nombre (voz.js): esa frase se graba otra vez, diciéndole cómo leerlo, una sola vez y en pocas por negocio (puedeRepetirNombre). Si no, sale y queda anotado.
     const nombre = p.oido && !aMano ? nombreMal(p, m.nombre, p.oido) : null, malNombre = nombre && `la voz dice "${nombre.oyo}" en vez de "${nombre.nombre}"`, repite = nombre && !p.nombre_otra && p.intentos < INTENTOS && puedeRepetirNombre(todas.filter((x) => x !== p));
     if (p.nombre_otra && p.oido) p.nombre_otra = nombre ? 'mal' : 'bien';
-    if (repite) { p.nombre_otra = 'va'; voz.push(malNombre); } else if (nombre) v.aviso ||= `por revisar: ${malNombre}`;
+    if (repite) { p.nombre_otra = 'va'; voz.push(malNombre); } // si ya no toca, sale y queda anotado al final; al revisor no se le dice, porque con eso rechazaba la pieza y se pagaba otra
     if (voz.length) v.ok = false;
     const motivos = [...t.motivos, ...v.motivos, ...voz];
     // Al último intento se queda con lo que salió si el archivo está bien, y queda anotado para que lo vea la operadora. Si lo que
@@ -388,7 +388,7 @@ export async function revisarUna(n, p, m, { deps = {}, aMano = false, revisada =
     if (!q.aprobada && aMano && q.fallas?.length && q.fallas.every(deGuion)) { v.aviso ||= `por revisar: ${q.motivos.join('; ')}`.slice(0, 300); q.aprobada = true; }
     if (!q.aprobada) return noPasa(fallasDe(q), q.motivos, 'pieza');
     Object.assign(anotacion(p), { pieza: true }); delete p.revisor.mudo;
-    Object.assign(p, { video: url, imagen: await D.guardarImagen(t.cuadros[cuadroDe(p)] || t.cuadros[0]), duracion: Math.round(t.duracion * 10) / 10, pegado: true, estado: 'lista', aviso: v.ok ? v.aviso || null : motivos.join('; '), motivo: null, hecha_en: new Date().toISOString() });
+    Object.assign(p, { video: url, imagen: await D.guardarImagen(t.cuadros[cuadroDe(p)] || t.cuadros[0]), duracion: Math.round(t.duracion * 10) / 10, pegado: true, estado: 'lista', aviso: (v.ok ? v.aviso : motivos.join('; ')) || (nombre ? `por revisar: ${malNombre}` : null), motivo: null, hecha_en: new Date().toISOString() });
     for (const k of ['ultimo', 'en_revision', 'no_bajo']) delete p[k];
     // Sin haberla oído todavía puede volver a hacerse (preparar, al final): hasta entonces conserva la de antes y su texto.
     if (p.oido) cerrar(p);

@@ -144,10 +144,11 @@ async function oirla(p, m, { pedir, log }) {
 }
 
 /**
+ * Una promoción confirmada, una fecha de su ciudad o lo que pidió el dueño no se juzga de obvio.
  * Revisa el guion antes de hacer su video. `otras`: las demás publicaciones del mes, para que no diga lo mismo. → { aprobada, fallas, motivos } | null si no contestó
  */
 export async function revisarGuion(p, m, { pedir = pedirJSON, log = () => {}, otras = [] } = {}) {
-  const foto = new Map((m.fotos || []).map((f) => [String(f.id), f])), pedido = (m.cambios || []).filter((c) => c.escribe && c.pide), criterios = { ...CRITERIOS_GUION, ...(m.ruta ? CRITERIO_FOTO : {}), ...(otras.length ? CRITERIO_DISTINTA : {}), ...(pedido.length ? CRITERIO_PEDIDO : {}) };
+  const foto = new Map((m.fotos || []).map((f) => [String(f.id), f])), pedido = (m.cambios || []).filter((c) => c.escribe && c.pide), { obvia, ...deSiempre } = CRITERIOS_GUION, criterios = { ...(p.oferta || p.fecha_local || p.fijo || p.retocada ? {} : { obvia }), ...deSiempre, ...(m.ruta ? CRITERIO_FOTO : {}), ...(otras.length ? CRITERIO_DISTINTA : {}), ...(pedido.length ? CRITERIO_PEDIDO : {}) };
   const contenido = `${ficha(p, m)}\n\nVIDEO\n${p.escenas.map((e, i) => { const f = foto.get(String(e.foto)); return `Escena ${i + 1}${p.ruta === 'graficos' && i !== conFotoDe(p) ? ', solo texto' : f?.nombre || f?.que ? `, con la foto de: ${f.nombre || f.que}` : ''}\n  en pantalla: ${leeEn(e).replace(/\*/g, '')}\n  la voz dice: ${e.voz}`; }).join('\n')}\nCierre\n  en pantalla: ${p.cta.titulo}\n  botón: ${p.cta.accion}\n  la voz dice: ${p.cta.voz}\n\n${elTexto(p)}${otras.length ? `\n\nOTRAS PUBLICACIONES DEL MES (solo para comparar)\n${otras.map((x) => `- ${x.tema}: ${x.escenas.map((e) => e.voz).join(' ')}`.slice(0, 320)).join('\n')}` : ''}${pedido.length ? `\n\nLO QUE PIDIÓ EL DUEÑO\n${pedido.map((c) => `- ${String(c.pide).slice(0, 300)}`).join('\n')}` : ''}`;
   const system = `${PAPEL} Aquí revisas el guion, antes de hacer el video. Los datos ya se comprobaron aparte: no los pongas en duda. Las frases en pantalla son cortas a propósito y las completa la voz. El tema es un título interno: no tiene que aparecer.\n\nCRITERIOS\n${enLista(criterios)}\n\n${COMO}`;
   const [fallas, voz] = await Promise.all([juzgar(criterios, { system, contenido, max_tokens: 1800, timeoutMs: 120000 }, { pedir, log }), oirla(p, m, { pedir, log })]);
@@ -169,8 +170,8 @@ ${NO_SON}\n\nCRITERIOS\n${enLista(criterios)}\n\n${COMO}`;
   if (!fallas) return null;
   // El que mira a veces ve cortadas letras que están completas: si al leerlas otra vez salen las palabras enteras, no hay falla.
   const enteras = (x) => { const t = plano(x.lee); return t.length > 3 && enPantalla.some((y) => plano(y) && t.includes(plano(y))); };
-  // Y a veces marca la voz por un número o un signo: si se oyen casi todas las palabras del guion, la voz está bien.
-  const oidas = new Set(plano(oido).split(' ')), guion = plano(`${p.escenas.map((e) => e.voz).join(' ')} ${p.cta.voz}`).split(' ').filter((w) => w.length > 3), parte = guion.length ? guion.filter((w) => oidas.has(w)).length / guion.length : 1, dicha = parte >= 0.85;
+  // Y a veces marca la voz por un número o un signo: si se oyen casi todas las palabras del guion, la voz está bien. Su nombre no cuenta aquí: de ese se encarga voz.js (nombreMal).
+  const suyo = new Set(plano(m.nombre).split(' ')), oidas = new Set(plano(oido).split(' ')), guion = plano(`${p.escenas.map((e) => e.voz).join(' ')} ${p.cta.voz}`).split(' ').filter((w) => w.length > 3 && !suyo.has(w)), parte = guion.length ? guion.filter((w) => oidas.has(w)).length / guion.length : 1, dicha = parte >= 0.85;
   const ciertas = await confirmar(fallas.filter((f) => f.criterio !== 'voz' || !dicha || vistas.some((t) => /la voz/.test(t))), contenido, { pedir, log, sirve: (f, x) => f.criterio !== 'legible' || !/cort|complet|falta/i.test(f.falla) || !enteras(x) });
   // Que se oiga otra cosa lo dice la cuenta de palabras, no una opinión (28-dic-2026: dio por bueno el video de otra publicación). Los montajes acortan la voz: por eso basta con el 40%.
   if (oido && parte < 0.4 && !ciertas.some((f) => f.criterio === 'voz')) ciertas.push({ criterio: 'voz', cita: '', falla: `se oye otra cosa: solo el ${Math.round(parte * 100)}% de lo escrito` });

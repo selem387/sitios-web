@@ -7,7 +7,7 @@ import { pedirJSON } from '../entrevista/claude.js';
 import { IDEAS, paraSalon } from './belleza.js';
 import { angulosDe, cambiosEnTexto, DE_AVISO, escribir, listaDe, redactando, revisar, sinGuion, textoMaterial, textosDe } from './guion.js';
 import { pesoAngulo } from './aprender.js';
-import { BASICAS, deQueServicio, deSuDato, mismaCita, POR_CITA, POR_ETIQUETA, SERVICIOS, soloManda } from './reglas.js';
+import { BASICAS, deNegocio, deQueServicio, deSuDato, mismaCita, POR_CITA, POR_ETIQUETA, SERVICIOS, soloManda } from './reglas.js';
 import { AJUSTES, FINOS, TIPOS } from './ideas_ajustes.js';
 import { fotoPara, lasMejores, paraDetalle, repartirFotos, unaSola } from './ruta.js';
 
@@ -57,12 +57,12 @@ function respaldoDe(cita, m) {
 }
 /** Qué reseñas usa: la cita sale de ella, o el texto trae cinco palabras seguidas suyas o el nombre de quien la escribió (si no hay dos que se llamen igual). → [índice en m.resenas] */
 export function resenasEn(cita, texto, m) {
-  const t = ` ${norm(texto)} `, c = norm(cita), nombres = (m.resenas || []).map((r) => norm(r.nombre).split(' ')[0]);
+  const t = ` ${norm(texto)} `, c = norm(cita), nombres = (m.resenas || []).map((r) => norm(r.nombre).split(' ')[0]), propias = deNegocio(m);
   return (m.resenas || []).map((r, i) => {
     const w = norm(r.texto).split(' '), nombre = nombres[i];
     if (c.split(' ').length >= 4 && w.join(' ').includes(c)) return i;
-    // Quien se llama igual que el negocio sale en todas sin que nadie la cite (2-ene-2027).
-    return (nombre.length > 3 && !norm(`${m.nombre} ${m.giro}`).split(' ').includes(nombre) && nombres.filter((x) => x === nombre).length === 1 && t.includes(` ${nombre} `)) || w.some((_, k) => k + 5 <= w.length && t.includes(` ${w.slice(k, k + 5).join(' ')} `)) ? i : -1;
+    // Quien se llama igual que el negocio, su ciudad o un producto sale en todas sin que nadie la cite (2-ene-2027).
+    return (nombre.length > 3 && !propias.has(nombre) && nombres.filter((x) => x === nombre).length === 1 && t.includes(` ${nombre} `)) || w.some((_, k) => k + 5 <= w.length && t.includes(` ${w.slice(k, k + 5).join(' ')} `)) ? i : -1;
   }).filter((i) => i >= 0);
 }
 const DE_LUGAR = /\b(interior|terraza|fachada|barra|mesas?|patio|salon|entrada|exterior|jardin|letrero|local|consultorio|recepcion|mostrador)\b/;
