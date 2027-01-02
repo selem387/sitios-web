@@ -219,3 +219,17 @@ test('una falla del publicador al preguntar no se toma como que no salió', pg, 
   for (let m = 2; m < 20; m++) await P.pasadaClientes({ ahora: a(2, `12:${String(m).padStart(2, '0')}`), avisar: async (x) => avisos.push(x), pedir: async () => { throw Object.assign(new Error('publicador 400: connection terminated'), { status: 400 }); } });
   assert.ok((await dec(2)).publicada_en); assert.deepEqual(avisos, []); await pasar(a(2, '12:30'), p, avisos); assert.ok((await dec(2)).envio.ligas.facebook);
 }));
+
+test('un error con un emoji cortado en la de ayer no detiene la de hoy', pg, callado(async () => {
+  await empezar({ 2: si(2), 3: si(2) }); const p = publicador(), avisos = []; let falla = true;
+  const pedir = async (r, b) => { if (falla) { falla = false; throw new Error('x'.repeat(249) + '🔥'); } return p.pedir(r, b); };
+  await P.pasadaClientes({ ahora: a(3, '12:00'), pedir, avisar: async (x) => avisos.push(x) });
+  assert.deepEqual(p.envios.map((b) => b.solicitud_id), [`${REF}:3`]); assert.equal(avisos.length, 1);
+}));
+
+test('mientras espera el reintento, su página no dice que ya se publicó', pg, callado(async () => {
+  const { Hono } = await import('hono'), app = new Hono(); cal.registerCalendarioRoutes(app, (h) => h, { mira: async () => ({}), mismoSitio: () => true });
+  const ve = async () => /"publicada":"2027/.test(await (await app.request(`/calendario/${t}`)).text());
+  await empezar({ 2: si(2) }); await pasar(a(2, '12:00'), publicador({ antes: () => { throw Object.assign(new Error('500'), { status: 500 }); } })); assert.equal(await ve(), false);
+  await pasar(a(2, '12:04'), publicador()); assert.equal(await ve(), true);
+}));

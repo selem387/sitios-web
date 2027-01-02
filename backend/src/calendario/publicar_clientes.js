@@ -83,7 +83,8 @@ export async function susRedes(publica, { q = db.q, pedir = servicio } = {}) {
  */
 export const sinPie = (texto) => texto.split(/\s+/).reduce((a, b) => (b.length > a.length ? b : a), '');
 
-const anotar = (q, token, dia, cambios) => q(`UPDATE calendarios SET decisiones = jsonb_set(decisiones, ARRAY[$2], coalesce(decisiones->$2, '{}') || $3::jsonb), actualizado=now() WHERE token=$1`, [token, String(dia), JSON.stringify(cambios)]);
+// toWellFormed: un texto cortado a la mitad de un emoji no es JSON válido para la base.
+const anotar = (q, token, dia, cambios) => q(`UPDATE calendarios SET decisiones = jsonb_set(decisiones, ARRAY[$2], coalesce(decisiones->$2, '{}') || $3::jsonb), actualizado=now() WHERE token=$1`, [token, String(dia), JSON.stringify(cambios, (k, v) => (typeof v === 'string' ? v.toWellFormed() : v))]);
 
 /** Cuándo la aprobó: corregirle el texto después no cuenta como volver a aprobarla. */
 const aprobo = (d) => new Date(d.aprobada_en || d.en);
@@ -185,7 +186,7 @@ export async function pasadaClientes({ ahora = new Date(), q = db.q, pedir = ser
           if (!publica) continue;
           // La de ayer ya no sale: se mira por si el servidor estuvo apagado hasta la medianoche y nadie supo que faltó.
           for (const f of [ayer, hoy]) {
-            const r = await publicarUna(cal, publica, f, { ahora, q, pedir });
+            const r = await publicarUna(cal, publica, f, { ahora, q, pedir }).catch((e) => { console.error('[clientes]', ref, f, e.message); return { error: e.message }; });
             if (!r.nada) { out.push({ ref, ...r }); if (r.falta) console.log(`[clientes] ${ref} día ${r.dia}: no sale, ${r.falta}`); }
           }
           await revisarSalidas(await porReferencia(ref), publica, { ahora, q, pedir });
