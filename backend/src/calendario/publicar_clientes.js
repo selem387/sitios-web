@@ -17,7 +17,7 @@ import path from 'node:path';
 import * as db from '../entrevista/db.js';
 import { config } from '../config.js';
 import { fechaLocal } from '../mes/fechas.js';
-import { conCambios, migrar, porReferencia } from './index.js';
+import { aJson, conCambios, migrar, porReferencia } from './index.js';
 import { DIR } from './clientes.js';
 
 export const GRACIA_MIN = 15, INTENTOS = 3, ENTRE_INTENTOS_MIN = 4, REVISAR_MIN = 2, NO_ESTA_MIN = 6, RENDIRSE_MIN = 45;
@@ -83,8 +83,7 @@ export async function susRedes(publica, { q = db.q, pedir = servicio } = {}) {
  */
 export const sinPie = (texto) => texto.split(/\s+/).reduce((a, b) => (b.length > a.length ? b : a), '');
 
-// toWellFormed: un texto cortado a la mitad de un emoji no es JSON válido para la base.
-const anotar = (q, token, dia, cambios) => q(`UPDATE calendarios SET decisiones = jsonb_set(decisiones, ARRAY[$2], coalesce(decisiones->$2, '{}') || $3::jsonb), actualizado=now() WHERE token=$1`, [token, String(dia), JSON.stringify(cambios, (k, v) => (typeof v === 'string' ? v.toWellFormed() : v))]);
+const anotar = (q, token, dia, cambios) => q(`UPDATE calendarios SET decisiones = jsonb_set(decisiones, ARRAY[$2], coalesce(decisiones->$2, '{}') || $3::jsonb), actualizado=now() WHERE token=$1`, [token, String(dia), aJson(cambios)]);
 
 /** Cuándo la aprobó: corregirle el texto después no cuenta como volver a aprobarla. */
 const aprobo = (d) => new Date(d.aprobada_en || d.en);
@@ -151,11 +150,13 @@ async function revisarSalidas(cal, publica, { ahora, q, pedir }) {
     // Acabó si todas tienen su final, o si ya pasó el tiempo que tarda en guardarlas y las que faltan no están.
     const acabo = mal.length + bien.length === pubs.length && pubs.length + (van >= NO_ESTA_MIN ? noTiene : 0) === e.ids.length;
     if (!acabo && van < RENDIRSE_MIN) continue;
-    const ligas = Object.fromEntries(bien.map((p) => [p.red, p.permalink || null])), ninguna = noTiene === e.ids.length;
+    const ligas = Object.fromEntries(bien.map((p) => [p.red, p.permalink || null])), ninguna = noTiene === e.ids.length, todas = bien.length === e.ids.length;
     // Falló el primer intento y mientras tanto el dueño dijo que no: si de verdad no salió, es lo que quería.
-    const falla = bien.length === e.ids.length || (ninguna && d.estado !== 'aprobada') ? null : [...mal.map((p) => `${p.red}: ${p.error || p.estado}`), ...(pubs.length < e.ids.length ? [e.error || 'el publicador no confirmó que saliera en las dos redes'] : []), ...pubs.filter((p) => !mal.includes(p) && !bien.includes(p)).map((p) => `${p.red}: sigue ${p.estado}`)].join('. ');
+    const nota = todas || (ninguna && d.estado !== 'aprobada') ? null : [...mal.map((p) => `${p.red}: ${p.error || p.estado}`), ...(pubs.length < e.ids.length ? [e.error || 'el publicador no confirmó que saliera en las dos redes'] : []), ...pubs.filter((p) => !mal.includes(p) && !bien.includes(p)).map((p) => `${p.red}: sigue ${p.estado}`)].join('. ');
+    // Y si dijo que no pero el publicador ya la tenía, hay que decirlo: quitarla de sus redes solo se puede a mano.
+    const falla = bien.length && d.estado !== 'aprobada' ? `El dueño pidió que no saliera, o un cambio, cuando ya estaba mandada: hay que quitarla a mano si no la quiere${nota ? `. ${nota}` : ''}` : nota;
     await anotar(q, cal.token, dia, { ...(ninguna ? { publicada_en: null } : {}), envio: { ...e, reintentar: false, revisada: ahora.toISOString(), ligas, error: falla, avisado: Boolean(falla),
-      ...(falla ? { aviso: `⚠️ ${cal.negocio}, día ${dia}: ${bien.length ? `solo salió en ${bien.map((p) => p.red).join(' y ')}` : ninguna ? 'no salió' : 'no está confirmado que saliera'}. ${falla.slice(0, 500)}` } : {}) } });
+      ...(falla ? { aviso: `⚠️ ${cal.negocio}, día ${dia}: ${bien.length ? `${todas ? '' : 'solo '}salió en ${bien.map((p) => p.red).join(' y ')}` : ninguna ? 'no salió' : 'no está confirmado que saliera'}. ${falla.slice(0, 500)}` } : {}) } });
     console.log(`[clientes] ${cal.referencia} día ${dia}: ${falla ? `PROBLEMA ${falla}` : `salió ${Object.values(ligas).join(' ')}`}`);
   }
 }
@@ -197,6 +198,17 @@ export async function pasadaClientes({ ahora = new Date(), q = db.q, pedir = ser
   } finally { corriendo = false; }
   return out;
 }
+
+/**
+ * Sus publicaciones como las ve el dueño. Con el intento fallido y esperando el siguiente todavía no ha salido: puede decir que no. Y mientras
+ * no se sepa que salió, no se le dice "Publicada".
+ */
+export const comoVan = (cal) => conCambios(cal).map((p) => {
+  const e = cal.decisiones?.[p.dia]?.envio;
+  if (!p.publicada || !e) return p;
+  if (e.reintentar) return { ...p, publicada: null };
+  return e.revisada ? (e.error && !Object.keys(e.ligas || {}).length ? { ...p, va: 'Revisando' } : p) : { ...p, va: 'Saliendo' };
+});
 
 /** Para la vista del equipo: cómo están sus redes, qué salió y qué se quedó sin salir. null si ese calendario no publica solo. */
 export async function estado(cal, { ahora = new Date(), q = db.q, pedir = (r, b) => servicio(r, b, { espera: 5000 }), dir = DIR } = {}) {

@@ -127,6 +127,9 @@ const esProspecto = (cal) => /^prospecto:/.test(cal?.referencia || '');
 /** Publicaciones con el texto corregido por el cliente o el equipo, si lo hay. */
 export const conCambios = (cal) => cal.publicaciones.map((p) => { const d = cal.decisiones?.[p.dia]; return { ...p, ...(d?.texto ? { texto: d.texto } : {}), decision: d?.estado || null, nota: d?.nota || null, publicada: d?.publicada_en || null }; });
 
+/** Para guardar en la base: un emoji cortado a la mitad (por un slice) o un carácter nulo no son JSON válido para ella. */
+export const aJson = (x) => JSON.stringify(x, (k, v) => (typeof v === 'string' ? v.replace(/[\0\p{Cs}]/gu, '') : v));
+
 export const DECISIONES = { aprobar: 'aprobada', no: 'no', cambio: 'cambio', pendiente: null };
 /** Decide sobre un día (o 'todas' las que faltan). Lo ya publicado no cambia. → decisiones */
 export async function decidir(token, { dia, que, texto, nota } = {}, { q = db.q, por = 'cliente' } = {}) {
@@ -141,7 +144,7 @@ export async function decidir(token, { dia, que, texto, nota } = {}, { q = db.q,
     const a = c.decisiones?.[d] || {};
     // Su primer intento falló y espera el siguiente (publicar_clientes.js): todavía puede decir que no salga.
     const aTiempo = a.envio?.reintentar === true && ['no', 'cambio'].includes(que);
-    if (a.publicada_en && !aTiempo) throw new HttpError(409, a.envio && !a.envio.revisada ? 'Esa publicación ya está saliendo.' : 'Esa publicación ya salió.');
+    if (a.publicada_en && !aTiempo) throw new HttpError(409, a.envio?.reintentar ? 'Esa publicación está a medio salir: por ahora solo se puede pedir que no salga o un cambio.' : a.envio && !a.envio.revisada ? 'Esa publicación ya está saliendo.' : 'Esa publicación ya salió.');
     if (aTiempo) esperan.push(d);
     const x = { ...a, en: new Date().toISOString(), por };
     if (que === 'texto') {
@@ -154,7 +157,7 @@ export async function decidir(token, { dia, que, texto, nota } = {}, { q = db.q,
   }
   if (!dias.length) return c.decisiones || {};
   // Si en este instante la tomó lo que publica (mes/publicar.js, publicar_clientes.js), no se le encima: ya salió.
-  const r = (await q(`UPDATE calendarios SET decisiones = decisiones || $2::jsonb, actualizado=now() WHERE token=$1${Object.keys(nuevo).map((d) => ` AND (${esperan.includes(Number(d)) ? `decisiones->'${Number(d)}'->'envio'->>'reintentar'='true' OR ` : ''}decisiones->'${Number(d)}'->>'publicada_en' IS NULL)`).join('')} RETURNING decisiones`, [token, JSON.stringify(nuevo)])).rows[0];
+  const r = (await q(`UPDATE calendarios SET decisiones = decisiones || $2::jsonb, actualizado=now() WHERE token=$1${Object.keys(nuevo).map((d) => ` AND (${esperan.includes(Number(d)) ? `decisiones->'${Number(d)}'->'envio'->>'reintentar'='true' OR ` : ''}decisiones->'${Number(d)}'->>'publicada_en' IS NULL)`).join('')} RETURNING decisiones`, [token, aJson(nuevo)])).rows[0];
   if (!r) throw new HttpError(409, 'Esa publicación ya salió.');
   return r.decisiones;
 }
@@ -259,8 +262,7 @@ export function registerCalendarioRoutes(app, wrap, { q = db.q, mira = quienMira
     c.header('cache-control', 'no-cache');
     if (!cal) return c.html(paginaNoEsta(), 404);
     const K = await import('./clientes.js');
-    // Con el intento fallido y esperando el siguiente todavía no ha salido: el dueño puede decir que no.
-    if (K.esCliente(cal)) { const { equipo } = await mira(c); return c.html(paginaCalendario({ ...cal, publicaciones: conCambios(cal).map((p) => (cal.decisiones?.[p.dia]?.envio?.reintentar ? { ...p, publicada: null } : p)) }, [], { equipo, cliente: true, soloAprobar: true, resumen: equipo ? { ...K.resumen(cal), sale: await (await import('./publicar_clientes.js')).estado(cal, { q }).catch((e) => { console.error('[clientes] estado', e.message); return null; }) } : null })); }
+    if (K.esCliente(cal)) { const { equipo } = await mira(c), P = await import('./publicar_clientes.js'); return c.html(paginaCalendario({ ...cal, publicaciones: P.comoVan(cal) }, [], { equipo, cliente: true, soloAprobar: true, resumen: equipo ? { ...K.resumen(cal), sale: await P.estado(cal, { q }).catch((e) => { console.error('[clientes] estado', e.message); return null; }) } : null })); }
     const x = esProspecto(cal) ? await (await V()).contexto(cal).catch((e) => { console.error('[calendario] contexto', e.message); return null; }) : null;
     const { equipo, operador } = t === 'ejemplo' ? {} : await quien(c, x);
     const adelanto = enAdelanto(cal);

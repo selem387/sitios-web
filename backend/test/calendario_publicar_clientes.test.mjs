@@ -186,7 +186,8 @@ test('mientras espera el reintento, el dueño todavía puede decir que no', pg, 
   for (const n of [0, 1]) {
     await empezar({ 2: si(2) }); const avisos = [], p = publicador({ [n ? 'despues' : 'antes']: () => { throw Object.assign(new Error('500'), { status: 500 }); } });
     await pasar(a(2, '12:00'), p, avisos); await cal.decidir(t, { dia: 2, que: 'no' }); for (let m = 1; m < 40; m++) await pasar(a(2, `12:${String(m).padStart(2, '0')}`), p, avisos);
-    assert.equal(p.envios.length, 1); assert.equal((await dec(2)).estado, 'no'); assert.equal(Boolean((await dec(2)).publicada_en), Boolean(n)); assert.deepEqual(avisos, []);
+    assert.equal(p.envios.length, 1); assert.equal((await dec(2)).estado, 'no'); assert.equal(Boolean((await dec(2)).publicada_en), Boolean(n));
+    if (n) { assert.equal(avisos.length, 1); assert.match(avisos[0], /día 2: salió en facebook y instagram\. El dueño pidió que no saliera/); } else assert.deepEqual(avisos, []);
   }
 }));
 
@@ -227,9 +228,27 @@ test('un error con un emoji cortado en la de ayer no detiene la de hoy', pg, cal
   assert.deepEqual(p.envios.map((b) => b.solicitud_id), [`${REF}:3`]); assert.equal(avisos.length, 1);
 }));
 
-test('mientras espera el reintento, su página no dice que ya se publicó', pg, callado(async () => {
+test('si la base falla al anotar la de ayer, la de hoy sale y los avisos también', pg, callado(async () => {
+  await empezar({ 2: si(2), 3: si(2) }); await q(`UPDATE calendarios SET decisiones=jsonb_set(decisiones,'{9}','{"envio":{"aviso":"uno pendiente"}}') WHERE token=$1`, [t]);
+  const p = publicador(), avisos = [], rota = async (sql, v) => { if (/jsonb_set/.test(sql) && v?.[1] === '2') throw new Error('se cayó la base'); return q(sql, v); };
+  await P.pasadaClientes({ ahora: a(3, '12:00'), q: rota, pedir: p.pedir, avisar: async (x) => avisos.push(x) });
+  assert.deepEqual(p.envios.map((b) => b.solicitud_id), [`${REF}:3`]); assert.deepEqual(avisos, ['uno pendiente']);
+}));
+
+test('lo que se guarda no lleva emojis cortados ni caracteres nulos', pg, callado(async () => {
+  await empezar({}); await cal.decidir(t, { dia: 2, que: 'texto', texto: 'x'.repeat(2199) + '🔥' }); assert.equal((await dec(2)).texto, 'x'.repeat(2199));
+  await cal.decidir(t, { dia: 3, que: 'cambio', nota: 'otra\0 foto 🔥' }); assert.equal((await dec(3)).nota, 'otra foto 🔥');
+  const avisos = []; await empezar({ 2: si(2) }); await P.pasadaClientes({ ahora: a(2, '13:00'), pedir: async () => { throw new Error('mal\0o'); }, avisar: async (x) => avisos.push(x) });
+  assert.match(avisos[0], /malo/);
+}));
+
+test('la página del dueño dice cómo va: se reintenta, saliendo, publicada o por revisar', pg, callado(async () => {
   const { Hono } = await import('hono'), app = new Hono(); cal.registerCalendarioRoutes(app, (h) => h, { mira: async () => ({}), mismoSitio: () => true });
-  const ve = async () => /"publicada":"2027/.test(await (await app.request(`/calendario/${t}`)).text());
-  await empezar({ 2: si(2) }); await pasar(a(2, '12:00'), publicador({ antes: () => { throw Object.assign(new Error('500'), { status: 500 }); } })); assert.equal(await ve(), false);
-  await pasar(a(2, '12:04'), publicador()); assert.equal(await ve(), true);
+  const ve = async () => { const h = await (await app.request(`/calendario/${t}`)).text(); return h.match(/<i class="marca aprobada">([^<]+)/)?.[1]; }, falla = (x = {}) => () => { throw Object.assign(new Error('500'), x); };
+  await empezar({ 2: si(2) }); await pasar(a(2, '12:00'), publicador({ antes: falla({ status: 500 }) })); assert.equal(await ve(), 'Aprobada');
+  await assert.rejects(cal.decidir(t, { dia: 2, que: 'texto', texto: 'Otro' }), /a medio salir/);
+  const p = publicador(); await pasar(a(2, '12:04'), p); assert.equal(await ve(), 'Saliendo');
+  await assert.rejects(cal.decidir(t, { dia: 2, que: 'no' }), /ya está saliendo/); await pasar(a(2, '12:07'), p); assert.equal(await ve(), 'Publicada');
+  await empezar({ 2: si(2) }); await pasar(a(2, '12:00'), publicador({ antes: falla() })); assert.equal(await ve(), 'Saliendo');
+  const avisos = []; await P.pasadaClientes({ ahora: a(2, '12:50'), pedir: async () => falla()(), avisar: async (x) => avisos.push(x) }); assert.equal(await ve(), 'Revisando'); assert.match(avisos[0], /no está confirmado/);
 }));
