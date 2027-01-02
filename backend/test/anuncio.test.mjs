@@ -270,4 +270,5 @@ test('el ensayo escoge un salón que está una sola vez en Google y tiene fotos 
   const deps = { libre: async () => true, buscar: async (n) => google[n], ficha: async (id) => { vistas.push(id); return { photos: Array(id === 'Salón Tres' ? 4 : 10).fill({}) }; }, log: () => {} };
   assert.equal(await escogerParaEnsayo(Object.keys(google), 'belleza', deps), 'Salón Cuatro'); assert.deepEqual(vistas, ['Salón Tres', 'Salón Cuatro'], 'no se paga la ficha del que ya no sirve');
   assert.equal(await escogerParaEnsayo(['Salón Tres'], 'belleza', deps), null);
+  vistas.length = 0; assert.equal(await escogerParaEnsayo(Object.keys(google), 'belleza', { ...deps, ciudad: 'Mérida' }), null, 'solo de esa ciudad'); assert.deepEqual(vistas, [], 'no se paga la ficha del que es de otra');
 });
