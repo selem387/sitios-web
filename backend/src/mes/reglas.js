@@ -7,6 +7,7 @@
 //   3. No se deduce lo que nadie dijo: qué le importó al cliente, qué pasó en la misma visita, quién cierra más tarde.
 //   5. (30-dic, al revisar los 19 textos siguientes) No hace cuentas con los horarios, no pasa de dos "etiqueta a tu amiga" al mes y no escribe "escríbennos".
 //   6. (30-dic, tres publicaciones de SOCO vistas por otro agente) No dice el nombre del negocio en cada frase.
+//   7. (2-ene-2027, las 27 de Gertrudis Caffè) No cuenta lo que se da por hecho más de una vez, ni pone a la misma persona en más de dos.
 //   4. No se hace una pregunta que el negocio no contesta: mandar a escribir para saberlo no es contestar.
 import { ANGULOS_OFERTA } from './ofertas.js';
 
@@ -111,6 +112,45 @@ export function sinRespuesta(p) {
   return veces >= 2 ? ['no contesta nada: dice varias veces que lo explican por mensaje. Cuenta algo que sí esté en los datos y deja la invitación para el cierre'] : [];
 }
 
+/* ---------------- 7. Lo obvio ---------------- */
+/**
+ * Lo que cualquier negocio de su giro da por hecho (Gertrudis Caffè, 2-ene-2027: tres eran "para llevar", tres "comer ahí" y dos contaban sus reseñas). Sebastián: "nada
+ * obvio". Se mira de qué trata, no lo que menciona de paso. `tope`: cuántas al mes de cada cosa; las básicas, además, no pasan de BASICAS entre todas.
+ */
+export const SERVICIOS = [
+  { re: /\b(para llevar|pedir y llevar|llevar?tel[oa]|llevarsel[oa]|vaso con tapa|tapa y popote|de paso|en el auto|en el coche|sin bajarse)\b/, tope: 1, basica: 'que se puede pedir para llevar' },
+  { re: /\b(terraza|aire libre|patio|jardin)\b/, tope: 2 },
+  { re: /\b(abre|abrimos|abierto|cerramos|horario|de noche|medianoche|deshoras|temprano|madrug\w*)\b/, tope: 2 },
+  { re: /\b(domicilio|(hasta|lleva(mos)?|envia(mos)?|entrega(mos)?)( \w+)? (a )?tu casa|hacemos (entregas|envios)|(entregas|envios?) a (tu |toda |todo |la |su |domicilio)|repartidor)\b/, tope: 1, basica: 'que lleva a domicilio' },
+  { re: /\b(estaciona\w*)\b/, tope: 1, basica: 'que hay dónde estacionarse' },
+  { re: /\b((para |quedarse a |quedarte a )?comer (ahi|aqui|en el (lugar|local))|(consumo|consumir|servicio|sentarse|quedarse) (ahi|aqui|en (el |la )?(lugar|local|sitio|mesa)))\b/, tope: 1, basica: 'que se puede comer ahí' },
+  { re: /\b(\d+ (resenas|opiniones|estrellas)|(resenas|estrellas|calificacion) (en|de) google|cuantas resenas)\b/, tope: 1, basica: 'cuántas reseñas tiene' },
+  { re: /\b((nuestra|la) direccion( completa)?$|direccion (completa|del|exacta)|como llegar|donde (estamos|queda|quedamos|encontrarnos)|(nuestra|la) ubicacion)\b/, tope: 1, basica: 'dónde está' },
+];
+export const BASICAS = 3;
+/** De cuáles de esas cosas trata un texto. → [número en SERVICIOS] */
+export const deQueServicio = (t) => { const x = norm(t); return SERVICIOS.map((s, i) => (s.re.test(x) ? i : -1)).filter((i) => i >= 0); };
+const suTema = (p) => `${p.tema || ''} ${p.escenas?.[0]?.pantalla || ''}`;
+/** Ya se contó eso este mes. Lo que se sale de lo básico (un horario raro, su terraza) lo cuida ideas.js. → [motivos] */
+export function obvia(p, previas = []) {
+  const suyas = deQueServicio(suTema(p)).filter((i) => SERVICIOS[i].basica); if (!suyas.length) return [];
+  const otras = previas.map((x) => deQueServicio(suTema(x)).filter((i) => SERVICIOS[i].basica)), ya = suyas.find((i) => otras.filter((l) => l.includes(i)).length >= SERVICIOS[i].tope);
+  if (ya !== undefined) return [`ya hay otra que trata de ${SERVICIOS[ya].basica}: cuenta algo que no se dé por hecho`];
+  return otras.filter((l) => l.length).length >= BASICAS ? [`ya hay ${BASICAS} que solo dicen cosas que se dan por hecho (${SERVICIOS[suyas[0]].basica}): cuenta otra cosa`] : [];
+}
+/** La reseña de una misma clienta salió en tres, contada con otras palabras. Solo si no hay dos clientes que se llamen igual. → [motivos] */
+export const POR_PERSONA = 2;
+/** Su nombre, su giro, su ciudad y lo que vende: salen en todas. Un reseñador que se llame así ("Mérida Foodie") no se cuenta. */
+export const deNegocio = (m = {}) => new Set(norm([m.nombre, m.giro, m.ciudad, m.direccion?.ciudad, ...(m.productos || []).map((p) => p?.nombre || p)].filter(Boolean).join(' ')).split(' '));
+/** Nombres que también son palabras, o que no son de nadie: solo cuentan con mayúscula a media frase. */
+const TAMBIEN_PALABRA = new Set('dulce rosa blanca blanco alma esperanza gloria pilar cielo perla flor alba abril luna domingo viernes julio sol luz mar clara paloma estrella linda bella concepcion consuelo socorro milagros mercedes angel leon moreno google user usuario cliente cafe coffee todo comida lover food guia local guide buen buena'.split(' '));
+const nombraA = (p, x) => [p.texto, ...(p.escenas || []).flatMap((e) => [e.pantalla, e.voz]), p.cta?.titulo, p.cta?.voz].some((t) => String(t || '').replace(/\*/g, '').split(/[.!?…:\n]+["”»]?\s*/).some((f) => f.split(/[^\p{L}]+/u).filter(Boolean).some((w, i) => norm(w) === x && /^\p{Lu}/u.test(w) && (i > 0 || !TAMBIEN_PALABRA.has(x)))));
+export function mismaPersona(p, m = {}, previas = []) {
+  const nombres = (m.resenas || []).map((r) => norm(r.nombre).split(' ')[0]).filter((x, i, l) => x.length > 3 && l.filter((y) => y === x).length === 1 && !deNegocio(m).has(x));
+  const cual = nombres.find((x) => nombraA(p, x) && previas.filter((y) => nombraA(y, x)).length >= POR_PERSONA);
+  return cual ? [`ya hay ${POR_PERSONA} que cuentan lo que dijo ${cual[0].toUpperCase()}${cual.slice(1)}: usa otra reseña u otro dato`] : [];
+}
+
 /* ---------------- Todas ---------------- */
 /** Los trabajos que un salón no puede poner en un hashtag si no los ofrece (salió #Mechas en uno que no las tiene). */
 const TRABAJOS = /^(mechas|balayage|babylights|luces|extensiones|unas|uñas|manicure|pedicure|pestañas|pestanas|cejas|maquillaje|barberia|barba|depilacion|facial|faciales|masajes|spa|botox|alisado|permanente|decoloracion)$/;
@@ -122,7 +162,7 @@ export function reglas(p, m, { previas = [], datos = '' } = {}) {
   const ajenas = m.belleza ? etiquetas(p.texto).map((x) => norm(x)).filter((x) => TRABAJOS.test(x) && !sabe.includes(x)) : [];
   // Una promoción o un precio confirmado, y una fecha local, se explican por mensaje sin que falte nada: su dato es la promoción o la fecha.
   const conDato = p.oferta || ['promocion', 'precio', 'fecha_local'].includes(p.angulo);
-  return [...vozSola(p, m), ...repetida(p, previas, { oferta: ANGULOS_OFERTA.includes(p.angulo) ? m.ofertas?.[0]?.texto || '' : '', de: `${m.nombre || ''} ${m.giro || ''}` }), ...deduce(p, todo, datos), ...cuentas(todo, datos), ...malEscrito(todo), ...suNombre(p, m.nombre), ...(conDato ? [] : sinRespuesta(p)), ...ajenas.map((x) => `el hashtag #${x} es de un servicio que no está en los datos`)];
+  return [...vozSola(p, m), ...repetida(p, previas, { oferta: ANGULOS_OFERTA.includes(p.angulo) ? m.ofertas?.[0]?.texto || '' : '', de: `${m.nombre || ''} ${m.giro || ''}` }), ...deduce(p, todo, datos), ...cuentas(todo, datos), ...malEscrito(todo), ...suNombre(p, m.nombre), ...mismaPersona(p, m, previas), ...(conDato ? [] : [...sinRespuesta(p), ...obvia(p, previas)]), ...ajenas.map((x) => `el hashtag #${x} es de un servicio que no está en los datos`)];
 }
 
 /** "#Merida" y "#DisenoDeColor" con sus acentos y su ñ, como los escribe el negocio. Se corrige solo. */

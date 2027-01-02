@@ -2,6 +2,7 @@
 // video.timewins.ai"). Cada formato es una plantilla que hoy funciona ahí: 16 estilos de fotos del guion técnico (video_spec),
 // el video animado con fotos en sus variantes, y los montajes Recap y Vidrio roto. Los clips hechos con IA están apagados:
 // aquí las fotos solo se mueven con la cámara.
+import { conSuNombre, loNombra, pareceDeOtro } from './voz.js';
 import { estorba, hayCara, porId, tapa, comoSale, conEncuadre } from './caras.js';
 
 const E = (clave, nombre, efecto, letra, pista, tono, ritmo, min = 2) => ({ clave, nombre, tipo: 'video_spec', efecto, letra, pista, tono, ritmo, min });
@@ -40,7 +41,8 @@ export const FORMATOS = [
 /**
  * Los de texto animado, para los negocios del anuncio con pocas fotos (ruta.js, 31-dic-2026). No entran al reparto de los demás. Quien hace el video acepta escenas de
  * gancho, dato, lista, texto y cierre sin foto. `foto_en`: la única escena que la enseña, siempre a pantalla completa: con foto en otro tipo de escena arma un
- * panel que deja casi la mitad de la pantalla oscura. null: va sin foto y lo hace "retencion", que trae barra de avance y cambios de ritmo.
+ * panel que deja casi la mitad de la pantalla oscura. null: va sin foto y lo hace "retencion", que trae barra de avance y cambios de ritmo; desde el 2-ene-2027 solo
+ * le toca a la que se corrigió y siguió sin ir con ninguna de sus fotos (ruta.js, ponerDetalle).
  */
 const G = (clave, nombre, letra, foto_en, tono, ritmo, energia, mas = {}) => ({ clave, nombre, tipo: 'grafico', letra, formato: '9:16', foto_en, tono, ritmo, energia, min: 1, ...mas });
 export const GRAFICOS = [
@@ -145,7 +147,10 @@ export const contactoDe = (p, m) => { const dato = p.dato || m.contacto || ''; r
  * Con otra indicación de cómo decirla se graba otra vez solo esa frase; las demás salen de lo guardado. p.tomas: { 0: 1, cta: 2 } → cuántas veces se ha repetido cada una.
  */
 const TOMAS = ['clara y completa, sin comerse ninguna palabra', 'pausada, pronunciando cada palabra', 'natural y tranquila, sin prisa'];
-export const otraToma = (p, i) => (p.tomas?.[i] ? { emocion: TOMAS[(p.tomas[i] - 1) % TOMAS.length] } : {});
+/** La frase que dice un nombre que no parece español: cómo leerlo (voz.js). Cada toma, con otras palabras. Solo se leen 80 letras. */
+const NOMBRE = [(x) => `todo en español de México, también "${x}"`, (x) => `"${x}", despacio y con acento mexicano`, (x) => `sin acento inglés: "${x}" como lo diría un mexicano`];
+const deNombre = (n, k) => { const x = NOMBRE[k % NOMBRE.length](n); return x.length <= 80 ? x : ['todo en español de México, también los nombres propios', 'los nombres propios, despacio y con acento mexicano', 'sin acento inglés, tampoco en los nombres propios'][k % 3]; };
+export const otraToma = (p, i) => { const k = p.tomas?.[i] || 0; return p.nombra?.includes(i) ? { emocion: deNombre(p.seDice, k) } : k ? { emocion: TOMAS[(k - 1) % TOMAS.length] } : {}; };
 /** En los que van sin foto, la palabra resaltada va en blanco sobre el acento: con un amarillo no se leía (1.5 a 1). Se oscurece lo justo, sin que se pierda sobre el fondo. */
 export function acentoConBlanco(acento, fondo) {
   const mas = (k) => `#${acento.slice(1).match(/../g).map((x) => Math.round(parseInt(x, 16) * k).toString(16).padStart(2, '0')).join('')}`; let va = acento;
@@ -170,8 +175,9 @@ function deTexto(p, f, m, { c, voz, foto }) {
   return solo ? { tipo: 'retencion', cuerpo: { perfil: f.perfil, etiqueta: false, ...cuerpo } } : { tipo: 'motion', cuerpo };
 }
 export function armarPieza(q, clave, m, { colores, voz } = {}) {
-  const p = { ...q, escenas: q.escenas.map((e) => ({ ...e, voz: horasDichas(e.voz) })), cta: { ...q.cta, voz: horasDichas(q.cta?.voz) } };
-  const f = porClave.get(clave), c = coloresVideo(colores), fotos = new Map(m.fotos.map((x) => [x.id, x]));
+  const f = porClave.get(clave), pintada = !['grafico', 'motion'].includes(f.tipo), suya = (t) => (pintada ? horasDichas(t) : conSuNombre(horasDichas(t), m.nombre)), nombra = pareceDeOtro(m.nombre) ? [...q.escenas.map((e, i) => [i, e.voz]), ['cta', q.cta?.voz]].filter(([, v]) => loNombra(v, m.nombre)).map(([k]) => k) : [];
+  const p = { ...q, escenas: q.escenas.map((e) => ({ ...e, voz: suya(e.voz) })), cta: { ...q.cta, voz: suya(q.cta?.voz) }, nombra, seDice: conSuNombre(conY(m.nombre), m.nombre) };
+  const c = coloresVideo(colores), fotos = new Map(m.fotos.map((x) => [x.id, x]));
   const url = (id, i = 0) => comoSale(p.escenas[i]?.foto === id ? conEncuadre(fotos.get(id), p.escenas[i]) : fotos.get(id), clave, i)?.url;
   if (f.tipo === 'grafico') return deTexto(p, f, m, { c, voz, foto: url });
   const contacto = contactoDe(p, m);

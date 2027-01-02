@@ -1,6 +1,6 @@
 // Por dónde se va el mes de un negocio que llegó por el anuncio, según sus fotos (31-dic-2026). De 22 videos de cafés, 16 no pasaron por la imagen: 9
 // porque la foto no enseñaba lo que se decía y 7 por cómo quedó acomodada. Con buenas fotos suficientes cada escena se escribe a partir de una foto; con
-// pocas, el video es de texto animado y la foto es un detalle: una sola escena, bien usada, de la que no se habla.
+// pocas, el video es de texto animado y lleva una sola foto, a pantalla completa: se escoge antes de escribirlo y esa parte se escribe para ella (2-ene-2027).
 // Solo para esos negocios (delAnuncio). Los demás calendarios siguen como siempre: sin m.ruta ni p.ruta nada de aquí se usa.
 
 /** Los que escribieron desde el anuncio. Los clientes de una agencia también llevan anuncio_en, para que nadie les llame, y no cuentan. */
@@ -11,7 +11,7 @@ export const delAnuncio = (n) => Boolean(n?.anuncio_en) && !n?.agencia;
  * ocho veces en el mes; con menos, el dueño ve la misma cada dos o tres días. Es el mismo número con el que ya se le piden más fotos (fotos_dueno.js, MIN_FOTOS).
  */
 export const MIN_BUENAS = 12;
-/** En la ruta de pocas fotos, cada cuántas publicaciones puede volver a salir la misma, por lo menos. Con una o dos fotos, las demás van sin ninguna. */
+/** En la ruta de pocas fotos, cada cuántas publicaciones conviene que vuelva a salir la misma. */
 export const DISTANCIA = 4;
 /** En cuántas publicaciones entra cada foto que llega cuando ya se están haciendo. */
 export const POR_NUEVA = 3;
@@ -72,31 +72,60 @@ export function espaciar(pubs, fijas = []) {
     const u = out.slice(-3), costo = (p) => u.reduce((t, q, i) => t + de(p).filter((f) => de(q).includes(f)).length * (i === u.length - 1 ? 6 : 2), 0) + (p.angulo && p.angulo === out.at(-1)?.angulo ? 5 : 0);
     out.push(quedan.splice(quedan.reduce((m, p, i) => (costo(p) < costo(quedan[m]) ? i : m), 0), 1)[0]);
   }
+  // Al final a veces quedan juntas dos con la misma foto: se cambia una de lugar con otra, si así ninguna queda junto a la suya.
+  const abre = (p) => (p?.ruta === 'graficos' && p.detalle !== false ? de(p)[0] : null), choca = (i) => i > 0 && i < out.length && abre(out[i]) && abre(out[i]) === abre(out[i - 1]), bien = (i) => !choca(i) && !choca(i + 1), cambia = (i, j) => { [out[i], out[j]] = [out[j], out[i]]; };
+  for (let i = Math.max(1, fijas.length); i < out.length; i++) if (choca(i)) for (let j = fijas.length; j < out.length; j++) { if (j === i) continue; const antes = bien(j); cambia(i, j); if (bien(i) && (bien(j) || !antes)) break; cambia(i, j); }
   return out.slice(fijas.length);
 }
 
+/** ¿Las dos primeras escenas, donde sale su foto, hablan de lo que enseña esta? → cuántas palabras en común */
+export const hablaDe = (p, f) => { const dice = raices({ nombre: (p.escenas || []).slice(0, 2).map((e) => `${e.pantalla} ${e.voz}`).join(' '), que: '' }); return f ? [...raices(f)].filter((w) => dice.has(w)).length : 0; };
+/** Las que pueden ir en un video de texto animado: las buenas y, si son menos de DISTANCIA, también las demás de las que se sabe qué enseñan. */
+export function paraDetalle(fotos) {
+  const orden = lasMejores(fotos), b = orden.filter(buena), mas = orden.filter((f) => !b.includes(f) && plano(`${f.nombre} ${f.que}`) && !vacia(f));
+  return b.length >= DISTANCIA ? b : b.length + mas.length ? [...b, ...mas] : orden.slice(0, 1);
+}
+/** Solo hay una: no se reparte antes. Cuando ya se sabe el orden del mes va en una sí y una no (ponerDetalle), así que todas se escriben como si la llevaran. */
+export const unaSola = (fotos) => paraDetalle(fotos).length < 2;
+/** Las que enseñan algo de lo que dice un texto, la que más primero. → [id] */
+export const queEnsenan = (fotos, t) => { const dice = raices({ nombre: t, que: '' }), v = (f) => [...raices(f)].filter((w) => dice.has(w)).length; return fotos.filter((f) => !vacia(f) && v(f)).sort((a, b) => v(b) - v(a)).map((f) => String(f.id)); };
+/** La de cada una de las que se van a escribir, de una en una. cerca: si se escribe otra vez una de en medio, las de sus vecinas: [{ id, pegada }]. → [[id], …] */
+export function repartirUna(fotos, cuantas, { ya = [], cerca = null, van = [] } = {}) {
+  const uso = new Map(), suya = (p) => (p.detalle === false ? null : String(p.escenas?.[0]?.foto)), l = ya.slice(-3).map(suya), out = []; for (const p of ya) uso.set(suya(p), (uso.get(suya(p)) || 0) + 1);
+  while (out.length < cuantas) { const id = fotoPara(fotos, { van, uso, ...(cerca && !out.length ? { cerca: cerca.map((x) => x.id), pegadas: cerca.filter((x) => x.pegada).map((x) => x.id) } : { cerca: l.slice(-3) }) }); out.push([id]); l.push(id); uso.set(id, (uso.get(id) || 0) + 1); }
+  return out;
+}
 /**
- * Ruta de pocas fotos: qué foto lleva cada publicación y cuáles van sin ninguna. Las fotos dan la vuelta en orden, cada una por lo menos DISTANCIA
- * publicaciones después de la vez anterior; con pocas también va una sin foto en cada vuelta, para que no se vean siempre las mismas. La que ya tiene la suya se
- * queda con ella. Todas las escenas llevan el número de esa foto (así se sabe cuál es la suya); solo una la enseña (plantillas.js, conFotoDe). Cambia pubs.
+ * La foto de una publicación que todavía no se escribe. van: las que enseñan de lo que trata su idea, la que mejor va primero; si no hay, una del lugar o la que menos ha salido: su
+ * frase se escribe para ella. uso: cuántas veces va cada una. cerca: las de las últimas. → id
+ */
+export function fotoPara(fotos, { van = [], uso = new Map(), cerca = [], pegadas = cerca.slice(-1) } = {}) {
+  const id = (f) => String(f.id), mias = van.map((x) => fotos.find((f) => id(f) === String(x))).filter(Boolean), l = mias.length ? mias : paraDetalle(fotos), veces = (f) => uso.get(id(f)) || 0;
+  const costo = (f) => veces(f) * 2 + (pegadas.includes(id(f)) ? 9 : cerca.includes(id(f)) ? 4 : 0) + (mias.length ? mias.indexOf(f) + (buena(f) ? 0 : 2) : DE_LUGAR.test(plano(f.nombre)) ? -1 : 0);
+  return l.length ? id([...l].sort((a, b) => costo(a) - costo(b))[0]) : null;
+}
+/**
+ * Ruta de pocas fotos: qué foto lleva cada publicación. Casi todas ya traen la suya, para la que se escribieron (p.detalle). Las que no, llevan una de lo que dicen o, si no hay, la que
+ * hace más que no sale. Hasta el 2-ene-2027 una de cada vuelta iba sin foto para que no se repitieran: en Gertrudis Caffè fueron 9 de 27 y se veían vacías. Ahora solo va sin
+ * foto la que se corrigió y siguió sin ir con ninguna (p.detalle false; generar.js), y una de cada dos si el negocio tiene una sola foto. Todas las escenas llevan el número de esa foto; solo una la enseña (plantillas.js, conFotoDe). Cambia pubs.
  */
 export function ponerDetalle(pubs, fotos) {
-  const orden = lasMejores(fotos), usables = orden.filter(buena), l = usables.length ? usables : orden.slice(0, 1), vuelta = Math.max(DISTANCIA, l.length < 8 ? l.length + 1 : l.length), sale = [];
+  const orden = lasMejores(fotos).filter((f) => !vacia(f)), l = paraDetalle(fotos), sale = [];
   if (!l.length) return pubs;
   pubs.forEach((p, k) => { if (p.ruta === 'graficos' && p.detalle && p.escenas?.length) sale.push({ k, id: String(p.escenas[0].foto) }); });
   // Primero las que hablan de algo que sí se ve en una; las demás se acomodan en lo que quede.
   for (const conSuya of [true, false]) pubs.forEach((p, k) => {
     if (p.ruta !== 'graficos' || !p.escenas?.length || p.detalle !== undefined) return;
-    // La que hace más que no sale y ya está lo bastante lejos, también de las que vienen; si ninguna lo está, esta va sin foto.
     const lejos = (x) => Math.min(Infinity, ...sale.filter((y) => y.id === String(x.id)).map((y) => Math.abs(k - y.k)));
-    // Si alguna enseña de lo que habla (en las dos primeras escenas, donde puede salir), va esa: una foto de otra cosa detrás del título es la falla más repetida (31-dic-2026).
-    const dice = raices({ nombre: p.escenas.slice(0, 2).map((e) => `${e.pantalla} ${e.voz}`).join(' '), que: '' }), va = (x) => [...raices(x)].filter((w) => dice.has(w)).length;
-    const pueden = l.map((x) => ({ x, hace: lejos(x), va: va(x) })).filter((y) => y.hace >= (y.va ? DISTANCIA : vuelta));
-    const f = pueden.sort((a, b) => b.va - a.va || b.hace - a.hace || l.indexOf(a.x) - l.indexOf(b.x))[0]?.x; if (conSuya && !(f && va(f))) return;
-    const id = String((f || orden[k % orden.length]).id);
-    p.detalle = Boolean(f);
+    // De lo que habla en las dos primeras escenas, donde sale. Que sea de eso va antes que no repetirla, pero nunca en dos seguidas.
+    const va = (x) => hablaDe(p, x);
+    const pueden = (conSuya ? orden.filter(va) : l).filter((x) => lejos(x) > 1).map((x) => ({ x, hace: lejos(x), va: conSuya ? va(x) : 0 }));
+    const f = pueden.sort((a, b) => (b.hace >= DISTANCIA) - (a.hace >= DISTANCIA) || b.va - a.va || (a.hace === b.hace ? 0 : b.hace - a.hace) || orden.indexOf(a.x) - orden.indexOf(b.x))[0]?.x;
+    if (!f) { if (!conSuya) p.detalle = false; return; } // solo tiene una o dos y ya la llevan las de al lado
+    const id = String(f.id);
+    p.detalle = true;
     for (const e of p.escenas) e.foto = id;
-    if (f) sale.push({ k, id });
+    sale.push({ k, id });
   });
   return pubs;
 }

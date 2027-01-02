@@ -29,6 +29,7 @@ test('Todas las mejoras juntas en un mes', { skip: !PG && 'sin PRUEBAS_PG_URL' }
   const pedir = async (o) => {
     const P = o.schema.properties;
     if (P.revision) return { data: { revision: [{ publicacion: 1, afirmaciones: [] }] } };
+    if (P.juicio) return { data: { juicio: [] } };
     if (P.sigue) return { data: { sigue: true } };
     if (P.ideas) { vio.ideas++; const ang = P.ideas.items.properties.angulo.enum, mitad = ang.includes('producto') ? 0 : 1; assert.ok(!ang.includes('promocion') && !ang.includes('precio')); assert.match(o.contenido, /El veredicto/);
       return { data: { ideas: cosas.map((c, i) => ({ angulo: ang[i % ang.length], tema: c, idea: `una de ${c} para llevar la plática`, concreto: c, cita: c, fotos: [], inspirada: i % 5 ? '' : 'G1' })).filter((_, i) => i % 2 === mitad) } }; }

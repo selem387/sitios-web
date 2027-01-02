@@ -80,6 +80,8 @@ export function apartar(p, causa, detalle, ahora = new Date()) {
 /** No salió: 'fallo' es como se llamaba antes y así quedó en los meses de antes. */
 export const noSalio = (p) => ['fallo', 'apartada'].includes(p.estado);
 
+/** Se apartó porque su idea era obvia o repetida: de eso hay otras ideas, no es que el proceso esté mal, y no detiene al negocio (2-ene-2027). */
+const DE_IDEA = /\(guion, \d de \d\): (obvia|distinta): /;
 /** Con cuántas seguidas por la misma causa se detiene el negocio. */
 export const SEGUIDAS = 3;
 /**
@@ -88,7 +90,7 @@ export const SEGUIDAS = 3;
  * → { causa, detalle, dias: [n, n, n], en } o null
  */
 export function racha(pubs, ahora = new Date()) {
-  const fin = pubs.map((p) => ({ p, en: p.estado === 'apartada' ? p.apartada?.en : p.estado === 'lista' ? p.hecha_en : null })).filter((x) => x.en && !x.p.apartada?.contada).sort((a, b) => (a.en < b.en ? -1 : a.en > b.en ? 1 : a.p.n - b.p.n)).slice(-SEGUIDAS).map((x) => x.p);
+  const fin = pubs.map((p) => ({ p, en: p.estado === 'apartada' ? p.apartada?.en : p.estado === 'lista' ? p.hecha_en : null })).filter((x) => x.en && !x.p.apartada?.contada && !(x.p.estado === 'apartada' && DE_IDEA.test(x.p.motivo || ''))).sort((a, b) => (a.en < b.en ? -1 : a.en > b.en ? 1 : a.p.n - b.p.n)).slice(-SEGUIDAS).map((x) => x.p);
   // "otro" junta lo que no tiene nombre: ahí es la misma causa solo si además dice lo mismo ("tiene un tramo en negro"). Sin contar lo que se midió ni en qué escena fue: "dura 61.3 segundos" y "dura 64.8 segundos" son la misma.
   const lo = (p) => plano(String(p.apartada.detalle || '').replace(/\d+\.\d+|(?<=escena )\d+/g, ' ')), igual = (p) => p.apartada.causa === fin[0].apartada.causa && (p.apartada.causa !== 'otro' || lo(p) === lo(fin[0]));
   if (fin.length < SEGUIDAS || !fin.every((p) => p.estado === 'apartada' && igual(p))) return null;

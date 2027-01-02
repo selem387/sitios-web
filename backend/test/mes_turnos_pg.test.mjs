@@ -85,7 +85,7 @@ test('Meses del anuncio', { skip: !PG && 'sin PRUEBAS_PG_URL' }, async (t) => {
   });
   await t.test('con pocas fotos: ruta de texto animado, sin la misma foto en publicaciones seguidas', async () => {
     const v = mundo({ cuantas: 4 }), id = await suMes(await negocio()); await hacer(id, v); const f = await fila(id); assert.deepEqual([f.ruta.cual, f.ruta.buenas, f.ruta.minimo, f.estado], ['graficos', 4, R.MIN_BUENAS, 'listo']); assert.ok(f.publicaciones.every((p) => /^graf_/.test(p.formato)));
-    const ult = new Map(); for (const p of f.publicaciones.filter((y) => y.detalle)) { const id2 = p.escenas[0].foto; if (ult.has(id2)) assert.ok(p.n - ult.get(id2) >= R.DISTANCIA); ult.set(id2, p.n); } assert.ok(f.publicaciones.some((p) => !p.detalle));
+    const ult = new Map(); for (const p of f.publicaciones.filter((y) => y.detalle)) { const id2 = p.escenas[0].foto; if (ult.has(id2)) assert.ok(p.n - ult.get(id2) >= R.DISTANCIA); ult.set(id2, p.n); } assert.ok(f.publicaciones.every((p) => p.detalle), 'ninguna sin foto (2-ene-2027)');
   });
   await t.test('la imagen fija va antes del video: acomoda lo cortado sin volver a revisar el guion, y si nombra algo que no se ve corrige esa frase una vez', async () => {
     const V = await import('../src/mes/vista.js'), orden = [], v = mundo(); let guiones = 0; const pieza = v.deps.pieza, base2 = v.deps.materialDe;
