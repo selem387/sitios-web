@@ -176,8 +176,9 @@ test('Venta de planes', { skip: !PG && 'sin PRUEBAS_PG_URL' }, async (t) => {
   });
   await t.test('el calendario de la prueba es el de Mare Que Burger aunque le falten videos', async () => {
     const o = await fila('rka7xa'), pubs = Array.from({ length: 24 }, (_, i) => ({ dia: i + 1, imagen: `https://x.example/f${i}.jpg`, texto: `Mare ${i}`, ...(i % 2 ? { video: `https://x.example/v${i}.mp4` } : { adelanto: { formato: 'x', escenas: [{ pantalla: 'a', voz: 'b' }], cierre: 'c' } }) }));
-    await q(`INSERT INTO prospeccion.meses (negocio_id, mes, estado, publicaciones) VALUES ($1,'2027-01','videos','[]')`, [o.id]);
-    await C.guardar({ referencia: 'prospecto:rka7xa:2027-01', negocio: 'Mare', mes: '2027-01', publicaciones: pubs });
+    const sigue = (await import('../src/mes/generar.js')).mesSiguiente(); // el mes que se prepara hoy: con uno escrito a mano, al cambiar el mes la prueba quedaba con dos
+    await q(`INSERT INTO prospeccion.meses (negocio_id, mes, estado, publicaciones) VALUES ($1,$2,'videos','[]')`, [o.id, sigue]);
+    await C.guardar({ referencia: `prospecto:rka7xa:${sigue}`, negocio: 'Mare', mes: sigue, publicaciones: pubs });
     const tk = await P.ponerMes(await fila(folio)), c = await C.leer(tk);
     assert.equal(c.publicaciones.length, 24); assert.equal(c.publicaciones[0].texto, 'Mare 0'); assert.equal(C.enAdelanto(c), false, 'el negocio de prueba sí lo abre');
     await q(`DELETE FROM prospeccion.meses WHERE negocio_id=$1`, [o.id]); await P.ponerMes(await fila(folio));

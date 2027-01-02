@@ -33,7 +33,7 @@ test('Día y hora por giro', { skip: !PG && 'sin PRUEBAS_PG_URL' }, async (t) =>
   const eligio = new Date('2026-12-28T18:00:00Z'); let token, n;
 
   await t.test('se hacen sin fechas y, al elegir su página, cada una recibe su día y su hora; su número no cambia', async () => {
-    n = await neg('bigg11'); await G.encargarPrimero(n); assert.equal((await I.pasada({ deps })).estado, 'listo');
+    n = await neg('bigg11'); await G.encargar(n.id, { mes: '2027-01', flotante: true }); assert.equal((await I.pasada({ deps })).estado, 'listo');
     let [m] = await mes('bigg11'); token = m.calendario; const antes = await C.leer(token); assert.equal(antes.agenda, null); assert.deepEqual(antes.publicaciones.map((p) => p.dia), Array.from({ length: 30 }, (_, i) => i + 1));
     await F.alAceptar(n, { ahora: eligio });
     const c = await C.leer(token), h = Object.values(c.agenda); assert.equal(c.inicio, '2026-12-28'); assert.deepEqual(c.publicaciones, antes.publicaciones);
