@@ -84,12 +84,13 @@ const campoDe = (t, campo) => (t.match(new RegExp(`"${campo}"\\s*:\\s*"([\\s\\S]
  */
 function rescatar(t, claves) {
   const [antes, ...trozos] = String(t).split(/(?="criterio"\s*:)/), por = new Map();
-  if (/"cumple"/.test(antes)) return [];
+  if (/"cumple"/.test(antes) || !/^\s*[{[]/.test(antes)) return [];
   for (const x of trozos) {
+    const k = x.match(/^"criterio"\s*:\s*"([^"]*)/)?.[1], repetido = por.has(k); if (repetido) por.set(k, null);
     const v = x.match(/^"criterio"\s*:\s*"([^"]*)"\s*,\s*"cumple"\s*:\s*(?:"(true|false)"|(true|false))\s*[,}]/), cuadro = x.match(/"cuadro"\s*:\s*(\d+)/);
-    if (!v || !claves.includes(v[1])) continue;
-    if (x.split('"cumple"').length > 2 || por.has(v[1])) { por.set(v[1], null); continue; }
-    por.set(v[1], { criterio: v[1], cumple: (v[2] || v[3]) === 'true', cita: campoDe(x, 'cita') || '', falla: campoDe(x, 'falla') || '', ...(cuadro ? { cuadro: Number(cuadro[1]) } : {}) });
+    if (repetido || !v || !claves.includes(k)) continue;
+    if (x.split('"cumple"').length > 2) { por.set(k, null); continue; }
+    por.set(k, { criterio: k, cumple: (v[2] || v[3]) === 'true', cita: campoDe(x, 'cita') || '', falla: campoDe(x, 'falla') || '', ...(cuadro ? { cuadro: Number(cuadro[1]) } : {}) });
   }
   return [...por.values()].filter(Boolean);
 }
