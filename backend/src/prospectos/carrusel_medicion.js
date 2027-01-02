@@ -36,7 +36,7 @@ export async function pasadaMedicion({ q = pdb.q, estado = estadoMensaje, medirC
     AND coalesce(v.detalle->'medida'->>'estado','') NOT IN ('read','failed') AND v.creado > now() - interval '7 days' ORDER BY v.id LIMIT 200`)).rows;
   for (const v of filas) {
     const m = await estado(v.detalle.ycloud_id).catch((e) => { console.error('[carrusel] medir', v.id, e.message); return null; });
-    if (m?.status) await q(`UPDATE prospeccion.envios SET detalle = detalle || $2::jsonb WHERE id=$1`, [v.id, JSON.stringify({ medida: { estado: String(m.status).toLowerCase(), codigo: codigoDe(m), en: new Date().toISOString() } })]);
+    if (m?.status) await q(`UPDATE prospeccion.envios SET detalle = detalle || $2::jsonb WHERE id=$1 AND detalle->>'ycloud_id'=$3`, [v.id, JSON.stringify({ medida: { estado: String(m.status).toLowerCase(), codigo: codigoDe(m), en: new Date().toISOString() } }), v.detalle.ycloud_id]); // mientras se preguntaba pudo salir otra vez (escribe_ver.js)
   }
   if (!filas.length) return { revisados: 0 };
   const c = await medirCalidad().catch(() => null);
