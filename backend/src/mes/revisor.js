@@ -77,12 +77,18 @@ const ESQ_SEGUNDA = { type: 'object', required: ['revision'], properties: { revi
 const plano = (t) => String(t || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/[^a-z0-9ñ]+/g, ' ').trim();
 const no = (x) => x === false || x === 'false', si = (x) => x === true || x === 'true';
 
+const campoDe = (t, campo) => (t.match(new RegExp(`"${campo}"\\s*:\\s*"([\\s\\S]*?)"?\\s*(?:,\\s*"(?:criterio|cumple|cita|falla|cuadro|numero|lee|cierta)"\\s*:|\\}|$)`)) || [])[1]?.replace(/\\?"/g, '"').trim();
+/** Su respuesta llegó como texto que no se puede leer entero (unas comillas dentro de la cita, o cortada al final): se rescata renglón por renglón. Lo que no traiga su clave y su valor no cuenta. */
+function rescatar(t) {
+  return String(t).split(/(?="criterio"\s*:)/).slice(1).map((x) => { const v = x.match(/"cumple"\s*:\s*"?(true|false)\b/), cuadro = x.match(/"cuadro"\s*:\s*(\d+)/); return v && { criterio: x.match(/"criterio"\s*:\s*"([^"]*)"/)?.[1], cumple: v[1] === 'true', cita: campoDe(x, 'cita') || '', falla: campoDe(x, 'falla') || '', ...(cuadro ? { cuadro: Number(cuadro[1]) } : {}) }; }).filter((x) => x?.criterio);
+}
+const conClave = (x) => x && typeof x === 'object' && (si(x.cumple) || no(x.cumple));
 /**
  * Los renglones que contestó. Cuando se le pregunta un solo criterio, el modelo a veces manda el renglón suelto, sin su lista, o solo la clave con su valor:
  * eso también es una respuesta (2-ene-2027: con un café se tomó por silencio y todo esperó diez minutos, dos veces). → [{ criterio, cumple, … }]
  */
-const conClave = (x) => x && typeof x === 'object' && (si(x.cumple) || no(x.cumple));
 export function renglones(data, claves) {
+  if (typeof data?._texto === 'string') { let j = null; try { j = JSON.parse(data._texto); } catch { j = { revision: rescatar(data._texto) }; } return j && typeof j === 'object' && !('_texto' in j) ? renglones(j, claves) : []; }
   const todos = listaDe(data, 'revision'), l = todos.filter(conClave), d = [].concat(data?.revision ?? data ?? [])[0], unica = claves.length === 1 ? claves[0] : null;
   const van = l.length ? l : conClave(d) ? [d] : d && typeof d === 'object' ? claves.filter((k) => conClave(d[k]) || si(d[k]) || no(d[k])).map((k) => (conClave(d[k]) ? { ...d[k], criterio: k } : { criterio: k, cumple: d[k] })) : [];
   return unica && van.length === 1 && todos.length < 2 ? [{ ...van[0], criterio: unica }] : van;
