@@ -2,6 +2,27 @@
 
 Se repasa cada mes con una tarea programada (día 2 de cada mes, 8:43 hora de Ciudad de México). Cada repaso agrega una sección nueva arriba con fecha, lo que cambió y qué se propuso en el código (pull request para aprobar).
 
+## Repaso enero 2027 (2-ene-2027, 8:43 hora de Ciudad de México)
+
+### Hallazgos
+- **Nada nuevo en CSS llegó a los 3 navegadores este mes.** Scroll-driven sigue Baseline desde el 27-oct-2026. View Transitions entre páginas funcionan en Chrome 126+ y Safari 18.2+, pero en Firefox solo en versiones de prueba. `corner-shape` (esquinas tipo "squircle") está en Chrome 139+ y Safari 27.3 beta. Fuente: https://webdesignerhut.com/web-design-trends-2027/ (26-nov-2026)
+- **`timeline-trigger` / `animation-trigger` sigue solo en Chrome.** Está propuesto para Interop 2027, sin aceptar todavía, y Safari y Firefox aún no dan postura. No conviene migrar todavía los revelados que usan IntersectionObserver. Fuente: https://github.com/web-platform-tests/interop/issues/1433
+- **Qué dejar de usar (9-dic-2026):** el fundido de entrada en la foto de portada (retrasa el LCP varios segundos), el scroll-jacking, las intros y preloaders largos, el cursor personalizado, el paralaje que ignora "reducir movimiento" y el video o WebGL de fondo en páginas clave. Lo que se recomienda: scroll en CSS puro, solo con transform/opacity, y un movimiento que explique algo. Fuente: https://agency.abect.com/en/blog/web-design-uiux/web-design-trends-2027
+- **Más foto real e imperfecta y menos stock.** Lo que se recomienda: secciones que aparecen en secuencia, titulares que se mueven con el scroll, AVIF y video corto con subtítulos. Las librerías pesadas de JS dejan paso a CSS nativo. WebGL y cursores quedan en sitios de concurso. Fuentes: https://graphicdesignjunction.com/2026/12/website-design-trends-2027/ (23-dic-2026), https://www.maxcf.es/tendencias-diseno-web/ (15-dic-2026), https://blog.abeha.mx/tendencias-diseno-web-2027/ (15-dic-2026)
+- **Estilo según el giro (21-dic-2026):** para negocio chico, una versión ligera del estilo "inmersivo": foto grande, letra grande y scroll suave. Para consultorios y despachos, un estilo mínimo con movimiento sutil. Para panaderías, restaurantes y florerías, imágenes "hechas a mano": collage, bordes de papel rasgado y garabatos alrededor de fotos reales. Fuente: https://www.rebel.com/blog/website-design-styles-8-looks-trending-now-and-who-they-suit/
+- **Codrops y Awwwards (dic-2026):** casi todo es WebGPU/Three.js o GSAP, por ejemplo shaders de textura de tinta, tipografía cinética con GSAP y revelados de imagen por píxeles en canvas. Queda fuera de nuestras reglas. Fuentes: https://tympanus.net/codrops/category/tutorials/ y https://www.awwwards.com/websites/transitions/
+
+### Qué cambió respecto a diciembre
+- No hubo cambios de soporte que abran efectos nuevos. `timeline-trigger` y View Transitions en Firefox siguen pendientes.
+- Se afianza una regla que ya cumplimos: la foto 1 aparece sin fundido ni video.
+- Aparece un estilo nuevo por giro, el de bordes "hechos a mano" (papel rasgado, collage) para comida y flores. Cabe en un `clip-path` estático, pero pediría decidir por giro y no por propuesta.
+
+### Propuesta para los presets (sin cambios de código este mes)
+- **Primero aprobar o descartar el PR de diciembre:** https://github.com/selem387/sitios-web/pull/110 (`fx-marco` en E y F). Sigue abierto y se puede unir sin conflictos. Un PR encima de ese chocaría en `PRESETS_FX`.
+- **Agregar (a futuro, se necesita decidir):** `fx-rasgado`, un borde irregular tipo papel con `clip-path: polygon()` fijo, sin animación ni JS. Serviría solo en giros de comida, flores y arte, y se asignaría por giro y no por letra.
+- **Retirar:** sigue pendiente borrar del CSS `fx-cortina`, `fx-grano` y `fx-color`, que están apagados desde el 6-nov (unos 2 KB menos en cada sitio).
+- **Siguiente mes:** revisar si Interop 2027 incluye scroll-triggered animations y si Firefox ya activa View Transitions entre páginas.
+
 ## Repaso diciembre 2026 (2-dic-2026, hora de Ciudad de México)
 
 ### Hallazgos
@@ -18,7 +39,7 @@ Se repasa cada mes con una tarea programada (día 2 de cada mes, 8:43 hora de Ci
 - Más fuentes señalan el slider de portada y el video de fondo como cansados en sitios de negocio (nosotros ya tenemos clips suspendidos; el slider sigue).
 - Aparece `timeline-trigger` (solo Chrome): candidato para retirar IntersectionObserver en 2027.
 
-### Propuesta para los presets (PR tendencias-2026-12)
+### Propuesta para los presets (PR https://github.com/selem387/sitios-web/pull/110)
 - **Agregar `fx-marco`**: la foto entra enmarcada con esquinas redondeadas y se abre a tamaño completo conforme se baja. Solo `clip-path` ligado al scroll, sin JS; sin soporte o con reducir movimiento, la foto se ve normal. Lighthouse móvil en prueba local: E 100, F 100; accesibilidad 100; sin errores de JS.
 - **Cambiar**: E = acercamiento + marco + profundidad + cursor; F = acercamiento + marco + texto en secuencia + cursor (antes F usaba máscara, que queda en B). `fx-paralaje` con `1ms` para que funcione en Firefox.
 - **Retirar (pendiente de aprobar)**: borrar del CSS `fx-cortina`, `fx-grano` y `fx-color` (apagados desde 6-nov) para aligerar; valorar que el slider tenga máximo 3 fotos o una sola foto fuerte en giros donde no aporte.
