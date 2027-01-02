@@ -77,14 +77,24 @@ const ESQ_SEGUNDA = { type: 'object', required: ['revision'], properties: { revi
 const plano = (t) => String(t || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/[^a-z0-9ñ]+/g, ' ').trim();
 const no = (x) => x === false || x === 'false', si = (x) => x === true || x === 'true';
 
+/**
+ * Los renglones que contestó. Cuando se le pregunta un solo criterio, el modelo a veces manda el renglón suelto, sin su lista, o solo la clave con su valor:
+ * eso también es una respuesta (2-ene-2027: con un café se tomó por silencio y todo esperó diez minutos, dos veces). → [{ criterio, cumple, … }]
+ */
+const conClave = (x) => x && typeof x === 'object' && (si(x.cumple) || no(x.cumple));
+export function renglones(data, claves) {
+  const l = listaDe(data, 'revision').filter(conClave), d = [].concat(data?.revision ?? data ?? [])[0], unica = claves.length === 1 ? claves[0] : null;
+  const van = l.length ? l : conClave(d) ? [d] : d && typeof d === 'object' ? claves.filter((k) => conClave(d[k]) || si(d[k]) || no(d[k])).map((k) => (conClave(d[k]) ? { ...d[k], criterio: k } : { criterio: k, cumple: d[k] })) : [];
+  return unica && van.length === 1 ? [{ ...van[0], criterio: unica }] : van;
+}
 /** Pregunta criterio por criterio. Un criterio sin contestar es una revisión a medias: se pide otra vez lo que falte, y si a la tercera sigue así no hay veredicto. → [{ criterio, cita, falla }] | null */
 async function juzgar(criterios, o, { pedir, log, cuadros = 0 }) {
   const por = new Map();
   for (let i = 0; i < 3; i++) {
     const r = await pedir({ ...o, schema: esquema(criterios, cuadros) }).catch((e) => { log(`revisor: ${e.message}`); return null; });
-    for (const x of listaDe(r?.data, 'revision')) { const k = String(x?.criterio || '').trim(); if (!por.has(k) && (si(x?.cumple) || no(x?.cumple))) por.set(k, x); }
+    for (const x of renglones(r?.data, Object.keys(criterios))) { const k = String(x?.criterio || '').trim(); if (!por.has(k) && (si(x?.cumple) || no(x?.cumple))) por.set(k, x); }
     const faltan = Object.keys(criterios).filter((k) => !por.has(k));
-    if (r && faltan.length) log(`revisor: no contestó ${faltan.join(', ')}`);
+    if (r && faltan.length) log(`revisor: no contestó ${faltan.join(', ')}: ${JSON.stringify(r.data ?? null).slice(0, 200)}`);
     if (!faltan.length)
       return Object.keys(criterios).filter((k) => no(por.get(k).cumple)).map((k) => ({ criterio: k, cita: String(por.get(k).cita || '').trim().slice(0, 200), falla: String(por.get(k).falla || criterios[k]).trim().slice(0, 240), ...(cuadros && Number(por.get(k).cuadro) >= 1 ? { cuadro: Number(por.get(k).cuadro) } : {}) }));
   }

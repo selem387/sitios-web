@@ -44,6 +44,12 @@ test('Meses del anuncio, casos difíciles', { skip: !PG && 'sin PRUEBAS_PG_URL' 
     let caido = true; const v = mundo({ revisarPieza: async () => (caido ? null : si) }), id = await suMes(await negocio()); for (let i = 0; i < 8; i++) await hacer(id, v); let f = await fila(id);
     assert.deepEqual([cuenta(f, 'apartada'), f.detenido, f.error], [0, null, SIN_REVISOR]); caido = false; await hacer(id, v); f = await fila(id); assert.equal(f.estado, 'listo'); assert.equal(cuenta(f, 'lista'), 30); assert.equal(v.pedidas.length, 30);
   });
+  await t.test('quien lee los guiones no contesta una vez sobre una: se le pregunta otra vez enseguida y nada se para; si se calla del todo, se pausa y no se pierde ninguna', async () => {
+    const callo = new Set(), v = mundo({ revisarGuion: async (p) => { if (p.n % 7 === 0 && !callo.has(p.n)) { callo.add(p.n); return null; } return si; } }), id = await suMes(await negocio()); await hacer(id, v); let f = await fila(id);
+    assert.ok(callo.size >= 4); assert.deepEqual([f.estado, f.error, cuenta(f, 'lista'), v.pedidas.length], ['listo', null, 30, 30]);
+    let k = 0, caido = true; const w = mundo({ revisarGuion: async () => (caido && ++k > 9 ? null : si) }), otro = await suMes(await negocio()); for (let i = 0; i < 4; i++) { await hacer(otro, w); k = Math.max(k, 10); } f = await fila(otro);
+    assert.deepEqual([cuenta(f, 'apartada'), f.detenido, f.error], [0, null, SIN_REVISOR]); caido = false; await hacer(otro, w); f = await fila(otro); assert.deepEqual([f.estado, cuenta(f, 'lista')], ['listo', 30]);
+  });
   await t.test('un reinicio en cualquier momento no paga otro video ni pierde ninguna', async () => {
     for (const cuando of [1, 2, 5, 11, 29]) for (const donde of ['pieza', 'revisarPieza', 'revisarGuion', 'mirar']) {
       let k = 0, foto = null; const v = mundo({ cuantas: 13 }), base2 = v.deps[donde], n = await negocio(), id = await suMes(n);

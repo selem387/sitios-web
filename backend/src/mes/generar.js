@@ -1038,6 +1038,7 @@ export async function preparar(id, { log = (t) => console.log(`[mes] ${t}`), dep
     if (!f.listo_en) for (const p of f.publicaciones.filter((x) => x.estado === 'lista' && x.video && x.escenas?.length && !x.revisor && !x.anterior)) { Object.assign(p, { estado: 'pendiente', intentos: 0 }); delete p.video; delete p.imagen; }
     const contesta = { revisarGuion: false, revisarPieza: false }; // ¿ya contestó algo el revisor en esta vuelta? El que lee guiones y el que mira videos son modelos distintos: puede caerse solo uno
     for (const k of ['revisarGuion', 'revisarPieza']) { const de = deps[k]; deps[k] = async (...a) => { const r = await de(...a); if (r) contesta[k] = true; return r; }; }
+    const insistio = new WeakSet(); // a estas ya se les preguntó otra vez enseguida
     /** No contestó sobre esta. Si contesta sobre las demás, a la tercera se deja de insistir, para que una sola no detenga el mes; si no contesta nada, se espera. → ¿se dejó? */
     const rendirse = async (p) => {
       const a = anotacion(p), otra = f.publicaciones.find((x) => x !== p && x.escenas?.length && x.cta);
@@ -1089,7 +1090,8 @@ export async function preparar(id, { log = (t) => console.log(`[mes] ${t}`), dep
           else if (!rechazar(p, quedan.length < fallas.length ? quedan.map((x) => `${x.criterio}: ${x.detalle}`) : r.motivos, 'guion', { fallas: quedan })) noSale(p);
           L(`${p.n} guion ${pasoGuion(p) ? 'aprobado' : `rechazado: ${r.motivos.join('; ')}`} por el revisor | ${p.objetivo || ''}${pasoGuion(p) ? '' : ` | ${p.estado}`}`);
         })); }
-        for (const p of mudas) if (!await rendirse(p)) sin = true;
+        // En las del anuncio el dueño está esperando: si de otras sí contestó, sobre esta se le pregunta otra vez enseguida, una sola vez, antes de parar todo (2-ene-2027).
+        for (const p of mudas) { const otraVez = anuncio && contesta.revisarGuion && !insistio.has(p); insistio.add(p); if (!await rendirse(p) && !otraVez) sin = true; }
         await guardar(f);
         if (sin) return SIN_REVISOR;
       }
