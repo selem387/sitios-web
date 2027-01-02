@@ -25,7 +25,8 @@ export function migrarClics() {
 /** m = leerEntrante(). Si falla, la plática sigue igual. → ¿quedó anotado? */
 export async function anotarClic(m) {
   if (!m?.anuncio || !m.de || !(m.anuncio.id || m.anuncio.clic)) return false;
-  await migrarClics();
+  // Dos servidores que la crean a la vez: uno falla, y a la segunda ya existe.
+  await migrarClics().catch(() => migrarClics());
   const { ajustes } = await import('./anuncio.js'), x = m.anuncio, alta = Boolean(x.tipo !== 'post' && (await ajustes()).anuncios[x.id]);
   const r = await pdb.q(`INSERT INTO prospeccion.anuncios_clics (cel, mensaje, anuncio, tipo, titulo, clic, de_alta) VALUES ($1,$2,$3,$4,$5,$6,$7) ON CONFLICT (mensaje) DO NOTHING RETURNING id`, [m.de, m.id || null, x.id, x.tipo, x.titulo, x.clic, alta]);
   if (r.rows.length && !alta) console.log(`[anuncio] alguien escribió desde el anuncio ${x.id || '(sin número)'}, que no está dado de alta: queda anotado`);

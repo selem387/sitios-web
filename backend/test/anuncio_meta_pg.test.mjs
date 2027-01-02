@@ -63,10 +63,10 @@ test('El anuncio del que vino y los avisos a Meta', { skip: !PG && 'sin PRUEBAS_
     Object.assign(process.env, { META_CAPI_TOKEN: LLAVE, META_CAPI_DATASET: '111222333', META_CAPI_WABA: '444555666' }); assert.deepEqual(pedidos, []);
   });
   await t.test('confirmó su negocio: exactamente lo que Meta pide, y una sola vez', async () => {
-    assert.deepEqual(await avisa(), { enviados: 1, rechazados: 0, sin_confirmar: 0 });
+    assert.deepEqual(await avisa(), { enviados: 1, rechazados: 0, pendientes: 0, sin_confirmar: 0 });
     assert.equal(pedidos[0].u, 'https://graph.facebook.com/v27.0/111222333/events'); assert.equal(pedidos[0].h.Authorization, `Bearer ${LLAVE}`); assert.ok(!pedidos[0].u.includes(LLAVE));
     const x = await de(uno); assert.deepEqual(pedidos[0].b, { data: [{ event_name: 'LeadSubmitted', event_time: Math.floor(+x.fechas.confirmo / 1000), event_id: `anuncio-${uno.id}-confirmo`, action_source: 'business_messaging', messaging_channel: 'whatsapp', user_data: { whatsapp_business_account_id: '444555666', ctwa_clid: 'toque1' } }] });
-    assert.deepEqual(await avisa(), { enviados: 0, rechazados: 0, sin_confirmar: 0 }); assert.equal(pedidos.length, 1);
+    assert.deepEqual(await avisa(), { enviados: 0, rechazados: 0, pendientes: 0, sin_confirmar: 0 }); assert.equal(pedidos.length, 1);
   });
   await t.test('vio los planes: en su calendario y con su navegador; si los abrió el equipo, no', async () => {
     const { token } = await C.guardar({ referencia: `prospecto:${uno.folio}:2027-02`, negocio: uno.nombre, mes: '2027-02', publicaciones: [{ dia: 1, texto: 'x', imagen: 'https://x.mx/1.jpg', video: 'https://x.mx/1.mp4' }], flotante: true });
@@ -74,15 +74,14 @@ test('El anuncio del que vino y los avisos a Meta', { skip: !PG && 'sin PRUEBAS_
     const { Hono } = await import('hono'), app = new Hono(); let equipo = true;
     C.registerCalendarioRoutes(app, (h) => async (c) => { try { const r = await h(c); return r instanceof Response ? r : c.json(r); } catch (e) { return c.json({ error: e.message }, e.status || 500); } }, { mira: async () => ({ equipo, operador: false }), mismoSitio: () => true });
     const ve = (tipo) => app.request(`/calendario/${token}/evento`, { method: 'POST', headers: { 'user-agent': UA }, body: JSON.stringify({ tipo }) }), nav = () => q('SELECT negocio_id, navegador FROM prospeccion.anuncio_navegador');
-    await ve('planes'); assert.deepEqual(await nav(), []); equipo = false; await ve('abierto'); assert.deepEqual(await nav(), []);
-    await ve('planes'); assert.deepEqual(await nav(), [{ negocio_id: uno.id, navegador: UA }]);
+    await ve('planes'); assert.deepEqual(await nav(), []); equipo = false; await ve('abierto'); await ve('planes'); assert.deepEqual(await nav(), [{ negocio_id: uno.id, navegador: UA }]);
     pedidos.length = 0; assert.equal((await avisa()).enviados, 1); const [e] = pedidos[0].b.data;
     assert.deepEqual({ ...e, event_time: 0 }, { event_name: 'ViewContent', event_time: 0, event_id: `anuncio-${uno.id}-planes`, action_source: 'website', event_source_url: 'https://websites.timewins.ai/calendario', user_data: { ctwa_clid: 'toque1', client_user_agent: UA }, custom_data: { content_name: 'planes' } });
     assert.ok(!JSON.stringify(pedidos).includes(token));
   });
   await t.test('pagó: lo que cobró Stripe y su moneda; un cobro de prueba o en cero no cuenta', async () => {
     const s = { id: 'cs_1', client_reference_id: `pro_${uno.id}`, payment_status: 'paid', currency: 'mxn', amount_total: 30050, metadata: {} }, n = { ...uno, anuncio_en: hace(60) };
-    assert.equal(await M.anotarPago(n, s, { livemode: false }), false); assert.equal(await M.anotarPago(n, s, {}), false); assert.equal(await M.anotarPago(n, { ...s, amount_total: 0 }, { livemode: true }), false); assert.equal(await M.anotarPago({ ...n, anuncio_en: null }, s, { livemode: true }), false); assert.equal(await M.anotarPago({ ...n, prueba: true }, s, { livemode: true }), false); assert.equal(await M.anotarPago({ ...n, agencia: { id: 1 } }, s, { livemode: true }), false);
+    assert.equal(await M.anotarPago(n, s, { livemode: false }), false); assert.equal(await M.anotarPago(n, s, {}), false); assert.equal(await M.anotarPago(n, { ...s, amount_total: 0 }, { livemode: true }), false); assert.equal(await M.anotarPago((await q(`SELECT * FROM prospeccion.negocios WHERE folio='ya'`))[0], s, { livemode: true }), false); assert.equal(await M.anotarPago({ ...n, prueba: true }, s, { livemode: true }), false); assert.equal(await M.anotarPago({ ...n, agencia: { id: 1 } }, s, { livemode: true }), false);
     // Su cobro de verdad, por donde avisa Stripe.
     const r = await S.procesarPagoProspecto({ type: 'checkout.session.completed', livemode: true, created: Math.floor(Date.now() / 1000), data: { object: s } }, { avisar: async () => {}, enviar: async () => {} }); assert.ok(r.ok, JSON.stringify(r));
     assert.deepEqual((await q('SELECT sesion, negocio_id, monto::float, moneda FROM prospeccion.anuncio_pagos')), [{ sesion: 'cs_1', negocio_id: uno.id, monto: 300.5, moneda: 'MXN' }]);
@@ -92,13 +91,15 @@ test('El anuncio del que vino y los avisos a Meta', { skip: !PG && 'sin PRUEBAS_
   });
   await t.test('no salen los de prueba, los ensayos, el de una agencia, quien ya era cliente, quien no tocó un anuncio ni lo de hace más de 7 días', async () => {
     pedidos.length = 0;
-    await alta('9990000999', 'x1'); await alta('9990000321', 'x2', { ensayo: true }); await alta('9990000322', 'x3', { agencia: { id: 1 } }); await alta('9990000323', 'x4', { prueba: true }); await alta('9990000324', 'x5', { motivo: 'ya es cliente' }); await alta('9990000325', null);
+    await alta('9990000999', 'x1'); await alta('9990000321', 'x2', { ensayo: true }); await alta('9990000322', 'x3', { agencia: { id: 1 } }); await alta('9990000323', 'x4', { prueba: true }); await alta('9990000324', 'x5', { motivo: 'ya es cliente' }); // el de prueba y este tampoco cuentan en los números
+    { const l = await E.losDelAnuncio(); assert.equal(E.resumenes(l).todos.escribieron, l.length - 2); }
+    await alta('9990000325', null);
     await alta('9990000326', 'x6', { escribio: hace(60 * 24 * 8), confirmo: hace(60 * 24 * 7) });
     // Tocó el anuncio después de confirmar: ese anuncio no lo trajo.
     await alta('9990000327', null); await escribe('9990000327', ref('120210000000000001', 'tarde'));
     // Los planes sin saber desde qué navegador: Meta lo rechazaría. Lo otro sí sale.
     const n = await alta('9990000328', 'x8', { planes: hace(10) });
-    assert.deepEqual(await avisa(), { enviados: 1, rechazados: 0, sin_confirmar: 0 }); assert.equal(pedidos[0].b.data[0].event_id, `anuncio-${n.id}-confirmo`); assert.ok((await de(n)).fechas.planes);
+    assert.deepEqual(await avisa(), { enviados: 1, rechazados: 0, pendientes: 0, sin_confirmar: 0 }); assert.equal(pedidos[0].b.data[0].event_id, `anuncio-${n.id}-confirmo`); assert.ok((await de(n)).fechas.planes);
     // Dos negocios con el mismo toque: uno.
     await alta('9990000329', 'x8'); assert.equal((await avisa()).enviados, 0);
   });
@@ -112,6 +113,25 @@ test('El anuncio del que vino y los avisos a Meta', { skip: !PG && 'sin PRUEBAS_
     contesta = null; assert.equal((await avisa()).enviados, 0, 'espera'); await q(`UPDATE prospeccion.anuncio_meta SET espera=now() - interval '1 minute' WHERE estado='rechazado'`); assert.equal((await avisa()).enviados, 1); assert.deepEqual(await estados(c), { confirmo: 'enviado' });
     assert.ok(dichos.some((x) => /anuncio meta/.test(x))); assert.ok(!dichos.join('\n').includes(LLAVE) && !dichos.join('\n').includes('y3')); assert.ok(!JSON.stringify(await q('SELECT error FROM prospeccion.anuncio_meta')).includes(LLAVE));
   });
+  await t.test('en mensajería, lo que ni salió de aquí se vuelve a intentar', async () => {
+    const a = await alta('9990000334', 'y5'); contesta = () => Object.assign(new TypeError('fetch failed'), { cause: { code: 'ENOTFOUND' } }); assert.equal((await avisa()).pendientes, 1); assert.deepEqual(await estados(a), { confirmo: 'pendiente' });
+    contesta = null; assert.equal((await avisa()).enviados, 0, 'espera'); assert.equal((await avisa({ ahora: new Date(Date.now() + 11 * 60e3) })).enviados, 1); assert.deepEqual(await estados(a), { confirmo: 'enviado' });
+  });
+  await t.test('planes y pago: si pudo llegar se repite igual, porque Meta reconoce su número; pasados casi dos días, ya no', async () => {
+    const a = await alta('9990000335', 'y6'); await M.anotarNavegador(a, UA); await avisa(); await q('UPDATE prospeccion.negocios SET planes_desde=now() WHERE id=$1', [a.id]);
+    pedidos.length = 0; contesta = () => new Error('timeout'); assert.equal((await avisa()).pendientes, 1); contesta = null; assert.equal((await avisa({ ahora: new Date(Date.now() + 11 * 60e3) })).enviados, 1); assert.equal(pedidos.length, 2); assert.deepEqual(pedidos[0].b, pedidos[1].b);
+    await q(`UPDATE prospeccion.anuncio_meta SET estado='pendiente', dudoso=true, espera=NULL, creado=now() - interval '41 hours' WHERE negocio_id=$1 AND aviso='planes'`, [a.id]); pedidos.length = 0; await avisa(); assert.equal(pedidos.length, 0); assert.equal((await estados(a)).planes, 'sin_confirmar');
+  });
+  await t.test('Meta lo recibió y la base falló al anotarlo: no se toma por un rechazo ni sale otra vez', async () => {
+    const a = await alta('9990000336', 'y7'); await q(`CREATE FUNCTION truena() RETURNS trigger LANGUAGE plpgsql AS $f$ BEGIN IF NEW.estado='enviado' THEN RAISE EXCEPTION 'sin base'; END IF; RETURN NEW; END $f$`); await q('CREATE TRIGGER truena BEFORE UPDATE ON prospeccion.anuncio_meta FOR EACH ROW EXECUTE FUNCTION truena()');
+    pedidos.length = 0; await assert.rejects(avisa(), /sin base/); await q('DROP TRIGGER truena ON prospeccion.anuncio_meta'); assert.equal(pedidos.length, 1); assert.deepEqual(await estados(a), { confirmo: 'enviando' });
+    await q(`UPDATE prospeccion.anuncio_meta SET actualizado=now() - interval '20 minutes' WHERE negocio_id=$1`, [a.id]); await avisa({ ahora: new Date(Date.now() + 7 * 36e5) }); assert.equal(pedidos.length, 1); assert.deepEqual(await estados(a), { confirmo: 'sin_confirmar' });
+  });
+  await t.test('uno que ya estaba en la base y tocó el anuncio también: su pago se anota; sin haber abierto su calendario se dice que no se pudo avisar', async () => {
+    const a = await alta('9990000337', 'y8'); await q('UPDATE prospeccion.negocios SET anuncio_en=NULL WHERE id=$1', [a.id]); const n = { ...a, anuncio_en: null };
+    assert.equal(await M.anotarPago(n, { id: 'cs_9', currency: 'mxn', amount_total: 30000 }, { livemode: true }), true); assert.equal((await M.estadoMeta()).pagos_sin_navegador, 1); await avisa(); assert.equal((await estados(a)).pago, undefined);
+    assert.equal(await M.anotarNavegador(n, UA), true); await q(`UPDATE prospeccion.negocios SET pago_estado='pagado' WHERE id=$1`, [a.id]); await avisa(); assert.equal((await estados(a)).pago, 'enviado'); assert.equal((await M.estadoMeta()).pagos_sin_navegador, 0);
+  });
   await t.test('la llave vencida detiene la ronda; dos servidores a la vez mandan uno; un reinicio a la mitad queda sin confirmar', async () => {
     const a = await alta('9990000340', 'z1'), b = await alta('9990000341', 'z2'); pedidos.length = 0; contesta = () => ({ s: 400, j: { error: { code: 190, message: 'expired' } } });
     assert.match((await avisa()).parado, /190/); assert.equal(pedidos.length, 1); contesta = null; await q(`DELETE FROM prospeccion.anuncio_meta WHERE estado='rechazado'`);
@@ -121,10 +141,13 @@ test('El anuncio del que vino y los avisos a Meta', { skip: !PG && 'sin PRUEBAS_
   await t.test('nada de lo que salió lleva su nombre, su celular ni su folio', () => { const t_ = JSON.stringify(todos); assert.ok(todos.length > 8 && !/999000|Café|fo1\d{3}/.test(t_)); assert.deepEqual(salio.filter((u) => u.includes('facebook')), []); });
 
   await t.test('lo gastado: solo lee, solo los nuestros, y volver a leerlo no lo suma', async () => {
-    delete process.env.META_ADS_CUENTA; assert.deepEqual(await M.traerCostos({ pedir }), { faltan: ['META_ADS_CUENTA'] }); process.env.META_ADS_CUENTA = 'act_999888777';
+    delete process.env.META_ADS_CUENTA; assert.deepEqual(await M.traerCostos({ pedir }), { faltan: ['META_ADS_CUENTA'] }); await I.cambiar('anuncio_meta', false); assert.deepEqual(await M.traerCostos({ pedir }), { apagado: true }); await I.cambiar('anuncio_meta', true); process.env.META_ADS_CUENTA = 'act_999888777';
     const f = (ad_id, spend, date_start) => ({ ad_id, ad_name: 'Cafés video', spend, account_currency: 'MXN', date_start }); pedidos.length = 0;
     contesta = (u) => (u.includes('after=sig') ? { j: { data: [f('120210000000000001', '50.25', '2027-01-06')] } } : { j: { data: [f('120210000000000001', '100', '2027-01-05'), f('999', '70', '2027-01-05')], paging: { cursors: { after: 'sig' }, next: 'https://x' } } });
-    assert.deepEqual(await M.traerCostos({ pedir }), { anuncios: 1 }); await M.traerCostos({ pedir }); assert.ok(pedidos.every((p) => p.m === 'GET' && p.u.startsWith('https://graph.facebook.com/v27.0/act_999888777/insights?') && !p.u.includes(LLAVE)));
+    const dias = () => { const r = JSON.parse(new URL(pedidos.at(-1).u).searchParams.get('time_range')); return (Date.parse(r.until) - Date.parse(r.since)) / 864e5; };
+    await q(`DELETE FROM prospeccion.anuncios_clics WHERE anuncio <> '120210000000000001'`); assert.deepEqual(await M.traerCostos({ pedir }), { anuncios: 1 }); assert.equal(dias(), 90, 'la primera vez, todo lo suyo'); await M.traerCostos({ pedir }); assert.ok(dias() <= 8, String(dias()));
+    await M.traerCostos({ pedir, ahora: new Date(Date.now() + 20 * 864e5) }); assert.ok(dias() >= 27, 'estuvo caído: lo que faltó');
+     assert.ok(pedidos.every((p) => p.m === 'GET' && p.u.startsWith('https://graph.facebook.com/v27.0/act_999888777/insights?') && !p.u.includes(LLAVE)));
     assert.deepEqual(await M.costos(), { '120210000000000001': { nombre: 'Cafés video', gasto: 150.25, moneda: 'MXN' } }); assert.equal((await M.costos({ desde: '2027-01-06', hasta: '2027-01-06' }))['120210000000000001'].gasto, 50.25); contesta = null;
   });
   await t.test('la página: cada anuncio con sus pasos y cuánto costó', async () => {

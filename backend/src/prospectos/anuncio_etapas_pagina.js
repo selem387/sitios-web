@@ -2,7 +2,7 @@
 // general), y GET /prospectos/v1/anuncio/etapas con la llave interna, solo con números. Aquí nada se cambia y no salen teléfonos.
 import crypto from 'node:crypto';
 import { config } from '../config.js';
-import { ETAPAS, diaDe, losDelAnuncio, resumenes } from './anuncio_etapas.js';
+import { cuenta, ETAPAS, diaDe, losDelAnuncio, resumenes } from './anuncio_etapas.js';
 
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const SIN = { 'cache-control': 'no-store', 'x-robots-tag': 'noindex' };
@@ -24,13 +24,13 @@ function porAnuncio(r, { costos = {}, titulos = {}, fuera = [] } = {}) {
     return `<tr><td>${esc(nombre)}${a === 'sin' ? '' : ` <small>(${esc(a)})</small>`}</td><td>${e}</td><td>${llego(x, 'confirmo')}</td><td>${llego(x, 'planes')}</td><td>${p}</td>${hay ? `<td>${pesos(g?.gasto, g?.moneda)}</td><td>${cada(g, e)}</td><td>${cada(g, p)}</td>` : ''}</tr>`; }).join('');
   const tablaDe = ids.length ? `<div style="overflow-x:auto"><table style="width:100%;border-collapse:collapse" class="emb"><thead><tr><th>Anuncio</th><th>Escribieron</th><th>Confirmaron</th><th>Vieron los planes</th><th>Pagaron</th>${hay ? '<th>Gastado</th><th>Por cada uno que escribió</th><th>Por cada uno que pagó</th>' : ''}</tr></thead><tbody>${filas}</tbody></table></div>` : '';
   const nombreDe = (f) => esc(f.titulo || (f.anuncio === 'sin' ? 'uno que WhatsApp no dijo' : 'un anuncio')) + (f.anuncio === 'sin' ? '' : ` (${esc(f.anuncio)})`);
-  return `<h2 style="margin-top:26px">Por anuncio</h2>${tablaDe}${hay ? '' : '<p>Lo gastado en cada uno sale aquí cuando se conecte la cuenta de anuncios.</p>'}${fuera.length ? `<p>Tocaron un anuncio y no entraron al embudo: ${fuera.map((f) => `${f.personas} de ${nombreDe(f)}${f.sin_alta ? ', que no está dado de alta' : ''}`).join('; ')}.</p>` : ''}`;
+  return `<h2 style="margin-top:26px">Por anuncio</h2>${tablaDe}${hay ? '' : '<p>Lo gastado en cada uno sale aquí cuando se conecte la cuenta de anuncios.</p>'}${hay ? '<p>Lo que costó cada uno se saca entre los que entraron al embudo en estas fechas.</p>' : ''}${fuera.length ? `<p>Tocaron un anuncio y no entraron al embudo: ${fuera.map((f) => `${f.personas} de ${nombreDe(f)}${f.sin_alta ? ', que no está dado de alta' : ''}`).join('; ')}.</p>` : ''}`;
 }
 /** Cómo van los avisos a Meta. */
 function avisosMeta(m) {
   if (!m) return '';
   const por = m.por || {}, n = (k) => por[k] || 0;
-  return `<h2 style="margin-top:26px">Avisos a Meta</h2><p>${m.prendido ? (m.faltan.length ? 'Encendidos, pero todavía no sale ninguno: falta conectar Meta.' : 'Encendidos.') : 'Apagados: no sale ninguno.'}${Object.keys(por).length ? ` Recibidos ${n('enviado')}, rechazados ${n('rechazado')}, sin confirmar ${n('sin_confirmar')}.` : ''}</p>`;
+  return `<h2 style="margin-top:26px">Avisos a Meta</h2><p>${m.prendido ? (m.faltan.length ? 'Encendidos, pero todavía no sale ninguno: falta conectar Meta.' : 'Encendidos.') : 'Apagados: no sale ninguno.'}${Object.keys(por).length ? ` Recibidos ${n('enviado')}, rechazados ${n('rechazado')}, por volver a intentar ${n('pendiente')}, sin confirmar ${n('sin_confirmar')}.` : ''}${m.pagos_sin_navegador ? ` No se pudo avisar de ${m.pagos_sin_navegador} ${m.pagos_sin_navegador === 1 ? 'pago' : 'pagos'}: pagaron sin abrir antes su calendario.` : ''}</p>`;
 }
 /** El cuerpo de la página. r: resumenes(); l: los negocios de esas fechas; mas: { costos, titulos, fuera, meta }. */
 export function cuerpo(r, l, mas = {}) {
@@ -41,7 +41,7 @@ ${r.todos.escribieron ? `${tabla(r.todos)}
 <h2 style="margin-top:26px">Cuántas publicaciones han visto</h2><div style="overflow-x:auto"><table class="emb" style="border-collapse:collapse"><thead><tr><th>Vieron</th><th>Negocios</th></tr></thead><tbody>${vieron.map(([g, k]) => `<tr><td>${Number(g) >= 30 ? 'Las 30' : `${g} a ${Number(g) + 2}`}</td><td>${k}</td></tr>`).join('')}</tbody></table></div>
 <h2 style="margin-top:26px">Por giro</h2>${Object.entries(r.por_giro).map(([g, x]) => una(giroDe(g), x)).join('')}
 ${porAnuncio(r, mas)}
-<h2 style="margin-top:26px">Uno por uno</h2><div style="overflow-x:auto"><table style="width:100%;border-collapse:collapse" class="emb"><thead><tr><th>Negocio</th><th>Escribió</th><th>Va en</th><th>Desde</th><th>Publicaciones que vio</th></tr></thead><tbody>${[...l].sort((a, b) => b.escribio - a.escribio).map((x) => `<tr><td>${esc(x.nombre || 'Todavía no dice su nombre')}</td><td>${cuando(x.escribio)}</td><td>${nombre[x.etapa]}</td><td>${cuando(x.fechas[x.etapa])}</td><td>${x.vio}</td></tr>`).join('')}</tbody></table></div>` : porAnuncio(r, mas)}${avisosMeta(mas.meta)}`;
+<h2 style="margin-top:26px">Uno por uno</h2><div style="overflow-x:auto"><table style="width:100%;border-collapse:collapse" class="emb"><thead><tr><th>Negocio</th><th>Escribió</th><th>Va en</th><th>Desde</th><th>Publicaciones que vio</th></tr></thead><tbody>${[...l].sort((a, b) => b.escribio - a.escribio).map((x) => `<tr><td>${esc(x.nombre || 'Todavía no dice su nombre')}</td><td>${cuando(x.escribio)}</td><td>${nombre[x.etapa]}</td><td>${cuando(x.fechas[x.etapa])}</td><td>${x.vio}</td></tr>`).join('')}</tbody></table></div>` : porAnuncio(r, mas)}${l.some((x) => !cuenta(x)) ? `<p>En estos números no cuentan ${l.filter((x) => !cuenta(x)).length} de prueba o que ya eran clientes.</p>` : ''}${avisosMeta(mas.meta)}`;
 }
 
 /** El mismo candado que /arranque/carrusel (rutas.js, registrarArranque). */

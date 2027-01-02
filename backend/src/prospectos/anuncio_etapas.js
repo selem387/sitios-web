@@ -152,16 +152,18 @@ export async function losDelAnuncio({ q = pdb.q, cq = null, migrar = q === pdb.q
 
 /* ---------------- El resumen ---------------- */
 
+export const cuenta = (x) => !x.de_prueba && !x.ya_cliente;
 export const porciento = (a, b) => (b ? Math.round((a / b) * 1000) / 10 : null);
 const MERIDA_MS = 6 * 3600e3;
 export const diaDe = (d) => new Date(new Date(d).getTime() - MERIDA_MS).toISOString().slice(0, 10);
 /**
  * l: lo que da losDelAnuncio(). desde y hasta (AAAA-MM-DD, de Mérida, los dos entran) cuentan por el día en que escribió: así el porcentaje compara a los mismos
  * negocios de principio a fin. → { escribieron, pagaron, pagaron_pct, etapas: [{ clave, nombre, estan, llegaron, pct_de_la_anterior, pct_de_los_que_escribieron }], vieron: { 0: n, 3: n … } }
+ * No cuentan los celulares de prueba ni quien ya era cliente: harían ver más barato cada anuncio.
  * "Dio sus redes" se compara con los que confirmaron, y "Está viendo", que sigue de ahí, también: saltarse las redes no es quedarse.
  */
 export function resumen(l, { desde = null, hasta = null, anuncio = null, giro = null } = {}) {
-  const van = l.filter((x) => (!desde || diaDe(x.escribio) >= desde) && (!hasta || diaDe(x.escribio) <= hasta) && (!anuncio || (x.anuncio || 'sin') === anuncio) && (!giro || x.giro === giro));
+  const van = l.filter((x) => cuenta(x) && (!desde || diaDe(x.escribio) >= desde) && (!hasta || diaDe(x.escribio) <= hasta) && (!anuncio || (x.anuncio || 'sin') === anuncio) && (!giro || x.giro === giro));
   const llegaron = Object.fromEntries(ETAPAS.map((e) => [e.clave, van.filter((x) => x.llego[e.clave]).length])), fijas = ETAPAS.filter((e) => !e.opcional);
   const etapas = ETAPAS.map((e) => { const antes = fijas.filter((y) => y.indice < e.indice).at(-1);
     return { clave: e.clave, nombre: e.nombre, ...(e.opcional ? { opcional: true } : {}), estan: van.filter((x) => x.etapa === e.clave).length, llegaron: llegaron[e.clave], pct_de_la_anterior: antes ? porciento(llegaron[e.clave], llegaron[antes.clave]) : null, pct_de_los_que_escribieron: porciento(llegaron[e.clave], van.length) }; });

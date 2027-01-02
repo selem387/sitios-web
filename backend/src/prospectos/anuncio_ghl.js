@@ -45,7 +45,7 @@ export const noEsta = (e) => e.status === 404 || (e.status === 400 && /not found
 /* ---------------- El pipeline y los campos ---------------- */
 
 /** La lista que se pidió. Una respuesta sin ella no quiere decir que no haya nada: con eso se crearía todo otra vez (31-dic-2026). */
-const lista = (j, k) => { if (!Array.isArray(j?.[k])) throw new Error(`GHL contestó sin "${k}"; no se crea nada y se sigue en la próxima vuelta`); return j[k]; };
+export const lista = (j, k) => { if (!Array.isArray(j?.[k])) throw new Error(`GHL contestó sin "${k}"; no se crea nada y se sigue en la próxima vuelta`); return j[k]; };
 const leerPipe = (p) => { const s = p.stages || [], por = {}; for (const e of ETAPAS) { const x = s.find((y) => norm(y.name) === norm(e.nombre)); if (x) por[e.clave] = x.id; } return { id: p.id, etapas: por, faltan: ETAPAS.filter((e) => !por[e.clave]).map((e) => e.nombre) }; };
 export async function pipeline({ llamar = api, crear = true } = {}) {
   const buscar = async () => lista(await llamar('GET', `/opportunities/pipelines?locationId=${LOC()}`), 'pipelines').find((x) => norm(x.name) === norm(PIPELINE));

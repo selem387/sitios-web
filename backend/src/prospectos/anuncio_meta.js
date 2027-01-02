@@ -6,8 +6,8 @@
 //   Por qué dos formas: Meta pide que por mensajería vaya solo lo que pasa dentro del chat, y que lo de una página vaya como de sitio web
 //   (developers.facebook.com/documentation/ads-commerce/conversions-api/business-messaging, leído el 2-ene-2027). El de sitio web exige el navegador y la dirección de la página.
 // - Nada más sale: ni nombre, ni teléfono, ni correo, ni mensajes, ni fotos. La dirección va sin la clave de su calendario.
-// - Meta no quita repetidos en mensajería: cada aviso se aparta en la base antes de mandarse. Si no contestó o falló de su lado, pudo llegar: queda "sin confirmar" y no se
-//   repite. Solo un "no" claro se vuelve a intentar.
+// - Cada aviso se aparta en la base antes de mandarse. Si Meta no contestó, pudo llegar. En mensajería no quita repetidos: ese queda "sin confirmar" y no se repite. Los de
+//   sitio web los reconoce por su event_id durante 48 horas: esos se vuelven a mandar, iguales, mientras tanto. Lo que no salió de aquí y un "no" claro, también.
 // - No cuentan los celulares de prueba, los ensayos, el negocio de prueba, los de una agencia, quien ya era cliente ni un pago simulado. Meta no acepta nada de hace más de 7 días.
 // - Interruptor 'anuncio_meta' (automaticos.js): nace APAGADO. Encendido tampoco sale nada sin META_CAPI_TOKEN, META_CAPI_DATASET y META_CAPI_WABA en el servidor.
 // - Lo gastado por anuncio se lee (nunca se cambia) con la misma llave y META_ADS_CUENTA, para saber cuánto costó cada paso.
@@ -15,7 +15,7 @@ import * as pdb from './db.js';
 import { config } from '../config.js';
 import { encendido } from './automaticos.js';
 import { conCandado } from './anuncio_ghl.js';
-import { losDelAnuncio } from './anuncio_etapas.js';
+import { diaDe, losDelAnuncio } from './anuncio_etapas.js';
 
 const GRAPH = () => `https://graph.facebook.com/${process.env.META_GRAPH_VERSION || 'v27.0'}`, soloNumero = (x) => (/^\d{5,}$/.test(String(x || '').replace(/^act_/, '')) ? String(x).replace(/^act_/, '') : '');
 const LLAVE = () => process.env.META_CAPI_TOKEN || '', DATOS = () => soloNumero(process.env.META_CAPI_DATASET), WABA = () => soloNumero(process.env.META_CAPI_WABA), CUENTA = () => soloNumero(process.env.META_ADS_CUENTA);
@@ -34,12 +34,13 @@ export function migrarMeta() {
       negocio_id  int NOT NULL,
       aviso       text NOT NULL,                     -- confirmo | planes | pago
       clic        text NOT NULL,
-      estado      text NOT NULL,                     -- enviando | enviado | rechazado | sin_confirmar
+      estado      text NOT NULL,                     -- enviando | enviado | rechazado | pendiente | sin_confirmar
       ocurrio     timestamptz NOT NULL,
       monto       numeric,
       moneda      text,
       intentos    int NOT NULL DEFAULT 1,
-      espera      timestamptz,                       -- rechazado: no se intenta antes de esto
+      espera      timestamptz,                       -- rechazado o pendiente: no se intenta antes de esto
+      dudoso      boolean NOT NULL DEFAULT false,    -- alguno de sus intentos pudo llegar
       error       text,
       creado      timestamptz NOT NULL DEFAULT now(),
       actualizado timestamptz NOT NULL DEFAULT now(),
@@ -62,16 +63,22 @@ export function migrarMeta() {
 
 /* ---------------- Lo que se anota cuando pasa ---------------- */
 
+/** ¿Entró al embudo? No basta anuncio_en: un negocio que ya estaba en la base y tocó el anuncio no lo lleva. */
+async function entro(n) {
+  if (!n?.id || n.prueba || n.agencia) return false;
+  if (n.anuncio_en) return true;
+  return (await pdb.q('SELECT 1 FROM prospeccion.anuncios WHERE negocio_id=$1 AND NOT ensayo LIMIT 1', [n.id]).catch((e) => { if (e.code === '42P01') return { rows: [] }; throw e; })).rows.length > 0;
+}
 /** Cobro confirmado por Stripe (vendedora.js). Uno de prueba o de cero pesos no es un pago. */
 export async function anotarPago(n, s, ev) {
-  if (!n?.anuncio_en || n.prueba || n.agencia || ev?.livemode !== true || !(Number(s?.amount_total) > 0) || !s.currency || !s.id) return false;
+  if (ev?.livemode !== true || !(Number(s?.amount_total) > 0) || !s.currency || !s.id || !(await entro(n))) return false;
   await migrarMeta();
   return (await pdb.q('INSERT INTO prospeccion.anuncio_pagos (sesion, negocio_id, monto, moneda, pagado_en) VALUES ($1,$2,$3,$4,$5) ON CONFLICT DO NOTHING RETURNING sesion', [s.id, n.id, Number(s.amount_total) / 100, String(s.currency).toUpperCase(), ev.created ? new Date(ev.created * 1000) : new Date()])).rows.length > 0;
 }
-/** El negocio, no alguien del equipo, vio sus planes o eligió uno en su calendario (calendario/index.js). */
+/** El negocio, no alguien del equipo, abrió su calendario (calendario/index.js). */
 export async function anotarNavegador(n, navegador) {
   const t = String(navegador || '').trim().slice(0, 500);
-  if (!n?.anuncio_en || n.prueba || n.agencia || !t) return false;
+  if (!t || !(await entro(n))) return false;
   await migrarMeta();
   await pdb.q('INSERT INTO prospeccion.anuncio_navegador (negocio_id, navegador) VALUES ($1,$2) ON CONFLICT (negocio_id) DO UPDATE SET navegador=EXCLUDED.navegador, actualizado=now()', [n.id, t]);
   return true;
@@ -99,11 +106,13 @@ export function cargaDe(negocioId, a, { navegador = null } = {}) {
 
 /** Ni la llave ni el toque de nadie en un error. */
 const limpio = (t) => String(t || '').replaceAll(LLAVE() || '\u0000', '(llave)').replace(/\bEAA[\w-]{10,}/g, '(llave)').replace(/[\w-]{40,}/g, '(clave)').slice(0, 300);
+/** La conexión ni se abrió: no salió nada. */
+const NO_SALIO = ['ENOTFOUND', 'ECONNREFUSED', 'EAI_AGAIN', 'UND_ERR_CONNECT_TIMEOUT'];
 /** dudoso: pudo haber llegado. todos: no es culpa de ese aviso (la llave, un permiso, el límite); no sirve seguir. */
 export async function graph(metodo, ruta, cuerpo = null, { pedir = fetch } = {}) {
   let r;
   try { r = await pedir(`${GRAPH()}/${ruta}`, { method: metodo, headers: { Authorization: `Bearer ${LLAVE()}`, ...(cuerpo ? { 'content-type': 'application/json' } : {}) }, body: cuerpo ? JSON.stringify(cuerpo) : undefined, signal: AbortSignal.timeout(30000) }); }
-  catch (e) { throw Object.assign(new Error(`Meta no contestó: ${limpio(e.message)}`), { dudoso: true }); }
+  catch (e) { const no = NO_SALIO.includes(e.cause?.code || e.code); throw Object.assign(new Error(`Meta no contestó: ${limpio(e.cause?.code || e.message)}`), { dudoso: !no, noSalio: no, todos: true }); }
   const j = await r.json().catch(() => null);
   if (r.ok && j && !j.error) return j;
   const c = Number(j?.error?.code) || 0;
@@ -118,32 +127,39 @@ export async function avisar({ pedir = fetch, prendido = () => encendido('anunci
   return conCandado(async () => {
     await migrarMeta();
     // El servidor se reinició a la mitad de uno: no se sabe si llegó.
-    await pdb.q(`UPDATE prospeccion.anuncio_meta SET estado='sin_confirmar', error='el servidor se reinició al mandarlo', actualizado=now() WHERE estado='enviando' AND actualizado < now() - interval '15 minutes'`);
-    const ids = l.map((x) => x.negocio_id), out = { enviados: 0, rechazados: 0, sin_confirmar: 0 };
+    await pdb.q(`UPDATE prospeccion.anuncio_meta SET dudoso=true, estado=CASE WHEN aviso <> 'confirmo' THEN 'pendiente' ELSE 'sin_confirmar' END, error='el servidor se reinició al mandarlo', actualizado=now() WHERE estado='enviando' AND actualizado < now() - interval '15 minutes'`);
+    const ids = l.map((x) => x.negocio_id), out = { enviados: 0, rechazados: 0, pendientes: 0, sin_confirmar: 0 };
     const pagos = new Map((await pdb.q('SELECT DISTINCT ON (negocio_id) * FROM prospeccion.anuncio_pagos WHERE negocio_id = ANY($1) ORDER BY negocio_id, pagado_en', [ids])).rows.map((p) => [p.negocio_id, p]));
     const navega = new Map((await pdb.q('SELECT negocio_id, navegador FROM prospeccion.anuncio_navegador WHERE negocio_id = ANY($1)', [ids])).rows.map((p) => [p.negocio_id, p.navegador]));
     const ya = new Map((await pdb.q('SELECT * FROM prospeccion.anuncio_meta WHERE negocio_id = ANY($1)', [ids])).rows.map((f) => [`${f.negocio_id} ${f.aviso}`, f]));
     let van = 0;
     for (const x of l) for (const a of avisosDe(x, pagos.get(x.negocio_id))) {
       const f = ya.get(`${x.negocio_id} ${a.aviso}`), edad = +ahora - +a.ocurrio;
-      if (f && (f.estado !== 'rechazado' || (f.espera && new Date(f.espera) > ahora))) continue;
+      if (f && (!['rechazado', 'pendiente'].includes(f.estado) || (f.espera && new Date(f.espera) > ahora))) continue;
+      // Uno de sitio web que pudo llegar se repite, igual, solo mientras Meta lo reconoce: 48 horas.
+      if (f?.dudoso && +ahora - +new Date(f.creado) > 40 * 36e5) { await pdb.q(`UPDATE prospeccion.anuncio_meta SET estado='sin_confirmar', actualizado=now() WHERE negocio_id=$1 AND aviso=$2`, [x.negocio_id, a.aviso]); out.sin_confirmar++; continue; }
       if (edad > VENCE_MS || edad < -60e3) continue;
       if (a.aviso !== 'confirmo' && !navega.get(x.negocio_id)) continue; // sin el navegador Meta lo rechaza
       if (++van > POR_VUELTA) { out.parado = 'los demás van en la que sigue'; return out; }
       // Se aparta antes de mandarlo: otro servidor, u otro negocio con el mismo toque, ya no puede.
-      const mio = (await pdb.q(f ? `UPDATE prospeccion.anuncio_meta SET estado='enviando', intentos=intentos+1, ocurrio=$4, monto=$5, moneda=$6, actualizado=now() WHERE negocio_id=$1 AND aviso=$2 AND clic=$3 AND estado='rechazado' RETURNING aviso`
+      const mio = (await pdb.q(f ? `UPDATE prospeccion.anuncio_meta SET estado='enviando', intentos=intentos+1, ocurrio=$4, monto=$5, moneda=$6, actualizado=now() WHERE negocio_id=$1 AND aviso=$2 AND clic=$3 AND estado = ANY('{rechazado,pendiente}') RETURNING aviso`
         : `INSERT INTO prospeccion.anuncio_meta (negocio_id, aviso, clic, estado, ocurrio, monto, moneda) VALUES ($1,$2,$3,'enviando',$4,$5,$6) ON CONFLICT DO NOTHING RETURNING aviso`, [x.negocio_id, a.aviso, (a.clic = f?.clic || a.clic), a.ocurrio, a.monto ?? null, a.moneda ?? null])).rows.length > 0;
       if (!mio) continue;
-      const queda = (estado, error = null, espera = null) => pdb.q('UPDATE prospeccion.anuncio_meta SET estado=$3, error=$4, espera=$5, actualizado=now() WHERE negocio_id=$1 AND aviso=$2', [x.negocio_id, a.aviso, estado, error, espera]);
+      const queda = (estado, error = null, espera = null, duda = false) => pdb.q('UPDATE prospeccion.anuncio_meta SET estado=$3, error=$4, espera=$5, dudoso=dudoso OR $6, actualizado=now() WHERE negocio_id=$1 AND aviso=$2', [x.negocio_id, a.aviso, estado, error, espera, duda]);
       try {
+        // El mismo de la primera vez, con su misma hora: así lo reconoce Meta.
         const r = await graph('POST', `${DATOS()}/events`, { data: [cargaDe(x.negocio_id, a, { navegador: navega.get(x.negocio_id) })] }, { pedir });
         if (r.events_received !== 1) throw Object.assign(new Error('Meta no confirmó que lo recibió'), { dudoso: true });
-        await queda('enviado'); out.enviados++;
       } catch (e) {
         console.error('[anuncio meta]', a.aviso, x.negocio_id, e.message);
-        if (e.dudoso) { await queda('sin_confirmar', e.message); out.sin_confirmar++; } else { await queda('rechazado', e.message, new Date(+ahora + (e.todos ? 1 : 6) * 36e5)); out.rechazados++; }
+        if (e.dudoso && a.aviso === 'confirmo') { await queda('sin_confirmar', e.message, null, true); out.sin_confirmar++; }
+        else if (e.dudoso || e.noSalio) { await queda('pendiente', e.message, new Date(+ahora + 10 * 60e3), Boolean(e.dudoso)); out.pendientes++; }
+        else { await queda('rechazado', e.message, new Date(+ahora + (e.todos ? 1 : 6) * 36e5)); out.rechazados++; }
         if (e.todos || e.dudoso) { out.parado = e.message; return out; }
+        continue;
       }
+      // Fuera del intento: si esto falla, Meta ya lo tiene. Se queda apartado y no se toma por un rechazo.
+      await queda('enviado'); out.enviados++;
     }
     return out;
   }, { clave: 'anuncio_meta_candado' });
@@ -151,16 +167,21 @@ export async function avisar({ pedir = fetch, prendido = () => encendido('anunci
 
 /* ---------------- Cuánto costó ---------------- */
 
-/** Lo gastado por anuncio y por día, de los últimos 7 días (Meta corrige los de atrás). Solo lee, y solo guarda los nuestros. → { anuncios } | { faltan } | { ninguno } */
-export async function traerCostos({ pedir = fetch, ahora = new Date() } = {}) {
+/** La primera vez que se ve un anuncio se trae todo lo suyo, para no repartir el gasto de una semana entre la gente de varias. */
+const DIAS_ATRAS = 90;
+/** Lo gastado por anuncio y por día, desde una semana antes de la última lectura (Meta corrige los de atrás). Solo lee, y solo guarda los nuestros. → { anuncios } | { apagado } | { faltan } | { ninguno } */
+export async function traerCostos({ pedir = fetch, ahora = new Date(), prendido = async () => (await encendido('anuncio')) || encendido('anuncio_meta') } = {}) {
+  if (!(await prendido())) return { apagado: true };
   const no = [['META_CAPI_TOKEN', LLAVE()], ['META_ADS_CUENTA', CUENTA()]].filter(([, v]) => !v).map(([k]) => k);
   if (no.length) return { faltan: no };
   await migrarMeta(); await (await import('./anuncio_clics.js')).migrarClics();
   const suyos = new Set([...Object.keys((await (await import('./anuncio.js')).ajustes()).anuncios), ...(await pdb.q('SELECT DISTINCT anuncio FROM prospeccion.anuncios_clics WHERE anuncio IS NOT NULL')).rows.map((x) => x.anuncio)]);
   if (!suyos.size) return { ninguno: true };
-  const d = (n) => new Date(+ahora - n * DIA).toISOString().slice(0, 10), vistos = new Set(); let sigue = null;
+  const leidos = (await pdb.q('SELECT anuncio, max(actualizado) AS en FROM prospeccion.anuncio_costos GROUP BY 1')).rows, nuevos = [...suyos].some((a) => !leidos.some((x) => x.anuncio === a));
+  const atras = nuevos ? DIAS_ATRAS : Math.min(DIAS_ATRAS, 7 + Math.ceil((+ahora - Math.max(...leidos.map((x) => +new Date(x.en)))) / DIA));
+  const d = (n) => diaDe(+ahora - n * DIA), vistos = new Set(); let sigue = null;
   for (let i = 0; i < 20; i++) {
-    const p = new URLSearchParams({ level: 'ad', time_increment: '1', limit: '500', fields: 'ad_id,ad_name,spend,account_currency,date_start', time_range: JSON.stringify({ since: d(7), until: d(0) }), ...(sigue ? { after: sigue } : {}) });
+    const p = new URLSearchParams({ level: 'ad', time_increment: '1', limit: '500', fields: 'ad_id,ad_name,spend,account_currency,date_start', time_range: JSON.stringify({ since: d(atras), until: d(0) }), ...(sigue ? { after: sigue } : {}) });
     const j = await graph('GET', `act_${CUENTA()}/insights?${p}`, null, { pedir });
     for (const x of j.data || []) if (suyos.has(String(x.ad_id)) && Number.isFinite(Number(x.spend))) {
       vistos.add(String(x.ad_id));
@@ -179,15 +200,15 @@ export async function costos({ desde = null, hasta = null } = {}) {
 /** Cómo van los avisos, para la página. → { prendido, faltan, por: { enviado: n, … } } */
 export async function estadoMeta() {
   await migrarMeta();
-  return { prendido: await encendido('anuncio_meta'), faltan: faltan(), por: Object.fromEntries((await pdb.q('SELECT estado, count(*)::int AS n FROM prospeccion.anuncio_meta GROUP BY 1')).rows.map((x) => [x.estado, x.n])) };
+  return { prendido: await encendido('anuncio_meta'), faltan: faltan(), pagos_sin_navegador: (await pdb.q('SELECT count(DISTINCT p.negocio_id)::int AS n FROM prospeccion.anuncio_pagos p LEFT JOIN prospeccion.anuncio_navegador v USING (negocio_id) WHERE v.negocio_id IS NULL')).rows[0].n, por: Object.fromEntries((await pdb.q('SELECT estado, count(*)::int AS n FROM prospeccion.anuncio_meta GROUP BY 1')).rows.map((x) => [x.estado, x.n])) };
 }
 
 export function iniciar() {
   if (!pdb.activo()) return;
-  let va = false;
+  let va = false; import('./anuncio_clics.js').then((C) => C.migrarClics()).catch((e) => console.error('[anuncio] tabla', e.message));
   const vuelta = async () => {
     if (va) return; va = true;
-    try { const r = await avisar(); if (r.enviados || r.rechazados || r.sin_confirmar) console.log(`[anuncio meta] ${JSON.stringify(r)}`); } catch (e) { console.error('[anuncio meta]', e.message); } finally { va = false; }
+    try { const r = await avisar(); if (r.enviados || r.rechazados || r.pendientes || r.sin_confirmar) console.log(`[anuncio meta] ${JSON.stringify(r)}`); } catch (e) { console.error('[anuncio meta]', e.message); } finally { va = false; }
   };
   const gasto = () => traerCostos().then((r) => r.anuncios && console.log(`[anuncio meta] gasto leído de ${r.anuncios} anuncios`)).catch((e) => console.error('[anuncio meta] gasto', e.message));
   setTimeout(vuelta, 150000).unref?.(); setInterval(vuelta, 5 * 60e3).unref?.(); setTimeout(gasto, 160000).unref?.(); setInterval(gasto, 36e5).unref?.();

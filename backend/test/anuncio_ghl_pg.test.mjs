@@ -189,6 +189,10 @@ test('El embudo del anuncio por etapas', { skip: !PG && 'sin PRUEBAS_PG_URL' }, 
   await t.test('crear: si no se pudo borrar, o el servidor se reinició a la mitad, se limpia después', async () => {
     G = falso(); G.falla = (m) => (m === 'DELETE' ? { status: 500, j: { message: 'caído' } } : null); await pide(); dicho.length = 0; const r = await comprueba(); assert.equal(r.crear.limpio, false); assert.ok(dicho.some((x) => /OJO, no se pudo borrar/.test(x))); assert.match(await estado(), /^corriendo Prueba del sistema /);
     G.contactos.set('ajeno', { id: 'ajeno', name: 'Café de otro' }); G.falla = null; assert.deepEqual(await comprueba(), {}, 'espera un rato'); assert.equal((await comprueba({ ahora: new Date(Date.now() + 20 * 60e3) })).limpiar, true); assert.equal(G.ops.size, 0); assert.deepEqual([...G.contactos.keys()], ['ajeno']); assert.match(await estado(), /limpio$/);
+    // Se reinició a la mitad y la búsqueda todavía no lo encuentra: se borra por su id.
+    G = falso(); G.contactos.set('c-mitad', { id: 'c-mitad', name: 'Prueba del sistema abc' }); G.ops.set('o-mitad', { id: 'o-mitad', name: 'Prueba del sistema abc', campos: {} }); G.falla = (m, r) => (m === 'GET' && /search|contacts\/\?/.test(r) ? { j: { opportunities: [], contacts: [] } } : null);
+    await q(`UPDATE prospeccion.config SET valor='corriendo Prueba del sistema abc', actualizado=now() - interval '20 minutes' WHERE clave='anuncio_ghl_prueba'`); await q(`INSERT INTO prospeccion.config (clave, valor) VALUES ('anuncio_ghl_prueba_ids','{"contacto":"c-mitad","oportunidad":"o-mitad"}') ON CONFLICT (clave) DO UPDATE SET valor=EXCLUDED.valor`);
+    assert.equal((await comprueba()).limpiar, true); vacio();
     // Se creó el contacto y no llegó la respuesta: no se da por limpio a la primera.
     G = falso(); G.falla = (m, r) => (m === 'POST' && r === '/contacts/' ? { despues: true } : null); await pide(); assert.equal((await comprueba()).crear.limpio, false); vacio();
   });

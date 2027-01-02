@@ -8,7 +8,7 @@
 import crypto from 'node:crypto';
 import * as pdb from './db.js';
 import { ETAPAS, grupoDe } from './anuncio_etapas.js';
-import { CAMPOS, FORMATOS, anuncioDe, LOC, PIPELINE, api, campos, conCampos, hayLlave, limpio, noEsta, olvidar, pipeline } from './anuncio_ghl.js';
+import { CAMPOS, FORMATOS, anuncioDe, lista as conLista, LOC, PIPELINE, api, campos, conCampos, hayLlave, limpio, noEsta, olvidar, pipeline } from './anuncio_ghl.js';
 
 export const MIRAR = { clave: 'anuncio_ghl_mirar_1' }, PRUEBA = 'anuncio_ghl_prueba';
 const DECIR = (t) => console.log(`[anuncio ghl] ${t}`);
@@ -44,7 +44,7 @@ export async function limpiar({ nombre, contacto = null, oportunidad = null }, {
   const cs = new Set([contacto].filter(Boolean)), os = new Set([oportunidad].filter(Boolean)), codigo = nombre.split(' ').at(-1); let limpio_ = true;
   // Solo lo que se llama exactamente igual: nada de alguien más.
   for (const [que, ruta, lista, s] of [['oportunidades', `/opportunities/search?location_id=${LOC()}&q=${codigo}&status=all&limit=20`, 'opportunities', os], ['contactos', `/contacts/?locationId=${LOC()}&query=${codigo}&limit=20`, 'contacts', cs]]) {
-    try { for (const x of (await llamar('GET', ruta))[lista] || []) if ([x.name, x.contactName, `${x.firstName || ''} ${x.lastName || ''}`].some((y) => String(y || '').trim().toLowerCase() === nombre.toLowerCase())) s.add(x.id); }
+    try { for (const x of conLista(await llamar('GET', ruta), lista)) if ([x.name, x.contactName, `${x.firstName || ''} ${x.lastName || ''}`].some((y) => String(y || '').trim().toLowerCase() === nombre.toLowerCase())) s.add(x.id); }
     catch (e) { decir(`crear: no se pudieron buscar ${que} de la prueba: ${e.message}`); if (!s.size) limpio_ = false; }
   }
   for (const [que, base, s] of [['oportunidad', '/opportunities/', os], ['contacto', '/contacts/', cs]]) for (const id of s) {
@@ -60,6 +60,9 @@ export async function limpiar({ nombre, contacto = null, oportunidad = null }, {
   return limpio_;
 }
 
+/** Los ids de lo que se creó, por si el servidor se reinicia a la mitad: la búsqueda de GHL tarda en encontrar lo nuevo y podría contestar que no hay nada. */
+const IDS = `${PRUEBA}_ids`, apunta = (x) => pdb.q('INSERT INTO prospeccion.config (clave, valor) VALUES ($1,$2) ON CONFLICT (clave) DO UPDATE SET valor=EXCLUDED.valor, actualizado=now()', [IDS, JSON.stringify(x)]);
+const apuntados = async () => { try { return JSON.parse((await pdb.q('SELECT valor FROM prospeccion.config WHERE clave=$1', [IDS])).rows[0]?.valor || '{}'); } catch { return {}; } };
 /** Recorre las siete etapas con un contacto de prueba. → { bien, limpio, falla? } */
 export async function crear({ nombre = `Prueba del sistema ${crypto.randomBytes(5).toString('hex')}`, llamar = api, decir = DECIR, pausa = 3000 } = {}) {
   let contacto = null, oportunidad = null, falla = null, quedo = false, paso = 'empezar', pidio = false, duda = false;
@@ -68,13 +71,13 @@ export async function crear({ nombre = `Prueba del sistema ${crypto.randomBytes(
     decir(`crear: pipeline "${PIPELINE}" listo, con sus ${ETAPAS.length} etapas`);
     paso = 'los campos'; const ids = await campos({ llamar }); decir(`crear: campos "${Object.values(CAMPOS).join('", "')}" listos`);
     paso = 'el contacto de prueba'; pidio = true; const c = await llamar('POST', '/contacts/', { locationId: LOC(), firstName: 'Prueba del sistema', lastName: nombre.split(' ').at(-1), name: nombre, source: 'Prueba (sitios-web)' }); contacto = c.contact?.id || c.id;
-    if (!contacto) throw new Error('GHL no devolvió su id'); decir('crear: contacto de prueba creado, sin teléfono ni correo');
+    if (!contacto) throw new Error('GHL no devolvió su id'); await apunta({ contacto }); decir('crear: contacto de prueba creado, sin teléfono ni correo');
     let formato = null;
     for (const [i, p] of PASOS.entries()) {
       paso = `la etapa "${p.nombre}"`; const status = p.clave === 'pago' ? 'won' : 'open', cual = formato === null ? [0, 1] : [formato]; let o, vio, grupo;
       for (const k of cual) {
         const F = FORMATOS[k], cuerpo = { name: nombre, pipelineStageId: pipe.etapas[p.clave], status, ...conCampos(ids, p, F) };
-        if (!oportunidad) { const j = await llamar('POST', '/opportunities/', { ...cuerpo, pipelineId: pipe.id, locationId: LOC(), contactId: contacto }, { version: F.version }); oportunidad = j.opportunity?.id || j.id; if (!oportunidad) throw new Error('GHL no devolvió el id de la oportunidad'); }
+        if (!oportunidad) { const j = await llamar('POST', '/opportunities/', { ...cuerpo, pipelineId: pipe.id, locationId: LOC(), contactId: contacto }, { version: F.version }); oportunidad = j.opportunity?.id || j.id; if (!oportunidad) throw new Error('GHL no devolvió el id de la oportunidad'); await apunta({ contacto, oportunidad }); }
         else await llamar('PUT', `/opportunities/${oportunidad}`, cuerpo, { version: F.version });
         for (let t = 0; t < 3; t++) { // puede tardar en verse
           if (t) await espera(pausa);
@@ -108,10 +111,10 @@ export async function comprobar({ llamar = api, decir = DECIR, pausa = 3000, aho
   if ((await pdb.q('INSERT INTO prospeccion.config (clave, valor) VALUES ($1,$2) ON CONFLICT DO NOTHING RETURNING clave', [MIRAR.clave, ahora.toISOString()])).rows.length) out.mirar = await mirar({ llamar, decir });
   // Se quedó a la mitad: el servidor se reinició. Se borra lo que dejó y no se repite sola.
   const vieja = (await pdb.q(`UPDATE prospeccion.config SET valor='limpiando' || substr(valor, 10), actualizado=now() WHERE clave=$1 AND valor ~ '^(corriendo|limpiando) ' AND actualizado < $2::timestamptz - interval '15 minutes' RETURNING valor`, [PRUEBA, ahora])).rows[0];
-  if (vieja) { const nombre = vieja.valor.slice(10); decir(`crear: la prueba se quedó a la mitad; se borra lo que dejó`); const ok = await limpiar({ nombre }, { llamar, decir, pausa }); if (ok) await pon(`se quedó a la mitad ${ahora.toISOString()}, limpio`); out.limpiar = ok; return out; }
+  if (vieja) { const nombre = vieja.valor.slice(10); decir(`crear: la prueba se quedó a la mitad; se borra lo que dejó`); const ok = await limpiar({ nombre, ...await apuntados() }, { llamar, decir, pausa }); if (ok) await pon(`se quedó a la mitad ${ahora.toISOString()}, limpio`); out.limpiar = ok; return out; }
   const nombre = `Prueba del sistema ${crypto.randomBytes(5).toString('hex')}`;
   if (!(await pdb.q(`UPDATE prospeccion.config SET valor=$2, actualizado=now() WHERE clave=$1 AND valor='crear' RETURNING clave`, [PRUEBA, `corriendo ${nombre}`])).rows.length) return out;
-  out.crear = await crear({ nombre, llamar, decir, pausa });
+  await apunta({}); out.crear = await crear({ nombre, llamar, decir, pausa });
   // Si quedó algo, se intenta borrar otra vez en un rato, con el mismo nombre.
   await pon(out.crear.limpio ? `${out.crear.bien ? 'pasó' : 'no pasó'} ${ahora.toISOString()}` : `corriendo ${nombre}`);
   return out;
